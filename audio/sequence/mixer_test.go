@@ -1,0 +1,656 @@
+package sequence
+
+import (
+	"context"
+	"io"
+	"math"
+	"testing"
+	"time"
+)
+
+func TestGaplessTransitionUsesOneOutputClock(t *testing.T) {
+	first := readyTrack(t, .2, .3)
+	next := readyTrack(t, .5, .6)
+	var m Mixer
+	m.ResetClock(20)
+	m.Set(first, next, 0)
+	assertRender(t, &m, 4, .2, .3, .5, .6, 0, 0)
+	if first.EnteredFrame() != 21 || first.EndFrame() != 22 || next.EnteredFrame() != 23 || next.EndFrame() != 24 {
+		t.Fatalf("output boundaries = (%d, %d), (%d, %d)", first.EnteredFrame(), first.EndFrame(), next.EnteredFrame(), next.EndFrame())
+	}
+}
+
+func TestCrossfadeConsumesNextTrackOnce(t *testing.T) {
+	first := readyTrack(t, .8, .8, .8, .8)
+	next := readyTrack(t, .2, .2, .2, .2)
+	var m Mixer
+	m.Set(first, next, 2)
+	cos30 := float32(math.Sqrt(3) / 2)
+	assertRender(t, &m, 3, .8, .8, .8*cos30+.1)
+	assertRender(t, &m, 2, .4+.2*cos30, .2)
+	if first.EndFrame() != 4 || next.EnteredFrame() != 5 {
+		t.Fatalf("primary item boundary was (%d, %d)", first.EndFrame(), next.EnteredFrame())
+	}
+	third := readyTrack(t, -.2)
+	m.Set(next, third, 0)
+	assertRender(t, &m, 2, .2, -.2, 0)
+}
+
+func TestCrossfadeLongerThanLookahead(t *testing.T) {
+	const (
+		total   = 8 * blockFrames
+		overlap = 4 * blockFrames
+	)
+	prepareConst := func(sample float32) *Track {
+		samples := make([]float32, total)
+		for i := range samples {
+			samples[i] = sample
+		}
+		track, err := Prepare(t.Context(), Source{
+			Frames:       total,
+			BufferFrames: blockFrames,
+			Open: func(context.Context, int64) (Reader, error) {
+				return &monoFixture{samples: samples}, nil
+			},
+		}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(track.Close)
+		return track
+	}
+	waitQueue := func(track *Track) {
+		t.Helper()
+		for deadline := time.Now().Add(time.Second); len(track.queue) == 0 && !track.complete.Load(); time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("fixture did not buffer a block")
+			}
+		}
+		if err := track.Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	first := prepareConst(.8)
+	next := prepareConst(.2)
+	waitQueue(first)
+	waitQueue(next)
+
+	var m Mixer
+	m.Set(first, next, overlap)
+	out := make([]float32, blockFrames*2)
+	for block := range 12 {
+		if block < 8 {
+			waitQueue(first)
+		} else if block == 8 {
+			waitPrepared(t, first)
+		}
+		if block >= 4 {
+			waitQueue(next)
+		}
+		if n := m.Render(out); n != blockFrames {
+			t.Fatalf("block %d rendered %d frames, want %d", block, n, blockFrames)
+		}
+		for i := range blockFrames {
+			frame := block*blockFrames + i
+			var want float32
+			switch {
+			case frame < total-overlap:
+				want = .8
+			case frame < total:
+				k := frame - (total - overlap)
+				angle := (math.Pi / 2) * float64(k+1) / float64(overlap+1)
+				want = float32(.8*math.Cos(angle) + .2*math.Sin(angle))
+			default:
+				want = .2
+			}
+			for ch := range 2 {
+				if got := out[i*2+ch]; math.Abs(float64(got-want)) > 1e-5 {
+					t.Fatalf("frame %d channel %d = %v, want %v", frame, ch, got, want)
+				}
+			}
+		}
+	}
+	waitPrepared(t, next)
+	if n := m.Render(make([]float32, 2)); n != 0 {
+		t.Fatalf("rendered %d frames after end of sequence, want 0", n)
+	}
+	if first.EnteredFrame() != 1 || first.EndFrame() != total || next.EnteredFrame() != total+1 || next.EndFrame() != total+(total-overlap) {
+		t.Fatalf("boundaries = (%d, %d), (%d, %d)", first.EnteredFrame(), first.EndFrame(), next.EnteredFrame(), next.EndFrame())
+	}
+}
+
+func TestCrossfadeKeepsPower(t *testing.T) {
+	const length = 8
+	pannedTrack := func(channel int) *Track {
+		return readyTrackFrom(t, length, fixtureReader(func(out []float32) (int, error) {
+			for i := range len(out) / 2 {
+				out[2*i+channel] = .5
+			}
+			return len(out) / 2, io.EOF
+		}))
+	}
+	// The two sources occupy separate channels, so their powers add
+	// without a cross term.
+	var m Mixer
+	m.Set(pannedTrack(0), pannedTrack(1), length/2)
+	var out [length * 2]float32
+	if n := m.Render(out[:]); n != length {
+		t.Fatalf("rendered %d frames, want %d", n, length)
+	}
+	for i := length / 2; i < length; i++ {
+		left, right := out[2*i], out[2*i+1]
+		if power := left*left + right*right; math.Abs(float64(power)-.25) > 1e-6 {
+			t.Errorf("crossfade frame %d power = %v, want .25", i, power)
+		}
+	}
+}
+
+func TestCrossfadeHoldsGainDuringNextTrackStall(t *testing.T) {
+	first := readyTrack(t, .8, .8, .8, .8, .8, .8, .8, .8)
+	stalled, release := make(chan struct{}), make(chan struct{})
+	next, err := Prepare(t.Context(), Source{
+		Frames: 8,
+		Open: func(ctx context.Context, _ int64) (Reader, error) {
+			sent := false
+			return fixtureReader(func(out []float32) (int, error) {
+				if !sent {
+					sent = true
+					out[0], out[1] = 0, 0
+					return 1, nil
+				}
+				close(stalled)
+				select {
+				case <-release:
+					for i := range out {
+						out[i] = .4
+					}
+					return len(out) / 2, io.EOF
+				case <-ctx.Done():
+					return 0, ctx.Err()
+				}
+			}), nil
+		},
+	}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(next.Close)
+	select {
+	case <-stalled:
+	case <-time.After(time.Second):
+		t.Fatal("fixture did not buffer its first frame")
+	}
+
+	var m Mixer
+	m.Set(first, next, 4)
+	held := float32(.8 * math.Cos(math.Pi/10))
+	assertRender(t, &m, 5, .8, .8, .8, .8, held)
+	assertRender(t, &m, 1, held)
+	close(release)
+	waitPrepared(t, next)
+	assertRender(t, &m, 3,
+		float32(.8*math.Cos(math.Pi/5)+.4*math.Sin(math.Pi/5)),
+		float32(.8*math.Cos(3*math.Pi/10)+.4*math.Sin(3*math.Pi/10)),
+		.4)
+}
+
+func TestLateNextTrackKeepsTheDeviceClock(t *testing.T) {
+	first := readyTrack(t, .5, .4)
+	release := make(chan struct{})
+	next, err := Prepare(t.Context(), Source{
+		Frames: 2,
+		Open: func(ctx context.Context, start int64) (Reader, error) {
+			select {
+			case <-release:
+				return &monoFixture{samples: []float32{.6, .7}}, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		},
+	}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(next.Close)
+	var m Mixer
+	m.Set(first, next, 2)
+	assertRender(t, &m, 2, .5, .4, 0, 0)
+	if next.EnteredFrame() != 0 || first.EndFrame() != 2 {
+		t.Fatal("an unready next item changed the completed item boundary")
+	}
+	close(release)
+	waitPrepared(t, next)
+	assertRender(t, &m, 2, .6, .7)
+	if next.EnteredFrame() != 5 {
+		t.Errorf("the next item starts at %d, want the first frame after the underrun", next.EnteredFrame())
+	}
+}
+
+func TestReplaceNextUsesTheNewPreparedTrack(t *testing.T) {
+	first := readyTrack(t, .5, .4)
+	replaced := readyTrack(t, .1, .1)
+	replacement := readyTrack(t, .8, .9)
+	var m Mixer
+	m.Set(first, replaced, 0)
+	assertRender(t, &m, 1, .5)
+	m.Set(first, replacement, 0)
+	replaced.Close()
+	assertRender(t, &m, 3, .4, .8, .9, 0)
+	if replaced.EnteredFrame() != 0 || replacement.EnteredFrame() != 3 {
+		t.Fatal("an obsolete item reached the playback timeline")
+	}
+}
+
+func TestEndFramePublishedOnExactFill(t *testing.T) {
+	for _, n := range []int{2, 3} {
+		var m Mixer
+		m.ResetClock(20)
+		a := readyTrack(t, .2, .3)
+		m.Set(a, nil, 0)
+		if got := m.Render(make([]float32, 2*n)); got != 2 {
+			t.Fatalf("capacity=%d rendered %d frames, want 2", n, got)
+		}
+		if a.EnteredFrame() != 21 || a.EndFrame() != 22 {
+			t.Fatalf("capacity=%d before replacement: entered=%d end=%d, want (21, 22)", n, a.EnteredFrame(), a.EndFrame())
+		}
+		b := readyTrack(t, .5)
+		m.Set(b, nil, 0)
+		if got := m.Render(make([]float32, 2)); got != 1 {
+			t.Fatalf("capacity=%d replacement rendered %d frames, want 1", n, got)
+		}
+		if a.EndFrame() != 22 {
+			t.Errorf("capacity=%d after replacement: entered=%d end=%d, want end=22", n, a.EnteredFrame(), a.EndFrame())
+		}
+		if b.EnteredFrame() != 20+int64(n)+1 || b.EndFrame() != 20+int64(n)+1 {
+			t.Errorf("capacity=%d replacement boundaries = (%d, %d), want (%d, %d)", n, b.EnteredFrame(), b.EndFrame(), 20+n+1, 20+n+1)
+		}
+	}
+}
+
+func TestInterruptedTrackKeepsZeroEndFrame(t *testing.T) {
+	t.Run("buffered", func(t *testing.T) {
+		var m Mixer
+		m.ResetClock(20)
+		a := readyTrack(t, .2, .3, .4)
+		m.Set(a, nil, 0)
+		assertRender(t, &m, 2, .2, .3)
+		if a.EnteredFrame() != 21 || a.EndFrame() != 0 {
+			t.Fatalf("partial playback boundaries = (%d, %d), want (21, 0)", a.EnteredFrame(), a.EndFrame())
+		}
+		b := readyTrack(t, .5)
+		m.Set(b, nil, 0)
+		a.Close()
+		assertRender(t, &m, 1, .5)
+		if a.EndFrame() != 0 {
+			t.Fatalf("interrupted track reported EndFrame = %d, want 0", a.EndFrame())
+		}
+		if b.EnteredFrame() != 23 || b.EndFrame() != 23 {
+			t.Fatalf("replacement boundaries = (%d, %d), want (23, 23)", b.EnteredFrame(), b.EndFrame())
+		}
+	})
+
+	t.Run("stalled", func(t *testing.T) {
+		stalled := make(chan struct{})
+		a, err := Prepare(t.Context(), Source{
+			Frames: 4,
+			Open: func(ctx context.Context, _ int64) (Reader, error) {
+				sent := false
+				return fixtureReader(func(out []float32) (int, error) {
+					if !sent {
+						sent = true
+						out[0], out[1] = .2, .2
+						out[2], out[3] = .3, .3
+						return 2, nil
+					}
+					close(stalled)
+					<-ctx.Done()
+					return 0, ctx.Err()
+				}), nil
+			},
+		}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(a.Close)
+		select {
+		case <-stalled:
+		case <-time.After(time.Second):
+			t.Fatal("fixture did not buffer its first chunk")
+		}
+		var m Mixer
+		m.ResetClock(20)
+		m.Set(a, nil, 0)
+		assertRender(t, &m, 2, .2, .3)
+		if a.EndFrame() != 0 {
+			t.Fatalf("stalled track reported EndFrame = %d, want 0", a.EndFrame())
+		}
+		b := readyTrack(t, .5)
+		m.Set(b, nil, 0)
+		a.Close()
+		assertRender(t, &m, 1, .5)
+		if a.EndFrame() != 0 {
+			t.Fatalf("replaced stalled track reported EndFrame = %d, want 0", a.EndFrame())
+		}
+	})
+}
+
+func TestGaplessTransitionOnExactCallbackBoundary(t *testing.T) {
+	first := readyTrack(t, .2, .3)
+	next := readyTrack(t, .5, .6)
+	var m Mixer
+	m.ResetClock(20)
+	m.Set(first, next, 0)
+
+	assertRender(t, &m, 2, .2, .3)
+	if first.EnteredFrame() != 21 || first.EndFrame() != 22 {
+		t.Fatalf("first boundaries after exact fill = (%d, %d), want (21, 22)", first.EnteredFrame(), first.EndFrame())
+	}
+	if next.EnteredFrame() != 0 || next.EndFrame() != 0 {
+		t.Fatalf("next boundaries before handoff = (%d, %d), want (0, 0)", next.EnteredFrame(), next.EndFrame())
+	}
+
+	assertRender(t, &m, 2, .5, .6)
+	if first.EndFrame() != 22 || next.EnteredFrame() != 23 || next.EndFrame() != 24 {
+		t.Fatalf("boundaries after gapless handoff = (%d, %d), (%d, %d)", first.EnteredFrame(), first.EndFrame(), next.EnteredFrame(), next.EndFrame())
+	}
+
+	t.Run("known length finishes before reader close", func(t *testing.T) {
+		closing, release := make(chan struct{}), make(chan struct{})
+		a, err := Prepare(t.Context(), Source{
+			Frames: 2,
+			Open: func(context.Context, int64) (Reader, error) {
+				return &blockingCloseReader{
+					r:       &monoFixture{samples: []float32{.2, .3}},
+					closing: closing,
+					release: release,
+				}, nil
+			},
+		}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			select {
+			case <-release:
+			default:
+				close(release)
+			}
+			a.Close()
+		})
+		select {
+		case <-closing:
+		case <-time.After(time.Second):
+			t.Fatal("reader did not finish producing declared frames")
+		}
+		b := readyTrack(t, .5)
+		var m Mixer
+		m.ResetClock(20)
+		m.Set(a, b, 0)
+		assertRender(t, &m, 2, .2, .3)
+		if a.EnteredFrame() != 21 || a.EndFrame() != 22 {
+			t.Fatalf("boundaries = (%d, %d), want (21, 22)", a.EnteredFrame(), a.EndFrame())
+		}
+		assertRender(t, &m, 1, .5)
+		if b.EnteredFrame() != 23 || b.EndFrame() != 23 {
+			t.Fatalf("next boundaries = (%d, %d), want (23, 23)", b.EnteredFrame(), b.EndFrame())
+		}
+		close(release)
+		waitPrepared(t, a)
+	})
+}
+
+func TestUnknownLengthStreamEndFrame(t *testing.T) {
+	t.Run("decoded exact fill", func(t *testing.T) {
+		a := readyTrackFrom(t, 0, &monoFixture{samples: []float32{.2, .3}})
+		var m Mixer
+		m.ResetClock(20)
+		m.Set(a, nil, 0)
+		assertRender(t, &m, 2, .2, .3)
+		if a.EnteredFrame() != 21 || a.EndFrame() != 22 {
+			t.Fatalf("decoded unknown-length boundaries = (%d, %d), want (21, 22)", a.EnteredFrame(), a.EndFrame())
+		}
+	})
+
+	t.Run("streaming continuation", func(t *testing.T) {
+		firstSent, release := make(chan struct{}), make(chan struct{})
+		a, err := Prepare(t.Context(), Source{
+			Open: func(ctx context.Context, _ int64) (Reader, error) {
+				step := 0
+				return fixtureReader(func(out []float32) (int, error) {
+					switch step {
+					case 0:
+						step++
+						out[0], out[1] = .2, .2
+						out[2], out[3] = .3, .3
+						return 2, nil
+					case 1:
+						step++
+						close(firstSent)
+						select {
+						case <-release:
+							out[0], out[1] = .4, .4
+							return 1, io.EOF
+						case <-ctx.Done():
+							return 0, ctx.Err()
+						}
+					default:
+						return 0, io.EOF
+					}
+				}), nil
+			},
+		}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(a.Close)
+		select {
+		case <-firstSent:
+		case <-time.After(time.Second):
+			t.Fatal("fixture did not buffer its first chunk")
+		}
+
+		var m Mixer
+		m.ResetClock(20)
+		m.Set(a, nil, 0)
+		assertRender(t, &m, 2, .2, .3)
+		if a.EnteredFrame() != 21 || a.EndFrame() != 0 {
+			t.Fatalf("streaming boundaries before EOF = (%d, %d), want (21, 0)", a.EnteredFrame(), a.EndFrame())
+		}
+
+		close(release)
+		waitPrepared(t, a)
+		assertRender(t, &m, 1, .4)
+		if a.EndFrame() != 23 {
+			t.Fatalf("streaming EndFrame after final sample = %d, want 23", a.EndFrame())
+		}
+	})
+
+	t.Run("deferred EOF transitions to next", func(t *testing.T) {
+		firstSent, release := make(chan struct{}), make(chan struct{})
+		a, err := Prepare(t.Context(), Source{
+			Open: func(ctx context.Context, _ int64) (Reader, error) {
+				step := 0
+				return fixtureReader(func(out []float32) (int, error) {
+					if step == 0 {
+						step++
+						out[0], out[1] = .2, .2
+						out[2], out[3] = .3, .3
+						return 2, nil
+					}
+					close(firstSent)
+					select {
+					case <-release:
+						return 0, io.EOF
+					case <-ctx.Done():
+						return 0, ctx.Err()
+					}
+				}), nil
+			},
+		}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(a.Close)
+		select {
+		case <-firstSent:
+		case <-time.After(time.Second):
+			t.Fatal("fixture did not buffer its first chunk")
+		}
+		next := readyTrack(t, .5)
+
+		var m Mixer
+		m.ResetClock(20)
+		m.Set(a, next, 0)
+		assertRender(t, &m, 2, .2, .3)
+		if a.EnteredFrame() != 21 || a.EndFrame() != 0 || next.EnteredFrame() != 0 {
+			t.Fatalf("boundaries before EOF = (%d, %d), next=%d", a.EnteredFrame(), a.EndFrame(), next.EnteredFrame())
+		}
+
+		close(release)
+		waitPrepared(t, a)
+		assertRender(t, &m, 1, .5)
+		if a.EndFrame() != 22 || next.EnteredFrame() != 23 || next.EndFrame() != 23 {
+			t.Fatalf("boundaries after deferred EOF = (%d, %d), (%d, %d)", a.EnteredFrame(), a.EndFrame(), next.EnteredFrame(), next.EndFrame())
+		}
+	})
+}
+
+func TestPrepareUsesOffsetAndCancelsReader(t *testing.T) {
+	opening := make(chan int64, 1)
+	canceled := make(chan struct{})
+	track, err := Prepare(t.Context(), Source{
+		Frames: 100,
+		Open: func(ctx context.Context, start int64) (Reader, error) {
+			opening <- start
+			<-ctx.Done()
+			close(canceled)
+			return nil, ctx.Err()
+		},
+	}, 58)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(track.Close)
+	select {
+	case got := <-opening:
+		if got != 58 {
+			t.Fatalf("decoded from %d, want 58", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("the reader did not open")
+	}
+	track.Close()
+	select {
+	case <-canceled:
+	case <-time.After(time.Second):
+		t.Fatal("closing a prepared track left its reader pending")
+	}
+}
+
+func TestRenderDoesNotAllocate(t *testing.T) {
+	for _, mode := range []struct {
+		name    string
+		overlap int64
+	}{{"single track", 0}, {"crossfade", 128}} {
+		t.Run(mode.name, func(t *testing.T) {
+			track := readyTrack(t, make([]float32, 256)...)
+			var next *Track
+			if mode.overlap > 0 {
+				next = readyTrack(t, make([]float32, 256)...)
+			}
+			var m Mixer
+			m.Set(track, next, mode.overlap)
+			if next != nil {
+				m.Render(make([]float32, 2*128))
+			}
+			out := make([]float32, 2)
+			if n := testing.AllocsPerRun(100, func() { m.Render(out) }); n != 0 {
+				t.Fatalf("the audio callback allocated %v times per frame", n)
+			}
+		})
+	}
+}
+
+func readyTrack(t *testing.T, samples ...float32) *Track {
+	t.Helper()
+	return readyTrackFrom(t, int64(len(samples)), &monoFixture{samples: samples})
+}
+
+func readyTrackFrom(t *testing.T, frames int64, r Reader) *Track {
+	t.Helper()
+	track, err := Prepare(t.Context(), Source{
+		Frames: frames,
+		Open:   func(context.Context, int64) (Reader, error) { return r, nil },
+	}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(track.Close)
+	waitPrepared(t, track)
+	return track
+}
+
+func waitPrepared(t *testing.T, track *Track) {
+	t.Helper()
+	for deadline := time.Now().Add(time.Second); !track.complete.Load(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("fixture did not finish decoding")
+		}
+	}
+	if err := track.Err(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertRender(t *testing.T, m *Mixer, rendered int, samples ...float32) {
+	t.Helper()
+	out := make([]float32, len(samples)*2)
+	if n := m.Render(out); n != rendered {
+		t.Fatalf("rendered %d frames, want %d", n, rendered)
+	}
+	for i, want := range samples {
+		for channel := range 2 {
+			if got := out[i*2+channel]; math.Abs(float64(got-want)) > 1e-6 {
+				t.Errorf("frame %d channel %d = %v, want %v", i, channel, got, want)
+			}
+		}
+	}
+}
+
+type monoFixture struct{ samples []float32 }
+
+func (r *monoFixture) ReadFrames(out []float32) (int, error) {
+	n := min(len(out)/2, len(r.samples))
+	for i, sample := range r.samples[:n] {
+		out[2*i], out[2*i+1] = sample, sample
+	}
+	r.samples = r.samples[n:]
+	if len(r.samples) == 0 {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+func (*monoFixture) Close() error { return nil }
+
+type fixtureReader func([]float32) (int, error)
+
+func (r fixtureReader) ReadFrames(out []float32) (int, error) { return r(out) }
+func (fixtureReader) Close() error                            { return nil }
+
+type blockingCloseReader struct {
+	r       Reader
+	closing chan struct{}
+	release chan struct{}
+}
+
+func (r *blockingCloseReader) ReadFrames(out []float32) (int, error) {
+	return r.r.ReadFrames(out)
+}
+
+func (r *blockingCloseReader) Close() error {
+	close(r.closing)
+	<-r.release
+	return r.r.Close()
+}

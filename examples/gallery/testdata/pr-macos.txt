@@ -1,0 +1,34 @@
+# The gallery tests a pull request runs on macOS, one name per line: the cases only macOS's AppKit, windows, menus, focus, native text, video, shaders, pixels and input check. Gallery (web) runs the shared cases on every pull request, and the daily full test and releases run all of them on macOS.
+# A new test that checks something only macOS shows belongs here; TestGalleryPullRequestSubsetNamesTests fails on a name that is no longer a test.
+
+# Windows, menus and focus
+TestNarrowDesktop
+TestTabShellBlursHiddenInput
+TestSettingsMenuItem
+TestApplicationMenu
+TestNativePopupMenu
+TestPopupCleanupDoesNotTakeTheNextAppsInput
+
+# AppKit controls and WebView
+TestSystemSwitch
+TestWebInput
+TestWebEvaluate
+
+# Native text
+TestARegisteredFontMeasures
+TestSpanBackgroundBand
+TestSelectingInAScrollViewKeepsItsPlace
+TestSelectingReportsTheText
+TestRichEditorFocusesConfinedDocument
+TestRichEditorTakesTyping
+
+# Native video, shaders, pixels and input
+TestFinishedVideoWaitsForReplay
+TestTargetStepsSettleWhileVideoProgressTicks
+TestShaderEffects
+TestDialogStyleUpdatesOpenSurface
+TestStickyEndInsetsOnThePlatform
+TestControlsOnThePlatform
+TestPointersFollowNestedTransforms
+TestPointersFollowTransformsAfterScrollAndStyleChanges
+TestTerminal

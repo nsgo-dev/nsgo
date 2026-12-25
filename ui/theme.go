@@ -1,0 +1,374 @@
+package ui
+
+import (
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+)
+
+// Colors are ui's colors where a scope is: each method reads its
+// color from the palette shown there, the theme's roles under ui's
+// names and the ones core.DefaultTheme adds to Palette.Colors. A StyleFunc or Draw that
+// calls one follows the palette; a method value (colors.Muted) is a
+// color to hand to what reads it so.
+type Colors struct{ cx *core.Scope }
+
+// ColorsOf is ui's colors where cx is.
+func ColorsOf(cx *core.Scope) Colors { return Colors{cx} }
+
+// Pass these semantic colors from core.DefaultTheme's Palette.Colors directly to core.Style color fields (Background, Color, BorderColor, etc.) to follow theme changes without StyleFunc closures.
+var (
+	ColorInset       = core.ThemeColor("inset")
+	ColorRaised      = core.ThemeColor("raised")
+	ColorField       = core.ThemeColor("field")
+	ColorFieldBorder = core.ThemeColor("fieldBorder")
+	ColorLine        = core.ThemeColor("line")
+	ColorFaint       = core.ThemeColor("faint")
+	ColorAccentFill  = core.ThemeColor("accentFill")
+	ColorLight       = core.ThemeColor("light")
+	ColorOnLight     = core.ThemeColor("onLight")
+	ColorTrack       = core.ThemeColor("track")
+	ColorKnob        = core.ThemeColor("knob")
+	ColorCode        = core.ThemeColor("code")
+	ColorInfo        = core.ThemeColor("info")
+	ColorDown        = core.ThemeColor("down")
+)
+
+func (c Colors) role(name string) core.Color { return c.cx.Palette().Colors[name] }
+
+// Background is the page behind the cards; Surface a card; Inset a
+// surface inside a card; Raised a control on a card.
+func (c Colors) Background() core.Color { return c.cx.Palette().Background }
+func (c Colors) Surface() core.Color    { return c.cx.Palette().Surface }
+func (c Colors) Inset() core.Color      { return c.role("inset") }
+func (c Colors) Raised() core.Color     { return c.role("raised") }
+
+// Field is an input's well, below the card and the insets it sits on;
+// FieldBorder its edge.
+func (c Colors) Field() core.Color       { return c.role("field") }
+func (c Colors) FieldBorder() core.Color { return c.role("fieldBorder") }
+func (c Colors) Border() core.Color      { return c.cx.Palette().Border }
+
+// Line is the hairlines inside insets.
+func (c Colors) Line() core.Color  { return c.role("line") }
+func (c Colors) Text() core.Color  { return c.cx.Palette().Text }
+func (c Colors) Muted() core.Color { return c.cx.Palette().TextMuted }
+func (c Colors) Faint() core.Color { return c.role("faint") }
+
+// Accent is the accent as a foreground: text, icons, lines, small marks.
+// AccentFill is the accent as a fill, with OnAccent on it.
+func (c Colors) Accent() core.Color     { return c.cx.Palette().Accent }
+func (c Colors) AccentFill() core.Color { return c.role("accentFill") }
+func (c Colors) OnAccent() core.Color   { return c.cx.Palette().AccentText }
+
+// Light is the main action's button, light on the dark page and dark on
+// the light one, with OnLight on it.
+func (c Colors) Light() core.Color   { return c.role("light") }
+func (c Colors) OnLight() core.Color { return c.role("onLight") }
+
+// Track and Knob are a switch's when off.
+func (c Colors) Track() core.Color { return c.role("track") }
+func (c Colors) Knob() core.Color  { return c.role("knob") }
+
+// Hover is a control under the pointer, Pressed one held down.
+func (c Colors) Hover() core.Color   { return c.cx.Palette().SurfaceHover }
+func (c Colors) Pressed() core.Color { return c.cx.Palette().SurfacePressed }
+
+// Code is code inside insets.
+func (c Colors) Code() core.Color   { return c.role("code") }
+func (c Colors) Info() core.Color   { return c.role("info") }
+func (c Colors) Warn() core.Color   { return c.cx.Palette().Warning }
+func (c Colors) Danger() core.Color { return c.cx.Palette().Danger }
+func (c Colors) Up() core.Color     { return c.cx.Palette().Success }
+func (c Colors) Down() core.Color   { return c.role("down") }
+
+// Palette is ui's colors at one moment, for code that reads
+// many at once, such as a Draw.
+type Palette struct {
+	Background, Surface, Inset, Raised, Field, FieldBorder, Border, Line core.Color
+	Text, Muted, Faint, Accent, AccentFill, OnAccent, Light, OnLight     core.Color
+	Track, Knob, Hover, Pressed, Code, Info, Warn, Danger, Up, Down      core.Color
+	// Selection is selected text and rows; AccentHover and AccentPressed
+	// are the accent's fill under the pointer and held down.
+	Selection, AccentHover, AccentPressed core.Color
+}
+
+// Now is the colors where c is as they are now; a Draw that calls it
+// draws again when they change.
+func (c Colors) Now() Palette {
+	p := c.cx.Palette()
+	r := p.Colors
+	return Palette{
+		Background: p.Background, Surface: p.Surface, Inset: r["inset"], Raised: r["raised"],
+		Field: r["field"], FieldBorder: r["fieldBorder"], Border: p.Border, Line: r["line"],
+		Text: p.Text, Muted: p.TextMuted, Faint: r["faint"],
+		Accent: p.Accent, AccentFill: r["accentFill"], OnAccent: p.AccentText,
+		Light: r["light"], OnLight: r["onLight"], Track: r["track"], Knob: r["knob"],
+		Hover: p.SurfaceHover, Pressed: p.SurfacePressed, Code: r["code"],
+		Info: r["info"], Warn: p.Warning, Danger: p.Danger, Up: p.Success, Down: r["down"],
+		Selection: p.Selection, AccentHover: p.AccentHover, AccentPressed: p.AccentPressed,
+	}
+}
+
+// Themed is what build returns, built again when what it reads (the
+// palette) changes: a component's styles by part, for its StylesFunc.
+func Themed[T any](cx *core.Scope, build func() T) func() T {
+	return core.NewMemoFunc(cx, build, nil).Get
+}
+
+// Tints are translucent tints of the tones where a scope is, for fills
+// behind text, read as ColorsOf's are.
+type Tints struct{ cx *core.Scope }
+
+// TintsOf is the tones' tints where cx is.
+func TintsOf(cx *core.Scope) Tints { return Tints{cx} }
+
+// tint is c at the opacity of a tint in the appearance shown.
+func (t Tints) tint(c core.Color, light, dark float32) core.Color {
+	if t.cx.Dark() {
+		return Alpha(c, dark)
+	}
+	return Alpha(c, light)
+}
+
+func (t Tints) Accent() core.Color {
+	colors := ColorsOf(t.cx)
+	if t.cx.Dark() {
+		return Alpha(colors.Accent(), 0.14)
+	}
+	return Alpha(colors.AccentFill(), 0.12)
+}
+func (t Tints) Info() core.Color   { return t.tint(ColorsOf(t.cx).Info(), 0.10, 0.16) }
+func (t Tints) Warn() core.Color   { return t.tint(ColorsOf(t.cx).Warn(), 0.11, 0.16) }
+func (t Tints) Danger() core.Color { return t.tint(ColorsOf(t.cx).Danger(), 0.10, 0.16) }
+func (t Tints) Up() core.Color     { return t.tint(ColorsOf(t.cx).Up(), 0.10, 0.16) }
+func (t Tints) Down() core.Color   { return t.tint(ColorsOf(t.cx).Down(), 0.10, 0.16) }
+
+// Fins are the finishes where a scope is, read as ColorsOf's colors are.
+type Fins struct{ cx *core.Scope }
+
+// FinOf is the finishes where cx is.
+func FinOf(cx *core.Scope) Fins { return Fins{cx} }
+
+// shown is the finishes of the appearance shown.
+func (f Fins) shown() *finishes {
+	if f.cx.Dark() {
+		return &darkFinishes
+	}
+	return &lightFinishes
+}
+
+func (f Fins) Card() Finish   { return f.shown().card }
+func (f Fins) Inset() Finish  { return f.shown().inset }
+func (f Fins) Field() Finish  { return f.shown().field }
+func (f Fins) Raised() Finish { return f.shown().raised }
+func (f Fins) Light() Finish  { return f.shown().light }
+func (f Fins) Accent() Finish { return f.shown().accent }
+func (f Fins) Track() Finish  { return f.shown().track }
+func (f Fins) Knob() Finish   { return f.shown().knob }
+
+// Pill is lit glass floating over a track: the selected segment, a small
+// round button.
+func (f Fins) Pill() Finish {
+	raised := ColorsOf(f.cx).Raised()
+	pill := f.shown().pill
+	pill.Background, pill.Border = raised, raised
+	return pill
+}
+
+// Chip is a tinted capsule's rim and highlight (badges).
+func (f Fins) Chip() Finish { return f.shown().chip }
+
+// Glass is a bar floating over content: translucent, blurred, rimmed.
+func (f Fins) Glass() Finish { return f.floating(f.shown().glass) }
+
+// Menu is a floating popup panel (menus, popovers, dropdowns): the
+// system's material with a translucent tint where popups draw one
+// (core.Env.PopupMaterials: macOS, Windows 11), and opaque on the theme's
+// surface elsewhere.
+func (f Fins) Menu() Finish {
+	p := f.cx.Palette()
+	fin := f.shown().menu
+	fin.Border = p.Border
+	if f.cx.Env().PopupMaterials() {
+		fin.Background = Alpha(p.Surface, 0.45)
+		fin.Backdrop = []core.Filter{core.Blur(24)}
+		fin.BackdropMaterial = core.BackdropRegular
+		return fin
+	}
+	fin.Background = p.Surface
+	return fin
+}
+
+// Dialog is a modal panel over the dim: a deeper shadow than a menu's and
+// a solid rim, the page's color mixed with the text's, as a
+// translucent one sinks into the dim and the shadow under it. Light takes
+// more of the text: at that mix its rim is the dimmed page's gray.
+func (f Fins) Dialog() Finish {
+	p := f.cx.Palette()
+	fin := f.floating(f.shown().dialog)
+	mix := float32(0.4)
+	if f.cx.Dark() {
+		mix = 0.25
+	}
+	fin.Border = Mix(p.Background, p.Text, mix)
+	return fin
+}
+
+// Scrim is the dim behind a desktop dialog: light on a light theme and
+// stronger on a dark one, where a faint black barely dims bright content.
+func (f Fins) Scrim() Finish { return f.shown().scrim }
+
+// floating is fin over the page's color, rimmed with the border's.
+func (f Fins) floating(fin Finish) Finish {
+	p := f.cx.Palette()
+	fin.Background, fin.Border = Alpha(p.Background, 0.92), p.Border
+	return fin
+}
+
+// Alpha returns c at opacity a.
+func Alpha(c core.Color, a float32) core.Color { return c.WithAlpha(a) }
+
+// Mix is a mixed with b by t, from 0 (a) to 1 (b), alpha included.
+func Mix(a, b core.Color, t float32) core.Color { return a.Mix(b, t) }
+
+// Finish is a surface's light and depth: a gradient over its color, its
+// shadows, a rim and, for glass, a blur and optional system material of
+// what is behind.
+type Finish struct {
+	Background       core.Color
+	Gradients        []core.Gradient
+	Shadows          []core.BoxShadow
+	Border           core.Color
+	Backdrop         []core.Filter
+	BackdropMaterial core.BackdropMaterial
+}
+
+// Style is the finish as a style to merge into a surface's.
+func (f Finish) Style() core.Style {
+	return core.Style{
+		Background:       f.Background,
+		Gradients:        f.Gradients,
+		Shadows:          f.Shadows,
+		BorderColor:      f.Border,
+		BackdropFilters:  f.Backdrop,
+		BackdropMaterial: f.BackdropMaterial,
+	}
+}
+
+// Over merges the finish into s, keeping what s sets.
+func (f Finish) Over(s core.Style) core.Style { return f.Style().Merge(s) }
+
+// finishes are NSGo's: flat surfaces, a hairline shadow under raised
+// controls and the knob, and a soft one under what floats. Fins gives
+// what floats the theme's colors.
+type finishes struct {
+	card, inset, field, raised, light, accent, track, knob, pill, chip, glass, menu, dialog, scrim Finish
+}
+
+// Shadow is one of CSS's box-shadow layers: x, y, blur, spread, color.
+func Shadow(x, y, blur, spread core.Points, c core.Color) core.BoxShadow {
+	return core.BoxShadow{Offset: core.Point{X: x, Y: y}, Blur: blur, Spread: spread, Color: c}
+}
+
+// Inner is an inset shadow layer.
+func Inner(x, y, blur core.Points, c core.Color) core.BoxShadow {
+	return core.BoxShadow{Offset: core.Point{X: x, Y: y}, Blur: blur, Color: c, Inset: true}
+}
+
+// Black and White are black and white at opacity a.
+func Black(a float32) core.Color { return core.RGBA(0x000000, a) }
+
+func White(a float32) core.Color { return core.RGBA(0xffffff, a) }
+
+func shadows(s ...core.BoxShadow) []core.BoxShadow { return s }
+
+var darkFinishes = finishes{
+	raised: Finish{Shadows: shadows(Shadow(0, 1, 2, 0, Black(0.2)))},
+	knob:   Finish{Shadows: shadows(Shadow(0, 1, 2, 0, Black(0.35)))},
+	pill:   Finish{Shadows: shadows(Shadow(0, 1, 2, 0, Black(0.4)))},
+	glass:  Finish{Shadows: shadows(Shadow(0, 4, 16, 0, Black(0.3))), Backdrop: []core.Filter{core.Blur(20)}},
+	menu:   Finish{Shadows: shadows(Shadow(0, 4, 16, 0, Black(0.3)))},
+	dialog: Finish{Shadows: shadows(Shadow(0, 8, 24, 0, Black(0.45))), Backdrop: []core.Filter{core.Blur(24)}},
+	scrim:  Finish{Background: Black(0.5)},
+}
+
+var lightFinishes = finishes{
+	raised: Finish{Shadows: shadows(Shadow(0, 1, 2, 0, Black(0.07)))},
+	knob:   Finish{Shadows: shadows(Shadow(0, 1, 2, 0, Black(0.2)))},
+	pill:   Finish{Shadows: shadows(Shadow(0, 1, 2, 0, Black(0.14)))},
+	glass:  Finish{Shadows: shadows(Shadow(0, 4, 16, 0, Black(0.14))), Backdrop: []core.Filter{core.Blur(20)}},
+	menu:   Finish{Shadows: shadows(Shadow(0, 4, 16, 0, Black(0.14)))},
+	dialog: Finish{Shadows: shadows(Shadow(0, 8, 24, 0, Black(0.2))), Backdrop: []core.Filter{core.Blur(24)}},
+	scrim:  Finish{Background: Black(0.18)},
+}
+
+// Mono is the monospaced family, for code (API names, identifiers).
+const Mono = core.FontMonospace
+
+// Corner radii.
+const (
+	RadiusCard    core.Points = 12
+	RadiusInset   core.Points = 8
+	RadiusControl core.Points = 8
+)
+
+// The motion every control shares: quick, slightly springy.
+var (
+	pressSpring  = core.SpringConfig{Stiffness: 520, Damping: 34}
+	SettleSpring = core.SpringConfig{Stiffness: 320, Damping: 30}
+	EaseOutCubic = core.Easing{Kind: core.EasingCubic, Mode: core.EaseModeOut}
+	EnterTiming  = core.TimingConfig{Duration: 420 * time.Millisecond, Easing: EaseOutCubic}
+	switchTiming = core.TimingConfig{Duration: 200 * time.Millisecond, Easing: core.Easing{Kind: core.EasingCubic, Mode: core.EaseModeInOut}}
+)
+
+// Spring and Timing start an animation of v on the platform.
+func Spring(cx *core.Scope, v *core.AnimatedValue, to float64, c core.SpringConfig) {
+	cx.StartAnimation(core.Spring(v, to, c), nil)
+}
+
+func Timing(cx *core.Scope, v *core.AnimatedValue, to float64, c core.TimingConfig) {
+	cx.StartAnimation(core.Timing(v, to, c), nil)
+}
+
+// Lerp maps v's 0 to 1 onto from to to.
+func Lerp(v core.AnimatedNode, from, to float64) core.AnimatedNode {
+	return core.Interpolate(v, core.Interpolation{Input: []float64{0, 1}, Output: []float64{from, to}})
+}
+
+const (
+	focusRingMinOffset = -4
+	focusRingMaxOffset = 4
+)
+
+var (
+	hoveredStyle = core.Style{Background: core.ColorText.Faded(0.05)}
+	focusRings   = func() [focusRingMaxOffset - focusRingMinOffset + 1]core.Style {
+		var rings [focusRingMaxOffset - focusRingMinOffset + 1]core.Style
+		for i := range rings {
+			rings[i] = core.Style{
+				OutlineWidth:  2,
+				OutlineColor:  core.ColorFocus,
+				OutlineOffset: core.Points(focusRingMinOffset + i),
+			}
+		}
+		return rings
+	}()
+)
+
+// Hovered is a pressable under the pointer: a whisper of the text color
+// over its surface, quieter than pressed and than selected. Treat the
+// returned style as read-only.
+func Hovered() *core.Style {
+	return &hoveredStyle
+}
+
+// FocusRing is the keyboard focus, for a FocusVisible style: a 2-point ring of the
+// accent-derived focus color inside the view's edge (offset 2 puts it outside,
+// around a filled button). Treat the returned style as read-only.
+func FocusRing(offset core.Points) *core.Style {
+	if i := int(offset); core.Points(i) == offset && i >= focusRingMinOffset && i <= focusRingMaxOffset {
+		return &focusRings[i-focusRingMinOffset]
+	}
+	return &core.Style{OutlineWidth: 2, OutlineColor: core.ColorFocus, OutlineOffset: offset}
+}

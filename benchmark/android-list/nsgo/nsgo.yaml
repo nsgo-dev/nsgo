@@ -1,0 +1,7 @@
+name: List Pacing
+id: dev.nsgo.bench.listpacing
+version: 0.1.0
+
+build:
+  output: dist
+  targets: [android_arm64]

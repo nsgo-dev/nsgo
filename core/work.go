@@ -1,0 +1,89 @@
+package core
+
+// workObserver receives transitions between scopes on the engine goroutine.
+type workObserver struct{ active func(bool) }
+
+// ObserveWork accounts the engine's time to this scope and its descendants, as a sandbox host does to hold code to a budget. active runs on the engine goroutine when owned reactive, mounting, commit or layout work starts or stops. Nested work is counted once; work belonging to another observer or an unobserved scope pauses it. Install it once, before building the scope's views. Disposal removes it.
+func (cx *Scope) ObserveWork(active func(bool)) {
+	cx.rt.check()
+	if cx.work != nil || active == nil || cx.Disposed() {
+		panic("core: invalid work observer")
+	}
+	cx.work = &workObserver{active: active}
+	if !cx.rt.workObserved {
+		cx.rt.workObserved = true
+		// Views built before observation still switch attribution when a walk
+		// reaches them from an observed view, including held or reparented views.
+		for _, tree := range cx.rt.surfaces {
+			tree.observeLayoutWork()
+		}
+		if cx.rt.tree != nil {
+			cx.rt.tree.observeLayoutWork()
+		}
+	}
+	cx.addCleanup(func() { cx.work = nil })
+}
+
+// BeginWork marks a span of work entered on the scope's behalf, such as a call into a script runtime. It switches engine work to this scope's nearest observer and returns its restore function, or nil when attribution did not change. Call the restore function before running unrelated work. Both calls belong to the engine goroutine.
+func (cx *Scope) BeginWork() func() {
+	if cx == nil {
+		return nil
+	}
+	return cx.rt.beginWork(cx)
+}
+
+func (rt *runtime) beginWork(cx *Scope) func() {
+	if !rt.workObserved || rt.workSuspended {
+		return nil
+	}
+	var next *workObserver
+	for owner := cx; owner != nil; owner = owner.parent {
+		if owner.work != nil {
+			next = owner.work
+			break
+		}
+	}
+	prev := rt.activeWork
+	if prev == next {
+		return nil
+	}
+	rt.setWork(next)
+	return func() { rt.setWork(prev) }
+}
+
+// suspendWork pauses work attribution until the returned function runs, so
+// commit verification passes never charge Scope.ObserveWork observers.
+func (rt *runtime) suspendWork() func() {
+	if !rt.workObserved || rt.workSuspended {
+		return nil
+	}
+	prev := rt.activeWork
+	rt.workSuspended = true
+	if prev != nil {
+		rt.setWork(nil)
+	}
+	return func() {
+		rt.workSuspended = false
+		if prev != nil {
+			rt.setWork(prev)
+		}
+	}
+}
+
+func (rt *runtime) setWork(next *workObserver) {
+	if rt.activeWork != nil {
+		rt.activeWork.active(false)
+	}
+	rt.activeWork = next
+	if next != nil {
+		next.active(true)
+	}
+}
+
+func (t *Tree) observeLayoutWork() {
+	for _, n := range t.nodes {
+		if n != nil && n.owner != nil && n.lstate != nil {
+			n.lstate.SetBeginWork(n.owner.BeginWork)
+		}
+	}
+}

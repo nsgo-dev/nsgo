@@ -1,0 +1,699 @@
+// Copyright 2020 The Ebiten Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Modified by the MyGo contributors: fragment libraries (library, and
+// Fragment in fragment.go).
+
+package msl
+
+import (
+	"fmt"
+	"go/constant"
+	"go/token"
+	"math"
+	"regexp"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/internal/shaderir"
+)
+
+const (
+	vertexOut = "varyings"
+)
+
+type compileContext struct {
+	structNames        map[string]string
+	structTypes        []shaderir.Type
+	assignedAttributes []bool
+
+	// vertexFuncIndices is the set of the indices of the functions reachable from the vertex entry point.
+	// Metal allows [[front_facing]] only in fragment functions, so these functions do not take front_facing.
+	vertexFuncIndices map[int]struct{}
+
+	// library is set for a fragment library (Fragment), whose functions take no front_facing:
+	// MyGo's renderers draw only front faces.
+	library bool
+
+	// loops are the loops being written.
+	loops loops
+}
+
+func (c *compileContext) isVertexFunc(index int) bool {
+	if c.library {
+		return true
+	}
+	_, ok := c.vertexFuncIndices[index]
+	return ok
+}
+
+func (c *compileContext) registerStructs(p *shaderir.Program, t *shaderir.Type) {
+	switch t.Main {
+	case shaderir.Array, shaderir.PtrFunction, shaderir.PtrPrivate:
+		c.registerStructs(p, &t.Sub[0])
+	case shaderir.Struct:
+		c.structName(p, t)
+	}
+}
+
+func (c *compileContext) structName(p *shaderir.Program, t *shaderir.Type) string {
+	if t.Main != shaderir.Struct {
+		panic("msl: the given type at structName must be a struct")
+	}
+	s := t.String()
+	if n, ok := c.structNames[s]; ok {
+		return n
+	}
+	for i := range t.Sub {
+		c.registerStructs(p, &t.Sub[i])
+	}
+	n := fmt.Sprintf("S%d", len(c.structNames))
+	c.structNames[s] = n
+	c.structTypes = append(c.structTypes, *t)
+	return n
+}
+
+func Prelude() string {
+	return `#include <metal_stdlib>
+
+using namespace metal;
+
+constexpr sampler __texelSampler(coord::pixel, filter::nearest, address::clamp_to_zero);
+
+template<typename T, typename U>
+T mod(T x, U y) {
+	return x - y * floor(x/y);
+}
+
+// Metal defines sign only for floating-point types. These overloads cover int and ivecN arguments.
+int sign(int x) {
+	return int(x > 0) - int(x < 0);
+}
+
+int2 sign(int2 x) {
+	return int2(x > 0) - int2(x < 0);
+}
+
+int3 sign(int3 x) {
+	return int3(x > 0) - int3(x < 0);
+}
+
+int4 sign(int4 x) {
+	return int4(x > 0) - int4(x < 0);
+}
+
+// WGSL's bitcasts (package shader/wgsl), by width.
+int as_type_int(float x) { return as_type<int>(x); }
+int2 as_type_int(float2 x) { return as_type<int2>(x); }
+int3 as_type_int(float3 x) { return as_type<int3>(x); }
+int4 as_type_int(float4 x) { return as_type<int4>(x); }
+uint as_type_uint(float x) { return as_type<uint>(x); }
+uint2 as_type_uint(float2 x) { return as_type<uint2>(x); }
+uint3 as_type_uint(float3 x) { return as_type<uint3>(x); }
+uint4 as_type_uint(float4 x) { return as_type<uint4>(x); }
+float as_type_float(int x) { return as_type<float>(x); }
+float2 as_type_float(int2 x) { return as_type<float2>(x); }
+float3 as_type_float(int3 x) { return as_type<float3>(x); }
+float4 as_type_float(int4 x) { return as_type<float4>(x); }
+float as_type_float(uint x) { return as_type<float>(x); }
+float2 as_type_float(uint2 x) { return as_type<float2>(x); }
+float3 as_type_float(uint3 x) { return as_type<float3>(x); }
+float4 as_type_float(uint4 x) { return as_type<float4>(x); }`
+}
+
+const (
+	VertexName   = "Vertex"
+	FragmentName = "Fragment"
+)
+
+func Compile(p *shaderir.Program) (shader string) {
+	c := &compileContext{
+		structNames:        map[string]string{},
+		assignedAttributes: p.AssignedAttributes(),
+		vertexFuncIndices:  map[int]struct{}{},
+	}
+	if p.VertexFunc.Block != nil {
+		for _, f := range p.ReachableFuncsFromBlock(p.VertexFunc.Block) {
+			c.vertexFuncIndices[f.Index] = struct{}{}
+		}
+	}
+
+	hasVertex := p.VertexFunc.Block != nil && len(p.VertexFunc.Block.Stmts) > 0
+	hasFragment := p.FragmentFunc.Block != nil && len(p.FragmentFunc.Block.Stmts) > 0
+
+	var lines []string
+	lines = append(lines, strings.Split(Prelude(), "\n")...)
+	lines = append(lines, "", "{{.Structs}}")
+
+	if len(p.Uniforms) > 0 {
+		lines = append(lines, "")
+		lines = append(lines, "struct Uniforms {")
+		for i, u := range p.Uniforms {
+			lines = append(lines, fmt.Sprintf("\t%s;", c.varDecl(p, &u, fmt.Sprintf("U%d", i), false)))
+		}
+		lines = append(lines, "};")
+	}
+
+	if len(p.Privates) > 0 {
+		lines = append(lines, "")
+		lines = append(lines, "struct Privates {")
+		for i, pv := range p.Privates {
+			lines = append(lines, fmt.Sprintf("\t%s;", c.varDecl(p, &pv, fmt.Sprintf("P%d", i), false)))
+		}
+		lines = append(lines, "};")
+	}
+
+	// The entry functions refer to Attributes and Varyings even when these have no members.
+	if len(p.Attributes) > 0 || hasVertex {
+		lines = append(lines, "")
+		lines = append(lines, "struct Attributes {")
+		for i, a := range p.Attributes {
+			lines = append(lines, fmt.Sprintf("\t%s;", c.varDecl(p, &a, fmt.Sprintf("M%d", i), false)))
+		}
+		lines = append(lines, "};")
+	}
+
+	if len(p.Varyings) > 0 || hasVertex || hasFragment {
+		lines = append(lines, "")
+		lines = append(lines, "struct Varyings {")
+		lines = append(lines, "\tfloat4 Position [[position]];")
+		for i, v := range p.Varyings {
+			lines = append(lines, fmt.Sprintf("\t%s;", c.varDecl(p, &v, fmt.Sprintf("M%d", i), false)))
+		}
+		lines = append(lines, "};")
+	}
+
+	if len(p.Funcs) > 0 {
+		lines = append(lines, "")
+		for _, f := range p.Funcs {
+			lines = append(lines, c.function(p, &f, true)...)
+		}
+		for _, f := range p.Funcs {
+			if len(lines) > 0 && lines[len(lines)-1] != "" {
+				lines = append(lines, "")
+			}
+			lines = append(lines, c.function(p, &f, false)...)
+		}
+	}
+
+	if hasVertex {
+		lines = append(lines, "")
+		lines = append(lines,
+			fmt.Sprintf("vertex Varyings %s(", VertexName),
+			"\tuint vid [[vertex_id]],",
+			"\tconst device Attributes* attributes [[buffer(0)]]")
+		if len(p.Uniforms) > 0 {
+			lines[len(lines)-1] += ","
+			lines = append(lines, "\tconstant Uniforms& uniforms [[buffer(1)]]")
+		}
+		for i := 0; i < p.TextureCount; i++ {
+			lines[len(lines)-1] += ","
+			lines = append(lines, fmt.Sprintf("\ttexture2d<float> T%[1]d [[texture(%[1]d)]]", i))
+		}
+		lines[len(lines)-1] += ") {"
+		lines = append(lines, fmt.Sprintf("\tVaryings %s = {};", vertexOut))
+		if len(p.Privates) > 0 {
+			lines = append(lines, "\tPrivates privates = {};")
+		}
+		for i, a := range p.Attributes {
+			if !c.assignedAttributes[i] {
+				continue
+			}
+			lines = append(lines, fmt.Sprintf("\t%s = %s;", c.varDecl(p, &a, attributeCopyName(i), false), attributeName(i)))
+		}
+		lines = append(lines, c.block(p, p.VertexFunc.Block, p.VertexFunc.Block, 0)...)
+		if last := fmt.Sprintf("\treturn %s;", vertexOut); lines[len(lines)-1] != last {
+			lines = append(lines, last)
+		}
+		lines = append(lines, "}")
+	}
+
+	if hasFragment {
+		lines = append(lines, "")
+		lines = append(lines,
+			fmt.Sprintf("fragment float4 %s(", FragmentName),
+			"\tVaryings varyings [[stage_in]]")
+		if len(p.Uniforms) > 0 {
+			lines[len(lines)-1] += ","
+			lines = append(lines, "\tconstant Uniforms& uniforms [[buffer(0)]]")
+		}
+		for i := range p.TextureCount {
+			lines[len(lines)-1] += ","
+			lines = append(lines, fmt.Sprintf("\ttexture2d<float> T%[1]d [[texture(%[1]d)]]", i))
+		}
+		lines[len(lines)-1] += ","
+		lines = append(lines, "\tbool front_facing [[front_facing]]")
+		lines[len(lines)-1] += ") {"
+		if len(p.Privates) > 0 {
+			lines = append(lines, "\tPrivates privates = {};")
+		}
+		lines = append(lines, c.block(p, p.FragmentFunc.Block, p.FragmentFunc.Block, 0)...)
+		lines = append(lines, "}")
+	}
+
+	ls := strings.Join(lines, "\n")
+
+	// Struct types are determined after converting the program.
+	if len(c.structTypes) > 0 {
+		var stlines []string
+		for i, t := range c.structTypes {
+			stlines = append(stlines, fmt.Sprintf("struct S%d {", i))
+			for j, st := range t.Sub {
+				stlines = append(stlines, fmt.Sprintf("\t%s;", c.varDecl(p, &st, fmt.Sprintf("M%d", j), false)))
+			}
+			stlines = append(stlines, "};")
+		}
+		ls = strings.ReplaceAll(ls, "{{.Structs}}", strings.Join(stlines, "\n"))
+	} else {
+		ls = strings.ReplaceAll(ls, "{{.Structs}}", "")
+	}
+
+	nls := regexp.MustCompile(`\n\n+`)
+	ls = nls.ReplaceAllString(ls, "\n\n")
+	ls = strings.TrimSpace(ls) + "\n"
+
+	return ls
+}
+
+// discardLines returns the statements that discard the fragment in a function that returns right after. The discard is repeated behind a volatile flag for the reason finishDiscard gives.
+func discardLines(indent string) []string {
+	return []string{indent + "{", indent + "\tvolatile bool __discarded = true;", indent + "\tdiscard_fragment();", indent + "\tif (__discarded) {", indent + "\t\tdiscard_fragment();", indent + "\t}", indent + "}"}
+}
+
+func (c *compileContext) typ(p *shaderir.Program, t *shaderir.Type) string {
+	switch t.Main {
+	case shaderir.None:
+		return "void"
+	case shaderir.Array:
+		return fmt.Sprintf("array<%s, %d>", c.typ(p, &t.Sub[0]), t.Length)
+	case shaderir.Struct:
+		return c.structName(p, t)
+	default:
+		return typeString(t, false)
+	}
+}
+
+func (c *compileContext) varDecl(p *shaderir.Program, t *shaderir.Type, varname string, ref bool) string {
+	switch t.Main {
+	case shaderir.None:
+		return "?(none)"
+	case shaderir.Array, shaderir.Struct:
+		s := c.typ(p, t)
+		if ref {
+			s += "&"
+		}
+		return fmt.Sprintf("%s %s", s, varname)
+	default:
+		t := typeString(t, ref)
+		return fmt.Sprintf("%s %s", t, varname)
+	}
+}
+
+func (c *compileContext) varInit(p *shaderir.Program, t *shaderir.Type) string {
+	switch t.Main {
+	case shaderir.None:
+		return "?(none)"
+	case shaderir.Array:
+		return "{}"
+	case shaderir.Struct:
+		return "{}"
+	case shaderir.Bool:
+		return "false"
+	case shaderir.Int:
+		return "0"
+	case shaderir.Uint:
+		return "0u"
+	case shaderir.Float, shaderir.Vec2, shaderir.Vec3, shaderir.Vec4,
+		shaderir.IVec2, shaderir.IVec3, shaderir.IVec4,
+		shaderir.UVec2, shaderir.UVec3, shaderir.UVec4,
+		shaderir.Mat2, shaderir.Mat3, shaderir.Mat4,
+		shaderir.Mat2x3, shaderir.Mat2x4, shaderir.Mat3x2, shaderir.Mat3x4, shaderir.Mat4x2, shaderir.Mat4x3:
+		return fmt.Sprintf("%s(0)", basicTypeString(t.Main))
+	default:
+		t := c.typ(p, t)
+		panic(fmt.Sprintf("msl: unexpected type: %s", t))
+	}
+}
+
+func (c *compileContext) function(p *shaderir.Program, f *shaderir.Func, prototype bool) []string {
+	var args []string
+
+	// Uniform variables and texture variables. In Metal, non-const global variables are not available.
+	if len(p.Uniforms) > 0 {
+		args = append(args, "constant Uniforms& uniforms")
+	}
+	for i := range p.TextureCount {
+		args = append(args, fmt.Sprintf("texture2d<float> T%d", i))
+	}
+	if !c.isVertexFunc(f.Index) {
+		args = append(args, "bool front_facing")
+	}
+	if len(p.Privates) > 0 {
+		args = append(args, "thread Privates& privates")
+	}
+
+	var idx int
+	for _, t := range f.InParams {
+		if t.IsPtr() {
+			pt := t.Deref()
+			args = append(args, "thread "+c.varDecl(p, &pt, fmt.Sprintf("l%d", idx), true))
+		} else {
+			args = append(args, c.varDecl(p, &t, fmt.Sprintf("l%d", idx), false))
+		}
+		idx++
+	}
+	for _, t := range f.OutParams {
+		args = append(args, "thread "+c.varDecl(p, &t, fmt.Sprintf("l%d", idx), true))
+		idx++
+	}
+	argsstr := "void"
+	if len(args) > 0 {
+		argsstr = strings.Join(args, ", ")
+	}
+
+	t := c.typ(p, &f.Return)
+	sig := fmt.Sprintf("%s F%d(%s)", t, f.Index, argsstr)
+
+	var lines []string
+	if prototype {
+		lines = append(lines, fmt.Sprintf("%s;", sig))
+		return lines
+	}
+	lines = append(lines, fmt.Sprintf("%s {", sig))
+	lines = append(lines, c.block(p, f.Block, f.Block, 0)...)
+	lines = append(lines, "}")
+
+	return lines
+}
+
+func constantToNumberLiteral(v constant.Value) string {
+	return numberLiteral(v, false)
+}
+
+// numberLiteral writes v, as an unsigned integer for unsigned (1u).
+func numberLiteral(v constant.Value, unsigned bool) string {
+	switch v.Kind() {
+	case constant.Bool:
+		if constant.BoolVal(v) {
+			return "true"
+		}
+		return "false"
+	case constant.Int:
+		x, _ := constant.Int64Val(v)
+		if unsigned {
+			return fmt.Sprintf("%du", uint32(x))
+		}
+		return fmt.Sprintf("%d", x)
+	case constant.Float:
+		x, _ := constant.Float64Val(v)
+		if i := math.Floor(x); i == x && math.Abs(x) < 1<<63 {
+			return fmt.Sprintf("%d.0", int64(i))
+		}
+		return fmt.Sprintf("%.10e", x)
+	}
+	return fmt.Sprintf("?(unexpected literal: %s)", v)
+}
+
+func attributeName(idx int) string {
+	return fmt.Sprintf("attributes[vid].M%d", idx)
+}
+
+// attributeCopyName returns the name of the local variable that holds a copy of an assigned attribute.
+// An attribute itself is read-only as it is accessed through a const pointer.
+func attributeCopyName(idx int) string {
+	return fmt.Sprintf("a%d", idx)
+}
+
+func (c *compileContext) localVariableName(p *shaderir.Program, topBlock *shaderir.Block, idx int) string {
+	switch topBlock {
+	case p.VertexFunc.Block:
+		na := len(p.Attributes)
+		nv := len(p.Varyings)
+		switch {
+		case idx < na:
+			if c.assignedAttributes[idx] {
+				return attributeCopyName(idx)
+			}
+			return attributeName(idx)
+		case idx == na:
+			return fmt.Sprintf("%s.Position", vertexOut)
+		case idx < na+nv+1:
+			return fmt.Sprintf("%s.M%d", vertexOut, idx-na-1)
+		default:
+			return fmt.Sprintf("l%d", idx-(na+nv+1))
+		}
+	case p.FragmentFunc.Block:
+		nv := len(p.Varyings)
+		switch {
+		case idx == 0:
+			return fmt.Sprintf("%s.Position", vertexOut)
+		case idx < nv+1:
+			return fmt.Sprintf("%s.M%d", vertexOut, idx-1)
+		default:
+			return fmt.Sprintf("l%d", idx-(nv+1))
+		}
+	default:
+		return fmt.Sprintf("l%d", idx)
+	}
+}
+
+func (c *compileContext) initVariable(p *shaderir.Program, topBlock, block *shaderir.Block, index int, decl bool, level int) []string {
+	idt := strings.Repeat("\t", level+1)
+	name := c.localVariableName(p, topBlock, index)
+	t := p.LocalVariableType(topBlock, block, index)
+
+	var lines []string
+	if decl {
+		lines = append(lines, fmt.Sprintf("%s%s = %s;", idt, c.varDecl(p, &t, name, false), c.varInit(p, &t)))
+	} else {
+		lines = append(lines, fmt.Sprintf("%s%s = %s;", idt, name, c.varInit(p, &t)))
+	}
+	return lines
+}
+
+// loopBody writes body, the body of a loop whose header is at level and indented by idt.
+func (c *compileContext) loopBody(p *shaderir.Program, topBlock, body *shaderir.Block, level int, idt string) []string {
+	head, tail, deeper := c.loops.enter(body, idt+"\t")
+	lines := append(head, c.block(p, topBlock, body, level+1+deeper)...)
+	c.loops.leave()
+	return append(lines, tail...)
+}
+
+func (c *compileContext) block(p *shaderir.Program, topBlock, block *shaderir.Block, level int) []string {
+	if block == nil {
+		return nil
+	}
+
+	idt := strings.Repeat("\t", level+1)
+
+	var lines []string
+	for i, t := range block.LocalVars {
+		// The type is None e.g., when the variable is a for-loop counter.
+		if t.Main != shaderir.None {
+			lines = append(lines, c.initVariable(p, topBlock, block, block.LocalVarIndexOffset+i, true, level)...)
+		}
+	}
+
+	var expr func(e *shaderir.Expr) string
+	expr = func(e *shaderir.Expr) string {
+		switch e.Type {
+		case shaderir.NumberExpr:
+			return numberLiteral(e.Const, e.Unsigned)
+		case shaderir.UniformVariable:
+			return fmt.Sprintf("uniforms.U%d", e.Index)
+		case shaderir.PrivateVariable:
+			return fmt.Sprintf("privates.P%d", e.Index)
+		case shaderir.TextureVariable:
+			return fmt.Sprintf("T%d", e.Index)
+		case shaderir.LocalVariable:
+			return c.localVariableName(p, topBlock, e.Index)
+		case shaderir.StructMember:
+			return fmt.Sprintf("M%d", e.Index)
+		case shaderir.BuiltinFuncExpr:
+			return builtinFuncString(e.BuiltinFunc)
+		case shaderir.SwizzlingExpr:
+			if !shaderir.IsValidSwizzling(e.Swizzling) {
+				return fmt.Sprintf("?(unexpected swizzling: %s)", e.Swizzling)
+			}
+			return e.Swizzling
+		case shaderir.FunctionExpr:
+			return fmt.Sprintf("F%d", e.Index)
+		case shaderir.Unary:
+			var op string
+			switch e.Op {
+			case shaderir.Add, shaderir.Sub, shaderir.NotOp, shaderir.ComplementOp:
+				op = opString(e.Op)
+			default:
+				op = fmt.Sprintf("?(unexpected op: %d)", e.Op)
+			}
+			return fmt.Sprintf("%s(%s)", op, expr(&e.Exprs[0]))
+		case shaderir.Binary:
+			switch e.Op {
+			case shaderir.VectorEqualOp:
+				return fmt.Sprintf("all((%s) == (%s))", expr(&e.Exprs[0]), expr(&e.Exprs[1]))
+			case shaderir.VectorNotEqualOp:
+				return fmt.Sprintf("!all((%s) == (%s))", expr(&e.Exprs[0]), expr(&e.Exprs[1]))
+			case shaderir.AndNot:
+				return fmt.Sprintf("(%s) & ~(%s)", expr(&e.Exprs[0]), expr(&e.Exprs[1]))
+			}
+			return fmt.Sprintf("(%s) %s (%s)", expr(&e.Exprs[0]), opString(e.Op), expr(&e.Exprs[1]))
+		case shaderir.Selection:
+			return fmt.Sprintf("(%s) ? (%s) : (%s)", expr(&e.Exprs[0]), expr(&e.Exprs[1]), expr(&e.Exprs[2]))
+		case shaderir.Call:
+			callee := e.Exprs[0]
+			var args []string
+			if callee.Type != shaderir.BuiltinFuncExpr {
+				if len(p.Uniforms) > 0 {
+					args = append(args, "uniforms")
+				}
+				for i := range p.TextureCount {
+					args = append(args, fmt.Sprintf("T%d", i))
+				}
+				if !c.isVertexFunc(callee.Index) {
+					args = append(args, "front_facing")
+				}
+				if len(p.Privates) > 0 {
+					args = append(args, "privates")
+				}
+			}
+			for _, exp := range e.Exprs[1:] {
+				args = append(args, expr(&exp))
+			}
+			if callee.Type == shaderir.BuiltinFuncExpr && callee.BuiltinFunc == shaderir.TexelAt {
+				// Floor the position so that a negative position is out of the texture.
+				// Without this, the nearest filter rounds the position to the nearest texel.
+				return fmt.Sprintf("%s.sample(__texelSampler, floor(%s))", args[0], strings.Join(args[1:], ", "))
+			}
+			if callee.Type == shaderir.BuiltinFuncExpr && (callee.BuiltinFunc == shaderir.Min || callee.BuiltinFunc == shaderir.Max) {
+				result := args[0]
+				for i := 1; i < len(args); i++ {
+					result = fmt.Sprintf("%s(%s, %s)", expr(&callee), result, args[i])
+				}
+				return result
+			}
+			if callee.Type == shaderir.BuiltinFuncExpr && callee.BuiltinFunc == shaderir.FrontFacing {
+				if c.library {
+					return "(true)"
+				}
+				return "(front_facing)"
+			}
+			return fmt.Sprintf("%s(%s)", expr(&callee), strings.Join(args, ", "))
+		case shaderir.FieldSelector:
+			return fmt.Sprintf("(%s).%s", expr(&e.Exprs[0]), expr(&e.Exprs[1]))
+		case shaderir.Index:
+			return fmt.Sprintf("(%s)[%s]", expr(&e.Exprs[0]), expr(&e.Exprs[1]))
+		default:
+			return fmt.Sprintf("?(unexpected expr: %d)", e.Type)
+		}
+	}
+
+	for _, s := range block.Stmts {
+		switch s.Type {
+		case shaderir.ExprStmt:
+			lines = append(lines, fmt.Sprintf("%s%s;", idt, expr(&s.Exprs[0])))
+		case shaderir.BlockStmt:
+			lines = append(lines, idt+"{")
+			lines = append(lines, c.block(p, topBlock, s.Blocks[0], level+1)...)
+			lines = append(lines, idt+"}")
+		case shaderir.Assign:
+			lines = append(lines, fmt.Sprintf("%s%s = %s;", idt, expr(&s.Exprs[0]), expr(&s.Exprs[1])))
+		case shaderir.Init:
+			init := true
+			if topBlock == p.VertexFunc.Block {
+				// In the vertex function, varying values are the output parameters.
+				// These values are represented as a struct and do not need to be initialized.
+				na := len(p.Attributes)
+				nv := len(p.Varyings)
+				if s.InitIndex < na+nv+1 {
+					init = false
+				}
+			}
+			if init {
+				lines = append(lines, c.initVariable(p, topBlock, block, s.InitIndex, false, level)...)
+			}
+		case shaderir.If:
+			lines = append(lines, fmt.Sprintf("%sif (%s) {", idt, expr(&s.Exprs[0])))
+			lines = append(lines, c.block(p, topBlock, s.Blocks[0], level+1)...)
+			if len(s.Blocks) > 1 {
+				lines = append(lines, fmt.Sprintf("%s} else {", idt))
+				lines = append(lines, c.block(p, topBlock, s.Blocks[1], level+1)...)
+			}
+			lines = append(lines, fmt.Sprintf("%s}", idt))
+		case shaderir.For:
+			if s.IsForeverLoop() {
+				lines = append(lines, fmt.Sprintf("%sfor (;;) {", idt))
+				lines = append(lines, c.loopBody(p, topBlock, s.Blocks[0], level, idt)...)
+				lines = append(lines, fmt.Sprintf("%s}", idt))
+				break
+			}
+			v := c.localVariableName(p, topBlock, s.ForVarIndex)
+			var delta string
+			switch val, _ := constant.Float64Val(s.ForDelta); val {
+			case 0:
+				delta = fmt.Sprintf("?(unexpected delta: %v)", s.ForDelta)
+			case 1:
+				delta = fmt.Sprintf("%s++", v)
+			case -1:
+				delta = fmt.Sprintf("%s--", v)
+			default:
+				d := s.ForDelta
+				if val > 0 {
+					delta = fmt.Sprintf("%s += %s", v, numberLiteral(d, s.ForVarType.Scalar() == shaderir.Uint))
+				} else {
+					d = constant.UnaryOp(token.SUB, d, 0)
+					delta = fmt.Sprintf("%s -= %s", v, numberLiteral(d, s.ForVarType.Scalar() == shaderir.Uint))
+				}
+			}
+			var op string
+			switch s.ForOp {
+			case shaderir.LessThanOp, shaderir.LessThanEqualOp, shaderir.GreaterThanOp, shaderir.GreaterThanEqualOp, shaderir.EqualOp, shaderir.NotEqualOp:
+				op = opString(s.ForOp)
+			default:
+				op = fmt.Sprintf("?(unexpected op: %d)", s.ForOp)
+			}
+
+			t := s.ForVarType
+			var init, end string
+			if len(s.Exprs) == 2 {
+				init, end = expr(&s.Exprs[0]), expr(&s.Exprs[1])
+			} else {
+				init, end = constantToNumberLiteral(s.ForInit), constantToNumberLiteral(s.ForEnd)
+			}
+			ts := typeString(&t, false)
+			lines = append(lines, fmt.Sprintf("%sfor (%s %s = %s; %s %s %s; %s) {", idt, ts, v, init, v, op, end, delta))
+			lines = append(lines, c.loopBody(p, topBlock, s.Blocks[0], level, idt)...)
+			lines = append(lines, fmt.Sprintf("%s}", idt))
+		case shaderir.Continue:
+			lines = append(lines, c.loops.continueLines(idt)...)
+		case shaderir.Break:
+			lines = append(lines, c.loops.breakLines(idt)...)
+		case shaderir.Return:
+			switch {
+			case topBlock == p.VertexFunc.Block:
+				lines = append(lines, fmt.Sprintf("%sreturn %s;", idt, vertexOut))
+			case len(s.Exprs) == 0:
+				lines = append(lines, idt+"return;")
+			default:
+				lines = append(lines, fmt.Sprintf("%sreturn %s;", idt, expr(&s.Exprs[0])))
+			}
+		case shaderir.Discard:
+			// 'discard' is invoked only in the fragment shader entry point.
+			lines = append(lines, discardLines(idt)...)
+			lines = append(lines, idt+"return float4(0.0);")
+		default:
+			lines = append(lines, fmt.Sprintf("%s?(unexpected stmt: %d)", idt, s.Type))
+		}
+	}
+
+	return lines
+}

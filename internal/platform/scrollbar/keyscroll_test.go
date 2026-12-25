@@ -1,0 +1,132 @@
+package scrollbar
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+func TestDesktopKeyScrollDelegatesVerticalDocumentEdgesBeforeMoving(t *testing.T) {
+	var pos driver.Points
+	var interrupted, reported, rested, animated int
+	var events []struct {
+		m        driver.KeyMove
+		postMove bool
+	}
+	host := func(horizontal, zooms, reduce bool) DesktopKeyScrollHost {
+		return DesktopKeyScrollHost{
+			Horizontal:   horizontal,
+			Zooms:        zooms,
+			ReduceMotion: reduce,
+			Base:         pos,
+			Viewport:     300,
+			Lo:           0,
+			Hi:           99700,
+			Interrupt:    func() { interrupted++ },
+			MoveTo: func(to driver.Points) bool {
+				moved := pos != to
+				pos = to
+				return moved
+			},
+			AnimateTo: func(to driver.Points, d time.Duration) {
+				animated++
+				pos = to
+			},
+			Rest:   func() { rested++ },
+			Report: func() { reported++ },
+			KeyScrolled: func(m driver.KeyMove, postMove bool) {
+				events = append(events, struct {
+					m        driver.KeyMove
+					postMove bool
+				}{m, postMove})
+			},
+		}
+	}
+
+	// Vertical End on non-zooming scroll view delegates to core BEFORE moving.
+	DesktopKeyScroll(host(false, false, false), driver.KeyMove{Kind: driver.KeyMoveEnd}, false)
+	if pos != 0 || animated != 0 || interrupted != 1 || reported != 1 {
+		t.Fatalf("vertical End moved locally: pos=%v animated=%d interrupted=%d reported=%d", pos, animated, interrupted, reported)
+	}
+	if len(events) != 1 || events[0].m.Kind != driver.KeyMoveEnd || events[0].postMove {
+		t.Fatalf("vertical End events = %+v, want pre-move KeyMoveEnd", events)
+	}
+
+	// PageDown animates locally and reports postMove=true.
+	DesktopKeyScroll(host(false, false, false), driver.KeyMove{Kind: driver.KeyMovePages, Delta: 1}, false)
+	if animated != 1 || pos != 300*driver.Points(driver.KeyScrollPage) {
+		t.Fatalf("PageDown: animated=%d pos=%v", animated, pos)
+	}
+	if len(events) != 2 || !events[1].postMove {
+		t.Fatalf("PageDown events = %+v, want postMove=true", events)
+	}
+
+	// Horizontal End from far away (> 3 viewports) jumps immediately and rests.
+	pos = 0
+	DesktopKeyScroll(host(true, false, false), driver.KeyMove{Kind: driver.KeyMoveEnd}, false)
+	if pos != 99700 || rested != 1 || animated != 1 {
+		t.Fatalf("far horizontal End: pos=%v rested=%d animated=%d", pos, rested, animated)
+	}
+	// Repeating End at the same offset does not emit a second Rest.
+	DesktopKeyScroll(host(true, false, false), driver.KeyMove{Kind: driver.KeyMoveEnd}, false)
+	if rested != 1 {
+		t.Fatalf("repeated End at edge rested %d times, want 1", rested)
+	}
+
+	// Near horizontal End (<= 3 viewports) animates when motion is enabled.
+	pos = 99500
+	DesktopKeyScroll(host(true, false, false), driver.KeyMove{Kind: driver.KeyMoveEnd}, false)
+	if animated != 2 || pos != 99700 {
+		t.Fatalf("near horizontal End: animated=%d pos=%v", animated, pos)
+	}
+}
+
+func TestPlatformKeyMoveMappings(t *testing.T) {
+	// Windows: Home, Ctrl+End, Shift+Space, Left; Alt+Left rejected.
+	if h, m, ok := WindowsKeyMove(0x24, false, false, false, false); !ok || h || m.Kind != driver.KeyMoveStart {
+		t.Fatalf("Windows Home = (%v, %+v, %v)", h, m, ok)
+	}
+	if h, m, ok := WindowsKeyMove(0x23, false, true, false, false); !ok || h || m.Kind != driver.KeyMoveEnd {
+		t.Fatalf("Windows Ctrl+End = (%v, %+v, %v)", h, m, ok)
+	}
+	if h, m, ok := WindowsKeyMove(0x20, true, false, false, false); !ok || h || m.Kind != driver.KeyMovePages || m.Delta != -1 {
+		t.Fatalf("Windows Shift+Space = (%v, %+v, %v)", h, m, ok)
+	}
+	if _, _, ok := WindowsKeyMove(0x25, false, false, true, false); ok {
+		t.Fatal("Windows Alt+Left unexpectedly mapped to scroll")
+	}
+
+	// Linux: Home, KP_End, Space, Right; Ctrl+Down rejected.
+	if h, m, ok := LinuxKeyMove(0xff50, false, false, false, false); !ok || h || m.Kind != driver.KeyMoveStart {
+		t.Fatalf("Linux Home = (%v, %+v, %v)", h, m, ok)
+	}
+	if h, m, ok := LinuxKeyMove(0xff9c, false, false, false, false); !ok || h || m.Kind != driver.KeyMoveEnd {
+		t.Fatalf("Linux KP_End = (%v, %+v, %v)", h, m, ok)
+	}
+	if _, _, ok := LinuxKeyMove(0xff54, false, true, false, false); ok {
+		t.Fatal("Linux Ctrl+Down unexpectedly mapped to scroll")
+	}
+
+	// macOS: Cmd+Up/Down -> Home/End, Opt+Up/Down -> PageUp/PageDown.
+	if h, m, ok := MacOSKeyMove(126, false, true, false, false); !ok || h || m.Kind != driver.KeyMoveStart {
+		t.Fatalf("macOS Cmd+Up = (%v, %+v, %v)", h, m, ok)
+	}
+	if h, m, ok := MacOSKeyMove(125, false, true, false, false); !ok || h || m.Kind != driver.KeyMoveEnd {
+		t.Fatalf("macOS Cmd+Down = (%v, %+v, %v)", h, m, ok)
+	}
+	if h, m, ok := MacOSKeyMove(126, false, false, true, false); !ok || h || m.Kind != driver.KeyMovePages || m.Delta != -1 {
+		t.Fatalf("macOS Opt+Up = (%v, %+v, %v)", h, m, ok)
+	}
+	if h, m, ok := MacOSKeyMove(125, false, false, true, false); !ok || h || m.Kind != driver.KeyMovePages || m.Delta != 1 {
+		t.Fatalf("macOS Opt+Down = (%v, %+v, %v)", h, m, ok)
+	}
+	if _, _, ok := MacOSKeyMove(123, false, true, false, false); ok {
+		t.Fatal("macOS Cmd+Left unexpectedly mapped to scroll")
+	}
+
+	// Web: Home, End, ArrowDown.
+	if h, m, ok := WebKeyMove("End", false, false, false, false); !ok || h || m.Kind != driver.KeyMoveEnd {
+		t.Fatalf("Web End = (%v, %+v, %v)", h, m, ok)
+	}
+}

@@ -1,0 +1,10 @@
+name: NotificationActions
+id: dev.nsgo.test.actions4924
+version: 0.1.0
+updates:
+  channel: none
+build:
+  installers: false
+android:
+  permissions:
+    - android.permission.POST_NOTIFICATIONS

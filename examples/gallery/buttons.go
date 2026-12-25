@@ -1,0 +1,158 @@
+package main
+
+import (
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+
+	"github.com/nsgo-dev/nsgo/examples/gallery/locales"
+	"github.com/nsgo-dev/nsgo/ui"
+)
+
+// What a press acts on, Pagination and OtpInput: each ui form under its base
+// form, with their props to set.
+
+// buttonVariants are the button's looks, each labeled by its name.
+var buttonVariants = options([]ui.ButtonVariant{ui.ButtonPrimary, ui.ButtonSecondary, ui.ButtonOutline, ui.ButtonGhost, ui.ButtonTinted, ui.ButtonDanger},
+	"Primary", "Secondary", "Outline", "Ghost", "Tinted", "Danger")
+
+func buttonCard(cx *core.Scope) core.Node {
+	selected, icon, iconOnly, disabled := core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false)
+	// button says name, its variant's or size's, as its text.
+	button := func(name string) ui.Button {
+		b := ui.Button{Text: name, Disabled: disabled.Get, Label: name, OnPress: func() {}}
+		if icon.Get() || iconOnly.Get() {
+			b.Icon = lucide.Send
+		}
+		if iconOnly.Get() {
+			b.Text = ""
+		}
+		return b
+	}
+	return Playground{Title: "Button", Adapt: adaptTouch, Base: baseButtonForm(cx, selected, disabled), Stage: func() core.Node {
+		var buttons []core.Node
+		for _, v := range buttonVariants {
+			b := button(v.Label)
+			b.Variant = v.Value
+			if v.Value == ui.ButtonPrimary {
+				b.TestID = "button"
+			}
+			buttons = append(buttons, b)
+		}
+		return stageRow(buttons...)
+	}, Sizes: func() core.Node {
+		var buttons []core.Node
+		for _, size := range sizes {
+			b := button(size.Label)
+			b.Size = size.Value
+			buttons = append(buttons, b)
+		}
+		return stageRow(buttons...)
+	}, BaseKnobs: []core.Node{boolKnob("Selected", selected), boolKnob("Disabled", disabled)}, Knobs: []core.Node{boolKnob("Icon", icon), boolKnob("Text = \"\"", iconOnly)}}
+}
+
+func iconButtonCard(cx *core.Scope) core.Node {
+	tr := locales.For(cx)
+	size := core.NewSignal(cx, 32.0)
+	selected, disabled := core.NewSignal(cx, false), core.NewSignal(cx, false)
+	return Playground{Title: "IconButton", UIOnly: true, Stage: func() core.Node {
+		var buttons []core.Node
+		for _, v := range []ui.IconButtonVariant{ui.IconButtonGhost, ui.IconButtonPrimary, ui.IconButtonRaised} {
+			buttons = append(buttons, ui.IconButton{Icon: lucide.Star, Label: tr.LibStarred(), Variant: v, Size: core.Points(size.Get()), Selected: selected.Get, Disabled: disabled.Get, OnPress: func() {}})
+		}
+		return stageRow(buttons...)
+	}, Knobs: []core.Node{
+		numberKnob("Size", size, 24, 56, 4), boolKnob("Selected", selected), boolKnob("Disabled", disabled),
+	}}
+}
+
+func toggleButtonCard(cx *core.Scope) core.Node {
+	tr := locales.For(cx)
+	on, icon, disabled := core.NewSignal(cx, true), core.NewSignal(cx, false), core.NewSignal(cx, false)
+	return Playground{Title: "ToggleButton", Base: baseToggleForm(cx, on, disabled), Stage: func() core.Node {
+		b := ui.ToggleButton{Text: tr.LibBold(), Label: tr.LibBold(), On: on.Get, OnChange: on.Set, Disabled: disabled.Get}
+		if icon.Get() {
+			b.Text, b.Icon = "", lucide.Star
+		}
+		return b
+	}, BaseKnobs: []core.Node{boolKnob("Pressed", on), boolKnob("Disabled", disabled)}, Knobs: []core.Node{boolKnob("Icon", icon)}}
+}
+
+func toggleGroupCard(cx *core.Scope) core.Node {
+	tr := locales.For(cx)
+	bold, italic, disabled := core.NewSignal(cx, true), core.NewSignal(cx, false), core.NewSignal(cx, false)
+	return Playground{Title: "ToggleGroup", Base: baseToggleGroupForm(cx, bold, italic, disabled), Stage: func() core.Node {
+		return ui.ToggleGroup{Label: tr.LibFormatting(), Disabled: disabled.Get, Children: []core.Node{
+			ui.ToggleButton{Text: tr.LibBold(), On: bold.Get, OnChange: bold.Set},
+			ui.ToggleButton{Text: tr.LibItalic(), On: italic.Get, OnChange: italic.Set},
+		}}
+	}, BaseKnobs: []core.Node{boolKnob("Disabled", disabled)}}
+}
+
+func toolbarCard(cx *core.Scope) core.Node {
+	tr := locales.For(cx)
+	axis := core.NewSignal(cx, base.Horizontal)
+	bold, disabled := core.NewSignal(cx, false), core.NewSignal(cx, false)
+	return Playground{Title: "Toolbar", Base: baseToolbarForm(cx, axis, bold, disabled), Stage: func() core.Node {
+		return ui.Toolbar{Axis: axis.Get(), Label: tr.LibFormatting(), Disabled: disabled.Get, Children: []core.Node{
+			ui.ToolbarGroup{Label: tr.LibHistory(), Children: []core.Node{
+				ui.IconButton{Icon: lucide.Undo2, Label: tr.LibUndo(), OnPress: func() {}},
+				ui.IconButton{Icon: lucide.Redo2, Label: tr.LibRedo(), OnPress: func() {}},
+			}},
+			ui.ToolbarSeparator{},
+			ui.ToggleButton{Icon: lucide.Bold, Label: tr.LibBold(), On: bold.Get, OnChange: bold.Set},
+		}}
+	}, BaseKnobs: []core.Node{choiceKnob("Axis", axis, options([]base.Axis{base.Horizontal, base.Vertical}, "Horizontal", "Vertical")...), boolKnob("Disabled", disabled)}}
+}
+
+func linkCard(cx *core.Scope) core.Node {
+	tr := locales.For(cx)
+	disabled := core.NewSignal(cx, false)
+	return Playground{Title: "Link", Base: baseLinkForm(cx, disabled), Stage: func() core.Node {
+		return ui.Link{Text: tr.LibReadDocs(), Href: "/docs", OpenWith: base.LinkOpenApp, Disabled: disabled.Get, OnOpen: func(string) {}}
+	}, BaseKnobs: []core.Node{boolKnob("Disabled", disabled)}}
+}
+
+func paginationCard(cx *core.Scope) core.Node {
+	tr := locales.For(cx)
+	page, total := core.NewSignal(cx, 5.0), core.NewSignal(cx, 20.0)
+	compact, disabled := core.NewSignal(cx, false), core.NewSignal(cx, false)
+	return Playground{Title: "Pagination", Base: basePaginationForm(cx, page, total, compact, disabled), Stage: func() core.Node {
+		return ui.Pagination{Page: func() int { return int(page.Get()) }, TotalPages: func() int { return int(total.Get()) }, VisiblePages: 7,
+			Compact: compact.Get, Disabled: disabled.Get, OnChange: func(p int) { page.Set(float64(p)) },
+			Label: tr.LibPages(), PreviousLabel: tr.LibPreviousPage(), NextLabel: tr.LibNextPage()}
+	}, BaseKnobs: []core.Node{numberKnob("TotalPages", total, 1, 100, 1), boolKnob("Compact", compact), boolKnob("Disabled", disabled)}}
+}
+
+func otpInputCard(cx *core.Scope) core.Node {
+	last := core.NewSignal(cx, "")
+	tr := locales.For(cx)
+	masked, disabled, letters := core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false)
+	return Playground{Title: "OtpInput", Adapt: adaptTouch, Event: last.Get, Base: baseOtpInputForm(cx, last, masked, disabled, letters), Stage: func() core.Node {
+		return ui.OtpInput{Length: 6, Groups: 2, Validation: otpValidation(letters.Get()), Masked: masked.Get(), Disabled: disabled.Get, Label: tr.LibOneTimeCode(), OnComplete: last.Set}
+	}, BaseKnobs: []core.Node{boolKnob("Alphanumeric", letters), boolKnob("Masked", masked), boolKnob("Disabled", disabled)}}
+}
+
+// otpValidation is the OtpInput knob's validation: letters and digits when
+// letters is set.
+func otpValidation(letters bool) base.OtpInputValidation {
+	if letters {
+		return base.OtpInputAlphanumeric
+	}
+	return base.OtpInputNumeric
+}
+
+func holdPlayground(cx *core.Scope) core.Node {
+	tr := locales.For(cx)
+	seconds := core.NewSignal(cx, 1.2)
+	confirmed, disabled := core.NewSignal(cx, false), core.NewSignal(cx, false)
+	return Playground{Title: "HoldToConfirm", UIOnly: true, Stage: func() core.Node {
+		var holds []core.Node
+		for _, v := range options([]ui.HoldVariant{ui.HoldAccent, ui.HoldDanger, ui.HoldNeutral}, "Accent", "Danger", "Neutral") {
+			holds = append(holds, ui.HoldToConfirm{Text: v.Label, ConfirmedText: tr.LibDeleted(), Variant: v.Value, Hint: tr.LibHold(),
+				Duration: secondsOf(seconds.Get()), Disabled: disabled.Get, Confirmed: confirmed.Get,
+				OnConfirm: func() { confirmed.Set(true) }})
+		}
+		return stageRow(holds...)
+	}, Knobs: []core.Node{numberKnob("Duration", seconds, 0.4, 3, 0.2), boolKnob("Confirmed", confirmed), boolKnob("Disabled", disabled)}}
+}

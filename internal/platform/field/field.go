@@ -1,0 +1,238 @@
+// Package field keeps what a backend reports about one text field the way
+// NSH's platforms do, whatever control edits it: the user's edits and
+// their count, a composition and the value the app sets during one,
+// the selection, keys and maxLength.
+package field
+
+import (
+	"slices"
+	"unicode/utf16"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+// State is the reporting side of one text field. Backends call it from
+// their main thread as the control changes, and it dispatches the events
+// the field's mask asks for.
+type State struct {
+	ID driver.NodeID
+	// Events is the field's mask (ItemEvents); Config its last ItemInput.
+	Events   driver.EventMask
+	Config   driver.InputConfig
+	Dispatch func(driver.Event)
+
+	// Count is the user's edits reported.
+	Count       uint32
+	composing   bool
+	hasCompSel  bool
+	replacing   bool   // Replace has the input method end the composition
+	known       string // the text last reported or set
+	composition string
+	compSel     driver.TextRange
+	clauses     []driver.CompositionClause
+	held        *held // a value the app set during a composition
+	selection   driver.TextRange
+}
+
+type held struct {
+	text  string
+	count uint32
+}
+
+func (s *State) send(ev driver.Event) {
+	if s.Events.Has(ev.Kind) && s.Dispatch != nil {
+		ev.ID = s.ID
+		s.Dispatch(ev)
+	}
+}
+
+// Known is the text the engine knows the field holds.
+func (s *State) Known() string { return s.known }
+
+// Edited reports the user's edit leaving text in the field, unless the
+// engine already knows it holds text. It returns whether it reported.
+func (s *State) Edited(text string) bool {
+	if text == s.known || s.replacing {
+		return false
+	}
+	s.known = text
+	s.Count++
+	if s.Dispatch != nil {
+		// Always reported: the engine keeps the text.
+		s.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: s.ID, Text: text, Count: s.Count})
+	}
+	return true
+}
+
+// Value is ItemInputValue: it reports whether the backend sets the text
+// now. A value older than the user's last edit is dropped, and one that
+// comes during a composition is held until it ends, since setting the
+// text would end the composition and commit what it composes.
+func (s *State) Value(text string, count uint32) bool {
+	if count < s.Count {
+		return false
+	}
+	if s.composing {
+		s.held = &held{text, count}
+		return false
+	}
+	s.known = text
+	return true
+}
+
+// Compose records the input method's composition (composing false once
+// it ended), with an optional inner selection sel in UTF-16 units of text
+// (nil where the platform does not report one) and the clauses it styles
+// (nil where the platform does not say), and reports a change. When it
+// ends, it returns a value the app set meanwhile for the backend to set,
+// provided no edit came since and current, the field's text, is what the
+// engine knows.
+func (s *State) Compose(composing bool, text string, sel *driver.TextRange, clauses []driver.CompositionClause, current string) (value string, apply bool) {
+	var compSel driver.TextRange
+	hasSel := false
+	if !composing {
+		text, clauses = "", nil
+	} else if sel != nil {
+		n := driver.UTF16Len(text)
+		start := min(max(sel.Start, 0), n)
+		end := min(max(sel.End, 0), n)
+		if start > end {
+			start, end = end, start
+		}
+		compSel, hasSel = driver.TextRange{Start: start, End: end}, true
+	}
+	if composing == s.composing && text == s.composition &&
+		hasSel == s.hasCompSel && compSel == s.compSel &&
+		slices.Equal(clauses, s.clauses) {
+		return "", false
+	}
+	s.composing, s.composition, s.compSel, s.hasCompSel, s.clauses = composing, text, compSel, hasSel, slices.Clone(clauses)
+	if !composing && s.held != nil {
+		h := s.held
+		s.held = nil
+		if h.count >= s.Count && current == s.known {
+			s.known = h.text
+			value, apply = h.text, true
+		}
+	}
+	s.send(driver.Event{
+		Kind:                    driver.EventCompositionChange,
+		Text:                    text,
+		Finished:                !composing,
+		CompositionSelection:    compSel,
+		HasCompositionSelection: hasSel,
+		Clauses:                 s.clauses,
+	})
+	return value, apply
+}
+
+// Holds reports whether a value the app set during the composition waits for its end, and is not stale.
+func (s *State) Holds() bool { return s.held != nil && s.held.count >= s.Count }
+
+// Replace ends the composition with the value the app set during it, for a backend that keeps the composition out of the text: end has the input method end it, and what the input method commits meanwhile, as TSF's termination and some GTK input methods' reset do whatever was asked, is neither reported nor counted, nor are the keys and selection it leaves, since the value replaces it. It returns the value for the backend to set, or false without calling end when no value waits or it is stale (Holds).
+func (s *State) Replace(end func()) (value string, ok bool) {
+	if !s.Holds() {
+		return "", false
+	}
+	h := s.held
+	s.held = nil
+	s.replacing = true
+	end()
+	s.replacing = false
+	s.Compose(false, "", nil, nil, "")
+	s.known = h.text
+	return h.text, true
+}
+
+// Composing reports whether an input method composes in the field.
+func (s *State) Composing() bool { return s.composing }
+
+// Selected reports the selection the user left, in UTF-16 units, if it
+// moved.
+func (s *State) Selected(r driver.TextRange) {
+	if r == s.selection || s.replacing {
+		return
+	}
+	s.selection = r
+	s.send(driver.Event{Kind: driver.EventSelectionChange, Index: r.Start, Count: uint32(r.End)})
+}
+
+// Selection is the selection last reported or set.
+func (s *State) Selection() driver.TextRange { return s.selection }
+
+// SetSelection records a selection the app set, which is not reported.
+func (s *State) SetSelection(r driver.TextRange) { s.selection = r }
+
+// Key reports a key the user typed: its text, "Backspace" or "Enter".
+func (s *State) Key(key string) {
+	s.send(driver.Event{Kind: driver.EventKeyPress, Text: driver.KeyOf(key)})
+}
+
+// Insert answers whether the user's edit replacing replaced UTF-16 units
+// of current with insert may happen, as the platforms' should-change
+// callbacks ask: it reports the key and returns the part of insert
+// MaxLength leaves room for, with line breaks made spaces in a single
+// line. ok is false when nothing of a non-empty insert fits, and
+// whole whether kept is insert as it came.
+func (s *State) Insert(current string, replaced int, insert string) (kept string, ok, whole bool) {
+	if s.replacing {
+		return insert, true, true
+	}
+	if insert == "" {
+		if replaced > 0 {
+			s.Key("Backspace")
+		}
+		return "", true, true
+	}
+	text := insert
+	if !s.Config.Multiline {
+		text = SingleLine(text)
+	}
+	kept, ok = driver.LimitEdit(current, replaced, text, s.Config.MaxLength)
+	if kept != "" {
+		s.Key(kept)
+	}
+	return kept, ok, kept == insert
+}
+
+// Return decides what Return does: true when the backend lets the
+// control insert a line break, else it has reported the key and the
+// submit and returns whether to blur. lineBreak is a modifier held
+// (Shift, Option, Alt) that breaks the line of a multiline field that
+// submits.
+func (s *State) Return(text string, lineBreak bool) (insert, blur bool) {
+	b := s.Config.Submit()
+	if b == driver.SubmitBehaviorNewline || s.Config.Multiline && lineBreak {
+		return true, false
+	}
+	s.Key("Enter")
+	s.send(driver.Event{Kind: driver.EventSubmitEditing, Text: text, Count: s.Count})
+	return false, b == driver.SubmitBehaviorBlurAndSubmit
+}
+
+// SingleLine replaces line breaks with spaces, as a single-line field
+// holds them.
+func SingleLine(s string) string { return driver.SingleLine(s) }
+
+// Replaced is what turns old into text, in UTF-16 units, the offsets UIKit's and AppKit's text inputs take: old's units from start to end become insert. A surrogate pair stays whole, and equal texts give an empty range at old's end.
+func Replaced(old, text string) (start, end int, insert string) {
+	a, b := utf16.Encode([]rune(old)), utf16.Encode([]rune(text))
+	for start < len(a) && start < len(b) && a[start] == b[start] {
+		start++
+	}
+	if start > 0 && isHighSurrogate(a[start-1]) {
+		start--
+	}
+	same := 0
+	for same < len(a)-start && same < len(b)-start && a[len(a)-1-same] == b[len(b)-1-same] {
+		same++
+	}
+	if same > 0 && isLowSurrogate(a[len(a)-same]) {
+		same--
+	}
+	return start, len(a) - same, string(utf16.Decode(b[start : len(b)-same]))
+}
+
+func isHighSurrogate(u uint16) bool { return u >= 0xd800 && u < 0xdc00 }
+
+func isLowSurrogate(u uint16) bool { return u >= 0xdc00 && u < 0xe000 }

@@ -1,0 +1,170 @@
+package chat
+
+import (
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/base/textview"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/ui/chat/locales"
+)
+
+// Reasoning is a model's reasoning before its answer. While it streams it
+// stays open with what it has cost so far; once it ends it folds itself,
+// unless the user opened it or is reading older content. A Turn shows it
+// as its Reasoning, after the prompt and apart from the steps, so its text
+// stays where the reader left it however the turn's work is folded.
+type Reasoning struct {
+	// Text is the reasoning, which the app streams; the block builds
+	// nothing while it is empty.
+	Text func() string
+	// Status reports where the reasoning is: Completed folds the block and
+	// stops its duration.
+	Status func() Status
+	// Elapsed is what the reasoning has cost so far. A running block reads
+	// it again once a second; without it, ui/chat's labels give no time.
+	Elapsed func() time.Duration
+	// Label says the row while it runs ("Thinking for 12s") and Summary
+	// once it ends ("Thought for 12s"): the app's words, through its
+	// catalog. A nil Label or Summary reads ui/chat's own.
+	Label, Summary func() string
+	// Content replaces the default body, the Text as selectable prose.
+	Content View
+	// HoldOpen keeps the block open while the user reads older content, as
+	// Turn's does.
+	HoldOpen     func() bool
+	Conversation *ConversationState
+	TestID       string
+}
+
+// Render implements core.Node.
+func (r Reasoning) Render(cx *core.Scope) core.Node {
+	status := func() Status {
+		if r.Status == nil {
+			return Completed
+		}
+		return r.Status()
+	}
+	running := func() bool { return status() == Running }
+	// reasoned reports whether there is anything to show yet.
+	reasoned := func() bool {
+		return r.Text != nil && r.Text() != "" || r.Content != nil
+	}
+	// The row counts a running block's seconds, so its label follows what
+	// the block has cost; the count runs while there is reasoning that has
+	// not ended, and starts again if it resumes.
+	ticks := core.NewSignal(cx, 0)
+	var stop func() bool
+	var tick func()
+	tick = func() {
+		ticks.Update(func(n int) int { return n + 1 })
+		stop = cx.AfterFunc(time.Second, tick)
+	}
+	cx.Effect(func() {
+		on := reasoned() && running()
+		cx.Untrack(func() {
+			if stop != nil {
+				stop()
+				stop = nil
+			}
+			if on {
+				stop = cx.AfterFunc(time.Second, tick)
+			}
+		})
+	})
+	seconds := func() int { return max(0, int(r.Elapsed().Seconds()+0.5)) }
+	label := func() string {
+		_ = ticks.Get()
+		if running() {
+			switch {
+			case r.Label != nil:
+				return r.Label()
+			case r.Elapsed == nil:
+				return locales.ThinkingUntimed(cx)
+			}
+			return locales.Thinking(cx, seconds())
+		}
+		switch {
+		case r.Summary != nil:
+			return r.Summary()
+		case r.Elapsed == nil:
+			return locales.Thoughts(cx)
+		}
+		return locales.ThoughtFor(cx, seconds())
+	}
+	choice := core.NewSignal(cx, disclosureNone)
+	folded := false
+	open := core.NewMemo(cx, func() bool {
+		// A search unfolds the reasoning without a choice of the user's, which its rules take up again once it closes.
+		if r.Conversation != nil && r.Conversation.searching() {
+			return true
+		}
+		held := is(r.HoldOpen) || r.Conversation != nil && !r.Conversation.AtLatest()
+		if c := choice.Get(); c != disclosureNone {
+			return c == disclosureOpen
+		}
+		if running() {
+			folded = false
+			return true
+		}
+		if !held {
+			folded = true
+		}
+		return !folded
+	})
+	toggle := func() {
+		if open.GetUntracked() {
+			choice.Set(disclosureClosed)
+		} else {
+			choice.Set(disclosureOpen)
+		}
+		r.Conversation.StopFollowing()
+	}
+	body := r.Content
+	if body == nil {
+		body = func(cx *core.Scope) core.Node {
+			// A paragraph of the text as it is, not read as Markdown, in a text view so that a search finds it and marks its matches as ui's text views do.
+			styles := ui.Themed(cx, func() textview.Styles {
+				s := ui.TextViewStyles(cx)
+				return textview.Styles{textview.PartRoot: {LineHeight: 20}, textview.PartSearch: s[textview.PartSearch], textview.PartSearchSelected: s[textview.PartSearchSelected]}
+			})
+			return textview.TextView{DocumentFunc: func() textview.Document { return plainDocument(r.Text()) }, Selectable: true, StyleOf: func(p textview.Part) core.Style { return styles()[p] }}
+		}
+	}
+	row := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(24)}, Children: []core.Node{
+		core.Show{When: running, Then: func(cx *core.Scope) core.Node { return chatPulseDot(cx) }},
+		base.Button{Expanded: open.Get, LabelFunc: label, OnPress: func(core.PressEvent) { toggle() },
+			Style: core.Style{Group: "chat-reasoning", Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(24), Gap: 5, MinWidth: core.Pt(0), FocusVisible: ui.FocusRing(2)},
+			Children: []core.Node{
+				core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: ui.Medium, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1),
+					Color: chatSecondary, GroupStyle: &core.GroupStyle{Name: "chat-reasoning",
+						Hover: &core.Style{Color: core.ColorText}, Focus: &core.Style{Color: core.ColorText}}}},
+				core.Icon{SVGFunc: chatDisclosure(open.Get), Style: core.Style{Width: core.Pt(10), Height: core.Pt(10), Color: core.ColorTextMuted}},
+			}},
+	}}
+	detail := core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{MinWidth: core.Pt(0), Margin: core.Edges{Left: 3}, Padding: core.Edges{Left: 11, Bottom: 2},
+			Borders: core.Edges{Left: 1}, BorderColors: core.EdgeColors{Left: chatStrongBorder}, Color: chatSecondary},
+			Children: []core.Node{core.Func(body)}}
+	}}
+	return core.Show{When: reasoned, Then: func(*core.Scope) core.Node {
+		return core.View{TestID: r.TestID, Style: core.Style{MinWidth: core.Pt(0), FlexShrink: core.NoShrink, Gap: 4},
+			Children: []core.Node{row, detail}}
+	}}
+}
+
+// plainDocument is text as one paragraph, its line breaks kept.
+func plainDocument(text string) textview.Document {
+	var content []textview.Inline
+	for i, line := range strings.Split(text, "\n") {
+		if i > 0 {
+			content = append(content, textview.Break{})
+		}
+		if line != "" {
+			content = append(content, textview.Text{Text: line})
+		}
+	}
+	return textview.Document{Blocks: []textview.Block{textview.Paragraph{Content: content}}}
+}

@@ -1,0 +1,729 @@
+//go:build js && wasm
+
+package web
+
+import (
+	"context"
+	"math"
+	"syscall/js"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+// webAudioPlayer streams in a browser audio element. Its generation guards late play-promise replies after a pause or a fresh element. timer reports its progress, and loopTimer starts an element's loop over at a loop end before the track's end.
+//
+// A looping player decodes its whole track into an AudioBuffer, within driver.MaxGaplessLoopBytes and driver.MaxGaplessLoopDuration, and plays it from an AudioBufferSourceNode, whose loop repeats from the loop start to the loop end without a gap; once it has the track it plays every pass from it at rate 1. A node's playbackRate shifts the pitch, while the element's keeps it, so at any other rate the element plays, as does a track it cannot decode whole, with the gap of a seek at each repeat.
+type webAudioPlayer struct {
+	audio                                                   *webAudio
+	id                                                      uint32
+	source                                                  driver.ImageSource
+	el                                                      js.Value
+	elSource                                                js.Value
+	elURL                                                   string
+	objectURL                                               string
+	listeners                                               listeners
+	timer, loopTimer                                        js.Value
+	tick, loopTick                                          js.Func
+	volume, rate                                            float32
+	interval                                                time.Duration
+	position, duration                                      time.Duration
+	loopStart, loopEnd                                      time.Duration
+	seeks, laps                                             uint32
+	generation                                              uint64
+	loop, loaded, wanted, playing, buffering, ended, failed bool
+
+	// track is the decoded track, node and gain play it, and decode cancels its decoding. noTrack says the track could not be decoded whole, so the element plays it.
+	track, node, gain js.Value
+	nodeEnded         js.Func
+	decode            context.CancelFunc
+	noTrack, opened   bool
+	// node plays on from position from at the output context's time at, after lapsAt laps.
+	at     float64
+	from   time.Duration
+	lapsAt uint32
+}
+
+func (p *webAudioPlayer) apply(r *driver.AudioRequest) {
+	switch r.Command {
+	case driver.AudioPreload:
+		p.preload()
+	case driver.AudioResume:
+		p.resume()
+	case driver.AudioPause:
+		p.pauseWith(driver.AudioPauseApp)
+	case driver.AudioSeek:
+		p.seek(r.Position)
+	case driver.AudioSet:
+		// A playing node's position is anchored before its rate or loop changes.
+		if p.node.Truthy() {
+			p.readPosition()
+		}
+		p.volume, p.rate, p.loop = r.Volume, r.Rate, r.Loop
+		if p.rate != 1 && !p.el.Truthy() && (p.node.Truthy() || p.wanted) {
+			p.leaveTrack()
+			return
+		}
+		p.settings()
+		// A loop turned on past its loop end starts over at the loop start, where a node would play on to the track's end.
+		if p.node.Truthy() && p.loop && p.position >= p.loopTo() {
+			p.startNode()
+		}
+	}
+}
+
+// trackPlays says the decoded track plays in place of the element: at rate 1 only, since a node's playbackRate shifts the pitch.
+func (p *webAudioPlayer) trackPlays() bool {
+	return p.track.Truthy() && p.rate == 1
+}
+
+// leaveTrack hands a player that plays, or waits to play, from its track over to the element when its rate moves away from 1, so that the pitch stays.
+func (p *webAudioPlayer) leaveTrack() {
+	wanted := p.wanted
+	p.stopNode()
+	p.stopTimer()
+	p.buffer(false)
+	p.wanted, p.playing = false, false
+	if wanted {
+		p.resume()
+	}
+}
+
+// fromTrack says the player plays from its decoded track, or waits for the track it decodes instead of loading the element. At a rate other than 1 the element plays.
+func (p *webAudioPlayer) fromTrack() bool {
+	return p.rate == 1 && (p.track.Truthy() || !p.el.Truthy() && (p.decode != nil || p.loop && !p.noTrack))
+}
+
+func (p *webAudioPlayer) preload() bool {
+	if p.trackPlays() {
+		p.loaded = true
+		return true
+	}
+	if p.fromTrack() {
+		p.decodeTrack()
+		return true
+	}
+	if p.el.Truthy() && !p.failed {
+		return true
+	}
+	p.release()
+	p.failed = false
+	url := p.audio.sourceURL(p.source.URI)
+	if len(p.source.Data) > 0 {
+		g := js.Global()
+		data := audioBytes(p.source.Data)
+		blob := g.Get("Blob").New([]any{data}, map[string]any{"type": driver.AudioType(p.source.Data)})
+		url = g.Get("URL").Call("createObjectURL", blob).String()
+		p.objectURL = url
+	}
+	if url == "" {
+		p.fail(driver.AudioNotSupported, "the browser cannot read this audio source")
+		return false
+	}
+	el := p.audio.doc.Call("createElement", "audio")
+	p.el = el
+	p.elURL = url
+	if p.audio.outputDevice != "" && el.Get("setSinkId").Type() == js.TypeFunction {
+		catchPromise(el.Call("setSinkId", p.audio.outputDevice))
+	}
+	el.Set("preload", "auto")
+	p.settings()
+	p.listen("loadedmetadata", func() {
+		p.loaded = true
+		p.duration = mediaTime(el.Get("duration"))
+		p.settings()
+		if p.position > 0 || p.seeks != 0 {
+			p.applyPosition(p.position)
+		}
+		p.opened = true
+		p.report(driver.AudioOpened)
+	})
+	p.listen("durationchange", func() {
+		p.duration = mediaTime(el.Get("duration"))
+		p.settings()
+	})
+	p.listen("canplay", func() { p.buffer(false) })
+	p.listen("waiting", func() { p.buffer(p.wanted) })
+	p.listen("playing", func() {
+		p.buffer(false)
+		if p.wanted {
+			p.startTimer()
+			p.watchLoopEnd()
+		}
+	})
+	p.listen("pause", func() {
+		if p.wanted && el.Get("paused").Bool() && !el.Get("ended").Bool() {
+			p.paused(driver.AudioPauseSystem)
+		}
+	})
+	p.listen("seeked", p.progress)
+	p.listen("ended", func() {
+		if !el.Get("ended").Bool() {
+			return
+		}
+		if p.loop {
+			p.elementLooped()
+			return
+		}
+		p.stopTimer()
+		p.wanted, p.playing, p.ended = false, false, true
+		p.position = mediaTime(el.Get("currentTime"))
+		p.report(driver.AudioEnded)
+	})
+	p.listen("error", func() {
+		e := el.Get("error")
+		if !e.Truthy() {
+			return
+		}
+		code := driver.AudioFailed
+		switch e.Get("code").Int() {
+		case 2: // MEDIA_ERR_NETWORK
+			code = driver.AudioNetwork
+		case 3, 4: // MEDIA_ERR_DECODE, MEDIA_ERR_SRC_NOT_SUPPORTED
+			code = driver.AudioDecode
+		}
+		p.fail(code, e.Get("message").String())
+	})
+	el.Set("src", url)
+	return true
+}
+
+// output opens the engine's output context for the track, which needs an earlier trusted gesture.
+func (p *webAudioPlayer) output() bool {
+	p.audio.resumeOutput()
+	return p.audio.output.Truthy()
+}
+
+// decodeTrack decodes the player's whole track for a gapless loop, unless it has it, is decoding it or could not. An element that plays meanwhile plays on.
+func (p *webAudioPlayer) decodeTrack() {
+	if p.track.Truthy() || p.decode != nil || p.noTrack {
+		return
+	}
+	if p.el.Truthy() && p.loaded && p.duration > driver.MaxGaplessLoopDuration {
+		p.noTrack = true
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	p.decode = cancel
+	go func() {
+		defer cancel()
+		track := p.audio.decodeTrack(ctx, p.source)
+		if ctx.Err() != nil {
+			return
+		}
+		p.decode = nil
+		if !track.Truthy() {
+			p.noTrack = true
+			p.trackFailed()
+			return
+		}
+		p.adopt(track)
+	}()
+}
+
+// trackFailed loads the element in place of a track that could not be decoded whole, and plays it if the player was asked to play.
+func (p *webAudioPlayer) trackFailed() {
+	if p.el.Truthy() {
+		return
+	}
+	if p.wanted {
+		p.wanted = false
+		p.resume()
+		return
+	}
+	p.preload()
+}
+
+// adopt takes the decoded track. An element that plays hands over to it at its end, the next loop start, and one at a rate other than 1 keeps playing; otherwise the track takes over at once from the element's position.
+func (p *webAudioPlayer) adopt(track js.Value) {
+	p.track = track
+	if p.el.Truthy() && (p.wanted || p.rate != 1) {
+		if p.wanted {
+			p.output()
+		}
+		p.settings()
+		return
+	}
+	if p.el.Truthy() {
+		p.readPosition()
+		p.releaseElement()
+	}
+	p.loaded, p.failed = true, false
+	p.duration = mediaTime(track.Get("duration"))
+	p.position = min(p.position, p.duration)
+	if !p.opened {
+		p.opened = true
+		p.report(driver.AudioOpened)
+	}
+	if p.wanted {
+		if p.rate != 1 {
+			p.leaveTrack()
+			return
+		}
+		if !p.output() {
+			p.fail(driver.AudioUnavailable, "the browser did not open an audio output")
+			return
+		}
+		p.startNode()
+	}
+}
+
+func (p *webAudioPlayer) listen(name string, fn func()) {
+	p.listeners.on(p.el, name, func(js.Value) {
+		if !p.failed {
+			fn()
+		}
+	})
+}
+
+func (p *webAudioPlayer) settings() {
+	if p.el.Truthy() {
+		p.el.Set("volume", p.volume)
+		p.el.Set("playbackRate", p.rate)
+		// The element's own loop is seamless but always restarts at 0 from the track's end, so a loop that starts later restarts from the ended event, one that ends earlier from watchLoopEnd, and one the decoded track takes over at its next pass from either.
+		p.el.Set("loop", p.loop && p.loopFrom() == 0 && p.loopTo() == p.duration && !p.trackPlays())
+		if p.loop && p.loaded {
+			p.decodeTrack()
+		}
+		p.watchLoopEnd()
+	}
+	if p.node.Truthy() {
+		p.gain.Get("gain").Set("value", p.volume)
+		p.node.Get("playbackRate").Set("value", p.rate)
+		// The node repeats from the loop start to the loop end, the track's own length when the loop ends there.
+		p.node.Set("loop", p.loop)
+		p.node.Set("loopStart", p.loopFrom().Seconds())
+		if end := p.loopTo(); end < p.duration {
+			p.node.Set("loopEnd", end.Seconds())
+		} else {
+			p.node.Set("loopEnd", p.track.Get("duration"))
+		}
+	}
+}
+
+// loopFrom is where a looping player starts over: LoopStart inside a known duration, else 0.
+func (p *webAudioPlayer) loopFrom() time.Duration {
+	return driver.AudioLoopStart(p.loopStart, p.duration)
+}
+
+// loopTo is where a looping player's pass ends: LoopEnd after the loop start inside a known duration, else the duration.
+func (p *webAudioPlayer) loopTo() time.Duration {
+	return driver.AudioLoopEnd(p.loopFrom(), p.loopEnd, p.duration)
+}
+
+// elementLooped starts a looping element's next pass at the loop start, at the track's end or its loop end. A track that decoded while the element played takes over there.
+func (p *webAudioPlayer) elementLooped() {
+	if p.trackPlays() && p.output() {
+		p.laps++
+		p.position = p.loopFrom()
+		p.releaseElement()
+		p.startNode()
+		p.report(driver.AudioProgress)
+		return
+	}
+	p.loopAgain()
+}
+
+// watchLoopEnd starts a playing element's loop over at a loop end before the track's end, which neither its own loop nor its ended event know: it checks again when the element should reach the loop end at its rate.
+func (p *webAudioPlayer) watchLoopEnd() {
+	p.stopLoopTimer()
+	if !p.el.Truthy() || !p.loop || !p.wanted || !p.loaded || p.el.Get("seeking").Bool() {
+		return
+	}
+	end := p.loopTo()
+	if end >= p.duration {
+		return
+	}
+	// Timers are coarser than a millisecond, so one that wakes within it of the loop end starts the loop over.
+	left := end - mediaTime(p.el.Get("currentTime"))
+	if left <= time.Millisecond {
+		p.elementLooped()
+		return
+	}
+	if !p.loopTick.Truthy() {
+		p.loopTick = js.FuncOf(func(js.Value, []js.Value) any {
+			p.loopTimer = js.Undefined()
+			if !p.failed {
+				p.watchLoopEnd()
+			}
+			return nil
+		})
+	}
+	p.loopTimer = js.Global().Call("setTimeout", p.loopTick, float64(left)/float64(time.Millisecond)/float64(p.rate))
+}
+
+func (p *webAudioPlayer) stopLoopTimer() {
+	if p.loopTimer.Truthy() {
+		js.Global().Call("clearTimeout", p.loopTimer)
+		p.loopTimer = js.Undefined()
+	}
+}
+
+// loopAgain starts a looping player over at its loop start after the element ended, counting the lap. play goes first, since on an ended element it seeks to 0, which the later seek replaces.
+func (p *webAudioPlayer) loopAgain() {
+	start := p.loopFrom()
+	p.laps++
+	p.position = start
+	if p.wanted {
+		run := p.generation
+		then(p.el.Call("play"), func(js.Value) {}, func(e js.Value) {
+			if run == p.generation && p.wanted {
+				p.fail(driver.AudioFailed, jsError(e).Error())
+			}
+		})
+	}
+	p.el.Set("currentTime", start.Seconds())
+	p.report(driver.AudioProgress)
+	p.watchLoopEnd()
+}
+
+func (p *webAudioPlayer) resume() {
+	if p.fromTrack() {
+		p.resumeTrack()
+		return
+	}
+	// An ended player starts over from 0, also in an element it loads in place of its track.
+	restart := p.ended
+	if !p.preload() {
+		return
+	}
+	if restart {
+		p.ended = false
+		p.position = 0
+		p.el.Set("currentTime", 0)
+	}
+	if p.audio.mono && p.audio.activated {
+		p.output()
+		p.attachMonoElement()
+	}
+	p.wanted = true
+	p.generation++
+	run := p.generation
+	current := func() bool { return run == p.generation && p.wanted }
+	then(p.el.Call("play"), func(js.Value) {
+		if current() {
+			p.playing = true
+			p.report(driver.AudioPlaying)
+		}
+	}, func(e js.Value) {
+		if current() {
+			code := driver.AudioFailed
+			switch errorName(e) {
+			case "NotAllowedError":
+				code = driver.AudioNotAllowed
+			case "NotSupportedError":
+				code = driver.AudioDecode
+			}
+			p.fail(code, jsError(e).Error())
+		}
+	})
+}
+
+// resumeTrack plays the decoded track, or waits for it to decode. The output context starts in the trusted gesture that asked to play, as an element's play would.
+func (p *webAudioPlayer) resumeTrack() {
+	if !p.audio.activated {
+		p.fail(driver.AudioNotAllowed, "the browser plays audio only after a gesture on the page")
+		return
+	}
+	if !p.output() {
+		p.fail(driver.AudioUnavailable, "the browser did not open an audio output")
+		return
+	}
+	p.failed = false
+	if p.ended {
+		p.ended = false
+		p.position = 0
+	}
+	if p.el.Truthy() {
+		p.readPosition()
+		p.releaseElement()
+	}
+	p.wanted = true
+	p.preload()
+	if p.track.Truthy() {
+		p.startNode()
+	} else {
+		p.buffer(true)
+	}
+}
+
+// startNode plays the track from the player's position in a new source node, which replaces any playing one.
+func (p *webAudioPlayer) startNode() {
+	a := p.audio
+	p.stopNode()
+	// The track's length can differ from the element's that played before it, as by an MP3's padding; the node loops at the track's.
+	p.duration = mediaTime(p.track.Get("duration"))
+	from := min(p.position, p.duration)
+	// A loop that plays from past its loop end starts over at the loop start, as a lap, so core takes the position going back.
+	if p.loop && from >= p.loopTo() {
+		from = p.loopFrom()
+		p.laps++
+	}
+	node, gain := a.output.Call("createBufferSource"), a.output.Call("createGain")
+	node.Set("buffer", p.track)
+	node.Call("connect", gain)
+	gain.Call("connect", a.destination())
+	p.node, p.gain = node, gain
+	p.settings()
+	p.nodeEnded = js.FuncOf(func(js.Value, []js.Value) any {
+		p.trackEnded(node)
+		return nil
+	})
+	node.Set("onended", p.nodeEnded)
+	p.at, p.from, p.lapsAt = a.output.Get("currentTime").Float(), from, p.laps
+	p.position = from
+	node.Call("start", 0, from.Seconds())
+	p.startTimer()
+	p.buffer(false)
+	if !p.playing {
+		p.playing = true
+		p.report(driver.AudioPlaying)
+	}
+}
+
+// trackPosition is where the playing node is in the track at the output context's time now, and how many times it started over since at: it plays on from the anchor at its rate, then ends at the track's end or wraps from the loop end back to the loop start.
+func (p *webAudioPlayer) trackPosition(now float64) (time.Duration, uint32) {
+	elapsed := max(0, now-p.at) * float64(p.rate)
+	position := p.from + time.Duration(elapsed*float64(time.Second))
+	end := p.duration
+	if p.loop {
+		end = p.loopTo()
+	}
+	if position < end {
+		return position, 0
+	}
+	start := p.loopFrom()
+	if !p.loop || end <= start {
+		return p.duration, 0
+	}
+	over, span := position-end, end-start
+	return start + over%span, uint32(over/span) + 1
+}
+
+// trackEnded ends a player whose node played to the end of the track, not one stopped or replaced.
+func (p *webAudioPlayer) trackEnded(node js.Value) {
+	if !node.Equal(p.node) {
+		return
+	}
+	p.stopNode()
+	p.stopTimer()
+	p.wanted, p.playing, p.ended = false, false, true
+	p.position = p.duration
+	p.report(driver.AudioEnded)
+}
+
+func (p *webAudioPlayer) stopNode() {
+	if !p.node.Truthy() {
+		return
+	}
+	p.node.Set("onended", js.Null())
+	p.nodeEnded.Release()
+	p.node.Call("stop")
+	p.node.Call("disconnect")
+	p.gain.Call("disconnect")
+	p.node, p.gain = js.Undefined(), js.Undefined()
+}
+
+func (p *webAudioPlayer) pauseWith(reason driver.AudioPauseReason) {
+	if p.failed || p.ended {
+		return
+	}
+	p.paused(reason)
+	if p.el.Truthy() {
+		p.el.Call("pause")
+	}
+	p.stopNode()
+}
+
+func (p *webAudioPlayer) paused(reason driver.AudioPauseReason) {
+	p.generation++
+	p.readPosition()
+	p.wanted, p.playing = false, false
+	p.stopTimer()
+	p.buffer(false)
+	p.audio.report(p.id, driver.AudioEvent{Phase: driver.AudioPaused, PauseReason: reason, Duration: p.duration, Position: p.position,
+		Seeks: p.seeks, Laps: p.laps, Buffering: p.buffering})
+}
+
+func (p *webAudioPlayer) seek(position time.Duration) {
+	p.seeks++
+	p.ended = false
+	p.position = position
+	if !p.loaded {
+		return
+	}
+	if p.track.Truthy() && !p.el.Truthy() {
+		p.position = min(position, p.duration)
+		if p.node.Truthy() {
+			p.startNode()
+		}
+		p.report(driver.AudioProgress)
+		return
+	}
+	p.applyPosition(position)
+	p.report(driver.AudioProgress)
+}
+
+func (p *webAudioPlayer) applyPosition(position time.Duration) {
+	if p.duration > 0 {
+		position = min(position, p.duration)
+	}
+	p.position = position
+	p.el.Set("currentTime", position.Seconds())
+}
+
+func (p *webAudioPlayer) progress() {
+	if !p.node.Truthy() && (!p.loaded || !p.el.Truthy() || p.el.Get("seeking").Bool()) {
+		return
+	}
+	p.readPosition()
+	p.report(driver.AudioProgress)
+	p.watchLoopEnd()
+}
+
+// readPosition reads where the player is. A playing node's position becomes its new anchor, so that its rate and loop can change from there.
+func (p *webAudioPlayer) readPosition() {
+	if p.node.Truthy() {
+		now := p.audio.output.Get("currentTime").Float()
+		position, laps := p.trackPosition(now)
+		p.at, p.from = now, position
+		p.lapsAt += laps
+		p.position, p.laps = position, p.lapsAt
+		return
+	}
+	if !p.loaded || !p.el.Truthy() || p.el.Get("seeking").Bool() {
+		return
+	}
+	position := mediaTime(p.el.Get("currentTime"))
+	if p.loop && p.playing && position < p.position {
+		p.laps++
+	}
+	p.position = position
+}
+
+func (p *webAudioPlayer) buffer(on bool) {
+	if p.buffering != on {
+		p.buffering = on
+		p.report(driver.AudioBuffer)
+	}
+}
+
+func (p *webAudioPlayer) report(phase driver.AudioPhase) {
+	p.audio.report(p.id, driver.AudioEvent{Phase: phase, Duration: p.duration, Position: p.position,
+		Seeks: p.seeks, Laps: p.laps, Buffering: p.buffering})
+}
+
+func (p *webAudioPlayer) fail(code, message string) {
+	p.cancelDecode()
+	p.release()
+	p.failed = true
+	p.audio.fail(p.id, code, message)
+}
+
+func (p *webAudioPlayer) startTimer() {
+	if p.timer.Truthy() {
+		return
+	}
+	if !p.tick.Truthy() {
+		p.tick = js.FuncOf(func(js.Value, []js.Value) any {
+			p.progress()
+			return nil
+		})
+	}
+	p.timer = js.Global().Call("setInterval", p.tick, max(16, p.interval.Milliseconds()))
+}
+
+func (p *webAudioPlayer) stopTimer() {
+	if p.timer.Truthy() {
+		js.Global().Call("clearInterval", p.timer)
+		p.timer = js.Undefined()
+	}
+	p.stopLoopTimer()
+}
+
+// release stops the player and frees its element and node; a decoded track stays for the next play.
+func (p *webAudioPlayer) release() {
+	p.generation++
+	p.wanted, p.playing, p.loaded, p.buffering, p.ended = false, false, false, false, false
+	p.stopTimer()
+	if p.tick.Truthy() {
+		p.tick.Release()
+		p.tick = js.Func{}
+	}
+	if p.loopTick.Truthy() {
+		p.loopTick.Release()
+		p.loopTick = js.Func{}
+	}
+	p.stopNode()
+	p.releaseElement()
+}
+
+// attachMonoElement routes a same-origin, blob or data HTMLAudioElement through the output's master gain so mono output applies to streamed players too without CORS-muting cross-origin streams.
+func (p *webAudioPlayer) attachMonoElement() {
+	if !p.audio.mono || !p.el.Truthy() || p.elSource.Truthy() || !p.audio.output.Truthy() {
+		return
+	}
+	if p.audio.output.Get("createMediaElementSource").Type() != js.TypeFunction || !p.sameOriginElement() {
+		return
+	}
+	defer func() { _ = recover() }()
+	src := p.audio.output.Call("createMediaElementSource", p.el)
+	src.Call("connect", p.audio.destination())
+	p.elSource = src
+}
+
+func (p *webAudioPlayer) sameOriginElement() bool {
+	if p.elURL == "" {
+		return false
+	}
+	defer func() { _ = recover() }()
+	base := js.Global().Get("URL").New(p.audio.doc.Get("baseURI"))
+	u := js.Global().Get("URL").New(p.elURL, base)
+	switch u.Get("protocol").String() {
+	case "blob:", "data:":
+		return true
+	}
+	return u.Get("origin").String() == base.Get("origin").String()
+}
+
+func (p *webAudioPlayer) releaseElement() {
+	if p.elSource.Truthy() {
+		p.elSource.Call("disconnect")
+		p.elSource = js.Undefined()
+	}
+	p.elURL = ""
+	if !p.el.Truthy() {
+		return
+	}
+	p.listeners.release()
+	p.el.Call("pause")
+	p.el.Call("removeAttribute", "src")
+	p.el.Call("load")
+	p.el = js.Undefined()
+	if p.objectURL != "" {
+		js.Global().Get("URL").Call("revokeObjectURL", p.objectURL)
+		p.objectURL = ""
+	}
+}
+
+func (p *webAudioPlayer) cancelDecode() {
+	if p.decode != nil {
+		p.decode()
+		p.decode = nil
+	}
+}
+
+// close releases the player and drops its track, cancelling a decode in progress.
+func (p *webAudioPlayer) close() {
+	p.cancelDecode()
+	p.track = js.Undefined()
+	p.release()
+}
+
+func mediaTime(value js.Value) time.Duration {
+	seconds := value.Float()
+	if math.IsNaN(seconds) || seconds < 0 || seconds >= float64(math.MaxInt64)/float64(time.Second) {
+		return 0
+	}
+	return time.Duration(seconds * float64(time.Second))
+}

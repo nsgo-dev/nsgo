@@ -1,0 +1,6 @@
+name: Embedded
+id: dev.oneo.nsgo.embedded
+version: 0.1.0
+
+web:
+  host: host.js

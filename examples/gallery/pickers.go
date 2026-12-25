@@ -1,0 +1,358 @@
+package main
+
+import (
+	"slices"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+
+	"github.com/nsgo-dev/nsgo/examples/gallery/locales"
+	"github.com/nsgo-dev/nsgo/ui"
+)
+
+// What picks a value from a popup: ui's forms, and above each base's, which
+// takes its look part by part as a bare form does.
+
+func comboboxPlayground(cx *core.Scope) core.Node {
+	tr := locales.For(cx)
+	multiple, noFilter, loading := core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false)
+	value := core.NewSignalFunc(cx, []string(nil), slices.Equal[[]string])
+	choices := []ui.Option[string]{{Value: "apple", Label: tr.LibApple()}, {Value: "banana", Label: tr.LibBanana()}, {Value: "cherry", Label: tr.LibCherry()}}
+	return Playground{Title: "Combobox", Adapt: adaptTouch | adaptCompact, Base: baseComboboxForm(cx, value, multiple, noFilter, loading), Stage: func() core.Node {
+		return core.Dynamic(func(*core.Scope) core.Node {
+			return ui.Combobox[string]{Options: choices, Multiple: multiple.Get(), NoFilter: noFilter.Get(), Loading: loading.Get, Value: value.Get, Placeholder: tr.LibPickFruit(), Label: tr.LibFruit(),
+				Style:    core.Style{Width: core.Pt(240)},
+				OnChange: value.Set}
+		})
+	}, BaseKnobs: []core.Node{boolKnob("Multiple", multiple), boolKnob("NoFilter", noFilter), boolKnob("Loading", loading)}}
+}
+
+func commandPlayground(cx *core.Scope) core.Node {
+	last := core.NewSignal(cx, "")
+	tr := locales.For(cx)
+	items := commandItems(tr)
+	expand, loading, failing, open := core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false)
+	failure := func() string {
+		if failing.Get() {
+			return tr.PickerCommandFailed()
+		}
+		return ""
+	}
+	palette := func(expanded bool) ui.Command {
+		return ui.Command{Items: func() []base.CommandItem { return items }, Placeholder: tr.PickerFindCommand(), Label: tr.DemoCommand(),
+			ExpandOnSearch: expanded, Loading: loading.Get, Error: failure}
+	}
+	return Playground{Title: "Command", Adapt: adaptCompact, Event: last.Get, Start: true, Base: baseCommandForm(cx, last), Stage: func() core.Node {
+		return core.Dynamic(func(*core.Scope) core.Node {
+			inline, dialog := palette(expand.Get()), palette(expand.Get())
+			inline.Style = core.Style{Height: core.Pt(280)}
+			inline.OnSelect = func(id string) { last.Set("Command: " + id) }
+			dialog.InputSource = commandInputSource(cx)
+			dialog.OnSelect = func(id string) {
+				open.Set(false)
+				last.Set("CommandDialog: " + id)
+			}
+			return core.VStack(
+				core.Style{Gap: 12, AlignItems: core.AlignStart},
+				core.VStack(core.Style{AlignSelf: core.AlignStretch}, inline),
+				ui.Button{Text: tr.PickerOpenCommandDialog(), Variant: ui.ButtonSecondary, TestID: "open-command-dialog", OnPress: func() { open.Set(true) }},
+				ui.CommandDialog{TestID: "command-dialog", Open: open.Get, OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) }, Command: dialog},
+			)
+		})
+	}, Knobs: []core.Node{boolKnob("ExpandOnSearch", expand), boolKnob("Loading", loading), boolKnob("Error", failing)}}
+}
+
+func emojiPickerPlayground(cx *core.Scope) core.Node {
+	last := core.NewSignal(cx, "")
+	disabled, noPreview := core.NewSignal(cx, false), core.NewSignal(cx, false)
+	recent := core.NewSignalFunc(cx, []string{"🔥", "🚀"}, slices.Equal[[]string])
+	choose := func(e base.Emoji) {
+		last.Set(e.Emoji + " " + e.Name)
+		recent.Update(func(items []string) []string {
+			return append([]string{e.Emoji}, slices.DeleteFunc(slices.Clone(items), func(s string) bool { return s == e.Emoji })...)
+		})
+	}
+	return Playground{Title: "EmojiPicker", Event: last.Get, Start: true,
+		Base: Form{Name: "base.EmojiPicker", Stage: func() core.Node {
+			return base.EmojiPicker{
+				Disabled: disabled.Get, Recent: recent.Get, OnSelect: choose,
+				Style:         core.Style{Width: core.Pct(100), Height: core.Pt(360)},
+				SearchStyle:   core.Style{Height: core.Pt(28), Padding: core.Symmetric(0, 6), Color: core.ColorText, BorderWidth: 1, BorderColor: core.ColorBorder},
+				CategoryStyle: core.Style{FlexGrow: 1, Height: core.Pt(28), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+				SectionStyle:  core.Style{Padding: core.All(4)},
+				ItemStyle:     core.Style{Height: core.Pt(32), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+				SkinToneStyle: core.Style{Width: core.Pt(28), Height: core.Pt(28), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+				ItemClass:     "selected:bg-black/10 dark:selected:bg-white/10",
+				CategoryClass: "selected:bg-black/10 dark:selected:bg-white/10",
+				SkinToneClass: "selected:bg-black/10 dark:selected:bg-white/10",
+			}
+		}},
+		Stage: func() core.Node {
+			return core.Dynamic(func(*core.Scope) core.Node {
+				return ui.EmojiPicker{Disabled: disabled.Get, Recent: recent.Get, OnSelect: choose,
+					NoPreview: noPreview.Get(), Style: core.Style{Width: core.Pct(100)}}
+			})
+		},
+		BaseKnobs: []core.Node{boolKnob("Disabled", disabled)},
+		Knobs:     []core.Node{boolKnob("NoPreview", noPreview)},
+	}
+}
+
+// commandItems are what a card's palette runs.
+func commandItems(tr locales.Messages) []base.CommandItem {
+	return []base.CommandItem{
+		{ID: "new", Label: tr.DemoDialog(), Description: tr.DemoDialogDetail(), Shortcut: "mod+n", Group: tr.DemoMenu(), Icon: lucide.AppWindow()},
+		{ID: "sheet", Label: tr.DemoSheet(), Keywords: []string{"panel"}, Group: tr.DemoMenu(), Icon: lucide.Layers()},
+		{ID: "calendar", Label: tr.DemoDatePicker(), Group: tr.DemoSelect(), Icon: lucide.Calendar(), Trailing: ui.Badge{Text: tr.DemoSelect()}},
+		{ID: "color", Label: tr.DemoColorPicker(), Group: tr.DemoSelect(), Icon: lucide.Palette(), Disabled: true},
+	}
+}
+
+func hoverCardPlayground(cx *core.Scope) core.Node {
+	tr := locales.For(cx)
+	placement := core.NewSignal(cx, core.PlaceBottom)
+	return Playground{Title: "HoverCard", Base: baseHoverCardForm(cx, placement), Stage: func() core.Node {
+		return ui.HoverCard{Placement: placement.Get(),
+			Trigger:  ui.Button{Text: tr.DemoHoverCard()},
+			Children: []core.Node{core.Text{Content: tr.DemoHoverCardDetail(), Style: core.Style{FontSize: 13, Color: core.ColorText}}}}
+	}, BaseKnobs: []core.Node{choiceKnob("Placement", placement, placements...)}}
+}
+
+func datePickerPlayground(cx *core.Scope) core.Node {
+	tr := locales.For(cx)
+	ranged, timed, cleanable := core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false)
+	return Playground{Title: "DatePicker", Adapt: adaptTouch | adaptCompact, Base: baseDatePickerForm(cx, ranged, timed, cleanable), Stage: func() core.Node {
+		return core.Dynamic(func(*core.Scope) core.Node {
+			precision := base.TimeNone
+			if timed.Get() {
+				precision = base.TimeMinute
+			}
+			return ui.DatePicker{Range: ranged.Get(), TimePrecision: precision, TimeLabel: tr.PickerTime(), Cleanable: cleanable.Get(),
+				Placeholder: tr.PickerPickDate()}
+		})
+	}, BaseKnobs: []core.Node{boolKnob("Range", ranged), boolKnob("TimePrecision", timed), boolKnob("Cleanable", cleanable)}}
+}
+
+func calendarPlayground(cx *core.Scope) core.Node {
+	ranged, months, weekends := core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false)
+	return Playground{Title: "Calendar", Base: baseCalendarForm(cx, ranged, months, weekends), Stage: func() core.Node {
+		return core.Dynamic(func(*core.Scope) core.Node {
+			c := ui.Calendar{Range: ranged.Get()}
+			if months.Get() {
+				c.NumberOfMonths = 2
+			}
+			if weekends.Get() {
+				c.DisabledMatcher = base.DaysOfWeek(0, 6)
+			}
+			return c
+		})
+	}, BaseKnobs: []core.Node{boolKnob("Range", ranged), boolKnob("Two months", months), boolKnob("No weekends", weekends)}}
+}
+
+func timeFieldPlayground(cx *core.Scope) core.Node {
+	tr := locales.For(cx)
+	twelve := core.NewSignal(cx, false)
+	return Playground{Title: "TimeField", Base: baseTimeFieldForm(cx, twelve), Stage: func() core.Node {
+		return core.Dynamic(func(*core.Scope) core.Node {
+			cycle := base.HourCycle23
+			if twelve.Get() {
+				cycle = base.HourCycle12
+			}
+			return ui.TimeField{HourCycle: cycle, Label: tr.PickerTime(), DefaultValue: base.TimeOfDay{Hour: 9, Minute: 30}}
+		})
+	}, BaseKnobs: []core.Node{boolKnob("HourCycle12", twelve)}}
+}
+
+func colorPickerPlayground(cx *core.Scope) core.Node {
+	noAlpha, disabled := core.NewSignal(cx, false), core.NewSignal(cx, false)
+	color := core.NewSignal[core.Color](cx, 0xc2410cff)
+	return Playground{Title: "ColorPicker", Base: baseColorPickerForm(cx, color, disabled), Stage: func() core.Node {
+		return core.Dynamic(func(*core.Scope) core.Node {
+			return ui.ColorPicker{Value: color.Get, NoAlpha: noAlpha.Get(), Disabled: disabled.Get,
+				OnChange: func(c core.Color, _ string) { color.Set(c) }}
+		})
+	}, BaseKnobs: []core.Node{boolKnob("Disabled", disabled)}, Knobs: []core.Node{boolKnob("NoAlpha", noAlpha)}}
+}
+
+func colorWellPlayground(cx *core.Scope) core.Node {
+	tr := locales.For(cx)
+	color := core.NewSignal[core.Color](cx, 0x3b82f6ff)
+	return Playground{Title: "ColorWell", Stage: func() core.Node {
+		return ui.ColorWell{Value: color.Get, Label: tr.DemoColorPicker(),
+			OnChange: color.Set}
+	}}
+}
+
+// fruits are what a list of a card offers.
+func fruits(tr locales.Messages) func() []base.SelectItem {
+	items := []base.SelectItem{{Value: "apple", Title: tr.LibApple()}, {Value: "banana", Title: tr.LibBanana()}, {Value: "cherry", Title: tr.LibCherry()}}
+	return func() []base.SelectItem { return items }
+}
+
+// bareRows is a list's rows in a card's look.
+const bareRows = "group h-[32px] px-2 justify-center rounded-md focus:bg-black/10 dark:focus:bg-white/10 selected:font-semibold disabled:opacity-40"
+
+func baseSelectForm(cx *core.Scope, value *core.Signal[string], searchable, cleanable *core.Signal[bool]) Form {
+	tr := locales.For(cx)
+	picked := func() string {
+		for _, item := range fruits(tr)() {
+			if item.Value == value.Get() {
+				return item.Title
+			}
+		}
+		return tr.LibPickFruit()
+	}
+	return Form{Name: "base.Select", Stage: func() core.Node {
+		return base.Select{Items: fruits(tr), Value: func() *string {
+			if v := value.Get(); v != "" {
+				return &v
+			}
+			return nil
+		}, Searchable: searchable.Get, Cleanable: cleanable.Get(), SearchPlaceholder: tr.LibPickFruit(),
+			Label: tr.LibFruit(), Offset: 4, Margin: 8, Style: bareBox.Merge(core.Style{Width: core.Pt(200)}), StyleFunc: bareInk(cx),
+			PopupStyle: barePanel, PopupStyleFunc: barePopup(cx), ItemClass: bareRows, BackdropStyle: bareBackdrop,
+			Trigger: bareTextf(cx, picked), ClearButton: bareText(cx, "×"), ClearButtonLabel: tr.LibFruit(),
+			OnChange: func(v *string) {
+				if v == nil {
+					value.Set("")
+					return
+				}
+				value.Set(*v)
+			}}
+	}}
+}
+
+func baseComboboxForm(cx *core.Scope, value *core.Signal[[]string], multiple, noFilter, loading *core.Signal[bool]) Form {
+	tr := locales.For(cx)
+	return Form{Name: "base.Combobox", Fill: true, Stage: func() core.Node {
+		return core.Dynamic(func(*core.Scope) core.Node {
+			return base.Combobox{Items: fruits(tr), Multiple: multiple.Get(), NoFilter: noFilter.Get(), Loading: loading.Get, Value: value.Get, Placeholder: tr.LibPickFruit(), Label: tr.LibFruit(), Offset: 4, Margin: 8,
+				Style: bareBox, StyleFunc: bareField(cx), InputStyle: core.Style{FlexGrow: 1},
+				PopupStyle: barePanel, PopupStyleFunc: barePopup(cx), ItemClass: bareRows, BackdropStyle: bareBackdrop,
+				Empty:    bareText(cx, tr.PickerNothingFound()),
+				OnChange: value.Set}
+		})
+	}}
+}
+
+func baseCommandForm(cx *core.Scope, last *core.Signal[string]) Form {
+	tr := locales.For(cx)
+	items := commandItems(tr)
+	return Form{Name: "base.Command", Start: true, Stage: func() core.Node {
+		return base.Command{Items: func() []base.CommandItem { return items }, Placeholder: tr.PickerFindCommand(), Label: tr.DemoCommand(),
+			Style: core.Style{Height: core.Pt(240), Gap: 4}, SearchStyle: core.Style{Height: core.Pt(32)}, ItemClass: bareRows,
+			GroupStyle: core.Style{Padding: core.Symmetric(4, 8), Opacity: core.Alpha(0.6)}, SeparatorStyle: core.Style{Height: core.Pt(8)},
+			Empty: bareText(cx, tr.PickerNothingFound()),
+			RenderItem: func(e base.CommandEntry) core.Node {
+				return core.HStack(
+					core.Style{AlignItems: core.AlignStretch, JustifyContent: core.JustifySpaceBetween},
+					bareText(cx, e.Label),
+					bareText(cx, e.ShortcutLabel),
+				)
+			},
+			OnSelect: func(id string) { last.Set("base.Command: " + id) }}
+	}}
+}
+
+func baseHoverCardForm(cx *core.Scope, placement *core.Signal[core.Placement]) Form {
+	tr := locales.For(cx)
+	return Form{Name: "base.HoverCard", Stage: func() core.Node {
+		return base.HoverCard{Placement: placement.Get(), Offset: 4, Margin: 8, PopupStyle: barePanel, PopupStyleFunc: barePopup(cx),
+			Trigger:  core.View{Style: bareBox, StyleFunc: bareInk(cx), Children: []core.Node{bareText(cx, tr.DemoHoverCard())}},
+			Children: []core.Node{bareText(cx, tr.DemoHoverCardDetail())}}
+	}}
+}
+
+// bareCalendar is a calendar's parts in a card's look.
+func bareCalendar() base.CalendarConfig {
+	cell := core.Style{MinHeight: core.Pt(30), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
+	// A row of weekdays and six of days, which the months and years fill too.
+	return base.CalendarConfig{BodyStyle: core.Style{Height: core.Pt(210)}, ItemStyle: cell,
+		ItemClass: "rounded-md selected:bg-blue-500 selected:text-white disabled:opacity-40 data-outside:opacity-40 data-today:font-semibold data-range-middle:bg-blue-500/20"}
+}
+
+func baseCalendarForm(cx *core.Scope, ranged, months, weekends *core.Signal[bool]) Form {
+	return Form{Name: "base.Calendar", Fill: true, Stage: func() core.Node {
+		return core.Dynamic(func(*core.Scope) core.Node {
+			config := bareCalendar()
+			if months.Get() {
+				config.NumberOfMonths = 2
+			}
+			if weekends.Get() {
+				config.DisabledMatcher = base.DaysOfWeek(0, 6)
+			}
+			return base.Calendar{Range: ranged.Get(), CalendarConfig: config}
+		})
+	}}
+}
+
+func baseTimeFieldForm(cx *core.Scope, twelve *core.Signal[bool]) Form {
+	tr := locales.For(cx)
+	return Form{Name: "base.TimeField", Stage: func() core.Node {
+		return core.Dynamic(func(*core.Scope) core.Node {
+			cycle := base.HourCycle23
+			if twelve.Get() {
+				cycle = base.HourCycle12
+			}
+			return base.TimeField{HourCycle: cycle, Label: tr.PickerTime(), DefaultValue: base.TimeOfDay{Hour: 9, Minute: 30},
+				Style: bareBox, StyleFunc: bareField(cx), SegmentClass: "px-1 rounded focus:bg-blue-500 focus:text-white"}
+		})
+	}}
+}
+
+func baseDatePickerForm(cx *core.Scope, ranged, timed, cleanable *core.Signal[bool]) Form {
+	tr := locales.For(cx)
+	picked := core.NewSignal(cx, "")
+	return Form{Name: "base.DatePicker", Stage: func() core.Node {
+		return core.Dynamic(func(*core.Scope) core.Node {
+			precision := base.TimeNone
+			if timed.Get() {
+				precision = base.TimeMinute
+			}
+			today := cx.WallTime()
+			return base.DatePicker{Range: ranged.Get(), TimePrecision: precision, Cleanable: cleanable.Get(), CalendarConfig: bareCalendar(), CalendarStyle: core.Style{Width: core.Pt(224)}, Label: tr.PickerPickDate(),
+				Presets: []base.DatePreset{{Label: tr.PickerPickDate(), Value: base.DateValue{Start: base.NewDate(today.Year(), today.Month(), today.Day(), base.TimeOfDay{})}}},
+				Offset:  4, Margin: 8, Style: bareBox, StyleFunc: bareInk(cx), PopupStyle: barePanel, PopupStyleFunc: barePopup(cx), BackdropStyle: bareBackdrop,
+				SegmentClass: "px-1 rounded focus:bg-blue-500 focus:text-white", TimeFieldStyle: core.Style{Position: core.Relative}, TimeLabel: bareText(cx, tr.PickerTime()),
+				Trigger: bareTextf(cx, func() string {
+					if p := picked.Get(); p != "" {
+						return p
+					}
+					return tr.PickerPickDate()
+				}), ClearButton: bareText(cx, "×"), ClearButtonLabel: tr.PickerPickDate(),
+				OnChange: func(v base.DateValue) {
+					format := "%Y-%m-%d"
+					if precision != base.TimeNone {
+						format += " %H:%M"
+					}
+					picked.Set(v.Format(format))
+				}}
+		})
+	}}
+}
+
+func baseColorPickerForm(cx *core.Scope, color *core.Signal[core.Color], disabled *core.Signal[bool]) Form {
+	tr := locales.For(cx)
+	thumb := "w-[14px] h-[14px] rounded-full border-2 border-white shadow"
+	track := "h-[10px] rounded-full"
+	slider := "h-[20px] justify-center"
+	return Form{Name: "base.ColorPicker", Fill: true, Stage: func() core.Node {
+		return base.ColorPicker{Value: color.Get, Format: base.ColorFormatHex, Disabled: disabled.Get, Style: core.Style{Gap: 8, MaxWidth: core.Pt(280)},
+			OnChange: func(c core.Color, _ string) { color.Set(c) },
+			Children: []core.Node{
+				base.ColorArea{Class: "h-[140px]", PanelClass: "rounded-lg", ThumbClass: thumb, FillThumb: true, Label: tr.DemoColorPicker()},
+				base.ColorSlider{Class: slider, Channel: base.ChannelHue, TrackClass: track, ThumbClass: thumb, FillThumb: true, Label: "Hue"},
+				base.ColorSlider{Class: slider, Channel: base.ChannelAlpha, TrackClass: track, ThumbClass: thumb, Label: "Alpha", CheckerboardColor: 0xccccccff, CheckerboardSize: 5},
+				core.HStack(
+					core.Style{Gap: 8},
+					base.ColorSwatch{Class: "w-[32px] h-[32px] rounded-md", CheckerboardColor: 0xccccccff, CheckerboardSize: 6},
+					base.ColorField{Label: "Hex", Style: core.Style{FlexGrow: 1, Height: core.Pt(32)}},
+					base.ColorEyeDropper{Label: tr.DemoColorPicker(), Style: bareBox, StyleFunc: bareInk(cx), Children: []core.Node{bareText(cx, "⌖")}},
+				),
+				base.ColorChannels{Style: core.Style{Direction: core.Row, Gap: 8},
+					Number: func(in base.NumberInput) core.Node { in.Class = "flex-1 h-[32px]"; return in }},
+				core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 8}, base.ColorNotationMenu{}, base.ColorCopyMenu{}),
+			}}
+	}}
+}

@@ -1,0 +1,147 @@
+//go:build windows
+
+package windows
+
+import (
+	"math"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+// Presses as they happen: the left button going down on a view that
+// follows presses, held there as a long press, and going up. The press
+// itself is the engine's hit test at the release (press).
+
+const (
+	longPressTimer = 4
+	// longPressDelay is how long a press is held to be a long press,
+	// unless the view's DelayLongPress says else.
+	longPressDelay = 500 * time.Millisecond
+	// pressSlop is how far a press may move, in points, and still become
+	// a long press.
+	pressSlop = 8
+)
+
+// pressing is the press of the left button in progress.
+type pressing struct {
+	v    *view
+	at   driver.Point // where it went down, in the surface
+	long bool         // it was held as a long press
+}
+
+// pressDown starts following a press at at, in surface points, on the
+// innermost view there that follows presses.
+func (w *window) pressDown(at driver.Point) {
+	w.pressCancel()
+	root := w.view(w.root)
+	if root == nil {
+		return
+	}
+	v := viewAt(root, at, func(v *view) bool {
+		return v.pressesAt(at)
+	})
+	if v == nil {
+		return
+	}
+	w.pressing = &pressing{v: v, at: at}
+	w.pressEvent(driver.EventPressDown)
+	if v.events.Has(driver.EventLongPress) {
+		delay := longPressDelay
+		if d := v.viewProps().DelayLongPress; d > 0 {
+			delay = d
+		}
+		setTimer.Call(w.hwnd, longPressTimer, uintptr(delay.Milliseconds()), 0)
+	}
+}
+
+// pressEvent reports kind about the press in progress, with where it went
+// down and the keys held then.
+func (w *window) pressEvent(kind driver.EventKind) {
+	p := w.pressing
+	if p == nil || p.v.deleted || !p.v.events.Has(kind) {
+		return
+	}
+	ev := w.down
+	ev.Kind, ev.ID, ev.Page = kind, p.v.id, p.at
+	if _, ok := w.surfaceBounds(p.v); ok {
+		ev.Point = p.v.surfacePoint(p.at)
+		// A long press on a text's span is the span's.
+		if l, ok := textOf(p.v); ok {
+			ev.Index = l.indexAt(float32(ev.Point.X-p.v.content.Origin.X), float32(ev.Point.Y-p.v.content.Origin.Y))
+		}
+	}
+	w.engine.Dispatch(ev)
+}
+
+// pressMoved stops waiting for a long press once the press moved away.
+func (w *window) pressMoved(at driver.Point) {
+	if p := w.pressing; p != nil && math.Hypot(float64(at.X-p.at.X), float64(at.Y-p.at.Y)) > pressSlop {
+		killTimer.Call(w.hwnd, longPressTimer)
+	}
+}
+
+// longPressed reports the press held as a long press.
+func (w *window) longPressed() {
+	killTimer.Call(w.hwnd, longPressTimer)
+	if p := w.pressing; p != nil && !p.long {
+		p.long = true
+		w.pressEvent(driver.EventLongPress)
+	}
+}
+
+// pressUp ends the press in progress and reports whether the release should skip hit testing. A long press already took the gesture. If the original view went away, a new hit test could press a view that just became exposed.
+func (w *window) pressUp() bool {
+	p := w.pressing
+	if p == nil {
+		return false
+	}
+	w.pressEvent(driver.EventPressUp)
+	w.pressing = nil
+	killTimer.Call(w.hwnd, longPressTimer)
+	return p.long || p.v.deleted
+}
+
+// pressCancel ends the press in progress with no press: a pan took it,
+// or another window the mouse.
+func (w *window) pressCancel() {
+	w.pressFrom = nil
+	if w.pressing != nil {
+		w.pressUp()
+	}
+}
+
+// canReleasePress reports whether v may still complete a press on pointer
+// release: it must remain attached to the active root (and topmost modal when
+// open), enabled, visible, and reachable through its ancestors' pointerEvents
+// (PointerEventsBoxNone on v itself stays eligible for bubbled presses).
+func (w *window) canReleasePress(v *view) bool {
+	if v == nil || v.deleted {
+		return false
+	}
+	root := w.view(w.root)
+	if root == nil {
+		return false
+	}
+	scope := w.focusScope()
+	inScope := scope == nil || scope == root
+	reachedRoot := false
+	for cur := v; cur != nil; cur = cur.parent {
+		if cur.deleted || cur.viewProps().Disabled || cur.viewStyle().Hidden ||
+			(cur.kind != driver.KindModal && cur.shownStyle().Opacity <= 0) {
+			return false
+		}
+		pe := cur.viewProps().PointerEvents
+		if pe == driver.PointerEventsNone || (cur != v && pe == driver.PointerEventsBoxOnly) {
+			return false
+		}
+		if cur == scope || cur.viewProps().Topmost {
+			inScope = true
+		}
+		if cur == root {
+			reachedRoot = true
+			break
+		}
+	}
+	return reachedRoot && inScope
+}

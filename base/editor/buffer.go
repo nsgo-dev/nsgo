@@ -1,0 +1,554 @@
+package editor
+
+import (
+	"slices"
+	"sort"
+	"strings"
+	"unicode/utf8"
+)
+
+// maxUndo is the most steps undo keeps, and defaultMaxUndoBytes is the byte
+// budget across retained undo steps (at least the newest step is always kept).
+const (
+	maxUndo             = 1000
+	defaultMaxUndoBytes = 32 << 20
+)
+
+// edit replaces the text from from to to with text.
+type edit struct {
+	from, to pos
+	text     string
+}
+
+// change is an edit as it was applied: in the text as the changes before
+// it in its list left it, with the text it replaced and where the new text
+// ends. fromCol16 is from.col in UTF-16 code units at the time of application.
+type change struct {
+	from, oldEnd, newEnd pos
+	fromCol16            int
+	old, text            string
+}
+
+func changeBytes(c change) int { return len(c.old) + len(c.text) }
+
+func changesBytes(changes []change) int {
+	n := 0
+	for _, c := range changes {
+		n += changeBytes(c)
+	}
+	return n
+}
+
+// mapPos carries p through c: before it it stays, after it it moves with
+// the text, inside it it goes to the change's end (or start, with
+// before).
+func (c change) mapPos(p pos, before bool) pos {
+	switch {
+	case p.less(c.from) || p == c.from && before:
+		return p
+	case p.less(c.oldEnd):
+		if before {
+			return c.from
+		}
+		return c.newEnd
+	case p.line == c.oldEnd.line:
+		return pos{c.newEnd.line, c.newEnd.col + p.col - c.oldEnd.col}
+	}
+	return pos{p.line + c.newEnd.line - c.oldEnd.line, p.col}
+}
+
+// mapThrough carries p through changes, in the order they were applied.
+func mapThrough(changes []change, p pos, before bool) pos {
+	for _, c := range changes {
+		p = c.mapPos(p, before)
+	}
+	return p
+}
+
+// changeMapper carries many positions through one batch of changes in
+// O(log E) per lookup when changes are in the descending non-overlapping
+// order buffer.apply produces, falling back to mapThrough otherwise.
+type changeMapper struct {
+	changes  []change
+	asc      []change
+	newStart []pos
+	newEnd   []pos
+}
+
+func newChangeMapper(changes []change) changeMapper {
+	m := changeMapper{changes: changes}
+	n := len(changes)
+	if n <= 4 {
+		return m
+	}
+	for i := 1; i < n; i++ {
+		if changes[i-1].from.less(changes[i].oldEnd) {
+			return m
+		}
+	}
+	asc := make([]change, n)
+	newStart := make([]pos, n)
+	newEnd := make([]pos, n)
+	for i := range n {
+		c := changes[n-1-i]
+		asc[i] = c
+		var start pos
+		if i == 0 {
+			start = c.from
+		} else {
+			prevOld := asc[i-1].oldEnd
+			prevNew := newEnd[i-1]
+			if c.from.line == prevOld.line {
+				start = pos{prevNew.line, prevNew.col + c.from.col - prevOld.col}
+			} else {
+				start = pos{c.from.line + prevNew.line - prevOld.line, c.from.col}
+			}
+		}
+		var end pos
+		if c.newEnd.line == c.from.line {
+			end = pos{start.line, start.col + c.newEnd.col - c.from.col}
+		} else {
+			end = pos{start.line + c.newEnd.line - c.from.line, c.newEnd.col}
+		}
+		newStart[i] = start
+		newEnd[i] = end
+	}
+	m.asc = asc
+	m.newStart = newStart
+	m.newEnd = newEnd
+	return m
+}
+
+func (m changeMapper) mapPos(p pos, before bool) pos {
+	if len(m.asc) == 0 {
+		return mapThrough(m.changes, p, before)
+	}
+	n := len(m.asc)
+	var idx int
+	if before {
+		// Last change with asc[idx].from < p.
+		idx = sort.Search(n, func(i int) bool { return !m.asc[i].from.less(p) }) - 1
+	} else {
+		// Last change with asc[idx].from <= p.
+		idx = sort.Search(n, func(i int) bool { return p.less(m.asc[i].from) }) - 1
+	}
+	if idx < 0 {
+		return p
+	}
+	c := m.asc[idx]
+	if before && (p.less(c.oldEnd) || (p == c.oldEnd && c.newEnd == c.from)) {
+		cur := c.from
+		for idx > 0 && m.asc[idx-1].oldEnd == cur {
+			prev := m.asc[idx-1]
+			if prev.from == prev.oldEnd {
+				idx--
+			} else if prev.newEnd == prev.from {
+				cur = prev.from
+				idx--
+			} else {
+				break
+			}
+		}
+		return m.newStart[idx]
+	}
+	if p.less(c.oldEnd) {
+		return m.newEnd[idx]
+	}
+	end := m.newEnd[idx]
+	if p.line == c.oldEnd.line {
+		return pos{end.line, end.col + p.col - c.oldEnd.col}
+	}
+	return pos{p.line + end.line - c.oldEnd.line, p.col}
+}
+
+// editKind groups undo steps: runs of typing at one place, or of
+// deleting, merge into one step.
+type editKind uint8
+
+const (
+	kindOther editKind = iota
+	kindTyping
+	kindDeleting
+)
+
+// undoStep is what an undo takes back: the changes in the order they were
+// applied and the selections before and after.
+type undoStep struct {
+	changes       []change
+	before, after []selection
+	kind          editKind
+	bytes         int
+}
+
+// buffer is the text, its version and its undo history.
+type buffer struct {
+	r            *rope
+	version      int
+	undo         []undoStep
+	redo         []undoStep
+	undoBytes    int
+	maxUndoBytes int
+	// open lets the next step merge into the last one; a move, a press or
+	// a selection set by the app closes it.
+	open bool
+}
+
+func (b *buffer) undoByteLimit() int {
+	if b.maxUndoBytes > 0 {
+		return b.maxUndoBytes
+	}
+	return defaultMaxUndoBytes
+}
+
+func (b *buffer) trimUndo() {
+	limit := b.undoByteLimit()
+	drop := 0
+	for len(b.undo)-drop > maxUndo || (len(b.undo)-drop > 1 && b.undoBytes > limit) {
+		b.undoBytes -= b.undo[drop].bytes
+		drop++
+	}
+	if drop > 0 {
+		n := copy(b.undo, b.undo[drop:])
+		clear(b.undo[n:])
+		b.undo = b.undo[:n]
+	}
+}
+
+func newBuffer(text string) *buffer { return &buffer{r: newRope(normalize(text))} }
+
+// normalize ends lines with \n only.
+func normalize(text string) string {
+	if strings.IndexByte(text, '\r') < 0 {
+		return text
+	}
+	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+}
+
+// apply applies edits of the text as it is, sorted and not overlapping,
+// and returns the changes, from the last edit to the first, so each is in
+// the text the ones before it left.
+func (b *buffer) apply(edits []edit) []change {
+	sort.SliceStable(edits, func(i, j int) bool { return edits[i].from.less(edits[j].from) })
+	out := make([]change, 0, len(edits))
+	for i, e := range slices.Backward(edits) {
+		if i+1 < len(edits) && edits[i+1].from.less(e.to) {
+			continue // overlaps the next: skipped
+		}
+		from, to := b.r.clamp(e.from), b.r.clamp(e.to)
+		if to.less(from) {
+			from, to = to, from
+		}
+		text := normalize(e.text)
+		if from == to && text == "" {
+			continue
+		}
+		out = append(out, b.replace(from, to, text))
+	}
+	if len(out) > 0 {
+		b.version++
+	}
+	return out
+}
+
+// replace replaces from to to with text.
+func (b *buffer) replace(from, to pos, text string) change {
+	old := b.r.slice(from, to)
+	first, last := b.r.line(from.line), b.r.line(to.line)
+	fromCol16 := utf16Col(first, from.col)
+	parts := strings.Split(text, "\n")
+	lines := make([]string, len(parts))
+	copy(lines, parts)
+	lines[0] = first[:from.col] + lines[0]
+	end := pos{from.line + len(parts) - 1, len(lines[len(lines)-1])}
+	lines[len(lines)-1] += last[to.col:]
+	b.r.splice(from.line, to.line+1, lines)
+	return change{from: from, oldEnd: to, newEnd: end, fromCol16: fromCol16, old: old, text: text}
+}
+
+// record keeps changes as an undo step, merged into the last one when
+// both are typing, or deleting, at one place.
+func (b *buffer) record(changes []change, before, after []selection, kind editKind) {
+	if len(changes) == 0 {
+		return
+	}
+	clear(b.redo)
+	b.redo = b.redo[:0]
+	addedBytes := changesBytes(changes)
+	if n := len(b.undo); n > 0 && b.open && kind != kindOther && b.undo[n-1].kind == kind && b.merges(b.undo[n-1], changes, kind) {
+		last := &b.undo[n-1]
+		last.changes = append(last.changes, changes...)
+		last.after = after
+		last.bytes += addedBytes
+		b.undoBytes += addedBytes
+		b.trimUndo()
+		return
+	}
+	b.undo = append(b.undo, undoStep{changes: changes, before: before, after: after, kind: kind, bytes: addedBytes})
+	b.undoBytes += addedBytes
+	b.trimUndo()
+	b.open = kind != kindOther
+}
+
+// invert returns the change that undoes c.
+func (c change) invert() change {
+	return change{
+		from:   c.from,
+		oldEnd: c.newEnd,
+		newEnd: c.oldEnd,
+		old:    c.text,
+		text:   c.old,
+	}
+}
+
+// changeAt builds a change at from replacing old with text, deriving
+// oldEnd and newEnd from their contents so spans cannot drift across
+// rebases.
+func changeAt(from pos, old, text string) change {
+	return change{
+		from:   from,
+		oldEnd: advance(from, old),
+		newEnd: advance(from, text),
+		old:    old,
+		text:   text,
+	}
+}
+
+// invertChanges returns the reverse sequence of inverse changes.
+func invertChanges(changes []change) []change {
+	out := make([]change, len(changes))
+	for i, c := range changes {
+		out[len(changes)-1-i] = c.invert()
+	}
+	return out
+}
+
+// transformChange commutes two changes a and b starting from the same
+// document: aNext applies after b, bNext applies after a, and both
+// paths reach the same document. It returns ok=false when a and b
+// overlap.
+func transformChange(a, b change) (aNext, bNext change, ok bool) {
+	switch {
+	case b.oldEnd.less(a.from) || b.oldEnd == a.from && (b.from.less(b.oldEnd) || a.from.less(a.oldEnd)):
+		// b ends at or before a starts (and they are not both pure
+		// insertions at the same position): b is before a.
+		return changeAt(b.mapPos(a.from, false), a.old, a.text), b, true
+	case a.oldEnd.less(b.from) || a.oldEnd == b.from:
+		// a ends at or before b starts (including two pure insertions at
+		// the same position, where a goes first): a is before b.
+		return a, changeAt(a.mapPos(b.from, false), b.old, b.text), true
+	default:
+		return change{}, change{}, false
+	}
+}
+
+// transformChanges commutes two sequential change lists a and b
+// starting from the same document: aNext applies after b, bNext applies
+// after a, and both paths reach the same document. It returns ok=false
+// when any pair of changes overlaps.
+func transformChanges(a, b []change) (aNext, bNext []change, ok bool) {
+	aNext = make([]change, len(a))
+	bNext = slices.Clone(b)
+	for i, ca := range a {
+		for j := range bNext {
+			var nextA, nextB change
+			nextA, nextB, ok = transformChange(ca, bNext[j])
+			if !ok {
+				return nil, nil, false
+			}
+			ca = nextA
+			bNext[j] = nextB
+		}
+		aNext[i] = ca
+	}
+	return aNext, bNext, true
+}
+
+// rebase carries the undo and redo history through changes no step
+// records, such as a merge from a sync server, so undo still takes back
+// the edits around them and restores selections where the user left
+// them. Each stack is walked from the step adjacent to the current
+// document; a step that overlaps the carried changes drops itself and
+// every deeper step whose coordinates depend on it.
+func (b *buffer) rebase(changes []change) {
+	if len(changes) == 0 {
+		return
+	}
+	b.undo = rebaseSteps(b.undo, changes, true)
+	b.redo = rebaseSteps(b.redo, changes, false)
+	b.undoBytes = 0
+	for i := range b.undo {
+		b.undo[i].bytes = changesBytes(b.undo[i].changes)
+		b.undoBytes += b.undo[i].bytes
+	}
+	b.open = false
+}
+
+// rebaseSteps transforms an undo or redo stack step by step from top
+// (adjacent to the current document) to bottom, carrying changes across
+// each step's coordinate space.
+func rebaseSteps(steps []undoStep, changes []change, undo bool) []undoStep {
+	carried := changes
+	keep := 0
+	for i := len(steps) - 1; i >= 0; i-- {
+		step := &steps[i]
+		if undo {
+			invNext, prevCarried, ok := transformChanges(invertChanges(step.changes), carried)
+			if !ok {
+				keep = i + 1
+				break
+			}
+			step.changes = invertChanges(invNext)
+			step.after = rebaseSels(carried, step.after)
+			step.before = rebaseSels(prevCarried, step.before)
+			carried = prevCarried
+		} else {
+			nextChanges, nextCarried, ok := transformChanges(step.changes, carried)
+			if !ok {
+				keep = i + 1
+				break
+			}
+			step.changes = nextChanges
+			step.before = rebaseSels(carried, step.before)
+			step.after = rebaseSels(nextCarried, step.after)
+			carried = nextCarried
+		}
+	}
+	if keep > 0 {
+		n := copy(steps, steps[keep:])
+		clear(steps[n:])
+		steps = steps[:n]
+	}
+	return steps
+}
+
+// rebaseSels carries selections through changes.
+func rebaseSels(changes []change, sels []selection) []selection {
+	if len(sels) == 0 {
+		return sels
+	}
+	cm := newChangeMapper(changes)
+	out := make([]selection, len(sels))
+	for i, sel := range sels {
+		out[i] = selection{anchor: cm.mapPos(sel.anchor, false), head: cm.mapPos(sel.head, false), goal: -1}
+	}
+	return out
+}
+
+// merges reports whether changes go on where step left off: one change
+// each, typing on from its end (a white space after a word starts a new
+// step), or deleting back into it.
+func (b *buffer) merges(step undoStep, changes []change, kind editKind) bool {
+	if len(changes) != 1 {
+		return false
+	}
+	last, c := step.changes[len(step.changes)-1], changes[0]
+	if kind == kindTyping {
+		if c.from != last.newEnd {
+			return false
+		}
+		prev, _ := utf8.DecodeLastRuneInString(last.text)
+		next, _ := utf8.DecodeRuneInString(c.text)
+		return !(isSpace(next) && !isSpace(prev))
+	}
+	return c.oldEnd == last.from || c.from == last.from
+}
+
+func isSpace(r rune) bool { return r == ' ' || r == '\t' || r == '\n' }
+
+// clearHistory drops every step of the undo and redo stacks.
+func (b *buffer) clearHistory() {
+	b.undo = nil
+	b.redo = nil
+	b.undoBytes = 0
+	b.open = false
+}
+
+// takeUndo undoes the last step: the inverse changes, applied, and the
+// selections it had.
+func (b *buffer) takeUndo() ([]change, []selection, bool) {
+	n := len(b.undo)
+	if n == 0 {
+		return nil, nil, false
+	}
+	step := b.undo[n-1]
+	b.undo[n-1] = undoStep{}
+	b.undo = b.undo[:n-1]
+	b.undoBytes -= step.bytes
+	out := b.invert(step.changes)
+	b.redo = append(b.redo, step)
+	b.open = false
+	return out, step.before, true
+}
+
+// takeRedo does the last undone step again.
+func (b *buffer) takeRedo() ([]change, []selection, bool) {
+	n := len(b.redo)
+	if n == 0 {
+		return nil, nil, false
+	}
+	step := b.redo[n-1]
+	b.redo[n-1] = undoStep{}
+	b.redo = b.redo[:n-1]
+	out := make([]change, 0, len(step.changes))
+	for _, c := range step.changes {
+		out = append(out, b.replace(c.from, c.oldEnd, c.text))
+	}
+	b.version++
+	b.undo = append(b.undo, step)
+	b.undoBytes += step.bytes
+	b.trimUndo()
+	b.open = false
+	return out, step.after, true
+}
+
+// invert takes changes back, the last applied first.
+func (b *buffer) invert(changes []change) []change {
+	out := make([]change, 0, len(changes))
+	for _, c := range slices.Backward(changes) {
+		out = append(out, b.replace(c.from, c.newEnd, c.old))
+	}
+	b.version++
+	return out
+}
+
+// utf16Col is byte column col of line as UTF-16 units.
+func utf16Col(line string, col int) int {
+	n := 0
+	for _, r := range line[:min(col, len(line))] {
+		if r >= 0x10000 {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
+}
+
+// byteCol is UTF-16 column u of line as bytes, clamped to the line.
+func byteCol(line string, u int) int {
+	n := 0
+	for i, r := range line {
+		if n >= u {
+			return i
+		}
+		if r >= 0x10000 {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return len(line)
+}
+
+// utf16Len is the length of s in UTF-16 code units.
+func utf16Len(s string) int {
+	return utf16Col(s, len(s))
+}
+
+// advanceUTF16 returns where s ends in UTF-16 coordinates when starting at p.
+func advanceUTF16(p Position, s string) Position {
+	if i := strings.LastIndexByte(s, '\n'); i >= 0 {
+		return Position{Line: p.Line + strings.Count(s, "\n"), Column: utf16Len(s[i+1:])}
+	}
+	return Position{Line: p.Line, Column: p.Column + utf16Len(s)}
+}

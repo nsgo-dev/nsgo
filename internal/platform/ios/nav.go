@@ -1,0 +1,1459 @@
+//go:build ios
+
+package ios
+
+import (
+	"maps"
+	"slices"
+
+	"github.com/ebitengine/purego/objc"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
+	mobilelocales "github.com/nsgo-dev/nsgo/mobile/locales"
+)
+
+// Screens, sheets and the status bar, after NSH's navigation.rs. The
+// stack stays the core's: a UINavigationController shows its screens
+// (navstack.go), so the bar over them, its transitions and the swipe back
+// are UIKit's, and a back button or a swipe reports EventBack with the
+// screen's ID. A screen gives the bar a UINavigationItem with its title,
+// buttons and appearance. Sheets are presented view controllers holding the
+// modal's view; they report their size, and their swipes as close requests.
+
+// navBar is a screen's system header.
+type navBar struct {
+	// controller is the screen's view controller, item its navigation item,
+	// and hosted that its view holds the screen's native (navstack.go).
+	controller, item objc.ID
+	stack            *navStack
+	hosted, titled   bool
+	config           driver.ScreenConfig
+	// backShown and backTitle are the back item the bar has, its screen's
+	// own or a split's way back to a column (setSplitItems), and backLabel
+	// the title the screen above gives its back button, empty for this
+	// one's own.
+	backShown            bool
+	backTitle, backLabel string
+	// left is the item of the header's Left view, button the split's
+	// sidebar button the bar has beside it, and leftSet that the bar has
+	// them.
+	left, button    objc.ID
+	leftSet         bool
+	styled          bool
+	styledCollapsed bool
+	styledScrolled  bool
+	// refit: the bar's items or title view may have changed its height, so
+	// layoutBar measures it again even at the same width.
+	refit bool
+	// collapsed: the large title went into the bar as the content
+	// scrolled under it.
+	collapsed bool
+	// scrolledUnder: content has scrolled under a transparent header with
+	// HeaderBackgroundOnScroll enabled.
+	scrolledUnder bool
+	// fit is the bar's height as UIKit sizes it, reported the one last told to the engine; titleWidth is the room between the bar's ends last reported for TitleView, barWidth the width the bar last laid out at, and titleWrap the NsgoTitleView currently attached to item.
+	fit, reported, titleWidth driver.Points
+	barWidth                  float64
+	titleWrap                 objc.ID
+	// reportedInsets is the last EventScreenInsets sent for this screen.
+	reportedInsets driver.Edges
+	insetsSet      bool
+	// system is the UIKit bar button of the header's RightSystemItem,
+	// systemKind, made once per kind: a new one at every change would
+	// flash.
+	system     objc.ID
+	systemKind driver.HeaderSystemItem
+	// symbols are the UIKit bar buttons of RightSymbols, shownSymbols, kept
+	// in place across badge, label and symbol updates when the count matches.
+	symbols          objc.ID
+	symbolButtons    []objc.ID
+	shownSymbols     []driver.HeaderSymbol
+	shownSymbolsLang string
+	// search is the screen's UISearchController when ScreenConfig.Search is set.
+	searchController objc.ID
+	searchBar        objc.ID
+	searchHeight     driver.Points
+	searchCollapsed  bool
+	searchEditing    bool
+	searchSyncing    bool
+	searchScopes     []string
+}
+
+// sheet is a modal presented as a UIKit sheet.
+type sheet struct {
+	controller objc.ID
+	gone       bool // the user swiped it away
+	size       driver.Size
+	insets     driver.Edges
+}
+
+// titleWrapState connects an NsgoTitleView wrapper to its header view and screen.
+type titleWrapState struct {
+	view   *view
+	screen *view
+	fills  bool
+	size   driver.Size
+}
+
+var (
+	classSearchDelegate, classSheet, classTitleView objc.Class
+	searchDelegate                                  objc.ID // one delegate for every search bar
+	defaultBarAppearance                            objc.ID // shared default UINavigationBarAppearance
+	searchBars                                      = map[objc.ID]*view{}
+	sheets                                          = map[objc.ID]*view{}
+	titleWraps                                      = map[objc.ID]*titleWrapState{}
+	stillScroll                                     objc.ID // stands in for every screen's scroll view
+	selHeaderItem                                   = sel("nsgoHeaderItem:")
+)
+
+// UIInterfaceOrientationMask of each core orientation.
+var orientationMasks = map[driver.Orientation]uint{
+	driver.OrientationPortrait: 1 << 1, driver.OrientationPortraitUpsideDown: 1 << 2,
+	driver.OrientationLandscapeLeft: 1 << 4, driver.OrientationLandscapeRight: 1 << 3,
+}
+
+func registerNav() {
+	registerNavStack()
+	classSearchDelegate = register("NsgoSearchDelegate", apple.Class("NSObject"),
+		[]*objc.Protocol{objc.GetProtocol("UISearchBarDelegate")}, []objc.MethodDef{
+			{Cmd: sel("searchBar:textDidChange:"), Fn: func(_ objc.ID, _ objc.SEL, bar, text objc.ID) {
+				v := searchBars[bar]
+				if v == nil || v.bar == nil || v.bar.searchSyncing {
+					return
+				}
+				v.surface.engine.Dispatch(driver.Event{
+					Kind:  driver.EventScreenSearch,
+					ID:    v.id,
+					Index: driver.ScreenSearchChange,
+					Text:  apple.GoString(text),
+				})
+			}},
+			{Cmd: sel("searchBarSearchButtonClicked:"), Fn: func(_ objc.ID, _ objc.SEL, bar objc.ID) {
+				v := searchBars[bar]
+				if v == nil || v.bar == nil {
+					return
+				}
+				q := apple.GoString(bar.Send(sel("text")))
+				bar.Send(sel("resignFirstResponder"))
+				v.surface.engine.Dispatch(driver.Event{
+					Kind:  driver.EventScreenSearch,
+					ID:    v.id,
+					Index: driver.ScreenSearchSubmit,
+					Text:  q,
+				})
+			}},
+			{Cmd: sel("searchBarCancelButtonClicked:"), Fn: func(_ objc.ID, _ objc.SEL, bar objc.ID) {
+				v := searchBars[bar]
+				if v == nil || v.bar == nil {
+					return
+				}
+				b := v.bar
+				b.searchSyncing = true
+				bar.Send(sel("setText:"), apple.NSString(""))
+				b.searchSyncing = false
+				b.searchEditing = false
+				bar.Send(sel("resignFirstResponder"))
+				v.surface.engine.Dispatch(driver.Event{
+					Kind:  driver.EventScreenSearch,
+					ID:    v.id,
+					Index: driver.ScreenSearchCancel,
+				})
+			}},
+			{Cmd: sel("searchBar:selectedScopeButtonIndexDidChange:"), Fn: func(_ objc.ID, _ objc.SEL, bar objc.ID, idx int) {
+				v := searchBars[bar]
+				if v == nil || v.bar == nil || v.bar.searchSyncing {
+					return
+				}
+				v.surface.engine.Dispatch(driver.Event{
+					Kind:  driver.EventScreenSearch,
+					ID:    v.id,
+					Index: driver.ScreenSearchScope,
+					Count: uint32(idx),
+				})
+			}},
+			{Cmd: sel("searchBarTextDidBeginEditing:"), Fn: func(_ objc.ID, _ objc.SEL, bar objc.ID) {
+				v := searchBars[bar]
+				if v == nil || v.bar == nil {
+					return
+				}
+				v.bar.searchEditing = true
+			}},
+			{Cmd: sel("searchBarTextDidEndEditing:"), Fn: func(_ objc.ID, _ objc.SEL, bar objc.ID) {
+				v := searchBars[bar]
+				if v == nil || v.bar == nil {
+					return
+				}
+				v.bar.searchEditing = false
+			}},
+		})
+	searchDelegate = objc.ID(classSearchDelegate).Send(selNew)
+	classTitleView = register("NsgoTitleView", apple.Class("UIView"), nil, []objc.MethodDef{
+		{Cmd: sel("intrinsicContentSize"), Fn: func(self objc.ID, _ objc.SEL) apple.CGSize {
+			tw := titleWraps[self]
+			if tw == nil || tw.view == nil {
+				return apple.CGSize{}
+			}
+			var barWidth float64
+			if tw.screen != nil && tw.screen.bar != nil {
+				barWidth = tw.screen.bar.barWidth
+			}
+			w, h := titleWrapIntrinsicSize(tw.view.frame.Size, barWidth, tw.fills)
+			return apple.CGSize{Width: w, Height: h}
+		}},
+		{Cmd: sel("sizeThatFits:"), Fn: func(self objc.ID, _ objc.SEL, size apple.CGSize) apple.CGSize {
+			tw := titleWraps[self]
+			if tw == nil || tw.view == nil {
+				return apple.CGSize{}
+			}
+			var barWidth float64
+			if tw.screen != nil && tw.screen.bar != nil {
+				barWidth = tw.screen.bar.barWidth
+			}
+			w, h := titleWrapFitSize(tw.view.frame.Size, size.Width, barWidth, tw.fills)
+			return apple.CGSize{Width: w, Height: h}
+		}},
+		{Cmd: sel("layoutSubviews"), Fn: func(self objc.ID, cmd objc.SEL) {
+			apple.Super(self, cmd)
+			tw := titleWraps[self]
+			if tw == nil || tw.view == nil || tw.screen == nil || tw.screen.bar == nil {
+				return
+			}
+			bw := objc.Send[apple.CGRect](self, selBounds).Size.Width
+			if w, ok := reportedTitleWidth(bw, tw.view.frame.Size.Width, tw.screen.surface.env.PixelRatio, tw.fills); ok {
+				tw.screen.surface.reportTitleWidth(tw.screen, w)
+			}
+		}},
+	})
+	classSheet = register("NsgoSheetController", apple.Class("UIViewController"),
+		[]*objc.Protocol{objc.GetProtocol("UIAdaptivePresentationControllerDelegate")}, append(keyCommandMethods(), []objc.MethodDef{
+			{Cmd: sel("viewDidLayoutSubviews"), Fn: func(self objc.ID, cmd objc.SEL) {
+				apple.Super(self, cmd)
+				if v := sheets[self]; v != nil {
+					v.surface.sheetLaidOut(v)
+				}
+			}},
+			{Cmd: sel("supportedInterfaceOrientations"), Fn: func(self objc.ID, cmd objc.SEL) uint {
+				if v := sheets[self]; v != nil {
+					if m := v.surface.orientations(); m != 0 {
+						return m
+					}
+				}
+				return apple.SendSuper[uint](self, cmd)
+			}},
+			{Cmd: sel("preferredScreenEdgesDeferringSystemGestures"), Fn: func(self objc.ID, _ objc.SEL) uint {
+				if v := sheets[self]; v != nil {
+					return uint(v.surface.gestureEdges)
+				}
+				return 0
+			}},
+			{Cmd: sel("preferredStatusBarStyle"), Fn: func(self objc.ID, _ objc.SEL) int {
+				if v := sheets[self]; v != nil {
+					return v.surface.statusBar
+				}
+				return 0
+			}},
+			{Cmd: sel("prefersStatusBarHidden"), Fn: func(self objc.ID, _ objc.SEL) bool {
+				v := sheets[self]
+				return v != nil && v.surface.hideBar
+			}},
+			{Cmd: sel("prefersHomeIndicatorAutoHidden"), Fn: func(self objc.ID, _ objc.SEL) bool {
+				v := sheets[self]
+				return v != nil && v.surface.hideHome
+			}},
+			{Cmd: sel("preferredStatusBarUpdateAnimation"), Fn: func(self objc.ID, _ objc.SEL) int {
+				if v := sheets[self]; v != nil {
+					return v.surface.barAnimation()
+				}
+				return 0
+			}},
+			{Cmd: sel("presentationControllerDidDismiss:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
+				if v := sheets[self]; v != nil && v.sheet != nil {
+					v.sheet.gone = true
+					v.modalDismissed = true
+					s := v.surface
+					s.engine.Dispatch(driver.Event{Kind: driver.EventRequestClose, ID: v.id, Text: "swipe", Finished: true})
+					s.engine.Dispatch(driver.Event{Kind: driver.EventModalDismissed, ID: v.id})
+					s.updateOrientations()
+				}
+			}},
+			{Cmd: sel("presentationControllerDidAttemptToDismiss:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
+				if v := sheets[self]; v != nil {
+					v.surface.engine.Dispatch(driver.Event{Kind: driver.EventRequestClose, ID: v.id, Text: "swipe"})
+				}
+			}},
+		}...))
+}
+
+// navMethods are the views' methods for a screen's header buttons and safe area.
+func navMethods() []objc.MethodDef {
+	return []objc.MethodDef{
+		{Cmd: selHeaderItem, Fn: headerItemPressed},
+		{Cmd: sel("safeAreaInsetsDidChange"), Fn: func(self objc.ID, cmd objc.SEL) {
+			apple.Super(self, cmd)
+			if v := views[self]; v != nil {
+				if v.bar != nil {
+					v.surface.reportScreenInsets(v)
+				}
+				if self == v.surface.native {
+					v.surface.layoutChanged()
+				}
+			}
+		}},
+	}
+}
+
+// headerHeights measures a navigation bar on this device, as NSH does: its height, and with a large title the 52-point row large titles add. An Apple TV's bar is measured at the screen's width, and as tvOS draws no large titles, a large title's header is as tall as the bar.
+func headerHeights() [2]driver.Points {
+	width := 390.0
+	if onTV() {
+		width = objc.Send[apple.CGRect](objc.ID(apple.Class("UIScreen")).Send(sel("mainScreen")), selBounds).Size.Width
+	}
+	bar := objc.ID(apple.Class("UINavigationBar")).Send(selNew)
+	h := objc.Send[apple.CGSize](bar, sel("sizeThatFits:"), apple.CGSize{Width: width}).Height
+	bar.Send(selRelease)
+	if h <= 0 {
+		h = 44
+	}
+	if onTV() {
+		return [2]driver.Points{driver.Points(h), driver.Points(h)}
+	}
+	return [2]driver.Points{driver.Points(h), driver.Points(h + 52)}
+}
+
+// newNavBar makes screen v's controller and its navigation item.
+func (s *surface) newNavBar(v *view) *navBar {
+	b := &navBar{}
+	b.controller = objc.ID(classScreenController).Send(selNew)
+	screenControllers[b.controller] = v
+	// The screen fills the stack, as the core lays it out clear of the bar.
+	b.controller.Send(sel("setExtendedLayoutIncludesOpaqueBars:"), true)
+	b.item = b.controller.Send(sel("navigationItem"))
+	if !onTV() {
+		b.item.Send(sel("setLeftItemsSupplementBackButton:"), true)
+		// UIKit would find the page's scroll view and size a large title after
+		// it, which followLargeTitle does by the core's insets: it gets one
+		// that never scrolls.
+		if stillScroll == 0 {
+			stillScroll = objc.ID(apple.Class("UIScrollView")).Send(selNew)
+		}
+		const top = 1
+		b.controller.Send(sel("setContentScrollView:forEdge:"), stillScroll, uint(top))
+	}
+	return b
+}
+
+// configureScreen applies screen v's header.
+func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
+	b := v.bar
+	if b == nil {
+		b = s.newNavBar(v)
+		v.bar = b
+		// Core already lays out a new screen using s.headers[0]/[1]; only
+		// dispatch EventScreenHeader if UIKit's measured bar height differs.
+		if c.LargeTitle {
+			b.reported = s.headers[1]
+		} else {
+			b.reported = s.headers[0]
+		}
+		if parent := views[v.native.Send(selSuperview)]; parent != nil {
+			s.joinStack(v, parent, nil, 0)
+		}
+	}
+	old := b.config
+	b.config = *c
+	if !b.titled || old.Title != c.Title {
+		b.titled = true
+		b.item.Send(sel("setTitle:"), apple.NSString(c.Title))
+	}
+	b.item.Send(sel("setHidesBackButton:"), c.BackHidden)
+	if !c.LargeTitle {
+		b.collapsed = false
+	}
+	if !c.HeaderTransparent || !c.HeaderBackgroundOnScroll {
+		b.scrolledUnder = false
+	}
+	s.showLargeTitle(b)
+	s.setLeftItem(v)
+	if len(c.RightSymbols) > 0 {
+		b.item.Send(sel("setRightBarButtonItems:"), s.symbolItems(v, c))
+	} else {
+		b.item.Send(sel("setRightBarButtonItem:"), s.rightItem(v, c))
+	}
+	b.barWidth = objc.Send[apple.CGRect](v.native, selBounds).Size.Width
+	wrap := s.titleWrap(v, c.TitleView, c.TitleFills)
+	if b.titleWrap != wrap {
+		if oldTw := titleWraps[b.titleWrap]; oldTw != nil && oldTw.screen == v {
+			oldTw.screen = nil
+		}
+		b.titleWrap = wrap
+		b.titleWidth = 0
+		b.item.Send(sel("setTitleView:"), wrap)
+	}
+	s.setSplitItems(v, false)
+	if st := b.stack; st != nil {
+		st.titleBacks()
+		if s.embedded {
+			// The items and title view set above may have made views UIKit gives
+			// no direction to, as an embedded surface sets no appearance proxy.
+			s.directTree(st.bar)
+		}
+		if st.shown == v && !st.moving {
+			st.dress(v, false)
+		}
+	}
+	if !b.styled || b.styledCollapsed != b.collapsed || b.styledScrolled != b.scrolledUnder || barStyleChanged(old, *c) {
+		s.styleBar(b, c)
+	}
+	s.configureSearch(v, c)
+	b.refit = true
+	s.layoutBar(v)
+}
+
+// setSplitItems sets screen v's back item and leading items: its own, or
+// in a split's column the way back to the column before and the sidebar
+// button (split.go), fading and morphing them in place if animated.
+func (s *surface) setSplitItems(v *view, animated bool) {
+	b := v.bar
+	c := &b.config
+	back, title := c.CanGoBack, c.BackTitle
+	if !back {
+		if t, ok := s.splitBack(v); ok {
+			back, title = true, t
+		}
+	}
+	if b.backShown != back || (back && b.backTitle != title) {
+		b.backShown, b.backTitle = back, title
+		if st := b.stack; st != nil && !c.CanGoBack && st.shown != nil {
+			// The way back to a column is a controller under the first screen.
+			st.titleBacks()
+			if !s.inBatch {
+				st.sync()
+			} else {
+				s.touchStack(st)
+			}
+		}
+	}
+	button := s.splitButton(v)
+	if b.leftSet && b.button == button {
+		return
+	}
+	b.leftSet, b.button = true, button
+	array := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
+	for _, it := range []objc.ID{button, b.left} {
+		if it != 0 {
+			array.Send(sel("addObject:"), it)
+		}
+	}
+	b.item.Send(sel("setLeftBarButtonItems:animated:"), array, animated)
+	array.Send(selRelease)
+}
+
+// setLeftItem takes screen v's Left view for setSplitItems to show.
+func (s *surface) setLeftItem(v *view) {
+	b := v.bar
+	b.left, b.leftSet = s.barItem(v, b.config.Left), false
+}
+
+// headerSized follows header view h, one of a screen's Left and Right, as it
+// gets content or loses its last, with which its item comes and goes.
+func (s *surface) headerSized(h *view) {
+	v := h.header
+	if v == nil || v.bar == nil || int(v.id) >= len(s.views) || s.views[v.id] != v {
+		return
+	}
+	b := v.bar
+	st := b.stack
+	animated := st != nil && st.shown == v && !st.moving && st.holder.Send(sel("window")) != 0
+	switch h.id {
+	case b.config.Left:
+		s.setLeftItem(v)
+		s.setSplitItems(v, animated)
+	case b.config.Right:
+		if len(b.config.RightSymbols) > 0 {
+			return
+		}
+		b.item.Send(sel("setRightBarButtonItem:animated:"), s.rightItem(v, &b.config), animated)
+	default:
+		return
+	}
+	b.refit = true
+	s.layoutBar(v)
+}
+
+// configureSearch attaches, updates, or tears down screen v's
+// UISearchController, whose field the navigation bar shows under its title.
+func (s *surface) configureSearch(v *view, c *driver.ScreenConfig) {
+	b := v.bar
+	if onTV() || c.Search == nil {
+		s.clearSearch(v)
+		return
+	}
+	sc := c.Search
+	if b.searchController == 0 {
+		ctrl := objc.ID(apple.Class("UISearchController")).Send(selAlloc).Send(sel("initWithSearchResultsController:"), objc.ID(0))
+		ctrl.Send(sel("setObscuresBackgroundDuringPresentation:"), false)
+		ctrl.Send(sel("setHidesNavigationBarDuringPresentation:"), false)
+		bar := ctrl.Send(sel("searchBar"))
+		bar.Send(sel("setDelegate:"), searchDelegate)
+		const minimalStyle = 2
+		bar.Send(sel("setSearchBarStyle:"), minimalStyle)
+		// Under the title, where the core leaves it room: UIKit would place it
+		// by device, such as at the bottom of an iPhone, or hide it as a
+		// scroll view it follows scrolls.
+		b.item.Send(sel("setHidesSearchBarWhenScrolling:"), false)
+		if place := sel("setPreferredSearchBarPlacement:"); objc.Send[bool](b.item, sel("respondsToSelector:"), place) {
+			const stacked = 2
+			b.item.Send(place, stacked)
+		}
+		b.controller.Send(sel("setDefinesPresentationContext:"), true)
+		s.directTree(bar)
+		searchBars[bar] = v
+		b.searchController = ctrl
+		b.searchBar = bar
+	}
+	if !sc.HideWhenScrolling {
+		b.searchCollapsed = false
+	}
+	bar := b.searchBar
+	bar.Send(sel("setPlaceholder:"), apple.NSString(sc.Placeholder))
+	bar.Send(sel("setAccessibilityIdentifier:"), apple.NSString(sc.TestID))
+	tint := objc.ID(0)
+	if c.TintColor != 0 {
+		tint = uiColor(c.TintColor)
+	}
+	bar.Send(sel("setTintColor:"), tint)
+	if apple.GoString(bar.Send(sel("text"))) != sc.Text {
+		b.searchSyncing = true
+		bar.Send(sel("setText:"), apple.NSString(sc.Text))
+		b.searchSyncing = false
+	}
+	if !slices.Equal(b.searchScopes, sc.Scopes) {
+		b.searchScopes = slices.Clone(sc.Scopes)
+		if len(sc.Scopes) == 0 {
+			bar.Send(sel("setShowsScopeBar:"), false)
+			bar.Send(sel("setScopeButtonTitles:"), objc.ID(0))
+		} else {
+			arr := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
+			for _, title := range sc.Scopes {
+				arr.Send(sel("addObject:"), apple.NSString(title))
+			}
+			bar.Send(sel("setScopeButtonTitles:"), arr)
+			bar.Send(sel("setShowsScopeBar:"), true)
+			arr.Send(selRelease)
+		}
+	}
+	if idx := clampSearchScope(sc.SelectedScope, sc.Scopes); idx >= 0 {
+		if objc.Send[int](bar, sel("selectedScopeButtonIndex")) != idx {
+			b.searchSyncing = true
+			bar.Send(sel("setSelectedScopeButtonIndex:"), idx)
+			b.searchSyncing = false
+		}
+	}
+	b.showSearch()
+}
+
+// showSearch has the item show the search field unless it collapsed.
+func (b *navBar) showSearch() {
+	want := b.searchController
+	if b.searchCollapsed {
+		want = 0
+	}
+	if !onTV() && b.item.Send(sel("searchController")) != want {
+		b.item.Send(sel("setSearchController:"), want)
+	}
+}
+
+// clearSearch detaches and releases screen v's UISearchController, if any.
+func (s *surface) clearSearch(v *view) {
+	b := v.bar
+	if b == nil || b.searchController == 0 {
+		return
+	}
+	if b.searchBar != 0 {
+		delete(searchBars, b.searchBar)
+		b.searchBar.Send(sel("setDelegate:"), objc.ID(0))
+		if !s.leaves(v.native) {
+			b.item.Send(sel("setSearchController:"), objc.ID(0))
+		}
+		b.searchBar = 0
+	}
+	b.searchController.Send(selRelease)
+	b.searchController = 0
+	b.searchHeight = 0
+	b.searchCollapsed = false
+	b.searchEditing = false
+	b.searchScopes = nil
+}
+
+func fontEqual(a, b driver.Font) bool {
+	return a.Family == b.Family &&
+		a.Language == b.Language &&
+		a.Size == b.Size &&
+		a.Weight == b.Weight &&
+		a.Italic == b.Italic &&
+		a.Variant == b.Variant &&
+		maps.Equal(a.Axes, b.Axes) &&
+		maps.Equal(a.Features, b.Features)
+}
+
+func fontIsZero(f driver.Font) bool {
+	return f.Family == "" &&
+		f.Language == "" &&
+		f.Size == 0 &&
+		f.Weight == 0 &&
+		!f.Italic &&
+		f.Variant == 0 &&
+		len(f.Axes) == 0 &&
+		len(f.Features) == 0
+}
+
+func barStyleChanged(a, b driver.ScreenConfig) bool {
+	return a.TintColor != b.TintColor ||
+		a.HeaderTransparent != b.HeaderTransparent ||
+		a.HeaderBackgroundOnScroll != b.HeaderBackgroundOnScroll ||
+		a.LargeTitle != b.LargeTitle ||
+		a.Background != b.Background ||
+		a.TitleColor != b.TitleColor ||
+		!fontEqual(a.TitleFont, b.TitleFont) ||
+		!fontEqual(a.LargeTitleFont, b.LargeTitleFont)
+}
+
+// styleBar sets the item's appearance from the header's colors, UIKit's
+// own where they are unset, as NSH's header_appearance. A large title has
+// no background until it collapses, as under a navigation controller.
+func (s *surface) styleBar(b *navBar, c *driver.ScreenConfig) {
+	b.styled = true
+	b.styledCollapsed = b.collapsed
+	b.styledScrolled = b.scrolledUnder
+	tint := objc.ID(0)
+	if c.TintColor != 0 {
+		tint = uiColor(c.TintColor)
+	}
+	if onTV() {
+		// The bar's title attributes stand in for an appearance (dress).
+		return
+	}
+	transparent := c.HeaderTransparent && !(c.HeaderBackgroundOnScroll && b.scrolledUnder)
+	if !transparent && !(c.LargeTitle && !b.collapsed) && c.Background == 0 && c.TitleColor == 0 && fontIsZero(c.TitleFont) && fontIsZero(c.LargeTitleFont) && c.TintColor == 0 {
+		if defaultBarAppearance == 0 {
+			const systemChromeMaterial = 10
+			defaultBarAppearance = objc.ID(apple.Class("UINavigationBarAppearance")).Send(selNew)
+			defaultBarAppearance.Send(sel("configureWithDefaultBackground"))
+			defaultBarAppearance.Send(sel("setBackgroundEffect:"), objc.ID(apple.Class("UIBlurEffect")).Send(sel("effectWithStyle:"), systemChromeMaterial))
+		}
+		b.item.Send(sel("setStandardAppearance:"), defaultBarAppearance)
+		b.item.Send(sel("setScrollEdgeAppearance:"), defaultBarAppearance)
+		b.item.Send(sel("setCompactAppearance:"), defaultBarAppearance)
+		return
+	}
+	a := objc.ID(apple.Class("UINavigationBarAppearance")).Send(selNew)
+	switch {
+	case transparent, c.LargeTitle && !b.collapsed:
+		a.Send(sel("configureWithTransparentBackground"))
+	case c.Background != 0:
+		a.Send(sel("configureWithOpaqueBackground"))
+		a.Send(sel("setBackgroundColor:"), uiColor(c.Background))
+	default:
+		// From iOS 26 the default background has no blur of its own.
+		const systemChromeMaterial = 10
+		a.Send(sel("configureWithDefaultBackground"))
+		a.Send(sel("setBackgroundEffect:"), objc.ID(apple.Class("UIBlurEffect")).Send(sel("effectWithStyle:"), systemChromeMaterial))
+	}
+	if attrs := headerTitleAttributes(c.TitleColor, c.TitleFont, false); attrs != 0 {
+		a.Send(sel("setTitleTextAttributes:"), attrs)
+	}
+	if attrs := headerTitleAttributes(c.TitleColor, c.LargeTitleFont, true); attrs != 0 {
+		a.Send(sel("setLargeTitleTextAttributes:"), attrs)
+	}
+	if c.TintColor != 0 {
+		// The back button's title takes the tint only through the
+		// appearance's button styles.
+		key := apple.Global(uikitPath, "NSForegroundColorAttributeName")
+		attrs := objc.ID(apple.Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"), tint, key)
+		for _, part := range []string{"buttonAppearance", "backButtonAppearance"} {
+			a.Send(sel(part)).Send(sel("normal")).Send(sel("setTitleTextAttributes:"), attrs)
+		}
+	}
+	b.item.Send(sel("setStandardAppearance:"), a)
+	b.item.Send(sel("setScrollEdgeAppearance:"), a)
+	b.item.Send(sel("setCompactAppearance:"), a)
+	a.Send(selRelease)
+}
+
+// showLargeTitle sets whether bar b shows its large title.
+func (s *surface) showLargeTitle(b *navBar) {
+	const always, never = 1, 2
+	large := b.config.LargeTitle && !b.collapsed
+	mode := never
+	if large {
+		mode = always
+	}
+	if !onTV() {
+		b.item.Send(sel("setLargeTitleDisplayMode:"), mode)
+	}
+}
+
+// layoutBar has the bar at the bottom of screen v's header area while v
+// shows: the part above it is the status bar, which the bar's background
+// reaches under. It tells the engine the bar's height as UIKit sizes it,
+// with its items and title view.
+func (s *surface) layoutBar(v *view) {
+	b := v.bar
+	w := objc.Send[apple.CGRect](v.native, selBounds).Size.Width
+	widthChanged := w != b.barWidth
+	if widthChanged {
+		b.barWidth = w
+		if tw := titleWraps[b.titleWrap]; tw != nil {
+			if tw.fills {
+				b.titleWrap.Send(sel("invalidateIntrinsicContentSize"))
+			} else {
+				b.titleWidth = 0
+			}
+		}
+	}
+	st := b.stack
+	// The bar measures the items of the screen it shows.
+	onBar := st != nil && w > 0 && st.bar.Send(sel("topItem")) == b.item
+	searches := b.searchBar != 0 && !b.searchCollapsed
+	if onBar && (searches || !b.config.LargeTitle) && !b.config.HeaderHidden && (b.fit == 0 || widthChanged || b.refit) {
+		b.refit = false
+		if fit := objc.Send[apple.CGSize](st.bar, sel("sizeThatFits:"), apple.CGSize{Width: w}); fit.Height > 0 {
+			height := driver.Points(fit.Height)
+			if searches {
+				// The field's own row is the rest of the bar's height.
+				st.bar.Send(sel("layoutIfNeeded"))
+				if objc.Send[bool](b.searchBar, selIsDescendant, st.bar) {
+					b.searchHeight = driver.Points(objc.Send[apple.CGRect](b.searchBar, selBounds).Size.Height)
+				}
+				height -= searchExpandedHeight(true, false, b.searchHeight)
+			}
+			b.fit = height
+		}
+	}
+	top := s.barTop(v)
+	if onBar {
+		st.placeBar(v, float64(top), float64(s.shownBar(v)))
+	}
+	if bar := s.expandedBar(v); !b.config.HeaderHidden && bar != b.reported {
+		b.reported = bar
+		s.engine.Dispatch(driver.Event{Kind: driver.EventScreenHeader, ID: v.id, Value: float32(bar)})
+	}
+	s.reportScreenInsets(v)
+}
+
+// reportScreenInsets reports EventScreenInsets for screen v from UIKit's safeAreaInsets and the measured header bar when they change.
+func (s *surface) reportScreenInsets(v *view) {
+	b := v.bar
+	if b == nil || v.viewStyle().Hidden || v.native.Send(sel("window")) == 0 {
+		return
+	}
+	bounds := objc.Send[apple.CGRect](v.native, selBounds)
+	if bounds.Size.Width <= 0 || bounds.Size.Height <= 0 {
+		return
+	}
+	// The controller's own, as the bar is no part of the system's.
+	in, extra := objc.Send[edgeInsets](v.native, sel("safeAreaInsets")), 0.0
+	if st := b.stack; st != nil {
+		in, extra = objc.Send[edgeInsets](st.nav.Send(sel("view")), sel("safeAreaInsets")), st.extraTop
+	}
+	in.Top -= extra
+	got := driver.Edges{
+		Top:    driver.Points(in.Top),
+		Right:  driver.Points(in.Right),
+		Bottom: driver.Points(in.Bottom),
+		Left:   driver.Points(in.Left),
+	}
+	if !b.config.HeaderHidden {
+		if b.config.HeaderTransparent {
+			got.Top += s.expandedBar(v)
+		} else {
+			got.Top = 0
+		}
+	}
+	if b.insetsSet && got == b.reportedInsets {
+		return
+	}
+	b.insetsSet = true
+	b.reportedInsets = got
+	s.engine.Dispatch(driver.Event{Kind: driver.EventScreenInsets, ID: v.id, Insets: got})
+}
+
+// reportTitleWidth tells the engine the width UIKit left for screen v's TitleView between its bar's leading and trailing items.
+func (s *surface) reportTitleWidth(v *view, width driver.Points) {
+	b := v.bar
+	if b == nil || b.config.HeaderHidden || width <= 0 || width == b.titleWidth {
+		return
+	}
+	b.titleWidth = width
+	s.engine.Dispatch(driver.Event{
+		Kind:  driver.EventScreenHeader,
+		ID:    v.id,
+		Value: float32(s.expandedBar(v)),
+		Size:  driver.Size{Width: width},
+	})
+}
+
+// expandedBar is screen v's bar's height with its large title and search bar shown, and what UIKit leaves above it.
+func (s *surface) expandedBar(v *view) driver.Points {
+	var h driver.Points
+	switch {
+	case v.bar.config.LargeTitle:
+		h = s.headers[1]
+	case v.bar.fit > 0:
+		h = v.bar.fit
+	default:
+		h = s.headers[0]
+	}
+	if v.bar.searchBar != 0 {
+		h += searchExpandedHeight(true, v.bar.config.HeaderHidden, v.bar.searchHeight)
+	}
+	if st := v.bar.stack; st != nil {
+		h += st.drop
+	}
+	return h
+}
+
+// screenAround is the screen with a header that v is in, or nil.
+func (v *view) screenAround() *view {
+	for n := v.native.Send(selSuperview); n != 0; n = n.Send(selSuperview) {
+		if up := views[n]; up != nil && up.bar != nil {
+			return up
+		}
+	}
+	return nil
+}
+
+// headerOver is how far the system header covers the top of scroll view v
+// now: less than its HeaderInset, which keeps the room of an expanded
+// header, while the large title or the search bar is collapsed.
+func (v *view) headerOver() driver.Points {
+	over := v.sc.config.HeaderInset
+	if over <= 0 {
+		return 0
+	}
+	screen := v.screenAround()
+	if screen == nil {
+		return over
+	}
+	return max(over-max(v.surface.expandedBar(screen)-v.surface.shownBar(screen), 0), 0)
+}
+
+// shownBar is expandedBar with the large title and the search bar as they
+// are now, collapsed or not.
+func (s *surface) shownBar(v *view) driver.Points {
+	b := v.bar
+	h := s.barHeight(v)
+	if b.searchBar != 0 && !b.searchCollapsed {
+		h += searchExpandedHeight(true, b.config.HeaderHidden, b.searchHeight)
+	}
+	if b.stack != nil {
+		h += b.stack.drop
+	}
+	return h
+}
+
+// barHeight is screen v's navigation bar's own height now (excluding the
+// search bar placed beneath it), barTop how much of the status bar is above it.
+func (s *surface) barHeight(v *view) driver.Points {
+	if v.bar.collapsed {
+		return s.headers[0]
+	}
+	switch {
+	case v.bar.config.LargeTitle:
+		return s.headers[1]
+	case v.bar.fit > 0:
+		return v.bar.fit
+	}
+	return s.headers[0]
+}
+
+func (s *surface) barTop(v *view) driver.Points {
+	return max(v.bar.config.HeaderHeight-s.expandedBar(v), 0)
+}
+
+// followLargeTitle collapses the large title of the screen around scroll
+// view sv into its bar once the content scrolled half the title's row
+// under the header, and brings it back nearer the top, as UIKit's
+// navigation controller does.
+func (s *surface) followLargeTitle(sv *view, offset driver.Points) {
+	if sv.sc == nil || sv.sc.config.HeaderInset <= 0 {
+		return
+	}
+	screen := sv.screenAround()
+	// An Apple TV has no large titles or header search bars to collapse.
+	if screen == nil || onTV() {
+		return
+	}
+	b := screen.bar
+	hasLarge := b.config.LargeTitle
+	hasBgOnScroll := b.config.HeaderTransparent && b.config.HeaderBackgroundOnScroll
+	hasHideSearch := b.searchBar != 0 && b.config.Search != nil && b.config.Search.HideWhenScrolling
+	if !hasLarge && !hasBgOnScroll && !hasHideSearch {
+		return
+	}
+	scrolled := offset + sv.sc.config.Behavior.ContentInset.Top
+	collapsed := b.collapsed
+	if hasLarge {
+		collapsed = scrolled > (s.headers[1]-s.headers[0])/2
+	}
+	scrolledUnder := b.scrolledUnder
+	if hasBgOnScroll {
+		scrolledUnder = scrolled > 0
+	}
+	searchCollapsed := b.searchCollapsed
+	if hasHideSearch {
+		text := apple.GoString(b.searchBar.Send(sel("text")))
+		searchCollapsed = searchBarCollapsed(true, b.searchEditing, text, scrolled, b.searchHeight)
+	}
+	if collapsed == b.collapsed && scrolledUnder == b.scrolledUnder && searchCollapsed == b.searchCollapsed {
+		return
+	}
+	b.collapsed = collapsed
+	b.scrolledUnder = scrolledUnder
+	b.searchCollapsed = searchCollapsed
+	animations := objcblock.New(func(objc.Block) {
+		if hasLarge {
+			s.showLargeTitle(b)
+		}
+		if hasLarge || hasBgOnScroll {
+			s.styleBar(b, &b.config)
+		}
+		b.showSearch()
+		s.layoutBar(screen)
+		if st := b.stack; st != nil && st.shown == screen {
+			st.bar.Send(sel("sizeToFit"))
+			st.nav.Send(sel("view")).Send(sel("layoutIfNeeded"))
+		}
+		sv.setBarInset()
+	})
+	objc.ID(apple.Class("UIView")).Send(sel("animateWithDuration:animations:"), 0.25, animations)
+	animations.Release()
+}
+
+// rightItem returns the bar button at the end of screen v's header:
+// UIKit's own for c's RightSystemItem, else c's Right view, and none while
+// that is empty.
+func (s *surface) rightItem(v *view, c *driver.ScreenConfig) objc.ID {
+	b := v.bar
+	code, ok := systemItems[c.RightSystemItem]
+	if !ok || c.Right == 0 {
+		if b.system != 0 {
+			b.system.Send(selRelease)
+			b.system, b.systemKind = 0, 0
+		}
+		return s.barItem(v, c.Right)
+	}
+	if h := s.viewOf(c.Right); h != nil {
+		h.header = v
+		if first := 0; h.empty() && pressableAt(h.native, &first) == nil {
+			return 0
+		}
+	}
+	if b.systemKind != c.RightSystemItem {
+		if b.system != 0 {
+			b.system.Send(selRelease)
+		}
+		// The screen's view is the target, which UIKit holds weakly; it
+		// outlives the button.
+		b.system = objc.ID(apple.Class("UIBarButtonItem")).Send(selAlloc).
+			Send(sel("initWithBarButtonSystemItem:target:action:"), code, v.native, selHeaderItem)
+		b.systemKind = c.RightSystemItem
+	}
+	return b.system
+}
+
+// barButtonsHaveBadges reports whether UIKit draws badges on UIBarButtonItem
+// natively (iOS 26's UIBarButtonItemBadge and UIBarButtonItem.badge).
+func barButtonsHaveBadges() bool {
+	return apple.Class("UIBarButtonItemBadge") != 0 &&
+		objc.Send[bool](objc.ID(apple.Class("UIBarButtonItem")), sel("instancesRespondToSelector:"), sel("setBadge:"))
+}
+
+// headerSymbolImage returns the UIImage for a header bar symbol button. On iOS
+// versions before iOS 26 (without UIBarButtonItemBadge), a badged symbol shows
+// its SF Symbol badge variant (e.g. "bell.badge") with a red badge and tint
+// foreground when SF Symbols provides one.
+func headerSymbolImage(name string, hasBadge bool) objc.ID {
+	uiImage := objc.ID(apple.Class("UIImage"))
+	if hasBadge && !barButtonsHaveBadges() {
+		if img := uiImage.Send(sel("systemImageNamed:"), apple.NSString(badgeSymbolName(name))); img != 0 {
+			uiColorClass := objc.ID(apple.Class("UIColor"))
+			red := uiColorClass.Send(sel("systemRedColor"))
+			tint := objc.ID(0)
+			if objc.Send[bool](uiColorClass, sel("respondsToSelector:"), sel("tintColor")) {
+				tint = uiColorClass.Send(sel("tintColor"))
+			} else {
+				tint = uiColorClass.Send(sel("systemBlueColor"))
+			}
+			colors := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
+			colors.Send(sel("addObject:"), red)
+			colors.Send(sel("addObject:"), tint)
+			cfgClass := apple.Class("UIImageSymbolConfiguration")
+			if cfgClass != 0 && objc.Send[bool](objc.ID(cfgClass), sel("respondsToSelector:"), sel("configurationWithPaletteColors:")) {
+				palette := objc.ID(cfgClass).Send(sel("configurationWithPaletteColors:"), colors)
+				if styled := img.Send(sel("imageByApplyingSymbolConfiguration:"), palette); styled != 0 {
+					img = styled
+				}
+			}
+			colors.Send(selRelease)
+			const uiImageRenderingModeAlwaysOriginal = 1
+			return img.Send(sel("imageWithRenderingMode:"), uiImageRenderingModeAlwaysOriginal)
+		}
+	}
+	return uiImage.Send(sel("systemImageNamed:"), apple.NSString(name))
+}
+
+// applyHeaderButtonBadge sets or clears UIBarButtonItem.badge (iOS 26+) and
+// VoiceOver's accessibilityValue for dot badges.
+func applyHeaderButtonBadge(button objc.ID, sym driver.HeaderSymbol, lang string) {
+	if !barButtonsHaveBadges() {
+		return
+	}
+	switch classifyHeaderBadge(sym) {
+	case headerBadgeNone:
+		button.Send(sel("setBadge:"), objc.ID(0))
+		button.Send(selSetAccessibilityValue, objc.ID(0))
+	case headerBadgeDot:
+		badge := objc.ID(apple.Class("UIBarButtonItemBadge")).Send(sel("badgeWithString:"), apple.NSString(headerBadgeDotGlyph))
+		uiColorClass := objc.ID(apple.Class("UIColor"))
+		badge.Send(sel("setBackgroundColor:"), uiColorClass.Send(sel("clearColor")))
+		badge.Send(sel("setForegroundColor:"), uiColorClass.Send(sel("systemRedColor")))
+		badge.Send(sel("setFont:"), objc.ID(apple.Class("UIFont")).Send(sel("systemFontOfSize:"), headerBadgeDotFontSize))
+		button.Send(sel("setBadge:"), badge)
+		spoken := headerDotAccessibilityValue(sym, mobilelocales.In(lang).HeaderBadgeNew())
+		button.Send(selSetAccessibilityValue, nsOrNil(spoken))
+	case headerBadgeText:
+		badge := objc.ID(apple.Class("UIBarButtonItemBadge")).Send(sel("badgeWithString:"), apple.NSString(sym.Badge))
+		button.Send(sel("setBadge:"), badge)
+		button.Send(selSetAccessibilityValue, objc.ID(0))
+	}
+}
+
+// symbolItems returns UIKit's bar buttons of c's RightSymbols, the last in
+// the header first as UIKit takes them, each on glass of its own: a zero-width
+// space keeps the system from joining them. When the button count is unchanged,
+// existing UIBarButtonItem instances update in place so badge, label and symbol
+// changes do not rebuild the bar.
+func (s *surface) symbolItems(v *view, c *driver.ScreenConfig) objc.ID {
+	b := v.bar
+	if b.symbols != 0 && slices.Equal(b.shownSymbols, c.RightSymbols) && b.shownSymbolsLang == s.language {
+		return b.symbols
+	}
+	if b.symbols != 0 && sameHeaderSymbolButtons(b.shownSymbols, c.RightSymbols) && len(b.symbolButtons) == len(c.RightSymbols) {
+		for i, sym := range c.RightSymbols {
+			item := b.symbolButtons[i]
+			item.Send(sel("setImage:"), headerSymbolImage(sym.Name, sym.HasBadge))
+			item.Send(sel("setAccessibilityLabel:"), apple.NSString(sym.Label))
+			applyHeaderButtonBadge(item, sym, s.language)
+		}
+		b.shownSymbols = slices.Clone(c.RightSymbols)
+		b.shownSymbolsLang = s.language
+		return b.symbols
+	}
+	if b.symbols != 0 {
+		b.symbols.Send(selRelease)
+	}
+	class := objc.ID(apple.Class("UIBarButtonItem"))
+	array := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
+	buttons := make([]objc.ID, len(c.RightSymbols))
+	for i, sym := range slices.Backward(c.RightSymbols) {
+		image := headerSymbolImage(sym.Name, sym.HasBadge)
+		const plain = 0
+		item := class.Send(selAlloc).Send(sel("initWithImage:style:target:action:"), image, plain, v.native, selHeaderItem)
+		item.Send(sel("setTag:"), i)
+		item.Send(sel("setAccessibilityLabel:"), apple.NSString(sym.Label))
+		applyHeaderButtonBadge(item, sym, s.language)
+		buttons[i] = item
+		array.Send(sel("addObject:"), item)
+		item.Send(selRelease)
+		if i > 0 {
+			array.Send(sel("addObject:"), class.Send(sel("fixedSpaceItemOfWidth:"), 0.0))
+		}
+	}
+	b.symbols = array
+	b.symbolButtons = buttons
+	b.shownSymbols = slices.Clone(c.RightSymbols)
+	b.shownSymbolsLang = s.language
+	return array
+}
+
+// refreshSymbolBadgeLanguage updates the localized VoiceOver value of any dot
+// badges on screen v's header buttons after the app's language changes.
+func (s *surface) refreshSymbolBadgeLanguage(v *view) {
+	b := v.bar
+	if b == nil || len(b.shownSymbols) == 0 || b.shownSymbolsLang == s.language {
+		return
+	}
+	b.shownSymbolsLang = s.language
+	for i, sym := range b.shownSymbols {
+		if i < len(b.symbolButtons) {
+			applyHeaderButtonBadge(b.symbolButtons[i], sym, s.language)
+		}
+	}
+}
+
+// systemItems are UIKit's UIBarButtonSystemItem of each header item.
+var systemItems = map[driver.HeaderSystemItem]int{
+	driver.HeaderItemDone: 0, driver.HeaderItemCancel: 1, driver.HeaderItemEdit: 2, driver.HeaderItemSave: 3,
+	driver.HeaderItemAdd: 4, driver.HeaderItemCompose: 7, driver.HeaderItemShare: 9, driver.HeaderItemSearch: 12,
+	driver.HeaderItemTrash: 16, driver.HeaderItemClose: 24,
+}
+
+// headerItemPressed presses the view of the header's Right that takes
+// presses that the system bar button stands for, by its tag.
+func headerItemPressed(self objc.ID, _ objc.SEL, sender objc.ID) {
+	v := views[self]
+	if v == nil || v.bar == nil {
+		return
+	}
+	s, id := v.surface, v.bar.config.Right
+	if int(id) >= len(s.views) || s.views[id] == nil {
+		return
+	}
+	skip := objc.Send[int](sender, sel("tag"))
+	if p := pressableAt(s.views[id].native, &skip); p != nil {
+		p.report(driver.Event{Kind: driver.EventPress, Index: -1})
+	}
+}
+
+// pressableAt returns the view under native, depth first, that takes presses
+// after *skip others.
+func pressableAt(native objc.ID, skip *int) *view {
+	subs := native.Send(sel("subviews"))
+	for i, n := 0, objc.Send[int](subs, sel("count")); i < n; i++ {
+		sub := subs.Send(sel("objectAtIndex:"), i)
+		if v := views[sub]; v != nil && v.native == sub && v.events.Has(driver.EventPress) {
+			if *skip == 0 {
+				return v
+			}
+			*skip--
+			continue
+		}
+		if v := pressableAt(sub, skip); v != nil {
+			return v
+		}
+	}
+	return nil
+}
+
+// barItem returns the bar button item showing header view id of screen v,
+// nil while the view is empty: the system draws its glass around any item.
+func (s *surface) barItem(v *view, id driver.NodeID) objc.ID {
+	wrap := s.headerWrap(id)
+	if wrap == 0 {
+		return 0
+	}
+	h := s.views[id]
+	h.header = v
+	if h.empty() {
+		return 0
+	}
+	if h.headerItem == 0 {
+		h.headerItem = objc.ID(apple.Class("UIBarButtonItem")).Send(selAlloc).Send(sel("initWithCustomView:"), wrap)
+	}
+	return h.headerItem
+}
+
+// empty reports whether v has no size to show anything at.
+func (v *view) empty() bool { return v.frame.Size.Width <= 0 || v.frame.Size.Height <= 0 }
+
+// headerWrap returns the view the bar holds for header view id: a plain
+// view at its size, which UIKit may move while the core keeps the header
+// view at its origin.
+func (s *surface) headerWrap(id driver.NodeID) objc.ID {
+	if int(id) >= len(s.views) || s.views[id] == nil {
+		return 0
+	}
+	v := s.views[id]
+	if v.headerWrap == 0 {
+		v.headerWrap = objc.ID(apple.Class("UIView")).Send(selNew)
+		v.headerWrap.Send(selAddSubview, v.native)
+	}
+	s.sizeHeaderWrap(v)
+	return v.headerWrap
+}
+
+// titleWrap returns the NsgoTitleView the navigation item holds for screen's TitleView id. Auto Layout sizes it from intrinsicContentSize: expanded across the room between the bar's ends when fills is set, or at its content's size otherwise.
+func (s *surface) titleWrap(screen *view, id driver.NodeID, fills bool) objc.ID {
+	if int(id) >= len(s.views) || s.views[id] == nil {
+		return 0
+	}
+	v := s.views[id]
+	var tw *titleWrapState
+	if v.headerWrap == 0 {
+		w := objc.ID(classTitleView).Send(selNew)
+		w.Send(sel("setTranslatesAutoresizingMaskIntoConstraints:"), false)
+		w.Send(selAddSubview, v.native)
+		v.headerWrap = w
+		tw = &titleWrapState{view: v, screen: screen, fills: fills, size: v.frame.Size}
+		titleWraps[w] = tw
+		s.applyTitleWrapPriorities(w, fills)
+		w.Send(sel("invalidateIntrinsicContentSize"))
+	} else {
+		tw = titleWraps[v.headerWrap]
+		if tw == nil {
+			tw = &titleWrapState{view: v, screen: screen, fills: fills, size: v.frame.Size}
+			titleWraps[v.headerWrap] = tw
+		}
+		changed := tw.fills != fills
+		tw.screen = screen
+		tw.fills = fills
+		if changed {
+			if screen.bar != nil {
+				screen.bar.titleWidth = 0
+			}
+			s.applyTitleWrapPriorities(v.headerWrap, fills)
+			v.headerWrap.Send(sel("invalidateIntrinsicContentSize"))
+			if up := v.headerWrap.Send(selSuperview); up != 0 {
+				up.Send(selSetNeedsLayout)
+			}
+		}
+		s.sizeHeaderWrap(v)
+	}
+	return v.headerWrap
+}
+
+func (s *surface) applyTitleWrapPriorities(w objc.ID, fills bool) {
+	const horizontal, vertical = 0, 1
+	hug, comp := titleWrapPriorities(fills)
+	w.Send(sel("setContentHuggingPriority:forAxis:"), hug, horizontal)
+	w.Send(sel("setContentCompressionResistancePriority:forAxis:"), comp, horizontal)
+	w.Send(sel("setContentHuggingPriority:forAxis:"), float32(750), vertical)
+	w.Send(sel("setContentCompressionResistancePriority:forAxis:"), float32(750), vertical)
+}
+
+func (s *surface) sizeHeaderWrap(v *view) {
+	w := v.headerWrap
+	size := v.frame.Size
+	if tw := titleWraps[w]; tw != nil {
+		if !titleWrapNeedsRelayout(tw.size, size, tw.fills) {
+			return
+		}
+		tw.size = size
+		w.Send(sel("invalidateIntrinsicContentSize"))
+		if up := w.Send(selSuperview); up != 0 {
+			up.Send(selSetNeedsLayout)
+		}
+		return
+	}
+	f := objc.Send[apple.CGRect](w, sel("frame"))
+	w.Send(selSetFrame, apple.Rect(f.Origin.X, f.Origin.Y, float64(size.Width), float64(size.Height)))
+	w.Send(sel("invalidateIntrinsicContentSize"))
+	if up := w.Send(selSuperview); up != 0 {
+		up.Send(selSetNeedsLayout)
+	}
+}
+
+// isSheet reports whether modal v is presented as a UIKit sheet.
+func (v *view) isSheet() bool { return v.modal.Presentation != driver.ModalFullScreen }
+
+// presentSheet presents modal v as a sheet over the top view controller.
+func (s *surface) presentSheet(v *view) {
+	c := v.modal
+	ctrl := objc.ID(classSheet).Send(selNew)
+	container := ctrl.Send(sel("view"))
+	container.Send(sel("setBackgroundColor:"), objc.ID(apple.Class("UIColor")).Send(sel("systemBackgroundColor")))
+	container.Send(selAddSubview, v.native)
+	const pageSheet, formSheet = 1, 2
+	style := pageSheet
+	if c.Presentation == driver.ModalFormSheet {
+		style = formSheet
+	}
+	ctrl.Send(sel("setModalPresentationStyle:"), style)
+	if c.Animation == driver.ModalFade {
+		const crossDissolve = 2
+		ctrl.Send(sel("setModalTransitionStyle:"), crossDissolve)
+	}
+	ctrl.Send(sel("setModalInPresentation:"), c.NoCloseOnSwipe)
+	ctrl.Send(sel("setModalPresentationCapturesStatusBarAppearance:"), true)
+	ctrl.Send(sel("presentationController")).Send(selSetDeleg, ctrl)
+	sh := &sheet{controller: ctrl}
+	v.sheet = sh
+	sheets[ctrl] = v
+	id := v.id
+	top := s.topController()
+	if top == 0 {
+		s.engine.Dispatch(driver.Event{Kind: driver.EventModalShown, ID: id})
+		return
+	}
+	done := objcblock.New(func(objc.Block) {
+		if int(id) < len(s.views) && s.views[id] == v && v.sheet == sh && !sh.gone && !v.modalDismissed {
+			s.engine.Dispatch(driver.Event{Kind: driver.EventModalShown, ID: id})
+		}
+	})
+	top.Send(sel("presentViewController:animated:completion:"), ctrl, c.Animation != driver.ModalNone, done)
+	done.Release()
+}
+
+// dismissSheet takes modal v's sheet away, unless the user did.
+func (s *surface) dismissSheet(v *view) {
+	sh := v.sheet
+	if sh == nil {
+		return
+	}
+	v.sheet = nil
+	delete(sheets, sh.controller)
+	if !sh.gone {
+		sh.gone = true
+		v.modalDismissed = true
+		id := v.id
+		// Through the presenter, which dismisses what this sheet presents
+		// too.
+		from := sh.controller.Send(sel("presentingViewController"))
+		if from == 0 {
+			s.engine.Dispatch(driver.Event{Kind: driver.EventModalDismissed, ID: id})
+		} else {
+			done := objcblock.New(func(objc.Block) {
+				s.engine.Dispatch(driver.Event{Kind: driver.EventModalDismissed, ID: id})
+			})
+			from.Send(sel("dismissViewControllerAnimated:completion:"), v.modal.Animation != driver.ModalNone, done)
+			done.Release()
+		}
+	}
+	sh.controller.Send(selRelease)
+}
+
+// sheetLaidOut reports the size UIKit gave sheet v and what of it the
+// system covers.
+func (s *surface) sheetLaidOut(v *view) {
+	sh := v.sheet
+	container := sh.controller.Send(sel("view"))
+	size := objc.Send[apple.CGRect](container, selBounds).Size
+	in := objc.Send[edgeInsets](container, sel("safeAreaInsets"))
+	got := driver.Size{Width: driver.Points(size.Width), Height: driver.Points(size.Height)}
+	insets := driver.Edges{Top: driver.Points(in.Top), Right: driver.Points(in.Right), Bottom: driver.Points(in.Bottom), Left: driver.Points(in.Left)}
+	if got == sh.size && insets == sh.insets {
+		return
+	}
+	sh.size, sh.insets = got, insets
+	s.engine.Dispatch(driver.Event{Kind: driver.EventModalSize, ID: v.id, Size: got, Insets: insets})
+}
+
+// orientations is the mask the controllers report to UIKit. Presented
+// modals retain precedence over the app's latest scope request.
+func (s *surface) orientations() uint {
+	if modal := s.modalOrientations(); modal != 0 {
+		return modal
+	}
+	return interfaceOrientationMask(s.requestedOrientation)
+}
+
+func (s *surface) modalOrientations() uint {
+	for _, v := range slices.Backward(s.oriented) {
+		if s.views[v.id] != v || (v.sheet == nil && !v.presented) || (v.sheet != nil && v.sheet.gone) {
+			continue
+		}
+		return interfaceOrientationMask(v.modal.Orientations)
+	}
+	return 0
+}
+
+func interfaceOrientationMask(orientations driver.Orientation) uint {
+	var mask uint
+	for o, bit := range orientationMasks {
+		if orientations&o != 0 {
+			mask |= bit
+		}
+	}
+	return mask
+}
+
+// updateOrientations has UIKit ask the orientations again.
+func (s *surface) updateOrientations() {
+	live := s.oriented[:0]
+	for _, v := range s.oriented {
+		if s.views[v.id] == v {
+			live = append(live, v)
+		}
+	}
+	s.oriented = live
+	for _, c := range []objc.ID{s.viewController(), s.topController()} {
+		if objc.Send[bool](c, sel("respondsToSelector:"), sel("setNeedsUpdateOfSupportedInterfaceOrientations")) {
+			c.Send(sel("setNeedsUpdateOfSupportedInterfaceOrientations"))
+		}
+	}
+	if s.requestedOrientation != 0 || s.previousOrientation != 0 {
+		apple.OnMain(s.updateSceneOrientation)
+	}
+}
+
+// setStatusBar applies the status bar the core merged.
+func (s *surface) setStatusBar(c *driver.StatusBarConfig) {
+	const lightContent, darkContent = 1, 3
+	s.statusBar = 0
+	switch c.Style {
+	case driver.StatusBarDark:
+		s.statusBar = darkContent
+	case driver.StatusBarLight:
+		s.statusBar = lightContent
+	}
+	homeChanged := s.hideHome != c.Immersive
+	s.hideBar, s.hideHome, s.barAnimated = c.Hidden || c.Immersive, c.Immersive, c.Animated
+	update := func() {
+		// An embedding host's controller asks the view (NSGoView's
+		// preferredStatusBarStyle) if it forwards it.
+		invalidate := func(controller objc.ID) {
+			controller.Send(sel("setNeedsStatusBarAppearanceUpdate"))
+			home := sel("setNeedsUpdateOfHomeIndicatorAutoHidden")
+			if homeChanged && objc.Send[bool](controller, sel("respondsToSelector:"), home) {
+				controller.Send(home)
+			}
+		}
+		invalidate(s.viewController())
+		for c, v := range sheets {
+			if v.surface == s {
+				invalidate(c)
+			}
+		}
+	}
+	if !c.Animated {
+		update()
+		return
+	}
+	block := objcblock.New(func(objc.Block) { update() })
+	objc.ID(apple.Class("UIView")).Send(sel("animateWithDuration:animations:"), 0.25, block)
+	block.Release()
+}
+
+// barAnimation is the UIStatusBarAnimation of the last change.
+func (s *surface) barAnimation() int {
+	if s.barAnimated {
+		const fade = 1
+		return fade
+	}
+	return 0
+}
+
+// headerTitleAttributes preserves UIKit's own font unless the app overrides it.
+func headerTitleAttributes(color driver.Color, font driver.Font, large bool) objc.ID {
+	if color == 0 && font.IsZero() {
+		return 0
+	}
+	attrs := objc.ID(apple.Class("NSMutableDictionary")).Send(selNew)
+	attrs.Send(sel("autorelease"))
+	if color != 0 {
+		attrs.Send(sel("setObject:forKey:"), uiColor(color), apple.Global(uikitPath, "NSForegroundColorAttributeName"))
+	}
+	if !font.IsZero() {
+		style, size, weight := "UIFontTextStyleHeadline", float64(17), driver.FontWeightSemibold
+		if large {
+			style, size, weight = "UIFontTextStyleLargeTitle", 34, driver.FontWeightBold
+		}
+		preferred := objc.ID(apple.Class("UIFont")).Send(sel("preferredFontForTextStyle:"), apple.Global(uikitPath, style))
+		scale := objc.Send[float64](preferred, sel("pointSize")) / size
+		if font.Size <= 0 {
+			font.Size = driver.Points(size)
+		}
+		font.Size *= driver.Points(scale)
+		if font.Weight == 0 {
+			font.Weight = weight
+		}
+		if ref := apple.Font(font); ref != 0 {
+			attrs.Send(sel("setObject:forKey:"), objc.ID(ref), apple.Global(uikitPath, "NSFontAttributeName"))
+			apple.Release(ref)
+		}
+	}
+	return attrs
+}

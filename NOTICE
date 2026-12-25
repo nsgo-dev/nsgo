@@ -1,0 +1,262 @@
+NSGo
+Copyright 2026 ONEO <https://oneo.me>
+
+NSGo is a Go port of Native Shell (NSH), https://github.com/longbridge/nsh,
+Copyright 2026 Longbridge <https://longbridge.com>, licensed under the Apache
+License, Version 2.0. NSGo is not affiliated with, or endorsed by, Longbridge.
+
+The Go packages ported from NSH are modified: Rust is translated into Go, names
+follow Go conventions, and behavior differs where ARCHITECTURE.md records it.
+ARCHITECTURE.md's "Code map" names the NSH crate each package comes from.
+
+internal/platform/objcblock follows purego's Objective-C block bridge,
+https://github.com/ebitengine/purego, Copyright 2025 The Ebitengine Authors,
+licensed under the Apache License, Version 2.0. NSGo pins the templates,
+keeps descriptors in native memory and checks allocation before returning a block.
+
+cmd/nsgo/pri follows the data layouts and checksum rules of Microsoft MRT Core,
+https://github.com/microsoft/WindowsAppSDK/tree/main/dev/MRTCore/mrt/mrm,
+Copyright (c) Microsoft Corporation and Contributors, licensed under the MIT
+License (cmd/nsgo/pri/LICENSE). It writes resource indices in Go rather than
+calling Windows SDK tools.
+
+internal/colorspace's CAM16 and HCT port Material Color Utilities,
+https://github.com/material-foundation/material-color-utilities, Copyright 2021
+Google LLC, licensed under the Apache License, Version 2.0. NSGo derives the
+solver's matrices from the viewing conditions instead of copying them.
+
+core/tailwind_palette.go is Tailwind CSS's default palette,
+https://github.com/tailwindlabs/tailwindcss, Copyright (c) Tailwind Labs, Inc.,
+licensed under the MIT License, converted to sRGB as NSH converts it.
+
+base/richeditor ports ProseMirror, https://prosemirror.net, Copyright (c) 2015-2017
+by Marijn Haverbeke and others, and follows Tiptap, https://tiptap.dev, Copyright
+(c) Tiptap GmbH, both licensed under the MIT License: their structures, algorithms,
+names and command semantics apply to what it ports.
+
+The Lucide icon set in icons/lucide comes from
+https://github.com/lucide-icons/lucide, Copyright (c) 2026 Lucide Icons and
+Contributors, licensed under the ISC License, together with Feather's MIT
+notice. icons/lucide/LICENSE holds both texts.
+
+Layout test fixtures in internal/layout/testdata/ come from Taffy,
+https://github.com/DioxusLabs/taffy, Copyright (c) 2018 Visly Inc. and
+Copyright (c) 2026 Taffy Authors, licensed under the MIT License. That directory's
+LICENSE file holds the full text.
+
+The shader compiler in internal/shader and internal/shaderir is Ebitengine's
+Kage compiler, https://github.com/hajimehoshi/ebiten, Copyright 2020 The Ebiten
+Authors, licensed under the Apache License, Version 2.0, as MyGo,
+https://github.com/egoist/mygo, Copyright (c) 2026 MyGo contributors, forked
+it under the MIT License. Its files keep their notices and say what MyGo
+changed; NSGo replaced MyGo's bridge. internal/shader/LICENSE holds both texts.
+
+The date and time tables in internal/cldr/tables.go are generated from the
+Unicode Common Locale Data Repository (CLDR), https://cldr.unicode.org,
+Copyright (c) 1991-2025 Unicode, Inc., licensed under the Unicode License v3.
+
+The emoji catalog and localized names and keywords in
+base/internal/emoji/emoji.bin are generated from emojibase-data,
+https://github.com/milesj/emojibase, Copyright (c) 2017-2019 Miles Johnson,
+licensed under the MIT License, built from Unicode emoji and CLDR annotations.
+
+cmd/nsgo/dsstore.go, which lays out disk images' Finder windows, comes from
+MyGo, https://github.com/egoist/mygo, Copyright (c) 2026 MyGo contributors,
+licensed under the MIT License. cmd/nsgo/install follows NSH's install scripts.
+
+The Google Play staged rollout, native debug symbols upload, track promotion,
+vitals reporting and watch workflows in cmd/nsgo/publish_play.go,
+cmd/nsgo/publish_play_promote.go and cmd/nsgo/publish_vitals.go, the store
+publish exit codes and JSON output contract in cmd/nsgo/publish_output.go, the
+Google Play Games Configuration API workflow in cmd/nsgo/publish_gameservices.go,
+the Google Play track status reader in cmd/nsgo/publish_status.go, the Google
+Play one-time products, subscriptions and regional pricing sync in
+cmd/nsgo/publish_play_iap.go, the Google Play customer review listing,
+filtering, pagination and reply rules in cmd/nsgo/publish_reviews.go, the Google
+Play Cloud Storage reports workflow in cmd/nsgo/publish_reports.go, the Google
+Play listing media validation and incremental image sync in
+cmd/nsgo/listings_media.go and cmd/nsgo/listings_play.go, the diff and
+validate-only Google Play release workflow in cmd/nsgo/publish_release.go, and the
+Google Play App Bundle preflight checks in cmd/nsgo/playpreflight and
+cmd/nsgo/publish_preflight.go follow GPC, https://github.com/yasserstudio/gpc,
+under the MIT License:
+
+MIT License
+
+Copyright (c) 2026 GPC Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+The App Store Connect Game Center workflow in cmd/nsgo/publish_gameservices.go,
+the version release and phased release workflows in cmd/nsgo/publish_appstore.go,
+the release status dashboard and -until wait semantics in cmd/nsgo/publish_status.go,
+the App Store review submission, readiness checks, review details and
+cancellation workflow in cmd/nsgo/publish_appstore_review.go, the App Clip
+default and advanced experience workflows in cmd/nsgo/publish_appstore_appclip.go,
+the age rating, content rights, encryption declaration and EULA workflows in
+cmd/nsgo/publish_appstore_declarations.go, the territory availability, price
+schedule and pre-order workflows in cmd/nsgo/publish_appstore_pricing.go, the
+TestFlight distribution workflow, preflight checks and HTTP 422 diagnostics in
+cmd/nsgo/publish_testflight.go, the customer review listing, territory
+normalization and response workflows in cmd/nsgo/publish_reviews.go, the
+performance metrics, diagnostic signatures, TestFlight feedback/crash summaries
+and phased release pause workflow in cmd/nsgo/publish_vitals.go, the App Store
+Connect in-app purchase, subscription, pricing, review screenshot and submission
+workflows in cmd/nsgo/publish_appstore_iap.go, the sales, finance and analytics
+reports workflows in cmd/nsgo/publish_reports.go, the Apple web session flow
+(SRP, two-factor authentication, session cache, provider selection and Developer
+Portal session bootstrap) in cmd/nsgo/apple_web_session.go, the App Store App
+Privacy publishing flow in cmd/nsgo/publish_appstore_privacy.go, the screenshot
+dimension catalog, PNG alpha validation and incremental media set sync and
+reordering in cmd/nsgo/listings_media.go and cmd/nsgo/listings_appstore.go, the
+planned resumable release and metadata diff workflow in
+cmd/nsgo/publish_release.go, the Apple web-session agreements workflow in
+cmd/nsgo/publish_appstore_agreements.go, the App Store Connect app-record
+creation flow in cmd/nsgo/publish_appstore_create.go, the Developer Portal
+App Groups, iCloud containers, Services IDs and Bundle ID capability assignment
+flows in cmd/nsgo/apple_portal_ids.go, the App Store sandbox tester management
+flows in cmd/nsgo/publish_sandbox.go, and the App Store Connect API key
+management and role lookup flows in cmd/nsgo/apple_apikeys.go follow App Store
+Connect CLI, https://github.com/rorkai/App-Store-Connect-CLI, under the MIT
+License:
+
+MIT License
+
+Copyright (c) 2026 Rudrank Riyam
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+The nsgo tool identifies license text with Google's licenseclassifier,
+https://github.com/google/licenseclassifier, licensed under Apache-2.0.
+Its Go dependencies include go-diff (MIT, https://github.com/sergi/go-diff)
+and go-spew (ISC, https://github.com/davecgh/go-spew).
+
+cmd/nsgo/publish_output.go also follows App Store Connect CLI,
+https://github.com/rorkai/App-Store-Connect-CLI, Copyright (c) 2026 Rudrank
+Riyam, licensed under the MIT License, for App Store Connect JSON output.
+
+base/terminal/internal/vt, base/terminal/internal/pty and
+base/terminal/mirror.go and mirror_images.go come from
+https://github.com/egoist/mygo, Copyright (c) 2026 MyGo contributors, licensed
+under the MIT License. base/terminal/internal/library/lib holds libghostty-vt
+built from Ghostty, https://github.com/ghostty-org/ghostty, Copyright (c) 2024
+Mitchell Hashimoto, Ghostty contributors, licensed under the MIT License.
+The browser build also links Zig's standard library and Wuffs; their MIT
+notices are retained in base/terminal/internal/library/LICENSE.
+base/terminal/ghostty_themes.go holds iTerm2-Color-Schemes' themes as Ghostty
+ships them, under the MIT License its header gives.
+
+core/audit.go's layout audit follows mygo-layout-audit, https://github.com/knothhe/mygo-layout-audit, Copyright (c) 2026 knothhe, licensed under the MIT License: its colors, its grid and its ruler.
+
+internal/platform/macos/permissionguide.go and permissionguide_layout.go, macOS's permission guide, port MyGo's permissionflow plugin, https://github.com/egoist/mygo, Copyright (c) 2026 MyGo contributors, licensed under the MIT License, which follows PermissionFlow, https://github.com/jaywcjlove/PermissionFlow, Copyright (c) 2026 小弟调调: what the guide does, the panes it opens and which of them take a drag, the pasteboard types of the dragged app, and the panel's geometry and text. None of PermissionFlow's code is copied. PermissionFlow's license:
+
+MIT License
+
+Copyright (c) 2026 小弟调调
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+The keyboard mappings in internal/driver/keycodes.go use numeric data from
+Chromium’s ui/events/keycodes/dom/dom_code_data.inc, Copyright 2013 The Chromium
+Authors, under the BSD license below.
+
+Copyright 2015 The Chromium Authors
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google LLC nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+The App Store Connect signing workflow in cmd/nsgo/signing_asc.go follows
+App-Store-Connect-CLI, https://github.com/rorkai/App-Store-Connect-CLI,
+under the MIT License:
+
+MIT License
+
+Copyright (c) 2026 Rudrank Riyam
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

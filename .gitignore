@@ -1,0 +1,31 @@
+# An older place for the reference checkout of Native Shell, now ../nsh
+/nsh/
+# Files the system makes
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
+# The nsgo tool's caches and build output
+.nsgo/
+/examples/*/dist/
+# go build ./cmd/nsgo at the root
+/nsgo
+
+# Signing material never belongs in git: keys, keystores, certificates,
+# profiles and signing requests, wherever they are put. DevEco writes its
+# own under .ohos/. The apk tests' fixtures are the one exception and stay
+# tracked.
+.ohos/
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.p7b
+*.csr
+*.cer
+*.pem
+*.key
+!cmd/nsgo/apk/testdata/**
+._*
+Thumbs.db
+desktop.ini

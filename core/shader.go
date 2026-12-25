@@ -1,0 +1,663 @@
+package core
+
+import (
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+// ShaderProgram is a fragment shader written in Go's syntax: Ebitengine's
+// Kage language, as MyGo's shaders are. The source is a Go file of package
+// main whose function Fragment returns the color of a pixel, premultiplied:
+//
+//	package main
+//
+//	var Time float
+//
+//	func Fragment(dst vec4, pos vec2) vec4 {
+//		v := 0.5 + 0.5*sin(pos.x/20+Time)
+//		return vec4(v, v, 1, 1)
+//	}
+//
+// dst is the pixel's center in pixels from the shader view's top left
+// corner, and pos the same point in points. The language has the types
+// bool, int, uint, float, vec2 to vec4, ivec2 to ivec4, uvec2 to uvec4,
+// mat2 to mat4 and arrays of them, GLSL's built-in functions (sin, mix,
+// smoothstep, dot, ...), functions of its own, if, and for loops.
+// Exported variables at the package level are uniforms, which
+// Shader.Uniforms sets. rectSize returns the view's size in points, and
+// pixelScale the pixels a point. image0At(pos) to image3At(pos) read
+// Shader.Images at a position in their pixels, premultiplied and
+// transparent outside them, and image0Size() to image3Size() give their
+// sizes in pixels.
+//
+// Each platform translates the program for its GPU once, the first time a
+// view shows it.
+//
+// A program may be written in WGSL instead (CompileWGSL), as a portable
+// shader language or effects and transitions need.
+type ShaderProgram struct {
+	p        *driver.ShaderProgram
+	uniforms map[string]uniformSlot
+	lanes    int
+	// animated is whether a WGSL program reads nsh.time; pictures what
+	// it samples.
+	animated bool
+	pictures driver.Pictures
+	// enable activates the platform's shader handler when navShader uses this program.
+	enable func(*Tree)
+}
+
+// uniformSlot is where a uniform's lanes lie among the program's own,
+// whether it (or each of its elements) is a vec3, which a Color fills
+// without its alpha, and whether it is a scalar float (eligible for
+// Kage's Progress binding in effects and transitions).
+type uniformSlot struct {
+	lane, n int
+	vec3    bool
+	float1  bool
+}
+
+// CompileShader compiles a shader's source, as ShaderProgram describes
+// it. Its errors give the source's lines.
+func CompileShader(src string) (*ShaderProgram, error) { return compileFragment(src) }
+
+// LoadShaderIR decodes precompiled shader IR written by `nsgo shader`
+// (from Kage or WGSL source) without linking a shader source compiler.
+func LoadShaderIR(data []byte) (*ShaderProgram, error) { return loadShaderIR(data) }
+
+// MustLoadShaderIR is LoadShaderIR for precompiled IR embedded in the
+// program: it panics when decoding fails.
+func MustLoadShaderIR(data []byte) *ShaderProgram {
+	p, err := LoadShaderIR(data)
+	if err != nil {
+		panic(err)
+	}
+	return p
+}
+
+// CompileWGSL compiles a shader written in WGSL, as NSH's are: it defines
+//
+//	fn shade(uv: vec2f) -> vec4f
+//
+// the straight (not premultiplied) sRGB color of the point uv of the
+// view's box, 0 to 1 from its top left corner, with whatever helpers and
+// consts it needs. It reads nsh.size (the box in points), nsh.time
+// (seconds since the shader appeared, standing still while paused),
+// nsh.scale (pixels a point), nsh.progress (an effect's progress or how
+// far a transition is, 0 to 1) and nsh.overflow (MaxSampleOffset). When
+// it declares struct Uniforms, of f32, i32, u32, vec2f, vec3f, vec4f and
+// array<vec4f, N> members in at most 4096 bytes, it reads them through
+// uniforms, which Uniforms sets by name. sample_content, sample_backdrop,
+// sample_from and sample_to read what an effect or a transition pictures
+// at a point of the box, straight, transparent outside the picture.
+//
+// Its errors give the source's lines and columns. A source compiles once
+// for the process, as an app sets the same one again.
+func CompileWGSL(src string) (*ShaderProgram, error) {
+	wgslCache.Lock()
+	defer wgslCache.Unlock()
+	if c, ok := wgslCache.programs[src]; ok {
+		return c.p, c.err
+	}
+	p, err := compileWGSL(src)
+	if len(wgslCache.programs) >= 64 {
+		clear(wgslCache.programs)
+	}
+	wgslCache.programs[src] = compiledWGSL{p, err}
+	return p, err
+}
+
+// wgslCache holds the programs compiled so far, by their source, up to
+// 64, as NSH's cache does: apps set one source on many views, in list
+// rows and on every hot reload.
+var wgslCache = struct {
+	sync.Mutex
+	programs map[string]compiledWGSL
+}{programs: map[string]compiledWGSL{}}
+
+type compiledWGSL struct {
+	p   *ShaderProgram
+	err error
+}
+
+// MustCompileWGSL is CompileWGSL for a source that is part of the
+// program: it panics when it does not compile.
+func MustCompileWGSL(src string) *ShaderProgram {
+	p, err := CompileWGSL(src)
+	if err != nil {
+		panic(err)
+	}
+	return p
+}
+
+// SupportsCanvasShaders reports whether canvas ops that shade with a program, Drawing.SetShader and Drawing.DrawShader, run on this target and device. Where it is false a shaded image draws plain and DrawShader draws nothing even when CompileShader succeeds, so an app or library that has a CPU path for the effect picks it here: false in builds tagged nsgo_noshader, on Android, HarmonyOS, watchOS, mini programs and the terminal, on the web when the browser gives no WebGL 2 context, and on desktops and Apple's phones and TVs without the GPU API the canvases shade with (docs/architecture/canvas.md). It is resolved on first read; nsgotest reports true unless NoCanvasShaders is given.
+func (e *Env) SupportsCanvasShaders() bool {
+	if !shadersCompile {
+		return false
+	}
+	e.resolve(driver.EnvLazyCanvasShaders)
+	return e.canvasShaders.Get()
+}
+
+// crossfade is the transitions' default program, compiled on first use:
+// a package variable's initializer would link the compiler into every
+// app. In nsgo_noshader builds crossfadeSource is empty and crossfade returns nil.
+func crossfade() *ShaderProgram {
+	crossfadeProgram.Do(func() {
+		if crossfadeSource == "" {
+			return
+		}
+		crossfadeProgram.p = MustCompileWGSL(crossfadeSource)
+	})
+	return crossfadeProgram.p
+}
+
+var crossfadeProgram struct {
+	sync.Once
+	p *ShaderProgram
+}
+
+// MustCompileShader is CompileShader for a source that is part of the
+// program, such as a package variable's: it panics when it does not
+// compile.
+func MustCompileShader(src string) *ShaderProgram {
+	p, err := CompileShader(src)
+	if err != nil {
+		panic(err)
+	}
+	return p
+}
+
+// DriverShaderProgram returns the driver representation of p, or nil when p is nil.
+// It is a runtime hook for nsgotest and must not be used by apps.
+func DriverShaderProgram(p *ShaderProgram) *driver.ShaderProgram {
+	if p == nil {
+		return nil
+	}
+	return p.p
+}
+
+// UniformLanes returns where a uniform lies in a shader's lanes and how
+// many lanes it takes, so a test can read it without knowing the order its
+// program declares its uniforms in. The lane indexes Shader.Lanes as the
+// platform receives it.
+func (p *ShaderProgram) UniformLanes(name string) (lane, n int, ok bool) {
+	if p == nil {
+		return 0, 0, false
+	}
+	slot, ok := p.uniforms[name]
+	return slot.lane, slot.n, ok
+}
+
+// HasUniform reports whether the program has a uniform named name, which
+// Uniforms may set.
+func (p *ShaderProgram) HasUniform(name string) bool {
+	if p == nil {
+		return false
+	}
+	_, ok := p.uniforms[name]
+	return ok
+}
+
+// Paint returns the program with the uniforms u and the images it reads,
+// which a Canvas's drawing shades with: Drawing.DrawShader runs it over a
+// rectangle, and Drawing.SetShader over the images drawn after it, such as
+// a run of glyphs from a signed distance field atlas through DrawAtlas.
+// An AnimatedNode among u's values follows the node on the platform's
+// frame clock, the drawing played again with no commit, as a bound
+// argument (Drawing.Bind) does. A WGSL program reads nsh.time and
+// nsh.progress as 0, and its pictures as transparent.
+func (p *ShaderProgram) Paint(u Uniforms, images ...ImageSource) ShaderPaint {
+	if p == nil {
+		return ShaderPaint{}
+	}
+	d := p.values(nil, u)
+	p.builtins(d, driver.ShaderFill, nil, nil, false, 0)
+	if len(images) > 0 {
+		d.Images = make([]ImageSource, len(images))
+		for i, img := range images {
+			d.Images[i] = cloneImageSource(img)
+		}
+		driver.MarkCanvasImagesUsed()
+	}
+	shadeCanvases.CompareAndSwap(nil, &enableCanvasShaders)
+	return driver.NewShaderPaint(d)
+}
+
+// Uniforms are the values of a shader's uniform variables, by name. A
+// value is a number (any of Go's integer or float kinds, or a bool), an
+// AnimatedNode, a Color, or a slice of numbers or nodes or of any of these
+// ([]any), which fill the uniform's lanes in turn: a vector's components,
+// a matrix's columns, an array's elements. A Color fills four lanes, red,
+// green, blue and alpha from 0 to 1, not premultiplied, or three for a
+// vec3. Lanes left out are 0.
+//
+// An AnimatedNode's lane follows the node on the platform's frame clock,
+// with no engine work per frame: a Loop of a Timing makes a clock, and a
+// value Set with each pointer move puts a glow under the pointer.
+type Uniforms map[string]any
+
+// Shader fills its box with a fragment shader, which the GPU runs for each
+// pixel: an animated background, a gradient no style describes. It draws
+// again when its size, its uniforms or the animated nodes they hold
+// change; a platform without a GPU path for shaders yet leaves it empty.
+type Shader struct {
+	Program      *ShaderProgram
+	Uniforms     Uniforms
+	UniformsFunc func() Uniforms
+	// Paused stops a WGSL program's clock, nsh.time; PausedFunc, when
+	// set, says so as the graph changes.
+	Paused     bool
+	PausedFunc func() bool
+	// RenderScale draws its frames at that share of the view's pixels a
+	// side, from above 0 to 1, which the platform stretches over the box:
+	// a soft background, such as a gradient or clouds, looks the same at
+	// half the pixels for a quarter of the GPU's work. All of them when 0,
+	// and the children are drawn at full resolution whatever it is.
+	RenderScale float64
+	// Images are what the program's image0At to image3At read, in order, loaded as an Image loads its source. Pixels are copied once per Version as an Image's are, and the platform updates the image's texture in place.
+	Images     []ImageSource
+	ImagesFunc func() []ImageSource
+	// Class is Tailwind CSS classes, as View's.
+	Class     string
+	Style     Style
+	StyleFunc func() Style
+	// Children draw over the shader.
+	Children []Node
+	// OnError receives an error when the platform does not draw shaders,
+	// such as mini programs (matching errors.ErrUnsupported), or on Linux
+	// when there is no GPU memory to draw this one.
+	OnError  func(err error)
+	OnPress  func(PressEvent)
+	OnLayout func(Bounds)
+	Ref      *Ref
+	// Label names what the shader shows for assistive technology, which
+	// skips an unlabeled shader as a decoration.
+	Label     string
+	LabelFunc func() string
+	TestID    string
+}
+
+// Render implements Node.
+func (s Shader) Render(*Scope) Node { return s }
+
+func (s Shader) mountIn(t *Tree, cx *Scope, parent *node) { t.mountShader(cx, parent, s) }
+
+type shaderNode struct {
+	// sent is what the platform was sent last, its images naming the app's pixels, which the commit replaces with frames' copies.
+	sent  *driver.Shader
+	fresh bool
+	// frames are the copies of each image's pixels the platform was sent last.
+	frames  []pixelFrame
+	onError func(error)
+}
+
+// withFrames returns sn.sent with its images' pixels copied, as an image view's are (pixelFrame): an image at the version sent last keeps its copy, so the platform uploads nothing for it.
+func (sn *shaderNode) withFrames() *driver.Shader {
+	return withShaderFrames(sn.sent, &sn.frames)
+}
+
+// shaderFramesStale reports whether one of d's images needs a new copy of its pixels, which withShaderFrames would make.
+func shaderFramesStale(d *driver.Shader, frames []pixelFrame) bool {
+	if d == nil {
+		return false
+	}
+	for i, img := range d.Images {
+		var f pixelFrame
+		if i < len(frames) {
+			f = frames[i]
+		}
+		if f.stale(img) {
+			return true
+		}
+	}
+	return false
+}
+
+func withShaderFrames(d *driver.Shader, frames *[]pixelFrame) *driver.Shader {
+	if d == nil || !slices.ContainsFunc(d.Images, func(img ImageSource) bool { return img.Pixels != nil }) {
+		*frames = nil
+		return d
+	}
+	out := *d
+	out.Images = slices.Clone(d.Images)
+	if len(*frames) != len(out.Images) {
+		next := make([]pixelFrame, len(out.Images))
+		copy(next, *frames)
+		*frames = next
+	}
+	for i := range out.Images {
+		out.Images[i].Pixels = (*frames)[i].of(out.Images[i])
+	}
+	return &out
+}
+
+// resolveShaderImages returns images prepared for driver.Shader.Images with
+// prefix leading empty slots reserved for captured pictures (0 for Shader, 1
+// for ShaderEffect/ScreenEffect).
+func (t *Tree) resolveShaderImages(n *node, prefix int, images []ImageSource) []ImageSource {
+	if len(images) == 0 {
+		return nil
+	}
+	enableService(t, driver.CanvasImageEnabler.EnableCanvasImages)
+	out := make([]ImageSource, prefix, prefix+len(images))
+	for _, img := range images {
+		img = cloneImageSource(t.pickScale(img))
+		if t.rt.restricted {
+			var refused string
+			t.refuseImage(n, &img, &refused, nil)
+		}
+		out = append(out, img)
+	}
+	return out
+}
+
+func (t *Tree) mountShader(cx *Scope, parent *node, s Shader) {
+	t.enableShaders()
+	n := t.newNode(driver.KindShader, parent, cx)
+	t.setClasses(n, s.Class)
+	t.bindStyle(cx, n, s.Style, s.StyleFunc)
+	for _, c := range s.Children {
+		t.mount(cx, n, c)
+	}
+	t.setRef(n, s.Ref)
+	n.setHandlers(handlers{press: s.OnPress, layout: s.OnLayout})
+	n.setProps(driver.ViewProps{Label: s.Label, TestID: s.TestID})
+	t.bindIllustrationLabel(cx, n, s.LabelFunc)
+	sn := &shaderNode{onError: s.OnError}
+	n.ownExtra().shader = sn
+	if s.Program == nil {
+		return
+	}
+	clock := t.bindClock(cx, s.Program, s.Paused, s.PausedFunc)
+	set := func(u Uniforms, images []ImageSource) {
+		d := s.Program.values(s.Uniforms, u)
+		s.Program.builtins(d, driver.ShaderFill, clock, nil, false, 0)
+		d.Images = t.resolveShaderImages(n, 0, images)
+		if r := s.RenderScale; r > 0 && r < 1 {
+			d.RenderScale = r
+		}
+		if old := sn.sent; old != nil && slices.Equal(old.Lanes, d.Lanes) && slices.Equal(old.Nodes, d.Nodes) &&
+			slices.EqualFunc(old.Images, d.Images, ImageSource.Same) {
+			return
+		}
+		sn.sent, sn.fresh = d, true
+		t.touch(n)
+	}
+	if s.UniformsFunc == nil && s.ImagesFunc == nil {
+		set(nil, s.Images)
+		return
+	}
+	cx.renderEffect(func() {
+		var u Uniforms
+		if s.UniformsFunc != nil {
+			u = s.UniformsFunc()
+		}
+		images := s.Images
+		if s.ImagesFunc != nil {
+			images = s.ImagesFunc()
+		}
+		set(u, images)
+	})
+}
+
+// shaderEventError turns a platform shader EventError into an error matching
+// core.CodeUnavailable and any underlying cause (such as errors.ErrUnsupported).
+func shaderEventError(ev driver.Event) error {
+	if e, ok := ev.Data.(error); ok && e != nil {
+		return &Error{Code: CodeUnavailable, Message: ev.Text, Err: e}
+	}
+	return Unavailable(ev.Text)
+}
+
+// dispatchShader handles a shader view's error events.
+func (t *Tree) dispatchShader(n *node, ev driver.Event) bool {
+	if ev.Kind != driver.EventError {
+		return false
+	}
+	if n.shader.onError != nil {
+		err := shaderEventError(ev)
+		t.within(n.owner, func() { n.shader.onError(err) })
+	}
+	return true
+}
+
+// builtins writes a program's built-in lanes and effect/transition metadata
+// into d: for WGSL, the clock node, progress and overflow in the built-in
+// lanes and its sampled pictures; for Kage in effects and transitions, the
+// captured pictures, overflow and (when declared as a scalar float uniform and
+// driven by the effect or transition) the Progress lane.
+func (p *ShaderProgram) builtins(d *driver.Shader, role driver.ShaderRole, clock *shaderClock, progress AnimatedNode, progressSet bool, overflow float64) {
+	if p.p.WGSL {
+		d.Pictures = p.pictures
+		d.Lanes[2] = overflow
+		d.Overflow = overflow
+		var nodes []driver.ShaderNode
+		if clock != nil {
+			nodes = append(nodes, driver.ShaderNode{Lane: 0, Node: clock.v.id})
+		}
+		if progress != nil {
+			if a := progress.animated(); a != nil {
+				nodes = append(nodes, driver.ShaderNode{Lane: 1, Node: a.id})
+			} else if c, ok := progress.(Constant); ok {
+				d.Lanes[1] = float64(c)
+			}
+		}
+		d.Nodes = append(nodes, d.Nodes...)
+		return
+	}
+	if role == driver.ShaderFill {
+		return
+	}
+	d.Overflow = overflow
+	if p.p.IR != nil {
+		if role.Transitions() {
+			if p.p.IR.TextureCount >= 1 {
+				d.Pictures |= driver.PictureFrom
+			}
+			if p.p.IR.TextureCount >= 2 {
+				d.Pictures |= driver.PictureTo
+			}
+		} else if p.p.IR.TextureCount >= 1 {
+			d.Pictures |= driver.PictureContent
+		}
+	}
+	if slot, ok := p.uniforms["Progress"]; ok && slot.float1 && progress != nil && (role.Transitions() || progressSet) {
+		d.Nodes = slices.DeleteFunc(d.Nodes, func(sn driver.ShaderNode) bool { return sn.Lane == slot.lane })
+		if a := progress.animated(); a != nil {
+			d.Lanes[slot.lane] = 0
+			d.Nodes = append(d.Nodes, driver.ShaderNode{Lane: slot.lane, Node: a.id})
+		} else if c, ok := progress.(Constant); ok {
+			d.Lanes[slot.lane] = float64(c)
+		}
+	}
+}
+
+// shaderClock is a WGSL program's nsh.time: a value the platform moves
+// one a second on its frame clock, standing still while paused. Each run
+// goes an hour and the next starts where it ended.
+type shaderClock struct {
+	v       *AnimatedValue
+	run     *AnimationRun
+	elapsed float64 // the seconds run before since
+	since   time.Time
+	running bool
+}
+
+const clockSpan = time.Hour
+
+// bindClock gives a program reading nsh.time its clock, running unless
+// paused, or nil for one that does not.
+func (t *Tree) bindClock(cx *Scope, p *ShaderProgram, paused bool, pausedFunc func() bool) *shaderClock {
+	if p == nil || !p.animated {
+		return nil
+	}
+	c := &shaderClock{v: NewAnimatedValue(cx, 0)}
+	if pausedFunc == nil {
+		c.set(cx, paused)
+		return c
+	}
+	cx.renderEffect(func() { c.set(cx, pausedFunc()) })
+	return c
+}
+
+func (c *shaderClock) set(cx *Scope, paused bool) {
+	if paused != c.running {
+		return
+	}
+	now := cx.tree().rt.clock.Now()
+	if paused {
+		c.elapsed += now.Sub(c.since).Seconds()
+		c.running = false
+		Untracked(cx, func() struct{} {
+			c.run.Stop()
+			c.v.Set(c.elapsed)
+			return struct{}{}
+		})
+		return
+	}
+	c.since, c.running = now, true
+	Untracked(cx, func() struct{} { c.loop(cx); return struct{}{} })
+}
+
+func (c *shaderClock) loop(cx *Scope) {
+	from := c.elapsed
+	c.v.Set(from)
+	span := clockSpan.Seconds()
+	c.run = cx.startAnimation(Timing(c.v, from+span, TimingConfig{Duration: clockSpan, Easing: Easing{Bezier: Linear}}), func(finished bool) {
+		if finished && c.running {
+			c.elapsed, c.since = from+span, cx.tree().rt.clock.Now()
+			c.loop(cx)
+		}
+	}, true)
+}
+
+// values returns what a shader view draws with base's uniforms and over's
+// over them: a uniform over names replaces base's value whole.
+func (p *ShaderProgram) values(base, over Uniforms) *driver.Shader {
+	w := laneWriter{lanes: make([]float64, p.lanes), nodes: make([]uint32, p.lanes), channels: make([]driver.Channel, p.lanes)}
+	for _, u := range [2]Uniforms{base, over} {
+		for name, v := range u {
+			slot, ok := p.uniforms[name]
+			if !ok {
+				panic(fmt.Sprintf("core: the shader has no uniform %s", name))
+			}
+			clear(w.lanes[slot.lane : slot.lane+slot.n])
+			clear(w.nodes[slot.lane : slot.lane+slot.n])
+			w.at, w.end, w.name, w.vec3 = slot.lane, slot.lane+slot.n, name, slot.vec3
+			w.put(v)
+		}
+	}
+	d := &driver.Shader{Program: p.p, Lanes: w.lanes}
+	if p.p.WGSL {
+		// A uniform named like a built-in lane cannot write over it.
+		clear(w.nodes[:builtinLanes])
+	}
+	for lane, node := range w.nodes {
+		if node != 0 {
+			d.Nodes = append(d.Nodes, driver.ShaderNode{Lane: lane, Node: node, Channel: w.channels[lane]})
+		}
+	}
+	return d
+}
+
+// laneWriter writes uniforms' values into their lanes, and the animated
+// nodes that drive lanes.
+type laneWriter struct {
+	lanes    []float64
+	nodes    []uint32
+	channels []driver.Channel
+	at, end  int
+	name     string
+	vec3     bool
+}
+
+func (w *laneWriter) lane(x float64, node uint32) {
+	if w.at >= w.end {
+		panic(fmt.Sprintf("core: the shader's uniform %s has fewer lanes than its value", w.name))
+	}
+	w.lanes[w.at], w.nodes[w.at] = x, node
+	w.at++
+}
+
+func (w *laneWriter) put(v any) {
+	switch x := v.(type) {
+	case float64:
+		w.lane(x, 0)
+	case float32:
+		w.lane(float64(x), 0)
+	case int:
+		w.lane(float64(x), 0)
+	case int32:
+		w.lane(float64(x), 0)
+	case int64:
+		w.lane(float64(x), 0)
+	case uint:
+		w.lane(float64(x), 0)
+	case uint32:
+		w.lane(float64(x), 0)
+	case uint64:
+		w.lane(float64(x), 0)
+	case bool:
+		b := 0.0
+		if x {
+			b = 1
+		}
+		w.lane(b, 0)
+	case Constant:
+		w.lane(float64(x), 0)
+	case Color:
+		r, g, b, a := x.Components()
+		w.lane(r, 0)
+		w.lane(g, 0)
+		w.lane(b, 0)
+		if !w.vec3 {
+			w.lane(a, 0)
+		}
+	case AnimatedNode:
+		a := x.animated()
+		if a == nil {
+			w.lane(float64(x.(Constant)), 0)
+			return
+		}
+		if !a.color {
+			w.lane(0, a.id)
+			return
+		}
+		// A color node fills a color's lanes, as a Color does.
+		for c := driver.ChannelRed; c <= driver.ChannelAlpha; c++ {
+			if c == driver.ChannelAlpha && w.vec3 {
+				break
+			}
+			w.channels[min(w.at, len(w.channels)-1)] = c
+			w.lane(0, a.id)
+		}
+	case []float64:
+		for _, e := range x {
+			w.lane(e, 0)
+		}
+	case []float32:
+		for _, e := range x {
+			w.lane(float64(e), 0)
+		}
+	case []int:
+		for _, e := range x {
+			w.lane(float64(e), 0)
+		}
+	case []AnimatedNode:
+		for _, e := range x {
+			w.put(e)
+		}
+	case []any:
+		for _, e := range x {
+			w.put(e)
+		}
+	case nil:
+	default:
+		panic(fmt.Sprintf("core: the shader's uniform %s is set to a %T, not numbers, nodes or a Color", w.name, v))
+	}
+}

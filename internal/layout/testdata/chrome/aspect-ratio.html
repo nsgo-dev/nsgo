@@ -1,0 +1,71 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Aspect ratio of a clamped size</title>
+<style>
+  div { box-sizing: border-box; position: relative; }
+  body > div { position: absolute; }
+</style>
+<body>
+<script>
+// Prints each case as a fixture of ../README.md: a container sized by its content around a child whose definite size its min or max clamps, then a sibling placed after the container.
+const wrappers = {
+  column: "display: flex; flex-direction: column; align-items: flex-start",
+  row: "display: flex; align-items: flex-start",
+  block: "display: block",
+  grid: "display: grid; align-items: start; justify-items: start",
+};
+const down = "display: flex; flex-direction: column; width: 670px";
+const across = "display: flex; align-items: flex-start; height: 400px";
+const children = {
+  max_width: [down, "width: 100%; max-width: 420px"],
+  min_width: [down, "width: 100px; min-width: 300px; min-height: 0px"],
+  max_width_and_height: [down, "width: 600px; max-width: 300px; max-height: 250px"],
+  max_height: [across, "height: 300px; max-height: 90px"],
+  min_height: [across, "height: 60px; min-height: 120px; min-width: 0px"],
+  max_height_and_width: [across, "height: 600px; max-height: 200px; max-width: 350px"],
+};
+
+function box(style, ...nodes) {
+  const div = document.createElement("div");
+  div.style.cssText = style;
+  div.append(...nodes);
+  return div;
+}
+
+// Each longhand of the inline style is an attribute of the same name.
+function input(e, indent) {
+  let attrs = ` position="${getComputedStyle(e).position}"`;
+  for (const name of e.style) {
+    let value = e.style.getPropertyValue(name);
+    if (name === "aspect-ratio") value = value.split("/").reduce((a, b) => a / b);
+    attrs += ` ${name}="${value}"`;
+  }
+  const inner = [...e.children].map(c => input(c, indent + "  ")).join("");
+  return `${indent}<div${attrs}` + (inner ? `>\n${inner}${indent}</div>\n` : "/>\n");
+}
+
+function output(e, parent, indent) {
+  const r = e.getBoundingClientRect();
+  const attrs = ` x="${r.x - parent.x}" y="${r.y - parent.y}" width="${r.width}" height="${r.height}"`;
+  const inner = [...e.children].map(c => output(c, r, indent + "  ")).join("");
+  return `${indent}<node${attrs}` + (inner ? `>\n${inner}${indent}</node>\n` : "/>\n");
+}
+
+let xml = "";
+for (const [wrapper, display] of Object.entries(wrappers)) {
+  for (const [name, [outer, size]] of Object.entries(children)) {
+    const root = box(outer, box(display, box(`display: block; aspect-ratio: 1.5; ${size}`)), box("display: block; width: 10px; height: 10px"));
+    document.body.append(root);
+    xml += `<test name="aspect_ratio_${name}_in_${wrapper}" use-rounding="false">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+${input(root, "    ")}  </input>
+  <expectations>
+${output(root, root.getBoundingClientRect(), "    ")}  </expectations>
+</test>
+`;
+    root.remove();
+  }
+}
+document.body.textContent = xml;
+</script>

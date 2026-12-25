@@ -1,0 +1,760 @@
+//go:build windows
+
+package windows
+
+import (
+	"math"
+	"slices"
+	"time"
+	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
+)
+
+var (
+	setTimer  = user32.NewProc("SetTimer")
+	killTimer = user32.NewProc("KillTimer")
+	dwmFlush  = dwmapi.NewProc("DwmFlush")
+)
+
+const (
+	wmTimer = 0x0113
+	// wmTick is a frame of the frame clock.
+	wmTick            = 0x8000 + 7
+	animDeadlineTimer = 8
+
+	scrollDuration = 300 * time.Millisecond
+
+	allProperties = driver.TransitionDrawn
+)
+
+// transition is a view's style animating from one ViewStyle to the next.
+type transition struct {
+	from, to   driver.ViewStyle
+	created    time.Time
+	start      time.Time // after the delay
+	firstFrame bool
+	duration   time.Duration
+	curve      driver.Curve
+	props      driver.TransitionProperty
+	shown      driver.ViewStyle // at the last frame
+}
+
+// moving is a view's frame animating to the one it was given, as a
+// LayoutAnimation's Update moves it.
+type moving struct {
+	motion driver.LayoutMotion
+}
+
+// fading is a view appearing or going, as a LayoutAnimation's Create and
+// Delete show it: shown multiplies its opacity, or scales it about its
+// center, by the transition's property.
+type fading struct {
+	phase driver.LayoutPhase
+	out   bool
+	from  float64 // what showed when it started going
+	shown float64 // at the last frame: 0 none of it, 1 all
+}
+
+// leaving is a child of a view that a LayoutAnimation's Delete keeps
+// drawn while it goes: at is where it was among the children.
+type leaving struct {
+	v  *view
+	at int
+}
+
+// layoutBatch is what a batch with a LayoutAnimation animates.
+type layoutBatch struct {
+	anim     *driver.LayoutAnimation
+	now      time.Time
+	created  map[*view]bool
+	inserted []*view        // the views created and inserted
+	matched  map[*view]bool // created views that move from a deleted one's frame
+}
+
+// layoutBatch returns what b animates, or nil when it animates nothing:
+// it has no LayoutAnimation, or the user turned animation effects off.
+func (w *window) layoutBatch(b *driver.MountBatch) *layoutBatch {
+	if b.LayoutAnimation == nil || w.motionReduced() {
+		return nil
+	}
+	return &layoutBatch{anim: b.LayoutAnimation, now: time.Now(), created: map[*view]bool{}}
+}
+
+// clockAt returns t relative to w's epoch, initializing epoch if zero (tests).
+func (w *window) clockAt(t time.Time) time.Duration {
+	if w.epoch.IsZero() {
+		w.epoch = t
+	}
+	return t.Sub(w.epoch)
+}
+
+// frameOf returns the frame v is drawn in now: mid animation, or its own.
+func frameOf(v *view) driver.Bounds {
+	if v.moving != nil {
+		return v.moving.motion.Shown()
+	}
+	return v.frame
+}
+
+// setFrame gives v the item's frame, which a batch's Update or the
+// item's own transition animates to from the one v shows when v existed
+// before the batch.
+func (w *window) setFrame(v *view, it *driver.MountItem, lb *layoutBatch) {
+	old := frameOf(v)
+	target := v.frame
+	if v.moving != nil {
+		target = v.moving.motion.Target()
+	}
+	f := it.Frame
+	v.laid = f
+	f.Origin.X += v.shift.X
+	f.Origin.Y += v.shift.Y
+	v.frame = f
+	tr, start := it.Transition(), time.Now()
+	if lb != nil && lb.anim.Update != nil && !lb.created[v] {
+		tr, start = lb.anim.Update, lb.now
+	}
+	if tr == nil || old == (driver.Bounds{}) {
+		v.moving = nil
+		return
+	}
+	if v.moving != nil && f == target {
+		return
+	}
+	now := w.clockAt(start)
+	if v.moving != nil {
+		v.moving.motion.Retarget(f, *tr, now)
+		if v.moving.motion.Done() {
+			v.moving = nil
+			return
+		}
+		w.animate(v)
+		return
+	}
+	if old == f {
+		return
+	}
+	v.moving = &moving{motion: driver.StartLayoutMotion(old, f, *tr, now)}
+	w.animate(v)
+}
+
+// appear fades or scales in the views a batch created and inserted, those
+// whose parent was there before it, as its Create says.
+func (w *window) appear(lb *layoutBatch) {
+	if lb == nil || lb.anim.Create == nil {
+		return
+	}
+	for _, v := range lb.inserted {
+		if !v.deleted && v.parent != nil && !lb.created[v.parent] && !lb.matched[v] {
+			v.fading = &fading{phase: driver.StartLayoutPhase(*lb.anim.Create, w.clockAt(lb.now))}
+			w.animate(v)
+		}
+	}
+}
+
+// shownAt returns where v shows in the window: its frame mid animation
+// carried through its parents' frames and scroll offsets.
+func shownAt(v *view) driver.Bounds {
+	b := frameOf(v)
+	for p := v.parent; p != nil; p = p.parent {
+		o := frameOf(p).Origin
+		b.Origin.X += o.X - p.offset.X
+		b.Origin.Y += o.Y - p.offset.Y
+	}
+	return b
+}
+
+// match moves v, which the batch created, from where old, which it
+// deletes, shows, on the batch's Update rather than appearing, and hides
+// old at once (driver.ItemMatch).
+func (w *window) match(v, old *view, lb *layoutBatch) {
+	if lb == nil || lb.anim.Update == nil || old == nil || v.parent == nil || !w.shown(old) {
+		return
+	}
+	was, in := shownAt(old), shownAt(v.parent)
+	in.Origin.X -= v.parent.offset.X
+	in.Origin.Y -= v.parent.offset.Y
+	from := driver.Bounds{Origin: driver.Point{X: was.Origin.X - in.Origin.X, Y: was.Origin.Y - in.Origin.Y}, Size: was.Size}
+	if lb.matched == nil {
+		lb.matched = map[*view]bool{}
+	}
+	lb.matched[v] = true
+	w.redrawView(old)
+	old.ownStyle().Hidden = true
+	v.moving = &moving{motion: driver.StartLayoutMotion(from, v.frame, *lb.anim.Update, w.clockAt(lb.now))}
+	w.animate(v)
+}
+
+// leave keeps v, which a batch deletes, drawn as a batch's Delete fades or
+// shrinks it out, and reports whether it does: v is the top of the
+// subtree going, or in one. Its ID is free at once, for the batch to use
+// again.
+func (w *window) leave(v *view, lb *layoutBatch) bool {
+	p := v.parent
+	if p != nil && p.retired {
+		// Goes with the subtree it is in.
+		w.retire(v)
+		return true
+	}
+	if lb == nil || lb.anim.Delete == nil || v.kind == driver.KindModal || p == nil || p.deleted || !w.shown(v) || v.frame.Size == (driver.Size{}) {
+		return false
+	}
+	from := 1.0
+	if fd := v.fading; fd != nil {
+		from = fd.shown
+	}
+	at := slices.Index(p.children, v)
+	v.detach()
+	p.leaving = append(p.leaving, leaving{v: v, at: at})
+	slices.SortStableFunc(p.leaving, func(a, b leaving) int { return a.at - b.at })
+	v.leftFrom = p
+	w.retire(v)
+	v.fading = &fading{phase: driver.StartLayoutPhase(*lb.anim.Delete, w.clockAt(lb.now)), out: true, from: from, shown: from}
+	w.animate(v)
+	return true
+}
+
+// finishLeaving destroys v, done going, and its subtree.
+func (w *window) finishLeaving(v *view) {
+	w.redrawView(v)
+	w.destroy(v)
+}
+
+// baseStyle returns v's style before animated values: mid transition, or
+// its own.
+func (w *window) baseStyle(v *view) *driver.ViewStyle {
+	if v.transition != nil {
+		return &v.transition.shown
+	}
+	return v.viewStyle()
+}
+
+// styleOf returns the style v shows now: mid transition, or its own,
+// with the animated values bound to it over it.
+func (w *window) styleOf(v *view) *driver.ViewStyle { return v.shownStyle() }
+
+func (v *view) shownStyle() *driver.ViewStyle {
+	s := v.viewStyle()
+	if v.transition != nil {
+		s = &v.transition.shown
+	}
+	if v.animated.Set == 0 {
+		return s
+	}
+	if v.drawn == nil {
+		v.drawn = new(driver.ViewStyle)
+	}
+	*v.drawn = v.animated.Apply(*s)
+	return v.drawn
+}
+
+// applyAnimations applies a batch's changes to the animation graph.
+func (w *window) applyAnimations(ops []driver.AnimationOp) {
+	w.animator.Apply(ops)
+	w.updateClock()
+}
+
+// animatedChanged gives the views whose bound values changed their new
+// ones, to draw in the next frame.
+func (w *window) animatedChanged() {
+	w.animator.Changed(func(id driver.NodeID, vals driver.AnimatedValues) {
+		if v := w.view(id); v != nil {
+			w.redrawView(v)
+			v.animated = vals
+		}
+	})
+	if ch := canvases.Load(); ch != nil {
+		ch.changedCanvases(w)
+	}
+	if nh := natives.Load(); nh != nil {
+		nh.changedNatives(w)
+	}
+	if sh := shaders.Load(); sh != nil {
+		sh.changedShaders(w)
+	}
+	w.repinBound()
+}
+
+// gestured moves the values bound to a pan, pinch or rotation before
+// it is reported, for the next frame to draw them there, and reports it.
+func (w *window) gestured(ev driver.Event) {
+	if w.animator.Gesture(&ev) {
+		w.animatedChanged()
+	}
+	w.engine.Dispatch(ev)
+}
+
+// setStyle applies v's new style, animating to it when it has a
+// transition. Windows turns its own animations off when the user turns
+// off animation effects, so these snap then.
+func (w *window) setStyle(v *view, s *driver.ViewStyle) {
+	from := *w.baseStyle(v)
+	// The first style shows at once, unless the view was created by an
+	// earlier batch: then it changes from the default style.
+	styled := v.styled || v.born != w.batch
+	if !s.Animation.Equal(v.viewStyle().Animation) || !styled {
+		v.keyframeStart = time.Now()
+		if s.Animation.Active() && !w.motionReduced() {
+			if s.Animation.Iterations <= 0 && !w.viewVisible(v.id) {
+				w.parkHiddenKeyframe(v)
+			} else {
+				delete(w.hiddenKeyframes, v)
+				w.animate(v)
+			}
+		} else {
+			delete(w.hiddenKeyframes, v)
+		}
+	}
+	v.style, v.styled, v.transition = s, true, nil
+	t := s.Transition
+	if !styled || t.Duration <= 0 || w.motionReduced() {
+		return
+	}
+	props := t.Properties
+	if props == 0 {
+		props = allProperties
+	}
+	first, last := driver.MixStyles(from, *s, 0, props), driver.MixStyles(from, *s, 1, props)
+	if first == last {
+		return
+	}
+	now := time.Now()
+	v.transition = &transition{from: from, to: *s, created: now, start: now.Add(t.Delay), firstFrame: true, duration: t.Duration,
+		curve: t.Easing, props: props, shown: first}
+	w.animate(v)
+}
+
+// scrollAnimated scrolls v to offset over a moment, or at once when the
+// user turned animation effects off.
+func (w *window) scrollAnimated(v *view, offset driver.Point) {
+	if w.motionReduced() {
+		if w.scrollTo(v, offset) {
+			w.restScroll(v)
+		}
+		return
+	}
+	v.scrolling = &scrollbar.OffsetAnimation{From: v.offset, To: offset, Start: time.Now()}
+	w.animate(v)
+}
+
+// animate ticks v's animations each frame until they end.
+func (w *window) animate(v *view) {
+	if slices.Contains(w.animating, v) {
+		return
+	}
+	w.animating = append(w.animating, v)
+	w.startClock()
+}
+
+// onFrame calls fn once a frame, with the frame's time, until it reports
+// false: videos copy their frames from it, animated images change theirs.
+func (w *window) onFrame(fn func(now time.Time) bool) {
+	w.frames = append(w.frames, fn)
+	w.startClock()
+}
+
+func (w *window) cancelPanelFrame() {
+	if w.kind == driver.SurfacePanel {
+		w.panelFrameSerial++
+		w.panelMotion.Stop()
+	}
+}
+
+func (w *window) panelFrameVisible() bool {
+	if w.hwnd == 0 || !w.visible || w.destroying || isIconicWindow(w.hwnd) || !w.parentVisible() {
+		return false
+	}
+	shown, _, _ := isWindowVisible.Call(w.hwnd)
+	return shown != 0
+}
+
+func panelFrameBounds(r rect) driver.Bounds {
+	return driver.Bounds{
+		Origin: driver.Point{X: driver.Points(r.Left), Y: driver.Points(r.Top)},
+		Size:   driver.Size{Width: driver.Points(r.Right - r.Left), Height: driver.Points(r.Bottom - r.Top)},
+	}
+}
+
+// setPanelFrame takes the native pixels chosen by the placement, including
+// the destination monitor's scale, and animates only a panel already shown.
+func (w *window) setPanelFrame(current, target rect, animated bool) {
+	if animated && w.panelFrameVisible() && !w.motionReduced() {
+		if w.panelMotion.Start(panelFrameBounds(current), panelFrameBounds(target), time.Now()) {
+			w.startClock()
+		}
+		return
+	}
+	w.panelMotion.Stop()
+	if current != target {
+		w.movePanel(target.Left, target.Top, target.Right-target.Left, target.Bottom-target.Top)
+	}
+}
+
+func (w *window) stepPanelFrame(now time.Time) {
+	if w.panelStepping || !w.panelMotion.Active() {
+		return
+	}
+	if !w.panelFrameVisible() {
+		w.cancelPanelFrame()
+		return
+	}
+	frame, _ := w.panelMotion.Step(now, w.motionReduced())
+	// Round edges, rather than origin and size separately, so a docked
+	// panel keeps its outer edge even on half-pixel frames.
+	r := rect{
+		Left:   int32(math.Round(float64(frame.Origin.X))),
+		Top:    int32(math.Round(float64(frame.Origin.Y))),
+		Right:  int32(math.Round(float64(frame.Origin.X) + float64(frame.Size.Width))),
+		Bottom: int32(math.Round(float64(frame.Origin.Y) + float64(frame.Size.Height))),
+	}
+	var current rect
+	if ok, _, _ := getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&current))); ok == 0 || r == current {
+		return
+	}
+	// WM_SIZE can apply newer frame commands synchronously. Publish the step
+	// before entering it; on return only re-pick against the frame now shown.
+	w.panelStepping = true
+	w.setWindowPosAt(r.Left, r.Top, r.Right-r.Left, r.Bottom-r.Top)
+	w.panelStepping = false
+	w.panelHoverLayout = w.panelHoverLayout || w.resized != nil
+	w.repickPanelHover()
+}
+
+// startClock brings work that needs display frames to the compositor's
+// rate, even if a capped animation already has the clock running.
+func (w *window) startClock() {
+	if !w.fullRate.Load() {
+		w.setClockPace(frameDisplay)
+	}
+}
+
+func (w *window) setClockPace(pace time.Duration) {
+	if pace != frameDisplay {
+		w.fullRate.Store(false)
+		// A request that saw the old full rate did not post wmFrame.
+		if w.frameWanted.Load() {
+			pace = frameDisplay
+		}
+	}
+	if pace != frameStopped && !w.ticking && w.clock == nil {
+		hwnd := w.hwnd
+		w.clock = newFrameClock(func() bool {
+			hr, _, _ := dwmFlush.Call()
+			return int32(hr) >= 0
+		}, func() bool {
+			ok, _, _ := postMessageW.Call(hwnd, wmTick, 0, 0)
+			return ok != 0
+		})
+	}
+	if w.clock != nil {
+		w.clock.setPace(pace)
+	}
+	w.ticking = pace != frameStopped
+	if pace == frameDisplay {
+		w.fullRate.Store(true)
+	}
+}
+
+func (w *window) viewVisible(id driver.NodeID) bool {
+	v := w.view(id)
+	if v == nil || v.deleted {
+		return false
+	}
+	for steps := 0; v != nil && steps < 4096; steps++ {
+		if v.viewStyle().Hidden {
+			return false
+		}
+		if v.id == w.root {
+			return true
+		}
+		v = v.parent
+	}
+	return false
+}
+
+func (w *window) animatorWantsFrames() bool {
+	return w.animator.WantsFrames(w.viewVisible)
+}
+
+func (w *window) parkHiddenKeyframe(v *view) {
+	if w.hiddenKeyframes == nil {
+		w.hiddenKeyframes = map[*view]bool{}
+	}
+	w.hiddenKeyframes[v] = true
+}
+
+func (w *window) wakeHiddenKeyframes() {
+	for v := range w.hiddenKeyframes {
+		if v.deleted || !v.viewStyle().Animation.Active() || v.viewStyle().Animation.Iterations > 0 || w.motionReduced() {
+			delete(w.hiddenKeyframes, v)
+			continue
+		}
+		if w.viewVisible(v.id) {
+			delete(w.hiddenKeyframes, v)
+			w.animate(v)
+		}
+	}
+}
+
+func (w *window) stopAnimDeadline() {
+	if w.animDeadlineOn {
+		w.animDeadlineOn = false
+		w.animDeadlineAt = 0
+		if w.hwnd != 0 {
+			killTimerFn(w.hwnd, animDeadlineTimer)
+		}
+	}
+}
+
+func (w *window) syncAnimDeadline() {
+	if w.hwnd == 0 || w.destroying || w.ticking || !w.animator.Running() || w.animatorWantsFrames() {
+		w.stopAnimDeadline()
+		return
+	}
+	now := w.clockAt(time.Now())
+	at, ok := w.animator.Deadline(now)
+	if !ok {
+		w.stopAnimDeadline()
+		return
+	}
+	if w.animDeadlineOn && at >= w.animDeadlineAt && at-w.animDeadlineAt < 2*time.Millisecond {
+		return
+	}
+	ms := max(int64((at-now)/time.Millisecond), 1)
+	if setTimerFn(w.hwnd, animDeadlineTimer, uintptr(ms)) != 0 {
+		w.animDeadlineOn = true
+		w.animDeadlineAt = at
+	}
+}
+
+func (w *window) onAnimDeadline() {
+	w.stopAnimDeadline()
+	if w.animator.Running() {
+		w.animator.Step(w.clockAt(time.Now()))
+		w.animatedChanged()
+	}
+	w.updateClock()
+}
+
+// updateClock runs only capped animation values on a timer. Everything
+// else either starts the compositor clock or keeps it running.
+func (w *window) updateClock() {
+	if len(w.animating) > 0 || len(w.frames) > 0 || w.panelMotion.Active() || w.hud != nil {
+		w.stopAnimDeadline()
+		w.startClock()
+		return
+	}
+	if !w.animatorWantsFrames() {
+		w.setClockPace(frameStopped)
+		w.syncAnimDeadline()
+		return
+	}
+	w.stopAnimDeadline()
+	if rate := w.animator.FrameRate(); rate > 0 {
+		refresh := 60.0
+		for _, d := range w.env.Displays {
+			if d.ID == w.env.DisplayID && d.RefreshRate > 0 {
+				refresh = d.RefreshRate
+				break
+			}
+		}
+		w.setClockPace(animationFramePace(rate, refresh))
+		return
+	}
+	w.startClock()
+}
+
+// reportScroll reports a scroll view's offset. While the app waits for a
+// display frame, the report rides with it: the engine handles both in one
+// pass, where a report that woke it on its own cost a second pass and
+// commit every frame of an app scrolling in its frames.
+func (w *window) reportScroll(ev driver.Event) {
+	scrollbar.Report(w.engine, ev, w.frameWanted.Load())
+}
+
+// ticked runs the frame the clock posted.
+func (w *window) ticked() {
+	if w.clock == nil {
+		return
+	}
+	now := time.Now()
+	frame, ok := w.clock.take(now)
+	if !ok || !w.ticking {
+		return
+	}
+	if frame.paced && (w.fullRate.Load() || w.frameWanted.Load()) {
+		// Display work arrived after the timer posted. Let the
+		// compositor, not this old timer tick, serve it.
+		w.startClock()
+		return
+	}
+	w.vsync()
+	done := w.measuring(true)
+	w.tick(now, frame)
+	done()
+}
+
+// tick moves every animation to now, runs the frame clients and repaints.
+func (w *window) tick(now time.Time, frame frameTick) {
+	defer w.reportGeometry()
+	if w.panelMotion.Active() {
+		at := frame.composed
+		if at.IsZero() {
+			at = now
+		}
+		w.stepPanelFrame(at)
+		// Changing the frame can apply a batch that closes the panel.
+		if w.clock == nil {
+			return
+		}
+	}
+	frames := w.frames
+	w.frames = nil
+	for _, fn := range frames {
+		if fn(now) {
+			w.frames = append(w.frames, fn)
+		}
+	}
+	nowDur := w.clockAt(now)
+	displayFrame := !frame.paced
+	live := w.animating[:0]
+	for _, v := range w.animating {
+		// A view a layout animation keeps going is retired, not gone.
+		if v.deleted && !v.retired {
+			continue
+		}
+		w.redrawView(v)
+		if mv := v.moving; mv != nil {
+			var done bool
+			if displayFrame {
+				_, done = mv.motion.StepFrame(nowDur)
+			} else {
+				_, done = mv.motion.Step(nowDur)
+			}
+			if done {
+				v.moving = nil
+			}
+		}
+		if fd := v.fading; fd != nil {
+			var p float64
+			var done bool
+			if displayFrame {
+				p, done = fd.phase.StepFrame(nowDur)
+			} else {
+				p, done = fd.phase.Step(nowDur)
+			}
+			if fd.out {
+				fd.shown = fd.from * (1 - p)
+			} else {
+				fd.shown = p
+			}
+			if done {
+				v.fading = nil
+				if fd.out {
+					w.finishLeaving(v)
+					continue
+				}
+			}
+		}
+		if t := v.transition; t != nil {
+			if t.firstFrame && now.After(t.created) {
+				t.firstFrame = false
+				if displayFrame {
+					if shift, ok := driver.FirstFrameStall(0, now.Sub(t.created), 0); ok {
+						t.start = t.start.Add(shift)
+					}
+				}
+			}
+			x := 0.0
+			if now.After(t.start) {
+				x = min(float64(now.Sub(t.start))/float64(t.duration), 1)
+			}
+			t.shown = driver.MixStyles(t.from, t.to, t.curve.At(x), t.props)
+			if x >= 1 {
+				v.transition = nil
+			}
+		}
+		if sc := v.scrolling; sc != nil && !v.deleted {
+			dur := sc.Duration
+			if dur <= 0 {
+				dur = scrollDuration
+			}
+			x := min(float64(now.Sub(sc.Start))/float64(dur), 1)
+			e := driver.Points(driver.EaseInOut.At(x))
+			at := driver.Point{X: sc.From.X + (sc.To.X-sc.From.X)*e, Y: sc.From.Y + (sc.To.Y-sc.From.Y)*e}
+			w.scrollTo(v, at)
+			if x >= 1 {
+				v.scrolling = nil
+				if sc.Momentum {
+					w.scrollEvent(v, driver.EventMomentumEnd)
+				}
+				w.restScroll(v)
+			}
+		}
+		if sc := v.wheeling; sc != nil && !v.deleted {
+			at, done := scrollbar.WheelOffset(sc, now)
+			if v.scrollConfig().Behavior.NoScroll {
+				w.interruptScroll(v)
+			} else {
+				w.scrollTo(v, at)
+				if done {
+					v.wheeling = nil
+				}
+			}
+		}
+		if zm := v.zooming; zm != nil && !v.deleted {
+			x := min(float64(now.Sub(zm.start))/float64(scrollbar.Animation), 1)
+			at, z := zm.ease.Step(v.scrollConfig(), v.frame.Size, v.size, scrollbar.EaseOut(x))
+			v.zoom = z
+			w.moveOffset(v, at)
+			if x >= 1 {
+				v.zooming = nil
+				w.restScroll(v)
+			}
+		}
+		_, keyframed := v.keyframe()
+		if keyframed {
+			_, keyframed = v.viewStyle().Animation.At(now.Sub(v.keyframeStart))
+		}
+		other := v.transition != nil || v.scrolling != nil || v.wheeling != nil || v.zooming != nil || v.moving != nil || v.fading != nil
+		if !other && keyframed && v.viewStyle().Animation.Iterations <= 0 && !w.viewVisible(v.id) {
+			w.parkHiddenKeyframe(v)
+			continue
+		}
+		if other || keyframed {
+			live = append(live, v)
+		}
+	}
+	clear(w.animating[len(live):])
+	w.animating = live
+	// Animated values, on the same clock: monotonic time since the window
+	// opened.
+	if w.animator.Running() {
+		if displayFrame {
+			w.animator.StepFrame(nowDur)
+		} else {
+			w.animator.Step(nowDur)
+		}
+	}
+	w.animatedChanged()
+	if w.clock == nil {
+		return
+	}
+	if !frame.paced && w.frameWanted.Swap(false) && w.engine != nil {
+		w.engine.FrameAt(frame.composed)
+	}
+	w.updateClock()
+}
+
+// keyframe returns the step of v's keyframe animation now, and whether
+// one runs.
+func (v *view) keyframe() (driver.Keyframe, bool) {
+	a := v.viewStyle().Animation
+	if !a.Active() || (v.window != nil && v.window.motionReduced()) {
+		return driver.Keyframe{Opacity: 1, Scale: 1}, false
+	}
+	k, _ := a.At(time.Since(v.keyframeStart))
+	return k, true
+}

@@ -1,0 +1,66 @@
+---
+title: 拖放
+description: 在檢視之間拖動值，以及把檔案拖出應用程式。
+group: 核心概念
+order: 29
+---
+
+## 應用程式內拖放
+
+`base/dragdrop` 在同一個 `Area` 中連線 `Source` 和 `Target`：
+
+```go
+import "github.com/nsgo-dev/nsgo/base/dragdrop"
+
+dragdrop.Area{Children: []core.Node{
+	dragdrop.Source{
+		View: core.View{
+			Label: "Film", TestID: "poster",
+			Style: core.Style{Width: core.Pt(80), Height: core.Pt(80)},
+			Children: []core.Node{core.Text{Content: "Poster"}},
+		},
+		Data: func() any { return filmID },
+		Preview: func(any) core.Node { return core.Text{Content: "Film"} },
+	},
+	dragdrop.Target{
+		View: core.View{
+			TestID: "playlist",
+			Style: core.Style{Width: core.Pt(160), Height: core.Pt(80)},
+			Children: []core.Node{core.Text{Content: "Playlist"}},
+		},
+		Accept: func(value any) bool { _, ok := value.(string); return ok },
+		OnDrop: func(e dragdrop.Event) { addToPlaylist(e.Data.(string)) },
+	},
+}}
+```
+
+- `Data` 在開始拖動時執行。返回切片可以一起拖動多個條目；返回 nil 則禁止拖動。
+- `Preview` 跟隨指標；沒有時顯示來源的標籤。
+- `Accept` 決定目標接受什麼，`OnDrop` 處理放下。`OnEnter` 和 `OnLeave` 可以高亮目標。
+- `Activation: dragdrop.AfterLongPress` 等待長按，這樣滑動仍然能捲動。
+- `OnEnd` 報告是否放下了。
+
+拖動只是捷徑：請為同一操作提供選單項或按鈕。用 `app.DragTo("id:poster", "id:playlist")` 測試（[測試](testing.md)）。
+
+從其他應用程式拖入的檔案透過 `OnFileDrop` 到達。
+
+## 把檔案拖出應用程式
+
+在桌面上，`Desktop.DragFiles` 讓檢視把檔案拖到訪達、資源管理器、郵件或任何接受檔案的應用程式：
+
+```go
+core.View{
+	Label: "Recording", OnPress: func(core.PressEvent) { open(rec) },
+	Desktop: core.DesktopViewProps{
+		DragFiles:      func() []string { return []string{rec.Path} },
+		OnDragFilesEnd: func(op core.DragOperation) { status.Set(op.String()) },
+	},
+	Children: []core.Node{thumbnail(rec)},
+}
+```
+
+- 對方應用程式複製檔案；`DragFilesMove` 允許它移動檔案。
+- `OnDragFilesEnd` 報告 `core.DragCopied`、`DragMoved`、`DragLinked` 或 `DragCancelled`。
+- 手機和 Web 忽略它。
+
+用 `app.DragFilesOut("id:recording", core.DragCopied)` 測試。

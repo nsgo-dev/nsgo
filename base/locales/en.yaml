@@ -1,0 +1,216 @@
+sortBy:
+  message: "Sort by {column}"
+  description: What screen readers say of a data table column's sort button.
+diffUnchangedLines:
+  message: "{n, plural, one {# unchanged line} other {# unchanged lines}}"
+  description: What a diff says of the unchanged lines it collapses.
+diffExpandAll:
+  message: "Expand all"
+  description: What screen readers say of the button showing all of a diff's collapsed lines.
+diffStage:
+  message: "Stage"
+  description: The button staging the lines of a diff's change for a commit.
+diffDiscardChanges:
+  message: "Discard Changes…"
+  description: The button that, after asking, throws away the lines of a diff's change.
+collapseMerge:
+  message: "Collapse Merge"
+  description: What screen readers say of a commit graph's button hiding the commits a merge brings in.
+expandMerge:
+  message: "Expand Merge"
+  description: What screen readers say of a commit graph's button showing the commits a merge brings in.
+colorHue:
+  message: "Hue"
+  description: What a styled picker says for this part.
+colorAlpha:
+  message: "Opacity"
+  description: What a styled picker says for this part.
+colorSaturationBrightness:
+  message: "Saturation and brightness"
+  description: What a styled picker says for this part.
+colorHex:
+  message: "Hex color"
+  description: What a styled picker says for this part.
+colorEyeDropper:
+  message: "Pick a color from the screen"
+  description: What a styled picker says for this part.
+colorFormat:
+  message: "Color format"
+  description: What a styled picker says for this part.
+colorCopy:
+  message: "Copy color"
+  description: What a styled picker says for this part.
+colorRed:
+  message: "Red"
+  description: What a styled picker says for this part.
+colorGreen:
+  message: "Green"
+  description: What a styled picker says for this part.
+colorBlue:
+  message: "Blue"
+  description: What a styled picker says for this part.
+colorHueDegrees:
+  message: "Hue degrees"
+  description: What a styled picker says for this part.
+colorSaturationPercent:
+  message: "Saturation percent"
+  description: What a styled picker says for this part.
+colorBrightnessPercent:
+  message: "Brightness percent"
+  description: What a styled picker says for this part.
+colorLightnessPercent:
+  message: "Lightness percent"
+  description: What a styled picker says for this part.
+colorOpacityPercent:
+  message: "Opacity percent"
+  description: What a styled picker says for this part.
+calendarPrevious:
+  message: "Previous month"
+  description: What a styled picker says for this part.
+calendarNext:
+  message: "Next month"
+  description: What a styled picker says for this part.
+listClear:
+  message: "Clear"
+  description: What a styled picker says for this part.
+listNothingFound:
+  message: "Nothing found"
+  description: What a styled picker says for this part.
+listSearch:
+  message: "Search"
+  description: What a styled picker says for this part.
+commandSearch:
+  message: "Search commands"
+  description: What screen readers say of a command palette's search field.
+commandSearchPlaceholder:
+  message: "Search commands…"
+  description: The hint in a command palette's empty search field.
+commandNoMatches:
+  message: "No matching commands"
+  description: What a command palette says while no command matches its query.
+commandLoading:
+  message: "Loading…"
+  description: What a command palette says while a search is under way.
+commandList:
+  message: "Commands"
+  description: What screen readers say of a command palette's list of results.
+calendarMonth:
+  message: "{d, date, ::yMMMM}"
+  description: A date in a calendar's header, grid of months or weekday headings.
+calendarMonthName:
+  message: "{d, date, ::MMM}"
+  description: A date in a calendar's header, grid of months or weekday headings.
+calendarWeekday:
+  message: "{d, date, ::EEEEE}"
+  description: A date in a calendar's header, grid of months or weekday headings.
+calendarWeekdayName:
+  message: "{d, date, ::EEEE}"
+  description: What screen readers say of a calendar's weekday heading.
+calendarDay:
+  message: "{d, date, ::yMMMMEEEEd}"
+  description: What screen readers say of a calendar's day.
+breadcrumbsMore:
+  message: "More"
+  description: What screen readers say of the button listing a breadcrumb path's collapsed ancestors.
+sheetGrabber:
+  message: "Sheet size"
+  description: What screen readers say of the handle at the top of a bottom sheet, which moves it between its heights.
+flowLabel:
+  message: "{nodes, plural, one {# node} other {# nodes}}, {edges, plural, one {# edge} other {# edges}}"
+  description: What screen readers say of a flow diagram the app gives no label, its counts of nodes and edges.
+emojiPicker:
+  message: "Emoji picker"
+  description: What screen readers say of an emoji picker the app gives no label.
+emojiSearch:
+  message: "Search emoji"
+  description: What screen readers say of an emoji picker's search field.
+emojiSearchPlaceholder:
+  message: "Search emoji…"
+  description: The hint in an emoji picker's empty search field.
+emojiNoMatches:
+  message: "No matching emoji"
+  description: What an emoji picker says while no emoji matches its query.
+emojiCategories:
+  message: "Emoji categories"
+  description: What screen readers say of an emoji picker's category bar.
+emojiSkinTone:
+  message: "Skin tone"
+  description: What screen readers say of an emoji picker's skin tone selector.
+emojiSkinToneDefault:
+  message: "Default skin tone"
+  description: What screen readers say of the default yellow skin tone option.
+emojiSkinToneLight:
+  message: "Light skin tone"
+  description: What screen readers say of the light skin tone option.
+emojiSkinToneMediumLight:
+  message: "Medium-light skin tone"
+  description: What screen readers say of the medium-light skin tone option.
+emojiSkinToneMedium:
+  message: "Medium skin tone"
+  description: What screen readers say of the medium skin tone option.
+emojiSkinToneMediumDark:
+  message: "Medium-dark skin tone"
+  description: What screen readers say of the medium-dark skin tone option.
+emojiSkinToneDark:
+  message: "Dark skin tone"
+  description: What screen readers say of the dark skin tone option.
+emojiCategoryRecent:
+  message: "Recently used"
+  description: The section and category label for recently used emoji.
+emojiCategorySmileys:
+  message: "Smileys & Emotion"
+  description: The section and category label for smileys and emotion emoji.
+emojiCategoryPeople:
+  message: "People & Body"
+  description: The section and category label for people and body emoji.
+emojiCategoryAnimals:
+  message: "Animals & Nature"
+  description: The section and category label for animals and nature emoji.
+emojiCategoryFood:
+  message: "Food & Drink"
+  description: The section and category label for food and drink emoji.
+emojiCategoryTravel:
+  message: "Travel & Places"
+  description: The section and category label for travel and places emoji.
+emojiCategoryActivities:
+  message: "Activities"
+  description: The section and category label for activities emoji.
+emojiCategoryObjects:
+  message: "Objects"
+  description: The section and category label for objects emoji.
+emojiCategorySymbols:
+  message: "Symbols"
+  description: The section and category label for symbols emoji.
+emojiCategoryFlags:
+  message: "Flags"
+  description: The section and category label for flags emoji.
+ratingValue:
+  message: "{value} of {max} stars"
+  description: What screen readers say of a rating's score, such as "3.5 of 5 stars".
+  placeholders:
+    value: { type: String }
+    max: { type: int }
+listResults:
+  message: "{n, plural, =0 {No results} one {# result} other {# results}}"
+  description: What screen readers hear of how many items of a combobox match what was typed.
+editCut:
+  message: "Cut"
+  description: Cut the selection, from an editor's context menu.
+editCopy:
+  message: "Copy"
+  description: Copy the selection, from an editor's context menu.
+editPaste:
+  message: "Paste"
+  description: Paste at the selection, from an editor's context menu.
+editSelectAll:
+  message: "Select All"
+  description: Select the whole document, from an editor's context menu.
+splitViewShowSidebar:
+  message: "Show Sidebar"
+  description: The button of iOS's split view that shows its sidebar.
+splitViewHideSidebar:
+  message: "Hide Sidebar"
+  description: The button of iOS's split view that hides its sidebar.
+richEditorDetails:
+  message: "Details"
+  description: What screen readers call the button that folds a block of a rich text away, when its summary line is empty.

@@ -1,0 +1,141 @@
+// Command {{.Name}} is an NSGo to-do list with a server of its own: it lists, adds, checks and deletes to-dos through the API in server. cmd/server runs that server on Postgres, which nsgo dev starts with it (nsgo.yaml's dev.services); nsgo dev -services=false runs it in the app's own process on SQLite instead (devserver.go).
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+
+	"{{.Module}}/api"
+)
+
+func main() { nsgo.Run(Root) }
+
+// Root is the app's to-do list.
+func Root(cx *core.Scope) core.Node {
+	// Touch screens get controls sized for a finger, and small windows menus and dialogs as sheets.
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto})
+	draft := core.NewSignal(cx, "")
+	failure := core.NewSignal(cx, "")
+	adding := core.NewSignal(cx, false)
+	todos := core.NewResource[struct{}](cx, nil, func(ctx context.Context, _ struct{}, _ core.ResourceInfo) ([]api.Todo, error) {
+		return listTodos(ctx)
+	})
+	list := func() []api.Todo {
+		l, _ := todos.Get()
+		return l
+	}
+
+	// send runs request off the engine's goroutine, then shows its error or clears it, and loads the to-dos again either way, so the list is the server's.
+	send := func(request func(context.Context) error, done func(error)) {
+		go func() {
+			err := request(context.Background())
+			cx.Post(func() {
+				if err != nil {
+					failure.Set(err.Error())
+				} else {
+					failure.Set("")
+				}
+				if done != nil {
+					done(err)
+				}
+				todos.Refetch()
+			})
+		}()
+	}
+	canAdd := func() bool { return !adding.Get() && strings.TrimSpace(draft.Get()) != "" }
+	add := func() {
+		if !canAdd() {
+			return
+		}
+		title := strings.TrimSpace(draft.Get())
+		adding.Set(true)
+		send(func(ctx context.Context) error {
+			_, err := addTodo(ctx, title)
+			return err
+		}, func(err error) {
+			adding.Set(false)
+			if err == nil {
+				draft.Set("")
+			}
+		})
+	}
+	// check shows the change at once, before the server answers.
+	check := func(id uint, done bool) {
+		changed := append([]api.Todo(nil), list()...)
+		for i := range changed {
+			if changed[i].ID == id {
+				changed[i].Done = done
+			}
+		}
+		todos.Mutate(changed)
+		send(func(ctx context.Context) error {
+			_, err := setDone(ctx, id, done)
+			return err
+		}, nil)
+	}
+	remaining := func() int {
+		n := 0
+		for _, t := range list() {
+			if !t.Done {
+				n++
+			}
+		}
+		return n
+	}
+
+	row := func(cx *core.Scope, t func() api.Todo, _ func() int) core.Node {
+		id := t().ID
+		return core.HStack(core.Style{Gap: 8, Padding: core.Symmetric(4, 0)},
+			core.VStack(core.Style{FlexGrow: 1},
+				ui.Checkbox{Checked: func() bool { return t().Done }, TextFunc: func() string { return t().Title },
+					OnChange: func(done bool) { check(id, done) }, TestID: fmt.Sprint("todo-", id)},
+			),
+			ui.Button{Text: "Delete", Variant: ui.ButtonGhost, TestID: fmt.Sprint("delete-", id),
+				OnPress: func() { send(func(ctx context.Context) error { return deleteTodo(ctx, id) }, nil) }},
+		)
+	}
+	return core.VStack(
+		core.Style{FlexGrow: 1, PaddingEnv: core.EnvAll(core.EnvSafeArea), Background: core.ColorBackground, Color: core.ColorText},
+		core.VStack(core.Style{Padding: core.All(24), Gap: 16},
+			core.VStack(core.Style{Gap: 4},
+				core.Text{Content: "{{.Name}}", Style: core.Style{FontSize: 28, LineHeight: 34, FontWeight: ui.Semibold}},
+				core.Show{When: func() bool { _, ok := todos.Get(); return ok }, Then: func(*core.Scope) core.Node {
+					return core.Text{ContentFunc: core.Format("%d left", remaining), Style: core.Style{Color: core.ColorTextMuted}, TestID: "remaining"}
+				}},
+			),
+			core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 8},
+				core.VStack(core.Style{FlexGrow: 1},
+					ui.Input{Value: draft.Get, OnChange: draft.Set, OnSubmit: func(string) { add() }, Placeholder: "What needs doing?",
+						MaxLength: api.MaxTitleLength, TestID: "draft"},
+				),
+				ui.Button{Text: "Add", OnPress: add, TestID: "add", Disabled: func() bool { return !canAdd() }},
+			),
+			core.Show{When: func() bool { return failure.Get() != "" }, Then: func(*core.Scope) core.Node {
+				return core.Text{ContentFunc: failure.Get, Style: core.Style{Color: core.ColorDanger}, TestID: "problem"}
+			}},
+		),
+		// The list scrolls against the window's edges, its padding inside.
+		core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+			core.VStack(core.Style{Padding: core.Edges{Right: 24, Bottom: 24, Left: 24}},
+				core.Show{When: func() bool { return todos.Err() != nil }, Then: func(*core.Scope) core.Node {
+					return core.VStack(core.Style{Gap: 8, AlignItems: core.AlignStart},
+						core.Text{ContentFunc: func() string { return "Cannot reach the server: " + todos.Err().Error() }, Style: core.Style{Color: core.ColorDanger}, TestID: "unreachable"},
+						ui.Button{Text: "Retry", Variant: ui.ButtonOutline, OnPress: todos.Refetch, TestID: "retry"},
+					)
+				}},
+				core.Show{When: func() bool { _, ok := todos.Get(); return !ok && todos.Loading() }, Then: func(*core.Scope) core.Node {
+					return core.Text{Content: "Loading…", Style: core.Style{Color: core.ColorTextMuted}, TestID: "loading"}
+				}},
+				core.Show{When: func() bool { l, ok := todos.Get(); return ok && len(l) == 0 && todos.Err() == nil }, Then: func(*core.Scope) core.Node {
+					return core.Text{Content: "Nothing to do.", Style: core.Style{Color: core.ColorTextMuted}, TestID: "empty"}
+				}},
+				core.Each(list, func(t api.Todo) uint { return t.ID }, row),
+			),
+		}},
+	)
+}

@@ -1,0 +1,15 @@
+name: Android Backend Tests
+id: dev.nsgo.tests.android
+version: 0.1.0
+
+android:
+  recording: true
+  media_playback: true
+
+url_schemes: [nsgo-widget]
+
+widgets:
+  - kind: acceptance
+    name: Timeline acceptance
+    description: NSGo's Android App Widget regression fixture.
+    families: [small, medium, large]

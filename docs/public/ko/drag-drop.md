@@ -1,0 +1,66 @@
+---
+title: 드래그 앤 드롭
+description: 뷰 사이에서 값을 드래그하고, 파일을 앱 밖으로 드래그합니다.
+group: 핵심 개념
+order: 29
+---
+
+## 앱 안에서
+
+`base/dragdrop`은 하나의 `Area` 안에서 `Source`와 `Target`을 연결합니다.
+
+```go
+import "github.com/nsgo-dev/nsgo/base/dragdrop"
+
+dragdrop.Area{Children: []core.Node{
+	dragdrop.Source{
+		View: core.View{
+			Label: "Film", TestID: "poster",
+			Style: core.Style{Width: core.Pt(80), Height: core.Pt(80)},
+			Children: []core.Node{core.Text{Content: "Poster"}},
+		},
+		Data: func() any { return filmID },
+		Preview: func(any) core.Node { return core.Text{Content: "Film"} },
+	},
+	dragdrop.Target{
+		View: core.View{
+			TestID: "playlist",
+			Style: core.Style{Width: core.Pt(160), Height: core.Pt(80)},
+			Children: []core.Node{core.Text{Content: "Playlist"}},
+		},
+		Accept: func(value any) bool { _, ok := value.(string); return ok },
+		OnDrop: func(e dragdrop.Event) { addToPlaylist(e.Data.(string)) },
+	},
+}}
+```
+
+- `Data`는 드래그를 시작할 때 실행됩니다. 슬라이스를 반환하면 여러 항목을, nil을 반환하면 드래그를 끕니다.
+- `Preview`는 포인터를 따라가며, 없으면 소스의 레이블이 보입니다.
+- `Accept`는 대상이 받는 것을 정하고 `OnDrop`이 처리합니다. `OnEnter`와 `OnLeave`로 대상을 강조할 수 있습니다.
+- `Activation: dragdrop.AfterLongPress`는 길게 누르기를 기다려서 스와이프로 스크롤할 수 있게 합니다.
+- `OnEnd`는 드롭되었는지 보고합니다.
+
+드래그는 지름길입니다. 같은 동작의 메뉴 항목이나 버튼도 제공하세요. `app.DragTo("id:poster", "id:playlist")`로 테스트합니다([테스트](testing.md)).
+
+다른 앱에서 드롭한 파일은 `OnFileDrop`으로 옵니다.
+
+## 앱 밖으로 파일 보내기
+
+데스크톱에서 `Desktop.DragFiles`는 뷰에서 Finder, 탐색기, 메일 등 파일을 받는 앱으로 파일을 드래그하게 합니다.
+
+```go
+core.View{
+	Label: "Recording", OnPress: func(core.PressEvent) { open(rec) },
+	Desktop: core.DesktopViewProps{
+		DragFiles:      func() []string { return []string{rec.Path} },
+		OnDragFilesEnd: func(op core.DragOperation) { status.Set(op.String()) },
+	},
+	Children: []core.Node{thumbnail(rec)},
+}
+```
+
+- 상대 앱이 파일을 복사하며, `DragFilesMove`로 이동도 허용합니다.
+- `OnDragFilesEnd`는 `core.DragCopied`, `DragMoved`, `DragLinked`, `DragCancelled`를 보고합니다.
+- 휴대폰과 웹에서는 무시됩니다.
+
+`app.DragFilesOut("id:recording", core.DragCopied)`로 테스트합니다.

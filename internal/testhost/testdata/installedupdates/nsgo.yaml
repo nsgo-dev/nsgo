@@ -1,0 +1,11 @@
+name: NSGoUpdate1420
+id: dev.nsgo.test.installedupdates1420
+version: 1.0.0
+updates:
+  channel: none
+linux:
+  summary: Isolated installed update verification
+  license: MIT
+build:
+  targets: [linux_x64, android_arm64]
+  open: false

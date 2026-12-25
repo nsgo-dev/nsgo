@@ -1,0 +1,111 @@
+---
+title: Widgets
+description: Show the app's views on the Home Screen, the Lock Screen, the Mac's desktop and Android's launcher.
+group: Platform features
+order: 74
+---
+
+Widgets show a glance of the app, whether it runs or not, on iPhone, iPad, Mac and Android.
+
+## A kind of widget
+
+Declare each kind in `nsgo.yaml`:
+
+```yaml
+widgets:
+  - kind: counter
+    name: Counter                 # shown in the system's gallery of widgets
+    description: Shows the count.
+    families: [small, medium, circular]  # also large, extra_large, rectangular and inline
+    # platforms: [ios, android]   # the platforms that have the kind, of ios, macos and android; all by default
+# apple: { app_group: group.dev.example.hello }  # the shared App Group, group.<id> by default
+```
+
+`build` compiles the Apple widget extension with Xcode's Swift compiler; Android draws the same content as App Widgets. `name` and `description` can be catalog keys, to translate them.
+
+A Mac App Store build needs `apple.app_group` and the profiles `sign.macos_profile` and `sign.widgets_profile` ([stores](building/stores.md)).
+
+## A timeline
+
+`widget.Update` sets what a kind shows, as entries the system switches between at their dates, without the app:
+
+```go
+err := widget.Update("counter", widget.Entry{
+	View: widget.Column{Style: widget.Style{Gap: 4}, Children: []widget.View{
+		widget.Text{Content: "Count", Style: widget.Style{TextStyle: widget.Caption, Color: widget.Secondary}},
+		widget.Text{Content: strconv.Itoa(n), Style: widget.Style{FontSize: 44, FontWeight: core.FontWeightBold}},
+	}},
+})
+```
+
+- A zero `Date` means now.
+- `Entry.Families` gives a family its own view; `Entry.URL` opens the app on a tap.
+- In the background, iOS allows a few dozen updates a day.
+- `widget.Available` says whether widgets work; it can run before `nsgo.Run`.
+
+## Configurable widgets
+
+A kind with `parameters` lets the user pick, for each widget, what it shows, such as one account of several, as they add or edit it:
+
+```yaml
+widgets:
+  - kind: account
+    name: Account
+    parameters:
+      - name: account
+        title: Account   # a catalog key or text; the name when empty
+```
+
+The app sets each parameter's options, and publishes a timeline for each configuration a widget may show:
+
+```go
+var options []widget.Option
+for _, a := range accounts {
+	options = append(options, widget.Option{ID: a.ID, Title: a.Name})
+	widget.UpdateConfigured("account", widget.Configuration{"account": a.ID}, entryFor(a))
+}
+err := widget.SetOptions("account", "account", options...)
+```
+
+- The system's editor lists the options set last, without the app; a new widget shows the first.
+- A widget shows its configuration's timeline, else the kind's from `widget.Update`.
+- `UpdateConfigured` without entries removes a configuration's timeline.
+- iOS 17 and macOS 14 configure widgets; on earlier systems they show the kind's timeline. Android's launcher asks as the widget is added, and from Android 12 when it is reconfigured.
+- Before Android 12 a placed widget cannot be reconfigured: when no parameter has options yet, the widget is not added and the app opens, so set options at launch.
+- On iOS 15-16 and macOS 11-13 a kind with parameters registers under another name. Adding `parameters` to a kind that is already shipping removes the widgets users placed there, and widgets placed there must be added again after the upgrade to iOS 17 or macOS 14.
+
+## Views
+
+Widget views lay out as SwiftUI does: `Text`, `Symbol`, `Image`, `Column`, `Row`, `Stack`, `Spacer`, `Divider`, `Rectangle`, `Progress`, `Gauge` and `Date`, whose `Timer` and `Relative` formats count by themselves:
+
+```go
+widget.Entry{
+	View: widget.Column{Style: widget.Style{Gap: 4}, Children: []widget.View{
+		widget.Text{Content: "Next hour in", Style: widget.Style{TextStyle: widget.Caption, Color: widget.Secondary}},
+		widget.Date{Time: hour, Format: widget.Timer, Style: widget.Style{TextStyle: widget.Title2, FontVariant: core.FontTabularNums}},
+		widget.Progress{Value: 0.4, Style: widget.Style{Color: widget.Accent}},
+	}},
+}
+```
+
+`widget.Primary`, `Secondary` and `Accent` follow the appearance.
+
+On iOS 17 and macOS 14 and later, set `Symbol.Effect` to `widget.Pulse`, `widget.VariableColor`, `widget.Bounce` or `widget.Replace`. Bounce and Replace act when the symbol name changes. The system decides when to animate.
+
+Set `Text.Transition` or `Date.Transition` to `widget.NumericText` for changing digits. Use `widget.Interpolate` for changes in color or size when the displayed string stays the same. If the string changes, SwiftUI uses an opacity transition instead.
+
+To fill a bar or ring as time passes, give `Progress` or `Gauge` a `Start` and an `End` (`time.Time`). On iOS 16.1 and macOS 13 and later, the system advances it without new entries. Android, older systems and missing or reversed intervals use `Value`.
+
+## Buttons
+
+`widget.Button` runs `widget.OnAction` without opening the app, on iOS 17 and macOS 14 and later. Register the handler in `main`, before `nsgo.Run`, and call `widget.Update` before it returns:
+
+```go
+widget.Button{Action: "refresh", Children: []widget.View{
+    widget.Text{Content: "Refresh"},
+}}
+```
+
+## Android
+
+The launcher picks a family from the widget's size. Links open the app through a scheme in `url_schemes`. Future entries may arrive late in the background. Use `Image` for artwork, as only common symbols are drawn. An `-embed` AAR carries the widgets too, so a Gradle host gets them with Play Billing ([embedding](embedding.md#android)).

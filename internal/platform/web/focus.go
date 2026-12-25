@@ -1,0 +1,255 @@
+//go:build js && wasm
+
+package web
+
+import (
+	"slices"
+	"syscall/js"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+// Keyboard focus for pressable views, as NSH's web runtime keeps it:
+// they and Focusable views are Tab stops unless disabled, hidden or
+// NoFocus, their focus state follows the keyboard focus, and a click never
+// moves the focus; whether the focus shows is the core's, by the input
+// modality the surface reports (Engine.InputModality). The views under the
+// newest modal are inert, and the focus one took comes back when it
+// closes.
+
+// covers are the modals and what they cover.
+type covers struct {
+	modals []*view    // those mounted, shown or not
+	inert  []js.Value // what the newest shown made inert
+	focus  []covered  // what had the focus as a modal covered it, oldest first
+	// stale is set as views come, go, move or hide, which may change the newest modal shown or what is under it.
+	stale bool
+}
+
+// covered is an element that had the focus and its view, nil for one inside a view's own content, such as a page.
+type covered struct {
+	view *view
+	el   js.Value
+}
+
+func (s *surface) listenFocus(ls *listeners) {
+	ls.on(s.host, "focusin", func(e js.Value) {
+		s.keyMatcher.Reset()
+		if v := s.viewOf(e.Get("target")); v != nil && v.kind != driver.KindInput {
+			v.focused = true
+			s.send(v, driver.Event{Kind: driver.EventFocus})
+		}
+	})
+	ls.on(s.host, "focusout", func(e js.Value) {
+		s.keyMatcher.Reset()
+		if v := s.viewOf(e.Get("target")); v != nil && v.focused {
+			v.focused = false
+			s.send(v, driver.Event{Kind: driver.EventBlur})
+		}
+	})
+	// A click presses without focusing, as in native apps.
+	ls.on(s.host, "mousedown", func(e js.Value) {
+		if s.documentLink(e.Get("target")) != nil && browserLinkClick(e) {
+			return
+		}
+		v := s.target(e.Get("target"))
+		if v != nil && v.kind != driver.KindInput && v.pressable() || s.pressedThrough(v) {
+			e.Call("preventDefault")
+		}
+	})
+	ls.on(s.host, "keydown", s.tabFocusScope)
+}
+
+// tabFocusScope confines Tab and Shift+Tab to the innermost enclosing
+// FocusScope view when focus is inside one (within the topmost modal, if any),
+// leaving Tab outside every FocusScope to the browser.
+func (s *surface) tabFocusScope(e js.Value) {
+	if e.Get("key").String() != "Tab" || e.Get("defaultPrevented").Bool() || e.Get("isComposing").Bool() ||
+		e.Get("ctrlKey").Bool() || e.Get("altKey").Bool() || e.Get("metaKey").Bool() || len(s.alerts) > 0 {
+		return
+	}
+	active := s.doc.Get("activeElement")
+	if !active.Truthy() {
+		return
+	}
+	cur := s.fieldOf(active)
+	if cur == nil {
+		cur = s.viewOf(active)
+	}
+	if cur == nil {
+		return
+	}
+	modal := s.newestModal()
+	var scope *view
+	ancestorDisabled := false
+	inModal := modal == nil
+	for el := cur.el; el.Truthy(); el = el.Get("parentElement") {
+		if el.Get("inert").Bool() {
+			return
+		}
+		if v := s.viewOf(el); v != nil {
+			if v.viewStyle().Hidden {
+				return
+			}
+			p := v.viewProps()
+			if scope != nil && p.Disabled {
+				ancestorDisabled = true
+			}
+			if scope == nil && p.FocusScope {
+				scope = v
+			}
+			if modal != nil && (v == modal || p.Topmost) {
+				inModal = true
+				break
+			}
+		}
+		if el.Equal(s.host) {
+			break
+		}
+	}
+	if !inModal || scope == nil {
+		return
+	}
+	var stops []js.Value
+	var collect func(el js.Value, disabled bool)
+	collect = func(el js.Value, disabled bool) {
+		if !el.Truthy() || el.Get("inert").Bool() {
+			return
+		}
+		dis := disabled
+		if v := s.viewOf(el); v != nil && v.el.Equal(el) {
+			if v.viewStyle().Hidden || (v != scope && v.kind == driver.KindModal) {
+				return
+			}
+			p := v.viewProps()
+			dis = dis || p.Disabled
+			if !dis {
+				if v.kind == driver.KindInput {
+					if v.inner.Truthy() && (v.input == nil || v.input.config == nil || (!v.input.config.Disabled && !v.input.config.Readonly)) {
+						stops = append(stops, v.inner)
+					}
+				} else if !p.ElementsHidden && (p.FocusStop(v.events) || (v.events.Has(driver.EventAccessibilityAction) && v.hasKeyAction())) {
+					stops = append(stops, v.el)
+				}
+			}
+		}
+		for child := el.Get("firstElementChild"); child.Truthy(); child = child.Get("nextElementSibling") {
+			collect(child, dis)
+		}
+	}
+	collect(scope.el, ancestorDisabled)
+	e.Call("preventDefault")
+	if len(stops) == 0 {
+		return
+	}
+	back := e.Get("shiftKey").Bool()
+	next := 0
+	if back {
+		next = len(stops) - 1
+	}
+	if i := slices.IndexFunc(stops, func(el js.Value) bool { return el.Equal(active) }); i >= 0 {
+		if back {
+			next = (i + len(stops) - 1) % len(stops)
+		} else {
+			next = (i + 1) % len(stops)
+		}
+	}
+	stops[next].Call("focus")
+}
+
+// inPage reports whether v is mounted under the root and neither it nor a view around it is hidden.
+func (s *surface) inPage(v *view) bool {
+	for ; v != nil; v = v.parent {
+		if s.view(v.id) != v || v.viewStyle().Hidden {
+			return false
+		}
+		if v == s.root {
+			return true
+		}
+	}
+	return false
+}
+
+// newestModal is the shown modal last in tree order, which every backend confines the focus to, or nil.
+func (s *surface) newestModal() *view {
+	var newest *view
+	for _, v := range s.covers.modals {
+		// 4 is Node.DOCUMENT_POSITION_FOLLOWING, which a modal inside another is too.
+		if s.inPage(v) && (newest == nil || newest.el.Call("compareDocumentPosition", v.el).Int()&4 != 0) {
+			newest = v
+		}
+	}
+	return newest
+}
+
+// coverViews makes what is under the newest modal shown inert and nothing else, and takes the focus off an element that is, remembering it. A batch runs it before its focus commands, so a modal that focuses its own stop as it comes still gives the focus back to what it covered, and once it is in.
+func (s *surface) coverViews() {
+	c := &s.covers
+	if !c.stale {
+		return
+	}
+	c.stale = false
+	modal := s.newestModal()
+	if modal == nil && len(c.inert) == 0 {
+		return
+	}
+	was := c.inert
+	c.inert = nil
+	has := func(els []js.Value, el js.Value) bool {
+		return slices.ContainsFunc(els, func(e js.Value) bool { return e.Equal(el) })
+	}
+	if modal != nil {
+		for el := modal.outer(); el.Truthy() && !el.Equal(s.host); el = el.Get("parentElement") {
+			for sib := el.Get("previousElementSibling"); sib.Truthy(); sib = sib.Get("previousElementSibling") {
+				if has(was, sib) {
+					c.inert = append(c.inert, sib)
+				} else if !sib.Get("inert").Bool() {
+					sib.Set("inert", true)
+					c.inert = append(c.inert, sib)
+				}
+			}
+		}
+	}
+	for _, el := range was {
+		if !has(c.inert, el) {
+			el.Set("inert", false)
+		}
+	}
+	if active := s.doc.Get("activeElement"); s.isCovered(active) {
+		v := s.viewOf(active)
+		if v == nil {
+			v = s.fieldOf(active)
+		}
+		c.focus = append(c.focus, covered{view: v, el: active})
+		active.Call("blur")
+	}
+}
+
+// isCovered reports whether el is under the newest modal.
+func (s *surface) isCovered(el js.Value) bool {
+	return el.Truthy() && slices.ContainsFunc(s.covers.inert, func(under js.Value) bool { return under.Call("contains", el).Bool() })
+}
+
+// uncoverFocus runs once a batch is in: covered elements that went or hid are forgotten, and those a closed modal uncovered get the focus back if it fell to the page, the newest first, so modals closing one after another each give back what they covered.
+func (s *surface) uncoverFocus() {
+	c := &s.covers
+	if !c.stale {
+		return
+	}
+	s.coverViews()
+	fell := func() bool {
+		active := s.doc.Get("activeElement")
+		return !active.Truthy() || active.Equal(s.doc.Get("body")) || s.parked.Call("contains", active).Bool()
+	}
+	c.focus = slices.DeleteFunc(c.focus, func(f covered) bool {
+		return !f.el.Get("isConnected").Bool() || s.parked.Call("contains", f.el).Bool() || f.view != nil && !s.inPage(f.view)
+	})
+	for n := len(c.focus); n > 0 && !s.isCovered(c.focus[n-1].el); n-- {
+		el := c.focus[n-1].el
+		c.focus = c.focus[:n-1]
+		if fell() {
+			s.pressing.moving = true
+			el.Call("focus", map[string]any{"preventScroll": true})
+		}
+	}
+}

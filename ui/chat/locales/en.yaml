@@ -1,0 +1,45 @@
+copy:
+  message: "Copy"
+  description: What screen readers say of the button copying a message.
+copied:
+  message: "Copied"
+  description: What screen readers say of the button once the message is on the clipboard.
+retry:
+  message: "Retry"
+  description: What screen readers say of the button asking for the same reply again.
+edit:
+  message: "Edit"
+  description: What screen readers say of the button reopening a message the user sent.
+thinking:
+  message: "Thinking… {seconds, number} s"
+  description: What a reasoning block reads while it streams, with what it has cost so far.
+thoughtFor:
+  message: "Thought for {seconds, number} s"
+  description: What a reasoning block reads once it ends, with what it cost.
+thinkingUntimed:
+  message: "Thinking…"
+  description: What a reasoning block reads while it streams, when the app does not say what it costs.
+thoughts:
+  message: "Thoughts"
+  description: What a reasoning block reads once it ends, when the app does not say what it cost.
+worked:
+  message: "Worked"
+  description: What a completed turn's fold row reads when the app gives no summary.
+find:
+  message: "Find"
+  description: The label and placeholder of the conversation find field.
+previous:
+  message: "Previous"
+  description: The accessible label of the previous-match button.
+next:
+  message: "Next"
+  description: The accessible label of the next-match button.
+close:
+  message: "Close"
+  description: The accessible label of the button closing the conversation find bar.
+noResults:
+  message: "No results"
+  description: What the conversation find bar says when the query has no matches.
+matches:
+  message: "{selected, number} of {count, number}"
+  description: The selected match and total count in the conversation find bar.

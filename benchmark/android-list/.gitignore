@@ -1,0 +1,7 @@
+# Build output of the three apps
+/nsgo/dist/
+/nsh/.nsh/
+/recyclerview/build/
+/recyclerview/.gradle/
+/recyclerview/.kotlin/
+/recyclerview/local.properties

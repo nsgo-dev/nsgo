@@ -1,0 +1,273 @@
+//go:build windows
+
+package windows
+
+import (
+	"math"
+	"time"
+	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
+)
+
+// A touchscreen's finger drags scroll views (scrollbar.TouchDrag), as on
+// Linux: Windows turns a touch into mouse messages, so a press and a pan
+// start as with the mouse, until the finger moves past the slop along a
+// scroll view under it; the view then takes the touch, whose pointer
+// messages are no longer turned into mouse messages, and the press and
+// pan are cancelled. A finger that stops a scroll view's glide or snap
+// takes the touch at once so lifting presses nothing while moving still
+// drags the view. Let go, the view glides, snaps or springs back on the
+// frame clock, and a pull past the top refreshes, keeping room above the
+// content for the spinner, or the app's own indicator, while it does.
+// Values bound to the pull follow it.
+
+// touchScroll is the touch that may drag a scroll view: its pointer, the
+// views under it that scroll, innermost first, the drag of the one that
+// took it, and whether it braked a glide or snap so the touch is the
+// scroll view's from the down.
+type touchScroll struct {
+	pointer uint32
+	*scrollbar.TouchSession[*view]
+}
+
+// touchPointer follows a touch's pointer messages for the scroll views;
+// it reports whether a scroll view took the message, which then becomes
+// no mouse message.
+func (w *window) touchPointer(message uint32, wParam, lParam uintptr) bool {
+	id := uint32(wParam & 0xffff)
+	var kind uint32
+	if r, _, _ := getPointerType.Call(uintptr(id), uintptr(unsafe.Pointer(&kind))); r == 0 || kind != ptTouch {
+		return false
+	}
+	at := point{int32(int16(lParam & 0xffff)), int32(int16(lParam >> 16 & 0xffff))}
+	screenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&at)))
+	p := w.point(at.X, at.Y)
+	switch message {
+	case wmPointerDown:
+		if w.touching == nil && w.touchDown(id, p) {
+			w.hideMenuBar()
+			w.pressOutside(at.X, at.Y)
+			return true
+		}
+		return false
+	case wmPointerUpdate:
+		return w.touching != nil && w.touching.pointer == id && w.touchMove(p)
+	case wmPointerUp, wmPointerLeave:
+		if w.touching == nil || w.touching.pointer != id {
+			return false
+		}
+		return w.touchUp()
+	}
+	return false
+}
+
+// touchDown starts following a finger down at at for the scroll views
+// under it; it stops their glides and snaps, and reports whether it
+// braked one so the touch is the scroll view's and presses nothing.
+func (w *window) touchDown(pointer uint32, at driver.Point) bool {
+	w.touching = nil
+	root := w.view(w.root)
+	if root == nil {
+		return false
+	}
+	under := scrollsAt(root, at, nil)
+	session := scrollbar.NewTouchSession(under, at, time.Now(), w.touchHost())
+	if session == nil {
+		return false
+	}
+	w.touching = &touchScroll{pointer: pointer, TouchSession: session}
+	return session.Braked
+}
+
+// touchMove follows the finger to at; it reports whether a scroll view
+// has it.
+// nsgo:allow-duplicate The native window owns the session pointer; drag arbitration and offsets live in scrollbar.TouchSession.
+func (w *window) touchMove(at driver.Point) bool {
+	if w.touching == nil {
+		return false
+	}
+	handled, keep := w.touching.Move(at, time.Now(), w.touchHost())
+	if !keep {
+		w.touching = nil
+	}
+	return handled
+}
+
+func (w *window) touchHost() scrollbar.TouchHost[*view] {
+	return scrollbar.TouchHost[*view]{
+		State: func(v *view) scrollbar.TouchView {
+			return scrollbar.TouchView{Config: v.scrollConfig(), Offset: v.offset, Frame: v.frame.Size,
+				Content: v.size, Deleted: v.deleted, Moving: v.glide != nil || v.scrolling != nil, Refreshing: v.refreshing}
+		},
+		Interrupt: w.interruptScroll, Move: w.moveOffset,
+		Blocked: w.pan != nil && w.pan.active || w.blockNative != 0,
+		Show:    w.showBar,
+		Begin: func(v *view, braked bool) {
+			if !braked {
+				w.pressCancel()
+				w.panLost()
+				w.cancelTouches()
+				releaseCapture.Call()
+			}
+			w.scrollEvent(v, driver.EventScrollDragStart)
+		},
+	}
+}
+
+// touchUp lets the finger go: the view it dragged glides, snaps or
+// springs back, refreshing when pulled far enough. It reports whether a
+// view had the touch.
+func (w *window) touchUp() bool {
+	t := w.touching
+	w.touching = nil
+	if t == nil {
+		return false
+	}
+	if t.Taken == nil || t.Taken.deleted {
+		return t.Braked
+	}
+	v, c := t.Taken, t.Taken.scrollConfig()
+	if t.Drag.Refreshes(c, v.refreshing) {
+		v.refreshing = true
+		w.scrollEvent(v, driver.EventRefresh)
+	}
+	w.scrollEvent(v, driver.EventScrollDragEnd)
+	lo, hi := scrollbar.Limits(c, v.frame.Size, v.size, v.refreshing)
+	velocity := t.Drag.Velocity(c)
+	if w.motionReduced() {
+		velocity = 0
+	}
+	m := scrollbar.Release(c, v.frame.Size, v.size, v.offset, velocity, lo, hi, time.Now())
+	if m.Moves() {
+		w.scrollEvent(v, driver.EventMomentumStart)
+		w.glide(v, &m, true)
+	} else {
+		w.restScroll(v)
+		w.spin(v)
+	}
+	return true
+}
+
+// glide moves v along m on the frame clock, reporting its momentum's end
+// when momentum.
+func (w *window) glide(v *view, m *scrollbar.Motion, momentum bool) {
+	started := v.glide == nil
+	v.glide = m
+	if momentum {
+		w.showBar(v)
+	}
+	if !started {
+		return
+	}
+	w.onFrame(func(now time.Time) bool { return w.stepGlide(v, now, momentum) })
+}
+
+// stepGlide moves v along its glide; it reports whether it goes on.
+func (w *window) stepGlide(v *view, now time.Time, momentum bool) bool {
+	m := v.glide
+	if v.deleted || m == nil {
+		return false
+	}
+	at, done := m.At(now)
+	offset := v.offset
+	scrollbar.SetAlong(v.scrollConfig(), &offset, at)
+	w.moveOffset(v, offset)
+	if momentum {
+		// A glide can outlast the indicator's fade; it shows until the glide ends, as the wheel's and a snap's moves keep it.
+		w.showBar(v)
+	}
+	if done {
+		v.glide = nil
+		if momentum {
+			w.scrollEvent(v, driver.EventMomentumEnd)
+		}
+		w.restScroll(v)
+		w.spin(v)
+	}
+	return !done
+}
+
+// spin turns the spinner of v on the frame clock while it refreshes with
+// it in view.
+func (w *window) spin(v *view) {
+	c := v.scrollConfig()
+	if !v.refreshing || c.Behavior.RefreshIndicator > 0 || v.spinning {
+		return
+	}
+	v.spinning = true
+	w.onFrame(func(time.Time) bool {
+		if v.deleted || !v.refreshing || scrollbar.Pulled(v.scrollConfig(), v.offset) <= 0 {
+			v.spinning = false
+			w.redrawView(v)
+			return false
+		}
+		w.redrawView(v)
+		return true
+	})
+}
+
+// refreshChanged follows the app's Refreshing: room shows above the top
+// while it refreshes and goes as it ends.
+func (w *window) refreshChanged(v *view) {
+	c := v.scrollConfig()
+	on := c.Refreshing && !c.Horizontal
+	if on == v.refreshing {
+		return
+	}
+	v.refreshing = on
+	top := -c.Behavior.ContentInset.Top
+	held := w.touching != nil && w.touching.Taken == v
+	switch {
+	case on && v.offset.Y <= top+0.5 && !held:
+		w.glideTo(v, top-c.Behavior.RefreshInset())
+	case !on && v.offset.Y < top && !held:
+		w.glideTo(v, top)
+	}
+	w.spin(v)
+	w.redrawView(v)
+}
+
+// glideTo eases v to along its axis.
+func (w *window) glideTo(v *view, to driver.Points) {
+	m := scrollbar.Release(v.scrollConfig(), v.frame.Size, v.size, v.offset, 0, to, to, time.Now())
+	if m.Moves() {
+		w.glide(v, &m, false)
+	}
+}
+
+// drawSpinner draws the platform's refresh spinner in the room pulled
+// above v's content: spokes that show as the pull grows and turn while v
+// refreshes. world places v.
+func (p *painter) drawSpinner(v *view, world matrix) {
+	c := v.scrollConfig()
+	if !c.Refreshable || c.Horizontal || c.Behavior.RefreshIndicator > 0 {
+		return
+	}
+	pulled := scrollbar.Pulled(c, v.offset)
+	if pulled < 4 {
+		return
+	}
+	const spokes = 12
+	cx, cy := float64(v.frame.Size.Width)/2, float64(c.Behavior.ContentInset.Top)+float64(pulled)/2
+	shown := spokes
+	phase := 0
+	if !v.refreshing {
+		shown = int(min(float64(pulled)/float64(c.Behavior.RefreshThreshold()), 1) * spokes)
+	} else {
+		phase = int(time.Now().UnixMilli()/80) % spokes
+	}
+	for i := range shown {
+		angle := 2 * math.Pi * float64(i) / spokes
+		sin, cos := math.Sincos(angle)
+		at := matrix{a: cos, b: sin, c: -sin, d: cos, e: cx, f: cy}.then(world)
+		p.setTransform(at)
+		alpha := float32(1)
+		if v.refreshing {
+			alpha = 0.25 + 0.75*float32((i-phase+spokes)%spokes)/spokes
+		}
+		p.fillRounded(rectF{-1.25, -10, 1.25, -5}, 1.25, driver.RGBA(0x737373, alpha))
+	}
+	p.setTransform(world)
+}

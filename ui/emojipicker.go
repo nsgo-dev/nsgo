@@ -1,0 +1,408 @@
+package ui
+
+import (
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/base/locales"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+)
+
+const (
+	emojiPickerWidth  core.Points = 320
+	emojiPickerHeight core.Points = 360
+	emojiCellSize     core.Points = 34
+	emojiCategorySize core.Points = 28
+	emojiSwatchSize   core.Points = 16
+)
+
+// EmojiPicker is a styled emoji picker: a search field matching every Unicode
+// emoji in the app's languages, a category icon bar, a virtualized emoji grid,
+// a highlighted emoji preview and a skin tone selector, 320 × 360 pt by
+// default. Behavior, search and accessibility come from base.EmojiPicker, and
+// all default words come from base/locales.
+type EmojiPicker struct {
+	Query           func() *string
+	DefaultQuery    string
+	OnQueryChange   func(query string)
+	NoSearch        bool
+	Placeholder     string
+	PlaceholderFunc func() string
+	SearchLabel     string
+	SearchLabelFunc func() string
+	AutoFocus       bool
+	InputSource     string
+	KeepInputSource bool
+
+	Category         func() base.EmojiCategory
+	DefaultCategory  base.EmojiCategory
+	OnCategoryChange func(base.EmojiCategory)
+	Categories       []base.EmojiCategory
+	NoCategories     bool
+
+	SkinTone         func() base.EmojiSkinTone
+	DefaultSkinTone  base.EmojiSkinTone
+	OnSkinToneChange func(base.EmojiSkinTone)
+	NoSkinTone       bool
+	// NoPreview hides the highlighted emoji preview in the footer.
+	NoPreview bool
+
+	// Recent supplies recently used emoji strings (e.g. "🔥", "👍").
+	Recent func() []string
+
+	// Languages overrides the app's languages searched for emoji names and
+	// keywords.
+	Languages     []string
+	LanguagesFunc func() []string
+
+	// Columns is how many emoji sit in each row; 8 when <= 0.
+	Columns int
+
+	Disabled          func() bool
+	Invalid           func() bool
+	OnSelect          func(base.Emoji)
+	OnHighlightChange func(*base.Emoji)
+	OnCancel          func()
+	Ref               *base.EmojiPickerRef
+
+	Label     string
+	LabelFunc func() string
+	TestID    string
+	Style     core.Style
+	StyleFunc func() core.Style
+	OnLayout  func(core.Bounds)
+	Tooltip   core.Node
+}
+
+// Render implements core.Node.
+func (p EmojiPicker) Render(cx *core.Scope) core.Node {
+	ref := p.Ref
+	if ref == nil {
+		ref = new(base.EmojiPickerRef)
+	}
+	searchFocused := core.NewSignal(cx, false)
+
+	clearBtn := core.Show{
+		When: func() bool { return ref.Query() != "" && !isDisabled(p.Disabled) },
+		Then: func(cx *core.Scope) core.Node {
+			return base.Button{
+				LabelFunc: func() string { return locales.ListClear(cx) },
+				Style: core.Style{
+					Width:          core.Pt(20),
+					Height:         core.Pt(20),
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+					CornerRadius:   RadiusControl - 2,
+					FlexShrink:     core.NoShrink,
+					Hover:          &core.Style{Background: core.ColorSurfaceHover},
+					Active:         &core.Style{Background: core.ColorSurfacePressed},
+					FocusVisible:   FocusRing(-1),
+				},
+				OnPress:  func(core.PressEvent) { ref.SetQuery("") },
+				Children: []core.Node{core.Icon{SVGFunc: lucide.X, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13), Color: core.ColorTextMuted}}},
+			}
+		},
+	}
+
+	b := base.EmojiPicker{
+		Query:             p.Query,
+		DefaultQuery:      p.DefaultQuery,
+		OnQueryChange:     p.OnQueryChange,
+		NoSearch:          p.NoSearch,
+		Placeholder:       p.Placeholder,
+		PlaceholderFunc:   p.PlaceholderFunc,
+		SearchLabel:       p.SearchLabel,
+		SearchLabelFunc:   p.SearchLabelFunc,
+		AutoFocus:         p.AutoFocus,
+		InputSource:       p.InputSource,
+		KeepInputSource:   p.KeepInputSource,
+		Category:          p.Category,
+		DefaultCategory:   p.DefaultCategory,
+		OnCategoryChange:  p.OnCategoryChange,
+		Categories:        p.Categories,
+		NoCategories:      p.NoCategories,
+		SkinTone:          p.SkinTone,
+		DefaultSkinTone:   p.DefaultSkinTone,
+		OnSkinToneChange:  p.OnSkinToneChange,
+		NoSkinTone:        p.NoSkinTone,
+		Recent:            p.Recent,
+		Languages:         p.Languages,
+		LanguagesFunc:     p.LanguagesFunc,
+		Columns:           p.Columns,
+		Disabled:          p.Disabled,
+		Invalid:           p.Invalid,
+		OnSelect:          p.OnSelect,
+		OnHighlightChange: p.OnHighlightChange,
+		OnCancel:          p.OnCancel,
+		Ref:               ref,
+		Label:             p.Label,
+		LabelFunc:         p.LabelFunc,
+		TestID:            p.TestID,
+		OnLayout:          p.OnLayout,
+		Tooltip:           p.Tooltip,
+
+		Style: core.Style{
+			Width:        core.Pt(emojiPickerWidth),
+			Height:       core.Pt(emojiPickerHeight),
+			MaxWidth:     core.Pct(100),
+			CornerRadius: RadiusCard,
+			BorderWidth:  1,
+			Background:   core.ColorSurface,
+			BorderColor:  core.ColorBorder,
+			FocusVisible: FocusRing(1),
+			AriaInvalid:  invalidRim(),
+			Overflow:     core.Hidden,
+			Disabled:     Dimmed(),
+		}.Merge(p.Style),
+		StyleFunc: p.StyleFunc,
+
+		SearchBarStyle: core.Style{
+			Direction:    core.Row,
+			AlignItems:   core.AlignCenter,
+			Gap:          6,
+			Height:       core.Pt(ButtonHeight + 4),
+			Margin:       core.Edges{Top: 8, Right: 8, Bottom: 4, Left: 8},
+			Padding:      core.Symmetric(0, 8),
+			CornerRadius: RadiusControl,
+			BorderWidth:  1,
+			FlexShrink:   core.NoShrink,
+			Transition:   quick,
+			Background:   ColorField,
+			BorderColor:  ColorFieldBorder,
+			FocusWithin:  &core.Style{BorderColor: core.ColorAccent},
+		},
+		SearchBarStyleFunc: func() core.Style {
+			if searchFocused.Get() {
+				return core.Style{}
+			}
+			return core.Style{Hover: &core.Style{BorderColor: Mix(ColorFieldBorder, core.ColorText, 0.25)}}
+		},
+		SearchPrefix: core.Icon{SVGFunc: lucide.Search, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorTextMuted}},
+		SearchSuffix: clearBtn,
+		SearchField: func(in core.Input) core.Node {
+			onFocus, onBlur := in.OnFocus, in.OnBlur
+			in.OnFocus = func() {
+				searchFocused.Set(true)
+				if onFocus != nil {
+					onFocus()
+				}
+			}
+			in.OnBlur = func() {
+				searchFocused.Set(false)
+				if onBlur != nil {
+					onBlur()
+				}
+			}
+			in.Style = TypeBody.Merge(core.Style{
+				FlexGrow:         1,
+				FlexShrink:       core.Shrink(1),
+				MinWidth:         core.Pt(0),
+				Padding:          core.All(0),
+				BorderWidth:      0,
+				Background:       core.Transparent,
+				Color:            core.ColorText,
+				PlaceholderColor: ColorFaint,
+				CaretColor:       core.ColorAccent,
+				SelectionColor:   core.ColorSelection,
+			})
+			return in
+		},
+
+		CategoriesStyle: core.Style{
+			Padding:      core.Symmetric(4, 8),
+			Borders:      core.Edges{Bottom: 1},
+			BorderColors: core.EdgeColors{Bottom: ColorLine},
+			FlexShrink:   core.NoShrink,
+		},
+		CategoryStyle: core.Style{
+			FlexGrow:       1,
+			Height:         core.Pt(emojiCategorySize),
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+			CornerRadius:   RadiusControl - 2,
+			Color:          core.ColorTextMuted,
+			Hover:          &core.Style{Background: core.ColorSurfaceHover, Color: core.ColorText},
+			Active:         &core.Style{Background: core.ColorSurfacePressed},
+			Selected:       &core.Style{Background: core.ColorAccent.Faded(0.14), Color: core.ColorAccent},
+			FocusVisible:   FocusRing(-1),
+		},
+		RenderCategory: func(cat base.EmojiCategory, _ string) core.Node {
+			return core.Icon{SVG: emojiCategoryIcon(cat)(), Style: core.Style{Width: core.Pt(15), Height: core.Pt(15)}}
+		},
+
+		ListStyle: core.Style{
+			Padding: core.Edges{Top: 4, Right: 8, Bottom: 8, Left: 8},
+		},
+		SectionStyle: TypeCaption.Merge(core.Style{
+			Padding:    core.Edges{Top: 8, Right: 4, Bottom: 4, Left: 4},
+			FontWeight: Medium,
+			Color:      core.ColorTextMuted,
+		}),
+		RowStyle: core.Style{
+			Gap:    2,
+			Margin: core.Edges{Bottom: 2},
+		},
+		ItemStyle: core.Style{
+			Height:         core.Pt(emojiCellSize),
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+			CornerRadius:   RadiusControl - 2,
+			FontSize:       20,
+			TextAlign:      core.TextAlignCenter,
+			Selected:       &core.Style{Background: Alpha(core.ColorAccent, 0.14)},
+		},
+
+		Empty: core.View{
+			Style: core.Style{
+				FlexGrow:       1,
+				MinHeight:      core.Pt(0),
+				Padding:        core.All(16),
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+			},
+			Children: []core.Node{
+				core.Text{
+					LiveRegion:  core.LiveRegionPolite,
+					ContentFunc: func() string { return locales.EmojiNoMatches(cx) },
+					Style:       TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter, Color: core.ColorTextMuted}),
+				},
+			},
+		},
+
+		FooterBarStyle: core.Style{
+			Direction:    core.Row,
+			AlignItems:   core.AlignCenter,
+			Gap:          8,
+			Padding:      core.Symmetric(6, 10),
+			Borders:      core.Edges{Top: 1},
+			BorderColors: core.EdgeColors{Top: ColorLine},
+			FlexShrink:   core.NoShrink,
+		},
+		PreviewStyle: core.Style{
+			Direction:  core.Row,
+			AlignItems: core.AlignCenter,
+			FlexGrow:   1,
+			FlexShrink: core.Shrink(1),
+			MinWidth:   core.Pt(0),
+		},
+		SkinToneBarStyle: core.Style{
+			Direction:  core.Row,
+			AlignItems: core.AlignCenter,
+			Gap:        4,
+			FlexShrink: core.NoShrink,
+		},
+		SkinToneStyle: core.Style{
+			Width:          core.Pt(emojiSwatchSize + 4),
+			Height:         core.Pt(emojiSwatchSize + 4),
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+			CornerRadius:   (emojiSwatchSize + 4) / 2,
+			BorderWidth:    1.5,
+			BorderColor:    core.Transparent,
+			Hover:          &core.Style{Background: core.ColorSurfaceHover},
+			Selected:       &core.Style{BorderColor: core.ColorAccent},
+			FocusVisible:   FocusRing(1),
+		},
+		RenderSkinTone: func(tone base.EmojiSkinTone, _ string) core.Node {
+			return core.View{
+				Style: core.Style{
+					Width:        core.Pt(emojiSwatchSize - 4),
+					Height:       core.Pt(emojiSwatchSize - 4),
+					CornerRadius: (emojiSwatchSize - 4) / 2,
+					Background:   emojiSkinToneColor(tone),
+				},
+			}
+		},
+	}
+
+	if !p.NoPreview {
+		highlighted := core.NewSignal[*base.Emoji](cx, nil)
+		onHighlight := p.OnHighlightChange
+		b.OnHighlightChange = func(e *base.Emoji) {
+			highlighted.Set(e)
+			if onHighlight != nil {
+				onHighlight(e)
+			}
+		}
+		b.Preview = core.View{
+			Style: core.Style{
+				Direction:  core.Row,
+				AlignItems: core.AlignCenter,
+				Gap:        6,
+				Height:     core.Pt(22),
+				FlexGrow:   1,
+				FlexShrink: core.Shrink(1),
+				MinWidth:   core.Pt(0),
+			},
+			Children: []core.Node{
+				core.Text{
+					MaxLines: 1,
+					ContentFunc: func() string {
+						if e := highlighted.Get(); e != nil {
+							return e.Emoji
+						}
+						return ""
+					},
+					Style: core.Style{FontSize: 18, FlexShrink: core.NoShrink},
+				},
+				core.Text{
+					MaxLines: 1,
+					ContentFunc: func() string {
+						if e := highlighted.Get(); e != nil {
+							return e.Name
+						}
+						return ""
+					},
+					Style: TypeCaption.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: core.ColorTextMuted}),
+				},
+			},
+		}
+	}
+
+	return b
+}
+
+func isDisabled(fn func() bool) bool { return fn != nil && fn() }
+
+func emojiCategoryIcon(cat base.EmojiCategory) func() *core.SVG {
+	switch cat {
+	case base.EmojiRecent:
+		return lucide.Clock
+	case base.EmojiSmileys:
+		return lucide.FaceSlightlySmiling
+	case base.EmojiPeople:
+		return lucide.Hand
+	case base.EmojiAnimals:
+		return lucide.PawPrint
+	case base.EmojiFood:
+		return lucide.Utensils
+	case base.EmojiTravel:
+		return lucide.Plane
+	case base.EmojiActivities:
+		return lucide.Trophy
+	case base.EmojiObjects:
+		return lucide.Lightbulb
+	case base.EmojiSymbols:
+		return lucide.Heart
+	case base.EmojiFlags:
+		return lucide.Flag
+	default:
+		return lucide.FaceSlightlySmiling
+	}
+}
+
+func emojiSkinToneColor(tone base.EmojiSkinTone) core.Color {
+	switch tone {
+	case base.SkinToneLight:
+		return core.RGB(0xfadcbc)
+	case base.SkinToneMediumLight:
+		return core.RGB(0xe0bb95)
+	case base.SkinToneMedium:
+		return core.RGB(0xbf8f68)
+	case base.SkinToneMediumDark:
+		return core.RGB(0x9b643d)
+	case base.SkinToneDark:
+		return core.RGB(0x594539)
+	default:
+		return core.RGB(0xf7d046)
+	}
+}

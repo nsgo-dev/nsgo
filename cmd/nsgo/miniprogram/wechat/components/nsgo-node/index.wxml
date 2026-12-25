@@ -1,0 +1,236 @@
+<!-- A view's element by its kind, at its frame (node.f), with its style
+     (node.s), what animates over it (node.a) and its frame's transition
+     (node.tr). Handlers are bound only where the view takes the event:
+     a tap reaches the innermost view that takes taps (catchtap), presses
+     going down and up the innermost that follows them (mut-bind), and
+     touches every view that follows them, the nearest that captures them
+     keeping its scroll views from scrolling. -->
+<wxs module="m" src="./index.wxs" />
+<scroll-view
+  wx:if="{{node.k === 'scroll'}}"
+  id="n"
+  class="n"
+  style="{{m.box(node)}}"
+  aria-role="{{node.ax ? node.ax.r : ''}}"
+  aria-label="{{node.ax ? node.ax.l : ''}}"
+  aria-description="{{node.ax ? node.ax.h : ''}}"
+  aria-disabled="{{node.ax && node.ax.d ? 'true' : ''}}"
+  aria-invalid="{{node.ax && node.ax.inv ? 'true' : ''}}"
+  aria-hidden="{{node.ax && node.ax.hd ? 'true' : ''}}"
+  scroll-x="{{node.sc ? node.sc.h && !node.sc.off : false}}"
+  scroll-y="{{node.sc ? !node.sc.h && !node.sc.off : true}}"
+  scroll-top="{{node.so ? node.so[1] : ''}}"
+  scroll-left="{{node.so ? node.so[0] : ''}}"
+  scroll-with-animation="{{node.so ? node.so[2] : false}}"
+  enhanced="{{true}}"
+  show-scrollbar="{{node.sc ? !node.sc.hide : true}}"
+  bounces="{{node.sc ? node.sc.bounce : true}}"
+  paging-enabled="{{node.sc ? node.sc.paging : false}}"
+  refresher-enabled="{{node.sc ? node.sc.rf : false}}"
+  refresher-triggered="{{node.sc ? node.sc.rt : false}}"
+  bindrefresherrefresh="onRefresh"
+  bindscroll="onScroll"
+  binddragstart="onDragStart"
+  binddragend="onDragEnd"
+  bindtouchstart="{{node.tf ? 'onTouch' : ''}}"
+  bindtouchmove="{{node.tf && !node.tc ? 'onTouch' : ''}}"
+  catchtouchmove="{{node.tc ? 'onTouch' : ''}}"
+  bindtouchend="{{node.tf ? 'onTouch' : ''}}"
+  bindtouchcancel="{{node.tf ? 'onTouch' : ''}}"
+>
+  <view class="content" style="width:{{node.cs ? node.cs[0] : node.f[2]}}px;height:{{node.cs ? node.cs[1] : node.f[3]}}px">
+    <nsgo-node wx:for="{{node.c}}" wx:key="id" node="{{item}}" />
+  </view>
+</scroll-view>
+<view
+  wx:elif="{{node.k === 'input'}}"
+  id="n"
+  class="n"
+  style="{{m.box(node)}}"
+  bindtouchstart="{{node.tf ? 'onTouch' : ''}}"
+  bindtouchmove="{{node.tf && !node.tc ? 'onTouch' : ''}}"
+  catchtouchmove="{{node.tc ? 'onTouch' : ''}}"
+  bindtouchend="{{node.tf ? 'onTouch' : ''}}"
+  bindtouchcancel="{{node.tf ? 'onTouch' : ''}}"
+  aria-hidden="{{node.ax && node.ax.hd ? 'true' : ''}}"
+>
+  <block wx:if="{{node.fd}}">
+    <textarea
+      wx:if="{{node.fd.ml}}"
+      class="field"
+      lang="{{node.fd.lang || ''}}"
+      style="{{m.field(node)}}"
+      value="{{node.v}}"
+      placeholder="{{node.fd.ph}}"
+      placeholder-style="{{node.fd.phs}}"
+      maxlength="{{node.fd.max}}"
+      disabled="{{node.fd.off || node.fd.ro || (node.ax && node.ax.d)}}"
+      focus="{{node.fo}}"
+      aria-role="{{node.ax ? node.ax.r : ''}}"
+      aria-label="{{node.ax ? node.ax.l : ''}}"
+      aria-description="{{node.ax ? node.ax.h : ''}}"
+      aria-disabled="{{node.ax && node.ax.d ? 'true' : ''}}"
+      aria-invalid="{{node.ax && node.ax.inv ? 'true' : ''}}"
+      aria-hidden="{{node.ax && node.ax.hd ? 'true' : ''}}"
+      aria-expanded="{{node.ax ? node.ax.ex : ''}}"
+      aria-busy="{{node.ax && node.ax.bs ? 'true' : ''}}"
+      selection-start="{{node.sel ? node.sel[0] : -1}}"
+      selection-end="{{node.sel ? node.sel[1] : -1}}"
+      confirm-type="{{node.fd.nl ? 'return' : node.fd.confirm}}"
+      confirm-hold="{{node.fd.hold}}"
+      show-confirm-bar="{{false}}"
+      disable-default-padding="{{true}}"
+      adjust-position="{{false}}"
+      bindinput="onInput"
+      bindconfirm="onConfirm"
+      bindfocus="onFocus"
+      bindblur="onBlur"
+      bindkeyboardheightchange="onKeyboard"
+    />
+    <input
+      wx:else
+      class="field"
+      lang="{{node.fd.lang || ''}}"
+      style="{{m.field(node)}}"
+      value="{{node.v}}"
+      type="{{node.fd.type}}"
+      password="{{node.fd.pw}}"
+      placeholder="{{node.fd.ph}}"
+      placeholder-style="{{node.fd.phs}}"
+      maxlength="{{node.fd.max}}"
+      disabled="{{node.fd.off || (node.ax && node.ax.d)}}"
+      focus="{{node.fo}}"
+      aria-role="{{node.ax ? node.ax.r : ''}}"
+      aria-label="{{node.ax ? node.ax.l : ''}}"
+      aria-description="{{node.ax ? node.ax.h : ''}}"
+      aria-disabled="{{node.ax && node.ax.d ? 'true' : ''}}"
+      aria-invalid="{{node.ax && node.ax.inv ? 'true' : ''}}"
+      aria-hidden="{{node.ax && node.ax.hd ? 'true' : ''}}"
+      aria-expanded="{{node.ax ? node.ax.ex : ''}}"
+      aria-busy="{{node.ax && node.ax.bs ? 'true' : ''}}"
+      selection-start="{{node.sel ? node.sel[0] : -1}}"
+      selection-end="{{node.sel ? node.sel[1] : -1}}"
+      confirm-type="{{node.fd.confirm}}"
+      confirm-hold="{{node.fd.hold}}"
+      adjust-position="{{false}}"
+      bindinput="onInput"
+      bindconfirm="onConfirm"
+      bindfocus="onFocus"
+      bindblur="onBlur"
+      bindkeyboardheightchange="onKeyboard"
+    />
+  </block>
+  <nsgo-node wx:for="{{node.c}}" wx:key="id" node="{{item}}" />
+</view>
+<view
+  wx:else
+  id="n"
+  class="n"
+  style="{{m.box(node)}}"
+  aria-role="{{node.ax ? node.ax.r : ''}}"
+  aria-label="{{node.ax ? node.ax.l : ''}}"
+  aria-description="{{node.ax ? node.ax.h : ''}}"
+  aria-disabled="{{node.ax && node.ax.d ? 'true' : ''}}"
+  aria-invalid="{{node.ax && node.ax.inv ? 'true' : ''}}"
+  aria-hidden="{{node.ax && node.ax.hd ? 'true' : ''}}"
+  aria-checked="{{node.ax ? node.ax.ck : ''}}"
+  aria-selected="{{node.ax ? node.ax.sl : ''}}"
+  aria-pressed="{{node.ax && node.ax.pr ? 'true' : ''}}"
+  aria-expanded="{{node.ax ? node.ax.ex : ''}}"
+  aria-busy="{{node.ax && node.ax.bs ? 'true' : ''}}"
+  aria-level="{{node.ax ? node.ax.lv : ''}}"
+  aria-live="{{node.ax ? node.ax.lr : ''}}"
+  aria-orientation="{{node.ax ? node.ax.or : ''}}"
+  catchtap="{{node.p ? 'onTap' : ''}}"
+  catchlongpress="{{node.lp ? 'onLongPress' : ''}}"
+  mut-bind:touchstart="{{node.io ? 'onPressIn' : ''}}"
+  mut-bind:touchend="{{node.io ? 'onPressOut' : ''}}"
+  mut-bind:touchcancel="{{node.io ? 'onPressOut' : ''}}"
+  bindtouchstart="{{node.tf ? 'onTouch' : ''}}"
+  bindtouchmove="{{node.tf && !node.tc ? 'onTouch' : ''}}"
+  catchtouchmove="{{node.tc ? 'onTouch' : ''}}"
+  bindtouchend="{{node.tf ? 'onTouch' : ''}}"
+  bindtouchcancel="{{node.tf ? 'onTouch' : ''}}"
+>
+  <view wx:if="{{node.px}}" class="fill pixel-clip">
+    <canvas id="pixels" class="pixel-canvas" type="2d" style="{{node.px}}" />
+  </view>
+  <image
+    wx:if="{{node.k === 'image' && node.im}}"
+    class="{{node.im.t ? 'fill tint-source' : 'fill'}}"
+    style="{{node.im.s}}"
+    src="{{node.im.src}}"
+    mode="{{node.im.mode}}"
+    bindload="onLoad"
+    binderror="onError"
+  />
+  <view
+    wx:if="{{node.k === 'image' && node.im && node.im.t}}"
+    class="fill tint-mask"
+    style="{{node.im.t}}"
+  />
+  <video
+    wx:if="{{node.k === 'video' && node.vd}}"
+    id="nsgo-vd-{{node.id}}"
+    class="fill"
+    src="{{node.vd.src}}"
+    autoplay="{{node.vd.ap}}"
+    loop="{{node.vd.loop}}"
+    muted="{{node.vd.muted}}"
+    controls="{{node.vd.ctrl}}"
+    object-fit="{{node.vd.fit}}"
+    show-center-play-btn="{{node.vd.ctrl}}"
+    show-play-btn="{{node.vd.ctrl}}"
+    show-progress="{{node.vd.ctrl}}"
+    show-fullscreen-btn="{{node.vd.ctrl}}"
+    enable-progress-gesture="{{node.vd.ctrl}}"
+    bindloadedmetadata="onVideoMeta"
+    bindplay="onVideoPlay"
+    bindpause="onVideoPause"
+    bindended="onVideoEnd"
+    bindtimeupdate="onVideoTime"
+    bindwaiting="onVideoWait"
+    binderror="onVideoError"
+  />
+  <image wx:if="{{node.cv}}" class="fill" src="{{node.cv}}" mode="scaleToFill" data-src="{{node.cv}}" bindload="onCanvasLoad" />
+  <view wx:if="{{node.cn}}" class="fill pixel-clip">
+    <canvas id="drawing" class="fill" type="2d" />
+  </view>
+  <view wx:for="{{node.t ? node.t.b : []}}" wx:for-item="b" class="span-background" style="{{m.background(node.t, b)}}" />
+  <view wx:for="{{node.hl ? node.hl.r : []}}" wx:for-item="h" class="sel-rect" style="{{m.selRect(node.hl, h)}}" />
+  <text
+    wx:for="{{node.t ? node.t.r : []}}"
+    wx:for-item="r"
+    class="line"
+    lang="{{node.t.l ? node.t.l[r[4]] : ''}}"
+    style="{{m.run(node.t, r)}}"
+    aria-hidden="{{node.ax && (node.ax.l || node.ax.hd) ? 'true' : ''}}"
+  >{{r[0]}}</text>
+  <nsgo-node wx:for="{{node.c}}" wx:key="id" node="{{item}}" />
+  <block wx:if="{{node.sh}}">
+    <view
+      class="sel-handle sel-start"
+      data-h="0"
+      style="{{m.selHandle(node.sh.s)}}"
+      catchtouchstart="onSelHandle"
+      catchtouchmove="onSelHandle"
+      catchtouchend="onSelHandle"
+      catchtouchcancel="onSelHandle"
+    >
+      <view class="sel-knob sel-knob-top" style="{{m.selKnob(node.sh)}}" />
+      <view class="sel-bar" style="{{m.selBar(node.sh, node.sh.s)}}" />
+    </view>
+    <view
+      class="sel-handle sel-end"
+      data-h="1"
+      style="{{m.selHandle(node.sh.e)}}"
+      catchtouchstart="onSelHandle"
+      catchtouchmove="onSelHandle"
+      catchtouchend="onSelHandle"
+      catchtouchcancel="onSelHandle"
+    >
+      <view class="sel-bar" style="{{m.selBar(node.sh, node.sh.e)}}" />
+      <view class="sel-knob sel-knob-bottom" style="{{m.selKnob(node.sh)}}" />
+    </view>
+  </block>
+</view>

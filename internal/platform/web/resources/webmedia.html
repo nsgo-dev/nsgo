@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+<body>
+<script>
+// TestWebPagesCaptureWhatMediaAllows's page: it records half a second from
+// the microphone and from the camera and tells the parent, for each, the
+// bytes MediaRecorder wrote or the error's name.
+const record = async (what) => {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia(what);
+    const recorder = new MediaRecorder(stream), chunks = [];
+    recorder.ondataavailable = (e) => chunks.push(e.data);
+    const stopped = new Promise((done) => recorder.onstop = done);
+    recorder.start();
+    await new Promise((done) => setTimeout(done, 500));
+    recorder.stop();
+    await stopped;
+    stream.getTracks().forEach((track) => track.stop());
+    return String(new Blob(chunks).size);
+  } catch (e) {
+    return e.name;
+  }
+};
+(async () => parent.postMessage({ webmedia: (await record({ audio: true })) + "," + (await record({ video: true })) }, "*"))();
+</script>
+</body>
+</html>

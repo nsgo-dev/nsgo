@@ -1,0 +1,906 @@
+//go:build darwin
+
+package apple
+
+import (
+	"fmt"
+	"image"
+	"math"
+	"runtime"
+	"strings"
+	"structs"
+	"sync"
+	"sync/atomic"
+	"unsafe"
+
+	"github.com/ebitengine/purego"
+	"github.com/ebitengine/purego/objc"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
+	"github.com/nsgo-dev/nsgo/internal/shaderir"
+	"github.com/nsgo-dev/nsgo/internal/shaderir/msl"
+)
+
+// ShaderLayer draws a shader view with Metal: a CAMetalLayer the view's
+// layer holds below its children, drawn when the uniforms, the size or the
+// animated lanes change, never on a timer of its own. Metal loads with the
+// first shader, and each active program compiles once on a goroutine of its
+// own, as Metal takes a tenth of a second for a library; the layer draws
+// once it is ready, and the pipeline is released once no layer draws it.
+//
+// The main thread only writes the uniforms (Draw); a render goroutine of
+// the layer's own waits for a drawable, encodes and presents. Waiting for
+// a drawable blocks until the display frees one, a whole refresh when
+// frames come faster, so the main thread must never wait for it.
+type ShaderLayer struct {
+	// Layer is the CAMetalLayer.
+	Layer objc.ID
+	// Ready is called when the program compiled after Set, to draw.
+	Ready func()
+
+	shader *driver.Shader
+	pipe   *metalPipeline
+	w, h   float64 // points
+	scale  float64
+	// drawn is the pixels a point the drawable has: scale, or fewer for
+	// a RenderScale, which the layer's contents gravity stretches.
+	drawn  float64
+	lanes  []float64
+	buf    []byte
+	render *shaderRender
+	// textures are the images' Metal textures, made once each loads, and sizes their pixels. An image of pixels keeps its texture while its size stays, and the render goroutine writes each copy the core sends into it.
+	textures []objc.ID
+	sizes    [][2]float64
+	sources  []driver.ImageSource
+	// pictures are what a WGSL program reads in place of images: content,
+	// backdrop, from and to (SetPictures).
+	pictures [4]*Picture
+}
+
+// SetPictures gives a WGSL program the pictures it reads; a nil one, or
+// one not taken yet, reads as transparent.
+func (l *ShaderLayer) SetPictures(p [4]*Picture) { l.pictures = p }
+
+// Drawable reports whether the layer has a program ready to draw.
+func (l *ShaderLayer) Drawable() bool {
+	return l.shader != nil && pipelines.state(l.pipe) != 0
+}
+
+// shaderRender is what the main thread hands a layer's render goroutine:
+// the latest frame's pipeline state and uniforms, which replace a frame
+// not drawn yet.
+type shaderRender struct {
+	layer    objc.ID
+	wake     chan struct{}
+	mu       sync.Mutex
+	state    objc.ID
+	buf      []byte
+	textures []objc.ID // retained for the frame
+	fresh    bool
+	// uploads are the copies of pixels to write into textures, each retained, before the next frame.
+	uploads map[objc.ID]*image.RGBA
+}
+
+// upload has the render goroutine write px into texture t before the frame it draws next, in place of a copy not written yet.
+func (r *shaderRender) upload(t objc.ID, px *image.RGBA) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.uploads == nil {
+		r.uploads = map[objc.ID]*image.RGBA{}
+	}
+	if _, ok := r.uploads[t]; !ok {
+		t.Send(sel("retain"))
+	}
+	r.uploads[t] = px
+}
+
+// metalPipeline is a program compiled for Metal: its pipeline state, 0
+// until it is ready or when it failed, and where its uniforms' lanes lie.
+type metalPipeline = metalPipelineEntry[objc.ID, *ShaderLayer]
+
+// mtlClearColor is Metal's MTLClearColor.
+type mtlClearColor struct {
+	_          structs.HostLayout
+	R, G, B, A float64
+}
+
+const (
+	mtlPixelFormatBGRA8Unorm = 80
+	mtlPixelFormatRGBA8Unorm = 70
+	mtlLoadActionClear       = 2
+	mtlStoreActionStore      = 1
+	mtlPrimitiveTypeTriangle = 3
+	// mtlMaxBytes is the most setFragmentBytes takes; larger uniforms go
+	// in a buffer.
+	mtlMaxBytes = 4096
+)
+
+var (
+	metalMu       sync.Mutex
+	metalTried    bool
+	metalLibTried bool
+	metalLib      uintptr
+	metalCreateFn func() objc.ID
+	mtlDevice     objc.ID
+	mtlQueue      objc.ID
+	mtlDeviceGen  atomic.Uint64
+	// metalObsOnce registers process-wide Metal device-removal observers once Metal loads.
+	metalObsOnce        sync.Once
+	metalDeviceObserver objc.ID
+	metalNotifToken     objc.ID
+	// pipelines holds compiled Metal pipelines shared across active ShaderLayer
+	// views and effects, releasing each pipeline state once no view draws it.
+	pipelines metalPipelinePool[objc.ID, *ShaderLayer]
+
+	selNextDrawable             = sel("nextDrawable")
+	selColorAttachments         = sel("colorAttachments")
+	selObjectAtIndexedSubscript = sel("objectAtIndexedSubscript:")
+)
+
+const metalDeviceWasRemovedName = "MTLDeviceWasRemovedNotification"
+
+func ensureMetalFrameworkLocked() bool {
+	if metalLibTried {
+		return metalCreateFn != nil
+	}
+	metalLibTried = true
+	lib, err := loadOptional("/System/Library/Frameworks/Metal.framework/Metal")
+	if err != nil {
+		return false
+	}
+	metalLib = lib
+	var create func() objc.ID
+	purego.RegisterLibFunc(&create, lib, "MTLCreateSystemDefaultDevice")
+	metalCreateFn = create
+	return true
+}
+
+// loadMetal loads Metal and makes the device and queue every shader view
+// shares, once; it reports whether the machine has a Metal device.
+func loadMetal() bool {
+	dev, _ := retainMetalDevice()
+	if dev == 0 {
+		return false
+	}
+	dev.Send(selRelease)
+	return true
+}
+
+// retainMetalDevice returns a retained reference to the active Metal device
+// and its monotonically increasing device generation, initializing Metal if needed.
+func retainMetalDevice() (objc.ID, uint64) {
+	metalMu.Lock()
+	if !metalTried {
+		metalTried = true
+		if ensureMetalFrameworkLocked() {
+			if dev := metalCreateFn(); dev != 0 {
+				mtlDevice = dev
+				mtlQueue = dev.Send(sel("newCommandQueue"))
+				mtlDeviceGen.Add(1)
+			}
+		}
+	}
+	dev := mtlDevice
+	gen := mtlDeviceGen.Load()
+	if dev != 0 {
+		dev.Send(selRetain)
+	}
+	hasLib := metalLib != 0
+	metalMu.Unlock()
+	if hasLib {
+		installMetalDeviceObservers()
+	}
+	return dev, gen
+}
+
+// retainMetalDeviceAndQueue returns retained references to the active Metal
+// device and shared command queue along with the device generation.
+func retainMetalDeviceAndQueue() (objc.ID, objc.ID, uint64) {
+	metalMu.Lock()
+	if !metalTried {
+		metalTried = true
+		if ensureMetalFrameworkLocked() {
+			if dev := metalCreateFn(); dev != 0 {
+				mtlDevice = dev
+				mtlQueue = dev.Send(sel("newCommandQueue"))
+				mtlDeviceGen.Add(1)
+			}
+		}
+	}
+	dev, queue := mtlDevice, mtlQueue
+	gen := mtlDeviceGen.Load()
+	if dev != 0 {
+		dev.Send(selRetain)
+	}
+	if queue != 0 {
+		queue.Send(selRetain)
+	}
+	hasLib := metalLib != 0
+	metalMu.Unlock()
+	if hasLib {
+		installMetalDeviceObservers()
+	}
+	return dev, queue, gen
+}
+
+// snapshotMetalDevice returns the current device pointer and generation without initializing Metal.
+func snapshotMetalDevice() (objc.ID, uint64) {
+	metalMu.Lock()
+	dev := mtlDevice
+	gen := mtlDeviceGen.Load()
+	metalMu.Unlock()
+	return dev, gen
+}
+
+// acquireOrRecreateMetalDevice rotates the shared Metal device when the current
+// generation still matches failedGen (or when no device is active), clearing
+// device-bound caches before publishing the new generation, and returns a
+// retained reference to the new device and generation.
+func acquireOrRecreateMetalDevice(failedGen uint64) (objc.ID, uint64) {
+	var oldDev, oldQueue objc.ID
+	metalMu.Lock()
+	curGen := mtlDeviceGen.Load()
+	if mtlDevice == 0 || (failedGen != 0 && curGen == failedGen) {
+		oldDev, oldQueue = mtlDevice, mtlQueue
+		mtlDevice, mtlQueue = 0, 0
+		clearMetalLibCache()
+		resetMetalTimestampCache()
+		resetMetalBlank()
+		resetCompressedCanvasPipeline()
+		if ensureMetalFrameworkLocked() {
+			if dev := metalCreateFn(); dev != 0 {
+				mtlDevice = dev
+				mtlQueue = dev.Send(sel("newCommandQueue"))
+			}
+		}
+		curGen = mtlDeviceGen.Add(1)
+		pipelines.invalidate(curGen)
+	}
+	dev := mtlDevice
+	if dev != 0 {
+		dev.Send(selRetain)
+	}
+	hasLib := metalLib != 0
+	metalMu.Unlock()
+	if oldQueue != 0 {
+		oldQueue.Send(selRelease)
+	}
+	if oldDev != 0 {
+		oldDev.Send(selRelease)
+	}
+	if hasLib {
+		installMetalDeviceObservers()
+	}
+	return dev, curGen
+}
+
+// installMetalDeviceObservers observes Metal device removal both via macOS's
+// MTLCopyAllDevicesWithObserver (when available) and NSNotificationCenter's
+// MTLDeviceWasRemovedNotification.
+func installMetalDeviceObservers() {
+	metalObsOnce.Do(func() {
+		withPool(func() {
+			metalMu.Lock()
+			lib := metalLib
+			metalMu.Unlock()
+			if lib != 0 {
+				if _, err := purego.Dlsym(lib, "MTLCopyAllDevicesWithObserver"); err == nil {
+					var copyAll func(observer *objc.ID, handler objc.Block) objc.ID
+					purego.RegisterLibFunc(&copyAll, lib, "MTLCopyAllDevicesWithObserver")
+					handler := objcblock.New(func(_ objc.Block, dev, notifyName objc.ID) {
+						if notifyName != 0 && GoString(notifyName) == metalDeviceWasRemovedName {
+							onMetalDeviceWasRemoved(dev)
+						}
+					})
+					var obs objc.ID
+					devices := copyAll(&obs, handler)
+					metalDeviceObserver = obs
+					if devices != 0 {
+						devices.Send(selRelease)
+					}
+					handler.Release()
+				}
+			}
+			center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+			if center != 0 {
+				name := Global("/System/Library/Frameworks/Metal.framework/Metal", metalDeviceWasRemovedName)
+				if name == 0 {
+					name = NSString(metalDeviceWasRemovedName)
+				}
+				block := objcblock.New(func(_ objc.Block, note objc.ID) {
+					var removed objc.ID
+					if note != 0 {
+						removed = note.Send(sel("object"))
+					}
+					onMetalDeviceWasRemoved(removed)
+				})
+				// Use a nil queue so delivery is synchronous on the posting thread, working with or without a running main RunLoop.
+				metalNotifToken = center.Send(selAddObserver, name, objc.ID(0), objc.ID(0), block).Send(selRetain)
+				block.Release()
+			}
+		})
+	})
+}
+
+func onMetalDeviceWasRemoved(removedDev objc.ID) {
+	curDev, curGen := snapshotMetalDevice()
+	if curGen == 0 {
+		return
+	}
+	if removedDev != 0 && curDev != 0 && removedDev != curDev {
+		return
+	}
+	notifyMetalDeviceLost(curGen, driver.GPULostDeviceRemoved, metalDeviceWasRemovedName)
+}
+
+// NewShaderLayer returns a shader view's layer at scale pixels a point,
+// or nil where the machine has no Metal device: the view stays empty.
+func NewShaderLayer(scale float64) *ShaderLayer {
+	dev, _ := retainMetalDevice()
+	if dev == 0 {
+		return nil
+	}
+	defer dev.Send(selRelease)
+	layer := objc.ID(Class("CAMetalLayer")).Send(selNew)
+	layer.Send(sel("setDevice:"), dev)
+	layer.Send(sel("setPixelFormat:"), uint(mtlPixelFormatBGRA8Unorm))
+	layer.Send(sel("setFramebufferOnly:"), true)
+	layer.Send(sel("setOpaque:"), false)
+	// Shaders compute sRGB colors, as the views' styles give them.
+	layer.Send(sel("setColorspace:"), srgb)
+	layer.Send(sel("setContentsScale:"), scale)
+	r := &shaderRender{layer: layer, wake: make(chan struct{}, 1)}
+	go r.loop()
+	return &ShaderLayer{Layer: layer, scale: scale, drawn: scale, render: r}
+}
+
+// Set gives the layer what it draws, compiling its program the first time
+// an active view shows it and releasing the previous program if no view
+// draws it anymore.
+func (l *ShaderLayer) Set(sh *driver.Shader) {
+	l.shader = sh
+	if sh == nil || sh.Program == nil {
+		if l.pipe != nil {
+			if drop, ok := pipelines.release(l.pipe, l); ok {
+				drop.Send(selRelease)
+			}
+			l.pipe = nil
+		}
+		l.setImages(nil)
+		return
+	}
+	l.size()
+	l.setImages(sh.Images)
+	gen := mtlDeviceGen.Load()
+	p, startCompile, drop, hasDrop := pipelines.swap(l.pipe, sh.Program, gen, l, func(e *metalPipeline) {
+		ir := sh.Program.IR
+		e.offsets, e.size = msl.UniformLanes(ir)
+		e.types = ir.LaneTypes()
+		e.textures = ir.TextureCount
+	})
+	l.pipe = p
+	if hasDrop {
+		drop.Send(selRelease)
+	}
+	if startCompile {
+		compileMetal(p)
+	}
+}
+
+// Resize sizes the layer's drawable for w by h points at scale.
+func (l *ShaderLayer) Resize(w, h, scale float64) {
+	if w == l.w && h == l.h && scale == l.scale {
+		return
+	}
+	l.w, l.h, l.scale = w, h, scale
+	l.drawn = 0
+	l.size()
+}
+
+// size sizes the drawable at the shader's share of scale.
+func (l *ShaderLayer) size() {
+	drawn := l.shader.Ratio(l.scale)
+	if drawn == l.drawn {
+		return
+	}
+	l.drawn = drawn
+	l.Layer.Send(sel("setContentsScale:"), drawn)
+	l.Layer.Send(sel("setDrawableSize:"), CGSize{Width: math.Ceil(l.w * drawn), Height: math.Ceil(l.h * drawn)})
+}
+
+// Draw has the render goroutine draw the shader with its uniforms,
+// animated writing the lanes animated nodes drive over them. It never
+// waits.
+func (l *ShaderLayer) Draw(animated func(lanes []float64)) {
+	p := l.pipe
+	state := pipelines.state(p)
+	if l.shader == nil || p == nil || state == 0 || l.w <= 0 || l.h <= 0 || l.render == nil {
+		return
+	}
+	bridge := 3 + 2*p.textures
+	n := bridge + len(l.shader.Lanes)
+	l.lanes = append(l.lanes[:0], make([]float64, n)...)
+	copy(l.lanes[bridge:], l.shader.Lanes)
+	if animated != nil {
+		animated(l.lanes[bridge:])
+	}
+	l.lanes[0], l.lanes[1], l.lanes[2] = l.w, l.h, l.drawn
+	textures := make([]objc.ID, p.textures)
+	for i := range p.textures {
+		if slot := l.shader.PictureSlot(i); slot >= 0 {
+			if pic := l.pictures[slot]; pic != nil && pic.tex != 0 {
+				textures[i] = pic.tex
+				textures[i].Send(selRetain)
+				l.lanes[3+2*i], l.lanes[4+2*i] = float64(pic.w), float64(pic.h)
+				continue
+			}
+		} else if i < len(l.textures) && l.textures[i] != 0 {
+			textures[i] = l.textures[i]
+			textures[i].Send(selRetain)
+			l.lanes[3+2*i], l.lanes[4+2*i] = l.sizes[i][0], l.sizes[i][1]
+			continue
+		}
+		textures[i] = retainBlankTexture()
+	}
+	if cap(l.buf) < p.size {
+		l.buf = make([]byte, p.size)
+	}
+	l.buf = l.buf[:p.size]
+	clear(l.buf)
+	shaderir.PutLanes(l.buf, p.offsets, p.types, l.lanes, 1)
+
+	r := l.render
+	r.mu.Lock()
+	for _, t := range r.textures {
+		t.Send(selRelease)
+	}
+	if r.state != 0 {
+		r.state.Send(selRelease)
+	}
+	// Retain the pipeline state for the render goroutine so releasing the last
+	// view on the main thread cannot free the MTLRenderPipelineState while a
+	// frame is queued or encoding.
+	state.Send(selRetain)
+	r.state, r.buf, r.textures, r.fresh = state, append(r.buf[:0], l.buf...), textures, true
+	r.mu.Unlock()
+	select {
+	case r.wake <- struct{}{}:
+	default: // a wake is pending, and takes this frame
+	}
+}
+
+// loop draws the frames the main thread hands over, the latest each time
+// a drawable is free, until the layer is released, then lets the layer go.
+func (r *shaderRender) loop() {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	// last is the command buffer of the frame drawn last, which may still read the textures pixels are written into.
+	var last objc.ID
+	defer func() {
+		r.mu.Lock()
+		if r.state != 0 {
+			r.state.Send(selRelease)
+			r.state = 0
+		}
+		for _, t := range r.textures {
+			t.Send(selRelease)
+		}
+		r.textures = nil
+		for t := range r.uploads {
+			t.Send(selRelease)
+		}
+		r.uploads = nil
+		r.mu.Unlock()
+		if last != 0 {
+			last.Send(selRelease)
+		}
+		r.layer.Send(selRelease)
+	}()
+	var buf []byte
+	for range r.wake {
+		pool := poolPush()
+		drawable := r.layer.Send(selNextDrawable)
+		r.mu.Lock()
+		state, fresh, textures, uploads := r.state, r.fresh, r.textures, r.uploads
+		buf = append(buf[:0], r.buf...)
+		r.state, r.fresh, r.textures, r.uploads = 0, false, nil, nil
+		r.mu.Unlock()
+		if len(uploads) > 0 {
+			// The GPU reads a texture while its frame runs, so the pixels go in once the last frame finished.
+			if last != 0 {
+				last.Send(sel("waitUntilCompleted"))
+			}
+			for t, px := range uploads {
+				writePixels(t, px)
+				t.Send(selRelease)
+			}
+		}
+		if drawable != 0 && fresh && state != 0 {
+			cb := encodeShader(drawable, state, buf, textures)
+			if cb != 0 {
+				cb.Send(selRetain)
+				if last != 0 {
+					last.Send(selRelease)
+				}
+				last = cb
+			}
+		}
+		if state != 0 {
+			state.Send(selRelease)
+		}
+		for _, t := range textures {
+			t.Send(selRelease)
+		}
+		poolPop(pool)
+	}
+}
+
+// encodeShader draws state with the uniforms in buf into drawable,
+// presents it and returns the command buffer it committed.
+func encodeShader(drawable, state objc.ID, buf []byte, textures []objc.ID) objc.ID {
+	dev, queue, _ := retainMetalDeviceAndQueue()
+	if dev == 0 || queue == 0 {
+		if queue != 0 {
+			queue.Send(selRelease)
+		}
+		if dev != 0 {
+			dev.Send(selRelease)
+		}
+		return 0
+	}
+	defer dev.Send(selRelease)
+	defer queue.Send(selRelease)
+	pass := objc.ID(Class("MTLRenderPassDescriptor")).Send(sel("renderPassDescriptor"))
+	att := pass.Send(selColorAttachments).Send(selObjectAtIndexedSubscript, uint(0))
+	att.Send(sel("setTexture:"), drawable.Send(sel("texture")))
+	att.Send(sel("setLoadAction:"), uint(mtlLoadActionClear))
+	att.Send(sel("setStoreAction:"), uint(mtlStoreActionStore))
+	att.Send(sel("setClearColor:"), mtlClearColor{})
+	cb := queue.Send(sel("commandBuffer"))
+	enc := cb.Send(sel("renderCommandEncoderWithDescriptor:"), pass)
+	enc.Send(sel("setRenderPipelineState:"), state)
+	var buffer objc.ID
+	if len(buf) <= mtlMaxBytes {
+		enc.Send(sel("setFragmentBytes:length:atIndex:"), unsafe.Pointer(&buf[0]), uint(len(buf)), uint(0))
+	} else {
+		buffer = dev.Send(sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&buf[0]), uint(len(buf)), uint(0))
+		enc.Send(sel("setFragmentBuffer:offset:atIndex:"), buffer, uint(0), uint(0))
+	}
+	for i, t := range textures {
+		enc.Send(sel("setFragmentTexture:atIndex:"), t, uint(i))
+	}
+	enc.Send(sel("drawPrimitives:vertexStart:vertexCount:"), uint(mtlPrimitiveTypeTriangle), uint(0), uint(3))
+	enc.Send(sel("endEncoding"))
+	cb.Send(sel("presentDrawable:"), drawable)
+	cb.Send(sel("commit"))
+	if buffer != 0 {
+		buffer.Send(selRelease)
+	}
+	return cb
+}
+
+// Release lets the layer go, with the view holding it, once its render
+// goroutine finished the frame it draws.
+func (l *ShaderLayer) Release() {
+	if l == nil {
+		return
+	}
+	if l.pipe != nil {
+		if drop, ok := pipelines.release(l.pipe, l); ok {
+			drop.Send(selRelease)
+		}
+		l.pipe = nil
+	}
+	l.shader = nil
+	l.setImages(nil)
+	if l.render != nil {
+		close(l.render.wake)
+		l.render = nil
+	}
+	l.Layer = 0
+}
+
+// setImages loads the images the shader reads, drawing again as each
+// arrives, and lets those it no longer reads go.
+func (l *ShaderLayer) setImages(images []driver.ImageSource) {
+	if len(images) == len(l.sources) {
+		same := true
+		for i := range images {
+			same = same && images[i].Same(l.sources[i])
+		}
+		if same {
+			return
+		}
+	}
+	old, oldTextures, oldSizes := l.sources, l.textures, l.sizes
+	kept := make([]bool, len(oldTextures))
+	l.sources = images
+	l.textures, l.sizes = make([]objc.ID, len(images)), make([][2]float64, len(images))
+	for i, src := range images {
+		if src.Empty() {
+			continue
+		}
+		if i < len(oldTextures) && oldTextures[i] != 0 && old[i].Same(src) {
+			l.textures[i], l.sizes[i], kept[i] = oldTextures[i], oldSizes[i], true
+			continue
+		}
+		if px := src.Pixels; px != nil {
+			size := [2]float64{float64(px.Rect.Dx()), float64(px.Rect.Dy())}
+			if i < len(oldTextures) && oldTextures[i] != 0 && old[i].Pixels != nil && oldSizes[i] == size {
+				l.textures[i], l.sizes[i], kept[i] = oldTextures[i], size, true
+			} else if t := pixelTexture(px.Rect.Dx(), px.Rect.Dy()); t != 0 {
+				l.textures[i], l.sizes[i] = t, size
+			}
+			if l.textures[i] != 0 {
+				l.render.upload(l.textures[i], px)
+			}
+			continue
+		}
+		l.loadImage(i, src)
+	}
+	for i, t := range oldTextures {
+		if t != 0 && !kept[i] {
+			t.Send(selRelease)
+		}
+	}
+}
+
+// writePixels writes the core's copy px into texture t, which pixelTexture made at its size.
+func writePixels(t objc.ID, px *image.RGBA) {
+	w, h := px.Rect.Dx(), px.Rect.Dy()
+	t.Send(sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: uint(w), H: uint(h), D: 1}, uint(0),
+		unsafe.Pointer(&px.Pix[0]), uint(w*4))
+}
+
+// pixelTexture returns a Metal texture of premultiplied RGBA, w by h, for the core's copies of an image's pixels, or 0.
+func pixelTexture(w, h int) objc.ID {
+	dev, _ := retainMetalDevice()
+	if dev == 0 {
+		return 0
+	}
+	defer dev.Send(selRelease)
+	desc := objc.ID(Class("MTLTextureDescriptor")).Send(
+		sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatRGBA8Unorm), uint(w), uint(h), false)
+	return dev.Send(sel("newTextureWithDescriptor:"), desc)
+}
+
+// loadImage makes image i's texture once it loads.
+func (l *ShaderLayer) loadImage(i int, src driver.ImageSource) {
+	var try func()
+	try = func() {
+		if i >= len(l.sources) || !l.sources[i].Same(src) || l.textures[i] != 0 {
+			return
+		}
+		load, ok := canvasImageLoader.Get()
+		if !ok {
+			return
+		}
+		img := load(src, CanvasHost{Ratio: l.scale, Redraw: try, Owner: l})
+		if !img.ready() {
+			return
+		}
+		if img.image == 0 && img.metal != 0 {
+			img.metal.Send(sel("retain"))
+			l.textures[i], l.sizes[i] = img.metal, [2]float64{img.width, img.height}
+			if l.Ready != nil {
+				l.Ready()
+			}
+			return
+		}
+		w, h := int(cgImageGetWidth(img.image)), int(cgImageGetHeight(img.image))
+		if t := textureOf(img.image, w, h); t != 0 {
+			l.textures[i], l.sizes[i] = t, [2]float64{float64(w), float64(h)}
+			if l.Ready != nil {
+				l.Ready()
+			}
+		}
+	}
+	try()
+}
+
+var (
+	cgBitmapContextCreate  func(data uintptr, w, h, bits, row uintptr, space uintptr, info uint32) uintptr
+	cgBitmapContextGetData func(ctx uintptr) uintptr
+	bitmapsLoaded          sync.Once
+	blankMu                sync.Mutex
+	blank                  objc.ID
+)
+
+// mtlRegion is MTLRegion: an origin and a size, three each.
+type mtlRegion struct {
+	_                structs.HostLayout
+	X, Y, Z, W, H, D uint
+}
+
+func loadBitmaps() {
+	cg := load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+	purego.RegisterLibFunc(&cgBitmapContextCreate, cg, "CGBitmapContextCreate")
+	purego.RegisterLibFunc(&cgBitmapContextGetData, cg, "CGBitmapContextGetData")
+}
+
+// textureOf returns image's pixels, w by h, as a Metal texture of
+// premultiplied BGRA, top row first, or 0.
+func textureOf(image uintptr, w, h int) objc.ID {
+	if w <= 0 || h <= 0 {
+		return 0
+	}
+	bitmapsLoaded.Do(loadBitmaps)
+	const premultipliedFirst, byteOrder32Little = 2, 2 << 12
+	ctx := cgBitmapContextCreate(0, uintptr(w), uintptr(h), 8, uintptr(w*4), srgb, premultipliedFirst|byteOrder32Little)
+	if ctx == 0 {
+		return 0
+	}
+	defer Release(ctx)
+	cgContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), image)
+	dev, _ := retainMetalDevice()
+	if dev == 0 {
+		return 0
+	}
+	defer dev.Send(selRelease)
+	desc := objc.ID(Class("MTLTextureDescriptor")).Send(
+		sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(w), uint(h), false)
+	t := dev.Send(sel("newTextureWithDescriptor:"), desc)
+	if t == 0 {
+		return 0
+	}
+	t.Send(sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: uint(w), H: uint(h), D: 1}, uint(0),
+		cgBitmapContextGetData(ctx), uint(w*4))
+	return t
+}
+
+// blankTexture is a transparent 1x1 pixel texture for unloaded images.
+func blankTexture() objc.ID {
+	dev, _ := retainMetalDevice()
+	if dev == 0 {
+		return 0
+	}
+	defer dev.Send(selRelease)
+	blankMu.Lock()
+	defer blankMu.Unlock()
+	if blank == 0 {
+		desc := objc.ID(Class("MTLTextureDescriptor")).Send(
+			sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(1), uint(1), false)
+		blank = dev.Send(sel("newTextureWithDescriptor:"), desc)
+		if blank != 0 {
+			var px [4]byte
+			blank.Send(sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: 1, H: 1, D: 1}, uint(0),
+				unsafe.Pointer(&px[0]), uint(4))
+		}
+	}
+	return blank
+}
+
+// retainBlankTexture returns a retained transparent 1x1 texture for unloaded images.
+func retainBlankTexture() objc.ID {
+	dev, _ := retainMetalDevice()
+	if dev == 0 {
+		return 0
+	}
+	defer dev.Send(selRelease)
+	blankMu.Lock()
+	defer blankMu.Unlock()
+	if blank == 0 {
+		desc := objc.ID(Class("MTLTextureDescriptor")).Send(
+			sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(1), uint(1), false)
+		blank = dev.Send(sel("newTextureWithDescriptor:"), desc)
+		if blank != 0 {
+			var px [4]byte
+			blank.Send(sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: 1, H: 1, D: 1}, uint(0),
+				unsafe.Pointer(&px[0]), uint(4))
+		}
+	}
+	if blank != 0 {
+		blank.Send(selRetain)
+	}
+	return blank
+}
+
+func resetMetalBlank() {
+	blankMu.Lock()
+	old := blank
+	blank = 0
+	blankMu.Unlock()
+	if old != 0 {
+		old.Send(selRelease)
+	}
+}
+
+// metalMain is what the program's fragment function becomes the
+// fragment stage of: a triangle covering the drawable, and the position
+// in points from the pixel's; metalTextures adds the textures of a
+// program that reads images.
+const metalMain = `
+struct NsgoVertexOut {
+	float4 position [[position]];
+};
+
+vertex NsgoVertexOut nsgoVertex(uint vid [[vertex_id]]) {
+	float2 uv = float2((vid << 1) & 2, vid & 2);
+	NsgoVertexOut out;
+	out.position = float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
+	return out;
+}
+
+fragment float4 nsgoFragment(NsgoVertexOut in [[stage_in]], constant Uniforms& uniforms [[buffer(0)]]{{params}}) {
+	return nsgoShader(uniforms{{args}}, in.position, in.position.xy / uniforms.U1);
+}
+`
+
+// metalStage is metalMain for a program reading n images.
+func metalStage(n int) string {
+	var params, args strings.Builder
+	for i := range n {
+		fmt.Fprintf(&params, ", texture2d<float> T%[1]d [[texture(%[1]d)]]", i)
+		fmt.Fprintf(&args, ", T%d", i)
+	}
+	return strings.NewReplacer("{{params}}", params.String(), "{{args}}", args.String()).Replace(metalMain)
+}
+
+// compileMetal translates p's program for Metal and compiles it on a
+// goroutine, handing the pipeline state back to the main thread to draw
+// waiting layers (or releasing it immediately if all views detached first).
+func compileMetal(p *metalPipeline) {
+	src := msl.Fragment(p.program.IR, "nsgoShader") + metalStage(p.textures)
+	go withPool(func() {
+		state, compiledGen, err := metalPipelineStateWithGen(src)
+		if err != "" {
+			logging.Errorf("nsgo: shader: Metal: %s", err)
+		}
+		OnMain(func() {
+			waiting, drop, hasDrop := pipelines.complete(p, state, compiledGen)
+			if hasDrop {
+				drop.Send(selRelease)
+			}
+			for _, l := range waiting {
+				if l.Ready != nil {
+					l.Ready()
+				}
+			}
+		})
+	})
+}
+
+// metalPipelineState compiles src into a pipeline state, or returns
+// Metal's error.
+func metalPipelineState(src string) (objc.ID, string) {
+	state, _, err := metalPipelineStateWithGen(src)
+	return state, err
+}
+
+func metalPipelineStateWithGen(src string) (objc.ID, uint64, string) {
+	dev, gen := retainMetalDevice()
+	if dev == 0 {
+		return 0, 0, "no Metal device"
+	}
+	defer dev.Send(selRelease)
+	var errObj objc.ID
+	lib := dev.Send(sel("newLibraryWithSource:options:error:"), NSString(src), objc.ID(0), unsafe.Pointer(&errObj))
+	if lib == 0 {
+		return 0, gen, errorText(errObj)
+	}
+	defer lib.Send(selRelease)
+	vertex := lib.Send(sel("newFunctionWithName:"), NSString("nsgoVertex"))
+	fragment := lib.Send(sel("newFunctionWithName:"), NSString("nsgoFragment"))
+	defer vertex.Send(selRelease)
+	defer fragment.Send(selRelease)
+	desc := objc.ID(Class("MTLRenderPipelineDescriptor")).Send(selNew)
+	defer desc.Send(selRelease)
+	desc.Send(sel("setVertexFunction:"), vertex)
+	desc.Send(sel("setFragmentFunction:"), fragment)
+	desc.Send(selColorAttachments).Send(selObjectAtIndexedSubscript, uint(0)).Send(sel("setPixelFormat:"), uint(mtlPixelFormatBGRA8Unorm))
+	errObj = 0
+	state := dev.Send(sel("newRenderPipelineStateWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
+	if state == 0 {
+		return 0, gen, errorText(errObj)
+	}
+	return state, gen, ""
+}
+
+func errorText(err objc.ID) string {
+	if err == 0 {
+		return "unknown error"
+	}
+	return GoString(err.Send(sel("localizedDescription")))
+}

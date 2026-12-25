@@ -1,0 +1,211 @@
+package core
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+// ids returns the test IDs of the native children n last sent, in order.
+func (h *host) ids(n *node) []string {
+	var out []string
+	for _, c := range n.sent.children {
+		out = append(out, c.props.TestID)
+	}
+	return out
+}
+
+// has reports whether a node with testID is in the tree's table.
+func (h *host) has(testID string) bool {
+	for _, n := range h.tree.nodes {
+		if n != nil && !n.deleted && n.props.TestID == testID {
+			return true
+		}
+	}
+	return false
+}
+
+func TestElementsBuiltOneChangeAtATime(t *testing.T) {
+	var box, a, b *Element
+	var branch *Scope
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		root := NewElement(cx, nil)
+		box = NewElement(cx, View{TestID: "box"})
+		a = NewElement(cx, View{TestID: "a", Style: Style{Height: Pt(10)}})
+		branch = cx.Child()
+		branch.Run(func() { b = NewElement(cx, Text{TestID: "b", Content: "hi"}) })
+		root.Insert(box, nil)
+		box.Insert(a, nil)
+		box.Insert(b, a)
+		return root
+	})
+	h.commit()
+	if got := h.ids(h.find("box")); !slices.Equal(got, []string{"b", "a"}) {
+		t.Fatalf("children %q, want b before a", got)
+	}
+	// Moved and set again, the text keeps its view.
+	id := h.find("b").id
+	box.Insert(b, nil)
+	b.Set(Text{TestID: "b", Content: "bye"})
+	batch := h.commit()
+	if got := h.ids(h.find("box")); !slices.Equal(got, []string{"a", "b"}) {
+		t.Fatalf("children %q after the move, want a before b", got)
+	}
+	if n := h.find("b"); n.id != id || n.text.content != "bye" {
+		t.Errorf("the text is view %d with %q, want view %d with bye", n.id, n.text.content, id)
+	}
+	for _, it := range batch.Items {
+		if it.Kind == driver.ItemCreate || it.Kind == driver.ItemDelete {
+			t.Errorf("the move sent %v", it.Kind)
+		}
+	}
+	// Taken out, it stays until its owner goes.
+	box.Remove(b)
+	h.commit()
+	if got := h.ids(h.find("box")); !slices.Equal(got, []string{"a"}) {
+		t.Fatalf("children %q after the removal, want a", got)
+	}
+	if !h.has("b") {
+		t.Fatal("a removed element is gone before its owner")
+	}
+	box.Insert(b, nil)
+	h.commit()
+	branch.Dispose()
+	h.commit()
+	if h.has("b") || !slices.Equal(h.ids(h.find("box")), []string{"a"}) {
+		t.Errorf("the element outlived its owner: children %q", h.ids(h.find("box")))
+	}
+}
+
+func TestAnElementMountedByGoLeavesWithItsRegion(t *testing.T) {
+	var shown *Signal[bool]
+	var el *Element
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		shown = NewSignal(cx, true)
+		el = NewElement(cx, View{TestID: "el"})
+		return View{TestID: "box", Children: []Node{Show{When: shown.Get, Then: func(*Scope) Node { return el }}}}
+	})
+	h.commit()
+	id := h.find("el").id
+	shown.Set(false)
+	h.commit()
+	if got := h.ids(h.find("box")); len(got) != 0 || !h.has("el") {
+		t.Fatalf("hidden, the box shows %q and the element is kept: %v", got, h.has("el"))
+	}
+	shown.Set(true)
+	h.commit()
+	if n := h.find("el"); n.id != id {
+		t.Errorf("shown again, the element is not the same view")
+	}
+}
+
+func TestElementInputReadsConfigurationFunctionsOnEachSet(t *testing.T) {
+	var element *Element
+	var readonly *Signal[bool]
+	var keyboard *Signal[KeyboardType]
+	readonlyCalls, keyboardCalls := 0, 0
+	props := func() Input {
+		return Input{TestID: "element",
+			ReadonlyFunc:     func() bool { readonlyCalls++; return readonly.Get() },
+			KeyboardTypeFunc: func() KeyboardType { keyboardCalls++; return keyboard.Get() }}
+	}
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		readonly, keyboard = NewSignal(cx, true), NewSignal(cx, KeyboardNumber)
+		element = NewElement(cx, props())
+		return View{Children: []Node{element,
+			Input{TestID: "mounted",
+				ReadonlyFunc: readonly.Get, KeyboardTypeFunc: keyboard.Get},
+		}}
+	})
+	check := func(batch *driver.MountBatch, wantReadonly bool, wantKeyboard KeyboardType) {
+		t.Helper()
+		configs := map[NodeID]*driver.InputConfig{}
+		for _, item := range batch.Items {
+			if item.Kind == driver.ItemInput {
+				configs[item.ID] = item.Input()
+			}
+		}
+		for _, name := range []string{"element", "mounted"} {
+			config := configs[h.find(name).id]
+			if config == nil || config.Readonly != wantReadonly || config.KeyboardType != wantKeyboard {
+				t.Errorf("%s config = %+v, want readonly %v and keyboard %v", name, config, wantReadonly, wantKeyboard)
+			}
+		}
+	}
+	if len(h.errs) > 0 {
+		t.Fatalf("mount: %v", h.errs)
+	}
+	check(h.commit(), true, KeyboardNumber)
+	if readonlyCalls != 1 || keyboardCalls != 1 {
+		t.Fatalf("NewElement called functions %d and %d times, want once each", readonlyCalls, keyboardCalls)
+	}
+	readonly.Set(false)
+	keyboard.Set(KeyboardDefault)
+	// Element functions are snapshots, not bindings: only a later Set picks up the new values, including false and the zero keyboard.
+	if config := h.find("element").input.config; !config.Readonly || config.KeyboardType != KeyboardNumber {
+		t.Fatal("the element changed without Set")
+	}
+	element.Set(props())
+	check(h.commit(), false, KeyboardDefault)
+	if readonlyCalls != 2 || keyboardCalls != 2 {
+		t.Fatalf("Set called functions %d and %d times in total, want twice each", readonlyCalls, keyboardCalls)
+	}
+	// Removing the functions restores the static fields.
+	element.Set(Input{TestID: "element", Readonly: true, KeyboardType: KeyboardEmail})
+	h.commit()
+	if config := h.find("element").input.config; !config.Readonly || config.KeyboardType != KeyboardEmail {
+		t.Fatalf("static configuration after functions removed = %+v", config)
+	}
+}
+
+func TestInputConfigurationFunctionsKeepTheField(t *testing.T) {
+	var reveal *Signal[bool]
+	field := func(id string) Input {
+		return Input{TestID: id,
+			MaskedFunc: func() bool { return !reveal.Get() },
+			ReturnKeyTypeFunc: func() ReturnKeyType {
+				if reveal.Get() {
+					return ReturnKeyDone
+				}
+				return ReturnKeySend
+			},
+			SubmitBehaviorFunc: func() SubmitBehavior {
+				if reveal.Get() {
+					return SubmitBehaviorNewline
+				}
+				return SubmitBehaviorSubmit
+			}}
+	}
+	var element *Element
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		reveal = NewSignal(cx, false)
+		element = NewElement(cx, field("element"))
+		return View{Children: []Node{element, field("mounted")}}
+	})
+	check := func(masked bool, key ReturnKeyType, submit SubmitBehavior) {
+		t.Helper()
+		for _, name := range []string{"element", "mounted"} {
+			if c := h.find(name).input.config; c.Masked != masked || c.ReturnKey != key || c.SubmitBehavior != submit {
+				t.Errorf("%s config = %+v, want masked %v, return key %v and submit %v", name, c, masked, key, submit)
+			}
+		}
+	}
+	h.commit()
+	check(true, ReturnKeySend, SubmitBehaviorSubmit)
+	id := h.find("mounted").id
+	reveal.Set(true)
+	element.Set(field("element"))
+	batch := h.commit()
+	check(false, ReturnKeyDone, SubmitBehaviorNewline)
+	if h.find("mounted").id != id {
+		t.Error("the field was made again")
+	}
+	sent := false
+	for _, item := range batch.Items {
+		sent = sent || item.Kind == driver.ItemInput && item.ID == id
+	}
+	if !sent {
+		t.Error("the change was not sent to the platform")
+	}
+}

@@ -1,0 +1,216 @@
+// Copyright 2022 The Ebiten Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Modified by the MyGo contributors: uint and uvecN.
+
+package hlsl
+
+import (
+	"fmt"
+
+	"github.com/nsgo-dev/nsgo/internal/shaderir"
+)
+
+func opString(op shaderir.Op) string {
+	switch op {
+	case shaderir.Add:
+		return "+"
+	case shaderir.Sub:
+		return "-"
+	case shaderir.NotOp:
+		return "!"
+	case shaderir.ComplementOp:
+		return "~"
+	case shaderir.ComponentWiseMul:
+		return "*"
+	case shaderir.Div:
+		return "/"
+	case shaderir.ModOp:
+		return "%"
+	case shaderir.LeftShift:
+		return "<<"
+	case shaderir.RightShift:
+		return ">>"
+	case shaderir.LessThanOp:
+		return "<"
+	case shaderir.LessThanEqualOp:
+		return "<="
+	case shaderir.GreaterThanOp:
+		return ">"
+	case shaderir.GreaterThanEqualOp:
+		return ">="
+	case shaderir.EqualOp:
+		return "=="
+	case shaderir.NotEqualOp:
+		return "!="
+	case shaderir.And:
+		return "&"
+	case shaderir.Xor:
+		return "^"
+	case shaderir.Or:
+		return "|"
+	case shaderir.AndAnd:
+		return "&&"
+	case shaderir.OrOr:
+		return "||"
+	}
+	return fmt.Sprintf("?(unexpected operator: %d)", op)
+}
+
+func typeString(t *shaderir.Type) (string, string) {
+	switch t.Main {
+	case shaderir.Array:
+		t0, t1 := typeString(&t.Sub[0])
+		return t0 + t1, fmt.Sprintf("[%d]", t.Length)
+	case shaderir.Struct:
+		panic("hlsl: a struct is not implemented")
+	default:
+		return basicTypeString(t.Main), ""
+	}
+}
+
+func basicTypeString(t shaderir.BasicType) string {
+	switch t {
+	case shaderir.None:
+		return "?(none)"
+	case shaderir.Bool:
+		return "bool"
+	case shaderir.Int:
+		return "int"
+	case shaderir.Float:
+		return "float"
+	case shaderir.Vec2:
+		return "float2"
+	case shaderir.Vec3:
+		return "float3"
+	case shaderir.Vec4:
+		return "float4"
+	case shaderir.IVec2:
+		return "int2"
+	case shaderir.IVec3:
+		return "int3"
+	case shaderir.IVec4:
+		return "int4"
+	case shaderir.Mat2:
+		return "float2x2"
+	case shaderir.Mat3:
+		return "float3x3"
+	case shaderir.Mat4:
+		return "float4x4"
+	case shaderir.Mat2x3:
+		return "float2x3"
+	case shaderir.Mat2x4:
+		return "float2x4"
+	case shaderir.Mat3x2:
+		return "float3x2"
+	case shaderir.Mat3x4:
+		return "float3x4"
+	case shaderir.Mat4x2:
+		return "float4x2"
+	case shaderir.Mat4x3:
+		return "float4x3"
+	case shaderir.Uint:
+		return "uint"
+	case shaderir.UVec2:
+		return "uint2"
+	case shaderir.UVec3:
+		return "uint3"
+	case shaderir.UVec4:
+		return "uint4"
+	case shaderir.AtomicInt:
+		return "int"
+	case shaderir.AtomicUint:
+		return "uint"
+	case shaderir.Array:
+		return "?(array)"
+	case shaderir.Struct:
+		return "?(struct)"
+	default:
+		return fmt.Sprintf("?(unknown type: %d)", t)
+	}
+}
+
+func (c *compileContext) builtinFuncString(f shaderir.BuiltinFunc) string {
+	switch f {
+	case shaderir.Vec2F:
+		return "float2"
+	case shaderir.Vec3F:
+		return "float3"
+	case shaderir.Vec4F:
+		return "float4"
+	case shaderir.UVec2F:
+		return "uint2"
+	case shaderir.UVec3F:
+		return "uint3"
+	case shaderir.UVec4F:
+		return "uint4"
+	case shaderir.IVec2F:
+		return "int2"
+	case shaderir.IVec3F:
+		return "int3"
+	case shaderir.IVec4F:
+		return "int4"
+	case shaderir.Mat2F:
+		return "float2x2"
+	case shaderir.Mat3F:
+		return "float3x3"
+	case shaderir.Mat4F:
+		return "float4x4"
+	case shaderir.Mat2x3F:
+		return "float2x3"
+	case shaderir.Mat2x4F:
+		return "float2x4"
+	case shaderir.Mat3x2F:
+		return "float3x2"
+	case shaderir.Mat3x4F:
+		return "float3x4"
+	case shaderir.Mat4x2F:
+		return "float4x2"
+	case shaderir.Mat4x3F:
+		return "float4x3"
+	case shaderir.Inversesqrt:
+		return "rsqrt"
+	case shaderir.Fract:
+		return "frac"
+	case shaderir.Mix:
+		return "lerp"
+	case shaderir.Dfdx:
+		return "ddx"
+	case shaderir.Dfdy:
+		return "ddy"
+	case shaderir.DfdxCoarse:
+		return "ddx_coarse"
+	case shaderir.DfdyCoarse:
+		return "ddy_coarse"
+	case shaderir.DfdxFine:
+		return "ddx_fine"
+	case shaderir.DfdyFine:
+		return "ddy_fine"
+	case shaderir.FwidthCoarse, shaderir.FwidthFine:
+		// HLSL has no fine or coarse fwidth.
+		return "fwidth"
+	case shaderir.TexelAt:
+		return "?(__texelAt)"
+	case shaderir.RoundEven:
+		return "round"
+	case shaderir.FloatBitsToInt:
+		return "asint"
+	case shaderir.FloatBitsToUint:
+		return "asuint"
+	case shaderir.IntBitsToFloat, shaderir.UintBitsToFloat:
+		return "asfloat"
+	default:
+		return string(f)
+	}
+}

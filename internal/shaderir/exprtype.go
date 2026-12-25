@@ -1,0 +1,298 @@
+package shaderir
+
+import "go/constant"
+
+// TypeEnv tells the types of what expressions refer to: local variables,
+// by their index in their function, uniform variables, and the results of
+// functions.
+type TypeEnv interface {
+	LocalType(index int) Type
+	UniformType(index int) Type
+	PrivateType(index int) Type
+	FuncReturn(index int) Type
+}
+
+// BindingTypeEnv is an optional extension of TypeEnv for programs with
+// explicit @group/@binding resources.
+type BindingTypeEnv interface {
+	BindingType(index int) Type
+}
+
+// WorkgroupTypeEnv is an optional extension of TypeEnv for programs with
+// module-scope var<workgroup> variables.
+type WorkgroupTypeEnv interface {
+	WorkgroupType(index int) Type
+}
+
+// TypeOf returns the type of e, an expression the compiler checked. A
+// constant has the type of its kind, bool, float or int, or uint when it
+// is Unsigned; a call of a function with output parameters, which only
+// statements make, has none.
+func TypeOf(e *Expr, env TypeEnv) Type {
+	switch e.Type {
+	case NumberExpr:
+		switch e.Const.Kind() {
+		case constant.Bool:
+			return Type{Main: Bool}
+		case constant.Float:
+			return Type{Main: Float}
+		case constant.Int:
+			if e.Unsigned {
+				return Type{Main: Uint}
+			}
+			return Type{Main: Int}
+		}
+	case UniformVariable:
+		return env.UniformType(e.Index)
+	case BindingVariable:
+		if be, ok := env.(BindingTypeEnv); ok {
+			return be.BindingType(e.Index)
+		}
+		return Type{}
+	case BuiltinInput:
+		switch StageBuiltin(e.Index) {
+		case BuiltinPosition:
+			return Type{Main: Vec4}
+		case BuiltinVertexIndex, BuiltinInstanceIndex, BuiltinLocalInvocationIndex:
+			return Type{Main: Uint}
+		case BuiltinFrontFacing:
+			return Type{Main: Bool}
+		case BuiltinFragDepth:
+			return Type{Main: Float}
+		case BuiltinGlobalInvocationID, BuiltinLocalInvocationID, BuiltinWorkgroupID, BuiltinNumWorkgroups:
+			return Type{Main: UVec3}
+		}
+		return Type{}
+	case StructConstruct:
+		if e.StructType != nil {
+			return *e.StructType
+		}
+		return Type{}
+	case PrivateVariable:
+		return env.PrivateType(e.Index)
+	case WorkgroupVariable:
+		if we, ok := env.(WorkgroupTypeEnv); ok {
+			return we.WorkgroupType(e.Index)
+		}
+		return Type{}
+	case TextureVariable:
+		return Type{Main: Texture}
+	case LocalVariable:
+		return env.LocalType(e.Index).Deref()
+	case Unary:
+		if e.Op == NotOp {
+			return Type{Main: Bool}
+		}
+		return TypeOf(&e.Exprs[0], env)
+	case Binary:
+		return binaryType(e, env)
+	case Selection:
+		return operandType(e.Exprs[1:], env)
+	case Call:
+		return callType(e, env)
+	case FieldSelector:
+		base := TypeOf(&e.Exprs[0], env)
+		switch m := e.Exprs[1]; m.Type {
+		case SwizzlingExpr:
+			return Type{Main: VectorOf(base.Scalar(), len(m.Swizzling))}
+		case StructMember:
+			if m.Index >= 0 && m.Index < len(base.Sub) {
+				return base.Sub[m.Index]
+			}
+			return Type{}
+		}
+	case Index:
+		base := TypeOf(&e.Exprs[0], env)
+		switch {
+		case base.Main == Array:
+			if len(base.Sub) > 0 {
+				return base.Sub[0]
+			}
+			return Type{}
+		case base.IsMatrix():
+			return Type{Main: VectorOf(Float, base.MatrixRows())}
+		default:
+			return Type{Main: base.Scalar()}
+		}
+	}
+	return Type{}
+}
+
+// operandType returns the type of the first of es that is not a
+// constant, or of the first when all are: the type that the operands of
+// an operation or a built-in function share.
+func operandType(es []Expr, env TypeEnv) Type {
+	for i := range es {
+		if es[i].Type != NumberExpr {
+			return TypeOf(&es[i], env)
+		}
+	}
+	if len(es) == 0 {
+		return Type{}
+	}
+	return TypeOf(&es[0], env)
+}
+
+func binaryType(e *Expr, env TypeEnv) Type {
+	l, r := TypeOf(&e.Exprs[0], env), TypeOf(&e.Exprs[1], env)
+	switch e.Op {
+	case LessThanOp, LessThanEqualOp, GreaterThanOp, GreaterThanEqualOp, EqualOp, NotEqualOp,
+		VectorEqualOp, VectorNotEqualOp, AndAnd, OrOr:
+		return Type{Main: Bool}
+	case LeftShift, RightShift:
+		return l
+	case MatrixMul:
+		switch {
+		case l.IsMatrix() && r.IsMatrix():
+			if m := MatrixOf(r.MatrixCols(), l.MatrixRows()); m != None {
+				return Type{Main: m}
+			}
+			return l
+		case l.IsMatrix() && r.IsFloatVector():
+			return Type{Main: VectorOf(Float, l.MatrixRows())}
+		case l.IsFloatVector() && r.IsMatrix():
+			return Type{Main: VectorOf(Float, r.MatrixCols())}
+		case r.IsMatrix():
+			return r
+		}
+		return l
+	}
+	// A vector or a matrix with a scalar has the vector's or the matrix's
+	// type; a constant takes the other operand's.
+	lscalar := l.Main == Float || l.Main == Int || l.Main == Uint || l.Main == Bool
+	rscalar := r.Main == Float || r.Main == Int || r.Main == Uint || r.Main == Bool
+	switch {
+	case lscalar && !rscalar:
+		return r
+	case rscalar && !lscalar:
+		return l
+	case e.Exprs[0].Type == NumberExpr && e.Exprs[1].Type != NumberExpr:
+		return r
+	}
+	return l
+}
+
+func callType(e *Expr, env TypeEnv) Type {
+	callee, args := e.Exprs[0], e.Exprs[1:]
+	if callee.Type == FunctionExpr {
+		return env.FuncReturn(callee.Index)
+	}
+	switch callee.BuiltinFunc {
+	case BoolF, FrontFacing:
+		return Type{Main: Bool}
+	case IntF, Len, Cap:
+		return Type{Main: Int}
+	case UintF:
+		return Type{Main: Uint}
+	case FloatF, Length, Distance, Dot, Determinant:
+		return Type{Main: Float}
+	case Vec2F:
+		return Type{Main: Vec2}
+	case Vec3F, Cross:
+		return Type{Main: Vec3}
+	case Vec4F, TexelAt, TextureSampleBias, TextureSampleGrad:
+		return Type{Main: Vec4}
+	case TextureSample, TextureSampleLevel, TextureLoad:
+		if len(args) > 0 && TypeOf(&args[0], env).Main == TextureDepth2D {
+			return Type{Main: Float}
+		}
+		return Type{Main: Vec4}
+	case TextureSampleCompare, TextureSampleCompareLevel:
+		return Type{Main: Float}
+	case TextureDimensions:
+		if len(args) > 0 && TypeOf(&args[0], env).Main == Texture3D {
+			return Type{Main: UVec3}
+		}
+		return Type{Main: UVec2}
+	case ArrayLength:
+		return Type{Main: Uint}
+	case TextureStore, WorkgroupBarrier, StorageBarrier, AtomicStore,
+		RayQueryInitialize, RayQueryConfirmIntersection, RayQueryTerminate:
+		return Type{}
+	case RayQueryProceed:
+		return Type{Main: Bool}
+	case RayQueryGetCommittedIntersection, RayQueryGetCandidateIntersection:
+		return RayIntersectionType()
+	case AtomicLoad, AtomicAdd, AtomicSub, AtomicMax, AtomicMin, AtomicAnd, AtomicOr, AtomicXor, AtomicExchange:
+		if len(args) > 0 {
+			if s := TypeOf(&args[0], env).AtomicScalar(); s != None {
+				return Type{Main: s}
+			}
+		}
+		if e.Unsigned {
+			return Type{Main: Uint}
+		}
+		return Type{Main: Int}
+	case AtomicCompareExchangeWeak:
+		scalar := Int
+		if len(args) > 0 {
+			if s := TypeOf(&args[0], env).AtomicScalar(); s != None {
+				scalar = s
+			}
+		} else if e.Unsigned {
+			scalar = Uint
+		}
+		return AtomicCompareExchangeResultType(scalar)
+	case IVec2F:
+		return Type{Main: IVec2}
+	case IVec3F:
+		return Type{Main: IVec3}
+	case IVec4F:
+		return Type{Main: IVec4}
+	case UVec2F:
+		return Type{Main: UVec2}
+	case UVec3F:
+		return Type{Main: UVec3}
+	case UVec4F:
+		return Type{Main: UVec4}
+	case Mat2F:
+		return Type{Main: Mat2}
+	case Mat3F:
+		return Type{Main: Mat3}
+	case Mat4F:
+		return Type{Main: Mat4}
+	case Mat2x3F:
+		return Type{Main: Mat2x3}
+	case Mat2x4F:
+		return Type{Main: Mat2x4}
+	case Mat3x2F:
+		return Type{Main: Mat3x2}
+	case Mat3x4F:
+		return Type{Main: Mat3x4}
+	case Mat4x2F:
+		return Type{Main: Mat4x2}
+	case Mat4x3F:
+		return Type{Main: Mat4x3}
+	case Transpose:
+		if len(args) > 0 {
+			m := TypeOf(&args[0], env)
+			if m.IsMatrix() {
+				return Type{Main: MatrixOf(m.MatrixRows(), m.MatrixCols())}
+			}
+		}
+	case Step:
+		return TypeOf(&args[1], env)
+	case Smoothstep:
+		return TypeOf(&args[2], env)
+	case Min, Max:
+		// A vector comes first when vectors and scalars mix.
+		return TypeOf(&args[0], env)
+	case FloatBitsToInt, FloatBitsToUint, IntBitsToFloat, UintBitsToFloat:
+		if e.CastType != nil {
+			return *e.CastType
+		}
+		s := Float
+		switch callee.BuiltinFunc {
+		case FloatBitsToInt:
+			s = Int
+		case FloatBitsToUint:
+			s = Uint
+		}
+		n := TypeOf(&args[0], env).VectorElementCount()
+		if n < 2 {
+			return Type{Main: s}
+		}
+		return Type{Main: VectorOf(s, n)}
+	}
+	return operandType(args, env)
+}

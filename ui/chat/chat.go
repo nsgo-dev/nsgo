@@ -1,0 +1,499 @@
+package chat
+
+import (
+	"math"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/ui/chat/locales"
+)
+
+// disclosure is the user's open or closed choice for a foldable block.
+type disclosure uint8
+
+const (
+	disclosureNone disclosure = iota
+	disclosureOpen
+	disclosureClosed
+)
+
+// Status is a turn or activity's lifecycle, as the app reports it. A
+// tool finishing does not finish its turn; only Completed folds it.
+type Status uint8
+
+const (
+	Running Status = iota
+	Waiting
+	Completed
+	Failed
+	Cancelled
+)
+
+// View builds content the app owns: Markdown, attachments, confirmation
+// controls or a bounded tool output. It follows the signals it reads.
+type View func(cx *core.Scope) core.Node
+
+// Activity is one step of work inside a Step, such as reading a
+// file, running a command or thinking. ID is stable within its turn, so a
+// tool's result updates its activity however results are ordered. Action
+// is a short verb ("Read") and Detail its target.
+type Activity struct {
+	ID, Action, Detail string
+	// Icon leads the row, lucide.Wrench when empty.
+	Icon   func() *core.SVG
+	Status Status
+	// Content is the expanded detail; nil keeps the activity a single row.
+	Content View
+	// Mono presents Content as monospace output rather than prose.
+	Mono bool
+	// MaxHeight bounds the expanded detail, which then scrolls; 0 is 400.
+	MaxHeight core.Points
+}
+
+// Step is intermediate prose (Message) or a group of activities under
+// a Title the app summarizes, such as "Ran 2 commands".
+type Step struct {
+	ID         string
+	Message    View
+	Title      string
+	Activities []Activity
+}
+
+// Turn is one request and its response: the prompt, the steps and the
+// final response. A completed turn with a final response folds its steps
+// behind a centered summary row and builds nothing hidden; a running turn
+// ends with a pulsing working row. A choice the user makes survives
+// updates. The expansion lives as long as the view does, so key turns by a
+// stable ID.
+type Turn struct {
+	// Status reports where the turn is; nil defaults to Completed.
+	Status func() Status
+	// Summary labels the completed turn's fold row ("Worked for 2m") and
+	// Working the live indicator ("Working for 12s"). A nil Summary reads
+	// ui/chat's own catalog label; a nil Working shows only the dots.
+	Summary, Working func() string
+	Prompt           View
+	// Reasoning shows after the prompt and does not fold with the steps,
+	// usually a Reasoning.
+	Reasoning View
+	Steps     func() []Step
+	// Final is the response, shown once HasFinal is true: the last step
+	// is never taken for the answer.
+	Final    View
+	HasFinal func() bool
+	// Footer holds results or errors and Actions response actions such
+	// as copy, while ShowActions is true or nil. Neither folds with the
+	// steps.
+	Footer, Actions View
+	ShowActions     func() bool
+	// HoldOpen delays folding while the user reads older content, as being
+	// above the latest turn of Conversation does on its own.
+	HoldOpen func() bool
+	// User signs the prompt below it at the trailing edge and Agent the
+	// response below it, before Actions; a zero Author shows nothing.
+	User, Agent  Author
+	Conversation *ConversationState
+	TestID       string
+}
+
+// Author is who writes one side of a turn, shown as a 28-point avatar
+// beside Name: Image, else Icon on the accent's tint, else Name's
+// initials. Assistive technology reads Name alone.
+type Author struct {
+	Name  string
+	Image core.ImageSource
+	Icon  func() *core.SVG
+}
+
+// shown reports whether the author shows anything.
+func (a Author) shown() bool { return a.Name != "" || hasImage(a.Image) || a.Icon != nil }
+
+// chatAuthor is an author's row: the avatar leads it, or trails it at the
+// trailing edge for an outgoing message.
+func chatAuthor(cx *core.Scope, a Author, outgoing bool) core.Node {
+	var mark core.Node
+	if a.Icon != nil && !hasImage(a.Image) {
+		mark = core.View{Style: core.Style{Width: core.Pt(28), Height: core.Pt(28), CornerRadius: 14, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: core.ColorAccent.Faded(0.14)},
+			Children: []core.Node{core.Icon{SVGFunc: a.Icon, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: core.ColorAccent}}}}
+	} else {
+		mark = ui.Avatar{Name: a.Name, Image: a.Image, Size: 28}
+	}
+	mark = core.View{ImportantForAccessibility: core.ImportantNoHideDescendants, Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{mark}}
+	name := core.Text{Content: a.Name, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: ui.Semibold, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), Color: core.ColorText}}
+	children := []core.Node{mark, name}
+	s := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0), Height: core.Pt(28)}
+	if outgoing {
+		// It follows the bubble in the same message, which has no gap.
+		children = []core.Node{name, mark}
+		s.Margin = core.Edges{Top: 8}
+	}
+	if a.Name == "" {
+		children = []core.Node{mark}
+	}
+	return core.View{Style: s, Children: children}
+}
+
+// Render implements core.Node.
+func (t Turn) Render(cx *core.Scope) core.Node {
+	status := func() Status {
+		if t.Status == nil {
+			return Completed
+		}
+		return t.Status()
+	}
+	final := func() bool { return is(t.HasFinal) }
+	// Several things read the steps, and a turn may have many.
+	steps := core.NewMemoFunc(cx, func() []Step {
+		if t.Steps == nil {
+			return nil
+		}
+		return t.Steps()
+	}, nil).Get
+	hold := func() bool {
+		return is(t.HoldOpen) || t.Conversation != nil && !t.Conversation.AtLatest()
+	}
+	choice := core.NewSignal(cx, disclosureNone)
+	folded := false
+	open := core.NewMemo(cx, func() bool {
+		// A search unfolds the turn without a choice of the user's, which its rules take up again once it closes.
+		if t.Conversation != nil && t.Conversation.searching() {
+			return true
+		}
+		held := hold()
+		if c := choice.Get(); c != disclosureNone {
+			return c == disclosureOpen
+		}
+		if status() != Completed || !final() {
+			folded = false
+			return true
+		}
+		if !held {
+			folded = true
+		}
+		return !folded
+	})
+	foldable := func() bool { return status() == Completed && final() && len(steps()) > 0 }
+	var children []core.Node
+	if t.Prompt != nil {
+		prompt := []core.Node{Bubble{Children: []core.Node{core.Func(t.Prompt)}}}
+		if t.User.shown() {
+			prompt = append(prompt, chatAuthor(cx, t.User, true))
+		}
+		children = append(children, Message{Outgoing: true, Children: prompt})
+	}
+	if t.Reasoning != nil {
+		children = append(children, core.Func(t.Reasoning))
+	}
+	toggle := func() {
+		o := open.GetUntracked()
+		if o {
+			choice.Set(disclosureClosed)
+		} else {
+			choice.Set(disclosureOpen)
+		}
+		t.Conversation.StopFollowing()
+	}
+	children = append(children,
+		core.Show{When: foldable, Then: func(cx *core.Scope) core.Node { return chatFoldRow(cx, t.Summary, open.Get, toggle) }},
+		core.Show{When: func() bool { return open.Get() && len(steps()) > 0 }, Then: func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{MinWidth: core.Pt(0), Gap: 16},
+				Children: []core.Node{core.Each(steps, func(s Step) string { return s.ID }, func(cx *core.Scope, s func() Step, i func() int) core.Node {
+					live := func() bool { return status() == Running && i() == len(steps())-1 }
+					return chatStep(cx, s, live, t.Conversation)
+				})}}
+		}},
+		core.Show{When: func() bool { return status() == Running }, Then: func(cx *core.Scope) core.Node { return chatWorkingRow(cx, t.Working) }},
+	)
+	if t.Final != nil {
+		children = append(children, core.Show{When: final, Then: func(*core.Scope) core.Node {
+			return Message{Children: []core.Node{core.Func(t.Final)}}
+		}})
+	}
+	if t.Footer != nil {
+		children = append(children, core.Func(t.Footer))
+	}
+	if t.Agent.shown() {
+		children = append(children, chatAuthor(cx, t.Agent, false))
+	}
+	if t.Actions != nil {
+		children = append(children, core.Show{When: func() bool { return t.ShowActions == nil || t.ShowActions() }, Then: func(*core.Scope) core.Node {
+			return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 4}, Children: []core.Node{core.Func(t.Actions)}}
+		}})
+	}
+	return core.View{TestID: t.TestID, Style: core.Style{MinWidth: core.Pt(0), FlexShrink: core.NoShrink, Gap: 16}, Children: children}
+}
+
+// chatFoldRow is the divider-centered summary of a completed turn.
+func chatFoldRow(cx *core.Scope, summary func() string, open func() bool, toggle func()) core.Node {
+	divider := func() core.Node {
+		return core.View{Style: core.Style{FlexGrow: 1, Height: core.Pt(1), Background: core.ColorBorder}}
+	}
+	label := func() string {
+		if summary != nil {
+			if s := summary(); s != "" {
+				return s
+			}
+		}
+		return locales.Worked(cx)
+	}
+	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(24), Gap: 10}, Children: []core.Node{
+		divider(),
+		base.Button{Expanded: open, OnPress: func(core.PressEvent) { toggle() }, LabelFunc: label,
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(24), Padding: core.Symmetric(0, 2), Gap: 5,
+				CornerRadius: ui.RadiusControl, FocusVisible: ui.FocusRing(2)},
+			Children: []core.Node{
+				core.Text{ContentFunc: label, Style: core.Style{FontSize: 13.5, FontWeight: ui.Medium, Color: core.ColorTextMuted}},
+				core.Icon{SVGFunc: chatDisclosure(open), Style: core.Style{Width: core.Pt(11.5), Height: core.Pt(11.5), Color: core.ColorTextMuted}},
+			}},
+		divider(),
+	}}
+}
+
+// chatDisclosure is the chevron of something open or closed.
+func chatDisclosure(open func() bool) func() *core.SVG {
+	return func() *core.SVG {
+		if open() {
+			return lucide.ChevronDown()
+		}
+		return lucide.ChevronRight()
+	}
+}
+
+// chatWorkingRow shows pulsing dots and the live elapsed label.
+func chatWorkingRow(cx *core.Scope, label func() string) core.Node {
+	children := []core.Node{chatWaveDots(cx)}
+	if label != nil {
+		children = append(children, core.Text{ContentFunc: label, Style: core.Style{FontSize: 13.5, FontWeight: ui.Medium, Color: core.ColorTextMuted}})
+	}
+	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(22), Gap: 8}, Children: children}
+}
+
+// chatWaveRate is how often the dots of running work change: they last as
+// long as the work does, and a slow fade this small looks no different at
+// the display's rate.
+const chatWaveRate = 30
+
+// chatWave is count stops of a period of wave, for a keyframe loop.
+func chatWave(count int, wave func(phase float64) float64) []core.KeyframeStop {
+	values := make([]float64, count+1)
+	for i := range values {
+		values[i] = wave(float64(i) / float64(count))
+	}
+	return core.Stops(values...)
+}
+
+// chatWaveDots are three dots a wave of opacity crosses every 1.2 s.
+func chatWaveDots(cx *core.Scope) core.Node {
+	reduced := ui.ReduceMotion(cx)
+	dots := make([]core.Node, 0, 3)
+	for i := range 3 {
+		s := core.Style{Width: core.Pt(4), Height: core.Pt(4), CornerRadius: 2, Opacity: core.Alpha(0.35), Background: core.ColorTextMuted}
+		if !reduced {
+			v := core.NewAnimatedValue(cx, 0.35)
+			cx.StartAnimation(core.AtFrameRate(core.ValueKeyframes(v, core.KeyframeTiming{Duration: 1200 * time.Millisecond, Iterations: core.Forever},
+				chatWave(24, func(p float64) float64 { return 0.35 + 0.65*max(0, math.Sin((p-float64(i)*0.15)*2*math.Pi)) })...), chatWaveRate), nil)
+			s.Animated = &core.AnimatedStyle{Opacity: v}
+		}
+		dots = append(dots, core.View{Style: s})
+	}
+	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Width: core.Pt(18), Height: core.Pt(6), FlexShrink: core.NoShrink}, Children: dots}
+}
+
+// chatPulseDot is the accent's dot of a running activity, breathing once a
+// second.
+func chatPulseDot(cx *core.Scope) core.Node {
+	s := core.Style{Width: core.Pt(5), Height: core.Pt(5), CornerRadius: 2.5, FlexShrink: core.NoShrink, Background: core.ColorAccent}
+	if !ui.ReduceMotion(cx) {
+		v := core.NewAnimatedValue(cx, 1)
+		cx.StartAnimation(core.AtFrameRate(core.ValueKeyframes(v, core.KeyframeTiming{Duration: time.Second, Iterations: core.Forever},
+			chatWave(12, func(p float64) float64 { return 0.45 + 0.55*(1+math.Sin(p*2*math.Pi))/2 })...), chatWaveRate), nil)
+		s.Animated = &core.AnimatedStyle{Opacity: v}
+	}
+	return core.View{Style: s}
+}
+
+// chatStep is a step: its prose, then its activity group.
+func chatStep(cx *core.Scope, s func() Step, live func() bool, conversation *ConversationState) core.Node {
+	return core.View{Style: core.Style{MinWidth: core.Pt(0)}, Children: []core.Node{
+		core.Show{When: func() bool { return s().Message != nil }, Then: func(cx *core.Scope) core.Node { return core.Func(s().Message) }},
+		core.Show{When: func() bool { return len(s().Activities) > 0 }, Then: func(cx *core.Scope) core.Node {
+			return chatActivityGroup(cx, s, live, conversation)
+		}},
+	}}
+}
+
+// chatActivityGroup is a disclosure header over a guide-lined list of
+// rows. It is open while live until the user chooses otherwise.
+func chatActivityGroup(cx *core.Scope, s func() Step, live func() bool, conversation *ConversationState) core.Node {
+	choice := core.NewSignal(cx, disclosureNone)
+	open := func() bool {
+		if c := choice.Get(); c != disclosureNone {
+			return c == disclosureOpen
+		}
+		return live()
+	}
+	title := func() string { return s().Title }
+	return core.View{Style: core.Style{MinWidth: core.Pt(0), Gap: 4}, Children: []core.Node{
+		base.Button{Expanded: open, LabelFunc: title,
+			OnPress: func(core.PressEvent) {
+				if core.Untracked(cx, open) {
+					choice.Set(disclosureClosed)
+				} else {
+					choice.Set(disclosureOpen)
+				}
+				conversation.StopFollowing()
+			},
+			Style: core.Style{Group: "chat-group", Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(26), Gap: 6, MinWidth: core.Pt(0), FocusVisible: ui.FocusRing(2)},
+			Children: []core.Node{
+				core.Text{ContentFunc: title, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: ui.Medium, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1),
+					Color: chatSecondary, GroupStyle: &core.GroupStyle{Name: "chat-group", Hover: &core.Style{Color: core.ColorText}, Focus: &core.Style{Color: core.ColorText}}}},
+				core.Icon{SVGFunc: chatDisclosure(open), Style: core.Style{Width: core.Pt(10), Height: core.Pt(10), Color: core.ColorTextMuted}},
+			}},
+		core.Show{When: open, Then: func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{MinWidth: core.Pt(0), Margin: core.Edges{Left: 6}, Padding: core.Edges{Bottom: 2, Left: 12},
+				Borders: core.Edges{Left: 1}, BorderColors: core.EdgeColors{Left: core.ColorBorder}, Gap: 8},
+				Children: []core.Node{core.Each(func() []Activity { return s().Activities }, func(a Activity) string { return a.ID },
+					func(cx *core.Scope, a func() Activity, _ func() int) core.Node {
+						return ActivityRow{Activity: a, Conversation: conversation}
+					})}}
+		}},
+	}}
+}
+
+// ActivityRow is one activity as a compact card that can expand to its
+// bounded detail. What the detail costs and how far it is cut is the app's.
+type ActivityRow struct {
+	Activity     func() Activity
+	Conversation *ConversationState
+}
+
+// Render implements core.Node.
+func (r ActivityRow) Render(cx *core.Scope) core.Node {
+	a := r.Activity
+	expanded := core.NewSignal(cx, false)
+	detail := core.NewMemo(cx, func() bool { return a().Content != nil })
+	open := func() bool { return detail.Get() && expanded.Get() }
+	header := []core.Node{
+		core.Icon{
+			SVGFunc: func() *core.SVG {
+				if icon := a().Icon; icon != nil {
+					return icon()
+				}
+				return lucide.Wrench()
+			},
+			Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.ColorTextMuted},
+		},
+		core.Text{ContentFunc: func() string { return a().Action }, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: ui.Semibold, FlexShrink: core.NoShrink, Color: chatSecondary}},
+		core.Text{ContentFunc: func() string { return a().Detail }, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: chatSecondary}},
+		core.Show{When: func() bool { return a().Status == Failed }, Then: func(*core.Scope) core.Node {
+			return core.Icon{SVGFunc: lucide.X, Style: core.Style{Width: core.Pt(10), Height: core.Pt(10), Color: core.ColorDanger}}
+		}},
+		core.Show{When: func() bool { return a().Status == Running && !detail.Get() }, Then: func(cx *core.Scope) core.Node { return chatPulseDot(cx) }},
+		core.Show{When: detail.Get, Then: func(*core.Scope) core.Node {
+			return core.Icon{SVGFunc: chatDisclosure(open), Style: core.Style{Width: core.Pt(10), Height: core.Pt(10), Color: core.ColorTextMuted}}
+		}},
+	}
+	shape := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(28), Padding: core.Symmetric(0, 8), Gap: 8, MinWidth: core.Pt(0)}
+	return core.View{Style: core.Style{MinWidth: core.Pt(0), CornerRadius: 9, BorderWidth: 1, Overflow: core.Hidden,
+		BorderColor: chatStrongBorder, Background: ui.Mix(core.ColorBackground, core.ColorText, 0.035)}, Children: []core.Node{
+		core.Dynamic(func(cx *core.Scope) core.Node {
+			if !detail.Get() {
+				return core.View{Style: shape, Children: header}
+			}
+			return base.Button{Expanded: open, LabelFunc: func() string { return a().Action + " " + a().Detail },
+				OnPress: func(core.PressEvent) {
+					expanded.Update(func(v bool) bool { return !v })
+					r.Conversation.StopFollowing()
+				},
+				Style:    shape.Merge(core.Style{Hover: &core.Style{Background: ui.Alpha(core.ColorText, 0.03)}, Focus: &core.Style{Background: ui.Alpha(core.ColorText, 0.03)}}),
+				Children: header}
+		}),
+		core.Show{When: open, Then: func(cx *core.Scope) core.Node { return chatActivityDetail(cx, a) }},
+	}}
+}
+
+// chatActivityDetail is an open activity's bounded viewport, which follows
+// a running activity's output unless the user scrolled up.
+func chatActivityDetail(cx *core.Scope, a func() Activity) core.Node {
+	scroll := &core.Ref{}
+	body := core.Style{MinWidth: core.Pt(0), Padding: core.Symmetric(8, 12), Gap: 8, FontSize: ui.TypeBody.FontSize, Color: chatSecondary}
+	following := true
+	// The activity is read live throughout, as the header reads it:
+	// an app rebuilding its Steps under the same activity ID streams
+	// new Content, MaxHeight, and Mono into the open detail.
+	return core.Scroll{Ref: scroll, Style: core.Style{Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: chatStrongBorder}, FlexShrink: core.Shrink(1)},
+		StyleFunc: func() core.Style {
+			height := a().MaxHeight
+			if height <= 0 {
+				height = 400
+			}
+			return core.Style{MaxHeight: core.Pt(height)}
+		},
+		OnScroll: func(e core.ScrollEvent) { following = e.Offset.Y+e.Size.Height >= e.ContentSize.Height-2 },
+		Children: []core.Node{core.View{Style: body, StyleFunc: func() core.Style {
+			if a().Mono {
+				return core.Style{FontFamily: ui.Mono, FontSize: 12}
+			}
+			return core.Style{}
+		},
+			OnLayout: func(core.Bounds) {
+				if following && core.Untracked(cx, a).Status == Running {
+					scroll.ScrollToEnd(false)
+				}
+			},
+			Children: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
+				if content := a().Content; content != nil {
+					return core.Func(content)
+				}
+				return nil
+			})}}}}
+}
+
+// Semantic tones layered on the theme's colors, as Waku's transcript has them.
+var (
+	chatSecondary     = ui.Mix(core.ColorText, core.ColorTextMuted, 0.45)
+	chatStrongBorder  = ui.Mix(core.ColorBorder, core.ColorText, 0.08)
+	chatOverlay       = ui.Alpha(core.ColorText, 0.05)
+	chatOverlayStrong = ui.Alpha(core.ColorText, 0.09)
+)
+
+// Message lays out a message apart from its surface: an Outgoing one
+// at the trailing edge, an incoming one across the width.
+type Message struct {
+	Outgoing bool
+	Children []core.Node
+}
+
+// Render implements core.Node.
+func (m Message) Render(*core.Scope) core.Node {
+	s := core.Style{MinWidth: core.Pt(0), FlexShrink: core.NoShrink}
+	if m.Outgoing {
+		s.AlignItems = core.AlignEnd
+	}
+	return core.View{Style: s, Children: m.Children}
+}
+
+// Bubble is the raised surface of an outgoing message.
+type Bubble struct{ Children []core.Node }
+
+// Render implements core.Node.
+func (b Bubble) Render(_ *core.Scope) core.Node {
+	return core.View{Style: core.Style{MinWidth: core.Pt(0), MaxWidth: core.Pt(540), Padding: core.Edges{Top: 9, Right: 14, Bottom: 8, Left: 14}, Gap: 7, CornerRadius: 12,
+		Background: ui.Mix(core.ColorBackground, core.ColorText, 0.06), Color: core.ColorText},
+		Children: b.Children}
+}
+
+// is reads an optional state.
+func is(fn func() bool) bool { return fn != nil && fn() }
+
+// constant is a label that stays.
+func constant(s string) func() string { return func() string { return s } }
+
+// hasImage reports whether src shows anything.
+func hasImage(src core.ImageSource) bool { return src.URI != "" || len(src.Data) > 0 }
+
+// linearEasing runs an animation at one pace.
+var linearEasing = core.BezierEasing(core.Linear)

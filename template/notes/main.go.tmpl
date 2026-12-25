@@ -1,0 +1,132 @@
+// Command {{.Name}} is an NSGo notes app that works offline: a list of notes, a page that edits one, and notes the device keeps across restarts with no network (note.go).
+package main
+
+import (
+	"fmt"
+
+	"github.com/nsgo-dev/nsgo"
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+)
+
+func main() { nsgo.Run(Root) }
+
+// Root is a stack of pages: the list at the bottom, and the note it opens above it.
+func Root(cx *core.Scope) core.Node {
+	// Touch screens get controls sized for a finger, and small windows menus and dialogs as sheets.
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto})
+	notes := NewNotes(cx)
+	// A route is the ID of the note its page edits, and 0 the list.
+	nav := base.NewNav(cx, 0)
+	return nav.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, id int, _ func() int) base.NavPage {
+		if id == 0 {
+			return listPage(cx, notes, nav)
+		}
+		return editorPage(cx, notes, nav, id)
+	})
+}
+
+// listPage lists the notes, newest first; a press opens one.
+func listPage(cx *core.Scope, notes *Notes, nav *base.Nav[int]) base.NavPage {
+	scroll := &core.Ref{}
+	add := func() {
+		if id, ok := notes.Add(); ok {
+			nav.Push(id)
+		}
+	}
+	row := func(cx *core.Scope, note func() Note, _ func() int) core.Node {
+		id := note().ID
+		return core.View{
+			Role:    core.RoleButton,
+			OnPress: func(core.PressEvent) { nav.Push(id) },
+			TestID:  fmt.Sprint("note-", id),
+			Style:   core.Style{Gap: 2, Padding: core.Symmetric(12, 16), Borders: core.Edges{Bottom: 1}, BorderColors: core.EdgeColors{Bottom: ui.ColorLine}},
+			Children: []core.Node{
+				core.Text{ContentFunc: func() string { return note().Heading() }, Style: ui.TypeTitle.Merge(core.Style{Color: core.ColorText}), MaxLines: 1},
+				core.Text{ContentFunc: func() string { return note().Preview() }, Style: ui.TypeBody.Merge(core.Style{Color: core.ColorTextMuted}), MaxLines: 1},
+			},
+		}
+	}
+	empty := core.VStack(core.Style{Gap: 12, Padding: core.All(32), AlignItems: core.AlignCenter},
+		core.Text{Content: "No notes yet", Style: ui.TypeTitle.Merge(core.Style{Color: core.ColorTextMuted}), TestID: "empty"},
+		ui.Button{Text: "New note", Variant: ui.ButtonOutline, OnPress: add, TestID: "add-first"},
+	)
+	return ui.NavPage(cx, base.NavPage{
+		Title: "{{.Name}}",
+		Children: []core.Node{
+			// The list scrolls against the window's edges, its padding inside; the header insets its top.
+			core.Scroll{Ref: scroll, Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+				core.VStack(core.Style{PaddingEnv: core.EnvEdges{Right: core.EnvSafeArea, Bottom: core.EnvSafeArea, Left: core.EnvSafeArea}},
+					problem(cx, notes, core.Style{Padding: core.Symmetric(12, 16)}),
+					core.Show{When: func() bool { return len(notes.All()) == 0 }, Then: func(*core.Scope) core.Node { return empty }},
+					core.Each(notes.All, func(n Note) int { return n.ID }, row),
+				),
+			}},
+		},
+	}, ui.NavHeader{
+		Scroll:   scroll,
+		Trailing: []core.Node{ui.IconButton{Icon: lucide.Plus, Label: "New note", Variant: ui.IconButtonGhost, OnPress: add, TestID: "new"}},
+	})
+}
+
+// editorPage edits the note id names, saving each change as it is typed.
+func editorPage(cx *core.Scope, notes *Notes, nav *base.Nav[int], id int) base.NavPage {
+	note := func() Note {
+		n, _ := notes.Find(id)
+		return n
+	}
+	// A note left empty goes with its page, however the page is closed.
+	cx.Cleanup(func() {
+		if n, ok := notes.Find(id); ok && n.Empty() {
+			notes.Delete(id)
+		}
+	})
+	return ui.NavPage(cx, base.NavPage{
+		TitleFunc: func() string { return note().Heading() },
+		Children: []core.Node{
+			// The page keeps clear of the header, the screen's edges and the software keyboard.
+			core.VStack(core.Style{
+				FlexGrow:   1,
+				Gap:        12,
+				Padding:    core.All(16),
+				PaddingEnv: core.EnvAll(core.EnvSafeArea),
+				MarginEnv:  core.EnvEdges{Bottom: core.EnvKeyboard},
+			},
+				problem(cx, notes, core.Style{}),
+				ui.Input{
+					Value:       func() string { return note().Title },
+					OnChange:    func(title string) { notes.Edit(id, func(n *Note) { n.Title = title }) },
+					Placeholder: "Title",
+					AutoFocus:   note().Empty(),
+					TestID:      "title",
+					Style:       core.Style{Height: core.Pt(36), FontSize: 17, FontWeight: ui.Semibold},
+				},
+				ui.Input{
+					Multiline:   true,
+					Value:       func() string { return note().Body },
+					OnChange:    func(body string) { notes.Edit(id, func(n *Note) { n.Body = body }) },
+					Placeholder: "Write something",
+					TestID:      "body",
+					Style:       core.Style{FlexGrow: 1, FontSize: 15, LineHeight: 22},
+				},
+			),
+		},
+	}, ui.NavHeader{
+		OnBack:    func() { nav.Pop(1) },
+		BackLabel: "{{.Name}}",
+		Trailing: []core.Node{ui.IconButton{Icon: lucide.Trash, Label: "Delete", Variant: ui.IconButtonGhost, TestID: "delete",
+			OnPress: func() {
+				notes.Delete(id)
+				nav.Pop(1)
+			}}},
+	})
+}
+
+// problem says in red why the notes cannot be read or saved, and shows nothing while they can.
+func problem(_ *core.Scope, notes *Notes, style core.Style) core.Node {
+	return core.Show{When: func() bool { return notes.Problem() != "" }, Then: func(*core.Scope) core.Node {
+		return core.Text{ContentFunc: notes.Problem, Style: style.Merge(core.Style{Color: core.ColorDanger}), TestID: "problem"}
+	}}
+}

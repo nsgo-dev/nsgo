@@ -1,0 +1,298 @@
+edit:
+  message: "Edit"
+  description: The title of the menu of the text editing items.
+window:
+  message: "Window"
+  description: The title of the menu of the window items.
+about: "About"
+aboutApp:
+  message: "About {app}"
+  description: The macOS app menu's item, which names the app.
+hide: "Hide"
+hideApp:
+  message: "Hide {app}"
+  description: The macOS app menu's item, which names the app.
+hideOthers: "Hide Others"
+showAll: "Show All"
+quit: "Quit"
+quitApp:
+  message: "Quit {app}"
+  description: The macOS app menu's item, which names the app.
+undo: "Undo"
+redo: "Redo"
+cut: "Cut"
+copy: "Copy"
+paste: "Paste"
+delete:
+  message: "Delete"
+  description: The item of a text field's context menu that removes the selection.
+selectAll: "Select All"
+minimize: "Minimize"
+zoom: "Zoom"
+toggleFullScreen: "Toggle Full Screen"
+enterFullScreen: "Enter Full Screen"
+exitFullScreen: "Exit Full Screen"
+close: "Close"
+cancel: "Cancel"
+ok:
+  message: "OK"
+  description: The default dismissal button of an alert shown with no actions.
+scanCode: "Scan Code"
+takePhoto:
+  message: "Take Photo"
+  description: The title of the desktop camera that TakePhoto shows, and its button that takes the photo.
+guideDrag:
+  message: "Drag {app} to the list above to allow {permission}."
+  description: The macOS guide's panel under System Settings, which holds the app for the user to drag into the list of a privacy pane; app is the app's name and permission the pane's title, both shown in bold.
+  placeholders:
+    app: { type: String }
+    permission: { type: String }
+guideDragHint:
+  message: "Drag"
+  description: The hint on the card the user drags from the macOS guide's panel into System Settings.
+guidePickerAccessibility:
+  message: "Click + in System & App Protection Override. Select {app} under Recently Requested or click Choose App…"
+  description: The macOS guide's panel on macOS 27.3 and later, which explains the app picker of the Accessibility privacy pane instead of a drag; app is the app's name, shown in bold.
+  placeholders:
+    app: { type: String }
+guidePickerAppManagement:
+  message: "Turn on {app} in App Management. If it’s missing, click + to add it."
+  description: The macOS guide's panel on macOS 27.3 and later, which explains the app picker of the App Management privacy pane instead of a drag; app is the app's name, shown in bold.
+  placeholders:
+    app: { type: String }
+guidePickerBluetooth:
+  message: "Turn on {app} in Bluetooth. If it’s missing, click + to add it."
+  description: The macOS guide's panel on macOS 27.3 and later, which explains the app picker of the Bluetooth privacy pane instead of a drag; app is the app's name, shown in bold.
+  placeholders:
+    app: { type: String }
+guidePickerDeveloperTools:
+  message: "Turn on {app} in Developer Tools. If it’s missing, click + to add it."
+  description: The macOS guide's panel on macOS 27.3 and later, which explains the app picker of the Developer Tools privacy pane instead of a drag; app is the app's name, shown in bold.
+  placeholders:
+    app: { type: String }
+guidePickerFullDiskAccess:
+  message: "Open Full Disk Access if needed. Select {app} or click + to add it."
+  description: The macOS guide's panel on macOS 27.3 and later, which explains the app picker of the Full Disk Access privacy pane instead of a drag; app is the app's name, shown in bold.
+  placeholders:
+    app: { type: String }
+guidePickerInputMonitoring:
+  message: "Turn on {app} in Input Monitoring. If it’s missing, click + to add it."
+  description: The macOS guide's panel on macOS 27.3 and later, which explains the app picker of the Input Monitoring privacy pane instead of a drag; app is the app's name, shown in bold.
+  placeholders:
+    app: { type: String }
+guidePickerMediaLibrary:
+  message: "Turn on {app} in Media & Apple Music. If it’s missing, click + to add it."
+  description: The macOS guide's panel on macOS 27.3 and later, which explains the app picker of the Media & Apple Music privacy pane instead of a drag; app is the app's name, shown in bold.
+  placeholders:
+    app: { type: String }
+guidePickerScreenRecording:
+  message: "For screen recording, turn on {app} in the upper list. Use the upper + to add it."
+  description: The macOS guide's panel on macOS 27.3 and later, which explains the app picker of the Screen Recording privacy pane instead of a drag; app is the app's name, shown in bold.
+  placeholders:
+    app: { type: String }
+guidePickerCopy:
+  message: "Copy App Path"
+  description: The macOS guide's button on macOS 27.3 and later that copies the app's path for the app chooser.
+guidePickerCopied:
+  message: "Copied"
+  description: What the copy button of the macOS guide's picker instructions shows after copying the app's path.
+guidePickerFailed:
+  message: "Copy Failed"
+  description: What the copy button of the macOS guide's picker instructions shows when the pasteboard refused the app's path.
+guidePickerPaste:
+  message: "In the chooser, press ⇧⌘G and paste."
+  description: The hint under the copy button of the macOS guide's picker instructions on macOS 27.3 and later, telling the user how to use the copied path in the app chooser.
+permissionAccessibility:
+  message: "Accessibility"
+  description: The title of macOS's privacy pane before macOS 27, as System Settings shows it.
+permissionDeviceControl:
+  message: "Device Control and Data Access"
+  description: The title of macOS's Accessibility pane on macOS 27.0 through 27.2, as System Settings shows it.
+permissionSystemAndAppProtectionOverride:
+  message: "System & App Protection Override"
+  description: The title of macOS's Accessibility pane from macOS 27.3, as System Settings shows it.
+permissionScreenRecording:
+  message: "Screen Recording"
+  description: The title of macOS's privacy pane before macOS 15, as System Settings shows it.
+permissionScreenAudioRecording:
+  message: "Screen & System Audio Recording"
+  description: The title of macOS's Screen Recording pane from macOS 15, as System Settings shows it.
+permissionInputMonitoring:
+  message: "Input Monitoring"
+  description: The title of macOS's privacy pane, as System Settings shows it.
+permissionFullDiskAccess:
+  message: "Full Disk Access"
+  description: The title of macOS's privacy pane, as System Settings shows it.
+permissionAppManagement:
+  message: "App Management"
+  description: The title of macOS's privacy pane, as System Settings shows it.
+permissionDeveloperTools:
+  message: "Developer Tools"
+  description: The title of macOS's privacy pane, as System Settings shows it.
+permissionBluetooth:
+  message: "Bluetooth"
+  description: The title of macOS's privacy pane, as System Settings shows it.
+permissionMediaLibrary:
+  message: "Media & Apple Music"
+  description: The title of macOS's privacy pane, as System Settings shows it.
+authSessionDone:
+  message: "You can close this page and return to the app."
+  description: The page the default browser shows once a sign-in started from the app redirects back to it on desktops.
+pasteAndMatchStyle: "Paste and Match Style"
+startSpeaking: "Start Speaking"
+stopSpeaking: "Stop Speaking"
+bringAllToFront: "Bring All to Front"
+checkForUpdates:
+  message: "Check for Updates…"
+  description: The macOS app menu's item of an app that updates itself, which checks for a newer version now.
+services:
+  message: "Services"
+  description: The title of the macOS app menu's submenu the system fills with other apps' services.
+help:
+  message: "Help"
+  description: The title of the menu of the help items.
+file:
+  message: "File"
+  description: The title of the menu of the items that create, open and close documents or windows.
+view:
+  message: "View"
+  description: The title of the menu of the items that change what the window shows.
+speech:
+  message: "Speech"
+  description: The title of the Edit menu's submenu of the Start Speaking and Stop Speaking items.
+roleLink:
+  message: "link"
+  description: What Android's screen reader announces a link as.
+roleTab:
+  message: "tab"
+  description: What Android's screen reader announces a tab of a tab list as.
+roleTabPanel:
+  message: "tab panel"
+  description: What Windows' screen readers announce the content a tab shows as, in place of a pane.
+roleSearchBox:
+  message: "search box"
+  description: What Android's and Windows' screen readers announce a search field as, in place of a text field.
+roleStatus:
+  message: "status"
+  description: What Android's screen reader announces a status area, which reports changes as they happen, as.
+roleMenu:
+  message: "menu"
+  description: What Android's screen reader announces a menu as.
+roleMenuItem:
+  message: "menu item"
+  description: What Android's screen reader announces an item of a menu as.
+roleDialog:
+  message: "dialog"
+  description: What Android's screen reader announces a dialog as.
+roleAlert:
+  message: "alert"
+  description: What Android's screen reader announces an urgent message as.
+roleTable:
+  message: "table"
+  description: What Android's screen reader announces a table as.
+roleGrid:
+  message: "grid"
+  description: What Android's screen reader announces a grid of cells the user moves between as.
+roleRow:
+  message: "row"
+  description: What Android's screen reader announces a row of a table or grid as.
+roleColumnHeader:
+  message: "column header"
+  description: What Android's screen reader announces the header of a table's column as.
+roleCell:
+  message: "cell"
+  description: What Android's screen reader announces a cell of a table or grid as.
+roleTreeGrid:
+  message: "tree grid"
+  description: What Android's screen reader announces a grid whose rows nest and expand as.
+roleRowHeader:
+  message: "row header"
+  description: What Android's screen reader announces the cell naming a row of a table or grid as.
+roleSpinButton:
+  message: "spin button"
+  description: What Android's screen reader announces a numeric spin button as.
+roleHeadingLevel:
+  message: "heading level {level}"
+  description: What Android's screen reader announces a heading with a level as; level is the heading's level, from 1.
+  placeholders:
+    level: { type: String }
+stateLevel:
+  message: "level {level}"
+  description: What Android's screen reader announces a nested item's level, such as a tree item's depth, as; level is the item's level, from 1.
+  placeholders:
+    level: { type: String }
+roleListBox:
+  message: "list box"
+  description: What Android's screen reader announces a list of selectable options as.
+roleOption:
+  message: "option"
+  description: What Android's screen reader announces an option in a list box as.
+roleComboBox:
+  message: "combo box"
+  description: What Android's screen reader announces a select trigger or editable combo box as.
+roleGroup:
+  message: "group"
+  description: What Android's screen reader announces a group of related elements as.
+roleRegion:
+  message: "region"
+  description: What Android's screen reader announces a landmark region of a page as.
+roleNavigation:
+  message: "navigation"
+  description: What Android's screen reader announces a navigation landmark as.
+roleTree:
+  message: "tree"
+  description: What Android's screen reader announces a tree view as.
+roleTreeItem:
+  message: "tree item"
+  description: What Android's screen reader announces an item in a tree view as.
+roleToolbar:
+  message: "toolbar"
+  description: What Android's screen reader announces a toolbar of controls as.
+statePartiallyChecked:
+  message: "partially checked"
+  description: What Android's screen reader announces a checkbox in its mixed state as, checked for some of the items it stands for.
+stateExpanded:
+  message: "expanded"
+  description: What Android's screen reader announces an expandable element that shows its content as.
+stateCollapsed:
+  message: "collapsed"
+  description: What Android's screen reader announces an expandable element that hides its content as.
+statePressed:
+  message: "pressed"
+  description: What Android's screen reader announces a toggle button that is pressed as.
+stateBusy:
+  message: "busy"
+  description: What Android's screen reader announces an element that is loading or busy as.
+spokenSeparator:
+  message: ", "
+  description: The separator Android's screen reader reads between a node's localized state parts.
+keyEnter:
+  message: "Enter"
+  description: The Enter key's word label in shortcuts and key hints on non-Apple platforms.
+keyEscape:
+  message: "Esc"
+  description: The Escape key's word label in shortcuts and key hints on non-Apple platforms.
+keyTab:
+  message: "Tab"
+  description: The Tab key's word label in shortcuts and key hints on non-Apple platforms.
+keyBackspace:
+  message: "Backspace"
+  description: The Backspace key's word label in shortcuts and key hints on non-Apple platforms.
+keyDelete:
+  message: "Del"
+  description: The Delete key's word label in shortcuts and key hints on non-Apple platforms.
+keyHome:
+  message: "Home"
+  description: The Home key's word label in shortcuts and key hints on non-Apple platforms.
+keyEnd:
+  message: "End"
+  description: The End key's word label in shortcuts and key hints on non-Apple platforms.
+keyPageUp:
+  message: "PgUp"
+  description: The Page Up key's word label in shortcuts and key hints on non-Apple platforms.
+keyPageDown:
+  message: "PgDn"
+  description: The Page Down key's word label in shortcuts and key hints on non-Apple platforms.
+keySpace:
+  message: "Space"
+  description: The Space key's word label in shortcuts and key hints on every platform.

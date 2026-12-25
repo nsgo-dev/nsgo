@@ -1,0 +1,936 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"go/format"
+	"go/token"
+	"math"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/internal/icumsg"
+)
+
+// generate writes catalog_gen.go for c: a function per message, which
+// says it in the language the app shows, and a method of Messages for a
+// language of its choice. Messages with arguments are compiled to Go per
+// language, those without are tables of text, so the app neither reads
+// nor parses catalogs.
+func (c *catalog) generate() ([]byte, error) {
+	g := &goWriter{imports: map[string]string{
+		"github.com/nsgo-dev/nsgo/core": "core",
+		"github.com/nsgo-dev/nsgo/i18n": "i18n",
+	}}
+	if len(c.keys) > 0 {
+		g.imports["maps"] = "maps"
+		g.imports["sync"] = "sync"
+		g.imports["sync/atomic"] = "atomic"
+	}
+	langs := c.languages()
+	src := c.files[c.source]
+
+	var body bytes.Buffer
+	g.out = &body
+	g.p("// Source is the language the messages are written in.")
+	g.p("const Source = %q", c.source)
+	g.p("")
+	g.p("// Catalog holds the messages' languages: %s.", describeLanguages(langs))
+	g.p("var Catalog = i18n.NewCatalog(%s)", quoteList(langs))
+	g.p("")
+	if c.app {
+		g.p("// The catalog's languages are the app's: those it shows.")
+		g.p("func init() {")
+		g.p("\ti18n.SetApp(Catalog)")
+		g.p("}")
+		g.p("")
+	}
+	if err := c.writeSupplies(g); err != nil {
+		return nil, err
+	}
+	g.p("// Messages say the messages in one language, their times in the hour")
+	g.p("// cycle hc the user set; with mark, the source's with their arguments")
+	g.p("// marked, which a pseudo locale transforms.")
+	g.p("type Messages struct {")
+	g.p("\tlang, hc string")
+	g.p("\tmark     bool")
+	g.p("\toverlay  *i18n.Overlay")
+	g.p("}")
+	g.p("")
+	g.p("// In returns the messages in the catalog's language that suits locale")
+	g.p("// best, as zh-Hant suits zh-TW, else in the source language.")
+	g.p("func In(locale string) Messages { return Messages{lang: Catalog.Match(locale)} }")
+	g.p("")
+	g.p("// In returns the messages in the catalog's language that suits locale")
+	g.p("// best, keeping msgs's surface overrides and hour cycle.")
+	g.p("func (msgs Messages) In(locale string) Messages {")
+	g.p("\tmsgs.lang = Catalog.MatchOverlay(msgs.overlay, locale)")
+	g.p("\treturn msgs")
+	g.p("}")
+	g.p("")
+	g.p("// For returns the messages in the language the app shows under cx")
+	g.p("// (i18n.Language), their times as the user reads them; a binding that")
+	g.p("// says them follows both as they change.")
+	g.p("//")
+	g.p("//go:noinline")
+	g.p("func For(cx *core.Scope) Messages {")
+	g.p("\toverlay := Catalog.Overlay(cx)")
+	g.p("\treturn Messages{")
+	g.p("\t\tlang:    Catalog.MatchFor(cx, i18n.Language(cx)),")
+	g.p("\t\thc:      cx.Env().LocaleSettings().HourCycle,")
+	g.p("\t\toverlay: overlay,")
+	g.p("\t}")
+	g.p("}")
+	g.p("")
+	g.p("// Parameters names the parameters of each message that has some, by")
+	g.p("// its method, for code that calls the messages by name, such as a")
+	g.p("// binding that declares them to another language.")
+	g.p("var Parameters = map[string][]string{")
+	for _, key := range c.keys {
+		if params := c.params[key]; len(params) > 0 {
+			g.p("\t%q: {%s},", exportName(key), quoteList(names(params)))
+		}
+	}
+	g.p("}")
+	g.p("")
+	g.p("// Translation is a language's messages another package supplies:")
+	g.p("// those without arguments in Texts, by key, and a function for each")
+	g.p("// of the others; a key or a field left out leaves the message to the")
+	g.p("// catalog.")
+	g.p("type Translation struct {")
+	g.p("\tTexts map[string]string")
+	for _, key := range c.keys {
+		if len(c.params[key]) > 0 {
+			g.p("\t%s func(%s) string", exportName(key), translationSignature(c.params[key]))
+		}
+	}
+	g.p("}")
+	g.p("")
+	// Messages without arguments are constants: a table per language,
+	// which one method looks up, rather than code per message. Each has
+	// a named index, so adding a message changes no other's lines, and
+	// each language's are one string and their lengths, which the linker
+	// writes as they are, where a map of strings would be code storing
+	// each as the program starts.
+	index := map[string]string{}
+	for _, key := range c.keys {
+		if len(c.params[key]) == 0 {
+			index[key] = "text" + exportName(key)
+		}
+	}
+	if len(c.keys) > 0 {
+		g.p("var supplyMu sync.Mutex")
+		g.p("")
+	}
+	if len(index) < len(c.keys) {
+		g.p("var supplied atomic.Pointer[map[string]Translation]")
+		g.p("")
+	}
+	if len(index) > 0 {
+		g.p("// The indexes of the messages without arguments in the tables.")
+		g.p("const (")
+		first := true
+		for _, key := range c.keys {
+			if name, ok := index[key]; ok {
+				if first {
+					g.p("\t%s = iota", name)
+					first = false
+				} else {
+					g.p("\t%s", name)
+				}
+			}
+		}
+		g.p("\tnumTexts")
+		g.p(")")
+		g.p("")
+		g.p("// keyOfText is the key of the message without arguments at each")
+		g.p("// index, by which Supply reads a Translation's Texts.")
+		g.p("var keyOfText = [numTexts]string{")
+		for _, key := range c.keys {
+			if _, ok := index[key]; ok {
+				g.p("\t%q,", key)
+			}
+		}
+		g.p("}")
+		g.p("")
+		for _, lang := range langs {
+			var texts []string
+			for _, key := range c.keys {
+				if _, ok := index[key]; ok {
+					text := ""
+					if m := c.files[lang].msgs[key]; m != nil {
+						text = constantText(m.parts)
+					}
+					if len(text) > math.MaxUint16 {
+						return nil, fmt.Errorf("%s: %s in %s is longer than %d bytes", c.dir, key, lang, math.MaxUint16)
+					}
+					texts = append(texts, text)
+				}
+			}
+			g.p("// %s are the messages without arguments in %s.", textsName(lang), lang)
+			var joined strings.Builder
+			for _, text := range texts {
+				joined.WriteString(text)
+			}
+			g.p("var %s = i18n.NewTexts(%s,", textsName(lang), strconv.Quote(joined.String()))
+			g.p("\t[]uint16{")
+			const perLine = 16
+			for i := 0; i < len(texts); i += perLine {
+				end := min(i+perLine, len(texts))
+				var line strings.Builder
+				line.WriteString("\t\t")
+				for j := i; j < end; j++ {
+					if j > i {
+						line.WriteByte(' ')
+					}
+					line.WriteString(strconv.Itoa(len(texts[j])))
+					line.WriteByte(',')
+				}
+				g.p("%s", line.String())
+			}
+			g.p("\t})")
+			g.p("")
+		}
+		g.p("// texts returns the messages without arguments in lang, nil for a")
+		g.p("// language the catalog lacks.")
+		g.p("func texts(lang string) *i18n.Texts {")
+		g.p("\tswitch lang {")
+		for _, lang := range langs {
+			g.p("\tcase %q:", lang)
+			g.p("\t\treturn %s", textsName(lang))
+		}
+		g.p("\t}")
+		g.p("\treturn nil")
+		g.p("}")
+		g.p("")
+		g.p("// suppliedTexts are the messages without arguments other packages")
+		g.p("// supply, by language and index.")
+		g.p("var suppliedTexts atomic.Pointer[map[string]*[numTexts]string]")
+		g.p("")
+		g.p("// text says the message without arguments at i in the language of msgs,")
+		g.p("// else of the languages it falls back to, else of the source.")
+		g.p("//")
+		g.p("//go:noinline")
+		g.p("func (msgs Messages) text(i int) string {")
+		g.p("\tif i18n.IsPseudo(msgs.lang) {")
+		g.p("\t\treturn i18n.Pseudo(msgs.lang, %s.At(i))", textsName(c.source))
+		g.p("\t}")
+		g.p("\tst := suppliedTexts.Load()")
+		g.p("\tfor lang := msgs.lang; ; lang = i18n.Parent(lang) {")
+		g.p("\t\tif lang != \"\" {")
+		g.p("\t\t\tif msgs.overlay != nil {")
+		g.p("\t\t\t\tif s, ok := msgs.overlay.Text(lang, keyOfText[i]); ok {")
+		g.p("\t\t\t\t\treturn s")
+		g.p("\t\t\t\t}")
+		g.p("\t\t\t}")
+		g.p("\t\t\tif st != nil {")
+		g.p("\t\t\t\tif t := (*st)[lang]; t != nil && t[i] != \"\" {")
+		g.p("\t\t\t\t\treturn t[i]")
+		g.p("\t\t\t\t}")
+		g.p("\t\t\t}")
+		g.p("\t\t} else {")
+		g.p("\t\t\tif msgs.overlay != nil {")
+		g.p("\t\t\t\tif s, ok := msgs.overlay.Text(Source, keyOfText[i]); ok {")
+		g.p("\t\t\t\t\treturn s")
+		g.p("\t\t\t\t}")
+		g.p("\t\t\t}")
+		g.p("\t\t\tif st != nil {")
+		g.p("\t\t\t\tif t := (*st)[Source]; t != nil && t[i] != \"\" {")
+		g.p("\t\t\t\t\treturn t[i]")
+		g.p("\t\t\t\t}")
+		g.p("\t\t\t}")
+		g.p("\t\t\treturn %s.At(i)", textsName(c.source))
+		g.p("\t\t}")
+		g.p("\t\tif t := texts(lang); t != nil {")
+		g.p("\t\t\tif s := t.At(i); s != \"\" {")
+		g.p("\t\t\t\treturn s")
+		g.p("\t\t\t}")
+		g.p("\t\t}")
+		g.p("\t}")
+		g.p("}")
+		g.p("")
+		g.p("// textFor says the message without arguments at i in the language the app")
+		g.p("// shows under cx.")
+		g.p("//")
+		g.p("//go:noinline")
+		g.p("func textFor(cx *core.Scope, i int) string {")
+		g.p("\toverlay := Catalog.Overlay(cx)")
+		g.p("\treturn Messages{lang: Catalog.MatchFor(cx, i18n.Language(cx)), overlay: overlay}.text(i)")
+		g.p("}")
+		g.p("")
+	}
+	if len(c.keys) > 0 {
+		g.p("// Register the catalog's message schema for runtime partial merges.")
+		g.p("func init() {")
+		textArg := "nil"
+		if len(index) > 0 {
+			textArg = "keyOfText[:]"
+		}
+		if len(index) == len(c.keys) {
+			g.p("\tCatalog.Define(%s)", textArg)
+		} else {
+			g.p("\tCatalog.Define(%s,", textArg)
+			for _, key := range c.keys {
+				params := c.params[key]
+				if len(params) == 0 {
+					continue
+				}
+				var ps []string
+				for _, p := range params {
+					ps = append(ps, fmt.Sprintf("{Name: %q, Kind: %s}", p.name, paramKindExpr(p.typ)))
+				}
+				g.p("\t\ti18n.MessageSpec{Key: %q, Params: []i18n.Param{%s}},", key, strings.Join(ps, ", "))
+			}
+			g.p("\t)")
+		}
+		g.p("}")
+		g.p("")
+	}
+	g.p("// Supply adds the messages t has in lang to the catalog, over its own.")
+	g.p("// nsgo writes the calls, in the package that supplies them, which runs")
+	g.p("// them as it initializes.")
+	g.p("func Supply(lang string, t Translation) {")
+	if len(c.keys) > 0 {
+		g.p("\tsupplyMu.Lock()")
+		g.p("\tdefer supplyMu.Unlock()")
+	}
+	if len(index) > 0 {
+		g.p("\tif len(t.Texts) > 0 {")
+		g.p("\t\tnext := map[string]*[numTexts]string{}")
+		g.p("\t\tif old := suppliedTexts.Load(); old != nil {")
+		g.p("\t\t\tnext = make(map[string]*[numTexts]string, len(*old)+1)")
+		g.p("\t\t\tmaps.Copy(next, *old)")
+		g.p("\t\t}")
+		g.p("\t\tvar st [numTexts]string")
+		g.p("\t\tif prev := next[lang]; prev != nil {")
+		g.p("\t\t\tst = *prev")
+		g.p("\t\t}")
+		g.p("\t\tfor i, key := range keyOfText {")
+		g.p("\t\t\tif s, ok := t.Texts[key]; ok {")
+		g.p("\t\t\t\tst[i] = s")
+		g.p("\t\t\t}")
+		g.p("\t\t}")
+		g.p("\t\tnext[lang] = &st")
+		g.p("\t\tsuppliedTexts.Store(&next)")
+		g.p("\t}")
+	}
+	if len(index) < len(c.keys) {
+		g.p("\tnext := map[string]Translation{}")
+		g.p("\tif old := supplied.Load(); old != nil {")
+		g.p("\t\tnext = make(map[string]Translation, len(*old)+1)")
+		g.p("\t\tmaps.Copy(next, *old)")
+		g.p("\t}")
+		g.p("\ts := next[lang]")
+		for _, key := range c.keys {
+			if _, ok := index[key]; !ok {
+				name := exportName(key)
+				g.p("\tif t.%s != nil {", name)
+				g.p("\t\ts.%s = t.%s", name, name)
+				g.p("\t}")
+			}
+		}
+		g.p("\tnext[lang] = s")
+		g.p("\tsupplied.Store(&next)")
+	}
+	g.p("\tCatalog.Add(lang)")
+	g.p("}")
+	if len(index) < len(c.keys) {
+		g.p("")
+		g.p("// arg is what an argument wrote, marked in the source's message for a")
+		g.p("// pseudo locale.")
+		g.p("func (msgs Messages) arg(s string) string {")
+		g.p("\tif msgs.mark {")
+		g.p("\t\treturn i18n.Arg(s)")
+		g.p("\t}")
+		g.p("\treturn s")
+		g.p("}")
+	}
+	for _, key := range c.keys {
+		m, params := src.msgs[key], c.params[key]
+		name := exportName(key)
+		g.p("")
+		g.p("// %s says %s", name, strconv.Quote(m.text))
+		g.p("// in the language the app shows under cx.")
+		if m.desc != "" {
+			g.p("//")
+			for line := range strings.SplitSeq(strings.TrimSpace(m.desc), "\n") {
+				g.p("// %s", line)
+			}
+		}
+		if i, ok := index[key]; ok {
+			g.p("func %s(cx *core.Scope) string { return textFor(cx, %s) }", name, i)
+			g.p("")
+			g.p("// %s is the package's %s in the language of msgs.", name, name)
+			g.p("func (msgs Messages) %s() string { return msgs.text(%s) }", name, i)
+			continue
+		}
+		cxParams := "cx *core.Scope"
+		if len(params) > 0 {
+			cxParams += ", " + signature(params)
+		}
+		g.p("func %s(%s) string { return For(cx).%s(%s) }", name, cxParams, name, arguments(params))
+		g.p("")
+		g.p("// %s is the package's %s in the language of msgs.", name, name)
+		g.p("func (msgs Messages) %s(%s) string {", name, signature(params))
+		g.p("\tif i18n.IsPseudo(msgs.lang) {")
+		g.p("\t\treturn i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.%s(%s))", name, arguments(params))
+		g.p("\t}")
+		g.p("\ts := supplied.Load()")
+		g.p("\tfor lang := msgs.lang; ; lang = i18n.Parent(lang) {")
+		g.p("\t\tif lang != \"\" {")
+		g.p("\t\t\tif msgs.overlay != nil {")
+		g.p("\t\t\t\tif t, ok := msgs.overlay.Format(lang, msgs.hc, %q, %s); ok {", key, arguments(params))
+		g.p("\t\t\t\t\treturn t")
+		g.p("\t\t\t\t}")
+		g.p("\t\t\t}")
+		g.p("\t\t\tif s != nil {")
+		g.p("\t\t\t\tif f := (*s)[lang].%s; f != nil {", name)
+		g.p("\t\t\t\t\treturn f(%s)", translationArguments(params))
+		g.p("\t\t\t\t}")
+		g.p("\t\t\t}")
+		g.p("\t\t} else {")
+		g.p("\t\t\tif msgs.overlay != nil {")
+		g.p("\t\t\t\tif t, ok := msgs.overlay.Format(Source, msgs.hc, %q, %s); ok {", key, arguments(params))
+		g.p("\t\t\t\t\treturn t")
+		g.p("\t\t\t\t}")
+		g.p("\t\t\t}")
+		g.p("\t\t\tif s != nil {")
+		g.p("\t\t\t\tif f := (*s)[Source].%s; f != nil {", name)
+		g.p("\t\t\t\t\treturn f(%s)", translationArguments(params))
+		g.p("\t\t\t\t}")
+		g.p("\t\t\t}")
+		g.p("\t\t}")
+		g.p("\t\tswitch lang {")
+		for _, lang := range langs {
+			tm := c.files[lang].msgs[key]
+			if tm == nil {
+				continue
+			}
+			if lang == c.source {
+				g.p("\t\tcase \"\", %q:", lang)
+			} else {
+				g.p("\t\tcase %q:", lang)
+			}
+			g.mark = lang == c.source
+			g.say(tm.parts, lang, params, "\t\t\t")
+			g.mark = false
+		}
+		g.p("\t\t}")
+		g.p("\t}")
+		g.p("}")
+	}
+
+	if bytes.Contains(body.Bytes(), []byte("time.Time")) {
+		g.imports["time"] = "time"
+	}
+	if bytes.Contains(body.Bytes(), []byte("msgs.dated(")) {
+		g.p("")
+		g.p("// dated is lang with the hour cycle the user set, which times take.")
+		g.p("func (msgs Messages) dated(lang string) string {")
+		g.p("\tif msgs.hc == \"\" {")
+		g.p("\t\treturn lang")
+		g.p("\t}")
+		g.p("\treturn lang + \"-u-hc-\" + msgs.hc")
+		g.p("}")
+	}
+	var out bytes.Buffer
+	fmt.Fprintf(&out, "%s\n\npackage %s\n\nimport (\n", genHeader, c.pkg)
+	paths := make([]string, 0, len(g.imports))
+	for p := range g.imports {
+		paths = append(paths, p)
+	}
+	slices.Sort(paths)
+	for _, p := range paths {
+		if name := g.imports[p]; name == path.Base(p) {
+			fmt.Fprintf(&out, "\t%q\n", p)
+		} else {
+			fmt.Fprintf(&out, "\t%s %q\n", name, p)
+		}
+	}
+	out.WriteString(")\n\n")
+	out.Write(body.Bytes())
+	formatted, err := format.Source(out.Bytes())
+	if err != nil {
+		return nil, fmt.Errorf("%s: generated code does not parse: %w", c.dir, err)
+	}
+	return formatted, nil
+}
+
+// writeSupplies writes an init supplying the other packages' catalogs
+// c's files supply, by import path and language.
+func (c *catalog) writeSupplies(g *goWriter) error {
+	type entry struct {
+		lang string
+		s    *supply
+	}
+	var all []entry
+	for _, lang := range c.languages() {
+		for _, s := range c.files[lang].supplies {
+			all = append(all, entry{lang, s})
+		}
+	}
+	if len(all) == 0 {
+		return nil
+	}
+	slices.SortStableFunc(all, func(a, b entry) int { return strings.Compare(a.s.importPath, b.s.importPath) })
+	g.p("// The messages this package supplies to others.")
+	g.p("func init() {")
+	for _, e := range all {
+		t := e.s.target
+		if t == nil {
+			return fmt.Errorf("%s: %s is not resolved", c.dir, e.s.importPath)
+		}
+		pkg := g.use(e.s.importPath)
+		g.p("\t%s.Supply(%q, %s.Translation{", pkg, e.lang, pkg)
+		var texts, funcs []string
+		for _, key := range e.s.keys {
+			if len(t.params[key]) == 0 {
+				texts = append(texts, key)
+			} else {
+				funcs = append(funcs, key)
+			}
+		}
+		if len(texts) > 0 {
+			g.p("\t\tTexts: map[string]string{")
+			for _, key := range texts {
+				g.p("\t\t\t%q: %s,", key, strconv.Quote(constantText(e.s.msgs[key].parts)))
+			}
+			g.p("\t\t},")
+		}
+		for _, key := range funcs {
+			params := t.params[key]
+			g.p("\t\t%s: func(%s) string {", exportName(key), translationSignature(params))
+			// The closure's dates are formatted through this package's Messages with the target's hour cycle; a message that writes no date leaves msgs out, which Go would reject as unused.
+			var fn bytes.Buffer
+			out := g.out
+			g.out = &fn
+			g.say(e.s.msgs[key].parts, e.lang, params, "\t\t\t")
+			g.out = out
+			if bytes.Contains(fn.Bytes(), []byte("msgs.dated(")) {
+				g.p("\t\t\tmsgs := Messages{hc: hc}")
+			}
+			g.out.Write(fn.Bytes())
+			g.p("\t\t},")
+		}
+		g.p("\t})")
+	}
+	g.p("}")
+	g.p("")
+	return nil
+}
+
+// goWriter writes Go code, recording the packages it uses.
+type goWriter struct {
+	out     *bytes.Buffer
+	imports map[string]string // import path → name
+	// mark wraps what arguments write in msgs.arg, in the source's
+	// messages, which pseudo locales transform.
+	mark bool
+}
+
+func (g *goWriter) p(format string, args ...any) {
+	fmt.Fprintf(g.out, format, args...)
+	g.out.WriteByte('\n')
+}
+
+// use imports a package, named after its last two elements
+// (baselocales), and returns its name.
+func (g *goWriter) use(importPath string) string {
+	if name, ok := g.imports[importPath]; ok {
+		return name
+	}
+	elems := strings.Split(importPath, "/")
+	if len(elems) > 2 {
+		elems = elems[len(elems)-2:]
+	}
+	var b strings.Builder
+	for _, c := range strings.ToLower(strings.Join(elems, "")) {
+		if 'a' <= c && c <= 'z' || '0' <= c && c <= '9' && b.Len() > 0 {
+			b.WriteRune(c)
+		}
+	}
+	base, name := b.String(), b.String()
+	taken := func(n string) bool {
+		if token.IsKeyword(n) || reservedLocal[n] {
+			return true
+		}
+		for _, used := range g.imports {
+			if used == n {
+				return true
+			}
+		}
+		return false
+	}
+	for i := 2; name == "" || taken(name); i++ {
+		name = base + strconv.Itoa(i)
+	}
+	g.imports[importPath] = name
+	return name
+}
+
+// say writes the statements that return parts, a message in lang.
+func (g *goWriter) say(parts []icumsg.Part, lang string, params []param, indent string) {
+	if !branches(parts) {
+		var terms []string
+		for _, part := range parts {
+			terms = append(terms, g.term(part, lang, params, nil))
+		}
+		if len(terms) == 0 {
+			terms = []string{`""`}
+		}
+		g.p("%sreturn %s", indent, strings.Join(terms, " + "))
+		return
+	}
+	g.imports["strings"] = "strings"
+	g.p("%svar b strings.Builder", indent)
+	g.write(parts, lang, params, nil, indent)
+	g.p("%sreturn b.String()", indent)
+}
+
+// counted is the number # says in a plural case: the argument less the
+// offset.
+type counted struct {
+	expr   string
+	offset float64
+}
+
+// write writes the statements adding parts to b.
+func (g *goWriter) write(parts []icumsg.Part, lang string, params []param, pound *counted, indent string) {
+	for _, part := range parts {
+		ch, ok := part.(icumsg.Choice)
+		if !ok {
+			g.p("%sb.WriteString(%s)", indent, g.term(part, lang, params, pound))
+			continue
+		}
+		p := findParam(params, ch.Name)
+		v := p.ident()
+		if ch.Kind == "select" {
+			g.p("%sswitch %s {", indent, v)
+			for _, c := range ch.Cases {
+				if c.Key != "other" {
+					g.p("%scase %q:", indent, c.Key)
+					g.write(c.Parts, lang, params, pound, indent+"\t")
+				}
+			}
+			g.p("%sdefault:", indent)
+			g.write(caseParts(ch, "other"), lang, params, pound, indent+"\t")
+			g.p("%s}", indent)
+			continue
+		}
+		num := v
+		if p.typ == "int" {
+			num = "float64(" + v + ")"
+		}
+		inner := &counted{expr: num, offset: ch.Offset}
+		rule := "Cardinal"
+		if ch.Kind == "selectordinal" {
+			rule = "Ordinal"
+		}
+		var exact []icumsg.Case
+		for _, c := range ch.Cases {
+			if strings.HasPrefix(c.Key, "=") {
+				exact = append(exact, c)
+			}
+		}
+		in := indent
+		if len(exact) > 0 {
+			g.p("%sswitch {", indent)
+			for _, c := range exact {
+				n, _ := strconv.ParseFloat(c.Key[1:], 64)
+				lhs := v
+				if p.typ == "int" && n != math.Trunc(n) {
+					lhs = num
+				}
+				g.p("%scase %s == %s:", indent, lhs, strconv.FormatFloat(n, 'f', -1, 64))
+				g.write(c.Parts, lang, params, inner, indent+"\t")
+			}
+			g.p("%sdefault:", indent)
+			in = indent + "\t"
+		}
+		g.p("%sswitch i18n.%s(%q, %s) {", in, rule, lang, inner.value())
+		for _, c := range ch.Cases {
+			if c.Key != "other" && !strings.HasPrefix(c.Key, "=") {
+				g.p("%scase i18n.%s:", in, strings.ToUpper(c.Key[:1])+c.Key[1:])
+				g.write(c.Parts, lang, params, inner, in+"\t")
+			}
+		}
+		g.p("%sdefault:", in)
+		g.write(caseParts(ch, "other"), lang, params, inner, in+"\t")
+		g.p("%s}", in)
+		if len(exact) > 0 {
+			g.p("%s}", indent)
+		}
+	}
+}
+
+func (c *counted) value() string {
+	if c.offset == 0 {
+		return c.expr
+	}
+	return c.expr + " - " + strconv.FormatFloat(c.offset, 'f', -1, 64)
+}
+
+// term is the expression of a part that is not a choice.
+func (g *goWriter) term(part icumsg.Part, lang string, params []param, pound *counted) string {
+	if t, ok := part.(icumsg.Text); ok {
+		return strconv.Quote(string(t))
+	}
+	e := g.argTerm(part, lang, params, pound)
+	if g.mark {
+		return "msgs.arg(" + e + ")"
+	}
+	return e
+}
+
+// argTerm is the expression of what an argument or # writes.
+func (g *goWriter) argTerm(part icumsg.Part, lang string, params []param, pound *counted) string {
+	switch part := part.(type) {
+	case icumsg.Pound:
+		return fmt.Sprintf("i18n.FormatNumber(%q, %s)", lang, pound.value())
+	case icumsg.Arg:
+		p := findParam(params, part.Name)
+		v := p.ident()
+		num := v
+		if p.typ == "int" {
+			num = "float64(" + v + ")"
+		}
+		switch {
+		case p.typ == "time.Time":
+			return fmt.Sprintf("i18n.FormatDate(msgs.dated(%q), %s, %s)", lang, v, dateOptions(part))
+		case part.Style == "integer":
+			return fmt.Sprintf("i18n.FormatInteger(%q, %s)", lang, num)
+		case part.Style == "percent":
+			return fmt.Sprintf("i18n.FormatPercent(%q, %s)", lang, num)
+		case strings.HasPrefix(part.Style, "::"):
+			return fmt.Sprintf("i18n.FormatNumberSkeleton(%q, %s, %q)", lang, num, strings.TrimSpace(part.Style[2:]))
+		case p.typ == "int" || p.typ == "float64":
+			return fmt.Sprintf("i18n.FormatNumber(%q, %s)", lang, num)
+		case p.typ == "any":
+			g.imports["fmt"] = "fmt"
+			return "fmt.Sprint(" + v + ")"
+		}
+		return v
+	}
+	panic(fmt.Sprintf("nsgo: no term for %T", part))
+}
+
+// dateOptions is the i18n.DateOptions of a date or time argument: by
+// style or skeleton, and a plain {t} as a short date and time.
+func dateOptions(a icumsg.Arg) string {
+	if skel, ok := strings.CutPrefix(a.Style, "::"); ok {
+		return fmt.Sprintf("i18n.DateOptions{Skeleton: %q}", strings.TrimSpace(skel))
+	}
+	style := map[string]string{"short": "i18n.ShortStyle", "medium": "i18n.MediumStyle", "long": "i18n.LongStyle", "full": "i18n.FullStyle", "": "i18n.MediumStyle"}[a.Style]
+	switch a.Kind {
+	case "date":
+		return "i18n.DateOptions{Date: " + style + "}"
+	case "time":
+		return "i18n.DateOptions{Time: " + style + "}"
+	}
+	return "i18n.DateOptions{Date: i18n.ShortStyle, Time: i18n.ShortStyle}"
+}
+
+// textsName is the name of lang's table of messages without arguments:
+// textsEn, textsZhHans.
+func textsName(lang string) string {
+	var b strings.Builder
+	b.WriteString("texts")
+	for part := range strings.SplitSeq(lang, "-") {
+		b.WriteString(strings.ToUpper(part[:1]) + part[1:])
+	}
+	return b.String()
+}
+
+func caseParts(ch icumsg.Choice, key string) []icumsg.Part {
+	for _, c := range ch.Cases {
+		if c.Key == key {
+			return c.Parts
+		}
+	}
+	return nil
+}
+
+// constantText is a message without arguments: its text.
+func constantText(parts []icumsg.Part) string {
+	s, _ := icumsg.ConstantText(parts)
+	return s
+}
+
+// branches reports whether a message has a choice.
+func branches(parts []icumsg.Part) bool {
+	return slices.ContainsFunc(parts, func(p icumsg.Part) bool { _, ok := p.(icumsg.Choice); return ok })
+}
+
+func findParam(params []param, name string) param {
+	for _, p := range params {
+		if p.name == name {
+			return p
+		}
+	}
+	panic("nsgo: message argument " + name + " has no parameter")
+}
+
+// reservedLocal are the names the generated functions use besides their
+// parameters.
+var reservedLocal = map[string]bool{
+	"_": true, "cx": true, "msgs": true, "lang": true, "b": true, "f": true, "s": true, "t": true,
+	"For": true, "Messages": true, "Source": true,
+	"supplied": true, "suppliedTexts": true, "supplyMu": true, "hc": true, "core": true,
+	"i18n": true, "maps": true, "strings": true, "sync": true, "atomic": true, "fmt": true, "math": true, "time": true,
+}
+
+// predeclared are Go's predeclared identifiers, which a parameter must not
+// hide.
+var predeclared = map[string]bool{
+	"any": true, "bool": true, "byte": true, "comparable": true, "complex64": true, "complex128": true,
+	"error": true, "float32": true, "float64": true, "int": true, "int8": true, "int16": true, "int32": true,
+	"int64": true, "rune": true, "string": true, "uint": true, "uint8": true, "uint16": true, "uint32": true,
+	"uint64": true, "uintptr": true, "true": true, "false": true, "iota": true, "nil": true, "append": true,
+	"cap": true, "clear": true, "close": true, "complex": true, "copy": true, "delete": true, "imag": true,
+	"len": true, "make": true, "max": true, "min": true, "new": true, "panic": true, "print": true,
+	"println": true, "real": true, "recover": true,
+}
+
+// isReservedGoName reports whether name cannot be used directly as a
+// generated parameter identifier.
+func isReservedGoName(name string) bool {
+	return token.IsKeyword(name) || predeclared[name] || reservedLocal[name]
+}
+
+// goName is a parameter's default name in Go before per-message
+// disambiguation: arg0 for {0}, and type_ for a keyword, predeclared
+// identifier or name the generated code uses.
+func goName(name string) string {
+	if _, err := strconv.ParseUint(name, 10, 32); err == nil {
+		return "arg" + name
+	}
+	if isReservedGoName(name) {
+		return name + "_"
+	}
+	return name
+}
+
+// assignParamNames allocates a unique, non-reserved Go identifier for
+// each parameter of a single message. Parameters whose source names are
+// already valid unreserved Go identifiers keep them; rewritten
+// parameters take their default Go name when free, else the first free
+// numbered variant (type_2, arg0_2, ...).
+func assignParamNames(params []param) {
+	used := make(map[string]bool, len(params))
+	for i := range params {
+		base := goName(params[i].name)
+		if base == params[i].name && !used[base] {
+			params[i].goIdent = base
+			used[base] = true
+		}
+	}
+	for i := range params {
+		if params[i].goIdent != "" {
+			continue
+		}
+		base := goName(params[i].name)
+		cand := base
+		sep := "_"
+		if strings.HasSuffix(base, "_") {
+			sep = ""
+		}
+		for n := 2; used[cand] || isReservedGoName(cand); n++ {
+			cand = base + sep + strconv.Itoa(n)
+		}
+		params[i].goIdent = cand
+		used[cand] = true
+	}
+}
+
+func (p param) ident() string {
+	if p.goIdent != "" {
+		return p.goIdent
+	}
+	return goName(p.name)
+}
+
+func signature(params []param) string {
+	var parts []string
+	for _, p := range params {
+		parts = append(parts, p.ident()+" "+p.typ)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// hasTimeParam reports whether a message formats a date or time argument.
+func hasTimeParam(params []param) bool {
+	for _, p := range params {
+		if p.typ == "time.Time" {
+			return true
+		}
+	}
+	return false
+}
+
+// translationSignature is the parameter list of a Translation field, the function another package supplies a message with: a message with a date or time takes the target's hour cycle first, so the times it writes follow the user's hours.
+func translationSignature(params []param) string {
+	sig := signature(params)
+	if !hasTimeParam(params) {
+		return sig
+	}
+	return "hc string, " + sig
+}
+
+// names are the parameters' names in Go.
+func names(params []param) []string {
+	var out []string
+	for _, p := range params {
+		out = append(out, p.ident())
+	}
+	return out
+}
+
+func arguments(params []param) string {
+	var parts []string
+	for _, p := range params {
+		parts = append(parts, p.ident())
+	}
+	return strings.Join(parts, ", ")
+}
+
+// translationArguments are the arguments a Messages method passes a supplied message, as translationSignature lists them.
+func translationArguments(params []param) string {
+	if !hasTimeParam(params) {
+		return arguments(params)
+	}
+	return "msgs.hc, " + arguments(params)
+}
+
+func quoteList(items []string) string {
+	var parts []string
+	for _, s := range items {
+		parts = append(parts, strconv.Quote(s))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// describeLanguages says a catalog's languages for its comment.
+func describeLanguages(langs []string) string {
+	s := langs[0] + ", the source"
+	if rest := langs[1:]; len(rest) > 0 {
+		s += ", " + strings.Join(rest, ", ")
+	}
+	return s + ", and those other packages supply"
+}
+
+func paramKindExpr(typ string) string {
+	switch typ {
+	case "int":
+		return "i18n.ParamInt"
+	case "float64":
+		return "i18n.ParamFloat"
+	case "time.Time":
+		return "i18n.ParamTime"
+	case "any":
+		return "i18n.ParamAny"
+	default:
+		return "i18n.ParamString"
+	}
+}

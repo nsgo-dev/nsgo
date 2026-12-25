@@ -1,0 +1,3 @@
+# brotli
+
+This is the decoder-only subset of `github.com/andybalholm/brotli` v1.3.0 used by `internal/driver` to decode WOFF2 font streams without importing `net/http`. Upstream `brotli` places its `HTTPCompressor` helper (`http.go`, which imports `net/http` and runs a package `init`) in the same root package as `NewReader`, so importing it from `internal/driver` would pull `net/http`, `net` and TLS into `core` and every release app, breaking offline and mini-program size guarantees. The `nsgo` build tool (`cmd/nsgo`) continues to use upstream `github.com/andybalholm/brotli` for compression. The static RFC 7932 dictionary data is stored in `dict.bin` and embedded lazily on first use. The source is distributed under the upstream MIT license in [LICENSE](LICENSE).

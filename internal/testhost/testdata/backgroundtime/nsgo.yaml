@@ -1,0 +1,7 @@
+name: BackgroundTime
+id: dev.nsgo.test.background5877
+version: 0.1.0
+updates:
+  channel: none
+build:
+  installers: false

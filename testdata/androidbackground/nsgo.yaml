@@ -1,0 +1,5 @@
+name: AndroidBackground
+id: dev.nsgo.backgroundjob
+version: 0.1.0
+background:
+  refresh: true

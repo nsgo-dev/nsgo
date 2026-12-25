@@ -1,0 +1,383 @@
+package main
+
+import (
+	_ "embed"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"math"
+	"strconv"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+
+	"github.com/nsgo-dev/nsgo/examples/gallery/locales"
+	"github.com/nsgo-dev/nsgo/ui"
+)
+
+// The gallery's shell: its layouts, demo pages and headers, and helpers
+// its demos share. Its look and components are package ui's.
+
+// The layouts' sizes.
+const (
+	// sidebarWidth is the width the desktop layout's sidebar starts at.
+	sidebarWidth core.Points = 220
+	// desktopWidth is the narrowest window that takes the desktop layout
+	// on desktops; tabletWidth on other devices (an iPad in landscape).
+	desktopWidth core.Points = 700
+	tabletWidth  core.Points = 900
+	// tabBarHeight is about what the narrow layout's tab bar takes, above
+	// the safe area.
+	tabBarHeight core.Points = 56
+)
+
+// Shared styles.
+var (
+	row  = core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}
+	fill = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
+)
+
+// columnsFor is how many columns at least minWidth pt wide fit in width, with
+// gap between them and 16 pt gutters: 1 to maxCols.
+func columnsFor(minWidth core.Points, maxCols int, width core.Points, gap core.Points) int {
+	n := int(math.Floor(float64((width - 32 + gap) / (minWidth + gap))))
+	return min(max(n, 1), maxCols)
+}
+
+func clamp(v, lo, hi float64) float64 { return math.Min(math.Max(v, lo), hi) }
+
+// themeMenu chooses the appearance from the sidebar: the system's, light
+// or dark. Its icon shows the choice.
+func themeMenu(cx *core.Scope) core.Node {
+	item := func(a core.Appearance, text string) core.Node {
+		return ui.MenuItem{Text: text, Checked: func() bool { return cx.Env().Appearance() == a }, OnSelect: func() { setAppearance(cx, a) }}
+	}
+	icon := func() *core.SVG {
+		switch cx.Env().Appearance() {
+		case core.AppearanceLight:
+			return lucide.Sun()
+		case core.AppearanceDark:
+			return lucide.Moon()
+		}
+		return lucide.Monitor()
+	}
+	hoverBg := core.Style{Background: core.ColorSurfaceHover}
+	activeBg := core.Style{Background: core.ColorSurfacePressed}
+	return ui.Menu{Placement: core.PlaceTop, Align: core.AlignEnd, Label: locales.Theme(cx), TestID: "theme-menu",
+		Face: core.VStack(
+			core.Style{Width: core.Pt(30), Height: core.Pt(30), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 8, GroupStyle: &core.GroupStyle{Hover: &hoverBg, Active: &activeBg, Expanded: &hoverBg}},
+			core.Icon{SVGFunc: icon, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), Color: core.ColorTextMuted}},
+		),
+		Children: []core.Node{
+			item(core.AppearanceSystem, locales.ThemeSystem(cx)),
+			ui.MenuSeparator{},
+			item(core.AppearanceLight, locales.ThemeLight(cx)),
+			item(core.AppearanceDark, locales.ThemeDark(cx)),
+		}}
+}
+
+//go:embed assets/logo-dark.svg
+var logoDark []byte
+
+//go:embed assets/logo-light.svg
+var logoLight []byte
+
+// logo is the gallery's mark in the appearance shown (deeper blues on
+// light backgrounds).
+func logo(cx *core.Scope, size core.Points) core.Node {
+	return core.Image{SourceFunc: func() core.ImageSource {
+		data := logoLight
+		if cx.Dark() {
+			data = logoDark
+		}
+		return core.ImageSource{Data: data, Size: core.Size{Width: 100, Height: 100}}
+	}, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}}
+}
+
+// card builders take the demo's scope, so a demo page lists its cards as
+// functions built when shown.
+type cardFunc func(cx *core.Scope) core.Node
+
+// pageProps are a demo page's options.
+type pageProps struct {
+	// columns is the most columns on a desktop (default 2).
+	columns int
+	// bottom is the space under the last card on phones (default 32).
+	bottom core.Points
+	// still keeps the cards from fading in.
+	still    bool
+	behavior core.ScrollBehavior
+	// behaviorFunc, when set, replaces behavior as it changes.
+	behaviorFunc func() core.ScrollBehavior
+	// after follows the cards inside the scroll view (a demo's modals).
+	after []core.Node
+	// flush is a page inside a stage: no gutters and as wide as it.
+	flush bool
+	ref   *core.Ref
+}
+
+// demoPage is a demo's page of cards, each fading in after the one
+// before. On phones one column on 12 pt gutters; in the desktop layout the
+// cards are dealt left to right into as many columns as fit the pane (at
+// least 320 pt each), on 16 pt gutters.
+func demoPage(cx *core.Scope, p pageProps, cards ...cardFunc) core.Node {
+	build := func(i int, c cardFunc) core.Node {
+		node := core.Func(func(cx *core.Scope) core.Node { return c(cx) })
+		if p.still {
+			return node
+		}
+		return Appear{Index: i, Children: []core.Node{node}}
+	}
+	bottom := p.bottom
+	if bottom == 0 {
+		bottom = 32
+	}
+	most := p.columns
+	if most == 0 {
+		most = 2
+	}
+	var body core.Node
+	switch {
+	case p.flush:
+		var nodes []core.Node
+		for i, c := range cards {
+			nodes = append(nodes, build(i, c))
+		}
+		body = core.VStack(core.Style{Gap: 20}, nodes...)
+	case !shell.desktop():
+		var nodes []core.Node
+		for i, c := range cards {
+			nodes = append(nodes, build(i, c))
+		}
+		body = core.VStack(core.Style{Padding: core.Edges{Top: 12, Right: 12, Bottom: bottom, Left: 12}, Gap: 20}, nodes...)
+	default:
+		// The cards are built once and move between the columns, which
+		// are built again when their number changes.
+		held := make([]*core.Holder, len(cards))
+		for i, c := range cards {
+			held[i] = core.NewHolder(cx, func(*core.Scope) core.Node { return build(i, c) })
+		}
+		columns := core.NewMemo(cx, func() int { return columnsFor(320, most, shell.paneWidth(), 12) })
+		body = core.Dynamic(func(cx *core.Scope) core.Node {
+			n := columns.Get()
+			return core.Func(func(cx *core.Scope) core.Node {
+				var cols []core.Node
+				for column := range n {
+					var nodes []core.Node
+					for i, h := range held {
+						if i%n == column {
+							nodes = append(nodes, h.Place())
+						}
+					}
+					cols = append(cols, core.VStack(
+						core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 20},
+						nodes...,
+					))
+				}
+				return core.HStack(
+					core.Style{AlignItems: core.AlignStart, Gap: 12, Padding: core.Edges{Top: 16, Right: 16, Bottom: 32, Left: 16}, Width: core.Pct(100), MaxWidth: core.Pt(core.Points(n)*560 + 32), AlignSelf: core.AlignCenter},
+					cols...,
+				)
+			})
+		})
+	}
+	return core.Scroll{Ref: p.ref, TestID: "demo-scroll", Behavior: p.behavior, BehaviorFunc: p.behaviorFunc,
+		Style:    core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Background: core.ColorBackground},
+		Children: append([]core.Node{body}, p.after...)}
+}
+
+// pageHeaderProps are a page header's options.
+type pageHeaderProps struct {
+	title string
+	// root is the bottom page of its stack: no back button.
+	root bool
+	// onBack is what back does (default: pop the page).
+	onBack func()
+	// left replaces the back button, center the title.
+	left, center, right core.Node
+	// background is the bar's fill (default the page's background).
+	background core.Color
+	// tint is the back button's color (default the accent).
+	tint core.Color
+	// transparent lays it over the content: no fill, no hairline.
+	transparent bool
+}
+
+// pageHeader is a page's header where the app draws it (desktops, the
+// web): a back button while the page is above another, the title and
+// right. In the narrow layout on a desktop it reaches the window's top,
+// keeping clear of the window controls, and drags the window. Phones show
+// their system header with the screen's title instead.
+func pageHeader(cx *core.Scope, p pageHeaderProps) core.Node {
+	tr := locales.For(cx)
+	tint := p.tint
+	if tint == 0 {
+		tint = core.ColorAccent
+	}
+	back := func() bool { return p.left == nil && !p.root && shell.nav.Depth() > 0 }
+	style := func() core.Style {
+		// Like the page under it, the header keeps clear of the left and right safe area.
+		s := core.Style{Height: core.Pt(44), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(0, 12),
+			PaddingEnv: core.EnvEdges{Right: core.EnvSafeArea, Left: core.EnvSafeArea}}
+		if tb := shell.titleBar(cx); tb != (core.Edges{}) {
+			s.Height, s.Padding = core.Pt(ui.ShellHeaderHeight(cx)), core.Edges{Left: tb.Left + 12, Right: tb.Right + 12}
+		}
+		switch {
+		case p.transparent:
+		case p.background != 0:
+			s.Background = p.background
+		default:
+			s.Background, s.Borders, s.BorderColors = core.ColorBackground, core.Edges{Bottom: 1}, core.EdgeColors{Bottom: ui.ColorLine}
+		}
+		return s
+	}
+	var children []core.Node
+	if p.left != nil {
+		children = append(children, p.left)
+	}
+	children = append(children, core.Show{When: back, Then: func(*core.Scope) core.Node {
+		btn := core.View{
+			Role:  core.RoleButton,
+			Label: tr.UiBack(),
+			OnPress: func(core.PressEvent) {
+				if p.onBack != nil {
+					p.onBack()
+				} else {
+					shell.nav.Pop(1)
+				}
+			},
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(32), Gap: 2, Padding: core.Edges{Right: 10, Left: 4}, CornerRadius: ui.RadiusControl, Hover: &core.Style{Background: core.ColorSurfaceHover}, Active: &core.Style{Background: core.ColorSurfacePressed}},
+			Children: []core.Node{
+				core.Icon{SVGFunc: lucide.ChevronLeft, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), Color: tint}},
+				core.Text{Content: tr.UiBack(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, Color: tint}},
+			},
+		}
+		btn.HitSlop = core.All(6)
+		return btn
+	}})
+	center := p.center
+	if center == nil {
+		center = core.Text{Content: p.title, MaxLines: 1, Role: core.RoleHeader, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1), Color: core.ColorText}}
+	}
+	children = append(children, core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1},
+		StyleFunc: func() core.Style {
+			var pad core.Points = 4
+			if back() || p.left != nil {
+				pad = 0
+			}
+			return core.Style{Padding: core.Symmetric(0, pad)}
+		},
+		Children: []core.Node{center},
+	})
+	if p.right != nil {
+		children = append(children, p.right)
+	}
+	header := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, StyleFunc: style, Children: children}
+	if !shell.desktop() {
+		header.Desktop = core.DesktopViewProps{WindowDrag: core.WindowDragOn}
+	}
+	return header
+}
+
+// headerStyle is the system header's colors on every page (iOS, Android).
+var headerStyle = core.Style{Background: core.ColorBackground, Color: core.ColorText, TintColor: core.ColorAccent}
+
+// pageStyle is a page's background.
+var pageStyle = core.Style{Background: core.ColorBackground}
+
+// screen is a page a demo pushes: the system header on phones, the app's
+// own elsewhere.
+func screen(cx *core.Scope, title string, right core.Node, children ...core.Node) base.NavPage {
+	return base.NavPage{Title: title, HeaderStyle: headerStyle, HeaderRight: right,
+		Header:   pageHeader(cx, pageHeaderProps{title: title, right: right}),
+		Style:    pageStyle,
+		Children: children}
+}
+
+// itoa formats an integer.
+func itoa(n int) string { return strconv.Itoa(n) }
+
+// every calls fn every d until cx ends or stop is called. It starts
+// under cx, as later does, so a press handler that remakes its own button
+// (Send becoming Pause) does not end it.
+func every(cx *core.Scope, d time.Duration, fn func()) (stop func()) {
+	stopped := false
+	var cancel func() bool
+	var tick func()
+	tick = func() {
+		if stopped {
+			return
+		}
+		fn()
+		if !stopped {
+			cancel = cx.AfterFunc(d, tick)
+		}
+	}
+	stop = func() {
+		stopped = true
+		if cancel != nil {
+			cancel()
+		}
+	}
+	cx.Post(func() {
+		if !stopped {
+			cx.Cleanup(stop)
+			cancel = cx.AfterFunc(d, tick)
+		}
+	})
+	return stop
+}
+
+// toggled flips a boolean signal.
+func toggled(s *core.Signal[bool]) { s.Update(func(v bool) bool { return !v }) }
+
+// thousands formats n with commas, as en-US does.
+func thousands(n int) string {
+	s := strconv.Itoa(n)
+	if n < 0 {
+		return "-" + thousands(-n)
+	}
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
+
+// transparent is a color that draws nothing; a Color of 0 means unset.
+var transparent = core.RGBA(0xffffff, 0)
+
+// fillPage fills what is left of its parent along both axes and shrinks
+// to it: a page whose scroll views scroll within it instead of growing it
+// past the window (React Native's flex items do not shrink by default).
+var fillPage = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
+
+// clearSides keeps children clear of the left and right safe area (core.EnvSafeArea), such as the vertical status bar beside a foldable's outer display or an iPhone's camera in landscape. It takes both insets away from what the children keep clear of (core.Insets), so a page that pads by the safe area itself does not pad twice. Its own padding shows the background of the page around it. The desktop layout's ui.SidebarShell does the same for its panes itself.
+func clearSides(children ...core.Node) core.Node {
+	return core.VStack(
+		fillPage.Merge(core.Style{PaddingEnv: core.EnvEdges{Left: core.EnvSafeArea, Right: core.EnvSafeArea}}),
+		core.Func(func(cx *core.Scope) core.Node {
+			outer := core.InsetsFunc(cx)
+			core.ProvideInsets(cx, func() core.Edges {
+				in := outer()
+				in.Left, in.Right = 0, 0
+				return in
+			})
+			return core.VStack(fillPage, children...)
+		}),
+	)
+}
+
+// clearPageSides keeps page p's content clear of the left and right safe area (clearSides).
+func clearPageSides(p base.NavPage) base.NavPage {
+	p.Children = []core.Node{clearSides(p.Children...)}
+	return p
+}
+
+// later runs fn after d under cx itself. Scope.AfterFunc belongs to the
+// current owner, which in a press handler is the pressed view's: a timer
+// started there ends when that view goes, as the chat's empty state does
+// once a reply starts. A Post runs under cx, so the timer lives as long
+// as it does.
+func later(cx *core.Scope, d time.Duration, fn func()) {
+	cx.Post(func() { cx.AfterFunc(d, fn) })
+}

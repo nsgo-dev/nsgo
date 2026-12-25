@@ -1,0 +1,378 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"rsc.io/qr"
+
+	"github.com/nsgo-dev/nsgo/internal/appstartup"
+)
+
+// An App Clip is a small part of an iOS app that runs without being
+// installed, from a link, a code or an NFC tag. It is an app of its own,
+// <id>.Clip by default, nested in the app's bundle under AppClips/, which
+// the App Store hands out alone. nsgo builds it from nsgo.yaml's
+// app_clip: a main package of its own, so it links only what it shows and
+// stays within the size the system downloads clips at, or the app's own
+// package, which tells the two apart with mobile.IsAppClip.
+
+const (
+	appClipsDir = "AppClips"
+	// clipSize and clipDigitalSize are how large, uncompressed, a clip
+	// may be: one opened from codes and tags, and one needing iOS 17
+	// opened only from links.
+	clipSize        = 15_000_000
+	clipDigitalSize = 100_000_000
+)
+
+// clipMajor is the major version of c.Minimum, 0 when it is none.
+func clipMajor(c *appClip) int {
+	s, _, _ := strings.Cut(c.Minimum, ".")
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// clipLimit is how large the clip may be.
+func clipLimit(c *appClip) int64 {
+	if clipMajor(c) >= 17 {
+		return clipDigitalSize
+	}
+	return clipSize
+}
+
+// clipProject is the project the App Clip builds as: the app's, under the
+// clip's name, ID and main package, without what only the app has.
+func (p *project) clipProject() *project {
+	c := *p
+	c.clipParent, c.parentClip = p.ID, p.AppClip
+	c.thirdPartyNotices = ""
+	c.Name, c.ID = p.AppClip.Name, p.AppClip.ID
+	c.Dir = p.resolve(p.AppClip.Main)
+	c.AppClip, c.Widgets, c.FileTypes, c.LiveActivities = nil, nil, nil, liveActivities{}
+	c.AppLinks = nil
+	// A clip, kept small, sells nothing: its app does.
+	c.Apple.Purchases = false
+	c.IOS.DeclaredAgeRange = false
+	return &c
+}
+
+// clipPlist returns the entries of an App Clip's Info.plist, "" for an
+// app.
+func (p *project) clipPlist() string {
+	if p.clipParent == "" {
+		return ""
+	}
+	c := p.parentClip
+	return "<key>NSAppClip</key><dict>" +
+		"<key>NSAppClipRequestEphemeralUserNotification</key>" + plistBool(c.Notifications) +
+		"<key>NSAppClipRequestLocationConfirmation</key>" + plistBool(c.Location) + "</dict>"
+}
+
+func plistBool(v bool) string {
+	if v {
+		return "<true/>"
+	}
+	return "<false/>"
+}
+
+// iosClipApp is the App Clip in an iOS bundle.
+func iosClipApp(p *project, app string) string {
+	return filepath.Join(app, appClipsDir, p.AppClip.Name+".app")
+}
+
+// addIOSAppClip builds the App Clip into an iOS bundle, signed ad hoc for
+// the simulator as the app is; device builds sign it with the app
+// (signIOSClip). A device build larger than the system downloads clips at
+// fails, as the App Store would refuse it.
+func addIOSAppClip(ctx context.Context, p *project, app string, simulator bool) error {
+	if p.AppClip == nil {
+		return nil
+	}
+	clip, err := buildIOSApp(ctx, p.clipProject(), iOS, filepath.Join(app, appClipsDir), simulator)
+	if err != nil {
+		return fmt.Errorf("the App Clip: %w", err)
+	}
+	size, limit := dirSize(clip), clipLimit(p.AppClip)
+	switch {
+	case size > limit && simulator:
+		warnIn(ctx, "the App Clip takes %s, more than the %s a device downloads it at", formatSize(size), formatSize(limit))
+	case size > limit && limit == clipSize:
+		return fmt.Errorf("the App Clip takes %s, more than the %s iOS 16 downloads it at: link less into %s, or set app_clip.minimum to 17.0 for %s when only links open it",
+			formatSize(size), formatSize(limit), p.AppClip.Main, formatSize(clipDigitalSize))
+	case size > limit:
+		return fmt.Errorf("the App Clip takes %s, more than the %s iOS downloads it at", formatSize(size), formatSize(limit))
+	case size > clipSize:
+		detailIn(ctx, "the App Clip takes %s: only links open it, never codes or NFC tags", formatSize(size))
+	}
+	return nil
+}
+
+// clipStorageGroup opts a clip and its full app into shared persistent
+// storage only when apple.app_group is explicit. Widgets alone keep the
+// app's existing sandbox storage.
+func (p *project) clipStorageGroup() string {
+	if p.AppClip != nil || p.clipParent != "" {
+		return p.Apple.AppGroup
+	}
+	return ""
+}
+
+func (p *project) clipStoragePlist() string {
+	if group := p.clipStorageGroup(); group != "" {
+		return "<key>" + appstartup.StorageAppGroupKey + "</key><string>" + xmlText(group) + "</string>"
+	}
+	return ""
+}
+
+func (p *project) needsIOSAppGroup() bool {
+	return p.iosExtension() || p.iosShares() || p.clipStorageGroup() != ""
+}
+
+// checkIOSAppGroup refuses a profile that cannot reach the configured
+// shared container, before signing a build that would fail at startup.
+func (p *project) checkIOSAppGroup(entitlements map[string]any, profile string) error {
+	groups, _ := entitlements["com.apple.security.application-groups"].([]any)
+	if p.needsIOSAppGroup() && !slices.Contains(groups, any(p.appGroup())) {
+		return fmt.Errorf("%s does not grant the app group %s", profile, p.appGroup())
+	}
+	return nil
+}
+
+// simulatorEntitlements are what an iOS bundle's ad hoc signature claims
+// for the simulator, which grants them from it: the app group the app
+// shares with its widgets or App Clip. The simulator refuses to launch
+// an app whose ad hoc signature claims a developer entitlement, so the
+// tie between an app and its clip is left to device builds' profiles.
+func (p *project) simulatorEntitlements() map[string]any {
+	if !p.needsIOSAppGroup() {
+		return nil
+	}
+	return p.groupEntitlements()
+}
+
+// clipDomains are the associated domains of a clip opened from domains.
+func clipDomains(domains []string) []any {
+	out := make([]any, len(domains))
+	for i, d := range domains {
+		out[i] = "appclips:" + d
+	}
+	return out
+}
+
+// signIOSClip signs an iOS device build's App Clip with
+// sign.clip_profile, which it embeds and takes the entitlements from,
+// with its frameworks, before the app is signed.
+func signIOSClip(ctx context.Context, p *project, app, identity string) error {
+	if p.AppClip == nil {
+		return nil
+	}
+	clip := iosClipApp(p, app)
+	id := p.AppClip.ID
+	if p.Sign.ClipProfile == "" {
+		return fmt.Errorf("the App Clip %s needs sign.clip_profile, its own provisioning profile", id)
+	}
+	data, err := os.ReadFile(p.Sign.ClipProfile)
+	if err != nil {
+		return err
+	}
+	profile, err := readProfile(ctx, data)
+	if err != nil {
+		return fmt.Errorf("%s: %w", rel(p.Sign.ClipProfile), err)
+	}
+	entitlements, ok := profile["Entitlements"].(map[string]any)
+	if !ok {
+		return fmt.Errorf("%s has no entitlements", rel(p.Sign.ClipProfile))
+	}
+	appID, _ := entitlements["application-identifier"].(string)
+	if !profileAllows(appID, id) {
+		return fmt.Errorf("sign.clip_profile is for %s, not %s", appID, id)
+	}
+	if err := p.clipProject().checkIOSAppGroup(entitlements, "sign.clip_profile"); err != nil {
+		return err
+	}
+	entitlements["application-identifier"] = signedAppID(appID, id)
+	delete(entitlements, appAttestEntitlement)
+	if err := p.clipProject().claimKeychainAccessGroups(entitlements, entitlements, id, "sign.clip_profile"); err != nil {
+		return err
+	}
+	if _, ok := entitlements["com.apple.developer.parent-application-identifiers"]; !ok {
+		return fmt.Errorf("sign.clip_profile is not an App Clip's: its App ID must be the clip of %s", p.ID)
+	}
+	if domains := p.AppClip.Domains; len(domains) > 0 {
+		if _, ok := entitlements["com.apple.developer.associated-domains"]; !ok {
+			return fmt.Errorf("sign.clip_profile does not grant Associated Domains, which app_clip.domains needs")
+		}
+		entitlements["com.apple.developer.associated-domains"] = clipDomains(domains)
+	} else {
+		delete(entitlements, "com.apple.developer.associated-domains")
+	}
+	if err := os.WriteFile(filepath.Join(clip, "embedded.mobileprovision"), data, 0o644); err != nil {
+		return err
+	}
+	ents, err := writeEntitlements(entitlements)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(ents)
+	if err := signFrameworks(ctx, clip, identity); err != nil {
+		return err
+	}
+	return run(ctx, "codesign", "--force", "--sign", identity, "--entitlements", ents, "--generate-entitlement-der", clip)
+}
+
+// startIOSClip installs the App Clip of the app built at app on the
+// simulator udid alone, as the system installs it from a link, and
+// launches it opened from url, which Xcode's _XCAppClipURL passes it, and
+// connected to the dev server as env says (simulatorEnv).
+func startIOSClip(ctx context.Context, p *project, udid, app, url string, env []string) (stop func(), wait func(context.Context) error, err error) {
+	if err := run(ctx, "xcrun", "simctl", "install", udid, iosClipApp(p, app)); err != nil {
+		return nil, nil, err
+	}
+	event("open the App Clip from %s", url)
+	return startProcessEnv(append([]string{"SIMCTL_CHILD__XCAppClipURL=" + url}, env...),
+		"xcrun", "simctl", "launch", "--console-pty", "--terminate-running-process", udid, p.AppClip.ID)
+}
+
+// xcodeClipEntitlements associates either a standalone or embedded clip with
+// the same parent. Xcode fills the signing team's AppIdentifierPrefix.
+func (p *project) xcodeClipEntitlements() map[string]any {
+	ents := map[string]any{
+		"com.apple.developer.on-demand-install-capable":      true,
+		"com.apple.developer.parent-application-identifiers": []any{"$(AppIdentifierPrefix)" + p.clipParent},
+		keychainAccessGroupsEntitlement:                      p.xcodeKeychainAccessGroups(p.ID),
+	}
+	if p.clipStorageGroup() != "" {
+		ents["com.apple.security.application-groups"] = []any{p.appGroup()}
+	}
+	if domains := p.parentClip.Domains; len(domains) > 0 {
+		ents["com.apple.developer.associated-domains"] = clipDomains(domains)
+	}
+	if p.Apple.SignInWithApple {
+		ents[signInWithAppleEntitlement] = signInWithApple()
+	}
+	return ents
+}
+
+// iosClipSignScript copies the Go-built clip into the product its own target
+// signs. The parent's embedding phase copies that signed product afterward.
+const iosClipSignScript = `set -e
+app="$CODESIGNING_FOLDER_PATH"
+mkdir -p "$app"
+for file in "$SRCROOT/unsigned/AppClips/$FULL_PRODUCT_NAME"/*; do
+	name=$(basename "$file")
+	case "$name" in
+		Info.plist|PkgInfo|_CodeSignature|embedded.mobileprovision) continue ;;
+	esac
+	cp -R "$file" "$app/"
+done
+chmod +x "$app/$EXECUTABLE_NAME"
+for fw in "$app"/Frameworks/*.framework; do
+	[ -d "$fw" ] && codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" "$fw"
+done
+true
+`
+
+// startIOSDeviceClip signs the App Clip of the app built at bundle for
+// device with Xcode, working in work, installs it alone, as Xcode runs a
+// clip's scheme, and launches it opened from url. Its link then opens it
+// from codes too, once the device's Local Experiences list it.
+func startIOSDeviceClip(ctx context.Context, p *project, bundle, work, team string, device iosDevice, url string) (app, error) {
+	if freeTeam(ctx, team) {
+		return app{}, fmt.Errorf("the team %s is a personal team, which Apple lets sign no App Clip: pass -team with a team of the Apple Developer Program", team)
+	}
+	signed, err := signIOSApp(ctx, p.clipProject(), iOS, iosClipApp(p, bundle), work, team, device)
+	if err != nil {
+		return app{}, err
+	}
+	event("install the App Clip on %s", device.Name)
+	if err := run(ctx, "xcrun", "devicectl", "device", "install", "app", "--device", device.UDID, signed); err != nil {
+		return app{}, err
+	}
+	env, _ := json.Marshal(map[string]string{"_XCAppClipURL": url})
+	event("open the App Clip from %s", url)
+	if code := qrLines(url); code != nil && terminalOf().color {
+		detail("with the link in Settings > Developer > Local Experiences, the camera opens the clip from this code:")
+		for _, l := range code {
+			line(l)
+		}
+	}
+	stop, wait, err := startProcess("xcrun", "devicectl", "device", "process", "launch", "--console", "--terminate-existing",
+		"--environment-variables", string(env), "--device", device.UDID, p.AppClip.ID)
+	if err != nil {
+		return app{}, err
+	}
+	return app{stop: stop, wait: wait}, nil
+}
+
+// freeTeam reports whether Xcode knows team as a personal team, which
+// signs no App Clip or associated domains.
+func freeTeam(ctx context.Context, team string) bool {
+	out, err := exec.CommandContext(ctx, "defaults", "export", "com.apple.dt.Xcode", "-").Output()
+	if err != nil {
+		return false
+	}
+	return xcodeFreeTeam(out, team)
+}
+
+// xcodeFreeTeam reports whether Xcode's preferences, as defaults exports
+// them, list team as a personal team.
+func xcodeFreeTeam(prefs []byte, team string) bool {
+	v, err := decodePlist(prefs)
+	if err != nil {
+		return false
+	}
+	root, _ := v.(map[string]any)
+	accounts, _ := root["IDEProvisioningTeamByIdentifier"].(map[string]any)
+	for _, teams := range accounts {
+		list, _ := teams.([]any)
+		for _, t := range list {
+			d, _ := t.(map[string]any)
+			if d["teamID"] == team {
+				free, _ := d["isFreeProvisioningTeam"].(bool)
+				return free
+			}
+		}
+	}
+	return false
+}
+
+// qrLines draws a QR code of text for the terminal, two of its rows to a
+// line of half blocks in black and white, whatever the terminal's colors,
+// within the quiet zone scanners need.
+func qrLines(text string) []string {
+	code, err := qr.Encode(text, qr.M)
+	if err != nil {
+		return nil
+	}
+	const quiet = 4
+	var lines []string
+	for y := -quiet; y < code.Size+quiet; y += 2 {
+		var b strings.Builder
+		for x := -quiet; x < code.Size+quiet; x++ {
+			// The upper half block takes the top module's color, its
+			// background the bottom's.
+			fg, bg := "97", "107"
+			if code.Black(x, y) {
+				fg = "30"
+			}
+			if code.Black(x, y+1) {
+				bg = "40"
+			}
+			fmt.Fprintf(&b, "\x1b[%s;%sm▀", fg, bg)
+		}
+		b.WriteString("\x1b[0m")
+		lines = append(lines, b.String())
+	}
+	return lines
+}

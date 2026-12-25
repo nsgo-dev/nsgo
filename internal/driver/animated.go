@@ -1,0 +1,537 @@
+package driver
+
+import (
+	"math"
+	"time"
+)
+
+// Interpolation maps a node through piecewise-linear ranges.
+type Interpolation struct {
+	// Input is increasing; Output (numbers) or Colors has one entry for
+	// each.
+	Input  []float64
+	Output []float64
+	Colors []Color
+	// ExtrapolateLeft and ExtrapolateRight say what happens outside
+	// Input; Extrapolate sets both.
+	Extrapolate, ExtrapolateLeft, ExtrapolateRight Extrapolate
+	// Easing curves each segment.
+	Easing Easing
+}
+
+// Extrapolate is what an interpolation does outside its input range; 0
+// clamps.
+type Extrapolate uint8
+
+const (
+	// ExtrapolateClamp keeps the first or last output.
+	ExtrapolateClamp Extrapolate = iota + 1
+	// ExtrapolateExtend continues the first or last segment.
+	ExtrapolateExtend
+	// ExtrapolateIdentity returns the input unchanged.
+	ExtrapolateIdentity
+)
+
+// MathOp is an arithmetic node's operation.
+type MathOp uint8
+
+const (
+	MathAdd MathOp = iota + 1
+	MathSub
+	MathMul
+	// MathDiv is 0 when b is 0.
+	MathDiv
+	// MathMod is never negative for a positive b.
+	MathMod
+)
+
+// Operand is an arithmetic node's operand: another node, or Const when
+// Node is 0.
+type Operand struct {
+	Node  uint32
+	Const float64
+}
+
+// AnimatedProp is a view property an animated node drives.
+type AnimatedProp uint8
+
+const (
+	PropOpacity AnimatedProp = iota
+	PropTranslateX
+	PropTranslateY
+	PropScale
+	PropScaleX
+	PropScaleY
+	PropRotate
+	PropBackground
+	PropBorderColor
+	PropShadowColor
+	PropShadowRadius
+	// PropShadowOpacity multiplies the shadow color's alpha.
+	PropShadowOpacity
+	// PropTextColor colors a text's whole content, its spans included.
+	PropTextColor
+	// PropRotateX and PropRotateY turn the view out of its plane, in
+	// degrees.
+	PropRotateX
+	PropRotateY
+	// PropCount is the number of animated props.
+	PropCount
+)
+
+// Bitmasks of AnimatedValues.Set for composite style properties.
+const (
+	AnimatedTransformMask uint16 = 1<<PropTranslateX | 1<<PropTranslateY |
+		1<<PropScale | 1<<PropScaleX | 1<<PropScaleY |
+		1<<PropRotate | 1<<PropRotateX | 1<<PropRotateY
+	AnimatedShadowColorMask uint16 = 1<<PropShadowColor | 1<<PropShadowOpacity
+	AnimatedShadowMask      uint16 = AnimatedShadowColorMask | 1<<PropShadowRadius
+)
+
+// Easing is how a timing animation or an interpolation segment
+// progresses: a cubic Bézier, or one of React Native's curves. Its zero
+// value is linear.
+type Easing struct {
+	Kind EasingKind
+	// Mode turns a curve around; Bézier curves ignore it.
+	Mode EaseMode
+	// Bezier is EasingBezier's curve.
+	Bezier Curve
+	// Param is Poly's exponent, Elastic's bounciness and Back's
+	// overshoot; 0 takes React Native's default. It is Steps's count.
+	Param float64
+	// Steps is where EasingSteps jumps, as CSS's steps().
+	Steps StepPosition
+}
+
+// StepPosition is where a steps easing jumps, as CSS's step positions.
+type StepPosition uint8
+
+const (
+	// JumpEnd holds each step to its end: steps(n, end), the default.
+	JumpEnd StepPosition = iota
+	// JumpStart jumps at each step's start.
+	JumpStart
+	// JumpNone holds the first and the last value a step each.
+	JumpNone
+	// JumpBoth jumps at the start and the end.
+	JumpBoth
+)
+
+// EasingKind is an easing's shape.
+type EasingKind uint8
+
+const (
+	EasingBezier EasingKind = iota
+	EasingQuad
+	EasingCubic
+	EasingPoly
+	EasingSin
+	EasingCircle
+	EasingExp
+	EasingElastic
+	EasingBack
+	EasingBounce
+	// EasingSteps jumps through Param equal steps, as CSS's steps().
+	EasingSteps
+)
+
+// EaseMode applies a curve as is, mirrored, or both halves.
+type EaseMode uint8
+
+const (
+	EaseModeIn EaseMode = iota
+	EaseModeOut
+	EaseModeInOut
+)
+
+// Animation is a description of how values move: Timing, Spring and
+// Decay move one value, and Sequence, Parallel, Stagger, Delay and Loop
+// compose them. StartAnimation runs it on the platform.
+type Animation struct {
+	Kind AnimationKind
+	// Value is the node a Timing, Spring or Decay moves; To where Timing
+	// and Spring take it.
+	Value  uint32
+	To     float64
+	Timing TimingConfig
+	Spring SpringConfig
+	Decay  DecayConfig
+	// Steps are a composite's animations.
+	Steps []*Animation
+	// Delay is Delay's wait and Stagger's interval.
+	Delay time.Duration
+	// Iterations is Loop's count; 0 repeats forever. NoReset starts each
+	// iteration where the last ended, rather than with its values back
+	// at their start.
+	Iterations int
+	NoReset    bool
+	// FrameRate caps how many times a second the whole run moves its
+	// values, on the animation StartAnimation is given; 0 is every frame
+	// the display has.
+	FrameRate float64
+}
+
+// AnimationKind is what an Animation does.
+type AnimationKind uint8
+
+const (
+	AnimationTiming AnimationKind = iota + 1
+	AnimationSpring
+	AnimationDecay
+	AnimationSequence
+	AnimationParallel
+	AnimationStagger
+	AnimationDelay
+	AnimationLoop
+)
+
+// TimingConfig is a timing animation's: Duration (500 ms when 0) along
+// Easing, after Delay.
+type TimingConfig struct {
+	Duration time.Duration
+	Easing   Easing
+	Delay    time.Duration
+}
+
+// SpringConfig is a damped spring's: Stiffness 100, Damping 10 and Mass 1
+// when 0. Velocity, in units per second, replaces the value's current
+// velocity when it is not 0.
+type SpringConfig struct {
+	Stiffness, Damping, Mass float64
+	Velocity                 float64
+}
+
+// DecayConfig slows a value from Velocity (units per second; the value's
+// current velocity when 0) by Deceleration per millisecond (0.998 when
+// 0). With Clamp it stays within Min and Max: it stops at a bound, or
+// bounces off it keeping Bounce of its speed.
+type DecayConfig struct {
+	Velocity     float64
+	Deceleration float64
+	Clamp        bool
+	Min, Max     float64
+	Bounce       float64
+}
+
+// AnimationOpKind is a change to the animation graph.
+type AnimationOpKind uint8
+
+const (
+	// AnimCreateValue makes value Node at Value.
+	AnimCreateValue AnimationOpKind = iota + 1
+	// AnimCreateInterpolate makes Node map Input through Interpolation.
+	AnimCreateInterpolate
+	// AnimCreateMath makes Node combine A and B with Math.
+	AnimCreateMath
+	// AnimCreateDiffClamp makes Node follow Input's changes within Min
+	// and Max; with Snap it settles at its nearer bound when the scroll
+	// view its input follows comes to rest.
+	AnimCreateDiffClamp
+	// AnimSet, AnimSetOffset, AnimFlattenOffset, AnimExtractOffset and
+	// AnimStopValue change value Node.
+	AnimSet
+	AnimSetOffset
+	AnimFlattenOffset
+	AnimExtractOffset
+	AnimStopValue
+	// AnimRead answers ID with Node's current numeric output in an EventAnimation.
+	AnimRead
+	// AnimStart runs Animation as ID; its end is an EventAnimation.
+	AnimStart
+	// AnimStop ends run ID early.
+	AnimStop
+	// AnimBind makes Node drive Prop of View; Node 0 unbinds it.
+	AnimBind
+	// AnimBindPan has drags on View set values X and Y to their
+	// translation, and AnimBindScroll has scroll view View set them to its
+	// offset.
+	AnimBindPan
+	AnimBindScroll
+	// AnimRelease drops Node.
+	AnimRelease
+	// AnimBindPinch has pinches on View scale value Node, and
+	// AnimBindRotation has rotations on View turn it, in radians.
+	AnimBindPinch
+	AnimBindRotation
+	// AnimReset ends run ID unfinished, if it runs, and puts the values
+	// it moves back where they were when it started.
+	AnimReset
+	// AnimForgetRun drops what the animator keeps of run ID for a reset.
+	AnimForgetRun
+	// AnimBindPull has vertical scroll view View set value Node to how
+	// far it is pulled past its top: 0 at rest, the room kept above the
+	// content while it refreshes.
+	AnimBindPull
+	// AnimCreateRubberBand makes Node follow Input but resist it past Min
+	// and Max, never by more than Value, the size of what moves
+	// (RubberBand).
+	AnimCreateRubberBand
+)
+
+// AnimationOp is one change to the animation graph.
+type AnimationOp struct {
+	Kind          AnimationOpKind
+	Node          uint32
+	Value         float64
+	Input         uint32
+	Interpolation *Interpolation
+	Math          MathOp
+	A, B          Operand
+	Min, Max      float64
+	// Snap makes a diff clamp settle at a bound when its scroll view
+	// rests.
+	Snap bool
+	// ID names a run or a read.
+	ID        uint32
+	Animation *Animation
+	// Endless marks a run its owner starts again whenever it ends, as a
+	// shader's clock is, so Ending does not wait for it.
+	Endless bool
+	View    NodeID
+	Prop    AnimatedProp
+	X, Y    uint32
+}
+
+// LayoutAnimation animates the frame changes, insertions and removals of
+// one commit on the platform, as React Native's LayoutAnimation does.
+// Create animates the views the commit inserts, Update those whose frame
+// changes, Delete those it removes; a nil phase leaves its changes
+// instant. OnEnd, when set, runs once on the engine goroutine after the
+// animation finishes (accounting for every configured phase's delay and
+// duration, or spring settling time; immediately under reduced motion).
+type LayoutAnimation struct {
+	Create, Update, Delete *LayoutTransition
+	OnEnd                  func()
+}
+
+// End returns the longest completion duration across all configured phases
+// (Create, Update and Delete), accounting for each phase's delay and
+// duration (or settling time for LayoutSpring).
+func (a *LayoutAnimation) End() time.Duration {
+	if a == nil {
+		return 0
+	}
+	var end time.Duration
+	for _, tr := range [...]*LayoutTransition{a.Create, a.Update, a.Delete} {
+		if tr != nil {
+			end = max(end, tr.End())
+		}
+	}
+	return end
+}
+
+// LayoutTransition is how one kind of change animates.
+type LayoutTransition struct {
+	Curve LayoutCurve
+	// Response is LayoutSpring's undamped natural period, as gpui-base's Spring: stiffness k = (2π/Response)², mass 1. When Curve is LayoutSpring, the spring runs by its physics until it settles rather than for Duration. When Response is 0 and Duration is positive, Response is derived from Duration and the damping ratio so duration-based spring configs settle in about that time; when both are 0, Response defaults to 500 ms.
+	Response time.Duration
+	// DampingRatio is LayoutSpring's damping ratio (ζ): < 1 underdamped (overshoots), 1 critically damped, > 1 overdamped. When 0, Damping is used if positive, else 1 (critically damped).
+	DampingRatio float64
+	// Damping is LayoutSpring's damping ratio when DampingRatio is 0, kept for React Native-style spring configs.
+	Damping float32
+	// Bezier is LayoutBezier's curve.
+	Bezier Curve
+	// Property is what appearing and disappearing views animate.
+	Property LayoutProperty
+	Duration time.Duration
+	Delay    time.Duration
+}
+
+// LayoutCurve is how a layout change progresses.
+type LayoutCurve uint8
+
+const (
+	LayoutLinear LayoutCurve = iota
+	LayoutEaseIn
+	LayoutEaseOut
+	LayoutEaseInEaseOut
+	// LayoutSpring springs by its physics (Response and DampingRatio), running until it settles rather than for a duration.
+	LayoutSpring
+	// LayoutKeyboard is the software keyboard's own curve, timed from
+	// when the keyboard started to move where the platform knows it.
+	LayoutKeyboard
+	// LayoutBezier follows Bezier, a style transition's easing.
+	LayoutBezier
+)
+
+// KeyboardCurve is UIKit's keyboard curve, as near as a cubic Bézier
+// comes; Android's runtime uses the IME's interpolator instead.
+var KeyboardCurve = Curve{0.38, 0.7, 0.125, 1}
+
+// LayoutProperty is what appearing and disappearing views animate.
+type LayoutProperty uint8
+
+const (
+	// LayoutOpacity fades them.
+	LayoutOpacity LayoutProperty = iota
+	// LayoutScale grows and shrinks them from their center.
+	LayoutScale
+)
+
+// At returns the transition's progress at elapsed time since the change, and whether it is done. A spring may overshoot 1 and runs until it settles rather than stopping at Duration.
+func (tr *LayoutTransition) At(elapsed time.Duration) (float64, bool) {
+	if tr.Curve == LayoutSpring {
+		if elapsed <= tr.Delay {
+			return 0, false
+		}
+		respSec, zeta := tr.springParams()
+		w0 := 2 * math.Pi / respSec
+		y, _, settled := evalSpring1D(-1, 0, w0, zeta, (elapsed - tr.Delay).Seconds(), springUnitSettleEps)
+		if settled {
+			return 1, true
+		}
+		return 1 + y, false
+	}
+	x := 1.0
+	if tr.Duration > 0 {
+		x = float64(elapsed-tr.Delay) / float64(tr.Duration)
+	}
+	if x <= 0 {
+		return 0, false
+	}
+	if x >= 1 {
+		return 1, true
+	}
+	switch tr.Curve {
+	case LayoutEaseIn:
+		return EaseIn.At(x), false
+	case LayoutEaseOut:
+		return EaseOut.At(x), false
+	case LayoutEaseInEaseOut:
+		return EaseInOut.At(x), false
+	case LayoutKeyboard:
+		return KeyboardCurve.At(x), false
+	case LayoutBezier:
+		return tr.Bezier.At(x), false
+	}
+	return x, false
+}
+
+// End is when the transition is done: Delay + Duration for timed curves, or Delay plus the unit-step settling time for LayoutSpring.
+func (tr *LayoutTransition) End() time.Duration {
+	if tr == nil {
+		return 0
+	}
+	delay := max(tr.Delay, 0)
+	if tr.Curve == LayoutSpring {
+		return delay + tr.springSettleDuration()
+	}
+	return delay + max(tr.Duration, 0)
+}
+
+const (
+	// firstFrameStall is the gap after an animation's first step past which
+	// a display frame assumes commit/layout work held the UI thread.
+	firstFrameStall = 50 * time.Millisecond
+	// firstFrameStep is how far along an animation counts on the display
+	// frame after a stalled first one (one 60 Hz frame).
+	firstFrameStep = time.Second / 60
+)
+
+// FirstFrameStall reports how far to shift an animation's start forward when
+// its first step was at first and the next display frame arrives at now.
+// rate is the animation's capped frame rate in Hz (0 for uncapped).
+// It returns (shift, true) only when now-first exceeds max(50ms, 2/rate).
+func FirstFrameStall(first, now time.Duration, rate float64) (time.Duration, bool) {
+	limit := firstFrameStall
+	if rate > 0 {
+		if twoFrames := time.Duration(float64(2*time.Second) / rate); twoFrames > limit {
+			limit = twoFrames
+		}
+	}
+	gap := now - first
+	if gap > limit {
+		return gap - firstFrameStep, true
+	}
+	return 0, false
+}
+
+// LayoutPhase tracks a Create or Delete phase of a LayoutAnimation with
+// first-frame stall protection for display frames (StepFrame) while keeping
+// real time for deadline steps (Step).
+type LayoutPhase struct {
+	tr         LayoutTransition
+	start      time.Duration
+	firstFrame bool
+	done       bool
+}
+
+// StartLayoutPhase begins a layout appear/disappear phase at start.
+func StartLayoutPhase(tr LayoutTransition, start time.Duration) LayoutPhase {
+	return LayoutPhase{
+		tr:         tr,
+		start:      start,
+		firstFrame: tr.Curve != LayoutKeyboard,
+	}
+}
+
+// Step advances p in real time (used for deadline steps and tests).
+func (p *LayoutPhase) Step(now time.Duration) (float64, bool) {
+	if p.done {
+		return 1, true
+	}
+	if now > p.start {
+		p.firstFrame = false
+	}
+	v, done := p.tr.At(now - p.start)
+	if done {
+		p.done = true
+	}
+	return v, done
+}
+
+// StepFrame advances p for a display frame: if the display frame after its
+// first step was stalled past 50 ms, the start shifts forward once so the
+// animation begins from about that frame.
+func (p *LayoutPhase) StepFrame(now time.Duration) (float64, bool) {
+	if p.done {
+		return 1, true
+	}
+	if p.firstFrame && now > p.start {
+		p.firstFrame = false
+		if shift, ok := FirstFrameStall(p.start, now, 0); ok {
+			p.start += shift
+		}
+	}
+	return p.Step(now)
+}
+
+// Transition returns the phase's transition configuration.
+func (p *LayoutPhase) Transition() LayoutTransition { return p.tr }
+
+// Deadline returns when p finishes on its current start time.
+func (p *LayoutPhase) Deadline() time.Duration { return p.start + p.tr.End() }
+
+// Done reports whether p has finished.
+func (p *LayoutPhase) Done() bool { return p.done }
+
+// RubberBand resists x past lo and hi as a scroll view's edge resists a
+// drag, with UIKit's constant: past a bound it moves less the farther it
+// goes, never more than dimension, the size of what moves.
+func RubberBand(x, lo, hi, dimension float64) float64 {
+	const c = 0.55
+	band := func(over float64) float64 {
+		if dimension <= 0 {
+			return 0
+		}
+		return (1 - 1/(over*c/dimension+1)) * dimension
+	}
+	switch {
+	case x < lo:
+		return lo - band(lo-x)
+	case x > hi:
+		return hi + band(x-hi)
+	}
+	return x
+}
+
+// LerpBounds interpolates a frame from a to b at progress p, never to a
+// negative size.
+func LerpBounds(a, b Bounds, p float64) Bounds {
+	l := func(x, y Points) Points { return x + Points(float64(y-x)*p) }
+	return Bounds{
+		Origin: Point{X: l(a.Origin.X, b.Origin.X), Y: l(a.Origin.Y, b.Origin.Y)},
+		Size:   Size{Width: max(l(a.Size.Width, b.Size.Width), 0), Height: max(l(a.Size.Height, b.Size.Height), 0)},
+	}
+}
