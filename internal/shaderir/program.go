@@ -90,6 +90,10 @@ type Program struct {
 	FragmentSource []byte
 
 	uniformFactors []uint32
+
+	// rayQuery is UsesRayQuery's answer when rayQueryOf is this Program, which MemoizeRayQuery sets; a copy has another address, so it never inherits a stale answer.
+	rayQuery   bool
+	rayQueryOf *Program
 }
 
 type Func struct {

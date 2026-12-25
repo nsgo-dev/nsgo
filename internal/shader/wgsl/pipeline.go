@@ -126,6 +126,7 @@ func (e *pipelineEntries) selectEntries(vertex, fragment, compute string) (*shad
 	if err != nil {
 		return nil, pipelineError(e.src, err)
 	}
+	p.MemoizeRayQuery()
 	if e.programs == nil {
 		e.programs = make(map[pipelineEntryNames]*shaderir.Program)
 	}
@@ -484,6 +485,7 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 	}
 	c.checkPrivateAlias(entryInfos)
 	c.compileReachedBuiltins(entryInfos, compiledBuiltins)
+	p.MemoizeRayQuery()
 	return res
 }
 

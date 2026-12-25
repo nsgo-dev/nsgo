@@ -189,14 +189,51 @@ func (p *Program) FragDepthOutput() int {
 	return -1
 }
 
-// UsesRayQuery reports whether p binds an acceleration structure, holds a ray_query/acceleration_structure value, or calls a ray query built-in.
+// UsesRayQuery reports whether p binds an acceleration structure, holds a ray_query/acceleration_structure value, or calls a ray query built-in. It returns the answer MemoizeRayQuery stored for p, and walks p otherwise.
 func (p *Program) UsesRayQuery() bool {
+	if p.rayQueryOf == p {
+		return p.rayQuery
+	}
+	return p.walkRayQuery()
+}
+
+// MemoizeRayQuery walks p once and stores the answer UsesRayQuery returns, which every pipeline creation and each backend asks for. Call it after building p and before sharing it: storing it later would race with readers, and a Program must not change after it. A copy of p (such as `q := *p`) does not inherit the answer, so a builder that copies a Program and changes the copy calls it again on the copy.
+func (p *Program) MemoizeRayQuery() {
+	p.rayQuery = p.walkRayQuery()
+	p.rayQueryOf = p
+}
+
+// walkRayQuery reports whether p uses ray queries. Backends emit every function of p, reached or not, so it looks at the entry points and all of p.Funcs.
+func (p *Program) walkRayQuery() bool {
 	for _, b := range p.Bindings {
 		if b.Kind == BindingAccelerationStructure {
 			return true
 		}
 	}
-	return p.callsRayQuery(p.ComputeFunc.Block, p.VertexFunc.Block, p.FragmentFunc.Block) || p.callsRayQuery(nil)
+	blocks := []*Block{p.ComputeFunc.Block, p.VertexFunc.Block, p.FragmentFunc.Block}
+	if slices.ContainsFunc(blocks, blockUsesRayQueryType) {
+		return true
+	}
+	for i := range p.Funcs {
+		if funcUsesRayQueryType(&p.Funcs[i]) {
+			return true
+		}
+		blocks = append(blocks, p.Funcs[i].Block)
+	}
+	// Every function is walked as a root, so calls need not be followed, and an acceleration structure binding already returned above.
+	found := false
+	visit := func(e *Expr) {
+		if e.Type == BuiltinFuncExpr && strings.HasPrefix(string(e.BuiltinFunc), "rayQuery") {
+			found = true
+		}
+	}
+	for _, b := range blocks {
+		walkExprs(visit, b)
+		if found {
+			return true
+		}
+	}
+	return false
 }
 
 func typeUsesRayQuery(t Type) bool {
@@ -230,51 +267,6 @@ func funcUsesRayQueryType(f *Func) bool {
 		return true
 	}
 	return blockUsesRayQueryType(f.Block)
-}
-
-// callsRayQuery reports whether roots, or the functions they reach, use a ray query built-in, ray_query/acceleration_structure type, or acceleration_structure binding; with a nil root, whether any function of p does.
-func (p *Program) callsRayQuery(roots ...*Block) bool {
-	funcs := make(map[int]*Func, len(p.Funcs))
-	for i := range p.Funcs {
-		funcs[p.Funcs[i].Index] = &p.Funcs[i]
-	}
-	all := len(roots) == 1 && roots[0] == nil
-	if all {
-		roots = roots[:0]
-		for i := range p.Funcs {
-			if funcUsesRayQueryType(&p.Funcs[i]) {
-				return true
-			}
-			roots = append(roots, p.Funcs[i].Block)
-		}
-	}
-	seen := map[int]bool{}
-	found := false
-	var visit func(e *Expr)
-	visit = func(e *Expr) {
-		switch {
-		case e.Type == BuiltinFuncExpr && strings.HasPrefix(string(e.BuiltinFunc), "rayQuery"):
-			found = true
-		case e.Type == BindingVariable && e.Index >= 0 && e.Index < len(p.Bindings) && p.Bindings[e.Index].Kind == BindingAccelerationStructure:
-			found = true
-		case e.Type == FunctionExpr && !all && !seen[e.Index]:
-			seen[e.Index] = true
-			if fn := funcs[e.Index]; fn != nil {
-				if funcUsesRayQueryType(fn) {
-					found = true
-					return
-				}
-				walkExprs(visit, fn.Block)
-			}
-		}
-	}
-	for _, b := range roots {
-		if blockUsesRayQueryType(b) {
-			return true
-		}
-		walkExprs(visit, b)
-	}
-	return found
 }
 
 // SampledTextures reports, for each binding, whether p may read it through a sampler. A texture passed to a function counts, because what the function does with it is not followed.

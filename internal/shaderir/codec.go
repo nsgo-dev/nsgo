@@ -1191,5 +1191,6 @@ func (d *irDecoder) program() (*Program, error) {
 	if p.ComputeEntry, err = d.str(); err != nil {
 		return nil, err
 	}
+	p.MemoizeRayQuery()
 	return p, nil
 }
