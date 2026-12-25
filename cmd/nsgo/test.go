@@ -675,13 +675,31 @@ func appendCoverProfile(to, from string) error {
 	return err
 }
 
-// splitTestArgs takes the project directory or the go package patterns before forwarded Go flags, and what follows them. flag.Parse already consumes -- when no pattern precedes it.
+// splitTestArgs takes the project directory or the go package patterns before forwarded Go flags, and what follows them without its first --, which go test would take, with every flag after it, as the test binary's arguments. The -- may follow other go test flags; one that is a flag's value, comes after -args or comes second stays, as go test reads those itself.
 func splitTestArgs(rest []string) (patterns []string, args []string) {
 	for len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 		patterns, rest = append(patterns, rest[0]), rest[1:]
 	}
-	if len(rest) > 0 && rest[0] == "--" {
-		rest = rest[1:]
+	if len(patterns) == 0 {
+		// What follows the command's own flags with no pattern between them comes after a -- that flag.Parse consumed, so another one is the second.
+		return nil, rest
+	}
+	for i := 0; i < len(rest); i++ {
+		a := rest[i]
+		if a == "-args" || a == "--args" {
+			break
+		}
+		if a == "--" {
+			return patterns, slices.Concat(rest[:i], rest[i+1:])
+		}
+		flag, ok := strings.CutPrefix(a, "-")
+		if !ok {
+			continue
+		}
+		flag, _, hasValue := strings.Cut(strings.TrimPrefix(flag, "-"), "=")
+		if name, testPrefix := strings.CutPrefix(flag, "test."); !hasValue && goTestTakesValue(name, testPrefix) {
+			i++
+		}
 	}
 	return patterns, rest
 }
@@ -1063,10 +1081,12 @@ func (r *testRun) interrupted(pkg string) {
 	}
 }
 
-// stripJSONFlag removes the -json flag nsgo test takes for itself, so the rest of the flags go to go test.
+// stripJSONFlag removes the -json flag nsgo test takes for itself, so the rest of the flags go to go test. One after -args or -- is the test binary's.
 func stripJSONFlag(args []string) ([]string, bool) {
 	for i, a := range args {
 		switch a {
+		case "-args", "--args", "--":
+			return args, false
 		case "-json", "--json", "-json=true", "--json=true":
 			return slices.Delete(slices.Clone(args), i, i+1), true
 		case "-json=false", "--json=false":
