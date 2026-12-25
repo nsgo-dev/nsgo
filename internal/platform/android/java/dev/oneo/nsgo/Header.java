@@ -43,6 +43,9 @@ final class Header {
     /** Material 3's large top app bar height before it collapses, in points. */
     static final float LARGE_BAR = HeaderLayout.LARGE_BAR;
 
+    /** The room between a left view and the title after it, in points. */
+    private static final float LEADING_GAP = 8;
+
     /** Root header container added to the screen, carrying the bar's background and visibility. */
     final FrameLayout view;
     private final Toolbar toolbar;
@@ -61,6 +64,8 @@ final class Header {
     /** Whether the screen asked for a large title and trailing actions beside it, and how far it collapsed, in points. */
     private boolean large, rightWithLargeTitle;
     private View customTitle, trailing;
+    /** The left view's holder, if any, which stands before the toolbar's title. */
+    private View leading;
     private final int toolbarEndInset;
     private Typeface toolbarTypeface;
     private final Typeface largeTypeface;
@@ -125,7 +130,12 @@ final class Header {
         view.setTranslationZ(1);
         view.setClipChildren(true);
 
-        toolbar = new Toolbar(context);
+        toolbar = new Toolbar(context) {
+            @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+                super.onLayout(changed, left, top, right, bottom);
+                placeLeading();
+            }
+        };
         toolbarEndInset = toolbar.getContentInsetEnd();
         toolbar.setBackgroundColor(0);
         arrow = new BackArrow(density);
@@ -308,7 +318,10 @@ final class Header {
         }
         if (trailing != null && trailing.getParent() == view) view.removeView(trailing);
         trailing = null;
-        add(wrap, left, Gravity.START, false);
+        leading = add(wrap, left, Gravity.START, false);
+        if (leading != null && !hasTitleView) {
+            ((Toolbar.LayoutParams) leading.getLayoutParams()).setMarginEnd(Math.round(LEADING_GAP * density));
+        }
         int reserved = 0;
         if (large && rightWithLargeTitle && right != 0) {
             trailing = wrap.apply(right);
@@ -569,6 +582,22 @@ final class Header {
                 largeTitle.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                 if (titleView != null) titleView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
             }
+        }
+    }
+
+    /** Toolbar lays its other children out after its own title: this swaps the left view, with the margin its room was measured with, and the title. */
+    private void placeLeading() {
+        TextView title = toolbarTitleView();
+        if (leading == null || leading.getParent() != toolbar || title == null || customTitle != null) return;
+        int room = leading.getWidth() + ((Toolbar.LayoutParams) leading.getLayoutParams()).getMarginEnd();
+        if (toolbar.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) {
+            if (leading.getLeft() >= title.getRight()) return;
+            leading.offsetLeftAndRight(title.getRight() - leading.getRight());
+            title.offsetLeftAndRight(-room);
+        } else {
+            if (leading.getRight() <= title.getLeft()) return;
+            leading.offsetLeftAndRight(title.getLeft() - leading.getLeft());
+            title.offsetLeftAndRight(room);
         }
     }
 

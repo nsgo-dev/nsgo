@@ -73,6 +73,12 @@ public class View {
         measuredWidth = MeasureSpec.getSize(widthSpec);
         measuredHeight = MeasureSpec.getSize(heightSpec);
     }
+    private int left, right;
+    public int getLeft() { return left; }
+    public int getRight() { return right; }
+    public int getWidth() { return right - left; }
+    public int getLayoutDirection() { return 0; }
+    public void offsetLeftAndRight(int by) { left += by; right += by; }
     public int getMeasuredWidth() { return measuredWidth; }
     public int getMeasuredHeight() { return measuredHeight; }
 }
