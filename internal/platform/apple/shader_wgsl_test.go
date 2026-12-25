@@ -223,6 +223,50 @@ fn shade(uv: vec2f) -> vec4f {
 	}
 }
 
+// TestWGSLInsertBitsDraws compiles and runs insertBits on Metal with constant and runtime values, offsets and counts, those past the word's end and a whole word's included: AMD's compiler crashed on the helper's former bit-field insert.
+func TestWGSLInsertBitsDraws(t *testing.T) {
+	if !loadMetal() {
+		t.Skip("no Metal device")
+	}
+	p, err := wgsl.Compile(`
+struct Uniforms {
+	base: u32,
+	bits: u32,
+	offset: u32,
+	count: u32,
+	sval: i32,
+}
+fn shade(uv: vec2f) -> vec4f {
+	let e = uniforms.base; // 0x00345678
+	let n = uniforms.bits; // 0x00FEDCBA
+	let o = uniforms.offset; // 8
+	let c = uniforms.count; // 12
+	var r = 0.0;
+	if (insertBits(e, 0xABu, 8u, 8u) == 0x0034AB78u && insertBits(e, 1u, 2u, 3u) == 0x00345664u && insertBits(e, 0xFFFFFFFFu, 4u, 4u) == 0x003456F8u) {
+		r = 1.0;
+	}
+	var g = 0.0;
+	if (insertBits(e, n, o, c) == 0x003CBA78u && insertBits(e, n, 8u, c) == 0x003CBA78u && insertBits(e, n, o, 12u) == 0x003CBA78u && insertBits(e, 1u, o, c) == 0x00300178u) {
+		g = 1.0;
+	}
+	var b = 0.0;
+	if (insertBits(e, n, 0u, c + 20u) == n && insertBits(e, n, 0u, 32u) == n && insertBits(e, n, o, 0u) == e && insertBits(e, n, o + 32u, c) == e &&
+		insertBits(e, n, 28u, c) == 0xA0345678u && insertBits(uniforms.sval, -3i, 2u, 4u) == -12i && all(insertBits(vec2u(e, n), vec2u(n, e), o, c) == vec2u(0x003CBA78u, 0x00F678BAu))) {
+		b = 1.0;
+	}
+	return vec4f(r, g, b, 1.0);
+}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Bridge lanes and built-ins, then the uniforms.
+	pix := drawMetal(t, p.IR, []float64{4, 4, 1, 0, 0, 0, 0x00345678, 0x00FEDCBA, 8, 12, -56}, nil, 4, 4)
+	if px := pix[(1*4+1)*4:]; px[0] != 255 || px[1] != 255 || px[2] != 255 {
+		t.Errorf("pixel BGRA = %v, want 255 blue for the edges, green for runtime bits and red for constant bits", px[:4])
+	}
+}
+
 // TestPictureTakesLayers pictures a layer tree as it shows, top row
 // first, with the overflow around it and its mask lifted.
 func TestPictureTakesLayers(t *testing.T) {

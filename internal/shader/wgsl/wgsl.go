@@ -342,11 +342,9 @@ fn __wgsl_insert_u32(e: u32, nb: u32, offset: u32, count: u32) -> u32 {
 	if (c == 0u) {
 		return e;
 	}
-	if (c == 32u) {
-		return nb;
-	}
-	let mask = ((1u << c) - 1u) << o;
-	return (e & ~mask) | ((nb << o) & mask);
+	let mask = (0xFFFFFFFFu >> (32u - c)) << o;
+	// Not (e & ~mask) | ((nb << o) & mask): AMD's Metal compiler crashes folding that into its bit-field insert, on Navi 21 with macOS 26.
+	return e ^ ((e ^ (nb << o)) & mask);
 }
 
 fn __wgsl_f32_to_f16(x: f32) -> u32 {
