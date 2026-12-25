@@ -1010,9 +1010,11 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 		if _, repeat := w.held[keycode]; repeat && keyval == gdkF10 {
 			return 1
 		}
+		w.holdEscape(keycode, keyval)
 		return 0
 	}
 	if keyval == gdkEscape && lockedPointer.owner == w {
+		w.holdEscape(keycode, keyval)
 		if rel, ok := linuxPointerRelease.Get(); ok {
 			rel(w, true)
 		}
@@ -1069,6 +1071,9 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 	if keyval == gdkEscape && composing {
 		return 0 // the composition's, never a way back
 	}
+	if keyval == gdkEscape && repeat {
+		return 1 // one press closes one layer
+	}
 	if keyval == gdkEscape {
 		// Escape goes back from a field too, which still has the focus as the engine routes the back, then leaves it.
 		focus := w.focus
@@ -1082,6 +1087,17 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 		return 1
 	}
 	return 0
+}
+
+// holdEscape records Escape as held where a native menu or the pointer's lock takes its press, so its repeats do not go back once that is gone.
+func (w *window) holdEscape(keycode, keyval uint32) {
+	if _, held := w.held[keycode]; held || keyval != gdkEscape {
+		return
+	}
+	if w.held == nil {
+		w.held = map[uint32]heldKey{}
+	}
+	w.held[keycode] = heldKey{keyval: keyval}
 }
 
 // forwardKey hands the key controller is reporting to the focused editor, whose input method hears it first, and reports whether either took it.

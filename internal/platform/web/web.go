@@ -4259,6 +4259,10 @@ func (s *surface) escape(e js.Value) {
 	if e.Get("key").String() != "Escape" || composingKey(e) || e.Get("defaultPrevented").Bool() {
 		return
 	}
+	// One press closes one layer.
+	if e.Get("repeat").Bool() {
+		return
+	}
 	if s.scanner != nil {
 		e.Call("preventDefault")
 		s.closeScanner(s.scanner, nil, "")

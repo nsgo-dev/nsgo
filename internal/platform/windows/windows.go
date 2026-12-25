@@ -3597,7 +3597,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		case wmRButtonDown, wmRButtonUp, wmMButtonDown, wmMButtonUp, wmMouseWheel, wmChar:
 			return 0
 		case wmKeyDown:
-			if w.alertKey(wParam) {
+			if wParam == vkEscape && repeated(lParam) || w.alertKey(wParam) {
 				return 0
 			}
 		}

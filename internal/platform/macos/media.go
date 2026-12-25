@@ -113,7 +113,7 @@ func (s *surface) activeDragValueType() string {
 }
 
 // valueDropTarget returns the innermost enabled view at info's location
-// accepting valueType and offered actions, bounded by the topmost modal, along
+// accepting valueType and offered actions, within the newest modal or above it, along
 // with its negotiated single action and local/page coordinates.
 func (s *surface) valueDropTarget(info objc.ID, valueType string, offered driver.DragActions) (*view, driver.DragActions, driver.Point, driver.Point) {
 	if valueType == "" || offered == 0 {
@@ -128,10 +128,7 @@ func (s *surface) valueDropTarget(info objc.ID, valueType string, offered driver
 	rawHit = true
 	hit := s.native.Send(sel("hitTest:"), p)
 	rawHit = false
-	var modal objc.ID
-	if m := s.newestModal(); m != nil {
-		modal = m.native
-	}
+	modal := s.newestModal()
 	for n := hit; n != 0 && n != up; n = n.Send(selSuperview) {
 		v := views[n]
 		if v == nil || v.native != n || s.views == nil || int(v.id) >= len(s.views) || s.views[v.id] != v {
@@ -141,7 +138,7 @@ func (s *surface) valueDropTarget(info objc.ID, valueType string, offered driver
 			if v.disabled {
 				return nil, 0, driver.Point{}, driver.Point{}
 			}
-			if modal != 0 && !objc.Send[bool](v.native, sel("isDescendantOf:"), modal) {
+			if modal != nil && !objc.Send[bool](v.native, sel("isDescendantOf:"), modal.native) && !v.above(modal) {
 				return nil, 0, driver.Point{}, driver.Point{}
 			}
 			localPt := v.windowPoint(loc)
@@ -260,10 +257,7 @@ func (s *surface) dropTarget(info objc.ID) *view {
 	rawHit = true
 	hit := s.native.Send(sel("hitTest:"), p)
 	rawHit = false
-	var modal objc.ID
-	if m := s.newestModal(); m != nil {
-		modal = m.native
-	}
+	modal := s.newestModal()
 	for n := hit; n != 0 && n != up; n = n.Send(selSuperview) {
 		v := views[n]
 		if v == nil || v.native != n || s.views == nil || int(v.id) >= len(s.views) || s.views[v.id] != v {
@@ -273,7 +267,7 @@ func (s *surface) dropTarget(info objc.ID) *view {
 			if v.disabled {
 				return nil
 			}
-			if modal != 0 && !objc.Send[bool](v.native, sel("isDescendantOf:"), modal) {
+			if modal != nil && !objc.Send[bool](v.native, sel("isDescendantOf:"), modal.native) && !v.above(modal) {
 				return nil
 			}
 			return v

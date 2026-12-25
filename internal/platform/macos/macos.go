@@ -391,6 +391,7 @@ type surface struct {
 	keys                     []driver.KeyBinding // the keymap's bindings
 	keyMatcher               driver.KeyMatcher
 	keyLayout                driver.KeyLayout
+	keyRepeats               bool // the key going down last is a held key's auto-repeat
 	heldKeys                 bool // ItemKeymap's HeldKeys: report every key going down and up, not only a focused view's
 	heldMouse                bool // ItemKeymap's HeldMouseButtons: report every mouse button going down and up
 	keyLayoutID              string
@@ -2353,6 +2354,7 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 			}
 		}
 	case typeKeyDown:
+		s.keyRepeats = objc.Send[bool](event, sel("isARepeat"))
 		if !s.hasKeys() {
 			break
 		}
@@ -2360,7 +2362,7 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 			s.engine.InputModality(driver.ModalityKeyboard)
 		}
 		code := objc.Send[uint16](event, sel("keyCode"))
-		if name := keyName(event); (name != "" || driver.AppKitKeyCode(code) != "") && s.keyDown(code, name, event, objc.Send[bool](event, sel("isARepeat"))) {
+		if name := keyName(event); (name != "" || driver.AppKitKeyCode(code) != "") && s.keyDown(code, name, event, s.keyRepeats) {
 			s.keyMatcher.Reset()
 			return 0
 		}
@@ -2374,7 +2376,9 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 			return 0
 		}
 		if s.isBack(event) {
-			s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
+			if !s.keyRepeats { // one press closes one layer
+				s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
+			}
 			return 0
 		}
 		if s.keyToOverlayPanel(event) {

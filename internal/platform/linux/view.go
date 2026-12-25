@@ -428,6 +428,16 @@ func above(v, m *view) bool {
 	return viewtree.Above(v, m, func(v *view) *view { return v.parent }, func(v *view) []*view { return v.children })
 }
 
+// reaches reports whether drops reach v while scope, the newest modal or the root, bounds them: v is in scope or above it.
+func reaches(scope, v *view) bool {
+	for p := v; p != nil; p = p.parent {
+		if p == scope {
+			return true
+		}
+	}
+	return above(v, scope)
+}
+
 func (v *view) PointerVisibility() (hidden, transparent bool) {
 	return v.viewStyle().Hidden, v.kind != driver.KindModal && v.shownOpacity() <= 0
 }
