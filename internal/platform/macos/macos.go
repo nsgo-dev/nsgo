@@ -173,7 +173,6 @@ type view struct {
 	frame       driver.Bounds
 	layerGeom   apple.TransformGeometry
 	shift       driver.Point // a sticky cell's, from frame
-	pinnedBar   bool         // lifted out of scroll v.content into v.native
 	style       *driver.ViewStyle
 	animated    driver.AnimatedValues
 	transformTr *driver.StyleTransition
@@ -225,6 +224,7 @@ type view struct {
 	// clipHeld says content clips the children in place of the view's own layer, which keeps its shadow and outline (clipsInHolder).
 	clipHeld  bool
 	holderFit bool
+	pinnedBar bool // lifted out of scroll v.content into v.native
 	// over says the view reported the mouse over it: the hit test finds
 	// the mouse on it, no view above covering it there.
 	over                                          bool

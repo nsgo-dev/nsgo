@@ -3,6 +3,7 @@ package driver
 import (
 	"testing"
 	"time"
+	"unsafe"
 )
 
 func TestKeyframeGate(t *testing.T) {
@@ -40,5 +41,21 @@ func TestKeyframeGate(t *testing.T) {
 		if k, running := g.Pass(held, false).At(0); running || k != frames[len(frames)-1] {
 			t.Errorf("a forwards one is at %+v, running %v, want its last step", k, running)
 		}
+	}
+}
+
+// Every view of the web, macOS and iOS backends has a gate, so it takes one word, and only reduced motion makes it hold more.
+func TestKeyframeGateIsSmall(t *testing.T) {
+	var g KeyframeGate
+	if got, word := unsafe.Sizeof(g), unsafe.Sizeof(uintptr(0)); got != word {
+		t.Errorf("a gate takes %d bytes, want %d", got, word)
+	}
+	loop := KeyframeAnimation{Keyframes: KeyframesPing, Duration: time.Second}
+	if n := testing.AllocsPerRun(100, func() { g.Pass(loop, false) }); n != 0 {
+		t.Errorf("passing keyframes through allocates %v times, want none", n)
+	}
+	g.Pass(loop, true)
+	if n := testing.AllocsPerRun(100, func() { g.Pass(loop, true) }); n != 0 {
+		t.Errorf("holding the same keyframes again allocates %v times, want none", n)
 	}
 }
