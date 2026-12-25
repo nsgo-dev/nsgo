@@ -39,7 +39,7 @@ func comCall(object *comObject, index int, args ...any) uintptr {
 
 func hresult(value uintptr) error {
 	if int32(value) < 0 {
-		return fmt.Errorf("Windows returned HRESULT %#x", uint32(value))
+		return hresultError(uint32(value))
 	}
 	return nil
 }
@@ -76,15 +76,16 @@ func shortcut(file, target string, remove bool) error {
 		if _, err := os.Stat(file); os.IsNotExist(err) {
 			return nil
 		}
-		if err := hresult(comCall(persist, 5, ptr(wide(file)), 0)); err != nil {
-			return err
+		deadline := time.Now().Add(busyTimeout)
+		if err := waitWhileBusy(deadline, func() error { return hresult(comCall(persist, 5, ptr(wide(file)), 0)) }); err != nil {
+			return fmt.Errorf("reading the shortcut %s: %w", file, err)
 		}
 		var found [32768]uint16
 		if err := hresult(comCall(link, 3, ptr(&found[0]), uintptr(len(found)), 0, 4)); err != nil {
 			return err
 		}
 		if strings.EqualFold(filepath.Clean(syscall.UTF16ToString(found[:])), filepath.Clean(target)) {
-			return os.Remove(file)
+			return waitWhileBusy(deadline, func() error { return os.Remove(file) })
 		}
 		return nil
 	}
@@ -100,7 +101,10 @@ func shortcut(file, target string, remove bool) error {
 	if err := hresult(comCall(link, 17, ptr(wide(target)), 0)); err != nil {
 		return err
 	}
-	return hresult(comCall(persist, 6, ptr(wide(file)), 1))
+	if err := waitWhileBusy(time.Now().Add(busyTimeout), func() error { return hresult(comCall(persist, 6, ptr(wide(file)), 1)) }); err != nil {
+		return fmt.Errorf("writing the shortcut %s: %w", file, err)
+	}
+	return nil
 }
 func shellFolder(id uintptr) (string, error) {
 	var value [260]uint16

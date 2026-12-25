@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf16"
 )
 
@@ -357,8 +358,9 @@ func RemoveInstalled(destination string, m Manifest, recorded InstalledRecord, k
 
 	var first error
 	candidateDirs := map[string]string{}
+	deadline := time.Now().Add(busyTimeout)
 	for _, name := range files {
-		if err := root.Remove(name); err != nil && !os.IsNotExist(err) && first == nil {
+		if err := waitWhileBusy(deadline, func() error { return root.Remove(name) }); err != nil && !os.IsNotExist(err) && first == nil {
 			first = err
 		}
 		collectAncestorDirs(candidateDirs, name)

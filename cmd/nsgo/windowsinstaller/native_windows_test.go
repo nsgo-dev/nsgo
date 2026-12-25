@@ -377,3 +377,38 @@ func TestUninstallerCleanup(t *testing.T) {
 		})
 	}
 }
+
+// TestUninstallerCleanupWaitsForBusyFiles holds the app and its shortcut for a moment, as Explorer and virus scanners do, and removes both.
+func TestUninstallerCleanupWaitsForBusyFiles(t *testing.T) {
+	dir := t.TempDir()
+	m := Manifest{ID: "dev.nsgo.test.busy", Name: "Busy App", Version: "1.0.0", Exe: "Busy App.exe", Files: []string{"Busy App.exe"}, Uninstall: true}
+	program, link := filepath.Join(dir, m.Exe), filepath.Join(t.TempDir(), m.Name+".lnk")
+	if err := os.WriteFile(program, []byte("app"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := withCOM(func() error { return shortcut(link, program, false) }); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		file   string
+		remove func() error
+	}{
+		{link, func() error { return withCOM(func() error { return shortcut(link, program, true) }) }},
+		{program, func() error { return RemoveFiles(dir, m, true) }},
+	} {
+		handle, err := syscall.CreateFile(wide(test.file), syscall.GENERIC_READ, 0, nil, syscall.OPEN_EXISTING, 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		released := make(chan struct{})
+		time.AfterFunc(time.Second, func() { syscall.CloseHandle(handle); close(released) })
+		err = test.remove()
+		<-released
+		if err != nil {
+			t.Errorf("removing %s, briefly held: %v", filepath.Base(test.file), err)
+		}
+		if _, err := os.Stat(test.file); !os.IsNotExist(err) {
+			t.Errorf("%s is left: %v", filepath.Base(test.file), err)
+		}
+	}
+}

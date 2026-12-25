@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -375,8 +376,6 @@ func TestWindowsInstallerPathOwnershipNative(t *testing.T) {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%s: %v\n%s", name, err, out)
 		}
-		// The uninstaller finishes from a copy of itself after the process that started it exits.
-		time.Sleep(2 * time.Second)
 	}
 	install := func(folder string) {
 		t.Helper()
@@ -388,6 +387,22 @@ func TestWindowsInstallerPathOwnershipNative(t *testing.T) {
 	uninstall := func(folder string) {
 		t.Helper()
 		run("uninstall", exec.CommandContext(t.Context(), filepath.Join(folder, "Uninstall.exe"), "/S"))
+		// A batch deletes Uninstall.exe and then the emptied folder once the uninstaller exits. Wait for it: a later installation into the folder must not race its deletions.
+		for deadline := time.Now().Add(40 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			entries, err := os.ReadDir(folder)
+			expired := time.Now().After(deadline)
+			// The batch tries the folder itself only until Uninstall.exe is gone, so an empty one may stay.
+			if errors.Is(err, os.ErrNotExist) || expired && err == nil && len(entries) == 0 {
+				return
+			}
+			if expired {
+				names := make([]string, len(entries))
+				for i, entry := range entries {
+					names[i] = entry.Name()
+				}
+				t.Fatalf("the uninstaller left %s with %q: %v", folder, names, err)
+			}
+		}
 	}
 	onPath := func(folder string) bool {
 		t.Helper()
@@ -434,5 +449,55 @@ func TestWindowsInstallerPathOwnershipNative(t *testing.T) {
 	uninstall(b)
 	if onPath(b) {
 		t.Error("the uninstaller left its folder on Path")
+	}
+}
+
+// TestWindowsInstallerUninstallBusyFileNative uninstalls while another program holds an installed file, as Explorer reading its icon or a virus scanner does. A file held throughout fails the uninstall, which says why: the uninstaller's temporary copy does the work, and its message must reach whoever started the original. A file let go of meanwhile only delays it.
+func TestWindowsInstallerUninstallBusyFileNative(t *testing.T) {
+	if os.Getenv("NSGO_FILE_ASSOCIATIONS") == "" {
+		t.Skip("set NSGO_FILE_ASSOCIATIONS=1 to test Windows install and uninstall")
+	}
+	t.Parallel()
+	dir, pkg, installed := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "busy app")
+	p := &project{Dir: dir, Name: "Busy App", ID: fmt.Sprintf("dev.nsgo.busy.%d", time.Now().UnixNano()), Version: "1.0.0", Release: true}
+	t.Cleanup(func() {
+		exec.Command("reg", "delete", `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\`+p.ID, "/f").Run()
+	})
+	writeFiles(t, dir, map[string]string{
+		"go.mod":  "module uninstallbusytest\n\ngo 1.27.5\n",
+		"main.go": "package main\n\nfunc main() {}\n",
+	})
+	if err := goBuild(t.Context(), p, filepath.Join(pkg, p.Name+".exe"), []string{"CGO_ENABLED=0"}); err != nil {
+		t.Fatal(err)
+	}
+	setup, err := buildWindowsInstaller(t.Context(), p, pkg, "x64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	install := exec.CommandContext(t.Context(), setup)
+	install.SysProcAttr = &syscall.SysProcAttr{CmdLine: `"` + setup + `" /S /D=` + installed}
+	if out, err := install.CombinedOutput(); err != nil {
+		t.Fatalf("install: %v\n%s", err, out)
+	}
+	uninstaller := filepath.Join(installed, "Uninstall.exe")
+	held, err := windows.CreateFile(windows.StringToUTF16Ptr(filepath.Join(installed, p.Name+".exe")), windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := sync.OnceFunc(func() { windows.CloseHandle(held) })
+	defer release()
+	out, err := exec.CommandContext(t.Context(), uninstaller, "/S").CombinedOutput()
+	if err == nil {
+		t.Fatal("the uninstaller succeeded without removing a file held open")
+	}
+	if !strings.Contains(string(out), p.Name+".exe") {
+		t.Fatalf("the failed uninstall (%v) did not say why: %q", err, out)
+	}
+	defer time.AfterFunc(2*time.Second, release).Stop()
+	if out, err := exec.CommandContext(t.Context(), uninstaller, "/S").CombinedOutput(); err != nil {
+		t.Fatalf("uninstall while the file was briefly held: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(installed, p.Name+".exe")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the uninstall kept the app: %v", err)
 	}
 }
