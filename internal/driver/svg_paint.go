@@ -78,18 +78,18 @@ func svgTranslate(x, y float32) svgMatrix {
 // mul returns the transform that applies n, then m.
 func (m svgMatrix) mul(n svgMatrix) svgMatrix {
 	return svgMatrix{
-		a: m.a*n.a + m.c*n.b,
-		b: m.b*n.a + m.d*n.b,
-		c: m.a*n.c + m.c*n.d,
-		d: m.b*n.c + m.d*n.d,
-		e: m.a*n.e + m.c*n.f + m.e,
-		f: m.b*n.e + m.d*n.f + m.f,
+		a: float64(m.a*n.a) + float64(m.c*n.b),
+		b: float64(m.b*n.a) + float64(m.d*n.b),
+		c: float64(m.a*n.c) + float64(m.c*n.d),
+		d: float64(m.b*n.c) + float64(m.d*n.d),
+		e: float64(m.a*n.e) + float64(m.c*n.f) + m.e,
+		f: float64(m.b*n.e) + float64(m.d*n.f) + m.f,
 	}
 }
 
 func (m svgMatrix) apply(x, y float32) (float32, float32) {
 	fx, fy := float64(x), float64(y)
-	return float32(m.a*fx + m.c*fy + m.e), float32(m.b*fx + m.d*fy + m.f)
+	return float32(float64(m.a*fx) + float64(m.c*fy) + m.e), float32(float64(m.b*fx) + float64(m.d*fy) + m.f)
 }
 
 // parseSVGTransform reads a transform list. It reports false for one it
@@ -255,7 +255,7 @@ func (p *svgParser) gradientWith(el *svgNode, ctm svgMatrix, deferredBBox bool) 
 			m = m.mul(t)
 		}
 	}
-	diag := float32(math.Sqrt(float64(p.vw*p.vw+p.vh*p.vh) / 2))
+	diag := float32(math.Sqrt(float64(float32(p.vw*p.vw)+float32(p.vh*p.vh)) / 2))
 	coord := func(name, def string, ref float32) float32 {
 		v, ok := attr(name)
 		if !ok || v == "" {
@@ -292,9 +292,9 @@ func (p *svgParser) gradientWith(el *svgNode, ctm svgMatrix, deferredBBox bool) 
 			return nil, lastColor, false, true
 		}
 		// A focal point outside the circle moves onto it, as SVG 1.1 has it.
-		if dx, dy := fx-cx, fy-cy; dx*dx+dy*dy > r*r*0.998 {
-			s := r * 0.999 / float32(math.Sqrt(float64(dx*dx+dy*dy)))
-			fx, fy = cx+dx*s, cy+dy*s
+		if dx, dy := fx-cx, fy-cy; float32(dx*dx)+float32(dy*dy) > r*r*0.998 {
+			s := r * 0.999 / float32(math.Sqrt(float64(float32(dx*dx)+float32(dy*dy))))
+			fx, fy = cx+float32(dx*s), cy+float32(dy*s)
 		}
 		g.Radial = true
 		g.X1, g.Y1, g.R1 = fx, fy, min(fr, r)
@@ -385,18 +385,18 @@ func svgBounds(ops []DrawOp) (svgBox, bool) {
 
 func quadAt(p0, p1, p2, t float64) float64 {
 	u := 1 - t
-	return u*u*p0 + 2*u*t*p1 + t*t*p2
+	return float64(u*u*p0) + float64(2*u*t*p1) + float64(t*t*p2)
 }
 
 func cubicAt(p0, p1, p2, p3, t float64) float64 {
 	u := 1 - t
-	return u*u*u*p0 + 3*u*u*t*p1 + 3*u*t*t*p2 + t*t*t*p3
+	return float64(u*u*u*p0) + float64(3*u*u*t*p1) + float64(3*u*t*t*p2) + float64(t*t*t*p3)
 }
 
 // quadExtrema returns where in (0, 1) a quadratic curve's coordinate
 // turns.
 func quadExtrema(p0, p1, p2 float64) []float64 {
-	d := p0 - 2*p1 + p2
+	d := p0 - float64(2*p1) + p2
 	if d == 0 {
 		return nil
 	}
@@ -409,7 +409,7 @@ func quadExtrema(p0, p1, p2 float64) []float64 {
 // cubicExtrema returns where in (0, 1) a cubic curve's coordinate turns.
 func cubicExtrema(p0, p1, p2, p3 float64) []float64 {
 	d0, d1, d2 := p1-p0, p2-p1, p3-p2
-	a, b, c := d0-2*d1+d2, 2*(d1-d0), d0
+	a, b, c := d0-float64(2*d1)+d2, float64(2*(d1-d0)), d0
 	var ts []float64
 	keep := func(t float64) {
 		if t > 0 && t < 1 {
@@ -422,7 +422,7 @@ func cubicExtrema(p0, p1, p2, p3 float64) []float64 {
 		}
 		return ts
 	}
-	disc := b*b - 4*a*c
+	disc := float64(b*b) - float64(4*a*c)
 	if disc < 0 {
 		return nil
 	}

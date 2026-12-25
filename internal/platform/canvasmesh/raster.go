@@ -1,5 +1,7 @@
 // Package canvasmesh plays triangle meshes for canvas contexts without
 // textured vertices. The native player composites the result as one image.
+//
+// Every product that is added to something goes through an explicit conversion, which rounds it, so arm64 fuses none into a multiply-add and a mesh has the same pixels as on amd64 (#6163). TestMeshMatchesAcrossArchitectures compares them, and internal/moduletest's TestColorMathEmitsNoFusedMultiplyAdd finds a product that lacks one.
 package canvasmesh
 
 import (
@@ -63,7 +65,7 @@ func Device(d *driver.Drawing, op *driver.DrawOp, texture Texture, sx, sy, tx, t
 	}
 	// The device pixels the bounds touch, and the canvas point at their top left.
 	span := func(lo, size, s, t float64) (float64, int) {
-		a, b := lo*s+t, (lo+size)*s+t
+		a, b := float64(lo*s)+t, float64((lo+size)*s)+t
 		first, last := math.Floor(min(a, b)), math.Ceil(max(a, b))
 		corner := first
 		if s < 0 {
@@ -115,8 +117,8 @@ func Draw(dst Target, d *driver.Drawing, op *driver.DrawOp, texture Texture) {
 				r, b = b, r
 			}
 			tri[j] = vertex{
-				x:     (float64(v.Position.X) - dst.X) * sx,
-				y:     (float64(v.Position.Y) - dst.Y) * sy,
+				x:     float64((float64(v.Position.X) - dst.X) * sx),
+				y:     float64((float64(v.Position.Y) - dst.Y) * sy),
 				u:     float64(v.TexCoord.X)*float64(texture.Width)/float64(texture.Points.Width) - .5,
 				v:     float64(v.TexCoord.Y)*float64(texture.Height)/float64(texture.Points.Height) - .5,
 				color: [4]float64{r * a, g * a, b * a, a},
@@ -178,7 +180,7 @@ func edgeOf(a, b vertex) edge {
 }
 
 func (e edge) at(x, y float64) float64 {
-	return e.stepX*(x-e.x) + e.stepY*(y-e.y)
+	return float64(e.stepX*(x-e.x)) + float64(e.stepY*(y-e.y))
 }
 
 func (e edge) covers(value float64) bool {
@@ -251,7 +253,7 @@ func setup(tri [3]vertex, pw, ph int) (triangle, bool) {
 		t.wide = t.wide || math.Abs(x) > maxTexel
 	}
 	alongX := func(a, b, c float64) float64 {
-		return (t.e0.stepX*a + t.e1.stepX*b + t.e2.stepX*c) * t.invArea
+		return float64((float64(t.e0.stepX*a) + float64(t.e1.stepX*b) + float64(t.e2.stepX*c)) * t.invArea)
 	}
 	t.du, t.dv = alongX(a.u, b.u, c.u), alongX(a.v, b.v, c.v)
 	white := [4]float64{1, 1, 1, 1}
@@ -291,8 +293,8 @@ func (t *triangle) draw(dst Target, s *sampler, y0, y1 int) {
 		}
 		xf := float64(start) + .5
 		p, q, r := t.e0.at(xf, yf)*t.invArea, t.e1.at(xf, yf)*t.invArea, t.e2.at(xf, yf)*t.invArea
-		u := int64(math.Round((p*a.u + q*b.u + r*c.u) * fixed))
-		v := int64(math.Round((p*a.v + q*b.v + r*c.v) * fixed))
+		u := int64(math.Round((float64(p*a.u) + float64(q*b.u) + float64(r*c.u)) * fixed))
+		v := int64(math.Round((float64(p*a.v) + float64(q*b.v) + float64(r*c.v)) * fixed))
 		row := dst.Pix[y*dst.Stride+start*4 : y*dst.Stride+end*4]
 		if !t.tinted {
 			for i := 0; i < len(row); i += 4 {
@@ -303,7 +305,7 @@ func (t *triangle) draw(dst Target, s *sampler, y0, y1 int) {
 		}
 		var tint [4]float64
 		for k := range tint {
-			tint[k] = p*a.color[k] + q*b.color[k] + r*c.color[k]
+			tint[k] = float64(p*a.color[k]) + float64(q*b.color[k]) + float64(r*c.color[k])
 		}
 		for i := 0; i < len(row); i += 4 {
 			px := tintPixel(s.sample(min(max(u, 0), maxU), min(max(v, 0), maxV)), tint)
@@ -328,13 +330,13 @@ func (t *triangle) drawWide(dst Target, s *sampler, y0, y1 int) {
 		for x := start; x < end; x++ {
 			xf := float64(x) + .5
 			p, q, r := t.e0.at(xf, yf)*t.invArea, t.e1.at(xf, yf)*t.invArea, t.e2.at(xf, yf)*t.invArea
-			u := min(max(p*a.u+q*b.u+r*c.u, 0), maxU)
-			v := min(max(p*a.v+q*b.v+r*c.v, 0), maxV)
+			u := min(max(float64(p*a.u)+float64(q*b.u)+float64(r*c.u), 0), maxU)
+			v := min(max(float64(p*a.v)+float64(q*b.v)+float64(r*c.v), 0), maxV)
 			px := s.sample(int64(math.Round(u*fixed)), int64(math.Round(v*fixed)))
 			if t.tinted {
 				var tint [4]float64
 				for k := range tint {
-					tint[k] = p*a.color[k] + q*b.color[k] + r*c.color[k]
+					tint[k] = float64(p*a.color[k]) + float64(q*b.color[k]) + float64(r*c.color[k])
 				}
 				px = tintPixel(px, tint)
 			}

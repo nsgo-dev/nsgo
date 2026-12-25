@@ -10,6 +10,8 @@ import (
 // keeps the spans inside by the nonzero or even-odd rule and adds the
 // exact length of each span within each pixel. Coverage is exact across a
 // row and sampled down it.
+//
+// Every product that is added to something goes through an explicit conversion, here and in the player and the stroker, which rounds it, so arm64 fuses none into a multiply-add and a picture has the same pixels as on amd64 (#6163), as far as Go's math functions, whose last bit can differ between architectures, allow. TestRasterMatchesAcrossArchitectures compares them, and internal/moduletest's TestColorMathEmitsNoFusedMultiplyAdd finds a product that lacks one.
 const subsamples = 16
 
 // maxRasterWork bounds the edge rows (an edge times the pixel rows it
@@ -22,17 +24,19 @@ const (
 
 type point struct{ x, y float64 }
 
-func (p point) add(q point) point      { return point{p.x + q.x, p.y + q.y} }
-func (p point) sub(q point) point      { return point{p.x - q.x, p.y - q.y} }
-func (p point) mul(s float64) point    { return point{p.x * s, p.y * s} }
-func (p point) dot(q point) float64    { return p.x*q.x + p.y*q.y }
-func (p point) cross(q point) float64  { return p.x*q.y - p.y*q.x }
-func (p point) length() float64        { return math.Hypot(p.x, p.y) }
-func (p point) perp() point            { return point{-p.y, p.x} }
-func (p point) finite() bool           { return !math.IsNaN(p.x+p.y) && !math.IsInf(p.x+p.y, 0) }
-func lerp(a, b point, t float64) point { return point{a.x + (b.x-a.x)*t, a.y + (b.y-a.y)*t} }
-func (p point) near(q point) bool      { return math.Abs(p.x-q.x) < 1e-9 && math.Abs(p.y-q.y) < 1e-9 }
-func (p point) unit() point            { return p.mul(1 / p.length()) }
+func (p point) add(q point) point     { return point{p.x + q.x, p.y + q.y} }
+func (p point) sub(q point) point     { return point{p.x - q.x, p.y - q.y} }
+func (p point) mul(s float64) point   { return point{float64(p.x * s), float64(p.y * s)} }
+func (p point) dot(q point) float64   { return float64(p.x*q.x) + float64(p.y*q.y) }
+func (p point) cross(q point) float64 { return float64(p.x*q.y) - float64(p.y*q.x) }
+func (p point) length() float64       { return math.Hypot(p.x, p.y) }
+func (p point) perp() point           { return point{-p.y, p.x} }
+func (p point) finite() bool          { return !math.IsNaN(p.x+p.y) && !math.IsInf(p.x+p.y, 0) }
+func (p point) near(q point) bool     { return math.Abs(p.x-q.x) < 1e-9 && math.Abs(p.y-q.y) < 1e-9 }
+func (p point) unit() point           { return p.mul(1 / p.length()) }
+func lerp(a, b point, t float64) point {
+	return point{a.x + float64((b.x-a.x)*t), a.y + float64((b.y-a.y)*t)}
+}
 
 // edge is a line of a polygon, top to bottom.
 type edge struct {
@@ -146,8 +150,8 @@ func (r *rasterizer) fill(evenOdd bool, span func(y, x0 int, cov []float32)) boo
 		x = min(max(x, 0), w)
 		i := int(x)
 		f := float32(x - float64(i))
-		acc[i] += v * (1 - f)
-		acc[i+1] += v * f
+		acc[i] += float32(v * (1 - f))
+		acc[i+1] += float32(v * f)
 		lo, hi = min(lo, i), max(hi, i+1)
 	}
 	next := 0
@@ -169,12 +173,12 @@ func (r *rasterizer) fill(evenOdd bool, span func(y, x0 int, cov []float32)) boo
 			continue
 		}
 		for k := range subsamples {
-			sy := fy + (float64(k)+0.5)*step
+			sy := fy + float64((float64(k)+0.5)*step)
 			cross := r.cross[:0]
 			for _, i := range active {
 				e := &edges[i]
 				if sy >= e.y0 && sy < e.y1 {
-					cross = append(cross, crossing{e.x0 + (sy-e.y0)*e.dxdy, e.dir})
+					cross = append(cross, crossing{e.x0 + float64((sy-e.y0)*e.dxdy), e.dir})
 				}
 			}
 			r.cross = cross

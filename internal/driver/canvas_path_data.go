@@ -13,15 +13,15 @@ func appendCorner(ops []DrawOp, cx, cy, rx, ry float32, from, to float64) []Draw
 	n := int(math.Ceil(math.Abs(a1-a0) / (math.Pi / 2)))
 	step := (a1 - a0) / float64(n)
 	for i := range n {
-		t0 := a0 + float64(i)*step
+		t0 := a0 + float64(float64(i)*step)
 		t1 := t0 + step
 		alpha := 4.0 / 3.0 * math.Tan((t1-t0)/4)
-		x0, y0 := float64(cx)+float64(rx)*math.Cos(t0), float64(cy)+float64(ry)*math.Sin(t0)
-		x1, y1 := float64(cx)+float64(rx)*math.Cos(t1), float64(cy)+float64(ry)*math.Sin(t1)
+		x0, y0 := float64(cx)+float64(float64(rx)*math.Cos(t0)), float64(cy)+float64(float64(ry)*math.Sin(t0))
+		x1, y1 := float64(cx)+float64(float64(rx)*math.Cos(t1)), float64(cy)+float64(float64(ry)*math.Sin(t1))
 		d0x, d0y := -float64(rx)*math.Sin(t0), float64(ry)*math.Cos(t0)
 		d1x, d1y := -float64(rx)*math.Sin(t1), float64(ry)*math.Cos(t1)
-		ops = append(ops, DrawOp{Kind: DrawCubicTo, X1: float32(x0 + alpha*d0x), Y1: float32(y0 + alpha*d0y),
-			X2: float32(x1 - alpha*d1x), Y2: float32(y1 - alpha*d1y), X: float32(x1), Y: float32(y1)})
+		ops = append(ops, DrawOp{Kind: DrawCubicTo, X1: float32(x0 + float64(alpha*d0x)), Y1: float32(y0 + float64(alpha*d0y)),
+			X2: float32(x1 - float64(alpha*d1x)), Y2: float32(y1 - float64(alpha*d1y)), X: float32(x1), Y: float32(y1)})
 	}
 	return ops
 }
@@ -211,7 +211,7 @@ func appendPathData(ops []DrawOp, d string, joins *[]int) ([]DrawOp, error) {
 				}
 				x1, y1 := x, y
 				if prev == 'C' || prev == 'S' {
-					x1, y1 = 2*x-ctrlX, 2*y-ctrlY
+					x1, y1 = float32(2*x)-ctrlX, float32(2*y)-ctrlY
 				}
 				x2, y2 = toX(x2), toY(y2)
 				x, y = toX(nx), toY(ny)
@@ -261,7 +261,7 @@ func appendPathData(ops []DrawOp, d string, joins *[]int) ([]DrawOp, error) {
 				}
 				qx, qy := x, y
 				if prev == 'Q' || prev == 'T' {
-					qx, qy = 2*x-quadX, 2*y-quadY
+					qx, qy = float32(2*x)-quadX, float32(2*y)-quadY
 				}
 				x, y = toX(nx), toY(ny)
 				ops = append(ops, DrawOp{Kind: DrawQuadTo, X1: qx, Y1: qy, X: x, Y: y})
@@ -338,17 +338,18 @@ func appendSVGArc(ops []DrawOp, x0, y0, rx, ry, rotation float32, large, sweep b
 	cos, sin := math.Cos(phi), math.Sin(phi)
 	frx, fry := float64(rx), float64(ry)
 	dx, dy := (float64(x0)-float64(x1))/2, (float64(y0)-float64(y1))/2
-	xp := cos*dx + sin*dy
-	yp := -sin*dx + cos*dy
+	xp := float64(cos*dx) + float64(sin*dy)
+	yp := float64(-sin*dx) + float64(cos*dy)
 	lambda := xp*xp/(frx*frx) + yp*yp/(fry*fry)
 	if lambda > 1 {
 		s := math.Sqrt(lambda)
 		frx, fry = frx*s, fry*s
 	}
-	num := frx*frx*fry*fry - frx*frx*yp*yp - fry*fry*xp*xp
-	den := frx*frx*yp*yp + fry*fry*xp*xp
+	num := float64(frx*frx*fry*fry) - float64(frx*frx*yp*yp) - float64(fry*fry*xp*xp)
+	den := float64(frx*frx*yp*yp) + float64(fry*fry*xp*xp)
 	coef := 0.0
-	if num > 0 && den > 0 {
+	// Radii scaled up to reach leave one center, halfway: num is then only rounding error, which the root would magnify and the count of segments below would show.
+	if lambda <= 1 && num > 0 && den > 0 {
 		coef = math.Sqrt(num / den)
 	}
 	if large == sweep {
@@ -356,36 +357,37 @@ func appendSVGArc(ops []DrawOp, x0, y0, rx, ry, rotation float32, large, sweep b
 	}
 	cxp := coef * frx * yp / fry
 	cyp := -coef * fry * xp / frx
-	cx := cos*cxp - sin*cyp + (float64(x0)+float64(x1))/2
-	cy := sin*cxp + cos*cyp + (float64(y0)+float64(y1))/2
+	cx := float64(cos*cxp) - float64(sin*cyp) + float64((float64(x0)+float64(x1))/2)
+	cy := float64(sin*cxp) + float64(cos*cyp) + float64((float64(y0)+float64(y1))/2)
 	ux, uy := (xp-cxp)/frx, (yp-cyp)/fry
 	vx, vy := (-xp-cxp)/frx, (-yp-cyp)/fry
 	a0 := math.Atan2(uy, ux)
-	da := math.Atan2(ux*vy-uy*vx, ux*vx+uy*vy)
+	da := math.Atan2(float64(ux*vy)-float64(uy*vx), float64(ux*vx)+float64(uy*vy))
 	if !sweep && da > 0 {
 		da -= 2 * math.Pi
 	}
 	if sweep && da < 0 {
 		da += 2 * math.Pi
 	}
-	segments := max(int(math.Ceil(math.Abs(da)/(math.Pi/2))), 1)
+	// A last bit that differs between architectures must not make a quarter turn two segments.
+	segments := max(int(math.Ceil(math.Abs(da)/(math.Pi/2)-1e-6)), 1)
 	step := da / float64(segments)
 	at := func(t float64) (x, y, dx, dy float64) {
-		x = cx + frx*math.Cos(t)*cos - fry*math.Sin(t)*sin
-		y = cy + frx*math.Cos(t)*sin + fry*math.Sin(t)*cos
-		dx = -frx*math.Sin(t)*cos - fry*math.Cos(t)*sin
-		dy = -frx*math.Sin(t)*sin + fry*math.Cos(t)*cos
+		x = cx + float64(frx*math.Cos(t)*cos) - float64(fry*math.Sin(t)*sin)
+		y = cy + float64(frx*math.Cos(t)*sin) + float64(fry*math.Sin(t)*cos)
+		dx = float64(-frx*math.Sin(t)*cos) - float64(fry*math.Cos(t)*sin)
+		dy = float64(-frx*math.Sin(t)*sin) + float64(fry*math.Cos(t)*cos)
 		return
 	}
 	for i := range segments {
-		t0 := a0 + float64(i)*step
+		t0 := a0 + float64(float64(i)*step)
 		t1 := t0 + step
 		alpha := 4.0 / 3.0 * math.Tan((t1-t0)/4)
 		sx, sy, d0x, d0y := at(t0)
 		ex, ey, d1x, d1y := at(t1)
 		ops = append(ops, DrawOp{Kind: DrawCubicTo,
-			X1: float32(sx + alpha*d0x), Y1: float32(sy + alpha*d0y),
-			X2: float32(ex - alpha*d1x), Y2: float32(ey - alpha*d1y),
+			X1: float32(sx + float64(alpha*d0x)), Y1: float32(sy + float64(alpha*d0y)),
+			X2: float32(ex - float64(alpha*d1x)), Y2: float32(ey - float64(alpha*d1y)),
 			X: float32(ex), Y: float32(ey)})
 	}
 	return ops

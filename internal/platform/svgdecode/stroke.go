@@ -148,8 +148,8 @@ func (r *rasterizer) sector(p, a, b point, radius float64) {
 	pts := make([]point, 0, steps+2)
 	pts = append(pts, p, p.add(a))
 	for i := 1; i < steps; i++ {
-		s, c := math.Sincos(a0 + sweep*float64(i)/float64(steps))
-		pts = append(pts, point{p.x + radius*c, p.y + radius*s})
+		s, c := math.Sincos(a0 + float64(sweep*float64(i)/float64(steps)))
+		pts = append(pts, point{p.x + float64(radius*c), p.y + float64(radius*s)})
 	}
 	pts = append(pts, p.add(b))
 	r.convex(pts...)
@@ -161,7 +161,7 @@ func (r *rasterizer) circle(p point, radius float64) {
 	pts := make([]point, steps)
 	for i := range pts {
 		s, c := math.Sincos(2 * math.Pi * float64(i) / float64(steps))
-		pts[i] = point{p.x + radius*c, p.y + radius*s}
+		pts[i] = point{p.x + float64(radius*c), p.y + float64(radius*s)}
 	}
 	r.convex(pts...)
 }

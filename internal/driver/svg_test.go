@@ -529,3 +529,17 @@ func TestSVGDashes(t *testing.T) {
 		t.Errorf("offsets %+v", off)
 	}
 }
+
+// TestSVGArcSegments draws arcs whose angle is a whole number of quarter turns, half of an ellipse scaled up to reach and a quarter of one: rounding error, which differs between architectures, must not add a segment (#6163).
+func TestSVGArcSegments(t *testing.T) {
+	for i := range 200 {
+		x, y, rx, ry := float32(i)*0.37, float32(i)*0.83, 5+float32(i)*0.19, 7+float32(i)*0.13
+		sweep := i%2 == 0
+		if ops := appendSVGArc(nil, x, y, rx/20, ry/20, float32(i)*0.45, i%4 < 2, sweep, x+31, y+17); len(ops) != 2 {
+			t.Errorf("arc %d of half an ellipse has %d segments, want 2", i, len(ops))
+		}
+		if ops := appendSVGArc(nil, x, y, rx, ry, 0, false, sweep, x+rx, y+ry); len(ops) != 1 {
+			t.Errorf("arc %d of a quarter of an ellipse has %d segments, want 1", i, len(ops))
+		}
+	}
+}

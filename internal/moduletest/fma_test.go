@@ -14,7 +14,7 @@ import (
 // fusedMultiplyAdd matches arm64's fused multiply-add and multiply-subtract instructions in go tool objdump's output.
 var fusedMultiplyAdd = regexp.MustCompile(`\bFN?M(ADD|SUB)[SD]\b`)
 
-// fmaFree lists, by package, functions whose results must match across architectures and that internal/driver's and base/plot's probes do not disassemble: core's color schemes, base's HSB and HSL conversions, the terminal's contrast adjustment and the macOS scroll indicator's grays (#6021), and the colors, alphas and gradient stops of core, internal/geometry, internal/driver, base/textview and the platforms' backends (#6079). Each is compiled for arm64 and goos, the package's own target, or darwin for shared code and for the iOS backend, whose own target needs Xcode's SDK.
+// fmaFree lists, by package, functions whose results must match across architectures and that internal/driver's and base/plot's probes do not disassemble: core's color schemes, base's HSB and HSL conversions, the terminal's contrast adjustment and the macOS scroll indicator's grays (#6021), and the colors, alphas and gradient stops of core, internal/geometry, internal/driver, base/textview and the platforms' backends (#6079), and everything in the two CPU rasterizers, svgdecode and canvasmesh, with the geometry internal/driver makes of an SVG's shapes (#6163). Each is compiled for arm64 and goos, the package's own target, or darwin for shared code and for the iOS backend, whose own target needs Xcode's SDK.
 var fmaFree = []struct {
 	goos, pkg, funcs string
 	want             []string
@@ -24,11 +24,11 @@ var fmaFree = []struct {
 	{"darwin", "base/terminal", `compositeColor|minimumContrast`, []string{"terminal.compositeColor", "terminal.minimumContrast"}},
 	{"darwin", "base/textview", `hslToRGB|\(\*fader\)\.alpha`, []string{"textview.hslToRGB", "textview.(*fader).alpha"}},
 	{"darwin", "internal/geometry", `cssHSL`, []string{"geometry.cssHSL"}},
-	{"darwin", "internal/driver", `lerpColor|\(\*CanvasGradient\)\.(At|average)|ColorMatrix\.Then|Filter\.Matrix|repeatStops|bisect|\(\*ScrollEdge\)\.softStops|FadeStops|decodeCompressedBlock|svgAlpha`, []string{"driver.lerpColor", "driver.(*CanvasGradient).At", "driver.(*CanvasGradient).average", "driver.ColorMatrix.Then", "driver.Filter.Matrix", "driver.repeatStops", "driver.bisect", "driver.(*ScrollEdge).softStops", "driver.FadeStops", "driver.decodeCompressedBlock", "driver.svgAlpha"}},
+	{"darwin", "internal/driver", `lerpColor|\(\*CanvasGradient\)\.(At|average)|ColorMatrix\.Then|Filter\.Matrix|repeatStops|bisect|\(\*ScrollEdge\)\.softStops|FadeStops|decodeCompressedBlock|svgAlpha|svgFit|svgMatrix\.(mul|apply)|\(\*svgParser\)\.(gradientWith|length|paint|paintMarker|emitPath)|svgBounds|quadAt|cubicAt|quadExtrema|cubicExtrema|appendCorner|appendSVGArc|appendPathData`, []string{"driver.lerpColor", "driver.(*CanvasGradient).At", "driver.(*CanvasGradient).average", "driver.ColorMatrix.Then", "driver.Filter.Matrix", "driver.repeatStops", "driver.bisect", "driver.(*ScrollEdge).softStops", "driver.FadeStops", "driver.decodeCompressedBlock", "driver.svgAlpha", "driver.svgFit", "driver.svgMatrix.mul", "driver.svgBounds", "driver.(*svgParser).gradientWith", "driver.(*svgParser).paint", "driver.(*svgParser).emitPath", "driver.appendCorner", "driver.appendSVGArc", "driver.appendPathData"}},
 	{"darwin", "internal/platform/apple", `FadeImage`, []string{"apple.FadeImage"}},
 	{"darwin", "internal/platform/macos", `gray|packSRGBColor|packSRGBOpaque|\(\*surface\)\.pickScreenColor`, []string{"macos.gray", "macos.packSRGBColor", "macos.packSRGBOpaque", "macos.(*surface).pickScreenColor.func1"}},
-	{"darwin", "internal/platform/canvasmesh", `tintPixel`, []string{"canvasmesh.tintPixel"}},
-	{"darwin", "internal/platform/svgdecode", `FitPremultiplied`, []string{"svgdecode.FitPremultiplied"}},
+	{"darwin", "internal/platform/canvasmesh", `.+`, []string{"canvasmesh.tintPixel", "canvasmesh.Device", "canvasmesh.setup", "canvasmesh.edge.clipRow", "canvasmesh.(*triangle).draw", "canvasmesh.(*triangle).drawWide"}},
+	{"darwin", "internal/platform/svgdecode", `.+`, []string{"svgdecode.FitPremultiplied", "svgdecode.(*rasterizer).fill", "svgdecode.(*rasterizer).stroke", "svgdecode.(*player).flatten", "svgdecode.(*player).ellipseArc", "svgdecode.(*player).cover.func1", "svgdecode.(*source).at", "svgdecode.radialOffset"}},
 	{"darwin", "internal/platform/ios", `packTint`, []string{"ios.packTint"}},
 	{"android", "internal/platform/android", `tonalPalette\.tone|toLab|fromLab`, []string{"android.tonalPalette.tone", "android.toLab", "android.fromLab"}},
 	{"linux", "internal/platform/linux", `portalAccentFromRGB|portalColorFromRGB`, []string{"linux.portalAccentFromRGB", "linux.portalColorFromRGB"}},

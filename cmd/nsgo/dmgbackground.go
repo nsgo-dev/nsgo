@@ -78,7 +78,7 @@ func readPNG(path string) (image.Image, error) {
 
 // arrowBackground draws the built-in picture at scale pixels a point: a
 // soft gray from top to bottom, and between the two icons a rounded arrow
-// pointing to Applications.
+// pointing to Applications. Its products are rounded by explicit conversions before they are added, so arm64 fuses none and the picture is the same as amd64's (#6163).
 func arrowBackground(l dmgLayout, scale int) *image.NRGBA {
 	w, h := l.Width*scale, l.Height*scale
 	img := image.NewNRGBA(image.Rect(0, 0, w, h))
@@ -88,20 +88,20 @@ func arrowBackground(l dmgLayout, scale int) *image.NRGBA {
 	// The arrow runs from past the app's icon to short of Applications',
 	// at their centers' height, its head two strokes meeting at the tip.
 	gap := float64(l.IconSize)/2 + 30
-	y := float64(l.AppY) * s
-	x0, x1 := (float64(l.AppX)+gap)*s, (float64(l.ApplicationsX)-gap)*s
+	y := float64(float64(l.AppY) * s)
+	x0, x1 := float64((float64(l.AppX)+gap)*s), float64((float64(l.ApplicationsX)-gap)*s)
 	head, radius := 20*s, 3*s
 	angle := 40 * math.Pi / 180
 	strokes := [][4]float64{
 		{x0, y, x1, y},
-		{x1, y, x1 - head*math.Cos(angle), y - head*math.Sin(angle)},
-		{x1, y, x1 - head*math.Cos(angle), y + head*math.Sin(angle)},
+		{x1, y, x1 - float64(head*math.Cos(angle)), y - float64(head*math.Sin(angle))},
+		{x1, y, x1 - float64(head*math.Cos(angle)), y + float64(head*math.Sin(angle))},
 	}
 	for py := range h {
 		t := float64(py) / float64(h-1)
 		var bg [3]float64
 		for i := range bg {
-			bg[i] = top[i] + (bottom[i]-top[i])*t
+			bg[i] = top[i] + float64((bottom[i]-top[i])*t)
 		}
 		for px := range w {
 			cx, cy := float64(px)+0.5, float64(py)+0.5
@@ -113,7 +113,7 @@ func arrowBackground(l dmgLayout, scale int) *image.NRGBA {
 			cov := math.Max(0, math.Min(1, 0.5-d))
 			var c [3]uint8
 			for i := range c {
-				c[i] = uint8(math.Round(bg[i] + (ink[i]-bg[i])*cov))
+				c[i] = uint8(math.Round(bg[i] + float64((ink[i]-bg[i])*cov)))
 			}
 			img.SetNRGBA(px, py, color.NRGBA{c[0], c[1], c[2], 0xff})
 		}
@@ -124,7 +124,7 @@ func arrowBackground(l dmgLayout, scale int) *image.NRGBA {
 // segmentDistance is how far (x, y) is from the segment s.
 func segmentDistance(x, y float64, s [4]float64) float64 {
 	dx, dy := s[2]-s[0], s[3]-s[1]
-	t := ((x-s[0])*dx + (y-s[1])*dy) / (dx*dx + dy*dy)
+	t := (float64((x-s[0])*dx) + float64((y-s[1])*dy)) / (float64(dx*dx) + float64(dy*dy))
 	t = math.Max(0, math.Min(1, t))
-	return math.Hypot(x-(s[0]+t*dx), y-(s[1]+t*dy))
+	return math.Hypot(x-(s[0]+float64(t*dx)), y-(s[1]+float64(t*dy)))
 }

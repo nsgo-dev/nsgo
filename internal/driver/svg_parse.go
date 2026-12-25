@@ -674,7 +674,7 @@ func (p *svgParser) paint(style svgStyle) error {
 		painted = true
 	}
 	if ok, restore := p.setPaint(stroke, style, style.strokeOpacity, false); ok {
-		det := style.ctm.a*style.ctm.d - style.ctm.b*style.ctm.c
+		det := float64(style.ctm.a*style.ctm.d) - float64(style.ctm.b*style.ctm.c)
 		width := style.width
 		if style.ctm != svgIdentity {
 			width = float32(float64(width) * math.Sqrt(math.Abs(det)))
@@ -840,7 +840,7 @@ func (p *svgParser) emitPath(m svgMatrix, begin bool) {
 		case DrawRect, DrawRoundRect:
 			if aligned && (op.Kind == DrawRect || sx == sy) {
 				x0, y0 := m.apply(op.X, op.Y)
-				op.X, op.Y = min(x0, x0+float32(m.a)*op.W), min(y0, y0+float32(m.d)*op.H)
+				op.X, op.Y = min(x0, x0+float32(float32(m.a)*op.W)), min(y0, y0+float32(float32(m.d)*op.H))
 				op.W, op.H, op.X1 = op.W*sx, op.H*sy, op.R()*sx
 				p.op(op)
 				continue
@@ -1091,7 +1091,7 @@ func (p *svgParser) length(a map[string]string, name string) (float32, error) {
 	case "y", "y1", "y2", "cy", "ry", "height", "fy":
 		ref = p.vh
 	default:
-		ref = float32(math.Sqrt(float64(p.vw*p.vw+p.vh*p.vh) / 2))
+		ref = float32(math.Sqrt(float64(float32(p.vw*p.vw)+float32(p.vh*p.vh)) / 2))
 	}
 	n, err := svgLengthOf(v, ref)
 	if err != nil {

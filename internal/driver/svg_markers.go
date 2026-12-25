@@ -214,9 +214,9 @@ func (p *svgParser) paintMarker(marker *svgNode, v svgVertex, start bool, parent
 				s = max(sx, sy)
 			}
 			sx, sy = s, s
-			tx, ty = (width-nums[2]*s)*ax, (height-nums[3]*s)*ay
+			tx, ty = float32((width-float32(nums[2]*s))*ax), float32((height-float32(nums[3]*s))*ay)
 		}
-		clipX, clipY = -(tx + sx*(refX-nums[0])), -(ty + sy*(refY-nums[1]))
+		clipX, clipY = -(tx + float32(sx*(refX-nums[0]))), -(ty + float32(sy*(refY-nums[1])))
 	}
 	if overflow := strings.TrimSpace(a["overflow"]); overflow != "visible" && overflow != "auto" {
 		p.op(DrawOp{Kind: DrawSave})

@@ -78,8 +78,9 @@ func svgFit(box svgBox, ax, ay float32, uniform, slice bool, x, y, w, h float32)
 			return 0, 0, 0, 0, false
 		}
 		sx, sy = scale, scale
-		ox = x + (w-vw*scale)*ax
-		oy = y + (h-vh*scale)*ay
+		// Rounded before each add, here and in the other geometry of SVG, so arm64 fuses none into a multiply-add and the shapes match amd64's (#6163).
+		ox = x + float32((w-float32(vw*scale))*ax)
+		oy = y + float32((h-float32(vh*scale))*ay)
 		return ox, oy, sx, sy, true
 	}
 	if sx <= 0 || sy <= 0 {

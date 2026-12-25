@@ -15,20 +15,20 @@ var identity = affine{a: 1, d: 1}
 // mul returns the transform that applies n, then m.
 func (m affine) mul(n affine) affine {
 	return affine{
-		a: m.a*n.a + m.c*n.b,
-		b: m.b*n.a + m.d*n.b,
-		c: m.a*n.c + m.c*n.d,
-		d: m.b*n.c + m.d*n.d,
-		e: m.a*n.e + m.c*n.f + m.e,
-		f: m.b*n.e + m.d*n.f + m.f,
+		a: float64(m.a*n.a) + float64(m.c*n.b),
+		b: float64(m.b*n.a) + float64(m.d*n.b),
+		c: float64(m.a*n.c) + float64(m.c*n.d),
+		d: float64(m.b*n.c) + float64(m.d*n.d),
+		e: float64(m.a*n.e) + float64(m.c*n.f) + m.e,
+		f: float64(m.b*n.e) + float64(m.d*n.f) + m.f,
 	}
 }
 
 func (m affine) apply(x, y float64) point {
-	return point{m.a*x + m.c*y + m.e, m.b*x + m.d*y + m.f}
+	return point{float64(m.a*x) + float64(m.c*y) + m.e, float64(m.b*x) + float64(m.d*y) + m.f}
 }
 
-func (m affine) det() float64 { return m.a*m.d - m.b*m.c }
+func (m affine) det() float64 { return float64(m.a*m.d) - float64(m.b*m.c) }
 
 func (m affine) invert() (affine, bool) {
 	det := m.det()
@@ -37,7 +37,7 @@ func (m affine) invert() (affine, bool) {
 	}
 	return affine{
 		a: m.d / det, b: -m.b / det, c: -m.c / det, d: m.a / det,
-		e: (m.c*m.f - m.d*m.e) / det, f: (m.b*m.e - m.a*m.f) / det,
+		e: (float64(m.c*m.f) - float64(m.d*m.e)) / det, f: (float64(m.b*m.e) - float64(m.a*m.f)) / det,
 	}, true
 }
 
@@ -235,14 +235,14 @@ func (p *player) ellipseArc(cx, cy, rx, ry, a0, sweep float64) {
 	k := 4.0 / 3.0 * math.Tan(step/4)
 	m := p.st.ctm
 	for i := range n {
-		t0 := a0 + float64(i)*step
+		t0 := a0 + float64(float64(i)*step)
 		t1 := t0 + step
 		s0, c0 := math.Sincos(t0)
 		s1, c1 := math.Sincos(t1)
 		p.cubicTo(
-			m.apply(cx+rx*(c0-k*s0), cy+ry*(s0+k*c0)),
-			m.apply(cx+rx*(c1+k*s1), cy+ry*(s1-k*c1)),
-			m.apply(cx+rx*c1, cy+ry*s1))
+			m.apply(cx+float64(rx*(c0-float64(k*s0))), cy+float64(ry*(s0+float64(k*c0)))),
+			m.apply(cx+float64(rx*(c1+float64(k*s1))), cy+float64(ry*(s1-float64(k*c1)))),
+			m.apply(cx+float64(rx*c1), cy+float64(ry*s1)))
 	}
 }
 
@@ -251,7 +251,7 @@ func (p *player) arc(op *driver.DrawOp) {
 	x, y, r := float64(op.X), float64(op.Y), float64(op.R())
 	a0, a1 := float64(op.A0()), float64(op.A1())
 	const full = 2 * math.Pi
-	mod := func(v float64) float64 { return v - full*math.Floor(v/full) }
+	mod := func(v float64) float64 { return v - float64(full*math.Floor(v/full)) }
 	var sweep float64
 	switch {
 	case !op.CCW() && a1-a0 >= full:
@@ -263,7 +263,7 @@ func (p *player) arc(op *driver.DrawOp) {
 	default:
 		sweep = -mod(a0 - a1)
 	}
-	s := p.st.ctm.apply(x+r*math.Cos(a0), y+r*math.Sin(a0))
+	s := p.st.ctm.apply(x+float64(r*math.Cos(a0)), y+float64(r*math.Sin(a0)))
 	if p.has {
 		p.lineTo(s)
 	} else {
@@ -321,8 +321,8 @@ func (p *player) flatten(margin float64) []subpath {
 			t := float64(i) / float64(n)
 			u := 1 - t
 			sub.pts = append(sub.pts, point{
-				u*u*u*cur.x + 3*u*u*t*c1.x + 3*u*t*t*c2.x + t*t*t*e.x,
-				u*u*u*cur.y + 3*u*u*t*c1.y + 3*u*t*t*c2.y + t*t*t*e.y,
+				float64(u*u*u*cur.x) + float64(3*u*u*t*c1.x) + float64(3*u*t*t*c2.x) + float64(t*t*t*e.x),
+				float64(u*u*u*cur.y) + float64(3*u*u*t*c1.y) + float64(3*u*t*t*c2.y) + float64(t*t*t*e.y),
 			})
 		}
 		cur = e
@@ -358,7 +358,7 @@ func (p *player) stroke() {
 	if src == nil {
 		return
 	}
-	for _, sub := range p.flatten(width*miterLimit + 1) {
+	for _, sub := range p.flatten(float64(width*miterLimit) + 1) {
 		p.r.stroke(sub, width/2, p.st.cap, p.st.join)
 	}
 	p.cover(false, src)
@@ -372,7 +372,7 @@ func (p *player) cover(evenOdd bool, src *source) {
 	solid := src.grad == nil && src.color[3] >= 1
 	if solid {
 		for ch := range 4 {
-			opaque[ch] = uint8(src.color[ch]*255 + 0.5)
+			opaque[ch] = uint8(float32(src.color[ch]*255) + 0.5)
 		}
 	}
 	ok := p.r.fill(evenOdd, func(y, x0 int, cov []float32) {
@@ -386,7 +386,7 @@ func (p *player) cover(evenOdd bool, src *source) {
 				continue
 			}
 			if clip != nil {
-				c *= clip.at(x0+i, y)
+				c = float32(c * clip.at(x0+i, y))
 				if c <= 0 {
 					continue
 				}
@@ -395,13 +395,13 @@ func (p *player) cover(evenOdd bool, src *source) {
 			if !ok {
 				continue
 			}
-			sa := col[3] * c
+			sa := float32(col[3] * c)
 			if sa <= 0 {
 				continue
 			}
 			px := row[i*4 : i*4+4 : i*4+4]
 			for ch := range 4 {
-				v := col[ch]*c*255 + float32(px[ch])*(1-sa)
+				v := float32(col[ch]*c*255) + float32(float32(px[ch])*(1-sa))
 				px[ch] = uint8(min(max(v+0.5, 0), 255))
 			}
 		}
@@ -466,7 +466,7 @@ func (p *player) clip(evenOdd bool) {
 			if old != nil {
 				c *= old.at(x, y)
 			}
-			mask.a[(y-bounds.Min.Y)*bounds.Dx()+x-bounds.Min.X] = uint8(c*255 + 0.5)
+			mask.a[(y-bounds.Min.Y)*bounds.Dx()+x-bounds.Min.X] = uint8(float32(c*255) + 0.5)
 		}
 	}) {
 		p.over = true
@@ -482,11 +482,11 @@ func (p *player) clear(x, y, w, h float64) {
 	if !p.r.fill(false, func(row, x0 int, cov []float32) {
 		for i, c := range cov {
 			if clip != nil {
-				c *= clip.at(x0+i, row)
+				c = float32(c * clip.at(x0+i, row))
 			}
 			px := p.pix[(row*p.w+x0+i)*4:][:4]
 			for ch := range 4 {
-				px[ch] = uint8(float32(px[ch])*(1-c) + 0.5)
+				px[ch] = uint8(float32(float32(px[ch])*(1-c)) + 0.5)
 			}
 		}
 	}) {
@@ -552,7 +552,7 @@ func (p *player) source(color driver.Color, g *driver.CanvasGradient) *source {
 			}
 			ca, cb := premultiply(a.Color, alpha), premultiply(b.Color, alpha)
 			for ch := range 4 {
-				c[ch] = ca[ch] + (cb[ch]-ca[ch])*f
+				c[ch] = ca[ch] + float32((cb[ch]-ca[ch])*f)
 			}
 		}
 		s.lut[i] = c
@@ -571,7 +571,7 @@ func (s *source) at(x, y int) ([4]float32, bool) {
 	var t float64
 	if !g.Radial {
 		dx, dy := float64(g.X2-g.X1), float64(g.Y2-g.Y1)
-		t = ((q.x-float64(g.X1))*dx + (q.y-float64(g.Y1))*dy) / (dx*dx + dy*dy)
+		t = (float64((q.x-float64(g.X1))*dx) + float64((q.y-float64(g.Y1))*dy)) / (float64(dx*dx) + float64(dy*dy))
 	} else {
 		var ok bool
 		if t, ok = radialOffset(g, q); !ok {
@@ -582,14 +582,14 @@ func (s *source) at(x, y int) ([4]float32, bool) {
 	case driver.SpreadRepeat:
 		t -= math.Floor(t)
 	case driver.SpreadReflect:
-		t = math.Abs(t - 2*math.Floor(t/2+0.5))
+		t = math.Abs(t - float64(2*math.Floor(float64(t/2)+0.5)))
 	default:
 		t = min(max(t, 0), 1)
 	}
 	if math.IsNaN(t) || math.IsInf(t, 0) {
 		return [4]float32{}, false
 	}
-	idx := min(max(int(t*(lutSize-1)+0.5), 0), lutSize-1)
+	idx := min(max(int(float64(t*(lutSize-1))+0.5), 0), lutSize-1)
 	return s.lut[idx], true
 }
 
@@ -600,17 +600,17 @@ func radialOffset(g *driver.CanvasGradient, q point) (float64, bool) {
 	cdx, cdy := float64(g.X2-g.X1), float64(g.Y2-g.Y1)
 	r0, dr := float64(g.R1), float64(g.R2-g.R1)
 	px, py := q.x-float64(g.X1), q.y-float64(g.Y1)
-	a := cdx*cdx + cdy*cdy - dr*dr
-	b := px*cdx + py*cdy + r0*dr
-	c := px*px + py*py - r0*r0
+	a := float64(cdx*cdx) + float64(cdy*cdy) - float64(dr*dr)
+	b := float64(px*cdx) + float64(py*cdy) + float64(r0*dr)
+	c := float64(px*px) + float64(py*py) - float64(r0*r0)
 	if math.Abs(a) < 1e-9 {
 		if b == 0 {
 			return 0, false
 		}
 		t := c / (2 * b)
-		return t, r0+t*dr >= 0
+		return t, r0+float64(t*dr) >= 0
 	}
-	disc := b*b - a*c
+	disc := float64(b*b) - float64(a*c)
 	if disc < 0 {
 		return 0, false
 	}
@@ -619,16 +619,16 @@ func radialOffset(g *driver.CanvasGradient, q point) (float64, bool) {
 	if t1 < t2 {
 		t1, t2 = t2, t1
 	}
-	if r0+t1*dr >= 0 {
+	if r0+float64(t1*dr) >= 0 {
 		return t1, true
 	}
-	return t2, r0+t2*dr >= 0
+	return t2, r0+float64(t2*dr) >= 0
 }
 
 // premultiply returns c's channels from 0 to 1, premultiplied, times
 // alpha.
 func premultiply(c driver.Color, alpha float32) [4]float32 {
 	r, g, b, a := c.Components()
-	fa := float32(a) * alpha
-	return [4]float32{float32(r) * fa, float32(g) * fa, float32(b) * fa, fa}
+	fa := float32(float32(a) * alpha)
+	return [4]float32{float32(float32(r) * fa), float32(float32(g) * fa), float32(float32(b) * fa), fa}
 }
