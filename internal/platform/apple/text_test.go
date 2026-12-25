@@ -924,7 +924,7 @@ func TestTextWrapsWhereItMeasures(t *testing.T) {
 	}
 }
 
-// TestEmptyLineAfterHangingPunctuation lays out a paragraph whose last character, a CJK full stop, CoreText hangs past the frame's edge, then an empty line: the framesetter takes both breaks into the hanging line unless the empty line holds a character. At the paragraph's own width, as a text sized to its content is laid, and at the widths around it, the empty line stays a line of its own that the caret reaches, and spans and selections across it keep the text's offsets.
+// TestEmptyLineAfterHangingPunctuation lays out a paragraph whose last character, a CJK full stop, CoreText hangs past the frame's edge, then an empty line: the framesetter takes both breaks into the hanging line unless the empty line holds a character. Below the width the whole text measures, CoreText may wrap the paragraph's end instead of hanging it, as macOS 26.7.1 on x86_64 does. At the paragraph's own width and at the widths around it, the empty line stays a line of its own that the caret reaches, and spans and selections across it keep the text's offsets.
 func TestEmptyLineAfterHangingPunctuation(t *testing.T) {
 	const first = "今天天气很好，我们在公园里散步，还顺路去街角书店买了几本新书。"
 	const second = "晚上回家以后泡了一壶热茶，坐在窗边慢慢翻看。"
@@ -935,8 +935,11 @@ func TestEmptyLineAfterHangingPunctuation(t *testing.T) {
 	units := len(utf16.Encode([]rune(first)))
 	for _, sep := range []string{"\n", "\r\n", "\u2029"} {
 		sepUnits := len(utf16.Encode([]rune(sep)))
+		text := first + sep + sep + second
+		p := TextEngine{}.Prepare(&driver.AttributedText{Text: text, Style: style})
+		own := p.Measure(driver.Auto).Width
+		p.Release()
 		for _, extra := range []driver.Points{0, 0.5, 3, 7, 20} {
-			text := first + sep + sep + second
 			p := TextEngine{}.Prepare(&driver.AttributedText{Text: text, Style: style})
 			size := p.Measure(fits + extra)
 			// A box sized to its content gets no wider than the width it had.
@@ -949,20 +952,22 @@ func TestEmptyLineAfterHangingPunctuation(t *testing.T) {
 				}
 			}
 			name := fmt.Sprintf("%q at %v+%v points", sep, fits, extra)
-			if blank != 1 || lines[len(lines)-1].End != len(text) {
-				t.Errorf("%s: lines %+v of %d bytes, want the empty line second and the text to its end", name, lines, len(text))
+			after := len(first) + len(sep) // where the empty line starts
+			wraps := blank == 2 && fits+extra < own
+			if blank != 1 && !wraps || lines[blank].Start != after || len(lines) != blank+2 || lines[blank+1].Start != after+len(sep) || lines[blank+1].End != len(text) {
+				t.Errorf("%s: lines %+v of %d bytes, want the empty line between the paragraphs and the text to its end", name, lines, len(text))
 			} else if want := driver.Points(23.2 * float64(len(lines))); size.Height < want-1 {
 				t.Errorf("%s: %d lines measure %v points tall, want %v", name, len(lines), size.Height, want)
 			} else {
-				b := lines[1].Bounds
+				b := lines[blank].Bounds
 				// The empty line's break is at the text's UTF-16 offset past the paragraph and its break.
 				if c := l.HitTest(driver.Point{X: b.Origin.X + 40, Y: b.Origin.Y + b.Size.Height/2}); c.Offset != units+sepUnits {
 					t.Errorf("%s: a press on the empty line puts the caret at %+v, want offset %d", name, c, units+sepUnits)
 				}
-				// A selection crossing the empty line covers all three lines with the text's UTF-16 offsets.
+				// A selection crossing the empty line covers it and the lines beside it with the text's UTF-16 offsets.
 				rects := l.RangeRects(units-1, units+2*sepUnits+1, nil)
-				if len(rects) < 3 || rects[len(rects)-1].Origin.Y < lines[2].Bounds.Origin.Y-1 || rects[len(rects)-1].Size.Width <= 0 {
-					t.Errorf("%s: selection across the empty line gave rects %+v, want rects covering line 2 at y=%v", name, rects, lines[2].Bounds.Origin.Y)
+				if len(rects) < 3 || rects[len(rects)-1].Origin.Y < lines[blank+1].Bounds.Origin.Y-1 || rects[len(rects)-1].Size.Width <= 0 {
+					t.Errorf("%s: selection across the empty line gave rects %+v, want rects covering line %d at y=%v", name, rects, blank+1, lines[blank+1].Bounds.Origin.Y)
 				}
 			}
 			l.Release()
@@ -986,12 +991,12 @@ func TestEmptyLineAfterHangingPunctuation(t *testing.T) {
 	lines := l.TextLines()
 	var onSecond bool
 	for _, u := range l.under {
-		if len(lines) >= 3 && u.rect.Origin.Y >= float64(lines[2].Bounds.Origin.Y)-1 && u.rect.Size.Width > 0 {
+		if len(lines) >= 3 && u.rect.Origin.Y >= float64(lines[len(lines)-1].Bounds.Origin.Y)-1 && u.rect.Size.Width > 0 {
 			onSecond = true
 		}
 	}
 	if !onSecond {
-		t.Errorf("span across the empty line placed no background on line 2 (lines=%d, under=%+v)", len(lines), l.under)
+		t.Errorf("span across the empty line placed no background on the second paragraph (lines=%d, under=%+v)", len(lines), l.under)
 	}
 	l.Release()
 	p.Release()
