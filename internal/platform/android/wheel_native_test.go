@@ -132,8 +132,8 @@ func pinchPositionNative(t *testing.T) {
 	s := surface.(*testSurface)
 	s.Sync()
 
-	// Real two-finger spread centered at surface (160, 150) -> local (120, 90).
-	if err := s.do(map[string]any{"op": "pinch", "x": 160, "y": 150, "from": 50, "to": 160, "steps": 6}); err != nil {
+	// Real two-finger spread centered at surface (160, 150) -> local (120, 90). The agent scales it from a span past the device's minimum for pinches.
+	if err := s.do(map[string]any{"op": "pinch", "x": 160, "y": 150, "scales": []float32{1, 1.25, 1.5, 1.75, 2}}); err != nil {
 		t.Fatal(err)
 	}
 	var began, changed, ended *core.GestureEvent

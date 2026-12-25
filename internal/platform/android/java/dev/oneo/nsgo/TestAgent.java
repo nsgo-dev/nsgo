@@ -37,6 +37,7 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import org.json.JSONArray;
@@ -76,6 +77,9 @@ final class TestAgent {
         }
     }
 
+    /** The steps that reach the views under a point. */
+    private static final List<String> POINTER_STEPS = Arrays.asList("press", "drag", "swipe", "hold-scroll", "scroll", "wheel", "pinch");
+
     private final NsgoView view;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final HeldKeyAgent heldKeys = new HeldKeyAgent();
@@ -110,11 +114,45 @@ final class TestAgent {
         String op = Protocol.readString(in);
         ui.post(() -> {
             try {
-                run(id, new JSONObject(op));
+                JSONObject step = new JSONObject(op);
+                if (POINTER_STEPS.contains(step.getString("op"))) whenLaidOut(id, () -> runOrFail(id, step));
+                else runOrFail(id, step);
             } catch (Exception e) {
                 view.testReply(id, e.toString(), "");
             }
         });
+    }
+
+    private void runOrFail(int id, JSONObject step) {
+        try {
+            run(id, step);
+        } catch (Exception e) {
+            view.testReply(id, e.toString(), "");
+        }
+    }
+
+    /**
+     * Runs step once the window has laid out the views mounted before it: a batch adds views with no size, which they get in the window's next traversal, and until then a finger or a pointer falls through them. A user only reaches what a traversal has put on screen. Fails the step id when no traversal comes.
+     */
+    private void whenLaidOut(int id, Runnable step) {
+        View root = activity().getWindow().getDecorView();
+        if (root.isLaidOut() && !root.isLayoutRequested()) {
+            step.run();
+            return;
+        }
+        ViewTreeObserver.OnGlobalLayoutListener[] listener = new ViewTreeObserver.OnGlobalLayoutListener[1];
+        Runnable timeout = () -> {
+            root.getViewTreeObserver().removeOnGlobalLayoutListener(listener[0]);
+            view.testReply(id, "the window laid out no views within 5 seconds (attached=" + root.isAttachedToWindow() + ")", "");
+        };
+        // One traversal is enough: an animation that lays out every frame would keep a wait for no pending layout going.
+        listener[0] = () -> {
+            root.getViewTreeObserver().removeOnGlobalLayoutListener(listener[0]);
+            ui.removeCallbacks(timeout);
+            ui.post(step);
+        };
+        root.getViewTreeObserver().addOnGlobalLayoutListener(listener[0]);
+        ui.postDelayed(timeout, 5000);
     }
 
     private Activity activity() {
@@ -351,12 +389,7 @@ final class TestAgent {
                 return;
             }
             case "pinch": {
-                // nsgotest's Pinch gives scales; a span from and to, in points, otherwise.
-                JSONArray path = op.optJSONArray("scales");
-                if (path == null) {
-                    pinch(id, op);
-                    return;
-                }
+                JSONArray path = op.getJSONArray("scales");
                 float[] scales = new float[path.length()];
                 for (int i = 0; i < scales.length; i++) scales[i] = (float) path.getDouble(i);
                 pinchScales(id, window(op.getDouble("x"), op.getDouble("y")), scales);
@@ -806,63 +839,6 @@ final class TestAgent {
         e.recycle();
     }
 
-    /** Dispatches a real two-finger pinch gesture centered at (x, y) from span0 to span1 points. */
-    private void pinch(int id, JSONObject op) throws Exception {
-        float[] center = window(op.getDouble("x"), op.getDouble("y"));
-        float d = view.density();
-        float half0 = (float) op.optDouble("from", 40) * d / 2f;
-        float half1 = (float) op.optDouble("to", 120) * d / 2f;
-        int steps = Math.max(op.optInt("steps", 6), 2);
-        long down = SystemClock.uptimeMillis();
-        touchTwo(down, down, MotionEvent.ACTION_DOWN, 1, center[0] - half0, center[1], center[0] + half0, center[1]);
-        touchTwo(down, down + 16, MotionEvent.ACTION_POINTER_DOWN | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),
-                2, center[0] - half0, center[1], center[0] + half0, center[1]);
-        long at = 32;
-        for (int i = 1; i <= steps; i++) {
-            float half = half0 + (half1 - half0) * i / steps;
-            long time = down + at;
-            ui.postDelayed(() -> touchTwo(down, time, MotionEvent.ACTION_MOVE, 2,
-                    center[0] - half, center[1], center[0] + half, center[1]), at);
-            at += 16;
-        }
-        long up = down + at;
-        ui.postDelayed(() -> {
-            touchTwo(down, up, MotionEvent.ACTION_POINTER_UP | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),
-                    2, center[0] - half1, center[1], center[0] + half1, center[1]);
-            touchTwo(down, up + 16, MotionEvent.ACTION_UP, 1,
-                    center[0] - half1, center[1], center[0] + half1, center[1]);
-            view.testReply(id, "", "");
-        }, at);
-    }
-
-    private void touchTwo(long down, long time, int action, int count, float x0, float y0, float x1, float y1) {
-        MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[count];
-        MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[count];
-        for (int i = 0; i < count; i++) {
-            props[i] = new MotionEvent.PointerProperties();
-            props[i].id = i;
-            props[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
-            coords[i] = new MotionEvent.PointerCoords();
-            coords[i].pressure = 1f;
-            coords[i].size = 1f;
-        }
-        coords[0].x = x0;
-        coords[0].y = y0;
-        if (count > 1) {
-            coords[1].x = x1;
-            coords[1].y = y1;
-        }
-        MotionEvent e = MotionEvent.obtain(down, time, action, count, props, coords,
-                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
-        view.inputGate.enterScripted();
-        try {
-            activity().dispatchTouchEvent(e);
-        } finally {
-            view.inputGate.leaveScripted();
-            e.recycle();
-        }
-    }
-
     private static int metaOf(JSONObject mods) {
         int meta = 0;
         if (mods != null) {
@@ -874,7 +850,7 @@ final class TestAgent {
         return meta;
     }
 
-    /** Two fingers, with their distance relative to where they started, for nsgotest's Pinch. */
+    /** Two fingers, with their distance relative to where they started. */
     private void pinchScales(int id, float[] center, float[] scales) {
         if (scales.length == 0) {
             view.testReply(id, "", "");
