@@ -1019,3 +1019,51 @@ func TestPickerStyle(t *testing.T) {
 		}
 	})
 }
+
+// TestDatePickerPopupFitsCalendar opens date pickers narrower and wider than a calendar: the popup starts at the field and leaves the same margin on both sides of what it holds, and a small window's sheet still spans it.
+func TestDatePickerPopupFitsCalendar(t *testing.T) {
+	headless(t)
+	each(t, func(t *testing.T, e core.Environment) {
+		for _, c := range []struct {
+			name    string
+			width   core.Points
+			presets []base.DatePreset
+		}{
+			{"narrow", 160, nil},
+			{"wide", 340, nil},
+			{"wide with presets", 700, []base.DatePreset{{Label: "Mid June", Value: base.DateValue{Start: base.NewDate(2026, 6, 15, base.TimeOfDay{})}}}},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				var next string
+				app, _ := start(t, e, func(cx *core.Scope) core.Node {
+					next = "label:" + locales.CalendarNext(cx)
+					return DatePicker{TestID: "date", Label: "Date", Presets: c.presets, Style: core.Style{Width: core.Pt(c.width)}}
+				})
+				app.Press("id:date")
+				button := app.Find(next)
+				header := button.Parent.Bounds()
+				panel := button.Parent
+				for panel.Parent != nil && panel.Style.BorderWidth == 0 && panel.Frame.Size.Width != 390 {
+					panel = panel.Parent
+				}
+				got := panel.Bounds()
+				if e.Idiom != core.IdiomDesktop {
+					if got.Size.Width != 390 {
+						t.Fatalf("sheet = %v, want the window's width", got)
+					}
+					return
+				}
+				if field := app.Find("id:date").Bounds(); got.Origin.X != field.Origin.X {
+					t.Errorf("popup at %v, want at the field's start %v", got.Origin.X, field.Origin.X)
+				}
+				first := header.Origin.X
+				if c.presets != nil {
+					first = app.Find("text:Mid June").Parent.Parent.Bounds().Origin.X
+				}
+				if left, right := first-got.Origin.X, got.Origin.X+got.Size.Width-header.Origin.X-header.Size.Width; left != right || header.Size.Width != calendarWidth {
+					t.Errorf("popup %v leaves %v before its content and %v after the %v wide calendar", got, left, right, header.Size.Width)
+				}
+			})
+		}
+	})
+}

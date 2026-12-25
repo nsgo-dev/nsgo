@@ -11,7 +11,7 @@ import (
 
 // DatePicker is a date, a range or with TimePrecision a date and time in a
 // field that opens a Calendar: a popup at it, or a sheet in the touch form
-// (SetAdapt). The field shows the value in DateFormat, strftime's, or
+// (SetAdapt). The popup is as wide as what it holds, not as the field. The field shows the value in DateFormat, strftime's, or
 // Placeholder while there is none.
 type DatePicker struct {
 	Value        func() base.DateValue
@@ -89,9 +89,12 @@ func (d DatePicker) render(cx *core.Scope, compact bool) core.Node {
 	box, segment := timeBox()
 	present := presentation(compact)
 	popup, backdrop := pickerSurface(cx, present)
+	panel := core.Style{Padding: core.All(12), Gap: 8}
 	var end core.Style
 	if present != base.PresentSheet {
 		end = popupFaded
+		// A calendar has one size, unlike a list's rows: a wide field's popup would hold it beside a blank.
+		panel.Width = core.MaxContent
 	}
 	label := d.Label
 	if label == "" {
@@ -117,7 +120,7 @@ func (d DatePicker) render(cx *core.Scope, compact bool) core.Node {
 		Offset: 4, Margin: 8, Label: label, TestID: d.TestID, RootStyle: root,
 		Style:          core.Style{Group: "button", CornerRadius: RadiusControl, FocusVisible: FocusRing(2)},
 		Trigger:        pickerField(cx, field, nil, pickerText(cx, field, text, d.Placeholder, nil), lucide.Calendar, shown),
-		PopupStyle:     core.Style{Padding: core.All(12), Gap: 8},
+		PopupStyle:     panel,
 		PopupStyleFunc: popup, BackdropStyle: backdrop, EndingStyle: end, ContentStyle: core.Style{Direction: core.Row, Gap: 12},
 		PresetsStyle: core.Style{Gap: 2, MinWidth: core.Pt(96)},
 		PresetStyle: TypeBody.Merge(core.Style{Padding: core.Symmetric(6, 8), CornerRadius: RadiusControl - 2,
