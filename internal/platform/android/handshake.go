@@ -73,7 +73,7 @@ const (
 	featGPUFrameDone uint64 = 1 << 27
 	// featClipPath marks a runtime that reads the clip path's flag byte and 12 points after the filter fields (NsgoView.readDecor).
 	featClipPath uint64 = 1 << 28
-	// featGPUBindGroupSubresource marks a runtime that reads a mip level and an array layer after the texture of each bind group entry in extGPUFrame (GpuView.java); without it a view's device reports no StorageSubresources.
+	// featGPUBindGroupSubresource marks a runtime that reads a mip level and an array layer after the texture of each bind group entry in extGPUFrame (GpuView.java); without it a view's device reports no StorageSubresources. The entries carry both whatever the device's OpenGL driver can bind, which the device's ready event tells.
 	featGPUBindGroupSubresource uint64 = 1 << 29
 
 	supportedProtocolFeatures uint64 = featExtendedMessages |

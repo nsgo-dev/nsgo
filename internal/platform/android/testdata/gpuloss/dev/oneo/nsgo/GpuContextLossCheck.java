@@ -54,7 +54,7 @@ public final class GpuContextLossCheck {
     }
 
     /** A presenting frame that makes one bind group of two storage textures, whose entries carry a level and a layer when subresources is set. */
-    private static byte[] encodeBindGroupFrame(int surfaceId, int viewId, int gen, boolean subresources) throws IOException {
+    static byte[] encodeBindGroupFrame(int surfaceId, int viewId, int gen, boolean subresources) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream(160);
         DataOutputStream out = new DataOutputStream(bytes);
         out.writeInt(surfaceId);

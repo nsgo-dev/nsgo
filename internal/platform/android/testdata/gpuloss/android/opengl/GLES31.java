@@ -28,8 +28,21 @@ public final class GLES31 {
     public static final int GL_MAX_COMPUTE_WORK_GROUP_SIZE = 0x91BF;
     public static final int GL_MAX_IMAGE_UNITS = 0x8F38;
 
-    public static void glBindImageTexture(int unit, int texture, int level, boolean layered, int layer, int access, int format) {}
-    public static void glDispatchCompute(int num_groups_x, int num_groups_y, int num_groups_z) {}
+    /** Whether the driver goes on writing the level of a texture that was bound first, as ANGLE did before google/angle@57524dc99ea5. */
+    public static boolean keepsFirstLevel;
+    public static int dispatchCount;
+    private static final java.util.Map<Integer, Integer> firstLevels = new java.util.HashMap<>();
+    private static long image;
+
+    public static void glBindImageTexture(int unit, int texture, int level, boolean layered, int layer, int access, int format) {
+        int first = firstLevels.computeIfAbsent(texture, t -> level);
+        image = GLES30.levelKey(texture, keepsFirstLevel ? first : level);
+    }
+    /** Writes the color bindsImageLevels's shader makes of its uniform to the bound level. */
+    public static void glDispatchCompute(int num_groups_x, int num_groups_y, int num_groups_z) {
+        dispatchCount++;
+        GLES30.levels.put(image, new byte[] {(byte) (255 * GLES30.uniform), (byte) (255 * (1 - GLES30.uniform)), 0, (byte) 255});
+    }
     public static void glDispatchComputeIndirect(long indirect) {}
     public static void glDrawArraysIndirect(int mode, long offset) {}
     public static void glDrawElementsIndirect(int mode, int type, long offset) {}

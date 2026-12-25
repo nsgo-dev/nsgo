@@ -25,6 +25,11 @@ func TestAndroidGPUFrameDoneWaitsForFence(t *testing.T) {
 	runGPUJavaCheck(t, "dev.oneo.nsgo.GpuFrameDoneCheck")
 }
 
+// TestAndroidGPUImageLevelProbe runs GpuView.java against OpenGL drivers that bind the mip level of a storage texture and one that keeps the first, as ANGLE did up to Android 14 (#6023).
+func TestAndroidGPUImageLevelProbe(t *testing.T) {
+	runGPUJavaCheck(t, "dev.oneo.nsgo.GpuImageLevelCheck")
+}
+
 // runGPUJavaCheck compiles ShaderNode.java, GpuView.java and Protocol.java with the testdata/gpuloss harness and runs class's main.
 func runGPUJavaCheck(t *testing.T, class string) {
 	javac, java := androidJDK(t)

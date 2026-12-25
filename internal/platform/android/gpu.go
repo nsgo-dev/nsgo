@@ -908,7 +908,8 @@ func readGPUEvent(r *reader, features uint64) (uint32, driver.Event) {
 			feats2 := r.byte()
 			ge.Features.TextureCompressionBC = feats2&1 != 0
 			ge.Features.StorageTextures = feats2&2 != 0
-			ge.Features.StorageSubresources = ge.Features.StorageTextures && features&featGPUBindGroupSubresource != 0
+			// The negotiated feature answers for the batch and feats2 for the device's OpenGL driver (GpuView.bindsImageLevels).
+			ge.Features.StorageSubresources = feats2&4 != 0 && features&featGPUBindGroupSubresource != 0
 		}
 		if len(r.buf) >= 28 {
 			ge.Limits.MaxStorageBufferBindingSize = r.u64()

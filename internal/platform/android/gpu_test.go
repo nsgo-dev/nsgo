@@ -1498,12 +1498,16 @@ func TestGPUBindGroupSubresourceFollowsNegotiation(t *testing.T) {
 	ready.u32(0)
 	ready.str("")
 	ready.str("")
-	ready.flags(false, true) // storage textures
-	for _, features := range []uint64{older, supportedProtocolFeatures} {
-		_, ev := readGPUEvent(&reader{buf: ready.buf}, features)
-		got := ev.Data.(*driver.GPUEvent).Features
-		if !got.StorageTextures || got.StorageSubresources != (features == supportedProtocolFeatures) {
-			t.Errorf("runtime features %#x: StorageTextures %t, StorageSubresources %t", features, got.StorageTextures, got.StorageSubresources)
+	for _, tc := range []struct {
+		features uint64
+		driver   bool // whether the device's OpenGL driver binds the level a binding names
+	}{{older, false}, {older, true}, {supportedProtocolFeatures, false}, {supportedProtocolFeatures, true}} {
+		ev := writer{buf: slices.Clone(ready.buf)}
+		ev.flags(false, true, tc.driver) // BC compression, storage textures, storage subresources
+		_, e := readGPUEvent(&reader{buf: ev.buf}, tc.features)
+		got := e.Data.(*driver.GPUEvent).Features
+		if want := tc.driver && tc.features == supportedProtocolFeatures; !got.StorageTextures || got.StorageSubresources != want {
+			t.Errorf("runtime features %#x, driver %t: StorageTextures %t, StorageSubresources %t, want true, %t", tc.features, tc.driver, got.StorageTextures, got.StorageSubresources, want)
 		}
 	}
 }

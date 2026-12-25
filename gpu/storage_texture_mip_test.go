@@ -387,7 +387,7 @@ func TestStorageTextureLayersInOneDispatch(t *testing.T) {
 	})
 }
 
-// TestStorageSubresourcesUnsupported checks that a device without StorageSubresources, an Android view on a runtime built before them, binds level 0 of layer 0 and refuses any other.
+// TestStorageSubresourcesUnsupported checks that a device without StorageSubresources, such as an Android view whose OpenGL driver writes the wrong mip level, binds level 0 of layer 0 and refuses any other.
 func TestStorageSubresourcesUnsupported(t *testing.T) {
 	dev := gpu.NewSoftwareRendererWithFeatures(4, 4, gpu.FormatUndefined, gpu.Features{Compute: true, StorageTextures: true}).Device()
 	layout, err := dev.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{{Binding: 0, Visibility: gpu.StageCompute, Type: gpu.BindingStorageTexture}})

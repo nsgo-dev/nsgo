@@ -629,6 +629,8 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     private int maxColorAttachments = 1;
     private boolean indexedBlendCore; // OpenGL ES 3.2, rather than GL_EXT_draw_buffers_indexed
     private boolean computeSupported;
+    /** What bindsImageLevels found, once a view asked: one driver serves the process. */
+    private static Boolean imageLevelsBind;
     private boolean computeDirty;
     private float maxAnisotropy = 1f;
     private int maxSamples = 1;
@@ -779,6 +781,8 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         int maxImageUnits = es31 ? glInt(GLES31.GL_MAX_IMAGE_UNITS, 0) : 0;
         computeSupported = es31 && maxComputeSSBO > 0;
         boolean storageTextures = computeSupported && maxComputeImages > 0 && maxImageUnits > 0;
+        if (storageTextures && imageLevelsBind == null) imageLevelsBind = bindsImageLevels(GLES30.glGetString(GLES30.GL_VERSION));
+        boolean storageSubresources = storageTextures && imageLevelsBind;
         long maxBuf = 256L << 20;
         long maxSSBO = 128L << 20;
         int wgSizeX = 256, wgSizeY = 256, wgSizeZ = 64, wgInvocations = 256, wgCount = 65535;
@@ -824,7 +828,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 maxTex, max3D, maxBuf, maxUbo, 4, 8, maxAttribs, uboAlign,
                 computeSupported, computeSupported, msaa4x, true, anisotropySupported, true,
                 glVendor, glRenderer, compETC2, compASTC, compBC,
-                storageTextures, maxSSBO, wgSizeX, wgSizeY, wgSizeZ, wgInvocations, wgCount,
+                storageTextures, storageSubresources, maxSSBO, wgSizeX, wgSizeY, wgSizeZ, wgInvocations, wgCount,
                 maxColorAttachments, floatCaps);
     }
 
@@ -3138,7 +3142,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             int maxTex, int max3D, long maxBuf, long maxUbo, int maxBindGroups, int maxVBs, int maxAttrs, int uboAlign,
             boolean storageBuffers, boolean compute, boolean msaa4x, boolean depth32f, boolean aniso, boolean texture3D,
             String vendor, String renderer, boolean compETC2, boolean compASTC, boolean compBC,
-            boolean storageTextures, long maxSSBO, int wgSizeX, int wgSizeY, int wgSizeZ, int wgInvocations, int wgCount,
+            boolean storageTextures, boolean storageSubresources, long maxSSBO, int wgSizeX, int wgSizeY, int wgSizeZ, int wgInvocations, int wgCount,
             int maxColorAttachments, int floatCaps) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream d = new DataOutputStream(bytes);
@@ -3164,7 +3168,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             d.writeInt(max3D);
             Protocol.writeString(d, vendor == null ? "" : vendor);
             Protocol.writeString(d, renderer == null ? "" : renderer);
-            int feats2 = (compBC ? 1 : 0) | (storageTextures ? 2 : 0);
+            int feats2 = (compBC ? 1 : 0) | (storageTextures ? 2 : 0) | (storageSubresources ? 4 : 0);
             d.writeByte(feats2);
             d.writeLong(maxSSBO);
             d.writeInt(wgSizeX);
@@ -3419,6 +3423,51 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         long[] v = new long[1];
         GLES30.glGetInteger64v(pname, v, 0);
         return v[0] > 0 ? v[0] : fallback;
+    }
+
+    /**
+     * Whether glBindImageTexture binds the mip level it names, asked with an OpenGL ES 3.1 context current. An ANGLE without google/angle@57524dc99ea5 (June 2024), such as Android 14's, goes on writing the level of a texture that was bound first, without an error. Its GL_VERSION does not tell, since Android's own builds do not number their revision, so any ANGLE writes two levels of a small texture and reads them back, and one that does not return both has the fault. The other drivers have not shown it.
+     */
+    static boolean bindsImageLevels(String glVersion) {
+        if (glVersion != null && !glVersion.contains("ANGLE")) return true;
+        int cs = compileShader(GLES31.GL_COMPUTE_SHADER, "#version 310 es\n"
+                + "layout(local_size_x = 1) in;\n"
+                + "layout(rgba8, binding = 0) writeonly uniform highp image2D dst;\n"
+                + "uniform highp float red;\n"
+                + "void main() { imageStore(dst, ivec2(0), vec4(red, 1.0 - red, 0.0, 1.0)); }\n", new StringBuilder());
+        if (cs == 0) return false;
+        int prog = GLES30.glCreateProgram();
+        GLES30.glAttachShader(prog, cs);
+        GLES30.glLinkProgram(prog);
+        GLES30.glDeleteShader(cs);
+        int[] tex = new int[1], fbo = new int[1];
+        GLES30.glGenTextures(1, tex, 0);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex[0]);
+        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 2, GLES30.GL_RGBA8, 2, 2);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);
+        GLES30.glUseProgram(prog);
+        int red = GLES30.glGetUniformLocation(prog, "red");
+        for (int level = 0; level < 2; level++) {
+            GLES30.glUniform1f(red, 1 - level);
+            GLES31.glBindImageTexture(0, tex[0], level, false, 0, GLES31.GL_WRITE_ONLY, GLES30.GL_RGBA8);
+            GLES31.glDispatchCompute(1, 1, 1);
+            GLES31.glMemoryBarrier(COMPUTE_ALL_BARRIERS);
+        }
+        GLES30.glUseProgram(0);
+        GLES30.glGenFramebuffers(1, fbo, 0);
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo[0]);
+        boolean ok = true;
+        for (int level = 0; level < 2; level++) {
+            byte[] px = new byte[4];
+            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, tex[0], level);
+            GLES30.glReadPixels(0, 0, 1, 1, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, ByteBuffer.wrap(px));
+            ok &= px[level] == (byte) 255 && px[1 - level] == 0;
+        }
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+        GLES30.glDeleteFramebuffers(1, fbo, 0);
+        GLES30.glDeleteTextures(1, tex, 0);
+        GLES30.glDeleteProgram(prog);
+        return ok;
     }
 
     private static int compileShader(int type, String source, StringBuilder errOut) {

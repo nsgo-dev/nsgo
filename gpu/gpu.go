@@ -1022,7 +1022,7 @@ type Features struct {
 	ExtendedFormats bool
 	// StencilTest reports support for pipeline stencil testing (DepthStencilState.StencilFront/StencilBack and the stencil read/write masks).
 	StencilTest bool
-	// StorageSubresources reports support for BindGroupEntry.MipLevel and ArrayLayer. Where it is false, a storage-texture binding reaches only level 0 of layer 0, and CreateBindGroup returns ErrUnsupported for another; only an Android runtime built before them lacks it beside StorageTextures.
+	// StorageSubresources reports support for BindGroupEntry.MipLevel and ArrayLayer. Where it is false, a storage-texture binding reaches only level 0 of layer 0, and CreateBindGroup returns ErrUnsupported for another; Android lacks it beside StorageTextures in a runtime built before them, and on an OpenGL driver that writes the wrong mip level: ANGLE from before June 2024, such as Android 14's.
 	StorageSubresources bool
 	// MipmapGeneration reports support for Device.GenerateMipmaps. Where it is false, build the chain on the CPU (GenerateMipChainRGBA) and upload each level with WriteTextureMip.
 	MipmapGeneration bool

@@ -57,6 +57,7 @@ public final class GLES30 {
     public static final int GL_R11F_G11F_B10F = 0x8C3A;
     public static final int GL_RGBA = 0x1908;
     public static final int GL_VENDOR = 0x1F00;
+    public static final int GL_VERSION = 0x1F02;
     public static final int GL_RENDERER = 0x1F01;
     public static final int GL_EXTENSIONS = 0x1F03;
     public static final int GL_NEAREST = 0x2600;
@@ -227,7 +228,12 @@ public final class GLES30 {
     public static void glEnable(int cap) {}
     public static void glEnableVertexAttribArray(int i) {}
     public static void glFramebufferRenderbuffer(int a, int b, int c, int d) {}
-    public static void glFramebufferTexture2D(int a, int b, int c, int d, int e) {}
+    /** The color of each texture level a dispatch wrote, by levelKey. */
+    static final java.util.Map<Long, byte[]> levels = new java.util.HashMap<>();
+    static float uniform;
+    private static long attached;
+    static long levelKey(int texture, int level) { return (long) texture << 8 | level; }
+    public static void glFramebufferTexture2D(int a, int b, int c, int d, int e) { attached = levelKey(d, e); }
     public static void glFramebufferTextureLayer(int a, int b, int c, int d, int e) {}
     public static void glFrontFace(int mode) {}
     public static void glGenBuffers(int n, int[] out, int off) { for (int i = 0; i < n; i++) out[off + i] = nextHandle++; }
@@ -257,7 +263,8 @@ public final class GLES30 {
     public static void glGetProgramiv(int p, int pname, int[] out, int off) { out[off] = 1; }
     public static String glGetShaderInfoLog(int s) { return ""; }
     public static void glGetShaderiv(int s, int pname, int[] out, int off) { out[off] = 1; }
-    public static String glGetString(int name) { return "stub"; }
+    public static String version = "OpenGL ES 3.2 stub";
+    public static String glGetString(int name) { return name == GL_VERSION ? version : "stub"; }
     public static int glGetUniformBlockIndex(int p, String name) { return 0; }
     public static int glGetUniformLocation(int p, String name) { return 0; }
     public static void glLinkProgram(int p) { linkProgramCount++; }
@@ -265,7 +272,10 @@ public final class GLES30 {
     public static void glPixelStorei(int pname, int param) {}
     public static void glPolygonOffset(float f, float u) {}
     public static void glReadBuffer(int mode) {}
-    public static void glReadPixels(int x, int y, int w, int h, int fmt, int typ, Buffer dst) {}
+    public static void glReadPixels(int x, int y, int w, int h, int fmt, int typ, Buffer dst) {
+        byte[] px = levels.get(attached);
+        if (px != null) ((java.nio.ByteBuffer) dst).put(px);
+    }
     public static void glRenderbufferStorageMultisample(int t, int s, int f, int w, int h) {}
     public static void glSamplerParameterf(int s, int p, float v) {}
     public static void glSamplerParameteri(int s, int p, int v) {}
@@ -279,7 +289,7 @@ public final class GLES30 {
     public static void glTexSubImage2D(int a, int b, int c, int d, int e, int f, int g, int h, int off) {}
     public static void glTexSubImage3D(int a, int b, int c, int d, int e, int f, int g, int h, int i, int j, Buffer data) {}
     public static void glTexSubImage3D(int a, int b, int c, int d, int e, int f, int g, int h, int i, int j, int off) {}
-    public static void glUniform1f(int loc, float v) {}
+    public static void glUniform1f(int loc, float v) { uniform = v; }
     public static void glUniform1i(int loc, int v) {}
     public static void glUniformBlockBinding(int p, int idx, int binding) {}
     public static boolean glUnmapBuffer(int target) { return true; }

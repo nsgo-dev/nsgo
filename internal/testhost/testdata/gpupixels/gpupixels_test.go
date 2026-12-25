@@ -3,6 +3,7 @@ package gpupixels_test
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -371,6 +372,121 @@ func TestViewFloatTexturesKeepTheirBits(t *testing.T) {
 		r := <-results
 		if r.err != nil || !bytes.Equal(r.data, want[r.format]) {
 			t.Errorf("%s = %x (%v), want %x", r.format, r.data, r.err, want[r.format])
+		}
+	}
+}
+
+const storageWGSL = `
+@group(0) @binding(0) var dst: texture_storage_2d<rgba8unorm, write>;
+
+@compute @workgroup_size(4, 4)
+fn red(@builtin(global_invocation_id) gid: vec3<u32>) {
+	textureStore(dst, vec2<i32>(gid.xy), vec4<f32>(1.0, 0.0, 0.0, 1.0));
+}
+
+@compute @workgroup_size(4, 4)
+fn green(@builtin(global_invocation_id) gid: vec3<u32>) {
+	textureStore(dst, vec2<i32>(gid.xy), vec4<f32>(0.0, 1.0, 0.0, 1.0));
+}
+`
+
+// TestViewStorageSubresources writes two mip levels and two array layers of a texture in passes of one frame and reads both back. A device that reports no StorageSubresources must refuse the second with ErrUnsupported, and still write level 0 of layer 0: ANGLE before google/angle@57524dc99ea5 put the second write in the first level instead (#6023).
+func TestViewStorageSubresources(t *testing.T) {
+	mod := gpu.MustCompileWGSL(storageWGSL)
+	type result struct {
+		sub  gpu.TextureRegion
+		want []byte
+		data []byte
+		err  error
+	}
+	results := make(chan result, 6)
+	drawn := make(chan int, 1)
+	var supported bool
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		supported = cx.Env().SupportsGPU()
+		var draw func(f *gpu.Frame)
+		return gpu.View(cx, gpu.ViewProps{
+			Style:   core.Style{Width: core.Pt(50), Height: core.Pt(50)},
+			OnError: func(err gpu.Error) { t.Errorf("GPU error: %v", err) },
+			OnReady: func(dev *gpu.Device) {
+				features := dev.Capabilities().Features
+				t.Logf("StorageTextures %t, StorageSubresources %t", features.StorageTextures, features.StorageSubresources)
+				if !features.StorageTextures {
+					drawn <- 0
+					return
+				}
+				layout, err := dev.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{{Visibility: gpu.StageCompute, Type: gpu.BindingStorageTexture}})
+				if err != nil {
+					t.Error(err)
+				}
+				var pipes [2]*gpu.ComputePipeline
+				for i, entry := range []string{"red", "green"} {
+					pipes[i], err = dev.CreateComputePipeline(nil, gpu.ComputePipelineDesc{Compute: gpu.ShaderStage{Module: mod, EntryPoint: entry}, Layouts: []*gpu.BindGroupLayout{layout}})
+					if err != nil {
+						t.Error(err)
+					}
+				}
+				colors := [2][]byte{{255, 0, 0, 255}, {0, 255, 0, 255}}
+				draw = func(f *gpu.Frame) {
+					var reads []func()
+					for _, subs := range [][2]gpu.TextureRegion{
+						{{}, {MipLevel: 1}},
+						{{}, {ArrayLayer: 1}},
+						{{MipLevel: 1, ArrayLayer: 1}, {ArrayLayer: 1}},
+					} {
+						tex, err := dev.CreateTexture(nil, gpu.TextureDesc{Dimension: gpu.Dim2DArray, Width: 8, Height: 8, Layers: 2, MipLevels: 2, Format: gpu.FormatRGBA8Unorm, Usage: gpu.TextureStorageBinding | gpu.TextureCopySrc})
+						if err != nil {
+							t.Error(err)
+							continue
+						}
+						for i, sub := range subs {
+							group, err := dev.CreateBindGroup(nil, layout, []gpu.BindGroupEntry{{Texture: tex, MipLevel: sub.MipLevel, ArrayLayer: sub.ArrayLayer}})
+							if !features.StorageSubresources && (sub.MipLevel != 0 || sub.ArrayLayer != 0) {
+								if !errors.Is(err, gpu.ErrUnsupported) {
+									t.Errorf("CreateBindGroup of level %d, layer %d = %v, want ErrUnsupported", sub.MipLevel, sub.ArrayLayer, err)
+								}
+								continue
+							}
+							if err != nil {
+								t.Error(err)
+								continue
+							}
+							p := f.BeginComputePass()
+							p.SetPipeline(pipes[i])
+							p.SetBindGroup(0, group)
+							if err := p.Dispatch(2, 2, 1); err != nil {
+								t.Error(err)
+							}
+							p.End()
+							sub.Width, sub.Height = 1, 1
+							reads = append(reads, func() {
+								dev.ReadTexture(tex, sub, func(data []byte, err error) { results <- result{sub, colors[i], data, err} })
+							})
+						}
+					}
+					f.Submit()
+					for _, read := range reads {
+						read()
+					}
+					drawn <- len(reads)
+				}
+			},
+			OnFrame: func(f *gpu.Frame) {
+				if d := draw; d != nil {
+					draw = nil
+					d(f)
+				}
+			},
+		})
+	}, nsgotest.Size(300, 200), nsgotest.Measure())
+	if !supported {
+		t.Skip("gpu.View is not supported here")
+	}
+	app.WaitUntil(10*time.Second, func() bool { return len(drawn) == 1 })
+	for range <-drawn {
+		app.WaitUntil(10*time.Second, func() bool { return len(results) > 0 })
+		if r := <-results; r.err != nil || !bytes.Equal(r.data, r.want) {
+			t.Errorf("level %d, layer %d reads back %v, %v, want %v", r.sub.MipLevel, r.sub.ArrayLayer, r.data, r.err, r.want)
 		}
 	}
 }
