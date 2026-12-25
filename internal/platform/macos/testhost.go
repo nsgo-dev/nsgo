@@ -136,6 +136,9 @@ func offscreenRefusal(it *driver.MountItem) string {
 		// History is a no-op on macOS, and ItemBlockNative only updates the
 		// surface's pan-blocking state; both are safe offscreen.
 		return ""
+	case driver.ItemTrimMemory:
+		// The runtime sends this when the system is short of memory, not the app, and it only drops caches that are rebuilt on demand.
+		return ""
 	case driver.ItemInsert, driver.ItemRemove, driver.ItemDelete, driver.ItemFrame, driver.ItemViewStyle,
 		driver.ItemText, driver.ItemEvents, driver.ItemScrollConfig, driver.ItemScrollContent, driver.ItemImage,
 		driver.ItemScrollTo, driver.ItemCanvas, driver.ItemKeymap, driver.ItemTitle, driver.ItemAnimation,
