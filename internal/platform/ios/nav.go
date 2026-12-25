@@ -100,6 +100,7 @@ type titleWrapState struct {
 
 var (
 	classSearchDelegate, classSheet, classTitleView objc.Class
+	classHeaderView                                 objc.Class
 	searchDelegate                                  objc.ID // one delegate for every search bar
 	defaultBarAppearance                            objc.ID // shared default UINavigationBarAppearance
 	searchBars                                      = map[objc.ID]*view{}
@@ -224,6 +225,22 @@ func registerNav() {
 			bw := objc.Send[apple.CGRect](self, selBounds).Size.Width
 			if w, ok := reportedTitleWidth(bw, tw.view.frame.Size.Width, tw.screen.surface.env.PixelRatio, tw.fills); ok {
 				tw.screen.surface.reportTitleWidth(tw.screen, w)
+			}
+		}},
+	})
+	classHeaderView = register("NsgoHeaderView", apple.Class("UIView"), nil, []objc.MethodDef{
+		// The bar's glass leaves an item 36 of its 44 points, and centers a wrap cut to them. The core keeps the header view at its own height and at the wrap's origin, so the wrap moves its bounds until the middles meet.
+		{Cmd: sel("layoutSubviews"), Fn: func(self objc.ID, cmd objc.SEL) {
+			apple.Super(self, cmd)
+			native := self.Send(sel("subviews")).Send(sel("firstObject"))
+			if native == 0 {
+				return
+			}
+			b := objc.Send[apple.CGRect](self, selBounds)
+			y := (objc.Send[apple.CGRect](native, selBounds).Size.Height - b.Size.Height) / 2
+			if y != b.Origin.Y {
+				b.Origin.Y = y
+				self.Send(sel("setBounds:"), b)
 			}
 		}},
 	})
@@ -1162,14 +1179,18 @@ func (v *view) empty() bool { return v.frame.Size.Width <= 0 || v.frame.Size.Hei
 
 // headerWrap returns the view the bar holds for header view id: a plain
 // view at its size, which UIKit may move while the core keeps the header
-// view at its origin.
+// view at its origin, or an NsgoHeaderView in a bar with glass.
 func (s *surface) headerWrap(id driver.NodeID) objc.ID {
 	if int(id) >= len(s.views) || s.views[id] == nil {
 		return 0
 	}
 	v := s.views[id]
 	if v.headerWrap == 0 {
-		v.headerWrap = objc.ID(apple.Class("UIView")).Send(selNew)
+		class := apple.Class("UIView")
+		if !onTV() && !classicTabBar() {
+			class = classHeaderView
+		}
+		v.headerWrap = objc.ID(class).Send(selNew)
 		v.headerWrap.Send(selAddSubview, v.native)
 	}
 	s.sizeHeaderWrap(v)
@@ -1241,6 +1262,7 @@ func (s *surface) sizeHeaderWrap(v *view) {
 	}
 	f := objc.Send[apple.CGRect](w, sel("frame"))
 	w.Send(selSetFrame, apple.Rect(f.Origin.X, f.Origin.Y, float64(size.Width), float64(size.Height)))
+	w.Send(selSetNeedsLayout)
 	w.Send(sel("invalidateIntrinsicContentSize"))
 	if up := w.Send(selSuperview); up != 0 {
 		up.Send(selSetNeedsLayout)
