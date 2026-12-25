@@ -680,14 +680,25 @@ func (v *rv) keys(cx *core.Scope) {
 	}
 	bind("tab", "Tab", nil)
 	bind("shift+tab", "Shift-Tab", nil)
-	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
-		// The keyboard may have come during a drag, over the preview's binding.
-		if v.blockDrag.GetUntracked() != nil {
-			v.cancelDrag()
-		} else {
-			v.s.HandleKey("Escape")
-		}
-	})
+}
+
+// escapeKey binds Escape only while a plugin has a use for it, so any other
+// goes on to what is around the editor, such as a dialog.
+func (v *rv) escapeKey() core.Node {
+	return core.Show{When: func() bool {
+		v.rev.Get()
+		return v.focused.Get() && v.composing.Get() == "" && v.s.takesEscape()
+	}, Then: func(cx *core.Scope) core.Node {
+		cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, func() {
+			// This may have been bound during a drag, over the preview's binding.
+			if v.blockDrag.GetUntracked() != nil {
+				v.cancelDrag()
+			} else {
+				v.s.HandleKey("Escape")
+			}
+		})
+		return core.Group{}
+	}}
 }
 
 func (v *rv) copy() {

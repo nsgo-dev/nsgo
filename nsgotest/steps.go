@@ -1080,8 +1080,9 @@ func (a *App) moveSelection(v *View, r driver.TextRange) {
 
 // Compose has an input method compose text in the field selector names;
 // "" ends the composition, after the Type of what it commits, or Commit
-// commits it. While it lasts the field holds the values the app sets, as
-// platforms do. Under nsgo test -target it goes through the platform's
+// commits it, and Escape no binding takes drops it, as the input method does.
+// While it lasts the field holds the values the app sets, as platforms do.
+// Under nsgo test -target it goes through the platform's
 // text input client, as an input method's does.
 func (a *App) Compose(selector, text string) {
 	a.t.Helper()
@@ -1100,6 +1101,11 @@ func (a *App) Compose(selector, text string) {
 		}
 		return
 	}
+	a.endComposition(v)
+}
+
+// endComposition ends what v composes, which leaves none of it in the text.
+func (a *App) endComposition(v *View) {
 	v.Composing = ""
 	if v.Events.Has(driver.EventCompositionChange) {
 		a.dispatch(driver.Event{Kind: driver.EventCompositionChange, ID: v.ID, Finished: true})
@@ -1433,6 +1439,10 @@ func (a *App) press(key, code string) {
 	for _, v := range a.views {
 		if !v.Focused || v.Kind != KindInput || v.Input.Readonly || v.Input.Disabled {
 			continue
+		}
+		if k == "escape" && v.Composing != "" {
+			a.endComposition(v)
+			return
 		}
 		if v.Composing == "" && a.env != nil && (a.env.OS == driver.OSMacOS || a.env.OS == driver.OSIOS) && v.Input.ReportTextCommands {
 			if cmds := macTextCommands[k]; len(cmds) > 0 {

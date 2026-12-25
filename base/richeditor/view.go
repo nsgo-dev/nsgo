@@ -579,6 +579,7 @@ func (p View) Render(cx *core.Scope) core.Node {
 				v.keys(cx)
 				return core.Group{}
 			}},
+			v.escapeKey(),
 		},
 	}
 }

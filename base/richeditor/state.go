@@ -213,7 +213,12 @@ type Plugin struct {
 	// AppendTransaction may add a transaction after others applied.
 	AppendTransaction func(trs []*Transaction, old, new *State) *Transaction
 
-	HandleKeyDown   func(v *Session, key string) bool
+	HandleKeyDown func(v *Session, key string) bool
+	// TakesEscape says whether HandleKeyDown has a use for Escape in s, and
+	// changes nothing. The view offers Escape to the plugins only while one
+	// says so, and otherwise leaves it to what is around the editor, such as
+	// a dialog it closes; without TakesEscape a plugin claims no Escape.
+	TakesEscape     func(s *State) bool
 	HandleTextInput func(v *Session, from, to int, text string) bool
 	HandlePaste     func(v *Session, slice *Slice) bool
 	// TransformPasted changes what is pasted, and TransformPastedText the
