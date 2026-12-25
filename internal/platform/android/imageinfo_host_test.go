@@ -128,23 +128,16 @@ func TestMountSkipsGoOnlyImageItems(t *testing.T) {
 		var mu sync.Mutex
 		var batchPayloads [][]byte
 
-		s := &surface{
-			out: folderTestPipe{write: func(p []byte) (int, error) {
-				if len(p) >= 5 && p[0] == msgBatch {
-					cp := append([]byte(nil), p[5:]...)
-					mu.Lock()
-					batchPayloads = append(batchPayloads, cp)
-					mu.Unlock()
-				}
-				return len(p), nil
-			}},
-			started:       make(chan struct{}),
-			env:           driver.Environment{OS: driver.OSAndroid, PixelRatio: 2},
-			main:          treeView{images: map[driver.NodeID]*imageView{}},
-			overlays:      map[uint32]*overlay{},
-			pendingScenes: map[uint32]*overlay{},
-			fence:         newSurfaceFence(),
-		}
+		s := newSurface(nil, folderTestPipe{write: func(p []byte) (int, error) {
+			if len(p) >= 5 && p[0] == msgBatch {
+				cp := append([]byte(nil), p[5:]...)
+				mu.Lock()
+				batchPayloads = append(batchPayloads, cp)
+				mu.Unlock()
+			}
+			return len(p), nil
+		}})
+		s.env = driver.Environment{OS: driver.OSAndroid, PixelRatio: 2}
 
 		var scope *core.Scope
 		eng := engine.Start(s, func(cx *core.Scope) core.Node {

@@ -434,25 +434,29 @@ func Run(app engine.App, opts Options) {
 	s.serve(app, opts, nil)
 }
 
-// connect keeps the pipe to the runtime to the surface, and sends the
-// app's own prints to standard error, which the runtime logs.
-func connect(opts Options) *surface {
-	in, out := runtimeStreams()
-	s := &surface{
+// newSurface returns a surface on the pipe in and out with what mounting batches and opening and closing overlays need. Tests that open or close overlays build theirs with it too, so a field one of those comes to need reaches them.
+func newSurface(in io.Reader, out io.WriteCloser) *surface {
+	return &surface{
 		in:            in,
 		out:           out,
 		started:       make(chan struct{}),
-		env:           driver.Environment{OS: driver.OSAndroid, CanvasBackend: driver.CanvasBackendSkia, AccessibilityDocuments: true, HasWebView: true, WebViewCapabilities: driver.WebViewCapabilities{FilterNavigation: true}, ScheduledNotifications: true, NotificationActions: true, NotificationReply: true, NotificationSound: true, Gamepads: true},
 		main:          treeView{images: map[driver.NodeID]*imageView{}},
 		overlays:      map[uint32]*overlay{},
 		pendingScenes: map[uint32]*overlay{},
 		fence:         newSurfaceFence(),
-
-		components: opts.Components,
-		natives:    map[nativeKey]*nativeView{},
-		host:       newEmbedHost(),
+		natives:       map[nativeKey]*nativeView{},
+		host:          newEmbedHost(),
+		textCache:     newTextCache(defaultTextCacheMaxEntries),
 	}
-	s.textCache = newTextCache(defaultTextCacheMaxEntries)
+}
+
+// connect keeps the pipe to the runtime to the surface, and sends the
+// app's own prints to standard error, which the runtime logs.
+func connect(opts Options) *surface {
+	in, out := runtimeStreams()
+	s := newSurface(in, out)
+	s.env = driver.Environment{OS: driver.OSAndroid, CanvasBackend: driver.CanvasBackendSkia, AccessibilityDocuments: true, HasWebView: true, WebViewCapabilities: driver.WebViewCapabilities{FilterNavigation: true}, ScheduledNotifications: true, NotificationActions: true, NotificationReply: true, NotificationSound: true, Gamepads: true}
+	s.components = opts.Components
 	s.textKeyPool.New = func() any {
 		b := make([]byte, 0, 256)
 		return &b

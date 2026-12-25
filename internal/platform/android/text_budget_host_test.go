@@ -238,21 +238,13 @@ func (f *fakeJavaTextRuntime) execOp(kind byte, body []byte) ([]byte, string) {
 
 func newTestAndroidSurface(rt *fakeJavaTextRuntime, batchCap bool) *surface {
 	var s *surface
-	s = &surface{
-		out: folderTestPipe{write: func(p []byte) (int, error) {
-			if err := rt.handleFrame(s, p); err != nil {
-				return 0, err
-			}
-			return len(p), nil
-		}},
-		started:       make(chan struct{}),
-		env:           driver.Environment{OS: driver.OSAndroid, PixelRatio: 2},
-		main:          treeView{images: map[driver.NodeID]*imageView{}},
-		overlays:      map[uint32]*overlay{},
-		pendingScenes: map[uint32]*overlay{},
-		fence:         newSurfaceFence(),
-		textCache:     newTextCache(defaultTextCacheMaxEntries),
-	}
+	s = newSurface(nil, folderTestPipe{write: func(p []byte) (int, error) {
+		if err := rt.handleFrame(s, p); err != nil {
+			return 0, err
+		}
+		return len(p), nil
+	}})
+	s.env = driver.Environment{OS: driver.OSAndroid, PixelRatio: 2}
 	s.textBatchCap.Store(batchCap)
 	s.textRPC = newTextRPC(func(payload []byte, deadline time.Time) error {
 		return s.sendRawBefore(msgTextRequest, deadline, payload)

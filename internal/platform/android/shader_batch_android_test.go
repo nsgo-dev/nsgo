@@ -86,9 +86,10 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	draw := func(id driver.NodeID, p *driver.ShaderProgram) driver.MountItem {
 		return driver.MountItem{Kind: driver.ItemShader, ID: id, Payload: &driver.Shader{Role: driver.ShaderFill, Program: p}}
 	}
-	o := &overlay{view: treeView{id: 7, defaultsSent: true}}
-	s := &surface{out: pipe, main: treeView{defaultsSent: true}, overlays: map[uint32]*overlay{7: o}}
-	o.s = s
+	s := newSurface(nil, pipe)
+	s.main.defaultsSent = true
+	o := &overlay{s: s, view: treeView{id: 7, defaultsSent: true}}
+	s.overlays[7] = o
 	wire := bufio.NewReader(pipe)
 	// released mounts b on tv, or closes the overlay when tv is nil, and returns the programs Java was told to release.
 	released := func(tv *treeView, items ...driver.MountItem) []uint32 {

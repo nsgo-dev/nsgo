@@ -67,31 +67,23 @@ func TestAndroidOverlayPipeErrorIsolatesSurface(t *testing.T) {
 
 	rt := newFakeJavaTextRuntime()
 	var s *surface
-	s = &surface{
-		out: folderTestPipe{write: func(p []byte) (int, error) {
-			failMu.Lock()
-			target := failOverlayID
-			failMu.Unlock()
-			// Frame format: [kind:1][len:4][payload...] where msgBatch payload starts with big-endian surfaceID:u32.
-			if target != 0 && len(p) >= 9 && p[0] == msgBatch {
-				surfID := binary.BigEndian.Uint32(p[5:9])
-				if surfID == target {
-					return 0, errors.New("overlay pipe write failed")
-				}
+	s = newSurface(nil, folderTestPipe{write: func(p []byte) (int, error) {
+		failMu.Lock()
+		target := failOverlayID
+		failMu.Unlock()
+		// Frame format: [kind:1][len:4][payload...] where msgBatch payload starts with big-endian surfaceID:u32.
+		if target != 0 && len(p) >= 9 && p[0] == msgBatch {
+			surfID := binary.BigEndian.Uint32(p[5:9])
+			if surfID == target {
+				return 0, errors.New("overlay pipe write failed")
 			}
-			if err := rt.handleFrame(s, p); err != nil {
-				return 0, err
-			}
-			return len(p), nil
-		}},
-		started:       make(chan struct{}),
-		env:           driver.Environment{OS: driver.OSAndroid, PixelRatio: 2},
-		main:          treeView{images: map[driver.NodeID]*imageView{}},
-		overlays:      map[uint32]*overlay{},
-		pendingScenes: map[uint32]*overlay{},
-		fence:         newSurfaceFence(),
-		textCache:     newTextCache(defaultTextCacheMaxEntries),
-	}
+		}
+		if err := rt.handleFrame(s, p); err != nil {
+			return 0, err
+		}
+		return len(p), nil
+	}})
+	s.env = driver.Environment{OS: driver.OSAndroid, PixelRatio: 2}
 	s.textBatchCap.Store(true)
 	s.textRPC = newTextRPC(func(payload []byte, deadline time.Time) error {
 		return s.sendRawBefore(msgTextRequest, deadline, payload)
