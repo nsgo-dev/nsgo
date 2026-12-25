@@ -45,7 +45,7 @@ func validateLinuxDeps(field string, depends, recommends linuxDeps) error {
 
 // linuxRequirements are the entries of the Debian and Arch packages' dependency fields for arch: NSGo's own, GTK 4 and, recommended as only web views load it, WebKitGTK; then the app's linux.depends and linux.recommends; then those that the packages its build links declare for the target in nsgo-natives.yaml (addPackageNatives), leaving out any entry the field holds already and any recommended one that a depend names, since a package one linked package needs is no longer optional because another only recommends it.
 func (p *project) linuxRequirements(arch string) (depends, recommends linuxDeps) {
-	depends = linuxDeps{Deb: append([]string{"libgtk-4-1"}, p.Linux.Depends.Deb...), Arch: append([]string{"gtk4"}, p.Linux.Depends.Arch...)}
+	depends = linuxDeps{Deb: append([]string{"libgtk-4-1 (>= 4.14)"}, p.Linux.Depends.Deb...), Arch: append([]string{"gtk4"}, p.Linux.Depends.Arch...)}
 	recommends = linuxDeps{}
 	// WebKitGTK is recommended only when the build uses web views; an
 	// unscanned build recommends it, as it cannot know.
@@ -67,10 +67,13 @@ func (p *project) linuxRequirements(arch string) (depends, recommends linuxDeps)
 	return depends, recommends
 }
 
-// addLinuxDeps appends each entry of extra that neither deps nor skip holds yet. An Arch entry is compared without the ": description" an optdepend carries, so libpulse in skip leaves out "libpulse: sound".
+// addLinuxDeps appends each entry of extra that neither deps nor skip holds yet. A Debian entry that names a package alone is held by one that also asks for a version of it. An Arch entry is compared without the ": description" an optdepend carries, so libpulse in skip leaves out "libpulse: sound".
 func addLinuxDeps(deps *linuxDeps, extra, skip linuxDeps) {
 	for _, entry := range extra.Deb {
-		if !slices.Contains(deps.Deb, entry) && !slices.Contains(skip.Deb, entry) {
+		held := func(have string) bool {
+			return have == entry || strings.HasPrefix(have, entry+" (") && !strings.Contains(have, "|")
+		}
+		if !slices.ContainsFunc(deps.Deb, held) && !slices.ContainsFunc(skip.Deb, held) {
 			deps.Deb = append(deps.Deb, entry)
 		}
 	}

@@ -199,7 +199,7 @@ func TestLinuxPackages(t *testing.T) {
 		t.Errorf("debian-binary is %q", members["debian-binary"])
 	}
 	control := tarFiles(t, members["control.tar.gz"])["./control"]
-	for _, want := range []string{"Package: app\n", "Version: 1.0.0~rc.1\n", "Architecture: amd64\n", "Maintainer: App\n", "\nDepends: libgtk-4-1\nRecommends: libwebkitgtk-6.0-4\n"} {
+	for _, want := range []string{"Package: app\n", "Version: 1.0.0~rc.1\n", "Architecture: amd64\n", "Maintainer: App\n", "\nDepends: libgtk-4-1 (>= 4.14)\nRecommends: libwebkitgtk-6.0-4\n"} {
 		if !strings.Contains(control, want) {
 			t.Errorf("control lacks %q:\n%s", want, control)
 		}
@@ -238,7 +238,7 @@ func TestLinuxPackages(t *testing.T) {
 		t.Fatal(err)
 	}
 	control = tarFiles(t, arMembers(t, deb)["control.tar.gz"])["./control"]
-	if want := "\nDepends: libgtk-4-1, gstreamer1.0-plugins-good, libsoup-3.0-0 | libsoup3\nRecommends: libwebkitgtk-6.0-4, gstreamer1.0-libav, ffmpeg (>= 7)\n"; !strings.Contains(control, want) {
+	if want := "\nDepends: libgtk-4-1 (>= 4.14), gstreamer1.0-plugins-good, libsoup-3.0-0 | libsoup3\nRecommends: libwebkitgtk-6.0-4, gstreamer1.0-libav, ffmpeg (>= 7)\n"; !strings.Contains(control, want) {
 		t.Errorf("control lacks %q:\n%s", want, control)
 	}
 	pkg, err = archPackage(p, files, "arm64")

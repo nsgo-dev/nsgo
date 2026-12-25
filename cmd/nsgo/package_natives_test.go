@@ -193,7 +193,7 @@ func TestPackageNativesLinuxPackageDependencies(t *testing.T) {
 	p.Linux.Depends = linuxDeps{Deb: []string{"gstreamer1.0-plugins-good", "libva2"}, Arch: []string{"gst-plugins-good"}}
 	p.Linux.Recommends = linuxDeps{Deb: []string{"gstreamer1.0-libav"}, Arch: []string{"gst-libav: H.264 and AAC video"}}
 	arm := [4]string{
-		"libgtk-4-1, gstreamer1.0-plugins-good, libva2, libavcodec61 | libavcodec-extra61, libneon1",
+		"libgtk-4-1 (>= 4.14), gstreamer1.0-plugins-good, libva2, libavcodec61 | libavcodec-extra61, libneon1",
 		"libwebkitgtk-6.0-4, gstreamer1.0-libav",
 		"gtk4, gst-plugins-good, ffmpeg, neon",
 		"webkitgtk-6.0: web views, gst-libav: H.264 and AAC video",
@@ -204,14 +204,14 @@ func TestPackageNativesLinuxPackageDependencies(t *testing.T) {
 		want [4]string
 	}{
 		{"amd64", nil, [4]string{
-			"libgtk-4-1, gstreamer1.0-plugins-good, libva2, libva-drm2, libpulse0",
+			"libgtk-4-1 (>= 4.14), gstreamer1.0-plugins-good, libva2, libva-drm2, libpulse0",
 			"libwebkitgtk-6.0-4, gstreamer1.0-libav",
 			"gtk4, gst-plugins-good, libva, libpulse",
 			"webkitgtk-6.0: web views, gst-libav: H.264 and AAC video",
 		}},
 		{"arm64", nil, arm},
 		{"amd64", []string{"nativeextra"}, [4]string{
-			"libgtk-4-1, gstreamer1.0-plugins-good, libva2, libva-drm2, libpulse0, libtagged1",
+			"libgtk-4-1 (>= 4.14), gstreamer1.0-plugins-good, libva2, libva-drm2, libpulse0, libtagged1",
 			"libwebkitgtk-6.0-4, gstreamer1.0-libav",
 			"gtk4, gst-plugins-good, libva, libpulse, tagged",
 			"webkitgtk-6.0: web views, gst-libav: H.264 and AAC video",
