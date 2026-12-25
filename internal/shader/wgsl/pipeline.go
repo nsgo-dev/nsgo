@@ -688,6 +688,7 @@ func (c *checker) compileVertexEntry(f *fnDecl) *fnInfo {
 
 	c.emitInitPrivates(&top.Stmts)
 	c.stmts(f.body.stmts, &top.Stmts)
+	checkFragmentOnly(info, "vertex")
 	if reachWorkgroup(info) {
 		fail(f.pos, "var<workgroup> is only allowed in @compute shaders")
 	}
@@ -1023,6 +1024,7 @@ func (c *checker) compileComputeEntry(f *fnDecl) *fnInfo {
 
 	c.emitInitPrivates(&top.Stmts)
 	c.stmts(f.body.stmts, &top.Stmts)
+	checkFragmentOnly(info, "compute")
 	c.pop()
 	for _, b := range c.cur.blocks {
 		b.LocalVarIndexOffset = len(top.LocalVars)
@@ -1422,6 +1424,43 @@ func (c *checker) freezePointerExpr(e shaderir.Expr, out *[]shaderir.Stmt) shade
 		return e
 	}
 	return e
+}
+
+// fragmentOnlyBuiltins take derivatives, stated or implied by the mip level they pick, which only a fragment shader has.
+var fragmentOnlyBuiltins = map[string]bool{
+	"dpdx": true, "dpdxCoarse": true, "dpdxFine": true,
+	"dpdy": true, "dpdyCoarse": true, "dpdyFine": true,
+	"fwidth": true, "fwidthCoarse": true, "fwidthFine": true,
+	"textureSample": true, "textureSampleBias": true, "textureSampleCompare": true,
+}
+
+// useFragmentOnly records that the function being written uses name, for checkFragmentOnly: a helper has no stage of its own, only those of the entry points that reach it.
+func (c *checker) useFragmentOnly(name string, pos int) {
+	if c.cur != nil && c.cur.info.fragmentOnly == nil {
+		c.cur.info.fragmentOnly = &fragmentOnlyUse{name: name, pos: pos}
+	}
+}
+
+// checkFragmentOnly fails when entry, a vertex or compute entry point as stage says, or a function it reaches uses what WGSL allows only in a fragment shader (#6053).
+func checkFragmentOnly(entry *fnInfo, stage string) {
+	seen := map[*fnInfo]bool{}
+	var walk func(*fnInfo)
+	walk = func(f *fnInfo) {
+		if seen[f] {
+			return
+		}
+		seen[f] = true
+		if use := f.fragmentOnly; use != nil {
+			if f == entry {
+				fail(use.pos, "%s is not allowed in a %s shader", use.name, stage)
+			}
+			fail(use.pos, "%s is not allowed in a %s shader, and @%s %s reaches it through %s", use.name, stage, stage, entry.decl.name, f.decl.name)
+		}
+		for _, g := range f.calls {
+			walk(g)
+		}
+	}
+	walk(entry)
 }
 
 func reachWorkgroup(f *fnInfo) bool {

@@ -137,6 +137,13 @@ type fnInfo struct {
 	calls           []*fnInfo
 	privates        map[int]bool
 	privatePtrCalls []privatePtrCall
+	fragmentOnly    *fragmentOnlyUse // the first one, nil for none
+}
+
+// fragmentOnlyUse is a statement or built-in that WGSL allows only in functions reached from a fragment entry point, where a function uses it.
+type fragmentOnlyUse struct {
+	name string
+	pos  int
 }
 
 // fnState is the function being written: its IR block, which holds all
@@ -1112,9 +1119,7 @@ func (c *checker) stmt(st stmt, out *[]shaderir.Stmt) {
 			c.emitContinue(s.pos, len(c.cur.flows)-1, out)
 		case "discard":
 			if c.pipeline {
-				if c.cur.stage == "vertex" || c.cur.stage == "compute" {
-					fail(s.pos, "discard is not allowed in a %s shader", c.cur.stage)
-				}
+				c.useFragmentOnly("discard", s.pos)
 			} else if c.cur.info.decl.name != "shade" {
 				fail(s.pos, "discard is supported in shade only")
 			}
