@@ -1269,8 +1269,8 @@ func (t *testSurface) AnswerInput(id uint32, index int, text string) error {
 	return t.Answer(id, index)
 }
 
-// compositedAttempt captures the surface's window and any native popup it is
-// tracking, clipped to the view's bounds. WindowServer keeps the Core
+// compositedAttempt captures the surface's window, any native popup it is
+// tracking and the overlays it shows in panels of their own, clipped to the view's bounds. WindowServer keeps the Core
 // Animation effects (shadows, rings, masks, filters, presentation layers) that
 // an AppKit cacheDisplayInRect: redraw omits. Returns retry=true when the
 // window is visible and not minimized but WindowServer has not finished
@@ -1317,6 +1317,9 @@ func (s *surface) compositedAttempt(bounds apple.CGRect) (data []byte, retry boo
 	rect := apple.Rect(origin.X, origin.Y, bounds.Size.Width, bounds.Size.Height)
 	const imageOptions = windowImageBoundsIgnoreFrame | windowImageBestResolution
 	image := s.popupImage(rect, uint32(number), imageOptions)
+	if image == 0 {
+		image = s.overlayImage(rect, uint32(number), imageOptions)
+	}
 	if image == 0 && cgWindowListCreateImage != nil {
 		image = windowImage(w, rect, uint32(number), windowListIncludingWindow, imageOptions)
 	}
@@ -1465,11 +1468,14 @@ func windowImage(w objc.ID, rect apple.CGRect, number, option, imageOptions uint
 		return 0
 	}
 	defer apple.Release(whole)
-	frame := objc.Send[apple.CGRect](w, sel("frame"))
+	return cropComposite(whole, objc.Send[apple.CGRect](w, sel("frame")), rect, objc.Send[float64](w, sel("backingScaleFactor")))
+}
+
+// cropComposite cuts rect, in global top-left coordinates, out of a composite of the windows whose frames, in AppKit's screen coordinates, make up frame.
+func cropComposite(whole uintptr, frame, rect apple.CGRect, scale float64) uintptr {
 	main := objc.ID(apple.Class("NSScreen")).Send(sel("screens")).Send(sel("objectAtIndex:"), uint(0))
 	top := objc.Send[apple.CGRect](main, sel("frame")).Size.Height - frame.Origin.Y - frame.Size.Height
-	// A composite that is not yet the window's current size is stale; the caller tries again.
-	scale := objc.Send[float64](w, sel("backingScaleFactor"))
+	// A composite that is not yet the windows' current size is stale; the caller tries again.
 	width, height := apple.ImageSize(whole)
 	if width != int(math.Round(frame.Size.Width*scale)) || height != int(math.Round(frame.Size.Height*scale)) {
 		return 0
@@ -1512,7 +1518,47 @@ func (s *surface) popupImage(bounds apple.CGRect, window, options uint32) uintpt
 	if len(windows) == 0 {
 		return 0
 	}
-	windows = append(windows, uintptr(window))
+	for _, p := range s.shownOverlays() {
+		windows = append(windows, uintptr(objc.Send[int](p.panel, sel("windowNumber"))))
+	}
+	return windowsImage(bounds, append(windows, uintptr(window)), options)
+}
+
+// overlayImage captures the window with the anchored overlays the surface shows in panels of their own, cropped to rect as windowImage crops it, or returns 0 when it shows none.
+func (s *surface) overlayImage(rect apple.CGRect, window, options uint32) uintptr {
+	panels := s.shownOverlays()
+	if len(panels) == 0 || cgWindowListCreateImageFromArray == nil {
+		return 0
+	}
+	frame := objc.Send[apple.CGRect](s.window, sel("frame"))
+	var windows []uintptr
+	for _, p := range panels {
+		windows = append(windows, uintptr(objc.Send[int](p.panel, sel("windowNumber"))))
+		f := objc.Send[apple.CGRect](p.panel, sel("frame"))
+		x, y := min(frame.Origin.X, f.Origin.X), min(frame.Origin.Y, f.Origin.Y)
+		frame = apple.Rect(x, y, max(frame.Origin.X+frame.Size.Width, f.Origin.X+f.Size.Width)-x, max(frame.Origin.Y+frame.Size.Height, f.Origin.Y+f.Size.Height)-y)
+	}
+	whole := windowsImage(apple.Rect(math.Inf(1), math.Inf(1), 0, 0), append(windows, uintptr(window)), options)
+	if whole == 0 {
+		return 0
+	}
+	defer apple.Release(whole)
+	return cropComposite(whole, frame, rect, objc.Send[float64](s.window, sel("backingScaleFactor")))
+}
+
+// shownOverlays returns the panels on screen that show the surface's anchored overlays, front to back.
+func (s *surface) shownOverlays() []*overlayPanel {
+	var shown []*overlayPanel
+	for _, p := range slices.Backward(overlayPanels) {
+		if p.s == s && objc.Send[bool](p.panel, sel("isVisible")) && objc.Send[int](p.panel, sel("windowNumber")) > 0 {
+			shown = append(shown, p)
+		}
+	}
+	return shown
+}
+
+// windowsImage captures bounds of only the given windows, listed front to back.
+func windowsImage(bounds apple.CGRect, windows []uintptr, options uint32) uintptr {
 	// CGWindowIDs are packed into a CFArray as pointer-sized integers,
 	// not as CFNumbers. A nil callback table keeps them as raw values.
 	array := cfWindowIDArrayCreate(0, &windows[0], len(windows), 0)
