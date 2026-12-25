@@ -309,7 +309,7 @@ func (w *window) launchURI(u string, answer func(ok bool)) {
 		answer(false)
 		return
 	}
-	gtkURILauncherLaunch(launcher, w.toplevel(), 0, cbAsync, async(func(source, result uintptr) {
+	gtkURILauncherLaunch(launcher, w.launchParent(), 0, cbAsync, async(func(source, result uintptr) {
 		ok := gtkURILauncherLaunchFinish(source, result, 0) != 0
 		gObjectUnref(source)
 		if !w.closing.Load() {
@@ -329,7 +329,7 @@ func (w *window) openFile(f driver.SharedFile, id uint32) {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: "GTK could not open " + f.Path})
 		return
 	}
-	gtkFileLauncherLaunch(launcher, w.toplevel(), 0, cbAsync, async(func(source, result uintptr) {
+	gtkFileLauncherLaunch(launcher, w.launchParent(), 0, cbAsync, async(func(source, result uintptr) {
 		var gerr uintptr
 		ev := driver.Event{Kind: driver.EventFiles, Count: id}
 		ev.Finished = gtkFileLauncherLaunchFinish(source, result, uintptr(unsafe.Pointer(&gerr))) != 0
@@ -361,7 +361,7 @@ func (w *window) revealFile(f driver.SharedFile, id uint32) {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: "GTK could not reveal " + f.Path})
 		return
 	}
-	gtkFileLauncherOpenContainingFolder(launcher, w.toplevel(), 0, cbAsync, async(func(source, result uintptr) {
+	gtkFileLauncherOpenContainingFolder(launcher, w.launchParent(), 0, cbAsync, async(func(source, result uintptr) {
 		var gerr uintptr
 		ev := driver.Event{Kind: driver.EventFiles, Count: id}
 		ev.Finished = gtkFileLauncherOpenContainingFolderFinish(source, result, uintptr(unsafe.Pointer(&gerr))) != 0

@@ -962,6 +962,15 @@ func (w *window) toplevel() uintptr {
 	return gtkWidgetGetRoot(w.surface)
 }
 
+// launchParent is the toplevel a GtkUriLauncher or GtkFileLauncher is given as its parent, 0 before the window is realized: GTK exports the parent's surface to the app it starts and, up to 4.14 at least, crashes on a window without one.
+func (w *window) launchParent() uintptr {
+	toplevel := w.toplevel()
+	if toplevel == 0 || gtkNativeGetSurface(toplevel) == 0 {
+		return 0
+	}
+	return toplevel
+}
+
 // portalParentWindow identifies the surface's toplevel for an XDG portal request: its X11 window, or on Wayland its export once withPortalParent has made one.
 func (w *window) portalParentWindow() string {
 	if w.win == 0 && w.surface == 0 {
