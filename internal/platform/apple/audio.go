@@ -25,6 +25,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/mp3tag"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -562,13 +563,13 @@ func audioExtension(data []byte, uri string) string {
 	return ext
 }
 
-// audioTempFile writes data to a temporary file named for its format, which AudioToolbox goes by for formats without a header, and returns its path.
+// audioTempFile writes data to a temporary file named for its format, which AudioToolbox goes by for formats without a header, and returns its path. An MP3 from ffmpeg is written as mp3tag has it, so that its encoder's delay is trimmed.
 func audioTempFile(data []byte, uri string) (string, error) {
 	f, err := os.CreateTemp("", "nsgo-audio-*"+audioExtension(data, uri))
 	if err != nil {
 		return "", err
 	}
-	_, err = f.Write(data)
+	_, err = f.Write(mp3tag.Bytes(data))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -1431,7 +1432,7 @@ func (p *audioPlayer) open() {
 	}()
 }
 
-// resolvePlayerSource is the file a player of src plays: an "asset:" path under the app's resources, a file path or file: URL, or a temporary file holding bytes, a data: URL's among them, temp saying so; or an error's code and message.
+// resolvePlayerSource is the file a player of src plays: an "asset:" path under the app's resources, a file path or file: URL, or a temporary file holding bytes, a data: URL's among them, or an MP3 as mp3tag has it, temp saying so; or an error's code and message.
 func resolvePlayerSource(src driver.ImageSource) (path string, temp bool, code, message string) {
 	uri := src.URI
 	if len(src.Data) > 0 || strings.HasPrefix(uri, "data:") {
@@ -1472,6 +1473,9 @@ func resolvePlayerSource(src driver.ImageSource) (path string, temp bool, code, 
 	}
 	if err != nil {
 		return "", false, driver.AudioNotSupported, "cannot read " + uri + ": " + err.Error()
+	}
+	if tagged := mp3tag.Copy(path); tagged != "" {
+		return tagged, true, "", ""
 	}
 	return path, false, "", ""
 }

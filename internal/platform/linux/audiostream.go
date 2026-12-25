@@ -212,6 +212,15 @@ func (d *trackDecoder) close() {
 	d.pipeline, d.sink, d.bus = 0, 0, 0
 }
 
+// localAudio is the path of a player's source that is a local file, or "".
+func localAudio(source string) string {
+	u, err := url.Parse(trackURI(source))
+	if err != nil || u.Scheme != "file" {
+		return ""
+	}
+	return u.Path
+}
+
 // trackURI is the URI GStreamer reads a player's source from, as videoFile opens it for GtkMediaFile: an asset under the resource root, a URI as it is, or a file path.
 func trackURI(source string) string {
 	if driver.HasSchemePrefix(source, "asset") {

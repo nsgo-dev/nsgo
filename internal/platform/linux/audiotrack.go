@@ -14,6 +14,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/mp3tag"
 )
 
 // trackPiece is the size of the pieces a track voice queues.
@@ -354,12 +355,17 @@ func (p *linuxPlayer) decodeTrack() {
 	}()
 }
 
-// trackSourceURI is the URI a track decoder streams source from, staging bytes and data URLs in the player's file as GtkMediaFile does; it runs on the decoding worker.
+// trackSourceURI is the URI a track decoder streams source from, staging bytes, data URLs and MP3s mp3tag copies in the player's file as playbin's are; it runs on the decoding worker.
 func (p *linuxPlayer) trackSourceURI(source driver.ImageSource) string {
-	if len(source.Data) == 0 && !strings.HasPrefix(source.URI, "data:") {
-		return trackURI(source.URI)
-	}
 	path := p.file.name()
+	if path == "" && len(source.Data) == 0 && !strings.HasPrefix(source.URI, "data:") {
+		if path = mp3tag.Copy(localAudio(source.URI)); path == "" {
+			return trackURI(source.URI)
+		}
+		if !p.file.hold(path) {
+			return ""
+		}
+	}
 	if path == "" {
 		var code string
 		if path, code, _ = stageAudioPlayer(source); code != "" || !p.file.hold(path) {

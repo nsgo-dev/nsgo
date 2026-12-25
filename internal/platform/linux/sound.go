@@ -18,6 +18,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/mp3tag"
 )
 
 const (
@@ -285,6 +286,7 @@ func decodeSound(ctx context.Context, b []byte, limit time.Duration, maxDecoded 
 	if len(b) == 0 {
 		return nil, false, false, "the source has no audio bytes"
 	}
+	b = mp3tag.Bytes(b)
 	desc := "appsrc name=encoded format=bytes ! decodebin ! audio/x-raw ! audioconvert ! audioresample ! " +
 		soundCaps + " ! appsink name=decoded sync=false max-buffers=4"
 	pipeline, message := soundPipeline(desc)

@@ -1,0 +1,198 @@
+// Package mp3tag makes the platform decoders trim the encoder delay and padding of MP3s that ffmpeg wrote.
+//
+// The first frame of such a file is a Xing or Info header whose LAME extension counts the samples the encoder added before and after the audio. Core Audio and GStreamer trim them, and keep positions, durations and seeks on the trimmed timeline, only when the encoder's name there starts with "LAME"; ffmpeg writes "Lavc" or "Lavf" over the same fields, and its own demuxer, which Chrome uses, takes all three. Giving the decoder a copy that says "LAME" trims each file once, in the decoder, where cutting the decoded samples would have to know what each decoder and version already cut, and could not reach a player's timeline.
+//
+// Core Audio also counts one MPEG frame too many in some files below 44.1 kHz whose header is an Info one, which marks a constant bitrate, whoever wrote them, and leaves that much padding at their end. It takes the header's own count from a Xing one, so the copy says that too; other decoders read both alike.
+package mp3tag
+
+import (
+	"bytes"
+	"encoding/binary"
+	"io"
+	"os"
+)
+
+// encoder replaces the name of the encoder, which fills nine bytes, and header the name of the header.
+const (
+	encoder = "LAME3.100"
+	header  = "Xing"
+)
+
+// maxTags bounds the ID3v2 tags skipped before the first frame.
+const maxTags = 8
+
+// tag is the LAME extension of a Xing or Info header.
+type tag struct {
+	// headerAt and encoderAt are the offsets of the header's name, Xing or Info, and the encoder's in the file.
+	headerAt, encoderAt int64
+	header, encoder     string
+	// delay and padding are the samples the encoder added before and after the audio, and samples all of the file's, both included.
+	delay, padding int
+	samples        int64
+	// fullRate says the file is at 44.1 or 48 kHz.
+	fullRate bool
+}
+
+// read finds the LAME extension in the first MPEG audio frame of r, after its ID3v2 tags. It reports false for a file without one, or cut short inside it.
+func read(r io.ReaderAt) (tag, bool) {
+	var start int64
+	for n := 0; ; n++ {
+		var id3 [10]byte
+		if _, err := r.ReadAt(id3[:], start); err != nil {
+			return tag{}, false
+		}
+		if string(id3[:3]) != "ID3" {
+			break
+		}
+		if n == maxTags || (id3[6]|id3[7]|id3[8]|id3[9])&0x80 != 0 {
+			return tag{}, false
+		}
+		start += 10 + (int64(id3[6])<<21 | int64(id3[7])<<14 | int64(id3[8])<<7 | int64(id3[9]))
+		if id3[5]&0x10 != 0 { // a footer follows the tag
+			start += 10
+		}
+	}
+
+	// The extension ends at most this far into the frame: the frame's header, the side information, the Xing header with all its fields, and the extension up to the delay and padding.
+	const most = 4 + 32 + 8 + 4 + 4 + 100 + 4 + 24
+	var buf [most]byte
+	n, err := r.ReadAt(buf[:], start)
+	if err != nil && err != io.EOF {
+		return tag{}, false
+	}
+	b := buf[:n]
+	if len(b) < 4 || b[0] != 0xFF || b[1]&0xE0 != 0xE0 {
+		return tag{}, false
+	}
+	version, layer, mono := b[1]>>3&3, b[1]>>1&3, b[3]>>6 == 3
+	if version == 1 || layer != 1 || b[2]>>4 == 15 || b[2]>>2&3 == 3 {
+		return tag{}, false // not a layer III frame
+	}
+	side, frame := 32, int64(1152)
+	if version != 3 { // MPEG-2 and 2.5
+		side, frame = 17, 576
+		if mono {
+			side = 9
+		}
+	} else if mono {
+		side = 17
+	}
+	at := 4 + side
+	headerAt := at
+	if len(b) < at+8 || string(b[at:at+4]) != "Xing" && string(b[at:at+4]) != "Info" {
+		return tag{}, false
+	}
+	flags := binary.BigEndian.Uint32(b[at+4:])
+	at += 8
+	var frames int64
+	if flags&1 != 0 {
+		if len(b) < at+4 {
+			return tag{}, false
+		}
+		frames = int64(binary.BigEndian.Uint32(b[at:]))
+		at += 4
+	}
+	for _, field := range []struct {
+		flag uint32
+		size int
+	}{{2, 4}, {4, 100}, {8, 4}} { // bytes, seek table, quality
+		if flags&field.flag != 0 {
+			at += field.size
+		}
+	}
+	if len(b) < at+24 {
+		return tag{}, false
+	}
+	return tag{
+		headerAt:  start + int64(headerAt),
+		encoderAt: start + int64(at),
+		header:    string(b[headerAt : headerAt+len(header)]),
+		encoder:   string(b[at : at+len(encoder)]),
+		delay:     int(b[at+21])<<4 | int(b[at+22])>>4,
+		padding:   int(b[at+22]&15)<<8 | int(b[at+23]),
+		samples:   frames * frame,
+		fullRate:  version == 3 && b[2]>>2&3 != 2,
+	}, true
+}
+
+// misread is the tag of r when a decoder does not go by it as it is: ffmpeg's, or LAME's in an Info header below 44.1 kHz. It leaves out one whose delay and padding the file cannot have.
+func misread(r io.ReaderAt) (tag, bool) {
+	t, ok := read(r)
+	if !ok || int64(t.delay+t.padding) >= t.samples {
+		return tag{}, false
+	}
+	switch t.encoder[:4] {
+	case "Lavc", "Lavf":
+		return t, true
+	case "LAME":
+		return t, t.header != header && !t.fullRate
+	}
+	return tag{}, false
+}
+
+// Bytes is data as the decoder should read it: data itself, or a copy with the names changed.
+func Bytes(data []byte) []byte {
+	t, ok := misread(bytes.NewReader(data))
+	if !ok {
+		return data
+	}
+	data = bytes.Clone(data)
+	copy(data[t.headerAt:], header)
+	copy(data[t.encoderAt:], encoder)
+	return data
+}
+
+// open is the regular file at path, or nil: opening a pipe could block.
+func open(path string) *os.File {
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	return f
+}
+
+// NeedsCopy reports whether the decoder should read a Copy of the file at path in its place.
+func NeedsCopy(path string) bool {
+	f := open(path)
+	if f == nil {
+		return false
+	}
+	defer f.Close()
+	_, ok := misread(f)
+	return ok
+}
+
+// Copy writes the file at path to a temporary file with the names changed, for the caller to remove. It returns "" for a file the decoder reads as it is, and for one it cannot copy, which then plays with its delay.
+func Copy(path string) string {
+	in := open(path)
+	if in == nil {
+		return ""
+	}
+	defer in.Close()
+	t, ok := misread(in)
+	if !ok {
+		return ""
+	}
+	out, err := os.CreateTemp("", "nsgo-audio-*.mp3")
+	if err != nil {
+		return ""
+	}
+	_, err = io.Copy(out, in)
+	if err == nil {
+		_, err = out.WriteAt([]byte(header), t.headerAt)
+	}
+	if err == nil {
+		_, err = out.WriteAt([]byte(encoder), t.encoderAt)
+	}
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		os.Remove(out.Name())
+		return ""
+	}
+	return out.Name()
+}

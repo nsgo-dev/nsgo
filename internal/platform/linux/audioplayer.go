@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"runtime"
@@ -13,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/mp3tag"
 )
 
 // linuxPlayer plays one source through GStreamer's classic playbin (decodebin2,
@@ -220,14 +222,24 @@ func (p *linuxPlayer) prepare() {
 		p.openFile(path)
 		return
 	}
+	// local is the file mp3tag copies for playbin, which plays any other file or URL itself.
+	local := ""
 	if len(p.source.Data) == 0 && !strings.HasPrefix(p.source.URI, "data:") {
-		p.openFile(p.source.URI)
-		return
+		local = localAudio(p.source.URI)
+		if local == "" || !mp3tag.NeedsCopy(local) {
+			p.openFile(p.source.URI)
+			return
+		}
 	}
 
 	p.loading = true
 	go func() {
-		path, code, message := stageAudioPlayer(p.source)
+		var path, code, message string
+		if local != "" {
+			path = mp3tag.Copy(local)
+		} else {
+			path, code, message = stageAudioPlayer(p.source)
+		}
 		if path != "" && !p.file.hold(path) {
 			return
 		}
@@ -240,7 +252,7 @@ func (p *linuxPlayer) prepare() {
 				p.fail(code, message)
 				return
 			}
-			p.openFile(path)
+			p.openFile(cmp.Or(path, p.source.URI))
 		})
 	}()
 }
@@ -254,7 +266,7 @@ func stageAudioPlayer(source driver.ImageSource) (path, code, message string) {
 	if err != nil {
 		return "", driver.AudioFailed, err.Error()
 	}
-	_, err = f.Write(data)
+	_, err = f.Write(mp3tag.Bytes(data))
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
