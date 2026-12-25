@@ -18,6 +18,7 @@ type Menu struct {
 	OnOpenChange          func(open bool, reason base.Reason)
 	OnCancel              func()
 	NoCloseOnPressOutside bool
+	ConsumeOutsidePress   func() bool
 	// Trigger is the trigger's look and content; its OnPress and Disabled
 	// go unused.
 	Trigger Button
@@ -65,7 +66,7 @@ func (m Menu) render(cx *core.Scope, compact bool) core.Node {
 	if !sheet {
 		end = popupFaded
 	}
-	return base.Menu{OnFocusIn: m.OnFocusIn, OnFocusOut: m.OnFocusOut, Open: m.Open, OnOpenChange: m.OnOpenChange, OnCancel: m.OnCancel, NoCloseOnPressOutside: m.NoCloseOnPressOutside, Presentation: present, Placement: m.Placement, Align: m.Align,
+	return base.Menu{OnFocusIn: m.OnFocusIn, OnFocusOut: m.OnFocusOut, Open: m.Open, OnOpenChange: m.OnOpenChange, OnCancel: m.OnCancel, NoCloseOnPressOutside: m.NoCloseOnPressOutside, ConsumeOutsidePress: m.ConsumeOutsidePress, Presentation: present, Placement: m.Placement, Align: m.Align,
 		Offset: 4, Margin: 8,
 		Style: style, StyleFunc: focus, Trigger: face, PopupStyleFunc: popup, BackdropStyle: backdrop, EndingStyle: end,
 		Children: children, Label: label, LabelFunc: labelFunc, TestID: m.TestID}

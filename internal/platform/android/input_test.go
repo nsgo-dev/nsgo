@@ -83,3 +83,34 @@ func TestEditCommandProtocolMatchesDriver(t *testing.T) {
 		}
 	}
 }
+
+func TestClearTextSelectionHandshakeBackwardsCompatibility(t *testing.T) {
+	// Older prebuilt classes.dex does not advertise featClearTextSelection.
+	oldFeatures := supportedProtocolFeatures &^ featClearTextSelection
+	repOld, err := negotiateHandshake(protocolVersion, protocolMinVersion, supportedProtocolFeatures, handshakeRequest{
+		ProtocolVersion:     2,
+		MinSupportedVersion: 1,
+		EngineID:            "legacy-dex",
+		Features:            oldFeatures,
+	})
+	if err != nil {
+		t.Fatalf("negotiateHandshake with older classes.dex failed: %v", err)
+	}
+	if repOld.NegotiatedFeatures&featClearTextSelection != 0 {
+		t.Fatal("featClearTextSelection negotiated despite peer not advertising it")
+	}
+
+	// Rebuilt runtime advertising featClearTextSelection negotiates it on v2.
+	repNew, err := negotiateHandshake(protocolVersion, protocolMinVersion, supportedProtocolFeatures, handshakeRequest{
+		ProtocolVersion:     2,
+		MinSupportedVersion: 1,
+		EngineID:            "current-dex",
+		Features:            supportedProtocolFeatures,
+	})
+	if err != nil {
+		t.Fatalf("negotiateHandshake with current runtime failed: %v", err)
+	}
+	if repNew.NegotiatedFeatures&featClearTextSelection == 0 {
+		t.Fatal("featClearTextSelection not negotiated when both peers advertise it")
+	}
+}

@@ -351,7 +351,7 @@ func (t *tree) mouseDown(p driver.Point, mods driver.Modifiers) {
 		at := driver.HitTest(layout, local).Offset
 		t.selection(v, at, at)
 	}
-	t.emit(driver.Event{Kind: driver.EventPressDown, ID: v.id, Page: p, Point: t.local(v, p), Modifiers: mods, Count: 1})
+	t.emit(driver.Event{Kind: driver.EventPressDown, ID: v.id, Page: p, Point: t.local(v, p), Modifiers: mods, Count: 1, Pointer: driver.PointerMouse})
 }
 
 // auxDown follows btn going down at p toward an aux click when a view
@@ -401,9 +401,9 @@ func (t *tree) mouseUp(p driver.Point, mods driver.Modifiers) {
 	if v == nil || !enabled(v) {
 		return
 	}
-	t.emit(driver.Event{Kind: driver.EventPressUp, ID: v.id, Page: p, Point: t.local(v, p), Modifiers: mods, Count: 1})
+	t.emit(driver.Event{Kind: driver.EventPressUp, ID: v.id, Page: p, Point: t.local(v, p), Modifiers: mods, Count: 1, Pointer: driver.PointerMouse})
 	if hit := t.hit(p, func(n *view) bool { return n == v }); hit != nil {
-		t.emit(driver.Event{Kind: driver.EventPress, ID: v.id, Page: p, Point: t.local(v, p), Modifiers: mods, Count: 1})
+		t.emit(driver.Event{Kind: driver.EventPress, ID: v.id, Page: p, Point: t.local(v, p), Modifiers: mods, Count: 1, Pointer: driver.PointerMouse})
 	}
 }
 

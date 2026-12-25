@@ -44,6 +44,18 @@ func (in *input) reportMenu(v *view) bool {
 			rect = objc.Send[apple.CGRect](f, sel("nsgoCaretRectForPosition:"), r.Send(sel("start")))
 		} else {
 			rect = objc.Send[apple.CGRect](f, sel("firstRectForRange:"), r)
+			end := objc.Send[apple.CGRect](f, sel("nsgoCaretRectForPosition:"), r.Send(sel("end")))
+			if end.Size.Height > 0 {
+				if rect.Size.Height <= 0 {
+					rect = end
+				} else {
+					minX := min(rect.Origin.X, end.Origin.X)
+					minY := min(rect.Origin.Y, end.Origin.Y)
+					maxX := max(rect.Origin.X+rect.Size.Width, end.Origin.X+end.Size.Width)
+					maxY := max(rect.Origin.Y+rect.Size.Height, end.Origin.Y+end.Size.Height)
+					rect = apple.CGRect{Origin: apple.CGPoint{X: minX, Y: minY}, Size: apple.CGSize{Width: maxX - minX, Height: maxY - minY}}
+				}
+			}
 		}
 	}
 	at := apple.CGPoint{X: rect.Origin.X + rect.Size.Width/2, Y: rect.Origin.Y}
@@ -56,8 +68,18 @@ func (in *input) reportMenu(v *view) bool {
 	}
 	p := objc.Send[apple.CGPoint](f, sel("convertPoint:toView:"), at, v.native)
 	page := objc.Send[apple.CGPoint](f, sel("convertPoint:toView:"), at, root)
+	var bounds driver.Bounds
+	if rect.Size.Height > 0 {
+		pr := objc.Send[apple.CGRect](f, sel("convertRect:toView:"), rect, root)
+		if pr.Size.Height > 0 {
+			bounds = driver.Bounds{
+				Origin: driver.Point{X: driver.Points(pr.Origin.X), Y: driver.Points(pr.Origin.Y)},
+				Size:   driver.Size{Width: max(driver.Points(pr.Size.Width), 1), Height: driver.Points(pr.Size.Height)},
+			}
+		}
+	}
 	v.report(driver.Event{Kind: driver.EventContextMenu, Point: driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)},
-		Page: driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)}, Count: uint32(in.edits())})
+		Page: driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)}, Bounds: bounds, Count: uint32(in.edits())})
 	return true
 }
 

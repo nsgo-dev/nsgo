@@ -13,7 +13,10 @@ type ContextMenu struct {
 	OnOpenChange          func(open bool, reason base.Reason)
 	OnCancel              func()
 	Disabled              bool
+	NoLongPress           bool
+	AnchorAt              func() core.Point
 	NoCloseOnPressOutside bool
+	ConsumeOutsidePress   func() bool
 	Trigger               core.Node
 	Children              []core.Node
 	TestID                string
@@ -33,7 +36,7 @@ func (m ContextMenu) render(cx *core.Scope, compact bool) core.Node {
 	if !sheet {
 		end = popupFaded
 	}
-	return base.ContextMenu{Open: m.Open, OnOpenChange: m.OnOpenChange, OnCancel: m.OnCancel, Disabled: m.Disabled, NoCloseOnPressOutside: m.NoCloseOnPressOutside, Presentation: present,
+	return base.ContextMenu{Open: m.Open, OnOpenChange: m.OnOpenChange, OnCancel: m.OnCancel, Disabled: m.Disabled, NoLongPress: m.NoLongPress, AnchorAt: m.AnchorAt, NoCloseOnPressOutside: m.NoCloseOnPressOutside, ConsumeOutsidePress: m.ConsumeOutsidePress, Presentation: present,
 		Offset: 2, Margin: 8,
 		Style: m.Style, PopupStyleFunc: popup, BackdropStyle: backdrop, EndingStyle: end,
 		Trigger: m.Trigger, Children: m.Children, TestID: m.TestID}

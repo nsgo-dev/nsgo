@@ -889,3 +889,82 @@ func TestAuxClickStopPropagation(t *testing.T) {
 		t.Fatalf("two queued stopped auxclicks = %v, want %v", log, want)
 	}
 }
+
+func TestPressEventPointerAndContextMenuAnchorDecline(t *testing.T) {
+	var down, up, press, long, spanPress, labelTarget PressEvent
+	var outerMenu ContextMenuEvent
+	var targetRef Ref
+	h := newHost(t, Size{Width: 200, Height: 200}, func(*Scope) Node {
+		return View{
+			OnContextMenu: func(e ContextMenuEvent) { outerMenu = e },
+			Children: []Node{
+				View{
+					TestID:      "btn",
+					OnPressDown: func(e PressEvent) { down = e },
+					OnPressUp:   func(e PressEvent) { up = e },
+					OnPress:     func(e PressEvent) { press = e },
+					OnLongPress: func(e PressEvent) { long = e },
+				},
+				Text{
+					TestID: "txt",
+					Spans: []Span{
+						{Content: "open "},
+						{Content: "link", OnPress: func(e PressEvent) { spanPress = e }},
+					},
+				},
+				View{TestID: "lbl", LabelFor: &targetRef},
+				View{TestID: "ctrl", Ref: &targetRef, OnPress: func(e PressEvent) { labelTarget = e }},
+				Input{
+					TestID: "in",
+					Style:  Style{Height: Pt(30)},
+					OnContextMenu: func(e ContextMenuEvent) {
+						e.Decline()
+					},
+				},
+			},
+		}
+	})
+	h.commit()
+
+	btn := h.find("btn")
+	for _, tc := range []struct {
+		kind driver.EventKind
+		ptr  PointerKind
+		slot *PressEvent
+	}{
+		{driver.EventPressDown, PointerTouch, &down},
+		{driver.EventPressUp, PointerTouch, &up},
+		{driver.EventPress, PointerPen, &press},
+		{driver.EventLongPress, PointerMouse, &long},
+	} {
+		h.tree.Dispatch(driver.Event{Kind: tc.kind, ID: btn.id, Pointer: tc.ptr, Count: 1})
+		if tc.slot.Pointer != tc.ptr {
+			t.Fatalf("%v Pointer = %v, want %v", tc.kind, tc.slot.Pointer, tc.ptr)
+		}
+	}
+
+	txt := h.find("txt")
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPress, ID: txt.id, Index: 6, Pointer: PointerTouch, Count: 1})
+	if spanPress.Pointer != PointerTouch {
+		t.Fatalf("span OnPress Pointer = %v, want PointerTouch", spanPress.Pointer)
+	}
+
+	lbl := h.find("lbl")
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPress, ID: lbl.id, Pointer: PointerMouse, Count: 1})
+	if labelTarget.Pointer != PointerMouse {
+		t.Fatalf("LabelFor target OnPress Pointer = %v, want PointerMouse", labelTarget.Pointer)
+	}
+
+	in := h.find("in")
+	inBounds := h.tree.surfaceBounds(in)
+	h.tree.Dispatch(driver.Event{
+		Kind:   driver.EventContextMenu,
+		ID:     in.id,
+		Page:   Point{X: 25, Y: inBounds.Origin.Y + 8},
+		Bounds: Bounds{Origin: Point{X: 10, Y: inBounds.Origin.Y + 4}, Size: Size{Width: 40, Height: 14}},
+	})
+	wantAnchor := Bounds{Origin: Point{X: 25, Y: inBounds.Origin.Y + 4}, Size: Size{Height: 14}}
+	if outerMenu.Anchor != wantAnchor {
+		t.Fatalf("declined input ContextMenu Anchor = %+v, want %+v", outerMenu.Anchor, wantAnchor)
+	}
+}

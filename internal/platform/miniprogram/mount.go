@@ -1577,7 +1577,7 @@ func (m *mounter) pointer(v *view, kind driver.EventKind, page driver.Point) dri
 		o := m.origin(v)
 		local = driver.Point{X: page.X - o.X, Y: page.Y - o.Y}
 	}
-	return driver.Event{Kind: kind, ID: v.id, Page: page, Count: 1, Point: local}
+	return driver.Event{Kind: kind, ID: v.id, Page: page, Count: 1, Point: local, Pointer: driver.PointerTouch}
 }
 
 // send dispatches ev for v when v is mounted and asked for its kind.

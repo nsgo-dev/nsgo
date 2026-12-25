@@ -2431,3 +2431,55 @@ func TestResponderBlockNativeSuppressesEnclosingPan(t *testing.T) {
 		}
 	})
 }
+
+func TestPressEventPointerAndMobileHoverDefaults(t *testing.T) {
+	var events []core.PressEvent
+	var hovered core.MouseEvent
+	build := func(*core.Scope) core.Node {
+		return core.View{
+			TestID:       "btn",
+			Focusable:    func() bool { return true },
+			Style:        core.Style{Width: core.Pt(100), Height: core.Pt(40)},
+			OnPressDown:  func(e core.PressEvent) { events = append(events, e) },
+			OnPressUp:    func(e core.PressEvent) { events = append(events, e) },
+			OnPress:      func(e core.PressEvent) { events = append(events, e) },
+			OnLongPress:  func(e core.PressEvent) { events = append(events, e) },
+			OnMouseEnter: func(e core.MouseEvent) { hovered = e },
+		}
+	}
+
+	// Desktop: Press reports PointerMouse; keyboard Return activation leaves Pointer unknown.
+	desktop := Start(t, build, Environment(core.Environment{Idiom: core.IdiomDesktop, OS: core.OSLinux}))
+	desktop.Press("id:btn")
+	if len(events) != 3 || events[0].Pointer != core.PointerMouse || events[1].Pointer != core.PointerMouse || events[2].Pointer != core.PointerMouse {
+		t.Fatalf("desktop Press events = %+v, want all PointerMouse", events)
+	}
+	events = nil
+	desktop.Key("tab")
+	desktop.Key("enter")
+	if len(events) != 3 || events[2].Pointer != core.PointerUnknown || !events[2].Keyboard {
+		t.Fatalf("keyboard activation events = %+v, want PointerUnknown and Keyboard=true", events)
+	}
+
+	// Phone/tablet: Press reports PointerTouch, TouchWith(PointerPen) reports PointerPen,
+	// and Hover still defaults MouseEvent.Pointer to PointerMouse.
+	events = nil
+	mobile := Start(t, build, Environment(core.Environment{Idiom: core.IdiomPhone, OS: core.OSAndroid}))
+	mobile.Press("id:btn")
+	if len(events) != 3 || events[2].Pointer != core.PointerTouch {
+		t.Fatalf("mobile Press events = %+v, want PointerTouch", events)
+	}
+	events = nil
+	pen := mobile.TouchWith("id:btn", core.Point{X: 20, Y: 20}, core.PointerState{Pointer: core.PointerPen, Pressure: 0.6})
+	pen.Hold(600 * time.Millisecond)
+	pen.LiftAt(core.Point{X: 20, Y: 20})
+	for i, ev := range events {
+		if ev.Pointer != core.PointerPen {
+			t.Fatalf("pen event[%d] Pointer = %v, want PointerPen", i, ev.Pointer)
+		}
+	}
+	mobile.Hover("id:btn")
+	if hovered.Pointer != core.PointerMouse {
+		t.Fatalf("mobile Hover MouseEvent.Pointer = %v, want PointerMouse", hovered.Pointer)
+	}
+}

@@ -1376,7 +1376,9 @@ func (a *App) press(key, code string) {
 		for _, v := range a.views {
 			if v.Focused && v.Kind == KindInput && !v.Input.Disabled && v.Events.Has(driver.EventContextMenu) {
 				local := driver.Point{Y: v.Frame.Size.Height}
-				a.send(v, driver.Event{Kind: driver.EventContextMenu, Point: local, Page: v.pagePoint(local),
+				page := v.pagePoint(local)
+				a.pressOutside(v, page)
+				a.send(v, driver.Event{Kind: driver.EventContextMenu, Point: local, Page: page,
 					Modifiers: a.keyModifiers(keyMods), Count: uint32(a.inputEdits(v))})
 				return
 			}

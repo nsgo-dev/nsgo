@@ -2684,3 +2684,174 @@ func TestContextMenuConsumeOutsidePress(t *testing.T) {
 		t.Fatalf("subsequent press on rowB failed: outsidePressed=%d menuB=%v", outsidePressed, app.Exists("text:Menu B"))
 	}
 }
+
+func TestMenuConsumeOutsidePressAndNoClosePrecedence(t *testing.T) {
+	var outsidePressed int
+	var noClose bool
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{Width: core.Pt(300), Height: core.Pt(200)},
+			Children: []core.Node{
+				base.Menu{
+					Trigger:               core.Text{Content: "Actions"},
+					ConsumeOutsidePress:   func() bool { return true },
+					NoCloseOnPressOutside: noClose,
+					Children:              []core.Node{base.MenuItem{Children: []core.Node{core.Text{Content: "Rename"}}}},
+				},
+				core.View{
+					TestID:  "under",
+					Style:   core.Style{Height: core.Pt(80)},
+					OnPress: func(core.PressEvent) { outsidePressed++ },
+				},
+			},
+		}
+	}, nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop}))
+
+	app.Press("text:Actions")
+	if !app.Exists("text:Rename") {
+		t.Fatal("Menu did not open")
+	}
+	app.PressAt("id:under", core.Point{X: 10, Y: 10})
+	if app.Exists("text:Rename") {
+		t.Fatal("Menu did not close on consumed outside press")
+	}
+	if outsidePressed != 0 {
+		t.Fatalf("outside press leaked to underlying view: outsidePressed=%d", outsidePressed)
+	}
+	app.Press("id:under")
+	if outsidePressed != 1 {
+		t.Fatalf("subsequent press did not reach underlying view: outsidePressed=%d", outsidePressed)
+	}
+}
+
+func TestContextMenuPreservesAnchorBoundsDuringExitTransition(t *testing.T) {
+	var open *core.Signal[bool]
+	var positions []core.OverlayPosition
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		open = core.NewSignal(cx, false)
+		return core.View{
+			Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)},
+			Children: []core.Node{
+				base.ContextMenu{
+					Open:         open.Get,
+					OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+					AnchorAt:     func() core.Point { return core.Point{X: 15, Y: 25} },
+					OnPosition:   func(p core.OverlayPosition) { positions = append(positions, p) },
+					PopupStyle: core.Style{
+						Width:      core.Pt(80),
+						Height:     core.Pt(40),
+						Transition: core.Transition{Duration: 200 * time.Millisecond, Properties: core.TransitionOpacity},
+					},
+					EndingStyle: core.Style{Opacity: core.Alpha(0)},
+					Trigger: core.View{
+						TestID: "area",
+						Style:  core.Style{Width: core.Pt(400), Height: core.Pt(300)},
+					},
+					Children: []core.Node{base.MenuItem{TestID: "item", Children: []core.Node{core.Text{Content: "Copy"}}}},
+				},
+			},
+		}
+	}, nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop}), nsgotest.ManualFrames())
+
+	// Open from trigger at (180, 120).
+	app.RightClickAt("id:area", core.Point{X: 180, Y: 120})
+	app.Advance(60 * time.Millisecond)
+	if !app.Exists("id:item") {
+		t.Fatal("ContextMenu did not open on right click")
+	}
+	openOrigin := app.Find("role:menu").Frame.Origin
+	if openOrigin != (core.Point{X: 180, Y: 120}) {
+		t.Fatalf("opened menu origin = %v, want (180, 120)", openOrigin)
+	}
+
+	// Start closing: during the 200ms exit transition, the menu remains mounted
+	// and must keep its trigger anchor bounds rather than jumping to AnchorAt or (0, 0).
+	app.Key("escape")
+	if !app.Exists("id:item") {
+		t.Fatal("ContextMenu unmounted immediately instead of playing exit transition")
+	}
+	exitingOrigin := app.Find("role:menu").Frame.Origin
+	if exitingOrigin != openOrigin {
+		t.Fatalf("exiting menu origin jumped to %v, want preserved %v", exitingOrigin, openOrigin)
+	}
+
+	// Finish exit transition.
+	app.Advance(250 * time.Millisecond)
+	if app.Exists("id:item") {
+		t.Fatal("ContextMenu did not unmount after exit transition")
+	}
+
+	// Opening programmatically clears stale trigger anchorBounds and uses AnchorAt.
+	open.Set(true)
+	app.Settle()
+	if !app.Exists("id:item") {
+		t.Fatal("ContextMenu did not open programmatically")
+	}
+	progOrigin := app.Find("role:menu").Frame.Origin
+	if progOrigin != (core.Point{X: 15, Y: 25}) {
+		t.Fatalf("programmatic open menu origin = %v, want AnchorAt (15, 25)", progOrigin)
+	}
+}
+
+func TestContextMenuNoLongPressAndInputSelectionAnchor(t *testing.T) {
+	t.Run("NoLongPress suppresses touch hold while AnchorAt opens programmatically", func(t *testing.T) {
+		var open *core.Signal[bool]
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			open = core.NewSignal(cx, false)
+			return base.ContextMenu{
+				Open:         open.Get,
+				OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+				NoLongPress:  true,
+				AnchorAt:     func() core.Point { return core.Point{X: 40, Y: 60} },
+				PopupStyle:   core.Style{Width: core.Pt(80), Height: core.Pt(40)},
+				Trigger:      core.View{TestID: "row", Style: core.Style{Width: core.Pt(200), Height: core.Pt(60)}},
+				Children:     []core.Node{base.MenuItem{Children: []core.Node{core.Text{Content: "Select"}}}},
+			}
+		}, nsgotest.Environment(core.Environment{Idiom: core.IdiomPhone}))
+
+		f := app.Touch("id:row", core.Point{X: 20, Y: 20})
+		f.Hold(500 * time.Millisecond)
+		f.LiftAt(core.Point{X: 20, Y: 20})
+		if app.Exists("text:Select") {
+			t.Fatal("ContextMenu opened on touch hold despite NoLongPress: true")
+		}
+
+		open.Set(true)
+		app.Settle()
+		if !app.Exists("text:Select") {
+			t.Fatal("ContextMenu did not open programmatically")
+		}
+		if got := app.Find("role:menu").Frame.Origin; got != (core.Point{X: 40, Y: 60}) {
+			t.Fatalf("menu origin = %v, want (40, 60)", got)
+		}
+	})
+
+	t.Run("Input inside ContextMenu anchors beside field rather than occluding text", func(t *testing.T) {
+		app := nsgotest.Start(t, func(*core.Scope) core.Node {
+			return core.View{
+				Style: core.Style{Width: core.Pt(300), Height: core.Pt(200), Padding: core.Edges{Top: 20}},
+				Children: []core.Node{
+					base.ContextMenu{
+						PopupStyle: core.Style{Width: core.Pt(80), Height: core.Pt(40)},
+						Trigger: core.Input{
+							TestID:       "field",
+							DefaultValue: "selected text",
+							Style:        core.Style{Width: core.Pt(200), Height: core.Pt(36)},
+						},
+						Children: []core.Node{base.MenuItem{Children: []core.Node{core.Text{Content: "Paste"}}}},
+					},
+				},
+			}
+		}, nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop}))
+
+		// Right-click inside the middle of the 36pt-tall input (at local Y=10 -> page Y=30):
+		// the menu opens below the field's bottom (Y=56), not over the text at Y=30.
+		app.RightClickAt("id:field", core.Point{X: 50, Y: 10})
+		if !app.Exists("text:Paste") {
+			t.Fatal("input ContextMenu did not open")
+		}
+		if got := app.Find("role:menu").Frame.Origin; got != (core.Point{X: 50, Y: 56}) {
+			t.Fatalf("input ContextMenu origin = %v, want (50, 56) beside field bounds", got)
+		}
+	})
+}

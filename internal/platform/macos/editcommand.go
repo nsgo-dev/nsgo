@@ -3,6 +3,8 @@
 package macos
 
 import (
+	"unsafe"
+
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -47,9 +49,64 @@ func (in *input) reportMenu(event objc.ID) bool {
 		in.focus()
 	}
 	ev := v.pointer(driver.EventContextMenu, event)
+	ev.Bounds = in.selectionBounds(v)
 	ev.Count = uint32(in.edits())
 	v.report(ev)
 	return true
+}
+
+// selectionBounds returns the page-root bounding box of in's current selection
+// (or caret line when collapsed) so an input context menu opens beside the
+// selected text rather than over it.
+func (in *input) selectionBounds(v *view) driver.Bounds {
+	if in == nil || v == nil || v.surface == nil {
+		return driver.Bounds{}
+	}
+	e := in.editor()
+	w := v.native.Send(selWindow)
+	if e == 0 || w == 0 {
+		return driver.Bounds{}
+	}
+	r := objc.Send[apple.NSRange](e, selSelectedRange)
+	if r.Location == nsNotFound {
+		return driver.Bounds{}
+	}
+	root := v.surface.native
+	for n := v.native; n != 0 && n != root; n = n.Send(selSuperview) {
+		if m := views[n]; m != nil && m.native == n && m.kind == driver.KindModal {
+			root = n
+			break
+		}
+	}
+	rectAt := func(loc uint) (apple.CGRect, bool) {
+		screen := objc.Send[apple.CGRect](e, selFirstRectForRange, apple.NSRange{Location: loc}, unsafe.Pointer(nil))
+		if screen.Size.Height <= 0 {
+			return apple.CGRect{}, false
+		}
+		inWin := objc.Send[apple.CGRect](w, sel("convertRectFromScreen:"), screen)
+		return objc.Send[apple.CGRect](root, sel("convertRect:fromView:"), inWin, objc.ID(0)), true
+	}
+	rs, ok := rectAt(r.Location)
+	if !ok {
+		return driver.Bounds{}
+	}
+	minX, minY := rs.Origin.X, rs.Origin.Y
+	maxX, maxY := rs.Origin.X+rs.Size.Width, rs.Origin.Y+rs.Size.Height
+	if r.Length > 0 {
+		if re, ok := rectAt(r.Location + r.Length); ok {
+			minX = min(minX, re.Origin.X)
+			minY = min(minY, re.Origin.Y)
+			maxX = max(maxX, re.Origin.X+re.Size.Width)
+			maxY = max(maxY, re.Origin.Y+re.Size.Height)
+		}
+	}
+	if maxY <= minY {
+		return driver.Bounds{}
+	}
+	return driver.Bounds{
+		Origin: driver.Point{X: driver.Points(minX), Y: driver.Points(minY)},
+		Size:   driver.Size{Width: max(driver.Points(maxX-minX), 1), Height: driver.Points(maxY - minY)},
+	}
 }
 
 // edits is the edit actions the input can take, as AppKit's menu offers

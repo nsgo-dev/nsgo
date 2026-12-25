@@ -40,6 +40,11 @@ func TestScreenTapsPressInAndOut(t *testing.T) {
 	if h.events[2].ID != 2 || h.events[2].Point != (driver.Point{X: 23, Y: 32}) {
 		t.Fatalf("tap = %+v", h.events[2])
 	}
+	for i, ev := range h.events {
+		if ev.Pointer != driver.PointerTouch {
+			t.Fatalf("event[%d] (%v) Pointer = %v, want PointerTouch", i, ev.Kind, ev.Pointer)
+		}
+	}
 }
 
 func TestScreenDragIsNoTap(t *testing.T) {

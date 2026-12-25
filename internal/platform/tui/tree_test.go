@@ -131,8 +131,8 @@ func TestCellFocusKeymapAndDisabledControls(t *testing.T) {
 		t.Fatal("Tab did not focus button")
 	}
 	tr.key("enter", "", driver.Modifiers{}, false)
-	if last := (*events)[len(*events)-1]; last.Kind != driver.EventPress || last.ID != 3 {
-		t.Fatalf("KeyAuto did not yield to button: %+v", last)
+	if last := (*events)[len(*events)-1]; last.Kind != driver.EventPress || last.ID != 3 || last.Pointer != driver.PointerUnknown {
+		t.Fatalf("KeyAuto did not yield to button with PointerUnknown: %+v", last)
 	}
 	tr.keys = append(tr.keys, driver.KeyBinding{Key: "enter", ID: 10})
 	tr.keyMatcher.SetKeymap(tr.keys)
@@ -169,7 +169,7 @@ func TestCellPointerClipsTransformsAndScrolls(t *testing.T) {
 	tr, events := fixture()
 	tr.mouseDown(driver.Point{X: 8, Y: 56}, driver.Modifiers{})
 	tr.mouseUp(driver.Point{X: 8, Y: 56}, driver.Modifiers{})
-	if last := (*events)[len(*events)-1]; last.Kind != driver.EventPress || last.ID != 3 {
+	if last := (*events)[len(*events)-1]; last.Kind != driver.EventPress || last.ID != 3 || last.Pointer != driver.PointerMouse {
 		t.Fatalf("mouse press: %+v", last)
 	}
 	tr.views[3].ownStyle().Transform.TranslateX = 80

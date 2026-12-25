@@ -151,13 +151,17 @@ func clickPressedCallback(gesture uintptr, n int32, x, y float64, data uintptr) 
 			w.pressConsumed, w.pressedDown, w.pressFrom, w.dragOut.from = true, false, nil, nil
 			return
 		}
-	} else if w.nativeAt(gtkWidgetPick(w.surface, x, y, gtkPickDefault)) {
-		// Presses on a field, a page or a video's controls in w.surface are
-		// theirs, even where they bubble up here; still notify open popups
-		// listening for presses outside them.
-		w.pressOutside(at)
-		w.pressConsumed, w.pressedDown, w.pressFrom, w.dragOut.from = true, false, nil, nil
-		return
+	} else {
+		touch := button == 1 && (isTouch(device) || w.currentEvent != 0 && gdkEventGetEventType(w.currentEvent) == gdkTouchBegin)
+		_, _, onTouchHandle := w.hitTouchSelectionHandle(at)
+		if !(touch && onTouchHandle) && w.nativeAt(gtkWidgetPick(w.surface, x, y, gtkPickDefault)) {
+			// Presses on a field, a page or a video's controls in w.surface are
+			// theirs, even where they bubble up here; still notify open popups
+			// listening for presses outside them.
+			w.pressOutside(at)
+			w.pressConsumed, w.pressedDown, w.pressFrom, w.dragOut.from = true, false, nil, nil
+			return
+		}
 	}
 	if w.embedded && w.focusedView() == nil {
 		// A host's widget takes the keys once pressed. A focused control in it already has them, and grabbing the surface would blur it.
@@ -174,9 +178,7 @@ func popupInputTarget(popup *view, at driver.Point) *view {
 		return nil
 	}
 	target := viewAt(popup, at, func(v *view) bool {
-		return v.kind == driver.KindInput || v.events.Has(driver.EventPress) ||
-			v.events.Has(driver.EventLongPress) || v.events.Has(driver.EventPressDown) ||
-			v.events.Has(driver.EventPressUp)
+		return v.kind == driver.KindInput || v.pressesAt(at)
 	})
 	if target != nil && target.kind == driver.KindInput {
 		return target
@@ -317,9 +319,7 @@ func (w *window) keepsFocusOnPress(at driver.Point) bool {
 		return false
 	}
 	v := viewAt(root, at, func(v *view) bool {
-		m := v.events
-		return v.kind == driver.KindInput || v.kind == driver.KindWeb ||
-			m.Has(driver.EventPress) || m.Has(driver.EventLongPress) || m.Has(driver.EventPressDown) || m.Has(driver.EventPressUp)
+		return v.kind == driver.KindInput || v.kind == driver.KindWeb || v.pressesAt(at)
 	})
 	if v == nil {
 		return false
@@ -646,6 +646,7 @@ func dragCancelCallback(gesture, sequence, data uintptr) {
 	}
 	w.windowMove = nil
 	w.selectUp()
+	w.touchSelectUp()
 }
 
 // cancelPan cancels an in-progress pan when the window loses focus, reporting
@@ -1142,7 +1143,12 @@ func (w *window) hitEvent(p driver.Point, kind driver.EventKind) *view {
 	if root == nil {
 		return nil
 	}
-	return viewAt(root, p, func(v *view) bool { return v.events.Has(kind) })
+	return viewAt(root, p, func(v *view) bool {
+		if kind == driver.EventLongPress && v.linkText() {
+			return v.events.Has(kind) && v.linkAt(p)
+		}
+		return v.events.Has(kind)
+	})
 }
 
 func panPointerKind(touch bool, device uintptr) driver.PointerKind {

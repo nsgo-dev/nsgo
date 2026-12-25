@@ -2830,17 +2830,71 @@ func (w *window) fieldContextMenu(at *driver.Point) bool {
 		gx, gy := world.apply(float64(cx)+float64(c.X), float64(cy+h)+float64(c.Y))
 		x, y = int32(math.Round(gx*w.scale)), int32(math.Round(gy*w.scale))
 		page = driver.Point{X: driver.Points(gx), Y: driver.Points(gy)}
+		w.pressOutside(x, y)
 	}
 	if v := in.v; v != nil && v.events.Has(driver.EventContextMenu) {
 		if w.focusedField() != in {
 			w.setFocus(in)
 		}
 		w.engine.Dispatch(driver.Event{Kind: driver.EventContextMenu, ID: v.id, Point: v.surfacePoint(page), Page: page,
-			Modifiers: modifiers(), Count: uint32(w.fieldEdits(in))})
+			Bounds: w.inputSelectionBounds(in), Modifiers: modifiers(), Count: uint32(w.fieldEdits(in))})
 		return true
 	}
 	w.fieldMenu(in, x, y)
 	return true
+}
+
+// inputSelectionBounds returns the surface-coordinate bounding box of in's
+// current selection (or caret line when collapsed) so an input context menu
+// opens beside the selected text rather than over it.
+func (w *window) inputSelectionBounds(in *textInput) driver.Bounds {
+	if in == nil || in.v == nil {
+		return driver.Bounds{}
+	}
+	at, ok := w.surfaceBounds(in.v)
+	if !ok {
+		return driver.Bounds{}
+	}
+	c := in.config.Content.Origin
+	if in.re != nil {
+		s, e := in.re.getSel()
+		if s > e {
+			s, e = e, s
+		}
+		if rects := in.re.rangeRects(s, e); len(rects) > 0 {
+			minX, minY := rects[0].Origin.X, rects[0].Origin.Y
+			maxX, maxY := minX+rects[0].Size.Width, minY+rects[0].Size.Height
+			for _, r := range rects[1:] {
+				minX = min(minX, r.Origin.X)
+				minY = min(minY, r.Origin.Y)
+				maxX = max(maxX, r.Origin.X+r.Size.Width)
+				maxY = max(maxY, r.Origin.Y+r.Size.Height)
+			}
+			if maxY > minY {
+				return driver.Bounds{
+					Origin: driver.Point{X: at.Origin.X + c.X + minX, Y: at.Origin.Y + c.Y + minY},
+					Size:   driver.Size{Width: max(maxX-minX, 1), Height: maxY - minY},
+				}
+			}
+		}
+	}
+	if layout := in.textLayout(); layout != nil {
+		ox, oy := in.origin(layout)
+		masked := in.masked()
+		s := in.layoutPos(in.model.toDisplay(min(in.model.anchor, in.model.caret), masked))
+		e := in.layoutPos(in.model.toDisplay(max(in.model.anchor, in.model.caret), masked))
+		x1, y1, h1 := caretAt(layout, s)
+		x2, y2, h2 := caretAt(layout, e)
+		topY := min(y1, y2)
+		botY := max(y1+h1, y2+h2)
+		if botY > topY {
+			return driver.Bounds{
+				Origin: driver.Point{X: at.Origin.X + c.X + driver.Points(ox+min(x1, x2)), Y: at.Origin.Y + c.Y + driver.Points(oy+topY)},
+				Size:   driver.Size{Width: max(driver.Points(max(x1, x2)-min(x1, x2)), 1), Height: driver.Points(botY - topY)},
+			}
+		}
+	}
+	return driver.Bounds{}
 }
 
 // invalidate has the window drawn again.

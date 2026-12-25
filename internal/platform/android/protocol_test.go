@@ -1472,3 +1472,82 @@ func TestWriteDecorationZigzagAndSubPointThickness(t *testing.T) {
 		t.Fatalf("underline offset = %v, want 2", got)
 	}
 }
+
+func TestReadEventPopulatesPressPointerBackwardsCompatibly(t *testing.T) {
+	encodeEvent := func(kind driver.EventKind, count uint32, index int32) []byte {
+		var w writer
+		w.u32(0) // surface
+		w.byte(byte(kind))
+		w.u32(7) // node id
+		w.u32(count)
+		w.points(12)
+		w.points(34)
+		w.str("")
+		w.points(0)
+		w.points(0)
+		w.u32(uint32(index))
+		w.byte(0) // phase
+		w.points(0)
+		w.points(0)
+		w.float(0)
+		w.byte(0) // nav
+		w.u64(0)
+		w.u64(0)
+		w.byte(0)
+		w.str("")
+		w.byte(0)
+		w.points(12)
+		w.points(34)
+		w.points(0)
+		w.points(0)
+		w.byte(0) // mods
+		w.byte(0) // button
+		return w.buf
+	}
+
+	for _, kind := range []driver.EventKind{driver.EventPress, driver.EventPressDown, driver.EventPressUp, driver.EventLongPress} {
+		// Legacy prebuilt classes.dex wire frame for a touch press (count=1, index=0).
+		_, ev, _, _ := readEvent(&reader{encodeEvent(kind, 1, 0)}, nil)
+		if ev.Pointer != driver.PointerTouch {
+			t.Fatalf("%v touch press Pointer = %v, want PointerTouch", kind, ev.Pointer)
+		}
+		// Keyboard activation (index=-1) leaves Pointer unknown.
+		_, kbEv, _, _ := readEvent(&reader{encodeEvent(kind, 1, -1)}, nil)
+		if kbEv.Pointer != driver.PointerUnknown {
+			t.Fatalf("%v keyboard press Pointer = %v, want PointerUnknown", kind, kbEv.Pointer)
+		}
+		// Accessibility click (count=0) leaves Pointer unknown.
+		_, a11yEv, _, _ := readEvent(&reader{encodeEvent(kind, 0, 0)}, nil)
+		if a11yEv.Pointer != driver.PointerUnknown {
+			t.Fatalf("%v accessibility press Pointer = %v, want PointerUnknown", kind, a11yEv.Pointer)
+		}
+	}
+}
+
+func TestWriteTextPrepareEncodesSpanHiddenAndLinkFlags(t *testing.T) {
+	var w writer
+	writeTextPrepare(&w, &driver.AttributedText{
+		Text:  "plain link hidden",
+		Style: driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Indent: 8},
+		Spans: []driver.TextSpan{
+			{Start: 0, End: 6},
+			{Start: 6, End: 10, Link: true},
+			{Start: 11, End: 17, Hidden: true, Link: true},
+		},
+	}, 3)
+	// Tail layout: 3 per-span flag bytes, float32 indent (8), uint32 surface (3).
+	if len(w.buf) < 3+4+4 {
+		t.Fatalf("buffer too short: %d", len(w.buf))
+	}
+	tail := w.buf[len(w.buf)-(3+4+4):]
+	if tail[0] != 0 || tail[1] != 1<<1 || tail[2] != 1<<0|1<<1 {
+		t.Fatalf("span flags = [%08b %08b %08b], want [0, 0b10, 0b11]", tail[0], tail[1], tail[2])
+	}
+	r := reader{tail[3:]}
+	if indent := r.points(); indent != 8 {
+		t.Fatalf("indent after span flags = %v, want 8", indent)
+	}
+	if surf := r.u32(); surf != 3 {
+		t.Fatalf("surface after indent = %d, want 3", surf)
+	}
+}

@@ -700,7 +700,7 @@ func (a *App) hoverAt(selector string, local *driver.Point) {
 	btn := a.heldMouseButton()
 	for _, h := range next {
 		ev := a.pressEvent(h, at)
-		ev.Kind, ev.Count, ev.Button = driver.EventMouseMove, 0, btn
+		ev.Kind, ev.Count, ev.Button, ev.Pointer = driver.EventMouseMove, 0, btn, driver.PointerUnknown
 		a.send(h, ev)
 	}
 	a.done()
@@ -756,7 +756,7 @@ func (a *App) modifierMove() {
 			continue
 		}
 		ev := a.pressEvent(h, a.mouse)
-		ev.Kind, ev.Count, ev.Button, ev.Modifiers = driver.EventMouseMove, 0, btn, mods
+		ev.Kind, ev.Count, ev.Button, ev.Modifiers, ev.Pointer = driver.EventMouseMove, 0, btn, mods, driver.PointerUnknown
 		a.send(h, ev)
 	}
 }
@@ -1304,7 +1304,7 @@ func (a *App) setHovered(next []*View, at driver.Point) {
 		if !containsView(next, h) && a.views[h.ID] == h {
 			h.Hovered = false
 			ev := a.pressEvent(h, a.mouse)
-			ev.Kind, ev.Count = driver.EventMouseLeave, 0
+			ev.Kind, ev.Count, ev.Pointer = driver.EventMouseLeave, 0, driver.PointerUnknown
 			a.send(h, ev)
 		}
 	}
@@ -1312,7 +1312,7 @@ func (a *App) setHovered(next []*View, at driver.Point) {
 		if !containsView(a.hovered, h) {
 			h.Hovered = true
 			ev := a.pressEvent(h, at)
-			ev.Kind, ev.Count = driver.EventMouseEnter, 0
+			ev.Kind, ev.Count, ev.Pointer = driver.EventMouseEnter, 0, driver.PointerUnknown
 			a.send(h, ev)
 		}
 	}

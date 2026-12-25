@@ -1284,7 +1284,11 @@ func readEvent(r *reader, ids *eventIDs) (uint32, driver.Event, string, uint64) 
 	}
 	switch ev.Kind {
 	case driver.EventPress, driver.EventPressDown, driver.EventPressUp, driver.EventLongPress:
-		ev.Pointer = driver.PointerTouch
+		// Touch presses carry Count >= 1 and Index >= 0; keyboard activation
+		// (Index == -1) and accessibility clicks (Count == 0) leave Pointer unset.
+		if ev.Count > 0 && ev.Index >= 0 {
+			ev.Pointer = driver.PointerTouch
+		}
 	}
 	if ev.Kind == driver.EventScreenInsets {
 		// A screen's insets come in the point (top, right) and size (bottom, left) slots.

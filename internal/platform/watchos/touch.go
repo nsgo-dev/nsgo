@@ -84,7 +84,7 @@ func (s *surface) touchDown(at driver.Point, t float64) {
 	}
 	if v := hit(root, at, pressable); v != nil {
 		g.pressed = v
-		g.pressAt = driver.Event{Count: 1, Page: at, Point: s.local(v, at), Index: -1}
+		g.pressAt = driver.Event{Count: 1, Page: at, Point: s.local(v, at), Index: -1, Pointer: driver.PointerTouch}
 		g.pressAt.Index = v.indexAt(g.pressAt.Point)
 		v.pressEvent(driver.EventPressDown, g.pressAt)
 		s.waitLongPress(v)
@@ -107,7 +107,7 @@ func (s *surface) touchMove(at driver.Point, t float64) {
 		if s.blockView != nil && s.blockView != p {
 			if g.panning {
 				d := driver.Point{X: at.X - g.start.X, Y: at.Y - g.start.Y}
-				p.report(driver.Event{Kind: driver.EventPan, Phase: driver.GestureCancelled, Point: d, Position: s.local(p, at), PagePosition: at, ScreenPosition: at})
+				p.report(driver.Event{Kind: driver.EventPan, Phase: driver.GestureCancelled, Point: d, Position: s.local(p, at), PagePosition: at, ScreenPosition: at, Pointer: driver.PointerTouch})
 			}
 			g.pan, g.panning = nil, false
 		}
@@ -119,7 +119,7 @@ func (s *surface) touchMove(at driver.Point, t float64) {
 				g.panning = true
 				s.cancelPress()
 				s.lockScrolls(p)
-				p.report(driver.Event{Kind: driver.EventPan, Phase: driver.GestureBegan, Point: d, Position: s.local(p, at), PagePosition: at, ScreenPosition: at})
+				p.report(driver.Event{Kind: driver.EventPan, Phase: driver.GestureBegan, Point: d, Position: s.local(p, at), PagePosition: at, ScreenPosition: at, Pointer: driver.PointerTouch})
 			case -1:
 				g.pan = nil
 			}
@@ -130,7 +130,7 @@ func (s *surface) touchMove(at driver.Point, t float64) {
 				// Smoothed, so one uneven sample does not throw a flick.
 				g.velocity = driver.Point{X: inst.X*0.7 + g.velocity.X*0.3, Y: inst.Y*0.7 + g.velocity.Y*0.3}
 			}
-			p.report(driver.Event{Kind: driver.EventPan, Phase: driver.GestureChanged, Point: d, Position: s.local(p, at), PagePosition: at, ScreenPosition: at, Velocity: g.velocity})
+			p.report(driver.Event{Kind: driver.EventPan, Phase: driver.GestureChanged, Point: d, Position: s.local(p, at), PagePosition: at, ScreenPosition: at, Velocity: g.velocity, Pointer: driver.PointerTouch})
 		}
 	}
 	g.last, g.lastTime = at, t
@@ -153,7 +153,7 @@ func (s *surface) touchUp(at driver.Point, t float64, cancelled bool) {
 			velocity = driver.Point{}
 		}
 		d := driver.Point{X: at.X - g.start.X, Y: at.Y - g.start.Y}
-		p.report(driver.Event{Kind: driver.EventPan, Phase: phase, Point: d, Position: s.local(p, at), PagePosition: at, ScreenPosition: at, Velocity: velocity})
+		p.report(driver.Event{Kind: driver.EventPan, Phase: phase, Point: d, Position: s.local(p, at), PagePosition: at, ScreenPosition: at, Velocity: velocity, Pointer: driver.PointerTouch})
 	}
 	s.unlockScrolls()
 	s.dispatchTouch(s.fingers.up(at, t, cancelled, s.touchHit, s.touchParent, s.touchLocal))

@@ -1636,19 +1636,35 @@ func TestTextPressUsesDrawnGlyphs(t *testing.T) {
 		name string
 		x    driver.Points
 		want int
+		hits bool
 	}{
-		{"left of leading link", 5, -1},
-		{"inside leading link", 30, 0},
-		{"inside plain text", 70, 5},
-		{"inside trailing link", 120, 9},
-		{"right of trailing link", 160, -1},
+		{"left of leading link", 5, -1, false},
+		{"inside leading link", 30, 0, true},
+		{"inside plain text", 70, 5, false},
+		{"inside trailing link", 120, 9, true},
+		{"right of trailing link", 160, -1, false},
 	} {
 		at := driver.Point{X: tc.x, Y: 10}
-		if got := pressIndex(at); got != tc.want {
-			t.Errorf("press %s at x=%v: Index = %d, want %d", tc.name, tc.x, got, tc.want)
+		l := text.text.(*textLayout)
+		if got := l.glyphAt(at.X-text.content.Origin.X, at.Y-text.content.Origin.Y); got != tc.want {
+			t.Errorf("glyphAt %s at x=%v = %d, want %d", tc.name, tc.x, got, tc.want)
 		}
-		if got := longPressIndex(at); got != tc.want {
-			t.Errorf("long press %s at x=%v: Index = %d, want %d", tc.name, tc.x, got, tc.want)
+		if tc.hits {
+			if got := pressIndex(at); got != tc.want {
+				t.Errorf("press %s at x=%v: Index = %d, want %d", tc.name, tc.x, got, tc.want)
+			}
+			if got := longPressIndex(at); got != tc.want {
+				t.Errorf("long press %s at x=%v: Index = %d, want %d", tc.name, tc.x, got, tc.want)
+			}
+		} else {
+			events = nil
+			w.press(at)
+			if len(events) != 0 {
+				t.Errorf("press %s at x=%v outside link spans dispatched %+v, want pass-through", tc.name, tc.x, events)
+			}
+			if got := w.hitEvent(at, driver.EventLongPress); got != nil {
+				t.Errorf("hitEvent(EventLongPress) %s at x=%v = %v, want nil", tc.name, tc.x, got)
+			}
 		}
 	}
 	if driver.PressesAt(spans, -1) {
