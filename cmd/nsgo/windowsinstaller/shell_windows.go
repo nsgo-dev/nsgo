@@ -2,6 +2,7 @@ package windowsinstaller
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -187,8 +188,21 @@ func imageInDirectory(handle uintptr, dir string) bool {
 		return false
 	}
 	relative, err := filepath.Rel(dir, syscall.UTF16ToString(data[:size]))
-	// The temporary uninstaller must leave its waiting original alive.
-	return err == nil && filepath.IsLocal(relative) && !strings.EqualFold(relative, "Uninstall.exe")
+	// The temporary uninstaller must leave its waiting original alive, and so must an installer that runs before the original has exited.
+	return err == nil && filepath.IsLocal(relative) && !strings.EqualFold(relative, "Uninstall.exe") && !strings.HasPrefix(relative, retiredUninstaller)
+}
+
+// retiredUninstaller starts the name of an installed uninstaller that finished and waits for its deletion.
+const retiredUninstaller = "Uninstall.exe.nsgo-old-"
+
+// retireUninstaller renames the uninstaller in dir to a name no installation uses and returns its new path. The caller holds the installation lock: the batch that deletes the file outlives the lock, and by the old name it would delete the uninstaller of an installation that follows at once. Windows lets a running image be renamed, though not deleted. One that cannot be renamed keeps its name, so it is still deleted.
+func retireUninstaller(dir string) string {
+	installed := filepath.Join(dir, "Uninstall.exe")
+	retired := filepath.Join(dir, retiredUninstaller+rand.Text())
+	if err := waitWhileBusy(time.Now().Add(busyTimeout), func() error { return os.Rename(installed, retired) }); err != nil {
+		return installed
+	}
+	return retired
 }
 
 // temporaryUninstaller keeps Windows' image lock off the installed files. The original waits for the child's result; a bounded batch then removes the two locked images.

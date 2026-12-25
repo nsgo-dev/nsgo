@@ -87,7 +87,7 @@ func Run(m Manifest) int {
 			defer func() {
 				installed := ""
 				if removeInstalled {
-					installed = filepath.Join(dir, "Uninstall.exe")
+					installed = retireUninstaller(dir)
 				}
 				removeTemporaryUninstaller(self, installed, m.ID)
 			}()
