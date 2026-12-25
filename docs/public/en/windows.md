@@ -183,15 +183,18 @@ None of these work on most Wayland compositors, phones or the web.
 
 Package `screencapture` streams BGRA frames from displays or windows across macOS 14+, Windows, Linux and the web, and records H.264 or HEVC `.mov`/`.mp4` files (`screencapture.Record`) on macOS 14+. Other targets (iOS, tvOS, watchOS, Android, terminal, mini programs, mini games and HarmonyOS) report `screencapture.Supported(cx) == false` and answer `screencapture.ErrUnsupported`.
 
-Use `screencapture.PickFrames` for portable capture across macOS 14+ (`SCContentSharingPicker`), Windows (`GraphicsCapturePicker`), Linux (`org.freedesktop.portal.ScreenCast` + PipeWire/GStreamer, using `cx.Env().PortalParent()` automatically) and the web (`navigator.mediaDevices.getDisplayMedia`):
+Use `screencapture.PickFrames` for portable video capture—or `screencapture.PickStream` with `PickOptions.Audio: true` (checked via `screencapture.AudioSupported(cx)`) to stream interleaved float32 PCM `screencapture.AudioFrame` chunks alongside BGRA frames—across macOS 14+ (`SCContentSharingPicker`), Windows (`GraphicsCapturePicker` + WASAPI loopback), Linux (`org.freedesktop.portal.ScreenCast` + PipeWire/GStreamer, using `cx.Env().PortalParent()` automatically, with portal v4+ `Persist`, `RestoreToken`, `OnRestoreToken`, and aspect-preserving `MaxWidth`/`MaxHeight` bounds) and the web (`navigator.mediaDevices.getDisplayMedia`):
 
 ```go
-stop := screencapture.PickFrames(cx, screencapture.PickOptions{
+stop := screencapture.PickStream(cx, screencapture.PickOptions{
 	Sources: screencapture.SourceAny,
 	FPS:     30,
 	Cursor:  true,
+	Audio:   true,
 }, func(f screencapture.Frame) {
 	// Runs on a capture goroutine; hop with cx.Post before touching signals.
+}, func(a screencapture.AudioFrame) {
+	// Interleaved float32 PCM audio chunks when the source provides audio.
 }, func(err error) {
 	if errors.Is(err, screencapture.ErrCancelled) {
 		// User dismissed the system picker.
@@ -215,4 +218,4 @@ stop := screencapture.Record(cx, "demo.mp4", screencapture.Options{
 })
 ```
 
-In headless tests, configure `app.SetScreenDisplays`, `app.SetScreenWindows`, `app.SetScreenCaptureDenied`, `app.SetScreenCapturePickError`, `app.EmitScreenFrame` and `app.InterruptScreenCapture`, and inspect `app.ScreenCaptureOptions()`, `app.ScreenCapturePickOptions()` and `app.ScreenRecordings()`.
+In headless tests, configure `app.SetScreenDisplays`, `app.SetScreenWindows`, `app.SetScreenCaptureAudioSupported`, `app.SetScreenCaptureDenied`, `app.SetScreenCapturePickError`, `app.EmitScreenFrame`, `app.EmitScreenAudio` and `app.InterruptScreenCapture`, and inspect `app.ScreenCaptureOptions()`, `app.ScreenCapturePickOptions()` and `app.ScreenRecordings()`.

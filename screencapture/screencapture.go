@@ -1,19 +1,26 @@
 // Package screencapture lists displays and other apps' windows and captures
 // them as BGRA video frames or H.264/HEVC recordings, or opens the system
-// capture picker (PickFrames) on platforms that prompt the user interactively.
+// capture picker (PickFrames and PickStream) on platforms that prompt the user
+// interactively.
 //
 // Platform support:
-//   - macOS 14+: Displays, Windows, Frames, PickFrames (SCContentSharingPicker)
+//   - macOS 14+: Displays, Windows, Frames, PickFrames, PickStream (with
+//     ScreenCaptureKit float32 PCM system/app audio) via SCContentSharingPicker,
 //     and Record (H.264/HEVC .mov/.mp4 via AVAssetWriter). Enumerated calls
 //     check Screen Recording permission (core.PermissionScreenRecording) and
 //     answer ErrDenied without it.
 //   - Windows: Displays (matching core.Env.Displays IDs), Windows (top-level
-//     HWNDs), Frames and PickFrames (GraphicsCapturePicker) via
+//     HWNDs), Frames, PickFrames and PickStream (with WASAPI process-loopback or
+//     default-endpoint system audio on amd64/arm64) via
 //     Windows.Graphics.Capture.
-//   - Linux: PickFrames via the XDG org.freedesktop.portal.ScreenCast portal
-//     and PipeWire/GStreamer (using core.Env.PortalParent when available).
-//   - Web: PickFrames via navigator.mediaDevices.getDisplayMedia and
-//     MediaStreamTrackProcessor (with offscreen canvas fallback).
+//   - Linux: PickFrames and PickStream via the XDG
+//     org.freedesktop.portal.ScreenCast portal (including v4+ session
+//     persistence, restore tokens, and aspect-preserving MaxWidth/MaxHeight
+//     bounds), GStreamer video, and native PipeWire system audio.
+//   - Web: PickFrames and PickStream via
+//     navigator.mediaDevices.getDisplayMedia (video and optional source audio
+//     via MediaStreamTrackProcessor, with offscreen canvas and AudioContext
+//     fallbacks).
 //
 // Other targets (iOS, tvOS, watchOS, Android, terminal, mini programs, mini
 // games and HarmonyOS) report Supported == false and ErrUnsupported. Headless

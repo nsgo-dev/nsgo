@@ -690,7 +690,7 @@ features:
     docs:
       - ARCHITECTURE.md
       - docs/architecture/support-tiers.md
-    notes: Display/window enumeration, BGRA frame streaming (`Frames`), interactive system-picker capture (`PickFrames`) on macOS 14+, Windows (`Windows.Graphics.Capture`), Linux (`org.freedesktop.portal.ScreenCast` + PipeWire/GStreamer) and Web (`getDisplayMedia`), plus H.264/HEVC recording (`Record`) on macOS 14+.
+    notes: Display/window enumeration, BGRA frame streaming (`Frames`), interactive system-picker video and float32 PCM audio capture (`PickFrames`, `PickStream`, `AudioSupported`) on macOS 14+ (`SCContentSharingPicker`), Windows (`Windows.Graphics.Capture` + WASAPI loopback), Linux (`org.freedesktop.portal.ScreenCast` v4+ persistence/restore tokens + PipeWire/GStreamer) and Web (`getDisplayMedia`), plus H.264/HEVC recording (`Record`) on macOS 14+.
 
   camera_streaming:
     tier: experimental
