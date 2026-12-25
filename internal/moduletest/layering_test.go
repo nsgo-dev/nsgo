@@ -203,7 +203,7 @@ var layers = []struct {
 	{"apple", []string{"internal/platform/apple", "internal/platform/objcblock"}},
 	// The headless GPU link imports the host's backend for its init alone, which sets driver.GPUHeadlessHost and starts nothing.
 	{"gpu/headless", []string{"internal/platform/android", "internal/platform/apple", "internal/platform/linux", "internal/platform/windows"}},
-	{"gpu", []string{"core", "internal/driver", "internal/logging", "internal/shader", "internal/shader/wgsl", "internal/shaderir/"}},
+	{"gpu", []string{"core", "internal/colorspace", "internal/driver", "internal/logging", "internal/shader", "internal/shader/wgsl", "internal/shaderir/"}},
 	{"desktop/locales", []string{"core", "i18n"}},
 	{"desktop", []string{"core"}},
 	{"updater/locales", []string{"core", "i18n"}},
