@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -410,5 +411,55 @@ func TestUninstallerCleanupWaitsForBusyFiles(t *testing.T) {
 		if _, err := os.Stat(test.file); !os.IsNotExist(err) {
 			t.Errorf("%s is left: %v", filepath.Base(test.file), err)
 		}
+	}
+}
+
+// TestUninstallerCleanupRetiresRunningImage renames an uninstaller that still runs, as the original does while it waits for its temporary copy. An installer that starts meanwhile must not take it for the app and end it.
+func TestUninstallerCleanupRetiresRunningImage(t *testing.T) {
+	const child = "NSGO_TEST_RUNNING_UNINSTALLER"
+	if os.Getenv(child) != "" {
+		io.Copy(io.Discard, os.Stdin) // until the test closes it
+		return
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	image, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir()) // Windows reports the image's long path, and TEMP may be a short one.
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed := filepath.Join(dir, "Uninstall.exe")
+	if err := os.WriteFile(installed, image, 0700); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.CommandContext(t.Context(), installed, "-test.run=^"+t.Name()+"$")
+	command.Env = append(os.Environ(), child+"=1")
+	stdin, err := command.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		stdin.Close()
+		if err := command.Wait(); err != nil {
+			t.Errorf("the renamed uninstaller: %v", err)
+		}
+	}()
+	retired := retireUninstaller(dir)
+	if _, err := os.Stat(installed); !os.IsNotExist(err) {
+		t.Errorf("the uninstaller kept its name: %v", err)
+	}
+	if _, err := os.Stat(retired); err != nil || retired == installed {
+		t.Errorf("the uninstaller was not renamed: %q, %v", retired, err)
+	}
+	if processes, err := installedProcesses(dir); err != nil || len(processes) != 0 {
+		t.Errorf("the renamed uninstaller counts as the app: %v, %v", processes, err)
 	}
 }

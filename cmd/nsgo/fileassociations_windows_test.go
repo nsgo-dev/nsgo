@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -387,11 +389,11 @@ func TestWindowsInstallerPathOwnershipNative(t *testing.T) {
 	uninstall := func(folder string) {
 		t.Helper()
 		run("uninstall", exec.CommandContext(t.Context(), filepath.Join(folder, "Uninstall.exe"), "/S"))
-		// A batch deletes Uninstall.exe and then the emptied folder once the uninstaller exits. Wait for it: a later installation into the folder must not race its deletions.
+		// A batch deletes the renamed uninstaller and then the emptied folder once the uninstaller exits.
 		for deadline := time.Now().Add(40 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 			entries, err := os.ReadDir(folder)
 			expired := time.Now().After(deadline)
-			// The batch tries the folder itself only until Uninstall.exe is gone, so an empty one may stay.
+			// The batch tries the folder itself only until the uninstaller is gone, so an empty one may stay.
 			if errors.Is(err, os.ErrNotExist) || expired && err == nil && len(entries) == 0 {
 				return
 			}
@@ -500,4 +502,100 @@ func TestWindowsInstallerUninstallBusyFileNative(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(installed, p.Name+".exe")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the uninstall kept the app: %v", err)
 	}
+}
+
+// TestWindowsInstallerReinstallNative installs into the folder a silent uninstall just left, as scripts and package managers do, while the batch that deletes the uninstaller's two images still runs. The new installation keeps its Uninstall.exe, and uninstalling it in turn leaves nothing.
+func TestWindowsInstallerReinstallNative(t *testing.T) {
+	if os.Getenv("NSGO_FILE_ASSOCIATIONS") == "" {
+		t.Skip("set NSGO_FILE_ASSOCIATIONS=1 to test Windows install and uninstall")
+	}
+	t.Parallel()
+	dir, pkg, temp, installed := t.TempDir(), t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "reinstalled app")
+	p := &project{Dir: dir, Name: "Reinstalled App", ID: fmt.Sprintf("dev.nsgo.reinstall.%d", time.Now().UnixNano()), Version: "1.0.0", Release: true}
+	t.Cleanup(func() {
+		exec.Command("reg", "delete", `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\`+p.ID, "/f").Run()
+	})
+	writeFiles(t, dir, map[string]string{
+		"go.mod":  "module reinstalltest\n\ngo 1.27.5\n",
+		"main.go": "package main\n\nfunc main() {}\n",
+	})
+	if err := goBuild(t.Context(), p, filepath.Join(pkg, p.Name+".exe"), []string{"CGO_ENABLED=0"}); err != nil {
+		t.Fatal(err)
+	}
+	setup, err := buildWindowsInstaller(t.Context(), p, pkg, "x64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	install := func() {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), setup)
+		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `"` + setup + `" /S /D=` + installed}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("install: %v\n%s", err, out)
+		}
+	}
+	// uninstall puts a file into the folder of the uninstaller's temporary copy. The batch goes on, deleting both images again each second, until it can remove that folder, so what follows runs beside it however slow the machine is.
+	uninstall := func() (hold string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), filepath.Join(installed, "Uninstall.exe"), "/S")
+		cmd.Env = append(os.Environ(), "TMP="+temp, "TEMP="+temp)
+		var out bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &out
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(10 * time.Second); hold == "" && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			if copies, _ := filepath.Glob(filepath.Join(temp, "nsgo-uninstall-*")); len(copies) != 0 {
+				hold = filepath.Join(copies[0], "hold")
+			}
+		}
+		holdErr := os.WriteFile(hold, nil, 0600)
+		if err := cmd.Wait(); err != nil {
+			t.Fatalf("uninstall: %v\n%s", err, &out)
+		}
+		if holdErr != nil {
+			t.Fatalf("keeping the cleanup running: %v", holdErr)
+		}
+		return hold
+	}
+	finish := func(hold string) {
+		t.Helper()
+		if err := os.Remove(hold); err != nil {
+			t.Fatalf("the cleanup ended early: %v", err)
+		}
+		for deadline := time.Now().Add(40 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			if entries, err := os.ReadDir(temp); err == nil && len(entries) == 0 {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the cleanup left the uninstaller's temporary copy")
+			}
+		}
+	}
+	expect := func(when string, want ...string) {
+		t.Helper()
+		entries, err := os.ReadDir(installed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, entry := range entries {
+			names = append(names, entry.Name())
+		}
+		if !slices.Equal(names, want) {
+			t.Errorf("%s, the folder holds %q, want %q", when, names, want)
+		}
+	}
+
+	install()
+	// The user's own file keeps the folder, which the batch would otherwise remove once empty, perhaps as the installer opens it.
+	if err := os.WriteFile(filepath.Join(installed, "notes.txt"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	hold := uninstall()
+	install()
+	finish(hold)
+	expect("after reinstalling", p.Name+".exe", "Uninstall.exe", "notes.txt")
+	finish(uninstall())
+	expect("after uninstalling", "notes.txt")
 }
