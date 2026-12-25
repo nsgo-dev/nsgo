@@ -761,7 +761,9 @@ final class TestAgent {
         }, at);
     }
 
-    /** Dispatches real ACTION_SCROLL generic motion event(s) from a mouse or touchpad. */
+    /**
+     * Dispatches ACTION_SCROLL generic motion event(s) with a mouse's or a touchpad's source. Android sends a mouse's to the view under the pointer, but a touchpad's to the focused view, as SOURCE_TOUCHPAD is a position, not a place on the screen. Android 14's own touchpad driver sends neither for two fingers: they come as a mouse's touch, classified as a two-finger swipe.
+     */
     private void wheel(int id, JSONObject op) throws Exception {
         float[] p = window(op.getDouble("x"), op.getDouble("y"));
         boolean touchpad = op.optBoolean("touchpad");
@@ -802,8 +804,13 @@ final class TestAgent {
         coords[0].setAxisValue(MotionEvent.AXIS_VSCROLL, vscroll);
         MotionEvent e = MotionEvent.obtain(time, time, MotionEvent.ACTION_SCROLL, 1, props, coords,
                 meta, 0, 1f, 1f, 0, 0, source, 0);
-        activity().dispatchGenericMotionEvent(e);
-        e.recycle();
+        view.inputGate.enterScripted();
+        try {
+            activity().dispatchGenericMotionEvent(e);
+        } finally {
+            view.inputGate.leaveScripted();
+            e.recycle();
+        }
     }
 
     /** Dispatches a real two-finger pinch gesture centered at (x, y) from span0 to span1 points. */

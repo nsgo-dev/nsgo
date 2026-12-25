@@ -16,13 +16,20 @@ import (
 func wheelAndTouchpadMomentumNative(t *testing.T) {
 	var mu sync.Mutex
 	var events []core.WheelEvent
+	var box core.Ref
+	var scope *core.Scope
+	focused := make(chan struct{}, 1)
 	surface, err := testhost.Current().Open(func(cx *core.Scope) core.Node {
+		scope = cx
 		return core.View{
 			Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)},
 			Children: []core.Node{
 				core.View{
-					TestID: "wheel-box",
-					Style:  core.Style{Position: core.Absolute, Left: core.Pt(40), Top: core.Pt(60), Width: core.Pt(240), Height: core.Pt(200)},
+					TestID:    "wheel-box",
+					Style:     core.Style{Position: core.Absolute, Left: core.Pt(40), Top: core.Pt(60), Width: core.Pt(240), Height: core.Pt(200)},
+					Ref:       &box,
+					Focusable: func() bool { return true },
+					OnFocus:   func() { focused <- struct{}{} },
 					OnWheel: func(e core.WheelEvent) bool {
 						mu.Lock()
 						events = append(events, e)
@@ -38,6 +45,13 @@ func wheelAndTouchpadMomentumNative(t *testing.T) {
 	}
 	s := surface.(*testSurface)
 	s.Sync()
+	// The runtime focuses a view once it is laid out, so from here on both events find it.
+	scope.Post(box.Focus)
+	select {
+	case <-focused:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the view never took the focus")
+	}
 
 	// 1. Discrete mouse wheel notch at (140, 150) -> local (100, 90).
 	if err := s.do(map[string]any{"op": "wheel", "x": 140, "y": 150, "v": -1, "h": 0, "touchpad": false}); err != nil {
@@ -66,7 +80,7 @@ func wheelAndTouchpadMomentumNative(t *testing.T) {
 		t.Errorf("mouse wheel = %+v, want Delta.Y=-99 Touchpad=false GestureChanged", m)
 	}
 
-	// 2. Touchpad scroll sequence -> GestureBegan, GestureChanged, then GestureEnded with momentum Velocity!
+	// 2. Touchpad scroll sequence -> GestureBegan, GestureChanged, then GestureEnded with momentum Velocity! Android sends ACTION_SCROLL from SOURCE_TOUCHPAD to the focused view, wherever the pointer is.
 	if err := s.do(map[string]any{
 		"op": "wheel", "x": 140, "y": 150, "touchpad": true,
 		"steps": []map[string]any{
