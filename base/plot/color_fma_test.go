@@ -15,7 +15,7 @@ var fmaInstruction = regexp.MustCompile(`\bFN?M(ADD|SUB)[SD]\b`)
 // mixOKLabFunc keeps mixOKLab's own body in the package's test binary, beside the copies inlined into its callers.
 var mixOKLabFunc = mixOKLab
 
-// TestColorMathEmitsNoFusedMultiplyAdd builds the package's test binary with its symbols on arm64, as go test -c does and a test run does not, disassembles it and fails when the plot's color math holds a fused multiply-add. arm64's compiler fuses x*y + z unless an explicit conversion rounds the product, so a fused ramp or OKLab mix rounds differently from amd64 and a plot's colors differ between architectures (#5914).
+// TestColorMathEmitsNoFusedMultiplyAdd builds the package's test binary with its symbols on arm64, as go test -c does and a test run does not, disassembles it and fails when the plot's color math or a pose's lerp holds a fused multiply-add. arm64's compiler fuses x*y + z unless an explicit conversion rounds the product, so a fused ramp or OKLab mix rounds differently from amd64 and a plot's colors differ between architectures (#5914), as do the positions a fused lerp draws a change stopped part way at (#6021).
 func TestColorMathEmitsNoFusedMultiplyAdd(t *testing.T) {
 	if runtime.GOARCH != "arm64" {
 		t.Skip("fused multiply-adds are checked in arm64 code")
@@ -34,7 +34,7 @@ func TestColorMathEmitsNoFusedMultiplyAdd(t *testing.T) {
 	if out, err := exec.Command(goTool, "test", "-c", "-o", exe, ".").CombinedOutput(); err != nil {
 		t.Fatalf("go test -c: %v\n%s", err, out)
 	}
-	out, err := exec.Command(goTool, "tool", "objdump", "-s", `/base/plot\.(mixOKLab|toOKLab|oklab\.color|ramp|isDark|ColorScale\.shade)$`, exe).CombinedOutput()
+	out, err := exec.Command(goTool, "tool", "objdump", "-s", `/base/plot\.(mixOKLab|toOKLab|oklab\.color|ramp|isDark|ColorScale\.shade|((cell|tree|pie|sankey|dot|value|radial)Pose|radiusOf|sectorShape|arcPose|radialGridShape)\.lerp(\.func\d+)?|lerpDomain)$`, exe).CombinedOutput()
 	if err != nil {
 		t.Fatalf("go tool objdump: %v\n%s", err, out)
 	}
@@ -51,7 +51,7 @@ func TestColorMathEmitsNoFusedMultiplyAdd(t *testing.T) {
 			t.Errorf("%s: fused multiply-add %s", current, strings.TrimSpace(line))
 		}
 	}
-	for _, s := range []string{"plot.mixOKLab"} {
+	for _, s := range []string{"plot.mixOKLab", "plot.cellPose.lerp", "plot.treePose.lerp", "plot.piePose.lerp", "plot.dotPose.lerp"} {
 		if !seen[s] {
 			t.Errorf("go tool objdump found no %s in the package's test binary; found %v", s, seen)
 		}

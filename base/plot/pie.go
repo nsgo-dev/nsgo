@@ -46,7 +46,7 @@ func radiusFrom(l core.Length) radiusOf {
 func (r radiusOf) at(half float32) float32 { return max(r.points+r.share*half, 0) }
 
 func (r radiusOf) lerp(to radiusOf, t float32) radiusOf {
-	return radiusOf{r.points + (to.points-r.points)*t, r.share + (to.share-r.share)*t}
+	return radiusOf{r.points + float32((to.points-r.points)*t), r.share + float32((to.share-r.share)*t)}
 }
 
 // radii reads a mark's radii, the outer one 100% without one.
@@ -150,7 +150,7 @@ func (r pieRing) middle(s pieSlice) core.Point {
 type sectorShape struct{ inner, outer, lo, hi float32 }
 
 func (s sectorShape) lerp(to sectorShape, t float32) sectorShape {
-	at := func(a, b float32) float32 { return a + (b-a)*t }
+	at := func(a, b float32) float32 { return a + float32((b-a)*t) }
 	return sectorShape{at(s.inner, to.inner), at(s.outer, to.outer), at(s.lo, to.lo), at(s.hi, to.hi)}
 }
 
@@ -172,7 +172,7 @@ func (a arcPose) shape(size core.Size) sectorShape {
 func (a arcPose) same(o arcPose) bool { return a == o }
 
 func (a arcPose) lerp(to arcPose, t float32) arcPose {
-	at := func(x, y float32) float32 { return x + (y-x)*t }
+	at := func(x, y float32) float32 { return x + float32((y-x)*t) }
 	return arcPose{a.inner.lerp(to.inner, t), a.outer.lerp(to.outer, t), at(a.lo, to.lo), at(a.hi, to.hi)}
 }
 
@@ -213,7 +213,7 @@ func sliceFrom(from []pieSlice, row int, start float32) (float32, float32) {
 }
 
 func (p piePose) lerp(to piePose, t float32) piePose {
-	at := func(a, b float32) float32 { return a + (b-a)*t }
+	at := func(a, b float32) float32 { return a + float32((b-a)*t) }
 	out := make([]pieSlice, len(to.slices))
 	for i, s := range to.slices {
 		a, b := sliceFrom(p.slices, s.row, to.start)

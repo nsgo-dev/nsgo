@@ -281,7 +281,7 @@ func (p valuePose) lerp(to valuePose, t float32) valuePose {
 		if i := from(row); i >= 0 && len(p.rows[i]) == len(r) {
 			for j, b := range r {
 				if a := p.rows[i][j]; isFinite(a) && isFinite(b) {
-					values[j] = a + (b-a)*f
+					values[j] = a + float64((b-a)*f)
 				}
 			}
 		}

@@ -27,7 +27,8 @@ func contrastRatio(a, b core.Color) float64 {
 func compositeColor(fg, bg core.Color) core.Color {
 	a := float64(uint8(fg)) / 255
 	channel := func(shift uint) uint32 {
-		return uint32(math.Round(float64(uint8(fg>>shift))*a + float64(uint8(bg>>shift))*(1-a)))
+		f, b := float64(uint8(fg>>shift)), float64(uint8(bg>>shift))
+		return uint32(math.Round(float64(f*a) + float64(b*(1-a))))
 	}
 	return core.RGB(channel(24)<<16 | channel(16)<<8 | channel(8))
 }
@@ -51,7 +52,7 @@ func minimumContrast(fg, bg core.Color, ratio float64) core.Color {
 	mix := func(t float64) core.Color {
 		ch := func(shift uint) uint32 {
 			a, b := float64(uint8(visible>>shift)), float64(uint8(end>>shift))
-			return uint32(math.Round(a + (b-a)*t))
+			return uint32(math.Round(a + float64((b-a)*t)))
 		}
 		return core.RGB(ch(24)<<16 | ch(16)<<8 | ch(8))
 	}

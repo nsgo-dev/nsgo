@@ -266,8 +266,8 @@ func (c Curve) At(x float64) float64 {
 	}
 	x1, y1, x2, y2 := float64(c.X1), float64(c.Y1), float64(c.X2), float64(c.Y2)
 	bez := func(t, p1, p2 float64) float64 {
-		u := 1 - t
-		return 3*u*u*t*p1 + 3*u*t*t*p2 + t*t*t
+		u := 1 - float64(t)
+		return float64(3*u*u*t*p1) + float64(3*u*t*t*p2) + float64(t*t*t)
 	}
 	// Find t with bez(t) == x on the x axis by bisection, then map to y.
 	lo, hi := 0.0, 1.0

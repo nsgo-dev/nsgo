@@ -63,7 +63,7 @@ func (p radialPose) same(o radialPose) bool {
 
 func lerpDomain(a, b [2]float64, t float32) [2]float64 {
 	f := float64(t)
-	return [2]float64{a[0] + (b[0]-a[0])*f, a[1] + (b[1]-a[1])*f}
+	return [2]float64{a[0] + float64((b[0]-a[0])*f), a[1] + float64((b[1]-a[1])*f)}
 }
 
 // lerp is where the line is drawn when a change stops a move part way: each
@@ -75,7 +75,7 @@ func (p radialPose) lerp(to radialPose, t float32) radialPose {
 		spokes[i] = s
 		for _, f := range p.spokes {
 			if f.row == s.row {
-				spokes[i] = radialSpoke{s.row, f.angle + (s.angle-f.angle)*t, f.value + (s.value-f.value)*float64(t)}
+				spokes[i] = radialSpoke{s.row, f.angle + float32((s.angle-f.angle)*t), f.value + float64((s.value-f.value)*float64(t))}
 				break
 			}
 		}

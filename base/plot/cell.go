@@ -40,7 +40,7 @@ func (s cellSpot) shown() bool { return !math.IsNaN(float64(s.x)) && !math.IsNaN
 
 // scaled is the same box shrunk to t of its size about its middle.
 func (s cellSpot) scaled(t float32) cellSpot {
-	s.x, s.y = s.x+s.w*(1-t)/2, s.y+s.h*(1-t)/2
+	s.x, s.y = s.x+float32(s.w*(1-t)/2), s.y+float32(s.h*(1-t)/2)
 	s.w, s.h = s.w*t, s.h*t
 	return s
 }
@@ -60,7 +60,7 @@ func (p cellPose) spot(i int) cellSpot {
 
 func (p cellPose) lerp(to cellPose, t float32) cellPose {
 	out := make(cellPose, max(len(p), len(to)))
-	mix := func(a, b float32) float32 { return a + (b-a)*t }
+	mix := func(a, b float32) float32 { return a + float32((b-a)*t) }
 	for i := range out {
 		a, b := p.spot(i), to.spot(i)
 		switch {

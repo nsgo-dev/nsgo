@@ -1,9 +1,10 @@
-// Command fmaprobe calls the driver's color helpers and the color-space conversions from functions of its own, for TestColorHelpersEmitNoFusedMultiplyAdd to disassemble: the helpers small enough to inline, inlined here as into any app's code, and the others linked whole.
+// Command fmaprobe calls the driver's color helpers, its keyframe animations and easing curves, and the color-space conversions from functions of its own, for TestColorHelpersEmitNoFusedMultiplyAdd to disassemble: the helpers small enough to inline, inlined here as into any app's code, and the others linked whole.
 package main
 
 import (
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/colorspace"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -56,6 +57,14 @@ func probeLstar(y float64) (float64, float64) {
 	return colorspace.LstarFromY(y), colorspace.YFromLstar(y)
 }
 
+//go:noinline
+func probeKeyframe(a driver.KeyframeAnimation, t time.Duration) (driver.Keyframe, bool) {
+	return a.At(t)
+}
+
+//go:noinline
+func probeCurve(c driver.Curve, x float64) float64 { return c.At(x) }
+
 func main() {
 	f := float32(len(os.Args)) / 3
 	c := probeRGBA(0x336699, f)
@@ -69,4 +78,6 @@ func main() {
 	hct := probeHCT(rgb)
 	fmt.Println(probeLinearize(v), probeDelinearize(v), probeLuminance(rgb), probeLabRGB(lab), probeLChLab(lch), probeLChRGB(lch), probeHCTRGB(hct))
 	fmt.Println(probeLstar(v * 100))
+	fmt.Println(probeKeyframe(driver.KeyframeAnimation{Keyframes: driver.KeyframesBounce}, time.Duration(v*float64(time.Second))))
+	fmt.Println(probeCurve(driver.EaseInOut, v))
 }

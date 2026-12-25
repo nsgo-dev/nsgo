@@ -121,7 +121,7 @@ func (p dotPose) lerp(to dotPose, t float32) dotPose {
 		}
 		switch {
 		case a.shown() && b.shown():
-			out[i] = dotSpot{a.x + (b.x-a.x)*f, a.value + (b.value-a.value)*f, a.r + (b.r-a.r)*t}
+			out[i] = dotSpot{a.x + float64((b.x-a.x)*f), a.value + float64((b.value-a.value)*f), a.r + float32((b.r-a.r)*t)}
 		case b.shown():
 			b.r *= t
 			out[i] = b

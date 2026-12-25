@@ -691,7 +691,7 @@ func (a KeyframeAnimation) At(t time.Duration) (Keyframe, bool) {
 		if b.Offset > a.Offset {
 			f = float32(a.Easing.At(float64((x - a.Offset) / (b.Offset - a.Offset))))
 		}
-		lerp := func(p, q float32) float32 { return p + (q-p)*f }
+		lerp := func(p, q float32) float32 { return p + float32((q-p)*f) }
 		return Keyframe{Offset: x, Opacity: lerp(a.Opacity, b.Opacity), Scale: lerp(a.Scale, b.Scale),
 			Rotate: lerp(a.Rotate, b.Rotate), TranslateX: lerp(a.TranslateX, b.TranslateX),
 			TranslateY: lerp(a.TranslateY, b.TranslateY)}, true

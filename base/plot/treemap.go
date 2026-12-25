@@ -160,8 +160,9 @@ func (s treeSpot) layer() treeLayer {
 
 // scaled is the same node shrunk to t of its size about its middle.
 func (s treeSpot) scaled(t float32) treeSpot {
-	cx, cy := (s.rect[0]+s.rect[2])/2, (s.rect[1]+s.rect[3])/2
-	s.rect = [4]float32{cx + (s.rect[0]-cx)*t, cy + (s.rect[1]-cy)*t, cx + (s.rect[2]-cx)*t, cy + (s.rect[3]-cy)*t}
+	at := func(c, v float32) float32 { return c + float32((v-c)*t) }
+	cx, cy := float32((s.rect[0]+s.rect[2])/2), float32((s.rect[1]+s.rect[3])/2)
+	s.rect = [4]float32{at(cx, s.rect[0]), at(cy, s.rect[1]), at(cx, s.rect[2]), at(cy, s.rect[3])}
 	return s
 }
 
@@ -192,7 +193,7 @@ func (p treePose) byID() map[string]treeSpot {
 // lerp is the pose drawn t of the way from this one to to, its nodes known
 // by their ids: new ones growing, gone ones shrinking.
 func (p treePose) lerp(to treePose, t float32) treePose {
-	mix := func(a, b float32) float32 { return a + (b-a)*t }
+	mix := func(a, b float32) float32 { return a + float32((b-a)*t) }
 	byID, toByID := p.byID(), to.byID()
 	out := make(treePose, 0, len(to))
 	for _, b := range to {

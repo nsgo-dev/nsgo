@@ -1758,7 +1758,7 @@ var grays = map[driver.Color]uintptr{}
 
 // gray returns the CGColor of level (0 black, 1 white) at alpha.
 func gray(level, alpha float64) uintptr {
-	l, a := uint32(level*255+0.5), uint32(alpha*255+0.5)
+	l, a := uint32(float64(level*255)+0.5), uint32(float64(alpha*255)+0.5)
 	c := driver.Color(l<<24 | l<<16 | l<<8 | a)
 	if ref, ok := grays[c]; ok {
 		return ref

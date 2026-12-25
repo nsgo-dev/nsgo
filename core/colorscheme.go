@@ -36,7 +36,7 @@ func (s OKLCHScheme) Map(c Color) Color {
 	return mapRGB(c, func(rgb colorspace.RGB) colorspace.RGB {
 		lch := rgb.OKLab().LCh()
 		if lo, hi := s.Lightness[0], s.Lightness[1]; lo != 0 || hi != 0 {
-			lch.L = float64(lo) + lch.L*float64(hi-lo)
+			lch.L = float64(lo) + float64(lch.L*float64(hi-lo))
 		}
 		lch.H += float64(s.Hue)
 		lch.C *= max(1+float64(s.Chroma), 0)
@@ -65,7 +65,7 @@ func (s HCTScheme) Map(c Color) Color {
 	return mapRGB(c, func(rgb colorspace.RGB) colorspace.RGB {
 		hct := rgb.HCT()
 		if lo, hi := s.Tone[0], s.Tone[1]; lo != 0 || hi != 0 {
-			hct.T = float64(lo) + hct.T/100*float64(hi-lo)
+			hct.T = float64(lo) + float64(hct.T/100*float64(hi-lo))
 		}
 		hct.H += float64(s.Hue)
 		hct.C *= max(1+float64(s.Chroma), 0)
@@ -158,13 +158,13 @@ func (s *AnchorScheme) Map(c Color) Color {
 		var out [3]float64
 		for k, term := range poly {
 			for d := range out {
-				out[d] += s.affine[k][d] * term
+				out[d] += float64(s.affine[k][d] * term)
 			}
 		}
 		for i, q := range s.from {
 			phi := labDistance(p, q)
 			for d := range out {
-				out[d] += s.weights[i][d] * phi
+				out[d] += float64(s.weights[i][d] * phi)
 			}
 		}
 		return colorspace.Lab{L: out[0], A: out[1], B: out[2]}.LCh().RGB()
@@ -173,7 +173,7 @@ func (s *AnchorScheme) Map(c Color) Color {
 
 func labDistance(p, q colorspace.Lab) float64 {
 	dl, da, db := p.L-q.L, p.A-q.A, p.B-q.B
-	return math.Sqrt(dl*dl + da*da + db*db)
+	return math.Sqrt(float64(dl*dl) + float64(da*da) + float64(db*db))
 }
 
 // solveLinear solves the size equations of a, each row holding its
@@ -197,7 +197,7 @@ func solveLinear(a [][]float64, size int) ([][3]float64, bool) {
 			}
 			f := a[r][col] / a[col][col]
 			for k := col; k < size+3; k++ {
-				a[r][k] -= f * a[col][k]
+				a[r][k] -= float64(f * a[col][k])
 			}
 		}
 	}

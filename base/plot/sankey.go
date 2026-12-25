@@ -264,7 +264,7 @@ func (p sankeyPose) nodeFrom(i int, to rect) rect {
 	if i < len(p.nodes) {
 		return p.nodes[i].rect
 	}
-	return rect{to[0], to[1] + to[3]/2, to[2], 0}
+	return rect{to[0], to[1] + float32(to[3]/2), to[2], 0}
 }
 
 // ribbonFrom is where a ribbon moves from: where it is here, or for a link
@@ -277,7 +277,7 @@ func (p sankeyPose) ribbonFrom(key linkKey, to sankeyRibbon, least float32) sank
 }
 
 func (p sankeyPose) lerp(to sankeyPose, t float32) sankeyPose {
-	at := func(a, b float32) float32 { return a + (b-a)*t }
+	at := func(a, b float32) float32 { return a + float32((b-a)*t) }
 	out := sankeyPose{nodes: make([]sankeyNodePose, len(to.nodes)), ribbons: make([]keyedRibbon, len(to.ribbons)), least: to.least}
 	for i, n := range to.nodes {
 		a, b := p.nodeFrom(i, n.rect), n.rect

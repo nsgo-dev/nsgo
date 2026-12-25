@@ -413,14 +413,14 @@ func hsbToRGB(t [3]float64) [3]float64 {
 	h, s, v := t[0], t[1]/100, t[2]/100
 	f := func(n float64) float64 {
 		k := remEuclid(n+h/60, 6)
-		return v - v*s*min(max(min(k, 4-k), 0), 1)
+		return v - float64(v*s*min(max(min(k, 4-k), 0), 1))
 	}
 	return [3]float64{f(5), f(3), f(1)}
 }
 
 func rgbToHSL(rgb [3]float64) [3]float64 {
 	high, low := max(rgb[0], rgb[1], rgb[2]), min(rgb[0], rgb[1], rgb[2])
-	d, l := high-low, (high+low)/2
+	d, l := high-low, float64((high+low)/2)
 	s := 0.0
 	if d > 0 {
 		s = d / (1 - math.Abs(2*l-1))
@@ -433,7 +433,7 @@ func hslToRGB(t [3]float64) [3]float64 {
 	a := s * min(l, 1-l)
 	f := func(n float64) float64 {
 		k := remEuclid(n+h/30, 12)
-		return l - a*min(max(min(k-3, 9-k), -1), 1)
+		return l - float64(a*min(max(min(k-3, 9-k), -1), 1))
 	}
 	return [3]float64{f(0), f(8), f(4)}
 }
