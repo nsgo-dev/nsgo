@@ -1127,11 +1127,21 @@ func (t *target) takeFrames() {
 	// is suppressed under the manual clock until stepped. Step one pending
 	// frame so the view leaves Opacity <= 0 and accepts pointer input on real
 	// targets before the next step.
-	if !t.a.manualFrames && t.a.hasEnteringTransition() && t.stepFrame() {
-		t.syncSurface()
-		t.drain()
-		t.a.stepAllLayoutMotions()
-		t.settle()
+	// The clock moves first, as far as the app's preferred frame rate asks: a
+	// frame at the time of the last one is not due, so the view would stay as
+	// it is.
+	if !t.a.manualFrames && t.a.hasEnteringTransition() {
+		frame := t.a.frameInterval()
+		if rate := t.preferredFrameRate().Preferred; rate > 0 {
+			frame = max(frame, time.Duration(float64(time.Second)/float64(rate)))
+		}
+		t.a.Clock.Advance(frame)
+		if t.stepFrame() {
+			t.syncSurface()
+			t.drain()
+			t.a.stepAllLayoutMotions()
+			t.settle()
+		}
 	}
 	t.mu.Lock()
 	ending := t.transitionsEnding

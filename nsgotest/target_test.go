@@ -1331,10 +1331,15 @@ func TestTargetTakeFramesStepsZeroOpacityStartingTransition(t *testing.T) {
 	})
 	tg.drain()
 
+	// At the rate the app asks for, a frame less than a thirtieth of a second after the last one is not due.
+	tg.observeFrameRate(0, core.FrameRateRange{Preferred: 30})
 	steps := 0
 	tg.transitionsEnding = func() bool { return false }
 	tg.stepFrames = func() bool {
 		steps++
+		if gap := clk.Now().Sub(t0); gap < time.Second/30 {
+			t.Fatalf("the frame comes %v after the last one, want at least %v", gap, time.Second/30)
+		}
 		tg.observe(0, &driver.MountBatch{
 			Items: []driver.MountItem{
 				{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: shown},
