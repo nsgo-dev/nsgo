@@ -94,8 +94,12 @@ type Sheet struct {
 	AccessibilityDescription     string
 	AccessibilityDescriptionFunc func() string
 	// Role is what screen readers announce it as, RoleDialog when 0 or RoleAlertDialog for one asking for an answer, as Dialog's.
-	Role   core.Role
+	Role core.Role
+	// Busy says the sheet is still loading, as Dialog's.
+	Busy   func() bool
 	TestID string
+	// TestIDFunc replaces TestID and follows the signals it reads.
+	TestIDFunc func() string
 }
 
 // Render implements core.Node.
@@ -127,7 +131,7 @@ func (s Sheet) Render(cx *core.Scope) core.Node {
 		Cancel:        func() { cancel(ReasonCancel, s.NoCloseOnEscape) },
 		Confirm:       st.confirm(s.OnConfirm),
 		Role:          role, Label: s.Label, LabelFunc: s.LabelFunc, AccessibilityDescription: s.AccessibilityDescription,
-		AccessibilityDescriptionFunc: s.AccessibilityDescriptionFunc, TestID: s.TestID, Content: s.Children,
+		AccessibilityDescriptionFunc: s.AccessibilityDescriptionFunc, Busy: s.Busy, TestID: s.TestID, TestIDFunc: s.TestIDFunc, Content: s.Children,
 		Layer: parts.Of(s.Class, s.Style, s.StyleFunc)}
 	if s.Grabber {
 		l.Grabber = &sheet.Grabber{Part: parts.Of(s.GrabberClass, s.GrabberStyle, s.GrabberStyleFunc), Content: s.GrabberContent,

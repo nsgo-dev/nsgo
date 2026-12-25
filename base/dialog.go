@@ -72,7 +72,11 @@ type Dialog struct {
 	Role                         core.Role
 	AccessibilityDescription     string
 	AccessibilityDescriptionFunc func() string
-	TestID                       string
+	// Busy says the dialog is still loading, as while a request it confirmed runs.
+	Busy   func() bool
+	TestID string
+	// TestIDFunc replaces TestID and follows the signals it reads.
+	TestIDFunc func() string
 }
 
 // Render implements core.Node.

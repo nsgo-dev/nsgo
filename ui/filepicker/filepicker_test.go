@@ -441,3 +441,18 @@ func TestBreadcrumbRevealIgnoresHiddenEntry(t *testing.T) {
 		t.Fatalf("Choose returned %q, want /work", chosen)
 	}
 }
+
+// TestDialogBusyAndTestIDFunc checks that the picker passes Busy and TestIDFunc to its dialog.
+func TestDialogBusyAndTestIDFunc(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s := NewState(cx, List, false, 0)
+		s.Load = func(_ string, done func(Folder, error)) { done(Folder{Path: "/work"}, nil) }
+		s.Open("")
+		return Dialog{State: s, Open: func() bool { return true }, OnOpen: func(bool) {}, Labels: Labels{Title: "Choose a folder"},
+			Busy: func() bool { return true }, TestIDFunc: func() string { return "picker" }}
+	}, nsgotest.Size(1000, 800))
+	app.Settle()
+	if got := app.Find("id:picker"); !got.Props.Busy || got.Props.Role != core.RoleDialog {
+		t.Fatalf("busy %v, role %v", got.Props.Busy, got.Props.Role)
+	}
+}

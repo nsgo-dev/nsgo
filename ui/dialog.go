@@ -74,7 +74,11 @@ type Dialog struct {
 	Label     string
 	LabelFunc func() string
 	Role      core.Role
-	TestID    string
+	// Busy says the dialog is still loading, for assistive technology, as while a request it confirmed runs.
+	Busy   func() bool
+	TestID string
+	// TestIDFunc replaces TestID and follows the signals it reads.
+	TestIDFunc func() string
 	// BackdropStyle merges over the backdrop's default scrim on every presentation.
 	BackdropStyle core.Style
 	// BackdropStyleFunc merges over BackdropStyle and follows the signals it reads.
@@ -175,7 +179,7 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 				}
 				return d.surfaceStyle(panel)
 			},
-			Children: children, Label: label, LabelFunc: labelFunc, AccessibilityDescription: d.Description, AccessibilityDescriptionFunc: d.DescriptionFunc, TestID: d.TestID}
+			Children: children, Label: label, LabelFunc: labelFunc, AccessibilityDescription: d.Description, AccessibilityDescriptionFunc: d.DescriptionFunc, Busy: d.Busy, TestID: d.TestID, TestIDFunc: d.TestIDFunc}
 		if grabber {
 			sheet.Grabber, sheet.GrabberLabelFunc = true, func() string { return locales.SheetGrabber(cx) }
 			sheet.GrabberStyle = sheetGrabber.Merge(core.Style{Margin: core.Edges{Top: 8}})
@@ -215,7 +219,7 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 		},
 		LayerStyle: core.Style{JustifyContent: core.JustifyStart}, Before: []core.Node{spacer(above, func(f float32) float32 { return f })},
 		After:    []core.Node{spacer(below, func(f float32) float32 { return 1 - f }), dialogDragStrip(cx)},
-		Children: body, TestID: d.TestID}
+		Children: body, Busy: d.Busy, TestID: d.TestID, TestIDFunc: d.TestIDFunc}
 }
 
 // backdropStyle applies the app's overrides inside the backdrop's style binding, shared by the centered dialog and the sheet.

@@ -266,7 +266,10 @@ type Dialog struct {
 	// the dialog only browses: its header closes it, it has no buttons and
 	// no entry shows dimmed.
 	Choose func(path string)
-	TestID string
+	// Busy and TestIDFunc are ui.Dialog's.
+	Busy       func() bool
+	TestID     string
+	TestIDFunc func() string
 }
 
 // Render implements core.Node.
@@ -280,7 +283,7 @@ func (p Dialog) Render(cx *core.Scope) core.Node {
 			p.Choose(path)
 		}
 	}
-	return ui.Dialog{Open: p.Open, OnOpenChange: func(open bool, _ base.Reason) { p.OnOpen(open) }, OnClose: p.OnClose, Label: p.Labels.Title, TestID: p.TestID, Bare: true,
+	return ui.Dialog{Open: p.Open, OnOpenChange: func(open bool, _ base.Reason) { p.OnOpen(open) }, OnClose: p.OnClose, Label: p.Labels.Title, Busy: p.Busy, TestID: p.TestID, TestIDFunc: p.TestIDFunc, Bare: true,
 		Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 			cx.OnKey("mod+shift+.", s.toggleHidden)
 			if p.Labels.CopyPath != "" {

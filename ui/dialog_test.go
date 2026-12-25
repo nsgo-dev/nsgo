@@ -1087,3 +1087,47 @@ func TestDialogFollowsItsContent(t *testing.T) {
 		}
 	})
 }
+
+// TestDialogsBusyAndTestIDFunc checks that each dialog passes Busy and TestIDFunc to its surface in both its forms, where they change while it is open.
+func TestDialogsBusyAndTestIDFunc(t *testing.T) {
+	open := func() bool { return true }
+	for name, dialog := range map[string]func(busy func() bool, id func() string) core.Node{
+		"Dialog": func(busy func() bool, id func() string) core.Node {
+			return Dialog{Open: open, Title: "Buy", Busy: busy, TestIDFunc: id}
+		},
+		"AlertDialog": func(busy func() bool, id func() string) core.Node {
+			return AlertDialog{Open: open, Title: "Buy", Busy: busy, TestIDFunc: id}
+		},
+		"CommandDialog": func(busy func() bool, id func() string) core.Node {
+			return CommandDialog{Open: open, Busy: busy, TestIDFunc: id, Command: Command{Items: func() []base.CommandItem { return nil }}}
+		},
+		"SettingsDialog": func(busy func() bool, id func() string) core.Node {
+			return SettingsDialog{Open: open, Label: "Settings", Busy: busy, TestIDFunc: id, Content: func(func() bool) core.Node { return core.Text{Content: "Content"} }}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			each(t, func(t *testing.T, e core.Environment) {
+				var busy *core.Signal[bool]
+				app, _ := start(t, e, func(cx *core.Scope) core.Node {
+					busy = core.NewSignal(cx, false)
+					return dialog(busy.Get, func() string {
+						if busy.Get() {
+							return "busy"
+						}
+						return "ready"
+					})
+				})
+				app.Settle()
+				ready := app.Find("id:ready")
+				if ready.Props.Busy || ready.Props.Role != core.RoleDialog && ready.Props.Role != core.RoleAlertDialog {
+					t.Fatalf("as it opens: busy %v, role %v", ready.Props.Busy, ready.Props.Role)
+				}
+				app.Post(func() { busy.Set(true) })
+				app.Settle()
+				if got := app.Find("id:busy"); got.ID != ready.ID || !got.Props.Busy {
+					t.Fatalf("once busy: view %v (was %v), busy %v", got.ID, ready.ID, got.Props.Busy)
+				}
+			})
+		})
+	}
+}

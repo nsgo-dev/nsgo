@@ -269,7 +269,9 @@ type Layer struct {
 	LabelFunc                    func() string
 	AccessibilityDescription     string
 	AccessibilityDescriptionFunc func() string
+	Busy                         func() bool
 	TestID                       string
+	TestIDFunc                   func() string
 	Content                      []core.Node
 	// Detents, when set on a bottom sheet, are the heights it rests at,
 	// in the app's order, in a viewport screen tall with room below the
@@ -420,7 +422,7 @@ func (l Layer) Node() core.Node {
 			Style: panelPlace(l.Side).Merge(l.Panel.Style).Merge(core.Style{Animated: &core.AnimatedStyle{
 				TranslateX: m.x, TranslateY: translateY}}),
 			StyleFunc: panelFn, Role: l.Role, Label: l.Label, LabelFunc: l.LabelFunc, AccessibilityDescription: l.AccessibilityDescription,
-			AccessibilityDescriptionFunc: l.AccessibilityDescriptionFunc, TestID: l.TestID, Children: content,
+			AccessibilityDescriptionFunc: l.AccessibilityDescriptionFunc, Busy: l.Busy, TestID: l.TestID, TestIDFunc: l.TestIDFunc, Children: content,
 			// Its blank space takes presses, which would reach the backdrop.
 			OnPress: func(core.PressEvent) {}, NoFocus: true,
 			OnLayout: func(b core.Bounds) {

@@ -85,6 +85,6 @@ For the system's own alert, use `cx.ShowAlert` ([platform services](../services.
 
 ## Accessibility
 
-Dialogs read their title and description as they open. Focus moves in and returns when they close.
+Dialogs read their title and description as they open. Focus moves in and returns when they close. `Busy` says a dialog that stays open is still loading, as while the request it confirmed runs.
 
 Need your own look, or iOS's presentations? Use [`base.Dialog` and `base.Sheet`](../authoring/base.md#dialog).

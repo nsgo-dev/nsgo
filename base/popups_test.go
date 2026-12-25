@@ -2870,3 +2870,48 @@ func TestContextMenuNoLongPressAndInputSelectionAnchor(t *testing.T) {
 		}
 	})
 }
+
+// TestDialogBusyAndTestIDFollowTheirSignals checks that Busy and TestIDFunc change on the dialog's own view while it is open, without mounting it or its content again.
+func TestDialogBusyAndTestIDFollowTheirSignals(t *testing.T) {
+	for name, dialog := range map[string]func(busy func() bool, id func() string, children []core.Node) core.Node{
+		"dialog": func(busy func() bool, id func() string, children []core.Node) core.Node {
+			return base.Dialog{Open: func() bool { return true }, Label: "Buy", Busy: busy, TestIDFunc: id, Children: children}
+		},
+		"sheet": func(busy func() bool, id func() string, children []core.Node) core.Node {
+			return base.Sheet{Open: func() bool { return true }, Label: "Buy", Busy: busy, TestIDFunc: id, Children: children}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var buying *core.Signal[bool]
+			mounts := 0
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				buying = core.NewSignal(cx, false)
+				id := func() string {
+					if buying.Get() {
+						return "buying"
+					}
+					return "confirming"
+				}
+				return dialog(buying.Get, id, []core.Node{core.Func(func(*core.Scope) core.Node { mounts++; return core.Text{Content: "Buy it?"} })})
+			})
+			app.Settle()
+			before := app.Find("id:confirming")
+			if before.Props.Busy || before.Props.Role != core.RoleDialog {
+				t.Fatalf("as it opens: busy %v, role %v", before.Props.Busy, before.Props.Role)
+			}
+			buying.Set(true)
+			app.Settle()
+			if got := app.Find("id:buying"); got.ID != before.ID || !got.Props.Busy || got.Props.Role != core.RoleDialog {
+				t.Errorf("while buying: view %v (was %v), busy %v, role %v", got.ID, before.ID, got.Props.Busy, got.Props.Role)
+			}
+			buying.Set(false)
+			app.Settle()
+			if got := app.Find("id:confirming"); got.ID != before.ID || got.Props.Busy {
+				t.Errorf("once bought: view %v (was %v), busy %v", got.ID, before.ID, got.Props.Busy)
+			}
+			if mounts != 1 {
+				t.Errorf("the content mounted %d times, want once", mounts)
+			}
+		})
+	}
+}

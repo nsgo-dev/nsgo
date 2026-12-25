@@ -441,8 +441,11 @@ type SettingsDialog struct {
 	// Inset is Dialog's.
 	Inset core.Points
 	// Label names the dialog for assistive technology.
-	Label  string
-	TestID string
+	Label string
+	// Busy and TestIDFunc are the Dialog's.
+	Busy       func() bool
+	TestID     string
+	TestIDFunc func() string
 }
 
 // Render implements core.Node.
@@ -452,7 +455,7 @@ func (d SettingsDialog) Render(cx *core.Scope) core.Node {
 		w := env.Window().Width
 		return min(800, w*.88, max(0, w-2*dialogInset(cx, d.Inset)))
 	}
-	return Dialog{Open: d.Open, OnOpenChange: d.OnOpenChange, OnClose: d.OnClose, Inset: d.Inset, Bare: true, Label: d.Label, TestID: d.TestID,
+	return Dialog{Open: d.Open, OnOpenChange: d.OnOpenChange, OnClose: d.OnClose, Inset: d.Inset, Bare: true, Label: d.Label, Busy: d.Busy, TestID: d.TestID, TestIDFunc: d.TestIDFunc,
 		Children: []core.Node{core.View{StyleFunc: func() core.Style {
 			return core.Style{Width: core.Pt(width()), Height: core.Pt(min(720, env.Window().Height*.85)), MinHeight: core.Pt(0), FlexShrink: core.Shrink(1)}
 		}, Children: []core.Node{d.Content(func() bool { return width() < 680 })}}}}

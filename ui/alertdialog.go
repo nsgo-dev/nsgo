@@ -30,7 +30,10 @@ type AlertDialog struct {
 	Description     string
 	DescriptionFunc func() string
 	Actions         []AlertAction
-	TestID          string
+	// Busy and TestIDFunc are the Dialog's.
+	Busy       func() bool
+	TestID     string
+	TestIDFunc func() string
 	// Style merges over the dialog's surface; StyleFunc merges over Style and follows the signals it reads.
 	Style     core.Style
 	StyleFunc func() core.Style
@@ -98,5 +101,5 @@ func (a AlertDialog) Render(cx *core.Scope) core.Node {
 		}
 	}
 	return Dialog{Open: open, OnOpenChange: change, OnClose: a.OnClose, OnConfirm: confirm, NoAutoFocus: true, Title: a.Title, TitleFunc: a.TitleFunc, Description: a.Description, DescriptionFunc: a.DescriptionFunc, Footer: footer,
-		Role: core.RoleAlertDialog, NoCloseOnBackdropPress: true, TestID: a.TestID, Style: a.Style, StyleFunc: a.StyleFunc}
+		Role: core.RoleAlertDialog, NoCloseOnBackdropPress: true, Busy: a.Busy, TestID: a.TestID, TestIDFunc: a.TestIDFunc, Style: a.Style, StyleFunc: a.StyleFunc}
 }
