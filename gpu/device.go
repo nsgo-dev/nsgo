@@ -3407,7 +3407,18 @@ func (d *Device) CreateBindGroupDesc(cx *core.Scope, desc BindGroupDesc) (*BindG
 				}
 			}
 		}
-		de := driver.GPUBindGroupEntry{Binding: e.Binding, Offset: e.Offset, Size: e.Size}
+		if e.MipLevel != 0 || e.ArrayLayer != 0 {
+			if e.Texture == nil || (layout != nil && layoutMap[e.Binding].Type != BindingStorageTexture) {
+				return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d sets MipLevel or ArrayLayer, which only a storage-texture binding takes", e.Binding)}
+			}
+			if mips := max(e.Texture.desc.MipLevels, 1); e.MipLevel >= mips {
+				return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d MipLevel %d is out of range for a texture of %d mip levels", e.Binding, e.MipLevel, mips)}
+			}
+			if layers := max(e.Texture.desc.Layers, 1); e.ArrayLayer >= layers {
+				return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d ArrayLayer %d is out of range for a texture of %d layers", e.Binding, e.ArrayLayer, layers)}
+			}
+		}
+		de := driver.GPUBindGroupEntry{Binding: e.Binding, Offset: e.Offset, Size: e.Size, MipLevel: e.MipLevel, ArrayLayer: e.ArrayLayer}
 		if e.Buffer != nil {
 			de.Buffer = e.Buffer.id.Load()
 			if de.Size == 0 {
@@ -4235,7 +4246,7 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 		}
 		dEntries := make([]driver.GPUBindGroupEntry, len(bg.entries))
 		for i, e := range bg.entries {
-			de := driver.GPUBindGroupEntry{Binding: e.Binding, Offset: e.Offset, Size: e.Size}
+			de := driver.GPUBindGroupEntry{Binding: e.Binding, Offset: e.Offset, Size: e.Size, MipLevel: e.MipLevel, ArrayLayer: e.ArrayLayer}
 			if e.Buffer != nil {
 				de.Buffer = e.Buffer.id.Load()
 				if de.Size == 0 {

@@ -120,6 +120,11 @@ func (r *d3dTestRunner) readUint32s(id driver.GPUID, n int) []uint32 {
 
 func (r *d3dTestRunner) readTexture(id driver.GPUID, surface bool, w, h uint32) []byte {
 	r.t.Helper()
+	return r.readTextureRegion(id, surface, driver.GPUTextureRegion{Width: w, Height: h})
+}
+
+func (r *d3dTestRunner) readTextureRegion(id driver.GPUID, surface bool, region driver.GPUTextureRegion) []byte {
+	r.t.Helper()
 	r.rbSeq++
 	rid := r.rbSeq
 	r.submit(driver.GPUFrame{
@@ -128,7 +133,7 @@ func (r *d3dTestRunner) readTexture(id driver.GPUID, surface bool, w, h uint32) 
 			ID:              id,
 			ReadbackID:      rid,
 			ReadbackSurface: surface,
-			ReadbackRegion:  driver.GPUTextureRegion{Width: w, Height: h},
+			ReadbackRegion:  region,
 		}},
 	})
 	ev := r.rb[rid]
@@ -775,6 +780,75 @@ fn fill(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 		pix := r.readTexture(0, true, 4, 4)
 		if pix[0] < 126 || pix[0] > 129 || pix[1] != 255 || pix[2] != 0 || pix[3] != 255 {
 			t.Fatalf("rendered pixel from storage texture + DrawIndirect = %v, want [~128 255 0 255]", pix[:4])
+		}
+	})
+
+	// A storage binding writes the one mip level and array layer it names (#6023).
+	t.Run("storage_texture_mip_levels", func(t *testing.T) {
+		prog, err := wgsl.CompilePipeline(`
+@group(0) @binding(0) var dst: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(1) var<uniform> marker: vec4<u32>;
+
+@compute @workgroup_size(4, 4)
+fn fill(@builtin(global_invocation_id) gid: vec3<u32>) {
+	let size = textureDimensions(dst);
+	if (gid.x < size.x && gid.y < size.y) {
+		textureStore(dst, vec2<i32>(gid.xy), vec4<f32>(f32(size.x), f32(size.y), f32(gid.x * 16u + gid.y), f32(marker.x)) / 255.0);
+	}
+}
+`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const w, h, layers, levels = 8, 4, 2, 4
+		r := newD3DTestRunner(t, 4, 4)
+		tex, layout, pipe := r.id(), r.id(), r.id()
+		ops := []driver.GPUResourceOp{
+			{Kind: driver.GPUOpCreateTexture, ID: tex, Texture: &driver.GPUTextureDesc{Dimension: driver.GPUDim2DArray, Width: w, Height: h, Layers: layers, MipLevels: levels, Format: driver.GPUFormatRGBA8Unorm, Usage: driver.GPUTextureStorage | driver.GPUTextureCopySrc}},
+			{Kind: driver.GPUOpCreateBindGroupLayout, ID: layout, BindGroupLayout: &driver.GPUBindGroupLayoutDesc{
+				Entries: []driver.GPUBindGroupLayoutEntry{
+					{Binding: 0, Visibility: driver.GPUStageCompute, Type: driver.GPUBindingStorageTexture},
+					{Binding: 1, Visibility: driver.GPUStageCompute, Type: driver.GPUBindingUniform},
+				},
+			}},
+			{Kind: driver.GPUOpCreateComputePipeline, ID: pipe, ComputePipeline: &driver.GPUComputePipelineDesc{
+				Compute: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "fill"},
+				Layouts: []driver.GPUID{layout},
+			}},
+		}
+		commands := []driver.GPUCommand{{Kind: driver.GPUCmdSetComputePipeline, ID: pipe}}
+		marker := func(layer, level uint32) uint32 { return layer*levels + level + 1 }
+		for layer := range uint32(layers) {
+			for level := range uint32(levels) {
+				buf, group := r.id(), r.id()
+				ops = append(ops,
+					driver.GPUResourceOp{Kind: driver.GPUOpCreateBuffer, ID: buf, Buffer: &driver.GPUBufferDesc{Usage: driver.GPUBufferUniform, Data: packU32(marker(layer, level), 0, 0, 0)}},
+					driver.GPUResourceOp{Kind: driver.GPUOpCreateBindGroup, ID: group, BindGroup: &driver.GPUBindGroupDesc{
+						Layout:  layout,
+						Entries: []driver.GPUBindGroupEntry{{Binding: 0, Texture: tex, MipLevel: level, ArrayLayer: layer}, {Binding: 1, Buffer: buf, Size: 16}},
+					}},
+				)
+				commands = append(commands,
+					driver.GPUCommand{Kind: driver.GPUCmdSetBindGroup, Slot: 0, ID: group},
+					driver.GPUCommand{Kind: driver.GPUCmdDispatch, U0: w / 4, U1: h / 4, U2: 1},
+				)
+			}
+		}
+		r.submit(driver.GPUFrame{Ops: ops, Passes: []driver.GPUPass{{IsCompute: true, Commands: commands}}})
+		for layer := range uint32(layers) {
+			for level := range uint32(levels) {
+				lw, lh := max(uint32(w)>>level, 1), max(uint32(h)>>level, 1)
+				px := r.readTextureRegion(tex, false, driver.GPUTextureRegion{MipLevel: level, ArrayLayer: layer, Width: lw, Height: lh})
+				if len(px) != int(lw*lh*4) {
+					t.Fatalf("level %d layer %d readback = %d bytes, want %d", level, layer, len(px), lw*lh*4)
+				}
+				for i := range lw * lh {
+					x, y := i%lw, i/lw
+					if got, want := [4]byte(px[i*4:]), [4]byte{byte(lw), byte(lh), byte(x*16 + y), byte(marker(layer, level))}; got != want {
+						t.Fatalf("level %d layer %d texel (%d,%d) = %v, want %v (size, coordinates, marker)", level, layer, x, y, got, want)
+					}
+				}
+			}
 		}
 	})
 

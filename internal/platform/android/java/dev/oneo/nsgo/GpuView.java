@@ -383,14 +383,18 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         final long offset;
         final long size;
         final long textureId;
+        final int mipLevel;
+        final int arrayLayer;
         final long samplerId;
 
-        BindGroupEntryObj(int binding, long bufferId, long offset, long size, long textureId, long samplerId) {
+        BindGroupEntryObj(int binding, long bufferId, long offset, long size, long textureId, int mipLevel, int arrayLayer, long samplerId) {
             this.binding = binding;
             this.bufferId = bufferId;
             this.offset = offset;
             this.size = size;
             this.textureId = textureId;
+            this.mipLevel = mipLevel;
+            this.arrayLayer = arrayLayer;
             this.samplerId = samplerId;
         }
     }
@@ -1788,8 +1792,10 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                     long offset = in.readLong();
                     long size = in.readLong();
                     long texId = in.readLong();
+                    int mipLevel = in.readInt();
+                    int arrayLayer = in.readInt();
                     long sampId = in.readLong();
-                    bg.entries.put(binding, new BindGroupEntryObj(binding, bufId, offset, size, texId, sampId));
+                    bg.entries.put(binding, new BindGroupEntryObj(binding, bufId, offset, size, texId, mipLevel, arrayLayer, sampId));
                 }
                 bindGroups.put(id, bg);
                 break;
@@ -3090,9 +3096,9 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 int access = GLES31.GL_READ_WRITE;
                 if (si.access == STORAGE_ACCESS_READ) access = GLES31.GL_READ_ONLY;
                 else if (si.access == STORAGE_ACCESS_WRITE) access = GLES31.GL_WRITE_ONLY;
-                // A 3D texture binds layered so the shader addresses every depth slice.
+                // The entry's mip level binds; a 3D texture binds layered so the shader addresses every depth slice, and an array or cube texture binds the one layer the entry names.
                 boolean layered = tex.target == GLES30.GL_TEXTURE_3D;
-                GLES31.glBindImageTexture(si.slot, tex.glId, 0, layered, 0, access, tex.internalFormat);
+                GLES31.glBindImageTexture(si.slot, tex.glId, entry.mipLevel, layered, entry.arrayLayer, access, tex.internalFormat);
             }
         }
         int maxUnits = 0;

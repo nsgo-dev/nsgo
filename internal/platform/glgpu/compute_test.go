@@ -24,7 +24,9 @@ type mockComputeDispatch struct {
 type mockImageBind struct {
 	unit    uint32
 	tex     uint32
+	level   int32
 	layered bool
+	layer   int32
 	access  uint32
 	format  uint32
 }
@@ -138,7 +140,7 @@ func (m *mockComputeGL) MemoryBarrier(barriers uint32) {
 }
 
 func (m *mockComputeGL) BindImageTexture(unit, texture uint32, level int32, layered bool, layer int32, access, format uint32) {
-	m.imageBinds = append(m.imageBinds, mockImageBind{unit: unit, tex: texture, layered: layered, access: access, format: format})
+	m.imageBinds = append(m.imageBinds, mockImageBind{unit: unit, tex: texture, level: level, layered: layered, layer: layer, access: access, format: format})
 	m.execLog = append(m.execLog, "bind_image")
 }
 
@@ -709,6 +711,63 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 			}
 			if len(m.imageBinds) != 1 || !m.imageBinds[0].layered || m.imageBinds[0].access != gpuGLWriteOnly || m.imageBinds[0].format != gpuGLRGBA16F {
 				t.Errorf("imageBinds = %+v, want layered write-only RGBA16F", m.imageBinds)
+			}
+		})
+	}
+}
+
+// A storage binding of a mip level and array layer binds that one level and layer of an immutable 2D-array texture, not layered (#6023).
+func TestGLComputeStorageTextureSubresource(t *testing.T) {
+	prog, err := wgsl.CompilePipeline(`
+@group(0) @binding(0) var dst: texture_storage_2d<rgba8unorm, write>;
+@compute @workgroup_size(1)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+	textureStore(dst, vec2<i32>(gid.xy), vec4<f32>(1.0));
+}
+`)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	for _, tc := range []struct {
+		name         string
+		es           bool
+		major, minor int32
+	}{
+		{"DesktopGL43", false, 4, 3},
+		{"GLES31", true, 3, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newMockComputeGL(tc.es, tc.major, tc.minor)
+			ctx := newGLGPUContext(m, tc.es, 1, driver.DefaultGPULimits(), driver.GPUFeatures{})
+			_, errs := ctx.executeFrame(driver.GPUFrame{
+				Ops: []driver.GPUResourceOp{
+					{Kind: driver.GPUOpCreateTexture, ID: 1, Texture: &driver.GPUTextureDesc{Dimension: driver.GPUDim2DArray, Width: 8, Height: 8, Layers: 3, MipLevels: 4, Format: driver.GPUFormatRGBA8Unorm, Usage: driver.GPUTextureStorage | driver.GPUTextureSampled}},
+					{Kind: driver.GPUOpCreateBindGroupLayout, ID: 2, BindGroupLayout: &driver.GPUBindGroupLayoutDesc{
+						Entries: []driver.GPUBindGroupLayoutEntry{{Binding: 0, Visibility: driver.GPUStageCompute, Type: driver.GPUBindingStorageTexture}},
+					}},
+					{Kind: driver.GPUOpCreateBindGroup, ID: 3, BindGroup: &driver.GPUBindGroupDesc{Layout: 2, Entries: []driver.GPUBindGroupEntry{{Binding: 0, Texture: 1, MipLevel: 2, ArrayLayer: 1}}}},
+					{Kind: driver.GPUOpCreateComputePipeline, ID: 4, ComputePipeline: &driver.GPUComputePipelineDesc{
+						Compute: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "main"},
+						Layouts: []driver.GPUID{2},
+					}},
+				},
+				Passes: []driver.GPUPass{{
+					IsCompute: true,
+					Commands: []driver.GPUCommand{
+						{Kind: driver.GPUCmdSetComputePipeline, ID: 4},
+						{Kind: driver.GPUCmdSetBindGroup, Slot: 0, ID: 3},
+						{Kind: driver.GPUCmdDispatch, U0: 2, U1: 2, U2: 1},
+					},
+				}},
+			}, 0, 16, 16)
+			if len(errs) > 0 {
+				t.Fatalf("executeFrame errors: %+v", errs)
+			}
+			if len(m.texStorage3Ds) != 1 || m.texStorage3Ds[0] != [5]int32{4, gpuGLRGBA8, 8, 8, 3} {
+				t.Errorf("texStorage3Ds = %v, want [[4 RGBA8 8 8 3]]", m.texStorage3Ds)
+			}
+			if len(m.imageBinds) != 1 || m.imageBinds[0].level != 2 || m.imageBinds[0].layered || m.imageBinds[0].layer != 1 {
+				t.Errorf("imageBinds = %+v, want level 2, layer 1, not layered", m.imageBinds)
 			}
 		})
 	}

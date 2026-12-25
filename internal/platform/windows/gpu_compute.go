@@ -148,6 +148,30 @@ func (b *d3d11BufferHandle) uavForRange(d3d *comObject, mainByteWidth uint32, of
 	return v
 }
 
+// storageUAV returns the UAV a storage binding of mip level mip and array layer layer writes: the texture's own UAV for level 0 and layer 0, else one narrowed from full (d3dStorageUAVDescriptor), which lives as long as the texture.
+func (t *d3d11TextureHandle) storageUAV(d3d *comObject, full d3d11UAVDesc, mip, layer uint32) *comObject {
+	if t == nil || t.uav == nil {
+		return nil
+	}
+	if mip == 0 && layer == 0 {
+		return t.uav
+	}
+	key := uint64(mip)<<32 | uint64(layer)
+	if v := t.subUAVs[key]; v != nil {
+		return v
+	}
+	desc := d3dStorageUAVDescriptor(full, mip, layer)
+	var v *comObject
+	if failed(d3d.call(d3dCreateUnorderedAccessView, t.tex.ptr(), uintptr(unsafe.Pointer(&desc)), uintptr(unsafe.Pointer(&v)))) || v == nil {
+		return nil
+	}
+	if t.subUAVs == nil {
+		t.subUAVs = map[uint64]*comObject{}
+	}
+	t.subUAVs[key] = v
+	return v
+}
+
 // d3dSetConstantBuffer binds cb to register reg on a shader stage, using
 // ID3D11DeviceContext1::*SetConstantBuffers1 when a non-zero 256-byte-aligned
 // static or dynamic offset is active.
@@ -366,10 +390,12 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 				}
 			case shaderir.BindingStorageTexture:
 				if tt := lookup.textures[e.Texture]; tt != nil {
-					if th, _ := tt.handle.(*d3d11TextureHandle); th != nil && th.uav != nil {
-						ptr := th.uav.ptr()
-						ctx.call(ctxCSSetUnorderedAccessViews, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)), 0)
-						maxCSUAV = max(maxCSUAV, rb.Register+1)
+					if th, _ := tt.handle.(*d3d11TextureHandle); th != nil {
+						if uav := th.storageUAV(g.d3d, tt.uavDesc, e.MipLevel, e.ArrayLayer); uav != nil {
+							ptr := uav.ptr()
+							ctx.call(ctxCSSetUnorderedAccessViews, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)), 0)
+							maxCSUAV = max(maxCSUAV, rb.Register+1)
+						}
 					}
 				}
 			case shaderir.BindingSampler:

@@ -217,6 +217,7 @@ func TestGPUFrameBinaryEncodingRoundTrip(t *testing.T) {
 					Entries: []driver.GPUBindGroupEntry{
 						{Binding: 0, Buffer: 10, Offset: 0, Size: 64},
 						{Binding: 1, Texture: 20, Sampler: 30},
+						{Binding: 2, Texture: 21, MipLevel: 3, ArrayLayer: 2},
 					},
 				},
 			},
@@ -381,14 +382,17 @@ func TestGPUFrameBinaryEncodingRoundTrip(t *testing.T) {
 		t.Fatalf("op 5 entry 1 mismatch")
 	}
 	// Op 6: CreateBindGroup
-	if k, id, layout, n := r.byte(), r.u64(), r.u64(), r.u32(); k != byte(driver.GPUOpCreateBindGroup) || id != 50 || layout != 40 || n != 2 {
+	if k, id, layout, n := r.byte(), r.u64(), r.u64(), r.u32(); k != byte(driver.GPUOpCreateBindGroup) || id != 50 || layout != 40 || n != 3 {
 		t.Fatalf("op 6 header mismatch")
 	}
-	if b0, buf0, off0, sz0, tex0, samp0 := r.u32(), r.u64(), r.u64(), r.u64(), r.u64(), r.u64(); b0 != 0 || buf0 != 10 || off0 != 0 || sz0 != 64 || tex0 != 0 || samp0 != 0 {
+	if b0, buf0, off0, sz0, tex0, mip0, layer0, samp0 := r.u32(), r.u64(), r.u64(), r.u64(), r.u64(), r.u32(), r.u32(), r.u64(); b0 != 0 || buf0 != 10 || off0 != 0 || sz0 != 64 || tex0 != 0 || mip0 != 0 || layer0 != 0 || samp0 != 0 {
 		t.Fatalf("op 6 entry 0 mismatch")
 	}
-	if b1, buf1, off1, sz1, tex1, samp1 := r.u32(), r.u64(), r.u64(), r.u64(), r.u64(), r.u64(); b1 != 1 || buf1 != 0 || off1 != 0 || sz1 != 0 || tex1 != 20 || samp1 != 30 {
+	if b1, buf1, off1, sz1, tex1, mip1, layer1, samp1 := r.u32(), r.u64(), r.u64(), r.u64(), r.u64(), r.u32(), r.u32(), r.u64(); b1 != 1 || buf1 != 0 || off1 != 0 || sz1 != 0 || tex1 != 20 || mip1 != 0 || layer1 != 0 || samp1 != 30 {
 		t.Fatalf("op 6 entry 1 mismatch")
+	}
+	if b2, buf2, off2, sz2, tex2, mip2, layer2, samp2 := r.u32(), r.u64(), r.u64(), r.u64(), r.u64(), r.u32(), r.u32(), r.u64(); b2 != 2 || buf2 != 0 || off2 != 0 || sz2 != 0 || tex2 != 21 || mip2 != 3 || layer2 != 2 || samp2 != 0 {
+		t.Fatalf("op 6 entry 2 (storage texture subresource) mismatch: tex=%d mip=%d layer=%d", tex2, mip2, layer2)
 	}
 	// Op 7: CreatePipeline
 	if k, id := r.byte(), r.u64(); k != byte(driver.GPUOpCreatePipeline) || id != 60 {

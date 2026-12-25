@@ -151,6 +151,42 @@ type gpuTexture struct {
 	desc   driver.GPUTextureDesc
 	// external marks a texture GPUOpImportTexture opened, which is only sampled.
 	external bool
+	// storageViews holds the single-level, single-layer views storage bindings made, keyed by mip level << 32 | array layer.
+	storageViews map[uint64]objc.ID
+}
+
+// release releases the texture and the views made of it.
+func (t *gpuTexture) release() {
+	for k, v := range t.storageViews {
+		v.Send(selRelease)
+		delete(t.storageViews, k)
+	}
+	t.object.Send(selRelease)
+}
+
+// storageObject returns the texture a storage binding of mip level mip and array layer layer reads and writes: t itself for a single-level 2D or 3D texture, else a 2D (or, for a volume, 3D) view of that one level and layer, which lives as long as t.
+func (t *gpuTexture) storageObject(mip, layer uint32) objc.ID {
+	is3D := t.desc.Dimension == driver.GPUDim3D
+	if max(t.desc.MipLevels, 1) == 1 && (is3D || t.desc.Dimension == driver.GPUDim2D) {
+		return t.object
+	}
+	key := uint64(mip)<<32 | uint64(layer)
+	if v, ok := t.storageViews[key]; ok {
+		return v
+	}
+	kind := uint(mtlTextureType2D)
+	if is3D {
+		kind = mtlTextureType3D
+	}
+	v := t.object.Send(sel("newTextureViewWithPixelFormat:textureType:levels:slices:"), gpuPixelFormat(t.desc.Format), kind, nsRange{Location: uint(mip), Length: 1}, nsRange{Location: uint(layer), Length: 1})
+	if v == 0 {
+		return 0
+	}
+	if t.storageViews == nil {
+		t.storageViews = map[uint64]objc.ID{}
+	}
+	t.storageViews[key] = v
+	return v
 }
 
 // gpuBindingSlot mirrors msl.BindingSlot without naming its package, so an
@@ -760,7 +796,7 @@ func (r *gpuRender) releaseResources(closing bool) {
 		b.Send(selRelease)
 	}
 	for _, t := range r.textures {
-		t.object.Send(selRelease)
+		t.release()
 	}
 	for _, s := range r.samplers {
 		s.Send(selRelease)
@@ -2113,7 +2149,7 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 			return
 		}
 		if old := r.textures[op.ID]; old != nil {
-			old.object.Send(selRelease)
+			old.release()
 		}
 		r.textures[op.ID] = &gpuTexture{object: o, desc: *op.Texture}
 	case driver.GPUOpImportTexture:
@@ -2126,7 +2162,7 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 			return
 		}
 		if old := r.textures[op.ID]; old != nil {
-			old.object.Send(selRelease)
+			old.release()
 		}
 		ext := op.External
 		r.textures[op.ID] = &gpuTexture{object: o, desc: driver.GPUTextureDesc{
@@ -2142,7 +2178,7 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 		r.writeTexture(f, op)
 	case driver.GPUOpDestroyTexture:
 		if t := r.textures[op.ID]; t != nil {
-			t.object.Send(selRelease)
+			t.release()
 		}
 		delete(r.textures, op.ID)
 	case driver.GPUOpCreateSampler:
@@ -2984,11 +3020,15 @@ func (r *gpuRender) bindGroup(ps *passState, group uint32, set driver.GPUCommand
 				}
 			case shaderir.BindingTexture, shaderir.BindingStorageTexture:
 				if t := r.textures[ge.entry.Texture]; t != nil {
+					obj := t.object
+					if s.Kind == shaderir.BindingStorageTexture {
+						obj = t.storageObject(ge.entry.MipLevel, ge.entry.ArrayLayer)
+					}
 					if bindV {
-						r.encBind(e, gpuBindOp{kind: gpuBindVertexTexture, obj: t.object, slot: uint(s.Slot)})
+						r.encBind(e, gpuBindOp{kind: gpuBindVertexTexture, obj: obj, slot: uint(s.Slot)})
 					}
 					if bindF {
-						r.encBind(e, gpuBindOp{kind: gpuBindFragmentTexture, obj: t.object, slot: uint(s.Slot)})
+						r.encBind(e, gpuBindOp{kind: gpuBindFragmentTexture, obj: obj, slot: uint(s.Slot)})
 					}
 				}
 			case shaderir.BindingSampler:

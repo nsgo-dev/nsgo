@@ -21,6 +21,8 @@ type vkTexture struct {
 	layers    uint32
 	mipLevels uint32
 	layout    uint32
+	// storageViews holds the single-level, single-layer views storage bindings made, keyed by mip level << 32 | array layer.
+	storageViews map[uint64]uint64
 }
 
 func vkTextureFormat(f driver.GPUTextureFormat) (uint32, bool) {
@@ -111,6 +113,10 @@ func compressedFormatSupport(feats vkPhysicalDeviceFeatures, formatFeatures func
 func (h *Headless) destroyTextureImmediate(t *vkTexture) {
 	if t == nil {
 		return
+	}
+	for k, v := range t.storageViews {
+		vkCall(h.fn.destroyImageView, h.device, uintptr(v), 0)
+		delete(t.storageViews, k)
 	}
 	if t.view != 0 && h.fn.destroyImageView != 0 {
 		vkCall(h.fn.destroyImageView, h.device, uintptr(t.view), 0)
@@ -275,6 +281,49 @@ func (h *Headless) createTexture(fc *frameCtx, id driver.GPUID, desc *driver.GPU
 	if cmd, err := fc.ensureCmd(); err == nil {
 		h.transitionImage(cmd, tex, vkImageLayoutGeneral)
 	}
+}
+
+// storageView returns the image view a storage binding of mip level mip and array layer layer reads and writes: the texture's own view for a single-level 2D or 3D image, else a 2D (or, for a volume, 3D) view of that one level and layer, which lives as long as the texture.
+func (h *Headless) storageView(t *vkTexture, mip, layer uint32) (uint64, error) {
+	is3D := t.dimension == driver.GPUDim3D
+	if t.mipLevels == 1 && (is3D || t.dimension == driver.GPUDim2D) {
+		return t.view, nil
+	}
+	if mip >= t.mipLevels || layer >= t.layers {
+		return 0, fmt.Errorf("storage view mip %d, layer %d is outside a texture of %d mips and %d layers", mip, layer, t.mipLevels, t.layers)
+	}
+	key := uint64(mip)<<32 | uint64(layer)
+	if v, ok := t.storageViews[key]; ok {
+		return v, nil
+	}
+	viewType := uint32(vkImageViewType2D)
+	if is3D {
+		viewType = vkImageViewType3D
+	}
+	vci := vkImageViewCreateInfo{
+		sType:    vkStructImageViewCreateInfo,
+		image:    t.image,
+		viewType: viewType,
+		format:   t.vkFormat,
+		subresourceRange: vkImageSubresourceRange{
+			aspectMask:     vkImageAspectColorBit,
+			baseMipLevel:   mip,
+			levelCount:     1,
+			baseArrayLayer: layer,
+			layerCount:     1,
+		},
+	}
+	var view uint64
+	r := int32(vkCall(h.fn.createImageView, h.device, uintptr(unsafe.Pointer(&vci)), 0, uintptr(unsafe.Pointer(&view))))
+	runtime.KeepAlive(&vci)
+	if r != vkSuccess || view == 0 {
+		return 0, fmt.Errorf("vkCreateImageView for storage mip %d, layer %d failed (VkResult %d)", mip, layer, r)
+	}
+	if t.storageViews == nil {
+		t.storageViews = map[uint64]uint64{}
+	}
+	t.storageViews[key] = view
+	return view, nil
 }
 
 func (h *Headless) transitionImage(cmd uintptr, t *vkTexture, newLayout uint32) {

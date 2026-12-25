@@ -1062,6 +1062,8 @@ type GPUBindGroupEntry struct {
 	Offset                uint64
 	Size                  uint64
 	Texture               GPUID
+	MipLevel              uint32 // a storage texture binding's mip level
+	ArrayLayer            uint32 // a storage texture binding's array layer or cube face
 	Sampler               GPUID
 	AccelerationStructure GPUID
 }

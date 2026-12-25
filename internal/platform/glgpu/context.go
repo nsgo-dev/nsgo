@@ -1332,10 +1332,13 @@ func (c *glGPUContext) createTexture(id driver.GPUID, desc *driver.GPUTextureDes
 		c.gl.TexParameteri(target, gpuGLTextureWrapR, gpuGLClampToEdge)
 	}
 	compressed := desc.Format.IsCompressed()
-	if desc.Usage&driver.GPUTextureStorage != 0 && !compressed && desc.Dimension == driver.GPUDim2D && c.compute != nil {
-		// OpenGL ES 3.1 requires immutable-format textures (glTexStorage2D / glTexStorage3D) for glBindImageTexture.
-		c.compute.TexStorage2D(gpuGLTexture2D, int32(mipLevels), uint32(internalFmt), int32(desc.Width), int32(desc.Height))
-	} else if desc.Usage&driver.GPUTextureStorage != 0 && !compressed && desc.Dimension == driver.GPUDim3D && c.compute != nil {
+	// OpenGL ES 3.1 requires immutable-format textures (glTexStorage2D / glTexStorage3D) for glBindImageTexture.
+	storage := desc.Usage&driver.GPUTextureStorage != 0 && !compressed && c.compute != nil
+	if storage && (desc.Dimension == driver.GPUDim2D || desc.Dimension == driver.GPUDimCube) {
+		c.compute.TexStorage2D(target, int32(mipLevels), uint32(internalFmt), int32(desc.Width), int32(desc.Height))
+	} else if storage && desc.Dimension == driver.GPUDim2DArray {
+		c.compute.TexStorage3D(gpuGLTexture2DArray, int32(mipLevels), uint32(internalFmt), int32(desc.Width), int32(desc.Height), int32(layers))
+	} else if storage && desc.Dimension == driver.GPUDim3D {
 		c.compute.TexStorage3D(gpuGLTexture3D, int32(mipLevels), uint32(internalFmt), int32(desc.Width), int32(desc.Height), int32(depth))
 	} else {
 		for level := range mipLevels {

@@ -244,9 +244,13 @@ func (r *gpuRender) bindComputeResource(enc objc.ID, s gpuBindingSlot, ge *gpuBi
 			offset += uint64(dynamicOffsets[ge.dynamicIndex])
 		}
 		Msg(enc, selSetComputeBufferOffsetIndex, uintptr(b), uintptr(offset), uintptr(s.Slot))
-	case shaderir.BindingTexture, shaderir.BindingStorageTexture:
+	case shaderir.BindingTexture:
 		if t := r.textures[ge.entry.Texture]; t != nil {
 			Msg(enc, selSetComputeTextureAtIndex, uintptr(t.object), uintptr(s.Slot))
+		}
+	case shaderir.BindingStorageTexture:
+		if t := r.textures[ge.entry.Texture]; t != nil {
+			Msg(enc, selSetComputeTextureAtIndex, uintptr(t.storageObject(ge.entry.MipLevel, ge.entry.ArrayLayer)), uintptr(s.Slot))
 		}
 	case shaderir.BindingSampler:
 		if sm := r.samplers[ge.entry.Sampler]; sm != 0 {

@@ -251,7 +251,7 @@ func (r *gpuRender) loadTextureSource(srcCtx context.Context, dev objc.ID, gen u
 		r.last = cmd.Send(selRetain)
 
 		if old := r.textures[texID]; old != nil {
-			old.object.Send(selRelease)
+			old.release()
 		}
 		r.textures[texID] = &gpuTexture{object: o, desc: texDesc}
 

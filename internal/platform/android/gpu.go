@@ -498,6 +498,8 @@ func writeGPUResourceOp(w *writer, op *driver.GPUResourceOp) error {
 			w.u64(e.Offset)
 			w.u64(e.Size)
 			w.u64(uint64(e.Texture))
+			w.u32(e.MipLevel)
+			w.u32(e.ArrayLayer)
 			w.u64(uint64(e.Sampler))
 		}
 	case driver.GPUOpDestroyBindGroup:

@@ -478,6 +478,87 @@ struct VertexOut {
 				}
 			})
 
+			// Each mip level of each layer of a 2D-array texture is written through a storage binding of that one subresource (#6023).
+			t.Run("storage_texture_mip_levels", func(t *testing.T) {
+				const mipWGSL = `
+@group(0) @binding(0) var dst: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(1) var<uniform> marker: vec4<u32>;
+
+@compute @workgroup_size(4, 4)
+fn fill(@builtin(global_invocation_id) gid: vec3<u32>) {
+	let size = textureDimensions(dst);
+	if (gid.x < size.x && gid.y < size.y) {
+		textureStore(dst, vec2<i32>(gid.xy), vec4<f32>(f32(size.x), f32(size.y), f32(gid.x * 16u + gid.y), f32(marker.x)) / 255.0);
+	}
+}
+`
+				const w, h, layers = 8, 4, 2
+				levels := gpu.MaxMipLevels(w, h)
+				tex, err := dev.CreateTexture(nil, gpu.TextureDesc{Dimension: gpu.Dim2DArray, Width: w, Height: h, Layers: layers, MipLevels: levels, Format: gpu.FormatRGBA8Unorm, Usage: gpu.TextureStorageBinding | gpu.TextureCopySrc})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer tex.Close()
+				layout, err := dev.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{
+					{Binding: 0, Visibility: gpu.StageCompute, Type: gpu.BindingStorageTexture},
+					{Binding: 1, Visibility: gpu.StageCompute, Type: gpu.BindingUniform},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				pipe, err := dev.CreateComputePipeline(nil, gpu.ComputePipelineDesc{
+					Compute: gpu.ShaderStage{Module: gpu.MustCompileWGSL(mipWGSL), EntryPoint: "fill"},
+					Layouts: []*gpu.BindGroupLayout{layout},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				marker := func(layer, level uint32) uint32 { return layer*levels + level + 1 }
+				enc := dev.BeginEncoder()
+				cp := enc.BeginComputePass()
+				cp.SetPipeline(pipe)
+				for layer := range uint32(layers) {
+					for level := range levels {
+						buf, err := dev.CreateBuffer(nil, gpu.BufferDesc{Usage: gpu.UsageUniform, Data: packGLUint32s(marker(layer, level), 0, 0, 0)})
+						if err != nil {
+							t.Fatal(err)
+						}
+						group, err := dev.CreateBindGroup(nil, layout, []gpu.BindGroupEntry{{Binding: 0, Texture: tex, MipLevel: level, ArrayLayer: layer}, {Binding: 1, Buffer: buf}})
+						if err != nil {
+							t.Fatal(err)
+						}
+						cp.SetBindGroup(0, group)
+						if err := cp.Dispatch(w/4, h/4, 1); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				cp.End()
+				dev.Submit(enc.Finish())
+				r.WaitIdle()
+				if err := r.LastError(); err != nil {
+					t.Fatalf("device error: %v", err)
+				}
+				for layer := range uint32(layers) {
+					for level := range levels {
+						lw, lh := max(uint32(w)>>level, 1), max(uint32(h)>>level, 1)
+						var px []byte
+						var readErr error
+						dev.ReadTexture(tex, gpu.TextureRegion{MipLevel: level, ArrayLayer: layer, Width: lw, Height: lh}, func(rgba []byte, err error) { px, readErr = rgba, err })
+						r.WaitIdle()
+						if readErr != nil || len(px) != int(lw*lh*4) {
+							t.Fatalf("ReadTexture level %d layer %d: len=%d err=%v", level, layer, len(px), readErr)
+						}
+						for i := range lw * lh {
+							x, y := i%lw, i/lw
+							if got, want := [4]byte(px[i*4:]), [4]byte{byte(lw), byte(lh), byte(x*16 + y), byte(marker(layer, level))}; got != want {
+								t.Fatalf("level %d layer %d texel (%d,%d) = %v, want %v (size, coordinates, marker)", level, layer, x, y, got, want)
+							}
+						}
+					}
+				}
+			})
+
 			t.Run("atomic_indirect_draw", func(t *testing.T) {
 				const countWGSL = `
 @group(0) @binding(0) var<storage, read_write> args: array<atomic<u32>>;

@@ -6214,7 +6214,12 @@ func (vm *irVM) lookupTexture(bindIdx int) *softTexture {
 	if !ok {
 		return nil
 	}
-	return vm.ctx.dev.textures[e.Texture]
+	tex := vm.ctx.dev.textures[e.Texture]
+	if b.Kind == shaderir.BindingStorageTexture {
+		// A storage binding reads and writes the one mip level and array layer it names.
+		return tex.level(e.ArrayLayer, e.MipLevel)
+	}
+	return tex
 }
 
 func (vm *irVM) lookupSampler(bindIdx int) *softSampler {

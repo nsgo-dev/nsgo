@@ -409,9 +409,13 @@ func (h *Headless) writeBindGroupDescriptors(bg *vkBindGroup) error {
 			if tex == nil {
 				return fmt.Errorf("binding %d references missing storage texture %d", e.Binding, e.Texture)
 			}
+			view, err := h.storageView(tex, e.MipLevel, e.ArrayLayer)
+			if err != nil {
+				return fmt.Errorf("binding %d: %w", e.Binding, err)
+			}
 			idx := len(imgInfos)
 			imgInfos = append(imgInfos, vkDescriptorImageInfo{
-				imageView:   tex.view,
+				imageView:   view,
 				imageLayout: vkImageLayoutGeneral,
 			})
 			w.pImageInfo = uintptr(unsafe.Pointer(&imgInfos[idx]))

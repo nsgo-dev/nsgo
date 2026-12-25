@@ -1715,6 +1715,19 @@ func TestD3D11ComputeFeatureLevelLimitsAndDescriptors(t *testing.T) {
 	if uav3 := d3dTexture3DUAVDescriptor(vol); uav3 != (d3d11UAVDesc{format: dxgiFmtR16G16B16A16Float, viewDimension: d3d11UAVDimTexture3D, u2: 8}) {
 		t.Fatalf("3D storage tex uav = %+v", uav3)
 	}
+
+	// A storage binding of one mip level and array layer narrows the texture's UAV to that mip slice and array slice (#6023).
+	arr := driver.GPUTextureDesc{Dimension: driver.GPUDim2DArray, Width: 16, Height: 16, Layers: 3, MipLevels: 5, Format: driver.GPUFormatRGBA8Unorm, Usage: driver.GPUTextureStorage}
+	tdArr, _, _, _ := d3dTexture2DDescriptor(arr)
+	if got := d3dStorageUAVDescriptor(d3dTexture2DUAVDescriptor(arr, tdArr), 2, 1); got != (d3d11UAVDesc{format: dxgiFmtR8G8B8A8Unorm, viewDimension: d3d11UAVDimTexture2DArray, u0: 2, u1: 1, u2: 1}) {
+		t.Fatalf("2D-array storage uav at mip 2, layer 1 = %+v", got)
+	}
+	if got := d3dStorageUAVDescriptor(uav, 3, 0); got != (d3d11UAVDesc{format: dxgiFmtR8G8B8A8Unorm, viewDimension: d3d11UAVDimTexture2D, u0: 3}) {
+		t.Fatalf("2D storage uav at mip 3 = %+v", got)
+	}
+	if got := d3dStorageUAVDescriptor(d3dTexture3DUAVDescriptor(vol), 1, 0); got != (d3d11UAVDesc{format: dxgiFmtR16G16B16A16Float, viewDimension: d3d11UAVDimTexture3D, u0: 1, u2: ^uint32(0)}) {
+		t.Fatalf("3D storage uav at mip 1 = %+v", got)
+	}
 }
 
 func TestD3D11ComputeWorkgroupLimitValidation(t *testing.T) {

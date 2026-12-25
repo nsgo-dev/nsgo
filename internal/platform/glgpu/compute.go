@@ -408,8 +408,8 @@ func (c *glGPUContext) bindStorageImages(imgs []glStorageImageSlot, bindGroups m
 		case shaderir.StorageAccessWrite:
 			access = gpuGLWriteOnly
 		}
-		// A 3D texture binds layered so the shader addresses every depth slice.
-		c.compute.BindImageTexture(si.Slot, tex.glID, 0, tex.dim == driver.GPUDim3D, 0, access, tex.internalFmt)
+		// The entry's mip level binds; a 3D texture binds layered so the shader addresses every depth slice, and an array or cube texture binds the one layer the entry names.
+		c.compute.BindImageTexture(si.Slot, tex.glID, int32(entry.MipLevel), tex.dim == driver.GPUDim3D, int32(entry.ArrayLayer), access, tex.internalFmt)
 	}
 }
 

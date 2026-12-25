@@ -514,8 +514,11 @@ type BindGroupEntry struct {
 	Offset  uint64
 	Size    uint64 // 0 binds to the end of Buffer
 	Texture *Texture
-	Sampler *Sampler
-	TLAS    *TLAS
+	// MipLevel and ArrayLayer pick the one subresource a storage-texture binding reads and writes: a mip level and, of a Dim2DArray or DimCube texture, a layer or cube face, bound as a texture_storage_2d. A Dim3D texture's level binds every depth slice. Other bindings leave both zero.
+	MipLevel   uint32
+	ArrayLayer uint32
+	Sampler    *Sampler
+	TLAS       *TLAS
 }
 
 // BindGroupDesc configures Device.CreateBindGroupDesc.

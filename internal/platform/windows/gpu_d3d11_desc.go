@@ -806,6 +806,19 @@ func d3dTexture2DUAVDescriptor(desc driver.GPUTextureDesc, td d3d11Texture2DDesc
 	}
 }
 
+// d3dStorageUAVDescriptor narrows full, a storage texture's own UAV, to what a storage binding of mip level mip and array layer layer writes: that mip slice and, of a 2D-array or cube texture, that one array slice; a volume keeps every depth slice of the level.
+func d3dStorageUAVDescriptor(full d3d11UAVDesc, mip, layer uint32) d3d11UAVDesc {
+	v := full
+	v.u0 = mip // MipSlice
+	switch full.viewDimension {
+	case d3d11UAVDimTexture2DArray:
+		v.u1, v.u2 = layer, 1 // FirstArraySlice, ArraySize
+	case d3d11UAVDimTexture3D:
+		v.u1, v.u2 = 0, ^uint32(0) // FirstWSlice, WSize -1: every slice of the level
+	}
+	return v
+}
+
 // d3dTexture3DUAVDescriptor builds a D3D11_UNORDERED_ACCESS_VIEW_DESC covering every depth slice of mip 0 of a Dim3D storage texture.
 func d3dTexture3DUAVDescriptor(desc driver.GPUTextureDesc) d3d11UAVDesc {
 	if desc.Usage&driver.GPUTextureStorage == 0 {
