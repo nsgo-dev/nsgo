@@ -806,7 +806,7 @@ func d3dTexture2DUAVDescriptor(desc driver.GPUTextureDesc, td d3d11Texture2DDesc
 	}
 }
 
-// d3dStorageUAVDescriptor narrows full, a storage texture's own UAV, to what a storage binding of mip level mip and array layer layer writes: that mip slice and, of a 2D-array or cube texture, that one array slice; a volume keeps every depth slice of the level.
+// d3dStorageUAVDescriptor narrows full, a storage texture's own UAV, to what a storage binding of mip level mip and array layer layer writes: that mip slice and, of a 2D-array or cube texture, that one array slice; a volume keeps every depth slice of the level. It returns full itself where that covers no more.
 func d3dStorageUAVDescriptor(full d3d11UAVDesc, mip, layer uint32) d3d11UAVDesc {
 	v := full
 	v.u0 = mip // MipSlice
@@ -814,7 +814,9 @@ func d3dStorageUAVDescriptor(full d3d11UAVDesc, mip, layer uint32) d3d11UAVDesc 
 	case d3d11UAVDimTexture2DArray:
 		v.u1, v.u2 = layer, 1 // FirstArraySlice, ArraySize
 	case d3d11UAVDimTexture3D:
-		v.u1, v.u2 = 0, ^uint32(0) // FirstWSlice, WSize -1: every slice of the level
+		if mip != 0 {
+			v.u1, v.u2 = 0, ^uint32(0) // FirstWSlice, WSize -1: every slice of the level
+		}
 	}
 	return v
 }
@@ -2812,6 +2814,20 @@ func d3dResolveBindingWithOffset(rb d3dRegisterBinding, bound [8]*d3dTrackedBind
 		}
 	}
 	return e, offset, true
+}
+
+// d3dStorageMipFloor returns the lowest mip level of texture tex that a storage binding of regs names, or 0 if none names one above level 0. Direct3D 11 unbinds an SRV that overlaps a bound UAV, which would read a shader's own texture as zeros, so a sampled binding of tex beside such a storage binding keeps only the levels before that one, as a pass that makes each level of a mip chain from the previous one needs.
+func d3dStorageMipFloor(regs []d3dRegisterBinding, bound [8]*d3dTrackedBindGroup, tex driver.GPUID) uint32 {
+	floor, found := uint32(0), false
+	for _, rb := range regs {
+		if rb.Kind != shaderir.BindingStorageTexture {
+			continue
+		}
+		if e, ok := d3dResolveBinding(rb, bound); ok && e.Texture == tex && (!found || e.MipLevel < floor) {
+			floor, found = e.MipLevel, true
+		}
+	}
+	return floor
 }
 
 // d3dBindingStageKind is a helper alias for readability when dispatching shaderir.BindingKind in native binding loops.

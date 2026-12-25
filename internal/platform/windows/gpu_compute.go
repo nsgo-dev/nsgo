@@ -148,19 +148,19 @@ func (b *d3d11BufferHandle) uavForRange(d3d *comObject, mainByteWidth uint32, of
 	return v
 }
 
-// storageUAV returns the UAV a storage binding of mip level mip and array layer layer writes: the texture's own UAV for level 0 and layer 0, else one narrowed from full (d3dStorageUAVDescriptor), which lives as long as the texture.
+// storageUAV returns the UAV a storage binding of mip level mip and array layer layer writes: the texture's own UAV where that covers no more, else one narrowed from full (d3dStorageUAVDescriptor), which lives as long as the texture. The own UAV of an array or cube texture covers every layer, and Direct3D 11 unbinds it when a UAV of another layer is bound beside it.
 func (t *d3d11TextureHandle) storageUAV(d3d *comObject, full d3d11UAVDesc, mip, layer uint32) *comObject {
 	if t == nil || t.uav == nil {
 		return nil
 	}
-	if mip == 0 && layer == 0 {
+	desc := d3dStorageUAVDescriptor(full, mip, layer)
+	if desc == full {
 		return t.uav
 	}
 	key := uint64(mip)<<32 | uint64(layer)
 	if v := t.subUAVs[key]; v != nil {
 		return v
 	}
-	desc := d3dStorageUAVDescriptor(full, mip, layer)
 	var v *comObject
 	if failed(d3d.call(d3dCreateUnorderedAccessView, t.tex.ptr(), uintptr(unsafe.Pointer(&desc)), uintptr(unsafe.Pointer(&v)))) || v == nil {
 		return nil
@@ -169,6 +169,30 @@ func (t *d3d11TextureHandle) storageUAV(d3d *comObject, full d3d11UAVDesc, mip, 
 		t.subUAVs = map[uint64]*comObject{}
 	}
 	t.subUAVs[key] = v
+	return v
+}
+
+// sampledSRV returns the SRV of t's first levels mip levels, narrowed from full, which lives as long as the texture, or t's own SRV for 0 levels.
+func (t *d3d11TextureHandle) sampledSRV(d3d *comObject, full d3d11SRVDesc, levels uint32) *comObject {
+	if t == nil {
+		return nil
+	}
+	if t.srv == nil || levels == 0 {
+		return t.srv
+	}
+	if v := t.subSRVs[levels]; v != nil {
+		return v
+	}
+	desc := full
+	desc.u0, desc.u1 = 0, levels // MostDetailedMip, MipLevels
+	var v *comObject
+	if failed(d3d.call(d3dCreateShaderResourceView, t.tex.ptr(), uintptr(unsafe.Pointer(&desc)), uintptr(unsafe.Pointer(&v)))) || v == nil {
+		return nil
+	}
+	if t.subSRVs == nil {
+		t.subSRVs = map[uint32]*comObject{}
+	}
+	t.subSRVs[levels] = v
 	return v
 }
 
@@ -359,10 +383,12 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 				}
 			case shaderir.BindingTexture:
 				if tt := lookup.textures[e.Texture]; tt != nil {
-					if th, _ := tt.handle.(*d3d11TextureHandle); th != nil && th.srv != nil {
-						ptr := th.srv.ptr()
-						ctx.call(ctxCSSetShaderResources, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)))
-						maxCSSRV = max(maxCSSRV, rb.Register+1)
+					if th, _ := tt.handle.(*d3d11TextureHandle); th != nil {
+						if srv := th.sampledSRV(g.d3d, tt.srvDesc, d3dStorageMipFloor(activePipe.csRegs, boundGroups, e.Texture)); srv != nil {
+							ptr := srv.ptr()
+							ctx.call(ctxCSSetShaderResources, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)))
+							maxCSSRV = max(maxCSSRV, rb.Register+1)
+						}
 					}
 				}
 			case shaderir.BindingStorageBufferRead:

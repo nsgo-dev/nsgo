@@ -514,7 +514,7 @@ type BindGroupEntry struct {
 	Offset  uint64
 	Size    uint64 // 0 binds to the end of Buffer
 	Texture *Texture
-	// MipLevel and ArrayLayer pick the one subresource a storage-texture binding reads and writes: a mip level and, of a Dim2DArray or DimCube texture, a layer or cube face, bound as a texture_storage_2d. A Dim3D texture's level binds every depth slice. Other bindings leave both zero.
+	// MipLevel and ArrayLayer pick the one subresource a storage-texture binding reads and writes: a mip level and, of a Dim2DArray or DimCube texture, a layer or cube face, bound as a texture_storage_2d. A Dim3D texture's level binds every depth slice. Other bindings leave both zero. A dispatch may read the texture's other levels through a BindingTexture entry; on Direct3D 11 that entry then sees only the levels before the lowest one bound for storage.
 	MipLevel   uint32
 	ArrayLayer uint32
 	Sampler    *Sampler

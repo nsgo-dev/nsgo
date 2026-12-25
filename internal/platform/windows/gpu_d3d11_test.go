@@ -1728,6 +1728,42 @@ func TestD3D11ComputeFeatureLevelLimitsAndDescriptors(t *testing.T) {
 	if got := d3dStorageUAVDescriptor(d3dTexture3DUAVDescriptor(vol), 1, 0); got != (d3d11UAVDesc{format: dxgiFmtR16G16B16A16Float, viewDimension: d3d11UAVDimTexture3D, u0: 1, u2: ^uint32(0)}) {
 		t.Fatalf("3D storage uav at mip 1 = %+v", got)
 	}
+	// Level 0 of layer 0 leaves the array's other layers to other UAVs, while a 2D texture's and a volume's own UAVs already cover level 0 alone.
+	if got := d3dStorageUAVDescriptor(d3dTexture2DUAVDescriptor(arr, tdArr), 0, 0); got != (d3d11UAVDesc{format: dxgiFmtR8G8B8A8Unorm, viewDimension: d3d11UAVDimTexture2DArray, u2: 1}) {
+		t.Fatalf("2D-array storage uav at mip 0, layer 0 = %+v", got)
+	}
+	for _, full := range []d3d11UAVDesc{uav, d3dTexture3DUAVDescriptor(vol)} {
+		if got := d3dStorageUAVDescriptor(full, 0, 0); got != full {
+			t.Fatalf("storage uav at mip 0 = %+v, want the texture's own %+v", got, full)
+		}
+	}
+}
+
+// A sampled binding of a texture whose later levels storage bindings write covers only the levels before the lowest of them, whatever group each is in, since Direct3D 11 unbinds an SRV that overlaps a bound UAV (#6023).
+func TestD3D11StorageMipFloor(t *testing.T) {
+	regs := []d3dRegisterBinding{
+		{Group: 0, Binding: 0, Kind: shaderir.BindingTexture},
+		{Group: 0, Binding: 1, Kind: shaderir.BindingStorageTexture},
+		{Group: 1, Binding: 0, Kind: shaderir.BindingStorageTexture},
+	}
+	for _, tc := range []struct {
+		name string
+		a, b driver.GPUBindGroupEntry
+		want uint32
+	}{
+		{"next level", driver.GPUBindGroupEntry{Texture: 7, MipLevel: 2}, driver.GPUBindGroupEntry{Texture: 8, MipLevel: 1}, 2},
+		{"lowest of two", driver.GPUBindGroupEntry{Texture: 7, MipLevel: 3}, driver.GPUBindGroupEntry{Texture: 7, MipLevel: 2}, 2},
+		{"level 0", driver.GPUBindGroupEntry{Texture: 7}, driver.GPUBindGroupEntry{Texture: 7, MipLevel: 2}, 0},
+		{"other textures", driver.GPUBindGroupEntry{Texture: 8, MipLevel: 2}, driver.GPUBindGroupEntry{Texture: 9, MipLevel: 1}, 0},
+	} {
+		bound := [8]*d3dTrackedBindGroup{
+			{entries: map[uint32]driver.GPUBindGroupEntry{0: {Texture: 7}, 1: tc.a}},
+			{entries: map[uint32]driver.GPUBindGroupEntry{0: tc.b}},
+		}
+		if got := d3dStorageMipFloor(regs, bound, 7); got != tc.want {
+			t.Errorf("%s: d3dStorageMipFloor = %d, want %d", tc.name, got, tc.want)
+		}
+	}
 }
 
 func TestD3D11ComputeWorkgroupLimitValidation(t *testing.T) {

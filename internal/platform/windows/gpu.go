@@ -282,6 +282,8 @@ type d3d11TextureHandle struct {
 	sliceRTVs               map[uint64]*comObject
 	// subUAVs holds the UAVs storage bindings of one mip level and array layer made, keyed by mip level << 32 | array layer.
 	subUAVs map[uint64]*comObject
+	// subSRVs holds the SRVs of the first mip levels alone that sampled bindings use beside a storage binding of a later one, keyed by their number of levels.
+	subSRVs map[uint32]*comObject
 	// shared is the shared texture an imported plane views, and mutex its IDXGIKeyedMutex (gpu_external.go).
 	shared *d3d11SharedTexture
 	mutex  *comObject
@@ -311,6 +313,11 @@ func (t *d3d11TextureHandle) Release() {
 		delete(t.subUAVs, k)
 	}
 	t.subUAVs = nil
+	for k, v := range t.subSRVs {
+		v.release()
+		delete(t.subSRVs, k)
+	}
+	t.subSRVs = nil
 	releaseAll(&t.mutex, &t.uav, &t.dsv, &t.rtv, &t.srv, &t.tex)
 	if t.shared != nil {
 		t.shared.release()
