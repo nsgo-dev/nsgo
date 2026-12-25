@@ -212,7 +212,8 @@ type markedClauseRun struct {
 // back to the field's own styling.
 func packSRGBColor(r, g, b, a float64) driver.Color {
 	part := func(v float64) uint32 {
-		return uint32(max(min(v, 1), 0)*255 + 0.5)
+		// Rounded before the add, so arm64 cannot fuse the two and the channel matches amd64's (#6079).
+		return uint32(float64(max(min(v, 1), 0)*255) + 0.5)
 	}
 	alpha := part(a)
 	if alpha == 0 {

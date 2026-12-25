@@ -193,14 +193,15 @@ func FadeImage(s driver.Side) uintptr {
 	pix := make([]byte, 4*n)
 	for i := range n {
 		// The image's pixels run from its top or left.
-		a := (float64(i) + 0.5) / n
+		// Each float64 conversion rounds a product, or a division by a power of two, before what is added to it, so arm64 fuses none and the mask matches amd64's (#6079).
+		a := float64((float64(i) + 0.5) / n)
 		if s == driver.SideTop || s == driver.SideLeft {
 			a = 1 - a
 		}
 		// Most of the blur is under the bars, as AppKit's: past them,
 		// its tail blurs only a little.
 		a *= a
-		v := byte(a*255 + 0.5)
+		v := byte(float64(a*255) + 0.5)
 		pix[4*i], pix[4*i+1], pix[4*i+2], pix[4*i+3] = v, v, v, v
 	}
 	w, h := 1, n

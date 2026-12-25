@@ -88,3 +88,10 @@ func publishedEnvironment(env, previous driver.Environment, hasPrevious bool) dr
 func shouldAnchorActionSheetPopover(idiom driver.Idiom) bool {
 	return idiom != driver.IdiomPhone
 }
+
+// packTint packs a tint's sRGB components from 0 to 1 into an opaque color. It is here, not in ios.go, so TestColorMathEmitsNoFusedMultiplyAdd can compile it without Xcode's SDK.
+func packTint(r, g, b float64) driver.Color {
+	// Rounded before the add, so arm64 cannot fuse the two and the channel matches amd64's (#6079).
+	channel := func(c float64) uint32 { return uint32(float64(max(0, min(1, c))*255) + 0.5) }
+	return driver.RGB(channel(r)<<16 | channel(g)<<8 | channel(b))
+}

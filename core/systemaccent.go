@@ -52,5 +52,6 @@ func relativeLuminance(c Color) float64 {
 		return math.Pow((v+0.055)/1.055, 2.4)
 	}
 	r, g, b, _ := c.Components()
-	return 0.2126*linear(r) + 0.7152*linear(g) + 0.0722*linear(b)
+	// The float64 conversions round each product before the add, so arm64 fuses none into a multiply-add and the foreground picked matches amd64's (#6079).
+	return float64(0.2126*linear(r)) + float64(0.7152*linear(g)) + float64(0.0722*linear(b))
 }

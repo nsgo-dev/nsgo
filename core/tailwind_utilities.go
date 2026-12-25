@@ -2319,7 +2319,8 @@ func withAlpha(c Color, a float32) Color {
 	if c.IsDeferred() {
 		return c.Faded(a)
 	}
-	alpha := float32(c&0xff) * a
+	// The float32 conversion rounds the product before the add, so arm64 cannot fuse them into a multiply-add and the alpha matches amd64's (#6079).
+	alpha := float32(float32(c&0xff) * a)
 	out := Color(uint32(c)&^0xff) | Color(uint32(alpha+0.5))
 	if out == 0 {
 		return clearColor

@@ -871,7 +871,8 @@ func (s *surface) pickScreenColor(id uint32) {
 		c := color.Send(sel("colorUsingColorSpace:"), srgb)
 		part := func(name string) uint32 {
 			v := objc.Send[float64](c, sel(name))
-			return uint32(max(min(v, 1), 0)*255 + 0.5)
+			// Rounded before the add, so arm64 cannot fuse the two and the channel matches amd64's (#6079).
+			return uint32(float64(max(min(v, 1), 0)*255) + 0.5)
 		}
 		packed := part("redComponent")<<24 | part("greenComponent")<<16 | part("blueComponent")<<8 | part("alphaComponent")
 		s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Finished: true, Data: driver.Color(packed)})

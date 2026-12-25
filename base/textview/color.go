@@ -157,9 +157,10 @@ func hslToRGB(h, s, l float64) (r, g, b float64) {
 	h = math.Mod(math.Mod(h, 360)+360, 360) / 360
 	s, l = min(max(s, 0), 1), min(max(l, 0), 1)
 	f := func(n float64) float64 {
-		k := math.Mod(n+h*12, 12)
+		// The float64 conversions round each product before the add, so arm64 fuses none and the channels match amd64's (#6079).
+		k := math.Mod(n+float64(h*12), 12)
 		a := s * min(l, 1-l)
-		return l - a*max(-1, min(k-3, 9-k, 1))
+		return l - float64(a*max(-1, min(k-3, 9-k, 1)))
 	}
 	return f(0), f(8), f(4)
 }

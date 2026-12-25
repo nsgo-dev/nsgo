@@ -572,8 +572,9 @@ func (e *ScrollEdge) softStops(most float32, reach Points, color func(cover floa
 	const steps = 8
 	stops := make([]GradientStop, steps+1)
 	for i := range stops {
-		t := float32(i) / steps
-		stops[i] = GradientStop{Color: color(most * (1 - t*t*(3-2*t))), Offset: from + (to-from)*t}
+		// The float32 conversions round each product, and the division by a power of two that compiles to one, before what is added to it, so arm64 fuses none and the stops match amd64's (#6079).
+		t := float32(float32(i) / steps)
+		stops[i] = GradientStop{Color: color(float32(most * (1 - float32(t*t*(3-float32(2*t)))))), Offset: from + float32((to-from)*t)}
 	}
 	return stops
 }
@@ -627,7 +628,7 @@ func FadeStops(edges *[4]ScrollEdge, k [4]float32, length Points, horizontal boo
 	var stops []GradientStop
 	if e := &edges[lead]; e.FadesContent() && k[lead] > 0 {
 		f := float32(min(e.Band()/length, 1))
-		fade := e.Fade(EdgeTint * k[lead])
+		fade := e.Fade(float32(EdgeTint * k[lead]))
 		stops = append(stops, GradientStop{Color: fade[0].Color})
 		for _, st := range fade {
 			stops = append(stops, GradientStop{Color: st.Color, Offset: st.Offset * f})
@@ -635,13 +636,13 @@ func FadeStops(edges *[4]ScrollEdge, k [4]float32, length Points, horizontal boo
 	}
 	if e := &edges[trail]; e.FadesContent() && k[trail] > 0 {
 		f := float32(min(e.Band()/length, 1))
-		fade := e.Fade(EdgeTint * k[trail])
+		fade := e.Fade(float32(EdgeTint * k[trail]))
 		var from float32
 		if len(stops) > 0 {
 			from = stops[len(stops)-1].Offset
 		}
 		for _, st := range slices.Backward(fade) {
-			stops = append(stops, GradientStop{Color: st.Color, Offset: max(1-st.Offset*f, from)})
+			stops = append(stops, GradientStop{Color: st.Color, Offset: max(1-float32(st.Offset*f), from)})
 		}
 		stops = append(stops, GradientStop{Color: fade[0].Color, Offset: 1})
 	}

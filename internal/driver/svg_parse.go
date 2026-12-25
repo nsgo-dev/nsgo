@@ -793,7 +793,8 @@ func svgAlpha(c Color, alpha float32) Color {
 	if alpha >= 1 {
 		return c
 	}
-	a := float32(c&0xff) * alpha
+	// Rounded before the add, so arm64 cannot fuse the two and the alpha matches amd64's (#6079).
+	a := float32(float32(c&0xff) * alpha)
 	return Color(uint32(c)&^0xff | uint32(a+0.5))
 }
 

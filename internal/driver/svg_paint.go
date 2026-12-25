@@ -317,10 +317,11 @@ func (g *CanvasGradient) average() Color {
 	add := func(c0, c1 Color, w float64) {
 		r0, g0, b0, a0 := c0.Components()
 		r1, g1, b1, a1 := c1.Components()
-		sum[0] += w * (r0*a0 + r1*a1) / 2
-		sum[1] += w * (g0*a0 + g1*a1) / 2
-		sum[2] += w * (b0*a0 + b1*a1) / 2
-		sum[3] += w * (a0 + a1) / 2
+		// Every product is rounded before it is added, so arm64 fuses none and the color matches amd64's (#6079).
+		sum[0] += float64(w * (float64(r0*a0) + float64(r1*a1)) / 2)
+		sum[1] += float64(w * (float64(g0*a0) + float64(g1*a1)) / 2)
+		sum[2] += float64(w * (float64(b0*a0) + float64(b1*a1)) / 2)
+		sum[3] += float64(w * (a0 + a1) / 2)
 	}
 	s := g.Stops
 	first, last := s[0], s[len(s)-1]

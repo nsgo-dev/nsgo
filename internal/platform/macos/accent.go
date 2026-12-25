@@ -53,7 +53,8 @@ func resolveControlAccentColor(appearance objc.ID) driver.Color {
 
 func packSRGBOpaque(r, g, b float64) driver.Color {
 	part := func(v float64) uint32 {
-		return uint32(max(min(v, 1), 0)*255 + 0.5)
+		// Rounded before the add, so arm64 cannot fuse the two and the channel matches amd64's (#6079).
+		return uint32(float64(max(min(v, 1), 0)*255) + 0.5)
 	}
 	return driver.Color(part(r)<<24 | part(g)<<16 | part(b)<<8 | 0xff)
 }

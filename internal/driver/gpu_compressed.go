@@ -133,7 +133,8 @@ func decodeCompressedBlock(format GPUTextureFormat, block []byte, out *[64]byte)
 		decodeBC6HTexels(format, block, &texels)
 		for i, c := range texels {
 			for ch, v := range c {
-				out[i*4+ch] = uint8(min(max(v, 0), 1)*255 + 0.5)
+				// Rounded before the add, so arm64 cannot fuse the two and the channel matches amd64's (#6079).
+				out[i*4+ch] = uint8(float32(min(max(v, 0), 1)*255) + 0.5)
 			}
 		}
 	case GPUFormatBC7RGBAUnorm, GPUFormatBC7RGBAUnormSRGB:

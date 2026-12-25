@@ -1542,7 +1542,8 @@ func lerpColor(a, b Color, t float64) Color {
 	var out Color
 	for shift := 0; shift < 32; shift += 8 {
 		x, y := float64(a>>shift&0xff), float64(b>>shift&0xff)
-		out |= Color(math.Round(x+(y-x)*t)) << shift
+		// Rounded before the add, so arm64 cannot fuse the two and the channel matches amd64's (#6079).
+		out |= Color(math.Round(x+float64((y-x)*t))) << shift
 	}
 	return out
 }

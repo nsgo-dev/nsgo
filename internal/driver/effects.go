@@ -139,7 +139,8 @@ func (m ColorMatrix) Then(n ColorMatrix) ColorMatrix {
 		for c := range 5 {
 			var v float32
 			for k := range 4 {
-				v += n[r*5+k] * m[k*5+c]
+				// Rounded before the add, so arm64 cannot fuse the two and the matrix matches amd64's (#6079).
+				v += float32(n[r*5+k] * m[k*5+c])
 			}
 			if c == 4 {
 				v += n[r*5+4]
@@ -153,6 +154,7 @@ func (m ColorMatrix) Then(n ColorMatrix) ColorMatrix {
 // Matrix returns the color matrix of a color filter, as CSS's Filter
 // Effects define them, and false for a blur or a drop shadow.
 func (f Filter) Matrix() (ColorMatrix, bool) {
+	// The float32 conversions below round each product before the add, so arm64 fuses none into a multiply-add and the matrices match amd64's (#6079).
 	a := f.Amount
 	rgb := func(r, g, b [3]float32) ColorMatrix {
 		return ColorMatrix{r[0], r[1], r[2], 0, 0, g[0], g[1], g[2], 0, 0, b[0], b[1], b[2], 0, 0, 0, 0, 0, 1, 0}
@@ -165,27 +167,27 @@ func (f Filter) Matrix() (ColorMatrix, bool) {
 		return ColorMatrix{a, 0, 0, 0, t, 0, a, 0, 0, t, 0, 0, a, 0, t, 0, 0, 0, 1, 0}, true
 	case FilterGrayscale:
 		g := 1 - min(max(a, 0), 1)
-		return rgb([3]float32{0.2126 + 0.7874*g, 0.7152 - 0.7152*g, 0.0722 - 0.0722*g},
-			[3]float32{0.2126 - 0.2126*g, 0.7152 + 0.2848*g, 0.0722 - 0.0722*g},
-			[3]float32{0.2126 - 0.2126*g, 0.7152 - 0.7152*g, 0.0722 + 0.9278*g}), true
+		return rgb([3]float32{0.2126 + float32(0.7874*g), 0.7152 - float32(0.7152*g), 0.0722 - float32(0.0722*g)},
+			[3]float32{0.2126 - float32(0.2126*g), 0.7152 + float32(0.2848*g), 0.0722 - float32(0.0722*g)},
+			[3]float32{0.2126 - float32(0.2126*g), 0.7152 - float32(0.7152*g), 0.0722 + float32(0.9278*g)}), true
 	case FilterSepia:
 		s := 1 - min(max(a, 0), 1)
-		return rgb([3]float32{0.393 + 0.607*s, 0.769 - 0.769*s, 0.189 - 0.189*s},
-			[3]float32{0.349 - 0.349*s, 0.686 + 0.314*s, 0.168 - 0.168*s},
-			[3]float32{0.272 - 0.272*s, 0.534 - 0.534*s, 0.131 + 0.869*s}), true
+		return rgb([3]float32{0.393 + float32(0.607*s), 0.769 - float32(0.769*s), 0.189 - float32(0.189*s)},
+			[3]float32{0.349 - float32(0.349*s), 0.686 + float32(0.314*s), 0.168 - float32(0.168*s)},
+			[3]float32{0.272 - float32(0.272*s), 0.534 - float32(0.534*s), 0.131 + float32(0.869*s)}), true
 	case FilterSaturate:
-		return rgb([3]float32{0.213 + 0.787*a, 0.715 - 0.715*a, 0.072 - 0.072*a},
-			[3]float32{0.213 - 0.213*a, 0.715 + 0.285*a, 0.072 - 0.072*a},
-			[3]float32{0.213 - 0.213*a, 0.715 - 0.715*a, 0.072 + 0.928*a}), true
+		return rgb([3]float32{0.213 + float32(0.787*a), 0.715 - float32(0.715*a), 0.072 - float32(0.072*a)},
+			[3]float32{0.213 - float32(0.213*a), 0.715 + float32(0.285*a), 0.072 - float32(0.072*a)},
+			[3]float32{0.213 - float32(0.213*a), 0.715 - float32(0.715*a), 0.072 + float32(0.928*a)}), true
 	case FilterHueRotate:
 		s64, c64 := math.Sincos(float64(a) * math.Pi / 180)
 		s, c := float32(s64), float32(c64)
-		return rgb([3]float32{0.213 + c*0.787 - s*0.213, 0.715 - c*0.715 - s*0.715, 0.072 - c*0.072 + s*0.928},
-			[3]float32{0.213 - c*0.213 + s*0.143, 0.715 + c*0.285 + s*0.140, 0.072 - c*0.072 - s*0.283},
-			[3]float32{0.213 - c*0.213 - s*0.787, 0.715 - c*0.715 + s*0.715, 0.072 + c*0.928 + s*0.072}), true
+		return rgb([3]float32{0.213 + float32(c*0.787) - float32(s*0.213), 0.715 - float32(c*0.715) - float32(s*0.715), 0.072 - float32(c*0.072) + float32(s*0.928)},
+			[3]float32{0.213 - float32(c*0.213) + float32(s*0.143), 0.715 + float32(c*0.285) + float32(s*0.140), 0.072 - float32(c*0.072) - float32(s*0.283)},
+			[3]float32{0.213 - float32(c*0.213) - float32(s*0.787), 0.715 - float32(c*0.715) + float32(s*0.715), 0.072 + float32(c*0.928) + float32(s*0.072)}), true
 	case FilterInvert:
 		v := min(max(a, 0), 1)
-		k := 1 - 2*v
+		k := 1 - float32(2*v)
 		return ColorMatrix{k, 0, 0, 0, v, 0, k, 0, 0, v, 0, 0, k, 0, v, 0, 0, 0, 1, 0}, true
 	case FilterOpacity:
 		m := IdentityColorMatrix

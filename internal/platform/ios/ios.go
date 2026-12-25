@@ -1289,8 +1289,7 @@ func tintAccent(view, traits objc.ID) driver.Color {
 	if !objc.Send[bool](tint, sel("getRed:green:blue:alpha:"), &r, &g, &b, &a) || a <= 0 {
 		return 0
 	}
-	channel := func(c float64) uint32 { return uint32(max(0, min(1, c))*255 + 0.5) }
-	return driver.RGB(channel(r)<<16 | channel(g)<<8 | channel(b))
+	return packTint(r, g, b)
 }
 
 func (s *surface) buildEnvironment(lazy bool) driver.Environment {

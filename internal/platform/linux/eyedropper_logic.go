@@ -40,7 +40,8 @@ func portalColorFromRGB(code uint32, r, g, b float64) (driver.Color, bool) {
 		return 0, false
 	}
 	part := func(v float64) uint32 {
-		return uint32(max(min(v, 1), 0)*255 + 0.5)
+		// Rounded before the add, so arm64 cannot fuse the two and the channel matches amd64's (#6079).
+		return uint32(float64(max(min(v, 1), 0)*255) + 0.5)
 	}
 	packed := part(r)<<24 | part(g)<<16 | part(b)<<8 | 0xff
 	return driver.Color(packed), true

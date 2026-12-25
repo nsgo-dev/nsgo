@@ -348,7 +348,8 @@ func tintPixel(pixel uint32, tint [4]float64) uint32 {
 	var out uint32
 	for k := range tint {
 		channel := pixel >> (8 * k) & 255
-		tinted := uint32(float64(channel)*min(max(tint[k], 0), 1) + .5)
+		// Rounded before the add, so arm64 cannot fuse the two and the channel matches amd64's (#6079).
+		tinted := uint32(float64(float64(channel)*min(max(tint[k], 0), 1)) + .5)
 		out |= tinted << (8 * k)
 	}
 	return out

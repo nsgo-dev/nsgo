@@ -158,8 +158,8 @@ func (f *fader) alpha(t *fadeText, i int, now time.Time) float32 {
 			if p >= 1 {
 				return 1
 			}
-			// Ease out: quick to show, slow to settle.
-			e := 1 - (1-p)*(1-p)*(1-p)
+			// Ease out: quick to show, slow to settle. The product is rounded before the subtraction, so arm64 cannot fuse the two and the opacity matches amd64's (#6079).
+			e := 1 - float64((1-p)*(1-p)*(1-p))
 			return float32(math.Round(e*fadeLevels) / fadeLevels)
 		}
 		from = r.end

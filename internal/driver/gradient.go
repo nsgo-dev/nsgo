@@ -281,7 +281,8 @@ func resolveStops(in []ColorStop, line float64) []GradientStop {
 func repeatStops(stops []GradientStop, period, reach float32) []GradientStop {
 	first := stops[0].Offset
 	k := float32(math.Floor(float64(first / period)))
-	start := first - k*period
+	// Rounded before the subtraction, so arm64 cannot fuse the two and the stops match amd64's (#6079).
+	start := first - float32(k*period)
 	if start > 0 {
 		start -= period
 	}
@@ -358,7 +359,7 @@ func bisect(out []GradientStop, a, b GradientStop, t0, t1 float32, space ColorSp
 	}
 	*budget--
 	out = bisect(out, a, b, t0, mid, space, budget)
-	out = append(out, GradientStop{Color: want, Offset: a.Offset + (b.Offset-a.Offset)*mid})
+	out = append(out, GradientStop{Color: want, Offset: a.Offset + float32((b.Offset-a.Offset)*mid)})
 	return bisect(out, a, b, mid, t1, space, budget)
 }
 

@@ -73,12 +73,13 @@ func FitPremultiplied(pix []byte, srcW, srcH, dstW, dstH int) []byte {
 						if wx <= 0 {
 							continue
 						}
-						w := wx * wy
+						// The float64 conversions here and below round each product before the add, so arm64 fuses none into a multiply-add and the pixels match amd64's (#6079).
+						w := float64(wx * wy)
 						i := row + sx*4
-						c0 += float64(pix[i]) * w
-						c1 += float64(pix[i+1]) * w
-						c2 += float64(pix[i+2]) * w
-						c3 += float64(pix[i+3]) * w
+						c0 += float64(float64(pix[i]) * w)
+						c1 += float64(float64(pix[i+1]) * w)
+						c2 += float64(float64(pix[i+2]) * w)
+						c3 += float64(float64(pix[i+3]) * w)
 						area += w
 					}
 				}
@@ -110,7 +111,7 @@ func FitPremultiplied(pix []byte, srcW, srcH, dstW, dstH int) []byte {
 				w11 := fx * fy
 				di := (dy*dstW + ox + x) * 4
 				for c := range 4 {
-					v := float64(pix[i00+c])*w00 + float64(pix[i10+c])*w10 + float64(pix[i01+c])*w01 + float64(pix[i11+c])*w11
+					v := float64(float64(pix[i00+c])*w00) + float64(float64(pix[i10+c])*w10) + float64(float64(pix[i01+c])*w01) + float64(float64(pix[i11+c])*w11)
 					out[di+c] = clampByte(v)
 				}
 			}

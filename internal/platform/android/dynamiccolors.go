@@ -74,7 +74,7 @@ func schemeOf(c [schemeRoles]driver.Color) driver.ColorScheme {
 // tonalPalette is one of the system's palettes, by paletteShades.
 type tonalPalette [len(paletteShades)]driver.Color
 
-// tone is the palette's color at Material's tone t, CIELAB's L*: a shade's own, else between the two shades around it, mixed in CIELAB at lightness t.
+// tone is the palette's color at Material's tone t, CIELAB's L*: a shade's own, else between the two shades around it, mixed in CIELAB at lightness t. The float64 conversions here, in toLab and in fromLab round each product before the add, so arm64 fuses none into a multiply-add and the colors match amd64's (#6079).
 func (p tonalPalette) tone(t float64) driver.Color {
 	// Shades run from tone 100 down to 0.
 	for i := 1; i < len(paletteShades); i++ {
@@ -88,7 +88,7 @@ func (p tonalPalette) tone(t float64) driver.Color {
 			f := (hi - t) / (hi - lo)
 			_, a1, b1 := toLab(p[i-1])
 			_, a2, b2 := toLab(p[i])
-			return fromLab(t, a1+(a2-a1)*f, b1+(b2-b1)*f)
+			return fromLab(t, a1+float64((a2-a1)*f), b1+float64((b2-b1)*f))
 		}
 	}
 	return p[len(p)-1]
@@ -130,17 +130,17 @@ func toLab(c driver.Color) (l, a, b float64) {
 		return math.Pow((v+0.055)/1.055, 2.4)
 	}
 	r, g, bl = lin(r), lin(g), lin(bl)
-	x := (0.4124564*r + 0.3575761*g + 0.1804375*bl) / 0.95047
-	y := 0.2126729*r + 0.7151522*g + 0.0721750*bl
-	z := (0.0193339*r + 0.1191920*g + 0.9503041*bl) / 1.08883
+	x := (float64(0.4124564*r) + float64(0.3575761*g) + float64(0.1804375*bl)) / 0.95047
+	y := float64(0.2126729*r) + float64(0.7151522*g) + float64(0.0721750*bl)
+	z := (float64(0.0193339*r) + float64(0.1191920*g) + float64(0.9503041*bl)) / 1.08883
 	f := func(t float64) float64 {
 		if t > 216.0/24389 {
 			return math.Cbrt(t)
 		}
-		return (24389.0/27*t + 16) / 116
+		return (float64(24389.0/27*t) + 16) / 116
 	}
 	fx, fy, fz := f(x), f(y), f(z)
-	return 116*fy - 16, 500 * (fx - fy), 200 * (fy - fz)
+	return float64(116*fy) - 16, 500 * (fx - fy), 200 * (fy - fz)
 }
 
 // fromLab is the CIELAB color l, a, b in sRGB, each channel clamped.
@@ -151,7 +151,7 @@ func fromLab(l, a, b float64) driver.Color {
 		if t3 := t * t * t; t3 > 216.0/24389 {
 			return t3
 		}
-		return (116*t - 16) * 27 / 24389
+		return (float64(116*t) - 16) * 27 / 24389
 	}
 	x, y, z := inv(fx)*0.95047, inv(fy), inv(fz)*1.08883
 	gamma := func(v float64) uint32 {
@@ -159,12 +159,12 @@ func fromLab(l, a, b float64) driver.Color {
 		if v <= 0.0031308 {
 			v *= 12.92
 		} else {
-			v = 1.055*math.Pow(v, 1/2.4) - 0.055
+			v = float64(1.055*math.Pow(v, 1/2.4)) - 0.055
 		}
 		return uint32(math.Round(v * 255))
 	}
-	r := gamma(3.2404542*x - 1.5371385*y - 0.4985314*z)
-	g := gamma(-0.9692660*x + 1.8760108*y + 0.0415560*z)
-	bl := gamma(0.0556434*x - 0.2040259*y + 1.0572252*z)
+	r := gamma(float64(3.2404542*x) - float64(1.5371385*y) - float64(0.4985314*z))
+	g := gamma(float64(-0.9692660*x) + float64(1.8760108*y) + float64(0.0415560*z))
+	bl := gamma(float64(0.0556434*x) - float64(0.2040259*y) + float64(1.0572252*z))
 	return driver.RGB(r<<16 | g<<8 | bl)
 }

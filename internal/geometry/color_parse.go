@@ -161,7 +161,8 @@ func cssHSL(args []string) (Color, bool, error) {
 	if err != nil || h != h || math.IsInf(h, 0) {
 		return 0, false, nil
 	}
-	h *= turns
+	// Each float64 conversion here rounds a product before what is added to it, so arm64 fuses none into a multiply-add and the channels match amd64's (#6079).
+	h = float64(h * turns)
 	h -= math.Floor(h)
 	s, ok1 := cssChannel(args[1], 100)
 	l, ok2 := cssChannel(args[2], 100)
@@ -170,8 +171,8 @@ func cssHSL(args []string) (Color, bool, error) {
 		return 0, false, nil
 	}
 	f := func(n float64) float64 {
-		k := math.Mod(n+h*12, 12)
-		return l - s*min(l, 1-l)*max(-1, min(k-3, 9-k, 1))
+		k := math.Mod(n+float64(h*12), 12)
+		return l - float64(s*min(l, 1-l)*max(-1, min(k-3, 9-k, 1)))
 	}
 	return PackColor([4]float64{f(0), f(8), f(4), a}), true, nil
 }
