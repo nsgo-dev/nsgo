@@ -1769,7 +1769,8 @@ func (a *App) apply(b *driver.MountBatch) {
 				v.Offset = driver.Point{}
 				continue
 			}
-		} else if v.Kind != KindScroll || v.Scroll.Zooms() {
+		} else if v.Kind != KindScroll || v.Scroll.Zooms() || v.Frame.Size.Width <= 0 || v.Frame.Size.Height <= 0 {
+			// Hidden with its ancestor, a scroll view has no area to clamp to: it keeps its offset until it is laid out again, as on the platforms.
 			continue
 		}
 		end := v.clamp(v.Offset)
