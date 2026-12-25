@@ -212,6 +212,10 @@ func temporaryUninstaller(self, dir string, silent bool, language uint16) error 
 	}
 	command.Dir = filepath.Dir(temp) // Do not hold the directory the cleanup must remove.
 	command.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000}
+	// The copy does the work and reports its errors, a silent uninstall's included, to whoever started the original. A process without a standard error passes none (a nil *os.File would make a non-nil Writer).
+	if os.Stderr != nil {
+		command.Stderr = os.Stderr
+	}
 	if err := command.Run(); err != nil {
 		os.RemoveAll(temp)
 		return err
