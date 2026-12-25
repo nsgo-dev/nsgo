@@ -85,6 +85,9 @@ func openTrackDecoder(uri string) (*trackDecoder, string) {
 	gObjectSetProperty(source, cstr("uri"), &value)
 	gValueUnset(&value)
 	gstObjectUnref(source)
+	if remoteAudio(uri) {
+		patchMP3Stream(pipeline)
+	}
 	var state int32
 	if gstElementSetState(pipeline, gstStatePlaying) == gstStateChangeFail ||
 		gstElementGetState(pipeline, &state, nil, uint64(10*time.Second)) == gstStateChangeFail || state != gstStatePlaying {

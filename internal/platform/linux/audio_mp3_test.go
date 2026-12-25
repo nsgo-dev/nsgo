@@ -66,51 +66,162 @@ func TestLinuxAudioMP3sPlayWithoutTheirEncodersDelay(t *testing.T) {
 					t.Fatal(err)
 				}
 				for name, src := range map[string]driver.ImageSource{"bytes": {Data: data}, "a file": {URI: path}} {
-					p := &linuxPlayer{owner: w, audio: &linuxAudio{root: w}, source: src, volume: 1}
-					d, message := openTrackDecoder(p.trackSourceURI(src))
-					if d == nil {
-						t.Fatal(message)
-					}
-					for _, at := range []int{0, from} {
-						var got []byte
-						for deadline := time.Now().Add(5 * time.Second); len(got) < (to-from)*soundFrameBytes && time.Now().Before(deadline); {
-							pcm, end, ok := d.frames(at+len(got)/soundFrameBytes, to-from-len(got)/soundFrameBytes)
-							if end || !ok {
-								t.Fatalf("a track of %s ended at frame %d: %v", name, at+len(got)/soundFrameBytes, ok)
-							}
-							if len(pcm) == 0 {
-								time.Sleep(time.Millisecond)
-							}
-							got = append(got, pcm...)
-						}
-						if len(got) != (to-from)*soundFrameBytes {
-							t.Fatalf("a track of %s gave %d frames", name, len(got)/soundFrameBytes)
-						}
-						checkLag(t, "a track of "+name+" from "+trackTime(int64(at)).String(), got, trackTime(int64(at)), f)
-					}
-					d.close()
-					p.file.close()
-
-					w.onLoop(t, func() { p = &linuxPlayer{owner: w, audio: &linuxAudio{root: w}, source: src, volume: 1}; p.prepare() })
-					var loaded bool
-					for deadline := time.Now().Add(5 * time.Second); !loaded && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-						w.onLoop(t, func() {
-							p.tick(time.Now())
-							loaded = p.loaded
-						})
-					}
-					var duration time.Duration
-					w.onLoop(t, func() {
-						duration = p.duration
-						p.close()
-					})
-					if (duration - mp3tagtest.Length).Abs() > time.Millisecond {
-						t.Errorf("a player of %s is %v long, want %v", name, duration, mp3tagtest.Length)
-					}
+					checkMP3Track(t, w, name, src, f, 0, from)
+					checkMP3Player(t, w, name, src)
 				}
 			})
 		}
 	}
+}
+
+// checkMP3Track streams src as a looping player does, from each of the frames froms in turn, and checks that it plays f's audio from there on.
+func checkMP3Track(t *testing.T, w *window, name string, src driver.ImageSource, f mp3tagtest.File, froms ...int) {
+	t.Helper()
+	const want = soundRate / 5
+	p := &linuxPlayer{owner: w, audio: &linuxAudio{root: w}, source: src, volume: 1}
+	defer p.file.close()
+	d, message := openTrackDecoder(p.trackSourceURI(src))
+	if d == nil {
+		t.Fatalf("a track of %s: %s", name, message)
+	}
+	defer d.close()
+	for _, at := range froms {
+		var got []byte
+		for deadline := time.Now().Add(5 * time.Second); len(got) < want*soundFrameBytes && time.Now().Before(deadline); {
+			pcm, end, ok := d.frames(at+len(got)/soundFrameBytes, want-len(got)/soundFrameBytes)
+			if end || !ok {
+				t.Fatalf("a track of %s ended at frame %d: %v", name, at+len(got)/soundFrameBytes, ok)
+			}
+			if len(pcm) == 0 {
+				time.Sleep(time.Millisecond)
+			}
+			got = append(got, pcm...)
+		}
+		if len(got) != want*soundFrameBytes {
+			t.Fatalf("a track of %s gave %d frames", name, len(got)/soundFrameBytes)
+		}
+		checkLag(t, "a track of "+name+" from "+trackTime(int64(at)).String(), got, trackTime(int64(at))%mp3tagtest.RepeatPeriod, f)
+	}
+}
+
+// loadMP3Player opens src in playbin.
+func loadMP3Player(t *testing.T, w *window, name string, src driver.ImageSource) *linuxPlayer {
+	t.Helper()
+	var p *linuxPlayer
+	w.onLoop(t, func() {
+		p = &linuxPlayer{owner: w, audio: &linuxAudio{root: w}, source: src, volume: 1}
+		p.prepare()
+	})
+	t.Cleanup(func() { w.onLoop(t, p.close) })
+	awaitMP3Player(t, w, p, "load "+name, func() bool { return p.loaded })
+	return p
+}
+
+func awaitMP3Player(t *testing.T, w *window, p *linuxPlayer, what string, done func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var ok bool
+		w.onLoop(t, func() {
+			p.tick(time.Now())
+			ok = done()
+		})
+		if ok {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("a player did not %s", what)
+		}
+	}
+}
+
+func checkMP3Player(t *testing.T, w *window, name string, src driver.ImageSource) {
+	t.Helper()
+	p := loadMP3Player(t, w, name, src)
+	var duration time.Duration
+	w.onLoop(t, func() { duration = p.duration })
+	if (duration - mp3tagtest.Length).Abs() > time.Millisecond {
+		t.Errorf("a player of %s is %v long, want %v", name, duration, mp3tagtest.Length)
+	}
+}
+
+// TestLinuxAudioMP3StreamsPlayWithoutTheirEncodersDelay streams ffmpeg's MP3s from servers with and without ranges, and checks them like the local files.
+func TestLinuxAudioMP3StreamsPlayWithoutTheirEncodersDelay(t *testing.T) {
+	if !loadSound() || !gstFeature("souphttpsrc") {
+		t.Skip("GStreamer or its HTTP source is unavailable")
+	}
+	w := startTestWindow(t, func(*core.Scope) core.Node { return core.View{} }, Options{Title: t.Name(), Width: 200, Height: 100})
+	const from = soundRate / 10
+	for i, f := range mp3tagtest.Files {
+		for _, how := range mp3tagtest.Servings {
+			if i > 0 && how != mp3tagtest.Ranges && how != mp3tagtest.NoRanges {
+				continue
+			}
+			t.Run(f.Name+" with "+string(how), func(t *testing.T) {
+				src := driver.ImageSource{URI: mp3tagtest.Serve(t, f.Data, how)}
+				froms := []int{0, from, 0}
+				if how == mp3tagtest.NoRanges {
+					froms = froms[:1] // GStreamer cannot seek there.
+				}
+				checkMP3Track(t, w, string(how), src, f, froms...)
+				checkMP3Player(t, w, string(how), src)
+			})
+		}
+	}
+	t.Run("a long one", func(t *testing.T) {
+		const n = 400
+		f := mp3tagtest.Repeated(n)
+		src := driver.ImageSource{URI: mp3tagtest.Serve(t, f.Data, mp3tagtest.Ranges)}
+		period := int(mp3tagtest.RepeatPeriod * soundRate / time.Second)
+		checkMP3Track(t, w, "a long MP3", src, f, 0, 300*period+from, 0)
+		p := loadMP3Player(t, w, "a long MP3", src)
+		const at = 300*mp3tagtest.RepeatPeriod + 50*time.Millisecond
+		w.onLoop(t, func() { p.command(&driver.AudioRequest{Command: driver.AudioSeek, Position: at}) })
+		awaitMP3Player(t, w, p, "seek", func() bool { return p.appliedSeeks == p.seeks })
+		w.onLoop(t, func() {
+			if want := n*mp3tagtest.RepeatPeriod - (mp3tagtest.RepeatPeriod - mp3tagtest.Length); (p.duration - want).Abs() > time.Millisecond {
+				t.Errorf("the player is %v long, want %v", p.duration, want)
+			}
+			if got := p.timestamp(); (got - at).Abs() > time.Millisecond {
+				t.Errorf("sought to %v, want %v", got, at)
+			}
+		})
+	})
+}
+
+// TestLinuxAudioLiveMP3PlaysOn plays an endless stream past the end of the file its header is from.
+func TestLinuxAudioLiveMP3PlaysOn(t *testing.T) {
+	if !loadSound() || !gstFeature("souphttpsrc") {
+		t.Skip("GStreamer or its HTTP source is unavailable")
+	}
+	w := startTestWindow(t, func(*core.Scope) core.Node { return core.View{} }, Options{Title: t.Name(), Width: 200, Height: 100})
+	d, message := openTrackDecoder(mp3tagtest.ServeLive(t, mp3tagtest.Files[0]))
+	if d == nil {
+		t.Fatal(message)
+	}
+	defer d.close()
+	var got []byte
+	for deadline := time.Now().Add(10 * time.Second); len(got) < soundRate*soundFrameBytes && time.Now().Before(deadline); {
+		pcm, end, ok := d.frames(len(got)/soundFrameBytes, soundRate/10)
+		if end || !ok {
+			t.Fatalf("the stream ended after %d frames: %v", len(got)/soundFrameBytes, ok)
+		}
+		if len(pcm) == 0 {
+			time.Sleep(time.Millisecond)
+		}
+		got = append(got, pcm...)
+	}
+	if len(got) < soundRate*soundFrameBytes {
+		t.Fatalf("the stream gave %d frames", len(got)/soundFrameBytes)
+	}
+	var sum float64
+	last := leftChannel(got[len(got)/2:])
+	for _, s := range last {
+		sum += float64(s) * float64(s)
+	}
+	if math.Sqrt(sum/float64(len(last))) < 0.01 {
+		t.Error("the stream went silent")
+	}
+	loadMP3Player(t, w, "a live stream", driver.ImageSource{URI: mp3tagtest.ServeLive(t, mp3tagtest.Files[0])})
 }
 
 // TestLinuxAudioMP3WithoutAHeaderPlaysAsItIs keeps the delay of a file that does not tell it.

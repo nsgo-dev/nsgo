@@ -6,6 +6,7 @@ package mp3tagtest
 import (
 	"bytes"
 	_ "embed"
+	"encoding/binary"
 	"math"
 	"time"
 )
@@ -86,4 +87,21 @@ func Lag(samples []float32, rate int, from time.Duration) float64 {
 	}
 	before, after := match(best-1), match(best+1)
 	return float64(best) + (before-after)/(2*(before-2*peak+after))
+}
+
+// RepeatPeriod is how often the signal starts over in Repeated.
+const RepeatPeriod = 18 * 1152 * time.Second / 48000
+
+// Repeated is an MP3 that has the audio of Files[0] n times over, each RepeatPeriod after the one before it: long enough, with an n in the hundreds, for a player to stream it in parts.
+func Repeated(n int) File {
+	const id3, frame = 44, 192 // the ID3v2 tag, and the frame that holds the Info header
+	f := Files[0]
+	data := bytes.Clone(f.Data[:id3+frame])
+	for range n {
+		data = append(data, f.Data[id3+frame:]...)
+	}
+	info := bytes.Index(data, []byte("Info"))
+	binary.BigEndian.PutUint32(data[info+8:], uint32(18*n))
+	binary.BigEndian.PutUint32(data[info+12:], uint32(len(data)-id3))
+	return File{"a long MPEG-1 mono", f.Rate, f.Channels, data}
 }

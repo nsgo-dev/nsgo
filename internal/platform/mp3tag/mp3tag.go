@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"io"
 	"os"
+	"time"
 )
 
 // encoder replaces the name of the encoder, which fills nine bytes, and header the name of the header.
@@ -17,6 +18,9 @@ const (
 	encoder = "LAME3.100"
 	header  = "Xing"
 )
+
+// HeaderSize is the most of the first frame that tells its delay and padding: the frame's header, the side information, the Xing header with all its fields, and the LAME extension up to them.
+const HeaderSize = 4 + 32 + 8 + 4 + 4 + 100 + 4 + 24
 
 // maxTags bounds the ID3v2 tags skipped before the first frame.
 const maxTags = 8
@@ -29,8 +33,7 @@ type tag struct {
 	// delay and padding are the samples the encoder added before and after the audio, and samples all of the file's, both included.
 	delay, padding int
 	samples        int64
-	// fullRate says the file is at 44.1 or 48 kHz.
-	fullRate bool
+	rate           int
 }
 
 // read finds the LAME extension in the first MPEG audio frame of r, after its ID3v2 tags. It reports false for a file without one, or cut short inside it.
@@ -53,9 +56,7 @@ func read(r io.ReaderAt) (tag, bool) {
 		}
 	}
 
-	// The extension ends at most this far into the frame: the frame's header, the side information, the Xing header with all its fields, and the extension up to the delay and padding.
-	const most = 4 + 32 + 8 + 4 + 4 + 100 + 4 + 24
-	var buf [most]byte
+	var buf [HeaderSize]byte
 	n, err := r.ReadAt(buf[:], start)
 	if err != nil && err != io.EOF {
 		return tag{}, false
@@ -111,7 +112,7 @@ func read(r io.ReaderAt) (tag, bool) {
 		delay:     int(b[at+21])<<4 | int(b[at+22])>>4,
 		padding:   int(b[at+22]&15)<<8 | int(b[at+23]),
 		samples:   frames * frame,
-		fullRate:  version == 3 && b[2]>>2&3 != 2,
+		rate:      [3]int{44100, 48000, 32000}[b[2]>>2&3] >> [4]int{2, 0, 1, 0}[version],
 	}, true
 }
 
@@ -125,20 +126,54 @@ func misread(r io.ReaderAt) (tag, bool) {
 	case "Lavc", "Lavf":
 		return t, true
 	case "LAME":
-		return t, t.header != header && !t.fullRate
+		return t, t.header != header && t.rate < 44100
 	}
 	return tag{}, false
 }
 
+// Patch is what changes in an MP3 for the decoder to trim it; the zero Patch changes nothing.
+type Patch struct {
+	// headerAt and encoderAt are where the names go, both 0 in a zero Patch.
+	headerAt, encoderAt int64
+	// Length is how much audio the file has without its delay and padding.
+	Length time.Duration
+}
+
+// Find is the patch of the MP3 at r, or the zero Patch for one the decoder reads as it is. It reads the headers of the ID3v2 tags and the start of the first frame, nothing else.
+func Find(r io.ReaderAt) Patch {
+	t, ok := misread(r)
+	if !ok {
+		return Patch{}
+	}
+	audio, rate := t.samples-int64(t.delay+t.padding), int64(t.rate)
+	return Patch{headerAt: t.headerAt, encoderAt: t.encoderAt, Length: time.Duration(audio/rate)*time.Second + time.Duration(audio%rate)*time.Second/time.Duration(rate)}
+}
+
+// Apply changes b, the file's bytes from at on, where the names fall in them.
+func (p Patch) Apply(b []byte, at int64) {
+	if p == (Patch{}) {
+		return
+	}
+	for _, name := range []struct {
+		at   int64
+		text string
+	}{{p.headerAt, header}, {p.encoderAt, encoder}} {
+		from := name.at - at
+		if from >= int64(len(b)) || from+int64(len(name.text)) <= 0 {
+			continue
+		}
+		copy(b[max(from, 0):], name.text[max(-from, 0):])
+	}
+}
+
 // Bytes is data as the decoder should read it: data itself, or a copy with the names changed.
 func Bytes(data []byte) []byte {
-	t, ok := misread(bytes.NewReader(data))
-	if !ok {
+	p := Find(bytes.NewReader(data))
+	if p == (Patch{}) {
 		return data
 	}
 	data = bytes.Clone(data)
-	copy(data[t.headerAt:], header)
-	copy(data[t.encoderAt:], encoder)
+	p.Apply(data, 0)
 	return data
 }
 

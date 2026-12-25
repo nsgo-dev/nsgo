@@ -294,6 +294,9 @@ func (p *linuxPlayer) openFile(source string) {
 	gValueSetString(&value, cstr(trackURI(source)))
 	gObjectSetProperty(pipeline, cstr("uri"), &value)
 	gValueUnset(&value)
+	if remoteAudio(source) {
+		patchMP3Stream(pipeline)
+	}
 
 	var gerr uintptr
 	filterDesc := "audioconvert ! capsfilter name=mono caps=\"" + monoCapsString(p.audio.mono) + "\" ! audioconvert"

@@ -21,7 +21,7 @@ func (p *audioPlayer) loopTo() time.Duration {
 	return driver.AudioLoopEnd(driver.AudioLoopStart(p.loopStart, duration), p.loopEnd, duration)
 }
 
-// applyLoopEnd has the first pass of a loop that ends before the track's end end there, as its forward playback end time, after which the native loop's replicas play or reachedEnd seeks back; without the loop it plays to the track's end. The time is set on the intro the queue plays, also one resetLoopQueue makes.
+// applyLoopEnd has the first pass of a loop that ends before the track's end end there, as its forward playback end time, after which the native loop's replicas play or reachedEnd seeks back; without the loop it plays to the track's end, which for a streamed MP3 comes before the padding the item ends with. The time is set on the intro the queue plays, also one resetLoopQueue makes.
 func (p *audioPlayer) applyLoopEnd() {
 	if p.intro == 0 {
 		return
@@ -29,6 +29,8 @@ func (p *audioPlayer) applyLoopEnd() {
 	end := cmTime{} // kCMTimeInvalid: the item's own end
 	if duration := p.duration(); p.loop && duration > 0 && p.loopTo() < duration {
 		end = exactAudioTime(p.loopTo())
+	} else if p.resource != nil && duration > 0 {
+		end = exactAudioTime(duration)
 	}
 	p.intro.Send(sel("setForwardPlaybackEndTime:"), end)
 }

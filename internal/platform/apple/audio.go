@@ -1296,6 +1296,9 @@ type audioPlayer struct {
 	stops        []func()
 	// file is the temporary file holding bytes the player plays, removed with it.
 	file string
+	// resource streams an MP3 whose header changes on the way, nil for any other source, and stopFind stops the reading of that header.
+	resource *videoResource
+	stopFind context.CancelFunc
 	// position is where its next load starts it: where AudioOpen or a seek asked it to be before it could seek, then where it last reported it was, so a load after a failure plays on from where the core has it.
 	position time.Duration
 	// opening says the player is being made, its source read on a goroutine; generation counts the makings, so one that finishes after a close finds the player went.
@@ -1404,7 +1407,7 @@ func (p *audioPlayer) open() {
 	}
 	p.remote = len(p.src.Data) == 0 && remote(p.src.URI)
 	if p.remote {
-		p.make(p.src.URI, "")
+		p.openRemote()
 		return
 	}
 	p.opening = true
@@ -1480,7 +1483,43 @@ func resolvePlayerSource(src driver.ImageSource) (path string, temp bool, code, 
 	return path, false, "", ""
 }
 
-// make opens the first item of the queue and watches its load, time and end.
+// openRemote opens an http(s) URL, reading the start of what may be an MP3 first, on a goroutine.
+func (p *audioPlayer) openRemote() {
+	source := streamedMP3(p.src.URI)
+	if source == nil {
+		p.make(p.src.URI, "")
+		return
+	}
+	p.opening = true
+	p.generation++
+	generation, resource := p.generation, newAudioResource(source)
+	ctx, stop := context.WithCancel(context.Background())
+	p.stopFind = stop
+	go func() {
+		patch := resource.findPatch(ctx)
+		OnMain(func() {
+			stop()
+			if p.generation != generation || !p.opening || p.audio.closed || p.audio.players[p.id] != p {
+				resource.close()
+				return
+			}
+			p.opening = false
+			if patch == (mp3tag.Patch{}) {
+				resource.close()
+				p.make(p.src.URI, "")
+				return
+			}
+			resource.patch, p.resource = patch, resource
+			if asset := resource.asset(); asset != 0 {
+				p.queue(asset)
+			} else {
+				p.make(p.src.URI, "")
+			}
+		})
+	}()
+}
+
+// make opens the player's source, the URL rawURL or the file at path.
 func (p *audioPlayer) make(rawURL, path string) {
 	var u objc.ID
 	options := objc.ID(0)
@@ -1498,7 +1537,11 @@ func (p *audioPlayer) make(rawURL, path string) {
 		p.fail(driver.AudioNotSupported, "cannot name "+describeSource(p.src)+" as a URL")
 		return
 	}
-	asset := objc.ID(Class("AVURLAsset")).Send(sel("URLAssetWithURL:options:"), u, options)
+	p.queue(objc.ID(Class("AVURLAsset")).Send(sel("URLAssetWithURL:options:"), u, options))
+}
+
+// queue makes asset the first item of the queue and watches its load, time and end.
+func (p *audioPlayer) queue(asset objc.ID) {
 	p.item = objc.ID(Class("AVPlayerItem")).Send(sel("playerItemWithAsset:"), asset).Send(sel("retain"))
 	p.openQueue(p.item)
 	p.poll(p.generation, 0)
@@ -1593,7 +1636,12 @@ func (p *audioPlayer) duration() time.Duration {
 	if p.item == 0 {
 		return 0
 	}
-	return objc.Send[cmTime](p.item, sel("duration")).duration()
+	d := objc.Send[cmTime](p.item, sel("duration")).duration()
+	if p.resource != nil {
+		// Without a file to scan, AVFoundation counts the encoder's delay and padding in it.
+		d = min(d, p.resource.patch.Length)
+	}
+	return d
 }
 
 func (p *audioPlayer) now() time.Duration {
@@ -1841,6 +1889,14 @@ func (p *audioPlayer) close() {
 	if p.item != 0 {
 		p.item.Send(sel("release"))
 		p.item = 0
+	}
+	if p.stopFind != nil {
+		p.stopFind()
+		p.stopFind = nil
+	}
+	if p.resource != nil {
+		p.resource.close()
+		p.resource = nil
 	}
 	if p.file != "" {
 		os.Remove(p.file)

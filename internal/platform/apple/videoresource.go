@@ -17,9 +17,10 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/mp3tag"
 )
 
-// A videoResource supplies the byte ranges AVFoundation needs for a remote file with app-supplied headers. The loader and requests belong to the main queue. Each transfer runs in the resource's URLSession, the system's HTTP client, so no app links Go's (TestMinimalAppLinks).
+// A videoResource supplies the byte ranges AVFoundation needs for a remote file with app-supplied headers, or for an MP3 whose header changes on the way (audioresource.go). The loader and requests belong to the main queue. Each transfer runs in the resource's URLSession, the system's HTTP client, so no app links Go's (TestMinimalAppLinks).
 type videoResource struct {
 	source   *url.URL
 	headers  [][2]string
@@ -27,6 +28,8 @@ type videoResource struct {
 	delegate objc.ID
 	loader   objc.ID
 	requests map[objc.ID]context.CancelFunc
+	// patch changes an MP3's header; the zero Patch leaves the file as it is.
+	patch mp3tag.Patch
 }
 
 var (
@@ -54,16 +57,29 @@ func newVideoResource(source *url.URL, fields *driver.VideoHeaders) *videoResour
 	}
 	withPool(func() {
 		config := objc.ID(Class("NSURLSessionConfiguration")).Send(sel("ephemeralSessionConfiguration"))
-		config.Send(sel("setURLCache:"), objc.ID(0))
 		config.Send(sel("setRequestCachePolicy:"), uint(1)) // NSURLRequestReloadIgnoringLocalCacheData
 		// Only the app's headers carry cookies.
 		config.Send(sel("setHTTPCookieStorage:"), objc.ID(0))
 		config.Send(sel("setHTTPShouldSetCookies:"), false)
-		// A nil queue is a serial one the session makes.
-		r.session = objc.ID(Class("NSURLSession")).Send(sel("sessionWithConfiguration:delegate:delegateQueue:"),
-			config, videoTransferDelegate(), objc.ID(0)).Send(sel("retain"))
+		r.openSession(config)
 	})
 	return r
+}
+
+// newAudioResource streams an MP3 with the cookies and credentials the app's other requests have, as AVFoundation does by itself.
+func newAudioResource(source *url.URL) *videoResource {
+	r := &videoResource{source: source, requests: make(map[objc.ID]context.CancelFunc)}
+	withPool(func() {
+		r.openSession(objc.ID(Class("NSURLSessionConfiguration")).Send(sel("defaultSessionConfiguration")))
+	})
+	return r
+}
+
+func (r *videoResource) openSession(config objc.ID) {
+	config.Send(sel("setURLCache:"), objc.ID(0))
+	// A nil queue is a serial one the session makes.
+	r.session = objc.ID(Class("NSURLSession")).Send(sel("sessionWithConfiguration:delegate:delegateQueue:"),
+		config, videoTransferDelegate(), objc.ID(0)).Send(sel("retain"))
 }
 
 // redirect prepares a redirected request: the app's headers go only to the source's origin, and a Referer, which may carry an access token, nowhere else.
@@ -147,10 +163,13 @@ func (r *videoResource) close() {
 		cancel()
 	}
 	clear(r.requests)
-	delete(videoResources, r.delegate)
-	r.loader.Send(sel("setDelegate:queue:"), objc.ID(0), objc.ID(0))
-	r.loader.Send(sel("release"))
-	r.delegate.Send(sel("release"))
+	// An MP3 that plays as it is never became an asset.
+	if r.delegate != 0 {
+		delete(videoResources, r.delegate)
+		r.loader.Send(sel("setDelegate:queue:"), objc.ID(0), objc.ID(0))
+		r.loader.Send(sel("release"))
+		r.delegate.Send(sel("release"))
+	}
 	r.session.Send(sel("invalidateAndCancel"))
 	r.session.Send(sel("release"))
 }
@@ -310,7 +329,7 @@ func videoTransferDelegate() objc.ID {
 	return videoTransfers.delegate
 }
 
-// response opens the requested range as an HTTP stream. A 200 response is also usable from offset zero, with seeking left to AVFoundation.
+// response opens the requested range as an HTTP stream. A 200 response, which starts at the start of the file, is also usable from offset zero, with seeking left to AVFoundation, and from any offset for an MP3, as AVFoundation stalls after a seek past what it has.
 func (r *videoResource) response(ctx context.Context, span videoResourceRange) (*videoTransfer, videoResponseHead, int64, error) {
 	if span.offset < 0 || span.length < 0 || !span.toEnd && span.length > math.MaxInt64-span.offset {
 		return nil, videoResponseHead{}, 0, errors.New("invalid media byte range")
@@ -364,7 +383,7 @@ func (r *videoResource) response(ctx context.Context, span videoResourceRange) (
 			return t, head, length, nil
 		}
 	case 200:
-		if span.offset == 0 && head.contentLength >= 0 {
+		if span.offset == 0 && head.contentLength >= 0 || r.patch != (mp3tag.Patch{}) && span.offset <= head.contentLength {
 			return t, head, head.contentLength, nil
 		}
 	}
@@ -413,7 +432,12 @@ func (r *videoResource) load(ctx context.Context, span videoResourceRange, info,
 	if info != 0 {
 		contentType, _, _ := mime.ParseMediaType(head.contentType)
 		if !onVideoResourceMain(ctx, func() {
-			if kind := mediaResourceType(contentType, path.Ext(r.source.Path)); kind != 0 {
+			kind := mediaResourceType(contentType, path.Ext(r.source.Path))
+			if r.patch != (mp3tag.Patch{}) {
+				// Its header said so, whatever the server calls it.
+				kind = mediaResourceType("audio/mpeg", "")
+			}
+			if kind != 0 {
 				info.Send(sel("setContentType:"), kind)
 			}
 			info.Send(sel("setContentLength:"), length)
@@ -425,20 +449,29 @@ func (r *videoResource) load(ctx context.Context, span videoResourceRange, info,
 	if data == 0 {
 		return nil
 	}
+	if head.status == 200 {
+		// The server sends the file from its start.
+		if _, err := io.CopyN(io.Discard, body, span.offset); err != nil {
+			return errors.New("media response ended before the requested byte range")
+		}
+	}
 
 	remaining := length - span.offset
 	if !span.toEnd {
 		remaining = min(remaining, span.length)
 	}
 	buf := make([]byte, 64<<10)
+	at := span.offset
 	for remaining > 0 {
 		n, err := io.ReadFull(body, buf[:min(int64(len(buf)), remaining)])
 		if err != nil {
 			return errors.New("media response ended before the requested byte range")
 		}
+		r.patch.Apply(buf[:n], at)
 		if !onVideoResourceMain(ctx, func() { data.Send(sel("respondWithData:"), NSData(buf[:n])) }) {
 			return ctx.Err()
 		}
+		at += int64(n)
 		remaining -= int64(n)
 	}
 	return nil

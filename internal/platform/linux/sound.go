@@ -58,6 +58,7 @@ var (
 	gstPadLink                func(uintptr, uintptr) int32
 	gstPadUnlink              func(uintptr, uintptr) int32
 	gstPadSetOffset           func(uintptr, int64)
+	gstPadAddProbe            func(uintptr, uint32, uintptr, uintptr, uintptr) uintptr
 	gstBinGetByName           func(uintptr, *byte) uintptr
 	gstBinAdd                 func(uintptr, uintptr) int32
 	gstBinRemove              func(uintptr, uintptr) int32
@@ -68,6 +69,8 @@ var (
 	gstBufferFill             func(uintptr, uintptr, unsafe.Pointer, uintptr) uintptr
 	gstBufferGetSize          func(uintptr) uintptr
 	gstBufferExtract          func(uintptr, uintptr, unsafe.Pointer, uintptr) uintptr
+	gstBufferAppend           func(uintptr, uintptr) uintptr
+	gstMiniObjectMakeWritable func(uintptr) uintptr
 	gstSampleGetBuffer        func(uintptr) uintptr
 	gstBufferGetFlags         func(uintptr) uint32
 	gstSampleGetCaps          func(uintptr) uintptr
@@ -86,6 +89,7 @@ var (
 	gstQueryParseSeeking      func(uintptr, *int32, *int32, *int64, *int64)
 	gstCapsFromString         func(*byte) uintptr
 	gObjectSetPtr             func(uintptr, *byte, uintptr, uintptr)
+	gObjectTypeName           func(uintptr) uintptr
 	gstDeviceMonitorNew       func() uintptr
 	gstDeviceMonitorAddFilter func(uintptr, *byte, uintptr) uint32
 	gstDeviceMonitorGetBus    func(uintptr) uintptr
@@ -145,6 +149,7 @@ func loadSound() bool {
 			bind(&gstPadLink, "gst_pad_link")
 			bind(&gstPadUnlink, "gst_pad_unlink")
 			bind(&gstPadSetOffset, "gst_pad_set_offset")
+			bind(&gstPadAddProbe, "gst_pad_add_probe")
 			bind(&gstBinGetByName, "gst_bin_get_by_name")
 			bind(&gstBinAdd, "gst_bin_add")
 			bind(&gstBinRemove, "gst_bin_remove")
@@ -155,6 +160,8 @@ func loadSound() bool {
 			bind(&gstBufferFill, "gst_buffer_fill")
 			bind(&gstBufferGetSize, "gst_buffer_get_size")
 			bind(&gstBufferExtract, "gst_buffer_extract")
+			bind(&gstBufferAppend, "gst_buffer_append")
+			bind(&gstMiniObjectMakeWritable, "gst_mini_object_make_writable")
 			bind(&gstSampleGetBuffer, "gst_sample_get_buffer")
 			bind(&gstBufferGetFlags, "gst_buffer_get_flags")
 			bind(&gstSampleGetCaps, "gst_sample_get_caps")
@@ -192,6 +199,7 @@ func loadSound() bool {
 			purego.RegisterLibFunc(&gstAppSinkIsEOS, app, "gst_app_sink_is_eos")
 			purego.RegisterLibFunc(&gObjectSetProperty, gobject, "g_object_set_property")
 			purego.RegisterLibFunc(&gObjectSetPtr, gobject, "g_object_set")
+			purego.RegisterLibFunc(&gObjectTypeName, gobject, "g_type_name_from_instance")
 			var gerr uintptr
 			ok := gstInitCheck(0, 0, &gerr) != 0
 			if gerr != 0 {

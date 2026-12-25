@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/mp3tag/mp3tagtest"
@@ -63,7 +64,7 @@ func TestRead(t *testing.T) {
 			data := append(bytes.Clone(c.before), frame(c.version, c.mode, c.side, c.flags, "Lavc61.19", 576, 1234)...)
 			got, ok := read(bytes.NewReader(data))
 			if want := (tag{headerAt: int64(len(c.before) + 4 + c.side), encoderAt: int64(len(data) - 24), header: "Info", encoder: "Lavc61.19",
-				delay: 576, padding: 1234, samples: c.samples, fullRate: c.version == 3}); !ok || got != want {
+				delay: 576, padding: 1234, samples: c.samples, rate: map[byte]int{3: 44100, 2: 22050, 0: 11025}[c.version]}); !ok || got != want {
 				t.Errorf("read %+v, %v, want %+v", got, ok, want)
 			}
 			for n := range len(data) {
@@ -123,6 +124,35 @@ func TestBytesChangesOnlyTheNames(t *testing.T) {
 	}
 	if got := Bytes(frame(3, 0, 32, 15, "Lavf", 0, 0)); !bytes.Contains(got, []byte(encoder)) {
 		t.Error("kept Lavf, which ffmpeg writes for a stream it copies")
+	}
+}
+
+// TestPatchAppliesInParts changes a file that comes in parts of any size, and tells the length of its audio.
+func TestPatchAppliesInParts(t *testing.T) {
+	for _, f := range append([]mp3tagtest.File{mp3tagtest.Repeated(3)}, mp3tagtest.Files...) {
+		patch, whole := Find(bytes.NewReader(f.Data)), Bytes(f.Data)
+		length := mp3tagtest.Length
+		if f.Name == mp3tagtest.Repeated(1).Name {
+			length += 2 * mp3tagtest.RepeatPeriod
+		}
+		if patch.Length != length {
+			t.Errorf("%s: has %v of audio, want %v", f.Name, patch.Length, length)
+		}
+		for _, size := range []int{1, 3, 7, 100, len(f.Data)} {
+			var got []byte
+			for part := range slices.Chunk(f.Data, size) {
+				part = bytes.Clone(part)
+				patch.Apply(part, int64(len(got)))
+				got = append(got, part...)
+			}
+			if !bytes.Equal(got, whole) {
+				t.Errorf("%s: differs in parts of %d bytes", f.Name, size)
+			}
+		}
+	}
+	data := []byte("LAME")
+	if (Patch{}).Apply(data, 0); string(data) != "LAME" {
+		t.Error("the zero Patch changed a file")
 	}
 }
 
