@@ -2680,8 +2680,8 @@ func (d *Device) CreateTexture(cx *core.Scope, desc TextureDesc) (*Texture, erro
 }
 
 // CreateTextureFromImage allocates a 2D texture from an ImageSource with Pixels, Compressed, or KTX2 Data and uploads its contents.
-// For Compressed (or KTX2 Data), if desc.Format is FormatUndefined and the device supports the compressed format, all mip levels are uploaded directly; if desc.Format is uncompressed or the device lacks the compressed format, level 0 is decoded to RGBA once. A BC6H HDR image on a device without it returns ErrUnsupported unless desc.Format asks for the decode, which clamps it to [0, 1].
-// An uncompressed desc.Format must be one an 8-bit RGBA image converts to: the 8-bit RGBA and BGRA formats store its bytes, and FormatRGBA16Float and FormatRGBA32Float the values it samples to (linear for an sRGB compressed format). Other formats return ErrInvalidDescriptor.
+// For Compressed (or KTX2 Data), if desc.Format is FormatUndefined and the device supports the compressed format, all mip levels are uploaded directly; if desc.Format is uncompressed or the device lacks the compressed format, level 0 is decoded to RGBA once. A BC6H HDR image on a device without it returns ErrUnsupported unless desc.Format names the uncompressed format to decode it to.
+// An uncompressed desc.Format must be one an 8-bit RGBA image converts to: the 8-bit RGBA and BGRA formats store its bytes, and FormatRGBA16Float and FormatRGBA32Float the values it samples to (linear for an sRGB compressed format, and the HDR values of a BC6H one, which the 8-bit formats clamp to [0, 1]). Other formats return ErrInvalidDescriptor.
 func (d *Device) CreateTextureFromImage(cx *core.Scope, src core.ImageSource, desc TextureDesc) (*Texture, error) {
 	comp := src.Compressed
 	if comp == nil && driver.IsKTX2(src.Data) {
@@ -2712,7 +2712,7 @@ func (d *Device) CreateTextureFromImage(cx *core.Scope, src core.ImageSource, de
 				useCompressed = true
 			} else if compFmt == FormatBC6HRGBUfloat || compFmt == FormatBC6HRGBFloat {
 				// The RGBA8 fallback would clip an HDR texture to [0, 1] without a word, so BC6H needs the format itself.
-				return nil, Error{Code: ErrUnsupported, Message: fmt.Sprintf("CreateTextureFromImage: %s needs Features.TextureCompressionBC; pass desc.Format FormatRGBA8Unorm to decode it clamped to [0, 1]", compFmt)}
+				return nil, Error{Code: ErrUnsupported, Message: fmt.Sprintf("CreateTextureFromImage: %s needs Features.TextureCompressionBC; pass desc.Format FormatRGBA16Float to decode it, or FormatRGBA8Unorm to clamp it to [0, 1]", compFmt)}
 			} else if compFmt.IsSRGB() {
 				desc.Format = FormatRGBA8UnormSRGB
 			} else {
@@ -2744,6 +2744,19 @@ func (d *Device) CreateTextureFromImage(cx *core.Scope, src core.ImageSource, de
 		}
 		if !imageTextureFormat(desc.Format) {
 			return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("CreateTextureFromImage: %s image decodes to 8-bit RGBA, which has no conversion to %s", compFmt, desc.Format)}
+		}
+		if driver.GPUTextureFormat(compFmt).IsBC6H() && (desc.Format == FormatRGBA16Float || desc.Format == FormatRGBA32Float) {
+			// The RGBA8 decode below would clip the HDR values a float texture holds.
+			texels, w, h, err := driver.DecodeBC6HImageToFloats(comp)
+			if err != nil {
+				return nil, Error{Code: ErrInvalidDescriptor, Message: err.Error()}
+			}
+			tex, err := d.CreateTexture(cx, desc)
+			if err != nil {
+				return nil, err
+			}
+			d.writeFloatTexels(tex, texels, w, h)
+			return tex, nil
 		}
 		rgba, err := driver.DecodeCompressedImageToRGBA(comp)
 		if err != nil {
@@ -2825,6 +2838,17 @@ func (d *Device) writeImageTexels(tex *Texture, img *image.RGBA, srgb bool) {
 		}
 	}
 	d.WriteTextureRegion(TextureWrite{Texture: tex, Width: uint32(w), Height: uint32(h)}, out, DataLayout{BytesPerRow: uint32(w * bpp), RowsPerImage: uint32(h)})
+}
+
+// writeFloatTexels uploads the w by h linear RGBA texels to mip 0 of tex, an RGBA16Float or RGBA32Float texture.
+func (d *Device) writeFloatTexels(tex *Texture, texels []float32, w, h uint32) {
+	format := driver.GPUTextureFormat(tex.desc.Format)
+	bpp := int(format.BytesPerPixel())
+	out := make([]byte, len(texels)/4*bpp)
+	for i := range len(texels) / 4 {
+		driver.EncodeGPUReadbackPixel(out[i*bpp:], format, [4]float32(texels[i*4:]))
+	}
+	d.WriteTextureRegion(TextureWrite{Texture: tex, Width: w, Height: h}, out, DataLayout{BytesPerRow: w * uint32(bpp), RowsPerImage: h})
 }
 
 // CreateTextureFromSource asynchronously loads and decodes src with the

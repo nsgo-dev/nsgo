@@ -962,6 +962,63 @@ func bc6hKTX2(format gpu.TextureFormat, block []byte) []byte {
 	return data
 }
 
+// CreateTextureFromImage decodes a BC6H image to an explicit float format with its HDR values, above 1 and below 0, rather than through the 8-bit decode that clamps them, on the software GPU and the host's hardware one (#6020).
+func TestCreateTextureFromImageKeepsBC6HRange(t *testing.T) {
+	for _, bc := range bc6hBlocks {
+		t.Run(bc.format.String(), func(t *testing.T) {
+			block, err := hex.DecodeString(bc.block)
+			if err != nil {
+				t.Fatal(err)
+			}
+			halves := strings.Fields(bc.texels)
+			// A 7x3 image of two blocks covers a partial block and a row of blocks.
+			src := core.ImageSource{Compressed: &core.CompressedImage{Format: core.CompressedFormat(bc.format), Width: 7, Height: 3, Data: slices.Concat(block, block)}}
+			forEachComputeTarget(t, 8, 4, func(t *testing.T, ct computeTarget) {
+				for _, format := range []gpu.TextureFormat{gpu.FormatRGBA16Float, gpu.FormatRGBA32Float} {
+					tex, err := ct.dev.CreateTextureFromImage(nil, src, gpu.TextureDesc{Format: format, Usage: gpu.TextureSampled | gpu.TextureCopyDst | gpu.TextureCopySrc})
+					if err != nil {
+						t.Fatalf("CreateTextureFromImage(%s): %v", format, err)
+					}
+					var (
+						px      []byte
+						readErr error
+					)
+					ct.dev.ReadTexture(tex, gpu.TextureRegion{}, func(b []byte, err error) { px, readErr = b, err })
+					ct.wait()
+					tex.Close()
+					bpp := map[gpu.TextureFormat]int{gpu.FormatRGBA16Float: 8, gpu.FormatRGBA32Float: 16}[format]
+					if readErr != nil || len(px) != 7*3*bpp {
+						t.Fatalf("%s ReadTexture(%s): %d bytes, %v", ct.name, format, len(px), readErr)
+					}
+					for y := range 3 {
+						for x := range 7 {
+							want := halfTexel(t, halves[y*4+x%4])
+							if got := decodePixel(format, px, y*7+x); got != want {
+								t.Fatalf("%s %s texel (%d,%d) = %v, want %v", ct.name, format, x, y, got, want)
+							}
+						}
+					}
+				}
+			})
+		})
+	}
+}
+
+// halfTexel returns the opaque texel whose red, green and blue halves are the twelve hexadecimal digits of s, as bc6hBlocks lists them.
+func halfTexel(t *testing.T, s string) [4]float32 {
+	t.Helper()
+	bits, err := hex.DecodeString(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	half := make([]byte, 8)
+	for i := range 3 {
+		half[i*2], half[i*2+1] = bits[i*2+1], bits[i*2]
+	}
+	half[7] = 0x3c
+	return decodePixel(gpu.FormatRGBA16Float, half, 0)
+}
+
 // A BC6H texture written with WriteTexture, or loaded from a KTX2 file through CreateTextureFromImage (#5911), samples the HDR halves its blocks encode, above 1 and below 0, on the software GPU and the host's hardware one (#5636).
 func TestBC6HTextureSamplesHDR(t *testing.T) {
 	mod := gpu.MustCompileWGSL(`

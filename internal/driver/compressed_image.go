@@ -250,6 +250,25 @@ func DecodeCompressedImageToRGBA(c *CompressedImage) (*image.RGBA, error) {
 	return out, nil
 }
 
+// DecodeBC6HImageToFloats decodes level 0 of c, a BC6H image, into the linear RGBA floats of its width by height texels in raster order, alpha 1, keeping the values above 1 and, for the signed format, below 0 that DecodeCompressedImageToRGBA clamps.
+func DecodeBC6HImageToFloats(c *CompressedImage) (texels []float32, width, height uint32, err error) {
+	if c == nil || !CompressedGPUFormat(c.Format).IsBC6H() {
+		return nil, 0, 0, errors.New("compressed image: not a BC6H image")
+	}
+	w, h, bpr, data, ok := c.BaseLevel()
+	if !ok {
+		return nil, 0, 0, errors.New("compressed image: missing level 0 data")
+	}
+	if uint64(w)*uint64(h) > maxCompressedDecodePixels {
+		return nil, 0, 0, fmt.Errorf("compressed image: %dx%d exceeds maximum %d pixels", w, h, maxCompressedDecodePixels)
+	}
+	texels = make([]float32, uint64(w)*uint64(h)*4)
+	if err := decodeBC6HToFloats(CompressedGPUFormat(c.Format), texels, w, h, 0, 0, w, h, GPUDataLayout{BytesPerRow: bpr}, data); err != nil {
+		return nil, 0, 0, err
+	}
+	return texels, w, h, nil
+}
+
 // KTX2 container parsing (Khronos KTX File Format Specification 2.0).
 
 var ktx2Identifier = [12]byte{0xAB, 'K', 'T', 'X', ' ', '2', '0', 0xBB, '\r', '\n', 0x1A, '\n'}
