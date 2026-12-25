@@ -2563,8 +2563,6 @@ func (s *surface) create(id driver.NodeID, kind driver.ViewKind) *view {
 		if vh := videos.Load(); vh != nil {
 			vh.create(s, v)
 		}
-	case driver.KindModal:
-		v.el.Call("setAttribute", "aria-modal", "true")
 	case driver.KindCanvas:
 		v.inner = s.element("canvas")
 		setStyle(v.inner, map[string]string{"width": "100%", "height": "100%"})

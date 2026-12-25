@@ -512,7 +512,8 @@ type window struct {
 	adoptingFocus   bool
 	focusScopeCache *view
 	focusScopeValid bool
-	modalCount      int // live KindModal views in this window
+	modalCount      int     // live KindModal views in this window
+	accessCovers    []*view // the outermost views the newest modal covers (coverAccess)
 	// covered are the fields and stops modals covered while they had the keyboard focus, oldest first (focus.go).
 	covered      []*view
 	pinchTimeout uint32
@@ -2646,6 +2647,7 @@ func (w *window) apply(b *driver.MountBatch) {
 	if focusTreeDirty || len(focusSingles) > 0 || len(focusSubtrees) > 0 || len(removed) > 0 || len(focus) > 0 {
 		if focusTreeDirty {
 			w.invalidateFocusScope()
+			w.coverAccess()
 			w.coverFocus()
 			w.syncFocusable(removed)
 		} else {

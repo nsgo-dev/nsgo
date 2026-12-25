@@ -123,6 +123,7 @@ core.Text{ContentFunc: func() string { return fmt.Sprintf("%d items in the baske
 On desktops, the web and Apple TV, views that take presses and text fields, read-only ones included, are Tab stops. Disabled ones and everything in a disabled view are not. Return and Space press the focused view, and arrow keys move through tabs, radio groups and menus.
 
 - `NoFocus` removes a stop; `Focusable` adds one.
+- While a modal shows, screen readers reach only it and what shows above it, such as a menu it opened or a sheet the page opens over it.
 - `View.FocusScope` confines Tab, Shift+Tab, `core.MoveFocus` and `gamepad.EnableFocusNavigation` to that view's subtree while focus is inside it without blocking pointer input outside; modals still take precedence, and `core.MoveFocusWithin` navigates within a specific `Ref`.
 - `Style.FocusVisible` draws a focus ring only for keyboard focus.
 - `Ref.Focus()` moves focus; `core.FocusedRef(cx)` and `Ref.HoldsFocus()` reflect pending focus changes within the same step so you can inspect or restore focus immediately.

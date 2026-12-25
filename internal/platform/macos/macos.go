@@ -245,6 +245,7 @@ type view struct {
 	propsSet, textSet                    bool
 	axElement, axGrouped                 bool
 	axCustom, axSet, axHidden            bool
+	axCovered                            bool // a modal covers it: VoiceOver does not see it
 	axEnabled, axSelected, axExpandedSet bool
 	axExpanded                           bool
 	area                                 bool
@@ -417,6 +418,7 @@ type surface struct {
 	// What a batch touched, finished once its frames are set.
 	images, presenting    []*view
 	modals                []*view // the modals shown, oldest first, for the keyboard focus
+	axCovers              []*view // the outermost views the newest modal covers (coverAccessibility)
 	focusRequest          bool    // an explicit focus command may run during a click
 	suppressImplicitFocus bool    // suppresses AppKit's automatic key-view focus when the window becomes key or orders on screen
 	fieldEditor           objc.ID // NSGo's field editor of the window, made as a field first edits
@@ -4042,6 +4044,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 	if s.overlayDirty || !s.overlayAreaSent || prevRoot != b.Root || s.beyondCount > 0 || len(overlayPanels) > 0 {
 		s.syncOverlayPanels()
 	}
+	s.coverAccessibility()
 	for _, it := range focus {
 		if v := s.views[it.ID]; v != nil {
 			switch it.Kind {

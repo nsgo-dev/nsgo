@@ -4,6 +4,7 @@ package macos
 
 import (
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"unsafe"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/viewtree"
 )
 
 // Accessibility: VoiceOver reads each view's NSAccessibility attributes,
@@ -898,6 +900,49 @@ func boolArg(b bool) uintptr {
 	return 0
 }
 
+// coverAccessibility hides the views the newest modal shown covers, and all in them, from VoiceOver, and shows those no modal covers any longer. What is above the modal, such as a sheet the page opened over it, stays.
+func (s *surface) coverAccessibility() {
+	if len(s.modals) == 0 && len(s.axCovers) == 0 {
+		return
+	}
+	was := s.axCovers
+	s.axCovers = nil
+	if modal := s.newestModal(); modal != nil {
+		viewtree.Covered(modal, func(v *view) *view { return v.up }, (*view).shownChildren, func(v *view) { s.axCovers = append(s.axCovers, v) })
+	}
+	for _, v := range was {
+		v.axCovered = false
+	}
+	for _, v := range s.axCovers {
+		v.axCovered = true
+		if !slices.Contains(was, v) {
+			v.updateAccessibility()
+		}
+	}
+	for _, v := range was {
+		if !v.axCovered && s.views[v.id] == v {
+			v.updateAccessibility()
+		}
+	}
+}
+
+// shownChildren are v's children from back to front, those in panels over the window last.
+func (v *view) shownChildren() []*view {
+	var out []*view
+	subs := v.childHost().Send(selSubviews)
+	for i := range apple.Msg(subs, selCount) {
+		if c := views[subs.Send(selObjectAtIndex, i)]; c != nil && c.up == v {
+			out = append(out, c)
+		}
+	}
+	for _, p := range overlayPanels {
+		if p.v.up == v && !slices.Contains(out, p.v) {
+			out = append(out, p.v)
+		}
+	}
+	return out
+}
+
 // updateAccessibility sets v's attributes from its props, events and text,
 // sending AppKit only those that changed since the last call (axSet).
 func (v *view) updateAccessibility() {
@@ -908,22 +953,24 @@ func (v *view) updateAccessibility() {
 			v.axElement = false
 			v.axSet = true
 		}
+		apple.Msg(sw, selSetAccessibilityHidden, boolArg(p.ElementsHidden || v.axCovered))
 		setSwitchInvalid(v.component, p.Invalid)
 		apple.Msg(sw, sel("setAccessibilityLabel:"), uintptr(nsOrNil(p.Label)))
 		apple.Msg(sw, sel("setAccessibilityTitleUIElement:"), uintptr(v.titleUIElement()))
 		return
 	}
 	role := v.axRole()
-	element := role[0] != "" && !p.ElementsHidden
+	hidden := p.ElementsHidden || v.axCovered
+	element := role[0] != "" && !hidden
 	if !v.axSet || element != v.axElement {
 		apple.Msg(native, selSetAccessibilityElement, boolArg(element))
 		v.axElement = element
 	}
-	if !v.axSet || p.ElementsHidden != v.axHidden {
-		apple.Msg(native, selSetAccessibilityHidden, boolArg(p.ElementsHidden))
-		v.axHidden = p.ElementsHidden
+	if !v.axSet || hidden != v.axHidden {
+		apple.Msg(native, selSetAccessibilityHidden, boolArg(hidden))
+		v.axHidden = hidden
 	}
-	v.axGrouped = p.ElementsHidden || (p.Accessible == driver.AccessibleYes && v.kind != driver.KindText)
+	v.axGrouped = hidden || (p.Accessible == driver.AccessibleYes && v.kind != driver.KindText)
 	if !element {
 		v.axSet = true
 		return

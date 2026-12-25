@@ -173,6 +173,7 @@ type view struct {
 	props                                  *driver.ViewProps
 	propsSet, textSet                      bool
 	axElement, axCustom, axModal, axHidden bool
+	axCovered                              bool // a modal covers it: VoiceOver does not see it
 	axContainer                            uint8
 	axHint, axValue                        string
 
@@ -351,6 +352,9 @@ type surface struct {
 	// modals are those shown, oldest first; topmostCaptures are input-capturing Topmost overlays shown, oldest first; focusScope is the active capture overlay or modal (on an Apple TV); focused is the explicitly focused view, or tvOS focus engine's, and focusBack the one to give it back to as a scope goes.
 	modals, topmostCaptures        []*view
 	focusScope, focused, focusBack *view
+	// axCovers are the outermost views the newest modal covers, axDialogs those with a dialog's role, and axTopped whether something shows above that modal (coverAccessibility).
+	axCovers, axDialogs []*view
+	axTopped            bool
 	// nativeFocus is the native view whose component holds the keyboard focus, in its view or, nativeHanded, in a view of its own; nativeHanding is the one whose component moves the focus in now (nativefocus.go).
 	nativeFocus, nativeHanding *view
 	nativeHanded               bool
@@ -2715,6 +2719,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 	}
 	s.syncStacks(transitions)
 	s.finish()
+	s.coverAccessibility()
 	for _, ac := range activeChanged {
 		if int(ac.v.id) < len(s.views) && s.views[ac.v.id] == ac.v {
 			ac.v.announceActiveDescendant(ac.prev)

@@ -5235,6 +5235,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         batchAnnounced.clear();
         if (typing != null && nodes.get(typing.id) != typing) hideOrphanedKeyboard();
         checkFocus();
+        coverAccessibility();
         // Bindings and values change in batches too.
         applyAnimated();
         setKeepScreenOn((primary != null || attached) && !displayHolds.isEmpty());
@@ -8227,10 +8228,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     /** Whether view is under the newest visible modal: neither in it nor above it. */
     private boolean coveredByModal(View view) {
-        // Most batches have no modal: find that out without walking the views.
-        boolean any = false;
-        for (int i = 0; i < nodes.size() && !any; i++) any = nodes.valueAt(i).view instanceof Layer;
-        View modal = any ? focusModal(rootView) : null;
+        View modal = newestModal();
         return modal != null && !isIn(view, modal) && !isAbove(view, modal);
     }
 
@@ -8246,6 +8244,45 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             }
         }
         return false;
+    }
+
+    /** The newest visible modal, or null. */
+    private View newestModal() {
+        // Most batches have no modal: find that out without walking the views.
+        for (int i = 0; i < nodes.size(); i++) if (nodes.valueAt(i).view instanceof Layer) return focusModal(rootView);
+        return null;
+    }
+
+    /** The nodes the newest visible modal covers whose parent it does not (coverAccessibility). */
+    private ArrayList<Node> accessCovers = new ArrayList<>();
+
+    /** Hides the nodes the newest visible modal covers, and all in them, from TalkBack, and shows those no modal covers any longer. What isAbove holds above it, such as a sheet the page opened over it, stays. */
+    private void coverAccessibility() {
+        View modal = newestModal();
+        if (modal == null && accessCovers.isEmpty()) return;
+        ArrayList<Node> was = accessCovers;
+        accessCovers = new ArrayList<>();
+        for (View v = modal; v != null && v != this && v.getParent() instanceof ViewGroup; v = (View) v.getParent()) {
+            ViewGroup parent = (ViewGroup) v.getParent();
+            for (int i = 0; parent.getChildAt(i) != v; i++) {
+                Node n = byView.get(parent.getChildAt(i));
+                if (n != null) accessCovers.add(n);
+            }
+        }
+        for (Node n : was) n.accessCovered = false;
+        for (Node n : accessCovers) n.accessCovered = true;
+        for (Node n : was) if (!n.accessCovered && nodes.get(n.id) == n) importance(n);
+        for (Node n : accessCovers) importance(n);
+    }
+
+    /** Sets whether assistive technology sees the node, and what is in it. */
+    private void importance(Node n) {
+        // A hidden canvas leaves its importance as set here, rather than make itself important for its parts.
+        if (n.canvas != null) n.canvas.setAccessibilityHidden(n.hidden || n.accessCovered);
+        n.accessible().setImportantForAccessibility(n.hidden || n.accessCovered ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                : n.accessibleMode == Protocol.ACCESSIBLE_NO ? View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                : n.accessibleMode == Protocol.ACCESSIBLE_YES ? View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
     }
 
     /** The fields and controls modals covered while they had the keyboard focus, oldest first. */
@@ -9789,17 +9826,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         int live = n.liveRegion == 2 || n.role == Protocol.ROLE_ALERT ? View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE
                 : n.liveRegion == 1 ? View.ACCESSIBILITY_LIVE_REGION_POLITE : View.ACCESSIBILITY_LIVE_REGION_NONE;
         view.setAccessibilityLiveRegion(live);
-        // A hidden canvas leaves its importance as set here, rather than make itself important for its parts.
-        if (n.canvas != null) n.canvas.setAccessibilityHidden(n.hidden);
-        if (n.hidden) {
-            view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        } else if (n.accessibleMode == Protocol.ACCESSIBLE_NO) {
-            view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        } else if (n.accessibleMode == Protocol.ACCESSIBLE_YES) {
-            view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-        } else {
-            view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
-        }
+        importance(n);
         // A group is one stop for TalkBack, which reads its label.
         view.setScreenReaderFocusable(n.accessibleMode == Protocol.ACCESSIBLE_YES);
         describe(n);
@@ -11668,6 +11695,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         FrameLayout scroller;
         /** The view's descendant focusability from before it was disabled, or -1 while it is not. */
         int focusability = -1;
+        /** A modal covers it: assistive technology does not see it. */
+        boolean accessCovered;
         /** The node's backdrop filters, null for none. */
         BackdropMath.Spec backdrop;
         /** A scroll view's top content inset, and the part of it a transparent or large system header covers, in points. */

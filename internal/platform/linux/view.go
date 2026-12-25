@@ -65,6 +65,7 @@ type view struct {
 	// named parts (access.go). focusable and editorFocusable cache what
 	// gtk_widget_set_focusable last set on widget and its hosted input editor.
 	access          accessState
+	accessCovered   bool // a modal covers it: assistive technology does not see it
 	parts           []canvasPart
 	focusable       bool
 	editorFocusable bool
