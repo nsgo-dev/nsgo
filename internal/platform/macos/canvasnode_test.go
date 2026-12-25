@@ -331,7 +331,7 @@ func testCanvasNodeWindowTreeAndCenterPressFallback(t *testing.T) {
 	canvasNative := objc.ID(classView).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 240, 120))
 	surfNative.Send(selAddSubview, canvasNative)
 
-	v := &view{id: 1, kind: driver.KindCanvas, surface: s, native: canvasNative, events: 1 << driver.EventPress}
+	v := &view{id: 1, kind: driver.KindCanvas, surface: s, native: canvasNative, style: &driver.DefaultViewStyle, events: 1 << driver.EventPress}
 	s.views = []*view{nil, v}
 	views[canvasNative] = v
 	defer func() {

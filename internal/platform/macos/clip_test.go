@@ -25,14 +25,14 @@ func aHolderIsHitAsItsView(t *testing.T) {
 	native.Send(selSetFrame, apple.Rect(50, 50, 200, 200))
 	up.Send(selAddSubview, native)
 	s := &surface{}
-	v := &view{kind: driver.KindView, native: native, content: native, surface: s}
+	v := &view{kind: driver.KindView, native: native, content: native, surface: s, style: &driver.DefaultViewStyle}
 	views[native] = v
 	defer delete(views, native)
 	childNative := objc.ID(classView).Send(selNew)
 	defer childNative.Send(selRelease)
 	childNative.Send(selSetFrame, apple.Rect(0, 0, 40, 40))
 	native.Send(selAddSubview, childNative)
-	child := &view{kind: driver.KindView, native: childNative, content: childNative, surface: s, up: v}
+	child := &view{kind: driver.KindView, native: childNative, content: childNative, surface: s, up: v, style: &driver.DefaultViewStyle}
 	views[childNative] = child
 	defer delete(views, childNative)
 
@@ -70,7 +70,7 @@ func aHolderKeepsThePerspective(t *testing.T) {
 	native.Send(selSetWantsLayer, true)
 	native.Send(selSetFrame, apple.Rect(0, 0, 200, 120))
 	s := &surface{}
-	v := &view{kind: driver.KindView, native: native, content: native, surface: s}
+	v := &view{kind: driver.KindView, native: native, content: native, surface: s, style: &driver.DefaultViewStyle}
 	views[native] = v
 	defer delete(views, native)
 
@@ -185,7 +185,7 @@ func anEditorTakesItsOwnHits(t *testing.T) {
 	defer field.Send(selRelease)
 	field.Send(selSetFrame, apple.Rect(0, 0, 200, 40))
 	native.Send(selAddSubview, field)
-	v := &view{kind: driver.KindInput, native: native, content: native, surface: &surface{}, input: &input{field: field, host: field}}
+	v := &view{kind: driver.KindInput, native: native, content: native, surface: &surface{}, style: &driver.DefaultViewStyle, input: &input{field: field, host: field}}
 	views[native], views[field] = v, v
 	defer delete(views, native)
 	defer delete(views, field)
