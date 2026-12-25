@@ -660,7 +660,7 @@ func (rt *runtime) parseClasses(env *classEnv, s string) *classList {
 }
 
 func (t *tailwindTheme) parse(s string) *classList {
-	return t.parseFor(s, DefaultTheme(), hostColors{})
+	return t.parseFor(s, &defaultThemeTemplate, hostColors{})
 }
 
 func (t *tailwindTheme) parseFor(s string, theme *Theme, host hostColors) *classList {

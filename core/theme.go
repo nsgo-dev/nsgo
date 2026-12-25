@@ -216,6 +216,8 @@ func (t *Theme) Clone() *Theme {
 	return &c
 }
 
+var defaultThemeTemplate = buildDefaultTheme()
+
 // DefaultTheme returns NSGo's theme, which a tree shows until the app
 // sets one: neutral grays with a blue accent. Its Colors hold shadcn/ui's
 // tokens, which theme files and classes name, and the roles package ui's
@@ -223,14 +225,19 @@ func (t *Theme) Clone() *Theme {
 // color, fields take the border, hairlines a fainter text color, light
 // is the inverse of the page.
 func DefaultTheme() *Theme {
+	return defaultThemeTemplate.Clone()
+}
+
+func buildDefaultTheme() Theme {
 	text, dark := RGB(0x333333), RGB(0xeaeaea)
-	t := &Theme{
+	t := Theme{
 		Light: Palette{
 			Background: RGB(0xffffff), Surface: RGB(0xffffff), SurfaceHover: text.Faded(0.08), SurfacePressed: text.Faded(0.14),
 			Border: text.Faded(0.16), Text: text, TextMuted: text.Faded(0.55),
 			Accent: RGB(0x007aff), AccentHover: RGB(0x006be0), AccentPressed: RGB(0x005cbf), AccentText: RGB(0xffffff),
 			Danger: RGB(0xb4444c), Warning: RGB(0xb45309), Success: RGB(0x059669),
 			Selection: RGBA(0x007aff, 0.22), Focus: RGBA(0x007aff, 0.55), Scrollbar: text.Faded(0.30),
+			Colors: make(map[string]Color, 42),
 		},
 		Dark: Palette{
 			Background: RGB(0x1f1f1f), Surface: RGB(0x292929), SurfaceHover: dark.Faded(0.08), SurfacePressed: dark.Faded(0.14),
@@ -238,6 +245,7 @@ func DefaultTheme() *Theme {
 			Accent: RGB(0x0a84ff), AccentHover: RGB(0x2793ff), AccentPressed: RGB(0x0974e0), AccentText: RGB(0xffffff),
 			Danger: RGB(0xe58f95), Warning: RGB(0xe6b567), Success: RGB(0x79bea1),
 			Selection: RGBA(0x0a84ff, 0.24), Focus: RGBA(0x0a84ff, 0.8), Scrollbar: dark.Faded(0.35),
+			Colors: make(map[string]Color, 42),
 		},
 		Radius: 8,
 	}

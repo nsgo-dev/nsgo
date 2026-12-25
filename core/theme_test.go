@@ -413,3 +413,47 @@ func TestThemeSyntaxGroupParsing(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultThemeReturnsIndependentCopy(t *testing.T) {
+	a := DefaultTheme()
+	b := DefaultTheme()
+	if a == b {
+		t.Fatal("DefaultTheme returned aliased *Theme pointers")
+	}
+	origAccent := b.Light.Accent
+	origInfo, ok := b.Light.Color("info")
+	if !ok {
+		t.Fatal("DefaultTheme missing light info role")
+	}
+	origPrimary, ok := b.Dark.Color("primary")
+	if !ok {
+		t.Fatal("DefaultTheme missing dark primary shadcn role")
+	}
+
+	a.Radius = 99
+	a.Light.Accent = RGB(0x123456)
+	a.Light.SetColor("info", RGB(0xabcdef))
+	a.Light.SetColor("custom-only-on-a", RGB(0x112233))
+	a.Dark.SetColor("primary", RGB(0x654321))
+
+	c := DefaultTheme()
+	if c.Radius != 8 || c.Light.Accent != origAccent {
+		t.Fatalf("mutating one DefaultTheme affected another: radius=%v accent=%#x", c.Radius, c.Light.Accent)
+	}
+	if got, _ := c.Light.Color("info"); got != origInfo {
+		t.Fatalf("light info mutated: got %#x, want %#x", got, origInfo)
+	}
+	if _, exists := c.Light.Color("custom-only-on-a"); exists {
+		t.Fatal("custom color leaked across DefaultTheme calls")
+	}
+	if got, _ := c.Dark.Color("primary"); got != origPrimary {
+		t.Fatalf("dark primary mutated: got %#x, want %#x", got, origPrimary)
+	}
+}
+
+func BenchmarkDefaultTheme(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = DefaultTheme()
+	}
+}
