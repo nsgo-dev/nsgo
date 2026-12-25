@@ -278,9 +278,9 @@ func (d *Device) invalidate(reason DeviceLostReason, msg string) {
 
 	var deadRingBuffers []*RingBuffer
 	for rb := range d.ringBuffers {
-		if rb == nil || rb.closed || !rb.retained {
+		if rb == nil || rb.closed.Load() || !rb.retained {
 			delete(d.ringBuffers, rb)
-			if rb != nil && !rb.closed {
+			if rb != nil && !rb.closed.Load() {
 				deadRingBuffers = append(deadRingBuffers, rb)
 			}
 		}
@@ -3213,7 +3213,7 @@ func (d *Device) CreateBindGroupDesc(cx *core.Scope, desc BindGroupDesc) (*BindG
 				if !d.features.RayQuery {
 					return nil, Error{Code: ErrUnsupported, Message: fmt.Sprintf("binding %d requires ray queries, which are unsupported on this device", e.Binding)}
 				}
-				if e.TLAS == nil || e.TLAS.closed || e.TLAS.dev != d || e.TLAS.epoch != d.generation {
+				if e.TLAS == nil || e.TLAS.closed.Load() || e.TLAS.dev.Load() != d || e.TLAS.epoch.Load() != d.generation {
 					return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d expects a live TLAS", e.Binding)}
 				}
 			}
@@ -3240,7 +3240,7 @@ func (d *Device) CreateBindGroupDesc(cx *core.Scope, desc BindGroupDesc) (*BindG
 			if !d.features.RayQuery {
 				return nil, Error{Code: ErrUnsupported, Message: fmt.Sprintf("binding %d requires ray queries, which are unsupported on this device", e.Binding)}
 			}
-			if e.TLAS.closed || e.TLAS.dev != d || e.TLAS.epoch != d.generation {
+			if e.TLAS.closed.Load() || e.TLAS.dev.Load() != d || e.TLAS.epoch.Load() != d.generation {
 				return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d expects a live TLAS", e.Binding)}
 			}
 			de.AccelerationStructure = e.TLAS.id
@@ -3789,17 +3789,17 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 	}
 
 	for _, rb := range prevRingBuffers {
-		if rb == nil || rb.closed || !rb.retained || rb.buf == nil || rb.buf.closed.Load() {
-			if prevLost && rb != nil && !rb.closed {
+		if rb == nil || rb.closed.Load() || !rb.retained || rb.buf == nil || rb.buf.closed.Load() {
+			if prevLost && rb != nil && !rb.closed.Load() {
 				rb.detachOnLost()
 			}
 			continue
 		}
 		slots := d.framesInFlight
 		totalSize := rb.slotSize * uint64(slots)
-		if slots != rb.framesInFlight || uint64(len(rb.backing)) != totalSize {
-			rb.framesInFlight = slots
-			rb.totalSize = totalSize
+		if slots != rb.FramesInFlight() || uint64(len(rb.backing)) != totalSize {
+			rb.framesInFlight.Store(int64(slots))
+			rb.totalSize.Store(totalSize)
 			rb.backing = make([]byte, totalSize)
 			rb.slotUsed = make([]uint64, slots)
 			rb.slotDirty = make([]bool, slots)
@@ -3811,7 +3811,7 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 		id := d.nextID()
 		dd := driver.GPUBufferDesc{
 			Label: rb.label,
-			Size:  rb.totalSize,
+			Size:  rb.totalSize.Load(),
 			Usage: driver.GPUBufferUsage(rb.usage),
 		}
 		if d.directMapped {
@@ -3823,7 +3823,7 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 			delete(prev.ringBuffers, rb)
 			prev.retainedMu.Unlock()
 		}
-		rb.dev = d
+		rb.dev.Store(d)
 		rb.buf.dev.Store(d)
 		rb.buf.id.Store(id)
 		rb.buf.epoch.Store(d.generation)

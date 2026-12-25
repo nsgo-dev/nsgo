@@ -147,21 +147,23 @@ func (f *FrameFence) signal() {
 // and zero write-while-read corruption. Device.BeginFrame waits on slot s's
 // previous FrameFence before resetting slot s's write cursor, and Frame.Submit /
 // Device.EndFrame flushes slot s's dirty range in a single bulk upload.
+//
+// Buffer, SlotSize, TotalSize, Alignment, FramesInFlight and SlotOffset may be called from any goroutine, concurrently with Close and with a device loss or restore on the engine goroutine, which can change the frame count and total size; every other method is engine-goroutine only.
 type RingBuffer struct {
-	dev            *Device
+	dev            atomic.Pointer[Device]
 	buf            *Buffer
 	label          string
 	usage          BufferUsage
-	framesInFlight int
+	framesInFlight atomic.Int64
 	alignment      uint64
 	slotSize       uint64
-	totalSize      uint64
+	totalSize      atomic.Uint64
 	backing        []byte
 	slotUsed       []uint64
 	slotDirty      []bool
 	retained       bool
 	cleanup        func()
-	closed         bool
+	closed         atomic.Bool
 }
 
 // CreateRingBuffer allocates a per-frame streaming RingBuffer partitioned across
@@ -234,19 +236,19 @@ func (d *Device) CreateRingBuffer(cx *core.Scope, desc RingBufferDesc) (*RingBuf
 	buf.epoch.Store(d.generation)
 
 	rb := &RingBuffer{
-		dev:            d,
-		buf:            buf,
-		label:          desc.Label,
-		usage:          usage,
-		framesInFlight: slots,
-		alignment:      align,
-		slotSize:       slotSize,
-		totalSize:      totalSize,
-		backing:        backing,
-		slotUsed:       make([]uint64, slots),
-		slotDirty:      make([]bool, slots),
-		retained:       retained,
+		buf:       buf,
+		label:     desc.Label,
+		usage:     usage,
+		alignment: align,
+		slotSize:  slotSize,
+		backing:   backing,
+		slotUsed:  make([]uint64, slots),
+		slotDirty: make([]bool, slots),
+		retained:  retained,
 	}
+	rb.dev.Store(d)
+	rb.framesInFlight.Store(int64(slots))
+	rb.totalSize.Store(totalSize)
 	rb.cleanup = d.bindCleanup(cx, rb)
 	d.retainedMu.Lock()
 	if d.ringBuffers == nil {
@@ -271,25 +273,25 @@ func (r *RingBuffer) Buffer() *Buffer {
 func (r *RingBuffer) SlotSize() uint64 { return r.slotSize }
 
 // TotalSize returns the total byte size of the backing GPU buffer across all slots.
-func (r *RingBuffer) TotalSize() uint64 { return r.totalSize }
+func (r *RingBuffer) TotalSize() uint64 { return r.totalSize.Load() }
 
 // Alignment returns the byte alignment applied to every Alloc/Write call.
 func (r *RingBuffer) Alignment() uint64 { return r.alignment }
 
 // FramesInFlight returns the number of rotating frame slots in r.
-func (r *RingBuffer) FramesInFlight() int { return r.framesInFlight }
+func (r *RingBuffer) FramesInFlight() int { return int(r.framesInFlight.Load()) }
 
 // CurrentSlot returns the active frame-in-flight slot index on the owning Device.
 func (r *RingBuffer) CurrentSlot() int {
-	if r == nil || r.dev == nil {
+	if r == nil {
 		return 0
 	}
-	return r.dev.FrameSlot()
+	return r.dev.Load().FrameSlot()
 }
 
 // SlotOffset returns the base byte offset of slot within the underlying Buffer.
 func (r *RingBuffer) SlotOffset(slot int) uint64 {
-	if r == nil || slot < 0 || slot >= r.framesInFlight {
+	if r == nil || slot < 0 || slot >= r.FramesInFlight() {
 		return 0
 	}
 	return uint64(slot) * r.slotSize
@@ -297,7 +299,7 @@ func (r *RingBuffer) SlotOffset(slot int) uint64 {
 
 // Used returns the aligned byte count allocated so far in the current frame slot.
 func (r *RingBuffer) Used() uint64 {
-	if r == nil || r.closed {
+	if r == nil || r.closed.Load() {
 		return 0
 	}
 	return r.slotUsed[r.CurrentSlot()]
@@ -305,7 +307,7 @@ func (r *RingBuffer) Used() uint64 {
 
 // Remaining returns the unallocated byte capacity remaining in the current frame slot.
 func (r *RingBuffer) Remaining() uint64 {
-	if r == nil || r.closed {
+	if r == nil || r.closed.Load() {
 		return 0
 	}
 	used := r.slotUsed[r.CurrentSlot()]
@@ -319,10 +321,10 @@ func (r *RingBuffer) Remaining() uint64 {
 // (256 bytes by default for uniform ring buffers), and returns the BufferSlice
 // together with its uint32 dynamic offset for RenderPass.SetBindGroup.
 func (r *RingBuffer) Alloc(size uint64) (BufferSlice, uint32, error) {
-	if r == nil || r.closed {
+	if r == nil || r.closed.Load() {
 		return BufferSlice{}, 0, Error{Code: ErrInvalidDescriptor, Message: "ring buffer is nil or closed"}
 	}
-	if !r.dev.alive() {
+	if !r.dev.Load().alive() {
 		return BufferSlice{}, 0, Error{Code: ErrDeviceLost, Message: "device is lost or disposed"}
 	}
 	if size == 0 {
@@ -367,7 +369,7 @@ func (r *RingBuffer) Write(data []byte) (BufferSlice, uint32, error) {
 }
 
 func (r *RingBuffer) resetSlot(slot int) {
-	if r == nil || r.closed || slot < 0 || slot >= r.framesInFlight {
+	if r == nil || r.closed.Load() || slot < 0 || slot >= r.FramesInFlight() {
 		return
 	}
 	r.slotUsed[slot] = 0
@@ -375,7 +377,7 @@ func (r *RingBuffer) resetSlot(slot int) {
 }
 
 func (r *RingBuffer) isDirty(slot int) bool {
-	if r == nil || r.closed || slot < 0 || slot >= r.framesInFlight {
+	if r == nil || r.closed.Load() || slot < 0 || slot >= r.FramesInFlight() {
 		return false
 	}
 	return r.slotDirty[slot] && r.slotUsed[slot] > 0
@@ -388,17 +390,18 @@ func (r *RingBuffer) flushSlot(slot int) {
 	used := r.slotUsed[slot]
 	base := uint64(slot) * r.slotSize
 	r.slotDirty[slot] = false
-	if r.dev.directMapped {
+	dev := r.dev.Load()
+	if dev.directMapped {
 		// Backing slice is shared directly with the software GPU buffer; emit a
 		// zero-copy sync marker without cloning or aliasing op.Data.
-		r.dev.enqueueOp(driver.GPUResourceOp{
+		dev.enqueueOp(driver.GPUResourceOp{
 			Kind:   driver.GPUOpWriteBuffer,
 			ID:     r.buf.id.Load(),
 			Offset: base,
 		})
 		return
 	}
-	r.dev.enqueueOp(driver.GPUResourceOp{
+	dev.enqueueOp(driver.GPUResourceOp{
 		Kind:   driver.GPUOpWriteBuffer,
 		ID:     r.buf.id.Load(),
 		Offset: base,
@@ -407,14 +410,13 @@ func (r *RingBuffer) flushSlot(slot int) {
 }
 
 func (r *RingBuffer) detachOnLost() {
-	if r == nil || r.closed {
+	if r == nil || r.closed.Swap(true) {
 		return
 	}
-	r.closed = true
 	r.backing = nil
 	r.slotUsed = nil
 	r.slotDirty = nil
-	r.dev = nil
+	r.dev.Store(nil)
 	unbind(&r.cleanup)
 	if r.buf != nil {
 		r.buf.detachOnLost()
@@ -424,17 +426,14 @@ func (r *RingBuffer) detachOnLost() {
 // Close releases the ring buffer and its underlying GPU Buffer. Safe to call
 // more than once.
 func (r *RingBuffer) Close() error {
-	if r == nil || r.closed {
+	if r == nil || r.closed.Swap(true) {
 		return nil
 	}
-	r.closed = true
 	r.backing = nil
 	r.slotUsed = nil
 	r.slotDirty = nil
 	unbind(&r.cleanup)
-	dev := r.dev
-	r.dev = nil
-	if dev != nil {
+	if dev := r.dev.Swap(nil); dev != nil {
 		dev.retainedMu.Lock()
 		delete(dev.ringBuffers, r)
 		dev.retainedMu.Unlock()

@@ -1,6 +1,7 @@
 package gpu
 
 import (
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -252,4 +253,124 @@ func TestOnCloseRunsOnceWhenReleasedForGood(t *testing.T) {
 			}
 		}
 	})
+}
+
+// accelHandle is the read surface TLAS and BLAS share.
+type accelHandle interface {
+	ID() uint64
+	Valid() bool
+	Epoch() uint32
+	Close() error
+}
+
+// accelHandles creates a BLAS over a one-triangle vertex buffer and a TLAS on d, named for failure messages.
+func accelHandles(t *testing.T, d *Device) map[string]accelHandle {
+	t.Helper()
+	vb, err := d.CreateBuffer(nil, BufferDesc{Usage: UsageVertex, Data: accelPackFloat32s(0, 0, 0, 1, 0, 0, 0, 1, 0)})
+	if err != nil {
+		t.Fatalf("CreateBuffer: %v", err)
+	}
+	blas, err := d.CreateBLAS(nil, BLASDesc{Geometries: []BLASTriangleGeometry{{VertexBuffer: vb, VertexCount: 3}}})
+	if err != nil {
+		t.Fatalf("CreateBLAS: %v", err)
+	}
+	tlas, err := d.CreateTLAS(nil, TLASDesc{MaxInstances: 1})
+	if err != nil {
+		t.Fatalf("CreateTLAS: %v", err)
+	}
+	return map[string]accelHandle{"BLAS": blas, "TLAS": tlas}
+}
+
+// TLAS and BLAS ID, Valid and Epoch, and RingBuffer TotalSize, FramesInFlight and SlotOffset, read from other goroutines while the engine goroutine closes acceleration structures, loses the device and restores a retained ring buffer onto devices with other frame counts; run with -race, they must not race (#6015).
+func TestAccelAndRingBufferReadsAreRaceFree(t *testing.T) {
+	device := func(gen uint32, frames int) *Device {
+		return newDevice(nil, nil, gen, 16, 16, FormatRGBA8Unorm, ColorSpaceDefault, frames, Limits{MaxBindGroups: 4}, Features{Compute: true, RayQuery: true}, nil, AdapterInfo{})
+	}
+	d := device(1, 2)
+	ring, err := d.CreateRingBuffer(nil, RingBufferDesc{SlotSize: 256, Usage: UsageUniform, Retained: true})
+	if err != nil {
+		t.Fatalf("CreateRingBuffer: %v", err)
+	}
+	slot := ring.SlotSize()
+
+	stop := make(chan struct{})
+	var readers sync.WaitGroup
+	defer func() {
+		close(stop)
+		readers.Wait()
+	}()
+	var reads []*atomic.Uint64
+	read := func(f func()) {
+		n := new(atomic.Uint64)
+		reads = append(reads, n)
+		readers.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				f()
+				n.Add(1)
+				runtime.Gosched()
+			}
+		})
+	}
+	// settle waits until every reader has made a whole pass begun after the engine goroutine's last write. It only loads the counters, so it orders no write before a read, and -race reports an unsynchronized pair however the goroutines are scheduled.
+	settle := func() {
+		for _, n := range reads {
+			for from := n.Load(); n.Load() < from+2; {
+				runtime.Gosched()
+			}
+		}
+	}
+	read(func() {
+		_ = ring.TotalSize()
+		_ = ring.FramesInFlight()
+		_ = ring.SlotOffset(1)
+	})
+
+	for gen := uint32(2); gen <= 6; gen++ {
+		closing, losing := accelHandles(t, d), accelHandles(t, d)
+		for _, hs := range []map[string]accelHandle{closing, losing} {
+			for _, h := range hs {
+				read(func() {
+					_ = h.ID()
+					_ = h.Valid()
+					_ = h.Epoch()
+				})
+			}
+		}
+		for name, h := range closing {
+			if err := h.Close(); err != nil {
+				t.Fatalf("%s.Close: %v", name, err)
+			}
+			if h.Valid() {
+				t.Fatalf("%s is Valid after Close", name)
+			}
+		}
+		settle()
+		d.invalidate(LostReset, "reset")
+		settle()
+		for name, h := range losing {
+			if h.Valid() || h.Epoch() != gen-1 {
+				t.Fatalf("%s after loss: Valid=%v Epoch=%d, want false, %d", name, h.Valid(), h.Epoch(), gen-1)
+			}
+		}
+		frames := 2 + int(gen%2)
+		next := device(gen, frames)
+		next.restoreRetainedFrom(d)
+		settle()
+		d = next
+		if got, want := ring.TotalSize(), slot*uint64(frames); got != want || ring.FramesInFlight() != frames {
+			t.Fatalf("ring buffer after restore onto %d frames: TotalSize=%d FramesInFlight=%d, want %d, %d", frames, got, ring.FramesInFlight(), want, frames)
+		}
+		if got, want := ring.SlotOffset(frames-1), slot*uint64(frames-1); got != want {
+			t.Fatalf("ring buffer SlotOffset(%d) after restore = %d, want %d", frames-1, got, want)
+		}
+	}
+	if err := ring.Close(); err != nil {
+		t.Fatalf("RingBuffer.Close: %v", err)
+	}
+	settle()
 }

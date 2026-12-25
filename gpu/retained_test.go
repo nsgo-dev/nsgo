@@ -1494,8 +1494,8 @@ fn fs_main() -> @location(0) vec4<f32> {
 			if !firstBuf.closed.Load() || firstBuf.dev.Load() != nil || firstBuf.Valid() {
 				t.Fatalf("lost buffer not detached: closed=%v dev=%v valid=%v", firstBuf.closed.Load(), firstBuf.dev.Load(), firstBuf.Valid())
 			}
-			if !firstRing.closed || firstRing.dev != nil || firstRing.backing != nil || firstRing.Buffer().Valid() {
-				t.Fatalf("lost ring buffer not detached: closed=%v dev=%v backing=%v", firstRing.closed, firstRing.dev, len(firstRing.backing))
+			if !firstRing.closed.Load() || firstRing.dev.Load() != nil || firstRing.backing != nil || firstRing.Buffer().Valid() {
+				t.Fatalf("lost ring buffer not detached: closed=%v dev=%v backing=%v", firstRing.closed.Load(), firstRing.dev.Load(), len(firstRing.backing))
 			}
 			if !firstTex.closed.Load() || firstTex.dev.Load() != nil || firstTex.Valid() {
 				t.Fatalf("lost texture not detached: closed=%v dev=%v valid=%v", firstTex.closed.Load(), firstTex.dev.Load(), firstTex.Valid())
