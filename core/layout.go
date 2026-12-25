@@ -775,10 +775,20 @@ func (t *Tree) layoutRoot(root *node, space Size, fill bool) {
 	if space.Width != maxContentWidth {
 		t.batchMeasureTexts(root, space, fill)
 	}
-	layout.Compute(root, layout.Size[layout.AvailableSpace]{
+	available := layout.Size[layout.AvailableSpace]{
 		Width:  rootWidth(space.Width),
 		Height: layout.Definite(float32(space.Height)),
-	})
+	}
+	if root.hoist != nil && root.hoist.fixed {
+		// Its parent's direction places it, whatever its own, as an absolute child's.
+		direction := layout.LTR
+		if root.parent.rtl {
+			direction = layout.RTL
+		}
+		layout.ComputeIn(root, available, direction)
+	} else {
+		layout.Compute(root, available)
+	}
 	layout.Round(root, t.ratio)
 }
 

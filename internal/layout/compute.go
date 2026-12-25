@@ -14,10 +14,14 @@ import (
 // block, which has the available size; out-of-flow boxes with no positioned
 // ancestor are positioned against it.
 func Compute(root Node, available Size[AvailableSpace]) {
+	ComputeIn(root, available, root.Style().Direction)
+}
+
+// ComputeIn is [Compute] with an initial containing block that reads in direction, which an out-of-flow root is placed by, rather than in the root's own.
+func ComputeIn(root Node, available Size[AvailableSpace], direction Direction) {
 	passes.Add(1)
 	style := root.Style()
 	position := style.Position
-	direction := style.Direction
 
 	icb := spacesOpts(available)
 

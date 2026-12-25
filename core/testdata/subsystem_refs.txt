@@ -1697,12 +1697,16 @@ Tree.layoutOrigin node.nativeParent
 Tree.layoutOrigin node.style
 Tree.layoutRoot Tree
 Tree.layoutRoot Tree.ratio
+Tree.layoutRoot hoistNode.fixed
 Tree.layoutRoot node
 Tree.layoutRoot node.isRoot
 Tree.layoutRoot node.lstyle
 Tree.layoutRoot node.nodeExtra
 Tree.layoutRoot node.ownExtra
+Tree.layoutRoot node.parent
+Tree.layoutRoot node.rtl
 Tree.layoutRoot nodeExtra.fill
+Tree.layoutRoot nodeExtra.hoist
 Tree.markEdgeScrolls Ref.n
 Tree.markEdgeScrolls Tree
 Tree.markEdgeScrolls Tree.edgeBars

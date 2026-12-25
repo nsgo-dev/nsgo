@@ -34,6 +34,10 @@ var fixedCases = []struct {
 	{"padding and border", core.Style{Left: core.Pt(5), Top: core.Pt(6), Right: core.Pt(7), Bottom: core.Pt(8), Padding: core.All(10), BorderWidth: 2}},
 	{"centered between insets", core.Style{Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(40), Bottom: core.Pt(20), JustifySelf: core.AlignCenter, AlignSelf: core.AlignEnd}},
 	{"physical insets", core.Style{Left: core.Pt(5), Top: core.Pt(6), PhysicalEdges: core.PhysicalEdges{Inset: core.SidesHorizontal}}},
+	{"its own left to right", core.Style{LayoutDirection: core.DirectionLTR}},
+	{"its own right to left", core.Style{LayoutDirection: core.DirectionRTL}},
+	{"insets and a width, its own left to right", core.Style{Left: core.Pt(5), Right: core.Pt(9), Width: core.Pt(80), LayoutDirection: core.DirectionLTR}},
+	{"insets and a width, its own right to left", core.Style{Left: core.Pt(5), Right: core.Pt(9), Width: core.Pt(80), LayoutDirection: core.DirectionRTL}},
 }
 
 // TestFixedLaysOutAsAbsolute checks that a Fixed view takes the box an Absolute one with its style takes in a parent as large as their host, in the root view and in a modal, left to right and right to left, and follows the window's size.
