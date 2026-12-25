@@ -285,6 +285,11 @@ func Compile(p *shaderir.Program) (shader string) {
 	return ls
 }
 
+// discardLines returns the statements that discard the fragment in a function that returns right after. The discard is repeated behind a volatile flag for the reason finishDiscard gives.
+func discardLines(indent string) []string {
+	return []string{indent + "{", indent + "\tvolatile bool __discarded = true;", indent + "\tdiscard_fragment();", indent + "\tif (__discarded) {", indent + "\t\tdiscard_fragment();", indent + "\t}", indent + "}"}
+}
+
 func (c *compileContext) typ(p *shaderir.Program, t *shaderir.Type) string {
 	switch t.Main {
 	case shaderir.None:
@@ -683,7 +688,8 @@ func (c *compileContext) block(p *shaderir.Program, topBlock, block *shaderir.Bl
 			}
 		case shaderir.Discard:
 			// 'discard' is invoked only in the fragment shader entry point.
-			lines = append(lines, idt+"discard_fragment();", idt+"return float4(0.0);")
+			lines = append(lines, discardLines(idt)...)
+			lines = append(lines, idt+"return float4(0.0);")
 		default:
 			lines = append(lines, fmt.Sprintf("%s?(unexpected stmt: %d)", idt, s.Type))
 		}

@@ -3,6 +3,7 @@ package msl
 import (
 	"fmt"
 	"go/constant"
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
@@ -43,6 +44,7 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		bindingSlot:     make([]uint32, len(p.Bindings)),
 		bufferSizeIndex: map[int]int{},
 		wgHelpers:       computeWorkgroupHelpers(p),
+		discardHelpers:  computeDiscardHelpers(p),
 	}
 	var bufSlot, texSlot, sampSlot uint32
 	// Reserve low buffer slots for vertex buffers (0..7) in render pipelines; compute-only pipelines start buffer slots at 0.
@@ -156,6 +158,10 @@ type pipeWriter struct {
 	rayQuery bool
 	// loops are the loops being written.
 	loops loops
+	// discardHelpers are the helper functions that discard, which take the entry point's __discarded flag.
+	discardHelpers map[int]bool
+	// fragmentDiscards is whether the fragment entry point discards, itself or through a helper.
+	fragmentDiscards bool
 }
 
 func (w *pipeWriter) resolveArrayLength(e shaderir.Expr) (bindingIdx, baseOffset, elemStride int, ok bool) {
@@ -606,6 +612,9 @@ func (w *pipeWriter) emitHelper(f shaderir.Func) []string {
 	if len(w.p.Privates) > 0 {
 		params = append(params, "thread Privates& privates")
 	}
+	if w.discardHelpers[f.Index] {
+		params = append(params, "thread volatile bool& __discarded")
+	}
 	for i, pt := range f.InParams {
 		if pt.IsPtr() {
 			params = append(params, fmt.Sprintf("thread %s& l%d", w.typeStr(pt.Deref()), i))
@@ -668,9 +677,47 @@ func (w *pipeWriter) emitVertex(entry string) []string {
 	if len(w.p.Privates) > 0 {
 		lines = append(lines, "\tPrivates privates = {};")
 	}
+	lines = append(lines, w.declareDiscarded(w.p.VertexFunc.Block)...)
 	lines = append(lines, w.emitBlock(w.p.VertexFunc.Block, w.p.VertexFunc.Block, 1, "vertex", nil)...)
 	lines = append(lines, "\treturn __out;", "}", "")
 	return lines
+}
+
+// computeDiscardHelpers returns the helper functions that discard the fragment, themselves or through a function they call.
+func computeDiscardHelpers(p *shaderir.Program) map[int]bool {
+	helpers := map[int]bool{}
+	for changed := true; changed; {
+		changed = false
+		for _, f := range p.Funcs {
+			if !helpers[f.Index] && blockDiscards(f.Block, helpers) {
+				helpers[f.Index] = true
+				changed = true
+			}
+		}
+	}
+	return helpers
+}
+
+// blockDiscards reports whether b, a block inside it, or one of the helpers it calls discards the fragment.
+func blockDiscards(b *shaderir.Block, helpers map[int]bool) bool {
+	if b == nil {
+		return false
+	}
+	var calls func(e shaderir.Expr) bool
+	calls = func(e shaderir.Expr) bool {
+		return e.Type == shaderir.FunctionExpr && helpers[e.Index] || slices.ContainsFunc(e.Exprs, calls)
+	}
+	return slices.ContainsFunc(b.Stmts, func(s shaderir.Stmt) bool {
+		return s.Type == shaderir.Discard || slices.ContainsFunc(s.Exprs, calls) || slices.ContainsFunc(s.Blocks, func(b *shaderir.Block) bool { return blockDiscards(b, helpers) })
+	})
+}
+
+// declareDiscarded returns the declaration of the flag that finishDiscard reads, for an entry point that discards or passes the flag to a helper that does.
+func (w *pipeWriter) declareDiscarded(entry *shaderir.Block) []string {
+	if !blockDiscards(entry, w.discardHelpers) {
+		return nil
+	}
+	return []string{"\tvolatile bool __discarded = false;"}
 }
 
 func (w *pipeWriter) emitFragment(entry string) []string {
@@ -698,12 +745,16 @@ func (w *pipeWriter) emitFragment(entry string) []string {
 	if len(w.bufferSizeBindings) > 0 {
 		params = append(params, fmt.Sprintf("constant uint* __nsgo_buffer_sizes [[buffer(%d)]]", w.bufferSizesSlot))
 	}
+	discarded := w.declareDiscarded(w.p.FragmentFunc.Block)
+	w.fragmentDiscards = len(discarded) > 0
 	if w.p.FragmentVoid {
 		lines = append(lines, fmt.Sprintf("fragment void %s(%s) {", entry, strings.Join(params, ", ")))
 		if len(w.p.Privates) > 0 {
 			lines = append(lines, "\tPrivates privates = {};")
 		}
+		lines = append(lines, discarded...)
 		lines = append(lines, w.emitBlock(w.p.FragmentFunc.Block, w.p.FragmentFunc.Block, 1, "fragment", nil)...)
+		lines = append(lines, w.finishDiscard("\t")...)
 		lines = append(lines, "}", "")
 		return lines
 	}
@@ -727,7 +778,9 @@ func (w *pipeWriter) emitFragment(entry string) []string {
 		if len(w.p.Privates) > 0 {
 			lines = append(lines, "\tPrivates privates = {};")
 		}
+		lines = append(lines, discarded...)
 		lines = append(lines, w.emitBlock(w.p.FragmentFunc.Block, w.p.FragmentFunc.Block, 1, "fragment", nil)...)
+		lines = append(lines, w.finishDiscard("\t")...)
 		lines = append(lines, "\treturn __fout;", "}", "")
 		return lines
 	}
@@ -735,9 +788,18 @@ func (w *pipeWriter) emitFragment(entry string) []string {
 	if len(w.p.Privates) > 0 {
 		lines = append(lines, "\tPrivates privates = {};")
 	}
+	lines = append(lines, discarded...)
 	lines = append(lines, w.emitBlock(w.p.FragmentFunc.Block, w.p.FragmentFunc.Block, 1, "fragment", nil)...)
 	lines = append(lines, "}", "")
 	return lines
+}
+
+// finishDiscard returns the statements that go before each return of a fragment entry point that discards, and nothing for one that does not. Apple's compiler can lose a discard_fragment in a large shader: whole SIMD groups then write the shaded color, or whatever their registers hold, for fragments the shader discarded. The volatile flag keeps the decision in memory until the entry point returns, where it discards again. The first discard_fragment stays, since it is what stops the fragment's later storage writes.
+func (w *pipeWriter) finishDiscard(indent string) []string {
+	if !w.fragmentDiscards {
+		return nil
+	}
+	return []string{indent + "if (__discarded) {", indent + "\tdiscard_fragment();", indent + "}"}
 }
 
 func (w *pipeWriter) emitCompute(entry string) []string {
@@ -763,6 +825,7 @@ func (w *pipeWriter) emitCompute(entry string) []string {
 	if len(w.p.Privates) > 0 {
 		lines = append(lines, "\tPrivates privates = {};")
 	}
+	lines = append(lines, w.declareDiscarded(w.p.ComputeFunc.Block)...)
 	lines = append(lines, w.emitBlock(w.p.ComputeFunc.Block, w.p.ComputeFunc.Block, 1, "compute", nil)...)
 	lines = append(lines, "}", "")
 	return lines
@@ -1032,6 +1095,9 @@ func (w *pipeWriter) emitPackedPtrCall(indent string, lhsExpr *shaderir.Expr, ca
 	if len(w.p.Privates) > 0 {
 		bArgs = append(bArgs, "privates")
 	}
+	if w.discardHelpers[fn.Index] {
+		bArgs = append(bArgs, "__discarded")
+	}
 	callArgs := make([]string, len(call.Exprs)-1)
 	for i, a := range call.Exprs[1:] {
 		if tmp, ok := overrides[i]; ok {
@@ -1190,14 +1256,23 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 			if stage == "vertex" {
 				lines = append(lines, indent+"return __out;")
 			} else if stage == "fragment" && len(w.p.FragmentOutputs) > 0 {
+				lines = append(lines, w.finishDiscard(indent)...)
 				lines = append(lines, indent+"return __fout;")
 			} else if len(s.Exprs) == 0 {
+				if stage == "fragment" {
+					lines = append(lines, w.finishDiscard(indent)...)
+				}
 				lines = append(lines, indent+"return;")
+			} else if stage == "fragment" && w.fragmentDiscards {
+				// The color is computed first, so that the last discard follows everything the entry point runs.
+				lines = append(lines, indent+"{", fmt.Sprintf("%s\tfloat4 __color = %s;", indent, w.emitExpr(s.Exprs[0], env)))
+				lines = append(lines, w.finishDiscard(indent+"\t")...)
+				lines = append(lines, indent+"\treturn __color;", indent+"}")
 			} else {
 				lines = append(lines, fmt.Sprintf("%sreturn %s;", indent, w.emitExpr(s.Exprs[0], env)))
 			}
 		case shaderir.Discard:
-			lines = append(lines, indent+"discard_fragment();")
+			lines = append(lines, indent+"__discarded = true;", indent+"discard_fragment();")
 		}
 	}
 	return lines
@@ -1306,6 +1381,9 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
 			}
 			if len(w.p.Privates) > 0 {
 				bArgs = append(bArgs, "privates")
+			}
+			if w.discardHelpers[callee.Index] {
+				bArgs = append(bArgs, "__discarded")
 			}
 			all := append(bArgs, args...)
 			return fmt.Sprintf("F%d(%s)", callee.Index, strings.Join(all, ", "))

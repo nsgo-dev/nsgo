@@ -229,6 +229,110 @@ func TestHardwareRendererCompositesOffscreenLikeSoftware(t *testing.T) {
 	}
 }
 
+// discardWGSL cuts away the left half in the entry point, in a helper or in a helper's helper, and colors the rest from a helper both stages call.
+const discardWGSL = `
+var<private> tone: f32;
+
+fn scale(x: f32) -> f32 {
+	return x * 0.5 + 0.5;
+}
+
+fn cut(x: f32) -> f32 {
+	if (x < 32.0) {
+		discard;
+	}
+	return scale(tone);
+}
+
+fn nested(x: f32) -> vec4<f32> {
+	return vec4<f32>(cut(x), 0.0, 0.0, 1.0);
+}
+
+@vertex
+fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+	let x = f32((i << 1u) & 2u) * 2.0 - 1.0;
+	let y = f32(i & 2u) * 2.0 - 1.0;
+	return vec4<f32>(x, y, scale(0.0), 1.0);
+}
+
+@fragment
+fn fs_entry(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+	if (pos.x < 32.0) {
+		discard;
+	}
+	return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+}
+
+@fragment
+fn fs_helper(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+	tone = 1.0;
+	let red = cut(pos.x);
+	return vec4<f32>(red, 0.0, 0.0, 1.0);
+}
+
+@fragment
+fn fs_nested(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+	tone = 1.0;
+	return nested(pos.x);
+}
+`
+
+func TestSoftwareRendererDiscard(t *testing.T) {
+	r := gpu.NewSoftwareRenderer(8, 8, gpu.FormatUndefined)
+	defer r.Close()
+	testDiscard(t, r.Device(), r.WaitIdle, r.LastError)
+}
+
+func TestHardwareRendererDiscard(t *testing.T) {
+	r := newHardwareRenderer(t, 8, 8)
+	testDiscard(t, r.Device(), r.WaitIdle, r.LastError)
+}
+
+func testDiscard(t *testing.T, dev *gpu.Device, wait func(), lastError func() error) {
+	const width, height = 64, 8
+	mod := gpu.MustCompileWGSL(discardWGSL)
+	for _, entry := range []string{"fs_entry", "fs_helper", "fs_nested"} {
+		t.Run(entry, func(t *testing.T) {
+			pipe, err := dev.CreatePipeline(nil, gpu.PipelineDesc{
+				Vertex:   gpu.ShaderStage{Module: mod, EntryPoint: "vs_main"},
+				Fragment: gpu.ShaderStage{Module: mod, EntryPoint: entry},
+				Targets:  []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm}},
+			})
+			if err != nil {
+				t.Fatalf("CreatePipeline: %v", err)
+			}
+			target, err := dev.CreateRenderTarget(nil, gpu.RenderTargetDesc{Width: width, Height: height, ColorFormat: gpu.FormatRGBA8Unorm})
+			if err != nil {
+				t.Fatalf("CreateRenderTarget: %v", err)
+			}
+			enc := dev.BeginEncoder()
+			p := enc.BeginRenderPass(gpu.RenderPassDesc{ColorAttachments: []gpu.ColorAttachment{{Texture: target.Color, LoadOp: gpu.LoadClear, StoreOp: gpu.StoreStore, ClearColor: core.RGB(0x0000ff)}}})
+			p.SetPipeline(pipe)
+			p.Draw(3, 0)
+			p.End()
+			dev.Submit(enc.Finish())
+			var pixels []byte
+			dev.ReadTexture(target.Color, gpu.TextureRegion{}, func(rgba []byte, e error) { pixels, err = rgba, e })
+			wait()
+			if err := errors.Join(err, lastError()); err != nil {
+				t.Fatalf("draw: %v", err)
+			}
+			if len(pixels) != width*height*4 {
+				t.Fatalf("ReadTexture read %d bytes, want %d", len(pixels), width*height*4)
+			}
+			for i := range width * height {
+				want := color.RGBA{0, 0, 255, 255}
+				if i%width >= width/2 {
+					want = color.RGBA{255, 0, 0, 255}
+				}
+				if got := (color.RGBA{pixels[i*4], pixels[i*4+1], pixels[i*4+2], pixels[i*4+3]}); got != want {
+					t.Fatalf("pixel (%d, %d) = %v, want %v", i%width, i/width, got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestHardwareRendererMRTFourColorTargets(t *testing.T) {
 	r := newHardwareRenderer(t, 8, 8)
 	if n := r.Device().Limits().MaxColorAttachments; n < 4 && runtime.GOOS != "darwin" {

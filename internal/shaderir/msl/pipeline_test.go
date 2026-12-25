@@ -1112,3 +1112,130 @@ fn %s(@builtin(global_invocation_id) id: vec3<u32>) {
 		}
 	})
 }
+
+// TestCompilePipelineDiscardsAgainBeforeReturning covers the three forms of a fragment entry point: Apple's compiler can lose a lone discard_fragment in a large shader, so each return is preceded by one behind a volatile flag.
+func TestCompilePipelineDiscardsAgainBeforeReturning(t *testing.T) {
+	const (
+		declare = "\tvolatile bool __discarded = false;\n"
+		discard = "\t\t__discarded = true;\n\t\tdiscard_fragment();\n"
+	)
+	again := func(indent string) string {
+		return indent + "if (__discarded) {\n" + indent + "\tdiscard_fragment();\n" + indent + "}\n"
+	}
+	for _, tc := range []struct {
+		name, src string
+		want      []string
+		returns   int
+	}{
+		{
+			name: "color",
+			src: `
+@fragment
+fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+	if (uv.x < 0.5) {
+		discard;
+	}
+	if (uv.y < 0.5) {
+		return vec4<f32>(uv, 0.0, 1.0);
+	}
+	return vec4<f32>(1.0);
+}
+`,
+			want:    []string{declare, discard, again("\t\t\t") + "\t\t\treturn __color;\n", again("\t\t") + "\t\treturn __color;\n"},
+			returns: 2,
+		},
+		{
+			name: "outputs",
+			src: `
+struct Out {
+	@location(0) a: vec4<f32>,
+	@location(1) b: vec4<f32>,
+}
+
+@fragment
+fn fs_main(@location(0) uv: vec2<f32>) -> Out {
+	var out: Out;
+	if (uv.x < 0.5) {
+		discard;
+	}
+	out.a = vec4<f32>(uv, 0.0, 1.0);
+	out.b = vec4<f32>(1.0);
+	return out;
+}
+`,
+			want:    []string{declare, discard, again("\t") + "\treturn __fout;\n"},
+			returns: 1,
+		},
+		{
+			name: "void",
+			src: `
+@fragment
+fn fs_main(@location(0) uv: vec2<f32>) {
+	if (uv.x < 0.5) {
+		discard;
+	}
+	if (uv.y < 0.5) {
+		return;
+	}
+}
+`,
+			want:    []string{declare, discard, again("\t\t") + "\t\treturn;\n", again("\t") + "}\n"},
+			returns: 2,
+		},
+		{
+			name: "helper",
+			src: `
+fn cut(x: f32) -> f32 {
+	if (x < 0.5) {
+		discard;
+	}
+	return x;
+}
+
+fn shade(uv: vec2<f32>) -> vec4<f32> {
+	return vec4<f32>(cut(uv.x), uv.y, 0.0, 1.0);
+}
+
+@fragment
+fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+	return shade(uv);
+}
+`,
+			want:    []string{declare, discard, "(thread volatile bool& __discarded, float l0)", "(thread volatile bool& __discarded, float2 l0)", "F0(__discarded, ", "float4 __color = F1(__discarded, ", again("\t\t") + "\t\treturn __color;\n"},
+			returns: 1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prog, err := wgsl.CompilePipeline(tc.src)
+			if err != nil {
+				t.Fatalf("wgsl.CompilePipeline: %v", err)
+			}
+			out, err := msl.CompilePipeline(prog.IR)
+			if err != nil {
+				t.Fatalf("msl.CompilePipeline: %v", err)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(out.Source, want) {
+					t.Errorf("MSL has no %q:\n%s", want, out.Source)
+				}
+			}
+			if n := strings.Count(out.Source, "if (__discarded)"); n < tc.returns {
+				t.Errorf("%d returns discard again, want at least %d:\n%s", n, tc.returns, out.Source)
+			}
+		})
+	}
+
+	t.Run("no discard", func(t *testing.T) {
+		prog, err := wgsl.CompilePipeline("@fragment\nfn fs_main() -> @location(0) vec4<f32> {\n\treturn vec4<f32>(1.0);\n}\n")
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		out, err := msl.CompilePipeline(prog.IR)
+		if err != nil {
+			t.Fatalf("msl.CompilePipeline: %v", err)
+		}
+		if strings.Contains(out.Source, "__discarded") {
+			t.Errorf("a shader that never discards carries the flag:\n%s", out.Source)
+		}
+	})
+}
