@@ -175,7 +175,7 @@ func (t *target) syncAnswers() {
 	t.mu.Unlock()
 }
 
-// take reports whether the test answers it, a permission request, a notification to show or a URL to open of the surface numbered surface, in the platform's place (testhost.Options.Answer), keeping dispatch for the model to answer it with as it applies the batch. It runs on the engine's goroutine.
+// take reports whether the test answers it, a permission request, a notification to show, or a URL or file to open, reveal or trash of the surface numbered surface, in the platform's place (testhost.Options.Answer), keeping dispatch for the model to answer it with as it applies the batch. It runs on the engine's goroutine.
 func (t *target) take(surface uint32, it *driver.MountItem, dispatch func(driver.Event)) bool {
 	p := core.PermissionNotifications
 	if it.Kind == driver.ItemPermission {
@@ -183,9 +183,13 @@ func (t *target) take(surface uint32, it *driver.MountItem, dispatch func(driver
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	// The test answers every URL (App.OpenURL), so none reaches the browser of whoever runs it.
-	if it.Kind != driver.ItemOpenURL && !t.answered[p] {
-		return false
+	switch it.Kind {
+	case driver.ItemOpenURL, driver.ItemOpenFile, driver.ItemRevealFile, driver.ItemTrashFile:
+		// The test answers every one (App.OpenURL, OpenFile, RevealFile and TrashFile), so none reaches the browser, the apps or the Trash of whoever runs it.
+	default:
+		if !t.answered[p] {
+			return false
+		}
 	}
 	if t.taken == nil {
 		t.taken = map[takenRequest]func(driver.Event){}

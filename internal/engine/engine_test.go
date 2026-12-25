@@ -507,6 +507,18 @@ func TestATestAnswersTheURLsItsAppOpens(t *testing.T) {
 	}
 }
 
+// TestATestAnswersTheFilesItsAppOpens lets a test answer the files its app opens, reveals and trashes; a file to save stays the platform's.
+func TestATestAnswersTheFilesItsAppOpens(t *testing.T) {
+	for _, kind := range []driver.ItemKind{driver.ItemOpenFile, driver.ItemRevealFile, driver.ItemTrashFile} {
+		if !answerable(kind) {
+			t.Errorf("a test cannot answer %v", kind)
+		}
+	}
+	if answerable(driver.ItemSaveFile) {
+		t.Error("a test answers the files the app saves")
+	}
+}
+
 // fontRecorder is a recorder that registers fonts, handing each font's data to fonts and answering with err.
 type fontRecorder struct {
 	recorder

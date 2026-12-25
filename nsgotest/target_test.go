@@ -662,6 +662,48 @@ func TestTargetAnswersTheURLsTheAppOpens(t *testing.T) {
 	}
 }
 
+// A target answers the files the app opens, reveals and trashes as the test says, rather than hand them to the apps, the file manager and the Trash of whoever runs the test.
+func TestTargetAnswersTheFilesTheAppOpens(t *testing.T) {
+	a := Start(t, func(*core.Scope) core.Node { return core.View{} })
+	tg := &target{a: a}
+	a.target = tg
+	defer func() { a.target = nil }()
+	var got []driver.Event
+	ask := func(kind driver.ItemKind, id uint32, path string) {
+		t.Helper()
+		it := driver.MountItem{Kind: kind, Count: id, Payload: &driver.SharedFile{Path: path}}
+		if !tg.take(0, &it, func(ev driver.Event) { got = append(got, ev) }) {
+			t.Fatalf("the platform was left to answer %v of %s", kind, path)
+		}
+		tg.observe(0, &driver.MountBatch{Items: []driver.MountItem{it}})
+		tg.drain()
+	}
+	ask(driver.ItemOpenFile, 3, "/a")
+	ask(driver.ItemRevealFile, 4, "/a")
+	ask(driver.ItemTrashFile, 5, "/a")
+	a.OpenFile = func(driver.SharedFile) bool { return false }
+	a.RevealFile = func(string) bool { return false }
+	a.TrashFile = func(string) (string, error) { return "", core.ErrNoTrash }
+	ask(driver.ItemOpenFile, 6, "/b")
+	ask(driver.ItemRevealFile, 7, "/b")
+	ask(driver.ItemTrashFile, 8, "/b")
+	want := []driver.Event{
+		{Kind: driver.EventFiles, Count: 3, Finished: true},
+		{Kind: driver.EventFiles, Count: 4, Finished: true},
+		{Kind: driver.EventFiles, Count: 5, Finished: true},
+		{Kind: driver.EventFiles, Count: 6},
+		{Kind: driver.EventFiles, Count: 7},
+		{Kind: driver.EventFiles, Count: 8, Text: driver.NoTrash},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("answers = %+v, want %+v", got, want)
+	}
+	both := []string{"/a", "/b"}
+	if len(a.OpenedFiles) != 2 || !slices.Equal(a.RevealedFiles, both) || !slices.Equal(a.TrashedFiles, both) {
+		t.Errorf("opened %+v, revealed %q, trashed %q", a.OpenedFiles, a.RevealedFiles, a.TrashedFiles)
+	}
+}
+
 func TestAdvanceDeterministicFramesMatchHeadlessAndTarget(t *testing.T) {
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	spring := core.LayoutTransition{Curve: core.LayoutSpring, Response: 250 * time.Millisecond, DampingRatio: 0.7}

@@ -444,7 +444,8 @@ type App struct {
 	saveDestinations map[saveKey]saveDestination
 	// OpenedFiles are the files the app opened in other apps, oldest
 	// first. OpenFile answers whether an app opens each; every one does
-	// when it is nil.
+	// when it is nil. A target opens, reveals and trashes none, so a test
+	// never reaches the apps, the file manager or the trash.
 	OpenedFiles []driver.SharedFile
 	OpenFile    func(f driver.SharedFile) bool
 	// RevealedFiles records paths shown in the system file manager. RevealFile

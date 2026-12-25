@@ -1382,12 +1382,14 @@ func (a *App) apply(b *driver.MountBatch) {
 			a.answerSavePreflight(it)
 		case driver.ItemOpenFile:
 			a.OpenedFiles = append(a.OpenedFiles, *it.Open())
+			answer, _ := a.answerer(it.Count)
 			opened := a.OpenFile == nil || a.OpenFile(*it.Open())
-			a.post(driver.Event{Kind: driver.EventFiles, Count: it.Count, Finished: opened})
+			answer(driver.Event{Kind: driver.EventFiles, Count: it.Count, Finished: opened})
 		case driver.ItemRevealFile:
 			a.RevealedFiles = append(a.RevealedFiles, it.Open().Path)
+			answer, _ := a.answerer(it.Count)
 			ok := a.RevealFile == nil || a.RevealFile(it.Open().Path)
-			a.post(driver.Event{Kind: driver.EventFiles, Count: it.Count, Finished: ok})
+			answer(driver.Event{Kind: driver.EventFiles, Count: it.Count, Finished: ok})
 		case driver.ItemRecentFile:
 			if it.On {
 				a.RecentFiles = nil
@@ -1397,6 +1399,7 @@ func (a *App) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemTrashFile:
 			a.TrashedFiles = append(a.TrashedFiles, it.Open().Path)
+			answer, _ := a.answerer(it.Count)
 			ev := driver.Event{Kind: driver.EventFiles, Count: it.Count}
 			if a.TrashFile == nil {
 				ev.Finished = true
@@ -1407,7 +1410,7 @@ func (a *App) apply(b *driver.MountBatch) {
 			} else {
 				ev.Finished, ev.Data = true, path
 			}
-			a.post(ev)
+			answer(ev)
 		case driver.ItemInstallPackage:
 			// macOS installs only in a direct build that reads the release manifest; its App Store builds have no installer.
 			installs := a.env != nil && !a.env.Simulated && (a.env.OS == core.OSAndroid || a.env.OS == core.OSLinux || a.env.OS == core.OSWindows || a.env.OS == core.OSMacOS && a.updater.ReadsManifest)
