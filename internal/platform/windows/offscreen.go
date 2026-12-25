@@ -35,7 +35,7 @@ func (e *offscreenEntry) release() {
 
 // tinted returns the bitmap op draws: the entry's own, or one copy of it multiplied by op's tint, read back once through a CPU-readable bitmap.
 func (e *offscreenEntry) tinted(p *painter, op *driver.DrawOp) *comObject {
-	if !op.Tinted || op.Color == 0xffffffff {
+	if !op.Tinted() || op.Color == 0xffffffff {
 		return e.bitmap
 	}
 	if e.canvasTint != nil && e.canvasTintColor == op.Color {

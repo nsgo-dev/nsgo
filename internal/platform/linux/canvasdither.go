@@ -144,7 +144,7 @@ func (p *canvasPlayer) ditheredShadow(sh *driver.DrawOp, draw func(cr uintptr)) 
 	base := t.device.then(p.base)
 	x, y := float64(sh.X), float64(sh.Y)
 	x, y = base.xx*x+base.xy*y, base.yx*x+base.yy*y
-	sigma := float64(sh.R) / 2 * math.Sqrt(math.Abs(base.xx*base.yy-base.xy*base.yx))
+	sigma := float64(sh.R()) / 2 * math.Sqrt(math.Abs(base.xx*base.yy-base.xy*base.yx))
 	area := t.clip.Inset(-canvasdither.Reach(sigma))
 	if area.Dx()*area.Dy() > 1<<24 {
 		return false

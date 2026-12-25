@@ -1,10 +1,6 @@
 package ios
 
-import (
-	"slices"
-
-	"github.com/nsgo-dev/nsgo/internal/driver"
-)
+import "github.com/nsgo-dev/nsgo/internal/driver"
 
 // tabBarIconPoints is the logical square size of a tab bar SVG icon, matching core.TabBar.
 const tabBarIconPoints = 24
@@ -97,47 +93,9 @@ func drawingsEqual(a, b *driver.Drawing) bool {
 		return false
 	}
 	for i := range opsA {
-		if !drawOpsEqual(opsA[i], opsB[i]) {
+		if !driver.OpEqual(a, &opsA[i], b, &opsB[i]) {
 			return false
 		}
 	}
 	return true
-}
-
-func drawOpsEqual(a, b driver.DrawOp) bool {
-	ga, gb := a.Gradient, b.Gradient
-	da, db := a.Dash, b.Dash
-	a.Gradient, b.Gradient = nil, nil
-	a.Dash, b.Dash = nil, nil
-	if !a.Equal(b) {
-		return false
-	}
-	return gradientsEqual(ga, gb) && dashesEqual(da, db)
-}
-
-func gradientsEqual(a, b *driver.CanvasGradient) bool {
-	if a == b {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return a.Radial == b.Radial &&
-		a.Conic == b.Conic &&
-		a.X1 == b.X1 && a.Y1 == b.Y1 && a.R1 == b.R1 &&
-		a.X2 == b.X2 && a.Y2 == b.Y2 && a.R2 == b.R2 &&
-		a.Angle == b.Angle &&
-		a.Transform == b.Transform &&
-		a.Spread == b.Spread &&
-		slices.Equal(a.Stops, b.Stops)
-}
-
-func dashesEqual(a, b *driver.LineDash) bool {
-	if a == b {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return slices.Equal(*a, *b)
 }

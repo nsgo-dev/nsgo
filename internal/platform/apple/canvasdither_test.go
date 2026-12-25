@@ -160,7 +160,7 @@ func TestDitheredShadowsKeepTheirSize(t *testing.T) {
 	const w, h, scale = canvastest.ShadowWidth, canvastest.ShadowHeight, canvastest.Scale
 	for _, s := range canvastest.Shadows(TextEngine{}) {
 		for i := range s.Drawing.Ops {
-			s.Drawing.Ops[i].Dither = s.Drawing.Ops[i].Kind.Paints()
+			s.Drawing.Ops[i].SetDither(s.Drawing.Ops[i].Kind.Paints())
 		}
 		for _, flipped := range []bool{false, true} {
 			for _, f := range canvastest.CheckShadow(play(t, "dithered-shadow", s.Drawing, w, h, flipped), s, scale) {
@@ -180,7 +180,7 @@ func TestDitheredCanvasesKeepTheRest(t *testing.T) {
 		on := *s.Drawing
 		on.Ops = append([]driver.DrawOp(nil), on.Ops...)
 		for i := range on.Ops {
-			on.Ops[i].Dither = on.Ops[i].Kind.Paints()
+			on.Ops[i].SetDither(on.Ops[i].Kind.Paints())
 		}
 		got := play(t, s.Name+"-dithered", &on, s.Width, s.Height, false)
 		// Core Graphics' blur is a little narrower than a Gaussian, and the

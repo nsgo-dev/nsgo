@@ -312,7 +312,7 @@ func (c *canvasPlayer) play(op *driver.DrawOp) {
 	case driver.DrawScale:
 		c.st.ctm = scaling(x, y).then(c.st.ctm)
 	case driver.DrawRotate:
-		sin, cos := math.Sincos(float64(op.A))
+		sin, cos := math.Sincos(float64(op.A()))
 		c.st.ctm = matrix{a: cos, b: sin, c: -sin, d: cos}.then(c.st.ctm)
 	case driver.DrawTransform:
 		c.st.ctm = matrix{f(op.X1), f(op.Y1), f(op.X2), f(op.Y2), x, y}.then(c.st.ctm)
@@ -351,7 +351,7 @@ func (c *canvasPlayer) play(op *driver.DrawOp) {
 		c.moveTo(x, y)
 	case driver.DrawRoundRect:
 		w, h := f(op.W), f(op.H)
-		r := max(min(f(op.R), math.Abs(w)/2, math.Abs(h)/2), 0)
+		r := max(min(f(op.R()), math.Abs(w)/2, math.Abs(h)/2), 0)
 		c.moveTo(x+r, y)
 		c.lineTo(x+w-r, y)
 		c.ellipseArc(x+w-r, y+r, r, r, -math.Pi/2, math.Pi/2)
@@ -363,7 +363,7 @@ func (c *canvasPlayer) play(op *driver.DrawOp) {
 		c.ellipseArc(x+r, y+r, r, r, math.Pi, math.Pi/2)
 		c.closePath()
 	case driver.DrawEllipse:
-		rx, ry := f(op.R), f(op.RY)
+		rx, ry := f(op.R()), f(op.RY())
 		c.moveTo(x+rx, y)
 		c.ellipseArc(x, y, rx, ry, 0, 2*math.Pi)
 		c.closePath()
@@ -371,14 +371,14 @@ func (c *canvasPlayer) play(op *driver.DrawOp) {
 		c.closePath()
 	case driver.DrawFill:
 		if !c.unseen(c.st.fill, c.st.fillGrad) {
-			c.fill(op.EvenOdd)
+			c.fill(op.EvenOdd())
 		}
 	case driver.DrawStroke:
 		if !c.unseen(c.st.stroke, c.st.strokeGrad) {
 			c.stroke()
 		}
 	case driver.DrawClip:
-		if g := c.geometry(op.EvenOdd); g != nil {
+		if g := c.geometry(op.EvenOdd()); g != nil {
 			c.p.pushLayer(1, g)
 			c.st.clips = append(c.st.clips, clipShape{g})
 		}
@@ -387,32 +387,32 @@ func (c *canvasPlayer) play(op *driver.DrawOp) {
 	case driver.DrawStrokeColor:
 		c.st.stroke, c.st.strokeGrad = op.Color, nil
 	case driver.DrawFillGradient:
-		if op.Gradient != nil && len(op.Gradient.Stops) > 0 {
-			c.st.fillGrad = op.Gradient
+		if g := c.drawing.OpGradient(op); g != nil && len(g.Stops) > 0 {
+			c.st.fillGrad = g
 		}
 	case driver.DrawStrokeGradient:
-		if op.Gradient != nil && len(op.Gradient.Stops) > 0 {
-			c.st.strokeGrad = op.Gradient
+		if g := c.drawing.OpGradient(op); g != nil && len(g.Stops) > 0 {
+			c.st.strokeGrad = g
 		}
 	case driver.DrawLineWidth:
 		c.st.width = op.W
 	case driver.DrawLineCap:
-		c.st.cap = op.Cap
+		c.st.cap = op.Cap()
 	case driver.DrawLineJoin:
-		c.st.join = op.Join
+		c.st.join = op.Join()
 	case driver.DrawMiterLimit:
 		c.st.miter = op.W
 	case driver.DrawLineDash:
 		c.st.dash = nil
-		if op.Dash != nil {
-			c.st.dash = *op.Dash
+		if d := c.drawing.OpDash(op); d != nil {
+			c.st.dash = *d
 		}
 	case driver.DrawLineDashOffset:
 		c.st.dashOffset = op.W
 	case driver.DrawAlpha:
-		c.st.alpha = min(max(op.A, 0), 1)
+		c.st.alpha = min(max(op.A(), 0), 1)
 	case driver.DrawComposite:
-		c.st.composite = op.Composite
+		c.st.composite = op.Composite()
 	case driver.DrawShadow:
 		c.st.shadow = *op
 	case driver.DrawFillText:
@@ -468,7 +468,7 @@ func (c *canvasPlayer) unseen(col driver.Color, g *driver.CanvasGradient) bool {
 	if c.st.composite != driver.CompositeSourceOver {
 		return false
 	}
-	if sh := c.st.shadow; visible(sh.Color) && (sh.X != 0 || sh.Y != 0 || sh.R != 0) {
+	if sh := c.st.shadow; visible(sh.Color) && (sh.X != 0 || sh.Y != 0 || sh.R() != 0) {
 		return false
 	}
 	if g == nil {
@@ -534,15 +534,15 @@ func (c *canvasPlayer) ellipseArc(cx, cy, rx, ry, a0, sweep float64) {
 
 // arc adds an arc as the web's arc() does: joined to the path by a line.
 func (c *canvasPlayer) arc(op *driver.DrawOp) {
-	x, y, r := float64(op.X), float64(op.Y), max(float64(op.R), 0)
-	a0, a1 := float64(op.A0), float64(op.A1)
+	x, y, r := float64(op.X), float64(op.Y), max(float64(op.R()), 0)
+	a0, a1 := float64(op.A0()), float64(op.A1())
 	const full = 2 * math.Pi
 	mod := func(v float64) float64 { return v - full*math.Floor(v/full) }
 	var sweep float64
 	switch {
-	case !op.CCW && a1-a0 >= full:
+	case !op.CCW() && a1-a0 >= full:
 		sweep = full
-	case !op.CCW:
+	case !op.CCW():
 		sweep = mod(a1 - a0)
 	case a0-a1 >= full:
 		sweep = -full
@@ -823,7 +823,7 @@ func (c *canvasPlayer) strokeStyle() *comObject {
 // the view's points as base: after its shadow, through the effect, and
 // mixed by the operator into a canvas bitmap of its own.
 func (c *canvasPlayer) paint(draw func(dc *comObject, base matrix)) {
-	if sh := c.st.shadow; visible(sh.Color) && (sh.X != 0 || sh.Y != 0 || sh.R != 0) {
+	if sh := c.st.shadow; visible(sh.Color) && (sh.X != 0 || sh.Y != 0 || sh.R() != 0) {
 		if list := c.record(draw); list != nil {
 			c.drawShadow(list, sh)
 			list.release()
@@ -869,7 +869,7 @@ func (c *canvasPlayer) drawShadow(list *comObject, sh driver.DrawOp) {
 		return
 	}
 	defer e.release()
-	sigma := max(sh.R, 0) / 2
+	sigma := max(sh.R(), 0) / 2
 	e.call(effectSetValue, 0, d2dPropertyFloat, uintptr(unsafe.Pointer(&sigma)), 4)
 	col := colorOf(sh.Color)
 	e.call(effectSetValue, 1, d2dPropertyVector4, uintptr(unsafe.Pointer(&col)), 16)
@@ -1047,10 +1047,11 @@ func (c *canvasPlayer) clear(op *driver.DrawOp) {
 
 // text draws op's text with its baseline at its point, moved by its alignment, in the drawing's transform: filled by DirectWrite in the fill paint, or stroked, and filled with geometric precision, as the outlines of its glyphs.
 func (c *canvasPlayer) text(op *driver.DrawOp) {
-	if op.Text == "" {
+	text := c.drawing.OpText(op)
+	if text == "" {
 		return
 	}
-	layout := c.plainLayout(op.Text, op.Font)
+	layout := c.plainLayout(text, c.drawing.OpFont(op))
 	if layout == nil {
 		return
 	}
@@ -1063,7 +1064,7 @@ func (c *canvasPlayer) text(op *driver.DrawOp) {
 	fill := op.Kind == driver.DrawFillText
 	var runs []*comObject
 	color := false
-	outlined := !fill || op.TextRendering == driver.TextRenderingGeometricPrecision
+	outlined := !fill || op.TextRendering() == driver.TextRenderingGeometricPrecision
 	if outlined {
 		// Stroked glyphs, and geometric-precision filled ones, are their outlines: a window's ClearType and DirectWrite's rendering modes put glyphs on whole or half pixels even with D2D1_DRAW_TEXT_OPTIONS_NO_SNAP.
 		runs, color = glyphOutlines(c.p.g.factory, layout, line.baseline, fill)
@@ -1178,7 +1179,7 @@ func (c *canvasPlayer) image(op *driver.DrawOp) {
 		alpha := c.st.alpha
 		c.paint(func(dc *comObject, base matrix) {
 			c.setTransform(dc, c.st.ctm.then(base))
-			dc.callF(rtDrawBitmap, 0b100, bmp.ptr(), uintptr(unsafe.Pointer(&dst)), f32(alpha), imageInterpolation(op.Sampling),
+			dc.callF(rtDrawBitmap, 0b100, bmp.ptr(), uintptr(unsafe.Pointer(&dst)), f32(alpha), imageInterpolation(op.Sampling()),
 				uintptr(unsafe.Pointer(&src)))
 		})
 		return
@@ -1209,7 +1210,7 @@ func (c *canvasPlayer) drawImage(op *driver.DrawOp, s *imageSlot) {
 		src = canvasImageCrop(op.X1, op.Y1, op.X2, op.Y2, k)
 	}
 	dst := rectF{op.X, op.Y, op.X + w, op.Y + h}
-	c.paintBitmap(bmp, src, dst, c.st.alpha, c.st.ctm, op.Sampling)
+	c.paintBitmap(bmp, src, dst, c.st.alpha, c.st.ctm, op.Sampling())
 }
 
 func canvasImageCrop(x, y, w, h, scale float32) rectF {
@@ -1227,7 +1228,7 @@ func (c *canvasPlayer) paintBitmap(bmp *comObject, src, dst rectF, alpha float32
 // canvasBitmap keeps one tinted copy beside the original. A retained command
 // list may still reference an older copy, so its pixels stay immutable.
 func (s *imageSlot) canvasBitmap(dc *comObject, op *driver.DrawOp) *comObject {
-	if !op.Tinted || op.Color == 0xffffffff {
+	if !op.Tinted() || op.Color == 0xffffffff {
 		return s.bitmapOf(dc, 0)
 	}
 	if s.canvasTint != nil && s.canvasTintColor == op.Color && s.canvasTintGeneration == gfxGeneration {

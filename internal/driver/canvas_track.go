@@ -104,15 +104,15 @@ func (t *drawTrack) replay(op *DrawOp, at int) {
 	case DrawLineWidth:
 		t.st.width = float64(op.W)
 	case DrawLineCap:
-		t.st.cap = op.Cap
+		t.st.cap = op.Cap()
 	case DrawLineJoin:
-		t.st.join = op.Join
+		t.st.join = op.Join()
 	case DrawMiterLimit:
 		t.st.miter = float64(op.W)
 	case DrawTextAlign:
-		t.st.align = op.TextAlign
+		t.st.align = op.TextAlign()
 	case DrawTextBaseline:
-		t.st.baseline = op.TextBaseline
+		t.st.baseline = op.TextBaseline()
 	case DrawBeginPath:
 		t.segs, t.pathOps, t.has = t.segs[:0], t.pathOps[:0], false
 	case DrawMoveTo, DrawLineTo, DrawQuadTo, DrawCubicTo, DrawArc, DrawRect, DrawRoundRect, DrawEllipse,
@@ -145,7 +145,7 @@ func (t *drawTrack) add(op *DrawOp, m canvasMatrix) {
 		}
 		t.cubic(pt(op.X1, op.Y1), pt(op.X2, op.Y2), pt(op.X, op.Y))
 	case DrawArc:
-		t.expanded = appendEllipseArc(t.expanded[:0], t.has, op.X, op.Y, op.R, op.R, 0, op.A0, op.A1, op.CCW)
+		t.expanded = appendEllipseArc(t.expanded[:0], t.has, op.X, op.Y, op.R(), op.R(), 0, op.A0(), op.A1(), op.CCW())
 		t.addAll(t.expanded, m)
 	case DrawRect:
 		x, y, w, h := op.X, op.Y, op.W, op.H
@@ -156,11 +156,11 @@ func (t *drawTrack) add(op *DrawOp, m canvasMatrix) {
 		t.closePath()
 		t.moveTo(pt(x, y))
 	case DrawRoundRect:
-		r := op.R
+		r := op.R()
 		t.expanded = appendRoundRect(t.expanded[:0], op.X, op.Y, op.W, op.H, [4]float32{r, r, r, r})
 		t.addAll(t.expanded, m)
 	case DrawEllipse:
-		t.expanded = appendEllipse(t.expanded[:0], op.X, op.Y, op.R, op.RY)
+		t.expanded = appendEllipse(t.expanded[:0], op.X, op.Y, op.R(), op.RY())
 		t.addAll(t.expanded, m)
 	case DrawClosePath:
 		t.closePath()

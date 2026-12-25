@@ -173,8 +173,10 @@ func TestTerminalGraphicsPlaceholders(t *testing.T) {
 	if ops[1].X <= ops[0].X {
 		t.Fatal("inherited placeholder did not advance")
 	}
-	for _, op := range canvasOps(t, app) {
-		if op.Kind == driver.DrawFillText && strings.ContainsRune(op.Text, kittyPlaceholder) {
+	cv := canvasView(t, app)
+	for i := range cv.Ops {
+		op := &cv.Ops[i]
+		if op.Kind == driver.DrawFillText && strings.ContainsRune(cv.Drawing.OpText(op), kittyPlaceholder) {
 			t.Fatal("placeholder was drawn as text")
 		}
 	}
@@ -200,17 +202,19 @@ func TestTerminalSearchColorsAndUpdates(t *testing.T) {
 	fill := core.Color(0)
 	highlights := 0
 	texts := 0
-	for _, op := range canvasOps(t, app) {
+	cv := canvasView(t, app)
+	for i := range cv.Ops {
+		op := &cv.Ops[i]
 		if op.Kind == driver.DrawFillColor {
 			fill = op.Color
 		}
 		if op.Kind == driver.DrawRect && (fill == th.Search || fill == th.SearchSelected) {
 			highlights++
 		}
-		if op.Kind == driver.DrawFillText && strings.Contains(strings.ToLower(op.Text), "foo") {
+		if op.Kind == driver.DrawFillText && strings.Contains(strings.ToLower(cv.Drawing.OpText(op)), "foo") {
 			texts++
 			if highlights == 0 || fill != th.SearchText && fill != th.SearchSelectedText {
-				t.Fatalf("search glyph %q color %x before %d highlights", op.Text, fill, highlights)
+				t.Fatalf("search glyph %q color %x before %d highlights", cv.Drawing.OpText(op), fill, highlights)
 			}
 		}
 	}
@@ -276,7 +280,7 @@ func TestTerminalGraphicsCropStackAndScroll(t *testing.T) {
 		if op.Kind == driver.DrawRect && fill == core.RGB(0x2472c8) {
 			bg = i
 		}
-		if op.Kind == driver.DrawFillText && strings.Contains(op.Text, "XX") {
+		if op.Kind == driver.DrawFillText && strings.Contains(d.OpText(&op), "XX") {
 			text = i
 		}
 	}
@@ -355,8 +359,10 @@ func TestSearchRevealsScrollbackInSameFrame(t *testing.T) {
 		t.Fatal("search did not bring its result into view")
 	}
 	found := false
-	for _, op := range canvasOps(t, app) {
-		if op.Kind == driver.DrawFillText && strings.Contains(op.Text, "anchor") {
+	cv := canvasView(t, app)
+	for i := range cv.Ops {
+		op := &cv.Ops[i]
+		if op.Kind == driver.DrawFillText && strings.Contains(cv.Drawing.OpText(op), "anchor") {
 			found = true
 		}
 	}

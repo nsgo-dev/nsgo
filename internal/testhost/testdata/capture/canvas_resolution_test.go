@@ -30,7 +30,7 @@ func TestCanvasResolutionScale(t *testing.T) {
 					// One square a backing pixel whatever the screen's density.
 					k := float32(size.Width) / canvastest.ResolutionSize
 					d.Scale(k, k)
-					d.Ops = append(d.Ops, canvastest.Resolution(nil, s).Ops...)
+					d.AppendDrawing(canvastest.Resolution(nil, s))
 				}})
 		}
 		return core.View{Style: core.Style{Width: core.Pct(100), Height: core.Pct(100), Direction: core.Row, AlignItems: core.AlignStart, Gap: pt(16),

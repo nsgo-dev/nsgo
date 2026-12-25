@@ -96,7 +96,7 @@ func (im *loadedImage) dropCrops(tint driver.Color) {
 
 func (p *player) atlas(op *driver.DrawOp) {
 	imgSrc := p.drawing.Image(op)
-	sprites := p.drawing.AtlasSprites(op)
+	sprites := p.atlasSprites(op)
 	if imgSrc == nil || len(sprites) == 0 {
 		return
 	}
@@ -155,7 +155,7 @@ func (p *player) atlasCG(op *driver.DrawOp, sprites driver.AtlasSprites, im *loa
 		// drawn in it without changing the transform between them.
 		cgContextSaveGState(ctx)
 		cgContextScaleCTM(ctx, 1, -1)
-		setImageSampling(ctx, op.Sampling)
+		setImageSampling(ctx, op.Sampling())
 		alpha := st.alpha
 		p.draw(p.shares(paintShaded), func() {
 			for _, sprite := range sprites {
@@ -197,7 +197,7 @@ func (p *player) atlasCG(op *driver.DrawOp, sprites driver.AtlasSprites, im *loa
 		cgContextSaveGState(ctx)
 		cgContextSetAlpha(ctx, st.alpha*spriteAlpha)
 		p.layered(false, paintShaded, false, func() {
-			setImageSampling(ctx, op.Sampling)
+			setImageSampling(ctx, op.Sampling())
 			// Local sprite transform followed by the image's vertical flip.
 			cgContextConcatCTM(ctx, affine{A: ta, B: tb, C: -tc, D: -td, X: float64(t.TX) + tc*h, Y: float64(t.TY) + td*h})
 			cgContextDrawImage(ctx, Rect(0, 0, w, h), tile)
@@ -222,9 +222,8 @@ func (p *player) atlasImages(op *driver.DrawOp, sprites driver.AtlasSprites) {
 		cgContextConcatCTM(ctx, affine{A: float64(t.A), B: float64(t.B), C: float64(t.C), D: float64(t.D), X: float64(t.TX), Y: float64(t.TY)})
 		cgContextSetAlpha(ctx, alpha*spriteAlpha)
 		w, h := float32(b.Size.Width), float32(b.Size.Height)
-		p.image(&driver.DrawOp{Kind: driver.DrawImage, ImageIndex: op.ImageIndex, Sampling: op.Sampling,
-			Tinted: rgbTint != untinted, Color: rgbTint, W: w, H: h,
-			X1: float32(b.Origin.X), Y1: float32(b.Origin.Y), X2: w, Y2: h})
+		imgOp := p.drawing.AtlasSpriteImageOp(op, float32(b.Origin.X), float32(b.Origin.Y), w, h, 0, 0, w, h, rgbTint != untinted, rgbTint)
+		p.image(&imgOp)
 		cgContextRestoreGState(ctx)
 	}
 }
