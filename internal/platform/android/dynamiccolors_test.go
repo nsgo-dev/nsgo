@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 // argb is c as Java's int, which DynamicColors.java writes.
@@ -133,6 +134,7 @@ func lightness(c driver.Color) float64 {
 
 // The runtime writes the roles in ColorScheme's order, after the seventh capability byte, with Protocol.java's kinds.
 func TestDynamicColorsJavaMatches(t *testing.T) {
+	testhost.RequireSource(t)
 	protocol, err := os.ReadFile("java/dev/oneo/nsgo/Protocol.java")
 	if err != nil {
 		t.Fatal(err)

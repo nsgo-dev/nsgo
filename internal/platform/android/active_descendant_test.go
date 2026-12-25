@@ -9,9 +9,11 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 func TestActiveDescendantCapabilityAndJavaContract(t *testing.T) {
+	testhost.RequireSource(t)
 	protocolSrc, err := os.ReadFile(filepath.Join("java", "dev", "oneo", "nsgo", "Protocol.java"))
 	if err != nil {
 		t.Fatal(err)

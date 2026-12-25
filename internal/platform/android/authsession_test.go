@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 func TestAuthSessionJavaStateAndWire(t *testing.T) {
@@ -76,6 +77,7 @@ func TestAuthSessionCapabilityGate(t *testing.T) {
 	if capAuthSession == 0 || capAuthSession&(capAuthSession-1) != 0 || capAuthSession&capExtendedSensors != 0 {
 		t.Fatalf("capAuthSession %d is not a free single bit of the fourth byte", capAuthSession)
 	}
+	testhost.RequireSource(t)
 	protocol, err := os.ReadFile("java/dev/oneo/nsgo/Protocol.java")
 	if err != nil {
 		t.Fatal(err)

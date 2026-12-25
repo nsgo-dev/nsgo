@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strconv"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 func TestWideColorCapabilityBit(t *testing.T) {
@@ -15,6 +17,7 @@ func TestWideColorCapabilityBit(t *testing.T) {
 	if capWideColor&(capCompressedETC2|capCompressedASTC) != 0 {
 		t.Fatalf("capWideColor %d collides with sixth capability bits", capWideColor)
 	}
+	testhost.RequireSource(t)
 	src, err := os.ReadFile(filepath.Join("java", "dev", "oneo", "nsgo", "Protocol.java"))
 	if err != nil {
 		t.Fatal(err)

@@ -18,6 +18,7 @@ import (
 	"testing/fstest"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 type fakeFolderDoc struct {
@@ -240,6 +241,7 @@ func TestFolderHandlesCapabilityBit(t *testing.T) {
 		capFolderHandles&(capExtendedSensors|capAuthSession|capVideoPiP|capCapture) != 0 {
 		t.Fatalf("capFolderHandles %d is not a free single bit of the fourth byte", capFolderHandles)
 	}
+	testhost.RequireSource(t)
 	protocol, err := os.ReadFile("java/dev/oneo/nsgo/Protocol.java")
 	if err != nil {
 		t.Fatal(err)

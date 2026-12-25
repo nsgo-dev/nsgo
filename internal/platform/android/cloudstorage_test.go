@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 // TestCloudStorageUnavailableReply keeps the reply Go makes up for a runtime without extended messages in the shape package cloud waits for: a "reply" to the command's ID with the "unavailable" error, which CloudStorage.java's replyError writes too.
@@ -28,6 +29,7 @@ func TestCloudStorageUnavailableReply(t *testing.T) {
 	if r.Type != "reply" || r.ID != 7 || r.Error != "unavailable" {
 		t.Fatalf("reply %+v, want an unavailable reply to 7", r)
 	}
+	testhost.RequireSource(t)
 	java, err := os.ReadFile("java/dev/oneo/nsgo/CloudStorage.java")
 	if err != nil {
 		t.Fatal(err)

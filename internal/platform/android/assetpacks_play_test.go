@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 // TestPlayAssetPacks reads a fast-follow pack from the directory the runtime reports, asks Play once for a pack it has not downloaded until Play ends that download without it, and forgets packs a later report leaves out.
@@ -119,6 +121,7 @@ func TestAssetPacksJava(t *testing.T) {
 
 // TestAssetPacksProguardKeepRules checks that runtime/play-review.pro keeps every Play Asset Delivery class and reflected method AssetPacks.java calls.
 func TestAssetPacksProguardKeepRules(t *testing.T) {
+	testhost.RequireSource(t)
 	javaSrc, err := os.ReadFile("java/dev/oneo/nsgo/AssetPacks.java")
 	if err != nil {
 		t.Fatal(err)

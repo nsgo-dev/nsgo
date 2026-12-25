@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 func TestPictureInPictureRuntimeEvents(t *testing.T) {
@@ -38,6 +39,7 @@ func TestPictureInPictureRuntimeEvents(t *testing.T) {
 
 // The runtime advertises video PiP in the fourth capability byte, with a bit no other capability there uses, and Protocol.java agrees with protocol.go.
 func TestPictureInPictureCapabilityBit(t *testing.T) {
+	testhost.RequireSource(t)
 	protocol, err := os.ReadFile("java/dev/oneo/nsgo/Protocol.java")
 	if err != nil {
 		t.Fatal(err)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 func TestNotificationImageCapabilityAndProtocolSync(t *testing.T) {
@@ -27,6 +28,7 @@ func TestNotificationImageCapabilityAndProtocolSync(t *testing.T) {
 		t.Error("notificationImageSupported with capExtendedMessages and capNotificationImage = false, want true")
 	}
 
+	testhost.RequireSource(t)
 	protoSrc, err := os.ReadFile("java/dev/oneo/nsgo/Protocol.java")
 	if err != nil {
 		t.Fatal(err)

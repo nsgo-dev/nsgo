@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 func TestInterfaceOrientationEnvironmentTail(t *testing.T) {
@@ -80,6 +81,7 @@ func TestInterfaceOrientationEnvironmentTail(t *testing.T) {
 		}
 	}
 
+	testhost.RequireSource(t)
 	// Keep Protocol.java constants and NsgoView.java's environment writer in sync with Go.
 	protocol, err := os.ReadFile("java/dev/oneo/nsgo/Protocol.java")
 	if err != nil {

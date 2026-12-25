@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 func TestLegacyRuntimeCannotTurnFitnessIntoLocationPermission(t *testing.T) {
@@ -31,6 +32,7 @@ func TestLegacyRuntimeCannotTurnFitnessIntoLocationPermission(t *testing.T) {
 	if filterExtendedSensors(true, batch, func(driver.Event) { t.Fatal("capable runtime answered before dispatch") }) != batch {
 		t.Fatal("capable runtime's batch was copied")
 	}
+	testhost.RequireSource(t)
 	protocol, err := os.ReadFile("java/dev/oneo/nsgo/Protocol.java")
 	if err != nil {
 		t.Fatal(err)

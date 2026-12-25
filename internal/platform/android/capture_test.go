@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 // TestCaptureCapabilityGate keeps ItemCapture away from a runtime built before SurfaceCapture.java, which would misread the rest of the batch, answering it unavailable instead, and passes it to a runtime that sets capCapture.
@@ -36,6 +37,7 @@ func TestCaptureCapabilityGate(t *testing.T) {
 	if capCapture == 0 || capCapture&(capCapture-1) != 0 || capCapture&(capExtendedSensors|capAuthSession|capVideoPiP) != 0 {
 		t.Fatalf("capCapture %d is not a free single bit of the fourth byte", capCapture)
 	}
+	testhost.RequireSource(t)
 	protocol, err := os.ReadFile("java/dev/oneo/nsgo/Protocol.java")
 	if err != nil {
 		t.Fatal(err)
@@ -99,6 +101,7 @@ func TestWebSubresourcesCapabilityGate(t *testing.T) {
 			t.Errorf("fifth byte %v: read %d, want %d", c.tail, got, c.want)
 		}
 	}
+	testhost.RequireSource(t)
 	protocol, err := os.ReadFile("java/dev/oneo/nsgo/Protocol.java")
 	if err != nil {
 		t.Fatal(err)
@@ -144,6 +147,7 @@ func TestWebSnapshotCapabilityGate(t *testing.T) {
 		}
 	}
 
+	testhost.RequireSource(t)
 	protocol, err := os.ReadFile("java/dev/oneo/nsgo/Protocol.java")
 	if err != nil {
 		t.Fatal(err)

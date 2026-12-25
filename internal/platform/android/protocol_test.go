@@ -1232,6 +1232,7 @@ func TestWriteWebConfigEncodesDownloadDirAndHeaders(t *testing.T) {
 
 // TestAndroidInputLanguageAndKoreanLineBreaking checks that Android's Java runtime applies Style.Language to EditText and configures Korean phrase line breaking on both StaticLayout and EditText (#1548).
 func TestAndroidInputLanguageAndKoreanLineBreaking(t *testing.T) {
+	testhost.RequireSource(t)
 	nsgoView, err := os.ReadFile("java/dev/oneo/nsgo/NsgoView.java")
 	if err != nil {
 		t.Fatal(err)

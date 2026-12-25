@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 func TestScrollTargetCapabilityBit(t *testing.T) {
@@ -18,6 +19,7 @@ func TestScrollTargetCapabilityBit(t *testing.T) {
 	if capScrollTarget&(capCompressedETC2|capCompressedASTC|capWideColor) != 0 {
 		t.Fatalf("capScrollTarget %d collides with sixth capability bits", capScrollTarget)
 	}
+	testhost.RequireSource(t)
 	src, err := os.ReadFile(filepath.Join("java", "dev", "oneo", "nsgo", "Protocol.java"))
 	if err != nil {
 		t.Fatal(err)

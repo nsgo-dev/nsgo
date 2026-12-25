@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 func TestZoomScrollBrakingTouch(t *testing.T) {
@@ -33,6 +35,7 @@ func TestFlingPacingAndHandleInvalidation(t *testing.T) {
 // avoids redundant setLayoutParams allocations on unchanged ITEM_SCROLL_CONTENT
 // dimensions and records scroll-driven frame work in perfWork/perfDirty.
 func TestNsgoViewScrollPerfAndContentLayoutFastPaths(t *testing.T) {
+	testhost.RequireSource(t)
 	src, err := os.ReadFile(filepath.Join("java", "dev", "oneo", "nsgo", "NsgoView.java"))
 	if err != nil {
 		t.Fatal(err)
@@ -81,6 +84,7 @@ func TestNsgoViewScrollPerfAndContentLayoutFastPaths(t *testing.T) {
 // in NsgoView.java uses the matrix-aware fromView + touchHit helpers and
 // delegates to Scrolling.canScrollUnder rather than a raw coordinate walk.
 func TestNsgoViewInnerScrollsUsesMatrixHitTest(t *testing.T) {
+	testhost.RequireSource(t)
 	src, err := os.ReadFile(filepath.Join("java", "dev", "oneo", "nsgo", "NsgoView.java"))
 	if err != nil {
 		t.Fatal(err)

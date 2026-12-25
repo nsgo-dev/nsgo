@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 func TestImageFileCapabilityBitAndJavaSync(t *testing.T) {
@@ -19,6 +21,7 @@ func TestImageFileCapabilityBitAndJavaSync(t *testing.T) {
 	if (imageFromFile|imageFromAsset)&1 != 0 || imageFromFile&imageFromAsset != 0 {
 		t.Fatal("imageFromFile and imageFromAsset collide with each other, msgImage's parts or msgCanvasImage's unavailable bit")
 	}
+	testhost.RequireSource(t)
 	read := func(name string) string {
 		t.Helper()
 		b, err := os.ReadFile(filepath.Join("java", "dev", "oneo", "nsgo", name))

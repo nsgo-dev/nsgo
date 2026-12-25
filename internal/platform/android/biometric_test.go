@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 func TestDeviceCredentialCapabilityBitAndJavaSync(t *testing.T) {
@@ -18,6 +19,7 @@ func TestDeviceCredentialCapabilityBitAndJavaSync(t *testing.T) {
 	if capDeviceCredential&(capCompressedETC2|capCompressedASTC|capWideColor|capScrollTarget|capImageStill) != 0 {
 		t.Fatalf("capDeviceCredential %d collides with sixth capability bits", capDeviceCredential)
 	}
+	testhost.RequireSource(t)
 	protoSrc, err := os.ReadFile(filepath.Join("java", "dev", "oneo", "nsgo", "Protocol.java"))
 	if err != nil {
 		t.Fatal(err)

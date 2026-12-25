@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 func TestImageStillCapabilityBitAndJavaSync(t *testing.T) {
@@ -18,6 +19,7 @@ func TestImageStillCapabilityBitAndJavaSync(t *testing.T) {
 	if capImageStill&(capCompressedETC2|capCompressedASTC|capWideColor|capScrollTarget) != 0 {
 		t.Fatalf("capImageStill %d collides with sixth capability bits", capImageStill)
 	}
+	testhost.RequireSource(t)
 	protoSrc, err := os.ReadFile(filepath.Join("java", "dev", "oneo", "nsgo", "Protocol.java"))
 	if err != nil {
 		t.Fatal(err)
