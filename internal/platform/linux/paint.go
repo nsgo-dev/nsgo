@@ -517,9 +517,12 @@ func (w *window) snapshotChildWidget(v *view, c, snap uintptr) {
 		gtkSnapshotRestore(snap)
 		return
 	}
-	if (c == v.entry || c == v.hint) && pangoFontMapReloadFont != nil {
-		w.snapshotEditor(v.widget, c, snap)
-		return
+	if c == v.entry || c == v.hint {
+		spaceEditorAsText(v)
+		if pangoFontMapReloadFont != nil {
+			w.snapshotEditor(v.widget, c, snap)
+			return
+		}
 	}
 	if w.scrollPerf != nil && w.scrollPerf.target == v && w.backdropStop == nil {
 		w.scrollPerf.snaps++

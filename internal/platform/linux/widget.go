@@ -840,9 +840,11 @@ func (w *window) allocateView(v *view) {
 			}
 		case c == v.entry && v.textView != 0:
 			b := editorBounds(v.inputConfig())
+			spaceEditorAsText(v)
 			allocateNative(c, b)
 			w.settleInputScroll(v, b)
 		case c == v.entry, c == v.hint:
+			spaceEditorAsText(v)
 			allocateNative(c, v.inputConfig().Content)
 		case v.hosted() != nil && c == v.hosted().child:
 			b := driver.Bounds{Size: v.shownFrame().Size}

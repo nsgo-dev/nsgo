@@ -384,6 +384,9 @@ func (w *window) configure(v *view, in *driver.InputConfig) {
 	w.styleEntry(v)
 }
 
+// GtkWrapMode: at words, and at words, then characters.
+const gtkWrapWord, gtkWrapWordChar = 2, 3
+
 // GTK's input purposes and hints.
 const (
 	purposeFreeForm, purposeDigits, purposeNumber, purposePhone = 0, 2, 3, 4
@@ -468,7 +471,7 @@ func (w *window) makeEditor(v *view, multiline bool) {
 		gObjectRefSink(v.entry)
 		gtkScrolledWindowSetPolicy(v.entry, 2, 1) // never across, as needed down
 		v.textView = gtkTextViewNew()
-		gtkTextViewSetWrapMode(v.textView, 3) // words, then characters
+		gtkTextViewSetWrapMode(v.textView, gtkWrapWordChar)
 		gtkTextViewSetAcceptsTab(v.textView, 0)
 		gtkScrolledWindowSetChild(v.entry, v.textView)
 		v.buffer = gtkTextViewGetBuffer(v.textView)

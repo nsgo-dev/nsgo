@@ -81,6 +81,27 @@ func TestEditorsFollowTheUIFont(t *testing.T) {
 	}
 }
 
+// rowInk is the width and height of what is drawn darker than mid-grey in the 40-pixel row from y. Transparent pixels are none: GTK draws nothing of a surface due a layout, as a font setting's change leaves it until the next frame, and its zeros would be a whole black row, alike in every row.
+func rowInk(p pixels, y int) [2]int {
+	minX, maxX, minY, maxY := p.width, -1, y+40, -1
+	for yy := y; yy < y+40 && yy < p.height; yy++ {
+		for x := range p.width {
+			if px := p.at(x, yy); px[3] == 0xff && int(px[0])+int(px[1])+int(px[2]) < 3*128 {
+				minX, maxX, minY, maxY = min(minX, x), max(maxX, x), min(minY, yy), max(maxY, yy)
+			}
+		}
+	}
+	if maxX < 0 {
+		return [2]int{}
+	}
+	return [2]int{maxX - minX + 1, maxY - minY + 1}
+}
+
+// nearInk allows a pixel either way: a line placed at another fraction of a pixel antialiases into a row or column more, where another font differs by several.
+func nearInk(a, b [2]int) bool {
+	return a[0]-b[0] <= 1 && b[0]-a[0] <= 1 && a[1]-b[1] <= 1 && b[1]-a[1] <= 1
+}
+
 // TestInputsDrawTheirTextAsTextDoes draws one string in a text, a field and a multiline input of the same style and no family, and compares the width and height of their ink, at the session's UI font and after gtk-font-name changes (#764). An input's font comes from GTK's default font, which follows gtk-font-name, where a text's comes from the UI font read from it.
 func TestInputsDrawTheirTextAsTextDoes(t *testing.T) {
 	if testing.Short() {
@@ -108,25 +129,6 @@ func TestInputsDrawTheirTextAsTextDoes(t *testing.T) {
 	t.Cleanup(func() {
 		w.onLoop(t, func() { gObjectSet(gtkSettingsGetDefault(), cstr("gtk-font-name"), cstr(before), 0) })
 	})
-	// ink is the size of what is drawn darker than mid-grey in the row from y.
-	ink := func(p pixels, y int) (width, height int) {
-		minX, maxX, minY, maxY := p.width, -1, y+40, -1
-		for yy := y; yy < y+40 && yy < p.height; yy++ {
-			for x := range p.width {
-				if px := p.at(x, yy); int(px[0])+int(px[1])+int(px[2]) < 3*128 {
-					minX, maxX, minY, maxY = min(minX, x), max(maxX, x), min(minY, yy), max(maxY, yy)
-				}
-			}
-		}
-		if maxX < 0 {
-			return 0, 0
-		}
-		return maxX - minX + 1, maxY - minY + 1
-	}
-	// near allows a pixel either way: a line placed at another fraction of a pixel antialiases into a row or column more, where another font differs by several.
-	near := func(a, b [2]int) bool {
-		return a[0]-b[0] <= 1 && b[0]-a[0] <= 1 && a[1]-b[1] <= 1 && b[1]-a[1] <= 1
-	}
 	alike := func(font string) {
 		t.Helper()
 		var got [3][2]int
@@ -134,9 +136,9 @@ func TestInputsDrawTheirTextAsTextDoes(t *testing.T) {
 		for {
 			p := w.surfacePixels(t)
 			for i := range got {
-				got[i][0], got[i][1] = ink(p, 40*i)
+				got[i] = rowInk(p, 40*i)
 			}
-			if got[0][0] > 0 && near(got[1], got[0]) && near(got[2], got[0]) {
+			if got[0][0] > 0 && nearInk(got[1], got[0]) && nearInk(got[2], got[0]) {
 				return
 			}
 			if time.Now().After(deadline) {
@@ -150,6 +152,69 @@ func TestInputsDrawTheirTextAsTextDoes(t *testing.T) {
 		w.onLoop(t, func() { gObjectSet(gtkSettingsGetDefault(), cstr("gtk-font-name"), cstr(next), 0) })
 		alike(next)
 	}
+}
+
+// TestInputsKeepTextsGlyphFractions fills a text's line in a monospaced font of fractional advances, which GTK 4.14 rounds up at scale 1 in its editors: the field's and the multiline input's lines are as long as the text's, and the multiline input wraps no word the text does not. It then changes what has GTK round again, an editor's CSS and the font setting.
+func TestInputsKeepTextsGlyphFractions(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	// 31 characters of DejaVu Sans Mono, 9.63 points each at 16, fill 300 points, 10 points each do not.
+	const content = "Hxg one two six ten four aaa bb"
+	title := "nsgo-input-glyph-fractions"
+	style := core.Style{FontFamily: driver.FontMonospace, FontSize: 16, Color: driver.RGB(0), Width: core.Pt(300)}
+	row := func(n core.Node) core.Node {
+		return core.View{Style: core.Style{Height: core.Pt(40)}, Children: []core.Node{n}}
+	}
+	var setSize func(driver.Points)
+	w := startTestWindow(t, func(cx *core.Scope) core.Node {
+		size := core.NewSignal(cx, driver.Points(16))
+		setSize = func(s driver.Points) { cx.Post(func() { size.Set(s) }) }
+		cx.SetTitle(title + "|ready")
+		sized := func(height driver.Points) func() core.Style {
+			return func() core.Style {
+				return style.Merge(core.Style{FontSize: size.Get(), Height: core.Pt(height)})
+			}
+		}
+		return core.View{Style: core.Style{AlignItems: core.AlignStart, Background: driver.RGB(0xffffff)}, Children: []core.Node{
+			row(core.Text{Content: content, StyleFunc: sized(40)}),
+			row(core.Input{DefaultValue: content, HideCaret: true, StyleFunc: sized(30)}),
+			row(core.Input{Multiline: true, DefaultValue: content, HideCaret: true, StyleFunc: sized(40)}),
+		}}
+	}, Options{Title: title, Width: 320, Height: 200})
+	waitForTitle(t, w, title+"|ready")
+	alike := func(when string, atMost int) {
+		t.Helper()
+		var got [3][2]int
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			p := w.surfacePixels(t)
+			for i := range got {
+				got[i] = rowInk(p, 40*i)
+			}
+			if got[0][0] > 0 && got[0][0] <= atMost && nearInk(got[1], got[0]) && nearInk(got[2], got[0]) {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s, the ink of the text, the field and the multiline input is %v wide and tall", when, got)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	alike("at 16 points", 300)
+	setSize(13)
+	alike("at 13 points", 260)
+	var gObjectSet func(object uintptr, name, value *byte, end uintptr)
+	purego.RegisterLibFunc(&gObjectSet, gobjectLib, "g_object_set")
+	var before string
+	w.onLoop(t, func() {
+		before = settingString(gtkSettingsGetDefault(), "gtk-font-name")
+		gObjectSet(gtkSettingsGetDefault(), cstr("gtk-font-name"), cstr("Serif 13"), 0)
+	})
+	t.Cleanup(func() {
+		w.onLoop(t, func() { gObjectSet(gtkSettingsGetDefault(), cstr("gtk-font-name"), cstr(before), 0) })
+	})
+	alike("after the UI font changed", 260)
 }
 
 // TestFontNameFamilyIsPangosParse reads gtk-font-name's family as GTK does: styles, weights and the size are not words of it.

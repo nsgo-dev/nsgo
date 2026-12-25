@@ -12,6 +12,10 @@ import (
 
 var (
 	pangoItemGetCharOffset       func(*pangoItem) int32
+	pangoContextGetRoundGlyphs   func(uintptr) int32
+	gtkWidgetGetPangoContext     func(uintptr) uintptr
+	gtkTextViewGetLTRContext     func(uintptr) uintptr
+	gtkTextViewGetRTLContext     func(uintptr) uintptr
 	gskRenderReplayNew           func() uintptr
 	gskRenderReplayFree          func(uintptr)
 	gskRenderReplaySetFontFilter func(uintptr, uintptr, uintptr, uintptr)
@@ -25,6 +29,10 @@ func bindEditorFont() {
 	if sym, err := purego.Dlsym(pangoLib, "pango_item_get_char_offset"); err == nil {
 		purego.RegisterFunc(&pangoItemGetCharOffset, sym)
 	}
+	bindSyscall(&pangoContextGetRoundGlyphs, pangoLib, "pango_context_get_round_glyph_positions")
+	bindSyscall(&gtkWidgetGetPangoContext, gtkLib, "gtk_widget_get_pango_context")
+	bindSyscall(&gtkTextViewGetLTRContext, gtkLib, "gtk_text_view_get_ltr_context")
+	bindSyscall(&gtkTextViewGetRTLContext, gtkLib, "gtk_text_view_get_rtl_context")
 	// GTK 4.22 introduced render replay. Earlier versions draw the original widget snapshot.
 	if !tryBindSyscall(&gskRenderReplayNew, gtkLib, "gsk_render_replay_new") {
 		return
@@ -36,6 +44,35 @@ func bindEditorFont() {
 	if sym, err := purego.Dlsym(pangoLib, "pango_font_map_reload_font"); err == nil {
 		purego.RegisterFunc(&pangoFontMapReloadFont, sym)
 	}
+}
+
+// spaceEditorAsText keeps the fractional glyph advances of a Text (configureTextContext) in v's editor and placeholder. GTK 4.14 rounds each advance to a whole pixel at scale 1, which made an input's line wider than the same Text's and wrapped it elsewhere than its height was measured for, and rounds again whenever the editor's CSS, scale or font setting changes. No signal tells of that, but each such change lays out or draws the editor again, before which this runs.
+func spaceEditorAsText(v *view) {
+	if v.textView == 0 {
+		if text := gtkEditableGetDelegate(v.entry); text != 0 {
+			keepGlyphFractions(gtkWidgetGetPangoContext(text))
+		}
+		if label := entryPlaceholder(v.entry); label != 0 {
+			keepGlyphFractions(gtkWidgetGetPangoContext(label))
+		}
+		return
+	}
+	keepGlyphFractions(gtkWidgetGetPangoContext(v.hint))
+	ltr, rtl := keepGlyphFractions(gtkTextViewGetLTRContext(v.textView)), keepGlyphFractions(gtkTextViewGetRTLContext(v.textView))
+	if ltr || rtl {
+		// Pango lays a line out again by itself, but GTK keeps the heights and wrapping of the lines it validated until the view's own style changes.
+		gtkTextViewSetWrapMode(v.textView, gtkWrapWord)
+		gtkTextViewSetWrapMode(v.textView, gtkWrapWordChar)
+	}
+}
+
+// keepGlyphFractions stops a Pango context from rounding glyph positions and reports whether it did.
+func keepGlyphFractions(context uintptr) bool {
+	if context == 0 || pangoContextGetRoundGlyphs(context) == 0 {
+		return false
+	}
+	pangoContextSetRoundGlyphPositions(context, false)
+	return true
 }
 
 // GTK can rasterize hinted glyphs into unhinted bounds, cutting off the
