@@ -155,9 +155,9 @@ func IsMarkActive(s *State, t *MarkType, attrs Attrs) bool {
 	return found && all
 }
 
-// IsNodeActive says the selection is in a node of t with attrs.
+// IsNodeActive says the selection is in a node of t with attrs, or is one.
 func IsNodeActive(s *State, t *NodeType, attrs Attrs) bool {
-	return FindParentNode(s, func(n *Node) bool {
+	match := func(n *Node) bool {
 		if n.Type != t {
 			return false
 		}
@@ -167,12 +167,11 @@ func IsNodeActive(s *State, t *NodeType, attrs Attrs) bool {
 			}
 		}
 		return true
-	}) >= 0 || isNodeSelected(s, t)
-}
-
-func isNodeSelected(s *State, t *NodeType) bool {
-	n, ok := s.Selection.(*NodeSelection)
-	return ok && n.Node.Type == t
+	}
+	if sel, ok := s.Selection.(*NodeSelection); ok && match(sel.Node) {
+		return true
+	}
+	return FindParentNode(s, match) >= 0
 }
 
 // FindParentNode is the position before the nearest ancestor of the

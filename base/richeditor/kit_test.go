@@ -61,6 +61,58 @@ func TestDuplicateExtensionsAndPriority(t *testing.T) {
 	}
 }
 
+func TestIsActiveComparesASelectedNodesAttributes(t *testing.T) {
+	s := kitSession(t, SessionConfig{Markdown: "# one\n\n- [x] done\n"})
+	pick := func(typ string) {
+		t.Helper()
+		at := -1
+		s.State().Doc.Descendants(func(n *Node, pos int, _ *Node, _ int) bool {
+			if at < 0 && n.Type.Name == typ {
+				at = pos
+			}
+			return true
+		})
+		if at < 0 {
+			t.Fatalf("no %s in %s", typ, s.State().Doc)
+		}
+		s.Dispatch(s.State().Tr().SetSelection(NodeSelectionAt(s.State().Doc, at)))
+	}
+
+	pick("heading")
+	for level := 1; level <= 6; level++ {
+		if got := s.IsActive("heading", Attrs{"level": level}); got != (level == 1) {
+			t.Errorf("a selected level 1 heading: level %d is active %v", level, got)
+		}
+	}
+	if !s.IsActive("heading", nil) || s.IsActive("paragraph", nil) {
+		t.Error("a selected heading is not active as one")
+	}
+
+	// The node itself, then one around the selected node.
+	for _, typ := range []string{"taskItem", "paragraph"} {
+		pick(typ)
+		if !s.IsActive("taskItem", Attrs{"checked": true}) || s.IsActive("taskItem", Attrs{"checked": false}) {
+			t.Errorf("with the %s selected, the checked task is not active as it is", typ)
+		}
+	}
+}
+
+func TestToggleHeadingOnASelectedHeading(t *testing.T) {
+	for _, c := range []struct {
+		level int
+		want  string
+	}{{2, "## one"}, {1, "one"}} {
+		s := kitSession(t, SessionConfig{Markdown: "# one\n"})
+		s.Dispatch(s.State().Tr().SetSelection(NodeSelectionAt(s.State().Doc, 0)))
+		if !s.RunNamed("toggleHeading", Attrs{"level": c.level}) {
+			t.Fatalf("level %d does not run", c.level)
+		}
+		if got := strings.TrimSpace(s.Markdown()); got != c.want {
+			t.Errorf("level %d on a selected level 1 heading gives %q, want %q", c.level, got, c.want)
+		}
+	}
+}
+
 func TestToggles(t *testing.T) {
 	s := kitSession(t, SessionConfig{Markdown: "one\n"})
 	if !s.RunNamed("toggleHeading", Attrs{"level": 2}) || !s.IsActive("heading", Attrs{"level": 2}) {

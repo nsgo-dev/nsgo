@@ -19,3 +19,4 @@
 - Show a rich editor's bubble menu above the selection by default, as documented, not below. (#5810, #5811 by @oneo-me)
 - Keep a read-only rich editor's task checkboxes from answering the pointer. (#5810, #5811 by @oneo-me)
 - Draw a rich editor's table borders around columns wider than the editor. (#5810, #5811 by @oneo-me)
+- Tell the levels of a rich editor's selected heading apart, so H2 on a selected H1 makes it an H2. (#5811 by @oneo-me)
