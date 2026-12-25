@@ -4,6 +4,7 @@ import (
 	"fmt"
 	goruntime "runtime"
 	"strconv"
+	"strings"
 	"testing"
 	"weak"
 
@@ -235,6 +236,133 @@ func TestTooltipDescriptionsDirtyTracking(t *testing.T) {
 	h.commit()
 	if got := trigger.sent.props.Description; got != "Second hint" {
 		t.Fatalf("restored description = %q, want %q", got, "Second hint")
+	}
+}
+
+func TestTooltipWordsNormalization(t *testing.T) {
+	cases := []string{
+		"",
+		" ",
+		"   \t\n ",
+		"Save",
+		"Copy message",
+		"  Save  ",
+		"Copy  message",
+		"Line 1\nLine 2",
+		"Tab\there",
+		"复制消息",
+		"复制 消息",
+		"复制  消息",
+		"Save\u00a0file",
+	}
+	for _, tc := range cases {
+		want := strings.Join(strings.Fields(tc), " ")
+		if got := tooltipWords(tc); got != want {
+			t.Errorf("tooltipWords(%q) = %q, want %q", tc, got, want)
+		}
+	}
+	for _, clean := range []string{"Save", "Copy message", "复制 消息"} {
+		if allocs := testing.AllocsPerRun(50, func() { _ = tooltipWords(clean) }); allocs != 0 {
+			t.Errorf("tooltipWords(%q) allocated %.1f allocs/run, want 0", clean, allocs)
+		}
+	}
+}
+
+func TestTooltipDescriptionsUnrelatedDynamicAndDiscardStayClean(t *testing.T) {
+	var tick *Signal[int]
+	var showTip *Signal[bool]
+	h := newHost(t, Size{Width: 400, Height: 300}, func(cx *Scope) Node {
+		tick = NewSignal(cx, 0)
+		showTip = NewSignal(cx, true)
+		return View{Children: []Node{
+			View{TestID: "trigger", Label: "Save", Role: RoleButton, Tooltip: Text{Content: "Writes file"}},
+			Show{When: showTip.Get, Then: func(*Scope) Node {
+				return View{TestID: "dynamic-tip", Label: "Delete", Role: RoleButton, Tooltip: Text{Content: "Removes item"}}
+			}},
+			Dynamic(func(*Scope) Node {
+				return Text{TestID: "stream", Content: fmt.Sprintf("Token %d", tick.Get())}
+			}),
+		}}
+	})
+	h.commit()
+	if got := h.find("trigger").sent.props.Description; got != "Writes file" {
+		t.Fatalf("trigger description = %q", got)
+	}
+	if got := h.find("dynamic-tip").sent.props.Description; got != "Removes item" {
+		t.Fatalf("dynamic-tip description = %q", got)
+	}
+
+	// Replacing an unrelated Dynamic sibling triggers childrenChanged + discard on a shared ancestor,
+	// and must not mark tooltipsDirty.
+	tick.Set(1)
+	if h.tree.tooltipsDirty {
+		t.Fatal("unrelated Dynamic sibling update marked tooltipsDirty")
+	}
+	h.commit()
+	if h.tree.tooltipsDirty {
+		t.Fatal("tooltipsDirty stayed true after commit")
+	}
+
+	// Removing and re-adding a tooltip sibling must still update descriptions properly.
+	showTip.Set(false)
+	if !h.tree.tooltipsDirty && len(h.tree.dirtyTooltips) == 0 {
+		t.Fatal("discarding a tooltip branch queued no tooltip update")
+	}
+	h.commit()
+	if h.tree.tooltipsDirty || len(h.tree.dirtyTooltips) != 0 {
+		t.Fatal("a tooltip update stayed queued after commit")
+	}
+	showTip.Set(true)
+	h.commit()
+	if got := h.find("dynamic-tip").sent.props.Description; got != "Removes item" {
+		t.Fatalf("re-mounted dynamic-tip description = %q", got)
+	}
+}
+
+func BenchmarkTooltipDescriptionsUnrelatedChildUpdate(b *testing.B) {
+	var tick *Signal[int]
+	tree := benchTree(b, Size{Width: 800, Height: 600}, func(cx *Scope) Node {
+		tick = NewSignal(cx, 0)
+		children := make([]Node, 0, 101)
+		for i := range 100 {
+			children = append(children, View{
+				Label:   fmt.Sprintf("Action %d", i),
+				Role:    RoleButton,
+				Tooltip: Text{Content: fmt.Sprintf("Perform action %d", i)},
+			})
+		}
+		children = append(children, Dynamic(func(*Scope) Node {
+			return Text{Content: fmt.Sprintf("Message %d", tick.Get())}
+		}))
+		return View{Children: children}
+	})
+	tree.Commit()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		tick.Set(i + 1)
+		tree.Commit()
+	}
+}
+
+func BenchmarkTooltipDescriptionsDirtyWalk(b *testing.B) {
+	tree := benchTree(b, Size{Width: 800, Height: 600}, func(cx *Scope) Node {
+		children := make([]Node, 100)
+		for i := range 100 {
+			children[i] = View{
+				Label:   fmt.Sprintf("Action %d", i),
+				Role:    RoleButton,
+				Tooltip: Text{Content: fmt.Sprintf("Perform action %d", i)},
+			}
+		}
+		return View{Children: children}
+	})
+	tree.Commit()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		tree.tooltipsDirty = true
+		tree.updateTooltipDescriptions()
 	}
 }
 

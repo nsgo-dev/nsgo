@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -257,10 +259,43 @@ func (n *node) inTooltip() bool {
 	return false
 }
 
-func tooltipWords(s string) string { return strings.Join(strings.Fields(s), " ") }
+func tooltipWords(s string) string {
+	if s == "" {
+		return ""
+	}
+	prevSpace := true
+	for i := 0; i < len(s); {
+		if b := s[i]; b < utf8.RuneSelf {
+			switch b {
+			case ' ':
+				if prevSpace {
+					return strings.Join(strings.Fields(s), " ")
+				}
+				prevSpace = true
+			case '\t', '\n', '\v', '\f', '\r':
+				return strings.Join(strings.Fields(s), " ")
+			default:
+				prevSpace = false
+			}
+			i++
+		} else {
+			r, size := utf8.DecodeRuneInString(s[i:])
+			if unicode.IsSpace(r) {
+				return strings.Join(strings.Fields(s), " ")
+			}
+			prevSpace = false
+			i += size
+		}
+	}
+	if prevSpace {
+		return strings.Join(strings.Fields(s), " ")
+	}
+	return s
+}
 
 // tooltipText reads the content of each bubble even while the bubble itself is hidden. Visibility and accessibility choices inside it still apply.
 func tooltipText(root *node) string {
+	var first string
 	var text strings.Builder
 	var read func(*node, bool)
 	read = func(n *node, bubble bool) {
@@ -279,10 +314,18 @@ func tooltipText(root *node) string {
 				part = driver.ShownText(n.text.text.Text, n.text.text.Spans, n.text.attachmentLabels())
 			}
 			if words := tooltipWords(part); words != "" {
-				if text.Len() > 0 {
+				switch {
+				case text.Len() > 0:
 					text.WriteByte(' ')
+					text.WriteString(words)
+				case first != "":
+					text.Grow(len(first) + 1 + len(words))
+					text.WriteString(first)
+					text.WriteByte(' ')
+					text.WriteString(words)
+				default:
+					first = words
 				}
-				text.WriteString(words)
 				return
 			}
 		}
@@ -291,7 +334,10 @@ func tooltipText(root *node) string {
 		}
 	}
 	read(root, true)
-	return text.String()
+	if text.Len() > 0 {
+		return text.String()
+	}
+	return first
 }
 
 // plainTooltip reports whether the tooltip under root says all it shows in text: views and texts alone, without an image, a field or a view placed in a text.
@@ -383,7 +429,7 @@ func (t *Tree) updateTooltipDescriptions() {
 		t.tooltipsDirty = false
 		return
 	}
-	if !t.tooltipsDirty && !t.fullRound {
+	if !t.tooltipsDirty && !t.checking {
 		if len(t.dirtyTooltips) == 0 {
 			return
 		}
@@ -477,7 +523,14 @@ func (t *Tree) updateTooltipDescriptions() {
 	clear(t.dirtyTooltips)
 	t.dirtyTooltips = t.dirtyTooltips[:0]
 	live := t.tooltips[:0]
-	next, names := make(map[*node]string), make(map[*node]bool)
+	next := t.tooltipNext
+	if next == nil {
+		next = make(map[*node]string, len(t.tooltips))
+		t.tooltipNext = next
+	} else {
+		clear(next)
+	}
+	names := make(map[*node]bool, len(t.tooltips))
 	for _, anchor := range t.tooltips {
 		if anchor.deleted || anchor.tip == nil {
 			continue
@@ -528,4 +581,5 @@ func (t *Tree) updateTooltipDescriptions() {
 		}
 		t.described = append(t.described, n)
 	}
+	clear(next)
 }
