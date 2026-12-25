@@ -22,11 +22,8 @@ func checkGoFormat(ctx context.Context, p *project, jobs int) error {
 	if err != nil || repo == nil {
 		return err
 	}
-	// Source archives and module downloads have no index. A linked
-	// worktree's .git is a file, so either kind of entry counts.
-	if _, err := os.Stat(filepath.Join(repo.root.Dir, ".git")); errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
+	// Source archives and module downloads have no index. A linked worktree's .git is a file, so either kind of entry counts.
+	if ok, err := hasGitRepository(repo.root.Dir); err != nil || !ok {
 		return err
 	}
 
@@ -99,4 +96,35 @@ func checkGoFormat(ctx context.Context, p *project, jobs int) error {
 	}
 	step.done("checked gofmt", "")
 	return nil
+}
+
+// hasGitRepository reports whether dir has a .git that git can open: a directory, or a file whose gitdir exists. A copy of a linked worktree made without its repository, such as a build host's mirror, keeps a .git file that points nowhere and counts as having none.
+func hasGitRepository(dir string) (bool, error) {
+	dotGit := filepath.Join(dir, ".git")
+	info, err := os.Stat(dotGit)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil || info.IsDir() {
+		return err == nil, err
+	}
+	data, err := os.ReadFile(dotGit)
+	if err != nil {
+		return false, err
+	}
+	gitdir, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir:")
+	if !ok {
+		// Leave a .git file git does not recognize for git ls-files to report.
+		return true, nil
+	}
+	gitdir = strings.TrimSpace(gitdir)
+	if !filepath.IsAbs(gitdir) {
+		gitdir = filepath.Join(dir, gitdir)
+	}
+	if _, err := os.Stat(gitdir); errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	return true, nil
 }

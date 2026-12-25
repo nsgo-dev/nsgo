@@ -90,7 +90,7 @@ func TestCheckGoFormatSkipsNonGitAndDeduplicatesPaths(t *testing.T) {
 		t.Fatalf("non-git checkout: %v", err)
 	}
 	// Simulate a linked worktree (.git file) and unmerged index duplicates from git ls-files.
-	writeFiles(t, p.Dir, map[string]string{".git": "gitdir: /nonexistent\n"})
+	writeFiles(t, p.Dir, map[string]string{".git": "gitdir: " + t.TempDir() + "\n"})
 	ctx := withProcessRunner(t, func(_ context.Context, c processCommand) ([]byte, error) {
 		if c.name == "git" {
 			return []byte("main.go\x00main.go\x00missing.go\x00"), nil
@@ -106,5 +106,24 @@ func TestCheckGoFormatSkipsNonGitAndDeduplicatesPaths(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "missing.go") {
 		t.Fatalf("expected missing tracked file to be skipped, got %v", err)
+	}
+}
+
+func TestCheckSkipsGoFormatWhenGitdirIsMissing(t *testing.T) {
+	p := checkFixture(t)
+	writeFiles(t, p.Dir, map[string]string{
+		"go.mod":      "module " + nsgoModule + "\n\ngo 1.26\n",
+		"sub/main.go": "package fixture\n\nvar  Value=1\n",
+	})
+	sub, err := loadOrDir(filepath.Join(p.Dir, "sub"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A build host's mirror of a linked worktree copies its .git file but not the repository it names.
+	for _, gitdir := range []string{filepath.Join(t.TempDir(), "missing"), "../missing/.git/worktrees/fixture"} {
+		writeFiles(t, p.Dir, map[string]string{".git": "gitdir: " + gitdir + "\n"})
+		if err := check(t.Context(), sub, "", 1); err != nil {
+			t.Fatalf("gitdir %s: %v", gitdir, err)
+		}
 	}
 }
