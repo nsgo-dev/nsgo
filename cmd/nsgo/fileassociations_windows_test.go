@@ -588,14 +588,14 @@ func TestWindowsInstallerReinstallNative(t *testing.T) {
 	}
 
 	install()
-	// The user's own file keeps the folder, which the batch would otherwise remove once empty, perhaps as the installer opens it.
-	if err := os.WriteFile(filepath.Join(installed, "notes.txt"), nil, 0600); err != nil {
-		t.Fatal(err)
-	}
 	hold := uninstall()
 	install()
 	finish(hold)
-	expect("after reinstalling", p.Name+".exe", "Uninstall.exe", "notes.txt")
+	expect("after reinstalling", p.Name+".exe", "Uninstall.exe")
+	// The user's own file keeps the folder.
+	if err := os.WriteFile(filepath.Join(installed, "notes.txt"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 	finish(uninstall())
 	expect("after uninstalling", "notes.txt")
 }

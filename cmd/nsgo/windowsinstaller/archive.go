@@ -42,10 +42,7 @@ func Extract(destination string, m Manifest, archive *zip.Reader, progress func(
 	if len(expected) != 0 {
 		return fmt.Errorf("installer payload is missing %d files", len(expected))
 	}
-	if err := os.MkdirAll(destination, 0755); err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(destination)
+	root, err := openDestination(destination)
 	if err != nil {
 		return err
 	}
@@ -162,6 +159,25 @@ func Extract(destination string, m Manifest, archive *zip.Reader, progress func(
 		}
 	}
 	return nil
+}
+
+var openRoot = os.OpenRoot
+
+// openDestination creates the folder to install into and opens it. The batch an uninstaller leaves outlives the installation lock and tries once a second to remove the emptied folder, so the folder can go between the two steps, which then start again. Once open it stays: Windows removes no folder that is open without FILE_SHARE_DELETE, as os.OpenRoot opens it. A folder just being removed gives the busy errors, which missing permissions give too, so the attempts end after about a second.
+func openDestination(destination string) (*os.Root, error) {
+	for attempt := 1; ; attempt++ {
+		err := os.MkdirAll(destination, 0755)
+		if err == nil {
+			var root *os.Root
+			if root, err = openRoot(destination); err == nil {
+				return root, nil
+			}
+		}
+		if attempt == 20 || !os.IsNotExist(err) && !isBusy(err) {
+			return nil, err
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // removeAppData removes only the entries the registered installation opted into. Upgrades and stale uninstallers never call it.

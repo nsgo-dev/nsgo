@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -462,4 +463,61 @@ func TestUninstallerCleanupRetiresRunningImage(t *testing.T) {
 	if processes, err := installedProcesses(dir); err != nil || len(processes) != 0 {
 		t.Errorf("the renamed uninstaller counts as the app: %v, %v", processes, err)
 	}
+}
+
+// TestUninstallerCleanupBesideExtract removes the installation folder while an installation creates it, once each time as the cleanup batch does each second. The installation survives because Windows keeps a folder os.OpenRoot holds and Extract creates again one that went before it was open.
+func TestUninstallerCleanupBesideExtract(t *testing.T) {
+	held := t.TempDir()
+	root, err := os.OpenRoot(held)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rmdir := func() error {
+		exec.Command("cmd", "/D", "/C", "rmdir", held).Run()
+		_, err := os.Stat(held)
+		return err
+	}
+	err = rmdir()
+	root.Close()
+	if err != nil {
+		t.Fatalf("rmdir removed a folder os.OpenRoot holds: %v", err)
+	}
+	if err := rmdir(); !os.IsNotExist(err) {
+		t.Fatalf("rmdir kept a folder nothing holds: %v", err)
+	}
+
+	m := testManifest()
+	archive, _ := testArchive(t, append(slices.Clone(m.Files), "Uninstall.exe"))
+	base := t.TempDir()
+	removed, failed := 0, 0
+	const installations = 300
+	for i := range installations {
+		destination := filepath.Join(base, fmt.Sprint(i))
+		done, result := make(chan struct{}), make(chan bool)
+		go func() {
+			for {
+				if syscall.RemoveDirectory(wide(destination)) == nil {
+					result <- true
+					return
+				}
+				select {
+				case <-done:
+					result <- false
+					return
+				default:
+				}
+			}
+		}()
+		err := Extract(destination, m, archive, nil)
+		close(done)
+		if <-result {
+			removed++
+		}
+		if err != nil {
+			if failed++; failed <= 3 {
+				t.Errorf("installation %d: %v", i, err)
+			}
+		}
+	}
+	t.Logf("the folder went during %d of %d installations, %d of which failed", removed, installations, failed)
 }

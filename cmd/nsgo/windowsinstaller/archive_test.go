@@ -156,6 +156,43 @@ func TestExtractAndUninstallKeepUnrelatedFiles(t *testing.T) {
 		t.Fatalf("owned empty directory remains: %v", err)
 	}
 }
+
+// TestExtractCreatesAFolderRemovedBeforeItOpens removes the empty folder between its creation and its opening, as the batch of an uninstaller that just finished can.
+func TestExtractCreatesAFolderRemovedBeforeItOpens(t *testing.T) {
+	defer func() { openRoot = os.OpenRoot }()
+	m := testManifest()
+	names := append(slices.Clone(m.Files), "Uninstall.exe")
+	archive, _ := testArchive(t, names)
+
+	destination := filepath.Join(t.TempDir(), "installed")
+	opened := 0
+	openRoot = func(name string) (*os.Root, error) {
+		if opened++; opened <= 2 {
+			if err := os.Remove(name); err != nil {
+				t.Errorf("the folder was not created again: %v", err)
+			}
+		}
+		return os.OpenRoot(name)
+	}
+	if err := Extract(destination, m, archive, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if data, err := os.ReadFile(filepath.Join(destination, filepath.FromSlash(name))); err != nil || string(data) != "payload "+name {
+			t.Errorf("extracted %s: %q, %v", name, data, err)
+		}
+	}
+
+	// A folder that never stays ends the installation with the error.
+	openRoot = func(name string) (*os.Root, error) {
+		os.Remove(name)
+		return os.OpenRoot(name)
+	}
+	if err := Extract(filepath.Join(t.TempDir(), "installed"), m, archive, nil); !os.IsNotExist(err) {
+		t.Errorf("a folder removed every time gave %v", err)
+	}
+}
+
 func TestExtractValidatesAllEntriesBeforeWriting(t *testing.T) {
 	for _, bad := range []string{"../outside", "/outside", `dir\outside`, `C:/outside`, "App.exe"} {
 		t.Run(bad, func(t *testing.T) {
