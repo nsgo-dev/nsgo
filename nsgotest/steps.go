@@ -92,7 +92,11 @@ func (a *App) pressTarget(selector string) (v *View, at driver.Point, index int)
 	// does.
 	_, at = match.center()
 	if a.target != nil {
-		at = a.target.revealNamed(match, selector)
+		if v == match {
+			at = a.target.revealNamed(match, selector)
+		} else {
+			at = a.target.reveal(match)
+		}
 	}
 	if v == match && v.Kind == KindText && len(v.Spans) > 0 {
 		index, _ = a.charsAt(selector, v)

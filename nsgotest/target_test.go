@@ -2075,3 +2075,20 @@ func TestTargetSettleIgnoresOngoingProgressOnlyCommits(t *testing.T) {
 		t.Fatalf("delayed commit: settle took %v, want ~150ms (50ms delay + quietFor)", took)
 	}
 }
+
+// A styled text inside the view that takes the press, such as a line of an editor, is pressed at its middle.
+func TestTargetPressesTheMiddleOfATextInAPressable(t *testing.T) {
+	a := Start(t, func(*core.Scope) core.Node {
+		return core.View{TestID: "line", OnPress: func(core.PressEvent) {}, Children: []core.Node{
+			core.Text{Style: core.Style{Width: core.Pt(300)}, Spans: []core.Span{{Content: "Some "}, {Content: "bold", Style: core.Style{FontWeight: 700}}, {Content: " text"}}},
+		}}
+	}, Size(400, 200))
+	surf := &recordingSurface{}
+	a.target = &target{a: a, surface: surf}
+	defer func() { a.target = nil }()
+
+	a.Press("text:Some bold text")
+	if _, middle := a.Find("text:Some bold text").center(); len(surf.presses) != 1 || surf.presses[0] != middle {
+		t.Errorf("presses at %v, want one at the middle %v", surf.presses, middle)
+	}
+}
