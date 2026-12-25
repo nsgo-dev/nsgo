@@ -65,3 +65,21 @@ func TestBreadcrumbsFit(t *testing.T) {
 		}
 	})
 }
+
+// TestBreadcrumbsFitAtFontScale collapses items by the width they take at the user's text size.
+func TestBreadcrumbsFitAtFontScale(t *testing.T) {
+	path := []string{"Home", "Documents", "Projects", "NSGo", "Notes"}
+	env := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, FontScale: 1}
+	app, _ := start(t, env, func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{Width: core.Pt(400)}, Children: []core.Node{Breadcrumbs{Items: path, TestID: "path"}}}
+	})
+	if app.Exists("role:button More") {
+		t.Fatal("the path collapses with room for it")
+	}
+	env.FontScale = 2
+	app.SetEnvironment(env)
+	app.Settle()
+	if !app.Exists("role:button More") {
+		t.Fatal("the path stays whole at twice the text size, without room for it")
+	}
+}

@@ -134,7 +134,7 @@ func (e *ed) measureInlay(line int, d *Decoration) (inlayKey, float32) {
 	tk.class = ""
 	w, ok := e.inlayText[tk]
 	if !ok {
-		w = e.cx.MeasureText(d.Inlay, font).Width
+		w = e.cx.MeasureText(d.Inlay, scaledFont(font, e.metrics.scale)).Width
 		if e.inlayText == nil || len(e.inlayText) >= 4096 {
 			e.inlayText = map[inlayKey]float32{}
 		}

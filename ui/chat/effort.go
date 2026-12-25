@@ -148,8 +148,9 @@ func (p EffortPicker) panel(cx *core.Scope, motion *chatEffortMotion, selected f
 	// move the others.
 	slots := make([]core.Points, n)
 	total := core.Points(0)
+	nameFont := core.Font{Size: 11.5 * core.Points(cx.Env().FontScale()), Weight: ui.Semibold}
 	for i, o := range p.Levels {
-		slots[i] = core.Points(math.Ceil(float64(cx.MeasureText(o.Label, core.Font{Size: 11.5, Weight: ui.Semibold}).Width))) + 1
+		slots[i] = core.Points(math.Ceil(float64(cx.MeasureText(o.Label, nameFont).Width))) + 1
 		total += slots[i]
 	}
 	width := p.Width

@@ -291,7 +291,7 @@ func (e *ed) gutter() core.Node {
 					},
 					StyleFunc: func() core.Style {
 						e.textRev.Get()
-						st := merge(core.Style{FlexGrow: 1, TextAlign: core.TextAlignEnd, LineHeight: core.Points(rowH())}, s().LineNumber)
+						st := merge(core.Style{FlexGrow: 1, TextAlign: core.TextAlignEnd, LineHeight: e.styleHeight(rowH())}, s().LineNumber)
 						if active.Get() {
 							st = merge(st, s().ActiveLineNumber)
 						}
@@ -311,9 +311,11 @@ func (e *ed) gutter() core.Node {
 					return l >= 0 && slices.ContainsFunc(e.st.folded, func(f foldRange) bool { return f.start == l })
 				})
 				children = append(children, core.View{
-					Class:     c.FoldMarker,
-					Style:     core.Style{Width: core.Pt(core.Points(e.lh)), AlignItems: core.AlignCenter},
-					StyleFunc: func() core.Style { return s().FoldMarker },
+					Class: c.FoldMarker,
+					StyleFunc: func() core.Style {
+						e.textRev.Get()
+						return merge(core.Style{Width: core.Pt(core.Points(e.lh)), AlignItems: core.AlignCenter}, s().FoldMarker)
+					},
 					OnPress: func(core.PressEvent) {
 						if l := line.GetUntracked(); l >= 0 {
 							e.fold(l, !folded.GetUntracked())
@@ -335,7 +337,7 @@ func (e *ed) gutter() core.Node {
 						return ""
 					}, StyleFunc: func() core.Style {
 						e.textRev.Get()
-						return core.Style{LineHeight: core.Points(rowH())}
+						return core.Style{LineHeight: e.styleHeight(rowH())}
 					}}},
 				})
 			}
@@ -508,7 +510,7 @@ func (e *ed) textArea() core.Node {
 					StyleFunc: func() core.Style {
 						e.textRev.Get()
 						e.marksRev.Get()
-						base := core.Style{Position: core.Absolute, Left: core.Pt(pad), Top: core.Pt(0), LineHeight: core.Points(e.lh),
+						base := core.Style{Position: core.Absolute, Left: core.Pt(pad), Top: core.Pt(0), LineHeight: e.styleHeight(e.lh),
 							WhiteSpace: core.WhiteSpaceNoWrap}
 						if e.uniform && len(e.lineMetrics) == 0 {
 							return base
@@ -517,7 +519,7 @@ func (e *ed) textArea() core.Node {
 						if r < 0 || r >= e.st.disp.count() {
 							return base
 						}
-						base.LineHeight = core.Points(e.rowHeight(r))
+						base.LineHeight = e.styleHeight(e.rowHeight(r))
 						d := e.st.disp.row(r, e.st.r())
 						if d.block == nil {
 							return merge(base, e.lineTextStyle(d.line))
@@ -540,7 +542,7 @@ func (e *ed) textArea() core.Node {
 		},
 			Then: func(cx *core.Scope) core.Node {
 				return core.Text{Content: e.p.Placeholder, MaxLines: 1, Class: c.Placeholder, Style: core.Style{Position: core.Absolute, Left: core.Pt(pad),
-					Top: core.Pt(0), LineHeight: core.Points(e.lh)}, StyleFunc: func() core.Style { return s().Placeholder }}
+					Top: core.Pt(0), LineHeight: e.styleHeight(e.lh)}, StyleFunc: func() core.Style { return s().Placeholder }}
 			}},
 		e.handles(),
 	}
@@ -1856,9 +1858,11 @@ func (e *ed) completionList() core.Node {
 			},
 			Placement: core.PlaceBottom, Align: core.AlignStart, Offset: 2, Margin: 4,
 			Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 4}, Children: []core.Node{
-				core.Scroll{Class: c.CompletionMenu, Style: core.Style{MaxHeight: core.Pt(core.Points(10 * e.lh)), MinWidth: core.Pt(160), MaxWidth: core.Pt(480)},
-					StyleFunc: func() core.Style { return s().CompletionMenu },
-					Children:  []core.Node{core.Each(list.Get, func(i int) int { return i }, row)}},
+				core.Scroll{Class: c.CompletionMenu, StyleFunc: func() core.Style {
+					e.compRev.Get()
+					return merge(core.Style{MaxHeight: core.Pt(core.Points(10 * e.lh)), MinWidth: core.Pt(160), MaxWidth: core.Pt(480)}, s().CompletionMenu)
+				},
+					Children: []core.Node{core.Each(list.Get, func(i int) int { return i }, row)}},
 				core.Show{When: func() bool { return doc() != "" }, Then: func(cx *core.Scope) core.Node {
 					return core.View{Class: c.CompletionDocumentation, Style: core.Style{MaxWidth: core.Pt(320)},
 						StyleFunc: func() core.Style { return s().CompletionDocumentation },

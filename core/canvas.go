@@ -476,7 +476,8 @@ func (cx *Scope) NewDrawing() *Drawing {
 // line in font, laid out by the platform's text engine as a canvas measures
 // it (Drawing.TextMetrics): a column fitted to its widest text, a
 // monospaced font's character width. In a reactive function it follows changes
-// to the available fonts.
+// to the available fonts. It measures font at its own size: to fit a Text, which
+// follows the user's text size, multiply font.Size by Env.FontScale.
 func (cx *Scope) MeasureText(text string, font Font) TextMetrics {
 	if t := cx.tree(); t != nil {
 		if t.fontsRead == nil {

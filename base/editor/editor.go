@@ -153,14 +153,16 @@ type ed struct {
 	sinkRef, vs, hs, box *core.Ref
 	win                  *window.Rows
 	font                 core.Font
-	charW, wideW, lh     float32
-	preservesSpaces      bool
-	widest               int
-	widestPx             float32
-	widestLine           int
-	widestPxLine         int
-	measuredAll          bool
-	fullMeasureCount     int
+	// charW, wideW and lh are laid out: the font's widths and the line height at metrics.scale, the user's text size. font and what styles say stay as the app wrote them, which core scales as it lays texts out.
+	charW, wideW, lh float32
+	metrics          fontMetrics
+	preservesSpaces  bool
+	widest           int
+	widestPx         float32
+	widestLine       int
+	widestPxLine     int
+	measuredAll      bool
+	fullMeasureCount int
 	// The last text OnChange/Value synced, to know its echo when Value != nil,
 	// plus hashes of earlier reports still awaiting an echo during a burst.
 	reported        string
@@ -284,14 +286,7 @@ func newEd(cx *core.Scope, p Editor) *ed {
 	if e.font.Size == 0 {
 		e.font.Size = 13
 	}
-	e.lh = float32(p.LineHeight)
-	if e.lh == 0 {
-		e.lh = 20
-	}
-	e.charW = max(cx.MeasureText("0000000000", e.font).Width/10, 1)
-	e.wideW = max(cx.MeasureText("中中中中中中中中中中", e.font).Width/10, 1)
-	e.preservesSpaces = cx.MeasureText("a   a", e.font).Width > cx.MeasureText("a a", e.font).Width+e.charW*0.5
-	e.st.wideCols = e.wideW / e.charW
+	e.applyMetrics(e.readMetrics())
 	e.st.lineInlays = e.inlaysIn
 	e.setLanguage(initialLang, false)
 	if p.Ref != nil {
@@ -357,8 +352,49 @@ func (e *ed) readOnly() bool {
 	return e.p.ReadOnly
 }
 
+// fontMetrics is what the editor lays its lines out with: the user's text size and the font's widths at it.
+type fontMetrics struct {
+	scale, charW, wideW float32
+	preservesSpaces     bool
+}
+
+// readMetrics measures the editor's font at the user's text size (tracked).
+func (e *ed) readMetrics() fontMetrics {
+	m := fontMetrics{scale: e.cx.Env().FontScale()}
+	width := func(text string) float32 { return e.cx.MeasureText(text, scaledFont(e.font, m.scale)).Width }
+	m.charW = max(width("0000000000")/10, 1)
+	m.wideW = max(width("中中中中中中中中中中")/10, 1)
+	m.preservesSpaces = width("a   a") > width("a a")+m.charW*0.5
+	return m
+}
+
+func (e *ed) applyMetrics(m fontMetrics) {
+	e.metrics = m
+	e.charW, e.wideW, e.preservesSpaces = m.charW, m.wideW, m.preservesSpaces
+	e.lh = float32(cmp.Or(e.p.LineHeight, 20)) * m.scale
+	e.st.wideCols = e.wideW / e.charW
+}
+
+// scaledFont is font as core lays a text in it out at scale.
+func scaledFont(font core.Font, scale float32) core.Font {
+	font.Size *= core.Points(scale)
+	return font
+}
+
+// styleHeight is the line height a style gives a text for core to lay it out h tall.
+func (e *ed) styleHeight(h float32) core.Points { return core.Points(h / e.metrics.scale) }
+
 // follow keeps the editor following its props.
 func (e *ed) follow() {
+	// The lines follow the user's text size and the fonts available.
+	e.cx.Effect(func() {
+		m := e.readMetrics()
+		e.cx.Untrack(func() {
+			if m != e.metrics {
+				e.metricsChanged(m)
+			}
+		})
+	})
 	if e.p.ReadOnlyFunc != nil {
 		e.cx.Effect(func() {
 			ro := e.p.ReadOnlyFunc()
@@ -520,6 +556,22 @@ func (e *ed) wrapToWidth() bool {
 	e.st.relayout()
 	e.rebuildGeometry()
 	return true
+}
+
+// metricsChanged lays the lines out with m.
+func (e *ed) metricsChanged(m fontMetrics) {
+	e.applyMetrics(m)
+	e.fontWidths, e.inlayText, e.inlayFixes = nil, nil, nil
+	e.syncLayout(true)
+	e.wrapToWidth()
+	e.widestPx = 0
+	e.measure()
+	e.measureInlays()
+	e.cx.Batch(func() {
+		for _, rev := range []*core.Signal[int]{e.textRev, e.selRev, e.marksRev, e.matchRev, e.compRev} {
+			rev.Update(inc)
+		}
+	})
 }
 
 func inc(n int) int { return n + 1 }

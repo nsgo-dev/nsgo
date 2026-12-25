@@ -10,6 +10,7 @@
 package diff
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -199,9 +200,7 @@ type DiffView struct {
 	// Selectable lets the user select and copy each column's text, its
 	// numbers and separators left out.
 	Selectable bool
-	// FontFamily (the monospaced font when empty), FontSize (13) and
-	// LineHeight (20). SeparatorHeight is the height of separators and
-	// file headers, LineHeight when 0.
+	// FontFamily (the monospaced font when empty), FontSize (13) and LineHeight (20). SeparatorHeight is the height of separators and file headers, LineHeight when 0. The three sizes follow the user's text size as a core.Text's do.
 	FontFamily                            string
 	FontSize, LineHeight, SeparatorHeight core.Points
 	// RenderFileHeader draws a patch's file headers, a header above a
@@ -356,9 +355,8 @@ type dv struct {
 	vs           *core.Ref
 	window       *core.Memo[[2]int]
 	font         core.Font
-	charW, lh    float32
-	// sepH is the height of separators and file headers.
-	sepH float32
+	// scale is the user's text size, at which charW, lh and sepH, the height of separators and file headers, are laid out. font stays as the app wrote it, which core scales as it lays texts out.
+	scale, charW, lh, sepH float32
 	// widest is the widest line's columns; wide is the columns of each
 	// character past ASCII measured so far.
 	widest float32
@@ -438,15 +436,7 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 	if v.font.Size == 0 {
 		v.font.Size = 13
 	}
-	v.lh = float32(p.LineHeight)
-	if v.lh == 0 {
-		v.lh = 20
-	}
-	v.sepH = float32(p.SeparatorHeight)
-	if v.sepH == 0 {
-		v.sepH = v.lh
-	}
-	v.charW = max(cx.MeasureText("0000000000", v.font).Width/10, 1)
+	v.setMetrics(v.readMetrics())
 	v.ctx = cx.Context()
 	cx.Cleanup(v.cancelHighlight)
 	if p.Ref != nil {
@@ -465,6 +455,7 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 	v.unified = initialUnified
 	v.unifiedSig = core.NewSignal(cx, initialUnified)
 	v.window = core.NewMemo(cx, v.measureWindow)
+	v.followMetrics()
 	v.followWidth()
 	if p.Annotations != nil {
 		cx.Effect(func() {
@@ -567,7 +558,7 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 						if u {
 							sw = vw
 						}
-						v.wrapCols = max(int((sw-v.gutterWidth()-16)/v.charW), 8)
+						v.wrapCols = v.colsIn(sw)
 					}
 				}
 				cx.Batch(func() {
@@ -803,7 +794,7 @@ func (v *dv) runeColumns(r rune) float32 {
 		return c
 	}
 	var c float32
-	v.cx.Untrack(func() { c = v.cx.MeasureText(string(r), v.font).Width / v.charW })
+	v.cx.Untrack(func() { c = v.measureText(string(r)).Width / v.charW })
 	if v.wide == nil {
 		v.wide = map[rune]float32{}
 	}
@@ -1620,6 +1611,56 @@ func (v *dv) textWidth() float32 {
 	return max(v.widest*v.charW+16, room)
 }
 
+// colsIn is the columns lines wrap at in a side w wide.
+func (v *dv) colsIn(w float32) int { return max(int((w-v.gutterWidth()-16)/v.charW), 8) }
+
+// readMetrics is the user's text size and the font's character width at it (tracked).
+func (v *dv) readMetrics() (scale, charW float32) {
+	scale = v.cx.Env().FontScale()
+	font := v.font
+	font.Size *= core.Points(scale)
+	return scale, max(v.cx.MeasureText("0000000000", font).Width/10, 1)
+}
+
+func (v *dv) setMetrics(scale, charW float32) {
+	v.scale, v.charW, v.wide = scale, charW, nil
+	v.lh = float32(cmp.Or(v.p.LineHeight, 20)) * scale
+	v.sepH = v.lh
+	if v.p.SeparatorHeight != 0 {
+		v.sepH = float32(v.p.SeparatorHeight) * scale
+	}
+}
+
+// measureText measures text in the view's font as core lays it out, at the user's text size.
+func (v *dv) measureText(text string) core.TextMetrics {
+	font := v.font
+	font.Size *= core.Points(v.scale)
+	return v.cx.MeasureText(text, font)
+}
+
+// styleHeight is the line height a style gives a text for core to lay it out h tall.
+func (v *dv) styleHeight(h float32) core.Points { return core.Points(h / v.scale) }
+
+// followMetrics lays the rows out again as the user's text size or the fonts available change.
+func (v *dv) followMetrics() {
+	v.cx.Effect(func() {
+		scale, charW := v.readMetrics()
+		v.cx.Untrack(func() {
+			if scale == v.scale && charW == v.charW {
+				return
+			}
+			v.setMetrics(scale, charW)
+			if v.p.SoftWrap && v.viewWidth() > 0 {
+				v.wrapCols = v.colsIn(v.sideWidth())
+			}
+			v.cx.Batch(func() {
+				v.rev.Update(func(n int) int { return n + 1 })
+				v.relayout()
+			})
+		})
+	})
+}
+
 // followWidth wraps the lines at the text's width with SoftWrap.
 func (v *dv) followWidth() {
 	if !v.p.SoftWrap {
@@ -1629,10 +1670,9 @@ func (v *dv) followWidth() {
 		if v.viewWidth() <= 0 {
 			return
 		}
-		w := v.sideWidth() - v.gutterWidth() - 16
+		w := v.sideWidth()
 		v.cx.Untrack(func() {
-			cols := max(int(w/v.charW), 8)
-			if cols != v.wrapCols {
+			if cols := v.colsIn(w); cols != v.wrapCols {
 				v.wrapCols = cols
 				v.relayout()
 			}
@@ -1857,7 +1897,7 @@ func (v *dv) gutterPiece(i int, r row, side int) core.Node {
 		numClass, tint, class = joinClasses(numClass, c.LineNumberDeleted), c.IndicatorDeleted, joinClasses(class, c.LineDeleted)
 	}
 	numPlace := core.Style{Width: core.Pt(core.Points(v.numberWidth())), TextAlign: core.TextAlignEnd,
-		Padding: core.Edges{Right: core.Points(4 + v.charW/2)}, LineHeight: core.Points(v.lh)}
+		Padding: core.Edges{Right: core.Points(4 + v.charW/2)}, LineHeight: v.styleHeight(v.lh)}
 	numStyle := func() core.Style {
 		st := s().LineNumber
 		if added {
@@ -1906,7 +1946,7 @@ func (v *dv) gutterPiece(i int, r row, side int) core.Node {
 			return core.Style{}
 		}
 		children = append(children, core.Text{Content: mark, Class: tint, Style: core.Style{Width: core.Pt(core.Points(v.indicatorWidth())),
-			LineHeight: core.Points(v.lh)}, StyleFunc: st})
+			LineHeight: v.styleHeight(v.lh)}, StyleFunc: st})
 	}
 	desktop := core.Untracked(v.cx, v.cx.Env().Desktop)
 	sd, line := r.pieceSide(side)
@@ -2004,7 +2044,7 @@ func (v *dv) textPiece(i int, r row, side int) core.Node {
 				ContinuesText: k > 0,
 				Style: core.Style{
 					WhiteSpace: core.WhiteSpaceNoWrap,
-					LineHeight: core.Points(v.lh),
+					LineHeight: v.styleHeight(v.lh),
 					Height:     core.Pt(core.Points(v.lh)),
 				},
 				SpansFunc: func() []core.Span { return v.spans(r, isOld, line, a, b) },
@@ -2092,7 +2132,7 @@ func (v *dv) widthOf(s string) float32 {
 		return float32(columns(s)) * v.charW
 	}
 	// The 0 keeps the white space that ends s.
-	return v.cx.MeasureText(strings.ReplaceAll(s, "\t", "    ")+"0", v.font).Width - v.charW
+	return v.measureText(strings.ReplaceAll(s, "\t", "    ")+"0").Width - v.charW
 }
 
 // selectedClass is LineSelected's class while row r is selected in

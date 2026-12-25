@@ -28,9 +28,7 @@ type blockPosKey struct {
 	inserted, after    bool
 }
 
-// lineMetric is a line's resolved vertical and horizontal metrics when a
-// Decoration's LineStyle sets FontSize, LineHeight, FontFamily, FontWeight,
-// FontStyle or Color.
+// lineMetric is a line's resolved vertical and horizontal metrics when a Decoration's LineStyle sets FontSize, LineHeight, FontFamily, FontWeight, FontStyle or Color. height, charW and wideW are laid out at the user's text size; font and textStyle are before it.
 type lineMetric struct {
 	height    float32
 	charW     float32
@@ -573,11 +571,11 @@ func (e *ed) collectLineMetrics() map[int]lineMetric {
 		h := e.lh
 		switch {
 		case st.LineHeight > 0:
-			h = float32(st.LineHeight)
+			h = float32(st.LineHeight) * e.metrics.scale
 		case st.FontSize > 0:
-			h = max(e.lh*float32(st.FontSize)/float32(e.font.Size), float32(st.FontSize))
+			h = max(e.lh*float32(st.FontSize)/float32(e.font.Size), float32(st.FontSize)*e.metrics.scale)
 		}
-		st.LineHeight = core.Points(h)
+		st.LineHeight = e.styleHeight(h)
 		out[l] = lineMetric{height: h, charW: cw, wideW: ww, font: font, textStyle: st}
 	}
 	return out
@@ -590,8 +588,9 @@ func (e *ed) measureFontWidths(font core.Font) (float32, float32) {
 			return entry.width, entry.wideW
 		}
 	}
-	cw := max(e.cx.MeasureText("0000000000", font).Width/10, 1)
-	ww := max(e.cx.MeasureText("中中中中中中中中中中", font).Width/10, 1)
+	laidOut := scaledFont(font, e.metrics.scale)
+	cw := max(e.cx.MeasureText("0000000000", laidOut).Width/10, 1)
+	ww := max(e.cx.MeasureText("中中中中中中中中中中", laidOut).Width/10, 1)
 	e.fontWidths = append(e.fontWidths, fontWidthEntry{font: font, width: cw, wideW: ww})
 	return cw, ww
 }
@@ -616,7 +615,7 @@ func (e *ed) lineWideW(line int) float32 {
 	return e.wideW
 }
 
-// lineFontSize returns the font size in points for line.
+// lineFontSize returns the font size in points for line, before the user's text size.
 func (e *ed) lineFontSize(line int) core.Points {
 	if e.lineMetrics != nil {
 		if lm, ok := e.lineMetrics[line]; ok {

@@ -192,7 +192,7 @@ func (e *ed) glyphs() core.Node {
 			StyleFunc: func() core.Style {
 				x := g()
 				return merge(core.Style{Position: core.Absolute, Left: core.Pt(core.Points(x.x)), Top: core.Pt(core.Points(x.y)),
-					FontSize: x.fs, LineHeight: core.Points(x.h), WhiteSpace: core.WhiteSpaceNoWrap}, e.styles().Whitespace)
+					FontSize: x.fs, LineHeight: e.styleHeight(x.h), WhiteSpace: core.WhiteSpaceNoWrap}, e.styles().Whitespace)
 			},
 		}
 	})
@@ -228,7 +228,7 @@ func (e *ed) inlineView() core.Node {
 				}
 				lines = append(lines, core.Text{Content: strings.ReplaceAll(l, "\t", tab), MaxLines: 1, Class: e.p.Classes.InlineCompletion,
 					Style: core.Style{Position: core.Absolute, Left: core.Pt(core.Points(x)), Top: core.Pt(core.Points(y)),
-						FontSize: fs, LineHeight: core.Points(lh), WhiteSpace: core.WhiteSpaceNoWrap},
+						FontSize: fs, LineHeight: e.styleHeight(lh), WhiteSpace: core.WhiteSpaceNoWrap},
 					StyleFunc: func() core.Style { return e.styles().InlineCompletion }})
 			}
 			return core.Group(lines)

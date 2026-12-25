@@ -1092,6 +1092,22 @@ func TestEffortStaysOpen(t *testing.T) {
 	}
 }
 
+// TestEffortNamesFitAtFontScale gives each level's name the room it takes at the user's text size.
+func TestEffortNamesFitAtFontScale(t *testing.T) {
+	e := desktopEnv
+	e.FontScale = 2
+	var needed float32
+	app := start(t, e, func(cx *core.Scope) core.Node {
+		needed = cx.MeasureText("Extended", core.Font{Size: 23, Weight: ui.Semibold}).Width
+		return EffortPicker{Label: "Effort", Selected: func() string { return "low" }, TestID: "effort", Levels: []Option{{ID: "low", Label: "Low"}, {ID: "long", Label: "Extended"}, {ID: "max", Label: "Top"}}}
+	})
+	app.Press("id:effort")
+	app.Settle()
+	if got := app.Find("text:Extended").Frame.Size.Width; float32(got) < needed {
+		t.Fatalf("a name that takes %v has %v of room", needed, got)
+	}
+}
+
 // TestEffortKeys moves the level with the keys, the bar's thumb taking the
 // focus as the panel opens, and assistive technology hears the level's name.
 func TestEffortKeys(t *testing.T) {

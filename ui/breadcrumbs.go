@@ -120,5 +120,6 @@ func (b Breadcrumbs) itemWidth(cx *core.Scope, i int) core.Points {
 	if i == len(b.Items)-1 {
 		font = core.Font{Size: TypeLabel.FontSize, Weight: TypeLabel.FontWeight}
 	}
+	font.Size *= core.Points(cx.Env().FontScale())
 	return core.Points(math.Ceil(float64(cx.MeasureText(b.Items[i], font).Width))) + 2*breadcrumbInset
 }

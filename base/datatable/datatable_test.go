@@ -1452,3 +1452,20 @@ func TestDataTableHeaderDragCancelsEnclosingPress(t *testing.T) {
 		t.Fatalf("header drag leaked presses: outerPresses=%d sorts=%d, want 0/0", outerPresses, sorts)
 	}
 }
+
+// TestFitColumnAtFontScale gives a fitted column and the row numbers the width their text takes at the user's text size.
+func TestFitColumnAtFontScale(t *testing.T) {
+	const text = "a cell with quite some text in it"
+	for _, scale := range []float32{0.8, 1, 2} {
+		ref := &datatable.Ref{}
+		var measured float32
+		nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			measured = cx.MeasureText(text, core.Font{Size: 14 * core.Points(scale)}).Width
+			return datatable.DataTable{Ref: ref, Columns: func() []datatable.Column { return tableColumns(3) }, RowCount: func() int { return 10 },
+				Text: func(row, col int) string { return text }, Style: core.Style{Width: core.Pt(900), Height: core.Pt(400)}}
+		}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, FontScale: scale}))
+		if got, ok := ref.FitColumn("c2"); !ok || float32(got) < measured || float32(got) > measured+20 {
+			t.Errorf("at %v the column is %v wide, want room for %v", scale, got, measured)
+		}
+	}
+}

@@ -942,13 +942,20 @@ func (t *dataTable) font() core.Font {
 	return core.Font{Family: t.p.FontFamily, Size: size}
 }
 
+// laidOutFont is font at the user's text size (tracked), which the cells' texts are laid out in.
+func (t *dataTable) laidOutFont() core.Font {
+	font := t.font()
+	font.Size *= core.Points(t.cx.Env().FontScale())
+	return font
+}
+
 // leadWidth is the row numbers' width (tracked): enough for the largest.
 func (t *dataTable) leadWidth() float32 {
 	if !t.rowHeaderShown() {
 		return 0
 	}
 	digits := len(strconv.Itoa(max(t.rowCount(), 1)))
-	font := t.font()
+	font := t.laidOutFont()
 	if t.st.digit == 0 || !t.st.digitFont.Equal(font) {
 		t.st.digitFont, t.st.digit = font, t.cx.MeasureText("0000000000", font).Width/10
 	}
@@ -1861,7 +1868,7 @@ func (t *dataTable) fit(def int) float32 {
 	if def < 0 || def >= len(t.st.defs) {
 		return 0
 	}
-	font := t.font()
+	font := t.laidOutFont()
 	rows := core.Untracked(t.cx, t.rowCount)
 	var vs, ve int
 	t.cx.Untrack(func() { vs, ve = t.visibleRows() })
