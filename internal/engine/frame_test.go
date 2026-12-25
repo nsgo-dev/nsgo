@@ -2,6 +2,8 @@ package engine
 
 import (
 	"slices"
+	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -122,6 +124,52 @@ func TestFrameDriverFollowsVisibleWindows(t *testing.T) {
 	expectRequest(0)
 	respond(e, true)
 	expectRequest(0)
+}
+
+// askedAtMount keeps, for each batch, whether the app's next frame was already asked for as the batch arrived.
+type askedAtMount struct {
+	recorder
+	wanted atomic.Bool
+	asked  []bool
+}
+
+func (p *askedAtMount) RequestFrame() { p.wanted.Store(true) }
+
+func (p *askedAtMount) Mount(b *driver.MountBatch) {
+	p.mu.Lock()
+	p.asked = append(p.asked, p.wanted.Load())
+	p.mu.Unlock()
+	p.recorder.Mount(b)
+}
+
+// A main thread that applies a batch the moment it arrives must find the frame of an app asking every frame already asked for, or the scroll the batch makes it report wakes the engine for a second pass that frame.
+func TestTheNextFrameIsAskedForBeforeItsBatchIsMounted(t *testing.T) {
+	p := &askedAtMount{mounted: make(chan struct{}, 1)}
+	e := Start(p, func(cx *core.Scope) core.Node {
+		n := core.NewSignal(cx, 0)
+		var frame func(time.Time)
+		frame = func(time.Time) {
+			n.Set(n.Get() + 1)
+			cx.RequestAnimationFrame(frame)
+		}
+		cx.RequestAnimationFrame(frame)
+		return core.Text{ContentFunc: func() string { return strconv.Itoa(n.Get()) }}
+	}, Options{Size: driver.Size{Width: 100, Height: 100}})
+	defer e.Close()
+	e.Sync()
+	const frames = 10
+	for i := range frames {
+		if !p.wanted.Swap(false) {
+			t.Fatalf("frame %d was not asked for", i)
+		}
+		e.Frame()
+		e.Sync()
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.asked) != frames+1 || slices.Contains(p.asked, false) {
+		t.Errorf("batches mounted with the next frame asked for: %v, want %d, all true", p.asked, frames+1)
+	}
 }
 
 func TestUnreportedFrameWindowCanForwardFrame(t *testing.T) {

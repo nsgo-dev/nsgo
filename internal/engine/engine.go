@@ -999,6 +999,12 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		if opts.CheckCommits {
 			validateMountBatch(b)
 		}
+		// Ask for the app's next frame before handing the batch over: the main thread can apply it at once, and a scroll it then reports rides with a frame already asked for rather than waking the engine for a pass of its own.
+		requestFrames()
+		if surfaces[s.id] != s {
+			// Asking failed and isolated the surface, whose platform is already told to end.
+			return nil
+		}
 		before := s.remount
 		s.remount = nil
 		for _, reset := range before {
