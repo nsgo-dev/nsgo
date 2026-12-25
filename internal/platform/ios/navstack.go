@@ -63,6 +63,10 @@ type navStack struct {
 	// Apple TV's bar reaches up into the safe area instead.
 	drop   driver.Points
 	closed bool
+	// arriving is the screen a slide leaves on top, nil at rest, and behind
+	// the color the holder shows around the sliding screens.
+	arriving *view
+	behind   driver.Color
 }
 
 // navRequest is a transition the engine waits for (EventAnimation).
@@ -573,6 +577,8 @@ func (st *navStack) sync() {
 	if fades {
 		st.fade()
 	}
+	st.arriving = now
+	st.fill()
 	switch {
 	case plain && len(list) == n+1:
 		st.nav.Send(sel("pushViewController:animated:"), list[n], true)
@@ -625,9 +631,70 @@ func (st *navStack) animation(was, now *view) driver.ScreenAnimation {
 	return now.bar.config.Animation
 }
 
+// fill gives the holder the background of the screen a slide leaves on
+// top, as UIKit rounds the corners of the screens while they slide and what
+// lies behind the stack, such as the window's white, would show around
+// them. At rest, and over a background of the app's own, it stays clear.
+func (st *navStack) fill() {
+	var color driver.Color
+	if v := st.arriving; st.moving && v != nil && v.bar != nil && v.bar.stack == st && !st.view.onAppBackground() {
+		color = v.screenBackground()
+	}
+	if color == st.behind {
+		return
+	}
+	st.behind = color
+	bg := objc.ID(0)
+	if color != 0 {
+		bg = uiColor(color)
+	}
+	st.holder.Send(sel("setBackgroundColor:"), bg)
+}
+
+// screenBackground is the opaque color screen v shows, its own or that of a
+// child that covers it, or 0. The core may still hide the screen a swipe
+// uncovers.
+func (v *view) screenBackground() driver.Color {
+	st := v.viewStyle()
+	at := driver.Bounds{Size: v.frame.Size}
+	if color := opaqueRootBackdrop(st.Background, st.Opacity, false, at, at); color != 0 {
+		return color
+	}
+	for _, sub := range apple.Subviews(v.children()) {
+		if child := views[sub]; child != nil && child.native == sub {
+			st := child.viewStyle()
+			if color := opaqueRootBackdrop(st.Background, st.Opacity, st.Hidden, child.frame, at); color != 0 {
+				return color
+			}
+		}
+	}
+	return 0
+}
+
+// onAppBackground reports whether v or a view around it draws a background
+// the app set, up to a container UIKit fills with a color of its own, such
+// as a split's column.
+func (v *view) onAppBackground() bool {
+	for n := v.native; n != 0; n = n.Send(selSuperview) {
+		if up := views[n]; up != nil && up.native == n {
+			if paintsBackground(up.viewStyle()) {
+				return true
+			}
+		} else if bg := n.Send(sel("backgroundColor")); bg != 0 {
+			var r, g, b, a float64
+			if objc.Send[bool](bg, sel("getRed:green:blue:alpha:"), &r, &g, &b, &a) && a > 0 {
+				return false
+			}
+		}
+	}
+	return false
+}
+
 // rest puts the shown screen in its controller, the others away, and lets
 // go of those that slid off.
 func (st *navStack) rest() {
+	st.arriving = nil
+	st.fill()
 	for _, v := range st.screens {
 		if v != st.shown {
 			st.park(v)
@@ -685,6 +752,18 @@ func (st *navStack) willShow(controller objc.ID, animated bool) {
 	if objc.Send[bool](co, sel("isInteractive")) {
 		st.gen++
 		st.moving, st.swiping = true, true
+		st.arriving = v
+		st.fill()
+		// Let go early, the screen that showed comes back.
+		gen := st.gen
+		released := objcblock.New(func(_ objc.Block, context objc.ID) {
+			if gen == st.gen && st.swiping && objc.Send[bool](context, sel("isCancelled")) {
+				st.arriving = st.shown
+				st.fill()
+			}
+		})
+		co.Send(sel("notifyWhenInteractionChangesUsingBlock:"), released)
+		released.Release()
 		// The core lays the screen below out for the swipe to uncover.
 		st.s.engine.Dispatch(driver.Event{Kind: driver.EventBackStarted})
 	}
@@ -878,6 +957,12 @@ func (s *surface) syncStacks(requests map[*view]uint32) {
 	}
 	clear(s.changed)
 	s.changed = s.changed[:0]
+	for _, st := range s.navs {
+		if st.moving {
+			// The batch may have changed the screen's color.
+			st.fill()
+		}
+	}
 	clear(s.covering)
 	s.covering, s.leaving = s.covering[:0], nil
 	for v, id := range requests {

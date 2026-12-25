@@ -31,6 +31,8 @@ type NavState struct {
 	// Drop is what UIKit leaves above the bar, and IndicatorGap how far
 	// under the bar's bottom the shown screen's scroll indicator starts.
 	Drop, IndicatorGap float64
+	// Behind is the color behind the screens, 0xRRGGBBAA, 0 for clear.
+	Behind uint32
 }
 
 // Nav reads the surface's stack.
@@ -72,6 +74,13 @@ func (st *navStack) state() NavState {
 		n.Search = objc.Send[bool](v.bar.searchBar, selIsDescendant, st.bar)
 	}
 	n.Drop = float64(st.drop)
+	if bg := st.holder.Send(sel("backgroundColor")); bg != 0 {
+		var c [4]float64
+		bg.Send(sel("getRed:green:blue:alpha:"), &c[0], &c[1], &c[2], &c[3])
+		for _, part := range c {
+			n.Behind = n.Behind<<8 | uint32(part*255+0.5)
+		}
+	}
 	window := func(native objc.ID) apple.CGRect {
 		return objc.Send[apple.CGRect](native, sel("convertRect:toView:"), objc.Send[apple.CGRect](native, sel("bounds")), objc.ID(0))
 	}

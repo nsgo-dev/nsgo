@@ -73,3 +73,22 @@ func TestOpaqueRootBackdrop(t *testing.T) {
 		t.Fatalf("partial frame = %#x, want 0", got)
 	}
 }
+
+func TestPaintsBackground(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		st   driver.ViewStyle
+		want bool
+	}{
+		{"nothing", driver.DefaultViewStyle, false},
+		{"a clear color", driver.ViewStyle{Background: driver.RGBA(0x112233, 0)}, false},
+		{"a see-through color", driver.ViewStyle{Background: driver.RGBA(0x112233, 0.5)}, true},
+		{"a gradient", driver.ViewStyle{Effects: &driver.Effects{Gradients: make([]driver.GradientPaint, 1)}}, true},
+		{"a backdrop blur", driver.ViewStyle{Effects: &driver.Effects{BackdropFilters: make([]driver.Filter, 1)}}, true},
+		{"a shadow", driver.ViewStyle{Effects: &driver.Effects{Shadows: make([]driver.BoxShadow, 1)}}, false},
+	} {
+		if got := paintsBackground(&c.st); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}

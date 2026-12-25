@@ -61,3 +61,9 @@ func opaqueRootBackdrop(bg driver.Color, opacity float32, hidden bool, frame, vi
 	}
 	return bg
 }
+
+// paintsBackground reports whether st draws anything behind a view's
+// children, see-through or not.
+func paintsBackground(st *driver.ViewStyle) bool {
+	return st.Background&0xff != 0 || st.Effects != nil && (len(st.Effects.Gradients) > 0 || len(st.Effects.BackdropFilters) > 0)
+}

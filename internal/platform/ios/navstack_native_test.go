@@ -153,6 +153,113 @@ func TestStackAsksTheCoreToPop(t *testing.T) {
 	na.rest(t, "Home", "One", "Kept")
 }
 
+// UIKit rounds the corners of sliding screens, so the arriving one's color
+// lies behind them until they rest.
+func TestStackFillsBehindSlidingScreens(t *testing.T) {
+	behindScreens(t, behindCase{fills: true})
+}
+
+// A page may draw its color in a child that covers it.
+func TestStackFillsBehindScreensWithACoveringChild(t *testing.T) {
+	behindScreens(t, behindCase{inner: true, fills: true})
+}
+
+// A split's columns cover the root's background with the system's.
+func TestStackFillsBehindASplitsScreens(t *testing.T) {
+	behindScreens(t, behindCase{root: core.RGB(0x00c000), split: true, fills: true})
+}
+
+// A sheet shows over the root, whose background is not behind it.
+func TestStackFillsBehindASheetsScreens(t *testing.T) {
+	behindScreens(t, behindCase{root: core.RGB(0x00c000), sheet: true, fills: true})
+}
+
+func TestStackStaysClearBehindSeeThroughScreens(t *testing.T) {
+	behindScreens(t, behindCase{clear: true})
+}
+
+func TestStackKeepsItsOwnBackgroundBehindScreens(t *testing.T) {
+	behindScreens(t, behindCase{stack: core.RGB(0x00c000)})
+}
+
+func TestStackKeepsTheRootsBackgroundBehindScreens(t *testing.T) {
+	behindScreens(t, behindCase{root: core.RGB(0x00c000)})
+}
+
+// behindCase is a stack in a root view, a sheet or a split's column, with the backgrounds the
+// app gives them. inner draws the pages' colors in a child, clear not at
+// all, and fills is whether the arriving page's shows behind the screens.
+type behindCase struct {
+	stack, root                       core.Color
+	sheet, split, inner, clear, fills bool
+}
+
+func behindScreens(t *testing.T, c behindCase) {
+	const home, details, recolored = 0x102030, 0x405060, 0x708090
+	na := &navApp{}
+	var color *core.Signal[core.Color]
+	na.App = nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		na.nav = base.NewNav(cx, "Home")
+		color = core.NewSignal(cx, core.RGB(details))
+		stack := na.nav.Stack(core.Style{FlexGrow: 1, Background: c.stack}, func(_ *core.Scope, route string, _ func() int) base.NavPage {
+			p := base.NavPage{Title: route, HeaderTransparent: true}
+			fill := func() core.Style {
+				if route == "Home" {
+					return core.Style{Background: core.RGB(home)}
+				}
+				return core.Style{Background: color.Get()}
+			}
+			switch {
+			case c.inner:
+				p.Children = []core.Node{core.View{Style: core.Style{FlexGrow: 1}, StyleFunc: fill}}
+			case !c.clear:
+				p.StyleFunc = fill
+			}
+			return p
+		})
+		switch {
+		case c.sheet:
+			stack = core.Modal{Presentation: core.ModalPageSheet, Children: []core.Node{stack}}
+		case c.split:
+			stack = base.SplitView{CompactWidth: 10000, Sidebar: stack, Detail: core.View{},
+				Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)}}
+		}
+		return core.View{Style: core.Style{FlexGrow: 1, Background: c.root}, Children: []core.Node{stack}}
+	})
+	na.rest(t, "Home")
+	slides := func(what string, step func(), want ...uint32) {
+		t.Helper()
+		var seen []uint32
+		for _, n := range during(step) {
+			if n.Moving && !slices.Contains(seen, n.Behind) {
+				seen = append(seen, n.Behind)
+			}
+		}
+		if !c.fills {
+			want = []uint32{0}
+		}
+		if !slices.Equal(seen, want) {
+			t.Errorf("%s: %08x behind the screens, want %08x", what, seen, want)
+		}
+		if n := ios.Nav(); n.Behind != 0 {
+			t.Errorf("%s: %08x behind the resting screen", what, n.Behind)
+		}
+	}
+	slides("a push", func() {
+		na.do(func() { na.nav.Push("Details") })
+		na.rest(t, "Home", "Details")
+	}, details<<8|0xff)
+	slides("a pop", func() {
+		ios.NavBack()
+		na.rest(t, "Home")
+	}, home<<8|0xff)
+	slides("a push whose page changes color", func() {
+		time.AfterFunc(120*time.Millisecond, func() { na.Post(func() { color.Set(core.RGB(recolored)) }) })
+		na.do(func() { na.nav.Push("Details") })
+		na.rest(t, "Home", "Details")
+	}, details<<8|0xff, recolored<<8|0xff)
+}
+
 // Changes that interrupt a transition end at the core's stack.
 func TestStackFollowsChangesDuringATransition(t *testing.T) {
 	na := startNav(t, nil)
