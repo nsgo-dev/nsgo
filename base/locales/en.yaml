@@ -217,3 +217,19 @@ richEditorDetails:
 richEditorMoveBlock:
   message: "Drag to move the block"
   description: What screen readers call the handle beside a block of a rich text that drags it to another place.
+resizeHandle:
+  message: "Resize"
+  description: What screen readers say of a handle dragged to resize what is beside it, when the app gives it no label.
+resizeColumn:
+  message: "Resize {column}"
+  description: What screen readers say of the handle that resizes a data table's column.
+editorFoldLine:
+  message: "Fold line {line}"
+  description: What screen readers say of the code editor's marker that folds the lines under this one away.
+  placeholders:
+    line: { type: int }
+editorUnfoldLine:
+  message: "Unfold line {line}"
+  description: What screen readers say of the code editor's marker that shows the lines folded under this one.
+  placeholders:
+    line: { type: int }

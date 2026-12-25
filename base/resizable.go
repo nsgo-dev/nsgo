@@ -93,7 +93,7 @@ type ResizablePanelGroup struct {
 	// handle it is and how far the pointer has gone with it; it is drawn
 	// again when the handle's state changes, never as a drag moves.
 	RenderHandle func(cx *core.Scope, h ResizeHandleContext) core.Node
-	// HandleLabel names the handles for assistive technology.
+	// HandleLabel names the handles for assistive technology, by default with base's own word for resizing.
 	HandleLabel string
 	TestID      string
 	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.

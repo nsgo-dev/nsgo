@@ -280,7 +280,7 @@ base.ColorEyeDropper.Label base.ColorField.Label base.ColorField.Placeholder
 base.ColorSlider.Label base.ColorSwatch.Label base.Combobox.Label base.Combobox.Placeholder
 base.Command.Label base.DatePicker.Label base.DatePreset.Label
 base.Link.Label base.Link.Hint base.List.Label
-base.Pagination.Label base.ResizeHandle.Label
+base.Pagination.Label
 base.Scrollbar.Label base.ScrollbarLook.Label base.Switch.Hint
 base.Table.Label base.TimeField.Label
 base.ToggleGroup.Label base.Toolbar.Label base.ToolbarGroup.Label base.Tree.Label
@@ -291,7 +291,7 @@ ui.DatePicker.Label ui.DatePicker.Placeholder ui.DockTabLabel.Text ui.FormField.
 ui.HoldToConfirm.Hint ui.HoldToConfirm.Text
 ui.Image.Label ui.ImageCompare.Label ui.Link.Label ui.Link.Text ui.List.Label ui.MenuLabel.Text
 ui.Pagination.Label ui.PlainShell.Title
-ui.Rating.Label ui.ResizeHandle.Label
+ui.Rating.Label
 ui.Scrollbar.Label ui.Settings.Title
 ui.SettingsCategory.Description ui.SettingsDialog.Label ui.SettingsItem.Title
 ui.SettingsItem.Description ui.SidebarButton.Text

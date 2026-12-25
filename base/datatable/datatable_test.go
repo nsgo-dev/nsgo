@@ -761,6 +761,11 @@ func TestDataTableSortControlTakesATapOnPhones(t *testing.T) {
 		t.Fatalf("tapping non-sortable resize handle touch slop selected %v", sel[selBefore:])
 	}
 
+	// It is named by its column's title.
+	if got := app.Find("id:resize:symbol").Props.Label; got != "Resize Symbol" {
+		t.Fatalf("the resize handle is named %q, want Resize Symbol", got)
+	}
+
 	// The resize handle itself still accepts drags on sortable columns.
 	app.Drag("id:resize:symbol", core.Point{X: 20})
 	if len(resized) == 0 || resized[len(resized)-1] != "symbol 116" {

@@ -66,6 +66,9 @@ var Parameters = map[string][]string{
 	"FlowLabel":           {"nodes", "edges"},
 	"RatingValue":         {"value", "max_"},
 	"ListResults":         {"n"},
+	"ResizeColumn":        {"column"},
+	"EditorFoldLine":      {"line"},
+	"EditorUnfoldLine":    {"line"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -84,6 +87,9 @@ type Translation struct {
 	FlowLabel           func(nodes int, edges int) string
 	RatingValue         func(value string, max_ int) string
 	ListResults         func(n int) string
+	ResizeColumn        func(column string) string
+	EditorFoldLine      func(line int) string
+	EditorUnfoldLine    func(line int) string
 }
 
 var supplyMu sync.Mutex
@@ -154,6 +160,7 @@ const (
 	textSplitViewHideSidebar
 	textRichEditorDetails
 	textRichEditorMoveBlock
+	textResizeHandle
 	numTexts
 )
 
@@ -222,6 +229,7 @@ var keyOfText = [numTexts]string{
 	"splitViewHideSidebar",
 	"richEditorDetails",
 	"richEditorMoveBlock",
+	"resizeHandle",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -288,6 +296,7 @@ Show Sidebar
 Hide Sidebar
 Details
 Drag to move the block
+Resize
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -354,6 +363,7 @@ var textsJa = i18n.NewTextLines(`
 サイドバーを非表示
 詳細
 ドラッグしてブロックを移動
+サイズを変更
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -420,6 +430,7 @@ var textsZhHans = i18n.NewTextLines(`
 隐藏边栏
 详情
 拖动以移动段落
+调整大小
 `)
 
 // textsZhHant are the messages without arguments in zh-Hant, one a line.
@@ -486,6 +497,7 @@ var textsZhHant = i18n.NewTextLines(`
 隱藏側邊欄
 詳細資訊
 拖曳以移動段落
+調整大小
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -572,6 +584,9 @@ func init() {
 		i18n.MessageSpec{Key: "flowLabel", Params: []i18n.Param{{Name: "nodes", Kind: i18n.ParamInt}, {Name: "edges", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "ratingValue", Params: []i18n.Param{{Name: "value", Kind: i18n.ParamString}, {Name: "max", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "listResults", Params: []i18n.Param{{Name: "n", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "resizeColumn", Params: []i18n.Param{{Name: "column", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "editorFoldLine", Params: []i18n.Param{{Name: "line", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "editorUnfoldLine", Params: []i18n.Param{{Name: "line", Kind: i18n.ParamInt}}},
 	)
 }
 
@@ -634,6 +649,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ListResults != nil {
 		s.ListResults = t.ListResults
+	}
+	if t.ResizeColumn != nil {
+		s.ResizeColumn = t.ResizeColumn
+	}
+	if t.EditorFoldLine != nil {
+		s.EditorFoldLine = t.EditorFoldLine
+	}
+	if t.EditorUnfoldLine != nil {
+		s.EditorUnfoldLine = t.EditorUnfoldLine
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -1784,6 +1808,162 @@ func RichEditorMoveBlock(cx *core.Scope) string { return textFor(cx, textRichEdi
 
 // RichEditorMoveBlock is the package's RichEditorMoveBlock in the language of msgs.
 func (msgs Messages) RichEditorMoveBlock() string { return msgs.text(textRichEditorMoveBlock) }
+
+// ResizeHandle says "Resize"
+// in the language the app shows under cx.
+//
+// What screen readers say of a handle dragged to resize what is beside it, when the app gives it no label.
+func ResizeHandle(cx *core.Scope) string { return textFor(cx, textResizeHandle) }
+
+// ResizeHandle is the package's ResizeHandle in the language of msgs.
+func (msgs Messages) ResizeHandle() string { return msgs.text(textResizeHandle) }
+
+// ResizeColumn says "Resize {column}"
+// in the language the app shows under cx.
+//
+// What screen readers say of the handle that resizes a data table's column.
+func ResizeColumn(cx *core.Scope, column string) string { return For(cx).ResizeColumn(column) }
+
+// ResizeColumn is the package's ResizeColumn in the language of msgs.
+func (msgs Messages) ResizeColumn(column string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ResizeColumn(column))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "resizeColumn", column); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ResizeColumn; f != nil {
+					return f(column)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "resizeColumn", column); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ResizeColumn; f != nil {
+					return f(column)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Resize " + msgs.arg(column)
+		case "ja":
+			return column + "の幅を変更"
+		case "zh-Hans":
+			return "调整" + column + "的宽度"
+		case "zh-Hant":
+			return "調整" + column + "的寬度"
+		}
+	}
+}
+
+// EditorFoldLine says "Fold line {line}"
+// in the language the app shows under cx.
+//
+// What screen readers say of the code editor's marker that folds the lines under this one away.
+func EditorFoldLine(cx *core.Scope, line int) string { return For(cx).EditorFoldLine(line) }
+
+// EditorFoldLine is the package's EditorFoldLine in the language of msgs.
+func (msgs Messages) EditorFoldLine(line int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EditorFoldLine(line))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "editorFoldLine", line); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].EditorFoldLine; f != nil {
+					return f(line)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "editorFoldLine", line); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].EditorFoldLine; f != nil {
+					return f(line)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Fold line " + msgs.arg(i18n.FormatNumber("en", float64(line)))
+		case "ja":
+			return i18n.FormatNumber("ja", float64(line)) + " 行目を折りたたむ"
+		case "zh-Hans":
+			return "折叠第 " + i18n.FormatNumber("zh-Hans", float64(line)) + " 行"
+		case "zh-Hant":
+			return "收合第 " + i18n.FormatNumber("zh-Hant", float64(line)) + " 行"
+		}
+	}
+}
+
+// EditorUnfoldLine says "Unfold line {line}"
+// in the language the app shows under cx.
+//
+// What screen readers say of the code editor's marker that shows the lines folded under this one.
+func EditorUnfoldLine(cx *core.Scope, line int) string { return For(cx).EditorUnfoldLine(line) }
+
+// EditorUnfoldLine is the package's EditorUnfoldLine in the language of msgs.
+func (msgs Messages) EditorUnfoldLine(line int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EditorUnfoldLine(line))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "editorUnfoldLine", line); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].EditorUnfoldLine; f != nil {
+					return f(line)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "editorUnfoldLine", line); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].EditorUnfoldLine; f != nil {
+					return f(line)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Unfold line " + msgs.arg(i18n.FormatNumber("en", float64(line)))
+		case "ja":
+			return i18n.FormatNumber("ja", float64(line)) + " 行目を展開"
+		case "zh-Hans":
+			return "展开第 " + i18n.FormatNumber("zh-Hans", float64(line)) + " 行"
+		case "zh-Hant":
+			return "展開第 " + i18n.FormatNumber("zh-Hant", float64(line)) + " 行"
+		}
+	}
+}
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {

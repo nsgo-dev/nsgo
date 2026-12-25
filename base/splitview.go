@@ -156,7 +156,8 @@ type SplitView struct {
 
 	// HandleStyle styles the lines between the columns, and
 	// HandleThumbStyle a grip on them, as a ResizablePanelGroup's;
-	// HandleLabel names their handles for assistive technology.
+	// HandleLabel names their handles for assistive technology, by
+	// default with base's own word for resizing.
 	HandleClass          string
 	HandleStyle          core.Style
 	HandleStyleFunc      func() core.Style

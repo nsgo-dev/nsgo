@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/nsgo-dev/nsgo/base/internal/parts"
+	"github.com/nsgo-dev/nsgo/base/locales"
 	"github.com/nsgo-dev/nsgo/core"
 )
 
@@ -17,6 +18,7 @@ type handleBandSpec struct {
 	thickness   core.Points
 	line, thumb part
 	label       string
+	labelFunc   func() string
 	testID      string
 	disabled    func() bool
 	onPan       func(core.PanEvent)
@@ -130,6 +132,10 @@ func handleBandNode(cx *core.Scope, h handleBandSpec) core.Node {
 			slop = core.Edges{Top: handleSlop, Bottom: handleSlop}
 		}
 	}
+	label := h.labelFunc
+	if label == nil && h.label == "" {
+		label = func() string { return locales.ResizeHandle(cx) }
+	}
 	parts := []core.Node{core.View{Class: h.line.Class, Style: line.Merge(h.line.Style), StyleFunc: h.line.Fn, Children: []core.Node{h.content}}}
 	if h.thumb.Set() {
 		parts = append(parts, core.View{Style: over, Children: []core.Node{
@@ -216,7 +222,7 @@ func handleBandNode(cx *core.Scope, h handleBandSpec) core.Node {
 			}
 		},
 		NoFocus: h.focusable == nil, Focusable: h.focusable, OnFocus: h.onFocus, OnBlur: h.onBlur,
-		Role: core.RoleAdjustable, Label: h.label, TestID: h.testID, AccessibilityOrientation: orientation,
+		Role: core.RoleAdjustable, Label: h.label, LabelFunc: label, TestID: h.testID, AccessibilityOrientation: orientation,
 		AccessibilityActions: handleActions, OnAccessibilityAction: h.onStep, AccessibilityValue: h.value,
 		Children: parts,
 	}
@@ -255,7 +261,9 @@ type ResizeHandle struct {
 	ThumbClass     string
 	ThumbStyle     core.Style
 	ThumbStyleFunc func() core.Style
-	Label          string
+	// Label, or what LabelFunc returns, names it for assistive technology; without either base's own word for resizing does.
+	Label     string
+	LabelFunc func() string
 	// Children are the app's, inside the line.
 	Children []core.Node
 	TestID   string
@@ -350,7 +358,7 @@ func (r ResizeHandle) Render(cx *core.Scope) core.Node {
 		thickness = parts.HandleBand
 	}
 	return handleBandNode(cx, handleBandSpec{horizontal: horizontal, edge: r.Edge, thickness: thickness, line: parts.Of(r.Class, r.Style, r.StyleFunc),
-		thumb: parts.Of(r.ThumbClass, r.ThumbStyle, r.ThumbStyleFunc), label: r.Label, testID: r.TestID, disabled: r.Disabled, onPan: pan, onStep: step,
+		thumb: parts.Of(r.ThumbClass, r.ThumbStyle, r.ThumbStyleFunc), label: r.Label, labelFunc: r.LabelFunc, testID: r.TestID, disabled: r.Disabled, onPan: pan, onStep: step,
 		onDisableDrag: func() { endDrag(lastOffset) },
 		onDoublePress: r.OnDoublePress, pressAsDrag: true, value: r.Value, touch: !core.Untracked(cx, cx.Env().Desktop), state: state, content: r.content(), ref: ref})
 }

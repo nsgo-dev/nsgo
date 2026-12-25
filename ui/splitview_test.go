@@ -16,7 +16,7 @@ func TestSplitView(t *testing.T) {
 		app, p := start(t, e, func(cx *core.Scope) core.Node {
 			chrome = Chrome(cx)
 			page := func(text string) core.Node { return core.Text{Content: text} }
-			return SplitView{TestID: "split", HandleLabel: "Resize", Style: core.Style{Height: core.Pt(300)},
+			return SplitView{TestID: "split", HandleLabel: "Resize the columns", Style: core.Style{Height: core.Pt(300)},
 				DetailStyle: core.Style{Background: core.RGB(0x3366cc)},
 				Sidebar:     page("Mailboxes"), Content: page("Messages"), Detail: page("Message")}
 		})
@@ -32,7 +32,7 @@ func TestSplitView(t *testing.T) {
 			t.Errorf("the detail is on %x, want the app's", got)
 		}
 		if native {
-			if app.Exists("role:adjustable Resize") {
+			if app.Exists("role:adjustable Resize the columns") {
 				t.Error("iOS's split shows a handle of its own")
 			}
 			if app.FindMounted("id:split-split").Component != core.SplitViewComponent {
@@ -43,6 +43,9 @@ func TestSplitView(t *testing.T) {
 		handle := app.Find("id:split-handle-0")
 		if got := handle.Children[0].Style.Background; got != p.Border {
 			t.Errorf("the line is %x, want the border color", got)
+		}
+		if got := handle.Props.Label; got != "Resize the columns" {
+			t.Errorf("the handle is named %q, want the app's HandleLabel", got)
 		}
 		if e.Idiom != core.IdiomDesktop && len(handle.Children) < 2 {
 			t.Error("the phone's handle has no thumb")
