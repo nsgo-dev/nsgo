@@ -217,8 +217,7 @@ func addChild(parent, n *node) {
 	parent.children = append(parent.children, n)
 }
 
-// contentBottom is how far down scroll view n's content reaches: layout's,
-// or with a bar the views' but the bar's host, as tall as the viewport.
+// contentBottom is how far down scroll view n's content reaches, its padding and border included: layout's, or with a bar the views' but the bar's host, as tall as the viewport.
 func (n *node) contentBottom() Points {
 	if n.scroll.barHost == nil {
 		return n.scroll.contentEnd
@@ -237,7 +236,8 @@ func (n *node) contentBottom() Points {
 		}
 	}
 	walk(n)
-	return end
+	l := n.roundedLayout()
+	return end + Points(l.Padding.Bottom+l.Border.Bottom)
 }
 
 // barRange pins the bar host n to its scroll view's viewport on both

@@ -913,7 +913,7 @@ func (t *Tree) syncContent(n *node) bool {
 		default:
 			c = Size{Width: Points(l.Size.Width), Height: Points(l.Size.Height + l.ScrollHeight())}
 		}
-		if end := Points(l.ScrollableOverflow.Bottom); c != n.scroll.content || end != n.scroll.contentEnd {
+		if end := Points(l.ScrollableOverflow.Bottom + l.Border.Top + l.Border.Bottom); c != n.scroll.content || end != n.scroll.contentEnd {
 			n.scroll.content, n.scroll.contentEnd = c, end
 			t.invalidatePageOrigins()
 			t.mark(n)
