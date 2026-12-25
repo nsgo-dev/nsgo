@@ -105,8 +105,7 @@ func (v *view) inFocusScope() bool {
 	if v.native == 0 || objc.Send[bool](v.native, sel("isHiddenOrHasHiddenAncestor")) || v.native.Send(selWindow) == 0 {
 		return false
 	}
-	if n := len(v.surface.modals); n > 0 {
-		top := v.surface.modals[n-1]
+	if top := v.surface.newestModal(); top != nil {
 		return v.isLogicalDescendantOf(top)
 	}
 	return true
@@ -166,10 +165,7 @@ func (s *surface) focusScopeOf(v *view) (*view, bool) {
 	if v == nil || v.native == 0 {
 		return nil, false
 	}
-	var modal *view
-	if n := len(s.modals); n > 0 {
-		modal = s.modals[n-1]
-	}
+	modal := s.newestModal()
 	var scope *view
 	ancestorDisabled := false
 	for p := v; p != nil; p = p.up {
@@ -278,8 +274,8 @@ func (s *surface) buildKeyLoop(activeWindow objc.ID) *keyLoop[objc.ID] {
 	// Collect visible overlays with TabAfter: both in-window overlays under root
 	// (or topmost modal) and overlays adopted into overlay panels.
 	scope := root
-	if n := len(s.modals); n > 0 {
-		scope = s.modals[n-1]
+	if modal := s.newestModal(); modal != nil {
+		scope = modal
 	}
 	var overlays []*view
 	subs := scope.childHost().Send(selSubviews)
@@ -373,8 +369,8 @@ func (s *surface) tab(from objc.ID, backward bool) bool {
 		return false
 	}
 	scope := s.rootView()
-	if n := len(s.modals); n > 0 {
-		scope = s.modals[n-1]
+	if modal := s.newestModal(); modal != nil {
+		scope = modal
 	}
 	if scope == nil {
 		return false
@@ -550,8 +546,21 @@ func (s *surface) reportWebFocus() {
 	}
 }
 
-// modalCame remembers what had the focus as modal v came: a field's
-// NSTextField rather than the shared field editor it edits in.
+// newestModal returns the last modal that shows, or nil: one hidden with the page it is in covers nothing.
+func (s *surface) newestModal() *view { return newestShown(s.modals) }
+
+func newestShown(modals []*view) *view {
+	for _, m := range slices.Backward(modals) {
+		if !objc.Send[bool](m.native, sel("isHiddenOrHasHiddenAncestor")) {
+			return m
+		}
+	}
+	return nil
+}
+
+// modalCame remembers what had the focus as modal v came, a field's
+// NSTextField rather than the shared field editor it edits in, and takes
+// the focus off it.
 func (s *surface) modalCame(v *view) {
 	first := s.firstResponder()
 	if objc.Send[bool](first, sel("isKindOfClass:"), apple.Class("NSTextView")) &&
@@ -563,10 +572,15 @@ func (s *surface) modalCame(v *view) {
 		v.focusBefore = first.Send(sel("retain"))
 	}
 	s.modals = append(s.modals, v)
+	// What the modal covers no longer hears the keys. The focus stays where it is in an embedding host's own views and in an overlay's panel, which shows above the modal.
+	if back := v.focusBefore; back != 0 && back != s.native && s.newestModal() == v && objc.Send[bool](back, sel("isDescendantOf:"), s.native) {
+		s.makeFirstResponder(0)
+	}
 }
 
 // modalGone gives the focus back to what had it as modal v came, if it
 // fell to the window or the surface meanwhile and that can still take it.
+// While a newer modal still covers that, the modal remembers it instead.
 func (s *surface) modalGone(v *view) {
 	i := slices.Index(s.modals, v)
 	if i < 0 {
@@ -586,6 +600,13 @@ func (s *surface) modalGone(v *view) {
 			m.focusBefore = back.Send(sel("retain"))
 			return
 		}
+	}
+	if m := newestShown(s.modals[i:]); m != nil {
+		if m.focusBefore == 0 || m.focusBefore == s.native {
+			m.focusBefore.Send(selRelease)
+			m.focusBefore = back.Send(sel("retain"))
+		}
+		return
 	}
 	first := s.firstResponder()
 	if first != 0 && first != s.window && first != s.native && first != s.focusWindow() {

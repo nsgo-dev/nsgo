@@ -179,7 +179,7 @@ type surface struct {
 	pointerLock      webPointerLock
 	press            press
 	touch            fingers
-	covers           []covered // what the modals made inert, oldest first
+	covers           covers // the modals and what they cover (focus.go)
 	history          history
 	pageHead         pageHeadState
 	screen           browserScreen
@@ -1816,6 +1816,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 	s.devGeometry.Begin(b.GeometryVersion)
 	defer func() { s.devGeometry.End(); s.reportGeometry() }()
 	defer collectLater()
+	defer s.uncoverFocus()
 	s.batch++
 	var lb *layoutBatch
 	if b.LayoutAnimation != nil && !s.motionReduced() {
@@ -2105,8 +2106,9 @@ func (s *surface) mount(b *driver.MountBatch) {
 			if v.kind == driver.KindModal && !v.presented {
 				v.presented = true
 				s.present(v)
-				s.cover(v)
+				s.covers.modals = append(s.covers.modals, v)
 			}
+			s.covers.stale = true
 			s.appear(v, lb, it.Parent)
 			if v.framed && v.el.Get("isConnected").Bool() {
 				// Kept content can move between scroll views without a new drawing, and a new subtree's canvases drew before it reached the page. A subtree still being assembled waits for its root's insert, so each canvas is checked once.
@@ -2116,6 +2118,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			}
 			s.markGlassDirty()
 		case driver.ItemRemove:
+			s.covers.stale = true
 			v.parent = nil
 			if el := v.outer(); canMove() && el.Get("isConnected").Bool() {
 				// Parked, not taken out of the page, so its scroll offsets and
@@ -2127,6 +2130,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.markGlassDirty()
 		case driver.ItemDelete:
 			// Forgotten first, so events its removal fires are not sent.
+			s.covers.stale = true
 			v.parent = nil
 			s.views[it.ID] = nil
 			s.removeGlassView(v)
@@ -2146,7 +2150,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 				if v.cancelAnim != nil {
 					v.cancelAnim()
 				}
-				defer s.uncover(v) // once the batch is in
+				s.covers.modals = slices.DeleteFunc(s.covers.modals, func(m *view) bool { return m == v })
 				id := v.id
 				defer s.engine.Dispatch(driver.Event{Kind: driver.EventModalDismissed, ID: id})
 			}
@@ -2256,6 +2260,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 		case driver.ItemViewStyle:
 			prev := *v.viewStyle()
 			v.style = it.ViewStyle
+			s.covers.stale = s.covers.stale || prev.Hidden != it.ViewStyle.Hidden
 			s.updateStyleTransition(v, prev)
 			v.styled = true
 			s.setViewStyle(v, it.ViewStyle)
@@ -2425,12 +2430,14 @@ func (s *surface) mount(b *driver.MountBatch) {
 			}
 		case driver.ItemFocus:
 			s.dom.flush()
+			s.coverViews()
 			if v.kind == driver.KindInput {
 				v.inner.Call("focus")
 			} else if v.viewProps().FocusStop(v.events) {
 				v.el.Call("focus")
 			}
 		case driver.ItemBlur:
+			s.coverViews()
 			if v.kind == driver.KindInput {
 				v.inner.Call("blur")
 			} else {
@@ -3749,14 +3756,12 @@ func (s *surface) closeResources() {
 		}
 	}
 	s.ghosts = nil
-	for _, c := range s.covers {
-		for _, el := range c.inert {
-			if el.Truthy() {
-				el.Set("inert", false)
-			}
+	for _, el := range s.covers.inert {
+		if el.Truthy() {
+			el.Set("inert", false)
 		}
 	}
-	s.covers = nil
+	s.covers = covers{}
 	if s.canvasGL != nil {
 		s.canvasGL.release()
 		s.canvasGL = nil

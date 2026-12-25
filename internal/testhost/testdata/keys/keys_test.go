@@ -526,3 +526,78 @@ func TestEscapeClosesAComboboxsListOnly(t *testing.T) {
 	app.Key("down")
 	app.WaitFor("Banana", 5*time.Second)
 }
+
+// TestModalsCoverWhatIsUnderTheNewestShown holds the keyboard to the newest modal shown: a modal hidden with its page covers nothing, what comes under one while it shows is covered, and one closing under another uncovers nothing, the focus going back once both have closed.
+func TestModalsCoverWhatIsUnderTheNewestShown(t *testing.T) {
+	switch nsgotest.Target() {
+	case "watchos_simulator", "ios_simulator", "android":
+		t.Skip("a desktop's keys")
+	}
+	var presses atomic.Int32
+	var first, second, hidden, more *core.Signal[bool]
+	stop := func(id string) core.Node {
+		return core.View{TestID: id, Style: core.Style{Width: core.Pt(100), Height: core.Pt(30)}, OnPress: func(core.PressEvent) {
+			if id == "page" {
+				presses.Add(1)
+			}
+		}}
+	}
+	modal := func(open *core.Signal[bool], id string) core.Node {
+		return core.Show{When: open.Get, Then: func(*core.Scope) core.Node { return core.Modal{Children: []core.Node{stop(id)}} }}
+	}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		first, second = core.NewSignal(cx, false), core.NewSignal(cx, false)
+		hidden, more = core.NewSignal(cx, false), core.NewSignal(cx, false)
+		return core.Group{stop("page"),
+			core.Show{When: more.Get, Then: func(*core.Scope) core.Node { return stop("added") }},
+			core.View{StyleFunc: func() core.Style {
+				if hidden.Get() {
+					return core.Style{Display: core.DisplayNone}
+				}
+				return core.Style{}
+			}, Children: []core.Node{core.Text{Content: "Screen"}, modal(first, "in first")}},
+			modal(second, "in second")}
+	}, nsgotest.Size(300, 200), nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, OS: core.OSLinux}))
+	set := func(s *core.Signal[bool], on bool) {
+		t.Helper()
+		app.Post(func() { s.Set(on) })
+		app.Settle()
+	}
+	focused := func(id string) bool { return app.Exists("id:"+id) && app.Find("id:"+id).Focused }
+
+	app.Focus("id:page")
+	set(first, true)
+	app.Key("enter")
+	if n := presses.Swap(0); n != 0 {
+		t.Errorf("Return pressed the page %d times under a modal", n)
+	}
+	set(second, true)
+	set(first, false)
+	app.Key("enter")
+	if n := presses.Swap(0); n != 0 {
+		t.Errorf("Return pressed the page %d times under the second modal", n)
+	}
+	set(second, false)
+	if !focused("page") {
+		t.Errorf("the page did not get the focus back after both modals\n%s", app.Dump())
+	}
+
+	set(first, true)
+	set(more, true)
+	for range 3 {
+		app.Key("tab")
+		if focused("page") || focused("added") {
+			t.Fatalf("Tab left the modal for what is under it\n%s", app.Dump())
+		}
+	}
+
+	set(hidden, true)
+	// A browser's Tab goes on from the hidden stop, through its own controls first.
+	for i := 0; i < 4 && !focused("page"); i++ {
+		app.Key("tab")
+	}
+	app.Key("enter")
+	if n := presses.Load(); n != 1 {
+		t.Errorf("Return pressed the page %d times under a hidden modal, want once", n)
+	}
+}

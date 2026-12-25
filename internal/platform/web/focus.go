@@ -17,11 +17,19 @@ import (
 // newest modal are inert, and the focus one took comes back when it
 // closes.
 
-// covered is what a modal made inert, and what had the focus before it.
+// covers are the modals and what they cover.
+type covers struct {
+	modals []*view    // those mounted, shown or not
+	inert  []js.Value // what the newest shown made inert
+	focus  []covered  // what had the focus as a modal covered it, oldest first
+	// stale is set as views come, go, move or hide, which may change the newest modal shown or what is under it.
+	stale bool
+}
+
+// covered is an element that had the focus and its view, nil for one inside a view's own content, such as a page.
 type covered struct {
-	modal *view
-	inert []js.Value
-	focus js.Value
+	view *view
+	el   js.Value
 }
 
 func (s *surface) listenFocus(ls *listeners) {
@@ -70,10 +78,7 @@ func (s *surface) tabFocusScope(e js.Value) {
 	if cur == nil {
 		return
 	}
-	var modal *view
-	if n := len(s.covers); n > 0 {
-		modal = s.covers[n-1].modal
-	}
+	modal := s.newestModal()
 	var scope *view
 	ancestorDisabled := false
 	inModal := modal == nil
@@ -151,35 +156,98 @@ func (s *surface) tabFocusScope(e js.Value) {
 	stops[next].Call("focus")
 }
 
-// cover makes what modal v covers inert, remembering the focus.
-func (s *surface) cover(v *view) {
-	c := covered{modal: v, focus: s.doc.Get("activeElement")}
-	for el := v.outer(); el.Truthy() && !el.Equal(s.host); el = el.Get("parentElement") {
-		for sib := el.Get("previousElementSibling"); sib.Truthy(); sib = sib.Get("previousElementSibling") {
-			if !sib.Get("inert").Bool() {
-				sib.Set("inert", true)
-				c.inert = append(c.inert, sib)
+// inPage reports whether v is mounted under the root and neither it nor a view around it is hidden.
+func (s *surface) inPage(v *view) bool {
+	for ; v != nil; v = v.parent {
+		if s.view(v.id) != v || v.viewStyle().Hidden {
+			return false
+		}
+		if v == s.root {
+			return true
+		}
+	}
+	return false
+}
+
+// newestModal is the shown modal last in tree order, which every backend confines the focus to, or nil.
+func (s *surface) newestModal() *view {
+	var newest *view
+	for _, v := range s.covers.modals {
+		// 4 is Node.DOCUMENT_POSITION_FOLLOWING, which a modal inside another is too.
+		if s.inPage(v) && (newest == nil || newest.el.Call("compareDocumentPosition", v.el).Int()&4 != 0) {
+			newest = v
+		}
+	}
+	return newest
+}
+
+// coverViews makes what is under the newest modal shown inert and nothing else, and takes the focus off an element that is, remembering it. A batch runs it before its focus commands, so a modal that focuses its own stop as it comes still gives the focus back to what it covered, and once it is in.
+func (s *surface) coverViews() {
+	c := &s.covers
+	if !c.stale {
+		return
+	}
+	c.stale = false
+	modal := s.newestModal()
+	if modal == nil && len(c.inert) == 0 {
+		return
+	}
+	was := c.inert
+	c.inert = nil
+	has := func(els []js.Value, el js.Value) bool {
+		return slices.ContainsFunc(els, func(e js.Value) bool { return e.Equal(el) })
+	}
+	if modal != nil {
+		for el := modal.outer(); el.Truthy() && !el.Equal(s.host); el = el.Get("parentElement") {
+			for sib := el.Get("previousElementSibling"); sib.Truthy(); sib = sib.Get("previousElementSibling") {
+				if has(was, sib) {
+					c.inert = append(c.inert, sib)
+				} else if !sib.Get("inert").Bool() {
+					sib.Set("inert", true)
+					c.inert = append(c.inert, sib)
+				}
 			}
 		}
 	}
-	s.covers = append(s.covers, c)
+	for _, el := range was {
+		if !has(c.inert, el) {
+			el.Set("inert", false)
+		}
+	}
+	if active := s.doc.Get("activeElement"); s.isCovered(active) {
+		v := s.viewOf(active)
+		if v == nil {
+			v = s.fieldOf(active)
+		}
+		c.focus = append(c.focus, covered{view: v, el: active})
+		active.Call("blur")
+	}
 }
 
-// uncover gives back what modal v covered once it is gone, and the focus
-// when it fell to the page.
-func (s *surface) uncover(v *view) {
-	i := slices.IndexFunc(s.covers, func(c covered) bool { return c.modal == v })
-	if i < 0 {
+// isCovered reports whether el is under the newest modal.
+func (s *surface) isCovered(el js.Value) bool {
+	return el.Truthy() && slices.ContainsFunc(s.covers.inert, func(under js.Value) bool { return under.Call("contains", el).Bool() })
+}
+
+// uncoverFocus runs once a batch is in: covered elements that went or hid are forgotten, and those a closed modal uncovered get the focus back if it fell to the page, the newest first, so modals closing one after another each give back what they covered.
+func (s *surface) uncoverFocus() {
+	c := &s.covers
+	if !c.stale {
 		return
 	}
-	c := s.covers[i]
-	s.covers = slices.Delete(s.covers, i, i+1)
-	for _, el := range c.inert {
-		el.Set("inert", false)
+	s.coverViews()
+	fell := func() bool {
+		active := s.doc.Get("activeElement")
+		return !active.Truthy() || active.Equal(s.doc.Get("body")) || s.parked.Call("contains", active).Bool()
 	}
-	active := s.doc.Get("activeElement")
-	fell := !active.Truthy() || active.Equal(s.doc.Get("body")) || !active.Get("isConnected").Bool()
-	if fell && c.focus.Truthy() && c.focus.Get("isConnected").Bool() {
-		c.focus.Call("focus", map[string]any{"preventScroll": true})
+	c.focus = slices.DeleteFunc(c.focus, func(f covered) bool {
+		return !f.el.Get("isConnected").Bool() || s.parked.Call("contains", f.el).Bool() || f.view != nil && !s.inPage(f.view)
+	})
+	for n := len(c.focus); n > 0 && !s.isCovered(c.focus[n-1].el); n-- {
+		el := c.focus[n-1].el
+		c.focus = c.focus[:n-1]
+		if fell() {
+			el.Call("focus", map[string]any{"preventScroll": true})
+		}
 	}
 }

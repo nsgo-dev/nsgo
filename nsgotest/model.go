@@ -2542,7 +2542,7 @@ func (a *App) focusedView() *View {
 	return nil
 }
 
-// giveFocusBack gives the focus back to what had it as the modals the batch closed came, the newest first, when nothing has the focus once the batch is applied and that view is still a stop the focus may reach, as the web's uncover and the desktop and iOS backends do; a focus the app moved meanwhile stays. A newer modal still shown whose remembered view went with a closed one remembers the closed one's instead, as macOS does, so the focus gets back to the page when it closes. Android's host takes the focus itself as a focused view leaves the tree, so the model gives none back there.
+// giveFocusBack gives the focus back to what had it as the modals the batch closed came, the newest first, when nothing has the focus once the batch is applied and that view is still a stop the focus may reach, as the web's uncoverFocus and the desktop and iOS backends do; a focus the app moved meanwhile stays. A newer modal still shown whose remembered view went with a closed one remembers the closed one's instead, as macOS does, so the focus gets back to the page when it closes. Android's host takes the focus itself as a focused view leaves the tree, so the model gives none back there.
 func (a *App) giveFocusBack(closed []*View) {
 	slices.SortFunc(closed, func(x, y *View) int { return cmp.Compare(y.modalSeq, x.modalSeq) })
 	for _, v := range closed {

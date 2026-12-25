@@ -129,8 +129,8 @@ func (s *surface) valueDropTarget(info objc.ID, valueType string, offered driver
 	hit := s.native.Send(sel("hitTest:"), p)
 	rawHit = false
 	var modal objc.ID
-	if n := len(s.modals); n > 0 {
-		modal = s.modals[n-1].native
+	if m := s.newestModal(); m != nil {
+		modal = m.native
 	}
 	for n := hit; n != 0 && n != up; n = n.Send(selSuperview) {
 		v := views[n]
@@ -261,8 +261,8 @@ func (s *surface) dropTarget(info objc.ID) *view {
 	hit := s.native.Send(sel("hitTest:"), p)
 	rawHit = false
 	var modal objc.ID
-	if n := len(s.modals); n > 0 {
-		modal = s.modals[n-1].native
+	if m := s.newestModal(); m != nil {
+		modal = m.native
 	}
 	for n := hit; n != 0 && n != up; n = n.Send(selSuperview) {
 		v := views[n]
