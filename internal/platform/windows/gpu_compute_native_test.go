@@ -30,12 +30,18 @@ type d3dTestRunner struct {
 
 func newD3DTestRunner(t *testing.T, w, h uint32) *d3dTestRunner {
 	t.Helper()
+	return newD3DTestRunnerAt(t, w, h, d3dFeatureLevels[:])
+}
+
+// newD3DTestRunnerAt is newD3DTestRunner on a device of the highest of levels.
+func newD3DTestRunnerAt(t *testing.T, w, h uint32, levels []uint32) *d3dTestRunner {
+	t.Helper()
 	if !gpuAvailable() {
 		t.Skip("Direct3D 11 or D3DCompile unavailable")
 	}
-	d3d, err := createD3D(d3dDriverHardware)
+	d3d, err := createD3DAt(d3dDriverHardware, levels)
 	if err != nil {
-		d3d, err = createD3D(d3dDriverWARP)
+		d3d, err = createD3DAt(d3dDriverWARP, levels)
 		if err != nil {
 			t.Skipf("no Direct3D 11 device: %v", err)
 		}

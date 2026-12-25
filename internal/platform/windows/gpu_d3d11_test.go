@@ -1766,6 +1766,78 @@ func TestD3D11StorageMipFloor(t *testing.T) {
 	}
 }
 
+// A render pipeline whose storage writes the device cannot bind is refused as unsupported rather than drawn without them (#6156).
+func TestD3D11RefusesGraphicsStorageTheDeviceCannotBind(t *testing.T) {
+	const vertex = `@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> { %s return vec4<f32>(0.0); }
+`
+	const fragment = `@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> { %s return vec4<f32>(1.0); }
+`
+	const buffer = "@group(0) @binding(%d) var<storage, read_write> b%[1]d: array<u32>;\n"
+	plainVertex, plainFragment := fmt.Sprintf(vertex, ""), fmt.Sprintf(fragment, "")
+	var many, manyStores strings.Builder
+	for i := range 8 {
+		fmt.Fprintf(&many, buffer, i)
+		fmt.Fprintf(&manyStores, "b%d[0] = 1u; ", i)
+	}
+	seven := strings.Replace(manyStores.String(), "b7[0] = 1u; ", "", 1)
+	one := fmt.Sprintf(buffer, 0)
+	for _, tc := range []struct {
+		name             string
+		vertex, fragment string // fragment is empty where vertex holds both
+		level            uint32
+		targets          int
+		refused          bool
+	}{
+		{"fragment write at 11_0", one + plainVertex + fmt.Sprintf(fragment, "b0[0] = 1u;"), "", d3dFeatureLevel11_0, 1, false},
+		{"fragment write at 10_1", one + plainVertex + fmt.Sprintf(fragment, "b0[0] = 1u;"), "", 0xa100, 1, true},
+		{"seven beside one target", many.String() + plainVertex + fmt.Sprintf(fragment, seven), "", d3dFeatureLevel11_0, 1, false},
+		{"eight beside one target", many.String() + plainVertex + fmt.Sprintf(fragment, manyStores.String()), "", d3dFeatureLevel11_0, 1, true},
+		{"fragment write beside eight targets", one + plainVertex + fmt.Sprintf(fragment, "b0[0] = 1u;"), "", d3dFeatureLevel11_1, 8, true},
+		{"unused binding at 10_1", one + plainVertex + plainFragment, "", 0xa100, 1, false},
+		{"vertex write at 11_0", one + fmt.Sprintf(vertex, "b0[i] = 1u;") + plainFragment, "", d3dFeatureLevel11_0, 1, true},
+		{"vertex write at 11_1", one + fmt.Sprintf(vertex, "b0[i] = 1u;") + plainFragment, "", d3dFeatureLevel11_1, 8, false},
+		{"both stages of one module", one + fmt.Sprintf(vertex, "b0[i] = 1u;") + fmt.Sprintf(fragment, "b0[0] = 1u;"), "", d3dFeatureLevel11_1, 1, false},
+		{"both stages of two modules", one + fmt.Sprintf(vertex, "b0[i] = 1u;"), one + fmt.Sprintf(fragment, "b0[0] = 1u;"), d3dFeatureLevel11_1, 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vs, err := wgsl.CompilePipeline(tc.vertex)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fs := vs
+			if tc.fragment != "" {
+				if fs, err = wgsl.CompilePipeline(tc.fragment); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var errs []*driver.GPUEvent
+			ctrl := newD3DGPUController(&fakeD3D11Ops{featureLevel: tc.level}, func(ev *driver.GPUEvent) {
+				if ev.Kind == driver.GPUEventError {
+					errs = append(errs, ev)
+				}
+			})
+			defer ctrl.Release()
+			if !ctrl.MountOrResize(4, 4) {
+				t.Fatal("MountOrResize failed")
+			}
+			ctrl.Submit(driver.GPUFrame{Generation: 1, Ops: []driver.GPUResourceOp{{Kind: driver.GPUOpCreatePipeline, ID: 1, Pipeline: &driver.GPUPipelineDesc{
+				Vertex:   driver.GPUShaderStage{IR: vs.IR, EntryPoint: "vs"},
+				Fragment: driver.GPUShaderStage{IR: fs.IR, EntryPoint: "fs"},
+				Targets:  make([]driver.GPUColorTargetState, tc.targets),
+			}}}})
+			if !tc.refused {
+				if len(errs) != 0 || ctrl.pipelines[1] == nil {
+					t.Fatalf("the pipeline was refused: %+v", errs)
+				}
+				return
+			}
+			if len(errs) != 1 || errs[0].ErrorCode != driver.GPUErrorUnsupported || ctrl.pipelines[1] != nil {
+				t.Fatalf("errors = %+v, want one GPUErrorUnsupported and no pipeline", errs)
+			}
+		})
+	}
+}
+
 func TestD3D11ComputeWorkgroupLimitValidation(t *testing.T) {
 	check := func(wgslSrc string, wantErr bool) {
 		t.Helper()

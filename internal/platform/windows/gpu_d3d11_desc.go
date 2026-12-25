@@ -126,6 +126,9 @@ const (
 
 	// D3D_FEATURE_LEVEL and Direct3D 11 compute limits (d3dcommon.h, d3d11.h).
 	d3dFeatureLevel11_0                  uint32 = 0xb000
+	d3dFeatureLevel11_1                  uint32 = 0xb100
+	d3d11UAVSlots                               = 8  // D3D11_PS_CS_UAV_REGISTER_COUNT, which render targets share.
+	d3d11_1UAVSlots                             = 64 // D3D11_1_UAV_SLOT_COUNT, which render targets share.
 	d3d11CSThreadGroupMaxX               uint32 = 1024
 	d3d11CSThreadGroupMaxY               uint32 = 1024
 	d3d11CSThreadGroupMaxZ               uint32 = 64
@@ -217,6 +220,9 @@ const (
 	d2dHRErrRecreateTarget         uint32 = 0x8899000C
 	winHRErrOutOfMemory            uint32 = 0x8007000E
 	d3d11MaxSimultaneousRenderTgts        = 8
+
+	// d3d11KeepRenderTargets is the NumRTVs that leaves the render targets and depth-stencil view bound (D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL).
+	d3d11KeepRenderTargets uintptr = 0xffffffff
 )
 
 // d3d11BufferDesc matches D3D11_BUFFER_DESC (24 bytes).
@@ -1564,7 +1570,7 @@ func d3dCompilePipelineHLSL(desc *driver.GPUPipelineDesc) (d3dCompiledHLSL, erro
 	out := d3dCompiledHLSL{
 		VertexSource: vsOut.VertexSource,
 		VertexEntry:  vsOut.VertexEntry,
-		VSRegisters:  d3dRegisters(vsOut.Registers),
+		VSRegisters:  d3dRegisters(vsOut.VertexRegisters),
 	}
 	if desc.Fragment.IR == nil {
 		return out, nil
@@ -1572,7 +1578,7 @@ func d3dCompilePipelineHLSL(desc *driver.GPUPipelineDesc) (d3dCompiledHLSL, erro
 	if desc.Fragment.IR == desc.Vertex.IR {
 		out.PixelSource = vsOut.PixelSource
 		out.PixelEntry = vsOut.PixelEntry
-		out.PSRegisters = d3dRegisters(vsOut.Registers)
+		out.PSRegisters = d3dRegisters(vsOut.PixelRegisters)
 	} else {
 		psOut, err := hlslCompilePipeline(desc.Fragment.IR)
 		if err != nil {
@@ -1580,7 +1586,7 @@ func d3dCompilePipelineHLSL(desc *driver.GPUPipelineDesc) (d3dCompiledHLSL, erro
 		}
 		out.PixelSource = psOut.PixelSource
 		out.PixelEntry = psOut.PixelEntry
-		out.PSRegisters = d3dRegisters(psOut.Registers)
+		out.PSRegisters = d3dRegisters(psOut.PixelRegisters)
 	}
 	return out, nil
 }
@@ -1669,6 +1675,7 @@ type d3dTrackedPipeline struct {
 	topology  uint32
 	vsRegs    []d3dRegisterBinding
 	psRegs    []d3dRegisterBinding
+	uavRegs   []d3dRegisterBinding // the read-write storage buffers and storage textures of both stages
 	handle    d3dReleaser
 }
 
@@ -1955,10 +1962,7 @@ func (c *d3dGPUController) MountOrResize(pw, ph uint32) bool {
 			adapter = p.AdapterInfo()
 		}
 		adapter.API = driver.GPUAPIDirect3D11
-		featureLevel := d3dFeatureLevel11_0
-		if fl, ok := c.ops.(d3dFeatureLevelOps); ok {
-			featureLevel = fl.FeatureLevel()
-		}
+		featureLevel := c.featureLevel()
 		feats := d3d11FeaturesForFeatureLevel(featureLevel)
 		if fo, ok := c.ops.(d3dFormatOps); ok {
 			feats.FormatUsages = d3dFormatUsages(fo)
@@ -1992,6 +1996,13 @@ func (c *d3dGPUController) MountOrResize(pw, ph uint32) bool {
 		})
 	}
 	return true
+}
+
+func (c *d3dGPUController) featureLevel() uint32 {
+	if fl, ok := c.ops.(d3dFeatureLevelOps); ok {
+		return fl.FeatureLevel()
+	}
+	return d3dFeatureLevel11_0
 }
 
 // NotifyDeviceLost releases all GPU resources, marks the controller lost, and emits GPUEventDeviceLost once for the active generation.
@@ -2572,6 +2583,10 @@ func (c *d3dGPUController) execCreateOrWrite(op driver.GPUResourceOp) bool {
 			c.emitError(driver.GPUErrorShaderCompile, err.Error())
 			return false
 		}
+		if err := d3dCheckGraphicsUAVs(compiled, len(op.Pipeline.Targets), c.featureLevel()); err != nil {
+			c.emitError(driver.GPUErrorUnsupported, err.Error())
+			return false
+		}
 		elements, strides := d3dBuildInputElements(op.Pipeline.VertexBuffers)
 		rs := d3dRasterizerDescriptor(op.Pipeline.Primitive, op.Pipeline.DepthStencil, op.Pipeline.SampleCount)
 		dss := d3dDepthStencilDescriptor(op.Pipeline.DepthStencil)
@@ -2598,6 +2613,7 @@ func (c *d3dGPUController) execCreateOrWrite(op driver.GPUResourceOp) bool {
 			topology:  d3dPrimitiveTopology(op.Pipeline.Primitive.Topology),
 			vsRegs:    compiled.VSRegisters,
 			psRegs:    compiled.PSRegisters,
+			uavRegs:   d3dUAVRegisters(compiled.VSRegisters, compiled.PSRegisters),
 			handle:    handle,
 		}
 		return true
@@ -2829,6 +2845,57 @@ func d3dStorageMipFloor(regs []d3dRegisterBinding, bound [8]*d3dTrackedBindGroup
 		}
 	}
 	return floor
+}
+
+func d3dIsUAVBinding(k shaderir.BindingKind) bool {
+	return k == shaderir.BindingStorageBufferReadWrite || k == shaderir.BindingStorageTexture
+}
+
+// d3dUAVRegisters returns the read-write storage buffers and storage textures of a render pipeline's stages, each once.
+func d3dUAVRegisters(vs, ps []d3dRegisterBinding) []d3dRegisterBinding {
+	var out []d3dRegisterBinding
+	for _, rb := range slices.Concat(vs, ps) {
+		if d3dIsUAVBinding(rb.Kind) && !slices.Contains(out, rb) {
+			out = append(out, rb)
+		}
+	}
+	return out
+}
+
+// d3dCheckGraphicsUAVs returns an error where a device of featureLevel cannot bind the read-write storage buffers and storage textures of a render pipeline that draws to targets render targets, whose writes would be dropped. Those of every graphics stage are bound to the output merger, in one row of slots with the render targets, which take the first ones.
+func d3dCheckGraphicsUAVs(c d3dCompiledHLSL, targets int, featureLevel uint32) error {
+	slots := 0
+	switch {
+	case featureLevel >= d3dFeatureLevel11_1:
+		slots = d3d11_1UAVSlots
+	case featureLevel >= d3dFeatureLevel11_0:
+		slots = d3d11UAVSlots
+	}
+	for _, v := range c.VSRegisters {
+		if !d3dIsUAVBinding(v.Kind) {
+			continue
+		}
+		if featureLevel < d3dFeatureLevel11_1 {
+			return fmt.Errorf("d3d11: the vertex stage's read-write storage binding @group(%d) @binding(%d) needs Direct3D feature level 11_1", v.Group, v.Binding)
+		}
+		for _, p := range c.PSRegisters {
+			if d3dIsUAVBinding(p.Kind) && p.Group == v.Group && p.Binding == v.Binding && p.Register != v.Register {
+				return fmt.Errorf("d3d11: the vertex and fragment stages both write @group(%d) @binding(%d), which Direct3D 11 binds only where one shader module declares it for both", v.Group, v.Binding)
+			}
+		}
+	}
+	n := 0
+	for _, p := range c.PSRegisters {
+		if d3dIsUAVBinding(p.Kind) {
+			n++
+		}
+	}
+	for _, p := range c.PSRegisters {
+		if d3dIsUAVBinding(p.Kind) && (int(p.Register) < targets || int(p.Register) >= slots) {
+			return fmt.Errorf("d3d11: this device cannot bind the fragment stage's %d read-write storage buffers and storage textures beside %d color targets", n, targets)
+		}
+	}
+	return nil
 }
 
 // d3dBindingStageKind is a helper alias for readability when dispatching shaderir.BindingKind in native binding loops.

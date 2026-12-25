@@ -178,14 +178,20 @@ func (g *gfx) release() {
 	g.brushSet = false
 }
 
-// createD3D makes a Direct3D 11 device of driver with BGRA support, for
-// Direct2D, and video support, for Media Foundation, which some drivers
-// lack.
+// createD3D makes a Direct3D 11 device of driver with BGRA support, for Direct2D, and video support, for Media Foundation, which some drivers lack.
 func createD3D(driver uintptr) (*comObject, error) {
+	return createD3DAt(driver, d3dFeatureLevels[:])
+}
+
+// d3dFeatureLevels are the feature levels a device takes the highest it can of. D3D11CreateDevice gives 11_1, which vertex shaders need to write storage buffers and textures, only to a caller that names it.
+var d3dFeatureLevels = [...]uint32{d3dFeatureLevel11_1, d3dFeatureLevel11_0, 0xa100, 0xa000, 0x9300, 0x9200, 0x9100}
+
+// createD3DAt is createD3D for a device of the highest of levels, which are in descending order.
+func createD3DAt(driver uintptr, levels []uint32) (*comObject, error) {
 	var device *comObject
 	var hr uintptr
 	for _, flags := range []uintptr{d3dBGRASupport | d3dVideoSupport, d3dBGRASupport} {
-		hr, _, _ = d3d11CreateDevice.Call(0, driver, 0, flags, 0, 0, d3dSDKVersion,
+		hr, _, _ = d3d11CreateDevice.Call(0, driver, 0, flags, uintptr(unsafe.Pointer(&levels[0])), uintptr(len(levels)), d3dSDKVersion,
 			uintptr(unsafe.Pointer(&device)), 0, 0)
 		if !failed(hr) && device != nil {
 			return device, nil

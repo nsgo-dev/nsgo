@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -53,6 +54,7 @@ const (
 	ctxBegin                        = 27
 	ctxEnd                          = 28
 	ctxGetData                      = 29
+	ctxOMSetRenderTargetsAndUAVs    = 34 // OMSetRenderTargetsAndUnorderedAccessViews
 	ctxOMSetBlendState              = 35
 	ctxOMSetDepthStencilState       = 36
 	ctxDrawIndexedInstancedIndirect = 39
@@ -1388,12 +1390,27 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 		maxPSSRV        uint32
 		maxVB           uint32
 		boundIB         bool
+		uavStart        int // the bound UAVs' first slot, and how many they span
+		uavCount        int
+		writtenDualCBs  []*d3dTrackedBuffer
 	)
 	defer func() {
 		if ctx1 != nil {
 			ctx1.release()
 		}
 	}()
+
+	// setUAVs binds uavs, whose first is slot uavStart's, to the output merger beside the pass's render targets, for every graphics stage.
+	setUAVs := func(uavs []uintptr) {
+		ctx.call(ctxOMSetRenderTargetsAndUAVs, d3d11KeepRenderTargets, 0, 0, uintptr(uavStart), uintptr(len(uavs)), uintptr(unsafe.Pointer(&uavs[0])), 0)
+		uavCount = len(uavs)
+	}
+	unbindUAVs := func() {
+		if uavCount > 0 {
+			setUAVs(make([]uintptr, uavCount))
+			uavCount = 0
+		}
+	}
 
 	syncDrawState := func() bool {
 		if activePipe == nil || activePH == nil {
@@ -1429,6 +1446,8 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 		}
 		if bgDirty {
 			bgDirty = false
+			// Direct3D 11 leaves an SRV unbound while a UAV of the same subresource is bound, so the previous draw's UAVs go first.
+			unbindUAVs()
 			for _, rb := range activePipe.vsRegs {
 				e, offset, ok := d3dResolveBindingWithOffset(rb, boundGroups, boundDynOffsets)
 				if !ok {
@@ -1443,8 +1462,12 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 					}
 				case shaderir.BindingTexture:
 					if tt := lookup.textures[e.Texture]; tt != nil {
-						if th, _ := tt.handle.(*d3d11TextureHandle); th != nil && th.srv != nil {
-							ptr := th.srv.ptr()
+						if th, _ := tt.handle.(*d3d11TextureHandle); th != nil {
+							srv := th.sampledSRV(g.d3d, tt.srvDesc, d3dStorageMipFloor(activePipe.uavRegs, boundGroups, e.Texture))
+							if srv == nil {
+								continue
+							}
+							ptr := srv.ptr()
 							ctx.call(ctxVSSetShaderResources, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)))
 							maxVSSRV = max(maxVSSRV, rb.Register+1)
 						}
@@ -1482,8 +1505,12 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 					}
 				case shaderir.BindingTexture:
 					if tt := lookup.textures[e.Texture]; tt != nil {
-						if th, _ := tt.handle.(*d3d11TextureHandle); th != nil && th.srv != nil {
-							ptr := th.srv.ptr()
+						if th, _ := tt.handle.(*d3d11TextureHandle); th != nil {
+							srv := th.sampledSRV(g.d3d, tt.srvDesc, d3dStorageMipFloor(activePipe.uavRegs, boundGroups, e.Texture))
+							if srv == nil {
+								continue
+							}
+							ptr := srv.ptr()
 							ctx.call(ctxPSSetShaderResources, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)))
 							maxPSSRV = max(maxPSSRV, rb.Register+1)
 						}
@@ -1506,6 +1533,35 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 						}
 					}
 				}
+			}
+			// One call binds every UAV, as each replaces those bound before.
+			var uavs [d3d11_1UAVSlots]uintptr
+			first, end := len(uavs), 0
+			for _, rb := range activePipe.uavRegs {
+				e, offset, ok := d3dResolveBindingWithOffset(rb, boundGroups, boundDynOffsets)
+				if !ok || int(rb.Register) >= len(uavs) {
+					continue
+				}
+				var uav *comObject
+				if rb.Kind == shaderir.BindingStorageTexture {
+					if tt := lookup.textures[e.Texture]; tt != nil {
+						th, _ := tt.handle.(*d3d11TextureHandle)
+						uav = th.storageUAV(g.d3d, tt.uavDesc, e.MipLevel, e.ArrayLayer)
+					}
+				} else if tb := lookup.buffers[e.Buffer]; tb != nil {
+					bh, _ := tb.handle.(*d3d11BufferHandle)
+					if uav = bh.uavForRange(g.d3d, tb.mainDesc.byteWidth, offset, e.Size); uav != nil && bh.cb != nil && len(tb.cbShadow) > 0 && !slices.Contains(writtenDualCBs, tb) {
+						writtenDualCBs = append(writtenDualCBs, tb)
+					}
+				}
+				if uav != nil {
+					uavs[rb.Register] = uav.ptr()
+					first, end = min(first, int(rb.Register)), max(end, int(rb.Register)+1)
+				}
+			}
+			if first < end {
+				uavStart = first
+				setUAVs(uavs[first:end])
 			}
 		}
 		return true
@@ -1620,6 +1676,7 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 		}
 	}
 
+	unbindUAVs()
 	// Unbind render targets, SRVs, and pipeline states so Direct2D, shaderView, glassView, and subsequent passes never see stale D3D11 state or RTV/SRV hazards.
 	ctx.call(ctxOMSetRenderTargets, 0, 0, 0)
 	ctx.call(ctxRSSetState, 0)
@@ -1651,6 +1708,9 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 	}
 	if drewSwap && swap != nil && swap.hdrSwap != nil {
 		swap.presentHDR(ctx)
+	}
+	if hr, err := d3dSyncDualCBs(g.d3d, ctx, writtenDualCBs); err != nil {
+		return drewSwap, hr, err
 	}
 
 	return drewSwap, 0, nil

@@ -3,6 +3,7 @@ package hlsl
 import (
 	"fmt"
 	"go/constant"
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
@@ -19,16 +20,63 @@ type RegisterBinding struct {
 
 // PipelineSource holds HLSL Shader Model 5.0 vertex, pixel, and/or compute shader sources and register bindings compiled from a GPU pipeline shaderir.Program.
 type PipelineSource struct {
-	VertexSource          string
-	PixelSource           string
-	ComputeSource         string
-	VertexEntry           string
-	PixelEntry            string
-	ComputeEntry          string
-	WorkgroupSize         [3]uint32
-	Registers             []RegisterBinding
+	VertexSource  string
+	PixelSource   string
+	ComputeSource string
+	VertexEntry   string
+	PixelEntry    string
+	ComputeEntry  string
+	WorkgroupSize [3]uint32
+	// Registers are the bindings' registers in ComputeSource. Uniform buffers, textures, read-only storage buffers and samplers have the same ones in every stage.
+	Registers []RegisterBinding
+	// VertexRegisters and PixelRegisters are the registers in VertexSource and PixelSource. Of the read-write storage buffers and storage textures they hold only those the stage uses.
+	VertexRegisters       []RegisterBinding
+	PixelRegisters        []RegisterBinding
 	HasNumWorkgroups      bool
 	NumWorkgroupsRegister uint32
+}
+
+// maxUAVSlots is how many unordered access view slots Direct3D 11.1 has (D3D11_1_UAV_SLOT_COUNT).
+const maxUAVSlots = 64
+
+func isUAVBinding(k shaderir.BindingKind) bool {
+	return k == shaderir.BindingStorageBufferReadWrite || k == shaderir.BindingStorageTexture
+}
+
+// graphicsUAVRegisters gives p's read-write storage buffers and storage textures their registers in the vertex and pixel shaders, whose UAVs share one row of slots with the pass's render targets, which take the first ones. The fragment stage's count down from u7, the last slot of feature level 11_0, so they stay clear of the targets, and those past the eighth go on from u8. The ones only the vertex stage uses count down from u63, as that stage needs feature level 11_1 and may come from a program that does not know the fragment's. What neither stage uses takes the slots left, which no source reads.
+func graphicsUAVRegisters(p *shaderir.Program, vertexUses, fragmentUses []bool) ([]uint32, error) {
+	regs := make([]uint32, len(p.Bindings))
+	var fragment, vertex, unused []int
+	for i, b := range p.Bindings {
+		switch {
+		case !isUAVBinding(b.Kind):
+		case fragmentUses[i]:
+			fragment = append(fragment, i)
+		case vertexUses[i]:
+			vertex = append(vertex, i)
+		default:
+			unused = append(unused, i)
+		}
+	}
+	next := uint32(max(len(fragment), 8))
+	if int(next)+len(vertex)+len(unused) > maxUAVSlots {
+		return nil, fmt.Errorf("hlsl: Direct3D 11 has no slots for %d read-write storage buffers and storage textures", len(fragment)+len(vertex)+len(unused))
+	}
+	for n, i := range fragment {
+		if n < 8 {
+			regs[i] = uint32(7 - n)
+		} else {
+			regs[i] = uint32(n)
+		}
+	}
+	for n, i := range vertex {
+		regs[i] = uint32(maxUAVSlots - 1 - n)
+	}
+	for _, i := range unused {
+		regs[i] = next
+		next++
+	}
+	return regs, nil
 }
 
 // CompilePipeline emits HLSL SM 5.0 vertex, pixel, and/or compute shaders for a 3D GPU pipeline program.
@@ -84,6 +132,26 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 			w.bindingReg[i] = sReg
 			w.regs = append(w.regs, RegisterBinding{Group: b.Group, Binding: b.Binding, Kind: b.Kind, Register: sReg})
 			sReg++
+		}
+	}
+	vertexUses, fragmentUses := p.UsedBindings(p.VertexFunc.Block), p.UsedBindings(p.FragmentFunc.Block)
+	uavRegs, err := graphicsUAVRegisters(p, vertexUses, fragmentUses)
+	if err != nil {
+		return PipelineSource{}, err
+	}
+	graphicsReg := slices.Clone(w.bindingReg)
+	var vertexRegs, pixelRegs []RegisterBinding
+	for i, b := range p.Bindings {
+		uav := isUAVBinding(b.Kind)
+		if uav {
+			graphicsReg[i] = uavRegs[i]
+		}
+		rb := RegisterBinding{Group: b.Group, Binding: b.Binding, Kind: b.Kind, Register: graphicsReg[i]}
+		if !uav || vertexUses[i] {
+			vertexRegs = append(vertexRegs, rb)
+		}
+		if !uav || fragmentUses[i] {
+			pixelRegs = append(pixelRegs, rb)
 		}
 	}
 	for _, wt := range p.Workgroups {
@@ -160,33 +228,8 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 	for i, rt := range w.arrayReturnTypes {
 		header = append(header, fmt.Sprintf("struct R%d {", i), fmt.Sprintf("\t%s;", w.declVar(rt, "v")), "};", "")
 	}
-	for i, b := range p.Bindings {
-		reg := w.bindingReg[i]
-		switch b.Kind {
-		case shaderir.BindingUniformBuffer:
-			header = append(header, fmt.Sprintf("cbuffer CB%d : register(b%d) {", i, reg))
-			header = append(header, fmt.Sprintf("\t%s;", w.declVar(b.Type, fmt.Sprintf("B%d", i))))
-			header = append(header, "};")
-		case shaderir.BindingStorageBufferRead:
-			header = append(header, fmt.Sprintf("ByteAddressBuffer B%d : register(t%d);", i, reg))
-		case shaderir.BindingStorageBufferReadWrite:
-			header = append(header, fmt.Sprintf("RWByteAddressBuffer B%d : register(u%d);", i, reg))
-		case shaderir.BindingTexture:
-			header = append(header, fmt.Sprintf("%s B%d : register(t%d);", w.typeStr(b.Type), i, reg))
-		case shaderir.BindingStorageTexture:
-			rw := "RWTexture2D"
-			if b.Type.Main == shaderir.TextureStorage3D {
-				rw = "RWTexture3D"
-			}
-			header = append(header, fmt.Sprintf("%s<%s> B%d : register(u%d);", rw, hlslStorageTexelType(b.StorageFormat), i, reg))
-		case shaderir.BindingSampler:
-			samp := "SamplerState"
-			if b.Type.Main == shaderir.SamplerComparison {
-				samp = "SamplerComparisonState"
-			}
-			header = append(header, fmt.Sprintf("%s B%d : register(s%d);", samp, i, reg))
-		}
-	}
+	types := header
+	header = nil
 	var numWorkgroupsReg uint32
 	if w.usesNumWorkgroups {
 		if bReg >= 14 {
@@ -247,8 +290,7 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		}
 		wgDecls = append(wgDecls, fmt.Sprintf("groupshared %s W%d%s;", w.typeStr(elem), i, dims.String()))
 	}
-	headerWithHelpers := append(append([]string{}, header...), varyings...)
-	headerWithHelpers = append(headerWithHelpers, nonComputeHelpers...)
+	headerWithHelpers := slices.Concat(types, w.declareBindings(graphicsReg), header, varyings, nonComputeHelpers)
 
 	hdr := strings.Join(headerWithHelpers, "\n")
 	var vsSrc, psSrc, csSrc string
@@ -259,7 +301,7 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		psSrc = strings.TrimSpace(hdr+"\n"+strings.Join(psBody, "\n")) + "\n"
 	}
 	if len(csBody) > 0 {
-		csHeader := append(append([]string{}, header...), wgDecls...)
+		csHeader := slices.Concat(types, w.declareBindings(w.bindingReg), header, wgDecls)
 		if len(wgDecls) > 0 {
 			csHeader = append(csHeader, "")
 		}
@@ -277,9 +319,44 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		ComputeEntry:          cEntry,
 		WorkgroupSize:         p.ComputeFunc.WorkgroupSize,
 		Registers:             w.regs,
+		VertexRegisters:       vertexRegs,
+		PixelRegisters:        pixelRegs,
 		HasNumWorkgroups:      w.usesNumWorkgroups,
 		NumWorkgroupsRegister: numWorkgroupsReg,
 	}, nil
+}
+
+// declareBindings declares p's bindings at regs, their registers in one stage's source.
+func (w *pipeWriter) declareBindings(regs []uint32) []string {
+	var lines []string
+	for i, b := range w.p.Bindings {
+		reg := regs[i]
+		switch b.Kind {
+		case shaderir.BindingUniformBuffer:
+			lines = append(lines, fmt.Sprintf("cbuffer CB%d : register(b%d) {", i, reg))
+			lines = append(lines, fmt.Sprintf("\t%s;", w.declVar(b.Type, fmt.Sprintf("B%d", i))))
+			lines = append(lines, "};")
+		case shaderir.BindingStorageBufferRead:
+			lines = append(lines, fmt.Sprintf("ByteAddressBuffer B%d : register(t%d);", i, reg))
+		case shaderir.BindingStorageBufferReadWrite:
+			lines = append(lines, fmt.Sprintf("RWByteAddressBuffer B%d : register(u%d);", i, reg))
+		case shaderir.BindingTexture:
+			lines = append(lines, fmt.Sprintf("%s B%d : register(t%d);", w.typeStr(b.Type), i, reg))
+		case shaderir.BindingStorageTexture:
+			rw := "RWTexture2D"
+			if b.Type.Main == shaderir.TextureStorage3D {
+				rw = "RWTexture3D"
+			}
+			lines = append(lines, fmt.Sprintf("%s<%s> B%d : register(u%d);", rw, hlslStorageTexelType(b.StorageFormat), i, reg))
+		case shaderir.BindingSampler:
+			samp := "SamplerState"
+			if b.Type.Main == shaderir.SamplerComparison {
+				samp = "SamplerComparisonState"
+			}
+			lines = append(lines, fmt.Sprintf("%s B%d : register(s%d);", samp, i, reg))
+		}
+	}
+	return lines
 }
 
 // emitPaddedStructFields gives HLSL structs the offsets and stride used by

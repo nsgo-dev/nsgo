@@ -1,6 +1,7 @@
 package hlsl_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -1079,4 +1080,71 @@ fn shade(uv: vec2f) -> vec4f {
 			}
 		}
 	})
+}
+
+// The vertex and fragment stages' UAVs share one row of slots with the color targets, so their registers stay clear of the targets' and of each other's, while the compute stage's start at u0 (#6156).
+func TestGraphicsStorageRegisters(t *testing.T) {
+	prog, err := wgsl.CompilePipeline(`
+@group(0) @binding(0) var<storage, read_write> kernelOnly: array<u32>;
+@group(0) @binding(1) var dst: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(2) var<storage, read_write> counts: array<u32>;
+@group(0) @binding(3) var<storage, read_write> seen: array<u32>;
+@group(0) @binding(4) var<uniform> tint: vec4<f32>;
+
+fn count(i: u32) { counts[i] = 1u; }
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+	seen[i] = i;
+	return vec4<f32>(0.0);
+}
+@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+	textureStore(dst, vec2<i32>(at.xy), tint);
+	count(3u);
+	return tint;
+}
+@compute @workgroup_size(1) fn cs() {
+	kernelOnly[0] = 1u;
+	count(0u);
+}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := hlsl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		buffer  = shaderir.BindingStorageBufferReadWrite
+		texture = shaderir.BindingStorageTexture
+	)
+	tint := hlsl.RegisterBinding{Binding: 4, Kind: shaderir.BindingUniformBuffer}
+	for _, tc := range []struct {
+		stage string
+		got   []hlsl.RegisterBinding
+		want  []hlsl.RegisterBinding
+	}{
+		{"vertex", out.VertexRegisters, []hlsl.RegisterBinding{{Binding: 3, Kind: buffer, Register: 63}, tint}},
+		{"pixel", out.PixelRegisters, []hlsl.RegisterBinding{{Binding: 1, Kind: texture, Register: 7}, {Binding: 2, Kind: buffer, Register: 6}, tint}},
+		{"compute", out.Registers, []hlsl.RegisterBinding{{Binding: 0, Kind: buffer}, {Binding: 1, Kind: texture, Register: 1}, {Binding: 2, Kind: buffer, Register: 2}, {Binding: 3, Kind: buffer, Register: 3}, tint}},
+	} {
+		if !slices.Equal(tc.got, tc.want) {
+			t.Errorf("%s registers = %+v, want %+v", tc.stage, tc.got, tc.want)
+		}
+	}
+	graphics := []string{"RWByteAddressBuffer B0 : register(u8);", "RWTexture2D<float4> B1 : register(u7);", "RWByteAddressBuffer B2 : register(u6);", "RWByteAddressBuffer B3 : register(u63);"}
+	for _, tc := range []struct {
+		stage, source string
+		want          []string
+	}{
+		{"vertex", out.VertexSource, graphics},
+		{"pixel", out.PixelSource, graphics},
+		{"compute", out.ComputeSource, []string{"RWByteAddressBuffer B0 : register(u0);", "RWTexture2D<float4> B1 : register(u1);", "RWByteAddressBuffer B2 : register(u2);", "RWByteAddressBuffer B3 : register(u3);"}},
+	} {
+		for _, want := range tc.want {
+			if !strings.Contains(tc.source, want) {
+				t.Errorf("the %s source lacks %q:\n%s", tc.stage, want, tc.source)
+			}
+		}
+	}
 }

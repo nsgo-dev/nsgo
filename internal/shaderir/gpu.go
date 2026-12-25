@@ -295,6 +295,21 @@ func (p *Program) SampledTextures() []bool {
 	return sampled
 }
 
+// UsedBindings reports, for each binding, whether entry, the block of an entry point, or a function it reaches names it.
+func (p *Program) UsedBindings(entry *Block) []bool {
+	used := make([]bool, len(p.Bindings))
+	visit := func(e *Expr) {
+		if e.Type == BindingVariable && e.Index >= 0 && e.Index < len(used) {
+			used[e.Index] = true
+		}
+	}
+	walkExprs(visit, entry)
+	for _, f := range p.ReachableFuncsFromBlock(entry) {
+		walkExprs(visit, f.Block)
+	}
+	return used
+}
+
 // FuncsInCallOrder returns p.Funcs with every function after the functions it calls, otherwise in source order. WGSL lets a function call one declared later, but MSL, HLSL and GLSL need a function declared before its first call, so their pipeline backends emit functions in this order. WGSL forbids recursion; a cycle, which the front end rejects, keeps the order in which it is first reached.
 func (p *Program) FuncsInCallOrder() []Func {
 	pos := make(map[int]int, len(p.Funcs))

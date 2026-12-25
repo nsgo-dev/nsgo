@@ -332,21 +332,8 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 			dispatched = false
 			return 0, nil
 		}
-		for _, tb := range dirtyDualCBs {
-			bh, _ := tb.handle.(*d3d11BufferHandle)
-			if bh == nil || bh.buf == nil || bh.cb == nil || len(tb.cbShadow) == 0 {
-				continue
-			}
-			nBytes := min(uint64(len(tb.cbShadow)), uint64(tb.mainDesc.byteWidth))
-			if nBytes == 0 {
-				continue
-			}
-			raw, hr, err := d3dReadBufferRegion(g.d3d, ctx, bh.buf, 0, nBytes)
-			if err != nil {
-				return hr, err
-			}
-			copy(tb.cbShadow[:nBytes], raw)
-			ctx.call(ctxUpdateSubresource, bh.cb.ptr(), 0, 0, uintptr(unsafe.Pointer(&tb.cbShadow[0])), 0, 0)
+		if hr, err := d3dSyncDualCBs(g.d3d, ctx, dirtyDualCBs); err != nil {
+			return hr, err
 		}
 		dirtyDualCBs = dirtyDualCBs[:0]
 		dispatched = false
@@ -542,6 +529,27 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 	unbindViews()
 	if hr, err := syncDirtyDualCBs(); err != nil {
 		return hr, err
+	}
+	return 0, nil
+}
+
+// d3dSyncDualCBs copies written, buffers a shader wrote through a UAV, into the constant buffer each keeps beside its main one.
+func d3dSyncDualCBs(d3d, ctx *comObject, written []*d3dTrackedBuffer) (uint32, error) {
+	for _, tb := range written {
+		bh, _ := tb.handle.(*d3d11BufferHandle)
+		if bh == nil || bh.buf == nil || bh.cb == nil || len(tb.cbShadow) == 0 {
+			continue
+		}
+		nBytes := min(uint64(len(tb.cbShadow)), uint64(tb.mainDesc.byteWidth))
+		if nBytes == 0 {
+			continue
+		}
+		raw, hr, err := d3dReadBufferRegion(d3d, ctx, bh.buf, 0, nBytes)
+		if err != nil {
+			return hr, err
+		}
+		copy(tb.cbShadow[:nBytes], raw)
+		ctx.call(ctxUpdateSubresource, bh.cb.ptr(), 0, 0, uintptr(unsafe.Pointer(&tb.cbShadow[0])), 0, 0)
 	}
 	return 0, nil
 }

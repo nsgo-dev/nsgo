@@ -34,8 +34,9 @@ func translatePipelineHLSL(vs, fs *shaderir.Program, art *driver.GPUPipelineArti
 				ps.HLSLPixel = hlslSrc.PixelSource
 				art.HLSLPixelSource = hlslSrc.PixelSource
 				art.HLSLPixelEntry = hlslSrc.PixelEntry
+				art.HLSLPixelRegisters = convertHLSLRegisters(hlslSrc.PixelRegisters)
 			}
-			art.HLSLRegisters = convertHLSLRegisters(hlslSrc.Registers)
+			art.HLSLRegisters = convertHLSLRegisters(hlslSrc.VertexRegisters)
 			return nil
 		}
 		vsSrc, err := hlsl.CompilePipeline(vs)
@@ -55,8 +56,8 @@ func translatePipelineHLSL(vs, fs *shaderir.Program, art *driver.GPUPipelineArti
 		art.HLSLPixelSource = fsSrc.PixelSource
 		art.HLSLVertexEntry = vsSrc.VertexEntry
 		art.HLSLPixelEntry = fsSrc.PixelEntry
-		art.HLSLRegisters = convertHLSLRegisters(vsSrc.Registers)
-		art.HLSLPixelRegisters = convertHLSLRegisters(fsSrc.Registers)
+		art.HLSLRegisters = convertHLSLRegisters(vsSrc.VertexRegisters)
+		art.HLSLPixelRegisters = convertHLSLRegisters(fsSrc.PixelRegisters)
 		return nil
 	})
 }
