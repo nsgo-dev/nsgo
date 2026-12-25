@@ -39,7 +39,7 @@ ui.Menu{Trigger: ui.Button{Text: "View", Variant: ui.ButtonGhost}, Children: []c
 
 ## Context menus
 
-`ui.ContextMenu` opens items on a right-click, or a long press on touch screens:
+`ui.ContextMenu` opens items on a right-click, or a long press on touch screens (`NoLongPress` turns the touch hold off, and `AnchorAt` places a menu opened through `Open`):
 
 ```go preview=menu/context height=220
 ui.ContextMenu{Trigger: fileRow, Children: []core.Node{
@@ -65,6 +65,6 @@ base.MenuButton{Label: "Sort", Children: []core.Node{sortLabel}, Items: func() [
 
 ## Keyboard
 
-Escape or a press outside closes a menu unless `NoCloseOnPressOutside` is set (which still reports `OnCancel` on desktops). Arrow keys move through items, Right opens a submenu, and Return chooses.
+Escape or a press outside closes a menu unless `NoCloseOnPressOutside` is set (which still reports `OnCancel` on desktops); `ConsumeOutsidePress` closes a popup menu on an outside press without passing that press through to what is underneath. Arrow keys move through items, Right opens a submenu, and Return chooses.
 
 Need your own look? Use [`base.Menu`](../authoring/base.md#menu).

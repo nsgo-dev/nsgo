@@ -26,7 +26,8 @@ ui.Input{
 - `KeyboardType`（`KeyboardTypeFunc`）选择手机键盘，比如 `core.KeyboardEmail`；`ReturnKeyType`（`ReturnKeyTypeFunc`）和 `SubmitBehavior`（`SubmitBehaviorFunc`）原地更新回车键外观与提交行为，保留焦点与选区。
 - `AutoComplete` 告诉系统要自动填充什么。
 - `MaxLength` 限制长度。
-- `OnKeyPress` 和 `OnPaste` 接收按键和粘贴。
+- `OnKeyPress` 和 `OnPaste` 接收按键和粘贴；设 `PasteBehavior: core.PasteReport` 时可调用 `Ref.InsertText` 作为一次编辑替换选区或在光标处插入。
+- `OnContextMenu` 用自定义菜单替代系统的编辑菜单（`ContextMenuEvent.Anchor` 给出所选行或文本框的纵向范围，便于在文字旁而非遮挡文字处弹出菜单）；选区保持原生，`Ref.EditActions` 报告可执行的编辑动作并由 `Ref` 的 `Cut`、`Copy`、`Paste`、`SelectAll`、`Undo`、`Redo` 执行。位于 `ContextMenu` 触发器中的文本框会改为打开该菜单。
 - `Suggest` 配合 `ui.SuggestList`，在 `@` 或其他触发字符后提供补全。
 
 ## 焦点与键盘

@@ -39,7 +39,7 @@ ui.Menu{Trigger: ui.Button{Text: "显示", Variant: ui.ButtonGhost}, Children: [
 
 ## 右键菜单
 
-`ui.ContextMenu` 在右键或触屏长按时打开菜单项：
+`ui.ContextMenu` 在右键或触屏长按时打开菜单项（`NoLongPress` 可关闭触屏长按触发，`AnchorAt` 为通过 `Open` 打开的菜单提供锚点位置）：
 
 ```go preview=menu/context height=220
 ui.ContextMenu{Trigger: fileRow, Children: []core.Node{
@@ -47,6 +47,8 @@ ui.ContextMenu{Trigger: fileRow, Children: []core.Node{
 	ui.MenuItem{Text: "删除", Variant: ui.MenuItemDanger, OnSelect: remove},
 }}
 ```
+
+触发器中的文本框会打开这些菜单项来替代系统的编辑菜单（[文本框](input.md)）。
 
 ## 系统菜单
 
@@ -63,6 +65,6 @@ base.MenuButton{Label: "排序", Children: []core.Node{sortLabel}, Items: func()
 
 ## 键盘
 
-按 Esc 或点击外部关闭菜单。方向键在菜单项间移动，右方向键打开子菜单，回车选择。
+按 Esc 或点击外部关闭菜单，除非设置了 `NoCloseOnPressOutside`（桌面端仍报告 `OnCancel`）；`ConsumeOutsidePress` 可让点击外部在关闭弹出菜单时不穿透到底下内容。方向键在菜单项间移动，右方向键打开子菜单，回车选择。
 
 需要自己的外观？用 [`base.Menu`](../authoring/base.md#menu)。
