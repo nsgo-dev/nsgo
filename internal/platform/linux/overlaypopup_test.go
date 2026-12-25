@@ -4,6 +4,7 @@ package linux
 
 import (
 	"testing"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -196,6 +197,10 @@ func TestPopupPlacementCacheAndSameAnchorResize(t *testing.T) {
 	prevValign := gtkWidgetSetValign
 	prevDraw := gtkWidgetQueueDraw
 	prevResize := gtkWidgetQueueResize
+	prevAddCSS := gtkWidgetAddCSSClass
+	prevRemoveCSS := gtkWidgetRemoveCSSClass
+	prevCSSNew := gtkCssProviderNew
+	prevDisplay := gdkDisplayGetDefault
 	t.Cleanup(func() {
 		gtkPopoverSetPosition = prevSetPos
 		gtkPopoverSetPointingTo = prevSetPoint
@@ -205,6 +210,10 @@ func TestPopupPlacementCacheAndSameAnchorResize(t *testing.T) {
 		gtkWidgetSetValign = prevValign
 		gtkWidgetQueueDraw = prevDraw
 		gtkWidgetQueueResize = prevResize
+		gtkWidgetAddCSSClass = prevAddCSS
+		gtkWidgetRemoveCSSClass = prevRemoveCSS
+		gtkCssProviderNew = prevCSSNew
+		gdkDisplayGetDefault = prevDisplay
 	})
 
 	type call struct {
@@ -217,6 +226,7 @@ func TestPopupPlacementCacheAndSameAnchorResize(t *testing.T) {
 	var lastRect gdkRectangle
 	var lastOX, lastOY int32
 	var draws, resizes int
+	var addedClasses, removedClasses []string
 
 	gtkPopoverSetPosition = func(_ uintptr, pos int32) { lastPos = pos }
 	gtkPopoverSetPointingTo = func(_ uintptr, r *gdkRectangle) { lastRect = *r }
@@ -226,6 +236,10 @@ func TestPopupPlacementCacheAndSameAnchorResize(t *testing.T) {
 	gtkWidgetSetValign = func(uintptr, int32) {}
 	gtkWidgetQueueDraw = func(uintptr) { draws++ }
 	gtkWidgetQueueResize = func(uintptr) { resizes++ }
+	gtkWidgetAddCSSClass = func(_ uintptr, c *byte) { addedClasses = append(addedClasses, goStringPtr(c)) }
+	gtkWidgetRemoveCSSClass = func(_ uintptr, c *byte) { removedClasses = append(removedClasses, goStringPtr(c)) }
+	gtkCssProviderNew = nil
+	gdkDisplayGetDefault = func() uintptr { return 0 }
 
 	shadowStyle := driver.ViewStyle{
 		Effects: &driver.Effects{
@@ -233,8 +247,8 @@ func TestPopupPlacementCacheAndSameAnchorResize(t *testing.T) {
 		},
 	}
 	mx, my := popupMargin(&shadowStyle)
-	if mx != 39 || my != 45 {
-		t.Fatalf("popupMargin = (%v, %v), want (39, 45)", mx, my)
+	if mx != 45 || my != 45 {
+		t.Fatalf("popupMargin = (%v, %v), want symmetric (45, 45)", mx, my)
 	}
 
 	v := &view{
@@ -249,21 +263,25 @@ func TestPopupPlacementCacheAndSameAnchorResize(t *testing.T) {
 	}
 	p := &overlayPopup{w: &window{}, v: v, popover: 10, painter: 11}
 
-	// 1. Initial placement requests Bottom with negative shadow offset oy=-45.
+	// 1. Initial placement requests Bottom with zero shadow offset (shadow lives in CSS box-shadow)
+	// and painter sized to the frame alone.
 	p.place()
-	if len(calls) != 1 || calls[0].pos != 3 || calls[0].ox != -39 || calls[0].oy != -45 {
-		t.Fatalf("initial placement = %+v, want pos=Bottom(3) ox=-39 oy=-45", calls)
+	if len(calls) != 1 || calls[0].pos != 3 || calls[0].ox != 0 || calls[0].oy != 0 {
+		t.Fatalf("initial placement = %+v, want pos=Bottom(3) ox=0 oy=0", calls)
+	}
+	if p.width != 220 || p.height != 300 {
+		t.Fatalf("painter size = %dx%d, want frame size 220x300", p.width, p.height)
+	}
+	if len(addedClasses) != 1 || addedClasses[0] != "nsgo-popup-shadow-45" {
+		t.Fatalf("added shadow classes = %v, want [nsgo-popup-shadow-45]", addedClasses)
 	}
 
 	// 2. Compositor flips to Top and slides horizontally left to x=1052.
-	if !p.shouldFlipReapply(driver.OverlaySideTop) {
-		t.Fatal("expected flip reapply for Bottom -> Top")
+	// With zero primary-axis offset, no flip re-application is needed.
+	if p.shouldFlipReapply(driver.OverlaySideTop) {
+		t.Fatal("shouldFlipReapply should be false when shadow is out of placement offset")
 	}
 	p.appliedSide = driver.OverlaySideTop
-	p.flipAdjusted = true
-	if p.shouldFlipReapply(driver.OverlaySideBottom) {
-		t.Fatal("shouldFlipReapply must guard against ping-pong on same placement")
-	}
 
 	// Core applies EventOverlayPlaced (frame moves to slid+flipped (1052, 310),
 	// props stay at requested Bottom + unslid anchor box).
@@ -277,26 +295,18 @@ func TestPopupPlacementCacheAndSameAnchorResize(t *testing.T) {
 		t.Fatalf("frame origin update alone queued %d painter redraws, want 0", draws)
 	}
 
-	// 3. Same-anchor resize to 320x380 keeps appliedSide=Top and unslid ox=-39, oy=+45.
+	// 3. Same-anchor resize to 320x380 keeps appliedSide=Top and ox=0, oy=0.
 	v.frame = driver.Bounds{Origin: driver.Point{X: 1052, Y: 230}, Size: driver.Size{Width: 320, Height: 380}}
 	v.ownProps().OverlayAnchor = driver.Bounds{Origin: driver.Point{X: 1100, Y: 610}, Size: driver.Size{Width: 320, Height: 4}}
 	p.place()
 	if p.appliedSide != driver.OverlaySideTop {
 		t.Fatalf("same-anchor resize reset appliedSide to %d, want Top(%d)", p.appliedSide, driver.OverlaySideTop)
 	}
-	if p.flipAdjusted {
-		t.Fatal("same-anchor resize did not reset flipAdjusted for new size")
-	}
-	if len(calls) != 1 || calls[0].pos != 2 || calls[0].ox != -39 || calls[0].oy != 45 {
-		t.Fatalf("resized placement = %+v, want pos=Top(2) ox=-39 oy=+45 (slide must not weld into ox)", calls)
+	if len(calls) != 1 || calls[0].pos != 2 || calls[0].ox != 0 || calls[0].oy != 0 {
+		t.Fatalf("resized placement = %+v, want pos=Top(2) ox=0 oy=0 (slide must not weld into ox)", calls)
 	}
 
-	// 4. If resized popup flips back Top -> Bottom, one flip adjustment is allowed.
-	if !p.shouldFlipReapply(driver.OverlaySideBottom) {
-		t.Fatal("expected flip reapply for resized Top -> Bottom")
-	}
-
-	// 5. Same-anchor AlignEnd resize shifts box.X by -dw and still keeps appliedSide=Top.
+	// 4. Same-anchor AlignEnd resize shifts box.X by -dw and still keeps appliedSide=Top.
 	calls = nil
 	v.frame = driver.Bounds{Origin: driver.Point{X: 1002, Y: 230}, Size: driver.Size{Width: 370, Height: 380}}
 	v.ownProps().OverlayAnchor = driver.Bounds{Origin: driver.Point{X: 1050, Y: 610}, Size: driver.Size{Width: 370, Height: 4}}
@@ -304,22 +314,26 @@ func TestPopupPlacementCacheAndSameAnchorResize(t *testing.T) {
 	if p.appliedSide != driver.OverlaySideTop {
 		t.Fatalf("AlignEnd same-anchor resize reset appliedSide to %d, want Top", p.appliedSide)
 	}
-	if len(calls) != 1 || calls[0].pos != 2 || calls[0].ox != -39 || calls[0].oy != 45 {
-		t.Fatalf("AlignEnd resized placement = %+v, want pos=Top(2) ox=-39 oy=+45", calls)
+	if len(calls) != 1 || calls[0].pos != 2 || calls[0].ox != 0 || calls[0].oy != 0 {
+		t.Fatalf("AlignEnd resized placement = %+v, want pos=Top(2) ox=0 oy=0", calls)
 	}
 
-	// 6. Margin change triggers re-placement and painter redraw while keeping appliedSide=Top.
-	calls, draws = nil, 0
+	// 5. Margin change updates the shadow CSS class and queues painter redraw without changing placement offset.
+	calls, draws, addedClasses, removedClasses = nil, 0, nil, nil
 	v.style = &driver.ViewStyle{}
 	p.place()
-	if len(calls) != 1 || calls[0].pos != 2 || calls[0].ox != -12 || calls[0].oy != 12 {
-		t.Fatalf("margin change placement = %+v, want pos=Top(2) ox=-12 oy=+12", calls)
+	if len(calls) != 1 || calls[0].pos != 2 || calls[0].ox != 0 || calls[0].oy != 0 {
+		t.Fatalf("margin change placement = %+v, want pos=Top(2) ox=0 oy=0", calls)
+	}
+	if len(removedClasses) != 1 || removedClasses[0] != "nsgo-popup-shadow-45" ||
+		len(addedClasses) != 1 || addedClasses[0] != "nsgo-popup-shadow-12" {
+		t.Fatalf("margin change classes: removed=%v added=%v", removedClasses, addedClasses)
 	}
 	if draws == 0 {
 		t.Fatal("margin change did not queue painter redraw")
 	}
 
-	// 7. Moving to a different anchor resets appliedSide back to requested Bottom.
+	// 6. Moving to a different anchor resets appliedSide back to requested Bottom.
 	calls = nil
 	v.frame = driver.Bounds{Origin: driver.Point{X: 200, Y: 104}, Size: driver.Size{Width: 370, Height: 380}}
 	v.ownProps().OverlayAnchor = driver.Bounds{Origin: driver.Point{X: 200, Y: 100}, Size: driver.Size{Width: 370, Height: 4}}
@@ -332,6 +346,20 @@ func TestPopupPlacementCacheAndSameAnchorResize(t *testing.T) {
 	}
 }
 
+func goStringPtr(p *byte) string {
+	if p == nil {
+		return ""
+	}
+	var out []byte
+	for i := uintptr(0); ; i++ {
+		b := *(*byte)(unsafe.Add(unsafe.Pointer(p), i))
+		if b == 0 {
+			return string(out)
+		}
+		out = append(out, b)
+	}
+}
+
 func TestPopupDrawOffsetTracksCapturedNodeOrigin(t *testing.T) {
 	v := &view{
 		id:          2,
@@ -340,31 +368,31 @@ func TestPopupDrawOffsetTracksCapturedNodeOrigin(t *testing.T) {
 	}
 	p := &overlayPopup{
 		v:          v,
-		marginX:    39,
+		marginX:    45,
 		marginY:    45,
-		offX:       39 - 600,
-		offY:       45 - 614,
+		offX:       -600,
+		offY:       -614,
 		nodeOrigin: v.allocOrigin,
 	}
 
 	// Core updates v.frame.Origin to (600, 310) before root re-allocates/snapshots.
 	v.frame.Origin = driver.Point{X: 600, Y: 310}
-	p.offX = p.marginX - float32(v.frame.Origin.X)
-	p.offY = p.marginY - float32(v.frame.Origin.Y)
+	p.offX = -float32(v.frame.Origin.X)
+	p.offY = -float32(v.frame.Origin.Y)
 
 	// Input offset tracks v.frame.Origin, while drawOffset keeps translating the
-	// old render node using its captured origin (600, 614) -> frame stays at (39, 45).
+	// old render node using its captured origin (600, 614) -> frame stays at (0, 0) in painter.
 	dx, dy := p.drawOffset()
-	if dx != 39-600 || dy != 45-614 {
-		t.Fatalf("drawOffset before re-capture = (%v, %v), want (%v, %v)", dx, dy, 39-600, 45-614)
+	if dx != -600 || dy != -614 {
+		t.Fatalf("drawOffset before re-capture = (%v, %v), want (%v, %v)", dx, dy, -600, -614)
 	}
 
 	// After root re-allocates at (600, 310) and captureOverlay records the new node:
 	v.allocOrigin = driver.Point{X: 600, Y: 310}
 	p.nodeOrigin = v.allocOrigin
 	dx, dy = p.drawOffset()
-	if dx != 39-600 || dy != 45-310 {
-		t.Fatalf("drawOffset after re-capture = (%v, %v), want (%v, %v)", dx, dy, 39-600, 45-310)
+	if dx != -600 || dy != -310 {
+		t.Fatalf("drawOffset after re-capture = (%v, %v), want (%v, %v)", dx, dy, -600, -310)
 	}
 }
 
@@ -666,6 +694,10 @@ func TestFlippedPopupSuppressesSnapshotUntilFlipPlacementLands(t *testing.T) {
 	prevValign := gtkWidgetSetValign
 	prevDraw := gtkWidgetQueueDraw
 	prevResize := gtkWidgetQueueResize
+	prevAddCSS := gtkWidgetAddCSSClass
+	prevRemoveCSS := gtkWidgetRemoveCSSClass
+	prevCSSNew := gtkCssProviderNew
+	prevDisplay := gdkDisplayGetDefault
 	prevCreate := cairoRegionCreate
 	prevUnion := cairoRegionUnionRectangle
 	prevSetRegion := gdkSurfaceSetInputRegion
@@ -692,6 +724,10 @@ func TestFlippedPopupSuppressesSnapshotUntilFlipPlacementLands(t *testing.T) {
 		gtkWidgetSetValign = prevValign
 		gtkWidgetQueueDraw = prevDraw
 		gtkWidgetQueueResize = prevResize
+		gtkWidgetAddCSSClass = prevAddCSS
+		gtkWidgetRemoveCSSClass = prevRemoveCSS
+		gtkCssProviderNew = prevCSSNew
+		gdkDisplayGetDefault = prevDisplay
 		cairoRegionCreate = prevCreate
 		cairoRegionUnionRectangle = prevUnion
 		gdkSurfaceSetInputRegion = prevSetRegion
@@ -740,7 +776,14 @@ func TestFlippedPopupSuppressesSnapshotUntilFlipPlacementLands(t *testing.T) {
 		return winSurface
 	}
 	gtkNativeGetSurfaceTransform = func(_ uintptr, x, y *float64) { *x, *y = 0, 0 }
-	gtkWidgetComputePoint = func(_, _ uintptr, pt, out *graphenePoint) int32 { *out = *pt; return 1 }
+	gtkWidgetComputePoint = func(widget, target uintptr, pt, out *graphenePoint) int32 {
+		if widget == painterW && target == popoverW {
+			*out = graphenePoint{pt.x + 45, pt.y + 45}
+			return 1
+		}
+		*out = *pt
+		return 1
+	}
 	gtkPopoverSetPosition = func(_ uintptr, pos int32) { lastPos = pos }
 	gtkPopoverSetPointingTo = func(uintptr, *gdkRectangle) {}
 	gtkPopoverSetOffset = func(uintptr, int32, int32) {}
@@ -749,6 +792,10 @@ func TestFlippedPopupSuppressesSnapshotUntilFlipPlacementLands(t *testing.T) {
 	gtkWidgetSetValign = func(uintptr, int32) {}
 	gtkWidgetQueueDraw = func(uintptr) { draws++ }
 	gtkWidgetQueueResize = func(uintptr) {}
+	gtkWidgetAddCSSClass = func(uintptr, *byte) {}
+	gtkWidgetRemoveCSSClass = func(uintptr, *byte) {}
+	gtkCssProviderNew = nil
+	gdkDisplayGetDefault = func() uintptr { return 0 }
 	cairoRegionCreate = func() uintptr { return 1 }
 	cairoRegionUnionRectangle = func(uintptr, *cairoRectInt) int32 { return 0 }
 	gdkSurfaceSetInputRegion = func(uintptr, uintptr) {}
@@ -806,6 +853,8 @@ func TestFlippedPopupSuppressesSnapshotUntilFlipPlacementLands(t *testing.T) {
 	})
 
 	p.place()
+	// Simulate a non-zero primary-axis offset (e.g. overlapping anchor) so flipping requires re-application.
+	p.flipOffset = true
 	if len(presentedPos) != 1 || presentedPos[0] != 3 {
 		t.Fatalf("initial present positions = %v, want [3 (Bottom)]", presentedPos)
 	}
@@ -820,7 +869,7 @@ func TestFlippedPopupSuppressesSnapshotUntilFlipPlacementLands(t *testing.T) {
 	// frame placed above box.Origin.Y = 500 at y = 200 -> surface y = 200 - 45 = 155).
 	appended, draws = nil, 0
 	rectAnchor = 1
-	posX, posY = 200-39, 200-45
+	posX, posY = 200-45, 200-45
 	p.placed(popupSurface)
 
 	if !p.unplaced || p.appliedSide != driver.OverlaySideTop || !p.flipAdjusted {

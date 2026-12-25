@@ -258,8 +258,14 @@ func (w *window) newViewWidget(v *view, pass bool) uintptr {
 			t = viewPassType
 		}
 	}
-	widget := newAccessibleWidget(t, role)
-	gObjectRefSink(widget)
+	var widget uintptr
+	if v != nil && !pass && role < 0 {
+		widget = takeSpareWidget()
+	}
+	if widget == 0 {
+		widget = newAccessibleWidget(t, role)
+		gObjectRefSink(widget)
+	}
 	setWidget(widget, widgetRef{w: w, v: v})
 	if v != nil {
 		gSignalConnectData(widget, cstrNotifyHasFocus, cbControlFocus, w.handle, 0, 0)

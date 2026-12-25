@@ -371,16 +371,41 @@ func (w *window) showLoaded(v *view, s *imageSlot, pic *picture, report, fade bo
 	w.changed(v)
 }
 
-// decodeRequest returns how to decode s's source for v as v is laid out:
-// no larger than it shows, unless it samples nearest, which shows every
-// pixel.
+// imageTargetSize returns the size v will show its image at: the target frame
+// of a running layout move rather than its intermediate frame, or v.frame.Size
+// when standing still. It returns ok == false while v is animating out (dying).
+func (v *view) imageTargetSize() (driver.Size, bool) {
+	if l := v.layout; l != nil {
+		if l.out {
+			return driver.Size{}, false
+		}
+		if l.move != nil {
+			return l.move.Target().Size, true
+		}
+	}
+	return v.frame.Size, true
+}
+
+// decodeRequest returns how to decode s's source for v at its target layout
+// size: no larger than it will show, unless it samples nearest, which shows
+// every pixel.
 func (w *window) decodeRequest(v *view, s *imageSlot) decodeRequest {
 	r := decodeRequest{mode: v.imageConfig().ResizeMode, ratio: float64(w.displayScale()),
 		natural: s.src.Size, density: density(s.src.URI), limit: v.imageConfig().MaxPixels, still: v.imageConfig().Still}
 	if v.imageConfig().Sampling != driver.ImageSamplingNearest {
-		r.view = v.frame.Size
+		if size, ok := v.imageTargetSize(); ok {
+			r.view = size
+		} else {
+			r.view = v.frame.Size
+		}
 	}
 	return r
+}
+
+// refitImage refits both of v's image slots when v's target frame changes.
+func (w *window) refitImage(v *view) {
+	w.refitPicture(v, &v.placeholder)
+	w.refitPicture(v, &v.source)
 }
 
 // refitPicture decodes s's source again when v shows its picture at over
@@ -388,11 +413,15 @@ func (w *window) decodeRequest(v *view, s *imageSlot) decodeRequest {
 // backend does, so decodeImage shrinks it to the view's pixels again: the
 // picture it has stays, scaled on the GPU, until the new one replaces it,
 // without events or a fade. A picture decoded whole never decodes again
-// larger, nor does one already asked for at about that size.
+// larger, nor does one already asked for at about that size, nor one whose
+// view is animating out.
 func (w *window) refitPicture(v *view, s *imageSlot) {
 	p := s.pic
 	if p == nil || p.vector || p.rgba || s.redecode != nil || s.load != nil ||
 		s.src.Compressed != nil || s.src.Pixels != nil || s.src.Offscreen != nil {
+		return
+	}
+	if _, ok := v.imageTargetSize(); !ok {
 		return
 	}
 	sw, sh := p.sourceSize()

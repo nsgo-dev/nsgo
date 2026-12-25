@@ -686,11 +686,14 @@ func start(app engine.App, opts Options) (*window, error) {
 	w.devFrame.start(w)
 	w.env = w.environmentLazy()
 
-	w.setAppearance(opts.Appearance)
-	w.startEngine(app, opts, driver.Size{Width: opts.Width, Height: opts.Height})
-	w.setupSettings()
 	// Shown once its first batch is applied (presentFirst), as on macOS.
 	w.showFirst.arm(opts.Hidden)
+	// Start the engine before setting GTK's color scheme so the engine builds
+	// its first frame in parallel while GTK reloads theme stylesheets.
+	w.startEngine(app, opts, driver.Size{Width: opts.Width, Height: opts.Height})
+	w.setAppearance(opts.Appearance)
+	w.setupSettings()
+	warmSpareWidgets()
 	return w, nil
 }
 
@@ -1161,7 +1164,7 @@ func (w *window) createWindow(opts Options) {
 	w.setupInputs()
 	gSignalConnect(w.win, "close-request", cbCloseRequest, w.handle)
 	gSignalConnect(w.win, "map", cbWindowMapped, w.handle)
-	for _, name := range []string{"maximized", "fullscreened", "default-width", "default-height"} {
+	for _, name := range []string{"maximized", "fullscreened", "visible", "default-width", "default-height"} {
 		gSignalConnect(w.win, "notify::"+name, cbWindowState, w.handle)
 	}
 }
@@ -1448,6 +1451,7 @@ func (w *window) applyBatches() {
 	done()
 	w.queueTrayDraw()
 	w.schedulePresent()
+	warmSpareWidgets()
 }
 
 func closeRequestCallback(win uintptr, data uintptr) int32 {
@@ -2217,6 +2221,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
 		case driver.ItemFrame:
 			oldFrame := v.shownFrame()
+			oldTarget := v.frame.Size
 			w.framed(v, it, lb)
 			if v.imagePending || v.source.validated || v.placeholder.validated {
 				loads = append(loads, v)
@@ -2233,6 +2238,11 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			if v.kind == driver.KindScroll && resized {
 				rescroll = append(rescroll, v)
+			}
+			if v.kind == driver.KindImage && v.frame.Size != oldTarget {
+				if fn, ok := linuxImageRefit.Get(); ok {
+					fn(w, v)
+				}
 			}
 		case driver.ItemViewStyle:
 			oldStyle := v.viewStyle()

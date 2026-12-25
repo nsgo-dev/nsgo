@@ -603,10 +603,10 @@ func (w *window) snapshotContent(v *view, s *driver.ViewStyle, snap uintptr) {
 			mat[15] = c.a
 			vec[0], vec[1], vec[2] = c.r, c.g, c.b
 			gtkSnapshotPushColorMatrix(snap, unsafe.Pointer(&mat[0]), unsafe.Pointer(&vec[0]))
-			l.snapshot(snap, v.content.Origin.X, v.content.Origin.Y)
+			l.snapshot(snap, v.content.Origin.X, v.content.Origin.Y, w.displayScale())
 			gtkSnapshotPop(snap)
 		} else {
-			l.snapshot(snap, v.content.Origin.X, v.content.Origin.Y)
+			l.snapshot(snap, v.content.Origin.X, v.content.Origin.Y, w.displayScale())
 		}
 		if l.shadow.Color != 0 {
 			gtkSnapshotPop(snap)

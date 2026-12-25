@@ -4,6 +4,7 @@ package linux
 
 import (
 	"sync"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -17,6 +18,7 @@ var (
 		active      func(uintptr) int32
 		layout      func(uintptr) uint32
 		translate   func(uintptr, uint32, uint32, int32, *uint32, *int32, *int32, *uint32) int32
+		mapKeyval   func(uintptr, uint32, *uintptr, *int32) int32
 	}
 )
 
@@ -26,6 +28,7 @@ func keyLayoutAPI() struct {
 	active      func(uintptr) int32
 	layout      func(uintptr) uint32
 	translate   func(uintptr, uint32, uint32, int32, *uint32, *int32, *int32, *uint32) int32
+	mapKeyval   func(uintptr, uint32, *uintptr, *int32) int32
 } {
 	keyLayoutAPIOnce.Do(func() {
 		keyLayoutAPIVal = func() (api struct {
@@ -34,6 +37,7 @@ func keyLayoutAPI() struct {
 			active      func(uintptr) int32
 			layout      func(uintptr) uint32
 			translate   func(uintptr, uint32, uint32, int32, *uint32, *int32, *int32, *uint32) int32
+			mapKeyval   func(uintptr, uint32, *uintptr, *int32) int32
 		}) {
 			purego.RegisterLibFunc(&api.defaultSeat, gtkLib, "gdk_display_get_default_seat")
 			purego.RegisterLibFunc(&api.keyboard, gtkLib, "gdk_seat_get_keyboard")
@@ -42,6 +46,9 @@ func keyLayoutAPI() struct {
 			}
 			purego.RegisterLibFunc(&api.layout, gtkLib, "gdk_key_event_get_layout")
 			purego.RegisterLibFunc(&api.translate, gtkLib, "gdk_display_translate_key")
+			if mapKV, err := purego.Dlsym(gtkLib, "gdk_display_map_keyval"); err == nil {
+				purego.RegisterFunc(&api.mapKeyval, mapKV)
+			}
 			return api
 		}()
 	})
@@ -106,6 +113,9 @@ func (w *window) layoutGroup(display uintptr) int32 {
 
 // layoutKeyval returns the keyval the active keyboard layout gives a hardware keycode without modifiers, as a real key's press carries, or 0 for none.
 func (w *window) layoutKeyval(keycode uint32) uint32 {
+	if keycode == 0 || gdkDisplayGetDefault == nil {
+		return 0
+	}
 	display := gdkDisplayGetDefault()
 	if display == 0 {
 		return 0
@@ -133,6 +143,55 @@ var unshiftedKeyval = func(w *window, keycode, keyval, state uint32) (uint32, bo
 	}
 	plain := w.layoutKeyval(keycode)
 	return plain, plain != 0
+}
+
+// keyvalHasLevel0 reports whether keyval has an unshifted (level 0) mapping in
+// the active keyboard layout on display.
+func (w *window) keyvalHasLevel0(display uintptr, keyval uint32) bool {
+	if display == 0 || keyval == 0 {
+		return false
+	}
+	api := keyLayoutAPI()
+	if api.mapKeyval == nil {
+		return false
+	}
+	var keysPtr uintptr
+	var nKeys int32
+	if api.mapKeyval(display, keyval, &keysPtr, &nKeys) == 0 || keysPtr == 0 || nKeys <= 0 {
+		return false
+	}
+	defer gFree(keysPtr)
+	group := w.layoutGroup(display)
+	keys := unsafe.Slice((*gdkKeymapKey)(cPointer(keysPtr)), int(nKeys))
+	for _, k := range keys {
+		if k.level == 0 && k.group == group {
+			return true
+		}
+	}
+	for _, k := range keys {
+		if k.level == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// shortcutLayout returns a keyShiftLayout backed by GDK's default display when
+// a real hardware keycode is present, or an unavailable layout for synthetic
+// tests without a display or keycode.
+func (w *window) shortcutLayout(keycode uint32) keyShiftLayout {
+	if keyCode(keycode) == "" || gdkDisplayGetDefault == nil || gtkLib == 0 {
+		return keyShiftLayout{}
+	}
+	display := gdkDisplayGetDefault()
+	if display == 0 || keyLayoutAPI().mapKeyval == nil {
+		return keyShiftLayout{}
+	}
+	return keyShiftLayout{
+		available:  true,
+		baseKeyval: w.layoutKeyval,
+		hasLevel0:  func(kv uint32) bool { return w.keyvalHasLevel0(display, kv) },
+	}
 }
 
 // keyCode returns the position for a hardware keycode. The test host uses synthetic identities outside this range for its layout-dependent presses.

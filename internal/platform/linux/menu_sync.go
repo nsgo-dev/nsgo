@@ -2,6 +2,7 @@ package linux
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/menutext"
@@ -31,6 +32,8 @@ type gtkMenuNode struct {
 	action     uintptr // GSimpleAction handle (kept alive by actionGroup)
 	actionName string  // name inside actionGroup (without "win." prefix)
 	shortcut   string  // normalized, "" for none
+	accel      string  // GTK accelerator attribute (e.g. "<Control><Shift>d")
+	accelLabel string  // canonical Linux shortcut label (e.g. "Ctrl+Shift+D")
 	icon       driver.MenuIcon
 	// iconKey identifies the icon's pixels: the icon and, for a template one, the appearance it is tinted for, and the size.
 	iconKey string
@@ -51,7 +54,7 @@ func (l gtkMenuIconLook) key(icon driver.MenuIcon) string {
 
 // sameRow reports whether n's GMenuItem shows what o's does, so the item can stay in its menu.
 func (n *gtkMenuNode) sameRow(o *gtkMenuNode) bool {
-	return n.label == o.label && n.shortcut == o.shortcut && n.iconKey == o.iconKey
+	return n.label == o.label && n.shortcut == o.shortcut && n.iconKey == o.iconKey && n.accel == o.accel
 }
 
 // gtkMenuSection is one separator-delimited GMenu section inside a submenu.
@@ -182,7 +185,301 @@ func buildGTKMenuLeaf(e *driver.MenuEntry, language string, look gtkMenuIconLook
 	default:
 		n.actionKind = gtkMenuActionNone
 	}
+	n.shortcut = driver.MenuShortcutKey(*e, false)
+	if n.actionKind != gtkMenuActionNone && n.shortcut != "" {
+		if accel := gtkMenuAccelerator(n.shortcut); accel != "" {
+			n.accel = accel
+			n.accelLabel = linuxMenuShortcutLabel(n.shortcut)
+		}
+	}
 	return n
+}
+
+// gtkMenuAccelerator formats a normalized NSGo shortcut (such as "mod+shift+d")
+// as a GTK accelerator string ("<Control><Shift>d") for GMenuItem's "accel" attribute.
+func gtkMenuAccelerator(shortcut string) string {
+	if shortcut == "" || driver.IsMultiStrokeKey(shortcut) {
+		return ""
+	}
+	mods, name := driver.SplitKeyStroke(shortcut)
+	keysym := gtkKeysymName(name)
+	if keysym == "" {
+		return ""
+	}
+	var ctrl, alt, shift, super bool
+	for _, m := range mods {
+		switch m {
+		case "mod", "ctrl":
+			ctrl = true
+		case "alt":
+			alt = true
+		case "shift":
+			shift = true
+		case "meta":
+			super = true
+		}
+	}
+	var b strings.Builder
+	if ctrl {
+		b.WriteString("<Control>")
+	}
+	if alt {
+		b.WriteString("<Alt>")
+	}
+	if shift {
+		b.WriteString("<Shift>")
+	}
+	if super {
+		b.WriteString("<Super>")
+	}
+	b.WriteString(keysym)
+	return b.String()
+}
+
+func gtkKeysymName(name string) string {
+	switch name {
+	case "enter":
+		return "Return"
+	case "escape":
+		return "Escape"
+	case "tab":
+		return "Tab"
+	case "backspace":
+		return "BackSpace"
+	case "delete":
+		return "Delete"
+	case "insert":
+		return "Insert"
+	case "space":
+		return "space"
+	case "up":
+		return "Up"
+	case "down":
+		return "Down"
+	case "left":
+		return "Left"
+	case "right":
+		return "Right"
+	case "home":
+		return "Home"
+	case "end":
+		return "End"
+	case "pageup":
+		return "Page_Up"
+	case "pagedown":
+		return "Page_Down"
+	case "printscreen":
+		return "Print"
+	case "+":
+		return "plus"
+	case "-":
+		return "minus"
+	case "=":
+		return "equal"
+	case ",":
+		return "comma"
+	case ".":
+		return "period"
+	case "/":
+		return "slash"
+	case "\\":
+		return "backslash"
+	case ";":
+		return "semicolon"
+	case "'":
+		return "apostrophe"
+	case "[":
+		return "bracketleft"
+	case "]":
+		return "bracketright"
+	case "`":
+		return "grave"
+	case "?":
+		return "question"
+	case "!":
+		return "exclam"
+	case "@":
+		return "at"
+	case "#":
+		return "numbersign"
+	case "$":
+		return "dollar"
+	case "%":
+		return "percent"
+	case "^":
+		return "asciicircum"
+	case "&":
+		return "ampersand"
+	case "*":
+		return "asterisk"
+	case "(":
+		return "parenleft"
+	case ")":
+		return "parenright"
+	case "_":
+		return "underscore"
+	case "{":
+		return "braceleft"
+	case "}":
+		return "braceright"
+	case "|":
+		return "bar"
+	case ":":
+		return "colon"
+	case "\"":
+		return "quotedbl"
+	case "<":
+		return "less"
+	case ">":
+		return "greater"
+	case "~":
+		return "asciitilde"
+	}
+	if len(name) >= 2 && name[0] == 'f' {
+		allDigits := true
+		for i := 1; i < len(name); i++ {
+			if name[i] < '0' || name[i] > '9' {
+				allDigits = false
+				break
+			}
+		}
+		if allDigits {
+			return "F" + name[1:]
+		}
+	}
+	if len(name) == 1 {
+		c := name[0]
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+			return name
+		}
+		if c >= 'A' && c <= 'Z' {
+			return strings.ToLower(name)
+		}
+	}
+	return ""
+}
+
+// linuxMenuShortcutLabel formats a normalized NSGo shortcut in canonical Linux
+// menu order: Ctrl+Alt+Shift+Super+<Key> (e.g. "Ctrl+Shift+D" rather than GTK's
+// default "Shift+Ctrl+D").
+func linuxMenuShortcutLabel(shortcut string) string {
+	if shortcut == "" || driver.IsMultiStrokeKey(shortcut) {
+		return ""
+	}
+	mods, name := driver.SplitKeyStroke(shortcut)
+	var ctrl, alt, shift, super bool
+	for _, m := range mods {
+		switch m {
+		case "mod", "ctrl":
+			ctrl = true
+		case "alt":
+			alt = true
+		case "shift":
+			shift = true
+		case "meta":
+			super = true
+		}
+	}
+	var b strings.Builder
+	if ctrl {
+		b.WriteString("Ctrl+")
+	}
+	if alt {
+		b.WriteString("Alt+")
+	}
+	if shift {
+		b.WriteString("Shift+")
+	}
+	if super {
+		b.WriteString("Super+")
+	}
+	b.WriteString(linuxMenuKeyLabel(name))
+	return b.String()
+}
+
+func linuxMenuKeyLabel(name string) string {
+	switch name {
+	case "enter":
+		return "Enter"
+	case "escape":
+		return "Esc"
+	case "tab":
+		return "Tab"
+	case "backspace":
+		return "Backspace"
+	case "delete":
+		return "Del"
+	case "insert":
+		return "Insert"
+	case "space":
+		return "Space"
+	case "up":
+		return "↑"
+	case "down":
+		return "↓"
+	case "left":
+		return "←"
+	case "right":
+		return "→"
+	case "home":
+		return "Home"
+	case "end":
+		return "End"
+	case "pageup":
+		return "PgUp"
+	case "pagedown":
+		return "PgDn"
+	case "printscreen":
+		return "PrtSc"
+	case "":
+		return ""
+	default:
+		return strings.ToUpper(name)
+	}
+}
+
+// collectGTKMenuAccelLabels collects the map from GTK accelerator string to
+// canonical Linux label across a built menu tree.
+func collectGTKMenuAccelLabels(nodes []gtkMenuNode, out map[string]string) map[string]string {
+	for i := range nodes {
+		n := &nodes[i]
+		if n.accel != "" && n.accelLabel != "" {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[n.accel] = n.accelLabel
+		}
+		for j := range n.sections {
+			out = collectGTKMenuAccelLabels(n.sections[j].items, out)
+		}
+	}
+	return out
+}
+
+// collectEntryAccelLabels collects the map from GTK accelerator string to
+// canonical Linux label across raw menu entries (used for popup menus).
+func collectEntryAccelLabels(entries []driver.MenuEntry, speak bool, out map[string]string) map[string]string {
+	for i := range entries {
+		e := &entries[i]
+		if e.Separator || !linuxMenuShown(e, speak) {
+			continue
+		}
+		if len(e.Items) > 0 {
+			out = collectEntryAccelLabels(e.Items, speak, out)
+			continue
+		}
+		if e.ID != 0 || e.Role != driver.MenuRoleNone {
+			if shortcut := driver.MenuShortcutKey(*e, false); shortcut != "" {
+				if accel := gtkMenuAccelerator(shortcut); accel != "" {
+					if out == nil {
+						out = map[string]string{}
+					}
+					out[accel] = linuxMenuShortcutLabel(shortcut)
+				}
+			}
+		}
+	}
+	return out
 }
 
 // syncGTKMenuItems updates parent's items in place from old to next. When a leaf item keeps its label, shortcut, icon and action kind, only its GSimpleAction's enabled, state and callback mapping change—parent's GMenu is not touched at all.

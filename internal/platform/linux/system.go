@@ -754,6 +754,7 @@ func (w *window) showPopupMenu(entries []driver.MenuEntry, p driver.Point, id ui
 	}
 	gObjectUnref(menu)
 	showMenuIcons(popover)
+	relabelMenuShortcuts(popover, collectEntryAccelLabels(entries, speakAvailable(), nil))
 	if w.dir != 0 {
 		directTree(popover, w.dir)
 	}
