@@ -101,4 +101,4 @@ core.List{
 }
 ```
 
-Share one `ui.NewSwipeActionsGroup()` across a list so revealing one row closes any other open row, and pass `ResetKey` inside recycled `core.List` cells so a reused cell snaps closed. In tests, drive swipe rows with `app.SwipeAction(selector, name)` or `app.AccessibilityAction(selector, name)`.
+Share one `ui.NewSwipeActionsGroup()` across a list so revealing one row closes any other open row, and pass `ResetKey` inside recycled `core.List` cells so a reused cell snaps closed. Screen readers read the row as one element, so in a list that selects rows pass `Selected` as well as the look its `Child` gives a chosen row. In tests, drive swipe rows with `app.SwipeAction(selector, name)` or `app.AccessibilityAction(selector, name)`.

@@ -97,8 +97,10 @@ type SwipeActions struct {
 	NoContextMenu     bool
 	Label             string
 	LabelFunc         func() string
-	TestID            string
-	Style             core.Style
+	// Selected marks the row chosen for screen readers, which read the row as one element; Child, such as a ListRow, draws it.
+	Selected func() bool
+	TestID   string
+	Style    core.Style
 	// ContentStyle and ContentStyleFunc merge over the foreground row's
 	// surface background.
 	ContentStyle     core.Style
@@ -224,6 +226,7 @@ func (s SwipeActions) render(cx *core.Scope, compact bool) core.Node {
 		},
 		Label:            s.Label,
 		LabelFunc:        s.LabelFunc,
+		Selected:         s.Selected,
 		TestID:           s.TestID,
 		Style:            s.Style,
 		ContentStyle:     core.Style{Background: core.ColorSurface}.Merge(s.ContentStyle),

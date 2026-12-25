@@ -91,3 +91,21 @@ func TestSwipeActionsStyledAndContextMenu(t *testing.T) {
 		t.Fatalf("remaining items = %v, want [invoice.pdf]", items.Get())
 	}
 }
+
+// TestSwipeActionsSelected reports a chosen row to assistive technology, which reads it as one element, and follows the choice in place.
+func TestSwipeActionsSelected(t *testing.T) {
+	var chosen *core.Signal[bool]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		chosen = core.NewSignal(cx, false)
+		return core.View{Children: []core.Node{ui.SwipeActions{TestID: "row", Selected: chosen.Get, Trailing: []ui.SwipeAction{{Label: "Delete"}},
+			Child: core.Text{Content: "Quarterly Report"}}}}
+	})
+	id := app.Find("id:row").ID
+	for _, want := range []bool{true, false} {
+		app.Post(func() { chosen.Set(want) })
+		app.Settle()
+		if v := app.Find("id:row"); v.ID != id || v.Props.Accessible != core.AccessibleYes || v.Props.Selected != want {
+			t.Fatalf("chosen %v: the row says accessible %v, selected %v", want, v.Props.Accessible, v.Props.Selected)
+		}
+	}
+}

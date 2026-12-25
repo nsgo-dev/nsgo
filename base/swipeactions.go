@@ -215,7 +215,9 @@ type SwipeActions struct {
 	// empty, the row reads the visible text inside Child.
 	Label     string
 	LabelFunc func() string
-	TestID    string
+	// Selected marks the row chosen, such as in a list that selects several: the row is one element to assistive technology, which reads its state from here rather than from Child, and Style.Selected applies.
+	Selected func() bool
+	TestID   string
 	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are the root view's, as a core.View's.
 	OnLayout              func(core.Bounds)
 	OnFocusIn, OnFocusOut func()
@@ -1021,6 +1023,7 @@ func (s SwipeActions) Render(cx *core.Scope) core.Node {
 		TestID:                   s.TestID,
 		Label:                    s.Label,
 		LabelFunc:                s.LabelFunc,
+		Selected:                 s.Selected,
 		Accessible:               hasAny,
 		AccessibilityActionsFunc: a11yActions,
 		OnAccessibilityAction:    onA11yAction,
