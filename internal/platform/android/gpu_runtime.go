@@ -4,7 +4,10 @@ package android
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
@@ -13,10 +16,14 @@ import (
 
 // SubmitGPU implements engine.Platform: compiles any shaderir pipelines in frame to GLSL ES 3.00 and streams compact binary extGPUFrame payloads over the pipe to GpuView.java on the shared GL thread without triggering a UI view-tree commit.
 func (s *surface) SubmitGPU(frame driver.GPUFrame) {
-	// The frame's data is serialized onto the pipe here, so its sender may reuse that memory once this returns (gpu.FrameFence), sent or not.
-	if frame.OnComplete != nil {
-		defer frame.OnComplete()
-	}
+	// A runtime that negotiated featGPUFrameDone completes the frame (gpu.FrameFence) once the GPU has finished it, so the fence bounds the frames in flight; otherwise, or when nothing reaches the runtime, the frame completes once this returns, its data being serialized onto the pipe.
+	complete := frame.OnComplete
+	frame.OnComplete = nil
+	defer func() {
+		if complete != nil {
+			complete()
+		}
+	}()
 	var directOps []driver.GPUResourceOp
 	var fetchOps []driver.GPUResourceOp
 	for _, op := range frame.Ops {
@@ -63,24 +70,98 @@ func (s *surface) SubmitGPU(frame driver.GPUFrame) {
 		return
 	}
 	frame.Ops = directOps
-	s.sendGPUFrame(frame)
+	if s.sendGPUFrame(frame, complete) {
+		complete = nil
+	}
 }
 
-func (s *surface) sendGPUFrame(frame driver.GPUFrame) {
-	for _, chunk := range splitGPUFrames(frame) {
+// sendGPUFrame sends frame in chunks. Given complete and a runtime that negotiated featGPUFrameDone, the last chunk carries a done token and sendGPUFrame reports whether the runtime took complete, to run once it answers the token.
+func (s *surface) sendGPUFrame(frame driver.GPUFrame, complete func()) bool {
+	chunks := splitGPUFrames(frame)
+	for i, chunk := range chunks {
+		var done uint64
+		if i == len(chunks)-1 && complete != nil && s.protocolFeatures.Load()&featGPUFrameDone != 0 {
+			done = s.gpuFrames.add(complete)
+		}
 		var payload writer
-		if err := encodeGPUFrame(&payload, chunk); err != nil {
+		if err := encodeGPUFrame(&payload, chunk, done); err != nil {
+			s.gpuFrames.take(done)
 			logging.Errorf("nsgo: gpu: %v", err)
 			s.reportGPUError(frame.SurfaceID, frame.ViewID, frame.Generation, driver.GPUErrorShaderCompile, err.Error())
-			return
+			return false
 		}
 		if err := s.sendExtended(extGPUFrame, func(w *writer) {
 			w.buf = append(w.buf, payload.buf...)
 		}); err != nil {
+			// A frame that never reached the runtime is answered by no one; the caller completes it.
+			s.gpuFrames.take(done)
 			logging.Errorf("nsgo: gpu: %v", err)
 			s.reportGPUError(frame.SurfaceID, frame.ViewID, frame.Generation, driver.GPUErrorFailed, err.Error())
-			return
+			return false
 		}
+		if done != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// gpuFrameDones holds, by done token, the completions of GPU frames the runtime has yet to answer in msgGPUFrameDone.
+type gpuFrameDones struct {
+	mu      sync.Mutex
+	last    uint64
+	pending map[uint64]func()
+	// closed is set once the runtime is gone, after which add returns 0, so frames complete as they are submitted.
+	closed bool
+}
+
+// add keeps complete and returns its token, never 0, or 0 once the runtime is gone.
+func (d *gpuFrameDones) add(complete func()) uint64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return 0
+	}
+	if d.pending == nil {
+		d.pending = map[uint64]func(){}
+	}
+	d.last++
+	d.pending[d.last] = complete
+	return d.last
+}
+
+// take removes and returns the completion kept for token, or nil.
+func (d *gpuFrameDones) take(token uint64) func() {
+	if token == 0 {
+		return nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	complete := d.pending[token]
+	delete(d.pending, token)
+	return complete
+}
+
+// complete runs the completion of the frame the runtime answered, on the pipe's reader.
+func (d *gpuFrameDones) complete(token uint64) {
+	if complete := d.take(token); complete != nil {
+		complete()
+	}
+}
+
+// completeAll runs every completion left, in submission order, once the runtime is gone.
+func (d *gpuFrameDones) completeAll() {
+	d.mu.Lock()
+	d.closed = true
+	tokens := slices.Sorted(maps.Keys(d.pending))
+	completes := make([]func(), 0, len(tokens))
+	for _, t := range tokens {
+		completes = append(completes, d.pending[t])
+	}
+	d.pending = nil
+	d.mu.Unlock()
+	for _, complete := range completes {
+		complete()
 	}
 }
 
@@ -117,7 +198,7 @@ func (s *surface) fetchAndSubmitTextureSource(surfaceID uint32, viewID driver.No
 		ViewID:     viewID,
 		Generation: gen,
 		Ops:        []driver.GPUResourceOp{op},
-	})
+	}, nil)
 }
 
 func (s *surface) reportGPUError(surfaceID uint32, viewID driver.NodeID, gen uint32, code driver.GPUErrorCode, msg string) {

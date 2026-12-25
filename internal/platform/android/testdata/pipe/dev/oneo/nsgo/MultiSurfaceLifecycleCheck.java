@@ -461,6 +461,22 @@ public final class MultiSurfaceLifecycleCheck {
         fed.writeInt(105);
         fed.writeByte(Protocol.FETCH_START);
         writeFrame(wireOut, Protocol.FETCH, fetchReq.toByteArray());
+
+        // 6. EXT_GPU_FRAME with a done token -> GPU_FRAME_DONE; one without a token is not answered.
+        for (long token : new long[] {0, 0x8102030485060708L}) {
+            ByteArrayOutputStream gpuReq = new ByteArrayOutputStream();
+            DataOutputStream gd = new DataOutputStream(gpuReq);
+            gd.writeByte(Protocol.EXT_GPU_FRAME);
+            gd.writeInt(1); // surface
+            gd.writeInt(7); // view
+            gd.writeInt(1); // generation
+            gd.writeByte(token != 0 ? 3 : 1);
+            if (token != 0) gd.writeLong(token);
+            gd.writeInt(0); // ops
+            gd.writeInt(0); // copies
+            gd.writeInt(0); // passes
+            writeFrame(wireOut, Protocol.EXTENDED, gpuReq.toByteArray());
+        }
         wireOut.flush();
 
         // Read TEST_REPLY
@@ -502,6 +518,14 @@ public final class MultiSurfaceLifecycleCheck {
         check(kind == Protocol.FETCHED, "expected FETCHED, got " + kind);
         DataInputStream r5 = new DataInputStream(new ByteArrayInputStream(payload));
         check(r5.readInt() == 105 && r5.readUnsignedByte() == Protocol.FETCHED_DONE && !Protocol.readString(r5).isEmpty(), "bad FETCHED error");
+
+        // Read GPU_FRAME_DONE
+        kind = wireIn.readUnsignedByte();
+        payload = new byte[wireIn.readInt()];
+        wireIn.readFully(payload);
+        check(kind == Protocol.GPU_FRAME_DONE, "expected GPU_FRAME_DONE, got " + kind);
+        DataInputStream r6 = new DataInputStream(new ByteArrayInputStream(payload));
+        check(payload.length == 8 && r6.readLong() == 0x8102030485060708L, "bad GPU_FRAME_DONE token");
 
         toEngine.close();
         engine.destroy();

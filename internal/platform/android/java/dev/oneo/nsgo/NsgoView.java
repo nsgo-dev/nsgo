@@ -2274,7 +2274,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 // GpuView reads the frame from its start, past the extended kind byte.
                 byte[] frame = Arrays.copyOfRange(payload, 1, payload.length);
                 if (!GpuView.dispatch(to, viewId, frame)) {
-                    ui.post(() -> GpuView.dispatch(to, viewId, frame));
+                    ui.post(() -> {
+                        if (!GpuView.dispatch(to, viewId, frame)) {
+                            GpuView.dropped(frame, done -> write(Protocol.GPU_FRAME_DONE, done));
+                        }
+                    });
                 }
                 break;
             }
@@ -8865,7 +8869,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             case Protocol.KIND_GPU:
                 // A TextureView draws the 3D GPU surface on the shared GL thread;
                 // native children (HUD, buttons) sit above it in the same container.
-                n.gpu = new GpuView(context, surface, n.id, payload -> write(Protocol.GPU_EVENT, payload));
+                n.gpu = new GpuView(context, surface, n.id, payload -> write(Protocol.GPU_EVENT, payload),
+                        done -> write(Protocol.GPU_FRAME_DONE, done));
                 n.children = (ViewGroup) view;
                 n.children.addView(n.gpu, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
                 break;

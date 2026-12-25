@@ -28,6 +28,7 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -41,6 +42,9 @@ import java.util.concurrent.Executors;
  * frames off-commit over Protocol.EXT_GPU_FRAME; this view manages retained GL
  * buffers, textures, samplers, bind groups, pipelines, VAOs, and offscreen FBOs,
  * and reports lifecycle, resize, error, and readback events over Protocol.GPU_EVENT.
+ * A frame carrying a done token is answered over Protocol.GPU_FRAME_DONE once a
+ * fence sync placed after its commands has signaled, or at once if it was dropped,
+ * so gpu.FrameFence waits for the GPU and bounds the frames in flight.
  */
 final class GpuView extends TextureView implements TextureView.SurfaceTextureListener {
     private static final String TAG = "nsgo";
@@ -594,6 +598,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     private final int surfaceId;
     private final int viewId;
     private final Reporter reporter;
+    private final Reporter frameDone;
     private volatile boolean destroyed;
 
     // View configuration from ItemGPU.
@@ -622,6 +627,10 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     private int readFbo;
     private int drawFbo;
     private int maxAttachedColors;
+    // Frames run whose fence syncs the GPU has yet to pass, oldest first, each {sync, done token} (GL thread only).
+    private final ArrayDeque<long[]> pendingFences = new ArrayDeque<>();
+    private boolean fencePollPosted;
+    private final Runnable fencePoll = this::pollFencesLater;
 
     private final Map<Long, BufferObj> buffers = new HashMap<>();
     private final Map<Long, TextureObj> textures = new HashMap<>();
@@ -631,11 +640,12 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     private final Map<Long, PipelineObj> pipelines = new HashMap<>();
     private final Map<Long, ComputePipelineObj> computePipelines = new HashMap<>();
 
-    GpuView(Context context, int surfaceId, int viewId, Reporter reporter) {
+    GpuView(Context context, int surfaceId, int viewId, Reporter reporter, Reporter frameDone) {
         super(context);
         this.surfaceId = surfaceId;
         this.viewId = viewId;
         this.reporter = reporter;
+        this.frameDone = frameDone;
         setOpaque(false);
         setSurfaceTextureListener(this);
         activeViews.put(viewKey(surfaceId, viewId), this);
@@ -660,8 +670,21 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     }
 
     private void enqueueFrame(byte[] payload) {
-        if (destroyed) return;
+        if (destroyed) {
+            dropped(payload, frameDone);
+            return;
+        }
         ShaderNode.glHandler().post(() -> executeFrame(payload));
+    }
+
+    /** Answers the done token of a frame that no view will run. */
+    static void dropped(byte[] frame, Reporter frameDone) {
+        long token = Protocol.gpuDoneToken(frame);
+        if (token != 0) sendFrameDone(frameDone, token);
+    }
+
+    private static void sendFrameDone(Reporter frameDone, long token) {
+        frameDone.send(ByteBuffer.allocate(8).putLong(token).array());
     }
 
     @Override
@@ -821,6 +844,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         EGLContext context = ShaderNode.eglContext();
         if (s != null && display != null && context != null && context != EGL14.EGL_NO_CONTEXT) {
             if (EGL14.eglMakeCurrent(display, s, s, context)) {
+                completeFences(true);
                 deleteAllGlObjects();
                 EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
             } else {
@@ -830,6 +854,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         } else {
             clearObjectMaps();
         }
+        completeFences(false);
         if (notifyLost && wasReady) {
             emitDeviceLost(lostGen, LOST_DESTROYED, "surface texture destroyed");
         }
@@ -897,34 +922,55 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         maxAttachedColors = 0;
     }
 
-    /** Executes one encoded Protocol.EXT_GPU_FRAME on the shared GL thread. */
+    /** Executes one encoded Protocol.EXT_GPU_FRAME on the shared GL thread, then answers its done token once the GPU has finished it, or at once if it did not run. */
     private void executeFrame(byte[] payload) {
-        if (destroyed || !ready || eglSurface == null || ShaderNode.glFailed()) return;
+        long token = Protocol.gpuDoneToken(payload);
+        boolean ran = false;
+        try {
+            ran = runFrame(payload);
+        } finally {
+            if (token != 0) {
+                if (ran) {
+                    fenceFrame(token);
+                } else {
+                    sendFrameDone(frameDone, token);
+                }
+            }
+        }
+    }
+
+    /** Runs one encoded frame, reporting whether its commands went to the GL context with this view's surface current. */
+    private boolean runFrame(byte[] payload) {
+        if (destroyed || !ready || eglSurface == null || ShaderNode.glFailed()) return false;
         EGLDisplay display = ShaderNode.eglDisplay();
         EGLContext context = ShaderNode.eglContext();
-        if (display == null || context == null || context == EGL14.EGL_NO_CONTEXT) return;
+        if (display == null || context == null || context == EGL14.EGL_NO_CONTEXT) return false;
         if (eglContextGen != ShaderNode.eglGeneration()) {
             handleContextLost();
-            return;
+            return false;
         }
 
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload));
         int maxUnitUsed = 0;
         boolean contextLost = false;
+        boolean current = false;
         try {
             in.readInt(); // surfaceId
             in.readInt(); // viewId
             int frameGen = in.readInt();
-            if (frameGen != 0 && frameGen != generation) return;
-            boolean present = Protocol.flag(in.readUnsignedByte(), 0);
+            if (frameGen != 0 && frameGen != generation) return false;
+            int flags = in.readUnsignedByte();
+            boolean present = Protocol.flag(flags, 0);
+            if (Protocol.flag(flags, 1)) in.readLong(); // done token, read by executeFrame
 
             if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)) {
                 if (EGL14.eglGetError() == EGL14.EGL_CONTEXT_LOST) {
                     contextLost = true;
                     handleContextLost();
                 }
-                return;
+                return false;
             }
+            current = true;
 
             // 1. Retained resource ops (create, write, destroy; readbacks run after passes and copies).
             int opCount = in.readInt();
@@ -994,6 +1040,63 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 restoreSharedContextState(maxUnitUsed);
             }
         }
+        // A lost context has torn this view's surface down, and with it the frames it ran.
+        return current && !contextLost && ready && eglSurface != null;
+    }
+
+    /** Places a fence sync after the frame just run, whose done token is answered once the GPU passes it (GL thread, this view's surface current). */
+    private void fenceFrame(long token) {
+        long sync = GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (sync == 0) {
+            // No fence to wait on: the frame's commands are already submitted.
+            sendFrameDone(frameDone, token);
+            return;
+        }
+        // Without a flush the fence might never reach the GPU, and never signal.
+        GLES30.glFlush();
+        pendingFences.addLast(new long[] {sync, token});
+        pollFences();
+    }
+
+    /** Answers the done tokens of the frames whose fences have signaled, in order, and polls again shortly while any remain (GL thread, the shared context current). */
+    private void pollFences() {
+        while (!pendingFences.isEmpty()) {
+            long[] fence = pendingFences.peekFirst();
+            int status = GLES30.glClientWaitSync(fence[0], 0, 0);
+            if (status == GLES30.GL_TIMEOUT_EXPIRED) break;
+            // GL_ALREADY_SIGNALED or GL_CONDITION_SATISFIED, or GL_WAIT_FAILED, after which the fence never reports.
+            pendingFences.pollFirst();
+            GLES30.glDeleteSync(fence[0]);
+            sendFrameDone(frameDone, fence[1]);
+        }
+        if (!pendingFences.isEmpty() && !fencePollPosted) {
+            fencePollPosted = true;
+            ShaderNode.glHandler().postDelayed(fencePoll, 1);
+        }
+    }
+
+    private void pollFencesLater() {
+        fencePollPosted = false;
+        if (pendingFences.isEmpty()) return;
+        EGLDisplay display = ShaderNode.eglDisplay();
+        EGLContext context = ShaderNode.eglContext();
+        boolean alive = ready && eglSurface != null && display != null && context != null
+                && context != EGL14.EGL_NO_CONTEXT && eglContextGen == ShaderNode.eglGeneration();
+        if (alive && (context.equals(EGL14.eglGetCurrentContext())
+                || EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context))) {
+            pollFences();
+        } else {
+            completeFences(false);
+        }
+    }
+
+    /** Answers every pending done token without waiting, as this view's surface or the shared context goes; deleteSyncs when the shared context is current and alive. */
+    private void completeFences(boolean deleteSyncs) {
+        while (!pendingFences.isEmpty()) {
+            long[] fence = pendingFences.pollFirst();
+            if (deleteSyncs) GLES30.glDeleteSync(fence[0]);
+            sendFrameDone(frameDone, fence[1]);
+        }
     }
 
     /** Restores default GL state so ShaderNode shares the EGL context cleanly. */
@@ -1032,6 +1135,8 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         eglContextGen = 0;
         ready = false;
         clearObjectMaps();
+        // The fences go with the context; their frames will never be reported otherwise.
+        completeFences(false);
         if (s != null && display != null && display != EGL14.EGL_NO_DISPLAY) {
             EGL14.eglDestroySurface(display, s);
         }

@@ -90,10 +90,10 @@ public final class GpuContextLossCheck {
 
         GpuView view1 = new GpuView(ctx, 1, 101, payload -> {
             try { events1.add(new Event(payload)); } catch (IOException e) { throw new RuntimeException(e); }
-        });
+        }, done -> {});
         GpuView view2 = new GpuView(ctx, 1, 102, payload -> {
             try { events2.add(new Event(payload)); } catch (IOException e) { throw new RuntimeException(e); }
-        });
+        }, done -> {});
         ShaderNode shader = new ShaderNode(ctx, new CanvasImages<>());
 
         SurfaceTexture st1 = new SurfaceTexture();

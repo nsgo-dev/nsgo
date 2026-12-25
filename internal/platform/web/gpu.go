@@ -75,6 +75,8 @@ func probeWebGL2(g js.Value) bool {
 type gpuBackend interface {
 	resize(width, height int)
 	submit(frame driver.GPUFrame)
+	// whenDone runs fn once the GPU has finished the work submitted so far, from a later turn of the event loop, or at once where the backend cannot tell.
+	whenDone(fn func())
 	prepareCapture()
 	destroy()
 }
@@ -94,6 +96,16 @@ type gpuView struct {
 
 	// onEvent is an optional package-internal test observer invoked alongside engine.Dispatch when emitEvent fires.
 	onEvent func(*driver.GPUEvent)
+
+	// frameDones holds the completions of frames submitted to the GPU that it has yet to finish, oldest first, by submission number; lastFrame numbers the latest.
+	frameDones []frameDone
+	lastFrame  uint64
+}
+
+// frameDone is a submitted frame's completion and submission number.
+type frameDone struct {
+	n        uint64
+	complete func()
 }
 
 func (s *surface) createGPU(v *view) {
@@ -197,14 +209,44 @@ func (g *gpuView) startInit() {
 	g.initWebGL2()
 }
 
+// submit runs frame on the view's backend and completes it (gpu.FrameFence) once the GPU has finished it, or at once if the view refused it.
 func (g *gpuView) submit(frame driver.GPUFrame) {
-	if g == nil || g.backend == nil {
+	complete := frame.OnComplete
+	frame.OnComplete = nil
+	if g == nil || g.backend == nil || !g.ctrl.AcceptFrame(frame) {
+		if complete != nil {
+			complete()
+		}
 		return
 	}
-	if !g.ctrl.AcceptFrame(frame) {
+	b := g.backend
+	b.submit(frame)
+	if complete == nil {
 		return
 	}
-	g.backend.submit(frame)
+	if g.s != nil && g.s.gpuWaitsHeld > 0 {
+		// A key or wheel handler holds the event loop that would report the GPU's progress: complete now rather than leave the engine waiting on it.
+		complete()
+		return
+	}
+	g.lastFrame++
+	n := g.lastFrame
+	g.frameDones = append(g.frameDones, frameDone{n, complete})
+	b.whenDone(func() { g.finishFrames(n) })
+}
+
+// finishFrames completes the frames submitted up to number n, in order: the GPU finishes a queue's work in submission order.
+func (g *gpuView) finishFrames(n uint64) {
+	for len(g.frameDones) > 0 && g.frameDones[0].n <= n {
+		complete := g.frameDones[0].complete
+		g.frameDones = g.frameDones[1:]
+		complete()
+	}
+}
+
+// finishAllFrames completes every frame still waiting on the GPU, as the device or the view goes or a handler must hold the event loop.
+func (g *gpuView) finishAllFrames() {
+	g.finishFrames(g.lastFrame)
 }
 
 func (g *gpuView) prepareCapture() {
@@ -296,6 +338,18 @@ func (g *gpuView) release() {
 		g.backend.destroy()
 		g.backend = nil
 	}
+	g.finishAllFrames()
+}
+
+// holdGPUWaits completes every GPU frame of s still waiting and, until the returned release runs, every frame as it is submitted. A handler that blocks the event loop on the engine holds them: the engine may be waiting in gpu.Device.BeginFrame on a frame's fence that only the event loop could complete.
+func (s *surface) holdGPUWaits() (release func()) {
+	s.gpuWaitsHeld++
+	for _, v := range s.views {
+		if v != nil && v.gpu != nil {
+			v.gpu.finishAllFrames()
+		}
+	}
+	return func() { s.gpuWaitsHeld-- }
 }
 
 func jsErrorMessage(v js.Value) string {

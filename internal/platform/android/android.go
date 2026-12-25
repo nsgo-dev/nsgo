@@ -178,6 +178,8 @@ const (
 	msgImageDecodeReply = 56
 	// msgDecodersReply answers extDecoders: its request ID, an error ("" for none), then MediaCodecList's decoders, each a name and the MediaCodec types it decodes, then the types ImageDecoder reads (mediasupport.go).
 	msgDecodersReply = 57
+	// msgGPUFrameDone answers the done token of an extGPUFrame, a u64, once the GPU has finished the frame or the runtime dropped it, where the runtime negotiated featGPUFrameDone (gpu_runtime.go, GpuView.java).
+	msgGPUFrameDone = 58
 )
 
 // Extended Go-to-Java message kinds, the sub-kind byte of a msgExtended message, kept in sync with Protocol.java's EXT_* constants (TestJavaExtendedKindsMatchGo). Each is extName = n, with n from 1 up: 0 is never a kind, so a msgExtended message whose sub-kind was left out is refused rather than read as one.
@@ -300,6 +302,8 @@ type surface struct {
 	frameWanted atomic.Bool
 	// extendedMessages is set once the runtime's environment says it reads msgExtended messages (capExtendedMessages), which a runtime built before them refuses as a corrupt pipe.
 	extendedMessages atomic.Bool
+	// gpuFrames holds the completions of GPU frames sent with a done token until the runtime answers them (gpu_runtime.go).
+	gpuFrames gpuFrameDones
 	// fetchToFile is set once the runtime's environment says it streams a fetch to a file (capFetchToFile).
 	fetchToFile atomic.Bool
 	// playUpdates guards the newer extended command against an older runtime.
@@ -624,6 +628,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			}
 			s.closeAudioOutputs()
 			s.out.Close()
+			// No runtime is left to finish the frames it was sent.
+			s.gpuFrames.completeAll()
 			s.envMu.Lock()
 			eng := s.engine
 			s.engine = nil
@@ -991,6 +997,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			playPacks.report(payload)
 		case msgGPUEvent:
 			s.gpuEvent(&r)
+		case msgGPUFrameDone:
+			s.gpuFrames.complete(r.u64())
 		case msgAudioOutputReport:
 			if fn, ok := andAudioOutReport.Get(); ok {
 				fn(s, &r)

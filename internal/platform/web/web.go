@@ -273,6 +273,8 @@ type surface struct {
 	unmountFn      js.Func
 	// frameWanted is set while the app waits for a display frame.
 	frameWanted bool
+	// gpuWaitsHeld counts the handlers blocking the event loop on the engine, during which GPU frames complete as they are submitted (holdGPUWaits).
+	gpuWaitsHeld int
 	// canvasRecoveryPending is set when the browser may have discarded its 2D backing buffers.
 	canvasRecoveryPending bool
 	// perf measures the surface when --nsgo-fps or nsgo test -fps asks.
@@ -2484,14 +2486,13 @@ func (s *surface) RequestFrame() {
 	s.startTicking()
 }
 
-// SubmitGPU executes an off-commit GPUFrame directly on the target KindGPU view without triggering a UI view-tree commit.
+// SubmitGPU executes an off-commit GPUFrame directly on the target KindGPU view without triggering a UI view-tree commit. The view completes the frame (gpu.FrameFence) once the GPU has finished it; a frame no view takes completes at once.
 func (s *surface) SubmitGPU(frame driver.GPUFrame) {
-	// The frame's data is copied into WebGPU's or WebGL's queue as it is submitted, so its sender may reuse that memory now (gpu.FrameFence), whether or not a view took it.
-	if frame.OnComplete != nil {
-		defer frame.OnComplete()
-	}
 	v := s.view(frame.ViewID)
 	if v == nil || v.gpu == nil {
+		if frame.OnComplete != nil {
+			frame.OnComplete()
+		}
 		return
 	}
 	v.gpu.submit(frame)

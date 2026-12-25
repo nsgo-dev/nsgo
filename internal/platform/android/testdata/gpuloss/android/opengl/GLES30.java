@@ -141,6 +141,40 @@ public final class GLES30 {
     public static int genTexturesCount;
     public static int drawArraysCount;
 
+    // Fence syncs: each stays unsignaled until signalFences, as a GPU still running the frame before it would.
+    public static final int GL_SYNC_GPU_COMMANDS_COMPLETE = 0x9117;
+    public static final int GL_ALREADY_SIGNALED = 0x911A;
+    public static final int GL_TIMEOUT_EXPIRED = 0x911B;
+    public static final int GL_CONDITION_SATISFIED = 0x911C;
+    public static final int GL_WAIT_FAILED = 0x911D;
+    private static final java.util.TreeMap<Long, Boolean> syncs = new java.util.TreeMap<>();
+    private static long nextSync = 1;
+    public static int flushCount;
+
+    public static long glFenceSync(int condition, int flags) {
+        long sync = nextSync++;
+        syncs.put(sync, false);
+        return sync;
+    }
+    public static int glClientWaitSync(long sync, int flags, long timeout) {
+        Boolean signaled = syncs.get(sync);
+        if (signaled == null) return GL_WAIT_FAILED;
+        return signaled ? GL_ALREADY_SIGNALED : GL_TIMEOUT_EXPIRED;
+    }
+    public static void glDeleteSync(long sync) { syncs.remove(sync); }
+    public static void glFlush() { flushCount++; }
+    /** Signals the oldest n live fences, as the GPU finishing that many frames. */
+    public static void signalFences(int n) {
+        for (java.util.Map.Entry<Long, Boolean> e : syncs.entrySet()) {
+            if (n == 0) break;
+            if (!e.getValue()) {
+                e.setValue(true);
+                n--;
+            }
+        }
+    }
+    public static int liveSyncs() { return syncs.size(); }
+
     public static void glActiveTexture(int tex) {}
     public static void glAttachShader(int prog, int sh) {}
     public static void glBindBuffer(int target, int id) {}

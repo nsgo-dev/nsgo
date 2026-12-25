@@ -17,6 +17,16 @@ import (
 // notifies every sibling GpuView with EVENT_DEVICE_LOST -> EVENT_DEVICE_READY on the bumped
 // shared context generation, and allows all views and ShaderNode to resume rendering cleanly.
 func TestAndroidSharedEGLContextLossFanOut(t *testing.T) {
+	runGPUJavaCheck(t, "dev.oneo.nsgo.GpuContextLossCheck")
+}
+
+// TestAndroidGPUFrameDoneWaitsForFence runs GpuView.java against the same harness, whose fence syncs signal only when the check says the GPU finished, to verify that a frame's done token is answered only after the fence placed after it signals, in order, and at once for a frame that never runs or whose surface goes (#6017).
+func TestAndroidGPUFrameDoneWaitsForFence(t *testing.T) {
+	runGPUJavaCheck(t, "dev.oneo.nsgo.GpuFrameDoneCheck")
+}
+
+// runGPUJavaCheck compiles ShaderNode.java, GpuView.java and Protocol.java with the testdata/gpuloss harness and runs class's main.
+func runGPUJavaCheck(t *testing.T, class string) {
 	javac, java := androidJDK(t)
 	classes := t.TempDir()
 	args := []string{
@@ -36,8 +46,7 @@ func TestAndroidSharedEGLContextLossFanOut(t *testing.T) {
 	if out, err := exec.CommandContext(t.Context(), javac, args...).CombinedOutput(); err != nil {
 		t.Fatalf("javac: %v\n%s", err, out)
 	}
-	if out, err := exec.CommandContext(t.Context(), java, "-Xmx64m", "-cp", classes,
-		"dev.oneo.nsgo.GpuContextLossCheck").CombinedOutput(); err != nil {
-		t.Fatalf("GpuContextLossCheck: %v\n%s", err, out)
+	if out, err := exec.CommandContext(t.Context(), java, "-Xmx64m", "-cp", classes, class).CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v\n%s", class, err, out)
 	}
 }

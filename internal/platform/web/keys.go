@@ -182,6 +182,10 @@ func (s *surface) focusKeyDown(e js.Value) bool {
 	if s.indexedStorage != nil {
 		waiting = s.indexedStorage.waiting()
 	}
+	// Likewise the engine may be waiting on a GPU frame's fence, which only the event loop completes.
+	if gpus.Load() != nil {
+		defer s.holdGPUWaits()()
+	}
 	select {
 	case consumed := <-s.engine.DispatchKeyDownAsync(ev):
 		if !consumed {

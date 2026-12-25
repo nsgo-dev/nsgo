@@ -351,6 +351,10 @@ func (s *surface) wheelAnswer(ev driver.Event) bool {
 	if s.indexedStorage != nil {
 		waiting = s.indexedStorage.waiting()
 	}
+	// Likewise the engine may be waiting on a GPU frame's fence, which only the event loop completes.
+	if gpus.Load() != nil {
+		defer s.holdGPUWaits()()
+	}
 	select {
 	case used := <-s.engine.DispatchWheelAsync(ev):
 		return used

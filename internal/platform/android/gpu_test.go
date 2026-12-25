@@ -328,7 +328,7 @@ func TestGPUFrameBinaryEncodingRoundTrip(t *testing.T) {
 	}
 
 	var w writer
-	if err := encodeGPUFrame(&w, frame); err != nil {
+	if err := encodeGPUFrame(&w, frame, 0); err != nil {
 		t.Fatalf("encodeGPUFrame: %v", err)
 	}
 	if err := checkMessage(22, len(w.buf)); err != nil {
@@ -578,7 +578,7 @@ func TestGPUFrameSplitsLargeUploadsUnderMaxMessage(t *testing.T) {
 	sawCreate := false
 	for i, ch := range chunks {
 		var w writer
-		if err := encodeGPUFrame(&w, ch); err != nil {
+		if err := encodeGPUFrame(&w, ch, 0); err != nil {
 			t.Fatalf("chunk %d encodeGPUFrame: %v", i, err)
 		}
 		if err := checkMessage(22, len(w.buf)); err != nil {
@@ -656,7 +656,7 @@ func TestGPUFrameSplitsLargeTextureUploads(t *testing.T) {
 	var rowsCovered uint32
 	for i, ch := range chunks {
 		var w writer
-		if err := encodeGPUFrame(&w, ch); err != nil {
+		if err := encodeGPUFrame(&w, ch, 0); err != nil {
 			t.Fatalf("chunk %d encodeGPUFrame: %v", i, err)
 		}
 		if err := checkMessage(22, len(w.buf)); err != nil {
@@ -868,7 +868,7 @@ func TestEncodeCreateTextureFromSource(t *testing.T) {
 		},
 	}
 	var w writer
-	if err := encodeGPUFrame(&w, frame); err != nil {
+	if err := encodeGPUFrame(&w, frame, 0); err != nil {
 		t.Fatalf("encodeGPUFrame: %v", err)
 	}
 	r := &reader{buf: w.buf}
@@ -1292,7 +1292,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation
 		}},
 	}
 	var w writer
-	if err := encodeGPUFrame(&w, frame); err != nil {
+	if err := encodeGPUFrame(&w, frame, 0); err != nil {
 		t.Fatalf("encodeGPUFrame compute: %v", err)
 	}
 	r := reader{buf: w.buf}

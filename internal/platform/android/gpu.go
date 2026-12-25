@@ -376,12 +376,15 @@ func opPayloadSize(op driver.GPUResourceOp) int {
 	return n
 }
 
-// encodeGPUFrame writes one driver.GPUFrame in the binary format GpuView.java executes on the shared GL thread. Pipelines are compiled to GLSL ES 3.00 here.
-func encodeGPUFrame(w *writer, f driver.GPUFrame) error {
+// encodeGPUFrame writes one driver.GPUFrame in the binary format GpuView.java executes on the shared GL thread. Pipelines are compiled to GLSL ES 3.00 here. A nonzero done follows the flags, whose second bit marks it, for a runtime that negotiated featGPUFrameDone: the runtime answers it in msgGPUFrameDone once the GPU has finished the frame or the frame was dropped.
+func encodeGPUFrame(w *writer, f driver.GPUFrame, done uint64) error {
 	w.u32(f.SurfaceID)
 	w.u32(uint32(f.ViewID))
 	w.u32(f.Generation)
-	w.flags(f.Present)
+	w.flags(f.Present, done != 0)
+	if done != 0 {
+		w.u64(done)
+	}
 
 	// 1. Resource ops.
 	w.u32(uint32(len(f.Ops)))

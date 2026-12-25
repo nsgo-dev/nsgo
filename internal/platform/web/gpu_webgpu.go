@@ -267,6 +267,8 @@ func (g *gpuView) finishWebGPUInit(navGPU, adapter, device, ctx js.Value) {
 			if g.backend == b {
 				g.backend = nil
 			}
+			// The lost device will never report the frames it was running.
+			g.finishAllFrames()
 			if ev := g.ctrl.MarkLost(reason, msg); ev != nil {
 				g.emitEvent(ev)
 			}
@@ -563,6 +565,16 @@ func (b *webgpuBackend) submit(frame driver.GPUFrame) {
 	for _, rb := range readbacks {
 		b.execReadTexture(rb)
 	}
+}
+
+// whenDone waits on the queue's onSubmittedWorkDone; a settled promise either way, or a device already gone, finishes the frames.
+func (b *webgpuBackend) whenDone(fn func()) {
+	if b.destroyed || !b.queue.Truthy() {
+		fn()
+		return
+	}
+	done := func(js.Value) { fn() }
+	b.g.promiseThen(b.queue.Call("onSubmittedWorkDone"), done, done)
 }
 
 // prepareCapture copies the retained swapchain texture back into the WebGPU

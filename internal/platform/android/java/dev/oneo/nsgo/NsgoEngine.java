@@ -1098,6 +1098,12 @@ public final class NsgoEngine {
                         });
                         return;
                     }
+                    if (ext == Protocol.EXT_GPU_FRAME) {
+                        // Go waits on the frame's done token; no view will run it.
+                        long token = Protocol.gpuDoneToken(Arrays.copyOfRange(payload, 1, payload.length));
+                        if (token != 0) writeUnroutedReply(Protocol.GPU_FRAME_DONE, out -> out.writeLong(token));
+                        return;
+                    }
                     if (!surfaceScoped) {
                         Log.w(TAG, "dropping unrouted extended message ext=" + ext + ": " + noView);
                     }
