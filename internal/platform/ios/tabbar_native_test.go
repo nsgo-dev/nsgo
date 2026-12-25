@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/ebitengine/purego/objc"
 
@@ -96,7 +97,24 @@ func TestTabBarVerticalEdgeSwitchesContainerAndSelection(t *testing.T) {
 	})
 }
 
+// waitForKeyWindow returns the test host's window, which it shows once UIKit connects its scene.
+func waitForKeyWindow(t *testing.T) (window objc.ID) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		onMainSync(func() {
+			window = objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication")).Send(sel("keyWindow"))
+		})
+		if window != 0 {
+			return window
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no key window")
+		}
+	}
+}
+
 func TestTabBarSizeFollowsAttachmentAndPlacement(t *testing.T) {
+	window := waitForKeyWindow(t)
 	onMainSync(func() {
 		var sizes []driver.Size
 		cx := driver.NewNativeContext(func(string, any) {}, func(s driver.Size) {
@@ -122,11 +140,6 @@ func TestTabBarSizeFollowsAttachmentAndPlacement(t *testing.T) {
 			t.Fatalf("detached layoutSubviews reported extra sizes: %v", sizes)
 		}
 
-		app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
-		window := objc.Send[objc.ID](app, sel("keyWindow"))
-		if window == 0 {
-			return
-		}
 		winBounds := objc.Send[apple.CGRect](window, selBounds)
 		winInsets := objc.Send[edgeInsets](window, sel("safeAreaInsets"))
 		if winBounds.Size.Width <= 0 || winBounds.Size.Height <= 0 {
@@ -195,6 +208,51 @@ func TestTabBarSizeFollowsAttachmentAndPlacement(t *testing.T) {
 			t.Fatalf("restored top placement height = %v, want %v (sizes=%v)", restored, topFit, sizes)
 		}
 	})
+}
+
+// UIKit lays the titles out in both of its layers, the selected tab's and the others', whatever sizes the layout gives the bar before its real one: the unselected titles of a bar it once laid out without a size stay at no width.
+func TestTabBarKeepsTitlesThroughEmptyBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		sizes []apple.CGSize
+	}{
+		{"mounted", []apple.CGSize{{}, {Width: 402}, {Width: 402, Height: 83}}},
+		{"collapsed and back", []apple.CGSize{{Width: 402, Height: 83}, {}, {Width: 402, Height: 83}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var bar *tabBar
+			window := waitForKeyWindow(t)
+			onMainSync(func() {
+				bar = newTabBar(driver.NewNativeContext(func(string, any) {}, func(driver.Size) {})).(*tabBar)
+				bar.SetProp("items", []any{
+					map[string]any{"title": "Chat", "icon": "bubble.left"},
+					map[string]any{"title": "Settings", "icon": "gear"},
+				})
+				bar.SetProp("selectedIndex", 0.0)
+				window.Send(selAddSubview, bar.container)
+			})
+			defer onMainSync(func() {
+				bar.container.Send(selRemoveFromSuperview)
+				bar.Close()
+			})
+			for _, size := range tc.sizes {
+				onMainSync(func() {
+					bar.container.Send(selSetFrame, apple.CGRect{Size: size})
+					window.Send(sel("layoutIfNeeded"))
+					if b := objc.Send[apple.CGRect](bar.bar, selBounds).Size; b.Width <= 0 || b.Height <= 0 {
+						t.Errorf("a container of %v gives the bar %v, want a size it can lay its titles out in", size, b)
+					}
+				})
+			}
+			for _, title := range []string{"Chat", "Settings"} {
+				widths, need := TabTitleWidthsForTest(title)
+				// The layers round a title's width a point apart.
+				if len(widths) == 0 || need <= 0 || slices.Min(widths) < need-2 {
+					t.Errorf("%q is laid out at widths %v, want about %v in each", title, widths, need)
+				}
+			}
+		})
+	}
 }
 
 // NativeTabBarFit returns UIKit's sizeThatFits: height for the one live bottom-edge tab bar at its laid-out width, or 0 when there is none, for the placement test in package ios_test.

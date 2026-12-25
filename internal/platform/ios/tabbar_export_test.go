@@ -2,7 +2,11 @@
 
 package ios
 
-import "github.com/nsgo-dev/nsgo/internal/platform/apple"
+import (
+	"github.com/ebitengine/purego/objc"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+)
 
 // TabBadgeForTest reads the tab's identity, badge and assigned accessibility value from UIKit.
 func TabBadgeForTest(index int) (item uintptr, badge, value string) {
@@ -34,6 +38,29 @@ func TabItemForTest(index int) (item uintptr, title, label string, selected bool
 			label = apple.GoString(it.Send(sel("accessibilityLabel")))
 			selected = bar.bar != 0 && bar.bar.Send(sel("selectedItem")) == it
 			return
+		}
+	})
+	return
+}
+
+// TabTitleWidthsForTest returns the laid-out widths of the UILabels showing title in the one live bottom tab bar, one per layer UIKit draws the tab in, with the width the title needs, which is 0 while there is none.
+func TabTitleWidthsForTest(title string) (widths []float64, need float64) {
+	onMainSync(func() {
+		label := objc.ID(apple.Class("UILabel"))
+		var walk func(objc.ID)
+		walk = func(v objc.ID) {
+			if objc.Send[bool](v, selIsKindOf, label) && apple.GoString(v.Send(selText)) == title {
+				widths = append(widths, objc.Send[apple.CGRect](v, selBounds).Size.Width)
+				need = max(need, objc.Send[apple.CGSize](v, sel("intrinsicContentSize")).Width)
+			}
+			for _, sub := range subviews(v) {
+				walk(sub)
+			}
+		}
+		for bar, t := range tabBars {
+			if t.edge == tabBarEdgeBottom {
+				walk(bar)
+			}
 		}
 	})
 	return

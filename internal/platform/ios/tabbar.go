@@ -144,6 +144,9 @@ func newTabBar(cx *driver.NativeContext) driver.NativeComponent {
 		bar:       objc.ID(tabBarClass).Send(selNew),
 	}
 	t.bar.Send(selSetDeleg, tabBarDelegate)
+	// The bar never has an empty size, here or in layoutSubviews: UIKit keeps the unselected titles it first lays out in one at no width.
+	fit := objc.Send[apple.CGSize](t.bar, sel("sizeThatFits:"), apple.CGSize{Width: defaultTabBarWidth})
+	t.bar.Send(selSetFrame, apple.Rect(0, 0, defaultTabBarWidth, max(fit.Height, defaultTabBarHeight)))
 	t.container.Send(selAddSubview, t.bar)
 	tabBars[t.bar] = t
 	tabBarContainers[t.container] = t
@@ -192,12 +195,18 @@ func (t *tabBar) measure() {
 	}
 	attached := objc.Send[objc.ID](t.bar, sel("window")) != 0
 	bounds := objc.Send[apple.CGRect](t.bar, selBounds)
+	if t.container != 0 && t.bar.Send(sel("superview")) == t.container {
+		// The bar keeps its last size in a container without one.
+		if c := objc.Send[apple.CGRect](t.container, selBounds); c.Size.Width <= 0 || c.Size.Height <= 0 {
+			bounds = c
+		}
+	}
 	width, ok := t.metrics.measureWidth(attached, bounds.Size.Width, bounds.Size.Height)
 	if !ok && t.metrics.hasReported {
 		return
 	}
 	if !ok {
-		// Just back from a vertical edge, the bar has no bottom frame yet; report its detached height so layout gives it one.
+		// Back from a vertical edge while collapsed, the bar has no bottom frame yet; report its detached height so layout gives it one.
 		width = defaultTabBarWidth
 	}
 	fit := objc.Send[apple.CGSize](t.bar, sel("sizeThatFits:"), apple.CGSize{Width: width})
@@ -221,7 +230,7 @@ func (t *tabBar) layoutSubviews() {
 	vertical := t.edge == tabBarEdgeLeading || t.edge == tabBarEdgeTrailing
 	if t.bar != 0 {
 		t.bar.Send(selSetHidden, vertical)
-		if !vertical {
+		if !vertical && bounds.Size.Width > 0 && bounds.Size.Height > 0 {
 			t.bar.Send(selSetFrame, bounds)
 		}
 	}
