@@ -91,6 +91,16 @@ func TestListedPackagesCoreFeatures(t *testing.T) {
 	}
 }
 
+// TestListedPackagesCoreFeaturesFormRow keeps CSS Grid in an app whose only grid is the one a ui.FormRow lays its Value out with.
+func TestListedPackagesCoreFeaturesFormRow(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"main.go": "package main\nimport \"github.com/nsgo-dev/nsgo/ui\"\nvar _ = ui.FormRow{Title: \"Version\", Value: func() string { return \"1.0\" }}\n"})
+	pkgs := []licensePackage{{ImportPath: "example.com/app", Dir: dir, Imports: []string{nsgoModule + "/ui"}, GoFiles: []string{"main.go"}}}
+	if !listedPackagesCoreFeatures(pkgs, nil).grid {
+		t.Fatal("an app with a ui.FormRow is built without CSS Grid")
+	}
+}
+
 func TestListedPackagesCoreFeaturesDownloads(t *testing.T) {
 	cases := []struct {
 		name string

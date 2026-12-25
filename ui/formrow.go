@@ -22,7 +22,7 @@ const (
 	FormRowDanger
 )
 
-// FormRow is a row of a FormSection: Leading or an Icon on a tile, Title over Detail, then Value in the muted color and the Control. With OnPress it is a button; core.RoleRadio gives it base.Radio's controlled selection and keyboard behavior within a base.RadioGroup.
+// FormRow is a row of a FormSection: Leading or an Icon on a tile, Title over Detail, then Value in the muted color and the Control. Of the text and the Value, the shorter keeps its words whole while the longer gives way, and two long ones share the row evenly. With OnPress it is a button; core.RoleRadio gives it base.Radio's controlled selection and keyboard behavior within a base.RadioGroup.
 type FormRow struct {
 	Icon func() *core.SVG
 	// TileSize is the side of the icon tile in points, 24 when zero.
@@ -107,6 +107,14 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 	}
 	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: formRowGap, MinHeight: core.Pt(cmp.Or(r.MinHeight, formRowHeightFor(cx))),
 		Padding: core.Symmetric(6, formRowPad)}
+	if r.Value != nil {
+		// A flex row would take from the title and the value by their widths, breaking a short one beside a long one. These two columns instead grow evenly up to their content, so the shorter stays whole and the longer takes what is left, and then the text's fills the row.
+		style.Display, style.GridAutoFlow, style.GridAutoColumns = core.DisplayGrid, core.FlowColumn, "max-content"
+		style.GridTemplateColumns = "minmax(0, auto) minmax(0, max-content)"
+		if width != 0 {
+			style.GridTemplateColumns = "max-content " + style.GridTemplateColumns
+		}
+	}
 	label, labelFunc := textBinding(r.Label, r.LabelFunc, r.Title, r.TitleFunc)
 	if r.Role == core.RoleRadio {
 		style.FocusVisible = FocusRing(-2)

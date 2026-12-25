@@ -5,6 +5,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
 func TestFormRowTextColumnOptions(t *testing.T) {
@@ -94,4 +96,108 @@ func TestFormRowRadioTitleFuncUpdatesAccessibleName(t *testing.T) {
 	if v.ID != before || v.Props.Label != "Plan B" {
 		t.Fatalf("radio after title update = %+v on %v, want updated label on %v", v.Props, v.ID, before)
 	}
+}
+
+// TestFormRowShortSideStaysWhole keeps the shorter of a row's text and its Value as wide as its words while the longer gives way, in each form of the row and in both directions, and lets two long ones share the row.
+func TestFormRowShortSideStaysWhole(t *testing.T) {
+	const (
+		width = 366
+		id    = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6"
+		words = "Up to 25 messages or 10 seconds, 5 retries, then to orders-failed"
+	)
+	value := func(s string) func() string { return func() string { return s } }
+	press := func() {}
+	rows := []struct {
+		name string
+		row  FormRow
+		// short is the text that keeps its width and long the one that gives way; without short both do.
+		short, long string
+	}{
+		{"short title", FormRow{Title: "版本", Value: value(id)}, "版本", id},
+		{"short title pressed", FormRow{Title: "版本", Value: value(id), OnPress: press}, "版本", id},
+		{"short title danger", FormRow{Title: "版本", Value: value(id), OnPress: press, Variant: FormRowDanger}, "版本", id},
+		{"short title radio", FormRow{Title: "版本", Value: value(id), OnPress: press, Role: core.RoleRadio}, "版本", id},
+		{"short title icon control", FormRow{Icon: lucide.Bell, Title: "版本", Value: value(id), OnPress: press,
+			Control: core.View{Style: core.Style{Width: core.Pt(30), Height: core.Pt(20)}}}, "版本", id},
+		{"short value", FormRow{Title: "acme", Detail: words, Value: value("Worker")}, "Worker", words},
+		{"short value pressed", FormRow{Title: "acme", Detail: words, Value: value("Worker"), OnPress: press}, "Worker", words},
+		{"short value icon", FormRow{Icon: lucide.Bell, Title: words, Value: value("Worker"), OnPress: press}, "Worker", words},
+		{"both long", FormRow{Title: words, Value: value(id)}, "", ""},
+	}
+	find := func(t *testing.T, row *nsgotest.View, text string) *nsgotest.View {
+		t.Helper()
+		for _, v := range views(row) {
+			if v.Text == text {
+				return v
+			}
+		}
+		t.Fatalf("no text %q in the row", text)
+		return nil
+	}
+	for _, rtl := range []bool{false, true} {
+		direction, name := core.DirectionLTR, "ltr"
+		if rtl {
+			direction, name = core.DirectionRTL, "rtl"
+		}
+		t.Run(name, func(t *testing.T) {
+			each(t, func(t *testing.T, e core.Environment) {
+				app, _ := start(t, e, func(*core.Scope) core.Node {
+					section := func(id string, w core.Points) core.Node {
+						children := make([]core.Node, len(rows))
+						for i, r := range rows {
+							r.row.TestID = id + r.name
+							children[i] = r.row
+						}
+						return core.View{Style: core.Style{Width: core.Pt(w), LayoutDirection: direction}, Children: []core.Node{FormSection{Children: children}}}
+					}
+					return core.Group{section("", width), section("wide ", 2000)}
+				}, nsgotest.Size(2100, 2400))
+				for _, r := range rows {
+					row, wide := app.Find("id:"+r.name), app.Find("id:wide "+r.name)
+					if row.Frame.Size.Width != width {
+						t.Fatalf("%s: row is %v wide, want %v", r.name, row.Frame.Size.Width, width)
+					}
+					if r.short == "" {
+						title, val := find(t, row, words), find(t, row, id)
+						if d := title.Frame.Size.Width - val.Frame.Size.Width; d < -1 || d > 1 {
+							t.Errorf("%s: %v beside %v, want the row shared", r.name, title.Frame.Size.Width, val.Frame.Size.Width)
+						}
+						continue
+					}
+					short, long := find(t, row, r.short), find(t, row, r.long)
+					want := find(t, wide, r.short).Frame.Size
+					if r.short == "Worker" && short.Frame.Size != want {
+						t.Errorf("%s: %q is %v, want its %v", r.name, r.short, short.Frame.Size, want)
+					}
+					if r.short != "Worker" && short.Frame.Size.Height != want.Height {
+						t.Errorf("%s: %q is %v tall, want one line's %v", r.name, r.short, short.Frame.Size.Height, want.Height)
+					}
+					if long.Frame.Size.Width >= find(t, wide, r.long).Frame.Size.Width || long.Frame.Size.Width < width/2 {
+						t.Errorf("%s: the long side is %v wide, want what the short one leaves", r.name, long.Frame.Size.Width)
+					}
+					if title, val := find(t, row, r.row.Title).Bounds(), find(t, row, r.row.Value()).Bounds(); rtl != (val.Origin.X < title.Origin.X) {
+						t.Errorf("%s: title at %v, value at %v", r.name, title, val)
+					}
+				}
+			})
+		})
+	}
+}
+
+// TestFormRowTextColumnFillsBesideValue keeps the text column as wide as the row leaves it beside a Value, so a bar Below spans it and the Value sits at the row's end.
+func TestFormRowTextColumnFillsBesideValue(t *testing.T) {
+	each(t, func(t *testing.T, e core.Environment) {
+		app, _ := start(t, e, func(*core.Scope) core.Node {
+			return core.View{Style: core.Style{Width: core.Pt(320)}, Children: []core.Node{
+				FormRow{TestID: "row", Title: "Disk", Value: func() string { return "40%" }, Below: core.View{TestID: "bar", Style: core.Style{Height: core.Pt(4)}}},
+			}}
+		})
+		row, bar, value := app.Find("row").Bounds(), app.Find("bar").Bounds(), app.Find("text:40%").Bounds()
+		if end := row.Origin.X + row.Size.Width - formRowPad; value.Origin.X+value.Size.Width != end {
+			t.Fatalf("value ends at %v, want the row's end %v", value.Origin.X+value.Size.Width, end)
+		}
+		if bar.Origin.X != row.Origin.X+formRowPad || bar.Origin.X+bar.Size.Width != value.Origin.X-formRowGap {
+			t.Fatalf("bar = %v, want from the row's start to the value at %v", bar, value)
+		}
+	})
 }

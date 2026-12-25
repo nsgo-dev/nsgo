@@ -1200,6 +1200,7 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		[]byte("TabShell"),
 		[]byte("Segmented"),
 		[]byte("BusyLabel"),
+		[]byte("FormRow"),
 	}
 	scanNeedles := [][]byte{
 		[]byte("ScanCode"),
