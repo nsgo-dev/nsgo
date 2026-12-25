@@ -84,3 +84,61 @@ func TestWebGPUColorTargetsKeepTheirOwnState(t *testing.T) {
 		})
 	}
 }
+
+// TestWebGL2DrawsAddTheirBases draws from vertices and instances past the first on WebGL 2, whose gl_VertexID and gl_InstanceID leave out what the backend emulates.
+func TestWebGL2DrawsAddTheirBases(t *testing.T) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		t.Skip("no document here: run with nsgo test -target web")
+	}
+	if !webGPUAvailable() {
+		t.Skip("neither WebGPU nor WebGL 2 is available in this browser environment")
+	}
+	prog, err := wgsl.CompilePipeline(testhost.GPUDrawBasesWGSL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func(prev bool) { gpuForceWebGL2 = prev }(gpuForceWebGL2)
+	gpuForceWebGL2 = true
+	s := &surface{doc: doc}
+	s.env.PixelRatio = 1
+	v := s.create(2, driver.KindGPU)
+	v.size = driver.Size{Width: 4, Height: 4}
+	doc.Get("body").Call("appendChild", v.el)
+	defer func() {
+		v.gpu.release()
+		v.el.Call("remove")
+	}()
+	events := make(chan *driver.GPUEvent, 16)
+	v.gpu.onEvent = func(ev *driver.GPUEvent) { events <- ev }
+	s.configureGPU(v, driver.GPUViewConfig{ColorFormat: driver.GPUFormatRGBA8Unorm, SampleCount: 1})
+	s.initPendingGPUs()
+	var got []*driver.GPUEvent
+	for timeout := time.After(10 * time.Second); ; {
+		select {
+		case ev := <-events:
+			got = append(got, ev)
+			switch ev.Kind {
+			case driver.GPUEventDeviceReady:
+				f, err := testhost.DrawBasesFrame(ev.Generation, func(vertex string) (driver.GPUShaderStage, error) {
+					ir, err := prog.SelectEntries(vertex, "fs_main", "")
+					return driver.GPUShaderStage{IR: ir}, err
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.ViewID = v.id
+				s.SubmitGPU(f)
+				continue
+			case driver.GPUEventReadback, driver.GPUEventError:
+			default:
+				continue
+			}
+		case <-timeout:
+		}
+		break
+	}
+	if err := testhost.CheckDrawBases(got); err != nil {
+		t.Error(err)
+	}
+}

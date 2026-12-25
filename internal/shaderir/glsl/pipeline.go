@@ -71,6 +71,9 @@ type PipelineSource struct {
 // It is 0, drawing rows that go up at window coordinates that do too, in a program whose backend sets nothing.
 const RowsUniform = "nsgo_rows"
 
+// drawBaseBlock names the uniform block of shaderir.DrawBaseGroup, a uvec2: the base vertex gl_VertexID leaves out and the first instance gl_InstanceID does.
+const drawBaseBlock = "nsgo_DrawBase"
+
 // PipelineOptions configures GLSL pipeline compilation.
 type PipelineOptions struct {
 	// PreciseMath disables FMA contraction and enforces IEEE-754 evaluation order
@@ -179,6 +182,11 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 	}
 	if p.ComputeFunc.Block != nil {
 		csBody = w.emitCompute()
+	}
+
+	drawBaseSlot := uboSlot
+	if w.usesDrawBase {
+		w.uniformBlocks = append(w.uniformBlocks, UniformBlockSlot{Group: shaderir.DrawBaseGroup, BlockName: drawBaseBlock, Slot: drawBaseSlot})
 	}
 
 	buildStage := func(stage string, body []string) string {
@@ -311,6 +319,13 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 		}
 		if stage != "compute" {
 			lines = append(lines, "uniform int "+RowsUniform+";")
+		}
+		if stage == "vertex" && w.usesDrawBase {
+			layout := "layout(std140)"
+			if supportsCompute {
+				layout = fmt.Sprintf("layout(std140, binding = %d)", drawBaseSlot)
+			}
+			lines = append(lines, layout+" uniform "+drawBaseBlock+" {", "\tuvec2 nsgo_base;", "};")
 		}
 		lines = append(lines, "")
 		switch stage {
@@ -486,6 +501,7 @@ type pipeWriter struct {
 	version           GLSLVersion
 	precise           bool
 	computeIntImmZero bool
+	usesDrawBase      bool
 	structNames       map[string]string
 	structTypes       []shaderir.Type
 	bindingSlot       []uint32
@@ -1402,9 +1418,15 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 	case shaderir.BuiltinInput:
 		switch shaderir.StageBuiltin(e.Index) {
 		case shaderir.BuiltinVertexIndex:
+			if w.version == GLSLVersionES300 || w.version == GLSLVersionES310 {
+				// OpenGL ES 3.0 and WebGL 2 have no draw with a base vertex, so their backends add it to the vertex buffers' offsets, where gl_VertexID misses it.
+				w.usesDrawBase = true
+				return "(uint(gl_VertexID) + nsgo_base.x)"
+			}
 			return "uint(gl_VertexID)"
 		case shaderir.BuiltinInstanceIndex:
-			return "uint(gl_InstanceID)"
+			w.usesDrawBase = true
+			return "(uint(gl_InstanceID) + nsgo_base.y)"
 		case shaderir.BuiltinFrontFacing:
 			return "gl_FrontFacing"
 		case shaderir.BuiltinPosition:

@@ -30,6 +30,8 @@ type PipelineSource struct {
 	// Registers are the bindings' registers in ComputeSource. Uniform buffers, textures, read-only storage buffers and samplers have the same ones in every stage.
 	Registers []RegisterBinding
 	// VertexRegisters and PixelRegisters are the registers in VertexSource and PixelSource. Of the read-write storage buffers and storage textures they hold only those the stage uses.
+	//
+	// VertexRegisters lists a constant buffer of shaderir.DrawBaseGroup when VertexSource reads vertex_index or instance_index, laid out as the last 16 bytes of an indirect draw's arguments, indexed or not: two unused words, the first or base vertex, which SV_VertexID leaves out, and the first instance, which SV_InstanceID does.
 	VertexRegisters       []RegisterBinding
 	PixelRegisters        []RegisterBinding
 	HasNumWorkgroups      bool
@@ -236,7 +238,15 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 			return PipelineSource{}, fmt.Errorf("hlsl: no constant buffer register left for __num_workgroups (all 14 b0..b13 slots used)")
 		}
 		numWorkgroupsReg = bReg
+		bReg++
 		header = append(header, fmt.Sprintf("cbuffer __NSGoComputeMeta : register(b%d) {", numWorkgroupsReg), "\tuint3 __num_workgroups;", "};")
+	}
+	if w.usesDrawBase {
+		if bReg >= 14 {
+			return PipelineSource{}, fmt.Errorf("hlsl: no constant buffer register left for vertex_index and instance_index (all 14 b0..b13 slots used)")
+		}
+		header = append(header, fmt.Sprintf("cbuffer __NSGoDrawBase : register(b%d) {", bReg), "\tuint2 __draw_args;", "\tuint __base_vertex;", "\tuint __first_instance;", "};")
+		vertexRegs = append(vertexRegs, RegisterBinding{Group: shaderir.DrawBaseGroup, Kind: shaderir.BindingUniformBuffer, Register: bReg})
 	}
 	if w.usesDim2Helper {
 		header = append(header, "uint2 __dim2(Texture2D t, uint lod) { uint __w = 0u, __h = 0u, __n = 0u; t.GetDimensions(lod, __w, __h, __n); return uint2(__w, __h); }")
@@ -405,6 +415,7 @@ type pipeWriter struct {
 	bindingReg           []uint32
 	regs                 []RegisterBinding
 	usesNumWorkgroups    bool
+	usesDrawBase         bool
 	usesDim2Helper       bool
 	usesDim2ArrayHelper  bool
 	usesDimCubeHelper    bool
@@ -1323,9 +1334,11 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
 	case shaderir.BuiltinInput:
 		switch shaderir.StageBuiltin(e.Index) {
 		case shaderir.BuiltinVertexIndex:
-			return "__in.__vertex_id"
+			w.usesDrawBase = true
+			return "(__in.__vertex_id + __base_vertex)"
 		case shaderir.BuiltinInstanceIndex:
-			return "__in.__instance_id"
+			w.usesDrawBase = true
+			return "(__in.__instance_id + __first_instance)"
 		case shaderir.BuiltinFrontFacing:
 			return "__front_facing"
 		case shaderir.BuiltinPosition:

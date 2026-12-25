@@ -66,3 +66,37 @@ func TestLinuxOpenGLFloatTexturesKeepTheirBits(t *testing.T) {
 		})
 	}
 }
+
+func TestLinuxOpenGLDrawsAddTheirBases(t *testing.T) {
+	prog, err := wgsl.CompilePipeline(testhost.GPUDrawBasesWGSL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		forceES bool
+	}{{"opengl", false}, {"opengles", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var events []*driver.GPUEvent
+			h, err := newGPUHeadlessWithOptions(driver.GPUViewConfig{SampleCount: 1}, 4, 4, func(ev *driver.GPUEvent) { events = append(events, ev) }, headlessOptions{allowSoftware: true, forceES: tc.forceES})
+			if err != nil {
+				t.Skipf("EGL context unavailable: %v", err)
+			}
+			defer h.Release()
+			ready := h.Ready()
+			t.Log(ready.Adapter.Description)
+			f, err := testhost.DrawBasesFrame(ready.Generation, func(vertex string) (driver.GPUShaderStage, error) {
+				ir, err := prog.SelectEntries(vertex, "fs_main", "")
+				return driver.GPUShaderStage{IR: ir}, err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.Submit(f)
+			h.Wait()
+			if err := testhost.CheckDrawBases(events); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}

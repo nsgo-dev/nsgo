@@ -1,6 +1,7 @@
 package glsl_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -537,6 +538,39 @@ func TestCompilePipelineHelperHandleParameters(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+// TestDrawBasesOnlyWhereRead checks that a vertex stage has the uniform block of a draw's bases only if it reads an index OpenGL leaves one out of: instance_index, and on OpenGL ES vertex_index.
+func TestDrawBasesOnlyWhereRead(t *testing.T) {
+	for _, tc := range []struct {
+		param       string
+		desktop, es bool
+	}{
+		{"@location(0) i: f32", false, false},
+		{"@builtin(vertex_index) i: u32", false, true},
+		{"@builtin(instance_index) i: u32", true, true},
+	} {
+		prog, err := wgsl.CompilePipeline(`
+@group(0) @binding(0) var<uniform> u: vec4<f32>;
+@vertex fn vs(` + tc.param + `) -> @builtin(position) vec4<f32> { return u * f32(i); }
+@fragment fn fs() -> @location(0) vec4<f32> { return u; }`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for version, want := range map[glsl.GLSLVersion]bool{glsl.GLSLVersionDefault: tc.desktop, glsl.GLSLVersion430: tc.desktop, glsl.GLSLVersionES300: tc.es, glsl.GLSLVersionES310: tc.es} {
+			out, err := glsl.CompilePipeline(prog.IR, version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			listed := slices.Contains(out.UniformBlocks, glsl.UniformBlockSlot{Group: shaderir.DrawBaseGroup, BlockName: "nsgo_DrawBase", Slot: 1})
+			if declared := strings.Contains(out.VertexSource, "uniform nsgo_DrawBase {"); listed != want || declared != want {
+				t.Errorf("%s, version %v: listed %t, declared %t, want %t:\n%s", tc.param, version, listed, declared, want, out.VertexSource)
+			}
+			if strings.Contains(out.FragmentSource, "nsgo_DrawBase") {
+				t.Errorf("%s, version %v: the fragment stage has it too", tc.param, version)
+			}
 		}
 	}
 }

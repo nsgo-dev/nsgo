@@ -139,6 +139,9 @@ type Backend struct {
 	target js.Value
 	shared bool
 
+	// drawBases adds what vertex_index and instance_index need to each frame.
+	drawBases driver.GPUDrawBases
+
 	width, height      int
 	hasDepth           bool
 	hasStencil         bool
@@ -219,6 +222,7 @@ func New(gl js.Value, ctrl *Controller, emit func(*driver.GPUEvent), opts Option
 		gl:           gl,
 		target:       target,
 		shared:       opts.Shared,
+		drawBases:    driver.GPUDrawBases{ES: true, DecodesIndirect: true},
 		width:        max(ctrl.Width, 1),
 		height:       max(ctrl.Height, 1),
 		hasDepth:     ctrl.Config.DepthFormat.IsDepth(),
@@ -259,6 +263,7 @@ func (b *Backend) ContextRestored() *driver.GPUEvent {
 	if b.destroyed {
 		return nil
 	}
+	b.drawBases.Lost()
 	b.probeExtensions()
 	return b.MarkReady()
 }
@@ -747,6 +752,7 @@ func (b *Backend) Submit(frame driver.GPUFrame) {
 		return
 	}
 	b.pollTimings()
+	frame, _ = b.drawBases.Lower(frame)
 	var readbacks []driver.GPUResourceOp
 	for _, op := range frame.Ops {
 		if op.Kind == driver.GPUOpReadTexture {
@@ -1322,6 +1328,11 @@ func (b *Backend) execCopy(cp driver.GPUCopyOp) {
 		src, ok1 := b.buffers[cp.SrcID]
 		dst, ok2 := b.buffers[cp.DstID]
 		if !ok1 || !ok2 {
+			return
+		}
+		if src.shadow != nil && src.target != dst.target && cp.SrcOffset <= uint64(len(src.shadow)) && cp.Size <= uint64(len(src.shadow))-cp.SrcOffset {
+			// WebGL copies nothing between an index buffer and one of another kind, but what an indirect one holds is known.
+			b.execOp(driver.GPUResourceOp{Kind: driver.GPUOpWriteBuffer, ID: cp.DstID, Offset: cp.DstOffset, Data: src.shadow[cp.SrcOffset : cp.SrcOffset+cp.Size]})
 			return
 		}
 		gl.Call("bindBuffer", int(glCopyReadBuffer), src.glBuf)
@@ -2087,6 +2098,7 @@ func (b *Backend) clearGLObjectMaps() {
 	clear(b.layouts)
 	clear(b.bindGroups)
 	clear(b.pipelines)
+	b.drawBases.Lost()
 	b.passFBO = js.Undefined()
 	b.passFBOColorCount = 0
 	b.readFBO = js.Undefined()

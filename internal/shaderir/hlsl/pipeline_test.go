@@ -1,6 +1,7 @@
 package hlsl_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -270,13 +271,13 @@ fn color(part: Inner) -> vec3f {
 		"B0.GetDimensions(size); return (max(size, base) - base) / stride;",
 		"__len_B0(80u, 16u)",
 		"__len_B1(0u, 4u)",
-		"asfloat(B0.Load3((uint(__in.__vertex_id) * 16u + 80u)))",
+		"asfloat(B0.Load3((uint((__in.__vertex_id + __base_vertex)) * 16u + 80u)))",
 		"asfloat(B0.Load3(48u))",
 		"asint(B0.Load(at))",
 		"transpose(float2x3(asfloat(B0.Load3(at)), asfloat(B0.Load3((at + 16u)))))",
 		"B0.Load2(at + i * 8u)",
-		"asint(B1.Load(uint(__in.__vertex_id) * 4u))",
-		"asint(B2.Load2((uint(min(__in.__vertex_id, 1u)) * 8u + 16u)))",
+		"asint(B1.Load(uint((__in.__vertex_id + __base_vertex)) * 4u))",
+		"asint(B2.Load2((uint(min((__in.__vertex_id + __base_vertex), 1u)) * 8u + 16u)))",
 		"asfloat(B3.Load(0u))",
 	} {
 		if !strings.Contains(out.VertexSource, want) {
@@ -1119,12 +1120,13 @@ fn count(i: u32) { counts[i] = 1u; }
 		texture = shaderir.BindingStorageTexture
 	)
 	tint := hlsl.RegisterBinding{Binding: 4, Kind: shaderir.BindingUniformBuffer}
+	drawBase := hlsl.RegisterBinding{Group: shaderir.DrawBaseGroup, Kind: shaderir.BindingUniformBuffer, Register: 1}
 	for _, tc := range []struct {
 		stage string
 		got   []hlsl.RegisterBinding
 		want  []hlsl.RegisterBinding
 	}{
-		{"vertex", out.VertexRegisters, []hlsl.RegisterBinding{{Binding: 3, Kind: buffer, Register: 63}, tint}},
+		{"vertex", out.VertexRegisters, []hlsl.RegisterBinding{{Binding: 3, Kind: buffer, Register: 63}, tint, drawBase}},
 		{"pixel", out.PixelRegisters, []hlsl.RegisterBinding{{Binding: 1, Kind: texture, Register: 7}, {Binding: 2, Kind: buffer, Register: 6}, tint}},
 		{"compute", out.Registers, []hlsl.RegisterBinding{{Binding: 0, Kind: buffer}, {Binding: 1, Kind: texture, Register: 1}, {Binding: 2, Kind: buffer, Register: 2}, {Binding: 3, Kind: buffer, Register: 3}, tint}},
 	} {
@@ -1146,5 +1148,41 @@ fn count(i: u32) { counts[i] = 1u; }
 				t.Errorf("the %s source lacks %q:\n%s", tc.stage, want, tc.source)
 			}
 		}
+	}
+}
+
+// TestDrawBasesOnlyWhereRead checks that a vertex stage has the constant buffer of a draw's bases only if it reads vertex_index or instance_index, and that one without a register to spare is refused.
+func TestDrawBasesOnlyWhereRead(t *testing.T) {
+	compile := func(src string) (hlsl.PipelineSource, error) {
+		t.Helper()
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return hlsl.CompilePipeline(prog.IR)
+	}
+	out, err := compile(`@vertex fn vs(@location(0) p: vec4<f32>) -> @builtin(position) vec4<f32> { return p; }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.VertexSource, "__NSGoDrawBase") || len(out.VertexRegisters) != 0 {
+		t.Errorf("a shader that reads no index has registers %v:\n%s", out.VertexRegisters, out.VertexSource)
+	}
+	for _, index := range []string{"vertex_index", "instance_index"} {
+		out, err := compile(`@vertex fn vs(@builtin(` + index + `) i: u32) -> @builtin(position) vec4<f32> { return vec4<f32>(f32(i)); }`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.VertexSource, "cbuffer __NSGoDrawBase : register(b0) {\n\tuint2 __draw_args;\n\tuint __base_vertex;\n\tuint __first_instance;\n};") {
+			t.Errorf("%s: no draw bases in\n%s", index, out.VertexSource)
+		}
+	}
+	var full, sum strings.Builder
+	for i := range 14 {
+		fmt.Fprintf(&full, "@group(%d) @binding(%d) var<uniform> u%d: vec4<f32>;\n", i/8, i%8, i)
+		fmt.Fprintf(&sum, " + u%d", i)
+	}
+	if _, err := compile(full.String() + `@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> { return vec4<f32>(f32(i))` + sum.String() + `; }`); err == nil || !strings.Contains(err.Error(), "vertex_index") {
+		t.Errorf("14 uniform buffers and vertex_index: %v, want an error that names it", err)
 	}
 }

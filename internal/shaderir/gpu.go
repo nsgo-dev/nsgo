@@ -179,6 +179,18 @@ func (p *Program) IsPipeline() bool {
 	return len(p.Bindings) > 0 || len(p.Workgroups) > 0 || len(p.AttributeMeta) > 0 || len(p.VaryingMeta) > 0 || len(p.FragmentOutputs) > 0 || p.FragmentVoid || p.VertexEntry != "" || p.FragmentEntry != "" || p.ComputeEntry != "" || p.ComputeFunc.Block != nil
 }
 
+// DrawBaseGroup is the bind group, past the four a device gives apps, under which the GLSL and HLSL translators' binding tables list the constant buffer of a draw's base vertex and first instance. OpenGL's and Direct3D 11's vertex and instance IDs leave those out where WGSL's vertex_index and instance_index include them, so the vertex stage adds them itself; one that reads neither index has no such buffer.
+const DrawBaseGroup = 7
+
+// VertexReads reports whether p's vertex entry point reads the built-in b.
+func (p *Program) VertexReads(b StageBuiltin) bool {
+	found := false
+	walkExprs(func(e *Expr) {
+		found = found || e.Type == BuiltinInput && StageBuiltin(e.Index) == b
+	}, p.VertexFunc.Block)
+	return found
+}
+
 // FragDepthOutput returns the index in FragmentOutputs of the fragment's @builtin(frag_depth) output, which replaces the rasterized depth, or -1 when the fragment writes no depth.
 func (p *Program) FragDepthOutput() int {
 	for i, m := range p.FragmentOutputMeta {

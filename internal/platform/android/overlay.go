@@ -216,6 +216,7 @@ func (s *surface) forget(o *overlay) {
 	}
 	s.audioFiles.closeSurface(o.view.id)
 	s.soundVoices.closeSurface(o.view.id)
+	s.gpuDrawBases.closeSurface(o.view.id)
 	if fn, ok := andImageReleaseOwner.Get(); ok {
 		fn(&o.view)
 	}

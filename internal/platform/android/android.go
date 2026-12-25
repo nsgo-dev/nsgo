@@ -304,6 +304,8 @@ type surface struct {
 	extendedMessages atomic.Bool
 	// gpuFrames holds the completions of GPU frames sent with a done token until the runtime answers them (gpu_runtime.go).
 	gpuFrames gpuFrameDones
+	// gpuDrawBases adds what vertex_index and instance_index need to each view's GPU frames.
+	gpuDrawBases gpuViewDrawBases
 	// fetchToFile is set once the runtime's environment says it streams a fetch to a file (capFetchToFile).
 	fetchToFile atomic.Bool
 	// playUpdates guards the newer extended command against an older runtime.
@@ -2128,6 +2130,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 		b = fn(s, v.id, b)
 	}
 	b = withoutOffscreenReleases(b)
+	s.gpuDrawBases.mounted(v.id, b)
 	if fn, ok := andAudioLimit.Get(); ok {
 		b = fn(s, v.id, b)
 	}

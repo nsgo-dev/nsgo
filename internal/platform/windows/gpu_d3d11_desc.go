@@ -2811,6 +2811,16 @@ func d3dResolveBinding(rb d3dRegisterBinding, bound [8]*d3dTrackedBindGroup) (dr
 	return e, ok
 }
 
+// d3dDrawBaseRegister returns the constant buffer register from which a vertex shader with registers regs reads a draw's base vertex and first instance, or -1 if it reads neither.
+func d3dDrawBaseRegister(regs []d3dRegisterBinding) int {
+	for _, rb := range regs {
+		if rb.Group == shaderir.DrawBaseGroup {
+			return int(rb.Register)
+		}
+	}
+	return -1
+}
+
 // d3dResolveBindingWithOffset maps one HLSL RegisterBinding to its resource entry and effective byte offset (static Offset plus any SetBindGroup dynamic offset).
 func d3dResolveBindingWithOffset(rb d3dRegisterBinding, bound [8]*d3dTrackedBindGroup, dynOffsets [8][]uint32) (driver.GPUBindGroupEntry, uint64, bool) {
 	if rb.Group >= uint32(len(bound)) {

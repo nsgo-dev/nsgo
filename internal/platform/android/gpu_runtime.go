@@ -70,6 +70,10 @@ func (s *surface) SubmitGPU(frame driver.GPUFrame) {
 		return
 	}
 	frame.Ops = directOps
+	frame, refused := s.gpuDrawBases.lower(frame)
+	if refused {
+		s.reportGPUError(frame.SurfaceID, frame.ViewID, frame.Generation, driver.GPUErrorUnsupported, driver.GPUDrawBaseRefused)
+	}
 	if s.sendGPUFrame(frame, complete) {
 		complete = nil
 	}
@@ -87,6 +91,7 @@ func (s *surface) sendGPUFrame(frame driver.GPUFrame, complete func()) bool {
 		var payload writer
 		if err := encodeGPUFrame(&payload, chunk, done, features); err != nil {
 			s.gpuFrames.take(done)
+			s.gpuDrawBases.lost(frame)
 			logging.Errorf("nsgo: gpu: %v", err)
 			s.reportGPUError(frame.SurfaceID, frame.ViewID, frame.Generation, gpuEncodeErrorCode(err), err.Error())
 			return false
@@ -96,6 +101,7 @@ func (s *surface) sendGPUFrame(frame driver.GPUFrame, complete func()) bool {
 		}); err != nil {
 			// A frame that never reached the runtime is answered by no one; the caller completes it.
 			s.gpuFrames.take(done)
+			s.gpuDrawBases.lost(frame)
 			logging.Errorf("nsgo: gpu: %v", err)
 			s.reportGPUError(frame.SurfaceID, frame.ViewID, frame.Generation, driver.GPUErrorFailed, err.Error())
 			return false
@@ -105,6 +111,77 @@ func (s *surface) sendGPUFrame(frame driver.GPUFrame, complete func()) bool {
 		}
 	}
 	return false
+}
+
+// gpuViewDrawBases is the driver.GPUDrawBases of each GPU view that has a pipeline which needs one.
+type gpuViewDrawBases struct {
+	mu    sync.Mutex
+	views map[gpuViewKey]*gpuViewDrawBase
+}
+
+type gpuViewKey struct {
+	surface uint32
+	view    driver.NodeID
+}
+
+type gpuViewDrawBase struct {
+	driver.GPUDrawBases
+	generation uint32 // whose device's objects it counts on
+}
+
+func (d *gpuViewDrawBases) lower(frame driver.GPUFrame) (lowered driver.GPUFrame, refused bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	key := gpuViewKey{frame.SurfaceID, frame.ViewID}
+	v := d.views[key]
+	if v == nil || v.generation != frame.Generation {
+		v = &gpuViewDrawBase{generation: frame.Generation, ES: true, NoIndirectFirstInstance: true}
+	}
+	lowered, refused = v.Lower(frame)
+	switch {
+	case v.Idle():
+		delete(d.views, key)
+	case d.views == nil:
+		d.views = map[gpuViewKey]*gpuViewDrawBase{key: v}
+	default:
+		d.views[key] = v
+	}
+	return lowered, refused
+}
+
+func (d *gpuViewDrawBases) forget(surface uint32, view driver.NodeID) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.views, gpuViewKey{surface, view})
+}
+
+// mounted forgets the views b makes or deletes.
+func (d *gpuViewDrawBases) mounted(surface uint32, b *driver.MountBatch) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.views) == 0 {
+		return
+	}
+	for i := range b.Items {
+		if k := b.Items[i].Kind; k == driver.ItemCreate || k == driver.ItemDelete {
+			delete(d.views, gpuViewKey{surface, b.Items[i].ID})
+		}
+	}
+}
+
+func (d *gpuViewDrawBases) closeSurface(surface uint32) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	maps.DeleteFunc(d.views, func(k gpuViewKey, _ *gpuViewDrawBase) bool { return k.surface == surface })
+}
+
+// lost forgets what a frame that never reached the runtime left there.
+func (d *gpuViewDrawBases) lost(frame driver.GPUFrame) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if v := d.views[gpuViewKey{frame.SurfaceID, frame.ViewID}]; v != nil && v.generation == frame.Generation {
+		v.Lost()
+	}
 }
 
 // gpuFrameDones holds, by done token, the completions of GPU frames the runtime has yet to answer in msgGPUFrameDone.
@@ -219,6 +296,10 @@ func (s *surface) reportGPUError(surfaceID uint32, viewID driver.NodeID, gen uin
 // gpuEvent delivers a msgGPUEvent from GpuView.java to its owning surface.
 func (s *surface) gpuEvent(r *reader) {
 	surfID, ev := readGPUEvent(r, s.protocolFeatures.Load())
+	if ge, ok := ev.Data.(*driver.GPUEvent); ok && ge.Kind == driver.GPUEventDeviceReady {
+		// The new device has none of the old one's objects, even under the same generation, as after the activity was recreated.
+		s.gpuDrawBases.forget(surfID, ev.ID)
+	}
 	if target := s.target(surfID); target != nil {
 		target.Dispatch(ev)
 	}

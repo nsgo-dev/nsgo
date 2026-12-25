@@ -495,3 +495,163 @@ func near(a, b color.RGBA) bool {
 	d := func(x, y uint8) bool { return max(x, y)-min(x, y) < 16 }
 	return d(a.R, b.R) && d(a.G, b.G) && d(a.B, b.B) && d(a.A, b.A)
 }
+
+const drawBasesWGSL = `
+struct Out {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) color: vec4<f32>,
+}
+
+fn draw(vertex: u32, instance: u32, stepped: f32) -> Out {
+	let x = f32(vertex % 3u % 2u) * 4.0 - 1.0;
+	let y = f32(vertex % 3u / 2u) * 4.0 - 1.0;
+	return Out(vec4<f32>(x, y, 0.5, 1.0), vec4<f32>(f32(vertex / 3u) / 255.0, f32(instance) / 255.0, stepped, 1.0));
+}
+
+@vertex
+fn vs_main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> Out {
+	return draw(vertex, instance, 0.0);
+}
+
+@vertex
+fn vs_stepped(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32, @location(0) stepped: f32) -> Out {
+	return draw(vertex, instance, stepped / 255.0);
+}
+
+@fragment
+fn fs_main(@location(0) color: vec4<f32>) -> @location(0) vec4<f32> {
+	return color;
+}
+`
+
+// TestViewDrawsAddTheirBases draws one pixel with each kind of draw, from vertices and instances past the first. Each leaves a third of its first vertex's index, its last instance's index and what a vertex buffer that steps by instance holds for that (#6214). It is the only such check of Android's renderer.
+func TestViewDrawsAddTheirBases(t *testing.T) {
+	mod := gpu.MustCompileWGSL(drawBasesWGSL)
+	words := func(v ...uint32) (data []byte) {
+		for _, w := range v {
+			data = binary.LittleEndian.AppendUint32(data, w)
+		}
+		return data
+	}
+	// The index buffer holds 0, 0, 0, 3, 4 and 5.
+	args := words(3, 2, 15, 9, 3, 2, 3, 18, 11, 3, 2, 6, 8, 3, 2, 3, 9, 10)
+	draws := []struct {
+		name string
+		draw func(p *gpu.RenderPass, args *gpu.Buffer) error
+		want [3]byte
+	}{
+		{"Draw", func(p *gpu.RenderPass, _ *gpu.Buffer) error { p.Draw(3, 6); return nil }, [3]byte{2, 0}},
+		{"DrawIndexed", func(p *gpu.RenderPass, _ *gpu.Buffer) error { p.DrawIndexed(3, 3, 6); return nil }, [3]byte{3, 0}},
+		{"DrawIndexed with a negative base vertex", func(p *gpu.RenderPass, _ *gpu.Buffer) error { p.DrawIndexed(3, 3, -3); return nil }, [3]byte{}},
+		{"DrawInstanced", func(p *gpu.RenderPass, _ *gpu.Buffer) error { p.DrawInstanced(3, 2, 9, 5); return nil }, [3]byte{3, 6}},
+		{"DrawIndexedInstanced", func(p *gpu.RenderPass, _ *gpu.Buffer) error { p.DrawIndexedInstanced(3, 2, 3, 12, 7); return nil }, [3]byte{5, 8}},
+		{"DrawIndirect", func(p *gpu.RenderPass, args *gpu.Buffer) error { return p.DrawIndirect(args, 0) }, [3]byte{5, 10}},
+		{"DrawIndexedIndirect", func(p *gpu.RenderPass, args *gpu.Buffer) error { return p.DrawIndexedIndirect(args, 16) }, [3]byte{7, 12}},
+		{"stepped DrawInstanced", func(p *gpu.RenderPass, _ *gpu.Buffer) error { p.DrawInstanced(3, 2, 3, 4); return nil }, [3]byte{1, 5, 105}},
+		{"stepped DrawIndexedInstanced", func(p *gpu.RenderPass, _ *gpu.Buffer) error { p.DrawIndexedInstanced(3, 2, 3, 3, 6); return nil }, [3]byte{2, 7, 107}},
+		{"stepped DrawIndirect", func(p *gpu.RenderPass, args *gpu.Buffer) error { return p.DrawIndirect(args, 36) }, [3]byte{2, 9, 109}},
+		{"stepped DrawIndexedIndirect", func(p *gpu.RenderPass, args *gpu.Buffer) error { return p.DrawIndexedIndirect(args, 52) }, [3]byte{4, 11, 111}},
+	}
+	const stepped = 7 // the first draw with vs_stepped
+	width := uint32(len(draws))
+	type result struct {
+		data []byte
+		err  error
+	}
+	results := make(chan result, 8)
+	refusals := make(chan error, 8)
+	var supported bool
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		supported = cx.Env().SupportsGPU()
+		var draw func(f *gpu.Frame)
+		return gpu.View(cx, gpu.ViewProps{
+			Style: core.Style{Width: core.Pt(50), Height: core.Pt(50)},
+			OnError: func(err gpu.Error) {
+				if errors.Is(err, gpu.ErrUnsupported) {
+					refusals <- err
+				} else {
+					results <- result{nil, err}
+				}
+			},
+			OnReady: func(dev *gpu.Device) {
+				t.Logf("%+v", dev.Capabilities().Adapter)
+				var failed error
+				check := func(err error) { failed = errors.Join(failed, err) }
+				buffer := func(usage gpu.BufferUsage, data []byte) *gpu.Buffer {
+					b, err := dev.CreateBuffer(cx, gpu.BufferDesc{Usage: usage, Data: data})
+					check(err)
+					return b
+				}
+				indexes := buffer(gpu.UsageIndex, words(0, 3<<16, 5<<16|4))
+				var steps []uint32
+				for i := range 12 {
+					steps = append(steps, math.Float32bits(float32(100+i)))
+				}
+				stepBuffer := buffer(gpu.UsageVertex, words(steps...))
+				argBuffer := buffer(gpu.UsageIndirect, args)
+				tex, err := dev.CreateTexture(cx, gpu.TextureDesc{Width: width, Height: 1, Format: gpu.FormatRGBA8Unorm, Usage: gpu.TextureRenderAttachment | gpu.TextureCopySrc})
+				check(err)
+				var pipes [2]*gpu.Pipeline
+				for i, desc := range []gpu.PipelineDesc{
+					{Vertex: gpu.ShaderStage{Module: mod, EntryPoint: "vs_main"}},
+					{Vertex: gpu.ShaderStage{Module: mod, EntryPoint: "vs_stepped"}, VertexBuffers: []gpu.VertexBufferLayout{{Stride: 4, StepMode: gpu.StepInstance, Attributes: []gpu.VertexAttribute{{Format: gpu.VertexFloat32}}}}},
+				} {
+					desc.Fragment = gpu.ShaderStage{Module: mod, EntryPoint: "fs_main"}
+					desc.Targets = []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm}}
+					pipes[i], err = dev.CreatePipeline(cx, desc)
+					check(err)
+				}
+				if failed != nil {
+					results <- result{nil, failed}
+					return
+				}
+				draw = func(f *gpu.Frame) {
+					p := f.BeginRenderPass(gpu.RenderPassDesc{ColorAttachments: []gpu.ColorAttachment{{Texture: tex, LoadOp: gpu.LoadClear, StoreOp: gpu.StoreStore, ClearColor: core.RGB(0xffffff)}}})
+					p.SetPipeline(pipes[0])
+					p.SetIndexBuffer(indexes, gpu.IndexUint16, 0)
+					for i, d := range draws {
+						if i == stepped {
+							p.SetPipeline(pipes[1])
+							p.SetVertexBuffer(0, stepBuffer, 0)
+						}
+						p.SetViewport(float32(i), 0, 1, 1, 0, 1)
+						if err := d.draw(p, argBuffer); err != nil {
+							t.Errorf("%s: %v", d.name, err)
+						}
+					}
+					p.End()
+					f.Submit()
+					dev.ReadTexture(tex, gpu.TextureRegion{Width: width, Height: 1}, func(data []byte, err error) { results <- result{data, err} })
+				}
+			},
+			OnFrame: func(f *gpu.Frame) {
+				if d := draw; d != nil {
+					draw = nil
+					d(f)
+				}
+			},
+		})
+	}, nsgotest.Size(300, 200), nsgotest.Measure())
+	if !supported {
+		t.Skip("gpu.View is not supported here")
+	}
+	app.WaitUntil(10*time.Second, func() bool { return len(results) > 0 })
+	r := <-results
+	if r.err != nil || len(r.data) < 4*len(draws) {
+		t.Fatalf("read %d bytes, %v", len(r.data), r.err)
+	}
+	if nsgotest.Target() == "android" {
+		// OpenGL ES gives an indirect draw no first instance, so the last two, whose vertex buffer needs it, are refused and leave the clear color.
+		app.WaitUntil(10*time.Second, func() bool { return len(refusals) > 0 })
+		for i := range draws[len(draws)-2:] {
+			draws[len(draws)-2+i].want = [3]byte{255, 255, 255}
+		}
+	} else if len(refusals) > 0 {
+		t.Error(<-refusals)
+	}
+	for i, d := range draws {
+		if got := [3]byte(r.data[4*i:]); got != d.want {
+			t.Errorf("%s: vertex, instance and step %v, want %v", d.name, got, d.want)
+		}
+	}
+}

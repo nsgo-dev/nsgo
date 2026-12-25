@@ -1122,8 +1122,7 @@ jobs:
           "$NSGO" test -run "^($tests)\$" ./internal/platform/windows -- -count=1
           "$NSGO" test -run '^(TestD3D11HeadlessHardwareAdapter|TestStartupTaskRejectsUnpackaged|TestCanvasImageCacheByteBudgetAndReconfiguration|TestShaderViewsKeepOnlyTheirImages|TestShaderTextureCacheBoundsLRUPinsAndRelease|TestReadLegacyPreferences|TestCanvasImageTint|TestCanvasCompositeInClip|TestPartialRedrawOverGlassMatchesWholeFrame|TestCanvasAtlasDrawsLikeImages|TestPointerLockKeepsRawMouseRegistration|TestNetworkMonitorReadsNetworkListManager)$' ./internal/platform/windows -- -count=1
           "$NSGO" test -run '^(TestWICWebPDecode|TestWICWebPAnimationBlendingAndDisposal)$' ./internal/platform/windows
-          # TestD3D11DrawIndirect draws with a first instance, which SV_InstanceID leaves out on Direct3D 11, so it fails until the HLSL adds it to instance_index.
-          "$NSGO" test -run '^TestD3D' ./internal/platform/windows -- -count=1 -skip '^TestD3D11DrawIndirect$'
+          "$NSGO" test -run '^TestD3D' ./internal/platform/windows -- -count=1
           "$NSGO" test -trace -run '^TestWindowsAudio' ./internal/platform/windows
           "$NSGO" test -run '^TestToast' ./internal/platform/windows
           "$NSGO" test -run '^(TestWICDecoderRegistration|TestWICDecoderMIMETypes)$' ./internal/platform/windows

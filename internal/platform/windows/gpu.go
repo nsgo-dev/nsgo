@@ -1393,12 +1393,63 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 		uavStart        int // the bound UAVs' first slot, and how many they span
 		uavCount        int
 		writtenDualCBs  []*d3dTrackedBuffer
+
+		// drawBase is the constant buffer of shaderir.DrawBaseGroup, made for the pass's first draw that reads it. drawBaseReg is where activePipe reads it, -1 when it does not, and drawBaseWords is what it holds, unknown unless drawBaseKnown.
+		drawBase      *comObject
+		drawBaseReg   = -1
+		drawBaseBound bool
+		drawBaseWords [4]uint32
+		drawBaseKnown bool
+		drawBaseHR    uint32
+		drawBaseErr   error
 	)
 	defer func() {
-		if ctx1 != nil {
-			ctx1.release()
-		}
+		releaseAll(&drawBase, &ctx1)
 	}()
+
+	// bindDrawBase readies drawBase for activePipe, and reports whether it did.
+	bindDrawBase := func() bool {
+		if drawBase == nil {
+			desc := d3d11BufferDesc{byteWidth: 16, usage: d3d11UsageDefault, bindFlags: d3d11BindConstantBuffer}
+			if hr := g.d3d.call(d3dCreateBuffer, uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&drawBase))); failed(hr) {
+				drawBaseHR, drawBaseErr = uint32(hr), hresultError("d3d11: CreateBuffer __NSGoDrawBase", hr)
+				return false
+			}
+		}
+		if !drawBaseBound {
+			ptr := drawBase.ptr()
+			ctx.call(ctxVSSetConstantBuffers, uintptr(drawBaseReg), 1, uintptr(unsafe.Pointer(&ptr)))
+			drawBaseBound = true
+		}
+		return true
+	}
+	// setDrawBase hands the vertex shader a direct draw's base vertex and first instance, if it reads them, and reports whether the draw can go ahead.
+	setDrawBase := func(vertex, instance uint32) bool {
+		if drawBaseReg < 0 {
+			return true
+		}
+		if !bindDrawBase() {
+			return false
+		}
+		if words := [4]uint32{2: vertex, 3: instance}; !drawBaseKnown || words != drawBaseWords {
+			drawBaseWords, drawBaseKnown = words, true
+			ctx.call(ctxUpdateSubresource, drawBase.ptr(), 0, 0, uintptr(unsafe.Pointer(&drawBaseWords[0])), 0, 0)
+		}
+		return true
+	}
+	// copyDrawBase is setDrawBase for an indirect draw, whose arguments' last 16 bytes start at offset in args and are laid out as drawBase is.
+	copyDrawBase := func(args *comObject, offset uint32) bool {
+		if drawBaseReg < 0 {
+			return true
+		}
+		if !bindDrawBase() {
+			return false
+		}
+		drawBaseKnown = false
+		box := d3d11Box{left: offset, right: offset + 16, bottom: 1, back: 1}
+		ctx.call(ctxCopySubresourceRegion, drawBase.ptr(), 0, 0, 0, 0, args.ptr(), 0, uintptr(unsafe.Pointer(&box)))
+		return true
+	}
 
 	// setUAVs binds uavs, whose first is slot uavStart's, to the output merger beside the pass's render targets, for every graphics stage.
 	setUAVs := func(uavs []uintptr) {
@@ -1591,6 +1642,7 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 				continue
 			}
 			activePipe, activePH = tp, ph
+			drawBaseReg, drawBaseBound = d3dDrawBaseRegister(tp.vsRegs), false
 			var ilPtr, psPtr uintptr
 			if ph.inputLayout != nil {
 				ilPtr = ph.inputLayout.ptr()
@@ -1641,35 +1693,35 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 			}
 
 		case driver.GPUCmdDraw:
-			if syncDrawState() {
+			if syncDrawState() && setDrawBase(cmd.U1, 0) {
 				ctx.call(ctxDraw, uintptr(cmd.U0), uintptr(cmd.U1))
 			}
 
 		case driver.GPUCmdDrawIndexed:
-			if syncDrawState() {
+			if syncDrawState() && setDrawBase(uint32(cmd.I0), 0) {
 				ctx.call(ctxDrawIndexed, uintptr(cmd.U0), uintptr(cmd.U1), uintptr(uint32(cmd.I0)))
 			}
 
 		case driver.GPUCmdDrawInstanced:
-			if syncDrawState() {
+			if syncDrawState() && setDrawBase(cmd.U2, cmd.U3) {
 				ctx.call(ctxDrawInstanced, uintptr(cmd.U0), uintptr(cmd.U1), uintptr(cmd.U2), uintptr(cmd.U3))
 			}
 
 		case driver.GPUCmdDrawIndexedInstanced:
-			if syncDrawState() {
+			if syncDrawState() && setDrawBase(uint32(cmd.I0), cmd.U3) {
 				ctx.call(ctxDrawIndexedInstanced, uintptr(cmd.U0), uintptr(cmd.U1), uintptr(cmd.U2), uintptr(uint32(cmd.I0)), uintptr(cmd.U3))
 			}
 
 		case driver.GPUCmdDrawIndirect:
 			if tb := lookup.buffers[cmd.ID]; tb != nil {
-				if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil && bh.buf != nil && syncDrawState() {
+				if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil && bh.buf != nil && syncDrawState() && copyDrawBase(bh.buf, uint32(cmd.Offset)) {
 					ctx.call(ctxDrawInstancedIndirect, bh.buf.ptr(), uintptr(uint32(cmd.Offset)))
 				}
 			}
 
 		case driver.GPUCmdDrawIndexedIndirect:
 			if tb := lookup.buffers[cmd.ID]; tb != nil {
-				if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil && bh.buf != nil && syncDrawState() {
+				if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil && bh.buf != nil && syncDrawState() && copyDrawBase(bh.buf, uint32(cmd.Offset)+4) {
 					ctx.call(ctxDrawIndexedInstancedIndirect, bh.buf.ptr(), uintptr(uint32(cmd.Offset)))
 				}
 			}
@@ -1713,7 +1765,7 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 		return drewSwap, hr, err
 	}
 
-	return drewSwap, 0, nil
+	return drewSwap, drawBaseHR, drawBaseErr
 }
 
 func (n *d3d11NativeOps) ReadTexture(swapHandle d3dReleaser, swapW, swapH uint32, tex *d3dTrackedTexture, region driver.GPUTextureRegion, surface bool) ([]byte, uint32, error) {

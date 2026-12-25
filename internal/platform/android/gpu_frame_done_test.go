@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
 )
 
 // gpuFramePipe records the extGPUFrame payloads a surface writes, past the extended kind byte.
@@ -145,5 +146,54 @@ func TestEncodeGPUFrameDoneToken(t *testing.T) {
 	}
 	if len(w.buf) != len(plain.buf)+8 || plain.buf[12] != 1 {
 		t.Fatalf("a frame without a token is %d bytes with flags %#x, want %d bytes with 0x1", len(plain.buf), plain.buf[12], len(w.buf)-8)
+	}
+}
+
+// TestSubmitGPUForgetsDrawBases checks that the buffer of draw bases a view's frames count on is made again whenever the runtime may not have it: after a frame that never reached it, on a new device, and in a new view of the same ID.
+func TestSubmitGPUForgetsDrawBases(t *testing.T) {
+	prog, err := wgsl.CompilePipeline(`@vertex fn vs(@builtin(instance_index) i: u32) -> @builtin(position) vec4<f32> { return vec4<f32>(f32(i)); }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pipe gpuFramePipe
+	s := pipe.surface(0)
+	slots := func() int {
+		s.gpuDrawBases.mu.Lock()
+		defer s.gpuDrawBases.mu.Unlock()
+		return len(s.gpuDrawBases.views)
+	}
+	submit := func(create bool) (made bool) {
+		t.Helper()
+		pipe.frames = nil
+		f := driver.GPUFrame{ViewID: 7, Generation: 1, Passes: []driver.GPUPass{{Commands: []driver.GPUCommand{{Kind: driver.GPUCmdSetPipeline, ID: 1}, {Kind: driver.GPUCmdDrawInstanced, U0: 3, U1: 1, U3: 5}}}}}
+		if create {
+			f.Ops = []driver.GPUResourceOp{{Kind: driver.GPUOpCreatePipeline, ID: 1, Pipeline: &driver.GPUPipelineDesc{Vertex: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "vs"}}}}
+		}
+		s.SubmitGPU(f)
+		return len(pipe.frames) == 1 && bytes.Contains(pipe.frames[0], binary.BigEndian.AppendUint64([]byte{byte(driver.GPUOpCreateBuffer)}, 1<<63))
+	}
+	if !submit(true) || submit(false) {
+		t.Fatal("the first frame, and only that, must make the buffer")
+	}
+	pipe.fail = errors.New("broken pipe")
+	submit(false)
+	pipe.fail = nil
+	if !submit(false) {
+		t.Error("the buffer is not made again after a frame that never reached the runtime")
+	}
+	s.gpuDrawBases.mounted(0, &driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemDelete, ID: 8}}})
+	if slots() != 1 {
+		t.Error("another view's deletion forgot this one")
+	}
+	s.gpuDrawBases.mounted(0, &driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemDelete, ID: 7}}})
+	if slots() != 0 {
+		t.Error("a deleted view is still kept")
+	}
+	if !submit(true) {
+		t.Error("a new view of the same ID gets no buffer")
+	}
+	s.gpuDrawBases.closeSurface(0)
+	if slots() != 0 {
+		t.Error("a closed surface's view is still kept")
 	}
 }

@@ -477,6 +477,8 @@ type glGPUContext struct {
 	features        driver.GPUFeatures
 	// importer makes EGLImages of DMA-BUFs; nil where GTK's context is not EGL.
 	importer glExternalImporter
+	// drawBases adds what vertex_index and instance_index need to each frame.
+	drawBases driver.GPUDrawBases
 	// cuda copies CUDA planes into textures, nil where no CUDA device drives the context; cudaPool keeps the registered textures closed imports leave.
 	cuda             glCUDAInterop
 	cudaPool         *cuda.Pool[uint32]
@@ -509,9 +511,15 @@ type glGPUContext struct {
 	completedTimings [][]driver.GPUPassTiming
 }
 
+// glBaseInstanceAPI is optionally implemented by glAPI providers that can tell whether an OpenGL ES context has GL_EXT_base_instance, which gives indirect draws a first instance.
+type glBaseInstanceAPI interface {
+	SupportsBaseInstance() bool
+}
+
 func newGLGPUContext(gl glAPI, es bool, generation uint32, limits driver.GPULimits, features driver.GPUFeatures) *glGPUContext {
 	hasIndirect := true
 	hasDisjoint := false
+	hasIndirectFirstInstance := !es
 	var compute glComputeAPI
 	var indexed glIndexedBlendAPI
 	if gl != nil {
@@ -522,7 +530,11 @@ func newGLGPUContext(gl glAPI, es bool, generation uint32, limits driver.GPULimi
 				hasIndirect = major > 3 || (major == 3 && minor >= 1)
 			} else {
 				hasIndirect = major >= 4
+				hasIndirectFirstInstance = major > 4 || (major == 4 && minor >= 2)
 			}
+		}
+		if base, ok := gl.(glBaseInstanceAPI); ok && es {
+			hasIndirectFirstInstance = base.SupportsBaseInstance()
 		}
 		if timer, ok := gl.(glTimerAPI); ok {
 			if supported, disjoint := timer.SupportsTimerQueries(); supported {
@@ -543,6 +555,7 @@ func newGLGPUContext(gl glAPI, es bool, generation uint32, limits driver.GPULimi
 		hasBaseVertex:    !es,
 		hasDrawIndirect:  hasIndirect,
 		hasDisjoint:      hasDisjoint,
+		drawBases:        driver.GPUDrawBases{ES: es, NoIndirectFirstInstance: !hasIndirectFirstInstance},
 		generation:       generation,
 		limits:           limits,
 		features:         features,
@@ -734,6 +747,7 @@ func (c *glGPUContext) destroyAll() {
 		delete(c.computePipelines, id)
 	}
 	c.computeDirty = false
+	c.drawBases.Lost()
 	clear(c.layouts)
 	clear(c.bindGroups)
 	if c.scratchFBO != 0 {
@@ -862,6 +876,7 @@ func (c *glGPUContext) executeFrameResolved(frame driver.GPUFrame, drawFBO, reso
 	if c.outOfMemory {
 		return c.refuseFrame(frame, nil)
 	}
+	frame, refused := c.drawBases.Lower(frame)
 	c.pollTimings(false)
 	var (
 		readbacks      []glGPUReadback
@@ -869,6 +884,9 @@ func (c *glGPUContext) executeFrameResolved(frame driver.GPUFrame, drawFBO, reso
 		pendingRead    []driver.GPUResourceOp
 		wroteSwapchain bool
 	)
+	if refused {
+		errs = append(errs, glGPUError{code: driver.GPUErrorUnsupported, message: driver.GPUDrawBaseRefused})
+	}
 	for _, op := range frame.Ops {
 		if op.Kind == driver.GPUOpReadTexture || op.Kind == driver.GPUOpReadBuffer {
 			pendingRead = append(pendingRead, op)

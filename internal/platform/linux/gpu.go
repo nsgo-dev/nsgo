@@ -700,6 +700,9 @@ func (e epoxyGL) GetIntegerv(pname uint32) int32 {
 }
 func (e epoxyGL) GetError() uint32 { return glGetError() }
 
+// SupportsBaseInstance reports whether an OpenGL ES context's indirect draws take a first instance.
+func (e epoxyGL) SupportsBaseInstance() bool { return e.hasExtension("GL_EXT_base_instance") }
+
 func (e epoxyGL) hasExtension(name string) bool {
 	if glGetStringi == nil {
 		return false
