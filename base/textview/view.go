@@ -246,6 +246,9 @@ func (tv TextView) Render(cx *core.Scope) core.Node {
 	if tv.HTMLFunc != nil {
 		tv.HTMLFunc = core.NewMemo(cx, tv.HTMLFunc).Get
 	}
+	if tv.DocumentFunc != nil {
+		tv.DocumentFunc = core.NewMemoFunc(cx, tv.DocumentFunc, equal[Document]).Get
+	}
 	var inc incrementalParser
 	doc := core.NewMemoFunc(cx, func() parsedDoc { return tv.parsed(&inc) }, nil)
 	var caret func() bool

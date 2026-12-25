@@ -110,3 +110,52 @@ func TestCatchDisposesFailedBranchBeforeItsBindingsRun(t *testing.T) {
 		t.Fatalf("failed branch ran again: reads %d, caught %v, reported %v", reads, failure, h.errs)
 	}
 }
+
+func TestEachFuncSkipsUnchangedNonPlainRows(t *testing.T) {
+	type rowItem struct {
+		ID   string
+		Tags []string
+	}
+	equalRow := func(a, b rowItem) bool {
+		return a.ID == b.ID && slices.Equal(a.Tags, b.Tags)
+	}
+	var items *Signal[[]rowItem]
+	reads := map[string]int{}
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		items = NewSignalFunc(cx, []rowItem{
+			{ID: "a", Tags: []string{"x"}},
+			{ID: "b", Tags: []string{"y"}},
+		}, nil)
+		return View{Children: []Node{
+			EachFunc(items.Get, func(r rowItem) string { return r.ID }, equalRow,
+				func(cx *Scope, item func() rowItem, _ func() int) Node {
+					return Text{ContentFunc: func() string {
+						v := item()
+						reads[v.ID]++
+						return v.ID
+					}}
+				}),
+		}}
+	})
+	defer h.root.Dispose()
+	h.commit()
+	if reads["a"] != 1 || reads["b"] != 1 {
+		t.Fatalf("initial reads = %v, want a:1 b:1", reads)
+	}
+
+	items.Set([]rowItem{
+		{ID: "a", Tags: []string{"x"}},
+		{ID: "b", Tags: []string{"y", "z"}},
+		{ID: "c", Tags: []string{"w"}},
+	})
+	h.commit()
+	if reads["a"] != 1 {
+		t.Fatalf("unchanged row a re-read: got %d, want 1", reads["a"])
+	}
+	if reads["b"] != 2 {
+		t.Fatalf("changed row b reads = %d, want 2", reads["b"])
+	}
+	if reads["c"] != 1 {
+		t.Fatalf("added row c reads = %d, want 1", reads["c"])
+	}
+}

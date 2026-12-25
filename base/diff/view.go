@@ -15,6 +15,7 @@ import (
 	"maps"
 	"math"
 	"path"
+	"reflect"
 	"runtime"
 	"slices"
 	"sort"
@@ -458,7 +459,10 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 		cx.Effect(func() {
 			list := p.Annotations()
 			cx.Untrack(func() {
-				v.annotations = list
+				if slices.Equal(v.annotations, list) {
+					return
+				}
+				v.annotations = slices.Clone(list)
 				v.annRow = nil
 				if v.rows != nil {
 					v.relayout()
@@ -470,7 +474,10 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 		cx.Effect(func() {
 			list := p.Decorations()
 			cx.Untrack(func() {
-				v.decorations = list
+				if decorationsEqual(v.decorations, list) {
+					return
+				}
+				v.decorations = slices.Clone(list)
 				if v.m != nil {
 					v.resolveDecorations()
 					v.hlRev.Update(func(n int) int { return n + 1 })
@@ -2493,6 +2500,18 @@ func (r *Ref) ScrollToFile(path string) {
 			}
 		}
 	}
+}
+
+// decorationsEqual reports whether a and b describe the same decorations,
+// treating nil and empty slices as equal with zero allocations.
+func decorationsEqual(a, b []Decoration) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 {
+		return true
+	}
+	return reflect.DeepEqual(a, b)
 }
 
 // stylesMemo holds the parts' styles: styles, or what fn returns as it

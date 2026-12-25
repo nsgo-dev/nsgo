@@ -41,6 +41,15 @@ type Catch struct {
 // Render implements Node.
 func (c Catch) Render(*Scope) Node { return c }
 
+// EachFunc builds a row per item like Each, using equal to decide whether
+// an existing key's item changed and should notify its row's item getter.
+// When equal is nil, EachFunc behaves identically to Each.
+func EachFunc[T any, K comparable](items func() []T, key func(T) K,
+	equal func(a, b T) bool,
+	row func(cx *Scope, item func() T, index func() int) Node) Node {
+	return &each[T, K]{items: items, key: key, equal: equal, row: row}
+}
+
 // Each builds a row per item, matched to items by key: a row whose key
 // stays is kept and moved, its item and index updated; rows are built for
 // new keys and disposed for keys gone. An item of plain values (numbers,
@@ -133,6 +142,7 @@ func (e *each[T, K]) wrapBuilt(wrap func(cx *Scope, built Node) Node) Node {
 type each[T any, K comparable] struct {
 	items func() []T
 	key   func(T) K
+	equal func(a, b T) bool
 	row   func(cx *Scope, item func() T, index func() int) Node
 	// after builds what follows each row (AfterEachRow).
 	after func(cx *Scope, row Node) Node
@@ -490,8 +500,8 @@ func (t *Tree) replaceChild(region, old, n *node) {
 // mount implements regionMounter: one render effect matches rows to keys.
 // Rows belong to owner, not to the effect, so they outlive its runs.
 func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
-	var same func(a, b T) bool
-	if plainValue(reflect.TypeFor[T]()) {
+	same := e.equal
+	if same == nil && plainValue(reflect.TypeFor[T]()) {
 		same = func(a, b T) bool { return any(a) == any(b) }
 	}
 	// In a culling scroll view, rows not yet built wait as placeholders until the cull brings them near the viewport, when the parent lays flow children out in a single vertical column.
