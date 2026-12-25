@@ -1,6 +1,10 @@
 package core
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+	"time"
+)
 
 // indexedList mounts a Keyed list of 800px height and 40px rows, scrolled to
 // row start (rows start..start+19 are live), and counts Key calls and reads
@@ -324,4 +328,111 @@ func TestIndexedKeysReverseKeepsCellsAndRefreshesKeys(t *testing.T) {
 	if list.byIndex[5] != cell3 || list.byIndex[3] != cell5 {
 		t.Fatal("the swap after the reverse paired by stale keys")
 	}
+}
+
+func makeBenchListKeyStages(n int) [][]any {
+	all := make([]any, n)
+	for i := range all {
+		all[i] = fmt.Sprintf("cmd-%04d", i)
+	}
+	// Stage 1: ~600 items, grouped/reordered so listSplice spans the whole list
+	// and listKept tracks ~600 surviving keys.
+	s1 := make([]any, 0, n/2)
+	for g := range 6 {
+		for i := g; i < n; i += 12 {
+			s1 = append(s1, all[i])
+		}
+	}
+	// Stage 2: ~200 items, overlapping with s1 and all.
+	s2 := make([]any, 0, n/6)
+	for g := 5; g >= 0; g-- {
+		for i := g; i < n; i += 36 {
+			s2 = append(s2, all[i])
+		}
+	}
+	// Stage 3: ~400 items, overlapping with s2, s1, and all.
+	s3 := make([]any, 0, n/3)
+	for i := 0; i < n; i += 3 {
+		s3 = append(s3, all[i])
+	}
+	return [][]any{s1, s2, s3, all}
+}
+
+func BenchmarkListSyncKeys1200(b *testing.B) {
+	stages := makeBenchListKeyStages(1200)
+	initial := stages[len(stages)-1]
+
+	b.Run("SyncKeysDirect", func(b *testing.B) {
+		root := NewRoot(RootOptions{Post: func(func()) {}, Clock: NewManualClock(time.Unix(0, 0)), RequestFrame: func() {}})
+		defer root.Dispose()
+		tree := NewTree(root, ApproxTextEngine{})
+		tree.Resize(Size{Width: 400, Height: 400}, Geometry{})
+		listRef := new(Ref)
+		var cur []any = initial
+		tree.Mount(func(cx *Scope) Node {
+			return List{
+				Ref:           listRef,
+				Style:         Style{FlexGrow: 1},
+				EstimatedSize: 32,
+				Count:         func() int { return len(cur) },
+				Key:           func(i int) any { return cur[i] },
+				Row: func(cx *Scope, row ListRow) Node {
+					return Text{Style: Style{Height: Pt(32)}, ContentFunc: func() string { return "row" }}
+				},
+			}
+		})
+		tree.Commit()
+		ln := listRef.n.list
+		if ln == nil {
+			b.Fatal("no list node")
+		}
+		// Warm up one cycle so steady-state capacities are established.
+		for _, next := range stages {
+			cur = next
+			ln.syncKeys(tree, ln.st.count, len(cur), func(i int) any { return cur[i] })
+		}
+
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			for _, next := range stages {
+				cur = next
+				ln.syncKeys(tree, ln.st.count, len(cur), func(i int) any { return cur[i] })
+			}
+		}
+	})
+
+	b.Run("FullCommitCycle", func(b *testing.B) {
+		root := NewRoot(RootOptions{Post: func(func()) {}, Clock: NewManualClock(time.Unix(0, 0)), RequestFrame: func() {}})
+		defer root.Dispose()
+		tree := NewTree(root, ApproxTextEngine{})
+		tree.Resize(Size{Width: 400, Height: 400}, Geometry{})
+		var rows *Signal[[]any]
+		tree.Mount(func(cx *Scope) Node {
+			rows = NewSignalFunc(cx, initial, nil)
+			return List{
+				Style:         Style{FlexGrow: 1},
+				EstimatedSize: 32,
+				Count:         func() int { return len(rows.Get()) },
+				Key:           func(i int) any { return rows.Get()[i] },
+				Row: func(cx *Scope, row ListRow) Node {
+					return Text{Style: Style{Height: Pt(32)}, ContentFunc: func() string { return "row" }}
+				},
+			}
+		})
+		tree.Commit()
+		for _, next := range stages {
+			rows.Set(next)
+			tree.Commit()
+		}
+
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			for _, next := range stages {
+				rows.Set(next)
+				tree.Commit()
+			}
+		}
+	})
 }

@@ -1,6 +1,7 @@
 package base
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 )
@@ -58,6 +59,72 @@ func TestCommandGathersGroupsAsTheyRank(t *testing.T) {
 	}
 }
 
+func TestCommandNewCommandShownEdgeCases(t *testing.T) {
+	// Empty matches produce an empty shown table with safe lookups.
+	xSmall := newCommandIndex([]CommandItem{
+		{ID: "a", Label: "Alpha", Group: "G1"},
+	})
+	empty := newCommandShown(xSmall, nil, true)
+	if len(empty.rows) != 0 || len(empty.keys) != 0 || len(empty.items) != 0 || len(empty.enabled) != 0 {
+		t.Fatalf("empty shown not empty: %+v", empty)
+	}
+	if empty.rowOf(0) != -1 || empty.rowOf(-1) != -1 || empty.isEnabled(xSmall, 0) {
+		t.Fatalf("empty shown lookups failed")
+	}
+
+	// Exercise > 32 groups (heap slab fallback), ungrouped items, disabled items,
+	// and both separators=true and separators=false.
+	const numGroups = 40
+	var items []CommandItem
+	for g := range numGroups {
+		groupName := fmt.Sprintf("Group %02d", g)
+		if g == 0 {
+			groupName = "" // ungrouped section
+		}
+		items = append(items,
+			CommandItem{ID: fmt.Sprintf("g%02d-0", g), Label: "First", Group: groupName, Disabled: g%3 == 0},
+			CommandItem{ID: fmt.Sprintf("g%02d-1", g), Label: "Second", Group: groupName},
+		)
+	}
+	x := newCommandIndex(items)
+	// Match items in reverse group order so section ordering follows first-match rank.
+	var matches []int
+	for g := numGroups - 1; g >= 0; g-- {
+		matches = append(matches, g*2+1, g*2)
+	}
+	for _, seps := range []bool{true, false} {
+		shown := newCommandShown(x, matches, seps)
+		wantHeaders := numGroups - 1 // g == 0 has empty Group
+		wantSeps := 0
+		if seps {
+			wantSeps = numGroups - 1
+		}
+		wantRows := len(matches) + wantHeaders + wantSeps
+		if len(shown.rows) != wantRows || len(shown.keys) != wantRows {
+			t.Fatalf("seps=%v: rows=%d keys=%d, want %d", seps, len(shown.rows), len(shown.keys), wantRows)
+		}
+		if len(shown.items) != len(matches) {
+			t.Fatalf("seps=%v: items=%d, want %d", seps, len(shown.items), len(matches))
+		}
+		for _, it := range shown.items {
+			if got := shown.rowOf(it.item); got != it.row {
+				t.Fatalf("seps=%v: rowOf(%d) = %d, want %d", seps, it.item, got, it.row)
+			}
+			if shown.keys[it.row] != items[it.item].ID {
+				t.Fatalf("seps=%v: keys[%d] = %v, want %q", seps, it.row, shown.keys[it.row], items[it.item].ID)
+			}
+			wantEnabled := !items[it.item].Disabled
+			if got := shown.isEnabled(x, it.item); got != wantEnabled {
+				t.Fatalf("seps=%v: isEnabled(%d) = %v, want %v", seps, it.item, got, wantEnabled)
+			}
+		}
+		// Check first item in each section matches reverse group order.
+		if shown.rows[0].kind != commandHeaderRow || shown.rows[0].heading != "Group 39" {
+			t.Fatalf("seps=%v: first row = %+v, want Group 39 header", seps, shown.rows[0])
+		}
+	}
+}
+
 func TestCommandIndexLazyFolding(t *testing.T) {
 	items := []CommandItem{
 		{ID: "a", Label: "Alpha", Keywords: []string{"First"}},
@@ -106,4 +173,52 @@ func BenchmarkCommandIndexNoFilter(b *testing.B) {
 		x := newCommandIndex(items)
 		_ = x.matching("", nil)
 	}
+}
+
+var benchCommandShownSink *commandShown
+
+func makeBenchCommandItems(n int) []CommandItem {
+	groups := []string{"Navigation", "Files", "Editor", "Git", "View", "Preferences"}
+	verbs := []string{"Open", "Close", "Toggle", "Switch", "Search", "Format"}
+	nouns := []string{"File", "Panel", "Branch", "Terminal", "Setting", "Symbol"}
+	items := make([]CommandItem, n)
+	for i := range items {
+		g := groups[i%len(groups)]
+		v := verbs[(i/len(groups))%len(verbs)]
+		noun := nouns[(i/36)%len(nouns)]
+		items[i] = CommandItem{
+			ID:       fmt.Sprintf("cmd-%04d", i),
+			Label:    fmt.Sprintf("%s %s %d", v, noun, i),
+			Keywords: []string{g, v, noun},
+			Group:    g,
+			Disabled: i%20 == 19,
+		}
+	}
+	return items
+}
+
+func BenchmarkCommandNewCommandShown1200(b *testing.B) {
+	items := makeBenchCommandItems(1200)
+	x := newCommandIndex(items)
+	all := x.matching("", nil)
+	q1 := x.matching("open", nil)
+	q2 := x.matching("file", nil)
+	q3 := x.matching("open file", nil)
+	stages := [][]int{all, q1, q2, q3, all}
+
+	b.Run("Full1200", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			benchCommandShownSink = newCommandShown(x, all, true)
+		}
+	})
+
+	b.Run("TypingCycle", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			for _, matches := range stages {
+				benchCommandShownSink = newCommandShown(x, matches, true)
+			}
+		}
+	})
 }

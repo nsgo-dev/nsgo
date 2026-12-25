@@ -291,12 +291,16 @@ type listNode struct {
 	st     listState
 	count  *Signal[int]
 	// guard is the computation that follows Count and Key and frees and binds cells for them: what runs in a cell waits for it.
-	guard *computation
-	keys  []any
+	guard    *computation
+	keys     []any
+	prevKeys []any
+	keptIn   map[any]int
+	keptBuf  []int32
 	// byIndex holds the cells bound to rows; free the others, hidden.
-	byIndex map[int]*listCell
-	free    []*listCell
-	cmds    []listCommand
+	byIndex     map[int]*listCell
+	nextByIndex map[int]*listCell
+	free        []*listCell
+	cmds        []listCommand
 	// keyScrolls holds the indices in cmds of queued keyboard document keys
 	// so a relative scroll key before updateList cancels them.
 	keyScrolls []int
@@ -541,17 +545,26 @@ func (t *Tree) mountList(cx *Scope, parent *node, l List) {
 }
 
 // spliceList moves the list's measurements and cells with the rows that stay as removed rows at at are replaced by inserted ones, the kept ones among them (listKept) included.
-func (t *Tree) spliceList(ln *listNode, at, removed, inserted int, kept map[int]int) {
-	ln.st.splice(at, removed, inserted, kept)
+func (t *Tree) spliceList(ln *listNode, at, removed, inserted int, kept keptIndex) {
+	ln.st.spliceKept(at, removed, inserted, kept)
 	cells := ln.byIndex
-	ln.byIndex = make(map[int]*listCell, len(cells))
+	next := ln.nextByIndex
+	if next == nil {
+		next = make(map[int]*listCell, len(cells))
+	} else {
+		clear(next)
+	}
+	ln.byIndex = next
 	for i, c := range cells {
-		to, stays := kept[i]
+		var to int
+		var stays bool
 		switch {
 		case i < at:
 			to, stays = i, true
 		case i >= at+removed:
 			to, stays = i-removed+inserted, true
+		default:
+			to, stays = kept.get(i)
 		}
 		if !stays {
 			ln.spare(c)
@@ -566,6 +579,8 @@ func (t *Tree) spliceList(ln *listNode, at, removed, inserted int, kept map[int]
 			c.key, c.hasKey = Untracked(ln.owner, func() any { return ln.spec.Key(to) }), true
 		}
 	}
+	clear(cells)
+	ln.nextByIndex = cells
 	ln.loadAt = -1
 }
 
@@ -1838,14 +1853,26 @@ type fenwick struct {
 }
 
 func newFenwick(vals []Points) fenwick {
-	f := fenwick{tree: make([]Points, len(vals)+1), vals: vals}
-	for i, v := range vals {
+	f := fenwick{vals: vals}
+	f.build()
+	return f
+}
+
+func (f *fenwick) build() {
+	n := len(f.vals)
+	need := n + 1
+	if cap(f.tree) >= need {
+		f.tree = f.tree[:need]
+		clear(f.tree)
+	} else {
+		f.tree = make([]Points, need)
+	}
+	for i, v := range f.vals {
 		f.tree[i+1] += v
-		if j := i + 1 + (i+1)&-(i+1); j <= len(vals) {
+		if j := i + 1 + (i+1)&-(i+1); j <= n {
 			f.tree[j] += f.tree[i+1]
 		}
 	}
-	return f
 }
 
 func (f *fenwick) at(i int) Points { return f.vals[i] }

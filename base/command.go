@@ -196,28 +196,59 @@ func FilterCommands(items []CommandItem, query string) []CommandItem {
 type commandIndex struct {
 	items []CommandItem
 	// folded is what queries match, its first labels[i] bytes the label,
-	// section each item's group's first item, and ids each ID's first item.
-	folded  []string
-	labels  []int
-	section []int
-	ids     map[string]int
+	// section each item's dense group index into groupFirst, groupFirst each
+	// group's first item index, and ids each ID's first item.
+	folded     []string
+	labels     []int
+	section    []int32
+	groupFirst []int
+	ids        map[string]int
+	// idKeys, headerKeys and sepKeys cache boxed List.Key values lazily on
+	// first newCommandShown call so keystrokes do not re-box item IDs or
+	// section keys into interfaces.
+	idKeys     []any
+	headerKeys []any
+	sepKeys    []any
 }
 
 func newCommandIndex(items []CommandItem) *commandIndex {
-	x := &commandIndex{items: items, section: make([]int, len(items)), ids: make(map[string]int, len(items))}
-	groups := make(map[string]int)
+	x := &commandIndex{
+		items:   items,
+		section: make([]int32, len(items)),
+		ids:     make(map[string]int, len(items)),
+	}
+	groups := make(map[string]int32)
 	for i, item := range items {
-		start, ok := groups[item.Group]
+		g, ok := groups[item.Group]
 		if !ok {
-			start = i
-			groups[item.Group] = i
+			g = int32(len(x.groupFirst))
+			groups[item.Group] = g
+			x.groupFirst = append(x.groupFirst, i)
 		}
-		x.section[i] = start
+		x.section[i] = g
 		if _, ok := x.ids[item.ID]; !ok {
 			x.ids[item.ID] = i
 		}
 	}
 	return x
+}
+
+func (x *commandIndex) ensureKeys() {
+	if x.idKeys != nil {
+		return
+	}
+	x.idKeys = make([]any, len(x.items))
+	for i := range x.items {
+		x.idKeys[i] = x.items[i].ID
+	}
+	x.headerKeys = make([]any, len(x.groupFirst))
+	x.sepKeys = make([]any, len(x.groupFirst))
+	for g, start := range x.groupFirst {
+		if group := x.items[start].Group; group != "" {
+			x.headerKeys[g] = listHeaderKey{group, start}
+		}
+		x.sepKeys[g] = commandSeparatorKey{start}
+	}
 }
 
 // ensureFolded lazily lowercases item labels and keywords on first use so
@@ -331,58 +362,140 @@ type commandShown struct {
 	rows           []commandShownRow
 	items, enabled []rowItem
 	keys           []any
-	// at is each shown item's row.
-	at map[int]int
+	// at maps item index to row index + 1 (0 means not shown).
+	at []int32
 }
 
 func newCommandShown(x *commandIndex, matches []int, separators bool) *commandShown {
-	s := &commandShown{rows: make([]commandShownRow, 0, len(matches)), at: make(map[int]int, len(matches))}
-	// The sections in the order of their best matches, each whole.
-	var sections []int
-	buckets := make(map[int][]int)
-	for _, i := range matches {
-		start := x.section[i]
-		if _, ok := buckets[start]; !ok {
-			sections = append(sections, start)
-		}
-		buckets[start] = append(buckets[start], i)
+	if len(matches) == 0 {
+		return &commandShown{}
 	}
-	for n, start := range sections {
+	x.ensureKeys()
+	numGroups := len(x.groupFirst)
+
+	const stackGroups = 32
+	var (
+		stackCounts        [stackGroups]int
+		stackEnabledCounts [stackGroups]int
+		stackOrder         [stackGroups]int
+		stackRowPos        [stackGroups]int
+		stackItemPos       [stackGroups]int
+		stackEnabledPos    [stackGroups]int
+		counts             []int
+		enabledCounts      []int
+		order              []int
+		rowPos             []int
+		itemPos            []int
+		enabledPos         []int
+	)
+	if numGroups <= stackGroups {
+		counts = stackCounts[:numGroups]
+		enabledCounts = stackEnabledCounts[:numGroups]
+		order = stackOrder[:0]
+		rowPos = stackRowPos[:numGroups]
+		itemPos = stackItemPos[:numGroups]
+		enabledPos = stackEnabledPos[:numGroups]
+	} else {
+		slab := make([]int, numGroups*6)
+		counts = slab[0:numGroups]
+		enabledCounts = slab[numGroups : numGroups*2]
+		order = slab[numGroups*2 : numGroups*2 : numGroups*3]
+		rowPos = slab[numGroups*3 : numGroups*4]
+		itemPos = slab[numGroups*4 : numGroups*5]
+		enabledPos = slab[numGroups*5 : numGroups*6]
+	}
+
+	// Pass 1: record section order (by best match) and per-section counts.
+	maxItem := 0
+	for _, i := range matches {
+		if i > maxItem {
+			maxItem = i
+		}
+		g := x.section[i]
+		if counts[g] == 0 {
+			order = append(order, int(g))
+		}
+		counts[g]++
+		if !x.items[i].Disabled {
+			enabledCounts[g]++
+		}
+	}
+
+	totalRows := len(matches)
+	totalEnabled := 0
+	for n, g := range order {
+		if separators && n > 0 {
+			totalRows++
+		}
+		if x.items[x.groupFirst[g]].Group != "" {
+			totalRows++
+		}
+		totalEnabled += enabledCounts[g]
+	}
+
+	s := &commandShown{
+		rows:  make([]commandShownRow, totalRows),
+		keys:  make([]any, totalRows),
+		items: make([]rowItem, len(matches)),
+		at:    make([]int32, maxItem+1),
+	}
+	if totalEnabled > 0 {
+		s.enabled = make([]rowItem, totalEnabled)
+	}
+
+	rowCursor, itemCursor, enabledCursor := 0, 0, 0
+	for n, g := range order {
+		start := x.groupFirst[g]
 		// A separator only once a section was shown before this one:
 		// never leading, trailing or doubled.
 		if separators && n > 0 {
-			s.keys = append(s.keys, commandSeparatorKey{start})
-			s.rows = append(s.rows, commandShownRow{kind: commandSeparatorRow, item: -1})
+			s.keys[rowCursor] = x.sepKeys[g]
+			s.rows[rowCursor] = commandShownRow{kind: commandSeparatorRow, item: -1}
+			rowCursor++
 		}
 		if group := x.items[start].Group; group != "" {
-			s.keys = append(s.keys, listHeaderKey{group, start})
-			s.rows = append(s.rows, commandShownRow{kind: commandHeaderRow, heading: group, first: start, item: -1})
+			s.keys[rowCursor] = x.headerKeys[g]
+			s.rows[rowCursor] = commandShownRow{kind: commandHeaderRow, heading: group, first: start, item: -1}
+			rowCursor++
 		}
-		for _, i := range buckets[start] {
-			item := &x.items[i]
-			at := rowItem{len(s.rows), i}
-			s.at[i] = at.row
-			s.rows = append(s.rows, commandShownRow{item: i})
-			s.keys = append(s.keys, item.ID)
-			s.items = append(s.items, at)
-			if !item.Disabled {
-				s.enabled = append(s.enabled, at)
-			}
+		rowPos[g] = rowCursor
+		itemPos[g] = itemCursor
+		enabledPos[g] = enabledCursor
+		rowCursor += counts[g]
+		itemCursor += counts[g]
+		enabledCursor += enabledCounts[g]
+	}
+
+	// Pass 2: scatter each matched item directly into its section's slots.
+	for _, i := range matches {
+		g := x.section[i]
+		r := rowPos[g]
+		rowPos[g] = r + 1
+		at := rowItem{r, i}
+		s.at[i] = int32(r + 1)
+		s.rows[r] = commandShownRow{item: i}
+		s.keys[r] = x.idKeys[i]
+		ic := itemPos[g]
+		itemPos[g] = ic + 1
+		s.items[ic] = at
+		if !x.items[i].Disabled {
+			ec := enabledPos[g]
+			enabledPos[g] = ec + 1
+			s.enabled[ec] = at
 		}
 	}
 	return s
 }
 
 func (s *commandShown) rowOf(item int) int {
-	if row, ok := s.at[item]; ok {
-		return row
+	if item < 0 || item >= len(s.at) {
+		return -1
 	}
-	return -1
+	return int(s.at[item]) - 1
 }
 
 func (s *commandShown) isEnabled(x *commandIndex, item int) bool {
-	_, ok := s.at[item]
-	return ok && !x.items[item].Disabled
+	return s.rowOf(item) >= 0 && item < len(x.items) && !x.items[item].Disabled
 }
 
 // palette is a Command's state.

@@ -74,15 +74,24 @@ func (d *indexedDiff) stayed(old int) (int, bool) {
 // list is diffed by its live cells' keys (indexedDiff and applyIndexed).
 func (ln *listNode) syncKeys(t *Tree, old, n int, key func(int) any) {
 	if old <= indexedFullLimit && n <= indexedFullLimit {
-		keys := make([]any, n)
+		keys := ln.prevKeys
+		if cap(keys) >= n {
+			keys = keys[:n]
+		} else {
+			keys = make([]any, n)
+		}
 		for i := range keys {
 			keys[i] = key(i)
 		}
 		if len(ln.keys) == old {
 			if at, removed, inserted, ok := listSplice(ln.keys, keys); ok {
-				t.spliceList(ln, at, removed, inserted, listKept(ln.keys, keys, at, removed, inserted))
+				var kept keptIndex
+				kept, ln.keptIn, ln.keptBuf = listKeptInto(ln.keys, keys, at, removed, inserted, ln.keptIn, ln.keptBuf)
+				t.spliceList(ln, at, removed, inserted, kept)
 			}
 		}
+		clear(ln.keys)
+		ln.prevKeys = ln.keys[:0]
 		ln.keys = keys
 		return
 	}
@@ -102,13 +111,23 @@ func (ln *listNode) syncKeys(t *Tree, old, n int, key func(int) any) {
 	d := ln.indexedDiff(old, n, readKey)
 	ln.applyIndexed(t, d, n, readKey)
 	if n <= indexedFullLimit {
-		keys := make([]any, n)
+		keys := ln.prevKeys
+		if cap(keys) >= n {
+			keys = keys[:n]
+		} else {
+			keys = make([]any, n)
+		}
 		for i := range keys {
 			keys[i] = key(i)
 		}
+		clear(ln.keys)
+		ln.prevKeys = ln.keys[:0]
 		ln.keys = keys
 	} else {
 		ln.keys = nil
+		ln.prevKeys = nil
+		ln.keptIn = nil
+		ln.keptBuf = nil
 	}
 }
 
@@ -243,7 +262,7 @@ func (ln *listNode) indexedDiff(oldN, newN int, key func(int) any) *indexedDiff 
 // rows with their keys read again (moveCells).
 func (ln *listNode) applyIndexed(t *Tree, d *indexedDiff, newN int, key func(int) any) {
 	if d != nil && d.splice {
-		t.spliceList(ln, d.at, d.removed, d.inserted, nil)
+		t.spliceList(ln, d.at, d.removed, d.inserted, keptIndex{})
 		return
 	}
 	if d != nil {
@@ -294,7 +313,7 @@ func (ln *listNode) moveCells(d *indexedDiff, newN int, key func(int) any) {
 // visible row that stayed among its neighbors keeps its place on screen.
 func (s *listState) reorderIndexed(d *indexedDiff) {
 	if d.oldN != s.count {
-		s.splice(0, s.count, d.newN, nil)
+		s.spliceKept(0, s.count, d.newN, keptIndex{})
 		return
 	}
 	s.pin = nil

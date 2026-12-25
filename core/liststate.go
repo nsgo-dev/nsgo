@@ -37,6 +37,9 @@ type listState struct {
 	columns   int
 	// sizes are the items' measured main-axis sizes; NaN until measured.
 	sizes []Points
+	// freshBuf is a scratch buffer reused by spliceKept to avoid allocating a
+	// temporary sizes slice on every splice.
+	freshBuf []Points
 	// rows holds each row's size (its largest item) plus the gap after it.
 	rows   fenwick
 	extras [3]listExtra
@@ -192,11 +195,16 @@ func (s *listState) rowSize(r int) Points {
 }
 
 func (s *listState) rebuild() {
-	rows := make([]Points, s.rowCount())
-	for r := range rows {
-		rows[r] = s.rowSize(r) + s.gap
+	n := s.rowCount()
+	if cap(s.rows.vals) >= n {
+		s.rows.vals = s.rows.vals[:n]
+	} else {
+		s.rows.vals = make([]Points, n)
 	}
-	s.rows = newFenwick(rows)
+	for r := range s.rows.vals {
+		s.rows.vals[r] = s.rowSize(r) + s.gap
+	}
+	s.rows.build()
 }
 
 // itemsLen is the rows' length without the gap after the last.
@@ -364,6 +372,24 @@ func (s *listState) setSticky(indices []int) {
 
 // splice replaces removed items at at by inserted new ones; kept maps the replaced items that come back among the inserted ones to their new indices (listKept). Measurements follow the items that stay, and when the change is above the first visible item, or that item stays, the visible content keeps its place (spliceAnchor).
 func (s *listState) splice(at, removed, inserted int, kept map[int]int) {
+	if len(kept) == 0 {
+		s.spliceKept(at, removed, inserted, keptIndex{})
+		return
+	}
+	clampedAt := min(at, s.count)
+	clampedRemoved := min(removed, s.count-clampedAt)
+	to := make([]int32, clampedRemoved)
+	count := 0
+	for from, dst := range kept {
+		if from >= clampedAt && from < clampedAt+clampedRemoved {
+			to[from-clampedAt] = int32(dst + 1)
+			count++
+		}
+	}
+	s.spliceKept(at, removed, inserted, keptIndex{at: clampedAt, to: to, count: count})
+}
+
+func (s *listState) spliceKept(at, removed, inserted int, kept keptIndex) {
 	at = min(at, s.count)
 	removed = min(removed, s.count-at)
 	if removed == 0 && inserted == 0 {
@@ -374,7 +400,7 @@ func (s *listState) splice(at, removed, inserted int, kept map[int]int) {
 	if removed != 0 || at != s.count {
 		s.hasPrefetched = false
 	}
-	replaced := s.endAligned && removed == s.count && len(kept) == 0 && inserted > 0
+	replaced := s.endAligned && removed == s.count && kept.count == 0 && inserted > 0
 	s.pin = nil
 	s.spliceRow = 0
 	// The first visible item that kept its place among its neighbors, and
@@ -395,8 +421,7 @@ func (s *listState) splice(at, removed, inserted int, kept map[int]int) {
 		if i >= at+removed {
 			return i - removed + inserted, true
 		}
-		to, ok := kept[i]
-		return to, ok
+		return kept.get(i)
 	}
 	spliceStayed := func(i int) (int, bool) {
 		to, ok := newIndex(i)
@@ -423,12 +448,24 @@ func (s *listState) splice(at, removed, inserted int, kept map[int]int) {
 		}
 	}
 	naturalBefore := s.naturalOffset()
-	fresh := make([]Points, inserted)
-	for i := range fresh {
-		fresh[i] = nan
-	}
-	for from, to := range kept {
-		fresh[to-at] = s.sizes[from]
+	var fresh []Points
+	if inserted > 0 {
+		if cap(s.freshBuf) >= inserted {
+			s.freshBuf = s.freshBuf[:inserted]
+		} else {
+			s.freshBuf = make([]Points, inserted)
+		}
+		fresh = s.freshBuf
+		for i := range fresh {
+			fresh[i] = nan
+		}
+		if kept.count > 0 {
+			for off, v := range kept.to {
+				if v != 0 {
+					fresh[int(v)-1-at] = s.sizes[at+off]
+				}
+			}
+		}
 	}
 	s.sizes = slices.Replace(s.sizes, at, at+removed, fresh...)
 	s.count = s.count - removed + inserted
@@ -1288,6 +1325,68 @@ func listSplice(old, new []any) (at, removed, inserted int, changed bool) {
 	return at, removed, inserted, removed > 0 || inserted > 0
 }
 
+// keptIndex maps old indices in [at, at+removed) that survive a splice to
+// their new indices in [at, at+inserted). Entry k corresponds to old index
+// at+k and stores newIndex+1 (0 means not kept).
+type keptIndex struct {
+	at    int
+	to    []int32
+	count int
+}
+
+func (k keptIndex) get(i int) (int, bool) {
+	off := i - k.at
+	if off < 0 || off >= len(k.to) {
+		return 0, false
+	}
+	v := k.to[off]
+	if v == 0 {
+		return 0, false
+	}
+	return int(v) - 1, true
+}
+
+// listKeptInto fills a compact keptIndex using reusable scratch storage in and
+// buf. in is cleared before returning so no key references are retained.
+func listKeptInto(old, new []any, at, removed, inserted int, in map[any]int, buf []int32) (keptIndex, map[any]int, []int32) {
+	if removed == 0 || inserted == 0 {
+		return keptIndex{}, in, buf
+	}
+	if in == nil {
+		in = make(map[any]int, inserted)
+	} else if len(in) > 0 {
+		clear(in)
+	}
+	for j := at + inserted - 1; j >= at; j-- {
+		in[new[j]] = j
+	}
+	var to []int32
+	count := 0
+	for i := at; i < at+removed; i++ {
+		j, ok := in[old[i]]
+		if !ok {
+			continue
+		}
+		if to == nil {
+			if cap(buf) >= removed {
+				to = buf[:removed]
+				clear(to)
+			} else {
+				to = make([]int32, removed)
+				buf = to
+			}
+		}
+		to[i-at] = int32(j + 1)
+		count++
+		delete(in, old[i])
+	}
+	clear(in)
+	if count == 0 {
+		return keptIndex{}, in, buf
+	}
+	return keptIndex{at: at, to: to, count: count}, in, buf
+}
+
 // listKept maps the items a splice of old into new replaces whose keys come back among the inserted ones, as an item between two changes, from their old indices to their new ones; nil for none.
 func listKept(old, new []any, at, removed, inserted int) map[int]int {
 	if removed == 0 || inserted == 0 {
@@ -1304,7 +1403,7 @@ func listKept(old, new []any, at, removed, inserted int) map[int]int {
 			continue
 		}
 		if kept == nil {
-			kept = map[int]int{}
+			kept = make(map[int]int, min(removed, inserted))
 		}
 		kept[i] = j
 		delete(in, old[i])

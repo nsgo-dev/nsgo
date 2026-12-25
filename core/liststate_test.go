@@ -187,6 +187,55 @@ func TestListStateSpliceKeepsAnItemBetweenTwoChanges(t *testing.T) {
 	}
 }
 
+func TestListKeptIntoAndFenwickReuse(t *testing.T) {
+	var in map[any]int
+	var buf []int32
+	cases := []struct {
+		old, next []any
+	}{
+		{[]any{"a", "b", "c", "d"}, []any{"x", "c", "y", "a"}},
+		{[]any{"dup", "dup", "x"}, []any{"y", "dup", "dup"}},
+		{[]any{"a", "b"}, []any{"c", "d"}},
+		{[]any{1, 2, 3, 4, 5, 6}, []any{6, 5, 4, 3, 2, 1}},
+	}
+	for _, tc := range cases {
+		at, rem, ins, ok := listSplice(tc.old, tc.next)
+		if !ok {
+			continue
+		}
+		want := listKept(tc.old, tc.next, at, rem, ins)
+		var got keptIndex
+		got, in, buf = listKeptInto(tc.old, tc.next, at, rem, ins, in, buf)
+		if got.count != len(want) {
+			t.Fatalf("count = %d, want %d (old=%v next=%v)", got.count, len(want), tc.old, tc.next)
+		}
+		if len(in) != 0 {
+			t.Fatalf("scratch map was not cleared: len=%d", len(in))
+		}
+		for i := at; i < at+rem; i++ {
+			wantTo, wantOK := want[i]
+			gotTo, gotOK := got.get(i)
+			if gotOK != wantOK || (gotOK && gotTo != wantTo) {
+				t.Fatalf("i=%d: got (%d,%v), want (%d,%v)", i, gotTo, gotOK, wantTo, wantOK)
+			}
+		}
+	}
+
+	// Verify rebuild reuses Fenwick vals and tree backing capacity.
+	l := testList(200, 32, 400)
+	treeCap := cap(l.rows.tree)
+	valsCap := cap(l.rows.vals)
+	l.measured(5, 64)
+	l.setCount(50)
+	l.setCount(200)
+	if cap(l.rows.tree) != treeCap || cap(l.rows.vals) != valsCap {
+		t.Fatalf("rebuild reallocated Fenwick slices: tree cap %d->%d, vals cap %d->%d", treeCap, cap(l.rows.tree), valsCap, cap(l.rows.vals))
+	}
+	if got := l.itemAt(6); got != 5*32+64 {
+		t.Fatalf("itemAt(6) = %v, want %v", got, Points(5*32+64))
+	}
+}
+
 func TestListStateInItsParentsViewport(t *testing.T) {
 	page := func(start, offset, max Points) *listState {
 		l := testList(100, 50, 0)
