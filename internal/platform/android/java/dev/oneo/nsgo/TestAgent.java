@@ -394,10 +394,15 @@ final class TestAgent {
             case "scroll": {
                 float[] from = window(op.getDouble("x"), op.getDouble("y"));
                 float d = view.density();
-                float[] to = {from[0] - (float) op.getDouble("dx") * d, from[1] - (float) op.getDouble("dy") * d};
+                float dx = Math.round(op.getDouble("dx") * d), dy = Math.round(op.getDouble("dy") * d);
+                from[0] = Math.round(from[0]);
+                from[1] = Math.round(from[1]);
                 List<float[]> points = new ArrayList<>();
                 points.add(from);
-                points.add(to);
+                // A scroll view that holds the finger itself loses the touch slop, but one that takes it over from a view inside loses the whole move that passes the slop. A first move just past it costs the same on every drag, so ScrollIntoView learns what to add and stops where it should.
+                float first = ViewConfiguration.get(view.getContext()).getScaledTouchSlop() + 1, far = Math.max(Math.abs(dx), Math.abs(dy));
+                if (far > first) points.add(new float[] {from[0] - Math.round(dx * first / far), from[1] - Math.round(dy * first / far)});
+                points.add(new float[] {from[0] - dx, from[1] - dy});
                 finger(id, points, true, 10f, 100);
                 return;
             }
