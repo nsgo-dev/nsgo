@@ -1480,10 +1480,18 @@ func windowImage(w objc.ID, rect apple.CGRect, number, option, imageOptions uint
 		math.Round(rect.Size.Width*scale), math.Round(rect.Size.Height*scale)))
 }
 
-// popupImage uses only explicit window IDs: other apps' windows must never
-// appear in the capture, even if they overlap the window or its menu.
+// popupImage captures the window with the native menu it tracks and the panels of its overlays shown past the window, 0 when it has neither. It uses only explicit window IDs: other apps' windows must never appear in the capture, even if they overlap the window or its menu.
 func (s *surface) popupImage(bounds apple.CGRect, window, options uint32) uintptr {
-	if s.popup == 0 || !s.tracking || cgWindowListCreateImageFromArray == nil || !loadWindowList() {
+	menus := s.popup != 0 && s.tracking
+	panels := map[uint32]bool{}
+	for _, p := range overlayPanels {
+		if p.s == s {
+			if n := objc.Send[int](p.panel, sel("windowNumber")); n > 0 {
+				panels[uint32(n)] = true
+			}
+		}
+	}
+	if !menus && len(panels) == 0 || cgWindowListCreateImageFromArray == nil || !loadWindowList() {
 		return 0
 	}
 	const windowListAboveWindow = 1 << 1
@@ -1502,11 +1510,12 @@ func (s *surface) popupImage(bounds apple.CGRect, window, options uint32) uintpt
 	// their parent menu and the test window goes last.
 	for i := range objc.Send[uint](list, sel("count")) {
 		info := list.Send(sel("objectAtIndex:"), i)
-		if objc.Send[int](info.Send(sel("objectForKey:"), ownerKey), sel("integerValue")) != pid ||
-			objc.Send[int32](info.Send(sel("objectForKey:"), layerKey), sel("intValue")) != cgPopupMenuLevel {
+		if objc.Send[int](info.Send(sel("objectForKey:"), ownerKey), sel("integerValue")) != pid {
 			continue
 		}
-		if id := objc.Send[uint32](info.Send(sel("objectForKey:"), numberKey), sel("unsignedIntValue")); id != 0 {
+		id := objc.Send[uint32](info.Send(sel("objectForKey:"), numberKey), sel("unsignedIntValue"))
+		menu := menus && objc.Send[int32](info.Send(sel("objectForKey:"), layerKey), sel("intValue")) == cgPopupMenuLevel
+		if id != 0 && (menu || panels[id]) {
 			windows = append(windows, uintptr(id))
 		}
 	}
