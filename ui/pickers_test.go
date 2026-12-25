@@ -872,6 +872,25 @@ func TestColorPickerEyeDropper(t *testing.T) {
 	}
 }
 
+func TestColorPickerHexFieldFocusWinsOverHover(t *testing.T) {
+	app, _ := start(t, desktopEnv, func(*core.Scope) core.Node {
+		return ColorPicker{DefaultValue: 0xff0000ff}
+	})
+	app.Hover("label:Hex color")
+	bar := app.Find("label:Hex color").Parent
+	hovered := bar.Style.BorderColor
+	app.Focus("label:Hex color")
+	focusedHovered := app.Find("label:Hex color").Parent.Style.BorderColor
+	app.HoverOut()
+	focused := app.Find("label:Hex color").Parent.Style.BorderColor
+	if hovered == focused {
+		t.Fatalf("hover border %x equals focus border %x, test cannot tell them apart", hovered, focused)
+	}
+	if focusedHovered != focused {
+		t.Fatalf("focused hovered border = %x, want focus border %x", focusedHovered, focused)
+	}
+}
+
 // On a desktop a select opens below its field, and with an option chosen
 // lays that row over the field.
 func TestSelectLaysItsChoiceOverTheField(t *testing.T) {

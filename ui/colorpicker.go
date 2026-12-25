@@ -128,15 +128,31 @@ func colorTools(cx *core.Scope) core.Node {
 
 // colorHexField is the color's hex digits after a # that is no control.
 func colorHexField(cx *core.Scope) core.Node {
-	return core.View{Style: colorShare(2).Merge(core.Style{Direction: core.Row, AlignItems: core.AlignStretch, Height: core.Pt(ButtonHeight), CornerRadius: RadiusControl,
-		BorderWidth: 1, Overflow: core.Hidden, Transition: quick,
-		BorderColor: ColorFieldBorder, Background: ColorField,
-		Hover:       &core.Style{BorderColor: Mix(ColorFieldBorder, core.ColorText, 0.25)},
-		FocusWithin: &core.Style{BorderColor: core.ColorAccent}}),
+	focused := core.NewSignal(cx, false)
+	return core.View{
+		Style: colorShare(2).Merge(core.Style{Direction: core.Row, AlignItems: core.AlignStretch, Height: core.Pt(ButtonHeight), CornerRadius: RadiusControl,
+			BorderWidth: 1, Overflow: core.Hidden, Transition: quick,
+			BorderColor: ColorFieldBorder, Background: ColorField,
+			Hover: &core.Style{BorderColor: Mix(ColorFieldBorder, core.ColorText, 0.25)},
+			Focus: &core.Style{BorderColor: core.ColorAccent}}),
+		PartStates: func() core.PartStates { return core.PartStates{Focused: focused.Get()} },
 		Children: []core.Node{
 			core.View{Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MinWidth: core.Pt(ButtonHeight - 6), Padding: core.Edges{Left: 8}},
 				Children: []core.Node{core.Text{Content: "#", MaxLines: 1, Style: TypeLabel.Merge(core.Style{Color: core.ColorTextMuted})}}},
 			base.ColorField{Digits: true, Label: locales.ColorHex(cx), Field: func(in core.Input) core.Node {
+				onFocus, onBlur := in.OnFocus, in.OnBlur
+				in.OnFocus = func() {
+					focused.Set(true)
+					if onFocus != nil {
+						onFocus()
+					}
+				}
+				in.OnBlur = func() {
+					focused.Set(false)
+					if onBlur != nil {
+						onBlur()
+					}
+				}
 				in.Style = TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(32), Padding: core.Edges{Left: 4, Right: 10},
 					Color: core.ColorText, PlaceholderColor: ColorFaint, SelectionColor: core.ColorSelection, CaretColor: core.ColorAccent})
 				return in

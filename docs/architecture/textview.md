@@ -47,7 +47,7 @@ Highlighting is its own package because chroma's lexers add about 4.5 MB to a bi
 
 - What a reader does not show is skipped: metadata, scripts, styles, form controls, embedded media, and elements `hidden`, `aria-hidden="true"` or styled `display: none`, such as KaTeX's HTML beside its MathML.
 - GitHub's own markup reads back as what it writes: alert `<div>`s, task list boxes, `language-*` classes of code, and `<math>` with a TeX annotation as `Math`.
-- `<details>` is `Details`; `<u>`, `<mark>`, `<sup>`, `<sub>`, `<small>` and `<kbd>` have inline nodes of their own. A `<mark>` keeps the color its `color` attribute or `background-color` asks for. A `<span>` or `<font>` that asks for a color (a `<font>`'s `color`, or `color` and `background-color` in its style) or has `data-*` attributes is a `Span` keeping both, and an app reads its own markup from those attributes; other spans are their content.
+- `<details>` is `Details`; `<u>`, `<mark>`, `<sup>`, `<sub>`, `<small>` and `<kbd>` have inline nodes of their own. A `<mark>` keeps the color its `color` attribute or `background-color` asks for. A `<span>` or `<font>` that asks for a color (a `<font>`'s `color`, or `color` and `background-color` in its style) or has `data-*` attributes is a `Span` keeping both, an `<img>` keeps its `data-*` attributes on `Image`, and an app reads its own markup from those attributes; other spans are their content.
 - Depth is bounded at 256 and `colspan` at 64, since the input is untrusted.
 
 ## Rendering

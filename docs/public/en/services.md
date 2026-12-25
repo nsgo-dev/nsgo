@@ -139,6 +139,8 @@ desktop.SetApplicationMenu(cx, []desktop.MenuItem{{
 }})
 ```
 
+Package `desktop/locales` provides localized titles for standard menus (`File`, `Edit`, `View`, `Window`, `Help`, `Services`, `Speech`) in the app's language.
+
 ## Lifecycle and the device
 
 - `cx.Env().Lifecycle()` says whether the app is active, inactive or in the background.

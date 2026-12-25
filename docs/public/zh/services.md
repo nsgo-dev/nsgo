@@ -138,6 +138,8 @@ desktop.SetApplicationMenu(cx, []desktop.MenuItem{{
 }})
 ```
 
+`desktop/locales` 包按应用的语言提供标准菜单标题（`File`、`Edit`、`View`、`Window`、`Help`、`Services`、`Speech`）。
+
 ## 生命周期与设备
 
 - `cx.Env().Lifecycle()` 说明应用处于活跃、非活跃还是后台。

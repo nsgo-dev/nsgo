@@ -50,7 +50,7 @@ func TestDesktopLocalesKeyCompleteness(t *testing.T) {
 	}
 
 	required := []string{
-		"ok",
+		"ok", "file", "view", "speech",
 		"keyEnter", "keyEscape", "keyTab", "keyBackspace",
 		"keyDelete", "keyHome", "keyEnd", "keyPageUp", "keyPageDown", "keySpace",
 	}
@@ -76,6 +76,9 @@ func TestDesktopLocalesKeyCompleteness(t *testing.T) {
 	xa := locales.In(i18n.PseudoAccents)
 	for name, pair := range map[string][2]string{
 		"Ok":           {en.Ok(), xa.Ok()},
+		"File":         {en.File(), xa.File()},
+		"View":         {en.View(), xa.View()},
+		"Speech":       {en.Speech(), xa.Speech()},
 		"KeyEnter":     {en.KeyEnter(), xa.KeyEnter()},
 		"KeyEscape":    {en.KeyEscape(), xa.KeyEscape()},
 		"KeyTab":       {en.KeyTab(), xa.KeyTab()},

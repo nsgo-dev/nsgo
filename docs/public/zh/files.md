@@ -18,7 +18,7 @@ cx.PickImages(core.PickOptions{Limit: 1, MaxDimension: 2048}, func(files []core.
 ```
 
 - `cx.TakePhoto` 打开相机；`cx.Env().CanTakePhoto` 说明是否有相机。
-- `cx.ScanCode` 扫描二维码或条形码；请把扫到的文字当作不可信输入。需要 `NSCameraUsageDescription` 和 Android 的 `CAMERA` 权限。
+- `cx.ScanCode` 扫描二维码或条形码（`ScannedCode.Text`，在 Web 以外还可通过 `ScannedCode.Bytes` 取得二维码的字节模式原始数据）；请把扫到的内容当作不可信输入。需要 `NSCameraUsageDescription` 和 Android 的 `CAMERA` 权限。
 - `cx.PickFiles` 选择文件，`cx.PickDirectories` 选择文件夹，`cx.SaveFile` 显示保存对话框。`SaveOptions.Accept` 可以在写入前拒绝某个位置；`SaveOptions.Types` 和 `TypesName` 在 Windows 和 Linux 上设置保存对话框的文件类型筛选菜单（`Types` 为空时默认取 `Name` 的扩展名），在 macOS 上将 `Types` 中的具体 `UTType` 与 `Name` 的扩展名一同加入 `NSSavePanel` 允许的内容类型（仍允许其他文件类型，忽略 `TypesName`），在 iOS、Android 和 Web 上忽略这两个字段。
 - `cx.ChooseSaveDestination` 像 `cx.SaveFile` 一样显示保存对话框，但不写入文件，只回答用户选择的路径，适用于自行写入文件的应用（例如显示进度的下载）；macOS、Windows 和 Linux 会给出路径，其它平台返回不可用错误。
 - `PickDirectoriesOptions.Persist` 在多次启动之间保留文件夹的访问权限：保存它的 `Token`，之后用 `cx.OpenDirectory` 重新打开。
