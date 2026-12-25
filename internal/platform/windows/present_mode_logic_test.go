@@ -3,9 +3,11 @@
 package windows
 
 import (
+	"syscall"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/glgpu"
 )
 
 // TestSwapChainPresentsAsGPUViewsAsk checks the sync interval and flags a window's swap chain presents with for each present mode its GPU views ask for (#6018): a vertical blank under VSync, none under mailbox and immediate, with DXGI_PRESENT_ALLOW_TEARING for immediate where the chain was made to tear, and a composition chain's compositor frame whatever the mode.
@@ -152,6 +154,46 @@ func TestWGLViewsReportUnsyncedPresentModes(t *testing.T) {
 		f := wglPresentFeatures(driver.GPUFeatures{MSAA4x: true}, tearing)
 		if !f.MSAA4x || !f.PresentMailbox || f.PresentImmediate != tearing {
 			t.Errorf("tearing=%v: features %+v, want MSAA4x and PresentMailbox kept or set, PresentImmediate %v", tearing, f, tearing)
+		}
+	}
+}
+
+// idleGL is an OpenGL context that only restores its state between frames; any other call panics.
+type idleGL struct{ glgpu.API }
+
+func (idleGL) GetIntegerv(uint32) int32       { return 0 }
+func (idleGL) GetError() uint32               { return 0 }
+func (idleGL) BindVertexArray(uint32)         {}
+func (idleGL) UseProgram(uint32)              {}
+func (idleGL) BindFramebuffer(uint32, uint32) {}
+func (idleGL) Disable(uint32)                 {}
+func (idleGL) ColorMask(r, g, b, a bool)      {}
+func (idleGL) DepthMask(bool)                 {}
+
+// TestWGLUnsyncedFrameWithoutSurfacePassWaitsForGPU checks that a view's unsynchronized frame with no pass to the surface, such as one of compute and offscreen passes, completes its fence only after glFinish: nothing is read back from it to wait for the GPU, and the fence is all that bounds the OnFrame loop. A VSync frame, which the display paces, does not wait.
+func TestWGLUnsyncedFrameWithoutSurfacePassWaitsForGPU(t *testing.T) {
+	for _, tc := range []struct {
+		mode    driver.GPUPresentMode
+		present bool
+		want    int
+	}{
+		{driver.GPUPresentVSync, true, 0},
+		{driver.GPUPresentMailbox, true, 1},
+		{driver.GPUPresentImmediate, true, 1},
+		{driver.GPUPresentImmediate, false, 0},
+	} {
+		finishes, atComplete := 0, -1
+		r := &wglRunner{
+			api:       &wglGL{finish: syscall.NewCallback(func() uintptr { finishes++; return 0 })},
+			gl:        glgpu.NewContext(idleGL{}, false, 1, driver.GPULimits{}, driver.GPUFeatures{}),
+			emit:      func(ev *driver.GPUEvent) { t.Errorf("mode %d: event %+v", tc.mode, ev) },
+			onPresent: func(wglSurfaceFrame) { t.Errorf("mode %d: presented a surface no pass drew", tc.mode) },
+			width:     8,
+			height:    8,
+		}
+		r.run(driver.GPUFrame{Generation: 1, Present: tc.present, PresentMode: tc.mode, OnComplete: func() { atComplete = finishes }})
+		if atComplete != tc.want {
+			t.Errorf("mode %d, present %v: %d glFinish calls when the frame completed, want %d", tc.mode, tc.present, atComplete, tc.want)
 		}
 	}
 }

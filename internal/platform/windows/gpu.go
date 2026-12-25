@@ -2031,7 +2031,7 @@ func (gv *gpuView) mountOrResize(pw, ph uint32) bool {
 	return gv.ctrl.MountOrResize(pw, ph)
 }
 
-// wglPresentFeatures returns f with the present modes of a WGL view, which renders on its own thread and completes each frame's fence once its pixels are read back, so the GPU paces an unsynchronized OnFrame loop. Mailbox needs nothing more of the window's swap chain; immediate needs one that presents with DXGI_PRESENT_ALLOW_TEARING, which tearing reports. Direct3D 11 views keep VSync alone, as their fences complete when the immediate context takes a frame, before the GPU runs it.
+// wglPresentFeatures returns f with the present modes of a WGL view, which renders on its own thread and completes each unsynchronized frame's fence once the GPU has finished it (wglRunner.run), so the GPU paces an unsynchronized OnFrame loop. Mailbox needs nothing more of the window's swap chain; immediate needs one that presents with DXGI_PRESENT_ALLOW_TEARING, which tearing reports. Direct3D 11 views keep VSync alone, as their fences complete when the immediate context takes a frame, before the GPU runs it.
 func wglPresentFeatures(f driver.GPUFeatures, tearing bool) driver.GPUFeatures {
 	f.PresentMailbox = true
 	f.PresentImmediate = tearing

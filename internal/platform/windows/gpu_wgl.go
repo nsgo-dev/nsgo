@@ -1341,8 +1341,15 @@ func (r *wglRunner) run(frame driver.GPUFrame) {
 	for _, batch := range r.gl.DrainTimings(false) {
 		r.emit(&driver.GPUEvent{Kind: driver.GPUEventPassTimings, Generation: r.gl.Generation(), PassTimings: batch})
 	}
-	if r.checkMemory(); !r.lost && r.onPresent != nil && glgpu.FrameHasSwapchainPass(frame) {
+	if r.checkMemory(); r.lost || r.onPresent == nil {
+		return
+	}
+	if glgpu.FrameHasSwapchainPass(frame) {
+		// Reading the surface back waits for the GPU.
 		r.presentSwapchain()
+	} else if frame.Present && frame.PresentMode != driver.GPUPresentVSync {
+		// A frame of compute and offscreen passes alone reads nothing back, and nothing else waits for it: no buffer swap, and no display frame paces the loop. Its fence must not complete before the GPU has finished, as that is what bounds an unsynchronized OnFrame loop (#6018).
+		r.api.Finish()
 	}
 }
 
