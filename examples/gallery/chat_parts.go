@@ -172,7 +172,7 @@ const chatFade = 320 * time.Millisecond
 // copy action, and a press on an image opens the viewer.
 func chatMarkdown(md func() string, streaming func() bool) core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
-		viewing := core.NewSignal(cx, textview.Image{})
+		viewing := newImageSignal(cx)
 		// The viewer is made on the first press, and kept for its fade out.
 		used := core.NewSignal(cx, false)
 		hl := highlight.New(cx)

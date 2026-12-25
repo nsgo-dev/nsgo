@@ -184,7 +184,7 @@ func streamingCard(cx *core.Scope) core.Node {
 func markdownCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	pressed := core.NewSignal(cx, tr.TextviewNothingYet())
-	viewing := core.NewSignal(cx, textview.Image{})
+	viewing := newImageSignal(cx)
 	return Card{Title: tr.TextviewMarkdown(), Description: tr.TextviewCommonmarkAndGithubSTables(), Children: []core.Node{
 		textview.TextView{Markdown: tvMarkdown, StyleOf: readingStyles(cx), Selectable: true, TestID: "document", Highlighter: highlight.New(cx),
 			CodeBlockActions: []textview.CodeAction{{ID: textview.CopyAction, Label: tr.TextviewCopyCode()}}, RenderCodeBlockAction: copyAction,
@@ -196,7 +196,7 @@ func markdownCard(cx *core.Scope) core.Node {
 
 func htmlCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	viewing := core.NewSignal(cx, textview.Image{})
+	viewing := newImageSignal(cx)
 	return Card{Title: tr.TextviewHtml(), Description: tr.TextviewAnArticlePageSectionsFigures(), Children: []core.Node{
 		textview.TextView{HTML: tvHTML, StyleOf: readingStyles(cx), Selectable: true, Highlighter: highlight.New(cx), OnImagePress: viewing.Set, TestID: "html"},
 		imageViewer(cx, viewing.Get, func() { viewing.Set(textview.Image{}) }),

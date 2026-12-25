@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -34,7 +35,7 @@ func imageViewer(cx *core.Scope, image func() textview.Image, onClose func()) co
 		// The image stays while the dialog fades out.
 		locales.For(cx)
 
-	shown := core.NewSignal(cx, textview.Image{})
+	shown := newImageSignal(cx)
 	natural := core.NewSignal(cx, core.Size{})
 	viewport := core.NewSignal(cx, core.Size{})
 	scale, x, y := core.NewAnimatedValue(cx, 1), core.NewAnimatedValue(cx, 0), core.NewAnimatedValue(cx, 0)
@@ -197,4 +198,11 @@ func imageViewer(cx *core.Scope, image func() textview.Image, onClose func()) co
 // viewerBar is a stroke of the close button's cross, turned degrees.
 func viewerBar(degrees float32) core.Node {
 	return core.View{Style: core.Style{Width: core.Pt(16), Height: core.Pt(2), CornerRadius: 1, Position: core.Absolute, Transform: core.Transform{Rotate: degrees}, Background: core.RGB(0xffffff)}}
+}
+
+func newImageSignal(cx *core.Scope) *core.Signal[textview.Image] {
+	return core.NewSignalFunc(cx, textview.Image{}, func(a, b textview.Image) bool {
+		return a.Src == b.Src && a.Alt == b.Alt && a.Title == b.Title &&
+			a.Width == b.Width && a.Height == b.Height && maps.Equal(a.Attributes, b.Attributes)
+	})
 }
