@@ -204,7 +204,7 @@ type commandIndex struct {
 }
 
 func newCommandIndex(items []CommandItem) *commandIndex {
-	x := &commandIndex{items: items, folded: make([]string, len(items)), labels: make([]int, len(items)), section: make([]int, len(items)), ids: make(map[string]int, len(items))}
+	x := &commandIndex{items: items, section: make([]int, len(items)), ids: make(map[string]int, len(items))}
 	groups := make(map[string]int)
 	for i, item := range items {
 		start, ok := groups[item.Group]
@@ -213,6 +213,29 @@ func newCommandIndex(items []CommandItem) *commandIndex {
 			groups[item.Group] = i
 		}
 		x.section[i] = start
+		if _, ok := x.ids[item.ID]; !ok {
+			x.ids[item.ID] = i
+		}
+	}
+	return x
+}
+
+// ensureFolded lazily lowercases item labels and keywords on first use so
+// commands with NoFilter, a custom Filter, or empty queries do not allocate
+// folded strings unnecessarily.
+func (x *commandIndex) ensureFolded() {
+	if x.folded != nil {
+		return
+	}
+	x.folded = make([]string, len(x.items))
+	x.labels = make([]int, len(x.items))
+	for i, item := range x.items {
+		if len(item.Keywords) == 0 {
+			l := strings.ToLower(item.Label)
+			x.folded[i] = l
+			x.labels[i] = len(l)
+			continue
+		}
 		var text strings.Builder
 		text.WriteString(strings.ToLower(item.Label))
 		x.labels[i] = text.Len()
@@ -221,11 +244,7 @@ func newCommandIndex(items []CommandItem) *commandIndex {
 			text.WriteString(strings.ToLower(k))
 		}
 		x.folded[i] = text.String()
-		if _, ok := x.ids[item.ID]; !ok {
-			x.ids[item.ID] = i
-		}
 	}
-	return x
 }
 
 // matching are the items query's words all match, best first, among among
@@ -241,6 +260,7 @@ func (x *commandIndex) matching(query string, among []int) []int {
 	if len(terms) == 0 {
 		return among
 	}
+	x.ensureFolded()
 	type match struct{ item, score int }
 	found := make([]match, 0, len(among))
 	for _, i := range among {
@@ -536,7 +556,9 @@ func (p *palette) hovered(item int, at core.Point) {
 func (p *palette) typeAhead(r rune) {
 	s := p.shown.GetUntracked()
 	typed := p.ahead.push(r, p.cx.Now())
-	if next := findTyped(s.enabled, s.rowOf(p.highlight.GetUntracked()), p.index.GetUntracked().folded, typed); next >= 0 {
+	x := p.index.GetUntracked()
+	x.ensureFolded()
+	if next := findTyped(s.enabled, s.rowOf(p.highlight.GetUntracked()), x.folded, typed); next >= 0 {
 		p.setHighlight(next, true)
 	}
 }

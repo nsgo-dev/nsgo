@@ -57,3 +57,53 @@ func TestCommandGathersGroupsAsTheyRank(t *testing.T) {
 		t.Fatalf("a move past the section went to %d", next)
 	}
 }
+
+func TestCommandIndexLazyFolding(t *testing.T) {
+	items := []CommandItem{
+		{ID: "a", Label: "Alpha", Keywords: []string{"First"}},
+		{ID: "b", Label: "Beta"},
+		{ID: "c", Label: "Gamma", Keywords: []string{"Third", "Open"}},
+	}
+	x := newCommandIndex(items)
+	if x.folded != nil || x.labels != nil {
+		t.Fatal("newCommandIndex eagerly populated folded/labels before filtering")
+	}
+	// Empty query (NoFilter / initial state) and custom Filter picked path must not trigger folding.
+	if got := x.matching("", nil); !slices.Equal(got, []int{0, 1, 2}) {
+		t.Fatalf("empty query matches = %v, want [0 1 2]", got)
+	}
+	if got := x.picked([]CommandItem{items[2], items[0]}); !slices.Equal(got, []int{2, 0}) {
+		t.Fatalf("picked = %v, want [2 0]", got)
+	}
+	if x.folded != nil || x.labels != nil {
+		t.Fatal("empty query or picked() unexpectedly triggered folding")
+	}
+
+	// Non-empty query triggers lazy folding and matches both label-only and keyword items.
+	if got := x.matching("beta", nil); !slices.Equal(got, []int{1}) {
+		t.Fatalf("label match = %v, want [1]", got)
+	}
+	if x.folded == nil || x.labels == nil {
+		t.Fatal("non-empty query did not populate folded/labels")
+	}
+	if got := x.matching("open", nil); !slices.Equal(got, []int{2}) {
+		t.Fatalf("keyword match = %v, want [2]", got)
+	}
+}
+
+func BenchmarkCommandIndexNoFilter(b *testing.B) {
+	items := make([]CommandItem, 200)
+	for i := range items {
+		items[i] = CommandItem{
+			ID:       "item-" + string(rune('a'+i%26)) + string(rune('0'+i%10)),
+			Label:    "Open Workspace Document Settings Panel",
+			Keywords: []string{"File", "Project", "Configuration", "Editor", "Preferences"},
+			Group:    "Workspace",
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		x := newCommandIndex(items)
+		_ = x.matching("", nil)
+	}
+}
