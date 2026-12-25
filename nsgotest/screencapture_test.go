@@ -408,6 +408,15 @@ func TestScreenCapturePickFramesLifecycleAndErrors(t *testing.T) {
 		t.Fatalf("doneCount=%d doneErr=%v, want 1 and nil", doneCount.Load(), doneErr)
 	}
 
+	// Aspect-preserving MaxWidth / MaxHeight bounds clamp without upscaling.
+	pickOpts = screencapture.PickOptions{Sources: screencapture.SourceWindow, MaxWidth: 512}
+	app.Press("id:pick")
+	app.EmitScreenFrame(screencapture.Frame{})
+	if lastW.Load() != 512 || lastH.Load() != 384 {
+		t.Fatalf("MaxWidth clamped size = %dx%d, want 512x384", lastW.Load(), lastH.Load())
+	}
+	app.Press("id:stop")
+
 	// System interruption during picked capture reports ErrInterrupted.
 	pickOpts = screencapture.PickOptions{Sources: screencapture.SourceDisplay, Width: 640, Height: 360}
 	app.Press("id:pick")

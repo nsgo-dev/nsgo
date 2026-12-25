@@ -52,3 +52,28 @@ func TestWinDecodePCMSamples(t *testing.T) {
 		}
 	}
 }
+
+func TestWinAudioWaveFormatValidation(t *testing.T) {
+	if _, _, _, ok := winAudioWaveFormat(&winWaveFormatEx{
+		formatTag:     winWaveFormatExtensible,
+		channels:      2,
+		samplesPerSec: 48000,
+		bitsPerSample: 32,
+		cbSize:        0,
+	}); ok {
+		t.Fatal("accepted truncated WAVEFORMATEXTENSIBLE with cbSize=0")
+	}
+
+	var ext [40]byte
+	wfx := (*winWaveFormatEx)(unsafe.Pointer(&ext[0]))
+	wfx.formatTag = winWaveFormatExtensible
+	wfx.channels = 2
+	wfx.samplesPerSec = 48000
+	wfx.bitsPerSample = 32
+	wfx.cbSize = 22
+	*(*winGUID)(unsafe.Add(unsafe.Pointer(wfx), 24)) = ksdataformatSubTypeIEEEFloat
+	rate, ch, isFloat, ok := winAudioWaveFormat(wfx)
+	if !ok || !isFloat || rate != 48000 || ch != 2 {
+		t.Fatalf("winAudioWaveFormat(extensible float) = (%d, %d, %t, %t)", rate, ch, isFloat, ok)
+	}
+}

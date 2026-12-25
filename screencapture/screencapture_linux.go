@@ -8,6 +8,7 @@ import (
 	"image"
 	"runtime"
 	"strconv"
+	"structs"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -43,6 +44,7 @@ const (
 )
 
 type linuxVideoCropMeta struct {
+	_         structs.HostLayout
 	metaFlags uint32
 	metaInfo  uintptr
 	x, y      uint32
@@ -51,6 +53,7 @@ type linuxVideoCropMeta struct {
 }
 
 type linuxVideoPlane struct {
+	_                                        structs.HostLayout
 	metaFlags                                uint32
 	metaInfo, buffer                         uintptr
 	flags, format, id, width, height, planes uint32
@@ -1301,7 +1304,7 @@ func extractLinuxSampleFrame(sample uintptr, o PickOptions, gstScaled bool, star
 			}
 		}
 	}
-	dstW, dstH := linuxFallbackSize(srcW, srcH, o, gstScaled)
+	dstW, dstH := linuxFallbackSize(srcW, srcH, o, gstScaled && crop.Empty())
 	pixels, outStride, fw, fh := copyAndScaleBGRA(raw, int(stride), int(w), int(h), crop, dstW, dstH)
 	if len(pixels) == 0 {
 		return Frame{}, false

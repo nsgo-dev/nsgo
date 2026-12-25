@@ -429,6 +429,12 @@ func (s *webCaptureSession) readNextProcessorFrame(reader js.Value) {
 		return nil
 	})
 
+	defer func() {
+		if recover() != nil {
+			onRead.Release()
+			onErr.Release()
+		}
+	}()
 	reader.Call("read").Call("then", onRead, onErr)
 }
 
@@ -648,6 +654,12 @@ func (s *webCaptureSession) readNextAudioFrame(reader js.Value) {
 		onErr.Release()
 		return nil
 	})
+	defer func() {
+		if recover() != nil {
+			onRead.Release()
+			onErr.Release()
+		}
+	}()
 	reader.Call("read").Call("then", onRead, onErr)
 }
 
@@ -708,11 +720,28 @@ func (s *webCaptureSession) startAudioContextFallback(audioTrack js.Value) {
 	if ctxCtor.Type() != js.TypeFunction || streamCtor.Type() != js.TypeFunction {
 		return
 	}
-	defer func() { _ = recover() }()
-	ctx := ctxCtor.New()
+	var (
+		ctx       js.Value
+		onProc    js.Func
+		committed bool
+	)
+	defer func() {
+		_ = recover()
+		if !committed {
+			if onProc.Truthy() {
+				onProc.Release()
+			}
+			if ctx.Truthy() && ctx.Get("close").Type() == js.TypeFunction {
+				swallowWebPromise(ctx.Call("close"))
+			}
+		}
+	}()
+	ctx = ctxCtor.New()
 	if ctx.Get("createScriptProcessor").Type() != js.TypeFunction {
-		swallowWebPromise(ctx.Call("close"))
 		return
+	}
+	if ctx.Get("state").String() == "suspended" && ctx.Get("resume").Type() == js.TypeFunction {
+		swallowWebPromise(ctx.Call("resume"))
 	}
 	audioStream := streamCtor.New([]any{audioTrack})
 	src := ctx.Call("createMediaStreamSource", audioStream)
@@ -720,7 +749,7 @@ func (s *webCaptureSession) startAudioContextFallback(audioTrack js.Value) {
 	gain := ctx.Call("createGain")
 	gain.Get("gain").Set("value", 0)
 
-	onProc := js.FuncOf(func(_ js.Value, args []js.Value) any {
+	onProc = js.FuncOf(func(_ js.Value, args []js.Value) any {
 		if len(args) == 0 || !args[0].Truthy() {
 			return nil
 		}
@@ -780,13 +809,12 @@ func (s *webCaptureSession) startAudioContextFallback(audioTrack js.Value) {
 	if s.stopped || s.finished {
 		s.mu.Unlock()
 		proc.Set("onaudioprocess", js.Null())
-		onProc.Release()
 		src.Call("disconnect")
 		proc.Call("disconnect")
 		gain.Call("disconnect")
-		swallowWebPromise(ctx.Call("close"))
 		return
 	}
+	committed = true
 	s.audioCtx = ctx
 	s.audioSource = src
 	s.audioProc = proc

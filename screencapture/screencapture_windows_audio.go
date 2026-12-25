@@ -116,7 +116,7 @@ func startWinSystemAudio(excludeSelf bool, onAudio func(AudioFrame), stopCh <-ch
 		}
 		started := false
 		if excludeSelf {
-			if c := openWinProcessLoopbackClient(); c != nil {
+			if c := openWinProcessLoopbackClient(stopCh); c != nil {
 				wf := winWaveFormatEx{
 					formatTag:      winWaveFormatIEEEFloat,
 					channels:       winAudioChannels,
@@ -131,6 +131,11 @@ func startWinSystemAudio(excludeSelf bool, onAudio func(AudioFrame), stopCh <-ch
 			}
 		}
 		if !started {
+			select {
+			case <-stopCh:
+				return
+			default:
+			}
 			c, fmtPtr := openWinDefaultLoopbackClient()
 			if c == nil || fmtPtr == nil {
 				return
@@ -143,7 +148,7 @@ func startWinSystemAudio(excludeSelf bool, onAudio func(AudioFrame), stopCh <-ch
 	return done
 }
 
-func openWinProcessLoopbackClient() *winCOM {
+func openWinProcessLoopbackClient(stopCh <-chan struct{}) *winCOM {
 	if err := procActivateAudioInterfaceAsync.Find(); err != nil {
 		return nil
 	}
@@ -191,6 +196,8 @@ func openWinProcessLoopbackClient() *winCOM {
 
 	select {
 	case <-activatedCh:
+	case <-stopCh:
+		return nil
 	case <-time.After(3 * time.Second):
 		return nil
 	}
@@ -249,21 +256,35 @@ func decodeWinPCMSamples(raw []byte, total int, isFloat bool) []float32 {
 	return out
 }
 
-func runWinWASAPILoop(client *winCOM, wfx *winWaveFormatEx, streamFlags uintptr, onAudio func(AudioFrame), stopCh <-chan struct{}) bool {
-	ch := int(wfx.channels)
-	sampleRate := int(wfx.samplesPerSec)
-	bits := int(wfx.bitsPerSample)
-	if ch <= 0 || sampleRate <= 0 || bits <= 0 {
-		return false
+func winAudioWaveFormat(wfx *winWaveFormatEx) (sampleRate, channels int, isFloat, ok bool) {
+	if wfx == nil {
+		return 0, 0, false, false
 	}
-	isFloat := wfx.formatTag == winWaveFormatIEEEFloat && bits == 32
+	ch := int(wfx.channels)
+	rate := int(wfx.samplesPerSec)
+	bits := int(wfx.bitsPerSample)
+	if ch <= 0 || rate <= 0 || bits <= 0 {
+		return 0, 0, false, false
+	}
+	isFloat = wfx.formatTag == winWaveFormatIEEEFloat && bits == 32
 	isInt16 := wfx.formatTag == winWaveFormatPCM && bits == 16
 	if wfx.formatTag == winWaveFormatExtensible {
+		if wfx.cbSize < 22 {
+			return 0, 0, false, false
+		}
 		sub := *(*winGUID)(unsafe.Add(unsafe.Pointer(wfx), 24))
 		isFloat = sub == ksdataformatSubTypeIEEEFloat && bits == 32
 		isInt16 = sub == ksdataformatSubTypePCM && bits == 16
 	}
 	if !isFloat && !isInt16 {
+		return 0, 0, false, false
+	}
+	return rate, ch, isFloat, true
+}
+
+func runWinWASAPILoop(client *winCOM, wfx *winWaveFormatEx, streamFlags uintptr, onAudio func(AudioFrame), stopCh <-chan struct{}) bool {
+	sampleRate, ch, isFloat, ok := winAudioWaveFormat(wfx)
+	if !ok {
 		return false
 	}
 

@@ -218,14 +218,16 @@ func (f *fakeScreenCapture) resolvePickSizeLocked(o screencapture.PickOptions) (
 	if o.Width > 0 && o.Height > 0 {
 		return o.Width, o.Height
 	}
+	srcW, srcH := 1280, 720
+	found := false
 	if o.Sources == screencapture.SourceWindow && len(f.windows) > 0 {
 		w := int(math.Round(float64(f.windows[0].Frame.Size.Width)))
 		h := int(math.Round(float64(f.windows[0].Frame.Size.Height)))
 		if w > 0 && h > 0 {
-			return w, h
+			srcW, srcH, found = w, h, true
 		}
 	}
-	if len(f.displays) > 0 {
+	if !found && len(f.displays) > 0 {
 		sc := float64(f.displays[0].Scale)
 		if sc <= 0 {
 			sc = 1
@@ -233,17 +235,26 @@ func (f *fakeScreenCapture) resolvePickSizeLocked(o screencapture.PickOptions) (
 		w := int(math.Round(float64(f.displays[0].Frame.Size.Width) * sc))
 		h := int(math.Round(float64(f.displays[0].Frame.Size.Height) * sc))
 		if w > 0 && h > 0 {
-			return w, h
+			srcW, srcH, found = w, h, true
 		}
 	}
-	if len(f.windows) > 0 {
+	if !found && len(f.windows) > 0 {
 		w := int(math.Round(float64(f.windows[0].Frame.Size.Width)))
 		h := int(math.Round(float64(f.windows[0].Frame.Size.Height)))
 		if w > 0 && h > 0 {
-			return w, h
+			srcW, srcH = w, h
 		}
 	}
-	return 1280, 720
+	w, h := srcW, srcH
+	if o.MaxWidth > 0 && w > o.MaxWidth {
+		w = o.MaxWidth
+		h = max(1, srcH*w/srcW)
+	}
+	if o.MaxHeight > 0 && h > o.MaxHeight {
+		h = o.MaxHeight
+		w = max(1, srcW*h/srcH)
+	}
+	return w, h
 }
 
 func (f *fakeScreenCapture) startPickFrames(o screencapture.PickOptions, frame func(screencapture.Frame), audio func(screencapture.AudioFrame), done func(error)) (stop func()) {
