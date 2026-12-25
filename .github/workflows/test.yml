@@ -1137,7 +1137,7 @@ jobs:
           "$NSGO" test -run '^TestOwnedWindowsFollowVisibility$' ./internal/platform/windows -- -count=1
           "$NSGO" test -run '^TestWindowsPublishesAndClearsNowPlaying$' ./internal/platform/windows
           "$NSGO" test -run '^TestConsumedAltChordKeepsMenusClosed$' ./internal/platform/windows
-          "$NSGO" test -run '^TestExplicitFullScreenRestoresWindowFrame$' ./internal/platform/windows
+          "$NSGO" test -run '^(TestExplicitFullScreenRestoresWindowFrame|TestMoveReportsTheStateOfItsFrame)$' ./internal/platform/windows
           "$NSGO" test -run '^(TestRegisteredTextPreviewHandler|TestPreviewFrameCOM|TestNativePreviewSelectionAndClose)$' ./internal/platform/windows -- -count=1 -timeout=90s
           "$NSGO" test -run '^TestCaptionButtonsAndMaterialFollowTheApp$' ./internal/platform/windows
           "$NSGO" test -run '^TestUIAPropertyChangedEvents$' ./internal/platform/windows
