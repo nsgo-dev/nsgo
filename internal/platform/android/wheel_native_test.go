@@ -361,7 +361,7 @@ func pinchPositionNative(t *testing.T) {
 	if began == nil || changed == nil || ended == nil {
 		t.Fatalf("pinch incomplete: began=%v changed=%v ended=%v", began, changed, ended)
 	}
-	for name, g := range map[string]*core.GestureEvent{"began": began, "changed": changed} {
+	for name, g := range map[string]*core.GestureEvent{"began": began, "changed": changed, "ended": ended} {
 		if math.Abs(float64(g.Position.X-120)) > 8 || math.Abs(float64(g.Position.Y-90)) > 8 {
 			t.Errorf("pinch %s Position = %+v, want near (120, 90)", name, g.Position)
 		}

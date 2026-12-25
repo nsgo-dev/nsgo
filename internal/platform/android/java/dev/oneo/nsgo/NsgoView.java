@@ -11276,14 +11276,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
         @Override
         public void onScaleEnd(ScaleGestureDetector d) {
-            if (!pinching) return;
-            if (cancelling) {
-                finishPinch(true);
-            } else {
-                float[] f = focus(pinch, d);
-                pinchX = f[0];
-                pinchY = f[1];
-            }
+            // The center stays where onScale last reported it: the detector has already left a lifted finger out of its focus, and counted one that joined.
+            if (cancelling) finishPinch(true);
         }
 
         private void finishPinch(boolean cancelled) {
