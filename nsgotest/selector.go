@@ -214,7 +214,7 @@ func (a *App) shownWith(unsized bool) []*View {
 	}
 	var visit func(v *View, origin driver.Point, scale driver.Points, c clip, placed bool)
 	visit = func(v *View, origin driver.Point, scale driver.Points, c clip, placed bool) {
-		if v.Style.Hidden {
+		if v.hidden() {
 			return
 		}
 		if v.Kind == KindModal {
@@ -336,7 +336,7 @@ func (a *App) resolveWith(sel *selector, unsized bool) []*View {
 		for _, v := range a.mounted() {
 			hidden := false
 			for p := v; p != nil && !hidden; p = p.Parent {
-				hidden = p.Style.Hidden
+				hidden = p.hidden()
 			}
 			if !hidden {
 				shown = append(shown, v)
@@ -609,7 +609,7 @@ func (v *View) downTo(ok func(*View) bool) *View {
 		return v
 	}
 	for _, c := range v.Children {
-		if c.Style.Hidden {
+		if c.hidden() {
 			continue
 		}
 		if f := c.downTo(ok); f != nil {

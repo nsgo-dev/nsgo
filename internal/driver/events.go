@@ -189,6 +189,8 @@ const (
 	// back; the engine routes it to the topmost overlay, modal or stack.
 	// With the ID of a screen it is that screen's header's back button or
 	// swipe, which goes to the screen's stack while the screen is on top.
+	// Count, when set, is the view whose stacks alone take it, after the
+	// overlays, modals and back handlers: the column a collapsed split shows.
 	// When Phase is GestureEnded (Android 14+ predictive back completion),
 	// Index is BackEdgeLeft or BackEdgeRight and Value is 1.
 	// Text is "escape" for an Escape key Android's own back does not

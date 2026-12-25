@@ -745,6 +745,7 @@ func (t *target) settle() {
 
 func (t *target) settleUntil(deadline time.Time) {
 	defer t.placeHeaderViews()
+	defer t.coverColumns()
 	if t.owner != nil {
 		t.owner.settleUntil(deadline)
 		t.quiet = t.owner.quiet
@@ -862,6 +863,22 @@ func (t *target) animating() bool {
 		}
 	}
 	return false
+}
+
+// coverColumns reads which columns the platform's collapsed splits do not show, whose views the app leaves shown.
+func (t *target) coverColumns() {
+	s, ok := t.surface.(testhost.SplitSurface)
+	if !ok {
+		return
+	}
+	for _, v := range t.a.views {
+		v.covered = false
+	}
+	for _, id := range s.CoveredColumns() {
+		if v := t.a.views[id]; v != nil {
+			v.covered = true
+		}
+	}
 }
 
 func (t *target) closeWindow() {
@@ -1354,7 +1371,21 @@ func (t *target) pressWhile(at driver.Point, hold time.Duration, during func()) 
 
 func (t *target) rightClick(at driver.Point) { t.check(t.surface.RightClick(at)) }
 func (t *target) hover(at driver.Point)      { t.check(t.surface.Hover(at)) }
-func (t *target) back()                      { t.check(t.surface.Back()) }
+
+// back goes back as the platform does, and back a column of a collapsed split when the app had no use for it.
+func (t *target) back() {
+	t.a.t.Helper()
+	unhandled := t.a.BackUnhandled
+	t.check(t.surface.Back())
+	s, ok := t.surface.(testhost.SplitSurface)
+	if !ok {
+		return
+	}
+	t.settle()
+	if t.a.BackUnhandled > unhandled && s.BackColumn() {
+		t.a.BackUnhandled = unhandled
+	}
+}
 
 func (t *target) typeText(v *View, text string) { t.check(t.surface.Type(text)) }
 func (t *target) compose(text string)           { t.ime(t.surface.Compose(text)) }

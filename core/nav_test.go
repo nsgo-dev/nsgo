@@ -531,6 +531,46 @@ func TestScreenHeaderSystemItem(t *testing.T) {
 	}
 }
 
+// A back that names a view goes to the stacks in it alone, after the app's handlers: a collapsed split's covered columns keep their pages (#6129).
+func TestBackInAView(t *testing.T) {
+	var popped []string
+	takes := false
+	stack := func(id string, pages int) Node {
+		s := Stack{Style: Style{FlexGrow: 1}}
+		for range pages {
+			s.Children = append(s.Children, Screen{OnDismiss: func() { popped = append(popped, id) }})
+		}
+		return View{TestID: id, Style: Style{FlexGrow: 1}, Children: []Node{s}}
+	}
+	h := newPhone(t, phone, func(cx *Scope) Node {
+		cx.OnBackPress(func() bool { return takes })
+		return View{Style: Style{FlexGrow: 1}, Children: []Node{stack("sidebar", 3), stack("detail", 2)}}
+	})
+	h.commit()
+	back := func(id string) int {
+		ev := driver.Event{Kind: driver.EventBack}
+		if id != "" {
+			ev.Count = uint32(h.find(id).id)
+		}
+		h.tree.Dispatch(ev)
+		return kinds(h.commit())[driver.ItemBackUnhandled]
+	}
+	takes = true
+	if n := back("sidebar"); n != 0 || len(popped) != 0 {
+		t.Errorf("a back the app took popped %q and was unhandled %d times", popped, n)
+	}
+	takes = false
+	for i, want := range []struct {
+		in, popped string
+		unhandled  int
+	}{{"sidebar", "sidebar", 0}, {"detail", "detail", 0}, {"detail", "", 1}, {"", "sidebar", 0}, {"", "", 1}} {
+		popped = nil
+		if n := back(want.in); n != want.unhandled || strings.Join(popped, " ") != want.popped {
+			t.Errorf("back %d in %q popped %q and was unhandled %d times, want %q and %d", i, want.in, popped, n, want.popped, want.unhandled)
+		}
+	}
+}
+
 func TestExitAppLeavesAsBackDoes(t *testing.T) {
 	var scope *Scope
 	h := newPhone(t, phone, func(cx *Scope) Node {

@@ -308,7 +308,7 @@ func topModalView(dstApp *App) *View {
 	var top *View
 	var walk func(v *View)
 	walk = func(v *View) {
-		if v == nil || v.Style.Hidden {
+		if v == nil || v.hidden() {
 			return
 		}
 		if v.Kind == KindModal {

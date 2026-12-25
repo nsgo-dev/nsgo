@@ -3917,7 +3917,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		case overlay != nil:
 			t.within(overlay.owner, overlay.h.cancel)
 		default:
-			if !t.backWith(ev.Text == "escape") && ev.Text != "escape" {
+			if !t.back(ev.Text == "escape", t.node(driver.NodeID(ev.Count))) && ev.Text != "escape" {
 				t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemBackUnhandled})
 			}
 		}

@@ -1526,11 +1526,57 @@ func (t *testSurface) holdKeyDevice(key, code string, isDown bool) error {
 	return nil
 }
 
-// Back is the escape the screen reader's gesture makes: the core goes
-// back from the topmost overlay, modal or stack.
+// Back is the escape the screen reader's gesture makes: the core goes back from the topmost overlay, modal or stack. Of a collapsed split's stacks it goes back in the shown column's only, as the system's back button does.
 func (t *testSurface) Back() error {
-	t.s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
+	ev := driver.Event{Kind: driver.EventBack}
+	onMainSync(func() {
+		if sp := t.splitOverColumn(); sp != nil {
+			ev.Count = uint32(sp.boxes[sp.columnsShown()[sp.compactCount-1]])
+		}
+	})
+	t.s.engine.Dispatch(ev)
 	return nil
+}
+
+// splitOverColumn returns the split on screen that shows a column over the one before, nil for none. Call it on the main thread.
+func (t *testSurface) splitOverColumn() *splitView {
+	for sp := range t.s.splits {
+		if sp.collapsed && sp.compactCount > 1 && sp.holder.Send(sel("window")) != 0 {
+			return sp
+		}
+	}
+	return nil
+}
+
+// CoveredColumns implements testhost.SplitSurface: a collapsed split shows the page on top of its stack alone.
+func (t *testSurface) CoveredColumns() []driver.NodeID {
+	var ids []driver.NodeID
+	onMainSync(func() {
+		for sp := range t.s.splits {
+			if !sp.collapsed {
+				continue
+			}
+			top := sp.compactNav.Send(sel("topViewController"))
+			for _, at := range sp.columnsShown() {
+				if sp.pages[at] != top {
+					ids = append(ids, sp.boxes[at])
+				}
+			}
+		}
+	})
+	return ids
+}
+
+// BackColumn implements testhost.SplitSurface.
+func (t *testSurface) BackColumn() bool {
+	went := false
+	scriptedMainSync(func() {
+		if sp := t.splitOverColumn(); sp != nil && sp.canGoBackColumn() {
+			sp.goBackColumn()
+			went = true
+		}
+	})
+	return went
 }
 
 // SelectTab selects the native tab bar's item at index, as tapping it would.

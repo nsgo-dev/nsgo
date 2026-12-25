@@ -582,6 +582,7 @@ func (g *agent) prepare(f *followed) {
 		s = noSurface{}
 	}
 	f.app.target.surface = s
+	f.app.target.coverColumns()
 	f.app.target.placeHeaderViews()
 }
 
@@ -997,7 +998,7 @@ func outline(a *App, all, bounds bool) string {
 	var b strings.Builder
 	var walk func(v *View, depth int, named bool)
 	walk = func(v *View, depth int, named bool) {
-		if v.Style.Hidden || v.Props.TestID == devtools.OverlayTestID {
+		if v.hidden() || v.Props.TestID == devtools.OverlayTestID {
 			return
 		}
 		// A text whose words name the element around it, a button's, says nothing more.

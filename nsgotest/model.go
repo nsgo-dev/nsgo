@@ -146,8 +146,13 @@ type View struct {
 	Node   *driver.CanvasNode
 	anim   *driver.Animator
 	framed bool
-	motion *driver.LayoutMotion
+	// covered is set on a target for the view of a column that a collapsed split does not show.
+	covered bool
+	motion  *driver.LayoutMotion
 }
+
+// hidden reports whether v is hidden: by its style, or by the platform's split view, which shows another column.
+func (v *View) hidden() bool { return v.Style.Hidden || v.covered }
 
 // clamp keeps a scroll view's offset within its content and insets, as
 // platforms do.
@@ -1922,7 +1927,7 @@ func (a *App) canFocus(v *View) bool {
 		return false
 	}
 	for p := v; p != nil; p = p.Parent {
-		if p.Style.Hidden {
+		if p.hidden() {
 			return false
 		}
 		if p.ID == a.rootID {
@@ -2705,7 +2710,7 @@ type LayoutNode struct {
 	View *View
 	// Frame is the view's frame in surface points, as Bounds gives it: where its ancestors and their scroll offsets place it, with a sticky cell pinned, before transforms.
 	Frame core.Bounds
-	// Hidden says the view or a view around it is hidden (Style.Hidden).
+	// Hidden says the view or a view around it is hidden (Style.Hidden), or in a column that a collapsed split does not show on iOS.
 	Hidden bool
 	// Clipped says a view around it that clips its content, with Style.Clip or as a scroll view does, cuts part or all of it off.
 	Clipped bool
@@ -2726,7 +2731,7 @@ func (a *App) LayoutTree() *LayoutNode {
 			clipped = nil
 		}
 		f := v.surfaceFrame()
-		n := &LayoutNode{View: v, Frame: f, Hidden: hidden || v.Style.Hidden}
+		n := &LayoutNode{View: v, Frame: f, Hidden: hidden || v.hidden()}
 		if clipped != nil {
 			in := clip{area: *clipped}.within(f).area
 			n.Clipped = in.Size != f.Size
@@ -2753,7 +2758,7 @@ func (a *App) Dump() string {
 	var b strings.Builder
 	var walk func(*View, int)
 	walk = func(v *View, depth int) {
-		if v.Style.Hidden {
+		if v.hidden() {
 			return
 		}
 		f := v.Frame

@@ -247,6 +247,14 @@ type PlacedViewsSurface interface {
 	PlacedViews(ids []driver.NodeID) (map[driver.NodeID]driver.Point, error)
 }
 
+// SplitSurface is a surface whose platform shows the app's split views itself, a collapsed one a column at a time, which the engine does not know: a UISplitViewController's.
+type SplitSurface interface {
+	// CoveredColumns returns the views of the columns that collapsed splits do not show.
+	CoveredColumns() []driver.NodeID
+	// BackColumn goes back a column, as the back button on a column's first page does, and reports whether a collapsed split shows one to go back from.
+	BackColumn() bool
+}
+
 // TextSelectionSurface moves the focused native field's selection in UTF-16
 // units and returns the range the field reports. Its normal selection callback
 // runs when subscribed; the returned range also updates models without one.

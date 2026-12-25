@@ -195,7 +195,7 @@ func TestOverlayOpenedOverAModal(t *testing.T) {
 			t.Errorf("%s: the keys of %q work, want %q", when, keys, wantKeys)
 		}
 		log = nil
-		h.tree.back()
+		h.tree.back(false, nil)
 		if !slices.Equal(log, []string{want}) {
 			t.Errorf("%s: back went to %q, want %s", when, log, want)
 		}

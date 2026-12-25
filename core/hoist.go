@@ -1331,10 +1331,8 @@ func place(anchor Bounds, size Size, area Bounds, side Placement, align Align, o
 	return p, side, room
 }
 
-// back routes Escape or back: the root view's Topmost overlay listening for cancel, else the topmost overlay listening for cancel, in the topmost modal or the root view and then in the frames there, else the topmost modal, else the innermost stack that can pop. A confined owner's overlay listens only while the focus is within that owner (Scope.Confine). It reports whether anything took it.
-func (t *Tree) back() bool { return t.backWith(false) }
-
-func (t *Tree) backWith(isEscape bool) bool {
+// back routes Escape or back: the root view's Topmost overlay listening for cancel, else the topmost overlay listening for cancel, in the topmost modal or the root view and then in the frames there, else the topmost modal, else the innermost stack that can pop, only one in column when that is not nil. isEscape leaves out the listeners that ignore Escape. A confined owner's overlay listens only while the focus is within that owner (Scope.Confine). It reports whether anything took it.
+func (t *Tree) back(isEscape bool, column *node) bool {
 	host, o := t.takesBack()
 	if o != nil {
 		t.within(o.owner, o.h.cancel)
@@ -1382,8 +1380,11 @@ func (t *Tree) backWith(isEscape bool) bool {
 			return true
 		}
 	}
+	if column == nil {
+		column = host
+	}
 	if t.nav != nil {
-		if stack := t.nav.innerStack(t, host); stack != nil && t.pop(stack) {
+		if stack := t.nav.innerStack(t, column); stack != nil && t.pop(stack) {
 			return true
 		}
 	}

@@ -349,7 +349,7 @@ func (a *App) listensToTouches() bool {
 
 // walk calls fn for v and its visible descendants.
 func walk(v *View, fn func(*View)) {
-	if v == nil || v.Style.Hidden {
+	if v == nil || v.hidden() {
 		return
 	}
 	fn(v)
@@ -419,7 +419,7 @@ func (a *App) viewAtFrom(root *View, p driver.Point, ok func(*View) bool) *View 
 	var visit func(*View, driver.Point) *View
 	visit = func(v *View, at driver.Point) *View {
 		s := v.Animated.Apply(v.Style)
-		if s.Hidden || (v.Kind != KindModal && s.Opacity <= 0) || v.Node != nil {
+		if s.Hidden || v.covered || (v.Kind != KindModal && s.Opacity <= 0) || v.Node != nil {
 			return nil
 		}
 		local, mapped := driver.IntoView(v.placed(), v.pointerMatrix(), at)
@@ -1064,7 +1064,7 @@ func (a *App) SelectTab(selector string, index int) {
 	if v.Component != driver.TabBarComponent || v.Kind != KindNative {
 		a.failf("nsgotest: %s: %q is not a mobile.TabBar", a.stepName, selector)
 	}
-	if v.disabled(nil) || v.upTo(func(p *View) bool { return p.Style.Hidden }) != nil {
+	if v.disabled(nil) || v.upTo((*View).hidden) != nil {
 		a.failf("nsgotest: %s: %q is hidden or disabled", a.stepName, selector)
 	}
 	items, _ := v.NativeProps["items"].([]any)
