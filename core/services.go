@@ -1779,7 +1779,7 @@ func (cx *Scope) androidAsk(kind driver.ItemKind, done func(bool)) {
 	t.request(cx, driver.MountItem{Kind: kind}, func(ev driver.Event) { answer(ev.Finished) })
 }
 
-// SetFontScale sets the app's text size multiplier across windows. A positive, finite scale replaces the system or host scale. Zero restores it. Sizes outside text and text that opts out of scaling stay unchanged.
+// SetFontScale sets the app's text size multiplier across windows. A positive, finite scale replaces the system or host scale. Zero restores it. To scale what the user chose rather than replace it, multiply Env.SystemFontScale. Sizes outside text and text that opts out of scaling stay unchanged.
 func (cx *Scope) SetFontScale(scale float32) {
 	if !(scale >= 0 && scale <= math.MaxFloat32) {
 		return

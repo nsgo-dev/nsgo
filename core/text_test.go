@@ -28,6 +28,37 @@ func TestTextFontScaling(t *testing.T) {
 	}
 }
 
+// TestSystemFontScale reads the system's text size while the app sets one of its own, and scales text by both as either changes.
+func TestSystemFontScale(t *testing.T) {
+	var scope *Scope
+	var factor *Signal[float32]
+	h := newHost(t, Size{Width: 400, Height: 100}, func(cx *Scope) Node {
+		scope, factor = cx, NewSignal(cx, float32(1))
+		cx.Effect(func() { cx.SetFontScale(cx.Env().SystemFontScale() * factor.Get()) })
+		return Text{Content: "a", TestID: "text", Style: Style{FontSize: 10}}
+	})
+	check := func(system, shown float32) {
+		t.Helper()
+		h.commit()
+		env := scope.Env()
+		if env.SystemFontScale() != system || env.FontScale() != shown {
+			t.Errorf("SystemFontScale = %v and FontScale = %v, want %v and %v", env.SystemFontScale(), env.FontScale(), system, shown)
+		}
+		if got := h.find("text").text.text.Style.Font.Size; got != Points(10*shown) {
+			t.Errorf("font size = %v, want %v", got, 10*shown)
+		}
+	}
+	check(1, 1)
+	h.tree.SetEnvironment(Environment{FontScale: 1.25})
+	check(1.25, 1.25)
+	factor.Set(2)
+	check(1.25, 2.5)
+	h.tree.SetEnvironment(Environment{FontScale: 1.5})
+	check(1.5, 3)
+	factor.Set(1)
+	check(1.5, 1.5)
+}
+
 func TestTextLanguageInheritsAndOverrides(t *testing.T) {
 	var scope *Scope
 	h := newHost(t, Size{Width: 300, Height: 100}, func(cx *Scope) Node {

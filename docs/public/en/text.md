@@ -20,7 +20,7 @@ core.Text{Content: "Hello from NSGo", Style: core.Style{
 - `Content` is fixed; `ContentFunc` follows signals.
 - `MaxLines` limits lines, and `EllipsizeMode` places the "…".
 - `AdjustsFontSizeToFit` shrinks text to fit, down to `MinimumFontScale`.
-- `cx.SetFontScale(1.25)` scales text across the app, overriding the host or system multiplier. `cx.SetFontScale(0)` follows the latest setting again. `cx.Env().FontScale()` reports the effective multiplier. Views that disable font scaling keep their authored size.
+- `cx.SetFontScale(1.25)` scales text across the app, overriding the host or system multiplier. `cx.SetFontScale(0)` follows the latest setting again. `cx.Env().FontScale()` reports the effective multiplier. `cx.Env().SystemFontScale()` reports the host's or system's whatever the app sets, so an app's own text size setting can multiply it: `cx.Effect(func() { cx.SetFontScale(cx.Env().SystemFontScale() * size.Get()) })`. Views that disable font scaling keep their authored size.
 - Text inherits `FontSize`, `Color`, `LineHeight` and other text fields from the views around it, as in CSS.
 
 ## Runs and links

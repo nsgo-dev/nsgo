@@ -786,6 +786,9 @@ func (e *Env) Appearance() Appearance { return e.appearance.Get() }
 // FontScale returns the app's text size multiplier, following its host or the system unless SetFontScale overrides it.
 func (e *Env) FontScale() float32 { return e.fontScale.Get() }
 
+// SystemFontScale returns the text size multiplier the system or the host sets, whatever SetFontScale overrides: an app that offers larger text of its own multiplies it by its factor, so the user's setting still counts.
+func (e *Env) SystemFontScale() float32 { return e.systemFontScale.Get() }
+
 // ReduceMotion reports whether the user asked for less motion.
 func (e *Env) ReduceMotion() bool { return e.reduce.Get() }
 
