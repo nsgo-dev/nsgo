@@ -72,9 +72,7 @@ func newSoftTextureLevel(desc GPUTextureDesc, w, h, samples int) *softTexture {
 	nSamp := w * h * samples
 	if desc.Format.IsDepth() {
 		st.depth = make([]float32, nSamp)
-		for i := range st.depth {
-			st.depth[i] = 1.0
-		}
+		fillFloat32(st.depth, 1.0)
 	}
 	if desc.Format.HasStencil() {
 		st.stencil = make([]uint8, nSamp)
@@ -449,7 +447,9 @@ func (d *GPUSoftwareDevice) workerLoop(q <-chan softWorkItem) {
 	}
 }
 
-// Resize reallocates the swapchain color, depth, and stencil buffers for a new pixel size.
+// Resize updates the swapchain color, depth, and stencil buffers for a new pixel
+// size, reusing existing backing capacities when they fit without being
+// excessively oversized, and resetting the active contents to their cleared state.
 func (d *GPUSoftwareDevice) Resize(width, height int) {
 	if width <= 0 {
 		width = 1
@@ -459,18 +459,74 @@ func (d *GPUSoftwareDevice) Resize(width, height int) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.width == width && d.height == height && len(d.colorBuf) == width*height*4 {
+	colorLen := width * height * 4
+	if d.width == width && d.height == height && len(d.colorBuf) == colorLen {
 		return
 	}
 	d.width, d.height = width, height
-	d.colorBuf = make([]byte, width*height*4)
 	nSamp := width * height * max(d.swapSamples, 1)
-	d.swapColor = make([]float32, nSamp*4)
-	d.depthBuf = make([]float32, nSamp)
-	for i := range d.depthBuf {
-		d.depthBuf[i] = 1.0
+
+	var reused bool
+	d.colorBuf, reused = reuseSoftSlice(d.colorBuf, colorLen)
+	if reused {
+		clear(d.colorBuf)
 	}
-	d.stencilBuf = make([]uint8, nSamp)
+	d.swapColor, reused = reuseSoftSlice(d.swapColor, nSamp*4)
+	if reused {
+		clear(d.swapColor)
+	}
+	d.depthBuf, _ = reuseSoftSlice(d.depthBuf, nSamp)
+	fillFloat32(d.depthBuf, 1.0)
+	d.stencilBuf, reused = reuseSoftSlice(d.stencilBuf, nSamp)
+	if reused {
+		clear(d.stencilBuf)
+	}
+}
+
+// reuseSoftSlice returns a slice of length needed, reusing buf's backing array
+// when its capacity fits without being excessively oversized (needed >= cap/4).
+// When growing a previously allocated slice, it reserves 25% headroom so
+// incremental resizes amortize allocations. The second return value reports
+// whether buf's backing array was reused (and thus may contain prior values).
+func reuseSoftSlice[T any](buf []T, needed int) ([]T, bool) {
+	if cap(buf) >= needed && needed >= cap(buf)/4 {
+		return buf[:needed], true
+	}
+	newCap := needed
+	if cap(buf) > 0 && needed > cap(buf) {
+		if headroom := needed + needed/4; headroom > newCap {
+			newCap = headroom
+		}
+	}
+	return make([]T, needed, newCap), false
+}
+
+func fillFloat32(dst []float32, v float32) {
+	if len(dst) == 0 {
+		return
+	}
+	if math.Float32bits(v) == 0 {
+		clear(dst)
+		return
+	}
+	dst[0] = v
+	for filled := 1; filled < len(dst); filled *= 2 {
+		copy(dst[filled:], dst[:filled])
+	}
+}
+
+func fillUint8(dst []uint8, v uint8) {
+	if len(dst) == 0 {
+		return
+	}
+	if v == 0 {
+		clear(dst)
+		return
+	}
+	dst[0] = v
+	for filled := 1; filled < len(dst); filled *= 2 {
+		copy(dst[filled:], dst[:filled])
+	}
 }
 
 // Size returns the current swapchain dimensions in pixels.
@@ -1532,15 +1588,10 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 			stencilPix = tex.stencil
 		}
 		if depthPix != nil && ds.DepthLoadOp == GPULoadClear {
-			for i := range depthPix {
-				depthPix[i] = ds.ClearDepth
-			}
+			fillFloat32(depthPix, ds.ClearDepth)
 		}
 		if stencilPix != nil && ds.StencilLoadOp == GPULoadClear {
-			v := uint8(ds.ClearStencil & 0xFF)
-			for i := range stencilPix {
-				stencilPix[i] = v
-			}
+			fillUint8(stencilPix, uint8(ds.ClearStencil&0xFF))
 		}
 	} else if d.cfg.DepthFormat.IsDepthStencil() && len(colorTargets) > 0 && colorTargets[0].isSwap {
 		useSwapDepth()
@@ -2405,12 +2456,19 @@ func resolveColorBuffers(src []float32, srcSamples, srcW, srcH int, dst []float3
 }
 
 func clearColorBuffer(buf []float32, format GPUTextureFormat, clearRGBA [4]float32) {
+	n := len(buf) &^ 3
+	if n == 0 {
+		return
+	}
+	dst := buf[:n]
 	q := quantizeColorForFormat(format, clearRGBA)
-	for i := 0; i+3 < len(buf); i += 4 {
-		buf[i+0] = q[0]
-		buf[i+1] = q[1]
-		buf[i+2] = q[2]
-		buf[i+3] = q[3]
+	if math.Float32bits(q[0]) == 0 && math.Float32bits(q[1]) == 0 && math.Float32bits(q[2]) == 0 && math.Float32bits(q[3]) == 0 {
+		clear(dst)
+		return
+	}
+	dst[0], dst[1], dst[2], dst[3] = q[0], q[1], q[2], q[3]
+	for filled := 4; filled < n; filled *= 2 {
+		copy(dst[filled:], dst[:filled])
 	}
 }
 
