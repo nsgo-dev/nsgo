@@ -185,3 +185,35 @@ func TestNativeAndroidHeaderTitleStyles(t *testing.T) {
 		t.Fatalf("regular title/action placement: title %+v, action %+v", title, a)
 	}
 }
+
+// TestNativeAndroidHeaderPress presses a header view over content that takes presses across the whole screen.
+func TestNativeAndroidHeaderPress(t *testing.T) {
+	var presses, under atomic.Int32
+	live, err := testhost.Current().Open(func(*core.Scope) core.Node {
+		return core.Stack{Style: core.Style{FlexGrow: 1}, Children: []core.Node{core.Screen{Title: "Inbox", HeaderTransparent: true,
+			HeaderRight: core.View{TestID: "action", Style: core.Style{Width: core.Pt(44), Height: core.Pt(44)}, OnPress: func(core.PressEvent) { presses.Add(1) }},
+			Children:    []core.Node{core.View{Style: core.Style{FlexGrow: 1}, OnPress: func(core.PressEvent) { under.Add(1) }}}}}}
+	}, testhost.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	live.Sync()
+	time.Sleep(150 * time.Millisecond)
+	target := live.(*testSurface)
+	data, err := target.ask(map[string]any{"op": "view-metrics", "testID": "action"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var at []struct{ X, Y, Width, Height float64 }
+	if err := json.Unmarshal([]byte(data), &at); err != nil || len(at) != 1 {
+		t.Fatalf("action metrics: %s, %v", data, err)
+	}
+	if err := target.do(map[string]any{"op": "press", "x": at[0].X + at[0].Width/2, "y": at[0].Y + at[0].Height/2}); err != nil {
+		t.Fatal(err)
+	}
+	live.Sync()
+	time.Sleep(150 * time.Millisecond)
+	if presses.Load() != 1 || under.Load() != 0 {
+		t.Fatalf("the header's view took %d presses, the content under it %d", presses.Load(), under.Load())
+	}
+}

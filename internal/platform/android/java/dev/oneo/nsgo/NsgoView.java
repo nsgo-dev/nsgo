@@ -4656,6 +4656,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (view instanceof ViewGroup && (n == null || n.pointerEvents != Protocol.POINTER_EVENTS_BOX_ONLY)) {
             ViewGroup group = (ViewGroup) view;
             if (inside || area || (group instanceof BoundedLayout || !group.getClipChildren()) && !Box.clips(view)) {
+                // A screen's header comes before the content in the group but lies over it by its Z, so it takes the touch first.
+                View header = n != null && n.header != null ? n.header.view : null;
+                if (header != null && header.getParent() == group) {
+                    float[] p = intoChild(group, header, x, y);
+                    Node hit = p == null ? null : touchHit(header, p[0], p[1]);
+                    if (hit != null) return hit;
+                }
                 for (int i = group.getChildCount() - 1; i >= 0; i--) {
                     View child = group.getChildAt(i);
                     float[] p = intoChild(group, child, x, y);
