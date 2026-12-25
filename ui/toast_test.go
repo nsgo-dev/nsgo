@@ -197,6 +197,35 @@ func TestToastReplacementFollowsNewContent(t *testing.T) {
 	})
 }
 
+// TestToastReplacedByItsOwnPress keeps the toast that the callback of a pressed one shows under the same ID, and closes the pressed one otherwise.
+func TestToastReplacedByItsOwnPress(t *testing.T) {
+	each(t, func(t *testing.T, e core.Environment) {
+		var toaster *Toaster
+		app, _ := start(t, e, func(cx *core.Scope) core.Node {
+			toaster = NewToaster(cx)
+			return Toasts{Toaster: toaster, TestID: "toasts", CloseLabel: "Close"}
+		})
+		for _, next := range []string{"sync", "other"} {
+			retry := func() { toaster.Show(ToastContent{ID: next, Title: "Syncing", Duration: -1}) }
+			for press, failed := range map[string]ToastContent{
+				"sync-action": {Action: "Retry", OnAction: retry},
+				"sync":        {OnPress: retry},
+			} {
+				failed.ID, failed.Title, failed.Duration = "sync", "Sync failed", -1
+				toaster.Show(failed)
+				app.Advance(time.Second)
+				app.Press(press)
+				app.Advance(time.Second)
+				if texts := app.Texts(); slices.Contains(texts, "Sync failed") || !slices.Contains(texts, "Syncing") {
+					t.Fatalf("pressing %s, which shows %s, left %v", press, next, texts)
+				}
+				toaster.DismissAll()
+				app.Advance(time.Second)
+			}
+		}
+	})
+}
+
 // TestToastKeepsContentAcrossOtherToasts builds a toast's content once while other toasts come and go, so a leading spinner or a focused action button is not built again, and lays out a toast without a leading view or an action with no room for them.
 func TestToastKeepsContentAcrossOtherToasts(t *testing.T) {
 	each(t, func(t *testing.T, e core.Environment) {
