@@ -122,6 +122,53 @@ public final class InputEditsCheck {
         pastes();
         reset();
         numberLanguage();
+        heldValues();
+    }
+
+    /** A value set during a composition shows once it ends with nothing committed, unreported; a commit is a newer edit, as field.State has it. */
+    private static void heldValues() throws Exception {
+        for (String value : new String[] {"X", "", "start"}) {
+            Fixture f = composing("the app's", value);
+            f.ic.setComposingText("", 1);
+            f.ic.finishComposingText();
+            f.field.flushPosted();
+            f.expect("a cancel over " + value, "key:Backspace|" + value);
+            check("the caret's place in " + value, f.field.getSelectionEnd() <= value.length(), true);
+            f.ic.commitText("!", 1);
+            check("typing after it reports one edit", f.events.size(), 2);
+        }
+        Fixture f = composing("X");
+        f.ic.commitText("\u4f60", 1);
+        f.expect("a commit", "key:\u4f60 change:start\u4f60|start\u4f60");
+        f = composing("X");
+        f.ic.finishComposingText();
+        f.expect("a commit as composed", "change:startni|startni");
+        f = composing("X");
+        f.field.clearFocus();
+        f.expect("the focus lost", "change:startni|startni");
+        f = composing("X");
+        f.field.commitComposition();
+        f.expect("the app's end", "|X");
+        f = composing();
+        f.ic.finishComposingText();
+        f.expect("a commit with no value", "|startni");
+        // A keyboard takes a word back to compose with no edit: nothing is committed.
+        f = new Fixture();
+        f.field.setValue("word", f.field.count);
+        f.ic.setComposingRegion(0, 4);
+        f.field.setValue("X", f.field.count);
+        f.ic.finishComposingText();
+        f.expect("a word taken back", "|X");
+    }
+
+    private static Fixture composing(String... values) throws IOException {
+        Fixture f = new Fixture();
+        f.field.setValue("start", f.field.count);
+        f.ic.setComposingText("ni", 1);
+        f.events.clear();
+        for (String v : values) f.field.setValue(v, f.field.count);
+        f.expect("held", "|startni");
+        return f;
     }
 
     /** A single line takes no line break, whatever brings it; MaxLength bounds edits, not a value already longer. */

@@ -1,6 +1,7 @@
 package field
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -267,6 +268,107 @@ func TestReplaced(t *testing.T) {
 		start, end, insert := Replaced(c.old, c.text)
 		if start != c.start || end != c.end || insert != c.insert {
 			t.Errorf("Replaced(%q, %q) = %d, %d, %q, want %d, %d, %q", c.old, c.text, start, end, insert, c.start, c.end, c.insert)
+		}
+	}
+}
+
+// TestCompositionsEndOverAHeldValue ends compositions a field keeps in its text while a value the app set waits: one with nothing committed gives the value unreported, and a commit is a newer edit.
+func TestCompositionsEndOverAHeldValue(t *testing.T) {
+	compose := func(s *State, text string) {
+		s.Compose(true, text, nil, nil, s.Known())
+		s.Edited("start" + text)
+	}
+	for _, c := range []struct {
+		name   string
+		before func(s *State)
+		values []string
+		end    func(s *State) (string, bool)
+		value  string
+		apply  bool
+		want   []string // the edits reported once the app set its values
+	}{
+		{"cancelled", nil, []string{"X"}, func(s *State) (string, bool) {
+			s.Edited("start")
+			s.Selected(driver.TextRange{Start: 5, End: 5})
+			return s.Compose(false, "", nil, nil, "start")
+		}, "X", true, nil},
+		{"cancelled, several values", nil, []string{"X", "", "Y"}, func(s *State) (string, bool) {
+			s.Edited("start")
+			return s.Compose(false, "", nil, nil, "start")
+		}, "Y", true, nil},
+		{"cancelled, the text from before", nil, []string{"start"}, func(s *State) (string, bool) {
+			s.Edited("start")
+			return s.Compose(false, "", nil, nil, "start")
+		}, "start", true, nil},
+		{"cancelled, the end before the edit", nil, []string{"X"}, func(s *State) (string, bool) {
+			return s.Compose(false, "", nil, nil, "start")
+		}, "X", true, nil},
+		{"cancelled, the composition after its edit", func(s *State) {
+			// As AppKit marks more text.
+			s.Edited("startnih")
+			s.Compose(true, "nih", nil, nil, "startnih")
+		}, []string{"X"}, func(s *State) (string, bool) {
+			s.Edited("start")
+			return s.Compose(false, "", nil, nil, "start")
+		}, "X", true, nil},
+		{"cancelled with no value", nil, nil, func(s *State) (string, bool) {
+			s.Edited("start")
+			return s.Compose(false, "", nil, nil, "start")
+		}, "", false, []string{"start"}},
+		{"deleted in part", nil, []string{"X"}, func(s *State) (string, bool) {
+			compose(s, "n")
+			s.Edited("start")
+			return s.Compose(false, "", nil, nil, "start")
+		}, "", false, []string{"startn", "start"}},
+		{"committed", nil, []string{"X"}, func(s *State) (string, bool) {
+			s.Edited("start你")
+			return s.Compose(false, "", nil, nil, "start你")
+		}, "", false, []string{"start你"}},
+		{"committed after a deletion, as in Safari", nil, []string{"X"}, func(s *State) (string, bool) {
+			s.Edited("start")
+			s.Edited("start你")
+			return s.Compose(false, "", nil, nil, "start你")
+		}, "", false, []string{"start你"}},
+		{"committed as composed", nil, []string{"X"}, func(s *State) (string, bool) {
+			return s.Compose(false, "", nil, nil, "startni")
+		}, "", false, []string{"startni"}},
+		{"committed as composed with no value", nil, nil, func(s *State) (string, bool) {
+			return s.Compose(false, "", nil, nil, "startni")
+		}, "", false, nil},
+		{"ended by the app", nil, []string{"X"}, func(s *State) (string, bool) { return s.End("startni") }, "X", true, nil},
+	} {
+		s, got := newState(driver.EventCompositionChange, driver.EventSelectionChange)
+		s.Inline = true
+		s.Edited("start")
+		compose(s, "ni")
+		if c.before != nil {
+			c.before(s)
+		}
+		*got = nil
+		for _, v := range c.values {
+			if s.Value(v, s.Count) {
+				t.Errorf("%s: %q was applied during the composition", c.name, v)
+			}
+		}
+		value, apply := c.end(s)
+		var edits []string
+		for _, ev := range *got {
+			switch ev.Kind {
+			case driver.EventChangeText:
+				edits = append(edits, ev.Text)
+			case driver.EventSelectionChange:
+				t.Errorf("%s: reported the selection of a text about to go", c.name)
+			}
+		}
+		if value != c.value || apply != c.apply || !slices.Equal(edits, c.want) {
+			t.Errorf("%s: gives %q %v and reports %q, want %q %v and %q", c.name, value, apply, edits, c.value, c.apply, c.want)
+		}
+		if s.Composing() || s.Holds() || c.apply && s.Known() != c.value {
+			t.Errorf("%s: composing %v, holding %v, knows %q", c.name, s.Composing(), s.Holds(), s.Known())
+		}
+		// The next edit is reported, one back to what the composition left too.
+		if n := s.Count; !s.Edited("startni!") || s.Count != n+1 {
+			t.Errorf("%s: the next edit was not reported", c.name)
 		}
 	}
 }
