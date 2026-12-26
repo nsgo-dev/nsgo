@@ -110,8 +110,8 @@ func TestTabs(t *testing.T) {
 		}
 		app.Find("id:demo-" + tab.groups[0].demos[0].name)
 	}
-	if app.Exists("id:nav-Stocks") {
-		t.Fatal("the basics tab lists the apps")
+	if app.Exists("id:nav-Welcome") {
+		t.Fatal("the basics tab lists the welcome page")
 	}
 	open(app, "Checkbox")
 	app.Press("id:tab-basics")
@@ -119,9 +119,9 @@ func TestTabs(t *testing.T) {
 	app.Find("id:demo-Checkbox")
 	// The menu reaches a demo of another tab.
 	app.Press("id:tab-basics")
-	app.ChooseMenu("View", "Photos")
-	app.Find("id:nav-Photos")
-	app.Find("id:demo-Photos")
+	app.ChooseMenu("View", "Button")
+	app.Find("id:nav-Button")
+	app.Find("id:demo-Button")
 }
 
 func TestTabShellBlursHiddenInput(t *testing.T) {
@@ -328,7 +328,7 @@ func TestNarrowDesktop(t *testing.T) {
 	}
 	// The bar leaves pushed pages the window.
 	app.Press("role:tab Components")
-	app.Press("id:nav-Stocks")
+	app.Press("id:nav-Welcome")
 	if app.Exists("role:tablist Sections") {
 		t.Fatal("the tab bar shows over a pushed page")
 	}
@@ -544,12 +544,12 @@ func TestSidebarToggles(t *testing.T) {
 	app := startDesktop(t)
 	app.Press("role:button Toggle sidebar")
 	app.Advance(time.Second)
-	if w := app.Find("id:demo-Stocks").Parent.Frame.Size.Width; w < 1100 {
+	if w := app.Find("id:demo-Welcome").Parent.Frame.Size.Width; w < 1100 {
 		t.Fatalf("the pane is %v wide with the sidebar hidden", w)
 	}
 	app.ChooseMenu("View", "Show Sidebar")
 	app.Advance(time.Second)
-	if w := app.Find("id:demo-Stocks").Parent.Frame.Size.Width; w > 1200-sidebarWidth+1 {
+	if w := app.Find("id:demo-Welcome").Parent.Frame.Size.Width; w > 1200-sidebarWidth+1 {
 		t.Fatalf("the pane is %v wide with the sidebar shown", w)
 	}
 }
@@ -683,162 +683,49 @@ func TestNativePopupMenu(t *testing.T) {
 	app.Find("text:Chose Mail")
 }
 
-func TestStocks(t *testing.T) {
+// TestWelcome opens the gallery on the welcome page, whose art lies behind
+// it and its header and goes with it, and whose buttons open NSGo's source
+// and the demos' search.
+func TestWelcome(t *testing.T) {
+	headless(t)
 	app := startDesktop(t)
-	open(app, "Stocks")
-	price := app.Find("id:stock-price").Text
-	// A random walk can return to its initial price. Check each market tick; waiting in real time cannot move the app's manual clock.
-	changed := false
-	for range 10 {
-		app.Advance(time.Second)
-		if app.Find("id:stock-price").Text != price {
-			changed = true
-			break
-		}
+	if got := app.Find("id:title").Text; got != "Welcome" {
+		t.Fatalf("the gallery opens on %q, want Welcome", got)
 	}
-	if !changed {
-		t.Fatalf("stock price stayed at %q after ten market ticks", price)
+	if art, pane := app.Find("id:welcome-art").Bounds(), app.Find("id:content").Bounds(); art != pane {
+		t.Fatalf("the art fills %v, want the pane with its header, %v", art, pane)
 	}
-	app.Press("id:stock-LUMO")
-	if n := len(app.Query("text:Lumora Optics")); n != 2 {
-		t.Fatalf("Lumora Optics shows %d times, want in its row and the detail", n)
+	// Resizing the window clips the drawn field of icons, or it would be drawn
+	// again each frame.
+	field := app.Find("id:welcome-icons").Bounds().Size
+	app.Resize(1280, 820)
+	if got := app.Find("id:welcome-icons").Bounds().Size; got != field {
+		t.Fatalf("the icons are drawn at %v after a small resize, want them kept at %v", got, field)
 	}
-	app.Press("role:button Buy")
-	app.Press("role:button Review buy")
-	app.Press("role:button Place buy order")
-	app.Find("text:Buy order placed")
-	app.Press("role:button Pause the market")
-	app.Find("role:button Resume the market")
+	app.Press("id:welcome-source")
+	if want := []string{sourceURL}; !slices.Equal(app.OpenedURLs, want) {
+		t.Fatalf("opened %q, want %q", app.OpenedURLs, want)
+	}
+	app.Press("id:welcome-search")
+	app.Find("id:search-dialog")
+	app.Key("escape")
+	open(app, "DatePicker")
+	if app.Exists("id:welcome-art") {
+		t.Fatal("the welcome page's art stays behind another demo")
+	}
 }
 
-func TestStocksOnAPhone(t *testing.T) {
+// TestWelcomeOnAPhone lists the welcome page first, its art under the
+// header, and goes back from it to the index.
+func TestWelcomeOnAPhone(t *testing.T) {
 	app := startPhone(t)
-	openPhone(app, "Stocks")
-	app.Press("id:stock-ORBX")
-	app.Find("text:Orbex Freight")
+	openPhone(app, "Welcome")
+	if art, page := app.Find("id:welcome-art").Bounds(), app.Find("id:screen-Welcome").Bounds(); art != page {
+		t.Fatalf("the art fills %v, want the page with its header, %v", art, page)
+	}
+	app.Find("id:welcome-title")
 	app.Back()
-	app.Find("id:watchlist")
-}
-
-func TestChatStreamsAScript(t *testing.T) {
-	app := startPhone(t)
-	openPhone(app, "AI Chat")
-	app.Press("label:Think it through >> nth=0")
-	app.Advance(20 * time.Second)
-	app.Find("text:The ball costs")
-	app.Find("role:button Retry")
-	// Reasoning folds itself when it ends, apart from the turn's steps.
-	app.WaitForGone("text:/The quick answer is 0.10/", time.Second)
-	app.Press("role:button Thought for")
-	app.Find("text:/The quick answer is 0.10/")
-	app.Press("role:button Copy")
-	if !strings.Contains(app.Clipboard, "0.05") {
-		t.Fatalf("copied %q", app.Clipboard)
-	}
-	app.Type("id:composer", "Hello")
-	app.Press("role:button Send")
-	app.Advance(20 * time.Second)
-	app.Find("text:This assistant is simulated")
-}
-
-func TestChatRetriesAFailure(t *testing.T) {
-	app := startPhone(t)
-	openPhone(app, "AI Chat")
-	app.Press("label:Fail a reply")
-	app.Advance(10 * time.Second)
-	app.Find("text:error 529")
-	app.Press("role:button Retry")
-	app.Advance(20 * time.Second)
-	app.Find("text:fewer meetings next sprint")
-}
-
-func TestChatCallsATool(t *testing.T) {
-	app := startPhone(t)
-	openPhone(app, "AI Chat")
-	app.Press("label:Search the web >> nth=0")
-	app.Advance(20 * time.Second)
-	app.Find("text:Cold starts are roughly")
-	app.Press("role:button Worked for")
-	app.Press("role:button Ran 1 step")
-	app.Find("role:button Web search")
-}
-
-func TestChatWaitsForTheConnection(t *testing.T) {
-	app := startPhone(t)
-	openPhone(app, "AI Chat")
-	app.Press("label:Go offline")
-	app.Advance(time.Second)
-	app.Find("text:You're offline")
-	app.Advance(20 * time.Second)
-	app.Find("text:Tuesday, November 3")
-}
-
-func TestChatStopsAReply(t *testing.T) {
-	app := startPhone(t)
-	openPhone(app, "AI Chat")
-	app.Press("label:Tell me a short story")
-	app.Advance(2 * time.Second)
-	app.Press("role:button Stop")
-	app.Find("text:You stopped this reply")
-}
-
-// fakeCLI puts a CLI on PATH that runs script, reading the prompt first.
-func fakeCLI(t *testing.T, name, script string) {
-	t.Helper()
-	if runtime.GOOS == "windows" || runtime.GOOS == "js" {
-		t.Skip("the fake CLI needs a local filesystem and a Unix shell")
-	}
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\ncat >/dev/null\n"+script+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-}
-
-func TestChatRunsCodex(t *testing.T) {
-	fakeCLI(t, "codex", `echo '{"type":"item.completed","item":{"type":"agent_message","text":"Hello from Codex"}}'`)
-	app := startDesktop(t)
-	open(app, "AI Chat")
-	app.Find("text:Chat with your local Claude or Codex CLI")
-	app.Type("id:composer", "Hello")
-	app.Press("role:button Send")
-	app.WaitFor("text:Hello from Codex", 10*time.Second)
-	app.WaitFor("role:button Copy", 10*time.Second)
-}
-
-func TestChatRunsClaude(t *testing.T) {
-	fakeCLI(t, "claude", `echo '{"type":"stream_event","event":{"delta":{"type":"text_delta","text":"Hello from "}}}'
-echo '{"type":"stream_event","event":{"delta":{"type":"text_delta","text":"Claude"}}}'
-echo '{"type":"result","result":"Hello from Claude"}'`)
-	app := startDesktop(t)
-	open(app, "AI Chat")
-	app.Press("text:Codex")
-	app.Press("text:Claude")
-	app.Type("id:composer", "Hello")
-	app.Press("role:button Send")
-	app.WaitFor("text:Hello from Claude", 10*time.Second)
-}
-
-func TestChatRetriesAFailedCLI(t *testing.T) {
-	fakeCLI(t, "codex", `echo '{"type":"error","message":"not signed in"}'`)
-	app := startDesktop(t)
-	open(app, "AI Chat")
-	app.Type("id:composer", "Hello")
-	app.Press("role:button Send")
-	app.WaitFor("text:not signed in", 10*time.Second)
-	fakeCLI(t, "codex", `echo '{"type":"item.completed","item":{"type":"agent_message","text":"Back again"}}'`)
-	app.Press("role:button Retry")
-	app.WaitFor("text:Back again", 10*time.Second)
-}
-
-func TestChatStopsACLI(t *testing.T) {
-	fakeCLI(t, "codex", `exec sleep 60`)
-	app := startDesktop(t)
-	open(app, "AI Chat")
-	app.Type("id:composer", "Hello")
-	app.Press("role:button Send")
-	app.Press("role:button Stop")
-	app.Find("text:You stopped this reply")
+	app.Find("id:index")
 }
 
 func TestConversationShowsItsParts(t *testing.T) {
@@ -1562,9 +1449,8 @@ func TestAppearanceRestylesInPlace(t *testing.T) {
 	dark.Dark = true
 	for _, d := range allDemos() {
 		t.Run(d.name, func(t *testing.T) {
-			// The market's random prices color its charts, and a shell
-			// answers the terminal when it will.
-			drawings := d.name != "Stocks" && d.name != "Terminal"
+			// A shell answers the terminal when it will.
+			drawings := d.name != "Terminal"
 			shown := "id:demo-" + d.name
 			// The live price ticks each second and glides to each tick: both builds pause it, so they show the same prices at rest. What goroutines of their own do, which the clock does not wait for, is waited for in real time: the Editor's language server answering, the code lexing in the Editor, the DiffView and the TextView's document, and the Widgets demo's initial timeline update.
 			settle := func(app *nsgotest.App) {
@@ -1868,8 +1754,6 @@ func TestGalleryLanguages(t *testing.T) {
 // width on a double click.
 func TestSidebarResizes(t *testing.T) {
 	app := startDesktop(t)
-	// Stocks keeps drawing, which spaces presses past a double click.
-	open(app, "Input")
 	width := func() driver.Points { return app.Find("id:sidebar-slot").Frame.Size.Width }
 	// The band is 3 points across, its line on the sidebar's last point.
 	band := app.Find("id:sidebar-resize")
@@ -1901,16 +1785,16 @@ func TestSidebarKeys(t *testing.T) {
 		t.Fatal("tab does not reach the sidebar")
 	}
 	app.Key("down")
-	if got := app.Find("id:title").Text; got != "AI Chat" {
-		t.Fatalf("down from Stocks selected %q, want AI Chat", got)
+	if got := app.Find("id:title").Text; got != "Button" {
+		t.Fatalf("down from Welcome selected %q, want Button", got)
 	}
 	app.Key("end")
 	if got, want := app.Find("id:title").Text, "TextView"; got != want {
 		t.Fatalf("end selected %q, want %q", got, want)
 	}
 	app.Key("home")
-	if got := app.Find("id:title").Text; got != "Stocks" {
-		t.Fatalf("home selected %q, want Stocks", got)
+	if got := app.Find("id:title").Text; got != "Welcome" {
+		t.Fatalf("home selected %q, want Welcome", got)
 	}
 }
 
@@ -2084,15 +1968,15 @@ func TestSearchGoesToADemo(t *testing.T) {
 	if got := app.Find("id:search-dialog >> role:textbox").Text; got != "" {
 		t.Fatalf("the search kept %q", got)
 	}
-	first := app.Find("id:search-dialog >> role:option Stocks").Style.Background
+	first := app.Find("id:search-dialog >> role:option Welcome").Style.Background
 	app.Key("down")
 	app.Settle()
-	if app.Find("id:search-dialog >> role:option AI Chat").Style.Background != first {
+	if app.Find("id:search-dialog >> role:option Button").Style.Background != first {
 		t.Fatal("Down did not move the highlight")
 	}
 	app.Key("up")
 	app.Settle()
-	if app.Find("id:search-dialog >> role:option Stocks").Style.Background != first {
+	if app.Find("id:search-dialog >> role:option Welcome").Style.Background != first {
 		t.Fatal("Up did not move the highlight back")
 	}
 	app.Key("escape")

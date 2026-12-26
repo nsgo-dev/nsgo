@@ -57,7 +57,7 @@ func main() { nsgo.Run(Root) }
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/screens/desktop-en-dark.jpg">
-    <img src="../../docs/assets/screens/desktop-en-light.jpg" alt="macOS에서 실행한 갤러리의 Stocks 데모" width="75%">
+    <img src="../../docs/assets/screens/desktop-en-light.jpg" alt="데스크톱에서 실행한 갤러리의 환영 페이지" width="75%">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/screens/phone-en-dark.jpg">

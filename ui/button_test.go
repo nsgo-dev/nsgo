@@ -199,7 +199,7 @@ func TestButtonStyleSizesTheFaceOnce(t *testing.T) {
 	app, _ := start(t, phoneEnv, func(*core.Scope) core.Node {
 		return core.View{Style: core.Style{Width: core.Pt(320), AlignItems: core.AlignStart}, Children: []core.Node{
 			Button{Text: "Custom", TestID: "custom", Style: core.Style{
-				Width: core.Pct(50), Height: core.Pt(50), Margin: core.All(8), Padding: core.Symmetric(4, 6), CornerRadius: 25,
+				Width: core.Pct(50), Height: core.Pt(50), Margin: core.All(8), Padding: core.Symmetric(4, 6), CornerRadius: 25, BorderCurve: core.BorderCurveCircular,
 			}},
 			Button{Text: "Plain", TestID: "plain"},
 		}}
@@ -214,6 +214,9 @@ func TestButtonStyleSizesTheFaceOnce(t *testing.T) {
 	}
 	if got := face.Style.CornerRadius; got != 25 {
 		t.Fatalf("face corners = %v, want the Style's 25", got)
+	}
+	if face.Style.ContinuousCorners || !app.Find("plain").Children[0].Style.ContinuousCorners {
+		t.Fatal("the custom face's corners are not the Style's circular ones, or the plain one's not continuous")
 	}
 	if got := app.Find("plain").Children[0].Style.CornerRadius; got != RadiusControl {
 		t.Fatalf("plain face corners = %v, want %v", got, RadiusControl)

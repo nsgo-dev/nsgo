@@ -1,7 +1,6 @@
 package main
 
 import (
-	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -33,94 +32,32 @@ func dateSeparator(_ *core.Scope, lbl func() string) core.Node {
 	)
 }
 
-// fileKind is the extension of a file's name, "file" without one.
-func fileKind(name string) string {
-	if i := strings.LastIndexByte(name, '.'); i >= 0 && i < len(name)-1 {
-		return name[i+1:]
-	}
-	return "file"
-}
-
-// toolBody is what a tool call returned, or the code it runs.
-func toolBody(cx *core.Scope, t func() chatTool) core.Node {
-	tr := locales.For(cx)
-	done := func() bool { return t().state == toolDone }
-	switch t().kind {
-	case "search":
-		return core.Show{When: done, Then: func(*core.Scope) core.Node {
-			var rows []core.Node
-			for i, s := range t().sources {
-				rows = append(rows, core.HStack(
-					core.Style{Gap: 12, Height: core.Pt(48)},
-					core.View{
-						Style:     core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-						StyleFunc: func() core.Style { return core.Style{Background: s.tone.Tint(cx)} },
-						Children: []core.Node{
-							core.Text{Content: strings.ToUpper(s.site[:1]), Style: core.Style{FontSize: 12, FontWeight: core.FontWeightBold, Color: s.tone.Role()}},
-						},
-					},
-					core.VStack(
-						core.Style{FlexGrow: 1, Gap: 1},
-						core.Text{Content: s.title, MaxLines: 1, Style: core.Style{FontSize: 13, Color: core.ColorText}},
-						core.Text{Content: s.site, Style: core.Style{FontSize: 12, Color: ui.ColorFaint}},
-					),
-					core.Text{Content: itoa(i + 1), Style: core.Style{FontSize: 12, Color: ui.ColorFaint}},
-				))
-			}
-			return core.VStack(core.Style{}, rows...)
-		}}
-	case "weather":
-		return core.Show{When: done, Then: func(*core.Scope) core.Node {
-			w := t()
-			var bars []core.Node
-			for i, temp := range w.hours {
-				c := ui.ColorRaised
-				if i == 0 {
-					c = core.ColorWarning
-				}
-				bars = append(bars, core.VStack(
-					core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), AlignItems: core.AlignCenter, Gap: 4},
-					core.View{Style: core.Style{Width: core.Pct(100), Height: core.Pt(core.Points(6 + (temp-w.low)*3)), CornerRadius: 3, Background: c}},
-					core.Text{ContentFunc: core.Format("%dh", (17+i)%24), Style: core.Style{FontSize: 11, Color: ui.ColorFaint}},
-				))
-			}
-			return core.VStack(
-				core.Style{Gap: 12},
-				core.HStack(
-					core.Style{AlignItems: core.AlignEnd, Gap: 12},
-					core.Text{ContentFunc: core.Format("%d°", w.temp), Style: core.Style{FontSize: 40, FontWeight: core.FontWeightSemibold, LetterSpacing: -1, Color: core.ColorText}},
-					core.VStack(
-						core.Style{FlexGrow: 1, Padding: core.Edges{Bottom: 7}, Gap: 2},
-						core.Text{Content: w.condition, Style: core.Style{FontSize: 13, Color: core.ColorText}},
-						core.Text{ContentFunc: core.Format("H %d°  L %d°", w.high, w.low), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
-					),
-				),
-				core.HStack(core.Style{AlignItems: core.AlignEnd, Gap: 6, Height: core.Pt(44)}, bars...),
-			)
-		}}
-	}
-	codeColor := func() core.Color {
-		if cx.Dark() {
-			return ui.Mix(ui.ColorCode, core.ColorTextMuted, 0.4)
+// weatherBody is what the weather's tool call returned.
+func weatherBody(w weather) core.Node {
+	var bars []core.Node
+	for i, temp := range w.hours {
+		c := ui.ColorRaised
+		if i == 0 {
+			c = core.ColorWarning
 		}
-		return ui.ColorCode
+		bars = append(bars, core.VStack(
+			core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), AlignItems: core.AlignCenter, Gap: 4},
+			core.View{Style: core.Style{Width: core.Pct(100), Height: core.Pt(core.Points(6 + (temp-w.low)*3)), CornerRadius: 3, Background: c}},
+			core.Text{ContentFunc: core.Format("%dh", (17+i)%24), Style: core.Style{FontSize: 11, Color: ui.ColorFaint}},
+		))
 	}
-	codeText := core.Text{Content: t().code, Style: core.Style{FontFamily: ui.Mono, FontSize: 12, LineHeight: 18}, StyleFunc: func() core.Style { return core.Style{Color: codeColor()} }}
-	codeText.Selectable = core.SelectableOn
 	return core.VStack(
-		core.Style{Gap: 8},
-		core.VStack(core.Style{Padding: core.All(12), Background: ui.ColorInset}, codeText),
-		core.Show{When: done, Then: func(*core.Scope) core.Node {
-			c := t()
-			outText := core.Text{Content: c.output, Style: core.Style{FlexGrow: 1, FontFamily: ui.Mono, FontSize: 13, Color: core.ColorSuccess}}
-			outText.Selectable = core.SelectableOn
-			return core.HStack(
-				core.Style{Gap: 10, Padding: core.Symmetric(0, 12), Height: core.Pt(44), Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: ui.ColorLine}},
-				core.Text{Content: tr.ChatOutput(), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
-				outText,
-				core.Text{ContentFunc: core.Format("exit 0 · %d ms", c.ms), Style: core.Style{FontSize: 12, Color: ui.ColorFaint}},
-			)
-		}},
+		core.Style{Gap: 12},
+		core.HStack(
+			core.Style{AlignItems: core.AlignEnd, Gap: 12},
+			core.Text{ContentFunc: core.Format("%d°", w.temp), Style: core.Style{FontSize: 40, FontWeight: core.FontWeightSemibold, LetterSpacing: -1, Color: core.ColorText}},
+			core.VStack(
+				core.Style{FlexGrow: 1, Padding: core.Edges{Bottom: 7}, Gap: 2},
+				core.Text{Content: w.condition, Style: core.Style{FontSize: 13, Color: core.ColorText}},
+				core.Text{ContentFunc: core.Format("H %d°  L %d°", w.high, w.low), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
+			),
+		),
+		core.HStack(core.Style{AlignItems: core.AlignEnd, Gap: 6, Height: core.Pt(44)}, bars...),
 	)
 }
 

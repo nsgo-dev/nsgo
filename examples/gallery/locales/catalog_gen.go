@@ -111,21 +111,7 @@ var Parameters = map[string][]string{
 	"GestTouchLine":                {"at", "page", "count"},
 	"GestTaps":                     {"count"},
 	"GestPointerAt":                {"at"},
-	"StocksDaysAgo":                {"days"},
-	"StocksFlatIssues":             {"flat", "issues"},
-	"StocksDownCount":              {"count"},
-	"StocksSimulatedFooter":        {"tick", "engine", "quotes"},
-	"StocksTicksCumulative":        {"ticks"},
-	"StocksBidShare":               {"share"},
-	"StocksAskShare":               {"share"},
-	"StocksAvgVol":                 {"avg", "vol"},
-	"StocksDayRange":               {"low", "high"},
-	"StocksSimulatedStats":         {"engine", "quotes"},
-	"StocksShares":                 {"count"},
-	"StocksOfBuyingPower":          {"percent", "power"},
-	"StocksPlacedDetail":           {"quantity", "code", "price"},
 	"ChatFilesWritten":             {"count"},
-	"ChatInstallCli":               {"provider", "why", "command"},
 	"ChatThoughtFor":               {"seconds"},
 	"ChatWorked":                   {"minutes", "seconds"},
 	"ChatWorking":                  {"status", "minutes", "seconds"},
@@ -212,10 +198,6 @@ var Parameters = map[string][]string{
 	"ChartsAllocationLabel":        {"total", "classes"},
 	"ShaderStartPressed":           {"count"},
 	"ShaderScaleIntensity":         {"scale", "intensity"},
-	"PhotosViews":                  {"count"},
-	"PhotosPullToRefresh":          {"count"},
-	"PhotosLoadsMore":              {"count"},
-	"PhotosLoadingMore":            {"count"},
 	"DiffChange":                   {"n"},
 	"DiffLinesSelected":            {"first", "last"},
 	"DiffLineOfOld":                {"line"},
@@ -311,21 +293,7 @@ type Translation struct {
 	GestTouchLine                func(at string, page string, count int) string
 	GestTaps                     func(count int) string
 	GestPointerAt                func(at string) string
-	StocksDaysAgo                func(days int) string
-	StocksFlatIssues             func(flat int, issues int) string
-	StocksDownCount              func(count int) string
-	StocksSimulatedFooter        func(tick string, engine string, quotes string) string
-	StocksTicksCumulative        func(ticks int) string
-	StocksBidShare               func(share float64) string
-	StocksAskShare               func(share float64) string
-	StocksAvgVol                 func(avg string, vol string) string
-	StocksDayRange               func(low string, high string) string
-	StocksSimulatedStats         func(engine string, quotes string) string
-	StocksShares                 func(count int) string
-	StocksOfBuyingPower          func(percent string, power string) string
-	StocksPlacedDetail           func(quantity string, code string, price string) string
 	ChatFilesWritten             func(count int) string
-	ChatInstallCli               func(provider string, why string, command string) string
 	ChatThoughtFor               func(seconds int) string
 	ChatWorked                   func(minutes int, seconds int) string
 	ChatWorking                  func(status string, minutes int, seconds int) string
@@ -412,10 +380,6 @@ type Translation struct {
 	ChartsAllocationLabel        func(total string, classes string) string
 	ShaderStartPressed           func(count int) string
 	ShaderScaleIntensity         func(scale string, intensity string) string
-	PhotosViews                  func(count string) string
-	PhotosPullToRefresh          func(count int) string
-	PhotosLoadsMore              func(count int) string
-	PhotosLoadingMore            func(count int) string
 	DiffChange                   func(n int) string
 	DiffLinesSelected            func(first int, last int) string
 	DiffLineOfOld                func(line int) string
@@ -494,7 +458,6 @@ const (
 	textSettingsStatsDetail
 	textSettingsLanguageDetail
 	textAppGallery
-	textGroupApps
 	textGroupPrimitives
 	textGroupStyling
 	textGroupPlatform
@@ -504,14 +467,12 @@ const (
 	textGroupFeedback
 	textGroupPopups
 	textGroupNavigation
-	textDemoStocks
-	textDemoStocksDetail
-	textDemoAIChat
-	textDemoAIChatDetail
+	textDemoWelcome
+	textDemoWelcomeDetail
+	textWelcomeTagline
+	textWelcomeSummary
 	textDemoConversation
 	textDemoConversationDetail
-	textDemoPhotos
-	textDemoPhotosDetail
 	textDemoText
 	textDemoTextDetail
 	textDemoScroll
@@ -1784,99 +1745,12 @@ const (
 	textImagesLoaded
 	textImagesPx
 	textImagesNoLoadEventsYet
-	textStocksBreadth
-	textStocksComposite
-	textStocksAll
-	textStocksGainers
-	textStocksLosers
-	textStocksActive
-	textStocksNothingHereRightNow
-	textStocksMid
-	textStocksDepth
-	textStocksDepthChart
-	textStocksBids
-	textStocksAsks
-	textStocksImbalance
-	textStocksOrderBook
-	textStocksLevels
-	textStocksSpread
-	textStocksLvl
-	textStocksPrice
-	textStocksSize
-	textStocksTotal
-	textStocksBlock
-	textStocksTimeSales
-	textStocksBlocks
-	textStocksAtAsk
-	textStocksAtBid
-	textStocksBlocks2
-	textStocksTime
-	textStocksRecentTrades
-	textStocksTradeFlow
-	textStocksSoldBought
-	textStocksNet
-	textStocksLargeOrders
-	textStocksBuy
-	textStocksSell
-	textStocksSimulatedNothingIsSent
-	textStocksLimitPrice
-	textStocksUseLast
-	textStocksLowerThePrice
-	textStocksRaiseThePrice
-	textStocksQuantity
-	textStocksSh
-	textStocksEstimatedCost
-	textStocksEstimatedProceeds
-	textStocksReview
-	textStocksLimitDay
-	textStocksLimit
-	textStocksFeesEst
-	textStocksTotal2
-	textStocksEdit
-	textStocksPlace
-	textStocksOrder
-	textStocksOrderPlaced
-	textStocksToday
-	textStocksOpen
-	textStocksPrevClose
-	textStocksAvgPrice
-	textStocksAmplitude
-	textStocksVolume
-	textStocksTurnover
-	textStocks120dHigh
-	textStocks120dLow
-	textStocksLast
-	textStocksRanges
-	textStocksLowHighEachSecond
-	textStocksPriceRanges
-	textStocksResumeTheMarket
-	textStocksPauseTheMarket
-	textStocksOrderTicket
-	textStocksPrice2
-	textStocksAvg
-	textStocksVol
-	textStocksChart
-	textStocksTechnology
-	textStocksHealth
-	textStocksFinance
-	textStocksConsumer
-	textStocksIndustrials
-	textStocksEnergy
-	textStocksSmall
-	textStocksMedium
-	textStocksLarge
-	textStocksBlock2
-	textStocksIntraday
-	textStocksToday2
 	textChatWaitingForAConnection
-	textChatStopped
-	textChatSomethingWentWrong
 	textChatYouStoppedThisReply
 	textChatCopy
 	textChatRegenerate
 	textChatGoodReply
 	textChatBadReply
-	textChatASimulatedAssistantEveryReply
 	textChatFilesDescription
 	textChatShowMore
 	textChatShowLess
@@ -1884,45 +1758,24 @@ const (
 	textChatTierStandard
 	textChatTierFast
 	textChatVoiceInput
-	textChatChatWithYourLocalClaude
-	textChatHowCanIHelp
-	textChatLoadALongConversation
 	textChatChooseAPhoto
 	textChatMessage
 	textChatJumpToTheLatestMessage
-	textChatBackOnline
-	textChatSendingYourMessage
-	textChatYouReOffline
 	textChatYourMessageSendsWhenThe
 	textChatSend
-	textChatWeeksOfMessagesLoadedAt
-	textChatNewChat
-	textChatConversations
 	textChatRemoveFile
-	textChatRunCode
-	textChatSandboxed
 	textChatWebSearch
 	textChatWeather
-	textChatOutput
 	textChatRetry
 	textChatCopyCode
-	textChatClaudeCouldNotCompleteThis
-	textChatCodexCouldNotCompleteThis
-	textChatNoReply
 	textChatRunning
 	textChatPlaceholder
 	textChatStop
-	textChatFailed
-	textChatPhoto
-	textChatSearchModels
 	textChatSearchBranches
 	textChatNoResults
-	textChatReplay
 	textChatWorktree
 	textChatStreaming
 	textChatContextWindow
-	textChatProviderLocal
-	textChatProviderRemote
 	textChatEffort
 	textChatEffortOff
 	textChatEffortLow
@@ -1938,7 +1791,6 @@ const (
 	textChatQuotaCredits
 	textChatQuotaRefresh
 	textChatQuotaOpen
-	textChatQuotaRefreshing
 	textDockFiles
 	textDockTerminal
 	textDockEdit
@@ -2346,17 +2198,6 @@ const (
 	textShaderAPage
 	textShaderBack
 	textShaderPushedAndPoppedThrough
-	textPhotosPhoto
-	textPhotosRefreshes
-	textPhotosRefresh
-	textPhotosRefreshing
-	textPhotosPhotoStream
-	textPhotosARecycledListOfRemote
-	textPhotosRemote
-	textPhotosPhotos
-	textPhotosPages
-	textPhotosPerPage
-	textPhotosRefreshes2
 	textDiffWords
 	textDiffEachWord
 	textDiffCharacters
@@ -2875,7 +2716,6 @@ var keyOfText = [numTexts]string{
 	"settingsStatsDetail",
 	"settingsLanguageDetail",
 	"appGallery",
-	"groupApps",
 	"groupPrimitives",
 	"groupStyling",
 	"groupPlatform",
@@ -2885,14 +2725,12 @@ var keyOfText = [numTexts]string{
 	"groupFeedback",
 	"groupPopups",
 	"groupNavigation",
-	"demoStocks",
-	"demoStocksDetail",
-	"demoAIChat",
-	"demoAIChatDetail",
+	"demoWelcome",
+	"demoWelcomeDetail",
+	"welcomeTagline",
+	"welcomeSummary",
 	"demoConversation",
 	"demoConversationDetail",
-	"demoPhotos",
-	"demoPhotosDetail",
 	"demoText",
 	"demoTextDetail",
 	"demoScroll",
@@ -4165,99 +4003,12 @@ var keyOfText = [numTexts]string{
 	"imagesLoaded",
 	"imagesPx",
 	"imagesNoLoadEventsYet",
-	"stocksBreadth",
-	"stocksComposite",
-	"stocksAll",
-	"stocksGainers",
-	"stocksLosers",
-	"stocksActive",
-	"stocksNothingHereRightNow",
-	"stocksMid",
-	"stocksDepth",
-	"stocksDepthChart",
-	"stocksBids",
-	"stocksAsks",
-	"stocksImbalance",
-	"stocksOrderBook",
-	"stocksLevels",
-	"stocksSpread",
-	"stocksLvl",
-	"stocksPrice",
-	"stocksSize",
-	"stocksTotal",
-	"stocksBlock",
-	"stocksTimeSales",
-	"stocksBlocks",
-	"stocksAtAsk",
-	"stocksAtBid",
-	"stocksBlocks2",
-	"stocksTime",
-	"stocksRecentTrades",
-	"stocksTradeFlow",
-	"stocksSoldBought",
-	"stocksNet",
-	"stocksLargeOrders",
-	"stocksBuy",
-	"stocksSell",
-	"stocksSimulatedNothingIsSent",
-	"stocksLimitPrice",
-	"stocksUseLast",
-	"stocksLowerThePrice",
-	"stocksRaiseThePrice",
-	"stocksQuantity",
-	"stocksSh",
-	"stocksEstimatedCost",
-	"stocksEstimatedProceeds",
-	"stocksReview",
-	"stocksLimitDay",
-	"stocksLimit",
-	"stocksFeesEst",
-	"stocksTotal2",
-	"stocksEdit",
-	"stocksPlace",
-	"stocksOrder",
-	"stocksOrderPlaced",
-	"stocksToday",
-	"stocksOpen",
-	"stocksPrevClose",
-	"stocksAvgPrice",
-	"stocksAmplitude",
-	"stocksVolume",
-	"stocksTurnover",
-	"stocks120dHigh",
-	"stocks120dLow",
-	"stocksLast",
-	"stocksRanges",
-	"stocksLowHighEachSecond",
-	"stocksPriceRanges",
-	"stocksResumeTheMarket",
-	"stocksPauseTheMarket",
-	"stocksOrderTicket",
-	"stocksPrice2",
-	"stocksAvg",
-	"stocksVol",
-	"stocksChart",
-	"stocksTechnology",
-	"stocksHealth",
-	"stocksFinance",
-	"stocksConsumer",
-	"stocksIndustrials",
-	"stocksEnergy",
-	"stocksSmall",
-	"stocksMedium",
-	"stocksLarge",
-	"stocksBlock2",
-	"stocksIntraday",
-	"stocksToday2",
 	"chatWaitingForAConnection",
-	"chatStopped",
-	"chatSomethingWentWrong",
 	"chatYouStoppedThisReply",
 	"chatCopy",
 	"chatRegenerate",
 	"chatGoodReply",
 	"chatBadReply",
-	"chatASimulatedAssistantEveryReply",
 	"chatFilesDescription",
 	"chatShowMore",
 	"chatShowLess",
@@ -4265,45 +4016,24 @@ var keyOfText = [numTexts]string{
 	"chatTierStandard",
 	"chatTierFast",
 	"chatVoiceInput",
-	"chatChatWithYourLocalClaude",
-	"chatHowCanIHelp",
-	"chatLoadALongConversation",
 	"chatChooseAPhoto",
 	"chatMessage",
 	"chatJumpToTheLatestMessage",
-	"chatBackOnline",
-	"chatSendingYourMessage",
-	"chatYouReOffline",
 	"chatYourMessageSendsWhenThe",
 	"chatSend",
-	"chatWeeksOfMessagesLoadedAt",
-	"chatNewChat",
-	"chatConversations",
 	"chatRemoveFile",
-	"chatRunCode",
-	"chatSandboxed",
 	"chatWebSearch",
 	"chatWeather",
-	"chatOutput",
 	"chatRetry",
 	"chatCopyCode",
-	"chatClaudeCouldNotCompleteThis",
-	"chatCodexCouldNotCompleteThis",
-	"chatNoReply",
 	"chatRunning",
 	"chatPlaceholder",
 	"chatStop",
-	"chatFailed",
-	"chatPhoto",
-	"chatSearchModels",
 	"chatSearchBranches",
 	"chatNoResults",
-	"chatReplay",
 	"chatWorktree",
 	"chatStreaming",
 	"chatContextWindow",
-	"chatProviderLocal",
-	"chatProviderRemote",
 	"chatEffort",
 	"chatEffortOff",
 	"chatEffortLow",
@@ -4319,7 +4049,6 @@ var keyOfText = [numTexts]string{
 	"chatQuotaCredits",
 	"chatQuotaRefresh",
 	"chatQuotaOpen",
-	"chatQuotaRefreshing",
 	"dockFiles",
 	"dockTerminal",
 	"dockEdit",
@@ -4727,17 +4456,6 @@ var keyOfText = [numTexts]string{
 	"shaderAPage",
 	"shaderBack",
 	"shaderPushedAndPoppedThrough",
-	"photosPhoto",
-	"photosRefreshes",
-	"photosRefresh",
-	"photosRefreshing",
-	"photosPhotoStream",
-	"photosARecycledListOfRemote",
-	"photosRemote",
-	"photosPhotos",
-	"photosPages",
-	"photosPerPage",
-	"photosRefreshes2",
 	"diffWords",
 	"diffEachWord",
 	"diffCharacters",
@@ -5254,7 +4972,6 @@ Send usage statistics
 Send which demos are opened and for how long, with no personal data, to help improve NSGo.
 The language the gallery and NSGo's components speak, and the direction they read in.
 Gallery
-Apps
 Primitives
 Styling
 Platform
@@ -5264,14 +4981,12 @@ Display
 Feedback
 Popups
 Navigation
-Stocks
-A live watchlist and a stock: candles, depth, the tape, ticking down to every 8 ms
-AI Chat
-Streaming replies with reasoning, tools and attachments
+Welcome
+What NSGo is
+Native UI on every platform, written in Go
+Every component in one app, drawn with native views. Try them, set their props and see how they feel.
 Conversation
 A conversation with its composer and toolbar
-Photos
-A long recycled list: images, pull to refresh, paging
 Text
 Fonts, spans, inline views, decorations, truncation, languages
 Scroll
@@ -6544,99 +6259,12 @@ Load start, load, error, load end
 "Loaded, "
  px
 No load events yet
-Breadth
-Composite
-All
-Gainers
-Losers
-Active
-Nothing here right now
-"mid "
-Depth
-Depth chart
-Bids
-Asks
-Imbalance
-Order book
-Levels
-"spread "
-LVL
-PRICE
-SIZE
-TOTAL
-BLOCK
-Time & sales
-"blocks ≥ "
-At ask
-At bid
-Blocks
-TIME
-Recent trades
-Trade flow
-sold ← · → bought
-" net · "
- large orders
-Buy
-Sell
-simulated · nothing is sent
-Limit price
-"use last "
-Lower the price
-Raise the price
-Quantity
- sh
-Estimated cost
-Estimated proceeds
-"Review "
-LIMIT · DAY
-Limit
-Fees (est.)
-Total
-Edit
-"Place "
- order
- order placed
- today
-Open
-Prev close
-Avg price
-Amplitude
-Volume
-Turnover
-120d high
-120d low
-"last "
-Ranges
-low → high · each second
-Price ranges
-Resume the market
-Pause the market
-Order ticket
-Price
-Avg
-Vol
- chart
-Technology
-Health
-Finance
-Consumer
-Industrials
-Energy
-Small
-Medium
-Large
-Block
-Intraday
-Today
 Waiting for a connection
-Stopped
-Something went wrong.
 You stopped this reply
 Copy
 Regenerate
 Good reply
 Bad reply
-A simulated assistant: every reply is scripted and streamed locally.
 Ready to review
 Show more
 Show less
@@ -6644,45 +6272,24 @@ Choose a model
 Standard
 Fast
 Voice input
-Chat with your local Claude or Codex CLI. Sign in to the CLI in a terminal first.
-How can I help?
-Load a long conversation
 Choose a photo
 Message
 Jump to the latest message
-Back online
-Sending your message.
-You're offline
 Your message sends when the connection returns.
 Send
-Weeks of messages, loaded at once
-New chat
-CONVERSATIONS
 Remove file
-Run code
-, sandboxed
 Web search
 Weather
-Output
 Retry
 Copy code
-Claude could not complete this reply
-Codex could not complete this reply
-no reply
 Working
 Write a message.
 Stop
-Failed
-Photo
-Search models
 Search branches
 No results
-Replay
 Worktree
 Streaming a reply
 Context window
-Local
-Remote
 Reasoning effort
 Off
 Low
@@ -6698,7 +6305,6 @@ Weekly limit
 Credits
 Refresh limits
 Open usage page
-Refreshing…
 Files
 Terminal
 "Edit "
@@ -7106,17 +6712,6 @@ Open a page
 A page
 Back
 Pushed and popped through its transition shader
-Photo
-" refreshes. "
-Refresh
-Refreshing…
-Photo stream
-A recycled list of remote images
-Remote
- photos
-Pages
-Per page
-Refreshes
 Words
 Each word
 Characters
@@ -7633,7 +7228,6 @@ nsgo.yaml 中的版本、构建号和开发状态。
 发送打开了哪些示例及使用时长，不含个人信息，帮助改进 NSGo。
 示例库和 NSGo 组件使用的语言，以及阅读方向。
 示例库
-应用
 基础元素
 外观
 平台
@@ -7643,14 +7237,12 @@ nsgo.yaml 中的版本、构建号和开发状态。
 反馈
 浮层
 导航
-股票
-实时自选股和个股：K 线、深度、成交明细，最快每 8 毫秒更新一次
-AI 聊天
-流式回复，带推理、工具和附件
+欢迎
+认识 NSGo
+用 Go 编写各平台的原生界面
+"所有组件都在这一个应用里，由原生视图绘制。\n打开看看，改改属性，试试手感。"
 对话
 对话内容、消息输入框和底部工具栏
-照片
-复用单元格的长列表：图片、下拉刷新、分页
 文本
 字体、文本片段、内联视图、装饰线、截断、多语言
 滚动
@@ -8923,99 +8515,12 @@ BlurRadius，在解码时应用
 已加载，
  px
 还没有加载事件
-市场宽度
-综合指数
-全部
-涨幅榜
-跌幅榜
-活跃
-目前没有内容
-"中间价 "
-深度
-深度图
-买盘
-卖盘
-不平衡
-订单簿
-档位
-"价差 "
-档
-价格
-数量
-累计
-大单
-逐笔成交
-"大单 ≥ "
-按卖价
-按买价
-大单
-时间
-最近成交
-资金流向
-卖出 ← · → 买入
-" 净额 · "
- 笔大单
-买入
-卖出
-模拟 · 不会发送任何订单
-限价
-"使用最新价 "
-降低价格
-提高价格
-数量
- 股
-预计花费
-预计所得
-检查
-限价 · 当日有效
-限价
-费用（估计）
-总计
-修改
-下
-单
-单已提交
- 今日
-开盘
-昨收
-均价
-振幅
-成交量
-成交额
-120 日最高
-120 日最低
-"最新 "
-区间
-低 → 高 · 每秒
-价格区间
-恢复行情
-暂停行情
-下单
-价格
-均价
-量
- 图表
-科技
-医疗
-金融
-消费
-工业
-能源
-小单
-中单
-大单
-特大单
-分时
-今天
 等待连接
-已停止
-出了点问题。
 你停止了这条回复
 拷贝
 重新生成
 回复不错
 回复不好
-模拟的助手：每条回复都是预先写好、在本地流式输出的。
 可以查看了
 显示更多
 收起
@@ -9023,45 +8528,24 @@ BlurRadius，在解码时应用
 标准
 快速
 语音输入
-与本机的 Claude 或 Codex CLI 聊天。请先在终端中登录 CLI。
-有什么可以帮你？
-加载一段很长的对话
 选择照片
 消息
 跳到最新消息
-已恢复联网
-正在发送你的消息。
-你已离线
 连接恢复后会发送你的消息。
 发送
-几周的消息，一次性加载
-新聊天
-对话
 移除文件
-运行代码
-，在沙盒中
 网页搜索
 天气
-输出
 重试
 拷贝代码
-Claude 无法完成这条回复
-Codex 无法完成这条回复
-没有回复
 执行中
 输入消息。
 停止
-失败
-照片
-搜索模型
 搜索分支
 无结果
-重放
 工作树
 正在流式输出回复
 上下文窗口
-本地
-远程
 思考强度
 关闭
 低
@@ -9077,7 +8561,6 @@ Codex 无法完成这条回复
 余额
 刷新限额
 打开用量页面
-正在刷新…
 文件
 终端
 "编辑 "
@@ -9485,17 +8968,6 @@ Go 语法，经过检查并写成 MSL、GLSL 或 HLSL
 一个页面
 返回
 经转场着色器推入与弹出
-照片
- 次刷新。
-刷新
-正在刷新…
-照片流
-复用单元格的远程图片列表
-远程
- 张照片
-页数
-每页
-刷新次数
 按词
 每个词
 按字符
@@ -10097,21 +9569,7 @@ func init() {
 		i18n.MessageSpec{Key: "gestTouchLine", Params: []i18n.Param{{Name: "at", Kind: i18n.ParamString}, {Name: "page", Kind: i18n.ParamString}, {Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "gestTaps", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "gestPointerAt", Params: []i18n.Param{{Name: "at", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "stocksDaysAgo", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "stocksFlatIssues", Params: []i18n.Param{{Name: "flat", Kind: i18n.ParamInt}, {Name: "issues", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "stocksDownCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "stocksSimulatedFooter", Params: []i18n.Param{{Name: "tick", Kind: i18n.ParamString}, {Name: "engine", Kind: i18n.ParamString}, {Name: "quotes", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "stocksTicksCumulative", Params: []i18n.Param{{Name: "ticks", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "stocksBidShare", Params: []i18n.Param{{Name: "share", Kind: i18n.ParamFloat}}},
-		i18n.MessageSpec{Key: "stocksAskShare", Params: []i18n.Param{{Name: "share", Kind: i18n.ParamFloat}}},
-		i18n.MessageSpec{Key: "stocksAvgVol", Params: []i18n.Param{{Name: "avg", Kind: i18n.ParamString}, {Name: "vol", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "stocksDayRange", Params: []i18n.Param{{Name: "low", Kind: i18n.ParamString}, {Name: "high", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "stocksSimulatedStats", Params: []i18n.Param{{Name: "engine", Kind: i18n.ParamString}, {Name: "quotes", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "stocksShares", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "stocksOfBuyingPower", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}, {Name: "power", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "stocksPlacedDetail", Params: []i18n.Param{{Name: "quantity", Kind: i18n.ParamString}, {Name: "code", Kind: i18n.ParamString}, {Name: "price", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "chatFilesWritten", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "chatInstallCli", Params: []i18n.Param{{Name: "provider", Kind: i18n.ParamString}, {Name: "why", Kind: i18n.ParamString}, {Name: "command", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "chatThoughtFor", Params: []i18n.Param{{Name: "seconds", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "chatWorked", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamInt}, {Name: "seconds", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "chatWorking", Params: []i18n.Param{{Name: "status", Kind: i18n.ParamString}, {Name: "minutes", Kind: i18n.ParamInt}, {Name: "seconds", Kind: i18n.ParamInt}}},
@@ -10198,10 +9656,6 @@ func init() {
 		i18n.MessageSpec{Key: "chartsAllocationLabel", Params: []i18n.Param{{Name: "total", Kind: i18n.ParamString}, {Name: "classes", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shaderStartPressed", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shaderScaleIntensity", Params: []i18n.Param{{Name: "scale", Kind: i18n.ParamString}, {Name: "intensity", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "photosViews", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "photosPullToRefresh", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "photosLoadsMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "photosLoadingMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "diffChange", Params: []i18n.Param{{Name: "n", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "diffLinesSelected", Params: []i18n.Param{{Name: "first", Kind: i18n.ParamInt}, {Name: "last", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "diffLineOfOld", Params: []i18n.Param{{Name: "line", Kind: i18n.ParamInt}}},
@@ -10424,50 +9878,8 @@ func Supply(lang string, t Translation) {
 	if t.GestPointerAt != nil {
 		s.GestPointerAt = t.GestPointerAt
 	}
-	if t.StocksDaysAgo != nil {
-		s.StocksDaysAgo = t.StocksDaysAgo
-	}
-	if t.StocksFlatIssues != nil {
-		s.StocksFlatIssues = t.StocksFlatIssues
-	}
-	if t.StocksDownCount != nil {
-		s.StocksDownCount = t.StocksDownCount
-	}
-	if t.StocksSimulatedFooter != nil {
-		s.StocksSimulatedFooter = t.StocksSimulatedFooter
-	}
-	if t.StocksTicksCumulative != nil {
-		s.StocksTicksCumulative = t.StocksTicksCumulative
-	}
-	if t.StocksBidShare != nil {
-		s.StocksBidShare = t.StocksBidShare
-	}
-	if t.StocksAskShare != nil {
-		s.StocksAskShare = t.StocksAskShare
-	}
-	if t.StocksAvgVol != nil {
-		s.StocksAvgVol = t.StocksAvgVol
-	}
-	if t.StocksDayRange != nil {
-		s.StocksDayRange = t.StocksDayRange
-	}
-	if t.StocksSimulatedStats != nil {
-		s.StocksSimulatedStats = t.StocksSimulatedStats
-	}
-	if t.StocksShares != nil {
-		s.StocksShares = t.StocksShares
-	}
-	if t.StocksOfBuyingPower != nil {
-		s.StocksOfBuyingPower = t.StocksOfBuyingPower
-	}
-	if t.StocksPlacedDetail != nil {
-		s.StocksPlacedDetail = t.StocksPlacedDetail
-	}
 	if t.ChatFilesWritten != nil {
 		s.ChatFilesWritten = t.ChatFilesWritten
-	}
-	if t.ChatInstallCli != nil {
-		s.ChatInstallCli = t.ChatInstallCli
 	}
 	if t.ChatThoughtFor != nil {
 		s.ChatThoughtFor = t.ChatThoughtFor
@@ -10726,18 +10138,6 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ShaderScaleIntensity != nil {
 		s.ShaderScaleIntensity = t.ShaderScaleIntensity
-	}
-	if t.PhotosViews != nil {
-		s.PhotosViews = t.PhotosViews
-	}
-	if t.PhotosPullToRefresh != nil {
-		s.PhotosPullToRefresh = t.PhotosPullToRefresh
-	}
-	if t.PhotosLoadsMore != nil {
-		s.PhotosLoadsMore = t.PhotosLoadsMore
-	}
-	if t.PhotosLoadingMore != nil {
-		s.PhotosLoadingMore = t.PhotosLoadingMore
 	}
 	if t.DiffChange != nil {
 		s.DiffChange = t.DiffChange
@@ -11166,13 +10566,6 @@ func AppGallery(cx *core.Scope) string { return textFor(cx, textAppGallery) }
 // AppGallery is the package's AppGallery in the language of msgs.
 func (msgs Messages) AppGallery() string { return msgs.text(textAppGallery) }
 
-// GroupApps says "Apps"
-// in the language the app shows under cx.
-func GroupApps(cx *core.Scope) string { return textFor(cx, textGroupApps) }
-
-// GroupApps is the package's GroupApps in the language of msgs.
-func (msgs Messages) GroupApps() string { return msgs.text(textGroupApps) }
-
 // GroupPrimitives says "Primitives"
 // in the language the app shows under cx.
 func GroupPrimitives(cx *core.Scope) string { return textFor(cx, textGroupPrimitives) }
@@ -11236,33 +10629,33 @@ func GroupNavigation(cx *core.Scope) string { return textFor(cx, textGroupNaviga
 // GroupNavigation is the package's GroupNavigation in the language of msgs.
 func (msgs Messages) GroupNavigation() string { return msgs.text(textGroupNavigation) }
 
-// DemoStocks says "Stocks"
+// DemoWelcome says "Welcome"
 // in the language the app shows under cx.
-func DemoStocks(cx *core.Scope) string { return textFor(cx, textDemoStocks) }
+func DemoWelcome(cx *core.Scope) string { return textFor(cx, textDemoWelcome) }
 
-// DemoStocks is the package's DemoStocks in the language of msgs.
-func (msgs Messages) DemoStocks() string { return msgs.text(textDemoStocks) }
+// DemoWelcome is the package's DemoWelcome in the language of msgs.
+func (msgs Messages) DemoWelcome() string { return msgs.text(textDemoWelcome) }
 
-// DemoStocksDetail says "A live watchlist and a stock: candles, depth, the tape, ticking down to every 8 ms"
+// DemoWelcomeDetail says "What NSGo is"
 // in the language the app shows under cx.
-func DemoStocksDetail(cx *core.Scope) string { return textFor(cx, textDemoStocksDetail) }
+func DemoWelcomeDetail(cx *core.Scope) string { return textFor(cx, textDemoWelcomeDetail) }
 
-// DemoStocksDetail is the package's DemoStocksDetail in the language of msgs.
-func (msgs Messages) DemoStocksDetail() string { return msgs.text(textDemoStocksDetail) }
+// DemoWelcomeDetail is the package's DemoWelcomeDetail in the language of msgs.
+func (msgs Messages) DemoWelcomeDetail() string { return msgs.text(textDemoWelcomeDetail) }
 
-// DemoAIChat says "AI Chat"
+// WelcomeTagline says "Native UI on every platform, written\u00a0in\u00a0Go"
 // in the language the app shows under cx.
-func DemoAIChat(cx *core.Scope) string { return textFor(cx, textDemoAIChat) }
+func WelcomeTagline(cx *core.Scope) string { return textFor(cx, textWelcomeTagline) }
 
-// DemoAIChat is the package's DemoAIChat in the language of msgs.
-func (msgs Messages) DemoAIChat() string { return msgs.text(textDemoAIChat) }
+// WelcomeTagline is the package's WelcomeTagline in the language of msgs.
+func (msgs Messages) WelcomeTagline() string { return msgs.text(textWelcomeTagline) }
 
-// DemoAIChatDetail says "Streaming replies with reasoning, tools and attachments"
+// WelcomeSummary says "Every component in one app, drawn with native views. Try them, set their props and see how they feel."
 // in the language the app shows under cx.
-func DemoAIChatDetail(cx *core.Scope) string { return textFor(cx, textDemoAIChatDetail) }
+func WelcomeSummary(cx *core.Scope) string { return textFor(cx, textWelcomeSummary) }
 
-// DemoAIChatDetail is the package's DemoAIChatDetail in the language of msgs.
-func (msgs Messages) DemoAIChatDetail() string { return msgs.text(textDemoAIChatDetail) }
+// WelcomeSummary is the package's WelcomeSummary in the language of msgs.
+func (msgs Messages) WelcomeSummary() string { return msgs.text(textWelcomeSummary) }
 
 // DemoConversation says "Conversation"
 // in the language the app shows under cx.
@@ -11277,20 +10670,6 @@ func DemoConversationDetail(cx *core.Scope) string { return textFor(cx, textDemo
 
 // DemoConversationDetail is the package's DemoConversationDetail in the language of msgs.
 func (msgs Messages) DemoConversationDetail() string { return msgs.text(textDemoConversationDetail) }
-
-// DemoPhotos says "Photos"
-// in the language the app shows under cx.
-func DemoPhotos(cx *core.Scope) string { return textFor(cx, textDemoPhotos) }
-
-// DemoPhotos is the package's DemoPhotos in the language of msgs.
-func (msgs Messages) DemoPhotos() string { return msgs.text(textDemoPhotos) }
-
-// DemoPhotosDetail says "A long recycled list: images, pull to refresh, paging"
-// in the language the app shows under cx.
-func DemoPhotosDetail(cx *core.Scope) string { return textFor(cx, textDemoPhotosDetail) }
-
-// DemoPhotosDetail is the package's DemoPhotosDetail in the language of msgs.
-func (msgs Messages) DemoPhotosDetail() string { return msgs.text(textDemoPhotosDetail) }
 
 // DemoText says "Text"
 // in the language the app shows under cx.
@@ -23379,1186 +22758,6 @@ func ImagesNoLoadEventsYet(cx *core.Scope) string { return textFor(cx, textImage
 // ImagesNoLoadEventsYet is the package's ImagesNoLoadEventsYet in the language of msgs.
 func (msgs Messages) ImagesNoLoadEventsYet() string { return msgs.text(textImagesNoLoadEventsYet) }
 
-// StocksBreadth says "Breadth"
-// in the language the app shows under cx.
-func StocksBreadth(cx *core.Scope) string { return textFor(cx, textStocksBreadth) }
-
-// StocksBreadth is the package's StocksBreadth in the language of msgs.
-func (msgs Messages) StocksBreadth() string { return msgs.text(textStocksBreadth) }
-
-// StocksComposite says "Composite"
-// in the language the app shows under cx.
-func StocksComposite(cx *core.Scope) string { return textFor(cx, textStocksComposite) }
-
-// StocksComposite is the package's StocksComposite in the language of msgs.
-func (msgs Messages) StocksComposite() string { return msgs.text(textStocksComposite) }
-
-// StocksAll says "All"
-// in the language the app shows under cx.
-func StocksAll(cx *core.Scope) string { return textFor(cx, textStocksAll) }
-
-// StocksAll is the package's StocksAll in the language of msgs.
-func (msgs Messages) StocksAll() string { return msgs.text(textStocksAll) }
-
-// StocksGainers says "Gainers"
-// in the language the app shows under cx.
-func StocksGainers(cx *core.Scope) string { return textFor(cx, textStocksGainers) }
-
-// StocksGainers is the package's StocksGainers in the language of msgs.
-func (msgs Messages) StocksGainers() string { return msgs.text(textStocksGainers) }
-
-// StocksLosers says "Losers"
-// in the language the app shows under cx.
-func StocksLosers(cx *core.Scope) string { return textFor(cx, textStocksLosers) }
-
-// StocksLosers is the package's StocksLosers in the language of msgs.
-func (msgs Messages) StocksLosers() string { return msgs.text(textStocksLosers) }
-
-// StocksActive says "Active"
-// in the language the app shows under cx.
-func StocksActive(cx *core.Scope) string { return textFor(cx, textStocksActive) }
-
-// StocksActive is the package's StocksActive in the language of msgs.
-func (msgs Messages) StocksActive() string { return msgs.text(textStocksActive) }
-
-// StocksNothingHereRightNow says "Nothing here right now"
-// in the language the app shows under cx.
-func StocksNothingHereRightNow(cx *core.Scope) string {
-	return textFor(cx, textStocksNothingHereRightNow)
-}
-
-// StocksNothingHereRightNow is the package's StocksNothingHereRightNow in the language of msgs.
-func (msgs Messages) StocksNothingHereRightNow() string {
-	return msgs.text(textStocksNothingHereRightNow)
-}
-
-// StocksMid says "mid "
-// in the language the app shows under cx.
-func StocksMid(cx *core.Scope) string { return textFor(cx, textStocksMid) }
-
-// StocksMid is the package's StocksMid in the language of msgs.
-func (msgs Messages) StocksMid() string { return msgs.text(textStocksMid) }
-
-// StocksDepth says "Depth"
-// in the language the app shows under cx.
-func StocksDepth(cx *core.Scope) string { return textFor(cx, textStocksDepth) }
-
-// StocksDepth is the package's StocksDepth in the language of msgs.
-func (msgs Messages) StocksDepth() string { return msgs.text(textStocksDepth) }
-
-// StocksDepthChart says "Depth chart"
-// in the language the app shows under cx.
-func StocksDepthChart(cx *core.Scope) string { return textFor(cx, textStocksDepthChart) }
-
-// StocksDepthChart is the package's StocksDepthChart in the language of msgs.
-func (msgs Messages) StocksDepthChart() string { return msgs.text(textStocksDepthChart) }
-
-// StocksBids says "Bids"
-// in the language the app shows under cx.
-func StocksBids(cx *core.Scope) string { return textFor(cx, textStocksBids) }
-
-// StocksBids is the package's StocksBids in the language of msgs.
-func (msgs Messages) StocksBids() string { return msgs.text(textStocksBids) }
-
-// StocksAsks says "Asks"
-// in the language the app shows under cx.
-func StocksAsks(cx *core.Scope) string { return textFor(cx, textStocksAsks) }
-
-// StocksAsks is the package's StocksAsks in the language of msgs.
-func (msgs Messages) StocksAsks() string { return msgs.text(textStocksAsks) }
-
-// StocksImbalance says "Imbalance"
-// in the language the app shows under cx.
-func StocksImbalance(cx *core.Scope) string { return textFor(cx, textStocksImbalance) }
-
-// StocksImbalance is the package's StocksImbalance in the language of msgs.
-func (msgs Messages) StocksImbalance() string { return msgs.text(textStocksImbalance) }
-
-// StocksOrderBook says "Order book"
-// in the language the app shows under cx.
-func StocksOrderBook(cx *core.Scope) string { return textFor(cx, textStocksOrderBook) }
-
-// StocksOrderBook is the package's StocksOrderBook in the language of msgs.
-func (msgs Messages) StocksOrderBook() string { return msgs.text(textStocksOrderBook) }
-
-// StocksLevels says "Levels"
-// in the language the app shows under cx.
-func StocksLevels(cx *core.Scope) string { return textFor(cx, textStocksLevels) }
-
-// StocksLevels is the package's StocksLevels in the language of msgs.
-func (msgs Messages) StocksLevels() string { return msgs.text(textStocksLevels) }
-
-// StocksSpread says "spread "
-// in the language the app shows under cx.
-func StocksSpread(cx *core.Scope) string { return textFor(cx, textStocksSpread) }
-
-// StocksSpread is the package's StocksSpread in the language of msgs.
-func (msgs Messages) StocksSpread() string { return msgs.text(textStocksSpread) }
-
-// StocksLvl says "LVL"
-// in the language the app shows under cx.
-func StocksLvl(cx *core.Scope) string { return textFor(cx, textStocksLvl) }
-
-// StocksLvl is the package's StocksLvl in the language of msgs.
-func (msgs Messages) StocksLvl() string { return msgs.text(textStocksLvl) }
-
-// StocksPrice says "PRICE"
-// in the language the app shows under cx.
-func StocksPrice(cx *core.Scope) string { return textFor(cx, textStocksPrice) }
-
-// StocksPrice is the package's StocksPrice in the language of msgs.
-func (msgs Messages) StocksPrice() string { return msgs.text(textStocksPrice) }
-
-// StocksSize says "SIZE"
-// in the language the app shows under cx.
-func StocksSize(cx *core.Scope) string { return textFor(cx, textStocksSize) }
-
-// StocksSize is the package's StocksSize in the language of msgs.
-func (msgs Messages) StocksSize() string { return msgs.text(textStocksSize) }
-
-// StocksTotal says "TOTAL"
-// in the language the app shows under cx.
-func StocksTotal(cx *core.Scope) string { return textFor(cx, textStocksTotal) }
-
-// StocksTotal is the package's StocksTotal in the language of msgs.
-func (msgs Messages) StocksTotal() string { return msgs.text(textStocksTotal) }
-
-// StocksBlock says "BLOCK"
-// in the language the app shows under cx.
-func StocksBlock(cx *core.Scope) string { return textFor(cx, textStocksBlock) }
-
-// StocksBlock is the package's StocksBlock in the language of msgs.
-func (msgs Messages) StocksBlock() string { return msgs.text(textStocksBlock) }
-
-// StocksTimeSales says "Time & sales"
-// in the language the app shows under cx.
-func StocksTimeSales(cx *core.Scope) string { return textFor(cx, textStocksTimeSales) }
-
-// StocksTimeSales is the package's StocksTimeSales in the language of msgs.
-func (msgs Messages) StocksTimeSales() string { return msgs.text(textStocksTimeSales) }
-
-// StocksBlocks says "blocks ≥ "
-// in the language the app shows under cx.
-func StocksBlocks(cx *core.Scope) string { return textFor(cx, textStocksBlocks) }
-
-// StocksBlocks is the package's StocksBlocks in the language of msgs.
-func (msgs Messages) StocksBlocks() string { return msgs.text(textStocksBlocks) }
-
-// StocksAtAsk says "At ask"
-// in the language the app shows under cx.
-func StocksAtAsk(cx *core.Scope) string { return textFor(cx, textStocksAtAsk) }
-
-// StocksAtAsk is the package's StocksAtAsk in the language of msgs.
-func (msgs Messages) StocksAtAsk() string { return msgs.text(textStocksAtAsk) }
-
-// StocksAtBid says "At bid"
-// in the language the app shows under cx.
-func StocksAtBid(cx *core.Scope) string { return textFor(cx, textStocksAtBid) }
-
-// StocksAtBid is the package's StocksAtBid in the language of msgs.
-func (msgs Messages) StocksAtBid() string { return msgs.text(textStocksAtBid) }
-
-// StocksBlocks2 says "Blocks"
-// in the language the app shows under cx.
-func StocksBlocks2(cx *core.Scope) string { return textFor(cx, textStocksBlocks2) }
-
-// StocksBlocks2 is the package's StocksBlocks2 in the language of msgs.
-func (msgs Messages) StocksBlocks2() string { return msgs.text(textStocksBlocks2) }
-
-// StocksTime says "TIME"
-// in the language the app shows under cx.
-func StocksTime(cx *core.Scope) string { return textFor(cx, textStocksTime) }
-
-// StocksTime is the package's StocksTime in the language of msgs.
-func (msgs Messages) StocksTime() string { return msgs.text(textStocksTime) }
-
-// StocksRecentTrades says "Recent trades"
-// in the language the app shows under cx.
-func StocksRecentTrades(cx *core.Scope) string { return textFor(cx, textStocksRecentTrades) }
-
-// StocksRecentTrades is the package's StocksRecentTrades in the language of msgs.
-func (msgs Messages) StocksRecentTrades() string { return msgs.text(textStocksRecentTrades) }
-
-// StocksTradeFlow says "Trade flow"
-// in the language the app shows under cx.
-func StocksTradeFlow(cx *core.Scope) string { return textFor(cx, textStocksTradeFlow) }
-
-// StocksTradeFlow is the package's StocksTradeFlow in the language of msgs.
-func (msgs Messages) StocksTradeFlow() string { return msgs.text(textStocksTradeFlow) }
-
-// StocksSoldBought says "sold ← · → bought"
-// in the language the app shows under cx.
-func StocksSoldBought(cx *core.Scope) string { return textFor(cx, textStocksSoldBought) }
-
-// StocksSoldBought is the package's StocksSoldBought in the language of msgs.
-func (msgs Messages) StocksSoldBought() string { return msgs.text(textStocksSoldBought) }
-
-// StocksNet says " net · "
-// in the language the app shows under cx.
-func StocksNet(cx *core.Scope) string { return textFor(cx, textStocksNet) }
-
-// StocksNet is the package's StocksNet in the language of msgs.
-func (msgs Messages) StocksNet() string { return msgs.text(textStocksNet) }
-
-// StocksLargeOrders says " large orders"
-// in the language the app shows under cx.
-func StocksLargeOrders(cx *core.Scope) string { return textFor(cx, textStocksLargeOrders) }
-
-// StocksLargeOrders is the package's StocksLargeOrders in the language of msgs.
-func (msgs Messages) StocksLargeOrders() string { return msgs.text(textStocksLargeOrders) }
-
-// StocksBuy says "Buy"
-// in the language the app shows under cx.
-func StocksBuy(cx *core.Scope) string { return textFor(cx, textStocksBuy) }
-
-// StocksBuy is the package's StocksBuy in the language of msgs.
-func (msgs Messages) StocksBuy() string { return msgs.text(textStocksBuy) }
-
-// StocksSell says "Sell"
-// in the language the app shows under cx.
-func StocksSell(cx *core.Scope) string { return textFor(cx, textStocksSell) }
-
-// StocksSell is the package's StocksSell in the language of msgs.
-func (msgs Messages) StocksSell() string { return msgs.text(textStocksSell) }
-
-// StocksSimulatedNothingIsSent says "simulated · nothing is sent"
-// in the language the app shows under cx.
-func StocksSimulatedNothingIsSent(cx *core.Scope) string {
-	return textFor(cx, textStocksSimulatedNothingIsSent)
-}
-
-// StocksSimulatedNothingIsSent is the package's StocksSimulatedNothingIsSent in the language of msgs.
-func (msgs Messages) StocksSimulatedNothingIsSent() string {
-	return msgs.text(textStocksSimulatedNothingIsSent)
-}
-
-// StocksLimitPrice says "Limit price"
-// in the language the app shows under cx.
-func StocksLimitPrice(cx *core.Scope) string { return textFor(cx, textStocksLimitPrice) }
-
-// StocksLimitPrice is the package's StocksLimitPrice in the language of msgs.
-func (msgs Messages) StocksLimitPrice() string { return msgs.text(textStocksLimitPrice) }
-
-// StocksUseLast says "use last "
-// in the language the app shows under cx.
-func StocksUseLast(cx *core.Scope) string { return textFor(cx, textStocksUseLast) }
-
-// StocksUseLast is the package's StocksUseLast in the language of msgs.
-func (msgs Messages) StocksUseLast() string { return msgs.text(textStocksUseLast) }
-
-// StocksLowerThePrice says "Lower the price"
-// in the language the app shows under cx.
-func StocksLowerThePrice(cx *core.Scope) string { return textFor(cx, textStocksLowerThePrice) }
-
-// StocksLowerThePrice is the package's StocksLowerThePrice in the language of msgs.
-func (msgs Messages) StocksLowerThePrice() string { return msgs.text(textStocksLowerThePrice) }
-
-// StocksRaiseThePrice says "Raise the price"
-// in the language the app shows under cx.
-func StocksRaiseThePrice(cx *core.Scope) string { return textFor(cx, textStocksRaiseThePrice) }
-
-// StocksRaiseThePrice is the package's StocksRaiseThePrice in the language of msgs.
-func (msgs Messages) StocksRaiseThePrice() string { return msgs.text(textStocksRaiseThePrice) }
-
-// StocksQuantity says "Quantity"
-// in the language the app shows under cx.
-func StocksQuantity(cx *core.Scope) string { return textFor(cx, textStocksQuantity) }
-
-// StocksQuantity is the package's StocksQuantity in the language of msgs.
-func (msgs Messages) StocksQuantity() string { return msgs.text(textStocksQuantity) }
-
-// StocksSh says " sh"
-// in the language the app shows under cx.
-func StocksSh(cx *core.Scope) string { return textFor(cx, textStocksSh) }
-
-// StocksSh is the package's StocksSh in the language of msgs.
-func (msgs Messages) StocksSh() string { return msgs.text(textStocksSh) }
-
-// StocksEstimatedCost says "Estimated cost"
-// in the language the app shows under cx.
-func StocksEstimatedCost(cx *core.Scope) string { return textFor(cx, textStocksEstimatedCost) }
-
-// StocksEstimatedCost is the package's StocksEstimatedCost in the language of msgs.
-func (msgs Messages) StocksEstimatedCost() string { return msgs.text(textStocksEstimatedCost) }
-
-// StocksEstimatedProceeds says "Estimated proceeds"
-// in the language the app shows under cx.
-func StocksEstimatedProceeds(cx *core.Scope) string { return textFor(cx, textStocksEstimatedProceeds) }
-
-// StocksEstimatedProceeds is the package's StocksEstimatedProceeds in the language of msgs.
-func (msgs Messages) StocksEstimatedProceeds() string { return msgs.text(textStocksEstimatedProceeds) }
-
-// StocksReview says "Review "
-// in the language the app shows under cx.
-func StocksReview(cx *core.Scope) string { return textFor(cx, textStocksReview) }
-
-// StocksReview is the package's StocksReview in the language of msgs.
-func (msgs Messages) StocksReview() string { return msgs.text(textStocksReview) }
-
-// StocksLimitDay says "LIMIT · DAY"
-// in the language the app shows under cx.
-func StocksLimitDay(cx *core.Scope) string { return textFor(cx, textStocksLimitDay) }
-
-// StocksLimitDay is the package's StocksLimitDay in the language of msgs.
-func (msgs Messages) StocksLimitDay() string { return msgs.text(textStocksLimitDay) }
-
-// StocksLimit says "Limit"
-// in the language the app shows under cx.
-func StocksLimit(cx *core.Scope) string { return textFor(cx, textStocksLimit) }
-
-// StocksLimit is the package's StocksLimit in the language of msgs.
-func (msgs Messages) StocksLimit() string { return msgs.text(textStocksLimit) }
-
-// StocksFeesEst says "Fees (est.)"
-// in the language the app shows under cx.
-func StocksFeesEst(cx *core.Scope) string { return textFor(cx, textStocksFeesEst) }
-
-// StocksFeesEst is the package's StocksFeesEst in the language of msgs.
-func (msgs Messages) StocksFeesEst() string { return msgs.text(textStocksFeesEst) }
-
-// StocksTotal2 says "Total"
-// in the language the app shows under cx.
-func StocksTotal2(cx *core.Scope) string { return textFor(cx, textStocksTotal2) }
-
-// StocksTotal2 is the package's StocksTotal2 in the language of msgs.
-func (msgs Messages) StocksTotal2() string { return msgs.text(textStocksTotal2) }
-
-// StocksEdit says "Edit"
-// in the language the app shows under cx.
-func StocksEdit(cx *core.Scope) string { return textFor(cx, textStocksEdit) }
-
-// StocksEdit is the package's StocksEdit in the language of msgs.
-func (msgs Messages) StocksEdit() string { return msgs.text(textStocksEdit) }
-
-// StocksPlace says "Place "
-// in the language the app shows under cx.
-func StocksPlace(cx *core.Scope) string { return textFor(cx, textStocksPlace) }
-
-// StocksPlace is the package's StocksPlace in the language of msgs.
-func (msgs Messages) StocksPlace() string { return msgs.text(textStocksPlace) }
-
-// StocksOrder says " order"
-// in the language the app shows under cx.
-func StocksOrder(cx *core.Scope) string { return textFor(cx, textStocksOrder) }
-
-// StocksOrder is the package's StocksOrder in the language of msgs.
-func (msgs Messages) StocksOrder() string { return msgs.text(textStocksOrder) }
-
-// StocksOrderPlaced says " order placed"
-// in the language the app shows under cx.
-func StocksOrderPlaced(cx *core.Scope) string { return textFor(cx, textStocksOrderPlaced) }
-
-// StocksOrderPlaced is the package's StocksOrderPlaced in the language of msgs.
-func (msgs Messages) StocksOrderPlaced() string { return msgs.text(textStocksOrderPlaced) }
-
-// StocksToday says " today"
-// in the language the app shows under cx.
-func StocksToday(cx *core.Scope) string { return textFor(cx, textStocksToday) }
-
-// StocksToday is the package's StocksToday in the language of msgs.
-func (msgs Messages) StocksToday() string { return msgs.text(textStocksToday) }
-
-// StocksOpen says "Open"
-// in the language the app shows under cx.
-func StocksOpen(cx *core.Scope) string { return textFor(cx, textStocksOpen) }
-
-// StocksOpen is the package's StocksOpen in the language of msgs.
-func (msgs Messages) StocksOpen() string { return msgs.text(textStocksOpen) }
-
-// StocksPrevClose says "Prev close"
-// in the language the app shows under cx.
-func StocksPrevClose(cx *core.Scope) string { return textFor(cx, textStocksPrevClose) }
-
-// StocksPrevClose is the package's StocksPrevClose in the language of msgs.
-func (msgs Messages) StocksPrevClose() string { return msgs.text(textStocksPrevClose) }
-
-// StocksAvgPrice says "Avg price"
-// in the language the app shows under cx.
-func StocksAvgPrice(cx *core.Scope) string { return textFor(cx, textStocksAvgPrice) }
-
-// StocksAvgPrice is the package's StocksAvgPrice in the language of msgs.
-func (msgs Messages) StocksAvgPrice() string { return msgs.text(textStocksAvgPrice) }
-
-// StocksAmplitude says "Amplitude"
-// in the language the app shows under cx.
-func StocksAmplitude(cx *core.Scope) string { return textFor(cx, textStocksAmplitude) }
-
-// StocksAmplitude is the package's StocksAmplitude in the language of msgs.
-func (msgs Messages) StocksAmplitude() string { return msgs.text(textStocksAmplitude) }
-
-// StocksVolume says "Volume"
-// in the language the app shows under cx.
-func StocksVolume(cx *core.Scope) string { return textFor(cx, textStocksVolume) }
-
-// StocksVolume is the package's StocksVolume in the language of msgs.
-func (msgs Messages) StocksVolume() string { return msgs.text(textStocksVolume) }
-
-// StocksTurnover says "Turnover"
-// in the language the app shows under cx.
-func StocksTurnover(cx *core.Scope) string { return textFor(cx, textStocksTurnover) }
-
-// StocksTurnover is the package's StocksTurnover in the language of msgs.
-func (msgs Messages) StocksTurnover() string { return msgs.text(textStocksTurnover) }
-
-// Stocks120dHigh says "120d high"
-// in the language the app shows under cx.
-func Stocks120dHigh(cx *core.Scope) string { return textFor(cx, textStocks120dHigh) }
-
-// Stocks120dHigh is the package's Stocks120dHigh in the language of msgs.
-func (msgs Messages) Stocks120dHigh() string { return msgs.text(textStocks120dHigh) }
-
-// Stocks120dLow says "120d low"
-// in the language the app shows under cx.
-func Stocks120dLow(cx *core.Scope) string { return textFor(cx, textStocks120dLow) }
-
-// Stocks120dLow is the package's Stocks120dLow in the language of msgs.
-func (msgs Messages) Stocks120dLow() string { return msgs.text(textStocks120dLow) }
-
-// StocksLast says "last "
-// in the language the app shows under cx.
-func StocksLast(cx *core.Scope) string { return textFor(cx, textStocksLast) }
-
-// StocksLast is the package's StocksLast in the language of msgs.
-func (msgs Messages) StocksLast() string { return msgs.text(textStocksLast) }
-
-// StocksRanges says "Ranges"
-// in the language the app shows under cx.
-func StocksRanges(cx *core.Scope) string { return textFor(cx, textStocksRanges) }
-
-// StocksRanges is the package's StocksRanges in the language of msgs.
-func (msgs Messages) StocksRanges() string { return msgs.text(textStocksRanges) }
-
-// StocksLowHighEachSecond says "low → high · each second"
-// in the language the app shows under cx.
-func StocksLowHighEachSecond(cx *core.Scope) string { return textFor(cx, textStocksLowHighEachSecond) }
-
-// StocksLowHighEachSecond is the package's StocksLowHighEachSecond in the language of msgs.
-func (msgs Messages) StocksLowHighEachSecond() string { return msgs.text(textStocksLowHighEachSecond) }
-
-// StocksPriceRanges says "Price ranges"
-// in the language the app shows under cx.
-func StocksPriceRanges(cx *core.Scope) string { return textFor(cx, textStocksPriceRanges) }
-
-// StocksPriceRanges is the package's StocksPriceRanges in the language of msgs.
-func (msgs Messages) StocksPriceRanges() string { return msgs.text(textStocksPriceRanges) }
-
-// StocksResumeTheMarket says "Resume the market"
-// in the language the app shows under cx.
-func StocksResumeTheMarket(cx *core.Scope) string { return textFor(cx, textStocksResumeTheMarket) }
-
-// StocksResumeTheMarket is the package's StocksResumeTheMarket in the language of msgs.
-func (msgs Messages) StocksResumeTheMarket() string { return msgs.text(textStocksResumeTheMarket) }
-
-// StocksPauseTheMarket says "Pause the market"
-// in the language the app shows under cx.
-func StocksPauseTheMarket(cx *core.Scope) string { return textFor(cx, textStocksPauseTheMarket) }
-
-// StocksPauseTheMarket is the package's StocksPauseTheMarket in the language of msgs.
-func (msgs Messages) StocksPauseTheMarket() string { return msgs.text(textStocksPauseTheMarket) }
-
-// StocksOrderTicket says "Order ticket"
-// in the language the app shows under cx.
-func StocksOrderTicket(cx *core.Scope) string { return textFor(cx, textStocksOrderTicket) }
-
-// StocksOrderTicket is the package's StocksOrderTicket in the language of msgs.
-func (msgs Messages) StocksOrderTicket() string { return msgs.text(textStocksOrderTicket) }
-
-// StocksPrice2 says "Price"
-// in the language the app shows under cx.
-func StocksPrice2(cx *core.Scope) string { return textFor(cx, textStocksPrice2) }
-
-// StocksPrice2 is the package's StocksPrice2 in the language of msgs.
-func (msgs Messages) StocksPrice2() string { return msgs.text(textStocksPrice2) }
-
-// StocksAvg says "Avg"
-// in the language the app shows under cx.
-func StocksAvg(cx *core.Scope) string { return textFor(cx, textStocksAvg) }
-
-// StocksAvg is the package's StocksAvg in the language of msgs.
-func (msgs Messages) StocksAvg() string { return msgs.text(textStocksAvg) }
-
-// StocksVol says "Vol"
-// in the language the app shows under cx.
-func StocksVol(cx *core.Scope) string { return textFor(cx, textStocksVol) }
-
-// StocksVol is the package's StocksVol in the language of msgs.
-func (msgs Messages) StocksVol() string { return msgs.text(textStocksVol) }
-
-// StocksChart says " chart"
-// in the language the app shows under cx.
-func StocksChart(cx *core.Scope) string { return textFor(cx, textStocksChart) }
-
-// StocksChart is the package's StocksChart in the language of msgs.
-func (msgs Messages) StocksChart() string { return msgs.text(textStocksChart) }
-
-// StocksTechnology says "Technology"
-// in the language the app shows under cx.
-func StocksTechnology(cx *core.Scope) string { return textFor(cx, textStocksTechnology) }
-
-// StocksTechnology is the package's StocksTechnology in the language of msgs.
-func (msgs Messages) StocksTechnology() string { return msgs.text(textStocksTechnology) }
-
-// StocksHealth says "Health"
-// in the language the app shows under cx.
-func StocksHealth(cx *core.Scope) string { return textFor(cx, textStocksHealth) }
-
-// StocksHealth is the package's StocksHealth in the language of msgs.
-func (msgs Messages) StocksHealth() string { return msgs.text(textStocksHealth) }
-
-// StocksFinance says "Finance"
-// in the language the app shows under cx.
-func StocksFinance(cx *core.Scope) string { return textFor(cx, textStocksFinance) }
-
-// StocksFinance is the package's StocksFinance in the language of msgs.
-func (msgs Messages) StocksFinance() string { return msgs.text(textStocksFinance) }
-
-// StocksConsumer says "Consumer"
-// in the language the app shows under cx.
-func StocksConsumer(cx *core.Scope) string { return textFor(cx, textStocksConsumer) }
-
-// StocksConsumer is the package's StocksConsumer in the language of msgs.
-func (msgs Messages) StocksConsumer() string { return msgs.text(textStocksConsumer) }
-
-// StocksIndustrials says "Industrials"
-// in the language the app shows under cx.
-func StocksIndustrials(cx *core.Scope) string { return textFor(cx, textStocksIndustrials) }
-
-// StocksIndustrials is the package's StocksIndustrials in the language of msgs.
-func (msgs Messages) StocksIndustrials() string { return msgs.text(textStocksIndustrials) }
-
-// StocksEnergy says "Energy"
-// in the language the app shows under cx.
-func StocksEnergy(cx *core.Scope) string { return textFor(cx, textStocksEnergy) }
-
-// StocksEnergy is the package's StocksEnergy in the language of msgs.
-func (msgs Messages) StocksEnergy() string { return msgs.text(textStocksEnergy) }
-
-// StocksSmall says "Small"
-// in the language the app shows under cx.
-func StocksSmall(cx *core.Scope) string { return textFor(cx, textStocksSmall) }
-
-// StocksSmall is the package's StocksSmall in the language of msgs.
-func (msgs Messages) StocksSmall() string { return msgs.text(textStocksSmall) }
-
-// StocksMedium says "Medium"
-// in the language the app shows under cx.
-func StocksMedium(cx *core.Scope) string { return textFor(cx, textStocksMedium) }
-
-// StocksMedium is the package's StocksMedium in the language of msgs.
-func (msgs Messages) StocksMedium() string { return msgs.text(textStocksMedium) }
-
-// StocksLarge says "Large"
-// in the language the app shows under cx.
-func StocksLarge(cx *core.Scope) string { return textFor(cx, textStocksLarge) }
-
-// StocksLarge is the package's StocksLarge in the language of msgs.
-func (msgs Messages) StocksLarge() string { return msgs.text(textStocksLarge) }
-
-// StocksBlock2 says "Block"
-// in the language the app shows under cx.
-func StocksBlock2(cx *core.Scope) string { return textFor(cx, textStocksBlock2) }
-
-// StocksBlock2 is the package's StocksBlock2 in the language of msgs.
-func (msgs Messages) StocksBlock2() string { return msgs.text(textStocksBlock2) }
-
-// StocksIntraday says "Intraday"
-// in the language the app shows under cx.
-func StocksIntraday(cx *core.Scope) string { return textFor(cx, textStocksIntraday) }
-
-// StocksIntraday is the package's StocksIntraday in the language of msgs.
-func (msgs Messages) StocksIntraday() string { return msgs.text(textStocksIntraday) }
-
-// StocksToday2 says "Today"
-// in the language the app shows under cx.
-func StocksToday2(cx *core.Scope) string { return textFor(cx, textStocksToday2) }
-
-// StocksToday2 is the package's StocksToday2 in the language of msgs.
-func (msgs Messages) StocksToday2() string { return msgs.text(textStocksToday2) }
-
-// StocksDaysAgo says "{days, number}d ago"
-// in the language the app shows under cx.
-func StocksDaysAgo(cx *core.Scope, days int) string { return For(cx).StocksDaysAgo(days) }
-
-// StocksDaysAgo is the package's StocksDaysAgo in the language of msgs.
-func (msgs Messages) StocksDaysAgo(days int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StocksDaysAgo(days))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "stocksDaysAgo", days); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].StocksDaysAgo; f != nil {
-					return f(days)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "stocksDaysAgo", days); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].StocksDaysAgo; f != nil {
-					return f(days)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return msgs.arg(i18n.FormatNumber("en", float64(days))) + "d ago"
-		case "zh-Hans":
-			return i18n.FormatNumber("zh-Hans", float64(days)) + " 天前"
-		}
-	}
-}
-
-// StocksFlatIssues says "{flat, number} flat · {issues, number} issues"
-// in the language the app shows under cx.
-func StocksFlatIssues(cx *core.Scope, flat int, issues int) string {
-	return For(cx).StocksFlatIssues(flat, issues)
-}
-
-// StocksFlatIssues is the package's StocksFlatIssues in the language of msgs.
-func (msgs Messages) StocksFlatIssues(flat int, issues int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StocksFlatIssues(flat, issues))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "stocksFlatIssues", flat, issues); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].StocksFlatIssues; f != nil {
-					return f(flat, issues)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "stocksFlatIssues", flat, issues); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].StocksFlatIssues; f != nil {
-					return f(flat, issues)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return msgs.arg(i18n.FormatNumber("en", float64(flat))) + " flat · " + msgs.arg(i18n.FormatNumber("en", float64(issues))) + " issues"
-		case "zh-Hans":
-			return i18n.FormatNumber("zh-Hans", float64(flat)) + " 平 · 共 " + i18n.FormatNumber("zh-Hans", float64(issues)) + " 只"
-		}
-	}
-}
-
-// StocksDownCount says "{count, number} down"
-// in the language the app shows under cx.
-func StocksDownCount(cx *core.Scope, count int) string { return For(cx).StocksDownCount(count) }
-
-// StocksDownCount is the package's StocksDownCount in the language of msgs.
-func (msgs Messages) StocksDownCount(count int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StocksDownCount(count))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "stocksDownCount", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].StocksDownCount; f != nil {
-					return f(count)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "stocksDownCount", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].StocksDownCount; f != nil {
-					return f(count)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return msgs.arg(i18n.FormatNumber("en", float64(count))) + " down"
-		case "zh-Hans":
-			return i18n.FormatNumber("zh-Hans", float64(count)) + " 跌"
-		}
-	}
-}
-
-// StocksSimulatedFooter says "Simulated, fictional companies · tick {tick} · {engine} ms engine/tick · {quotes} quotes/s"
-// in the language the app shows under cx.
-func StocksSimulatedFooter(cx *core.Scope, tick string, engine string, quotes string) string {
-	return For(cx).StocksSimulatedFooter(tick, engine, quotes)
-}
-
-// StocksSimulatedFooter is the package's StocksSimulatedFooter in the language of msgs.
-func (msgs Messages) StocksSimulatedFooter(tick string, engine string, quotes string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StocksSimulatedFooter(tick, engine, quotes))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "stocksSimulatedFooter", tick, engine, quotes); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].StocksSimulatedFooter; f != nil {
-					return f(tick, engine, quotes)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "stocksSimulatedFooter", tick, engine, quotes); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].StocksSimulatedFooter; f != nil {
-					return f(tick, engine, quotes)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return "Simulated, fictional companies · tick " + msgs.arg(tick) + " · " + msgs.arg(engine) + " ms engine/tick · " + msgs.arg(quotes) + " quotes/s"
-		case "zh-Hans":
-			return "模拟数据，虚构公司 · 每 " + tick + " 跳动 · 引擎每次 " + engine + " 毫秒 · 每秒 " + quotes + " 条行情"
-		}
-	}
-}
-
-// StocksTicksCumulative says "±{ticks, number} ticks · cumulative"
-// in the language the app shows under cx.
-func StocksTicksCumulative(cx *core.Scope, ticks int) string {
-	return For(cx).StocksTicksCumulative(ticks)
-}
-
-// StocksTicksCumulative is the package's StocksTicksCumulative in the language of msgs.
-func (msgs Messages) StocksTicksCumulative(ticks int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StocksTicksCumulative(ticks))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "stocksTicksCumulative", ticks); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].StocksTicksCumulative; f != nil {
-					return f(ticks)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "stocksTicksCumulative", ticks); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].StocksTicksCumulative; f != nil {
-					return f(ticks)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return "±" + msgs.arg(i18n.FormatNumber("en", float64(ticks))) + " ticks · cumulative"
-		case "zh-Hans":
-			return "±" + i18n.FormatNumber("zh-Hans", float64(ticks)) + " 档 · 累计"
-		}
-	}
-}
-
-// StocksBidShare says "BID {share, number, percent}"
-// in the language the app shows under cx.
-func StocksBidShare(cx *core.Scope, share float64) string { return For(cx).StocksBidShare(share) }
-
-// StocksBidShare is the package's StocksBidShare in the language of msgs.
-func (msgs Messages) StocksBidShare(share float64) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StocksBidShare(share))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "stocksBidShare", share); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].StocksBidShare; f != nil {
-					return f(share)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "stocksBidShare", share); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].StocksBidShare; f != nil {
-					return f(share)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return "BID " + msgs.arg(i18n.FormatPercent("en", share))
-		case "zh-Hans":
-			return "买 " + i18n.FormatPercent("zh-Hans", share)
-		}
-	}
-}
-
-// StocksAskShare says "{share, number, percent} ASK"
-// in the language the app shows under cx.
-func StocksAskShare(cx *core.Scope, share float64) string { return For(cx).StocksAskShare(share) }
-
-// StocksAskShare is the package's StocksAskShare in the language of msgs.
-func (msgs Messages) StocksAskShare(share float64) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StocksAskShare(share))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "stocksAskShare", share); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].StocksAskShare; f != nil {
-					return f(share)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "stocksAskShare", share); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].StocksAskShare; f != nil {
-					return f(share)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return msgs.arg(i18n.FormatPercent("en", share)) + " ASK"
-		case "zh-Hans":
-			return i18n.FormatPercent("zh-Hans", share) + " 卖"
-		}
-	}
-}
-
-// StocksAvgVol says "avg {avg} · vol {vol}"
-// in the language the app shows under cx.
-func StocksAvgVol(cx *core.Scope, avg string, vol string) string {
-	return For(cx).StocksAvgVol(avg, vol)
-}
-
-// StocksAvgVol is the package's StocksAvgVol in the language of msgs.
-func (msgs Messages) StocksAvgVol(avg string, vol string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StocksAvgVol(avg, vol))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "stocksAvgVol", avg, vol); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].StocksAvgVol; f != nil {
-					return f(avg, vol)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "stocksAvgVol", avg, vol); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].StocksAvgVol; f != nil {
-					return f(avg, vol)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return "avg " + msgs.arg(avg) + " · vol " + msgs.arg(vol)
-		case "zh-Hans":
-			return "均价 " + avg + " · 量 " + vol
-		}
-	}
-}
-
-// StocksDayRange says "Day range {low} to {high}"
-// in the language the app shows under cx.
-func StocksDayRange(cx *core.Scope, low string, high string) string {
-	return For(cx).StocksDayRange(low, high)
-}
-
-// StocksDayRange is the package's StocksDayRange in the language of msgs.
-func (msgs Messages) StocksDayRange(low string, high string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StocksDayRange(low, high))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "stocksDayRange", low, high); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].StocksDayRange; f != nil {
-					return f(low, high)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "stocksDayRange", low, high); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].StocksDayRange; f != nil {
-					return f(low, high)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return "Day range " + msgs.arg(low) + " to " + msgs.arg(high)
-		case "zh-Hans":
-			return "日内区间 " + low + " 至 " + high
-		}
-	}
-}
-
-// StocksSimulatedStats says "simulated · {engine} ms engine/tick · {quotes} quotes/s"
-// in the language the app shows under cx.
-func StocksSimulatedStats(cx *core.Scope, engine string, quotes string) string {
-	return For(cx).StocksSimulatedStats(engine, quotes)
-}
-
-// StocksSimulatedStats is the package's StocksSimulatedStats in the language of msgs.
-func (msgs Messages) StocksSimulatedStats(engine string, quotes string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StocksSimulatedStats(engine, quotes))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "stocksSimulatedStats", engine, quotes); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].StocksSimulatedStats; f != nil {
-					return f(engine, quotes)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "stocksSimulatedStats", engine, quotes); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].StocksSimulatedStats; f != nil {
-					return f(engine, quotes)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return "simulated · " + msgs.arg(engine) + " ms engine/tick · " + msgs.arg(quotes) + " quotes/s"
-		case "zh-Hans":
-			return "模拟 · 引擎每次 " + engine + " 毫秒 · 每秒 " + quotes + " 条行情"
-		}
-	}
-}
-
-// StocksShares says "{count, plural, one {# share} other {# shares}}"
-// in the language the app shows under cx.
-func StocksShares(cx *core.Scope, count int) string { return For(cx).StocksShares(count) }
-
-// StocksShares is the package's StocksShares in the language of msgs.
-func (msgs Messages) StocksShares(count int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StocksShares(count))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "stocksShares", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].StocksShares; f != nil {
-					return f(count)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "stocksShares", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].StocksShares; f != nil {
-					return f(count)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			var b strings.Builder
-			switch i18n.Cardinal("en", float64(count)) {
-			case i18n.One:
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" share")
-			default:
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" shares")
-			}
-			return b.String()
-		case "zh-Hans":
-			return i18n.FormatNumber("zh-Hans", float64(count)) + " 股"
-		}
-	}
-}
-
-// StocksOfBuyingPower says "{percent} of {power} buying power"
-// in the language the app shows under cx.
-func StocksOfBuyingPower(cx *core.Scope, percent string, power string) string {
-	return For(cx).StocksOfBuyingPower(percent, power)
-}
-
-// StocksOfBuyingPower is the package's StocksOfBuyingPower in the language of msgs.
-func (msgs Messages) StocksOfBuyingPower(percent string, power string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StocksOfBuyingPower(percent, power))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "stocksOfBuyingPower", percent, power); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].StocksOfBuyingPower; f != nil {
-					return f(percent, power)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "stocksOfBuyingPower", percent, power); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].StocksOfBuyingPower; f != nil {
-					return f(percent, power)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return msgs.arg(percent) + " of " + msgs.arg(power) + " buying power"
-		case "zh-Hans":
-			return "占 " + power + " 购买力的 " + percent
-		}
-	}
-}
-
-// StocksPlacedDetail says "{quantity} {code} at {price} · simulated"
-// in the language the app shows under cx.
-func StocksPlacedDetail(cx *core.Scope, quantity string, code string, price string) string {
-	return For(cx).StocksPlacedDetail(quantity, code, price)
-}
-
-// StocksPlacedDetail is the package's StocksPlacedDetail in the language of msgs.
-func (msgs Messages) StocksPlacedDetail(quantity string, code string, price string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StocksPlacedDetail(quantity, code, price))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "stocksPlacedDetail", quantity, code, price); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].StocksPlacedDetail; f != nil {
-					return f(quantity, code, price)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "stocksPlacedDetail", quantity, code, price); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].StocksPlacedDetail; f != nil {
-					return f(quantity, code, price)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return msgs.arg(quantity) + " " + msgs.arg(code) + " at " + msgs.arg(price) + " · simulated"
-		case "zh-Hans":
-			return quantity + " 股 " + code + "，价格 " + price + " · 模拟"
-		}
-	}
-}
-
 // ChatWaitingForAConnection says "Waiting for a connection"
 // in the language the app shows under cx.
 func ChatWaitingForAConnection(cx *core.Scope) string {
@@ -24569,20 +22768,6 @@ func ChatWaitingForAConnection(cx *core.Scope) string {
 func (msgs Messages) ChatWaitingForAConnection() string {
 	return msgs.text(textChatWaitingForAConnection)
 }
-
-// ChatStopped says "Stopped"
-// in the language the app shows under cx.
-func ChatStopped(cx *core.Scope) string { return textFor(cx, textChatStopped) }
-
-// ChatStopped is the package's ChatStopped in the language of msgs.
-func (msgs Messages) ChatStopped() string { return msgs.text(textChatStopped) }
-
-// ChatSomethingWentWrong says "Something went wrong."
-// in the language the app shows under cx.
-func ChatSomethingWentWrong(cx *core.Scope) string { return textFor(cx, textChatSomethingWentWrong) }
-
-// ChatSomethingWentWrong is the package's ChatSomethingWentWrong in the language of msgs.
-func (msgs Messages) ChatSomethingWentWrong() string { return msgs.text(textChatSomethingWentWrong) }
 
 // ChatYouStoppedThisReply says "You stopped this reply"
 // in the language the app shows under cx.
@@ -24618,17 +22803,6 @@ func ChatBadReply(cx *core.Scope) string { return textFor(cx, textChatBadReply) 
 
 // ChatBadReply is the package's ChatBadReply in the language of msgs.
 func (msgs Messages) ChatBadReply() string { return msgs.text(textChatBadReply) }
-
-// ChatASimulatedAssistantEveryReply says "A simulated assistant: every reply is scripted and streamed locally."
-// in the language the app shows under cx.
-func ChatASimulatedAssistantEveryReply(cx *core.Scope) string {
-	return textFor(cx, textChatASimulatedAssistantEveryReply)
-}
-
-// ChatASimulatedAssistantEveryReply is the package's ChatASimulatedAssistantEveryReply in the language of msgs.
-func (msgs Messages) ChatASimulatedAssistantEveryReply() string {
-	return msgs.text(textChatASimulatedAssistantEveryReply)
-}
 
 // ChatFilesWritten says "{count, plural, one {Wrote # file} other {Wrote # files}}"
 // in the language the app shows under cx.
@@ -24740,35 +22914,6 @@ func ChatVoiceInput(cx *core.Scope) string { return textFor(cx, textChatVoiceInp
 // ChatVoiceInput is the package's ChatVoiceInput in the language of msgs.
 func (msgs Messages) ChatVoiceInput() string { return msgs.text(textChatVoiceInput) }
 
-// ChatChatWithYourLocalClaude says "Chat with your local Claude or Codex CLI. Sign in to the CLI in a terminal first."
-// in the language the app shows under cx.
-func ChatChatWithYourLocalClaude(cx *core.Scope) string {
-	return textFor(cx, textChatChatWithYourLocalClaude)
-}
-
-// ChatChatWithYourLocalClaude is the package's ChatChatWithYourLocalClaude in the language of msgs.
-func (msgs Messages) ChatChatWithYourLocalClaude() string {
-	return msgs.text(textChatChatWithYourLocalClaude)
-}
-
-// ChatHowCanIHelp says "How can I help?"
-// in the language the app shows under cx.
-func ChatHowCanIHelp(cx *core.Scope) string { return textFor(cx, textChatHowCanIHelp) }
-
-// ChatHowCanIHelp is the package's ChatHowCanIHelp in the language of msgs.
-func (msgs Messages) ChatHowCanIHelp() string { return msgs.text(textChatHowCanIHelp) }
-
-// ChatLoadALongConversation says "Load a long conversation"
-// in the language the app shows under cx.
-func ChatLoadALongConversation(cx *core.Scope) string {
-	return textFor(cx, textChatLoadALongConversation)
-}
-
-// ChatLoadALongConversation is the package's ChatLoadALongConversation in the language of msgs.
-func (msgs Messages) ChatLoadALongConversation() string {
-	return msgs.text(textChatLoadALongConversation)
-}
-
 // ChatChooseAPhoto says "Choose a photo"
 // in the language the app shows under cx.
 func ChatChooseAPhoto(cx *core.Scope) string { return textFor(cx, textChatChooseAPhoto) }
@@ -24794,27 +22939,6 @@ func (msgs Messages) ChatJumpToTheLatestMessage() string {
 	return msgs.text(textChatJumpToTheLatestMessage)
 }
 
-// ChatBackOnline says "Back online"
-// in the language the app shows under cx.
-func ChatBackOnline(cx *core.Scope) string { return textFor(cx, textChatBackOnline) }
-
-// ChatBackOnline is the package's ChatBackOnline in the language of msgs.
-func (msgs Messages) ChatBackOnline() string { return msgs.text(textChatBackOnline) }
-
-// ChatSendingYourMessage says "Sending your message."
-// in the language the app shows under cx.
-func ChatSendingYourMessage(cx *core.Scope) string { return textFor(cx, textChatSendingYourMessage) }
-
-// ChatSendingYourMessage is the package's ChatSendingYourMessage in the language of msgs.
-func (msgs Messages) ChatSendingYourMessage() string { return msgs.text(textChatSendingYourMessage) }
-
-// ChatYouReOffline says "You're offline"
-// in the language the app shows under cx.
-func ChatYouReOffline(cx *core.Scope) string { return textFor(cx, textChatYouReOffline) }
-
-// ChatYouReOffline is the package's ChatYouReOffline in the language of msgs.
-func (msgs Messages) ChatYouReOffline() string { return msgs.text(textChatYouReOffline) }
-
 // ChatYourMessageSendsWhenThe says "Your message sends when the connection returns."
 // in the language the app shows under cx.
 func ChatYourMessageSendsWhenThe(cx *core.Scope) string {
@@ -24833,51 +22957,12 @@ func ChatSend(cx *core.Scope) string { return textFor(cx, textChatSend) }
 // ChatSend is the package's ChatSend in the language of msgs.
 func (msgs Messages) ChatSend() string { return msgs.text(textChatSend) }
 
-// ChatWeeksOfMessagesLoadedAt says "Weeks of messages, loaded at once"
-// in the language the app shows under cx.
-func ChatWeeksOfMessagesLoadedAt(cx *core.Scope) string {
-	return textFor(cx, textChatWeeksOfMessagesLoadedAt)
-}
-
-// ChatWeeksOfMessagesLoadedAt is the package's ChatWeeksOfMessagesLoadedAt in the language of msgs.
-func (msgs Messages) ChatWeeksOfMessagesLoadedAt() string {
-	return msgs.text(textChatWeeksOfMessagesLoadedAt)
-}
-
-// ChatNewChat says "New chat"
-// in the language the app shows under cx.
-func ChatNewChat(cx *core.Scope) string { return textFor(cx, textChatNewChat) }
-
-// ChatNewChat is the package's ChatNewChat in the language of msgs.
-func (msgs Messages) ChatNewChat() string { return msgs.text(textChatNewChat) }
-
-// ChatConversations says "CONVERSATIONS"
-// in the language the app shows under cx.
-func ChatConversations(cx *core.Scope) string { return textFor(cx, textChatConversations) }
-
-// ChatConversations is the package's ChatConversations in the language of msgs.
-func (msgs Messages) ChatConversations() string { return msgs.text(textChatConversations) }
-
 // ChatRemoveFile says "Remove file"
 // in the language the app shows under cx.
 func ChatRemoveFile(cx *core.Scope) string { return textFor(cx, textChatRemoveFile) }
 
 // ChatRemoveFile is the package's ChatRemoveFile in the language of msgs.
 func (msgs Messages) ChatRemoveFile() string { return msgs.text(textChatRemoveFile) }
-
-// ChatRunCode says "Run code"
-// in the language the app shows under cx.
-func ChatRunCode(cx *core.Scope) string { return textFor(cx, textChatRunCode) }
-
-// ChatRunCode is the package's ChatRunCode in the language of msgs.
-func (msgs Messages) ChatRunCode() string { return msgs.text(textChatRunCode) }
-
-// ChatSandboxed says ", sandboxed"
-// in the language the app shows under cx.
-func ChatSandboxed(cx *core.Scope) string { return textFor(cx, textChatSandboxed) }
-
-// ChatSandboxed is the package's ChatSandboxed in the language of msgs.
-func (msgs Messages) ChatSandboxed() string { return msgs.text(textChatSandboxed) }
 
 // ChatWebSearch says "Web search"
 // in the language the app shows under cx.
@@ -24893,13 +22978,6 @@ func ChatWeather(cx *core.Scope) string { return textFor(cx, textChatWeather) }
 // ChatWeather is the package's ChatWeather in the language of msgs.
 func (msgs Messages) ChatWeather() string { return msgs.text(textChatWeather) }
 
-// ChatOutput says "Output"
-// in the language the app shows under cx.
-func ChatOutput(cx *core.Scope) string { return textFor(cx, textChatOutput) }
-
-// ChatOutput is the package's ChatOutput in the language of msgs.
-func (msgs Messages) ChatOutput() string { return msgs.text(textChatOutput) }
-
 // ChatRetry says "Retry"
 // in the language the app shows under cx.
 func ChatRetry(cx *core.Scope) string { return textFor(cx, textChatRetry) }
@@ -24914,86 +22992,12 @@ func ChatCopyCode(cx *core.Scope) string { return textFor(cx, textChatCopyCode) 
 // ChatCopyCode is the package's ChatCopyCode in the language of msgs.
 func (msgs Messages) ChatCopyCode() string { return msgs.text(textChatCopyCode) }
 
-// ChatClaudeCouldNotCompleteThis says "Claude could not complete this reply"
-// in the language the app shows under cx.
-func ChatClaudeCouldNotCompleteThis(cx *core.Scope) string {
-	return textFor(cx, textChatClaudeCouldNotCompleteThis)
-}
-
-// ChatClaudeCouldNotCompleteThis is the package's ChatClaudeCouldNotCompleteThis in the language of msgs.
-func (msgs Messages) ChatClaudeCouldNotCompleteThis() string {
-	return msgs.text(textChatClaudeCouldNotCompleteThis)
-}
-
-// ChatCodexCouldNotCompleteThis says "Codex could not complete this reply"
-// in the language the app shows under cx.
-func ChatCodexCouldNotCompleteThis(cx *core.Scope) string {
-	return textFor(cx, textChatCodexCouldNotCompleteThis)
-}
-
-// ChatCodexCouldNotCompleteThis is the package's ChatCodexCouldNotCompleteThis in the language of msgs.
-func (msgs Messages) ChatCodexCouldNotCompleteThis() string {
-	return msgs.text(textChatCodexCouldNotCompleteThis)
-}
-
-// ChatNoReply says "no reply"
-// in the language the app shows under cx.
-func ChatNoReply(cx *core.Scope) string { return textFor(cx, textChatNoReply) }
-
-// ChatNoReply is the package's ChatNoReply in the language of msgs.
-func (msgs Messages) ChatNoReply() string { return msgs.text(textChatNoReply) }
-
 // ChatRunning says "Working"
 // in the language the app shows under cx.
 func ChatRunning(cx *core.Scope) string { return textFor(cx, textChatRunning) }
 
 // ChatRunning is the package's ChatRunning in the language of msgs.
 func (msgs Messages) ChatRunning() string { return msgs.text(textChatRunning) }
-
-// ChatInstallCli says "{provider}: {why}. Install {command} on PATH and sign in with {command} in a terminal, then retry."
-// in the language the app shows under cx.
-func ChatInstallCli(cx *core.Scope, provider string, why string, command string) string {
-	return For(cx).ChatInstallCli(provider, why, command)
-}
-
-// ChatInstallCli is the package's ChatInstallCli in the language of msgs.
-func (msgs Messages) ChatInstallCli(provider string, why string, command string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatInstallCli(provider, why, command))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "chatInstallCli", provider, why, command); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].ChatInstallCli; f != nil {
-					return f(provider, why, command)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "chatInstallCli", provider, why, command); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].ChatInstallCli; f != nil {
-					return f(provider, why, command)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return msgs.arg(provider) + ": " + msgs.arg(why) + ". Install " + msgs.arg(command) + " on PATH and sign in with " + msgs.arg(command) + " in a terminal, then retry."
-		case "zh-Hans":
-			return provider + "：" + why + "。请在 PATH 中安装 " + command + "，并在终端中用 " + command + " 登录，然后重试。"
-		}
-	}
-}
 
 // ChatThoughtFor says "Thought for {seconds, number} s"
 // in the language the app shows under cx.
@@ -25051,13 +23055,6 @@ func ChatStop(cx *core.Scope) string { return textFor(cx, textChatStop) }
 
 // ChatStop is the package's ChatStop in the language of msgs.
 func (msgs Messages) ChatStop() string { return msgs.text(textChatStop) }
-
-// ChatFailed says "Failed"
-// in the language the app shows under cx.
-func ChatFailed(cx *core.Scope) string { return textFor(cx, textChatFailed) }
-
-// ChatFailed is the package's ChatFailed in the language of msgs.
-func (msgs Messages) ChatFailed() string { return msgs.text(textChatFailed) }
 
 // ChatWorked says "Worked for {minutes, number}m {seconds, number}s"
 // in the language the app shows under cx.
@@ -25210,20 +23207,6 @@ func (msgs Messages) ChatRanTools(count int) string {
 	}
 }
 
-// ChatPhoto says "Photo"
-// in the language the app shows under cx.
-func ChatPhoto(cx *core.Scope) string { return textFor(cx, textChatPhoto) }
-
-// ChatPhoto is the package's ChatPhoto in the language of msgs.
-func (msgs Messages) ChatPhoto() string { return msgs.text(textChatPhoto) }
-
-// ChatSearchModels says "Search models"
-// in the language the app shows under cx.
-func ChatSearchModels(cx *core.Scope) string { return textFor(cx, textChatSearchModels) }
-
-// ChatSearchModels is the package's ChatSearchModels in the language of msgs.
-func (msgs Messages) ChatSearchModels() string { return msgs.text(textChatSearchModels) }
-
 // ChatSearchBranches says "Search branches"
 // in the language the app shows under cx.
 func ChatSearchBranches(cx *core.Scope) string { return textFor(cx, textChatSearchBranches) }
@@ -25237,13 +23220,6 @@ func ChatNoResults(cx *core.Scope) string { return textFor(cx, textChatNoResults
 
 // ChatNoResults is the package's ChatNoResults in the language of msgs.
 func (msgs Messages) ChatNoResults() string { return msgs.text(textChatNoResults) }
-
-// ChatReplay says "Replay"
-// in the language the app shows under cx.
-func ChatReplay(cx *core.Scope) string { return textFor(cx, textChatReplay) }
-
-// ChatReplay is the package's ChatReplay in the language of msgs.
-func (msgs Messages) ChatReplay() string { return msgs.text(textChatReplay) }
 
 // ChatWorktree says "Worktree"
 // in the language the app shows under cx.
@@ -25265,20 +23241,6 @@ func ChatContextWindow(cx *core.Scope) string { return textFor(cx, textChatConte
 
 // ChatContextWindow is the package's ChatContextWindow in the language of msgs.
 func (msgs Messages) ChatContextWindow() string { return msgs.text(textChatContextWindow) }
-
-// ChatProviderLocal says "Local"
-// in the language the app shows under cx.
-func ChatProviderLocal(cx *core.Scope) string { return textFor(cx, textChatProviderLocal) }
-
-// ChatProviderLocal is the package's ChatProviderLocal in the language of msgs.
-func (msgs Messages) ChatProviderLocal() string { return msgs.text(textChatProviderLocal) }
-
-// ChatProviderRemote says "Remote"
-// in the language the app shows under cx.
-func ChatProviderRemote(cx *core.Scope) string { return textFor(cx, textChatProviderRemote) }
-
-// ChatProviderRemote is the package's ChatProviderRemote in the language of msgs.
-func (msgs Messages) ChatProviderRemote() string { return msgs.text(textChatProviderRemote) }
 
 // ChatEffort says "Reasoning effort"
 // in the language the app shows under cx.
@@ -25384,13 +23346,6 @@ func ChatQuotaOpen(cx *core.Scope) string { return textFor(cx, textChatQuotaOpen
 
 // ChatQuotaOpen is the package's ChatQuotaOpen in the language of msgs.
 func (msgs Messages) ChatQuotaOpen() string { return msgs.text(textChatQuotaOpen) }
-
-// ChatQuotaRefreshing says "Refreshing…"
-// in the language the app shows under cx.
-func ChatQuotaRefreshing(cx *core.Scope) string { return textFor(cx, textChatQuotaRefreshing) }
-
-// ChatQuotaRefreshing is the package's ChatQuotaRefreshing in the language of msgs.
-func (msgs Messages) ChatQuotaRefreshing() string { return msgs.text(textChatQuotaRefreshing) }
 
 // ChatQuotaLeft says "{percent, number}% left"
 // in the language the app shows under cx.
@@ -32001,87 +29956,6 @@ func (msgs Messages) ShaderPushedAndPoppedThrough() string {
 	return msgs.text(textShaderPushedAndPoppedThrough)
 }
 
-// PhotosPhoto says "Photo"
-// in the language the app shows under cx.
-func PhotosPhoto(cx *core.Scope) string { return textFor(cx, textPhotosPhoto) }
-
-// PhotosPhoto is the package's PhotosPhoto in the language of msgs.
-func (msgs Messages) PhotosPhoto() string { return msgs.text(textPhotosPhoto) }
-
-// PhotosRefreshes says " refreshes. "
-// in the language the app shows under cx.
-func PhotosRefreshes(cx *core.Scope) string { return textFor(cx, textPhotosRefreshes) }
-
-// PhotosRefreshes is the package's PhotosRefreshes in the language of msgs.
-func (msgs Messages) PhotosRefreshes() string { return msgs.text(textPhotosRefreshes) }
-
-// PhotosRefresh says "Refresh"
-// in the language the app shows under cx.
-func PhotosRefresh(cx *core.Scope) string { return textFor(cx, textPhotosRefresh) }
-
-// PhotosRefresh is the package's PhotosRefresh in the language of msgs.
-func (msgs Messages) PhotosRefresh() string { return msgs.text(textPhotosRefresh) }
-
-// PhotosRefreshing says "Refreshing…"
-// in the language the app shows under cx.
-func PhotosRefreshing(cx *core.Scope) string { return textFor(cx, textPhotosRefreshing) }
-
-// PhotosRefreshing is the package's PhotosRefreshing in the language of msgs.
-func (msgs Messages) PhotosRefreshing() string { return msgs.text(textPhotosRefreshing) }
-
-// PhotosPhotoStream says "Photo stream"
-// in the language the app shows under cx.
-func PhotosPhotoStream(cx *core.Scope) string { return textFor(cx, textPhotosPhotoStream) }
-
-// PhotosPhotoStream is the package's PhotosPhotoStream in the language of msgs.
-func (msgs Messages) PhotosPhotoStream() string { return msgs.text(textPhotosPhotoStream) }
-
-// PhotosARecycledListOfRemote says "A recycled list of remote images"
-// in the language the app shows under cx.
-func PhotosARecycledListOfRemote(cx *core.Scope) string {
-	return textFor(cx, textPhotosARecycledListOfRemote)
-}
-
-// PhotosARecycledListOfRemote is the package's PhotosARecycledListOfRemote in the language of msgs.
-func (msgs Messages) PhotosARecycledListOfRemote() string {
-	return msgs.text(textPhotosARecycledListOfRemote)
-}
-
-// PhotosRemote says "Remote"
-// in the language the app shows under cx.
-func PhotosRemote(cx *core.Scope) string { return textFor(cx, textPhotosRemote) }
-
-// PhotosRemote is the package's PhotosRemote in the language of msgs.
-func (msgs Messages) PhotosRemote() string { return msgs.text(textPhotosRemote) }
-
-// PhotosPhotos says " photos"
-// in the language the app shows under cx.
-func PhotosPhotos(cx *core.Scope) string { return textFor(cx, textPhotosPhotos) }
-
-// PhotosPhotos is the package's PhotosPhotos in the language of msgs.
-func (msgs Messages) PhotosPhotos() string { return msgs.text(textPhotosPhotos) }
-
-// PhotosPages says "Pages"
-// in the language the app shows under cx.
-func PhotosPages(cx *core.Scope) string { return textFor(cx, textPhotosPages) }
-
-// PhotosPages is the package's PhotosPages in the language of msgs.
-func (msgs Messages) PhotosPages() string { return msgs.text(textPhotosPages) }
-
-// PhotosPerPage says "Per page"
-// in the language the app shows under cx.
-func PhotosPerPage(cx *core.Scope) string { return textFor(cx, textPhotosPerPage) }
-
-// PhotosPerPage is the package's PhotosPerPage in the language of msgs.
-func (msgs Messages) PhotosPerPage() string { return msgs.text(textPhotosPerPage) }
-
-// PhotosRefreshes2 says "Refreshes"
-// in the language the app shows under cx.
-func PhotosRefreshes2(cx *core.Scope) string { return textFor(cx, textPhotosRefreshes2) }
-
-// PhotosRefreshes2 is the package's PhotosRefreshes2 in the language of msgs.
-func (msgs Messages) PhotosRefreshes2() string { return msgs.text(textPhotosRefreshes2) }
-
 // DiffWords says "Words"
 // in the language the app shows under cx.
 func DiffWords(cx *core.Scope) string { return textFor(cx, textDiffWords) }
@@ -32264,178 +30138,6 @@ func (msgs Messages) ShaderScaleIntensity(scale string, intensity string) string
 			return "Scale " + msgs.arg(scale) + " · Intensity " + msgs.arg(intensity)
 		case "zh-Hans":
 			return "缩放 " + scale + " · 强度 " + intensity
-		}
-	}
-}
-
-// PhotosViews says "{count} views"
-// in the language the app shows under cx.
-func PhotosViews(cx *core.Scope, count string) string { return For(cx).PhotosViews(count) }
-
-// PhotosViews is the package's PhotosViews in the language of msgs.
-func (msgs Messages) PhotosViews(count string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhotosViews(count))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "photosViews", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].PhotosViews; f != nil {
-					return f(count)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "photosViews", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].PhotosViews; f != nil {
-					return f(count)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return msgs.arg(count) + " views"
-		case "zh-Hans":
-			return count + " 次浏览"
-		}
-	}
-}
-
-// PhotosPullToRefresh says "Pull to refresh. Scrolling to the end loads {count, number} more."
-// in the language the app shows under cx.
-func PhotosPullToRefresh(cx *core.Scope, count int) string { return For(cx).PhotosPullToRefresh(count) }
-
-// PhotosPullToRefresh is the package's PhotosPullToRefresh in the language of msgs.
-func (msgs Messages) PhotosPullToRefresh(count int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhotosPullToRefresh(count))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "photosPullToRefresh", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].PhotosPullToRefresh; f != nil {
-					return f(count)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "photosPullToRefresh", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].PhotosPullToRefresh; f != nil {
-					return f(count)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return "Pull to refresh. Scrolling to the end loads " + msgs.arg(i18n.FormatNumber("en", float64(count))) + " more."
-		case "zh-Hans":
-			return "下拉刷新。滚动到底部会再加载 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 张。"
-		}
-	}
-}
-
-// PhotosLoadsMore says "Scrolling to the end loads {count, number} more."
-// in the language the app shows under cx.
-func PhotosLoadsMore(cx *core.Scope, count int) string { return For(cx).PhotosLoadsMore(count) }
-
-// PhotosLoadsMore is the package's PhotosLoadsMore in the language of msgs.
-func (msgs Messages) PhotosLoadsMore(count int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhotosLoadsMore(count))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "photosLoadsMore", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].PhotosLoadsMore; f != nil {
-					return f(count)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "photosLoadsMore", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].PhotosLoadsMore; f != nil {
-					return f(count)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return "Scrolling to the end loads " + msgs.arg(i18n.FormatNumber("en", float64(count))) + " more."
-		case "zh-Hans":
-			return "滚动到底部会再加载 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 张。"
-		}
-	}
-}
-
-// PhotosLoadingMore says "Loading {count, number} more…"
-// in the language the app shows under cx.
-func PhotosLoadingMore(cx *core.Scope, count int) string { return For(cx).PhotosLoadingMore(count) }
-
-// PhotosLoadingMore is the package's PhotosLoadingMore in the language of msgs.
-func (msgs Messages) PhotosLoadingMore(count int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhotosLoadingMore(count))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "photosLoadingMore", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].PhotosLoadingMore; f != nil {
-					return f(count)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "photosLoadingMore", count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].PhotosLoadingMore; f != nil {
-					return f(count)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return "Loading " + msgs.arg(i18n.FormatNumber("en", float64(count))) + " more…"
-		case "zh-Hans":
-			return "正在再加载 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 张…"
 		}
 	}
 }

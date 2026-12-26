@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"strconv"
@@ -131,10 +132,10 @@ func correlationCard(cx *core.Scope) core.Node {
 		return s / float64(len(pairs()))
 	}
 	closest := func() holdingPair {
-		return slices.MaxFunc(pairs(), func(a, b holdingPair) int { return cmpFloat(a.r, b.r) })
+		return slices.MaxFunc(pairs(), func(a, b holdingPair) int { return cmp.Compare(a.r, b.r) })
 	}
 	hedge := func() holdingPair {
-		return slices.MinFunc(pairs(), func(a, b holdingPair) int { return cmpFloat(a.r, b.r) })
+		return slices.MinFunc(pairs(), func(a, b holdingPair) int { return cmp.Compare(a.r, b.r) })
 	}
 	kinship := func(p holdingPair) string {
 		switch {
@@ -376,10 +377,10 @@ func seasonalityCard(cx *core.Scope) core.Node {
 		return (p - 1) * 100
 	}
 	best := func() monthReturn {
-		return slices.MaxFunc(rows(), func(a, b monthReturn) int { return cmpFloat(a.ret, b.ret) })
+		return slices.MaxFunc(rows(), func(a, b monthReturn) int { return cmp.Compare(a.ret, b.ret) })
 	}
 	worst := func() monthReturn {
-		return slices.MinFunc(rows(), func(a, b monthReturn) int { return cmpFloat(a.ret, b.ret) })
+		return slices.MinFunc(rows(), func(a, b monthReturn) int { return cmp.Compare(a.ret, b.ret) })
 	}
 	gains := func() int {
 		n := 0
@@ -615,10 +616,10 @@ func activityCard(cx *core.Scope) core.Node {
 		return s / float64(len(weekdays))
 	}
 	busiest := func() halfHour {
-		return slices.MaxFunc(rows(), func(a, b halfHour) int { return cmpFloat(a.trades, b.trades) })
+		return slices.MaxFunc(rows(), func(a, b halfHour) int { return cmp.Compare(a.trades, b.trades) })
 	}
 	quietest := func() halfHour {
-		return slices.MinFunc(rows(), func(a, b halfHour) int { return cmpFloat(a.trades, b.trades) })
+		return slices.MinFunc(rows(), func(a, b halfHour) int { return cmp.Compare(a.trades, b.trades) })
 	}
 	meanAt := func(slot string) float64 {
 		s, n := 0.0, 0
