@@ -3727,3 +3727,31 @@ func TestTimerElement(t *testing.T) {
 		}
 	}
 }
+
+func TestRichEditTextBackgrounds(t *testing.T) {
+	white := driver.RGB(0xffffff)
+	parent := &view{style: &driver.ViewStyle{Background: white}}
+	field := &view{parent: parent, style: &driver.ViewStyle{Background: 0xff000080}}
+	if got := richEditBackground(field, driver.RGB(0x000000)); got != 0xff7f7fff {
+		t.Errorf("translucent field over opaque ancestor = %08x, want ff7f7fff", got)
+	}
+	field.style.Effects = &driver.Effects{BackgroundClipText: true}
+	if got := richEditBackground(field, driver.RGB(0x000000)); got != white {
+		t.Errorf("text-clipped background = %08x, want ancestor white", got)
+	}
+	field.style.Background = 0
+	parent.style.Background = 0
+	in := &textInput{v: field, config: driver.InputConfig{Style: driver.TextStyle{Color: 0xffffff80}}}
+	h := &richEditHost{in: in}
+	if got := h.textColor(); got != 0xffffff {
+		t.Errorf("white over light window = %06x, want white", got)
+	}
+	in.w = &window{appearance: driver.AppearanceDark}
+	if got := h.textColor(); got != 0x8f8f8f {
+		t.Errorf("white over dark window = %06x, want 8f8f8f", got)
+	}
+	in.config.Style.Color = 0x123456ff
+	if got := h.textColor(); got != 0x563412 {
+		t.Errorf("opaque text = %06x, want 563412", got)
+	}
+}

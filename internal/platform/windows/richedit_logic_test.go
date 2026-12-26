@@ -575,3 +575,25 @@ func TestRichEditDisablesSystemBeep(t *testing.T) {
 		}
 	}
 }
+
+func TestRichEditTextAlphaOverSolidBackground(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		fg, bg  driver.Color
+		want    driver.Color
+		wantRef uint32
+	}{
+		{"thirty percent black", 0x0000004d, 0xffffffff, 0xb2b2b2ff, 0xb2b2b2},
+		{"white on dark", 0xffffff80, 0x202020ff, 0x8f8f8fff, 0x8f8f8f},
+		{"colored", 0xff000080, 0x0000ffff, 0x80007fff, 0x7f0080},
+		{"opaque", 0x123456ff, 0xffffffff, 0x123456ff, 0x563412},
+		{"transparent sentinel", 0x00000100, 0x123456ff, 0x123456ff, 0x563412},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := blendOverOpaque(tc.fg, tc.bg)
+			if got != tc.want || colorToColorRef(got) != tc.wantRef {
+				t.Fatalf("blended = %08x (COLORREF %06x), want %08x (%06x)", got, colorToColorRef(got), tc.want, tc.wantRef)
+			}
+		})
+	}
+}

@@ -199,34 +199,36 @@ const (
 	emGetPasswordChar uint32 = 0x00D2
 
 	// RichEdit WM_USER+ messages (Richedit.h).
-	emPosFromChar     uint32 = wmUser + 38
-	emCharFromPos     uint32 = wmUser + 39
-	emScrollCaret     uint32 = wmUser + 49
-	emExGetSel        uint32 = wmUser + 52
-	emExLineFromChar  uint32 = wmUser + 54
-	emExLimitText     uint32 = wmUser + 53
-	emExSetSel        uint32 = wmUser + 55
-	emGetCharFormat   uint32 = wmUser + 58
-	emGetEventMask    uint32 = wmUser + 59
-	emGetParaFormat   uint32 = wmUser + 61
-	emSetBkgndColor   uint32 = wmUser + 67
-	emSetCharFormat   uint32 = wmUser + 68
-	emSetEventMask    uint32 = wmUser + 69
-	emSetParaFormat   uint32 = wmUser + 71
-	emRedo            uint32 = wmUser + 84
-	emCanRedo         uint32 = wmUser + 85
-	emStopGroupTyping uint32 = wmUser + 88
-	emGetTextEx       uint32 = wmUser + 94
-	emGetTextLengthEx uint32 = wmUser + 95
-	emSetTextEx       uint32 = wmUser + 97
-	emSetLangOptions  uint32 = wmUser + 120
-	emGetLangOptions  uint32 = wmUser + 121
-	emSetEditStyle    uint32 = wmUser + 204
-	emGetEditStyle    uint32 = wmUser + 205
-	emGetScrollPos    uint32 = wmUser + 221
-	emSetScrollPos    uint32 = wmUser + 222
-	emSetEditStyleEx  uint32 = wmUser + 275
-	emGetEditStyleEx  uint32 = wmUser + 276
+	emPosFromChar          uint32 = wmUser + 38
+	emCharFromPos          uint32 = wmUser + 39
+	emScrollCaret          uint32 = wmUser + 49
+	emExGetSel             uint32 = wmUser + 52
+	emExLineFromChar       uint32 = wmUser + 54
+	emExLimitText          uint32 = wmUser + 53
+	emExSetSel             uint32 = wmUser + 55
+	emGetCharFormat        uint32 = wmUser + 58
+	emGetEventMask         uint32 = wmUser + 59
+	emGetParaFormat        uint32 = wmUser + 61
+	emSetBkgndColor        uint32 = wmUser + 67
+	emSetCharFormat        uint32 = wmUser + 68
+	emSetEventMask         uint32 = wmUser + 69
+	emSetParaFormat        uint32 = wmUser + 71
+	emRedo                 uint32 = wmUser + 84
+	emCanRedo              uint32 = wmUser + 85
+	emStopGroupTyping      uint32 = wmUser + 88
+	emGetTextEx            uint32 = wmUser + 94
+	emGetTextLengthEx      uint32 = wmUser + 95
+	emSetTextEx            uint32 = wmUser + 97
+	emSetLangOptions       uint32 = wmUser + 120
+	emGetLangOptions       uint32 = wmUser + 121
+	emSetTypographyOptions uint32 = wmUser + 202
+	emGetTypographyOptions uint32 = wmUser + 203
+	emSetEditStyle         uint32 = wmUser + 204
+	emGetEditStyle         uint32 = wmUser + 205
+	emGetScrollPos         uint32 = wmUser + 221
+	emSetScrollPos         uint32 = wmUser + 222
+	emSetEditStyleEx       uint32 = wmUser + 275
+	emGetEditStyleEx       uint32 = wmUser + 276
 
 	// RichEdit notifications (EN_* / ENM_*).
 	enChange        uint32 = 0x0300
@@ -450,6 +452,20 @@ func colorToColorRef(c driver.Color) uint32 {
 	g := uint32(c>>16) & 0xff
 	b := uint32(c>>8) & 0xff
 	return r | g<<8 | b<<16
+}
+
+// Color fonts in windowless RichEdit are opt-in, even with TXTBIT_D2DDWRITE.
+// https://devblogs.microsoft.com/math-in-office/richeditd2d-window-controls/
+const richEditColorTypography uint32 = 0x1000 | 0x2000 // TO_DEFAULTCOLOREMOJI | TO_DISPLAYFONTCOLOR
+
+// blendOverOpaque resolves a translucent color for an API accepting only COLORREF.
+func blendOverOpaque(fg, bg driver.Color) driver.Color {
+	a := uint32(fg & 0xff)
+	ia := 255 - a
+	r := ((uint32(fg>>24)&0xff)*a + (uint32(bg>>24)&0xff)*ia) / 255
+	g := ((uint32(fg>>16)&0xff)*a + (uint32(bg>>16)&0xff)*ia) / 255
+	b := ((uint32(fg>>8)&0xff)*a + (uint32(bg>>8)&0xff)*ia) / 255
+	return driver.Color(r<<24 | g<<16 | b<<8 | 0xff)
 }
 
 // textColorPaints reports whether RichEdit should draw this text.
