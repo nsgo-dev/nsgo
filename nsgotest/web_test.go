@@ -16,12 +16,12 @@ func TestWebConfigSnapshotOwnsItsMaps(t *testing.T) {
 				return &core.WebSchemeResponse{Status: 200}
 			},
 		},
-		Restricted: true, Hosts: "ok.example", Schemes: "about", Media: core.WebMicrophone,
+		Restricted: true, Hosts: "ok.example", Schemes: "about", Media: core.WebMicrophone, RunInBackground: true,
 	}
 	snapshot := webConfig(cfg)
 	cfg.Headers["X-Test"] = "changed"
 	delete(cfg.SchemeHandlers, "app")
-	if snapshot.Source != source || snapshot.Headers["X-Test"] != "original" || snapshot.Media != core.WebMicrophone {
+	if snapshot.Source != source || snapshot.Headers["X-Test"] != "original" || snapshot.Media != core.WebMicrophone || !snapshot.RunInBackground {
 		t.Fatalf("snapshot lost the original configuration: %+v", snapshot)
 	}
 	if handler := snapshot.SchemeHandlers["app"]; handler == nil || handler(nil).Status != 200 {

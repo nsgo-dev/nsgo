@@ -18,6 +18,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 - `UserAgent` ersetzt den User-Agent; `UserAgentSuffix` hängt etwas an.
 - `InjectedJavaScriptBeforeContent` führt ein Skript vor den Skripten der Seite aus.
 - Eine Ansicht, die ab dem ersten Frame unter `DisplayNone` liegt, wird nicht erstellt und lädt nichts, bis sie zum ersten Mal erscheint; nie geöffnete Tabs kosten so keinen Webprozess. Um die Seite früher zu laden, rufe `Reload` auf ihrer `Ref` auf. Später ausgeblendet läuft sie weiter. Unter Linux wartet die Seite immer auf die Anzeige.
+- `RunInBackground` lässt eine Seite unter macOS 14 und iOS 17 oder neuer weiterlaufen, während ihre Ansicht nicht zu sehen ist, etwa in einem verborgenen Fenster. Sonst hält WebKit die Seite samt Timern Minuten nach der letzten Anzeige an, oder Sekunden nach dem Laden, wenn sie nie zu sehen war. Ihre Timer werden trotzdem langsamer, wie in einem Hintergrund-Tab des Browsers, und iOS hält weiterhin die ganze App im Hintergrund an. Windows, Linux, Android und das Web halten eine Seite nicht an, nur weil sie nicht zu sehen ist.
 
 tvOS und Miniprogramme haben keine Webansicht: `cx.Env().HasWebView()` ist dort false, und die View meldet einen Fehler über `OnError`. Zeige auf diesen Zielen etwas anderes.
 

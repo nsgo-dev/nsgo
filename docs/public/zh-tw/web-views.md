@@ -18,6 +18,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 - `UserAgent` 替換使用者代理；`UserAgentSuffix` 在後面追加。
 - `InjectedJavaScriptBeforeContent` 在頁面自己的指令碼之前執行指令碼。
 - 從第一幀起就處於 `DisplayNone` 下的檢視不會建立，首次顯示前什麼也不載入，使用者從未開啟的分頁因此不佔用網頁行程；要提前載入頁面，對它的 `Ref` 呼叫 `Reload`。之後再隱藏的檢視會繼續執行。Linux 上頁面總要等到顯示才載入。
+- `RunInBackground` 讓頁面在檢視看不見時（例如視窗隱藏時）繼續執行，適用於 macOS 14、iOS 17 及以上。不設定時，WebKit 會在頁面最後一次顯示的幾分鐘後，或從未顯示過的頁面載入幾秒後，把它連同計時器一起暫停。設定後計時器仍會像瀏覽器的背景分頁那樣變慢，iOS 也仍會在背景暫停整個應用。Windows、Linux、Android 和 Web 不會因為頁面看不見而暫停它。
 
 tvOS 和小程式沒有網頁檢視：那裡 `cx.Env().HasWebView()` 為 false，檢視會透過 `OnError` 報錯。在這些目標上請顯示別的內容。
 

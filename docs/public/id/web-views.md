@@ -18,6 +18,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 - `UserAgent` mengganti user agent; `UserAgentSuffix` menambahkan ke belakangnya.
 - `InjectedJavaScriptBeforeContent` menjalankan skrip sebelum skrip halaman.
 - View yang berada di bawah `DisplayNone` sejak frame pertama tidak dibuat dan tidak memuat apa pun sampai pertama kali tampil, sehingga tab yang tidak pernah dibuka tidak memakan proses web; panggil `Reload` pada `Ref`-nya untuk memuat halaman lebih awal. Jika disembunyikan belakangan, ia tetap berjalan. Di Linux halaman selalu menunggu ditampilkan.
+- `RunInBackground` menjaga halaman tetap berjalan saat view-nya tidak terlihat, misalnya di jendela yang disembunyikan, di macOS 14 dan iOS 17 atau lebih baru. Jika tidak, WebKit menangguhkan halaman beserta timer-nya beberapa menit setelah terakhir tampil, atau beberapa detik setelah dimuat bila belum pernah tampil. Timer-nya tetap melambat, seperti di tab latar belakang browser, dan iOS tetap menangguhkan seluruh aplikasi di latar belakang. Windows, Linux, Android dan web tidak menangguhkan halaman hanya karena tidak terlihat.
 
 tvOS dan mini program tidak punya tampilan web: di sana `cx.Env().HasWebView()` bernilai false, dan view melaporkan galat lewat `OnError`. Tampilkan hal lain di target tersebut.
 

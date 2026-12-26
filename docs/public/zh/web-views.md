@@ -20,6 +20,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 - `InjectedJavaScriptBeforeContent` 在页面自己的脚本之前运行脚本。
 - Windows 用 WebView2 Runtime 显示网页，Linux 用 WebKitGTK 6.0。没有安装时，视图显示占位内容，`OnError` 收到一次包装 `core.ErrWebEngineMissing` 的 `*core.WebError`：请提示用户安装并重新启动应用。
 - 从第一帧起就处于 `DisplayNone` 下的视图不会创建，首次显示前什么也不加载，用户从未打开的标签页因此不占用网页进程；要提前加载页面，对它的 `Ref` 调用 `Reload`。之后再隐藏的视图会继续运行。Linux 上页面总要等到显示才加载。
+- `RunInBackground` 让页面在视图看不见时（例如窗口隐藏时）继续运行，适用于 macOS 14、iOS 17 及以上。不设置时，WebKit 会在页面最后一次显示的几分钟后，或从未显示过的页面加载几秒后，把它连同定时器一起挂起。设置后定时器仍会像浏览器的后台标签页那样变慢，iOS 也仍会在后台挂起整个应用。Windows、Linux、Android 和 Web 不会因为页面看不见而挂起它。
 
 tvOS 和小程序没有网页视图：那里 `cx.Env().HasWebView()` 为 false，视图会通过 `OnError` 报错。在这些目标上请显示别的内容。
 

@@ -18,6 +18,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 - `UserAgent` thay user agent; `UserAgentSuffix` nối thêm vào nó.
 - `InjectedJavaScriptBeforeContent` chạy script trước script của trang.
 - View nằm dưới `DisplayNone` ngay từ khung hình đầu sẽ không được tạo và không tải gì cho đến khi hiện lần đầu, nên các tab không bao giờ mở không tốn tiến trình web; gọi `Reload` trên `Ref` của nó để tải trang sớm hơn. Nếu bị ẩn sau đó, nó vẫn chạy. Trên Linux trang luôn chờ đến khi được hiện.
+- `RunInBackground` giữ trang tiếp tục chạy khi view của nó không nhìn thấy được, chẳng hạn trong cửa sổ bị ẩn, trên macOS 14 và iOS 17 trở lên. Nếu không, WebKit tạm dừng trang, kể cả bộ hẹn giờ, vài phút sau lần hiện cuối, hoặc vài giây sau khi tải nếu chưa từng hiện. Bộ hẹn giờ của trang vẫn chậm lại, như trong tab nền của trình duyệt, và iOS vẫn tạm dừng cả ứng dụng khi ở nền. Windows, Linux, Android và web không tạm dừng trang chỉ vì nó không nhìn thấy được.
 
 tvOS và mini program không có web view: ở đó `cx.Env().HasWebView()` là false, và view báo lỗi qua `OnError`. Hãy hiển thị thứ khác trên các target này.
 

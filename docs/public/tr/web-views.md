@@ -18,6 +18,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 - `UserAgent` kullanıcı aracısını değiştirir; `UserAgentSuffix` sonuna ekler.
 - `InjectedJavaScriptBeforeContent`, sayfanın kendi betiklerinden önce bir betik çalıştırır.
 - İlk kareden itibaren `DisplayNone` altında olan bir görünüm oluşturulmaz ve ilk kez gösterilene kadar hiçbir şey yüklemez; böylece hiç açılmayan sekmeler web süreci harcamaz. Sayfayı daha önce yüklemek için `Ref`'inde `Reload` çağırın. Sonradan gizlenirse çalışmaya devam eder. Linux'ta sayfa her zaman gösterilmeyi bekler.
+- `RunInBackground`, macOS 14 ve iOS 17 veya sonrasında, görünümü gizli bir pencerede olduğu gibi gözden uzaktayken sayfayı çalışır tutar. Aksi hâlde WebKit sayfayı, zamanlayıcılarıyla birlikte, son gösterilmesinden dakikalar sonra, hiç gösterilmediyse yüklenmesinden saniyeler sonra askıya alır. Zamanlayıcıları yine de tarayıcının arka plan sekmesindeki gibi yavaşlar ve iOS arka planda uygulamanın tamamını askıya almayı sürdürür. Windows, Linux, Android ve web, sayfayı gözden uzak olduğu için askıya almaz.
 
 tvOS ve mini programlarda web görünümü yoktur: orada `cx.Env().HasWebView()` false olur ve görünüm `OnError` ile bir hata bildirir. Bu hedeflerde başka bir şey gösterin.
 

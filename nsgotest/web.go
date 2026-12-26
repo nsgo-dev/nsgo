@@ -30,6 +30,7 @@ type WebConfig struct {
 	PinchZoom           bool
 	BackForwardGestures bool
 	Mobile              bool
+	RunInBackground     bool
 	// DownloadDir is where downloads go. An empty path disables saving them
 	// unless DownloadStart is set.
 	DownloadDir string
@@ -64,6 +65,7 @@ func webConfig(c driver.WebConfig) WebConfig {
 		PinchZoom:                       c.PinchZoom,
 		BackForwardGestures:             c.BackForwardGestures,
 		Mobile:                          c.Mobile,
+		RunInBackground:                 c.RunInBackground,
 		DownloadDir:                     c.DownloadDir,
 		DownloadStart:                   c.DownloadStart,
 		Restricted:                      c.Restricted,

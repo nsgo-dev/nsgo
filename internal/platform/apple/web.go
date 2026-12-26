@@ -674,6 +674,9 @@ func (w *Web) make() {
 	// new window. iOS already uses this pop-up policy.
 	config.Send(sel("preferences")).Send(sel("setJavaScriptCanOpenWindowsAutomatically:"), false)
 	allowWebFullScreen(config)
+	if w.config.RunInBackground {
+		runInBackground(config)
+	}
 	// WebKit appends the application name to its default user agent after a space, and a view reads it only as it is made; iOS's default name, such as Mobile/15E148, stays before the suffix.
 	if suffix := w.config.UserAgentSuffix; suffix != "" {
 		name := GoString(config.Send(sel("applicationNameForUserAgent")))
@@ -732,6 +735,15 @@ func (w *Web) make() {
 	w.made = true
 	if p := w.config.Subresources; p != nil {
 		w.restrictSubresources(p)
+	}
+}
+
+// runInBackground has WebKit leave pages made with config running while their view is out of its window or its window does not show, which it otherwise suspends.
+func runInBackground(config objc.ID) {
+	const none = 2 // WKInactiveSchedulingPolicyNone
+	// macOS 14 and iOS 17.
+	if prefs := config.Send(sel("preferences")); responds(prefs, "setInactiveSchedulingPolicy:") {
+		prefs.Send(sel("setInactiveSchedulingPolicy:"), none)
 	}
 }
 
