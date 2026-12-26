@@ -300,3 +300,84 @@ func TestSurfaceEndWebProcess(t *testing.T) {
 		t.Fatalf("secondary surface pending Evaluate = %v, want ErrWebProcessGone", evalErr)
 	}
 }
+
+// Each window's keys look in its own application menu on Windows and Linux, where a window without an item for the key asks the app's own surface on Linux; macOS has one menu bar for every window. A role item acts on the window the key was pressed in.
+func TestMenuShortcutsInASecondWindow(t *testing.T) {
+	if Target() != "" {
+		t.Skip("checks the headless menu model")
+	}
+	for _, c := range []struct {
+		os         core.OS
+		notes, app string // what the shortcut both windows have, and the app's own surface's, run in the second window
+	}{
+		{core.OSWindows, "notes", ""},
+		{core.OSLinux, "notes", "app"},
+		{core.OSMacOS, "main", ""},
+	} {
+		t.Run(string(c.os), func(t *testing.T) {
+			var got []string
+			var mainEnv, notesEnv *core.Env
+			menu := func(items ...desktop.MenuItem) []desktop.MenuItem {
+				return []desktop.MenuItem{{Label: "File", Items: items}}
+			}
+			item := func(name, key string) desktop.MenuItem {
+				return desktop.MenuItem{Label: name, Shortcut: key, OnSelect: func() { got = append(got, name) }}
+			}
+			app := StartApp(t, func(cx *core.Scope) {
+				desktop.SetApplicationMenu(cx, menu(item("app", "mod+j"), item("app again", "mod+k")))
+				cx.SetMainView(func(cx *core.Scope) core.Node {
+					mainEnv = cx.Env()
+					desktop.SetApplicationMenu(cx, menu(item("main", "mod+n")))
+					return core.Text{Content: "main"}
+				})
+				desktop.OpenWindow(cx, desktop.WindowOptions{Title: "Notes", Width: 200, Height: 100}, func(cx *core.Scope) core.Node {
+					notesEnv = cx.Env()
+					cx.OnKeyWith("mod+shift+n", core.KeyOptions{YieldsToMenu: true}, func() { got = append(got, "binding") })
+					leaves := item("notes field", "mod+k")
+					leaves.When = core.MenuNotEditing
+					desktop.SetApplicationMenu(cx, menu(item("notes", "mod+n"), item("own", "mod+shift+n"), leaves,
+						desktop.MenuItem{Label: "Full Screen", Role: desktop.MenuToggleFullScreen, Shortcut: "mod+f11"}, desktop.MenuItem{Label: "Close", Role: desktop.MenuClose, Shortcut: "mod+w"}))
+					return core.Input{TestID: "field"}
+				})
+			}, Environment(core.Environment{OS: c.os, Idiom: core.IdiomDesktop}))
+			notes := app.Surface("title:Notes")
+			check := func(step, want string) {
+				t.Helper()
+				if s := strings.Join(got, " "); s != want {
+					t.Fatalf("%s ran %q, want %q", step, s, want)
+				}
+				got = nil
+			}
+			app.Key("mod+n")
+			check("mod+n in the main window", "main")
+			notes.Key("mod+n")
+			check("mod+n in the second window", c.notes)
+			notes.Key("mod+j")
+			check("mod+j in the second window", c.app)
+			if c.os == core.OSMacOS {
+				notes.ChooseMenu("File", "main")
+				check("choosing from the menu bar", "main")
+				return
+			}
+			notes.Key("mod+shift+n")
+			check("mod+shift+n in the second window", "own")
+			notes.ChooseMenu("File", "own")
+			check("choosing the second window's item", "own")
+			app.ChooseMenu("File", "main")
+			check("choosing the main window's item", "main")
+			notes.Key("mod+k")
+			check("mod+k in the second window", "notes field")
+			notes.Focus("id:field")
+			notes.Key("mod+k")
+			check("mod+k in the second window's field", "")
+			notes.Key("mod+f11")
+			if !core.Untracked(app.root, notesEnv.FullScreen) || core.Untracked(app.root, mainEnv.FullScreen) {
+				t.Fatal("Toggle Full Screen did not act on the second window alone")
+			}
+			notes.Key("mod+w")
+			if len(app.Surfaces()) != 1 || app.Surface("index:0") != app.surfaceMain {
+				t.Fatal("Close did not close the second window alone")
+			}
+		})
+	}
+}
