@@ -681,3 +681,83 @@ func TestDrawingPaintedLiteralZeroAlloc(t *testing.T) {
 		t.Fatalf("PaintDrawing on literal-color drawing allocated %.2f times per run, want 0", allocs)
 	}
 }
+
+func TestDrawingPathFastPathSemantics(t *testing.T) {
+	// Verify every pure path op preserves pathAside restoration, dither flags,
+	// EvenOdd/CCW flags, and clears noBind.
+	p := (&Path{}).Rect(100, 100, 10, 10)
+
+	cases := []struct {
+		name     string
+		call     func(*Drawing)
+		kind     DrawKind
+		paints   bool
+		evenOdd  bool
+		ccw      bool
+		restores bool
+	}{
+		{"BeginPath", func(d *Drawing) { d.BeginPath() }, DrawBeginPath, false, false, false, false},
+		{"MoveTo", func(d *Drawing) { d.MoveTo(10, 20) }, DrawMoveTo, false, false, false, true},
+		{"LineTo", func(d *Drawing) { d.LineTo(30, 40) }, DrawLineTo, false, false, false, true},
+		{"QuadTo", func(d *Drawing) { d.QuadTo(10, 20, 30, 40) }, DrawQuadTo, false, false, false, true},
+		{"CubicTo", func(d *Drawing) { d.CubicTo(1, 2, 3, 4, 5, 6) }, DrawCubicTo, false, false, false, true},
+		{"ClosePath", func(d *Drawing) { d.ClosePath() }, DrawClosePath, false, false, false, true},
+		{"Rect", func(d *Drawing) { d.Rect(1, 2, 3, 4) }, DrawRect, false, false, false, true},
+		{"RoundRect", func(d *Drawing) { d.RoundRect(1, 2, 30, 40, 5) }, DrawRoundRect, false, false, false, true},
+		{"Ellipse", func(d *Drawing) { d.Ellipse(10, 10, 5, 3) }, DrawEllipse, false, false, false, true},
+		{"Arc", func(d *Drawing) { d.Arc(10, 10, 5, 0, 1.5, true) }, DrawArc, false, false, true, true},
+		{"Fill", func(d *Drawing) { d.Fill() }, DrawFill, true, false, false, true},
+		{"FillEvenOdd", func(d *Drawing) { d.FillEvenOdd() }, DrawFill, true, true, false, true},
+		{"Stroke", func(d *Drawing) { d.Stroke() }, DrawStroke, true, false, false, true},
+		{"Clip", func(d *Drawing) { d.Clip() }, DrawClip, false, false, false, true},
+		{"ClipEvenOdd", func(d *Drawing) { d.ClipEvenOdd() }, DrawClip, false, true, false, true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, dither := range []bool{false, true} {
+				d := NewDrawing(nil)
+				d.SetDither(dither)
+				d.MoveTo(0, 0).LineTo(20, 0)
+				// FillPath puts the current path aside without clearing it.
+				d.FillPath(p, NonZero)
+				if !d.pathAside {
+					t.Fatalf("expected pathAside=true after FillPath")
+				}
+				// Trigger noBind via negative radius, then ensure the path op clears it.
+				d.Arc(0, 0, -1, 0, 1, false)
+				if !d.noBind {
+					t.Fatalf("expected noBind=true after negative-radius Arc")
+				}
+				before := len(d.Ops)
+				tc.call(d)
+				if d.pathAside {
+					t.Fatalf("dither=%v: pathAside remained true", dither)
+				}
+				if d.noBind {
+					t.Fatalf("dither=%v: noBind remained true", dither)
+				}
+				if tc.restores && len(d.Ops) <= before+1 {
+					t.Fatalf("dither=%v: expected restorePath ops before %s, got %d new ops", dither, tc.name, len(d.Ops)-before)
+				}
+				if !tc.restores && len(d.Ops) != before+1 {
+					t.Fatalf("dither=%v: BeginPath should not restore pathAside, got %d new ops", dither, len(d.Ops)-before)
+				}
+				last := d.Ops[len(d.Ops)-1]
+				if last.Kind != tc.kind {
+					t.Fatalf("last op kind = %v, want %v", last.Kind, tc.kind)
+				}
+				wantDither := dither && tc.paints
+				if last.Dither() != wantDither {
+					t.Fatalf("dither=%v: last.Dither() = %v, want %v", dither, last.Dither(), wantDither)
+				}
+				if (tc.kind == DrawFill || tc.kind == DrawClip) && last.EvenOdd() != tc.evenOdd {
+					t.Fatalf("last.EvenOdd() = %v, want %v", last.EvenOdd(), tc.evenOdd)
+				}
+				if tc.kind == DrawArc && last.CCW() != tc.ccw {
+					t.Fatalf("last.CCW() = %v, want %v", last.CCW(), tc.ccw)
+				}
+			}
+		})
+	}
+}

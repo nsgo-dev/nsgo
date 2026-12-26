@@ -112,3 +112,28 @@ func BenchmarkDrawingReplay4500Ops(b *testing.B) {
 	b.ReportMetric(float64(unsafe.Sizeof(DrawOp{})), "B/DrawOp")
 	b.ReportMetric(float64(len(d.Ops)), "ops/drawing")
 }
+
+func recordPurePathScene(d *Drawing) {
+	// 150 paths x 30 ops each (~4,500 pure path ops)
+	for s := range 150 {
+		y := float32(s * 5)
+		d.BeginPath().MoveTo(0, y)
+		for p := 1; p <= 25; p++ {
+			d.LineTo(float32(p*10), y+float32(p%5))
+		}
+		d.QuadTo(260, y+4, 270, y).ClosePath().Stroke()
+	}
+}
+
+func BenchmarkDrawingPurePath4500Ops(b *testing.B) {
+	d := &Drawing{}
+	recordPurePathScene(d)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		d.Reset()
+		recordPurePathScene(d)
+	}
+	b.ReportMetric(float64(unsafe.Sizeof(DrawOp{})), "B/DrawOp")
+	b.ReportMetric(float64(len(d.Ops)), "ops/drawing")
+}
