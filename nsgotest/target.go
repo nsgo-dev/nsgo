@@ -1456,7 +1456,8 @@ func (t *target) clear(v *View) {
 	t.check(t.surface.Key("Backspace"))
 }
 
-func (t *target) keys(v *View, key string) { t.check(t.surface.Key(key)) }
+// The surfaces know each key by its normalized name alone.
+func (t *target) keys(v *View, key string) { t.check(t.surface.Key(driver.NormalizeKey(key))) }
 
 // hold presses key and holds it, or lets it come up, where the surface can hold a key (testhost.KeyHoldSurface); elsewhere the test skips. A key not held fails its KeyUp.
 func (t *target) hold(key string, down bool) {
@@ -1465,20 +1466,21 @@ func (t *target) hold(key string, down bool) {
 	if !ok {
 		t.a.t.Skipf("nsgotest: %s: the platform cannot hold a key", t.a.stepName)
 	}
-	name := t.a.keyName(driver.NormalizeKey(key))
+	normalized := driver.NormalizeKey(key)
+	name := t.a.keyName(normalized)
 	if !down {
 		if _, ok := t.held[name]; !ok {
 			t.a.failf("nsgotest: %s: %q is not held; KeyDown holds a key", t.a.stepName, key)
 		}
 		delete(t.held, name)
-		t.check(s.KeyUp(key))
+		t.check(s.KeyUp(normalized))
 		return
 	}
 	if t.held == nil {
 		t.held = map[string]string{}
 	}
-	t.held[name] = key
-	t.check(s.KeyDown(key))
+	t.held[name] = normalized
+	t.check(s.KeyDown(normalized))
 }
 
 // releaseHeld lets every key KeyDown or KeyCodeDown and mouse button MouseDown still holds come up as the test ends, every other key, by name or by position, before any modifier, so neither the platform nor, on the web, the page keeps one held into the next app the test process opens, such as a later subtest's, and each key comes up with the modifiers it went down with. A key or button a window that has closed held is gone with it; such an up's error is ignored.

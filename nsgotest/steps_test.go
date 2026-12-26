@@ -71,6 +71,32 @@ func TestFocusedViewReceivesKeyDownBeforeTheKeymap(t *testing.T) {
 	}
 }
 
+// TestArrowKeysTakeBothNames holds bindings, Key, KeyDown and KeyUp to read ArrowLeft, as the web names it, and left as the same key (#6461).
+func TestArrowKeysTakeBothNames(t *testing.T) {
+	var bound []string
+	names := []string{"ArrowLeft", "right", "Shift+ArrowUp", "shift+down"}
+	app := Start(t, func(cx *core.Scope) core.Node {
+		for _, name := range names {
+			cx.OnKey(name, func() { bound = append(bound, name) })
+		}
+		return core.Text{TestID: "held", ContentFunc: func() string { return strings.Join(core.KeysDown(cx), " ") }}
+	})
+	for _, key := range []string{"left", "ArrowRight", "shift+up", "Shift+ArrowDown"} {
+		app.Key(key)
+	}
+	if !slices.Equal(bound, names) {
+		t.Errorf("bindings %q ran, want %q", bound, names)
+	}
+	app.KeyDown("ArrowLeft")
+	if got := app.Find("id:held").Text; got != "left" {
+		t.Errorf("after KeyDown the keys down are %q, want left", got)
+	}
+	app.KeyUp("left")
+	if got := app.Find("id:held").Text; got != "" {
+		t.Errorf("after KeyUp the keys down are %q, want none", got)
+	}
+}
+
 // TestKeysGoDownAndComeUpSeparately holds KeyDown and KeyUp to hold a key and release it, the view its down went to hearing OnKeyUp with the modifiers still held, a modifier KeyDown holds joining the keys after it, Key to fire OnKeyUp as a full press does, and core.KeysDown to read what is held; a KeyUp of a key not held and a KeyDown of a chord fail (#1046).
 func TestKeysGoDownAndComeUpSeparately(t *testing.T) {
 	var downs, ups []core.KeyEvent

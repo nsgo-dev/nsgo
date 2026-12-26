@@ -130,8 +130,10 @@ func SplitKeyStroke(key string) (mods []string, name string) {
 
 // NormalizeKey returns a single key stroke lowercased with its modifiers in
 // the order mod, ctrl, alt, shift, meta; "cmd" and "command" are meta,
-// "option" is alt, "control" is ctrl, "return" is "enter", and "print" and
-// "prtsc" are "printscreen".
+// "option" is alt, "control" is ctrl, "return" is "enter", "print" and
+// "prtsc" are "printscreen", and "arrowleft", "arrowright", "arrowup" and
+// "arrowdown", as the web names the arrow keys, are "left", "right", "up"
+// and "down".
 func NormalizeKey(key string) string {
 	parts, name := SplitKeyStroke(strings.ToLower(key))
 	switch name {
@@ -139,6 +141,8 @@ func NormalizeKey(key string) string {
 		name = "enter"
 	case "print", "prtsc":
 		name = "printscreen"
+	case "arrowleft", "arrowright", "arrowup", "arrowdown":
+		name = strings.TrimPrefix(name, "arrow")
 	}
 	alias := map[string]string{"cmd": "meta", "command": "meta", "option": "alt", "control": "ctrl"}
 	var given []string
