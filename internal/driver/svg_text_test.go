@@ -96,11 +96,11 @@ func TestSVGTextUsesPlatformTextEngineAndEmitsNativeTextOps(t *testing.T) {
 		t.Fatalf("DrawFillText ops = %d, want 1 (%+v)", len(texts), d.Ops)
 	}
 	op := texts[0]
-	if op.Text != "Hi" {
-		t.Errorf("text = %q, want %q", op.Text, "Hi")
+	if d.OpText(&op) != "Hi" {
+		t.Errorf("text = %q, want %q", d.OpText(&op), "Hi")
 	}
-	if op.Font.Family != "Inter, sans-serif" || op.Font.Size != 20 || op.Font.Weight != FontWeightBold || !op.Font.Italic {
-		t.Errorf("font = %+v", op.Font)
+	if f := d.OpFont(&op); f.Family != "Inter, sans-serif" || f.Size != 20 || f.Weight != FontWeightBold || !f.Italic {
+		t.Errorf("font = %+v", f)
 	}
 	// With svgTestEngine (1.0 em per rune), "Hi" at 20pt is 40pt wide:
 	// text-anchor="middle" shifts X1 by -20 (NOT the -12 approximation).
@@ -108,8 +108,8 @@ func TestSVGTextUsesPlatformTextEngineAndEmitsNativeTextOps(t *testing.T) {
 	if op.X != 100 || op.Y != 50 || op.X1 != -20 || op.Y1 != 5 {
 		t.Errorf("position = (%v,%v) offset (%v,%v), want (100,50) offset (-20,5)", op.X, op.Y, op.X1, op.Y1)
 	}
-	if op.TextAlign != TextAlignCenter || op.TextBaseline != BaselineMiddle {
-		t.Errorf("align=%v baseline=%v", op.TextAlign, op.TextBaseline)
+	if op.TextAlign() != TextAlignCenter || op.TextBaseline() != BaselineMiddle {
+		t.Errorf("align=%v baseline=%v", op.TextAlign(), op.TextBaseline())
 	}
 
 	fills := kindsOf(d.Ops, DrawFillColor)
@@ -136,14 +136,14 @@ func TestSVGTspanFlowAnchorsAndChunks(t *testing.T) {
 		t.Fatalf("texts = %+v, want 3 runs", texts)
 	}
 	// Chunk 1: "AB " (30pt) + "CD" (20pt) = 50pt total, centered at x=100 -> ax = -25.
-	if texts[0].Text != "AB " || texts[0].X != 100 || texts[0].Y != 30 || texts[0].X1 != -25 {
+	if d.OpText(&texts[0]) != "AB " || texts[0].X != 100 || texts[0].Y != 30 || texts[0].X1 != -25 {
 		t.Errorf("run 0 = %+v, want AB  at (100,30) X1=-25", texts[0])
 	}
-	if texts[1].Text != "CD" || texts[1].Font.Weight != FontWeightBold || texts[1].X != 130 || texts[1].Y != 30 || texts[1].X1 != -25 {
+	if d.OpText(&texts[1]) != "CD" || d.OpFont(&texts[1]).Weight != FontWeightBold || texts[1].X != 130 || texts[1].Y != 30 || texts[1].X1 != -25 {
 		t.Errorf("run 1 = %+v, want CD at (130,30) X1=-25", texts[1])
 	}
 	// Chunk 2 starts a new chunk at x=20, y=30+15=45, text-anchor="start" -> X1=0.
-	if texts[2].Text != "Line2" || texts[2].X != 20 || texts[2].Y != 45 || texts[2].X1 != 0 {
+	if d.OpText(&texts[2]) != "Line2" || texts[2].X != 20 || texts[2].Y != 45 || texts[2].X1 != 0 {
 		t.Errorf("run 2 = %+v, want Line2 at (20,45) X1=0", texts[2])
 	}
 }
@@ -187,13 +187,13 @@ func TestSVGTextEndAnchorAndBaselines(t *testing.T) {
 		t.Fatalf("got %d texts, want 6", len(texts))
 	}
 	// end anchor on 4 chars * 10pt = -40
-	if texts[0].X1 != -40 || texts[0].TextAlign != TextAlignEnd {
+	if texts[0].X1 != -40 || texts[0].TextAlign() != TextAlignEnd {
 		t.Errorf("end anchor = %+v", texts[0])
 	}
 	wantY1 := []float32{0, 8, 6.4, 3, -2, -2}
 	for i, want := range wantY1 {
 		if math.Abs(float64(texts[i].Y1-want)) > 1e-4 {
-			t.Errorf("text %d (%q) Y1 = %v, want %v", i, texts[i].Text, texts[i].Y1, want)
+			t.Errorf("text %d (%q) Y1 = %v, want %v", i, d.OpText(&texts[i]), texts[i].Y1, want)
 		}
 	}
 }
@@ -223,7 +223,7 @@ func TestSVGTextStrokeFillOpacityGradientsAndCurrentColor(t *testing.T) {
 	}
 	// First text uses currentColor (0xabcdef from SetFillColor) with opacity 0.5 via DrawAlpha.
 	alphas := kindsOf(d.Ops, DrawAlpha)
-	if len(alphas) != 1 || alphas[0].A != 0.5 {
+	if len(alphas) != 1 || alphas[0].A() != 0.5 {
 		t.Errorf("alphas = %+v, want single 0.5 alpha for currentColor text", alphas)
 	}
 	fillColors := kindsOf(d.Ops, DrawFillColor)
@@ -237,15 +237,15 @@ func TestSVGTextStrokeFillOpacityGradientsAndCurrentColor(t *testing.T) {
 		t.Errorf("strokeColors = %+v, want 0x00ff0080", strokeColors)
 	}
 	dashes := kindsOf(d.Ops, DrawLineDash)
-	if len(dashes) != 2 || dashes[0].Dash == nil || !slices.Equal(*dashes[0].Dash, LineDash{3, 1}) || dashes[1].Dash != nil {
+	if len(dashes) != 2 || d.OpDash(&dashes[0]) == nil || !slices.Equal(*d.OpDash(&dashes[0]), LineDash{3, 1}) || d.OpDash(&dashes[1]) != nil {
 		t.Errorf("dashes = %+v", dashes)
 	}
 	// Second text ("Grad", 4 chars * 20pt = 80pt wide, 20pt tall) gets an objectBoundingBox gradient mapped to its measured box.
 	grads := kindsOf(d.Ops, DrawFillGradient)
-	if len(grads) != 1 || grads[0].Gradient == nil {
+	if len(grads) != 1 || d.OpGradient(&grads[0]) == nil {
 		t.Fatalf("grads = %+v, want 1 text gradient", grads)
 	}
-	gm := grads[0].Gradient.Transform
+	gm := d.OpGradient(&grads[0]).Transform
 	// x=10, y=60-16=44, w=80, h=20
 	if gm != [6]float32{80, 0, 0, 20, 10, 44} {
 		t.Errorf("text bbox gradient transform = %v, want [80 0 0 20 10 44]", gm)
@@ -290,8 +290,8 @@ func TestSVGTextTransformsClipUseAndPaintersOrder(t *testing.T) {
 		t.Fatalf("painter order = %v, want %v", order, wantOrder)
 	}
 	texts := kindsOf(d.Ops, DrawFillText)
-	if texts[0].Text != "Rotated" || texts[1].Text != "Used" {
-		t.Errorf("texts = %q, %q", texts[0].Text, texts[1].Text)
+	if d.OpText(&texts[0]) != "Rotated" || d.OpText(&texts[1]) != "Used" {
+		t.Errorf("texts = %q, %q", d.OpText(&texts[0]), d.OpText(&texts[1]))
 	}
 }
 
@@ -312,19 +312,19 @@ func TestSVGTextWhitespaceAndFontShorthand(t *testing.T) {
 	if len(texts) != 4 {
 		t.Fatalf("texts = %+v, want 4", texts)
 	}
-	if texts[0].Text != "Hello world" {
-		t.Errorf("collapsed = %q, want %q", texts[0].Text, "Hello world")
+	if d.OpText(&texts[0]) != "Hello world" {
+		t.Errorf("collapsed = %q, want %q", d.OpText(&texts[0]), "Hello world")
 	}
-	if !texts[0].Font.Equal(Font{Family: "Georgia", Size: 18, Weight: FontWeightSemibold, Italic: true, Variant: FontSmallCaps}) {
-		t.Errorf("shorthand font = %+v", texts[0].Font)
+	if !d.OpFont(&texts[0]).Equal(Font{Family: "Georgia", Size: 18, Weight: FontWeightSemibold, Italic: true, Variant: FontSmallCaps}) {
+		t.Errorf("shorthand font = %+v", d.OpFont(&texts[0]))
 	}
-	if texts[1].Text != "  A  B  " {
-		t.Errorf("preserved = %q, want %q", texts[1].Text, "  A  B  ")
+	if d.OpText(&texts[1]) != "  A  B  " {
+		t.Errorf("preserved = %q, want %q", d.OpText(&texts[1]), "  A  B  ")
 	}
-	if texts[2].Text != "Big" || texts[2].Font.Size != 20 {
+	if d.OpText(&texts[2]) != "Big" || d.OpFont(&texts[2]).Size != 20 {
 		t.Errorf("big = %+v", texts[2])
 	}
-	if texts[3].Text != "Half" || texts[3].Font.Size != 10 {
+	if d.OpText(&texts[3]) != "Half" || d.OpFont(&texts[3]).Size != 10 {
 		t.Errorf("half = %+v", texts[3])
 	}
 }

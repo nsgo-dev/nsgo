@@ -89,16 +89,16 @@ func TestCanvasDrawSVGVectorsGradientsAndNativeText(t *testing.T) {
 	if len(fillTexts) != 2 {
 		t.Fatalf("DrawFillText ops = %+v, want 2 spans ('Sales ', 'Q4')", fillTexts)
 	}
-	if fillTexts[0].Text != "Sales " || fillTexts[0].Font.Weight != core.FontWeightBold || fillTexts[0].Font.Family != "Inter" {
+	if f0 := canvas.Drawing.OpFont(&fillTexts[0]); canvas.Drawing.OpText(&fillTexts[0]) != "Sales " || f0.Weight != core.FontWeightBold || f0.Family != "Inter" {
 		t.Errorf("span 0 = %+v", fillTexts[0])
 	}
-	if fillTexts[1].Text != "Q4" || fillTexts[1].Font.Weight != core.FontWeightNormal || fillTexts[1].X <= fillTexts[0].X {
+	if f1 := canvas.Drawing.OpFont(&fillTexts[1]); canvas.Drawing.OpText(&fillTexts[1]) != "Q4" || f1.Weight != core.FontWeightNormal || fillTexts[1].X <= fillTexts[0].X {
 		t.Errorf("span 1 = %+v", fillTexts[1])
 	}
 	if fillTexts[0].X1 >= 0 || fillTexts[0].X1 != fillTexts[1].X1 {
 		t.Errorf("centered spans offsets = %v and %v, want matching negative offset", fillTexts[0].X1, fillTexts[1].X1)
 	}
-	if len(strokeTexts) != 1 || strokeTexts[0].Text != "Outline" {
+	if len(strokeTexts) != 1 || canvas.Drawing.OpText(&strokeTexts[0]) != "Outline" {
 		t.Fatalf("DrawStrokeText ops = %+v, want 1 'Outline'", strokeTexts)
 	}
 }
@@ -131,7 +131,8 @@ func TestCanvasDrawSVGAtIntrinsicSizeAndMalformedInput(t *testing.T) {
 		t.Fatal("badge-canvas not found")
 	}
 	var gotTranslate, gotScale, gotText bool
-	for _, op := range canvas.Ops {
+	for i := range canvas.Ops {
+		op := &canvas.Ops[i]
 		switch op.Kind {
 		case driver.DrawTranslate:
 			if op.X == 15 && op.Y == 25 {
@@ -142,7 +143,7 @@ func TestCanvasDrawSVGAtIntrinsicSizeAndMalformedInput(t *testing.T) {
 				gotScale = true
 			}
 		case driver.DrawFillText:
-			if op.Text == "OK" && op.X == 40 && op.Y == 19 {
+			if canvas.Drawing.OpText(op) == "OK" && op.X == 40 && op.Y == 19 {
 				gotText = true
 			}
 		}

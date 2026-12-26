@@ -40,7 +40,7 @@ func (p *canvasPlayer) atlas(op *driver.DrawOp) {
 	makePattern := func(surf uintptr) uintptr {
 		pat := cairoPatternCreateForSurface(surf)
 		cairoPatternSetExtend(pat, 3) // CAIRO_EXTEND_PAD
-		if op.Sampling == driver.ImageSamplingNearest {
+		if op.Sampling() == driver.ImageSamplingNearest {
 			const cairoFilterNearest = 3
 			cairoPatternSetFilter(pat, cairoFilterNearest)
 		}
@@ -132,9 +132,8 @@ func (p *canvasPlayer) atlasImages(op *driver.DrawOp, sprites driver.AtlasSprite
 		cairoTransform(p.cr, &m)
 		p.st.alpha = alpha * spriteAlpha
 		w, h := float32(b.Size.Width), float32(b.Size.Height)
-		p.image(&driver.DrawOp{Kind: driver.DrawImage, ImageIndex: op.ImageIndex, Sampling: op.Sampling,
-			Tinted: rgbTint != 0xffffffff, Color: rgbTint, W: w, H: h,
-			X1: float32(b.Origin.X), Y1: float32(b.Origin.Y), X2: w, Y2: h})
+		imgOp := p.drawing.AtlasSpriteImageOp(op, float32(b.Origin.X), float32(b.Origin.Y), w, h, 0, 0, w, h, rgbTint != 0xffffffff, rgbTint)
+		p.image(&imgOp)
 		cairoRestore(p.cr)
 	}
 	p.st.alpha = alpha

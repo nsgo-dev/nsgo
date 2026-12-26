@@ -349,6 +349,16 @@ type player struct {
 	// points and rects hold what one call adds.
 	points []CGPoint
 	rects  []CGRect
+	// atlasSlice overrides Drawing.AtlasSprites(op) while ditheredShadow
+	// renders one sprite at a time.
+	atlasSlice driver.AtlasSprites
+}
+
+func (p *player) atlasSprites(op *driver.DrawOp) driver.AtlasSprites {
+	if p.atlasSlice != nil {
+		return p.atlasSlice
+	}
+	return p.drawing.AtlasSprites(op)
 }
 
 // pathState is what the player knows of the current path.
@@ -453,7 +463,7 @@ func (p *player) moveTo(x, y float64) {
 func (p *player) play(at int) {
 	op := &p.ops[at]
 	ctx := p.ctx
-	if op.Dither && p.st().shadow && p.st().composite == driver.CompositeSourceOver &&
+	if op.Dither() && p.st().shadow && p.st().composite == driver.CompositeSourceOver &&
 		op.Kind != driver.DrawClear && p.ditheredShadow(at) {
 		return
 	}
@@ -472,7 +482,7 @@ func (p *player) play(at int) {
 	case driver.DrawScale:
 		cgContextScaleCTM(ctx, f(op.X), f(op.Y))
 	case driver.DrawRotate:
-		cgContextRotateCTM(ctx, f(op.A))
+		cgContextRotateCTM(ctx, f(op.A()))
 	case driver.DrawTransform:
 		cgContextConcatCTM(ctx, affine{A: f(op.X1), B: f(op.Y1), C: f(op.X2), D: f(op.Y2), X: f(op.X), Y: f(op.Y)})
 	case driver.DrawSetTransform:
@@ -499,10 +509,10 @@ func (p *player) play(at int) {
 		// With y pointing down, CoreGraphics' clockwise is the
 		// canvas's counterclockwise.
 		var clockwise int32
-		if op.CCW {
+		if op.CCW() {
 			clockwise = 1
 		}
-		cgContextAddArc(ctx, f(op.X), f(op.Y), max(f(op.R), 0), f(op.A0), f(op.A1), clockwise)
+		cgContextAddArc(ctx, f(op.X), f(op.Y), max(f(op.R()), 0), f(op.A0()), f(op.A1()), clockwise)
 		p.path = pathUnknown
 	case driver.DrawRect:
 		p.rects = append(p.rects[:0], Rect(f(op.X), f(op.Y), f(op.W), f(op.H)))
@@ -513,7 +523,7 @@ func (p *player) play(at int) {
 		// goes, so dashes start where they do on the other targets.
 		x, y := f(op.X), f(op.Y)
 		w, h := max(f(op.W), 0), max(f(op.H), 0)
-		r := min(max(f(op.R), 0), w/2, h/2)
+		r := min(max(f(op.R()), 0), w/2, h/2)
 		cgContextMoveToPoint(ctx, x+r, y)
 		cgContextAddArc(ctx, x+w-r, y+r, r, -math.Pi/2, 0, 0)
 		cgContextAddArc(ctx, x+w-r, y+h-r, r, 0, math.Pi/2, 0)
@@ -522,20 +532,20 @@ func (p *player) play(at int) {
 		cgContextClosePath(ctx)
 		p.path = pathUnknown
 	case driver.DrawEllipse:
-		cgContextAddEllipseInRect(ctx, Rect(f(op.X-op.R), f(op.Y-op.RY), 2*f(op.R), 2*f(op.RY)))
+		cgContextAddEllipseInRect(ctx, Rect(f(op.X-op.R()), f(op.Y-op.RY()), 2*f(op.R()), 2*f(op.RY())))
 		p.path = pathUnknown
 	case driver.DrawClosePath:
 		if p.open() {
 			cgContextClosePath(ctx)
 		}
 	case driver.DrawFill:
-		p.keep(at, func() { p.fillPath(op.EvenOdd) })
+		p.keep(at, func() { p.fillPath(op.EvenOdd()) })
 	case driver.DrawStroke:
 		p.keep(at, p.strokePath)
 	case driver.DrawClip:
 		p.st().clipped = true
 		p.keep(at, func() {
-			if op.EvenOdd {
+			if op.EvenOdd() {
 				cgContextEOClip(ctx)
 			} else {
 				cgContextClip(ctx)
@@ -548,29 +558,29 @@ func (p *player) play(at int) {
 		p.st().stroke, p.st().strokeGrad = op.Color, nil
 		p.color(cgContextSetStrokeColor, op.Color)
 	case driver.DrawFillGradient:
-		if op.Gradient != nil && len(op.Gradient.Stops) > 0 {
-			p.st().fillGrad = op.Gradient
+		if g := p.drawing.OpGradient(op); g != nil && len(g.Stops) > 0 {
+			p.st().fillGrad = g
 		}
 	case driver.DrawStrokeGradient:
-		if op.Gradient != nil && len(op.Gradient.Stops) > 0 {
-			p.st().strokeGrad = op.Gradient
+		if g := p.drawing.OpGradient(op); g != nil && len(g.Stops) > 0 {
+			p.st().strokeGrad = g
 		}
 	case driver.DrawLineWidth:
 		p.st().width = f(op.W)
 		cgContextSetLineWidth(ctx, f(op.W))
 	case driver.DrawLineCap:
-		p.st().cap = int32(op.Cap)
-		cgContextSetLineCap(ctx, int32(op.Cap))
+		p.st().cap = int32(op.Cap())
+		cgContextSetLineCap(ctx, int32(op.Cap()))
 	case driver.DrawLineJoin:
-		p.st().join = int32(op.Join)
-		cgContextSetLineJoin(ctx, int32(op.Join))
+		p.st().join = int32(op.Join())
+		cgContextSetLineJoin(ctx, int32(op.Join()))
 	case driver.DrawMiterLimit:
 		p.st().miter = f(op.W)
 		cgContextSetMiterLimit(ctx, f(op.W))
 	case driver.DrawLineDash:
 		var dash []float64
-		if op.Dash != nil {
-			for _, l := range *op.Dash {
+		if d := p.drawing.OpDash(op); d != nil {
+			for _, l := range *d {
 				dash = append(dash, float64(l))
 			}
 		}
@@ -578,21 +588,21 @@ func (p *player) play(at int) {
 	case driver.DrawLineDashOffset:
 		p.setDash(nil, f(op.W))
 	case driver.DrawAlpha:
-		p.st().alpha = min(max(f(op.A), 0), 1)
+		p.st().alpha = min(max(f(op.A()), 0), 1)
 		cgContextSetAlpha(ctx, p.st().alpha)
 	case driver.DrawComposite:
-		if int(op.Composite) < len(blendModes) {
-			p.st().composite = op.Composite
-			cgContextSetBlendMode(ctx, blendModes[op.Composite])
+		if c := op.Composite(); int(c) < len(blendModes) {
+			p.st().composite = c
+			cgContextSetBlendMode(ctx, blendModes[c])
 		}
 	case driver.DrawShadow:
 		k := cmp.Or(p.host.shadowScale, 1)
-		cgContextSetShadowWithColor(ctx, shadowOffset(f(op.X)*k, f(op.Y)*k, p.host.BaseUp), f(op.R)*k, p.cgColor(op.Color))
+		cgContextSetShadowWithColor(ctx, shadowOffset(f(op.X)*k, f(op.Y)*k, p.host.BaseUp), f(op.R())*k, p.cgColor(op.Color))
 		st := p.st()
 		st.shadow, st.cast = op.Color&0xff != 0, *op
 		st.shadowColor = op.Color
 		st.shadowOffset = CGSize{Width: f(op.X), Height: f(op.Y)}
-		st.shadowBlur = f(op.R)
+		st.shadowBlur = f(op.R())
 	case driver.DrawClear:
 		cgContextClearRect(ctx, Rect(f(op.X), f(op.Y), f(op.W), f(op.H)))
 	case driver.DrawFillText, driver.DrawStrokeText:
@@ -948,7 +958,8 @@ func cgGradient(stops []driver.GradientStop) uintptr {
 // filled with the fill color, or a gradient through the glyphs, or
 // stroked with the stroke settings.
 func (p *player) text(op *driver.DrawOp) {
-	if op.Text == "" {
+	text := p.drawing.OpText(op)
+	if text == "" {
 		return
 	}
 	st := p.st()
@@ -957,12 +968,12 @@ func (p *player) text(op *driver.DrawOp) {
 	if stroke {
 		color, grad = st.stroke, st.strokeGrad
 	}
-	t := driver.AttributedText{Text: op.Text, Style: driver.TextStyle{Font: op.Font, Color: color}}
+	t := driver.AttributedText{Text: text, Style: driver.TextStyle{Font: p.drawing.OpFont(op), Color: color}}
 	str := attributed(&t, t.Text, nil, nil)
 	line := ctLineCreateWithAttrString(str)
 	Release(str)
 	defer Release(line)
-	precise := op.TextRendering == driver.TextRenderingGeometricPrecision
+	precise := op.TextRendering() == driver.TextRenderingGeometricPrecision
 	show := func() {
 		// Glyphs draw upright in a context whose y axis points up. Flipping the text matrix instead would turn the lean of a font's own matrix, such as syntheticObliqueMatrix, to the left.
 		cgContextSaveGState(p.ctx)
@@ -1057,7 +1068,7 @@ func (p *player) image(op *driver.DrawOp) {
 		w, h = float64(points.Width), float64(points.Height)
 	}
 	tint := untinted
-	if op.Tinted {
+	if op.Tinted() {
 		tint = op.Color
 	}
 	part := op.X2 != 0 || op.Y2 != 0
@@ -1070,7 +1081,7 @@ func (p *player) image(op *driver.DrawOp) {
 		if temporary {
 			defer Release(tile)
 		}
-		p.drawImage(tile, f(op.X), f(op.Y), w, h, op.Sampling)
+		p.drawImage(tile, f(op.X), f(op.Y), w, h, op.Sampling())
 		return
 	}
 	src := cgImg
@@ -1093,7 +1104,7 @@ func (p *player) image(op *driver.DrawOp) {
 		}
 		defer Release(src)
 	}
-	p.drawImage(src, f(op.X), f(op.Y), w, h, op.Sampling)
+	p.drawImage(src, f(op.X), f(op.Y), w, h, op.Sampling())
 }
 
 func (p *player) drawImage(src uintptr, x, y, w, h float64, sampling driver.ImageSampling) {

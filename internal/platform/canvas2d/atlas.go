@@ -87,7 +87,7 @@ func (p *Player) atlas(op *driver.DrawOp) {
 		return idx, true
 	}
 
-	p.Ctx.Set("imageSmoothingEnabled", op.Sampling != driver.ImageSamplingNearest)
+	p.Ctx.Set("imageSmoothingEnabled", op.Sampling() != driver.ImageSamplingNearest)
 	if draw := atlasPlayer(); draw.Type() == js.TypeFunction {
 		data := make([]byte, 0, len(sprites)*48)
 		for _, sprite := range sprites {

@@ -203,10 +203,11 @@ func TestRenderStateDirtyRowCaching(t *testing.T) {
 	if rebuilt != 1 {
 		t.Fatalf("single-row edit rebuilt %d rows, want 1", rebuilt)
 	}
-	ops := canvasOps(t, app)
+	cv := canvasView(t, app)
 	hasText := func(want string) bool {
-		for _, op := range ops {
-			if op.Kind == driver.DrawFillText && strings.Contains(op.Text, want) {
+		for i := range cv.Ops {
+			op := &cv.Ops[i]
+			if op.Kind == driver.DrawFillText && strings.Contains(cv.Drawing.OpText(op), want) {
 				return true
 			}
 		}

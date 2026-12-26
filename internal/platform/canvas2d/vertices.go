@@ -47,7 +47,7 @@ func (p *Player) vertices(op *driver.DrawOp) {
 	if !WritePixels(c, pix) {
 		return
 	}
-	p.Ctx.Set("imageSmoothingEnabled", !aligned && op.Sampling != driver.ImageSamplingNearest)
+	p.Ctx.Set("imageSmoothingEnabled", !aligned && op.Sampling() != driver.ImageSamplingNearest)
 	p.Ctx.Call("drawImage", c, dst.X, dst.Y, float64(dst.Width)/dst.ScaleX, float64(dst.Height)/dst.ScaleY)
 }
 

@@ -120,7 +120,7 @@ type Program struct {
 
 // ProgramOf returns the program op, which Shades, runs.
 func ProgramOf(op *driver.DrawOp) Program {
-	return Program{driver.PaintShader(op.Shader).Program, op.Dither}
+	return Program{driver.PaintShader(op.Shader).Program, op.Dither()}
 }
 
 // maxSide is the longest side of a pass's texture: what every backend's
@@ -211,7 +211,7 @@ func plan(d *driver.Drawing, op *driver.DrawOp, m Affine, clip image.Rectangle, 
 			x, y := f(op.X), f(op.Y)
 			at := func(u, v float64) (float64, float64) { return x + (u-sx)/sw*w, y + (v-sy)/sh*h }
 			c := white
-			if op.Tinted {
+			if op.Tinted() {
 				c = premultiplied(op.Color)
 			}
 			quad(sx, sy, sx+sw, sy+sh, at, dst, pos, c)
@@ -271,7 +271,7 @@ func plan(d *driver.Drawing, op *driver.DrawOp, m Affine, clip image.Rectangle, 
 	if b.Empty() {
 		return Pass{}, false
 	}
-	if op.Dither && shader != nil {
+	if op.Dither() && shader != nil {
 		// The program's stage reads the pattern at the pass's own pixels,
 		// from its top or, as WebGL does, its bottom.
 		b = canvasdither.Align(b)
@@ -295,7 +295,7 @@ func plan(d *driver.Drawing, op *driver.DrawOp, m Affine, clip image.Rectangle, 
 // dithered would be rounded again, to steps. Sprites and triangles, which may
 // overlap, still fade as one image.
 func (p *Pass) Fade(op *driver.DrawOp, alpha float64) float64 {
-	if !op.Dither || op.Kind != driver.DrawShader && op.Kind != driver.DrawImage {
+	if !op.Dither() || op.Kind != driver.DrawShader && op.Kind != driver.DrawImage {
 		return alpha
 	}
 	a := float32(alpha)

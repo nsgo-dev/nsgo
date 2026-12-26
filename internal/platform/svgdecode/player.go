@@ -69,16 +69,17 @@ type paintState struct {
 // player plays a core.Drawing into premultiplied RGBA pixels, as the
 // platforms' canvases play it. It draws no text.
 type player struct {
-	w, h  int
-	pix   []byte
-	st    paintState
-	stack []paintState
-	path  []segment
-	start point // the current subpath's start
-	cur   point
-	has   bool // whether there is a current point
-	r     *rasterizer
-	over  bool // whether the work went over budget
+	drawing *driver.Drawing
+	w, h    int
+	pix     []byte
+	st      paintState
+	stack   []paintState
+	path    []segment
+	start   point // the current subpath's start
+	cur     point
+	has     bool // whether there is a current point
+	r       *rasterizer
+	over    bool // whether the work went over budget
 	// clipPixels counts the pixels of the clip masks made.
 	clipPixels int
 }
@@ -86,7 +87,8 @@ type player struct {
 // rasterize plays d into a w by h raster of premultiplied RGBA.
 func rasterize(d *driver.Drawing, w, h int) ([]byte, error) {
 	p := &player{
-		w: w, h: h,
+		drawing: d,
+		w:       w, h: h,
 		pix: make([]byte, w*h*4),
 		st:  paintState{ctm: identity, fill: driver.RGB(0), stroke: driver.RGB(0), width: 1, alpha: 1},
 		r:   newRasterizer(w, h),
@@ -115,7 +117,7 @@ func (p *player) play(op *driver.DrawOp) {
 	case driver.DrawScale:
 		p.st.ctm = p.st.ctm.mul(affine{a: x, d: y})
 	case driver.DrawRotate:
-		sin, cos := math.Sincos(float64(op.A))
+		sin, cos := math.Sincos(float64(op.A()))
 		p.st.ctm = p.st.ctm.mul(affine{a: cos, b: sin, c: -sin, d: cos})
 	case driver.DrawTransform:
 		p.st.ctm = p.st.ctm.mul(affine{a: float64(op.X1), b: float64(op.Y1), c: float64(op.X2), d: float64(op.Y2), e: x, f: y})
@@ -151,7 +153,7 @@ func (p *player) play(op *driver.DrawOp) {
 		p.moveTo(m.apply(x, y))
 	case driver.DrawRoundRect:
 		w, h := float64(op.W), float64(op.H)
-		r := max(min(float64(op.R), math.Abs(w)/2, math.Abs(h)/2), 0)
+		r := max(min(float64(op.R()), math.Abs(w)/2, math.Abs(h)/2), 0)
 		p.moveTo(p.st.ctm.apply(x+r, y))
 		p.lineTo(p.st.ctm.apply(x+w-r, y))
 		p.ellipseArc(x+w-r, y+r, r, r, -math.Pi/2, math.Pi/2)
@@ -163,34 +165,34 @@ func (p *player) play(op *driver.DrawOp) {
 		p.ellipseArc(x+r, y+r, r, r, math.Pi, math.Pi/2)
 		p.closePath()
 	case driver.DrawEllipse:
-		rx, ry := float64(op.R), float64(op.RY)
+		rx, ry := float64(op.R()), float64(op.RY())
 		p.moveTo(p.st.ctm.apply(x+rx, y))
 		p.ellipseArc(x, y, rx, ry, 0, 2*math.Pi)
 		p.closePath()
 	case driver.DrawClosePath:
 		p.closePath()
 	case driver.DrawFill:
-		p.fill(op.EvenOdd)
+		p.fill(op.EvenOdd())
 	case driver.DrawStroke:
 		p.stroke()
 	case driver.DrawClip:
-		p.clip(op.EvenOdd)
+		p.clip(op.EvenOdd())
 	case driver.DrawFillColor:
 		p.st.fill, p.st.fillGrad = op.Color, nil
 	case driver.DrawStrokeColor:
 		p.st.stroke, p.st.strokeGrad = op.Color, nil
 	case driver.DrawFillGradient:
-		p.st.fillGrad = op.Gradient
+		p.st.fillGrad = p.drawing.OpGradient(op)
 	case driver.DrawStrokeGradient:
-		p.st.strokeGrad = op.Gradient
+		p.st.strokeGrad = p.drawing.OpGradient(op)
 	case driver.DrawLineWidth:
 		p.st.width = float64(op.W)
 	case driver.DrawLineCap:
-		p.st.cap = op.Cap
+		p.st.cap = op.Cap()
 	case driver.DrawLineJoin:
-		p.st.join = op.Join
+		p.st.join = op.Join()
 	case driver.DrawAlpha:
-		p.st.alpha = min(max(float64(op.A), 0), 1)
+		p.st.alpha = min(max(float64(op.A()), 0), 1)
 	case driver.DrawClear:
 		p.clear(x, y, float64(op.W), float64(op.H))
 	}
@@ -246,15 +248,15 @@ func (p *player) ellipseArc(cx, cy, rx, ry, a0, sweep float64) {
 
 // arc adds an arc as the web's arc() does: joined to the path by a line.
 func (p *player) arc(op *driver.DrawOp) {
-	x, y, r := float64(op.X), float64(op.Y), float64(op.R)
-	a0, a1 := float64(op.A0), float64(op.A1)
+	x, y, r := float64(op.X), float64(op.Y), float64(op.R())
+	a0, a1 := float64(op.A0()), float64(op.A1())
 	const full = 2 * math.Pi
 	mod := func(v float64) float64 { return v - full*math.Floor(v/full) }
 	var sweep float64
 	switch {
-	case !op.CCW && a1-a0 >= full:
+	case !op.CCW() && a1-a0 >= full:
 		sweep = full
-	case !op.CCW:
+	case !op.CCW():
 		sweep = mod(a1 - a0)
 	case a0-a1 >= full:
 		sweep = -full
