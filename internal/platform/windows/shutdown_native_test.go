@@ -62,10 +62,7 @@ func TestPrimaryQuitTearsDownSecondaryWindowsPanelTrayAndMainGfx(t *testing.T) {
 		Run(app, Options{Title: title, Width: 220, Height: 140})
 	}()
 
-	primaryHWND := waitForWindow(t, title, done)
-	if primaryHWND == 0 {
-		return
-	}
+	primaryHWND := rootWindow(t, waitForWindow(t, title, done))
 	t.Cleanup(func() {
 		select {
 		case <-done:

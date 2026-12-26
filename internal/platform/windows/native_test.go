@@ -1073,6 +1073,18 @@ func TestWheelScrollsThroughAnOverlay(t *testing.T) {
 	}
 }
 
+// rootWindow returns the app's root window hwnd belongs to. A hidden tray surface initially inherits the app's title, so FindWindow can find it first; tests and their cleanup must use the root.
+func rootWindow(t *testing.T, hwnd uintptr) uintptr {
+	t.Helper()
+	onMain(t, hwnd, func(w *window) {
+		for w.hostWindow != nil {
+			w = w.hostWindow
+		}
+		hwnd = w.hwnd
+	})
+	return hwnd
+}
+
 // startApp runs app in a window titled title and returns it, closed when
 // the test ends.
 func startApp(t *testing.T, title string, app engine.App, width, height driver.Points) uintptr {
@@ -1104,14 +1116,7 @@ func startAppWith(t *testing.T, app engine.App, opts Options) uintptr {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the test app's engine did not start")
 	}
-	hwnd := waitForWindow(t, opts.Title, done)
-	// A hidden tray surface initially inherits the app's title. FindWindow can find it first; tests and cleanup must use the app's root HWND.
-	onMain(t, hwnd, func(w *window) {
-		for w.hostWindow != nil {
-			w = w.hostWindow
-		}
-		hwnd = w.hwnd
-	})
+	hwnd := rootWindow(t, waitForWindow(t, opts.Title, done))
 	t.Cleanup(func() {
 		if opts.test != nil {
 			// A test host's window ignores quit requests (finishQuit), so WM_CLOSE cannot end it: destroy it as the test host does (closeTestApp).
