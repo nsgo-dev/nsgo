@@ -80,4 +80,5 @@ func main() {
 	fmt.Println(probeLstar(v * 100))
 	fmt.Println(probeKeyframe(driver.KeyframeAnimation{Keyframes: driver.KeyframesBounce}, time.Duration(v*float64(time.Second))))
 	fmt.Println(probeCurve(driver.EaseInOut, v))
+	fmt.Println((&driver.Gradient{Stops: []driver.ColorStop{{Color: c}, {Color: driver.RGB(0xffffff)}}}).Paint(driver.Size{Width: 10, Height: 10}))
 }
