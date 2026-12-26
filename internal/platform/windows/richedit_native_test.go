@@ -125,6 +125,18 @@ func TestRichEditNativeEditingUndoMaskingScrollAndDraw(t *testing.T) {
 		return nil
 	}
 
+	// AutoFocus is applied after the window opens; characters posted before it reach no field.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var focused bool
+		onMain(t, hwnd, func(w *window) { focused = w.focusedField() != nil })
+		if focused {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the plain field did not take the focus")
+		}
+	}
+
 	// 1. Plain input: verify ITextServices2 is active, spell checking enabled, editing, selection, and native undo/redo work.
 	typeText(hwnd, "hello")
 	waitForTitle(t, hwnd, title+"|hello||", 5*time.Second)
