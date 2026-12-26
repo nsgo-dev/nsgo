@@ -334,6 +334,8 @@ type App struct {
 	diskSpace         driver.DiskSpaceResult
 	userDirs          map[core.StandardDir]string
 	userDirsPinned    bool
+	// launch is what the system started the app for (LaunchedWith).
+	launch Launch
 
 	t    testing.TB
 	size driver.Size
@@ -973,6 +975,9 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		if a.viewPacing {
 			t.Skip("nsgotest: ViewPacing exercises lazy rows and view culling, which runs headless only")
 		}
+		if len(a.launch.events()) > 0 {
+			t.Skip("nsgotest: LaunchedWith reports what the system starts the app for, which runs headless only")
+		}
 		a.startTarget(view, fn)
 		return a
 	}
@@ -1192,6 +1197,9 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		view = core.AppRoot(fn)
 	}
 	a.launchPurchases()
+	for _, ev := range a.launch.events() {
+		a.post(ev)
+	}
 	a.tree.Mount(view)
 	a.done()
 	return a
