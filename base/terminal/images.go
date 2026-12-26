@@ -199,66 +199,7 @@ func (v *view) finishGraphics(snap graphicsSnapshot, rs *vt.RenderState) {
 	// Sort before choosing a virtual target without an explicit placement ID.
 	slices.SortFunc(virtual, func(a, b vt.Placement) int { return cmpID(a.ID, b.ID) })
 	if len(virtual) > 0 {
-		rs.Rows()
-		for y := 0; rs.NextRow(); y++ {
-			var prev placeholder
-			previous := false
-			for x, c := range rs.RowCells() {
-				if c.Codepoint != vt.ImagePlaceholder {
-					previous = false
-					continue
-				}
-				p := placeholderOf(rs.CellStyle(x), rs.CellGraphemes(x, nil))
-				if previous && p.follows(prev) {
-					if p.row < 0 {
-						p.row = prev.row
-					}
-					if p.col < 0 {
-						p.col = prev.col + 1
-					}
-					if p.high < 0 {
-						p.high = prev.high
-					}
-				}
-				p.row, p.col, p.high = max(p.row, 0), max(p.col, 0), max(p.high, 0)
-				prev, previous = p, true
-				id := p.low | uint32(p.high)<<24
-				for _, pl := range virtual {
-					if pl.ImageID != id || p.placement != 0 && p.placement != pl.ID {
-						continue
-					}
-					src, ok := source(id)
-					if !ok {
-						break
-					}
-					iw, ih := float32(src.Size.Width), float32(src.Size.Height)
-					cols, rows := pl.ParamCols, pl.ParamRows
-					if cols == 0 {
-						cols = int(math.Ceil(float64(iw / (v.cellW * v.ratio))))
-					}
-					if rows == 0 {
-						rows = int(math.Ceil(float64(ih / (v.cellH * v.ratio))))
-					}
-					if cols <= 0 || rows <= 0 || p.col >= cols || p.row >= rows {
-						break
-					}
-					gw, gh := float32(cols)*v.cellW, float32(rows)*v.cellH
-					scale := min(gw/iw, gh/ih)
-					w, h := iw*scale, ih*scale
-					if vt.IsPicture(id) {
-						// Made to fill its cells, whose size in whole pixels the grid is only close to.
-						w, h = gw, gh
-					}
-					cx, cy := v.padX+float32(x)*v.cellW, v.padY+float32(y)*v.cellH
-					g := graphic{source: src, imageID: id, placementID: pl.ID, z: pl.Z, sw: iw, sh: ih,
-						x: cx - float32(p.col)*v.cellW + (gw-w)/2, y: cy - float32(p.row)*v.cellH + (gh-h)/2, w: w, h: h}
-					if g, ok = g.crop(cx, cy, v.cellW, v.cellH); ok {
-						v.graphics = append(v.graphics, g)
-					}
-					break
-				}
-			}
-		}
+		v.appendVirtual(virtual, rs, source)
 	}
 	maps.DeleteFunc(v.imageCache, func(id uint32, _ graphicImage) bool {
 		return !seen[id]
@@ -275,6 +216,116 @@ func (v *view) finishGraphics(snap graphicsSnapshot, rs *vt.RenderState) {
 		}
 		return cmpID(a.placementID, b.placementID)
 	})
+}
+
+// virtualArea is a rectangle of cells that show the same part of a virtual placement: cols by rows cells from x, y on, the first of which shows column col and row row of the placement.
+type virtualArea struct {
+	pl                         *vt.Placement
+	x, y, col, row, cols, rows int
+}
+
+// appendVirtual adds what the placeholder cells show. Neighboring cells that show neighboring parts of an image are drawn as one, since cells end between two pixels, where two drawings would leave a seam.
+func (v *view) appendVirtual(virtual []vt.Placement, rs *vt.RenderState, source func(id uint32) (core.ImageSource, bool)) {
+	grid := func(pl *vt.Placement, size core.Size) (cols, rows int) {
+		cols, rows = pl.ParamCols, pl.ParamRows
+		if cols == 0 {
+			cols = int(math.Ceil(float64(float32(size.Width) / (v.cellW * v.ratio))))
+		}
+		if rows == 0 {
+			rows = int(math.Ceil(float64(float32(size.Height) / (v.cellH * v.ratio))))
+		}
+		return cols, rows
+	}
+	var areas []virtualArea
+	// above is where the areas that reach down to the row before start.
+	above, line := 0, 0
+	rs.Rows()
+	for y := 0; rs.NextRow(); y++ {
+		var prev placeholder
+		previous := false
+		line = len(areas)
+		for x, c := range rs.RowCells() {
+			if c.Codepoint != vt.ImagePlaceholder {
+				previous = false
+				continue
+			}
+			p := placeholderOf(rs.CellStyle(x), rs.CellGraphemes(x, nil))
+			if previous && p.follows(prev) {
+				if p.row < 0 {
+					p.row = prev.row
+				}
+				if p.col < 0 {
+					p.col = prev.col + 1
+				}
+				if p.high < 0 {
+					p.high = prev.high
+				}
+			}
+			p.row, p.col, p.high = max(p.row, 0), max(p.col, 0), max(p.high, 0)
+			prev, previous = p, true
+			id := p.low | uint32(p.high)<<24
+			for i := range virtual {
+				pl := &virtual[i]
+				if pl.ImageID != id || p.placement != 0 && p.placement != pl.ID {
+					continue
+				}
+				src, ok := source(id)
+				if !ok {
+					break
+				}
+				if cols, rows := grid(pl, src.Size); p.col >= cols || p.row >= rows {
+					break
+				}
+				if n := len(areas) - 1; n >= line {
+					if a := &areas[n]; a.pl == pl && a.x+a.cols == x && a.row == p.row && a.col+a.cols == p.col {
+						a.cols++
+						break
+					}
+				}
+				areas = append(areas, virtualArea{pl: pl, x: x, y: y, col: p.col, row: p.row, cols: 1, rows: 1})
+				break
+			}
+		}
+		// Those of this row that go on what is above them become part of it. One that does moves to the end, so that the next row finds it there.
+		reach := slices.Clone(areas[above:line])
+		for i := line; i < len(areas); i++ {
+			a := &areas[i]
+			at := slices.IndexFunc(reach, func(r virtualArea) bool {
+				return r.pl == a.pl && r.x == a.x && r.cols == a.cols && r.col == a.col && r.y+r.rows == a.y && r.row+r.rows == a.row
+			})
+			if at >= 0 {
+				r := reach[at]
+				r.rows++
+				*a = r
+				areas[above+at].rows = 0
+			}
+		}
+		above = line
+	}
+	for _, a := range areas {
+		if a.rows == 0 {
+			continue
+		}
+		src, ok := source(a.pl.ImageID)
+		if !ok {
+			continue
+		}
+		cols, rows := grid(a.pl, src.Size)
+		iw, ih := float32(src.Size.Width), float32(src.Size.Height)
+		gw, gh := float32(cols)*v.cellW, float32(rows)*v.cellH
+		scale := min(gw/iw, gh/ih)
+		w, h := iw*scale, ih*scale
+		if vt.IsPicture(a.pl.ImageID) {
+			// Made to fill its cells, whose size in whole pixels the grid is only close to.
+			w, h = gw, gh
+		}
+		x, y := v.padX+float32(a.x)*v.cellW, v.padY+float32(a.y)*v.cellH
+		g := graphic{source: src, imageID: a.pl.ImageID, placementID: a.pl.ID, z: a.pl.Z, sw: iw, sh: ih,
+			x: x - float32(a.col)*v.cellW + (gw-w)/2, y: y - float32(a.row)*v.cellH + (gh-h)/2, w: w, h: h}
+		if g, ok := g.crop(x, y, float32(a.cols)*v.cellW, float32(a.rows)*v.cellH); ok {
+			v.graphics = append(v.graphics, g)
+		}
+	}
 }
 
 // placementGeometry keeps natural image pixels and offsets physical, but maps explicit cell counts to the actual fractional canvas grid. The VT API reports integral cell pixels; scaling its whole rectangle would stretch natural images.
