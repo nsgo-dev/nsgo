@@ -139,7 +139,7 @@ The arrow keys move between tabs. `Axis` picks one pair, Left and Right for a ro
 
 ## Dialog
 
-`base.Dialog` takes backdrop, layer and popup styles, an `Animation` or a `TransitionShader`, and your children. `OnConfirm` runs on Return. `Presentation` picks an iOS presentation. `base.Sheet` slides from any edge (a bottom sheet lifts above `Env.KeyboardHeight`, subtracts it from its bottom safe-area inset, caps its max height to the remaining space, and calls `DismissKeyboard` on close). Give a bottom sheet `Detents` (`DetentMedium`, `DetentLarge`, `DetentHeight`, `DetentFraction`) and it rests at those heights, a drag moving it between them; `Detent` or `DefaultDetent` picks one, `OnDetentChange` hears the user's, and `Grabber` adds a handle that steps through them; `base.Popover` anchors to a trigger. `base.ShowAlertDialog` shows the system's alert:
+`base.Dialog` takes backdrop, layer and popup styles, an `Animation` or a `TransitionShader`, and your children. `OnConfirm` runs on Return. `Presentation` picks an iOS presentation. `base.Sheet` slides from any edge (a bottom sheet lifts above `Env.KeyboardHeight`, subtracts it from its bottom safe-area inset, caps its max height to the remaining space, and calls `DismissKeyboard` on close). Give a bottom sheet `Detents` (`DetentMedium`, `DetentLarge`, `DetentHeight`, `DetentFraction`) and it rests at those heights, a drag moving it between them; `Detent` or `DefaultDetent` picks one, `OnDetentChange` hears the user's (its `Height` and `Fraction` read its value back, to save it), and `Grabber` adds a handle that steps through them; `base.Popover` anchors to a trigger. `base.ShowAlertDialog` shows the system's alert:
 
 ```go
 base.ShowAlertDialog(cx, base.AlertDialog{

@@ -205,6 +205,22 @@ func DetentHeight(h core.Points) SheetDetent {
 // the top safe area.
 func DetentFraction(f float64) SheetDetent { return SheetDetent{kind: detentFraction, value: f} }
 
+// Height returns the height DetentHeight made the detent of, and false for any other detent. With Fraction and comparisons to DetentMedium and DetentLarge it tells every detent apart, so an app can save the one OnDetentChange reports and make it again.
+func (d SheetDetent) Height() (core.Points, bool) {
+	if d.kind != detentHeight {
+		return 0, false
+	}
+	return core.Points(d.value), true
+}
+
+// Fraction returns the share of the room DetentFraction made the detent of, as given, and false for any other detent.
+func (d SheetDetent) Fraction() (float64, bool) {
+	if d.kind != detentFraction {
+		return 0, false
+	}
+	return d.value, true
+}
+
 // height is the detent's in a viewport screen tall with room below its
 // top safe area, within that room.
 func (d SheetDetent) height(screen, room core.Points) core.Points {

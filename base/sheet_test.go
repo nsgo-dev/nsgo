@@ -170,6 +170,33 @@ func TestSheetClosesOnASwipePastItsSmallestDetent(t *testing.T) {
 	}
 }
 
+func TestSheetDetentsReportWhatMadeThem(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		detent        base.SheetDetent
+		height        core.Points
+		fraction      float64
+		isHeight, isF bool
+	}{
+		{name: "none"},
+		{name: "medium", detent: base.DetentMedium},
+		{name: "large", detent: base.DetentLarge},
+		{name: "height", detent: base.DetentHeight(320.5), height: 320.5, isHeight: true},
+		{name: "zero height", detent: base.DetentHeight(0), isHeight: true},
+		{name: "fraction", detent: base.DetentFraction(0.4), fraction: 0.4, isF: true},
+		{name: "fraction past the room", detent: base.DetentFraction(1.5), fraction: 1.5, isF: true},
+	} {
+		h, isHeight := tc.detent.Height()
+		f, isF := tc.detent.Fraction()
+		if h != tc.height || isHeight != tc.isHeight || f != tc.fraction || isF != tc.isF {
+			t.Errorf("%s: Height() = %v, %v and Fraction() = %v, %v", tc.name, h, isHeight, f, isF)
+		}
+		if isHeight && base.DetentHeight(h) != tc.detent || isF && base.DetentFraction(f) != tc.detent {
+			t.Errorf("%s is not the detent its value makes", tc.name)
+		}
+	}
+}
+
 func TestSheetIgnoresCancelsWhileItCloses(t *testing.T) {
 	var open *core.Signal[bool]
 	cancels := 0

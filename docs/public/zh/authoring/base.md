@@ -137,7 +137,7 @@ base.Tabs{Label: "分区", IndicatorStyle: core.Style{Height: core.Pt(2), Backgr
 
 ## Dialog
 
-`base.Dialog` 接受背景、层和弹出框的样式，`Animation` 或 `TransitionShader`，以及你的子元素。`OnConfirm` 在按回车时运行。`Presentation` 选择 iOS 的呈现方式。`base.Sheet` 从任意边滑出（底部面板会在 `Env.KeyboardHeight` 大于 0 时自动抬升、扣减底部安全区避免重复叠加、按剩余高度约束最大高度，并在关闭时调用 `DismissKeyboard`）。给底部面板设 `Detents`（`DetentMedium`、`DetentLarge`、`DetentHeight`、`DetentFraction`），它就停在这些高度，拖动在它们之间移动；`Detent` 或 `DefaultDetent` 选定其一，`OnDetentChange` 收到用户的改动，`Grabber` 加一个逐级切换的把手；`base.Popover` 锚定在触发器上。`base.ShowAlertDialog` 显示系统的提醒框：
+`base.Dialog` 接受背景、层和弹出框的样式，`Animation` 或 `TransitionShader`，以及你的子元素。`OnConfirm` 在按回车时运行。`Presentation` 选择 iOS 的呈现方式。`base.Sheet` 从任意边滑出（底部面板会在 `Env.KeyboardHeight` 大于 0 时自动抬升、扣减底部安全区避免重复叠加、按剩余高度约束最大高度，并在关闭时调用 `DismissKeyboard`）。给底部面板设 `Detents`（`DetentMedium`、`DetentLarge`、`DetentHeight`、`DetentFraction`），它就停在这些高度，拖动在它们之间移动；`Detent` 或 `DefaultDetent` 选定其一，`OnDetentChange` 收到用户的改动（`Height` 和 `Fraction` 读出它的值，便于保存），`Grabber` 加一个逐级切换的把手；`base.Popover` 锚定在触发器上。`base.ShowAlertDialog` 显示系统的提醒框：
 
 ```go
 base.ShowAlertDialog(cx, base.AlertDialog{
