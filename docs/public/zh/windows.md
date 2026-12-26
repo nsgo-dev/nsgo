@@ -26,6 +26,7 @@ func App(app *core.Scope) {
 
 - `desktop.SetWindowConstraints` 限制尺寸，并可禁止调整大小、最小化或最大化。
 - `desktop.SetWindowFrame` 移动和调整窗口；`desktop.Frame` 读取它。Wayland 自己放置窗口，请检查 `desktop.CanPlaceWindows`。
+- `Window.Focused` 跟踪应用的哪个窗口或面板接收键盘输入，macOS 唯一的菜单栏可以据此作用于最前面的窗口。`cx.Env().WindowFocused()` 对内容所在的窗口给出同样的结果，例如用来把标题栏画成非活跃样式，在手机和网页上也可用。
 - `desktop.SetMaximized` 最大化；`nsgo.WindowMaximized()` 让主窗口以最大化打开；`desktop.SetMainWindowMaximized` 则在应用函数中、`nsgo.SetMainView` 之前，按应用保存的状态这样做。
 - `desktop.SetWindowLevel` 让窗口浮在其他窗口之上，用 `WindowLevelScreenSaver` 还能盖过其他应用已打开的菜单，适合截图遮罩；`desktop.SetWindowWorkspaces` 让它出现在每个工作区，比如计时器。
 - `WindowOptions.Parent` 创建随父窗口关闭的子窗口。

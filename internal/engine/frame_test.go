@@ -226,3 +226,44 @@ func TestManualClockSuppressesPlatformFramesAndStepsDeterministically(t *testing
 		t.Fatalf("window frame timestamps = %v (n=%d), want %v (n=%d)", windowTimes, len(windowTimes), want, len(want))
 	}
 }
+
+// TestFrameWindowTellsWhichWindowHasTheKeyboard: what the backends report is what core.Window.Focused says, before the window shows too.
+func TestFrameWindowTellsWhichWindowHasTheKeyboard(t *testing.T) {
+	app := &recordingFrameWindow{mounted: make(chan struct{}, 1), next: make(chan uint32, 32)}
+	var scope *core.Scope
+	var windows [2]*core.Window
+	e := Start(app, core.AppRoot(func(cx *core.Scope) {
+		scope = cx
+		for i := range windows {
+			windows[i] = cx.OpenWindow(core.WindowOptions{}, func(*core.Scope) core.Node { return core.View{} })
+		}
+	}), Options{Windows: &core.WindowOptions{Width: 200, Height: 100}})
+	defer e.Close()
+	app.wait(t, "two windows to open", func() bool { return len(app.items(driver.ItemOpenSurface)) == 2 })
+	var of [2]*Engine
+	for i, it := range app.items(driver.ItemOpenSurface) {
+		id := it.Surface().ID
+		of[i] = e.Attach(id, &recordingFrameWindow{id: id, next: app.next})
+	}
+	check := func(want ...bool) {
+		t.Helper()
+		e.Sync()
+		got := make(chan []bool, 1)
+		scope.Post(func() {
+			got <- core.Untracked(scope, func() []bool { return []bool{windows[0].Focused(), windows[1].Focused()} })
+		})
+		if g := <-got; !slices.Equal(g, want) {
+			t.Fatalf("Focused is %v, want %v", g, want)
+		}
+	}
+	check(false, false)
+	of[0].SetFrameWindow(false, true)
+	check(true, false)
+	of[0].SetFrameWindow(true, true)
+	check(true, false)
+	of[0].SetFrameWindow(true, false)
+	of[1].SetFrameWindow(true, true)
+	check(false, true)
+	of[1].SetFrameWindow(true, false)
+	check(false, false)
+}

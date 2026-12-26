@@ -1321,6 +1321,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 				}
 			case m.frameWindow != frameWindowUnknown:
 				frames.updateWindow(s, m.frameWindow)
+				t.SetWindowFocused(m.frameWindow.focused())
 			case m.resize != nil:
 				// One batch, so no effect sees the new size with the old environment it came with.
 				root.Batch(func() {
@@ -2029,16 +2030,16 @@ func (e *Engine) FrameAt(at time.Time) {
 	e.push(message{surface: e.surface, frame: true, frameAt: at})
 }
 
-// SetFrameWindow reports whether this window can drive frame callbacks and
-// whether it has the keyboard focus. The engine uses the window's own state
-// independently of the environment the app or a test sees.
+// SetFrameWindow reports whether this window can drive frame callbacks and whether it has the keyboard focus, which the app reads as core.Window.Focused. The engine uses the window's own state independently of the environment the app or a test sees. A window about to show for the first time and take the keyboard is not visible yet and already focused, so that its first frame is drawn so.
 func (e *Engine) SetFrameWindow(visible, focused bool) {
 	state := frameWindowHidden
-	if visible {
+	switch {
+	case visible && focused:
+		state = frameWindowFocused
+	case visible:
 		state = frameWindowVisible
-		if focused {
-			state = frameWindowFocused
-		}
+	case focused:
+		state = frameWindowHiddenFocused
 	}
 	e.push(message{surface: e.surface, frameWindow: state})
 }

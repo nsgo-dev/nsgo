@@ -5,9 +5,15 @@ type frameWindow uint32
 const (
 	frameWindowUnknown frameWindow = iota
 	frameWindowHidden
+	// frameWindowHiddenFocused has the keyboard and cannot drive frames: a covered window, or one about to show with the keyboard.
+	frameWindowHiddenFocused
 	frameWindowVisible
 	frameWindowFocused
 )
+
+func (w frameWindow) hidden() bool { return w == frameWindowHidden || w == frameWindowHiddenFocused }
+
+func (w frameWindow) focused() bool { return w == frameWindowHiddenFocused || w == frameWindowFocused }
 
 // frameRequests routes the reactive graph's single pending frame to a
 // window that can supply it. Only the engine goroutine uses it.
@@ -31,7 +37,7 @@ func (f *frameRequests) pick(surfaces map[uint32]*surface) *surface {
 	}
 	var best *surface
 	for id, s := range surfaces {
-		if id == 0 || s.frameWindow == frameWindowHidden {
+		if id == 0 || s.frameWindow.hidden() {
 			continue
 		}
 		if best == nil || s.lastFocused > best.lastFocused ||
@@ -72,7 +78,7 @@ func (f *frameRequests) receive(id uint32, surfaces map[uint32]*surface) bool {
 			return false
 		}
 	}
-	if f.driver.frameWindow == frameWindowHidden && f.driver.id != 0 {
+	if f.driver.frameWindow.hidden() && f.driver.id != 0 {
 		return false
 	}
 	f.wanted, f.driver = false, nil

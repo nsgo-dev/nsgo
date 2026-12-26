@@ -170,7 +170,7 @@ HarmonyOS target tests have fresh data, cache and log directories under `os.Temp
 
 For background macOS runs of single-window apps, use `-offscreen` with `nsgotest.Main` or `MainFunc`. Captures redraw the view. Text fields, keyboard steps, menus, panels and system dialogs fail offscreen. Treat a visible rerun as a separate choice. The flag cannot isolate a test's own system calls.
 
-On macOS, test windows accept only the test host's input. Desktop focus changes and clicks in other apps do not hide a `HideOnBlur` panel. Use `Surface.BlurWindow()` to test hiding a panel that takes focus.
+On macOS, test windows accept only the test host's input. Desktop focus changes and clicks in other apps do not hide a `HideOnBlur` panel. Use `Surface.BlurWindow()` to test hiding a panel that takes focus. Headless, `Window.Focused` is true for the window that last opened, came to the front or took a press or key, or that `Surface.FocusWindow()` names, and for none after `BlurWindow()`.
 
 Test windows take keys without activating the app. AppKit may refuse a field's click while another app is active, which `Focus` and `Type` diagnose. `-activate` lets the test app take the keyboard on an unlocked desktop before a field click or key step. It needs tests that import `github.com/nsgo-dev/nsgo` (a blank import is enough) and call `nsgotest.Main` in `TestMain`.
 

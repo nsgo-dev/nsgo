@@ -674,6 +674,8 @@ type App struct {
 	clear         map[uint32]bool
 	maximized     map[uint32]bool
 	panels        map[uint32]*panelModel
+	// focusOrder are the shown windows and panels that take the keyboard, the frontmost first (reportFocus).
+	focusOrder []*core.Tree
 	// own are the changes SetWindowEnvironment made to one window's environment, by surface, which surfaceEnv applies over the app's until SetEnvironment sets every window's again.
 	own     map[uint32][]func(*driver.Environment)
 	root    *core.Scope
@@ -1244,6 +1246,7 @@ func (a *App) Settle() {
 			}
 			post.run()
 		}
+		a.reportFocus()
 		began := time.Now()
 		var batches int
 		commit := func(t *core.Tree) {
@@ -1256,6 +1259,7 @@ func (a *App) Settle() {
 			a.responseTree = t
 			a.setTransparent(t, b)
 			a.placePanel(t, b)
+			a.followFocus(t, b)
 			if s := a.surfaceModels[t.ID()]; s != nil {
 				s.updateTitle(b)
 			}
@@ -1292,6 +1296,9 @@ func (a *App) Settle() {
 					if a.main == nil && surface.Window() != nil && surface.Window() == a.root.MainWindow() {
 						a.main, a.tree = surface, surface
 						a.showMenu()
+					}
+					if !a.surfaceConfig(surface.ID()).Hidden {
+						a.focusWindow(surface)
 					}
 				}
 				s := a.openSurface(a.surfaceConfig(surface.ID()), surface, surface == a.main)

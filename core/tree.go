@@ -1608,6 +1608,10 @@ func newTree(root *Scope, text driver.TextEngine, id uint32) *Tree {
 		devtools.Register(t.devSurface, t.listed())
 		root.addCleanup(func() { devtools.Unregister(t.devSurface) })
 	}
+	if root.rt.windows != nil || root.rt.platformMain {
+		// The platform says which of the app's windows has the keyboard.
+		t.SetWindowFocused(false)
+	}
 	return t
 }
 
@@ -1842,6 +1846,13 @@ func (t *Tree) SetEnvironment(env Environment) {
 		t.markAll()
 	}
 	t.recordDevWindowState(env)
+}
+
+// SetWindowFocused records whether the tree's window is the one that takes the keyboard, on a platform that tells the app's windows apart. On others it is the app's being active (SetEnvironment).
+func (t *Tree) SetWindowFocused(on bool) {
+	e := t.root.Env()
+	e.focusReported = true
+	e.windowFocused.Set(on)
 }
 
 // environmentNeedsFullRound reports whether env changes from previous in a field that resolving or emitting the tree reads directly. The fields below reach only what reads their Env signals (#178).

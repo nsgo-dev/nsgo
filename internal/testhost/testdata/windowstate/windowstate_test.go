@@ -18,6 +18,46 @@ func TestMain(m *testing.M) { nsgotest.Main(m) }
 func TestPanelPlacementKeepsNativeFocus(t *testing.T)     { checkPanelPlacement(t, false) }
 func TestPanelPlacementOnMixedScaleDisplays(t *testing.T) { checkPanelPlacement(t, true) }
 
+// TestWindowFocusedFollowsNativeFocus: core.Window.Focused is what the platform says of each window, as the app brings one and then the other to the front.
+func TestWindowFocusedFollowsNativeFocus(t *testing.T) {
+	switch nsgotest.Target() {
+	case "macos", "windows", "linux":
+	default:
+		t.Skip("requires native desktop windows")
+	}
+	var scope *core.Scope
+	var second *core.Window
+	var mainFocused, secondFocused atomic.Bool
+	app := nsgotest.StartApp(t, func(cx *core.Scope) {
+		scope = cx
+		cx.SetMainView(func(cx *core.Scope) core.Node {
+			value := core.NewSignal(cx, "")
+			return core.View{TestID: "main", Children: []core.Node{
+				core.Input{TestID: "field", Value: value.Get, OnChange: value.Set, Style: core.Style{Width: core.Pt(240), Height: core.Pt(40)}},
+			}}
+		})
+		second = cx.OpenWindow(core.WindowOptions{Title: "second", Width: 240, Height: 160}, func(*core.Scope) core.Node {
+			return core.View{TestID: "second"}
+		})
+		cx.Effect(func() { mainFocused.Store(cx.MainWindow().Focused()) })
+		cx.Effect(func() { secondFocused.Store(second.Focused()) })
+	})
+	main, other := app.Surface("id:main"), app.Surface("id:second")
+	check := func(focus func(), wantMain bool) {
+		t.Helper()
+		app.Post(focus)
+		app.WaitUntil(5*time.Second, func() bool {
+			return main.WindowState().Focused == wantMain && other.WindowState().Focused != wantMain
+		})
+		app.WaitUntil(5*time.Second, func() bool { return mainFocused.Load() == wantMain && secondFocused.Load() != wantMain })
+	}
+	// Typing activates the test app on macOS, with -activate.
+	main.Type("id:field", "A")
+	check(func() { scope.MainWindow().Focus() }, true)
+	check(second.Focus, false)
+	check(func() { scope.MainWindow().Focus() }, true)
+}
+
 func TestAppScopeCleanupMainWindow(t *testing.T) { checkAppScopeCleanup(t, false) }
 func TestAppScopeCleanupPanelOnly(t *testing.T)  { checkAppScopeCleanup(t, true) }
 

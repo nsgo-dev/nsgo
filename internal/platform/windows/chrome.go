@@ -321,6 +321,10 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 			return
 		}
 	}
+	if w.showFirst.pending {
+		// Whether it opens with the keyboard may change with it (opensForeground).
+		w.post(w.reportFrameWindow)
+	}
 	w.showFirst.command(c.Action)
 	switch c.Action {
 	case driver.WindowRetireMain:
