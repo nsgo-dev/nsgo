@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	// maxMatches is the most matches a search finds.
+	// maxMatches is the most matches a search finds. Replacing all takes the rest too.
 	maxMatches = 10_000
 	// syncSearchLines is the largest line count searched synchronously on the
 	// engine goroutine; larger files search incrementally or off-engine.
@@ -42,6 +42,10 @@ func findAll(r *rope, re *regexp.Regexp, scope []span) []span {
 // findAllCancelable runs findAll while periodically checking cancel. It returns
 // ok=false when canceled before completing.
 func findAllCancelable(r *rope, re *regexp.Regexp, scope []span, cancel *atomic.Bool) ([]span, bool) {
+	return findUpTo(r, re, scope, maxMatches, cancel)
+}
+
+func findUpTo(r *rope, re *regexp.Regexp, scope []span, limit int, cancel *atomic.Bool) ([]span, bool) {
 	var out []span
 	n := r.lines()
 	for line := range n {
@@ -58,7 +62,7 @@ func findAllCancelable(r *rope, re *regexp.Regexp, scope []span, cancel *atomic.
 				continue
 			}
 			out = append(out, sp)
-			if len(out) >= maxMatches {
+			if len(out) >= limit {
 				return out, true
 			}
 		}

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"github.com/nsgo-dev/nsgo/base/internal/syntax"
 	"hash/maphash"
+	"math"
 	"reflect"
 	"regexp"
 	"slices"
@@ -1918,9 +1919,13 @@ func (e *ed) replaceAll(with string) int {
 	if len(e.matches) == 0 || e.readOnly() {
 		return 0
 	}
-	edits := make([]edit, len(e.matches))
+	matches := e.matches
+	if len(matches) >= maxMatches {
+		matches, _ = findUpTo(e.st.r(), e.re, e.scope, math.MaxInt, nil)
+	}
+	edits := make([]edit, len(matches))
 	if !e.search.Regex {
-		for i, m := range e.matches {
+		for i, m := range matches {
 			edits[i] = edit{from: m.from, to: m.to, text: with}
 		}
 	} else {
@@ -1928,7 +1933,7 @@ func (e *ed) replaceAll(with string) int {
 		var line string
 		var submatches [][]int
 		mi := 0
-		for i, m := range e.matches {
+		for i, m := range matches {
 			if m.from.line != cachedLine {
 				cachedLine = m.from.line
 				line = e.st.line(cachedLine)
