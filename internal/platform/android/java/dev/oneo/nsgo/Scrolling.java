@@ -391,6 +391,8 @@ final class Scrolling {
         // The touch: where it went down, and whether it dragged.
         private float downX, downY, lastY;
         private boolean touching, dragging, flung;
+        /** Whether the touch stopped a glide, a snap or an eased move, and did not drag since. */
+        private boolean braked;
         /** Whether this scroll view itself (not a child inside) took ACTION_DOWN for press forwarding. */
         boolean ownDown;
         // One touch moves the view at a time: the down time of the one that has it (NONE: none has), and the view that leads it, whose ScrollTarget this is, or null for fingers on the view itself.
@@ -770,6 +772,7 @@ final class Scrolling {
         boolean before(MotionEvent e) {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    braked = moving();
                     stop();
                     touching = true;
                     dragging = flung = false;
@@ -827,6 +830,12 @@ final class Scrolling {
                 case MotionEvent.ACTION_CANCEL:
                     boolean tap = touching && !dragging && e.getActionMasked() == MotionEvent.ACTION_UP;
                     touching = false;
+                    if (braked && config.snaps()) {
+                        // Let go where the touch stopped it, it goes on to a snap point.
+                        settle(0);
+                        if (!momentum) event(Protocol.EVENT_SCROLL_END);
+                    }
+                    braked = false;
                     if (dragging) {
                         dragging = false;
                         if (!flung) {
@@ -842,7 +851,7 @@ final class Scrolling {
 
         private void dragStart() {
             dragging = true;
-            ending = false;
+            braked = ending = false;
             event(Protocol.EVENT_SCROLL_DRAG_START);
             if (config.dismiss != 0) host.dismissKeyboard();
         }
