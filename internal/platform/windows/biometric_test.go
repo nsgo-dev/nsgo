@@ -59,6 +59,7 @@ type fakeUserConsentVerifier struct {
 	factoryReleases  atomic.Int32
 	opReleases       atomic.Int32
 	infoReleases     atomic.Int32
+	infoQueries      atomic.Int32
 	puts             atomic.Int32
 	cancels          atomic.Int32
 	closes           atomic.Int32
@@ -93,6 +94,7 @@ func newFakeUserConsentVerifier() *fakeUserConsentVerifier {
 
 	f.opTable[comQueryInterface] = syscall.NewCallback(func(_ uintptr, iid *guid, out **comObject) uintptr {
 		if *iid == iidAsyncInfo {
+			f.infoQueries.Add(1)
 			*out = &f.info
 			return sOK
 		}
@@ -342,8 +344,9 @@ func TestWindowsBiometricAuthenticateFlow(t *testing.T) {
 			if !failed(tc.startHR) {
 				f.complete(tc.status)
 				w.runTasks()
-				if f.opReleases.Load() != 1 || f.infoReleases.Load() != 1 || f.closes.Load() != 1 {
-					t.Fatalf("releases: op=%d info=%d closes=%d", f.opReleases.Load(), f.infoReleases.Load(), f.closes.Load())
+				// An error queries IAsyncInfo once more, for its code.
+				if f.opReleases.Load() != 1 || f.infoReleases.Load() != f.infoQueries.Load() || f.closes.Load() != 1 {
+					t.Fatalf("releases: op=%d info=%d of %d closes=%d", f.opReleases.Load(), f.infoReleases.Load(), f.infoQueries.Load(), f.closes.Load())
 				}
 			}
 
