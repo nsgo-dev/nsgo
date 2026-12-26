@@ -238,6 +238,19 @@ func (r ListRow) Render(_ *core.Scope) core.Node {
 	if rootStyle.Disabled == nil {
 		rootStyle.Disabled = Dimmed()
 	}
+	if r.Selected != nil && r.Disabled != nil {
+		rootStyleFunc = func() core.Style {
+			var s core.Style
+			if r.StyleFunc != nil {
+				s = r.StyleFunc()
+			}
+			if r.Disabled() && r.Selected() {
+				// A disabled view leaves its Selected style out.
+				s = s.Merge(*rootStyle.Merge(s).Selected)
+			}
+			return s
+		}
+	}
 	label, labelFunc := textBinding(r.Label, r.LabelFunc, r.Title, r.TitleFunc)
 	return base.Button{
 		Label:     label,

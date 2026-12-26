@@ -79,7 +79,12 @@ func (b IconButton) Render(cx *core.Scope) core.Node {
 			if b.Selected() {
 				hover, press = 0.14, 0.18
 			}
-			return core.Style{Transition: stateMotion(cx), Hover: &core.Style{Background: Alpha(core.ColorText, hover)}, Active: &core.Style{Background: Alpha(core.ColorText, press)}}
+			s := core.Style{Transition: stateMotion(cx), Hover: &core.Style{Background: Alpha(core.ColorText, hover)}, Active: &core.Style{Background: Alpha(core.ColorText, press)}}
+			if b.Selected() && is(b.Disabled) {
+				// A disabled view leaves its Selected style out.
+				s = s.Merge(*style.Merge(b.Style).Selected)
+			}
+			return s
 		}
 	}
 	icon := core.Icon{

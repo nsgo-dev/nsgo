@@ -220,6 +220,12 @@ func (p Pagination) place(cx *core.Scope, at int, items *core.Memo[[]PaginationI
 			if p.ItemStyleFunc != nil {
 				s = p.ItemStyleFunc()
 			}
+			if is(p.Disabled) && isCurrent() {
+				// The current page stays marked, though a disabled view leaves its Selected style out.
+				if on := p.ItemStyle.Merge(s).Selected; on != nil {
+					s = s.Merge(*on)
+				}
+			}
 			if !shown() {
 				s.Display = core.DisplayNone
 			}
