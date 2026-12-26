@@ -179,16 +179,21 @@ func (w *window) nextAlert() {
 	}
 	before := w.dialogs()
 	gtkAlertDialogChoose(dialog, w.toplevel(), 0, cbAlertChosen, w.handle)
-	if dismissible(&a) {
-		return
-	}
-	// GTK's alerts close on Escape and the window manager's close with no way to say otherwise, so the window GTK just made for this one refuses to.
 	for _, d := range w.dialogs() {
-		if !slices.Contains(before, d) {
+		if slices.Contains(before, d) {
+			continue
+		}
+		// Escape and the window manager's close destroy the window GTK just made, and GTK then destroys it once more as the choice is read, though it held no reference to it. This one keeps it until then.
+		gObjectSetData(dialog, cstr(alertWindowKey), gObjectRef(d))
+		if !dismissible(&a) {
+			// GTK's alerts close both ways with no way to say otherwise, so the window refuses to.
 			gSignalConnect(d, "close-request", cbAlertStays, 0)
 		}
 	}
 }
+
+// alertWindowKey names the window of a GtkAlertDialog in the dialog's data.
+const alertWindowKey = "nsgo-alert-window"
 
 // dismissible reports whether the user may close a without choosing one of its actions.
 func dismissible(a *driver.AlertConfig) bool {
@@ -213,13 +218,16 @@ func (w *window) dialogs() []uintptr {
 }
 
 func alertChosenCallback(dialog uintptr, result uintptr, data uintptr) {
+	shown := gObjectGetData(dialog, cstr(alertWindowKey))
+	index := int(gtkAlertDialogChooseFinish(dialog, result, 0))
+	if shown != 0 {
+		gObjectUnref(shown)
+	}
+	gObjectUnref(dialog)
 	w := windowOf(data)
 	if w == nil {
-		gObjectUnref(dialog)
 		return
 	}
-	index := int(gtkAlertDialogChooseFinish(dialog, result, 0))
-	gObjectUnref(dialog)
 	if !w.closing.Load() {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: w.alertingID, Index: index})
 	}

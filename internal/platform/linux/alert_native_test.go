@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ebitengine/purego"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -57,4 +59,36 @@ func TestAlertsCloseWithoutAChoiceOnlyWhenTheyMay(t *testing.T) {
 			waitFrameCondition(t, "a choice did not close the alert", func() bool { return !open() })
 		})
 	}
+}
+
+// TestAlertsKeepTheirWindowUntilTheChoiceIsRead closes an alert as it shows, so that GTK reports the choice only after its window is destroyed, and reads the choice while the window is still in memory.
+func TestAlertsKeepTheirWindowUntilTheChoiceIsRead(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	w := startTestWindow(t, func(*core.Scope) core.Node { return core.View{} }, Options{Title: "nsgo-alert-kept", Width: 300, Height: 200})
+	var weakRef func(object, notify, data uintptr)
+	purego.RegisterLibFunc(&weakRef, gobjectLib, "g_object_weak_ref")
+	var shown []uintptr
+	freed, waiting := false, false
+	notify := newCallback(func(data, object uintptr) { freed = true })
+	w.onLoop(t, func() {
+		w.showAlert(&driver.AlertConfig{ID: 1, Title: "Keep which copy?", Actions: []driver.AlertAction{{Label: "Mine", Role: driver.AlertDefault}}, Cancelable: true})
+		if shown = w.dialogs(); len(shown) != 1 {
+			return
+		}
+		weakRef(shown[0], notify, 0)
+		gtkWindowClose(shown[0])
+		waiting = w.alerting && !freed
+	})
+	if len(shown) != 1 {
+		t.Fatalf("%d dialogs over the window, want the alert's", len(shown))
+	}
+	if !waiting {
+		t.Error("the alert's window was freed before its choice was read")
+	}
+	waitFrameCondition(t, "the closed alert kept its window", func() (done bool) {
+		w.onLoop(t, func() { done = freed && !w.alerting })
+		return
+	})
 }
