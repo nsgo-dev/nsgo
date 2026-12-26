@@ -76,6 +76,8 @@ public final class GLES30 {
     public static final int GL_TEXTURE_3D = 0x806F;
     public static final int GL_TEXTURE_WRAP_R = 0x8072;
     public static final int GL_MAX_3D_TEXTURE_SIZE = 0x8073;
+    public static final int GL_SAMPLE_BUFFERS = 0x80A8;
+    public static final int GL_SAMPLES = 0x80A9;
     public static final int GL_CONSTANT_COLOR = 0x8001;
     public static final int GL_ONE_MINUS_CONSTANT_COLOR = 0x8002;
     public static final int GL_FUNC_ADD = 0x8006;
