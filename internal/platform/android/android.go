@@ -355,7 +355,7 @@ type surface struct {
 	activeDescendantCap atomic.Bool
 	// documentCap is set once the runtime's environment says it reads a custom editor's document (capAccessibilityDocument).
 	documentCap atomic.Bool
-	// scrollFadingAndPinCap is set once the runtime's environment says it reads FadingEdge on ItemScrollConfig and Pinned on ItemStickyCells (capScrollFadingAndPin).
+	// scrollFadingAndPinCap is set once the runtime's environment says it reads bar insets and fading edge lengths on ItemScrollConfig and Pinned on ItemStickyCells (capScrollFadingAndPin).
 	scrollFadingAndPinCap atomic.Bool
 	imageStillCap         atomic.Bool
 	imageFileCap          atomic.Bool

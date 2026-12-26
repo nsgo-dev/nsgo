@@ -878,10 +878,7 @@ func TestWriteEditingEncodesPadding(t *testing.T) {
 	}
 }
 
-// TestWriteScrollConfigEncodesEdges checks that writeScrollConfig appends the
-// four scroll edge effects (top, right, bottom, left) after HeaderInset, and
-// the scroll bar's inset after them, in the order Scrolling.Config.read
-// decodes them (#1608).
+// TestWriteScrollConfigEncodesEdges checks the end of the bundled reader's configuration and the extended fields read by a current runtime.
 func TestWriteScrollConfigEncodesEdges(t *testing.T) {
 	topTint, topLine := driver.RGB(0xfafafa), driver.RGBA(0x000000, 0.1)
 	botTint, botLine := driver.RGB(0x111111), driver.RGBA(0xffffff, 0.07)
@@ -944,22 +941,24 @@ func TestWriteScrollConfigEncodesEdges(t *testing.T) {
 	if mode := r.byte(); mode != 0 {
 		t.Fatalf("left edge mode = %d, want 0", mode)
 	}
-	// The scroll bar's inset, none below 0.
-	if bar, want := (driver.Edges{Top: r.points(), Right: r.points(), Bottom: r.points(), Left: r.points()}), (driver.Edges{Top: 60, Bottom: 83, Left: 2}); bar != want {
-		t.Fatalf("bar inset = %+v, want %+v", bar, want)
-	}
+	// The bundled Scrolling.Config.read stops after the last edge. Any trailing bytes become the next mount item.
 	if len(r.buf) != 0 {
-		t.Fatalf("%d unexpected trailing bytes", len(r.buf))
+		t.Fatalf("legacy scroll configuration has %d trailing bytes", len(r.buf))
 	}
 
-	// With capScrollFadingAndPin enabled, FadingEdge.Start and FadingEdge.End follow barLeft.
 	cfg.Behavior.FadingEdge = driver.FadingEdge{Start: 12, End: 24}
 	var w2 writer
 	writeScrollConfig(&w2, cfg, true)
-	if len(w2.buf) != len(w.buf)+8 {
-		t.Fatalf("fading edge config len = %d, want %d", len(w2.buf), len(w.buf)+8)
+	if len(w2.buf) != len(w.buf)+24 {
+		t.Fatalf("extended scroll configuration length = %d, want %d", len(w2.buf), len(w.buf)+24)
+	}
+	if !bytes.HasPrefix(w2.buf, w.buf) {
+		t.Fatal("extended scroll configuration changed the legacy fields")
 	}
 	tail := reader{w2.buf[len(w.buf):]}
+	if bar, want := (driver.Edges{Top: tail.points(), Right: tail.points(), Bottom: tail.points(), Left: tail.points()}), (driver.Edges{Top: 60, Bottom: 83, Left: 2}); bar != want {
+		t.Fatalf("bar inset = %+v, want %+v", bar, want)
+	}
 	if fs, fe := tail.points(), tail.points(); fs != 12 || fe != 24 {
 		t.Fatalf("fading edge = (%v, %v), want (12, 24)", fs, fe)
 	}

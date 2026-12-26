@@ -26,8 +26,8 @@ func TestEncodeBatchScrollFadingAndStickyPinnedCapabilityGating(t *testing.T) {
 	var oldW, newW writer
 	encodeBatchFull(&oldW, batch, false, false, false, false, false, false, false, false, false, false, false, nil, "", nil, nil, nil, nil)
 	encodeBatchFull(&newW, batch, false, false, false, false, false, true, false, false, false, false, false, nil, "", nil, nil, nil, nil)
-	// +2 pinned flag bytes (2 sticky cells) + 8 bytes (2 float32 fading edge lengths) = +10 bytes.
-	if len(newW.buf) != len(oldW.buf)+10 {
-		t.Fatalf("batch len with capScrollFadingAndPin = %d, want %d (+10 bytes)", len(newW.buf), len(oldW.buf)+10)
+	// Two pinned flags, four bar insets and two fading edge lengths add 26 bytes.
+	if len(newW.buf) != len(oldW.buf)+26 {
+		t.Fatalf("batch len with capScrollFadingAndPin = %d, want %d (+26 bytes)", len(newW.buf), len(oldW.buf)+26)
 	}
 }
