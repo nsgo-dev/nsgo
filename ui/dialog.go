@@ -109,6 +109,11 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 	}
 	scrolls := !d.Bare && own.Display == 0 && own.Direction == 0 && !own.RowByDefault
 	content, described := d.Children, false
+	// undescribed says that DescriptionFunc gives nothing now, which then takes no room.
+	var undescribed func() bool
+	if d.DescriptionFunc != nil {
+		undescribed = func() bool { return d.DescriptionFunc() == "" }
+	}
 	var body []core.Node
 	if d.Title != "" || d.TitleFunc != nil || d.Description != "" || d.DescriptionFunc != nil {
 		var head []core.Node
@@ -128,7 +133,7 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 			}
 		}
 		if d.Description != "" || d.DescriptionFunc != nil {
-			description := core.Text{Content: d.Description, ContentFunc: d.DescriptionFunc, Style: TypeBody.Merge(core.Style{Color: core.ColorTextMuted})}
+			description := core.Text{Content: d.Description, ContentFunc: d.DescriptionFunc, Style: TypeBody.Merge(core.Style{Color: core.ColorTextMuted}), StyleFunc: hiddenWhile(undescribed)}
 			// A long message scrolls with the content, except on a surface that aligns its parts, where the title stays aligned with it.
 			if scrolls && (own.AlignItems == 0 || own.AlignItems == core.AlignStretch) {
 				content = append([]core.Node{description}, content...)
@@ -138,7 +143,11 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 			}
 		}
 		if len(head) > 0 {
-			body = append(body, core.View{Style: core.Style{Gap: dialogHeadGap}, Children: head})
+			box := core.View{Style: core.Style{Gap: dialogHeadGap}, Children: head}
+			if d.Title == "" && d.TitleFunc == nil {
+				box.StyleFunc = hiddenWhile(undescribed)
+			}
+			body = append(body, box)
 		}
 	}
 	titled := len(body) > 0
@@ -147,7 +156,7 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 		if !scrolls {
 			body = append(body, content...)
 		} else if len(content) > 0 {
-			body = append(body, dialogContent{Titled: titled, Described: described, Footed: len(d.Footer) > 0, Style: style, Children: content})
+			body = append(body, dialogContent{Titled: titled, Described: described, Undescribed: undescribed, Footed: len(d.Footer) > 0, Style: style, Children: content})
 		}
 	}
 	if compact {
@@ -247,8 +256,23 @@ const dialogHeadGap core.Points = 4
 type dialogContent struct {
 	// Titled and Footed say what stands over and under it, and Described that its first child is the description, closer to the title.
 	Titled, Described, Footed bool
-	Style                     func() core.Style
-	Children                  []core.Node
+	// Undescribed, when set, says that the description is empty now and hidden.
+	Undescribed func() bool
+	Style       func() core.Style
+	Children    []core.Node
+}
+
+// hiddenWhile is a StyleFunc that takes a view out of the layout while empty holds, nil without empty.
+func hiddenWhile(empty func() bool) func() core.Style {
+	if empty == nil {
+		return nil
+	}
+	return func() core.Style {
+		if empty() {
+			return core.Style{Display: core.DisplayNone}
+		}
+		return core.Style{}
+	}
 }
 
 // Render implements core.Node.
@@ -269,10 +293,16 @@ func (c dialogContent) Render(*core.Scope) core.Node {
 		return room, gap
 	}
 	// Children that show nothing leave no gap of their own under the title: an empty view stands at each end, the gap between them the one under the title, and the last holds the room under the children in place of padding, taking back the gap over it.
-	ends := c.Titled && !c.Described
+	changes := c.Described && c.Undescribed != nil
+	ends := c.Titled && (!c.Described || changes)
 	children := c.Children
 	if ends {
-		children = append(append([]core.Node{core.View{}}, children...), core.View{StyleFunc: func() core.Style {
+		first := core.View{}
+		if changes {
+			// Over a description it would push that one off the title.
+			first.StyleFunc = hiddenWhile(func() bool { return !c.Undescribed() })
+		}
+		children = append(append([]core.Node{first}, children...), core.View{StyleFunc: func() core.Style {
 			room, gap := around()
 			return core.Style{Height: core.Pt(room.Bottom), Margin: core.Edges{Top: -gap}}
 		}})
@@ -283,6 +313,9 @@ func (c dialogContent) Render(*core.Scope) core.Node {
 		switch {
 		case ends:
 			pad.Top, pad.Bottom = 0, 0
+			if changes && !c.Undescribed() {
+				pad.Top = dialogHeadGap
+			}
 		case c.Titled:
 			pad.Top = dialogHeadGap
 		}

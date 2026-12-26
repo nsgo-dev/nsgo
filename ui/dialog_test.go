@@ -1048,6 +1048,58 @@ func TestDialogThatFitsKeepsItsLayout(t *testing.T) {
 	}
 }
 
+// TestDialogEmptyDescription lays a dialog out as one without a description while its DescriptionFunc gives nothing, and as one with that text while it gives some, though it stays open between the two.
+func TestDialogEmptyDescription(t *testing.T) {
+	short := core.View{TestID: "b", Style: core.Style{Height: core.Pt(40)}}
+	hidden := core.Show{When: func() bool { return false }, Then: func(*core.Scope) core.Node { return short }}
+	footer := []core.Node{Button{Text: "Cancel", TestID: "cancel"}, Button{Text: "OK", TestID: "ok"}}
+	for name, d := range map[string]Dialog{
+		"form":            {Title: "Title", Children: []core.Node{short}, Footer: footer},
+		"no children":     {Title: "Title", Footer: footer},
+		"hidden children": {Title: "Title", Children: []core.Node{hidden}, Footer: footer},
+		"no footer":       {Title: "Title", Children: []core.Node{short}},
+		"no title":        {Children: []core.Node{short}, Footer: footer},
+		"centered":        {Title: "Title", Children: []core.Node{short}, Footer: footer, Style: core.Style{AlignItems: core.AlignCenter}, ContentStyle: core.Style{AlignItems: core.AlignCenter}},
+		"bare":            {Bare: true, Title: "Title", Children: []core.Node{short}, Footer: footer, Style: core.Style{Gap: 12}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			each(t, func(t *testing.T, e core.Environment) {
+				e.ReduceMotion = true
+				d.Open, d.TestID = func() bool { return true }, "dialog"
+				at := func(app *nsgotest.App) map[string]core.Bounds {
+					m := map[string]core.Bounds{}
+					for _, id := range []string{"id:dialog", "role:header", "text:Description", "id:b", "id:cancel", "id:ok"} {
+						if app.Exists(id) {
+							m[id] = app.Find(id).Bounds()
+						}
+					}
+					return m
+				}
+				of := func(text string) map[string]core.Bounds {
+					d := d
+					d.Description = text
+					app, _ := start(t, e, func(*core.Scope) core.Node { return d })
+					return at(app)
+				}
+				var text *core.Signal[string]
+				app, _ := start(t, e, func(cx *core.Scope) core.Node {
+					text = core.NewSignal(cx, "")
+					d := d
+					d.DescriptionFunc = text.Get
+					return d
+				})
+				for _, words := range []string{"", "Description", ""} {
+					app.Post(func() { text.Set(words) })
+					app.Settle()
+					if got, want := at(app), of(words); !maps.Equal(got, want) {
+						t.Fatalf("with %q laid out as\n%v, want\n%v", words, got, want)
+					}
+				}
+			})
+		})
+	}
+}
+
 // TestBareDialogAddsNoScroll leaves the content of a Bare dialog, however tall, to the app.
 func TestBareDialogAddsNoScroll(t *testing.T) {
 	each(t, func(t *testing.T, e core.Environment) {
