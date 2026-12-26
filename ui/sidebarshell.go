@@ -60,19 +60,22 @@ const (
 // and ChromeStyle, when set, paints the chrome in place of Chrome, such
 // as with a gradient; it is a StyleFunc. Backdrop is drawn over the
 // chrome, filling the window behind the sidebar and the content, such as
-// a texture; it takes no presses.
+// a texture; it takes no presses. ContentBackdrop is drawn the same over
+// the content's background, filling it behind Header and Content, such as
+// a welcome page's art that reaches under the title.
 type SidebarShell struct {
-	Variant        SidebarShellVariant
-	ChromeStyle    func() core.Style
-	Backdrop       []core.Node
-	Sidebar        []core.Node
-	SidebarActions []core.Node
-	SidebarFooter  []core.Node
-	Header         []core.Node
-	Actions        []core.Node
-	Content        []core.Node
-	Open           func() bool
-	OnOpenChange   func(open bool)
+	Variant         SidebarShellVariant
+	ChromeStyle     func() core.Style
+	Backdrop        []core.Node
+	ContentBackdrop []core.Node
+	Sidebar         []core.Node
+	SidebarActions  []core.Node
+	SidebarFooter   []core.Node
+	Header          []core.Node
+	Actions         []core.Node
+	Content         []core.Node
+	Open            func() bool
+	OnOpenChange    func(open bool)
 	// ToggleLabel names the toggle, which shows while OnOpenChange is set.
 	ToggleLabel string
 	// Width is the sidebar's width, DefaultWidth (240 points when 0)
@@ -216,7 +219,7 @@ func (s SidebarShell) Render(cx *core.Scope) core.Node {
 	head := []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
 		FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Height: core.Pct(100), Overflow: core.Hidden}, Children: s.Header}}
 	headerFill := func() core.Color { return core.ColorBackground }
-	if inset {
+	if inset || s.ContentBackdrop != nil {
 		headerFill = func() core.Color { return 0 }
 	}
 	contentStyle := FillRest.Merge(core.Style{Overflow: core.Hidden})
@@ -224,6 +227,7 @@ func (s SidebarShell) Render(cx *core.Scope) core.Node {
 		contentStyle.Background = core.ColorBackground
 	}
 	var content core.Node = core.View{TestID: "content", Style: contentStyle, Children: []core.Node{
+		shellBackdrop("content-backdrop", s.ContentBackdrop),
 		shellHeader(cx, "content-header", func() core.Points {
 			// The title keeps clear of the toggle: a display frame at a time
 			// in the inset variant, moving with the content until it meets
@@ -288,11 +292,7 @@ func (s SidebarShell) Render(cx *core.Scope) core.Node {
 	if right != nil {
 		row = append(row, right)
 	}
-	var children []core.Node
-	if s.Backdrop != nil {
-		children = append(children, core.View{TestID: "backdrop", Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0),
-			Right: core.Pt(0), Bottom: core.Pt(0), PointerEvents: core.PointerEventsNone}, Children: s.Backdrop})
-	}
+	children := []core.Node{shellBackdrop("backdrop", s.Backdrop)}
 	children = append(children, core.View{Style: FillRest.Merge(core.Style{Direction: core.Row}), StyleFunc: func() core.Style {
 		return core.Style{Margin: core.All(margin())}
 	}, Children: row}, handle)
@@ -305,6 +305,16 @@ func (s SidebarShell) Render(cx *core.Scope) core.Node {
 		}
 		return core.Style{Background: Chrome(cx)}
 	}, Children: children}
+}
+
+// shellBackdrop fills its parent with children, behind what follows it and
+// out of the pointer's way, or is nil without any.
+func shellBackdrop(testID string, children []core.Node) core.Node {
+	if children == nil {
+		return nil
+	}
+	return core.View{TestID: testID, Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0),
+		Right: core.Pt(0), Bottom: core.Pt(0), PointerEvents: core.PointerEventsNone}, Children: children}
 }
 
 // clearOfSides is a pane's body, inner, padded by the side safe area on the edges that edges names, the ones at the window's edge. What inner holds keeps clear of insets without the sides, so a NavHeader or a page that pads itself by core.EnvSafeArea is not padded twice, as ui.TabShell's sections keep clear of insets without the bottom its bar keeps clear of.

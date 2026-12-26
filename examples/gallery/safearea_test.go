@@ -53,9 +53,10 @@ func TestPhoneKeepsClearOfTheSides(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			app := nsgotest.Start(t, Root, nsgotest.Size(tc.width, tc.height),
 				nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Locale: "en-US", SafeArea: tc.safe}))
-			keepsClear(t, app, "index", tc.width, tc.safe, "id:home", "id:nav-Stocks")
-			app.Press("id:nav-Stocks")
-			keepsClear(t, app, "stocks", tc.width, tc.safe, "id:screen-Stocks", "id:stock-ORBX", "id:watchlist")
+			keepsClear(t, app, "index", tc.width, tc.safe, "id:home", "id:nav-Welcome")
+			app.Press("id:nav-Welcome")
+			// The counter's source scrolls sideways past its panel's edge.
+			keepsClear(t, app, "welcome", tc.width, tc.safe, "id:welcome-title", "id:welcome-source", "id:welcome-search")
 			app.Back()
 			openPhone(app, "NavStack")
 			// The headerless page pads by the safe area on every side itself.
@@ -75,16 +76,16 @@ func TestDesktopLayoutKeepsClearOfTheSides(t *testing.T) {
 	safe := core.Edges{Right: 84, Bottom: 21, Left: 62}
 	app := nsgotest.Start(t, Root, nsgotest.Size(width, height),
 		nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Locale: "en-US", SafeArea: safe}))
-	open(app, "Stocks")
+	open(app, "Welcome")
 	sidebar := safe
 	sidebar.Right = 0
-	keepsClear(t, app, "sidebar", width, sidebar, "id:sidebar", "id:nav-Stocks", "role:button Settings")
+	keepsClear(t, app, "sidebar", width, sidebar, "id:sidebar", "id:nav-Welcome", "role:button Settings")
 	content := safe
 	content.Left = 0
-	keepsClear(t, app, "content", width, content, "id:demo-Stocks", "id:stock-ORBX", "id:stock-price")
-	if x := app.Find("id:demo-Stocks").Bounds().Origin.X; x < sidebarWidth || x > sidebarWidth+2 {
+	keepsClear(t, app, "content", width, content, "id:demo-Welcome", "id:welcome-title", "id:welcome-source", "id:welcome-search")
+	if x := app.Find("id:demo-Welcome").Bounds().Origin.X; x < sidebarWidth || x > sidebarWidth+2 {
 		t.Errorf("with the sidebar open the content starts at %v, want beside the sidebar", x)
 	}
 	app.Press("role:button Toggle sidebar")
-	keepsClear(t, app, "content without the sidebar", width, safe, "id:demo-Stocks", "id:stock-ORBX", "id:stock-price")
+	keepsClear(t, app, "content without the sidebar", width, safe, "id:demo-Welcome", "id:welcome-title", "id:welcome-source", "id:welcome-search")
 }

@@ -1,7 +1,7 @@
 // Command gallery shows what NSGo apps are made of: core's elements and
 // services, and the components of base and ui, in NSH's gallery's design,
-// under two tabs. Components has the apps and a page per component, grouped
-// by what they do: its base form with every part's style written out in
+// under two tabs. Components has the welcome page and a page per component,
+// grouped by what they do: its base form with every part's style written out in
 // neutral colors, then its ui form with its props to set, or a whole page
 // for a complex one with its options beside it. Basics has what they are
 // made of. A wide window shows the tabs atop a sidebar of the demos beside
@@ -46,12 +46,16 @@ type demo struct {
 	screen        func(cx *core.Scope) core.Node
 }
 
-// group is demos by what they show: name is its ID, in English.
+// group is demos by what they show: name is its ID, in English, and title
+// is "" for one whose demos stand without a heading.
 type group struct {
 	name  string
 	title func(locales.Messages) string
 	demos []demo
 }
+
+// untitled is the title of a group without a heading.
+func untitled(locales.Messages) string { return "" }
 
 // tab is a top-level section of the demos: id names it in tests, icon is
 // its Lucide icon, and ios and android the system's for the system's tab
@@ -64,9 +68,9 @@ type tab struct {
 	groups       []group
 }
 
-// tabs are the demos. Components holds the apps built on NSGo above a page
-// per family of components, each with its ui form and then its base form,
-// by what they do;
+// tabs are the demos. Components holds the welcome page above a page per
+// family of components, each with its ui form and then its base form, by
+// what they do;
 // Basics holds what they are made of: core's primitives from the simplest,
 // styling, interaction and the platform's services. They are set in init
 // because demos list them.
@@ -79,10 +83,8 @@ func init() {
 	type m = locales.Messages
 	tabs = []tab{
 		{"components", m.TabComponents, lucide.Component, "puzzlepiece.extension", "android:ic_menu_agenda", []group{
-			{"Apps", m.GroupApps, []demo{
-				{"Stocks", m.DemoStocks, m.DemoStocksDetail, lucide.ChartCandlestick, stocksDemo},
-				{"AI Chat", m.DemoAIChat, m.DemoAIChatDetail, lucide.MessageCircle, chatDemo},
-				{"Photos", m.DemoPhotos, m.DemoPhotosDetail, lucide.Images, photosDemo},
+			{"Welcome", untitled, []demo{
+				{"Welcome", m.DemoWelcome, m.DemoWelcomeDetail, lucide.House, welcomeDemo},
 			}},
 			{"Actions", m.GroupActions, []demo{
 				{"Button", m.DemoButton, m.DemoButtonDetail, lucide.MousePointerClick, cardsDemo(buttonCard, iconButtonCard, toggleButtonCard, toggleGroupCard, holdPlayground)},
@@ -564,17 +566,15 @@ func (g *gallery) phone(cx *core.Scope) core.Node {
 func demoScreen(cx *core.Scope, name string) base.NavPage {
 	tr := locales.For(cx)
 	d, _ := findDemo(name)
-	style := pageStyle
-	// The app's own header draws its hairline; the system's does not, and a web build that runs as iOS or Android draws the app's.
-	if os := cx.Env().OS(); isApp(d.name) && (os == core.OSIOS || os == core.OSAndroid) && !cx.Env().Simulated() {
-		style = underHeader
-	}
 	p := base.NavPage{Title: d.title(tr), TestID: "screen-" + d.name, HeaderStyle: headerStyle,
 		Header: pageHeader(cx, pageHeaderProps{title: d.title(tr)}),
 		Style:  pageStyle,
 		Children: []core.Node{
-			core.VStack(fillPage.Merge(style), core.Func(func(cx *core.Scope) core.Node { return d.screen(cx) })),
+			core.VStack(fillPage.Merge(pageStyle), core.Func(func(cx *core.Scope) core.Node { return d.screen(cx) })),
 		}}
+	if d.name == "Welcome" {
+		return welcomeScreen(cx, p)
+	}
 	if fixedDemos[d.name] {
 		return p
 	}
@@ -597,29 +597,9 @@ func (g *gallery) section(cx *core.Scope, i int) base.NavPage {
 		Children: []core.Node{g.home(cx, i)}}))
 }
 
-// isApp is whether the demo named name is one of the apps built on
-// NSGo, which a hairline divides from the header above them.
-func isApp(name string) bool {
-	for _, g := range allGroups() {
-		if g.name != "Apps" {
-			continue
-		}
-		for _, d := range g.demos {
-			if d.name == name {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// underHeader is the page's background with a hairline along its top,
-// for an app under a header that draws none.
-var underHeader = core.Style{Background: core.ColorBackground, Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: ui.ColorLine}}
-
 // fixedDemos are the demos that fill the page rather than scroll under a
 // large title.
-var fixedDemos = map[string]bool{"Stocks": true, "AI Chat": true, "Conversation": true, "Photos": true, "Lists": true, "DataTable": true, "CommitGraph": true, "DiffView": true, "Dock": true,
+var fixedDemos = map[string]bool{"Conversation": true, "Lists": true, "DataTable": true, "CommitGraph": true, "DiffView": true, "Dock": true,
 	"Editor": true, "RichEditor": true, "Plot": true, "Resizable": true, "Terminal": true, "TextView": true, "Physics": true, "Collapsing header": true}
 
 // largeTitle gives page p iOS's large title, over no background until the content scrolls under the system's blurred bar, which a web build that runs as iOS does not have.
@@ -642,17 +622,18 @@ func (g *gallery) home(cx *core.Scope, i int) core.Node {
 		for j, d := range grp.demos {
 			rows = append(rows, demoRow(cx, d, j == 0, func() { g.nav.Push(route{demo: d.name}) }))
 		}
-		parts := []core.Node{
-			core.HStack(
+		var parts []core.Node
+		if title := grp.title(tr); title != "" {
+			parts = append(parts, core.HStack(
 				core.Style{AlignItems: core.AlignBaseline, Padding: core.Symmetric(0, 4)},
-				core.Text{Content: grp.title(tr), Role: core.RoleHeader, Style: core.Style{FlexGrow: 1, FontSize: 13, FontWeight: core.FontWeightSemibold, LetterSpacing: 0.4, TextTransform: core.TextTransformUppercase, Color: core.ColorTextMuted}},
+				core.Text{Content: title, Role: core.RoleHeader, Style: core.Style{FlexGrow: 1, FontSize: 13, FontWeight: core.FontWeightSemibold, LetterSpacing: 0.4, TextTransform: core.TextTransformUppercase, Color: core.ColorTextMuted}},
 				core.Text{Content: itoa(len(grp.demos)), Style: core.Style{FontSize: 12, FontFamily: ui.Mono, Color: ui.ColorFaint}},
-			),
-			core.VStack(
-				core.Style{CornerRadius: ui.RadiusCard, BorderCurve: core.BorderCurveContinuous, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.ColorBorder, Background: core.ColorSurface},
-				rows...,
-			),
+			))
 		}
+		parts = append(parts, core.VStack(
+			core.Style{CornerRadius: ui.RadiusCard, BorderCurve: core.BorderCurveContinuous, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.ColorBorder, Background: core.ColorSurface},
+			rows...,
+		))
 		nodes = append(nodes, Appear{Index: n + 1, Children: []core.Node{
 			core.View{TestID: "group-" + grp.name, Style: core.Style{Gap: 8}, Children: parts},
 		}})
@@ -716,8 +697,9 @@ func (g *gallery) desktopLayout(cx *core.Scope) core.Node {
 	return ui.SidebarShell{TestID: "shell", SidebarActions: []core.Node{g.sidebarTabs(tr)}, Sidebar: append([]core.Node{g.searchButton(tr)}, g.sidebar(tr)...), SidebarFooter: []core.Node{g.settingsButton(cx), core.Spacer(), themeMenu(cx)},
 		Open: g.sidebarOpen.Get, OnOpenChange: g.sidebarOpen.Set, ToggleLabel: tr.AppToggleSidebar(),
 		Width: g.sidebarWidth.Get, OnWidthChange: g.sidebarWidth.Set, DefaultWidth: sidebarWidth, MinWidth: 212, MaxWidth: 360,
-		ResizeLabel: tr.AppResizeSidebar(),
-		Header:      []core.Node{g.demoTitle()},
+		ResizeLabel:     tr.AppResizeSidebar(),
+		Header:          []core.Node{g.demoTitle()},
+		ContentBackdrop: []core.Node{g.demoArt()},
 		Content: []core.Node{
 			g.nav.Stack(fillPage, func(cx *core.Scope, r route, _ func() int) base.NavPage {
 				if r.page != nil {
@@ -772,21 +754,21 @@ func (g *gallery) sidebar(tr locales.Messages) []core.Node {
 }
 
 // demoTitle is the selected demo's group and name, as a path, in the
-// content's header.
+// content's header, or its name alone in a group without a title.
 func (g *gallery) demoTitle() core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		name := g.selected.Get()
 		d, _ := findDemo(name)
 		return core.Func(func(cx *core.Scope) core.Node {
 			tr := locales.For(cx)
-			group := core.Text{Content: groupOf(tr, name), MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightBold, Color: core.ColorText}}
-			title := core.Text{Content: d.title(tr), MaxLines: 1, Role: core.RoleHeader, TestID: "title", Style: core.Style{FontSize: 13, FontWeight: core.FontWeightBold, FlexShrink: core.Shrink(1), Color: core.ColorText}}
-			return core.HStack(
-				core.Style{Gap: 4},
-				group,
-				core.Text{Content: "/", Style: core.Style{FontSize: 13, FontWeight: core.FontWeightBold, Color: core.ColorText}},
-				title,
-			)
+			var path []core.Node
+			if group := groupOf(tr, name); group != "" {
+				path = append(path,
+					core.Text{Content: group, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightBold, Color: core.ColorText}},
+					core.Text{Content: "/", Style: core.Style{FontSize: 13, FontWeight: core.FontWeightBold, Color: core.ColorText}})
+			}
+			return core.HStack(core.Style{Gap: 4}, append(path,
+				core.Text{Content: d.title(tr), MaxLines: 1, Role: core.RoleHeader, TestID: "title", Style: core.Style{FontSize: 13, FontWeight: core.FontWeightBold, FlexShrink: core.Shrink(1), Color: core.ColorText}})...)
 		})
 	})
 }
@@ -796,12 +778,23 @@ func (g *gallery) demoPane() core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		d, _ := findDemo(g.selected.Get())
 		return core.Func(func(cx *core.Scope) core.Node {
-			style := pageStyle
-			if isApp(d.name) {
-				style = underHeader
+			style := fillPage.Merge(pageStyle)
+			if d.name == "Welcome" {
+				style = fillPage // demoArt shows through.
 			}
-			return core.View{TestID: "demo-" + d.name, Style: fillPage.Merge(style), Children: []core.Node{d.screen(cx)}}
+			return core.View{TestID: "demo-" + d.name, Style: style, Children: []core.Node{d.screen(cx)}}
 		})
+	})
+}
+
+// demoArt is what fills the pane behind the selected demo and its header:
+// the welcome page's art, or nothing.
+func (g *gallery) demoArt() core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		if g.selected.Get() != "Welcome" {
+			return nil
+		}
+		return core.Func(welcomeArt)
 	})
 }
 

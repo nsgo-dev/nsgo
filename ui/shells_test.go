@@ -316,6 +316,24 @@ func TestSidebarShellInset(t *testing.T) {
 	}
 }
 
+// TestSidebarShellContentBackdrop draws ContentBackdrop behind the whole
+// content, whose header has no fill of its own over it.
+func TestSidebarShellContentBackdrop(t *testing.T) {
+	for _, v := range []SidebarShellVariant{SidebarShellPlain, SidebarShellInset} {
+		app, _ := shell(t, windowEnv, func(cx *core.Scope) core.Node {
+			return SidebarShell{TestID: "shell", Variant: v, Header: []core.Node{core.Text{Content: "Inbox"}},
+				Content: []core.Node{core.Text{Content: "Body"}}, ContentBackdrop: []core.Node{core.View{TestID: "art", Style: FillRest}}}
+		})
+		art, content := app.Find("art").Frame.Size, app.Find("content").Frame.Size
+		if art != content || art.Height <= HeaderHeight {
+			t.Errorf("variant %d: the backdrop is %v, want the content's %v", v, art, content)
+		}
+		if got := app.Find("content-header").Style.Background; got != 0 {
+			t.Errorf("variant %d: the header hides the backdrop under %x", v, got)
+		}
+	}
+}
+
 // TestSidebarShellTitleSlides slides the inset variant's title with the
 // content, as the card's window controls and title bar follow it a frame
 // at a time, until it meets the toggle, where it stays, both ways: the

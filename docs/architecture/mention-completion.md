@@ -60,7 +60,7 @@ When an app binds `Composer.Tokens` / `OnTokensChange`, `RenderToken`, `Trigger.
 - **Suggestions and submission.** Accepting a `Suggestion` with a non-nil `Token` (or a `Trigger.OnAcceptRun` returning `chat.TokenRun`) replaces the trigger and query with that inline chip. `OnSubmit` receives the ordered `chat.Draft` directly, and a token-only draft is sendable.
 - **Accessibility.** Each chip exposes `Token.AccessibleLabel()` (`"<Label>, <Kind>"` when both are set) with its inner visual text hidden from assistive technology, while its span's `Content` supplies `Label` for copying.
 
-It does not own token rules, rows' behavior or key capture, so another input can use the same completion behavior. The gallery's chat demo remains an example rather than a dependency of the component.
+It does not own token rules, rows' behavior or key capture, so another input can use the same completion behavior. The gallery's Conversation demo remains an example rather than a dependency of the component.
 
 ## Query timing and results
 

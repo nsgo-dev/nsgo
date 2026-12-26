@@ -88,7 +88,7 @@ func TestWatchAlert(t *testing.T) {
 // TestWatchGallery lists the demos a watch shows, opens each from the index and goes back to it, by the header's button and by the system's back, and answers the Dialog demo's alert.
 func TestWatchGallery(t *testing.T) {
 	app := startWatch(t, Root, nsgotest.Environment(core.Environment{Locale: "en-US"}))
-	if app.Exists("id:nav-Stocks") || app.Exists("id:nav-WebView") {
+	if app.Exists("id:nav-Welcome") || app.Exists("id:nav-WebView") {
 		t.Fatal("the watch's index lists a demo made for wider screens")
 	}
 	app.Screenshot("watch/index")

@@ -60,7 +60,7 @@ type Button struct {
 	// Flex grows it to share a row with its siblings.
 	Flex float32
 	Size Size
-	// Style is merged onto the pressable, whose face fills its content box: use it for a full-row button (for example, Width: core.Pct(100)), an app-specific size or margins. The face keeps the variant's look, its corners following Style's CornerRadius.
+	// Style is merged onto the pressable, whose face fills its content box: use it for a full-row button (for example, Width: core.Pct(100)), an app-specific size or margins. The face keeps the variant's look, its corners following Style's CornerRadius and BorderCurve.
 	Style core.Style
 	// Side is the square of a button of an icon alone, its height when 0,
 	// to line it up with what is not a control's height. IconSize is its
@@ -217,7 +217,7 @@ func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node)
 	if hasShortcut {
 		shape.MinWidth = core.Pt(0)
 	}
-	face := core.Style{CornerRadius: style.CornerRadius, BorderCurve: core.BorderCurveContinuous,
+	face := core.Style{CornerRadius: style.CornerRadius, BorderCurve: cmp.Or(b.Style.BorderCurve, core.BorderCurveContinuous),
 		Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6,
 		Background: rest, Transition: quick,
 		GroupStyle: &core.GroupStyle{Hover: &core.Style{Background: hover}, Active: &core.Style{Background: pressed}, Expanded: &core.Style{Background: hover}}}

@@ -117,8 +117,8 @@ func TestTVGallery(t *testing.T) {
 			t.Fatalf("the TV's sidebar lists %s", name)
 		}
 	}
-	app.WaitFor("id:demo-Stocks", 5*time.Second)
-	app.Screenshot("tv/stocks")
+	app.WaitFor("id:demo-Welcome", 5*time.Second)
+	app.Screenshot("tv/welcome")
 	for _, name := range []string{"Button", "Checkbox", "Progress", "Tabs"} {
 		app.Press("id:nav-" + name)
 		app.WaitFor("id:demo-"+name, 5*time.Second)

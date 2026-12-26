@@ -151,7 +151,7 @@ func riskCard(cx *core.Scope) core.Node {
 		return sum / float64(len(holdings()))
 	}
 	best := func() riskRow {
-		return slices.MaxFunc(holdings(), func(a, b riskRow) int { return cmpFloat(sharpe(a), sharpe(b)) })
+		return slices.MaxFunc(holdings(), func(a, b riskRow) int { return cmp.Compare(sharpe(a), sharpe(b)) })
 	}
 	ahead := func() int {
 		n := 0
@@ -411,7 +411,7 @@ func targetsCard(cx *core.Scope) core.Node {
 	medianUp := func() float64 { return median(column(rows.Get(), func(t target) float64 { return t.meanUp })) }
 	top := func() target { return rows.Get()[0] }
 	widest := func() target {
-		return slices.MaxFunc(rows.Get(), func(a, b target) int { return cmpFloat(a.highUp-a.lowUp, b.highUp-b.lowUp) })
+		return slices.MaxFunc(rows.Get(), func(a, b target) int { return cmp.Compare(a.highUp-a.lowUp, b.highUp-b.lowUp) })
 	}
 	raised := func() int {
 		n := 0

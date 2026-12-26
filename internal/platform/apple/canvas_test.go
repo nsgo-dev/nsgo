@@ -143,7 +143,7 @@ func TestAtlasBatchMatchesImages(t *testing.T) {
 	}
 }
 
-// BenchmarkPlayChart plays the Stocks demo's intraday chart five hours
+// BenchmarkPlayChart plays an intraday stock chart five hours
 // into its session: an area, its line, the average and 300 volume bars
 // under a pulsing point, clipped to the point as its animation's frames
 // draw it again.

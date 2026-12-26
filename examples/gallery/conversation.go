@@ -12,6 +12,12 @@ import (
 	"github.com/nsgo-dev/nsgo/ui/chat"
 )
 
+// chatWidth is the conversation's reading width.
+const chatWidth core.Points = 720
+
+// chatWindows are the fictional models' context windows.
+var chatWindows = map[chatModel]string{"Swift": "128k", "Deep": "1.0M", "Vision": "200k"}
+
 // conversationDemo is ui/chat as an app puts it together: the transcript with
 // a turn in each state it can be in, a panel on the glass, and the composer
 // with its attachments, choices and toolbar. The running turn's reply streams
@@ -30,25 +36,10 @@ func conversationDemo(cx *core.Scope) core.Node {
 	effort, tier := core.NewSignal(cx, "medium"), core.NewSignal(cx, "standard")
 	branch, worktree := core.NewSignal(cx, "main"), core.NewSignal(cx, true)
 
-	// script is what the AI Chat's scenario id says and calls.
-	script := func(id string) (s scenario, say string, tool chatTool, think string) {
-		s, _ = findScenario(id)
-		for _, st := range s.steps {
-			switch {
-			case st.say != "":
-				say = st.say
-			case st.tool != nil:
-				tool = *st.tool
-			case st.think != "":
-				think = st.think
-			}
-		}
-		return s, say, tool, think
-	}
 	prompt := func(s scenario) chat.View {
 		return func(*core.Scope) core.Node {
 			var files []core.Node
-			if hasImage(s.image) {
+			if s.image.URI != "" {
 				files = append(files, chat.Attachment{Label: chatPhotoFile.name, Detail: chatPhotoFile.size, Image: s.image})
 			}
 			if s.file != nil {
@@ -75,28 +66,13 @@ func conversationDemo(cx *core.Scope) core.Node {
 				return t
 			}}
 	}
-	activity := func(t chatTool, st toolState, status chat.Status) chat.Activity {
-		t.state = st
-		a := chat.Activity{ID: t.id, Icon: lucide.Terminal, Action: tr.ChatRunCode(), Detail: t.lang + tr.ChatSandboxed(), Status: status, MaxHeight: 320,
-			Content: func(cx *core.Scope) core.Node { return toolBody(cx, func() chatTool { return t }) }}
-		switch t.kind {
-		case "search":
-			a.Icon, a.Action, a.Detail = lucide.Globe, tr.ChatWebSearch(), t.query
-		case "weather":
-			a.Icon, a.Action, a.Detail = lucide.Sun, tr.ChatWeather(), t.city
-		}
-		return a
-	}
 	work := func(title string, activities ...chat.Activity) []chat.Step {
 		return []chat.Step{{ID: "work", Title: title, Activities: activities}}
 	}
-	turn := func(status chat.Status, s scenario, steps []chat.Step, final string, footer chat.View) core.Node {
-		agent := s.model
-		if agent == "" {
-			agent = "Swift"
-		}
+	turn := func(status chat.Status, id string, steps []chat.Step, final string, footer chat.View) core.Node {
+		s := scenarios[id]
 		t := chat.Turn{Status: func() chat.Status { return status }, Conversation: state, Prompt: prompt(s), Footer: footer,
-			User: chat.Author{Name: demoPeople[0]}, Agent: chat.Author{Name: string(agent), Icon: lucide.Sparkles},
+			User: chat.Author{Name: demoPeople[0]}, Agent: chat.Author{Name: string(s.model), Icon: lucide.Sparkles},
 			Steps:    func() []chat.Step { return steps },
 			Summary:  func() string { return tr.ChatWorked(0, 12) },
 			Working:  func() string { return tr.ChatWorking(tr.ChatRunning(), 0, 12) },
@@ -120,15 +96,6 @@ func conversationDemo(cx *core.Scope) core.Node {
 		}
 	}
 
-	guide, guideSay, _, _ := script("guide")
-	vision, visionSay, _, _ := script("vision")
-	reason, reasonSay, _, reasonThink := script("reason")
-	weather, weatherSay, weatherTool, _ := script("weather")
-	failing, failingSay, _, _ := script("error")
-	offline, _, _, _ := script("offline")
-	search, searchSay, searchTool, _ := script("search")
-	files := scenario{prompt: "Draft the launch plan and what goes with it."}
-
 	// reply is the running turn's reply as it streams in, about 140 tokens a
 	// second at an uneven pace, until Stop; Send streams it again.
 	reply := core.NewSignal(cx, "")
@@ -137,7 +104,7 @@ func conversationDemo(cx *core.Scope) core.Node {
 		run++
 		mine := run
 		reply.Set("")
-		tokens := streamTokens(searchSay)
+		tokens := streamTokens(scenarios["search"].say)
 		var next func(i int)
 		next = func(i int) {
 			if mine != run || i >= len(tokens) || !writing.GetUntracked() {
@@ -160,20 +127,21 @@ func conversationDemo(cx *core.Scope) core.Node {
 	transcript := core.VStack(
 		core.Style{Gap: 48, MinWidth: core.Pt(0)},
 		dateSeparator(cx, func() string { return "Today" }),
-		turn(chat.Completed, guide, nil, guideSay, nil),
-		turn(chat.Completed, vision, nil, visionSay, nil),
-		turn(chat.Completed, reason, work(tr.ChatRanTools(1), thought(5, reasonThink)), reasonSay, nil),
-		turn(chat.Completed, weather, work(tr.ChatRanTools(1), activity(weatherTool, toolDone, chat.Completed)), weatherSay, nil),
-		turn(chat.Completed, files, nil, "The launch plan is ready, with the checklist and the announcement beside it.", func(*core.Scope) core.Node {
+		turn(chat.Completed, "guide", nil, scenarios["guide"].say, nil),
+		turn(chat.Completed, "vision", nil, scenarios["vision"].say, nil),
+		turn(chat.Completed, "reason", work(tr.ChatRanTools(1), thought(5, scenarios["reason"].think)), scenarios["reason"].say, nil),
+		turn(chat.Completed, "weather", work(tr.ChatRanTools(1), chat.Activity{ID: "weather", Icon: lucide.Sun, Action: tr.ChatWeather(), Detail: lisbon.city, Status: chat.Completed, MaxHeight: 320,
+			Content: func(*core.Scope) core.Node { return weatherBody(lisbon) }}), scenarios["weather"].say, nil),
+		turn(chat.Completed, "files", nil, scenarios["files"].say, func(*core.Scope) core.Node {
 			return chat.ResultSummary{Title: tr.ChatFilesWritten(len(results)), Description: tr.ChatFilesDescription(), MoreLabel: tr.ChatShowMore(), LessLabel: tr.ChatShowLess(),
 				Items: results, Conversation: state}
 		}),
-		turn(chat.Failed, failing, nil, failingSay, func(cx *core.Scope) core.Node {
+		turn(chat.Failed, "error", nil, scenarios["error"].say, func(cx *core.Scope) core.Node {
 			return errorRow(cx, func() string { return "The model is overloaded right now (error 529)." }, func() {})
 		}),
-		turn(chat.Cancelled, reason, nil, "The ball costs", note(tr.ChatYouStoppedThisReply())),
-		turn(chat.Waiting, offline, nil, "", note(tr.ChatWaitingForAConnection())),
-		turn(chat.Running, search, append(work(tr.ChatWebSearch(), activity(searchTool, toolRunning, chat.Running)),
+		turn(chat.Cancelled, "reason", nil, "The ball costs", note(tr.ChatYouStoppedThisReply())),
+		turn(chat.Waiting, "offline", nil, "", note(tr.ChatWaitingForAConnection())),
+		turn(chat.Running, "search", append(work(tr.ChatWebSearch(), chat.Activity{ID: "search", Icon: lucide.Globe, Action: tr.ChatWebSearch(), Detail: "Harbor runtime release notes", Status: chat.Running}),
 			chat.Step{ID: "reply", Message: func(*core.Scope) core.Node { return chatMarkdown(reply.Get, func() bool { return true }) }}), "", nil),
 	)
 	transcript.Selectable = true
@@ -197,7 +165,7 @@ func conversationDemo(cx *core.Scope) core.Node {
 			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(6, 8), CornerRadius: ui.RadiusControl, Hover: &core.Style{Background: core.ColorSurfacePressed}, Selected: &core.Style{Background: core.ColorSurfacePressed}},
 			Children: []core.Node{
 				core.Text{Content: string(name), Style: core.Style{FontSize: 13, Color: core.ColorText}},
-				core.Text{Content: chatTokens(chatWindows[name]), Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}},
+				core.Text{Content: chatWindows[name], Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}},
 			},
 		}
 	}

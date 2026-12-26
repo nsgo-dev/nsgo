@@ -12,8 +12,8 @@ import (
 
 // tvLeftOut are the demos a TV does not show.
 var tvLeftOut = map[string]bool{
-	// Touch: pull to refresh, paging, zoom and drags.
-	"Photos": true, "Scroll": true, "Gestures": true, "Physics": true, "Collapsing header": true,
+	// Touch: pull to refresh, zoom and drags.
+	"Scroll": true, "Gestures": true, "Physics": true, "Collapsing header": true,
 	// Drags: a split handle, a color area, resized and moved columns, panels and a camera.
 	"Image": true, "ColorPicker": true, "DataTable": true, "Resizable": true, "Dock": true, "Camera": true, "FlowDiagram": true,
 	// The pointer's hover.
@@ -46,6 +46,7 @@ func (g *gallery) tv(cx *core.Scope) core.Node {
 			Style:     fillPage.Merge(core.Style{Background: core.ColorBackground}),
 			StyleFunc: func() core.Style { return core.Style{Padding: core.Edges{Right: env.SafeArea().Right}} },
 			Children: []core.Node{
+				g.demoArt(),
 				g.tvTitle(),
 				g.nav.Stack(fillPage, func(cx *core.Scope, r route, _ func() int) base.NavPage {
 					if r.page != nil {
@@ -103,8 +104,10 @@ func (g *gallery) tvSidebar(cx *core.Scope) core.Node {
 		if len(rows) == 0 {
 			continue
 		}
-		heading := core.Text{Content: grp.title(tr), Role: core.RoleHeader, Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold, Padding: core.Edges{Top: 24, Bottom: 4, Left: 16}, Color: core.ColorTextMuted}}
-		nodes = append(nodes, heading, core.View{TestID: "nav-group-" + grp.name, Style: core.Style{Gap: 4}, Children: rows})
+		if title := grp.title(tr); title != "" {
+			nodes = append(nodes, core.Text{Content: title, Role: core.RoleHeader, Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold, Padding: core.Edges{Top: 24, Bottom: 4, Left: 16}, Color: core.ColorTextMuted}})
+		}
+		nodes = append(nodes, core.View{TestID: "nav-group-" + grp.name, Style: core.Style{Gap: 4}, Children: rows})
 	}
 	env := cx.Env()
 	return core.Scroll{TestID: "sidebar", Style: fillPage, Children: []core.Node{
@@ -118,17 +121,20 @@ func (g *gallery) tvSidebar(cx *core.Scope) core.Node {
 	}}
 }
 
-// tvTitle is the demo shown's group above its name.
+// tvTitle is the demo shown's group, when it has a title, above its name.
 func (g *gallery) tvTitle() core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		name := g.selected.Get()
 		d, _ := findDemo(name)
 		return core.Func(func(cx *core.Scope) core.Node {
 			tr := locales.For(cx)
+			var titles []core.Node
+			if group := groupOf(tr, name); group != "" {
+				titles = append(titles, core.Text{Content: group, Style: core.Style{FontSize: 24, FontWeight: core.FontWeightSemibold, Color: core.ColorTextMuted}})
+			}
 			return core.VStack(
 				core.Style{Gap: 4, Padding: core.Edges{Top: 60, Right: 32, Bottom: 16, Left: 48}, Background: core.ColorBackground},
-				core.Text{Content: groupOf(tr, name), Style: core.Style{FontSize: 24, FontWeight: core.FontWeightSemibold, Color: core.ColorTextMuted}},
-				core.Text{Content: d.title(tr), MaxLines: 1, Role: core.RoleHeader, TestID: "title", Style: core.Style{FontSize: 48, FontWeight: core.FontWeightBold, Color: core.ColorText}},
+				append(titles, core.Text{Content: d.title(tr), MaxLines: 1, Role: core.RoleHeader, TestID: "title", Style: core.Style{FontSize: 48, FontWeight: core.FontWeightBold, Color: core.ColorText}})...,
 			)
 		})
 	})

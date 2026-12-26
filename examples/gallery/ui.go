@@ -43,8 +43,6 @@ func columnsFor(minWidth core.Points, maxCols int, width core.Points, gap core.P
 	return min(max(n, 1), maxCols)
 }
 
-func clamp(v, lo, hi float64) float64 { return math.Min(math.Max(v, lo), hi) }
-
 // themeMenu chooses the appearance from the sidebar: the system's, light
 // or dark. Its icon shows the choice.
 func themeMenu(cx *core.Scope) core.Node {
@@ -375,9 +373,8 @@ func clearPageSides(p base.NavPage) base.NavPage {
 
 // later runs fn after d under cx itself. Scope.AfterFunc belongs to the
 // current owner, which in a press handler is the pressed view's: a timer
-// started there ends when that view goes, as the chat's empty state does
-// once a reply starts. A Post runs under cx, so the timer lives as long
-// as it does.
+// started there ends when that view goes. A Post runs under cx, so the
+// timer lives as long as it does.
 func later(cx *core.Scope, d time.Duration, fn func()) {
 	cx.Post(func() { cx.AfterFunc(d, fn) })
 }
