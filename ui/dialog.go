@@ -108,11 +108,16 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 		own = d.ContentStyle
 	}
 	scrolls := !d.Bare && own.Display == 0 && own.Direction == 0 && !own.RowByDefault
-	content, described := d.Children, false
+	hasTitle := d.Title != "" || d.TitleFunc != nil
+	hasDescription := d.Description != "" || d.DescriptionFunc != nil
+	descriptionShown := func() bool { return hasDescription && textValue(d.Description, d.DescriptionFunc) != "" }
+	content := d.Children
+	var described func() bool
+	describedInContent := false
 	var body []core.Node
-	if d.Title != "" || d.TitleFunc != nil || d.Description != "" || d.DescriptionFunc != nil {
+	if hasTitle || hasDescription {
 		var head []core.Node
-		if d.Title != "" || d.TitleFunc != nil {
+		if hasTitle {
 			title := core.Text{Content: d.Title, ContentFunc: d.TitleFunc, Role: core.RoleHeader, Style: TypeTitle.Merge(core.Style{Color: core.ColorText}).Merge(d.TitleStyle), StyleFunc: d.TitleStyleFunc}
 			if d.Leading != nil || d.Trailing != nil {
 				// Two sides that grow alike keep the title in the middle; the title shrinks and wraps between them.
@@ -127,18 +132,27 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 				head = append(head, title)
 			}
 		}
-		if d.Description != "" || d.DescriptionFunc != nil {
-			description := core.Text{Content: d.Description, ContentFunc: d.DescriptionFunc, Style: TypeBody.Merge(core.Style{Color: core.ColorTextMuted})}
+		if hasDescription {
+			description := func() core.Node {
+				return core.Text{Content: d.Description, ContentFunc: d.DescriptionFunc, Style: TypeBody.Merge(core.Style{Color: core.ColorTextMuted})}
+			}
+			shown := core.Show{When: descriptionShown, Then: func(*core.Scope) core.Node { return description() }}
 			// A long message scrolls with the content, except on a surface that aligns its parts, where the title stays aligned with it.
 			if scrolls && (own.AlignItems == 0 || own.AlignItems == core.AlignStretch) {
-				content = append([]core.Node{description}, content...)
-				described = true
+				content = append([]core.Node{shown}, content...)
+				described = descriptionShown
+				describedInContent = true
 			} else {
-				head = append(head, description)
+				head = append(head, shown)
 			}
 		}
 		if len(head) > 0 {
-			body = append(body, core.View{Style: core.Style{Gap: dialogHeadGap}, Children: head})
+			headView := core.View{Style: core.Style{Gap: dialogHeadGap}, Children: head}
+			if hasTitle {
+				body = append(body, headView)
+			} else {
+				body = append(body, core.Show{When: descriptionShown, Then: func(*core.Scope) core.Node { return headView }})
+			}
 		}
 	}
 	titled := len(body) > 0
@@ -147,7 +161,12 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 		if !scrolls {
 			body = append(body, content...)
 		} else if len(content) > 0 {
-			body = append(body, dialogContent{Titled: titled, Described: described, Footed: len(d.Footer) > 0, Style: style, Children: content})
+			scroll := dialogContent{Titled: titled, Described: described, Footed: len(d.Footer) > 0, Style: style, Children: content}
+			if describedInContent && len(d.Children) == 0 && d.DescriptionFunc != nil {
+				body = append(body, core.Show{When: descriptionShown, Then: func(*core.Scope) core.Node { return scroll }})
+			} else {
+				body = append(body, scroll)
+			}
 		}
 	}
 	if compact {
@@ -246,9 +265,10 @@ const dialogHeadGap core.Points = 4
 // dialogContent is what a dialog holds between its title and its footer, scrolling once it is taller than the room left there. Laid out in Style, the style of the box around them, its children stand where they would in that box, and the scroll view reaches over the padding and gaps around them, so its bar is at the surface's edge and nothing a child draws around itself, such as a focus ring, is cut off.
 type dialogContent struct {
 	// Titled and Footed say what stands over and under it, and Described that its first child is the description, closer to the title.
-	Titled, Described, Footed bool
-	Style                     func() core.Style
-	Children                  []core.Node
+	Titled, Footed bool
+	Described      func() bool
+	Style          func() core.Style
+	Children       []core.Node
 }
 
 // Render implements core.Node.
@@ -268,20 +288,33 @@ func (c dialogContent) Render(*core.Scope) core.Node {
 		}
 		return room, gap
 	}
+	described := func() bool { return c.Described != nil && c.Described() }
+	ends := func() bool { return c.Titled && !described() }
 	// Children that show nothing leave no gap of their own under the title: an empty view stands at each end, the gap between them the one under the title, and the last holds the room under the children in place of padding, taking back the gap over it.
-	ends := c.Titled && !c.Described
 	children := c.Children
-	if ends {
-		children = append(append([]core.Node{core.View{}}, children...), core.View{StyleFunc: func() core.Style {
-			room, gap := around()
-			return core.Style{Height: core.Pt(room.Bottom), Margin: core.Edges{Top: -gap}}
-		}})
+	if c.Titled {
+		spacer := func() core.Node {
+			return core.View{StyleFunc: func() core.Style {
+				room, gap := around()
+				return core.Style{Height: core.Pt(room.Bottom), Margin: core.Edges{Top: -gap}}
+			}}
+		}
+		if c.Described == nil {
+			children = append([]core.Node{core.View{}}, children...)
+			children = append(children, spacer())
+		} else {
+			show := func(node func() core.Node) core.Show {
+				return core.Show{When: ends, Then: func(*core.Scope) core.Node { return node() }}
+			}
+			children = append([]core.Node{show(func() core.Node { return core.View{} })}, children...)
+			children = append(children, show(spacer))
+		}
 	}
 	return core.Scroll{FlexContent: true, Children: children, StyleFunc: func() core.Style {
 		room, gap := around()
 		pad := room
 		switch {
-		case ends:
+		case ends():
 			pad.Top, pad.Bottom = 0, 0
 		case c.Titled:
 			pad.Top = dialogHeadGap

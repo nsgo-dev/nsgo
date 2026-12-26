@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -1128,6 +1129,122 @@ func TestDialogsBusyAndTestIDFunc(t *testing.T) {
 					t.Fatalf("once busy: view %v (was %v), busy %v", got.ID, ready.ID, got.Props.Busy)
 				}
 			})
+		})
+	}
+}
+
+// TestDialogEmptyDescriptionFuncLeavesNoBlankLine keeps a dialog whose
+// DescriptionFunc returns "" laid out as one without a description, and
+// one that returns text as one with Description, while it stays open
+// and toggles between them (#6382).
+func TestDialogEmptyDescriptionFuncLeavesNoBlankLine(t *testing.T) {
+	shape := func(v *nsgotest.View) []string {
+		var out []string
+		var walk func(*nsgotest.View)
+		walk = func(v *nsgotest.View) {
+			out = append(out, fmt.Sprintf("%d %q %q %v", v.Kind, v.Props.TestID, v.Text, v.Frame))
+			for _, c := range v.Children {
+				walk(c)
+			}
+		}
+		walk(v)
+		return out
+	}
+	const desc = "Choose what to do."
+	cases := []struct {
+		name string
+		d    Dialog
+	}{
+		{"full", Dialog{Title: "Discard changes?", Children: []core.Node{core.Text{Content: "Body", TestID: "body"}},
+			Footer: []core.Node{Button{Text: "OK", TestID: "ok"}}}},
+		{"no-title", Dialog{Children: []core.Node{core.Text{Content: "Body", TestID: "body"}},
+			Footer: []core.Node{Button{Text: "OK", TestID: "ok"}}}},
+		{"no-children", Dialog{Title: "Discard changes?", Footer: []core.Node{Button{Text: "OK", TestID: "ok"}}}},
+		{"no-footer", Dialog{Title: "Discard changes?", Children: []core.Node{core.Text{Content: "Body", TestID: "body"}}}},
+		{"bare", Dialog{Bare: true, Title: "Discard changes?", Children: []core.Node{core.Text{Content: "Body", TestID: "body"}},
+			Footer: []core.Node{Button{Text: "OK", TestID: "ok"}}}},
+	}
+	each(t, func(t *testing.T, e core.Environment) {
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				open := func(d Dialog) Dialog {
+					d.Open, d.TestID = func() bool { return true }, "dialog"
+					return d
+				}
+				without := c.d
+				empty := c.d
+				empty.DescriptionFunc = func() string { return "" }
+				static := c.d
+				static.Description = desc
+				with := c.d
+				with.DescriptionFunc = func() string { return desc }
+
+				startShape := func(d Dialog) []string {
+					app, _ := start(t, e, func(*core.Scope) core.Node { return open(d) })
+					return shape(app.Find("dialog"))
+				}
+				if got, want := startShape(empty), startShape(without); !slices.Equal(got, want) {
+					t.Fatalf("empty DescriptionFunc layout differs from no description:\n got %v\nwant %v", got, want)
+				}
+				if got, want := startShape(with), startShape(static); !slices.Equal(got, want) {
+					t.Fatalf("DescriptionFunc layout differs from Description:\n got %v\nwant %v", got, want)
+				}
+			})
+		}
+	})
+
+	// An open dialog follows its DescriptionFunc between the two layouts
+	// without rebuilding itself or its content.
+	for _, e := range []core.Environment{desktopEnv, phoneEnv} {
+		t.Run("toggle/"+string(e.OS), func(t *testing.T) {
+			var description *core.Signal[string]
+			builds := 0
+			app, _ := start(t, e, func(cx *core.Scope) core.Node {
+				description = core.NewSignal(cx, "")
+				return Dialog{Open: func() bool { return true }, TestID: "dialog", Title: "Discard changes?",
+					DescriptionFunc: description.Get,
+					Children: []core.Node{core.Func(func(*core.Scope) core.Node {
+						builds++
+						return core.Text{Content: "Body", TestID: "body"}
+					})},
+					Footer: []core.Node{Button{Text: "OK", TestID: "ok"}}}
+			})
+			emptyShape := shape(app.Find("dialog"))
+			dialogID, bodyID, okID := app.Find("dialog").ID, app.Find("body").ID, app.Find("ok").ID
+			app.Post(func() { description.Set(desc) })
+			app.Settle()
+			app.Find("dialog")
+			if got := shape(app.Find("dialog")); slices.Equal(got, emptyShape) {
+				t.Fatal("dialog did not grow a description when DescriptionFunc returned text")
+			}
+			app.Post(func() { description.Set("") })
+			app.Settle()
+			if got := shape(app.Find("dialog")); !slices.Equal(got, emptyShape) {
+				t.Fatalf("toggling the description back left another layout:\n got %v\nwant %v", got, emptyShape)
+			}
+			if app.Find("dialog").ID != dialogID || app.Find("body").ID != bodyID || app.Find("ok").ID != okID || builds != 1 {
+				t.Fatal("toggling the description rebuilt the dialog or its content")
+			}
+		})
+	}
+}
+
+// TestAlertDialogEmptyDescriptionFuncLeavesNoBlankLine checks that an
+// alert dialog passes an empty DescriptionFunc on without a blank line (#6382).
+func TestAlertDialogEmptyDescriptionFuncLeavesNoBlankLine(t *testing.T) {
+	for _, e := range []core.Environment{desktopEnv, phoneEnv} {
+		t.Run(string(e.OS), func(t *testing.T) {
+			without := AlertDialog{Open: func() bool { return true }, Title: "Delete?", TestID: "alert",
+				Actions: []AlertAction{{Text: "OK", TestID: "ok"}}}
+			empty := without
+			empty.DescriptionFunc = func() string { return "" }
+			layout := func(a AlertDialog) core.Bounds {
+				app, _ := start(t, e, func(*core.Scope) core.Node { return a })
+				return app.Find("alert").Bounds()
+			}
+			if got, want := layout(empty), layout(without); got != want {
+				t.Fatalf("alert dialog with empty DescriptionFunc = %v, without description = %v", got, want)
+			}
 		})
 	}
 }
