@@ -70,6 +70,8 @@ var layers = []struct {
 	{"internal/fullmatrix", nil},
 	// Color space conversions are arithmetic on the standard library alone.
 	{"internal/colorspace", nil},
+	// How a line break goes on with a Markdown list, which core's fields and base's token editor share, is the standard library's alone.
+	{"internal/mdlist", nil},
 	// The value types, points, sizes and colors, need only color math, so headless code names them through the public geometry package without linking the runtime (#5190).
 	{"internal/geometry", []string{"internal/colorspace"}},
 	{"geometry", []string{"internal/geometry"}},
@@ -99,7 +101,7 @@ var layers = []struct {
 	{"core/internal/scheduler", nil},
 	{"core/internal/scroll", []string{"internal/driver"}},
 	{"core/internal/text", []string{"internal/driver"}},
-	{"core", []string{"core/internal/parse", "core/internal/scheduler", "core/internal/scroll", "core/internal/text", "internal/appdirs", "internal/colorspace", "internal/crashreport", "internal/devtools", "internal/driver", "internal/layout", "internal/logging", "internal/platform/svgdecode", "internal/processstart", "internal/shader", "internal/shader/wgsl", "internal/shaderir"}},
+	{"core", []string{"core/internal/parse", "core/internal/scheduler", "core/internal/scroll", "core/internal/text", "internal/appdirs", "internal/colorspace", "internal/crashreport", "internal/devtools", "internal/driver", "internal/layout", "internal/logging", "internal/mdlist", "internal/platform/svgdecode", "internal/processstart", "internal/shader", "internal/shader/wgsl", "internal/shaderir"}},
 	{"automation", []string{"core"}},
 	{"devtools/locales", []string{"core", "i18n"}},
 	// The in-app DevTools debug panel reads registered surfaces, commit records and diagnostics directly without depending on a dev server or ui components.
@@ -188,7 +190,7 @@ var layers = []struct {
 	{"base/terminal/internal/vt", []string{"base/", "internal/purego"}},
 	// The terminal reads core's shortcut names with the runtime's stroke splitter.
 	{"base/terminal", []string{"core", "base/", "i18n", "internal/colorspace", "internal/keystroke"}},
-	{"base/", []string{"core", "base/", "i18n", "internal/colorspace"}},
+	{"base/", []string{"core", "base/", "i18n", "internal/colorspace", "internal/mdlist"}},
 	{"mobile/locales", []string{"core", "i18n"}},
 	{"mobile", []string{"core"}},
 	{"web", []string{"core", "internal/webload"}},

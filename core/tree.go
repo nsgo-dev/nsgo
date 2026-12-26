@@ -1416,6 +1416,11 @@ type inputNode struct {
 	reportedOK      bool
 	composing       bool // an input method composition is active
 	composedSize    bool // reported was measured while composing
+	// continueLists is Input's, and at the selection as far as the engine knows.
+	continueLists bool
+	at            TextRange
+	// typedCaret is where the platform reports the caret after a line break that a list went on from, and listCaret where the value sent for it puts it. They are equal when no report is due.
+	typedCaret, listCaret int
 	// Multiline scrolling and app-drawn scroll bar (scrollbars.go).
 	ownBar            ScrollbarMaker
 	hideIndicator     bool
@@ -3637,6 +3642,7 @@ func (t *Tree) mountInput(cx *Scope, parent *node, v Input) {
 		KeyboardAppearance: v.IOS.KeyboardAppearance, HideCaret: v.HideCaret, HideIndicator: v.Multiline && v.HideIndicator,
 		PasteBehavior: v.PasteBehavior, ReportTextCommands: v.OnTextCommand != nil, ReportCaretDrag: v.OnCaretDrag != nil}
 	n.ownExtra().input = in
+	in.setContinueLists(v.ContinueLists)
 	in.suggest = v.Suggest
 	if in.suggest != nil {
 		in.suggest.bind(t, n)
@@ -4221,13 +4227,14 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			t.devFlushScrolls()
 			t.devRecordEdit(n, in.value, ev.Text)
 		}
-		in.shown, in.value, in.count = ev.Text, ev.Text, ev.Count
+		text := in.continued(ev.Text)
+		in.shown, in.value, in.count = ev.Text, text, ev.Count
 		if s := in.suggest; s != nil {
 			// The app's OnOpen and OnClose run in it.
-			t.within(n.owner, func() { s.changed(ev.Text) })
+			t.within(n.owner, func() { s.changed(text) })
 		}
 		if h.change != nil {
-			t.within(n.owner, func() { h.change(ev.Text) })
+			t.within(n.owner, func() { h.change(text) })
 		}
 		// A controlled field the app did not follow goes back to its value.
 		if in.valueFn != nil {
@@ -4246,6 +4253,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 	case driver.EventSelectionChange:
 		if in := n.input; in != nil {
 			r := TextRange{Start: ev.Index, End: int(ev.Count)}
+			r = in.selected(r)
 			if s := in.suggest; s != nil {
 				t.within(n.owner, func() { s.selectionChanged(r) })
 			}

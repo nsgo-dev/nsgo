@@ -157,3 +157,41 @@ func TestComposerEditorHeight(t *testing.T) {
 		})
 	}
 }
+
+// TestComposerContinuesLists breaks lines in lists as each kind of draft and device does, and takes a break back in a draft of tokens, whose undo is NSGo's own.
+func TestComposerContinuesLists(t *testing.T) {
+	for name, env := range map[string]core.Environment{"desktop": desktopEnv, "phone": phoneEnv} {
+		for _, tokens := range []bool{false, true} {
+			mode := "/text"
+			if tokens {
+				mode = "/tokens"
+			}
+			t.Run(name+mode, func(t *testing.T) {
+				app, text, _ := startSubmit(t, env, tokens, func(_ *core.Scope, c *Composer) {
+					c.SubmitBehavior, c.ContinueLists = core.SubmitBehaviorNewline, true
+				})
+				step := func(do func(), want string) {
+					t.Helper()
+					do()
+					if got := text(); got != want {
+						t.Fatalf("the draft is %q, want %q", got, want)
+					}
+				}
+				typed := func(s string) func() { return func() { app.Type("id:composer", s) } }
+				line := func() { app.Submit("id:composer") }
+				step(typed("1. one"), "1. one")
+				step(line, "1. one\n2. ")
+				if tokens {
+					step(func() { app.Key("mod+z") }, "1. one")
+					step(line, "1. one\n2. ")
+				}
+				step(typed("two"), "1. one\n2. two")
+				step(line, "1. one\n2. two\n3. ")
+				step(line, "1. one\n2. two\n")
+				step(typed("- [x] done"), "1. one\n2. two\n- [x] done")
+				step(line, "1. one\n2. two\n- [x] done\n- [ ] ")
+				step(typed("next"), "1. one\n2. two\n- [x] done\n- [ ] next")
+			})
+		}
+	}
+}

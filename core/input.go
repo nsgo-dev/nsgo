@@ -6,6 +6,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/layout"
+	"github.com/nsgo-dev/nsgo/internal/mdlist"
 )
 
 // EditAction is an editing action of an input's edit menus (Ref.OpenEditMenu, Input.OnEditAction), and a set of them (Ref.EditActions).
@@ -414,4 +415,60 @@ func (t *Tree) scrollInputTo(n *node, p Point, animated bool) {
 	n.input.scroll.Issue(true, animated, p)
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemScrollTo, ID: n.id, Point: p, Animated: animated})
 	t.changed = true
+}
+
+// setContinueLists turns ContinueLists on or off. It finds the line break by the selection, which the platform then reports.
+func (in *inputNode) setContinueLists(on bool) {
+	in.continueLists = on
+	if on && in.selection == nil {
+		in.selection = func(TextRange) {}
+	}
+}
+
+// selected takes the selection the platform reports. After a line break that a list went on from it is where the value sent for it puts the caret.
+func (in *inputNode) selected(r TextRange) TextRange {
+	if in.typedCaret != in.listCaret && r == (TextRange{Start: in.typedCaret, End: in.typedCaret}) {
+		r = TextRange{Start: in.listCaret, End: in.listCaret}
+	}
+	in.typedCaret, in.listCaret = 0, 0
+	in.at = r
+	return r
+}
+
+// continued is text, the field's after an edit of the user's, with the Markdown list gone on with where the edit is a line break in an item of one and ContinueLists asks for it.
+func (in *inputNode) continued(text string) string {
+	in.typedCaret, in.listCaret = 0, 0
+	if !in.continueLists || !in.config.Multiline || in.composing {
+		return text
+	}
+	old := in.shown
+	start, end, ok := lineBreak(old, text, in.at)
+	if !ok {
+		return text
+	}
+	from, to, insert, ok := mdlist.Break(old, start, end)
+	if !ok {
+		return text
+	}
+	next := old[:from] + insert + old[to:]
+	if limit := in.config.MaxLength; limit > 0 && driver.UTF16Len(next) > limit {
+		return text
+	}
+	in.typedCaret, in.listCaret = driver.UTF16Len(old[:start])+1, driver.UTF16Len(old[:from]+insert)
+	return next
+}
+
+// lineBreak is what of old one line break replaced to make text, in bytes, or not ok when the edit was another. at is the selection from before the edit, which tells breaks beside each other apart.
+func lineBreak(old, text string, at TextRange) (start, end int, ok bool) {
+	replaced := func() bool {
+		return start <= end && start < len(text) && text[start] == '\n' && len(text) == len(old)-(end-start)+1 && text[:start] == old[:start] && text[start+1:] == old[end:]
+	}
+	start, end = driver.UTF16Offset(old, at.Start), driver.UTF16Offset(old, at.End)
+	if replaced() {
+		return start, end, true
+	}
+	for start = 0; start < len(old) && start < len(text) && old[start] == text[start]; start++ {
+	}
+	end = start
+	return start, end, replaced()
 }

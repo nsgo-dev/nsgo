@@ -801,7 +801,9 @@ func (in *input) replaceText(text string) {
 	old := in.text()
 	caret, ok := in.selection()
 	in.applying = true
-	in.setText(text)
+	if !in.replaceRange(old, text) {
+		in.setText(text)
+	}
 	in.styleLines()
 	if ok {
 		at := driver.CaretAfter(old, caret.End, text)
@@ -812,6 +814,26 @@ func (in *input) replaceText(text string) {
 	if r, ok := in.selection(); ok {
 		in.fs.SetSelection(r)
 	}
+}
+
+// replaceRange replaces the part of a focused text view's text that differs from text as an edit of its own, reporting whether the view took it, so undo takes it back and then what was typed before. AppKit's undo goes by ranges, which a new string would leave wrong.
+func (in *input) replaceRange(old, text string) bool {
+	e := in.editor()
+	if !in.multiline || !in.focused || e == 0 {
+		return false
+	}
+	start, end, insert := field.Replaced(old, text)
+	r, ns := apple.NSRange{Location: uint(start), Length: uint(end - start)}, apple.NSString(insert)
+	in.clipping = true
+	defer func() { in.clipping = false }()
+	e.Send(sel("breakUndoCoalescing"))
+	if !objc.Send[bool](e, sel("shouldChangeTextInRange:replacementString:"), r, ns) {
+		return false
+	}
+	e.Send(sel("replaceCharactersInRange:withString:"), r, ns)
+	e.Send(sel("didChangeText"))
+	e.Send(sel("breakUndoCoalescing"))
+	return in.text() == text
 }
 
 // styleLines styles a text view's lines after its text is replaced.

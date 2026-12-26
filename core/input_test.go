@@ -842,3 +842,112 @@ func TestTextLoupeCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestInputContinuesLists(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		old, text string
+		before    TextRange // reported before the edit, unless Start is -1
+		input     Input
+		want      string
+	}{
+		{name: "typed at the end", old: "- a", text: "- a\n", before: TextRange{Start: 3, End: 3}, want: "- a\n- "},
+		{name: "empty item", old: "- a\n- ", text: "- a\n- \n", before: TextRange{Start: 6, End: 6}, want: "- a\n"},
+		{name: "beside other breaks", old: "- a\n\nb", text: "- a\n\n\nb", before: TextRange{Start: 3, End: 3}, want: "- a\n- \n\nb"},
+		{name: "over a selection", old: "- a and b", text: "- a\nb", before: TextRange{Start: 3, End: 8}, want: "- a\n- b"},
+		{name: "nothing reported", old: "1. a", text: "1. a\n", before: TextRange{Start: -1}, want: "1. a\n2. "},
+		{name: "after an emoji", old: "- 😀b", text: "- 😀\nb", before: TextRange{Start: 4, End: 4}, want: "- 😀\n- b"},
+		{name: "a character", old: "- a", text: "- ab", before: TextRange{Start: 3, End: 3}, want: "- ab"},
+		{name: "pasted lines", old: "- a", text: "- a\nb\n", before: TextRange{Start: 3, End: 3}, want: "- a\nb\n"},
+		{name: "a break deleted", old: "- a\n", text: "- a", before: TextRange{Start: 4, End: 4}, want: "- a"},
+		{name: "no room", old: "- a", text: "- a\n", before: TextRange{Start: 3, End: 3}, input: Input{MaxLength: 5}, want: "- a\n"},
+		{name: "off", old: "- a", text: "- a\n", before: TextRange{Start: 3, End: 3}, input: Input{Multiline: true}, want: "- a\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var value *Signal[string]
+			var changes []string
+			h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+				value = NewSignal(cx, tc.old)
+				in := tc.input
+				in.TestID, in.Value = "in", value.Get
+				in.ContinueLists, in.Multiline = !in.Multiline, true
+				in.OnChange = func(s string) {
+					changes = append(changes, s)
+					value.Set(s)
+				}
+				return in
+			})
+			h.commit()
+			in := h.find("in")
+			if r := tc.before; r.Start >= 0 {
+				h.tree.Dispatch(driver.Event{Kind: driver.EventSelectionChange, ID: in.id, Index: r.Start, Count: uint32(r.End)})
+			}
+			h.tree.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: in.id, Text: tc.text, Count: 7})
+			if len(changes) != 1 || changes[0] != tc.want {
+				t.Fatalf("OnChange got %q, want %q once", changes, tc.want)
+			}
+			sent := ""
+			for _, it := range h.commit().Items {
+				if it.Kind == driver.ItemInputValue {
+					if it.Count != 7 {
+						t.Fatalf("the value answers edit %d, want 7", it.Count)
+					}
+					sent = it.Value
+				}
+			}
+			if tc.want == tc.text {
+				tc.want = ""
+			}
+			if sent != tc.want {
+				t.Fatalf("the field was sent %q, want %q", sent, tc.want)
+			}
+		})
+	}
+}
+
+// TestInputContinuesListsCaret reports the caret behind the new marker, though the platform reports where the line break put it, and ends the list there while other breaks follow.
+func TestInputContinuesListsCaret(t *testing.T) {
+	var value *Signal[string]
+	var carets []TextRange
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		value = NewSignal(cx, "- a\n\nb")
+		return Input{TestID: "in", Multiline: true, ContinueLists: true, Value: value.Get, OnChange: value.Set, OnSelectionChange: func(r TextRange) { carets = append(carets, r) }}
+	})
+	h.commit()
+	in := h.find("in")
+	count := uint32(0)
+	edit := func(text string, caret int) {
+		count++
+		h.tree.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: in.id, Text: text, Count: count})
+		h.tree.Dispatch(driver.Event{Kind: driver.EventSelectionChange, ID: in.id, Index: caret, Count: uint32(caret)})
+		h.commit()
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventSelectionChange, ID: in.id, Index: 3, Count: 3})
+	edit("- a\n\n\nb", 4)
+	if got := value.Get(); got != "- a\n- \n\nb" {
+		t.Fatalf("the list went on as %q", got)
+	}
+	edit("- a\n- \n\n\nb", 7)
+	if got := value.Get(); got != "- a\n\n\nb" {
+		t.Fatalf("the list ended as %q", got)
+	}
+	edit("- a\nc\n\nb", 5)
+	want := []TextRange{{Start: 3, End: 3}, {Start: 6, End: 6}, {Start: 4, End: 4}, {Start: 5, End: 5}}
+	if !reflect.DeepEqual(carets, want) {
+		t.Fatalf("carets %v, want %v", carets, want)
+	}
+}
+
+func TestInputContinuesNoListWhileComposing(t *testing.T) {
+	var got string
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		return Input{TestID: "in", Multiline: true, ContinueLists: true, DefaultValue: "- a", OnChange: func(s string) { got = s }, OnCompositionChange: func(Composition) {}}
+	})
+	h.commit()
+	in := h.find("in")
+	h.tree.Dispatch(driver.Event{Kind: driver.EventCompositionChange, ID: in.id, Text: "ni"})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: in.id, Text: "- a\n", Count: 1})
+	if got != "- a\n" {
+		t.Fatalf("a composition left %q", got)
+	}
+}

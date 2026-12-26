@@ -586,6 +586,8 @@ type Input struct {
 	// style sizes it; Return inserts a line break unless SubmitBehavior
 	// says else.
 	Multiline bool
+	// ContinueLists goes on with a Markdown list as the user breaks the line in a multiline field: after "- one" the next line starts with "- ", after "1. one" with "2. ", and after a task with an open one, while a break in an item without words takes its marker away, which ends the list. OnChange receives the text it makes. Text pasted with more than a line break stays as it is.
+	ContinueLists bool
 	// HideIndicator hides a multiline field's native scroll bar.
 	HideIndicator bool
 	// Bar draws a multiline field's scroll bar in place of the platform's indicator, over the app's (Scope.SetScrollbars).

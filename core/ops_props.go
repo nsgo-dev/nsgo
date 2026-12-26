@@ -192,6 +192,7 @@ const (
 	epKeyboardAppearance
 	epAutoFocus
 	epMultiline
+	epContinueLists
 	epMaxLength
 	epReturnKeyType
 	epSubmitBehavior
@@ -588,7 +589,10 @@ func PropKeyboardAppearance(ka KeyboardAppearance) ElementProp {
 }
 func PropAutoFocus(v bool) ElementProp { return ElementProp{kind: epAutoFocus, num: boolNum(v)} }
 func PropMultiline(v bool) ElementProp { return ElementProp{kind: epMultiline, num: boolNum(v)} }
-func PropMaxLength(n int) ElementProp  { return ElementProp{kind: epMaxLength, num: uint64(n)} }
+func PropContinueLists(v bool) ElementProp {
+	return ElementProp{kind: epContinueLists, num: boolNum(v)}
+}
+func PropMaxLength(n int) ElementProp { return ElementProp{kind: epMaxLength, num: uint64(n)} }
 func PropReturnKeyType(rk ReturnKeyType) ElementProp {
 	return ElementProp{kind: epReturnKeyType, num: uint64(rk)}
 }
@@ -2271,6 +2275,12 @@ func (t *Tree) applyElementProp(cx *Scope, n *node, prop ElementProp) elemDirty 
 		t.refreshBar(n)
 		t.markResolve(n)
 		return edTouch | edLayout
+	case epContinueLists:
+		if n.kind != driver.KindInput {
+			return 0
+		}
+		n.input.setContinueLists(prop.num != 0)
+		return edTouch
 	case epMaxLength:
 		if n.kind != driver.KindInput {
 			return 0

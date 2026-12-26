@@ -679,3 +679,57 @@ func TestInputInsertTextSingleEventSet(t *testing.T) {
 		})
 	}
 }
+
+// TestInputValueKeepsUndo types in a focused text view, has the app change the text, as a list that goes on after a line break does, types on, and undoes it all step by step.
+func TestInputValueKeepsUndo(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+			apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+		window.Send(sel("setReleasedWhenClosed:"), false)
+		defer window.Send(selRelease)
+		root := window.Send(sel("contentView"))
+		s := &surface{window: window, native: root, views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
+		v := s.create(driver.KindInput, 1)
+		s.views[v.id] = v
+		defer func() {
+			window.Send(selMakeFirstResponer, objc.ID(0))
+			s.delete(v, false)
+		}()
+		root.Send(selAddSubview, v.native)
+		v.native.Send(selSetFrame, apple.Rect(0, 0, 320, 120))
+		v.configure(&driver.InputConfig{Multiline: true, Style: driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
+			Content: driver.Bounds{Size: driver.Size{Width: 320, Height: 120}}})
+		v.input.fs.Dispatch = func(driver.Event) {}
+		v.input.focus()
+		e := v.input.editor()
+		if e == 0 {
+			t.Fatal("the focused input has no editor")
+		}
+		undo := e.Send(sel("undoManager"))
+		// Each step ends its own group, as an event does.
+		undo.Send(sel("setGroupsByEvent:"), false)
+		step := func(edit func()) {
+			undo.Send(sel("beginUndoGrouping"))
+			edit()
+			undo.Send(sel("endUndoGrouping"))
+		}
+		insert := func(text string) {
+			step(func() {
+				e.Send(sel("insertText:replacementRange:"), apple.NSString(text), objc.Send[apple.NSRange](e, selSelectedRange))
+			})
+		}
+		insert("- one\n")
+		step(func() { v.input.value("- one\n- ", v.input.fs.Count) })
+		insert("two")
+		want := []string{"- one\n- two", "- one\n- ", "- one\n", ""}
+		for i, text := range want {
+			if i > 0 {
+				undo.Send(sel("undo"))
+			}
+			if got := v.input.text(); got != text {
+				t.Fatalf("after %d undos the text is %q, want %q", i, got, text)
+			}
+		}
+	})
+}

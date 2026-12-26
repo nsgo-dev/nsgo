@@ -70,6 +70,8 @@ type Composer struct {
 	SubmitBehavior core.SubmitBehavior
 	// SubmitBehaviorFunc replaces SubmitBehavior and may change, as an app's own "Press Return to send" setting does, keeping the draft and the focus.
 	SubmitBehaviorFunc func() core.SubmitBehavior
+	// ContinueLists goes on with a Markdown list as the user breaks the line, as core.Input's: the next item after "- one" or "1. one", and no list after an item without words.
+	ContinueLists bool
 	// EditorHeight is the editor's least height and may change, for a composer that opens into a page to write a long message in. The editor is otherwise as tall as its text, up to ten lines, which it still is where the text needs more than EditorHeight.
 	EditorHeight func() core.Points
 	// AutoFocus focuses the editor as the composer mounts, as core.Input's.
@@ -287,6 +289,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 			OnSubmit:           func(base.TokenDraft) { send() },
 			SubmitBehavior:     submit,
 			SubmitBehaviorFunc: submitFunc,
+			ContinueLists:      m.ContinueLists,
 			RenderToken:        renderToken,
 			Label:              m.Label,
 			LabelFunc:          m.LabelFunc,
@@ -326,7 +329,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 		}
 		editor = in
 	} else {
-		in := base.Input{Value: draft, OnChange: m.OnDraftChange, Multiline: true, SubmitBehavior: submit, SubmitBehaviorFunc: submitFunc, Label: m.Label, LabelFunc: m.LabelFunc, Placeholder: m.Placeholder, PlaceholderFunc: m.PlaceholderFunc, TestID: editorID, Suggest: suggest, AutoFocus: m.AutoFocus, Ref: ref,
+		in := base.Input{Value: draft, OnChange: m.OnDraftChange, Multiline: true, SubmitBehavior: submit, SubmitBehaviorFunc: submitFunc, ContinueLists: m.ContinueLists, Label: m.Label, LabelFunc: m.LabelFunc, Placeholder: m.Placeholder, PlaceholderFunc: m.PlaceholderFunc, TestID: editorID, Suggest: suggest, AutoFocus: m.AutoFocus, Ref: ref,
 			OnSubmit:      func(string) { send() },
 			OnPaste:       m.OnPaste,
 			PasteBehavior: m.PasteBehavior,

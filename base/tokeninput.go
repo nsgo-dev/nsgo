@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base/internal/editsink"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/mdlist"
 )
 
 // tokenObjectRune is the single UTF-16 object replacement placeholder used by
@@ -217,6 +218,8 @@ type TokenInput struct {
 	// SubmitBehavior decides what Return does: SubmitBehaviorSubmit calls OnSubmit, SubmitBehaviorBlurAndSubmit takes the focus away too, and any other value inserts a newline. SubmitBehaviorFunc replaces it and may change, keeping the draft and the focus.
 	SubmitBehavior     core.SubmitBehavior
 	SubmitBehaviorFunc func() core.SubmitBehavior
+	// ContinueLists goes on with a Markdown list as the user breaks the line, as core.Input's does; undo takes the break and the marker back together.
+	ContinueLists bool
 	// RenderToken draws an inline token chip; selected is true while the
 	// editor's selection covers it. When nil, a plain unstyled text span of
 	// token.Label is drawn.
@@ -1002,6 +1005,19 @@ func (e *tokenInput) insertText(text string, kind tokenEditKind) {
 	e.applyEdit(from, to, kind, TokenRun{Text: text})
 }
 
+// breakLine breaks the line in place of [from, to), going on with a list where ContinueLists asks for it.
+func (e *tokenInput) breakLine(from, to int) {
+	if e.p.ContinueLists {
+		text := e.doc.suggestString()
+		// Break counts in bytes.
+		if start, end, insert, ok := mdlist.Break(text, core.UTF16Offset(text, from), core.UTF16Offset(text, to)); ok {
+			e.applyEdit(core.UTF16Len(text[:start]), core.UTF16Len(text[:end]), tokenEditDistinct, TokenRun{Text: insert})
+			return
+		}
+	}
+	e.applyEdit(from, to, tokenEditDistinct, TokenRun{Text: "\n"})
+}
+
 func (e *tokenInput) rangeHasToken(from, to int) bool {
 	at := 0
 	for _, r := range e.doc.runs {
@@ -1478,7 +1494,9 @@ func (e *tokenInput) flushSink(composed bool) {
 	} else if diff.Removed != "" && diff.Added == "" {
 		kind = tokenEditDelete
 	}
-	if diff.Added != "" {
+	if diff.Added == "\n" && !composed {
+		e.breakLine(from, to)
+	} else if diff.Added != "" {
 		e.applyEdit(from, to, kind, TokenRun{Text: diff.Added})
 	} else if from < to {
 		e.applyEdit(from, to, kind)
@@ -1576,7 +1594,7 @@ func (e *tokenInput) submitReturn() {
 		}
 		return
 	}
-	e.insertText("\n", tokenEditDistinct)
+	e.breakLine(e.from(), e.to())
 }
 
 func (e *tokenInput) textCommand(cmd string) {
@@ -1668,7 +1686,7 @@ func (e *tokenInput) textCommand(cmd string) {
 	case "deleteToEndOfParagraph:":
 		e.deleteToParagraphEnd(1)
 	case "insertNewlineIgnoringFieldEditor:", "insertLineBreak:":
-		e.insertText("\n", tokenEditDistinct)
+		e.breakLine(e.from(), e.to())
 	}
 }
 
@@ -2018,8 +2036,8 @@ func (e *tokenInput) keys(cx *core.Scope) {
 		bind("mod+backspace", true, func() { e.deleteToLineEnd(-1) })
 	}
 	bind("enter", false, e.submitReturn)
-	bind("shift+enter", false, func() { e.insertText("\n", tokenEditDistinct) })
-	bind("alt+enter", false, func() { e.insertText("\n", tokenEditDistinct) })
+	bind("shift+enter", false, func() { e.breakLine(e.from(), e.to()) })
+	bind("alt+enter", false, func() { e.breakLine(e.from(), e.to()) })
 }
 
 func (e *tokenInput) selectionRects() []core.Bounds {
