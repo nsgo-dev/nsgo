@@ -425,7 +425,7 @@ jobs:
     needs: changes
     # The merge queue, a manual run and a release run it; a pull request has the test job's audio tests on GStreamer 1.24, and ubuntu-24.04 has no glycin 2, so its image tests skip there.
     if: ${{ !cancelled() && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.code != 'false')) }}
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     container:
       image: ghcr.io/nsgo-dev/ci-linux-gstreamer128@sha256:cd3ede81384026c7d1b149b9062c0d355cdba16905d3e1b51dc8849ae8dab4fc
       options: --init
@@ -435,7 +435,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: useblacksmith/checkout@v1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set up Go
@@ -487,7 +487,7 @@ jobs:
   android-runtime:
     needs: changes
     if: ${{ !cancelled() && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.code != 'false')) }}
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     container:
       image: ghcr.io/nsgo-dev/ci-android-rt@sha256:98d0d614235437ec09c3113a4dbac290fe38377b9931859009220d34ba059028
     defaults:
@@ -496,7 +496,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: useblacksmith/checkout@v1 # v7.0.1
         with:
           persist-credentials: false
       - name: Build the Android runtime from this commit's Java
@@ -663,7 +663,7 @@ jobs:
     needs: [changes, android-runtime, android-emulator-a, android-emulator-b, android-emulator-c]
     # Skipped on a pull request, which counts as passed, so the merge queue is where it gates.
     if: ${{ !cancelled() && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.code != 'false')) }}
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 5
     steps:
       - name: Require every part to pass
@@ -683,7 +683,7 @@ jobs:
     needs: changes
     # Skips a pull request that cannot affect Apple's targets (changes.yml) unless all-jobs is set; a failed changes job runs it. The tests that need a live window session run in apple-window instead: some of this pool's instances come up in the first-boot Setup Assistant, which holds activation (#2771).
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (inputs.all-jobs || needs.changes.outputs.apple != 'false') }}
-    runs-on: macos-26
+    runs-on: blacksmith-6vcpu-macos-26
     # At most 25 minutes over 63 runs (pull requests, manual and daily runs and releases, 2026-11-16 to 12-20), before it took the Apple vet from check.yml for pull requests and all-jobs.
     timeout-minutes: 55
     steps:
@@ -926,7 +926,7 @@ jobs:
     needs: changes
     # Runs only in the merge queue, by hand and for a release, never on a pull request: a public repository gets few macOS runners, and pull request runs queued ahead of merge groups made every group time out. Split from the iPad and watchOS share so one slow hosted macos-15 VM neither runs two simulators at once nor crosses the job timeout.
     if: ${{ !cancelled() && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false')) }}
-    runs-on: macos-15
+    runs-on: blacksmith-6vcpu-macos-15
     timeout-minutes: 50
     steps:
       - name: Check out
@@ -964,7 +964,7 @@ jobs:
     name: Apple simulator (iPad & watchOS)
     needs: changes
     if: ${{ !cancelled() && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false')) }}
-    runs-on: macos-15
+    runs-on: blacksmith-6vcpu-macos-15
     # At most 20 minutes over 15 runs (pull requests, manual and daily runs and releases, 2026-11-16 to 12-20).
     timeout-minutes: 30
     steps:
@@ -994,7 +994,7 @@ jobs:
   apple-simulator:
     needs: [changes, apple-simulator-iphone, apple-simulator-ipad-watch]
     if: ${{ !cancelled() && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false')) }}
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 5
     steps:
       - name: Require every part to pass
@@ -1014,7 +1014,7 @@ jobs:
     name: Terminal (macOS Intel)
     needs: changes
     if: ${{ !cancelled() && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false')) }}
-    runs-on: macos-15-intel
+    runs-on: blacksmith-6vcpu-macos-15
     timeout-minutes: 15
     steps:
       - name: Check out
