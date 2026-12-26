@@ -11,7 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// The caret and pastes of text inputs. The caret is GTK's own: the entry's text widget computes its extents, a text view its cursor locations. A paste is heard from the editor's paste-clipboard signal; GDK reads clipboards asynchronously, so the paste is reported after the text it inserts, with the clipboard's local files, else its image, its HTML (text/html), and its text.
+// The caret and pastes of text inputs. The caret is GTK's own: the entry's text widget computes its extents, a text view its cursor locations. A paste is heard from the editor's paste-clipboard signal or its middle click; GDK reads clipboards asynchronously, so the paste is reported after the text it inserts, with the clipboard's local files, else its image, its HTML (text/html), and its text.
 
 type gdkRectangle struct{ x, y, w, h int32 }
 
@@ -48,6 +48,7 @@ var (
 	gBytesGetData                    func(uintptr, *uintptr) uintptr
 	gBytesUnref                      func(uintptr)
 	cbPasteClipboard                 uintptr
+	cbPrimaryPaste                   uintptr
 )
 
 func bindPaste() {
@@ -74,6 +75,7 @@ func bindPaste() {
 	purego.RegisterLibFunc(&gBytesGetData, glibLib, "g_bytes_get_data")
 	purego.RegisterLibFunc(&gBytesUnref, glibLib, "g_bytes_unref")
 	cbPasteClipboard = newCallback(pasteClipboardCallback)
+	cbPrimaryPaste = newCallback(primaryPasteCallback)
 }
 
 // caretMoved reports where v's caret is, while its editor has the focus.
@@ -115,8 +117,43 @@ func pasteClipboardCallback(widget uintptr, data uintptr) {
 	if v.fs.Config.PasteBehavior == driver.PasteReport {
 		gSignalStopEmissionByName(widget, cstr("paste-clipboard"))
 	}
-	clip := gtkWidgetGetClipboard(widget)
-	if clip == 0 {
+	w.reportPaste(v, gtkWidgetGetClipboard(widget))
+}
+
+// setupPrimaryPaste hears the middle click before GTK's own gesture, which
+// inserts the primary selection without emitting paste-clipboard.
+func (w *window) setupPrimaryPaste(v *view, widget uintptr) {
+	click := gtkGestureClickNew()
+	// Count all buttons as GTK's own click gesture does.
+	gtkGestureSingleSetButton(click, 0)
+	gtkEventControllerSetPropagationPhase(click, propagationPhaseCapture)
+	gSignalConnect(click, "pressed", cbPrimaryPaste, w.handle)
+	gtkWidgetAddController(widget, click)
+	w.entries[click] = v
+}
+
+func primaryPasteCallback(gesture uintptr, n int32, x, y float64, data uintptr) {
+	w, v := editorOf(gesture, data)
+	if v == nil || gtkGestureSingleGetCurrentButton(gesture) != 2 || v.inputConfig().Readonly || v.inputConfig().Disabled {
+		return
+	}
+	// GtkText pastes only on the first press; GtkTextView pastes on each.
+	if n != 1 && v.textView == 0 {
+		return
+	}
+	if settings := gtkSettingsGetDefault(); settings != 0 && !settingBool(settings, "gtk-enable-primary-paste") {
+		return
+	}
+	if v.fs.Config.PasteBehavior == driver.PasteReport {
+		gtkGestureSetState(gesture, gestureClaimed)
+		w.focusEntry(v) // Claiming the gesture also skips GTK's usual focus grab.
+	}
+	w.reportPaste(v, displayPrimaryClipboard())
+}
+
+// reportPaste shares the ordered asynchronous read for both clipboards.
+func (w *window) reportPaste(v *view, clip uintptr) {
+	if clip == 0 || !v.events.Has(driver.EventPaste) {
 		return
 	}
 	formats := gdkClipboardGetFormats(clip)
