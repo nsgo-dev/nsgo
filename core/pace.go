@@ -801,10 +801,13 @@ func (t *Tree) makeCommanded() {
 			if it.Kind == driver.ItemFocus && n.input != nil && n.hidden {
 				continue
 			}
+			if it.Kind == driver.ItemTextLoupe && it.On && n.hidden {
+				continue
+			}
 			if t.deferHidden(n) {
 				switch it.Kind {
 				case driver.ItemFocus, driver.ItemBlur, driver.ItemAccessibilityFocus,
-					driver.ItemEditMenu, driver.ItemPointerLock, driver.ItemStickyCells:
+					driver.ItemEditMenu, driver.ItemTextLoupe, driver.ItemPointerLock, driver.ItemStickyCells:
 					continue
 				case driver.ItemScrollTo:
 					if sc := n.scroll; sc != nil {
@@ -888,7 +891,7 @@ func (t *Tree) makeCommanded() {
 func commandNeedsPlacement(kind driver.ItemKind) bool {
 	switch kind {
 	case driver.ItemFocus, driver.ItemBlur, driver.ItemAccessibilityFocus,
-		driver.ItemScrollTo, driver.ItemScrollBy, driver.ItemZoomTo, driver.ItemEditMenu:
+		driver.ItemScrollTo, driver.ItemScrollBy, driver.ItemZoomTo, driver.ItemEditMenu, driver.ItemTextLoupe:
 		return true
 	}
 	return false

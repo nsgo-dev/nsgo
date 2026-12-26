@@ -337,6 +337,7 @@ func (s *surface) close() {
 		return
 	}
 	s.closed = true
+	s.endLoupe(nil)
 	s.dismissAppClipOverlay()
 	s.stopHapticPattern()
 	if clear, ok := nowPlayingClears.Get(); ok {

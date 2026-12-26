@@ -41,7 +41,7 @@ var unsupportedItems = map[string]string{
 	"no-reply commands and view items": `ItemAccessibilityFocus ItemAnnounce
 		ItemAppClipOverlay ItemAppearance ItemBackPreview ItemBackUnhandled
 		ItemBadge ItemBlockNative ItemClearTextSelection ItemCloseNotification ItemDirection
-		ItemDock ItemDockMenu ItemEditMenu ItemGPU ItemHaptic ItemHapticPattern
+		ItemDock ItemDockMenu ItemEditMenu ItemTextLoupe ItemGPU ItemHaptic ItemHapticPattern
 		ItemHistory ItemHoldBackgroundTime ItemHotKeys ItemImageCacheLimit ItemInputSource
 		ItemCommitComposition ItemEditCommand ItemInsertText ItemKeepAwake ItemKeepImage ItemLookUp ItemMatch ItemMenu ItemModal
 		ItemNowPlaying ItemOpenSurface

@@ -197,6 +197,9 @@ func (v *rv) hasTextHandles() bool {
 func (v *rv) touchFollow() {
 	sel := v.s.State().Selection
 	if v.touch.hasRange && (v.touch.from != sel.From() || v.touch.to != sel.To()) {
+		if v.touch.drag != nil {
+			v.content.HideTextLoupe()
+		}
 		v.touch.hasRange = false
 		v.touch.drag = nil
 		v.touch.hasSweep = false
@@ -506,7 +509,21 @@ func (v *rv) beginHandleDrag(edge handleEdge, page core.Point) {
 		origin: page,
 		top:    box.Origin.Y,
 	}
+	v.showLoupe(page, caret, true)
 	v.bumpTouch()
+}
+
+func (v *rv) showLoupe(page core.Point, caret Rect2, hasCaret bool) {
+	var c core.Bounds
+	if hasCaret {
+		if box, ok := v.content.Bounds(); ok {
+			c = core.Bounds{
+				Origin: core.Point{X: box.Origin.X + core.Points(caret.X), Y: box.Origin.Y + core.Points(caret.Y)},
+				Size:   core.Size{Width: core.Points(max(caret.Width, stemWidth)), Height: core.Points(caret.Height)},
+			}
+		}
+	}
+	v.content.ShowTextLoupe(page, c)
 }
 
 func (v *rv) handleDragTo(page core.Point) {
@@ -522,24 +539,33 @@ func (v *rv) handleDragTo(page core.Point) {
 	}
 	pos, ok := v.PosAtCoords(float64(at.X), float64(at.Y))
 	if !ok {
+		v.showLoupe(page, Rect2{}, false)
 		return
 	}
 	anchor, head, ok := handleSelection(drag.fixed, pos)
 	if !ok {
+		caret, hasCaret := v.caretAt(pos)
+		v.showLoupe(page, caret, hasCaret)
 		return
 	}
 	st := v.s.State()
 	sel := TextSelectionBetween(st.Doc.Resolve(anchor), st.Doc.Resolve(head), 0)
 	from, to := sel.From(), sel.To()
 	if from == to {
+		caret, hasCaret := v.caretAt(pos)
+		v.showLoupe(page, caret, hasCaret)
 		return
 	}
 	if curFrom, curTo, has := v.touchRange(); has && curFrom == from && curTo == to {
+		caret, hasCaret := v.caretAt(sel.Head())
+		v.showLoupe(page, caret, hasCaret)
 		return
 	}
 	v.touch.hasRange, v.touch.from, v.touch.to = true, from, to
 	v.s.Dispatch(st.Tr().SetSelection(sel).ScrollIntoView())
 	v.touch.drag = &drag
+	caret, hasCaret := v.caretAt(v.s.State().Selection.Head())
+	v.showLoupe(page, caret, hasCaret)
 	v.bumpTouch()
 }
 
@@ -549,6 +575,7 @@ func (v *rv) endHandleDrag() {
 	}
 	v.touch.drag = nil
 	v.touch.dragged = true
+	v.content.HideTextLoupe()
 	v.bumpTouch()
 	v.openEditMenu()
 }

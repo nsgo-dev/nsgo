@@ -288,31 +288,58 @@ func selectHandle(_ objc.ID, _ objc.SEL, r objc.ID) {
 		sl.dragging = h
 		sl.grab = driver.Point{X: p.X - driver.Points(x), Y: p.Y - driver.Points(top+height/2)}
 		sl.hideMenu()
+		sl.updateLoupe(p)
 	case stateChanged:
 		sl.list()
 		s0, e0, _ := sl.model.Bounds()
-		if !sl.model.MoveHandle(sl, sl.dragging, driver.Point{X: p.X - sl.grab.X, Y: p.Y - sl.grab.Y}) && sl.sameApplied() {
-			return
-		}
-		if s1, e1, ok := sl.model.Bounds(); ok {
-			swapped := sl.dragging == driver.HandleStart && s1 == e0 && e1 != e0 ||
-				sl.dragging == driver.HandleEnd && e1 == s0 && s1 != s0
-			if swapped {
-				sl.dragging = 1 - sl.dragging
-				sl.handles[0], sl.handles[1] = sl.handles[1], sl.handles[0]
-				for i, h := range sl.handles {
-					if h != 0 {
-						h.Send(sel("setTag:"), i)
+		if sl.model.MoveHandle(sl, sl.dragging, driver.Point{X: p.X - sl.grab.X, Y: p.Y - sl.grab.Y}) || !sl.sameApplied() {
+			if s1, e1, ok := sl.model.Bounds(); ok {
+				swapped := sl.dragging == driver.HandleStart && s1 == e0 && e1 != e0 ||
+					sl.dragging == driver.HandleEnd && e1 == s0 && s1 != s0
+				if swapped {
+					sl.dragging = 1 - sl.dragging
+					sl.handles[0], sl.handles[1] = sl.handles[1], sl.handles[0]
+					for i, h := range sl.handles {
+						if h != 0 {
+							h.Send(sel("setTag:"), i)
+						}
 					}
 				}
 			}
+			sl.show()
 		}
-		sl.show()
-	case stateEnded, stateCancelled:
+		sl.updateLoupe(p)
+	case stateEnded, stateCancelled, stateFailed:
+		sl.endLoupe()
 		if !sl.model.IsEmpty() {
 			sl.showMenu()
 		}
 	}
+}
+
+// updateLoupe presents or moves UIKit's native text selection loupe over the
+// dragged handle's caret while the user drags a selection handle.
+func (s *selection) updateLoupe(p driver.Point) {
+	if s.area == nil {
+		return
+	}
+	x, top, height, ok := s.caret(s.dragging)
+	var caret driver.Bounds
+	if ok {
+		caret = driver.Bounds{
+			Origin: driver.Point{X: driver.Points(x - handleBar/2), Y: driver.Points(top)},
+			Size:   driver.Size{Width: handleBar, Height: driver.Points(height)},
+		}
+	}
+	s.area.surface.showLoupe(s.area, s.area.native, 0, p, caret)
+}
+
+// endLoupe dismisses the selection area's text selection loupe.
+func (s *selection) endLoupe() {
+	if s.area == nil {
+		return
+	}
+	s.area.surface.endLoupe(s.area)
 }
 
 // setSelected sets the UTF-16 range a text highlights.
@@ -657,6 +684,7 @@ func (s *surface) clearSelection() {
 	if sl == nil {
 		return
 	}
+	sl.endLoupe()
 	sl.applied.Clear((*view).setSelected)
 	sl.tell(driver.Bounds{})
 	for _, h := range sl.handles {

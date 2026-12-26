@@ -374,6 +374,7 @@ type surface struct {
 	root    driver.NodeID
 
 	selecting *selection
+	loupe     loupeSession
 
 	// The frame clock and what it animates.
 	animator      *driver.Animator
@@ -1559,8 +1560,10 @@ func (s *surface) observe() {
 			if name == "UIApplicationWillResignActiveNotification" {
 				// The keys held come up for the app: UIKit may end their presses elsewhere, or not at all.
 				s.releaseKeys()
+				s.endLoupe(nil)
 			}
 			if state == driver.LifecycleBackground {
+				s.endLoupe(nil)
 				s.stopHapticPattern()
 			}
 			// Players pause as the app leaves the foreground, as NSH's do.
@@ -2690,6 +2693,14 @@ func (s *surface) apply(b *driver.MountBatch) {
 					v.openEditMenu(it.Frame, driver.EditAction(it.Count))
 				}
 			}
+		case driver.ItemTextLoupe:
+			if !onTV() {
+				if it.On {
+					v.showTextLoupe(it.Point, it.Frame)
+				} else {
+					s.endLoupe(v)
+				}
+			}
 		case driver.ItemScrollConfig:
 			if v.sc != nil {
 				v.configureScroll(it.Scroll())
@@ -2791,6 +2802,7 @@ func (s *surface) finish() {
 	}
 	clear(s.presenting)
 	s.presenting = s.presenting[:0]
+	s.pruneLoupe()
 }
 
 // startImages starts the image loads a batch or a frame's layout asked
@@ -2881,6 +2893,7 @@ func (s *surface) delete(v *view, kept bool) {
 	if s.fileDropTarget == v {
 		s.setFileDropTarget(nil)
 	}
+	s.endLoupe(v)
 	if ch := canvases.Load(); ch != nil {
 		ch.releaseView(v)
 	}

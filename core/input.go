@@ -182,6 +182,44 @@ func (r *Ref) CloseEditMenu() {
 	r.OpenEditMenu(Bounds{}, 0)
 }
 
+// ShowTextLoupe shows or updates the platform's native text selection
+// magnifier (UITextLoupeSession on iOS 17+) for the element, with point the
+// touch center and caret the active caret or handle box, both in the surface's
+// points. Passing a zero-height caret tracks point directly. It is a no-op
+// where the platform has none.
+func (r *Ref) ShowTextLoupe(point Point, caret Bounds) {
+	if !r.placed() {
+		return
+	}
+	r.t.commands = slices.DeleteFunc(r.t.commands, func(it driver.MountItem) bool {
+		return it.Kind == driver.ItemTextLoupe && it.ID == r.n.id
+	})
+	r.t.commands = append(r.t.commands, driver.MountItem{
+		Kind:  driver.ItemTextLoupe,
+		ID:    r.n.id,
+		Point: point,
+		Frame: caret,
+		On:    true,
+	})
+	r.t.changed = true
+}
+
+// HideTextLoupe dismisses any text selection magnifier Ref.ShowTextLoupe
+// opened on the element.
+func (r *Ref) HideTextLoupe() {
+	if !r.placed() {
+		return
+	}
+	r.t.commands = slices.DeleteFunc(r.t.commands, func(it driver.MountItem) bool {
+		return it.Kind == driver.ItemTextLoupe && it.ID == r.n.id
+	})
+	r.t.commands = append(r.t.commands, driver.MountItem{
+		Kind: driver.ItemTextLoupe,
+		ID:   r.n.id,
+	})
+	r.t.changed = true
+}
+
 // defaultInputWidth is a field's width when its style sets none.
 const defaultInputWidth Points = 160
 

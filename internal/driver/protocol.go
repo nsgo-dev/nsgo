@@ -231,6 +231,7 @@ var itemSpecs = [256]itemSpec{
 	ItemSelection:          {DomainInput, payloadNone},
 	ItemInsertText:         {DomainInput, payloadNone},
 	ItemEditMenu:           {DomainInput, payloadNone},
+	ItemTextLoupe:          {DomainInput, payloadNone},
 	ItemEvents:             {DomainInput, payloadNone},
 	ItemFocus:              {DomainInput, payloadNone},
 	ItemBlur:               {DomainInput, payloadNone},

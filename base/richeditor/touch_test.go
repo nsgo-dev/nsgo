@@ -654,3 +654,52 @@ func TestTouchBubbleMenuLeavesTheHandlesFree(t *testing.T) {
 		}
 	}
 }
+
+func TestTouchHandleDragShowsAndHidesTextLoupe(t *testing.T) {
+	s := session(t, "alpha beta gamma delta\n")
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return core.View{Style: core.Style{Padding: core.All(40)}, Children: []core.Node{
+			richeditor.View{Editor: s, Style: core.Style{Width: core.Pt(320), Height: core.Pt(160), FontSize: 16}},
+		}}
+	}, phone(core.OSIOS))
+	app.Settle()
+
+	at := contentPoint(t, app, s, 8) // inside "beta"
+	app.LongPressAt("id:rich-editor-content", at)
+	app.Settle()
+	if app.TextLoupe != nil {
+		t.Fatalf("loupe visible before handle drag: %+v", app.TextLoupe)
+	}
+
+	handle := app.Find("id:rich-editor-selection-handle-end")
+	down := core.Point{
+		X: handle.Frame.Size.Width / 2,
+		Y: handle.Frame.Size.Height - 4,
+	}
+	f := app.Touch("id:rich-editor-selection-handle-end", down)
+	if app.TextLoupe == nil {
+		t.Fatal("touch down on rich editor end handle did not show TextLoupe")
+	}
+	if app.TextLoupe.Caret.Size.Height <= 0 {
+		t.Fatalf("loupe caret has zero height: %+v", app.TextLoupe.Caret)
+	}
+	startX := app.TextLoupe.Caret.Origin.X
+
+	endPos, ok1 := s.PageCoordsAtPos(11, 1)
+	targetPos, ok2 := s.PageCoordsAtPos(17, 1)
+	if !ok1 || !ok2 {
+		t.Fatal("missing coordinates for rich editor handle drag")
+	}
+	f.Move(core.Point{X: down.X + core.Points(targetPos.X-endPos.X), Y: down.Y})
+	if app.TextLoupe == nil {
+		t.Fatal("loupe disappeared during rich editor handle drag")
+	}
+	if app.TextLoupe.Caret.Origin.X <= startX {
+		t.Fatalf("loupe caret X did not advance: before=%v after=%v", startX, app.TextLoupe.Caret.Origin.X)
+	}
+
+	f.Lift()
+	if app.TextLoupe != nil {
+		t.Fatalf("loupe stayed open after releasing rich editor handle: %+v", app.TextLoupe)
+	}
+}

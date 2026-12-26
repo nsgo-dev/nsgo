@@ -344,6 +344,7 @@ domains:
       - ItemClearTextSelection
       - ItemInputSource
       - ItemEditMenu
+      - ItemTextLoupe
       - ItemLookUp
     targets:
       macos:

@@ -1990,6 +1990,7 @@ func (e *ed) handles() core.Node {
 		return e.touchSel != nil && e.focused.Get() && len(e.st.sels) == 1 && !e.st.primary().empty()
 	}
 	return core.Show{When: shown, Then: func(cx *core.Scope) core.Node {
+		cx.Cleanup(e.hideLoupe)
 		handle := func(start bool) core.Node {
 			end := func() pos {
 				p := e.st.primary()

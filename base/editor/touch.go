@@ -35,6 +35,7 @@ type touchHandleDrag struct {
 
 type touchState struct {
 	drag       *touchHandleDrag
+	loupe      bool
 	hasSweep   bool
 	sweepFrom  pos
 	sweepTo    pos
@@ -79,6 +80,7 @@ func (e *ed) clearTouchInteraction() {
 	e.touch.hasSweep = false
 	e.touch.sweeping = false
 	e.touch.menuOnLift = false
+	e.hideLoupe()
 	e.closeEditMenu()
 }
 
@@ -150,6 +152,30 @@ func (e *ed) endSweep() {
 	}
 }
 
+// showLoupe shows or moves the platform's text selection loupe for a touch
+// handle drag at page over position p.
+func (e *ed) showLoupe(page core.Point, p pos) {
+	box, ok := e.box.Bounds()
+	if !ok {
+		return
+	}
+	row := e.st.disp.rowOf(p)
+	caret := core.Bounds{
+		Origin: core.Point{X: box.Origin.X + core.Points(e.xOf(p)), Y: box.Origin.Y + core.Points(e.rowTop(row))},
+		Size:   core.Size{Width: touchStemWidth, Height: core.Points(e.rowHeight(row))},
+	}
+	e.touch.loupe = true
+	e.box.ShowTextLoupe(page, caret)
+}
+
+func (e *ed) hideLoupe() {
+	if !e.touch.loupe {
+		return
+	}
+	e.touch.loupe = false
+	e.box.HideTextLoupe()
+}
+
 func (e *ed) beginHandleDrag(start bool, page core.Point) {
 	sel := e.st.primary()
 	if sel.empty() {
@@ -172,6 +198,7 @@ func (e *ed) beginHandleDrag(start bool, page core.Point) {
 		origin: page,
 		top:    box.Origin.Y,
 	}
+	e.showLoupe(page, moving)
 }
 
 func (e *ed) handleDragTo(page core.Point) {
@@ -188,16 +215,19 @@ func (e *ed) handleDragTo(page core.Point) {
 	p := e.posAt(at)
 	next, ok := handleSelectionPos(drag.fixed, p)
 	if !ok {
+		e.showLoupe(page, p)
 		return
 	}
 	cur := e.st.primary()
 	if len(e.st.sels) == 1 && cur.anchor == next.anchor && cur.head == next.head {
+		e.showLoupe(page, cur.head)
 		return
 	}
 	e.st.setSels([]selection{next})
 	e.touchSel = &next
 	e.selRev.Update(inc)
 	e.reveal(p, false)
+	e.showLoupe(page, p)
 	e.reportSelection()
 }
 
@@ -207,6 +237,7 @@ func (e *ed) endHandleDrag() {
 	}
 	e.touch.drag = nil
 	e.touch.dragged = true
+	e.hideLoupe()
 	e.openEditMenu()
 	e.contextMenuAt()
 }

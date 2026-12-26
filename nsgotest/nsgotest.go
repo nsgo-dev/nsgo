@@ -622,6 +622,8 @@ type App struct {
 	popupID   uint32
 	// EditMenu is the touch edit menu an input opened with Ref.OpenEditMenu; nil when none shows.
 	EditMenu *EditMenu
+	// TextLoupe is the text selection magnifier a view opened with Ref.ShowTextLoupe; nil when none shows.
+	TextLoupe *TextLoupe
 	// AccessibilityFocus is the view the app last moved the screen
 	// reader's focus to.
 	AccessibilityFocus *View

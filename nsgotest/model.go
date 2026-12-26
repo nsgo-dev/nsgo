@@ -739,6 +739,7 @@ var viewItemNames = map[driver.ItemKind]string{
 	driver.ItemSelection:          "ItemSelection",
 	driver.ItemInsertText:         "ItemInsertText",
 	driver.ItemEditMenu:           "ItemEditMenu",
+	driver.ItemTextLoupe:          "ItemTextLoupe",
 	driver.ItemEditCommand:        "ItemEditCommand",
 	driver.ItemCommitComposition:  "ItemCommitComposition",
 	driver.ItemScrollBy:           "ItemScrollBy",
@@ -798,6 +799,9 @@ func (a *App) apply(b *driver.MountBatch) {
 				v.detach()
 				if a.EditMenu != nil && a.EditMenu.Input == v {
 					a.EditMenu = nil
+				}
+				if a.TextLoupe != nil && a.TextLoupe.View == v {
+					a.TextLoupe = nil
 				}
 				if a.AccessibilityFocus != nil && (a.AccessibilityFocus == v || a.AccessibilityFocus.Parent == v) {
 					a.AccessibilityFocus = nil
@@ -901,6 +905,9 @@ func (a *App) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemViewStyle:
 			v.Style = viewStyle(*it.ViewStyle)
+			if it.ViewStyle.Hidden && a.TextLoupe != nil && a.TextLoupe.View == v {
+				a.TextLoupe = nil
+			}
 		case driver.ItemViewProps:
 			v.Props = viewProps(*it.ViewProps)
 		case driver.ItemAccessibilityLabel:
@@ -967,6 +974,14 @@ func (a *App) apply(b *driver.MountBatch) {
 				}
 			} else {
 				a.EditMenu = &EditMenu{Input: v, Bounds: it.Frame, Actions: core.EditAction(it.Count)}
+			}
+		case driver.ItemTextLoupe:
+			if !it.On {
+				if a.TextLoupe != nil && a.TextLoupe.View == v {
+					a.TextLoupe = nil
+				}
+			} else {
+				a.TextLoupe = &TextLoupe{View: v, Point: it.Point, Caret: it.Frame}
 			}
 		case driver.ItemScrollContent:
 			v.Content = it.Size

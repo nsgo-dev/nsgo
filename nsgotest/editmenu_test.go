@@ -112,3 +112,70 @@ func TestLongPressAtAndFingerHold(t *testing.T) {
 		t.Fatalf("after Lift events=%v, want [down long up] without duplicate long or press", events)
 	}
 }
+
+func TestTextLoupeModel(t *testing.T) {
+	var ref core.Ref
+	var show, hidden *core.Signal[bool]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		show = core.NewSignal(cx, true)
+		hidden = core.NewSignal(cx, false)
+		return core.Show{When: show.Get, Then: func(*core.Scope) core.Node {
+			return core.View{
+				Ref:    &ref,
+				TestID: "box",
+				StyleFunc: func() core.Style {
+					if hidden.Get() {
+						return core.Style{Display: core.DisplayNone}
+					}
+					return core.Style{Width: core.Pt(200), Height: core.Pt(100)}
+				},
+			}
+		}}
+	}, nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}))
+
+	caret := core.Bounds{Origin: core.Point{X: 40, Y: 20}, Size: core.Size{Width: 2, Height: 18}}
+	app.Post(func() { ref.ShowTextLoupe(core.Point{X: 40, Y: 36}, caret) })
+	app.Settle()
+	if app.TextLoupe == nil || app.TextLoupe.Point != (core.Point{X: 40, Y: 36}) || app.TextLoupe.Caret != caret {
+		t.Fatalf("TextLoupe = %+v", app.TextLoupe)
+	}
+
+	nextCaret := core.Bounds{Origin: core.Point{X: 72, Y: 20}, Size: core.Size{Width: 2, Height: 18}}
+	app.Post(func() { ref.ShowTextLoupe(core.Point{X: 72, Y: 36}, nextCaret) })
+	app.Settle()
+	if app.TextLoupe == nil || app.TextLoupe.Point != (core.Point{X: 72, Y: 36}) || app.TextLoupe.Caret != nextCaret {
+		t.Fatalf("updated TextLoupe = %+v", app.TextLoupe)
+	}
+
+	app.Post(func() { ref.HideTextLoupe() })
+	app.Settle()
+	if app.TextLoupe != nil {
+		t.Fatalf("TextLoupe stayed open after HideTextLoupe: %+v", app.TextLoupe)
+	}
+
+	// Hiding the view clears an open loupe.
+	app.Post(func() { ref.ShowTextLoupe(core.Point{X: 40, Y: 36}, caret) })
+	app.Settle()
+	if app.TextLoupe == nil {
+		t.Fatal("TextLoupe did not reopen")
+	}
+	app.Post(func() { hidden.Set(true) })
+	app.Settle()
+	if app.TextLoupe != nil {
+		t.Fatalf("hiding view did not clear TextLoupe: %+v", app.TextLoupe)
+	}
+
+	// Unmounting the view clears an open loupe.
+	app.Post(func() { hidden.Set(false) })
+	app.Settle()
+	app.Post(func() { ref.ShowTextLoupe(core.Point{X: 40, Y: 36}, caret) })
+	app.Settle()
+	if app.TextLoupe == nil {
+		t.Fatal("TextLoupe did not reopen after showing view")
+	}
+	app.Post(func() { show.Set(false) })
+	app.Settle()
+	if app.TextLoupe != nil {
+		t.Fatalf("unmounting view did not clear TextLoupe: %+v", app.TextLoupe)
+	}
+}

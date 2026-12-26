@@ -771,3 +771,74 @@ func TestInputEditCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestTextLoupeCommands(t *testing.T) {
+	var ref Ref
+	var show, hidden *Signal[bool]
+	h := newHost(t, Size{Width: 300, Height: 200}, func(cx *Scope) Node {
+		show = NewSignal(cx, true)
+		hidden = NewSignal(cx, false)
+		return Show{When: show.Get, Then: func(*Scope) Node {
+			return View{
+				Ref:    &ref,
+				TestID: "box",
+				StyleFunc: func() Style {
+					if hidden.Get() {
+						return Style{Display: DisplayNone}
+					}
+					return Style{Width: Pt(200), Height: Pt(100)}
+				},
+			}
+		}}
+	})
+	h.commit()
+	box := h.find("box")
+
+	// Multiple ShowTextLoupe calls in one turn coalesce to the latest command.
+	firstCaret := Bounds{Origin: Point{X: 10, Y: 20}, Size: Size{Width: 2, Height: 18}}
+	secondCaret := Bounds{Origin: Point{X: 44, Y: 20}, Size: Size{Width: 2, Height: 18}}
+	ref.ShowTextLoupe(Point{X: 10, Y: 36}, firstCaret)
+	ref.ShowTextLoupe(Point{X: 44, Y: 36}, secondCaret)
+	b := h.commit()
+	if len(b.Items) != 1 || b.Items[0].Kind != driver.ItemTextLoupe || b.Items[0].ID != box.id ||
+		!b.Items[0].On || b.Items[0].Point != (Point{X: 44, Y: 36}) || b.Items[0].Frame != secondCaret {
+		t.Fatalf("show batch = %+v", b.Items)
+	}
+
+	// HideTextLoupe sends ItemTextLoupe with On false.
+	ref.HideTextLoupe()
+	b = h.commit()
+	if len(b.Items) != 1 || b.Items[0].Kind != driver.ItemTextLoupe || b.Items[0].ID != box.id || b.Items[0].On {
+		t.Fatalf("hide batch = %+v", b.Items)
+	}
+
+	// Nil and unmounted refs are safe no-ops.
+	var emptyRef Ref
+	var nilRef *Ref
+	emptyRef.ShowTextLoupe(Point{X: 1, Y: 2}, firstCaret)
+	emptyRef.HideTextLoupe()
+	nilRef.ShowTextLoupe(Point{X: 1, Y: 2}, firstCaret)
+	nilRef.HideTextLoupe()
+	if b := h.commit(); len(b.Items) != 0 {
+		t.Fatalf("unexpected items from nil/empty refs: %+v", b.Items)
+	}
+
+	// Hiding or unmounting the view drops any pending loupe command.
+	ref.ShowTextLoupe(Point{X: 10, Y: 36}, firstCaret)
+	hidden.Set(true)
+	for _, it := range h.commit().Items {
+		if it.Kind == driver.ItemTextLoupe {
+			t.Fatalf("hidden view still emitted ItemTextLoupe: %+v", it)
+		}
+	}
+
+	hidden.Set(false)
+	h.commit()
+	ref.ShowTextLoupe(Point{X: 10, Y: 36}, firstCaret)
+	show.Set(false)
+	for _, it := range h.commit().Items {
+		if it.Kind == driver.ItemTextLoupe {
+			t.Fatalf("unmounted view still emitted ItemTextLoupe: %+v", it)
+		}
+	}
+}
