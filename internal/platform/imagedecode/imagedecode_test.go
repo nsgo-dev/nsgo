@@ -25,6 +25,7 @@ import (
 //	Image.new("RGBA", (2, 2), (255, 0, 0, 255)).save("red-2x2.webp", lossless=True)
 //	Image.new("RGBA", (2, 2), (0, 0, 255, 128)).save("blue-half-2x2.webp", lossless=True)
 //	Image.new("RGBA", (16, 16), (0, 255, 0, 128)).save("green-half-lossy-16x16.webp", quality=90)
+//	Five 16x16 patches, black, white, (128, 128, 128), red and blue, as "RGB".save("patches-lossy-80x16.webp", quality=90)
 //	f0 = Image.new("RGBA", (8, 8), (255, 0, 0, 255))
 //	f1 = f0.copy(); f1.paste((0, 0, 255, 255), (4, 4, 8, 8))
 //	f2 = Image.new("RGBA", (8, 8), (0, 0, 0, 0)); f2.paste((0, 255, 0, 255), (2, 2, 6, 6))
@@ -407,8 +408,15 @@ func TestWebPStill(t *testing.T) {
 		t.Fatalf("lossless = %v %dx%d %v", img.Format, img.Width, img.Height, px(img, 0, 1, 1))
 	}
 	img = decode(t, readFixture(t, "green-half-lossy-16x16.webp"), Options{})
-	if got := px(img, 0, 8, 8); !near(got, [4]byte{0, 128, 0, 128}, 12) {
+	if got := px(img, 0, 8, 8); !near(got, [4]byte{0, 128, 0, 128}, 2) {
 		t.Errorf("lossy with alpha = %v, want half green premultiplied", got)
+	}
+	// libwebp decodes the patches' centers to these colors.
+	img = decode(t, readFixture(t, "patches-lossy-80x16.webp"), Options{})
+	for i, want := range [][4]byte{{0, 0, 0, 255}, {255, 255, 255, 255}, {128, 128, 128, 255}, {255, 1, 0, 255}, {0, 0, 255, 255}} {
+		if got := px(img, 0, i*16+7, 7); !near(got, want, 2) {
+			t.Errorf("lossy patch %d = %v, want %v", i, got, want)
+		}
 	}
 }
 

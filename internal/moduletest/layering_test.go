@@ -138,7 +138,7 @@ var layers = []struct {
 	{"internal/platform/pcmoutput", []string{"internal/driver"}},
 	{"internal/platform/webpcm", nil},
 	{"internal/platform/perfhud", []string{"internal/driver", "internal/engine", "internal/platform/apple"}},
-	{"internal/platform/picked", []string{"internal/driver"}},
+	{"internal/platform/picked", []string{"internal/driver", "internal/platform/imagedecode"}},
 	{"internal/platform/privacy", []string{"internal/driver", "internal/platform/objcblock"}},
 	{"internal/platform/queue", []string{"internal/driver"}},
 	{"internal/platform/scrollbar", []string{"internal/driver"}},

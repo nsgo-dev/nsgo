@@ -111,7 +111,7 @@ func TestPrepare(t *testing.T) {
 	if len(files) != 1 || files[0].MIME != "image/jpeg" || files[0].Size != (driver.Size{Width: 5, Height: 10}) {
 		t.Fatalf("scaled = %+v", files)
 	}
-	m, err := jpeg.Decode(bytes.NewReader(files[0].Data))
+	m, _, err := image.Decode(bytes.NewReader(files[0].Data))
 	if err != nil || m.Bounds().Dx() != 5 || m.Bounds().Dy() != 10 {
 		t.Fatalf("decoded %v, %v", m.Bounds(), err)
 	}
@@ -127,6 +127,31 @@ func TestPrepare(t *testing.T) {
 	files = Prepare(driver.PickRequest{Limit: 1, Quality: 0.2}, []driver.PickedFile{{Name: "a.jpg", Data: photo}})
 	if bytes.Equal(files[0].Data, photo) || files[0].Size != (driver.Size{Width: 20, Height: 40}) {
 		t.Fatalf("requality = %+v", files[0].Size)
+	}
+}
+
+// TestPrepareKeepsLossyWebPColors scales a lossy WebP to half and expects its black, white and red patches unchanged.
+func TestPrepareKeepsLossyWebPColors(t *testing.T) {
+	data, err := os.ReadFile("../imagedecode/testdata/patches-lossy-80x16.webp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := Prepare(driver.PickRequest{Limit: 1, MaxDimension: 40, Quality: 1}, []driver.PickedFile{{Name: "a.webp", Data: data}})
+	if len(files) != 1 || files[0].MIME == "image/webp" {
+		t.Fatalf("files = %+v, want one encoded again", files)
+	}
+	m, _, err := image.Decode(bytes.NewReader(files[0].Data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for x, want := range map[int]color.NRGBA{3: {A: 255}, 11: {R: 255, G: 255, B: 255, A: 255}, 27: {R: 255, A: 255}} {
+		got := color.NRGBAModel.Convert(m.At(x, 4)).(color.NRGBA)
+		for _, d := range []int{int(got.R) - int(want.R), int(got.G) - int(want.G), int(got.B) - int(want.B)} {
+			if d < -4 || d > 4 {
+				t.Errorf("pixel %d = %v, want %v", x, got, want)
+				break
+			}
+		}
 	}
 }
 
