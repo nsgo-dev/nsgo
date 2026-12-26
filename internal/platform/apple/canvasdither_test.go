@@ -54,12 +54,12 @@ func checkRamp(t *testing.T, r canvastest.Ramp) {
 	for _, f := range r.Check(off, on, canvastest.Scale) {
 		t.Errorf("%s: %s", r.Name, f)
 	}
-	checkReplays(t, r.Name, d, on)
+	checkReplays(t, r.Name, d, on, 0)
 }
 
 // checkReplays draws d, which a content layer shows as on, in the other kinds
-// of context and in part.
-func checkReplays(t *testing.T, name string, d *driver.Drawing, on *image.RGBA) {
+// of context and in part. A part drawn again may be up to levels off.
+func checkReplays(t *testing.T, name string, d *driver.Drawing, on *image.RGBA, levels int) {
 	t.Helper()
 	for _, c := range rampContexts {
 		if got := c.draw(t, d); !bytes.Equal(got.Pix, on.Pix) {
@@ -106,7 +106,7 @@ func checkReplays(t *testing.T, name string, d *driver.Drawing, on *image.RGBA) 
 	for y := range whole.Rect.Dy() {
 		for x := range whole.Rect.Dx() {
 			got, want := again.RGBAAt(x, y), whole.RGBAAt(x, y)
-			if got != want && (shape == nil || !onEdge(shape, x, y) || differ(got, want) > 2) {
+			if differ(got, want) > levels && (shape == nil || !onEdge(shape, x, y) || differ(got, want) > 2) {
 				t.Errorf("%s: a part drawn again differs at %d, %d: %v, not %v", name, x, y, got, want)
 				return
 			}
@@ -183,7 +183,10 @@ func TestCanvasDithersTextShadows(t *testing.T) {
 			t.Errorf("%s: dithering moved %d pixels by more than 12 levels, the first at %v from %v to %v", c.name, n, at,
 				off.RGBAAt(at.X, at.Y), on.RGBAAt(at.X, at.Y))
 		}
-		checkReplays(t, c.name, d, on)
+		// A part's shadow has a smaller mask, on which Core Graphics may draw
+		// the glyphs' slanted edges a little otherwise, as macOS 26 does. That
+		// takes a pixel over its dithering threshold here and there.
+		checkReplays(t, c.name, d, on, 1)
 	}
 }
 
