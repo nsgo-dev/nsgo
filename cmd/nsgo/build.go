@@ -1161,13 +1161,6 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		[]byte("FormatSelection"),
 		[]byte("TextView"),
 	}
-	twNeedles := [][]byte{
-		[]byte("Class"),
-		[]byte("StyleSheet"),
-		[]byte("Tailwind"),
-		[]byte("FormSection"),
-		[]byte("UnknownClasses"),
-	}
 	curNeedles := [][]byte{
 		[]byte("CursorImage"),
 		[]byte("CustomCursor"),
@@ -1225,12 +1218,6 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 	}
 	webViewNeedles := [][]byte{
 		[]byte("WebView"),
-	}
-	glassNeedles := [][]byte{
-		[]byte("Glass"),
-		[]byte("ScrollView"),
-		[]byte("Toast"),
-		[]byte("FloatingConversation"),
 	}
 	imageDecodeNeedles := [][]byte{
 		[]byte("Image"),
@@ -1384,7 +1371,7 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		if checkSel && !out.selectionFormat && containsAny(data, selNeedles) {
 			out.selectionFormat = true
 		}
-		if checkTW && !out.tailwind && containsAny(data, twNeedles) {
+		if checkTW && !out.tailwind && fileUsesTailwind(data) {
 			out.tailwind = true
 		}
 		if checkCur && !out.customCursor && containsAny(data, curNeedles) {
@@ -1417,7 +1404,7 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		if checkWebView && !out.webView && containsAny(data, webViewNeedles) {
 			out.webView = true
 		}
-		if checkGlass && !out.glass && containsAny(data, glassNeedles) {
+		if checkGlass && !out.glass && fileUsesGlass(data) {
 			out.glass = true
 		}
 		if checkImg && !out.imageDecode && containsAny(data, imageDecodeNeedles) {
@@ -1425,6 +1412,13 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		}
 		if checkDownloads && !out.downloads && containsAny(data, downloadNeedles) {
 			out.downloads = true
+		}
+	}
+	// A package whose dependencies import NSGo sets a style's fields through their aliases of its types without importing it. go list puts dependencies first.
+	reachesNSGo := map[string]bool{}
+	for _, pkg := range pkgs {
+		if !pkg.Standard && (importsNSGo(pkg) || slices.ContainsFunc(pkg.Imports, func(imp string) bool { return reachesNSGo[imp] })) {
+			reachesNSGo[pkg.ImportPath] = true
 		}
 	}
 	for _, pkg := range pkgs {
@@ -1443,14 +1437,15 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		// packages that do not import NSGo do not decide whether an app uses
 		// optional features. Keep non-dependency root packages (such as testdata
 		// fixtures under internal/) eligible so their own feature usage is scanned.
-		if (pkg.DepOnly && (p == corePath || strings.HasPrefix(p, corePath+"/internal/") || p == nsgoModule || strings.HasPrefix(p, nsgoModule+"/internal/") || isFrameworkLocales(p))) || !importsNSGo(pkg) {
+		if (pkg.DepOnly && (p == corePath || strings.HasPrefix(p, corePath+"/internal/") || p == nsgoModule || strings.HasPrefix(p, nsgoModule+"/internal/") || isFrameworkLocales(p))) || !reachesNSGo[p] {
 			continue
 		}
+		imports := importsNSGo(pkg)
 		// base/textview is imported by ui (for ui.TextView) even when an app never
 		// constructs TextView; skip base/textview itself and ui/textview.go while
 		// still checking every other package for "TextView".
 		inTextView := p == nsgoModule+"/base/textview" || strings.HasPrefix(p, nsgoModule+"/base/textview/")
-		checkSel := !inTextView
+		checkSel := imports && !inTextView
 		// base, ui, desktop, mobile, icons and updater are NSGo's built-in
 		// component/platform/icon packages; they reference optional core
 		// capabilities on behalf of callers, which the needles catch in app
@@ -1461,7 +1456,9 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 			strings.HasPrefix(p, nsgoModule+"/base/") || strings.HasPrefix(p, nsgoModule+"/ui/") ||
 			strings.HasPrefix(p, nsgoModule+"/desktop/") || strings.HasPrefix(p, nsgoModule+"/mobile/") ||
 			strings.HasPrefix(p, nsgoModule+"/icons/") || strings.HasPrefix(p, nsgoModule+"/updater/")
-		checkTW := !inFramework
+		checkStyles := !inFramework
+		// The rest looks only in packages that import NSGo themselves.
+		inFramework = inFramework || !imports
 		checkCur := !inFramework
 		checkShader := !inFramework
 		checkKage := !inFramework
@@ -1474,7 +1471,6 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		checkAuth := !inFramework
 		checkSpeak := !inFramework
 		checkWebView := !inFramework
-		checkGlass := !inFramework
 		checkImg := !inFramework
 		checkDownloads := !inFramework
 		for _, name := range slices.Concat(pkg.GoFiles, pkg.CgoFiles) {
@@ -1488,14 +1484,14 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 					path = mapped
 				}
 			}
-			scanFile(path, fSel, checkTW, checkCur, checkShader, checkKage, importsCore, importsGPU, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkSpeak, checkWebView, checkGlass, checkImg, checkDownloads)
+			scanFile(path, fSel, checkStyles, checkCur, checkShader, checkKage, importsCore, importsGPU, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkSpeak, checkWebView, checkStyles, checkImg, checkDownloads)
 		}
 		if !pkg.DepOnly {
 			for name, mapped := range overlayFiles {
 				if !strings.HasSuffix(name, ".go") {
 					continue
 				}
-				scanFile(mapped, checkSel, checkTW, checkCur, checkShader, checkKage, importsCore, importsGPU, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkSpeak, checkWebView, checkGlass, checkImg, checkDownloads)
+				scanFile(mapped, checkSel, checkStyles, checkCur, checkShader, checkKage, importsCore, importsGPU, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkSpeak, checkWebView, checkStyles, checkImg, checkDownloads)
 			}
 		}
 	}
