@@ -157,6 +157,11 @@ final class Look {
         return clipPath == o.clipPath || java.util.Arrays.equals(clipPath, o.clipPath);
     }
 
+    /** Whether a clip path or a mask cuts what the view draws. */
+    boolean cuts() {
+        return clipPath != null || mask != null;
+    }
+
     /** Whether this look and o apply the same RenderEffect / hardware-layer filter and blend mode. */
     boolean sameEffects(Look o) {
         if (o == this) return true;
@@ -341,16 +346,17 @@ final class Look {
         } else if (view.isPivotSet()) {
             view.resetPivot();
         }
-        if (prev == null || !sameEffects(prev)) effects(view);
+        if (prev == null || !sameEffects(prev) || cuts() != prev.cuts()) effects(view, bg);
         bg.recordApplied(this, alpha);
     }
 
     /**
      * Gives the view its filters and blend mode: RenderEffects from
      * Android 12, else a layer whose paint takes the color matrix and the
-     * blend mode, without the blur.
+     * blend mode, without the blur. What a clip path or a mask cuts, bg
+     * filters before it cuts.
      */
-    private void effects(View view) {
+    private void effects(View view, Box bg) {
         ColorMatrixColorFilter filter = null;
         if (colorMatrix != null) {
             float[] m = colorMatrix.clone();
@@ -373,7 +379,9 @@ final class Look {
                 effect = effect == null ? b : RenderEffect.createChainEffect(b, effect);
             }
             if (dropShadow != null && (dropShadow.color >>> 24) != 0) effect = dropShadow(effect, dropShadow);
-            view.setRenderEffect(effect);
+            boolean inside = effect != null && cuts();
+            bg.filterInside(view, inside ? effect : null);
+            view.setRenderEffect(inside ? null : effect);
             filter = null;
         }
         if (filter == null && blend == 0) {
