@@ -51,6 +51,7 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 	if s.BackfaceHidden && v.parent != nil && facingAway(v.placement(0, 0)) {
 		return
 	}
+	s = s.SnapBorders(float64(w.env.PixelRatio))
 	size := v.shownFrame().Size
 	width, height := float32(size.Width), float32(size.Height)
 	if v.drawKeyframe() {
@@ -79,13 +80,14 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 	if e == nil {
 		e = &emptyEffects
 	}
-	pops += pushFilters(snap, e.Filters)
+	// So does the mask.
 	if e.Mask != nil {
 		gtkSnapshotPushMask(snap, maskAlpha)
 		appendGradient(snap, e.Mask, width, height)
 		gtkSnapshotPop(snap)
 		pops++
 	}
+	pops += pushFilters(snap, e.Filters)
 	sh := newShape(s, width, height)
 	sh.scale = w.displayScale()
 	filled := s.Background&0xff != 0 || len(e.Gradients) > 0
@@ -603,10 +605,10 @@ func (w *window) snapshotContent(v *view, s *driver.ViewStyle, snap uintptr) {
 			mat[15] = c.a
 			vec[0], vec[1], vec[2] = c.r, c.g, c.b
 			gtkSnapshotPushColorMatrix(snap, unsafe.Pointer(&mat[0]), unsafe.Pointer(&vec[0]))
-			l.snapshot(snap, v.content.Origin.X, v.content.Origin.Y)
+			l.snapshot(snap, v.content.Origin.X, v.content.Origin.Y, w.displayScale())
 			gtkSnapshotPop(snap)
 		} else {
-			l.snapshot(snap, v.content.Origin.X, v.content.Origin.Y)
+			l.snapshot(snap, v.content.Origin.X, v.content.Origin.Y, w.displayScale())
 		}
 		if l.shadow.Color != 0 {
 			gtkSnapshotPop(snap)
@@ -628,42 +630,50 @@ func fillRounded(snap uintptr, r *gskRoundedRect, c driver.Color) {
 
 // snapshotBorder draws the border inside the box, with a width and color
 // per side when ViewStyle.Borders sets them; GSK meets the sides on the
-// diagonals, as CSS does. Dashes, dots and continuous corners are a
-// stroked path, in the widest side's width and the top's color.
+// diagonals, as CSS does. Dashes, dots and continuous corners are paths:
+// a stroke around the box where the sides are the same, else each side cut
+// to its part.
 func snapshotBorder(snap uintptr, sh *shape, s *driver.ViewStyle) {
 	if sh.w <= 0 || sh.h <= 0 {
 		return
 	}
-	var widths [4]float32
-	var colors [4]gdkRGBA
-	widest, top := s.BorderWidth, s.BorderColor
-	if s.Borders == (driver.Edges{}) {
-		if s.BorderWidth <= 0 || s.BorderColor&0xff == 0 {
-			return
-		}
-		c := rgba(s.BorderColor)
-		b := float32(s.BorderWidth)
-		widths, colors = [4]float32{b, b, b, b}, [4]gdkRGBA{c, c, c, c}
-	} else {
-		width := func(points driver.Points, col driver.Color) float32 {
-			if points <= 0 || col&0xff == 0 {
-				return 0
-			}
-			return float32(math.Max(float64(points), 1))
-		}
-		b, c := s.Borders, s.BorderColors
-		widths = [4]float32{width(b.Top, c.Top), width(b.Right, c.Right), width(b.Bottom, c.Bottom), width(b.Left, c.Left)}
-		if widths == ([4]float32{}) {
-			return
-		}
-		colors = [4]gdkRGBA{rgba(c.Top), rgba(c.Right), rgba(c.Bottom), rgba(c.Left)}
-		widest, top = max(b.Top, b.Right, b.Bottom, b.Left), c.Top
+	b, c := s.BorderWidths(), driver.AllColors(s.BorderColor)
+	if s.Borders != (driver.Edges{}) {
+		c = s.BorderColors
 	}
-	if s.BorderStyle == driver.BorderDashed || s.BorderStyle == driver.BorderDotted || sh.continuous {
-		sh.stroke(snap, widest/2, widest, top, s.BorderStyle)
+	width := func(points driver.Points, col driver.Color) float32 {
+		if points <= 0 || col&0xff == 0 {
+			return 0
+		}
+		return float32(points)
+	}
+	widths := [4]float32{width(b.Top, c.Top), width(b.Right, c.Right), width(b.Bottom, c.Bottom), width(b.Left, c.Left)}
+	if widths == ([4]float32{}) {
 		return
 	}
-	gtkSnapshotAppendBorder(snap, &sh.rect, &widths, &colors)
+	dashed := s.BorderStyle.Dashed()
+	switch {
+	case !dashed && !sh.continuous:
+		colors := [4]gdkRGBA{rgba(c.Top), rgba(c.Right), rgba(c.Bottom), rgba(c.Left)}
+		gtkSnapshotAppendBorder(snap, &sh.rect, &widths, &colors)
+	case b == driver.All(b.Top) && c == driver.AllColors(c.Top):
+		sh.stroke(snap, b.Top/2, b.Top, c.Top, s.BorderStyle)
+	case dashed:
+		size := driver.Size{Width: driver.Points(sh.w), Height: driver.Points(sh.h)}
+		for i, side := range s.DashedSides(size) {
+			if side.Line != nil {
+				sh.paintSide(snap, i, b, side.Part, side.Line, strokeOf(side.Width, s.BorderStyle), side.Color)
+			}
+		}
+	default:
+		ring := s.BorderRing(driver.Size{Width: driver.Points(sh.w), Height: driver.Points(sh.h)})
+		colors := [4]driver.Color{c.Top, c.Right, c.Bottom, c.Left}
+		for i, part := range driver.BorderParts(float64(sh.w), float64(sh.h), b) {
+			if widths[i] > 0 {
+				sh.paintSide(snap, i, b, part, ring, maskStroke{}, colors[i])
+			}
+		}
+	}
 }
 
 // snapshotIndicator draws a scroll bar's thumb while the pointer is over

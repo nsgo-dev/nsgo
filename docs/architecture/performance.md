@@ -361,7 +361,7 @@ Every budget entry specifies ceilings across:
 - **Subsystem breakdown** (CPU % of one core in `cpu_pct`, per-frame wall time in `stage_time_ms`): `engine` (Go app + core commit), `ipc` (batch hop latency + Android pipe/text round trips), `native_render` (GTK snapshot/paint, Win32/D2D, or Android Java UI thread), `gpu`, and `go_gc`.
 - **Memory, GC, and commit size**: `rss_mb`, `gc` (`pause_p95_ms`, `pause_p99_ms`, `cycles_per_sec`), and `commit` (`items_mean`, `items_p95`, `bytes_mean`).
 
-Entries carry `baseline_status: pending_hardware_capture` until a paired physical-hardware run on HEAD populates them; historical readings cited from `docs/roadmap.md` and the rows above stay informational and are not treated as current HEAD baselines.
+Entries carry `baseline_status: pending_hardware_capture` until a paired physical-hardware run on HEAD populates them; historical readings cited in `perf-budgets.yaml` and the rows above stay informational and are not treated as current HEAD baselines.
 
 ### Capturing traces and verifying budgets
 

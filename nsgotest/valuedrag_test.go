@@ -269,12 +269,13 @@ func TestCrossWindowDragSessionLifecycleAndOrdering(t *testing.T) {
 
 func TestValueDropAncestorFallbackDisabledModalAndCrossProcess(t *testing.T) {
 	var parentDrops []core.ValueDropEvent
-	var openModal *core.Signal[bool]
+	var openModal, openSheet *core.Signal[bool]
+	var sheetDrops int
 	var disabledTarget *core.Signal[bool]
 	var startDrag func()
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		openModal = core.NewSignal(cx, false)
+		openModal, openSheet = core.NewSignal(cx, false), core.NewSignal(cx, false)
 		disabledTarget = core.NewSignal(cx, false)
 		startDrag = func() {
 			_, err := desktop.StartDrag(cx, desktop.DragOptions{
@@ -312,6 +313,16 @@ func TestValueDropAncestorFallbackDisabledModalAndCrossProcess(t *testing.T) {
 						Children: []core.Node{core.View{TestID: "modal-body", Style: core.Style{Width: core.Pt(100), Height: core.Pt(50)}}},
 					}
 				}},
+				core.Show{When: openSheet.Get, Then: func(*core.Scope) core.Node {
+					return core.Overlay{Children: []core.Node{core.View{
+						TestID: "sheet-target",
+						Style:  core.Style{Width: core.Pt(100), Height: core.Pt(50)},
+						Desktop: core.DesktopViewProps{
+							DropValueTypes: []string{"app.item"},
+							OnValueDrop:    func(core.ValueDropEvent) { sheetDrops++ },
+						},
+					}}}
+				}},
 			},
 		}
 	})
@@ -347,5 +358,14 @@ func TestValueDropAncestorFallbackDisabledModalAndCrossProcess(t *testing.T) {
 	app.Settle()
 	if res := app.ValueDrag().DropOn(nil, "id:parent-target"); res != (desktop.DragResult{Operation: desktop.DragCancelled, Reason: desktop.DragEndNoTarget}) || len(parentDrops) != 2 {
 		t.Fatalf("modal-blocked drop: res=%+v drops=%d", res, len(parentDrops))
+	}
+
+	// An overlay the page opens after the modal is above it and takes drops.
+	openSheet.Set(true)
+	app.Settle()
+	app.Post(startDrag)
+	app.Settle()
+	if res := app.ValueDrag().DropOn(nil, "id:sheet-target"); res != (desktop.DragResult{Operation: desktop.DragCopied, Reason: desktop.DragEndCompleted}) || sheetDrops != 1 {
+		t.Fatalf("drop above the modal: res=%+v drops=%d", res, sheetDrops)
 	}
 }

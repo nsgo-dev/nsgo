@@ -84,7 +84,8 @@ type navBar struct {
 // sheet is a modal presented as a UIKit sheet.
 type sheet struct {
 	controller objc.ID
-	gone       bool // the user swiped it away
+	tracker    objc.ID // NsgoTouchTracker attached to the sheet modal's native view
+	gone       bool    // the user swiped it away
 	size       driver.Size
 	insets     driver.Edges
 }
@@ -279,7 +280,7 @@ func registerNav() {
 				}
 			}},
 			{Cmd: sel("presentationControllerDidAttemptToDismiss:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
-				if v := sheets[self]; v != nil {
+				if v := sheets[self]; v != nil && v.surface.fingers.blockedSheet != v {
 					v.surface.engine.Dispatch(driver.Event{Kind: driver.EventRequestClose, ID: v.id, Text: "swipe"})
 				}
 			}},
@@ -1269,7 +1270,7 @@ func (s *surface) presentSheet(v *view) {
 	ctrl.Send(sel("setModalInPresentation:"), c.NoCloseOnSwipe)
 	ctrl.Send(sel("setModalPresentationCapturesStatusBarAppearance:"), true)
 	ctrl.Send(sel("presentationController")).Send(selSetDeleg, ctrl)
-	sh := &sheet{controller: ctrl}
+	sh := &sheet{controller: ctrl, tracker: addTouchTracker(v.native)}
 	v.sheet = sh
 	sheets[ctrl] = v
 	id := v.id
@@ -1292,6 +1293,14 @@ func (s *surface) dismissSheet(v *view) {
 	sh := v.sheet
 	if sh == nil {
 		return
+	}
+	if s.fingers.blockedSheet == v {
+		s.unblockSheet()
+	}
+	s.clearTouchRoot(v.native)
+	if sh.tracker != 0 {
+		v.native.Send(sel("removeGestureRecognizer:"), sh.tracker)
+		sh.tracker = 0
 	}
 	v.sheet = nil
 	delete(sheets, sh.controller)

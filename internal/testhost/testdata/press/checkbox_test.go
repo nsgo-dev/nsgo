@@ -14,7 +14,7 @@ func TestCheckboxPressModifiersReachTheApp(t *testing.T) {
 	switch nsgotest.Target() {
 	case "", "macos", "windows", "linux", "web":
 	default:
-		t.Skip("physical-keyboard activation on mobile is tracked in the roadmap")
+		t.Skip("physical-keyboard activation on mobile is tracked in GitHub issues")
 	}
 	var got []core.PressEvent
 	legacy := 0

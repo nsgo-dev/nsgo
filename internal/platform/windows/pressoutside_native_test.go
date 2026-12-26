@@ -74,12 +74,24 @@ func TestPressesOutsideAnOverlay(t *testing.T) {
 	send(wmLButtonDown, mkLButton, closeAt)
 	send(wmLButtonUp, 0, away)
 	check("the close button", 1, 0)
-	onMain(t, hwnd, func(w *window) {
-		p := point{w.px(100), w.px(15)}
-		clientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&p)))
-		w.popupMessage(wmNCLButtonDown, screenParam(p))
-	})
-	check("the frame", 1, 0)
+	for _, press := range []struct {
+		what    string
+		message uint32
+		wParam  uintptr
+		want    int
+	}{
+		{"the frame", wmNCLButtonDown, 0, 1},
+		{"the frame with the middle button", wmNCMButtonDown, 0, 1},
+		{"the frame with the forward button", wmNCXButtonDown, xButtonForward << 16, 1},
+		{"the frame with the back button, which goes back", wmNCXButtonDown, 1 << 16, 0},
+	} {
+		onMain(t, hwnd, func(w *window) {
+			p := point{w.px(100), w.px(15)}
+			clientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&p)))
+			w.popupMessage(press.message, press.wParam, screenParam(p))
+		})
+		check(press.what, press.want, 0)
+	}
 	// The overlay is at (20, 100), 100 by 60: the badge spans 110 to 140 and 85 to 115.
 	past := driver.Point{X: 130, Y: 92}
 	send(wmLButtonDown, mkLButton, past)
@@ -88,6 +100,15 @@ func TestPressesOutsideAnOverlay(t *testing.T) {
 	send(wmLButtonDown, mkLButton, away)
 	send(wmLButtonUp, 0, away)
 	check("the window", 1, 0)
+	send(wmMButtonDown, mkMButton, away)
+	send(wmMButtonUp, 0, away)
+	check("the window with the middle button", 1, 0)
+	send(wmXButtonDown, mkXButton2|xButtonForward<<16, away)
+	send(wmXButtonUp, xButtonForward<<16, away)
+	check("the window with the forward button", 1, 0)
+	send(wmXButtonDown, mkXButton1|1<<16, away)
+	send(wmXButtonUp, 1<<16, away)
+	check("the window with the back button, which goes back", 0, 0)
 }
 
 func TestAWebViewInADragRegionTakesItsPresses(t *testing.T) {

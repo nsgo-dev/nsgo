@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -213,7 +214,12 @@ type Plugin struct {
 	// AppendTransaction may add a transaction after others applied.
 	AppendTransaction func(trs []*Transaction, old, new *State) *Transaction
 
-	HandleKeyDown   func(v *Session, key string) bool
+	HandleKeyDown func(v *Session, key string) bool
+	// TakesEscape says whether HandleKeyDown has a use for Escape in s, and
+	// changes nothing. The view offers Escape to the plugins only while one
+	// says so, and otherwise leaves it to what is around the editor, such as
+	// a dialog it closes; without TakesEscape a plugin claims no Escape.
+	TakesEscape     func(s *State) bool
 	HandleTextInput func(v *Session, from, to int, text string) bool
 	HandlePaste     func(v *Session, slice *Slice) bool
 	// TransformPasted changes what is pasted, and TransformPastedText the
@@ -252,6 +258,8 @@ type StateConfig struct {
 	Plugins     []*Plugin
 }
 
+var nextStateLineage atomic.Uint64
+
 // State is an editor's state, never changed once made: Apply returns a new
 // one, which is what history and the view's updates rely on.
 type State struct {
@@ -263,6 +271,10 @@ type State struct {
 	// Revision counts the transactions applied.
 	Revision int
 	fields   map[*Plugin]any
+	// lineage identifies states derived from one NewState root, and seq counts
+	// applied transactions along it without retaining prior States.
+	lineage uint64
+	seq     uint64
 }
 
 // StateError says a transaction could not apply.
@@ -292,7 +304,7 @@ func NewState(c StateConfig) (*State, error) {
 	if doc == nil {
 		doc = schema.TopNode.CreateAndFill(nil, nil, nil)
 	}
-	s := &State{Schema: schema, Doc: doc, Selection: c.Selection, StoredMarks: c.StoredMarks, Plugins: slices.Clone(c.Plugins), fields: map[*Plugin]any{}}
+	s := &State{Schema: schema, Doc: doc, Selection: c.Selection, StoredMarks: c.StoredMarks, Plugins: slices.Clone(c.Plugins), fields: map[*Plugin]any{}, lineage: nextStateLineage.Add(1)}
 	if s.Selection == nil {
 		s.Selection = SelectionAtStart(doc)
 	}
@@ -327,6 +339,8 @@ func (s *State) Reconfigure(plugins []*Plugin) (*State, error) {
 		return nil, err
 	}
 	n.Revision = s.Revision
+	n.lineage = s.lineage
+	n.seq = s.seq
 	for p, v := range s.fields {
 		if slices.Contains(plugins, p) {
 			n.fields[p] = v
@@ -346,7 +360,7 @@ func (s *State) applyInner(tr *Transaction) (*State, error) {
 	if t, ok := tr.Selection().(*TextSelection); ok && t.Cursor() != nil {
 		marks = tr.StoredMarks()
 	}
-	n := &State{Schema: s.Schema, Doc: tr.Doc, Selection: tr.Selection(), StoredMarks: marks, Plugins: s.Plugins, Revision: s.Revision + 1, fields: make(map[*Plugin]any, len(s.fields))}
+	n := &State{Schema: s.Schema, Doc: tr.Doc, Selection: tr.Selection(), StoredMarks: marks, Plugins: s.Plugins, Revision: s.Revision + 1, fields: make(map[*Plugin]any, len(s.fields)), lineage: s.lineage, seq: s.seq + 1}
 	for _, p := range s.Plugins {
 		if p.Apply != nil {
 			n.fields[p] = p.Apply(tr, s.fields[p], s, n)

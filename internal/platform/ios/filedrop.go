@@ -96,16 +96,16 @@ func sessionHasFileDrop(session objc.ID) bool {
 }
 
 // fileDropTargetAt returns the innermost enabled view at session's location
-// listening for EventFileDrop, bounded by the topmost modal.
+// listening for EventFileDrop, within the newest modal or above it.
 func (s *surface) fileDropTargetAt(session objc.ID) *view {
 	if s == nil || s.native == 0 || session == 0 {
 		return nil
 	}
 	loc := objc.Send[apple.CGPoint](session, selLocationInView, s.native)
 	hit := s.native.Send(sel("hitTest:withEvent:"), loc, objc.ID(0))
-	var modal objc.ID
+	var modal *view
 	if n := len(s.modals); n > 0 {
-		modal = s.modals[n-1].native
+		modal = s.modals[n-1]
 	}
 	for n := hit; n != 0 && n != s.native; n = n.Send(selSuperview) {
 		v := views[n]
@@ -119,7 +119,7 @@ func (s *surface) fileDropTargetAt(session objc.ID) *view {
 			if v.viewProps().Disabled {
 				return nil
 			}
-			if modal != 0 && !objc.Send[bool](v.native, sel("isDescendantOfView:"), modal) {
+			if modal != nil && !objc.Send[bool](v.native, sel("isDescendantOfView:"), modal.native) && !v.above(modal) {
 				return nil
 			}
 			return v

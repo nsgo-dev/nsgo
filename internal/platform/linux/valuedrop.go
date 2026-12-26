@@ -127,7 +127,7 @@ func (w *window) clearValueDropController() {
 }
 
 // valueDropDestination returns the innermost enabled view under surface point
-// at accepting valueType and offered actions, bounded by the topmost modal,
+// at accepting valueType and offered actions, within the newest modal or above it,
 // along with its negotiated single action and local/page coordinates.
 func (w *window) valueDropDestination(at driver.Point, valueType string, offered driver.DragActions) (dest *view, action driver.DragActions, local, page driver.Point) {
 	if valueType == "" || offered == 0 {
@@ -138,17 +138,14 @@ func (w *window) valueDropDestination(at driver.Point, valueType string, offered
 		return nil, 0, driver.Point{}, driver.Point{}
 	}
 	scope := w.focusScope()
-	hitPt := at
-	page = at
-	if scope != root {
-		origin := w.frameAt(scope.parent)
-		hitPt = driver.Point{X: at.X - origin.X, Y: at.Y - origin.Y}
-		page = scope.surfacePoint(at)
-	}
-	for v := hit(scope, hitPt, func(*view) bool { return true }); v != nil; v = v.parent {
+	for v := hit(root, at, func(*view) bool { return true }); v != nil; v = v.parent {
 		if act, ok := driver.MatchesValueDrop(v.viewProps(), valueType, offered); ok {
-			if v.viewProps().Disabled {
+			if v.viewProps().Disabled || !reaches(scope, v) {
 				return nil, 0, driver.Point{}, driver.Point{}
+			}
+			page = at
+			if scope != root && !above(v, scope) {
+				page = scope.surfacePoint(at)
 			}
 			return v, act, v.surfacePoint(at), page
 		}

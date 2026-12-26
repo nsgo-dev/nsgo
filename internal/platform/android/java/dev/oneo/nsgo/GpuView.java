@@ -198,6 +198,11 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
 
     // driver.GPULoadOp
     static final int LOAD_CLEAR = 0;
+    static final int LOAD_LOAD = 1;
+
+    // driver.GPUStoreOp
+    static final int STORE_STORE = 0;
+    static final int STORE_DISCARD = 1;
 
     // driver.GPUResourceOpKind
     static final int OP_CREATE_BUFFER = 1;
@@ -627,6 +632,16 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     private int readFbo;
     private int drawFbo;
     private int maxAttachedColors;
+    private final int[] surfaceColorId = new int[8];
+    private final boolean[] surfaceColorIsRb = new boolean[8];
+    private final int[] surfaceColorW = new int[8];
+    private final int[] surfaceColorH = new int[8];
+    private final int[] surfaceColorSamples = new int[8];
+    private int surfaceBlitTex;
+    private int surfaceBlitW;
+    private int surfaceBlitH;
+    private int surfaceBlitProgram;
+    private int surfaceBlitVao;
     // Frames run whose fence syncs the GPU has yet to pass, oldest first, each {sync, done token} (GL thread only).
     private final ArrayDeque<long[]> pendingFences = new ArrayDeque<>();
     private boolean fencePollPosted;
@@ -904,6 +919,28 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         if (readFbo != 0) { fbos[fboCount++] = readFbo; readFbo = 0; }
         if (drawFbo != 0) { fbos[fboCount++] = drawFbo; drawFbo = 0; }
         if (fboCount > 0) GLES30.glDeleteFramebuffers(fboCount, fbos, 0);
+        for (int i = 0; i < surfaceColorId.length; i++) {
+            if (surfaceColorId[i] != 0) {
+                if (surfaceColorIsRb[i]) {
+                    GLES30.glDeleteRenderbuffers(1, new int[] {surfaceColorId[i]}, 0);
+                } else {
+                    GLES30.glDeleteTextures(1, new int[] {surfaceColorId[i]}, 0);
+                }
+                surfaceColorId[i] = 0;
+            }
+        }
+        if (surfaceBlitTex != 0) {
+            GLES30.glDeleteTextures(1, new int[] {surfaceBlitTex}, 0);
+            surfaceBlitTex = 0;
+        }
+        if (surfaceBlitProgram != 0) {
+            GLES30.glDeleteProgram(surfaceBlitProgram);
+            surfaceBlitProgram = 0;
+        }
+        if (surfaceBlitVao != 0) {
+            GLES30.glDeleteVertexArrays(1, new int[] {surfaceBlitVao}, 0);
+            surfaceBlitVao = 0;
+        }
         clearObjectMaps();
     }
 
@@ -920,6 +957,264 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         readFbo = 0;
         drawFbo = 0;
         maxAttachedColors = 0;
+        for (int i = 0; i < surfaceColorId.length; i++) {
+            surfaceColorId[i] = 0;
+            surfaceColorIsRb[i] = false;
+            surfaceColorW[i] = 0;
+            surfaceColorH[i] = 0;
+            surfaceColorSamples[i] = 0;
+        }
+        surfaceBlitTex = 0;
+        surfaceBlitW = 0;
+        surfaceBlitH = 0;
+        surfaceBlitProgram = 0;
+        surfaceBlitVao = 0;
+    }
+
+    private static final String SURFACE_FLIP_VS = "#version 300 es\n"
+            + "precision highp float;\n"
+            + "out vec2 v_uv;\n"
+            + "void main() {\n"
+            + "\tvec2 c = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));\n"
+            + "\tv_uv = vec2(c.x, 1.0 - c.y);\n"
+            + "\tgl_Position = vec4(c * 2.0 - 1.0, 0.0, 1.0);\n"
+            + "}\n";
+
+    private static final String SURFACE_FLIP_FS = "#version 300 es\n"
+            + "precision highp float;\n"
+            + "uniform sampler2D u_tex;\n"
+            + "in vec2 v_uv;\n"
+            + "out vec4 o_color;\n"
+            + "void main() {\n"
+            + "\to_color = texture(u_tex, v_uv);\n"
+            + "}\n";
+
+    /** Returns a reusable top-row-first RGBA8 color target standing in for a surface color attachment when a pass binds offscreen attachments too. */
+    private int ensureSurfaceColorTarget(int index, int w, int h, int samples) {
+        if (index < 0 || index >= surfaceColorId.length || w <= 0 || h <= 0) return 0;
+        samples = Math.max(samples, 1);
+        boolean wantRb = samples > 1;
+        if (surfaceColorId[index] != 0 && surfaceColorIsRb[index] == wantRb
+                && surfaceColorW[index] == w && surfaceColorH[index] == h
+                && surfaceColorSamples[index] == samples) {
+            return surfaceColorId[index];
+        }
+        if (surfaceColorId[index] != 0) {
+            if (surfaceColorIsRb[index]) {
+                GLES30.glDeleteRenderbuffers(1, new int[] {surfaceColorId[index]}, 0);
+            } else {
+                GLES30.glDeleteTextures(1, new int[] {surfaceColorId[index]}, 0);
+            }
+            surfaceColorId[index] = 0;
+        }
+        int[] ids = new int[1];
+        if (wantRb) {
+            GLES30.glGenRenderbuffers(1, ids, 0);
+            GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, ids[0]);
+            GLES30.glRenderbufferStorageMultisample(GLES30.GL_RENDERBUFFER, samples, GLES30.GL_RGBA8, w, h);
+            GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, 0);
+        } else {
+            GLES30.glGenTextures(1, ids, 0);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, ids[0]);
+            GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGBA8, w, h);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);
+        }
+        surfaceColorId[index] = ids[0];
+        surfaceColorIsRb[index] = wantRb;
+        surfaceColorW[index] = w;
+        surfaceColorH[index] = h;
+        surfaceColorSamples[index] = samples;
+        return ids[0];
+    }
+
+    private int ensureSurfaceBlitTex(int w, int h) {
+        if (surfaceBlitTex != 0 && surfaceBlitW == w && surfaceBlitH == h) {
+            return surfaceBlitTex;
+        }
+        if (surfaceBlitTex != 0) {
+            GLES30.glDeleteTextures(1, new int[] {surfaceBlitTex}, 0);
+            surfaceBlitTex = 0;
+        }
+        int[] ids = new int[1];
+        GLES30.glGenTextures(1, ids, 0);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, ids[0]);
+        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGBA8, w, h);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);
+        surfaceBlitTex = ids[0];
+        surfaceBlitW = w;
+        surfaceBlitH = h;
+        return surfaceBlitTex;
+    }
+
+    private boolean ensureSurfaceBlitProgram() {
+        if (surfaceBlitProgram != 0 && surfaceBlitVao != 0) return true;
+        StringBuilder errLog = new StringBuilder();
+        int vs = compileShader(GLES30.GL_VERTEX_SHADER, SURFACE_FLIP_VS, errLog);
+        int fs = vs != 0 ? compileShader(GLES30.GL_FRAGMENT_SHADER, SURFACE_FLIP_FS, errLog) : 0;
+        if (vs == 0 || fs == 0) {
+            if (vs != 0) GLES30.glDeleteShader(vs);
+            if (fs != 0) GLES30.glDeleteShader(fs);
+            emitError(generation, ERR_SHADER_COMPILE, errLog.toString());
+            return false;
+        }
+        int prog = GLES30.glCreateProgram();
+        GLES30.glAttachShader(prog, vs);
+        GLES30.glAttachShader(prog, fs);
+        GLES30.glLinkProgram(prog);
+        GLES30.glDeleteShader(vs);
+        GLES30.glDeleteShader(fs);
+        int[] ok = new int[1];
+        GLES30.glGetProgramiv(prog, GLES30.GL_LINK_STATUS, ok, 0);
+        if (ok[0] == 0) {
+            String info = GLES30.glGetProgramInfoLog(prog);
+            GLES30.glDeleteProgram(prog);
+            emitError(generation, ERR_SHADER_COMPILE, "surface blit link failed: " + info);
+            return false;
+        }
+        GLES30.glUseProgram(prog);
+        int loc = GLES30.glGetUniformLocation(prog, "u_tex");
+        if (loc >= 0) GLES30.glUniform1i(loc, 0);
+        GLES30.glUseProgram(0);
+        int[] vaos = new int[1];
+        GLES30.glGenVertexArrays(1, vaos, 0);
+        surfaceBlitProgram = prog;
+        surfaceBlitVao = vaos[0];
+        return true;
+    }
+
+    private boolean drawSurfaceFlipBlit(int dstFbo, int texId, int dstW, int dstH) {
+        if (!ensureSurfaceBlitProgram()) return false;
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, dstFbo);
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+        GLES30.glDisable(GLES30.GL_CULL_FACE);
+        GLES30.glDisable(GLES30.GL_BLEND);
+        GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL);
+        GLES30.glDepthMask(false);
+        GLES30.glColorMask(true, true, true, true);
+        GLES30.glViewport(0, 0, dstW, dstH);
+        GLES30.glUseProgram(surfaceBlitProgram);
+        GLES30.glBindVertexArray(surfaceBlitVao);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+        GLES30.glBindSampler(0, 0);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId);
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);
+        GLES30.glBindVertexArray(0);
+        GLES30.glUseProgram(0);
+        return true;
+    }
+
+    private static int[] singleAttachmentDrawBuffers(int index) {
+        int[] bufs = new int[index + 1];
+        bufs[index] = GLES30.GL_COLOR_ATTACHMENT0 + index;
+        return bufs;
+    }
+
+    private boolean loadSurfaceScratch(int index, boolean surfaceMsaa, int passW, int passH) {
+        boolean isRb = surfaceColorIsRb[index];
+        if (!surfaceMsaa && !isRb) {
+            GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+            GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, 0);
+            GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, offscreenFbo);
+            int[] single = singleAttachmentDrawBuffers(index);
+            GLES30.glDrawBuffers(single.length, single, 0);
+            GLES30.glBlitFramebuffer(0, height, width, 0, 0, 0, passW, passH,
+                    GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST);
+            return false;
+        }
+        if (readFbo == 0) {
+            int[] ids = new int[1];
+            GLES30.glGenFramebuffers(1, ids, 0);
+            readFbo = ids[0];
+        }
+        int blitTex = ensureSurfaceBlitTex(width, height);
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+        GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, 0);
+        GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, readFbo);
+        GLES30.glFramebufferTexture2D(GLES30.GL_DRAW_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT,
+                GLES30.GL_TEXTURE_2D, 0, 0);
+        GLES30.glFramebufferTexture2D(GLES30.GL_DRAW_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+                GLES30.GL_TEXTURE_2D, blitTex, 0);
+        GLES30.glDrawBuffers(1, new int[] {GLES30.GL_COLOR_ATTACHMENT0}, 0);
+        GLES30.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height,
+                GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST);
+        if (!isRb) {
+            GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, readFbo);
+            GLES30.glReadBuffer(GLES30.GL_COLOR_ATTACHMENT0);
+            GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, offscreenFbo);
+            int[] single = singleAttachmentDrawBuffers(index);
+            GLES30.glDrawBuffers(single.length, single, 0);
+            GLES30.glBlitFramebuffer(0, height, width, 0, 0, 0, passW, passH,
+                    GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST);
+            return false;
+        }
+        if (drawFbo == 0) {
+            int[] ids = new int[1];
+            GLES30.glGenFramebuffers(1, ids, 0);
+            drawFbo = ids[0];
+        }
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, drawFbo);
+        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT,
+                GLES30.GL_TEXTURE_2D, 0, 0);
+        GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+                GLES30.GL_RENDERBUFFER, surfaceColorId[index]);
+        GLES30.glDrawBuffers(1, new int[] {GLES30.GL_COLOR_ATTACHMENT0}, 0);
+        boolean usedUnit0 = drawSurfaceFlipBlit(drawFbo, blitTex, passW, passH);
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, drawFbo);
+        GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+                GLES30.GL_RENDERBUFFER, 0);
+        return usedUnit0;
+    }
+
+    private boolean storeSurfaceScratch(int index, boolean surfaceMsaa, int passW, int passH) {
+        boolean isRb = surfaceColorIsRb[index];
+        if (!isRb && !surfaceMsaa) {
+            GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+            GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, offscreenFbo);
+            GLES30.glReadBuffer(GLES30.GL_COLOR_ATTACHMENT0 + index);
+            GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 0);
+            GLES30.glBlitFramebuffer(0, passH, passW, 0, 0, 0, width, height,
+                    GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST);
+            return false;
+        }
+        if (!isRb && surfaceMsaa) {
+            return drawSurfaceFlipBlit(0, surfaceColorId[index], width, height);
+        }
+        if (drawFbo == 0) {
+            int[] ids = new int[1];
+            GLES30.glGenFramebuffers(1, ids, 0);
+            drawFbo = ids[0];
+        }
+        int blitTex = ensureSurfaceBlitTex(passW, passH);
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+        GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, offscreenFbo);
+        GLES30.glReadBuffer(GLES30.GL_COLOR_ATTACHMENT0 + index);
+        GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, drawFbo);
+        GLES30.glFramebufferTexture2D(GLES30.GL_DRAW_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT,
+                GLES30.GL_TEXTURE_2D, 0, 0);
+        GLES30.glFramebufferTexture2D(GLES30.GL_DRAW_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+                GLES30.GL_TEXTURE_2D, blitTex, 0);
+        GLES30.glDrawBuffers(1, new int[] {GLES30.GL_COLOR_ATTACHMENT0}, 0);
+        GLES30.glBlitFramebuffer(0, 0, passW, passH, 0, 0, passW, passH,
+                GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST);
+        if (!surfaceMsaa) {
+            GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, drawFbo);
+            GLES30.glReadBuffer(GLES30.GL_COLOR_ATTACHMENT0);
+            GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 0);
+            GLES30.glBlitFramebuffer(0, passH, passW, 0, 0, 0, width, height,
+                    GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST);
+            return false;
+        }
+        return drawSurfaceFlipBlit(0, blitTex, width, height);
     }
 
     /** Executes one encoded Protocol.EXT_GPU_FRAME on the shared GL thread, then answers its done token once the GPU has finished it, or at once if it did not run. */
@@ -2122,6 +2417,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         int[] colorMips = new int[colorCount];
         int[] colorLayers = new int[colorCount];
         int[] colorLoadOps = new int[colorCount];
+        int[] colorStoreOps = new int[colorCount];
         int[] colorClears = new int[colorCount];
         for (int i = 0; i < colorCount; i++) {
             colorTexIds[i] = in.readLong();
@@ -2129,7 +2425,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             colorMips[i] = in.readInt();
             colorLayers[i] = in.readInt();
             colorLoadOps[i] = in.readUnsignedByte();
-            in.readUnsignedByte(); // storeOp
+            colorStoreOps[i] = in.readUnsignedByte();
             colorClears[i] = in.readInt();
         }
 
@@ -2149,31 +2445,84 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             clearStencil = in.readInt();
         }
 
-        boolean offscreen = (colorCount > 0 && colorTexIds[0] != 0) || (hasDepth && depthTexId != 0);
+        boolean surfaceColor = false;
+        boolean hasOffscreenColor = false;
+        for (int i = 0; i < colorCount; i++) {
+            if (colorTexIds[i] == 0) surfaceColor = true;
+            else hasOffscreenColor = true;
+        }
+        boolean needsSurfaceScratch = surfaceColor && ((hasDepth && depthTexId != 0) || hasOffscreenColor || colorCount > 1);
+        boolean offscreen = (colorCount > 0 && !surfaceColor) || (colorCount == 0 && hasDepth && depthTexId != 0)
+                || needsSurfaceScratch;
         int passW = width;
         int passH = height;
+        int[] drawBufs = new int[Math.max(colorCount, 1)];
+        int drawBufCount = 1;
+        boolean surfaceMsaa = false;
+        int passSamples = 1;
 
         if (!offscreen) {
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
         } else {
+            if (needsSurfaceScratch) {
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+                surfaceMsaa = glInt(GLES30.GL_SAMPLE_BUFFERS, 0) > 0 || glInt(GLES30.GL_SAMPLES, 0) > 1;
+                boolean foundSamples = false;
+                for (int i = 0; i < colorCount; i++) {
+                    if (colorTexIds[i] == 0) continue;
+                    TextureObj tex = textures.get(colorTexIds[i]);
+                    if (tex != null) {
+                        passSamples = Math.max(tex.sampleCount, 1);
+                        foundSamples = true;
+                        break;
+                    }
+                }
+                if (!foundSamples && hasDepth && depthTexId != 0) {
+                    TextureObj dtex = textures.get(depthTexId);
+                    if (dtex != null) {
+                        passSamples = Math.max(dtex.sampleCount, 1);
+                    }
+                }
+            }
             if (offscreenFbo == 0) {
                 int[] ids = new int[1];
                 GLES30.glGenFramebuffers(1, ids, 0);
                 offscreenFbo = ids[0];
             }
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, offscreenFbo);
-            int[] drawBufs = new int[Math.max(colorCount, 1)];
             int attachedColors = 0;
+            boolean haveSize = needsSurfaceScratch;
             for (int i = 0; i < colorCount; i++) {
-                TextureObj tex = textures.get(colorTexIds[i]);
+                long texId = colorTexIds[i];
+                if (texId == 0) {
+                    if (needsSurfaceScratch) {
+                        int targetId = ensureSurfaceColorTarget(i, passW, passH, passSamples);
+                        if (surfaceColorIsRb[i]) {
+                            GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER,
+                                    GLES30.GL_COLOR_ATTACHMENT0 + i, GLES30.GL_RENDERBUFFER, targetId);
+                        } else {
+                            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,
+                                    GLES30.GL_COLOR_ATTACHMENT0 + i, GLES30.GL_TEXTURE_2D, targetId, 0);
+                        }
+                        drawBufs[i] = GLES30.GL_COLOR_ATTACHMENT0 + i;
+                        attachedColors++;
+                    } else {
+                        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0 + i,
+                                GLES30.GL_TEXTURE_2D, 0, 0);
+                        drawBufs[i] = GLES30.GL_NONE;
+                    }
+                    continue;
+                }
+                TextureObj tex = textures.get(texId);
                 if (tex != null) {
                     attachTextureToFbo(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0 + i,
                             tex, colorMips[i], colorLayers[i]);
                     drawBufs[i] = GLES30.GL_COLOR_ATTACHMENT0 + i;
                     attachedColors++;
-                    if (i == 0) {
+                    if (!haveSize) {
                         passW = Math.max(1, tex.width >> colorMips[i]);
                         passH = Math.max(1, tex.height >> colorMips[i]);
+                        haveSize = true;
                     }
                 } else {
                     GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0 + i,
@@ -2188,8 +2537,10 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             maxAttachedColors = Math.max(maxAttachedColors, colorCount);
             if (attachedColors == 0) {
                 drawBufs[0] = GLES30.GL_NONE;
+                drawBufCount = 1;
                 GLES30.glDrawBuffers(1, drawBufs, 0);
             } else {
+                drawBufCount = colorCount;
                 GLES30.glDrawBuffers(colorCount, drawBufs, 0);
             }
             GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_STENCIL_ATTACHMENT,
@@ -2252,6 +2603,24 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             if (dsMask != 0) GLES30.glClear(dsMask);
         }
 
+        int maxUnitUsed = 0;
+        if (needsSurfaceScratch) {
+            boolean loaded = false;
+            for (int i = 0; i < colorCount; i++) {
+                if (colorTexIds[i] != 0 || colorLoadOps[i] != LOAD_LOAD) continue;
+                loaded = true;
+                if (loadSurfaceScratch(i, surfaceMsaa, passW, passH)) {
+                    maxUnitUsed = Math.max(maxUnitUsed, 1);
+                }
+            }
+            if (loaded) {
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, offscreenFbo);
+                GLES30.glDrawBuffers(drawBufCount, drawBufs, 0);
+                GLES30.glViewport(0, 0, passW, passH);
+                GLES30.glDepthMask(true);
+            }
+        }
+
         // Pass dynamic binding state.
         PipelineObj activePipe = null;
         BindGroupObj[] boundGroups = new BindGroupObj[8];
@@ -2263,7 +2632,6 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         long boundIBOffset = 0;
         boolean bindingsDirty = true;
         boolean vertexDirty = true;
-        int maxUnitUsed = 0;
 
         int cmdCount = in.readInt();
         for (int i = 0; i < cmdCount; i++) {
@@ -2476,7 +2844,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         }
         if (offscreen) {
             for (int i = 0; i < colorCount; i++) {
-                if (resolveTexIds[i] == 0) continue;
+                if (colorTexIds[i] == 0 || resolveTexIds[i] == 0) continue;
                 TextureObj dst = textures.get(resolveTexIds[i]);
                 if (dst == null) continue;
                 if (drawFbo == 0) {
@@ -2488,9 +2856,19 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, offscreenFbo);
                 GLES30.glReadBuffer(GLES30.GL_COLOR_ATTACHMENT0 + i);
                 GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, drawFbo);
+                GLES30.glFramebufferTexture2D(GLES30.GL_DRAW_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT,
+                        GLES30.GL_TEXTURE_2D, 0, 0);
                 attachTextureToFbo(GLES30.GL_DRAW_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, dst, 0, 0);
                 GLES30.glBlitFramebuffer(0, 0, passW, passH, 0, 0, dst.width, dst.height,
                         GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST);
+            }
+            if (needsSurfaceScratch) {
+                for (int i = 0; i < colorCount; i++) {
+                    if (colorTexIds[i] != 0 || colorStoreOps[i] == STORE_DISCARD) continue;
+                    if (storeSurfaceScratch(i, surfaceMsaa, passW, passH)) {
+                        maxUnitUsed = Math.max(maxUnitUsed, 1);
+                    }
+                }
             }
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
         }
