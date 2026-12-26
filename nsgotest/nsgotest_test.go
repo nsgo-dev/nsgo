@@ -864,7 +864,7 @@ func TestRevealAndTrashAnswerAsTheTestSays(t *testing.T) {
 // The model keeps whether the app starts at login as the system does: the app's own wish, the user's in the system's settings, and a refusal the app only sees by asking.
 func TestLaunchAtLoginAnswersAsTheSystemHasIt(t *testing.T) {
 	var cx *core.Scope
-	app := Start(t, func(c *core.Scope) core.Node { cx = c; return core.View{} }, Desktop("macos"))
+	app := Start(t, func(c *core.Scope) core.Node { cx = c; return core.View{} }, Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	expect := func(want bool) {
 		t.Helper()
 		answers := 0
