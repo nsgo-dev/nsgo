@@ -1311,7 +1311,7 @@ func (w *window) MountCommitErr(seq uint64, b *driver.MountBatch) error {
 	}
 	driver.RetainBatchDrawings(b)
 	if w.batches.PushCommit(seq, b) {
-		gIdleApply(cbApply, w.handle)
+		gIdleApply(cbApply, w.handle, applyWork)
 	}
 	return nil
 }
@@ -1341,7 +1341,7 @@ func (w *window) post(fn func()) bool {
 	w.tasks = append(w.tasks, fn)
 	w.mu.Unlock()
 	if wake {
-		gIdleApply(cbRun, w.handle)
+		gIdleApply(cbRun, w.handle, runWork)
 	}
 	return true
 }
@@ -1360,6 +1360,13 @@ func (w *window) closeTasks() {
 }
 
 func runCallback(data uintptr) int32 {
+	if !loopWork.start(cbRun, data) {
+		return 0
+	}
+	return runWork(data)
+}
+
+func runWork(data uintptr) int32 {
 	if w := windowOf(data); w != nil {
 		w.runTasks()
 	}
@@ -1367,6 +1374,13 @@ func runCallback(data uintptr) int32 {
 }
 
 func applyCallback(data uintptr) int32 {
+	if !loopWork.start(cbApply, data) {
+		return 0
+	}
+	return applyWork(data)
+}
+
+func applyWork(data uintptr) int32 {
 	w := windowOf(data)
 	if w == nil {
 		return 0
@@ -1376,6 +1390,7 @@ func applyCallback(data uintptr) int32 {
 }
 
 func presentPaintedCallback(clock, data uintptr) {
+	loopWork.checkLate(time.Now())
 	w := windowOf(data)
 	if w == nil || w.closing.Load() {
 		return

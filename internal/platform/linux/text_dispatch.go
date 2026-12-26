@@ -28,15 +28,15 @@ const (
 	gPriorityPostDraw    = 121  // after GDK_PRIORITY_REDRAW (120)
 )
 
-// gIdleApply schedules an apply cb(handle) on the main loop; the callback
-// returns G_SOURCE_REMOVE.
-func gIdleApply(cb uintptr, handle uintptr) {
+// gIdleApply schedules an apply cb(handle), which run implements, on the main
+// loop; the callback returns G_SOURCE_REMOVE.
+func gIdleApply(cb uintptr, handle uintptr, run func(uintptr) int32) {
 	// At the default idle priority, after GDK's redraw (G_PRIORITY_HIGH_IDLE+20):
 	// an apply above it runs before the frame that acknowledges a toplevel
 	// configure, and a GTK popover opened before that commit waits in
 	// gdk_popup_present's dispatch of the popup queue, which never gets its
 	// configure, while the loop that would commit stays blocked.
-	gIdleAdd(cb, handle)
+	loopWork.add(gPriorityDefaultIdle, cb, handle, run)
 }
 
 var (

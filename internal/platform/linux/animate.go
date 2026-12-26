@@ -337,6 +337,7 @@ func tickCallback(widget, clock, data uintptr) int32 {
 		return 0
 	}
 	w.ticked = time.Now()
+	loopWork.checkLate(w.ticked)
 	done := w.measuring(true)
 	w.tick(frameTime(clock), true)
 	done()

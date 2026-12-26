@@ -17,7 +17,8 @@ func TestQueuedApplyRunsAfterTheFrameRedraw(t *testing.T) {
 	var priority int32
 	gIdleAdd = func(uintptr, uintptr) uint32 { priority = gPriorityDefaultIdle; return 1 }
 	gIdleAddFull = func(p int32, _, _, _ uintptr) uint32 { priority = p; return 1 }
-	gIdleApply(0, 0)
+	t.Cleanup(func() { loopWork.start(0, 0) })
+	gIdleApply(0, 0, func(uintptr) int32 { return 0 })
 	if priority < redraw {
 		t.Fatalf("queued apply runs at priority %d, above GDK's redraw %d", priority, redraw)
 	}

@@ -163,6 +163,13 @@ func popupsEnabled(widget uintptr) bool {
 // configure, which needs the loop's Wayland source and frame commit to run
 // first.
 func syncPopupsCallback(data uintptr) int32 {
+	if !loopWork.start(cbSyncPopups, data) {
+		return 0
+	}
+	return syncPopupsWork(data)
+}
+
+func syncPopupsWork(data uintptr) int32 {
 	if w := windowOf(data); w != nil {
 		w.popupSyncPosted = false
 		if !w.closing.Load() {
@@ -179,11 +186,7 @@ func (w *window) queuePopupSync() {
 		return
 	}
 	w.popupSyncPosted = true
-	if gIdleAddFull != nil {
-		gIdleAddFull(gPriorityPostDraw, cbSyncPopups, w.handle, 0)
-		return
-	}
-	gIdleAdd(cbSyncPopups, w.handle)
+	loopWork.add(gPriorityPostDraw, cbSyncPopups, w.handle, syncPopupsWork)
 }
 
 // syncPopups runs after each batch: the root view hears its monitor's

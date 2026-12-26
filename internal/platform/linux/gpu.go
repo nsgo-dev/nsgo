@@ -1017,11 +1017,18 @@ func (w *window) SubmitGPU(frame driver.GPUFrame) {
 	w.gpuPosted = true
 	w.gpuMu.Unlock()
 	if wake {
-		gIdleApply(cbGPUFlush, w.handle)
+		gIdleApply(cbGPUFlush, w.handle, gpuFlushWork)
 	}
 }
 
 func gpuFlushCallback(data uintptr) int32 {
+	if !loopWork.start(cbGPUFlush, data) {
+		return 0
+	}
+	return gpuFlushWork(data)
+}
+
+func gpuFlushWork(data uintptr) int32 {
 	if w := windowOf(data); w != nil {
 		if w.closing.Load() {
 			w.closeAllGPU()

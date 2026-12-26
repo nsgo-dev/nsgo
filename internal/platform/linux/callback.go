@@ -12,6 +12,7 @@ var (
 	cbApply          uintptr
 	cbSyncPopups     uintptr
 	cbPresentPainted uintptr
+	cbRunLate        uintptr
 	cbRun            uintptr
 	cbPangoWork      uintptr
 	cbWindowState    uintptr
@@ -149,6 +150,7 @@ func init() {
 	cbApply = newCallback(applyCallback)
 	cbSyncPopups = newCallback(syncPopupsCallback)
 	cbPresentPainted = newCallback(presentPaintedCallback)
+	cbRunLate = newCallback(runLateCallback)
 	cbRun = newCallback(runCallback)
 	cbPangoWork = newCallback(pangoWorkCallback)
 	cbWindowState = newCallback(windowStateCallback)

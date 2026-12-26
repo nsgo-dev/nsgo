@@ -1568,6 +1568,8 @@ func TestTextPressUsesDrawnGlyphs(t *testing.T) {
 		pangoLayoutXyToIndex = prevXY
 		gIdleAdd = prevIdle
 	})
+	// This window has no handle, as those of other tests: what they left queued is not its own.
+	loopWork.start(cbRun, 0)
 	idle := make(chan struct{}, 1)
 	gIdleAdd = func(uintptr, uintptr) uint32 {
 		select {

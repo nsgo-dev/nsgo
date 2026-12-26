@@ -458,12 +458,19 @@ func videoSizeChanged(_, stream uintptr) {
 
 func videoSampleReady(_, key uintptr) int32 {
 	if value, ok := gstVideoSamples.Load(key); ok && value.(*gstVideo).framePending.CompareAndSwap(false, true) {
-		gIdleAdd(videoGST.drawSample, key)
+		gIdleApply(videoGST.drawSample, key, videoDrawWork)
 	}
 	return 0 // GST_FLOW_OK
 }
 
 func videoDrawSample(key uintptr) int32 {
+	if !loopWork.start(videoGST.drawSample, key) {
+		return 0
+	}
+	return videoDrawWork(key)
+}
+
+func videoDrawWork(key uintptr) int32 {
 	value, ok := gstVideoSamples.Load(key)
 	if !ok {
 		return 0
