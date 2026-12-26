@@ -434,6 +434,8 @@ var uiaControls = [...]int32{
 	driver.RoleAlertDialog: ctWindow, driver.RoleStatus: ctStatusBar, driver.RoleSearchField: ctEdit,
 	// A tab panel is a pane, as browsers map ARIA's tabpanel.
 	driver.RoleTabPanel: ctPane, driver.RoleList: ctList, driver.RoleListItem: ctListItem,
+	// UIA has no timer: one is the text it shows.
+	driver.RoleTimer: ctText,
 }
 
 // groups reports whether role groups the texts and images inside it.
@@ -443,8 +445,8 @@ func groups(p *driver.ViewProps, pressable bool) bool {
 		driver.RoleMenuItem, driver.RoleHeader, driver.RoleCell, driver.RoleColumnHeader, driver.RoleRowHeader, driver.RoleOption,
 		driver.RoleTreeItem, driver.RoleMenuItemCheckbox, driver.RoleMenuItemRadio:
 		return true
-	case driver.RoleStatus:
-		// A status is named by the texts inside it, as a live region reads them.
+	case driver.RoleStatus, driver.RoleTimer:
+		// A status or timer is named by the texts inside it, as a live region reads them.
 		return true
 	}
 	return p.Accessible == driver.AccessibleYes || p.Role == driver.RoleNone && pressable

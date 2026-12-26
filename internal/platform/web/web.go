@@ -3007,6 +3007,7 @@ var roles = map[driver.Role]string{
 	driver.RoleMenuItemCheckbox: "menuitemcheckbox",
 	driver.RoleMenuItemRadio:    "menuitemradio",
 	driver.RoleStatus:           "status",
+	driver.RoleTimer:            "timer",
 	driver.RoleSearchField:      "searchbox",
 }
 

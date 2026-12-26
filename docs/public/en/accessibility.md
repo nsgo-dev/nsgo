@@ -118,6 +118,8 @@ core.Text{ContentFunc: func() string { return fmt.Sprintf("%d items in the baske
 	LiveRegion: core.LiveRegionPolite}
 ```
 
+A countdown or a clock takes `RoleTimer` instead: a screen reader reads it when it reaches it and does not announce each tick. Tests find it as `role:timer`.
+
 ## Focus and the keyboard
 
 On desktops, the web and Apple TV, views that take presses and text fields, read-only ones included, are Tab stops. Disabled ones and everything in a disabled view are not. Return and Space press the focused view, and arrow keys move through tabs, radio groups and menus.

@@ -353,15 +353,15 @@ func (v *view) updateAccessibility() {
 	var t uint64
 	role := p.Role
 	switch {
-	case role == driver.RoleStatus && v.kind == driver.KindText:
-		// A status that is a text is read as one, not a container of none.
+	case (role == driver.RoleStatus || role == driver.RoleTimer) && v.kind == driver.KindText:
+		// A status or timer that is a text is read as one, not a container of none.
 		role = driver.RoleText
 	case role == driver.RoleListItem:
 		// UIKit has no list item; one is a plain view in its list, whose contents VoiceOver reads one by one.
 		role = driver.RoleNone
 	}
 	switch role {
-	case driver.RoleRadioGroup, driver.RoleTabList, driver.RoleMenu, driver.RoleDialog, driver.RoleAlertDialog, driver.RoleAlert, driver.RoleStatus,
+	case driver.RoleRadioGroup, driver.RoleTabList, driver.RoleMenu, driver.RoleDialog, driver.RoleAlertDialog, driver.RoleAlert, driver.RoleStatus, driver.RoleTimer,
 		driver.RoleTable, driver.RoleGrid, driver.RoleTreeGrid, driver.RoleRowGroup, driver.RoleRow, driver.RoleListbox, driver.RoleGroup,
 		driver.RoleRegion, driver.RoleNavigation, driver.RoleTree, driver.RoleToolbar, driver.RoleTabPanel, driver.RoleList:
 		// Groups are containers, so their children stay accessible; VoiceOver tells when it enters and leaves a list.
@@ -413,7 +413,7 @@ func (v *view) updateAccessibility() {
 	if p.Selected || p.Pressed {
 		t |= traits["Selected"]
 	}
-	if p.Busy {
+	if p.Busy || p.Role == driver.RoleTimer {
 		t |= traits["UpdatesFrequently"]
 	}
 	if p.Disabled {

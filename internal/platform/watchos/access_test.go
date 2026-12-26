@@ -208,3 +208,14 @@ func TestWatchAccessListsAndTabPanels(t *testing.T) {
 		t.Errorf("a pressable list item is not a button: %+v", a)
 	}
 }
+
+// A timer that is a text is one element whose value VoiceOver polls rather than announces, and one around other views leaves them reachable.
+func TestWatchAccessTimer(t *testing.T) {
+	a := watchAccessOf(driver.KindText, &driver.ViewProps{Role: driver.RoleTimer}, 0, "0:10", false)
+	if a.flags&accessElement == 0 || a.traits != traitStaticText|traitUpdatesFrequently || a.label != "0:10" {
+		t.Errorf("a timer text is %+v", a)
+	}
+	if a := watchAccessOf(driver.KindView, &driver.ViewProps{Role: driver.RoleTimer}, 0, "", false); a.flags&accessElement != 0 {
+		t.Errorf("a timer view is one element: %+v", a)
+	}
+}

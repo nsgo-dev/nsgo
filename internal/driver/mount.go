@@ -1722,6 +1722,8 @@ const (
 	// RoleList holds RoleListItems, ARIA's list and listitem, which screen readers announce with their count; unlike RoleListbox its items are not picked.
 	RoleList
 	RoleListItem
+	// RoleTimer is a time that runs, such as a countdown or a clock, ARIA's timer: unlike RoleStatus it is no live region by default, so its ticks are not read out.
+	RoleTimer
 )
 
 // ScrollConfig configures a scroll view.

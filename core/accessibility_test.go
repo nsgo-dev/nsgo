@@ -693,3 +693,32 @@ func TestElementYieldsToControls(t *testing.T) {
 		t.Fatalf("an element that no longer yields is no image: %+v", p)
 	}
 }
+
+// TestTimerRole checks that a timer keeps its role and is no live region as it ticks, unless the app makes it one.
+func TestTimerRole(t *testing.T) {
+	var left *Signal[string]
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		left = NewSignal(cx, "0:10")
+		return View{Children: []Node{
+			Text{TestID: "timer", Role: RoleTimer, ContentFunc: left.Get},
+			View{TestID: "view", Role: RoleTimer, Children: []Node{Text{Content: "0:10"}}},
+			Text{TestID: "spoken", Role: RoleTimer, LiveRegion: LiveRegionAssertive, Content: "0:10"},
+		}}
+	})
+	check := func() {
+		t.Helper()
+		for id, live := range map[string]LiveRegion{"timer": LiveRegionNone, "view": LiveRegionNone, "spoken": LiveRegionAssertive} {
+			if p := h.find(id).props; p.Role != RoleTimer || p.LiveRegion != live {
+				t.Errorf("%s: role %v, live region %v; want %v, %v", id, p.Role, p.LiveRegion, RoleTimer, live)
+			}
+		}
+	}
+	h.commit()
+	check()
+	left.Set("0:09")
+	h.commit()
+	check()
+	if got := driver.RoleName(RoleTimer); got != "timer" {
+		t.Errorf("timer selector name = %q", got)
+	}
+}

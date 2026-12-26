@@ -973,6 +973,8 @@ const (
 	// RoleList holds RoleListItems, which screen readers announce with their count; unlike RoleListbox, its items are not picked.
 	RoleList     = driver.RoleList
 	RoleListItem = driver.RoleListItem
+	// RoleTimer is a time that runs, such as a countdown: screen readers read it when they reach it and leave its ticks alone, unless LiveRegion says otherwise.
+	RoleTimer = driver.RoleTimer
 )
 
 const (

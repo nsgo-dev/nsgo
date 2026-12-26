@@ -950,7 +950,7 @@ func TestDocumentRectFollowsRuns(t *testing.T) {
 	})
 }
 
-// TestListAndTabPanelRoles checks that a list is a content list whose items are its children, which VoiceOver counts, and that a tab panel is a group with WebKit's tab panel subrole.
+// TestListAndTabPanelRoles checks that a list is a content list whose items are its children, which VoiceOver counts, and that a tab panel and a timer are groups with WebKit's subroles for them.
 func TestListAndTabPanelRoles(t *testing.T) { onMain(func() { listAndTabPanelRoles(t) }) }
 
 func listAndTabPanelRoles(t *testing.T) {
@@ -985,6 +985,9 @@ func listAndTabPanelRoles(t *testing.T) {
 	}
 	if got := roles(panel); got != [2]string{"AXGroup", "AXTabPanel"} {
 		t.Errorf("a tab panel is %q", got)
+	}
+	if got := roles(mk(20, driver.ViewProps{Role: driver.RoleTimer, Label: "0:10"})); got != [2]string{"AXGroup", "AXApplicationTimer"} {
+		t.Errorf("a timer is %q", got)
 	}
 	if got := roles(list); got != [2]string{"AXList", "AXContentList"} {
 		t.Errorf("a list is %q", got)

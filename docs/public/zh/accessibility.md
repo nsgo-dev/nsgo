@@ -98,6 +98,8 @@ core.Text{ContentFunc: func() string { return fmt.Sprintf("购物车里有 %d �
 	LiveRegion: core.LiveRegionPolite}
 ```
 
+倒计时或时钟用 `RoleTimer`：屏幕阅读器走到它时读出时间，不会每跳一次就播报一次。测试中用 `role:timer` 找到它。
+
 ## 焦点与键盘
 
 在桌面、Web 和 Apple TV 上，能按的视图都是 Tab 停靠点。回车和空格按下聚焦的视图，方向键在标签、单选组和菜单中移动。

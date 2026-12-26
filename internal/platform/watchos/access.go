@@ -60,14 +60,14 @@ func watchAccessOf(kind driver.ViewKind, p *driver.ViewProps, events driver.Even
 
 	role := p.Role
 	switch {
-	case role == driver.RoleStatus && kind == driver.KindText:
+	case (role == driver.RoleStatus || role == driver.RoleTimer) && kind == driver.KindText:
 		role = driver.RoleText
 	case role == driver.RoleListItem:
 		// SwiftUI has no list item; one is a plain view, whose contents VoiceOver reads one by one.
 		role = driver.RoleNone
 	}
 	switch role {
-	case driver.RoleRadioGroup, driver.RoleTabList, driver.RoleMenu, driver.RoleDialog, driver.RoleAlertDialog, driver.RoleAlert, driver.RoleStatus,
+	case driver.RoleRadioGroup, driver.RoleTabList, driver.RoleMenu, driver.RoleDialog, driver.RoleAlertDialog, driver.RoleAlert, driver.RoleStatus, driver.RoleTimer,
 		driver.RoleTable, driver.RoleGrid, driver.RoleTreeGrid, driver.RoleRowGroup, driver.RoleRow, driver.RoleListbox, driver.RoleGroup,
 		driver.RoleRegion, driver.RoleNavigation, driver.RoleTree, driver.RoleToolbar, driver.RoleTabPanel, driver.RoleList:
 		if p.Role == driver.RoleTabList {
@@ -103,7 +103,7 @@ func watchAccessOf(kind driver.ViewKind, p *driver.ViewProps, events driver.Even
 	if p.Selected || p.Pressed {
 		a.traits |= traitSelected
 	}
-	if p.Busy {
+	if p.Busy || p.Role == driver.RoleTimer {
 		a.traits |= traitUpdatesFrequently
 	}
 

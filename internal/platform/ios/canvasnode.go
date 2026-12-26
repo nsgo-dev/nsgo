@@ -133,6 +133,8 @@ func applyCanvasNode(el objc.ID, n driver.CanvasNode) {
 		t = traits["Image"]
 	case driver.RoleText:
 		t = traits["StaticText"]
+	case driver.RoleTimer:
+		t = traits["StaticText"] | traits["UpdatesFrequently"]
 	case driver.RoleAdjustable, driver.RoleSpinButton:
 		t = traits["Adjustable"]
 	case driver.RoleProgressBar:
