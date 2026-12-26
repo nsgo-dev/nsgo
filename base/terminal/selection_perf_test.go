@@ -580,15 +580,17 @@ func TestSelectionDragGhosttyThemeAndMinimumContrastZeroTextCanvasRedraws(t *tes
 				expectedBg := compositeColor(selCol, tc.theme.Background)
 				var fill core.Color
 				checked := 0
-				for _, op := range selSrc.Offscreen.Drawing.Ops {
+				selDrawing := selSrc.Offscreen.Drawing
+				for i := range selDrawing.Ops {
+					op := &selDrawing.Ops[i]
 					if op.Kind == driver.DrawFillColor {
 						fill = op.Color
 					}
-					if op.Kind == driver.DrawFillText && strings.Contains(op.Text, "Row") {
+					if op.Kind == driver.DrawFillText && strings.Contains(selDrawing.OpText(op), "Row") {
 						checked++
 						if contrastRatio(fill, expectedBg)+1e-3 < tc.minContrast {
 							t.Fatalf("selected text %q color %#x contrast %.2f against %#x, want >= %g",
-								op.Text, fill, contrastRatio(fill, expectedBg), expectedBg, tc.minContrast)
+								selDrawing.OpText(op), fill, contrastRatio(fill, expectedBg), expectedBg, tc.minContrast)
 						}
 					}
 				}
@@ -648,7 +650,8 @@ func TestSelectionOverlayFallbackWithoutOffscreen(t *testing.T) {
 	selCanvas := selectionOverlayCanvas(t, app)
 	hasSelBg, hasSelText, hasOffscreen := false, false, false
 	var fill core.Color
-	for _, op := range selCanvas.Drawing.Ops {
+	for i := range selCanvas.Drawing.Ops {
+		op := &selCanvas.Drawing.Ops[i]
 		switch op.Kind {
 		case driver.DrawFillColor:
 			fill = op.Color
@@ -657,11 +660,11 @@ func TestSelectionOverlayFallbackWithoutOffscreen(t *testing.T) {
 				hasSelBg = true
 			}
 		case driver.DrawFillText:
-			if fill == dracula.SelectionText && strings.Contains(op.Text, "hello") {
+			if fill == dracula.SelectionText && strings.Contains(selCanvas.Drawing.OpText(op), "hello") {
 				hasSelText = true
 			}
 		case driver.DrawImage:
-			if img := selCanvas.Drawing.Image(&op); img != nil && img.Offscreen != nil {
+			if img := selCanvas.Drawing.Image(op); img != nil && img.Offscreen != nil {
 				hasOffscreen = true
 			}
 		}
@@ -865,30 +868,31 @@ func TestSelectionCorrectnessScenarios(t *testing.T) {
 				app.Settle()
 
 				// The selected layer must include search highlights and keep search text colors: the offscreen image where the platform renders drawings, else the overlay that paints the selected screen itself.
-				var selOps []driver.DrawOp
+				var selDrawing *driver.Drawing
 				if hostRendersDrawings(app, ref) {
 					src := ref.v.selOffscreen.Source()
 					if src.Offscreen == nil || src.Offscreen.Drawing == nil {
 						t.Fatal("selection offscreen image has no drawing where the platform renders drawings")
 					}
-					selOps = src.Offscreen.Drawing.Ops
+					selDrawing = src.Offscreen.Drawing
 				} else {
 					overlay := selectionOverlayCanvas(t, app).Drawing
 					if overlay == nil {
 						t.Fatal("selection overlay has no drawing")
 					}
-					selOps = overlay.Ops
+					selDrawing = overlay
 				}
 				foundSearchRect, foundSearchText := false, false
 				var fill core.Color
-				for _, op := range selOps {
+				for i := range selDrawing.Ops {
+					op := &selDrawing.Ops[i]
 					if op.Kind == driver.DrawFillColor {
 						fill = op.Color
 					}
 					if op.Kind == driver.DrawRect && (fill == catppuccin.Search || fill == catppuccin.SearchSelected) {
 						foundSearchRect = true
 					}
-					if op.Kind == driver.DrawFillText && strings.Contains(op.Text, "target") &&
+					if op.Kind == driver.DrawFillText && strings.Contains(selDrawing.OpText(op), "target") &&
 						(fill == catppuccin.SearchText || fill == catppuccin.SearchSelectedText) {
 						foundSearchText = true
 					}

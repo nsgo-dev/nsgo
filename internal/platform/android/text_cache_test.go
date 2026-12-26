@@ -25,8 +25,11 @@ func TestTextCacheKeepsSurfaceDensityAndLegacyLayouts(t *testing.T) {
 		case 1:
 			a.MaxLines = 2
 			a.Shadow = driver.TextShadow{Color: 0x112233ff, Offset: driver.Point{X: 2}}
-			// A hidden span's flag precedes the surface ID, which the cache must still find.
-			a.Spans = []driver.TextSpan{{Start: 0, End: 3, Style: a.Style, Hidden: true}}
+			// Span hidden/link flags precede the surface ID, which the cache must still find.
+			a.Spans = []driver.TextSpan{
+				{Start: 0, End: 3, Style: a.Style, Hidden: true},
+				{Start: 3, End: 7, Style: a.Style, Link: true},
+			}
 			request.u32(1)
 			writeTextPrepare(&request, &a, 7)
 		case 2:

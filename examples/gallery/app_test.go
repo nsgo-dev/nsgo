@@ -1768,13 +1768,14 @@ func looks(v *nsgotest.View, drawings bool) []string {
 			Stops any
 		}
 		var ops []paint
-		for _, op := range v.Ops {
+		for i := range v.Ops {
+			op := &v.Ops[i]
 			if !drawings {
 				break
 			}
 			p := paint{Kind: op.Kind, Color: op.Color}
-			if op.Gradient != nil {
-				p.Stops = op.Gradient.Stops
+			if g := v.Drawing.OpGradient(op); g != nil {
+				p.Stops = g.Stops
 			}
 			ops = append(ops, p)
 		}

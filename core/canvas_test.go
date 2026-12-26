@@ -463,7 +463,7 @@ func TestCanvasSemanticColorsFollowThemeAndInkWithoutRedraw(t *testing.T) {
 		if want := pal.Text.Faded(0.25); d.Ops[2].Color != want {
 			t.Errorf("%s: shadow = %#x, want %#x", label, d.Ops[2].Color, want)
 		}
-		if g := d.Ops[4].Gradient; g.Stops[0].Color != pal.Accent || g.Stops[1].Color != current {
+		if g := d.OpGradient(&d.Ops[4]); g.Stops[0].Color != pal.Accent || g.Stops[1].Color != current {
 			t.Errorf("%s: gradient stops = (%#x, %#x), want (%#x, %#x)", label, g.Stops[0].Color, g.Stops[1].Color, pal.Accent, current)
 		}
 		if d.Ops[5].Color != pal.Danger {

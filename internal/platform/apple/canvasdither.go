@@ -68,16 +68,13 @@ func (p *player) drawPixels(px *canvasPixels, img uintptr, at image.Point, w, h 
 // pixels. It reports false when that is too much.
 func (p *player) ditheredShadow(at int) bool {
 	op := &p.ops[at]
-	if n := int(op.SpriteLen); op.Kind == driver.DrawAtlas && n > 1 && driver.PaintShader(op.Shader) == nil {
+	if sprites := p.atlasSprites(op); op.Kind == driver.DrawAtlas && len(sprites) > 1 && driver.PaintShader(op.Shader) == nil {
 		// Each sprite casts its shadow on those before it.
-		ops := p.ops
-		defer func() { p.ops = ops }()
-		for i := range n {
-			one := *op
-			one.SpriteStart += int32(i)
-			one.SpriteLen = 1
-			p.ops = []driver.DrawOp{one}
-			p.play(0)
+		prev := p.atlasSlice
+		defer func() { p.atlasSlice = prev }()
+		for i := range sprites {
+			p.atlasSlice = sprites[i : i+1]
+			p.play(at)
 		}
 		return true
 	}
@@ -85,7 +82,7 @@ func (p *player) ditheredShadow(at int) bool {
 	base := px.device.invert().then(p.base)
 	x, y := float64(sh.X), float64(sh.Y)
 	x, y = base.A*x+base.C*y, base.B*x+base.D*y
-	sigma := float64(sh.R) / 2 * math.Sqrt(math.Abs(base.A*base.D-base.B*base.C))
+	sigma := float64(sh.R()) / 2 * math.Sqrt(math.Abs(base.A*base.D-base.B*base.C))
 	area := px.clip.Inset(-canvasdither.Reach(sigma))
 	if r, ok := p.paintBounds(op); ok {
 		// Whatever the offset's fraction and the edges' antialiasing add.
@@ -139,7 +136,7 @@ func (p *player) paintBounds(op *driver.DrawOp) (CGRect, bool) {
 		r := Rect(float64(op.X), float64(op.Y), float64(op.W), float64(op.H))
 		return r, op.W > 0 && op.H > 0
 	case driver.DrawAtlas:
-		if s := p.drawing.AtlasSprites(op); len(s) == 1 {
+		if s := p.atlasSprites(op); len(s) == 1 {
 			t := s[0].Transform
 			m := affine{A: float64(t.A), B: float64(t.B), C: float64(t.C), D: float64(t.D), X: float64(t.TX), Y: float64(t.TY)}
 			b := m.pixelBounds(Rect(0, 0, float64(s[0].Rect.Size.Width), float64(s[0].Rect.Size.Height)))
@@ -165,6 +162,7 @@ func (p *player) shadowMask(at int, user affine, area image.Rectangle, x, y floa
 	host := p.host
 	host.BaseUp, host.shadowScale = true, 0
 	q := newPlayer(ctx, p.drawing, p.ops[at:at+1], driver.CanvasSplit{}, host)
+	q.atlasSlice = p.atlasSlice
 	defer q.releaseColors()
 	st := *p.st()
 	st.shadow = false

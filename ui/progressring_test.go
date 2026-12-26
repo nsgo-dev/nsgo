@@ -111,10 +111,10 @@ func TestProgressRingStartAngle(t *testing.T) {
 		return last
 	}
 	near := func(a, b float32) bool { return math.Abs(float64(a-b)) < 1e-4 }
-	if a := arc("plain"); !near(a.A0, -math.Pi/2) || !near(a.A1, 0) || a.CCW {
-		t.Errorf("plain arc %v to %v ccw %v, want twelve to three clockwise", a.A0, a.A1, a.CCW)
+	if a := arc("plain"); !near(a.A0(), -math.Pi/2) || !near(a.A1(), 0) || a.CCW() {
+		t.Errorf("plain arc %v to %v ccw %v, want twelve to three clockwise", a.A0(), a.A1(), a.CCW())
 	}
-	if a := arc("turned"); !near(a.A0, 0) || !near(a.A1, -math.Pi/2) || !a.CCW {
-		t.Errorf("turned arc %v to %v ccw %v, want three to twelve counterclockwise", a.A0, a.A1, a.CCW)
+	if a := arc("turned"); !near(a.A0(), 0) || !near(a.A1(), -math.Pi/2) || !a.CCW() {
+		t.Errorf("turned arc %v to %v ccw %v, want three to twelve counterclockwise", a.A0(), a.A1(), a.CCW())
 	}
 }

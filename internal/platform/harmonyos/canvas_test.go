@@ -105,11 +105,11 @@ func TestCanvasSendsAtlasPacked(t *testing.T) {
 
 // TestCanvasDropsAnAtlasWithoutAnImage checks that an atlas op the host could not draw is not sent.
 func TestCanvasDropsAnAtlasWithoutAnImage(t *testing.T) {
-	d := &driver.Drawing{
-		Images:  []driver.ImageSource{{URI: "a.png"}},
-		Sprites: []driver.AtlasSprite{{Rect: driver.Bounds{Size: driver.Size{Width: 1, Height: 1}}, Transform: driver.AtlasTransform{A: 1, D: 1}}},
-		Ops:     []driver.DrawOp{{Kind: driver.DrawAtlas, SpriteStart: 0, SpriteLen: 1}, {Kind: driver.DrawAtlas, ImageIndex: 1}},
-	}
+	d := driver.NewDrawing(nil)
+	d.DrawAtlas(driver.ImageSource{URI: "a.png"}, []driver.AtlasSprite{{Rect: driver.Bounds{Size: driver.Size{Width: 1, Height: 1}}, Transform: driver.AtlasTransform{A: 1, D: 1}}})
+	// Clear the image source and also test an atlas op with no span.
+	d.Images[0] = driver.ImageSource{}
+	d.Ops = append(d.Ops, driver.DrawOp{Kind: driver.DrawAtlas})
 	for _, packed := range []bool{true, false} {
 		if got := decodeCanvas(t, d, d.Ops, packed); len(got) != 0 {
 			t.Fatalf("packed %v: got %+v, want nothing", packed, got)
