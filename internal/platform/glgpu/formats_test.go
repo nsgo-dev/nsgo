@@ -32,3 +32,21 @@ func TestFormatUsagesFollowTheContext(t *testing.T) {
 		}
 	}
 }
+
+func TestIndirectFirstInstance(t *testing.T) {
+	for _, tc := range []struct {
+		ext          string
+		major, minor int32
+		es, want     bool
+	}{
+		{major: 4, minor: 1},
+		{major: 4, minor: 2, want: true},
+		{major: 4, minor: 1, ext: "GL_ARB_base_instance", want: true},
+		{major: 3, minor: 2, es: true},
+		{major: 3, minor: 1, es: true, ext: "GL_EXT_base_instance", want: true},
+	} {
+		if got := IndirectFirstInstance(map[string]bool{tc.ext: true}, tc.major, tc.minor, tc.es); got != tc.want {
+			t.Errorf("%+v: got %t", tc, got)
+		}
+	}
+}

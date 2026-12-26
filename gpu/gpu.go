@@ -1042,6 +1042,8 @@ type Features struct {
 	// PresentMailbox and PresentImmediate report that the view's surface presents with PresentMailbox and PresentImmediate (Device.SetPresentMode); every surface presents with PresentVSync.
 	PresentMailbox   bool
 	PresentImmediate bool
+	// IndirectFirstInstance reports that DrawIndirect and DrawIndexedIndirect start at the first instance in their arguments. Where it is false, those arguments need a firstInstance of 0: a WebGPU without the indirect-first-instance feature draws nothing with another, and on Android, OpenGL ES without GL_EXT_base_instance and OpenGL before 4.2 what it draws is undefined. No error reports it, because only the GPU knows the arguments.
+	IndirectFirstInstance bool
 }
 
 // PresentMode is how a gpu.View's frames reach the display, which Device.SetPresentMode chooses: a VSync setting trades tearing for latency, and a benchmark wants frames the display does not cap.
@@ -1175,6 +1177,7 @@ func featuresFromDriver(f driver.GPUFeatures) Features {
 		RayQueryHardware:       f.RayQuery && f.RayQueryHardware,
 		PresentMailbox:         f.PresentMailbox,
 		PresentImmediate:       f.PresentImmediate,
+		IndirectFirstInstance:  f.IndirectFirstInstance,
 	}
 }
 

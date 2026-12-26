@@ -423,6 +423,8 @@ func d3d11FeaturesForFeatureLevel(featureLevel uint32) driver.GPUFeatures {
 		Texture3D:            true,
 		InstanceStepRate:     true,
 		TextureCompressionBC: true,
+
+		IndirectFirstInstance: true,
 	}
 }
 

@@ -814,6 +814,8 @@ type GPUFeatures struct {
 	// PresentMailbox and PresentImmediate report that the view's surface presents with GPUPresentMailbox and GPUPresentImmediate; every surface presents with GPUPresentVSync.
 	PresentMailbox   bool
 	PresentImmediate bool
+	// IndirectFirstInstance reports that indirect draws start at the first instance in their arguments.
+	IndirectFirstInstance bool
 }
 
 // GPUFormatUsage is a set of the ways a device uses textures of a format.
@@ -881,6 +883,7 @@ func DefaultSoftwareGPUFeatures() GPUFeatures {
 		InstanceStepRate:       true,
 		Texture3D:              true,
 		RayQuery:               true,
+		IndirectFirstInstance:  true,
 	}
 }
 

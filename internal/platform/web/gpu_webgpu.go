@@ -113,7 +113,7 @@ func (g *gpuView) initWebGPU() {
 		}
 		var compFeatures []any
 		if af := adapter.Get("features"); af.Truthy() {
-			for _, name := range []string{"texture-compression-bc", "texture-compression-etc2", "texture-compression-astc", "float32-filterable", "float32-blendable", "rg11b10ufloat-renderable"} {
+			for _, name := range []string{"texture-compression-bc", "texture-compression-etc2", "texture-compression-astc", "float32-filterable", "float32-blendable", "rg11b10ufloat-renderable", "indirect-first-instance"} {
 				if af.Call("has", name).Bool() {
 					compFeatures = append(compFeatures, name)
 				}
@@ -294,6 +294,7 @@ func (g *gpuView) finishWebGPUInit(navGPU, adapter, device, ctx js.Value) {
 	if df := device.Get("features"); df.Truthy() {
 		features.TextureCompressionBC = df.Call("has", "texture-compression-bc").Bool()
 		features.TextureCompressionETC2 = df.Call("has", "texture-compression-etc2").Bool()
+		features.IndirectFirstInstance = df.Call("has", "indirect-first-instance").Bool()
 		features.TextureCompressionASTC = df.Call("has", "texture-compression-astc").Bool()
 	}
 	adapterInfo := readWebGPUAdapterInfo(adapter)

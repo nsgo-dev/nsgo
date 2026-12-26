@@ -26,3 +26,11 @@ func FormatUsages(exts map[string]bool, major, minor int32, es bool) map[driver.
 		driver.GPUFormatRGBA32Float:    float32,
 	}
 }
+
+// IndirectFirstInstance reports whether a context's indirect draws read the first instance from their arguments, by its extensions and version. Elsewhere that word has to be 0.
+func IndirectFirstInstance(exts map[string]bool, major, minor int32, es bool) bool {
+	if es {
+		return exts["GL_EXT_base_instance"]
+	}
+	return major > 4 || major == 4 && minor >= 2 || exts["GL_ARB_base_instance"]
+}

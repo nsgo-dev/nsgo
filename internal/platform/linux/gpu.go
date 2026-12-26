@@ -1171,6 +1171,7 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 	bc, etc2, astc, compFormats := probeGLCompressionFeatures(api, es)
 	msaa4x := hasGLRenderbufferFuncs() && glgpu.SupportsMSAA4x(api)
 	feat := driver.GPUFeatures{
+		IndirectFirstInstance:  glgpu.IndirectFirstInstance(glExtensions(api), api.GetIntegerv(glgpu.GLMajorVersion), api.GetIntegerv(glgpu.GLMinorVersion), es),
 		MSAA4x:                 msaa4x,
 		Depth32Float:           true,
 		Texture3D:              true,

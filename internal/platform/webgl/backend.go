@@ -354,6 +354,7 @@ func (b *Backend) readLimits() driver.GPULimits {
 func (b *Backend) features() driver.GPUFeatures {
 	bcAll := b.compS3TC && b.compS3TCSRGB && b.compBPTC
 	f := driver.GPUFeatures{
+		IndirectFirstInstance:  true, // its arguments are read on the CPU
 		StorageBuffers:         false,
 		Compute:                false,
 		MSAA4x:                 true,

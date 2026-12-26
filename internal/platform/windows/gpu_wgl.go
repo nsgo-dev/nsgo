@@ -1139,6 +1139,7 @@ func (r *wglRunner) start() error {
 	minor := api.GetIntegerv(glgpu.GLMinorVersion)
 	bc, etc2, astc, compFormats := glgpu.ProbeCompressionFeatures(api.extensions(), major, minor, false)
 	feat := driver.GPUFeatures{
+		IndirectFirstInstance:  glgpu.IndirectFirstInstance(api.extensions(), major, minor, false),
 		MSAA4x:                 glgpu.SupportsMSAA4x(api),
 		Depth32Float:           true,
 		Texture3D:              true,
