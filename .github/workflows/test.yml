@@ -1148,6 +1148,7 @@ jobs:
           "$NSGO" test -run '^TestUIAPropertyChangedEvents$' ./internal/platform/windows
           "$NSGO" test -run '^TestSaveDialogStartsInFolder$' ./internal/platform/windows
           "$NSGO" test -run '^(TestPixelFramesShowEachFrame|TestAnimatedGIFAndSVGImagesDraw)$' ./internal/platform/windows
+          "$NSGO" test -run '^(TestImageRefitPreservesAnimationPlayback)$' ./internal/platform/windows
           "$NSGO" test -run '^TestWindows(LastWindowAsksBeforeQuitting|SessionEndForcesQuit)$' ./internal/platform/windows
           "$NSGO" test -run '^TestDirectionMirrorsNativeControls$' ./internal/platform/windows
           "$NSGO" test -run '^(TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize|TestHiddenTitleBarCaptionHitTestAndClientButtons)$' ./internal/platform/windows -- -count=1
