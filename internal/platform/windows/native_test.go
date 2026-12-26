@@ -1761,7 +1761,8 @@ func TestHoverFollowsThePointerOverDragAreas(t *testing.T) {
 			core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 				Style:        core.Style{Width: driver.Pt(100), Height: driver.Pt(80), Background: driver.RGB(0x123456)},
 				OnMouseEnter: func(core.MouseEvent) { in.Add(1) },
-				OnMouseMove:  func(core.MouseEvent) { moves.Add(1) },
+				// The engine merges moves that wait together into one, which holds the earlier ones as samples.
+				OnMouseMove:  func(e core.MouseEvent) { moves.Add(1 + int32(len(e.Coalesced()))) },
 				OnMouseLeave: func(core.MouseEvent) { out.Add(1) }},
 		}}
 	}
