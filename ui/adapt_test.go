@@ -344,3 +344,167 @@ func TestAdaptDefaultAndNesting(t *testing.T) {
 		t.Error("a subtree that changed Touch alone lost its ancestor's Compact")
 	}
 }
+
+func TestAdaptCompactAutoSharesMemoAndTracksWindows(t *testing.T) {
+	headless(t)
+
+	root := core.NewRoot(core.RootOptions{
+		Post:         func(func()) {},
+		Clock:        core.NewManualClock(time.Unix(0, 0)),
+		RequestFrame: func() {},
+		Windows:      &core.WindowOptions{Width: 1000, Height: 760},
+		PlatformMain: true,
+	})
+	defer root.Dispose()
+
+	showFirst := core.NewSignal(root, true)
+	var state *adaptState
+	var mainMemo1, mainMemo2, secMemo1, secMemo2 *core.Memo[bool]
+	var mainCompact, secCompact bool
+	var secWin *core.Window
+	var secTree *core.Tree
+
+	tree := core.NewTree(root, core.ApproxTextEngine{})
+	tree.SetViewPacing(false)
+	tree.SetEnvironment(desktopEnv)
+	tree.Resize(core.Size{Width: 1000, Height: 760}, core.Geometry{})
+	tree.Mount(func(cx *core.Scope) core.Node {
+		SetAdapt(cx, Adapt{Compact: CompactAuto})
+		state = adaptKey.Use(cx)
+
+		secWin = cx.OpenWindow(core.WindowOptions{Width: CompactWidth - 100, Height: 600}, func(wcx *core.Scope) core.Node {
+			return core.View{Children: []core.Node{
+				core.Func(func(cx *core.Scope) core.Node {
+					secMemo1 = adaptKey.Use(cx).narrowFor(cx, cx.Env())
+					return compactForms(cx, func(_ *core.Scope, compact bool) core.Node {
+						secCompact = compact
+						return core.View{}
+					})
+				}),
+				core.Func(func(cx *core.Scope) core.Node {
+					secMemo2 = adaptKey.Use(cx).narrowFor(cx, cx.Env())
+					return compactForms(cx, func(_ *core.Scope, _ bool) core.Node { return core.View{} })
+				}),
+			}}
+		})
+
+		return core.View{Children: []core.Node{
+			core.Show{When: showFirst.Get, Then: func(cx *core.Scope) core.Node {
+				mainMemo1 = adaptKey.Use(cx).narrowFor(cx, cx.Env())
+				return compactForms(cx, func(_ *core.Scope, _ bool) core.Node { return core.View{} })
+			}},
+			core.Func(func(cx *core.Scope) core.Node {
+				mainMemo2 = adaptKey.Use(cx).narrowFor(cx, cx.Env())
+				return compactForms(cx, func(_ *core.Scope, compact bool) core.Node {
+					mainCompact = compact
+					return core.View{}
+				})
+			}),
+		}}
+	})
+	_ = tree.Commit()
+	if surfaces := tree.Surfaces(); len(surfaces) != 1 {
+		t.Fatalf("expected 1 secondary surface, got %d", len(surfaces))
+	} else {
+		secTree = surfaces[0]
+		_ = secTree.Commit()
+	}
+
+	if mainMemo1 == nil || mainMemo1 != mainMemo2 {
+		t.Fatalf("controls in main window did not share narrow memo: %p vs %p", mainMemo1, mainMemo2)
+	}
+	if secMemo1 == nil || secMemo1 != secMemo2 {
+		t.Fatalf("controls in secondary window did not share narrow memo: %p vs %p", secMemo1, secMemo2)
+	}
+	if mainMemo1 == secMemo1 {
+		t.Fatal("independent windows unexpectedly shared the same narrow memo")
+	}
+	if mainCompact {
+		t.Fatal("main window at width 1000 should not be compact")
+	}
+	if !secCompact {
+		t.Fatal("secondary window below CompactWidth should be compact")
+	}
+
+	// Unmounting the first control must not dispose the shared memo for remaining controls.
+	showFirst.Set(false)
+	_ = tree.Commit()
+
+	// Cross CompactWidth on main window only.
+	tree.Resize(core.Size{Width: CompactWidth - 1, Height: 760}, core.Geometry{})
+	_ = tree.Commit()
+	if !mainCompact {
+		t.Fatal("main window did not switch to compact after first control unmounted")
+	}
+	if !secCompact {
+		t.Fatal("secondary window changed unexpectedly when main window resized")
+	}
+
+	// Cross CompactWidth back on secondary window only.
+	secTree.Resize(core.Size{Width: CompactWidth, Height: 600}, core.Geometry{})
+	_ = secTree.Commit()
+	if secCompact {
+		t.Fatal("secondary window did not leave compact at CompactWidth")
+	}
+	if !mainCompact {
+		t.Fatal("main window changed unexpectedly when secondary window resized")
+	}
+
+	// Closing secondary window must release its per-env memo entry.
+	secWin.Close()
+	_ = tree.Commit()
+	if len(state.byEnv) != 0 {
+		t.Fatalf("secondary window memo leaked after close: len(byEnv) = %d", len(state.byEnv))
+	}
+}
+
+func TestAdaptCompactAutoParallelApps(t *testing.T) {
+	headless(t)
+	for i := range 4 {
+		t.Run(fmt.Sprintf("app-%d", i), func(t *testing.T) {
+			t.Parallel()
+			root := core.NewRoot(core.RootOptions{
+				Post:         func(func()) {},
+				Clock:        core.NewManualClock(time.Unix(0, 0)),
+				RequestFrame: func() {},
+			})
+			defer root.Dispose()
+			var got [8]bool
+			tree := core.NewTree(root, core.ApproxTextEngine{})
+			tree.SetViewPacing(false)
+			tree.Resize(core.Size{Width: 1000, Height: 760}, core.Geometry{})
+			tree.Mount(func(cx *core.Scope) core.Node {
+				SetAdapt(cx, Adapt{Compact: CompactAuto})
+				children := make([]core.Node, len(got))
+				for j := range got {
+					idx := j
+					children[j] = compactForms(cx, func(_ *core.Scope, compact bool) core.Node {
+						got[idx] = compact
+						return core.View{}
+					})
+				}
+				return core.View{Children: children}
+			})
+			_ = tree.Commit()
+			for j, v := range got {
+				if v {
+					t.Fatalf("control %d compact at width 1000", j)
+				}
+			}
+			tree.Resize(core.Size{Width: CompactWidth - 10, Height: 760}, core.Geometry{})
+			_ = tree.Commit()
+			for j, v := range got {
+				if !v {
+					t.Fatalf("control %d not compact below CompactWidth", j)
+				}
+			}
+			tree.Resize(core.Size{Width: CompactWidth, Height: 760}, core.Geometry{})
+			_ = tree.Commit()
+			for j, v := range got {
+				if v {
+					t.Fatalf("control %d still compact at CompactWidth", j)
+				}
+			}
+		})
+	}
+}

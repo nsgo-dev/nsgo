@@ -67,17 +67,96 @@ const (
 // small window's forms.
 const CompactWidth core.Points = 600
 
-// adaptKey holds the Adapt SetAdapt gave a subtree.
-var adaptKey = core.NewKey("ui.adapt", Adapt{})
+type envCompactMemo struct {
+	scope  *core.Scope
+	narrow *core.Memo[bool]
+	refs   int
+}
+
+type adaptState struct {
+	adapt  Adapt
+	owner  *core.Scope
+	env    *core.Env
+	narrow *core.Memo[bool]
+	byEnv  map[*core.Env]*envCompactMemo
+}
+
+// adaptKey holds the Adapt SetAdapt gave a subtree along with its shared
+// CompactAuto narrow-window memo.
+var adaptKey = core.NewKey[*adaptState]("ui.adapt", nil)
 
 // SetAdapt gives cx and everything it builds from now on a: called at the
 // app's root it is the app's, and a deeper call wins for its subtree. To
 // change one way alone, change AdaptOf's.
-func SetAdapt(cx *core.Scope, a Adapt) { adaptKey.Provide(cx, a) }
+func SetAdapt(cx *core.Scope, a Adapt) {
+	s := &adaptState{adapt: a}
+	if a.Compact == CompactAuto {
+		s.owner = cx.Child()
+		s.env = s.owner.Env()
+	}
+	adaptKey.Provide(cx, s)
+}
 
 // AdaptOf is the Adapt of cx's subtree: the nearest SetAdapt's, else the
 // zero value.
-func AdaptOf(cx *core.Scope) Adapt { return adaptKey.Use(cx) }
+func AdaptOf(cx *core.Scope) Adapt {
+	if s := adaptKey.Use(cx); s != nil {
+		return s.adapt
+	}
+	return Adapt{}
+}
+
+func (s *adaptState) narrowFor(cx *core.Scope, env *core.Env) *core.Memo[bool] {
+	if s.owner == nil || s.owner.Disposed() {
+		return core.NewMemo(cx, func() bool { return env.Window().Width < CompactWidth })
+	}
+	if env == s.env {
+		if s.narrow == nil {
+			s.owner.Run(func() {
+				s.narrow = core.NewMemo(s.owner, func() bool { return env.Window().Width < CompactWidth })
+			})
+			if s.narrow == nil {
+				return core.NewMemo(cx, func() bool { return env.Window().Width < CompactWidth })
+			}
+		}
+		return s.narrow
+	}
+	entry := s.byEnv[env]
+	if entry == nil {
+		var scope *core.Scope
+		var narrow *core.Memo[bool]
+		s.owner.Run(func() {
+			scope = s.owner.Child()
+		})
+		if scope != nil {
+			scope.Run(func() {
+				narrow = core.NewMemo(scope, func() bool { return env.Window().Width < CompactWidth })
+			})
+		}
+		if scope == nil || narrow == nil {
+			if scope != nil {
+				scope.Dispose()
+			}
+			return core.NewMemo(cx, func() bool { return env.Window().Width < CompactWidth })
+		}
+		entry = &envCompactMemo{scope: scope, narrow: narrow}
+		if s.byEnv == nil {
+			s.byEnv = make(map[*core.Env]*envCompactMemo)
+		}
+		s.byEnv[env] = entry
+	}
+	entry.refs++
+	cx.Cleanup(func() {
+		entry.refs--
+		if entry.refs == 0 {
+			if s.byEnv[env] == entry {
+				delete(s.byEnv, env)
+			}
+			entry.scope.Dispose()
+		}
+	})
+	return entry.narrow
+}
 
 // touchForm reports whether cx's controls take the sizes of touch targets.
 func touchForm(cx *core.Scope) bool {
@@ -107,12 +186,15 @@ func systemControls(cx *core.Scope) bool {
 // Adapt.Compact says: with CompactAuto again as the window crosses
 // CompactWidth, what build made mounting untracked.
 func compactForms(cx *core.Scope, build func(cx *core.Scope, compact bool) core.Node) core.Node {
-	switch AdaptOf(cx).Compact {
+	s := adaptKey.Use(cx)
+	if s == nil {
+		return build(cx, false)
+	}
+	switch s.adapt.Compact {
 	case CompactOn:
 		return build(cx, true)
 	case CompactAuto:
-		env := cx.Env()
-		narrow := core.NewMemo(cx, func() bool { return env.Window().Width < CompactWidth })
+		narrow := s.narrowFor(cx, cx.Env())
 		return core.Dynamic(func(cx *core.Scope) core.Node {
 			compact := narrow.Get()
 			return core.Func(func(cx *core.Scope) core.Node { return build(cx, compact) })
