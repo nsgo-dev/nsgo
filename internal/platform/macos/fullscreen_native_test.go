@@ -25,7 +25,7 @@ func TestAccessoryWindowFullScreenNative(t *testing.T) {
 	// Run changes the process activation policy and owns the AppKit loop.
 	const child = "NSGO_TEST_ACCESSORY_FULLSCREEN_PROCESS"
 	if os.Getenv(child) != "1" {
-		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
 		cmd.Env = append(os.Environ(), child+"=1", "HOME="+t.TempDir())
@@ -139,6 +139,23 @@ func exerciseAccessoryFullScreen(t *testing.T, mounted <-chan *core.Scope) error
 		cx.Post(func() { desktop.SetFullScreen(cx, on) })
 		if !await(func() bool { return !s.fullScreenTransition.busy && fullScreen() == on }) {
 			return fmt.Errorf("SetFullScreen(%t) did not settle at the requested native full screen state", on)
+		}
+	}
+
+	// A window hidden in full screen, or on its way there, leaves no Space without a window behind, and shows again outside full screen.
+	visible := func() bool { return objc.Send[bool](s.window, sel("isVisible")) }
+	for _, settled := range []bool{true, false} {
+		cx.Post(func() { desktop.SetFullScreen(cx, true) })
+		if !await(func() bool { return s.fullScreenTransition.busy == !settled && fullScreen() }) {
+			return fmt.Errorf("the window did not enter full screen before it was hidden")
+		}
+		cx.Post(func() { desktop.CurrentWindow(cx).Hide() })
+		if !await(func() bool { return !s.fullScreenTransition.busy && !fullScreen() && !visible() }) {
+			return fmt.Errorf("a window hidden with its transition to full screen over: %t did not leave its Space and hide", settled)
+		}
+		cx.Post(func() { desktop.CurrentWindow(cx).Focus() })
+		if !await(func() bool { return visible() && !fullScreen() && !s.fullScreenTransition.busy }) {
+			return fmt.Errorf("the hidden window did not show again outside full screen")
 		}
 	}
 	return nil

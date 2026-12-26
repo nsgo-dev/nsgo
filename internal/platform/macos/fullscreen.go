@@ -16,6 +16,8 @@ type fullScreenTransition struct {
 	busy    bool
 	next    *fullScreenRequest
 	restore *apple.CGRect
+	// hide orders the window out once it is out of full screen.
+	hide bool
 }
 
 func fullScreenDisplay(id string) objc.ID {
@@ -32,6 +34,10 @@ func fullScreenDisplay(id string) objc.ID {
 func (s *surface) setFullScreen(on bool, displayID string) {
 	w, f := s.window, &s.fullScreenTransition
 	if !s.ownWindow() {
+		return
+	}
+	// Hidden windows do not enter full screen, and this one is about to be.
+	if on && f.hide {
 		return
 	}
 	// AppKit ignores toggleFullScreen: for a window that never enters full screen, as an auxiliary or all-spaces window does, and no notification would end the transition.
@@ -92,4 +98,26 @@ func (s *surface) finishFullScreenTransition(restore bool) {
 	if next != nil {
 		s.setFullScreen(next.on, next.displayID)
 	}
+	if f.hide && !f.busy {
+		s.hideWindow()
+	}
+}
+
+// hideWindow orders the window out. One in full screen, or on its way in or out, leaves its Space first, which would otherwise stay on screen without a window.
+func (s *surface) hideWindow() {
+	f := &s.fullScreenTransition
+	if s.ownWindow() && (f.busy || objc.Send[uint](s.window, selStyleMask)&maskFullScreen != 0) {
+		s.setFullScreen(false, "")
+		f.hide = true
+		return
+	}
+	s.orderWindowOut()
+}
+
+func (s *surface) orderWindowOut() {
+	s.fullScreenTransition.hide = false
+	s.childShown = false
+	s.attachChildWindow(false)
+	s.window.Send(sel("orderOut:"), objc.ID(0))
+	s.syncChildWindows()
 }

@@ -209,6 +209,7 @@ func (s *surface) applyWindowCommand(c *driver.WindowCommand) {
 			s.blurTray = c.BlurTray
 			s.showPanel(s.anchor, s.anchorBounds, s.placement, s.align)
 		} else {
+			s.fullScreenTransition.hide = false
 			s.orderFront()
 		}
 	case driver.WindowShow:
@@ -216,6 +217,7 @@ func (s *surface) applyWindowCommand(c *driver.WindowCommand) {
 			s.blurTray = c.BlurTray
 			s.showPanel(c.Anchor, c.AnchorBounds, c.Placement, c.Align)
 		} else {
+			s.fullScreenTransition.hide = false
 			s.show(c.Anchor)
 		}
 	case driver.WindowHide:
@@ -227,10 +229,7 @@ func (s *surface) applyWindowCommand(c *driver.WindowCommand) {
 		if s.kind == driver.SurfacePanel {
 			s.hidePanel(false)
 		} else {
-			s.childShown = false
-			s.attachChildWindow(false)
-			w.Send(sel("orderOut:"), objc.ID(0))
-			s.syncChildWindows()
+			s.hideWindow()
 		}
 	case driver.WindowSetControls:
 		hidden := s.controls.Hidden

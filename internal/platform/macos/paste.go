@@ -113,7 +113,12 @@ func registerWindowDelegate() {
 				if s := windowSurface(window); s != nil {
 					s.fullScreenTransition.next = nil
 					s.refresh()
+					hide := s.fullScreenTransition.hide
+					s.fullScreenTransition.hide = false
 					s.finishFullScreenTransition(false)
+					if hide {
+						s.orderWindowOut()
+					}
 				}
 			},
 		}, {
