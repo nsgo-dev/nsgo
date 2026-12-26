@@ -614,8 +614,18 @@ func (ln *listNode) spare(c *listCell) {
 		c.scope.rt.park(c.scope.park)
 		c.scope.park.spare.Set(true)
 	})
-	c.scope.tree().anim.suspend(c.scope)
+	t := c.scope.tree()
+	t.anim.suspend(c.scope)
+	t.blurSpared(c.node)
 	ln.free = append(ln.free, c)
+}
+
+// blurSpared takes the keyboard focus from cell, whose row went: a removed view loses it with its native view (blurRemoved), but this one stays, hidden or showing another row by the end of the commit. The blur goes ahead of the queued commands, so a focus the app asked for since holds, and the platform's report of it runs OnBlur. A row that only scrolls away is not spared while it has the focus (heldRows).
+func (t *Tree) blurSpared(cell *node) {
+	if f := t.focus; f != nil && cell.holds(f) {
+		t.commands = slices.Insert(t.commands, 0, driver.MountItem{Kind: driver.ItemBlur, ID: f.id})
+		t.changed = true
+	}
 }
 
 // rowType returns row i's reusable kind, or nil when List.RowType is unset.
