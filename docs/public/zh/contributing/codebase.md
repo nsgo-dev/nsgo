@@ -36,4 +36,4 @@ NSGo 是一个 Go 模块。应用从上层导入它的包；每个平台的后�
 - 使用原生视图，在每个平台上一致：一个平台有的，其他平台模仿。
 - 不手写 C，构建只需要 macOS、Xcode 和 Go。
 
-缺少的部分记录在[路线图](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)中。
+缺少的部分追踪于 [GitHub issues](https://github.com/nsgo-dev/nsgo/issues)。

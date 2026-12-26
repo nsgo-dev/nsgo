@@ -472,6 +472,8 @@ func (t *Tree) cullWalk(p, scope *node, pinned map[*node]bool, origin Point) boo
 // a walk is due, the columns it noted, and the counts tests read.
 type cullState struct {
 	dirty bool
+	// reflow records placeholder changes during the current cull walk.
+	reflow bool
 	// full is whether the walk running looks at every view again: after
 	// a layout, a remount or pacing, rather than a scroll alone.
 	full bool

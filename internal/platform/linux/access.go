@@ -12,6 +12,7 @@ import (
 	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/viewtree"
 )
 
 // Accessibility goes through GTK's GtkAccessible, which AT-SPI exposes,
@@ -431,7 +432,7 @@ func (w *window) updateAccess(v *view) bool {
 	if p.Expandable {
 		n.states[4] = bit(p.Expanded)
 	}
-	n.states[5] = bit(p.ElementsHidden || v.viewStyle().Hidden)
+	n.states[5] = bit(p.ElementsHidden || v.viewStyle().Hidden || v.accessCovered)
 	n.states[6] = bit(p.Busy)
 	n.states[7] = bit(p.Invalid)
 	if n == old {
@@ -700,6 +701,29 @@ func (w *window) clearEditorRelations(v *view) {
 		}
 		if rel := enumValue("relation", "active-descendant"); rel >= 0 {
 			gtkAccessibleResetRelation(editor, rel)
+		}
+	}
+}
+
+// coverAccess hides the views the newest modal shown covers from assistive technology, whose tree GTK takes hidden widgets and all in them out of, and shows those no modal covers any longer.
+func (w *window) coverAccess() {
+	was := w.accessCovers
+	w.accessCovers = nil
+	if modal := w.focusScope(); modal != nil && modal.kind == driver.KindModal {
+		viewtree.Covered(modal, func(v *view) *view { return v.parent }, func(v *view) []*view { return v.children }, func(v *view) {
+			w.accessCovers = append(w.accessCovers, v)
+		})
+	}
+	for _, v := range was {
+		v.accessCovered = false
+	}
+	for _, v := range w.accessCovers {
+		v.accessCovered = true
+		w.updateAccess(v)
+	}
+	for _, v := range was {
+		if !v.accessCovered && !v.deleted {
+			w.updateAccess(v)
 		}
 	}
 }

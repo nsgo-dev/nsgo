@@ -454,6 +454,72 @@ func TestTypingSameTextAfterCompositionReset(t *testing.T) {
 	}
 }
 
+func TestUpdateStateEndsActiveComposition(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		initial    string
+		replace    string
+		lateCommit bool
+	}{
+		{"empty_doc_inline_sink", "", "", false},
+		{"empty_doc_late_commit", "", "", true},
+		{"same_text_at_caret_late_commit", "hello", "hello", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := testFullSession(t, tc.initial+"\n")
+			var ref Ref
+			app := nsgotest.Start(t, func(*core.Scope) core.Node {
+				return View{Editor: s, Ref: &ref, AutoFocus: true, Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)}}
+			}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+			app.Post(func() { s.Dispatch(s.State().Tr().SetSelection(SelectionAtEnd(s.State().Doc))) })
+			app.Settle()
+
+			const field = "role:textbox"
+			app.Compose(field, "ni")
+			if !tc.lateCommit {
+				app.Post(func() { ref.v.sinkChanged(tc.initial + "ni") })
+				app.Settle()
+			}
+			if got := ref.v.composing.GetUntracked(); got != "ni" {
+				t.Fatalf("expected active composition %q, got %q", "ni", got)
+			}
+
+			// App replaces the entire Session state (e.g. draft reset or switch),
+			// notifying subscribers with nil transactions.
+			app.Post(func() {
+				nextSess := testFullSession(t, tc.replace+"\n")
+				nextSess.Dispatch(nextSess.State().Tr().SetSelection(SelectionAtEnd(nextSess.State().Doc)))
+				s.UpdateState(nextSess.State())
+				if tc.lateCommit {
+					ref.v.sinkChanged(tc.replace + "ni")
+				}
+			})
+			app.Settle()
+
+			if got := ref.v.composing.GetUntracked(); got != "" {
+				t.Fatalf("composition did not end on UpdateState: %q", got)
+			}
+			if got := app.Find(field).Composing; got != "" {
+				t.Fatalf("native field still composing after UpdateState: %q", got)
+			}
+			if got := s.Text(); got != tc.replace {
+				t.Fatalf("late composition leaked after UpdateState: got %q, want %q", got, tc.replace)
+			}
+			if !ref.v.focused.GetUntracked() {
+				t.Fatal("editor lost focus after UpdateState")
+			}
+
+			// Selection and clean typing work on the new state.
+			app.Post(func() { s.Dispatch(s.State().Tr().SetSelection(SelectionAtEnd(s.State().Doc))) })
+			app.Settle()
+			app.Type(field, "X")
+			if got := s.Text(); got != tc.replace+"X" {
+				t.Fatalf("typing after UpdateState gave %q, want %q", got, tc.replace+"X")
+			}
+		})
+	}
+}
+
 func TestAppChangeElsewhereLeavesCompositionActive(t *testing.T) {
 	s := testFullSession(t, "first\n\nsecond\n")
 	var ref Ref
@@ -476,6 +542,195 @@ func TestAppChangeElsewhereLeavesCompositionActive(t *testing.T) {
 	if got := s.Text(); got != "!first\n\nsecond你" {
 		t.Fatalf("commit after unrelated edit gave %q, want %q", got, "!first\n\nsecond你")
 	}
+}
+
+func TestDispatchTransactionUpdateStateComposition(t *testing.T) {
+	t.Run("elsewhere_single_apply", func(t *testing.T) {
+		s := testFullSession(t, "first\n\nsecond\n")
+		s.DispatchTransaction = func(tr *Transaction) {
+			next, err := s.State().Apply(tr)
+			if err != nil {
+				t.Errorf("State.Apply: %v", err)
+				return
+			}
+			s.UpdateState(next)
+		}
+		var ref Ref
+		app := nsgotest.Start(t, func(*core.Scope) core.Node {
+			return View{Editor: s, Ref: &ref, AutoFocus: true, Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)}}
+		}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+		app.Post(func() { s.Dispatch(s.State().Tr().SetSelection(SelectionAtEnd(s.State().Doc))) })
+		app.Settle()
+
+		const field = "role:textbox"
+		app.Compose(field, "ni")
+		// Remote edit in the first paragraph committed through DispatchTransaction -> State.Apply -> UpdateState.
+		app.Post(func() {
+			tr := s.State().Tr().InsertText("!", 1, 1)
+			tr.Origin = OriginRemote
+			s.Dispatch(tr)
+		})
+		app.Settle()
+
+		if got := ref.v.composing.GetUntracked(); got != "ni" {
+			t.Fatalf("unrelated DispatchTransaction/UpdateState edit ended composition: got %q, want %q", got, "ni")
+		}
+		if got := app.Find(field).Composing; got != "ni" {
+			t.Fatalf("native field lost composition on unrelated UpdateState edit: got %q, want %q", got, "ni")
+		}
+		app.Commit(field, "你")
+		if got := s.Text(); got != "!first\n\nsecond你" {
+			t.Fatalf("commit after unrelated UpdateState edit gave %q, want %q", got, "!first\n\nsecond你")
+		}
+	})
+
+	t.Run("elsewhere_batched_apply", func(t *testing.T) {
+		s := testFullSession(t, "first\n\nsecond\n")
+		var ref Ref
+		app := nsgotest.Start(t, func(*core.Scope) core.Node {
+			return View{Editor: s, Ref: &ref, AutoFocus: true, Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)}}
+		}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+		app.Post(func() { s.Dispatch(s.State().Tr().SetSelection(SelectionAtEnd(s.State().Doc))) })
+		app.Settle()
+
+		const field = "role:textbox"
+		app.Compose(field, "ni")
+		app.Post(func() {
+			tr1 := s.State().Tr().InsertText("!", 1, 1)
+			tr1.Origin = OriginRemote
+			st1, err := s.State().Apply(tr1)
+			if err != nil {
+				t.Errorf("first State.Apply: %v", err)
+				return
+			}
+			tr2 := st1.Tr().InsertText("?", 2, 2)
+			tr2.Origin = OriginRemote
+			st2, err := st1.Apply(tr2)
+			if err != nil {
+				t.Errorf("second State.Apply: %v", err)
+				return
+			}
+			s.UpdateState(st2)
+		})
+		app.Settle()
+
+		if got := ref.v.composing.GetUntracked(); got != "ni" {
+			t.Fatalf("batched unrelated Apply/UpdateState ended composition: got %q, want %q", got, "ni")
+		}
+		if got := app.Find(field).Composing; got != "ni" {
+			t.Fatalf("native field lost composition on batched UpdateState edit: got %q, want %q", got, "ni")
+		}
+		app.Commit(field, "你")
+		if got := s.Text(); got != "!?first\n\nsecond你" {
+			t.Fatalf("commit after batched unrelated UpdateState edit gave %q, want %q", got, "!?first\n\nsecond你")
+		}
+	})
+
+	t.Run("caret_edit_ends_composition", func(t *testing.T) {
+		s := testFullSession(t, "first\n\nsecond\n")
+		s.DispatchTransaction = func(tr *Transaction) {
+			next, err := s.State().Apply(tr)
+			if err != nil {
+				t.Errorf("State.Apply: %v", err)
+				return
+			}
+			s.UpdateState(next)
+		}
+		var ref Ref
+		app := nsgotest.Start(t, func(*core.Scope) core.Node {
+			return View{Editor: s, Ref: &ref, AutoFocus: true, Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)}}
+		}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+		app.Post(func() { s.Dispatch(s.State().Tr().SetSelection(SelectionAtEnd(s.State().Doc))) })
+		app.Settle()
+
+		const field = "role:textbox"
+		app.Compose(field, "ni")
+		app.Post(func() {
+			end := s.State().Selection.Head()
+			tr := s.State().Tr().InsertText("!", end, end)
+			tr.Origin = OriginRemote
+			s.Dispatch(tr)
+			ref.v.sinkChanged("first\u2029second!ni")
+		})
+		app.Settle()
+
+		if got := ref.v.composing.GetUntracked(); got != "" {
+			t.Fatalf("caret edit via DispatchTransaction/UpdateState did not end composition: %q", got)
+		}
+		if got := app.Find(field).Composing; got != "" {
+			t.Fatalf("native field still composing after caret edit via UpdateState: %q", got)
+		}
+		if got := s.Text(); got != "first\n\nsecond!" {
+			t.Fatalf("late composition leaked after caret edit via UpdateState: got %q, want %q", got, "first\n\nsecond!")
+		}
+	})
+
+	t.Run("earlier_snapshot_rollback_ends_composition", func(t *testing.T) {
+		s := testFullSession(t, "first\n\nsecond\n")
+		var ref Ref
+		app := nsgotest.Start(t, func(*core.Scope) core.Node {
+			return View{Editor: s, Ref: &ref, AutoFocus: true, Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)}}
+		}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+		var saved *State
+		app.Post(func() {
+			s.Dispatch(s.State().Tr().SetSelection(SelectionAtEnd(s.State().Doc)))
+			saved = s.State()
+			s.Dispatch(s.State().Tr().InsertText("!", 1, 1))
+		})
+		app.Settle()
+
+		const field = "role:textbox"
+		app.Compose(field, "ni")
+		app.Post(func() {
+			s.UpdateState(saved)
+			ref.v.sinkChanged("first\u2029secondni")
+		})
+		app.Settle()
+
+		if got := ref.v.composing.GetUntracked(); got != "" {
+			t.Fatalf("rollback UpdateState did not end composition: %q", got)
+		}
+		if got := app.Find(field).Composing; got != "" {
+			t.Fatalf("native field still composing after rollback UpdateState: %q", got)
+		}
+		if got := s.Text(); got != "first\n\nsecond" {
+			t.Fatalf("late composition leaked after rollback UpdateState: got %q, want %q", got, "first\n\nsecond")
+		}
+	})
+
+	t.Run("independent_higher_seq_state_ends_composition", func(t *testing.T) {
+		s := testFullSession(t, "hello\n")
+		var ref Ref
+		app := nsgotest.Start(t, func(*core.Scope) core.Node {
+			return View{Editor: s, Ref: &ref, AutoFocus: true, Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)}}
+		}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+		app.Post(func() { s.Dispatch(s.State().Tr().SetSelection(SelectionAtEnd(s.State().Doc))) })
+		app.Settle()
+
+		// Build a separate session state with a higher transaction count whose text at the caret still matches.
+		other := testFullSession(t, "hello\n")
+		other.Dispatch(other.State().Tr().InsertText("x", 1, 1))
+		other.Dispatch(other.State().Tr().Delete(1, 2))
+		other.Dispatch(other.State().Tr().SetSelection(SelectionAtEnd(other.State().Doc)))
+
+		const field = "role:textbox"
+		app.Compose(field, "ni")
+		app.Post(func() {
+			s.UpdateState(other.State())
+			ref.v.sinkChanged("helloni")
+		})
+		app.Settle()
+
+		if got := ref.v.composing.GetUntracked(); got != "" {
+			t.Fatalf("independent higher-seq UpdateState did not end composition: %q", got)
+		}
+		if got := app.Find(field).Composing; got != "" {
+			t.Fatalf("native field still composing after independent UpdateState: %q", got)
+		}
+		if got := s.Text(); got != "hello" {
+			t.Fatalf("late composition leaked after independent UpdateState: got %q, want %q", got, "hello")
+		}
+	})
 }
 
 func TestPastePlainTextUsesStoredMarks(t *testing.T) {

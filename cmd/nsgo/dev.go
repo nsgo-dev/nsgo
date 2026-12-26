@@ -495,7 +495,7 @@ func automationTargetError(target, goos string, release bool) error {
 			return nil
 		}
 	}
-	return errors.New("-automation drives macOS, Windows, Linux, Android, the web, mini programs and Apple devices and simulators so far: use -target android, web, miniprogram_wechat, miniprogram_qq, miniprogram_alipay or miniprogram_douyin, run it on Windows or Linux with -target native, or on a Mac with -target native, ios, tvos, watchos, ios_simulator, tvos_simulator or watchos_simulator (docs/roadmap.md, Automation)")
+	return errors.New("-automation drives macOS, Windows, Linux, Android, the web, mini programs and Apple devices and simulators so far: use -target android, web, miniprogram_wechat, miniprogram_qq, miniprogram_alipay or miniprogram_douyin, run it on Windows or Linux with -target native, or on a Mac with -target native, ios, tvos, watchos, ios_simulator, tvos_simulator or watchos_simulator")
 }
 
 // prepareDev sets what dev's builds carry: the dev client, -trace's commits, -highlight's outlines, -layout's audit, -automation's agent and the dev icons; -release strips them as nsgo build does.

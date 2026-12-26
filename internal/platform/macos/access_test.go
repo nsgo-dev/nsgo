@@ -4,13 +4,16 @@ package macos
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"os/exec"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/ebitengine/purego/objc"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
@@ -221,7 +224,7 @@ func findAX(root objc.ID, match func(objc.ID) bool) objc.ID {
 	seen := make(map[objc.ID]bool)
 	var find func(objc.ID) objc.ID
 	find = func(e objc.ID) objc.ID {
-		if e == 0 || seen[e] {
+		if e == 0 || seen[e] || !objc.Send[bool](e, sel("respondsToSelector:"), sel("accessibilityRole")) { // a cell's private proxies do not
 			return 0
 		}
 		seen[e] = true
@@ -1003,4 +1006,60 @@ func listAndTabPanelRoles(t *testing.T) {
 	if got := children(items[1]); len(got) != 1 || got[0] != texts[1].native {
 		t.Errorf("a list item's children are %v, want its text", got)
 	}
+}
+
+// TestModalHidesWhatItCoversFromVoiceOver walks a window's accessibility tree as a modal opens and closes.
+func TestModalHidesWhatItCoversFromVoiceOver(t *testing.T) {
+	if os.Getenv("NSGO_TEST_INPUT_ACCESS_PROCESS") != t.Name() {
+		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v", "-test.timeout=30s")
+		cmd.Env = append(os.Environ(), "NSGO_TEST_INPUT_ACCESS_PROCESS="+t.Name())
+		if out, err := cmd.CombinedOutput(); err != nil || !bytes.Contains(out, []byte("\nPASS\n")) {
+			t.Fatalf("native accessibility test did not pass (%v):\n%s", err, out)
+		}
+		return
+	}
+	onMain(func() {
+		loadAppKit()
+		win := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+			apple.Rect(0, 0, 200, 200), uint(styleTitled), uint(2), false)
+		win.Send(sel("setReleasedWhenClosed:"), false)
+		s := newSurface(Options{Width: 200, Height: 200}, false)
+		s.window = win
+		win.Send(sel("setContentView:"), s.native)
+		defer s.destroy()
+		button := func(label string) core.Node {
+			return core.View{Role: core.RoleButton, Label: label, OnPress: func(core.PressEvent) {}, Style: core.Style{Width: core.Pt(80), Height: core.Pt(30)}}
+		}
+		var scope *core.Scope
+		var open, sheet *core.Signal[bool]
+		s.engine = engine.Start(s, func(cx *core.Scope) core.Node {
+			scope, open, sheet = cx, core.NewSignal(cx, false), core.NewSignal(cx, false)
+			return core.View{Children: []core.Node{
+				core.View{Children: []core.Node{button("under"), core.Input{Label: "field"}}},
+				core.Show{When: open.Get, Then: func(*core.Scope) core.Node { return core.Modal{Children: []core.Node{button("inside")}} }},
+				base.Sheet{Open: sheet.Get, Children: []core.Node{button("sheet")}},
+			}}
+		}, engine.Options{Size: driver.Size{Width: 200, Height: 200}})
+		s.engine.Sync()
+		for _, step := range [][2]bool{{false, false}, {true, false}, {false, false}, {true, false}, {true, true}} {
+			on, over := step[0], step[1]
+			scope.Post(func() { open.Set(on); sheet.Set(over) })
+			want := map[string]bool{"under": !on, "field": !on, "inside": on, "sheet": over}
+			var got map[string]bool
+			for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+				s.engine.Sync()
+				s.applyQueued()
+				got = map[string]bool{"field": findAX(win, axIs("AXTextField", "field")) != 0}
+				for _, label := range []string{"under", "inside", "sheet"} {
+					got[label] = findAX(win, axIs("AXButton", label)) != 0
+				}
+				if maps.Equal(got, want) || time.Now().After(deadline) {
+					break
+				}
+			}
+			if !maps.Equal(got, want) {
+				t.Errorf("with the modal open %t and the sheet over it %t, VoiceOver finds %v, want %v", on, over, got, want)
+			}
+		}
+	})
 }

@@ -96,7 +96,7 @@ func TestClick(t *testing.T) {
 
 ## Stato
 
-NSGo è agli inizi e la sua API non è ancora stabile. Le [release](https://github.com/nsgo-dev/nsgo/releases) elencano cosa è cambiato in ciascuna versione, e la [roadmap](../../docs/roadmap.md) cosa manca ancora.
+NSGo è agli inizi e la sua API non è ancora stabile. Le [release](https://github.com/nsgo-dev/nsgo/releases) elencano cosa è cambiato in ciascuna versione, e le [issue](https://github.com/nsgo-dev/nsgo/issues) tracciano cosa manca ancora.
 
 ## Documentazione
 

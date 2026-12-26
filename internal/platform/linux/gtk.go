@@ -394,6 +394,7 @@ var (
 	pangoLayoutGetIter                 func(uintptr) uintptr
 	pangoLayoutGetLines                func(uintptr) uintptr
 	pangoLayoutGetLinesReadonly        func(uintptr) uintptr
+	pangoLayoutGetLogAttrsReadonly     func(uintptr, *int32) uintptr
 	pangoLayoutIterFree                func(uintptr)
 	pangoLayoutIterNextLine            func(uintptr) int32
 	pangoLayoutIterNextRun             func(uintptr) int32
@@ -879,6 +880,7 @@ func bindCanvasLibs() {
 	bindSyscall(&pangoLayoutGetIter, pangoLib, "pango_layout_get_iter")
 	bindSyscall(&pangoLayoutGetLines, pangoLib, "pango_layout_get_lines")
 	bindSyscall(&pangoLayoutGetLinesReadonly, pangoLib, "pango_layout_get_lines_readonly")
+	purego.RegisterLibFunc(&pangoLayoutGetLogAttrsReadonly, pangoLib, "pango_layout_get_log_attrs_readonly")
 	bindSyscall(&pangoLayoutIterFree, pangoLib, "pango_layout_iter_free")
 	bindSyscall(&pangoLayoutIterNextLine, pangoLib, "pango_layout_iter_next_line")
 	bindSyscall(&pangoLayoutIterNextRun, pangoLib, "pango_layout_iter_next_run")

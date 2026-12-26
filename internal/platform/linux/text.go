@@ -23,7 +23,6 @@ const (
 	pangoDirectionRTL     = 1
 	pangoDirectionNeutral = 6
 
-	pangoWrapWord     = 0
 	pangoWrapChar     = 1
 	pangoWrapWordChar = 2
 
@@ -90,11 +89,12 @@ type textLayout struct {
 	runsBuilt bool
 
 	// The main thread's cached GskRenderNode for snapshot, built once at
-	// (nodeX, nodeY) and freed by Release.
+	// (nodeX, nodeY, nodeScale) and freed by Release.
 	node      uintptr
 	nodeReady bool
 	nodeX     driver.Points
 	nodeY     driver.Points
+	nodeScale float32
 	// mask is the cached render node of the glyphs in opaque black, the
 	// mask of backgroundClip: text, built at (maskX, maskY) and freed by Release.
 	mask      uintptr
@@ -167,6 +167,16 @@ type preparedText struct {
 	lastW       int32
 	lastH       int32
 	hasMeasured bool
+
+	// Single-paragraph reflow cache: built on the first width change so
+	// subsequent width changes re-wrap without Pango re-shaping.
+	reflowTried bool
+	reflow      *textReflow
+	reflowLines []reflowLine
+	reflowWidth int32
+	reflowValid bool
+	pangoShapes int // counts Pango layout/reshape calls (used by tests)
+	reflowHits  int // counts pure-Go reflow hits (used by tests)
 }
 
 // WordRange implements driver.WordBreaker with ICU.
@@ -479,10 +489,9 @@ func applyLayout(l uintptr, s *textSource, width driver.Points, drawn bool) {
 	// Pango starts each paragraph's first line in by it, except when
 	// centered, as Pango documents.
 	pangoLayoutSetIndent(l, int32(math.Round(float64(s.style.Indent)*pangoScale)))
-	if s.maxLines != 1 && hasKeepAll(s) {
+	if s.maxLines != 1 {
+		// A word wider than the box breaks between its characters.
 		pangoLayoutSetWrap(l, pangoWrapWordChar)
-	} else if s.maxLines > 1 {
-		pangoLayoutSetWrap(l, pangoWrapWord)
 	}
 	if s.maxLines > 0 && !(drawn && s.ellipsize == driver.EllipsizeClip) {
 		mode := int32(pangoEllipsizeEnd)
@@ -528,6 +537,7 @@ func (s *textSource) pangoWidth(width driver.Points, drawn bool) int32 {
 // placeholderLen is the length in bytes of an attachment's placeholder.
 var placeholderLen = len(string(driver.AttachmentRune))
 
+// hasKeepAll reports whether some of s is in a language whose words keep whole, which textReflow leaves to Pango.
 func hasKeepAll(s *textSource) bool {
 	if driver.KeepAllWords(s.style.Font.Language) {
 		return true
@@ -690,6 +700,30 @@ func (p *preparedText) measureLocked(width driver.Points) driver.Size {
 	if p.layout != 0 && p.hasMeasured && p.lastLimit == limit {
 		return pangoMeasuredSize(p.lastW, p.lastH, width, limit)
 	}
+	if p.layout != 0 && limit >= 0 && (p.reflowTried || p.hasMeasured) {
+		if !p.reflowTried {
+			p.reflowTried = true
+			p.reflow = p.buildReflowLocked()
+		}
+		if p.reflow != nil {
+			if lines, ok := p.reflow.wrap(limit, p.reflowLines); ok {
+				p.reflowLines = lines
+				p.reflowWidth = limit
+				p.reflowValid = true
+				p.reflowHits++
+				var w, h int32
+				for i := range lines {
+					if lines[i].width > w {
+						w = lines[i].width
+					}
+					h += lines[i].above + lines[i].below
+				}
+				p.lastLimit, p.lastW, p.lastH, p.hasMeasured = limit, w, h, true
+				return pangoMeasuredSize(w, h, width, limit)
+			}
+		}
+	}
+	p.reflowValid = false
 	if p.layout == 0 {
 		p.layout = newLayout(p.w.measureContext(p.style.RTL), &p.textSource, width)
 	} else {
@@ -698,6 +732,7 @@ func (p *preparedText) measureLocked(width driver.Points) driver.Size {
 			limitLines(p.layout, &p.textSource)
 		}
 	}
+	p.pangoShapes++
 	alignRuns(p.layout, &p.textSource)
 	var w, h int32
 	pangoLayoutGetSize(p.layout, &w, &h)
@@ -816,6 +851,18 @@ func (p *preparedText) layoutLocked(size driver.Size) *textLayout {
 	// Measure once at the final width so layout and drawing agree on height.
 	measured := p.measureLocked(size.Width)
 	l.height = measured.Height
+	limit := p.pangoWidth(size.Width, false)
+	if p.reflowValid && p.reflow != nil && p.reflowWidth == limit && !p.hasSpanBackgroundsOrDecorations() {
+		p.layoutFromReflowLocked(l)
+		return l
+	}
+	if p.reflowValid {
+		// Backgrounds or decorations need Pango's wrapped layout line x-ranges.
+		p.reflowValid = false
+		pangoLayoutSetWidth(p.layout, limit)
+		p.pangoShapes++
+		alignRuns(p.layout, &p.textSource)
+	}
 	p.placeBackgrounds(l)
 	p.placeDecorations(l)
 	p.placeAttachments(l)
@@ -1081,6 +1128,11 @@ func (p *preparedText) placeRuns(l *textLayout) {
 			widthUnits += src[i].geometry.width
 		}
 		basePt := float32(fromPango(baseline))
+		if drawsNothing(src) {
+			// A tab, whose advance GSK drops with its empty glyph: what
+			// follows is a run of its own, placed past it.
+			continue
+		}
 		// Pango splits CJK text into one run per character: coalesce
 		// contiguous runs sharing font, color and baseline into one
 		// GskTextNode.
@@ -1119,6 +1171,11 @@ func (p *preparedText) placeRuns(l *textLayout) {
 		})
 	}
 	l.runsBuilt = true
+}
+
+// drawsNothing reports whether glyphs are all Pango's empty glyph, as a tab's is.
+func drawsNothing(glyphs []pangoGlyphInfo) bool {
+	return !slices.ContainsFunc(glyphs, func(g pangoGlyphInfo) bool { return g.glyph != pangoGlyphEmpty })
 }
 
 // HitTest implements driver.TextHitTester.
@@ -1660,6 +1717,13 @@ func (l *textLayout) Attachment(i int) (driver.Bounds, bool) {
 
 // Release implements core.PreparedText.
 func (p *preparedText) Release() {
+	if p.reflow != nil {
+		reflow := p.reflow
+		p.reflow = nil
+		p.reflowLines = nil
+		p.reflowValid = false
+		reflow.release(p.w)
+	}
 	if p.layout != 0 {
 		layout := p.layout
 		p.layout = 0
@@ -1762,20 +1826,10 @@ func clearMainFonts() {
 	}
 }
 
-func fillScratchGlyphString(glyphs []pangoGlyphInfo) uintptr {
-	if mainFonts.glyphStr == 0 {
-		mainFonts.glyphStr = pangoGlyphStringNew()
-	}
-	pangoGlyphStringSetSize(mainFonts.glyphStr, int32(len(glyphs)))
-	gs := (*pangoGlyphString)(cPointer(mainFonts.glyphStr))
-	copy(unsafe.Slice(gs.glyphs, len(glyphs)), glyphs)
-	return mainFonts.glyphStr
-}
-
 // buildDirectNode constructs a cached GskRenderNode directly from the engine
 // thread's shaped glyph runs via gsk_text_node_new, avoiding Pango/HarfBuzz
-// re-shaping on the GTK main thread.
-func (l *textLayout) buildDirectNode(x, y driver.Points) (uintptr, bool) {
+// re-shaping on the GTK main thread and snapping glyphs to whole device pixels.
+func (l *textLayout) buildDirectNode(x, y driver.Points, scale float32) (uintptr, bool) {
 	if !l.runsBuilt {
 		return 0, false
 	}
@@ -1792,9 +1846,9 @@ func (l *textLayout) buildDirectNode(x, y driver.Points) (uintptr, bool) {
 		if font == 0 {
 			return 0, false
 		}
-		gs := fillScratchGlyphString(run.glyphs)
+		gs, origin := fillScratchGlyphStringSnapped(fx+run.x, run.glyphs, scale)
 		c := rgba(run.color)
-		pt := graphenePoint{fx + run.x, fy + run.baseline}
+		pt := graphenePoint{origin, fy + run.baseline}
 		return gskTextNodeNew(font, gs, &c, &pt), true
 	}
 	snap := gtkSnapshotNew()
@@ -1810,9 +1864,9 @@ func (l *textLayout) buildDirectNode(x, y driver.Points) (uintptr, bool) {
 			}
 			return 0, false
 		}
-		gs := fillScratchGlyphString(run.glyphs)
+		gs, origin := fillScratchGlyphStringSnapped(fx+run.x, run.glyphs, scale)
 		c := rgba(run.color)
-		pt := graphenePoint{fx + run.x, fy + run.baseline}
+		pt := graphenePoint{origin, fy + run.baseline}
 		if n := gskTextNodeNew(font, gs, &c, &pt); n != 0 {
 			gtkSnapshotAppendNode(snap, n)
 			gskRenderNodeUnref(n)
@@ -1960,17 +2014,20 @@ func (l *textLayout) snapshotClippedBackground(snap uintptr, x, y driver.Points,
 // shaped runs on the common path (avoiding main-thread Pango re-shaping), or a
 // cached PangoLayout node for clipped ellipsis, hidden spans and Pango-drawn
 // decorations. snapshotBackgrounds paints the spans' backgrounds first.
-func (l *textLayout) snapshot(snap uintptr, x, y driver.Points) {
-	if !l.nodeReady || l.nodeX != x || l.nodeY != y {
+func (l *textLayout) snapshot(snap uintptr, x, y driver.Points, scale float32) {
+	if scale <= 0 {
+		scale = 1
+	}
+	if !l.nodeReady || l.nodeX != x || l.nodeY != y || l.nodeScale != scale {
 		if l.node != 0 {
 			gskRenderNodeUnref(l.node)
 			l.node = 0
 		}
-		node, ok := l.buildDirectNode(x, y)
+		node, ok := l.buildDirectNode(x, y, scale)
 		if !ok {
 			node = l.buildLayoutNode(x, y)
 		}
-		l.node, l.nodeReady, l.nodeX, l.nodeY = node, true, x, y
+		l.node, l.nodeReady, l.nodeX, l.nodeY, l.nodeScale = node, true, x, y, scale
 	}
 	if l.node != 0 {
 		gtkSnapshotAppendNode(snap, l.node)

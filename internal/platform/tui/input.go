@@ -115,7 +115,9 @@ func (t *tree) copyFieldSelection(v *view) {
 
 func (t *tree) key(name, text string, mods driver.Modifiers, repeat bool) bool {
 	if t.overlay() {
-		t.overlayKey(name, text, mods)
+		if name != "escape" || !repeat {
+			t.overlayKey(name, text, mods)
+		}
 		return true
 	}
 	v := t.focus
@@ -153,7 +155,9 @@ func (t *tree) key(name, text string, mods driver.Modifiers, repeat bool) bool {
 		return true
 	}
 	if name == "escape" {
-		t.emit(driver.Event{Kind: driver.EventBack})
+		if !repeat { // one press closes one layer
+			t.emit(driver.Event{Kind: driver.EventBack})
+		}
 		return true
 	}
 	return false

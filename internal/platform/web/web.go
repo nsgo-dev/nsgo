@@ -11,6 +11,7 @@
 package web
 
 import (
+	"cmp"
 	"encoding/base64"
 	"fmt"
 	"math"
@@ -217,6 +218,8 @@ type surface struct {
 	// canvasGL is the WebGL context canvas ops that shade share.
 	canvasGL   *canvasGL
 	meshCanvas js.Value
+	// placed are the views a batch gave a frame or their parent a border, whose reach it checks at its end (reaches).
+	placed []*view
 	// slicedCanvases are the canvases past the bitmap budget whose visible part is drawn and updated as scrolling or panning moves them.
 	slicedCanvases map[*view]bool
 	// canvasRasters are static drawings' pixels that canvases showing them
@@ -337,14 +340,18 @@ type view struct {
 	textBoxOK bool
 	oneLine   bool
 	// placed is the frame place last set on el, while placedOK.
-	placed        driver.Bounds
-	placedOK      bool
-	elStyle       js.Value // el's style, once place has set it
-	events        driver.EventMask
-	input         *webInput    // a text field's
-	border        driver.Edges // the width of each side's border
-	size          driver.Size  // the frame's
-	scroll        driver.Size  // a scroll view's content size
+	placed   driver.Bounds
+	placedOK bool
+	elStyle  js.Value // el's style, once place has set it
+	events   driver.EventMask
+	input    *webInput    // a text field's
+	border   driver.Edges // the width of each side's border
+	// over says the border is drawn over the content, which reaches it (reaches).
+	over bool
+	// borderOver says the element has the class that draws it so.
+	borderOver    bool
+	size          driver.Size // the frame's
+	scroll        driver.Size // a scroll view's content size
 	sc            *scrollState
 	bar           *webBar // its scroll bar, once it has shown
 	hoversBar     bool    // a multiline field's pointer moves show its bar
@@ -2213,6 +2220,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 		case driver.ItemFrame:
 			v.frame = it.Frame
 			s.slopsMoved = s.slopsMoved || len(s.slops) > 0
+			s.placed = append(s.placed, v)
 			switch {
 			case v.track.Truthy():
 				s.dom.flush()
@@ -2470,6 +2478,11 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.scrollTo(sc.v, sc.to, sc.animated)
 		}
 	}
+	for _, v := range s.placed {
+		s.reaches(v)
+	}
+	clear(s.placed)
+	s.placed = s.placed[:0]
 	s.animator.InvalidateVisibility()
 	if wasSuppressed && s.animatorWantsFrames() {
 		if !preStepped {
@@ -2519,12 +2532,14 @@ func (s *surface) SubmitGPU(frame driver.GPUFrame) {
 
 // baseCSS places the elements the surface makes (nsgo-el) where their
 // frames say, starts views (nsgo-view) without a border or the browser's
-// focus ring, so their styles only write what they draw, breaks texts'
+// focus ring, so their styles only write what they draw, draws the borders
+// of views whose content reaches them over it (nsgo-over), breaks texts'
 // lines (nsgo-text) as the measuring element does (textBase), and takes
 // the browser's own look off text fields (nsgo-field).
 const baseCSS = `.nsgo-el { position: absolute; box-sizing: border-box; margin: 0; left: 0; top: 0; }
 .nsgo-el:is(h1,h2,h3,h4,h5,h6,a) { font: inherit; color: inherit; text-decoration: none; cursor: inherit; }
 .nsgo-view { border: 0 solid transparent; outline: none; }
+.nsgo-over::after { content: ""; position: absolute; inset: var(--nsgo-border-inset); box-sizing: border-box; pointer-events: none; border-width: var(--nsgo-border-width); border-style: var(--nsgo-border-style); border-color: var(--nsgo-border-color); border-radius: inherit; corner-shape: inherit; transition: inherit; }
 .nsgo-text { white-space: pre-wrap; overflow-wrap: break-word; }
 .nsgo-field { padding: 0; border: 0; outline: none; background: transparent; resize: none; }`
 
@@ -2563,8 +2578,6 @@ func (s *surface) create(id driver.NodeID, kind driver.ViewKind) *view {
 		if vh := videos.Load(); vh != nil {
 			vh.create(s, v)
 		}
-	case driver.KindModal:
-		v.el.Call("setAttribute", "aria-modal", "true")
 	case driver.KindCanvas:
 		v.inner = s.element("canvas")
 		setStyle(v.inner, map[string]string{"width": "100%", "height": "100%"})
@@ -2626,6 +2639,7 @@ func (s *surface) setViewStyle(v *view, vs *driver.ViewStyle) {
 				el := kids.Index(i)
 				if kid := s.viewOf(el); kid != nil {
 					kid.unborder(border)
+					s.placed = append(s.placed, kid)
 				} else if el.Equal(v.inner) && (v.kind == driver.KindText || v.kind == driver.KindInput) {
 					unborder(el, border)
 				}
@@ -2653,7 +2667,12 @@ func (s *surface) setLook(v *view) {
 		still.Transition = driver.Transition{}
 		vs = &still
 	}
-	viewCSS(&c, vs, v.size, v.kind, v.glassActive, s.shownDark())
+	over := v.border != (driver.Edges{}) && (v.kind == driver.KindImage || v.over)
+	viewCSS(&c, vs, v.size, v.kind, v.glassActive, s.shownDark(), over)
+	if over != v.borderOver {
+		v.borderOver = over
+		v.el.Get("classList").Call("toggle", "nsgo-over", over)
+	}
 	s.setClass(v.el, &v.look, c)
 	s.css = c
 	op := vs.Opacity
@@ -2664,8 +2683,9 @@ func (s *surface) setLook(v *view) {
 }
 
 // viewCSS appends the CSS of view style vs at size. A scroll view's
-// overflow is its configuration's.
-func viewCSS(c *cssText, vs *driver.ViewStyle, size driver.Size, kind driver.ViewKind, glassActive, dark bool) {
+// overflow is its configuration's. over draws the border over the content
+// (nsgo-over): CSS draws an element's own under it.
+func viewCSS(c *cssText, vs *driver.ViewStyle, size driver.Size, kind driver.ViewKind, glassActive, dark, over bool) {
 	if vs.Hidden {
 		c.add("display", "none")
 	}
@@ -2696,23 +2716,61 @@ func viewCSS(c *cssText, vs *driver.ViewStyle, size driver.Size, kind driver.Vie
 	if vs.Borders != (driver.Edges{}) {
 		border, colors = vs.Borders, vs.BorderColors
 	}
-	if ls := webstyle.LineStyle(vs.BorderStyle); ls != "solid" {
-		c.add("border-style", ls)
-	}
+	style, width, color := webstyle.LineStyle(vs.BorderStyle), "", webstyle.Fill(colors.Top)
 	if border != (driver.Edges{}) {
-		if border == driver.All(border.Top) {
-			c.add("border-width", webstyle.Px(border.Top))
-		} else {
-			c.add("border-width", webstyle.Px(border.Top)+" "+webstyle.Px(border.Right)+" "+webstyle.Px(border.Bottom)+" "+webstyle.Px(border.Left))
+		width = webstyle.Px(border.Top)
+		if border != driver.All(border.Top) {
+			width += " " + webstyle.Px(border.Right) + " " + webstyle.Px(border.Bottom) + " " + webstyle.Px(border.Left)
 		}
 	}
-	if colors == driver.AllColors(colors.Top) {
-		c.add("border-color", webstyle.Fill(colors.Top))
+	if colors != driver.AllColors(colors.Top) {
+		color = webstyle.Color(colors.Top) + " " + webstyle.Color(colors.Right) + " " + webstyle.Color(colors.Bottom) + " " + webstyle.Color(colors.Left)
+	}
+	if over {
+		inset := "0px"
+		if kind != driver.KindImage {
+			// A view's children are placed inside its border, which keeps its
+			// width; a picture fills the whole box.
+			inset = webstyle.Px(-border.Top) + " " + webstyle.Px(-border.Right) + " " + webstyle.Px(-border.Bottom) + " " + webstyle.Px(-border.Left)
+			c.add("border-width", width)
+		}
+		c.add("--nsgo-border-inset", inset)
+		c.add("--nsgo-border-width", width)
+		c.add("--nsgo-border-style", style)
+		c.add("--nsgo-border-color", cmp.Or(color, "transparent"))
 	} else {
-		c.add("border-color", webstyle.Color(colors.Top)+" "+webstyle.Color(colors.Right)+" "+webstyle.Color(colors.Bottom)+" "+webstyle.Color(colors.Left))
+		if style != "solid" {
+			c.add("border-style", style)
+		}
+		c.add("border-width", width)
+		c.add("border-color", color)
 	}
 	if kind != driver.KindScroll && vs.Clip {
 		c.add("overflow", clipOverflow())
+	}
+}
+
+// reaches draws the borders of the views around v over their content where
+// v's frame reaches them, as v leaves its parent's padding box and its
+// parent, which does not clip it, leaves its own.
+func (s *surface) reaches(v *view) {
+	f := v.frame
+	for p := v.parent; p != nil && p.kind == driver.KindView && p.content.Equal(p.el); p = p.parent {
+		vs := p.viewStyle()
+		if vs.Clip {
+			return
+		}
+		b, size := vs.BorderWidths(), p.frame.Size
+		if b != (driver.Edges{}) && !p.over && (f.Origin.X < b.Left || f.Origin.Y < b.Top ||
+			f.Origin.X+f.Size.Width > size.Width-b.Right || f.Origin.Y+f.Size.Height > size.Height-b.Bottom) {
+			p.over = true
+			s.setLook(p)
+		}
+		if f.Origin.X >= 0 && f.Origin.Y >= 0 && f.Origin.X+f.Size.Width <= size.Width && f.Origin.Y+f.Size.Height <= size.Height {
+			return
+		}
+		f.Origin.X += p.frame.Origin.X
+		f.Origin.Y += p.frame.Origin.Y
 	}
 }
 
@@ -3537,6 +3595,9 @@ func (s *surface) mouseButtonUp(e js.Value) {
 	x, y := e.Get("clientX").Float(), e.Get("clientY").Float()
 	if h, ok := s.mouseHeld[btn]; ok {
 		delete(s.mouseHeld, btn)
+		if h.v != nil && (btn == driver.MouseButtonBack || btn == driver.MouseButtonForward) {
+			e.Call("preventDefault") // Chrome navigates as the button comes up.
+		}
 		if h.v != nil && s.views[h.id] == h.v {
 			// Dispatched as it is: EventMouseUp is in no view's mask, which send checks.
 			ev := s.pointerAt(h.v, driver.EventMouseUp, x, y, e)
@@ -4169,6 +4230,9 @@ func (s *surface) listen() {
 			s.handleAudioGesture(e)
 			s.engine.InputModality(driver.ModalityPointer)
 		}
+		if s.pressedIn && e.Get("button").Int() == 3 && s.mouseViewFor(e.Get("target")) == nil {
+			return // It goes back as it comes up, and one press closes one layer.
+		}
 		s.pressOutside(e)
 	})
 }
@@ -4257,6 +4321,10 @@ func (s *surface) escape(e js.Value) {
 		return
 	}
 	if e.Get("key").String() != "Escape" || composingKey(e) || e.Get("defaultPrevented").Bool() {
+		return
+	}
+	// One press closes one layer.
+	if e.Get("repeat").Bool() {
 		return
 	}
 	if s.scanner != nil {

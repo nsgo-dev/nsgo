@@ -22,21 +22,25 @@ var classTracker objc.Class
 
 // fingers are the touches down, in order, with the ids reported.
 type fingers struct {
-	geometry  driver.TouchTracker
-	down      []objc.ID
-	ids       []int
-	next      int
-	touching  bool
-	blockView *view     // the touch responder blocking native scroll views and pans
-	blocked   []objc.ID // the pan recognizers the responder disabled
+	geometry     driver.TouchTracker
+	root         objc.ID // the view whose NsgoTouchTracker owns down (s.native or a sheet modal's native)
+	down         []objc.ID
+	ids          []int
+	next         int
+	touching     bool
+	blockView    *view     // the touch responder blocking native scroll views, pans and sheet dismissal
+	blocked      []objc.ID // the pan recognizers the responder disabled
+	blockedSheet *view     // the presented sheet modal whose swipe dismissal is inhibited while blockView != nil
 }
 
 func registerTouches() {
 	report := func(phase driver.GesturePhase) func(objc.ID, objc.SEL, objc.ID, objc.ID) {
 		return func(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 			apple.Super(self, cmd, touches, event)
-			if v := views[self.Send(sel("view"))]; v != nil {
-				v.surface.touched(phase, touches, event)
+			if root := self.Send(sel("view")); root != 0 {
+				if v := views[root]; v != nil {
+					v.surface.touched(root, phase, touches, event)
+				}
 			}
 			if phase == driver.GestureEnded || phase == driver.GestureCancelled {
 				failLifted(self, event)
@@ -81,23 +85,51 @@ const (
 
 // addTracker puts the tracker on the surface.
 func (s *surface) addTracker() {
+	_ = addTouchTracker(s.native)
+}
+
+// addTouchTracker attaches a non-blocking NsgoTouchTracker to native and
+// returns it (owned by native's gesture recognizers).
+func addTouchTracker(native objc.ID) objc.ID {
 	t := objc.ID(classTracker).Send(selAlloc).Send(sel("initWithTarget:action:"), objc.ID(0), objc.SEL(0))
 	t.Send(sel("setCancelsTouchesInView:"), false)
 	t.Send(sel("setDelaysTouchesEnded:"), false)
-	s.native.Send(sel("addGestureRecognizer:"), t)
+	native.Send(sel("addGestureRecognizer:"), t)
 	t.Send(selRelease)
+	return t
+}
+
+// clearTouchRoot forgets an active touch sequence anchored on root when that
+// root view (such as a dismissed sheet modal) leaves the hierarchy.
+func (s *surface) clearTouchRoot(root objc.ID) {
+	f := &s.fingers
+	if f.root != root {
+		return
+	}
+	f.root = 0
+	f.down = nil
+	f.ids = nil
+	f.touching = false
 }
 
 // touched reports the touches of phase that changed, with the others
-// down, while a view listens.
-func (s *surface) touched(phase driver.GesturePhase, touches, event objc.ID) {
+// down, while a view listens. root is the tracker's view (s.native or a
+// presented sheet modal's native view).
+func (s *surface) touched(root objc.ID, phase driver.GesturePhase, touches, event objc.ID) {
 	f := &s.fingers
 	if s.engine == nil {
 		return
 	}
-	if phase == driver.GestureBegan && len(f.down) == 0 {
-		f.touching = s.listensTouches()
+	if root == 0 {
+		root = s.native
 	}
+	if phase == driver.GestureBegan && len(f.down) == 0 {
+		f.root = root
+		f.touching = s.listensTouches()
+	} else if f.root == 0 {
+		f.root = root
+	}
+	coordRoot := objc.ID(resolveTouchRoot(uintptr(f.root), uintptr(s.native)))
 	var changed []objc.ID
 	apple.ForEach(touches, func(t objc.ID) {
 		changed = append(changed, t)
@@ -113,20 +145,20 @@ func (s *surface) touched(phase driver.GesturePhase, touches, event objc.ID) {
 		var out []driver.Touch
 		var at float64
 		for i, t := range f.down {
-			p := objc.Send[apple.CGPoint](t, selLocationInView, s.native)
+			p := objc.Send[apple.CGPoint](t, selLocationInView, coordRoot)
 			at = objc.Send[float64](t, sel("timestamp"))
 			c := slices.Contains(changed, t)
 			lifted := c && (phase == driver.GestureEnded || phase == driver.GestureCancelled)
 			touch := driver.Touch{ID: f.ids[i], PagePosition: driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)},
-				Changed: c, PointerState: s.touchState(t, !lifted)}
+				Changed: c, PointerState: s.touchState(t, !lifted, coordRoot)}
 			if c && phase == driver.GestureChanged && event != 0 {
-				touch.SetCoalesced(s.coalescedTouches(event, t))
+				touch.SetCoalesced(s.coalescedTouches(event, t, coordRoot))
 			}
 			out = append(out, touch)
 		}
 		ev := driver.Event{Kind: driver.EventTouch, Phase: phase, Touches: out,
 			Time: time.Duration(at * float64(time.Second))}
-		s.captureTouches(&ev)
+		s.captureTouches(&ev, coordRoot)
 		s.engine.Dispatch(ev)
 	}
 	if phase == driver.GestureEnded || phase == driver.GestureCancelled {
@@ -136,41 +168,46 @@ func (s *surface) touched(phase driver.GesturePhase, touches, event objc.ID) {
 				f.ids = slices.Delete(f.ids, i, i+1)
 			}
 		}
+		if len(f.down) == 0 {
+			f.root = 0
+		}
 	}
 }
 
 // touchesTaken cancels the touches a scroll view started dragging with.
 func (s *surface) touchesTaken() {
 	f := &s.fingers
-	if !f.touching || len(f.blocked) > 0 || len(f.down) == 0 {
+	if !f.touching || len(f.blocked) > 0 || f.blockedSheet != nil || len(f.down) == 0 {
 		return
 	}
+	root := objc.ID(resolveTouchRoot(uintptr(f.root), uintptr(s.native)))
 	var out []driver.Touch
 	for i, t := range f.down {
-		p := objc.Send[apple.CGPoint](t, selLocationInView, s.native)
+		p := objc.Send[apple.CGPoint](t, selLocationInView, root)
 		out = append(out, driver.Touch{ID: f.ids[i], PagePosition: driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)},
-			Changed: true, PointerState: s.touchState(t, false)})
+			Changed: true, PointerState: s.touchState(t, false, root)})
 	}
 	f.touching = false
 	ev := driver.Event{Kind: driver.EventTouch, Phase: driver.GestureCancelled, Touches: out}
-	s.captureTouches(&ev)
+	s.captureTouches(&ev, root)
 	s.engine.Dispatch(ev)
 }
 
-func (s *surface) captureTouches(e *driver.Event) {
+func (s *surface) captureTouches(e *driver.Event, root objc.ID) {
+	root = objc.ID(resolveTouchRoot(uintptr(root), uintptr(s.native)))
 	viewOf := func(native objc.ID) *view {
 		for ; native != 0; native = native.Send(selSuperview) {
 			if v := views[native]; v != nil && v.surface == s {
 				return v
 			}
-			if native == s.native {
+			if native == root {
 				break
 			}
 		}
 		return nil
 	}
 	s.fingers.geometry.Capture(e, func(p driver.Point) driver.NodeID {
-		native := s.native.Send(sel("hitTest:withEvent:"), apple.CGPoint{X: float64(p.X), Y: float64(p.Y)}, objc.ID(0))
+		native := root.Send(sel("hitTest:withEvent:"), apple.CGPoint{X: float64(p.X), Y: float64(p.Y)}, objc.ID(0))
 		if v := viewOf(native); v != nil {
 			return v.id
 		}
@@ -181,8 +218,10 @@ func (s *surface) captureTouches(e *driver.Event) {
 			return 0, 0
 		}
 		var up driver.NodeID
-		if p := viewOf(v.native.Send(selSuperview)); p != nil {
-			up = p.id
+		if v.native != root {
+			if p := viewOf(v.native.Send(selSuperview)); p != nil {
+				up = p.id
+			}
 		}
 		return up, v.events
 	}, func(id driver.NodeID, p driver.Point) (driver.Point, bool) {
@@ -190,20 +229,45 @@ func (s *surface) captureTouches(e *driver.Event) {
 		if v == nil {
 			return driver.Point{}, false
 		}
-		layer, root := v.native.Send(selLayer), s.native.Send(selLayer)
+		layer, rootLayer := v.native.Send(selLayer), root.Send(selLayer)
 		// UIView's conversion reads the model; layer presentations also include a running Core Animation keyframe or layout transition.
-		if a, b := layer.Send(sel("presentationLayer")), root.Send(sel("presentationLayer")); a != 0 && b != 0 {
-			layer, root = a, b
+		if a, b := layer.Send(sel("presentationLayer")), rootLayer.Send(sel("presentationLayer")); a != 0 && b != 0 {
+			layer, rootLayer = a, b
 		}
 		at := objc.Send[apple.CGPoint](layer, sel("convertPoint:fromLayer:"),
-			apple.CGPoint{X: float64(p.X), Y: float64(p.Y)}, root)
+			apple.CGPoint{X: float64(p.X), Y: float64(p.Y)}, rootLayer)
 		bounds := objc.Send[apple.CGRect](layer, selBounds)
 		return driver.Point{X: driver.Points(at.X - bounds.Origin.X), Y: driver.Points(at.Y - bounds.Origin.Y)}, true
 	})
 }
 
-// blockNative disables the pans of the scroll views and ancestor pan
-// recognizers around v, the touch responder, or enables them again with nil.
+// enclosingSheet returns the innermost presented sheet modal containing v.
+func (s *surface) enclosingSheet(v *view) *view {
+	if v == nil {
+		return nil
+	}
+	for n := v.native; n != 0; n = n.Send(selSuperview) {
+		if anc := views[n]; anc != nil && anc.surface == s && anc.sheet != nil && !anc.sheet.gone {
+			return anc
+		}
+	}
+	return nil
+}
+
+// unblockSheet restores the swipe-to-dismiss setting of any sheet whose
+// dismissal was temporarily inhibited by a touch responder.
+func (s *surface) unblockSheet() {
+	f := &s.fingers
+	m := f.blockedSheet
+	f.blockedSheet = nil
+	if m != nil && m.sheet != nil && !m.sheet.gone {
+		m.sheet.controller.Send(sel("setModalInPresentation:"), sheetModalInPresentation(m.modal.NoCloseOnSwipe, false))
+	}
+}
+
+// blockNative disables the pans of the scroll views, ancestor pan recognizers
+// and enclosing sheet swipe dismissal around v, the touch responder, or
+// enables them again with nil.
 func (s *surface) blockNative(v *view) {
 	f := &s.fingers
 	for _, pan := range f.blocked {
@@ -212,18 +276,46 @@ func (s *surface) blockNative(v *view) {
 	}
 	f.blocked = nil
 	f.blockView = v
+	nextSheet := s.enclosingSheet(v)
+	restorePrev, blockNext := sheetSwipeBlock(f.blockedSheet, nextSheet)
+	if restorePrev {
+		s.unblockSheet()
+	}
+	if blockNext {
+		nextSheet.sheet.controller.Send(sel("setModalInPresentation:"), sheetModalInPresentation(nextSheet.modal.NoCloseOnSwipe, true))
+		f.blockedSheet = nextSheet
+	}
 	if v == nil {
 		return
 	}
+	panClass := apple.Class("UIPanGestureRecognizer")
+	disablePan := func(pan objc.ID) {
+		if pan == 0 || !objc.Send[bool](pan, sel("isEnabled")) || slices.Contains(f.blocked, pan) {
+			return
+		}
+		pan.Send(sel("setEnabled:"), false)
+		f.blocked = append(f.blocked, pan.Send(sel("retain")))
+	}
 	for n := v.native.Send(selSuperview); n != 0; n = n.Send(selSuperview) {
 		if objc.Send[bool](n, sel("isKindOfClass:"), apple.Class("UIScrollView")) {
-			pan := n.Send(sel("panGestureRecognizer"))
-			pan.Send(sel("setEnabled:"), false)
-			f.blocked = append(f.blocked, pan.Send(sel("retain")))
+			disablePan(n.Send(sel("panGestureRecognizer")))
 		}
 		if anc := views[n]; anc != nil && anc.pan != 0 {
-			anc.pan.Send(sel("setEnabled:"), false)
-			f.blocked = append(f.blocked, anc.pan.Send(sel("retain")))
+			disablePan(anc.pan)
+		}
+	}
+	if nextSheet != nil {
+		// Disable UIKit's sheet pull-to-dismiss pan recognizers attached to the
+		// presentation container views above the modal view so the sheet neither
+		// rubber-bands nor dismisses when the finger lifts.
+		for n := nextSheet.native.Send(selSuperview); n != 0 && n != s.window; n = n.Send(selSuperview) {
+			if grs := n.Send(sel("gestureRecognizers")); grs != 0 {
+				apple.ForEach(grs, func(g objc.ID) {
+					if objc.Send[bool](g, sel("isKindOfClass:"), panClass) {
+						disablePan(g)
+					}
+				})
+			}
 		}
 	}
 	for r, g := range gates {
@@ -251,12 +343,13 @@ func (s *surface) listensTouches() bool {
 // touchState is UITouch t's device: its type, its force as pressure, and
 // an Apple Pencil's tilt from its altitude and azimuth. Pencils have no
 // eraser end or barrel button UIKit reports as either.
-func (s *surface) touchState(t objc.ID, down bool) driver.PointerState {
+func (s *surface) touchState(t objc.ID, down bool, root objc.ID) driver.PointerState {
+	root = objc.ID(resolveTouchRoot(uintptr(root), uintptr(s.native)))
 	st := driver.PointerState{Pointer: touchPointerKind(objc.Send[int](t, selType))}
 	st.Pressure = touchPressure(objc.Send[float64](t, sel("force")), objc.Send[float64](t, sel("maximumPossibleForce")), down)
 	if st.Pointer == driver.PointerPen {
 		st.TiltX, st.TiltY = driver.TiltFromAngles(objc.Send[float64](t, sel("altitudeAngle")),
-			objc.Send[float64](t, sel("azimuthAngleInView:"), s.native))
+			objc.Send[float64](t, sel("azimuthAngleInView:"), root))
 	}
 	return st
 }
@@ -275,7 +368,8 @@ func touchPressure(force, maxForce float64, down bool) float32 {
 
 // coalescedTouches is what UIKit merged into t's move (the event's
 // coalescedTouchesForTouch:, without the last, which is t).
-func (s *surface) coalescedTouches(event, t objc.ID) []driver.PointerSample {
+func (s *surface) coalescedTouches(event, t, root objc.ID) []driver.PointerSample {
+	root = objc.ID(resolveTouchRoot(uintptr(root), uintptr(s.native)))
 	list := event.Send(sel("coalescedTouchesForTouch:"), t)
 	if list == 0 {
 		return nil
@@ -287,8 +381,8 @@ func (s *surface) coalescedTouches(event, t objc.ID) []driver.PointerSample {
 	out := make([]driver.PointerSample, n)
 	for i := range n {
 		c := list.Send(sel("objectAtIndex:"), i)
-		p := objc.Send[apple.CGPoint](c, selLocationInView, s.native)
-		out[i] = s.touchState(c, true).Sample(driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)},
+		p := objc.Send[apple.CGPoint](c, selLocationInView, root)
+		out[i] = s.touchState(c, true, root).Sample(driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)},
 			time.Duration(objc.Send[float64](c, sel("timestamp"))*float64(time.Second)))
 	}
 	return out

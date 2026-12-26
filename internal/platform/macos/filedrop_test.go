@@ -163,6 +163,7 @@ func TestFileDropFromFinderReachesView(t *testing.T) {
 		lastDrop     []string
 		disableOuter *core.Signal[bool]
 		showModal    *core.Signal[bool]
+		showSheet    *core.Signal[bool]
 		appScope     *core.Scope
 		scopeReady   = make(chan struct{})
 	)
@@ -504,6 +505,25 @@ func TestFileDropFromFinderReachesView(t *testing.T) {
 				return fmt.Errorf("modal drop: %w", err)
 			}
 
+			// 6. A sheet the page opens after the modal is above it and takes drops.
+			clearEvents()
+			appScope.Post(func() { showSheet.Set(true) })
+			for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+				if got, _ := sendDrag(finderPB, dragEvery, 25, 25, "enter"); got == dragCopy {
+					break
+				}
+				if time.Now().After(deadline) {
+					return errors.New("the sheet above the modal refused the drag")
+				}
+			}
+			if _, ok := sendDrag(finderPB, dragEvery, 25, 25, "perform"); !ok {
+				return errors.New("perform over sheetZone returned false")
+			}
+			sendDrag(finderPB, dragEvery, 25, 25, "end")
+			if err := waitEvents([]string{"enter sheetZone", "drop sheetZone " + strings.Join(wantURIs, " "), "leave sheetZone"}); err != nil {
+				return fmt.Errorf("sheet drop: %w", err)
+			}
+
 			return nil
 		}
 		done <- run()
@@ -516,6 +536,7 @@ func TestFileDropFromFinderReachesView(t *testing.T) {
 				desktop.SetTitle(cx, title)
 				disableOuter = core.NewSignal(cx, false)
 				showModal = core.NewSignal(cx, false)
+				showSheet = core.NewSignal(cx, false)
 				appScope = cx
 				close(scopeReady)
 
@@ -564,6 +585,9 @@ func TestFileDropFromFinderReachesView(t *testing.T) {
 								}
 							},
 						},
+						core.Show{When: showSheet.Get, Then: func(*core.Scope) core.Node {
+							return core.Overlay{Children: []core.Node{zone("sheetZone", abs(0, 0, 100, 240, driver.RGB(0xffeedd)), nil)}}
+						}},
 					},
 				}
 			})

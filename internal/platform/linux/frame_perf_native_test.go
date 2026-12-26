@@ -131,7 +131,10 @@ func TestDirectTextNodeMatchesPangoLayoutPixels(t *testing.T) {
 			if !l.runsBuilt {
 				t.Fatalf("placeRuns did not populate shaped runs for %s", tc.name)
 			}
-			direct, ok := l.buildDirectNode(4, 4)
+			// 1. At Pango-unit resolution (scale=pangoScale), direct shaped runs
+			// must match PangoLayout pixel-for-pixel (proving glyph IDs, runs,
+			// reflow, colors, alignment, ellipsis, attachments and decorations).
+			direct, ok := l.buildDirectNode(4, 4, pangoScale)
 			if !ok {
 				t.Fatalf("buildDirectNode fell back for %s", tc.name)
 			}
@@ -166,10 +169,27 @@ func TestDirectTextNodeMatchesPangoLayoutPixels(t *testing.T) {
 			if inked == 0 {
 				t.Fatalf("%s: reference layout drew zero inked pixels", tc.name)
 			}
-			// Allow tiny subpixel hinting differences if fonts differ slightly;
-			// pixel positions and colors should match tightly.
 			if mismatched > max(4, inked/50) {
 				t.Fatalf("%s: %d mismatched pixels out of %d inked pixels", tc.name, mismatched, inked)
+			}
+
+			// 2. At display scale=1, glyphs snap to whole device pixels while
+			// preserving total alpha/color coverage and vertical row alignment.
+			snapped, ok := l.buildDirectNode(4, 4, 1)
+			if !ok {
+				t.Fatalf("snapped buildDirectNode fell back for %s", tc.name)
+			}
+			if snapped != 0 {
+				defer gskRenderNodeUnref(snapped)
+			}
+			gotSnapped, _ := renderNodePixels(t, snapped, wPx, hPx)
+			var wantAlpha, snappedAlpha int64
+			for i := 0; i < len(gotSnapped); i += 4 {
+				wantAlpha += int64(want[i+3])
+				snappedAlpha += int64(gotSnapped[i+3])
+			}
+			if snappedAlpha == 0 || math.Abs(float64(snappedAlpha-wantAlpha))/float64(wantAlpha) > 0.12 {
+				t.Fatalf("%s: snapped alpha mass=%d want=%d", tc.name, snappedAlpha, wantAlpha)
 			}
 		})
 	}
@@ -194,7 +214,7 @@ func TestTextNodeCacheReuseAndInvalidation(t *testing.T) {
 
 	l := layoutText(t, w, &driver.AttributedText{Text: "Cached glyphs", Style: textStyle}, driver.Auto)
 	snap1 := gtkSnapshotNew()
-	l.snapshot(snap1, 2, 3)
+	l.snapshot(snap1, 2, 3, 1)
 	if n := gtkSnapshotFreeToNode(snap1); n != 0 {
 		gskRenderNodeUnref(n)
 	}
@@ -207,7 +227,7 @@ func TestTextNodeCacheReuseAndInvalidation(t *testing.T) {
 	first := l.node
 
 	snap2 := gtkSnapshotNew()
-	l.snapshot(snap2, 2, 3)
+	l.snapshot(snap2, 2, 3, 1)
 	if n := gtkSnapshotFreeToNode(snap2); n != 0 {
 		gskRenderNodeUnref(n)
 	}
@@ -216,12 +236,21 @@ func TestTextNodeCacheReuseAndInvalidation(t *testing.T) {
 	}
 
 	snap3 := gtkSnapshotNew()
-	l.snapshot(snap3, 14, 9)
+	l.snapshot(snap3, 14, 9, 1)
 	if n := gtkSnapshotFreeToNode(snap3); n != 0 {
 		gskRenderNodeUnref(n)
 	}
 	if !l.nodeReady || l.node == 0 || l.nodeX != 14 || l.nodeY != 9 {
 		t.Fatalf("origin change did not update cached node: ready=%v node=%x pos=(%v,%v)", l.nodeReady, l.node, l.nodeX, l.nodeY)
+	}
+
+	snapScale := gtkSnapshotNew()
+	l.snapshot(snapScale, 14, 9, 2)
+	if n := gtkSnapshotFreeToNode(snapScale); n != 0 {
+		gskRenderNodeUnref(n)
+	}
+	if !l.nodeReady || l.node == 0 || l.nodeScale != 2 {
+		t.Fatalf("scale change did not update cached node: ready=%v node=%x scale=%v", l.nodeReady, l.node, l.nodeScale)
 	}
 
 	l.Release()
@@ -236,7 +265,7 @@ func TestTextNodeCacheReuseAndInvalidation(t *testing.T) {
 	}
 	l2 := layoutText(t, w, &driver.AttributedText{Text: "After clear", Style: textStyle}, driver.Auto)
 	defer l2.Release()
-	if node, ok := l2.buildDirectNode(0, 0); !ok || node == 0 {
+	if node, ok := l2.buildDirectNode(0, 0, 1); !ok || node == 0 {
 		t.Fatalf("buildDirectNode after clearMainFonts failed: ok=%v node=%x", ok, node)
 	} else {
 		gskRenderNodeUnref(node)
@@ -607,14 +636,14 @@ func BenchmarkSnapshotTextDirectCached(b *testing.B) {
 	defer l.Release()
 	// Warm the cached node once.
 	warm := gtkSnapshotNew()
-	l.snapshot(warm, 0, 0)
+	l.snapshot(warm, 0, 0, 1)
 	if n := gtkSnapshotFreeToNode(warm); n != 0 {
 		gskRenderNodeUnref(n)
 	}
 	b.ReportAllocs()
 	for b.Loop() {
 		snap := gtkSnapshotNew()
-		l.snapshot(snap, 0, 0)
+		l.snapshot(snap, 0, 0, 1)
 		if n := gtkSnapshotFreeToNode(snap); n != 0 {
 			gskRenderNodeUnref(n)
 		}
@@ -636,7 +665,7 @@ func BenchmarkBuildTextDirectVsLayout(b *testing.B) {
 	b.Run("direct-gsk-text-node", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			node, ok := l.buildDirectNode(0, 0)
+			node, ok := l.buildDirectNode(0, 0, 1)
 			if !ok {
 				b.Fatal("direct build fell back")
 			}

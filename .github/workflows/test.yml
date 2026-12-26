@@ -202,7 +202,7 @@ jobs:
           GSK_RENDERER: cairo
         run: |
           xvfb-run -a bash -euo pipefail <<'SCRIPT'
-          "$NSGO" test -target linux -run '^(TestCanvasBackend|TestCanvasAtlas(MatchesDrawImageFrom|Sampling)|TestCanvasImageTint|TestCanvasGeometricTextMovesSmoothly|TestNativeUnderlineClearsDescenders)$' ./internal/testhost/testdata/capture
+          "$NSGO" test -target linux -run '^(TestCanvasBackend|TestCanvasAtlas(MatchesDrawImageFrom|Sampling)|TestCanvasImageTint|TestCanvasGeometricTextMovesSmoothly|TestNativeUnderlineClearsDescenders|TestStyle.*)$' ./internal/testhost/testdata/capture
           LIBGL_ALWAYS_SOFTWARE=1 "$NSGO" test -target linux ./internal/testhost/testdata/shaderpixels
           "$NSGO" test -target linux -timeout 1m ./internal/testhost/testdata/frameclock
           "$NSGO" test -target linux -timeout 1m ./testdata/devtools-geometry
@@ -395,7 +395,7 @@ jobs:
           "$NSGO" test -target web ./internal/testhost/testdata/press
           "$NSGO" test -target web ./internal/testhost/testdata/keys
           "$NSGO" test -target web -run '^TestRootViewScopeCleanup$' ./internal/testhost/testdata/windowstate
-          "$NSGO" test -target web -run '^(TestCanvasBackend|TestCanvasShadersReportWhetherImagesShade|TestCanvasAtlas(MatchesDrawImageFrom|Sampling)|TestCanvasImageTint|TestCanvasGeometricTextMovesSmoothly)$' ./internal/testhost/testdata/capture
+          "$NSGO" test -target web -run '^(TestCanvasBackend|TestCanvasShadersReportWhetherImagesShade|TestCanvasAtlas(MatchesDrawImageFrom|Sampling)|TestCanvasImageTint|TestCanvasGeometricTextMovesSmoothly|TestStyle.*)$' ./internal/testhost/testdata/capture
           "$NSGO" test -target web ./internal/testhost/testdata/soundlimits
           "$NSGO" test -target web -run '^(TestRadioGroupIsOneStopItsArrowsMoveThrough|TestTabsTakeHomeEndAndSwapLeftAndRightRightToLeft)$' ./base
           "$NSGO" test -target web -timeout 1m ./internal/testhost/testdata/frameclock
@@ -567,6 +567,7 @@ jobs:
             go tool nsgo test -target android -device emulator-5554 -timeout 3m -fps -env NSGO_GALLERY_PERF=1 -env NSGO_GALLERY_PERF_SECONDS=3 -run '^TestPerfCanvas(Sprites|Mesh)' ./examples/gallery -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
             go tool nsgo test -target android -device emulator-5554 -timeout 2m ./internal/testhost/testdata/network -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
             go tool nsgo test -target android -device emulator-5554 -timeout 2m ./internal/testhost/testdata/shaderpixels -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
+            go tool nsgo test -target android -device emulator-5554 -timeout 3m -run '^TestLongPressSelect' ./internal/platform/android -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
   android-emulator-b:
     name: Android emulator (B)
     # The emulator needs KVM or Hypervisor.framework, which GitHub's runners have. It runs once android-runtime built the runtime.
@@ -609,7 +610,8 @@ jobs:
             go tool nsgo test -target android -device emulator-5554 -timeout 2m ./testdata/devtools-geometry -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
             go tool nsgo test -target android -device emulator-5554 -timeout 2m -run '^TestGreets$' ./examples/hello -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
             go tool nsgo test -target android -device emulator-5554 -timeout 2m ./internal/testhost/testdata/press -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
-            go tool nsgo test -target android -device emulator-5554 -timeout 3m -run '^Test(Mobile|Android)HardwareKey|^(TestPressedPositionsReachTheApp|TestInputCommitComposition)$' ./internal/testhost/testdata/keys -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
+            go tool nsgo test -target android -device emulator-5554 -timeout 5m -run '^TestTouchRouting' ./internal/platform/android -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
+            go tool nsgo test -target android -device emulator-5554 -timeout 3m -run '^Test(Mobile|Android)HardwareKey|^(TestPressedPositionsReachTheApp|TestInputCommitComposition|TestEscapeInAFieldGoesBack|TestNoKeyStaysHeldIntoTheNextTest)$' ./internal/testhost/testdata/keys -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
             go tool nsgo test -target android -device emulator-5554 -timeout 1m ./internal/testhost/testdata/richeditor || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
             go tool nsgo test -target android -device emulator-5554 -timeout 2m ./internal/testhost/testdata/webhistory -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
   android-emulator-c:
@@ -942,14 +944,14 @@ jobs:
           # Booting a simulator on a hosted runner takes from about three to ten minutes, and the three cases run in one package, so go test's default ten-minute limit can end the last case before it starts.
           go tool nsgo test -run '^(TestSimulatorProcessResults|TestIOSSimulatorDevEndToEnd)$' ./cmd/nsgo -- -timeout=25m
           go tool nsgo test -run '^TestIOSDocumentTypesEndToEnd$' ./cmd/nsgo -- -timeout=15m
-          go tool nsgo test -target ios_simulator -timeout 2m -run '^(TestFoldGeometry|TestSceneReconnectKeepsTheEngine|TestIOSVideoSeekWithSeparateAudio|TestTabBarRetitlesUIKitItemsInPlace|TestTabBarSizeFollowsAttachmentAndPlacement|TestTabBarNativeInsetsFollowPlacement|TestTabBarBadgesNative|TestTabBarIconColorUpdatesInPlace|TestTabBarIconColorNative|TestTabBarKeepsTitlesThroughEmptyBounds|TestTabBarShowsUnselectedTitlesNative|TestRichEditorNativeTouchEditMenu|TestRotationPublishesSizeAndSafeAreaTogether|TestImmersiveIOSSystemBars|TestOpenedDocumentIsAnIndependentCoordinatedCopy|TestOpenedDocumentsRefuseDirectoriesAndMissingFiles|TestSceneOpenedDocumentsStaySeparateFromLinks|TestSceneConnectionDocumentsWaitForTheFirstHandler|TestDirectionMirrorsUIKitControls|TestSingleLineInputKeepsOneLine|TestSingleLineInputKeepsToItsContentBox|TestPinnedAwakeOutlastsTheLastDisplayHold|TestScrolledOutCanvasReleasesItsContentsAndDrawsAgain|TestHiddenScreenReleasesItsContentsAndDrawsAgain|TestZoomableScrollKeepsOffscreenCanvasBackingStore|TestLargeTextAt3xClipsBackingStoreAndFollowsScroll|TestAdaptiveCanvasDrawsAsynchronously|TestStackKeepsItsNavigationBarInPlace|TestStackAsksTheCoreToPop|TestStackFollowsChangesDuringATransition|TestStackHidesTheBarWithItsScreen|TestStackShowsScreensWithoutSliding|TestEmptyHeaderViewsTakeNoBarItem|TestHeaderSearchAndLargeTitleFollowScrolling)$' ./internal/platform/ios
+          go tool nsgo test -target ios_simulator -timeout 2m -run '^(TestFoldGeometry|TestSceneReconnectKeepsTheEngine|TestIOSVideoSeekWithSeparateAudio|TestTabBarRetitlesUIKitItemsInPlace|TestTabBarSizeFollowsAttachmentAndPlacement|TestTabBarNativeInsetsFollowPlacement|TestTabBarBadgesNative|TestTabBarIconColorUpdatesInPlace|TestTabBarIconColorNative|TestTabBarKeepsTitlesThroughEmptyBounds|TestTabBarShowsUnselectedTitlesNative|TestRichEditorNativeTouchEditMenu|TestVoiceOverReachesAPageSheetOverADialog|TestRotationPublishesSizeAndSafeAreaTogether|TestImmersiveIOSSystemBars|TestOpenedDocumentIsAnIndependentCoordinatedCopy|TestOpenedDocumentsRefuseDirectoriesAndMissingFiles|TestSceneOpenedDocumentsStaySeparateFromLinks|TestSceneConnectionDocumentsWaitForTheFirstHandler|TestDirectionMirrorsUIKitControls|TestSingleLineInputKeepsOneLine|TestSingleLineInputKeepsToItsContentBox|TestPinnedAwakeOutlastsTheLastDisplayHold|TestScrolledOutCanvasReleasesItsContentsAndDrawsAgain|TestHiddenScreenReleasesItsContentsAndDrawsAgain|TestZoomableScrollKeepsOffscreenCanvasBackingStore|TestLargeTextAt3xClipsBackingStoreAndFollowsScroll|TestAdaptiveCanvasDrawsAsynchronously|TestStackKeepsItsNavigationBarInPlace|TestStackAsksTheCoreToPop|TestStackFollowsChangesDuringATransition|TestStackHidesTheBarWithItsScreen|TestStackShowsScreensWithoutSliding|TestEmptyHeaderViewsTakeNoBarItem|TestHeaderSearchAndLargeTitleFollowScrolling)$' ./internal/platform/ios
           go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/websource
           go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/webhistory
           go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/deviceidentity
           go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/gpupixels
           go tool nsgo test -target ios_simulator -timeout 1m -run '^(TestKeyCodesFollowPositionsOnIOS|TestInputCommitComposition)$' ./internal/testhost/testdata/keys
           go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/richeditor
-          go tool nsgo test -target ios_simulator -timeout 3m -run '^Test(CanvasBackend|IOSCaptureIsSRGB|Apple(Content|Native|Image|Scroll)ClipKeepsOuterDecoration|CanvasAtlas(MatchesDrawImageFrom|Sampling)|CanvasImageTint|CanvasGeometricTextMovesSmoothly|NativeUnderlineClearsDescenders)$' ./internal/testhost/testdata/capture
+          go tool nsgo test -target ios_simulator -timeout 3m -run '^Test(CanvasBackend|IOSCaptureIsSRGB|Apple(Content|Native|Image|Scroll)ClipKeepsOuterDecoration|CanvasAtlas(MatchesDrawImageFrom|Sampling)|CanvasImageTint|CanvasGeometricTextMovesSmoothly|NativeUnderlineClearsDescenders|Style.*)$' ./internal/testhost/testdata/capture
           go tool nsgo test -target ios_simulator -timeout 1m -run '^Test((Scroll|List)PastItsEndComesBackToIt|NestedScrollDragOwnership)$' ./nsgotest
           go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/frameclock
           go tool nsgo test -target ios_simulator -timeout 2m -run '^(TestPressAtFindsZoomedScrollContent|TestPanEndsAtTheLastOffset|TestPinchReportsScaleAndPhase|TestPressesCountConsecutiveClicks|TestPressReachesTheScreenHeader)$' ./internal/testhost/testdata/press
@@ -1105,7 +1107,7 @@ jobs:
       - name: Test native Windows rendering, discovery, DevTools and window state
         shell: bash
         run: |
-          "$NSGO" test -target windows -run '^(TestCanvasBackend|TestNativeUnderlineClearsDescenders|TestImageSampling|TestCanvasAtlasSampling|TestCanvasGeometricText(MovesSmoothly|KeepsPaints))$' ./internal/testhost/testdata/capture
+          "$NSGO" test -target windows -run '^(TestCanvasBackend|TestNativeUnderlineClearsDescenders|TestImageSampling|TestCanvasAtlasSampling|TestCanvasGeometricText(MovesSmoothly|KeepsPaints)|TestStyle.*)$' ./internal/testhost/testdata/capture
           "$NSGO" test -target windows -timeout 1m ./internal/testhost/testdata/discovery
           "$NSGO" test -target windows -timeout 1m ./testdata/devtools-geometry
           "$NSGO" test -target windows -run '^(TestWindowStateReadsNativeVisibility|TestWindowOpensMaximized|TestWindowOpensWithHiddenTitleBar|TestAppScopeCleanup(MainWindow|PanelOnly))$' ./internal/testhost/testdata/windowstate
@@ -1133,6 +1135,7 @@ jobs:
           "$NSGO" test -run '^TestVideoControlsReportAndHoldPlayback$' ./internal/platform/windows
           "$NSGO" test -run '^(TestRefFocusUsesNativeKeyboardStops|TestNativeLabeledByProvider)$' ./internal/platform/windows
           "$NSGO" test -run '^TestRichEditResumesTypingAfterReadonly$' ./internal/platform/windows
+          "$NSGO" test -run '^(TestFirstClickInAFieldKeepsItsScroll|TestClickInASelectionReportsTheCaret|TestPageKeysMoveThroughAMultilineField|TestFocusingAnInputClearsTheTextSelection|TestWheelReachesTheLastEmptyLine|TestClipboardLinesAreWindowsLines|TestInputMenuKeyOpensInTheField|TestInputTextFollowsTheWindowsScale)$' ./internal/platform/windows
           "$NSGO" test -run '^(TestNativeClipboardItems|TestNativeClipboardFiles)$' ./internal/platform/windows
           "$NSGO" test -run '^TestOwnedWindowsFollowVisibility$' ./internal/platform/windows -- -count=1
           "$NSGO" test -run '^TestWindowsPublishesAndClearsNowPlaying$' ./internal/platform/windows

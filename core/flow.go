@@ -269,6 +269,7 @@ func (r *eachRow[T, K]) materializeRow(t *Tree) {
 	var zero T
 	r.pending = zero
 	st.pending--
+	t.cull.reflow = true
 	st.e.buildRow(t, r)
 	t.replaceChild(st.region, old, r.node)
 	t.discard(old)
@@ -475,6 +476,7 @@ func (t *Tree) setPlaceholderHeight(n *node, h Points) {
 	}
 	s := *n.base
 	s.Height = Pt(h)
+	t.cull.reflow = true
 	n.setBase(t, &s)
 	t.restyle(n)
 	t.markLayout(n)

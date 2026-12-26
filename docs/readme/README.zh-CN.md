@@ -96,7 +96,7 @@ func TestClick(t *testing.T) {
 
 ## 状态
 
-NSGo 处于早期阶段，API 尚未稳定。每个版本的变更见 [Releases](https://github.com/nsgo-dev/nsgo/releases)，仍缺少的部分见[路线图](../../docs/roadmap.md)。
+NSGo 处于早期阶段，API 尚未稳定。每个版本的变更见 [Releases](https://github.com/nsgo-dev/nsgo/releases)，仍缺少的部分见 [issues](https://github.com/nsgo-dev/nsgo/issues)。
 
 ## 文档
 
