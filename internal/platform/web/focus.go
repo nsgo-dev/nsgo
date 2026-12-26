@@ -55,6 +55,10 @@ func (s *surface) listenFocus(ls *listeners) {
 		v := s.target(e.Get("target"))
 		if v != nil && v.kind != driver.KindInput && v.pressable() || s.pressedThrough(v) {
 			e.Call("preventDefault")
+			// Canceling the press also keeps the browser from moving keyboard focus into an embedded page, so its keys would keep going to the page around it.
+			if !s.doc.Call("hasFocus").Bool() {
+				js.Global().Call("focus")
+			}
 		}
 	})
 	ls.on(s.host, "keydown", s.tabFocusScope)
