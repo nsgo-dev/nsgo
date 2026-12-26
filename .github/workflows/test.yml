@@ -1140,6 +1140,7 @@ jobs:
           "$NSGO" test -run '^(TestFirstClickInAFieldKeepsItsScroll|TestClickInASelectionReportsTheCaret|TestPageKeysMoveThroughAMultilineField|TestFocusingAnInputClearsTheTextSelection|TestWheelReachesTheLastEmptyLine|TestClipboardLinesAreWindowsLines|TestInputMenuKeyOpensInTheField|TestInputTextFollowsTheWindowsScale)$' ./internal/platform/windows
           "$NSGO" test -run '^(TestNativeClipboardItems|TestNativeClipboardFiles)$' ./internal/platform/windows
           "$NSGO" test -run '^TestOwnedWindowsFollowVisibility$' ./internal/platform/windows -- -count=1
+          "$NSGO" test -run '^(TestMenuAttachesAndFreesHBITMAPs|TestDialogFiltersHandleNUL|TestSelectionAreaSelectsAcrossTexts|TestClosingAWindowReleasesItsViews|TestRichEditScrollToAndScrollbar|TestDrawnFieldEditsSelectsAndIsCovered|TestHoverFollowsThePointerOverDragAreas)$' ./internal/platform/windows -- -count=1
           "$NSGO" test -run '^TestWindowsPublishesAndClearsNowPlaying$' ./internal/platform/windows
           "$NSGO" test -run '^TestConsumedAltChordKeepsMenusClosed$' ./internal/platform/windows
           "$NSGO" test -run '^(TestExplicitFullScreenRestoresWindowFrame|TestMoveReportsTheStateOfItsFrame)$' ./internal/platform/windows
