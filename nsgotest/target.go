@@ -1141,27 +1141,7 @@ func (t *target) takeFrames() {
 		// The app runs on the system's clock.
 		return
 	}
-	// A view mounted in a zero-opacity StartingStyle with a style Transition
-	// (such as base.Toast or a popup) enters on the next display frame, which
-	// is suppressed under the manual clock until stepped. Step one pending
-	// frame so the view leaves Opacity <= 0 and accepts pointer input on real
-	// targets before the next step.
-	// The clock moves first, as far as the app's preferred frame rate asks: a
-	// frame at the time of the last one is not due, so the view would stay as
-	// it is.
-	if !t.a.manualFrames && t.a.hasEnteringTransition() {
-		frame := t.a.frameInterval()
-		if rate := t.preferredFrameRate().Preferred; rate > 0 {
-			frame = max(frame, time.Duration(float64(time.Second)/float64(rate)))
-		}
-		t.a.Clock.Advance(frame)
-		if t.stepFrame() {
-			t.syncSurface()
-			t.drain()
-			t.a.stepAllLayoutMotions()
-			t.settle()
-		}
-	}
+	t.enter()
 	t.mu.Lock()
 	ending := t.transitionsEnding
 	t.mu.Unlock()
@@ -1180,6 +1160,30 @@ func (t *target) takeFrames() {
 			break
 		}
 	}
+	t.settle()
+}
+
+// enter is App.enter on a target, where display frames wait for the test under its manual clock.
+func (t *target) enter() {
+	if t.owner != nil {
+		t.owner.enter()
+		return
+	}
+	if t.a.measure || t.a.manualFrames || !t.a.hasEnteringTransition() {
+		return
+	}
+	// The clock moves first, as far as the app's preferred frame rate asks: a frame at the time of the last one is not due, so the view would stay as it is.
+	frame := t.a.frameInterval()
+	if rate := t.preferredFrameRate().Preferred; rate > 0 {
+		frame = max(frame, time.Duration(float64(time.Second)/float64(rate)))
+	}
+	t.a.Clock.Advance(frame)
+	if !t.stepFrame() {
+		return
+	}
+	t.syncSurface()
+	t.drain()
+	t.a.stepAllLayoutMotions()
 	t.settle()
 }
 

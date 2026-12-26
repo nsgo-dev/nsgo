@@ -1389,8 +1389,7 @@ const settleLimit = 2 * time.Second
 // without moving the app's clock or depending on how long a commit takes.
 const settlePassLimit = int((settleLimit + driver.FrameInterval - 1) / driver.FrameInterval)
 
-// step starts the step name: the alerts the last one left unanswered get
-// their default answer.
+// step starts the step name: the alerts the last one left unanswered get their default answer, and views that wait for a frame to enter do.
 func (a *App) step(format string, args ...any) {
 	a.t.Helper()
 	a.stepName = fmt.Sprintf(format, args...)
@@ -1407,6 +1406,12 @@ func (a *App) step(format string, args ...any) {
 			a.t.Fatalf("nsgotest: %v", err)
 		}
 		a.answerAt(0, index)
+	}
+	// What App.Post showed has had no step to take its frame.
+	if a.target != nil {
+		a.target.enter()
+	} else {
+		a.enter()
 	}
 }
 
@@ -1433,20 +1438,23 @@ func (a *App) done() {
 // alertAnswers is how many alerts OnAlert answers in one step before the step fails: an answer that brings its alert back each time would never end the step.
 const alertAnswers = 100
 
+// enter takes one display frame when a view waits for it to leave the zero opacity of its StartingStyle, as base.Toast or a popup does, unless ManualFrames was set: a transparent view takes no pointer input.
+func (a *App) enter() {
+	a.t.Helper()
+	if a.manualFrames || !a.wantsFrame() || !a.hasEnteringTransition() {
+		return
+	}
+	a.Clock.Advance(a.frameInterval())
+	a.runFrame()
+	a.Settle()
+}
+
 // takeFrames settles, then takes display frames while an animation that ends runs, a style transition waits for its OnTransitionEnd or lists bind the rows they pace, for at most settleLimit of the clock's time.
 func (a *App) takeFrames() {
 	a.t.Helper()
 	a.Settle()
 	frame := a.frameInterval()
-	// A view mounted in a zero-opacity StartingStyle with a style Transition
-	// (such as base.Toast or a popup) waits for its first display frame to
-	// enter. Step one pending frame when present so following steps see the
-	// entered view rather than a frozen opacity-0 frame-0 state.
-	if !a.manualFrames && a.wantsFrame() && a.hasEnteringTransition() {
-		a.Clock.Advance(frame)
-		a.runFrame()
-		a.Settle()
-	}
+	a.enter()
 	limit := a.Clock.Now().Add(settleLimit)
 	for !a.manualFrames && a.surfaceWork() && a.Clock.Now().Before(limit) {
 		if !a.wantsFrame() && !a.hasPendingPosts() && !a.surfaceHasTreeWork() {

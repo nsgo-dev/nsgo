@@ -1391,6 +1391,14 @@ func TestTargetTakeFramesStepsZeroOpacityStartingTransition(t *testing.T) {
 	if steps != 1 {
 		t.Fatalf("stepFrames calls after entered = %d, want 1", steps)
 	}
+
+	// A view shown between two steps enters as the next one starts, for there was no step to take its frame.
+	tg.observe(0, &driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: entering}}})
+	tg.settle()
+	app.step("press(%s)", "id:toast")
+	if got := app.views[2].Style.Opacity; steps != 2 || got != 1 {
+		t.Fatalf("as a step starts: %d frames and opacity %v, want 2 and 1", steps, got)
+	}
 }
 
 func TestTargetDispatchSkipNamesCurrentStep(t *testing.T) {

@@ -35,3 +35,24 @@ func TestPressInADialogThatHasJustOpened(t *testing.T) {
 		app.WaitForGone("id:yes", 5*time.Second)
 	}
 }
+
+// What App.Post shows has had no step to take its first frame: the next step takes it, before it presses.
+func TestPressInADialogThatAPostOpened(t *testing.T) {
+	var open *core.Signal[bool]
+	pressed := 0
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		open = core.NewSignal(cx, false)
+		return ui.AlertDialog{Open: open.Get, TestID: "confirm", Title: "Remove?", Actions: []ui.AlertAction{
+			{Text: "Remove", TestID: "yes", OnPress: func() { pressed++; open.Set(false) }},
+		}}
+	}, nsgotest.Size(400, 300))
+	for want := 1; want <= 2; want++ {
+		app.Post(func() { open.Set(true) })
+		app.WaitFor("id:yes", 5*time.Second)
+		app.Press("id:yes")
+		if pressed != want {
+			t.Fatalf("the dialog's button took %d presses, want %d", pressed, want)
+		}
+		app.WaitForGone("id:yes", 5*time.Second)
+	}
+}

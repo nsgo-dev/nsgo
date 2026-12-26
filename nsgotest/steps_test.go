@@ -2401,6 +2401,48 @@ func TestTakeFramesStepsZeroOpacityStartingTransition(t *testing.T) {
 	}
 }
 
+// TestStepLetsAPostedViewEnter presses a button that App.Post showed: no step had taken the frame it enters in.
+func TestStepLetsAPostedViewEnter(t *testing.T) {
+	for _, manual := range []bool{false, true} {
+		var shown *core.Signal[bool]
+		presses := 0
+		opts := []Option{Size(200, 100)}
+		if manual {
+			opts = append(opts, ManualFrames())
+		}
+		app := Start(t, func(cx *core.Scope) core.Node {
+			shown = core.NewSignal(cx, false)
+			return core.Show{When: shown.Get, Then: func(cx *core.Scope) core.Node {
+				entered := core.NewSignal(cx, false)
+				cx.RequestAnimationFrame(func(time.Time) { entered.Set(true) })
+				return core.View{TestID: "action", OnPress: func(core.PressEvent) { presses++ }, StyleFunc: func() core.Style {
+					s := core.Style{Width: core.Pt(60), Height: core.Pt(30), Transition: core.Transition{Duration: 200 * time.Millisecond}}
+					if !entered.Get() {
+						s.Opacity = core.Alpha(0)
+					}
+					return s
+				}}
+			}}
+		}, opts...)
+		app.Post(func() { shown.Set(true) })
+		app.WaitFor("id:action", time.Second)
+		if got := app.Find("id:action").Style.Opacity; got != 0 {
+			t.Fatalf("waiting took the frame: opacity %v", got)
+		}
+		if manual {
+			app.Hover("id:action")
+			if got := app.Find("id:action").Style.Opacity; got != 0 {
+				t.Fatalf("with ManualFrames a step took the frame: opacity %v", got)
+			}
+			continue
+		}
+		app.PressAt("id:action", core.Point{X: 30, Y: 15})
+		if presses != 1 {
+			t.Fatalf("the button took %d presses, want 1", presses)
+		}
+	}
+}
+
 func TestResponderBlockNativeSuppressesEnclosingPan(t *testing.T) {
 	t.Run("blocking TouchStart responder prevents enclosing OnPan while LetNative allows it", func(t *testing.T) {
 		var panPhases []core.GesturePhase
