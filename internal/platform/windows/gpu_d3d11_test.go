@@ -220,12 +220,21 @@ func TestD3D11InputLayoutSamplerAndPipelineStates(t *testing.T) {
 				{Location: 3, Offset: 0, Format: driver.GPUVertexFloat32x4},
 			},
 		},
+		{
+			Stride:     4,
+			StepMode:   driver.GPUStepInstance,
+			StepRate:   3,
+			Attributes: []driver.GPUVertexAttribute{{Location: 4, Format: driver.GPUVertexFloat32}},
+		},
 	})
-	if len(strides) != 2 || strides[0] != 32 || strides[1] != 16 {
-		t.Fatalf("strides = %v, want [32 16]", strides)
+	if len(strides) != 3 || strides[0] != 32 || strides[1] != 16 || strides[2] != 4 {
+		t.Fatalf("strides = %v, want [32 16 4]", strides)
 	}
-	if len(elems) != 4 {
-		t.Fatalf("elements = %d, want 4", len(elems))
+	if len(elems) != 5 {
+		t.Fatalf("elements = %d, want 5", len(elems))
+	}
+	if elems[4].inputSlotClass != d3d11InputPerInstanceData || elems[4].instanceDataStepRate != 3 {
+		t.Errorf("elem[4] = %+v, want a step rate of 3", elems[4])
 	}
 	if elems[0].semanticName != "TEXCOORD" || elems[0].semanticIndex != 0 || elems[0].format != dxgiFmtR32G32B32Float || elems[0].inputSlotClass != d3d11InputPerVertexData || elems[0].instanceDataStepRate != 0 {
 		t.Errorf("elem[0] = %+v", elems[0])

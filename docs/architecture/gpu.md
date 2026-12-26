@@ -213,7 +213,7 @@ type PipelineDesc struct {
 	Vertex        ShaderStage // Module + EntryPoint (e.g. "vs_main")
 	Fragment      ShaderStage // Module + EntryPoint (e.g. "fs_main")
 	Layouts       []*BindGroupLayout
-	VertexBuffers []VertexBufferLayout // Stride, StepMode (Vertex/Instance), Attributes (Format, Offset, Location)
+	VertexBuffers []VertexBufferLayout // Stride, StepMode (Vertex/Instance), StepRate (above 1 needs Features.InstanceStepRate), Attributes (Format, Offset, Location)
 	Primitive     PrimitiveState       // Topology, FrontFace (CCW/CW), CullMode (None/Front/Back)
 	DepthStencil  *DepthStencilState   // Format, DepthWrite, DepthCompare, Stencil, DepthBias
 	Targets       []ColorTargetState   // Format, Blend (*BlendState), WriteMask

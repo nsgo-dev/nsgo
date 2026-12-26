@@ -361,6 +361,7 @@ func (b *Backend) features() driver.GPUFeatures {
 		Anisotropy:             b.anisoExt.Truthy(),
 		TimestampQueries:       b.hasTimerQueries,
 		Texture3D:              true,
+		InstanceStepRate:       true,
 		TextureCompressionBC:   bcAll,
 		TextureCompressionETC2: b.compETC,
 		TextureCompressionASTC: b.compASTC,
@@ -1893,7 +1894,7 @@ func (b *Backend) bindDrawState(
 		divisor := 0
 		extraOff := int64(0)
 		if vbLayout.StepMode == driver.GPUStepInstance {
-			divisor = 1
+			divisor = int(max(vbLayout.StepRate, 1))
 			extraOff = int64(firstInstance) * int64(vbLayout.Stride)
 		} else if baseVertex != 0 {
 			extraOff = int64(baseVertex) * int64(vbLayout.Stride)

@@ -564,6 +564,7 @@ func (r *gpuRender) readyEvent(width, height int) *driver.GPUEvent {
 		TimestampQueries:       hasTimestamps,
 		Texture3D:              true,
 		ImportIOSurface:        true,
+		InstanceStepRate:       true,
 		TextureCompressionBC:   bc,
 		TextureCompressionETC2: etc2,
 		TextureCompressionASTC: astc,

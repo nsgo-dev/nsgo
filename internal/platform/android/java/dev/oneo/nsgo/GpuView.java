@@ -150,6 +150,8 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     // driver.GPUVertexStepMode
     static final int STEP_VERTEX = 0;
     static final int STEP_INSTANCE = 1;
+    /** Steps by instance with a rate above 1, which follows. */
+    static final int STEP_INSTANCE_RATE = 2;
 
     // driver.GPUIndexFormat
     static final int INDEX_UINT16 = 0;
@@ -531,11 +533,14 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     private static final class VertexBufferLayout {
         final long stride;
         final int stepMode;
+        /** Instances that share one element, or 0 to step by vertex. */
+        final int divisor;
         final VertexAttr[] attrs;
 
-        VertexBufferLayout(long stride, int stepMode, VertexAttr[] attrs) {
+        VertexBufferLayout(long stride, int stepMode, int divisor, VertexAttr[] attrs) {
             this.stride = stride;
             this.stepMode = stepMode;
+            this.divisor = divisor;
             this.attrs = attrs;
         }
     }
@@ -1884,6 +1889,11 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         for (int i = 0; i < vbCount; i++) {
             long stride = in.readLong();
             int stepMode = in.readUnsignedByte();
+            int divisor = stepMode == STEP_INSTANCE ? 1 : 0;
+            if (stepMode == STEP_INSTANCE_RATE) {
+                stepMode = STEP_INSTANCE;
+                divisor = in.readInt();
+            }
             int attrCount = in.readInt();
             VertexAttr[] attrs = new VertexAttr[attrCount];
             for (int j = 0; j < attrCount; j++) {
@@ -1892,7 +1902,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 int location = in.readInt();
                 attrs[j] = new VertexAttr(fmt, offset, location);
             }
-            vbs[i] = new VertexBufferLayout(stride, stepMode, attrs);
+            vbs[i] = new VertexBufferLayout(stride, stepMode, divisor, attrs);
         }
 
         int topology = in.readUnsignedByte();
@@ -2976,7 +2986,6 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             } else {
                 baseOffset += (long) baseVertex * layout.stride;
             }
-            int divisor = layout.stepMode == STEP_INSTANCE ? 1 : 0;
             for (VertexAttr a : layout.attrs) {
                 GLES30.glEnableVertexAttribArray(a.location);
                 int attrOff = (int) (baseOffset + a.offset);
@@ -3024,7 +3033,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                     default:
                         break;
                 }
-                GLES30.glVertexAttribDivisor(a.location, divisor);
+                GLES30.glVertexAttribDivisor(a.location, layout.divisor);
             }
         }
     }
@@ -3178,6 +3187,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             d.writeInt(wgCount);
             d.writeInt(maxColorAttachments);
             d.writeByte(floatCaps);
+            d.writeByte(1); // reads STEP_INSTANCE_RATE
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }

@@ -421,6 +421,7 @@ func d3d11FeaturesForFeatureLevel(featureLevel uint32) driver.GPUFeatures {
 		// ID3D11Device1::OpenSharedResource1, which every Windows 10 device has.
 		ImportD3D11Shared:    true,
 		Texture3D:            true,
+		InstanceStepRate:     true,
 		TextureCompressionBC: true,
 	}
 }
@@ -955,7 +956,7 @@ func d3dBuildInputElements(layouts []driver.GPUVertexBufferLayout) ([]d3dInputEl
 		stepRate := uint32(0)
 		if vb.StepMode == driver.GPUStepInstance {
 			slotClass = d3d11InputPerInstanceData
-			stepRate = 1
+			stepRate = max(vb.StepRate, 1)
 		}
 		for _, attr := range vb.Attributes {
 			elements = append(elements, d3dInputElementSpec{

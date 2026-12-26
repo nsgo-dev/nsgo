@@ -19,6 +19,9 @@ import (
 // maxGPUChunk bounds a single buffer upload op so large static meshes split cleanly into sequential pipe messages under maxMessage (64 MiB).
 const maxGPUChunk = 16 << 20
 
+// gpuStepInstanceRate is the step mode of a vertex buffer whose elements more than one instance shares; how many follows (GpuView.STEP_INSTANCE_RATE). Only a runtime whose ready event says it reads one gets any: gpu.Device refuses such a pipeline without Features.InstanceStepRate.
+const gpuStepInstanceRate byte = 2
+
 // maxGPUFrameBudget bounds the raw payload bytes accumulated in one GPUFrame message before flushing a preceding non-presenting batch.
 const maxGPUFrameBudget = maxMessage / 2
 
@@ -546,7 +549,12 @@ func writeGPUResourceOp(w *writer, op *driver.GPUResourceOp, features uint64) er
 		w.u32(uint32(len(p.VertexBuffers)))
 		for _, vb := range p.VertexBuffers {
 			w.u64(vb.Stride)
-			w.byte(byte(vb.StepMode))
+			if vb.StepRate > 1 {
+				w.byte(gpuStepInstanceRate)
+				w.u32(vb.StepRate)
+			} else {
+				w.byte(byte(vb.StepMode))
+			}
 			w.u32(uint32(len(vb.Attributes)))
 			for _, a := range vb.Attributes {
 				w.byte(byte(a.Format))
@@ -927,6 +935,9 @@ func readGPUEvent(r *reader, features uint64) (uint32, driver.Event) {
 		}
 		if len(r.buf) >= 1 {
 			ge.Features.FormatUsages = glFormatUsages(r.byte())
+		}
+		if len(r.buf) >= 1 {
+			ge.Features.InstanceStepRate = r.byte()&1 != 0
 		}
 	case driver.GPUEventResize:
 		ge.Width = int(r.u32())

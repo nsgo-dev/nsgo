@@ -440,6 +440,23 @@ func TestInstancedDrawing10000Instances(t *testing.T) {
 				t.Errorf("StepRate=2 col %d: got %+v, want %+v", col, got, want)
 			}
 		}
+
+		// A device that cannot share an element between instances refuses the rate, and only that.
+		without := gpu.NewSoftwareRendererWithFeatures(4, 4, gpu.FormatUndefined, gpu.Features{}).Device()
+		for _, rate := range []uint32{0, 1, 2} {
+			_, err := without.CreatePipeline(nil, gpu.PipelineDesc{
+				Vertex:   gpu.ShaderStage{Module: srMod, EntryPoint: "vs_main"},
+				Fragment: gpu.ShaderStage{Module: srMod, EntryPoint: "fs_main"},
+				VertexBuffers: []gpu.VertexBufferLayout{
+					{Stride: 8, StepMode: gpu.VertexStepVertex, Attributes: []gpu.VertexAttribute{{Location: 0, Format: gpu.VertexFloat32x2}}},
+					{Stride: 16, StepMode: gpu.VertexStepInstance, StepRate: rate, Attributes: []gpu.VertexAttribute{{Location: 1, Format: gpu.VertexFloat32x4}}},
+				},
+				Targets: []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm}},
+			})
+			if rate < 2 && err != nil || rate == 2 && !errors.Is(err, gpu.ErrUnsupported) {
+				t.Errorf("CreatePipeline with StepRate %d without InstanceStepRate = %v", rate, err)
+			}
+		}
 	})
 }
 

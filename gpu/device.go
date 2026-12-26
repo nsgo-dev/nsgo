@@ -3553,6 +3553,9 @@ func (d *Device) preparePipelineDesc(desc PipelineDesc) (driver.GPUPipelineDesc,
 		if vb.StepMode == StepVertex && vb.StepRate > 1 {
 			return driver.GPUPipelineDesc{}, "", Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("vertex buffer %d StepRate %d requires StepInstance", i, vb.StepRate)}
 		}
+		if vb.StepRate > 1 && !d.features.InstanceStepRate {
+			return driver.GPUPipelineDesc{}, "", Error{Code: ErrUnsupported, Message: fmt.Sprintf("vertex buffer %d StepRate %d needs Features.InstanceStepRate", i, vb.StepRate)}
+		}
 		stepRate := vb.StepRate
 		if vb.StepMode == StepInstance && stepRate == 0 {
 			stepRate = 1

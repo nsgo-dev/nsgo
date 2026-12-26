@@ -1142,6 +1142,7 @@ func (r *wglRunner) start() error {
 		MSAA4x:                 glgpu.SupportsMSAA4x(api),
 		Depth32Float:           true,
 		Texture3D:              true,
+		InstanceStepRate:       true,
 		TextureCompressionBC:   bc,
 		TextureCompressionETC2: etc2,
 		TextureCompressionASTC: astc,

@@ -1174,6 +1174,7 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 		MSAA4x:                 msaa4x,
 		Depth32Float:           true,
 		Texture3D:              true,
+		InstanceStepRate:       true,
 		TextureCompressionBC:   bc,
 		TextureCompressionETC2: etc2,
 		TextureCompressionASTC: astc,

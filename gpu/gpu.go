@@ -568,7 +568,7 @@ type VertexAttribute struct {
 type VertexBufferLayout struct {
 	Stride     uint64
 	StepMode   VertexStepMode
-	StepRate   uint32 // 0 defaults to 1 when StepMode is StepInstance / VertexStepInstance
+	StepRate   uint32 // instances that share one element; 0 defaults to 1 when StepMode is StepInstance / VertexStepInstance, and more than 1 needs Features.InstanceStepRate
 	Attributes []VertexAttribute
 }
 
@@ -1026,6 +1026,8 @@ type Features struct {
 	StorageSubresources bool
 	// MipmapGeneration reports support for Device.GenerateMipmaps. Where it is false, build the chain on the CPU (GenerateMipChainRGBA) and upload each level with WriteTextureMip.
 	MipmapGeneration bool
+	// InstanceStepRate reports support for a VertexBufferLayout.StepRate above 1. It is false on WebGPU, which has no step rate, and in Android apps whose runtime predates it; CreatePipeline returns ErrUnsupported for such a rate there, so repeat the elements in the buffer instead.
+	InstanceStepRate bool
 	// ImportD3D11Shared, ImportDMABuf, ImportIOSurface and ImportCUDA report support for Device.ImportTexture of ExternalD3D11Shared, ExternalDMABuf, ExternalIOSurface and ExternalCUDA textures (Device.SupportsExternalTexture).
 	ImportD3D11Shared bool
 	ImportDMABuf      bool
@@ -1163,6 +1165,7 @@ func featuresFromDriver(f driver.GPUFeatures) Features {
 		ExtendedFormats:        f.ExtendedFormats,
 		StencilTest:            f.StencilTest,
 		MipmapGeneration:       f.MipmapGeneration,
+		InstanceStepRate:       f.InstanceStepRate,
 		ImportD3D11Shared:      f.ImportD3D11Shared,
 		ImportDMABuf:           f.ImportDMABuf,
 		ImportIOSurface:        f.ImportIOSurface,

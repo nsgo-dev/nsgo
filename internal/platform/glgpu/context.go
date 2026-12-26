@@ -3200,7 +3200,7 @@ func (c *glGPUContext) bindResourcesAndVAO(state *glPassState, baseVertex int32,
 		var extra int64
 		var divisor uint32
 		if vbLayout.StepMode == driver.GPUStepInstance {
-			divisor = 1
+			divisor = max(vbLayout.StepRate, 1)
 			extra = int64(uint64(firstInstance) * vbLayout.Stride)
 		} else if emulateBase {
 			extra = int64(baseVertex) * int64(vbLayout.Stride)
