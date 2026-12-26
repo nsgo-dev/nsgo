@@ -2,6 +2,8 @@ package base
 
 import (
 	"cmp"
+	"math"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -214,41 +216,222 @@ type commandIndex struct {
 
 func newCommandIndex(items []CommandItem) *commandIndex {
 	x := &commandIndex{
-		items:   items,
-		section: make([]int32, len(items)),
-		ids:     make(map[string]int, len(items)),
+		items: items,
 	}
-	groups := make(map[string]int32)
-	for i, item := range items {
-		g, ok := groups[item.Group]
-		if !ok {
+	if len(items) == 0 {
+		return x
+	}
+	x.section = make([]int32, len(items))
+	const linearGroupCap = 8
+	var groups map[string]int32
+	var lastGroup string
+	var lastG int32
+	for i := range items {
+		group := items[i].Group
+		if i > 0 && group == lastGroup {
+			x.section[i] = lastG
+			continue
+		}
+		var g int32
+		found := false
+		if groups != nil {
+			g, found = groups[group]
+		} else {
+			for j, start := range x.groupFirst {
+				if items[start].Group == group {
+					g = int32(j)
+					found = true
+					break
+				}
+			}
+		}
+		if !found {
 			g = int32(len(x.groupFirst))
-			groups[item.Group] = g
 			x.groupFirst = append(x.groupFirst, i)
+			if groups != nil {
+				groups[group] = g
+			} else if len(x.groupFirst) > linearGroupCap {
+				groups = make(map[string]int32, linearGroupCap*2)
+				for j, start := range x.groupFirst {
+					groups[items[start].Group] = int32(j)
+				}
+			}
 		}
+		lastGroup, lastG = group, g
 		x.section[i] = g
-		if _, ok := x.ids[item.ID]; !ok {
-			x.ids[item.ID] = i
-		}
 	}
 	return x
 }
 
-func (x *commandIndex) ensureKeys() {
-	if x.idKeys != nil {
-		return
-	}
-	x.idKeys = make([]any, len(x.items))
-	for i := range x.items {
-		x.idKeys[i] = x.items[i].ID
-	}
-	x.headerKeys = make([]any, len(x.groupFirst))
-	x.sepKeys = make([]any, len(x.groupFirst))
-	for g, start := range x.groupFirst {
-		if group := x.items[start].Group; group != "" {
-			x.headerKeys[g] = listHeaderKey{group, start}
+func (x *commandIndex) lookupID(id string) (int, bool) {
+	if x.ids == nil && len(x.items) > 0 {
+		x.ids = make(map[string]int, len(x.items))
+		for i := range x.items {
+			if _, ok := x.ids[x.items[i].ID]; !ok {
+				x.ids[x.items[i].ID] = i
+			}
 		}
-		x.sepKeys[g] = commandSeparatorKey{start}
+	}
+	i, ok := x.ids[id]
+	return i, ok
+}
+
+const commandIndexCacheSize = 4
+
+// commandIndexCache retains a small MRU set of recent commandIndex instances
+// keyed by immutable snapshots of their items, so alternating between item
+// lists (e.g. empty-query triage vs. full command list) reuses the built
+// index, folded strings, and boxed keys without returning stale entries if
+// the caller mutates a slice in place.
+type commandIndexCache struct {
+	entries [commandIndexCacheSize]*commandIndex
+	n       int
+}
+
+func (c *commandIndexCache) get(items []CommandItem) *commandIndex {
+	for i := range c.n {
+		x := c.entries[i]
+		if sameCommandItems(x.items, items) {
+			if i > 0 {
+				copy(c.entries[1:i+1], c.entries[0:i])
+				c.entries[0] = x
+			}
+			return x
+		}
+	}
+	x := newCommandIndex(cloneCommandItems(items))
+	if c.n < len(c.entries) {
+		copy(c.entries[1:c.n+1], c.entries[0:c.n])
+		c.n++
+	} else {
+		copy(c.entries[1:], c.entries[0:len(c.entries)-1])
+	}
+	c.entries[0] = x
+	return x
+}
+
+func cloneCommandItems(items []CommandItem) []CommandItem {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]CommandItem, len(items))
+	copy(out, items)
+	totalKW := 0
+	for i := range items {
+		totalKW += len(items[i].Keywords)
+	}
+	if totalKW > 0 {
+		kw := make([]string, totalKW)
+		off := 0
+		for i := range out {
+			if n := len(out[i].Keywords); n > 0 {
+				copy(kw[off:off+n], out[i].Keywords)
+				out[i].Keywords = kw[off : off+n : off+n]
+				off += n
+			}
+		}
+	}
+	return out
+}
+
+func sameCommandItems(a, b []CommandItem) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		ai, bi := &a[i], &b[i]
+		if ai.ID != bi.ID ||
+			ai.Label != bi.Label ||
+			ai.Description != bi.Description ||
+			ai.Group != bi.Group ||
+			ai.Shortcut != bi.Shortcut ||
+			ai.Icon != bi.Icon ||
+			ai.Disabled != bi.Disabled ||
+			ai.Checked != bi.Checked ||
+			!slices.Equal(ai.Keywords, bi.Keywords) ||
+			!sameCommandNode(ai.Leading, bi.Leading) ||
+			!sameCommandNode(ai.Trailing, bi.Trailing) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameCommandNode(a, b core.Node) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return sameReflectValue(reflect.ValueOf(a), reflect.ValueOf(b), 0)
+}
+
+func sameReflectValue(a, b reflect.Value, depth int) bool {
+	if depth > 16 {
+		return false
+	}
+	if !a.IsValid() || !b.IsValid() {
+		return a.IsValid() == b.IsValid()
+	}
+	if a.Type() != b.Type() {
+		return false
+	}
+	switch a.Kind() {
+	case reflect.Bool:
+		return a.Bool() == b.Bool()
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return a.Int() == b.Int()
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return a.Uint() == b.Uint()
+	case reflect.Float32, reflect.Float64:
+		return math.Float64bits(a.Float()) == math.Float64bits(b.Float())
+	case reflect.Complex64, reflect.Complex128:
+		ca, cb := a.Complex(), b.Complex()
+		return math.Float64bits(real(ca)) == math.Float64bits(real(cb)) &&
+			math.Float64bits(imag(ca)) == math.Float64bits(imag(cb))
+	case reflect.String:
+		return a.String() == b.String()
+	case reflect.Pointer, reflect.Chan, reflect.Map, reflect.Func, reflect.UnsafePointer:
+		return a.Pointer() == b.Pointer()
+	case reflect.Interface:
+		if a.IsNil() || b.IsNil() {
+			return a.IsNil() == b.IsNil()
+		}
+		return sameReflectValue(a.Elem(), b.Elem(), depth+1)
+	case reflect.Slice:
+		if a.IsNil() != b.IsNil() || a.Len() != b.Len() {
+			return false
+		}
+		for i := range a.Len() {
+			if !sameReflectValue(a.Index(i), b.Index(i), depth+1) {
+				return false
+			}
+		}
+		return true
+	case reflect.Array:
+		for i := range a.Len() {
+			if !sameReflectValue(a.Index(i), b.Index(i), depth+1) {
+				return false
+			}
+		}
+		return true
+	case reflect.Struct:
+		for i := range a.NumField() {
+			if !sameReflectValue(a.Field(i), b.Field(i), depth+1) {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+func (x *commandIndex) ensureKeys(separators bool) {
+	if x.idKeys == nil {
+		x.idKeys = make([]any, len(x.items))
+		x.headerKeys = make([]any, len(x.groupFirst))
+	}
+	if separators && x.sepKeys == nil {
+		x.sepKeys = make([]any, len(x.groupFirst))
 	}
 }
 
@@ -261,7 +444,8 @@ func (x *commandIndex) ensureFolded() {
 	}
 	x.folded = make([]string, len(x.items))
 	x.labels = make([]int, len(x.items))
-	for i, item := range x.items {
+	for i := range x.items {
+		item := &x.items[i]
 		if len(item.Keywords) == 0 {
 			l := strings.ToLower(item.Label)
 			x.folded[i] = l
@@ -332,9 +516,9 @@ func (x *commandIndex) score(i int, terms []string) (int, bool) {
 // picked is the indices of what a Filter gave back, in its order.
 func (x *commandIndex) picked(items []CommandItem) []int {
 	out := make([]int, 0, len(items))
-	for _, item := range items {
-		if i, ok := x.ids[item.ID]; ok {
-			out = append(out, i)
+	for i := range items {
+		if idx, ok := x.lookupID(items[i].ID); ok {
+			out = append(out, idx)
 		}
 	}
 	return out
@@ -371,7 +555,7 @@ func newCommandShown(x *commandIndex, matches []int, separators bool) *commandSh
 	if len(matches) == 0 {
 		return &commandShown{}
 	}
-	x.ensureKeys()
+	x.ensureKeys(separators)
 	numGroups := len(x.groupFirst)
 
 	const stackGroups = 32
@@ -450,12 +634,22 @@ func newCommandShown(x *commandIndex, matches []int, separators bool) *commandSh
 		// A separator only once a section was shown before this one:
 		// never leading, trailing or doubled.
 		if separators && n > 0 {
-			s.keys[rowCursor] = x.sepKeys[g]
+			k := x.sepKeys[g]
+			if k == nil {
+				k = commandSeparatorKey{start}
+				x.sepKeys[g] = k
+			}
+			s.keys[rowCursor] = k
 			s.rows[rowCursor] = commandShownRow{kind: commandSeparatorRow, item: -1}
 			rowCursor++
 		}
 		if group := x.items[start].Group; group != "" {
-			s.keys[rowCursor] = x.headerKeys[g]
+			k := x.headerKeys[g]
+			if k == nil {
+				k = listHeaderKey{group, start}
+				x.headerKeys[g] = k
+			}
+			s.keys[rowCursor] = k
 			s.rows[rowCursor] = commandShownRow{kind: commandHeaderRow, heading: group, first: start, item: -1}
 			rowCursor++
 		}
@@ -475,7 +669,12 @@ func newCommandShown(x *commandIndex, matches []int, separators bool) *commandSh
 		at := rowItem{r, i}
 		s.at[i] = int32(r + 1)
 		s.rows[r] = commandShownRow{item: i}
-		s.keys[r] = x.idKeys[i]
+		k := x.idKeys[i]
+		if k == nil {
+			k = x.items[i].ID
+			x.idKeys[i] = k
+		}
+		s.keys[r] = k
 		ic := itemPos[g]
 		itemPos[g] = ic + 1
 		s.items[ic] = at
@@ -592,7 +791,7 @@ func (p *palette) follow(reset, initial bool) {
 	s, x := p.shown.GetUntracked(), p.index.GetUntracked()
 	next := -1
 	if !reset && p.highlighted != nil {
-		if i, ok := x.ids[*p.highlighted]; ok && s.isEnabled(x, i) {
+		if i, ok := x.lookupID(*p.highlighted); ok && s.isEnabled(x, i) {
 			next = i
 		}
 	}
@@ -714,7 +913,8 @@ func (c Command) Render(cx *core.Scope) core.Node {
 		return ""
 	}
 	pending := func() bool { return c.Pending != nil && is(c.Loading) }
-	p.index = core.NewMemoFunc(cx, func() *commandIndex { return newCommandIndex(c.Items()) }, func(a, b *commandIndex) bool { return a == b })
+	var indexCache commandIndexCache
+	p.index = core.NewMemoFunc(cx, func() *commandIndex { return indexCache.get(c.Items()) }, func(a, b *commandIndex) bool { return a == b })
 	var lastIndex *commandIndex
 	var lastQuery string
 	var lastMatches []int
@@ -811,8 +1011,9 @@ func (c Command) Render(cx *core.Scope) core.Node {
 			}
 		}
 		c.Ref.highlight = func(id string) bool {
-			i, ok := p.index.GetUntracked().ids[id]
-			if !ok || !p.shown.GetUntracked().isEnabled(p.index.GetUntracked(), i) {
+			x := p.index.GetUntracked()
+			i, ok := x.lookupID(id)
+			if !ok || !p.shown.GetUntracked().isEnabled(x, i) {
 				return false
 			}
 			p.setHighlight(i, true)

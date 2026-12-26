@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
 )
 
 func TestFilterCommandsRanks(t *testing.T) {
@@ -158,6 +161,256 @@ func TestCommandIndexLazyFolding(t *testing.T) {
 	}
 }
 
+func TestCommandIndexCacheReusesAlternatingSlices(t *testing.T) {
+	triage := makeBenchCommandItems(20)
+	full := makeBenchCommandItems(1200)
+
+	var cache commandIndexCache
+	xTriage := cache.get(triage)
+	xFull := cache.get(full)
+	if xTriage == xFull {
+		t.Fatal("distinct item lists shared the same commandIndex")
+	}
+	// Populate lazy folded strings and keys on xFull.
+	m := xFull.matching("open", nil)
+	_ = newCommandShown(xFull, m, false)
+	if xFull.folded == nil || xFull.idKeys == nil {
+		t.Fatal("expected folded and idKeys to be populated on xFull")
+	}
+
+	// Alternating back to triage and then full must reuse both cached indices.
+	if got := cache.get(triage); got != xTriage {
+		t.Fatal("cache missed on returning to triage slice")
+	}
+	if got := cache.get(full); got != xFull {
+		t.Fatal("cache missed on returning to full slice")
+	}
+	// A freshly allocated slice with identical items must also reuse xFull.
+	fullCopy := cloneCommandItems(full)
+	if got := cache.get(fullCopy); got != xFull {
+		t.Fatal("cache missed on freshly copied slice with identical items")
+	}
+
+	// Bounded eviction: adding more than commandIndexCacheSize distinct lists
+	// evicts the least recently used entry without panicking.
+	extra := make([]*commandIndex, commandIndexCacheSize+1)
+	for i := range extra {
+		extra[i] = cache.get([]CommandItem{{ID: fmt.Sprintf("extra-%d", i), Label: "Extra"}})
+	}
+	if cache.n != commandIndexCacheSize {
+		t.Fatalf("cache.n = %d, want %d", cache.n, commandIndexCacheSize)
+	}
+	if got := cache.get([]CommandItem{{ID: "extra-0", Label: "Extra"}}); got == extra[0] {
+		t.Fatal("oldest evicted entry was unexpectedly retained")
+	}
+	if got := cache.get([]CommandItem{{ID: fmt.Sprintf("extra-%d", commandIndexCacheSize), Label: "Extra"}}); got != extra[commandIndexCacheSize] {
+		t.Fatal("most recently used entry was not retained")
+	}
+}
+
+func TestCommandIndexCacheDetectsInPlaceMutation(t *testing.T) {
+	svgA, svgB := new(core.SVG), new(core.SVG)
+	makeBase := func() []CommandItem {
+		return []CommandItem{
+			{
+				ID:          "cmd-1",
+				Label:       "Open Document",
+				Description: "Opens a file",
+				Keywords:    []string{"file", "open"},
+				Group:       "File",
+				Shortcut:    "mod+o",
+				Icon:        svgA,
+				Leading:     core.View{Children: []core.Node{core.Text{Content: "L1"}}},
+				Trailing:    core.View{Children: []core.Node{core.Text{Content: "T1"}}},
+				Disabled:    false,
+				Checked:     false,
+			},
+		}
+	}
+
+	cases := []struct {
+		name   string
+		mutate func(items []CommandItem)
+		verify func(t *testing.T, x *commandIndex)
+	}{
+		{
+			name:   "ID",
+			mutate: func(items []CommandItem) { items[0].ID = "cmd-2" },
+			verify: func(t *testing.T, x *commandIndex) {
+				if idx, ok := x.lookupID("cmd-2"); !ok || idx != 0 {
+					t.Fatalf("lookupID(cmd-2) = %d, %v; want 0, true", idx, ok)
+				}
+				if _, ok := x.lookupID("cmd-1"); ok {
+					t.Fatal("stale ID cmd-1 still present")
+				}
+			},
+		},
+		{
+			name:   "Label",
+			mutate: func(items []CommandItem) { items[0].Label = "Close Window" },
+			verify: func(t *testing.T, x *commandIndex) {
+				if got := x.matching("close", nil); !slices.Equal(got, []int{0}) {
+					t.Fatalf("matching(close) = %v, want [0]", got)
+				}
+				if got := x.matching("document", nil); len(got) != 0 {
+					t.Fatalf("stale label still matched: %v", got)
+				}
+			},
+		},
+		{
+			name:   "Description",
+			mutate: func(items []CommandItem) { items[0].Description = "Updated" },
+			verify: func(t *testing.T, x *commandIndex) {
+				if x.items[0].Description != "Updated" {
+					t.Fatalf("Description = %q, want Updated", x.items[0].Description)
+				}
+			},
+		},
+		{
+			name:   "Group",
+			mutate: func(items []CommandItem) { items[0].Group = "Window" },
+			verify: func(t *testing.T, x *commandIndex) {
+				if x.items[x.groupFirst[x.section[0]]].Group != "Window" {
+					t.Fatalf("Group = %q, want Window", x.items[x.groupFirst[x.section[0]]].Group)
+				}
+			},
+		},
+		{
+			name:   "Shortcut",
+			mutate: func(items []CommandItem) { items[0].Shortcut = "mod+w" },
+		},
+		{
+			name:   "Icon",
+			mutate: func(items []CommandItem) { items[0].Icon = svgB },
+		},
+		{
+			name:   "Disabled",
+			mutate: func(items []CommandItem) { items[0].Disabled = true },
+		},
+		{
+			name:   "Checked",
+			mutate: func(items []CommandItem) { items[0].Checked = true },
+		},
+		{
+			name:   "KeywordsInPlace",
+			mutate: func(items []CommandItem) { items[0].Keywords[0] = "workspace" },
+			verify: func(t *testing.T, x *commandIndex) {
+				if got := x.matching("workspace", nil); !slices.Equal(got, []int{0}) {
+					t.Fatalf("matching(workspace) = %v, want [0]", got)
+				}
+			},
+		},
+		{
+			name: "Leading",
+			mutate: func(items []CommandItem) {
+				items[0].Leading = core.View{Children: []core.Node{core.Text{Content: "L2"}}}
+			},
+		},
+		{
+			name:   "Trailing",
+			mutate: func(items []CommandItem) { items[0].Trailing = nil },
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			items := makeBase()
+			var cache commandIndexCache
+			before := cache.get(items)
+			// Prime folded strings and keys before mutating in place.
+			_ = newCommandShown(before, before.matching("open", nil), true)
+			// Calling again with unmodified slice hits the cache.
+			if again := cache.get(items); again != before {
+				t.Fatal("cache missed on unchanged slice with non-nil Leading/Trailing")
+			}
+
+			tc.mutate(items)
+			after := cache.get(items)
+			if after == before {
+				t.Fatalf("cache returned stale commandIndex after in-place %s mutation", tc.name)
+			}
+			if tc.verify != nil {
+				tc.verify(t, after)
+			}
+		})
+	}
+}
+
+func TestCommandLazyKeysOnlyBoxesMatchedItems(t *testing.T) {
+	items := makeBenchCommandItems(200)
+	items[0].ID = "" // empty string ID must still cache as non-nil any("")
+	x := newCommandIndex(items)
+	shown := newCommandShown(x, []int{0, 5, 10}, false)
+	if x.sepKeys != nil {
+		t.Fatal("sepKeys allocated when separators=false")
+	}
+	if shown.keys[shown.rowOf(0)] != "" || shown.keys[shown.rowOf(5)] != items[5].ID || shown.keys[shown.rowOf(10)] != items[10].ID {
+		t.Fatalf("unexpected keys for matched items: %v", shown.keys)
+	}
+	boxed := 0
+	for _, k := range x.idKeys {
+		if k != nil {
+			boxed++
+		}
+	}
+	if boxed != 3 {
+		t.Fatalf("boxed %d idKeys for 3 matches, want 3", boxed)
+	}
+}
+
+func TestCommandPaletteInPlaceMutationUpdatesMatches(t *testing.T) {
+	items := []CommandItem{
+		{ID: "a", Label: "Alpha", Group: "One"},
+		{ID: "b", Label: "Beta", Group: "One"},
+	}
+	root := core.NewRoot(core.RootOptions{
+		Post:         func(func()) {},
+		Clock:        core.NewManualClock(time.Unix(0, 0)),
+		RequestFrame: func() {},
+	})
+	defer root.Dispose()
+
+	rev := core.NewSignal(root, 0)
+	query := core.NewSignal(root, "alpha")
+	var ref CommandRef
+	tree := core.NewTree(root, core.ApproxTextEngine{})
+	tree.SetViewPacing(false)
+	tree.Resize(core.Size{Width: 400, Height: 300}, core.Geometry{})
+	tree.Mount(func(cx *core.Scope) core.Node {
+		return Command{
+			Ref: &ref,
+			Items: func() []CommandItem {
+				_ = rev.Get()
+				return items
+			},
+			Query: func() *string {
+				q := query.Get()
+				return &q
+			},
+			Style: core.Style{Height: core.Pt(300)},
+		}
+	})
+	_ = tree.Commit()
+	if got := ref.MatchedCount(); got != 1 {
+		t.Fatalf("initial matched = %d, want 1", got)
+	}
+
+	// Mutate backing slice in place and bump revision.
+	items[0].Label = "Zeta"
+	items[1].Label = "Alpha Two"
+	rev.Set(1)
+	_ = tree.Commit()
+	if got := ref.MatchedCount(); got != 1 {
+		t.Fatalf("post-mutation matched = %d, want 1", got)
+	}
+	if !ref.Highlight("b") {
+		t.Fatal("expected mutated item b (now Alpha Two) to be highlightable")
+	}
+	if ref.Highlight("a") {
+		t.Fatal("stale item a (now Zeta) should not match query alpha")
+	}
+}
+
 func BenchmarkCommandIndexNoFilter(b *testing.B) {
 	items := make([]CommandItem, 200)
 	for i := range items {
@@ -221,4 +474,50 @@ func BenchmarkCommandNewCommandShown1200(b *testing.B) {
 			}
 		}
 	})
+}
+
+func BenchmarkCommandAlternatingItems1200(b *testing.B) {
+	full := makeBenchCommandItems(1200)
+	triage := makeBenchCommandItems(20)
+	queries := []string{"", "o", "op", "open", "", "f", "fi", "file"}
+
+	root := core.NewRoot(core.RootOptions{
+		Post:         func(func()) {},
+		Clock:        core.NewManualClock(time.Unix(0, 0)),
+		RequestFrame: func() {},
+	})
+	defer root.Dispose()
+
+	query := core.NewSignal(root, "")
+	tree := core.NewTree(root, core.ApproxTextEngine{})
+	tree.SetViewPacing(false)
+	tree.Resize(core.Size{Width: 640, Height: 440}, core.Geometry{})
+	tree.Mount(func(cx *core.Scope) core.Node {
+		return Command{
+			Items: func() []CommandItem {
+				if query.Get() == "" {
+					return triage
+				}
+				return full
+			},
+			Query: func() *string {
+				q := query.Get()
+				return &q
+			},
+			Style: core.Style{Height: core.Pt(440)},
+		}
+	})
+	_ = tree.Commit()
+	// Prime cell pool across the query cycle before timing.
+	for _, q := range queries {
+		query.Set(q)
+		_ = tree.Commit()
+	}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		query.Set(queries[i%len(queries)])
+		_ = tree.Commit()
+	}
 }
