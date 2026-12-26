@@ -3,6 +3,7 @@
 package windows
 
 import (
+	"math"
 	"runtime"
 	"time"
 	"unsafe"
@@ -240,6 +241,11 @@ func blitEmojiTile(p *painter, bmp *comObject, slot emojiAtlasSlot, mLeft, mTop,
 	}
 	dstX := x + mLeft - slot.padLeft
 	dstY := y + mTop - slot.padTop
+	// Its text is baked on whole device pixels, while the text matrix (textLayout.draw) moves the layout by the fraction that puts its baseline on one: draw the tile on whole pixels too, or it blurs.
+	if m := p.m; m.a == 1 && m.d == 1 && m.b == 0 && m.c == 0 {
+		dstX = wholePixel(dstX, m.e, scale)
+		dstY = wholePixel(dstY, m.f, scale)
+	}
 	dst := rectF{
 		left:   dstX,
 		top:    dstY,
@@ -247,6 +253,11 @@ func blitEmojiTile(p *painter, bmp *comObject, slot emojiAtlasSlot, mLeft, mTop,
 		bottom: dstY + float32(slot.h)*inv,
 	}
 	p.dc.callF(rtDrawBitmap, 0b100, bmp.ptr(), uintptr(unsafe.Pointer(&dst)), f32(1), d2dInterpolationLinear, uintptr(unsafe.Pointer(&src)))
+}
+
+// wholePixel returns v moved to put it, translated by offset, on the closest device pixel.
+func wholePixel(v float32, offset float64, scale float32) float32 {
+	return float32(math.Round((float64(v)+offset)*float64(scale))/float64(scale) - offset)
 }
 
 // scrollActive reports whether any scroll view in w is actively moving or
