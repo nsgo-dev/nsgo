@@ -70,8 +70,8 @@ func TestDialogFiltersHandleNUL(t *testing.T) {
 		TypesName: "Docs\x00Hidden",
 		Types:     []string{".txt\x00exe", ".\x00", ".md"},
 	})
-	if name != "Docs" || pattern != "*.txt;*.md" {
-		t.Fatalf("fileFilter = (%q, %q), want (%q, %q)", name, pattern, "Docs", "*.txt;*.md")
+	if name != "Docs" || pattern != "*.md;*.txt" {
+		t.Fatalf("fileFilter = (%q, %q), want (%q, %q)", name, pattern, "Docs", "*.md;*.txt")
 	}
 }
 

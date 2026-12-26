@@ -83,29 +83,37 @@ var keyOfText = [numTexts]string{
 	"reload",
 }
 
-// textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("The app failedBuild failedCopyReload",
-	[]uint16{
-		14, 12, 4, 6,
-	})
+// textsEn are the messages without arguments in en, one a line.
+var textsEn = i18n.NewTextLines(`
+The app failed
+Build failed
+Copy
+Reload
+`)
 
-// textsJa are the messages without arguments in ja.
-var textsJa = i18n.NewTexts("アプリの実行に失敗しましたビルドに失敗しましたコピー再読み込み",
-	[]uint16{
-		39, 30, 9, 15,
-	})
+// textsJa are the messages without arguments in ja, one a line.
+var textsJa = i18n.NewTextLines(`
+アプリの実行に失敗しました
+ビルドに失敗しました
+コピー
+再読み込み
+`)
 
-// textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("应用运行失败构建失败复制重新加载",
-	[]uint16{
-		18, 12, 6, 12,
-	})
+// textsZhHans are the messages without arguments in zh-Hans, one a line.
+var textsZhHans = i18n.NewTextLines(`
+应用运行失败
+构建失败
+复制
+重新加载
+`)
 
-// textsZhHant are the messages without arguments in zh-Hant.
-var textsZhHant = i18n.NewTexts("應用程式執行失敗建置失敗複製重新載入",
-	[]uint16{
-		24, 12, 6, 12,
-	})
+// textsZhHant are the messages without arguments in zh-Hant, one a line.
+var textsZhHant = i18n.NewTextLines(`
+應用程式執行失敗
+建置失敗
+複製
+重新載入
+`)
 
 // texts returns the messages without arguments in lang, nil for a
 // language the catalog lacks.

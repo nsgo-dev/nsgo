@@ -247,9 +247,9 @@ func mountPlatform(p Platform, seq uint64, b *driver.MountBatch) error {
 	return nil
 }
 
-// answerable reports whether a test host may answer an item of kind in the platform's place (Options.Answer): a permission request, a notification to show, or a URL or file to open, reveal or trash.
+// answerable reports whether a test host may answer an item of kind in the platform's place (Options.Answer): a permission request, a notification to show, a URL or file to open, reveal or trash, or the app's start at login.
 func answerable(kind driver.ItemKind) bool {
-	return kind == driver.ItemPermission || kind == driver.ItemNotificationPermission || kind == driver.ItemShowNotification || kind == driver.ItemOpenURL || kind == driver.ItemOpenFile || kind == driver.ItemRevealFile || kind == driver.ItemTrashFile
+	return kind == driver.ItemPermission || kind == driver.ItemNotificationPermission || kind == driver.ItemShowNotification || kind == driver.ItemOpenURL || kind == driver.ItemOpenFile || kind == driver.ItemRevealFile || kind == driver.ItemTrashFile || kind == driver.ItemSetLaunchAtLogin || kind == driver.ItemLaunchAtLogin
 }
 
 // answerScan answers it, a code to scan, from o's scanCode instead of the platform's camera.

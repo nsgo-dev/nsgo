@@ -170,6 +170,9 @@ func (s *surface) touched(root objc.ID, phase driver.GesturePhase, touches, even
 		}
 		if len(f.down) == 0 {
 			f.root = 0
+			if f.blockView != nil || len(f.blocked) > 0 || f.blockedSheet != nil {
+				s.blockNative(nil)
+			}
 		}
 	}
 }

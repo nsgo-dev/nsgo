@@ -4,6 +4,7 @@ package windows
 
 import (
 	"fmt"
+	"image"
 	"math"
 	"strings"
 	"testing"
@@ -123,6 +124,18 @@ func TestRichEditNativeEditingUndoMaskingScrollAndDraw(t *testing.T) {
 			}
 		}
 		return nil
+	}
+
+	// AutoFocus is applied after the window opens; characters posted before it reach no field.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var focused bool
+		onMain(t, hwnd, func(w *window) { focused = w.focusedField() != nil })
+		if focused {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the plain field did not take the focus")
+		}
 	}
 
 	// 1. Plain input: verify ITextServices2 is active, spell checking enabled, editing, selection, and native undo/redo work.
@@ -648,9 +661,19 @@ func TestRichEditFirstLineMatchesTextBaseline(t *testing.T) {
 		w.paint()
 	})
 
-	img, err := captureClient(hwnd)
-	if err != nil {
-		t.Fatalf("captureClient: %v", err)
+	// The capture is black until the system composed the window's first frame.
+	var img *image.RGBA
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var err error
+		if img, err = captureClient(hwnd); err != nil {
+			t.Fatalf("captureClient: %v", err)
+		}
+		if img.RGBAAt(img.Rect.Dx()-2, img.Rect.Dy()-2).R > 250 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the window's first frame was not composed")
+		}
 	}
 	firstInk := func(row int) (top, bottom float64) {
 		top, bottom = -1, -1

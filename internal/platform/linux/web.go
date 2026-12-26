@@ -1747,6 +1747,8 @@ func (w *window) goHistory(v *view, way int) bool {
 		w.webCommand(v, driver.WebGoForward, "", nil)
 	case way < 0:
 		w.back()
+	case way > 0:
+		w.forward()
 	default:
 		return false
 	}

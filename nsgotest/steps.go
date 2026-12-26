@@ -327,14 +327,16 @@ func (a *App) pressOutside(v *View, at driver.Point) {
 }
 
 // touchAt reports finger id (0 without one) at the surface point at, as
-// platforms report it while a view listens to touches; elapsed is the
-// time since it went down.
+// platforms report it while a view listens to touches: the environment's
+// primary pointer, so the mouse on a desktop; elapsed is the time since it
+// went down.
 func (a *App) touchAt(phase driver.GesturePhase, at driver.Point, elapsed time.Duration, id ...int) {
 	if !a.listensToTouches() {
 		return
 	}
 	a.dispatch(driver.Event{Kind: driver.EventTouch, Phase: phase, Time: elapsed,
-		Touches: []driver.Touch{{ID: append(id, 0)[0], PagePosition: at, Changed: true}}})
+		Touches: []driver.Touch{{ID: append(id, 0)[0], PagePosition: at, Changed: true,
+			PointerState: pointerState(a.defaultPanPointer(), phase != driver.GestureEnded && phase != driver.GestureCancelled)}}})
 }
 
 func (a *App) listensToTouches() bool {
@@ -692,11 +694,17 @@ func (a *App) RightClickAt(selector string, at driver.Point) {
 // cannot edit fails the step.
 func (a *App) inputStep(selector, step string) *View {
 	a.t.Helper()
+	return a.fieldStep(selector, step, false)
+}
+
+// fieldStep is inputStep, for a read-only field too when the step is one it takes.
+func (a *App) fieldStep(selector, step string, readonly bool) *View {
+	a.t.Helper()
 	a.step("%s(%s)", step, selector)
 	isInput := func(v *View) bool { return v.Kind == KindInput }
 	v := a.pick(selector, "text field", func(m *View) (*View, bool) {
 		t := m.downTo(isInput)
-		return t, t != nil && !t.disabled(nil) && !t.Input.Readonly
+		return t, t != nil && !t.disabled(nil) && (readonly || !t.Input.Readonly)
 	})
 	if !v.Focused {
 		if a.target != nil {
@@ -858,10 +866,11 @@ func (a *App) Clear(selector string) {
 
 // Submit presses Return in the field selector names, as its
 // SubmitBehavior says: SubmitEditing, after which the focus leaves a
-// single-line field by default, or a line break in a multiline field.
+// single-line field by default, or a line break in a multiline field. A
+// read-only field submits too, and takes no line break.
 func (a *App) Submit(selector string) {
 	a.t.Helper()
-	v := a.inputStep(selector, "submit")
+	v := a.fieldStep(selector, "submit", true)
 	if a.target != nil {
 		a.target.keys(v, "Enter")
 		a.done()
@@ -874,10 +883,10 @@ func (a *App) Submit(selector string) {
 // KeyPress types key in the field selector names, as a key the user
 // presses: its text, "Backspace" or "Enter". It reports the key, then
 // edits the text at the selection as the key would; Enter is the return
-// key.
+// key, as Submit, and the one key a read-only field takes.
 func (a *App) KeyPress(selector, key string) {
 	a.t.Helper()
-	v := a.inputStep(selector, "keyPress")
+	v := a.fieldStep(selector, "keyPress", key == "Enter")
 	if a.target != nil {
 		a.target.keys(v, key)
 		a.done()
@@ -945,19 +954,21 @@ func (a *App) returnKey(v *View) {
 		a.dispatch(driver.Event{Kind: driver.EventScreenSearch, ID: v.searchScreenID, Index: driver.ScreenSearchSubmit, Text: v.Text})
 		return
 	}
-	switch v.Input.Submit() {
-	case driver.SubmitBehaviorNewline:
-		a.key(v, '\n')
-		return
-	case driver.SubmitBehaviorBlurAndSubmit:
-		a.send(v, driver.Event{Kind: driver.EventKeyPress, Text: "Enter"})
-		a.send(v, driver.Event{Kind: driver.EventSubmitEditing, Text: v.Text})
-		a.setFocus(v, false)
-		a.Settle()
+	submit := v.Input.Submit()
+	if submit == driver.SubmitBehaviorNewline {
+		if !v.Input.Readonly {
+			a.key(v, '\n')
+		}
 		return
 	}
-	a.send(v, driver.Event{Kind: driver.EventKeyPress, Text: "Enter"})
+	if !v.Input.Readonly {
+		a.send(v, driver.Event{Kind: driver.EventKeyPress, Text: "Enter"})
+	}
 	a.send(v, driver.Event{Kind: driver.EventSubmitEditing, Text: v.Text})
+	if submit == driver.SubmitBehaviorBlurAndSubmit {
+		a.setFocus(v, false)
+		a.Settle()
+	}
 }
 
 // edit sets field v's text as a user's edit, the caret at its end.
@@ -1450,7 +1461,15 @@ func (a *App) press(key, code string) {
 	// as the US layout shifts it.
 	shift := len(keyMods) == 1 && keyMods[0] == "shift"
 	for _, v := range a.views {
-		if !v.Focused || v.Kind != KindInput || v.Input.Readonly || v.Input.Disabled {
+		if !v.Focused || v.Kind != KindInput || v.Input.Disabled {
+			continue
+		}
+		if v.Input.Readonly {
+			// Return submits a read-only field, which takes no other key.
+			if k == "enter" {
+				a.returnKey(v)
+				return
+			}
 			continue
 		}
 		if k == "escape" && v.Composing != "" {
@@ -1529,7 +1548,7 @@ func (a *App) press(key, code string) {
 		}
 	}
 	if k == "escape" && !repeat { // one press closes one layer
-		a.dispatch(driver.Event{Kind: driver.EventBack, ID: a.rootID})
+		a.dispatch(driver.Event{Kind: driver.EventBack, ID: a.rootID, Text: "escape"})
 	}
 }
 
@@ -2105,6 +2124,15 @@ func (a *App) Back() {
 		return
 	}
 	a.dispatch(driver.Event{Kind: driver.EventBack, ID: a.rootID})
+	a.done()
+}
+
+// Forward triggers forward navigation, running the newest visible
+// Scope.OnForwardPress handler.
+func (a *App) Forward() {
+	a.t.Helper()
+	a.step("forward")
+	a.dispatch(driver.Event{Kind: driver.EventForward, ID: a.rootID})
 	a.done()
 }
 

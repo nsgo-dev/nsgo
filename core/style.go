@@ -1538,7 +1538,8 @@ func (s *Style) viewStyleWithPalette(size Size, color Color, rtl bool, pal drive
 		v.Origin = Point{X: at.X - size.Width/2, Y: at.Y - size.Height/2}
 	}
 	v.OriginZ = s.TransformOriginZ
-	if s.Shadows != nil || s.Gradients != nil || s.BackgroundClip == BackgroundClipText || s.Filters != nil || s.BackdropFilters != nil || s.Mask != nil || s.ClipPath != nil {
+	if len(s.Shadows) != 0 || len(s.Gradients) != 0 || s.BackgroundClip == BackgroundClipText ||
+		len(s.Filters) != 0 || len(s.BackdropFilters) != 0 || s.Mask != nil || s.ClipPath != nil {
 		v.Effects = s.effectsWithPalette(size, color, pal)
 	}
 	return v
@@ -1576,51 +1577,101 @@ func (s *Style) effects(size Size, color Color) *driver.Effects {
 }
 
 func (s *Style) effectsWithPalette(size Size, color Color, pal driver.ColorLookup) *driver.Effects {
-	if s.Shadows == nil && s.Gradients == nil && s.BackgroundClip != BackgroundClipText && s.Filters == nil && s.BackdropFilters == nil && s.Mask == nil && s.ClipPath == nil {
+	clipText := s.BackgroundClip == BackgroundClipText
+	if len(s.Shadows) == 0 && len(s.Gradients) == 0 && !clipText &&
+		len(s.Filters) == 0 && len(s.BackdropFilters) == 0 && s.Mask == nil && s.ClipPath == nil {
 		return nil
 	}
-	e := &driver.Effects{BackgroundClipText: s.BackgroundClip == BackgroundClipText}
-	for _, sh := range s.Shadows {
+	shadows := resolveShadows(s.Shadows, color, pal)
+	var gradients []driver.GradientPaint
+	// An animated background replaces the gradients, as a state's does.
+	if len(s.Gradients) > 0 && (s.Animated == nil || s.Animated.Background == nil) {
+		for i := range s.Gradients {
+			g := currentStops(s.Gradients[i], color, pal)
+			if p, ok := g.Paint(size); ok {
+				if gradients == nil {
+					gradients = make([]driver.GradientPaint, 0, len(s.Gradients)-i)
+				}
+				gradients = append(gradients, p)
+			}
+		}
+	}
+	filters := resolveFilters(s.Filters, color, pal)
+	backdropFilters := resolveFilters(s.BackdropFilters, color, pal)
+	var mask *driver.GradientPaint
+	if s.Mask != nil {
+		g := currentStops(*s.Mask, color, pal)
+		if p, ok := g.Paint(size); ok {
+			mask = &p
+		}
+	}
+	var clipPath *driver.ClipPath
+	if s.ClipPath != nil {
+		clipPath = s.ClipPath.resolve()
+	}
+	if len(shadows) == 0 && len(gradients) == 0 && !clipText &&
+		len(filters) == 0 && len(backdropFilters) == 0 && mask == nil && clipPath == nil {
+		return nil
+	}
+	return &driver.Effects{
+		Shadows:            shadows,
+		Gradients:          gradients,
+		BackgroundClipText: clipText,
+		Filters:            filters,
+		BackdropFilters:    backdropFilters,
+		Mask:               mask,
+		ClipPath:           clipPath,
+	}
+}
+
+func resolveShadows(in []BoxShadow, color Color, pal driver.ColorLookup) []BoxShadow {
+	if len(in) == 0 {
+		return nil
+	}
+	copyNeeded := false
+	for _, sh := range in {
+		if sh.Color.IsDeferred() || sh.Color&0xff == 0 {
+			copyNeeded = true
+			break
+		}
+	}
+	if !copyNeeded {
+		return in
+	}
+	var out []BoxShadow
+	for i, sh := range in {
 		if sh.Color.IsDeferred() {
 			sh.Color = driver.ResolveColor(sh.Color, color, pal)
 		}
 		if sh.Color&0xff != 0 {
-			e.Shadows = append(e.Shadows, sh)
-		}
-	}
-	// An animated background replaces the gradients, as a state's does.
-	if s.Animated == nil || s.Animated.Background == nil {
-		for i := range s.Gradients {
-			g := currentStops(s.Gradients[i], color, pal)
-			if p, ok := g.Paint(size); ok {
-				e.Gradients = append(e.Gradients, p)
+			if out == nil {
+				out = make([]BoxShadow, 0, len(in)-i)
 			}
+			out = append(out, sh)
 		}
 	}
-	for _, list := range [2]struct {
-		in  []Filter
-		out *[]Filter
-	}{{s.Filters, &e.Filters}, {s.BackdropFilters, &e.BackdropFilters}} {
-		for _, f := range list.in {
-			if f.Shadow.Color.IsDeferred() {
-				f.Shadow.Color = driver.ResolveColor(f.Shadow.Color, color, pal)
-			}
-			*list.out = append(*list.out, f)
-		}
-	}
-	if s.Mask != nil {
-		g := currentStops(*s.Mask, color, pal)
-		if p, ok := g.Paint(size); ok {
-			e.Mask = &p
-		}
-	}
-	if s.ClipPath != nil {
-		e.ClipPath = s.ClipPath.resolve()
-	}
-	if e.Empty() {
+	return out
+}
+
+func resolveFilters(in []Filter, color Color, pal driver.ColorLookup) []Filter {
+	if len(in) == 0 {
 		return nil
 	}
-	return e
+	for i := range in {
+		if in[i].Shadow.Color.IsDeferred() {
+			out := make([]Filter, len(in))
+			copy(out, in[:i])
+			for j := i; j < len(in); j++ {
+				f := in[j]
+				if f.Shadow.Color.IsDeferred() {
+					f.Shadow.Color = driver.ResolveColor(f.Shadow.Color, color, pal)
+				}
+				out[j] = f
+			}
+			return out
+		}
+	}
+	return in
 }
 
 // currentStops returns g with any deferred stop colors resolved against

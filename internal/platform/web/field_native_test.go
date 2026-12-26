@@ -195,6 +195,15 @@ func TestFieldReportsKeys(t *testing.T) {
 	}
 }
 
+// Escape goes back, not into the field: OnKeyPress does not hear it.
+func TestFieldEscapeReportsNoKey(t *testing.T) {
+	f := openField(t, func(_ *core.Scope, f *fieldTest, in *core.Input) { hearKeys(f, in) })
+	f.do(map[string]any{"op": "type", "text": "a"})
+	f.want("typing", `key "a"`, `change "a"`)
+	f.do(map[string]any{"op": "key", "key": "escape"})
+	f.want("Escape")
+}
+
 // softKey is the key down Chrome sends on Android before a software keyboard's edit.
 func (f *fieldTest) softKey() {
 	f.el.Call("dispatchEvent", js.Global().Get("KeyboardEvent").New("keydown", map[string]any{"key": "Unidentified", "keyCode": 229, "bubbles": true, "cancelable": true}))

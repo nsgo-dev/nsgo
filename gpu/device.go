@@ -61,6 +61,8 @@ type Device struct {
 	framesInFlight int
 	directMapped   bool
 
+	passSizes passSizes
+
 	frameIndex       uint64
 	inFrame          bool
 	activeFrameIndex uint64
@@ -4783,8 +4785,14 @@ func (e *Encoder) BeginRenderPass(desc RenderPassDesc) *RenderPass {
 	if desc.DepthStencil != nil && desc.DepthStencil.Texture != nil {
 		depth = desc.DepthStencil.Texture.desc.Format
 	}
+	key := passKeyOf(e, cas, ds)
+	var commands []driver.GPUCommand
+	if !invalid && e != nil && e.dev != nil {
+		commands = e.dev.passSizes.commands(key)
+	}
 	return &RenderPass{
 		enc:          e,
+		key:          key,
 		invalid:      invalid,
 		colorFormats: formats,
 		colorSamples: samples,
@@ -4795,6 +4803,7 @@ func (e *Encoder) BeginRenderPass(desc RenderPassDesc) *RenderPass {
 			TimestampQueryID: queryID,
 			ColorAttachments: cas,
 			DepthStencil:     ds,
+			Commands:         commands,
 		},
 	}
 }
@@ -5031,6 +5040,7 @@ func (e *Encoder) Finish() *CommandBuffer {
 // RenderPass records drawing state and draw calls for one render pass.
 type RenderPass struct {
 	enc       *Encoder
+	key       passKey
 	pass      driver.GPUPass
 	ended     bool
 	invalid   bool
@@ -5385,6 +5395,9 @@ func (p *RenderPass) End() {
 	p.ended = true
 	if !p.invalid && p.enc != nil && !p.enc.finished {
 		p.enc.passes = append(p.enc.passes, p.pass)
+		if p.enc.dev != nil {
+			p.enc.dev.passSizes.note(p.key, len(p.pass.Commands))
+		}
 	}
 }
 

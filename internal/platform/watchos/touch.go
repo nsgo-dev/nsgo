@@ -278,7 +278,7 @@ func (s *surface) pressOutside(root *view, at driver.Point) {
 		if n.events.Has(driver.EventPressOutside) {
 			if b, ok := s.surfaceBounds(n); ok && !b.Contains(at) {
 				if v := viewOf(n); v != nil {
-					v.report(driver.Event{Kind: driver.EventPressOutside, Page: at})
+					v.report(driver.Event{Kind: driver.EventPressOutside, Point: at})
 				}
 			}
 		}

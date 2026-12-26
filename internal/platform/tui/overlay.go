@@ -28,6 +28,8 @@ type alert struct {
 	// dismissal is that the one button is the terminal's own, answered
 	// as a dismissal (-1).
 	dismissal bool
+	// streak marks the presses it opened on.
+	streak uint64
 }
 
 func newAlert(cfg driver.AlertConfig, locale string) *alert {
@@ -347,7 +349,7 @@ func (t *tree) alertPress(x, y int, down bool) {
 		a.pressed = at
 		if at >= 0 {
 			a.focus = at
-		} else if !l.box.contains(x, y) && a.cfg.Cancelable {
+		} else if !l.box.contains(x, y) && a.cfg.Cancelable && !t.streak.Carried(a.streak) {
 			if i, ok := a.cancel(); ok {
 				t.answerAlert(i)
 			}

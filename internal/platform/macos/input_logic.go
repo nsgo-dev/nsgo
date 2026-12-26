@@ -30,6 +30,17 @@ func shouldFallbackCaretRect(rectHeight float64, rLoc, rLen, textLen uint, point
 	return true
 }
 
+// placeholderLines is how many lines of a multiline input's placeholder fit in
+// its content box height, each lineHeight tall: at least one, so a box shorter
+// than a line still shows the first, ellipsized.
+func placeholderLines(height, lineHeight float64) int {
+	if lineHeight <= 0 {
+		return 1
+	}
+	// A box sized to whole lines in fractional points still holds them all.
+	return max(1, int((height+0.5)/lineHeight))
+}
+
 // isIdleKeyboardSink reports whether an edited input is a caretless multiline
 // keyboard sink (as used by base/editor, base/richeditor and base/terminal)
 // with no active IME composition. While idle it draws no caret and rides an

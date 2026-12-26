@@ -55,6 +55,12 @@ type Terminal struct {
 	oscBuf        [64]byte
 	mouseTracking bool
 	mouseShape    int
+	// csiParams are the first numbers of a private CSI sequence, csiSixel the Sixel modes among them.
+	csiParams [3]int
+	csiCount  int
+	csiSixel  uint8
+	// pic is the Sixel or iTerm2 picture being collected (see pictures.go).
+	pic picture
 }
 
 // ClipboardRead is a program's request to read the clipboard.
@@ -212,6 +218,7 @@ const (
 	dataCursorY        = 4
 	dataActiveScreen   = 6
 	dataScrollbar      = 9
+	dataCursorStyle    = 10
 	dataMouseTracking  = 11
 	dataTitle          = 12
 	dataPwd            = 13
@@ -412,7 +419,10 @@ type Mode uint16
 
 // Modes.
 const (
+	modeInsert         Mode = 4 | 1<<15
 	ModeCursorKeys     Mode = 1
+	modeOrigin         Mode = 6
+	modeWrap           Mode = 7
 	ModeCursorVisible  Mode = 25
 	ModeKeypad         Mode = 66
 	ModeFocusEvent     Mode = 1004
@@ -746,7 +756,8 @@ func (t *Terminal) SelectAll() (Selection, bool) {
 }
 
 // SelectionText returns the text of the selection, with soft-wrapped lines
-// joined and trailing spaces trimmed, as Ghostty copies it.
+// joined and trailing spaces trimmed, as Ghostty copies it, and without the
+// characters that stand for pictures.
 func (t *Terminal) SelectionText() (string, bool) {
 	var sel Selection
 	if t.get(dataSelection, unsafe.Pointer(&sel)) != nil {
@@ -771,7 +782,7 @@ func (t *Terminal) SelectionText() (string, bool) {
 	if p != 0 {
 		call(fnFree, 0, p, n)
 	}
-	return s, true
+	return withoutPictures(s), true
 }
 
 // Text returns the text of the screen and its scrollback, with
@@ -793,7 +804,7 @@ func (t *Terminal) Text() string {
 	if p != 0 {
 		call(fnFree, 0, p, n)
 	}
-	return s
+	return withoutPictures(s)
 }
 
 // formatVT is GHOSTTY_FORMATTER_FORMAT_VT: text with escape sequences.
@@ -1057,9 +1068,12 @@ func makeCallbacks() {
 	})
 	cbDeviceAttributes = newCallback("iiii", func(_, id, out uintptr) uintptr {
 		// As Ghostty answers: a VT220 with ANSI colors (DA1), of type 1
-		// and version 10 (DA2).
+		// and version 10 (DA2). Sixel comes with images, which it lacks.
 		da := deviceAttributes{conformance: 62, numFeatures: 1, deviceType: 1, firmware: 10}
 		da.features[0] = 22
+		if t := terminalOf(id); t != nil && t.imageLimit > 0 {
+			da.numFeatures, da.features[0], da.features[1] = 2, 4, 22
+		}
 		foreignWrite(out, da)
 		return 1
 	})

@@ -73,7 +73,7 @@ type NumberInput struct {
 	// OnChangeEnd follows the OnChange calls of one change: a step, a
 	// scrub's release, or the field left or submitted after typing.
 	OnChangeEnd func()
-	// OnSubmit receives its value on Return, held to Min and Max.
+	// OnSubmit receives its value on Return, held to Min and Max unless Readonly.
 	OnSubmit func(value *float64)
 	// OnFocus and OnBlur follow the field.
 	OnFocus, OnBlur func()

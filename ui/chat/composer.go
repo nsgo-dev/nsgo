@@ -36,10 +36,10 @@ type Composer struct {
 	RenderToken                       func(cx *core.Scope, token Token, selected bool) core.Node
 	Label                             string
 	Placeholder, SendLabel, StopLabel string
-	// PlaceholderFunc replaces Placeholder and may change.
-	PlaceholderFunc func() string
-	Running         func() bool
-	OnSend, OnStop  func()
+	// LabelFunc, PlaceholderFunc, SendLabelFunc and StopLabelFunc replace the strings they are named after and may change, as with the app's language.
+	LabelFunc, PlaceholderFunc, SendLabelFunc, StopLabelFunc func() string
+	Running                                                  func() bool
+	OnSend, OnStop                                           func()
 	// OnSubmit receives the structured Draft (text runs and inline tokens in
 	// order) when the user sends. In plain Draft mode it receives
 	// DraftText(draft).
@@ -70,6 +70,8 @@ type Composer struct {
 	SubmitBehavior core.SubmitBehavior
 	// SubmitBehaviorFunc replaces SubmitBehavior and may change, as an app's own "Press Return to send" setting does, keeping the draft and the focus.
 	SubmitBehaviorFunc func() core.SubmitBehavior
+	// EditorHeight is the editor's least height and may change, for a composer that opens into a page to write a long message in. The editor is otherwise as tall as its text, up to ten lines, which it still is where the text needs more than EditorHeight.
+	EditorHeight func() core.Points
 	// AutoFocus focuses the editor as the composer mounts, as core.Input's.
 	AutoFocus bool
 	// Ref is the editor's, so Ref.Focus focuses it and core.FocusedRef returns it while it has the focus.
@@ -192,6 +194,13 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 	}
 	focused, dragging := core.NewSignal(cx, false), core.NewSignal(cx, false)
 	height := core.NewSignal(cx, core.Points(chatEditorLine))
+	editorHeight := func() core.Points {
+		least := core.Points(0)
+		if m.EditorHeight != nil {
+			least = m.EditorHeight()
+		}
+		return max(height.Get()+2, least)
+	}
 	// Suggest is the first trigger, "@".
 	var triggers []Trigger
 	if m.Suggest != nil {
@@ -280,6 +289,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 			SubmitBehaviorFunc: submitFunc,
 			RenderToken:        renderToken,
 			Label:              m.Label,
+			LabelFunc:          m.LabelFunc,
 			Placeholder:        m.Placeholder,
 			PlaceholderFunc:    m.PlaceholderFunc,
 			TestID:             editorID,
@@ -308,7 +318,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 			Style: core.Style{Padding: core.Edges{Top: 2, Right: 14, Left: 14}, MinHeight: core.Pt(40), FontSize: 13.5, LineHeight: chatEditorLine,
 				Color: core.ColorText, PlaceholderColor: ui.ColorFaint, SelectionColor: core.ColorSelection, CaretColor: core.ColorAccent},
 			StyleFunc: func() core.Style {
-				return core.Style{Height: core.Pt(height.Get() + 2)}
+				return core.Style{Height: core.Pt(editorHeight())}
 			},
 		}
 		if suggest != nil {
@@ -316,7 +326,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 		}
 		editor = in
 	} else {
-		in := base.Input{Value: draft, OnChange: m.OnDraftChange, Multiline: true, SubmitBehavior: submit, SubmitBehaviorFunc: submitFunc, Label: m.Label, Placeholder: m.Placeholder, PlaceholderFunc: m.PlaceholderFunc, TestID: editorID, Suggest: suggest, AutoFocus: m.AutoFocus, Ref: ref,
+		in := base.Input{Value: draft, OnChange: m.OnDraftChange, Multiline: true, SubmitBehavior: submit, SubmitBehaviorFunc: submitFunc, Label: m.Label, LabelFunc: m.LabelFunc, Placeholder: m.Placeholder, PlaceholderFunc: m.PlaceholderFunc, TestID: editorID, Suggest: suggest, AutoFocus: m.AutoFocus, Ref: ref,
 			OnSubmit:      func(string) { send() },
 			OnPaste:       m.OnPaste,
 			PasteBehavior: m.PasteBehavior,
@@ -339,7 +349,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 			Style: core.Style{Padding: core.Edges{Top: 2, Right: 14, Left: 14}, MinHeight: core.Pt(40), FontSize: 13.5, LineHeight: chatEditorLine, TextAlignVertical: core.TextAlignVerticalTop,
 				Color: core.ColorText, PlaceholderColor: ui.ColorFaint, SelectionColor: core.ColorSelection, CaretColor: core.ColorAccent},
 			StyleFunc: func() core.Style {
-				return core.Style{Height: core.Pt(height.Get() + 2)}
+				return core.Style{Height: core.Pt(editorHeight())}
 			}}
 		if suggest != nil {
 			// A combobox while it suggests, as base.Combobox's field is.
@@ -358,7 +368,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 	}
 	row = append(row, core.Dynamic(func(cx *core.Scope) core.Node {
 		if running() && !hasContent() {
-			return chatPill{Label: m.StopLabel, Disabled: m.StopDisabled, OnPress: m.OnStop, Background: func() core.Color {
+			return chatPill{Label: m.StopLabel, LabelFunc: m.StopLabelFunc, Disabled: m.StopDisabled, OnPress: m.OnStop, Background: func() core.Color {
 				if is(m.StopDisabled) {
 					return chatOverlayStrong
 				}
@@ -370,7 +380,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 				return core.ColorDanger
 			}}
 		}
-		return chatPill{Label: m.SendLabel, Disabled: func() bool { return !canSend() }, OnPress: send, Background: func() core.Color {
+		return chatPill{Label: m.SendLabel, LabelFunc: m.SendLabelFunc, Disabled: func() bool { return !canSend() }, OnPress: send, Background: func() core.Color {
 			if canSend() {
 				return ui.ColorAccentFill
 			}
@@ -546,6 +556,7 @@ func tokenKindIcon(kind string) func() *core.SVG {
 // chatPill is Send or Stop: a capsule of text.
 type chatPill struct {
 	Label                  string
+	LabelFunc              func() string
 	Disabled               func() bool
 	OnPress                func()
 	Background, Foreground func() core.Color
@@ -553,7 +564,7 @@ type chatPill struct {
 
 // Render implements core.Node.
 func (p chatPill) Render(_ *core.Scope) core.Node {
-	return base.Button{Label: p.Label, Disabled: p.Disabled, OnPress: func(core.PressEvent) {
+	return base.Button{Label: p.Label, LabelFunc: p.LabelFunc, Disabled: p.Disabled, OnPress: func(core.PressEvent) {
 		if p.OnPress != nil {
 			p.OnPress()
 		}
@@ -565,9 +576,10 @@ func (p chatPill) Render(_ *core.Scope) core.Node {
 			return core.Style{Background: p.Background()}
 		},
 		Children: []core.Node{core.Text{
-			Content:   p.Label,
-			Style:     core.Style{FontSize: 12.5, FontWeight: ui.Semibold},
-			StyleFunc: func() core.Style { return core.Style{Color: p.Foreground()} },
+			Content:     p.Label,
+			ContentFunc: p.LabelFunc,
+			Style:       core.Style{FontSize: 12.5, FontWeight: ui.Semibold},
+			StyleFunc:   func() core.Style { return core.Style{Color: p.Foreground()} },
 		}}}
 }
 

@@ -40,7 +40,7 @@ func TestPrimaryQuitTearsDownSecondaryWindowsPanelTrayAndMainGfx(t *testing.T) {
 		})
 		cx.OpenPanel(core.PanelOptions{Width: 140, Height: 90, NoActivate: true}, func(*core.Scope) core.Node {
 			return core.View{Style: core.Style{Width: driver.Pt(140), Height: driver.Pt(90), Background: driver.RGB(0x664422)}}
-		})
+		}).Show()
 		cx.NewTray(core.TrayOptions{
 			Icon:    red,
 			Tooltip: "NSGo 3840",
@@ -59,28 +59,24 @@ func TestPrimaryQuitTearsDownSecondaryWindowsPanelTrayAndMainGfx(t *testing.T) {
 	go func() {
 		runtime.LockOSThread()
 		defer close(done)
-		Run(app, Options{Title: title, Width: 220, Height: 140})
+		Run(app, Options{Title: title, Width: 220, Height: 140, PlatformMain: true}) // the root window is the main window, and the app opens others
 	}()
 
-	primaryHWND := waitForWindow(t, title, done)
-	if primaryHWND == 0 {
-		return
-	}
+	primaryHWND := rootWindow(t, waitForWindow(t, title, done))
+	cx := <-scopeCh
 	t.Cleanup(func() {
 		select {
 		case <-done:
 			return
 		default:
 		}
-		postMessageW.Call(primaryHWND, wmClose, 0, 0)
+		cx.Post(cx.Quit) // closing the main window leaves the app running
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
 			t.Error("the app did not exit")
 		}
 	})
-
-	cx := <-scopeCh
 
 	var primary, secondary, panel, traySurf *window
 	var secHWND, panelHWND, trayHWND uintptr

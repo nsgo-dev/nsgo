@@ -357,6 +357,11 @@ func (r *RenderState) CellStyle(x int) Style {
 	if ok(call(fnRowCellsSelect, r.cells, uintptr(x))) {
 		call(fnRowCellsGet, r.cells, cellDataStyle, uintptr(unsafe.Pointer(&s)))
 	}
+	return s.style()
+}
+
+// style converts the library's style.
+func (s style) style() Style {
 	return Style{
 		FG: s.fg.color(), BG: s.bg.color(), UnderlineColor: s.underlineColor.color(),
 		Bold:          s.flags&styleFlagBold != 0,

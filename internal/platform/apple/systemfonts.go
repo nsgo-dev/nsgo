@@ -46,7 +46,7 @@ func SystemFonts() []driver.SystemFontFamily {
 			if name == "" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "@") || strings.ContainsRune(name, ',') {
 				continue
 			}
-			var mono bool
+			var mono, latin bool
 			attrs := dictionary([]uintptr{attrFamilyName}, []uintptr{cfName})
 			if attrs != 0 {
 				desc := ctFontDescriptorCreateWithAttrs(attrs)
@@ -59,6 +59,8 @@ func SystemFonts() []driver.SystemFontFamily {
 						if have != 0 {
 							if strings.TrimSpace(GoString(objc.ID(have))) == name {
 								mono = ctFontGetSymbolicTraits(font)&ctFontMonoSpaceTrait != 0
+								letters, glyphs := [2]uint16{'A', 'a'}, [2]uint16{}
+								latin = ctFontGetGlyphsForCharacters(font, &letters[0], &glyphs[0], len(letters))
 							}
 							Release(have)
 						}
@@ -69,6 +71,7 @@ func SystemFonts() []driver.SystemFontFamily {
 			out = append(out, driver.SystemFontFamily{
 				Name:      name,
 				Monospace: mono,
+				Latin:     latin,
 			})
 		}
 	})

@@ -11,6 +11,8 @@ public class ScrollView extends FrameLayout {
 
     public void fling(int velocityY) {}
 
+    protected void onOverScrolled(int x, int y, boolean clampedX, boolean clampedY) {}
+
     @Override
     public boolean onInterceptTouchEvent(android.view.MotionEvent e) {
         if (disallowOnTouch && getParent() != null) {

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image"
 	"image/draw"
+	"math"
 	"time"
 
 	"golang.org/x/image/webp"
@@ -186,6 +187,44 @@ func ParseWebPFrame(f []byte) (WebPFrame, error) {
 	}, nil
 }
 
+// videoLuma and videoChroma spread the BT.601 video range VP8 stores, 16 to 235 for luma and 16 to 240 for chroma, over the full range JPEG and Go's color.YCbCr use.
+var videoLuma, videoChroma = func() (luma, chroma [256]byte) {
+	spread := func(v, zero, steps, center int) byte {
+		return byte(min(max(math.Round(float64(v-zero)*255/float64(steps))+float64(center), 0), 255))
+	}
+	for v := range 256 {
+		luma[v], chroma[v] = spread(v, 16, 219, 0), spread(v, 128, 224, 128)
+	}
+	return luma, chroma
+}()
+
+// DecodeWebP decodes a still WebP. x/image/webp hands over a lossy picture's planes in the video range as an image.YCbCr, which Go reads as full range, washing its colors out: black as dark gray and white as light gray.
+func DecodeWebP(data []byte) (image.Image, error) {
+	m, err := webp.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	var planes *image.YCbCr
+	switch m := m.(type) {
+	case *image.YCbCr:
+		planes = m
+	case *image.NYCbCrA:
+		planes = &m.YCbCr
+	default:
+		return m, nil
+	}
+	for i, v := range planes.Y {
+		planes.Y[i] = videoLuma[v]
+	}
+	for i, v := range planes.Cb {
+		planes.Cb[i] = videoChroma[v]
+	}
+	for i, v := range planes.Cr {
+		planes.Cr[i] = videoChroma[v]
+	}
+	return m, nil
+}
+
 // decodeWebP decodes a still WebP with x/image/webp, or the frames of an
 // animated one composited on its canvas (or only frame 0 when stillOnly is set).
 // x/image/webp reads still images only, so each frame of an animation becomes
@@ -212,7 +251,7 @@ func decodeWebP(data []byte, straight, stillOnly bool) (*Image, error) {
 		if err := checkBitmap(cfg.Width, cfg.Height); err != nil {
 			return nil, err
 		}
-		m, err := webp.Decode(bytes.NewReader(data))
+		m, err := DecodeWebP(data)
 		if err != nil {
 			return nil, err
 		}
@@ -337,6 +376,6 @@ func webpFrame(f []byte) (m image.Image, x, y int, delay time.Duration, flags by
 	if cfg.Width != w || cfg.Height != h {
 		return nil, 0, 0, 0, 0, fmt.Errorf("%w: a %d×%d frame holds a %d×%d picture", errWebP, w, h, cfg.Width, cfg.Height)
 	}
-	m, err = webp.Decode(bytes.NewReader(file))
+	m, err = DecodeWebP(file)
 	return m, x, y, delay, flags, err
 }

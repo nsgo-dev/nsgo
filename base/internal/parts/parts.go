@@ -48,6 +48,19 @@ var Fill = core.Style{Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0
 // their content otherwise.
 var Cover = core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Width: core.Pct(100), Height: core.Pct(100)}
 
+// Backdrop gives v, a backdrop, press for its presses, except one that goes on the double click its popup opened on.
+func Backdrop(v core.View, press func()) core.View {
+	// Hearing the press go down has the core count it from there, however long it is held.
+	v.OnPressDown = func(core.PressEvent) {}
+	v.OnPress = func(e core.PressEvent) {
+		if !e.Carried {
+			press()
+		}
+	}
+	v.NoFocus = true
+	return v
+}
+
 // Important returns class with every utility Important (opacity-0 is
 // opacity-0!), as NSH's toast root does.
 func Important(class string) string {

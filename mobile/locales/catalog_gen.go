@@ -92,29 +92,41 @@ var keyOfText = [numTexts]string{
 	"shareCancel",
 }
 
-// textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("NewNew itemsThis is too much to share at once. Share fewer or smaller items.DoneCancel",
-	[]uint16{
-		3, 9, 64, 4, 6,
-	})
+// textsEn are the messages without arguments in en, one a line.
+var textsEn = i18n.NewTextLines(`
+New
+New items
+This is too much to share at once. Share fewer or smaller items.
+Done
+Cancel
+`)
 
-// textsJa are the messages without arguments in ja.
-var textsJa = i18n.NewTexts("新着新規項目一度に共有する内容が多すぎます。項目を減らすか、サイズを小さくして共有してください。完了キャンセル",
-	[]uint16{
-		6, 12, 126, 6, 15,
-	})
+// textsJa are the messages without arguments in ja, one a line.
+var textsJa = i18n.NewTextLines(`
+新着
+新規項目
+一度に共有する内容が多すぎます。項目を減らすか、サイズを小さくして共有してください。
+完了
+キャンセル
+`)
 
-// textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("有新内容新项目一次分享的内容太多。请分享更少或更小的项目。完成取消",
-	[]uint16{
-		12, 9, 66, 6, 6,
-	})
+// textsZhHans are the messages without arguments in zh-Hans, one a line.
+var textsZhHans = i18n.NewTextLines(`
+有新内容
+新项目
+一次分享的内容太多。请分享更少或更小的项目。
+完成
+取消
+`)
 
-// textsZhHant are the messages without arguments in zh-Hant.
-var textsZhHant = i18n.NewTexts("有新內容有新項目一次分享的內容過多。請分享較少或較小的項目。完成取消",
-	[]uint16{
-		12, 12, 66, 6, 6,
-	})
+// textsZhHant are the messages without arguments in zh-Hant, one a line.
+var textsZhHant = i18n.NewTextLines(`
+有新內容
+有新項目
+一次分享的內容過多。請分享較少或較小的項目。
+完成
+取消
+`)
 
 // texts returns the messages without arguments in lang, nil for a
 // language the catalog lacks.

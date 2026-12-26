@@ -156,41 +156,17 @@ func (c *catalog) generate() ([]byte, error) {
 		g.p("}")
 		g.p("")
 		for _, lang := range langs {
-			var texts []string
+			var lines strings.Builder
 			for _, key := range c.keys {
 				if _, ok := index[key]; ok {
-					text := ""
 					if m := c.files[lang].msgs[key]; m != nil {
-						text = constantText(m.parts)
+						lines.WriteString(textLine(constantText(m.parts)))
 					}
-					if len(text) > math.MaxUint16 {
-						return nil, fmt.Errorf("%s: %s in %s is longer than %d bytes", c.dir, key, lang, math.MaxUint16)
-					}
-					texts = append(texts, text)
+					lines.WriteByte('\n')
 				}
 			}
-			g.p("// %s are the messages without arguments in %s.", textsName(lang), lang)
-			var joined strings.Builder
-			for _, text := range texts {
-				joined.WriteString(text)
-			}
-			g.p("var %s = i18n.NewTexts(%s,", textsName(lang), strconv.Quote(joined.String()))
-			g.p("\t[]uint16{")
-			const perLine = 16
-			for i := 0; i < len(texts); i += perLine {
-				end := min(i+perLine, len(texts))
-				var line strings.Builder
-				line.WriteString("\t\t")
-				for j := i; j < end; j++ {
-					if j > i {
-						line.WriteByte(' ')
-					}
-					line.WriteString(strconv.Itoa(len(texts[j])))
-					line.WriteByte(',')
-				}
-				g.p("%s", line.String())
-			}
-			g.p("\t})")
+			g.p("// %s are the messages without arguments in %s, one a line.", textsName(lang), lang)
+			g.p("var %s = i18n.NewTextLines(`\n%s`)", textsName(lang), lines.String())
 			g.p("")
 		}
 		g.p("// texts returns the messages without arguments in lang, nil for a")
@@ -730,6 +706,15 @@ func dateOptions(a icumsg.Arg) string {
 		return "i18n.DateOptions{Time: " + style + "}"
 	}
 	return "i18n.DateOptions{Date: i18n.ShortStyle, Time: i18n.ShortStyle}"
+}
+
+// textLine is text as a line of i18n.NewTextLines in a raw string literal: as
+// it is, or quoted when it would not stay what it is there.
+func textLine(text string) string {
+	if strconv.CanBackquote(text) && !strings.HasPrefix(text, `"`) && strings.TrimRight(text, " \t") == text {
+		return text
+	}
+	return strings.ReplaceAll(strconv.Quote(text), "`", `\x60`)
 }
 
 // textsName is the name of lang's table of messages without arguments:

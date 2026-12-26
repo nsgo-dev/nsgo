@@ -22,13 +22,17 @@ ui.Input{
 ```
 
 - `Masked` (`MaskedFunc`) hides characters; `Multiline` wraps and grows.
-- `Readonly` (`ReadonlyFunc`) allows selecting but not editing; `Disabled` turns it off.
+- `Readonly` (`ReadonlyFunc`) allows selecting but not editing, and Return still runs `OnSubmit`; `Disabled` turns it off.
 - `KeyboardType` (`KeyboardTypeFunc`) picks the phone keyboard, such as `core.KeyboardEmail`; `ReturnKeyType` (`ReturnKeyTypeFunc`) and `SubmitBehavior` (`SubmitBehaviorFunc`) update what Return shows and does in place without losing focus or selection.
 - `AutoComplete` tells the system what to autofill.
 - `MaxLength` caps the length.
 - `OnKeyPress` and `OnPaste` hear keys and pastes; with `PasteBehavior: core.PasteReport`, call `Ref.InsertText` to replace the selection or insert at the caret as one edit obeying single-line, `MaxLength`, `Readonly` and `Disabled` rules without firing another paste.
 - `OnContextMenu` replaces the platform's edit menu with your own: on a right-click, Control-click or the menu key, and the touch edit menu on iOS 16 and later and Android (`ContextMenuEvent.Anchor` gives the selected lines' or field's vertical band so a menu opens beside the text rather than over it). Selection stays native. `Ref.EditActions` says which of `Cut`, `Copy`, `Paste`, `SelectAll`, `Undo` and `Redo` the field offered, and `Ref` runs them. A field in a `ContextMenu`'s trigger opens that menu instead.
 - `Suggest` with a `ui.SuggestList` offers completions after `@` or another trigger.
+
+## Values set while composing
+
+The field holds back a `Value` you set while an input method composes, so it never breaks the composition. If the user cancels, the field shows the last value you set, with no `OnChange`. If they commit, leaving the field included, that edit is newer: `OnChange` hears it and your value is dropped.
 
 ## Sending a draft
 

@@ -160,7 +160,7 @@ func registerInput() {
 		slices.Concat([]objc.MethodDef{caretRect, deleteBackward, editorPress, returnEnd, returnCancel, editorKeys, textCmdAction}, pasteMethods(), editorAccess(), documentAccess(), floating))
 	classTextView = register("NsgoTextView", apple.Class("UITextView"), nil, append(slices.Concat(pasteMethods(), editorAccess(), documentAccess(), floating), caretRect, deleteBackward, editorPress, returnEnd, returnCancel, editorKeys, textCmdAction,
 		objc.MethodDef{Cmd: sel("nsgoInsertLineBreak:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
-			if in := inputOf(self); in != nil {
+			if in := inputOf(self); in != nil && !in.fs.Config.Readonly {
 				in.lineBreak = true
 				self.Send(sel("insertText:"), apple.NSString("\n"))
 				in.lineBreak = false
@@ -335,7 +335,7 @@ func inputAt(native objc.ID) *input { return inputOf(native) }
 
 func (v *view) newInput() {
 	v.native = objc.ID(classInput).Send(selNew)
-	v.input = &input{fs: field.State{ID: v.id, Dispatch: v.surface.engine.Dispatch}}
+	v.input = &input{fs: field.State{ID: v.id, Dispatch: v.surface.engine.Dispatch, Inline: true}}
 	v.setEditor(false)
 }
 
@@ -370,6 +370,7 @@ func (v *view) setEditor(multiline bool) {
 		}
 		label := objc.ID(apple.Class("UILabel")).Send(selNew)
 		label.Send(sel("setNumberOfLines:"), 0)
+		label.Send(sel("setLineBreakMode:"), nsLineBreakByTruncatingTail)
 		label.Send(selSetHidden, true)
 		// The placeholder is exposed on the text view itself (editorAccess), so its drawn label is not a separate VoiceOver stop.
 		label.Send(selSetIsAccessibilityElement, false)
@@ -583,8 +584,19 @@ func (in *input) changed() {
 
 func (in *input) compose(composing bool, marked string, selRange *driver.TextRange) {
 	if value, apply := in.fs.Compose(composing, marked, selRange, nil, in.text()); apply {
-		in.replaceText(value)
+		in.replaceLater(value)
 	}
+}
+
+// replaceLater puts the app's text in the field once UIKit is done with the edit that ended a composition: it goes on to change the text by the ranges it had before. An edit or a value that comes first wins.
+func (in *input) replaceLater(text string) {
+	count := in.fs.Count
+	apple.OnMain(func() {
+		if v := views[in.field]; v == nil || v.input != in || in.fs.Composing() || in.fs.Count != count || in.fs.Known() != text {
+			return
+		}
+		in.replaceText(text)
+	})
 }
 
 // selectionMoved reports the user's selection, and a composition the
@@ -626,7 +638,7 @@ func (in *input) focusChanged(focused bool) {
 
 // takeSoftwareReturn offers one complete software-keyboard action to the surface's current keymap, without changing input modality or starting a hardware repeat timer. Native editing and composition keep their keys.
 func (in *input) takeSoftwareReturn() bool {
-	if in.hardwareReturn || in.applying || in.clipping || in.lineBreak || in.fs.Config.Readonly {
+	if in.hardwareReturn || in.applying || in.clipping || in.lineBreak {
 		return false
 	}
 	v := views[in.field]
@@ -640,11 +652,8 @@ func (in *input) takeSoftwareReturn() bool {
 	return ok
 }
 
-// returnPressed is UITextFieldDelegate's Return action. A Return that commits marked text belongs to the input method, before shortcuts too.
+// returnPressed is Return in a single line (UITextFieldDelegate's action) and in a read-only text view, which breaks no line. A Return that commits marked text belongs to the input method, before shortcuts too.
 func (in *input) returnPressed() {
-	if in.fs.Config.Readonly {
-		return
-	}
 	if _, composing := in.markedText(); composing {
 		return
 	}
@@ -656,6 +665,29 @@ func (in *input) returnPressed() {
 	}
 }
 
+// readonlyReturn answers a hardware Return in a read-only text view, which UIKit gives no delegate call as it edits nothing, after the keymap: it submits as an editable one does, and Shift or Option with it, which would break a line, does nothing. It reports whether the key is taken; a text field's Return reaches returnPressed.
+func (in *input) readonlyReturn(presses objc.ID) bool {
+	if in == nil || !in.multiline || !in.hardwareReturn || !in.fs.Config.Readonly || in.fs.Config.Disabled {
+		return false
+	}
+	taken := false
+	apple.ForEach(presses, func(p objc.ID) {
+		key := p.Send(sel("key"))
+		if key == 0 || taken || pressesKey(key) != "enter" {
+			return
+		}
+		mods := apple.Modifiers(objc.Send[uint](key, sel("modifierFlags")))
+		if mods.Control || mods.Platform {
+			return
+		}
+		taken = true
+		if !mods.Shift && !mods.Alt {
+			in.returnPressed()
+		}
+	})
+	return taken
+}
+
 // shouldChange answers whether the editor may replace r with repl: Return
 // in a text view does what SubmitBehavior says, and an insertion is cut
 // to maxLength, the cut edit made here.
@@ -664,6 +696,9 @@ func (in *input) shouldChange(r apple.NSRange, repl string) bool {
 		return true
 	}
 	if in.fs.Config.Readonly {
+		if in.multiline && repl == "\n" && !in.lineBreak {
+			in.returnPressed()
+		}
 		return false
 	}
 	if in.multiline && repl == "\n" && !in.lineBreak {
@@ -723,17 +758,34 @@ func (in *input) setSelection(r driver.TextRange) {
 	in.applying = false
 }
 
-// commitComposition is ItemCommitComposition, and what an insert does first: the marked text stays as text (UITextInput's unmarkText), which the engine already knows, and the composition's end applies a value the app set during it.
+// commitComposition is ItemCommitComposition: the marked text stays as text, which the engine already knows, and the composition's end applies a value the app set during it.
 func (in *input) commitComposition() {
-	if in == nil || in.field == 0 || in.field.Send(sel("markedTextRange")) == 0 {
+	if !in.unmark() {
 		return
+	}
+	if value, apply := in.fs.End(in.text()); apply {
+		in.replaceText(value)
+	}
+}
+
+// commitMarked commits the marked text as the user would, which an insert does first.
+func (in *input) commitMarked() {
+	if in.unmark() {
+		in.compose(false, "", nil)
+	}
+}
+
+// unmark leaves the marked text as text (UITextInput's unmarkText), reports it if the engine does not know it, and returns whether there was any.
+func (in *input) unmark() bool {
+	if in == nil || in.field == 0 || in.field.Send(sel("markedTextRange")) == 0 {
+		return false
 	}
 	in.applying = true
 	in.field.Send(sel("unmarkText"))
 	in.applying = false
 	in.updatePlaceholder()
 	in.fs.Edited(in.text())
-	in.compose(false, "", nil)
+	return true
 }
 
 // insertText is ItemInsertText: replaces the current selection (or inserts at
@@ -744,7 +796,7 @@ func (in *input) insertText(text string) {
 		return
 	}
 	f := in.field
-	in.commitComposition()
+	in.commitMarked()
 	current := in.text()
 	selRange, ok := in.selection()
 	if !ok {
@@ -985,6 +1037,10 @@ func (v *view) configure(c *driver.InputConfig) {
 	in := v.input
 	if inputConfigContentOnly(in.configured, in.fs.Config, *c) {
 		in.fs.Config = *c
+		if in.multiline {
+			fontLineHeight := objc.Send[float64](in.label.Send(sel("font")), sel("lineHeight"))
+			in.label.Send(sel("setNumberOfLines:"), placeholderLineLimit(c, fontLineHeight))
+		}
 		v.inset = c.Content
 		v.native.Send(selSetNeedsLayout)
 		return
@@ -1018,6 +1074,8 @@ func (v *view) configure(c *driver.InputConfig) {
 		in.label.Send(selSetFont, objc.ID(font))
 		in.label.Send(selSetTextColor, uiColor(placeholder))
 		in.label.Send(selSetTextAlignment, align)
+		// The placeholder wraps over the lines the box shows and ends the last in an ellipsis, rather than showing the top of a line cut by the box.
+		in.label.Send(sel("setNumberOfLines:"), placeholderLineLimit(c, objc.Send[float64](objc.ID(font), sel("lineHeight"))))
 		setPlaceholderLabel(in.label, c.Placeholder, objc.ID(font), placeholder, c.Style.LineHeight, align, lang, c.Style.LetterSpacing, c.Style.RTL)
 		styleLines(f, objc.ID(font), uiColor(c.Style.Color), c.Style.LineHeight, align, lang, c.Style.LetterSpacing, c.Style.RTL)
 		f.Send(sel("setEditable:"), !c.Readonly && !c.Disabled)

@@ -53,7 +53,7 @@ type Options struct {
 	// Scrollback is about how many bytes of output to keep above the
 	// screen: 10 MB when zero, none when negative.
 	Scrollback int
-	// ImageLimit bounds Kitty graphics storage in bytes: 64 MiB when zero, disabled when negative.
+	// ImageLimit bounds the images of the Kitty protocol, Sixel and iTerm2 in bytes: 64 MiB when zero, disabled when negative.
 	ImageLimit int64
 	// Cursor is the cursor programs reset to: a block when zero.
 	Cursor CursorStyle

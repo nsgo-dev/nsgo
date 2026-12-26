@@ -1499,6 +1499,15 @@ func (a *App) apply(b *driver.MountBatch) {
 		case driver.ItemIdleTime:
 			d, ok := a.idleTime()
 			a.post(driver.Event{Kind: driver.EventIdleTime, Count: it.Count, Duration: d, Finished: ok})
+		case driver.ItemSetLaunchAtLogin:
+			// Nothing answers it: the app asks afterwards.
+			a.answerer(it.Count)
+			if !a.RefuseLaunchAtLogin {
+				a.LaunchAtLogin = it.On
+			}
+		case driver.ItemLaunchAtLogin:
+			answer, _ := a.answerer(it.Count)
+			answer(driver.Event{Kind: driver.EventLaunchAtLogin, Count: it.Count, Finished: a.LaunchAtLogin})
 		case driver.ItemWatchPointer:
 			if a.owner != nil {
 				a.owner.watchingPointer = it.On

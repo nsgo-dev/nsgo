@@ -379,6 +379,49 @@ func TestComposer(t *testing.T) {
 	})
 }
 
+func TestComposerLabelsFollowTheirFuncs(t *testing.T) {
+	for _, tokens := range []bool{false, true} {
+		var german, running *core.Signal[bool]
+		app := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+			german, running = core.NewSignal(cx, false), core.NewSignal(cx, false)
+			draft := core.NewSignal(cx, "")
+			in := func(en, de string) func() string {
+				return func() string {
+					if german.Get() {
+						return de
+					}
+					return en
+				}
+			}
+			c := Composer{
+				Draft: draft.Get, OnDraftChange: draft.Set, Running: running.Get,
+				LabelFunc: in("Message", "Nachricht"), SendLabelFunc: in("Send", "Senden"), StopLabelFunc: in("Stop", "Anhalten"),
+			}
+			if tokens {
+				tokenDraft := core.NewSignalFunc(cx, Draft{}, Draft.Equal)
+				c.Draft, c.OnDraftChange, c.Tokens, c.OnTokensChange = nil, nil, tokenDraft.Get, tokenDraft.Set
+			}
+			return c
+		})
+		for _, want := range []struct {
+			german            bool
+			label, send, stop string
+		}{{false, "Message", "Send", "Stop"}, {true, "Nachricht", "Senden", "Anhalten"}} {
+			app.Post(func() { german.Set(want.german); running.Set(false) })
+			app.Settle()
+			if got := app.Find("id:composer").Props.Label; got != want.label {
+				t.Errorf("tokens %v: the editor's label = %q, want %q", tokens, got, want.label)
+			}
+			app.Find("role:button " + want.send)
+			app.Find("text:" + want.send)
+			app.Post(func() { running.Set(true) })
+			app.Settle()
+			app.Find("role:button " + want.stop)
+			app.Find("text:" + want.stop)
+		}
+	}
+}
+
 func TestComposerSendsComposedWord(t *testing.T) {
 	var sent []string
 	app := start(t, desktopEnv, func(cx *core.Scope) core.Node {

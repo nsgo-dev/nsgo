@@ -65,7 +65,7 @@ view := terminal.View{
 }
 ```
 
-`Ref.SetFontSize` and `Ref.Perform` run actions from the app's own controls. `Ref.ScrollToTop`, `Ref.ScrollToBottom`, `Ref.ScrollLines` and `Ref.ScrollPages` (plus the `ScrollToTop`, `ScrollToBottom`, `ScrollPageUp` and `ScrollPageDown` actions) scroll the viewport on the primary screen.
+`Ref.SetFontSize` and `Ref.Perform` run actions from the app's own controls. `Ref.SelectedText` gives the text that Copy would take, for an app's own action on a selection; `Ref.Selected` is a signal that says whether there is one. `Ref.ScrollToTop`, `Ref.ScrollToBottom`, `Ref.ScrollLines` and `Ref.ScrollPages` (plus the `ScrollToTop`, `ScrollToBottom`, `ScrollPageUp` and `ScrollPageDown` actions) scroll the viewport on the primary screen.
 
 To encode or send named keystrokes programmatically (such as `"ctrl+shift+left"`, `"alt+b"` or `"enter"`), call `terminal.EncodeKey(name, modes)` with explicit `KeyModes` (or `term.Modes().KeyModes()`), or `term.EncodeKey(name)` and `term.SendKey(name)` to use a running terminal's live modes.
 
@@ -76,7 +76,7 @@ To encode or send named keystrokes programmatically (such as `"ctrl+shift+left"`
 - Right-click opens Copy, Paste, Select All and Clear. `RightClickAction` changes it.
 - `CopyOnSelect` copies finished selections automatically: `terminal.CopyOnSelectPrimary` writes to the Linux primary selection (where `cx.Env().PrimarySelection()` is true) without touching the regular clipboard, and `terminal.CopyOnSelectClipboard` writes to the system clipboard on all platforms.
 - On Linux, `MiddleClickAction: terminal.MiddleClickPasteFromSelection` pastes the primary selection on a middle click whenever `cx.Env().PrimarySelection()` is true (check `cx.Env().PrimaryPaste()` if you want to honor the desktop's `gtk-enable-primary-paste` preference), and the `PasteFromSelection` action or `Ref.PasteFromSelection` pastes it explicitly, for example with `Keybinds: []terminal.Keybind{{Key: "shift+insert", Action: terminal.PasteFromSelection}}`. Programs can also read and write it through OSC 52 and Kitty `loc=primary` when `AllowClipboardRead`/`AllowClipboardWrite` allow it.
-- Programs can show images with the Kitty protocol; `Options.ImageLimit` caps their memory.
+- Programs can show images with the Kitty protocol, Sixel and iTerm2's inline images; `Options.ImageLimit` caps their memory, and a negative one refuses them. A Sixel or iTerm2 picture belongs to the cells it covers: text written over it replaces it, and copied text leaves it out.
 
 ## Links and the clipboard
 

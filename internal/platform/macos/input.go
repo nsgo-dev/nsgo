@@ -435,7 +435,7 @@ func (v *view) isEditor(n objc.ID) bool { return v.input != nil && v.input.field
 
 // newInput makes an input view's editor.
 func (v *view) newInput() {
-	v.input = &input{fs: field.State{ID: v.id, Dispatch: v.surface.engine.Dispatch}, embedded: v.surface.embedded}
+	v.input = &input{fs: field.State{ID: v.id, Dispatch: v.surface.engine.Dispatch, Inline: true}, embedded: v.surface.embedded}
 	v.setEditor(false, false)
 }
 
@@ -484,7 +484,10 @@ func (v *view) setEditor(multiline, masked bool) {
 		// The placeholder is the text view's AXPlaceholderValue, so its drawn label is no element; the label's cell answers for it, so both stand down (accessibilityHidden leaves it in the tree VoiceOver walks).
 		label.Send(selSetAccessibilityElement, false)
 		label.Send(sel("cell")).Send(selSetAccessibilityElement, false)
-		label.Send(sel("cell")).Send(sel("setWraps:"), true)
+		cell := label.Send(sel("cell"))
+		cell.Send(sel("setWraps:"), true)
+		cell.Send(sel("setLineBreakMode:"), nsLineBreakByWordWrapping)
+		cell.Send(sel("setTruncatesLastVisibleLine:"), true)
 		addUnder(label)
 		placeholderInputs[label] = in
 		in.field, in.host, in.label = tv, scroll, label
@@ -512,7 +515,7 @@ func (v *view) setEditor(multiline, masked bool) {
 		cell.Send(sel("setWraps:"), false)
 		// Not single-line mode: it replaces pasted line breaks in a second
 		// edit, which shouldChange does at once.
-		cell.Send(sel("setLineBreakMode:"), 2) // clipping
+		cell.Send(sel("setLineBreakMode:"), nsLineBreakByClipping)
 		in.field, in.host = f, f
 	}
 	in.multiline, in.masked = multiline, masked && !multiline
@@ -877,7 +880,7 @@ func (in *input) changed() {
 	}
 	in.fs.Edited(in.text())
 	if !composing {
-		in.compositionChanged()
+		in.compose(false, "", nil, nil)
 	}
 	in.selectionChanged()
 	in.caretMoved()
@@ -914,14 +917,32 @@ func (in *input) compose(composing bool, marked string, sel *driver.TextRange, c
 		sel, clauses = nil, nil
 	}
 	if value, apply := in.fs.Compose(composing, marked, sel, clauses, in.text()); apply {
-		in.replaceText(value)
+		in.replaceLater(value)
 	}
+}
+
+// replaceLater puts the app's text in the field once AppKit is done with the edit that ended a composition: it goes on to change the text by the ranges it had before. An edit or a value that comes first wins.
+func (in *input) replaceLater(text string) {
+	count := in.fs.Count
+	apple.OnMain(func() {
+		if v := views[in.field]; v == nil || v.input != in || in.fs.Composing() || in.fs.Count != count || in.fs.Known() != text {
+			return
+		}
+		in.replaceText(text)
+	})
 }
 
 // commitMarked commits any marked text the editor still composes, ends the input method's session so it does not linger or drop the text on focus loss, and reports the committed text before ending the composition.
 func (in *input) commitMarked(e objc.ID) {
+	if in.unmark(e) {
+		in.compose(false, "", nil, nil)
+	}
+}
+
+// unmark is commitMarked before the composition's end, and returns whether the editor composed.
+func (in *input) unmark(e objc.ID) bool {
 	if in == nil || e == 0 || !objc.Send[bool](e, selHasMarkedText) {
-		return
+		return false
 	}
 	r := objc.Send[apple.NSRange](e, selMarkedRange)
 	in.applying = true
@@ -941,15 +962,17 @@ func (in *input) commitMarked(e objc.ID) {
 	in.editing = false
 	text := apple.GoString(e.Send(selString))
 	in.fs.Edited(text)
-	in.compose(false, "", nil, nil)
+	return true
 }
 
 // commitComposition is ItemCommitComposition: the marked text stays in the text, which the engine already knows, and the input method's session ends, so the end applies a value the app set during the composition.
 func (in *input) commitComposition() {
-	if in == nil {
+	if in == nil || !in.unmark(in.editor()) {
 		return
 	}
-	in.commitMarked(in.editor())
+	if value, apply := in.fs.End(in.text()); apply {
+		in.replaceText(value)
+	}
 }
 
 // commitMarked commits any composition in the surface's active editor.
@@ -1426,11 +1449,10 @@ func (in *input) command(tv objc.ID, cmd objc.SEL) bool {
 		return true
 	case selCancelOperation:
 		// Escape nothing took before the field goes back, as a window's Escape does, and leaves the field: one Escape closes the dialog the field is in. The field still has the focus as the engine routes the back.
-		in.fs.Key("Escape")
 		if v := views[in.field]; v != nil && v.surface != nil && v.surface.keyRepeats {
 			return true // one press closes one layer
 		}
-		in.fs.Dispatch(driver.Event{Kind: driver.EventBack})
+		in.fs.Dispatch(driver.Event{Kind: driver.EventBack, Text: "escape"})
 		in.unfocus()
 		return true
 	case selInsertTabIgnore:
@@ -1741,6 +1763,12 @@ func (in *input) followAccent(editor objc.ID) {
 // AppKit's text alignments, which Apple silicon numbers as iOS does.
 const nsAlignLeft = 0
 
+// AppKit's NSCell line break modes.
+const (
+	nsLineBreakByWordWrapping = 0
+	nsLineBreakByClipping     = 2
+)
+
 var nsAlignRight, nsAlignCenter = func() (int, int) {
 	if runtime.GOARCH == "arm64" {
 		return 2, 1
@@ -1817,6 +1845,12 @@ func (v *view) configure(c *driver.InputConfig) {
 		in.label.Send(selSetTextColor, nsColor(placeholderColor(c)))
 		in.label.Send(selSetAlignment, align)
 		in.label.Send(sel("cell")).Send(selSetWritingDirection, writing)
+		// The placeholder wraps over the lines the box shows and ends the last in an ellipsis, rather than showing the top of a line cut by the box.
+		lineH := float64(c.Style.LineHeight)
+		if lineH <= 0 {
+			lineH = objc.Send[float64](objc.ID(font), sel("ascender")) - objc.Send[float64](objc.ID(font), sel("descender")) + objc.Send[float64](objc.ID(font), sel("leading"))
+		}
+		in.label.Send(sel("setMaximumNumberOfLines:"), placeholderLines(float64(c.Content.Size.Height), lineH))
 		setPlaceholderLabel(in.label, c.Placeholder, objc.ID(font), placeholderColor(c), align, c.Style.LineHeight, lang, c.Style.LetterSpacing, c.Style.RTL)
 		in.setLineStyle(objc.ID(font), nsColor(c.Style.Color), c.Style.LineHeight, align, lang, c.Style.LetterSpacing, c.Style.RTL)
 	} else {

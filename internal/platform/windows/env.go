@@ -257,6 +257,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		IncreaseContrast:        highContrastEnabled(),
 		ScreenReader:            systemFlag(spiGetScreenReader, false),
 		KeyboardCues:            keyboardCuesSetting(systemFlag(spiGetKeyboardCues, false)),
+		DoubleClickInterval:     doubleClickInterval(),
 		MonoAudio:               regDWORD(`Software\Microsoft\Multimedia\Audio`, "AccessibilityMonoMixState", 0) != 0,
 		ScreenColor:             true,
 		RTL:                     rightToLeft(locale),

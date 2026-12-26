@@ -269,6 +269,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		FontScale:               fontScale,
 		ReduceMotion:            reduce,
 		IncreaseContrast:        contrast,
+		DoubleClickInterval:     doubleClickInterval(),
 		ScreenColor:             screenColorOK,
 		RTL:                     systemDirection() == gtkTextDirRTL || rightToLeft(locale),
 		PixelRatio:              float32(scale),

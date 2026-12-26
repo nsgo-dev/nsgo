@@ -175,7 +175,7 @@ func (t *target) syncAnswers() {
 	t.mu.Unlock()
 }
 
-// take reports whether the test answers it, a permission request, a notification to show, or a URL or file to open, reveal or trash of the surface numbered surface, in the platform's place (testhost.Options.Answer), keeping dispatch for the model to answer it with as it applies the batch. It runs on the engine's goroutine.
+// take reports whether the test answers it, a permission request, a notification to show, a URL or file to open, reveal or trash, or the app's start at login of the surface numbered surface, in the platform's place (testhost.Options.Answer), keeping dispatch for the model to answer it with as it applies the batch. It runs on the engine's goroutine.
 func (t *target) take(surface uint32, it *driver.MountItem, dispatch func(driver.Event)) bool {
 	p := core.PermissionNotifications
 	if it.Kind == driver.ItemPermission {
@@ -186,6 +186,8 @@ func (t *target) take(surface uint32, it *driver.MountItem, dispatch func(driver
 	switch it.Kind {
 	case driver.ItemOpenURL, driver.ItemOpenFile, driver.ItemRevealFile, driver.ItemTrashFile:
 		// The test answers every one (App.OpenURL, OpenFile, RevealFile and TrashFile), so none reaches the browser, the apps or the Trash of whoever runs it.
+	case driver.ItemSetLaunchAtLogin, driver.ItemLaunchAtLogin:
+		// The test answers from App.LaunchAtLogin, so it leaves no login item on the computer of whoever runs it.
 	default:
 		if !t.answered[p] {
 			return false
@@ -1127,11 +1129,21 @@ func (t *target) takeFrames() {
 	// is suppressed under the manual clock until stepped. Step one pending
 	// frame so the view leaves Opacity <= 0 and accepts pointer input on real
 	// targets before the next step.
-	if !t.a.manualFrames && t.a.hasEnteringTransition() && t.stepFrame() {
-		t.syncSurface()
-		t.drain()
-		t.a.stepAllLayoutMotions()
-		t.settle()
+	// The clock moves first, as far as the app's preferred frame rate asks: a
+	// frame at the time of the last one is not due, so the view would stay as
+	// it is.
+	if !t.a.manualFrames && t.a.hasEnteringTransition() {
+		frame := t.a.frameInterval()
+		if rate := t.preferredFrameRate().Preferred; rate > 0 {
+			frame = max(frame, time.Duration(float64(time.Second)/float64(rate)))
+		}
+		t.a.Clock.Advance(frame)
+		if t.stepFrame() {
+			t.syncSurface()
+			t.drain()
+			t.a.stepAllLayoutMotions()
+			t.settle()
+		}
 	}
 	t.mu.Lock()
 	ending := t.transitionsEnding

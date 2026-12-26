@@ -1119,7 +1119,7 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 	if keyval == gdkEscape {
 		// Escape goes back from a field too, which still has the focus as the engine routes the back, then leaves it.
 		focus := w.focus
-		w.back()
+		w.escapeBack()
 		if focus != nil && w.focus == focus {
 			w.focusEntry(nil)
 		}
@@ -1132,8 +1132,20 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 		}
 		return 0
 	}
-	if w.focusedWeb() == nil && w.focus == nil && w.keyScroll(keyval, state) {
-		return 1
+	if w.focusedWeb() == nil && w.focus == nil {
+		if way := historyKey(keyval, state); way != 0 {
+			if !repeat {
+				if way < 0 {
+					w.back()
+				} else {
+					w.forward()
+				}
+			}
+			return 1
+		}
+		if w.keyScroll(keyval, state) {
+			return 1
+		}
 	}
 	return 0
 }
@@ -1853,14 +1865,19 @@ func gtkMouseButton(button uint32) driver.MouseButton {
 	}
 }
 
-// countMouseClicks counts consecutive clicks of btn within the desktop's double-click interval and 4 points.
-func (w *window) countMouseClicks(btn driver.MouseButton, at driver.Point) uint32 {
-	interval := 400 * time.Millisecond
+// doubleClickInterval is the desktop's, or GTK's default without a display.
+func doubleClickInterval() time.Duration {
 	if settings := gtkSettingsGetDefault(); settings != 0 {
 		if ms := settingInt(settings, "gtk-double-click-time"); ms > 0 {
-			interval = time.Duration(ms) * time.Millisecond
+			return time.Duration(ms) * time.Millisecond
 		}
 	}
+	return 400 * time.Millisecond
+}
+
+// countMouseClicks counts consecutive clicks of btn within the desktop's double-click interval and 4 points.
+func (w *window) countMouseClicks(btn driver.MouseButton, at driver.Point) uint32 {
+	interval := doubleClickInterval()
 	now := time.Now()
 	if w.mouseClicks == nil {
 		w.mouseClicks = map[driver.MouseButton]buttonClicks{}

@@ -85,6 +85,7 @@ type imageSlot struct {
 	frame           int
 	start           time.Time
 	playing, ended  bool
+	run             uint64 // counts the times it started playing; only the last one's frame callback goes on, through a refit's new picture too
 	animation       *animationBitmaps
 	animationFailed *gfx
 	// bitmap is frame as a Direct2D bitmap, tinted with tint, made in
@@ -457,13 +458,14 @@ func decodeImageFileRequest(ctx context.Context, lf imageload.LocalFile, request
 // play plays s's picture in v from its first frame when it is animated
 // and v does not tint it, until it ends, v goes or s changes.
 func (w *window) play(v *view, s *imageSlot) {
-	pic := s.pic
-	if pic == nil || !pic.animated() || s.playing || s.ended || visible(v.viewStyle().TintColor) {
+	if s.pic == nil || !s.pic.animated() || s.playing || s.ended || visible(v.viewStyle().TintColor) {
 		return
 	}
 	s.frame, s.start, s.playing = 0, time.Now(), true
+	s.run++
+	run := s.run
 	w.onFrame(func(now time.Time) bool {
-		if s.pic != pic || v.deleted || !s.playing {
+		if s.run != run || v.deleted || !s.playing {
 			return false
 		}
 		if s == &v.placeholder && v.source.pic != nil {
@@ -477,7 +479,7 @@ func (w *window) play(v *view, s *imageSlot) {
 			w.redrawView(v)
 			return false
 		}
-		frame, more := pic.frameAt(now.Sub(s.start))
+		frame, more := s.pic.frameAt(now.Sub(s.start))
 		if frame != s.frame {
 			s.frame = frame
 			w.redrawView(v)

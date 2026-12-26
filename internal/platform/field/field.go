@@ -6,6 +6,7 @@ package field
 
 import (
 	"slices"
+	"strings"
 	"unicode/utf16"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -16,6 +17,9 @@ import (
 // the field's mask asks for.
 type State struct {
 	ID driver.NodeID
+	// Inline says the control keeps what an input method composes in its
+	// text, so that Edited reports it as it changes, and not beside it.
+	Inline bool
 	// Events is the field's mask (ItemEvents); Config its last ItemInput.
 	Events   driver.EventMask
 	Config   driver.InputConfig
@@ -26,11 +30,13 @@ type State struct {
 	composing   bool
 	hasCompSel  bool
 	replacing   bool   // Replace has the input method end the composition
+	cancelled   bool   // an edit that only took the composition out waits for the composition's end
 	known       string // the text last reported or set
 	composition string
 	compSel     driver.TextRange
 	clauses     []driver.CompositionClause
-	held        *held // a value the app set during a composition
+	held        *held  // a value the app set during a composition
+	inText      string // Inline: the composition known holds, as Edited last reported it
 	selection   driver.TextRange
 }
 
@@ -50,18 +56,52 @@ func (s *State) send(ev driver.Event) {
 func (s *State) Known() string { return s.known }
 
 // Edited reports the user's edit leaving text in the field, unless the
-// engine already knows it holds text. It returns whether it reported.
+// engine already knows it holds text, or a value the app set waits and the
+// edit only took what was composed out again: Compose applies the value as
+// the composition ends, and the app hears no edit. It returns whether it
+// reported.
 func (s *State) Edited(text string) bool {
 	if text == s.known || s.replacing {
 		return false
 	}
+	if s.composing && s.Holds() && s.uncomposed(text) {
+		s.cancelled = true
+		return false
+	}
+	s.cancelled = false
+	s.inText = ""
+	if s.Inline && s.composing && strings.Contains(text, s.composition) {
+		s.inText = s.composition
+	}
+	s.edit(text)
+	return true
+}
+
+// uncomposed reports whether text is what the engine knows without the composition in it: the input method cancelled it, or the user deleted all of it.
+func (s *State) uncomposed(text string) bool {
+	if s.inText == "" || len(text)+len(s.inText) != len(s.known) {
+		return false
+	}
+	for at := 0; ; at++ {
+		i := strings.Index(s.known[at:], s.inText)
+		if i < 0 {
+			return false
+		}
+		at += i
+		if text[:at] == s.known[:at] && text[at:] == s.known[at+len(s.inText):] {
+			return true
+		}
+	}
+}
+
+// edit counts and reports an edit leaving text in the field.
+func (s *State) edit(text string) {
 	s.known = text
 	s.Count++
 	if s.Dispatch != nil {
 		// Always reported: the engine keeps the text.
 		s.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: s.ID, Text: text, Count: s.Count})
 	}
-	return true
 }
 
 // Value is ItemInputValue: it reports whether the backend sets the text
@@ -84,9 +124,11 @@ func (s *State) Value(text string, count uint32) bool {
 // it ended), with an optional inner selection sel in UTF-16 units of text
 // (nil where the platform does not report one) and the clauses it styles
 // (nil where the platform does not say), and reports a change. When it
-// ends, it returns a value the app set meanwhile for the backend to set,
-// provided no edit came since and current, the field's text, is what the
-// engine knows.
+// ends with nothing committed, it returns a value the app set meanwhile for
+// the backend to set, provided no edit came since. What the user committed is
+// an edit newer than that value, which drops it: one that left the text as it
+// was composed, which the engine knew before the app set the value, is
+// reported here. current is the field's text.
 func (s *State) Compose(composing bool, text string, sel *driver.TextRange, clauses []driver.CompositionClause, current string) (value string, apply bool) {
 	var compSel driver.TextRange
 	hasSel := false
@@ -108,12 +150,22 @@ func (s *State) Compose(composing bool, text string, sel *driver.TextRange, clau
 	}
 	s.composing, s.composition, s.compSel, s.hasCompSel, s.clauses = composing, text, compSel, hasSel, slices.Clone(clauses)
 	if !composing && s.held != nil {
-		h := s.held
+		h, fresh := s.held, s.Holds()
 		s.held = nil
-		if h.count >= s.Count && current == s.known {
+		switch {
+		case !fresh:
+		case current == s.known && s.inText != "":
+			s.edit(current)
+		case current == s.known || s.uncomposed(current):
 			s.known = h.text
 			value, apply = h.text, true
 		}
+	}
+	if !composing {
+		s.inText, s.cancelled = "", false
+	} else if s.inText != "" && text != "" && current == s.known && strings.Contains(current, text) {
+		// The edit came before the composition it made.
+		s.inText = text
 	}
 	s.send(driver.Event{
 		Kind:                    driver.EventCompositionChange,
@@ -124,6 +176,14 @@ func (s *State) Compose(composing bool, text string, sel *driver.TextRange, clau
 		Clauses:                 s.clauses,
 	})
 	return value, apply
+}
+
+// End is Compose ending a composition the app ends (Ref.CommitComposition) in a field that keeps it in its text: a value the app set during it replaces what was composed, which is no edit of the user's.
+func (s *State) End(current string) (value string, apply bool) {
+	if current == s.known {
+		s.inText = ""
+	}
+	return s.Compose(false, "", nil, nil, current)
 }
 
 // Holds reports whether a value the app set during the composition waits for its end, and is not stale.
@@ -148,9 +208,9 @@ func (s *State) Replace(end func()) (value string, ok bool) {
 func (s *State) Composing() bool { return s.composing }
 
 // Selected reports the selection the user left, in UTF-16 units, if it
-// moved.
+// moved. One in text a held value is about to replace is not reported.
 func (s *State) Selected(r driver.TextRange) {
-	if r == s.selection || s.replacing {
+	if r == s.selection || s.replacing || s.cancelled {
 		return
 	}
 	s.selection = r
@@ -197,13 +257,17 @@ func (s *State) Insert(current string, replaced int, insert string) (kept string
 
 // Return decides what Return does: true when the backend lets the
 // control insert a line break, else it has reported the key and the
-// submit, a read-only field only the submit, and returns whether to blur. lineBreak is a modifier held
+// submit, and returns whether to blur. lineBreak is a modifier held
 // (Shift, Option, Alt) that breaks the line of a multiline field that
-// submits.
+// submits. A read-only field submits without reporting the key and takes
+// no line break; a disabled one does nothing.
 func (s *State) Return(text string, lineBreak bool) (insert, blur bool) {
+	if s.Config.Disabled {
+		return false, false
+	}
 	b := s.Config.Submit()
 	if b == driver.SubmitBehaviorNewline || s.Config.Multiline && lineBreak {
-		return true, false
+		return !s.Config.Readonly, false
 	}
 	if !s.Config.Readonly {
 		s.Key("Enter")

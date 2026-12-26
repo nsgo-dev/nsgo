@@ -6,9 +6,11 @@ import (
 	"strings"
 	"syscall/js"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/engine"
 )
 
 // Pressable views keep the arrow, as on the desktops: only Style.Cursor
@@ -55,6 +57,42 @@ func TestAlertButtonsKeepTheArrow(t *testing.T) {
 	for _, b := range a.buttons {
 		if c := js.Global().Call("getComputedStyle", b).Get("cursor").String(); c != "default" && c != "auto" {
 			t.Errorf("%s: cursor %q", b.Get("textContent").String(), c)
+		}
+	}
+}
+
+type alertTestPlatform struct{ core.ApproxTextEngine }
+
+func (alertTestPlatform) Mount(*driver.MountBatch)  {}
+func (alertTestPlatform) RequestFrame()             {}
+func (alertTestPlatform) SubmitGPU(driver.GPUFrame) {}
+
+// The second click of a double click that opened a cancelable alert lands on its scrim and leaves it open; a press elsewhere, and a click no pointer made, close it. Run in a browser: nsgo test -target web.
+func TestDoubleClickKeepsTheAlertItOpened(t *testing.T) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		t.Skip("no document here: run with nsgo test -target web")
+	}
+	e := engine.Start(alertTestPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{})
+	defer e.Close()
+	for _, tc := range []struct {
+		name   string
+		x      float64
+		detail int
+		stays  bool
+	}{{"second click", 5, 1, true}, {"press elsewhere", 60, 1, false}, {"click without a pointer", 5, 0, false}} {
+		s := &surface{doc: doc, engine: e}
+		s.env.ReduceMotion = true
+		now := time.Now()
+		s.streak.Press(driver.Point{X: 5, Y: 5}, driver.PointerMouse, now, 0)
+		s.showAlert(&driver.AlertConfig{ID: 1, Title: "Title", Cancelable: true, Actions: []driver.AlertAction{{Label: "Copy"}}})
+		a := s.alerts[0]
+		s.streak.Press(driver.Point{X: driver.Points(tc.x), Y: 5}, driver.PointerMouse, now, 0)
+		a.layer.Call("dispatchEvent", js.Global().Get("MouseEvent").New("click", map[string]any{"detail": tc.detail}))
+		if stays := len(s.alerts) == 1; stays != tc.stays {
+			t.Errorf("%s: the alert stays %v, want %v", tc.name, stays, tc.stays)
+		} else if stays {
+			s.answer(a, -1)
 		}
 	}
 }

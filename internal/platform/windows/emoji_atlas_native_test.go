@@ -86,8 +86,11 @@ func TestEmojiAtlasPixelParity(t *testing.T) {
 				t.Fatalf("expected %q to be marked emojiOnly", em)
 			}
 
-			// Reference: bypass atlas via direct DrawTextLayout.
+			// Reference: bypass atlas via direct DrawTextLayout, snapped as l.draw does.
 			ref := drawImage(t, g, 48, 40, func(pt *painter) {
+				if m, ok := pt.snapTextMatrix(4+l.lineLeft, 4+l.lines[0].baseline); ok {
+					pt.setTransform(m)
+				}
 				pt.dc.callPoint(rtDrawTextLayout, 4, 4, l.layout.ptr(), pt.solid(l.color).ptr(), d2dDrawTextEnableColorFont)
 			}, w)
 
@@ -105,15 +108,9 @@ func TestEmojiAtlasPixelParity(t *testing.T) {
 			if countNonWhite(ref) == 0 {
 				t.Fatalf("reference image for %q (align=%v) drew no pixels", em, align)
 			}
-			// Start alignment lands on whole device pixels (exact parity); Center
-			// alignment reuses the same tile at a fractional m.left subpixel phase,
-			// so bilinear resampling only differs slightly on 1px silhouette edges.
-			maxD, meanD, _ := imageDiffStats(ref, got)
-			if align == driver.TextAlignStart && maxD > 4 {
-				t.Errorf("emoji %q align=start atlas vs direct maxD=%d meanD=%.3f (want maxD <= 4)", em, maxD, meanD)
-			}
-			if align == driver.TextAlignCenter && meanD > 3.0 {
-				t.Errorf("emoji %q align=center atlas vs direct maxD=%d meanD=%.3f (want meanD <= 3.0)", em, maxD, meanD)
+			// Both alignments draw the tile on whole device pixels, without resampling it. Emoji drawn as letters, such as flags, antialias a little apart on the tile's transparent ground.
+			if maxD, meanD, _ := imageDiffStats(ref, got); maxD > 10 {
+				t.Errorf("emoji %q align=%v atlas vs direct maxD=%d meanD=%.3f (want maxD <= 10)", em, align, maxD, meanD)
 			}
 			if hitMaxD, _, hitDiff := imageDiffStats(got, hit); hitMaxD != 0 || hitDiff != 0 {
 				t.Errorf("emoji %q align=%v atlas hit differed from first draw: maxD=%d diff=%d", em, align, hitMaxD, hitDiff)

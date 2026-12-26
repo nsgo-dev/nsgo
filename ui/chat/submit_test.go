@@ -123,3 +123,37 @@ func TestComposerNewlineAcceptsSuggestion(t *testing.T) {
 		t.Fatalf("draft %+v after %d sends, want %+v and none", got, s.sends, want)
 	}
 }
+
+// TestComposerEditorHeight checks that EditorHeight opens the editor and lets it go back to its text, with the draft and the focus kept.
+func TestComposerEditorHeight(t *testing.T) {
+	for _, tokens := range []bool{false, true} {
+		t.Run(map[bool]string{false: "text", true: "tokens"}[tokens], func(t *testing.T) {
+			var least *core.Signal[core.Points]
+			app, text, _ := startSubmit(t, desktopEnv, tokens, func(cx *core.Scope, c *Composer) {
+				least = core.NewSignal(cx, core.Points(0))
+				c.EditorHeight = least.Get
+			})
+			// The buttons are below the editor. In the token mode "id:composer" is the hidden input at the caret, whose height says nothing.
+			below := func() core.Points { return app.Find("Send").Bounds().Origin.Y }
+			app.Type("id:composer", "a long message")
+			closed := below()
+			app.Post(func() { least.Set(300) })
+			app.Settle()
+			// A line of text needs less than the editor's 40 points.
+			if got := below() - closed; got != 300-40 {
+				t.Fatalf("opening the editor moved the buttons by %v, want %v", got, 300-40)
+			}
+			if got := text(); got != "a long message" || !app.Find("id:composer").Focused {
+				t.Fatalf("opened, the draft is %q, focused %v", got, app.Find("id:composer").Focused)
+			}
+			// Less than the text needs changes nothing.
+			for _, h := range []core.Points{1, 0} {
+				app.Post(func() { least.Set(h) })
+				app.Settle()
+				if got := below(); got != closed {
+					t.Fatalf("with %v the buttons are at %v, want %v", h, got, closed)
+				}
+			}
+		})
+	}
+}

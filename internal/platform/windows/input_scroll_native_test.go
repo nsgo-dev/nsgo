@@ -103,26 +103,32 @@ func TestRichEditScrollToAndScrollbar(t *testing.T) {
 	}
 
 	var wantScrolls []float32
-	onMain(t, hwnd, func(w *window) {
-		in := w.focusedField()
-		prevShown := in.v.barShown
-		in.v.barAlpha = 0
-		applied := in.scrollApplied
-		targets := []driver.Points{100, 100, -100, 1e6}
-		for _, y := range targets {
+	var applied uint32
+	onMain(t, hwnd, func(w *window) { applied = w.focusedField().scrollApplied })
+	targets := []driver.Points{100, 100, -100, 1e6}
+	for _, y := range targets {
+		onMain(t, hwnd, func(w *window) {
+			in := w.focusedField()
+			// The pointer over the window may show the bar between two of these.
+			prevShown := in.v.barShown
+			in.v.barAlpha = 0
 			w.apply(&driver.MountBatch{Root: w.root, Items: []driver.MountItem{
 				{Kind: driver.ItemScrollTo, ID: in.v.id, Point: driver.Point{Y: y}},
 			}})
 			wantScrolls = append(wantScrolls, check(in, "ScrollTo", min(max(float32(y), 0), content-in.height)))
-		}
+			if in.v.barAlpha != 0 || !in.v.barShown.Equal(prevShown) {
+				t.Errorf("app ScrollTo flashed the overlay indicator: barAlpha=%v, barShown=%v -> %v", in.v.barAlpha, prevShown, in.v.barShown)
+			}
+		})
+		// The engine merges scroll events that wait together: let it hear this one first.
+		windows[hwnd].engine.Sync()
+	}
+	onMain(t, hwnd, func(w *window) {
+		in := w.focusedField()
 		if in.scrollApplied != applied+uint32(len(targets)) || in.lastScrollApplied != in.scrollApplied {
 			t.Errorf("scroll commands: applied %d, reported %d, want %d", in.scrollApplied, in.lastScrollApplied, applied+uint32(len(targets)))
 		}
-		if in.v.barAlpha != 0 || !in.v.barShown.Equal(prevShown) {
-			t.Errorf("app ScrollTo flashed the overlay indicator: barAlpha=%v, barShown=%v -> %v", in.v.barAlpha, prevShown, in.v.barShown)
-		}
 	})
-	windows[hwnd].engine.Sync()
 	gotScrolls := drain()
 	if len(gotScrolls) != len(wantScrolls) {
 		t.Errorf("ScrollTo fired OnScroll %d times (%v), want %d (%v)", len(gotScrolls), gotScrolls, len(wantScrolls), wantScrolls)

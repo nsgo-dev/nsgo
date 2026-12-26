@@ -253,7 +253,7 @@ func (t *liveSurface) Key(key string) error {
 	t.exec(func() {
 		lower := strings.ToLower(key)
 		if lower == "escape" {
-			t.m.h.dispatch(driver.Event{Kind: driver.EventBack})
+			t.m.h.dispatch(driver.Event{Kind: driver.EventBack, Text: "escape"})
 			return
 		}
 		v := t.m.focused

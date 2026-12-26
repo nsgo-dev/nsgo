@@ -636,7 +636,8 @@ type Input struct {
 	StyleFunc             func() Style
 
 	OnChange func(text string)
-	// OnSubmit runs on Return, as SubmitBehavior says.
+	// OnSubmit runs on Return, as SubmitBehavior says, in a read-only
+	// field too.
 	OnSubmit func(text string)
 	// OnFocus and OnBlur follow the focus to and from the field; a focused field that leaves the tree hears OnBlur once, after the commit that removed it, or before the next view's OnFocus when the platform reports that first.
 	OnFocus func()
@@ -644,8 +645,8 @@ type Input struct {
 	// OnSelectionChange receives the selection, or the caret, as the user
 	// moves it.
 	OnSelectionChange func(TextRange)
-	// OnKeyPress receives each key the user types: the text it enters,
-	// "Backspace" or "Enter".
+	// OnKeyPress receives each key the user types, on every platform: the
+	// text it enters, "Backspace" or "Enter", and never Escape.
 	OnKeyPress func(key string)
 	// OnCompositionChange follows an input method composing text: as the
 	// composition starts and changes, and as it ends, after the OnChange
@@ -1410,7 +1411,8 @@ type Overlay struct {
 	PointerEvents PointerEvents
 
 	// OnPressOutside receives presses outside the overlay and its anchor, of
-	// any mouse button except a side button going back.
+	// any mouse button except a side button going back, and except one that
+	// goes on the double click the overlay opened on (PressEvent.Carried).
 	OnPressOutside func(at Point)
 	// OnCancel receives Escape or back while it is the topmost overlay
 	// that listens.
@@ -1512,6 +1514,8 @@ type Modal struct {
 	Children  []Node
 	// OnRequestClose receives Escape or back ("cancel") while the modal is the topmost, and an iOS sheet's swipe ("swipe"); the app decides whether to remove it, except that back takes a confined owner's away regardless (Scope.Confine). A sheet swiped away has left the screen already and stays hidden until the app removes it.
 	OnRequestClose func(reason string)
+	// Closing returns true while the modal stays mounted for an exit animation of the app's own. It still covers what is under it; turning false again, the modal has opened anew, for PressEvent.Carried.
+	Closing func() bool
 	// OnShown and OnDismissed receive the platform's reports that it finished presenting the modal and taking it away (EventModalShown, EventModalDismissed). A removed modal whose platform has not reported it gone a second after its animation gets OnDismissed from the core instead, once.
 	OnShown, OnDismissed func()
 	Role                 Role

@@ -282,6 +282,29 @@ func rotate(self objc.ID, cmd objc.SEL, event objc.ID) {
 	}
 }
 
+// swipeWithEvent handles macOS three-finger horizontal trackpad swipes when
+// the user configures "Swipe between pages" with three fingers in System Settings.
+// Per NSEvent.h, deltaX == -1 is swipe right and deltaX == +1 is swipe left.
+func swipeWithEvent(self objc.ID, cmd objc.SEL, event objc.ID) {
+	v := views[self]
+	if v == nil || v.surface == nil || v.surface.engine == nil || v.surface.embedded {
+		apple.Super(self, cmd, event)
+		return
+	}
+	dx := objc.Send[float64](event, sel("deltaX"))
+	if dx == 0 {
+		apple.Super(self, cmd, event)
+		return
+	}
+	inverted := objc.Send[bool](event, sel("isDirectionInvertedFromDevice"))
+	goBack := (inverted && dx < 0) || (!inverted && dx > 0)
+	if goBack {
+		v.surface.engine.Dispatch(driver.Event{Kind: driver.EventBack})
+	} else {
+		v.surface.engine.Dispatch(driver.Event{Kind: driver.EventForward})
+	}
+}
+
 // trackpad moves the gesture of kind by delta from its first value
 // initial, reporting whether a view follows it.
 func trackpad(self objc.ID, sample trackpadSample, kind driver.EventKind, initial, delta float64) bool {

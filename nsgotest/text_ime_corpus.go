@@ -34,6 +34,9 @@ func RunTextIMECorpus(t *testing.T, opts ...Option) {
 	t.Run("ExternalValueUpdateMidComposition", func(t *testing.T) {
 		ContractTextIMEExternalValueUpdateMidComposition(t, opts...)
 	})
+	t.Run("ValueSetMidComposition", func(t *testing.T) {
+		ContractTextIMEValueSetMidComposition(t, opts...)
+	})
 	t.Run("WindowTeardownMidComposition", func(t *testing.T) {
 		ContractTextIMEWindowTeardownMidComposition(t, opts...)
 	})
@@ -535,6 +538,167 @@ func ContractTextIMEExternalValueUpdateMidComposition(t *testing.T, opts ...Opti
 	}
 	if got := app.Find("id:ctrl-field").Text; !strings.Contains(got, "看") {
 		t.Fatalf("value after Commit = %q, want committed text %q", got, "看")
+	}
+}
+
+// ContractTextIMEValueSetMidComposition verifies what becomes of a Value the
+// app sets while an input method composes. A composition that ends with nothing
+// committed leaves the value the app set last, which no OnChange reports back
+// as typed. A commit, by the user or by losing the focus, is a newer edit: the
+// app hears it, and the field shows what the app makes of it. A composition the
+// app itself ends (Ref.CommitComposition) leaves the value it set.
+func ContractTextIMEValueSetMidComposition(t *testing.T, opts ...Option) {
+	t.Helper()
+
+	var (
+		mu        sync.Mutex
+		log       []string
+		value     *core.Signal[string]
+		selection core.TextRange
+		follows   = &core.Ref{}
+		rejects   = &core.Ref{}
+	)
+	add := func(s string) {
+		mu.Lock()
+		log = append(log, s)
+		mu.Unlock()
+	}
+	heard := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		got := log
+		log = nil
+		return got
+	}
+	field := func(name string, ref *core.Ref, value func() string, change func(string)) core.Node {
+		return core.Input{
+			TestID: name, Ref: ref, Value: value,
+			Style: core.Style{Width: core.Pt(300), Height: core.Pt(36)},
+			OnChange: func(s string) {
+				add("change " + s)
+				change(s)
+			},
+			OnSelectionChange: func(r core.TextRange) {
+				mu.Lock()
+				selection = r
+				mu.Unlock()
+			},
+			OnCompositionChange: func(c core.Composition) {
+				if !c.Composing {
+					add("end")
+				}
+			},
+		}
+	}
+	app := Start(t, func(cx *core.Scope) core.Node {
+		value = core.NewSignal(cx, "")
+		return core.View{
+			Style: core.Style{Padding: core.All(12), Gap: 8},
+			Children: []core.Node{
+				field("follows", follows, value.Get, value.Set),
+				field("rejects", rejects, func() string { return "fixed" }, func(string) {}),
+			},
+		}
+	}, contractOpts(opts, Size(340, 140))...)
+
+	set := func(s string) func(string) {
+		return func(string) {
+			app.Post(func() { value.Set(s) })
+			app.Settle()
+		}
+	}
+	compose := func(s string) func(string) { return func(id string) { app.Compose(id, s) } }
+	commit := func(s string) func(string) { return func(id string) { app.Commit(id, s) } }
+	post := func(fn func()) func(string) {
+		return func(string) {
+			app.Post(fn)
+			app.Settle()
+		}
+	}
+	type step = func(id string)
+	for _, c := range []struct {
+		name, field string
+		before      []step // up to the app's last value
+		after       []step // how the composition ends
+		want        string
+		heard       []string // after the app's last value
+	}{
+		{"cancelled", "follows", []step{compose("ni"), set("the app's")}, []step{compose("")}, "the app's", []string{"end"}},
+		{"cancelled, a shorter value", "follows", []step{compose("ni"), set("s")}, []step{compose("")}, "s", []string{"end"}},
+		{"cancelled, emptied", "follows", []step{compose("ni"), set("")}, []step{compose("")}, "", []string{"end"}},
+		{"cancelled, several values", "follows", []step{compose("ni"), set("one"), set("two"), set("three")}, []step{compose("")}, "three", []string{"end"}},
+		{"cancelled, the text from before", "follows", []step{compose("ni"), set("one"), set("start")}, []step{compose("")}, "start", []string{"end"}},
+		{"deleted", "follows", []step{compose("ni"), compose("n"), set("the app's")}, []step{compose("")}, "the app's", []string{"end"}},
+		{"cancelled, the app rejects", "rejects", []step{compose("ni"), compose("nih")}, []step{compose("")}, "fixed", []string{"end"}},
+		{"committed", "follows", []step{compose("ni"), set("the app's")}, []step{commit("你")}, "start你", []string{"change start你", "end"}},
+		{"committed as composed", "follows", []step{compose("ni"), set("the app's")}, []step{commit("ni")}, "startni", []string{"change startni", "end"}},
+		{"committed, the app rejects", "rejects", []step{compose("ni")}, []step{commit("你")}, "fixed", []string{"change fixed你", "end"}},
+		{"committed as composed, the app rejects", "rejects", []step{compose("ni")}, []step{commit("ni")}, "fixed", []string{"change fixedni", "end"}},
+		{"the focus lost", "follows", []step{compose("ni"), set("the app's")}, []step{post(follows.Blur)}, "startni", []string{"change startni", "end"}},
+		{"ended by the app", "follows", []step{compose("ni"), set("the app's")}, []step{post(follows.CommitComposition)}, "the app's", []string{"end"}},
+	} {
+		id, ref, start := "id:"+c.field, follows, "start"
+		if c.field == "rejects" {
+			ref, start = rejects, "fixed"
+		}
+		app.Post(func() { value.Set("start") })
+		app.Settle()
+		app.Post(func() {
+			ref.Focus()
+			ref.SetSelection(5, 5)
+		})
+		app.Settle()
+		if got := app.Find(id).Text; got != start {
+			t.Errorf("%s: the field starts with %q, want %q", c.name, got, start)
+		}
+		for _, s := range c.before {
+			s(id)
+		}
+		heard()
+		for _, s := range c.after {
+			s(id)
+		}
+		app.Settle()
+		got := heard()
+		if Target() == "" && len(got) > len(c.heard) {
+			// Headless, a commit types its characters one by one.
+			got = got[len(got)-len(c.heard):]
+		}
+		if !slices.Equal(got, c.heard) {
+			t.Errorf("%s: the app heard %q, want %q", c.name, got, c.heard)
+		}
+		v := app.Find(id)
+		if v.Text != c.want {
+			t.Errorf("%s: the field holds %q, want %q", c.name, v.Text, c.want)
+		}
+		if c.field == "follows" {
+			var got string
+			app.Post(func() { got = value.GetUntracked() })
+			app.Settle()
+			if got != c.want {
+				t.Errorf("%s: the app holds %q, want %q", c.name, got, c.want)
+			}
+		}
+		mu.Lock()
+		r := selection
+		mu.Unlock()
+		// A commit moves the caret, which a value of the app's does unreported.
+		if n := utf16Len(c.want); len(c.heard) > 1 && c.field == "follows" && r.End > n {
+			t.Errorf("%s: the app heard the selection %+v in %d units", c.name, r, n)
+		}
+		// Typing goes on from a caret in range, with no edit lost or doubled.
+		app.Post(ref.Focus)
+		app.Settle()
+		app.Type(id, "!")
+		var changes []string
+		for _, s := range heard() {
+			if s, ok := strings.CutPrefix(s, "change "); ok {
+				changes = append(changes, s)
+			}
+		}
+		if len(changes) != 1 || strings.Replace(changes[0], "!", "", 1) != c.want {
+			t.Errorf("%s: typing after it reported %q, want one change of %q", c.name, changes, c.want)
+		}
 	}
 }
 

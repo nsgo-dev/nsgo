@@ -163,7 +163,7 @@ func (t *tree) key(name, text string, mods driver.Modifiers, repeat bool) bool {
 	}
 	if name == "escape" {
 		if !repeat { // one press closes one layer
-			t.emit(driver.Event{Kind: driver.EventBack})
+			t.emit(driver.Event{Kind: driver.EventBack, Text: "escape"})
 		}
 		return true
 	}
@@ -294,7 +294,9 @@ func (t *tree) editKey(v *view, name, text string, mods driver.Modifiers) bool {
 		t.replace(v, "")
 		return true
 	case "enter":
-		t.emit(driver.Event{Kind: driver.EventKeyPress, ID: v.id, Text: "Enter"})
+		if !v.inputConfig().Readonly {
+			t.emit(driver.Event{Kind: driver.EventKeyPress, ID: v.id, Text: "Enter"})
+		}
 		if v.inputConfig().Submit() == driver.SubmitBehaviorNewline || v.inputConfig().Multiline && mods.Shift {
 			t.replace(v, "\n")
 		} else {
@@ -337,6 +339,7 @@ func (t *tree) local(v *view, p driver.Point) driver.Point {
 
 func (t *tree) mouseDown(p driver.Point, mods driver.Modifiers) {
 	t.keyMatcher.Reset()
+	t.streak.Press(p, driver.PointerMouse, time.Now(), 0)
 	if t.overlay() {
 		t.overlayPointer(p, true, false)
 		return

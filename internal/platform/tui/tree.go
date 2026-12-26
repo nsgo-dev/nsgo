@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -163,6 +164,7 @@ type tree struct {
 	typing                  driver.NodeID // the field that takes typed text while nothing has the focus (driver.MountItem.Field)
 	// aux follows the right and middle buttons' presses toward an aux click.
 	aux            driver.AuxClicks
+	streak         driver.PressStreak
 	heldKeys       bool
 	send           func(driver.Event)
 	dispatchWheel  func(driver.Event) bool
@@ -257,7 +259,9 @@ func (t *tree) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemAlert:
 			if it.Alert() != nil {
-				t.alerts = append(t.alerts, newAlert(*it.Alert(), t.locale))
+				a := newAlert(*it.Alert(), t.locale)
+				a.streak = t.streak.Open(time.Now(), 0)
+				t.alerts = append(t.alerts, a)
 			}
 		case driver.ItemCapture:
 			t.emit(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoCapture})

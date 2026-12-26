@@ -318,11 +318,10 @@ func modalLayer(st *popup, motion *popupMotion, m core.Modal, d Dialog) core.Nod
 		var nodes []core.Node
 		if backdrop.Set() {
 			startingClass, endingClass := parts.Important(d.BackdropStartingClass), parts.Important(d.BackdropEndingClass)
-			nodes = append(nodes, core.View{Class: backdrop.Class, Style: parts.Fill.Merge(backdrop.Style),
+			nodes = append(nodes, parts.Backdrop(core.View{Class: backdrop.Class, Style: parts.Fill.Merge(backdrop.Style),
 				ClassFunc: func() string { return motion.classed(startingClass, endingClass) },
 				StyleFunc: motion.styled(backdrop.Fn, d.BackdropStartingStyle, d.BackdropEndingStyle),
-				OnPress:   func(core.PressEvent) { st.cancel(ReasonBackdropPress, d.NoCloseOnBackdropPress) }, NoFocus: true,
-				TestID: d.BackdropTestID})
+				TestID:    d.BackdropTestID}, func() { st.cancel(ReasonBackdropPress, d.NoCloseOnBackdropPress) }))
 		}
 		nodes = append(nodes, d.Before...)
 		// Its blank space takes presses, which would reach the backdrop.
@@ -339,7 +338,7 @@ func modalLayer(st *popup, motion *popupMotion, m core.Modal, d Dialog) core.Nod
 		nodes = append(nodes, core.Show{When: motion.closing.Get, Then: func(*core.Scope) core.Node {
 			return core.View{Style: parts.Fill, OnPress: func(core.PressEvent) {}, NoFocus: true}
 		}})
-		m.Children = nodes
+		m.Children, m.Closing = nodes, motion.closing.Get
 		// This owner shows only the modal, so its binding rests while another modal covers it (core.Scope.OnKey).
 		if confirm := st.confirm(d.OnConfirm); confirm != nil {
 			cx.OnKey("enter", confirm)

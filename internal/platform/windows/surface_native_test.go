@@ -32,6 +32,8 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	}
 	opened := make(chan opening, 1)
 	app := core.AppRoot(func(cx *core.Scope) {
+		// The app's surface stays as its only window closes, which would end the app otherwise.
+		cx.SetShutdownMode(core.ShutdownOnExplicit)
 		opened <- opening{cx, cx.OpenWindow(core.WindowOptions{Title: title + "-opened", Width: 200, Height: 100}, func(*core.Scope) core.Node {
 			return core.Shader{Program: prog, Style: core.Style{Width: driver.Pt(200), Height: driver.Pt(100)}}
 		})}

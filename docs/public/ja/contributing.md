@@ -61,7 +61,7 @@ go tool nsgo test -target harmonyos -run TestHarmonyOSPages -timeout 10m ./examp
 NSGo には 3 つのチャンネルがあります。
 
 - **正式版（`vX.Y.Z`）**：`main` ですべてのチェックとテストが通ってからタグを付けます。本番のアプリとライブラリ向けです。
-- **Nightly 版（`vX.Y.(Z+1)-nightly.YYYYMMDD`）**：`main` が変わった日に毎日作られ、ビルド済みの `nsgo` 付きの GitHub プレリリースになります。
+- **Nightly 版（`vX.Y.(Z+1)-nightly.YYYYMMDD`）**：`main` が変わった日に毎日作られ、ビルド済みの `nsgo` と、直近の正式版からの変更を比較するリンク付きの GitHub プレリリースになります。Releases に残るのは最新のものだけですが、古い版のタグは残り、`go get` で取得できます。
 - **`main` のコミット**：`go get github.com/nsgo-dev/nsgo@main` でマージ済みの変更をすぐ試せます。問題はコミットとターゲットを添えて報告してください。
 
 リリースは必要に応じて行います。ライブラリのために求めるときは、その作業へのリンクと必要な最後の NSGo のコミットを示してください。

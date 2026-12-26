@@ -31,6 +31,11 @@ func TestSystemFonts(t *testing.T) {
 			t.Fatalf("fonts not sorted at %d: %q > %q", i, fonts[i-1].Name, f.Name)
 		}
 	}
+	for name, latin := range map[string]bool{"helvetica": true, "menlo": true, "apple color emoji": false, "apple braille": false} {
+		if f, ok := byKey[name]; ok && f.Latin != latin {
+			t.Errorf("%s reported Latin=%v, want %v", f.Name, f.Latin, latin)
+		}
+	}
 	if f, ok := byKey["helvetica"]; ok && f.Monospace {
 		t.Errorf("Helvetica reported Monospace=true, want false")
 	}

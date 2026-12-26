@@ -245,6 +245,12 @@ func TestImageRefitPreservesAnimationPlayback(t *testing.T) {
 	if len(w.frames) != 1 || !w.frames[0](start.Add(110*time.Millisecond)) || slot.frame != 2 {
 		t.Fatal("refit stopped the existing frame-clock callback")
 	}
+	// Playing anew leaves the callback of the time before without a say.
+	slot.stopPlaying()
+	w.play(v, slot)
+	if len(w.frames) != 2 || w.frames[0](time.Now()) || !w.frames[1](time.Now()) {
+		t.Fatal("an earlier frame-clock callback goes on beside the new one")
+	}
 	replacement.frames[2].Pix[3] = 255
 	runtime.GC()
 	if slot.pic.frames[2].Pix[3] != 255 {

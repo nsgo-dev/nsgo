@@ -267,3 +267,19 @@ func TestZeroCatalog(t *testing.T) {
 		t.Errorf("Source() after Add = %q, want en", got)
 	}
 }
+
+func TestTextLines(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		text *i18n.Texts
+	}{
+		{"lines", i18n.NewTextLines("\nOne\n\n世界 \\n 100%\n\"two\\nlines \\x60 \"\nLast\n")},
+		{"lengths", i18n.NewTexts("One世界 \\n 100%two\nlines ` Last", []uint16{3, 0, 14, 12, 4})},
+	} {
+		for i, want := range []string{"One", "", `世界 \n 100%`, "two\nlines ` ", "Last"} {
+			if got := c.text.At(i); got != want {
+				t.Errorf("%s: text %d = %q, want %q", c.name, i, got, want)
+			}
+		}
+	}
+}

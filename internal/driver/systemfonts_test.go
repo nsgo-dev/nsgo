@@ -12,16 +12,16 @@ func TestNormalizeSystemFonts(t *testing.T) {
 		{Name: "@Microsoft YaHei"},
 		{Name: "Bad, Font"},
 		{Name: ""},
-		{Name: "JetBrains Mono", Monospace: false},
+		{Name: "JetBrains Mono", Latin: true},
 		{Name: "jetbrains mono", Monospace: true},
 		{Name: "DejaVu Sans"},
 		{Name: "inter"},
 	}
 	got := NormalizeSystemFonts(in)
 	want := []SystemFontFamily{
-		{Name: "DejaVu Sans", Monospace: false},
-		{Name: "Inter", Monospace: false},
-		{Name: "JetBrains Mono", Monospace: true},
+		{Name: "DejaVu Sans"},
+		{Name: "Inter"},
+		{Name: "JetBrains Mono", Monospace: true, Latin: true},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("NormalizeSystemFonts() = %+v, want %+v", got, want)

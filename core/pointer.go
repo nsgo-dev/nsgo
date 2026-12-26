@@ -38,6 +38,8 @@ type PressEvent struct {
 	// Keyboard is set when the last input was a key, as Return or Space
 	// pressing the focused view: a menu opened so focuses its first item.
 	Keyboard bool
+	// Carried is set when the press goes on a double click begun before the overlay or modal the view is in opened, as the second click of the double click that opened a dialog lands on the dialog's backdrop. What a press dismisses ignores such a one.
+	Carried bool
 	// Pointer is the kind of pointing device that caused the press (mouse,
 	// touch, pen, or touchpad); zero when the platform did not report it.
 	Pointer PointerKind
@@ -214,6 +216,64 @@ func (e ContextMenuEvent) Decline() {
 
 func pressOf(e driver.Event) PressEvent {
 	return PressEvent{Position: e.Point, PagePosition: e.Page, Modifiers: e.Modifiers, Clicks: max(int(e.Count), 1), Pointer: e.Pointer}
+}
+
+// followPresses notes where a press begins in t.streak, and that it ends as its view hears of it, so one held long still goes on the streak it began on.
+func (t *Tree) followPresses(ev driver.Event) {
+	if t.modality == driver.ModalityKeyboard {
+		t.pressing = 0
+		return
+	}
+	at, pointer := ev.Page, ev.Pointer
+	switch ev.Kind {
+	case driver.EventPress, driver.EventPressUp:
+		if ev.ID == t.pressing {
+			if ev.Kind == driver.EventPress {
+				t.pressing = 0
+			}
+			t.streak.Hold(t.rt.clock.Now())
+			return
+		}
+		if ev.Kind == driver.EventPressUp {
+			return
+		}
+	case driver.EventPressDown:
+		t.pressing = ev.ID
+	case driver.EventMouseDown:
+		if ev.Button != driver.MouseButtonLeft {
+			return
+		}
+	case driver.EventPressOutside:
+		at = ev.Point
+	case driver.EventTouch:
+		if ev.Phase != driver.GestureBegan || len(ev.Touches) != 1 {
+			return
+		}
+		at, pointer = ev.Touches[0].PagePosition, ev.Touches[0].Pointer
+	default:
+		return
+	}
+	if ev.Kind != driver.EventPressOutside {
+		// A page position is in its modal, which a platform may show below its host's top.
+		for n := t.node(ev.ID); n != nil; n = n.nativeParent() {
+			if n.kind == driver.KindModal {
+				o := t.surfaceBounds(n).Origin
+				at.X, at.Y = at.X+o.X, at.Y+o.Y
+				break
+			}
+		}
+	}
+	t.streak.Press(at, pointer, t.rt.clock.Now(), t.reported.DoubleClickInterval)
+}
+
+// pressCarried reports whether the last press goes on a double click begun before the overlay or modal n is in opened.
+func (t *Tree) pressCarried(n *node) bool {
+	for ; n != nil; n = n.parent {
+		if n.hoist != nil {
+			return t.streak.Carried(n.hoist.streak)
+		}
+	}
+	return false
 }
 
 func mouseOf(e driver.Event) MouseEvent {

@@ -292,6 +292,7 @@ var roles = map[driver.Role][2]string{
 	driver.RoleAlertDialog: {"AXGroup", "AXApplicationAlertDialog"},
 	// And for status; a search field is its editor (editorAttribute), as a text field is.
 	driver.RoleStatus: {"AXGroup", "AXApplicationStatus"},
+	driver.RoleTimer:  {"AXGroup", "AXApplicationTimer"},
 	// A listbox and a tree are lists, as WebKit maps ARIA's. Their items
 	// are static text that reports its state: AppKit's rows need a
 	// table's columns, and its menu items a menu.

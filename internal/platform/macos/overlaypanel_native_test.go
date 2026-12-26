@@ -3,6 +3,9 @@
 package macos
 
 import (
+	"bytes"
+	"image"
+	"image/png"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -851,4 +854,71 @@ func overlayPanelCloseDoesNotFocusTopInputOrScrollToTop(t *testing.T) {
 	if !pump(func() bool { return sc.pos() < 50 || (sc.sc.phase.kind == easing && sc.sc.phase.to < 50) }) {
 		t.Errorf("explicit Focus on top-field did not reveal it (pos=%v, phase=%+v)", sc.pos(), sc.sc.phase)
 	}
+}
+
+// A test's capture shows the overlays that have a panel of their own, as the user sees them over the window.
+func TestScreenshotShowsOverlayPanels(t *testing.T) {
+	onMain(func() { screenshotShowsOverlayPanels(t) })
+}
+
+func screenshotShowsOverlayPanels(t *testing.T) {
+	loadAppKit()
+	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+	defer pool.Send(sel("drain"))
+	window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+		apple.Rect(200, 400, 300, 200), uint(0), uint(2), false)
+	window.Send(sel("setReleasedWhenClosed:"), false)
+	defer func() {
+		window.Send(sel("close"))
+		window.Send(selRelease)
+	}()
+	ev := NewView(func(cx *core.Scope) core.Node {
+		var trigger core.Ref
+		return core.View{Style: core.Style{Width: core.Pt(300), Height: core.Pt(200), Background: core.RGB(0x0000ff)}, Children: []core.Node{
+			core.View{Ref: &trigger, Style: core.Style{Position: core.Absolute, Left: core.Pt(20), Top: core.Pt(20), Width: core.Pt(80), Height: core.Pt(30)}},
+			core.Overlay{Anchor: &trigger, Placement: core.PlaceBottom, Align: core.AlignStart, TestID: "menu",
+				Style: core.Style{Width: core.Pt(160), Height: core.Pt(80), Background: core.RGB(0xff0000)}},
+		}}
+	}, Options{Width: 300, Height: 200})
+	defer ev.Close()
+	window.Send(sel("setContentView:"), objc.ID(ev.Handle()))
+	window.Send(sel("orderFrontRegardless"))
+
+	app, mode := nsApp(), apple.NSString("kCFRunLoopDefaultMode")
+	at := func(img image.Image, x, y int) (r, b uint32) {
+		scale := img.Bounds().Dx() / 300
+		r, _, b, _ = img.At(x*scale, y*scale).RGBA()
+		return r >> 8, b >> 8
+	}
+	opened := false
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.02)
+		if e := app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), until, mode, true); e != 0 {
+			app.Send(sel("sendEvent:"), e)
+		}
+		if len(overlayPanels) == 0 {
+			continue
+		}
+		opened = true
+		data, _ := ev.s.compositedAttempt(objc.Send[apple.CGRect](ev.s.native, selBounds))
+		if data == nil {
+			continue
+		}
+		img, err := png.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		menuR, menuB := at(img, 100, 90)
+		winR, winB := at(img, 280, 180)
+		if menuR > 200 && menuB < 60 && winB > 200 && winR < 60 {
+			return
+		}
+	}
+	if !opened {
+		t.Skip("the overlay panel did not open: the test app is not active")
+	}
+	if cgWindowListCreateImageFromArray == nil {
+		t.Skip("this macOS has no CGWindowListCreateImageFromArray")
+	}
+	t.Fatal("the capture does not show the overlay's panel over the window")
 }

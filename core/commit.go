@@ -180,6 +180,11 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		// What ran since the graph last committed is this commit's, sent or not, so a later commit does not claim it. Writes that changed no tree wait for the next tree that changes.
 		causes = t.rt.takeCauses()
 	}
+	if t.streakOpened {
+		// What opened shows only now.
+		t.streakOpened = false
+		t.streak.Hold(t.rt.clock.Now())
+	}
 	if len(t.items) == 0 && (!devtools.Available || t.devNative == nil || !t.devNative.pending) {
 		return nil
 	}

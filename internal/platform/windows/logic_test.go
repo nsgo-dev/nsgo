@@ -3699,3 +3699,16 @@ func TestBlockNativeCancelsOtherPanAndPreservesOwnPan(t *testing.T) {
 		t.Fatal("setBlockNative(3) did not cancel active pan on outer")
 	}
 }
+
+// UIA has no timer, so one is a text named by the texts inside it, and no live region.
+func TestTimerElement(t *testing.T) {
+	e := &uiaElement{}
+	text := &view{kind: driver.KindText, plain: "0:10", props: &driver.ViewProps{Role: driver.RoleTimer}}
+	around := &view{kind: driver.KindView, props: &driver.ViewProps{Role: driver.RoleTimer},
+		children: []*view{{kind: driver.KindText, plain: "0:10", props: &driver.ViewProps{Role: driver.RoleText}}}}
+	for _, v := range []*view{text, around} {
+		if s := e.spec(v); s.control != ctText || s.name != "0:10" || s.live != driver.LiveRegionNone {
+			t.Errorf("a timer is control %d named %q, live %d", s.control, s.name, s.live)
+		}
+	}
+}

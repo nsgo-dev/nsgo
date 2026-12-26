@@ -886,8 +886,14 @@ func (op DrawOp) Composite() CompositeOp { return CompositeOp(op.attr) }
 // TextAlign returns the text alignment of a text or DrawTextAlign op.
 func (op DrawOp) TextAlign() TextAlign { return TextAlign(op.attr) }
 
-// ColorSpace returns the color space override of an image, vertices, or atlas op.
-func (op DrawOp) ColorSpace() ImageColorSpace { return ImageColorSpace(op.attr) }
+// ColorSpace returns the color space set for the image of a DrawImage, DrawVertices or DrawAtlas op, and sRGB for any other op, whose attr is a cap, a join or the like.
+func (op DrawOp) ColorSpace() ImageColorSpace {
+	switch op.Kind {
+	case DrawImage, DrawVertices, DrawAtlas:
+		return ImageColorSpace(op.attr)
+	}
+	return ImageColorSpaceSRGB
+}
 
 // TextBaseline returns the text baseline of a text or DrawTextBaseline op.
 func (op DrawOp) TextBaseline() TextBaseline { return TextBaseline(op.attr2) }
@@ -1538,7 +1544,9 @@ func (d *Drawing) op(o DrawOp) *Drawing {
 	case o.Kind == DrawBeginPath:
 		d.pathAside = false
 	case o.Kind.UsesPath():
-		d.restorePath()
+		if d.pathAside {
+			d.restorePath()
+		}
 	}
 	switch o.Kind {
 	case DrawFillColor, DrawStrokeColor, DrawShadow:
@@ -1592,6 +1600,18 @@ func (d *Drawing) op(o DrawOp) *Drawing {
 	if o.Shader.s != nil {
 		d.bindLanes(o.Shader.s)
 	}
+	return d
+}
+
+// pathOp records a pure path op that carries no colors, images, gradients,
+// shaders, or text, bypassing the general op switch while preserving
+// pathAside restoration and Bind semantics.
+func (d *Drawing) pathOp(o DrawOp) *Drawing {
+	if d.pathAside {
+		d.restorePath()
+	}
+	d.noBind = false
+	d.Ops = append(d.Ops, o)
 	return d
 }
 
@@ -1654,36 +1674,65 @@ func (d *Drawing) SetTransform(a, b, c, dd, e, f float32) *Drawing {
 // ResetTransform goes back to the canvas's own coordinates.
 func (d *Drawing) ResetTransform() *Drawing { return d.SetTransform(1, 0, 0, 1, 0, 0) }
 
-func (d *Drawing) BeginPath() *Drawing { return d.op(DrawOp{Kind: DrawBeginPath}) }
+func (d *Drawing) BeginPath() *Drawing {
+	d.pathAside = false
+	d.noBind = false
+	d.Ops = append(d.Ops, DrawOp{Kind: DrawBeginPath})
+	return d
+}
 
-func (d *Drawing) MoveTo(x, y float32) *Drawing { return d.op(DrawOp{Kind: DrawMoveTo, X: x, Y: y}) }
+func (d *Drawing) MoveTo(x, y float32) *Drawing {
+	return d.pathOp(DrawOp{Kind: DrawMoveTo, X: x, Y: y})
+}
 
-func (d *Drawing) LineTo(x, y float32) *Drawing { return d.op(DrawOp{Kind: DrawLineTo, X: x, Y: y}) }
+func (d *Drawing) LineTo(x, y float32) *Drawing {
+	return d.pathOp(DrawOp{Kind: DrawLineTo, X: x, Y: y})
+}
 
-func (d *Drawing) ClosePath() *Drawing { return d.op(DrawOp{Kind: DrawClosePath}) }
+func (d *Drawing) ClosePath() *Drawing { return d.pathOp(DrawOp{Kind: DrawClosePath}) }
 
 // Fill fills the current path by the nonzero rule.
-func (d *Drawing) Fill() *Drawing { return d.op(DrawOp{Kind: DrawFill}) }
+func (d *Drawing) Fill() *Drawing {
+	var flags uint8
+	if d.dither {
+		flags = drawFlagDither
+	}
+	return d.pathOp(DrawOp{Kind: DrawFill, flags: flags})
+}
 
 // FillEvenOdd fills the current path by the even-odd rule.
-func (d *Drawing) FillEvenOdd() *Drawing { return d.op(DrawOp{Kind: DrawFill, flags: drawFlagBool}) }
+func (d *Drawing) FillEvenOdd() *Drawing {
+	flags := drawFlagBool
+	if d.dither {
+		flags |= drawFlagDither
+	}
+	return d.pathOp(DrawOp{Kind: DrawFill, flags: flags})
+}
 
-func (d *Drawing) Stroke() *Drawing { return d.op(DrawOp{Kind: DrawStroke}) }
+func (d *Drawing) Stroke() *Drawing {
+	var flags uint8
+	if d.dither {
+		flags = drawFlagDither
+	}
+	return d.pathOp(DrawOp{Kind: DrawStroke, flags: flags})
+}
 
 // Clip clips later drawing to the current path, by the nonzero rule.
-func (d *Drawing) Clip() *Drawing { return d.op(DrawOp{Kind: DrawClip}) }
+func (d *Drawing) Clip() *Drawing { return d.pathOp(DrawOp{Kind: DrawClip}) }
 
 // ClipEvenOdd clips by the even-odd rule.
-func (d *Drawing) ClipEvenOdd() *Drawing { return d.op(DrawOp{Kind: DrawClip, flags: drawFlagBool}) }
+func (d *Drawing) ClipEvenOdd() *Drawing {
+	return d.pathOp(DrawOp{Kind: DrawClip, flags: drawFlagBool})
+}
 
 // QuadTo adds a quadratic curve through control point (cx, cy).
 func (d *Drawing) QuadTo(cx, cy, x, y float32) *Drawing {
-	return d.op(DrawOp{Kind: DrawQuadTo, X1: cx, Y1: cy, X: x, Y: y})
+	return d.pathOp(DrawOp{Kind: DrawQuadTo, X1: cx, Y1: cy, X: x, Y: y})
 }
 
 // CubicTo adds a cubic curve through control points 1 and 2.
 func (d *Drawing) CubicTo(x1, y1, x2, y2, x, y float32) *Drawing {
-	return d.op(DrawOp{Kind: DrawCubicTo, X1: x1, Y1: y1, X2: x2, Y2: y2, X: x, Y: y})
+	return d.pathOp(DrawOp{Kind: DrawCubicTo, X1: x1, Y1: y1, X2: x2, Y2: y2, X: x, Y: y})
 }
 
 // Arc adds an arc of radius r around (x, y) from angle a0 to a1, joined
@@ -1693,7 +1742,7 @@ func (d *Drawing) Arc(x, y, r, a0, a1 float32, ccw bool) *Drawing {
 		d.noBind = true
 		return d
 	}
-	return d.op(DrawOp{Kind: DrawArc, X: x, Y: y, X1: r, Y1: a0, X2: a1, flags: drawFlags(ccw)})
+	return d.pathOp(DrawOp{Kind: DrawArc, X: x, Y: y, X1: r, Y1: a0, X2: a1, flags: drawFlags(ccw)})
 }
 
 // ArcTo adds an arc of radius r touching the line from the current point
@@ -1737,12 +1786,12 @@ func (d *Drawing) EllipseArc(x, y, rx, ry, rotation, a0, a1 float32, ccw bool) *
 }
 
 func (d *Drawing) Rect(x, y, w, h float32) *Drawing {
-	return d.op(DrawOp{Kind: DrawRect, X: x, Y: y, W: w, H: h})
+	return d.pathOp(DrawOp{Kind: DrawRect, X: x, Y: y, W: w, H: h})
 }
 
 // RoundRect adds a rectangle with corners of radius r.
 func (d *Drawing) RoundRect(x, y, w, h, r float32) *Drawing {
-	return d.op(DrawOp{Kind: DrawRoundRect, X: x, Y: y, W: w, H: h, X1: r})
+	return d.pathOp(DrawOp{Kind: DrawRoundRect, X: x, Y: y, W: w, H: h, X1: r})
 }
 
 // RoundRectCorners adds a rectangle with a radius for each corner, from
@@ -1762,7 +1811,7 @@ func (d *Drawing) Ellipse(x, y, rx, ry float32) *Drawing {
 		d.noBind = true
 		return d
 	}
-	return d.op(DrawOp{Kind: DrawEllipse, X: x, Y: y, X1: rx, Y1: ry})
+	return d.pathOp(DrawOp{Kind: DrawEllipse, X: x, Y: y, X1: rx, Y1: ry})
 }
 
 // FillPath fills p by rule, leaving the current path as it is.

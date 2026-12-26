@@ -24,6 +24,8 @@ public class WebView extends ViewGroup {
     public String lastLoadedHTML = "";
     public Map<String, String> lastHeaders;
     public String lastEvaluatedScript = "";
+    public ValueCallback<String> lastEvaluatedCallback;
+    public DownloadListener downloads;
     public boolean stopLoadingCalled;
     public WebViewClient clientAtStopLoading;
 
@@ -57,10 +59,13 @@ public class WebView extends ViewGroup {
         this.chrome = client;
     }
 
-    public void setDownloadListener(DownloadListener listener) {}
+    public void setDownloadListener(DownloadListener listener) {
+        downloads = listener;
+    }
 
     public void evaluateJavascript(String script, ValueCallback<String> resultCallback) {
         lastEvaluatedScript = script;
+        lastEvaluatedCallback = resultCallback;
     }
 
     public String getUrl() {

@@ -132,7 +132,7 @@ func UpdaterOrigin(origin core.UpdaterOrigin) Option {
 	}
 }
 
-// Environment starts the app in env from its first frame. Under `nsgo test -target` it pins appearance, dynamic colors, reduced motion, increased contrast, captions, mono audio, differentiate without color, dim flashing lights, switch control, camera, code scanner, camera preview, timed haptic and hardware keyboard support, primary selection and primary paste, thermal state, low-power mode, battery, the login launch reason and frontmost app and its availability, even to zero values. It also pins locale, text size, device name and model, vertical bar edge, network, displays (with DisplayID) and cameras when set. Other fields, such as the OS, idiom, safe area and header heights, stay the platform's.
+// Environment starts the app in env from its first frame. Under `nsgo test -target` it pins appearance, dynamic colors, reduced motion, increased contrast, captions, mono audio, differentiate without color, dim flashing lights, switch control, camera, code scanner, camera preview, timed haptic and hardware keyboard support, primary selection and primary paste, thermal state, low-power mode, battery, the login launch reason and frontmost app and its availability, even to zero values. It also pins locale, text size, double-click interval, device name and model, vertical bar edge, network, displays (with DisplayID) and cameras when set. Other fields, such as the OS, idiom, safe area and header heights, stay the platform's.
 func Environment(env driver.Environment) Option {
 	env.AudioPlaybackControls = env.Audio
 	return func(a *App) { a.env, a.envGiven = &env, true }
@@ -613,6 +613,9 @@ type App struct {
 	Restarts      int
 	BackUnhandled int
 	backPreview   BackPreview
+	// LaunchAtLogin is whether the system starts the app at login: what desktop.SetLaunchAtLogin set last and desktop.LaunchAtLogin answers. A test sets it for a user who changes it in the system's settings. RefuseLaunchAtLogin leaves it as it is whatever the app asks, as a system does whose user or policy turned the login item off. A target changes no login item, so a test never registers itself on the computer of whoever runs it.
+	LaunchAtLogin       bool
+	RefuseLaunchAtLogin bool
 	// PopupMenu is the context menu the app shows with PopupMenu, at PopupAt, or a tray icon's menu, with a zero PopupAt; nil once it closed.
 	PopupMenu []MenuItem
 	PopupAt   core.Point

@@ -224,41 +224,269 @@ var keyOfText = [numTexts]string{
 	"richEditorMoveBlock",
 }
 
-// textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("Expand allStageDiscard Changes…Collapse MergeExpand MergeHueOpacitySaturation and brightnessHex colorPick a color from the screenColor formatCopy colorRedGreenBlueHue degreesSaturation percentBrightness percentLightness percentOpacity percentPrevious monthNext monthClearNothing foundSearchSearch commandsSearch commands…No matching commandsLoading…CommandsMoreSheet sizeEmoji pickerSearch emojiSearch emoji…No matching emojiEmoji categoriesSkin toneDefault skin toneLight skin toneMedium-light skin toneMedium skin toneMedium-dark skin toneDark skin toneRecently usedSmileys & EmotionPeople & BodyAnimals & NatureFood & DrinkTravel & PlacesActivitiesObjectsSymbolsFlagsCutCopyPasteSelect AllShow SidebarHide SidebarDetailsDrag to move the block",
-	[]uint16{
-		10, 5, 18, 14, 12, 3, 7, 25, 9, 28, 12, 10, 3, 5, 4, 11,
-		18, 18, 17, 15, 14, 10, 5, 13, 6, 15, 18, 20, 10, 8, 4, 10,
-		12, 12, 15, 17, 16, 9, 17, 15, 22, 16, 21, 14, 13, 17, 13, 16,
-		12, 15, 10, 7, 7, 5, 3, 4, 5, 10, 12, 12, 7, 22,
-	})
+// textsEn are the messages without arguments in en, one a line.
+var textsEn = i18n.NewTextLines(`
+Expand all
+Stage
+Discard Changes…
+Collapse Merge
+Expand Merge
+Hue
+Opacity
+Saturation and brightness
+Hex color
+Pick a color from the screen
+Color format
+Copy color
+Red
+Green
+Blue
+Hue degrees
+Saturation percent
+Brightness percent
+Lightness percent
+Opacity percent
+Previous month
+Next month
+Clear
+Nothing found
+Search
+Search commands
+Search commands…
+No matching commands
+Loading…
+Commands
+More
+Sheet size
+Emoji picker
+Search emoji
+Search emoji…
+No matching emoji
+Emoji categories
+Skin tone
+Default skin tone
+Light skin tone
+Medium-light skin tone
+Medium skin tone
+Medium-dark skin tone
+Dark skin tone
+Recently used
+Smileys & Emotion
+People & Body
+Animals & Nature
+Food & Drink
+Travel & Places
+Activities
+Objects
+Symbols
+Flags
+Cut
+Copy
+Paste
+Select All
+Show Sidebar
+Hide Sidebar
+Details
+Drag to move the block
+`)
 
-// textsJa are the messages without arguments in ja.
-var textsJa = i18n.NewTexts("すべて展開ステージ変更を破棄…マージを折りたたむマージを展開色相不透明度彩度と明度16進数カラー画面から色を取得カラー形式色をコピー赤緑青色相（度）彩度（パーセント）明度（パーセント）輝度（パーセント）不透明度（パーセント）前の月次の月クリア見つかりません検索コマンドを検索コマンドを検索…一致するコマンドがありません読み込み中…コマンドその他シートのサイズ絵文字ピッカー絵文字を検索絵文字を検索…一致する絵文字がありません絵文字のカテゴリスキントーンデフォルトのスキントーン明るいスキントーンやや明るいスキントーン中間のスキントーンやや濃いスキントーン濃いスキントーン最近使った項目スマイリーと感情人と体動物と自然食べ物と飲み物旅行と場所アクティビティオブジェクト記号旗カットコピーペーストすべてを選択サイドバーを表示サイドバーを非表示詳細ドラッグしてブロックを移動",
-	[]uint16{
-		15, 12, 18, 27, 18, 6, 12, 15, 17, 24, 15, 15, 3, 3, 3, 15,
-		27, 27, 27, 33, 9, 9, 9, 21, 6, 21, 24, 42, 18, 12, 9, 21,
-		21, 18, 21, 39, 24, 18, 36, 27, 33, 27, 30, 24, 21, 24, 9, 15,
-		21, 15, 21, 18, 6, 3, 9, 9, 12, 18, 24, 27, 6, 39,
-	})
+// textsJa are the messages without arguments in ja, one a line.
+var textsJa = i18n.NewTextLines(`
+すべて展開
+ステージ
+変更を破棄…
+マージを折りたたむ
+マージを展開
+色相
+不透明度
+彩度と明度
+16進数カラー
+画面から色を取得
+カラー形式
+色をコピー
+赤
+緑
+青
+色相（度）
+彩度（パーセント）
+明度（パーセント）
+輝度（パーセント）
+不透明度（パーセント）
+前の月
+次の月
+クリア
+見つかりません
+検索
+コマンドを検索
+コマンドを検索…
+一致するコマンドがありません
+読み込み中…
+コマンド
+その他
+シートのサイズ
+絵文字ピッカー
+絵文字を検索
+絵文字を検索…
+一致する絵文字がありません
+絵文字のカテゴリ
+スキントーン
+デフォルトのスキントーン
+明るいスキントーン
+やや明るいスキントーン
+中間のスキントーン
+やや濃いスキントーン
+濃いスキントーン
+最近使った項目
+スマイリーと感情
+人と体
+動物と自然
+食べ物と飲み物
+旅行と場所
+アクティビティ
+オブジェクト
+記号
+旗
+カット
+コピー
+ペースト
+すべてを選択
+サイドバーを表示
+サイドバーを非表示
+詳細
+ドラッグしてブロックを移動
+`)
 
-// textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("全部展开暂存还原更改…折叠合并展开合并色相不透明度饱和度和亮度十六进制颜色从屏幕取色颜色格式复制颜色红色绿色蓝色色相角度饱和度百分比亮度百分比明度百分比不透明度百分比上个月下个月清除未找到结果搜索搜索命令搜索命令…没有匹配的命令正在加载…命令更多面板大小表情选择器搜索表情搜索表情…没有匹配的表情表情分类肤色默认肤色浅肤色较浅肤色中等肤色较深肤色深肤色最近使用笑脸与情感人物与身体动物与自然食物与饮料旅行与地点活动物品符号旗帜剪切复制粘贴全选显示边栏隐藏边栏详情拖动以移动段落",
-	[]uint16{
-		12, 6, 15, 12, 12, 6, 12, 18, 18, 15, 12, 12, 6, 6, 6, 12,
-		18, 15, 15, 21, 9, 9, 6, 15, 6, 12, 15, 21, 15, 6, 6, 12,
-		15, 12, 15, 21, 12, 6, 12, 9, 12, 12, 12, 9, 12, 15, 15, 15,
-		15, 15, 6, 6, 6, 6, 6, 6, 6, 6, 12, 12, 6, 21,
-	})
+// textsZhHans are the messages without arguments in zh-Hans, one a line.
+var textsZhHans = i18n.NewTextLines(`
+全部展开
+暂存
+还原更改…
+折叠合并
+展开合并
+色相
+不透明度
+饱和度和亮度
+十六进制颜色
+从屏幕取色
+颜色格式
+复制颜色
+红色
+绿色
+蓝色
+色相角度
+饱和度百分比
+亮度百分比
+明度百分比
+不透明度百分比
+上个月
+下个月
+清除
+未找到结果
+搜索
+搜索命令
+搜索命令…
+没有匹配的命令
+正在加载…
+命令
+更多
+面板大小
+表情选择器
+搜索表情
+搜索表情…
+没有匹配的表情
+表情分类
+肤色
+默认肤色
+浅肤色
+较浅肤色
+中等肤色
+较深肤色
+深肤色
+最近使用
+笑脸与情感
+人物与身体
+动物与自然
+食物与饮料
+旅行与地点
+活动
+物品
+符号
+旗帜
+剪切
+复制
+粘贴
+全选
+显示边栏
+隐藏边栏
+详情
+拖动以移动段落
+`)
 
-// textsZhHant are the messages without arguments in zh-Hant.
-var textsZhHant = i18n.NewTexts("全部展開暫存捨棄變更…收合合併展開合併色相不透明度飽和度與亮度十六進位顏色從螢幕取色顏色格式複製顏色紅色綠色藍色色相角度飽和度百分比亮度百分比明度百分比不透明度百分比上個月下個月清除找不到結果搜尋搜尋指令搜尋指令…沒有符合的指令載入中…指令更多面板大小表情符號選擇器搜尋表情符號搜尋表情符號…沒有符合的表情符號表情符號分類膚色預設膚色淺膚色中淺膚色中等膚色中深膚色深膚色最近使用笑臉與情感人物與身體動物與自然食物與飲料旅遊與地點活動物品符號旗幟剪下複製貼上全選顯示側邊欄隱藏側邊欄詳細資訊拖曳以移動段落",
-	[]uint16{
-		12, 6, 15, 12, 12, 6, 12, 18, 18, 15, 12, 12, 6, 6, 6, 12,
-		18, 15, 15, 21, 9, 9, 6, 15, 6, 12, 15, 21, 12, 6, 6, 12,
-		21, 18, 21, 27, 18, 6, 12, 9, 12, 12, 12, 9, 12, 15, 15, 15,
-		15, 15, 6, 6, 6, 6, 6, 6, 6, 6, 15, 15, 12, 21,
-	})
+// textsZhHant are the messages without arguments in zh-Hant, one a line.
+var textsZhHant = i18n.NewTextLines(`
+全部展開
+暫存
+捨棄變更…
+收合合併
+展開合併
+色相
+不透明度
+飽和度與亮度
+十六進位顏色
+從螢幕取色
+顏色格式
+複製顏色
+紅色
+綠色
+藍色
+色相角度
+飽和度百分比
+亮度百分比
+明度百分比
+不透明度百分比
+上個月
+下個月
+清除
+找不到結果
+搜尋
+搜尋指令
+搜尋指令…
+沒有符合的指令
+載入中…
+指令
+更多
+面板大小
+表情符號選擇器
+搜尋表情符號
+搜尋表情符號…
+沒有符合的表情符號
+表情符號分類
+膚色
+預設膚色
+淺膚色
+中淺膚色
+中等膚色
+中深膚色
+深膚色
+最近使用
+笑臉與情感
+人物與身體
+動物與自然
+食物與飲料
+旅遊與地點
+活動
+物品
+符號
+旗幟
+剪下
+複製
+貼上
+全選
+顯示側邊欄
+隱藏側邊欄
+詳細資訊
+拖曳以移動段落
+`)
 
 // texts returns the messages without arguments in lang, nil for a
 // language the catalog lacks.

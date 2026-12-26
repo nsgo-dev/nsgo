@@ -16,7 +16,7 @@ func TestSetForcedUILanguageUpdatesThreadPreferred(t *testing.T) {
 	defer clearForcedUILanguage()
 
 	getThreadPreferred := kernel32.NewProc("GetThreadPreferredUILanguages")
-	const muiThreadLanguages = 0x00000010
+	const muiThreadLanguages = 0x40 // MUI_THREAD_LANGUAGES: the thread's own list, without the system's fallbacks
 
 	readThread := func() []string {
 		var count, size uint32

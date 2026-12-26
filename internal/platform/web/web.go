@@ -195,6 +195,7 @@ type surface struct {
 	// (setAppearance).
 	forced, hosted driver.Appearance
 	clicks         clicks
+	streak         driver.PressStreak // the presses at one place, for the alerts they open
 	pressing       pressing
 	outside        []*view // views that report presses outside them
 	alerts         []*alert
@@ -205,11 +206,15 @@ type surface struct {
 	live           js.Value // the region announcements are read from
 	liveTimer      js.Value // clears the live region after announceClearDelay
 	liveClear      js.Func
-	watch          watch
-	env            driver.Environment // as last sent
-	gestures       gestures
-	slops          map[*view]bool // the views with a hit slop
-	slopsMoved     bool           // where the slops go may have changed
+	// composedEdit is the field that reported an edit of a composing text in the browser's current task, which composedEditTimer ends.
+	composedEdit      *webInput
+	composedEditTimer js.Value
+	composedEditClear js.Func
+	watch             watch
+	env               driver.Environment // as last sent
+	gestures          gestures
+	slops             map[*view]bool // the views with a hit slop
+	slopsMoved        bool           // where the slops go may have changed
 	// canvasImages are the images canvases draw, bounded by count and byte budget, by ImageSource.Key.
 	canvasImages boundedImageCache[*canvasImage]
 	// svgImages caches browser-rendered SVG documents drawn through core.SVG
@@ -3010,6 +3015,7 @@ var roles = map[driver.Role]string{
 	driver.RoleMenuItemCheckbox: "menuitemcheckbox",
 	driver.RoleMenuItemRadio:    "menuitemradio",
 	driver.RoleStatus:           "status",
+	driver.RoleTimer:            "timer",
 	driver.RoleSearchField:      "searchbox",
 }
 
@@ -3939,6 +3945,14 @@ func (s *surface) closeResources() {
 		s.liveClear.Release()
 		s.liveClear = js.Func{}
 	}
+	if s.composedEditTimer.Truthy() {
+		js.Global().Call("clearTimeout", s.composedEditTimer)
+		s.composedEditTimer = js.Undefined()
+	}
+	if !s.composedEditClear.IsUndefined() {
+		s.composedEditClear.Release()
+		s.composedEditClear = js.Func{}
+	}
 	if s.live.Truthy() && s.live.Get("remove").Type() == js.TypeFunction {
 		s.live.Call("remove")
 	}
@@ -4351,7 +4365,7 @@ func (s *surface) escape(e js.Value) {
 		return
 	}
 	if el := s.doc.Get("activeElement"); !editing(el) || s.fieldOf(el) != nil {
-		s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
+		s.engine.Dispatch(driver.Event{Kind: driver.EventBack, Text: "escape"})
 	}
 }
 

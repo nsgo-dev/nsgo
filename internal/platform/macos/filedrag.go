@@ -72,18 +72,39 @@ func fileDragMask(self objc.ID, _ objc.SEL, _ objc.ID, _ int) uint {
 	return mask
 }
 
-func fileDragEnded(self objc.ID, _ objc.SEL, _ objc.ID, _ apple.CGPoint, op uint) {
+func fileDragEnded(self objc.ID, _ objc.SEL, _ objc.ID, point apple.CGPoint, op uint) {
 	v := views[self]
 	if v == nil || v.native != self || v.surface == nil {
 		return
 	}
-	// The session took the mouse's release, which ends the touch the press began.
+	s := v.surface
+	// The session took the mouse's release, which ends the touch the press began and the left button the press reported.
 	const leftMouseUp = 2 // NSEventTypeLeftMouseUp
 	nsApp := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
-	if up := nsApp.Send(sel("currentEvent")); up != 0 && objc.Send[int](up, sel("type")) == leftMouseUp {
-		v.surface.touch(up, func(s *surface, p driver.Point) (driver.Event, bool) { return s.mouse.Up(p) })
+	up := nsApp.Send(sel("currentEvent"))
+	loc := apple.CGPoint{}
+	var mods driver.Modifiers
+	if up != 0 {
+		mods = apple.Modifiers(objc.Send[uint](up, sel("modifierFlags")))
 	}
-	v.surface.engine.Dispatch(driver.Event{Kind: driver.EventDragFilesEnd, ID: v.id, Index: dragOperation(op)})
+	if up != 0 && objc.Send[int](up, sel("type")) == leftMouseUp {
+		loc = eventLocation(up)
+		s.touch(up, func(s *surface, p driver.Point) (driver.Event, bool) { return s.mouse.Up(p) })
+	} else {
+		// The drag ended at point, in screen coordinates, as a cancelled drag does before the button's release.
+		w := s.window
+		if w == 0 {
+			w = self.Send(selWindow)
+		}
+		if w != 0 {
+			loc = objc.Send[apple.CGPoint](w, sel("convertPointFromScreen:"), point)
+		}
+	}
+	prevDevice := s.device
+	s.device = released(eventDevice(up))
+	s.releaseMouseButtonAfterDrag(loc, mods)
+	s.device = prevDevice
+	s.engine.Dispatch(driver.Event{Kind: driver.EventDragFilesEnd, ID: v.id, Index: dragOperation(op)})
 }
 
 // dragOperation is the driver's DragOperation for the NSDragOperation a destination took.

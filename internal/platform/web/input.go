@@ -74,7 +74,7 @@ type webInput struct {
 
 // createInput puts an <input> in v's element.
 func (s *surface) createInput(v *view) {
-	v.input = &webInput{fs: field.State{ID: v.id, Dispatch: s.engine.Dispatch}}
+	v.input = &webInput{fs: field.State{ID: v.id, Dispatch: s.engine.Dispatch, Inline: true}}
 	s.setFieldElement(v, "input")
 }
 
@@ -139,7 +139,7 @@ func (s *surface) setFieldElement(v *view, tag string) {
 		// The committed text goes first; browsers differ in whether its
 		// input event comes before or after this.
 		s.fieldEdited(v)
-		s.compose(v, false, "")
+		s.endComposition(v, s.composedEdit == in)
 	})
 	on("keydown", func(e js.Value) {
 		key := e.Get("key").String()
@@ -153,19 +153,17 @@ func (s *surface) setFieldElement(v *view, tag string) {
 			lineBreak := tag == "textarea" && (e.Get("shiftKey").Bool() || e.Get("altKey").Bool())
 			insert, blur := in.fs.Return(s.fieldText(v), lineBreak)
 			if insert {
-				if !in.fs.Config.Readonly {
-					in.fs.Key("Enter")
-				}
+				in.fs.Key("Enter")
 				return
 			}
 			e.Call("preventDefault")
 			if blur {
 				el.Call("blur")
 			}
-		case (key == "Backspace" || key == "Escape") && !composing && !in.fs.Config.Readonly:
+		case key == "Backspace" && !composing && !in.fs.Config.Readonly:
 			// Text comes with beforeinput (fieldTyped), but a Backspace that deletes nothing has only its key.
-			in.fs.Key(key)
-			in.deleted = key == "Backspace"
+			in.fs.Key("Backspace")
+			in.deleted = true
 		}
 	})
 	for _, name := range []string{"select", "keyup", "pointerup"} {
@@ -270,6 +268,15 @@ func (s *surface) compose(v *view, composing bool, text string) {
 	}
 }
 
+// endComposition is compose ending the composition. answered says a value the app set is newer than what is composed: the app ended the composition, or answered the edit that committed it, which the browser reports just before the end.
+func (s *surface) endComposition(v *view, answered bool) {
+	if !answered || v.input.doc != nil {
+		s.compose(v, false, "")
+	} else if value, apply := v.input.fs.End(v.inner.Get("value").String()); apply {
+		s.setFieldValue(v, value)
+	}
+}
+
 // setFieldValue puts the app's text in v's field, whose caret the browser would move to the end, and keeps a focused field's caret where driver.CaretAfter puts it. Setting the text the field shows would move the caret too.
 func (s *surface) setFieldValue(v *view, text string) {
 	el := v.inner
@@ -316,7 +323,10 @@ func (s *surface) fieldEdited(v *view) {
 	in, el := v.input, v.inner
 	now := el.Get("value").String()
 	if in.doc == nil {
-		in.fs.Edited(now)
+		if in.fs.Edited(now) && in.fs.Composing() {
+			// A composition's commit and its end come in one task.
+			s.noteComposedEdit(in)
+		}
 		return
 	}
 	value, ok := in.doc.edited(in.fs.Known(), now)
@@ -327,6 +337,21 @@ func (s *surface) fieldEdited(v *view) {
 		return
 	}
 	in.fs.Edited(value)
+}
+
+// noteComposedEdit keeps in as composedEdit until the browser's current task is over.
+func (s *surface) noteComposedEdit(in *webInput) {
+	if s.composedEditClear.IsUndefined() {
+		s.composedEditClear = js.FuncOf(func(js.Value, []js.Value) any {
+			s.composedEdit, s.composedEditTimer = nil, js.Undefined()
+			return nil
+		})
+	}
+	if s.composedEditTimer.Truthy() {
+		js.Global().Call("clearTimeout", s.composedEditTimer)
+	}
+	s.composedEdit = in
+	s.composedEditTimer = js.Global().Call("setTimeout", s.composedEditClear, 0)
 }
 
 // setFieldDocument is ViewProps.Document for v's field: the field shows the document in a textarea, which holds its lines, in place of its value.
@@ -344,6 +369,8 @@ func (s *surface) setFieldDocument(v *view, d *driver.AccessibilityDocument) {
 	} else {
 		in.doc = &fieldDoc{latest: d}
 	}
+	// A document's field edits its value by the document, which takes in the value at the composition's end.
+	in.fs.Inline = in.doc == nil
 	if in.config != nil {
 		s.setInput(v, in.config)
 	}
@@ -410,7 +437,7 @@ func (s *surface) commitComposition(v *view) {
 		return
 	}
 	if in.fs.Holds() {
-		s.compose(v, false, "")
+		s.endComposition(v, true)
 		return
 	}
 	in.refocusing = true

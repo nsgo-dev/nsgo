@@ -451,6 +451,35 @@ type backHandler struct {
 	previewed     func()
 	onProgress    func(BackProgress)
 	takes         func() bool
+	ignoreEscape  bool
+}
+
+type forwardHandler struct {
+	owner, within *Scope
+	fn            func() bool
+}
+
+// SwipeNavDirection is whether a desktop horizontal swipe navigates back or forward.
+type SwipeNavDirection uint8
+
+const (
+	SwipeNavBack SwipeNavDirection = iota
+	SwipeNavForward
+)
+
+// SwipeNavEvent reports real-time progress for a desktop trackpad horizontal
+// navigation swipe so apps can render a Chrome-style edge indicator that
+// follows the fingers and commits on release.
+type SwipeNavEvent struct {
+	Direction SwipeNavDirection
+	Phase     GesturePhase
+	Progress  float32
+	Committed bool
+}
+
+type swipeNavHandler struct {
+	owner, within *Scope
+	fn            func(SwipeNavEvent)
 }
 
 // confineKey is where Confine marks an owner.
@@ -636,6 +665,11 @@ type BackOptions struct {
 	// which previews its way out of the app. Without it the handler is
 	// taken to take back whenever it is shown.
 	Takes func() bool
+	// IgnoreEscape skips this handler when back came from the Escape key,
+	// letting navigation history handlers respond to trackpad swipes, mouse
+	// back buttons, Cmd-[ / Option-Left and Android back without letting
+	// Escape switch pages.
+	IgnoreEscape bool
 }
 
 // OnBackPressWith is OnBackPress taking back as opts say.
@@ -651,7 +685,7 @@ func (cx *Scope) OnBackPressWith(fn func() bool, opts BackOptions) {
 	if opts.Preview != nil && opts.OnProgress != nil {
 		panic("core: BackOptions cannot set both Preview and OnProgress")
 	}
-	b := &backHandler{owner: owner, within: confinement(owner), fn: fn, preview: opts.Preview, previewed: opts.Previewed, onProgress: opts.OnProgress, takes: opts.Takes}
+	b := &backHandler{owner: owner, within: confinement(owner), fn: fn, preview: opts.Preview, previewed: opts.Previewed, onProgress: opts.OnProgress, takes: opts.Takes, ignoreEscape: opts.IgnoreEscape}
 	t.backs = append(t.backs, b)
 	t.backPlaces = nil
 	b.owner.addCleanup(func() {
@@ -663,6 +697,40 @@ func (cx *Scope) OnBackPressWith(fn func() bool, opts BackOptions) {
 		if t.backProgress == b {
 			t.backProgress, t.backEdge = nil, 0
 		}
+	})
+}
+
+// OnForwardPress runs fn when forward navigation is triggered (trackpad swipe,
+// mouse forward button, Cmd-] on macOS or Option-Right / Alt+Right) while the
+// current owner lives and the user can see what it shows, newest handler first.
+// fn returns true to consume the event.
+func (cx *Scope) OnForwardPress(fn func() bool) {
+	owner := cx.current()
+	t := owner.tree()
+	if t == nil {
+		return
+	}
+	f := &forwardHandler{owner: owner, within: confinement(owner), fn: fn}
+	t.forwards = append(t.forwards, f)
+	f.owner.addCleanup(func() {
+		t.forwards = slices.DeleteFunc(t.forwards, func(o *forwardHandler) bool { return o == f })
+	})
+}
+
+// OnSwipeNav runs fn with live progress updates during a desktop trackpad
+// horizontal navigation swipe (began, changed, ended, cancelled) while the
+// current owner lives and the user can see what it shows.
+func (cx *Scope) OnSwipeNav(fn func(SwipeNavEvent)) {
+	owner := cx.current()
+	t := owner.tree()
+	if t == nil {
+		return
+	}
+	h := &swipeNavHandler{owner: owner, within: confinement(owner), fn: fn}
+	t.swipeNavs = append(t.swipeNavs, h)
+	h.owner.addCleanup(func() {
+		t.swipeNavs = slices.DeleteFunc(t.swipeNavs, func(o *swipeNavHandler) bool { return o == h })
+		t.activeSwipeNavs = slices.DeleteFunc(t.activeSwipeNavs, func(o *swipeNavHandler) bool { return o == h })
 	})
 }
 

@@ -99,7 +99,7 @@ type Options struct {
 	TakePhoto func(driver.PickRequest, func(*driver.PickedFile, error))
 	// ScanCode, when set, answers the codes the app asks to scan in place of the platform's camera, on every target: done takes the code read, nil when the user closes the scanner, or why it failed, and may be called on any goroutine.
 	ScanCode func(driver.ScanRequest, func(*driver.ScannedCode, error))
-	// Answer, when set, sees each permission request (driver.ItemPermission and ItemNotificationPermission), notification to show (ItemShowNotification), URL to open (ItemOpenURL) and file to open, reveal or trash (ItemOpenFile, ItemRevealFile and ItemTrashFile) of the app's surfaces before the platform does, on every target, with the number of its surface as Observe has it, and reports whether the test answers it instead: the platform then never sees it, and the test answers through dispatch, on any goroutine, as the platform would. It runs on the engine's goroutine, may not block, and may not keep it.
+	// Answer, when set, sees each permission request (driver.ItemPermission and ItemNotificationPermission), notification to show (ItemShowNotification), URL to open (ItemOpenURL), file to open, reveal or trash (ItemOpenFile, ItemRevealFile and ItemTrashFile) and start at login to set or read (ItemSetLaunchAtLogin and ItemLaunchAtLogin) of the app's surfaces before the platform does, on every target, with the number of its surface as Observe has it, and reports whether the test answers it instead: the platform then never sees it, and the test answers through dispatch, on any goroutine, as the platform would. It runs on the engine's goroutine, may not block, and may not keep it.
 	Answer func(surface uint32, it *driver.MountItem, dispatch func(driver.Event)) bool
 }
 
@@ -440,6 +440,9 @@ func Pin(env driver.Environment, p EnvironmentPin) driver.Environment {
 		}
 		if pin.FontScale != 0 {
 			env.FontScale = pin.FontScale
+		}
+		if pin.DoubleClickInterval != 0 {
+			env.DoubleClickInterval = pin.DoubleClickInterval
 		}
 		if pin.DeviceName != "" {
 			env.DeviceName = pin.DeviceName

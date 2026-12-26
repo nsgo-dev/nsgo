@@ -1100,7 +1100,7 @@ func (f *frame) buildRow(
 		if selMode == selInline && sel && x >= selA && x <= selB {
 			fg = selFg
 		}
-		if c.Codepoint == kittyPlaceholder {
+		if c.Codepoint == vt.ImagePlaceholder {
 			continue
 		}
 		if st.underline != 0 {
@@ -1560,19 +1560,23 @@ func (v *view) copyPrimarySelection() {
 
 // copy puts the selection on the clipboard.
 func (v *view) copy() {
-	t := v.t
-	if t == nil {
-		return
-	}
-	t.mu.Lock()
-	var text string
-	if t.term != nil {
-		text, _ = t.term.SelectionText()
-	}
-	t.mu.Unlock()
-	if text != "" {
+	if text := v.selectedText(); text != "" {
 		v.cx.SetClipboard(text)
 	}
+}
+
+func (v *view) selectedText() string {
+	t := v.t
+	if t == nil {
+		return ""
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.term == nil {
+		return ""
+	}
+	text, _ := t.term.SelectionText()
+	return text
 }
 
 // selectAll selects the scrollback and the screen.

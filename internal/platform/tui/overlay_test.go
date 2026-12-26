@@ -275,3 +275,27 @@ func TestNarrowTerminalAlertsMenusAndGridSurvive(t *testing.T) {
 	}})
 	_ = tr2.render(1, 1)
 }
+
+// The second click of a double click that opened a cancelable alert lands outside it and leaves it open; a press elsewhere closes it.
+func TestDoubleClickKeepsTheAlertItOpened(t *testing.T) {
+	tr, events := fixture()
+	press := func(x, y int) {
+		tr.mouseDown(cellPoint(x, y), driver.Modifiers{})
+		tr.mouseUp(cellPoint(x, y), driver.Modifiers{})
+	}
+	tr.render(60, 20)
+	press(1, 1)
+	tr.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{{Kind: driver.ItemAlert, Payload: &driver.AlertConfig{
+		ID: 4, Title: "Share", Cancelable: true, Actions: []driver.AlertAction{{Label: "Copy"}},
+	}}}})
+	tr.render(60, 20)
+	n := len(*events)
+	press(1, 1)
+	if len(tr.alerts) != 1 || len(*events) != n {
+		t.Fatalf("the second click closed the alert: %+v", (*events)[n:])
+	}
+	press(1, 18)
+	if len(tr.alerts) != 0 {
+		t.Fatal("a press outside elsewhere left the alert open")
+	}
+}

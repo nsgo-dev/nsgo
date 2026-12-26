@@ -10,13 +10,15 @@ import (
 type SystemFontFamily struct {
 	Name      string
 	Monospace bool
+	// Latin tells that the font has the letters A to Z, which fonts of emoji, symbols and some scripts lack.
+	Latin bool
 }
 
 // SystemFontLister is set by a backend that enumerates installed system font families.
 var SystemFontLister func() []SystemFontFamily
 
 // NormalizeSystemFonts trims, filters unusable internal/comma-bearing names,
-// deduplicates case-insensitively (combining Monospace flags), and sorts
+// deduplicates case-insensitively (combining the flags), and sorts
 // system font families by name.
 func NormalizeSystemFonts(in []SystemFontFamily) []SystemFontFamily {
 	if len(in) == 0 {
@@ -31,13 +33,12 @@ func NormalizeSystemFonts(in []SystemFontFamily) []SystemFontFamily {
 		}
 		key := strings.ToLower(name)
 		if idx, ok := byKey[key]; ok {
-			if f.Monospace {
-				out[idx].Monospace = true
-			}
+			out[idx].Monospace = out[idx].Monospace || f.Monospace
+			out[idx].Latin = out[idx].Latin || f.Latin
 			continue
 		}
 		byKey[key] = len(out)
-		out = append(out, SystemFontFamily{Name: name, Monospace: f.Monospace})
+		out = append(out, SystemFontFamily{Name: name, Monospace: f.Monospace, Latin: f.Latin})
 	}
 	if len(out) == 0 {
 		return nil

@@ -18,7 +18,6 @@ const (
 	wicDecoderComponent          = 1
 	wicEnumerateDefault          = 0
 	wicCodecGetMimeTypes         = 16
-	wicCodecMatchesMimeType      = 22
 	enumUnknownNext              = 3
 	wicEnumerationEnd            = 1 // S_FALSE from IEnumUnknown.Next.
 )
@@ -34,21 +33,10 @@ var wicMayDecodeWebP = sync.OnceValue(func() bool {
 	return registered || err != nil
 })
 
+// wicHasDecoder reports whether a registered decoder reads mime. It compares the codecs' lists, as their MatchesMimeType is not implemented (E_NOTIMPL).
 func wicHasDecoder(factory *comObject, mime string) (bool, error) {
-	name, err := syscall.UTF16PtrFromString(mime)
-	if err != nil {
-		return false, err
-	}
-	found := false
-	err = eachWICDecoder(factory, func(info *comObject) (bool, error) {
-		var matches int32
-		if hr := info.call(wicCodecMatchesMimeType, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&matches))); failed(hr) {
-			return false, hresultError("windows: match image codec MIME type", hr)
-		}
-		found = matches != 0
-		return found, nil
-	})
-	if found {
+	mimes, err := wicDecoderMIMETypes(factory)
+	if slices.Contains(mimes, mime) {
 		return true, nil
 	}
 	return false, err
@@ -59,32 +47,31 @@ func wicHasDecoder(factory *comObject, mime string) (bool, error) {
 // not read.
 func wicDecoderMIMETypes(factory *comObject) ([]string, error) {
 	mimes := map[string]bool{}
-	err := eachWICDecoder(factory, func(info *comObject) (bool, error) {
+	err := eachWICDecoder(factory, func(info *comObject) error {
 		var n uint32
 		if hr := info.call(wicCodecGetMimeTypes, 0, 0, uintptr(unsafe.Pointer(&n))); failed(hr) {
-			return false, hresultError("windows: read image codec MIME types", hr)
+			return hresultError("windows: read image codec MIME types", hr)
 		}
 		if n == 0 {
-			return false, nil
+			return nil
 		}
 		buf := make([]uint16, n)
 		if hr := info.call(wicCodecGetMimeTypes, uintptr(n), uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n))); failed(hr) {
-			return false, hresultError("windows: read image codec MIME types", hr)
+			return hresultError("windows: read image codec MIME types", hr)
 		}
 		for mime := range strings.SplitSeq(syscall.UTF16ToString(buf), ",") {
 			if mime = strings.ToLower(strings.TrimSpace(mime)); mime != "" {
 				mimes[mime] = true
 			}
 		}
-		return false, nil
+		return nil
 	})
 	return slices.Sorted(maps.Keys(mimes)), err
 }
 
-// eachWICDecoder calls fn with the codec info of each registered decoder
-// until fn reports it is done. It returns an error that stops the
+// eachWICDecoder calls fn with the codec info of each registered decoder. It returns an error that stops the
 // enumeration, or else the last error from a decoder it skipped.
-func eachWICDecoder(factory *comObject, fn func(info *comObject) (done bool, err error)) error {
+func eachWICDecoder(factory *comObject, fn func(info *comObject) error) error {
 	var decoders *comObject
 	if hr := factory.call(wicCreateComponentEnumerator, wicDecoderComponent, wicEnumerateDefault,
 		uintptr(unsafe.Pointer(&decoders))); failed(hr) || decoders == nil {
@@ -112,11 +99,8 @@ func eachWICDecoder(factory *comObject, fn func(info *comObject) (done bool, err
 			probeError = hresultError("windows: read image codec info", hr)
 			continue
 		}
-		done, err := fn(info)
+		err := fn(info)
 		info.release()
-		if done {
-			return nil
-		}
 		if err != nil {
 			probeError = err
 		}

@@ -99,6 +99,18 @@ final class WebDownload {
         return extension == null || extension.isEmpty() ? "download" : "download." + extension;
     }
 
+    /** The file beside path that download id is written to until it is complete, as driver.WebDownloadStagePath names it, so that two downloads to one file never write the same one. */
+    static File stage(File path, String id) {
+        return new File(path.getParentFile(), "." + path.getName() + ".nsgo-" + id.replaceAll("[^A-Za-z0-9_-]", "_") + ".part");
+    }
+
+    /** How many bytes base64 text without line breaks holds. */
+    static long base64Size(String text) {
+        int end = text.length();
+        while (end > 0 && text.charAt(end - 1) == '=') end--;
+        return end * 3L / 4;
+    }
+
     /** The media type a data: URL names, without its parameters, or "". */
     static String dataType(String url) {
         if (url == null) return "";

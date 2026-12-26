@@ -415,6 +415,27 @@ func TestStepsFailOnManyDisabledOrMissingViews(t *testing.T) {
 	Start(t, root).Press("text:Go >> nth=1")
 }
 
+// Submit and KeyPress of Enter press Return in a read-only field, which takes no other step that types.
+func TestReturnStepsTakeAReadonlyField(t *testing.T) {
+	var log []string
+	root := func(*core.Scope) core.Node {
+		return core.Input{TestID: "ro", Readonly: true, DefaultValue: "text", OnSubmit: func(s string) { log = append(log, "submit "+s) },
+			OnKeyPress: func(k string) { log = append(log, "key "+k) }}
+	}
+	a := Start(t, root)
+	a.Submit("id:ro")
+	a.KeyPress("id:ro", "Enter")
+	if want := []string{"submit text", "submit text"}; !slices.Equal(log, want) {
+		t.Errorf("the steps ran %q, want %q", log, want)
+	}
+	if a.Find("id:ro").Focused {
+		t.Error("the field kept the focus")
+	}
+	if msg := fails(t, func(tb testing.TB) { Start(tb, root).KeyPress("id:ro", "x") }); !strings.Contains(msg, "disabled") {
+		t.Errorf("another key failed with %q", msg)
+	}
+}
+
 // WaitFor waits for exactly one view, and a timeout says whether none or several matched and how to narrow several.
 func TestWaitForSaysWhyItTimedOut(t *testing.T) {
 	root := func(*core.Scope) core.Node {
@@ -2572,5 +2593,36 @@ func TestPressEventPointerAndMobileHoverDefaults(t *testing.T) {
 	mobile.Hover("id:btn")
 	if hovered.Pointer != core.PointerMouse {
 		t.Fatalf("mobile Hover MouseEvent.Pointer = %v, want PointerMouse", hovered.Pointer)
+	}
+}
+
+func TestEscapeSkipsIgnoreEscapeAndForwardRunsOnForwardPress(t *testing.T) {
+	var log []string
+	var field core.Ref
+	app := Start(t, func(cx *core.Scope) core.Node {
+		cx.OnBackPressWith(func() bool {
+			log = append(log, "back")
+			return true
+		}, core.BackOptions{IgnoreEscape: true})
+		cx.OnForwardPress(func() bool {
+			log = append(log, "forward")
+			return true
+		})
+		return core.Input{Ref: &field, TestID: "in", DefaultValue: "hi"}
+	})
+	app.Key("escape")
+	if len(log) != 0 {
+		t.Fatalf("Escape triggered IgnoreEscape handler: %v", log)
+	}
+	app.Post(field.Focus)
+	app.Settle()
+	app.Key("escape")
+	if len(log) != 0 {
+		t.Fatalf("Escape in focused input triggered IgnoreEscape handler: %v", log)
+	}
+	app.Back()
+	app.Forward()
+	if want := []string{"back", "forward"}; !slices.Equal(log, want) {
+		t.Fatalf("Back + Forward log = %v, want %v", log, want)
 	}
 }

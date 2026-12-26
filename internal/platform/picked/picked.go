@@ -22,6 +22,7 @@ import (
 	"golang.org/x/image/webp"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 )
 
 // Prepare returns files as r asks for them: at most r.Limit, each with
@@ -164,7 +165,7 @@ func decodeConfig(data []byte, mime string) (image.Config, string, error) {
 func decode(data []byte, mime string) (image.Image, error) {
 	switch mime {
 	case "image/webp":
-		return webp.Decode(bytes.NewReader(data))
+		return imagedecode.DecodeWebP(data)
 	case "image/gif":
 		return gif.Decode(bytes.NewReader(data))
 	}

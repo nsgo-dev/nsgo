@@ -76,8 +76,9 @@ func TestSelectionAreaSelectsAcrossTexts(t *testing.T) {
 		scale = float64(dpi) / 96
 	}
 	px := func(p driver.Points) int32 { return int32(float64(p) * scale) }
-	if c, ok := waitForPixel(t, hwnd, px(red.X), px(red.Y), 0xff0000, 3*time.Second); !ok {
-		t.Errorf("pixel under the highlight = %06x, want red", c)
+	// An opaque selection color is drawn as a tint at the platform's highlight opacity, 0.3 (driver.HighlightTint).
+	if c, ok := waitForPixel(t, hwnd, px(red.X), px(red.Y), 0xffb2b2, 3*time.Second); !ok {
+		t.Errorf("pixel under the highlight = %06x, want ffb2b2", c)
 	}
 	onMain(t, hwnd, func(w *window) {
 		w.selectKey(vkEscape)
@@ -186,7 +187,8 @@ func TestLinkTextSelects(t *testing.T) {
 		for _, v := range w.views {
 			if v != nil && v.kind == driver.KindText && v.plain == "link and more text" {
 				b, _ := w.surfaceBounds(v)
-				at = driver.Point{X: b.Origin.X + 2, Y: b.Origin.Y + b.Size.Height/2}
+				// Within the first half of the narrow "l", where a drag starts before it.
+				at = driver.Point{X: b.Origin.X + 1, Y: b.Origin.Y + b.Size.Height/2}
 				width = b.Size.Width
 			}
 		}

@@ -162,7 +162,7 @@ func fieldApp(title string) func(*core.Scope) core.Node {
 			cx.SetTitle(fmt.Sprintf("%s|%s|%d|%d|%d|%v", title, text.Get(), focused.Get(), blurred.Get(),
 				submitted.Get(), open.Get()))
 		})
-		cx.OnKey("f2", func() { open.Update(func(o bool) bool { return !o }) })
+		cx.OnKeyWith("f2", core.KeyOptions{OverModals: true}, func() { open.Update(func(o bool) bool { return !o }) })
 		return core.View{
 			Style: core.Style{Width: driver.Pt(320), Height: driver.Pt(200), Padding: driver.All(10),
 				Background: driver.RGB(0xffffff)},
@@ -194,9 +194,23 @@ func TestDrawnFieldEditsSelectsAndIsCovered(t *testing.T) {
 	}
 	title := "nsgo-field"
 	hwnd := startApp(t, title+"||0|0|0|false", fieldApp(title), 320, 200)
-	// A click in the field focuses it.
+	// A click in the field focuses it, once it is laid out: the title can come first.
 	var px, py int32
-	onMain(t, hwnd, func(w *window) { px, py = w.px(100), w.px(30) })
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var hit bool
+		onMain(t, hwnd, func(w *window) {
+			px, py = w.px(100), w.px(30)
+			for _, v := range w.views {
+				hit = hit || v != nil && v.field != nil && v.frame.Size.Width > 0
+			}
+		})
+		if hit {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the field was not laid out")
+		}
+	}
 	click(t, hwnd, px, py)
 	waitForTitle(t, hwnd, title+"||1|0|0|false", 5*time.Second)
 
@@ -1073,6 +1087,18 @@ func TestWheelScrollsThroughAnOverlay(t *testing.T) {
 	}
 }
 
+// rootWindow returns the app's root window hwnd belongs to. A hidden tray surface initially inherits the app's title, so FindWindow can find it first; tests and their cleanup must use the root.
+func rootWindow(t *testing.T, hwnd uintptr) uintptr {
+	t.Helper()
+	onMain(t, hwnd, func(w *window) {
+		for w.hostWindow != nil {
+			w = w.hostWindow
+		}
+		hwnd = w.hwnd
+	})
+	return hwnd
+}
+
 // startApp runs app in a window titled title and returns it, closed when
 // the test ends.
 func startApp(t *testing.T, title string, app engine.App, width, height driver.Points) uintptr {
@@ -1104,14 +1130,7 @@ func startAppWith(t *testing.T, app engine.App, opts Options) uintptr {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the test app's engine did not start")
 	}
-	hwnd := waitForWindow(t, opts.Title, done)
-	// A hidden tray surface initially inherits the app's title. FindWindow can find it first; tests and cleanup must use the app's root HWND.
-	onMain(t, hwnd, func(w *window) {
-		for w.hostWindow != nil {
-			w = w.hostWindow
-		}
-		hwnd = w.hwnd
-	})
+	hwnd := rootWindow(t, waitForWindow(t, opts.Title, done))
 	t.Cleanup(func() {
 		if opts.test != nil {
 			// A test host's window ignores quit requests (finishQuit), so WM_CLOSE cannot end it: destroy it as the test host does (closeTestApp).
@@ -1761,7 +1780,8 @@ func TestHoverFollowsThePointerOverDragAreas(t *testing.T) {
 			core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 				Style:        core.Style{Width: driver.Pt(100), Height: driver.Pt(80), Background: driver.RGB(0x123456)},
 				OnMouseEnter: func(core.MouseEvent) { in.Add(1) },
-				OnMouseMove:  func(core.MouseEvent) { moves.Add(1) },
+				// The engine merges moves that wait together into one, which holds the earlier ones as samples.
+				OnMouseMove:  func(e core.MouseEvent) { moves.Add(1 + int32(len(e.Coalesced()))) },
 				OnMouseLeave: func(core.MouseEvent) { out.Add(1) }},
 		}}
 	}

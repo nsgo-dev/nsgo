@@ -19,6 +19,14 @@ type Ref struct{ v *view }
 // item's Disabled follows it.
 func (r *Ref) Selected() bool { return r.v != nil && r.v.selected.Get() }
 
+// SelectedText returns the selected text as Copy would put it on the clipboard: soft-wrapped lines joined and trailing spaces trimmed. It is "" without a selection. Call it from an event, as it is not a signal; Selected is.
+func (r *Ref) SelectedText() string {
+	if r.v == nil {
+		return ""
+	}
+	return r.v.selectedText()
+}
+
 // Copy puts the selection on the clipboard.
 func (r *Ref) Copy() {
 	if r.v != nil {

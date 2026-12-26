@@ -439,6 +439,16 @@ const (
 	EventWebDownloadStart
 	// EventBackgroundTimeExpired reports that the system refused ItemHoldBackgroundTime Count or took its time back. It names no view and has no EventMask bit.
 	EventBackgroundTimeExpired
+	// EventForward is the desktop forward navigation gesture, mouse forward
+	// button, or Cmd-] / Option-Right shortcut. It names no view and has no
+	// EventMask bit.
+	EventForward
+	// EventSwipeNav reports continuous progress for a desktop trackpad
+	// horizontal navigation swipe: Phase is GestureBegan/Changed/Ended/Cancelled,
+	// Index is 0 (back / left edge) or 1 (forward / right edge), Value is
+	// normalized progress in [0, 1] (>= 1.0 armed), and Finished is true on
+	// GestureEnded when committed. It names no view and has no EventMask bit.
+	EventSwipeNav
 )
 
 // KeyMoveKind describes how a scroll key moves along a scroll view's axis
@@ -657,7 +667,7 @@ func (e Event) Mergeable() bool {
 	switch e.Kind {
 	case EventScroll, EventVirtualScroll, EventProgress, EventMouseMove, EventCaretMove, EventValueDragMove:
 		return true
-	case EventPan, EventPinch, EventRotation, EventTouch, EventBackProgress:
+	case EventPan, EventPinch, EventRotation, EventTouch, EventBackProgress, EventSwipeNav:
 		return e.Phase == GestureChanged
 	case EventPointerWatch:
 		if p, ok := e.Data.(*PointerEvent); ok && p != nil {

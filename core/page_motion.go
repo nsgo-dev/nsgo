@@ -44,19 +44,20 @@ type pageMotion struct {
 	// under is the page a push covers, which stays shown under the
 	// pushed one until the motion ends, so a fade is a cross-fade and a
 	// slide uncovers nothing; nil on a pop and under UIKit.
-	under                                        *node
-	scope                                        *Scope
-	done                                         func()
-	shader, native, shared, fade, slide, started bool
-	request                                      uint32
-	from                                         map[string]Bounds
-	bound                                        []*node
+	under                                                 *node
+	scope                                                 *Scope
+	done                                                  func()
+	shader, native, shared, fade, slide, closing, started bool
+	request                                               uint32
+	from                                                  map[string]Bounds
+	bound                                                 []*node
 }
 
 // Where the core moves pages, a pushed ScreenDefault or ScreenSlide page slides in from the trailing edge as NSH's desktops, web and Android's StackBox do, over the page underneath, which moves slideUnder of the stack's width the other way.
 const (
-	slideDuration = 300 * time.Millisecond
-	slideUnder    = 0.25
+	slideDuration    = 240 * time.Millisecond
+	slidePopDuration = 220 * time.Millisecond
+	slideUnder       = 0.25
 )
 
 var slideCurve = driver.Curve{X1: 0, Y1: 0, X2: 0.2, Y2: 1}
@@ -99,7 +100,7 @@ func (t *Tree) beginPageMotion(stack, last, top, page *node, closing, shader, in
 	// A ScreenFade page fades in through the core where UIKit does not run the fade. On a push the page underneath stays until it ends, so the two cross-fade; a pop has removed the page leaving, so the one it uncovers fades in.
 	fade := s.Animation == ScreenFade && !shader && !native
 	// UIKit's backend slides its pages itself, with a native header or without.
-	slide := (s.Animation == ScreenDefault || s.Animation == ScreenSlide) && !closing && !shader && env.hostUntracked() != OSIOS && stack.frame.Size.Width > 0
+	slide := (s.Animation == ScreenDefault || s.Animation == ScreenSlide) && !shader && env.hostUntracked() != OSIOS && stack.frame.Size.Width > 0
 	if env.reduce.GetUntracked() || !shader && (s.Animation == ScreenNone || !native && !shared && !fade && !slide) {
 		if done != nil {
 			t.after(stack, done)
@@ -109,7 +110,7 @@ func (t *Tree) beginPageMotion(stack, last, top, page *node, closing, shader, in
 	if done == nil && !shared && !fade && !slide {
 		return
 	}
-	m := &pageMotion{top: top, done: done, native: native, shared: shared, fade: fade, slide: slide, shader: shader}
+	m := &pageMotion{top: top, done: done, native: native, shared: shared, fade: fade, slide: slide, closing: closing, shader: shader}
 	if t.pageMotions == nil {
 		t.pageMotions = make(map[*node]*pageMotion)
 	}
@@ -176,6 +177,20 @@ func (t *Tree) emitPageMotions() {
 					w = -w
 				}
 				left := Sub(Constant(1), progress)
+				if m.closing {
+					// Symmetric pop: the uncovered page glides back into place from -slideUnder*w -> 0
+					// with a crisp fade-in so back navigation matches push directionally.
+					baseOp := m.top.style.Opacity.Value()
+					op := Mul(Add(Constant(0.7), Mul(progress, Constant(0.3))), Constant(baseOp))
+					t.bindPageView(m, m.top, &AnimatedStyle{
+						TranslateX: Mul(left, Constant(-w*slideUnder)),
+						Opacity:    op,
+					})
+					m.scope.StartAnimation(Timing(progress, 1, TimingConfig{Duration: slidePopDuration, Easing: BezierEasing(slideCurve)}), func(bool) {
+						t.endPageMotion(stack, m, true)
+					})
+					return
+				}
 				t.bindPageView(m, m.top, &AnimatedStyle{TranslateX: Mul(left, Constant(w))})
 				if m.under != nil {
 					t.bindPageView(m, m.under, &AnimatedStyle{TranslateX: Mul(progress, Constant(-w*slideUnder))})

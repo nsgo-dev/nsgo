@@ -188,9 +188,17 @@ type Tree struct {
 	heldButtons   uint8
 	heldMouseRead *Signal[[]MouseButton]
 	heldMouse     bool
+	// streak follows the presses at one place, pressing the view the last one is down on, and streakOpened says an overlay or a modal opened on it since the last commit.
+	streak       driver.PressStreak
+	pressing     NodeID
+	streakOpened bool
 	// auxClicks are the aux clicks reported since the last commit, which hands them out once its first round has taken away what the release's OnMouseUp removed.
-	auxClicks []auxClick
-	backs     []*backHandler
+	auxClicks       []auxClick
+	backs           []*backHandler
+	forwards        []*forwardHandler
+	swipeNavs       []*swipeNavHandler
+	activeSwipeNavs []*swipeNavHandler
+	swipeNavActive  bool
 	// backPlaces keeps where the back handlers show, as of keyPlaces round backPlacesRound, until something they depend on changes (invalidateBackPlacesFor).
 	backPlaces      *keyPlaces
 	backPlacesRound uint64
@@ -1878,6 +1886,7 @@ func environmentNeedsFullRound(previous, env Environment) bool {
 	previous.CanQuickLook = env.CanQuickLook
 	previous.ScreenColor = env.ScreenColor
 	previous.KeyboardCues = env.KeyboardCues
+	previous.DoubleClickInterval = env.DoubleClickInterval
 	previous.DiscoverServices = env.DiscoverServices
 	previous.DeviceName = env.DeviceName
 	previous.DeviceModel = env.DeviceModel
@@ -3840,6 +3849,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 	if t.dropCancelledPress(ev) {
 		return
 	}
+	t.followPresses(ev)
 	switch ev.Kind {
 	case driver.EventKeyDown:
 		t.keyDown(ev)
@@ -3907,7 +3917,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		case overlay != nil:
 			t.within(overlay.owner, overlay.h.cancel)
 		default:
-			if !t.back() && ev.Text != "escape" {
+			if !t.backWith(ev.Text == "escape") && ev.Text != "escape" {
 				t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemBackUnhandled})
 			}
 		}
@@ -3917,6 +3927,14 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		// refused gets again.
 		t.historyAgain = true
 		t.changed = true
+		return
+	case driver.EventForward:
+		if t.forward() {
+			t.changed = true
+		}
+		return
+	case driver.EventSwipeNav:
+		t.dispatchSwipeNav(ev)
 		return
 	case driver.EventBackCancelled:
 		t.cancelPageGesture()
@@ -4084,6 +4102,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		if fn != nil {
 			e := pressOf(ev)
 			e.Keyboard = t.modality == driver.ModalityKeyboard
+			e.Carried = !e.Keyboard && t.pressCarried(n)
 			t.within(n.owner, func() { fn(e) })
 		}
 	}

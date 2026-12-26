@@ -488,8 +488,9 @@ func TestHighlightCapsWorkersAndCoalescesUpdates(t *testing.T) {
 	ref := &Ref{}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return DiffView{
-			Ref:   ref,
-			Patch: func() string { return patchText },
+			Ref:        ref,
+			Patch:      func() string { return patchText },
+			FitContent: true, // renders all rows so all 200 files schedule together
 			Highlighter: func(lang string) Highlighter {
 				return trackingHighlighter{
 					inFlight:    &inFlight,
@@ -680,5 +681,208 @@ func TestSyntaxPaletteOnlySetsTextFields(t *testing.T) {
 				t.Fatalf("%s[%d] sets fields outside Color/FontStyle/FontWeight: %+v", name, k, got)
 			}
 		}
+	}
+}
+
+func TestHighlightDefersOffscreenFilesUntilScrolled(t *testing.T) {
+	const numFiles = 120
+	patchText := makeMultiFilePatch(numFiles)
+
+	t.Run("custom-highlighter", func(t *testing.T) {
+		hl := newCountingHighlighter()
+		ref := &Ref{}
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return DiffView{
+				Ref:         ref,
+				Patch:       func() string { return patchText },
+				LineHeight:  20,
+				Highlighter: hl.forLang,
+				Style:       core.Style{Width: core.Pt(600), Height: core.Pt(400)},
+			}
+		}, nsgotest.Size(600, 400))
+
+		app.WaitUntil(5*time.Second, func() bool {
+			return ref.v != nil && !ref.v.highlightActive() && len(ref.v.hlNew[ref.v.segs[0].newAt]) > 0
+		})
+
+		v := ref.v
+		if v.segs[0].hlState != hlDone {
+			t.Fatalf("visible file 0 hlState = %v, want hlDone", v.segs[0].hlState)
+		}
+		scheduled := 0
+		for i := range v.segs {
+			if v.segs[i].hlState != hlIdle {
+				scheduled++
+			}
+		}
+		if scheduled >= numFiles/4 {
+			t.Fatalf("eagerly scheduled %d/%d files on mount; expected far-offscreen files to be deferred", scheduled, numFiles)
+		}
+		if v.segs[60].hlState != hlIdle || len(v.hlNew[v.segs[60].newAt]) != 0 {
+			t.Fatalf("offscreen file 60 was highlighted eagerly on mount (state=%v)", v.segs[60].hlState)
+		}
+		if v.segs[119].hlState != hlIdle || len(v.hlNew[v.segs[119].newAt]) != 0 {
+			t.Fatalf("offscreen file 119 was highlighted eagerly on mount (state=%v)", v.segs[119].hlState)
+		}
+		f0CallsBefore, _ := hl.count("f000.go")
+		if f0CallsBefore == 0 {
+			t.Fatal("visible f000.go had 0 highlighter calls")
+		}
+		if f60Calls, _ := hl.count("f060.go"); f60Calls != 0 {
+			t.Fatalf("offscreen f060.go highlighted %d times before scroll", f60Calls)
+		}
+
+		// Scroll to file 60: f060.go highlights on demand, f119.go stays deferred,
+		// and f000.go is not re-highlighted.
+		ref.ScrollToFile("f060.go")
+		app.Settle()
+		app.WaitUntil(5*time.Second, func() bool {
+			return !v.highlightActive() && v.segs[60].hlState == hlDone && len(v.hlNew[v.segs[60].newAt]) > 0
+		})
+		if v.segs[119].hlState != hlIdle {
+			t.Fatalf("offscreen file 119 highlighted while viewing file 60 (state=%v)", v.segs[119].hlState)
+		}
+		if f0CallsAfter, _ := hl.count("f000.go"); f0CallsAfter != f0CallsBefore {
+			t.Fatalf("f000.go re-highlighted on scroll: %d -> %d", f0CallsBefore, f0CallsAfter)
+		}
+
+		// Scroll to the last file: f119.go highlights on demand.
+		ref.ScrollToFile("f119.go")
+		app.Settle()
+		app.WaitUntil(5*time.Second, func() bool {
+			return !v.highlightActive() && v.segs[119].hlState == hlDone && len(v.hlNew[v.segs[119].newAt]) > 0
+		})
+	})
+
+	t.Run("chroma-builtin", func(t *testing.T) {
+		ref := &Ref{}
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return DiffView{
+				Ref:        ref,
+				Patch:      func() string { return patchText },
+				LineHeight: 20,
+				Style:      core.Style{Width: core.Pt(600), Height: core.Pt(400)},
+			}
+		}, nsgotest.Size(600, 400))
+
+		app.WaitUntil(5*time.Second, func() bool {
+			return ref.v != nil && !ref.v.highlightActive() && len(ref.v.hlNew[ref.v.segs[0].newAt]) > 0
+		})
+		v := ref.v
+		if v.segs[119].hlState != hlIdle || len(v.hlNew[v.segs[119].newAt]) != 0 {
+			t.Fatalf("chroma eagerly highlighted offscreen file 119 (state=%v)", v.segs[119].hlState)
+		}
+		ref.ScrollToFile("f119.go")
+		app.Settle()
+		app.WaitUntil(5*time.Second, func() bool {
+			return !v.highlightActive() && v.segs[119].hlState == hlDone && len(v.hlNew[v.segs[119].newAt]) > 0
+		})
+		toks := v.hlNew[v.segs[119].newAt]
+		if len(toks) == 0 || toks[0].Kind != syntax.Keyword {
+			t.Fatalf("file 119 line 0 tokens = %+v, want leading Go keyword token", toks)
+		}
+	})
+}
+
+func TestHighlightCancelsOnCollapse(t *testing.T) {
+	patchText := makeMultiFilePatch(4)
+
+	var inFlight0, maxInFlight0, calls0 atomic.Int32
+	var inFlightOther, maxInFlightOther, callsOther atomic.Int32
+	entered0 := make(chan struct{})
+	var enteredOnce sync.Once
+	release0 := make(chan struct{})
+
+	ref := &Ref{}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return DiffView{
+			Ref:        ref,
+			Patch:      func() string { return patchText },
+			LineHeight: 20,
+			Highlighter: func(lang string) Highlighter {
+				if lang == "f000.go" {
+					return trackingHighlighter{
+						inFlight:    &inFlight0,
+						maxInFlight: &maxInFlight0,
+						calls:       &calls0,
+						onEnter:     func() { enteredOnce.Do(func() { close(entered0) }) },
+						release:     release0,
+					}
+				}
+				return trackingHighlighter{
+					inFlight:    &inFlightOther,
+					maxInFlight: &maxInFlightOther,
+					calls:       &callsOther,
+				}
+			},
+			Style: core.Style{Width: core.Pt(600), Height: core.Pt(400)},
+		}
+	}, nsgotest.Size(600, 400))
+
+	select {
+	case <-entered0:
+	case <-time.After(5 * time.Second):
+		close(release0)
+		t.Fatal("timed out waiting for f000.go highlight worker to start")
+	}
+
+	// Collapse f000.go while it is blocked in Highlight.
+	ref.CollapseFile("f000.go")
+	app.Settle()
+	close(release0)
+
+	v := ref.v
+	app.WaitUntil(5*time.Second, func() bool {
+		return !v.highlightActive() && inFlight0.Load() == 0 && v.segs[1].hlState == hlDone
+	})
+
+	if v.segs[0].hlState != hlIdle {
+		t.Fatalf("collapsed f000.go hlState = %v, want hlIdle", v.segs[0].hlState)
+	}
+	if len(v.hlNew[v.segs[0].newAt]) != 0 {
+		t.Fatalf("collapsed f000.go applied tokens after cancellation: %+v", v.hlNew[v.segs[0].newAt])
+	}
+	if calls0.Load() != 1 {
+		t.Fatalf("collapsed f000.go ran %d Highlight calls (old+new), want 1 (aborted before new side)", calls0.Load())
+	}
+	if len(v.hlNew[v.segs[1].newAt]) == 0 {
+		t.Fatal("sibling visible file f001.go did not finish highlighting")
+	}
+
+	// Expanding f000.go later highlights it on demand.
+	ref.ExpandFile("f000.go")
+	app.Settle()
+	app.WaitUntil(5*time.Second, func() bool {
+		return !v.highlightActive() && v.segs[0].hlState == hlDone && len(v.hlNew[v.segs[0].newAt]) > 0
+	})
+}
+
+func TestStripTrailingNewlinesAvoidsCopy(t *testing.T) {
+	if got := stripTrailingNewlines(nil); got != nil {
+		t.Fatalf("stripTrailingNewlines(nil) = %v, want nil", got)
+	}
+	noNL := []string{"package main", "func main() {}", "return"}
+	got := stripTrailingNewlines(noNL)
+	if &got[0] != &noNL[0] {
+		t.Fatal("stripTrailingNewlines allocated a new slice when no line ended with '\\n'")
+	}
+	allocs := testing.AllocsPerRun(100, func() {
+		_ = stripTrailingNewlines(noNL)
+	})
+	if allocs != 0 {
+		t.Fatalf("stripTrailingNewlines allocs = %v, want 0 for newline-free lines", allocs)
+	}
+
+	withNL := []string{"package main\n", "func main() {}\n", "return"}
+	stripped := stripTrailingNewlines(withNL)
+	if &stripped[0] == &withNL[0] {
+		t.Fatal("stripTrailingNewlines mutated input slice in place")
+	}
+	want := []string{"package main", "func main() {}", "return"}
+	if !reflect.DeepEqual(stripped, want) {
+		t.Fatalf("stripped = %q, want %q", stripped, want)
+	}
+	if withNL[0] != "package main\n" {
+		t.Fatalf("input slice mutated: %q", withNL[0])
 	}
 }

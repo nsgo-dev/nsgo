@@ -109,6 +109,10 @@ func (v *view) captureGraphicsLocked() graphicsSnapshot {
 		if gen == 0 {
 			continue
 		}
+		if p.Virtual {
+			// Whether it shows is known once the cells are read, and pictures written over stay stored up to the limit.
+			continue
+		}
 		if cached, ok := v.imageCache[p.ImageID]; ok && cached.generation == gen {
 			continue
 		}
@@ -120,6 +124,16 @@ func (v *view) captureGraphicsLocked() graphicsSnapshot {
 		}
 	}
 	return snap
+}
+
+// rawImage returns the image of a virtual placement whose cells show, unless it changed since its generation was read.
+func (t *Terminal) rawImage(id uint32, gen uint64) (vt.Image, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.term == nil || t.term.ImageGeneration(id) != gen {
+		return vt.Image{}, false
+	}
+	return t.term.Image(id)
 }
 
 // finishGraphics decodes newly captured images, expands virtual placements from
@@ -147,6 +161,9 @@ func (v *view) finishGraphics(snap graphicsSnapshot, rs *vt.RenderState) {
 			return cached.source, true
 		}
 		img, ok := snap.rawImages[id]
+		if !ok {
+			img, ok = v.t.rawImage(id, gen)
+		}
 		if !ok {
 			return core.ImageSource{}, false
 		}
@@ -187,7 +204,7 @@ func (v *view) finishGraphics(snap graphicsSnapshot, rs *vt.RenderState) {
 			var prev placeholder
 			previous := false
 			for x, c := range rs.RowCells() {
-				if c.Codepoint != kittyPlaceholder {
+				if c.Codepoint != vt.ImagePlaceholder {
 					previous = false
 					continue
 				}
@@ -228,6 +245,10 @@ func (v *view) finishGraphics(snap graphicsSnapshot, rs *vt.RenderState) {
 					gw, gh := float32(cols)*v.cellW, float32(rows)*v.cellH
 					scale := min(gw/iw, gh/ih)
 					w, h := iw*scale, ih*scale
+					if vt.IsPicture(id) {
+						// Made to fill its cells, whose size in whole pixels the grid is only close to.
+						w, h = gw, gh
+					}
 					cx, cy := v.padX+float32(x)*v.cellW, v.padY+float32(y)*v.cellH
 					g := graphic{source: src, imageID: id, placementID: pl.ID, z: pl.Z, sw: iw, sh: ih,
 						x: cx - float32(p.col)*v.cellW + (gw-w)/2, y: cy - float32(p.row)*v.cellH + (gh-h)/2, w: w, h: h}
@@ -286,8 +307,6 @@ func cmpID(a, b uint32) int {
 	return 0
 }
 
-const kittyPlaceholder = '\U0010eeee'
-
 type placeholder struct {
 	low, placement uint32
 	row, col, high int
@@ -296,14 +315,14 @@ type placeholder struct {
 func placeholderOf(s vt.Style, graphemes []rune) placeholder {
 	p := placeholder{low: graphicID(s.FG), placement: graphicID(s.UnderlineColor), row: -1, col: -1, high: -1}
 	indices := []*int{&p.row, &p.col, &p.high}
-	if len(graphemes) > 0 && graphemes[0] == kittyPlaceholder {
+	if len(graphemes) > 0 && graphemes[0] == vt.ImagePlaceholder {
 		graphemes = graphemes[1:]
 	}
 	for i, r := range graphemes {
 		if i >= len(indices) {
 			break
 		}
-		if at, ok := slices.BinarySearch(kittyDiacritics[:], r); ok && (i != 2 || at < 256) {
+		if at, ok := slices.BinarySearch(vt.ImageDiacritics[:], r); ok && (i != 2 || at < 256) {
 			*indices[i] = at
 		}
 	}

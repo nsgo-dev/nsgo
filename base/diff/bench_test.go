@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base/internal/syntax"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
 func BenchmarkPair(b *testing.B) {
@@ -102,4 +104,80 @@ func BenchmarkSpans20kTokens(b *testing.B) {
 			}
 		}
 	})
+}
+
+func makeBenchMultiFilePatch(n int) string {
+	var b strings.Builder
+	b.Grow(n * 1024)
+	for i := range n {
+		fmt.Fprintf(&b, "diff --git a/pkg/file_%03d.go b/pkg/file_%03d.go\n", i, i)
+		fmt.Fprintf(&b, "--- a/pkg/file_%03d.go\n+++ b/pkg/file_%03d.go\n", i, i)
+		fmt.Fprintf(&b, "@@ -1,20 +1,22 @@\n")
+		fmt.Fprintf(&b, " package pkg%03d\n", i)
+		fmt.Fprintf(&b, " \n")
+		fmt.Fprintf(&b, " import \"fmt\"\n")
+		fmt.Fprintf(&b, " \n")
+		fmt.Fprintf(&b, " // Handler%03d processes requests for shard %d.\n", i, i)
+		fmt.Fprintf(&b, " type Handler%03d struct {\n", i)
+		fmt.Fprintf(&b, " \tName  string\n")
+		fmt.Fprintf(&b, " \tLimit int\n")
+		fmt.Fprintf(&b, " }\n")
+		fmt.Fprintf(&b, " \n")
+		fmt.Fprintf(&b, " func (h *Handler%03d) Run(input string, count int) (string, error) {\n", i)
+		fmt.Fprintf(&b, " \tif count <= 0 || count > h.Limit {\n")
+		fmt.Fprintf(&b, "-\t\treturn \"\", fmt.Errorf(\"invalid count: %%d\", count)\n")
+		fmt.Fprintf(&b, "+\t\tif count == 0 {\n")
+		fmt.Fprintf(&b, "+\t\t\treturn h.Name, nil\n")
+		fmt.Fprintf(&b, "+\t\t}\n")
+		fmt.Fprintf(&b, "+\t\treturn \"\", fmt.Errorf(\"count %%d exceeds %%d\", count, h.Limit)\n")
+		fmt.Fprintf(&b, " \t}\n")
+		fmt.Fprintf(&b, " \ttotal := 0\n")
+		fmt.Fprintf(&b, " \tfor idx := range count {\n")
+		fmt.Fprintf(&b, "-\t\ttotal += idx + %d\n", i)
+		fmt.Fprintf(&b, "+\t\ttotal += idx*2 + %d\n", i+1)
+		fmt.Fprintf(&b, " \t}\n")
+		fmt.Fprintf(&b, " \treturn fmt.Sprintf(\"%%s:%%s:%%d\", h.Name, input, total), nil\n")
+		fmt.Fprintf(&b, " }\n")
+	}
+	return b.String()
+}
+
+func BenchmarkDiffViewMount120Files(b *testing.B) {
+	patchText := makeBenchMultiFilePatch(120)
+	var show *core.Signal[bool]
+	var ref *Ref
+	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
+		show = core.NewSignal(cx, false)
+		return core.Show{
+			When: show.Get,
+			Then: func(*core.Scope) core.Node {
+				ref = &Ref{}
+				return DiffView{
+					Ref:        ref,
+					Patch:      func() string { return patchText },
+					LineHeight: 20,
+					Style:      core.Style{Width: core.Pt(800), Height: core.Pt(600)},
+				}
+			},
+		}
+	}, nsgotest.Size(800, 600))
+	app.Settle()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		app.Post(func() { show.Set(true) })
+		app.Settle()
+		app.WaitUntil(10*time.Second, func() bool {
+			if ref == nil || ref.v == nil || len(ref.v.segs) == 0 || len(ref.v.hlNew) == 0 {
+				return false
+			}
+			v := ref.v
+			return !v.highlightActive() && len(v.hlNew[v.segs[0].newAt]) > 0
+		})
+		b.StopTimer()
+		app.Post(func() { show.Set(false) })
+		app.Settle()
+		b.StartTimer()
+	}
 }

@@ -99,6 +99,36 @@ func TestPastesAreReportedOnce(t *testing.T) {
 	)
 }
 
+// Return in a read-only field submits as it does in an editable one, and is no key; where it would break a line it does nothing.
+func TestReturnSubmitsAReadonlyField(t *testing.T) {
+	runTextSteps(t, "input-return", func(l *eventLog, cx *core.Scope) []core.Node {
+		nodes := []core.Node{
+			loggedInput(l, "one", core.Input{Readonly: true, DefaultValue: "read"}),
+			loggedInput(l, "stays", core.Input{Readonly: true, DefaultValue: "read", SubmitBehavior: core.SubmitBehaviorSubmit}),
+			loggedInput(l, "lines", core.Input{Readonly: true, DefaultValue: "read", Multiline: true}),
+			loggedInput(l, "chat", core.Input{Readonly: true, DefaultValue: "read", Multiline: true, SubmitBehavior: core.SubmitBehaviorSubmit}),
+		}
+		for i, n := range nodes {
+			in := n.(core.Input)
+			in.OnSelectionChange, in.OnFocus = nil, nil
+			nodes[i] = in
+		}
+		return nodes
+	},
+		textStep{"click one", clicks(50, 15, 1), ""},
+		textStep{"typing in one", types("x"), ""},
+		textStep{"Return in one", presses(xkRet), `one:submit("read") one:blur`},
+		textStep{"click stays", clicks(50, 45, 1), ""},
+		textStep{"Return in stays", presses(xkRet), `stays:submit("read")`},
+		textStep{"click lines", clicks(50, 75, 1), "stays:blur"},
+		textStep{"Return in lines", presses(xkRet), ""},
+		textStep{"Shift+Return in lines", presses(xkRet, xkShift), ""},
+		textStep{"click chat", clicks(50, 105, 1), "lines:blur"},
+		textStep{"Shift+Return in chat", presses(xkRet, xkShift), ""},
+		textStep{"Return in chat", presses(xkRet), `chat:submit("read")`},
+	)
+}
+
 // Right-to-left lines and placeholders start at the right, and a wrapped placeholder's lines align as its text's do.
 func TestInputAlignmentFollowsDirection(t *testing.T) {
 	if testing.Short() {
@@ -225,4 +255,31 @@ func TestOppositeParagraphs(t *testing.T) {
 			t.Errorf("%q, rtl %v: %v, want %v", c.text, c.rtl, got, c.want)
 		}
 	}
+}
+
+// A field disabled while it has the focus reports one blur, and takes the focus again once it is enabled.
+func TestADisabledFieldTakesTheFocusAgain(t *testing.T) {
+	runTextSteps(t, "input-disabled", func(l *eventLog, cx *core.Scope) []core.Node {
+		disabled := core.NewSignal(cx, false)
+		var nodes []core.Node
+		for i, name := range []string{"a", "lines"} {
+			in := loggedInput(l, name, core.Input{Multiline: i == 1, Disabled: disabled.Get, OnChange: func(string) { disabled.Set(true) }})
+			in.OnKeyPress, in.OnSelectionChange = nil, nil
+			nodes = append(nodes, in)
+		}
+		enable := loggedInput(l, "enable", core.Input{OnChange: func(string) { disabled.Set(false) }})
+		enable.OnKeyPress, enable.OnSelectionChange, enable.OnFocus, enable.OnBlur = nil, nil, nil, nil
+		return append(nodes, enable)
+	},
+		textStep{"click a", clicks(50, 15, 1), "a:focus"},
+		textStep{"disabling a", types("x"), "a:blur"},
+		textStep{"click enable", clicks(50, 75, 1), ""},
+		textStep{"enabling a", types("x"), ""},
+		textStep{"click a again", clicks(50, 15, 1), "a:focus"},
+		textStep{"click lines", clicks(50, 45, 1), "a:blur lines:focus"},
+		textStep{"disabling lines", types("x"), "lines:blur"},
+		textStep{"click enable again", clicks(50, 75, 1), ""},
+		textStep{"enabling lines", types("x"), ""},
+		textStep{"click lines again", clicks(50, 45, 1), "lines:focus"},
+	)
 }

@@ -412,6 +412,8 @@ type surface struct {
 	keysHeld map[uint16]heldKey
 	// mouseHeld are the mouse buttons whose down was reported, by button: the view the down went to (nil/0 for none).
 	mouseHeld map[driver.MouseButton]heldMouseButton
+	// dragReleasedLeft is set when a file drag took the left button's release and reported it, so a mouse-up the window also delivers for the same press is not reported twice.
+	dragReleasedLeft bool
 	// aux follows the presses of buttons other than the left one toward an aux click; auxControl marks a left press made with Control, AppKit's secondary click, which clicks as the right button.
 	aux        driver.AuxClicks
 	auxControl bool
@@ -621,6 +623,7 @@ func loadAppKit() {
 		{Cmd: sel("mouseDragged:"), Fn: mouseDragged},
 		{Cmd: sel("magnifyWithEvent:"), Fn: magnify},
 		{Cmd: sel("rotateWithEvent:"), Fn: rotate},
+		{Cmd: sel("swipeWithEvent:"), Fn: swipeWithEvent},
 		{Cmd: sel("rightMouseDown:"), Fn: rightMouseDown},
 		{Cmd: sel("menuForEvent:"), Fn: menuForEvent},
 		{Cmd: sel("quickLookWithEvent:"), Fn: quickLookWithEvent},
@@ -1822,6 +1825,7 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		ReduceMotion:              objc.Send[bool](ws, sel("accessibilityDisplayShouldReduceMotion")),
 		IncreaseContrast:          objc.Send[bool](ws, sel("accessibilityDisplayShouldIncreaseContrast")),
 		ScreenReader:              objc.Send[bool](ws, sel("isVoiceOverEnabled")),
+		DoubleClickInterval:       time.Duration(objc.Send[float64](objc.ID(apple.Class("NSEvent")), sel("doubleClickInterval")) * float64(time.Second)),
 		Captions:                  apple.CaptionsEnabled(),
 		DifferentiateWithoutColor: objc.Send[bool](ws, sel("accessibilityDisplayShouldDifferentiateWithoutColor")),
 		DimFlashingLights:         apple.DimFlashingLightsEnabled(),
@@ -2353,7 +2357,11 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		}
 		if s.wheelContinues(phase, momentum) {
 			if s.wheelEvent(event) {
+				s.cancelNavSwipe()
 				return 0
+			}
+			if momentum == 0 && phase&(phaseEnded|phaseCancelled) != 0 {
+				s.finishNavSwipe(phase)
 			}
 		}
 	case typeKeyDown:
@@ -2378,9 +2386,19 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		if s.selectKey(event) {
 			return 0
 		}
-		if s.isBack(event) {
+		if ok, isEsc := s.backKey(event); ok {
 			if !s.keyRepeats { // one press closes one layer
-				s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
+				ev := driver.Event{Kind: driver.EventBack}
+				if isEsc {
+					ev.Text = "escape"
+				}
+				s.engine.Dispatch(ev)
+			}
+			return 0
+		}
+		if s.isForward(event) {
+			if !s.keyRepeats {
+				s.engine.Dispatch(driver.Event{Kind: driver.EventForward})
 			}
 			return 0
 		}
@@ -2567,10 +2585,11 @@ func (s *surface) keyUp(code uint16, mods driver.Modifiers) {
 	s.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: held.id, Text: held.name, KeyCode: driver.AppKitKeyCode(code), Modifiers: mods, Composing: s.composing()})
 }
 
-// heldMouseButton is a mouse button whose down was reported: the view it went to (0/nil for none).
+// heldMouseButton is a mouse button whose down was reported: the view it went to (0/nil for none), and its click count.
 type heldMouseButton struct {
-	id driver.NodeID
-	v  *view
+	id     driver.NodeID
+	v      *view
+	clicks uint32
 }
 
 // macMouseButton maps an NSEvent buttonNumber (0=Left, 1=Right, 2=Middle, 3=Back, 4=Forward) to a MouseButton.
@@ -2642,6 +2661,12 @@ func (s *surface) otherDownAt(number int, loc apple.CGPoint, mods driver.Modifie
 		s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
 		return true
 	}
+	if btn == driver.MouseButtonForward && !heard && (!s.embedded || s.inSurfaceAt(loc)) {
+		s.aux.CancelButton(btn, 0)
+		s.pressOutsideAt(loc)
+		s.engine.Dispatch(driver.Event{Kind: driver.EventForward})
+		return true
+	}
 	s.pressOutsideAt(loc)
 	return false
 }
@@ -2649,6 +2674,9 @@ func (s *surface) otherDownAt(number int, loc apple.CGPoint, mods driver.Modifie
 func (s *surface) mouseButtonDownAt(btn driver.MouseButton, loc apple.CGPoint, mods driver.Modifiers, clicks uint32) bool {
 	if btn == driver.MouseButtonNone || s.engine == nil {
 		return false
+	}
+	if btn == driver.MouseButtonLeft {
+		s.dragReleasedLeft = false
 	}
 	v := s.mouseViewAt(loc)
 	if v == nil && (!s.heldMouse || !s.inSurfaceAt(loc)) {
@@ -2662,7 +2690,7 @@ func (s *surface) mouseButtonDownAt(btn driver.MouseButton, loc apple.CGPoint, m
 		s.mouseHeld = map[driver.MouseButton]heldMouseButton{}
 	}
 	if v != nil {
-		s.mouseHeld[btn] = heldMouseButton{id: v.id, v: v}
+		s.mouseHeld[btn] = heldMouseButton{id: v.id, v: v, clicks: clicks}
 		p := v.windowPoint(loc)
 		v.report(driver.Event{
 			Kind:         driver.EventMouseDown,
@@ -2675,7 +2703,7 @@ func (s *surface) mouseButtonDownAt(btn driver.MouseButton, loc apple.CGPoint, m
 		})
 		return true
 	}
-	s.mouseHeld[btn] = heldMouseButton{}
+	s.mouseHeld[btn] = heldMouseButton{clicks: clicks}
 	s.engine.Dispatch(driver.Event{
 		Kind:         driver.EventMouseDown,
 		Page:         s.surfacePagePointAt(loc),
@@ -2726,6 +2754,11 @@ func (s *surface) mouseButtonUpAt(btn driver.MouseButton, loc apple.CGPoint, mod
 			Count:        clicks,
 			PointerState: s.device,
 		})
+		return
+	}
+	// A file drag took the left button's release and already reported it; a mouse-up the window also delivers for that press is not a second release.
+	if btn == driver.MouseButtonLeft && s.dragReleasedLeft {
+		s.dragReleasedLeft = false
 		return
 	}
 	if v := s.mouseViewAt(loc); v != nil {
@@ -2823,6 +2856,23 @@ func (s *surface) releaseAuxAt(btn driver.MouseButton, number uint32, loc apple.
 		ev.Page = hit.page(loc)
 		s.engine.Dispatch(ev)
 	}
+}
+
+// releaseMouseButtonAfterDrag reports the left mouse button coming up after a file drag took its release from the window, if its down was reported and not already released, and marks the release so a mouse-up the window also delivers for the same press is not reported twice.
+func (s *surface) releaseMouseButtonAfterDrag(loc apple.CGPoint, mods driver.Modifiers) {
+	if s.engine == nil {
+		return
+	}
+	h, ok := s.mouseHeld[driver.MouseButtonLeft]
+	if !ok {
+		return
+	}
+	clicks := h.clicks
+	if clicks == 0 {
+		clicks = 1
+	}
+	s.dragReleasedLeft = true
+	s.mouseButtonUpAt(driver.MouseButtonLeft, loc, mods, clicks)
 }
 
 // releaseMouseButtons reports every held mouse button coming up with zero modifiers and clicks as the window stops being key.
@@ -2974,17 +3024,33 @@ func (s *surface) binding(event objc.ID) (uint32, bool) {
 		objc.Send[bool](event, sel("isARepeat")), time.Now())
 }
 
-// isBack reports whether a key event is Escape, Cmd-[ or Option-Left. Escape and Option-Left belong to a text field being edited, whose Escape goes back once the field has had it (input.command).
-func (s *surface) isBack(event objc.ID) bool {
+// backKey reports whether a key event is Escape, Cmd-[ or Option-Left, and whether it was Escape. Escape and Option-Left belong to a text field being edited, whose Escape goes back once the field has had it (input.command).
+func (s *surface) backKey(event objc.ID) (matched, isEscape bool) {
 	const shift, control, option, command = 1 << 17, 1 << 18, 1 << 19, 1 << 20
 	const escape, leftArrow = 53, 123
 	mods := objc.Send[uint](event, sel("modifierFlags")) & (shift | control | option | command)
 	editing := s.editing()
 	switch code := objc.Send[uint16](event, sel("keyCode")); {
-	case code == escape && mods == 0, code == leftArrow && mods == option:
-		return !editing
+	case code == escape && mods == 0:
+		return !editing, true
+	case code == leftArrow && mods == option:
+		return !editing, false
 	case mods == command:
-		return apple.GoString(event.Send(sel("charactersIgnoringModifiers"))) == "["
+		return apple.GoString(event.Send(sel("charactersIgnoringModifiers"))) == "[", false
+	}
+	return false, false
+}
+
+// isForward reports whether a key event is Cmd-] or Option-Right (when not editing).
+func (s *surface) isForward(event objc.ID) bool {
+	const shift, control, option, command = 1 << 17, 1 << 18, 1 << 19, 1 << 20
+	const rightArrow = 124
+	mods := objc.Send[uint](event, sel("modifierFlags")) & (shift | control | option | command)
+	switch code := objc.Send[uint16](event, sel("keyCode")); {
+	case code == rightArrow && mods == option:
+		return !s.editing()
+	case mods == command:
+		return apple.GoString(event.Send(sel("charactersIgnoringModifiers"))) == "]"
 	}
 	return false
 }

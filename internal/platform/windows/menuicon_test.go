@@ -93,7 +93,9 @@ func TestMenuAttachesAndFreesHBITMAPs(t *testing.T) {
 			{Label: "SVG", ID: 3, Icon: driver.MenuIcon{SVG: monoSVG}},
 		}},
 	}
-	(&window{scale: 1}).appendMenuTo(menu, entries, &refs, &bitmaps)
+	w := &window{scale: 1}
+	w.EnableMenuIcons()
+	w.appendMenuTo(menu, entries, &refs, &bitmaps)
 	if len(bitmaps) != 3 {
 		t.Fatalf("created %d bitmaps, want 3", len(bitmaps))
 	}

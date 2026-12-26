@@ -486,8 +486,11 @@ func TestTransparentPanelClippedGlassLive(t *testing.T) {
 			if !scrolled {
 				return
 			}
-			panel.redrawAll()
-			panel.frame()
+			// Presenting leaves the back buffer with the frame before, so the second one shows what the first drew.
+			for range 2 {
+				panel.redrawAll()
+				panel.frame()
+			}
 			if panel.swap != nil && panel.swap.target != nil {
 				swapW, swapH, scale = panel.swap.width, panel.swap.height, panel.scale
 				if g, err := devices(); err == nil {

@@ -103,7 +103,7 @@ type WebView struct {
 	OnMessage     func(data string)
 	OnMessageFrom func(WebMessage)
 	// OnDownloadStart runs before a download's body is written, on Apple
-	// platforms (WKWebView), Windows (WebView2) and Linux (WebKitGTK). Call
+	// platforms (WKWebView), Windows (WebView2), Linux (WebKitGTK) and Android. Call
 	// decide with an absolute file path to write the download there (staged
 	// beside the destination and atomically renamed on completion), or "" to
 	// cancel it before writing the body. decide may be called asynchronously
@@ -112,6 +112,7 @@ type WebView struct {
 	// view cancels the download. On Linux, WebKitGTK's decide-destination
 	// signal is synchronous with a bounded wait, so decide programmatically or
 	// cancel and hand off to Scope.ChooseSaveDestination and Scope.Download.
+	// On Android decide may take as long as it likes, and names a file in the app's own storage, as ChooseSaveDestination answers none there.
 	// When OnDownloadStart is set, downloads never auto-save into the app's
 	// data directory; OnDownload still observes accepted transfers.
 	OnDownloadStart func(WebDownloadRequest, func(path string))

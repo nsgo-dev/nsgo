@@ -82,17 +82,15 @@ var keyOfText = [numTexts]string{
 	"appName",
 }
 
-// textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("NSGo Installer Fixture 1408",
-	[]uint16{
-		27,
-	})
+// textsEn are the messages without arguments in en, one a line.
+var textsEn = i18n.NewTextLines(`
+NSGo Installer Fixture 1408
+`)
 
-// textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("NSGo 安装验证 1408",
-	[]uint16{
-		22,
-	})
+// textsZhHans are the messages without arguments in zh-Hans, one a line.
+var textsZhHans = i18n.NewTextLines(`
+NSGo 安装验证 1408
+`)
 
 // texts returns the messages without arguments in lang, nil for a
 // language the catalog lacks.

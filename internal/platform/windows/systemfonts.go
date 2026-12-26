@@ -24,6 +24,10 @@ const (
 	localizedStringsGetStringLength = 7
 	localizedStringsGetString       = 8
 
+	// IDWriteFont
+	fontIsSymbolFont = 7
+	fontHasCharacter = 12
+
 	// IDWriteFont1 (after IDWriteFont's 3..13 and IDWriteFont1's 14..16)
 	font1IsMonospacedFont = 17
 )
@@ -59,22 +63,30 @@ func SystemFonts() []driver.SystemFontFamily {
 			family.release()
 			continue
 		}
-		var mono bool
+		var mono, latin bool
 		var font *comObject
 		if !failed(family.call(familyGetFirstMatchingFont, fontWeight(driver.FontWeightNormal), dwStretchNormal, dwStyleNormal, uintptr(unsafe.Pointer(&font)))) && font != nil {
 			if f1 := font.query(&iidDWriteFont1); f1 != nil {
 				mono = int32(f1.call(font1IsMonospacedFont)) != 0
 				f1.release()
 			}
+			// A symbol font maps the letters to its symbols.
+			latin = int32(font.call(fontIsSymbolFont)) == 0 && fontHas(font, 'A') && fontHas(font, 'a')
 			font.release()
 		}
 		family.release()
 		out = append(out, driver.SystemFontFamily{
 			Name:      name,
 			Monospace: mono,
+			Latin:     latin,
 		})
 	}
 	return driver.NormalizeSystemFonts(out)
+}
+
+func fontHas(font *comObject, r rune) bool {
+	var exists int32
+	return !failed(font.call(fontHasCharacter, uintptr(r), uintptr(unsafe.Pointer(&exists)))) && exists != 0
 }
 
 func readLocalizedFontName(names *comObject, enUS *uint16) string {

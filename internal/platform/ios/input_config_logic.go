@@ -15,6 +15,27 @@ func inputConfigContentOnly(configured bool, prev, next driver.InputConfig) bool
 	return prev.Equal(next)
 }
 
+// placeholderLines is how many lines of a multiline input's placeholder fit in
+// its content box height, each lineHeight tall: at least one, so a box shorter
+// than a line still shows the first, ellipsized.
+func placeholderLines(height, lineHeight float64) int {
+	if lineHeight <= 0 {
+		return 1
+	}
+	// A box sized to whole lines in fractional points still holds them all.
+	return max(1, int((height+0.5)/lineHeight))
+}
+
+// placeholderLineLimit is how many lines a multiline input's placeholder may
+// wrap over, by its style's line height or else the font's.
+func placeholderLineLimit(c *driver.InputConfig, fontLineHeight float64) int {
+	lineH := float64(c.Style.LineHeight)
+	if lineH <= 0 {
+		lineH = fontLineHeight
+	}
+	return placeholderLines(float64(c.Content.Size.Height), lineH)
+}
+
 // inputTintColor resolves the UIKit tintColor for an input's UITextField or
 // UITextView, or 0 to keep UIKit's default tint. UIKit drives the caret,
 // selection handles (automatically fading tintColor for selection highlights),

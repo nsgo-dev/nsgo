@@ -69,6 +69,11 @@ const (
 	osc22
 	osc22Payload
 	osc22Overflow
+	osc1 // then the other digits of 1337
+	osc13
+	osc133
+	osc1337
+	oscPicture
 	oscIgnore
 )
 
@@ -80,16 +85,20 @@ const (
 	scanMouseMode
 	scanReset
 	scanOSC22
+	scanPicture  // a Sixel or iTerm2 picture is complete
+	scanGraphics // XTSMGRAPHICS
 )
 
 func (t *Terminal) resetScan() {
 	t.scan, t.scanCtrl, t.scanAbandoned, t.activeProbe = scanGround, nil, false, nil
 	t.csiState, t.csiParam, t.csiHasParam, t.csiMouseMode = csiStart, 0, false, false
 	t.oscState, t.oscLen = oscStart, 0
+	t.pic = picture{next: t.pic.next}
 }
 
 // writeVT feeds p to libghostty-vt while observing Kitty graphics a=q probes,
-// mouse tracking mode transitions, RIS resets, and OSC 22 pointer shapes.
+// mouse tracking mode transitions, RIS resets, OSC 22 pointer shapes, and the
+// pictures the library does not know (see pictures.go).
 // When a handled probe ends (at the ESC or 8-bit ST byte that triggers
 // Ghostty's apc_end), bytes before it are fed with activeProbe nil, then that
 // single byte is fed with activeProbe set so only that probe's reply can be
@@ -124,6 +133,15 @@ func (t *Terminal) writeVT(p []byte) {
 			t.vtWrite(p[flushed : i+1])
 			flushed = i + 1
 			t.resetMouseShape()
+			t.pic = picture{next: t.pic.next}
+		case scanPicture:
+			t.vtWrite(p[flushed : i+1])
+			flushed = i + 1
+			t.showPicture()
+		case scanGraphics:
+			t.vtWrite(p[flushed : i+1])
+			flushed = i + 1
+			t.answerGraphics(t.csiParams[0])
 		case scanOSC22:
 			before := t.rawMouseShape()
 			t.vtWrite(p[flushed : i+1])
@@ -155,6 +173,13 @@ func (t *Terminal) observe(b byte) (scanEvent, probeDecision) {
 			t.scan = scanEsc
 		}
 	case scanEsc:
+		if t.pic.ending {
+			if b == '\\' {
+				t.scan = scanGround
+				return scanPicture, probeDecision{}
+			}
+			t.pic.drop()
+		}
 		if b == 'c' {
 			t.scan = scanGround
 			return scanReset, probeDecision{}
@@ -184,9 +209,20 @@ func (t *Terminal) observe(b byte) (scanEvent, probeDecision) {
 				if b == 'r' && !t.csiHasParam {
 					t.csiMouseMode = true
 				}
+				t.observeCSIParam()
+				if t.csiSixel&sixelDisplay != 0 {
+					t.pic.display = b == 'h'
+				}
+				if t.csiSixel&sixelRight != 0 {
+					t.pic.right = b == 'h'
+				}
 				if t.csiMouseMode {
 					return scanMouseMode, probeDecision{}
 				}
+			}
+			if t.csiState == csiPrivate && b == 'S' {
+				t.observeCSIParam()
+				return scanGraphics, probeDecision{}
 			}
 		default:
 			t.observeCSIByte(b)
@@ -195,13 +231,18 @@ func (t *Terminal) observe(b byte) (scanEvent, probeDecision) {
 		switch {
 		case abort:
 			t.scan = scanGround
+			t.pic.drop()
 		case b == 0x07:
 			t.scan = scanGround
 			if t.oscState == osc22Payload {
 				return scanOSC22, probeDecision{}
 			}
+			if t.pic.kind == pictureFile {
+				return scanPicture, probeDecision{}
+			}
 		case b == 0x1b:
 			t.scan = scanEsc
+			t.pic.ending = t.pic.kind == pictureFile
 			if t.oscState == osc22Payload {
 				return scanOSC22, probeDecision{}
 			}
@@ -210,10 +251,19 @@ func (t *Terminal) observe(b byte) (scanEvent, probeDecision) {
 		}
 	case scanString:
 		switch {
+		case b == 0x9c && t.pic.kind == pictureSixel:
+			t.scan = scanGround
+			return scanPicture, probeDecision{}
 		case abort, b == 0x9c:
 			t.scan = scanGround
+			t.pic.drop()
 		case b == 0x1b:
 			t.scan = scanEsc
+			if t.pic.ending = t.pic.kind == pictureSixel; !t.pic.ending {
+				t.pic.drop()
+			}
+		default:
+			t.collectPicture(b)
 		}
 	case scanAPC:
 		switch {
@@ -277,10 +327,14 @@ func (t *Terminal) enterEsc(b byte) {
 	case b == '[':
 		t.scan = scanCSI
 		t.csiState, t.csiParam, t.csiHasParam, t.csiMouseMode = csiStart, 0, false, false
+		t.csiParams, t.csiCount, t.csiSixel = [3]int{}, 0, 0
 	case b == ']':
 		t.scan = scanOSC
 		t.oscState, t.oscLen = oscStart, 0
-	case b == 'P', b == 'X', b == '^':
+	case b == 'P':
+		t.scan = scanString
+		t.beginPicture(pictureHeader)
+	case b == 'X', b == '^':
 		t.scan = scanString
 	case b == '_':
 		t.scan = scanAPC
@@ -315,6 +369,7 @@ func (t *Terminal) observeCSIByte(b byte) {
 			if t.csiHasParam && isMouseTrackingParam(t.csiParam) {
 				t.csiMouseMode = true
 			}
+			t.observeCSIParam()
 			t.csiParam, t.csiHasParam = 0, false
 		default:
 			t.csiState = csiIgnore
@@ -322,14 +377,47 @@ func (t *Terminal) observeCSIByte(b byte) {
 	}
 }
 
+// The modes of Sixel in csiSixel: display mode (80), in which a picture neither scrolls nor moves the cursor, and the one that leaves the cursor to the right of a picture (8452).
+const (
+	sixelDisplay uint8 = 1 << iota
+	sixelRight
+)
+
+// observeCSIParam takes the number a private CSI sequence just ended.
+func (t *Terminal) observeCSIParam() {
+	switch t.csiParam {
+	case 80:
+		t.csiSixel |= sixelDisplay
+	case 8452:
+		t.csiSixel |= sixelRight
+	}
+	if t.csiCount < len(t.csiParams) {
+		t.csiParams[t.csiCount] = t.csiParam
+		t.csiCount++
+	}
+}
+
 func (t *Terminal) observeOSCByte(b byte) {
 	switch t.oscState {
 	case oscStart:
-		if b == '2' {
+		switch b {
+		case '1':
+			t.oscState = osc1
+		case '2':
 			t.oscState = osc2
-		} else {
+		default:
 			t.oscState = oscIgnore
 		}
+	case osc1, osc13, osc133, osc1337:
+		if b != "337;"[t.oscState-osc1] {
+			t.oscState = oscIgnore
+			break
+		}
+		if t.oscState++; t.oscState == oscPicture {
+			t.beginPicture(pictureFile)
+		}
+	case oscPicture:
+		t.collectPicture(b)
 	case osc2:
 		if b == '2' {
 			t.oscState = osc22

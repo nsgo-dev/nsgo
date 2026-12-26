@@ -78,6 +78,8 @@ type Environment struct {
 	// UISF_HIDEFOCUS), and KeyboardCuesUnspecified (zero) keeps the default
 	// where initial focus before any input shows.
 	KeyboardCues uint8
+	// DoubleClickInterval is the time within which the platform takes two presses at one place for a double click; 0 where it tells none, which means DefaultDoubleClickInterval.
+	DoubleClickInterval time.Duration
 	// Captions says the user enabled closed captions or subtitles system-wide.
 	Captions bool
 	// MonoAudio says the user asked to combine stereo audio channels into mono.
@@ -564,7 +566,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.ReduceMotion == other.ReduceMotion &&
 		e.IncreaseContrast == other.IncreaseContrast &&
 		e.ScreenReader == other.ScreenReader &&
-		e.KeyboardCues == other.KeyboardCues &&
+		e.KeyboardCues == other.KeyboardCues && e.DoubleClickInterval == other.DoubleClickInterval &&
 		e.Captions == other.Captions &&
 		e.MonoAudio == other.MonoAudio &&
 		e.DifferentiateWithoutColor == other.DifferentiateWithoutColor &&

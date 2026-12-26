@@ -89,29 +89,49 @@ var keyOfText = [numTexts]string{
 	"copyLink",
 }
 
-// textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("NoteTipImportantWarningCautionOpen LinkCopy Link",
-	[]uint16{
-		4, 3, 9, 7, 7, 9, 9,
-	})
+// textsEn are the messages without arguments in en, one a line.
+var textsEn = i18n.NewTextLines(`
+Note
+Tip
+Important
+Warning
+Caution
+Open Link
+Copy Link
+`)
 
-// textsJa are the messages without arguments in ja.
-var textsJa = i18n.NewTexts("注記ヒント重要警告注意リンクを開くリンクをコピー",
-	[]uint16{
-		6, 9, 6, 6, 6, 18, 21,
-	})
+// textsJa are the messages without arguments in ja, one a line.
+var textsJa = i18n.NewTextLines(`
+注記
+ヒント
+重要
+警告
+注意
+リンクを開く
+リンクをコピー
+`)
 
-// textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("备注提示重要警告注意打开链接拷贝链接",
-	[]uint16{
-		6, 6, 6, 6, 6, 12, 12,
-	})
+// textsZhHans are the messages without arguments in zh-Hans, one a line.
+var textsZhHans = i18n.NewTextLines(`
+备注
+提示
+重要
+警告
+注意
+打开链接
+拷贝链接
+`)
 
-// textsZhHant are the messages without arguments in zh-Hant.
-var textsZhHant = i18n.NewTexts("備註提示重要警告注意打開連結複製連結",
-	[]uint16{
-		6, 6, 6, 6, 6, 12, 12,
-	})
+// textsZhHant are the messages without arguments in zh-Hant, one a line.
+var textsZhHant = i18n.NewTextLines(`
+備註
+提示
+重要
+警告
+注意
+打開連結
+複製連結
+`)
 
 // texts returns the messages without arguments in lang, nil for a
 // language the catalog lacks.

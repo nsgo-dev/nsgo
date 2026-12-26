@@ -26,6 +26,24 @@ func TestContinuousSpellCheckingEnabled(t *testing.T) {
 	}
 }
 
+func TestPlaceholderLinesFitTheBox(t *testing.T) {
+	for _, c := range []struct {
+		height, lineHeight float64
+		want               int
+	}{
+		{20, 20, 1},   // one-line composer: the second line ellipsizes, not peeks
+		{39.6, 20, 2}, // whole lines in fractional points
+		{30, 20, 1},   // half a line more is no line
+		{10, 20, 1},   // shorter than a line still shows one
+		{100, 0, 1},   // unknown line height
+		{100.2, 20, 5},
+	} {
+		if got := placeholderLines(c.height, c.lineHeight); got != c.want {
+			t.Errorf("placeholderLines(%v, %v) = %d, want %d", c.height, c.lineHeight, got, c.want)
+		}
+	}
+}
+
 func TestShouldFallbackCaretRect(t *testing.T) {
 	cases := []struct {
 		name       string
