@@ -392,9 +392,10 @@ type surface struct {
 	keys                     []driver.KeyBinding // the keymap's bindings
 	keyMatcher               driver.KeyMatcher
 	keyLayout                driver.KeyLayout
-	keyRepeats               bool // the key going down last is a held key's auto-repeat
-	heldKeys                 bool // ItemKeymap's HeldKeys: report every key going down and up, not only a focused view's
-	heldMouse                bool // ItemKeymap's HeldMouseButtons: report every mouse button going down and up
+	keyRepeats               bool          // the key going down last is a held key's auto-repeat
+	typing                   driver.NodeID // ItemKeymap's Field: the text field that takes typed text while nothing has the focus
+	heldKeys                 bool          // ItemKeymap's HeldKeys: report every key going down and up, not only a focused view's
+	heldMouse                bool          // ItemKeymap's HeldMouseButtons: report every mouse button going down and up
 	keyLayoutID              string
 	keyLayoutType            uint8
 	webFocus                 *view  // the page holding the window's first responder
@@ -2401,6 +2402,7 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 			}
 			return 0
 		}
+		s.focusOnTyping(event)
 		if s.keyToOverlayPanel(event) {
 			return 0
 		}
@@ -3789,7 +3791,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemKeymap:
 			started := it.HeldKeys && !s.heldKeys
-			s.keys, s.heldKeys, s.heldMouse = it.Keys(), it.HeldKeys, it.HeldMouseButtons
+			s.keys, s.heldKeys, s.heldMouse, s.typing = it.Keys(), it.HeldKeys, it.HeldMouseButtons, it.Field
 			s.keyMatcher.SetKeymap(it.Keys())
 			if started {
 				ensureInputSourceObserver()

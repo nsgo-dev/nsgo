@@ -1125,6 +1125,13 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 		}
 		return 1
 	}
+	if !repeat && w.focusOnTyping(keycode, keyval, state) {
+		// GTK chose the widget the key goes to before it came here, so the field gets it by hand, its input method first.
+		if w.forwardKey(controller) {
+			return 1
+		}
+		return 0
+	}
 	if w.focusedWeb() == nil && w.focus == nil {
 		if way := historyKey(keyval, state); way != 0 {
 			if !repeat {

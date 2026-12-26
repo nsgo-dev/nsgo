@@ -808,6 +808,8 @@ type window struct {
 	heldKeys  bool
 	keyLayout uintptr
 	keysHeld  map[uint32]heldKey
+	// typing is ItemKeymap's text field that takes typed text while nothing has the focus (driver.MountItem.Field).
+	typing driver.NodeID
 	// heldMouse is ItemKeymap's ask for every mouse button's down and up (driver.MountItem.HeldMouseButtons); mouseHeld the buttons reported going down and not yet up.
 	heldMouse bool
 	mouseHeld map[driver.MouseButton]heldMouseButton
@@ -1154,6 +1156,9 @@ func serveMessage(m *msg, own func(t *window) bool) {
 			if m.Message == wmSysKeyDown {
 				t.chrome.altAlone = false
 			}
+			return
+		}
+		if m.Message == wmKeyDown && t.focusOnTyping(m.WParam, m.LParam) {
 			return
 		}
 	}
@@ -2202,6 +2207,7 @@ func (w *window) apply(b *driver.MountBatch) {
 		case driver.ItemKeymap:
 			started := it.HeldKeys && !w.heldKeys
 			w.setKeymap(it.Keys(), it.HeldKeys, it.HeldMouseButtons)
+			w.typing = it.Field
 			if started {
 				w.updateEnvironment()
 			}

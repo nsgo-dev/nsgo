@@ -329,6 +329,7 @@ type window struct {
 	scanner              *codeScanner
 	held                 map[uint32]heldKey                  // the keys down, by keycode (keyPressedCallback)
 	heldKeys             bool                                // the app follows every key going down and up (driver.MountItem.HeldKeys)
+	typing               driver.NodeID                       // the text field that takes typed text while nothing has the focus (driver.MountItem.Field)
 	heldMouse            bool                                // the app follows every mouse button going down and up (driver.MountItem.HeldMouseButtons)
 	mouseHeld            map[driver.MouseButton]heldMouseBtn // mouse buttons reported going down and not yet up
 	aux                  driver.AuxClicks                    // presses of buttons other than the left one toward an aux click
@@ -2067,7 +2068,7 @@ func (w *window) apply(b *driver.MountBatch) {
 		case driver.ItemKeymap:
 			started := it.HeldKeys && !w.heldKeys
 			w.setKeymap(it.Keys())
-			w.heldKeys, w.heldMouse = it.HeldKeys, it.HeldMouseButtons
+			w.heldKeys, w.heldMouse, w.typing = it.HeldKeys, it.HeldMouseButtons, it.Field
 			if started {
 				w.updateEnvironment()
 			}

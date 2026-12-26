@@ -161,6 +161,7 @@ type tree struct {
 	focus, pressed, hovered *view
 	keys                    []driver.KeyBinding
 	keyMatcher              driver.KeyMatcher
+	typing                  driver.NodeID // the field that takes typed text while nothing has the focus (driver.MountItem.Field)
 	// aux follows the right and middle buttons' presses toward an aux click.
 	aux            driver.AuxClicks
 	streak         driver.PressStreak
@@ -243,7 +244,7 @@ func (t *tree) apply(b *driver.MountBatch) {
 		case driver.ItemKeymap:
 			t.keys = slices.Clone(it.Keys())
 			t.keyMatcher.SetKeymap(t.keys)
-			t.heldKeys = it.HeldKeys
+			t.heldKeys, t.typing = it.HeldKeys, it.Field
 		case driver.ItemTitle:
 			if t.title != nil {
 				t.title(safeText(it.Value))

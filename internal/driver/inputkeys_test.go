@@ -36,3 +36,33 @@ func TestInputPassesKey(t *testing.T) {
 		}
 	}
 }
+
+func TestKeyTypes(t *testing.T) {
+	for _, c := range []struct {
+		name, code   string
+		mods         Modifiers
+		apple, types bool
+	}{
+		{"a", "KeyA", Modifiers{}, false, true},
+		{"a", "KeyA", Modifiers{Shift: true}, false, true},
+		{"й", "KeyQ", Modifiers{}, false, true},
+		{"4", "Numpad4", Modifiers{}, false, true},
+		{"", "BracketLeft", Modifiers{}, false, true}, // a dead key
+		{"", "Convert", Modifiers{}, false, false},
+		{"left", "Numpad4", Modifiers{}, false, false},
+		{"space", "Space", Modifiers{}, false, false},
+		{"enter", "Enter", Modifiers{}, false, false},
+		{"f5", "F5", Modifiers{}, false, false},
+		{"shift", "ShiftLeft", Modifiers{Shift: true}, false, false},
+		{"a", "KeyA", Modifiers{Control: true}, false, false},
+		{"a", "KeyA", Modifiers{Platform: true}, true, false},
+		{"a", "KeyA", Modifiers{Alt: true}, false, false},
+		{"a", "KeyA", Modifiers{Alt: true}, true, true},
+		{"a", "KeyA", Modifiers{Alt: true, Platform: true}, true, false},
+		{"q", "KeyQ", Modifiers{Control: true, Alt: true, AltGraph: true}, false, true},
+	} {
+		if got := KeyTypes(c.name, c.code, c.mods, c.apple); got != c.types {
+			t.Errorf("KeyTypes(%q, %q, %+v, %v) = %v", c.name, c.code, c.mods, c.apple, got)
+		}
+	}
+}

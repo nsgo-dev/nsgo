@@ -113,6 +113,23 @@ func (w *window) focusKeyUse() driver.KeyUse {
 	return 0
 }
 
+// focusOnTyping gives the focus to the field that takes typed text (driver.MountItem.Field) as a key message starts some while nothing has it, and reports whether the input method took the key there. Else the message goes on, and its character to the field.
+func (w *window) focusOnTyping(vk, lParam uintptr) bool {
+	v := w.view(w.typing)
+	const processKey = 0xe5 // the input method has it already
+	if v == nil || v.field == nil || vk == processKey || repeated(lParam) || w.editing() || w.focusedView() != nil || w.alert != nil || !w.focusableView(v) {
+		return false
+	}
+	name, _ := heldName(vk)
+	mods := keyMessageModifiers(lParam)
+	mods.AltGraph = mods.Control && mods.Alt && !mods.Platform && altGraphTypes(vk, lParam)
+	if !driver.KeyTypes(name, positionOfKey(vk, lParam), mods, false) {
+		return false
+	}
+	w.setFocus(v.field)
+	return tsfKeyDown(vk, lParam)
+}
+
 // controlKey presses the focused pressable stop on Return or Space, once per physical press, after the keymap has had the key. A focusable view without press handlers leaves the key alone.
 func (w *window) controlKey(vk, lParam uintptr) bool {
 	v := w.controlFocus
