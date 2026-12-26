@@ -50,6 +50,23 @@ func TestTagInput(t *testing.T) {
 	})
 }
 
+// TestTagInputLabelFunc renames the field while it keeps the focus and the text that is not a tag yet (#6459).
+func TestTagInputLabelFunc(t *testing.T) {
+	each(t, func(t *testing.T, e core.Environment) {
+		var label *core.Signal[string]
+		app, _ := start(t, e, func(cx *core.Scope) core.Node {
+			label = core.NewSignal(cx, "Domain 2")
+			return TagInput{LabelFunc: label.Get, Tags: func() []string { return nil }}
+		})
+		app.Type("label:Domain 2", "example")
+		app.Post(func() { label.Set("Domain 1") })
+		app.Settle()
+		if v := app.Find("label:Domain 1"); !v.Focused || v.Text != "example" {
+			t.Fatalf("renamed, the field holds %q, focused %v", v.Text, v.Focused)
+		}
+	})
+}
+
 // TestTagInputDraft tells a form which text in the field is not a tag, not entered yet or refused, so a save can stop on it, and that nothing is left once it became tags or was cleared (#5970).
 func TestTagInputDraft(t *testing.T) {
 	each(t, func(t *testing.T, e core.Environment) {
