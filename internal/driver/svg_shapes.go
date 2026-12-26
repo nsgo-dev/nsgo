@@ -42,7 +42,7 @@ func (p *svgParser) rect(a map[string]string) error {
 	case rx <= 0 || ry <= 0:
 		p.lop(DrawOp{Kind: DrawRect, X: x, Y: y, W: w, H: h})
 	case rx == ry:
-		p.lop(DrawOp{Kind: DrawRoundRect, X: x, Y: y, W: w, H: h, R: rx})
+		p.lop(DrawOp{Kind: DrawRoundRect, X: x, Y: y, W: w, H: h, X1: rx})
 	default:
 		p.local = roundRectPath(p.local, x, y, w, h, rx, ry)
 	}
@@ -79,7 +79,7 @@ func (p *svgParser) circle(a map[string]string) error {
 	}
 	if r > 0 {
 		p.begin()
-		p.lop(DrawOp{Kind: DrawEllipse, X: cx, Y: cy, R: r, RY: r})
+		p.lop(DrawOp{Kind: DrawEllipse, X: cx, Y: cy, X1: r, Y1: r})
 	}
 	return nil
 }
@@ -103,7 +103,7 @@ func (p *svgParser) ellipse(a map[string]string) error {
 	}
 	if rx > 0 && ry > 0 {
 		p.begin()
-		p.lop(DrawOp{Kind: DrawEllipse, X: cx, Y: cy, R: rx, RY: ry})
+		p.lop(DrawOp{Kind: DrawEllipse, X: cx, Y: cy, X1: rx, Y1: ry})
 	}
 	return nil
 }

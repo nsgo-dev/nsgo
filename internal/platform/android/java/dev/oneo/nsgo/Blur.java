@@ -29,13 +29,9 @@ final class Blur {
         return out;
     }
 
-    /**
-     * The stack radius whose blur looks like RenderEffect's of radius
-     * pixels: its sigma is 0.577 radius + 0.5, and a stack of radius r
-     * one of (r + 1) / √6.
-     */
-    static int stackRadius(float radius) {
-        return Math.round((float) Math.sqrt(6) * (0.57735f * radius + 0.5f) - 1);
+    /** The stack radius whose blur looks like a Gaussian's of standard deviation sigma pixels: a stack of radius r has one of (r + 1) / √6. */
+    static int stackRadius(float sigma) {
+        return Math.round((float) Math.sqrt(6) * sigma - 1);
     }
 
     private static int premultiplied(int argb) {

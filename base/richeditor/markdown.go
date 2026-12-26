@@ -104,8 +104,10 @@ func characterReference(raw []byte) (string, int) {
 	if err != nil || len(digits) > most {
 		return "", 0
 	}
-	if r := rune(n); n != 0 && utf8.ValidRune(r) {
-		return string(r), end + 1
+	if n != 0 && n <= utf8.MaxRune {
+		if r := rune(n); utf8.ValidRune(r) {
+			return string(r), end + 1
+		}
 	}
 	return string(utf8.RuneError), end + 1
 }

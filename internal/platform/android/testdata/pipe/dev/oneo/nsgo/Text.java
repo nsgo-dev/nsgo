@@ -27,11 +27,14 @@ final class Text {
     }
 
     static final class Span {
+        final int start, end;
         final Style style;
         boolean hidden;
+        boolean link;
 
         Span(DataInputStream in, float density) throws IOException {
-            in.skipNBytes(8); // offsets
+            start = in.readInt();
+            end = in.readInt();
             style = new Style(in, density);
             in.skipNBytes(18); // background
         }
@@ -59,6 +62,7 @@ final class Text {
         final Style style;
         final int maxLines;
         final Shadow shadow;
+        final int[] linkRanges;
 
         Prepared(String text, Style style, int maxLines, int ellipsize, Shadow shadow,
                 List<Span> spans, List<Attachment> attachments, float indent) {
@@ -66,6 +70,23 @@ final class Text {
             this.style = style;
             this.maxLines = maxLines;
             this.shadow = shadow.color == 0 ? null : shadow;
+            int linkCount = 0;
+            for (Span span : spans) {
+                if (span.link && span.end > span.start) linkCount++;
+            }
+            if (linkCount > 0) {
+                int[] ranges = new int[linkCount * 2];
+                int k = 0;
+                for (Span span : spans) {
+                    if (span.link && span.end > span.start) {
+                        ranges[k++] = span.start;
+                        ranges[k++] = span.end;
+                    }
+                }
+                this.linkRanges = ranges;
+            } else {
+                this.linkRanges = null;
+            }
         }
 
         float[] measure(float width) { return new float[]{Math.min(width, text.length() * style.size), style.size}; }
@@ -73,6 +94,7 @@ final class Text {
         boolean hasAttachments() { return false; }
         int clipLines() { return maxLines; }
         Shadow shadow() { return shadow; }
+        int[] linkRanges() { return linkRanges; }
     }
 
     static float[] attachments(StaticLayout layout) { return new float[0]; }

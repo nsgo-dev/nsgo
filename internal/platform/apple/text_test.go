@@ -1002,6 +1002,63 @@ func TestEmptyLineAfterHangingPunctuation(t *testing.T) {
 	p.Release()
 }
 
+func TestEllipsisStyle(t *testing.T) {
+	const lead, body, end = "Tag ", "a long description with more words than fit", " End"
+	base := driver.TextStyle{Font: driver.Font{Size: 16}, Color: driver.RGB(0)}
+	label := driver.TextStyle{Font: driver.Font{Size: 16, Weight: 700}, Color: driver.RGB(0xff0000)}
+	detail := driver.TextStyle{Font: driver.Font{Size: 16, Weight: 400}, Color: driver.RGB(0x777777)}
+	for _, tc := range []struct {
+		name   string
+		mode   driver.EllipsizeMode
+		hidden bool
+		want   driver.TextStyle
+	}{
+		{"tail", driver.EllipsizeTail, false, detail},
+		{"middle", driver.EllipsizeMiddle, false, detail},
+		{"head", driver.EllipsizeHead, false, label},
+		{"hidden", driver.EllipsizeTail, true, base},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			at := &driver.AttributedText{
+				Text: lead + body + end, Style: base, MaxLines: 1, Ellipsize: tc.mode,
+				Spans: []driver.TextSpan{
+					{End: len(lead), Style: label},
+					{Start: len(lead), End: len(lead + body), Style: detail, Hidden: tc.hidden},
+					{Start: len(lead + body), End: len(lead + body + end), Style: label},
+				},
+			}
+			img, l := render(t, at, driver.Size{Width: 160, Height: 28})
+			if l.truncated == 0 {
+				t.Fatal("missing truncated line")
+			}
+			ensureAtlas()
+			want := spanAttributes(tc.want)
+			defer Release(want)
+			runs := ctLineGetGlyphRuns(l.truncated)
+			for i := range cfArrayGetCount(runs) {
+				run := cfArrayGetValueAtIndex(runs, i)
+				attrs := ctRunGetAttributes(run)
+				if cfDictionaryGetValue(attrs, attrTruncToken) == 0 {
+					continue
+				}
+				if !cfEqual(cfDictionaryGetValue(attrs, attrColor), cfDictionaryGetValue(want, attrColor)) {
+					t.Errorf("ellipsis color does not match %v", tc.want.Color)
+				}
+				if !cfEqual(cfDictionaryGetValue(attrs, attrFont), cfDictionaryGetValue(want, attrFont)) {
+					t.Errorf("ellipsis font does not match weight %v", tc.want.Font.Weight)
+				}
+				if tc.mode == driver.EllipsizeTail {
+					if dark, red := inked(img, image.Rect(120, 0, 160, 28)); dark == 0 || red != 0 {
+						t.Errorf("tail has %d inked pixels, %d red, want visible ink without the label's red", dark, red)
+					}
+				}
+				return
+			}
+			t.Fatal("missing ellipsis")
+		})
+	}
+}
+
 func TestTruncatedLineDecorations(t *testing.T) {
 	red := driver.RGB(0xff0000)
 	black := driver.RGB(0x000000)

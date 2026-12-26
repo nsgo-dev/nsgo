@@ -116,7 +116,7 @@ func (p *player) shade(op *driver.DrawOp) bool {
 			PixelsW: float64(first.w), PixelsH: float64(first.h)}
 	}
 	px := canvasPixels{device: affine{A: 1, D: 1}, user: cgContextGetCTM(p.ctx)}
-	if op.Dither {
+	if op.Dither() {
 		px = p.pixels()
 	} else {
 		px.clip = px.user.pixelBounds(cgContextGetClipBoundingBox(p.ctx))
@@ -152,7 +152,7 @@ func (p *player) shade(op *driver.DrawOp) bool {
 	}
 	defer Release(img)
 	cgContextSaveGState(p.ctx)
-	if op.Dither {
+	if op.Dither() {
 		cgContextSetAlpha(p.ctx, alpha)
 	}
 	p.drawPixels(&px, img, pass.Bounds.Min, w, h)

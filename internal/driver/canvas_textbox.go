@@ -71,8 +71,8 @@ func (d *Drawing) drawTextBox(kind DrawKind, text string, x, y, width float32, f
 		if s == "" {
 			continue
 		}
-		op := DrawOp{Kind: kind, Text: s, X: x + float32(line.Bounds.Origin.X), Font: font, TextAlign: align,
-			TextBaseline: BaselineAlphabetic}
+		op := DrawOp{Kind: kind, X: x + float32(line.Bounds.Origin.X), data: d.addText(s, font), attr: uint8(align),
+			attr2: uint8(BaselineAlphabetic)}
 		// The line's leading splits above and below its font's extent.
 		lead := line.Bounds.Size.Height - line.Ascender - line.Descender
 		op.Y = y + float32(line.Bounds.Origin.Y+lead/2+line.Ascender)

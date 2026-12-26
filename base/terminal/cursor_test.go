@@ -57,9 +57,10 @@ func TestTerminalCursorPainter(t *testing.T) {
 
 	ink := terminalCanvas(t, app)
 	painted, text := false, false
-	for _, op := range ink.Drawing.Ops {
+	for i := range ink.Drawing.Ops {
+		op := &ink.Drawing.Ops[i]
 		painted = painted || (op.Kind == driver.DrawFillColor && op.Color == core.RGB(0x123456))
-		text = text || (op.Kind == driver.DrawFillText && op.Text == "中")
+		text = text || (op.Kind == driver.DrawFillText && ink.Drawing.OpText(op) == "中")
 	}
 	if !painted || !text {
 		t.Fatalf("painter's cursor missing from the frame: fill=%t text=%t", painted, text)
@@ -127,7 +128,7 @@ func TestTerminalSmoothBlink(t *testing.T) {
 		ink := terminalCanvas(t, app)
 		for _, slot := range ink.Drawing.Slots {
 			if slot.Arg == driver.ArgA {
-				return ink.Ops[slot.Op].A
+				return ink.Ops[slot.Op].A()
 			}
 		}
 		t.Fatal("cursor has no native animated alpha")

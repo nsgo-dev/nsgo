@@ -439,18 +439,18 @@ func (s *svgVector) drawTextOp(d *Drawing, t *svgTextOp, color Color) {
 			font := drawFont(r.font)
 
 			if ok, restore := emitTextPaint(d, r.fill, box, color, true); ok {
-				d.Ops = append(d.Ops, DrawOp{
-					Kind:          DrawFillText,
-					Text:          r.text,
-					Font:          font,
-					X:             px,
-					Y:             py,
-					X1:            ax,
-					Y1:            by,
-					TextAlign:     align,
-					TextBaseline:  r.baseline,
-					TextRendering: d.textRendering,
-				})
+				op := DrawOp{
+					Kind:  DrawFillText,
+					data:  d.addText(r.text, font),
+					X:     px,
+					Y:     py,
+					X1:    ax,
+					Y1:    by,
+					attr:  uint8(align),
+					attr2: uint8(r.baseline),
+				}
+				op.setTextRendering(d.textRendering)
+				d.Ops = append(d.Ops, op)
 				if restore {
 					d.Ops = append(d.Ops, DrawOp{Kind: DrawRestore})
 				}
@@ -459,29 +459,29 @@ func (s *svgVector) drawTextOp(d *Drawing, t *svgTextOp, color Color) {
 				if ok, restore := emitTextPaint(d, r.stroke, box, color, false); ok {
 					d.Ops = append(d.Ops,
 						DrawOp{Kind: DrawLineWidth, W: r.lineWidth},
-						DrawOp{Kind: DrawLineCap, Cap: r.lineCap},
-						DrawOp{Kind: DrawLineJoin, Join: r.lineJoin},
+						DrawOp{Kind: DrawLineCap, attr: uint8(r.lineCap)},
+						DrawOp{Kind: DrawLineJoin, attr: uint8(r.lineJoin)},
 					)
 					dashed := len(r.dash) > 0
 					if dashed {
 						dashCopy := LineDash(slices.Clone(r.dash))
 						d.Ops = append(d.Ops,
-							DrawOp{Kind: DrawLineDash, Dash: &dashCopy},
+							DrawOp{Kind: DrawLineDash, data: d.addDash(&dashCopy)},
 							DrawOp{Kind: DrawLineDashOffset, W: r.dashOff},
 						)
 					}
-					d.Ops = append(d.Ops, DrawOp{
-						Kind:          DrawStrokeText,
-						Text:          r.text,
-						Font:          font,
-						X:             px,
-						Y:             py,
-						X1:            ax,
-						Y1:            by,
-						TextAlign:     align,
-						TextBaseline:  r.baseline,
-						TextRendering: d.textRendering,
-					})
+					op := DrawOp{
+						Kind:  DrawStrokeText,
+						data:  d.addText(r.text, font),
+						X:     px,
+						Y:     py,
+						X1:    ax,
+						Y1:    by,
+						attr:  uint8(align),
+						attr2: uint8(r.baseline),
+					}
+					op.setTextRendering(d.textRendering)
+					d.Ops = append(d.Ops, op)
 					if dashed {
 						d.Ops = append(d.Ops, DrawOp{Kind: DrawLineDash}, DrawOp{Kind: DrawLineDashOffset})
 					}
@@ -511,7 +511,7 @@ func emitTextPaint(d *Drawing, paint svgResolvedPaint, box svgBox, color Color, 
 		return true, false
 	case paintCurrent:
 		if paint.alpha < 1 {
-			d.Ops = append(d.Ops, DrawOp{Kind: DrawSave}, DrawOp{Kind: DrawAlpha, A: paint.alpha})
+			d.Ops = append(d.Ops, DrawOp{Kind: DrawSave}, DrawOp{Kind: DrawAlpha, X1: paint.alpha})
 			restore = true
 		}
 		d.Ops = append(d.Ops, DrawOp{Kind: colorKind, Color: color})
@@ -536,7 +536,7 @@ func emitTextPaint(d *Drawing, paint svgResolvedPaint, box svgBox, color Color, 
 			c.Transform = [6]float32{float32(m.a), float32(m.b), float32(m.c), float32(m.d), float32(m.e), float32(m.f)}
 			g = &c
 		}
-		d.Ops = append(d.Ops, DrawOp{Kind: colorKind, Color: paint.color}, DrawOp{Kind: gradientKind, Gradient: g})
+		d.Ops = append(d.Ops, DrawOp{Kind: colorKind, Color: paint.color}, DrawOp{Kind: gradientKind, data: d.addGradient(g)})
 		return true, false
 	}
 	return false, false

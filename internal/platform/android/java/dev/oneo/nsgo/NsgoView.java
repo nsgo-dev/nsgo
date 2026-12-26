@@ -9174,6 +9174,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         readDecor(look, in);
         Keyframes keyframes = Keyframes.read(in, engine != null && engine.hasFeature(Protocol.FEAT_KEYFRAME_FRAME_RATE),
                 engine != null && engine.hasFeature(Protocol.FEAT_KEYFRAME_FILL));
+        if (engine != null && engine.hasFeature(Protocol.FEAT_STYLE_SHADOW)) {
+            look.shadowDx = in.readFloat() * density;
+            look.shadowDy = in.readFloat() * density;
+            look.elevation = in.readFloat() * density;
+        }
 
         if (n.image != null) n.image.setTint(Text.argb(tint));
         // Clipping the render node would cut off its own shadows and outline.

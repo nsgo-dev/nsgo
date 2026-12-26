@@ -44,16 +44,7 @@ func CanvasDamage(drawing *Drawing, before, after []DrawOp) (Bounds, bool) {
 
 // Equal reports whether a and b carry identical DrawOp fields.
 func (a DrawOp) Equal(b DrawOp) bool {
-	return a.Kind == b.Kind &&
-		a.X == b.X && a.Y == b.Y && a.X1 == b.X1 && a.Y1 == b.Y1 && a.X2 == b.X2 && a.Y2 == b.Y2 &&
-		a.W == b.W && a.H == b.H && a.R == b.R && a.A == b.A && a.A0 == b.A0 && a.A1 == b.A1 && a.RY == b.RY &&
-		a.CCW == b.CCW && a.Color == b.Color && a.Cap == b.Cap && a.Join == b.Join &&
-		a.Text == b.Text && a.Font.Equal(b.Font) &&
-		a.EvenOdd == b.EvenOdd && a.Gradient == b.Gradient && a.Composite == b.Composite &&
-		a.Dash == b.Dash && a.ImageIndex == b.ImageIndex && a.Sampling == b.Sampling && a.ColorSpace == b.ColorSpace &&
-		a.VertexStart == b.VertexStart && a.VertexLen == b.VertexLen && a.SpriteStart == b.SpriteStart && a.SpriteLen == b.SpriteLen &&
-		a.Tinted == b.Tinted && a.Shader == b.Shader && a.Dither == b.Dither &&
-		a.TextAlign == b.TextAlign && a.TextBaseline == b.TextBaseline
+	return a == b
 }
 
 func finite(v float64) bool { return !math.IsInf(v, 0) && !math.IsNaN(v) }
@@ -158,9 +149,9 @@ func (d *damageScan) step(a, b *DrawOp, changed bool) bool {
 			case DrawLineWidth:
 				s.width = float64(op.W)
 			case DrawLineCap:
-				s.cap = op.Cap
+				s.cap = op.Cap()
 			case DrawLineJoin:
-				s.join = op.Join
+				s.join = op.Join()
 			case DrawMiterLimit:
 				s.miter = float64(op.W)
 			}
@@ -170,12 +161,12 @@ func (d *damageScan) step(a, b *DrawOp, changed bool) bool {
 		for i, op := range ops {
 			s := &d.cur[i]
 			s.shadow = op.Color&0xff != 0
-			s.shadowX, s.shadowY, s.shadowR = float64(op.X), float64(op.Y), float64(op.R)
+			s.shadowX, s.shadowY, s.shadowR = float64(op.X), float64(op.Y), float64(op.R())
 			s.painted = s.painted || changed
 		}
 	case DrawComposite:
 		for i, op := range ops {
-			d.cur[i].composite = op.Composite
+			d.cur[i].composite = op.Composite()
 			d.cur[i].composed = d.cur[i].composed || changed
 		}
 	case DrawFill, DrawStroke:
@@ -246,12 +237,12 @@ func (d *damageScan) addPath(i int, op *DrawOp) {
 		pt(op.X2, op.Y2)
 		pt(op.X, op.Y)
 	case DrawArc:
-		r := float32(math.Abs(float64(op.R)))
+		r := float32(math.Abs(float64(op.R())))
 		rect(op.X-r, op.Y-r, op.X+r, op.Y+r)
 	case DrawRect, DrawRoundRect:
 		rect(op.X, op.Y, op.X+op.W, op.Y+op.H)
 	case DrawEllipse:
-		rx, ry := float32(math.Abs(float64(op.R))), float32(math.Abs(float64(op.RY)))
+		rx, ry := float32(math.Abs(float64(op.R()))), float32(math.Abs(float64(op.RY())))
 		rect(op.X-rx, op.Y-ry, op.X+rx, op.Y+ry)
 	}
 }
@@ -297,12 +288,12 @@ func (s *damageState) opBox(d *Drawing, op *DrawOp) box {
 			}
 		}
 	case DrawFillText, DrawStrokeText:
-		em := float32(op.Font.Size)
+		em := float32(d.OpFont(op).Size)
 		if em <= 0 {
 			em = 10
 		}
 		x, y := op.X+op.X1, op.Y+op.Y1
-		n := float32(len([]rune(op.Text)))
+		n := float32(len([]rune(d.OpText(op))))
 		rect(x-1.5*em, y-1.5*em, x+1.5*em*max(n, 1), y+1.5*em)
 		if op.Kind == DrawStrokeText {
 			b = b.inflate(s.strokeReach())

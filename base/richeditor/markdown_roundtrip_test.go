@@ -320,6 +320,7 @@ func TestMarkdownReadsCommonMark(t *testing.T) {
 		want []*Node
 	}{
 		{`&copy; &#169; &#xA9; &amp;copy; \&copy; &nope; &copy &#0; &#12345678;`, []*Node{m.p("© © © &copy; &copy; &nope; &copy \uFFFD &#12345678;")}},
+		{`&#1114111; &#1114112; &#x10FFFF; &#x110000; &#xD800; &#9999999;`, []*Node{m.p("\U0010FFFF \uFFFD \U0010FFFF \uFFFD \uFFFD \uFFFD")}},
 		{"`&copy; \\*`", []*Node{m.p(m.marked("c", `&copy; \*`))}},
 		{`[a](/&copy;\&copy;\(b "&quot;\&quot;\"")`, []*Node{m.p(m.s.Text("a", m.s.Mark("link", Attrs{"href": "/©&copy;(b", "title": `"&quot;"`})))}},
 		{"[a][b]\n\n[b]: </c&#32;d> 'e\\'f'", []*Node{m.p(m.s.Text("a", m.s.Mark("link", Attrs{"href": "/c d", "title": "e'f"})))}},

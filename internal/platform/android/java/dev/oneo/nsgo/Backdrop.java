@@ -382,11 +382,12 @@ final class Backdrop {
             return (RenderEffect) spec.effect;
         }
 
-        /** Builds a backdrop filter's RenderEffect: a Gaussian blur with clamped edges, chained with a ColorMatrixColorFilter for color filters. */
+        /** Builds a backdrop filter's RenderEffect: a Gaussian blur of the standard deviations blurX and blurY with clamped edges, chained with a ColorMatrixColorFilter for color filters. */
         static RenderEffect createEffect(float blurX, float blurY, float[] colorMatrix) {
             RenderEffect effect = null;
-            if (blurX > 0f && blurY > 0f && Float.isFinite(blurX) && Float.isFinite(blurY)) {
-                effect = RenderEffect.createBlurEffect(blurX, blurY, Shader.TileMode.CLAMP);
+            float radiusX = Look.blurRadius(blurX), radiusY = Look.blurRadius(blurY);
+            if (radiusX > 0f && radiusY > 0f && Float.isFinite(radiusX) && Float.isFinite(radiusY)) {
+                effect = RenderEffect.createBlurEffect(radiusX, radiusY, Shader.TileMode.CLAMP);
             }
             if (colorMatrix != null) {
                 ColorMatrixColorFilter cf = new ColorMatrixColorFilter(

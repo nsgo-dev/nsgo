@@ -113,20 +113,22 @@ func TestTerminalGraphicsAndContrast(t *testing.T) {
 	current := core.Color(0)
 	found := false
 	graphemes := map[string]bool{"e\u0301": false, "👍🏽": false}
-	for _, op := range ink.Drawing.Ops {
+	for i := range ink.Drawing.Ops {
+		op := &ink.Drawing.Ops[i]
 		if op.Kind == driver.DrawFillColor {
 			current = op.Color
 		}
 		if op.Kind != driver.DrawFillText {
 			continue
 		}
-		if strings.ContainsAny(op.Text, "─█\ue0b0") {
+		text := ink.Drawing.OpText(op)
+		if strings.ContainsAny(text, "─█\ue0b0") {
 			t.Fatal("terminal graphics reached font drawing")
 		}
-		if _, ok := graphemes[op.Text]; ok {
-			graphemes[op.Text] = true
+		if _, ok := graphemes[text]; ok {
+			graphemes[text] = true
 		}
-		if strings.Contains(op.Text, "TEXT") {
+		if strings.Contains(text, "TEXT") {
 			found = true
 			if contrastRatio(current, th.Background) < 4.5 {
 				t.Fatal("minimum contrast was not applied to the frame")
@@ -156,7 +158,7 @@ func TestTerminalCursorBlink(t *testing.T) {
 		ink := terminalCanvas(t, app)
 		for _, slot := range ink.Drawing.Slots {
 			if slot.Arg == driver.ArgA {
-				return ink.Ops[slot.Op].A
+				return ink.Ops[slot.Op].A()
 			}
 		}
 		t.Fatal("cursor has no native animated alpha")
@@ -417,7 +419,8 @@ func TestTerminalWideCursor(t *testing.T) {
 	}
 	inspectCursor := func() cursorDraw {
 		t.Helper()
-		ops := terminalCanvas(t, app).Drawing.Ops
+		drawing := terminalCanvas(t, app).Drawing
+		ops := drawing.Ops
 		// The cursor is drawn inside the final Save..Restore block of paint.
 		saveIdx := -1
 		for i, op := range slices.Backward(ops) {
@@ -432,7 +435,8 @@ func TestTerminalWideCursor(t *testing.T) {
 		var out cursorDraw
 		var fillColor core.Color
 		foundRect := false
-		for _, op := range ops[saveIdx:] {
+		for i := range ops[saveIdx:] {
+			op := &ops[saveIdx+i]
 			switch op.Kind {
 			case driver.DrawFillColor:
 				fillColor = op.Color
@@ -442,7 +446,7 @@ func TestTerminalWideCursor(t *testing.T) {
 			case driver.DrawStroke:
 				out.stroked = true
 			case driver.DrawFillText:
-				out.text = op.Text
+				out.text = drawing.OpText(op)
 				out.textX = op.X
 				out.textColor = fillColor
 			case driver.DrawRestore:

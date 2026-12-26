@@ -372,8 +372,8 @@ func svgBounds(ops []DrawOp) (svgBox, bool) {
 			add(x+float64(op.W), y+float64(op.H))
 			cx, cy = x, y
 		case DrawEllipse:
-			add(x-float64(op.R), y-float64(op.RY))
-			add(x+float64(op.R), y+float64(op.RY))
+			add(x-float64(op.R()), y-float64(op.RY()))
+			add(x+float64(op.R()), y+float64(op.RY()))
 		}
 	}
 	if x0 > x1 {

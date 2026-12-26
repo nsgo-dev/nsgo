@@ -30,6 +30,7 @@ public final class TextCacheCheck {
         check(first != null && first.value.fontSize == 16 && first.value.text.equals("main"), "first surface");
         check(overlay != null && overlay.value.fontSize == 40 && overlay.value.text.equals("甲😀"), "overlay density");
         check(overlay.clip == 2 && overlay.shadow != null && overlay.shadow.x == 5, "layout decoration handoff");
+        check(first.linkRanges == null && Arrays.equals(overlay.linkRanges, new int[]{3, 7}), "layout link ranges handoff");
         check(cache.show(OVERLAY, 31) == overlay, "repeated mount lost the shown layout");
 
         cache.setDensity(OVERLAY, 3);

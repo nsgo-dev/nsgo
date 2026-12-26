@@ -299,7 +299,7 @@ func TestGPUSoftwareClearAndFillHelpers(t *testing.T) {
 			}
 		}
 		clearColorBuffer(cbuf, GPUFormatRGBA8Unorm, [4]float32{0, 0, 0, 0})
-		for i := 0; i < aligned; i++ {
+		for i := range aligned {
 			if cbuf[i] != 0 {
 				t.Fatalf("clearColorBuffer(len=%d, zero)[%d] = %v, want 0", n, i, cbuf[i])
 			}
