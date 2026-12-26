@@ -327,6 +327,7 @@ var enums = []struct {
 	{"GhosttyMouseButton", "FIVE", WheelDown},
 	{"GhosttyCursorStyle", "BLOCK_HOLLOW", int64(CursorBlockHollow)},
 	{"GhosttyRenderStateDirty", "FULL", int64(Full)},
+	{"GhosttyTerminalData", "CURSOR_SGR_STYLE", dataCursorStyle},
 	{"GhosttyTerminalData", "KITTY_GRAPHICS", dataKittyGraphics},
 	{"GhosttyTerminalData", "SELECTION", dataSelection},
 	{"GhosttyTerminalData", "CURSOR_AT_PROMPT", dataCursorAtPrompt},

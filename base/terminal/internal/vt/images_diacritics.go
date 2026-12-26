@@ -1,7 +1,7 @@
-package terminal
+package vt
 
-// kittyDiacritics is the coordinate alphabet specified by the Kitty graphics protocol. Its order is stable protocol data, not Unicode sort order guessed at runtime. Source: https://sw.kovidgoyal.net/kitty/_downloads/f0a0de9ec8d9ff4456206db8e0814937/rowcolumn-diacritics.txt
-var kittyDiacritics = [...]rune{
+// ImageDiacritics is the coordinate alphabet specified by the Kitty graphics protocol. Its order is stable protocol data, not Unicode sort order guessed at runtime. Source: https://sw.kovidgoyal.net/kitty/_downloads/f0a0de9ec8d9ff4456206db8e0814937/rowcolumn-diacritics.txt
+var ImageDiacritics = [...]rune{
 	0x0305, 0x030d, 0x030e, 0x0310, 0x0312, 0x033d, 0x033e, 0x033f, 0x0346, 0x034a, 0x034b, 0x034c,
 	0x0350, 0x0351, 0x0352, 0x0357, 0x035b, 0x0363, 0x0364, 0x0365, 0x0366, 0x0367, 0x0368, 0x0369,
 	0x036a, 0x036b, 0x036c, 0x036d, 0x036e, 0x036f, 0x0483, 0x0484, 0x0485, 0x0486, 0x0487, 0x0592,

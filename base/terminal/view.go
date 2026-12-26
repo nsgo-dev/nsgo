@@ -1100,7 +1100,7 @@ func (f *frame) buildRow(
 		if selMode == selInline && sel && x >= selA && x <= selB {
 			fg = selFg
 		}
-		if c.Codepoint == kittyPlaceholder {
+		if c.Codepoint == vt.ImagePlaceholder {
 			continue
 		}
 		if st.underline != 0 {

@@ -434,6 +434,26 @@ func TestMirrorClearScreen(t *testing.T) {
 	x.frame("scrollback cleared")
 }
 
+// Sixel and iTerm2 pictures reach a mirror as the images they became.
+func TestMirrorPicture(t *testing.T) {
+	loadLib(t)
+	x := newMirrored(t, 20, 6, Options{})
+	x.feed("picture", "ab\x1bPq\"1;1;16;32#1;2;100;0;0#1!16~\x1b\\\r\nend")
+	images := func(term *Terminal) (n int) {
+		term.mu.Lock()
+		defer term.mu.Unlock()
+		term.term.Placements(func(p vt.Placement) {
+			if img, ok := term.term.Image(p.ImageID); ok && p.Virtual && img.Width == 16 && img.Height == 32 && img.Pixels[0] == 255 {
+				n++
+			}
+		})
+		return n
+	}
+	if a, b := images(x.src), images(x.dst); a != 1 || b != 1 {
+		t.Errorf("%d pictures, %d mirrored, want 1", a, b)
+	}
+}
+
 func TestMirrorScrollbackLimit(t *testing.T) {
 	loadLib(t)
 	x := newMirrored(t, 20, 5, Options{Scrollback: 1})

@@ -158,7 +158,7 @@ func TestTerminalGraphicsPlaceholders(t *testing.T) {
 	term, ref, app := graphicsView(t, Options{}, nil)
 	// 0x01000009 exercises the high-byte diacritic; the second cell inherits its row, next column and high byte. Underline color names placement 3.
 	id := uint32(0x01000009)
-	text := kittyImage(id, ",U=1,p=3,c=2,r=1", redImage...) + "\x1b[38;2;0;0;9;58;2;0;0;3m" + string([]rune{kittyPlaceholder, kittyDiacritics[0], kittyDiacritics[0], kittyDiacritics[1], kittyPlaceholder}) + "\x1b[0m"
+	text := kittyImage(id, ",U=1,p=3,c=2,r=1", redImage...) + "\x1b[38;2;0;0;9;58;2;0;0;3m" + string([]rune{vt.ImagePlaceholder, vt.ImageDiacritics[0], vt.ImageDiacritics[0], vt.ImageDiacritics[1], vt.ImagePlaceholder}) + "\x1b[0m"
 	term.Feed([]byte(text))
 	app.Settle()
 	_, ops := imageOps(t, app)
@@ -176,11 +176,49 @@ func TestTerminalGraphicsPlaceholders(t *testing.T) {
 	cv := canvasView(t, app)
 	for i := range cv.Ops {
 		op := &cv.Ops[i]
-		if op.Kind == driver.DrawFillText && strings.ContainsRune(cv.Drawing.OpText(op), kittyPlaceholder) {
+		if op.Kind == driver.DrawFillText && strings.ContainsRune(cv.Drawing.OpText(op), vt.ImagePlaceholder) {
 			t.Fatal("placeholder was drawn as text")
 		}
 	}
 	app.Screenshot("terminal-graphics-placeholder")
+}
+
+// A Sixel picture shows pixel for pixel, moves with the text and is no part of what is copied.
+func TestTerminalSixelPicture(t *testing.T) {
+	term, ref, app := graphicsView(t, Options{}, nil)
+	term.mu.Lock()
+	cw, ch := term.size.cellW, term.size.cellH
+	term.mu.Unlock()
+	term.Feed(fmt.Appendf(nil, "ab\x1bPq\"1;1;%d;%d#1;2;100;0;0#1!%d~\x1b\\\r\nend", 2*cw, 2*ch, 2*cw))
+	app.Settle()
+	d, ops := imageOps(t, app)
+	if len(ops) != 4 {
+		t.Fatalf("image ops %d, want one for each of 4 cells", len(ops))
+	}
+	pixels := d.Image(&ops[0]).Pixels
+	if got := pixels.Rect.Size(); got != image.Pt(2*cw, 2*ch) {
+		t.Fatalf("picture of %v, want %v", got, image.Pt(2*cw, 2*ch))
+	}
+	if pixels.RGBAAt(0, 5) != (stdcolor.RGBA{255, 0, 0, 255}) || pixels.RGBAAt(0, 6).A != 0 {
+		t.Fatal("the picture's first row of six pixels is not alone")
+	}
+	if got, want := ops[0].X, ref.v.padX+2*ref.v.cellW; math.Abs(float64(got-want)) > 0.01 {
+		t.Fatalf("picture at %v, want %v", got, want)
+	}
+	ref.SelectAll()
+	term.mu.Lock()
+	got, _ := term.term.SelectionText()
+	term.mu.Unlock()
+	if want := "ab\n\nend"; got != want {
+		t.Fatalf("copied %q, want %q", got, want)
+	}
+	// Pictures written over are not read again, however many are stored.
+	term.Feed([]byte("\x1b[H\x1b[2J" + strings.Repeat("\x1b[H\x1bPq#1~\x1b\\", 5)))
+	app.Settle()
+	if _, ops := imageOps(t, app); len(ops) != 1 || len(ref.v.imageCache) != 1 {
+		t.Fatalf("%d image ops, %d images read, want 1", len(ops), len(ref.v.imageCache))
+	}
+	app.Screenshot("terminal-graphics-sixel")
 }
 
 func TestTerminalSearchColorsAndUpdates(t *testing.T) {
