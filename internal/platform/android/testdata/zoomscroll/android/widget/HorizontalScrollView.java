@@ -9,6 +9,8 @@ public class HorizontalScrollView extends FrameLayout {
 
     public void fling(int velocityX) {}
 
+    protected void onOverScrolled(int x, int y, boolean clampedX, boolean clampedY) {}
+
     @Override
     public boolean canScrollHorizontally(int direction) {
         if (direction == 0 || getChildCount() == 0) return false;

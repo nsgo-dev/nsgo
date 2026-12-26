@@ -3,6 +3,9 @@
 package android
 
 import (
+	"bytes"
+	"image"
+	"image/png"
 	"math"
 	"slices"
 	"sync"
@@ -136,8 +139,127 @@ func tapStops(t *testing.T, horizontal bool, behavior core.ScrollBehavior, page 
 	}
 }
 
+func (r *restStage) shot() image.Image {
+	r.t.Helper()
+	data, err := r.s.Screenshot()
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return img
+}
+
+// bands is content of stripes of colors a and b, 10 points each, so that a stretch shows.
+func bands(horizontal bool, along core.Points, a, b uint32) core.Node {
+	column := core.View{}
+	if horizontal {
+		column.Style.Direction = core.Row
+	}
+	for at := core.Points(0); at < along; at += 10 {
+		style := core.Style{Width: core.Pt(300), Height: core.Pt(10), Background: core.RGB(a)}
+		if horizontal {
+			style.Width, style.Height = core.Pt(10), core.Pt(400)
+		}
+		if int(at/10)%2 == 1 {
+			style.Background = core.RGB(b)
+		}
+		column.Children = append(column.Children, core.View{Style: style})
+	}
+	return column
+}
+
+const red, blue, green, yellow = 0xff0000, 0x0000ff, 0x00ff00, 0xffff00
+
+// changed is the share of the pixels of colors a and b in rest that are another color in now.
+func changed(rest, now image.Image, a, b uint32) float64 {
+	var all, other int
+	hex := func(img image.Image, x, y int) uint32 {
+		r, g, b, _ := img.At(x, y).RGBA()
+		return r>>8<<16 | g>>8<<8 | b>>8
+	}
+	for y := rest.Bounds().Min.Y; y < rest.Bounds().Max.Y; y += 2 {
+		for x := rest.Bounds().Min.X; x < rest.Bounds().Max.X; x += 5 {
+			if c := hex(rest, x, y); c == a || c == b {
+				all++
+				if hex(now, x, y) != c {
+					other++
+				}
+			}
+		}
+	}
+	return float64(other) / float64(max(all, 1))
+}
+
+// A glide into the end of a scroll view has the platform's edge effect stretch it and let go, but not with NoBounces, and a scroll view around it stays.
+func TestScrollTouchGlideStretchesEnd(t *testing.T) {
+	glideToEnd(t, false, core.ScrollBehavior{}, true)
+}
+
+func TestScrollTouchGlideStretchesSidewaysEnd(t *testing.T) {
+	glideToEnd(t, true, core.ScrollBehavior{}, true)
+}
+
+func TestScrollTouchGlideStopsWithNoBounces(t *testing.T) {
+	glideToEnd(t, false, core.ScrollBehavior{NoBounces: true}, false)
+}
+
+func glideToEnd(t *testing.T, horizontal bool, behavior core.ScrollBehavior, stretches bool) {
+	length, end := core.Points(800), core.Points(400)
+	from, to := driver.Point{X: 200, Y: 400}, driver.Point{X: 200, Y: 220}
+	if horizontal {
+		end = 500
+		from, to = driver.Point{X: 280, Y: 250}, driver.Point{X: 100, Y: 250}
+	}
+	r := openRestStage(t, func(r *restStage) core.Node {
+		// What is around it scrolls too, and shows above and below.
+		return core.Scroll{
+			Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)}, HideIndicator: true,
+			Children: []core.Node{
+				bands(false, 50, green, yellow),
+				r.scroll(horizontal, behavior, bands(horizontal, length, red, blue)),
+				bands(false, 1000, green, yellow),
+			},
+		}
+	})
+	r.swipe(from, to, 30)
+	r.await(false)
+	var shots []image.Image
+	for range 6 {
+		shots = append(shots, r.shot())
+	}
+	time.Sleep(time.Second)
+	rest := r.shot()
+	heard, at := r.take()
+	if along := at.X + at.Y; along < end-1 || along > end+1 {
+		t.Fatalf("control: the glide ended at %v, want the end, %v", along, end)
+	}
+	if want := []string{"start", "drag end", "momentum", "momentum end", "end"}; !slices.Equal(heard, want) {
+		t.Errorf("heard %q, want %q", heard, want)
+	}
+	var inside, around float64
+	for _, shot := range shots {
+		inside, around = max(inside, changed(rest, shot, red, blue)), max(around, changed(rest, shot, green, yellow))
+	}
+	if stretches && inside < 0.02 {
+		t.Errorf("the end did not stretch: %.1f%% of it changed", inside*100)
+	}
+	if !stretches && inside > 0.002 {
+		t.Errorf("with NoBounces the end stretched: %.1f%% of it changed", inside*100)
+	}
+	// A band's edge may round to the next pixel for a frame.
+	if around > 0.02 {
+		t.Errorf("the scroll view around stretched too: %.1f%% of it changed", around*100)
+	}
+}
+
 // A fling scrolls and is no tap: a field beside the scroll view keeps the focus and its keyboard.
 func TestScrollTouchFlingKeepsKeyboard(t *testing.T) { flingBesideField(t, false) }
+
+// A sideways glide into the end leaves the focus too, though the platform's own fling, which the edge effect takes its speed from, moves it to what scrolls into view.
+func TestScrollTouchGlideKeepsFocus(t *testing.T) { flingBesideField(t, true) }
 
 func flingBesideField(t *testing.T, horizontal bool) {
 	var blurs, focuses atomic.Int32

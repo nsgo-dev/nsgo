@@ -22,7 +22,9 @@ import android.widget.ScrollView;
 
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.function.BiConsumer;
+import java.util.function.IntConsumer;
 import java.util.function.Predicate;
 
 /**
@@ -385,6 +387,10 @@ final class Scrolling {
         final ViewGroup frame;
         /** The platform scroll view's own onTouchEvent, which throws when a finger it did not hear land lifts. */
         private final Predicate<MotionEvent> platform;
+        /** The platform scroll view's own fling. */
+        private final IntConsumer platformFling;
+        /** Whether the platform's fling runs, from an edge, for its edge effect. */
+        boolean absorbing;
         Config config = new Config();
         private final int slop;
         private final OverScroller flinger;
@@ -421,9 +427,10 @@ final class Scrolling {
         private ProgressBar spinner;
         private final View.OnLayoutChangeListener layoutListener;
 
-        Driver(FrameLayout view, boolean horizontal, Host host, float density, View content, ViewGroup frame, Predicate<MotionEvent> platform) {
+        Driver(FrameLayout view, boolean horizontal, Host host, float density, View content, ViewGroup frame, Predicate<MotionEvent> platform, IntConsumer platformFling) {
             this.view = view;
             this.platform = platform;
+            this.platformFling = platformFling;
             this.horizontal = horizontal;
             this.host = host;
             this.density = density;
@@ -773,6 +780,7 @@ final class Scrolling {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     braked = moving();
+                    absorbing = false; // the platform ends its fling too
                     stop();
                     touching = true;
                     dragging = flung = false;
@@ -910,8 +918,9 @@ final class Scrolling {
                     if (motion != this) return;
                     boolean active = flinger.computeScrollOffset();
                     int max = range();
-                    int at = Math.min(Math.max(start + flinger.getCurrY() + carry, 0), max);
+                    int to = start + flinger.getCurrY() + carry, at = Math.min(Math.max(to, 0), max);
                     move(at);
+                    if (to != at) absorb(vpx > 0 ? flinger.getCurrVelocity() : -flinger.getCurrVelocity());
                     boolean done = !active || flinger.isFinished() || (vpx > 0 ? at >= max : at <= 0);
                     if (done) {
                         flinger.forceFinished(true);
@@ -922,6 +931,16 @@ final class Scrolling {
                 }
             };
             view.postOnAnimation(motion);
+        }
+
+        /**
+         * Hands what a glide that met the edge has left, in pixels per second, to the platform's edge effect, which
+         * only the platform's own fling reaches: one from the edge tells it as it computes its first frame past it.
+         */
+        private void absorb(float velocity) {
+            if (view.getOverScrollMode() == View.OVER_SCROLL_NEVER) return;
+            absorbing = true;
+            platformFling.accept(Math.round(velocity));
         }
 
         private void ease(int target, long duration, boolean isMomentum) {
@@ -1036,7 +1055,7 @@ final class Scrolling {
 
         VScroll(Context context, Host host, float density, View content, ViewGroup frame) {
             super(context);
-            d = new Driver(this, false, host, density, content, frame, this::superTouch);
+            d = new Driver(this, false, host, density, content, frame, this::superTouch, v -> super.fling(v));
         }
 
         private boolean superTouch(MotionEvent e) {
@@ -1158,6 +1177,14 @@ final class Scrolling {
         }
 
         @Override
+        protected void onOverScrolled(int x, int y, boolean clampedX, boolean clampedY) {
+            // The fling that reaches the edge effect moves nothing and is over once it did.
+            boolean fling = d.absorbing;
+            d.absorbing = false;
+            super.onOverScrolled(fling ? getScrollX() : x, fling ? getScrollY() : y, clampedX || fling, clampedY || fling);
+        }
+
+        @Override
         public void fling(int velocityY) {
             d.fling(velocityY);
         }
@@ -1201,12 +1228,13 @@ final class Scrolling {
     /** A horizontal scroll view. */
     static final class HScroll extends HorizontalScrollView implements Scroller {
         final Driver d;
+        private boolean keepFocus;
         private final InheritedBackdrop backdrop = new InheritedBackdrop();
         private final FadingDrawer fader = new FadingDrawer();
 
         HScroll(Context context, Host host, float density, View content, ViewGroup frame) {
             super(context);
-            d = new Driver(this, true, host, density, content, frame, e -> super.onTouchEvent(e));
+            d = new Driver(this, true, host, density, content, frame, e -> super.onTouchEvent(e), this::superFling);
         }
 
         @Override
@@ -1288,6 +1316,34 @@ final class Scrolling {
             boolean r = d.follow(e);
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN && r) d.ownDown = true;
             return r;
+        }
+
+        @Override
+        protected void onOverScrolled(int x, int y, boolean clampedX, boolean clampedY) {
+            // The fling that reaches the edge effect moves nothing and is over once it did.
+            boolean fling = d.absorbing;
+            d.absorbing = false;
+            super.onOverScrolled(fling ? getScrollX() : x, fling ? getScrollY() : y, clampedX || fling, clampedY || fling);
+        }
+
+        /** The platform's fling, which would also move the focus to what it scrolls into view. */
+        private void superFling(int velocityX) {
+            keepFocus = true;
+            try {
+                super.fling(velocityX);
+            } finally {
+                keepFocus = false;
+            }
+        }
+
+        @Override
+        public ArrayList<View> getFocusables(int direction) {
+            return keepFocus ? new ArrayList<>() : super.getFocusables(direction);
+        }
+
+        @Override
+        public boolean requestFocus(int direction, Rect previouslyFocusedRect) {
+            return !keepFocus && super.requestFocus(direction, previouslyFocusedRect);
         }
 
         @Override

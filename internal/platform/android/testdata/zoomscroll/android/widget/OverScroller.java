@@ -51,6 +51,10 @@ public class OverScroller {
         return true;
     }
 
+    public float getCurrVelocity() {
+        return (float) Math.hypot(stepX, stepY) * 60;
+    }
+
     public int getCurrX() {
         return currX;
     }

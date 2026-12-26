@@ -132,6 +132,14 @@ public class View {
 
     public void setClipBounds(Rect clip) {}
 
+    public ArrayList<View> getFocusables(int direction) {
+        return new ArrayList<>();
+    }
+
+    public boolean requestFocus(int direction, Rect previouslyFocusedRect) {
+        return false;
+    }
+
     public void setTranslationY(float y) {
         translationY = y;
     }
