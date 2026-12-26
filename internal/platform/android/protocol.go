@@ -980,7 +980,7 @@ const capAlertInput = 32
 // capAccessibilityDocument is the seventh capability byte's bit for a runtime that reads a custom editor's document after ActiveDescendant and Controls (writeDocument) and reports it as its field's text, selection and character locations (Protocol.CAP_ACCESSIBILITY_DOCUMENT).
 const capAccessibilityDocument = 64
 
-// capScrollFadingAndPin is the seventh capability byte's bit for a runtime that reads FadingEdge.Start and FadingEdge.End at the end of ItemScrollConfig and the Pinned flag on each ItemStickyCells entry (Protocol.CAP_SCROLL_FADING_AND_PIN).
+// capScrollFadingAndPin is the seventh capability byte's bit for a runtime that reads the bar insets and fading edge lengths at the end of ItemScrollConfig and the Pinned flag on each ItemStickyCells entry (Protocol.CAP_SCROLL_FADING_AND_PIN).
 const capScrollFadingAndPin = 128
 
 // Where a msgImage's or msgCanvasImage's payload comes from, which a runtime with capImageFile reads: OR'd onto msgImage's part byte, and as bits of msgCanvasImage's flags. Neither set: the image's bytes.
@@ -1454,13 +1454,8 @@ func writeEditing(w *writer, in *driver.InputConfig, sendHighlight bool) {
 // as its text views' highlight of the theme's accent.
 const highlightTint float32 = 0.33
 
-// writeScrollConfig writes ItemScrollConfig as Scrolling.Config.read reads it:
-// scroll behavior, insets, zoom limits, header inset, and each side's drawn
-// scroll edge effect (top, right, bottom, left): 0 for none, 1 for soft and 2
-// for hard, followed when drawn by the bar's extent in points and its tint and
-// hairline colors (RGBA), then the scroll bar's inset (top, right, bottom,
-// left; ScrollBehavior.BarInset).
-func writeScrollConfig(w *writer, c *driver.ScrollConfig, sendFadingEdge bool) {
+// writeScrollConfig writes scroll behavior, insets, zoom limits, the header inset and the edge effects in top, right, bottom, left order. Each edge has a mode (0 for none, 1 for soft, 2 for hard) and when drawn its extent in points and its tint and hairline colors (RGBA). The bundled Scrolling.Config.read stops there. Runtimes advertising capScrollFadingAndPin also read the four bar insets and two fading edge lengths.
+func writeScrollConfig(w *writer, c *driver.ScrollConfig, sendScrollFadingAndPin bool) {
 	b := &c.Behavior
 	w.flags(c.Horizontal, c.HideIndicator)
 	w.flags(b.Paging, b.DisableIntervalMomentum, b.NoScroll, b.NoBounces, c.Refreshable, c.Refreshing,
@@ -1500,12 +1495,12 @@ func writeScrollConfig(w *writer, c *driver.ScrollConfig, sendFadingEdge bool) {
 		w.u32(uint32(e.Tint))
 		w.u32(uint32(e.Line))
 	}
-	bar := b.BarInset()
-	w.points(bar.Top)
-	w.points(bar.Right)
-	w.points(bar.Bottom)
-	w.points(bar.Left)
-	if sendFadingEdge {
+	if sendScrollFadingAndPin {
+		bar := b.BarInset()
+		w.points(bar.Top)
+		w.points(bar.Right)
+		w.points(bar.Bottom)
+		w.points(bar.Left)
 		w.points(b.FadingEdge.Start)
 		w.points(b.FadingEdge.End)
 	}
