@@ -272,26 +272,12 @@ func blursByRadius(vs *driver.ViewStyle, glass bool) bool {
 	return color
 }
 
-// borderHost is the layer v's per-side borders go in, above its backdrop and below its children: the glass's content view, as Liquid Glass draws over its own layer's sublayers, else the tint over the material or blur; zero, v's own layer, without a backdrop.
-func (v *view) borderHost() objc.ID {
-	switch {
-	case v.backdrop == 0:
-		return 0
-	case v.glass:
-		return objc.ID(apple.Msg(v.glassContent, selLayer))
-	case v.tint != 0:
-		return objc.ID(apple.Msg(v.tint, selLayer))
-	}
-	return 0
-}
-
 // setBackdrop gives v the backdrop its style asks for, or takes it away.
 func (v *view) setBackdrop(vs *driver.ViewStyle) {
 	glass := drawsGlass(vs)
 	gaussian := blursByRadius(vs, glass)
 	want := glass || gaussian || vs.Effects.BackdropBlur() > 0
 	if !want || glass != v.glass || gaussian != v.gaussian {
-		apple.MoveBorders(v.native.Send(selLayer), 0)
 		if v.backdrop != 0 {
 			v.holdInGlass(false)
 			v.backdrop.Send(sel("removeFromSuperview"))
@@ -340,12 +326,11 @@ func (v *view) setBackdrop(vs *driver.ViewStyle) {
 		v.glassInteractive = interactive
 		if v.glassContent == 0 {
 			// Glass draws over its own layer's sublayers but under its content view.
-			v.glassContent = newBorderHost(v.backdrop, classGlassContent)
+			v.glassContent = newBackdropOverlay(v.backdrop, classGlassContent)
 			v.backdrop.Send(sel("setContentView:"), v.glassContent)
 			v.glassContent.Send(selRelease)
 		}
-		apple.MoveBorders(v.native.Send(selLayer), v.borderHost())
-		// After the borders, so the children draw over them. Only a view that clips its children: the glass clips what it holds to itself, which would cut off a child reaching outside a view that does not.
+		// Only a view that clips its children: the glass clips what it holds to itself, which would cut off a child reaching outside a view that does not.
 		v.holdInGlass(interactive && vs.Clip)
 		return
 	}
@@ -360,11 +345,10 @@ func (v *view) setBackdrop(vs *driver.ViewStyle) {
 	}
 	v.fitBackdrop(vs)
 	if v.tint == 0 {
-		v.tint = newBorderHost(v.backdrop, classOverlay)
+		v.tint = newBackdropOverlay(v.backdrop, classOverlay)
 		v.backdrop.Send(sel("addSubview:"), v.tint)
 		v.tint.Send(selRelease)
 	}
-	apple.MoveBorders(v.native.Send(selLayer), v.borderHost())
 }
 
 // holdInGlass moves a plain view's children into its glass's content view while the glass answers presses and the view clips them, and back out: AppKit's interactive glass answers only presses on the views its content view holds, so a press a child takes swells the glass too, while the child keeps its own press. The glass clips what it holds to itself, so the children of a view that does not clip stay beside it, and their presses leave the glass still.
@@ -410,8 +394,8 @@ func (v *view) childHost() objc.ID {
 	return v.native
 }
 
-// newBorderHost returns a layer-backed view of class filling backdrop, with the same coordinate orientation as NSGo's views.
-func newBorderHost(backdrop objc.ID, class objc.Class) objc.ID {
+// newBackdropOverlay returns a layer-backed view of class filling backdrop, with the same coordinate orientation as NSGo's views.
+func newBackdropOverlay(backdrop objc.ID, class objc.Class) objc.ID {
 	host := objc.ID(class).Send(selAlloc).Send(sel("initWithFrame:"), objc.Send[apple.CGRect](backdrop, selBounds))
 	host.Send(selSetAutoresizingMask, widthHeightSizable)
 	host.Send(sel("setWantsLayer:"), true)

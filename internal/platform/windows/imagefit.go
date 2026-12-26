@@ -100,9 +100,8 @@ func scalePicture(pic *picture, request imageDecodeRequest) {
 }
 
 func (w *window) imageDecodeRequest(v *view, s *imageSlot) imageDecodeRequest {
-	box := w.imageBox(v.shownStyle(), float32(v.frame.Size.Width), float32(v.frame.Size.Height))
 	return imageDecodeRequest{mode: v.imageConfig().ResizeMode,
-		view:    driver.Size{Width: driver.Points(box.right - box.left), Height: driver.Points(box.bottom - box.top)},
+		view:    v.frame.Size,
 		natural: s.src.Size, density: density(s.src.URI), scale: w.scale, limit: v.imageConfig().MaxPixels,
 		nearest: v.imageConfig().Sampling == driver.ImageSamplingNearest, still: v.imageConfig().Still}
 }

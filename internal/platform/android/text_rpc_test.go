@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -379,44 +380,47 @@ func TestTextRPCBatchRoundTripAndPartialErrors(t *testing.T) {
 
 // A recovery lays out every surface's texts in commits of their own, and another commit can come before them. None is cut short while Java answers.
 func TestTextRPCRecoveryCommitsOutlastTheBudget(t *testing.T) {
-	var drop atomic.Bool
-	drop.Store(true)
-	var rpc *textRPC
-	rpc = newTextRPC(func(payload []byte, _ time.Time) error {
-		if !drop.Load() {
-			r := reader{payload}
-			id, kind := r.u64(), r.byte()
-			time.AfterFunc(2*time.Millisecond, func() { rpc.complete(id, kind, textReply{inlineLen: 8}) })
-		}
-		return nil
-	})
-	defer rpc.close()
-	rpc.setBudgets(20*time.Millisecond, 20*time.Millisecond, time.Millisecond, time.Millisecond)
-	recovered := make(chan error, 1)
-	rpc.setRecovery(func() {
-		drop.Store(false)
-		var err error
-		for range 3 {
-			rpc.beginCommit()
-			for range 20 {
-				_, reply := rpc.call(textMeasure, time.Second, func(*writer) {})
-				err = errors.Join(err, reply.err)
+	// On a fake clock, as a busy machine stalls a real reply for longer than the budget.
+	synctest.Test(t, func(t *testing.T) {
+		var drop atomic.Bool
+		drop.Store(true)
+		var rpc *textRPC
+		rpc = newTextRPC(func(payload []byte, _ time.Time) error {
+			if !drop.Load() {
+				r := reader{payload}
+				id, kind := r.u64(), r.byte()
+				time.AfterFunc(2*time.Millisecond, func() { rpc.complete(id, kind, textReply{inlineLen: 8}) })
 			}
-			rpc.endCommit()
+			return nil
+		})
+		defer rpc.close()
+		rpc.setBudgets(20*time.Millisecond, 20*time.Millisecond, time.Millisecond, time.Millisecond)
+		recovered := make(chan error, 1)
+		rpc.setRecovery(func() {
+			drop.Store(false)
+			var err error
+			for range 3 {
+				rpc.beginCommit()
+				for range 20 {
+					_, reply := rpc.call(textMeasure, time.Second, func(*writer) {})
+					err = errors.Join(err, reply.err)
+				}
+				rpc.endCommit()
+			}
+			recovered <- err
+		})
+		rpc.beginCommit()
+		rpc.call(textMeasure, 0, func(*writer) {})
+		rpc.endCommit()
+		select {
+		case err := <-recovered:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("no recovery")
 		}
-		recovered <- err
 	})
-	rpc.beginCommit()
-	rpc.call(textMeasure, 0, func(*writer) {})
-	rpc.endCommit()
-	select {
-	case err := <-recovered:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("no recovery")
-	}
 }
 
 func TestTextRPCRecoversAgainAfterALateReplyDuringRecovery(t *testing.T) {

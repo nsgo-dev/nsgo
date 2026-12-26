@@ -178,4 +178,4 @@ The emulator runs on a desktop CPU, so these establish that the mechanisms work,
 - [Mini programs](miniprogram.md), the same two-layer split.
 - [NSGo and NSH](nsh.md), for what ports and what departs.
 - [Tool](tool.md), for where a target's package and release files go.
-- [Roadmap](../roadmap.md), where this work would be listed once it starts.
+- [GitHub issues](https://github.com/nsgo-dev/nsgo/issues), where open HarmonyOS work is tracked.

@@ -233,6 +233,14 @@ func DisplayRate(hz float64) Option {
 	return func(a *App) { a.displayRate, a.displayRateSet = hz, true }
 }
 
+// ViewPacing keeps lazy row placeholders and native view culling active in
+// headless tests. By default view pacing is disabled so steps reach every
+// view. Under `nsgo test -target` it skips, because test hosts disable view
+// pacing while observing batches.
+func ViewPacing() Option {
+	return func(a *App) { a.viewPacing = true }
+}
+
 // Measure runs the app as it runs for its users, for a measurement on a target: on the system's clock, so Advance waits as long as it moves, with its own commits unchecked, whose check otherwise lays every node out again, and with steps that wait only for what animates to rest, not for the app to stop committing. Headless, it does nothing.
 func Measure() Option {
 	return func(a *App) { a.measure = true }
@@ -781,6 +789,8 @@ type App struct {
 	target *target
 	// manualFrames keeps steps from waiting for animations.
 	manualFrames bool
+	// viewPacing keeps lazy rows and native view culling active in headless tests.
+	viewPacing bool
 	// displayRate and displayRateSet hold DisplayRate's configuration; displayFrame is the resolved frame interval (0 means driver.FrameInterval).
 	displayRate    float64
 	displayRateSet bool
@@ -948,6 +958,9 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		}
 		if a.readAsset != nil {
 			t.Skip("nsgotest: AssetReader simulates bundled asset reads, which runs headless only")
+		}
+		if a.viewPacing {
+			t.Skip("nsgotest: ViewPacing exercises lazy rows and view culling, which runs headless only")
 		}
 		a.startTarget(view, fn)
 		return a
@@ -1119,8 +1132,8 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	}
 	a.tree = core.NewTree(a.root, testAudioEngine{TextEngine: engine, app: a})
 	a.tree.SetGPUSubmitter(a.submitGPU)
-	// Steps reach every view, not only those in sight.
-	a.tree.SetViewPacing(false)
+	// Steps reach every view by default; ViewPacing opts into lazy rows and view culling.
+	a.tree.SetViewPacing(a.viewPacing)
 	a.tree.Resize(a.size, driver.Geometry{})
 	env := driver.Environment{}
 	if a.env != nil {
@@ -1264,7 +1277,7 @@ func (a *App) Settle() {
 				}
 				if !a.surfaces[surface.ID()] {
 					a.surfaces[surface.ID()] = true
-					surface.SetViewPacing(false)
+					surface.SetViewPacing(a.viewPacing)
 					if a.env != nil {
 						surface.SetEnvironment(a.surfaceEnv(surface, *a.env))
 					}

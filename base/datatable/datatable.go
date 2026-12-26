@@ -27,8 +27,11 @@ const (
 	copyRows  = 100_000
 	copyCols  = 10_000
 	copyCells = 1_000_000
-	// moveSlop is how far a title's drag goes before it moves its column.
-	moveSlop = 4
+	// moveSlop is how far a mouse drags a title before moving its column,
+	// and touchMoveSlop a finger's: a finger wobbles more in a press, and
+	// touch scrolling starts at 10.
+	moveSlop      = 4
+	touchMoveSlop = 8
 	// handleDoublePress is the longest between two presses of a resize
 	// handle that fit its column.
 	handleDoublePress = 400 * time.Millisecond

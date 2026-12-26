@@ -78,7 +78,7 @@ func (s *surface) service(it *driver.MountItem) {
 	case driver.ItemSetClipboard:
 		s.call("setClipboardData", map[string]any{"data": it.Value}, nil)
 	case driver.ItemClearClipboard:
-		// Reading the clipboard to see whether it still holds the text shows the host's notice, so an expiry leaves it (roadmap).
+		// Reading the clipboard to see whether it still holds the text shows the host's notice, so an expiry leaves it (tracked in GitHub issues).
 	case driver.ItemDiskSpace:
 		s.engine.Dispatch(driver.DiskSpaceEvent(it.Count, driver.DiskSpace{}, driver.ErrDiskSpaceUnavailable))
 	case driver.ItemReadClipboard:
@@ -133,7 +133,7 @@ func (s *surface) service(it *driver.MountItem) {
 	case driver.ItemMiniProgramSignIn:
 		s.signIn(it)
 	case driver.ItemAuthSession:
-		// A mini program signs in through its platform's own login (docs/roadmap.md).
+		// A mini program signs in through its platform's own login.
 		if ev, ok := driver.NoAuthSession(it); ok {
 			s.engine.Dispatch(ev)
 		}

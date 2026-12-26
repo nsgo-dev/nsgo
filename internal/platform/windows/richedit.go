@@ -736,7 +736,8 @@ func (h *richEditHost) caretRect() (x, y, height float32, ok bool) {
 		return 0, 0, 0, false
 	}
 	scale := float32(h.scale())
-	if h.caret.hasPos && h.caret.h > 0 {
+	// RichEdit moves a caret out of view to -32000.
+	if h.caret.hasPos && h.caret.h > 0 && h.caret.x > -32000 {
 		return float32(h.caret.x) / scale, float32(h.caret.y)/scale + h.yOffset, float32(h.caret.h) / scale, true
 	}
 	_, end := h.getSel()
@@ -821,7 +822,7 @@ func (h *richEditHost) vScrollMetrics() (pos, contentHeight float32, ok bool) {
 	return pos, max(h.textBottom(cur.Y)/scale+h.yOffset, h.height), true
 }
 
-// textBottom returns the bottom of the text's last line in RichEdit's unscrolled physical pixels, given the current vertical scroll position scrollY: the top of the position after the last character plus that line's height.
+// textBottom returns the bottom of the text's last line in RichEdit's unscrolled physical pixels, given the current vertical scroll position scrollY: the top of the position after the last character plus that line's height. RichEdit places an empty last line, after a line break, at the line before it.
 func (h *richEditHost) textBottom(scrollY int32) float32 {
 	lines, _ := h.sendMessage(emGetLineCount, 0, 0)
 	end, _ := h.sendMessage(emLineIndex, uintptr(max(int(lines)-1, 0)), 0)
@@ -834,12 +835,22 @@ func (h *richEditHost) textBottom(scrollY int32) float32 {
 		h.sendMessage(emPosFromChar, uintptr(unsafe.Pointer(&above)), prev)
 		lineH = float32(last.Y - above.Y)
 	}
+	emptyLast := lines > 1 && lineH == 0
+	if emptyLast && lines > 2 {
+		first, _ := h.sendMessage(emLineIndex, uintptr(lines-3), 0)
+		var above point
+		h.sendMessage(emPosFromChar, uintptr(unsafe.Pointer(&above)), first)
+		lineH = float32(last.Y - above.Y)
+	}
 	if lineH <= 0 {
 		lineH = float32(h.in.config.Style.LineHeight)
 		if lineH <= 0 {
 			lineH = max(float32(h.in.config.Style.Font.Size)*1.25, 12)
 		}
 		lineH *= float32(h.scale())
+	}
+	if emptyLast {
+		lineH *= 2
 	}
 	return float32(last.Y+scrollY) + lineH
 }
@@ -941,7 +952,9 @@ func (h *richEditHost) drawD2D(p *painter, world matrix) bool {
 	c := in.config.Content
 
 	p.realize()
-	drawM := translation(float64(c.Origin.X), float64(c.Origin.Y)+float64(h.yOffset)).then(world)
+	// RichEdit lays out in the window's pixels and has Direct2D draw them at the scale the process started with, which the window's may have left.
+	fix := systemScale() / h.scale()
+	drawM := scaling(fix, fix).then(translation(float64(c.Origin.X), float64(c.Origin.Y)+float64(h.yOffset))).then(world)
 	p.setTransform(drawM)
 
 	bounds := h.clientRect()

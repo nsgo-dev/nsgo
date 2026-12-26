@@ -14,6 +14,7 @@ import (
 var (
 	linuxImages            driver.Service[func(*window, *view, *driver.ImageConfig) bool]
 	linuxImageSnapshot     driver.Service[func(*window, *view, driver.Color, uintptr, float64, float64)]
+	linuxImageRefit        driver.Service[func(*window, *view)]
 	linuxImageSizes        driver.Service[func(*window, *driver.MountItem)]
 	linuxCanvasImageOp     driver.Service[func(*canvasPlayer, *driver.DrawOp)]
 	linuxCanvasAtlasOp     driver.Service[func(*canvasPlayer, *driver.DrawOp)]
@@ -74,6 +75,7 @@ func (*window) EnableImages() {
 	enableHTTP()
 	linuxImages.Enable((*window).setImage)
 	linuxImageSnapshot.Enable((*window).snapshotImage)
+	linuxImageRefit.Enable((*window).refitImage)
 }
 
 // EnableImageSizes implements driver.ImageSizeEnabler.

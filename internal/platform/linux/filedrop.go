@@ -82,20 +82,16 @@ func (w *window) updateDropTarget() {
 }
 
 // dropDestination returns the view files dropped at the surface point at
-// would reach, or nil.
+// would reach, within the newest modal or above it, or nil.
 func (w *window) dropDestination(at driver.Point) *view {
 	root := w.view(w.root)
 	if root == nil {
 		return nil
 	}
 	scope := w.focusScope()
-	if scope != root {
-		origin := w.frameAt(scope.parent)
-		at = driver.Point{X: at.X - origin.X, Y: at.Y - origin.Y}
-	}
-	for v := hit(scope, at, func(*view) bool { return true }); v != nil; v = v.parent {
+	for v := hit(root, at, func(*view) bool { return true }); v != nil; v = v.parent {
 		if v.events.Has(driver.EventFileDrop) {
-			if v.viewProps().Disabled {
+			if v.viewProps().Disabled || !reaches(scope, v) {
 				return nil
 			}
 			return v

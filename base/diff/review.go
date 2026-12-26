@@ -185,6 +185,25 @@ func (v *dv) selected(side Side, line int) bool {
 	return line >= 0 && v.sel != nil && v.sel.Side == side && v.sel.Start <= line && line <= v.sel.End
 }
 
+// touchDragSlop is how far a finger moves from a press of a number, in
+// points, before it drags: touch scrolling starts at 10.
+const touchDragSlop core.Points = 8
+
+// dragsNumbers reports whether the press of a number became a drag over the
+// numbers, as a little movement is still the press's: a mouse or pen drags
+// once it leaves the row it pressed, and a finger, which wobbles over a row's
+// edge and whose drag a scroll view may take inside the row, by distance.
+func (v *dv) dragsNumbers(e core.ResponderEvent) bool {
+	if v.gutterRow == 0 {
+		return false
+	}
+	if e.Pointer == core.PointerTouch {
+		d := e.Gesture.Delta
+		return d.X*d.X+d.Y*d.Y > touchDragSlop*touchDragSlop
+	}
+	return v.rowAt(float32(e.Position.Y)) != v.gutterRow-1
+}
+
 // dragLines extends the selection to the line on its side at height y
 // of the rows; rows without a line there keep the last one.
 func (v *dv) dragLines(y float32) {

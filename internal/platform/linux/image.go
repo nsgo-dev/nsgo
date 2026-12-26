@@ -371,16 +371,41 @@ func (w *window) showLoaded(v *view, s *imageSlot, pic *picture, report, fade bo
 	w.changed(v)
 }
 
-// decodeRequest returns how to decode s's source for v as v is laid out:
-// no larger than it shows, unless it samples nearest, which shows every
-// pixel.
+// imageTargetSize returns the size v will show its image at: the target frame
+// of a running layout move rather than its intermediate frame, or v.frame.Size
+// when standing still. It returns ok == false while v is animating out (dying).
+func (v *view) imageTargetSize() (driver.Size, bool) {
+	if l := v.layout; l != nil {
+		if l.out {
+			return driver.Size{}, false
+		}
+		if l.move != nil {
+			return l.move.Target().Size, true
+		}
+	}
+	return v.frame.Size, true
+}
+
+// decodeRequest returns how to decode s's source for v at its target layout
+// size: no larger than it will show, unless it samples nearest, which shows
+// every pixel.
 func (w *window) decodeRequest(v *view, s *imageSlot) decodeRequest {
 	r := decodeRequest{mode: v.imageConfig().ResizeMode, ratio: float64(w.displayScale()),
 		natural: s.src.Size, density: density(s.src.URI), limit: v.imageConfig().MaxPixels, still: v.imageConfig().Still}
 	if v.imageConfig().Sampling != driver.ImageSamplingNearest {
-		r.view = v.frame.Size
+		if size, ok := v.imageTargetSize(); ok {
+			r.view = size
+		} else {
+			r.view = v.frame.Size
+		}
 	}
 	return r
+}
+
+// refitImage refits both of v's image slots when v's target frame changes.
+func (w *window) refitImage(v *view) {
+	w.refitPicture(v, &v.placeholder)
+	w.refitPicture(v, &v.source)
 }
 
 // refitPicture decodes s's source again when v shows its picture at over
@@ -388,11 +413,15 @@ func (w *window) decodeRequest(v *view, s *imageSlot) decodeRequest {
 // backend does, so decodeImage shrinks it to the view's pixels again: the
 // picture it has stays, scaled on the GPU, until the new one replaces it,
 // without events or a fade. A picture decoded whole never decodes again
-// larger, nor does one already asked for at about that size.
+// larger, nor does one already asked for at about that size, nor one whose
+// view is animating out.
 func (w *window) refitPicture(v *view, s *imageSlot) {
 	p := s.pic
 	if p == nil || p.vector || p.rgba || s.redecode != nil || s.load != nil ||
 		s.src.Compressed != nil || s.src.Pixels != nil || s.src.Offscreen != nil {
+		return
+	}
+	if _, ok := v.imageTargetSize(); !ok {
 		return
 	}
 	sw, sh := p.sourceSize()
@@ -827,8 +856,8 @@ func (w *window) snapshotImage(v *view, tint driver.Color, snap uintptr, width, 
 }
 
 // snapshotPicture draws s's picture fitted in box. A blurred one is drawn
-// enlarged under a clip to its own rectangle, so the blur's transparent
-// fringe falls outside and its edges stay opaque.
+// with its mirror images around it under a clip to its own rectangle, so the
+// blur's transparent fringe falls outside and its edges stay opaque.
 func (w *window) snapshotPicture(v *view, s *imageSlot, tint driver.Color, snap uintptr, box rect) {
 	tex := s.textureOf()
 	if tex == 0 {
@@ -839,36 +868,69 @@ func (w *window) snapshotPicture(v *view, s *imageSlot, tint driver.Color, snap 
 		return
 	}
 	w.refitPicture(v, s)
-	blur := max(float64(v.imageConfig().BlurRadius), 0)
-	if blur > 0 {
-		x0, y0 := max(dst.x, box.x), max(dst.y, box.y)
-		x1, y1 := min(dst.x+dst.w, box.x+box.w), min(dst.y+dst.h, box.y+box.h)
-		if x1 <= x0 || y1 <= y0 {
+	bounds := grapheneRect{float32(dst.x), float32(dst.y), float32(dst.w), float32(dst.h)}
+	sampling := v.imageConfig().Sampling
+	draw := func() {
+		if tint&0xff == 0 {
+			appendPicture(snap, tex, &bounds, sampling)
 			return
 		}
-		clip := grapheneRect{float32(x0), float32(y0), float32(x1 - x0), float32(y1 - y0)}
-		gtkSnapshotPushClip(snap, &clip)
-		gtkSnapshotPushBlur(snap, blur)
-		grow := 2 * blur
-		dst = rect{x: dst.x - grow, y: dst.y - grow, w: dst.w + 2*grow, h: dst.h + 2*grow}
-	}
-	bounds := grapheneRect{float32(dst.x), float32(dst.y), float32(dst.w), float32(dst.h)}
-	if tint&0xff != 0 {
 		// A tint is the picture's alpha filled with the tint's color, which
 		// GSK masks on the GPU from the same texture.
 		gtkSnapshotPushMask(snap, maskAlpha)
-		appendPicture(snap, tex, &bounds, v.imageConfig().Sampling)
+		appendPicture(snap, tex, &bounds, sampling)
 		gtkSnapshotPop(snap)
-		color := rgba(tint | 0xff)
+		color := rgba(tint)
 		gtkSnapshotAppendColor(snap, &color, &bounds)
 		gtkSnapshotPop(snap)
-	} else {
-		appendPicture(snap, tex, &bounds, v.imageConfig().Sampling)
 	}
-	if blur > 0 {
-		gtkSnapshotPop(snap)
-		gtkSnapshotPop(snap)
+	blur := max(float64(v.imageConfig().BlurRadius), 0)
+	if blur <= 0 {
+		draw()
+		return
 	}
+	x0, y0 := max(dst.x, box.x), max(dst.y, box.y)
+	x1, y1 := min(dst.x+dst.w, box.x+box.w), min(dst.y+dst.h, box.y+box.h)
+	if x1 <= x0 || y1 <= y0 {
+		return
+	}
+	clip := grapheneRect{float32(x0), float32(y0), float32(x1 - x0), float32(y1 - y0)}
+	gtkSnapshotPushClip(snap, &clip)
+	// GSK's radius is twice the standard deviation.
+	gtkSnapshotPushBlur(snap, 2*blur)
+	bindEffects()
+	// The mirror images the blur, three deviations wide, reaches past the picture's edges.
+	reach := 3 * blur
+	for j := -1; j <= 1; j++ {
+		for i := -1; i <= 1; i++ {
+			if i < 0 && x0-reach >= dst.x || i > 0 && x1+reach <= dst.x+dst.w ||
+				j < 0 && y0-reach >= dst.y || j > 0 && y1+reach <= dst.y+dst.h {
+				continue
+			}
+			if i == 0 && j == 0 {
+				draw()
+				continue
+			}
+			m := driver.Identity3D
+			if i != 0 {
+				edge := dst.x + float64((i+1)/2)*dst.w
+				m = driver.Matrix3D{-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2 * edge, 0, 0, 1}
+			}
+			if j != 0 {
+				edge := dst.y + float64((j+1)/2)*dst.h
+				m = m.Mul(driver.Matrix3D{1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 2 * edge, 0, 1})
+			}
+			gtkSnapshotSave(snap)
+			if t := gskMatrixTransform(0, m); t != 0 {
+				gtkSnapshotTransform(snap, t)
+				gskTransformUnref(t)
+			}
+			draw()
+			gtkSnapshotRestore(snap)
+		}
+	}
+	gtkSnapshotPop(snap)
+	gtkSnapshotPop(snap)
 }
 
 // appendPicture draws texture tex into bounds as a texture node, whose

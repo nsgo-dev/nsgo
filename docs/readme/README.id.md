@@ -96,7 +96,7 @@ func TestClick(t *testing.T) {
 
 ## Status
 
-NSGo masih tahap awal, dan API-nya belum stabil. [Rilis](https://github.com/nsgo-dev/nsgo/releases) mencantumkan perubahan di setiap rilis, dan [peta jalan](../../docs/roadmap.md) mencantumkan apa yang masih kurang.
+NSGo masih tahap awal, dan API-nya belum stabil. [Rilis](https://github.com/nsgo-dev/nsgo/releases) mencantumkan perubahan di setiap rilis, dan [issue](https://github.com/nsgo-dev/nsgo/issues) melacak apa yang masih kurang.
 
 ## Dokumentasi
 

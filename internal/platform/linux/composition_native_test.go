@@ -14,22 +14,47 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// needsSimpleIM skips the test where another input method than GTK's own takes the keys: GtkIMContextSimple composes a code point after Ctrl+Shift+U on any system.
-func needsSimpleIM(t *testing.T) {
-	if im := os.Getenv("GTK_IM_MODULE"); im != "" && im != "gtk-im-context-simple" {
-		t.Skipf("composes with GTK's own input method, not %s", im)
+// ownIM has the window's inputs compose with GTK's own input method until the test ends: GtkIMContextSimple composes a code point after Ctrl+Shift+U on any system. GTK picks an installed module such as IBus's when nothing names one, even without its daemon. The test skips when GTK keeps another, as GTK_IM_MODULE wins over the setting.
+func ownIM(w *window, x *xtest) {
+	const own = "gtk-im-context-simple"
+	var (
+		newContext func() uintptr
+		setClient  func(im, widget uintptr)
+		preedit    func(im uintptr, text, attrs *uintptr, cursor *int32)
+		contextID  func(im uintptr) uintptr
+	)
+	purego.RegisterLibFunc(&newContext, gtkLib, "gtk_im_multicontext_new")
+	purego.RegisterLibFunc(&setClient, gtkLib, "gtk_im_context_set_client_widget")
+	purego.RegisterLibFunc(&preedit, gtkLib, "gtk_im_context_get_preedit_string")
+	purego.RegisterLibFunc(&contextID, gtkLib, "gtk_im_multicontext_get_context_id")
+	x.t.Cleanup(func() {
+		w.onLoop(x.t, func() { gtkSettingsResetProperty(gtkSettingsGetDefault(), cstr("gtk-im-module")) })
+	})
+	picked := ""
+	w.onLoop(x.t, func() {
+		gObjectSetStr(gtkSettingsGetDefault(), cstr("gtk-im-module"), cstr(own), 0)
+		im := newContext()
+		setClient(im, w.win)
+		// A context picks its module once it is used.
+		preedit(im, nil, nil, nil)
+		picked = goString(contextID(im))
+		setClient(im, 0)
+		gObjectUnref(im)
+	})
+	if picked != own {
+		x.t.Skipf("composes with GTK's own input method, but GTK picked %q (GTK_IM_MODULE=%q)", picked, os.Getenv("GTK_IM_MODULE"))
 	}
 }
 
 // The input method keeps the keys while it composes: Escape cancels the preedit and reaches neither the app's binding nor the way back.
 func TestEscapeWhileComposingGoesToTheInputMethod(t *testing.T) {
-	needsSimpleIM(t)
 	runTextSteps(t, "nsgo-compose-escape", func(l *eventLog, cx *core.Scope) []core.Node {
 		cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, func() { l.add("binding") })
 		in := loggedInput(l, "a", core.Input{})
 		in.OnSelectionChange = nil
 		return []core.Node{in}
 	},
+		textStep{"choose GTK's own input method", ownIM, ""},
 		textStep{"click", clicks(50, 15, 1), "a:focus"},
 		textStep{"start a Unicode sequence", presses('u', xkControl, xkShift), `a:comp(true,"u")`},
 		textStep{"Escape", presses(xkEsc), `a:comp(false,"")`},

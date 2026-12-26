@@ -316,9 +316,14 @@ func (a *linuxAudio) play(id uint32, req *driver.AudioRequest) {
 }
 
 func (a *linuxAudio) playbackEnded(sound, playback uint32) {
-	if playback != 0 {
-		a.root.audioReport(sound, driver.AudioEvent{Phase: driver.AudioPlaybackEnded, Playback: playback})
+	if playback == 0 {
+		return
 	}
+	a.root.post(func() {
+		if !a.root.closing.Load() {
+			a.root.audioReport(sound, driver.AudioEvent{Phase: driver.AudioPlaybackEnded, Playback: playback})
+		}
+	})
 }
 
 // readLatency answers with the output pipeline's latency once it plays. A read opens the output as a play does.
@@ -465,14 +470,10 @@ func audioTick(handle uintptr) int32 {
 	a := root.audio
 	now := time.Now()
 	a.checkOutput()
-	if a.mixer != nil {
-		a.mixer.sweep(now, 0)
-		a.mixer.startPending()
-		a.mixer.feed(now)
-	}
 	a.answerLatency(now)
-	// The mixer stays open between plays, as NSH's; the tick stops once nothing is queued.
-	busy := a.mixer != nil && (len(a.mixer.voices) > 0 || len(a.mixer.pending) > 0 || len(a.mixer.tracks) > 0 || len(a.latencyReads) > 0)
+	// The mixer stays open between plays on its own thread; the GTK tick stops
+	// once nothing is active, pending latency read, retired, or playing.
+	busy := (a.mixer != nil && a.mixer.hasWork()) || len(a.latencyReads) > 0
 	active := a.releaseRetired(now) || busy
 	for _, p := range a.players {
 		if p.tick(now) {

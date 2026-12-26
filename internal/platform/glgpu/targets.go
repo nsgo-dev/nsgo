@@ -28,11 +28,11 @@ func probeGLColorAttachments(gl glAPI) (uint32, glIndexedBlendAPI) {
 	return uint32(n), api
 }
 
-// clearColorAttachments clears each attachment whose load op asks for it with its own color. glClear would give every draw buffer the same color, and clear those that are loaded.
-func (c *glGPUContext) clearColorAttachments(atts []driver.GPUColorAttachment) {
+// clearColorAttachments clears each attachment whose load op asks for it with its own color. glClear would give every draw buffer the same color, and clear those that are loaded. A surface attachment is only attached (as an internal color target) when surfaceAttached is set; other surface entries are not in the draw buffer list.
+func (c *glGPUContext) clearColorAttachments(atts []driver.GPUColorAttachment, surfaceAttached bool) {
 	var drawBuffer int32
 	for _, ca := range atts {
-		if ca.Texture == 0 {
+		if ca.Texture == 0 && !surfaceAttached {
 			continue // Not in the draw buffer list.
 		}
 		if ca.LoadOp == driver.GPULoadClear {

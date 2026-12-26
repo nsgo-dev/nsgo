@@ -48,7 +48,7 @@ Go 引擎掌管應用程式的狀態、樣式、版面配置和文字。每次�
 
 ## 現狀
 
-接下來的計畫記錄在[路線圖](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)中。NSGo 把 [Native Shell](https://github.com/longbridge/nsh) 的設計移植到了 Go。
+接下來的計畫追蹤於 [GitHub issues](https://github.com/nsgo-dev/nsgo/issues)。NSGo 把 [Native Shell](https://github.com/longbridge/nsh) 的設計移植到了 Go。
 
 ## 從哪裡開始
 

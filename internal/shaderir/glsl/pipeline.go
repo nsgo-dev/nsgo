@@ -3,6 +3,7 @@ package glsl
 import (
 	"fmt"
 	"go/constant"
+	"maps"
 	"slices"
 	"strings"
 
@@ -102,6 +103,11 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 		structNames:       map[string]string{},
 		pairByKey:         map[[2]int]string{},
 		bindingSlot:       make([]uint32, len(p.Bindings)),
+		specNames:         map[string]bool{},
+		funcsByIndex:      make(map[int]*shaderir.Func, len(p.Funcs)),
+	}
+	for i := range p.Funcs {
+		w.funcsByIndex[p.Funcs[i].Index] = &p.Funcs[i]
 	}
 	var uboSlot, ssboSlot, imgSlot uint32
 	for i, b := range p.Bindings {
@@ -151,12 +157,15 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 		w.registerStructs(pv)
 	}
 
+	if err := w.prepareDefs(); err != nil {
+		return PipelineSource{}, err
+	}
 	wgHelpers := computeWorkgroupHelpers(p)
 	var helperLines, nonComputeHelpers []string
-	for _, f := range p.FuncsInCallOrder() {
-		fl := w.emitHelper(f)
+	for _, spec := range w.defs {
+		fl := w.emitFuncSpec(spec)
 		helperLines = append(helperLines, fl...)
-		if !wgHelpers[f.Index] {
+		if !wgHelpers[spec.fn.Index] {
 			nonComputeHelpers = append(nonComputeHelpers, fl...)
 		}
 	}
@@ -485,6 +494,234 @@ type pipeWriter struct {
 	storageImages     []StorageImageSlot
 	samplerPairs      []SamplerPair
 	pairByKey         map[[2]int]string
+
+	funcsByIndex map[int]*shaderir.Func
+	defs         []fnSpec
+	specNames    map[string]bool
+
+	// opaqueLocals maps each local variable or parameter of the function
+	// currently emitted that holds a texture or sampler to its binding index.
+	opaqueLocals map[int]int
+	// The entry points' opaque local variables, gathered before emission.
+	vertexOpaque   map[int]int
+	fragmentOpaque map[int]int
+	computeOpaque  map[int]int
+}
+
+// fnSpec is one GLSL function to emit: an ordinary shaderir function, or a
+// helper specialized with the concrete texture and sampler bindings one call
+// passes, because GLSL functions cannot take opaque handle parameters.
+type fnSpec struct {
+	fn           shaderir.Func
+	name         string
+	opaqueLocals map[int]int
+}
+
+func isHandleType(t shaderir.Type) bool {
+	return t.IsTexture() || t.IsSampler()
+}
+
+func (w *pipeWriter) funcByIndex(idx int) *shaderir.Func {
+	return w.funcsByIndex[idx]
+}
+
+func (w *pipeWriter) funcHasHandleParams(f *shaderir.Func) bool {
+	return slices.ContainsFunc(f.InParams, isHandleType)
+}
+
+func specializedFuncName(fnIndex int, bindings []int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "F%d", fnIndex)
+	for _, bound := range bindings {
+		fmt.Fprintf(&b, "_%d", bound)
+	}
+	return b.String()
+}
+
+func resolveHandleBinding(e *shaderir.Expr, opaque map[int]int) (int, bool) {
+	switch e.Type {
+	case shaderir.BindingVariable:
+		if e.Index >= 0 {
+			return e.Index, true
+		}
+	case shaderir.LocalVariable:
+		if b, ok := opaque[e.Index]; ok {
+			return b, true
+		}
+	}
+	return 0, false
+}
+
+func (w *pipeWriter) handleBinding(e shaderir.Expr) (int, bool) {
+	return resolveHandleBinding(&e, w.opaqueLocals)
+}
+
+func (w *pipeWriter) handleIndex(e shaderir.Expr) int {
+	if b, ok := w.handleBinding(e); ok {
+		return b
+	}
+	return e.Index
+}
+
+// prepareDefs gathers every GLSL helper to emit, specializing helpers that
+// take textures or samplers for each concrete set of bindings a call passes.
+func (w *pipeWriter) prepareDefs() error {
+	for _, f := range w.p.FuncsInCallOrder() {
+		if w.funcHasHandleParams(&f) {
+			// A function taking a texture or sampler has no single GLSL form;
+			// its calls emit specialized copies through ensureSpec.
+			continue
+		}
+		fn := f
+		opaque := w.buildOpaqueLocals(fn.Block, fn.Block, "helper", &fn, nil)
+		if err := w.scanBlock(fn.Block, fn.Block, "helper", &fn, opaque); err != nil {
+			return err
+		}
+		w.defs = append(w.defs, fnSpec{
+			fn:           fn,
+			name:         fmt.Sprintf("F%d", fn.Index),
+			opaqueLocals: opaque,
+		})
+	}
+	if w.p.VertexFunc.Block != nil {
+		w.vertexOpaque = w.buildOpaqueLocals(w.p.VertexFunc.Block, w.p.VertexFunc.Block, "vertex", nil, nil)
+		if err := w.scanBlock(w.p.VertexFunc.Block, w.p.VertexFunc.Block, "vertex", nil, w.vertexOpaque); err != nil {
+			return err
+		}
+	}
+	if w.p.FragmentFunc.Block != nil {
+		w.fragmentOpaque = w.buildOpaqueLocals(w.p.FragmentFunc.Block, w.p.FragmentFunc.Block, "fragment", nil, nil)
+		if err := w.scanBlock(w.p.FragmentFunc.Block, w.p.FragmentFunc.Block, "fragment", nil, w.fragmentOpaque); err != nil {
+			return err
+		}
+	}
+	if w.p.ComputeFunc.Block != nil {
+		w.computeOpaque = w.buildOpaqueLocals(w.p.ComputeFunc.Block, w.p.ComputeFunc.Block, "compute", nil, nil)
+		if err := w.scanBlock(w.p.ComputeFunc.Block, w.p.ComputeFunc.Block, "compute", nil, w.computeOpaque); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// buildOpaqueLocals maps the opaque parameters in seed, and any local
+// aliases assigned from them or from bindings, to their binding indices.
+func (w *pipeWriter) buildOpaqueLocals(top, b *shaderir.Block, stage string, fn *shaderir.Func, seed map[int]int) map[int]int {
+	opaque := make(map[int]int, len(seed))
+	maps.Copy(opaque, seed)
+	for changed := true; changed; {
+		changed = false
+		var walk func(*shaderir.Block)
+		walk = func(blk *shaderir.Block) {
+			if blk == nil {
+				return
+			}
+			for i := range blk.Stmts {
+				s := &blk.Stmts[i]
+				if s.Type == shaderir.Assign && len(s.Exprs) >= 2 && s.Exprs[0].Type == shaderir.LocalVariable {
+					idx := s.Exprs[0].Index
+					if _, ok := opaque[idx]; !ok && isHandleType(w.localType(top, blk, idx, stage, fn)) {
+						if bound, ok := resolveHandleBinding(&s.Exprs[1], opaque); ok {
+							opaque[idx] = bound
+							changed = true
+						}
+					}
+				}
+				for _, child := range s.Blocks {
+					walk(child)
+				}
+			}
+		}
+		walk(b)
+	}
+	return opaque
+}
+
+func (w *pipeWriter) scanBlock(top, b *shaderir.Block, stage string, fn *shaderir.Func, opaque map[int]int) error {
+	if b == nil {
+		return nil
+	}
+	for i := range b.Stmts {
+		s := &b.Stmts[i]
+		for j := range s.Exprs {
+			if err := w.scanExpr(&s.Exprs[j], opaque); err != nil {
+				return err
+			}
+		}
+		for _, child := range s.Blocks {
+			if err := w.scanBlock(top, child, stage, fn, opaque); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (w *pipeWriter) scanExpr(e *shaderir.Expr, opaque map[int]int) error {
+	for i := range e.Exprs {
+		if err := w.scanExpr(&e.Exprs[i], opaque); err != nil {
+			return err
+		}
+	}
+	if e.Type != shaderir.Call || len(e.Exprs) == 0 || e.Exprs[0].Type != shaderir.FunctionExpr {
+		return nil
+	}
+	callee := e.Exprs[0]
+	fn := w.funcByIndex(callee.Index)
+	if fn == nil || !w.funcHasHandleParams(fn) {
+		return nil
+	}
+	var bindings []int
+	for i, pt := range fn.InParams {
+		if !isHandleType(pt) {
+			continue
+		}
+		if i+1 >= len(e.Exprs) {
+			return fmt.Errorf("glsl: call to F%d misses a texture or sampler argument", callee.Index)
+		}
+		bound, ok := resolveHandleBinding(&e.Exprs[i+1], opaque)
+		if !ok {
+			return fmt.Errorf("glsl: cannot resolve texture or sampler argument %d of F%d", i+1, callee.Index)
+		}
+		bindings = append(bindings, bound)
+	}
+	return w.ensureSpec(fn, bindings)
+}
+
+func (w *pipeWriter) ensureSpec(f *shaderir.Func, bindings []int) error {
+	name := specializedFuncName(f.Index, bindings)
+	if w.specNames[name] {
+		return nil
+	}
+	w.specNames[name] = true
+
+	paramBindings := map[int]int{}
+	var next int
+	for i, pt := range f.InParams {
+		if !isHandleType(pt) {
+			continue
+		}
+		if next >= len(bindings) {
+			return fmt.Errorf("glsl: too few texture or sampler bindings for F%d", f.Index)
+		}
+		paramBindings[i] = bindings[next]
+		next++
+	}
+	if next != len(bindings) {
+		return fmt.Errorf("glsl: too many texture or sampler bindings for F%d", f.Index)
+	}
+
+	fn := *f
+	opaque := w.buildOpaqueLocals(fn.Block, fn.Block, "helper", &fn, paramBindings)
+	if err := w.scanBlock(fn.Block, fn.Block, "helper", &fn, opaque); err != nil {
+		return err
+	}
+	w.defs = append(w.defs, fnSpec{
+		fn:           fn,
+		name:         name,
+		opaqueLocals: opaque,
+	})
+	return nil
 }
 
 func typeHasFloat(t shaderir.Type) bool {
@@ -725,9 +962,14 @@ func (w *pipeWriter) registerSamplerPair(texIdx, sampIdx int, comparison bool) s
 	return name
 }
 
-func (w *pipeWriter) emitHelper(f shaderir.Func) []string {
+func (w *pipeWriter) emitFuncSpec(spec fnSpec) []string {
+	f := spec.fn
 	var params []string
 	for i, pt := range f.InParams {
+		if isHandleType(pt) {
+			// The specialized function refers to this binding directly.
+			continue
+		}
 		if pt.IsPtr() {
 			params = append(params, "inout "+w.declVar(pt.Deref(), fmt.Sprintf("l%d", i)))
 		} else {
@@ -743,8 +985,11 @@ func (w *pipeWriter) emitHelper(f shaderir.Func) []string {
 			ret = w.typeStr(f.Return)
 		}
 	}
-	lines := []string{fmt.Sprintf("%s F%d(%s) {", ret, f.Index, strings.Join(params, ", "))}
+	lines := []string{fmt.Sprintf("%s %s(%s) {", ret, spec.name, strings.Join(params, ", "))}
+	prev := w.opaqueLocals
+	w.opaqueLocals = spec.opaqueLocals
 	lines = append(lines, w.emitBlock(f.Block, f.Block, 1, "helper", &f)...)
+	w.opaqueLocals = prev
 	lines = append(lines, "}", "")
 	return lines
 }
@@ -757,21 +1002,29 @@ const (
 )
 
 func (w *pipeWriter) emitVertex() []string {
+	prev := w.opaqueLocals
+	w.opaqueLocals = w.vertexOpaque
 	lines := []string{"void main() {"}
 	lines = append(lines, w.emitBlock(w.p.VertexFunc.Block, w.p.VertexFunc.Block, 1, "vertex", nil)...)
 	lines = append(lines, "\t"+vertexExit)
 	lines = append(lines, "}", "")
+	w.opaqueLocals = prev
 	return lines
 }
 
 func (w *pipeWriter) emitFragment() []string {
+	prev := w.opaqueLocals
+	w.opaqueLocals = w.fragmentOpaque
 	lines := []string{"void main() {"}
 	lines = append(lines, w.emitBlock(w.p.FragmentFunc.Block, w.p.FragmentFunc.Block, 1, "fragment", nil)...)
 	lines = append(lines, "}", "")
+	w.opaqueLocals = prev
 	return lines
 }
 
 func (w *pipeWriter) emitCompute() []string {
+	prev := w.opaqueLocals
+	w.opaqueLocals = w.computeOpaque
 	lines := []string{"void main() {"}
 	if w.computeIntImmZero {
 		// Always 0u for any dispatched thread (gl_NumWorkGroups.x >= 1u),
@@ -783,6 +1036,7 @@ func (w *pipeWriter) emitCompute() []string {
 	lines = append(lines, w.zeroWorkgroups()...)
 	lines = append(lines, w.emitBlock(w.p.ComputeFunc.Block, w.p.ComputeFunc.Block, 1, "compute", nil)...)
 	lines = append(lines, "}", "")
+	w.opaqueLocals = prev
 	return lines
 }
 
@@ -1006,7 +1260,7 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 	indent := strings.Repeat("\t", level)
 	var lines []string
 	for i, lt := range b.LocalVars {
-		if lt.Main != shaderir.None {
+		if lt.Main != shaderir.None && !isHandleType(lt) {
 			lines = append(lines, w.emitInitLocal(indent, fmt.Sprintf("l%d", b.LocalVarIndexOffset+i), lt, true)...)
 		}
 	}
@@ -1024,6 +1278,12 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 			lines = append(lines, w.emitBlock(top, s.Blocks[0], level+1, stage, fn)...)
 			lines = append(lines, indent+"}")
 		case shaderir.Assign:
+			if lhs := s.Exprs[0]; lhs.Type == shaderir.LocalVariable {
+				if lt := w.localType(top, b, lhs.Index, stage, fn); isHandleType(lt) {
+					// An opaque local alias is resolved where it is used.
+					break
+				}
+			}
 			if s.Exprs[1].Type == shaderir.Call && len(s.Exprs[1].Exprs) >= 4 && s.Exprs[1].Exprs[0].BuiltinFunc == shaderir.AtomicCompareExchangeWeak {
 				call := s.Exprs[1]
 				scalar := shaderir.Int
@@ -1067,7 +1327,7 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 			}
 			lines = append(lines, fmt.Sprintf("%s%s = %s;", indent, w.emitExpr(s.Exprs[0], stage), w.emitExpr(s.Exprs[1], stage)))
 		case shaderir.Init:
-			if t := w.localType(top, b, s.InitIndex, stage, fn); t.Main != shaderir.None {
+			if t := w.localType(top, b, s.InitIndex, stage, fn); t.Main != shaderir.None && !isHandleType(t) {
 				lines = append(lines, w.emitInitLocal(indent, w.localName(stage, s.InitIndex), t, false)...)
 			}
 		case shaderir.If:
@@ -1209,6 +1469,19 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 	case shaderir.Call:
 		callee := e.Exprs[0]
 		if callee.Type == shaderir.FunctionExpr {
+			fn := w.funcByIndex(callee.Index)
+			if fn != nil && w.funcHasHandleParams(fn) {
+				var bindings []int
+				var args []string
+				for i, pt := range fn.InParams {
+					if isHandleType(pt) {
+						bindings = append(bindings, w.handleIndex(e.Exprs[i+1]))
+						continue
+					}
+					args = append(args, w.emitExpr(e.Exprs[i+1], stage))
+				}
+				return fmt.Sprintf("%s(%s)", specializedFuncName(callee.Index, bindings), strings.Join(args, ", "))
+			}
 			args := make([]string, len(e.Exprs)-1)
 			for i, a := range e.Exprs[1:] {
 				args[i] = w.emitExpr(a, stage)
@@ -1217,8 +1490,8 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 		}
 		switch callee.BuiltinFunc {
 		case shaderir.TextureSample:
-			texIdx := e.Exprs[1].Index
-			sampIdx := e.Exprs[2].Index
+			texIdx := w.handleIndex(e.Exprs[1])
+			sampIdx := w.handleIndex(e.Exprs[2])
 			comb := w.registerSamplerPair(texIdx, sampIdx, false)
 			if w.texType(texIdx) == shaderir.Texture2DArray && len(e.Exprs) >= 5 {
 				return fmt.Sprintf("texture(%s, vec3(%s, float(%s)))", comb, w.emitExpr(e.Exprs[3], stage), w.emitExpr(e.Exprs[4], stage))
@@ -1232,8 +1505,8 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 			}
 			return fmt.Sprintf("texture(%s, %s)%s", comb, w.emitExpr(e.Exprs[3], stage), suffix)
 		case shaderir.TextureSampleLevel:
-			texIdx := e.Exprs[1].Index
-			comb := w.registerSamplerPair(texIdx, e.Exprs[2].Index, false)
+			texIdx := w.handleIndex(e.Exprs[1])
+			comb := w.registerSamplerPair(texIdx, w.handleIndex(e.Exprs[2]), false)
 			if w.texType(texIdx) == shaderir.Texture2DArray && len(e.Exprs) >= 6 {
 				return fmt.Sprintf("textureLod(%s, vec3(%s, float(%s)), %s)", comb, w.emitExpr(e.Exprs[3], stage), w.emitExpr(e.Exprs[4], stage), w.emitExpr(e.Exprs[5], stage))
 			}
@@ -1248,8 +1521,8 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 			}
 			return fmt.Sprintf("textureLod(%s, %s, %s)%s", comb, w.emitExpr(e.Exprs[3], stage), lod, suffix)
 		case shaderir.TextureSampleBias:
-			texIdx := e.Exprs[1].Index
-			comb := w.registerSamplerPair(texIdx, e.Exprs[2].Index, false)
+			texIdx := w.handleIndex(e.Exprs[1])
+			comb := w.registerSamplerPair(texIdx, w.handleIndex(e.Exprs[2]), false)
 			if w.texType(texIdx) == shaderir.Texture2DArray && len(e.Exprs) >= 6 {
 				return fmt.Sprintf("texture(%s, vec3(%s, float(%s)), %s)", comb, w.emitExpr(e.Exprs[3], stage), w.emitExpr(e.Exprs[4], stage), w.emitExpr(e.Exprs[5], stage))
 			}
@@ -1258,8 +1531,8 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 			}
 			return fmt.Sprintf("texture(%s, %s, %s)", comb, w.emitExpr(e.Exprs[3], stage), w.emitExpr(e.Exprs[4], stage))
 		case shaderir.TextureSampleGrad:
-			texIdx := e.Exprs[1].Index
-			comb := w.registerSamplerPair(texIdx, e.Exprs[2].Index, false)
+			texIdx := w.handleIndex(e.Exprs[1])
+			comb := w.registerSamplerPair(texIdx, w.handleIndex(e.Exprs[2]), false)
 			if w.texType(texIdx) == shaderir.Texture2DArray && len(e.Exprs) >= 7 {
 				return fmt.Sprintf("textureGrad(%s, vec3(%s, float(%s)), %s, %s)", comb, w.emitExpr(e.Exprs[3], stage), w.emitExpr(e.Exprs[4], stage), w.emitExpr(e.Exprs[5], stage), w.emitExpr(e.Exprs[6], stage))
 			}
@@ -1268,19 +1541,19 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 			}
 			return fmt.Sprintf("textureGrad(%s, %s, %s, %s)", comb, w.emitExpr(e.Exprs[3], stage), w.emitExpr(e.Exprs[4], stage), w.emitExpr(e.Exprs[5], stage))
 		case shaderir.TextureSampleCompare:
-			comb := w.registerSamplerPair(e.Exprs[1].Index, e.Exprs[2].Index, true)
+			comb := w.registerSamplerPair(w.handleIndex(e.Exprs[1]), w.handleIndex(e.Exprs[2]), true)
 			if len(e.Exprs) >= 6 {
 				return fmt.Sprintf("textureOffset(%s, vec3(%s, %s), %s)", comb, w.emitExpr(e.Exprs[3], stage), w.emitExpr(e.Exprs[4], stage), w.emitExpr(e.Exprs[5], stage))
 			}
 			return fmt.Sprintf("texture(%s, vec3(%s, %s))", comb, w.emitExpr(e.Exprs[3], stage), w.emitExpr(e.Exprs[4], stage))
 		case shaderir.TextureSampleCompareLevel:
-			comb := w.registerSamplerPair(e.Exprs[1].Index, e.Exprs[2].Index, true)
+			comb := w.registerSamplerPair(w.handleIndex(e.Exprs[1]), w.handleIndex(e.Exprs[2]), true)
 			if len(e.Exprs) >= 6 {
 				return fmt.Sprintf("textureGradOffset(%s, vec3(%s, %s), vec2(0.0), vec2(0.0), %s)", comb, w.emitExpr(e.Exprs[3], stage), w.emitExpr(e.Exprs[4], stage), w.emitExpr(e.Exprs[5], stage))
 			}
 			return fmt.Sprintf("textureGrad(%s, vec3(%s, %s), vec2(0.0), vec2(0.0))", comb, w.emitExpr(e.Exprs[3], stage), w.emitExpr(e.Exprs[4], stage))
 		case shaderir.TextureLoad:
-			texIdx := e.Exprs[1].Index
+			texIdx := w.handleIndex(e.Exprs[1])
 			if texIdx >= 0 && texIdx < len(w.p.Bindings) && w.p.Bindings[texIdx].Kind == shaderir.BindingStorageTexture {
 				return fmt.Sprintf("imageLoad(B%d, %s(%s))", texIdx, w.storageCoordType(texIdx), w.emitExpr(e.Exprs[2], stage))
 			}
@@ -1296,7 +1569,7 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 			}
 			return fmt.Sprintf("texelFetch(%s, ivec2(%s), int(%s))", comb, w.emitExpr(e.Exprs[2], stage), w.emitExpr(e.Exprs[3], stage))
 		case shaderir.TextureDimensions:
-			texIdx := e.Exprs[1].Index
+			texIdx := w.handleIndex(e.Exprs[1])
 			if texIdx >= 0 && texIdx < len(w.p.Bindings) && w.p.Bindings[texIdx].Kind == shaderir.BindingStorageTexture {
 				if w.p.Bindings[texIdx].Type.Main == shaderir.TextureStorage3D {
 					return fmt.Sprintf("uvec3(imageSize(B%d))", texIdx)
@@ -1319,7 +1592,8 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 				return fmt.Sprintf("uvec2(textureSize(%s, %s))", comb, lod)
 			}
 		case shaderir.TextureStore:
-			return fmt.Sprintf("imageStore(%s, %s(%s), %s)", w.emitExpr(e.Exprs[1], stage), w.storageCoordType(e.Exprs[1].Index), w.emitExpr(e.Exprs[2], stage), w.emitExpr(e.Exprs[3], stage))
+			texIdx := w.handleIndex(e.Exprs[1])
+			return fmt.Sprintf("imageStore(B%d, %s(%s), %s)", texIdx, w.storageCoordType(texIdx), w.emitExpr(e.Exprs[2], stage), w.emitExpr(e.Exprs[3], stage))
 		case shaderir.ArrayLength:
 			return fmt.Sprintf("uint((%s).length())", w.emitExpr(e.Exprs[1], stage))
 		case shaderir.WorkgroupBarrier:

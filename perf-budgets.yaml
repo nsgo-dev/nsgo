@@ -5,7 +5,7 @@
 # Notes:
 # - CPU percentages follow NSGo's convention where 100% equals one full CPU core.
 # - Baseline status is explicitly tracked per budget entry; historical notes from
-#   docs/roadmap.md and docs/architecture/performance.md are informational only and must not be treated as current HEAD runs.
+#   earlier captures and docs/architecture/performance.md are informational only and must not be treated as current HEAD runs.
 version: 1
 
 workloads:
@@ -204,7 +204,7 @@ budgets:
   - profile: windows-dwm-60hz
     workload: datatable-scroll
     baseline_status: pending_hardware_capture
-    historical_note: "docs/roadmap.md: signed-in desktop session capture against NSH 0.5.0 pending."
+    historical_note: "Signed-in desktop session capture against NSH 0.5.0 pending (tracked in GitHub issues)."
     frame_time_ms: { p50: 4.0, p95: 8.0, p99: 13.0 }
     frame_interval_ms: { p50: 17.5, p95: 20.0, p99: 25.0, jitter_p95: 3.5 }
     dropped_frames_pct: 2.0
@@ -219,7 +219,7 @@ budgets:
   - profile: windows-dwm-60hz
     workload: stack-slides
     baseline_status: pending_hardware_capture
-    historical_note: "docs/roadmap.md: signed-in desktop session capture against NSH 0.5.0 pending."
+    historical_note: "Signed-in desktop session capture against NSH 0.5.0 pending (tracked in GitHub issues)."
     frame_time_ms: { p50: 3.0, p95: 7.0, p99: 12.0 }
     frame_interval_ms: { p50: 17.5, p95: 20.0, p99: 25.0, jitter_p95: 3.5 }
     dropped_frames_pct: 2.0
@@ -234,7 +234,7 @@ budgets:
   - profile: windows-dwm-high-hz
     workload: datatable-scroll
     baseline_status: pending_hardware_capture
-    historical_note: "docs/roadmap.md (2026-11-09, 260 Hz): 41-44% CPU vs NSH 0.4.0's 30-32%."
+    historical_note: "Historical capture (2026-11-09, 260 Hz): 41-44% CPU vs NSH 0.4.0's 30-32%."
     frame_time_ms: { p50: 2.0, p95: 3.5, p99: 6.0 }
     frame_interval_ms: { p50: 4.2, p95: 5.5, p99: 8.5, jitter_p95: 2.0 }
     dropped_frames_pct: 3.0
@@ -249,7 +249,7 @@ budgets:
   - profile: windows-dwm-high-hz
     workload: stack-slides
     baseline_status: pending_hardware_capture
-    historical_note: "docs/roadmap.md (2026-11-09, 260 Hz): 28-29% CPU vs NSH 0.4.0's 20-22%."
+    historical_note: "Historical capture (2026-11-09, 260 Hz): 28-29% CPU vs NSH 0.4.0's 20-22%."
     frame_time_ms: { p50: 1.8, p95: 3.5, p99: 6.5 }
     frame_interval_ms: { p50: 4.2, p95: 5.5, p99: 8.5, jitter_p95: 2.0 }
     dropped_frames_pct: 3.0

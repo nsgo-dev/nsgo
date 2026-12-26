@@ -56,6 +56,7 @@ func merge(styles ...core.Style) core.Style {
 // Render implements core.Node.
 func (p Editor) Render(cx *core.Scope) core.Node {
 	e := newEd(cx, p)
+	e.listed = core.NewMemo(cx, e.completionShown)
 	text := e.textArea()
 	if !p.SoftWrap {
 		// Where the text area starts in the editor (past the gutter): the
@@ -63,7 +64,10 @@ func (p Editor) Render(cx *core.Scope) core.Node {
 		left := core.NewSignal(cx, core.Points(0))
 		text = core.Scroll{Horizontal: true, Ref: e.hs, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)},
 			BehaviorFunc: func() core.ScrollBehavior {
-				return core.ScrollBehavior{ScrollbarInset: textBarInset(e.barInset(), left.Get())}
+				return core.ScrollBehavior{
+					ScrollbarInset:            textBarInset(e.barInset(), left.Get()),
+					KeyboardShouldPersistTaps: core.KeyboardTapsAlways,
+				}
 			},
 			OnLayout: func(b core.Bounds) { left.Set(b.Origin.X) },
 			OnScroll: func(ev core.ScrollEvent) { e.scrollX.Set(ev.Offset.X) }, Children: []core.Node{text}}
@@ -90,10 +94,15 @@ func (p Editor) Render(cx *core.Scope) core.Node {
 		Children: []core.Node{
 			core.Scroll{
 				Ref: e.vs, TestID: "editor-scroll",
-				Style:        core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)},
-				BehaviorFunc: func() core.ScrollBehavior { return core.ScrollBehavior{ScrollbarInset: e.barInset()} },
-				OnScroll:     func(ev core.ScrollEvent) { e.scrollY.Set(ev.Offset.Y) },
-				OnLayout:     func(b core.Bounds) { e.viewport.Set(b.Size) },
+				Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)},
+				BehaviorFunc: func() core.ScrollBehavior {
+					return core.ScrollBehavior{
+						ScrollbarInset:            e.barInset(),
+						KeyboardShouldPersistTaps: core.KeyboardTapsAlways,
+					}
+				},
+				OnScroll: func(ev core.ScrollEvent) { e.scrollY.Set(ev.Offset.Y) },
+				OnLayout: func(b core.Bounds) { e.viewport.Set(b.Size) },
 				Children: []core.Node{core.View{
 					Style: core.Style{Direction: core.Row},
 					StyleFunc: func() core.Style {
@@ -111,20 +120,27 @@ func (p Editor) Render(cx *core.Scope) core.Node {
 				e.keys(cx)
 				return core.Group{}
 			}},
-			// Tab and Shift+Tab walk a snippet's placeholders and Escape
-			// ends the walk, over the editor's keys; the list and an inline
-			// completion shown since win over them.
+			// Tab and Shift+Tab walk a snippet's placeholders, over the
+			// editor's keys; the list and an inline completion shown since
+			// win over them.
 			core.Show{When: func() bool { return e.focused.Get() && e.composing.Get() == "" && e.snipOn.Get() && !e.isReadOnly() }, Then: func(cx *core.Scope) core.Node {
 				cx.OnKeyWith("tab", core.KeyOptions{When: core.KeyAlways}, func() { e.snippetTab(false) })
 				cx.OnKeyWith("shift+tab", core.KeyOptions{When: core.KeyAlways}, func() { e.snippetTab(true) })
-				cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, e.endSnippet)
 				return core.Group{}
 			}},
-			// Tab takes an inline completion and Escape drops it, over the
-			// editor's keys.
+			// Tab takes an inline completion, over the editor's keys.
 			core.Show{When: func() bool { return e.focused.Get() && e.inline.Get() != "" && !e.isReadOnly() }, Then: func(cx *core.Scope) core.Node {
 				cx.OnKeyWith("tab", core.KeyOptions{When: core.KeyAlways}, e.acceptInline)
-				cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, e.hideInline)
+				return core.Group{}
+			}},
+			// Escape is bound only while the editor has a use for it, so
+			// any other goes on to what is around it, such as a dialog.
+			core.Show{When: func() bool { return e.escape() != nil }, Then: func(cx *core.Scope) core.Node {
+				cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, func() {
+					if step := core.Untracked(cx, e.escape); step != nil {
+						step()
+					}
+				})
 				return core.Group{}
 			}},
 		},
@@ -388,8 +404,13 @@ func (e *ed) textArea() core.Node {
 			e.sinkRef.Focus()
 			e.textPress(ev.Position, ev.PagePosition, ev.Modifiers, ev.Clicks)
 		}
-		// A drag extends what the press selected.
-		box.Responder = &core.Responder{Claims: []core.TouchClaim{{OnMove: true}},
+		// Only a press of the text drags: claiming one of a block's control
+		// would cancel its press for a pointer that moves a little. The
+		// touch starts before its press is reported, so its start forgets
+		// the press before.
+		box.Responder = &core.Responder{Claims: []core.TouchClaim{
+			{Capture: true, Ask: func(core.ResponderEvent) bool { e.unit = 0; return false }},
+			{OnMove: true, Ask: func(core.ResponderEvent) bool { return e.unit != 0 }}},
 			OnMove:      func(ev core.ResponderEvent) { e.dragMove(ev.Position) },
 			OnRelease:   func(core.ResponderEvent) { e.dragEnd() },
 			OnTerminate: func(core.ResponderEvent) { e.dragEnd() }}
@@ -1676,20 +1697,51 @@ func (e *ed) sinkView() core.Node {
 	}
 }
 
+// escape is what Escape does now, one step a press, or nil while the editor
+// has no use for it: it closes the completions, drops an inline completion,
+// ends a snippet's walk, then leaves one caret. An input method composing
+// keeps the key.
+func (e *ed) escape() func() {
+	if e.composing.Get() != "" {
+		return nil
+	}
+	if e.listed.Get() {
+		return e.endCompletion
+	}
+	if !e.focused.Get() {
+		return nil
+	}
+	if !e.isReadOnly() {
+		if e.inline.Get() != "" {
+			return e.hideInline
+		}
+		if e.snipOn.Get() {
+			return e.endSnippet
+		}
+	}
+	e.selRev.Get()
+	if len(e.st.sels) > 1 || !e.st.primary().empty() {
+		return func() { e.run(SingleSelection) }
+	}
+	return nil
+}
+
+// completionShown reports whether the list of completions shows.
+func (e *ed) completionShown() bool {
+	e.compRev.Get()
+	e.selRev.Get()
+	if e.isReadOnly() || e.comp.id == 0 || !e.comp.shown {
+		return false
+	}
+	items, _ := e.filtered()
+	return len(items) > 0
+}
+
 // completionList is the list of completions, below the query's start or
 // above it without room, with the selected item's documentation beside.
 func (e *ed) completionList() core.Node {
 	s, c := e.styles, &e.p.Classes
-	shown := func() bool {
-		e.compRev.Get()
-		e.selRev.Get()
-		if e.isReadOnly() || e.comp.id == 0 || !e.comp.shown {
-			return false
-		}
-		items, _ := e.filtered()
-		return len(items) > 0
-	}
-	return core.Show{When: shown, Then: func(cx *core.Scope) core.Node {
+	return core.Show{When: e.listed.Get, Then: func(cx *core.Scope) core.Node {
 		// The list's keys win over the editor's while it shows.
 		bind := func(key string, fn func()) {
 			cx.OnKeyWith(key, core.KeyOptions{When: core.KeyAlways, Repeat: true}, fn)
@@ -1714,7 +1766,6 @@ func (e *ed) completionList() core.Node {
 		bind("ctrl+n", step(1))
 		bind("enter", acceptSelected)
 		bind("tab", acceptSelected)
-		bind("escape", e.endCompletion)
 		list := core.NewMemoFunc(cx, func() []int {
 			e.compRev.Get()
 			e.selRev.Get()

@@ -39,26 +39,29 @@ func TestAnimateKeepsTheFromValueAliveAcrossSet(t *testing.T) {
 	}
 }
 
-func TestMoveBordersAboveBackdropLayer(t *testing.T) {
-	layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	backdrop := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer layer.Send(selRelease)
-	defer backdrop.Send(selRelease)
-	layer.Send(sel("addSublayer:"), backdrop)
-	setBorders(layer, &driver.ViewStyle{Borders: driver.Edges{Top: 1}, BorderColors: driver.EdgeColors{Top: driver.RGB(0xff0000)}}, &driver.Transition{}, 0)
-	r := rings[layer]
-	if r == nil || r.sides[0] == 0 {
-		t.Fatal("per-side border did not create a ring")
+// A border is over the children and the backdrop, as the layer's own is.
+func TestSideBordersAreOverChildren(t *testing.T) {
+	for name, style := range map[string]driver.BorderStyle{"solid": 0, "dashed": driver.BorderDashed} {
+		layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+		defer layer.Send(selRelease)
+		layer.Send(sel("setBounds:"), CGRect{Size: CGSize{Width: 40, Height: 40}})
+		child := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+		defer child.Send(selRelease)
+		vs := driver.ViewStyle{Opacity: 1, BorderStyle: style, Borders: driver.Edges{Top: 4}, BorderColors: driver.EdgeColors{Top: driver.RGB(0xff0000)}}
+		StyleLayer(layer, nil, &vs, 0)
+		defer ForgetDecor(layer)
+		layer.Send(sel("addSublayer:"), child)
+		sides := layer.Send(sel("sublayers"))
+		over := 0
+		for i := range objc.Send[int](sides, sel("count")) {
+			if l := sides.Send(sel("objectAtIndex:"), i); l != child && objc.Send[float64](l, sel("zPosition")) > 0 {
+				over++
+			}
+		}
+		if over != 1 {
+			t.Errorf("%s: %d layers over the child, want the top side's", name, over)
+		}
 	}
-	MoveBorders(layer, backdrop)
-	if r.sides[0].Send(sel("superlayer")) != backdrop {
-		t.Fatal("border remained under the backdrop")
-	}
-	MoveBorders(layer, 0)
-	if r.sides[0].Send(sel("superlayer")) != layer {
-		t.Fatal("border did not return to the view layer")
-	}
-	setBorders(layer, &driver.ViewStyle{}, &driver.Transition{}, 0)
 }
 
 func TestForgetBordersReleasesSideLayers(t *testing.T) {
