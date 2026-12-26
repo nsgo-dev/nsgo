@@ -400,6 +400,7 @@ func (s *surface) selectInput(v *view, r driver.TextRange) {
 		start, end = f.Start, f.End
 	}
 	v.inner.Call("setSelectionRange", start, end)
+	s.revealInputCaret(v)
 }
 
 // commitComposition is ItemCommitComposition. What the input method composes is in the field's value already. A value the app set during the composition applies now, as setting a field's value ends its composition; otherwise, as no API ends a composition but leaving the field, where the input method commits it, the field takes the focus back at once, and the app hears neither.
@@ -479,6 +480,7 @@ func (s *surface) insertInput(v *view, text string) {
 		el.Call("setSelectionRange", edit.Caret, edit.Caret)
 	}
 	in.inserting = false
+	s.revealInputCaret(v)
 	in.fs.Edited(el.Get("value").String())
 	if in.fs.Events.Has(driver.EventSelectionChange) {
 		s.fieldSelection(v)
@@ -516,6 +518,7 @@ func (s *surface) insertDocumentInput(v *view, text string) {
 	in.fs.SetSelection(caret)
 	c := in.doc.toField(caret, in.fs.Known())
 	el.Call("setSelectionRange", c.Start, c.End)
+	s.revealInputCaret(v)
 	s.caretMoved(v)
 }
 

@@ -27,6 +27,7 @@ ui.Input{
 - `AutoComplete` tells the system what to autofill.
 - `MaxLength` caps the length.
 - `OnKeyPress` and `OnPaste` hear keys and pastes; with `PasteBehavior: core.PasteReport`, call `Ref.InsertText` to replace the selection or insert at the caret as one edit obeying single-line, `MaxLength`, `Readonly` and `Disabled` rules without firing another paste.
+- On macOS, Windows, Linux and the web, `Ref.SetSelection` and `Ref.InsertText` reveal the caret while the field has the focus and keep an unfocused field's viewport still.
 - `OnContextMenu` replaces the platform's edit menu with your own: on a right-click, Control-click or the menu key, and the touch edit menu on iOS 16 and later and Android (`ContextMenuEvent.Anchor` gives the selected lines' or field's vertical band so a menu opens beside the text rather than over it). Selection stays native. `Ref.EditActions` says which of `Cut`, `Copy`, `Paste`, `SelectAll`, `Undo` and `Redo` the field offered, and `Ref` runs them. A field in a `ContextMenu`'s trigger opens that menu instead.
 - `Suggest` with a `ui.SuggestList` offers completions after `@` or another trigger.
 
