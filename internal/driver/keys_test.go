@@ -80,6 +80,10 @@ func TestNormalizeKeyPreservesLiteralPlus(t *testing.T) {
 		{"PrtSc", "printscreen"},
 		{"ctrl+print", "ctrl+printscreen"},
 		{"Ctrl + Shift + PrtSc", "ctrl+shift+printscreen"},
+		{"ArrowLeft", "left"},
+		{"arrowright", "right"},
+		{"Shift+ArrowUp", "shift+up"},
+		{"Mod + Alt + ArrowDown", "mod+alt+down"},
 	} {
 		if got := NormalizeKey(c.in); got != c.want {
 			t.Errorf("NormalizeKey(%q) = %q, want %q", c.in, got, c.want)

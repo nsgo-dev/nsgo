@@ -601,3 +601,39 @@ func TestModalsCoverWhatIsUnderTheNewestShown(t *testing.T) {
 		t.Errorf("Return pressed the page %d times under a hidden modal, want once", n)
 	}
 }
+
+// The platform's own arrow keys answer to the web's names and to the short ones, in bindings and in key steps alike (#6461).
+func TestArrowKeysTakeBothNames(t *testing.T) {
+	switch nsgotest.Target() {
+	case "", "macos", "windows", "linux", "web":
+	default:
+		t.Skip("checks the desktops' and the web's hardware keyboards")
+	}
+	var mu sync.Mutex
+	var bound []string
+	names := []string{"ArrowLeft", "right", "Shift+ArrowUp", "shift+down"}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		for _, name := range names {
+			cx.OnKey(name, func() { mu.Lock(); bound = append(bound, name); mu.Unlock() })
+		}
+		return core.Text{TestID: "held", ContentFunc: func() string { return strings.Join(core.KeysDown(cx), " ") }}
+	}, nsgotest.Size(300, 120))
+	for _, key := range []string{"left", "ArrowRight", "shift+up", "Shift+ArrowDown"} {
+		app.Key(key)
+	}
+	mu.Lock()
+	if !slices.Equal(bound, names) {
+		t.Errorf("bindings %q ran, want %q", bound, names)
+	}
+	mu.Unlock()
+	for down, up := range map[string]string{"ArrowLeft": "left", "up": "ArrowUp"} {
+		app.KeyDown(down)
+		if got, want := app.Find("id:held").Text, strings.ToLower(strings.TrimPrefix(down, "Arrow")); got != want {
+			t.Errorf("after KeyDown(%q) the keys down are %q, want %q", down, got, want)
+		}
+		app.KeyUp(up)
+		if got := app.Find("id:held").Text; got != "" {
+			t.Errorf("after KeyUp(%q) the keys down are %q, want none", up, got)
+		}
+	}
+}

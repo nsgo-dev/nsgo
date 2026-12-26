@@ -19,6 +19,7 @@ stop := cx.OnKeySequence([]string{"ctrl+k", "ctrl+c"}, commentLine)
 - Ordinary shortcuts use the most recently bound eligible match. With `core.KeyOptions{FocusWithin: ref}`, a shortcut only takes part while the referenced view or a descendant has focus in its own surface. It wins over ordinary shortcuts even if they were bound later. `When`, menu, visibility and modal rules still apply, and `AllSurfaces` does not extend a focus-local binding to other windows.
 - Write `+` for the plus key alone and `mod++` or `shift++` with modifiers. `Mod + +` is the same shortcut as `mod++`.
   A literal plus is not shorthand for the US layout's `shift+=`.
+- `left`, `right`, `up` and `down` are the arrow keys, which `ArrowLeft`, `ArrowRight`, `ArrowUp` and `ArrowDown` name too, as on the web.
 - `print`, `prtsc` and `printscreen` bind Print Screen (labelled `PrtSc` by `KeyLabel`), including as a desktop global shortcut via `desktop.RegisterHotKey`.
 - `cx.OnKeyWith` takes options, such as a `Title` that lists the shortcut in iPad's keyboard menu.
 - `cx.KeyLabel` writes a shortcut the platform's way, such as `⌘K` or `Ctrl+K`, localizing named word keys (such as Space, and Enter, Esc, Tab and Backspace outside Apple glyphs) through `desktop/locales`.

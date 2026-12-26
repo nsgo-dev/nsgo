@@ -275,7 +275,7 @@ type KeyOptions struct {
 	Group func() string
 }
 
-// OnKey runs fn when key is pressed, while the current owner lives and the user can see what it shows. key names modifiers and a key joined by "+": "mod+s" (Command on Apple platforms, Control elsewhere), "ctrl+shift+z", "alt+left", "escape", "enter", "f5", "a". Multiple strokes separated by spaces bind an ordered sequence such as "ctrl+k ctrl+c" or "g g".
+// OnKey runs fn when key is pressed, while the current owner lives and the user can see what it shows. key names modifiers and a key joined by "+": "mod+s" (Command on Apple platforms, Control elsewhere), "ctrl+shift+z", "alt+left", "escape", "enter", "f5", "a". The arrow keys are "left", "right", "up" and "down", or "ArrowLeft", "ArrowRight", "ArrowUp" and "ArrowDown" as on the web; case does not matter. Multiple strokes separated by spaces bind an ordered sequence such as "ctrl+k ctrl+c" or "g g".
 //
 // Of the eligible bindings matching the strokes entered so far, those with KeyOptions.FocusWithin take precedence, then the most recently bound wins. A complete binding runs once and clears any pending sequence, while a longer sequence consumes the stroke and waits up to KeySequenceTimeout for the next stroke. Pressing Escape (unless a pending sequence expects it), pressing an unmatched key, moving focus to an incompatible view, losing window focus, clicking, or removing/hiding the binding's owner clears the pending sequence without dispatching it.
 //
