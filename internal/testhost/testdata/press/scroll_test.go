@@ -181,6 +181,16 @@ func TestScrollIntoViewPageAndPress(t *testing.T) {
 }
 
 func TestScrollIntoViewNestedAndAlreadyVisible(t *testing.T) {
+	scrollIntoNestedView(t, nil)
+}
+
+// Rows that take presses take the finger from the scroll view, which then loses more of a drag's start.
+func TestScrollIntoViewNestedOverPressableRows(t *testing.T) {
+	scrollIntoNestedView(t, func(core.PressEvent) {})
+}
+
+func scrollIntoNestedView(t *testing.T, onPress func(core.PressEvent)) {
+	t.Helper()
 	var outerScrolls int
 	var innerPressed int
 	app := nsgotest.Start(t, func(*core.Scope) core.Node {
@@ -194,7 +204,7 @@ func TestScrollIntoViewNestedAndAlreadyVisible(t *testing.T) {
 					TestID: "inner",
 					Style:  core.Style{Width: core.Pt(260), Height: core.Pt(160), MinHeight: core.Pt(160)},
 					Children: []core.Node{
-						core.View{Style: core.Style{Height: core.Pt(500)}},
+						core.View{Style: core.Style{Height: core.Pt(500)}, OnPress: onPress},
 						core.View{
 							TestID:  "inner-bottom",
 							Style:   core.Style{Height: core.Pt(40)},

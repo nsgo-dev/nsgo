@@ -36,4 +36,4 @@ Packages import only downward; `internal/moduletest/layering_test.go` checks it.
 - Native views, the same on every platform: what one has, others imitate.
 - No hand-written C, and only macOS, Xcode and Go to build.
 
-What is missing is in the [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
+What is missing is tracked in [GitHub issues](https://github.com/nsgo-dev/nsgo/issues).

@@ -37,7 +37,9 @@ func (s *surface) listenHistory(ls *listeners, whole bool) {
 		ls.on(s.host, "mouseup", func(e js.Value) {
 			if e.Get("button").Int() == 3 {
 				e.Call("preventDefault")
-				s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
+				if s.mouseHeld[driver.MouseButtonBack].v == nil { // else a view heard it go down
+					s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
+				}
 			}
 		})
 		ls.on(s.doc, "keydown", func(e js.Value) {

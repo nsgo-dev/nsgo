@@ -202,6 +202,7 @@ func (p View) Render(cx *core.Scope) core.Node {
 			}
 		})
 	}
+	v.ended = core.NewSignal(cx, v.t == nil || v.t.hasEnded())
 	v.cellW, v.cellH = 8, 16
 	if v.t != nil {
 		v.bindClipboard()
@@ -268,8 +269,10 @@ func (p View) Render(cx *core.Scope) core.Node {
 			}},
 			// Keys go to an input method while it composes.
 			core.Show{When: func() bool { return v.focused.Get() && v.composing.Get() == "" }, Then: func(cx *core.Scope) core.Node {
-				v.bindKeys(cx)
-				return nil
+				return core.Dynamic(func(cx *core.Scope) core.Node {
+					v.bindKeys(cx, v.ended.Get())
+					return nil
+				})
 			}},
 		}),
 	}
@@ -296,7 +299,9 @@ type view struct {
 	selRev       *core.Signal[int]
 	selCanvasRev *core.Signal[int]
 	pending      atomic.Bool
-	clipboard    *clipboardHost
+	// ended says whether the program has ended, or there is none.
+	ended     *core.Signal[bool]
+	clipboard *clipboardHost
 	// sink is what the sink holds, composing what an input method
 	// composes in it, and sent the sink's text the program has.
 	sink, composing *core.Signal[string]
@@ -478,6 +483,9 @@ func (v *view) draw(d *core.Drawing, size core.Size) {
 		d.SetFillColor(th.Background).FillRect(0, 0, float32(size.Width), float32(size.Height))
 		return
 	}
+	// Read once pending is clear, from when on the program's end asks for
+	// another frame, and the locks are free.
+	defer func() { cx.Untrack(func() { v.ended.Set(t.hasEnded()) }) }()
 	t.rsMu.Lock()
 	t.mu.Lock()
 	v.pending.Store(false)
@@ -1379,8 +1387,9 @@ func (v *view) focusReport(gained bool) {
 
 // bindKeys binds the keys the sink must not take while the view has the
 // focus: those typing no text, Control's and, but on Apple platforms,
-// where Option types characters, Alt's; and copy and paste.
-func (v *view) bindKeys(cx *core.Scope) {
+// where Option types characters, Alt's; and copy and paste. Escape goes on
+// to what is around the terminal, such as a dialog, once its program ended.
+func (v *view) bindKeys(cx *core.Scope, ended bool) {
 	apple := core.Untracked(cx, cx.Env().AppleKeys)
 	var pass map[string]bool
 	if len(v.p.PassKeys) != 0 {
@@ -1417,6 +1426,9 @@ func (v *view) bindKeys(cx *core.Scope) {
 			}
 			if m&1 != 0 {
 				name = "shift+" + name
+			}
+			if name == "escape" && ended {
+				continue
 			}
 			sendKey(name)
 		}

@@ -4,6 +4,8 @@ package linux
 
 import (
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -265,6 +267,72 @@ func TestTouchSelectionHandlesDragOverlayPreservationAndTapClear(t *testing.T) {
 	}
 	if w.touchSel || w.selecting != nil {
 		t.Fatal("touchSelectDown outside overlay did not clear selection")
+	}
+}
+
+// The touch that clears a selection is consumed as a tap, and held on a text selects the word there.
+func TestTouchHeldWhileTextIsSelectedSelectsAnotherWord(t *testing.T) {
+	const content = "alpha beta gamma"
+	visible := &driver.ViewStyle{Opacity: 1}
+	root := &view{
+		id: 1, kind: driver.KindView,
+		frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 200}},
+		style: visible,
+	}
+	area := &view{
+		id: 2, kind: driver.KindView, parent: root,
+		frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 100}},
+		style: visible, props: &driver.ViewProps{SelectionArea: true},
+	}
+	text := &view{
+		id: 3, kind: driver.KindText, parent: area,
+		frame:   driver.Bounds{Size: driver.Size{Width: 160, Height: 20}},
+		content: driver.Bounds{Size: driver.Size{Width: 160, Height: 20}},
+		style:   visible, plain: content,
+		text: monospaceTextLayout(content, 10, 20),
+	}
+	root.children, area.children = []*view{area}, []*view{text}
+	alpha, gamma, outside := driver.Point{X: 15, Y: 10}, driver.Point{X: 145, Y: 10}, driver.Point{X: 200, Y: 150}
+
+	for _, tc := range []struct {
+		name string
+		at   driver.Point
+		hold time.Duration
+		want string
+	}{
+		{"tap on another word", gamma, longPressDelay / 2, ""},
+		{"hold on another word", gamma, longPressDelay * 2, "gamma"},
+		{"hold outside the area", outside, longPressDelay * 2, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w := &window{root: 1, views: []*view{nil, root, area, text}}
+				w.tasks = []func(){func() {}} // with one waiting, posting another does not wake GTK
+				w.selectTouchWord(area, alpha)
+				w.touchSelectUp()
+				if !w.touchSelectDown(tc.at) {
+					t.Error("the touch that clears a selection is not consumed")
+				}
+				if w.selecting != nil {
+					t.Error("the touch did not clear the selection")
+				}
+				time.Sleep(tc.hold)
+				synctest.Wait()
+				w.runTasks()
+				w.touchSelectUp()
+				w.tasks = []func(){func() {}}
+				time.Sleep(longPressDelay * 2) // nothing selects once the finger is up
+				synctest.Wait()
+				w.runTasks()
+				got := ""
+				if w.selecting != nil {
+					got = w.selecting.Model.Text(w.selecting)
+				}
+				if got != tc.want {
+					t.Errorf("selected %q, want %q", got, tc.want)
+				}
+			})
+		})
 	}
 }
 

@@ -93,12 +93,12 @@ NSGo departs from NSH and from MyGo in the same direction.
 
 ## Reading NSH's releases
 
-NSGo has grown from NSH and now goes its own way (decided by the user, 2026-11-08): no test runs NSH's apps, its compat cases or anything else from its checkout. Its releases stay a source of designs to port when they suit NSGo. NSH's checkout (`../nsh`, [contributing](../public/en/contributing.md#nsh)) is at the latest release tag, 0.10.0, and the [roadmap](../roadmap.md), being retired into issues ([#5065](https://github.com/nsgo-dev/nsgo/issues/5065)), lists what NSGo may still take from that release. The gallery goes its own way too: its index has Primitives and Components as groups of their own and no search (decided by the user, 2026-11-03), related components share a demo named after the first, such as `Button` with the toggles and `Checkbox` with `Radio` and `Switch` (2026-11-08), and it lists only the components NSGo has. To read a new release:
+NSGo has grown from NSH and now goes its own way (decided by the user, 2026-11-08): no test runs NSH's apps, its compat cases or anything else from its checkout. Its releases stay a source of designs to port when they suit NSGo. NSH's checkout (`../nsh`, [contributing](../public/en/contributing.md#nsh)) is at the latest release tag, 0.10.0, and open [GitHub issues](https://github.com/nsgo-dev/nsgo/issues) track what NSGo may still take from it. The gallery goes its own way too: its index has Primitives and Components as groups of their own and no search (decided by the user, 2026-11-03), related components share a demo named after the first, such as `Button` with the toggles and `Checkbox` with `Radio` and `Switch` (2026-11-08), and it lists only the components NSGo has. To read a new release:
 
 1. In NSH's checkout, run `git fetch --tags --force` and check out the release's tag.
 2. Read `git log <old tag>..<new tag>` there and the pages of `nsh/docs/dev/` it changed.
 3. Run the scenarios NSH's pages measure (`performance.md`, `data-table.md` and the other components' Performance sections, `web.md`) on NSH's prebuilt `nsh`, never built from source, and on NSGo on one machine, each backend in turn, as [performance](performance.md#keeping-frames-cheap) does for the DataTable: matching the API leaves what a frame costs unchecked.
-4. Open an issue for each thing worth taking, labelled with its platform or area and naming NSH's reference, rather than adding to the roadmap, and update the subjects whose departures changed.
+4. Open a [GitHub issue](https://github.com/nsgo-dev/nsgo/issues) for each thing worth taking, labelled with its platform or area and naming NSH's reference, and update the subjects whose departures changed.
 
 ## Departures by subject
 

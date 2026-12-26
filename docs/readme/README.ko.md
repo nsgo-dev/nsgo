@@ -96,7 +96,7 @@ func TestClick(t *testing.T) {
 
 ## 현황
 
-NSGo는 초기 단계이며 API는 아직 안정적이지 않습니다. [Releases](https://github.com/nsgo-dev/nsgo/releases)는 각 릴리스의 변경 사항을, [로드맵](../../docs/roadmap.md)은 아직 부족한 부분을 정리합니다.
+NSGo는 초기 단계이며 API는 아직 안정적이지 않습니다. [Releases](https://github.com/nsgo-dev/nsgo/releases)는 각 릴리스의 변경 사항을, [issues](https://github.com/nsgo-dev/nsgo/issues)는 아직 부족한 부분을 추적합니다.
 
 ## 문서
 
