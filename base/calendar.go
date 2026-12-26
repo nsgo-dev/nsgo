@@ -817,7 +817,7 @@ func (g *calendarGrid) day(cx *core.Scope, c dayCell, changed func(DateValue)) c
 		label: label, content: func() string { return strconv.Itoa(date.Get().Day()) }, style: calendarGrow,
 		press: func() { g.pick(date.GetUntracked(), changed) }})
 	v.Ref = me
-	v.PartStates = func() core.PartStates {
+	data := func() []string {
 		m, e := marks.Get(), entry.Get()
 		var data []string
 		for _, d := range []struct {
@@ -828,7 +828,30 @@ func (g *calendarGrid) day(cx *core.Scope, c dayCell, changed func(DateValue)) c
 				data = append(data, d.name)
 			}
 		}
-		return core.PartStates{Data: data}
+		return data
+	}
+	v.PartStates = func() core.PartStates { return core.PartStates{Data: data()} }
+	still, following := v.Style, v.StyleFunc
+	v.StyleFunc = func() core.Style {
+		var s core.Style
+		if following != nil {
+			s = following()
+		}
+		if !disabled.Get() || !marks.Get().selected {
+			return s
+		}
+		// The value stays marked, though a disabled view leaves its Selected and Data styles out.
+		states := still.Merge(s)
+		if states.Selected != nil {
+			s = s.Merge(*states.Selected)
+		}
+		shown := data()
+		for _, d := range states.Data {
+			if d.Style != nil && slices.Contains(shown, d.Name) {
+				s = s.Merge(*d.Style)
+			}
+		}
+		return s
 	}
 	v.OnLayout = func(core.Bounds) {
 		if !laidOut.GetUntracked() {
