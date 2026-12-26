@@ -95,4 +95,13 @@ func TestPortalSaveOptions(t *testing.T) {
 	if plain := portalSaveOptions(driver.SaveRequest{Name: "README"}); !slices.Equal(plain, []string{"'current_name': <'README'>"}) {
 		t.Fatalf("no ext: got %q", plain)
 	}
+	several := portalSaveOptions(driver.SaveRequest{Name: "a.png", Filters: []driver.SaveFilter{{Name: "PNG", Types: []string{".png"}}, {Name: "Any"}}})
+	wantSeveral := []string{
+		"'current_name': <'a.png'>",
+		"'filters': <[('PNG', [(uint32 0, '*.png')]), ('Any', [(uint32 0, '*')])]" + ">",
+		"'current_filter': <('PNG', [(uint32 0, '*.png')])>",
+	}
+	if !slices.Equal(several, wantSeveral) {
+		t.Fatalf("several filters:\n got: %q\nwant: %q", several, wantSeveral)
+	}
 }

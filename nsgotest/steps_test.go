@@ -1778,13 +1778,13 @@ func TestFileSaveRecordsRequestBytes(t *testing.T) {
 	data := []byte("original")
 	app := Start(t, func(cx *core.Scope) core.Node {
 		return core.View{TestID: "save", Style: core.Style{Height: core.Pt(20)}, OnPress: func(core.PressEvent) {
-			cx.SaveFile(core.SaveOptions{Name: "report.txt", Data: data, Types: []string{"txt", ".md"}, TypesName: "Notes"}, nil)
+			cx.SaveFile(core.SaveOptions{Name: "report.txt", Data: data, Types: []string{"txt", ".md"}, TypesName: "Notes", Title: "Export", Button: "Export it"}, nil)
 		}}
 	})
 	path := filepath.Join(t.TempDir(), "report.txt")
 	app.SaveFile = func(r FileSave) string {
 		if r.Name != "report.txt" || r.MIME != "text/plain" || string(r.Data) != "original" ||
-			r.TypesName != "Notes" || !slices.Equal(r.Types, []string{".txt", ".md"}) {
+			r.TypesName != "Notes" || r.Title != "Export" || r.Button != "Export it" || !slices.Equal(r.Types, []string{".txt", ".md"}) {
 			t.Fatalf("save request = %+v", r)
 		}
 		return path

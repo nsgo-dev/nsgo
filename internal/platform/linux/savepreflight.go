@@ -15,6 +15,8 @@ var (
 	gtkFileChooserDialogNew        func(title *byte, parent uintptr, action int32, firstButton *byte) uintptr
 	gtkFileChooserSetCurrentFolder func(chooser, folder, err uintptr) int32
 	gtkFileChooserSetCurrentName   func(chooser uintptr, name *byte)
+	gtkFileChooserAddFilter        func(chooser, filter uintptr)
+	gtkFileChooserSetFilter        func(chooser, filter uintptr)
 	gtkFileChooserGetFile          func(chooser uintptr) uintptr
 	gtkDialogAddButton             func(dialog uintptr, label *byte, response int32) uintptr
 	gtkDialogGetContentArea        func(dialog uintptr) uintptr
@@ -26,6 +28,8 @@ var (
 		purego.RegisterLibFunc(&gtkFileChooserDialogNew, gtkLib, "gtk_file_chooser_dialog_new")
 		purego.RegisterLibFunc(&gtkFileChooserSetCurrentFolder, gtkLib, "gtk_file_chooser_set_current_folder")
 		purego.RegisterLibFunc(&gtkFileChooserSetCurrentName, gtkLib, "gtk_file_chooser_set_current_name")
+		purego.RegisterLibFunc(&gtkFileChooserAddFilter, gtkLib, "gtk_file_chooser_add_filter")
+		purego.RegisterLibFunc(&gtkFileChooserSetFilter, gtkLib, "gtk_file_chooser_set_filter")
 		purego.RegisterLibFunc(&gtkFileChooserGetFile, gtkLib, "gtk_file_chooser_get_file")
 		purego.RegisterLibFunc(&gtkDialogAddButton, gtkLib, "gtk_dialog_add_button")
 		purego.RegisterLibFunc(&gtkDialogGetContentArea, gtkLib, "gtk_dialog_get_content_area")
@@ -80,13 +84,28 @@ func (w *window) showValidatingSaveFile(r driver.SaveRequest, id uint32) {
 		return
 	}
 	domain := cstr("gtk40")
-	dialog := gtkFileChooserDialogNew(gDgettext(domain, cstr("Save")), w.toplevel(), fileChooserSave, nil)
+	title, button := gDgettext(domain, cstr("Save")), gDgettext(domain, cstr("_Save"))
+	if r.Title != "" {
+		title = cstr(r.Title)
+	}
+	if r.Button != "" {
+		button = cstr(r.Button)
+	}
+	dialog := gtkFileChooserDialogNew(title, w.toplevel(), fileChooserSave, nil)
 	gtkWindowSetModal(dialog, 1)
 	gtkDialogAddButton(dialog, gDgettext(domain, cstr("_Cancel")), dialogCancel)
-	gtkDialogAddButton(dialog, gDgettext(domain, cstr("_Save")), dialogAccept)
+	gtkDialogAddButton(dialog, button, dialogAccept)
 	if folder := dialogStartFolder(r.Start); folder != 0 {
 		gtkFileChooserSetCurrentFolder(dialog, folder, 0)
 		gObjectUnref(folder)
+	}
+	for i, f := range r.SaveFilters() {
+		filter := gtkSaveFilter(f)
+		gtkFileChooserAddFilter(dialog, filter)
+		if i == 0 {
+			gtkFileChooserSetFilter(dialog, filter)
+		}
+		gObjectUnref(filter)
 	}
 	gtkFileChooserSetCurrentName(dialog, cstr(r.Name))
 	warning := gtkLabelNew(nil)

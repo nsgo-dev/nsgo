@@ -862,6 +862,13 @@ func TestSaveFile(t *testing.T) {
 	if answered != 2 || saved || saveErr != nil {
 		t.Fatalf("a cancelled save answers %v, %v", saved, saveErr)
 	}
+	cx.SaveFile(SaveOptions{Name: "a.png", Data: []byte("hi"), Title: "Export", Button: "Export it", Types: []string{"txt"}, TypesName: "Text",
+		Filters: []SaveFilter{{Name: "PNG", Types: []string{"PNG"}}, {Name: "JPEG", Types: []string{".jpg", "jpeg"}}, {Name: "Any", Types: []string{"*"}}}}, nil)
+	r := command(h.commit(), driver.ItemSaveFile).Save()
+	want := []SaveFilter{{Name: "PNG", Types: []string{".png"}}, {Name: "JPEG", Types: []string{".jpg", ".jpeg"}}, {Name: "Any"}}
+	if r.Title != "Export" || r.Button != "Export it" || r.TypesName != "" || !slices.Equal(r.Types, []string{".png", ".jpg", ".jpeg"}) || !reflect.DeepEqual(r.Filters, want) {
+		t.Fatalf("save = %+v", r)
+	}
 	cx.SaveFile(SaveOptions{Path: filepath.Join(dir, "missing")}, save)
 	if answered != 3 || saveErr == nil || command(h.commit(), driver.ItemSaveFile) != nil {
 		t.Fatalf("a save of a missing file asked the platform, or answered %v", saveErr)

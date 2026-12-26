@@ -371,38 +371,40 @@ func (w *window) portalPickDirectories(r driver.DirectoriesRequest, id uint32) {
 	})
 }
 
-// portalSaveFile asks the FileChooser portal where to save r, then writes
-// it there off the main thread, checking a preflight once as a one-shot
-// chooser does.
+// portalSaveOptions are the FileChooser portal's options for the name and type menu of r's save dialog.
 func portalSaveOptions(r driver.SaveRequest) []string {
 	var extra []string
 	if r.Name != "" {
 		extra = append(extra, "'current_name': <"+portalQuote(r.Name)+">")
 	}
-	var rules []string
-	for _, t := range r.SaveFilterTypes() {
-		if ext, ok := strings.CutPrefix(t, "."); ok && ext != "" {
-			rules = append(rules, "(uint32 0, "+portalQuote("*."+ext)+")")
-		} else if t != "" {
-			rules = append(rules, "(uint32 1, "+portalQuote(t)+")")
+	var filters []string
+	for _, f := range r.SaveFilters() {
+		rules := []string{"(uint32 0, '*')"}
+		if len(f.Types) > 0 {
+			rules = rules[:0]
+			for _, t := range f.Types {
+				if ext, ok := strings.CutPrefix(t, "."); ok && ext != "" {
+					rules = append(rules, "(uint32 0, "+portalQuote("*."+ext)+")")
+				} else if t != "" {
+					rules = append(rules, "(uint32 1, "+portalQuote(t)+")")
+				}
+			}
 		}
+		filters = append(filters, fmt.Sprintf("(%s, [%s])", portalQuote(f.Name), strings.Join(rules, ", ")))
 	}
-	if len(rules) > 0 {
-		name := r.TypesName
-		if name == "" {
-			name = "Files"
-		}
-		cur := fmt.Sprintf("(%s, [%s])", portalQuote(name), strings.Join(rules, ", "))
-		filters := fmt.Sprintf("[%s, ('All files', [(uint32 0, '*')])]", cur)
-		extra = append(extra, "'filters': <"+filters+">", "'current_filter': <"+cur+">")
+	if len(filters) > 0 {
+		extra = append(extra, "'filters': <["+strings.Join(filters, ", ")+"]>", "'current_filter': <"+filters[0]+">")
 	}
 	return extra
 }
 
+// portalSaveFile asks the FileChooser portal where to save r, then writes
+// it there off the main thread, checking a preflight once as a one-shot
+// chooser does.
 func (w *window) portalSaveFile(r driver.SaveRequest, id uint32) {
 	extra := portalSaveOptions(r)
-	w.choosePortalFiles("SaveFile", "", func(token string) string {
-		return portalChooserOptions(token, "", r.Start, extra...)
+	w.choosePortalFiles("SaveFile", r.Title, func(token string) string {
+		return portalChooserOptions(token, r.Button, r.Start, extra...)
 	}, func(paths []string, why string) {
 		if len(paths) == 0 {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: why})
