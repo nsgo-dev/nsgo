@@ -230,6 +230,7 @@ func newRichEditHost(in *textInput) *richEditHost {
 	}
 	h.lcid = localeToLCID(in.config.Style.Font.Language)
 	h.cf = buildCharFormat2W(in.config, fontName(in.config.Style.Font.Family), h.lcid)
+	h.cf.textColor = h.textColor()
 	h.pf = buildParaFormat2(in.config)
 	h.refs.Store(1)
 	h.pin.Pin(h)
@@ -519,6 +520,7 @@ func (h *richEditHost) applyAllConfig(initial bool) {
 	lcid := localeToLCID(cfg.Style.Font.Language)
 	h.lcid = lcid
 	h.cf = buildCharFormat2W(cfg, fontName(cfg.Style.Font.Family), lcid)
+	h.cf.textColor = h.textColor()
 	h.pf = buildParaFormat2(cfg)
 	h.line0Top = 0
 	h.line0TopValid = false
@@ -541,6 +543,9 @@ func (h *richEditHost) applyAllConfig(initial bool) {
 	esx, esxMask := richEditEditStyleEx(cfg)
 	h.sendMessage(emSetEditStyleEx, uintptr(esx), uintptr(esxMask))
 
+	// TxDrawD2D's last argument is a TXTVIEW, not Direct2D text flags.
+	// Enable color fonts through RichEdit's typography options instead.
+	h.sendMessage(emSetTypographyOptions, uintptr(richEditColorTypography), uintptr(richEditColorTypography))
 	h.sendMessage(emSetLangOptions, 0, uintptr(richEditLangOptions(cfg)))
 	h.sendMessage(emExLimitText, 0, uintptr(richEditMaxLength(cfg)))
 	h.sendMessage(emSetPasswordChar, uintptr(richEditPasswordChar(cfg)), 0)
@@ -938,6 +943,54 @@ func (h *richEditHost) onSetCursor(at driver.Point) bool {
 	return !failed(hr)
 }
 
+// richEditBackground composes solid ancestor fills over the window's backdrop.
+// COLORREF cannot represent per-pixel alpha over gradients, images or glass.
+func richEditBackground(v *view, base driver.Color) driver.Color {
+	if v == nil {
+		return base
+	}
+	s := v.viewStyle()
+	bg := s.Background
+	if s.Effects != nil && s.Effects.BackgroundClipText {
+		bg = 0
+	}
+	if bg&0xff == 0xff {
+		return bg
+	}
+	return blendOverOpaque(bg, richEditBackground(v.parent, base))
+}
+
+func (h *richEditHost) textColor() uint32 {
+	c := h.in.config.Style.Color
+	if c&0xff != 0xff {
+		base := windowBackground(h.in.w != nil && h.in.w.shownDark())
+		if h.in.w != nil {
+			base = h.in.w.edgeColor()
+		}
+		c = blendOverOpaque(c, richEditBackground(h.in.v, base))
+	}
+	return colorToColorRef(c)
+}
+
+// syncTextColor also follows background-only changes, which do not reconfigure
+// the input. Apply only CFM_COLOR so bound fallback fonts and undo stay intact.
+func (h *richEditHost) syncTextColor() {
+	color := h.textColor()
+	if h.cf.textColor == color {
+		return
+	}
+	h.suppressNotify++
+	defer func() { h.suppressNotify-- }()
+	format := h.cf
+	format.textColor = color
+	cf := charFormat2W{charFormatW: charFormatW{cbSize: 116, mask: cfmColor, textColor: color}}
+	h.withoutUndo(func() {
+		h.sendMessage(emSetCharFormat, scfAll|scfNoKBUpdate, uintptr(unsafe.Pointer(&cf)))
+		h.sendMessage(emSetCharFormat, scfDefault|scfNoKBUpdate, uintptr(unsafe.Pointer(&cf)))
+	})
+	h.cf = format
+}
+
 // drawD2D draws the RichEdit control into p.dc at the content box's origin (shifted by yOffset for single-line centering).
 func (h *richEditHost) drawD2D(p *painter, world matrix) bool {
 	if h == nil || h.ts2 == nil || h.in == nil || p == nil || p.dc == nil {
@@ -949,6 +1002,7 @@ func (h *richEditHost) drawD2D(p *painter, world matrix) bool {
 	if !textColorPaints(in.config.Style.Color) {
 		return true
 	}
+	h.syncTextColor()
 	c := in.config.Content
 
 	p.realize()
@@ -1287,7 +1341,7 @@ func reHostTxGetSysColor(h *richEditHost, nIndex uintptr) uintptr {
 				return uintptr(colorToColorRef(h.in.v.viewStyle().Background))
 			}
 		case sysColorWindowText:
-			return uintptr(colorToColorRef(h.in.config.Style.Color))
+			return uintptr(h.textColor())
 		case sysColorHighlight:
 			c := h.in.selectionColor()
 			// Blend translucent highlight colors over a light/dark base so the opaque COLORREF matches the configured selection tint.
@@ -1302,21 +1356,12 @@ func reHostTxGetSysColor(h *richEditHost, nIndex uintptr) uintptr {
 		case sysColorHighlightText:
 			c := h.in.selectionColor()
 			if uint32(c&0xff) < 255 {
-				return uintptr(colorToColorRef(h.in.config.Style.Color))
+				return uintptr(h.textColor())
 			}
 		}
 	}
 	r, _, _ := richEditGetSysColor.Call(nIndex)
 	return r
-}
-
-func blendOverOpaque(fg, bg driver.Color) driver.Color {
-	a := uint32(fg & 0xff)
-	ia := 255 - a
-	r := ((uint32(fg>>24)&0xff)*a + (uint32(bg>>24)&0xff)*ia) / 255
-	g := ((uint32(fg>>16)&0xff)*a + (uint32(bg>>16)&0xff)*ia) / 255
-	b := ((uint32(fg>>8)&0xff)*a + (uint32(bg>>8)&0xff)*ia) / 255
-	return driver.Color(r<<24 | g<<16 | b<<8 | 0xff)
 }
 
 func reHostTxGetBackStyle(h *richEditHost, pstyle *uint32) uintptr {
