@@ -41,6 +41,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
@@ -94,6 +95,9 @@ final class WebNode {
         void message(String data, String url);
 
         void download(String data);
+
+        /** Asks where to save a download, a driver.WebDownloadRequest as JSON, which decideDownload answers. */
+        default void downloadStart(String data) {}
 
         /** Asks the user for the system's permissions, answering whether all were granted; false at once where no activity can ask. */
         void askPermissions(String[] permissions, java.util.function.Consumer<Boolean> answer);
@@ -158,6 +162,10 @@ final class WebNode {
     private WebChromeClient.CustomViewCallback fullScreenExit;
     private int[] barsBefore;
     private String downloadDir = "";
+    /** Whether the app says where each download saves, or that it does not, before anything is written (driver.WebConfig.DownloadStart). */
+    private boolean downloadStart;
+    /** What saves each download the app has not decided about, by the download's ID. UI thread. */
+    private final Map<String, Undecided> undecided = new HashMap<>();
     /** The blob: downloads waiting for their page's bytes, by the token the page answers with. UI thread. */
     private final Map<String, BlobAnswer> blobs = new HashMap<>();
     /** Tracks active HTTP downloads so destroy() cancels them promptly. */
@@ -440,7 +448,7 @@ final class WebNode {
             page = current ? new Page(UUID.randomUUID().toString(), shown) : null;
             if (current) web.evaluateJavascript(bridge(page.token), null);
             if (!injectedBefore.isEmpty()) web.evaluateJavascript(injectedBefore, null);
-            if (!downloadDir.isEmpty()) web.evaluateJavascript(DOWNLOAD_NAMES, null);
+            if (!downloadDir.isEmpty() || downloadStart) web.evaluateJavascript(DOWNLOAD_NAMES, null);
             // A blob: URL lives as long as its document: the page leaving takes the downloads still reading theirs.
             for (BlobAnswer waiting : new java.util.ArrayList<>(blobs.values())) {
                 waiting.answer(null, "", "", "The page left before its blob: download was read.");
@@ -479,10 +487,21 @@ final class WebNode {
         }
     }
 
-    /** Starts a page download into the app-owned directory. UI thread, where android.webkit calls DownloadListener. */
+    /** A download waiting for the app's decision: its URL, and what saves it to the file the app names. */
+    private static final class Undecided {
+        final String url;
+        final Consumer<File> save;
+
+        Undecided(String url, Consumer<File> save) {
+            this.url = url;
+            this.save = save;
+        }
+    }
+
+    /** Starts a page download into the app-owned directory, or asks the app where it goes. UI thread, where android.webkit calls DownloadListener, which only tells of a download: nothing is requested again or written before the app decides, so it may take as long as it likes. */
     private void download(String url, String userAgent, String contentDisposition, String mimetype,
             long contentLength) {
-        if (downloadDir.isEmpty() || destroyed || terminated) return;
+        if (downloadDir.isEmpty() && !downloadStart || destroyed || terminated) return;
         String id = Long.toString(System.currentTimeMillis(), 36) + "-"
                 + Long.toString(DOWNLOAD_SERIAL.incrementAndGet(), 36);
         String scheme = WebDownload.schemeOf(url);
@@ -490,12 +509,11 @@ final class WebNode {
         switch (scheme) {
             case "http": case "https": {
                 String name = downloadName(url, contentDisposition, mimetype);
-                File path = start(id, url, name);
-                if (path == null) return;
                 String source = src;
                 Map<String, String> appHeaders = new HashMap<>(headers);
                 String pageUrl = Objects.toString(view.getUrl(), "");
-                DOWNLOADS.execute(() -> fetchDownload(id, url, source, appHeaders, userAgent, pageUrl, path));
+                start(id, url, name, mimetype, contentLength, path ->
+                        DOWNLOADS.execute(() -> fetchDownload(id, url, source, appHeaders, userAgent, pageUrl, path)));
                 return;
             }
             case "data":
@@ -523,8 +541,38 @@ final class WebNode {
         }
     }
 
+    /** Has save write the download, after the app said where when it decides, else to a directory of its own in the app's. bytes is its size, or 0 or less when unknown. */
+    private void start(String id, String url, String name, String mimetype, long bytes, Consumer<File> save) {
+        if (!downloadStart) {
+            File path = makeDirectory(id, url, name);
+            if (path != null) save.accept(path);
+            return;
+        }
+        undecided.put(id, new Undecided(url, save));
+        try {
+            JSONObject data = new JSONObject();
+            data.put("id", id);
+            data.put("url", url);
+            data.put("suggestedFilename", name);
+            data.put("mimeType", mimetype == null ? "" : mimetype);
+            data.put("totalBytes", bytes > 0 ? bytes : -1);
+            reporter.downloadStart(data.toString());
+        } catch (JSONException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+
+    /** Saves the download id to the file at path, or drops it when path is "". A download decided before, or of a view that is gone, does nothing. */
+    void decideDownload(String id, String path) {
+        Undecided download = undecided.remove(id);
+        if (download == null || destroyed || path.isEmpty()) return;
+        File file = new File(path);
+        reportDownload(id, download.url, file.getName(), path, 0, 0, "");
+        download.save.accept(file);
+    }
+
     /** Makes the download's directory and reports its start, returning where it saves, or null after reporting a failure. */
-    private File start(String id, String url, String name) {
+    private File makeDirectory(String id, String url, String name) {
         File directory = new File(downloadDir, id);
         if ((!directory.exists() && !directory.mkdirs()) || !directory.isDirectory()) {
             reportDownload(id, url, name, new File(directory, name).getPath(), 2, 0,
@@ -538,45 +586,41 @@ final class WebNode {
 
     /** Reports a download that failed before it started saving. */
     private void fail(String id, String url, String name, String message) {
-        reportDownload(id, url, name, new File(new File(downloadDir, id), name).getPath(), 2, 0, message);
+        String path = downloadStart ? "" : new File(new File(downloadDir, id), name).getPath();
+        reportDownload(id, url, name, path, 2, 0, message);
     }
 
     /** Saves a data: URL's bytes, decoded here, under the page's name for it or one after its type. */
     private void saveData(String id, String url, String pageName, String mimetype) {
         if (destroyed) return;
-        String type = WebDownload.dataType(url);
-        String name = localName(pageName, type.isEmpty() ? mimetype : type);
-        File path = start(id, url, name);
-        if (path == null) return;
-        DOWNLOADS.execute(() -> {
+        String declared = WebDownload.dataType(url), type = declared.isEmpty() ? mimetype : declared;
+        start(id, url, localName(pageName, type), type, -1, path -> DOWNLOADS.execute(() -> {
             try {
                 save(id, url, path, WebDownload.decodeDataURL(url));
             } catch (IOException | IllegalArgumentException | OutOfMemoryError e) {
                 failed(id, url, path, 0, WebDownload.errorMessage(e));
             }
-        });
+        }));
     }
 
     /**
-     * Asks the page for a blob: URL's bytes, which only the document that made it can read: it reads the Blob DOWNLOAD_NAMES kept for the link, so a URL the page revoked right after the click still saves, else fetches the URL, and hands the bytes back base64 through the Blobs interface, under a token pages cannot guess. A page that leaves first fails the download.
+     * Asks the page for a blob: URL's bytes, which only the document that made it can read: it reads the Blob DOWNLOAD_NAMES kept for the link, so a URL the page revoked right after the click still saves, else fetches the URL, and hands the bytes back base64 through the Blobs interface, under a token pages cannot guess. A page that leaves first fails the download. An app that decides about downloads is asked once the bytes are here, so neither the page leaving nor its revoking the URL ends one the app is still deciding about.
      */
     private void saveBlob(String id, String url, String mimetype) {
         String token = UUID.randomUUID().toString();
         blobs.put(token, (base64, pageName, type, error) -> {
-            String name = localName(pageName, type == null || type.isEmpty() ? mimetype : type);
+            String known = type == null || type.isEmpty() ? mimetype : type, name = localName(pageName, known);
             if (base64 == null || error != null && !error.isEmpty()) {
                 fail(id, url, name, error != null && !error.isEmpty() ? error : "The page did not read the blob.");
                 return;
             }
-            File path = start(id, url, name);
-            if (path == null) return;
-            DOWNLOADS.execute(() -> {
+            start(id, url, name, known, WebDownload.base64Size(base64), path -> DOWNLOADS.execute(() -> {
                 try {
                     save(id, url, path, WebDownload.decodeBase64(base64));
                 } catch (IllegalArgumentException | OutOfMemoryError e) {
                     failed(id, url, path, 0, WebDownload.errorMessage(e));
                 }
-            });
+            }));
         });
         String script = "(function (url, token) {"
                 + " var names = window.__nsgoDownloadNames, name = (names && names.get(url)) || '';"
@@ -617,7 +661,7 @@ final class WebNode {
     /** Fetches an http(s) download again, outside the WebView, which hands its downloads to the app. */
     private void fetchDownload(String id, String url, String source, Map<String, String> appHeaders,
             String userAgent, String pageUrl, File path) {
-        File partial = new File(path.getParentFile(), "." + path.getName() + ".part");
+        File partial = WebDownload.stage(path, id);
         try {
             long bytes = WebDownload.fetch(url, source, appHeaders, userAgent, pageUrl,
                     target -> CookieManager.getInstance().getCookie(target), partial, path, activeDownloads);
@@ -631,7 +675,7 @@ final class WebNode {
 
     /** Writes bytes a data: or blob: download decoded to path and reports it. Download thread. */
     private void save(String id, String url, File path, byte[] data) {
-        File partial = new File(path.getParentFile(), "." + path.getName() + ".part");
+        File partial = WebDownload.stage(path, id);
         try {
             try (OutputStream output = new FileOutputStream(partial)) {
                 output.write(data);
@@ -721,6 +765,7 @@ final class WebNode {
         boolean preserveState = Protocol.flag(moreFlags, 0);
         // It holds for the whole process, so another view that does not ask for it never turns it off.
         if (Protocol.flag(moreFlags, 1)) WebView.setWebContentsDebuggingEnabled(true);
+        downloadStart = Protocol.flag(moreFlags, 2);
 
         boolean reload = !configured || !src.equals(this.src) || !html.equals(this.html)
                 || !baseURL.equals(this.baseURL) || !injected.equals(this.injected)
@@ -979,6 +1024,7 @@ final class WebNode {
         activeDownloads.cancelAll();
         page = null;
         blobs.clear();
+        undecided.clear();
         // Detach clients and interfaces before stopLoading so teardown never emits
         // late error, navigation, or render-process-gone callbacks.
         view.setWebViewClient(new WebViewClient());

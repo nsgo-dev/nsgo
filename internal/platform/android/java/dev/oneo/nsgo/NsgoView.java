@@ -6116,6 +6116,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     } else {
                         web.snapshot(full, (png, error) -> captureReply(count, png, error));
                     }
+                } else if (command == Protocol.WEB_DECIDE_DOWNLOAD) {
+                    n.web.decideDownload(value, Protocol.readString(in));
                 } else {
                     n.web.command(command, value, null, null);
                 }
@@ -8916,6 +8918,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                         if (n.has(Protocol.EVENT_DOWNLOAD))
                             event(Protocol.EVENT_DOWNLOAD, n.id, 0, 0, 0, "", 0, 0, 0, 0, 0, 0, 0, null,
                                     0, 0, false, data, false);
+                    }
+
+                    // The view's config asked for it, not its events: the kind has no bit in their mask.
+                    @Override public void downloadStart(String data) {
+                        event(Protocol.EVENT_WEB_DOWNLOAD_START, n.id, 0, 0, 0, "", 0, 0, 0, 0, 0, 0, 0, null,
+                                0, 0, false, data, false);
                     }
 
                     @Override public void askPermissions(String[] permissions, java.util.function.Consumer<Boolean> answer) {

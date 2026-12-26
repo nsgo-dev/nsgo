@@ -1123,6 +1123,7 @@ final class Protocol {
     static final int EVENT_EDIT_ACTION = 123;
     static final int EVENT_SCREEN_SEARCH = 139;
     static final int EVENT_BACK_PROGRESS = 145;
+    static final int EVENT_WEB_DOWNLOAD_START = 149;
 
     // Starting edge carried in Index of predictive back events, as driver.BackEdge*.
     static final int BACK_EDGE_LEFT = 0;
@@ -1187,6 +1188,8 @@ final class Protocol {
     static final int WEB_LOAD = 8;
     /** Renders the page: the value, then the request's count and its flags (bit 0 the whole document), answered with CAPTURE_REPLY. Go sends it only to a runtime that sets CAP_WEB_SNAPSHOT. */
     static final int WEB_SNAPSHOT = 9;
+    /** Says where the download an EVENT_WEB_DOWNLOAD_START told of saves: its ID as the value, then the file's path, or "" to drop it. */
+    static final int WEB_DECIDE_DOWNLOAD = 10;
     /** How a WEB_SNAPSHOT that Android cannot render answers, as driver.NoWebSnapshot, which Go reports unavailable. */
     static final String NO_WEB_SNAPSHOT = "this platform cannot render a web view's page";
 

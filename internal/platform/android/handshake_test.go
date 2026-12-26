@@ -335,6 +335,12 @@ func TestWebConfigCheckpointWireEncoding(t *testing.T) {
 	if got := inspectable.buf[len(inspectable.buf)-1]; got != 2 {
 		t.Fatalf("inspectable flag byte = %d, want 2", got)
 	}
+	cfg.Inspectable, cfg.DownloadStart = false, true
+	var downloadStart writer
+	writeWebConfigWith(&downloadStart, cfg, true)
+	if got := downloadStart.buf[len(downloadStart.buf)-1]; got != 4 {
+		t.Fatalf("download start flag byte = %d, want 4", got)
+	}
 }
 
 // TestAndroidHandshakeAndMultiSurfaceLifecycle compiles and runs the real

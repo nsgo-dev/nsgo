@@ -37,6 +37,7 @@ type webViewOps struct {
 	writeWeb       func(*writer, *driver.WebConfig, bool)
 	writeCommand   func(*writer, *driver.MountItem)
 	readDownload   func(string) *driver.WebDownload
+	readRequest    func(string) *driver.WebDownloadRequest
 }
 
 type nativeOps struct {
@@ -126,6 +127,7 @@ func (*surface) EnableWebView() {
 		writeWeb:       writeWebConfigWith,
 		writeCommand:   writeWebCommand,
 		readDownload:   readWebDownload,
+		readRequest:    readWebDownloadRequest,
 	})
 }
 
@@ -164,6 +166,14 @@ func writeWebCommand(w *writer, it *driver.MountItem) {
 			w.str("")
 			w.str("")
 		}
+	} else if it.WebCommand == driver.WebDecideDownload {
+		// Only a runtime that asked with EventWebDownloadStart gets one.
+		decision, _ := it.Data().(*driver.WebDownloadDecision)
+		if decision == nil {
+			decision = &driver.WebDownloadDecision{}
+		}
+		w.str(decision.ID)
+		w.str(decision.Path)
 	} else {
 		w.str(it.Value)
 	}

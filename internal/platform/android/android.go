@@ -811,6 +811,12 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 						ev.Data = dl
 					}
 				}
+			case driver.EventWebDownloadStart:
+				if wh := webViews.Load(); wh != nil {
+					if request := wh.readRequest(data); request != nil {
+						ev.Data = request
+					}
+				}
 			case driver.EventMessage:
 				// WebNode takes only the top frame's, with the URL of its page.
 				ev.Origin, ev.URL, ev.MainFrame = driver.WebOrigin(data), data, true
