@@ -1205,42 +1205,67 @@ func flexIntrinsicMainSize(available Size[AvailableSpace], lines []flexLine, c *
 				item.contentFlexFraction = 0
 			}
 		}
+	}
 
-		// The spec says to scale everything by the line's max flex fraction,
-		// but neither Chrome nor Firefox do, so neither does this.
+	// Under a max-content constraint the items are measured on one unwrapped
+	// line, even when flexCollectLines wrapped them against the container's
+	// max main size for layout. The container's min and max sizes clamp the
+	// result afterwards.
+	if available.main(dir).isMaxContent() {
+		var sum float32
+		count := 0
+		for li := range lines {
+			for ii := range lines[li].items {
+				sum += flexIntrinsicItemMainSize(&lines[li].items[ii], c)
+				count++
+			}
+		}
+		return sum + flexSumAxisGaps(c.gap.main(dir), count)
+	}
 
-		// Add each item's flex base size to the product of its flex grow
-		// factor (or scaled flex shrink factor, if the chosen max-content flex
-		// fraction was negative) and the chosen max-content flex fraction,
-		// then clamp that result by the max main size floored by the min main
-		// size.
-		//
-		// The flex container's max-content size is the largest sum of these
-		// sizes of all items within a single line.
+	// The spec says to scale everything by the line's max flex fraction,
+	// but neither Chrome nor Firefox do, so neither does this.
+
+	// Add each item's flex base size to the product of its flex grow
+	// factor (or scaled flex shrink factor, if the chosen max-content flex
+	// fraction was negative) and the chosen max-content flex fraction,
+	// then clamp that result by the max main size floored by the min main
+	// size.
+	//
+	// The flex container's max-content size is the largest sum of these
+	// sizes of all items within a single line.
+	for li := range lines {
+		line := &lines[li]
 		var sum float32
 		for ii := range line.items {
-			item := &line.items[ii]
-			fraction := item.contentFlexFraction
-			var contribution float32
-			switch {
-			case fraction > 0:
-				contribution = fmax(1, item.flexGrow) * fraction
-			case fraction < 0:
-				scaledShrinkFactor := fmax(1, item.flexShrink) * item.innerFlexBasis
-				if scaledShrinkFactor != 0 {
-					contribution = scaledShrinkFactor * fraction
-				}
-			}
-			size := item.flexBasis + contribution
-			item.outerTargetSize.setMain(dir, size)
-			item.targetSize.setMain(dir, size)
-			sum += size
+			sum += flexIntrinsicItemMainSize(&line.items[ii], c)
 		}
 
 		gapSum := flexSumAxisGaps(c.gap.main(dir), len(line.items))
 		mainSize = fmax(mainSize, sum+gapSum)
 	}
 	return mainSize
+}
+
+// flexIntrinsicItemMainSize applies an item's content flex fraction for
+// flexIntrinsicMainSize and returns its contribution to the line's main size.
+func flexIntrinsicItemMainSize(item *flexItem, c *flexConstants) float32 {
+	dir := c.dir
+	fraction := item.contentFlexFraction
+	var contribution float32
+	switch {
+	case fraction > 0:
+		contribution = fmax(1, item.flexGrow) * fraction
+	case fraction < 0:
+		scaledShrinkFactor := fmax(1, item.flexShrink) * item.innerFlexBasis
+		if scaledShrinkFactor != 0 {
+			contribution = scaledShrinkFactor * fraction
+		}
+	}
+	size := item.flexBasis + contribution
+	item.outerTargetSize.setMain(dir, size)
+	item.targetSize.setMain(dir, size)
+	return size
 }
 
 // flexMeasureContribution measures an item's min- or max-content

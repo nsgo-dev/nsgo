@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>A wrapping row with a max width sized by its content</title>
+<style>
+  div { box-sizing: border-box; }
+</style>
+<body>
+<script>
+// Prints each case as a fixture of ../README.md: a wrapping row with a max width, holding three non-shrinking 30px boxes, sized under max-content and min-content constraints, with and without a minimum width.
+function box(style, ...nodes) {
+  const div = document.createElement("div");
+  div.style.cssText = style;
+  div.append(...nodes);
+  return div;
+}
+
+// Each longhand of the inline style is an attribute of the same name.
+function input(e, indent) {
+  let attrs = ` position="${getComputedStyle(e).position}"`;
+  for (const name of e.style) {
+    attrs += ` ${name}="${e.style.getPropertyValue(name)}"`;
+  }
+  const inner = [...e.children].map(c => input(c, indent + "  ")).join("");
+  return `${indent}<div${attrs}` + (inner ? `>\n${inner}${indent}</div>\n` : "/>\n");
+}
+
+function output(e, parent, indent) {
+  const r = e.getBoundingClientRect();
+  const attrs = ` x="${r.x - parent.x}" y="${r.y - parent.y}" width="${r.width}" height="${r.height}"`;
+  const inner = [...e.children].map(c => output(c, r, indent + "  ")).join("");
+  return `${indent}<node${attrs}` + (inner ? `>\n${inner}${indent}</node>\n` : "/>\n");
+}
+
+let xml = "";
+for (const minWidth of [null, 50]) {
+  for (const constraint of ["max-content", "min-content"]) {
+    const row = box(
+      `display: flex; flex-wrap: wrap; max-width: 40px;${minWidth === null ? "" : ` min-width: ${minWidth}px;`}`,
+      box("width: 30px; height: 10px; flex-shrink: 0"),
+      box("width: 30px; height: 10px; flex-shrink: 0"),
+      box("width: 30px; height: 10px; flex-shrink: 0"),
+    );
+    const probe = box(`width: ${constraint}`, row);
+    document.body.append(probe);
+    const name = `wrapping_row_max_width_${minWidth === null ? "no_min" : "min"}_${constraint.replace("-", "_")}`;
+    xml += `<test name="${name}" use-rounding="false">
+  <viewport width="${constraint}" height="max-content"/>
+  <input>
+${input(row, "    ")}  </input>
+  <expectations>
+${output(row, row.getBoundingClientRect(), "    ")}  </expectations>
+</test>
+`;
+    probe.remove();
+  }
+}
+document.body.textContent = xml;
+</script>
