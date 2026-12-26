@@ -229,6 +229,11 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	} else {
 		b = &driver.MountBatch{Root: t.view.id, Items: items, LayoutAnimation: batchLA, Causes: causes, DevOnly: devOnly, ProgressOnly: progressOnly}
 	}
+	if t.streakOpened {
+		// What opened shows only now.
+		t.streakOpened = false
+		t.streak.Hold(t.rt.clock.Now())
+	}
 	if devtools.Available && devtools.HasCommitListeners() {
 		devtools.RecordCommit(t.Graph(), int(t.id), b, t.rt.clock.Now().Sub(t.commitStart))
 	}

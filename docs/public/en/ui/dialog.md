@@ -27,6 +27,7 @@ ui.Dialog{
 The app holds whether it is open. `OnOpenChange` hears each request to close, with a reason, such as Escape or a press outside.
 
 - `NoCloseOnEscape` and `NoCloseOnBackdropPress` keep it open.
+- The second click of a double click on the button that opened it does not close it.
 - `OnCancel` hears each try to close it by Escape, back, the backdrop or a sheet's swipe, also while those keep it open.
 - `Title`, `Description` and `Footer` fill it; `Bare` leaves the whole surface to `Children`.
 - `Description` and `Children` scroll between the title and the footer when they are taller than the window. A `core.Scroll` or `core.List` among them takes the room left and scrolls itself.

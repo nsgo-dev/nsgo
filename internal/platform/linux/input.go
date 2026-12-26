@@ -1858,14 +1858,19 @@ func gtkMouseButton(button uint32) driver.MouseButton {
 	}
 }
 
-// countMouseClicks counts consecutive clicks of btn within the desktop's double-click interval and 4 points.
-func (w *window) countMouseClicks(btn driver.MouseButton, at driver.Point) uint32 {
-	interval := 400 * time.Millisecond
+// doubleClickInterval is the desktop's, or GTK's default without a display.
+func doubleClickInterval() time.Duration {
 	if settings := gtkSettingsGetDefault(); settings != 0 {
 		if ms := settingInt(settings, "gtk-double-click-time"); ms > 0 {
-			interval = time.Duration(ms) * time.Millisecond
+			return time.Duration(ms) * time.Millisecond
 		}
 	}
+	return 400 * time.Millisecond
+}
+
+// countMouseClicks counts consecutive clicks of btn within the desktop's double-click interval and 4 points.
+func (w *window) countMouseClicks(btn driver.MouseButton, at driver.Point) uint32 {
+	interval := doubleClickInterval()
 	now := time.Now()
 	if w.mouseClicks == nil {
 		w.mouseClicks = map[driver.MouseButton]buttonClicks{}

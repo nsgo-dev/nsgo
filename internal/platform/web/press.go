@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"syscall/js"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -74,7 +75,10 @@ func (s *surface) listenPresses(ls *listeners) {
 	})
 	pageStyle(s.doc, "nsgo-pointer-held", heldCSS)
 	g := js.Global()
-	ls.add(s.doc, "pointerdown", true, func(e js.Value) { pr.finger, pr.moving = !hovers(e), false })
+	ls.add(s.doc, "pointerdown", true, func(e js.Value) {
+		pr.finger, pr.moving = !hovers(e), false
+		s.streak.Press(driver.Point{X: driver.Points(e.Get("clientX").Float()), Y: driver.Points(e.Get("clientY").Float())}, pointerKindOf(e.Get("pointerType").String()), time.Now(), 0)
+	})
 	ls.add(s.doc, "keydown", true, func(e js.Value) { pr.moving = e.Get("key").String() == "Tab" })
 	ls.on(s.host, "pointerdown", s.pointerDown)
 	ls.on(g, "pointermove", s.pointerMove)

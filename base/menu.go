@@ -169,7 +169,7 @@ func menuSurface(cx *core.Scope, st *popup, anchor *core.Ref, anchorBounds func(
 		level.opened(cx)
 		if consumeOutside {
 			return core.Group{
-				core.Show{When: st.open, Then: func(*core.Scope) core.Node { return touchBackdrop(outside) }},
+				core.Show{When: st.open, Then: func(*core.Scope) core.Node { return touchBackdrop(anchor, outside) }},
 				o,
 				level.keys(st.open),
 			}

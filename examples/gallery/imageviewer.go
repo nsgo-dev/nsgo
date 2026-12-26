@@ -118,9 +118,14 @@ func imageViewer(cx *core.Scope, image func() textview.Image, onClose func()) co
 		PopupStyle: core.Style{FlexGrow: 1, AlignSelf: core.AlignStretch},
 		Children: []core.Node{
 			core.View{
-				TestID:     "image-viewer",
-				NoFocus:    true,
-				OnPress:    func(core.PressEvent) { onClose() },
+				TestID:  "image-viewer",
+				NoFocus: true,
+				OnPress: func(e core.PressEvent) {
+					// Not the second click of a double click on the image.
+					if !e.Carried {
+						onClose()
+					}
+				},
 				OnLayout:   func(b core.Bounds) { viewport.Set(b.Size) },
 				PinchValue: scale,
 				PanValues:  core.AnimatedXY{X: x, Y: y},

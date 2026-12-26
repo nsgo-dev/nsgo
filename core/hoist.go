@@ -25,6 +25,8 @@ type hoistNode struct {
 	// fixed is a view hoisted while its position is Fixed.
 	fixed  bool
 	placed OverlayPosition
+	// streak marks the presses it opened on (driver.PressStreak.Open).
+	streak uint64
 	// reported is a modal's size and insets when the platform presents
 	// it at a size of its own (EventModalSize); dismissed says the platform closed it, as when a sheet is swiped away; shown and dismissReported keep OnShown and OnDismissed from firing twice; owners is the modal's scope chain at mount, since Scope disposal clears parent links before EventModalDismissed arrives.
 	reported        *Signal[*modalSize]
@@ -391,6 +393,9 @@ func (t *Tree) placeFrames() {
 func (t *Tree) hoist(n *node, h *hoistNode) {
 	h.host = t.hostOf(n)
 	n.ownExtra().hoist = h
+	if h.streak = t.streak.Open(t.rt.clock.Now(), t.reported.DoubleClickInterval); h.streak != 0 {
+		t.streakOpened = true
+	}
 	if h.modal != nil || h.topmost() {
 		t.backPlaces = nil
 	}
@@ -1767,10 +1772,10 @@ func (t *Tree) listensForCancel(n *node) bool {
 	return !n.deleted && n.h.cancel != nil && !hiddenIn(n) && (n.hoist == nil || !n.hoist.closing) && t.focusWithin(confinement(n.owner))
 }
 
-// pressOutside reports a press outside overlay n unless it is closing, or the
+// pressOutside reports a press outside overlay n unless it is closing, the press goes on the double click that opened it, or the
 // press landed on its anchor or on what takes presses in a non-closing overlay above it.
 func (t *Tree) pressOutside(n *node, at Point) {
-	if n.h.pressOutside == nil || hiddenIn(n) || n.hoist.closing {
+	if n.h.pressOutside == nil || hiddenIn(n) || n.hoist.closing || t.pressCarried(n) {
 		return
 	}
 	// Its anchor's whole box, what a press on it reaches.

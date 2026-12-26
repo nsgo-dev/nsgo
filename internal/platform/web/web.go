@@ -195,6 +195,7 @@ type surface struct {
 	// (setAppearance).
 	forced, hosted driver.Appearance
 	clicks         clicks
+	streak         driver.PressStreak // the presses at one place, for the alerts they open
 	pressing       pressing
 	outside        []*view // views that report presses outside them
 	alerts         []*alert

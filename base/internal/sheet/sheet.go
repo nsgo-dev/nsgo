@@ -339,10 +339,9 @@ func (l Layer) Node() core.Node {
 			opacity, translateY = d.opacity(values[1], values[2]), d.translateY(values[0])
 		}
 		var height core.Points = 1
-		backdrop := core.View{Class: l.Backdrop.Class,
+		backdrop := parts.Backdrop(core.View{Class: l.Backdrop.Class,
 			Style:     parts.Fill.Merge(l.Backdrop.Style).Merge(core.Style{Animated: &core.AnimatedStyle{Opacity: opacity}}),
-			StyleFunc: l.Backdrop.Fn, NoFocus: true,
-			OnPress: func(core.PressEvent) { l.BackdropPress() }}
+			StyleFunc: l.Backdrop.Fn}, l.BackdropPress)
 		if d != nil {
 			// It covers the layer the sheet is presented in: the detents'
 			// viewport.

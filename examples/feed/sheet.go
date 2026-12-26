@@ -63,12 +63,19 @@ func (a *App) adaptiveSheet(open func() bool, onClose func(), content func(*core
 				}
 			}
 
+			// A double click's second click on what opened the sheet does not close it.
+			pressed := func(e core.PressEvent) {
+				if !e.Carried {
+					close()
+				}
+			}
+
 			if wide {
 				backdrop := core.View{
 					TestID:  "sheet-backdrop",
 					Style:   fillAbs.Merge(core.Style{Background: core.RGBA(0, 0.36)}),
 					NoFocus: true,
-					OnPress: func(core.PressEvent) { close() },
+					OnPress: pressed,
 					StyleFunc: func() core.Style {
 						var opacity float32
 						if entered.Get() && cx.Present() {
@@ -146,7 +153,7 @@ func (a *App) adaptiveSheet(open func() bool, onClose func(), content func(*core
 				TestID:  "sheet-backdrop",
 				Style:   fillAbs,
 				NoFocus: true,
-				OnPress: func(core.PressEvent) { close() },
+				OnPress: pressed,
 				StyleFunc: func() core.Style {
 					var opacity float32
 					if entered.Get() && cx.Present() {

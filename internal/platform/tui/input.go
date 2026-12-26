@@ -332,6 +332,7 @@ func (t *tree) local(v *view, p driver.Point) driver.Point {
 
 func (t *tree) mouseDown(p driver.Point, mods driver.Modifiers) {
 	t.keyMatcher.Reset()
+	t.streak.Press(p, driver.PointerMouse, time.Now(), 0)
 	if t.overlay() {
 		t.overlayPointer(p, true, false)
 		return

@@ -96,19 +96,30 @@ func (p Popover) Render(cx *core.Scope) core.Node {
 			}
 			// The backdrop leaves as the popover closes, so a press goes
 			// on while it goes.
-			return core.Group{core.Show{When: st.open, Then: func(*core.Scope) core.Node { return touchBackdrop(outside) }}, popup}
+			return core.Group{core.Show{When: st.open, Then: func(*core.Scope) core.Node { return touchBackdrop(anchor, outside) }}, popup}
 		}},
 	}
 }
 
 // touchBackdrop is a transparent layer over the root view that takes a
-// press outside a popup on a touch screen, so it goes no further.
-func touchBackdrop(press func()) core.Node {
+// press outside a popup on a touch screen, so it goes no further. Over
+// trigger, nil for none, it is the trigger's, which the second press of a
+// double tap closes.
+func touchBackdrop(trigger *core.Ref, press func()) core.Node {
+	backdrop := parts.Backdrop(core.View{Style: parts.Fill}, press)
+	ignoring := backdrop.OnPress
+	backdrop.OnPress = func(e core.PressEvent) {
+		if e.Carried && trigger != nil {
+			if b, ok := trigger.Bounds(); ok && b.Contains(e.PagePosition) {
+				press()
+				return
+			}
+		}
+		ignoring(e)
+	}
 	return core.Overlay{
 		Style:                       parts.Cover,
 		AccessibilityElementsHidden: func() bool { return true },
-		Children: []core.Node{
-			core.View{Style: parts.Fill, NoFocus: true, OnPress: func(core.PressEvent) { press() }},
-		},
+		Children:                    []core.Node{backdrop},
 	}
 }

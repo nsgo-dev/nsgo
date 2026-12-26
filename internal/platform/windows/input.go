@@ -28,6 +28,7 @@ import (
 	"math"
 	"slices"
 	"syscall"
+	"time"
 	"unicode"
 	"unicode/utf16"
 	"unsafe"
@@ -2145,6 +2146,12 @@ func (in *textInput) setText(text string) {
 }
 
 // --- Pointer ---------------------------------------------------------------
+
+// doubleClickInterval is the user's, from the mouse settings.
+func doubleClickInterval() time.Duration {
+	ms, _, _ := getDoubleClickTime.Call()
+	return time.Duration(ms) * time.Millisecond
+}
 
 // countClicks returns how many presses in a row this one at lParam makes,
 // by the system's double-click time and distance.

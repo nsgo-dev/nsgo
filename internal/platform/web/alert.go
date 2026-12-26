@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"syscall/js"
+	"time"
 	"unicode/utf16"
 
 	"github.com/nsgo-dev/nsgo/desktop/locales"
@@ -19,8 +20,10 @@ type alert struct {
 	cancel int // the action Escape chooses, or -1
 	// cancelable: Escape and a press outside close it without an action.
 	cancelable bool
-	layer      js.Value
-	buttons    []js.Value
+	// streak marks the presses it opened on, whose next one does not close it.
+	streak  uint64
+	layer   js.Value
+	buttons []js.Value
 	// input is its text field, undefined without one.
 	input     js.Value
 	order     []int    // the action of each button
@@ -38,7 +41,7 @@ func (s *surface) showAlert(c *driver.AlertConfig) {
 		parent.Call("appendChild", el)
 		return el
 	}
-	a := &alert{id: c.ID, cancel: -1, cancelable: c.Cancelable, restore: s.doc.Get("activeElement")}
+	a := &alert{id: c.ID, cancel: -1, cancelable: c.Cancelable, streak: s.streak.Open(time.Now(), 0), restore: s.doc.Get("activeElement")}
 	// An action sheet rises from the bottom with its actions stacked.
 	align, direction, justify := "center", "row", "flex-end"
 	if c.Sheet {
@@ -157,7 +160,8 @@ func (s *surface) showAlert(c *driver.AlertConfig) {
 		}
 	})
 	a.listeners.on(a.layer, "click", func(e js.Value) {
-		if e.Get("target").Equal(a.layer) && a.cancelable {
+		// A click with no detail is no pointer's.
+		if e.Get("target").Equal(a.layer) && a.cancelable && (e.Get("detail").Int() == 0 || !s.streak.Carried(a.streak)) {
 			s.answer(a, a.cancel)
 		}
 	})

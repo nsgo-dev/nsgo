@@ -185,6 +185,10 @@ type Tree struct {
 	heldButtons   uint8
 	heldMouseRead *Signal[[]MouseButton]
 	heldMouse     bool
+	// streak follows the presses at one place, pressing the view the last one is down on, and streakOpened says an overlay or a modal opened on it since the last commit.
+	streak       driver.PressStreak
+	pressing     NodeID
+	streakOpened bool
 	// auxClicks are the aux clicks reported since the last commit, which hands them out once its first round has taken away what the release's OnMouseUp removed.
 	auxClicks       []auxClick
 	backs           []*backHandler
@@ -1879,6 +1883,7 @@ func environmentNeedsFullRound(previous, env Environment) bool {
 	previous.CanQuickLook = env.CanQuickLook
 	previous.ScreenColor = env.ScreenColor
 	previous.KeyboardCues = env.KeyboardCues
+	previous.DoubleClickInterval = env.DoubleClickInterval
 	previous.DiscoverServices = env.DiscoverServices
 	previous.DeviceName = env.DeviceName
 	previous.DeviceModel = env.DeviceModel
@@ -3841,6 +3846,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 	if t.dropCancelledPress(ev) {
 		return
 	}
+	t.followPresses(ev)
 	switch ev.Kind {
 	case driver.EventKeyDown:
 		t.keyDown(ev)
@@ -4093,6 +4099,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		if fn != nil {
 			e := pressOf(ev)
 			e.Keyboard = t.modality == driver.ModalityKeyboard
+			e.Carried = !e.Keyboard && t.pressCarried(n)
 			t.within(n.owner, func() { fn(e) })
 		}
 	}

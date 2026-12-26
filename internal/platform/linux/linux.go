@@ -1218,7 +1218,7 @@ func (w *window) setupSettings() {
 }
 
 func settingsToWatch(colorScheme, reducedMotion bool) []string {
-	names := []string{"gtk-theme-name", "gtk-font-name", "gtk-application-prefer-dark-theme", "gtk-xft-dpi", "gtk-enable-animations", "gtk-decoration-layout", "gtk-enable-primary-paste"}
+	names := []string{"gtk-theme-name", "gtk-font-name", "gtk-application-prefer-dark-theme", "gtk-xft-dpi", "gtk-enable-animations", "gtk-decoration-layout", "gtk-enable-primary-paste", "gtk-double-click-time"}
 	if colorScheme {
 		names = append(names, "gtk-interface-color-scheme", "gtk-interface-contrast")
 	}

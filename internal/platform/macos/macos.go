@@ -1824,6 +1824,7 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		ReduceMotion:              objc.Send[bool](ws, sel("accessibilityDisplayShouldReduceMotion")),
 		IncreaseContrast:          objc.Send[bool](ws, sel("accessibilityDisplayShouldIncreaseContrast")),
 		ScreenReader:              objc.Send[bool](ws, sel("isVoiceOverEnabled")),
+		DoubleClickInterval:       time.Duration(objc.Send[float64](objc.ID(apple.Class("NSEvent")), sel("doubleClickInterval")) * float64(time.Second)),
 		Captions:                  apple.CaptionsEnabled(),
 		DifferentiateWithoutColor: objc.Send[bool](ws, sel("accessibilityDisplayShouldDifferentiateWithoutColor")),
 		DimFlashingLights:         apple.DimFlashingLightsEnabled(),

@@ -1100,10 +1100,12 @@ func readEnvironmentCapabilities(r *reader) (driver.Environment, byte, byte) {
 		AccessibilityDocuments: true,
 		HasWebView:             true,
 		WebViewCapabilities:    driver.WebViewCapabilities{FilterNavigation: true},
-		SafeArea:               driver.Edges{Top: r.points(), Right: r.points(), Bottom: r.points(), Left: r.points()},
-		KeyboardHeight:         r.points(),
-		FontScale:              r.float(),
-		PixelRatio:             r.float(),
+		// ViewConfiguration.getDoubleTapTimeout's, the same on every device.
+		DoubleClickInterval: 300 * time.Millisecond,
+		SafeArea:            driver.Edges{Top: r.points(), Right: r.points(), Bottom: r.points(), Left: r.points()},
+		KeyboardHeight:      r.points(),
+		FontScale:           r.float(),
+		PixelRatio:          r.float(),
 
 		// The runtime's alarms show them, its receiver setting them again after a reboot.
 		ScheduledNotifications: true,

@@ -441,6 +441,9 @@ func Pin(env driver.Environment, p EnvironmentPin) driver.Environment {
 		if pin.FontScale != 0 {
 			env.FontScale = pin.FontScale
 		}
+		if pin.DoubleClickInterval != 0 {
+			env.DoubleClickInterval = pin.DoubleClickInterval
+		}
 		if pin.DeviceName != "" {
 			env.DeviceName = pin.DeviceName
 		}
