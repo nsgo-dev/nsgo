@@ -56,6 +56,8 @@ const (
 	htTransparent           = ^uintptr(0) // HTTRANSPARENT (-1)
 	wmNCDestroy             = 0x0082
 	wmNCRButtonDown         = 0x00A4
+	wmNCMButtonDown         = 0x00A7
+	wmNCXButtonDown         = 0x00AB
 	wmExitSizeMove          = 0x0232
 	swShowNoActivate        = 4
 )
@@ -628,9 +630,12 @@ func (w *window) overPopup() bool {
 // a press on its frame is outside its overlays, and as it moves, shows,
 // hides or changes display they follow it, once the message is handled
 // and a drag by hand settles.
-func (w *window) popupMessage(message uint32, lParam uintptr) {
+func (w *window) popupMessage(message uint32, wParam, lParam uintptr) {
 	switch message {
-	case wmNCLButtonDown, wmNCRButtonDown, wmNCLButtonDblClk:
+	case wmNCLButtonDown, wmNCRButtonDown, wmNCMButtonDown, wmNCXButtonDown, wmNCLButtonDblClk:
+		if message == wmNCXButtonDown && wParam>>16&0xffff != xButtonForward {
+			return // DefWindowProc makes it a back, which closes a layer itself.
+		}
 		at := point{int32(int16(lParam & 0xffff)), int32(int16(lParam >> 16 & 0xffff))}
 		screenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&at)))
 		w.pressOutside(at.X, at.Y)

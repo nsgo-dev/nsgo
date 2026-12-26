@@ -53,8 +53,8 @@ func TestLinuxAudioMixerStaysOpenWhenIdle(t *testing.T) {
 		if w.audio.mixer != mixer {
 			t.Fatal("the play opened a new mixer")
 		}
-		if len(mixer.voices) != 1 {
-			t.Fatalf("the play left %d voices on the open mixer, want 1", len(mixer.voices))
+		if v := mixer.voicesSnapshot(); len(v) != 1 {
+			t.Fatalf("the play left %d voices on the open mixer, want 1", len(v))
 		}
 	})
 }
@@ -69,6 +69,7 @@ func TestLinuxAudioSilenceBetweenPlaysIsNotAGap(t *testing.T) {
 		t.Fatal("the native mixer did not open its test output")
 	}
 	defer mixer.close()
+	mixer.sync()
 	sink := gstBinGetByName(mixer.pipeline, cstr("output"))
 	if sink == 0 {
 		t.Fatal("the mixer has no test output")

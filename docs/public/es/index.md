@@ -48,7 +48,7 @@ Un motor en Go gestiona la app: su estado, estilos, diseño y texto. Cada actual
 
 ## Estado
 
-Lo que está previsto se recoge en la [hoja de ruta](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). NSGo porta a Go el diseño de [Native Shell](https://github.com/longbridge/nsh).
+Lo que está previsto se recoge en las [issues de GitHub](https://github.com/nsgo-dev/nsgo/issues). NSGo porta a Go el diseño de [Native Shell](https://github.com/longbridge/nsh).
 
 ## Por dónde empezar
 

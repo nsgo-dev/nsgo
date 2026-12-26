@@ -36,4 +36,4 @@ NSGo は 1 つの Go モジュールです。アプリは上からパッケー�
 - ネイティブのビューで、どのプラットフォームでも同じに。あるプラットフォームにあるものは、ほかが真似します。
 - C を手書きせず、ビルドに必要なのは macOS、Xcode、Go だけです。
 
-足りないものは[ロードマップ](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)にあります。
+足りないものは [GitHub の issues](https://github.com/nsgo-dev/nsgo/issues) で管理しています。

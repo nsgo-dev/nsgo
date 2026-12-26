@@ -125,6 +125,8 @@ const (
 	gpuGLRenderbuffer        = 0x8D41
 	gpuGLReadFramebuffer     = 0x8CA8
 	gpuGLDrawFramebuffer     = 0x8CA9
+	gpuGLSampleBuffers       = 0x80A8
+	gpuGLSamples             = 0x80A9
 	gpuGLFramebufferBinding  = 0x8CA6
 	gpuGLColorAttachment0    = 0x8CE0
 	gpuGLDepthAttachment     = 0x8D00
@@ -398,6 +400,20 @@ type glGPUSampler struct {
 	desc driver.GPUSamplerDesc
 }
 
+// glSurfaceScratch is an internal top-row-first color target standing in for a
+// swapchain color attachment when a pass also binds offscreen attachments.
+// Single-sampled passes use a 2D texture so MSAA swapchains can sample it
+// directly when flipping rows back to the surface; multisampled passes use a
+// renderbuffer matching the pass's offscreen sample count.
+type glSurfaceScratch struct {
+	glID    uint32
+	isRB    bool
+	width   int32
+	height  int32
+	samples int32
+	format  driver.GPUTextureFormat
+}
+
 type glGPUBindGroup struct {
 	layout  driver.GPUID
 	entries map[uint32]driver.GPUBindGroupEntry
@@ -479,6 +495,14 @@ type glGPUContext struct {
 	readFBO             uint32
 	drawFBO             uint32
 	lastOffscreenColors int
+	surfaceScratch      []glSurfaceScratch
+	surfaceFormat       driver.GPUTextureFormat
+	surfaceBlitTex      uint32
+	surfaceBlitW        int32
+	surfaceBlitH        int32
+	surfaceBlitFormat   driver.GPUTextureFormat
+	surfaceBlitProg     uint32
+	surfaceBlitVAO      uint32
 
 	hasDisjoint      bool
 	pendingTimings   []glPendingTimingFrame
@@ -529,6 +553,7 @@ func newGLGPUContext(gl glAPI, es bool, generation uint32, limits driver.GPULimi
 		bindGroups:       map[driver.GPUID]*glGPUBindGroup{},
 		pipelines:        map[driver.GPUID]*glGPUPipeline{},
 		computePipelines: map[driver.GPUID]*glGPUComputePipeline{},
+		surfaceFormat:    driver.GPUFormatRGBA8Unorm,
 	}
 }
 
@@ -723,6 +748,29 @@ func (c *glGPUContext) destroyAll() {
 		c.gl.DeleteFramebuffer(c.drawFBO)
 		c.drawFBO = 0
 	}
+	for i := range c.surfaceScratch {
+		if c.surfaceScratch[i].glID == 0 {
+			continue
+		}
+		if c.surfaceScratch[i].isRB {
+			c.gl.DeleteRenderbuffer(c.surfaceScratch[i].glID)
+		} else {
+			c.gl.DeleteTexture(c.surfaceScratch[i].glID)
+		}
+	}
+	c.surfaceScratch = nil
+	if c.surfaceBlitTex != 0 {
+		c.gl.DeleteTexture(c.surfaceBlitTex)
+		c.surfaceBlitTex, c.surfaceBlitW, c.surfaceBlitH, c.surfaceBlitFormat = 0, 0, 0, 0
+	}
+	if c.surfaceBlitVAO != 0 {
+		c.gl.DeleteVertexArray(c.surfaceBlitVAO)
+		c.surfaceBlitVAO = 0
+	}
+	if c.surfaceBlitProg != 0 {
+		c.gl.DeleteProgram(c.surfaceBlitProg)
+		c.surfaceBlitProg = 0
+	}
 	if timer, ok := c.gl.(glTimerAPI); ok {
 		for _, pf := range c.pendingTimings {
 			for _, p := range pf.passes {
@@ -865,7 +913,7 @@ func (c *glGPUContext) executeFrameResolved(frame driver.GPUFrame, drawFBO, reso
 			passErr = c.execComputePass(pass)
 		} else {
 			c.flushComputeBarrier()
-			passErr = c.execPass(pass, drawFBO, surfaceW, surfaceH)
+			passErr = c.execPass(pass, drawFBO, drawFBO != resolveFBO, surfaceW, surfaceH)
 			if !passIsOffscreen(pass) {
 				wroteSwapchain = true
 			}
@@ -2274,17 +2322,41 @@ type glPassState struct {
 	indexFormat    driver.GPUIndexFormat
 }
 
-// passIsOffscreen reports whether pass targets offscreen texture attachments (or is a compute pass) rather than the view's swapchain framebuffer.
+func passHasSurfaceColor(pass driver.GPUPass) bool {
+	for _, ca := range pass.ColorAttachments {
+		if ca.Texture == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// passIsOffscreen reports whether pass does not draw to the view's swapchain
+// color attachment. A pass with a surface color attachment counts as a
+// swapchain pass even when it also binds offscreen color or depth textures;
+// execPass renders such a pass through an internal top-row-first color target
+// and flips the result onto the surface.
 func passIsOffscreen(pass driver.GPUPass) bool {
 	if pass.IsCompute {
 		return true
 	}
-	for _, ca := range pass.ColorAttachments {
-		if ca.Texture != 0 {
-			return true
-		}
+	if len(pass.ColorAttachments) > 0 {
+		return !passHasSurfaceColor(pass)
 	}
 	return pass.DepthStencil != nil && pass.DepthStencil.Texture != 0
+}
+
+// passNeedsSurfaceScratch reports whether pass draws a surface color attachment
+// through an internal color target because it also binds offscreen color or
+// depth attachments, which OpenGL cannot attach to the default framebuffer.
+func passNeedsSurfaceScratch(pass driver.GPUPass) bool {
+	if pass.IsCompute || !passHasSurfaceColor(pass) {
+		return false
+	}
+	if pass.DepthStencil != nil && pass.DepthStencil.Texture != 0 {
+		return true
+	}
+	return len(pass.ColorAttachments) > 1
 }
 
 // frameHasSwapchainPass reports whether frame includes any render pass targeting the swapchain framebuffer.
@@ -2316,19 +2388,89 @@ func frameNeedsSurfacePresent(frame driver.GPUFrame) bool {
 	return frameHasSwapchainPass(frame) || frameHasSurfaceReadback(frame)
 }
 
-func (c *glGPUContext) execPass(pass driver.GPUPass, defaultFBO uint32, surfaceW, surfaceH int32) *glGPUError {
+func (c *glGPUContext) execPass(pass driver.GPUPass, defaultFBO uint32, defaultMSAA bool, surfaceW, surfaceH int32) *glGPUError {
 	targetW, targetH := surfaceW, surfaceH
 	isOffscreen := passIsOffscreen(pass)
+	surfaceScratch := passNeedsSurfaceScratch(pass)
+	renderOffscreen := isOffscreen || surfaceScratch
+	var (
+		drawBufs    []uint32
+		scratchFBO  uint32
+		surfaceMSAA = defaultMSAA
+		passSamples = int32(1)
+	)
 
-	if !isOffscreen {
+	if !renderOffscreen {
 		c.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
 	} else {
-		fbo := c.ensureFBO(&c.scratchFBO)
-		c.gl.BindFramebuffer(gpuGLFramebuffer, fbo)
-		drawBufs := make([]uint32, 0, len(pass.ColorAttachments))
-		var firstSize bool
+		var haveSize, haveSamples bool
+		if surfaceScratch {
+			if !surfaceMSAA {
+				c.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
+				surfaceMSAA = c.gl.GetIntegerv(gpuGLSampleBuffers) > 0 || c.gl.GetIntegerv(gpuGLSamples) > 1
+			}
+			if surfaceW > 0 && surfaceH > 0 {
+				targetW, targetH = surfaceW, surfaceH
+				haveSize = true
+			}
+			for _, ca := range pass.ColorAttachments {
+				if ca.Texture == 0 {
+					continue
+				}
+				t, ok := c.textures[ca.Texture]
+				if !ok {
+					c.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
+					return &glGPUError{code: driver.GPUErrorInvalidDescriptor, message: fmt.Sprintf("render pass unknown color texture %d", ca.Texture)}
+				}
+				if !haveSamples {
+					passSamples = int32(max(t.sampleCount, 1))
+					haveSamples = true
+				}
+				if !haveSize {
+					targetW = int32(max(t.width>>ca.MipLevel, 1))
+					targetH = int32(max(t.height>>ca.MipLevel, 1))
+					haveSize = true
+				}
+			}
+			if pass.DepthStencil != nil && pass.DepthStencil.Texture != 0 {
+				dt, ok := c.textures[pass.DepthStencil.Texture]
+				if !ok {
+					c.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
+					return &glGPUError{code: driver.GPUErrorInvalidDescriptor, message: fmt.Sprintf("render pass unknown depth texture %d", pass.DepthStencil.Texture)}
+				}
+				if !haveSamples {
+					passSamples = int32(max(dt.sampleCount, 1))
+					haveSamples = true
+				}
+				if !haveSize {
+					targetW = int32(max(dt.width, 1))
+					targetH = int32(max(dt.height, 1))
+					haveSize = true
+				}
+			}
+		}
+
+		scratchFBO = c.ensureFBO(&c.scratchFBO)
+		c.gl.BindFramebuffer(gpuGLFramebuffer, scratchFBO)
+		drawBufs = make([]uint32, 0, len(pass.ColorAttachments))
+		firstSize := haveSize
 		for i, ca := range pass.ColorAttachments {
+			attach := gpuGLColorAttachment0 + uint32(i)
 			if ca.Texture == 0 {
+				if !surfaceScratch {
+					continue
+				}
+				s, err := c.ensureSurfaceScratch(i, targetW, targetH, passSamples)
+				if err != nil {
+					c.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
+					return err
+				}
+				if s.isRB {
+					c.gl.FramebufferRenderbuffer(gpuGLFramebuffer, attach, gpuGLRenderbuffer, s.glID)
+				} else {
+					c.gl.FramebufferTexture2D(gpuGLFramebuffer, attach, gpuGLTexture2D, s.glID, 0)
+				}
+				drawBufs = append(drawBufs, attach)
 				continue
 			}
 			t, ok := c.textures[ca.Texture]
@@ -2336,7 +2478,6 @@ func (c *glGPUContext) execPass(pass driver.GPUPass, defaultFBO uint32, surfaceW
 				c.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
 				return &glGPUError{code: driver.GPUErrorInvalidDescriptor, message: fmt.Sprintf("render pass unknown color texture %d", ca.Texture)}
 			}
-			attach := gpuGLColorAttachment0 + uint32(i)
 			c.attachTextureToFBO(gpuGLFramebuffer, attach, t, ca.MipLevel, ca.ArrayLayer)
 			drawBufs = append(drawBufs, attach)
 			if !firstSize {
@@ -2381,7 +2522,7 @@ func (c *glGPUContext) execPass(pass driver.GPUPass, defaultFBO uint32, surfaceW
 	}
 
 	rows := targetH
-	if isOffscreen {
+	if renderOffscreen {
 		rows = glRowsDown
 	}
 
@@ -2394,7 +2535,7 @@ func (c *glGPUContext) execPass(pass driver.GPUPass, defaultFBO uint32, surfaceW
 
 	var clearMask uint32
 	if len(pass.ColorAttachments) > 1 {
-		c.clearColorAttachments(pass.ColorAttachments)
+		c.clearColorAttachments(pass.ColorAttachments, surfaceScratch)
 	} else if len(pass.ColorAttachments) > 0 && pass.ColorAttachments[0].LoadOp == driver.GPULoadClear {
 		r, g, b, a := pass.ColorAttachments[0].ClearColor.Components()
 		c.gl.ClearColor(float32(r), float32(g), float32(b), float32(a))
@@ -2412,6 +2553,34 @@ func (c *glGPUContext) execPass(pass driver.GPUPass, defaultFBO uint32, surfaceW
 	}
 	if clearMask != 0 {
 		c.gl.Clear(clearMask)
+	}
+
+	if surfaceScratch {
+		srcW, srcH := surfaceW, surfaceH
+		if srcW <= 0 || srcH <= 0 {
+			srcW, srcH = targetW, targetH
+		}
+		var loaded bool
+		for i, ca := range pass.ColorAttachments {
+			if ca.Texture != 0 || ca.LoadOp != driver.GPULoadLoad {
+				continue
+			}
+			loaded = true
+			if err := c.loadSurfaceScratch(i, scratchFBO, defaultFBO, surfaceMSAA, srcW, srcH, targetW, targetH); err != nil {
+				c.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
+				return err
+			}
+		}
+		if loaded {
+			c.gl.BindFramebuffer(gpuGLFramebuffer, scratchFBO)
+			if len(drawBufs) > 0 {
+				c.gl.DrawBuffers(drawBufs)
+			} else {
+				c.gl.DrawBuffers([]uint32{gpuGLNone})
+			}
+			c.gl.Viewport(0, 0, targetW, targetH)
+			c.gl.DepthMask(true)
+		}
 	}
 
 	state := glPassState{
@@ -2434,6 +2603,9 @@ func (c *glGPUContext) execPass(pass driver.GPUPass, defaultFBO uint32, surfaceW
 		case driver.GPUCmdSetPipeline:
 			p, ok := c.pipelines[cmd.ID]
 			if !ok {
+				if renderOffscreen {
+					c.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
+				}
 				return &glGPUError{code: driver.GPUErrorInvalidDescriptor, message: fmt.Sprintf("unknown pipeline %d", cmd.ID)}
 			}
 			state.pipe = p
@@ -2507,7 +2679,7 @@ func (c *glGPUContext) execPass(pass driver.GPUPass, defaultFBO uint32, surfaceW
 				continue
 			}
 			if !c.hasDrawIndirect {
-				if isOffscreen {
+				if renderOffscreen {
 					c.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
 				}
 				return &glGPUError{code: driver.GPUErrorUnsupported, message: "indirect draw requires OpenGL 4.0 or OpenGL ES 3.1"}
@@ -2527,7 +2699,7 @@ func (c *glGPUContext) execPass(pass driver.GPUPass, defaultFBO uint32, surfaceW
 				continue
 			}
 			if !c.hasDrawIndirect {
-				if isOffscreen {
+				if renderOffscreen {
 					c.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
 				}
 				return &glGPUError{code: driver.GPUErrorUnsupported, message: "indirect draw requires OpenGL 4.0 or OpenGL ES 3.1"}
@@ -2545,7 +2717,7 @@ func (c *glGPUContext) execPass(pass driver.GPUPass, defaultFBO uint32, surfaceW
 		}
 	}
 
-	if isOffscreen {
+	if renderOffscreen {
 		var resolved bool
 		for _, ca := range pass.ColorAttachments {
 			if ca.Texture == 0 || ca.ResolveTarget == 0 {
@@ -2572,9 +2744,302 @@ func (c *glGPUContext) execPass(pass driver.GPUPass, defaultFBO uint32, surfaceW
 			srcH := int32(max(src.height>>ca.MipLevel, 1))
 			c.gl.BlitFramebuffer(0, 0, srcW, srcH, 0, 0, int32(dst.width), int32(dst.height), gpuGLColorBufferBit, gpuGLNearest)
 		}
+		if surfaceScratch {
+			dstW, dstH := surfaceW, surfaceH
+			if dstW <= 0 || dstH <= 0 {
+				dstW, dstH = targetW, targetH
+			}
+			for i, ca := range pass.ColorAttachments {
+				if ca.Texture != 0 || ca.StoreOp == driver.GPUStoreDiscard {
+					continue
+				}
+				if err := c.storeSurfaceScratch(i, scratchFBO, defaultFBO, surfaceMSAA, targetW, targetH, dstW, dstH); err != nil {
+					c.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
+					return err
+				}
+			}
+		}
 		c.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
 	}
 	return nil
+}
+
+// ensureSurfaceScratch returns the reusable top-row-first color target for
+// color attachment index, recreating it when size, sample count or surface
+// format changes.
+func (c *glGPUContext) ensureSurfaceScratch(index int, width, height, samples int32) (glSurfaceScratch, *glGPUError) {
+	if width <= 0 || height <= 0 {
+		return glSurfaceScratch{}, &glGPUError{code: driver.GPUErrorFailed, message: fmt.Sprintf("surface color target has invalid size %dx%d", width, height)}
+	}
+	if samples < 1 {
+		samples = 1
+	}
+	isRB := samples > 1
+	fmtChoice := c.surfaceFormat
+	if fmtChoice == driver.GPUFormatUndefined {
+		fmtChoice = driver.GPUFormatRGBA8Unorm
+	}
+	for len(c.surfaceScratch) <= index {
+		c.surfaceScratch = append(c.surfaceScratch, glSurfaceScratch{})
+	}
+	s := &c.surfaceScratch[index]
+	if s.glID != 0 && s.isRB == isRB && s.width == width && s.height == height && s.samples == samples && s.format == fmtChoice {
+		return *s, nil
+	}
+	if s.glID != 0 {
+		if s.isRB {
+			c.gl.DeleteRenderbuffer(s.glID)
+		} else {
+			c.gl.DeleteTexture(s.glID)
+		}
+		*s = glSurfaceScratch{}
+	}
+	internalFmt, pixelFmt, pixelType, _, ok := glTextureFormatInfo(fmtChoice)
+	if !ok {
+		internalFmt, pixelFmt, pixelType = gpuGLRGBA8, gpuGLRGBA, gpuGLUnsignedByte
+	}
+	if isRB {
+		rb := c.gl.GenRenderbuffer()
+		c.gl.BindRenderbuffer(gpuGLRenderbuffer, rb)
+		c.gl.RenderbufferStorageMultisample(gpuGLRenderbuffer, samples, uint32(internalFmt), width, height)
+		c.gl.BindRenderbuffer(gpuGLRenderbuffer, 0)
+		if c.ranOutOfMemory() {
+			c.gl.DeleteRenderbuffer(rb)
+			return glSurfaceScratch{}, &glGPUError{code: driver.GPUErrorOutOfMemory, message: "OpenGL ran out of memory"}
+		}
+		*s = glSurfaceScratch{glID: rb, isRB: true, width: width, height: height, samples: samples, format: fmtChoice}
+		return *s, nil
+	}
+	tex := c.gl.GenTexture()
+	c.gl.BindTexture(gpuGLTexture2D, tex)
+	c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureBaseLevel, 0)
+	c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureMaxLevel, 0)
+	c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureMinFilter, gpuGLNearest)
+	c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureMagFilter, gpuGLNearest)
+	c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureWrapS, gpuGLClampToEdge)
+	c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureWrapT, gpuGLClampToEdge)
+	c.gl.TexImage2D(gpuGLTexture2D, 0, internalFmt, width, height, 0, pixelFmt, pixelType, nil)
+	c.gl.BindTexture(gpuGLTexture2D, 0)
+	if c.ranOutOfMemory() {
+		c.gl.DeleteTexture(tex)
+		return glSurfaceScratch{}, &glGPUError{code: driver.GPUErrorOutOfMemory, message: "OpenGL ran out of memory"}
+	}
+	*s = glSurfaceScratch{glID: tex, isRB: false, width: width, height: height, samples: 1, format: fmtChoice}
+	return *s, nil
+}
+
+// ensureSurfaceBlitTex returns a 1x 2D texture of width by height used to
+// resolve multisampled buffers before flipping rows between the surface and
+// surfaceScratch.
+func (c *glGPUContext) ensureSurfaceBlitTex(width, height int32) (uint32, *glGPUError) {
+	fmtChoice := c.surfaceFormat
+	if fmtChoice == driver.GPUFormatUndefined {
+		fmtChoice = driver.GPUFormatRGBA8Unorm
+	}
+	if c.surfaceBlitTex != 0 && c.surfaceBlitW == width && c.surfaceBlitH == height && c.surfaceBlitFormat == fmtChoice {
+		return c.surfaceBlitTex, nil
+	}
+	if c.surfaceBlitTex != 0 {
+		c.gl.DeleteTexture(c.surfaceBlitTex)
+		c.surfaceBlitTex, c.surfaceBlitW, c.surfaceBlitH, c.surfaceBlitFormat = 0, 0, 0, 0
+	}
+	internalFmt, pixelFmt, pixelType, _, ok := glTextureFormatInfo(fmtChoice)
+	if !ok {
+		internalFmt, pixelFmt, pixelType = gpuGLRGBA8, gpuGLRGBA, gpuGLUnsignedByte
+	}
+	tex := c.gl.GenTexture()
+	c.gl.BindTexture(gpuGLTexture2D, tex)
+	c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureBaseLevel, 0)
+	c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureMaxLevel, 0)
+	c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureMinFilter, gpuGLNearest)
+	c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureMagFilter, gpuGLNearest)
+	c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureWrapS, gpuGLClampToEdge)
+	c.gl.TexParameteri(gpuGLTexture2D, gpuGLTextureWrapT, gpuGLClampToEdge)
+	c.gl.TexImage2D(gpuGLTexture2D, 0, internalFmt, width, height, 0, pixelFmt, pixelType, nil)
+	c.gl.BindTexture(gpuGLTexture2D, 0)
+	if c.ranOutOfMemory() {
+		c.gl.DeleteTexture(tex)
+		return 0, &glGPUError{code: driver.GPUErrorOutOfMemory, message: "OpenGL ran out of memory"}
+	}
+	c.surfaceBlitTex = tex
+	c.surfaceBlitW = width
+	c.surfaceBlitH = height
+	c.surfaceBlitFormat = fmtChoice
+	return tex, nil
+}
+
+const (
+	glSurfaceFlipVS330 = "#version 330 core\nout vec2 v_uv;\nvoid main() {\n\tvec2 c = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));\n\tv_uv = vec2(c.x, 1.0 - c.y);\n\tgl_Position = vec4(c * 2.0 - 1.0, 0.0, 1.0);\n}\n"
+	glSurfaceFlipFS330 = "#version 330 core\nuniform sampler2D u_tex;\nin vec2 v_uv;\nout vec4 o_color;\nvoid main() {\n\to_color = texture(u_tex, v_uv);\n}\n"
+	glSurfaceFlipVSES3 = "#version 300 es\nprecision highp float;\nout vec2 v_uv;\nvoid main() {\n\tvec2 c = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));\n\tv_uv = vec2(c.x, 1.0 - c.y);\n\tgl_Position = vec4(c * 2.0 - 1.0, 0.0, 1.0);\n}\n"
+	glSurfaceFlipFSES3 = "#version 300 es\nprecision highp float;\nuniform sampler2D u_tex;\nin vec2 v_uv;\nout vec4 o_color;\nvoid main() {\n\to_color = texture(u_tex, v_uv);\n}\n"
+)
+
+func (c *glGPUContext) ensureSurfaceBlitProg() (uint32, uint32, *glGPUError) {
+	if c.surfaceBlitProg != 0 && c.surfaceBlitVAO != 0 {
+		return c.surfaceBlitProg, c.surfaceBlitVAO, nil
+	}
+	vsSrc, fsSrc := glSurfaceFlipVS330, glSurfaceFlipFS330
+	if c.es {
+		vsSrc, fsSrc = glSurfaceFlipVSES3, glSurfaceFlipFSES3
+	}
+	vs := c.gl.CreateShader(gpuGLVertexShader)
+	c.gl.ShaderSource(vs, vsSrc)
+	c.gl.CompileShader(vs)
+	if c.gl.GetShaderiv(vs, gpuGLCompileStatus) == 0 {
+		info := c.gl.GetShaderInfoLog(vs)
+		c.gl.DeleteShader(vs)
+		return 0, 0, &glGPUError{code: driver.GPUErrorShaderCompile, message: "surface blit vertex shader compile failed: " + info}
+	}
+	fs := c.gl.CreateShader(gpuGLFragmentShader)
+	c.gl.ShaderSource(fs, fsSrc)
+	c.gl.CompileShader(fs)
+	if c.gl.GetShaderiv(fs, gpuGLCompileStatus) == 0 {
+		info := c.gl.GetShaderInfoLog(fs)
+		c.gl.DeleteShader(vs)
+		c.gl.DeleteShader(fs)
+		return 0, 0, &glGPUError{code: driver.GPUErrorShaderCompile, message: "surface blit fragment shader compile failed: " + info}
+	}
+	prog := c.gl.CreateProgram()
+	c.gl.AttachShader(prog, vs)
+	c.gl.AttachShader(prog, fs)
+	c.gl.LinkProgram(prog)
+	c.gl.DeleteShader(vs)
+	c.gl.DeleteShader(fs)
+	if c.gl.GetProgramiv(prog, gpuGLLinkStatus) == 0 {
+		info := c.gl.GetProgramInfoLog(prog)
+		c.gl.DeleteProgram(prog)
+		return 0, 0, &glGPUError{code: driver.GPUErrorShaderCompile, message: "surface blit program link failed: " + info}
+	}
+	c.gl.UseProgram(prog)
+	if loc := c.gl.GetUniformLocation(prog, "u_tex"); loc >= 0 {
+		c.gl.Uniform1i(loc, 0)
+	}
+	c.gl.UseProgram(0)
+	vao := c.gl.GenVertexArray()
+	c.surfaceBlitProg = prog
+	c.surfaceBlitVAO = vao
+	return prog, vao, nil
+}
+
+// drawSurfaceFlipBlit renders 1x texture texID onto dstFBO with Y flipped,
+// bypassing glBlitFramebuffer's restriction against multisampled destinations.
+func (c *glGPUContext) drawSurfaceFlipBlit(dstFBO, texID uint32, dstW, dstH int32) *glGPUError {
+	prog, vao, err := c.ensureSurfaceBlitProg()
+	if err != nil {
+		return err
+	}
+	c.gl.BindFramebuffer(gpuGLFramebuffer, dstFBO)
+	c.gl.Disable(gpuGLScissorTest)
+	c.gl.Disable(gpuGLDepthTest)
+	c.gl.Disable(gpuGLCullFace)
+	c.gl.Disable(gpuGLBlend)
+	c.gl.Disable(gpuGLPolygonOffsetFill)
+	c.gl.DepthMask(false)
+	c.gl.ColorMask(true, true, true, true)
+	c.gl.Viewport(0, 0, dstW, dstH)
+	c.gl.UseProgram(prog)
+	c.gl.BindVertexArray(vao)
+	c.gl.ActiveTexture(gpuGLTexture0)
+	c.gl.BindSampler(0, 0)
+	c.gl.BindTexture(gpuGLTexture2D, texID)
+	c.gl.DrawArrays(gpuGLTriangles, 0, 3)
+	c.gl.BindTexture(gpuGLTexture2D, 0)
+	c.gl.BindVertexArray(0)
+	c.gl.UseProgram(0)
+	return nil
+}
+
+func glSingleAttachmentDrawBuffers(index int) []uint32 {
+	bufs := make([]uint32, index+1)
+	bufs[index] = gpuGLColorAttachment0 + uint32(index)
+	return bufs
+}
+
+// loadSurfaceScratch copies defaultFBO (bottom-row-first) into surfaceScratch[index]
+// (top-row-first) with Y flipped vertically, obeying GLES 3.0 multisample blit rules.
+func (c *glGPUContext) loadSurfaceScratch(index int, scratchFBO, defaultFBO uint32, surfaceMSAA bool, srcW, srcH, targetW, targetH int32) *glGPUError {
+	s := c.surfaceScratch[index]
+	if !surfaceMSAA && !s.isRB {
+		c.gl.Disable(gpuGLScissorTest)
+		c.gl.BindFramebuffer(gpuGLReadFramebuffer, defaultFBO)
+		if defaultFBO != 0 {
+			c.gl.ReadBuffer(gpuGLColorAttachment0)
+		}
+		c.gl.BindFramebuffer(gpuGLDrawFramebuffer, scratchFBO)
+		c.gl.DrawBuffers(glSingleAttachmentDrawBuffers(index))
+		c.gl.BlitFramebuffer(0, srcH, srcW, 0, 0, 0, targetW, targetH, gpuGLColorBufferBit, gpuGLNearest)
+		return nil
+	}
+	// Resolve or copy defaultFBO unflipped into a 1x texture first.
+	blitTex, err := c.ensureSurfaceBlitTex(srcW, srcH)
+	if err != nil {
+		return err
+	}
+	rFBO := c.ensureFBO(&c.readFBO)
+	c.gl.Disable(gpuGLScissorTest)
+	c.gl.BindFramebuffer(gpuGLReadFramebuffer, defaultFBO)
+	if defaultFBO != 0 {
+		c.gl.ReadBuffer(gpuGLColorAttachment0)
+	}
+	c.gl.BindFramebuffer(gpuGLDrawFramebuffer, rFBO)
+	c.gl.FramebufferTexture2D(gpuGLDrawFramebuffer, gpuGLColorAttachment0, gpuGLTexture2D, blitTex, 0)
+	c.gl.DrawBuffers([]uint32{gpuGLColorAttachment0})
+	c.gl.BlitFramebuffer(0, 0, srcW, srcH, 0, 0, srcW, srcH, gpuGLColorBufferBit, gpuGLNearest)
+	if !s.isRB {
+		c.gl.BindFramebuffer(gpuGLReadFramebuffer, rFBO)
+		c.gl.ReadBuffer(gpuGLColorAttachment0)
+		c.gl.BindFramebuffer(gpuGLDrawFramebuffer, scratchFBO)
+		c.gl.DrawBuffers(glSingleAttachmentDrawBuffers(index))
+		c.gl.BlitFramebuffer(0, srcH, srcW, 0, 0, 0, targetW, targetH, gpuGLColorBufferBit, gpuGLNearest)
+		return nil
+	}
+	dFBO := c.ensureFBO(&c.drawFBO)
+	c.gl.BindFramebuffer(gpuGLFramebuffer, dFBO)
+	c.gl.FramebufferRenderbuffer(gpuGLFramebuffer, gpuGLColorAttachment0, gpuGLRenderbuffer, s.glID)
+	c.gl.DrawBuffers([]uint32{gpuGLColorAttachment0})
+	err = c.drawSurfaceFlipBlit(dFBO, blitTex, targetW, targetH)
+	c.gl.BindFramebuffer(gpuGLFramebuffer, dFBO)
+	c.gl.FramebufferRenderbuffer(gpuGLFramebuffer, gpuGLColorAttachment0, gpuGLRenderbuffer, 0)
+	return err
+}
+
+// storeSurfaceScratch copies surfaceScratch[index] (top-row-first) back onto
+// defaultFBO (bottom-row-first) with Y flipped vertically.
+func (c *glGPUContext) storeSurfaceScratch(index int, scratchFBO, defaultFBO uint32, surfaceMSAA bool, targetW, targetH, dstW, dstH int32) *glGPUError {
+	s := c.surfaceScratch[index]
+	if !s.isRB && !surfaceMSAA {
+		c.gl.Disable(gpuGLScissorTest)
+		c.gl.BindFramebuffer(gpuGLReadFramebuffer, scratchFBO)
+		c.gl.ReadBuffer(gpuGLColorAttachment0 + uint32(index))
+		c.gl.BindFramebuffer(gpuGLDrawFramebuffer, defaultFBO)
+		c.gl.BlitFramebuffer(0, targetH, targetW, 0, 0, 0, dstW, dstH, gpuGLColorBufferBit, gpuGLNearest)
+		return nil
+	}
+	if !s.isRB && surfaceMSAA {
+		return c.drawSurfaceFlipBlit(defaultFBO, s.glID, dstW, dstH)
+	}
+	// Multisampled scratch target: resolve unflipped to 1x blitTex first.
+	blitTex, err := c.ensureSurfaceBlitTex(targetW, targetH)
+	if err != nil {
+		return err
+	}
+	dFBO := c.ensureFBO(&c.drawFBO)
+	c.gl.Disable(gpuGLScissorTest)
+	c.gl.BindFramebuffer(gpuGLReadFramebuffer, scratchFBO)
+	c.gl.ReadBuffer(gpuGLColorAttachment0 + uint32(index))
+	c.gl.BindFramebuffer(gpuGLDrawFramebuffer, dFBO)
+	c.gl.FramebufferTexture2D(gpuGLDrawFramebuffer, gpuGLColorAttachment0, gpuGLTexture2D, blitTex, 0)
+	c.gl.DrawBuffers([]uint32{gpuGLColorAttachment0})
+	c.gl.BlitFramebuffer(0, 0, targetW, targetH, 0, 0, targetW, targetH, gpuGLColorBufferBit, gpuGLNearest)
+	if !surfaceMSAA {
+		c.gl.BindFramebuffer(gpuGLReadFramebuffer, dFBO)
+		c.gl.ReadBuffer(gpuGLColorAttachment0)
+		c.gl.BindFramebuffer(gpuGLDrawFramebuffer, defaultFBO)
+		c.gl.BlitFramebuffer(0, targetH, targetW, 0, 0, 0, dstW, dstH, gpuGLColorBufferBit, gpuGLNearest)
+		return nil
+	}
+	return c.drawSurfaceFlipBlit(defaultFBO, blitTex, dstW, dstH)
 }
 
 func glIndexType(f driver.GPUIndexFormat) (glType uint32, elemBytes uint64) {

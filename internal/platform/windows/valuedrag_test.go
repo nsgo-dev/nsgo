@@ -306,6 +306,29 @@ func TestWinValueDropDestinationModalDisabledAndActions(t *testing.T) {
 	if dest, _, _, _ := w.valueDropDestination(driver.Point{X: 220, Y: 100}, "term.tab", driver.DragActionMove); dest != nil {
 		t.Fatalf("expected disabled matching child to block ancestor, got view %d", dest.id)
 	}
+	// A sheet the page opens after the modal is above it: drops of values and files reach it, with the root's coordinates.
+	sheet := &view{
+		id:     7,
+		kind:   driver.KindView,
+		parent: root,
+		frame:  driver.Bounds{Origin: driver.Point{X: 200, Y: 0}, Size: driver.Size{Width: 200, Height: 300}},
+		style:  new(visible),
+		props:  &driver.ViewProps{AcceptsValueDrop: true},
+		events: 1 << driver.EventFileDrop,
+	}
+	behind.events = 1 << driver.EventFileDrop
+	root.children = append(root.children, sheet)
+	w.views = append(w.views, sheet)
+	over := driver.Point{X: 220, Y: 100}
+	if dest, _, local, page := w.valueDropDestination(over, "term.tab", driver.DragActionCopy); dest != sheet || local != (driver.Point{X: 20, Y: 100}) || page != over {
+		t.Fatalf("over the sheet: dest=%v local=%v page=%v, want the sheet at (20, 100) and %v", dest, local, page, over)
+	}
+	if got := w.dropTargetAt(over); got != sheet {
+		t.Fatalf("files over the sheet go to %v, want the sheet", got)
+	}
+	if got := w.dropTargetAt(driver.Point{X: 20, Y: 20}); got != nil {
+		t.Fatalf("files over the page under the modal go to view %d", got.id)
+	}
 }
 
 func TestWinDropRegistrationCoexistenceAndValueDropLookup(t *testing.T) {

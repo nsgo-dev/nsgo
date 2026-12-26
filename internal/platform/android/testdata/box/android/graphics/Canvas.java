@@ -34,7 +34,15 @@ public class Canvas {
     private int depth;
 
     public int save() { return depth++; }
-    public void restore() {}
+    public void restore() { depth--; }
+    public int getSaveCount() { return depth; }
+    public boolean isHardwareAccelerated() { return true; }
+    /** The nodes drawn, each a "node" in draws. */
+    public final List<RenderNode> nodes = new ArrayList<>();
+    public void drawRenderNode(RenderNode node) {
+        nodes.add(node);
+        draws.add(new Draw("node", null, 0, 0, false, false, false, 0, 0, 0, 0));
+    }
     public int saveLayer(RectF bounds, Paint paint) { return save(); }
     public int saveLayer(float left, float top, float right, float bottom, Paint paint) {
         draws.add(new Draw("saveLayer", null, 0, 0, false, false, false, left, top, right, bottom));

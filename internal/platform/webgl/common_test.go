@@ -409,6 +409,78 @@ func TestPassClassificationAndMipDim(t *testing.T) {
 	if !isSwapchainPass(driver.GPUPass{DepthStencil: &driver.GPUDepthStencilAttachment{Texture: 0}}) {
 		t.Error("depth-only pass with depth texture 0 should target swapchain")
 	}
+	if !isSwapchainPass(driver.GPUPass{
+		ColorAttachments: []driver.GPUColorAttachment{{Texture: 0}},
+		DepthStencil:     &driver.GPUDepthStencilAttachment{Texture: 7},
+	}) {
+		t.Error("surface color pass with explicit depth texture should count as swapchain pass")
+	}
+	if !isSwapchainPass(driver.GPUPass{
+		ColorAttachments: []driver.GPUColorAttachment{{Texture: 5}, {Texture: 0}},
+	}) {
+		t.Error("MRT pass including surface color attachment at index > 0 should count as swapchain pass")
+	}
+	if !passNeedsSurfaceScratch(driver.GPUPass{
+		ColorAttachments: []driver.GPUColorAttachment{{Texture: 0}},
+		DepthStencil:     &driver.GPUDepthStencilAttachment{Texture: 7},
+	}) {
+		t.Error("surface color pass with an explicit depth texture should need a scratch color target")
+	}
+	if !passNeedsSurfaceScratch(driver.GPUPass{
+		ColorAttachments: []driver.GPUColorAttachment{{Texture: 5}, {Texture: 0}},
+	}) {
+		t.Error("MRT pass mixing offscreen and surface color attachments should need a scratch color target")
+	}
+	if passNeedsSurfaceScratch(driver.GPUPass{ColorAttachments: []driver.GPUColorAttachment{{Texture: 0}}}) {
+		t.Error("plain surface pass should not need a scratch color target")
+	}
+	if passNeedsSurfaceScratch(driver.GPUPass{
+		ColorAttachments: []driver.GPUColorAttachment{{Texture: 0}},
+		DepthStencil:     &driver.GPUDepthStencilAttachment{Texture: 0},
+	}) {
+		t.Error("surface pass with implicit depth attachment should not need a scratch color target")
+	}
+	if passNeedsSurfaceScratch(driver.GPUPass{DepthStencil: &driver.GPUDepthStencilAttachment{Texture: 7}}) {
+		t.Error("depth-only pass should not need a scratch color target")
+	}
+	if passNeedsSurfaceScratch(driver.GPUPass{
+		ColorAttachments: []driver.GPUColorAttachment{{Texture: 5}},
+		DepthStencil:     &driver.GPUDepthStencilAttachment{Texture: 7},
+	}) {
+		t.Error("pure offscreen pass should not need a scratch color target")
+	}
+
+	// Scratch sample count follows attached offscreen textures rather than the canvas.
+	sampleMap := map[driver.GPUID]int{2: 1, 3: 4, 8: 4}
+	sampleOf := func(id driver.GPUID) int { return sampleMap[id] }
+	if got := surfaceScratchSamples(driver.GPUPass{
+		ColorAttachments: []driver.GPUColorAttachment{{Texture: 0}},
+		DepthStencil:     &driver.GPUDepthStencilAttachment{Texture: 2},
+	}, sampleOf); got != 1 {
+		t.Errorf("surfaceScratchSamples(1x depth) = %d, want 1", got)
+	}
+	if got := surfaceScratchSamples(driver.GPUPass{
+		ColorAttachments: []driver.GPUColorAttachment{{Texture: 0}},
+		DepthStencil:     &driver.GPUDepthStencilAttachment{Texture: 3},
+	}, sampleOf); got != 4 {
+		t.Errorf("surfaceScratchSamples(4x depth) = %d, want 4", got)
+	}
+	if got := surfaceScratchSamples(driver.GPUPass{
+		ColorAttachments: []driver.GPUColorAttachment{{Texture: 0}, {Texture: 8}},
+	}, sampleOf); got != 4 {
+		t.Errorf("surfaceScratchSamples(4x MRT color) = %d, want 4", got)
+	}
+
+	// DrawBuffers array for single non-zero attachment index satisfies WebGL 2 ordering.
+	if got := glViewportY(2, 4, glRowsDown); got != 2 {
+		t.Errorf("glViewportY(rows=glRowsDown) = %d, want 2", got)
+	}
+	if got := glScissorY(2, 4, glRowsDown); got != 2 {
+		t.Errorf("glScissorY(rows=glRowsDown) = %d, want 2", got)
+	}
+	if got := glFrontFace(driver.GPUFrontCCW, glRowsDown); got != glCW {
+		t.Errorf("glFrontFace(CCW, glRowsDown) = %#x, want %#x", got, glCW)
+	}
 
 	// Mip dimensions clamp at 1.
 	if got := MipDim(128, 0); got != 128 {

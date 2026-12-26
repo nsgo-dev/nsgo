@@ -138,7 +138,7 @@ public final class ProcessTextCheck {
         ToolbarHost host = new ToolbarHost(wrappedActivity);
         ViewGroup area = new ViewGroup(wrappedActivity);
         area.addView(new TextNode(wrappedActivity, "alpha beta", 0, 0, 100, 20));
-        Selection selection = new Selection(host, area);
+        Selection selection = new Selection(host, area, null, new WindowPlaces(host));
         selection.selectWordAt(15, 5); // "alpha"
         selection.showToolbar();
 
@@ -158,7 +158,7 @@ public final class ProcessTextCheck {
         ToolbarHost overlayHost = new ToolbarHost(base);
         ViewGroup overlayArea = new ViewGroup(base);
         overlayArea.addView(new TextNode(base, "gamma delta", 0, 0, 110, 20));
-        Selection overlaySel = new Selection(overlayHost, overlayArea);
+        Selection overlaySel = new Selection(overlayHost, overlayArea, null, new WindowPlaces(overlayHost));
         overlaySel.selectWordAt(15, 5); // "gamma"
         overlaySel.showToolbar();
         FakeItem ownItem = overlayHost.mode.menu.items.get(4);

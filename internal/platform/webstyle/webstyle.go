@@ -115,6 +115,9 @@ func ViewTransition(vs *driver.ViewStyle) driver.Transition {
 			t.Properties = driver.TransitionDrawn
 		}
 		t.Properties &^= driver.TransitionFilter
+	} else if len(filters) == 0 && t.Properties&driver.TransitionShadow != 0 && castsContentShadow(vs) {
+		// The shadow is the filter.
+		t.Properties |= driver.TransitionFilter
 	}
 	return t
 }
@@ -158,7 +161,7 @@ func TransitionFor(t driver.Transition, bound uint16) string {
 // AnimatedInline returns the inline CSS properties for a view with base style base and bound animated values vals. Only properties driven by vals are set inline; unbound properties stay empty so the view's class and its CSS transitions own them. When vals binds properties listed in base.Transition, transition is narrowed to the unbound ones (or "none" when none remain).
 func AnimatedInline(base driver.ViewStyle, vals driver.AnimatedValues) map[string]string {
 	style := map[string]string{
-		"opacity": "", "transform": "", "background-color": "", "box-shadow": "",
+		"opacity": "", "transform": "", "background-color": "", "box-shadow": "", "filter": "",
 		"transition": "", "-webkit-text-fill-color": "", "border-color": "", "will-change": "",
 	}
 	if vals.Set == 0 {
@@ -192,11 +195,19 @@ func AnimatedInline(base driver.ViewStyle, vals driver.AnimatedValues) map[strin
 	if vals.Has(driver.PropBorderColor) {
 		style["border-color"] = Color(vs.BorderColor)
 	}
+	filterBound := false
 	if vals.Set&driver.AnimatedShadowMask != 0 {
 		if sh := Shadow(&vs); sh != "" {
 			style["box-shadow"] = sh
 		} else {
 			style["box-shadow"] = "none"
+		}
+		if castsContentShadow(&base) || castsContentShadow(&vs) {
+			style["filter"] = "none"
+			if f := Filters(&vs); f != "" {
+				style["filter"] = f
+			}
+			filterBound = true
 		}
 	}
 	// A bound color fills every glyph, the spans' too, which inherit the fill color over their own.
@@ -204,7 +215,17 @@ func AnimatedInline(base driver.ViewStyle, vals driver.AnimatedValues) map[strin
 		style["-webkit-text-fill-color"] = Color(vals.TextColor)
 	}
 	if full := Transition(base.Transition); full != "" {
-		filtered := TransitionFor(base.Transition, vals.Set)
+		tr := base.Transition
+		if filterBound {
+			// The bound shadow moves the filter, which must not glide after it.
+			if tr.Properties == 0 {
+				tr.Properties = driver.TransitionDrawn
+			}
+			if tr.Properties &^= driver.TransitionFilter; tr.Properties == 0 {
+				tr.Duration = 0
+			}
+		}
+		filtered := TransitionFor(tr, vals.Set)
 		switch filtered {
 		case "":
 			style["transition"] = "none"
@@ -246,6 +267,27 @@ func LineStyle(s driver.BorderStyle) string {
 	return "solid"
 }
 
+// castsContentShadow reports whether vs's ShadowColor is the shadow of what the view draws, as native backends cast it from one without a fill, rather than of its box. A view that filters what lies behind it casts its box's, as a filter would cut it off from that.
+func castsContentShadow(vs *driver.ViewStyle) bool {
+	e := vs.Effects
+	return vs.ShadowColor&0xff != 0 && (vs.ShadowRadius > 0 || vs.ShadowOffset != driver.Point{}) &&
+		vs.Background&0xff == 0 && vs.Glass == driver.GlassNone &&
+		(e == nil || len(e.Gradients) == 0 && len(e.BackdropFilters) == 0)
+}
+
+// Filters is CSS's filter of vs: the shadow of what it draws, if it casts one, then its filters.
+func Filters(vs *driver.ViewStyle) string {
+	var list []driver.Filter
+	if castsContentShadow(vs) {
+		list = append(list, driver.Filter{Kind: driver.FilterDropShadow,
+			Shadow: driver.BoxShadow{Offset: vs.ShadowOffset, Blur: 2 * vs.ShadowRadius, Color: vs.ShadowColor}})
+	}
+	if vs.Effects != nil {
+		list = append(list, vs.Effects.Filters...)
+	}
+	return Filter(list)
+}
+
 // Shadow is the box-shadow of vs: its layers, then React Native's shadow
 // under them.
 func Shadow(vs *driver.ViewStyle) string {
@@ -259,7 +301,7 @@ func Shadow(vs *driver.ViewStyle) string {
 			layers = append(layers, layer)
 		}
 	}
-	if vs.ShadowColor != 0 {
+	if vs.ShadowColor != 0 && !castsContentShadow(vs) {
 		// React Native's radius is the blur's standard deviation, half
 		// CSS's blur radius.
 		layers = append(layers, fmt.Sprintf("%s %s %s %s",
@@ -329,8 +371,9 @@ func Filter(filters []driver.Filter) string {
 		case driver.FilterSepia:
 			parts = append(parts, fmt.Sprintf("sepia(%g)", a))
 		case driver.FilterDropShadow:
+			// drop-shadow() takes the deviation, half a shadow's blur radius.
 			sh := f.Shadow
-			parts = append(parts, fmt.Sprintf("drop-shadow(%s %s %s %s)", Px(sh.Offset.X), Px(sh.Offset.Y), Px(sh.Blur), Color(sh.Color)))
+			parts = append(parts, fmt.Sprintf("drop-shadow(%s %s %s %s)", Px(sh.Offset.X), Px(sh.Offset.Y), Px(sh.Blur/2), Color(sh.Color)))
 		}
 	}
 	return strings.Join(parts, " ")

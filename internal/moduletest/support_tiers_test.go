@@ -28,7 +28,6 @@ type supportTierReferences struct {
 	PerfBudgets               string `yaml:"perf_budgets"`
 	ArchitectureDoc           string `yaml:"architecture_doc"`
 	SupportTiersDoc           string `yaml:"support_tiers_doc"`
-	RoadmapDoc                string `yaml:"roadmap_doc"`
 }
 
 type supportTierPolicy struct {
@@ -252,7 +251,6 @@ func TestValidateSupportTiersRejectsViolations(t *testing.T) {
 				PerfBudgets:               "perf-budgets.yaml",
 				ArchitectureDoc:           "ARCHITECTURE.md",
 				SupportTiersDoc:           "docs/architecture/support-tiers.md",
-				RoadmapDoc:                "docs/roadmap.md",
 			},
 			Tiers: map[string]supportTierPolicy{
 				"tier1": {
@@ -534,7 +532,6 @@ func validateSupportTiers(
 		{"perf_budgets", manifest.References.PerfBudgets},
 		{"architecture_doc", manifest.References.ArchitectureDoc},
 		{"support_tiers_doc", manifest.References.SupportTiersDoc},
-		{"roadmap_doc", manifest.References.RoadmapDoc},
 	}
 	for _, ref := range refFiles {
 		if strings.TrimSpace(ref.path) == "" {

@@ -165,6 +165,10 @@ public final class MouseCheck {
         testPointerEventsDisabledModalAndDeletedViews();
     }
 
+    private static MotionEvent down(int buttons, int tool) {
+        return new MotionEvent(MotionEvent.ACTION_DOWN, 10, 10, 0, buttons, InputDevice.SOURCE_MOUSE, tool);
+    }
+
     private static void testModifiersAndButtons() {
         check(Mouse.modifiers(0) == 0, "no mods");
         check(Mouse.modifiers(KeyEvent.META_CTRL_ON) == 1, "ctrl");
@@ -185,6 +189,11 @@ public final class MouseCheck {
         check(Mouse.button(MotionEvent.BUTTON_TERTIARY | MotionEvent.BUTTON_SECONDARY) == Protocol.MOUSE_BUTTON_RIGHT, "right over middle");
         check(Mouse.button(MotionEvent.BUTTON_BACK | MotionEvent.BUTTON_TERTIARY) == Protocol.MOUSE_BUTTON_MIDDLE, "middle over back");
         check(Mouse.button(MotionEvent.BUTTON_FORWARD | MotionEvent.BUTTON_BACK) == Protocol.MOUSE_BUTTON_BACK, "back over forward");
+        check(!Mouse.auxiliary(down(0, MotionEvent.TOOL_TYPE_MOUSE)), "a mouse without its buttons");
+        check(!Mouse.auxiliary(down(MotionEvent.BUTTON_PRIMARY | MotionEvent.BUTTON_TERTIARY, MotionEvent.TOOL_TYPE_MOUSE)), "primary held");
+        check(Mouse.auxiliary(down(MotionEvent.BUTTON_SECONDARY, MotionEvent.TOOL_TYPE_MOUSE)), "secondary alone");
+        check(Mouse.auxiliary(down(MotionEvent.BUTTON_TERTIARY, MotionEvent.TOOL_TYPE_MOUSE)), "middle alone");
+        check(!Mouse.auxiliary(down(MotionEvent.BUTTON_STYLUS_PRIMARY, MotionEvent.TOOL_TYPE_STYLUS)), "a pen's barrel");
         // Stylus barrel buttons are not mouse buttons.
         check(Mouse.button(MotionEvent.BUTTON_STYLUS_PRIMARY | MotionEvent.BUTTON_STYLUS_SECONDARY) == Protocol.MOUSE_BUTTON_NONE,
                 "stylus buttons ignored");

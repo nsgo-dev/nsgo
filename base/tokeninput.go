@@ -2224,8 +2224,14 @@ func (e *tokenInput) view() core.Node {
 		content.OnPressDown = func(ev core.PressEvent) {
 			e.pressDown(ev.Position, ev.Clicks, ev.Modifiers)
 		}
+		// Only a press of the content itself drags: claiming one of a token
+		// or a control in it would cancel its press for a pointer that moves
+		// a little. The touch starts before its press is reported, so its
+		// start forgets the press before.
 		content.Responder = &core.Responder{
-			Claims:      []core.TouchClaim{{OnMove: true}},
+			Claims: []core.TouchClaim{
+				{Capture: true, Ask: func(core.ResponderEvent) bool { e.dragging = false; return false }},
+				{OnMove: true, Ask: func(core.ResponderEvent) bool { return e.dragging }}},
 			OnMove:      func(ev core.ResponderEvent) { e.dragMove(ev.Position) },
 			OnRelease:   func(core.ResponderEvent) { e.dragEnd() },
 			OnTerminate: func(core.ResponderEvent) { e.dragEnd() },

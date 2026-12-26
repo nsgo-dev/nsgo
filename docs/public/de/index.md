@@ -48,7 +48,7 @@ Eine Go-Engine besitzt die App: ihren Zustand, ihre Stile, ihr Layout und ihren 
 
 ## Status
 
-Was als Nächstes geplant ist, steht in der [Roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). NSGo überträgt das Design von [Native Shell](https://github.com/longbridge/nsh) nach Go.
+Was als Nächstes geplant ist, steht in den [GitHub-Issues](https://github.com/nsgo-dev/nsgo/issues). NSGo überträgt das Design von [Native Shell](https://github.com/longbridge/nsh) nach Go.
 
 ## Wo man anfängt
 

@@ -1206,6 +1206,7 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 	surfFmt, surfCS := resolveLinuxGPUSurface(g.cfg, negotiatedCS)
 	g.surfaceFormat = surfFmt
 	g.surfaceColorSpace = surfCS
+	g.ctx.SetSurfaceFormat(surfFmt)
 	g.colorCleanup = colorCleanup
 	g.resetStatus = probeGLGraphicsResetStatus(api, es)
 
