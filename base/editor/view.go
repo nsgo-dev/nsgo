@@ -293,7 +293,8 @@ func (e *ed) gutter() core.Node {
 					},
 					StyleFunc: func() core.Style {
 						e.textRev.Get()
-						st := merge(core.Style{FlexGrow: 1, TextAlign: core.TextAlignEnd, LineHeight: e.styleHeight(rowH())}, s().LineNumber)
+						// The gutter is as wide as the digits, which rounding to the pixel grid can cut below: a number that wraps draws its last digit on the next line's.
+						st := merge(core.Style{FlexGrow: 1, TextAlign: core.TextAlignEnd, WhiteSpace: core.WhiteSpaceNoWrap, LineHeight: e.styleHeight(rowH())}, s().LineNumber)
 						if active.Get() {
 							st = merge(st, s().ActiveLineNumber)
 						}
