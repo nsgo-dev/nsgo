@@ -53,6 +53,7 @@ func viewCSS(v *view, parent *view) string {
 		c.add("outline-offset", webstyle.Px(o.Offset))
 	}
 	c.add("box-shadow", webstyle.Shadow(vs))
+	c.add("filter", webstyle.Filters(vs))
 	if vs.BlendMode != driver.BlendNormal {
 		c.add("mix-blend-mode", vs.BlendMode.Name())
 	}
@@ -77,8 +78,8 @@ func viewCSS(v *view, parent *view) string {
 				images[i] = webstyle.Gradient(&e.Gradients[i], v.frame.Size)
 			}
 			c.add("background-image", strings.Join(images, ", "))
+			c.add("background-origin", "border-box")
 		}
-		c.add("filter", webstyle.Filter(e.Filters))
 		if f := webstyle.Filter(e.BackdropFilters); f != "" {
 			c.add("backdrop-filter", f)
 			c.add("-webkit-backdrop-filter", f)

@@ -28,7 +28,7 @@ func TestViewCSSBackgroundClipTextOnlyOnTextViews(t *testing.T) {
 	size := driver.Size{Width: 120, Height: 30}
 
 	var textCSS cssText
-	viewCSS(&textCSS, vs, size, driver.KindText, false, false)
+	viewCSS(&textCSS, vs, size, driver.KindText, false, false, false)
 	gotText := string(textCSS)
 	for _, want := range []string{
 		"background-color:",
@@ -42,7 +42,7 @@ func TestViewCSSBackgroundClipTextOnlyOnTextViews(t *testing.T) {
 	}
 
 	var boxCSS cssText
-	viewCSS(&boxCSS, vs, size, driver.KindView, false, false)
+	viewCSS(&boxCSS, vs, size, driver.KindView, false, false, false)
 	gotBox := string(boxCSS)
 	for _, forbid := range []string{
 		"background-color:",

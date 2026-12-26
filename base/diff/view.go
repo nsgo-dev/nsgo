@@ -386,10 +386,13 @@ type dv struct {
 	hs      []*core.Ref
 	scrollX float32
 	// The lines selected on the numbers and the press they extend from.
-	sel     *LineRange
-	anchor  int
-	selRev  *core.Signal[int]
-	hovered *core.Signal[LineRange]
+	sel    *LineRange
+	anchor int
+	selRev *core.Signal[int]
+	// gutterRow is one more than the row whose number a press is on, 0 for
+	// none (dragsNumbers).
+	gutterRow int
+	hovered   *core.Signal[LineRange]
 	// rowSel is the rows the text selection touches. onActions says the
 	// pointer is on the region's actions, which a press on would clear
 	// the selection under, and cleared that it did.
@@ -1476,8 +1479,13 @@ func (v *dv) side(side int) core.Node {
 		Children: []core.Node{v.rowsOf(func(i int, r row) core.Node { return v.gutterPiece(i, r, side) })},
 	}
 	if desktop {
-		// A drag over the numbers selects the lines it goes over.
-		gutter.Responder = &core.Responder{Claims: []core.TouchClaim{{OnMove: true}},
+		// A drag over the numbers selects the lines it goes over. The touch
+		// starts before its press is reported, so its start forgets the
+		// press before.
+		gutter.Responder = &core.Responder{
+			Claims: []core.TouchClaim{
+				{Capture: true, Ask: func(core.ResponderEvent) bool { v.gutterRow = 0; return false }},
+				{OnMove: true, Ask: v.dragsNumbers}},
 			OnMove: func(ev core.ResponderEvent) { v.dragLines(float32(ev.Position.Y)) }}
 	}
 	rows := core.View{
@@ -1651,7 +1659,10 @@ func (v *dv) gutterPiece(i int, r row, side int) core.Node {
 	}
 	desktop := core.Untracked(v.cx, v.cx.Env().Desktop)
 	sd, line := r.pieceSide(side)
-	press := func(ev core.PressEvent) { v.selectLine(sd, line, ev.Modifiers.Shift) }
+	press := func(ev core.PressEvent) {
+		v.gutterRow = i + 1
+		v.selectLine(sd, line, ev.Modifiers.Shift)
+	}
 	view := core.View{
 		Class:     class,
 		ClassFunc: v.selectedClass(r, side),

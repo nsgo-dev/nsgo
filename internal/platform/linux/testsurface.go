@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -179,6 +180,7 @@ func (t *testSurface) MouseDown(at driver.Point, button driver.MouseButton, mods
 		t.w.engine.InputModality(driver.ModalityPointer)
 		t.w.pressAux(button, 0, at)
 		t.w.mouseButtonDown(button, at, mods)
+		t.w.pressOutside(at)
 	})
 	return nil
 }
@@ -717,6 +719,19 @@ func (t *testSurface) keyAt(name string, keyval, identity, state uint32, press, 
 			if t.w.areaReturn(v, state) {
 				enter(v, "\n")
 			}
+		case state&^gdkShift == 0 && v == t.w.focus && !v.inputConfig().Readonly && !v.inputConfig().Disabled:
+			// GTK's own key binding for text needs an event, which GTK 4 takes from no program, so the character is entered as Type enters it. With Shift only a letter's is known without the keyboard layout.
+			r := keyvalRune(keyval)
+			if state != 0 {
+				if !unicode.IsLetter(r) {
+					return
+				}
+				r = unicode.ToUpper(r)
+			}
+			if !unicode.IsPrint(r) {
+				return
+			}
+			enter(v, string(r))
 		default:
 			return
 		}
@@ -840,7 +855,7 @@ func (t *testSurface) Screenshot() ([]byte, error) {
 			cr := cairoCreate(surface)
 			painted := w.paint(cr)
 			limit := 2 * time.Second
-			transparent := w.transparent && displayComposites()
+			transparent := w.transparent && w.material == driver.WindowMaterialNone && displayComposites()
 			if transparent {
 				limit = 200 * time.Millisecond
 			}

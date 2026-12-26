@@ -417,8 +417,7 @@ func (t *testSurface) mouseButtonStep(at driver.Point, button driver.MouseButton
 			// When AppKit does not associate a synthetic CGEvent with a background window, deliver directly through the surface's handlers at the exact window point.
 			loc := t.windowPoint(at)
 			if down {
-				t.s.pressAuxAt(button, uint32(btnNum), loc)
-				t.s.mouseButtonDownAt(button, loc, mods, 1)
+				t.s.otherDownAt(btnNum, loc, mods, 1)
 			} else {
 				t.s.mouseButtonUpAt(button, loc, mods, 1)
 				t.s.releaseAuxAt(button, uint32(btnNum), loc, mods)

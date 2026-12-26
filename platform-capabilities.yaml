@@ -199,7 +199,7 @@ domains:
         notes: Canvas-backed clipping and smooth momentum/anchored scrolling run directly in the Go engine loop.
       harmonyos:
         status: partial
-        notes: ArkUI Scroller handles scrolling and sticky offsets; ScrollBehavior (paging, snapping, NoScroll, NoBounces, insets, deceleration, keyboard dismissal) is not yet applied, and padding-box clipping that preserves outer shadows and smooth mid-fling ItemScrollBy anchoring are tracked in docs/roadmap.md.
+        notes: ArkUI Scroller handles scrolling and sticky offsets; ScrollBehavior (paging, snapping, NoScroll, NoBounces, insets, deceleration, keyboard dismissal) is not yet applied, and padding-box clipping that preserves outer shadows and smooth mid-fling ItemScrollBy anchoring are tracked in GitHub issues.
         fallback: Clipping falls back to the node's outer bounds and ItemScrollBy applies a non-animated offset without error; a scroll view with a ScrollBehavior scrolls freely.
 
   focus:
@@ -254,7 +254,7 @@ domains:
         fallback: Unsupported focus targets are ignored cleanly without panicking.
       harmonyos:
         status: partial
-        notes: Supports text input and ArkWeb focus/blur pairing; native plain-view keyboard focus and synchronous key consumption are still pending in docs/roadmap.md.
+        notes: Supports text input and ArkWeb focus/blur pairing; native plain-view keyboard focus and synchronous key consumption are still pending (tracked in GitHub issues).
         fallback: Refused focus requests leave focus unchanged without forging synthetic focus events.
 
   gestures_and_input:
@@ -412,7 +412,7 @@ domains:
         notes: Core Graphics renders both KindCanvas and offscreen RenderDrawing bitmaps.
       android:
         status: partial
-        notes: Native Android Canvas renders KindCanvas views with partial damage redraws; offscreen Scope.RenderDrawing without a window is still tracked in docs/roadmap.md.
+        notes: Native Android Canvas renders KindCanvas views with partial damage redraws; offscreen Scope.RenderDrawing without a window is still tracked in GitHub issues.
         fallback: Env.CanRenderDrawings reports false and Scope.RenderDrawing returns an explicit unsupported error without crashing.
       windows:
         status: supported
@@ -450,7 +450,7 @@ domains:
     targets:
       macos:
         status: supported
-        notes: NSAccessibility roles, labels, states, custom actions, announcements, CanvasNode children, and accessibility focus; per-item set position is partial (docs/roadmap.md).
+        notes: NSAccessibility roles, labels, states, custom actions, announcements, CanvasNode children, and accessibility focus; per-item set position is partial (tracked in GitHub issues).
       ios:
         status: supported
         notes: UIAccessibility elements, traits, actions, announcements, CanvasNode children, and VoiceOver focus.
@@ -518,7 +518,7 @@ domains:
         fallback: Env.HasWebView is false; WebView mounts and commands report *core.WebError wrapping errors.ErrUnsupported cleanly.
       android:
         status: supported
-        notes: Android WebView with messaging, cookies, and storage clearing; Incognito shares the process cookie store and URL listing returns name/value pairs only (docs/roadmap.md).
+        notes: Android WebView with messaging, cookies, and storage clearing; Incognito shares the process cookie store and URL listing returns name/value pairs only (tracked in GitHub issues).
       windows:
         status: supported
       linux:
@@ -636,10 +636,10 @@ domains:
         fallback: Env.CanPlayAudio, Env.CanRecognizeSpeech, and Env.CanShowNowPlaying are false; unsupported media items report errors or act as safe no-ops.
       android:
         status: supported
-        notes: Android VideoNode, MediaSession Now Playing, audio playback, speech recognition, and TextToSpeech; Picture in Picture and separate video audio tracks remain partial (docs/roadmap.md).
+        notes: Android VideoNode, MediaSession Now Playing, audio playback, speech recognition, and TextToSpeech; Picture in Picture and separate video audio tracks remain partial (tracked in GitHub issues).
       windows:
         status: partial
-        notes: Media Foundation video, WASAPI/Media Foundation audio, SMTC Now Playing, and SAPI speech synthesis; transparent video alpha and PiP are unavailable (docs/roadmap.md).
+        notes: Media Foundation video, WASAPI/Media Foundation audio, SMTC Now Playing, and SAPI speech synthesis; transparent video alpha and PiP are unavailable (tracked in GitHub issues).
         fallback: Alpha videos return MediaErrorAlphaUnsupported; unsupported PiP items report unavailable cleanly.
       linux:
         status: partial
@@ -724,7 +724,7 @@ domains:
         notes: Full Win32 clipboard (text, images, items, files), file/folder/save dialogs, Reveal/Trash, Recent files, file drag-and-drop, and share UI; mobile camera/code-scan items are gated off, and there is no primary selection.
       linux:
         status: partial
-        notes: Full GTK/XDG Portal file/folder/save dialogs, text/image/file clipboard, primary selection text (GDK primary clipboard on X11 and Wayland, with `Env.PrimaryPaste` following GtkSettings `gtk-enable-primary-paste`), Reveal/Trash, and drag-and-drop; multi-representation clipboard snapshots, Quick Look, and mobile camera/scanner are absent (docs/roadmap.md).
+        notes: Full GTK/XDG Portal file/folder/save dialogs, text/image/file clipboard, primary selection text (GDK primary clipboard on X11 and Wayland, with `Env.PrimaryPaste` following GtkSettings `gtk-enable-primary-paste`), Reveal/Trash, and drag-and-drop; multi-representation clipboard snapshots, Quick Look, and mobile camera/scanner are absent (tracked in GitHub issues).
         fallback: Env flags gate unsupported items (ClipboardItems, Camera, ScanCode, CanQuickLook) and requests answer cleanly without blocking.
       web:
         status: partial
@@ -869,7 +869,7 @@ domains:
         fallback: Unsupported services report unavailable deterministically through Env flags and standard fallback answers.
       android:
         status: partial
-        notes: Full alerts, URLs, runtime/overlay permissions, notifications/badges, biometrics, location/motion sensors, wake locks, disk space, NSD discovery, Custom Tabs auth, APK package install, Play Age Signals, and review prompts; StoreKit/Play Billing and Sign in with Apple are unavailable (docs/roadmap.md).
+        notes: Full alerts, URLs, runtime/overlay permissions, notifications/badges, biometrics, location/motion sensors, wake locks, disk space, NSD discovery, Custom Tabs auth, APK package install, Play Age Signals, and review prompts; StoreKit/Play Billing and Sign in with Apple are unavailable (tracked in GitHub issues).
         fallback: Apple-only and unconfigured store services are gated by Env flags and report unavailable cleanly.
       windows:
         status: partial

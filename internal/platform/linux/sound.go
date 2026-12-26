@@ -8,8 +8,10 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"runtime"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -436,8 +438,8 @@ func (p soundPlayback) looped(frames int) int {
 	return int(driver.AudioLoopAt(float64(p.skip+frames), float64(p.loopFrom), float64(p.loopTo)))
 }
 
-// feed keeps every playing looping voice queued ahead of its playback.
-func (m *soundMixer) feed(now time.Time) {
+// feedOnThread keeps every playing looping voice queued ahead of its playback.
+func (m *soundMixer) feedOnThread(now time.Time) {
 	for i := range m.voices {
 		if m.voices[i].play.loop && !m.voices[i].paused {
 			m.voices[i].fill(now)
@@ -447,9 +449,48 @@ func (m *soundMixer) feed(now time.Time) {
 
 func (p soundPlayback) voices() int { return max(1, cmp.Or(p.limit, driver.MaxSoundVoices)) }
 
-// soundMixer keeps one live pipeline per engine. A silent input leaves
-// the mixer's clock running between plays and on versions without force-live.
+// soundStuckTimeout is how long a single GStreamer operation on the mixer's
+// thread may block before the mixer is marked broken and replaced on the next
+// play rather than stalling the UI or queueing behind a hung PipeWire call.
+const soundStuckTimeout = 2 * time.Second
+
+// mixerBusy tracks when the mixer's thread entered its current GStreamer call,
+// if any, so callers on the GTK thread can detect a hung audio server without
+// taking a lock or waiting.
+type mixerBusy struct {
+	since time.Time
+	// at is milliseconds since since, plus 1; 0 while idle.
+	at atomic.Int64
+}
+
+func (b *mixerBusy) enter() {
+	b.at.Store(time.Since(b.since).Milliseconds() + 1)
+}
+
+func (b *mixerBusy) leave() {
+	b.at.Store(0)
+}
+
+func (b *mixerBusy) running() time.Duration {
+	at := b.at.Load()
+	if at == 0 {
+		return 0
+	}
+	elapsed := time.Since(b.since)
+	start := time.Duration(at-1) * time.Millisecond
+	if elapsed <= start {
+		return 0
+	}
+	return elapsed - start
+}
+
+// soundMixer keeps one live GStreamer pipeline per engine on its own dedicated
+// OS thread. Pipeline startup, voice add/remove, feeding, bus checks, latency
+// queries, and teardown all run on that thread so a slow or hung PipeWire
+// server never stalls GTK's main loop.
 type soundMixer struct {
+	// GStreamer pipeline state owned exclusively by the mixer's OS thread once
+	// run starts (pipeline itself is read-only until teardown).
 	pipeline, mixer, bus, monoFilter uintptr
 	mono                             bool
 	voices                           []soundVoice
@@ -459,6 +500,27 @@ type soundMixer struct {
 	// knownLatency is the last live latency the pipeline answered.
 	knownLatency time.Duration
 	ended        func(uint32, uint32)
+
+	// Command queue and lifecycle shared between the GTK thread and the mixer's OS thread.
+	mu           sync.Mutex
+	queue        []func()
+	closed       bool
+	wake         chan struct{}
+	done         chan struct{}
+	busy         mixerBusy
+	stuckTimeout time.Duration
+	broken       atomic.Bool
+	errMu        sync.Mutex
+	errMsg       string
+
+	// Atomic snapshots updated by the mixer thread so the GTK thread never calls GStreamer.
+	isPlaying   atomic.Bool
+	latencyNs   atomic.Int64
+	activeCount atomic.Int32
+	queuedCount atomic.Int32
+	clockMu     sync.Mutex
+	clockRun    uint64
+	clockAt     time.Time
 }
 
 func monoCapsString(mono bool) string {
@@ -492,15 +554,19 @@ func newSoundMixer(ended func(uint32, uint32)) *soundMixer {
 	if output == "" {
 		return nil
 	}
-	m := soundMixerTo(output)
-	if m != nil {
-		m.ended = ended
-	}
-	return m
+	return soundMixerToWithEnded(output, ended)
 }
 
-// soundMixerTo builds the mixer's pipeline into output. Its silence is a sine of no frequency, zeros, rather than the `silence` wave: that one's buffers are gaps, which an audio sink drops rather than writes, so it loses its place in the output and cuts the first milliseconds of the next play (NSH's sound.rs:345-365).
+// soundMixerTo builds the mixer's pipeline into output and starts its worker
+// thread. Its silence is a sine of no frequency, zeros, rather than the
+// `silence` wave: that one's buffers are gaps, which an audio sink drops
+// rather than writes, so it loses its place in the output and cuts the first
+// milliseconds of the next play.
 func soundMixerTo(output string) *soundMixer {
+	return soundMixerToWithEnded(output, nil)
+}
+
+func soundMixerToWithEnded(output string, ended func(uint32, uint32)) *soundMixer {
 	desc := "audiotestsrc is-live=true wave=sine freq=0 samplesperbuffer=480 ! " + soundCaps +
 		" ! audiomixer name=mixer ignore-inactive-pads=true ! audioconvert ! capsfilter name=mono caps=\"audio/x-raw,channels=2\" ! audioconvert ! " +
 		soundCaps + " ! audioconvert ! audioresample ! " + output
@@ -510,19 +576,274 @@ func soundMixerTo(output string) *soundMixer {
 		return nil
 	}
 	m := &soundMixer{
-		pipeline:   pipeline,
-		mixer:      gstBinGetByName(pipeline, cstr("mixer")),
-		bus:        gstElementGetBus(pipeline),
-		monoFilter: gstBinGetByName(pipeline, cstr("mono")),
+		pipeline:     pipeline,
+		mixer:        gstBinGetByName(pipeline, cstr("mixer")),
+		bus:          gstElementGetBus(pipeline),
+		monoFilter:   gstBinGetByName(pipeline, cstr("mono")),
+		ended:        ended,
+		wake:         make(chan struct{}, 1),
+		done:         make(chan struct{}),
+		busy:         mixerBusy{since: time.Now()},
+		stuckTimeout: soundStuckTimeout,
+		clockRun:     math.MaxUint64,
 	}
-	if gstElementSetState(pipeline, gstStatePlaying) == 0 {
-		m.close()
-		return nil
-	}
+	go m.run()
 	return m
 }
 
+// run owns the mixer's GStreamer pipeline on a dedicated OS thread until the
+// mixer is closed or its output fails.
+func (m *soundMixer) run() {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer close(m.done)
+
+	m.busy.enter()
+	started := gstElementSetState(m.pipeline, gstStatePlaying) != 0
+	m.busy.leave()
+	if !started {
+		m.fail("GStreamer could not start the audio output")
+		m.teardown()
+		return
+	}
+
+	m.busy.enter()
+	m.tickOnThread(time.Now())
+	m.busy.leave()
+
+	ticker := time.NewTicker(16 * time.Millisecond)
+	defer ticker.Stop()
+	ticking := true
+
+	for {
+		wantTick := !m.isPlaying.Load() || len(m.voices) > 0 || len(m.pending) > 0 || len(m.tracks) > 0
+		if wantTick && !ticking {
+			ticker.Reset(16 * time.Millisecond)
+			ticking = true
+		} else if !wantTick && ticking {
+			ticker.Stop()
+			ticking = false
+		}
+
+		var tickC <-chan time.Time
+		if ticking {
+			tickC = ticker.C
+		}
+
+		select {
+		case <-m.wake:
+			if !m.drainCommands() {
+				m.teardown()
+				return
+			}
+			if m.broken.Load() {
+				m.teardown()
+				return
+			}
+		case now := <-tickC:
+			m.busy.enter()
+			m.tickOnThread(now)
+			m.busy.leave()
+			if m.broken.Load() || m.isClosed() {
+				m.teardown()
+				return
+			}
+		}
+	}
+}
+
+func (m *soundMixer) isClosed() bool {
+	m.mu.Lock()
+	closed := m.closed
+	m.mu.Unlock()
+	return closed
+}
+
+// drainCommands executes all currently queued commands on the mixer's thread,
+// returning false once the mixer has been closed.
+func (m *soundMixer) drainCommands() bool {
+	for {
+		m.mu.Lock()
+		if m.closed {
+			m.queue = nil
+			m.queuedCount.Store(0)
+			m.mu.Unlock()
+			return false
+		}
+		if len(m.queue) == 0 {
+			m.mu.Unlock()
+			return true
+		}
+		fn := m.queue[0]
+		m.queue[0] = nil
+		m.queue = m.queue[1:]
+		if len(m.queue) == 0 {
+			m.queue = m.queue[:0]
+		}
+		m.mu.Unlock()
+
+		m.busy.enter()
+		fn()
+		m.updateSnapshotsOnThread(time.Now())
+		m.busy.leave()
+		m.queuedCount.Add(-1)
+		if m.broken.Load() {
+			return false
+		}
+	}
+}
+
+// send enqueues fn onto the mixer's OS thread without ever blocking the caller.
+func (m *soundMixer) send(fn func()) bool {
+	if m == nil || m.isBroken() {
+		return false
+	}
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return false
+	}
+	m.queue = append(m.queue, fn)
+	m.queuedCount.Add(1)
+	m.mu.Unlock()
+	select {
+	case m.wake <- struct{}{}:
+	default:
+	}
+	return true
+}
+
+// sync waits for all previously queued commands to finish on the mixer's thread.
+// Only tests call sync; production callers on the GTK thread never wait.
+func (m *soundMixer) sync() {
+	if m == nil || m.isBroken() {
+		return
+	}
+	done := make(chan struct{})
+	if !m.send(func() { close(done) }) {
+		return
+	}
+	select {
+	case <-done:
+	case <-m.done:
+	}
+}
+
+// voicesSnapshot returns a copy of the mixer's current voices from its thread.
+// Only tests call voicesSnapshot.
+func (m *soundMixer) voicesSnapshot() []soundVoice {
+	if m == nil || m.isBroken() {
+		return nil
+	}
+	ch := make(chan []soundVoice, 1)
+	if !m.send(func() { ch <- slices.Clone(m.voices) }) {
+		return nil
+	}
+	select {
+	case v := <-ch:
+		return v
+	case <-m.done:
+		return nil
+	}
+}
+
+func (m *soundMixer) fail(message string) {
+	m.errMu.Lock()
+	if m.errMsg == "" {
+		m.errMsg = message
+	}
+	m.errMu.Unlock()
+	m.broken.Store(true)
+}
+
+func (m *soundMixer) errorMessage() string {
+	m.errMu.Lock()
+	msg := m.errMsg
+	m.errMu.Unlock()
+	return msg
+}
+
+// isBroken reports whether the mixer's output failed or its thread has been
+// stuck inside a GStreamer call longer than stuckTimeout. Never blocks.
+func (m *soundMixer) isBroken() bool {
+	if m == nil {
+		return true
+	}
+	timeout := m.stuckTimeout
+	if timeout <= 0 {
+		timeout = soundStuckTimeout
+	}
+	if m.busy.running() > timeout {
+		if !m.broken.Swap(true) {
+			m.errMu.Lock()
+			if m.errMsg == "" {
+				m.errMsg = "the sound output stopped responding"
+			}
+			m.errMu.Unlock()
+			logging.Errorf("nsgo: sound output stopped responding")
+		}
+		return true
+	}
+	return m.broken.Load()
+}
+
+// hasWork reports whether the mixer has active voices, pending starts, tracks,
+// or queued commands. Never blocks.
+func (m *soundMixer) hasWork() bool {
+	if m == nil || m.isBroken() {
+		return false
+	}
+	return m.activeCount.Load() > 0 || m.queuedCount.Load() > 0
+}
+
+func (m *soundMixer) updateSnapshotsOnThread(now time.Time) {
+	if !m.isPlaying.Load() && m.playingOnThread() {
+		m.isPlaying.Store(true)
+	}
+	if m.isPlaying.Load() {
+		if m.knownLatency == 0 {
+			if d := m.queryLatencyOnThread(); d > 0 {
+				m.knownLatency = d
+				m.latencyNs.Store(int64(d))
+			}
+		}
+		if running := gstElementRunningTime(m.pipeline); running != math.MaxUint64 {
+			m.clockMu.Lock()
+			m.clockRun = running
+			m.clockAt = now
+			m.clockMu.Unlock()
+		}
+	}
+	m.activeCount.Store(int32(len(m.voices) + len(m.pending) + len(m.tracks)))
+}
+
+func (m *soundMixer) clockSample() (uint64, time.Time) {
+	m.clockMu.Lock()
+	r, at := m.clockRun, m.clockAt
+	m.clockMu.Unlock()
+	return r, at
+}
+
+func (m *soundMixer) tickOnThread(now time.Time) {
+	if msg := m.checkOutputOnThread(); msg != "" {
+		m.fail(msg)
+		return
+	}
+	m.sweepOnThread(now, 0)
+	m.startPendingOnThread()
+	m.feedOnThread(now)
+	m.updateSnapshotsOnThread(now)
+}
+
+func (m *soundMixer) setEnded(fn func(uint32, uint32)) {
+	m.send(func() { m.ended = fn })
+}
+
 func (m *soundMixer) setMono(on bool) {
+	m.send(func() { m.setMonoOnThread(on) })
+}
+
+func (m *soundMixer) setMonoOnThread(on bool) {
 	if m.mono == on {
 		return
 	}
@@ -536,6 +857,14 @@ func (m *soundMixer) setMono(on bool) {
 }
 
 func (m *soundMixer) play(play soundPlayback) {
+	if !m.send(func() { m.playOnThread(play) }) {
+		if play.playback != 0 && m.ended != nil {
+			m.ended(play.id, play.playback)
+		}
+	}
+}
+
+func (m *soundMixer) playOnThread(play soundPlayback) {
 	// A loop with no region in its pcm repeats all of it.
 	if total := len(play.pcm) / soundFrameBytes; play.loopTo <= play.loopFrom || play.loopTo > total {
 		play.loopFrom, play.loopTo = 0, total
@@ -546,25 +875,32 @@ func (m *soundMixer) play(play soundPlayback) {
 		m.pending = slices.Delete(m.pending, evict, evict+1)
 	}
 	m.pending = append(m.pending, play)
-	m.startPending()
+	m.startPendingOnThread()
 }
 
-// playing reports whether the output pipeline reached PLAYING, which starts its clock and configures its latency.
+// playing reports whether the output pipeline reached PLAYING, which starts its
+// clock and configures its latency. Never blocks.
 func (m *soundMixer) playing() bool {
+	return m != nil && !m.isBroken() && m.isPlaying.Load()
+}
+
+func (m *soundMixer) playingOnThread() bool {
 	var state int32
 	gstElementGetState(m.pipeline, &state, nil, 0)
 	return state == gstStatePlaying
 }
 
-// latency is the pipeline's live latency: how long after a voice's running time its first sample reaches the output device. Zero when GStreamer has not reported one. While a voice's bin is linked the pipeline answers the query as not live, so the mixer keeps the answer it read before its first voice started.
+// latency is the pipeline's live latency: how long after a voice's running time
+// its first sample reaches the output device. Zero when GStreamer has not
+// reported one. Never blocks.
 func (m *soundMixer) latency() time.Duration {
-	if d := m.queryLatency(); d > 0 {
-		m.knownLatency = d
+	if m == nil {
+		return 0
 	}
-	return m.knownLatency
+	return time.Duration(m.latencyNs.Load())
 }
 
-func (m *soundMixer) queryLatency() time.Duration {
+func (m *soundMixer) queryLatencyOnThread() time.Duration {
 	query := gstQueryNewLatency()
 	if query == 0 {
 		return 0
@@ -583,11 +919,19 @@ func (m *soundMixer) queryLatency() time.Duration {
 }
 
 func (m *soundMixer) startPending() {
-	if len(m.pending) == 0 || !m.playing() {
+	m.send(func() { m.startPendingOnThread() })
+}
+
+func (m *soundMixer) startPendingOnThread() {
+	if len(m.pending) == 0 || !m.playingOnThread() {
 		return
 	}
+	m.isPlaying.Store(true)
 	if m.knownLatency == 0 {
-		m.latency()
+		if d := m.queryLatencyOnThread(); d > 0 {
+			m.knownLatency = d
+			m.latencyNs.Store(int64(d))
+		}
 	}
 	for _, voice := range m.pending {
 		m.startVoice(voice)
@@ -596,7 +940,19 @@ func (m *soundMixer) startPending() {
 	m.pending = m.pending[:0]
 }
 
+// checkOutput reports the mixer's failure message when its output failed or
+// stopped responding. Never blocks.
 func (m *soundMixer) checkOutput() string {
+	if m == nil || !m.isBroken() {
+		return ""
+	}
+	if msg := m.errorMessage(); msg != "" {
+		return msg
+	}
+	return "the sound output failed"
+}
+
+func (m *soundMixer) checkOutputOnThread() string {
 	latencyChanged := false
 	for {
 		message := gstBusPopFiltered(m.bus, gstMessageError|gstClockLost|gstLatency)
@@ -625,7 +981,7 @@ func (m *soundMixer) checkOutput() string {
 }
 
 func (m *soundMixer) startVoice(play soundPlayback) {
-	m.sweep(time.Now(), 0)
+	m.sweepOnThread(time.Now(), 0)
 	if play.restricted {
 		oldestPlaying, oldestPaused, n := -1, -1, 0
 		for i, v := range m.voices {
@@ -736,6 +1092,14 @@ func (m *soundMixer) prepareVoice(play soundPlayback) (soundVoice, bool) {
 }
 
 func (m *soundMixer) sweep(now time.Time, stop uint32) {
+	m.send(func() { m.sweepOnThread(now, stop) })
+}
+
+func (m *soundMixer) feed(now time.Time) {
+	m.send(func() { m.feedOnThread(now) })
+}
+
+func (m *soundMixer) sweepOnThread(now time.Time, stop uint32) {
 	if stop != 0 {
 		m.pending = slices.DeleteFunc(m.pending, func(play soundPlayback) bool {
 			if play.id != stop {
@@ -775,8 +1139,31 @@ func (m *soundMixer) remove(voice soundVoice) {
 	gstBinRemove(m.pipeline, voice.bin)
 }
 
+// close signals the mixer's OS thread to tear down the pipeline and exit.
+// Returns immediately without waiting for GStreamer or PipeWire.
 func (m *soundMixer) close() {
-	gstElementSetState(m.pipeline, gstStateNull)
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	already := m.closed
+	m.closed = true
+	m.mu.Unlock()
+	if already {
+		return
+	}
+	select {
+	case m.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (m *soundMixer) teardown() {
+	m.isPlaying.Store(false)
+	m.activeCount.Store(0)
+	if m.pipeline != 0 {
+		gstElementSetState(m.pipeline, gstStateNull)
+	}
 	for _, voice := range m.voices {
 		m.finishVoice(voice)
 	}
@@ -785,13 +1172,22 @@ func (m *soundMixer) close() {
 	}
 	m.voices, m.pending = nil, nil
 	for len(m.tracks) > 0 {
-		m.removeTrack(m.tracks[0])
+		m.removeTrackOnThread(m.tracks[0])
 	}
 	if m.monoFilter != 0 {
 		gstObjectUnref(m.monoFilter)
 		m.monoFilter = 0
 	}
-	gstObjectUnref(m.bus)
-	gstObjectUnref(m.mixer)
-	gstObjectUnref(m.pipeline)
+	if m.bus != 0 {
+		gstObjectUnref(m.bus)
+		m.bus = 0
+	}
+	if m.mixer != 0 {
+		gstObjectUnref(m.mixer)
+		m.mixer = 0
+	}
+	if m.pipeline != 0 {
+		gstObjectUnref(m.pipeline)
+		m.pipeline = 0
+	}
 }

@@ -96,7 +96,7 @@ func TestClick(t *testing.T) {
 
 ## Trạng thái
 
-NSGo còn ở giai đoạn đầu và API chưa ổn định. [Releases](https://github.com/nsgo-dev/nsgo/releases) liệt kê những thay đổi của mỗi bản phát hành, còn [lộ trình](../../docs/roadmap.md) liệt kê những gì vẫn còn thiếu.
+NSGo còn ở giai đoạn đầu và API chưa ổn định. [Releases](https://github.com/nsgo-dev/nsgo/releases) liệt kê những thay đổi của mỗi bản phát hành, còn [issues](https://github.com/nsgo-dev/nsgo/issues) theo dõi những gì vẫn còn thiếu.
 
 ## Tài liệu
 

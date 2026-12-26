@@ -111,7 +111,7 @@ final class InputField extends EditText {
     /** core.PasteReport: a paste is only reported. */
     private boolean pasteReport;
     /** The floating edit menu ItemEditMenu opened on this input, while open. */
-    private ActionMode editMenu;
+    private ActionMode editMenu, toolbar;
     private float menuX, menuY, menuWidth, menuHeight, menuDensity;
     private int menuActions;
     private boolean caretPosted;
@@ -418,7 +418,41 @@ final class InputField extends EditText {
             reportMenu(Float.NaN, Float.NaN);
             return null;
         }
-        return super.startActionMode(callback, type);
+        return super.startActionMode(new ActionMode.Callback2() {
+            @Override
+            public boolean onCreateActionMode(ActionMode mode, Menu menu) {
+                if (!callback.onCreateActionMode(mode, menu)) return false;
+                toolbar = mode;
+                return true;
+            }
+
+            @Override
+            public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
+                return callback.onPrepareActionMode(mode, menu);
+            }
+
+            @Override
+            public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+                return callback.onActionItemClicked(mode, item);
+            }
+
+            @Override
+            public void onDestroyActionMode(ActionMode mode) {
+                if (toolbar == mode) toolbar = null;
+                callback.onDestroyActionMode(mode);
+            }
+
+            @Override
+            public void onGetContentRect(ActionMode mode, View view, Rect out) {
+                if (callback instanceof ActionMode.Callback2) ((ActionMode.Callback2) callback).onGetContentRect(mode, view, out);
+                else super.onGetContentRect(mode, view, out);
+            }
+        }, type);
+    }
+
+    /** Whether the field's own toolbar shows, which Escape closes first as back does. */
+    boolean showsToolbar() {
+        return toolbar != null;
     }
 
     /**
@@ -800,6 +834,11 @@ final class InputField extends EditText {
     /** Reports a key the user typed, which a read-only field takes none of. */
     private void key(String key) {
         if (!readonly && listener.has(Protocol.EVENT_KEY_PRESS)) listener.send(Protocol.EVENT_KEY_PRESS, 0, 0, key, false);
+    }
+
+    /** Whether an input method composes text in the field now. */
+    boolean composing() {
+        return inComposition;
     }
 
     /**

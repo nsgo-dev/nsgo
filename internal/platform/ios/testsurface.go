@@ -388,7 +388,7 @@ func (t *testSurface) dispatchSyntheticTouch(touchID int, phase driver.GesturePh
 		}},
 		Time: time.Since(t.s.epoch),
 	}
-	t.s.captureTouches(&ev)
+	t.s.captureTouches(&ev, t.s.native)
 	t.s.engine.Dispatch(ev)
 }
 

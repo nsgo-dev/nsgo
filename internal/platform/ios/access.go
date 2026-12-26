@@ -4,6 +4,7 @@ package ios
 
 import (
 	"runtime"
+	"slices"
 	"strings"
 	"unsafe"
 
@@ -12,6 +13,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/viewtree"
 )
 
 // Accessibility: VoiceOver reads each view's UIAccessibility properties,
@@ -255,32 +257,96 @@ func (v *view) announceActiveDescendant(prevActive driver.NodeID) {
 	}
 }
 
+// keepVoiceOver has VoiceOver keep to a dialog while it shows, unless something shows above the newest modal, which VoiceOver would then not reach: coverAccessibility hides what that modal covers.
+func (v *view) keepVoiceOver() {
+	p, s := v.viewProps(), v.surface
+	modal := p.Role == driver.RoleDialog || p.Role == driver.RoleAlertDialog
+	if s != nil {
+		if modal && !slices.Contains(s.axDialogs, v) {
+			s.axDialogs = append(s.axDialogs, v)
+		}
+		modal = modal && !s.axTopped
+	}
+	if modal == v.axModal {
+		return
+	}
+	v.axModal = modal
+	var m uintptr
+	if modal {
+		m = 1
+	}
+	apple.Msg(v.native, selSetAccessibilityViewIsModal, m)
+}
+
+// coverAccessibility hides the views the newest modal shown covers, and all in them, from VoiceOver, and shows those no modal covers any longer. What is above the modal, such as a sheet the page opened over it, stays.
+func (s *surface) coverAccessibility() {
+	if len(s.modals) == 0 && len(s.axCovers) == 0 && !s.axTopped {
+		return
+	}
+	was, topped := s.axCovers, s.axTopped
+	s.axCovers, s.axTopped = nil, false
+	if modal := s.topModal(); modal != nil && !hiddenWithin(modal.native) {
+		parent := func(n objc.ID) objc.ID {
+			if n == s.native {
+				return 0
+			}
+			return n.Send(selSuperview)
+		}
+		children := func(n objc.ID) []objc.ID {
+			subs := n.Send(sel("subviews"))
+			out := make([]objc.ID, objc.Send[uint](subs, sel("count")))
+			for i := range out {
+				out[i] = subs.Send(sel("objectAtIndex:"), uint(i))
+			}
+			return out
+		}
+		viewtree.Covered(modal.native, parent, children, func(n objc.ID) {
+			if v := views[n]; v != nil && v.surface == s {
+				s.axCovers = append(s.axCovers, v)
+			}
+		})
+		s.axTopped = viewtree.Topped(modal.native, parent, children, func(n objc.ID) bool {
+			v := views[n]
+			return v != nil && v.surface == s && !objc.Send[bool](n, sel("isHidden"))
+		})
+	}
+	for _, v := range was {
+		v.axCovered = false
+	}
+	for _, v := range s.axCovers {
+		v.axCovered = true
+	}
+	for _, v := range slices.Concat(was, s.axCovers) {
+		if s.views[v.id] == v {
+			v.updateAccessibility()
+		}
+	}
+	s.axDialogs = slices.DeleteFunc(s.axDialogs, func(v *view) bool { return s.views[v.id] != v })
+	if s.axTopped != topped {
+		for _, v := range s.axDialogs {
+			v.keepVoiceOver()
+		}
+	}
+}
+
 // updateAccessibility sets v's properties from its props, events and text.
 func (v *view) updateAccessibility() {
 	native, p := v.native, v.viewProps()
+	if hidden := p.ElementsHidden || v.axCovered; hidden != v.axHidden {
+		v.axHidden = hidden
+		var h uintptr
+		if hidden {
+			h = 1
+		}
+		apple.Msg(native, selSetAccessibilityElementsHidden, h)
+	}
 	if sw := switchViewOf(v.component); sw != 0 {
 		native.Send(selSetIsAccessibilityElement, false)
 		v.axElement = false
 		sw.Send(sel("setAccessibilityLabel:"), nsOrNil(p.Label))
 		return
 	}
-	// VoiceOver keeps to a dialog while it shows.
-	if modal := p.Role == driver.RoleDialog || p.Role == driver.RoleAlertDialog; modal != v.axModal {
-		v.axModal = modal
-		var m uintptr
-		if modal {
-			m = 1
-		}
-		apple.Msg(native, selSetAccessibilityViewIsModal, m)
-	}
-	if p.ElementsHidden != v.axHidden {
-		v.axHidden = p.ElementsHidden
-		var h uintptr
-		if p.ElementsHidden {
-			h = 1
-		}
-		apple.Msg(native, selSetAccessibilityElementsHidden, h)
-	}
+	v.keepVoiceOver()
 	// UIAccessibilityContainerType's none, list and semantic group.
 	const noContainer, list, semanticGroup = 0, 2, 4
 	pressable := !p.LabelPress && (v.events.Has(driver.EventPress) || v.events.Has(driver.EventLongPress))

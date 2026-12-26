@@ -258,10 +258,12 @@ type maskKey struct {
 	path   pathCacheKey
 	scale  float32
 	stroke maskStroke
+	side   maskSide
 }
 
 // maskStroke is the line a mask strokes along its path, zero for a mask
-// that fills it.
+// that fills it. off is 0 for a solid line; on is 0 for dots, which are
+// round caps alone.
 type maskStroke struct {
 	width, on, off float32
 	round          bool
@@ -272,17 +274,52 @@ const (
 	gdkMemoryA8   = 24 // GDK_MEMORY_A8
 )
 
+// maskSide is the side of a border a mask is cut to, zero for a mask of the
+// whole box.
+type maskSide struct {
+	// n counts the sides clockwise from the top's 1.
+	n      int8
+	widths driver.Edges
+}
+
 // mask returns path, keyed key and bounded by bounds, filled or stroked as
 // st says at the box's scale, as an alpha texture owned by shapeMasks, and
 // the box in points the texture covers.
 func (sh *shape) mask(path uintptr, key pathCacheKey, bounds grapheneRect, st maskStroke) (uintptr, grapheneRect) {
+	return sh.rasterMask(maskKey{path: key, stroke: st}, bounds, func(cr uintptr) {
+		gskPathToCairo(path, cr)
+		st.paint(cr)
+	})
+}
+
+// paint fills or strokes cr's path as st says.
+func (st maskStroke) paint(cr uintptr) {
+	if st.width == 0 {
+		cairoFill(cr)
+		return
+	}
+	cairoSetLineWidth(cr, float64(st.width))
+	if st.off > 0 {
+		dash := []float64{float64(st.on), float64(st.off)}
+		cairoSetDash(cr, &dash[0], 2, 0)
+	}
+	if st.round {
+		cairoSetLineCap(cr, lineCapRound)
+	}
+	cairoStroke(cr)
+}
+
+// rasterMask returns the mask mk names at the box's scale, which draw
+// paints within bounds and half mk's stroke around them when shapeMasks
+// holds none, and the box in points it covers.
+func (sh *shape) rasterMask(mk maskKey, bounds grapheneRect, draw func(cr uintptr)) (uintptr, grapheneRect) {
 	// Room for the stroke and the antialiased edge.
-	out := st.width/2 + 1
+	out := mk.stroke.width/2 + 1
 	scale := sh.scale
+	mk.scale = scale
 	pw := int32(math.Ceil(float64((bounds.w + 2*out) * scale)))
 	ph := int32(math.Ceil(float64((bounds.h + 2*out) * scale)))
 	box := grapheneRect{bounds.x - out, bounds.y - out, float32(pw) / scale, float32(ph) / scale}
-	mk := maskKey{path: key, scale: scale, stroke: st}
 	if tex, ok := shapeMasks.get(mk); ok {
 		return tex, box
 	}
@@ -291,20 +328,7 @@ func (sh *shape) mask(path uintptr, key pathCacheKey, bounds grapheneRect, st ma
 	cr := cairoCreate(surf)
 	cairoScale(cr, float64(scale), float64(scale))
 	cairoTranslate(cr, -float64(box.x), -float64(box.y))
-	gskPathToCairo(path, cr)
-	if st.width == 0 {
-		cairoFill(cr)
-	} else {
-		cairoSetLineWidth(cr, float64(st.width))
-		if st.on > 0 {
-			dash := []float64{float64(st.on), float64(st.off)}
-			cairoSetDash(cr, &dash[0], 2, 0)
-		}
-		if st.round {
-			cairoSetLineCap(cr, lineCapRound)
-		}
-		cairoStroke(cr)
-	}
+	draw(cr)
 	cairoDestroy(cr)
 	cairoSurfaceFlush(surf)
 	data, stride := cairoImageSurfaceGetData(surf), uintptr(cairoImageSurfaceGetStride(surf))
@@ -432,32 +456,85 @@ func (sh *shape) fillInset(snap uintptr, c driver.Color, d float32) {
 	gtkSnapshotAppendFill(snap, p, fillWinding, &color)
 }
 
+// strokeOf is a line of width dashed as style says.
+func strokeOf(width driver.Points, style driver.BorderStyle) maskStroke {
+	st := maskStroke{width: float32(width)}
+	if on, off, round, dashed := style.Dashes(width); dashed {
+		st.on, st.off, st.round = float32(on), float32(off), round
+	}
+	return st
+}
+
 // stroke draws a line of width in c along the box inset by inset, dashed
 // as style says.
 func (sh *shape) stroke(snap uintptr, inset, width driver.Points, c driver.Color, style driver.BorderStyle) {
 	p, key := sh.insetPath(float32(inset))
-	st := maskStroke{width: float32(width)}
-	on, off, round, dashed := style.Dashes(width)
-	if dashed {
-		st.on, st.off, st.round = float32(on), float32(off), round
-	}
+	st := strokeOf(width, style)
 	if !sh.gskCaches() {
 		if mask, box := sh.mask(p, key, sh.insetBounds(float32(inset)), st); mask != 0 {
 			paintMask(snap, mask, &box, c)
 			return
 		}
 	}
-	stroke := gskStrokeNew(float32(width))
-	if dashed {
+	strokePath(snap, p, st, c)
+}
+
+// strokePath draws the line st in c along path p.
+func strokePath(snap, p uintptr, st maskStroke, c driver.Color) {
+	stroke := gskStrokeNew(st.width)
+	if st.off > 0 {
 		dash := []float32{st.on, st.off}
 		gskStrokeSetDash(stroke, &dash[0], 2)
-		if round {
+		if st.round {
 			gskStrokeSetLineCap(stroke, lineCapRound)
 		}
 	}
 	color := rgba(c)
 	gtkSnapshotAppendStroke(snap, p, stroke, &color)
 	gskStrokeFree(stroke)
+}
+
+// paintSide paints c within part, the share of the box that side i of a
+// border of widths has, clockwise from the top: path stroked as st says,
+// or filled even-odd without a stroke.
+func (sh *shape) paintSide(snap uintptr, i int, widths driver.Edges, part [4][2]float64, path []driver.Segment, st maskStroke, c driver.Color) {
+	cut := make([]driver.Segment, 0, 5)
+	for j, p := range part {
+		s := driver.Segment{Kind: driver.SegmentLine, P: [3][2]float64{p}}
+		if j == 0 {
+			s.Kind = driver.SegmentMove
+		}
+		cut = append(cut, s)
+	}
+	cut = append(cut, driver.Segment{Kind: driver.SegmentClose})
+	if !sh.gskCaches() {
+		_, key := sh.insetPath(0)
+		mask, box := sh.rasterMask(maskKey{path: key, stroke: st, side: maskSide{int8(i + 1), widths}}, sh.insetBounds(0), func(cr uintptr) {
+			clip, p := gskPath(cut), gskPath(path)
+			gskPathToCairo(clip, cr)
+			cairoClip(cr)
+			cairoSetFillRule(cr, fillEvenOdd)
+			gskPathToCairo(p, cr)
+			st.paint(cr)
+			gskPathUnref(p)
+			gskPathUnref(clip)
+		})
+		if mask != 0 {
+			paintMask(snap, mask, &box, c)
+			return
+		}
+	}
+	clip, p := gskPath(cut), gskPath(path)
+	pushFillClip(snap, clip, &sh.rect.bounds)
+	if st.width > 0 {
+		strokePath(snap, p, st, c)
+	} else {
+		color := rgba(c)
+		gtkSnapshotAppendFill(snap, p, fillEvenOdd, &color)
+	}
+	gtkSnapshotPop(snap)
+	gskPathUnref(p)
+	gskPathUnref(clip)
 }
 
 // colorStops returns GSK's stops of p.

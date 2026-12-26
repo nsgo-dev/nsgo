@@ -381,6 +381,13 @@ func (v *Session) HandleKey(name string) bool {
 	return false
 }
 
+// takesEscape says whether a plugin has a use for Escape now.
+func (v *Session) takesEscape() bool {
+	return v.editable && slices.ContainsFunc(v.state.Plugins, func(p *Plugin) bool {
+		return p.TakesEscape != nil && p.TakesEscape(v.state)
+	})
+}
+
 // Paste pastes text, HTML when html is not empty, as the plugins allow.
 func (v *Session) Paste(text, html string) {
 	st := v.state

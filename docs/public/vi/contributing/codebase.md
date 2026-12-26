@@ -36,4 +36,4 @@ Package chỉ import xuống dưới; `internal/moduletest/layering_test.go` ki�
 - View native, giống nhau trên mọi nền tảng: nền tảng này có gì, nền tảng khác mô phỏng.
 - Không viết C bằng tay, và chỉ cần macOS, Xcode và Go để build.
 
-Những gì còn thiếu nằm trong [lộ trình](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
+Những gì còn thiếu được theo dõi trong [GitHub issues](https://github.com/nsgo-dev/nsgo/issues).

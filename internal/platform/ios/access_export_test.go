@@ -8,7 +8,8 @@ import (
 )
 
 // ViewAccessibilityForTest reads a view's native label and reports whether the
-// view is an accessibility element that none of its ancestors flatten or hide.
+// view is an accessibility element that none of its ancestors flatten or hide,
+// and that no view beside them keeps VoiceOver from.
 func ViewAccessibilityForTest(testID string) (label string, exposed, ok bool) {
 	onMainSync(func() {
 		for _, v := range runner.views {
@@ -24,6 +25,12 @@ func ViewAccessibilityForTest(testID string) (label string, exposed, ok bool) {
 				if objc.Send[bool](p, sel("accessibilityElementsHidden")) ||
 					(p != v.native && objc.Send[bool](p, sel("isAccessibilityElement"))) {
 					return
+				}
+				beside := p.Send(selSuperview).Send(sel("subviews"))
+				for i := range objc.Send[uint](beside, sel("count")) {
+					if b := beside.Send(sel("objectAtIndex:"), i); b != p && objc.Send[bool](b, sel("accessibilityViewIsModal")) {
+						return
+					}
 				}
 			}
 			exposed = true

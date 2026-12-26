@@ -452,7 +452,7 @@ type rv struct {
 	// dragX, dragY.
 	dragging             bool
 	dragX, dragY         float64
-	compID               int
+	compID               uint64
 	content, vs, sinkRef *core.Ref
 	viewport             *core.Signal[core.Size]
 	scrollY              *core.Signal[core.Points]
@@ -461,6 +461,7 @@ type rv struct {
 	revealScheduled      bool
 	lastSel              Selection
 	lastDoc              *Node
+	lastLineage, lastSeq uint64
 	goalX                float64
 	hasGoal              bool
 	lineUpstream         bool
@@ -502,9 +503,10 @@ func (p View) Render(cx *core.Scope) core.Node {
 	if core.Untracked(cx, cx.Env().ReadsAccessibilityDocuments) {
 		v.access = &spokenDocument{}
 	}
-	v.root = v.newBlock(s.State().Doc, nil)
-	v.sync(s.State())
-	v.lastSel, v.lastDoc = s.State().Selection, s.State().Doc
+	st0 := s.State()
+	v.root = v.newBlock(st0.Doc, nil)
+	v.sync(st0)
+	v.lastSel, v.lastDoc, v.lastLineage, v.lastSeq = st0.Selection, st0.Doc, st0.lineage, st0.seq
 	h := &viewHandle{focus: v.sinkRef.Focus, blur: v.sinkRef.Blur, geometry: v, caretAt: v.caretAt, page: v,
 		dragBlock: v.dragBlock, dragTo: v.dragTo, endDrag: v.endDrag, cancelDrag: v.cancelDrag, nextWord: v.cx.NextWord,
 		hidden: v.hiddenRanges, unfold: v.unfold}
@@ -579,6 +581,7 @@ func (p View) Render(cx *core.Scope) core.Node {
 				v.keys(cx)
 				return core.Group{}
 			}},
+			v.escapeKey(),
 		},
 	}
 }
@@ -1085,7 +1088,8 @@ func (v *rv) changed(st *State, trs []*Transaction) {
 	if v.flushing {
 		v.dirty = true
 	} else {
-		if !v.startingComposition && st.Doc != v.lastDoc && v.composing.GetUntracked() != "" && !sameCaretText(v.lastDoc, v.lastSel, st.Doc, st.Selection) {
+		derived := len(trs) > 0 || (v.lastLineage != 0 && st.lineage == v.lastLineage && st.seq > v.lastSeq)
+		if !v.startingComposition && st.Doc != v.lastDoc && v.composing.GetUntracked() != "" && (!derived || !sameCaretText(v.lastDoc, v.lastSel, st.Doc, st.Selection)) {
 			v.endCompositionForApp()
 		}
 		if st.Doc != v.lastDoc || !st.Selection.Eq(v.lastSel) {
@@ -1121,7 +1125,7 @@ func (v *rv) changed(st *State, trs []*Transaction) {
 	if v.p.OnSelectionChange != nil && !st.Selection.Eq(v.lastSel) {
 		v.p.OnSelectionChange(st.Selection)
 	}
-	v.lastSel, v.lastDoc = st.Selection, st.Doc
+	v.lastSel, v.lastDoc, v.lastLineage, v.lastSeq = st.Selection, st.Doc, st.lineage, st.seq
 }
 
 const (
@@ -1963,7 +1967,7 @@ func (v *rv) placeholder() core.Node {
 		return core.Text{Content: v.p.Placeholder, Class: v.p.Classes.Placeholder, PointerEvents: core.PointerEventsNone,
 			StyleFunc: func() core.Style {
 				v.geo.Get()
-				st := core.Style{Position: core.Absolute}
+				st := core.Style{Position: core.Absolute, PhysicalEdges: core.PhysicalEdges{Inset: core.SideLeft | core.SideRight}}
 				if len(v.textblocks) > 0 {
 					if b, ok := v.boxOf(v.textblocks[0]); ok {
 						st.Left, st.Top = core.Pt(core.Points(b.X)), core.Pt(core.Points(b.Y))
@@ -1989,7 +1993,7 @@ func (v *rv) caret() core.Node {
 				v.compRev.Get()
 				r, _ := v.caretAt(v.s.State().Selection.Head())
 				return core.Style{Position: core.Absolute, Left: core.Pt(core.Points(r.X)), Top: core.Pt(core.Points(r.Y)),
-					Width: core.Pt(2), Height: core.Pt(core.Points(r.Height))}.Merge(v.looks.Get().Caret)
+					Width: core.Pt(2), Height: core.Pt(core.Points(r.Height)), PhysicalEdges: core.PhysicalEdges{Inset: core.SideLeft | core.SideRight}}.Merge(v.looks.Get().Caret)
 			}}
 	}}
 }
@@ -2008,7 +2012,7 @@ func (v *rv) gapCursor() core.Node {
 				v.geo.Get()
 				r, _ := v.gapBox(v.s.State().Selection.Head())
 				return core.Style{Position: core.Absolute, Left: core.Pt(core.Points(r.X)), Top: core.Pt(core.Points(r.Y) - 1),
-					Width: core.Pt(20), Height: core.Pt(2)}.Merge(v.looks.Get().GapCursor)
+					Width: core.Pt(20), Height: core.Pt(2), PhysicalEdges: core.PhysicalEdges{Inset: core.SideLeft | core.SideRight}}.Merge(v.looks.Get().GapCursor)
 			}}
 	}}
 }
@@ -2033,7 +2037,8 @@ func (v *rv) selectionLayer() core.Node {
 					r = all[i()]
 				}
 				return core.Style{Position: core.Absolute, Left: core.Pt(core.Points(r.X)), Top: core.Pt(core.Points(r.Y)),
-					Width: core.Pt(core.Points(r.Width)), Height: core.Pt(core.Points(r.Height))}.Merge(v.looks.Get().Selection)
+					Width: core.Pt(core.Points(r.Width)), Height: core.Pt(core.Points(r.Height)),
+					PhysicalEdges: core.PhysicalEdges{Inset: core.SideLeft | core.SideRight}}.Merge(v.looks.Get().Selection)
 			}}
 	})
 }

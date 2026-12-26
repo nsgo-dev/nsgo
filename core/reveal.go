@@ -71,8 +71,6 @@ func (t *Tree) revealViews() {
 			t.revealNode(rv.n, box, rv.opts)
 		}
 	}
-	clear(t.reveals)
-	t.reveals = t.reveals[:0]
 }
 
 // revealNode scrolls the scroll views around n so box, in n's frame, shows: the box, in each one's content, goes where opts say, and on to the next one out as that scroll leaves it. The outermost one, up to an overlay, a modal or a fixed view, keeps opts.Margin clear around it.

@@ -13,7 +13,7 @@
 // animations and animated images run on one frame clock that ticks only
 // while something animates.
 //
-// The backend is the one the roadmap asks for: GTK 4 through purego, no
+// The backend uses GTK 4 through purego, with no
 // cgo and no hand-written C. It loads its libraries at run time, so an
 // app built on macOS needs only Go and Xcode, and an app built for Linux
 // needs GTK 4.14 or newer, Pango and Cairo where it runs. Web views also
@@ -84,9 +84,8 @@ type Options struct {
 	Fonts []string
 	// Appearance is the appearance the app starts in.
 	Appearance driver.Appearance
-	// Material is the window's requested material (nsgo.WindowMaterial),
-	// ignored on Linux where GTK 4 has no behind-window compositor blur
-	// material, so windows stay opaque and report WindowMaterialNone.
+	// Material is the translucent material behind the window's content where
+	// the app draws nothing opaque (nsgo.WindowMaterial, material.go).
 	Material driver.WindowMaterial
 	// Constraints limit the window (nsgo.WindowConstraints).
 	Constraints driver.WindowConstraints
@@ -216,6 +215,11 @@ type window struct {
 	wmLayoutHandler uint64
 	// compositedHandler is the handler on the display's composited property, which outlives the window.
 	compositedHandler uint64
+	// materialRequested is the material the app last requested; material is the one active where the display can blur behind the window, styled through materialProvider in materialDark (material.go).
+	materialRequested driver.WindowMaterial
+	material          driver.WindowMaterial
+	materialDark      bool
+	materialProvider  uintptr
 	// themeSeen records whether GTK's active theme CSS defined theme colors on w.win, so GTK 4.22's gresource reload bug on color-scheme changes can be detected and recovered (system.go).
 	themeSeen bool
 	// embedded is set for a host's widget (NewView): the host owns the
@@ -509,7 +513,8 @@ type window struct {
 	adoptingFocus   bool
 	focusScopeCache *view
 	focusScopeValid bool
-	modalCount      int // live KindModal views in this window
+	modalCount      int     // live KindModal views in this window
+	accessCovers    []*view // the outermost views the newest modal covers (coverAccess)
 	// covered are the fields and stops modals covered while they had the keyboard focus, oldest first (focus.go).
 	covered      []*view
 	pinchTimeout uint32
@@ -687,11 +692,15 @@ func start(app engine.App, opts Options) (*window, error) {
 	w.devFrame.start(w)
 	w.env = w.environmentLazy()
 
-	w.setAppearance(opts.Appearance)
-	w.startEngine(app, opts, driver.Size{Width: opts.Width, Height: opts.Height})
-	w.setupSettings()
 	// Shown once its first batch is applied (presentFirst), as on macOS.
 	w.showFirst.arm(opts.Hidden)
+	// Start the engine before setting GTK's color scheme so the engine builds
+	// its first frame in parallel while GTK reloads theme stylesheets.
+	w.startEngine(app, opts, driver.Size{Width: opts.Width, Height: opts.Height})
+	w.setAppearance(opts.Appearance)
+	w.refreshMaterial()
+	w.setupSettings()
+	warmSpareWidgets()
 	return w, nil
 }
 
@@ -773,9 +782,12 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	}
 	opts.Hidden = cfg.Hidden
 	opts.Constraints = cfg.Constraints
-	// Only a window is transparent, shadowless or off the task list of its own choice.
+	// Only a window is transparent, shadowless, materialized or off the task list of its own choice.
 	normalWindow := cfg.Kind == driver.SurfaceWindow
 	opts.Material = driver.WindowMaterialNone
+	if normalWindow {
+		opts.Material = cfg.Material
+	}
 	opts.Transparent, opts.NoShadow, opts.SkipTaskbar = cfg.Transparent && normalWindow, cfg.NoShadow && normalWindow, cfg.SkipTaskbar && normalWindow
 	opts.Maximized = cfg.Maximized && normalWindow
 	opts.TitleBar, opts.TitleBarHeight = driver.TitleBarDefault, 0
@@ -845,6 +857,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	}
 	child.setPointerEvents(cfg.PointerEvents)
 	child.env = child.environmentLazy()
+	child.refreshMaterial()
 	child.engine = w.engine.Attach(cfg.ID, child)
 	if opts.test != nil {
 		if opts.test.windows == nil {
@@ -1162,7 +1175,7 @@ func (w *window) createWindow(opts Options) {
 	w.setupInputs()
 	gSignalConnect(w.win, "close-request", cbCloseRequest, w.handle)
 	gSignalConnect(w.win, "map", cbWindowMapped, w.handle)
-	for _, name := range []string{"maximized", "fullscreened", "default-width", "default-height"} {
+	for _, name := range []string{"maximized", "fullscreened", "visible", "default-width", "default-height"} {
 		gSignalConnect(w.win, "notify::"+name, cbWindowState, w.handle)
 	}
 }
@@ -1199,7 +1212,7 @@ func (w *window) setupSettings() {
 			w.wmLayoutHandler = gSignalConnect(settings, "changed::button-layout", cbSettingsChanged, w.handle)
 		}
 	}
-	// An X11 compositing manager starting or stopping changes whether a transparent window shows through (WindowCapabilities.Transparent, CanMakeWindowsTransparent, WindowTransparent).
+	// An X11 compositing manager starting or stopping changes whether a transparent or material window shows through (WindowCapabilities.Transparent, CanMakeWindowsTransparent, WindowTransparent, WindowMaterial).
 	if display := gdkDisplayGetDefault(); display != 0 && !w.embedded {
 		w.compositedHandler = gSignalConnect(display, "notify::composited", cbSettingsChanged, w.handle)
 	}
@@ -1449,6 +1462,7 @@ func (w *window) applyBatches() {
 	done()
 	w.queueTrayDraw()
 	w.schedulePresent()
+	warmSpareWidgets()
 }
 
 func closeRequestCallback(win uintptr, data uintptr) int32 {
@@ -1661,6 +1675,7 @@ func (w *window) releaseSurface() {
 		}
 		w.settingsHandlers = nil
 	}
+	w.removeMaterial()
 	w.removeTitleBarColor()
 	w.caption.icons.release()
 	w.releaseTitlebars()
@@ -2218,6 +2233,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
 		case driver.ItemFrame:
 			oldFrame := v.shownFrame()
+			oldTarget := v.frame.Size
 			w.framed(v, it, lb)
 			if v.imagePending || v.source.validated || v.placeholder.validated {
 				loads = append(loads, v)
@@ -2234,6 +2250,11 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			if v.kind == driver.KindScroll && resized {
 				rescroll = append(rescroll, v)
+			}
+			if v.kind == driver.KindImage && v.frame.Size != oldTarget {
+				if fn, ok := linuxImageRefit.Get(); ok {
+					fn(w, v)
+				}
 			}
 		case driver.ItemViewStyle:
 			oldStyle := v.viewStyle()
@@ -2627,6 +2648,7 @@ func (w *window) apply(b *driver.MountBatch) {
 	if focusTreeDirty || len(focusSingles) > 0 || len(focusSubtrees) > 0 || len(removed) > 0 || len(focus) > 0 {
 		if focusTreeDirty {
 			w.invalidateFocusScope()
+			w.coverAccess()
 			w.coverFocus()
 			w.syncFocusable(removed)
 		} else {
@@ -2905,7 +2927,9 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 	case driver.WindowSetControls:
 		w.setControls(c.Controls)
 	case driver.WindowSetMaterial:
-		// GTK 4 has no behind-window compositor blur material, so Linux keeps windows opaque and reports WindowMaterialNone.
+		if w.kind == driver.SurfaceWindow {
+			w.setMaterial(c.Material)
+		}
 	case driver.WindowSetConstraints:
 		w.setConstraints(c.Constraints)
 	case driver.WindowSetPointerEvents:

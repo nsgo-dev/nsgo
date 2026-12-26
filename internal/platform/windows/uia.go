@@ -14,6 +14,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/viewtree"
 )
 
 // Accessibility is a UI Automation provider tree over the views, as
@@ -677,10 +678,11 @@ func (e *uiaElement) children() []*uiaElement {
 		out = append(out, w.element(v.id, i+1))
 	}
 	grouping := e.id != 0 && groups(v.viewProps(), takesPresses(v))
+	covered := w.modalCovers()
 	var walk func(c *view)
 	walk = func(c *view) {
 		for _, k := range c.treeChildren() {
-			if hidesSubtree(k) {
+			if hidesSubtree(k) || covered[k] {
 				continue
 			}
 			plain := k.kind == driver.KindText || k.kind == driver.KindImage
@@ -693,6 +695,17 @@ func (e *uiaElement) children() []*uiaElement {
 	}
 	walk(v)
 	return out
+}
+
+// modalCovers returns the outermost views the newest modal shown covers, whose subtrees are no elements while it shows, or nil without a modal.
+func (w *window) modalCovers() map[*view]bool {
+	modal := w.focusScope()
+	if modal == nil || modal.kind != driver.KindModal {
+		return nil
+	}
+	covered := map[*view]bool{}
+	viewtree.Covered(modal, func(v *view) *view { return v.parent }, func(v *view) []*view { return v.children }, func(v *view) { covered[v] = true })
+	return covered
 }
 
 // parent returns the element around e.

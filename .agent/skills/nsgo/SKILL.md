@@ -31,9 +31,10 @@ go list -m -f '{{.Dir}}' github.com/nsgo-dev/nsgo   # an installed module
 ```
 
 `examples/gallery` demonstrates every component and `examples/hello` is the
-smallest app. Copy their structure rather than
-inventing one. `docs/roadmap.md` says what is missing, by target: check it
-before assuming a feature exists everywhere.
+smallest app. Copy their structure rather than inventing one. Open
+[GitHub issues](https://github.com/nsgo-dev/nsgo/issues), labelled by platform
+or area, track what is missing: check them before assuming a feature exists
+everywhere.
 
 ## This repository
 
