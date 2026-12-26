@@ -406,6 +406,8 @@ final class Scrolling {
         private int resizeTarget, resizeCommands;
         // The pull to refresh, in pixels, and its spinner.
         private float pull, pullTarget;
+        /** The finger's place from which it pulls: where the content came to its top. */
+        private float pullY;
         private boolean pulling, refreshing;
         boolean suppressPull;
         private boolean suppressOverScroll;
@@ -718,6 +720,7 @@ final class Scrolling {
                 downY = lastY = e.getY();
                 return false;
             }
+            if (e.getActionMasked() == MotionEvent.ACTION_MOVE) lastY = e.getY();
             return e.getActionMasked() == MotionEvent.ACTION_MOVE && pullable() && e.getY() - downY > slop
                     && Math.abs(e.getY() - downY) > Math.abs(e.getX() - downX);
         }
@@ -749,16 +752,19 @@ final class Scrolling {
                     dragging = flung = false;
                     downX = e.getX();
                     downY = lastY = e.getY();
+                    pullY = downY + slop;
                     return false;
                 case MotionEvent.ACTION_MOVE: {
                     float dy = e.getY() - lastY;
+                    // What is left to scroll comes first; ScrollView keeps the slop of a drag it starts.
+                    if (view.getScrollY() > 0) pullY = (dragging ? lastY : Math.max(lastY, downY + slop)) + view.getScrollY();
                     lastY = e.getY();
-                    if (pulling || pullable() && dy > 0 && e.getY() - downY > slop) {
+                    if (pulling || pullable() && dy > 0 && e.getY() > pullY) {
                         if (!pulling) {
                             pulling = true;
-                            dragStart();
+                            if (!dragging) dragStart();
                         }
-                        pull = Math.max(rubber(Math.max(e.getY() - downY - slop, 0) / density, view.getHeight() / density) * density, 0);
+                        pull = Math.max(rubber(Math.max(e.getY() - pullY, 0) / density, view.getHeight() / density) * density, 0);
                         content.setTranslationY(pull);
                         showSpinner(pull > 0);
                         host.scrolled(offsetX(), offsetY(), 1);
