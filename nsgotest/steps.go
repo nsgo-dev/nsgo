@@ -327,14 +327,16 @@ func (a *App) pressOutside(v *View, at driver.Point) {
 }
 
 // touchAt reports finger id (0 without one) at the surface point at, as
-// platforms report it while a view listens to touches; elapsed is the
-// time since it went down.
+// platforms report it while a view listens to touches: the environment's
+// primary pointer, so the mouse on a desktop; elapsed is the time since it
+// went down.
 func (a *App) touchAt(phase driver.GesturePhase, at driver.Point, elapsed time.Duration, id ...int) {
 	if !a.listensToTouches() {
 		return
 	}
 	a.dispatch(driver.Event{Kind: driver.EventTouch, Phase: phase, Time: elapsed,
-		Touches: []driver.Touch{{ID: append(id, 0)[0], PagePosition: at, Changed: true}}})
+		Touches: []driver.Touch{{ID: append(id, 0)[0], PagePosition: at, Changed: true,
+			PointerState: pointerState(a.defaultPanPointer(), phase != driver.GestureEnded && phase != driver.GestureCancelled)}}})
 }
 
 func (a *App) listensToTouches() bool {

@@ -354,3 +354,56 @@ func TestFingerCancelCancelsItsPanAndScrollDrag(t *testing.T) {
 		}
 	})
 }
+
+func TestTouchesNameTheEnvironmentsPointer(t *testing.T) {
+	desktop := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}
+	phone := core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}
+	for _, c := range []struct {
+		name  string
+		env   core.Environment
+		steps func(*App)
+		want  core.PointerKind
+	}{
+		{"desktop Press", desktop, func(a *App) { a.Press("id:b") }, core.PointerMouse},
+		{"desktop LongPress", desktop, func(a *App) { a.LongPress("id:b") }, core.PointerMouse},
+		{"desktop LongPressAt", desktop, func(a *App) { a.LongPressAt("id:b", core.Point{X: 5, Y: 5}) }, core.PointerMouse},
+		{"desktop Drag", desktop, func(a *App) { a.Drag("id:b", core.Point{X: 40}) }, core.PointerMouse},
+		{"desktop Touch", desktop, func(a *App) { a.Touch("id:b", core.Point{X: 5, Y: 5}).Lift() }, core.PointerTouch},
+		{"phone Press", phone, func(a *App) { a.Press("id:b") }, core.PointerTouch},
+		{"phone LongPress", phone, func(a *App) { a.LongPress("id:b") }, core.PointerTouch},
+		{"phone Drag", phone, func(a *App) { a.Drag("id:b", core.Point{X: 40}) }, core.PointerTouch},
+		{"phone Touch", phone, func(a *App) { a.Touch("id:b", core.Point{X: 5, Y: 5}).Lift() }, core.PointerTouch},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var phases []core.TouchPhase
+			var states []core.PointerState
+			app := Start(t, func(*core.Scope) core.Node {
+				return core.View{
+					Style: core.Style{Width: core.Pt(200), Height: core.Pt(100)},
+					OnTouch: func(e core.TouchEvent) {
+						phases = append(phases, e.Phase)
+						states = append(states, e.Touches[0].PointerState)
+					},
+					Children: []core.Node{core.View{
+						TestID:  "b",
+						Style:   core.Style{Width: core.Pt(40), Height: core.Pt(40)},
+						OnPress: func(core.PressEvent) {},
+					}},
+				}
+			}, Environment(c.env))
+			c.steps(app)
+			if len(phases) < 2 || phases[0] != core.TouchStart || phases[len(phases)-1] != core.TouchEnd {
+				t.Fatalf("phases = %v, want a start through an end", phases)
+			}
+			for i, got := range states {
+				want := core.PointerState{Pointer: c.want}
+				if phases[i] != core.TouchEnd {
+					want.Pressure = 0.5
+				}
+				if got != want {
+					t.Fatalf("touch %d (%v) = %+v, want %+v", i, phases[i], got, want)
+				}
+			}
+		})
+	}
+}

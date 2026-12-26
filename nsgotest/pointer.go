@@ -42,7 +42,7 @@ type finger struct {
 	view            *View // the pan's or scroll view's
 	id              int   // its Touch.ID: 0 for Drag's, as a mouse's
 	pointer         driver.PointerKind
-	device          driver.PointerState // what Touch reports, zero for a finger the core names
+	device          driver.PointerState // what its touches say of it
 	t0              time.Duration       // when it went down, which reports count from
 	downAt          time.Time           // when it went down, on the clock
 	from            driver.Point        // the scroll view's offset when it took the drag
@@ -141,7 +141,8 @@ func (a *App) dragAfter(v *View, start driver.Point, path []driver.Point, hold t
 		return
 	}
 	a.inputBy(driver.ModalityPointer)
-	f := &finger{start: start, at: start, last: start, reporting: a.listensToTouches(), pointer: a.defaultPanPointer(), downAt: a.Clock.Now()}
+	pointer := a.defaultPanPointer()
+	f := &finger{start: start, at: start, last: start, reporting: a.listensToTouches(), pointer: pointer, device: pointerState(pointer, true), downAt: a.Clock.Now()}
 	for p := a.viewAt(start, func(*View) bool { return true }); p != nil; p = p.Parent {
 		f.chain = append(f.chain, p)
 	}
@@ -196,10 +197,11 @@ func (g *Finger) ID() int { return g.f.id }
 // Touch puts a finger down at at, in the coordinates of the view selector
 // names, and reports it there. Each finger receives a fresh incrementing ID,
 // reports pointer modality, and stays active alongside other held fingers
-// until lifted or cancelled.
+// until lifted or cancelled. It is a finger in every environment, a desktop's
+// included, where Press and Drag report the mouse.
 func (a *App) Touch(selector string, at driver.Point) *Finger {
 	a.t.Helper()
-	return a.TouchWith(selector, at, core.PointerState{})
+	return a.TouchWith(selector, at, pointerState(driver.PointerTouch, true))
 }
 
 // TouchWith puts a finger down as Touch does, reported as device: a pen
@@ -533,6 +535,12 @@ func (a *App) defaultPanPointer() driver.PointerKind {
 		}
 	}
 	return driver.PointerTouch
+}
+
+// pointerState is what the platforms say of a pointer that senses no
+// pressure, down or lifted.
+func pointerState(p driver.PointerKind, down bool) driver.PointerState {
+	return driver.PointerState{Pointer: p, Pressure: driver.DefaultPressure(down)}
 }
 
 func (a *App) pan(f *finger, phase driver.GesturePhase, t driver.Point) {
