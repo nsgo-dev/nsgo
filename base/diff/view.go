@@ -22,7 +22,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -314,19 +313,29 @@ type row struct {
 	first, last bool
 }
 
+type hlState uint8
+
+const (
+	hlIdle hlState = iota
+	hlPending
+	hlDone
+)
+
 // segment is a file's part of the joined texts.
 type segment struct {
 	file             File
 	oldAt, newAt     int
 	oldLen, newLen   int
 	hunk0, hunk1     int
+	row0, row1       int // [row0, row1) rows in dv.rows
 	oldNums, newNums []int
 	starts           [][2]int // a patch's hunks' first lines, file-local
 	headers          []string
 	lexer            chroma.Lexer
 	app              Highlighter
 	patch            bool
-	hlStarted        bool
+	hlState          hlState
+	hlCancel         context.CancelFunc
 }
 
 type dv struct {
@@ -362,8 +371,7 @@ type dv struct {
 	nav      *nav
 	job      int
 	ctx      context.Context
-	hlCtx    context.Context
-	hlCancel context.CancelFunc
+	hl       *hlJob
 	// decorations are the app's decorations and their resolved per-line pieces.
 	decorations []Decoration
 	decoOld     []decoPiece
@@ -499,9 +507,6 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 				if off {
 					v.cancelHighlight()
 					v.hlOld, v.hlNew = make([][]syntax.Tok, len(v.m.old)), make([][]syntax.Tok, len(v.m.new))
-					for i := range v.segs {
-						v.segs[i].hlStarted = false
-					}
 					v.hlRev.Update(func(n int) int { return n + 1 })
 					return
 				}
@@ -546,6 +551,7 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 			}
 		})
 	})
+	v.followHighlight()
 	if p.UnifiedFunc != nil {
 		cx.Effect(func() {
 			u := p.UnifiedFunc()
@@ -821,18 +827,20 @@ func (v *dv) build() {
 	var rows []row
 	many := len(v.segs) > 1
 	gap := 0
-	for fi, s := range v.segs {
+	for fi := range v.segs {
+		s := &v.segs[fi]
+		s.row0 = len(rows)
 		if many || s.patch && v.p.RenderFileHeader != nil {
 			rows = append(rows, row{kind: rowFile, file: fi, old: -1, new: -1, hunk: -1})
 		}
-		if s.file.Collapsed {
-			continue
+		if !s.file.Collapsed {
+			if s.patch {
+				rows = v.patchRows(rows, *s, &gap)
+			} else {
+				rows = v.textRows(rows, *s, &gap)
+			}
 		}
-		if s.patch {
-			rows = v.patchRows(rows, s, &gap)
-			continue
-		}
-		rows = v.textRows(rows, s, &gap)
+		s.row1 = len(rows)
 	}
 	v.rows = rows
 	v.oldRow, v.newRow = lineRows(v.oldRow, len(v.m.old)), lineRows(v.newRow, len(v.m.new))
@@ -991,11 +999,14 @@ func (v *dv) setLanguage(lang string) {
 }
 
 const (
-	hlMaxWorkers    = 4
-	hlFlushInterval = 16 * time.Millisecond
+	hlMaxWorkers      = 4
+	hlFlushInterval   = 16 * time.Millisecond
+	hlMinOverscanRows = 16
 )
 
 type hlTask struct {
+	seg          int
+	ctx          context.Context
 	oldAt, newAt int
 	old, new     []string
 	lexer        chroma.Lexer
@@ -1003,8 +1014,22 @@ type hlTask struct {
 }
 
 type hlResult struct {
+	seg          int
 	oldAt, newAt int
 	old, new     [][]syntax.Tok
+}
+
+type hlJob struct {
+	v         *dv
+	id        int
+	ctx       context.Context
+	cancel    context.CancelFunc
+	mu        sync.Mutex
+	queue     []hlTask
+	workers   int
+	pending   []hlResult
+	flushSent bool
+	lastFlush time.Time
 }
 
 func highlightWorkers(tasks int) int {
@@ -1014,11 +1039,211 @@ func highlightWorkers(tasks int) int {
 
 func (v *dv) cancelHighlight() {
 	v.job++
-	if v.hlCancel != nil {
-		v.hlCancel()
-		v.hlCancel = nil
+	if v.hl != nil {
+		v.hl.cancel()
+		v.hl = nil
 	}
-	v.hlCtx = nil
+	for i := range v.segs {
+		v.segs[i].hlCancel = nil
+		v.segs[i].hlState = hlIdle
+	}
+}
+
+func (v *dv) cancelSegmentHighlight(seg int) {
+	s := &v.segs[seg]
+	if s.hlState != hlPending {
+		return
+	}
+	if s.hlCancel != nil {
+		s.hlCancel()
+		s.hlCancel = nil
+	}
+	s.hlState = hlIdle
+	if v.hl != nil {
+		v.hl.remove(seg)
+	}
+}
+
+func (v *dv) ensureHighlightJob() *hlJob {
+	if v.hl == nil {
+		parent := v.ctx
+		if parent == nil {
+			parent = context.Background()
+		}
+		ctx, cancel := context.WithCancel(parent)
+		v.hl = &hlJob{
+			v:         v,
+			id:        v.job,
+			ctx:       ctx,
+			cancel:    cancel,
+			lastFlush: time.Now(),
+		}
+	}
+	return v.hl
+}
+
+func (v *dv) highlightActive() bool {
+	if v.hl == nil {
+		return false
+	}
+	v.hl.mu.Lock()
+	active := v.hl.workers > 0 || len(v.hl.queue) > 0 || len(v.hl.pending) > 0 || v.hl.flushSent
+	v.hl.mu.Unlock()
+	return active
+}
+
+func (j *hlJob) remove(seg int) {
+	j.mu.Lock()
+	n := 0
+	for _, t := range j.queue {
+		if t.seg != seg {
+			j.queue[n] = t
+			n++
+		}
+	}
+	clear(j.queue[n:])
+	j.queue = j.queue[:n]
+	j.mu.Unlock()
+}
+
+func (j *hlJob) enqueue(tasks []hlTask, keep func(seg int) bool) (evicted []int) {
+	j.mu.Lock()
+	if len(j.queue) > 0 {
+		kept := j.queue[:0]
+		for _, t := range j.queue {
+			if keep(t.seg) {
+				kept = append(kept, t)
+			} else {
+				evicted = append(evicted, t.seg)
+			}
+		}
+		clear(j.queue[len(kept):])
+		j.queue = kept
+	}
+	// Place newly scheduled tasks (ordered visible-first) ahead of any older
+	// overscan tasks still waiting in the queue.
+	if len(j.queue) == 0 {
+		j.queue = append(j.queue, tasks...)
+	} else {
+		combined := make([]hlTask, len(tasks)+len(j.queue))
+		copy(combined, tasks)
+		copy(combined[len(tasks):], j.queue)
+		j.queue = combined
+	}
+	if j.workers == 0 {
+		j.lastFlush = time.Now()
+	}
+	want := highlightWorkers(len(j.queue) + j.workers)
+	spawn := max(want-j.workers, 0)
+	j.workers += spawn
+	j.mu.Unlock()
+
+	for range spawn {
+		go j.runWorker()
+	}
+	return evicted
+}
+
+func (j *hlJob) postFlush() {
+	j.v.cx.Post(func() {
+		j.mu.Lock()
+		batch := j.pending
+		j.pending = nil
+		j.flushSent = false
+		j.mu.Unlock()
+		v := j.v
+		if v.job != j.id || j.ctx.Err() != nil || len(batch) == 0 {
+			return
+		}
+		applied := false
+		for _, r := range batch {
+			if r.seg < 0 || r.seg >= len(v.segs) {
+				continue
+			}
+			s := &v.segs[r.seg]
+			if s.file.Collapsed || s.hlState != hlPending {
+				continue
+			}
+			if s.hlCancel != nil {
+				s.hlCancel()
+				s.hlCancel = nil
+			}
+			s.hlState = hlDone
+			copy(v.hlOld[r.oldAt:], r.old)
+			copy(v.hlNew[r.newAt:], r.new)
+			applied = true
+		}
+		if applied {
+			v.hlRev.Update(func(n int) int { return n + 1 })
+		}
+	})
+}
+
+func (j *hlJob) runWorker() {
+	for {
+		j.mu.Lock()
+		if j.ctx.Err() != nil || len(j.queue) == 0 {
+			j.workers--
+			needFlush := j.workers == 0 && len(j.pending) > 0 && !j.flushSent && j.ctx.Err() == nil
+			if needFlush {
+				j.flushSent = true
+				j.lastFlush = time.Now()
+			}
+			j.mu.Unlock()
+			if needFlush {
+				j.postFlush()
+			}
+			return
+		}
+		t := j.queue[0]
+		copy(j.queue, j.queue[1:])
+		j.queue[len(j.queue)-1] = hlTask{}
+		j.queue = j.queue[:len(j.queue)-1]
+		j.mu.Unlock()
+
+		if t.ctx.Err() != nil {
+			continue
+		}
+
+		var o, n [][]syntax.Tok
+		var ok bool
+		if t.app != nil {
+			o, ok = highlightAppContext(t.ctx, t.app, t.old)
+			if !ok {
+				continue
+			}
+			n, ok = highlightAppContext(t.ctx, t.app, t.new)
+			if !ok {
+				continue
+			}
+		} else {
+			o, ok = syntax.LexLinesContext(t.ctx, t.lexer, t.old, maxLineHighlightBytes)
+			if !ok {
+				continue
+			}
+			n, ok = syntax.LexLinesContext(t.ctx, t.lexer, t.new, maxLineHighlightBytes)
+			if !ok {
+				continue
+			}
+		}
+		if t.ctx.Err() != nil {
+			continue
+		}
+
+		j.mu.Lock()
+		if j.ctx.Err() == nil && t.ctx.Err() == nil {
+			j.pending = append(j.pending, hlResult{seg: t.seg, oldAt: t.oldAt, newAt: t.newAt, old: o, new: n})
+		}
+		needFlush := !j.flushSent && len(j.pending) > 0 && time.Since(j.lastFlush) >= hlFlushInterval
+		if needFlush {
+			j.flushSent = true
+			j.lastFlush = time.Now()
+		}
+		j.mu.Unlock()
+		if needFlush {
+			j.postFlush()
+		}
+	}
 }
 
 func highlightAppContext(ctx context.Context, app Highlighter, lines []string) ([][]syntax.Tok, bool) {
@@ -1106,14 +1331,25 @@ func flattenToks(toks []syntax.Tok) []syntax.Tok {
 	return out
 }
 
-// highlight resets cached tokens and schedules highlighting for all
+// followHighlight schedules highlighting for expanded segments as layout,
+// scrolling, or row structure brings them near the viewport.
+func (v *dv) followHighlight() {
+	v.cx.Effect(func() {
+		v.rev.Get()
+		v.geo.Get()
+		v.viewport.Get()
+		v.scrollY.Get()
+		v.cx.Untrack(func() {
+			v.scheduleHighlight(false)
+		})
+	})
+}
+
+// highlight resets cached tokens and schedules highlighting for visible
 // non-collapsed segments when built-in highlighting is enabled.
 func (v *dv) highlight() {
 	v.hlOld, v.hlNew = make([][]syntax.Tok, len(v.m.old)), make([][]syntax.Tok, len(v.m.new))
 	v.cancelHighlight()
-	for i := range v.segs {
-		v.segs[i].hlStarted = false
-	}
 	if v.noHighlight {
 		v.hlRev.Update(func(n int) int { return n + 1 })
 		return
@@ -1121,133 +1357,148 @@ func (v *dv) highlight() {
 	v.scheduleHighlight(true)
 }
 
-// scheduleHighlight lexes every expanded segment that has not been scheduled
-// yet under the current highlight job, skipping collapsed files until they are
-// expanded.
+func stripTrailingNewlines(lines []string) []string {
+	if len(lines) == 0 {
+		return nil
+	}
+	needsStrip := false
+	for _, l := range lines {
+		if len(l) > 0 && l[len(l)-1] == '\n' {
+			needsStrip = true
+			break
+		}
+	}
+	if !needsStrip {
+		return lines
+	}
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = strings.TrimSuffix(l, "\n")
+	}
+	return out
+}
+
+// highlightRowWindow returns the visible row range [visFirst, visLast) and the
+// overscan range [winFirst, winLast) around the viewport.
+func (v *dv) highlightRowWindow() (visFirst, visLast, winFirst, winLast int) {
+	n := len(v.rows)
+	if n == 0 {
+		return 0, 0, 0, 0
+	}
+	if v.p.FitContent || len(v.segs) <= 1 {
+		return 0, n, 0, n
+	}
+	vp := v.viewport.GetUntracked()
+	if vp.Height <= 0 {
+		return 0, 0, 0, 0
+	}
+	y := float32(v.scrollY.GetUntracked())
+	h := float32(vp.Height)
+	visFirst = v.rowAt(y)
+	visLast = min(v.rowAt(y+h)+1, n)
+	overscan := max(h, float32(hlMinOverscanRows)*v.lh)
+	winFirst = v.rowAt(max(y-overscan, 0))
+	winLast = min(v.rowAt(y+h+overscan)+1, n)
+	return visFirst, visLast, winFirst, winLast
+}
+
+// scheduleHighlight lexes expanded segments intersecting the viewport (and a
+// nearby overscan buffer) that have not been scheduled yet under the current
+// highlight job, prioritizing visible segments first and deferring far-offscreen
+// files until scrolling brings them near the viewport.
 func (v *dv) scheduleHighlight(bumpIfEmpty bool) {
 	if v.noHighlight {
 		return
 	}
-	strip := func(lines []string) []string {
-		if len(lines) == 0 {
-			return nil
-		}
-		out := make([]string, len(lines))
-		for i, l := range lines {
-			out[i] = strings.TrimSuffix(l, "\n")
-		}
-		return out
-	}
-
-	var tasks []hlTask
-	for i := range v.segs {
-		s := &v.segs[i]
-		if s.file.Collapsed || s.hlStarted || (s.lexer == nil && s.app == nil) {
-			continue
-		}
-		s.hlStarted = true
-		tasks = append(tasks, hlTask{
-			oldAt: s.oldAt,
-			newAt: s.newAt,
-			old:   strip(v.m.old[s.oldAt : s.oldAt+s.oldLen]),
-			new:   strip(v.m.new[s.newAt : s.newAt+s.newLen]),
-			lexer: s.lexer,
-			app:   s.app,
-		})
-	}
-	if len(tasks) == 0 {
+	visFirst, visLast, winFirst, winLast := v.highlightRowWindow()
+	if winFirst >= winLast {
 		if bumpIfEmpty {
 			v.hlRev.Update(func(n int) int { return n + 1 })
 		}
 		return
 	}
 
-	if v.hlCtx == nil {
-		parent := v.ctx
-		if parent == nil {
-			parent = context.Background()
+	firstSeg := sort.Search(len(v.segs), func(i int) bool { return v.segs[i].row1 > winFirst })
+	var visibleIdx, overscanIdx []int
+	for i := firstSeg; i < len(v.segs) && v.segs[i].row0 < winLast; i++ {
+		s := &v.segs[i]
+		if s.file.Collapsed || s.hlState != hlIdle || (s.lexer == nil && s.app == nil) || (s.oldLen == 0 && s.newLen == 0) {
+			continue
 		}
-		v.hlCtx, v.hlCancel = context.WithCancel(parent)
+		if s.row1 > visFirst && s.row0 < visLast {
+			visibleIdx = append(visibleIdx, i)
+		} else {
+			overscanIdx = append(overscanIdx, i)
+		}
 	}
-	ctx := v.hlCtx
-	job := v.job
-
-	workers := highlightWorkers(len(tasks))
-	var next atomic.Int64
-	var (
-		mu        sync.Mutex
-		pending   []hlResult
-		remaining = len(tasks)
-		scheduled bool
-		lastFlush = time.Now()
-	)
-	flush := func() {
-		v.cx.Post(func() {
-			mu.Lock()
-			batch := pending
-			pending = nil
-			scheduled = false
-			mu.Unlock()
-			if v.job != job || ctx.Err() != nil || len(batch) == 0 {
-				return
-			}
-			for _, r := range batch {
-				copy(v.hlOld[r.oldAt:], r.old)
-				copy(v.hlNew[r.newAt:], r.new)
-			}
+	total := len(visibleIdx) + len(overscanIdx)
+	if total == 0 {
+		if bumpIfEmpty {
 			v.hlRev.Update(func(n int) int { return n + 1 })
+		}
+		return
+	}
+
+	if len(overscanIdx) > 1 {
+		dist := func(idx int) int {
+			s := v.segs[idx]
+			if s.row1 <= visFirst {
+				return visFirst - s.row1
+			}
+			if s.row0 >= visLast {
+				return s.row0 - visLast
+			}
+			return 0
+		}
+		slices.SortFunc(overscanIdx, func(a, b int) int {
+			if da, db := dist(a), dist(b); da != db {
+				return da - db
+			}
+			return a - b
 		})
 	}
 
-	for range workers {
-		go func() {
-			for {
-				if ctx.Err() != nil {
-					return
-				}
-				idx := int(next.Add(1) - 1)
-				if idx >= len(tasks) {
-					return
-				}
-				t := tasks[idx]
-				var o, n [][]syntax.Tok
-				var ok bool
-				if t.app != nil {
-					o, ok = highlightAppContext(ctx, t.app, t.old)
-					if !ok {
-						return
-					}
-					n, ok = highlightAppContext(ctx, t.app, t.new)
-					if !ok {
-						return
-					}
-				} else {
-					o, ok = syntax.LexLinesContext(ctx, t.lexer, t.old, maxLineHighlightBytes)
-					if !ok {
-						return
-					}
-					n, ok = syntax.LexLinesContext(ctx, t.lexer, t.new, maxLineHighlightBytes)
-					if !ok {
-						return
-					}
-				}
-				if ctx.Err() != nil {
-					return
-				}
-				mu.Lock()
-				pending = append(pending, hlResult{oldAt: t.oldAt, newAt: t.newAt, old: o, new: n})
-				remaining--
-				needFlush := !scheduled && (remaining == 0 || time.Since(lastFlush) >= hlFlushInterval)
-				if needFlush {
-					scheduled = true
-					lastFlush = time.Now()
-				}
-				mu.Unlock()
-				if needFlush {
-					flush()
-				}
+	job := v.ensureHighlightJob()
+	tasks := make([]hlTask, 0, total)
+	addTask := func(i int) {
+		s := &v.segs[i]
+		segCtx, segCancel := context.WithCancel(job.ctx)
+		s.hlState = hlPending
+		s.hlCancel = segCancel
+		tasks = append(tasks, hlTask{
+			seg:   i,
+			ctx:   segCtx,
+			oldAt: s.oldAt,
+			newAt: s.newAt,
+			old:   stripTrailingNewlines(v.m.old[s.oldAt : s.oldAt+s.oldLen]),
+			new:   stripTrailingNewlines(v.m.new[s.newAt : s.newAt+s.newLen]),
+			lexer: s.lexer,
+			app:   s.app,
+		})
+	}
+	for _, i := range visibleIdx {
+		addTask(i)
+	}
+	for _, i := range overscanIdx {
+		addTask(i)
+	}
+
+	evicted := job.enqueue(tasks, func(seg int) bool {
+		if seg < 0 || seg >= len(v.segs) {
+			return false
+		}
+		s := v.segs[seg]
+		return !s.file.Collapsed && s.row1 > winFirst && s.row0 < winLast
+	})
+	for _, seg := range evicted {
+		s := &v.segs[seg]
+		if s.hlState == hlPending {
+			if s.hlCancel != nil {
+				s.hlCancel()
+				s.hlCancel = nil
 			}
-		}()
+			s.hlState = hlIdle
+		}
 	}
 }
 
@@ -2174,15 +2425,16 @@ func (v *dv) toggleFile(path string) {
 	for i := range v.segs {
 		if v.segs[i].file.Path == path {
 			v.segs[i].file.Collapsed = v.collapsed[path]
+			if v.collapsed[path] {
+				v.cancelSegmentHighlight(i)
+			}
 			if v.p.OnFileToggle != nil {
 				v.p.OnFileToggle(v.segs[i].file)
 			}
 		}
 	}
 	v.build()
-	if !v.collapsed[path] {
-		v.scheduleHighlight(false)
-	}
+	v.scheduleHighlight(false)
 }
 
 // nav is the change gone to last, while the view stays where it went:
