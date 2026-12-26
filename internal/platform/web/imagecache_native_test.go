@@ -50,7 +50,7 @@ func TestBrowserCanvasCacheReleasesImagesUnderBytePressure(t *testing.T) {
 			t.Fatalf("retained %d unkept bytes above budget", bytes)
 		}
 	}
-	if !first.img.Call("hasAttribute", "src").Bool() {
+	if !hasSource(first.img) {
 		t.Fatal("kept image was released under pressure")
 	}
 	s.setImageCacheLimit(0)
@@ -58,7 +58,7 @@ func TestBrowserCanvasCacheReleasesImagesUnderBytePressure(t *testing.T) {
 		t.Fatalf("zero budget retained %d entries, want the kept one", s.canvasImages.len())
 	}
 	s.releaseCanvasImage(sources[0].Key())
-	if s.canvasImages.len() != 0 || first.img.Call("hasAttribute", "src").Bool() || first.object || first.url != "" {
+	if s.canvasImages.len() != 0 || hasSource(first.img) || first.object || first.url != "" {
 		t.Fatal("last release retained the image or its blob URL")
 	}
 }

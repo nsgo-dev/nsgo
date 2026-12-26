@@ -28,6 +28,7 @@ func TestSurfaceCloseReleasesResourcesAndUnblocksRun(t *testing.T) {
 			portClosed: 0,
 			videoPaused: 0,
 			videoLoaded: 0,
+			srcRemoved: 0,
 			imgCleared: 0,
 			removedEls: 0,
 			nextId: 1,
@@ -54,7 +55,9 @@ func TestSurfaceCloseReleasesResourcesAndUnblocksRun(t *testing.T) {
 					}
 				},
 				remove() { state.removedEls++; },
-				removeAttribute(attr) { if (attr === "src") state.imgCleared++; },
+				removeAttribute(attr) { if (attr === "src") state.srcRemoved++; },
+				getAttribute(attr) { return attr === "src" ? this.source ?? null : null; },
+				set src(url) { this.source = url; if (url === "") state.imgCleared++; },
 				pause() { state.videoPaused++; },
 				load() { state.videoLoaded++; },
 			};
@@ -191,6 +194,7 @@ func TestSurfaceCloseReleasesResourcesAndUnblocksRun(t *testing.T) {
 	portFn := js.FuncOf(func(js.Value, []js.Value) any { return nil })
 	portObj.Set("onmessage", portFn)
 	imgEl := helper.Call("makeTarget")
+	imgEl.Set("src", "a.png")
 	v := &view{
 		id:    1,
 		el:    viewEl,
@@ -262,8 +266,8 @@ func TestSurfaceCloseReleasesResourcesAndUnblocksRun(t *testing.T) {
 	if got := state.Get("videoPaused").Int(); got != 1 || state.Get("videoLoaded").Int() != 1 {
 		t.Fatalf("video cleanup counts paused=%d loaded=%d, want 1, 1", state.Get("videoPaused").Int(), state.Get("videoLoaded").Int())
 	}
-	if got := state.Get("imgCleared").Int(); got != 2 {
-		t.Fatalf("imgCleared = %d, want 2 (video src + image src)", got)
+	if removed, cleared := state.Get("srcRemoved").Int(), state.Get("imgCleared").Int(); removed != 1 || cleared != 1 {
+		t.Fatalf("srcRemoved = %d, imgCleared = %d, want 1 (video) and 1 (image)", removed, cleared)
 	}
 	if hostClosed != 1 {
 		t.Fatalf("closeHost called %d times, want 1", hostClosed)

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -1032,8 +1033,44 @@ func (p *webPage) do(op webOp, data *any) error {
 		}
 		*data = shot.Data
 		return nil
+	case "nodes":
+		n, err := p.liveNodes()
+		*data = n
+		return err
 	}
 	return fmt.Errorf("unknown op %q", op.Op)
+}
+
+// liveNodes collects the page's garbage and returns how many DOM nodes are left, those outside the document included.
+func (p *webPage) liveNodes() (int, error) {
+	if _, err := p.call("Performance.enable", nil); err != nil {
+		return 0, err
+	}
+	// A node can take a second collection, as one frees what another pointed to it from.
+	for range 3 {
+		if _, err := p.call("HeapProfiler.collectGarbage", nil); err != nil {
+			return 0, err
+		}
+	}
+	raw, err := p.call("Performance.getMetrics", nil)
+	if err != nil {
+		return 0, err
+	}
+	var res struct {
+		Metrics []struct {
+			Name  string
+			Value float64
+		}
+	}
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return 0, err
+	}
+	for _, m := range res.Metrics {
+		if m.Name == "Nodes" {
+			return int(m.Value), nil
+		}
+	}
+	return 0, errors.New("the browser counts no DOM nodes")
 }
 
 // cdpKey is a key as the browser's key events name it: its DOM key and code, its Windows key code and the text it types.
