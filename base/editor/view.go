@@ -415,11 +415,21 @@ func (e *ed) textArea() core.Node {
 			OnRelease:   func(core.ResponderEvent) { e.dragEnd() },
 			OnTerminate: func(core.ResponderEvent) { e.dragEnd() }}
 	} else {
+		box.OnPressDown = func(core.PressEvent) { e.touchDown() }
+		box.OnPressUp = func(core.PressEvent) { e.touchUp() }
 		box.OnPress = func(ev core.PressEvent) {
 			e.tap(ev.Position)
 			e.textPress(ev.Position, ev.PagePosition, ev.Modifiers, max(ev.Clicks, 1))
 		}
-		box.OnLongPress = func(ev core.PressEvent) { e.longPress(ev.Position) }
+		box.OnLongPress = func(ev core.PressEvent) { e.longPressAt(ev.Position, ev.PagePosition) }
+		box.Responder = &core.Responder{
+			Claims:      []core.TouchClaim{{OnMove: true, Ask: func(ev core.ResponderEvent) bool { return e.sweepArmed(ev.PagePosition) }}},
+			Keep:        true,
+			OnGrant:     func(ev core.ResponderEvent) { e.beginSweep(); e.sweepTo(ev.PagePosition) },
+			OnMove:      func(ev core.ResponderEvent) { e.sweepTo(ev.PagePosition) },
+			OnRelease:   func(core.ResponderEvent) { e.endSweep() },
+			OnTerminate: func(core.ResponderEvent) { e.endSweep() },
+		}
 	}
 	box.Children = []core.Node{
 		e.layer(func() []rect { return e.lineRects() }),
@@ -1640,7 +1650,8 @@ func (e *ed) sinkView() core.Node {
 				})
 			}
 		},
-		OnChange: e.sinkChanged,
+		OnEditAction: e.editAction,
+		OnChange:     e.sinkChanged,
 		// A software keyboard's Return and Backspace reach no key binding:
 		// Return submits, keeping the keyboard, and Backspace in an empty
 		// sink changes nothing.
@@ -1671,6 +1682,7 @@ func (e *ed) sinkView() core.Node {
 		},
 		OnBlur: func() {
 			e.focused.Set(false)
+			e.clearTouchInteraction()
 			e.endCompletion()
 			e.endSnippet()
 			if e.p.OnBlur != nil {
@@ -1881,6 +1893,10 @@ func matchSpans(label string, hits []int, style core.Style, class string) []core
 // tap is a tap on a touch screen: the caret where it lands, the word
 // under it on a second tap.
 func (e *ed) tap(pt core.Point) {
+	if e.touch.dragged {
+		e.touch.dragged = false
+		return
+	}
 	now := e.cx.Now()
 	double := now.Sub(e.lastTap) < doubleTap
 	e.lastTap = now
@@ -1889,7 +1905,8 @@ func (e *ed) tap(pt core.Point) {
 		e.longPress(pt)
 		return
 	}
-	if e.touchSel != nil && e.touchSel.at(e.posAt(pt)) {
+	if e.touchSel != nil && !e.st.primary().empty() && e.touchSel.at(e.posAt(pt)) {
+		e.openEditMenu()
 		e.contextMenuAt()
 		return
 	}
@@ -1900,32 +1917,45 @@ func (e *ed) tap(pt core.Point) {
 // longPress selects the word under the finger, the touch selection with
 // handles, and asks for the edit menu over it.
 func (e *ed) longPress(pt core.Point) {
+	e.selectWordForTouch(pt)
+	e.openEditMenu()
+	e.contextMenuAt()
+}
+
+// longPressAt handles a live long-press gesture on touch screens: selects the
+// word under the finger, arms a word-by-word sweep while the finger remains
+// down, and defers the edit menu until lift or sweep completion.
+func (e *ed) longPressAt(pt, page core.Point) {
+	e.selectWordForTouch(pt)
+	sel := e.st.primary()
+	e.touch.pressPage = page
+	e.touch.hasSweep = true
+	e.touch.sweepFrom = sel.start()
+	e.touch.sweepTo = sel.end()
+	e.touch.sweeping = false
+	e.touch.menuOnLift = true
+}
+
+func (e *ed) selectWordForTouch(pt core.Point) {
 	p := e.posAt(pt)
 	a, b := e.st.lang.wordAt(e.st.line(p.line), p.col)
 	sel := selection{anchor: pos{p.line, a}, head: pos{p.line, b}, goal: -1}
 	e.st.setSels([]selection{sel})
 	e.moved()
-	e.touchSel = &sel
+	if !sel.empty() {
+		e.touchSel = &sel
+	}
 	e.selRev.Update(inc)
 	e.sinkRef.Focus()
-	e.contextMenuAt()
 }
 
 func (e *ed) contextMenuAt() {
 	if e.p.OnContextMenu == nil || e.touchSel == nil {
 		return
 	}
-	box, _ := e.box.Bounds()
-	rs := e.spanRects(e.touchSel.start(), e.touchSel.end(), &e.styles().Selection, e.p.Classes.Selection, nil)
-	var b core.Bounds
-	for i, r := range rs {
-		rb := core.Bounds{Origin: core.Point{X: box.Origin.X + core.Points(r.x), Y: box.Origin.Y + core.Points(r.y)},
-			Size: core.Size{Width: core.Points(r.w), Height: core.Points(r.h)}}
-		if i == 0 {
-			b = rb
-			continue
-		}
-		b = union(b, rb)
+	b, ok := e.touchSelectionBounds()
+	if !ok {
+		return
 	}
 	e.p.OnContextMenu(ContextMenuEvent{Position: e.position(e.touchSel.head), At: core.Point{X: b.Origin.X + b.Size.Width/2, Y: b.Origin.Y},
 		Selection: b})
@@ -1938,13 +1968,12 @@ func union(a, b core.Bounds) core.Bounds {
 	return core.Bounds{Origin: core.Point{X: x0, Y: y0}, Size: core.Size{Width: x1 - x0, Height: y1 - y0}}
 }
 
-// handles are a touch selection's handles: a knob at each end that a
-// finger drags, the other end staying.
+// handles are a touch selection's handles: a knob and stem at each end that a
+// finger drags with the opposite endpoint pinned at grant.
 func (e *ed) handles() core.Node {
-	knob := 16 * float32(1)
 	shown := func() bool {
 		e.selRev.Get()
-		return e.touchSel != nil && e.focused.Get() && len(e.st.sels) == 1
+		return e.touchSel != nil && e.focused.Get() && len(e.st.sels) == 1 && !e.st.primary().empty()
 	}
 	return core.Show{When: shown, Then: func(cx *core.Scope) core.Node {
 		handle := func(start bool) core.Node {
@@ -1955,8 +1984,43 @@ func (e *ed) handles() core.Node {
 				}
 				return p.end()
 			}
+			knob := core.View{
+				Class:         e.p.Classes.SelectionHandle,
+				PointerEvents: core.PointerEventsNone,
+				Style:         core.Style{Width: core.Pt(touchKnobSize), Height: core.Pt(touchKnobSize), CornerRadius: touchKnobSize / 2},
+				StyleFunc:     func() core.Style { return e.styles().SelectionHandle },
+			}
+			slot := core.View{
+				PointerEvents: core.PointerEventsNone,
+				Style:         core.Style{Height: core.Pt(touchKnobRoom), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+				Children:      []core.Node{knob},
+			}
+			stem := core.View{
+				Class:         e.p.Classes.SelectionHandle,
+				PointerEvents: core.PointerEventsNone,
+				Style:         core.Style{Width: core.Pt(touchStemWidth), Height: core.Pct(100), CornerRadius: touchStemWidth / 2},
+				StyleFunc:     func() core.Style { return e.styles().SelectionHandle },
+			}
+			line := core.View{
+				PointerEvents: core.PointerEventsNone,
+				StyleFunc: func() core.Style {
+					e.selRev.Get()
+					e.marksRev.Get()
+					e.geoRev.Get()
+					row := e.st.disp.rowOf(end())
+					return core.Style{Height: core.Pt(core.Points(e.rowHeight(row))), AlignItems: core.AlignCenter}
+				},
+				Children: []core.Node{stem},
+			}
+			kids := []core.Node{line, slot}
+			slop := core.Edges{Right: touchHandleSlop, Bottom: touchHandleSlop}
+			if start {
+				kids = []core.Node{slot, line}
+				slop = core.Edges{Top: touchHandleSlop, Left: touchHandleSlop}
+			}
 			return core.View{
-				TestID: map[bool]string{true: "selection-handle-start", false: "selection-handle-end"}[start],
+				TestID:  map[bool]string{true: "selection-handle-start", false: "selection-handle-end"}[start],
+				HitSlop: slop,
 				StyleFunc: func() core.Style {
 					e.selRev.Get()
 					e.marksRev.Get()
@@ -1966,27 +2030,25 @@ func (e *ed) handles() core.Node {
 					rh := e.rowHeight(row)
 					y := e.rowTop(row)
 					if start {
-						y -= knob
+						y -= touchKnobRoom
 					}
-					return core.Style{Position: core.Absolute, Left: core.Pt(core.Points(e.xOf(p) - knob)), Top: core.Pt(core.Points(y)),
-						Width: core.Pt(core.Points(2 * knob)), Height: core.Pt(core.Points(rh + knob)), AlignItems: core.AlignCenter,
-						JustifyContent: map[bool]core.Justify{true: core.JustifyStart, false: core.JustifyEnd}[start]}
+					return core.Style{
+						Position: core.Absolute,
+						Left:     core.Pt(core.Points(e.xOf(p) - touchHandleWidth/2)),
+						Top:      core.Pt(core.Points(y)),
+						Width:    core.Pt(touchHandleWidth),
+						Height:   core.Pt(core.Points(rh + touchKnobRoom)),
+					}
 				},
-				Responder: &core.Responder{Claims: []core.TouchClaim{{}}, Keep: true, OnMove: func(ev core.ResponderEvent) {
-					box, _ := e.box.Bounds()
-					p := e.posAt(core.Point{X: ev.PagePosition.X - box.Origin.X, Y: ev.PagePosition.Y - box.Origin.Y})
-					sel := e.st.primary()
-					other := sel.end()
-					if !start {
-						other = sel.start()
-					}
-					next := selection{anchor: other, head: p, goal: -1}
-					e.st.setSels([]selection{next})
-					e.touchSel = &next
-					e.selRev.Update(inc)
-				}, OnRelease: func(core.ResponderEvent) { e.contextMenuAt() }},
-				Children: []core.Node{core.View{Class: e.p.Classes.SelectionHandle, Style: core.Style{Width: core.Pt(10), Height: core.Pt(10)},
-					StyleFunc: func() core.Style { return e.styles().SelectionHandle }}},
+				Responder: &core.Responder{
+					Claims:      []core.TouchClaim{{}},
+					Keep:        true,
+					OnGrant:     func(ev core.ResponderEvent) { e.beginHandleDrag(start, ev.PagePosition) },
+					OnMove:      func(ev core.ResponderEvent) { e.handleDragTo(ev.PagePosition) },
+					OnRelease:   func(core.ResponderEvent) { e.endHandleDrag() },
+					OnTerminate: func(core.ResponderEvent) { e.endHandleDrag() },
+				},
+				Children: kids,
 			}
 		}
 		return core.Group{handle(true), handle(false)}

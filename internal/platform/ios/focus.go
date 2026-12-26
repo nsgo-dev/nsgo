@@ -192,6 +192,17 @@ func (v *view) beginPress() {
 		long.Kind, long.ID = driver.EventLongPress, v.id
 		time.AfterFunc(v.longPressDelay(), func() {
 			if v.pressing.Load() && !v.pressMoved.Load() && v.longFired.CompareAndSwap(false, true) {
+				if v.events.Has(driver.EventTouch) {
+					// Pre-emptively inhibit enclosing scroll views and sheet
+					// pull-to-dismiss on the main thread so moving the finger
+					// immediately after long-press sweeps smoothly instead of
+					// losing a race to UIScrollViewPanGestureRecognizer.
+					apple.OnMain(func() {
+						if v.pressing.Load() && v.surface != nil && !v.surface.closed && !v.surface.ending && v.native != 0 {
+							v.surface.blockNative(v)
+						}
+					})
+				}
 				e.Dispatch(long)
 			}
 		})

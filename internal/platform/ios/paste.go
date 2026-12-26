@@ -123,7 +123,11 @@ func (v *view) openEditMenu(bounds driver.Bounds, actions driver.EditAction) {
 		return
 	}
 	surfRect := apple.Rect(float64(bounds.Origin.X), float64(bounds.Origin.Y), float64(bounds.Size.Width), float64(bounds.Size.Height))
-	rect := objc.Send[apple.CGRect](in.field, sel("convertRect:fromView:"), surfRect, v.surface.native)
+	coordRoot := v.surface.native
+	if sh := v.surface.enclosingSheet(v); sh != nil {
+		coordRoot = sh.native
+	}
+	rect := objc.Send[apple.CGRect](in.field, sel("convertRect:fromView:"), surfRect, coordRoot)
 	in.editMenuGen++
 	in.editMenu = actions
 	in.editMenuRect = rect

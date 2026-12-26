@@ -225,6 +225,7 @@ type ed struct {
 	unit      int
 	lastTap   time.Time
 	touchSel  *selection
+	touch     touchState
 	hlRunning bool
 	// block is a block drag's press: its row and x in the rows' box.
 	block   bool
@@ -711,6 +712,7 @@ func (e *ed) selMoved() {
 	e.selRev.Update(inc)
 	e.checkCompletion()
 	e.touchSel = nil
+	e.clearTouchInteraction()
 	e.hideInline()
 	if !e.restoring {
 		e.recordSelections()

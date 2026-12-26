@@ -345,6 +345,230 @@ func TestSheetEditorTouchSelectionHandleDragsWithoutDismiss(t *testing.T) {
 	}
 }
 
+func TestSheetEditorLongPressSweepAndHandleInversion(t *testing.T) {
+	const wait = 10 * time.Second
+	var (
+		ref       editor.Ref
+		opened    atomic.Bool
+		mu        sync.Mutex
+		dismissed bool
+	)
+	lines := []string{
+		"line 01 alpha beta gamma delta",
+		"line 02 alpha beta gamma delta",
+		"line 03 alpha beta gamma delta",
+		"line 04 alpha beta gamma delta",
+		"line 05 alpha beta gamma delta",
+		"line 06 alpha beta gamma delta",
+		"line 07 alpha beta gamma delta",
+		"line 08 alpha beta gamma delta",
+		"line 09 alpha beta gamma delta",
+		"line 10 alpha beta gamma delta",
+		"line 11 alpha beta gamma delta",
+		"line 12 alpha beta gamma delta",
+		"line 13 alpha beta gamma delta",
+		"line 14 alpha beta gamma delta",
+		"line 15 alpha beta gamma delta",
+		"line 16 alpha beta gamma delta",
+		"line 17 alpha beta gamma delta",
+		"line 18 alpha beta gamma delta",
+		"line 19 alpha beta gamma delta",
+		"line 20 alpha beta gamma delta",
+		"line 21 alpha beta gamma delta",
+		"line 22 alpha beta gamma delta",
+		"line 23 alpha beta gamma delta",
+		"line 24 alpha beta gamma delta",
+		"line 25 alpha beta gamma delta",
+		"line 26 alpha beta gamma delta",
+		"line 27 alpha beta gamma delta",
+		"line 28 alpha beta gamma delta",
+		"line 29 alpha beta gamma delta",
+		"line 30 alpha beta gamma delta",
+	}
+	text := ""
+	for _, l := range lines {
+		text += l + "\n"
+	}
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{FlexGrow: 1},
+			Children: []core.Node{
+				base.Dialog{
+					DefaultOpen:  true,
+					Presentation: core.ModalPageSheet,
+					PopupStyle:   core.Style{Width: core.Pct(100), Height: core.Pct(100), Padding: core.All(20)},
+					OnOpen:       func() { opened.Store(true) },
+					OnOpenChange: func(open bool, _ base.Reason) {
+						if !open {
+							mu.Lock()
+							dismissed = true
+							mu.Unlock()
+						}
+					},
+					Children: []core.Node{
+						editor.Editor{
+							Ref:           &ref,
+							DefaultValue:  text,
+							ReadOnly:      true,
+							NoLineNumbers: true,
+							Style:         core.Style{FlexGrow: 1, FontSize: 20},
+						},
+					},
+				},
+			},
+		}
+	})
+
+	onGraph := func(fn func()) {
+		t.Helper()
+		done := make(chan struct{})
+		app.Post(func() {
+			defer close(done)
+			fn()
+		})
+		app.Settle()
+		select {
+		case <-done:
+		case <-time.After(wait):
+			t.Fatal("app goroutine did not run")
+		}
+	}
+	orderedSelection := func() (editor.Position, editor.Position) {
+		var s editor.Selection
+		onGraph(func() {
+			if sels := ref.Selections(); len(sels) > 0 {
+				s = sels[len(sels)-1]
+			}
+		})
+		a, b := s.Anchor, s.Head
+		if b.Line < a.Line || (b.Line == a.Line && b.Column < a.Column) {
+			return b, a
+		}
+		return a, b
+	}
+
+	app.WaitUntil(wait, func() bool {
+		return opened.Load() && ios.SheetStateForTest().Presented
+	})
+	app.WaitFor("id:editor-text", wait)
+	app.Settle()
+
+	// 1. Long-press on line 06 (~Y=150) WITHOUT lifting, then drag downward +140pt.
+	// Must sweep across multiple lines without UIScrollView stealing the drag or pageSheet shifting.
+	edView := app.Find("id:editor-text")
+	sweepStartWin, ok := ios.WindowPointForTest(edView.ID, driver.Point{X: 110, Y: 150})
+	if !ok {
+		t.Fatal("editor-text has no window coordinates")
+	}
+
+	initialOriginY := ios.SheetStateForTest().OriginY
+	var maxShiftY float64
+	stopPoll := make(chan struct{})
+	pollDone := make(chan struct{})
+	go func() {
+		defer close(pollDone)
+		for {
+			select {
+			case <-stopPoll:
+				return
+			default:
+				cur := ios.SheetStateForTest()
+				mu.Lock()
+				if cur.Presented && cur.OriginY-initialOriginY > maxShiftY {
+					maxShiftY = cur.OriginY - initialOriginY
+				}
+				mu.Unlock()
+				time.Sleep(8 * time.Millisecond)
+			}
+		}
+	}()
+
+	sweepEndWin := driver.Point{X: sweepStartWin.X + 20, Y: sweepStartWin.Y + 140}
+	if err := ios.NativeDragWindowForTest([]driver.Point{sweepStartWin, sweepEndWin}, 750*time.Millisecond); err != nil {
+		close(stopPoll)
+		<-pollDone
+		t.Fatal(err)
+	}
+	close(stopPoll)
+	<-pollDone
+	app.WaitFor("id:selection-handle-start", wait)
+	app.WaitFor("id:selection-handle-end", wait)
+	app.Settle()
+
+	sweepFrom, sweepTo := orderedSelection()
+	st := ios.SheetStateForTest()
+	mu.Lock()
+	gotDismissed := dismissed
+	gotShiftY := maxShiftY
+	mu.Unlock()
+	t.Logf("long-press sweep: from=%+v to=%+v maxSheetShiftY=%.1f presented=%v modalInPres=%v",
+		sweepFrom, sweepTo, gotShiftY, st.Presented, st.ModalInPresentation)
+	if !st.Presented || gotDismissed {
+		t.Fatalf("long-press sweep dismissed pageSheet: presented=%v dismissed=%v", st.Presented, gotDismissed)
+	}
+	if gotShiftY > 1 {
+		t.Errorf("pageSheet shifted %.1fpt during long-press sweep, want <= 1pt", gotShiftY)
+	}
+	if sweepTo.Line-sweepFrom.Line < 3 {
+		t.Fatalf("long-press without lifting + downward drag did not sweep across multiple lines: from=%+v to=%+v", sweepFrom, sweepTo)
+	}
+	if st.ModalInPresentation {
+		t.Errorf("isModalInPresentation remained true after long-press sweep ended")
+	}
+
+	// 2. Drag selection-handle-end UPWARD past sweepFrom -> selection must invert
+	// with sweepFrom pinned as the new end (not pushing sweepFrom upward).
+	endHandle := app.Find("id:selection-handle-end")
+	eb := endHandle.Bounds()
+	endWin, ok := ios.WindowPointForTest(endHandle.ID, driver.Point{X: eb.Size.Width / 2, Y: eb.Size.Height - 6})
+	if !ok {
+		t.Fatal("selection-handle-end has no window coordinates")
+	}
+	upTargetWin := driver.Point{X: sweepStartWin.X, Y: sweepStartWin.Y - 100}
+	if err := ios.NativeDragWindowForTest([]driver.Point{endWin, upTargetWin}, 0); err != nil {
+		t.Fatal(err)
+	}
+	app.Settle()
+
+	invFrom, invTo := orderedSelection()
+	t.Logf("upward handle inversion: origStart=%+v gotFrom=%+v gotTo=%+v", sweepFrom, invFrom, invTo)
+	if invTo != sweepFrom {
+		t.Fatalf("dragging end handle above start pushed the anchor: want newEnd=%+v, got from=%+v to=%+v",
+			sweepFrom, invFrom, invTo)
+	}
+	if invFrom.Line >= sweepFrom.Line-1 {
+		t.Fatalf("dragging end handle above start did not extend inverted selection upward: from=%+v to=%+v", invFrom, invTo)
+	}
+
+	// 3. Drag selection-handle-start DOWNWARD past invTo -> selection must invert
+	// back downward with invTo pinned as the new start.
+	startHandle := app.Find("id:selection-handle-start")
+	sb := startHandle.Bounds()
+	startWin, ok := ios.WindowPointForTest(startHandle.ID, driver.Point{X: sb.Size.Width / 2, Y: 6})
+	if !ok {
+		t.Fatal("selection-handle-start has no window coordinates")
+	}
+	downTargetWin := driver.Point{X: sweepStartWin.X, Y: sweepStartWin.Y + 130}
+	if err := ios.NativeDragWindowForTest([]driver.Point{startWin, downTargetWin}, 0); err != nil {
+		t.Fatal(err)
+	}
+	app.Settle()
+
+	downFrom, downTo := orderedSelection()
+	t.Logf("downward handle inversion: origEnd=%+v gotFrom=%+v gotTo=%+v", invTo, downFrom, downTo)
+	if downFrom != invTo {
+		t.Fatalf("dragging start handle below end pushed the anchor: want newStart=%+v, got from=%+v to=%+v",
+			invTo, downFrom, downTo)
+	}
+	if downTo.Line <= invTo.Line+1 {
+		t.Fatalf("dragging start handle below end did not extend inverted selection downward: from=%+v to=%+v", downFrom, downTo)
+	}
+	if ios.SheetStateForTest().ModalInPresentation {
+		t.Errorf("isModalInPresentation remained true after handle inversion drag ended")
+	}
+}
+
 func TestSheetResponderPreservesNoCloseOnSwipe(t *testing.T) {
 	const wait = 10 * time.Second
 	var opened atomic.Bool
