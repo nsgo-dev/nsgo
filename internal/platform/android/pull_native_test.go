@@ -138,3 +138,30 @@ func TestScrollTouchEndsReleasedPull(t *testing.T) {
 		t.Errorf("a pull that refreshes reported %q, want %q", heard, want)
 	}
 }
+
+// refreshRoom is the room of the spinner.
+const refreshRoom core.Points = 56
+
+// TestScrollTouchRefreshingKeepsContent turns Refreshing on and off by the app: further down the content stays and its end is within reach, at the top it makes room, and closing leaves none.
+func TestScrollTouchRefreshingKeepsContent(t *testing.T) {
+	p := openPullStage(t)
+	on := func(is bool) { p.do(func() { p.refreshing.Set(is) }) }
+	p.do(func() { p.ref.ScrollTo(core.Point{Y: 500}, false) })
+	on(true)
+	p.want("refreshing further down", 500)
+	p.do(func() { p.ref.ScrollToEnd(false) })
+	p.want("refreshing at the end", 1600)
+	on(false)
+	p.want("refreshed at the end", 1600)
+	on(true)
+	p.do(func() { p.ref.ScrollTo(core.Point{}, false) })
+	p.want("scrolled to the top while refreshing", 0)
+	on(false)
+	p.want("refreshed at the top", 0)
+	on(true)
+	p.want("refreshing at the top", -refreshRoom)
+	p.do(func() { p.ref.ScrollBy(core.Point{Y: 30}) })
+	p.want("with half the room scrolled away", 30-refreshRoom)
+	on(false)
+	p.want("refreshed with half the room in sight", 0)
+}

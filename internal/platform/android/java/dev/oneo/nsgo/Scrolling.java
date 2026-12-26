@@ -6,6 +6,7 @@ import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.Rect;
 import android.graphics.Shader;
 import android.os.SystemClock;
 import android.view.Gravity;
@@ -408,6 +409,8 @@ final class Scrolling {
         private float pull, pullTarget;
         /** The finger's place from which it pulls: where the content came to its top. */
         private float pullY;
+        /** The refresh room, in pixels, that the scroll range has below the content, which the pull moves down by it. */
+        private int room;
         /** Whether the content closing a pull the user let go is a scroll that has yet to end. */
         private boolean ending;
         private boolean pulling, refreshing;
@@ -439,6 +442,11 @@ final class Scrolling {
         int range() {
             if (horizontal) return Math.max(content.getWidth() + view.getPaddingLeft() + view.getPaddingRight() - view.getWidth(), 0);
             return Math.max(content.getHeight() + view.getPaddingTop() + view.getPaddingBottom() - view.getHeight(), 0);
+        }
+
+        /** Where offset 0 is in the range, in pixels: below the leading inset and what the pull keeps above the content. */
+        private float lead() {
+            return horizontal ? config.insetLeft * density : config.insetTop * density + pull;
         }
 
         float offsetX() {
@@ -482,7 +490,7 @@ final class Scrolling {
          */
         int insetBars(Canvas canvas) {
             Config c = config;
-            if (!c.barInset()) return -1;
+            if (!c.barInset() && room == 0) return -1;
             // The system header covers its part of the content inset still.
             int barTop = Math.round((c.barTop + c.headerInset) * density), barRight = Math.round(c.barRight * density);
             int barBottom = Math.round(c.barBottom * density), barLeft = Math.round(c.barLeft * density);
@@ -493,7 +501,12 @@ final class Scrolling {
             // How far to move the bar across, towards the content: the horizontal bar sits at the bottom, the
             // vertical one on the side the platform puts it (the left in a right-to-left layout).
             int shift;
-            if (horizontal) {
+            if (!c.barInset()) {
+                // Only the refresh room is no part of the platform's track.
+                start = padStart;
+                end = padEnd - room;
+                shift = 0;
+            } else if (horizontal) {
                 shift = view.getPaddingBottom() - (barBottom + keyboardPad);
             } else if (barOnLeft(view)) {
                 shift = barLeft - view.getPaddingLeft();
@@ -533,7 +546,7 @@ final class Scrolling {
         private void pad() {
             Config c = config;
             view.setPadding(Math.round(c.insetLeft * density), Math.round(c.insetTop * density),
-                    Math.round(c.insetRight * density), Math.round(c.insetBottom * density) + keyboardPad);
+                    Math.round(c.insetRight * density), Math.round(c.insetBottom * density) + keyboardPad + room);
         }
 
         /**
@@ -566,7 +579,7 @@ final class Scrolling {
 
         void scrollTo(float x, float y, boolean animated) {
             stop();
-            int target = Math.max(0, Math.round((horizontal ? x + config.insetLeft : y + config.insetTop) * density));
+            int target = Math.max(0, Math.round((horizontal ? x : y) * density + lead()));
             int end = range();
             if (!animated && target > end && shrinking()) {
                 // The core uses the final layout, but Android clamps against the
@@ -622,6 +635,14 @@ final class Scrolling {
             }
             host.scrollApplied(1);
             if (d == 0) return;
+            if (motion != null) carry += d;
+            move(pos() + d);
+        }
+
+        /** Moves the view as the pull takes or gives room above the content, which stays where it is; a motion in flight or a command goes along. */
+        private void shift(int d) {
+            if (d == 0) return;
+            if (resizeCommands != 0) resizeTarget = Math.max(0, resizeTarget + d);
             if (motion != null) carry += d;
             move(pos() + d);
         }
@@ -842,7 +863,7 @@ final class Scrolling {
             float pos = pos() / density;
             float max = range() / density;
             if (config.snaps()) {
-                float lead = horizontal ? config.insetLeft : config.insetTop;
+                float lead = lead() / density;
                 float viewport = (horizontal ? view.getWidth() : view.getHeight()) / density;
                 float length = max + viewport - lead; // the content and its trailing inset
                 float to = ScrollPhysics.snapTarget(config.interval, config.alignment, config.offsets, config.paging, config.oneStep,
@@ -924,15 +945,28 @@ final class Scrolling {
 
         /** Shows the spinner, or the app's indicator, and its room above the content, or takes them away. */
         void setRefreshing(boolean on) {
-            float room = config.refreshSpace() * density;
-            if (on == refreshing && !(on && !pulling && pullTarget != room)) return;
+            int space = Math.round(config.refreshSpace() * density);
+            if (on == refreshing && !(on && !pulling && pullTarget != space)) return;
             refreshing = on;
             if (pulling) return;
-            settlePull(on ? room : 0);
+            settlePull(on ? space : 0);
         }
 
-        private void settlePull(float to) {
+        /** Leaves to pixels above the content. It slides there when that shows; further down, where the room is out of sight, it stays. */
+        private void settlePull(int to) {
             pullTarget = to;
+            content.animate().cancel();
+            if (room != to) {
+                room = to;
+                pad();
+            }
+            // The part of the change scrolled out of sight.
+            int change = to > pull ? pos() > 0 ? Math.round(to - pull) : 0 : -Math.min(pos(), (int) (pull - to));
+            if (change != 0) {
+                pull += change;
+                content.setTranslationY(pull);
+                shift(change);
+            }
             showSpinner(to > 0 || pull > 0);
             content.animate().translationY(to).setDuration(ANIMATION).setUpdateListener(a -> {
                 pull = content.getTranslationY();
@@ -952,11 +986,15 @@ final class Scrolling {
             return Math.round((config.refreshSpace() * density - side) / 2 + config.insetTop * density);
         }
 
-        /** Keeps a spinner on screen in the middle of its room as the top inset changes. */
-        private void placeSpinner() {
+        /** Keeps a spinner in the middle of its room as the top inset changes and the room scrolls. */
+        void placeSpinner() {
             if (spinner == null) return;
+            spinner.setTranslationY(-pos());
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) spinner.getLayoutParams();
             int top = spinnerTop(lp.height);
+            // Nothing else clips it at the view's top, which it scrolls past.
+            int cut = Math.min(pos() - top, lp.height);
+            spinner.setClipBounds(cut > 0 ? new Rect(0, cut, lp.width, lp.height) : null);
             if (top == lp.topMargin) return;
             lp.topMargin = top;
             spinner.setLayoutParams(lp);
@@ -971,6 +1009,7 @@ final class Scrolling {
                 FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(side, side, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
                 lp.topMargin = spinnerTop(side);
                 frame.addView(spinner, lp);
+                placeSpinner();
             } else if (!on && spinner != null) {
                 frame.removeView(spinner);
                 spinner = null;
@@ -1021,7 +1060,7 @@ final class Scrolling {
         protected void dispatchDraw(Canvas canvas) {
             backdrop.dispatch(this, () -> {
                 float total = d.content.getHeight() + getPaddingTop() + getPaddingBottom();
-                fader.draw(canvas, this, false, d.config, d.density, total, getScrollY(), () -> super.dispatchDraw(canvas));
+                fader.draw(canvas, this, false, d.config, d.density, total - d.room, Math.max(getScrollY() - d.pull, 0), () -> super.dispatchDraw(canvas));
             });
         }
 
@@ -1041,6 +1080,12 @@ final class Scrolling {
         @Override
         public boolean drawChildPlainly(Canvas canvas, View child, long drawingTime) {
             return drawChild(canvas, child, drawingTime);
+        }
+
+        @Override
+        protected void onScrollChanged(int l, int t, int oldl, int oldt) {
+            super.onScrollChanged(l, t, oldl, oldt);
+            if (d != null) d.placeSpinner();
         }
 
         @Override

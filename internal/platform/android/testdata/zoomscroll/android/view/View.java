@@ -3,6 +3,7 @@ package android.view;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Matrix;
+import android.graphics.Rect;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -128,6 +129,8 @@ public class View {
     public void setTranslationX(float x) {
         translationX = x;
     }
+
+    public void setClipBounds(Rect clip) {}
 
     public void setTranslationY(float y) {
         translationY = y;
