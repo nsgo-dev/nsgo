@@ -97,8 +97,7 @@ func (c Color) Dark() bool {
 	if c.IsDeferred() {
 		panic("core: cannot read literal RGBA channels of unresolved semantic or currentColor Color; call Scope.ResolveColor first")
 	}
-	r, g, b, _ := c.Components()
-	return colorspace.RGB{r, g, b}.Luminance() < 0.179
+	return colorspace.Luminance8(uint8(c>>24), uint8(c>>16), uint8(c>>8)) < 0.179
 }
 
 // Components returns the red, green, blue and alpha channels from 0 to 1.

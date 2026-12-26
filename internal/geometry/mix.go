@@ -53,8 +53,25 @@ func MixColors(a, b Color, t float32, space ColorSpace) Color {
 	if alpha <= 0 {
 		return 0
 	}
-	x := toSpace(ar, ag, ab, space)
-	y := toSpace(br, bg, bb, space)
+	if t == 0 {
+		return PackColor([4]float64{ar, ag, ab, aa})
+	}
+	if t == 1 {
+		return PackColor([4]float64{br, bg, bb, ba})
+	}
+	if finite := !math.IsNaN(f) && !math.IsInf(f, 0); finite {
+		if a>>8 == b>>8 {
+			return PackColor([4]float64{ar, ag, ab, alpha})
+		}
+		if aa == 0 {
+			return PackColor([4]float64{br, bg, bb, alpha})
+		}
+		if ba == 0 {
+			return PackColor([4]float64{ar, ag, ab, alpha})
+		}
+	}
+	x := toSpace8(uint8(a>>24), uint8(a>>16), uint8(a>>8), space)
+	y := toSpace8(uint8(b>>24), uint8(b>>16), uint8(b>>8), space)
 	// A transparent end takes the other's color, so no grey creeps in.
 	if aa == 0 {
 		x = y
@@ -86,15 +103,15 @@ func MixColors(a, b Color, t float32, space ColorSpace) Color {
 	return PackColor([4]float64{r, g, bl, alpha})
 }
 
-// toSpace converts sRGB channels to space's coordinates.
-func toSpace(r, g, b float64, space ColorSpace) [3]float64 {
+// toSpace8 converts 8-bit sRGB channels to space's coordinates.
+func toSpace8(r, g, b uint8, space ColorSpace) [3]float64 {
 	switch space {
 	case ColorSpaceSRGB:
-		return [3]float64{r, g, b}
+		return [3]float64{float64(r) / 255, float64(g) / 255, float64(b) / 255}
 	case ColorSpaceLinearSRGB:
-		return [3]float64{colorspace.Linearize(r), colorspace.Linearize(g), colorspace.Linearize(b)}
+		return [3]float64{colorspace.Linearize8(r), colorspace.Linearize8(g), colorspace.Linearize8(b)}
 	}
-	lab := colorspace.RGB{r, g, b}.OKLab()
+	lab := colorspace.OKLabFromLinear(colorspace.Linearize8(r), colorspace.Linearize8(g), colorspace.Linearize8(b))
 	if space == ColorSpaceOklch {
 		lch := lab.LCh()
 		return [3]float64{lch.L, lch.C, lch.H}

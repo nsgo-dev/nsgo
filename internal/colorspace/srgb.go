@@ -25,9 +25,31 @@ func Delinearize(c float64) float64 {
 	return float64(1.055*math.Pow(c, 1/2.4)) - 0.055
 }
 
+// linearize8 maps each 8-bit sRGB channel to its linear value, matching
+// Linearize(float64(i)/255) exactly.
+var linearize8 = func() (t [256]float64) {
+	for i := range t {
+		t[i] = Linearize(float64(i) / 255)
+	}
+	return t
+}()
+
+// Linearize8 undoes sRGB's transfer function on an 8-bit channel.
+func Linearize8(v uint8) float64 { return linearize8[v] }
+
 // Luminance returns c's relative luminance from 0 to 1, as WCAG weighs it.
 func (c RGB) Luminance() float64 {
-	return float64(0.2126*Linearize(c[0])) + float64(0.7152*Linearize(c[1])) + float64(0.0722*Linearize(c[2]))
+	return LuminanceLinear(Linearize(c[0]), Linearize(c[1]), Linearize(c[2]))
+}
+
+// LuminanceLinear returns the relative luminance of linear sRGB channels.
+func LuminanceLinear(r, g, b float64) float64 {
+	return float64(0.2126*r) + float64(0.7152*g) + float64(0.0722*b)
+}
+
+// Luminance8 returns the relative luminance of 8-bit sRGB channels.
+func Luminance8(r, g, b uint8) float64 {
+	return LuminanceLinear(linearize8[r], linearize8[g], linearize8[b])
 }
 
 // gamutEpsilon absorbs the rounding of a round trip through another space.

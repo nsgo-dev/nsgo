@@ -15,7 +15,11 @@ const achromatic = 1e-6
 
 // OKLab returns c in OKLab.
 func (c RGB) OKLab() Lab {
-	r, g, b := Linearize(c[0]), Linearize(c[1]), Linearize(c[2])
+	return OKLabFromLinear(Linearize(c[0]), Linearize(c[1]), Linearize(c[2]))
+}
+
+// OKLabFromLinear returns linear sRGB channels in OKLab.
+func OKLabFromLinear(r, g, b float64) Lab {
 	l := math.Cbrt(float64(0.4122214708*r) + float64(0.5363325363*g) + float64(0.0514459929*b))
 	m := math.Cbrt(float64(0.2119034982*r) + float64(0.6806995451*g) + float64(0.1073969566*b))
 	s := math.Cbrt(float64(0.0883024619*r) + float64(0.2817188376*g) + float64(0.6299787005*b))

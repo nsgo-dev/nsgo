@@ -166,3 +166,19 @@ func TestHCTSolverLimit(t *testing.T) {
 		t.Errorf("chroma 0 = %v, want a gray", got)
 	}
 }
+
+func TestLinearize8MatchesLinearize(t *testing.T) {
+	for i := range 256 {
+		want := Linearize(float64(i) / 255)
+		if got := Linearize8(uint8(i)); math.Float64bits(got) != math.Float64bits(want) {
+			t.Errorf("Linearize8(%d) = %v, want %v", i, got, want)
+		}
+		if got, want := Luminance8(uint8(i), uint8(i), uint8(i)), (RGB{float64(i) / 255, float64(i) / 255, float64(i) / 255}).Luminance(); math.Float64bits(got) != math.Float64bits(want) {
+			t.Errorf("Luminance8(%d) = %v, want %v", i, got, want)
+		}
+		v := Linearize8(uint8(i))
+		if got, want := OKLabFromLinear(v, v, v), (RGB{float64(i) / 255, float64(i) / 255, float64(i) / 255}).OKLab(); got != want {
+			t.Errorf("OKLabFromLinear(%d) = %v, want %v", i, got, want)
+		}
+	}
+}
