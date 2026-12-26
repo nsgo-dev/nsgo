@@ -2096,8 +2096,14 @@ func (s *surface) requestRefresh() {
 
 func (s *surface) reportFrameWindow(env driver.Environment) {
 	s.devFrame.record(env)
-	visible := s.window != 0 && s.kind != driver.SurfaceTrayIcon && env.Lifecycle != driver.LifecycleBackground
-	s.engine.SetFrameWindow(visible, visible && (objc.Send[bool](s.window, sel("isKeyWindow")) || overlayPanelKey(s)))
+	window := s.window != 0 && s.kind != driver.SurfaceTrayIcon
+	s.engine.SetFrameWindow(window && env.Lifecycle != driver.LifecycleBackground,
+		window && (objc.Send[bool](s.window, sel("isKeyWindow")) || overlayPanelKey(s) || s.opensKey()))
+}
+
+// opensKey reports whether the window waits for its first batch to show and become the key window (orderFrontWindow), as it does in the active app.
+func (s *surface) opensKey() bool {
+	return s.showFirst && s.kind == driver.SurfaceWindow && (s.windowParent == nil || s.windowParent.showsChildren()) && objc.Send[bool](nsApp(), sel("isActive"))
 }
 
 // observe watches what the environment and the back and press-outside
@@ -4204,6 +4210,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.showPanel(0, driver.Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter)
 		} else {
 			s.orderFrontWindow(false)
+			s.reportFrameWindow(s.env)
 			if s.fullScreenTransition.next != nil {
 				s.finishFullScreenTransition(false)
 			}

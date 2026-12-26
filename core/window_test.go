@@ -2273,3 +2273,70 @@ func TestMainWindowOpensMaximizedAsTheAppFunctionSets(t *testing.T) {
 		}
 	})
 }
+
+// TestWindowFocused: Window.Focused is tracked and true for the one window the platform says takes the keyboard, a closed window's false, and Env.WindowFocused the same in the window's content.
+func TestWindowFocused(t *testing.T) {
+	var app, inFirst *Scope
+	var first, second *Window
+	var seen []string
+	w := newWindows(t, func(cx *Scope) {
+		app = cx
+		first = cx.OpenWindow(WindowOptions{Title: "first"}, func(cx *Scope) Node { inFirst = cx; return View{} })
+		second = cx.OpenWindow(WindowOptions{Title: "second"}, func(*Scope) Node { return View{} })
+		cx.Effect(func() {
+			switch {
+			case first.Focused():
+				seen = append(seen, "first")
+			case second.Focused():
+				seen = append(seen, "second")
+			default:
+				seen = append(seen, "none")
+			}
+		})
+	})
+	focus := func(on *Window) {
+		app.Batch(func() {
+			for _, tree := range w.app.Surfaces() {
+				tree.SetWindowFocused(tree.Window() == on)
+			}
+		})
+	}
+	check := func(want ...string) {
+		t.Helper()
+		if !slices.Equal(seen, want) {
+			t.Fatalf("the effect saw %q, want %q", seen, want)
+		}
+	}
+	check("none")
+	focus(first)
+	check("none", "first")
+	if !Untracked(inFirst, inFirst.Env().WindowFocused) || Untracked(app, app.Env().WindowFocused) {
+		t.Fatal("Env.WindowFocused is not that of the window the scope is in")
+	}
+	// The app being active says nothing about which of its windows has the keyboard.
+	for _, tree := range w.app.Surfaces() {
+		tree.SetEnvironment(Environment{OS: OSMacOS})
+	}
+	check("none", "first")
+	focus(second)
+	check("none", "first", "second")
+	second.Close()
+	w.commit()
+	check("none", "first", "second", "none")
+	if second.Focused() || (*Window)(nil).Focused() {
+		t.Fatal("a closed window or none has the keyboard")
+	}
+}
+
+// TestWindowFocusedFollowsLifecycle: where the platform tells no windows apart, as on phones and the web, the window has the keyboard while the app is active.
+func TestWindowFocusedFollowsLifecycle(t *testing.T) {
+	var env *Env
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node { env = cx.Env(); return View{} })
+	h.commit()
+	for _, life := range []Lifecycle{LifecycleActive, LifecycleInactive, LifecycleActive, LifecycleBackground} {
+		h.tree.SetEnvironment(Environment{OS: OSIOS, Lifecycle: life})
+		if got := env.WindowFocused(); got != (life == LifecycleActive) {
+			t.Fatalf("with the app %v, WindowFocused is %v", life, got)
+		}
+	}
+}

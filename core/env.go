@@ -98,6 +98,9 @@ type Env struct {
 	idiom          *Signal[Idiom]
 	pointer        *Signal[Pointer]
 	lifecycle      *Signal[Lifecycle]
+	windowFocused  *Signal[bool]
+	// focusReported is set once the platform reports which window has the keyboard (Tree.SetWindowFocused); before, and where none does, windowFocused follows lifecycle.
+	focusReported  bool
 	systemWakes    *Signal[int]
 	thermal        *Signal[ThermalState]
 	lowPower       *Signal[LowPowerMode]
@@ -257,6 +260,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		idiom:                     NewSignal(cx, IdiomPhone),
 		pointer:                   NewSignal(cx, PointerCoarse),
 		lifecycle:                 NewSignal(cx, LifecycleActive),
+		windowFocused:             NewSignal(cx, true),
 		thermal:                   NewSignal(cx, ThermalUnknown),
 		lowPower:                  NewSignal(cx, LowPowerUnknown),
 		battery:                   NewSignal(cx, Battery{}),
@@ -454,6 +458,9 @@ func (e *Env) set(v Environment) {
 	e.idiom.Set(v.Idiom)
 	e.pointer.Set(pointerOf(v))
 	e.lifecycle.Set(v.Lifecycle)
+	if !e.focusReported {
+		e.windowFocused.Set(v.Lifecycle == LifecycleActive)
+	}
 	e.thermal.Set(v.ThermalState)
 	e.lowPower.Set(v.LowPowerMode)
 	e.appClip.Set(v.AppClip)
@@ -1288,6 +1295,9 @@ func pointerOf(v Environment) Pointer {
 
 // Lifecycle returns whether the app is in use: active, inactive (shown without the focus) or in the background. On desktops it is the window's the scope is in, a minimized or covered window's in the background while the others show, and the app's own scope's is every window's together.
 func (e *Env) Lifecycle() Lifecycle { return e.lifecycle.Get() }
+
+// WindowFocused reports whether the window the scope is in takes the keyboard, tracked, as Window.Focused does for any window: one of the app's at a time on desktops, none while another app is in front. Phones, tablets and the web, which do not say which window that is, report whether the app is active (Lifecycle). It is false in a desktop app's own scope and in a tray icon's view.
+func (e *Env) WindowFocused() bool { return e.windowFocused.Get() }
 
 // AppClip reports whether the app runs as an iOS App Clip: the core's
 // part of mobile.IsAppClip, which apps use.

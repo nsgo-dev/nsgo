@@ -27,6 +27,7 @@ func App(app *core.Scope) {
 - `desktop.SetWindowConstraints` limits the size and turns off resizing, minimizing or maximizing.
 - `desktop.SetWindowFrame` moves and sizes the current window; `Window.SetFrame` moves and sizes any open window handle from another scope, and `desktop.Frame` or `Window.Frame` reads it. Wayland places windows itself, so check `desktop.CanPlaceWindows` inside a window or `desktop.Capabilities(cx).Place` before opening one.
 - `Window.Scope` returns an open window's surface scope, `Window.Mount` mounts, replaces or unmounts its content from any scope while sharing the same reactive graph, `Window.OnClose` runs when the window closes, and `Window.Visible` tracks visibility across `Show`, `Hide`, `Focus`, blur and `Close`.
+- `Window.Focused` tracks which of the app's windows and panels takes the keyboard, so that macOS's one menu bar can act on the window in front. `cx.Env().WindowFocused()` is the same for the window the content is in, as for a title bar drawn as inactive, and works on phones and the web too.
 - `desktop.SetMaximized` maximizes; `nsgo.WindowMaximized()` opens the main window that way, and `desktop.SetMainWindowMaximized` does from the app function, before `nsgo.SetMainView`, with a state the app saved.
 - `desktop.SetWindowLevel` floats a window above others, or with `WindowLevelScreenSaver` above other apps' open menus too, as a screenshot overlay needs; `desktop.SetWindowWorkspaces` keeps it on every workspace, as for a timer.
 - `WindowOptions.Parent` makes a child window that closes with its parent.

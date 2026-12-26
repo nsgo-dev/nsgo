@@ -706,6 +706,7 @@ func (a *App) fieldStep(selector, step string, readonly bool) *View {
 		t := m.downTo(isInput)
 		return t, t != nil && !t.disabled(nil) && (readonly || !t.Input.Readonly)
 	})
+	a.takeKeyboard()
 	if !v.Focused {
 		if a.target != nil {
 			a.target.focusField(v)
@@ -753,6 +754,7 @@ func (a *App) Focus(selector string) {
 			a.failWithDumpf("nsgotest: %q is not a text field, and only text fields take the keyboard focus outside a desktop or web environment: give the test one with Environment", selector)
 		}
 	}
+	a.takeKeyboard()
 	if !v.Focused {
 		switch {
 		case v.Kind != KindInput:
@@ -1352,6 +1354,7 @@ func (a *App) oneKey(key string) {
 
 // press does what Key does as key goes down, the modifiers KeyDown holds joining it.
 func (a *App) press(key, code string) {
+	a.takeKeyboard()
 	name := key
 	key = a.withHeld(key)
 	k := driver.NormalizeKey(key)

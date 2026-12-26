@@ -958,6 +958,7 @@ Window OverlayEnd
 Window Tree
 Window node
 Window.Close Tree.id
+Window.Focused Tree.root
 Window.Frame Tree.root
 Window.Mount Func
 Window.Mount Node
@@ -979,6 +980,7 @@ Window.endsApp Tree.closed
 Window.endsApp Tree.id
 Window.endsApp Tree.rt
 Window.endsApp Tree.window
+Window.gone Tree.SetWindowFocused
 Window.gone Tree.closed
 Window.gone Tree.id
 Window.gone Tree.rt

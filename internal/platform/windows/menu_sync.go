@@ -315,6 +315,8 @@ type firstShow struct {
 	pending bool
 	// held defers the show while the window is still being placed (hold), and due records that the first batch arrived meanwhile, so release shows it then.
 	held, due bool
+	// showing is set while presentFirst shows it.
+	showing bool
 }
 
 func (f *firstShow) arm(hidden bool) { f.pending, f.due = !hidden, false }

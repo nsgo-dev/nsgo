@@ -614,6 +614,7 @@ func (a *App) dispatchOn(tree *core.Tree, ev driver.Event) {
 // (driver.ModalityKeyboard) or a press (ModalityPointer), as it changes,
 // before what it causes, as platforms do.
 func (a *App) inputBy(m uint32) {
+	a.takeKeyboard()
 	if a.target != nil || a.modality == m {
 		return
 	}

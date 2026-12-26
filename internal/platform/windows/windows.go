@@ -2664,7 +2664,10 @@ func (w *window) presentFirst() {
 		w.orderFront()
 		return
 	}
+	w.showFirst.showing = true
 	showWindow.Call(w.hwnd, w.firstShowCommand(swShow))
+	w.showFirst.showing = false
+	w.post(w.reportFrameWindow)
 }
 
 // firstShowCommand is how ShowWindow shows the window, cmd, but maximized the first time it shows when it is to open so (maximizeFirst): SW_SHOWMAXIMIZED sizes it to its monitor's work area before it is revealed, so it never shows at its size first.
