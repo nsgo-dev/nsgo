@@ -3263,7 +3263,7 @@ func pressesBegan(self objc.ID, cmd objc.SEL, presses, event objc.ID) {
 				}
 			})
 		}
-		if !activated {
+		if !activated && !inputOf(self).readonlyReturn(presses) {
 			apple.Super(self, cmd, presses, event)
 		}
 		return

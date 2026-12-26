@@ -99,6 +99,36 @@ func TestPastesAreReportedOnce(t *testing.T) {
 	)
 }
 
+// Return in a read-only field submits as it does in an editable one, and is no key; where it would break a line it does nothing.
+func TestReturnSubmitsAReadonlyField(t *testing.T) {
+	runTextSteps(t, "input-return", func(l *eventLog, cx *core.Scope) []core.Node {
+		nodes := []core.Node{
+			loggedInput(l, "one", core.Input{Readonly: true, DefaultValue: "read"}),
+			loggedInput(l, "stays", core.Input{Readonly: true, DefaultValue: "read", SubmitBehavior: core.SubmitBehaviorSubmit}),
+			loggedInput(l, "lines", core.Input{Readonly: true, DefaultValue: "read", Multiline: true}),
+			loggedInput(l, "chat", core.Input{Readonly: true, DefaultValue: "read", Multiline: true, SubmitBehavior: core.SubmitBehaviorSubmit}),
+		}
+		for i, n := range nodes {
+			in := n.(core.Input)
+			in.OnSelectionChange, in.OnFocus = nil, nil
+			nodes[i] = in
+		}
+		return nodes
+	},
+		textStep{"click one", clicks(50, 15, 1), ""},
+		textStep{"typing in one", types("x"), ""},
+		textStep{"Return in one", presses(xkRet), `one:submit("read") one:blur`},
+		textStep{"click stays", clicks(50, 45, 1), ""},
+		textStep{"Return in stays", presses(xkRet), `stays:submit("read")`},
+		textStep{"click lines", clicks(50, 75, 1), "stays:blur"},
+		textStep{"Return in lines", presses(xkRet), ""},
+		textStep{"Shift+Return in lines", presses(xkRet, xkShift), ""},
+		textStep{"click chat", clicks(50, 105, 1), "lines:blur"},
+		textStep{"Shift+Return in chat", presses(xkRet, xkShift), ""},
+		textStep{"Return in chat", presses(xkRet), `chat:submit("read")`},
+	)
+}
+
 // Right-to-left lines and placeholders start at the right, and a wrapped placeholder's lines align as its text's do.
 func TestInputAlignmentFollowsDirection(t *testing.T) {
 	if testing.Short() {

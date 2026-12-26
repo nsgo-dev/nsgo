@@ -415,6 +415,27 @@ func TestStepsFailOnManyDisabledOrMissingViews(t *testing.T) {
 	Start(t, root).Press("text:Go >> nth=1")
 }
 
+// Submit and KeyPress of Enter press Return in a read-only field, which takes no other step that types.
+func TestReturnStepsTakeAReadonlyField(t *testing.T) {
+	var log []string
+	root := func(*core.Scope) core.Node {
+		return core.Input{TestID: "ro", Readonly: true, DefaultValue: "text", OnSubmit: func(s string) { log = append(log, "submit "+s) },
+			OnKeyPress: func(k string) { log = append(log, "key "+k) }}
+	}
+	a := Start(t, root)
+	a.Submit("id:ro")
+	a.KeyPress("id:ro", "Enter")
+	if want := []string{"submit text", "submit text"}; !slices.Equal(log, want) {
+		t.Errorf("the steps ran %q, want %q", log, want)
+	}
+	if a.Find("id:ro").Focused {
+		t.Error("the field kept the focus")
+	}
+	if msg := fails(t, func(tb testing.TB) { Start(tb, root).KeyPress("id:ro", "x") }); !strings.Contains(msg, "disabled") {
+		t.Errorf("another key failed with %q", msg)
+	}
+}
+
 // WaitFor waits for exactly one view, and a timeout says whether none or several matched and how to narrow several.
 func TestWaitForSaysWhyItTimedOut(t *testing.T) {
 	root := func(*core.Scope) core.Node {

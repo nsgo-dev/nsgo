@@ -153,9 +153,7 @@ func (s *surface) setFieldElement(v *view, tag string) {
 			lineBreak := tag == "textarea" && (e.Get("shiftKey").Bool() || e.Get("altKey").Bool())
 			insert, blur := in.fs.Return(s.fieldText(v), lineBreak)
 			if insert {
-				if !in.fs.Config.Readonly {
-					in.fs.Key("Enter")
-				}
+				in.fs.Key("Enter")
 				return
 			}
 			e.Call("preventDefault")

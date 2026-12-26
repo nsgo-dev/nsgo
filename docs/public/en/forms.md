@@ -22,7 +22,7 @@ ui.Input{
 ```
 
 - `Masked` (`MaskedFunc`) hides characters; `Multiline` wraps and grows.
-- `Readonly` (`ReadonlyFunc`) allows selecting but not editing; `Disabled` turns it off.
+- `Readonly` (`ReadonlyFunc`) allows selecting but not editing, and Return still runs `OnSubmit`; `Disabled` turns it off.
 - `KeyboardType` (`KeyboardTypeFunc`) picks the phone keyboard, such as `core.KeyboardEmail`; `ReturnKeyType` (`ReturnKeyTypeFunc`) and `SubmitBehavior` (`SubmitBehaviorFunc`) update what Return shows and does in place without losing focus or selection.
 - `AutoComplete` tells the system what to autofill.
 - `MaxLength` caps the length.

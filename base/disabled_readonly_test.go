@@ -1,6 +1,7 @@
 package base_test
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -383,6 +384,23 @@ func TestNumberInputReadonlyAndDisabledGuards(t *testing.T) {
 		}
 		if changes != 0 || ends != 0 {
 			t.Fatalf("readonly blur emitted changes=%d ends=%d, want 0,0", changes, ends)
+		}
+	})
+
+	t.Run("return_submits_readonly_as_it_is", func(t *testing.T) {
+		hi, value := 10.0, 50.0
+		var ref core.Ref
+		var log []string
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return base.NumberInput{Ref: &ref, Label: "Qty", DefaultValue: &value, Max: func() *float64 { return &hi }, Readonly: func() bool { return true },
+				OnChange: func(*float64) { log = append(log, "change") }, OnChangeEnd: func() { log = append(log, "end") },
+				OnSubmit: func(v *float64) { log = append(log, fmt.Sprint("submit ", *v)) }}
+		}, nsgotest.Size(300, 200), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+		app.Post(func() { ref.Focus() })
+		app.Settle()
+		app.Key("enter")
+		if want := []string{"submit 50"}; !slices.Equal(log, want) {
+			t.Fatalf("Return ran %q, want %q", log, want)
 		}
 	})
 

@@ -160,7 +160,7 @@ func registerInput() {
 		slices.Concat([]objc.MethodDef{caretRect, deleteBackward, editorPress, returnEnd, returnCancel, editorKeys, textCmdAction}, pasteMethods(), editorAccess(), documentAccess(), floating))
 	classTextView = register("NsgoTextView", apple.Class("UITextView"), nil, append(slices.Concat(pasteMethods(), editorAccess(), documentAccess(), floating), caretRect, deleteBackward, editorPress, returnEnd, returnCancel, editorKeys, textCmdAction,
 		objc.MethodDef{Cmd: sel("nsgoInsertLineBreak:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
-			if in := inputOf(self); in != nil {
+			if in := inputOf(self); in != nil && !in.fs.Config.Readonly {
 				in.lineBreak = true
 				self.Send(sel("insertText:"), apple.NSString("\n"))
 				in.lineBreak = false
@@ -627,7 +627,7 @@ func (in *input) focusChanged(focused bool) {
 
 // takeSoftwareReturn offers one complete software-keyboard action to the surface's current keymap, without changing input modality or starting a hardware repeat timer. Native editing and composition keep their keys.
 func (in *input) takeSoftwareReturn() bool {
-	if in.hardwareReturn || in.applying || in.clipping || in.lineBreak || in.fs.Config.Readonly {
+	if in.hardwareReturn || in.applying || in.clipping || in.lineBreak {
 		return false
 	}
 	v := views[in.field]
@@ -641,11 +641,8 @@ func (in *input) takeSoftwareReturn() bool {
 	return ok
 }
 
-// returnPressed is UITextFieldDelegate's Return action. A Return that commits marked text belongs to the input method, before shortcuts too.
+// returnPressed is Return in a single line (UITextFieldDelegate's action) and in a read-only text view, which breaks no line. A Return that commits marked text belongs to the input method, before shortcuts too.
 func (in *input) returnPressed() {
-	if in.fs.Config.Readonly {
-		return
-	}
 	if _, composing := in.markedText(); composing {
 		return
 	}
@@ -657,6 +654,29 @@ func (in *input) returnPressed() {
 	}
 }
 
+// readonlyReturn answers a hardware Return in a read-only text view, which UIKit gives no delegate call as it edits nothing, after the keymap: it submits as an editable one does, and Shift or Option with it, which would break a line, does nothing. It reports whether the key is taken; a text field's Return reaches returnPressed.
+func (in *input) readonlyReturn(presses objc.ID) bool {
+	if in == nil || !in.multiline || !in.hardwareReturn || !in.fs.Config.Readonly || in.fs.Config.Disabled {
+		return false
+	}
+	taken := false
+	apple.ForEach(presses, func(p objc.ID) {
+		key := p.Send(sel("key"))
+		if key == 0 || taken || pressesKey(key) != "enter" {
+			return
+		}
+		mods := apple.Modifiers(objc.Send[uint](key, sel("modifierFlags")))
+		if mods.Control || mods.Platform {
+			return
+		}
+		taken = true
+		if !mods.Shift && !mods.Alt {
+			in.returnPressed()
+		}
+	})
+	return taken
+}
+
 // shouldChange answers whether the editor may replace r with repl: Return
 // in a text view does what SubmitBehavior says, and an insertion is cut
 // to maxLength, the cut edit made here.
@@ -665,6 +685,9 @@ func (in *input) shouldChange(r apple.NSRange, repl string) bool {
 		return true
 	}
 	if in.fs.Config.Readonly {
+		if in.multiline && repl == "\n" && !in.lineBreak {
+			in.returnPressed()
+		}
 		return false
 	}
 	if in.multiline && repl == "\n" && !in.lineBreak {

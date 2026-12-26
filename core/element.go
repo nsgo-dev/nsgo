@@ -636,7 +636,8 @@ type Input struct {
 	StyleFunc             func() Style
 
 	OnChange func(text string)
-	// OnSubmit runs on Return, as SubmitBehavior says.
+	// OnSubmit runs on Return, as SubmitBehavior says, in a read-only
+	// field too.
 	OnSubmit func(text string)
 	// OnFocus and OnBlur follow the focus to and from the field; a focused field that leaves the tree hears OnBlur once, after the commit that removed it, or before the next view's OnFocus when the platform reports that first.
 	OnFocus func()

@@ -287,7 +287,9 @@ func (t *tree) editKey(v *view, name, text string, mods driver.Modifiers) bool {
 		t.replace(v, "")
 		return true
 	case "enter":
-		t.emit(driver.Event{Kind: driver.EventKeyPress, ID: v.id, Text: "Enter"})
+		if !v.inputConfig().Readonly {
+			t.emit(driver.Event{Kind: driver.EventKeyPress, ID: v.id, Text: "Enter"})
+		}
 		if v.inputConfig().Submit() == driver.SubmitBehaviorNewline || v.inputConfig().Multiline && mods.Shift {
 			t.replace(v, "\n")
 		} else {

@@ -212,6 +212,37 @@ func TestInsertAndReturn(t *testing.T) {
 	}
 }
 
+// Return submits a read-only field without a key, and breaks no line in one; a disabled field takes no Return at all.
+func TestReturnInAFieldThatTakesNoText(t *testing.T) {
+	submit, blur := driver.SubmitBehaviorSubmit, driver.SubmitBehaviorBlurAndSubmit
+	for _, c := range []struct {
+		name          string
+		config        driver.InputConfig
+		lineBreak     bool
+		submits, blur bool
+	}{
+		{"one line", driver.InputConfig{Readonly: true}, false, true, true},
+		{"one line, shift", driver.InputConfig{Readonly: true}, true, true, true},
+		{"one line that stays", driver.InputConfig{Readonly: true, SubmitBehavior: submit}, false, true, false},
+		{"lines", driver.InputConfig{Readonly: true, Multiline: true}, false, false, false},
+		{"lines that submit", driver.InputConfig{Readonly: true, Multiline: true, SubmitBehavior: submit}, false, true, false},
+		{"lines that submit, shift", driver.InputConfig{Readonly: true, Multiline: true, SubmitBehavior: submit}, true, false, false},
+		{"lines that blur", driver.InputConfig{Readonly: true, Multiline: true, SubmitBehavior: blur}, false, true, true},
+		{"disabled", driver.InputConfig{Disabled: true}, false, false, false},
+		{"disabled lines", driver.InputConfig{Disabled: true, Multiline: true}, false, false, false},
+	} {
+		s, got := newState(driver.EventKeyPress, driver.EventSubmitEditing)
+		s.Config = c.config
+		insert, blur := s.Return("abc", c.lineBreak)
+		if insert || blur != c.blur {
+			t.Errorf("%s: insert %v, blur %v, want false and %v", c.name, insert, blur, c.blur)
+		}
+		if submitted := len(*got) == 1 && (*got)[0].Kind == driver.EventSubmitEditing && (*got)[0].Text == "abc"; submitted != c.submits || !c.submits && len(*got) != 0 {
+			t.Errorf("%s: reported %+v, want one submit: %v", c.name, *got, c.submits)
+		}
+	}
+}
+
 // TestReplaced checks the range a backend replaces to turn one text into another, in UTF-16 units, as an accepted suggestion replaces its trigger and query.
 func TestReplaced(t *testing.T) {
 	for _, c := range []struct {
