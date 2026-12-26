@@ -1603,9 +1603,24 @@ func (in *input) setSelection(r driver.TextRange) {
 	in.fs.SetSelection(r)
 	in.applying = true
 	done := in.selectRange(r)
+	in.revealCaret()
 	in.applying = false
 	if !done {
 		in.pendingSelection = &r
+	}
+}
+
+// revealCaret scrolls only the active end of a focused editor's selection,
+// leaving an unfocused field's viewport where the app or user put it.
+func (in *input) revealCaret() {
+	if !in.focused {
+		return
+	}
+	if e := in.editor(); e != 0 {
+		r := objc.Send[apple.NSRange](e, selSelectedRange)
+		if r.Location != nsNotFound {
+			e.Send(sel("scrollRangeToVisible:"), apple.NSRange{Location: r.Location + r.Length})
+		}
 	}
 }
 
@@ -1643,6 +1658,7 @@ func (in *input) insertText(text string) {
 			e.Send(sel("replaceCharactersInRange:withString:"), nsRange, ns)
 			e.Send(selSetSelRange, apple.NSRange{Location: uint(edit.Caret)})
 			e.Send(sel("didChangeText"))
+			in.revealCaret()
 			done = true
 		}
 		in.clipping = false

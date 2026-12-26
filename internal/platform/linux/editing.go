@@ -35,6 +35,8 @@ type textIter [32]uintptr
 var (
 	gtkTextViewNew                  func() uintptr
 	gtkTextViewGetBuffer            func(uintptr) uintptr
+	gtkTextViewScrollMarkOnscreen   func(uintptr, uintptr)
+	gtkTextBufferGetInsert          func(uintptr) uintptr
 	gtkTextViewSetWrapMode          func(uintptr, int32)
 	gtkTextViewSetEditable          func(uintptr, int32)
 	gtkTextViewSetCursorVisible     func(uintptr, int32)
@@ -111,6 +113,8 @@ func bindEditing() {
 	}{
 		{&gtkTextViewNew, "gtk_text_view_new"},
 		{&gtkTextViewGetBuffer, "gtk_text_view_get_buffer"},
+		{&gtkTextViewScrollMarkOnscreen, "gtk_text_view_scroll_mark_onscreen"},
+		{&gtkTextBufferGetInsert, "gtk_text_buffer_get_insert"},
 		{&gtkTextViewSetWrapMode, "gtk_text_view_set_wrap_mode"},
 		{&gtkTextViewSetEditable, "gtk_text_view_set_editable"},
 		{&gtkTextViewSetCursorVisible, "gtk_text_view_set_cursor_visible"},
@@ -889,6 +893,15 @@ func (w *window) selectRange(v *view, r driver.TextRange) {
 	}
 	v.setting = false
 	v.fs.SetSelection(driver.TextRange{Start: unitsOf(text, start), End: unitsOf(text, end)})
+	w.revealInputCaret(v)
+}
+
+// revealInputCaret lets GTK validate layout before minimally scrolling to the
+// insertion mark. Unfocused fields keep their viewport.
+func (w *window) revealInputCaret(v *view) {
+	if w.focus == v && v.textView != 0 {
+		gtkTextViewScrollMarkOnscreen(v.textView, gtkTextBufferGetInsert(v.buffer))
+	}
 }
 
 // commitComposition is ItemCommitComposition: GTK resets the editor's input method, as it does when the focus leaves, and what it composed is committed as on a blur. A value the app set during the composition replaces what was composed instead, as GTK keeps the preedit out of the text: what an input method commits on the reset anyway, as IBus engines in commit mode, Hangul and GtkIMContextSimple's tentative match do, is not the user's edit.
@@ -1010,6 +1023,7 @@ func (w *window) insertText(v *view, text string) {
 	if v.fs.Edited(after) {
 		v.preedit.Edited()
 	}
+	w.revealInputCaret(v)
 	w.blinkCaret(v)
 	if v.fs.Events.Has(driver.EventSelectionChange) {
 		w.reportSelection(v)
