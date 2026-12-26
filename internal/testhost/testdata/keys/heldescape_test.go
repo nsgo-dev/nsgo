@@ -9,11 +9,11 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
-// skipHeldEscape skips the targets whose Escape does not repeat or go back.
+// skipHeldEscape skips the targets whose held keys do not repeat.
 func skipHeldEscape(t *testing.T) {
 	switch nsgotest.Target() {
-	case "android", "ios", "ios_simulator", "tvos_simulator":
-		t.Skip("the system reports a held Back once, and a held Escape goes nowhere")
+	case "ios", "ios_simulator", "tvos_simulator":
+		t.Skip("UIKit reports a held key's down once")
 	}
 }
 
