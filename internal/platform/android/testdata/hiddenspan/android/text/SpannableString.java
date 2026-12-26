@@ -4,7 +4,7 @@ import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.List;
 
-public class SpannableString implements Spanned {
+public class SpannableString implements Spannable {
     static final class Entry {
         final Object span;
         final int start, end;
