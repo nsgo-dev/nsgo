@@ -28,7 +28,7 @@ func TestColorHelpersEmitNoFusedMultiplyAdd(t *testing.T) {
 	if out, err := exec.Command(goTool, "build", "-o", exe, "./testdata/fmaprobe").CombinedOutput(); err != nil {
 		t.Fatalf("go build ./testdata/fmaprobe: %v\n%s", err, out)
 	}
-	out, err := exec.Command(goTool, "tool", "objdump", "-s", `^main\.probe|/internal/geometry\.(RGBA|Color\.Faded|ColorWithAlpha|MixColors|ResolveColor|fadeColor|PackColor|mixScaled)$|/internal/driver\.(KeyframeAnimation\.At(\.func\d+)?|Curve\.At(\.func\d+)?)$|/internal/colorspace\.`, exe).CombinedOutput()
+	out, err := exec.Command(goTool, "tool", "objdump", "-s", `^main\.probe|/internal/geometry\.(RGBA|Color\.Faded|ColorWithAlpha|MixColors|mixShortcut|mixEndpoints|mixCoords|\(\*PairMixer\)\.At|ResolveColor|fadeColor|PackColor|mixScaled)$|/internal/driver\.(KeyframeAnimation\.At(\.func\d+)?|Curve\.At(\.func\d+)?)$|/internal/colorspace\.`, exe).CombinedOutput()
 	if err != nil {
 		t.Fatalf("go tool objdump: %v\n%s", err, out)
 	}
@@ -45,7 +45,7 @@ func TestColorHelpersEmitNoFusedMultiplyAdd(t *testing.T) {
 			t.Errorf("%s: fused multiply-add %s", current, strings.TrimSpace(line))
 		}
 	}
-	for _, s := range []string{"main.probeRGBA", "main.probeFaded", "main.probeWithAlpha", "main.probeMix", "geometry.MixColors", "geometry.ResolveColor",
+	for _, s := range []string{"main.probeRGBA", "main.probeFaded", "main.probeWithAlpha", "main.probeMix", "geometry.MixColors", "geometry.mixCoords", "geometry.(*PairMixer).At", "geometry.ResolveColor",
 		"main.probeLinearize", "main.probeDelinearize", "main.probeLuminance", "main.probeOKLab", "main.probeLabRGB", "main.probeLCh", "main.probeLChLab", "main.probeLChRGB", "main.probeHCT", "main.probeHCTRGB", "main.probeLstar",
 		"colorspace.newViewingConditions", "colorspace.findByJ", "colorspace.bisectToLimit",
 		"main.probeKeyframe", "main.probeCurve", "driver.KeyframeAnimation.At", "driver.Curve.At"} {

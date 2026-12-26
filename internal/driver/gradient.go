@@ -3,6 +3,9 @@ package driver
 import (
 	"hash/maphash"
 	"math"
+	"slices"
+
+	"github.com/nsgo-dev/nsgo/internal/geometry"
 )
 
 // Gradient is a gradient image, as CSS's linear-gradient(),
@@ -298,6 +301,9 @@ func repeatStops(stops []GradientStop, period, reach float32) []GradientStop {
 // clipStops cuts stops to the gradient from 0 to 1, with the colors
 // there in place of what lies outside.
 func clipStops(stops []GradientStop) []GradientStop {
+	if withinEnds(stops) {
+		return stops
+	}
 	out := stops[:0:0]
 	for i, s := range stops {
 		if i > 0 {
@@ -332,35 +338,73 @@ func clipStops(stops []GradientStop) []GradientStop {
 
 // mixStops adds stops between each pair, so that blending them channel
 // by channel follows space within about one 8-bit step: bisected where
-// the curve strays, at most 32 per pair.
+// the curve strays, at most 32 per pair. It returns stops itself when
+// none is needed.
 func mixStops(stops []GradientStop, space ColorSpace) []GradientStop {
-	out := make([]GradientStop, 0, len(stops))
+	var scratch [64]GradientStop
+	out := scratch[:0]
 	for i, s := range stops {
 		if i > 0 {
 			prev := stops[i-1]
-			if prev.Color != s.Color && s.Offset > prev.Offset {
+			if prev.Color != s.Color && s.Offset > prev.Offset && !blendsExactly(prev.Color, s.Color, space) {
+				mixer := geometry.NewPairMixer(prev.Color, s.Color, space)
 				budget := 32
-				out = bisect(out, prev, s, 0, 1, space, &budget)
+				out = bisect(out, &mixer, prev.Offset, s.Offset, 0, 1, mixer.At(0), mixer.At(1), &budget)
 			}
 		}
 		out = append(out, s)
 	}
-	return out
+	if len(out) == len(stops) {
+		return stops
+	}
+	return slices.Clone(out)
 }
 
-// bisect appends the stops strictly between t0 and t1 of the pair a, b
-// that sampling in space needs.
-func bisect(out []GradientStop, a, b GradientStop, t0, t1 float32, space ColorSpace, budget *int) []GradientStop {
-	c0, c1 := MixColors(a.Color, b.Color, t0, space), MixColors(a.Color, b.Color, t1, space)
+// blendsExactly reports whether bisecting a and b cannot add a stop,
+// because blending their channels already matches mixing them in space.
+// A pair with one transparent end is not such a pair: its mix at that end
+// is 0, black, which the samples beside it stray from.
+func blendsExactly(a, b Color, space ColorSpace) bool {
+	if a.IsDeferred() || b.IsDeferred() {
+		return false
+	}
+	aa, ba := uint8(a), uint8(b)
+	if aa == 0 || ba == 0 {
+		return aa == ba
+	}
+	return a>>8 == b>>8 || space == ColorSpaceSRGB && aa == ba
+}
+
+// bisect appends the stops strictly between t0 and t1, whose colors are
+// c0 and c1, of the pair from offset from to offset to that sampling the
+// mixer needs.
+func bisect(out []GradientStop, mixer *geometry.PairMixer, from, to, t0, t1 float32, c0, c1 Color, budget *int) []GradientStop {
+	if *budget <= 0 {
+		return out
+	}
 	mid := (t0 + t1) / 2
-	want := MixColors(a.Color, b.Color, mid, space)
-	if *budget <= 0 || colorDistance(want, MixColors(c0, c1, 0.5, blendChannels)) <= 1 {
+	want := mixer.At(mid)
+	if colorDistance(want, MixColors(c0, c1, 0.5, blendChannels)) <= 1 {
 		return out
 	}
 	*budget--
-	out = bisect(out, a, b, t0, mid, space, budget)
-	out = append(out, GradientStop{Color: want, Offset: a.Offset + float32((b.Offset-a.Offset)*mid)})
-	return bisect(out, a, b, mid, t1, space, budget)
+	out = bisect(out, mixer, from, to, t0, mid, c0, want, budget)
+	out = append(out, GradientStop{Color: want, Offset: from + float32((to-from)*mid)})
+	return bisect(out, mixer, from, to, mid, t1, want, c1, budget)
+}
+
+// withinEnds reports whether stops already run from 0 to 1 with none
+// outside, so that clipping leaves them as they are.
+func withinEnds(stops []GradientStop) bool {
+	if len(stops) < 2 || stops[0].Offset != 0 || stops[len(stops)-1].Offset != 1 {
+		return false
+	}
+	for _, s := range stops {
+		if !(s.Offset >= 0 && s.Offset <= 1) {
+			return false
+		}
+	}
+	return true
 }
 
 // colorDistance is the largest difference between two colors' channels,
