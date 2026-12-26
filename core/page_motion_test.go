@@ -320,9 +320,16 @@ func TestScreenDefaultSlidesAPushedPageOverTheOneUnder(t *testing.T) {
 		if !slices.Equal(*events, []string{"start", "end"}) {
 			t.Fatalf("%v: %v", animation, *events)
 		}
-		// A pop has removed the page leaving, so the one it uncovers shows at once.
+		// Pop symmetrically glides the uncovered page back into place from -slideUnder*width -> 0.
 		pushed.Set(false)
-		h.commit()
+		popBatch := h.commit()
+		if main.anim == nil || main.anim.page == nil || main.anim.page.TranslateX == nil {
+			t.Fatalf("%v: pop did not slide uncovered page back", animation)
+		}
+		if got := firstFrame(popBatch)[main.id].TranslateX; got != -75 {
+			t.Fatalf("%v: pop uncovered page starts at %v, want -75", animation, got)
+		}
+		finishPage(t, h, popBatch)
 		if !slices.Equal(*events, []string{"start", "end", "pop start", "pop end"}) || len(h.tree.pageMotions) != 0 {
 			t.Fatalf("%v: pop %v", animation, *events)
 		}

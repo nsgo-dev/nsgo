@@ -4349,7 +4349,7 @@ func (s *surface) escape(e js.Value) {
 		return
 	}
 	if el := s.doc.Get("activeElement"); !editing(el) || s.fieldOf(el) != nil {
-		s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
+		s.engine.Dispatch(driver.Event{Kind: driver.EventBack, Text: "escape"})
 	}
 }
 

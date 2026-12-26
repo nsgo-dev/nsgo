@@ -35,17 +35,27 @@ func (s *surface) listenHistory(ls *listeners, whole bool) {
 	win := js.Global().Get("window")
 	if !whole || !ownsHistory(win) {
 		ls.on(s.host, "mouseup", func(e js.Value) {
-			if e.Get("button").Int() == 3 {
+			switch e.Get("button").Int() {
+			case 3:
 				e.Call("preventDefault")
 				if s.mouseHeld[driver.MouseButtonBack].v == nil { // else a view heard it go down
 					s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
 				}
+			case 4:
+				e.Call("preventDefault")
+				if s.mouseHeld[driver.MouseButtonForward].v == nil {
+					s.engine.Dispatch(driver.Event{Kind: driver.EventForward})
+				}
 			}
 		})
 		ls.on(s.doc, "keydown", func(e js.Value) {
-			if e.Get("key").String() == "BrowserBack" {
+			switch e.Get("key").String() {
+			case "BrowserBack":
 				e.Call("preventDefault")
 				s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
+			case "BrowserForward":
+				e.Call("preventDefault")
+				s.engine.Dispatch(driver.Event{Kind: driver.EventForward})
 			}
 		})
 		return

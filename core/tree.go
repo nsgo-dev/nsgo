@@ -186,8 +186,12 @@ type Tree struct {
 	heldMouseRead *Signal[[]MouseButton]
 	heldMouse     bool
 	// auxClicks are the aux clicks reported since the last commit, which hands them out once its first round has taken away what the release's OnMouseUp removed.
-	auxClicks []auxClick
-	backs     []*backHandler
+	auxClicks       []auxClick
+	backs           []*backHandler
+	forwards        []*forwardHandler
+	swipeNavs       []*swipeNavHandler
+	activeSwipeNavs []*swipeNavHandler
+	swipeNavActive  bool
 	// backPlaces keeps where the back handlers show, as of keyPlaces round backPlacesRound, until something they depend on changes (invalidateBackPlacesFor).
 	backPlaces      *keyPlaces
 	backPlacesRound uint64
@@ -3904,7 +3908,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		case overlay != nil:
 			t.within(overlay.owner, overlay.h.cancel)
 		default:
-			if !t.back() && ev.Text != "escape" {
+			if !t.backWith(ev.Text == "escape") && ev.Text != "escape" {
 				t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemBackUnhandled})
 			}
 		}
@@ -3914,6 +3918,14 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		// refused gets again.
 		t.historyAgain = true
 		t.changed = true
+		return
+	case driver.EventForward:
+		if t.forward() {
+			t.changed = true
+		}
+		return
+	case driver.EventSwipeNav:
+		t.dispatchSwipeNav(ev)
 		return
 	case driver.EventBackCancelled:
 		t.cancelPageGesture()

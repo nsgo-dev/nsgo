@@ -50,9 +50,38 @@ func (g *wheelGesture) clearBegan() {
 	}
 }
 
+// navSwipe tracks an unconsumed two-finger horizontal trackpad scroll gesture
+// with Chrome-style continuous progress in [0, 1] and release-to-commit
+// semantics: pulling past navSwipeCommit arms the gesture, pulling back
+// cancels smoothly, and releasing while armed commits Back or Forward.
+type navSwipe struct {
+	active   bool
+	rejected bool
+	engaged  bool
+	dir      int // 0 = back (left edge), 1 = forward (right edge)
+	dx, dy   float64
+	progress float32
+}
+
+func (n *navSwipe) reset() {
+	*n = navSwipe{}
+}
+
+const (
+	navSwipeEngage          = 8.0
+	navSwipeCommit          = 120.0
+	navSwipeMaxProgress     = 1.0
+	navSwipeHorizontalRatio = 1.3
+	navSwipeVerticalReject  = 16.0
+)
+
 // wheels is what a surface's wheel events are doing.
 type wheels struct {
 	gesture *wheelGesture
+	// nav tracks two-finger horizontal navigation swipes from scrollWheel:.
+	nav navSwipe
+	// navSwipeEnabledOverride lets unit tests override NSEvent.isSwipeTrackingFromScrollEventsEnabled.
+	navSwipeEnabledOverride *bool
 	// momentum is the view the system's momentum after a gesture goes to.
 	momentum *view
 	// momentumSwallowed is set when a gesture the surface took ended in a snap, spring back or unmounted view, so the system's momentum for that gesture is dropped rather than passed on to an enclosing host.
@@ -87,14 +116,19 @@ func scrollWheel(self objc.ID, cmd objc.SEL, event objc.ID) {
 	s := v.surface
 	defer s.measuring(true)()
 	if s.wheelTaken(event) {
+		s.trackNavSwipe(event, true)
 		return
 	}
 	if in := s.multilineInputAt(v, event); in != nil && in.shouldConsumeWheel(s, event) {
+		s.trackNavSwipe(event, true)
 		in.sendWheelToHost(cmd, event)
 		return
 	}
 	s.wheels.chain = s.scrollsAt(event)
-	if !s.wheelEvent(event) {
+	taken := s.wheelEvent(event)
+	owned := s.wheels.gesture != nil && s.wheels.gesture.owned
+	s.trackNavSwipe(event, owned)
+	if !taken {
 		// What no view takes goes to the host's views around the surface.
 		s.forwardScroll(cmd, event)
 	}
@@ -116,16 +150,174 @@ func inputScrollWheel(self objc.ID, cmd objc.SEL, event objc.ID) {
 	s := v.surface
 	defer s.measuring(true)()
 	if s.wheelTaken(event) {
+		s.trackNavSwipe(event, true)
 		return
 	}
 	if in.shouldConsumeWheel(s, event) {
+		s.trackNavSwipe(event, true)
 		in.sendWheelToHost(cmd, event)
 		return
 	}
 	s.wheels.chain = s.scrollsAt(event)
-	if !s.wheelEvent(event) {
+	taken := s.wheelEvent(event)
+	owned := s.wheels.gesture != nil && s.wheels.gesture.owned
+	s.trackNavSwipe(event, owned)
+	if !taken {
 		s.forwardScroll(cmd, event)
 	}
+}
+
+func (s *surface) swipeTrackingEnabled() bool {
+	if s.wheels.navSwipeEnabledOverride != nil {
+		return *s.wheels.navSwipeEnabledOverride
+	}
+	return objc.Send[bool](objc.ID(apple.Class("NSEvent")), sel("isSwipeTrackingFromScrollEventsEnabled"))
+}
+
+func (s *surface) cancelNavSwipe() {
+	nav := &s.wheels.nav
+	if nav.engaged && s.engine != nil {
+		s.engine.Dispatch(driver.Event{
+			Kind:     driver.EventSwipeNav,
+			Phase:    driver.GestureCancelled,
+			Index:    nav.dir,
+			Value:    0,
+			Finished: false,
+		})
+	}
+	nav.reset()
+}
+
+func (s *surface) finishNavSwipe(phase uint) {
+	nav := &s.wheels.nav
+	if !nav.active {
+		nav.reset()
+		return
+	}
+	if nav.engaged && s.engine != nil {
+		committed := phase&phaseCancelled == 0 && nav.progress >= 1.0
+		outPhase := driver.GestureEnded
+		if phase&phaseCancelled != 0 {
+			outPhase = driver.GestureCancelled
+		}
+		dir := nav.dir
+		prog := nav.progress
+		if !committed && outPhase == driver.GestureCancelled {
+			prog = 0
+		}
+		nav.reset()
+		s.engine.Dispatch(driver.Event{
+			Kind:     driver.EventSwipeNav,
+			Phase:    outPhase,
+			Index:    dir,
+			Value:    prog,
+			Finished: committed,
+		})
+		if committed {
+			if dir == 0 {
+				s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
+			} else {
+				s.engine.Dispatch(driver.Event{Kind: driver.EventForward})
+			}
+		}
+		return
+	}
+	nav.reset()
+}
+
+// trackNavSwipe observes trackpad scrollWheel phases after scroll/wheel routing,
+// emitting continuous EventSwipeNav progress while fingers move and committing
+// EventBack or EventForward on release when progress >= 1.0.
+func (s *surface) trackNavSwipe(event objc.ID, owned bool) {
+	if s.embedded || s.engine == nil {
+		return
+	}
+	phase := objc.Send[uint](event, sel("phase"))
+	momentum := objc.Send[uint](event, sel("momentumPhase"))
+	nav := &s.wheels.nav
+	// Never trigger navigation during momentum or non-trackpad notched wheel events.
+	if momentum != 0 || phase == 0 {
+		return
+	}
+	if phase&phaseMayBegin != 0 {
+		s.cancelNavSwipe()
+		return
+	}
+	if phase&phaseBegan != 0 {
+		s.cancelNavSwipe()
+		if !objc.Send[bool](event, sel("hasPreciseScrollingDeltas")) || !s.swipeTrackingEnabled() {
+			nav.rejected = true
+			return
+		}
+		nav.active = true
+	}
+	if phase&(phaseEnded|phaseCancelled) != 0 {
+		s.finishNavSwipe(phase)
+		return
+	}
+	if !nav.active || nav.rejected {
+		return
+	}
+	if owned {
+		s.cancelNavSwipe()
+		nav.rejected = true
+		return
+	}
+	sdx := objc.Send[float64](event, sel("scrollingDeltaX"))
+	sdy := objc.Send[float64](event, sel("scrollingDeltaY"))
+	if sdx == 0 && sdy == 0 {
+		return
+	}
+	nav.dx += sdx
+	nav.dy += sdy
+	adx, ady := math.Abs(nav.dx), math.Abs(nav.dy)
+
+	if !nav.engaged {
+		if ady >= navSwipeVerticalReject && ady > adx {
+			nav.rejected = true
+			return
+		}
+		if adx < navSwipeEngage || adx < ady*navSwipeHorizontalRatio {
+			return
+		}
+		nav.engaged = true
+		if nav.dx > 0 {
+			nav.dir = 0 // back (left edge)
+		} else {
+			nav.dir = 1 // forward (right edge)
+		}
+		nav.progress = navSwipeProgress(nav.dx, nav.dir)
+		s.engine.Dispatch(driver.Event{
+			Kind:  driver.EventSwipeNav,
+			Phase: driver.GestureBegan,
+			Index: nav.dir,
+			Value: nav.progress,
+		})
+		return
+	}
+
+	nav.progress = navSwipeProgress(nav.dx, nav.dir)
+	s.engine.Dispatch(driver.Event{
+		Kind:  driver.EventSwipeNav,
+		Phase: driver.GestureChanged,
+		Index: nav.dir,
+		Value: nav.progress,
+	})
+}
+
+func navSwipeProgress(dx float64, dir int) float32 {
+	signed := dx
+	if dir == 1 {
+		signed = -dx
+	}
+	if signed <= 0 {
+		return 0
+	}
+	p := signed / navSwipeCommit
+	if p > navSwipeMaxProgress {
+		p = navSwipeMaxProgress
+	}
+	return float32(p)
 }
 
 func (in *input) clearPendingBegan() {

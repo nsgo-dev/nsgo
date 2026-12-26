@@ -2595,3 +2595,34 @@ func TestPressEventPointerAndMobileHoverDefaults(t *testing.T) {
 		t.Fatalf("mobile Hover MouseEvent.Pointer = %v, want PointerMouse", hovered.Pointer)
 	}
 }
+
+func TestEscapeSkipsIgnoreEscapeAndForwardRunsOnForwardPress(t *testing.T) {
+	var log []string
+	var field core.Ref
+	app := Start(t, func(cx *core.Scope) core.Node {
+		cx.OnBackPressWith(func() bool {
+			log = append(log, "back")
+			return true
+		}, core.BackOptions{IgnoreEscape: true})
+		cx.OnForwardPress(func() bool {
+			log = append(log, "forward")
+			return true
+		})
+		return core.Input{Ref: &field, TestID: "in", DefaultValue: "hi"}
+	})
+	app.Key("escape")
+	if len(log) != 0 {
+		t.Fatalf("Escape triggered IgnoreEscape handler: %v", log)
+	}
+	app.Post(field.Focus)
+	app.Settle()
+	app.Key("escape")
+	if len(log) != 0 {
+		t.Fatalf("Escape in focused input triggered IgnoreEscape handler: %v", log)
+	}
+	app.Back()
+	app.Forward()
+	if want := []string{"back", "forward"}; !slices.Equal(log, want) {
+		t.Fatalf("Back + Forward log = %v, want %v", log, want)
+	}
+}

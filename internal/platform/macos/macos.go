@@ -622,6 +622,7 @@ func loadAppKit() {
 		{Cmd: sel("mouseDragged:"), Fn: mouseDragged},
 		{Cmd: sel("magnifyWithEvent:"), Fn: magnify},
 		{Cmd: sel("rotateWithEvent:"), Fn: rotate},
+		{Cmd: sel("swipeWithEvent:"), Fn: swipeWithEvent},
 		{Cmd: sel("rightMouseDown:"), Fn: rightMouseDown},
 		{Cmd: sel("menuForEvent:"), Fn: menuForEvent},
 		{Cmd: sel("quickLookWithEvent:"), Fn: quickLookWithEvent},
@@ -2354,7 +2355,11 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		}
 		if s.wheelContinues(phase, momentum) {
 			if s.wheelEvent(event) {
+				s.cancelNavSwipe()
 				return 0
+			}
+			if momentum == 0 && phase&(phaseEnded|phaseCancelled) != 0 {
+				s.finishNavSwipe(phase)
 			}
 		}
 	case typeKeyDown:
@@ -2379,9 +2384,19 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		if s.selectKey(event) {
 			return 0
 		}
-		if s.isBack(event) {
+		if ok, isEsc := s.backKey(event); ok {
 			if !s.keyRepeats { // one press closes one layer
-				s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
+				ev := driver.Event{Kind: driver.EventBack}
+				if isEsc {
+					ev.Text = "escape"
+				}
+				s.engine.Dispatch(ev)
+			}
+			return 0
+		}
+		if s.isForward(event) {
+			if !s.keyRepeats {
+				s.engine.Dispatch(driver.Event{Kind: driver.EventForward})
 			}
 			return 0
 		}
@@ -2641,6 +2656,12 @@ func (s *surface) otherDownAt(number int, loc apple.CGPoint, mods driver.Modifie
 		// Back navigation takes the button: one press closes one layer, so it is no press outside too.
 		s.aux.CancelButton(btn, 0)
 		s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
+		return true
+	}
+	if btn == driver.MouseButtonForward && !heard && (!s.embedded || s.inSurfaceAt(loc)) {
+		s.aux.CancelButton(btn, 0)
+		s.pressOutsideAt(loc)
+		s.engine.Dispatch(driver.Event{Kind: driver.EventForward})
 		return true
 	}
 	s.pressOutsideAt(loc)
@@ -3000,17 +3021,33 @@ func (s *surface) binding(event objc.ID) (uint32, bool) {
 		objc.Send[bool](event, sel("isARepeat")), time.Now())
 }
 
-// isBack reports whether a key event is Escape, Cmd-[ or Option-Left. Escape and Option-Left belong to a text field being edited, whose Escape goes back once the field has had it (input.command).
-func (s *surface) isBack(event objc.ID) bool {
+// backKey reports whether a key event is Escape, Cmd-[ or Option-Left, and whether it was Escape. Escape and Option-Left belong to a text field being edited, whose Escape goes back once the field has had it (input.command).
+func (s *surface) backKey(event objc.ID) (matched, isEscape bool) {
 	const shift, control, option, command = 1 << 17, 1 << 18, 1 << 19, 1 << 20
 	const escape, leftArrow = 53, 123
 	mods := objc.Send[uint](event, sel("modifierFlags")) & (shift | control | option | command)
 	editing := s.editing()
 	switch code := objc.Send[uint16](event, sel("keyCode")); {
-	case code == escape && mods == 0, code == leftArrow && mods == option:
-		return !editing
+	case code == escape && mods == 0:
+		return !editing, true
+	case code == leftArrow && mods == option:
+		return !editing, false
 	case mods == command:
-		return apple.GoString(event.Send(sel("charactersIgnoringModifiers"))) == "["
+		return apple.GoString(event.Send(sel("charactersIgnoringModifiers"))) == "[", false
+	}
+	return false, false
+}
+
+// isForward reports whether a key event is Cmd-] or Option-Right (when not editing).
+func (s *surface) isForward(event objc.ID) bool {
+	const shift, control, option, command = 1 << 17, 1 << 18, 1 << 19, 1 << 20
+	const rightArrow = 124
+	mods := objc.Send[uint](event, sel("modifierFlags")) & (shift | control | option | command)
+	switch code := objc.Send[uint16](event, sel("keyCode")); {
+	case code == rightArrow && mods == option:
+		return !s.editing()
+	case mods == command:
+		return apple.GoString(event.Send(sel("charactersIgnoringModifiers"))) == "]"
 	}
 	return false
 }

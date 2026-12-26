@@ -1308,7 +1308,9 @@ func place(anchor Bounds, size Size, area Bounds, side Placement, align Align, o
 }
 
 // back routes Escape or back: the root view's Topmost overlay listening for cancel, else the topmost overlay listening for cancel, in the topmost modal or the root view and then in the frames there, else the topmost modal, else the innermost stack that can pop. A confined owner's overlay listens only while the focus is within that owner (Scope.Confine). It reports whether anything took it.
-func (t *Tree) back() bool {
+func (t *Tree) back() bool { return t.backWith(false) }
+
+func (t *Tree) backWith(isEscape bool) bool {
 	host, o := t.takesBack()
 	if o != nil {
 		t.within(o.owner, o.h.cancel)
@@ -1318,7 +1320,7 @@ func (t *Tree) back() bool {
 		if len(t.backs) > 0 {
 			places := t.keyPlaces()
 			for _, b := range slices.Backward(t.backs) {
-				if b.owner.Disposed() || !places.shows(b.owner, false) || !t.focusWithin(b.within) || !t.backTakes(b) {
+				if b.owner.Disposed() || (isEscape && b.ignoreEscape) || !places.shows(b.owner, false) || !t.focusWithin(b.within) || !t.backTakes(b) {
 					continue
 				}
 				taken := false
@@ -1347,7 +1349,7 @@ func (t *Tree) back() bool {
 		places = t.keyPlaces()
 	}
 	for _, b := range slices.Backward(t.backs) {
-		if b.owner.Disposed() || !places.shows(b.owner, true) || !t.focusWithin(b.within) || !t.backTakes(b) {
+		if b.owner.Disposed() || (isEscape && b.ignoreEscape) || !places.shows(b.owner, true) || !t.focusWithin(b.within) || !t.backTakes(b) {
 			continue
 		}
 		taken := false
@@ -1362,6 +1364,107 @@ func (t *Tree) back() bool {
 		}
 	}
 	return false
+}
+
+// forward routes forward navigation to the newest visible OnForwardPress handler
+// in the topmost modal (or the root view when no modal is open).
+func (t *Tree) forward() bool {
+	if len(t.forwards) == 0 {
+		return false
+	}
+	host, blocked := t.backHost()
+	if blocked {
+		return false
+	}
+	places := t.keyPlaces()
+	inRoot := host.kind != driver.KindModal
+	for _, f := range slices.Backward(t.forwards) {
+		if f.owner.Disposed() || !places.shows(f.owner, inRoot) || !t.focusWithin(f.within) {
+			continue
+		}
+		taken := false
+		t.within(f.owner, func() { taken = f.fn() })
+		if taken {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *Tree) dispatchSwipeNav(ev driver.Event) {
+	if len(t.swipeNavs) == 0 && len(t.activeSwipeNavs) == 0 {
+		return
+	}
+	dir := SwipeNavBack
+	if ev.Index == 1 {
+		dir = SwipeNavForward
+	}
+	out := SwipeNavEvent{
+		Direction: dir,
+		Phase:     ev.Phase,
+		Progress:  ev.Value,
+		Committed: ev.Finished,
+	}
+	host, blocked := t.backHost()
+	var eligible []*swipeNavHandler
+	if !blocked && len(t.swipeNavs) > 0 {
+		places := t.keyPlaces()
+		inRoot := host.kind != driver.KindModal
+		for _, h := range t.swipeNavs {
+			if h.owner.Disposed() || !places.shows(h.owner, inRoot) || !t.focusWithin(h.within) {
+				continue
+			}
+			eligible = append(eligible, h)
+		}
+	}
+	if len(t.activeSwipeNavs) > 0 {
+		cancelEv := SwipeNavEvent{Direction: dir, Phase: GestureCancelled}
+		for _, h := range slices.Clone(t.activeSwipeNavs) {
+			if h.owner.Disposed() || slices.Contains(eligible, h) {
+				continue
+			}
+			t.within(h.owner, func() { h.fn(cancelEv) })
+			t.changed = true
+		}
+	}
+	switch ev.Phase {
+	case GestureBegan:
+		t.swipeNavActive = true
+		t.activeSwipeNavs = eligible
+	case GestureChanged:
+		if t.swipeNavActive {
+			kept := t.activeSwipeNavs[:0]
+			for _, h := range t.activeSwipeNavs {
+				if slices.Contains(eligible, h) {
+					kept = append(kept, h)
+				}
+			}
+			t.activeSwipeNavs = kept
+			eligible = slices.Clone(t.activeSwipeNavs)
+		} else {
+			t.swipeNavActive = true
+			t.activeSwipeNavs = eligible
+		}
+	case GestureEnded, GestureCancelled:
+		if t.swipeNavActive {
+			kept := make([]*swipeNavHandler, 0, len(t.activeSwipeNavs))
+			for _, h := range t.activeSwipeNavs {
+				if slices.Contains(eligible, h) {
+					kept = append(kept, h)
+				}
+			}
+			eligible = kept
+		}
+		t.swipeNavActive = false
+		t.activeSwipeNavs = nil
+	}
+	for _, h := range eligible {
+		if h.owner.Disposed() {
+			continue
+		}
+		t.within(h.owner, func() { h.fn(out) })
+		t.changed = true
+	}
 }
 
 // backHost returns the deepest modal host taking back, or t.view when no modal

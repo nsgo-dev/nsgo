@@ -1707,11 +1707,12 @@ func TestInputCancelOperationReportsNoEscapeKey(t *testing.T) {
 				if !v.input.command(v.input.editor(), selCancelOperation) {
 					t.Fatal("cancelOperation: was not handled")
 				}
-				var back, keyPress bool
+				var back, backEscape, keyPress bool
 				for _, ev := range events {
 					switch ev.Kind {
 					case driver.EventBack:
 						back = true
+						backEscape = ev.Text == "escape"
 					case driver.EventKeyPress:
 						keyPress = true
 					}
@@ -1719,8 +1720,8 @@ func TestInputCancelOperationReportsNoEscapeKey(t *testing.T) {
 				if keyPress {
 					t.Fatalf("Escape was reported through OnKeyPress: %+v", events)
 				}
-				if !back {
-					t.Fatalf("Escape did not dispatch EventBack: %+v", events)
+				if !back || !backEscape {
+					t.Fatalf("Escape did not dispatch EventBack with Text=\"escape\": %+v", events)
 				}
 			})
 		})

@@ -3184,9 +3184,17 @@ func (w *window) surfaceBounds(v *view) (driver.Bounds, bool) {
 	return b, top == w.view(w.root)
 }
 
-// back reports Escape as the back event when nothing focused took it.
+// back reports back navigation; escapeBack tags Escape so BackOptions.IgnoreEscape skips history handlers.
 func (w *window) back() {
 	w.engine.Dispatch(driver.Event{Kind: driver.EventBack})
+}
+
+func (w *window) escapeBack() {
+	w.engine.Dispatch(driver.Event{Kind: driver.EventBack, Text: "escape"})
+}
+
+func (w *window) forward() {
+	w.engine.Dispatch(driver.Event{Kind: driver.EventForward})
 }
 
 // setKeymap replaces the app's keyboard shortcuts.

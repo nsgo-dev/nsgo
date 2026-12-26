@@ -156,7 +156,7 @@ func (t *tree) key(name, text string, mods driver.Modifiers, repeat bool) bool {
 	}
 	if name == "escape" {
 		if !repeat { // one press closes one layer
-			t.emit(driver.Event{Kind: driver.EventBack})
+			t.emit(driver.Event{Kind: driver.EventBack, Text: "escape"})
 		}
 		return true
 	}

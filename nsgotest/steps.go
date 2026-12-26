@@ -1542,7 +1542,7 @@ func (a *App) press(key, code string) {
 		}
 	}
 	if k == "escape" && !repeat { // one press closes one layer
-		a.dispatch(driver.Event{Kind: driver.EventBack, ID: a.rootID})
+		a.dispatch(driver.Event{Kind: driver.EventBack, ID: a.rootID, Text: "escape"})
 	}
 }
 
@@ -2118,6 +2118,15 @@ func (a *App) Back() {
 		return
 	}
 	a.dispatch(driver.Event{Kind: driver.EventBack, ID: a.rootID})
+	a.done()
+}
+
+// Forward triggers forward navigation, running the newest visible
+// Scope.OnForwardPress handler.
+func (a *App) Forward() {
+	a.t.Helper()
+	a.step("forward")
+	a.dispatch(driver.Event{Kind: driver.EventForward, ID: a.rootID})
 	a.done()
 }
 

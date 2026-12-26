@@ -1432,7 +1432,7 @@ func (in *input) command(tv objc.ID, cmd objc.SEL) bool {
 		if v := views[in.field]; v != nil && v.surface != nil && v.surface.keyRepeats {
 			return true // one press closes one layer
 		}
-		in.fs.Dispatch(driver.Event{Kind: driver.EventBack})
+		in.fs.Dispatch(driver.Event{Kind: driver.EventBack, Text: "escape"})
 		in.unfocus()
 		return true
 	case selInsertTabIgnore:

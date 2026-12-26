@@ -215,6 +215,7 @@ const (
 	vkLeft             = 0x25
 	vkAdd              = 0x6B // keypad plus
 	appCommandBack     = 1    // APPCOMMAND_BROWSER_BACKWARD
+	appCommandForward  = 2    // APPCOMMAND_BROWSER_FORWARD
 
 	defaultFontName = "Segoe UI"
 )
@@ -3494,6 +3495,10 @@ func (w *window) surfaceBounds(v *view) (driver.Bounds, bool) {
 }
 
 func (w *window) back() { w.engine.Dispatch(driver.Event{Kind: driver.EventBack}) }
+func (w *window) escapeBack() {
+	w.engine.Dispatch(driver.Event{Kind: driver.EventBack, Text: "escape"})
+}
+func (w *window) forward() { w.engine.Dispatch(driver.Event{Kind: driver.EventForward}) }
 
 // repeated reports whether a key message's key was already down.
 func repeated(lParam uintptr) bool { return lParam&(1<<30) != 0 }
@@ -4030,6 +4035,10 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 				// DefWindowProc makes it WM_APPCOMMAND's back, which goes back: one press closes one layer, so it is no press outside too.
 				w.aux.CancelButton(btn, 0)
 			} else {
+				if btn == driver.MouseButtonForward && !heard {
+					// DefWindowProc makes it WM_APPCOMMAND's forward.
+					w.aux.CancelButton(btn, 0)
+				}
 				w.pressOutside(int32(x), int32(y))
 			}
 			if heard {
@@ -4218,7 +4227,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if wParam == vkEscape && !repeated(lParam) {
 			// Escape goes back from a field too, which still has the focus as the engine routes the back, then leaves it: one Escape closes the dialog the field is in.
 			in := w.focusedField()
-			w.back()
+			w.escapeBack()
 			if in != nil && w.focusedField() == in {
 				w.blurAll()
 			}
@@ -4262,10 +4271,15 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if w.menuBarKey(message, wParam, lParam) {
 			return 0
 		}
-		// Alt+Left; DefWindowProc still sees it, or releasing Alt would
-		// open the window menu.
-		if wParam == vkLeft && !repeated(lParam) {
-			w.back()
+		// Alt+Left and Alt+Right; DefWindowProc still sees them, or releasing
+		// Alt would open the window menu.
+		if !repeated(lParam) {
+			switch wParam {
+			case vkLeft:
+				w.back()
+			case vkRight:
+				w.forward()
+			}
 		}
 	case wmSysChar:
 		if w.skipSysChar {
@@ -4276,8 +4290,12 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			return 0
 		}
 	case wmAppCommand:
-		if lParam>>16&0x0fff == appCommandBack {
+		switch lParam >> 16 & 0x0fff {
+		case appCommandBack:
 			w.back()
+			return 1
+		case appCommandForward:
+			w.forward()
 			return 1
 		}
 	case wmMouseWheel, wmMouseHWheel:
