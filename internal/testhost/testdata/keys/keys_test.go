@@ -160,7 +160,7 @@ func TestAFocusedViewHearsItsKeysBeforeTheKeymap(t *testing.T) {
 	switch nsgotest.Target() {
 	case "", "macos", "windows", "linux", "web":
 	default:
-		t.Skip("key downs on mobile are tracked in the roadmap")
+		t.Skip("key downs on mobile are tracked in GitHub issues")
 	}
 	var got []core.KeyEvent
 	var bindings atomic.Int32

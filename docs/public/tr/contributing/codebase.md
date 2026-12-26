@@ -36,4 +36,4 @@ Paketler yalnızca aşağı doğru içe aktarır; `internal/moduletest/layering_
 - Her platformda aynı yerel görünümler: birinin sahip olduğunu diğerleri taklit eder.
 - Elle yazılmış C yok; derlemek için yalnızca macOS, Xcode ve Go.
 
-Eksikler [yol haritasındadır](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
+Eksikler [GitHub issues](https://github.com/nsgo-dev/nsgo/issues) altında takip edilir.

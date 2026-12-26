@@ -31,7 +31,6 @@ references:
   perf_budgets: perf-budgets.yaml
   architecture_doc: ARCHITECTURE.md
   support_tiers_doc: docs/architecture/support-tiers.md
-  roadmap_doc: docs/roadmap.md
 
 tiers:
   tier1:
@@ -62,7 +61,7 @@ tiers:
     blocks_release: false
     gates:
       ci: Cross-target build and vet in check.yml (merge queue and release) plus headless unit/logic tests; simulator or optional runtime jobs run when available without blocking core releases on host-specific gaps.
-      testing: Full headless unit and contract-model tests plus targeted simulator/mock-host tests where CI runners support them; physical device or external credential acceptance is tracked in docs/roadmap.md.
+      testing: Full headless unit and contract-model tests plus targeted simulator/mock-host tests where CI runners support them; physical device or external credential acceptance is tracked in GitHub issues.
       performance: Best-effort efficiency aligned with core engine optimizations; standalone hardware perf-budgets.yaml profiles are optional.
       compatibility: Public library packages are classified stable in api-stability.yaml and gated by tools/apidiff; non-participating targets return deterministic ErrUnsupported or no-op fallbacks per platform-capabilities.yaml.
       accessibility: Standard host accessibility semantics where the OS exposes them; unsupported surfaces (such as CanvasNode on watchOS) declare deterministic degraded behavior in accessibility-capabilities.yaml.
@@ -82,7 +81,7 @@ tiers:
     blocks_release: false
     gates:
       ci: Best-effort compilation/vet and pure-Go or host-independent Wasm/unit smoke checks; must never require proprietary vendor IDEs, closed emulators, or physical hardware to pass core CI or release.yml.
-      testing: Pure-Go logic, wire-protocol, or stand-in host tests; real vendor DevTools, emulator, or hardware runs remain advisory and tracked in docs/roadmap.md.
+      testing: Pure-Go logic, wire-protocol, or stand-in host tests; real vendor DevTools, emulator, or hardware runs remain advisory and tracked in GitHub issues.
       performance: No release-blocking performance budget; profiling and host bridge optimization proceed opportunistically.
       compatibility: "Public packages carry an Experimental: doc marker in api-stability.yaml and may change or break without deprecation windows; target backends declare maturity experimental in platform-capabilities.yaml."
       accessibility: Best-effort mapping or explicit fallback/unsupported declarations in accessibility-capabilities.yaml; never panics or corrupts sibling semantics.
@@ -251,7 +250,7 @@ targets:
     ci_workflows:
       - .github/workflows/check.yml
     ci_gate: Cross-vetted on macOS runners (tvos, tvos_simulator) in merge queue and release via check.yml (apple job).
-    test_gate: Shares internal/platform/ios unit/logic tests; tvOS simulator runtime tests run manually while remote CoreSimulator tvOS provisioning remains open in docs/roadmap.md.
+    test_gate: Shares internal/platform/ios unit/logic tests; tvOS simulator runtime tests run manually while remote CoreSimulator tvOS provisioning remains open in GitHub issues.
     perf_gate: Inherits Apple Metal/Core Animation optimizations from internal/platform/ios; no standalone perf-budgets.yaml profile.
     perf_profiles: []
     compat_gate: Stable Go APIs with explicit unsupported fallbacks for WebView, touch, clipboard, file pickers, camera, and speech recognition per platform-capabilities.yaml.
@@ -260,7 +259,6 @@ targets:
       - ARCHITECTURE.md
       - docs/architecture/platform-capabilities.md
       - docs/architecture/accessibility.md
-      - docs/roadmap.md
     notes: Secondary Apple living-room target sharing internal/platform/ios with Siri Remote focus navigation.
 
   watchos:
@@ -281,7 +279,6 @@ targets:
       - ARCHITECTURE.md
       - docs/architecture/platform-capabilities.md
       - docs/architecture/accessibility.md
-      - docs/roadmap.md
     notes: Secondary Apple wearable target (arm64 Series 9 / Ultra 2 and later) hosted by cmd/nsgo/watch/Host.swift.
 
   tui:
@@ -293,7 +290,7 @@ targets:
       - .github/workflows/check.yml
       - .github/workflows/test.yml
     ci_gate: Best-effort vet (tui target in check.yml) and PTY smoke test of examples/tui in test.yml; failures may be quarantined and never block core stable releases.
-    test_gate: PTY smoke test (examples/tui) and headless contract model checks; Windows console mouse/resize verification remains open in docs/roadmap.md.
+    test_gate: PTY smoke test (examples/tui) and headless contract model checks; Windows console mouse/resize verification remains open in GitHub issues.
     perf_gate: No release-blocking performance budget; cell-grid redraws stay lightweight in pure Go.
     perf_profiles: []
     compat_gate: Experimental target (maturity experimental in platform-capabilities.yaml) under the nsgotui build tag; graphics, canvas, GPU, webview, and media APIs degrade cleanly to cell no-ops or errors.
@@ -354,7 +351,7 @@ targets:
       - .github/workflows/check.yml
       - .github/workflows/test.yml
     ci_gate: Best-effort cross-vet (harmonyos in check.yml) and Node.js GOOS=js/GOARCH=wasm bridge tests in test.yml; never requires the OpenHarmony/HarmonyOS SDK and never blocks core stable releases.
-    test_gate: Pure-Go and JS/Wasm bridge unit tests; ArkTS host rebuilds and HarmonyOS emulator/device runs remain manual/advisory in docs/roadmap.md.
+    test_gate: Pure-Go and JS/Wasm bridge unit tests; ArkTS host rebuilds and HarmonyOS emulator/device runs remain manual/advisory (tracked in GitHub issues).
     perf_gate: No release-blocking performance budget; ArkWeb bridge batching and text-measurement caching tracked opportunistically.
     perf_profiles: []
     compat_gate: Experimental target (maturity experimental in platform-capabilities.yaml); ArkUI FrameNode host capabilities evolve independently without blocking core releases.
@@ -489,7 +486,7 @@ features:
       - .github/workflows/test.yml
       - .github/workflows/quality.yml
     ci_gate: Vetted across targets in check.yml and covered by headless tests in test.yml; specialized host integrations (such as libghostty-vt native/Wasm builds and physical touch selection handles) do not block core releases.
-    test_gate: Headless unit, editing, diff, ProseMirror/rich-text, diagram layout, and terminal emulation tests; physical mobile touch-handle acceptance tracked in docs/roadmap.md.
+    test_gate: Headless unit, editing, diff, ProseMirror/rich-text, diagram layout, and terminal emulation tests; physical mobile touch-handle acceptance tracked in GitHub issues.
     perf_gate: Large-document editing, virtualized line rendering, and terminal cell throughput optimized opportunistically; no standalone perf-budgets.yaml profile.
     compat_gate: All packages are stable in api-stability.yaml and checked by tools/apidiff; cleanly bounded packages remain candidates for future module extraction if dependencies diverge.
     docs:
@@ -517,7 +514,7 @@ features:
       - .github/workflows/quality.yml
     ci_gate: Cross-vetted in check.yml and tested via headless/mock/GStreamer suites (including linux-gstreamer-128 in test.yml); physical microphone, audio endpoint, camera, and controller hardware checks do not block core releases.
     test_gate: Unit tests for audio mixing/sequencing/streaming, microphone capture contracts, gamepad layout mapping, and video/PiP/camera driver state machines.
-    perf_gate: Bounded PCM lookahead and audio-thread lock avoidance verified by unit tests; hardware audio-latency measurements tracked in docs/roadmap.md.
+    perf_gate: Bounded PCM lookahead and audio-thread lock avoidance verified by unit tests; hardware audio-latency measurements tracked in GitHub issues.
     compat_gate: All packages are stable in api-stability.yaml; targets without audio/mic/camera/gamepad hardware report deterministic ErrUnsupported or Env capability flags.
     docs:
       - docs/architecture/audio.md
@@ -575,7 +572,6 @@ features:
     docs:
       - docs/architecture/tool.md
       - docs/architecture/services.md
-      - docs/roadmap.md
     notes: macOS/iOS widgets, iOS/Android Live Activities, watchOS SwiftUI host packaging, App Clips, and StoreKit 2 in-app purchase bridge.
 
   store_publishing_and_distribution:
@@ -593,7 +589,6 @@ features:
     compat_gate: CLI subcommands under cmd/nsgo (no public library package); vendor-specific publishers are candidates for toolplugin extraction.
     docs:
       - docs/architecture/tool.md
-      - docs/roadmap.md
     notes: Store upload workflows (nsgo publish for TestFlight, Google Play, itch.io), text-based store listings, and store asset packs.
 
   gpu_and_3d_surfaces:
@@ -647,7 +642,7 @@ features:
       - .github/workflows/check.yml
       - .github/workflows/test.yml
     ci_gate: Cross-vetted and verified via nsgotest.StartKeyboard and packaging unit tests; live iOS/macOS/Linux IME installation checks never block core releases.
-    test_gate: Headless session-proxy and examples/keyboard tests; Android/Windows/HarmonyOS IME hosts remain open in docs/roadmap.md.
+    test_gate: Headless session-proxy and examples/keyboard tests; Android/Windows/HarmonyOS IME hosts remain open in GitHub issues.
     perf_gate: No release-blocking performance budget while extension host coverage expands.
     compat_gate: "keyboard is experimental in api-stability.yaml (Experimental: doc marker); unsupported targets report keyboard.ErrUnsupported."
     docs:
@@ -796,7 +791,6 @@ external_modules:
     rationale: Keeps game-loop, scene-graph, physics, and asset-pipeline churn cleanly decoupled from NSGo's core UI release cadence.
     docs:
       - ARCHITECTURE.md
-      - docs/roadmap.md
   - repo: github.com/nsgo-dev/nsgo-tsx
     scope: TSX frontend compiler, signed package distribution, capability sandbox, and nsgo tool plugin
     rationale: Keeps JavaScript/TSX runtime and sandbox governance outside the core Go module via the stable toolplugin contract.

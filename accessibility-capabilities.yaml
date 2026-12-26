@@ -55,7 +55,7 @@ targets:
     standard_views:
       roles_labels_hints:
         status: supported
-        notes: Maps roles/subroles, dynamic spokenLabel, accessibilityHelp (HelpText), LabelFor/LabelledBy title relations, AXLinkedUIElements (Controls), AXActiveElement (ActiveDescendant), and AccessibilityLevel (AXValue on AXHeading, AXDisclosureLevel on nested items); per-item set position remains partial (docs/roadmap.md).
+        notes: Maps roles/subroles, dynamic spokenLabel, accessibilityHelp (HelpText), LabelFor/LabelledBy title relations, AXLinkedUIElements (Controls), AXActiveElement (ActiveDescendant), and AccessibilityLevel (AXValue on AXHeading, AXDisclosureLevel on nested items); per-item set position remains partial (tracked in GitHub issues).
       values_and_states:
         status: supported
         notes: Exposes numeric/range/text values, AXValueDescription, Disabled, Selected, Expanded, tri-state Checked, Busy, AXOrientation, and AXInvalid with AXInvalidStatusChanged notifications.
@@ -109,7 +109,7 @@ targets:
         notes: Maps UIAccessibility traits, accessibilityLabel, accessibilityHint (HelpText), accessibilityAttributedLabel heading levels, and LabelFor/LabelledBy resolved names.
       values_and_states:
         status: supported
-        notes: Maps spoken range/text values, selected/disabled/busy traits, and spoken checkable, expandable, level, and invalid states; row/set position metadata is not exposed (docs/roadmap.md), and UIKit has no orientation to report.
+        notes: Maps spoken range/text values, selected/disabled/busy traits, and spoken checkable, expandable, level, and invalid states; row/set position metadata is not exposed (tracked in GitHub issues), and UIKit has no orientation to report.
       focus_and_traversal:
         status: supported
         notes: Supports VoiceOver element order and programmatic ItemAccessibilityFocus via UIAccessibilityLayoutChangedNotification.
@@ -233,7 +233,7 @@ targets:
     standard_views:
       roles_labels_hints:
         status: supported
-        notes: Maps Accessibility.describe classes/localized role descriptions, contentDescription, hintText (API 26+), heading/level metadata, and LabelFor/LabelledBy refs; row/set position metadata is not yet wired (docs/roadmap.md).
+        notes: Maps Accessibility.describe classes/localized role descriptions, contentDescription, hintText (API 26+), heading/level metadata, and LabelFor/LabelledBy refs; row/set position metadata is not yet wired (tracked in GitHub issues).
       values_and_states:
         status: supported
         notes: Maps RangeInfo, checkable/checked/mixed, selected, disabled, expanded, busy, invalid (setContentInvalid), and localized stateDescription (API 30+); Android has no orientation to report.
@@ -285,7 +285,7 @@ targets:
     standard_views:
       roles_labels_hints:
         status: supported
-        notes: Maps UIA control types, Name, HelpText, FullDescription, AutomationId, LabeledBy, ControllerFor (Controls), HeadingLevel/Level, and PositionInSet/SizeOfSet (GridItem row pattern remains partial per docs/roadmap.md).
+        notes: Maps UIA control types, Name, HelpText, FullDescription, AutomationId, LabeledBy, ControllerFor (Controls), HeadingLevel/Level, and PositionInSet/SizeOfSet (GridItem row pattern remains partial; tracked in GitHub issues).
       values_and_states:
         status: supported
         notes: Maps Value, RangeValue, Toggle (tri-state), ExpandCollapse, SelectionItem, IsEnabled, IsDataValidForForm, Busy, Orientation, and property-changed notifications.

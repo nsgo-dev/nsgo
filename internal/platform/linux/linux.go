@@ -13,7 +13,7 @@
 // animations and animated images run on one frame clock that ticks only
 // while something animates.
 //
-// The backend is the one the roadmap asks for: GTK 4 through purego, no
+// The backend uses GTK 4 through purego, with no
 // cgo and no hand-written C. It loads its libraries at run time, so an
 // app built on macOS needs only Go and Xcode, and an app built for Linux
 // needs GTK 4.14 or newer, Pango and Cairo where it runs. Web views also
