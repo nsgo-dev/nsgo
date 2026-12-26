@@ -1494,18 +1494,27 @@ func resolveOpened(f SharedFile, folders, allowURI bool) (driver.SharedFile, err
 // such as DataDir and CacheDir, and the app opening it reads it through
 // a content URI the runtime grants it, until its activity finishes; the
 // file stays the app's to keep there that long and to delete. The web
-// opens no files.
+// opens no files. Code held to an Access opens the files and folders on disk it allows with AccessOpen, and no URI.
 func (cx *Scope) OpenFile(f SharedFile, done func(opened bool, err error)) {
 	answer := func(opened bool, err error) {
 		if done != nil {
 			done(opened, err)
 		}
 	}
-	resource := f.Path
-	if resource == "" {
-		resource = f.URI
+	if f.URI != "" && combinedAccess(cx) != nil {
+		// A URI names a file no Access can judge.
+		answer(false, AccessDenied(AccessFS, f.URI))
+		return
 	}
-	if err := cx.gate(serviceOpenFile, resource); err != nil {
+	if f.URI == "" {
+		path, err := cx.openable(f.Path)
+		if err != nil {
+			answer(false, err)
+			return
+		}
+		f.Path = path
+	}
+	if err := cx.gate(serviceOpenFile, f.Path); err != nil {
 		answer(false, err)
 		return
 	}
@@ -1532,12 +1541,17 @@ func (cx *Scope) OpenFile(f SharedFile, done func(opened bool, err error)) {
 // ErrNoTrash is what TrashFile answers when the item's volume has no Trash or Recycle Bin, or its Recycle Bin would not keep the item, such as a file larger than the bin on Windows, which leaves the item where it was.
 var ErrNoTrash = errors.New("core: the volume has no trash")
 
-// RevealFile is the core's part of desktop.RevealFile, which apps use: it opens the file manager with the file or folder at path selected, and answers an error when the path is missing or the platform has no file manager.
+// RevealFile is the core's part of desktop.RevealFile, which apps use: it opens the file manager with the file or folder at path selected, and answers an error when the path is missing or the platform has no file manager. Code held to an Access reveals what it allows with AccessOpen.
 func (cx *Scope) RevealFile(path string, done func(error)) {
 	answer := func(err error) {
 		if done != nil {
 			done(err)
 		}
+	}
+	path, err := cx.openable(path)
+	if err != nil {
+		answer(err)
+		return
 	}
 	if err := cx.gate(serviceRevealFile, path); err != nil {
 		answer(err)

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"path/filepath"
 	goruntime "runtime"
 	"strings"
 
@@ -48,7 +49,7 @@ const (
 	AccessNetwork = "network"
 	// AccessFS is local files read for media (images, videos, audio and menu
 	// item icons) under granted roots, with AccessRead as Method and the
-	// symlink-resolved canonical local file path as Resource.
+	// symlink-resolved canonical local file path as Resource. With AccessOpen as Method it is the files and folders OpenFile and desktop.RevealFile hand to other apps, by their resolved path too.
 	AccessFS = "fs"
 	// AccessWebView is the pages a web view shows, by URL, with AccessInput the trusted input Ref.SendInput gives them, with AccessMedia the devices WebView.Media lets them capture, and with AccessCookies the cookies SetWebCookies writes and WebCookies lists, by a URL each goes to, "" standing for the whole store WebCookies lists and ClearWebsiteData clears.
 	AccessWebView = "webview"
@@ -110,12 +111,13 @@ const (
 	AccessWatchPointer = "watchPointer"
 )
 
-// AccessInput is AccessRequest.Method for a web view's trusted input, AccessMedia for the devices its pages capture, AccessCookies for writing, listing or clearing the store every web view of the app shares, which a sandbox host grants only on purpose, and AccessRead for reading local media files under AccessFS.
+// AccessInput is AccessRequest.Method for a web view's trusted input, AccessMedia for the devices its pages capture, AccessCookies for writing, listing or clearing the store every web view of the app shares, which a sandbox host grants only on purpose, AccessRead for reading local media files under AccessFS, and AccessOpen for opening a file or folder in its default app or showing it in the file manager under AccessFS. Opening a program or a script runs it, outside what holds the code that asked, so an Access allows AccessOpen only on purpose.
 const (
 	AccessInput   = "input"
 	AccessMedia   = "media"
 	AccessCookies = "cookies"
 	AccessRead    = "read"
+	AccessOpen    = "open"
 )
 
 // accessKey is where ProvideAccess keeps an owner's Access.
@@ -314,9 +316,9 @@ func serviceRuleOf(kind service) (serviceRule, bool) {
 	case serviceCloudStore:
 		return serviceRule{permission: string(serviceCloudStore), unrestrictedOnly: true}, true
 	case serviceOpenFile:
-		return serviceRule{permission: string(serviceOpenFile), unrestrictedOnly: true}, true
+		return serviceRule{permission: AccessFS, method: AccessOpen}, true
 	case serviceRevealFile:
-		return serviceRule{permission: string(serviceRevealFile), unrestrictedOnly: true}, true
+		return serviceRule{permission: AccessFS, method: AccessOpen}, true
 	case serviceTrashFile:
 		return serviceRule{permission: string(serviceTrashFile), unrestrictedOnly: true}, true
 	case serviceShare:
@@ -537,6 +539,21 @@ func combinedAccess(cx *Scope) Access {
 	default:
 		return bothAccess{ao, ac}
 	}
+}
+
+// openable is the path OpenFile and RevealFile hand on for path: itself for the app's own code, and with its symlinks resolved for code held to an Access, whose gate then asks about the file that opens. A relative path and one that names nothing are refused to held code like one it was not granted, so the refusal does not say what exists.
+func (cx *Scope) openable(path string) (string, error) {
+	if combinedAccess(cx) == nil {
+		return path, nil
+	}
+	if !filepath.IsAbs(path) {
+		return "", AccessDenied(AccessFS, path)
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", AccessDenied(AccessFS, path)
+	}
+	return resolved, nil
 }
 
 // imageSourceCheck returns a redirect and local-file validator for a, or nil
