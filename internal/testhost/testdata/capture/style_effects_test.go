@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"math"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -35,6 +36,39 @@ func TestStyleMaskAfterFilter(t *testing.T) {
 	s := drawStyle(t, styleBox(core.Style{Background: styleBlack, Filters: []core.Filter{core.Blur(6)}, Mask: &m}))
 	s.want(t, "left of the mask's edge", 42, 30, pxBlack)
 	s.want(t, "right of the mask's edge", 48, 30, pxWhite)
+}
+
+// wantCutBlur wants the black box at x, 0, blurred, to be cut sharp at its middle.
+func (s stylePixels) wantCutBlur(t *testing.T, what string, x float64) {
+	t.Helper()
+	s.want(t, what+": left of the cut", x+42, 30, pxBlack)
+	s.want(t, what+": right of the cut", x+48, 30, pxWhite)
+	if c := s.at(x+1, 30); c.R < 60 || c.R > 160 {
+		t.Errorf("%s: the box's left edge is %v, want it blurred", what, c)
+	}
+}
+
+func TestStyleClipPathAfterFilter(t *testing.T) {
+	drawStyle(t, styleBox(core.Style{Background: styleBlack, Filters: []core.Filter{core.Blur(6)}, ClipPath: &core.ClipInset{Right: core.Pt(45)}})).wantCutBlur(t, "the box", 0)
+}
+
+// While a blur moves, a mask and a clip path still cut what it drew.
+func TestStyleCutsAfterMovingFilter(t *testing.T) {
+	m := parseGradients(t, "linear-gradient(90deg, black 50%, transparent 50%)")[0]
+	boxes := func(blur core.Points) core.Node {
+		box := func(x core.Points, st core.Style) core.Node {
+			st.Position, st.Left, st.Background, st.Transition = core.Absolute, core.Pt(x), styleBlack, core.Transition{Duration: time.Hour}
+			st.Filters = []core.Filter{core.Blur(blur)}
+			return styleBox(st)
+		}
+		return core.View{Children: []core.Node{
+			box(0, core.Style{Mask: &m}),
+			box(100, core.Style{ClipPath: &core.ClipInset{Right: core.Pt(45)}}),
+		}}
+	}
+	s := drawStyleChange(t, boxes(6), boxes(12))
+	s.wantCutBlur(t, "the masked box", 0)
+	s.wantCutBlur(t, "the clipped box", 100)
 }
 
 func TestStyleShadowOfShapedBoxes(t *testing.T) {

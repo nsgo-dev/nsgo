@@ -8871,9 +8871,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         // scroll node clips it.
         View view = kind == Protocol.KIND_TEXT ? new TextNode(context) {
                     @Override public void draw(Canvas canvas) {
-                        int save = Box.begin(canvas, this);
-                        super.draw(canvas);
-                        Box.end(canvas, this, save);
+                        Box.decorate(canvas, this, super::draw);
                     }
                     @Override public boolean dispatchTouchEvent(MotionEvent e) {
                         if (!allowLeafDispatch(this, e)) return false;
@@ -8907,9 +8905,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     }
 
                     @Override public void draw(Canvas canvas) {
-                        int save = Box.begin(canvas, this);
-                        super.draw(canvas);
-                        Box.end(canvas, this, save);
+                        Box.decorate(canvas, this, super::draw);
                     }
                     @Override public boolean dispatchTouchEvent(MotionEvent e) {
                         if (!allowLeafDispatch(this, e)) return false;
@@ -8931,9 +8927,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     }
 
                     @Override public void draw(Canvas canvas) {
-                        int save = Box.begin(canvas, this);
-                        super.draw(canvas);
-                        Box.end(canvas, this, save);
+                        Box.decorate(canvas, this, super::draw);
                     }
                     @Override public boolean dispatchTouchEvent(MotionEvent e) {
                         if (!allowLeafDispatch(this, e)) return false;
@@ -11810,9 +11804,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
         @Override
         public void draw(Canvas canvas) {
-            int save = Box.begin(canvas, this);
-            super.draw(canvas);
-            Box.end(canvas, this, save);
+            Box.decorate(canvas, this, super::draw);
         }
 
         @Override
