@@ -30,7 +30,7 @@ const (
 	Test Hook = "test"
 	// Check runs once nsgo check has vetted the app, or in place of vetting for an app without Go: the plugin checks what it owns, failing by its exit status.
 	Check Hook = "check"
-	// Watch runs before each build of nsgo dev: the plugin names the extensions of the files it reloads itself (Response.Watch), which change without a Go build.
+	// Watch runs before each build of nsgo dev: the plugin names the extensions of the files it reloads itself (Response.Watch), which change without a Go build, and the directories outside the build's inputs that hold more of them (Response.WatchDirs).
 	Watch Hook = "watch"
 	// Built runs after each build of nsgo dev that succeeded, for what editors read, such as declarations.
 	Built Hook = "built"
@@ -67,7 +67,7 @@ type Request struct {
 	// Entry is the file nsgo test <file> runs, relative to Dir, and Steps what standard input held; a plugin that runs no such file leaves Response.Tests empty.
 	Entry string `json:"entry,omitempty"`
 	Steps string `json:"steps,omitempty"`
-	// Changed are the files whose change Reload follows, absolute.
+	// Changed are the files whose change Reload follows, absolute, those removed included.
 	Changed []string `json:"changed,omitempty"`
 }
 
@@ -84,6 +84,8 @@ type Response struct {
 	Tests []string `json:"tests,omitempty"`
 	// Watch are the extensions, such as .tsx, of the files the plugin reloads (Reload) rather than a Go build.
 	Watch []string `json:"watch,omitempty"`
+	// WatchDirs are directories, absolute or relative to Request.Dir, that nsgo dev watches recursively for files with the extensions in Watch, beside the build's inputs, skipping .nsgo and node_modules.
+	WatchDirs []string `json:"watchDirs,omitempty"`
 	// Serve are what nsgo dev's server serves at /_nsgo/plugin/<name>/<file name> until the next Reload.
 	Serve []File `json:"serve,omitempty"`
 	// Events are sent to the running apps on /_nsgo/events, each as "<name> <event>".

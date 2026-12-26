@@ -556,7 +556,7 @@ func waitForChange(ctx context.Context, p *project, srv *devServer, scanBuild fu
 	defer tick.Stop()
 	last := make([]string, len(watched))
 	for i, w := range watched {
-		last[i] = scanWithIgnore(w.files, ignored)
+		last[i] = scanWithIgnore(w.list(), ignored)
 	}
 	for {
 		select {
@@ -579,7 +579,7 @@ func waitForChange(ctx context.Context, p *project, srv *devServer, scanBuild fu
 				return devReloadTrigger{kind: "file", detectedAt: detected, settledAt: time.Now()}, nil
 			}
 			for i, w := range watched {
-				if now := scanWithIgnore(w.files, ignored); now != last[i] {
+				if now := scanWithIgnore(w.list(), ignored); now != last[i] {
 					last[i] = settledWithIgnore(w.files, ignored, now)
 					if changed := w.changed(); len(changed) > 0 {
 						p.reloadPlugin(ctx, srv, w, changed)
