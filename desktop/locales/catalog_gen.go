@@ -292,49 +292,393 @@ var keyOfText = [numTexts]string{
 	"keySpace",
 }
 
-// textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("EditWindowAboutHideHide OthersShow AllQuitUndoRedoCutCopyPasteDeleteSelect AllMinimizeZoomToggle Full ScreenEnter Full ScreenExit Full ScreenCloseCancelOKScan CodeTake PhotoDragCopy App PathCopiedCopy FailedIn the chooser, press ⇧⌘G and paste.AccessibilityDevice Control and Data AccessSystem & App Protection OverrideScreen RecordingScreen & System Audio RecordingInput MonitoringFull Disk AccessApp ManagementDeveloper ToolsBluetoothMedia & Apple MusicYou can close this page and return to the app.Paste and Match StyleStart SpeakingStop SpeakingBring All to FrontCheck for Updates…ServicesHelpFileViewSpeechlinktabtab panelsearch boxstatusmenumenu itemdialogalerttablegridrowcolumn headercelltree gridrow headerspin buttonlist boxoptioncombo boxgroupregionnavigationtreetree itemtoolbarpartially checkedexpandedcollapsedpressedbusy, EnterEscTabBackspaceDelHomeEndPgUpPgDnSpace",
-	[]uint16{
-		4, 6, 5, 4, 11, 8, 4, 4, 4, 3, 4, 5, 6, 10, 8, 4,
-		18, 17, 16, 5, 6, 2, 9, 10, 4, 13, 6, 11, 40, 13, 30, 32,
-		16, 31, 16, 16, 14, 15, 9, 19, 46, 21, 14, 13, 18, 20, 8, 4,
-		4, 4, 6, 4, 3, 9, 10, 6, 4, 9, 6, 5, 5, 4, 3, 13,
-		4, 9, 10, 11, 8, 6, 9, 5, 6, 10, 4, 9, 7, 17, 8, 9,
-		7, 4, 2, 5, 3, 3, 9, 3, 4, 3, 4, 4, 5,
-	})
+// textsEn are the messages without arguments in en, one a line.
+var textsEn = i18n.NewTextLines(`
+Edit
+Window
+About
+Hide
+Hide Others
+Show All
+Quit
+Undo
+Redo
+Cut
+Copy
+Paste
+Delete
+Select All
+Minimize
+Zoom
+Toggle Full Screen
+Enter Full Screen
+Exit Full Screen
+Close
+Cancel
+OK
+Scan Code
+Take Photo
+Drag
+Copy App Path
+Copied
+Copy Failed
+In the chooser, press ⇧⌘G and paste.
+Accessibility
+Device Control and Data Access
+System & App Protection Override
+Screen Recording
+Screen & System Audio Recording
+Input Monitoring
+Full Disk Access
+App Management
+Developer Tools
+Bluetooth
+Media & Apple Music
+You can close this page and return to the app.
+Paste and Match Style
+Start Speaking
+Stop Speaking
+Bring All to Front
+Check for Updates…
+Services
+Help
+File
+View
+Speech
+link
+tab
+tab panel
+search box
+status
+menu
+menu item
+dialog
+alert
+table
+grid
+row
+column header
+cell
+tree grid
+row header
+spin button
+list box
+option
+combo box
+group
+region
+navigation
+tree
+tree item
+toolbar
+partially checked
+expanded
+collapsed
+pressed
+busy
+", "
+Enter
+Esc
+Tab
+Backspace
+Del
+Home
+End
+PgUp
+PgDn
+Space
+`)
 
-// textsJa are the messages without arguments in ja.
-var textsJa = i18n.NewTexts("編集ウィンドウこのアプリについて隠すほかを隠すすべてを表示終了取り消すやり直すカットコピーペースト削除すべてを選択しまう拡大/縮小フルスクリーンの切り替えフルスクリーンにするフルスクリーンを解除閉じるキャンセルOKコードをスキャン写真を撮るドラッグアプリのパスをコピーコピー済みコピー失敗ファイル選択画面で ⇧⌘G を押してパスをペーストします。アクセシビリティデバイスコントロールとデータアクセスシステムとアプリの保護の上書き画面収録画面収録とシステムオーディオ録音入力監視フルディスクアクセスアプリ管理デベロッパツールBluetoothメディアとApple Musicこのページを閉じてアプリに戻ることができます。ペーストしてスタイルを合わせる読み上げを開始読み上げを停止すべてを手前に移動アップデートを確認…サービスヘルプファイル表示スピーチリンクタブタブパネル検索ボックスステータスメニューメニュー項目ダイアログアラート表グリッド行列見出しセルツリーグリッド行見出しスピンボタンリストボックスオプションコンボボックスグループ領域ナビゲーションツリーツリー項目ツールバー一部選択済み展開済み折りたたみ済み押下状態処理中、EnterEscTabBackspaceDelHomeEndPgUpPgDnスペース",
-	[]uint16{
-		6, 15, 27, 6, 15, 18, 6, 12, 12, 9, 9, 12, 6, 18, 9, 13,
-		36, 30, 30, 9, 15, 2, 24, 15, 12, 30, 15, 15, 81, 24, 54, 45,
-		12, 48, 12, 30, 15, 24, 9, 26, 69, 45, 21, 21, 27, 30, 12, 9,
-		12, 6, 12, 9, 6, 15, 18, 15, 12, 18, 15, 12, 3, 12, 3, 12,
-		6, 21, 12, 18, 21, 15, 21, 12, 6, 21, 9, 15, 15, 18, 12, 21,
-		12, 9, 3, 5, 3, 3, 9, 3, 4, 3, 4, 4, 12,
-	})
+// textsJa are the messages without arguments in ja, one a line.
+var textsJa = i18n.NewTextLines(`
+編集
+ウィンドウ
+このアプリについて
+隠す
+ほかを隠す
+すべてを表示
+終了
+取り消す
+やり直す
+カット
+コピー
+ペースト
+削除
+すべてを選択
+しまう
+拡大/縮小
+フルスクリーンの切り替え
+フルスクリーンにする
+フルスクリーンを解除
+閉じる
+キャンセル
+OK
+コードをスキャン
+写真を撮る
+ドラッグ
+アプリのパスをコピー
+コピー済み
+コピー失敗
+ファイル選択画面で ⇧⌘G を押してパスをペーストします。
+アクセシビリティ
+デバイスコントロールとデータアクセス
+システムとアプリの保護の上書き
+画面収録
+画面収録とシステムオーディオ録音
+入力監視
+フルディスクアクセス
+アプリ管理
+デベロッパツール
+Bluetooth
+メディアとApple Music
+このページを閉じてアプリに戻ることができます。
+ペーストしてスタイルを合わせる
+読み上げを開始
+読み上げを停止
+すべてを手前に移動
+アップデートを確認…
+サービス
+ヘルプ
+ファイル
+表示
+スピーチ
+リンク
+タブ
+タブパネル
+検索ボックス
+ステータス
+メニュー
+メニュー項目
+ダイアログ
+アラート
+表
+グリッド
+行
+列見出し
+セル
+ツリーグリッド
+行見出し
+スピンボタン
+リストボックス
+オプション
+コンボボックス
+グループ
+領域
+ナビゲーション
+ツリー
+ツリー項目
+ツールバー
+一部選択済み
+展開済み
+折りたたみ済み
+押下状態
+処理中
+、
+Enter
+Esc
+Tab
+Backspace
+Del
+Home
+End
+PgUp
+PgDn
+スペース
+`)
 
-// textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("编辑窗口关于隐藏隐藏其他全部显示退出撤销重做剪切复制粘贴删除全选最小化缩放切换全屏幕进入全屏幕退出全屏幕关闭取消好扫码拍照拖移拷贝 App 路径已拷贝拷贝失败在文件选取窗口中按 ⇧⌘G，粘贴路径。辅助功能设备控制和数据访问系统与App保护覆盖录屏录屏与系统录音输入监控完全磁盘访问权限App管理开发者工具蓝牙媒体与Apple Music现在可以关闭此页面并返回应用。粘贴并匹配样式开始讲话停止讲话前置全部窗口检查更新…服务帮助文件显示语音链接标签页标签页面板搜索框状态菜单菜单项对话框提醒表格网格行列标题单元格树形网格行标题微调按钮列表框选项组合框分组区域导航树形视图树形项工具栏部分选中已展开已收起已按下忙碌，回车EscTab退格删除HomeEndPgUpPgDn空格",
-	[]uint16{
-		6, 6, 6, 6, 12, 12, 6, 6, 6, 6, 6, 6, 6, 6, 9, 6,
-		15, 15, 15, 6, 6, 3, 6, 6, 6, 17, 9, 12, 53, 12, 27, 24,
-		6, 21, 12, 24, 9, 15, 6, 20, 45, 21, 12, 12, 18, 15, 6, 6,
-		6, 6, 6, 6, 9, 15, 9, 6, 6, 9, 9, 6, 6, 6, 3, 9,
-		9, 12, 9, 12, 9, 6, 9, 6, 6, 6, 12, 9, 9, 12, 9, 9,
-		9, 6, 3, 6, 3, 3, 6, 6, 4, 3, 4, 4, 6,
-	})
+// textsZhHans are the messages without arguments in zh-Hans, one a line.
+var textsZhHans = i18n.NewTextLines(`
+编辑
+窗口
+关于
+隐藏
+隐藏其他
+全部显示
+退出
+撤销
+重做
+剪切
+复制
+粘贴
+删除
+全选
+最小化
+缩放
+切换全屏幕
+进入全屏幕
+退出全屏幕
+关闭
+取消
+好
+扫码
+拍照
+拖移
+拷贝 App 路径
+已拷贝
+拷贝失败
+在文件选取窗口中按 ⇧⌘G，粘贴路径。
+辅助功能
+设备控制和数据访问
+系统与App保护覆盖
+录屏
+录屏与系统录音
+输入监控
+完全磁盘访问权限
+App管理
+开发者工具
+蓝牙
+媒体与Apple Music
+现在可以关闭此页面并返回应用。
+粘贴并匹配样式
+开始讲话
+停止讲话
+前置全部窗口
+检查更新…
+服务
+帮助
+文件
+显示
+语音
+链接
+标签页
+标签页面板
+搜索框
+状态
+菜单
+菜单项
+对话框
+提醒
+表格
+网格
+行
+列标题
+单元格
+树形网格
+行标题
+微调按钮
+列表框
+选项
+组合框
+分组
+区域
+导航
+树形视图
+树形项
+工具栏
+部分选中
+已展开
+已收起
+已按下
+忙碌
+，
+回车
+Esc
+Tab
+退格
+删除
+Home
+End
+PgUp
+PgDn
+空格
+`)
 
-// textsZhHant are the messages without arguments in zh-Hant.
-var textsZhHant = i18n.NewTexts("編輯視窗關於隱藏隱藏其他顯示全部結束還原重做剪下複製貼上刪除全選縮到最小縮放切換全螢幕進入全螢幕離開全螢幕關閉取消好掃描條碼拍照拖移拷貝 App 路徑已拷貝拷貝失敗在檔案選擇視窗中按 ⇧⌘G，貼上路徑。輔助使用裝置控制與資料取用覆蓋系統與App防護螢幕錄製螢幕與系統音訊錄製輸入監控完整磁碟取用權App 管理開發者工具藍牙媒體與 Apple Music你現在可以關閉此頁面並返回應用程式。貼上並符合樣式開始朗讀停止朗讀將全部視窗移至最前檢查更新…服務輔助說明檔案顯示方式語音連結分頁分頁面板搜尋方塊狀態選單選單項目對話框警示表格網格列欄標題儲存格樹狀網格列標題微調按鈕清單方塊選項組合方塊群組區域導覽樹狀檢視樹狀項目工具列部分勾選已展開已收合已按下忙碌中，EnterEscTabBackspaceDelHomeEndPgUpPgDn空白鍵",
-	[]uint16{
-		6, 6, 6, 6, 12, 12, 6, 6, 6, 6, 6, 6, 6, 6, 12, 6,
-		15, 15, 15, 6, 6, 3, 12, 6, 6, 17, 9, 12, 53, 12, 27, 24,
-		12, 27, 12, 21, 10, 15, 6, 21, 54, 21, 12, 12, 27, 15, 6, 12,
-		6, 12, 6, 6, 6, 12, 12, 6, 6, 12, 9, 6, 6, 6, 3, 9,
-		9, 12, 9, 12, 12, 6, 12, 6, 6, 6, 12, 12, 9, 12, 9, 9,
-		9, 9, 3, 5, 3, 3, 9, 3, 4, 3, 4, 4, 9,
-	})
+// textsZhHant are the messages without arguments in zh-Hant, one a line.
+var textsZhHant = i18n.NewTextLines(`
+編輯
+視窗
+關於
+隱藏
+隱藏其他
+顯示全部
+結束
+還原
+重做
+剪下
+複製
+貼上
+刪除
+全選
+縮到最小
+縮放
+切換全螢幕
+進入全螢幕
+離開全螢幕
+關閉
+取消
+好
+掃描條碼
+拍照
+拖移
+拷貝 App 路徑
+已拷貝
+拷貝失敗
+在檔案選擇視窗中按 ⇧⌘G，貼上路徑。
+輔助使用
+裝置控制與資料取用
+覆蓋系統與App防護
+螢幕錄製
+螢幕與系統音訊錄製
+輸入監控
+完整磁碟取用權
+App 管理
+開發者工具
+藍牙
+媒體與 Apple Music
+你現在可以關閉此頁面並返回應用程式。
+貼上並符合樣式
+開始朗讀
+停止朗讀
+將全部視窗移至最前
+檢查更新…
+服務
+輔助說明
+檔案
+顯示方式
+語音
+連結
+分頁
+分頁面板
+搜尋方塊
+狀態
+選單
+選單項目
+對話框
+警示
+表格
+網格
+列
+欄標題
+儲存格
+樹狀網格
+列標題
+微調按鈕
+清單方塊
+選項
+組合方塊
+群組
+區域
+導覽
+樹狀檢視
+樹狀項目
+工具列
+部分勾選
+已展開
+已收合
+已按下
+忙碌中
+，
+Enter
+Esc
+Tab
+Backspace
+Del
+Home
+End
+PgUp
+PgDn
+空白鍵
+`)
 
 // texts returns the messages without arguments in lang, nil for a
 // language the catalog lacks.

@@ -110,29 +110,61 @@ var keyOfText = [numTexts]string{
 	"updateChannel",
 }
 
-// textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("UpdateLaterYou’re up to dateCan’t check for updatesSomething went wrong while checking for updates. Try again later.Can’t install the updateOpen PageOKThis is a development build. It does not update itself.This build is updated through its distribution channel, not this app.",
-	[]uint16{
-		6, 5, 19, 25, 65, 26, 9, 2, 55, 69,
-	})
+// textsEn are the messages without arguments in en, one a line.
+var textsEn = i18n.NewTextLines(`
+Update
+Later
+You’re up to date
+Can’t check for updates
+Something went wrong while checking for updates. Try again later.
+Can’t install the update
+Open Page
+OK
+This is a development build. It does not update itself.
+This build is updated through its distribution channel, not this app.
+`)
 
-// textsJa are the messages without arguments in ja.
-var textsJa = i18n.NewTexts("アップデート後で最新の状態ですアップデートを確認できませんアップデートの確認中にエラーが発生しました。後でもう一度お試しください。アップデートをインストールできませんページを開くOKこれは開発ビルドのため、自動アップデートは行われません。このビルドは配布チャネル経由でアップデートされるため、アプリ内からはアップデートできません。",
-	[]uint16{
-		18, 6, 21, 42, 108, 54, 18, 2, 84, 138,
-	})
+// textsJa are the messages without arguments in ja, one a line.
+var textsJa = i18n.NewTextLines(`
+アップデート
+後で
+最新の状態です
+アップデートを確認できません
+アップデートの確認中にエラーが発生しました。後でもう一度お試しください。
+アップデートをインストールできません
+ページを開く
+OK
+これは開発ビルドのため、自動アップデートは行われません。
+このビルドは配布チャネル経由でアップデートされるため、アプリ内からはアップデートできません。
+`)
 
-// textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("更新稍后已是最新版本无法检查更新检查更新时出错，请稍后再试。无法安装更新打开页面好这是开发版本，不会自行更新。此版本由其分发渠道更新，无法在应用内更新。",
-	[]uint16{
-		6, 6, 18, 18, 42, 18, 12, 3, 42, 63,
-	})
+// textsZhHans are the messages without arguments in zh-Hans, one a line.
+var textsZhHans = i18n.NewTextLines(`
+更新
+稍后
+已是最新版本
+无法检查更新
+检查更新时出错，请稍后再试。
+无法安装更新
+打开页面
+好
+这是开发版本，不会自行更新。
+此版本由其分发渠道更新，无法在应用内更新。
+`)
 
-// textsZhHant are the messages without arguments in zh-Hant.
-var textsZhHant = i18n.NewTexts("更新稍後已是最新版本無法檢查更新檢查更新時發生錯誤，請稍後再試。無法安裝更新開啟頁面好這是開發版本，不會自行更新。此版本透過其發佈管道更新，無法在應用程式內更新。",
-	[]uint16{
-		6, 6, 18, 18, 48, 18, 12, 3, 42, 72,
-	})
+// textsZhHant are the messages without arguments in zh-Hant, one a line.
+var textsZhHant = i18n.NewTextLines(`
+更新
+稍後
+已是最新版本
+無法檢查更新
+檢查更新時發生錯誤，請稍後再試。
+無法安裝更新
+開啟頁面
+好
+這是開發版本，不會自行更新。
+此版本透過其發佈管道更新，無法在應用程式內更新。
+`)
 
 // texts returns the messages without arguments in lang, nil for a
 // language the catalog lacks.

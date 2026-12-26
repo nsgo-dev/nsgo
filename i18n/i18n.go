@@ -9,6 +9,8 @@ package i18n
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -150,8 +152,7 @@ func Pseudo(lang, s string) string { return cldr.Pseudolocalize(lang, s) }
 func Arg(s string) string { return cldr.ArgStart + s + cldr.ArgEnd }
 
 // Texts are a catalog's messages without arguments in one language, by
-// index: their text one after another, each as long in bytes as lens
-// says, 0 where the language lacks one. The code nsgo writes holds a
+// index, "" where the language lacks one. The code nsgo writes holds a
 // language's as one string, which the linker writes as it is, rather
 // than a string for each, whose header the program must fix up.
 type Texts struct {
@@ -159,18 +160,58 @@ type Texts struct {
 	lens []uint16
 	once sync.Once
 	ends []uint32
+	// quoted are the texts that do not stand in their line as they are.
+	quoted map[int]string
 }
 
-// NewTexts returns the texts in text, as long as lens says.
+// NewTexts returns the texts in text, one after another, each as long in
+// bytes as lens says.
 func NewTexts(text string, lens []uint16) *Texts { return &Texts{text: text, lens: lens} }
+
+// NewTextLines returns the texts in text, a line break and then a line for
+// each. A line that starts with a double quote is a text as a Go string
+// literal. A line for each lets version control merge two changes of a
+// catalog, which it cannot with all texts on one line.
+func NewTextLines(text string) *Texts { return &Texts{text: text} }
 
 // At returns the message at i, "" where the language lacks it.
 func (t *Texts) At(i int) string {
-	t.once.Do(func() {
+	t.once.Do(t.index)
+	if t.lens != nil {
+		return t.text[t.ends[i]:t.ends[i+1]]
+	}
+	if s, ok := t.quoted[i]; ok {
+		return s
+	}
+	return t.text[t.ends[i]+1 : t.ends[i+1]]
+}
+
+// index finds where the texts end: with lines, at the line break before the
+// first and after each.
+func (t *Texts) index() {
+	if t.lens != nil {
 		t.ends = make([]uint32, len(t.lens)+1)
 		for j, n := range t.lens {
 			t.ends[j+1] = t.ends[j] + uint32(n)
 		}
-	})
-	return t.text[t.ends[i]:t.ends[i+1]]
+		return
+	}
+	t.ends = make([]uint32, 0, strings.Count(t.text, "\n"))
+	for end := range len(t.text) {
+		if t.text[end] != '\n' {
+			continue
+		}
+		if n := len(t.ends); n > 0 {
+			line := t.text[t.ends[n-1]+1 : end]
+			if strings.HasPrefix(line, `"`) {
+				if s, err := strconv.Unquote(line); err == nil {
+					if t.quoted == nil {
+						t.quoted = map[int]string{}
+					}
+					t.quoted[n-1] = s
+				}
+			}
+		}
+		t.ends = append(t.ends, uint32(end))
+	}
 }

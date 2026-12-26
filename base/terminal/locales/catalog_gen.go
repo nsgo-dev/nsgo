@@ -116,33 +116,93 @@ var keyOfText = [numTexts]string{
 	"clear",
 }
 
-// textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("[Process exited][Disconnected]EscTabCtrlAltLeft arrowRight arrowUp arrowDown arrowHomeEndPage upPage downCopyPasteSelect AllClear",
-	[]uint16{
-		16, 14, 3, 3, 4, 3, 10, 11, 8, 10, 4, 3, 7, 9, 4, 5,
-		10, 5,
-	})
+// textsEn are the messages without arguments in en, one a line.
+var textsEn = i18n.NewTextLines(`
+[Process exited]
+[Disconnected]
+Esc
+Tab
+Ctrl
+Alt
+Left arrow
+Right arrow
+Up arrow
+Down arrow
+Home
+End
+Page up
+Page down
+Copy
+Paste
+Select All
+Clear
+`)
 
-// textsJa are the messages without arguments in ja.
-var textsJa = i18n.NewTexts("[プロセスが完了しました][接続が解除されました]EscTabCtrlAlt左矢印右矢印上矢印下矢印HomeEndページアップページダウンコピーペーストすべてを選択クリア",
-	[]uint16{
-		35, 32, 3, 3, 4, 3, 9, 9, 9, 9, 4, 3, 18, 18, 9, 12,
-		18, 9,
-	})
+// textsJa are the messages without arguments in ja, one a line.
+var textsJa = i18n.NewTextLines(`
+[プロセスが完了しました]
+[接続が解除されました]
+Esc
+Tab
+Ctrl
+Alt
+左矢印
+右矢印
+上矢印
+下矢印
+Home
+End
+ページアップ
+ページダウン
+コピー
+ペースト
+すべてを選択
+クリア
+`)
 
-// textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("[进程已退出][连接已断开]EscTabCtrlAlt左方向键右方向键上方向键下方向键HomeEnd向上翻页向下翻页复制粘贴全选清空",
-	[]uint16{
-		17, 17, 3, 3, 4, 3, 12, 12, 12, 12, 4, 3, 12, 12, 6, 6,
-		6, 6,
-	})
+// textsZhHans are the messages without arguments in zh-Hans, one a line.
+var textsZhHans = i18n.NewTextLines(`
+[进程已退出]
+[连接已断开]
+Esc
+Tab
+Ctrl
+Alt
+左方向键
+右方向键
+上方向键
+下方向键
+Home
+End
+向上翻页
+向下翻页
+复制
+粘贴
+全选
+清空
+`)
 
-// textsZhHant are the messages without arguments in zh-Hant.
-var textsZhHant = i18n.NewTexts("[程序已結束][已中斷連線]EscTabCtrlAlt左方向鍵右方向鍵上方向鍵下方向鍵HomeEnd向上翻頁向下翻頁複製貼上全選清除",
-	[]uint16{
-		17, 17, 3, 3, 4, 3, 12, 12, 12, 12, 4, 3, 12, 12, 6, 6,
-		6, 6,
-	})
+// textsZhHant are the messages without arguments in zh-Hant, one a line.
+var textsZhHant = i18n.NewTextLines(`
+[程序已結束]
+[已中斷連線]
+Esc
+Tab
+Ctrl
+Alt
+左方向鍵
+右方向鍵
+上方向鍵
+下方向鍵
+Home
+End
+向上翻頁
+向下翻頁
+複製
+貼上
+全選
+清除
+`)
 
 // texts returns the messages without arguments in lang, nil for a
 // language the catalog lacks.

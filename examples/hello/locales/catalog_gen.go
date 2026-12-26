@@ -96,17 +96,21 @@ var keyOfText = [numTexts]string{
 	"sayHello",
 }
 
-// textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("HelloworldYour nameSay hello",
-	[]uint16{
-		5, 5, 9, 9,
-	})
+// textsEn are the messages without arguments in en, one a line.
+var textsEn = i18n.NewTextLines(`
+Hello
+world
+Your name
+Say hello
+`)
 
-// textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("你好世界你的名字打个招呼",
-	[]uint16{
-		6, 6, 12, 12,
-	})
+// textsZhHans are the messages without arguments in zh-Hans, one a line.
+var textsZhHans = i18n.NewTextLines(`
+你好
+世界
+你的名字
+打个招呼
+`)
 
 // texts returns the messages without arguments in lang, nil for a
 // language the catalog lacks.

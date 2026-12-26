@@ -108,29 +108,69 @@ var keyOfText = [numTexts]string{
 	"noResults",
 }
 
-// textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("CopyCopiedRetryEditThinking…ThoughtsWorkedFindPreviousNextCloseNo results",
-	[]uint16{
-		4, 6, 5, 4, 11, 8, 6, 4, 8, 4, 5, 10,
-	})
+// textsEn are the messages without arguments in en, one a line.
+var textsEn = i18n.NewTextLines(`
+Copy
+Copied
+Retry
+Edit
+Thinking…
+Thoughts
+Worked
+Find
+Previous
+Next
+Close
+No results
+`)
 
-// textsJa are the messages without arguments in ja.
-var textsJa = i18n.NewTexts("コピーコピー済み再試行編集思考中…思考プロセス作業内容検索前へ次へ閉じる結果なし",
-	[]uint16{
-		9, 15, 9, 6, 12, 18, 12, 6, 6, 6, 9, 12,
-	})
+// textsJa are the messages without arguments in ja, one a line.
+var textsJa = i18n.NewTextLines(`
+コピー
+コピー済み
+再試行
+編集
+思考中…
+思考プロセス
+作業内容
+検索
+前へ
+次へ
+閉じる
+結果なし
+`)
 
-// textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("拷贝已拷贝重试编辑思考中…思考过程工作过程查找上一个下一个关闭无结果",
-	[]uint16{
-		6, 9, 6, 6, 12, 12, 12, 6, 9, 9, 6, 9,
-	})
+// textsZhHans are the messages without arguments in zh-Hans, one a line.
+var textsZhHans = i18n.NewTextLines(`
+拷贝
+已拷贝
+重试
+编辑
+思考中…
+思考过程
+工作过程
+查找
+上一个
+下一个
+关闭
+无结果
+`)
 
-// textsZhHant are the messages without arguments in zh-Hant.
-var textsZhHant = i18n.NewTexts("複製已複製重試編輯思考中…思考過程處理過程尋找上一個下一個關閉無結果",
-	[]uint16{
-		6, 9, 6, 6, 12, 12, 12, 6, 9, 9, 6, 9,
-	})
+// textsZhHant are the messages without arguments in zh-Hant, one a line.
+var textsZhHant = i18n.NewTextLines(`
+複製
+已複製
+重試
+編輯
+思考中…
+思考過程
+處理過程
+尋找
+上一個
+下一個
+關閉
+無結果
+`)
 
 // texts returns the messages without arguments in lang, nil for a
 // language the catalog lacks.

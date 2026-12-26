@@ -10,9 +10,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 	"github.com/nsgo-dev/nsgo/internal/icumsg"
 )
@@ -221,6 +223,54 @@ offsetMissing: "{days, plural, one {#} other {#}}"
 		if !strings.Contains(all, want) {
 			t.Errorf("no warning saying %q in\n%s", want, all)
 		}
+	}
+}
+
+// TestTextLine writes each text so that a raw string literal and a line of i18n.NewTextLines give it back.
+func TestTextLine(t *testing.T) {
+	for _, text := range []string{
+		"Plain", "", `a \n b "quoted" 100%`, `"starts with a quote`, "two\nlines", "a `b` \\` c", "ends with space ", "tab\t", "\tindented", "\r", "\ufeffmark", "世界",
+	} {
+		line := textLine(text)
+		literal, err := strconv.Unquote("`\n" + line + "\n`")
+		if err != nil {
+			t.Errorf("%q: %q does not stand in a raw string literal: %v", text, line, err)
+			continue
+		}
+		if got := i18n.NewTextLines(literal).At(0); got != text || strings.Count(literal, "\n") != 2 {
+			t.Errorf("%q reads as %q", text, got)
+		}
+	}
+}
+
+// TestNewMessageAddsLines checks that a message without arguments changes no line of the generated code of the others, so that version control can merge two branches that each add one.
+func TestNewMessageAddsLines(t *testing.T) {
+	generate := func(en, ja string) []string {
+		t.Helper()
+		dir := t.TempDir()
+		for name, text := range map[string]string{"en.yaml": en, "ja.yaml": ja} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		c, ds := loadCatalog(dir, "en")
+		if err := ds.err(); err != nil {
+			t.Fatal(err)
+		}
+		code, err := c.generate()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Split(string(code), "\n")
+	}
+	before := generate("one: One\ntwo: Two\nthree: Three\n", "one: 一\ntwo: 二\nthree: 三\n")
+	after := generate("one: One\nnew: A new one\ntwo: Two\nthree: Three\n", "one: 一\nnew: 新規\ntwo: 二\nthree: 三\n")
+	for _, line := range before {
+		i := slices.Index(after, line)
+		if i < 0 {
+			t.Fatalf("a new message changed or moved the line %q", line)
+		}
+		after = after[i+1:]
 	}
 }
 

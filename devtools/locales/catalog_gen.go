@@ -198,41 +198,257 @@ var keyOfText = [numTexts]string{
 	"cmdToggleDock",
 }
 
-// textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("DevDevToolsPickPicking…HighlightLayoutCommandsSearch commands…No matching commands.RightBottomCloseRefreshClearPauseResumeApplyFilter…ElementsStateProfilerCausalLogsInspectDebugAppPluginsNo matching views.Select a view or use Pick to inspect its layout and styles.BoundsBoxSelectorSourceClassesStylesNo reactive state recorded.CommitsHot computationsNo commits recorded yet.No computations ran recently.AllCurrentSignal triggersScope disposalsNo causal events recorded.Causal tracking requires a dev or nsgodevtools build.No logs yet.AllDebugInfoWarnErrorClear outlineToggle element pickerToggle update highlightsToggle layout auditClear logsClear profiler commitsSwitch panel dock side",
-	[]uint16{
-		3, 8, 4, 10, 9, 6, 8, 18, 21, 5, 6, 5, 7, 5, 5, 6,
-		5, 9, 8, 5, 8, 6, 4, 7, 5, 3, 7, 18, 59, 6, 3, 8,
-		6, 7, 6, 27, 7, 16, 24, 29, 3, 7, 15, 15, 26, 53, 12, 3,
-		5, 4, 4, 5, 13, 21, 24, 19, 10, 22, 22,
-	})
+// textsEn are the messages without arguments in en, one a line.
+var textsEn = i18n.NewTextLines(`
+Dev
+DevTools
+Pick
+Picking…
+Highlight
+Layout
+Commands
+Search commands…
+No matching commands.
+Right
+Bottom
+Close
+Refresh
+Clear
+Pause
+Resume
+Apply
+Filter…
+Elements
+State
+Profiler
+Causal
+Logs
+Inspect
+Debug
+App
+Plugins
+No matching views.
+Select a view or use Pick to inspect its layout and styles.
+Bounds
+Box
+Selector
+Source
+Classes
+Styles
+No reactive state recorded.
+Commits
+Hot computations
+No commits recorded yet.
+No computations ran recently.
+All
+Current
+Signal triggers
+Scope disposals
+No causal events recorded.
+Causal tracking requires a dev or nsgodevtools build.
+No logs yet.
+All
+Debug
+Info
+Warn
+Error
+Clear outline
+Toggle element picker
+Toggle update highlights
+Toggle layout audit
+Clear logs
+Clear profiler commits
+Switch panel dock side
+`)
 
-// textsJa are the messages without arguments in ja.
-var textsJa = i18n.NewTexts("デバッグDevTools選択選択中…更新ハイライトレイアウトコマンドコマンドを検索…一致するコマンドがありません。右下閉じる更新クリア一時停止再開適用フィルター…要素状態プロファイラー因果関係ログ検査デバッグアプリプラグイン一致するビューがありません。ビューを選択するか「選択」でレイアウトとスタイルを確認します。境界ボックスセレクターソースクラススタイル記録されたリアクティブ状態はありません。コミット高頻度計算コミットはまだ記録されていません。最近実行された計算はありません。すべて現在シグナルトリガースコープ破棄因果イベントはまだありません。因果追跡には dev または nsgodevtools ビルドが必要です。ログはまだありません。すべてデバッグ情報警告エラー枠を消す要素ピッカーを切替更新ハイライトを切替レイアウト監査を切替ログをクリアプロファイラー履歴をクリアパネルの配置を切替",
-	[]uint16{
-		12, 8, 6, 12, 21, 15, 12, 24, 45, 3, 3, 9, 6, 9, 12, 6,
-		6, 18, 6, 6, 21, 12, 6, 6, 12, 9, 15, 42, 93, 6, 12, 15,
-		9, 9, 12, 60, 12, 15, 51, 48, 9, 6, 24, 18, 45, 73, 33, 9,
-		12, 6, 6, 9, 12, 27, 30, 30, 18, 39, 27,
-	})
+// textsJa are the messages without arguments in ja, one a line.
+var textsJa = i18n.NewTextLines(`
+デバッグ
+DevTools
+選択
+選択中…
+更新ハイライト
+レイアウト
+コマンド
+コマンドを検索…
+一致するコマンドがありません。
+右
+下
+閉じる
+更新
+クリア
+一時停止
+再開
+適用
+フィルター…
+要素
+状態
+プロファイラー
+因果関係
+ログ
+検査
+デバッグ
+アプリ
+プラグイン
+一致するビューがありません。
+ビューを選択するか「選択」でレイアウトとスタイルを確認します。
+境界
+ボックス
+セレクター
+ソース
+クラス
+スタイル
+記録されたリアクティブ状態はありません。
+コミット
+高頻度計算
+コミットはまだ記録されていません。
+最近実行された計算はありません。
+すべて
+現在
+シグナルトリガー
+スコープ破棄
+因果イベントはまだありません。
+因果追跡には dev または nsgodevtools ビルドが必要です。
+ログはまだありません。
+すべて
+デバッグ
+情報
+警告
+エラー
+枠を消す
+要素ピッカーを切替
+更新ハイライトを切替
+レイアウト監査を切替
+ログをクリア
+プロファイラー履歴をクリア
+パネルの配置を切替
+`)
 
-// textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("调试DevTools点选点选中…重绘高亮布局框命令搜索命令…没有匹配的命令。右侧底部关闭刷新清空暂停继续应用筛选…元素状态性能因果链日志检查调试应用插件没有匹配的视图。选择一个视图，或点击「点选」查看布局与样式。位置尺寸盒模型选择器源码样式类样式属性暂无已记录的响应式状态。提交记录热点计算暂未捕获提交记录。最近没有运行计算。全部当前信号触发作用域销毁暂无因果链记录。因果链追踪需要在 dev 或 nsgodevtools 构建下启用。暂无日志。全部调试信息警告错误清除高亮切换元素点选切换重绘高亮切换布局审计清空日志清空性能提交记录切换面板停靠位置",
-	[]uint16{
-		6, 8, 6, 12, 12, 9, 6, 15, 24, 6, 6, 6, 6, 6, 6, 6,
-		6, 9, 6, 6, 6, 9, 6, 6, 6, 6, 6, 24, 66, 12, 9, 9,
-		6, 9, 12, 36, 12, 12, 27, 27, 6, 6, 12, 15, 24, 64, 15, 6,
-		6, 6, 6, 6, 12, 18, 18, 18, 12, 24, 24,
-	})
+// textsZhHans are the messages without arguments in zh-Hans, one a line.
+var textsZhHans = i18n.NewTextLines(`
+调试
+DevTools
+点选
+点选中…
+重绘高亮
+布局框
+命令
+搜索命令…
+没有匹配的命令。
+右侧
+底部
+关闭
+刷新
+清空
+暂停
+继续
+应用
+筛选…
+元素
+状态
+性能
+因果链
+日志
+检查
+调试
+应用
+插件
+没有匹配的视图。
+选择一个视图，或点击「点选」查看布局与样式。
+位置尺寸
+盒模型
+选择器
+源码
+样式类
+样式属性
+暂无已记录的响应式状态。
+提交记录
+热点计算
+暂未捕获提交记录。
+最近没有运行计算。
+全部
+当前
+信号触发
+作用域销毁
+暂无因果链记录。
+因果链追踪需要在 dev 或 nsgodevtools 构建下启用。
+暂无日志。
+全部
+调试
+信息
+警告
+错误
+清除高亮
+切换元素点选
+切换重绘高亮
+切换布局审计
+清空日志
+清空性能提交记录
+切换面板停靠位置
+`)
 
-// textsZhHant are the messages without arguments in zh-Hant.
-var textsZhHant = i18n.NewTexts("除錯DevTools點選點選中…重繪標示版面框指令搜尋指令…沒有符合的指令。右側底部關閉重新整理清除暫停繼續套用篩選…元素狀態效能因果鏈日誌檢查除錯應用程式外掛沒有符合的檢視。選取一個檢視，或點擊「點選」查看版面配置與樣式。位置與尺寸盒模型選擇器原始碼樣式類別樣式屬性尚未記錄響應式狀態。提交紀錄熱點運算尚未擷取提交紀錄。最近沒有執行運算。全部目前訊號觸發作用域釋放尚未記錄因果鏈事件。因果鏈追蹤需要 dev 或 nsgodevtools 建置版本。目前沒有日誌。全部除錯資訊警告錯誤清除標示切換元素點選切換重繪標示切換版面稽核清除日誌清除效能提交紀錄切換面板停靠位置",
-	[]uint16{
-		6, 8, 6, 12, 12, 9, 6, 15, 24, 6, 6, 6, 12, 6, 6, 6,
-		6, 9, 6, 6, 6, 9, 6, 6, 6, 12, 6, 24, 72, 15, 9, 9,
-		9, 12, 12, 30, 12, 12, 27, 27, 6, 6, 12, 15, 30, 58, 21, 6,
-		6, 6, 6, 6, 12, 18, 18, 18, 12, 24, 24,
-	})
+// textsZhHant are the messages without arguments in zh-Hant, one a line.
+var textsZhHant = i18n.NewTextLines(`
+除錯
+DevTools
+點選
+點選中…
+重繪標示
+版面框
+指令
+搜尋指令…
+沒有符合的指令。
+右側
+底部
+關閉
+重新整理
+清除
+暫停
+繼續
+套用
+篩選…
+元素
+狀態
+效能
+因果鏈
+日誌
+檢查
+除錯
+應用程式
+外掛
+沒有符合的檢視。
+選取一個檢視，或點擊「點選」查看版面配置與樣式。
+位置與尺寸
+盒模型
+選擇器
+原始碼
+樣式類別
+樣式屬性
+尚未記錄響應式狀態。
+提交紀錄
+熱點運算
+尚未擷取提交紀錄。
+最近沒有執行運算。
+全部
+目前
+訊號觸發
+作用域釋放
+尚未記錄因果鏈事件。
+因果鏈追蹤需要 dev 或 nsgodevtools 建置版本。
+目前沒有日誌。
+全部
+除錯
+資訊
+警告
+錯誤
+清除標示
+切換元素點選
+切換重繪標示
+切換版面稽核
+清除日誌
+清除效能提交紀錄
+切換面板停靠位置
+`)
 
 // texts returns the messages without arguments in lang, nil for a
 // language the catalog lacks.
