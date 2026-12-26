@@ -1499,20 +1499,21 @@ func (a *App) ScrollTo(selector string, offset driver.Point) {
 // selector matches until the match's frame is fully visible inside its visible
 // viewport (accounting for content insets), or as much of it as fits aligned
 // to the nearest edge. It does nothing when the match is already in view, and
-// fails when no scrollable scroll view encloses the match.
+// fails when the match is out of view and no scroll view around it can scroll,
+// or when no scroll view encloses it.
 func (a *App) ScrollIntoView(selector string) {
 	a.t.Helper()
 	a.step("scrollIntoView(%s)", selector)
 	match := a.pick(selector, "view", func(m *View) (*View, bool) { return m, true })
 	var scroll *View
-	var disabledScroll bool
+	var disabled []*View
 	for p := match.Parent; p != nil; p = p.Parent {
 		if p.Kind == KindModal {
 			break
 		}
 		if p.Kind == KindScroll {
 			if p.Scroll.Behavior.NoScroll {
-				disabledScroll = true
+				disabled = append(disabled, p)
 				continue
 			}
 			scroll = p
@@ -1520,13 +1521,19 @@ func (a *App) ScrollIntoView(selector string) {
 		}
 	}
 	if scroll == nil {
-		if disabledScroll {
-			a.failWithDumpf("nsgotest: scrollIntoView(%s): enclosing scroll view has scrolling disabled", selector)
+		if len(disabled) == 0 {
+			a.failWithDumpf("nsgotest: scrollIntoView(%s): no scroll view encloses %q", selector, selector)
 		}
-		a.failWithDumpf("nsgotest: scrollIntoView(%s): no scroll view encloses %q", selector, selector)
+		for _, p := range disabled {
+			if !negligible(viewportDelta(match, p)) {
+				a.failWithDumpf("nsgotest: scrollIntoView(%s): enclosing scroll view has scrolling disabled", selector)
+			}
+		}
+		a.done()
+		return
 	}
 	delta := scrollIntoViewDelta(match, scroll)
-	if math.Abs(float64(delta.X)) < 0.5 && math.Abs(float64(delta.Y)) < 0.5 {
+	if negligible(delta) {
 		a.done()
 		return
 	}
@@ -1553,9 +1560,23 @@ func (a *App) ScrollIntoView(selector string) {
 }
 
 // scrollIntoViewDelta returns the clamped offset delta needed to bring match's
-// frame into scroll's visible viewport (accounting for content insets) along
-// the axes scroll can scroll.
+// frame into scroll's visible viewport along the axes scroll can scroll.
 func scrollIntoViewDelta(match, scroll *View) driver.Point {
+	d := viewportDelta(match, scroll)
+	to := scroll.Offset
+	if scroll.Scroll.Horizontal || scroll.Scroll.Zooms() {
+		to.X += d.X
+	}
+	if !scroll.Scroll.Horizontal || scroll.Scroll.Zooms() {
+		to.Y += d.Y
+	}
+	to = scroll.clamp(to)
+	return driver.Point{X: to.X - scroll.Offset.X, Y: to.Y - scroll.Offset.Y}
+}
+
+// viewportDelta returns how far match's frame is from being in scroll's visible
+// viewport (accounting for content insets) along each axis.
+func viewportDelta(match, scroll *View) driver.Point {
 	box := match.localBoundsIn(scroll)
 	in := scroll.Scroll.Behavior.ContentInset
 	vpLeft, vpRight := in.Left, scroll.Frame.Size.Width-in.Right
@@ -1566,15 +1587,15 @@ func scrollIntoViewDelta(match, scroll *View) driver.Point {
 	if vpBottom <= vpTop {
 		vpTop, vpBottom = 0, scroll.Frame.Size.Height
 	}
-	to := scroll.Offset
-	if scroll.Scroll.Horizontal || scroll.Scroll.Zooms() {
-		to.X += scrollAxisDelta(box.Origin.X, box.Origin.X+box.Size.Width, vpLeft, vpRight)
+	return driver.Point{
+		X: scrollAxisDelta(box.Origin.X, box.Origin.X+box.Size.Width, vpLeft, vpRight),
+		Y: scrollAxisDelta(box.Origin.Y, box.Origin.Y+box.Size.Height, vpTop, vpBottom),
 	}
-	if !scroll.Scroll.Horizontal || scroll.Scroll.Zooms() {
-		to.Y += scrollAxisDelta(box.Origin.Y, box.Origin.Y+box.Size.Height, vpTop, vpBottom)
-	}
-	to = scroll.clamp(to)
-	return driver.Point{X: to.X - scroll.Offset.X, Y: to.Y - scroll.Offset.Y}
+}
+
+// negligible reports whether delta is too small to scroll by.
+func negligible(delta driver.Point) bool {
+	return math.Abs(float64(delta.X)) < 0.5 && math.Abs(float64(delta.Y)) < 0.5
 }
 
 // scrollAxisDelta returns the minimal offset change along one axis to bring
