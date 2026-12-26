@@ -1331,9 +1331,19 @@ func (b *Backend) execCopy(cp driver.GPUCopyOp) {
 		if !ok1 || !ok2 {
 			return
 		}
-		if src.shadow != nil && src.target != dst.target && cp.SrcOffset <= uint64(len(src.shadow)) && cp.Size <= uint64(len(src.shadow))-cp.SrcOffset {
-			// WebGL copies nothing between an index buffer and one of another kind, but what an indirect one holds is known.
-			b.execOp(driver.GPUResourceOp{Kind: driver.GPUOpWriteBuffer, ID: cp.DstID, Offset: cp.DstOffset, Data: src.shadow[cp.SrcOffset : cp.SrcOffset+cp.Size]})
+		if (src.target == glElementArrayBuffer) != (dst.target == glElementArrayBuffer) {
+			// WebGL copies nothing between an index buffer and one of another kind, so the bytes go through the CPU.
+			data := make([]byte, cp.Size)
+			if src.shadow != nil && cp.SrcOffset <= uint64(len(src.shadow)) && cp.Size <= uint64(len(src.shadow))-cp.SrcOffset {
+				copy(data, src.shadow[cp.SrcOffset:])
+			} else {
+				tmp := js.Global().Get("Uint8Array").New(int(cp.Size))
+				gl.Call("bindBuffer", int(glCopyReadBuffer), src.glBuf)
+				gl.Call("getBufferSubData", int(glCopyReadBuffer), int(cp.SrcOffset), tmp)
+				gl.Call("bindBuffer", int(glCopyReadBuffer), js.Null())
+				js.CopyBytesToGo(data, tmp)
+			}
+			b.execOp(driver.GPUResourceOp{Kind: driver.GPUOpWriteBuffer, ID: cp.DstID, Offset: cp.DstOffset, Data: data})
 			return
 		}
 		gl.Call("bindBuffer", int(glCopyReadBuffer), src.glBuf)
