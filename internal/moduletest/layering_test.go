@@ -125,7 +125,7 @@ var layers = []struct {
 	{"internal/platform/gputest", []string{"gpu"}},
 	{"internal/platform/hover", []string{"internal/driver"}},
 	{"internal/platform/icu", []string{"internal/driver"}},
-	{"internal/platform/imagedecode", []string{"internal/driver", "internal/platform/svgdecode"}},
+	{"internal/platform/imagedecode", []string{"internal/colorspace", "internal/driver", "internal/platform/svgdecode"}},
 	{"internal/platform/svgdecode", []string{"internal/driver"}},
 	{"internal/platform/imageload", []string{"internal/driver"}},
 	{"internal/platform/raster", []string{"internal/driver", "internal/platform/imageload", "internal/platform/svgdecode"}},

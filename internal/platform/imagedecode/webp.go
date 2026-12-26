@@ -9,11 +9,11 @@ import (
 	"fmt"
 	"image"
 	"image/draw"
-	"math"
 	"time"
 
 	"golang.org/x/image/webp"
 
+	"github.com/nsgo-dev/nsgo/internal/colorspace"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
@@ -187,41 +187,14 @@ func ParseWebPFrame(f []byte) (WebPFrame, error) {
 	}, nil
 }
 
-// videoLuma and videoChroma spread the BT.601 video range VP8 stores, 16 to 235 for luma and 16 to 240 for chroma, over the full range JPEG and Go's color.YCbCr use.
-var videoLuma, videoChroma = func() (luma, chroma [256]byte) {
-	spread := func(v, zero, steps, center int) byte {
-		return byte(min(max(math.Round(float64(v-zero)*255/float64(steps))+float64(center), 0), 255))
-	}
-	for v := range 256 {
-		luma[v], chroma[v] = spread(v, 16, 219, 0), spread(v, 128, 224, 128)
-	}
-	return luma, chroma
-}()
-
-// DecodeWebP decodes a still WebP. x/image/webp hands over a lossy picture's planes in the video range as an image.YCbCr, which Go reads as full range, washing its colors out: black as dark gray and white as light gray.
+// DecodeWebP decodes a still WebP, expanding lossy VP8's video-range planes
+// for Go's full-range YCbCr conversion.
 func DecodeWebP(data []byte) (image.Image, error) {
 	m, err := webp.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
-	var planes *image.YCbCr
-	switch m := m.(type) {
-	case *image.YCbCr:
-		planes = m
-	case *image.NYCbCrA:
-		planes = &m.YCbCr
-	default:
-		return m, nil
-	}
-	for i, v := range planes.Y {
-		planes.Y[i] = videoLuma[v]
-	}
-	for i, v := range planes.Cb {
-		planes.Cb[i] = videoChroma[v]
-	}
-	for i, v := range planes.Cr {
-		planes.Cr[i] = videoChroma[v]
-	}
+	colorspace.ExpandVideoRange(m)
 	return m, nil
 }
 

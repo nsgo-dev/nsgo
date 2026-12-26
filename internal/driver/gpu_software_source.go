@@ -14,6 +14,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/nsgo-dev/nsgo/internal/colorspace"
 )
 
 // GPUSoftTextureSource holds the completion status of a GPUOpCreateTextureFromSource op on GPUSoftwareDevice.
@@ -165,9 +167,12 @@ func softLoadAndDecodeImage(src ImageSource, format GPUTextureFormat, alpha GPUA
 	if err != nil {
 		return GPUTextureSourceResult{}, imgErr, err
 	}
-	m, _, err := image.Decode(bytes.NewReader(data))
+	m, decodedFormat, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return GPUTextureSourceResult{}, ImageDecode, err
+	}
+	if decodedFormat == "webp" {
+		colorspace.ExpandVideoRange(m)
 	}
 	b := m.Bounds()
 	w, h := b.Dx(), b.Dy()
