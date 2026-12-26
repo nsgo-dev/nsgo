@@ -69,6 +69,7 @@ var (
 	gtkTextBufferRemoveTag          func(uintptr, uintptr, *textIter, *textIter)
 	gtkTextTagNew                   func(*byte) uintptr
 	gtkTextTagTableAdd              func(uintptr, uintptr) int32
+	gtkTextTagTableLookup           func(uintptr, *byte) uintptr
 	gtkTextIterGetOffset            func(uintptr) int32
 	gtkScrolledWindowNew            func() uintptr
 	gtkScrolledWindowSetChild       func(uintptr, uintptr)
@@ -145,6 +146,7 @@ func bindEditing() {
 		{&gtkTextBufferRemoveTag, "gtk_text_buffer_remove_tag"},
 		{&gtkTextTagNew, "gtk_text_tag_new"},
 		{&gtkTextTagTableAdd, "gtk_text_tag_table_add"},
+		{&gtkTextTagTableLookup, "gtk_text_tag_table_lookup"},
 		{&gtkTextIterGetOffset, "gtk_text_iter_get_offset"},
 		{&gtkScrolledWindowNew, "gtk_scrolled_window_new"},
 		{&gtkScrolledWindowSetChild, "gtk_scrolled_window_set_child"},
@@ -678,12 +680,7 @@ func (w *window) alignParagraphs(v *view, text string, start, end *textIter) {
 		justify = justifyLeft
 	}
 	gObjectSetBool(v.alignTag, cstr("justification"), justify, 0)
-	var a, b textIter
-	for _, r := range other {
-		gtkTextBufferGetIterAtOffset(v.buffer, &a, int32(r[0]))
-		gtkTextBufferGetIterAtOffset(v.buffer, &b, int32(r[1]))
-		gtkTextBufferApplyTag(v.buffer, v.alignTag, &a, &b)
-	}
+	v.tagRanges(v.alignTag, other)
 }
 
 // oppositeParagraphs returns the paragraphs of text, in characters with their line breaks, that GTK lays out against rtl. One without letters follows the one before it, else the one after.
@@ -710,6 +707,16 @@ func oppositeParagraphs(text string, rtl bool) (out [][2]int) {
 	return out
 }
 
+// tagRanges applies tag to ranges of the text view's characters.
+func (v *view) tagRanges(tag uintptr, ranges [][2]int) {
+	var a, b textIter
+	for _, r := range ranges {
+		gtkTextBufferGetIterAtOffset(v.buffer, &a, int32(r[0]))
+		gtkTextBufferGetIterAtOffset(v.buffer, &b, int32(r[1]))
+		gtkTextBufferApplyTag(v.buffer, tag, &a, &b)
+	}
+}
+
 // applyBufferStyle updates language, word breaks, alignment and baselines after edits and reflow.
 func (w *window) applyBufferStyle(v *view, text string) {
 	lang := v.inputConfig().Style.Font.Language
@@ -730,6 +737,17 @@ func (w *window) applyBufferStyle(v *view, text string) {
 		gObjectSetBool(v.langTag, cstr("language-set"), 0, 0)
 		gtkTextBufferRemoveTag(v.buffer, v.langTag, &start, &end)
 	}
+	tags, name := gtkTextBufferGetTagTable(v.buffer), cstr("no-hyphens")
+	noHyphens := gtkTextTagTableLookup(tags, name)
+	if noHyphens == 0 {
+		noHyphens = gtkTextTagNew(name)
+		gObjectSetBool(noHyphens, cstr("insert-hyphens"), 0, 0)
+		gtkTextTagTableAdd(tags, noHyphens)
+		gObjectUnref(noHyphens)
+	} else {
+		gtkTextBufferRemoveTag(v.buffer, noHyphens, &start, &end)
+	}
+	v.tagRanges(noHyphens, runeRanges(text, unhyphenatedRanges(text)))
 	if v.keepAllTag != 0 {
 		gtkTextBufferRemoveTag(v.buffer, v.keepAllTag, &start, &end)
 	}
@@ -743,12 +761,7 @@ func (w *window) applyBufferStyle(v *view, text string) {
 				gObjectUnref(tag)
 				v.keepAllTag = tag
 			}
-			var a, b textIter
-			for _, r := range ranges {
-				gtkTextBufferGetIterAtOffset(v.buffer, &a, int32(r[0]))
-				gtkTextBufferGetIterAtOffset(v.buffer, &b, int32(r[1]))
-				gtkTextBufferApplyTag(v.buffer, v.keepAllTag, &a, &b)
-			}
+			v.tagRanges(v.keepAllTag, ranges)
 		}
 	}
 }

@@ -2,6 +2,7 @@ package linux
 
 import (
 	"math"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -80,7 +81,24 @@ func pangoMeasuredSize(w, h int32, width driver.Points, limit int32) driver.Size
 
 // keepAllRuneRanges converts driver.KeepAllWordRanges's UTF-8 byte ranges into character (rune) offset ranges for GtkTextBuffer iterators.
 func keepAllRuneRanges(text string) [][2]int {
-	bytes := driver.KeepAllWordRanges(text)
+	return runeRanges(text, driver.KeepAllWordRanges(text))
+}
+
+// unhyphenatedRanges returns the UTF-8 byte ranges of text whose line breaks take no hyphen: all of it but its soft hyphens, each of which shows as one where a line breaks after it. Pango 1.50 and later leave the break at a range's end as it was, and earlier ones go by the character before a break.
+func unhyphenatedRanges(text string) (out [][2]int) {
+	const softHyphen = "\u00ad"
+	at := 0
+	for part := range strings.SplitSeq(text, softHyphen) {
+		if part != "" {
+			out = append(out, [2]int{at, at + len(part)})
+		}
+		at += len(part) + len(softHyphen)
+	}
+	return out
+}
+
+// runeRanges converts text's UTF-8 byte ranges, in order, into character ranges.
+func runeRanges(text string, bytes [][2]int) [][2]int {
 	if len(bytes) == 0 {
 		return nil
 	}

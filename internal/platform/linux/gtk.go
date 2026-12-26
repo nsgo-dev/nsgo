@@ -373,6 +373,7 @@ var (
 	pangoLanguageFromString            func(*byte) uintptr
 	pangoAttrLanguageNew               func(uintptr) uintptr
 	pangoAttrAllowBreaksNew            func(int32) uintptr
+	pangoAttrInsertHyphensNew          func(int32) uintptr
 	pangoAttrWeightNew                 func(int32) uintptr
 	pangoAttrStyleNew                  func(int32) uintptr
 	pangoAttrForegroundNew             func(uint16, uint16, uint16) uintptr
@@ -864,6 +865,7 @@ func bindCanvasLibs() {
 	bindSyscall(&pangoLanguageFromString, pangoLib, "pango_language_from_string")
 	bindSyscall(&pangoAttrLanguageNew, pangoLib, "pango_attr_language_new")
 	bindSyscall(&pangoAttrAllowBreaksNew, pangoLib, "pango_attr_allow_breaks_new")
+	bindSyscall(&pangoAttrInsertHyphensNew, pangoLib, "pango_attr_insert_hyphens_new")
 	bindSyscall(&pangoAttrSizeNewAbsolute, pangoLib, "pango_attr_size_new_absolute")
 	bindSyscall(&pangoAttrWeightNew, pangoLib, "pango_attr_weight_new")
 	bindSyscall(&pangoAttrStyleNew, pangoLib, "pango_attr_style_new")
