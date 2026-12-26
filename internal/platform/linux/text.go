@@ -5,6 +5,7 @@ package linux
 import (
 	"math"
 	"slices"
+	"strings"
 	"structs"
 	"sync/atomic"
 	"unicode/utf8"
@@ -489,6 +490,9 @@ func applyLayout(l uintptr, s *textSource, width driver.Points, drawn bool) {
 	// Pango starts each paragraph's first line in by it, except when
 	// centered, as Pango documents.
 	pangoLayoutSetIndent(l, int32(math.Round(float64(s.style.Indent)*pangoScale)))
+	if strings.IndexByte(text, '\t') >= 0 {
+		setTabStops(l, s)
+	}
 	if s.maxLines != 1 {
 		// A word wider than the box breaks between its characters.
 		pangoLayoutSetWrap(l, pangoWrapWordChar)
@@ -504,6 +508,27 @@ func applyLayout(l uintptr, s *textSource, width driver.Points, drawn bool) {
 		pangoLayoutSetEllipsize(l, mode)
 		limitLines(l, s)
 	}
+}
+
+// setTabStops puts l's tab stops every eight spaces of the text's own font, letter spacing included, as CSS does: Pango's default takes the font of the first span and leaves the spacing out. Pango repeats a lone stop.
+func setTabStops(l uintptr, s *textSource) {
+	space := pangoLayoutNew(pangoLayoutGetContext(l))
+	attrs := pangoAttrListNew()
+	addStyle(attrs, " ", 0, 1, driver.TextStyle{Font: s.style.Font}, s.ui, nil, false, false)
+	pangoLayoutSetAttributes(space, attrs)
+	pangoAttrListUnref(attrs)
+	pangoLayoutSetTextStr(space, " ")
+	var width, height int32
+	pangoLayoutGetSize(space, &width, &height)
+	gObjectUnref(space)
+	stop := 8 * (width + toPango(s.style.LetterSpacing))
+	if stop <= 0 {
+		return
+	}
+	tabs := pangoTabArrayNew(1, 0)
+	pangoTabArraySetTab(tabs, 0, 0 /* PANGO_TAB_LEFT */, stop)
+	pangoLayoutSetTabs(l, tabs)
+	pangoTabArrayFree(tabs)
 }
 
 // limitLines caps l at s.maxLines lines in all. Pango counts a negative
