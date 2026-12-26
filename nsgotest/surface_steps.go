@@ -135,6 +135,12 @@ func (s *Surface) KeyCommands() []KeyCommand {
 	return s.open().KeyCommands()
 }
 
+// ChooseMenu delegates to App.ChooseMenu in this surface: it chooses from the application menu this window set, or on macOS from the app's one menu bar.
+func (s *Surface) ChooseMenu(path ...string) {
+	s.app.t.Helper()
+	s.open().ChooseMenu(path...)
+}
+
 // Focus delegates to App.Focus in this surface.
 func (s *Surface) Focus(selector string) {
 	s.app.t.Helper()

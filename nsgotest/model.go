@@ -629,7 +629,7 @@ func (a *App) send(v *View, ev driver.Event) {
 	}
 }
 
-// applyAside applies a batch of a surface steps do not act on, the app's own or a window other than the main one: what it asks of the platform, such as alerts, permissions and context menus, which are answered to it, and the app's own application menu, but not its views, keyboard shortcuts, title or window commands, nor another window's menu bar, which the model keeps for the main window.
+// applyAside applies a batch of a surface steps do not act on, the app's own or a window other than the main one: what it asks of the platform, such as alerts, permissions and context menus, which are answered to it, and the app's own application menu, but not its views, keyboard shortcuts, title or window commands, nor another window's menu bar, which that window's own model keeps.
 func (a *App) applyAside(b *driver.MountBatch) {
 	aside := *b
 	aside.LayoutAnimation = nil
@@ -656,7 +656,9 @@ func (a *App) applySurface(b *driver.MountBatch) {
 	window.Items = slices.DeleteFunc(slices.Clone(b.Items), func(it driver.MountItem) bool {
 		return !surfaceItem(it)
 	})
+	a.responseTree = a.tree
 	a.apply(&window)
+	a.responseTree = nil
 }
 
 // setMenu records the application menu tree set, nil restoring the platform's.
@@ -669,7 +671,7 @@ func (a *App) setMenu(tree *core.Tree, menu []driver.MenuEntry) {
 	a.showMenu()
 }
 
-// showMenu shows, on macOS, the menu of the surface that sent one last, as its one menu bar and the core (menuHasKey) do: none once that surface restored the platform's or closed. Other desktops show the main window's menu, else the app's own surface's.
+// showMenu shows, on macOS, the menu of the surface that sent one last, as its one menu bar and the core (menuHasKey) do: none once that surface restored the platform's or closed. Other desktops show the main window's menu, else the app's own surface's, and another window's model its own.
 func (a *App) showMenu() {
 	if a.env != nil && a.env.OS == core.OSMacOS && a.menuBar != nil {
 		a.menu, a.menuTree = a.menus[a.menuBar], a.menuBar
@@ -683,6 +685,14 @@ func (a *App) showMenu() {
 		}
 	}
 	a.Menu = menuItems(a.menu)
+}
+
+// shownMenu is the application menu this surface shows and the surface that set it: its own, except on macOS, whose one menu bar serves every window.
+func (a *App) shownMenu() ([]driver.MenuEntry, *core.Tree) {
+	if a.owner != nil && a.target == nil && a.env != nil && a.env.OS == core.OSMacOS {
+		return a.owner.menu, a.owner.menuTree
+	}
+	return a.menu, a.menuTree
 }
 
 // closed forgets what a surface that closed left in the model: a context menu it showed, its menu, and for the main window its views and keyboard shortcuts, as nothing is left there for steps to reach.

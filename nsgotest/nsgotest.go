@@ -698,7 +698,7 @@ type App struct {
 	// granted are the permissions GrantPermission turned on, which on a target the test answers from then on (target.syncAnswers); notificationPress is how PressNotification and ChooseNotificationAction reach the app there, set once the test showed a notification in the platform's place.
 	granted           map[core.Permission]bool
 	notificationPress func(driver.Event)
-	// menus are the application menus the surfaces set, by tree, nil under a target; menuBar is the surface that sent one last, menuTree the one Menu came from, dockTree the one that set DockMenu and popupTree the one that shows PopupMenu, where choosing their items goes.
+	// menus are the application menus the surfaces set, by tree, nil under a target; menuBar is the surface that sent one last, menuTree the one Menu came from (shownMenu), dockTree the one that set DockMenu and popupTree the one that shows PopupMenu, where choosing their items goes.
 	menus map[*core.Tree][]driver.MenuEntry
 	// Menu entries keep the handler IDs used by steps and automation.
 	menu      []driver.MenuEntry
@@ -2204,7 +2204,11 @@ func (a *App) SetWindowEnvironment(title string, change func(*driver.Environment
 	if a.env == nil || a.appTree == nil {
 		a.t.Fatalf("nsgotest: SetWindowEnvironment needs a desktop environment, where the app opens windows")
 	}
-	window := a.window(title)
+	a.changeEnvironment(a.window(title), change)
+}
+
+// changeEnvironment reports window's environment changed by change (SetWindowEnvironment).
+func (a *App) changeEnvironment(window *core.Tree, change func(*driver.Environment)) {
 	if a.own == nil {
 		a.own = map[uint32][]func(*driver.Environment){}
 	}
