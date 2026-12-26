@@ -38,7 +38,8 @@ func checkMP3Sound(t *testing.T, sound *decodedSound, f mp3tagtest.File) {
 		t.Errorf("the sound is %.2f frames late", lag)
 	}
 	const start, end = 100 * time.Millisecond, 300 * time.Millisecond
-	intro, loop := loopBuffers(sound.buffer, start, end)
+	from, to := driver.AudioLoopFrames(start, end, len(samples), f.Rate)
+	intro, loop := playBuffers(sound.buffer, 0, from, to, true)
 	defer loop.Send(sel("release"))
 	defer intro.Send(sel("release"))
 	if lag := mp3tagtest.Lag(firstChannel(loop), f.Rate, start); math.Abs(lag) > 1.5 {
