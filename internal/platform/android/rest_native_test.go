@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -132,5 +133,41 @@ func tapStops(t *testing.T, horizontal bool, behavior core.ScrollBehavior, page 
 	along := float64(at.X + at.Y)
 	if page > 0 && math.Abs(along-math.Round(along/page)*page) > 0.6 {
 		t.Errorf("it rests at %v, between pages of %v", along, page)
+	}
+}
+
+// A fling scrolls and is no tap: a field beside the scroll view keeps the focus and its keyboard.
+func TestScrollTouchFlingKeepsKeyboard(t *testing.T) { flingBesideField(t, false) }
+
+func flingBesideField(t *testing.T, horizontal bool) {
+	var blurs, focuses atomic.Int32
+	r := openRestStage(t, func(r *restStage) core.Node {
+		content := core.View{Style: core.Style{Height: core.Pt(8000)}}
+		if horizontal {
+			content = core.View{Style: core.Style{Direction: core.Row}}
+			for range 8 {
+				content.Children = append(content.Children, core.View{Style: core.Style{Width: core.Pt(100), Height: core.Pt(400)},
+					Children: []core.Node{core.Input{Style: core.Style{Width: core.Pt(80), Height: core.Pt(40)}}}})
+			}
+		}
+		return core.View{Children: []core.Node{
+			r.scroll(horizontal, core.ScrollBehavior{}, content),
+			core.Input{Style: core.Style{Width: core.Pt(300), Height: core.Pt(40)}, AutoFocus: true,
+				OnFocus: func() { focuses.Add(1) }, OnBlur: func() { blurs.Add(1) }},
+		}}
+	})
+	time.Sleep(time.Second)
+	if horizontal {
+		r.swipe(driver.Point{X: 280, Y: 200}, driver.Point{X: 100, Y: 200}, 30)
+	} else {
+		r.swipe(driver.Point{X: 200, Y: 280}, driver.Point{X: 200, Y: 100}, 30)
+	}
+	time.Sleep(time.Second)
+	r.s.Sync()
+	if _, at := r.take(); at.X+at.Y < 200 || horizontal && at.X < 499 {
+		t.Fatalf("control: the glide ended at %v", at)
+	}
+	if focuses.Load() != 1 || blurs.Load() != 0 {
+		t.Errorf("the field got the focus %d times and lost it %d times, want 1 and 0", focuses.Load(), blurs.Load())
 	}
 }

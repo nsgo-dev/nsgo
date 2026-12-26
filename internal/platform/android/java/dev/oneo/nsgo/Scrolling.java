@@ -828,7 +828,7 @@ final class Scrolling {
                     break;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
-                    boolean tap = touching && !dragging && e.getActionMasked() == MotionEvent.ACTION_UP;
+                    boolean tap = touching && !dragging && !flung && e.getActionMasked() == MotionEvent.ACTION_UP;
                     touching = false;
                     if (braked && config.snaps()) {
                         // Let go where the touch stopped it, it goes on to a snap point.
