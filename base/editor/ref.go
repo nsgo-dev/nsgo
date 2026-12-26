@@ -231,7 +231,7 @@ func (r *Ref) SetScrollOffset(p core.Point) {
 	y := max(min(float32(p.Y), e.contentHeight()-float32(vp.Height)), 0)
 	e.vs.ScrollTo(core.Point{Y: core.Points(y)}, false)
 	e.scrollY.Set(core.Points(y))
-	if !e.p.SoftWrap {
+	if !e.softWrap() {
 		x := max(min(float32(p.X), e.boxWidth()-(float32(vp.Width)-e.gutterWidth())), 0)
 		e.hs.ScrollTo(core.Point{X: core.Points(x)}, false)
 		e.scrollX.Set(core.Points(x))
@@ -361,7 +361,7 @@ func (e *ed) boxOf(x rect) (Bounds, bool) {
 		return Bounds{}, false
 	}
 	sx := float32(e.scrollX.GetUntracked())
-	if e.p.SoftWrap {
+	if e.softWrap() {
 		sx = 0
 	}
 	size := core.Size{Width: core.Points(x.w), Height: core.Points(x.h)}

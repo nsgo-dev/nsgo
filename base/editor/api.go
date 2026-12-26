@@ -517,6 +517,10 @@ type Editor struct {
 	// NoLineNumbers hides the numbers; SoftWrap wraps long lines at the
 	// editor's width.
 	NoLineNumbers, SoftWrap bool
+	// SoftWrapFunc replaces SoftWrap and wraps or unwraps in place when the
+	// signals it reads change: the line at the top of the viewport stays
+	// there, and undo steps, selections and folds stay.
+	SoftWrapFunc func() bool
 	// TabSize is the columns of a tab and of an indentation level, and
 	// HardTabs indents with tabs; the language's when 0 and false.
 	TabSize  int

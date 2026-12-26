@@ -12,7 +12,7 @@ import (
 )
 
 // The view: a vertical Scroll of a row of the gutter and the text area (a
-// horizontal Scroll without soft wrap). The rows' box takes presses,
+// horizontal Scroll unless it always wraps). The rows' box takes presses,
 // hovers and drags, and holds its layers back to front: the active lines,
 // the lines' decorations, search matches, selections, matching brackets,
 // the rows in view (a Text each), the definition link, the carets, the
@@ -58,15 +58,17 @@ func (p Editor) Render(cx *core.Scope) core.Node {
 	e := newEd(cx, p)
 	e.listed = core.NewMemo(cx, e.completionShown)
 	text := e.textArea()
-	if !p.SoftWrap {
+	if !p.SoftWrap || p.SoftWrapFunc != nil {
 		// Where the text area starts in the editor (past the gutter): the
 		// editor's ScrollbarInset counts from the editor's left.
 		left := core.NewSignal(cx, core.Points(0))
 		text = core.Scroll{Horizontal: true, Ref: e.hs, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)},
 			BehaviorFunc: func() core.ScrollBehavior {
+				// Wrapped text is as wide as the viewport: it scrolls as the View it has with SoftWrap, not at all.
 				return core.ScrollBehavior{
 					ScrollbarInset:            textBarInset(e.barInset(), left.Get()),
 					KeyboardShouldPersistTaps: core.KeyboardTapsAlways,
+					NoScroll:                  e.wraps.Get(),
 				}
 			},
 			OnLayout: func(b core.Bounds) { left.Set(b.Origin.X) },
@@ -365,7 +367,7 @@ func (e *ed) gutter() core.Node {
 func (e *ed) boxWidth() float32 {
 	vp := e.viewport.Get()
 	w := float32(vp.Width) - e.gutterWidth()
-	if e.p.SoftWrap {
+	if e.softWrap() {
 		return w
 	}
 	wpx := e.widestPx
@@ -713,7 +715,7 @@ func (e *ed) rowSlotLaidOut(sidx int, w float32, fromFrame bool) {
 	}
 	sg.pending = false
 	e.slotGeo[sidx] = sg
-	if !e.p.SoftWrap && w > e.widestPx+0.5 {
+	if !e.softWrap() && w > e.widestPx+0.5 {
 		e.widestPx = w
 		e.textRev.Update(inc)
 	}

@@ -190,7 +190,7 @@ func (e *ed) inlayMarks() []inlayMark {
 // widest line takes them.
 func (e *ed) inlaysChanged() {
 	e.inlayCache = nil
-	e.syncLayout(e.p.SoftWrap)
+	e.syncLayout(e.softWrap())
 	e.measure()
 	e.measureInlays()
 	e.textRev.Update(inc)

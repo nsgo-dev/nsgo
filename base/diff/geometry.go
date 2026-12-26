@@ -153,10 +153,10 @@ func (v *dv) rowHeight(r row) float32 {
 	return float32(v.lineCount(r)) * v.lh
 }
 
-// lineCount is how many lines row r takes: its wrapped lines with
-// SoftWrap, else one.
+// lineCount is how many lines row r takes: its wrapped lines while they
+// wrap, else one.
 func (v *dv) lineCount(r row) int {
-	if !v.p.SoftWrap || v.wrapCols <= 0 || r.kind == rowSeparator || r.kind == rowFile {
+	if !v.wraps || v.wrapCols <= 0 || r.kind == rowSeparator || r.kind == rowFile {
 		return 1
 	}
 	n := 1

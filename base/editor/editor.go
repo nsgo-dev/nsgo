@@ -172,6 +172,8 @@ type ed struct {
 	echoSeed        maphash.Seed
 	unechoed        echoQueue
 	langName        string
+	// wraps says long lines wrap: SoftWrap, or what SoftWrapFunc returns.
+	wraps *core.Signal[bool]
 	// Search.
 	search         Search
 	re             *regexp.Regexp
@@ -268,6 +270,11 @@ func newEd(cx *core.Scope, p Editor) *ed {
 		sinkRef: &core.Ref{}, vs: &core.Ref{}, hs: &core.Ref{}, box: &core.Ref{}, win: window.New(4, 16), uniform: true,
 		searchComplete: true}
 	cx.Cleanup(e.cancelSearch)
+	wraps := p.SoftWrap
+	if p.SoftWrapFunc != nil {
+		wraps = core.Untracked(cx, p.SoftWrapFunc)
+	}
+	e.wraps = core.NewSignal(cx, wraps)
 	// An editor built again in another's place takes its field with the focus it has, which no OnFocus says.
 	cx.Post(func() {
 		if e.sinkRef.HoldsFocus() {
@@ -420,7 +427,7 @@ func (e *ed) follow() {
 			e.cx.Untrack(func() {
 				ev = core.ScrollEvent{Offset: core.Point{X: x, Y: y}, Size: vp, ZoomScale: 1,
 					ContentSize: core.Size{Width: vp.Width, Height: core.Points(e.contentHeight())}}
-				if e.p.SoftWrap {
+				if e.softWrap() {
 					// Wrapped lines do not scroll sideways.
 					ev.Offset.X = 0
 				} else {
@@ -511,8 +518,14 @@ func (e *ed) follow() {
 			}
 		})
 	})
+	if e.p.SoftWrapFunc != nil {
+		e.cx.Effect(func() {
+			on := e.p.SoftWrapFunc()
+			e.cx.Untrack(func() { e.setSoftWrap(on) })
+		})
+	}
 	// Soft wrap follows the width.
-	if e.p.SoftWrap {
+	if e.p.SoftWrap || e.p.SoftWrapFunc != nil {
 		e.cx.Effect(func() {
 			e.viewport.Get()
 			e.cx.Untrack(func() {
@@ -533,10 +546,52 @@ func (e *ed) follow() {
 	}
 }
 
+// softWrap reports whether long lines wrap, without subscribing.
+func (e *ed) softWrap() bool { return e.wraps.GetUntracked() }
+
+// setSoftWrap wraps or unwraps the text in place, the row at the top of the
+// viewport staying there.
+func (e *ed) setSoftWrap(on bool) {
+	if on == e.softWrap() {
+		return
+	}
+	y := float32(e.scrollY.GetUntracked())
+	var top dispRow
+	if n := e.st.disp.count(); n > 0 {
+		row := min(e.rowAtYClamped(y), n-1)
+		top = e.st.disp.row(row, e.st.r())
+		y -= e.rowTop(row)
+	}
+	e.cx.Batch(func() {
+		e.wraps.Set(on)
+		if on {
+			e.wrapToWidth()
+			e.hs.ScrollTo(core.Point{}, false)
+			e.scrollX.Set(0)
+		} else {
+			e.st.wrap, e.st.lineWrap = 0, nil
+			e.st.relayout()
+			e.rebuildGeometry()
+		}
+		row := -1
+		if top.block != nil {
+			row = e.findBlockRow(*top.block)
+		}
+		if row < 0 {
+			row = e.st.disp.rowOf(pos{top.line, top.start})
+		}
+		y = max(min(e.rowTop(row)+y, e.contentHeight()-float32(e.viewport.GetUntracked().Height)), 0)
+		e.vs.ScrollTo(core.Point{Y: core.Points(y)}, false)
+		e.scrollY.Set(core.Points(y))
+		e.textRev.Update(inc)
+		e.selRev.Update(inc)
+	})
+}
+
 // wrapToWidth wraps soft-wrapped text at the columns the viewport holds,
 // and says whether they changed.
 func (e *ed) wrapToWidth() bool {
-	if !e.p.SoftWrap {
+	if !e.softWrap() {
 		return false
 	}
 	w := e.viewport.GetUntracked().Width
@@ -664,7 +719,7 @@ func (e *ed) applyChanged(changes []change, report, bumpMarks bool) {
 		e.indexMarks()
 	}
 	rowEditSnap := e.st.lastRowEdit
-	layoutChanged := e.syncLayoutAfterEdit(changes, e.hasInlays && e.p.SoftWrap)
+	layoutChanged := e.syncLayoutAfterEdit(changes, e.hasInlays && e.softWrap())
 	if len(e.scope) > 0 {
 		for i := range e.scope {
 			e.scope[i] = span{cm.mapPos(e.scope[i].from, true), cm.mapPos(e.scope[i].to, false)}
@@ -676,7 +731,7 @@ func (e *ed) applyChanged(changes []change, report, bumpMarks bool) {
 		changes[0].from.line == changes[0].oldEnd.line &&
 		changes[0].oldEnd.line == changes[0].newEnd.line &&
 		rowEditSnap.empty() && !layoutChanged &&
-		(e.p.SoftWrap || !widestChanged) &&
+		(e.softWrap() || !widestChanged) &&
 		!marksMoved && !e.hasShapes && !e.hasInlays &&
 		!e.p.ShowWhitespaces &&
 		(e.p.Placeholder == "" || e.st.r().lines() > 1) &&
@@ -1415,7 +1470,7 @@ func (e *ed) reveal(p pos, center bool) {
 		e.vs.ScrollTo(core.Point{Y: core.Points(to)}, false)
 		e.scrollY.Set(core.Points(to))
 	}
-	if !e.p.SoftWrap {
+	if !e.softWrap() {
 		x := e.xOf(p)
 		cw := e.lineCharW(p.line)
 		sx := float32(e.scrollX.GetUntracked())
@@ -2040,7 +2095,7 @@ func (e *ed) setMarks(diags []Diagnostic, decos []Decoration) {
 	}
 	inlaysChanged := (hadInlays || hasInlays) && !slices.Equal(oldInlays, newInlays)
 	e.inlayCache = nil
-	layoutChanged := e.syncLayout(inlaysChanged && e.p.SoftWrap)
+	layoutChanged := e.syncLayout(inlaysChanged && e.softWrap())
 	if inlaysChanged {
 		e.measure()
 		e.measureInlays()
@@ -2644,7 +2699,7 @@ func (e *ed) edgeScroll() {
 	vp := e.viewport.GetUntracked()
 	dy := edgeSpeed(float32(e.dragAt.Y), float32(vp.Height))
 	dx := float32(0)
-	if !e.p.SoftWrap {
+	if !e.softWrap() {
 		dx = edgeSpeed(float32(e.dragAt.X), float32(vp.Width)-e.gutterWidth())
 	}
 	if dx == 0 && dy == 0 {

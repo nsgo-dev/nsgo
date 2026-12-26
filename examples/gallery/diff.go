@@ -169,7 +169,7 @@ func diffDemo(cx *core.Scope) core.Node {
 			Children: []core.Node{
 				core.Dynamic(func(cx *core.Scope) core.Node {
 					d := uidiff.View{
-						Ref: ref, TestID: "diff", Language: "go", Unified: unified.Get(), Inline: inline.Get(), SoftWrap: wrap.Get(),
+						Ref: ref, TestID: "diff", Language: "go", Unified: unified.Get(), Inline: inline.Get(), SoftWrapFunc: wrap.Get,
 						RenderRegionActions: func(cx *core.Scope, r diff.Region) core.Node {
 							tr := locales.For(cx)
 							return uidiff.RegionActions{

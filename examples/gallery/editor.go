@@ -498,7 +498,7 @@ func editorDemo(cx *core.Scope) core.Node {
 					initial = editorSamples[lang].text
 				}
 				e := uieditor.Editor{Ref: ref, TestID: "editor", Label: lang + tr.EditorSource(), DefaultValue: initial, Language: lang,
-					SoftWrap: softWrap.Get(), NoLineNumbers: noLineNumbers.Get(), ShowWhitespaces: whitespaces.Get(), ReadOnly: readOnly.Get(),
+					SoftWrapFunc: softWrap.Get, NoLineNumbers: noLineNumbers.Get(), ShowWhitespaces: whitespaces.Get(), ReadOnly: readOnly.Get(),
 					Diagnostics: diagnostics, Decorations: decorations,
 					Search: func() editor.Search {
 						return editor.Search{Query: query.Get(), CaseSensitive: caseSensitive.Get(), WholeWord: wholeWord.Get(), Regex: regex.Get()}

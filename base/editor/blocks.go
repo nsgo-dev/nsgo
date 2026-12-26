@@ -736,7 +736,7 @@ func (e *ed) syncLayoutImpl(changes []change, forceRelayout bool) bool {
 	e.lineMetrics = metrics
 	e.st.blocks = blocks
 
-	if len(metrics) > 0 && e.p.SoftWrap {
+	if len(metrics) > 0 && e.softWrap() {
 		avail := float32(e.viewport.GetUntracked().Width) - e.gutterWidth() - 2*pad
 		e.st.lineWrap = func(line int) int {
 			return max(int(avail/e.lineCharW(line)), 8)
@@ -745,7 +745,7 @@ func (e *ed) syncLayoutImpl(changes []change, forceRelayout bool) bool {
 		e.st.lineWrap = nil
 	}
 
-	if forceRelayout || blocksChanged || (metricsChanged && e.p.SoftWrap) {
+	if forceRelayout || blocksChanged || (metricsChanged && e.softWrap()) {
 		e.st.relayout()
 	}
 
@@ -925,8 +925,10 @@ func (e *ed) findBlockRow(bs blockSpec) int {
 	}
 	r := e.st.r()
 	base := e.st.disp.lineRow(bs.startLine)
+	// Blocks before the line come before its first row, and those after it past its last, however many rows it wraps in.
+	last := e.st.disp.rowOf(pos{bs.startLine, math.MaxInt})
 	lo := max(base-8, 0)
-	hi := min(base+16, n)
+	hi := min(max(base, last)+16, n)
 	for row := lo; row < hi; row++ {
 		if d := e.st.disp.row(row, r); d.block != nil && d.block.deco == bs.deco {
 			return row

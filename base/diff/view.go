@@ -188,6 +188,10 @@ type DiffView struct {
 	// NoLineNumbers hides the numbers; SoftWrap wraps long lines at the
 	// side's width.
 	NoLineNumbers, SoftWrap bool
+	// SoftWrapFunc replaces SoftWrap and wraps or unwraps in place when the
+	// signals it reads change: the line at the top of the view stays there,
+	// and expanded gaps, selected lines and annotations stay.
+	SoftWrapFunc func() bool
 	// FitContent sizes the view to its rows, the annotations under them,
 	// their wrapping and the gaps expanded included, and leaves scrolling
 	// to the scroll views around it, so several views stack in one
@@ -415,6 +419,8 @@ type dv struct {
 	lang        string
 	unified     bool
 	unifiedSig  *core.Signal[bool]
+	// wraps says long lines wrap: SoftWrap, or what SoftWrapFunc returns.
+	wraps bool
 }
 
 // Render implements core.Node.
@@ -454,6 +460,10 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 	}
 	v.unified = initialUnified
 	v.unifiedSig = core.NewSignal(cx, initialUnified)
+	v.wraps = p.SoftWrap
+	if p.SoftWrapFunc != nil {
+		v.wraps = core.Untracked(cx, p.SoftWrapFunc)
+	}
 	v.window = core.NewMemo(cx, v.measureWindow)
 	v.followMetrics()
 	v.followWidth()
@@ -552,15 +562,7 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 				}
 				v.unified = u
 				v.scrollX = 0
-				if v.p.SoftWrap {
-					if vw := v.viewWidth(); vw > 0 {
-						sw := v.halfWidth()
-						if u {
-							sw = vw
-						}
-						v.wrapCols = v.colsIn(sw)
-					}
-				}
+				v.fitWrap()
 				cx.Batch(func() {
 					v.unifiedSig.Set(u)
 					if v.m != nil {
@@ -568,6 +570,12 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 					}
 				})
 			})
+		})
+	}
+	if p.SoftWrapFunc != nil {
+		cx.Effect(func() {
+			on := p.SoftWrapFunc()
+			cx.Untrack(func() { v.setSoftWrap(on) })
 		})
 	}
 	v.reportPosition()
@@ -728,13 +736,8 @@ func (v *dv) load(oldText, newText, patch string) {
 	}
 	v.inl = map[[2]int][2][][2]int{}
 	v.widest = 0
-	if !v.p.SoftWrap {
-		for _, l := range oldLines {
-			v.widest = max(v.widest, v.lineColumns(l))
-		}
-		for _, l := range newLines {
-			v.widest = max(v.widest, v.lineColumns(l))
-		}
+	if !v.wraps {
+		v.measureWidest()
 	}
 	v.build()
 	v.highlight()
@@ -743,6 +746,15 @@ func (v *dv) load(oldText, newText, patch string) {
 		v.p.OnStatsChange(st)
 	}
 	v.stats, v.reported = st, true
+}
+
+// measureWidest measures the widest line, which only unwrapped lines need.
+func (v *dv) measureWidest() {
+	for _, lines := range [][]string{v.m.old, v.m.new} {
+		for _, l := range lines {
+			v.widest = max(v.widest, v.lineColumns(l))
+		}
+	}
 }
 
 // appHighlighter is the app's highlighter for lang, nil for none.
@@ -1605,7 +1617,7 @@ func (v *dv) sideWidth() float32 {
 func (v *dv) textWidth() float32 {
 	v.rev.Get()
 	room := v.sideWidth() - v.gutterWidth()
-	if v.p.SoftWrap {
+	if v.wraps {
 		return room
 	}
 	return max(v.widest*v.charW+16, room)
@@ -1650,9 +1662,7 @@ func (v *dv) followMetrics() {
 				return
 			}
 			v.setMetrics(scale, charW)
-			if v.p.SoftWrap && v.viewWidth() > 0 {
-				v.wrapCols = v.colsIn(v.sideWidth())
-			}
+			v.fitWrap()
 			v.cx.Batch(func() {
 				v.rev.Update(func(n int) int { return n + 1 })
 				v.relayout()
@@ -1661,23 +1671,87 @@ func (v *dv) followMetrics() {
 	})
 }
 
-// followWidth wraps the lines at the text's width with SoftWrap.
+// followWidth wraps the lines at the text's width while they wrap.
 func (v *dv) followWidth() {
-	if !v.p.SoftWrap {
+	if !v.p.SoftWrap && v.p.SoftWrapFunc == nil {
 		return
 	}
 	v.cx.Effect(func() {
-		if v.viewWidth() <= 0 {
-			return
-		}
-		w := v.sideWidth()
+		v.viewport.Get()
 		v.cx.Untrack(func() {
-			if cols := v.colsIn(w); cols != v.wrapCols {
-				v.wrapCols = cols
+			if v.fitWrap() {
 				v.relayout()
 			}
 		})
 	})
+}
+
+// fitWrap sets the columns wrapped lines take to those a side has room for,
+// once the view has a width, and says whether they changed.
+func (v *dv) fitWrap() bool {
+	if !v.wraps || v.viewWidth() <= 0 {
+		return false
+	}
+	w := v.halfWidth()
+	if v.unified {
+		w = v.viewWidth()
+	}
+	cols := v.colsIn(w)
+	if cols == v.wrapCols {
+		return false
+	}
+	v.wrapCols = cols
+	return true
+}
+
+// setSoftWrap wraps or unwraps the lines in place, the row at the top of the
+// view staying there.
+func (v *dv) setSoftWrap(on bool) {
+	if on == v.wraps {
+		return
+	}
+	y := float32(v.scrollY.GetUntracked())
+	row := v.rowAt(y)
+	y -= v.rowTop(row)
+	lines := v.linesHeight(row)
+	v.cx.Batch(func() {
+		v.wraps = on
+		if on {
+			v.fitWrap()
+			v.scrollX = 0
+			for _, r := range v.hs {
+				r.ScrollTo(core.Point{}, false)
+			}
+		} else if v.widest == 0 {
+			v.measureWidest()
+		}
+		v.relayout()
+		if v.p.FitContent {
+			// The scroll view around it holds the reader's place.
+			return
+		}
+		switch now := v.linesHeight(row); {
+		case y >= lines:
+			// In the annotations under the lines.
+			y += now - lines
+		case now != lines:
+			y = float32(math.Mod(float64(y), float64(v.lh)))
+		}
+		y = max(min(v.rowTop(row)+y, v.height()-float32(v.viewport.GetUntracked().Height)), 0)
+		if v.nav != nil {
+			v.nav.y = y
+		}
+		v.vs.ScrollTo(core.Point{Y: core.Points(y)}, false)
+		v.scrollY.Set(core.Points(y))
+	})
+}
+
+// linesHeight is row i's height without its annotations.
+func (v *dv) linesHeight(i int) float32 {
+	if i >= v.rowGeo.n {
+		return 0
+	}
+	return v.rowGeo.base[i]
 }
 
 // relayout places the rows again: wrapping or the annotation list changed.
@@ -1792,12 +1866,17 @@ func (v *dv) side(side int) core.Node {
 		rows.OnTextSelection = v.textSelected
 	}
 	var text core.Node
-	if v.p.SoftWrap {
+	if v.p.SoftWrap && v.p.SoftWrapFunc == nil {
 		text = core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}, Children: []core.Node{rows}}
 	} else {
 		ref := &core.Ref{}
 		v.hs = append(v.hs, ref)
 		text = core.Scroll{Horizontal: true, Ref: ref, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)},
+			// Wrapped lines are as wide as the side: they scroll as the View they have with SoftWrap, not at all.
+			BehaviorFunc: func() core.ScrollBehavior {
+				v.geo.Get()
+				return core.ScrollBehavior{NoScroll: v.wraps}
+			},
 			OnScroll: func(e core.ScrollEvent) { v.scrolledX(ref, float32(e.Offset.X)) }, Children: []core.Node{rows}}
 	}
 	return core.View{
@@ -2030,7 +2109,7 @@ func (v *dv) textPiece(i int, r row, side int) core.Node {
 			},
 		})
 		starts := []int{0}
-		if v.p.SoftWrap {
+		if v.wraps {
 			starts = v.wrapped(isOld, line)
 		}
 		full := len(strings.TrimSuffix(v.lineText(isOld, line), "\n"))
