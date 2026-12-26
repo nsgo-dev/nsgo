@@ -138,3 +138,27 @@ func TestCompletionKindsShowWhole(t *testing.T) {
 		})
 	}
 }
+
+// TestEditorFontSizeFuncDefaultsLineHeight changes a mounted editor's font
+// size through its function and checks that ui's default line height follows.
+func TestEditorFontSizeFuncDefaultsLineHeight(t *testing.T) {
+	var size *core.Signal[core.Points]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		size = core.NewSignal(cx, core.Points(ui.TypeCode.FontSize))
+		return Editor{TestID: "editor", DefaultValue: "plain words\n", FontSizeFunc: size.Get,
+			Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)}}
+	}, nsgotest.Size(600, 400))
+	app.Settle()
+	check := func(fontSize core.Points) {
+		t.Helper()
+		text := app.Find("id:editor >> text:plain words")
+		wantLH := fontSize * ui.TypeCode.LineHeight / ui.TypeCode.FontSize
+		if text.TextStyle.Font.Size != fontSize || text.TextStyle.LineHeight != wantLH {
+			t.Fatalf("the text is %v on %v, want %v on %v", text.TextStyle.Font.Size, text.TextStyle.LineHeight, fontSize, wantLH)
+		}
+	}
+	check(ui.TypeCode.FontSize)
+	app.Post(func() { size.Set(26) })
+	app.Settle()
+	check(26)
+}

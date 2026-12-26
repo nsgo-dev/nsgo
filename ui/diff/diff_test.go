@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base/diff"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/ui"
 )
 
 // TestViewShowsAChangeInUIsLook mounts a diff in ui's colors.
@@ -199,4 +200,27 @@ func TestViewRootIsScrollAndForwardsDecorations(t *testing.T) {
 	if len(two.Spans) != 1 || two.Spans[0].Style.Color != red {
 		t.Fatalf("decorated spans = %+v, want red", two.Spans)
 	}
+}
+
+// TestViewFontSizeFuncDefaultsLineHeight changes a mounted view's font size
+// through its function and checks that ui's default line height follows.
+func TestViewFontSizeFuncDefaultsLineHeight(t *testing.T) {
+	var size *core.Signal[core.Points]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		size = core.NewSignal(cx, core.Points(ui.TypeCode.FontSize))
+		return View{TestID: "diff", Unified: true, OldValue: func() string { return "one\n" }, NewValue: func() string { return "two\n" },
+			FontSizeFunc: size.Get, Style: core.Style{FlexGrow: 1}}
+	}, nsgotest.Size(600, 400))
+	app.Settle()
+	check := func(fontSize core.Points) {
+		t.Helper()
+		line := app.Find("id:diff >> text:two")
+		if line.TextStyle.Font.Size != fontSize || line.TextStyle.LineHeight != fontSize*1.5 {
+			t.Fatalf("the line is %v on %v, want %v on %v", line.TextStyle.Font.Size, line.TextStyle.LineHeight, fontSize, fontSize*1.5)
+		}
+	}
+	check(ui.TypeCode.FontSize)
+	app.Post(func() { size.Set(26) })
+	app.Settle()
+	check(26)
 }

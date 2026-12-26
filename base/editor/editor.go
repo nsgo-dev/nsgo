@@ -296,7 +296,9 @@ func newEd(cx *core.Scope, p Editor) *ed {
 	if e.font.Size == 0 {
 		e.font.Size = 13
 	}
-	e.applyMetrics(e.readMetrics())
+	var m fontMetrics
+	cx.Untrack(func() { m = e.readMetrics() })
+	e.applyMetrics(m)
 	e.st.lineInlays = e.inlaysIn
 	e.setLanguage(initialLang, false)
 	if p.Ref != nil {
@@ -362,16 +364,42 @@ func (e *ed) readOnly() bool {
 	return e.p.ReadOnly
 }
 
-// fontMetrics is what the editor lays its lines out with: the user's text size and the font's widths at it.
+// fontMetrics is what the editor lays its lines out with: the font's size, the user's text size, the line height and the font's widths at it.
 type fontMetrics struct {
-	scale, charW, wideW float32
-	preservesSpaces     bool
+	scale, charW, wideW  float32
+	preservesSpaces      bool
+	fontSize, lineHeight core.Points
+}
+
+// fontSize is the editor's font size before the user's text size (tracked).
+func (e *ed) fontSize() core.Points {
+	size := e.p.FontSize
+	if e.p.FontSizeFunc != nil {
+		size = e.p.FontSizeFunc()
+	}
+	if size == 0 {
+		size = 13
+	}
+	return size
+}
+
+// lineHeight is the editor's line height before the user's text size (tracked).
+func (e *ed) lineHeight() core.Points {
+	lh := e.p.LineHeight
+	if e.p.LineHeightFunc != nil {
+		lh = e.p.LineHeightFunc()
+	}
+	return cmp.Or(lh, 20)
 }
 
 // readMetrics measures the editor's font at the user's text size (tracked).
 func (e *ed) readMetrics() fontMetrics {
-	m := fontMetrics{scale: e.cx.Env().FontScale()}
-	width := func(text string) float32 { return e.cx.MeasureText(text, scaledFont(e.font, m.scale)).Width }
+	scale := e.cx.Env().FontScale()
+	fontSize, lh := e.fontSize(), e.lineHeight()
+	font := e.font
+	font.Size = fontSize
+	m := fontMetrics{scale: scale, fontSize: fontSize, lineHeight: lh}
+	width := func(text string) float32 { return e.cx.MeasureText(text, scaledFont(font, scale)).Width }
 	m.charW = max(width("0000000000")/10, 1)
 	m.wideW = max(width("中中中中中中中中中中")/10, 1)
 	m.preservesSpaces = width("a   a") > width("a a")+m.charW*0.5
@@ -380,8 +408,9 @@ func (e *ed) readMetrics() fontMetrics {
 
 func (e *ed) applyMetrics(m fontMetrics) {
 	e.metrics = m
+	e.font.Size = m.fontSize
 	e.charW, e.wideW, e.preservesSpaces = m.charW, m.wideW, m.preservesSpaces
-	e.lh = float32(cmp.Or(e.p.LineHeight, 20)) * m.scale
+	e.lh = float32(m.lineHeight) * m.scale
 	e.st.wideCols = e.wideW / e.charW
 }
 
@@ -616,8 +645,17 @@ func (e *ed) wrapToWidth() bool {
 	return true
 }
 
-// metricsChanged lays the lines out with m.
+// metricsChanged lays the lines out with m, keeping the first row on show.
 func (e *ed) metricsChanged(m fontMetrics) {
+	y := float32(e.scrollY.GetUntracked())
+	var top dispRow
+	hasTop := false
+	if n := e.st.disp.count(); n > 0 {
+		row := min(e.rowAtYClamped(y), n-1)
+		top = e.st.disp.row(row, e.st.r())
+		y -= e.rowTop(row)
+		hasTop = true
+	}
 	e.applyMetrics(m)
 	e.fontWidths, e.inlayText, e.inlayFixes = nil, nil, nil
 	e.syncLayout(true)
@@ -626,6 +664,18 @@ func (e *ed) metricsChanged(m fontMetrics) {
 	e.measure()
 	e.measureInlays()
 	e.cx.Batch(func() {
+		if hasTop {
+			row := -1
+			if top.block != nil {
+				row = e.findBlockRow(*top.block)
+			}
+			if row < 0 {
+				row = e.st.disp.rowOf(pos{top.line, top.start})
+			}
+			y = max(min(e.rowTop(row)+y, e.contentHeight()-float32(e.viewport.GetUntracked().Height)), 0)
+			e.vs.ScrollTo(core.Point{Y: core.Points(y)}, false)
+			e.scrollY.Set(core.Points(y))
+		}
 		for _, rev := range []*core.Signal[int]{e.textRev, e.selRev, e.marksRev, e.matchRev, e.compRev} {
 			rev.Update(inc)
 		}

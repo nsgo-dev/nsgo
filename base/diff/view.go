@@ -205,8 +205,12 @@ type DiffView struct {
 	// numbers and separators left out.
 	Selectable bool
 	// FontFamily (the monospaced font when empty), FontSize (13) and LineHeight (20). SeparatorHeight is the height of separators and file headers, LineHeight when 0. The three sizes follow the user's text size as a core.Text's do.
+	// FontSizeFunc and LineHeightFunc replace FontSize and LineHeight while set.
+	// They are tracked, and a change lays the mounted view out again with the
+	// new size, keeping its place.
 	FontFamily                            string
 	FontSize, LineHeight, SeparatorHeight core.Points
+	FontSizeFunc, LineHeightFunc          func() core.Points
 	// RenderFileHeader draws a patch's file headers, a header above a
 	// patch of one file too; its controls call Ref.ToggleFile. Without it
 	// a header shows the file's path and counts, and a press toggles it.
@@ -359,7 +363,8 @@ type dv struct {
 	vs           *core.Ref
 	window       *core.Memo[[2]int]
 	font         core.Font
-	// scale is the user's text size, at which charW, lh and sepH, the height of separators and file headers, are laid out. font stays as the app wrote it, which core scales as it lays texts out.
+	// metrics is what the view laid out with, and scale is the user's text size, at which charW, lh and sepH, the height of separators and file headers, are laid out. font stays as the app wrote it, which core scales as it lays texts out.
+	metrics                fontMetrics
 	scale, charW, lh, sepH float32
 	// widest is the widest line's columns; wide is the columns of each
 	// character past ASCII measured so far.
@@ -442,7 +447,9 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 	if v.font.Size == 0 {
 		v.font.Size = 13
 	}
-	v.setMetrics(v.readMetrics())
+	var m fontMetrics
+	cx.Untrack(func() { m = v.readMetrics() })
+	v.setMetrics(m)
 	v.ctx = cx.Context()
 	cx.Cleanup(v.cancelHighlight)
 	if p.Ref != nil {
@@ -1626,20 +1633,51 @@ func (v *dv) textWidth() float32 {
 // colsIn is the columns lines wrap at in a side w wide.
 func (v *dv) colsIn(w float32) int { return max(int((w-v.gutterWidth()-16)/v.charW), 8) }
 
-// readMetrics is the user's text size and the font's character width at it (tracked).
-func (v *dv) readMetrics() (scale, charW float32) {
-	scale = v.cx.Env().FontScale()
-	font := v.font
-	font.Size *= core.Points(scale)
-	return scale, max(v.cx.MeasureText("0000000000", font).Width/10, 1)
+// fontMetrics is what the view lays its rows out with: the font's size, the user's text size, the line height and the font's character width at it.
+type fontMetrics struct {
+	scale, charW         float32
+	fontSize, lineHeight core.Points
 }
 
-func (v *dv) setMetrics(scale, charW float32) {
-	v.scale, v.charW, v.wide = scale, charW, nil
-	v.lh = float32(cmp.Or(v.p.LineHeight, 20)) * scale
+// fontSize is the view's font size before the user's text size (tracked).
+func (v *dv) fontSize() core.Points {
+	size := v.p.FontSize
+	if v.p.FontSizeFunc != nil {
+		size = v.p.FontSizeFunc()
+	}
+	if size == 0 {
+		size = 13
+	}
+	return size
+}
+
+// lineHeight is the view's line height before the user's text size (tracked).
+func (v *dv) lineHeight() core.Points {
+	lh := v.p.LineHeight
+	if v.p.LineHeightFunc != nil {
+		lh = v.p.LineHeightFunc()
+	}
+	return cmp.Or(lh, 20)
+}
+
+// readMetrics is the user's text size and the font's size and character width at it (tracked).
+func (v *dv) readMetrics() fontMetrics {
+	scale := v.cx.Env().FontScale()
+	fontSize, lh := v.fontSize(), v.lineHeight()
+	font := v.font
+	font.Size = fontSize
+	font.Size *= core.Points(scale)
+	return fontMetrics{scale: scale, charW: max(v.cx.MeasureText("0000000000", font).Width/10, 1), fontSize: fontSize, lineHeight: lh}
+}
+
+func (v *dv) setMetrics(m fontMetrics) {
+	v.metrics = m
+	v.font.Size = m.fontSize
+	v.scale, v.charW, v.wide = m.scale, m.charW, nil
+	v.lh = float32(m.lineHeight) * m.scale
 	v.sepH = v.lh
 	if v.p.SeparatorHeight != 0 {
-		v.sepH = float32(v.p.SeparatorHeight) * scale
+		v.sepH = float32(v.p.SeparatorHeight) * m.scale
 	}
 }
 
@@ -1653,19 +1691,30 @@ func (v *dv) measureText(text string) core.TextMetrics {
 // styleHeight is the line height a style gives a text for core to lay it out h tall.
 func (v *dv) styleHeight(h float32) core.Points { return core.Points(h / v.scale) }
 
-// followMetrics lays the rows out again as the user's text size or the fonts available change.
+// followMetrics lays the rows out again as the user's text size, the font sizes or the fonts available change, keeping the first row on show.
 func (v *dv) followMetrics() {
 	v.cx.Effect(func() {
-		scale, charW := v.readMetrics()
+		m := v.readMetrics()
 		v.cx.Untrack(func() {
-			if scale == v.scale && charW == v.charW {
+			if m == v.metrics {
 				return
 			}
-			v.setMetrics(scale, charW)
+			y := float32(v.scrollY.GetUntracked())
+			row := v.rowAt(y)
+			offset := y - v.rowTop(row)
+			v.setMetrics(m)
 			v.fitWrap()
 			v.cx.Batch(func() {
 				v.rev.Update(func(n int) int { return n + 1 })
 				v.relayout()
+				if !v.p.FitContent {
+					y = max(min(v.rowTop(row)+offset, max(v.height()-float32(v.viewport.GetUntracked().Height), 0)), 0)
+					if v.nav != nil {
+						v.nav.y = y
+					}
+					v.vs.ScrollTo(core.Point{Y: core.Points(y)}, false)
+					v.scrollY.Set(core.Points(y))
+				}
 			})
 		})
 	})

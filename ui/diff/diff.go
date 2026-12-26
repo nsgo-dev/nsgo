@@ -26,10 +26,38 @@ type View diff.DiffView
 // Render implements core.Node.
 func (v View) Render(cx *core.Scope) core.Node {
 	out := diff.DiffView(v)
-	if out.FontSize == 0 {
+	fontSizeFunc, lineHeightFunc := out.FontSizeFunc, out.LineHeightFunc
+	fontSizeField, lineHeightField := out.FontSize, out.LineHeight
+	fontSize := func() core.Points {
+		if fontSizeFunc != nil {
+			if size := fontSizeFunc(); size != 0 {
+				return size
+			}
+		} else if fontSizeField != 0 {
+			return fontSizeField
+		}
+		return ui.TypeCode.FontSize
+	}
+	lineHeight := func() core.Points {
+		if lineHeightFunc != nil {
+			if lh := lineHeightFunc(); lh != 0 {
+				return lh
+			}
+		} else if lineHeightField != 0 {
+			return lineHeightField
+		}
+		return fontSize() * 1.5
+	}
+	if fontSizeFunc != nil {
+		out.FontSize, out.FontSizeFunc = 0, fontSize
+	} else if out.FontSize == 0 {
 		out.FontSize = ui.TypeCode.FontSize
 	}
-	if out.LineHeight == 0 {
+	if lineHeightFunc != nil {
+		out.LineHeight, out.LineHeightFunc = 0, lineHeight
+	} else if fontSizeFunc != nil {
+		out.LineHeight, out.LineHeightFunc = 0, lineHeight
+	} else if out.LineHeight == 0 {
 		out.LineHeight = out.FontSize * 1.5
 	}
 	if out.SeparatorHeight == 0 {
@@ -42,7 +70,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		out.RenderSeparator = func(cx *core.Scope, s diff.Separator) core.Node { return separator(cx, s, out.Ref) }
 	}
 	out.StylesFunc = ui.Themed(cx, func() diff.Styles {
-		s := styles(cx, out.LineHeight)
+		s := styles(cx, lineHeight())
 		unified := v.Unified
 		if v.UnifiedFunc != nil {
 			unified = v.UnifiedFunc()

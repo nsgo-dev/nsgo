@@ -77,21 +77,24 @@ func (p Editor) Render(cx *core.Scope) core.Node {
 	} else {
 		text = core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}, Children: []core.Node{text}}
 	}
-	styleFunc := p.StyleFunc
-	if e.autoHeight() {
-		// The editor grows with its text.
-		styleFunc = func() core.Style {
-			e.textRev.Get()
-			st := core.Style{Height: core.Pt(core.Points(e.rootHeight()))}
-			if p.StyleFunc != nil {
-				st = merge(st, p.StyleFunc())
-			}
-			return st
+	styleFunc := func() core.Style {
+		e.textRev.Get()
+		var st core.Style
+		if p.Style.FontSize == 0 {
+			st.FontSize = e.font.Size
 		}
+		if e.autoHeight() {
+			// The editor grows with its text.
+			st.Height = core.Pt(core.Points(e.rootHeight()))
+		}
+		if p.StyleFunc != nil {
+			st = merge(st, p.StyleFunc())
+		}
+		return st
 	}
 	return core.View{
 		Class:     p.Class,
-		Style:     merge(core.Style{Overflow: core.Hidden, FontFamily: e.font.Family, FontSize: e.font.Size}, p.Style),
+		Style:     merge(core.Style{Overflow: core.Hidden, FontFamily: e.font.Family}, p.Style),
 		StyleFunc: styleFunc,
 		TestID:    p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip,
 		Children: []core.Node{

@@ -550,8 +550,13 @@ type Editor struct {
 	NoHighlighting, NoAutoClose, NoAutoIndent bool
 	NoActiveLine, NoIndentGuides              bool
 	// FontFamily (the monospaced font when empty), FontSize (13) and LineHeight (20): the editor measures its text in them. Both sizes, and those a LineStyle sets, follow the user's text size as a core.Text's do.
+	// FontSizeFunc and LineHeightFunc replace FontSize and LineHeight while set.
+	// They are tracked, and a change lays the mounted editor out again with the
+	// new size, keeping its place.
 	FontFamily           string
 	FontSize, LineHeight core.Points
+	FontSizeFunc         func() core.Points
+	LineHeightFunc       func() core.Points
 	// ShowWhitespaces marks spaces and tabs; Rulers draws a line at each
 	// of its columns.
 	ShowWhitespaces bool
