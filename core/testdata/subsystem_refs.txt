@@ -53,6 +53,10 @@ Tree.frameQueue runtime.firstFrames
 Tree.holdView node.placeholderRow
 Tree.holdView rowPlaceholder.materializeRow
 Tree.keepView SelectableOn
+Tree.materializeIncompatiblePlaceholders Tree.flushPlaceholderAsks
+Tree.materializeIncompatiblePlaceholders placeholderParent
+Tree.materializeIncompatiblePlaceholders placeholderParent.disablePlaceholders
+Tree.materializeIncompatiblePlaceholders placeholderParent.parent
 Tree.paceLeft runtime.clock
 Tree.settlePlaceholders placeholderSizer.settlePlaceholders
 Tree.syncCulled Point
@@ -103,6 +107,7 @@ scheduler -> lifecycle
 Scope.ObserveWork runtime.check
 Tree.SetViewPacing Tree.detached
 Tree.makeCommanded Tree.detached
+Tree.materializeIncompatiblePlaceholders Tree.detached
 Tree.syncCulled Tree.detached
 
 scheduler -> text
@@ -247,6 +252,14 @@ Tree.makeNow node.created
 Tree.makeNow node.deleted
 Tree.makeNow node.nativeParent
 Tree.makeNow node.pace
+Tree.materializeIncompatiblePlaceholders Tree
+Tree.materializeIncompatiblePlaceholders Tree.placeholderAsks
+Tree.materializeIncompatiblePlaceholders Tree.placeholderSizers
+Tree.materializeIncompatiblePlaceholders Tree.views
+Tree.materializeIncompatiblePlaceholders node.deleted
+Tree.materializeIncompatiblePlaceholders node.hasOutOfFlowRow
+Tree.materializeIncompatiblePlaceholders node.hidden
+Tree.materializeIncompatiblePlaceholders node.verticalFlowChildren
 Tree.observeLayoutWork Tree
 Tree.observeLayoutWork Tree.nodes
 Tree.observeLayoutWork node.lstate
@@ -583,6 +596,7 @@ eachState.settlePlaceholders node.verticalFlowParent
 elementPlaceholder node
 elementPlaceholder.materializeRow Tree
 elementPlaceholder.materializeRow Tree.changed
+elementPlaceholder.materializeRow Tree.cull
 elementPlaceholder.materializeRow Tree.placeholderAsks
 elementPlaceholder.materializeRow node.deleted
 elementPlaceholder.materializeRow node.parent
@@ -590,8 +604,13 @@ node.placeholderRow node
 node.placeholderRow node.nodeExtra
 node.placeholderRow nodeExtra.placeholder
 placeholderParent node
+placeholderParent.disablePlaceholders Tree
+placeholderParent.disablePlaceholders node.children
+placeholderParent.disablePlaceholders node.deleted
 placeholderParent.settlePlaceholders Tree
 placeholderParent.settlePlaceholders node.deleted
+placeholderParent.settlePlaceholders node.hasOutOfFlowRow
+placeholderParent.settlePlaceholders node.verticalFlowChildren
 placeholderSizer Tree
 rowPlaceholder Tree
 runtime DragSessionID

@@ -302,8 +302,28 @@ type placeholderParent struct {
 	est    Points
 }
 
+// disablePlaceholders materializes all Element placeholders currently under
+// g.parent when its layout cannot use vertical height-estimated placeholders.
+func (g *placeholderParent) disablePlaceholders(t *Tree) {
+	if g.parent.deleted {
+		return
+	}
+	for _, c := range slices.Clone(g.parent.children) {
+		if c.deleted {
+			continue
+		}
+		if ph := c.placeholderRow(); ph != nil {
+			ph.materializeRow(t)
+		}
+	}
+}
+
 func (g *placeholderParent) settlePlaceholders(t *Tree) bool {
 	if g.parent.deleted {
+		return false
+	}
+	if !g.parent.verticalFlowChildren() || g.parent.hasOutOfFlowRow() {
+		g.disablePlaceholders(t)
 		return false
 	}
 	return t.settleParentPlaceholders(g.parent, &g.est)
@@ -408,6 +428,7 @@ func (p *elementPlaceholder) materializeRow(t *Tree) {
 	}
 	p.asked = true
 	t.placeholderAsks = append(t.placeholderAsks, p)
+	t.cull.reflow = true
 	t.changed = true
 }
 

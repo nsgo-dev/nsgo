@@ -654,6 +654,48 @@ func (c *cullColumn) madeIn(kids []*node, ranges [][2]int) [2]int {
 	return made
 }
 
+// materializeIncompatiblePlaceholders materializes Element placeholders before
+// layout when their mounted parent cannot keep vertical height-estimated
+// placeholders (horizontal scrolls, non-vertical flex/grid/wrap containers,
+// parents with out-of-flow rows, non-culling parents, or pacing disabled).
+func (t *Tree) materializeIncompatiblePlaceholders() bool {
+	if len(t.placeholderSizers) == 0 {
+		return false
+	}
+	before := len(t.placeholderAsks)
+	live := 0
+	for i := 0; i < len(t.placeholderSizers); i++ {
+		st := t.placeholderSizers[i]
+		g, ok := st.(*placeholderParent)
+		if !ok {
+			t.placeholderSizers[live] = st
+			live++
+			continue
+		}
+		if g.parent.deleted {
+			continue
+		}
+		if t.detached(g.parent) || g.parent.hidden {
+			t.placeholderSizers[live] = st
+			live++
+			continue
+		}
+		if t.views.off || t.cullScope(g.parent) == nil || !g.parent.verticalFlowChildren() || g.parent.hasOutOfFlowRow() {
+			g.disablePlaceholders(t)
+			continue
+		}
+		t.placeholderSizers[live] = st
+		live++
+	}
+	clear(t.placeholderSizers[live:])
+	t.placeholderSizers = t.placeholderSizers[:live]
+	if len(t.placeholderAsks) == before {
+		return false
+	}
+	t.flushPlaceholderAsks()
+	return true
+}
+
 // settlePlaceholders sizes the placeholders of every lazy Each from the rows built beside them, dropping those whose region left the tree. A sizer can build rows (eachState.disablePlaceholders), whose own lazy Each or Element placeholders add sizers while the loop runs, so it walks the slice by index to its current end and keeps those too.
 func (t *Tree) settlePlaceholders() {
 	live := 0
