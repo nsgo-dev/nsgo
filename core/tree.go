@@ -5027,9 +5027,8 @@ func outOfFlow(n *node) {
 	}
 }
 
-// verticalFlowParent reports whether n's layout parent lays flow children out top to bottom in a single column, where height-estimated placeholder rows match the positions real rows take.
-func (n *node) verticalFlowParent() bool {
-	p := n.nativeParent()
+// verticalFlowContainer reports whether native layout container p lays flow children out top to bottom in a single column, where height-estimated placeholder rows match the positions real rows take.
+func verticalFlowContainer(p *node) bool {
 	if p == nil || p.style == nil {
 		return false
 	}
@@ -5051,6 +5050,22 @@ func (n *node) verticalFlowParent() bool {
 		return false
 	}
 	return d == 0 || d == Column
+}
+
+// verticalFlowParent reports whether n's layout parent lays flow children out top to bottom in a single column, where height-estimated placeholder rows match the positions real rows take.
+func (n *node) verticalFlowParent() bool {
+	return verticalFlowContainer(n.nativeParent())
+}
+
+// verticalFlowChildren reports whether n (a region or native container) places its children inside a single-column vertical flow container.
+func (n *node) verticalFlowChildren() bool {
+	if n == nil || n.deleted {
+		return false
+	}
+	if n.kind != 0 {
+		return verticalFlowContainer(n)
+	}
+	return verticalFlowContainer(n.nativeParent())
 }
 
 // rowOutOfFlow reports whether a built row places any direct native child out of normal flow, where vertical in-flow placeholder height estimates cannot match the row's real position.
