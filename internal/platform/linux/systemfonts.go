@@ -26,6 +26,8 @@ var sysFontLibs struct {
 	fcPatternDestroy   func(pattern uintptr)
 	fcPatternGetString func(pattern uintptr, object *byte, n int32, s *uintptr) int32
 	fcPatternGetInt    func(pattern uintptr, object *byte, n int32, i *int32) int32
+	fcPatternGetChars  func(pattern uintptr, object *byte, n int32, chars *uintptr) int32
+	fcCharSetHasChar   func(chars uintptr, r uint32) int32
 	fcObjectSetCreate  func() uintptr
 	fcObjectSetAdd     func(os uintptr, object *byte) int32
 	fcObjectSetDestroy func(os uintptr)
@@ -46,6 +48,8 @@ func bindSystemFontLibs() {
 		bindOptional(&sysFontLibs.fcPatternDestroy, lib, "FcPatternDestroy")
 		bindOptional(&sysFontLibs.fcPatternGetString, lib, "FcPatternGetString")
 		bindOptional(&sysFontLibs.fcPatternGetInt, lib, "FcPatternGetInteger")
+		bindOptional(&sysFontLibs.fcPatternGetChars, lib, "FcPatternGetCharSet")
+		bindOptional(&sysFontLibs.fcCharSetHasChar, lib, "FcCharSetHasChar")
 		bindOptional(&sysFontLibs.fcObjectSetCreate, lib, "FcObjectSetCreate")
 		bindOptional(&sysFontLibs.fcObjectSetAdd, lib, "FcObjectSetAdd")
 		bindOptional(&sysFontLibs.fcObjectSetDestroy, lib, "FcObjectSetDestroy")
@@ -57,6 +61,7 @@ func bindSystemFontLibs() {
 var (
 	fcKeyFamily  = cstr("family")
 	fcKeySpacing = cstr("spacing")
+	fcKeyChars   = cstr("charset")
 )
 
 // SystemFonts enumerates installed font families via fontconfig.
@@ -85,6 +90,7 @@ func SystemFonts() []driver.SystemFontFamily {
 		return nil
 	}
 	l.fcObjectSetAdd(oset, fcKeySpacing)
+	l.fcObjectSetAdd(oset, fcKeyChars)
 
 	fs := l.fcFontList(0, pat, oset)
 	if fs == nil {
@@ -115,9 +121,16 @@ func SystemFonts() []driver.SystemFontFamily {
 				mono = true
 			}
 		}
+		var latin bool
+		if l.fcPatternGetChars != nil && l.fcCharSetHasChar != nil {
+			var chars uintptr // the pattern's own
+			latin = l.fcPatternGetChars(p, fcKeyChars, 0, &chars) == 0 && chars != 0 &&
+				l.fcCharSetHasChar(chars, 'A') != 0 && l.fcCharSetHasChar(chars, 'a') != 0
+		}
 		out = append(out, driver.SystemFontFamily{
 			Name:      goString(fam),
 			Monospace: mono,
+			Latin:     latin,
 		})
 	}
 	return driver.NormalizeSystemFonts(out)

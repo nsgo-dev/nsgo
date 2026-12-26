@@ -57,6 +57,13 @@ func TestSystemFonts(t *testing.T) {
 		t.Errorf("Go Mono reported Monospace=false, want true")
 	}
 
+	if !goSans.Latin || !goMono.Latin {
+		t.Errorf("Go and Go Mono reported Latin=%v and %v, want true", goSans.Latin, goMono.Latin)
+	}
+	if f, ok := byKey["noto color emoji"]; ok && f.Latin {
+		t.Error("Noto Color Emoji reported Latin=true, want false")
+	}
+
 	bindFontLibs()
 	if sans := fontconfigMatch("sans-serif"); sans != "" && !strings.ContainsRune(sans, ',') {
 		if _, ok := byKey[strings.ToLower(sans)]; !ok {
