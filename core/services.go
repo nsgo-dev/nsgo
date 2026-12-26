@@ -1502,8 +1502,21 @@ func (cx *Scope) OpenFile(f SharedFile, done func(opened bool, err error)) {
 		}
 	}
 	resource := f.Path
-	if resource == "" {
+	if f.URI != "" {
 		resource = f.URI
+	}
+	if combinedAccess(cx) != nil {
+		if f.URI != "" {
+			answer(false, AccessDenied(AccessFS, f.URI))
+			return
+		}
+		resolved, err := resolveOpenPath(f.Path)
+		if err != nil {
+			answer(false, err)
+			return
+		}
+		f.Path = resolved
+		resource = resolved
 	}
 	if err := cx.gate(serviceOpenFile, resource); err != nil {
 		answer(false, err)
@@ -1538,6 +1551,14 @@ func (cx *Scope) RevealFile(path string, done func(error)) {
 		if done != nil {
 			done(err)
 		}
+	}
+	if combinedAccess(cx) != nil {
+		resolved, err := resolveOpenPath(path)
+		if err != nil {
+			answer(err)
+			return
+		}
+		path = resolved
 	}
 	if err := cx.gate(serviceRevealFile, path); err != nil {
 		answer(err)

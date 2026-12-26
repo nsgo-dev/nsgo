@@ -1,6 +1,8 @@
 package core
 
 import (
+	"os"
+	"path/filepath"
 	goruntime "runtime"
 	"strings"
 
@@ -37,7 +39,7 @@ type AccessRequest struct {
 	// with AccessMedia "microphone" or "camera"; "" for a capability
 	// with none.
 	Resource string
-	// Method is a network request's HTTP method, AccessInput for a web view's trusted input, AccessMedia for what its pages capture, or AccessCookies for a cookie the web views' store takes.
+	// Method is a network request's HTTP method, AccessInput for a web view's trusted input, AccessMedia for what its pages capture, AccessCookies for a cookie the web views' store takes, AccessRead for reading local media files, or AccessOpen for opening and revealing local files.
 	Method string
 }
 
@@ -47,8 +49,9 @@ const (
 	// network, by URL.
 	AccessNetwork = "network"
 	// AccessFS is local files read for media (images, videos, audio and menu
-	// item icons) under granted roots, with AccessRead as Method and the
-	// symlink-resolved canonical local file path as Resource.
+	// item icons) under granted roots, with AccessRead as Method, and files
+	// and folders OpenFile and RevealFile open, with AccessOpen as Method,
+	// and the symlink-resolved canonical local path as Resource.
 	AccessFS = "fs"
 	// AccessWebView is the pages a web view shows, by URL, with AccessInput the trusted input Ref.SendInput gives them, with AccessMedia the devices WebView.Media lets them capture, and with AccessCookies the cookies SetWebCookies writes and WebCookies lists, by a URL each goes to, "" standing for the whole store WebCookies lists and ClearWebsiteData clears.
 	AccessWebView = "webview"
@@ -110,12 +113,13 @@ const (
 	AccessWatchPointer = "watchPointer"
 )
 
-// AccessInput is AccessRequest.Method for a web view's trusted input, AccessMedia for the devices its pages capture, AccessCookies for writing, listing or clearing the store every web view of the app shares, which a sandbox host grants only on purpose, and AccessRead for reading local media files under AccessFS.
+// AccessInput is AccessRequest.Method for a web view's trusted input, AccessMedia for the devices its pages capture, AccessCookies for writing, listing or clearing the store every web view of the app shares, which a sandbox host grants only on purpose, AccessRead for reading local media files under AccessFS, and AccessOpen for opening and revealing local files and folders under AccessFS.
 const (
 	AccessInput   = "input"
 	AccessMedia   = "media"
 	AccessCookies = "cookies"
 	AccessRead    = "read"
+	AccessOpen    = "open"
 )
 
 // accessKey is where ProvideAccess keeps an owner's Access.
@@ -314,9 +318,9 @@ func serviceRuleOf(kind service) (serviceRule, bool) {
 	case serviceCloudStore:
 		return serviceRule{permission: string(serviceCloudStore), unrestrictedOnly: true}, true
 	case serviceOpenFile:
-		return serviceRule{permission: string(serviceOpenFile), unrestrictedOnly: true}, true
+		return serviceRule{permission: AccessFS, method: AccessOpen}, true
 	case serviceRevealFile:
-		return serviceRule{permission: string(serviceRevealFile), unrestrictedOnly: true}, true
+		return serviceRule{permission: AccessFS, method: AccessOpen}, true
 	case serviceTrashFile:
 		return serviceRule{permission: string(serviceTrashFile), unrestrictedOnly: true}, true
 	case serviceShare:
@@ -515,6 +519,30 @@ func resolveLocalFileGrant(a Access, raw string) (string, error) {
 		return "", err
 	}
 	return driver.CanonicalFileURL(canonPath, win), nil
+}
+
+// resolveOpenPath turns raw into the symlink-resolved canonical path OpenFile
+// and RevealFile hand the platform, refusing anything that is not an existing
+// absolute local path with the same error as an ungranted path.
+func resolveOpenPath(raw string) (string, error) {
+	if raw == "" {
+		return "", AccessDenied(AccessFS, raw)
+	}
+	if scheme, _, ok := strings.Cut(raw, ":"); ok && isURLScheme(scheme) {
+		return "", AccessDenied(AccessFS, raw)
+	}
+	if !filepath.IsAbs(raw) {
+		return "", AccessDenied(AccessFS, raw)
+	}
+	resolved, err := filepath.EvalSymlinks(raw)
+	if err != nil {
+		return "", AccessDenied(AccessFS, raw)
+	}
+	resolved = filepath.Clean(resolved)
+	if _, err := os.Stat(resolved); err != nil {
+		return "", AccessDenied(AccessFS, raw)
+	}
+	return resolved, nil
 }
 
 // combinedAccess returns the effective Access for service calls on cx: both

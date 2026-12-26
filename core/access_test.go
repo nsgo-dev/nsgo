@@ -952,23 +952,6 @@ func TestRestrictedScopeRefusesHighImpactServices(t *testing.T) {
 			t.Errorf("%s: restricted CloudStore reached host cloud watchers", label)
 		}
 
-		var openOK bool
-		var openErr error
-		call(func(s *Scope) {
-			s.OpenFile(SharedFile{Path: filePath}, func(ok bool, err error) { openOK, openErr = ok, err })
-		})
-		if openOK || ErrorCode(openErr) != CodeAccessDenied {
-			t.Errorf("%s: OpenFile = (%v, %v), want (false, CodeAccessDenied)", label, openOK, openErr)
-		}
-
-		var revealErr error
-		call(func(s *Scope) {
-			s.RevealFile(filePath, func(err error) { revealErr = err })
-		})
-		if ErrorCode(revealErr) != CodeAccessDenied {
-			t.Errorf("%s: RevealFile err = %v, want CodeAccessDenied", label, revealErr)
-		}
-
 		var trashAt string
 		var trashErr error
 		call(func(s *Scope) {
@@ -1018,7 +1001,7 @@ func TestRestrictedScopeRefusesHighImpactServices(t *testing.T) {
 
 	w.commit()
 	for _, kind := range []driver.ItemKind{
-		driver.ItemOpenFile, driver.ItemRevealFile, driver.ItemTrashFile,
+		driver.ItemTrashFile,
 		driver.ItemShare, driver.ItemInstallPackage,
 		driver.ItemSetLaunchAtLogin, driver.ItemHotKeys, driver.ItemTray,
 	} {
@@ -1044,5 +1027,342 @@ func TestRestrictedScopeRefusesHighImpactServices(t *testing.T) {
 	w.commit()
 	if len(w.take(0, driver.ItemTray)) == 0 || len(w.take(0, driver.ItemHotKeys)) == 0 || len(w.take(0, driver.ItemSetLaunchAtLogin)) == 0 {
 		t.Fatal("unrestricted root failed to emit tray, hot key, or launch-at-login commands")
+	}
+}
+
+func withinResolvedRoot(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+func TestAccessOpenFileAndRevealFileGranted(t *testing.T) {
+	if goruntime.GOOS == "js" {
+		t.Skip("no local filesystem on js")
+	}
+	base := t.TempDir()
+	allowed := filepath.Join(base, "allowed")
+	folder := filepath.Join(allowed, "folder")
+	file := filepath.Join(allowed, "doc.txt")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	realAllowed, err := filepath.EvalSymlinks(allowed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	realFolder, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	realFile, err := filepath.EvalSymlinks(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(allowed, "link.txt")
+	canSymlink := os.Symlink(file, link) == nil
+
+	var requests []AccessRequest
+	var held *Scope
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		held = cx.Child()
+		held.Run(func() {
+			held.ProvideAccess(allows(func(req AccessRequest) bool {
+				requests = append(requests, req)
+				return req.Permission == AccessFS && req.Method == AccessOpen && withinResolvedRoot(realAllowed, req.Resource)
+			}))
+		})
+		return View{}
+	})
+	h.commit()
+	h.tree.SetEnvironment(Environment{OS: OSMacOS})
+	h.commit()
+
+	expectRequest := func(label, resource string) {
+		t.Helper()
+		if len(requests) == 0 {
+			t.Fatalf("%s: Access was not asked", label)
+		}
+		req := requests[len(requests)-1]
+		if req.Permission != AccessFS || req.Method != AccessOpen || req.Resource != resource {
+			t.Fatalf("%s: Access request = %+v, want fs/open %q", label, req, resource)
+		}
+	}
+	openFile := func(label, input, want string) {
+		t.Helper()
+		var opened bool
+		var err error
+		answered := 0
+		held.OpenFile(SharedFile{Path: input}, func(ok bool, e error) {
+			opened, err = ok, e
+			answered++
+		})
+		expectRequest(label, want)
+		it := command(h.commit(), driver.ItemOpenFile)
+		if it == nil || it.Open().Path != want {
+			t.Fatalf("%s: platform open = %+v, want path %q", label, it, want)
+		}
+		h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Finished: true})
+		if answered != 1 || !opened || err != nil {
+			t.Fatalf("%s: OpenFile result = (%v, %v), %d answers", label, opened, err, answered)
+		}
+	}
+	revealFile := func(label, input, want string) {
+		t.Helper()
+		var err error
+		answered := 0
+		held.RevealFile(input, func(e error) {
+			err = e
+			answered++
+		})
+		expectRequest(label, want)
+		it := command(h.commit(), driver.ItemRevealFile)
+		if it == nil || it.Open().Path != want {
+			t.Fatalf("%s: platform reveal = %+v, want path %q", label, it, want)
+		}
+		h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Finished: true})
+		if answered != 1 || err != nil {
+			t.Fatalf("%s: RevealFile result = %v, %d answers", label, err, answered)
+		}
+	}
+
+	openFile("open file", file, realFile)
+	openFile("open folder", folder, realFolder)
+	revealFile("reveal file", file, realFile)
+	revealFile("reveal folder", folder, realFolder)
+	if canSymlink {
+		openFile("open symlink", link, realFile)
+		revealFile("reveal symlink", link, realFile)
+	}
+}
+
+func TestAccessOpenFileAndRevealFileRefused(t *testing.T) {
+	if goruntime.GOOS == "js" {
+		t.Skip("no local filesystem on js")
+	}
+	base := t.TempDir()
+	allowed := filepath.Join(base, "allowed")
+	outside := filepath.Join(base, "outside")
+	if err := os.MkdirAll(allowed, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(allowed, "doc.txt")
+	outsideFile := filepath.Join(outside, "secret.txt")
+	for _, path := range []string{file, outsideFile} {
+		if err := os.WriteFile(path, []byte("hello"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	realAllowed, err := filepath.EvalSymlinks(allowed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	realFile, err := filepath.EvalSymlinks(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	escapeLink := filepath.Join(allowed, "escape.txt")
+	canSymlink := os.Symlink(outsideFile, escapeLink) == nil
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	relFile, err := filepath.Rel(wd, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(allowed, "missing.txt")
+	fileURI := driver.CanonicalFileURL(realFile, goruntime.GOOS == "windows")
+
+	var held *Scope
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		held = cx.Child()
+		held.Run(func() {
+			held.ProvideAccess(allows(func(req AccessRequest) bool {
+				return req.Permission == AccessFS && req.Method == AccessOpen && withinResolvedRoot(realAllowed, req.Resource)
+			}))
+		})
+		return View{}
+	})
+	h.commit()
+
+	denied := func(label string, err error) {
+		t.Helper()
+		if coded, ok := errors.AsType[*Error](err); !ok || coded.Code != CodeAccessDenied || coded.Permission != AccessFS {
+			t.Fatalf("%s: err = %v, want CodeAccessDenied for fs", label, err)
+		}
+	}
+	denyOpen := func(label string, f SharedFile) {
+		t.Helper()
+		var opened bool
+		var err error
+		answered := 0
+		held.OpenFile(f, func(ok bool, e error) {
+			opened, err = ok, e
+			answered++
+		})
+		if opened || answered != 1 {
+			t.Fatalf("%s: OpenFile = (%v, %v), %d answers", label, opened, err, answered)
+		}
+		denied(label, err)
+		if it := command(h.commit(), driver.ItemOpenFile); it != nil {
+			t.Fatalf("%s: refused OpenFile reached the platform: %+v", label, it)
+		}
+	}
+	denyReveal := func(label, path string) {
+		t.Helper()
+		var err error
+		answered := 0
+		held.RevealFile(path, func(e error) {
+			err = e
+			answered++
+		})
+		if answered != 1 {
+			t.Fatalf("%s: RevealFile answered %d times", label, answered)
+		}
+		denied(label, err)
+		if it := command(h.commit(), driver.ItemRevealFile); it != nil {
+			t.Fatalf("%s: refused RevealFile reached the platform: %+v", label, it)
+		}
+	}
+
+	denyOpen("ungranted", SharedFile{Path: outsideFile})
+	denyOpen("relative", SharedFile{Path: relFile})
+	denyOpen("missing", SharedFile{Path: missing})
+	denyOpen("file URI", SharedFile{URI: fileURI})
+	denyOpen("content URI", SharedFile{URI: "content://downloads/all/report.pdf"})
+	denyOpen("path and URI", SharedFile{Path: file, URI: fileURI})
+	if canSymlink {
+		denyOpen("escaping link", SharedFile{Path: escapeLink})
+	}
+
+	denyReveal("ungranted", outsideFile)
+	denyReveal("relative", relFile)
+	denyReveal("missing", missing)
+	denyReveal("file URI", fileURI)
+	denyReveal("content URI", "content://downloads/all/report.pdf")
+	if canSymlink {
+		denyReveal("escaping link", escapeLink)
+	}
+}
+
+func TestAccessOpenRefusedWhenOnlyReadGranted(t *testing.T) {
+	if goruntime.GOOS == "js" {
+		t.Skip("no local filesystem on js")
+	}
+	base := t.TempDir()
+	allowed := filepath.Join(base, "allowed")
+	if err := os.MkdirAll(allowed, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(allowed, "doc.txt")
+	if err := os.WriteFile(file, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	realAllowed, err := filepath.EvalSymlinks(allowed)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var methods []string
+	var held *Scope
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		held = cx.Child()
+		held.Run(func() {
+			held.ProvideAccess(allows(func(req AccessRequest) bool {
+				if req.Permission != AccessFS {
+					return false
+				}
+				methods = append(methods, req.Method)
+				return req.Method == AccessRead && withinResolvedRoot(realAllowed, req.Resource)
+			}))
+		})
+		return View{}
+	})
+	h.commit()
+
+	var openErr error
+	held.OpenFile(SharedFile{Path: file}, func(_ bool, err error) { openErr = err })
+	if ErrorCode(openErr) != CodeAccessDenied {
+		t.Fatalf("OpenFile err = %v, want CodeAccessDenied", openErr)
+	}
+	if it := command(h.commit(), driver.ItemOpenFile); it != nil {
+		t.Fatalf("read-only Access let OpenFile reach the platform: %+v", it)
+	}
+	var revealErr error
+	held.RevealFile(file, func(err error) { revealErr = err })
+	if ErrorCode(revealErr) != CodeAccessDenied {
+		t.Fatalf("RevealFile err = %v, want CodeAccessDenied", revealErr)
+	}
+	if it := command(h.commit(), driver.ItemRevealFile); it != nil {
+		t.Fatalf("read-only Access let RevealFile reach the platform: %+v", it)
+	}
+	if len(methods) != 2 || methods[0] != AccessOpen || methods[1] != AccessOpen {
+		t.Fatalf("requested methods = %q, want [open open]", methods)
+	}
+}
+
+func TestUnrestrictedOpenAndRevealUnaffected(t *testing.T) {
+	if goruntime.GOOS == "js" {
+		t.Skip("no local filesystem on js")
+	}
+	var cx *Scope
+	h := newHost(t, Size{Width: 100, Height: 100}, func(c *Scope) Node { cx = c; return View{} })
+	h.commit()
+	h.tree.SetEnvironment(Environment{OS: OSMacOS})
+	h.commit()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "report.txt")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var openErr error
+	opened := 0
+	cx.OpenFile(SharedFile{Path: file}, func(ok bool, err error) {
+		opened++
+		if !ok {
+			openErr = err
+		}
+	})
+	it := command(h.commit(), driver.ItemOpenFile)
+	if it == nil || it.Open().Path != file {
+		t.Fatalf("open = %+v, want path %q", it, file)
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Finished: true})
+	if opened != 1 || openErr != nil {
+		t.Fatalf("open result = %d, %v", opened, openErr)
+	}
+	var revealErr error
+	cx.RevealFile(file, func(err error) { revealErr = err })
+	it = command(h.commit(), driver.ItemRevealFile)
+	if it == nil || it.Open().Path != file {
+		t.Fatalf("reveal = %+v, want path %q", it, file)
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Finished: true})
+	if revealErr != nil {
+		t.Fatalf("reveal err = %v", revealErr)
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(wd, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cx.OpenFile(SharedFile{Path: rel}, func(bool, error) {})
+	it = command(h.commit(), driver.ItemOpenFile)
+	if it == nil || it.Open().Path != file {
+		t.Fatalf("relative open = %+v, want path %q", it, file)
+	}
+	var missingErr error
+	cx.OpenFile(SharedFile{Path: filepath.Join(dir, "missing.txt")}, func(_ bool, err error) { missingErr = err })
+	if missingErr == nil || ErrorCode(missingErr) == CodeAccessDenied {
+		t.Fatalf("missing open err = %v, want ordinary platform error", missingErr)
 	}
 }
