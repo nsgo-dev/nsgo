@@ -145,8 +145,13 @@ func (r *videoResource) asset() objc.ID {
 		return 0
 	}
 	if videoResourceClass == 0 {
-		videoResourceClass = RegisterClass("NsgoVideoResourceDelegate", Class("NSObject"),
-			[]*objc.Protocol{objc.GetProtocol("AVAssetResourceLoaderDelegate")}, []objc.MethodDef{
+		// AVFoundation carries no object for the protocol, and a class with a nil one crashes when it is asked what it conforms to.
+		var protocols []*objc.Protocol
+		if p := objc.GetProtocol("AVAssetResourceLoaderDelegate"); p != nil {
+			protocols = append(protocols, p)
+		}
+		videoResourceClass = RegisterClass("NsgoVideoResourceDelegate", Class("NSObject"), protocols,
+			[]objc.MethodDef{
 				{Cmd: sel("resourceLoader:shouldWaitForLoadingOfRequestedResource:"), Fn: startVideoResourceRequest},
 				{Cmd: sel("resourceLoader:didCancelLoadingRequest:"), Fn: cancelVideoResourceRequest},
 			})

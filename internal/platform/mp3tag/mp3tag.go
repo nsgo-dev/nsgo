@@ -133,7 +133,7 @@ func misread(r io.ReaderAt) (tag, bool) {
 
 // Patch is what changes in an MP3 for the decoder to trim it; the zero Patch changes nothing.
 type Patch struct {
-	// headerAt and encoderAt are where the names go, both 0 in a zero Patch.
+	// headerAt and encoderAt are where the names go, both 0 in a zero Patch, and below 0 for a name that stays.
 	headerAt, encoderAt int64
 	// Length is how much audio the file has without its delay and padding.
 	Length time.Duration
@@ -149,6 +149,14 @@ func Find(r io.ReaderAt) Patch {
 	return Patch{headerAt: t.headerAt, encoderAt: t.encoderAt, Length: time.Duration(audio/rate)*time.Second + time.Duration(audio%rate)*time.Second/time.Duration(rate)}
 }
 
+// KeepBitrate is p without the change from Info, which marks a constant bitrate, to Xing. Core Audio works out where a time is in a stream from the bitrate after Info, and only estimates it after Xing, some frames off. It then still counts a frame too many in some files, so the audio ends at p's Length.
+func (p Patch) KeepBitrate() Patch {
+	if p != (Patch{}) {
+		p.headerAt = -1
+	}
+	return p
+}
+
 // Apply changes b, the file's bytes from at on, where the names fall in them.
 func (p Patch) Apply(b []byte, at int64) {
 	if p == (Patch{}) {
@@ -159,7 +167,7 @@ func (p Patch) Apply(b []byte, at int64) {
 		text string
 	}{{p.headerAt, header}, {p.encoderAt, encoder}} {
 		from := name.at - at
-		if from >= int64(len(b)) || from+int64(len(name.text)) <= 0 {
+		if name.at < 0 || from >= int64(len(b)) || from+int64(len(name.text)) <= 0 {
 			continue
 		}
 		copy(b[max(from, 0):], name.text[max(-from, 0):])

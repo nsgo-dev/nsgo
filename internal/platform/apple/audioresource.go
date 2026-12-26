@@ -2,7 +2,7 @@
 
 package apple
 
-// AVPlayer opens an http(s) URL itself, so a streamed MP3 has no file for mp3tag to copy. A player first asks for the start of the file and reads its header there; only an MP3 whose header has to change then plays through a videoResource, which serves AVFoundation the server's ranges with the names in the header changed. Everything else, live streams and playlists among them, stays AVFoundation's own.
+// AVPlayer opens an http(s) URL itself, so a streamed MP3 has no file for mp3tag to copy. A player first asks for the start of the file and reads its header there; only an MP3 whose header has to change then plays through a videoResource, which serves AVFoundation the server's ranges with the encoder's name in the header changed. Everything else, live streams and playlists among them, stays AVFoundation's own.
 
 import (
 	"context"
@@ -44,7 +44,7 @@ func (r *videoResource) findPatch(ctx context.Context) mp3tag.Patch {
 	defer cancel()
 	h := &mp3Header{resource: r, ctx: ctx}
 	defer h.close()
-	return mp3tag.Find(h)
+	return mp3tag.Find(h).KeepBitrate()
 }
 
 // mp3Header reads the start of a streamed file at rising offsets, as mp3tag.Find does.

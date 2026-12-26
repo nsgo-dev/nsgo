@@ -156,6 +156,27 @@ func TestPatchAppliesInParts(t *testing.T) {
 	}
 }
 
+// TestPatchKeepsTheBitrate changes only the encoder's name for a player that seeks by the bitrate Info marks.
+func TestPatchKeepsTheBitrate(t *testing.T) {
+	for _, f := range mp3tagtest.Files {
+		patch := Find(bytes.NewReader(f.Data))
+		kept := patch.KeepBitrate()
+		if kept.Length != patch.Length {
+			t.Errorf("%s: has %v of audio, want %v", f.Name, kept.Length, patch.Length)
+		}
+		got := bytes.Clone(f.Data)
+		for at := range got {
+			kept.Apply(got[at:at+1], int64(at))
+		}
+		if !bytes.Equal(got, f.LAME()) {
+			t.Errorf("%s: is not the file with only the encoder's name changed", f.Name)
+		}
+	}
+	if got := (Patch{}).KeepBitrate(); got != (Patch{}) {
+		t.Errorf("the zero Patch became %+v", got)
+	}
+}
+
 func TestCopy(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
 	dir := t.TempDir()

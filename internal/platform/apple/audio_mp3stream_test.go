@@ -5,7 +5,8 @@ package apple
 import (
 	"bytes"
 	"encoding/binary"
-	"math"
+	"os"
+	"os/exec"
 	"sync"
 	"testing"
 	"time"
@@ -18,13 +19,15 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/mp3tag/mp3tagtest"
 )
 
-// tapped is what the item tapItem taps plays, from its time start on since it last jumped, at rate. AVFoundation taps at the output's rate or the file's.
+// tapped is what the item tapItem taps plays since it last jumped, from about its time start on, at rate, with the silence around it. AVFoundation taps at the output's rate or the file's.
 var tapped struct {
 	sync.Mutex
 	prepare, process uintptr
 	rate             int
 	start, end       time.Duration
 	samples          []float32
+	// played is the range of the last frames, here as AVFoundation fills it by an address that a goroutine's stack could leave.
+	played cmTimeRange
 }
 
 func prepareTap(_ uintptr, _ int64, format *float64) uintptr {
@@ -35,26 +38,23 @@ func prepareTap(_ uintptr, _ int64, format *float64) uintptr {
 }
 
 func recordTap(tap uintptr, frames int64, _ uint32, list unsafe.Pointer, framesOut *int64, flags *uint32) uintptr {
-	var played cmTimeRange
-	if mtTap.getSource(tap, frames, list, flags, uintptr(unsafe.Pointer(&played)), framesOut) != 0 {
-		return 0
-	}
 	tapped.Lock()
 	defer tapped.Unlock()
-	buffer := (*mtAudioBuffer)(unsafe.Add(list, 8))
-	channels, n := int(buffer.channels), int(*framesOut)
-	at, length := played.Start.duration(), played.Duration.duration()
-	valid := min(int(math.Round(length.Seconds()*float64(tapped.rate))), n)
-	if valid <= 0 || buffer.data == nil {
+	if mtTap.getSource(tap, frames, list, flags, uintptr(unsafe.Pointer(&tapped.played)), framesOut) != 0 {
 		return 0
 	}
-	samples := unsafe.Slice((*float32)(buffer.data), n*channels)
+	buffer := (*mtAudioBuffer)(unsafe.Add(list, 8))
+	channels, n := int(buffer.channels), int(*framesOut)
+	at, length := tapped.played.Start.duration(), tapped.played.Duration.duration()
+	if n <= 0 || length <= 0 || buffer.data == nil {
+		return 0 // before the item starts, and well after it ended
+	}
 	if len(tapped.samples) == 0 || (at-tapped.end).Abs() > 5*time.Millisecond {
 		tapped.start, tapped.samples = at, nil
-		// Silence fills the buffer up to where playback starts, and after where it ends.
-		samples = samples[(n-valid)*channels:]
 	}
-	for i := range valid {
+	// The range is what AVFoundation's time stretching read, 81 or 93 ms at 48 kHz for each 4096 frames it gave, and it goes on after the end. So every frame counts, and the silence around the sound tells where that starts and ends.
+	samples := unsafe.Slice((*float32)(buffer.data), n*channels)
+	for i := range n {
 		tapped.samples = append(tapped.samples, samples[i*channels])
 	}
 	tapped.end = at + length
@@ -100,28 +100,41 @@ func tapPlayer(ta *testAudio, id uint32) {
 	tapItem(ta.t, item)
 }
 
-// tappedLag is by how long what the item played from at on is late, the signal starting over every period, and how much it recorded from there.
-func tappedLag(at, period time.Duration) (late, length time.Duration) {
+// tappedSound is what the item played between the silence before and after it, the length of that before it, and the length of the sound.
+func tappedSound() (sound []float32, silence, length time.Duration) {
 	tapped.Lock()
 	defer tapped.Unlock()
-	if tapped.rate == 0 || len(tapped.samples) == 0 {
-		return time.Hour, 0
+	first, last := -1, -1
+	for i, s := range tapped.samples {
+		if s != 0 {
+			if first < 0 {
+				first = i
+			}
+			last = i
+		}
 	}
-	frames := func(d time.Duration) int { return int(math.Round(d.Seconds() * float64(tapped.rate))) }
-	samples := tapped.samples[min(max(frames(at-tapped.start), 0), len(tapped.samples)):]
-	length = time.Duration(float64(len(samples)) / float64(tapped.rate) * float64(time.Second))
-	samples = samples[:min(len(samples), frames(300*time.Millisecond))]
-	if len(samples) < frames(100*time.Millisecond) || at < tapped.start-time.Millisecond {
-		return time.Hour, length
+	if first < 0 {
+		return nil, 0, 0
 	}
-	lag := mp3tagtest.Lag(samples, tapped.rate, at%period)
-	return time.Duration(lag / float64(tapped.rate) * float64(time.Second)), length
+	long := func(frames int) time.Duration {
+		return time.Duration(float64(frames) / float64(tapped.rate) * float64(time.Second))
+	}
+	return tapped.samples[first : last+1], long(first), long(last + 1 - first)
 }
 
-// checkTapped checks that the player played the signal in step with the times it gave, from at on.
+// checkTapped checks that the player played the signal, which starts over every RepeatPeriod, in step with the times it gave, from at on.
 func checkTapped(t *testing.T, at time.Duration) {
 	t.Helper()
-	if late, length := tappedLag(at, mp3tagtest.RepeatPeriod); late.Abs() > 2*time.Millisecond {
+	sound, _, length := tappedSound()
+	tapped.Lock()
+	start, rate := tapped.start, tapped.rate
+	tapped.Unlock()
+	if length < 100*time.Millisecond || (start-at).Abs() > 60*time.Millisecond {
+		t.Errorf("played %v from about %v, want the signal from %v", length, start, at)
+		return
+	}
+	lag := mp3tagtest.Lag(sound[:min(len(sound), rate*300/1000)], rate, at%mp3tagtest.RepeatPeriod)
+	if late := time.Duration(lag / float64(rate) * float64(time.Second)); late.Abs() > 2*time.Millisecond {
 		t.Errorf("the player is %v late in the %v from %v", late, length, at)
 	}
 }
@@ -131,7 +144,7 @@ func streamed(ta *testAudio, id uint32) (changed bool) {
 	return changed
 }
 
-// TestMP3StreamsPlayWithoutTheirEncodersDelay streams ffmpeg's MP3s from servers with and without ranges and plays, seeks and measures them like the local files.
+// TestMP3StreamsPlayWithoutTheirEncodersDelay streams ffmpeg's MP3s from servers with and without ranges, and compares what plays with the signal and with the same file played locally.
 func TestMP3StreamsPlayWithoutTheirEncodersDelay(t *testing.T) {
 	ta := newTestAudio(t)
 	if !loadAudio() {
@@ -139,6 +152,15 @@ func TestMP3StreamsPlayWithoutTheirEncodersDelay(t *testing.T) {
 	}
 	id := uint32(0)
 	for i, f := range mp3tagtest.Files {
+		id++
+		openPlayer(ta, id, driver.ImageSource{Data: f.Data}, false)
+		ta.send(id, driver.AudioRequest{Command: driver.AudioPreload})
+		ta.wait(id, driver.AudioOpened, 10*time.Second, nil)
+		tapPlayer(ta, id)
+		ta.send(id, driver.AudioRequest{Command: driver.AudioResume})
+		ta.wait(id, driver.AudioEnded, 5*time.Second, nil)
+		_, local, _ := tappedSound()
+		ta.send(id, driver.AudioRequest{Command: driver.AudioClose})
 		for _, how := range mp3tagtest.Servings {
 			if i > 0 && how != mp3tagtest.Ranges && how != mp3tagtest.NoRanges {
 				continue
@@ -162,11 +184,24 @@ func TestMP3StreamsPlayWithoutTheirEncodersDelay(t *testing.T) {
 					t.Errorf("reported %v, past its end", last)
 				}
 				checkTapped(t, 0)
-				if _, length := tappedLag(0, mp3tagtest.RepeatPeriod); length > mp3tagtest.Length+2*time.Millisecond {
+				_, silence, length := tappedSound()
+				if (length - mp3tagtest.Length).Abs() > 2*time.Millisecond {
 					t.Errorf("played %v, want %v", length, mp3tagtest.Length)
+				}
+				if (silence - local).Abs() > 2*time.Millisecond {
+					t.Errorf("started after %v of silence, the local file after %v", silence, local)
 				}
 			})
 		}
+	}
+}
+
+// TestAStreamedMP3OpensInAFreshProcess opens a stream before anything else: what the other tests load hides a delegate that AVFoundation cannot ask about its protocols.
+func TestAStreamedMP3OpensInAFreshProcess(t *testing.T) {
+	const stream = "^TestAStreamedMP3SeeksAcrossTheFile$/^ranges$"
+	out, err := exec.Command(os.Args[0], "-test.run", stream, "-test.timeout", "1m").CombinedOutput()
+	if err != nil {
+		t.Errorf("%v: %s", err, out[:min(len(out), 2000)])
 	}
 }
 
