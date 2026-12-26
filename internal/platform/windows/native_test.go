@@ -162,7 +162,7 @@ func fieldApp(title string) func(*core.Scope) core.Node {
 			cx.SetTitle(fmt.Sprintf("%s|%s|%d|%d|%d|%v", title, text.Get(), focused.Get(), blurred.Get(),
 				submitted.Get(), open.Get()))
 		})
-		cx.OnKey("f2", func() { open.Update(func(o bool) bool { return !o }) })
+		cx.OnKeyWith("f2", core.KeyOptions{OverModals: true}, func() { open.Update(func(o bool) bool { return !o }) })
 		return core.View{
 			Style: core.Style{Width: driver.Pt(320), Height: driver.Pt(200), Padding: driver.All(10),
 				Background: driver.RGB(0xffffff)},
