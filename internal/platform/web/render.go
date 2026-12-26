@@ -144,9 +144,7 @@ func (im *renderWebImage) releaseListeners() {
 func (im *renderWebImage) release() {
 	im.releaseListeners()
 	releaseTints(im.img)
-	if im.img.Truthy() {
-		im.img.Call("removeAttribute", "src")
-	}
+	stopImage(im.img)
 	if im.object && im.url != "" {
 		js.Global().Get("URL").Call("revokeObjectURL", im.url)
 		im.url, im.object = "", false

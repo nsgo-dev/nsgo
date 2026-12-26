@@ -63,7 +63,7 @@ func (s *surface) createImage(v *view) {
 	}
 	ph, src := &im.placeholder, &im.source
 	v.listeners.on(ph.img, "load", func(js.Value) {
-		if ph.url == "" {
+		if !ph.loading() {
 			return
 		}
 		ph.loaded, ph.pixels = true, naturalSize(ph.img)
@@ -73,7 +73,7 @@ func (s *surface) createImage(v *view) {
 		im.draw(v.size)
 	})
 	v.listeners.on(src.img, "load", func(js.Value) {
-		if src.url == "" {
+		if !src.loading() {
 			return
 		}
 		src.loaded, src.pixels = true, naturalSize(src.img)
@@ -92,12 +92,29 @@ func (s *surface) createImage(v *view) {
 		s.send(v, driver.Event{Kind: driver.EventLoadEnd})
 	})
 	v.listeners.on(src.img, "error", func(js.Value) {
-		if src.url == "" {
+		if !src.loading() {
 			return
 		}
 		s.send(v, driver.Event{Kind: driver.EventError, Text: "web: cannot load the image " + shorten(src.src.URI)})
 		s.send(v, driver.Event{Kind: driver.EventLoadEnd})
 	})
+}
+
+// loading reports whether an event of p's <img> is about the source p shows. The error an emptied src queues is not: it comes after a release or a captured still, and p.url is still set for the latter.
+func (p *picture) loading() bool {
+	return p.url != "" && hasSource(p.img)
+}
+
+// hasSource reports whether img has a src that names an image.
+func hasSource(img js.Value) bool {
+	return img.Truthy() && img.Call("getAttribute", "src").Truthy()
+}
+
+// stopImage stops img's load and lets the browser free its picture. It empties src and does not remove it: Chromium 159 never collects an <img> outside the page that lost the attribute (#6422). The browser answers an empty src with an error event in a later task, which a listener left on img must ignore. An image without a src, or a <canvas>, stays as it is.
+func stopImage(img js.Value) {
+	if hasSource(img) {
+		img.Set("src", "")
+	}
 }
 
 func naturalSize(img js.Value) driver.Size {
@@ -337,7 +354,7 @@ func isSVGSource(src driver.ImageSource) bool {
 }
 
 // captureStill draws the loaded <img>'s first frame into a detached static
-// canvas and clears the <img> src so the browser does not tick animations.
+// canvas and empties the <img> src so the browser does not tick animations.
 func (p *picture) captureStill() {
 	w, h := p.img.Get("naturalWidth").Int(), p.img.Get("naturalHeight").Int()
 	if w <= 0 || h <= 0 {
@@ -352,9 +369,7 @@ func (p *picture) captureStill() {
 	}
 	ctx.Call("drawImage", p.img, 0, 0)
 	p.stillFrame = frame
-	if p.img.Truthy() {
-		p.img.Call("removeAttribute", "src")
-	}
+	stopImage(p.img)
 }
 
 func (p *picture) drawStill(tint driver.Color, x, y, w, h string) {
@@ -409,10 +424,7 @@ func (p *picture) clearStill() {
 // release stops loading and revokes the object URL the picture made.
 func (p *picture) release() {
 	p.clearStill()
-	// Without a src attribute, the <img> stops and reports nothing.
-	if p.img.Truthy() {
-		p.img.Call("removeAttribute", "src")
-	}
+	stopImage(p.img)
 	if p.object {
 		js.Global().Get("URL").Call("revokeObjectURL", p.url)
 	}

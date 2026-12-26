@@ -57,7 +57,7 @@ func TestWebPixelImageUpdatesInPlace(t *testing.T) {
 		if version == 0 {
 			canvas = el
 		}
-		if !el.Equal(canvas) || source.img.Call("hasAttribute", "src").Bool() {
+		if !el.Equal(canvas) || hasSource(source.img) {
 			t.Fatalf("version %d replaced its canvas or started an image load", version)
 		}
 		if got := rgbaAt(canvas, 480, 270); got != rgba {
@@ -106,12 +106,12 @@ func TestWebPixelImageUpdatesInPlace(t *testing.T) {
 
 	c.Source = driver.ImageSource{Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"/>`)}
 	s.setImage(v, &c)
-	if source.bitmap != nil || canvas.Get("isConnected").Bool() || !source.img.Call("hasAttribute", "src").Bool() {
+	if source.bitmap != nil || canvas.Get("isConnected").Bool() || !hasSource(source.img) {
 		t.Fatal("an encoded source did not replace the canvas with an image load")
 	}
 	c.Source = driver.ImageSource{Pixels: p}
 	s.setImage(v, &c)
-	if source.bitmap == nil || !source.loaded || source.img.Call("hasAttribute", "src").Bool() {
+	if source.bitmap == nil || !source.loaded || hasSource(source.img) {
 		t.Fatal("switching back to pixels did not cancel the image load")
 	}
 }
@@ -170,7 +170,7 @@ func TestWebImageStillFreezesAnimatedGIF(t *testing.T) {
 	if !source.stillFrame.Truthy() || !source.stillCanvas.Truthy() {
 		t.Fatal("Still: true did not freeze animated GIF into a still canvas")
 	}
-	if source.img.Call("hasAttribute", "src").Bool() {
+	if hasSource(source.img) {
 		t.Fatal("Still: true left hidden <img> src active after capturing frame 0")
 	}
 	if bg := source.layer.Get("style").Get("backgroundImage").String(); bg != "none" {
