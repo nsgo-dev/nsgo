@@ -888,6 +888,82 @@ func (s *stubCloudStore) OnConflict(func(CloudConflict)) func() {
 	return func() {}
 }
 
+// TestRestrictedScopeOpensGrantedFiles checks OpenFile and RevealFile ask Access for AccessOpen on the file that opens, and refuse what it does not allow without saying whether it exists.
+func TestRestrictedScopeOpensGrantedFiles(t *testing.T) {
+	if goruntime.GOOS == "js" {
+		t.Skip("no local filesystem on js")
+	}
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	granted, outside := filepath.Join(base, "granted"), filepath.Join(base, "outside")
+	for _, dir := range []string{filepath.Join(granted, "folder"), outside} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inside, secret := filepath.Join(granted, "a.txt"), filepath.Join(outside, "b.txt")
+	for _, path := range []string{inside, secret} {
+		if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	method := AccessOpen
+	var cx *Scope
+	h := newHost(t, Size{Width: 100, Height: 100}, func(c *Scope) Node {
+		cx = c.Child()
+		cx.Run(func() {
+			cx.ProvideAccess(allows(func(req AccessRequest) bool {
+				return req.Permission == AccessFS && req.Method == method && strings.HasPrefix(req.Resource, granted+string(filepath.Separator))
+			}))
+		})
+		return View{}
+	})
+	h.commit()
+	h.tree.SetEnvironment(Environment{OS: OSMacOS})
+	try := func(path string) (openErr, revealErr error, opened, revealed string) {
+		cx.OpenFile(SharedFile{Path: path}, func(_ bool, err error) { openErr = err })
+		if it := command(h.commit(), driver.ItemOpenFile); it != nil {
+			opened = it.Open().Path
+		}
+		cx.RevealFile(path, func(err error) { revealErr = err })
+		if it := command(h.commit(), driver.ItemRevealFile); it != nil {
+			revealed = it.Open().Path
+		}
+		return
+	}
+	for _, path := range []string{inside, filepath.Join(granted, "folder")} {
+		if openErr, revealErr, opened, revealed := try(path); openErr != nil || revealErr != nil || opened != path || revealed != path {
+			t.Errorf("%s: opened %q (%v), revealed %q (%v)", path, opened, openErr, revealed, revealErr)
+		}
+	}
+	refused := []string{"", "a.txt", secret, filepath.Join(outside, "missing"), filepath.Join(granted, "missing"), granted + "/../outside/b.txt"}
+	in, out := filepath.Join(outside, "in"), filepath.Join(granted, "out")
+	if os.Symlink(inside, in) == nil && os.Symlink(secret, out) == nil {
+		refused = append(refused, out)
+		if _, _, opened, revealed := try(in); opened != inside || revealed != inside {
+			t.Errorf("a link to a granted file opened %q and revealed %q, want %q", opened, revealed, inside)
+		}
+	}
+	check := func(path string) {
+		t.Helper()
+		if openErr, revealErr, opened, revealed := try(path); ErrorCode(openErr) != CodeAccessDenied || ErrorCode(revealErr) != CodeAccessDenied || opened != "" || revealed != "" {
+			t.Errorf("%q: opened %q (%v), revealed %q (%v), want both denied", path, opened, openErr, revealed, revealErr)
+		}
+	}
+	for _, path := range refused {
+		check(path)
+	}
+	var uriErr error
+	cx.OpenFile(SharedFile{Path: inside, URI: "content://downloads/a.txt"}, func(_ bool, err error) { uriErr = err })
+	if ErrorCode(uriErr) != CodeAccessDenied || command(h.commit(), driver.ItemOpenFile) != nil {
+		t.Errorf("a URI answered %v, want denied", uriErr)
+	}
+	method = AccessRead
+	check(inside)
+}
+
 func TestRestrictedScopeRefusesHighImpactServices(t *testing.T) {
 	filePath := filepath.Join(t.TempDir(), "doc.txt")
 	if err := os.WriteFile(filePath, []byte("hello"), 0o644); err != nil {
@@ -952,23 +1028,6 @@ func TestRestrictedScopeRefusesHighImpactServices(t *testing.T) {
 			t.Errorf("%s: restricted CloudStore reached host cloud watchers", label)
 		}
 
-		var openOK bool
-		var openErr error
-		call(func(s *Scope) {
-			s.OpenFile(SharedFile{Path: filePath}, func(ok bool, err error) { openOK, openErr = ok, err })
-		})
-		if openOK || ErrorCode(openErr) != CodeAccessDenied {
-			t.Errorf("%s: OpenFile = (%v, %v), want (false, CodeAccessDenied)", label, openOK, openErr)
-		}
-
-		var revealErr error
-		call(func(s *Scope) {
-			s.RevealFile(filePath, func(err error) { revealErr = err })
-		})
-		if ErrorCode(revealErr) != CodeAccessDenied {
-			t.Errorf("%s: RevealFile err = %v, want CodeAccessDenied", label, revealErr)
-		}
-
 		var trashAt string
 		var trashErr error
 		call(func(s *Scope) {
@@ -1018,7 +1077,7 @@ func TestRestrictedScopeRefusesHighImpactServices(t *testing.T) {
 
 	w.commit()
 	for _, kind := range []driver.ItemKind{
-		driver.ItemOpenFile, driver.ItemRevealFile, driver.ItemTrashFile,
+		driver.ItemTrashFile,
 		driver.ItemShare, driver.ItemInstallPackage,
 		driver.ItemSetLaunchAtLogin, driver.ItemHotKeys, driver.ItemTray,
 	} {
