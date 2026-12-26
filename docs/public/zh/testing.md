@@ -108,7 +108,7 @@ app.WaitFor("text:Restart to update", 5*time.Second)
 应用运行在测试时钟上，从 2026-01-01 开始，只有测试推动时才前进。`app.Advance(d)` 在计时器到期时运行它们。`app.FastForward(d)` 直接跳过一段时间。
 
 - 应用计时请用 `cx.Now()` 和 `cx.WallTime()`，不要用 `time.Now()`，这样测试才能推动它。
-- 用 `app.WaitFor`、`WaitForGone` 或 `WaitUntil` 等待来自其他 goroutine 的工作；它们的超时是真实时间。
+- 用 `app.WaitFor`、`WaitForGone` 或 `WaitUntil` 等待来自其他 goroutine 的工作；它们的超时是真实时间，无窗口模式下会按 1:1 真实时间推进待定计时器与无限动画，即便应用持续请求帧耗尽了虚拟时间预算，期间通过 `Post` 送达的后台结果仍会随真实时间继续推动时钟直至超时。
 - `nsgotest.WallTime(t0)` 设置今天的日期，用于依赖日期的界面。
 - `nsgotest.ManualFrames()` 停住动画，用 `Advance` 检查中途的状态。
 
