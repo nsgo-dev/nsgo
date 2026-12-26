@@ -61,7 +61,7 @@ go tool nsgo test -target harmonyos -run TestHarmonyOSPages -timeout 10m ./examp
 NSGo dirilis lewat tiga kanal:
 
 - **Versi resmi (`vX.Y.Z`)**: setiap pemeriksaan dan tes lolos di `main` sebelum diberi tag. Untuk aplikasi dan pustaka produksi.
-- **Versi nightly (`vX.Y.(Z+1)-nightly.YYYYMMDD`)**: dibuat setiap hari dari `main` bila ada perubahan, sebagai prarilis GitHub dengan `nsgo` siap pakai.
+- **Versi nightly (`vX.Y.(Z+1)-nightly.YYYYMMDD`)**: dibuat setiap hari dari `main` bila ada perubahan, sebagai prarilis GitHub dengan `nsgo` siap pakai dan tautan ke perubahan sejak versi resmi terakhir. Releases hanya menyimpan yang terbaru; tag versi lama tetap ada untuk `go get`.
 - **Commit `main`**: `go get github.com/nsgo-dev/nsgo@main` langsung mencoba perubahan yang sudah digabung. Laporkan masalah beserta commit dan target.
 
 Rilis dibuat sesuai permintaan. Untuk meminta rilis bagi sebuah pustaka, tautkan pekerjaannya dan sebutkan commit NSGo terakhir yang dibutuhkannya.

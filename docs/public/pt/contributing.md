@@ -61,7 +61,7 @@ go tool nsgo test -target harmonyos -run TestHarmonyOSPages -timeout 10m ./examp
 O NSGo é publicado em três canais:
 
 - **Versões oficiais (`vX.Y.Z`)**: todas as verificações e testes passam em `main` antes da tag. Para apps e bibliotecas em produção.
-- **Versões nightly (`vX.Y.(Z+1)-nightly.YYYYMMDD`)**: geradas diariamente a partir de `main` quando ele mudou, como prereleases do GitHub com `nsgo` pré-compilado.
+- **Versões nightly (`vX.Y.(Z+1)-nightly.YYYYMMDD`)**: geradas diariamente a partir de `main` quando ele mudou, como prerelease do GitHub com `nsgo` pré-compilado e um link para as mudanças desde a última versão oficial. Releases mantém só a mais recente; as tags das anteriores permanecem, para `go get`.
 - **Commits de `main`**: `go get github.com/nsgo-dev/nsgo@main` testa na hora as mudanças mescladas. Relate problemas com o commit e o alvo.
 
 Os releases são feitos sob demanda. Para pedir um para uma biblioteca, vincule o trabalho e informe o último commit do NSGo de que ela precisa.

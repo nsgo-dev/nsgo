@@ -61,7 +61,7 @@ go tool nsgo test -target harmonyos -run TestHarmonyOSPages -timeout 10m ./examp
 NSGo üç kanalda yayınlanır:
 
 - **Resmi sürümler (`vX.Y.Z`)**: etiketlemeden önce her denetim ve test `main` üzerinde geçer. Üretimdeki uygulamalar ve kitaplıklar için.
-- **Nightly sürümler (`vX.Y.(Z+1)-nightly.YYYYMMDD`)**: `main` değiştiğinde her gün ondan, önceden derlenmiş `nsgo` ile GitHub ön sürümü olarak çıkarılır.
+- **Nightly sürümler (`vX.Y.(Z+1)-nightly.YYYYMMDD`)**: `main` değiştiğinde her gün ondan, önceden derlenmiş `nsgo` ve son resmî sürümden bu yana değişikliklere giden bir bağlantıyla GitHub ön sürümü olarak çıkarılır. Releases yalnızca en yenisini tutar; eskilerin etiketleri `go get` için kalır.
 - **`main` commit'leri**: `go get github.com/nsgo-dev/nsgo@main` birleştirilmiş değişiklikleri hemen dener. Sorunları commit ve hedefle bildirin.
 
 Sürümler isteğe bağlı çıkarılır. Bir kitaplık için istemek üzere işi bağlayın ve onun ihtiyaç duyduğu son NSGo commit'ini belirtin.

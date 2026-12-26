@@ -61,7 +61,7 @@ go tool nsgo test -target harmonyos -run TestHarmonyOSPages -timeout 10m ./examp
 NSGo 有三个发布渠道：
 
 - **正式版本（`vX.Y.Z`）**：在 `main` 上所有检查和测试通过后才打标签。适合生产应用和库。
-- **Nightly 版本（`vX.Y.(Z+1)-nightly.YYYYMMDD`）**：`main` 有变化时每天生成，作为带预编译 `nsgo` 的 GitHub 预发布版本。
+- **Nightly 版本（`vX.Y.(Z+1)-nightly.YYYYMMDD`）**：`main` 有变化时每天生成，作为带预编译 `nsgo` 的 GitHub 预发布版本，并附上与上一个正式版的对比链接。Releases 只保留最新一个，旧版本的标签仍保留，可用 `go get` 获取。
 - **`main` 提交**：`go get github.com/nsgo-dev/nsgo@main` 可以立即试用已合并的改动。遇到问题请附上提交哈希和目标报告。
 
 正式版本按需发布。要为某个库申请发布，请附上相关工作，并指出它需要的最后一个 NSGo 提交。

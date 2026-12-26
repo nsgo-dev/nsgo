@@ -3,6 +3,8 @@ name: Nightly
 # Cuts a nightly prerelease from main at 20:07 UTC, 05:07 in Tokyo, off the top of the hour, where GitHub delays scheduled runs most (and on demand via workflow_dispatch), named X.Y.(Z+1)-nightly.YYYYMMDD after the highest stable vX.Y.Z tag and the UTC date.
 #
 # When main's tip already carries a release or nightly tag, the run skips publishing unless workflow_dispatch sets force=true. It refuses a ref other than main, a commit main has moved past, a tag that already exists and a version the Go module proxy already serves. It builds the prebuilt nsgo archives and checksums.txt through release-assets.yml without re-running test.yml, since main receives only commits tested by the merge queue. Only after the archives build and verify cleanly does it create the annotated tag vX.Y.(Z+1)-nightly.YYYYMMDD on the built commit, publish it as a GitHub prerelease with those archives attached and announce the version to the Go module proxy. A tag created with GITHUB_TOKEN does not trigger release.yml.
+#
+# Its notes list no changes but link GitHub's comparison with the latest stable release. GitHub Releases keeps the newest nightly alone: the run ends by deleting the older nightlies' releases with their archives. Their tags stay, so go get and go.mod pins of any nightly keep working.
 
 on:
   schedule:
@@ -68,13 +70,12 @@ jobs:
           # Derive the next patch base from the highest stable vX.Y.Z tag so every nightly sorts above the latest stable release and below the next one in Go's MVS.
           all_tags=$(git tag --sort=-v:refname)
           latest_stable=$(printf '%s\n' "$all_tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
-          if [ -n "$latest_stable" ]; then
-            base=${latest_stable#v}
-            IFS=. read -r major minor patch <<< "$base"
-            next_base="$major.$minor.$((10#$patch + 1))"
-          else
-            next_base="0.0.1"
+          if [ -z "$latest_stable" ]; then
+            echo "::error::No stable vX.Y.Z tag to number the nightly after and compare it with."
+            exit 1
           fi
+          IFS=. read -r major minor patch <<< "${latest_stable#v}"
+          next_base="$major.$minor.$((10#$patch + 1))"
           today=$(date -u +%Y%m%d)
           version="${next_base}-nightly.${today}"
           tag="v${version}"
@@ -105,48 +106,20 @@ jobs:
           esac
 
           short_sha=$(git rev-parse --short HEAD)
-          prev_tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD 2>/dev/null || true)
           {
-            echo "Nightly prerelease built from \`main\` at \`$short_sha\`."
+            echo "Nightly prerelease built from \`main\` at \`$short_sha\`. If you run into any issue, please open an issue with this commit and your target."
             echo
-            echo "This is a rolling nightly build carrying recent changes from \`main\`. If you run into any issue, please open an issue with commit \`$short_sha\` and your target."
+            echo "**[Changes since $latest_stable](https://github.com/$GITHUB_REPOSITORY/compare/$latest_stable...$tag)**"
             echo
-            cat <<'EOF'
-          ### Install
-
-          ```sh
-          EOF
-            printf 'curl -fsSL https://nsgo.dev/install.sh | NSGO_VERSION=%s sh\n' "$tag"
-            cat <<'EOF'
-          ```
-
-          ```sh
-          EOF
-            printf 'go get github.com/%s@%s\n' "$GITHUB_REPOSITORY" "$tag"
-            cat <<'EOF'
-          ```
-          EOF
-            if [ -n "$prev_tag" ]; then
-              commits=$(git log --no-merges --pretty=format:'- %s (%h)' "${prev_tag}..HEAD")
-              echo
-              echo "### Changes since $prev_tag"
-              echo
-              if [ -n "$commits" ]; then
-                printf '%s\n' "$commits"
-              else
-                echo "No new commits since \`$prev_tag\`."
-              fi
-              echo
-              echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${prev_tag}...${tag}"
-            else
-              commits=$(git log --no-merges -n 50 --pretty=format:'- %s (%h)' HEAD)
-              if [ -n "$commits" ]; then
-                echo
-                echo "### Changes"
-                echo
-                printf '%s\n' "$commits"
-              fi
-            fi
+            echo "### Install"
+            echo
+            echo '```sh'
+            echo "curl -fsSL https://nsgo.dev/install.sh | NSGO_VERSION=$tag sh"
+            echo '```'
+            echo
+            echo '```sh'
+            echo "go get github.com/$GITHUB_REPOSITORY@$tag"
+            echo '```'
           } > notes.md
 
           {
@@ -248,3 +221,12 @@ jobs:
             sleep 30
           done
           echo "::warning::The module proxy did not list $TAG yet; it will on the first request that needs it."
+      - name: Delete the older nightlies' releases
+        run: |
+          set -euo pipefail
+          # All but the highest version rather than all but $TAG, so re-running an old run never deletes a newer nightly. Without --cleanup-tag, gh keeps the tag.
+          older=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[].tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+-nightly\\.[0-9]{8}$"))' | sort -V | head -n -1)
+          for old in $older; do
+            gh release delete "$old" --yes
+          done

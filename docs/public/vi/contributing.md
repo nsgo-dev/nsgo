@@ -61,7 +61,7 @@ go tool nsgo test -target harmonyos -run TestHarmonyOSPages -timeout 10m ./examp
 NSGo phát hành trên ba kênh:
 
 - **Phiên bản chính thức (`vX.Y.Z`)**: mọi kiểm tra và kiểm thử đều qua trên `main` trước khi gắn tag. Dành cho ứng dụng và thư viện production.
-- **Phiên bản nightly (`vX.Y.(Z+1)-nightly.YYYYMMDD`)**: tạo hằng ngày từ `main` khi có thay đổi, dưới dạng prerelease GitHub kèm `nsgo` dựng sẵn.
+- **Phiên bản nightly (`vX.Y.(Z+1)-nightly.YYYYMMDD`)**: tạo hằng ngày từ `main` khi có thay đổi, dưới dạng prerelease GitHub kèm `nsgo` dựng sẵn và liên kết tới các thay đổi kể từ phiên bản chính thức gần nhất. Releases chỉ giữ bản mới nhất; tag của các bản cũ vẫn còn để dùng với `go get`.
 - **Commit của `main`**: `go get github.com/nsgo-dev/nsgo@main` dùng thử ngay các thay đổi đã merge. Báo lỗi kèm commit và target.
 
 Bản phát hành được tạo theo yêu cầu. Để xin một bản cho thư viện, hãy liên kết công việc và nêu commit NSGo cuối cùng mà nó cần.
