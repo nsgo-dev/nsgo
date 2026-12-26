@@ -337,3 +337,49 @@ func TestSelectionNestedListsBlockquotesAndFootnotes(t *testing.T) {
 		t.Errorf("footnote HTML =\n%s\nwant:\n%s", sel.HTML, wantFootHTML)
 	}
 }
+
+func TestSelectionPaddedInlineSpans(t *testing.T) {
+	var sel core.TextSelection
+	doc := textview.Document{
+		Blocks: []textview.Block{
+			textview.Paragraph{
+				Content: []textview.Inline{
+					textview.Text{Text: "Hi 👋 "},
+					textview.Code{Code: "code"},
+					textview.Text{Text: " "},
+					textview.Strong{Content: []textview.Inline{
+						textview.Custom{Name: "pad", Text: "Go"},
+						textview.Text{Text: "写"},
+					}},
+				},
+			},
+		},
+	}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return textview.TextView{
+			TestID:     "doc",
+			Document:   doc,
+			Selectable: true,
+			Styles:     textview.Styles{textview.PartCode: {Padding: core.Edges{Left: 4, Right: 4}}},
+			CustomSpan: func(n textview.Custom) core.Span {
+				return core.Span{Content: n.Text, Style: core.Style{Padding: core.Edges{Right: 3.5}}}
+			},
+			OnTextSelection: func(s core.TextSelection) { sel = s },
+		}
+	})
+
+	// Physical UTF-16 offsets: "Hi 👋 " [0, 6), pad [6, 8), "code" [8, 12), pad [12, 14),
+	// " " [14, 15), "Go" [15, 17), pad [17, 19), "写" [19, 20).
+	app.SelectTextRange("id:doc", "text:/Hi/", 10, "text:/Hi/", 17)
+	if sel.Text != "de Go" || sel.Markdown != "`de` **Go**" || sel.HTML != "<code>de</code> <strong>Go</strong>" {
+		t.Fatalf("across pads: text=%q md=%q html=%q", sel.Text, sel.Markdown, sel.HTML)
+	}
+	app.SelectTextRange("id:doc", "text:/Hi/", 19, "text:/Hi/", 20)
+	if sel.Text != "写" || sel.Markdown != "**写**" || sel.HTML != "<strong>写</strong>" {
+		t.Fatalf("after pads: text=%q md=%q html=%q", sel.Text, sel.Markdown, sel.HTML)
+	}
+	app.SelectTextRange("id:doc", "text:/Hi/", 0, "text:/Hi/", 20)
+	if sel.Markdown != "Hi 👋 `code` **Go写**" || sel.HTML != "<p>Hi 👋 <code>code</code> <strong>Go写</strong></p>" {
+		t.Fatalf("whole paragraph: md=%q html=%q", sel.Markdown, sel.HTML)
+	}
+}

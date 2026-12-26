@@ -192,7 +192,7 @@ func (s *surface) selectionFocus(area *view, sel, r js.Value) driver.SelectedCar
 	if node.Equal(r.Get("endContainer")) && offset.Int() == r.Get("endOffset").Int() {
 		affinity = driver.Upstream
 	}
-	return driver.SelectedCaret{ID: v.id, Caret: driver.Caret{Offset: jsTextLen(pre.Call("cloneContents").Get("textContent")), Affinity: affinity}}
+	return driver.SelectedCaret{ID: v.id, Caret: driver.Caret{Offset: jsRangeUTF16Len(pre.Call("cloneContents")), Affinity: affinity}}
 }
 
 // textsInRange returns the narrowest set of .nsgo-text elements under scope
@@ -248,8 +248,8 @@ func (s *surface) selectionRanges(area *view, r js.Value) []driver.SelectedRange
 		pre := s.doc.Call("createRange")
 		pre.Call("setStart", el, 0)
 		pre.Call("setEnd", part.Get("startContainer"), part.Get("startOffset"))
-		start := jsTextLen(pre.Call("cloneContents").Get("textContent"))
-		selLen := jsTextLen(part.Call("cloneContents").Get("textContent"))
+		start := jsRangeUTF16Len(pre.Call("cloneContents"))
+		selLen := jsRangeUTF16Len(part.Call("cloneContents"))
 		if selLen > 0 {
 			out = append(out, driver.SelectedRange{ID: v.id, Start: start, End: start + selLen})
 		}
@@ -257,11 +257,14 @@ func (s *surface) selectionRanges(area *view, r js.Value) []driver.SelectedRange
 	return out
 }
 
-func jsTextLen(v js.Value) int {
-	if v.Type() != js.TypeString {
-		return 0
+// jsRangeUTF16Len counts UTF-16 code units in a cloned range fragment, including
+// one unit per empty attachment placeholder to match driver.AttributedText offsets.
+func jsRangeUTF16Len(frag js.Value) int {
+	n := frag.Call("querySelectorAll", "[data-attachment]").Length()
+	if v := frag.Get("textContent"); v.Type() == js.TypeString {
+		n += len(utf16.Encode([]rune(v.String())))
 	}
-	return len(utf16.Encode([]rune(v.String())))
+	return n
 }
 
 // selectionScope returns the element Select All selects for a selection

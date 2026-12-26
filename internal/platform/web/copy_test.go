@@ -98,3 +98,51 @@ func TestCopyTakesAttachmentsCopyTexts(t *testing.T) {
 		t.Errorf("single formula copy wrote %#v", gotMap)
 	}
 }
+
+func TestSelectionRangesCountAttachmentPlaceholders(t *testing.T) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		t.Skip("no document here: run with nsgo test -target web")
+	}
+	areaEl := doc.Call("createElement", "div")
+	wrapEl := doc.Call("createElement", "div")
+	wrapEl.Set("nsgoID", 1)
+	el := doc.Call("createElement", "div")
+	el.Set("className", "nsgo-text")
+	el.Get("style").Call("setProperty", "user-select", "text")
+	wrapEl.Call("appendChild", el)
+	areaEl.Call("appendChild", wrapEl)
+	doc.Get("body").Call("appendChild", areaEl)
+	defer areaEl.Call("remove")
+
+	s := &surface{
+		doc:   doc,
+		host:  areaEl,
+		views: []*view{nil, {id: 1, kind: driver.KindText, el: wrapEl, inner: el}},
+	}
+	const padded = "a\ufffc\u2060b\u2060\ufffcc"
+	s.Prepare(&driver.AttributedText{
+		Text:  padded,
+		Spans: []driver.TextSpan{{Start: 1, End: 14, Padded: true}},
+		Attachments: []driver.TextAttachment{
+			{Offset: 1, Size: driver.Size{Width: 4}, Spacer: true},
+			{Offset: 11, Size: driver.Size{Width: 4}, Spacer: true},
+		},
+	}).(*preparedText).fill(s, el, false, new(spanClasses))
+
+	// Physical UTF-16 offsets: "a" [0, 1), pad [1, 3), "b" [3, 4), pad [4, 6), "c" [6, 7).
+	r := doc.Call("createRange")
+	last := el.Get("lastChild")
+	r.Call("setStart", last, 0)
+	r.Call("setEnd", last, 1)
+	ranges := s.selectionRanges(&view{el: areaEl}, r)
+	if len(ranges) != 1 || ranges[0] != (driver.SelectedRange{ID: 1, Start: 6, End: 7}) {
+		t.Fatalf("after padded span: ranges = %+v, want [{ID:1 Start:6 End:7}]", ranges)
+	}
+
+	r.Call("selectNodeContents", el)
+	ranges = s.selectionRanges(&view{el: areaEl}, r)
+	if len(ranges) != 1 || ranges[0] != (driver.SelectedRange{ID: 1, Start: 0, End: 7}) {
+		t.Fatalf("whole padded text: ranges = %+v, want [{ID:1 Start:0 End:7}]", ranges)
+	}
+}

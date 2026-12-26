@@ -1239,6 +1239,7 @@ Tree.buildSelectedLeaf Tree.surfaceBounds
 Tree.buildSelectedLeaf node
 Tree.buildSelectedLeaf node.props
 Tree.buildSelectedLeaf node.text
+Tree.buildSelectedLeaf textNode.paddingOffset
 Tree.canShareLayout Tree
 Tree.canShareLayout textFitState.fitted
 Tree.canShareLayout textNode

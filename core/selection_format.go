@@ -205,10 +205,15 @@ func (t *Tree) buildSelectedLeaf(nd *node, sb *SelectionBlock, r driver.Selected
 	if sb != nil {
 		blk = *sb
 	}
+	start, end := r.Start, r.End
 	var src []SelectionInline
 	switch {
 	case len(blk.Inlines) > 0:
 		src = blk.Inlines
+		if nd.text != nil {
+			start = nd.text.paddingOffset(start, false, false)
+			end = nd.text.paddingOffset(end, false, false)
+		}
 	case blk.Kind == SelectionBlockCode:
 		src = []SelectionInline{{Kind: SelectionInlineText, Text: nodePlainText(nd)}}
 	case blk.Kind == SelectionBlockMath:
@@ -226,11 +231,11 @@ func (t *Tree) buildSelectedLeaf(nd *node, sb *SelectionBlock, r driver.Selected
 		}
 	}
 	visibleEnd := inlinesVisibleEndUTF16(src)
-	sliced := sliceSelectionInlines(src, r.Start, r.End)
+	sliced := sliceSelectionInlines(src, start, end)
 	if len(sliced) == 0 {
 		return nil
 	}
-	partial := r.Start > 0 || r.End < visibleEnd
+	partial := start > 0 || end < visibleEnd
 	sameRow := false
 	if blk.Kind == SelectionBlockAuto && topLevel {
 		frame := t.surfaceBounds(nd)
