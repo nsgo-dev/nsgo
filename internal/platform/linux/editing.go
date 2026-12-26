@@ -499,6 +499,7 @@ func (w *window) makeEditor(v *view, multiline bool) {
 		gSignalConnect(v.textView, "backspace", cbBackspace, w.handle)
 		gSignalConnect(v.textView, "preedit-changed", cbPreedit, w.handle)
 		gSignalConnect(v.textView, "paste-clipboard", cbPasteClipboard, w.handle)
+		w.setupPrimaryPaste(v, v.textView)
 		// Added after GtkTextView's own focus controller so GTK's focus-out
 		// tells the GtkIMContext to leave before our leave callback runs.
 		focus := gtkEventControllerFocusNew()
@@ -540,6 +541,7 @@ func (w *window) makeEditor(v *view, multiline bool) {
 			gSignalConnect(text, "backspace", cbBackspace, w.handle)
 			gSignalConnect(text, "preedit-changed", cbPreedit, w.handle)
 			gSignalConnect(text, "paste-clipboard", cbPasteClipboard, w.handle)
+			w.setupPrimaryPaste(v, text)
 			w.entries[text] = v
 			trackAccessText(v, v.entry, text)
 		}
