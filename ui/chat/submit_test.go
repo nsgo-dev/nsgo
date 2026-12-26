@@ -133,13 +133,15 @@ func TestComposerEditorHeight(t *testing.T) {
 				least = core.NewSignal(cx, core.Points(0))
 				c.EditorHeight = least.Get
 			})
-			tall := func() core.Points { return app.Find("id:composer").Bounds().Size.Height }
+			// The buttons are below the editor. In the token mode "id:composer" is the hidden input at the caret, whose height says nothing.
+			below := func() core.Points { return app.Find("Send").Bounds().Origin.Y }
 			app.Type("id:composer", "a long message")
-			closed := tall()
+			closed := below()
 			app.Post(func() { least.Set(300) })
 			app.Settle()
-			if got := tall(); got != 300 {
-				t.Fatalf("the opened editor is %v tall, want 300", got)
+			// A line of text needs less than the editor's 40 points.
+			if got := below() - closed; got != 300-40 {
+				t.Fatalf("opening the editor moved the buttons by %v, want %v", got, 300-40)
 			}
 			if got := text(); got != "a long message" || !app.Find("id:composer").Focused {
 				t.Fatalf("opened, the draft is %q, focused %v", got, app.Find("id:composer").Focused)
@@ -148,8 +150,8 @@ func TestComposerEditorHeight(t *testing.T) {
 			for _, h := range []core.Points{1, 0} {
 				app.Post(func() { least.Set(h) })
 				app.Settle()
-				if got := tall(); got != closed {
-					t.Fatalf("with %v the editor is %v tall, want %v", h, got, closed)
+				if got := below(); got != closed {
+					t.Fatalf("with %v the buttons are at %v, want %v", h, got, closed)
 				}
 			}
 		})
