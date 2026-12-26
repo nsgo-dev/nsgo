@@ -417,6 +417,9 @@ const (
 	ExpandSelection, ShrinkSelection                   Command = "expandSelection", "shrinkSelection"
 	UndoSelection, RedoSelection                       Command = "undoSelection", "redoSelection"
 	SplitSelectionIntoLines                            Command = "splitSelectionIntoLines"
+	// ToggleTabMovesFocus gives Tab and Shift+Tab to the keyboard focus, so
+	// that it can leave the editor, and back to indenting.
+	ToggleTabMovesFocus Command = "toggleTabMovesFocus"
 )
 
 // Styles are the styles of the editor's parts, its whole look. A state's
@@ -508,7 +511,10 @@ type Editor struct {
 	// rules in place when the signals it reads change.
 	LanguageFunc func() string
 	Placeholder  string
-	ReadOnly     bool
+	// ReadOnly keeps the text as it is, while moves, selections, copying and
+	// search go on. Tab and Shift+Tab then move the focus, as they do in an
+	// editable editor after ToggleTabMovesFocus.
+	ReadOnly bool
 	// ReadOnlyFunc replaces ReadOnly and updates editability in place when
 	// the signals it reads change, dismissing active completions, inline
 	// completions and snippet sessions while read-only.

@@ -246,6 +246,8 @@ type ed struct {
 	inlineID   int
 	inlineStop func() bool
 	inline     *core.Signal[string]
+	// tabLeaves says Tab and Shift+Tab move the focus rather than indent.
+	tabLeaves *core.Signal[bool]
 	// The drag's pointer in the viewport and the timer scrolling past an
 	// edge.
 	dragAt   core.Point
@@ -267,7 +269,7 @@ func newEd(cx *core.Scope, p Editor) *ed {
 		viewport: core.NewSignal(cx, core.Size{}), focused: core.NewSignal(cx, false),
 		composing: core.NewSignal(cx, ""), sink: core.NewSignal(cx, ""),
 		link: core.NewSignalFunc(cx, span{}, func(a, b span) bool { return a == b }), hasLink: core.NewSignal(cx, false),
-		inline: core.NewSignal(cx, ""), snipOn: core.NewSignal(cx, false),
+		inline: core.NewSignal(cx, ""), snipOn: core.NewSignal(cx, false), tabLeaves: core.NewSignal(cx, false),
 		sinkRef: &core.Ref{}, vs: &core.Ref{}, hs: &core.Ref{}, box: &core.Ref{}, win: window.New(4, 16), uniform: true,
 		searchComplete: true}
 	cx.Cleanup(e.cancelSearch)
@@ -1170,6 +1172,8 @@ func (e *ed) run(c Command) {
 	case AddCaretBelow:
 		s.addCaret(1)
 		e.moved()
+	case ToggleTabMovesFocus:
+		e.tabLeaves.Update(func(on bool) bool { return !on })
 	case SingleSelection:
 		if len(s.sels) > 1 {
 			s.setSels([]selection{s.primary()})
@@ -1330,6 +1334,7 @@ func (e *ed) run(c Command) {
 
 // keys binds the editor's keys while it has the focus: Apple's
 // conventions on Apple platforms, the others' elsewhere, on a common set.
+// Tab and Shift+Tab, which are not always its, are tabKeys'.
 func (e *ed) keys(cx *core.Scope) {
 	apple := core.Untracked(cx, cx.Env().AppleKeys)
 	mod := "ctrl"
@@ -1344,6 +1349,10 @@ func (e *ed) keys(cx *core.Scope) {
 		for _, k := range keys {
 			cx.OnKeyWith(k, core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() { e.run(c) })
 		}
+	}
+	// Held, its key would turn it on and off again.
+	toggle := func(key string) {
+		cx.OnKeyWith(key, core.KeyOptions{When: core.KeyAlways}, func() { e.run(ToggleTabMovesFocus) })
 	}
 	bind(MoveLeft, "left")
 	bind(MoveRight, "right")
@@ -1368,8 +1377,8 @@ func (e *ed) keys(cx *core.Scope) {
 	bind(Newline, "enter", "shift+enter")
 	bind(NewlineBelow, mod+"+enter")
 	bind(NewlineAbove, mod+"+shift+enter")
-	bind(Indent, "tab", mod+"+]")
-	bind(Outdent, "shift+tab", mod+"+[")
+	bind(Indent, mod+"+]")
+	bind(Outdent, mod+"+[")
 	bind(Undo, mod+"+z")
 	bind(Redo, mod+"+shift+z")
 	bind(SelectAll, mod+"+a")
@@ -1416,6 +1425,7 @@ func (e *ed) keys(cx *core.Scope) {
 		bind(Fold, "cmd+alt+[")
 		bind(Unfold, "cmd+alt+]")
 		bind(UndoSelection, "cmd+u")
+		toggle("ctrl+shift+m")
 		bind(RedoSelection, "cmd+shift+u")
 		bind(ExpandSelection, "ctrl+shift+cmd+right")
 		bind(ShrinkSelection, "ctrl+shift+cmd+left")
@@ -1434,10 +1444,26 @@ func (e *ed) keys(cx *core.Scope) {
 		bind(Fold, "ctrl+shift+[")
 		bind(Unfold, "ctrl+shift+]")
 		bind(UndoSelection, "ctrl+u")
+		toggle("ctrl+m")
 		bind(RedoSelection, "ctrl+shift+u")
 		bind(ExpandSelection, "shift+alt+right")
 		bind(ShrinkSelection, "shift+alt+left")
 	}
+}
+
+// tabKeys binds Tab and Shift+Tab to indenting while the editor has the focus, and rests them, so that they move the focus, while the text cannot change or after ToggleTabMovesFocus: what their owner shows is not displayed then. Bound again instead, they would be the newest bindings and win over the app's, a completion's or a snippet's.
+func (e *ed) tabKeys() core.Node {
+	return core.Show{When: func() bool { return e.focused.Get() && e.composing.Get() == "" }, Then: func(cx *core.Scope) core.Node {
+		opts := core.KeyOptions{When: core.KeyAlways, Repeat: true}
+		cx.OnKeyWith("tab", opts, func() { e.run(Indent) })
+		cx.OnKeyWith("shift+tab", opts, func() { e.run(Outdent) })
+		return core.View{Style: core.Style{Position: core.Absolute}, StyleFunc: func() core.Style {
+			if e.isReadOnly() || e.tabLeaves.Get() {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{}
+		}}
+	}}
 }
 
 // reveal scrolls p into view, a row's margin around it, to the middle

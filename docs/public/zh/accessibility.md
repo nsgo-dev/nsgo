@@ -106,6 +106,7 @@ core.Text{ContentFunc: func() string { return fmt.Sprintf("购物车里有 %d �
 
 - `NoFocus` 去掉停靠点；`Focusable` 添加停靠点。
 - `Style.FocusVisible` 只在键盘聚焦时画焦点环。
+- 代码编辑器默认保留 Tab 用于缩进，按 Ctrl+M（Apple 平台为 Ctrl+Shift+M）后改由 Tab 移动焦点（[代码编辑](text.md#代码编辑)）。
 - `Ref.Focus()` 移动焦点；`core.FocusedRef(cx)` 记住焦点所在，以便之后恢复。
 - 接了硬件键盘的手机也能聚焦可按的视图。
 

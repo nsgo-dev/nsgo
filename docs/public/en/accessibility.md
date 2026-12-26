@@ -128,6 +128,7 @@ On desktops, the web and Apple TV, views that take presses and text fields, read
 - While a modal shows, screen readers reach only it and what shows above it, such as a menu it opened or a sheet the page opens over it.
 - `View.FocusScope` confines Tab, Shift+Tab, `core.MoveFocus` and `gamepad.EnableFocusNavigation` to that view's subtree while focus is inside it without blocking pointer input outside; modals still take precedence, and `core.MoveFocusWithin` navigates within a specific `Ref`.
 - `Style.FocusVisible` draws a focus ring only for keyboard focus.
+- A code editor keeps Tab for indenting until Ctrl+M, or Ctrl+Shift+M on Apple platforms, gives it to the focus ([Code editing](text.md#code-editing)).
 - `Ref.Focus()` moves focus; `core.FocusedRef(cx)` and `Ref.HoldsFocus()` reflect pending focus changes within the same step so you can inspect or restore focus immediately.
 - A `ui.Dialog` or `base.Dialog` focuses its first enabled control as it opens on desktops, unless you focus another (`AutoFocus`), it has an `OnConfirm`, or you set `NoAutoFocus`.
 - `OnFocusIn` and `OnFocusOut`, on `core.View` and on `base` and `ui` controls, hear the focus come to the control or a part of it and leave, such as to scroll it clear of a floating bar.

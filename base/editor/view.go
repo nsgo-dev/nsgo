@@ -123,6 +123,7 @@ func (p Editor) Render(cx *core.Scope) core.Node {
 				e.keys(cx)
 				return core.Group{}
 			}},
+			e.tabKeys(),
 			// Tab and Shift+Tab walk a snippet's placeholders, over the
 			// editor's keys; the list and an inline completion shown since
 			// win over them.
@@ -278,7 +279,7 @@ func (e *ed) gutter() core.Node {
 			}
 			children := []core.Node{e.gutterMarks(cx, row.Get, reach.Get)}
 			if !e.p.NoLineNumbers {
-				children = append(children, core.Text{
+				number := core.Text{
 					ContentFunc: func() string {
 						if l := line.Get(); l >= 0 {
 							return itoa(l + 1)
@@ -300,12 +301,18 @@ func (e *ed) gutter() core.Node {
 						}
 						return st
 					},
-					OnPress: func(core.PressEvent) {
-						if l := line.GetUntracked(); l >= 0 && e.p.OnLineNumberPress != nil {
-							e.p.OnLineNumberPress(l)
-						}
-					},
-				})
+				}
+				if press := e.p.OnLineNumberPress; press == nil {
+					children = append(children, number)
+				} else {
+					// A text that takes presses is a Tab stop, one a line on the way out of the editor, so a view takes them.
+					children = append(children, core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1}, NoFocus: true, Children: []core.Node{number},
+						OnPress: func(core.PressEvent) {
+							if l := line.GetUntracked(); l >= 0 {
+								press(l)
+							}
+						}})
+				}
 			}
 			if !e.p.NoFolding {
 				folded := core.NewMemo(cx, func() bool {

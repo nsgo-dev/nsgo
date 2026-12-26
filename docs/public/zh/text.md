@@ -147,3 +147,13 @@ return core.VStack(core.Style{Gap: 8},
 在 `ui/richeditor.View` 上设置 `BlockHandle: richeditor.BlockHandle`，选区所在的块旁边就会在页边显示一个手柄。拖动它可以把这个块，或选区覆盖的所有块，移到指示线所在的位置，只占一步撤销；按 Escape，或在没有指示线的地方松开，文档保持不变。触摸屏的页边很窄，不便抓取，因此在 `cx.Env().Desktop()` 为 true 时设置。`Styles.BlockHandle`、`DragPreview`、`DragSource` 和 `DropCursor` 设置各部分的样式。应用使用自己的手柄时，在它的 `Responder` 里调用 session 的 `DragBlock`、`DragTo`、`EndDrag` 和 `CancelDrag`。
 
 自定义文本控件可以用 `Ref.OpenEditMenu` 在聚焦的 `core.Input` 上打开系统编辑菜单。
+
+## 代码编辑
+
+`ui/editor.Editor` 以主题外观编辑代码（`base/editor.Editor` 为无样式形式），支持语法高亮、代码折叠、搜索、诊断和装饰。
+
+`Snippet: true` 的补全项会按 LSP `insertTextFormat` 2 将 `InsertText` 作为代码片段插入，例如 `func ${1:name}(${2}) {\n\t$0\n}`：插入后选中第一个占位符，Tab 和 Shift+Tab 在占位符之间跳转；到达 `$0` 或光标移出片段后，Tab 恢复为缩进。`OnScroll` 与 `core.Scroll` 一样报告编辑器的滚动偏移、内容尺寸和视口，可用于在文字滚入边缘下方时显示分隔线或渐变遮罩。
+
+Tab 和 Shift+Tab 默认用于缩进；若要用键盘离开编辑器，请先按 Ctrl+M（Apple 平台为 Ctrl+Shift+M），此后 Tab 和 Shift+Tab 会移动焦点，再次按下后恢复缩进。请按 [WCAG 2.1.2](https://www.w3.org/WAI/WCAG22/Understanding/no-keyboard-trap.html) 的要求在编辑器首次显示处告知用户这一按键，或在自定义菜单、按钮中执行 `editor.ToggleTabMovesFocus`。在 `ReadOnly` 编辑器中，Tab 和 Shift+Tab 始终移动焦点。
+
+若要在不复制整份大文件的情况下自定义语法配色或字形样式（粗体、斜体、下划线），可设置 `LineSpans` 为每个已挂载行同步返回 `[]editor.StyledSpan`（该行文本中的字节偏移）。当 `LineSpans` 替换内置语法高亮但仍保留 `Language` 规则（注释、括号匹配和缩进）时，请同时设置 `NoHighlighting: true`。返回的样式片段会覆盖在内置高亮之上、位于 `Decorations` 与 `Diagnostics` 之下，`LineSpans` 内读取的 signal 变化时只会更新当前已挂载的行。
