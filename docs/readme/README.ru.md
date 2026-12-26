@@ -96,7 +96,7 @@ func TestClick(t *testing.T) {
 
 ## Статус
 
-NSGo находится на ранней стадии, и его API пока не стабилен. В [Releases](https://github.com/nsgo-dev/nsgo/releases) перечислено, что изменилось в каждом релизе, а в [дорожной карте](../../docs/roadmap.md) — чего ещё не хватает.
+NSGo находится на ранней стадии, и его API пока не стабилен. В [Releases](https://github.com/nsgo-dev/nsgo/releases) перечислено, что изменилось в каждом релизе, а в [issues](https://github.com/nsgo-dev/nsgo/issues) — чего ещё не хватает.
 
 ## Документация
 

@@ -17,8 +17,10 @@ func TestX11PointerLock(t *testing.T) {
 	var ref core.Ref
 	ready := make(chan *core.Scope, 1)
 	moves := make(chan [2]float64, 8)
+	backs := 0
 	w := startTestWindow(t, func(cx *core.Scope) core.Node {
 		ready <- cx
+		cx.OnBackPress(func() bool { backs++; return true })
 		return core.View{Ref: &ref, OnPointerDelta: func(dx, dy float64) {
 			moves <- [2]float64{dx, dy}
 		}}
@@ -110,7 +112,21 @@ func TestX11PointerLock(t *testing.T) {
 		if x, y := read(); x != startX || y != startY {
 			t.Errorf("unlocked pointer returned to (%d, %d), want (%d, %d)", x, y, startX, startY)
 		}
+		// The key is still held: its repeats do not go back, until it is pressed again.
+		keyPressedCallback(0, gdkEscape, 0, 0, w.handle)
 	})
+	w.engine.Sync()
+	if backs != 0 {
+		t.Error("a repeat of the Escape that unlocked the pointer went back")
+	}
+	w.onLoop(t, func() {
+		keyReleasedCallback(0, gdkEscape, 0, 0, w.handle)
+		keyPressedCallback(0, gdkEscape, 0, 0, w.handle)
+	})
+	w.engine.Sync()
+	if backs != 1 {
+		t.Errorf("Escape pressed again went back %d times, want 1", backs)
+	}
 }
 
 // Run this under a nested Weston compositor with an X11 backend.

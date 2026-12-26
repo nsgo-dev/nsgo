@@ -60,7 +60,7 @@ func Keymap(key string, bindings map[string]Command) *Plugin {
 	for name, c := range bindings {
 		normal[normalizeKey(name)] = c
 	}
-	return &Plugin{Key: key, HandleKeyDown: func(v *Session, name string) bool {
+	p := &Plugin{Key: key, HandleKeyDown: func(v *Session, name string) bool {
 		run := func(c Command) bool {
 			return c != nil && c(v.State(), v.Dispatch)
 		}
@@ -74,6 +74,10 @@ func Keymap(key string, bindings map[string]Command) *Plugin {
 		}
 		return false
 	}}
+	if c := normal["Escape"]; c != nil {
+		p.TakesEscape = func(s *State) bool { return c(s, nil) }
+	}
+	return p
 }
 
 func splitChar(name string) (mods, char string, ok bool) {

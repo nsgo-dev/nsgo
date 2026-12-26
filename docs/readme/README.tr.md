@@ -96,7 +96,7 @@ func TestClick(t *testing.T) {
 
 ## Durum
 
-NSGo henüz erken aşamadadır ve API'si henüz kararlı değildir. [Releases](https://github.com/nsgo-dev/nsgo/releases) her sürümde nelerin değiştiğini, [yol haritası](../../docs/roadmap.md) ise hâlâ nelerin eksik olduğunu listeler.
+NSGo henüz erken aşamadadır ve API'si henüz kararlı değildir. [Releases](https://github.com/nsgo-dev/nsgo/releases) her sürümde nelerin değiştiğini, [issues](https://github.com/nsgo-dev/nsgo/issues) ise hâlâ nelerin eksik olduğunu takip eder.
 
 ## Belgeler
 

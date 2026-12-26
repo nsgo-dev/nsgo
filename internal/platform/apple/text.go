@@ -640,6 +640,8 @@ const (
 	// to right 0, right to left 1.
 	specBaseWritingDirection = 13
 	specFirstLineHeadIndent  = 1
+	specTabStops             = 4
+	specDefaultTabInterval   = 5
 	specMaxLineHeight        = 8
 	specMinLineHeight        = 9
 )
@@ -776,7 +778,9 @@ type attrsKey struct {
 	st              driver.TextStyleKey
 	withAttachments bool
 	paragraph       bool
-	hidden          bool
+	// tabs is whether the text has tabs, whose stops the paragraph style then sets.
+	tabs   bool
+	hidden bool
 
 	noLanguage     bool
 	noFontLanguage bool
@@ -855,6 +859,18 @@ func buildAttributes(k attrsKey, st driver.TextStyle) uintptr {
 				settings = append(settings, paragraphSetting{spec: specMaxLineHeight, size: 8, value: unsafe.Pointer(&lineHeight)})
 			}
 		}
+		var stops uintptr
+		var tab float64
+		if k.tabs {
+			tab = tabInterval(k, st)
+		}
+		if tab > 0 {
+			// Without stops of its own, which Core Text puts every 28 points, a paragraph's tabs go by the interval.
+			stops = cfArray(nil)
+			settings = append(settings, paragraphSetting{spec: specTabStops, size: 8, value: unsafe.Pointer(&stops)},
+				paragraphSetting{spec: specDefaultTabInterval, size: 8, value: unsafe.Pointer(&tab)})
+			owned = append(owned, stops)
+		}
 		para := ctParagraphStyleCreate(unsafe.Pointer(&settings[0]), uintptr(len(settings)))
 		keys, values, owned = append(keys, attrParagraph), append(values, para), append(owned, para)
 	}
@@ -869,6 +885,19 @@ func buildAttributes(k attrsKey, st driver.TextStyle) uintptr {
 		Release(ref)
 	}
 	return attrs
+}
+
+// tabInterval is how far apart a text's tab stops are: eight spaces of its font, letter spacing included, as CSS's.
+func tabInterval(k attrsKey, st driver.TextStyle) float64 {
+	attrs := runAttributes(st, nil, nil, k.noLanguage, k.noFontLanguage)
+	spaces := CFString("        ")
+	str := cfAttributedStringCreate(0, spaces, attrs)
+	line := ctLineCreateWithAttrString(str)
+	width := ctLineGetTypographicBounds(line, nil, nil, nil)
+	for _, ref := range []uintptr{line, str, spaces, attrs} {
+		Release(ref)
+	}
+	return width
 }
 
 // needsLanguageAttr reports whether CoreText needs kCTLanguageAttributeName for
@@ -950,7 +979,7 @@ func attributed(t *driver.AttributedText, laid string, toUTF16 []int, fonts []dr
 			noLang = true
 		}
 	}
-	attrs := attributes(attrsKey{st: driver.TextStyleKeyOf(t.Style), withAttachments: canGrow(t), paragraph: true, noLanguage: noLang, noFontLanguage: emojiOnly}, t.Style)
+	attrs := attributes(attrsKey{st: driver.TextStyleKeyOf(t.Style), withAttachments: canGrow(t), paragraph: true, tabs: strings.IndexByte(t.Text, '\t') >= 0, noLanguage: noLang, noFontLanguage: emojiOnly}, t.Style)
 	str := CFString(laid)
 	out := cfAttributedStringCreate(0, str, attrs)
 	Release(str)
@@ -1654,15 +1683,16 @@ func (p *prepared) layout(size driver.Size) *Layout {
 		return l
 	}
 	box := CGSize{Width: float64(size.Width) + wrapSlack, Height: float64(size.Height) + 1}
+	l.box = box
 	if p.maxLines <= 0 && len(p.decos) == 0 && len(p.atts) == 0 {
 		// Drawing or reading it makes its frame: a long transcript's texts
 		// wrap again at each width of a drag, off the screen too.
-		l.str, l.box = cfRetain(p.str), box
+		l.str = cfRetain(p.str)
 		return l
 	}
 	if p.maxLines <= 0 {
 		l.frame = p.frame(box)
-		l.prepareFrame()
+		l.prepareFrame(p.framesetter())
 		return l
 	}
 	all := p.frame(CGSize{Width: box.Width, Height: tall})
@@ -1670,7 +1700,7 @@ func (p *prepared) layout(size driver.Size) *Layout {
 	lines := ctFrameGetLines(all)
 	if cfArrayGetCount(lines) <= p.maxLines {
 		l.frame = p.frame(box)
-		l.prepareFrame()
+		l.prepareFrame(p.framesetter())
 		return l
 	}
 	// The last line shown takes the rest of the text, truncated.
@@ -1810,7 +1840,7 @@ type Layout struct {
 	// extraRefs counts additional owners beyond the initial one (Retain/Release).
 	extraRefs atomic.Int32
 	frame     uintptr
-	// str, box and made make frame when first asked (laid), on whichever
+	// str, box, the frame's size, and made make frame when first asked (laid), on whichever
 	// goroutine asks, with a framesetter of its own: prepared's stays on
 	// the engine goroutine.
 	str      uintptr
@@ -1867,24 +1897,51 @@ func (l *Layout) laid() uintptr {
 				path := rectPath(l.box)
 				defer cgPathRelease(path)
 				l.frame = ctFramesetterCreateFrame(fs, 0, 0, path, 0)
-				l.prepareFrame()
+				l.prepareFrame(fs)
 			})
 		})
 	}
 	return l.frame
 }
 
-// prepareFrame computes the strut-adjusted baselines and effective metrics for l.frame. When any line is adjusted by the strut, l.strutted is set so drawGlyphs draws each line at its adjusted baseline instead of calling CTFrameDraw.
-func (l *Layout) prepareFrame() {
+// prepareFrame computes the strut-adjusted baselines and effective metrics for l.frame. When any line is adjusted by the strut, l.strutted is set so drawGlyphs draws each line at its adjusted baseline instead of calling CTFrameDraw. fs made the frame.
+func (l *Layout) prepareFrame(fs uintptr) {
 	if l.frame == 0 {
 		return
 	}
 	arr := ctFrameGetLines(l.frame)
 	n := cfArrayGetCount(arr)
+	if l.strut.maxLineHeight > 0 && frameEnd(arr, n) < l.utf16Len {
+		// CoreText leaves out a line whose font does not fit in the frame, though its line height does: letters of 24 points on a line of 14 disappeared. Lines are taken from a tall frame instead, those whose line height fits.
+		path := rectPath(CGSize{Width: l.box.Width, Height: tall})
+		defer cgPathRelease(path)
+		if frame := ctFramesetterCreateFrame(fs, 0, 0, path, 0); frame != 0 {
+			Release(l.frame)
+			l.frame = frame
+			arr = ctFrameGetLines(frame)
+			l.frameOrigins, l.frameMetrics, _, _, _ = stackFrameLines(frame, arr, cfArrayGetCount(arr), tall, l.strut)
+			fit := 0
+			for fit < len(l.frameOrigins) && (fit == 0 || l.frameOrigins[fit].Y+l.frameMetrics[fit].descent <= l.height+1) {
+				fit++
+			}
+			// The frame is taller than the box, so its lines are drawn one by one.
+			l.frameOrigins, l.frameMetrics, l.strutted = l.frameOrigins[:fit], l.frameMetrics[:fit], true
+			return
+		}
+	}
 	if n == 0 {
 		return
 	}
 	l.frameOrigins, l.frameMetrics, l.strutted, _, _ = stackFrameLines(l.frame, arr, n, l.height+1, l.strut)
+}
+
+// frameEnd is the UTF-16 offset after the first n lines of arr.
+func frameEnd(arr uintptr, n int) int {
+	if n == 0 {
+		return 0
+	}
+	r := ctLineGetStringRange(cfArrayGetValueAtIndex(arr, n-1))
+	return r.Location + r.Length
 }
 
 // empty reports whether l has nothing to show: an empty text.
@@ -2099,7 +2156,7 @@ func (l *Layout) Release() {
 func (l *Layout) placedMetrics() (lines []uintptr, baselines []CGPoint, bases []int, metrics []lineMetrics) {
 	if frame := l.laid(); frame != 0 {
 		arr := ctFrameGetLines(frame)
-		n := cfArrayGetCount(arr)
+		n := len(l.frameOrigins)
 		if n == 0 {
 			return nil, nil, nil, nil
 		}
@@ -2309,7 +2366,7 @@ func (l *Layout) Draw(ctx uintptr, viewHeight float64, box CGRect, baseUp bool) 
 
 // ContentFrame is the frame of the layer a text view of size w by h
 // draws l into, its text in box: the view's bounds, grown to hold the
-// decoration lines, backgrounds and shadow that reach past them, as a
+// decoration lines, backgrounds, shadow and low lines that reach past them, as a
 // browser draws a text's ink outside its box. It is in whole points.
 func (l *Layout) ContentFrame(w, h float64, box CGRect) CGRect {
 	x0, y0, x1, y1 := 0.0, 0.0, w, h
@@ -2331,6 +2388,10 @@ func (l *Layout) ContentFrame(w, h float64, box CGRect) CGRect {
 				r.Size.Width += 2 * hpad
 			}
 			grow(Rect(box.Origin.X+r.Origin.X, box.Origin.Y+r.Origin.Y, r.Size.Width, r.Size.Height))
+		}
+		if over := l.strut.ascent + l.strut.descent - l.strut.minLineHeight; l.strut.minLineHeight > 0 && over > 0 {
+			// Lines lower than their font let its ink out of the box.
+			grow(Rect(box.Origin.X, box.Origin.Y-over, box.Size.Width, max(box.Size.Height, l.height)+2*over))
 		}
 		if s := l.shadow; s.Color != 0 {
 			r := float64(s.Radius)

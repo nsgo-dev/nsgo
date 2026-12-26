@@ -112,6 +112,6 @@ Coding agents can install NSGo's skill, which keeps an app on NSGo's conventions
 ## Optional
 
 - [Live demo](https://nsgo.dev/gallery/): every component, running in the browser
-- [Roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md): what is not implemented yet, by target
+- [Issues](https://github.com/nsgo-dev/nsgo/issues): what is not implemented yet, labelled by platform or area
 - [Releases](https://github.com/nsgo-dev/nsgo/releases)
 - [Architecture](https://github.com/nsgo-dev/nsgo/blob/main/ARCHITECTURE.md): how the engine works, for contributors

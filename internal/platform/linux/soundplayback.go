@@ -29,6 +29,14 @@ func (m *soundMixer) finishVoice(voice soundVoice) {
 }
 
 func (m *soundMixer) control(id uint32, req *driver.AudioRequest) {
+	if req == nil || req.Playback == 0 {
+		return
+	}
+	reqCopy := *req
+	m.send(func() { m.controlOnThread(id, &reqCopy) })
+}
+
+func (m *soundMixer) controlOnThread(id uint32, req *driver.AudioRequest) {
 	if req.Playback == 0 {
 		return
 	}

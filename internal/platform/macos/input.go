@@ -1427,6 +1427,9 @@ func (in *input) command(tv objc.ID, cmd objc.SEL) bool {
 	case selCancelOperation:
 		// Escape nothing took before the field goes back, as a window's Escape does, and leaves the field: one Escape closes the dialog the field is in. The field still has the focus as the engine routes the back.
 		in.fs.Key("Escape")
+		if v := views[in.field]; v != nil && v.surface != nil && v.surface.keyRepeats {
+			return true // one press closes one layer
+		}
 		in.fs.Dispatch(driver.Event{Kind: driver.EventBack})
 		in.unfocus()
 		return true

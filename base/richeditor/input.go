@@ -4,6 +4,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -11,6 +12,8 @@ import (
 	"github.com/nsgo-dev/nsgo/base/internal/editsink"
 	"github.com/nsgo-dev/nsgo/core"
 )
+
+var nextCompositionID atomic.Uint64
 
 const (
 	edgeTick         = 16 * time.Millisecond
@@ -102,8 +105,9 @@ func (v *rv) sinkView() core.Node {
 				caret = 0
 			}
 			return core.Style{Position: core.Absolute, Left: core.Pt(core.Points(r.X)), Top: core.Pt(max(y, 0)), Width: core.Pt(1), Height: core.Pt(core.Points(max(r.Height, 1))),
-				Overflow: core.Hidden,
-				Color:    clear, Background: clear, SelectionColor: clear, CaretColor: caret, Padding: core.Edges{}, BorderWidth: 0}
+				PhysicalEdges: core.PhysicalEdges{Inset: core.SideLeft | core.SideRight},
+				Overflow:      core.Hidden,
+				Color:         clear, Background: clear, SelectionColor: clear, CaretColor: caret, Padding: core.Edges{}, BorderWidth: 0}
 		}}
 	if v.access != nil {
 		field.AccessibilityDocument = v.accessibleDocument
@@ -150,7 +154,7 @@ func (v *rv) setComposition(text string, sel core.TextRange, hasSel bool, clause
 	}
 	v.compRev.Update(func(n int) int { return n + 1 })
 	if starts {
-		v.compID++
+		v.compID = nextCompositionID.Add(1)
 		v.prepareComposition()
 	}
 	if b := v.textblockAt(v.s.State().Selection.From()); b != nil {
@@ -166,7 +170,7 @@ func (v *rv) prepareComposition() {
 	v.startingComposition = true
 	defer func() { v.startingComposition = false }()
 	if st := v.s.State(); v.s.Editable() && !st.Selection.Empty() {
-		tr := st.Tr().DeleteSelection().ScrollIntoView()
+		tr := CloseHistory(st.Tr().DeleteSelection().ScrollIntoView())
 		tr.Origin = OriginInput
 		tr.SetMeta(compositionID, v.compID)
 		v.s.Dispatch(tr)
@@ -680,14 +684,25 @@ func (v *rv) keys(cx *core.Scope) {
 	}
 	bind("tab", "Tab", nil)
 	bind("shift+tab", "Shift-Tab", nil)
-	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
-		// The keyboard may have come during a drag, over the preview's binding.
-		if v.blockDrag.GetUntracked() != nil {
-			v.cancelDrag()
-		} else {
-			v.s.HandleKey("Escape")
-		}
-	})
+}
+
+// escapeKey binds Escape only while a plugin has a use for it, so any other
+// goes on to what is around the editor, such as a dialog.
+func (v *rv) escapeKey() core.Node {
+	return core.Show{When: func() bool {
+		v.rev.Get()
+		return v.focused.Get() && v.composing.Get() == "" && v.s.takesEscape()
+	}, Then: func(cx *core.Scope) core.Node {
+		cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, func() {
+			// This may have been bound during a drag, over the preview's binding.
+			if v.blockDrag.GetUntracked() != nil {
+				v.cancelDrag()
+			} else {
+				v.s.HandleKey("Escape")
+			}
+		})
+		return core.Group{}
+	}}
 }
 
 func (v *rv) copy() {

@@ -323,10 +323,10 @@ func topModalView(dstApp *App) *View {
 }
 
 // resolveDropTarget finds the accepting enabled target ancestor of matched,
-// respecting the topmost modal on dstApp, and returns the negotiated single
+// within the topmost modal on dstApp or above it, and returns the negotiated single
 // action and local coordinates inside that target.
 func (d *ValueDrag) resolveDropTarget(dstApp *App, matched *View, page core.Point) (*View, driver.DragActions, core.Point) {
-	if modal := topModalView(dstApp); modal != nil && !matched.within(modal) {
+	if modal := topModalView(dstApp); modal != nil && !matched.within(modal) && !matched.above(modal) {
 		return nil, 0, core.Point{}
 	}
 	target, act, enabled := matchValueDropAncestor(matched, d.typ, d.actions)

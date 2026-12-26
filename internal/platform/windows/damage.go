@@ -372,7 +372,7 @@ func (m *measuring) visit(v *view, parent matrix, x, y driver.Points, clip rectF
 	s := pl.s
 	nonFlat = nonFlat || !pl.flat
 	prevInFilter, prevOutClip, prevPad := m.inFilter, m.outClip, m.pad
-	if pl.filters && !nonFlat {
+	if len(pl.filters) > 0 && !nonFlat {
 		// Ancestor clips apply to the filter's output, not its recorded input.
 		if m.inFilter {
 			m.outClip = m.outClip.intersect(expandRect(clip, m.pad))
@@ -380,7 +380,7 @@ func (m *measuring) visit(v *view, parent matrix, x, y driver.Points, clip rectF
 			m.outClip = clip
 		}
 		clip = infinite
-		m.pad = addPad(m.pad, filterPadding(pl.world, s.Effects.Filters))
+		m.pad = addPad(m.pad, filterPadding(pl.world, pl.filters))
 		m.inFilter = true
 	}
 	size := frameOf(v).Size

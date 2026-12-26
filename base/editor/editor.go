@@ -211,6 +211,8 @@ type ed struct {
 	// there is one, for its keys.
 	snip   *snippetWalk
 	snipOn *core.Signal[bool]
+	// listed says whether the list of completions shows.
+	listed *core.Memo[bool]
 	nextID int
 	// nextInline numbers the inline completion requests apart.
 	nextInline int
@@ -1266,7 +1268,6 @@ func (e *ed) keys(cx *core.Scope) {
 	bind(SelectAllOccurrences, mod+"+shift+l")
 	bind(AddCaretAbove, mod+"+alt+up")
 	bind(AddCaretBelow, mod+"+alt+down")
-	bind(SingleSelection, "escape")
 	bind(MoveLinesUp, "alt+up")
 	bind(MoveLinesDown, "alt+down")
 	bind(DuplicateLinesUp, "alt+shift+up")

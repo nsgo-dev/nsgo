@@ -294,8 +294,7 @@ func RestyleLayer(layer objc.ID, shown, vs *driver.ViewStyle, view objc.ID, boun
 
 // RestyleLayerGeometry is RestyleLayer using geom for layer's bounds size and
 // anchor point when known. It reports whether the full style path ran (rather
-// than the opacity/transform fast path), so callers need only rehome per-side
-// borders when borders could have been created.
+// than the opacity/transform fast path).
 func RestyleLayerGeometry(layer objc.ID, shown, vs *driver.ViewStyle, view objc.ID, bound uint16, geom *TransformGeometry) bool {
 	if shown == nil && vs.Transition.Duration > 0 {
 		// A view's first style shows at once, as CSS transitions none.

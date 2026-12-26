@@ -461,6 +461,10 @@ func Suggestion(o SuggestionOptions) *Plugin {
 			}
 			return o.OnKey != nil && o.OnKey(key)
 		},
+		TakesEscape: func(s *State) bool {
+			st := SuggestionStateOf(s, o.Key)
+			return st != nil && st.Active
+		},
 		Decorations: func(s *State) []Decoration {
 			st, _ := s.PluginState(o.Key).(*SuggestionState)
 			if st == nil || !st.Active || o.Class == "" {

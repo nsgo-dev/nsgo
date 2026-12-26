@@ -191,6 +191,8 @@ const (
 	// swipe, which goes to the screen's stack while the screen is on top.
 	// When Phase is GestureEnded (Android 14+ predictive back completion),
 	// Index is BackEdgeLeft or BackEdgeRight and Value is 1.
+	// Text is "escape" for an Escape key Android's own back does not
+	// answer, which never leaves the app: without ItemBackUnhandled.
 	EventBack EventKind = 64 + iota
 	// EventBackStarted says a back gesture began, before its EventBack or
 	// EventBackCancelled: the engine answers with ItemBackPreview and lays

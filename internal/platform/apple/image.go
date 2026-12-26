@@ -893,9 +893,12 @@ func number(dict, key uintptr) float64 {
 // CoreImage, or 0.
 func blur(img uintptr, radius float64) (out uintptr) {
 	ciOnce.Do(func() {
-		load("/System/Library/Frameworks/CoreImage.framework/CoreImage")
+		ci := load("/System/Library/Frameworks/CoreImage.framework/CoreImage")
 		withPool(func() {
-			ciContext = objc.ID(Class("CIContext")).Send(sel("contextWithOptions:"), objc.ID(0)).Send(sel("retain"))
+			// Its default space is linear, where light spreads further into dark than the web's blurs and the layers' own.
+			options := objc.ID(Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"),
+				cgColorSpaceCreateWithName(constant(cgLib, "kCGColorSpaceExtendedSRGB")), constant(ci, "kCIContextWorkingColorSpace"))
+			ciContext = objc.ID(Class("CIContext")).Send(sel("contextWithOptions:"), options).Send(sel("retain"))
 		})
 	})
 	withPool(func() {

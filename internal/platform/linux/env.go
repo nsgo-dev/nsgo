@@ -227,6 +227,15 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		} else {
 			gtkWindowGetDefaultSize(w.win, &width, &height)
 		}
+		// GTK 4 clears allocations on hidden/unmapped windows; preserve the
+		// last known size when default size is unset so a hidden window keeps
+		// reporting its frame rather than 0x0.
+		if width <= 0 {
+			width = int32(w.lastWidth)
+		}
+		if height <= 0 {
+			height = int32(w.lastHeight)
+		}
 		frame.Width, frame.Height = driver.Points(width), driver.Points(height)
 		if position, ok := w.framePosition(); ok {
 			frame.X, frame.Y, frame.Move = position.X, position.Y, true
@@ -288,7 +297,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		OSVersion:          osVersion(),
 		Idiom:              driver.IdiomDesktop,
 		TitleBar:           w.titleBarArea(),
-		Maximized:          w.win != 0 && gtkWindowIsMaximized(w.win) != 0,
+		Maximized:          w.isMaximized(),
 		FullScreen:         w.chrome.fullScreen,
 		CanFullScreen:      w.ownWindow(),
 		Minimized:          minimized,
@@ -343,8 +352,9 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		CustomCursor:        true,
 		HardwareKeyboard:    true,
 
-		// A window or panel cleared of its background shows through only while the display composites (look.go).
+		// A window or panel cleared of its background shows through only while the display composites (look.go), and a window material only where Wayland can blur behind it (material.go).
 		WindowTransparent: w.transparent && displayComposites(),
+		WindowMaterial:    w.material,
 		Lazy:              lazyMask,
 	}
 }
@@ -613,12 +623,21 @@ func displaysChangedCallback(_, _, _, _ uintptr) {
 // (on another workspace or covered, where the compositor says).
 const toplevelMinimized, toplevelSuspended = 1 << 0, 1 << 16
 
+// isMaximized reports whether w should be reported as maximized, ignoring
+// Hyprland's spurious maximized toplevel flag.
+func (w *window) isMaximized() bool {
+	return w.win != 0 && reportedMaximized(gtkWindowIsMaximized(w.win) != 0, maximizedIsMeaningless())
+}
+
 // lifecycle is whether the app is in use: in the background while the
-// surface is unmapped or its window minimized or suspended, active while
-// one of the app's windows has the focus.
+// surface is hidden, unmapped or its window minimized or suspended, active
+// while one of the app's windows has the focus.
 func (w *window) lifecycle() driver.Lifecycle {
 	if w.primary && w.opts.Hidden {
 		return appLifecycle()
+	}
+	if w.win != 0 && gtkWidgetGetVisible(w.win) == 0 {
+		return driver.LifecycleBackground
 	}
 	if w.surface == 0 || gtkWidgetGetMapped(w.surface) == 0 {
 		return driver.LifecycleBackground
@@ -672,9 +691,9 @@ func updateAppSurface() {
 	})
 }
 
-// windowActive reports whether win is a shown window with the keyboard focus. GTK keeps a hidden window's is-active set until the window manager moves the focus, which may never happen, so a window that is not mapped is never active.
+// windowActive reports whether win is a shown window with the keyboard focus. GTK keeps a hidden window's is-active set until the window manager moves the focus, which may never happen, so a window that is not visible and mapped is never active.
 func windowActive(win uintptr) bool {
-	return win != 0 && gtkWidgetGetMapped(win) != 0 && gtkWindowIsActive(win) != 0
+	return win != 0 && gtkWidgetGetVisible(win) != 0 && gtkWidgetGetMapped(win) != 0 && gtkWindowIsActive(win) != 0
 }
 
 // rootWindow is the GtkWindow the surface shows in, the host's for an
@@ -816,7 +835,8 @@ func (w *window) updateEnvironment() {
 
 func (w *window) reportFrameWindow(env driver.Environment) {
 	root := w.rootWindow()
-	visible := root != 0 && w.surface != 0 && w.kind != driver.SurfaceTrayIcon && gtkWidgetGetMapped(w.surface) != 0 &&
+	visible := root != 0 && (w.win == 0 || gtkWidgetGetVisible(w.win) != 0) &&
+		w.surface != 0 && w.kind != driver.SurfaceTrayIcon && gtkWidgetGetMapped(w.surface) != 0 &&
 		env.Lifecycle != driver.LifecycleBackground
 	w.engine.SetFrameWindow(visible, visible && windowActive(root))
 }
@@ -861,6 +881,7 @@ func settingsChangedCallback(settings, pspec, data uintptr) {
 	if w := windowOf(data); w != nil && !w.closing.Load() {
 		w.recoverBrokenTheme()
 		w.updateEnvironment()
+		w.refreshMaterial()
 	}
 }
 
@@ -891,8 +912,8 @@ func uiFontChanged() {
 }
 
 // windowStateCallback rereads the environment after the window is
-// maximized, restored or made full screen, by the app or the window
-// manager.
+// maximized, restored, hidden, shown or made full screen, by the app or the
+// window manager.
 func windowStateCallback(window, pspec, data uintptr) {
 	w := windowOf(data)
 	if w == nil || w.closing.Load() {
@@ -902,6 +923,20 @@ func windowStateCallback(window, pspec, data uintptr) {
 		w.chrome.fullScreen = fullScreen
 		w.chrome.fullScreenRequest = nil
 		w.showMenuBar()
+	}
+	if w.win != 0 && gtkWidgetGetVisible(w.win) == 0 {
+		if w.visible && w.parentVisible() {
+			w.visible = false
+			if w.engine != nil {
+				w.engine.Dispatch(driver.Event{Kind: driver.EventWindowHidden})
+			}
+		}
+		w.syncOwnedVisibility()
+		activityCallback(0, 0, 0)
+		if !w.primary {
+			updateAppSurface()
+		}
+		return
 	}
 	w.updateEnvironment()
 	w.updatePointerCursor()
