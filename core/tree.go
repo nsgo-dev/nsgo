@@ -122,6 +122,7 @@ type Tree struct {
 	accessories  []*node
 	// labels registers elements declaring label associations; labelled also holds controls named by those labels in the previous round.
 	labels, labelled []*node
+	labelScratch     *labelScratch
 	// tooltips registers anchors; described retains their previous description targets.
 	tooltips, described []*node
 	tooltipNext         map[*node]string
