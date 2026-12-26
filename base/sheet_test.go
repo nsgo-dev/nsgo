@@ -232,6 +232,37 @@ func TestSheetRestsAtItsLargestDetentWhileTheKeyboardIsUp(t *testing.T) {
 	}
 }
 
+func TestSheetDetentHeightAndFraction(t *testing.T) {
+	heights := []base.SheetDetent{base.DetentHeight(300), base.DetentHeight(0)}
+	for _, d := range heights {
+		h, ok := d.Height()
+		if !ok || base.DetentHeight(h) != d {
+			t.Errorf("%v: Height() = %v, %v, want a detent equal to it", d, h, ok)
+		}
+		if f, ok := d.Fraction(); ok || f != 0 {
+			t.Errorf("%v: Fraction() = %v, %v, want 0, false", d, f, ok)
+		}
+	}
+	fractions := []base.SheetDetent{base.DetentFraction(0.5), base.DetentFraction(1)}
+	for _, d := range fractions {
+		f, ok := d.Fraction()
+		if !ok || base.DetentFraction(f) != d {
+			t.Errorf("%v: Fraction() = %v, %v, want a detent equal to it", d, f, ok)
+		}
+		if h, ok := d.Height(); ok || h != 0 {
+			t.Errorf("%v: Height() = %v, %v, want 0, false", d, h, ok)
+		}
+	}
+	for _, d := range []base.SheetDetent{{}, base.DetentMedium, base.DetentLarge} {
+		if h, ok := d.Height(); ok || h != 0 {
+			t.Errorf("%v: Height() = %v, %v, want 0, false", d, h, ok)
+		}
+		if f, ok := d.Fraction(); ok || f != 0 {
+			t.Errorf("%v: Fraction() = %v, %v, want 0, false", d, f, ok)
+		}
+	}
+}
+
 func TestSheetDetentsKeepWithinTheRoom(t *testing.T) {
 	app := detentSheet(t, base.Sheet{Detents: []base.SheetDetent{base.DetentFraction(0.5), base.DetentHeight(2000)}})
 	if got := app.Find("id:sheet").Frame.Size.Height; got != 800 {
