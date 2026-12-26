@@ -487,12 +487,9 @@ func (in *screenInput) stepMotion(v *view, mv *scrollMotion, now time.Duration) 
 	return false
 }
 
-// limit is how far v scrolls along each axis.
+// limit is how far v scrolls along each axis. The content's size counts v's border, as its frame does.
 func (in *screenInput) limit(v *view) driver.Point {
-	b := v.border()
-	w := v.frame.Size.Width - b.Left - b.Right
-	h := v.frame.Size.Height - b.Top - b.Bottom
-	return driver.Point{X: max(0, v.contentSize.Width-w), Y: max(0, v.contentSize.Height-h)}
+	return driver.Point{X: max(0, v.contentSize.Width-v.frame.Size.Width), Y: max(0, v.contentSize.Height-v.frame.Size.Height)}
 }
 
 // clamp returns to within v's scrolling.
@@ -536,7 +533,6 @@ func (in *screenInput) snap(v *view, vel driver.Point) (driver.Point, bool) {
 	if !behavior.Snaps() {
 		return driver.Point{}, false
 	}
-	b := v.border()
 	along := func(offset, speed, viewport, content driver.Points) driver.Points {
 		perMS := float32(speed) / 1000
 		to, ok := behavior.SnapTarget(offset, driver.Projected(offset, perMS, behavior.Deceleration()), perMS, viewport, content)
@@ -547,9 +543,9 @@ func (in *screenInput) snap(v *view, vel driver.Point) (driver.Point, bool) {
 	}
 	to := v.offset
 	if v.horizontal {
-		to.X = along(v.offset.X, vel.X, v.frame.Size.Width-b.Left-b.Right, v.contentSize.Width)
+		to.X = along(v.offset.X, vel.X, v.frame.Size.Width, v.contentSize.Width)
 	} else {
-		to.Y = along(v.offset.Y, vel.Y, v.frame.Size.Height-b.Top-b.Bottom, v.contentSize.Height)
+		to.Y = along(v.offset.Y, vel.Y, v.frame.Size.Height, v.contentSize.Height)
 	}
 	return in.clamp(v, to), true
 }

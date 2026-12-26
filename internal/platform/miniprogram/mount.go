@@ -616,6 +616,9 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 					m.sendFrame(c)
 				}
 			}
+			if v.contentSize != (driver.Size{}) {
+				m.sendContentSize(v)
+			}
 			if v.kind == driver.KindCanvas {
 				m.paint(v)
 			}
@@ -751,11 +754,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 		if m.scrollChanged != nil {
 			m.scrollChanged(v)
 		}
-		if m.emitOps {
-			m.o.op("ss", v.id).pt(it.Size.Width).pt(it.Size.Height)
-		} else {
-			m.dirty = true
-		}
+		m.sendContentSize(v)
 	case driver.ItemScrollTo:
 		v.applied++
 		if m.scrollTo != nil {
@@ -1069,6 +1068,16 @@ func (m *mounter) sendFrame(v *view) {
 		f.Origin.Y -= b.Top
 	}
 	m.o.op("f", v.id).pt(f.Origin.X).pt(f.Origin.Y).pt(f.Size.Width).pt(f.Size.Height)
+}
+
+// sendContentSize sends the size of what scroll view v scrolls over. The core's counts the border, inside which CSS scrolls.
+func (m *mounter) sendContentSize(v *view) {
+	if !m.emitOps {
+		m.dirty = true
+		return
+	}
+	b := v.border()
+	m.o.op("ss", v.id).pt(v.contentSize.Width - b.Left - b.Right).pt(v.contentSize.Height - b.Top - b.Bottom)
 }
 
 func (m *mounter) sendStyle(v *view) {

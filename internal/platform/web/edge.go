@@ -145,7 +145,7 @@ func (v *view) updateFadingEdge() {
 	var viewport, total, offset driver.Points
 	if h {
 		viewport = innerW
-		total = driver.Points(float64(v.scroll.Width)*z) + in.Left + in.Right
+		total = driver.Points(float64(v.scroll.Width)*z) + in.Left + in.Right - b.Left - b.Right
 		offset = driver.Points(sl)
 		rtl := v.el.Get("dir").String() == "rtl"
 		if !rtl {
@@ -160,7 +160,7 @@ func (v *view) updateFadingEdge() {
 		}
 	} else {
 		viewport = innerH
-		total = driver.Points(float64(v.scroll.Height)*z) + in.Top + in.Bottom
+		total = driver.Points(float64(v.scroll.Height)*z) + in.Top + in.Bottom - b.Top - b.Bottom
 		offset = driver.Points(st - sc.pull)
 	}
 	startFade, endFade := driver.FadingEdges(fade, viewport, total, offset)

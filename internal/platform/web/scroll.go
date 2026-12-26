@@ -174,9 +174,10 @@ func (s *surface) configureScroll(v *view, c *driver.ScrollConfig) {
 }
 
 // placeContent sizes a scroll view's content. Children are framed from
-// the view's origin, but the browser scrolls inside its border; the
-// content sits inside the inset, zoomed, pulled down and centered as the
-// view says, and the spacer gives the browser the extent to scroll.
+// the view's origin and the content's size counts the border, but the
+// browser scrolls inside the border; the content sits inside the inset,
+// zoomed, pulled down and centered as the view says, and the spacer gives
+// the browser the extent to scroll.
 func (v *view) placeContent() {
 	b, sc := v.border, v.sc
 	in := sc.config.Behavior.ContentInset
@@ -195,9 +196,9 @@ func (v *view) placeContent() {
 	setAttr(v.content, zoomAttr, scale)
 	setStyle(v.content, map[string]string{
 		"left": webstyle.Px(in.Left - b.Left + driver.Points(ox)), "top": webstyle.Px(in.Top - b.Top + driver.Points(oy+sc.pull)),
-		"width": webstyle.Px(v.scroll.Width - b.Left), "height": webstyle.Px(v.scroll.Height - b.Top), "transform": transform,
+		"width": webstyle.Px(v.scroll.Width - b.Right), "height": webstyle.Px(v.scroll.Height - b.Bottom), "transform": transform,
 	})
-	sc.extent = driver.Size{Width: driver.Points(w+ox) + in.Left + in.Right - b.Left, Height: driver.Points(h+oy+sc.pull) + in.Top + in.Bottom - b.Top}
+	sc.extent = driver.Size{Width: driver.Points(w+ox) + in.Left + in.Right - b.Left - b.Right, Height: driver.Points(h+oy+sc.pull) + in.Top + in.Bottom - b.Top - b.Bottom}
 	setStyle(sc.spacer, map[string]string{"width": webstyle.Px(sc.extent.Width), "height": webstyle.Px(sc.extent.Height)})
 	if sc.spinner.Truthy() {
 		setStyle(sc.spinner, map[string]string{"top": webstyle.Px((driver.RefreshSpace-22)/2 - b.Top)})

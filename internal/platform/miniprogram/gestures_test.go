@@ -176,6 +176,15 @@ func TestScreenScrollSpringsBackFromTheEdge(t *testing.T) {
 	}
 }
 
+// A border is no content to scroll over.
+func TestScreenScrollRangeLeavesOutTheBorder(t *testing.T) {
+	m, _, in := scrolling(driver.ScrollBehavior{})
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemViewStyle, ID: 1, ViewStyle: &driver.ViewStyle{Opacity: 1, BorderWidth: 5}}}})
+	if got, want := in.limit(m.view(1)), (driver.Point{Y: 1400}); got != want {
+		t.Errorf("scrolls as far as %+v, want %+v", got, want)
+	}
+}
+
 func TestScreenScrollsWhereTheAppAsks(t *testing.T) {
 	m, h, in := scrolling(driver.ScrollBehavior{})
 	v := m.view(1)

@@ -163,6 +163,28 @@ func TestBatchesBecomeOperations(t *testing.T) {
 	}
 }
 
+// The content of a scroll view fills its padding box, whose size follows the border.
+func TestScrollContentLeavesOutTheBorder(t *testing.T) {
+	m, h := mounted()
+	style := func(top, bottom driver.Points) driver.MountItem {
+		return driver.MountItem{Kind: driver.ItemViewStyle, ID: 4, ViewStyle: &driver.ViewStyle{Opacity: 1, Borders: driver.Edges{Top: top, Right: 2, Bottom: bottom, Left: 4}}}
+	}
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 4, View: driver.KindScroll},
+		{Kind: driver.ItemInsert, ID: 4, Parent: 1},
+		frame(4, 0, 0, 200, 100),
+		style(1, 3),
+		{Kind: driver.ItemScrollContent, ID: 4, Size: driver.Size{Width: 200, Height: 100}},
+	}})
+	if got := h.ops("ss"); len(got) != 1 || got[0] != "[4,194,96]" {
+		t.Fatalf("content sizes = %v, want [4,194,96]", got)
+	}
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{style(10, 10)}})
+	if got := h.ops("ss"); got[len(got)-1] != "[4,194,80]" {
+		t.Fatalf("content sizes after the border grew = %v, want [4,194,80] last", got)
+	}
+}
+
 func TestChildrenArePlacedInsideTheBorder(t *testing.T) {
 	m, h := mounted()
 	m.mount(&driver.MountBatch{Items: []driver.MountItem{

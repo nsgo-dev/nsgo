@@ -196,9 +196,9 @@ func (s *surface) placeTrack(cell *view) {
 		return
 	}
 	horizontal := list.sc.config.Horizontal
-	at, size, content := f.Origin.Y, f.Size.Height, list.scroll.Height
+	at, size, content := f.Origin.Y, f.Size.Height, list.scroll.Height-list.border.Bottom
 	if horizontal {
-		at, size, content = f.Origin.X, f.Size.Width, list.scroll.Width
+		at, size, content = f.Origin.X, f.Size.Width, list.scroll.Width-list.border.Right
 	}
 	var origin driver.Points
 	travel := r.End - r.Start
