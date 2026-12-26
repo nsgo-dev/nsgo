@@ -142,6 +142,11 @@ func offscreenRefusal(it *driver.MountItem) string {
 	case driver.ItemIdleTime:
 		// Reads how long ago the user's last input was and answers with an event.
 		return ""
+	case driver.ItemAudio:
+		// Observing only registers for interruptions and route changes. The other commands stay refused: they load or play a sound, or open or change the output.
+		if r, _ := it.Payload.(*driver.AudioRequest); r != nil && r.Command == driver.AudioObserve {
+			return ""
+		}
 	case driver.ItemInsert, driver.ItemRemove, driver.ItemDelete, driver.ItemFrame, driver.ItemViewStyle,
 		driver.ItemText, driver.ItemEvents, driver.ItemScrollConfig, driver.ItemScrollContent, driver.ItemImage,
 		driver.ItemScrollTo, driver.ItemCanvas, driver.ItemKeymap, driver.ItemTitle, driver.ItemAnimation,
