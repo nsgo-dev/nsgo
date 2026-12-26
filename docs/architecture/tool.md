@@ -75,9 +75,9 @@ nsgo builds each plugin once a run with `go tool -n`, which prints the executabl
 | `build` | Before each Go build of the main package, a test binary's included (`goBuildCommand`) | Go files the overlay adds as `zz_nsgo_<name>_<file>`, so none replaces the app's own; build tags; linker flags. For a web release (`Site`), the site's files, named by their content (`toolplugin.HashedName`), and the scripts its realm runs, which `nsgo.json`'s `scripts` lists for the loader |
 | `test` | Before `nsgo test` lists, builds or runs the tests, headless or on a target, once a run for each | Test files; for `nsgo test <file> < steps`, the tests that run it alone |
 | `check` | After `go vet`, or in its place for an app without Go | Nothing: a check fails by its exit |
-| `watch` | Before each `nsgo dev` build | The extensions of the embedded files it reloads itself, which leave the Go build's inputs |
+| `watch` | Before each `nsgo dev` build | The extensions of the files it reloads itself (`Watch`): embedded ones, which leave the Go build's inputs, and those in the directories it names (`WatchDirs`, absolute or relative to the app's), searched recursively but for `.nsgo`, `node_modules` and `dev.ignore` |
 | `built` | After each `nsgo dev` build that succeeded | Nothing: what editors read, which only warns when it fails |
-| `reload` | When those files change, with the changed ones | Files the dev server serves at `/_nsgo/plugin/<name>/<file>` until the next reload, events the apps get as `<name> <event>`, or an error they show over themselves |
+| `reload` | When those files change, or one is added to or removed from a named directory, with those files | Files the dev server serves at `/_nsgo/plugin/<name>/<file>` until the next reload, events the apps get as `<name> <event>`, or an error they show over themselves |
 
 `-plugin name.setting=value` on `build` and `dev` sets a top-level setting over `nsgo.yaml`'s for one run, the value read as a YAML scalar, as `-plugin tsx.limits=default` sets nsgo-tsx's `limits`.
 
