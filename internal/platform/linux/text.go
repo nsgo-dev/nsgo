@@ -593,6 +593,9 @@ func textAttributes(text string, s *textSource) uintptr {
 	baseKeepAll := driver.KeepAllWords(s.style.Font.Language)
 	hasHidden := s.hasHidden()
 	addStyle(list, text, 0, len(text), s.style, s.ui, holes, false, hasHidden)
+	if s.maxLines != 1 {
+		addNoHyphens(list, text)
+	}
 	for _, sp := range s.spans {
 		addStyle(list, text, sp.Start, sp.End, sp.Style, s.ui, holes, baseKeepAll, hasHidden)
 		if sp.Hidden {
@@ -624,6 +627,15 @@ func textAttributes(text string, s *textSource) uintptr {
 		}
 	}
 	return list
+}
+
+// addNoHyphens keeps Pango from drawing a hyphen the text does not have where it breaks a word wider than its box.
+func addNoHyphens(list uintptr, text string) {
+	for _, r := range unhyphenatedRanges(text) {
+		attr := pangoAttrInsertHyphensNew(0)
+		setAttributeRange(attr, uint32(r[0]), uint32(r[1]))
+		pangoAttrListInsert(list, attr)
+	}
 }
 
 // addStyle adds s's font, its system families in the UI font ui, and its color, spacing and decoration over start:end, clipped to text bytes. Its line height leaves out holes, which are in order. With skipDecorations, as for a text with hidden spans, Pango gets no underline or strikethrough and draw paints them itself, leaving out the hidden spans'.

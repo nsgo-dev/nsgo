@@ -2,6 +2,7 @@ package linux
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -222,5 +223,25 @@ func TestKeepAllRuneRanges(t *testing.T) {
 	}
 	if got := keepAllRuneRanges("hello world"); got != nil {
 		t.Errorf("ASCII keepAllRuneRanges = %v, want nil", got)
+	}
+}
+
+func TestUnhyphenatedRanges(t *testing.T) {
+	for _, c := range []struct {
+		text         string
+		bytes, runes [][2]int
+	}{
+		{"", nil, nil},
+		{"é word", [][2]int{{0, 7}}, [][2]int{{0, 6}}},
+		{"é\u00adb\u00ad", [][2]int{{0, 2}, {4, 5}}, [][2]int{{0, 1}, {2, 3}}},
+		{"\u00ad\u00adab", [][2]int{{4, 6}}, [][2]int{{2, 4}}},
+	} {
+		got := unhyphenatedRanges(c.text)
+		if !slices.Equal(got, c.bytes) {
+			t.Errorf("unhyphenatedRanges(%q) = %v, want %v", c.text, got, c.bytes)
+		}
+		if got := runeRanges(c.text, got); !slices.Equal(got, c.runes) {
+			t.Errorf("its characters in %q are %v, want %v", c.text, got, c.runes)
+		}
 	}
 }
