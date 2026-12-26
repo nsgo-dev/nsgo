@@ -1919,7 +1919,10 @@ func (a *App) waitUntil(timeout time.Duration, cond func() bool) bool {
 }
 
 func (a *App) hasImmediateVirtualWork() bool {
-	return a.wantsFrame() || a.hasPendingPosts() || a.hasPlayingAudio() || len(a.PendingNotifications) > 0 || a.surfaceWork()
+	// A bare frame request (such as an endless RequestAnimationFrame loop) is paced with
+	// real time instead: spending the whole budget on it would leave no virtual time for a
+	// timer or transition that a background result starts later in the wait.
+	return a.hasPendingPosts() || a.hasPlayingAudio() || len(a.PendingNotifications) > 0 || a.surfaceWork()
 }
 
 // surfaceEnv is the app's environment env as the platform reports it to surface: a window or a panel that is transparent reports it, as on a compositing desktop, and a window SetWindowEnvironment changed reports its own state. A native window handle and portal parent are each window's own, so the app's is not every window's: one only SetWindowEnvironment gives.

@@ -1031,6 +1031,57 @@ func TestHeadlessWaitUntilDecouplesVirtualTimeFromCPULoad(t *testing.T) {
 	})
 }
 
+func TestHeadlessWaitForGoneFollowsRealTimeAfterFrameBudget(t *testing.T) {
+	if onTarget() {
+		t.Skip("checks the headless wait clock")
+	}
+	var scope *core.Scope
+	var shown *core.Signal[bool]
+	app := Start(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		shown = core.NewSignal(cx, true)
+		var loop func(time.Time)
+		loop = func(time.Time) { cx.RequestAnimationFrame(loop) }
+		cx.RequestAnimationFrame(loop)
+		return core.Show{When: shown.Get, Then: func(*core.Scope) core.Node {
+			return core.View{TestID: "dialog", Style: core.Style{Width: core.Pt(100), Height: core.Pt(100)}}
+		}}
+	})
+	if !app.Exists("id:dialog") {
+		t.Fatal("dialog is not shown before the wait")
+	}
+	go func() {
+		select {
+		case <-t.Context().Done():
+		case <-time.After(500 * time.Millisecond):
+			scope.Post(func() {
+				scope.AfterFunc(300*time.Millisecond, func() { shown.Set(false) })
+			})
+		}
+	}()
+	app.WaitForGone("id:dialog", 2*time.Second)
+}
+
+func TestHeadlessWaitUntilEndlessFramesTimesOutAtRealDeadline(t *testing.T) {
+	if onTarget() {
+		t.Skip("checks the headless wait clock")
+	}
+	app := Start(t, func(cx *core.Scope) core.Node {
+		var loop func(time.Time)
+		loop = func(time.Time) { cx.RequestAnimationFrame(loop) }
+		cx.RequestAnimationFrame(loop)
+		return core.View{TestID: "view"}
+	})
+	timeout := 150 * time.Millisecond
+	start := time.Now()
+	if app.waitUntil(timeout, func() bool { return false }) {
+		t.Fatal("waitUntil succeeded although its condition never held")
+	}
+	if took := time.Since(start); took < timeout {
+		t.Fatalf("waitUntil timed out after %v, before its %v deadline", took, timeout)
+	}
+}
+
 func TestHeadlessWaitUntilPacesEndlessAnimation(t *testing.T) {
 	if onTarget() {
 		t.Skip("checks headless wait pacing")
