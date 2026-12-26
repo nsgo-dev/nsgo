@@ -2,6 +2,7 @@ package editor
 
 import (
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -74,4 +75,66 @@ func TestEditorHandleDragShowsAndHidesTextLoupe(t *testing.T) {
 		t.Fatalf("blurring editor during handle drag did not hide TextLoupe: %+v", app.TextLoupe)
 	}
 	f.Lift()
+}
+
+func TestEditorLongPressAndSweepShowsTextLoupe(t *testing.T) {
+	var ref Ref
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return Editor{
+			Ref:          &ref,
+			DefaultValue: "alpha beta gamma delta\nsecond line here\n",
+			Style:        core.Style{Width: core.Pt(320), Height: core.Pt(180), FontSize: 14},
+		}
+	}, nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}))
+
+	e := ref.e
+	// Long-press on "beta" without lifting: loupe must appear immediately at
+	// the right (end) edge of the selected word.
+	at := core.Point{X: core.Points(7.5 * e.charW), Y: core.Points(0.5 * e.lh)}
+	f := app.Touch("id:editor-text", at)
+	f.Hold(600 * time.Millisecond)
+	if app.TextLoupe == nil {
+		t.Fatal("long-press without lifting did not immediately show TextLoupe")
+	}
+	if app.TextLoupe.Caret.Size.Height <= 0 {
+		t.Fatalf("long-press loupe caret has zero height: %+v", app.TextLoupe.Caret)
+	}
+	initialX := app.TextLoupe.Caret.Origin.X
+
+	// Sweeping forward across "gamma" moves the loupe rightward.
+	f.Move(core.Point{X: core.Points(13.5 * e.charW), Y: at.Y})
+	if app.TextLoupe == nil {
+		t.Fatal("loupe disappeared while sweeping forward")
+	}
+	forwardX := app.TextLoupe.Caret.Origin.X
+	if forwardX <= initialX {
+		t.Fatalf("forward sweep did not advance loupe caret X: initial=%v forward=%v", initialX, forwardX)
+	}
+
+	// Sweeping backward past "beta" into "alpha" tracks the start edge leftward.
+	f.Move(core.Point{X: core.Points(2.5 * e.charW), Y: at.Y})
+	if app.TextLoupe == nil {
+		t.Fatal("loupe disappeared while sweeping backward")
+	}
+	backwardX := app.TextLoupe.Caret.Origin.X
+	if backwardX >= initialX {
+		t.Fatalf("backward sweep did not move loupe caret X leftward: initial=%v backward=%v", initialX, backwardX)
+	}
+
+	// Lifting ends the sweep and dismisses the loupe.
+	f.Lift()
+	if app.TextLoupe != nil {
+		t.Fatalf("loupe stayed open after releasing long-press sweep: %+v", app.TextLoupe)
+	}
+
+	// A stationary long-press (no sweep) also shows the loupe while held and hides it on lift.
+	f = app.Touch("id:editor-text", at)
+	f.Hold(600 * time.Millisecond)
+	if app.TextLoupe == nil {
+		t.Fatal("stationary long-press did not show TextLoupe while held")
+	}
+	f.Lift()
+	if app.TextLoupe != nil {
+		t.Fatalf("stationary long-press did not hide TextLoupe on lift: %+v", app.TextLoupe)
+	}
 }

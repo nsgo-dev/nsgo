@@ -703,3 +703,48 @@ func TestTouchHandleDragShowsAndHidesTextLoupe(t *testing.T) {
 		t.Fatalf("loupe stayed open after releasing rich editor handle: %+v", app.TextLoupe)
 	}
 }
+
+func TestTouchLongPressAndSweepShowsTextLoupe(t *testing.T) {
+	s := session(t, "alpha beta gamma delta\n")
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return core.View{Style: core.Style{Padding: core.All(40)}, Children: []core.Node{
+			richeditor.View{Editor: s, Style: core.Style{Width: core.Pt(320), Height: core.Pt(160), FontSize: 16}},
+		}}
+	}, phone(core.OSIOS))
+	app.Settle()
+
+	atBeta := contentPoint(t, app, s, 8)
+	atGamma := contentPoint(t, app, s, 14)
+	atAlpha := contentPoint(t, app, s, 2)
+
+	// Long-press on "beta" without lifting immediately presents the loupe.
+	f := app.Touch("id:rich-editor-content", atBeta)
+	f.Hold(600 * time.Millisecond)
+	if app.TextLoupe == nil {
+		t.Fatal("long-press without lifting did not immediately show TextLoupe in rich editor")
+	}
+	initialX := app.TextLoupe.Caret.Origin.X
+
+	// Sweeping forward into "gamma" moves the loupe rightward.
+	f.Move(atGamma)
+	if app.TextLoupe == nil {
+		t.Fatal("loupe disappeared while sweeping forward in rich editor")
+	}
+	if app.TextLoupe.Caret.Origin.X <= initialX {
+		t.Fatalf("forward sweep did not advance loupe caret X: initial=%v after=%v", initialX, app.TextLoupe.Caret.Origin.X)
+	}
+
+	// Sweeping backward into "alpha" tracks the start edge leftward.
+	f.Move(atAlpha)
+	if app.TextLoupe == nil {
+		t.Fatal("loupe disappeared while sweeping backward in rich editor")
+	}
+	if app.TextLoupe.Caret.Origin.X >= initialX {
+		t.Fatalf("backward sweep did not move loupe caret X leftward: initial=%v after=%v", initialX, app.TextLoupe.Caret.Origin.X)
+	}
+
+	f.Lift()
+	if app.TextLoupe != nil {
+		t.Fatalf("loupe stayed open after releasing rich editor long-press sweep: %+v", app.TextLoupe)
+	}
+}

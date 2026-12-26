@@ -66,6 +66,7 @@ type touchState struct {
 	hasRange  bool
 	from, to  int
 	drag      *handleDrag
+	loupe     bool
 	hasSweep  bool
 	sweepFrom int
 	sweepTo   int
@@ -197,12 +198,11 @@ func (v *rv) hasTextHandles() bool {
 func (v *rv) touchFollow() {
 	sel := v.s.State().Selection
 	if v.touch.hasRange && (v.touch.from != sel.From() || v.touch.to != sel.To()) {
-		if v.touch.drag != nil {
-			v.content.HideTextLoupe()
-		}
 		v.touch.hasRange = false
 		v.touch.drag = nil
 		v.touch.hasSweep = false
+		v.touch.sweeping = false
+		v.hideLoupe()
 		v.bumpTouch()
 	}
 	stale := false
@@ -341,6 +341,9 @@ func (v *rv) longPress(pt, page core.Point) {
 	} else {
 		v.touch.hasRange = false
 	}
+	if caret, hasCaret := v.caretAt(after.Head()); hasCaret {
+		v.showLoupe(page, caret, true)
+	}
 	v.bumpTouch()
 }
 
@@ -396,12 +399,14 @@ func (v *rv) touchDown() {
 	v.touch.hasSweep = false
 	v.touch.sweeping = false
 	v.touch.menuOnLift = false
+	v.hideLoupe()
 }
 
 func (v *rv) touchUp() {
 	// A sweep extends the word of a long press while its finger stays down: a later touch scrolls or taps. The press also ends as the sweep takes its touch.
 	if !v.touch.sweeping {
 		v.touch.hasSweep = false
+		v.hideLoupe()
 	}
 	open := v.touch.menuOnLift && !v.touch.sweeping
 	v.touch.menuOnLift = false
@@ -427,6 +432,7 @@ func (v *rv) sweepTo(page core.Point) {
 	at := core.Point{X: page.X - origin.Origin.X, Y: page.Y - origin.Origin.Y}
 	pos, ok := v.PosAtCoords(float64(at.X), float64(at.Y))
 	if !ok {
+		v.showLoupe(page, Rect2{}, false)
 		return
 	}
 	st := v.s.State()
@@ -442,10 +448,14 @@ func (v *rv) sweepTo(page core.Point) {
 	anchor, head := sweepSelection(v.touch.sweepFrom, v.touch.sweepTo, a, z)
 	sel := TextSelectionBetween(doc.Resolve(anchor), doc.Resolve(head), 0)
 	if sel.From() == st.Selection.From() && sel.To() == st.Selection.To() {
+		caret, hasCaret := v.caretAt(st.Selection.Head())
+		v.showLoupe(page, caret, hasCaret)
 		return
 	}
 	v.touch.hasRange, v.touch.from, v.touch.to = true, sel.From(), sel.To()
 	v.s.Dispatch(st.Tr().SetSelection(sel).ScrollIntoView())
+	caret, hasCaret := v.caretAt(v.s.State().Selection.Head())
+	v.showLoupe(page, caret, hasCaret)
 	v.bumpTouch()
 }
 
@@ -453,6 +463,7 @@ func (v *rv) endSweep() {
 	swept := v.touch.hasSweep
 	v.touch.sweeping = false
 	v.touch.hasSweep = false
+	v.hideLoupe()
 	if swept {
 		v.takeTouchSelection()
 	}
@@ -523,7 +534,16 @@ func (v *rv) showLoupe(page core.Point, caret Rect2, hasCaret bool) {
 			}
 		}
 	}
+	v.touch.loupe = true
 	v.content.ShowTextLoupe(page, c)
+}
+
+func (v *rv) hideLoupe() {
+	if !v.touch.loupe {
+		return
+	}
+	v.touch.loupe = false
+	v.content.HideTextLoupe()
 }
 
 func (v *rv) handleDragTo(page core.Point) {
@@ -575,7 +595,7 @@ func (v *rv) endHandleDrag() {
 	}
 	v.touch.drag = nil
 	v.touch.dragged = true
-	v.content.HideTextLoupe()
+	v.hideLoupe()
 	v.bumpTouch()
 	v.openEditMenu()
 }

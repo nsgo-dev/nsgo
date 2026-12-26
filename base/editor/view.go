@@ -1961,9 +1961,11 @@ func (e *ed) longPress(pt core.Point) {
 }
 
 // longPressAt handles a live long-press gesture on touch screens: selects the
-// word under the finger, arms a word-by-word sweep while the finger remains
-// down, and defers the edit menu until lift or sweep completion.
+// word under the finger, presents the text loupe over the active endpoint,
+// arms a word-by-word sweep while the finger remains down, and defers the edit
+// menu until lift or sweep completion.
 func (e *ed) longPressAt(pt, page core.Point) {
+	e.closeEditMenu()
 	e.selectWordForTouch(pt)
 	sel := e.st.primary()
 	e.touch.pressPage = page
@@ -1972,6 +1974,7 @@ func (e *ed) longPressAt(pt, page core.Point) {
 	e.touch.sweepTo = sel.end()
 	e.touch.sweeping = false
 	e.touch.menuOnLift = true
+	e.showLoupe(page, sel.head)
 }
 
 func (e *ed) selectWordForTouch(pt core.Point) {

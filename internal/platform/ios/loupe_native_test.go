@@ -271,3 +271,95 @@ func TestTextLoupeDismissesOnHideAndUnmountNative(t *testing.T) {
 	app.Post(func() { show.Set(false) })
 	app.WaitUntil(wait, func() bool { return !ios.NativeLoupeActiveForTest() })
 }
+
+func TestSelectionAreaLongPressAndSweepShowsNativeLoupe(t *testing.T) {
+	if !ios.NativeLoupeAvailableForTest() {
+		t.Skip("UITextLoupeSession requires iOS 17+")
+	}
+	const wait = 10 * time.Second
+	var selectedText string
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{FlexGrow: 1, Padding: core.Edges{Top: 120, Left: 24, Right: 24}},
+			Children: []core.Node{
+				core.View{
+					TestID:     "area",
+					Selectable: true,
+					OnTextSelection: func(s core.TextSelection) {
+						selectedText = s.Text
+					},
+					Children: []core.Node{
+						core.Text{
+							TestID:  "sample",
+							Content: "alpha beta gamma delta epsilon",
+							Style:   core.Style{FontSize: 22},
+						},
+					},
+				},
+			},
+		}
+	})
+
+	stop := ios.RecordNativeLoupeForTest()
+	app.LongPressDrag("id:sample", core.Point{X: 70, Y: 0}, core.Point{X: 120, Y: 0})
+	app.WaitUntil(wait, func() bool { return !ios.NativeLoupeActiveForTest() })
+	trace := stop()
+
+	t.Logf("SelectionArea long-press sweep loupe trace: %+v (selected %q)", trace, selectedText)
+	if trace.Began == 0 || trace.Moved == 0 || trace.Ended == 0 {
+		t.Fatalf("SelectionArea long-press sweep did not drive UITextLoupeSession lifecycle: %+v", trace)
+	}
+	if len(trace.VisibleViews) == 0 {
+		t.Fatalf("UIKit did not mount a visible loupe view during SelectionArea long-press sweep: %+v", trace)
+	}
+	if selectedText == "" {
+		t.Fatal("SelectionArea long-press sweep produced empty selection")
+	}
+}
+
+func TestEditorLongPressAndSweepShowsNativeLoupe(t *testing.T) {
+	if !ios.NativeLoupeAvailableForTest() {
+		t.Skip("UITextLoupeSession requires iOS 17+")
+	}
+	const wait = 10 * time.Second
+	var ref editor.Ref
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{FlexGrow: 1, Padding: core.Edges{Top: 120, Left: 20, Right: 20}},
+			Children: []core.Node{
+				styledEditor.Editor{
+					Ref:    &ref,
+					TestID: "code",
+					DefaultValue: strings.Join([]string{
+						"alpha beta gamma delta",
+						"second line of code here",
+						"third line of code here",
+						"fourth line of code here",
+						"fifth line of code here",
+						"sixth line of code here",
+						"seventh line of code here",
+						"eighth line of code here",
+					}, "\n") + "\n",
+					Style: core.Style{Height: core.Pt(200), FontSize: 18},
+				},
+			},
+		}
+	})
+
+	stop := ios.RecordNativeLoupeForTest()
+	app.LongPressDrag("text:second line of code >> nth=0", core.Point{X: 40, Y: 0}, core.Point{X: 80, Y: 30})
+	app.WaitUntil(wait, func() bool { return !ios.NativeLoupeActiveForTest() })
+	trace := stop()
+
+	sels := ref.Selections()
+	t.Logf("Editor long-press sweep loupe trace: %+v (selections=%+v)", trace, sels)
+	if trace.Began == 0 || trace.Moved == 0 || trace.Ended == 0 {
+		t.Fatalf("Editor long-press sweep did not drive UITextLoupeSession lifecycle: %+v", trace)
+	}
+	if len(trace.VisibleViews) == 0 {
+		t.Fatalf("UIKit did not mount a visible loupe view during Editor long-press sweep: %+v", trace)
+	}
+	if len(sels) != 1 || sels[0].Head == sels[0].Anchor {
+		t.Fatalf("Editor long-press sweep did not produce a non-empty selection: %+v", sels)
+	}
+}

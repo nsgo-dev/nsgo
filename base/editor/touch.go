@@ -89,11 +89,13 @@ func (e *ed) touchDown() {
 	e.touch.hasSweep = false
 	e.touch.sweeping = false
 	e.touch.menuOnLift = false
+	e.hideLoupe()
 }
 
 func (e *ed) touchUp() {
 	if !e.touch.sweeping {
 		e.touch.hasSweep = false
+		e.hideLoupe()
 	}
 	open := e.touch.menuOnLift && !e.touch.sweeping
 	e.touch.menuOnLift = false
@@ -132,12 +134,14 @@ func (e *ed) sweepTo(page core.Point) {
 	next := selection{anchor: anchor, head: head, goal: -1}
 	cur := e.st.primary()
 	if len(e.st.sels) == 1 && cur.anchor == next.anchor && cur.head == next.head {
+		e.showLoupe(page, cur.head)
 		return
 	}
 	e.st.setSels([]selection{next})
 	e.touchSel = &next
 	e.selRev.Update(inc)
 	e.reveal(head, false)
+	e.showLoupe(page, head)
 	e.reportSelection()
 }
 
@@ -145,6 +149,7 @@ func (e *ed) endSweep() {
 	swept := e.touch.hasSweep
 	e.touch.sweeping = false
 	e.touch.hasSweep = false
+	e.hideLoupe()
 	if swept {
 		e.touch.dragged = true
 		e.openEditMenu()

@@ -317,8 +317,19 @@ func selectHandle(_ objc.ID, _ objc.SEL, r objc.ID) {
 	}
 }
 
+// focusHandle returns the selection handle matching the active focus endpoint
+// (HandleEnd when selecting a word or extending forward, HandleStart when
+// extending backward past the anchor).
+func (s *selection) focusHandle() driver.SelectionHandle {
+	if s.model.Focus(s).Caret.Affinity == driver.Downstream {
+		return driver.HandleStart
+	}
+	return driver.HandleEnd
+}
+
 // updateLoupe presents or moves UIKit's native text selection loupe over the
-// dragged handle's caret while the user drags a selection handle.
+// dragged handle's caret while the user drags a selection handle or sweeps a
+// long-press selection.
 func (s *selection) updateLoupe(p driver.Point) {
 	if s.area == nil {
 		return
@@ -522,15 +533,17 @@ func selectReceives(_ objc.ID, _ objc.SEL, r, touch objc.ID) bool {
 	return true
 }
 
-// selectLongPress selects the word under a long press and follows its
-// drag by words, then shows the edit menu.
+// selectLongPress selects the word under a long press, presents the native
+// loupe over the active selection endpoint while the finger remains down or
+// sweeps by words, and dismisses the loupe before showing the edit menu on lift.
 func selectLongPress(_ objc.ID, _ objc.SEL, r objc.ID) {
 	v := views[r.Send(selView)]
 	if v == nil {
 		return
 	}
 	s := v.surface
-	switch objc.Send[int](r, selState) {
+	state := objc.Send[int](r, selState)
+	switch state {
 	case stateBegan:
 		if t := s.firstText(); t != nil {
 			t.resignText()
@@ -541,20 +554,37 @@ func selectLongPress(_ objc.ID, _ objc.SEL, r objc.ID) {
 			s.selecting = &selection{area: area}
 		}
 		sl := s.selecting
+		sl.hideMenu()
 		sl.list()
-		sl.model.SelectWordAt(sl, sl.point(r))
+		p := sl.point(r)
+		sl.model.SelectWordAt(sl, p)
 		sl.show()
+		if !sl.model.IsEmpty() {
+			sl.dragging = sl.focusHandle()
+			sl.updateLoupe(p)
+		} else {
+			sl.endLoupe()
+		}
 	case stateChanged:
 		if sl := s.selecting; sl != nil {
 			sl.list()
-			if !sl.model.Drag(sl, sl.point(r)) && sl.sameApplied() {
-				return
+			p := sl.point(r)
+			if sl.model.Drag(sl, p) || !sl.sameApplied() {
+				sl.show()
 			}
-			sl.show()
+			if !sl.model.IsEmpty() {
+				sl.dragging = sl.focusHandle()
+				sl.updateLoupe(p)
+			} else {
+				sl.endLoupe()
+			}
 		}
-	case stateEnded:
-		if sl := s.selecting; sl != nil && !sl.model.IsEmpty() {
-			sl.showMenu()
+	case stateEnded, stateCancelled, stateFailed:
+		if sl := s.selecting; sl != nil {
+			sl.endLoupe()
+			if state == stateEnded && !sl.model.IsEmpty() {
+				sl.showMenu()
+			}
 		}
 	}
 }
