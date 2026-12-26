@@ -3904,7 +3904,9 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		case overlay != nil:
 			t.within(overlay.owner, overlay.h.cancel)
 		default:
-			t.back()
+			if !t.back() && ev.Text != "escape" {
+				t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemBackUnhandled})
+			}
 		}
 		t.cancelPageGesture()
 		t.peek(nil, nil)

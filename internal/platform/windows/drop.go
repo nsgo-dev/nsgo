@@ -531,7 +531,7 @@ func fileURL(path string) string {
 
 // dropTargetAt returns the view files dropped at p (client points) go to:
 // the view under p, or its nearest ancestor, that takes them and is
-// enabled, within the newest modal.
+// enabled, within the newest modal or above it.
 func (w *window) dropTargetAt(p driver.Point) *view {
 	root := w.view(w.root)
 	if root == nil {
@@ -543,7 +543,7 @@ func (w *window) dropTargetAt(p driver.Point) *view {
 			if v.viewProps().Disabled {
 				return nil
 			}
-			if isAncestor(scope, v) {
+			if reaches(scope, v) {
 				return v
 			}
 			return nil
@@ -556,8 +556,8 @@ func (w *window) dropTargetAt(p driver.Point) *view {
 }
 
 // valueDropDestination returns the innermost enabled view under client point
-// at accepting valueType and offered actions, bounded by the newest modal,
-// along with its negotiated single action and local/page coordinates.
+// at accepting valueType and offered actions, within the newest modal or above
+// it, along with its negotiated single action and local/page coordinates.
 func (w *window) valueDropDestination(at driver.Point, valueType string, offered driver.DragActions) (dest *view, action driver.DragActions, local, page driver.Point) {
 	if valueType == "" || offered == 0 {
 		return nil, 0, driver.Point{}, driver.Point{}
@@ -570,18 +570,17 @@ func (w *window) valueDropDestination(at driver.Point, valueType string, offered
 	if scope == nil {
 		return nil, 0, driver.Point{}, driver.Point{}
 	}
-	hitPt := at
-	page = at
-	if scope != root {
-		if scope.parent != nil {
-			hitPt = scope.parent.contentPoint(scope.parent.surfacePoint(at))
-		}
-		page = scope.surfacePoint(at)
-	}
-	for v := pick(scope, hitPt); v != nil; v = v.parent {
+	for v := pick(root, at); v != nil; v = v.parent {
 		if act, ok := driver.MatchesValueDrop(v.viewProps(), valueType, offered); ok {
 			if v.viewProps().Disabled {
 				return nil, 0, driver.Point{}, driver.Point{}
+			}
+			if !reaches(scope, v) {
+				return nil, 0, driver.Point{}, driver.Point{}
+			}
+			page = at
+			if scope != root && isAncestor(scope, v) {
+				page = scope.surfacePoint(at)
 			}
 			return v, act, v.surfacePoint(at), page
 		}

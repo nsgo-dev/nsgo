@@ -18,6 +18,7 @@ const (
 	selectionOuterScroll
 	selectionInnerShift
 	selectionDetach
+	selectionScale
 )
 
 type selectionReport struct {
@@ -174,6 +175,43 @@ func TestSelectionMatchesJava(t *testing.T) {
 	}
 	if len(r.buf) != 0 {
 		t.Errorf("Java wrote %d unexpected bytes", len(r.buf))
+	}
+}
+
+// An area shown scaled selects what is under the finger, and reports its selection in its own coordinates.
+func TestSelectionInAScaledArea(t *testing.T) {
+	nodes := selectionFixtures{
+		{content: "first line", frame: driver.Bounds{Origin: driver.Point{X: 10, Y: 20}, Size: driver.Size{Width: 100, Height: 20}}},
+		{content: "second line", frame: driver.Bounds{Origin: driver.Point{X: 10, Y: 50}, Size: driver.Size{Width: 110, Height: 20}}},
+	}
+	// Shown from the host's corner at twice its size, the area's 85, 25 and 70, 55 are at 210, 130 and 180, 190 in the host.
+	steps := []selectionStep{
+		{"scale", selectionScale, 2, 0},
+		{"select a word", selectionWord, 210 - 20, 130 - 40},
+		{"extend to the second line", selectionEnd, 180 - 20, 190 - 40},
+	}
+	want := []string{"", "line", "line\nsecond"}
+	out := runSelectionFixture(t, driver.Point{X: 8, Y: 16}, driver.Point{X: 20, Y: 40}, nodes, steps)
+	r := reader{out}
+	for i, step := range steps {
+		_ = r.byte()
+		if got := r.str(); got != want[i] {
+			t.Errorf("%s: selected %q, want %q", step.name, got, want[i])
+		}
+		for range nodes {
+			_, _ = r.u32(), r.u32()
+		}
+		reports := readSelectionReports(&r)
+		if i == 0 {
+			continue
+		}
+		box := nodes[0].frame
+		if i == 2 {
+			box.Size = driver.Size{Width: 110, Height: 50}
+		}
+		if wantReports := []selectionReport{{text: want[i], box: box}}; !slices.Equal(reports, wantReports) {
+			t.Errorf("%s: reports %+v, want %+v", step.name, reports, wantReports)
+		}
 	}
 }
 

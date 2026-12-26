@@ -313,7 +313,7 @@ func (v *view) scrollBy(d driver.Point) {
 
 // clipOverflow is overflow: clip where the browser has it, which clips
 // as hidden does but lets sticky cells inside reach the scroll view
-// around.
+// around, and which focus cannot scroll.
 var clipOverflow = func() func() string {
 	var value string
 	return func() string {

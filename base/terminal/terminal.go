@@ -561,6 +561,16 @@ func (t *Terminal) finish() {
 // Done is closed once the program exited (or Conn ended).
 func (t *Terminal) Done() <-chan struct{} { return t.done }
 
+// hasEnded reports whether Done is closed.
+func (t *Terminal) hasEnded() bool {
+	select {
+	case <-t.done:
+		return true
+	default:
+		return false
+	}
+}
+
 // ExitCode returns the exit code of the program once it exited: -1 for a
 // program that could not start.
 func (t *Terminal) ExitCode() int { return int(t.code.Load()) }

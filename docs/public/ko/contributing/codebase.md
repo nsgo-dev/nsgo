@@ -36,4 +36,4 @@ NSGo는 하나의 Go 모듈입니다. 앱은 위에서 패키지를 임포트하
 - 네이티브 뷰로, 모든 플랫폼에서 같게. 한 플랫폼에 있는 것은 다른 플랫폼이 흉내 냅니다.
 - C를 손으로 쓰지 않으며, 빌드에는 macOS, Xcode, Go만 필요합니다.
 
-부족한 것은 [로드맵](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)에 있습니다.
+부족한 것은 [GitHub 이슈](https://github.com/nsgo-dev/nsgo/issues)에서 추적합니다.

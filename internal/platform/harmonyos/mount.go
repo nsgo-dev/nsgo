@@ -656,10 +656,10 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 		m.s.bridge.Call("clipread", int(it.Clipboard), int(it.Count))
 	case driver.ItemSetClipboard:
 		m.clipboard = it.Value
-		// The host's clipset takes no sensitive mark yet: ShareOption.LOCALDEVICE needs the committed ArkTS host rebuilt (roadmap).
+		// The host's clipset takes no sensitive mark yet: ShareOption.LOCALDEVICE needs the committed ArkTS host rebuilt (tracked in GitHub issues).
 		m.s.bridge.Call("clipset", it.Value)
 	case driver.ItemClearClipboard:
-		// An ordinary HAP cannot read the pasteboard (ohos.permission.READ_PASTEBOARD is system_basic), so it cannot tell whether another app copied since, and an expiry leaves the text (roadmap).
+		// An ordinary HAP cannot read the pasteboard (ohos.permission.READ_PASTEBOARD is system_basic), so it cannot tell whether another app copied since, and an expiry leaves the text (tracked in GitHub issues).
 	case driver.ItemSetClipboardImage:
 		if data, ok := it.Data().([]byte); ok && len(data) > 0 {
 			m.clipboard = ""
@@ -875,7 +875,7 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 	case driver.ItemImageCacheLimit:
 		m.o.op("il", 0).num(float64(max(it.Bytes, 0)))
 	case driver.ItemTrimMemory:
-		// Pending HarmonyOS host rebuild with API 26 SDK; tracked in docs/roadmap.md.
+		// Pending HarmonyOS host rebuild with API 26 SDK; tracked in GitHub issues.
 	case driver.ItemClearTextSelection:
 		// ArkUI draws selectable text itself; no selection to clear here yet.
 	case driver.ItemSelection:

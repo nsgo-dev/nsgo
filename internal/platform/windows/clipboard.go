@@ -336,7 +336,7 @@ func expandWindowsClipboardReps(items []driver.ClipboardItem) []driver.Clipboard
 }
 
 func encodeWindowsClipboardText(s string) []byte {
-	units := utf16.Encode([]rune(s))
+	units := utf16.Encode([]rune(clipboardLines(s)))
 	out := make([]byte, (len(units)+1)*2)
 	for i, u := range units {
 		binary.LittleEndian.PutUint16(out[i*2:], u)

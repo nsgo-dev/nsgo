@@ -318,3 +318,86 @@ func TestDynamicHandsAViewMenuOn(t *testing.T) {
 		}
 	}
 }
+
+func TestDynamicDoesNotStealHolderViews(t *testing.T) {
+	var step *Signal[int]
+	var h1, h2 *Holder
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		step = NewSignal(cx, 0)
+		h1 = NewHolder(cx, func(*Scope) Node {
+			return View{TestID: "section", Children: []Node{
+				View{TestID: "item", Checked: func() bool { return true }},
+			}}
+		})
+		h2 = NewHolder(cx, func(*Scope) Node {
+			return View{TestID: "section", Children: []Node{
+				View{TestID: "item", Checked: func() bool { return false }},
+			}}
+		})
+		return View{Children: []Node{Dynamic(func(*Scope) Node {
+			holder := h1
+			if step.Get()%2 == 1 {
+				holder = h2
+			}
+			return View{TestID: "wrap", Children: []Node{holder.Place()}}
+		})}}
+	})
+	defer h.root.Dispose()
+	h.commit()
+
+	var findIn func(n *node, testID string) *node
+	findIn = func(n *node, testID string) *node {
+		if n.props.TestID == testID {
+			return n
+		}
+		for _, c := range n.children {
+			if hit := findIn(c, testID); hit != nil {
+				return hit
+			}
+		}
+		return nil
+	}
+	mustFindIn := func(testID string) *node {
+		t.Helper()
+		hit := findIn(h.tree.view, testID)
+		if hit == nil {
+			t.Fatalf("no mounted node %q", testID)
+		}
+		return hit
+	}
+
+	firstSection := mustFindIn("section")
+	firstItem := mustFindIn("item")
+	firstSectionID, firstItemID := firstSection.id, firstItem.id
+
+	step.Set(1)
+	h.commit()
+	secondSection := mustFindIn("section")
+	secondItem := mustFindIn("item")
+	if secondSection == firstSection || secondSection.id == firstSectionID || secondItem == firstItem || secondItem.id == firstItemID {
+		t.Fatalf("second holder stole first holder's view IDs: section %d/%d, item %d/%d",
+			firstSectionID, secondSection.id, firstItemID, secondItem.id)
+	}
+	if firstSection.sent.parent != nil || !firstSection.sent.removed {
+		t.Fatalf("unplaced first holder section was not removed from kept wrapper: parent=%v removed=%v",
+			firstSection.sent.parent, firstSection.sent.removed)
+	}
+	if firstItem.sent.parent != firstSection {
+		t.Fatalf("first holder child parent = %v, want %v", firstItem.sent.parent, firstSection)
+	}
+
+	step.Set(2)
+	h.commit()
+	backSection := mustFindIn("section")
+	backItem := mustFindIn("item")
+	if backSection != firstSection || backSection.id != firstSectionID {
+		t.Fatalf("first holder section changed: got %p (id %d), want %p (id %d)", backSection, backSection.id, firstSection, firstSectionID)
+	}
+	if backItem != firstItem || backItem.id != firstItemID || !backItem.sent.props.Checked {
+		t.Fatalf("first holder item changed or lost checked state: id %d->%d checked=%v", firstItemID, backItem.id, backItem.sent.props.Checked)
+	}
+	if h.tree.nodes[firstItemID] != firstItem || h.tree.nodes[secondItem.id] != secondItem {
+		t.Fatalf("tree node table aliased held views: first=%p want %p, second=%p want %p",
+			h.tree.nodes[firstItemID], firstItem, h.tree.nodes[secondItem.id], secondItem)
+	}
+}
