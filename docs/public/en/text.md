@@ -112,6 +112,21 @@ textview.TextView{
 - **Streaming**: `Options.Streaming` shows a document arriving in pieces, such as a chat reply, without flashing half-written Markdown, while `TextView` parses growing `MarkdownFunc` inputs incrementally (checkpointing settled blocks, fenced code and pipe tables). Apps that transform a streaming `Document` before passing it to `TextView` can use `textview.NewMarkdownStream(opts, extensions...)` and call `stream.Update(source)` on each chunk. `FadeIn` fades new characters in. Set `RenderCustomLive` to update custom blocks in place from a reactive `live func() textview.Custom` getter instead of remounting on every change (returning `nil` falls back to `RenderCustom`).
 - **Spans, images and spoilers**: HTML `<span>` and `<font>` elements that ask for a color or carry `data-*` attributes read as `textview.Span` with their colors and `Attributes`, and `<img>` elements keep their `data-*` attributes in `textview.Image.Attributes`, so an app maps its own markup onto them; `textview.Spoiler` hides its content behind a bar in `PartSpoiler` until pressed, `TextView.SpoilerTooltip` states why, and attachments inside a hidden spoiler take no presses.
 - **Code blocks**: `CodeBlockMaxLines` caps each code block at that many lines and scrolls the rest vertically inside a fixed height, computed from the code's line height and `PartCodeBlockScroll`'s vertical padding before layout so the block never resizes; without a code line height the blocks are not capped.
+- **Headings**: `textview.NewHeadings` given to `TextView.Headings` lists the document's headings for an outline, and finds the view of one by its anchor, for the outline or a link in the document to scroll to:
+
+```go
+headings := textview.NewHeadings(cx)
+textview.TextView{
+	Markdown: guide,
+	Headings: headings,
+	OnLinkPress: func(e textview.LinkPressEvent) {
+		if anchor, ok := strings.CutPrefix(e.URL, "#"); ok {
+			headings.Ref(anchor).Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart})
+		}
+	},
+}
+```
+
 - **Search**: a `textview.Search` finds and highlights text across views:
 
 ```go

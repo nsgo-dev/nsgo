@@ -65,9 +65,12 @@ type TextView struct {
 	Highlighter Highlighter
 	// Search is the search the view joins, else the one ProvideSearch gives the views below it: the view finds its query in the texts it shows, which PartSearch and PartSearchSelected style, and reveals the selected match.
 	Search *Search
+	// Headings, from NewHeadings, are given the document's headings: what an outline lists, and where a link to "#<anchor>" leads.
+	Headings *Headings
 
 	// OnLinkPress receives a pressed link's URL: a heading's anchor is
-	// "#<anchor>", a footnote reference "#footnote-<label>". Nothing opens
+	// "#<anchor>", whose view Headings finds to scroll to, a footnote
+	// reference "#footnote-<label>". Nothing opens
 	// a URL unless OpenLinks; the app decides.
 	OnLinkPress func(LinkPressEvent)
 	// OpenLinks also opens a pressed link outside the app with Scope.OpenURL,
@@ -254,6 +257,9 @@ func (tv TextView) Render(cx *core.Scope) core.Node {
 	}
 	var inc incrementalParser
 	doc := core.NewMemoFunc(cx, func() parsedDoc { return tv.parsed(&inc) }, nil)
+	if tv.Headings != nil {
+		tv.Headings.follow(cx, doc.Get)
+	}
 	var caret func() bool
 	if r.caret != nil {
 		caret = func() bool { return true }
@@ -622,8 +628,21 @@ func (r *renderer) blockAt(cx *core.Scope, b Block, live func() Block, first boo
 		if live != nil {
 			content = func() []Inline { return grown(live, b).Content }
 		}
-		return r.inlineText(cx, at, b.Content, content, caret, core.SelectionBlock{Kind: core.SelectionBlockHeading, Level: level},
+		text := r.inlineText(cx, at, b.Content, content, caret, core.SelectionBlock{Kind: core.SelectionBlockHeading, Level: level},
 			core.Text{Class: r.class(PartHeading, PartHeading1+Part(level-1)), StyleFunc: heading, Role: core.RoleHeader, AccessibilityLevel: func() int { return level }})
+		if r.tv.Headings != nil {
+			// A search has a ref of its own on the text.
+			if text.Ref == nil {
+				text.Ref = new(core.Ref)
+			}
+			r.tv.Headings.shows(cx, func() string {
+				if live != nil {
+					return grown(live, b).Anchor
+				}
+				return b.Anchor
+			}, text.Ref)
+		}
+		return text
 	case Blockquote:
 		var quoted func() []Block
 		if live != nil {
