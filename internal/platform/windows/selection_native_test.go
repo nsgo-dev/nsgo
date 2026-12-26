@@ -187,7 +187,8 @@ func TestLinkTextSelects(t *testing.T) {
 		for _, v := range w.views {
 			if v != nil && v.kind == driver.KindText && v.plain == "link and more text" {
 				b, _ := w.surfaceBounds(v)
-				at = driver.Point{X: b.Origin.X + 2, Y: b.Origin.Y + b.Size.Height/2}
+				// Within the first half of the narrow "l", where a drag starts before it.
+				at = driver.Point{X: b.Origin.X + 1, Y: b.Origin.Y + b.Size.Height/2}
 				width = b.Size.Width
 			}
 		}
