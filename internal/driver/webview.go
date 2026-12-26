@@ -319,6 +319,8 @@ type WebConfig struct {
 	Mobile bool
 	// Inspectable lets the engine's developer tools open the page: core sets it in all but release builds, and there when the app asks.
 	Inspectable bool
+	// RunInBackground keeps the page running while the view is out of sight on Apple platforms, whose WebKit suspends it otherwise. They read this when the native view is first made.
+	RunInBackground bool
 	// DownloadDir is where the view saves what its pages download, a
 	// directory of its own for each (<id>/<file name>); "" saves nothing
 	// unless DownloadStart is set.

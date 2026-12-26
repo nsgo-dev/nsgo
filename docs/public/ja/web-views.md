@@ -18,6 +18,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 - `UserAgent` はユーザーエージェントを置き換え、`UserAgentSuffix` は末尾に追加します。
 - `InjectedJavaScriptBeforeContent` はページ自身のスクリプトより先にスクリプトを実行します。
 - 最初のフレームから `DisplayNone` の下にあるビューは作られず、初めて表示されるまで何も読み込みません。開かれないタブが Web プロセスを消費しないためです。先に読み込むには、その `Ref` の `Reload` を呼びます。後から隠したビューは動き続けます。Linux ではページは必ず表示されるまで待ちます。
+- `RunInBackground` は、非表示のウィンドウの中など、ビューが見えていない間もページを動かし続けます（macOS 14、iOS 17 以降）。設定しないと WebKit は、最後に表示されてから数分後、一度も表示されていなければ読み込みの数秒後に、タイマーも含めてページを停止します。設定してもタイマーはブラウザのバックグラウンドタブのように遅くなり、iOS はバックグラウンドのアプリ全体を停止します。Windows、Linux、Android、Web は、見えていないことを理由にページを停止しません。
 
 tvOS とミニプログラムには Web ビューがありません。そこでは `cx.Env().HasWebView()` が false で、ビューは `OnError` でエラーを報告します。それらのターゲットでは別のものを表示してください。
 

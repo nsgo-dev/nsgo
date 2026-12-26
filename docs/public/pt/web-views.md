@@ -18,6 +18,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 - `UserAgent` substitui o user agent; `UserAgentSuffix` acrescenta a ele.
 - `InjectedJavaScriptBeforeContent` executa um script antes dos da página.
 - Uma view sob `DisplayNone` desde o primeiro quadro não é criada nem carrega nada até aparecer pela primeira vez, então abas nunca abertas não custam um processo web; chame `Reload` na `Ref` dela para carregar a página antes. Ocultada depois, ela continua rodando. No Linux a página sempre espera ser exibida.
+- `RunInBackground` mantém uma página rodando enquanto a view não está à vista, como em uma janela oculta, no macOS 14 e no iOS 17 ou posteriores. Sem isso, o WebKit suspende a página, com os timers, minutos depois de ela aparecer pela última vez, ou segundos depois de carregar se nunca apareceu. Os timers ainda ficam mais lentos, como em uma aba em segundo plano do navegador, e o iOS ainda suspende o app inteiro em segundo plano. Windows, Linux, Android e a web não suspendem uma página por ela não estar à vista.
 
 tvOS e miniprogramas não têm visualização web: `cx.Env().HasWebView()` é false neles, e a view informa um erro por `OnError`. Mostre outra coisa nesses alvos.
 

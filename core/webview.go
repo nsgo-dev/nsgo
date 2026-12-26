@@ -19,7 +19,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
-// WebView shows a web page in the platform's web view, which fills the view and takes its own pointer, wheel and keyboard input. Pages reach the app with window.nsgo.postMessage(data), which OnMessage and OnMessageFrom receive from the pages MessageOrigins allows; Ref.PostMessage dispatches a MessageEvent on the page's window. A view under DisplayNone since it was mounted loads nothing until it first shows, unless Ref.Reload loads it before, which Linux still holds until the page shows; one hidden later keeps running.
+// WebView shows a web page in the platform's web view, which fills the view and takes its own pointer, wheel and keyboard input. Pages reach the app with window.nsgo.postMessage(data), which OnMessage and OnMessageFrom receive from the pages MessageOrigins allows; Ref.PostMessage dispatches a MessageEvent on the page's window. A view under DisplayNone since it was mounted loads nothing until it first shows, unless Ref.Reload loads it before, which Linux still holds until the page shows; one hidden later keeps running, as RunInBackground says.
 type WebView struct {
 	// Source loads about:blank when neither Src nor HTML is set, clearing the previous page and reporting the usual load and navigation events.
 	Source WebSource
@@ -60,6 +60,8 @@ type WebView struct {
 	Mobile bool
 	// Inspectable lets a release build's pages be opened in the engine's developer tools, as every other build's can be: Safari's Develop menu on macOS 13.3 and iOS 16.4 or later, Inspect in the page's own menu on Windows and Linux, and chrome://inspect on Android, where one such view makes every web view of the app inspectable. Leave it unset in what you ship: whoever has the device can then read and run scripts in the pages.
 	Inspectable bool
+	// RunInBackground keeps the page running while the view is out of sight, such as in a hidden window or under DisplayNone, on macOS 14 and iOS 17 or later. WebKit otherwise suspends a page, its timers and scripts included, minutes after it last showed, or seconds after it loaded when it never has. The page's timers still slow down, as in a browser's background tab. Windows, Linux, Android and the web do not suspend a page for its view being out of sight and ignore the setting, and no platform keeps a page going past the system suspending the whole app, as iOS does in the background. It is read when the native view is first made.
+	RunInBackground bool
 	// Media is what the pages may capture through getUserMedia:
 	// WebMicrophone, WebCamera or both. The system still asks the user
 	// for each device once, and a page asking for one Media leaves out is
@@ -293,7 +295,7 @@ func (t *Tree) mountWebView(cx *Scope, parent *node, w WebView) {
 			Headers: cloneWebHeaders(w.Headers), Incognito: w.Incognito, DataStore: w.DataStore, Proxy: w.Proxy.Clone(),
 			SchemeHandlers: webSchemesOf(cx),
 			NoScroll:       w.NoScroll, NoJavaScript: w.NoJavaScript, PinchZoom: w.PinchZoom, BackForwardGestures: w.BackForwardGestures,
-			Mobile: w.Mobile, Inspectable: w.Inspectable || inspectWebViews,
+			Mobile: w.Mobile, Inspectable: w.Inspectable || inspectWebViews, RunInBackground: w.RunInBackground,
 			Media: w.Media, Muted: w.Muted, Subresources: cloneSubresources(w.Subresources), PreserveState: w.PreserveState},
 		loadStart: w.OnLoadStart, load: w.OnLoad, navigation: w.OnNavigationStateChange,
 		loadError: w.OnError, openWindow: w.OnOpenWindow, fullScreen: w.OnFullScreenChange, message: w.OnMessage, messageFrom: w.OnMessageFrom,
