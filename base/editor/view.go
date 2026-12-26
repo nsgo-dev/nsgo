@@ -701,6 +701,9 @@ func (e *ed) rowSpansForSlot(sidx, row int) []core.Span {
 }
 
 func (e *ed) rowSlotLaidOut(sidx int, w float32, fromFrame bool) {
+	if !e.measuredAll {
+		e.widen(w)
+	}
 	sg, ok := e.slotGeo[sidx]
 	if !ok || !sg.nonASCII {
 		return
@@ -715,11 +718,16 @@ func (e *ed) rowSlotLaidOut(sidx int, w float32, fromFrame bool) {
 	}
 	sg.pending = false
 	e.slotGeo[sidx] = sg
+	e.widen(w)
+	e.geoRev.Update(inc)
+}
+
+// widen lets the text scroll sideways to a row w wide.
+func (e *ed) widen(w float32) {
 	if !e.softWrap() && w > e.widestPx+0.5 {
 		e.widestPx = w
 		e.textRev.Update(inc)
 	}
-	e.geoRev.Update(inc)
 }
 
 // mountedRowRef returns the laid-out Text ref for row when it is mounted in

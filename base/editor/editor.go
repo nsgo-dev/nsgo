@@ -1471,8 +1471,12 @@ func (e *ed) reveal(p pos, center bool) {
 		e.scrollY.Set(core.Points(to))
 	}
 	if !e.softWrap() {
-		x := e.xOf(p)
 		cw := e.lineCharW(p.line)
+		if !e.measuredAll {
+			_, px := lineMeasure(e.st.line(p.line), e.st.tab, cw, e.lineWideW(p.line))
+			e.widen(px + float32(e.inlaySum(p.line))*cw)
+		}
+		x := e.xOf(p)
 		sx := float32(e.scrollX.GetUntracked())
 		w := float32(vp.Width) - e.gutterWidth()
 		toX := sx
