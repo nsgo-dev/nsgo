@@ -983,7 +983,7 @@ func (h *richEditHost) syncTextColor() {
 	defer func() { h.suppressNotify-- }()
 	format := h.cf
 	format.textColor = color
-	cf := charFormat2W{charFormatW: charFormatW{cbSize: 116, mask: cfmColor, textColor: color}}
+	cf := charFormat2W{cbSize: 116, mask: cfmColor, textColor: color}
 	h.withoutUndo(func() {
 		h.sendMessage(emSetCharFormat, scfAll|scfNoKBUpdate, uintptr(unsafe.Pointer(&cf)))
 		h.sendMessage(emSetCharFormat, scfDefault|scfNoKBUpdate, uintptr(unsafe.Pointer(&cf)))
