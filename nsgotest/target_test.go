@@ -737,6 +737,36 @@ func TestTargetAnswersTheFilesTheAppOpens(t *testing.T) {
 	}
 }
 
+// A target answers whether the app starts at login from the model, rather than register the test as a login item of whoever runs it.
+func TestTargetAnswersLaunchAtLogin(t *testing.T) {
+	a := Start(t, func(*core.Scope) core.Node { return core.View{} })
+	tg := &target{a: a}
+	a.target = tg
+	defer func() { a.target = nil }()
+	var got []driver.Event
+	do := func(it driver.MountItem) {
+		t.Helper()
+		if !tg.take(0, &it, func(ev driver.Event) { got = append(got, ev) }) {
+			t.Fatalf("the platform was left to do %v", it.Kind)
+		}
+		tg.observe(0, &driver.MountBatch{Items: []driver.MountItem{it}})
+		tg.drain()
+	}
+	do(driver.MountItem{Kind: driver.ItemLaunchAtLogin, Count: 3})
+	do(driver.MountItem{Kind: driver.ItemSetLaunchAtLogin, On: true})
+	do(driver.MountItem{Kind: driver.ItemLaunchAtLogin, Count: 4})
+	want := []driver.Event{
+		{Kind: driver.EventLaunchAtLogin, Count: 3},
+		{Kind: driver.EventLaunchAtLogin, Count: 4, Finished: true},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("answers = %+v, want %+v", got, want)
+	}
+	if len(tg.taken) != 0 {
+		t.Errorf("%d requests taken and never answered", len(tg.taken))
+	}
+}
+
 func TestAdvanceDeterministicFramesMatchHeadlessAndTarget(t *testing.T) {
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	spring := core.LayoutTransition{Curve: core.LayoutSpring, Response: 250 * time.Millisecond, DampingRatio: 0.7}

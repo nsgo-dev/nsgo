@@ -65,7 +65,7 @@ Headless `Settle` stops after 120 passes if the app stays busy. The test log nam
 
 `nsgotest.PinProcessStart(t, t0)` pins `core.ProcessStart()` before the app starts, restoring it at test cleanup. It is process-wide, cannot be used in parallel tests, and does not change `app.Clock`.
 
-`app.RequestQuit(false)` sends a user quit and `app.RequestQuit(true)` sends a forced quit, headless or on macOS. The app’s `OnQuitRequest` handlers can check `q.Forced()`, and approved requests count in `app.Quits`.
+`app.RequestQuit(false)` sends a user quit and `app.RequestQuit(true)` sends a forced quit, headless or on macOS. The app’s `OnQuitRequest` handlers can check `q.Forced()`, and approved requests count in `app.Quits`. `app.LaunchAtLogin` is what `desktop.SetLaunchAtLogin` set and `desktop.LaunchAtLogin` answers, on targets too, which register nothing; set it for a user who changes it in the system's settings, and `app.RefuseLaunchAtLogin` for a system that ignores the app.
 
 `PressWith(selector, core.Modifiers{Shift: true})` and `PressAtWith(selector, at, mods)` hold `Shift`, `Control`, `Alt` or `Platform` for that press only, including its down and up events. Plain presses carry no modifiers. These steps use native input on a target; watchOS rejects modified presses.
 

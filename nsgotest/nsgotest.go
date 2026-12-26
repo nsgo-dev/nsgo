@@ -605,6 +605,9 @@ type App struct {
 	Restarts      int
 	BackUnhandled int
 	backPreview   BackPreview
+	// LaunchAtLogin is whether the system starts the app at login: what desktop.SetLaunchAtLogin set last and desktop.LaunchAtLogin answers. A test sets it for a user who changes it in the system's settings. RefuseLaunchAtLogin leaves it as it is whatever the app asks, as a system does whose user or policy turned the login item off. A target changes no login item, so a test never registers itself on the computer of whoever runs it.
+	LaunchAtLogin       bool
+	RefuseLaunchAtLogin bool
 	// PopupMenu is the context menu the app shows with PopupMenu, at PopupAt, or a tray icon's menu, with a zero PopupAt; nil once it closed.
 	PopupMenu []MenuItem
 	PopupAt   core.Point

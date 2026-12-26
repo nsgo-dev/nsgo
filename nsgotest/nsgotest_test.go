@@ -861,6 +861,38 @@ func TestRevealAndTrashAnswerAsTheTestSays(t *testing.T) {
 	}
 }
 
+// The model keeps whether the app starts at login as the system does: the app's own wish, the user's in the system's settings, and a refusal the app only sees by asking.
+func TestLaunchAtLoginAnswersAsTheSystemHasIt(t *testing.T) {
+	var cx *core.Scope
+	app := Start(t, func(c *core.Scope) core.Node { cx = c; return core.View{} }, Desktop("macos"))
+	expect := func(want bool) {
+		t.Helper()
+		answers := 0
+		desktop.LaunchAtLogin(cx, func(on bool) {
+			answers++
+			if on != want {
+				t.Errorf("starts at login = %v, want %v", on, want)
+			}
+		})
+		app.Settle()
+		if answers != 1 || app.LaunchAtLogin != want {
+			t.Fatalf("%d answers, App.LaunchAtLogin = %v, want one and %v", answers, app.LaunchAtLogin, want)
+		}
+	}
+	set := func(on bool) {
+		desktop.SetLaunchAtLogin(cx, on)
+		app.Settle()
+	}
+	expect(false)
+	set(true)
+	expect(true)
+	app.LaunchAtLogin = false
+	expect(false)
+	app.RefuseLaunchAtLogin = true
+	set(true)
+	expect(false)
+}
+
 // With a desktop environment the main view shows in the main window, whose close CloseWindow asks for: its handlers run newest first, and it closes unless one cancels.
 func TestCloseWindowRunsTheMainWindowsHandlers(t *testing.T) {
 	if Target() != "" {
