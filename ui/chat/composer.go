@@ -70,6 +70,8 @@ type Composer struct {
 	SubmitBehavior core.SubmitBehavior
 	// SubmitBehaviorFunc replaces SubmitBehavior and may change, as an app's own "Press Return to send" setting does, keeping the draft and the focus.
 	SubmitBehaviorFunc func() core.SubmitBehavior
+	// EditorHeight is the editor's least height and may change, for a composer that opens into a page to write a long message in. The editor is otherwise as tall as its text, up to ten lines, which it still is where the text needs more than EditorHeight.
+	EditorHeight func() core.Points
 	// AutoFocus focuses the editor as the composer mounts, as core.Input's.
 	AutoFocus bool
 	// Ref is the editor's, so Ref.Focus focuses it and core.FocusedRef returns it while it has the focus.
@@ -192,6 +194,13 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 	}
 	focused, dragging := core.NewSignal(cx, false), core.NewSignal(cx, false)
 	height := core.NewSignal(cx, core.Points(chatEditorLine))
+	editorHeight := func() core.Points {
+		least := core.Points(0)
+		if m.EditorHeight != nil {
+			least = m.EditorHeight()
+		}
+		return max(height.Get()+2, least)
+	}
 	// Suggest is the first trigger, "@".
 	var triggers []Trigger
 	if m.Suggest != nil {
@@ -308,7 +317,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 			Style: core.Style{Padding: core.Edges{Top: 2, Right: 14, Left: 14}, MinHeight: core.Pt(40), FontSize: 13.5, LineHeight: chatEditorLine,
 				Color: core.ColorText, PlaceholderColor: ui.ColorFaint, SelectionColor: core.ColorSelection, CaretColor: core.ColorAccent},
 			StyleFunc: func() core.Style {
-				return core.Style{Height: core.Pt(height.Get() + 2)}
+				return core.Style{Height: core.Pt(editorHeight())}
 			},
 		}
 		if suggest != nil {
@@ -339,7 +348,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 			Style: core.Style{Padding: core.Edges{Top: 2, Right: 14, Left: 14}, MinHeight: core.Pt(40), FontSize: 13.5, LineHeight: chatEditorLine, TextAlignVertical: core.TextAlignVerticalTop,
 				Color: core.ColorText, PlaceholderColor: ui.ColorFaint, SelectionColor: core.ColorSelection, CaretColor: core.ColorAccent},
 			StyleFunc: func() core.Style {
-				return core.Style{Height: core.Pt(height.Get() + 2)}
+				return core.Style{Height: core.Pt(editorHeight())}
 			}}
 		if suggest != nil {
 			// A combobox while it suggests, as base.Combobox's field is.
