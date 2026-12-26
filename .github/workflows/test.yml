@@ -1143,6 +1143,7 @@ jobs:
           "$NSGO" test -run '^(TestMenuAttachesAndFreesHBITMAPs|TestDialogFiltersHandleNUL|TestSelectionAreaSelectsAcrossTexts|TestClosingAWindowReleasesItsViews|TestRichEditScrollToAndScrollbar|TestDrawnFieldEditsSelectsAndIsCovered|TestHoverFollowsThePointerOverDragAreas)$' ./internal/platform/windows -- -count=1
           "$NSGO" test -run '^TestWindowsPublishesAndClearsNowPlaying$' ./internal/platform/windows
           "$NSGO" test -run '^TestConsumedAltChordKeepsMenusClosed$' ./internal/platform/windows
+          "$NSGO" test -run '^(TestSetForcedUILanguageUpdatesThreadPreferred|TestWindowsBiometricAuthenticateFlow|TestTransparentPanelClippedGlassLive|TestRichEditNativeEditingUndoMaskingScrollAndDraw|TestRichEditFirstLineMatchesTextBaseline|TestLinkTextSelects|TestPrimaryQuitTearsDownSecondaryWindowsPanelTrayAndMainGfx|TestTSFCompositionReachesField)$' ./internal/platform/windows -- -count=1
           "$NSGO" test -run '^(TestExplicitFullScreenRestoresWindowFrame|TestMoveReportsTheStateOfItsFrame)$' ./internal/platform/windows
           "$NSGO" test -run '^(TestRegisteredTextPreviewHandler|TestPreviewFrameCOM|TestNativePreviewSelectionAndClose)$' ./internal/platform/windows -- -count=1 -timeout=90s
           "$NSGO" test -run '^TestCaptionButtonsAndMaterialFollowTheApp$' ./internal/platform/windows
