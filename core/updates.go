@@ -279,7 +279,7 @@ func DiscardStagedUpdate(cx *Scope) {
 	}
 }
 
-// DownloadUpdateInBackground is the core's part of updater.Download: off the graph's goroutine it streams and verifies update's package into dir (DownloadUpdate), cancelling only if no bytes arrive for updateDownloadStallTimeout, reporting download progress to UpdaterStatus and SetTaskProgress, and stages it, replacing any staged before, for InstallStagedUpdate, with UpdaterStatus's Phase UpdateReady. An update the platform prepared itself (UpdateCheck.Restart) stages at once, with no package. The work belongs to the app's root scope rather than cx, so it finishes though the scope that asked is disposed meanwhile; done runs on the graph's goroutine under the root scope, which it is given, with the package's path and what failed.
+// DownloadUpdateInBackground is the core's part of updater.Download: off the graph's goroutine it streams and verifies update's package into dir (DownloadUpdate, or what RootOptions.UpdateDownload answers), cancelling only if no bytes arrive for updateDownloadStallTimeout, reporting download progress to UpdaterStatus and SetTaskProgress, and stages it, replacing any staged before, for InstallStagedUpdate, with UpdaterStatus's Phase UpdateReady. An update the platform prepared itself (UpdateCheck.Restart) stages at once, with no package. The work belongs to the app's root scope rather than cx, so it finishes though the scope that asked is disposed meanwhile; done runs on the graph's goroutine under the root scope, which it is given, with the package's path and what failed.
 func DownloadUpdateInBackground(cx *Scope, update UpdateCheck, dir string, done func(app *Scope, path string, err error)) {
 	app := cx.rt.root
 	rt := app.rt
@@ -295,6 +295,12 @@ func DownloadUpdateInBackground(cx *Scope, update UpdateCheck, dir string, done 
 	app.setUpdaterProgress(UpdateDownloading, 0, initialTotal)
 	app.SetTaskProgress(TaskProgress{State: TaskProgressIndeterminate})
 	stallTimeout := getUpdateDownloadStallTimeout()
+	download := DownloadUpdate
+	if rt.updateDownload != nil {
+		if d := rt.updateDownload(); d != nil {
+			download = d
+		}
+	}
 
 	go func() {
 		ctx, cancel := context.WithCancelCause(context.Background())
@@ -356,7 +362,7 @@ func DownloadUpdateInBackground(cx *Scope, update UpdateCheck, dir string, done 
 			})
 		}
 
-		path, err := DownloadUpdate(ctx, update, dir, onProgress)
+		path, err := download(ctx, update, dir, onProgress)
 		timer.Stop()
 
 		mu.Lock()

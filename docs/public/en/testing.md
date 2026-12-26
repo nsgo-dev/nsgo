@@ -69,6 +69,7 @@ An app started with a function, `nsgo.Run(func(app *core.Scope) {...})`, is test
 - **Windows and tray**: `Surfaces()` lists windows, panels and tray views; `Surface("title:Settings")` acts on one, and `Surface.Window()` reads the window commands it sent. `Trays()` and `Tray("index:0")` inspect live tray icons (`Title`, `Tooltip`, `Icon`, `Template`, `HasView`, `Visible`, `Surface`), and `ClickTray` invokes primary or secondary tray clicks headless and on macOS, Windows and Linux targets. `CloseWindow` and `RequestQuit` test closing.
 - **System**: `HotKey("mod+shift+6")` presses a registered global shortcut (`HotKeyTaken` and `HotKeyUnsupported` simulate failures), `OpenLinks`, `ReceiveShare`, `DropFiles`, `DragFilesOut`, and the requests the app made, such as `app.Shares`, `app.RecentFiles` (`RecentFilesCleared`), `app.FilePicks` and `app.DirectoryPicks` (`PickImages`, `PickFiles` and `PickDirectories` answer headless and on macOS, Windows and Linux targets without opening a system panel).
 - **Saving files**: Headless and on macOS, Windows and Linux, set `app.SaveFile` to return a path in `t.TempDir()`. A nil hook or an empty path cancels. `app.Saves` records requests even if the app refuses the destination. Wait for completion before checking the saved bytes.
+- **Updates**: `app.Update` answers a check, `app.DownloadUpdate` a download with its progress and error, and `app.InstallPackage` an install, all headless ([Test an update](#test-an-update)).
 - **Game controllers**: `ConnectGamepad`, `SetGamepadButton` and `SetGamepadAxis`.
 - **From the app's side**: `app.Post(fn)` runs code on the app's goroutine.
 
@@ -84,6 +85,31 @@ Each step waits until the app settles and its finite animations end; endless ani
 - `nsgotest.VerticalBarEdge` sets the initial vertical bar edge. On a target, `app.SetVerticalBarEdge` changes just that edge without replacing other settings; pass `core.VerticalBarUnspecified` to use the platform's edge.
 - `nsgotest.InterfaceOrientation` sets the initial interface orientation. On a target, `app.SetInterfaceOrientation` changes just the orientation without replacing other settings; pass `0` to use the platform's orientation.
 - Headless runs use the phone idiom; pass `nsgotest.Idiom(core.IdiomDesktop)` for desktop layouts.
+
+### Test an update
+
+An app that shows [its own update UI](building/publishing.md#your-own-update-ui) can be tested headless through every step:
+
+```go
+app := nsgotest.Start(t, Root, nsgotest.Environment(core.Environment{OS: core.OSLinux}))
+app.Update = func(bool) core.UpdateCheck {
+	return core.UpdateCheck{App: "Hello", Current: "1.0", Version: "1.1", Download: "https://example.com/hello-1.1.deb", Size: 1000}
+}
+finish := make(chan error)
+app.DownloadUpdate = func(_ context.Context, _ core.UpdateCheck, progress func(loaded, total int64)) error {
+	progress(400, 1000)
+	return <-finish
+}
+app.Press("text:Update")
+app.WaitFor("text:40%", 5*time.Second)
+finish <- nil // or an error, such as context.Canceled for a cancelled download
+app.WaitFor("text:Restart to update", 5*time.Second)
+```
+
+- Without `DownloadUpdate`, each download succeeds at once.
+- `app.InstallPackage` returns an install's error, and `app.Installs` lists the packages installed. `app.Restarts` counts the restarts `updater.Install` asks for.
+- `app.RequestQuit(false)` quits as the user does, which installs what `updater.InstallOnQuit` readied.
+- Each app has its own answers, so the tests can run in parallel.
 
 ## Time
 

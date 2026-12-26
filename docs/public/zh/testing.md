@@ -66,6 +66,7 @@ func TestMain(m *testing.M) {
 - **窗口**：`Surfaces()` 列出窗口、面板和托盘图标；`Surface("title:Settings")` 操作其中一个。`CloseWindow` 和 `RequestQuit` 测试关闭。
 - **系统**：`OpenLinks`、`ReceiveShare`、`DropFiles`、`DragFilesOut`，以及应用发出的请求，比如 `app.Shares`。
 - **保存文件**：在无窗口测试和 macOS、Windows、Linux 原生测试中，让 `app.SaveFile` 返回 `t.TempDir()` 下的路径。回调为 `nil` 或返回空路径时取消保存。即使应用拒绝了保存位置，`app.Saves` 也会记录请求。等操作完成后再检查写入的字节。
+- **更新**：无窗口模式下，`app.Update` 应答更新检查，`app.DownloadUpdate` 以进度和错误应答下载，`app.InstallPackage` 应答安装（[测试更新](#测试更新)）。
 - **游戏手柄**：`ConnectGamepad`、`SetGamepadButton` 和 `SetGamepadAxis`。
 - **在应用一侧执行**：`app.Post(fn)` 在应用的 goroutine 上运行代码。
 
@@ -76,6 +77,31 @@ func TestMain(m *testing.M) {
 - `nsgotest.NewHTTPTransport` 在进程内应答 HTTP 请求，无窗口模式和 Web 上都能用。
 - `nsgotest.Storage` 带着已保存的数据启动；`nsgotest.Environment` 设置平台、外观、设备形态等；`nsgotest.Locale` 和 `nsgotest.Idiom` 单独设置一项。
 - 无窗口运行默认是手机形态；测试桌面布局请传 `nsgotest.Idiom(core.IdiomDesktop)`。
+
+### 测试更新
+
+展示[自定义更新界面](building/publishing.md#自定义更新界面)的应用可在无窗口模式下逐一测试更新的各个步骤：
+
+```go
+app := nsgotest.Start(t, Root, nsgotest.Environment(core.Environment{OS: core.OSLinux}))
+app.Update = func(bool) core.UpdateCheck {
+	return core.UpdateCheck{App: "Hello", Current: "1.0", Version: "1.1", Download: "https://example.com/hello-1.1.deb", Size: 1000}
+}
+finish := make(chan error)
+app.DownloadUpdate = func(_ context.Context, _ core.UpdateCheck, progress func(loaded, total int64)) error {
+	progress(400, 1000)
+	return <-finish
+}
+app.Press("text:Update")
+app.WaitFor("text:40%", 5*time.Second)
+finish <- nil // 或返回错误，如取消下载时返回 context.Canceled
+app.WaitFor("text:Restart to update", 5*time.Second)
+```
+
+- 未设置 `DownloadUpdate` 时，每次下载都会立即成功。
+- `app.InstallPackage` 返回安装的错误，`app.Installs` 列出已安装的包，`app.Restarts` 统计 `updater.Install` 请求重启的次数。
+- `app.RequestQuit(false)` 模拟用户退出应用，会安装由 `updater.InstallOnQuit` 就绪的更新。
+- 每个应用实例拥有各自的应答钩子，测试可以并行运行。
 
 ## 时间
 

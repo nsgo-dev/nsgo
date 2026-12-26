@@ -282,7 +282,7 @@ Backends exchange view and service messages with `core` through the engine, so `
 - `RuntimeReporter`, which the Linux, Windows, macOS, iOS and Android backends set, lets `core.NativeRuntime` report the fonts and image decoders the backend uses without a surface.
 - `ScopeCleanup`, which `core` sets, registers a cleanup on a scope's running owner, as `Scope.Cleanup` does, and returns what takes it off again, so a `gpu` resource's `Close` leaves nothing on the scope it was created under.
 - `SystemFontLister`, which the Apple, Linux and Windows backends set, lets `core.SystemFonts` enumerate installed font families without a surface.
-- `UpdateDownload` lets `core.DownloadUpdate` use the platform HTTP client without a surface. It verifies and stages the package before installation is requested through the engine.
+- `UpdateDownload` lets `core.DownloadUpdate` use the platform HTTP client without a surface. It verifies and stages the package before installation is requested through the engine. A host answers one app's downloads through `core.RootOptions.UpdateDownload` instead, as `nsgotest` does.
 
 Portable packages build unchanged for every target, with no purego, `syscall` or `unsafe`: `core`, `core/internal/*`, `base` but for `base/terminal`, `ui`, `i18n`, `internal/icumsg`, `mobile`, `web`, `audio`, `devtools`, `devtools/locales`, `desktop`, `icons`, `image/svg`, `nsgotest`, `internal/automation`, `internal/brotli`, `internal/driver`, `internal/appdirs`, `internal/appstartup`, `internal/keystroke`, `internal/mimeinfo`, `internal/layout`, `internal/colorspace`, `internal/tailwind`, `internal/testhost`, the shader compilers and `internal/engine`. No package has cgo files or hand-written C.
 

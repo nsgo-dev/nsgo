@@ -139,7 +139,7 @@ Check `core.Scope.HoldBackgroundTime` with `app.BackgroundTimeHolds`, after `app
 
 Use `nsgotest.SearchIndex()` and `nsgotest.AppShortcuts(static...)` to test Spotlight indexing (`core.IndexItems`, `core.RemoveIndexedItems`, `core.RemoveAllIndexedItems`, `Env.CanIndexItems`) and app shortcuts (`core.SetShortcuts`, `Env.CanSetShortcuts`): inspect `app.IndexedItems()` / `app.Shortcuts()` and deliver links to `OnOpenLinks` with `app.OpenIndexedItem` and `app.OpenShortcut`. Both are process-wide: run these tests sequentially. [Services](https://nsgo.dev/docs/services.md#spotlight-indexing-and-app-shortcuts)
 
-In headless Linux and Android tests, read `app.Installs` and set `app.InstallPackage` to simulate an installer error.
+Test an app's own update UI headless with an `Environment` of Linux, Windows or Android: `app.Update` answers the check, `app.DownloadUpdate` (`func(ctx context.Context, update core.UpdateCheck, progress func(loaded, total int64)) error`) each download, on a goroutine of its own, so block it on a channel to look at the progress and `WaitUntil` for the rest; without it each download succeeds at once. Read `app.Installs` and set `app.InstallPackage` to simulate an installer error. [Test an update](https://nsgo.dev/docs/testing.md#test-an-update)
 
 Use `desktop.RequestRestart` when an app restart must honor its `OnQuitRequest` cancellation or deferred save. Headless tests can inspect `app.Restarts` after answering the handler. [Lifecycle](https://nsgo.dev/docs/services.md#lifecycle-and-the-device)
 

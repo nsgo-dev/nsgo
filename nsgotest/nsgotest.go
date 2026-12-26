@@ -417,6 +417,8 @@ type App struct {
 	UpdateChecks   []bool
 	UpdateRequests []core.UpdateRequest
 	Update         func(background bool) core.UpdateCheck
+	// DownloadUpdate answers each update download the app starts headless (updater.Download, or an update the user or automatic downloads approved): progress reports the bytes read so far, and it returns nil once the package is there, or why the download failed, such as updater.ErrGone or context.Canceled. It runs on a goroutine of its own, as the platform's downloader does, so it may block on a channel while the test looks at a download under way, and WaitUntil waits for what the app hears; ctx ends once the download is given up, as when the test ends. With none each download succeeds at once. The package staged is an empty file named as UpdateCheck.Download, which Installs then lists, and InstallPackage answers its install.
+	DownloadUpdate func(ctx context.Context, update core.UpdateCheck, progress func(loaded, total int64)) error
 	// Picks are the photo picks the app asked for, oldest first. PickImages answers each with the files the user picks; with none the user cancels. It answers headless and under `nsgo test -target` macos, windows and linux, in place of the system's picker; on the other targets the system's picker shows and PickImages is not asked.
 	Picks      []ImagePick
 	PickImages func(r ImagePick) []core.PickedFile
@@ -1104,6 +1106,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		Attest:         a.attest,
 		Updater:        a.updater,
 		UpdaterMirrors: a.updaterMirrors,
+		UpdateDownload: a.updateDownload,
 		Host:           a.host,
 		HotKeys:        true,
 		Windows:        windows,

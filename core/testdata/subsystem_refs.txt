@@ -624,6 +624,8 @@ RootOptions Network
 RootOptions SecretStore
 RootOptions StandardDir
 RootOptions Store
+RootOptions UpdateCheck
+RootOptions UpdateDownloadProgress
 RootOptions UpdaterState
 Scope.Dispose devState.forget
 Scope.disposeDetached devState.forget
@@ -642,6 +644,7 @@ runtime StandardDir
 runtime Store
 runtime Transaction
 runtime UpdateCheck
+runtime UpdateDownloadProgress
 runtime UpdaterState
 runtime accessHooks
 runtime appAddress

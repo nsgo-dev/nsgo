@@ -149,6 +149,8 @@ type RootOptions struct {
 	Updater UpdaterState
 	// UpdaterMirrors are nsgo.yaml's updates.mirrors (UpdaterMirrors).
 	UpdaterMirrors []string
+	// UpdateDownload is asked on the graph's goroutine as each in-app update download starts (DownloadUpdateInBackground) for what carries it out off that goroutine, as DownloadUpdate does, such as nsgotest's answer for one app; nil, or a nil answer, uses DownloadUpdate.
+	UpdateDownload func() func(ctx context.Context, update UpdateCheck, dir string, progress func(UpdateDownloadProgress)) (string, error)
 	// GameServices is a per-app game services backend (such as nsgotest's fake) for package gameservices; nil uses the platform backend.
 	GameServices GameServices
 	// Attest is a per-app device attestation backend (such as nsgotest's fake) for package attest; nil uses the platform backend.
@@ -200,7 +202,7 @@ func NewRoot(opts RootOptions) *Scope {
 		rt.dev = newDevState()
 	}
 	rt.updater = NewSignalFunc(rt.root, opts.Updater, sameUpdaterState)
-	rt.updaterMirrors = opts.UpdaterMirrors
+	rt.updaterMirrors, rt.updateDownload = opts.UpdaterMirrors, opts.UpdateDownload
 	if opts.Host != nil {
 		rt.attachHost(opts.Host)
 	}
@@ -396,6 +398,7 @@ type runtime struct {
 	envProbe            driver.EnvProbe
 	updater             *Signal[UpdaterState]
 	updaterMirrors      []string
+	updateDownload      func() func(context.Context, UpdateCheck, string, func(UpdateDownloadProgress)) (string, error)
 	// restricted says an owner was given an Access (ProvideAccess), so
 	// requests look for one, and access hooks check services and sources against it.
 	restricted bool
