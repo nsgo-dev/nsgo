@@ -62,6 +62,79 @@ func (s *surface) listenFocus(ls *listeners) {
 		}
 	})
 	ls.on(s.host, "keydown", s.tabFocusScope)
+	s.listenRefocus(ls)
+}
+
+// refocus is, in a page inside another, the element that has the focus or is to have it. A page that gives an iframe the keyboard leaves it with the focus on none of its elements, and browsers may keep the iframe from focusing one until then, or until the user acts in it.
+type refocus struct {
+	embedded bool
+	el       js.Value
+	// lost is set as el loses the focus, until the page around this one turns out to have taken it.
+	lost bool
+}
+
+func (s *surface) listenRefocus(ls *listeners) {
+	g, r := js.Global(), &s.refocus
+	if parent := g.Get("parent"); !parent.Truthy() || parent.Equal(g) {
+		return
+	}
+	r.embedded = true
+	ls.on(s.host, "focusin", func(e js.Value) { r.el, r.lost = e.Get("target"), false })
+	ls.on(s.host, "focusout", func(js.Value) {
+		r.lost = true
+		s.settleFocus()
+	})
+	ls.on(g, "blur", func(js.Value) { r.lost = false })
+	// Captured, as Firefox tells only the document when it gets the focus back.
+	ls.add(g, "focus", true, func(js.Value) { s.settleFocus() })
+	// Captured, so the element hears the key: WebKit lets the page focus nothing before the first.
+	ls.add(s.doc, "keydown", true, func(js.Value) { s.takeFocus() })
+}
+
+// settleFocus forgets an element that lost the focus on purpose and gives another its focus back, in a task of its own: the browser sends the events of a click, a Tab or HTMLIFrameElement.focus together, and focuses what was clicked or tabbed to last.
+func (s *surface) settleFocus() {
+	var settle js.Func
+	settle = js.FuncOf(func(js.Value, []js.Value) any {
+		settle.Release()
+		if r := &s.refocus; r.lost || !s.unfocused() && !r.el.Equal(s.doc.Get("activeElement")) {
+			r.el, r.lost = js.Undefined(), false
+		}
+		s.takeFocus()
+		return nil
+	})
+	js.Global().Call("setTimeout", settle, 0)
+}
+
+// takeFocus gives the element that is to have the focus it, if the page has it and no element does.
+func (s *surface) takeFocus() {
+	if r := &s.refocus; r.el.Truthy() && !r.lost && s.unfocused() && s.doc.Call("hasFocus").Bool() {
+		r.el.Call("focus", map[string]any{"preventScroll": true})
+	}
+}
+
+// unfocused reports whether no element has the focus.
+func (s *surface) unfocused() bool {
+	active := s.doc.Get("activeElement")
+	return !active.Truthy() || active.Equal(s.doc.Get("body"))
+}
+
+// focus focuses el for the app, or once the browser lets the page.
+func (s *surface) focus(el js.Value) {
+	embedded := s.refocus.embedded
+	if !embedded || !s.focusRefused() {
+		el.Call("focus")
+	}
+	if embedded && s.unfocused() {
+		s.refocus.el, s.refocus.lost = el, false
+	}
+}
+
+// focusRefused reports whether a permissions policy keeps the page from taking the focus, which the browser would log as an error.
+func (s *surface) focusRefused() bool {
+	const feature = "focus-without-user-activation"
+	policy := s.doc.Get("featurePolicy")
+	return policy.Truthy() && policy.Call("features").Call("includes", feature).Bool() && !policy.Call("allowsFeature", feature).Bool() &&
+		!s.doc.Call("hasFocus").Bool() && !js.Global().Get("navigator").Get("userActivation").Get("isActive").Bool()
 }
 
 // tabFocusScope confines Tab and Shift+Tab to the innermost enclosing

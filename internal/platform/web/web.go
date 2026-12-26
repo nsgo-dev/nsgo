@@ -182,8 +182,9 @@ type surface struct {
 	pointerLock      webPointerLock
 	press            press
 	touch            fingers
-	covers           covers // the modals and what they cover (focus.go)
-	retab            bool   // a batch disabled or enabled a view, or moved one into or out of a disabled one
+	covers           covers  // the modals and what they cover (focus.go)
+	refocus          refocus // what gets the focus back in an embedded page (focus.go)
+	retab            bool    // a batch disabled or enabled a view, or moved one into or out of a disabled one
 	history          history
 	pageHead         pageHeadState
 	screen           browserScreen
@@ -2460,17 +2461,20 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.dom.flush()
 			s.coverViews()
 			if v.kind == driver.KindInput {
-				v.inner.Call("focus")
+				s.focus(v.inner)
 			} else if v.viewProps().FocusStop(v.events) {
-				v.el.Call("focus")
+				s.focus(v.el)
 			}
 		case driver.ItemBlur:
 			s.coverViews()
+			el := v.el
 			if v.kind == driver.KindInput {
-				v.inner.Call("blur")
-			} else {
-				v.el.Call("blur")
+				el = v.inner
 			}
+			if s.refocus.el.Equal(el) {
+				s.refocus.el = js.Undefined()
+			}
+			el.Call("blur")
 		}
 	}
 	s.dom.flush()

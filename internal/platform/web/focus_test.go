@@ -130,3 +130,104 @@ func TestPressFocusesAnEmbeddedPage(t *testing.T) {
 		t.Fatalf("a press in a focused page called window.focus")
 	}
 }
+
+// In an iframe the browser refuses the focus, a view the app focused has it once the page around gives the iframe the keyboard, each time it does, unless the app or the user moved the focus on.
+func TestFocusReturnsWithTheKeyboard(t *testing.T) {
+	doc := requireBrowserDoc(t)
+	win, object := js.Global(), js.Global().Get("Object")
+	focused := false
+	fn := func(f func() any) js.Func {
+		fn := js.FuncOf(func(js.Value, []js.Value) any { return f() })
+		t.Cleanup(fn.Release)
+		return fn
+	}
+	stub := func(on js.Value, name string, value any) {
+		was := object.Call("getOwnPropertyDescriptor", on, name)
+		object.Call("defineProperty", on, name, map[string]any{"value": value, "configurable": true})
+		t.Cleanup(func() {
+			if was.Truthy() {
+				object.Call("defineProperty", on, name, was)
+			} else {
+				win.Get("Reflect").Call("deleteProperty", on, name)
+			}
+		})
+	}
+	stub(win, "parent", object.New())
+	stub(win.Get("navigator"), "userActivation", map[string]any{"isActive": false})
+	stub(doc, "hasFocus", fn(func() any { return focused }))
+	stub(doc, "featurePolicy", map[string]any{
+		"features":      fn(func() any { return []any{"focus-without-user-activation"} }),
+		"allowsFeature": fn(func() any { return false }),
+	})
+
+	var pad core.Ref
+	var scope *core.Scope
+	stop := func(id string, ref *core.Ref) core.Node {
+		return core.View{TestID: id, Ref: ref, Style: core.Style{Height: core.Pt(30)}, Focusable: func() bool { return true }}
+	}
+	s, mount := mountTestSurface(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		return core.View{Children: []core.Node{stop("pad", &pad), stop("other", nil)}}
+	})
+	s.engine.Sync()
+	find := func(id string) js.Value { return mount.Call("querySelector", "[data-testid="+id+"]") }
+	do := func(f func()) {
+		done := make(chan struct{})
+		scope.Post(func() { f(); scope.Post(func() { close(done) }) })
+		<-done
+		time.Sleep(30 * time.Millisecond)
+	}
+	event := func(name string) { win.Call("dispatchEvent", win.Get("Event").New(name)) }
+	// take takes the keyboard from the page and its elements, and give gives it back, as the page around does.
+	take := func() {
+		focused = false
+		doc.Get("activeElement").Call("blur")
+		event("blur")
+		time.Sleep(30 * time.Millisecond)
+	}
+	give := func() {
+		focused = true
+		event("focus")
+		time.Sleep(30 * time.Millisecond)
+	}
+	check := func(step string, want js.Value) {
+		t.Helper()
+		if got := doc.Get("activeElement"); !got.Equal(want) {
+			t.Fatalf("%s: %s has the focus, want %s", step, got.Get("outerHTML").String(), want.Get("outerHTML").String())
+		}
+	}
+	body := doc.Get("body")
+
+	do(pad.Focus)
+	check("without the keyboard", body)
+	give()
+	check("given the keyboard", find("pad"))
+	take()
+	check("the keyboard taken", body)
+	give()
+	check("given the keyboard again", find("pad"))
+	do(pad.Blur)
+	take()
+	give()
+	check("blurred by the app", body)
+	take()
+	do(pad.Focus)
+	do(pad.Blur)
+	give()
+	check("focused and blurred by the app without the keyboard", body)
+	do(pad.Focus)
+	find("pad").Call("blur")
+	doc.Call("dispatchEvent", win.Get("KeyboardEvent").New("keydown", map[string]any{"key": "a"}))
+	check("a key right after a click blurred it", body)
+	time.Sleep(30 * time.Millisecond)
+	take()
+	give()
+	check("blurred by a click", body)
+	take()
+	do(pad.Focus)
+	focused = true
+	event("focus")
+	find("other").Call("focus")
+	time.Sleep(30 * time.Millisecond)
+	check("another view clicked", find("other"))
+}
