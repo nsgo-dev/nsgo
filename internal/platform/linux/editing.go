@@ -380,8 +380,12 @@ func (w *window) configure(v *view, in *driver.InputConfig) {
 			gtkEntrySetAlignment(v.entry, 0)
 		}
 	}
+	if in.Disabled && w.focus == v {
+		// GTK takes the focus from an editor it makes insensitive without its focus controller's leave, and that controller then reports no enter as the field takes the focus again, so the focus leaves first.
+		w.focusEntry(nil)
+	}
 	gtkWidgetSetSensitive(v.entry, boolInt(!in.Disabled))
-	// GTK takes the focus from an editor it makes insensitive without its focus controller's leave, so the blur is reported here, after the composition finished above.
+	// A window that is not up keeps its focus: the blur is reported here.
 	if in.Disabled && w.focus == v {
 		w.focus = nil
 		w.keyMatcher.Reset()

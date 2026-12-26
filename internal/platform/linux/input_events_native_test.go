@@ -256,3 +256,30 @@ func TestOppositeParagraphs(t *testing.T) {
 		}
 	}
 }
+
+// A field disabled while it has the focus reports one blur, and takes the focus again once it is enabled.
+func TestADisabledFieldTakesTheFocusAgain(t *testing.T) {
+	runTextSteps(t, "input-disabled", func(l *eventLog, cx *core.Scope) []core.Node {
+		disabled := core.NewSignal(cx, false)
+		var nodes []core.Node
+		for i, name := range []string{"a", "lines"} {
+			in := loggedInput(l, name, core.Input{Multiline: i == 1, Disabled: disabled.Get, OnChange: func(string) { disabled.Set(true) }})
+			in.OnKeyPress, in.OnSelectionChange = nil, nil
+			nodes = append(nodes, in)
+		}
+		enable := loggedInput(l, "enable", core.Input{OnChange: func(string) { disabled.Set(false) }})
+		enable.OnKeyPress, enable.OnSelectionChange, enable.OnFocus, enable.OnBlur = nil, nil, nil, nil
+		return append(nodes, enable)
+	},
+		textStep{"click a", clicks(50, 15, 1), "a:focus"},
+		textStep{"disabling a", types("x"), "a:blur"},
+		textStep{"click enable", clicks(50, 75, 1), ""},
+		textStep{"enabling a", types("x"), ""},
+		textStep{"click a again", clicks(50, 15, 1), "a:focus"},
+		textStep{"click lines", clicks(50, 45, 1), "a:blur lines:focus"},
+		textStep{"disabling lines", types("x"), "lines:blur"},
+		textStep{"click enable again", clicks(50, 75, 1), ""},
+		textStep{"enabling lines", types("x"), ""},
+		textStep{"click lines again", clicks(50, 45, 1), "lines:focus"},
+	)
+}
