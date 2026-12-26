@@ -27,9 +27,11 @@ type TagInput struct {
 	// such as "Remove design".
 	RemoveLabel func(tag string) string
 	// Label names the field for assistive technology.
-	Label  string
-	TestID string
-	Style  core.Style
+	Label string
+	// LabelFunc binds a changing Label.
+	LabelFunc func() string
+	TestID    string
+	Style     core.Style
 }
 
 // Render implements core.Node.
@@ -92,7 +94,7 @@ func (in TagInput) Render(cx *core.Scope) core.Node {
 			BorderColor: core.ColorBorder, Background: ColorRaised, Color: core.ColorText}),
 			Children: []core.Node{core.Text{ContentFunc: tag, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1)}}, remove}}
 	}
-	field := base.Input{Value: draft.Get, Placeholder: in.Placeholder, Disabled: in.Disabled, Label: in.Label,
+	field := base.Input{Value: draft.Get, Placeholder: in.Placeholder, Disabled: in.Disabled, Label: in.Label, LabelFunc: in.LabelFunc,
 		Style: TypeBody.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(80), MinWidth: core.Pt(80), Height: core.Pt(chipSize),
 			Padding: core.Symmetric(0, 4),
 			Color:   core.ColorText, PlaceholderColor: ColorFaint, SelectionColor: core.ColorSelection, CaretColor: core.ColorAccent}),
