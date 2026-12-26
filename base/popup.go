@@ -338,7 +338,7 @@ func modalLayer(st *popup, motion *popupMotion, m core.Modal, d Dialog) core.Nod
 		nodes = append(nodes, core.Show{When: motion.closing.Get, Then: func(*core.Scope) core.Node {
 			return core.View{Style: parts.Fill, OnPress: func(core.PressEvent) {}, NoFocus: true}
 		}})
-		m.Children = nodes
+		m.Children, m.Closing = nodes, motion.closing.Get
 		// This owner shows only the modal, so its binding rests while another modal covers it (core.Scope.OnKey).
 		if confirm := st.confirm(d.OnConfirm); confirm != nil {
 			cx.OnKey("enter", confirm)

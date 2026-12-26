@@ -208,3 +208,86 @@ func TestDoubleClickTogglesAPopoversTrigger(t *testing.T) {
 		}
 	})
 }
+
+// A double click that opens a popup again on its way out leaves it open too, and a later press closes it. The opener is under the popup, or above it as a toast's action, and goes as it is pressed.
+func TestDoubleClickKeepsWhatItReopened(t *testing.T) {
+	fade := core.Style{Transition: core.Transition{Duration: 300 * time.Millisecond, Properties: core.TransitionOpacity}}
+	gone := core.Style{Opacity: core.Alpha(0)}
+	dim := core.Style{Background: core.RGBA(0, 0.3)}
+	for _, c := range []struct {
+		name  string
+		above bool
+		// covered says the leaving popup keeps presses from the opener.
+		covered bool
+		popup   func(o *opener, content core.Node) core.Node
+	}{
+		{name: "dialog", covered: true},
+		{name: "dialog under the opener", above: true},
+		{name: "sheet", popup: func(o *opener, content core.Node) core.Node {
+			return base.Sheet{Open: o.open.Get, OnOpenChange: o.changed, BackdropStyle: dim, Children: []core.Node{content}}
+		}},
+		{name: "popover", popup: func(o *opener, content core.Node) core.Node {
+			return core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(200), Top: core.Pt(200)}, Children: []core.Node{
+				base.Popover{Open: o.open.Get, OnOpenChange: o.changed, PopupStyle: fade, EndingStyle: gone, Trigger: core.Text{Content: "More"}, Children: []core.Node{content}},
+			}}
+		}},
+	} {
+		if c.popup == nil {
+			c.popup = func(o *opener, content core.Node) core.Node {
+				return base.Dialog{Open: o.open.Get, OnOpenChange: o.changed, Animation: core.ModalNone, BackdropStyle: dim, PopupStyle: fade, EndingStyle: gone, Children: []core.Node{content}}
+			}
+		}
+		for _, idiom := range []core.Idiom{core.IdiomDesktop, core.IdiomPhone} {
+			t.Run(c.name+map[bool]string{true: "/desktop", false: "/phone"}[idiom == core.IdiomDesktop], func(t *testing.T) {
+				o := &opener{button: new(core.Ref), inside: new(core.Ref)}
+				o.app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
+					o.open = core.NewSignal(cx, false)
+					var button core.Node = core.View{Ref: o.button, TestID: "open", Role: core.RoleButton,
+						Style:   core.Style{Position: core.Absolute, Left: core.Pt(20), Top: core.Pt(70), Width: core.Pt(80), Height: core.Pt(40)},
+						OnPress: func(core.PressEvent) { o.open.Set(true) }}
+					if c.above {
+						view := button
+						button = core.Show{When: func() bool { return !o.open.Get() }, Then: func(*core.Scope) core.Node {
+							return core.Overlay{Topmost: true, PointerEvents: core.PointerEventsBoxNone, Children: []core.Node{view},
+								Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Width: core.Pct(100), Height: core.Pct(100)}}
+						}}
+					}
+					return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{button, c.popup(o,
+						core.View{Ref: o.inside, TestID: "inside", Style: core.Style{Width: core.Pt(60), Height: core.Pt(40)}, OnPress: func(core.PressEvent) {}})}}
+				}, nsgotest.ManualFrames(), nsgotest.Size(400, 400),
+					nsgotest.Environment(core.Environment{Idiom: idiom, HardwareKeyboard: idiom == core.IdiomDesktop}))
+				// The button's middle, wherever it is now.
+				press := func() {
+					t.Helper()
+					in, _ := o.inside.Bounds()
+					o.app.PressAt("id:inside", core.Point{X: 60 - in.Origin.X, Y: 90 - in.Origin.Y})
+				}
+				o.app.Press("id:open")
+				o.app.Advance(2 * time.Second)
+				o.open.Set(false)
+				o.app.Settle()
+				o.app.Advance(50 * time.Millisecond)
+				if !o.app.Exists("id:inside") {
+					t.Fatal("it left before its exit")
+				}
+				press()
+				if o.open.Get() == c.covered {
+					t.Fatalf("a press as it leaves opened it: %v, want %v", o.open.Get(), !c.covered)
+				}
+				if c.covered {
+					return
+				}
+				o.app.Advance(100 * time.Millisecond)
+				press()
+				if len(o.reasons) != 0 || !o.open.Get() {
+					t.Fatalf("the second click asked to close it: %v", o.reasons)
+				}
+				o.app.Advance(2 * time.Second)
+				press()
+				if len(o.reasons) != 1 {
+					t.Errorf("a later press outside asked %v, want one close", o.reasons)
+				}
+			})
+		}
+	}
+}

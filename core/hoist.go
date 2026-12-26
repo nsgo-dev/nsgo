@@ -25,7 +25,7 @@ type hoistNode struct {
 	// fixed is a view hoisted while its position is Fixed.
 	fixed  bool
 	placed OverlayPosition
-	// streak marks the presses it opened on (driver.PressStreak.Open).
+	// streak marks the presses it last opened on (markOpened).
 	streak uint64
 	// reported is a modal's size and insets when the platform presents
 	// it at a size of its own (EventModalSize); dismissed says the platform closed it, as when a sheet is swiped away; shown and dismissReported keep OnShown and OnDismissed from firing twice; owners is the modal's scope chain at mount, since Scope disposal clears parent links before EventModalDismissed arrives.
@@ -393,9 +393,7 @@ func (t *Tree) placeFrames() {
 func (t *Tree) hoist(n *node, h *hoistNode) {
 	h.host = t.hostOf(n)
 	n.ownExtra().hoist = h
-	if h.streak = t.streak.Open(t.rt.clock.Now(), t.reported.DoubleClickInterval); h.streak != 0 {
-		t.streakOpened = true
-	}
+	t.markOpened(h)
 	if h.modal != nil || h.topmost() {
 		t.backPlaces = nil
 	}
@@ -408,6 +406,13 @@ func (t *Tree) hoist(n *node, h *hoistNode) {
 	}
 	// The root's layout places it, whatever boundary holds it.
 	t.markLayout(n)
+}
+
+// markOpened marks the presses h opens on, as it mounts and as it opens again on its way out.
+func (t *Tree) markOpened(h *hoistNode) {
+	if h.streak = t.streak.Open(t.rt.clock.Now(), t.reported.DoubleClickInterval); h.streak != 0 {
+		t.streakOpened = true
+	}
 }
 
 // addHosted puts hoisted node n among what host hosts: last, or below the Topmost overlays there when it is none, so they stay on top in the order they came in.
@@ -498,6 +503,9 @@ func (t *Tree) mountOverlay(cx *Scope, parent *node, o Overlay) {
 		cx.renderEffect(func() {
 			if closing := closingFn(); closing != h.closing {
 				h.closing = closing
+				if !closing {
+					t.markOpened(h)
+				}
 				t.pointerStyled, t.pointersMoved = true, true
 				t.mark(n)
 			}
@@ -533,6 +541,17 @@ func (t *Tree) mountModal(cx *Scope, parent *node, m Modal) {
 	}
 	spec := modalSpec(m)
 	t.hoist(n, &hoistNode{modal: &spec, reported: NewSignal[*modalSize](cx, nil), owners: owners})
+	if m.Closing != nil {
+		var was bool
+		cx.renderEffect(func() {
+			closing := m.Closing()
+			if was && !closing {
+				t.markOpened(n.hoist)
+				t.changed = true
+			}
+			was = closing
+		})
+	}
 	// What it covers leaves the keymap (keyActive).
 	t.keysChanged = true
 	t.backPlaces = nil
