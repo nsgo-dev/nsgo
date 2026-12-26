@@ -206,6 +206,75 @@ func TestTextsArePlacedByAlignAndBaseline(t *testing.T) {
 	}
 }
 
+func TestDrawTextDoesNotCreateTrackAndPreservesState(t *testing.T) {
+	d := &Drawing{}
+	font := Font{Size: 10}
+
+	// Default align/baseline after a RoundRect must not allocate drawTrack.
+	d.BeginPath().RoundRect(0, 0, 80, 24, 6).Fill()
+	d.FillText("abcd", 10, 20, font)
+	if d.track != nil {
+		t.Fatal("FillText unexpectedly initialized drawTrack")
+	}
+	if op := d.Ops[len(d.Ops)-1]; op.TextAlign() != TextAlignStart || op.TextBaseline() != BaselineAlphabetic || op.X1 != 0 || op.Y1 != 0 {
+		t.Fatalf("default FillText = %+v", op)
+	}
+
+	// Save / SetTextAlign / SetTextBaseline / FillText / Restore / StrokeText.
+	d.Save().SetTextAlign(TextAlignCenter).SetTextBaseline(BaselineTop).FillText("abcd", 100, 50, font)
+	if op := d.Ops[len(d.Ops)-1]; op.TextAlign() != TextAlignCenter || op.TextBaseline() != BaselineTop || op.X1 != -12 || op.Y1 != 8 {
+		t.Fatalf("saved FillText = %+v, want center/top (-12, 8)", op)
+	}
+	d.Restore().StrokeText("abcd", 100, 50, font)
+	if d.track != nil {
+		t.Fatal("Save/Restore/StrokeText unexpectedly initialized drawTrack")
+	}
+	if op := d.Ops[len(d.Ops)-1]; op.TextAlign() != TextAlignStart || op.TextBaseline() != BaselineAlphabetic || op.X1 != 0 || op.Y1 != 0 {
+		t.Fatalf("restored StrokeText = %+v, want start/alphabetic (0, 0)", op)
+	}
+
+	// Mismatched Restore leaves current align/baseline untouched.
+	d.SetTextAlign(TextAlignEnd).SetTextBaseline(BaselineBottom).Restore().FillText("ab", 0, 0, font)
+	if d.track != nil {
+		t.Fatal("mismatched Restore unexpectedly initialized drawTrack")
+	}
+	if op := d.Ops[len(d.Ops)-1]; op.TextAlign() != TextAlignEnd || op.TextBaseline() != BaselineBottom || op.X1 != -12 || op.Y1 != -2 {
+		t.Fatalf("after mismatched Restore = %+v, want end/bottom (-12, -2)", op)
+	}
+
+	// FillTextBox and StrokeTextBox also avoid drawTrack.
+	d.FillTextBox("aaaa bb", 10, 20, 30, font)
+	d.StrokeTextBox("ab", 0, 0, 30, font)
+	if d.track != nil {
+		t.Fatal("FillTextBox/StrokeTextBox unexpectedly initialized drawTrack")
+	}
+
+	// AppendDrawing propagates align/baseline state without triggering drawTrack.
+	src := (&Drawing{}).SetTextAlign(TextAlignCenter).SetTextBaseline(BaselineMiddle)
+	d.AppendDrawing(src)
+	d.FillText("ab", 0, 0, font)
+	if d.track != nil {
+		t.Fatal("AppendDrawing + FillText unexpectedly initialized drawTrack")
+	}
+	if op := d.Ops[len(d.Ops)-1]; op.TextAlign() != TextAlignCenter || op.TextBaseline() != BaselineMiddle || op.X1 != -6 || op.Y1 != 3 {
+		t.Fatalf("after AppendDrawing = %+v, want center/middle (-6, 3)", op)
+	}
+
+	// Calling tracked() later sees the exact same align/baseline state.
+	tr := d.tracked()
+	if tr.st.align != TextAlignCenter || tr.st.baseline != BaselineMiddle {
+		t.Fatalf("tracked state = (%v, %v), want (%v, %v)", tr.st.align, tr.st.baseline, TextAlignCenter, BaselineMiddle)
+	}
+
+	// Reset restores default align/baseline and clears saved stack.
+	d.Save().SetTextAlign(TextAlignRight).SetTextBaseline(BaselineTop)
+	d.Reset()
+	d.FillText("ab", 0, 0, font)
+	if op := d.Ops[len(d.Ops)-1]; op.TextAlign() != TextAlignStart || op.TextBaseline() != BaselineAlphabetic || op.X1 != 0 || op.Y1 != 0 {
+		t.Fatalf("after Reset = %+v, want start/alphabetic (0, 0)", op)
+	}
+}
+
 type testNode uint32
 
 func (n testNode) AnimatedNodeID() uint32 { return uint32(n) }

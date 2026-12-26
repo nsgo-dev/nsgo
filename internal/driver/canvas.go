@@ -74,7 +74,10 @@ type Drawing struct {
 	shaded        bool
 	textRendering TextRendering
 	// dither marks later painting ops as dithered (SetDither).
-	dither bool
+	dither       bool
+	textAlign    TextAlign
+	textAlignSet bool
+	textBaseline TextBaseline
 	// saved keeps the settings above for Restore.
 	saved []savedDrawing
 	// lease counts active platform retains on a pooled drawing (nil for
@@ -236,6 +239,9 @@ func (d *Drawing) Reset() {
 	d.shaded = false
 	d.textRendering = TextRenderingAuto
 	d.dither = false
+	d.textAlign = 0
+	d.textAlignSet = false
+	d.textBaseline = BaselineAlphabetic
 	clear(d.saved)
 	d.saved = d.saved[:0]
 	clear(d.fontFamilies)
@@ -300,6 +306,16 @@ type savedDrawing struct {
 	shader        *Shader
 	textRendering TextRendering
 	dither        bool
+	textAlign     TextAlign
+	textAlignSet  bool
+	textBaseline  TextBaseline
+}
+
+func (d *Drawing) currentTextAlign() TextAlign {
+	if !d.textAlignSet {
+		return TextAlignStart
+	}
+	return d.textAlign
 }
 
 // drawText stores the text string and font payload for a DrawFillText or
@@ -381,6 +397,22 @@ func (d *Drawing) AppendDrawing(src *Drawing) *Drawing {
 	// Spans are 1-to-1 with DrawVertices / DrawAtlas ops; remap their starts below.
 	d.Ops = slices.Grow(d.Ops, len(src.Ops))
 	for _, op := range src.Ops {
+		switch op.Kind {
+		case DrawSave:
+			d.saved = append(d.saved, savedDrawing{d.sampling, d.colorSpace, d.shader, d.textRendering, d.dither, d.textAlign, d.textAlignSet, d.textBaseline})
+		case DrawRestore:
+			if n := len(d.saved); n != 0 {
+				s := d.saved[n-1]
+				d.saved[n-1] = savedDrawing{}
+				d.saved = d.saved[:n-1]
+				d.sampling, d.colorSpace, d.shader, d.textRendering, d.dither, d.textAlign, d.textAlignSet, d.textBaseline = s.sampling, s.colorSpace, s.shader, s.textRendering, s.dither, s.textAlign, s.textAlignSet, s.textBaseline
+			}
+		case DrawTextAlign:
+			d.textAlign = op.TextAlign()
+			d.textAlignSet = true
+		case DrawTextBaseline:
+			d.textBaseline = op.TextBaseline()
+		}
 		if op.data > 0 {
 			switch op.Kind {
 			case DrawImage:
@@ -1616,7 +1648,7 @@ func (d *Drawing) pathOp(o DrawOp) *Drawing {
 }
 
 func (d *Drawing) Save() *Drawing {
-	d.saved = append(d.saved, savedDrawing{d.sampling, d.colorSpace, d.shader, d.textRendering, d.dither})
+	d.saved = append(d.saved, savedDrawing{d.sampling, d.colorSpace, d.shader, d.textRendering, d.dither, d.textAlign, d.textAlignSet, d.textBaseline})
 	return d.op(DrawOp{Kind: DrawSave})
 }
 
@@ -1625,7 +1657,7 @@ func (d *Drawing) Restore() *Drawing {
 		s := d.saved[n-1]
 		d.saved[n-1] = savedDrawing{}
 		d.saved = d.saved[:n-1]
-		d.sampling, d.colorSpace, d.shader, d.textRendering, d.dither = s.sampling, s.colorSpace, s.shader, s.textRendering, s.dither
+		d.sampling, d.colorSpace, d.shader, d.textRendering, d.dither, d.textAlign, d.textAlignSet, d.textBaseline = s.sampling, s.colorSpace, s.shader, s.textRendering, s.dither, s.textAlign, s.textAlignSet, s.textBaseline
 	}
 	return d.op(DrawOp{Kind: DrawRestore})
 }
@@ -2011,6 +2043,8 @@ func (d *Drawing) SetShadow(color Color, dx, dy, blur float32) *Drawing {
 // at: start and left put it at their left end, end and right at their
 // right end, center at their middle.
 func (d *Drawing) SetTextAlign(a TextAlign) *Drawing {
+	d.textAlign = a
+	d.textAlignSet = true
 	return d.op(DrawOp{Kind: DrawTextAlign, attr: uint8(a)})
 }
 
@@ -2037,6 +2071,7 @@ func (d *Drawing) SetDither(on bool) *Drawing {
 // SetTextBaseline sets which line of later texts the point they are
 // drawn at sits on.
 func (d *Drawing) SetTextBaseline(b TextBaseline) *Drawing {
+	d.textBaseline = b
 	return d.op(DrawOp{Kind: DrawTextBaseline, attr2: uint8(b)})
 }
 
@@ -2054,8 +2089,7 @@ func (d *Drawing) StrokeText(text string, x, y float32, font Font) *Drawing {
 
 func (d *Drawing) drawText(kind DrawKind, text string, x, y float32, font Font) *Drawing {
 	font = drawFont(font)
-	t := d.tracked()
-	align, baseline := t.st.align, t.st.baseline
+	align, baseline := d.currentTextAlign(), d.textBaseline
 	op := DrawOp{Kind: kind, X: x, Y: y, data: d.addText(text, font), attr: uint8(align), attr2: uint8(baseline)}
 	if align == TextAlignCenter || align == TextAlignEnd || align == TextAlignRight ||
 		baseline != BaselineAlphabetic {

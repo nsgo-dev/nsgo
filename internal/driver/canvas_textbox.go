@@ -65,7 +65,7 @@ func (d *Drawing) StrokeTextBox(text string, x, y, width float32, font Font) *Dr
 
 func (d *Drawing) drawTextBox(kind DrawKind, text string, x, y, width float32, font Font) *Drawing {
 	font = drawFont(font)
-	align := d.tracked().st.align
+	align := d.currentTextAlign()
 	for _, line := range d.WrapText(text, width, font) {
 		s := strings.TrimRightFunc(line.Text, unicode.IsSpace)
 		if s == "" {
