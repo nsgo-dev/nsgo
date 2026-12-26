@@ -632,7 +632,8 @@ func (w *window) frame() {
 	if c != nil && layered {
 		p.split = &split{c: c, width: uint32(client.Right), height: uint32(client.Bottom)}
 	}
-	clear := colorF{1, 1, 1, 1}
+	edge := w.edgeColor()
+	clear := colorOf(edge)
 	if w.baseComposed && (w.transparent || w.backdrop != backdropNone) {
 		clear = colorF{}
 	}
@@ -681,7 +682,7 @@ func (w *window) frame() {
 			return
 		}
 	}
-	w.swap.setEdge(w.edgeColor())
+	w.swap.setEdge(edge)
 	presentHR := w.swap.present(changed, changedAll, w.gpuPresent)
 	if failed(presentHR) {
 		w.handleFrameFailure(uint32(presentHR), isDeviceLostHR(presentHR))

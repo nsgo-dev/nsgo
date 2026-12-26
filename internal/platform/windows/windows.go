@@ -3426,23 +3426,28 @@ func (w *window) reportModality(message uint32, wParam, lParam uintptr) {
 	}
 }
 
-// background is the color behind v: its own or its nearest ancestor's.
+// background is the color behind v: its own or its nearest ancestor's, or
+// the window's background in its appearance.
 func background(v *view) driver.Color {
+	var w *window
 	for ; v != nil; v = v.parent {
+		if w == nil {
+			w = v.window
+		}
 		s := v.viewStyle()
 		if s.Background&0xff != 0 && (s.Effects == nil || !s.Effects.BackgroundClipText) {
 			return s.Background
 		}
 	}
-	return driver.RGB(0xffffff)
+	return windowBackground(w != nil && w.shownDark())
 }
 
 // edgeColor is the opaque background of the topmost view that fills the
 // window, the root or one of its descendants each filling its parent,
-// or the frame's clear color: what a frame shows along its right and
-// bottom edges.
+// or the window's background in its appearance: what a frame shows along
+// its right and bottom edges.
 func (w *window) edgeColor() driver.Color {
-	c := driver.RGB(0xffffff)
+	c := windowBackground(w.shownDark())
 	for v := w.view(w.root); v != nil; {
 		if s := v.viewStyle(); s.Background&0xff == 0xff && (s.Effects == nil || !s.Effects.BackgroundClipText) {
 			c = s.Background

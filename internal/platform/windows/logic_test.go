@@ -420,6 +420,21 @@ func TestWheelTurnsTheViewsAlongItsAxis(t *testing.T) {
 	}
 }
 
+func TestEdgeColorAndBackgroundFollowAppearance(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		w := &window{env: driver.Environment{Dark: dark}}
+		root := &view{id: 1, window: w}
+		w.root, w.views = 1, []*view{nil, root}
+		want := windowBackground(dark)
+		if got := w.edgeColor(); got != want {
+			t.Errorf("dark %v: edgeColor = %08x, want %08x", dark, got, want)
+		}
+		if got := background(root); got != want {
+			t.Errorf("dark %v: background = %08x, want %08x", dark, got, want)
+		}
+	}
+}
+
 func TestBackgroundIsTheNearestOpaqueAncestor(t *testing.T) {
 	root := &view{id: 1, style: &driver.ViewStyle{Background: driver.RGB(0x112233)}}
 	clear := &view{id: 2, parent: root}
