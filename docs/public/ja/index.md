@@ -48,7 +48,7 @@ Go のエンジンがアプリの状態、スタイル、レイアウト、テ�
 
 ## 現状
 
-今後の計画は[ロードマップ](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)にあります。NSGo は [Native Shell](https://github.com/longbridge/nsh) の設計を Go に移植したものです。
+今後の計画は [GitHub の issues](https://github.com/nsgo-dev/nsgo/issues) で管理しています。NSGo は [Native Shell](https://github.com/longbridge/nsh) の設計を Go に移植したものです。
 
 ## どこから始めるか
 

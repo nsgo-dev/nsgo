@@ -36,4 +36,4 @@ Paket hanya mengimpor ke bawah; `internal/moduletest/layering_test.go` memeriksa
 - View native, sama di setiap platform: yang dimiliki satu platform, ditiru yang lain.
 - Tanpa C yang ditulis tangan, dan hanya macOS, Xcode, dan Go untuk build.
 
-Yang belum ada tercantum di [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
+Yang belum ada dilacak di [issue GitHub](https://github.com/nsgo-dev/nsgo/issues).

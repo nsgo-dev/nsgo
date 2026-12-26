@@ -11,8 +11,8 @@ import (
 
 // Borders whose sides differ, which a CALayer's own border cannot draw:
 // the ring between the outer rounded rectangle and the inner one, inset
-// by each side's width, is filled by a shape sublayer under the
-// children, one per side color, each masked to its side's wedge as CSS
+// by each side's width, is filled by a shape sublayer over the
+// children, as the layer's own border is, one per side color, each masked to its side's wedge as CSS
 // splits the corners.
 
 var (
@@ -42,16 +42,15 @@ type ring struct {
 	continuous   bool
 	// sides are the shape layers: only [0] when every side has one color.
 	sides [4]objc.ID
-	host  objc.ID // layer currently hosting sides; zero means layer itself
 }
 
 // rings are the layers drawing per-side borders.
 var rings = map[objc.ID]*ring{}
 
-// setBorders draws vs's per-side borders on layer, or removes them when its border is uniform. tr animates them when it lists borders, skipping fill color transitions while PropBorderColor is bound.
+// setBorders draws vs's per-side borders on layer, or removes them when its border is uniform or dashed, which decor strokes. tr animates them when it lists borders, skipping fill color transitions while PropBorderColor is bound.
 func setBorders(layer objc.ID, vs *driver.ViewStyle, tr *driver.Transition, bound uint16) {
 	r := rings[layer]
-	if vs.Borders == (driver.Edges{}) {
+	if vs.Borders == (driver.Edges{}) || vs.BorderStyle.Dashed() {
 		ForgetBorders(layer)
 		return
 	}
@@ -87,41 +86,6 @@ func ForgetBorders(layer objc.ID) {
 		}
 		delete(rings, layer)
 	}
-}
-
-// MoveBorders rehomes a per-side border above a backdrop's layer while keeping the view's children above it. Passing zero puts it back on layer.
-func MoveBorders(layer, host objc.ID) {
-	r := rings[layer]
-	if r == nil {
-		return
-	}
-	if host == 0 {
-		host = layer
-	}
-	if r.host == host {
-		return
-	}
-	r.host = host
-	for _, side := range r.sides {
-		if side != 0 {
-			side.Send(sel("removeFromSuperlayer"))
-			host.Send(sel("addSublayer:"), side)
-			r.orient(side, layer)
-		}
-	}
-}
-
-// orient draws side as layer would: a host whose content is not flipped as layer's is, as AppKit's tint view under a flipped view, would draw the ring upside down, a top border at the bottom.
-func (r *ring) orient(side, layer objc.ID) {
-	host := r.host
-	if host == 0 {
-		host = layer
-	}
-	t := affine{A: 1, D: 1}
-	if objc.Send[bool](host, sel("contentsAreFlipped")) != objc.Send[bool](layer, sel("contentsAreFlipped")) {
-		t.D = -1
-	}
-	side.Send(sel("setAffineTransform:"), t)
 }
 
 // remove takes away side i's layer.
@@ -161,13 +125,9 @@ func (r *ring) layout(layer objc.ID, tr, fillTr *driver.Transition) {
 			if fresh {
 				side = objc.ID(Class("CAShapeLayer")).Send(selNew)
 				side.Send(sel("setFillRule:"), NSString("even-odd"))
-				parent := layer
-				if r.host != 0 {
-					parent = r.host
-				}
-				parent.Send(sel("insertSublayer:atIndex:"), side, uint32(0))
+				side.Send(selSetZPos, Z(zStroke))
+				InsertSublayerOrdered(layer, side)
 				r.sides[i] = side
-				r.orient(side, layer)
 			}
 			side.Send(selSetFrame, bounds)
 			color := CGColor(colors[i])

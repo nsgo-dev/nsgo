@@ -303,3 +303,50 @@ func named(e core.KeyEvent) core.KeyEvent {
 	e.Code = ""
 	return e
 }
+
+// Escape on Android goes back once a press: a held one closes one modal, and one only a handler that declines hears leaves the app where it is.
+func TestAndroidHardwareKeyEscapeGoesBack(t *testing.T) {
+	if nsgotest.Target() != "android" {
+		t.Skip("checks what Android makes of Escape")
+	}
+	var modals *core.Signal[int]
+	var asked atomic.Int32
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		modals = core.NewSignal(cx, 3)
+		cx.OnBackPress(func() bool { asked.Add(1); return false })
+		var layers []core.Node
+		for i := range 3 {
+			layers = append(layers, core.Show{When: func() bool { return modals.Get() > i }, Then: func(*core.Scope) core.Node {
+				return core.Modal{TestID: "modal", OnRequestClose: func(string) { modals.Set(i) }}
+			}})
+		}
+		return core.View{Children: append(layers, core.Text{TestID: "open", ContentFunc: func() string { return strconv.Itoa(modals.Get()) }})}
+	}, nsgotest.Size(300, 180))
+	open := func(want string) {
+		t.Helper()
+		app.Settle()
+		if got := app.Find("id:open").Text; got != want {
+			t.Fatalf("%s modals are open, want %s", got, want)
+		}
+	}
+	app.Key("escape")
+	open("2")
+	for range 4 {
+		app.KeyDown("escape")
+	}
+	open("1")
+	app.KeyUp("escape")
+	open("1")
+	app.Key("escape")
+	open("0")
+	app.Key("escape")
+	app.Settle()
+	if asked.Load() != 1 || app.BackUnhandled != 0 {
+		t.Fatalf("Escape asked the declining handler %d times and left the app %d times, want 1 and 0", asked.Load(), app.BackUnhandled)
+	}
+	app.Back()
+	app.Settle()
+	if app.BackUnhandled != 1 {
+		t.Fatalf("Back left the app %d times, want once", app.BackUnhandled)
+	}
+}

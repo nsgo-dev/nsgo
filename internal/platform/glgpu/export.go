@@ -124,6 +124,13 @@ func (c *glGPUContext) SetImporter(imp ExternalImporter)                   { c.i
 func (c *glGPUContext) SetCUDA(cu CUDAInterop)                             { c.cuda = cu }
 func (c *glGPUContext) SetDefaultBlobCache(bc driver.GPUPipelineBlobCache) { c.defaultBlobCache = bc }
 
+// SetSurfaceFormat sets the swapchain color format used for internal surface-color targets.
+func (c *glGPUContext) SetSurfaceFormat(f driver.GPUTextureFormat) {
+	if f != driver.GPUFormatUndefined {
+		c.surfaceFormat = f
+	}
+}
+
 // ImportedTextureCount reports how many currently live textures GPUOpImportTexture opened.
 func (c *glGPUContext) ImportedTextureCount() int {
 	n := 0

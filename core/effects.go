@@ -297,7 +297,8 @@ func Saturate(f float32) Filter { return Filter{Kind: FilterSaturate, Amount: f}
 func Sepia(f float32) Filter { return Filter{Kind: FilterSepia, Amount: f} }
 
 // DropShadow draws a shadow of what the view draws, in its shape rather
-// than its box's: offset, blur radius and color.
+// than its box's: offset, blur radius and color. As a box shadow's, the
+// blur's standard deviation is half its radius.
 func DropShadow(offset Point, blur Points, c Color) Filter {
 	return Filter{Kind: FilterDropShadow, Shadow: BoxShadow{Offset: offset, Blur: blur, Color: c}}
 }

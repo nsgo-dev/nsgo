@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 	"unicode"
@@ -71,6 +72,11 @@ func (w *window) openClipboard() error {
 	}
 }
 
+// clipboardLines ends text's lines with CR LF, as CF_UNICODETEXT has them; Win32 edit controls show no break at a lone line feed.
+func clipboardLines(text string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n")
+}
+
 // setClipboard puts text on the clipboard and reports whether it did; it does not while another app keeps the clipboard open.
 func (w *window) setClipboard(text string) (ok bool) {
 	if w.openClipboard() != nil {
@@ -78,7 +84,7 @@ func (w *window) setClipboard(text string) (ok bool) {
 	}
 	defer closeClipboard.Call()
 	emptyClipboard.Call()
-	units := utf16.Encode([]rune(text + "\x00"))
+	units := utf16.Encode([]rune(clipboardLines(text) + "\x00"))
 	size := uintptr(len(units) * 2)
 	h, _, _ := globalAlloc.Call(gmemMoveable, size)
 	if h == 0 {
@@ -98,7 +104,7 @@ func (w *window) setClipboard(text string) (ok bool) {
 	return true
 }
 
-// clipboard returns the clipboard's text, "" when it holds none.
+// clipboard returns the clipboard's text, its lines ended by line feeds as NSGo's text has them, "" when it holds none.
 func (w *window) clipboard() string {
 	if w.openClipboard() != nil {
 		return ""
@@ -109,7 +115,8 @@ func (w *window) clipboard() string {
 	if len(data) < 2 {
 		return ""
 	}
-	return syscall.UTF16ToString(unsafe.Slice((*uint16)(unsafe.Pointer(&data[0])), len(data)/2))
+	text := syscall.UTF16ToString(unsafe.Slice((*uint16)(unsafe.Pointer(&data[0])), len(data)/2))
+	return strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text)
 }
 
 // editing reports whether a text field or a page has the keyboard focus.

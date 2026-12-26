@@ -355,7 +355,8 @@ type EmojiPicker struct {
 	Invalid           func() bool
 	OnSelect          func(Emoji)
 	OnHighlightChange func(*Emoji)
-	// OnCancel runs on Escape when the search query is empty.
+	// OnCancel runs on Escape when the search query is empty. Without it that
+	// Escape goes on to what is around the picker, such as a popover.
 	OnCancel func()
 	Ref      *EmojiPickerRef
 
@@ -1030,13 +1031,6 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 			}
 		})
 		bind("space", core.KeyNotEditing, false, st.accept)
-		bind("escape", core.KeyAlways, false, func() {
-			if !p.NoSearch && core.Untracked(cx, query) != "" {
-				setQuery("")
-			} else if p.OnCancel != nil {
-				p.OnCancel()
-			}
-		})
 		// Left/right move across the grid when not editing text.
 		bind("left", core.KeyNotEditing, true, func() {
 			delta := -1
@@ -1054,6 +1048,18 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 		})
 		return nil
 	}}
+
+	// Escape clears a query, and with none it is OnCancel's, or without one
+	// goes on to what is around the picker, such as a popover.
+	clears := func() bool { return !p.NoSearch && query() != "" }
+	escapeKey := bindWhile(func() bool { return keysActive() && (p.OnCancel != nil || clears()) }, core.KeyAlways, false,
+		controlKey{"escape", false, func() {
+			if core.Untracked(cx, clears) {
+				setQuery("")
+			} else if p.OnCancel != nil {
+				p.OnCancel()
+			}
+		}})
 
 	// Bind left/right with KeyAlways while search field is focused and empty.
 	emptyFieldNav := core.Show{When: func() bool {
@@ -1355,7 +1361,7 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 	if p.Footer != nil {
 		children = append(children, p.Footer)
 	}
-	children = append(children, keys, emptyFieldNav)
+	children = append(children, keys, escapeKey, emptyFieldNav)
 
 	return core.View{
 		Ref:  root,

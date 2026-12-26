@@ -11,6 +11,7 @@ import android.graphics.fonts.FontStyle;
 import android.graphics.fonts.SystemFonts;
 import android.os.Build;
 import android.text.Layout;
+import android.text.Spannable;
 import android.text.SpannableString;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -23,6 +24,7 @@ import android.text.style.LeadingMarginSpan;
 import android.text.style.LineHeightSpan;
 import android.text.style.MetricAffectingSpan;
 import android.text.style.ReplacementSpan;
+import android.text.style.TabStopSpan;
 import android.view.Gravity;
 import java.io.DataInputStream;
 import java.io.File;
@@ -745,6 +747,42 @@ final class Text {
         }
     }
 
+    /** A stop of a text with tabs, every eight spaces of the text's own font, letter spacing included, as CSS does: Android's own are 20 pixels apart. */
+    private static final class TabStop implements TabStopSpan {
+        /** The most stops of a text, as each is a span: a line reaches past them only when it is some 500 tabs wide. */
+        private static final int MOST = 500;
+        private final int at;
+
+        private TabStop(int at) {
+            this.at = at;
+        }
+
+        @Override
+        public int getTabStop() {
+            return at;
+        }
+
+        /** Gives text, in style and with its other spans set, the stops its longest line can reach. */
+        static void set(Spannable text, Style style, TextPaint paint) {
+            int tabs = 0, most = 0;
+            for (int i = 0; i < text.length(); i++) {
+                char c = text.charAt(i);
+                if (c == '\t') most = Math.max(most, ++tabs);
+                else if (c == '\n') tabs = 0;
+            }
+            if (most == 0) return;
+            // Letter spacing apart, which Android 15 trims from a run's ends.
+            TextPaint space = new TextPaint(paint);
+            space.setLetterSpacing(0);
+            float every = 8 * (space.measureText(" ") + style.letterSpacing);
+            if (every < 1) return;
+            int stops = Math.min((int) (Layout.getDesiredWidth(text, paint) / every) + most + 1, MOST);
+            for (int i = 1; i <= stops; i++) {
+                text.setSpan(new TabStop(Math.round(i * every)), 0, text.length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE);
+            }
+        }
+    }
+
     /** Text prepared once, then measured at any width and laid out at its final size. */
     static final class Prepared {
         private final CharSequence text;
@@ -761,9 +799,11 @@ final class Text {
 
         Prepared(String text, Style style, int maxLines, int ellipsize, Shadow shadow, List<Span> spans,
                 List<Attachment> attachments, float indent) {
+            this.paint = style.paint();
             boolean decorated = spans.isEmpty() && style.drawsDecoration();
             this.indent = indent > 0 ? Math.round(indent) : 0;
-            if (style.lineHeight > 0 || !spans.isEmpty() || !attachments.isEmpty() || decorated || this.indent > 0) {
+            if (style.lineHeight > 0 || !spans.isEmpty() || !attachments.isEmpty() || decorated || this.indent > 0
+                    || text.indexOf('\t') >= 0) {
                 SpannableString spanned = new SpannableString(text);
                 if (this.indent > 0) {
                     // StaticLayout indents the first line of every paragraph the span covers, on its leading side.
@@ -815,11 +855,11 @@ final class Text {
                     spanned.setSpan(new Placeholder(a.width, a.height, a.align, a.descent), at, at + 1,
                             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 }
+                TabStop.set(spanned, style, paint);
                 this.text = spanned;
             } else {
                 this.text = text;
             }
-            this.paint = style.paint();
             if (shadow != null && (shadow.color >>> 24) != 0) {
                 // A zero radius would remove the shadow layer.
                 paint.setShadowLayer(Math.max(0.01f, shadow.radius), shadow.dx, shadow.dy, shadow.color);
@@ -1091,6 +1131,9 @@ final class Text {
                 anyVisible = appendLineSlice(lineText, text, spanned, lineStart, lineEnd);
             }
             if (!anyVisible || lineText.length() == 0) continue;
+            for (TabStop stop : spanned.getSpans(0, text.length(), TabStop.class)) {
+                lineText.setSpan(stop, 0, lineText.length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE);
+            }
             int width = Math.max(layout.getWidth(), (int) Math.ceil(Layout.getDesiredWidth(lineText, paint)) + 16);
             TextDirectionHeuristic dir = layout.getParagraphDirection(i) < 0
                     ? TextDirectionHeuristics.RTL : TextDirectionHeuristics.LTR;

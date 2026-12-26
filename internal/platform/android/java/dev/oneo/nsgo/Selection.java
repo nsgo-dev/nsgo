@@ -33,7 +33,9 @@ import java.util.List;
  * handles and its floating toolbar with Copy and Select all; the handles
  * move the ends, and a tap elsewhere clears it. It follows the model of
  * internal/driver/selection.go, on the UI thread, with Android's word
- * boundaries (BreakIterator). Points are in the host view's pixels.
+ * boundaries (BreakIterator). Points are in the host view's pixels, and
+ * the texts' boxes in the area's, so what is around the area may move,
+ * scale and turn it.
  */
 final class Selection {
     /** A place in the area's texts: a text by its index, and a UTF-16 offset. */
@@ -55,10 +57,20 @@ final class Selection {
         void onSelectionChange(String text, int x, int y, int width, int height);
     }
 
+    /** Maps points between the host view and one in it. */
+    interface Places {
+        /** The point x, y of view in the host. */
+        float[] toHost(View view, float x, float y);
+
+        /** The host's point x, y in view, or null when a transform leaves view no area. */
+        float[] fromHost(View view, float x, float y);
+    }
+
     private final ViewGroup host;
+    private final Places places;
     final View area;
     private final Listener listener;
-    /** The area's texts in document order, and their content boxes in the host. */
+    /** The area's texts in document order, and their content boxes in the area. */
     private final List<TextNode> texts = new ArrayList<>();
     private final List<Rect> boxes = new ArrayList<>();
     private Position start, end;
@@ -70,28 +82,39 @@ final class Selection {
     /** Whether a drag moves the start. */
     private boolean movesStart;
     private ActionMode toolbar;
-    private final int[] at = new int[2], hostAt = new int[2], areaAt = new int[2];
+    private final int[] hostAt = new int[2];
     /** The extent (in area pixels) and text last reported. */
     private int toldX, toldY, toldWidth, toldHeight;
     private String toldText = "";
 
-    Selection(ViewGroup host, View area) {
-        this(host, area, null);
-    }
-
-    Selection(ViewGroup host, View area, Listener listener) {
+    Selection(ViewGroup host, View area, Listener listener, Places places) {
         this.host = host;
         this.area = area;
         this.listener = listener;
+        this.places = places;
     }
 
-    /** Lists the area's texts again, with their boxes in the host. */
+    /** Lists the area's texts again, with their boxes in it. */
     private void list() {
         texts.clear();
         boxes.clear();
-        host.getLocationInWindow(hostAt);
-        area.getLocationInWindow(areaAt);
         walk(area);
+    }
+
+    /** The box in the area, or in the host with inHost, around the content of t. */
+    private Rect box(TextNode t, boolean inHost) {
+        float left = Float.MAX_VALUE, top = Float.MAX_VALUE, right = -Float.MAX_VALUE, bottom = -Float.MAX_VALUE;
+        int w = t.layout().getWidth(), h = t.layout().getHeight();
+        for (int corner = 0; corner < 4; corner++) {
+            float[] p = places.toHost(t, t.textX() + (corner % 2) * w, t.textY() + (corner / 2) * h);
+            if (!inHost) p = places.fromHost(area, p[0], p[1]);
+            if (p == null) return new Rect(0, 0, 0, 0);
+            left = Math.min(left, p[0]);
+            top = Math.min(top, p[1]);
+            right = Math.max(right, p[0]);
+            bottom = Math.max(bottom, p[1]);
+        }
+        return new Rect(Math.round(left), Math.round(top), Math.round(right), Math.round(bottom));
     }
 
     private void walk(View v) {
@@ -99,12 +122,8 @@ final class Selection {
         if (v instanceof TextNode) {
             TextNode t = (TextNode) v;
             if (t.selectable != Protocol.SELECTABLE_OFF && t.layout() != null) {
-                t.getLocationInWindow(at);
-                Rect b = new Rect(at[0] - hostAt[0] + t.textX(), at[1] - hostAt[1] + t.textY(), 0, 0);
-                b.right = b.left + t.layout().getWidth();
-                b.bottom = b.top + t.layout().getHeight();
                 texts.add(t);
-                boxes.add(b);
+                boxes.add(box(t, false));
             }
             return;
         }
@@ -139,27 +158,33 @@ final class Selection {
         return true;
     }
 
-    /** The offset nearest the point x, y in text i's box, clamped into it. */
+    /** The offset nearest the host's point x, y in text i, clamped into it. */
     private int offsetAt(int i, float x, float y) {
-        Rect b = boxes.get(i);
-        Layout l = texts.get(i).layout();
-        float px = Math.min(Math.max(x, b.left), b.right) - b.left;
-        float py = Math.min(Math.max(y, b.top), b.bottom - 1) - b.top;
+        TextNode t = texts.get(i);
+        Layout l = t.layout();
+        float[] p = places.fromHost(t, x, y);
+        if (p == null) return 0;
+        p[0] -= t.textX();
+        p[1] -= t.textY();
+        float px = Math.min(Math.max(p[0], 0), l.getWidth());
+        float py = Math.min(Math.max(p[1], 0), l.getHeight() - 1);
         int offset = l.getOffsetForHorizontal(l.getLineForVertical((int) py), px);
         CharSequence c = l.getText();
         if (offset > 0 && offset < c.length() && Character.isLowSurrogate(c.charAt(offset))) offset--;
-        if (x > b.right && continues(i + 1) && isTrailingLineSpace(c, offset)) {
+        if (p[0] > l.getWidth() && continues(i + 1) && isTrailingLineSpace(c, offset)) {
             return c.length();
         }
         return offset;
     }
 
-    /** The position under x, y, by the hit-testing rule of selection.go; null without texts. */
-    private Position hit(float x, float y) {
+    /** The position under the host's point hostX, hostY, by the hit-testing rule of selection.go; null without texts. */
+    private Position hit(float hostX, float hostY) {
         int count = texts.size();
-        if (count == 0) return null;
+        float[] at = places.fromHost(area, hostX, hostY);
+        if (count == 0 || at == null) return null;
+        float x = at[0], y = at[1];
         for (int i = 0; i < count; i++) {
-            if (boxes.get(i).contains((int) x, (int) y)) return new Position(i, offsetAt(i, x, y));
+            if (boxes.get(i).contains((int) x, (int) y)) return new Position(i, offsetAt(i, hostX, hostY));
         }
         int nearest = -1;
         float best = 0;
@@ -172,7 +197,7 @@ final class Selection {
                 best = d;
             }
         }
-        if (nearest >= 0) return new Position(nearest, offsetAt(nearest, x, y));
+        if (nearest >= 0) return new Position(nearest, offsetAt(nearest, hostX, hostY));
         int above = -1, below = -1;
         for (int i = count - 1; i >= 0; i--) {
             if (boxes.get(i).bottom <= y) {
@@ -200,10 +225,12 @@ final class Selection {
         CharSequence c = content(p.text);
         if (p.offset > c.length()) return p;
         int before = p.offset - Character.charCount(Character.codePointBefore(c, p.offset));
-        Rect b = boxes.get(p.text);
-        float localX = x - b.left;
-        float localY = y - b.top;
-        Layout l = texts.get(p.text).layout();
+        TextNode t = texts.get(p.text);
+        float[] at = places.fromHost(t, x, y);
+        if (at == null) return p;
+        float localX = at[0] - t.textX();
+        float localY = at[1] - t.textY();
+        Layout l = t.layout();
         int line = l.getLineForOffset(before);
         float top = l.getLineTop(line);
         float bottom = l.getLineBottom(line);
@@ -355,8 +382,8 @@ final class Selection {
         int x = 0, y = 0, width = 0, height = 0;
         String selected = "";
         if (bottom > top) {
-            x = left - (areaAt[0] - hostAt[0]);
-            y = top - (areaAt[1] - hostAt[1]);
+            x = left;
+            y = top;
             width = right - left;
             height = bottom - top;
             selected = text();
@@ -405,15 +432,17 @@ final class Selection {
         return l.getText().length() > 0 && l.isRtlCharAt(h == 0 ? Math.min(p.offset, l.getText().length() - 1) : Math.max(p.offset - 1, 0));
     }
 
-    /** The caret of end h: x at the edge of what it selects, and its line's top and bottom, in the host. */
+    /** The caret of end h in the host: x at the edge of what it selects at its line's bottom, the line's top and bottom there, and the caret's middle. */
     private float[] caret(int h) {
         Position p = end(h);
-        Rect b = boxes.get(p.text);
-        Layout l = texts.get(p.text).layout();
+        TextNode t = texts.get(p.text);
+        Layout l = t.layout();
         int line = l.getLineForOffset(p.offset);
         boolean rtlLine = l.getParagraphDirection(line) == Layout.DIR_RIGHT_TO_LEFT;
-        float x = rtlAt(h) == rtlLine ? l.getPrimaryHorizontal(p.offset) : l.getSecondaryHorizontal(p.offset);
-        return new float[] {b.left + x, b.top + l.getLineTop(line), b.top + l.getLineBottom(line)};
+        float x = t.textX() + (rtlAt(h) == rtlLine ? l.getPrimaryHorizontal(p.offset) : l.getSecondaryHorizontal(p.offset));
+        float[] top = places.toHost(t, x, t.textY() + l.getLineTop(line));
+        float[] bottom = places.toHost(t, x, t.textY() + l.getLineBottom(line));
+        return new float[] {bottom[0], top[1], bottom[1], (top[0] + bottom[0]) / 2, (top[1] + bottom[1]) / 2};
     }
 
     /**
@@ -473,8 +502,8 @@ final class Selection {
                     // Where the finger is from the caret's middle, kept as it moves.
                     float[] c = caret(h);
                     beginDrag(h);
-                    grab[0] = x - c[0];
-                    grab[1] = y - (c[1] + c[2]) / 2;
+                    grab[0] = x - c[3];
+                    grab[1] = y - c[4];
                     hideToolbar();
                     break;
                 }
@@ -640,11 +669,10 @@ final class Selection {
             public void onGetContentRect(ActionMode mode, View view, Rect out) {
                 if (start == null) return;
                 float[] a = caret(0), b = caret(1);
-                out.set((int) Math.min(a[0], b[0]), (int) a[1], (int) Math.max(a[0], b[0]) + 1, (int) b[2]);
+                out.set((int) Math.min(a[0], b[0]), (int) Math.min(a[1], a[2]), (int) Math.max(a[0], b[0]) + 1, (int) Math.max(b[1], b[2]));
                 if (start.text != end.text || a[1] != b[1]) {
-                    Rect area = boxes.get(start.text);
-                    out.left = Math.min(out.left, area.left);
-                    out.right = Math.max(out.right, boxes.get(end.text).right);
+                    out.left = Math.min(out.left, box(startText, true).left);
+                    out.right = Math.max(out.right, box(endText, true).right);
                 }
             }
         }, ActionMode.TYPE_FLOATING);

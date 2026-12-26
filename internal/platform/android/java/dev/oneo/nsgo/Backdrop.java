@@ -400,6 +400,10 @@ final class Backdrop {
         }
 
         static void drawContainer(ViewGroup container, Canvas canvas, Host host, Callbacks cb, State state) {
+            Box.cut(canvas, container, c -> drawUncut(container, c, host, cb, state));
+        }
+
+        private static void drawUncut(ViewGroup container, Canvas canvas, Host host, Callbacks cb, State state) {
             state.clearCulled();
             Source passed = state.inherited;
             if (passed != null) {

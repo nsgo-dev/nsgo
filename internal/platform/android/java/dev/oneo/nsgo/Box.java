@@ -11,6 +11,8 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
+import android.graphics.RenderEffect;
+import android.graphics.RenderNode;
 import android.graphics.Shader;
 import android.graphics.SweepGradient;
 import android.graphics.drawable.Drawable;
@@ -133,28 +135,96 @@ final class Box extends GradientDrawable implements BackgroundClipText {
         return box != null && box.clip || view.getClipToOutline();
     }
 
-    /**
-     * Draws the outer shadows and clips the following View.draw to the body's
-     * corners, wrapping the whole view (outer shadows, body, children and
-     * outline) under clipPath and maskImage when set. The border is left to end.
-     */
-    static int begin(Canvas canvas, View view) {
-        Box box = background(view);
-        if (box == null) return -1;
-        box.borderOver = true;
-        boolean hasCut = box.look.clipPath != null;
-        boolean hasMask = box.look.mask != null;
-        boolean hasClip = box.clip;
-        if (!hasCut && !hasMask && !hasClip) return -1;
-        int w = view.getWidth(), h = view.getHeight();
-        if (hasCut) {
-            // The clip path cuts all the view draws, its outer shadows and outline too: end restores it after them.
-            canvas.save();
-            canvas.clipPath(box.cut(w, h));
+    /** What a view draws of itself. */
+    interface Painter {
+        void draw(Canvas canvas);
+    }
+
+    /** The filters of a view with a clip path or a mask, from Android 12, null for none: a RenderEffect of the view's own would also filter their edges. */
+    private Filter filter;
+
+    /** A render node of the view's drawing, filtered; apart from Box so older Android versions never load RenderEffect. */
+    private static final class Filter {
+        final RenderNode node = new RenderNode("nsgo-filter");
+        /** Whether node is recording, so what the view draws meanwhile goes to it, uncut. */
+        boolean recording;
+
+        Filter() {
+            node.setClipToBounds(false);
         }
-        if (hasMask) {
+
+        void set(Object effect) {
+            node.setRenderEffect((RenderEffect) effect);
+        }
+
+        void draw(Canvas canvas, View view, Painter painter) {
+            // View.draw starts from the scrolled canvas.
+            int x = view.getScrollX(), y = view.getScrollY();
+            node.setPosition(x, y, x + view.getWidth(), y + view.getHeight());
+            Canvas inner = node.beginRecording();
+            recording = true;
+            try {
+                inner.translate(-x, -y);
+                painter.draw(inner);
+            } finally {
+                recording = false;
+                node.endRecording();
+            }
+            canvas.drawRenderNode(node);
+        }
+    }
+
+    /** Has cut draw view through effect, a RenderEffect or null, inside its clip path and mask. */
+    void filterInside(View view, Object effect) {
+        if (effect == null) {
+            if (filter == null) return;
+            filter = null;
+        } else {
+            if (filter == null) filter = new Filter();
+            filter.set(effect);
+        }
+        view.invalidate();
+    }
+
+    /**
+     * Draws view by painter, which calls begin and end. Filters draw first
+     * and the clip path and mask cut what they drew, as CSS does: where the
+     * box has both, painter draws into a filtered node that this cuts, and
+     * begin and end leave the cutting out.
+     */
+    static void cut(Canvas canvas, View view, Painter painter) {
+        Box box = background(view);
+        if (box == null || box.filter == null || box.filter.recording || !canvas.isHardwareAccelerated()
+                || view.getWidth() <= 0 || view.getHeight() <= 0) {
+            painter.draw(canvas);
+            return;
+        }
+        int save = canvas.save();
+        box.beginCut(canvas, view);
+        box.filter.draw(canvas, view, painter);
+        box.endCut(canvas, view);
+        canvas.restoreToCount(save);
+    }
+
+    /** Draws view, whose body painter draws, with the decoration begin and end draw around it. */
+    static void decorate(Canvas canvas, View view, Painter painter) {
+        cut(canvas, view, c -> {
+            int save = begin(c, view);
+            painter.draw(c);
+            end(c, view, save);
+        });
+    }
+
+    /** Clips canvas to view's clip path and opens the layer its mask cuts, each restored by its own save. */
+    private void beginCut(Canvas canvas, View view) {
+        if (look.clipPath != null) {
+            // The clip path cuts all the view draws, its outer shadows and outline too: endCut restores it after them.
+            canvas.save();
+            canvas.clipPath(cutShape(view.getWidth(), view.getHeight()));
+        }
+        if (look.mask != null) {
             // Android translates the canvas by the view's scroll offset before draw(); getDrawingRect follows it.
-            Rect b = box.maskBounds;
+            Rect b = maskBounds;
             view.getDrawingRect(b);
             if (b.isEmpty()) {
                 canvas.save();
@@ -164,6 +234,37 @@ final class Box extends GradientDrawable implements BackgroundClipText {
                 canvas.clipRect(b);
             }
         }
+    }
+
+    /** Cuts what was drawn since beginCut. */
+    private void endCut(Canvas canvas, View view) {
+        if (look.mask != null) {
+            Rect b = maskBounds;
+            view.getDrawingRect(b);
+            if (!b.isEmpty()) drawMask(canvas, b);
+            canvas.restore();
+        }
+        if (look.clipPath != null) canvas.restore();
+    }
+
+    /** Whether begin and end cut the view, not cut around them. */
+    private boolean cutsHere() {
+        return look.cuts() && (filter == null || !filter.recording);
+    }
+
+    /**
+     * Draws the outer shadows and clips the following View.draw to the body's
+     * corners, wrapping the whole view (outer shadows, body, children and
+     * outline) under clipPath and maskImage when set. The border is left to end.
+     */
+    static int begin(Canvas canvas, View view) {
+        Box box = background(view);
+        if (box == null) return -1;
+        box.borderOver = true;
+        boolean cuts = box.cutsHere(), hasClip = box.clip;
+        if (!cuts && !hasClip) return -1;
+        int w = view.getWidth(), h = view.getHeight();
+        if (cuts) box.beginCut(canvas, view);
         if (!hasClip) return canvas.save();
         // View.draw normally updates these bounds, after begin has run.
         box.setBounds(0, 0, w, h);
@@ -215,16 +316,7 @@ final class Box extends GradientDrawable implements BackgroundClipText {
         }
         if (save < 0) return;
         if (box.clip && box.hasOutline) box.draw(canvas, OUTLINE);
-        int next = save;
-        if (box.look.mask != null) {
-            next--;
-            Rect b = box.maskBounds;
-            view.getDrawingRect(b);
-            if (!b.isEmpty()) box.drawMask(canvas, b);
-            canvas.restoreToCount(next);
-        }
-        // begin saved the clip path just before the mask (or clip) layer.
-        if (box.look.clipPath != null) canvas.restoreToCount(next - 1);
+        if (box.cutsHere()) box.endCut(canvas, view);
     }
 
     /** Composites the gradient alpha mask over the clipped offscreen layer with DST_IN. */
@@ -249,7 +341,7 @@ final class Box extends GradientDrawable implements BackgroundClipText {
     }
 
     /** Writes the clip path for a w by h box to cutPath and returns it. */
-    private Path cut(float w, float h) {
+    private Path cutShape(float w, float h) {
         float[] c = look.clipPath;
         float top = c[0] + c[4] * h, right = c[1] + c[5] * w, bottom = c[2] + c[6] * h, left = c[3] + c[7] * w;
         float cw = Math.max(w - left - right, 0), ch = Math.max(h - top - bottom, 0);

@@ -368,3 +368,175 @@ fn fs_main() -> @location(0) vec4<f32> {
 		}
 	}
 }
+
+// handleParamsWGSL is the canonical helper-parameter case from
+// gpu/handle_params_test.go: helpers take textures, depth textures and
+// samplers, some through another helper, and are called with different
+// bindings (#6066).
+const handleParamsWGSL = `
+@group(0) @binding(0) var depth_a: texture_depth_2d;
+@group(0) @binding(1) var depth_b: texture_depth_2d;
+@group(0) @binding(2) var samp: sampler;
+@group(0) @binding(3) var color_a: texture_2d<f32>;
+@group(0) @binding(4) var color_b: texture_2d<f32>;
+@group(0) @binding(5) var shadow_samp: sampler_comparison;
+
+struct VOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) uv: vec2<f32>,
+}
+
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>) -> VOut {
+	var out: VOut;
+	out.pos = vec4<f32>(pos, 0.0, 1.0);
+	out.uv = pos * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5, 0.5);
+	return out;
+}
+
+fn read_depth(tex: texture_depth_2d, uv: vec2<f32>) -> f32 {
+	return textureSampleLevel(tex, samp, uv, 0);
+}
+
+fn lit(tex: texture_depth_2d, s: sampler_comparison, uv: vec2<f32>, ref: f32) -> f32 {
+	return textureSampleCompareLevel(tex, s, uv, ref);
+}
+
+fn read_color(tex: texture_2d<f32>, s: sampler, uv: vec2<f32>) -> vec4<f32> {
+	return textureSampleLevel(tex, s, uv, 0.0);
+}
+
+fn read_color_twice_removed(tex: texture_2d<f32>, s: sampler, uv: vec2<f32>) -> vec4<f32> {
+	return read_color(tex, s, uv);
+}
+
+fn width_of(tex: texture_2d<f32>) -> f32 {
+	return f32(textureDimensions(tex).x);
+}
+
+fn texel(tex: texture_2d<f32>) -> vec4<f32> {
+	return textureLoad(tex, vec2<i32>(0, 0), 0);
+}
+
+@fragment
+fn fs_depth(in: VOut) -> @location(0) vec4<f32> {
+	let a = read_depth(depth_a, in.uv);
+	let b = read_depth(depth_b, in.uv);
+	return vec4<f32>(a, b, lit(depth_a, shadow_samp, in.uv, 0.5), lit(depth_b, shadow_samp, in.uv, 0.5));
+}
+
+@fragment
+fn fs_color(in: VOut) -> @location(0) vec4<f32> {
+	let a = read_color(color_a, samp, in.uv);
+	let b = read_color_twice_removed(color_b, samp, in.uv);
+	return vec4<f32>(a.r, b.r, width_of(color_b) / 8.0, texel(color_b).g);
+}
+`
+
+// TestCompilePipelineHelperHandleParameters checks that WGSL helpers taking
+// textures or samplers emit valid GLSL that samples, loads and measures the
+// concrete bindings each call passes, including depth and comparison
+// samplers, textureLoad, textureDimensions and nested helpers (#6066).
+func TestCompilePipelineHelperHandleParameters(t *testing.T) {
+	prog, err := wgsl.CompilePipeline(handleParamsWGSL)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	if prog.SelectEntries == nil {
+		t.Fatal("SelectEntries is nil for a module with two fragment entries")
+	}
+
+	cases := []struct {
+		entry string
+		wants []string
+		pairs map[string]struct {
+			hasSampler bool
+			comparison bool
+			texture    shaderir.BasicType
+		}
+	}{
+		{
+			entry: "fs_depth",
+			wants: []string{
+				"uniform sampler2D S_t0_s2;",
+				"uniform sampler2D S_t1_s2;",
+				"uniform sampler2DShadow S_t0_s5;",
+				"uniform sampler2DShadow S_t1_s5;",
+				"textureLod(S_t0_s2, l1, float(0)).r",
+				"textureLod(S_t1_s2, l1, float(0)).r",
+				"textureGrad(S_t0_s5, vec3(l2, l3), vec2(0.0), vec2(0.0))",
+				"textureGrad(S_t1_s5, vec3(l2, l3), vec2(0.0), vec2(0.0))",
+			},
+			pairs: map[string]struct {
+				hasSampler bool
+				comparison bool
+				texture    shaderir.BasicType
+			}{
+				"S_t0_s2": {true, false, shaderir.TextureDepth2D},
+				"S_t1_s2": {true, false, shaderir.TextureDepth2D},
+				"S_t0_s5": {true, true, shaderir.TextureDepth2D},
+				"S_t1_s5": {true, true, shaderir.TextureDepth2D},
+			},
+		},
+		{
+			entry: "fs_color",
+			wants: []string{
+				"uniform sampler2D S_t3_s2;",
+				"uniform sampler2D S_t4_s2;",
+				"uniform sampler2D S_t4_raw;",
+				"textureLod(S_t3_s2, l2, 0.0)",
+				"textureLod(S_t4_s2, l2, 0.0)",
+				"return F2_4_2(l2);",
+				"uvec2(textureSize(S_t4_raw, 0))",
+				"texelFetch(S_t4_raw, ivec2(ivec2(0, 0)), int(0))",
+			},
+			pairs: map[string]struct {
+				hasSampler bool
+				comparison bool
+				texture    shaderir.BasicType
+			}{
+				"S_t3_s2":  {true, false, shaderir.Texture2D},
+				"S_t4_s2":  {true, false, shaderir.Texture2D},
+				"S_t4_raw": {false, false, shaderir.Texture2D},
+			},
+		},
+	}
+
+	for _, version := range []glsl.GLSLVersion{glsl.GLSLVersionDefault, glsl.GLSLVersionES300} {
+		for _, tc := range cases {
+			t.Run(tc.entry, func(t *testing.T) {
+				ir, err := prog.SelectEntries("", tc.entry, "")
+				if err != nil {
+					t.Fatalf("SelectEntries(%s): %v", tc.entry, err)
+				}
+				out, err := glsl.CompilePipeline(ir, version)
+				if err != nil {
+					t.Fatalf("glsl.CompilePipeline: %v", err)
+				}
+				src := out.FragmentSource
+				if strings.Contains(src, "?(unknown type") || strings.Contains(src, "?(") {
+					t.Fatalf("GLSL contains a placeholder for an unknown type or expression:\n%s", src)
+				}
+				for _, want := range tc.wants {
+					if !strings.Contains(src, want) {
+						t.Errorf("GLSL missing %q:\n%s", want, src)
+					}
+				}
+				if len(out.SamplerPairs) != len(tc.pairs) {
+					t.Errorf("SamplerPairs = %+v, want %d pairs", out.SamplerPairs, len(tc.pairs))
+				}
+				for _, sp := range out.SamplerPairs {
+					want, ok := tc.pairs[sp.Name]
+					if !ok {
+						t.Errorf("unexpected sampler pair %+v", sp)
+						continue
+					}
+					if sp.HasSampler != want.hasSampler || sp.Comparison != want.comparison || sp.TextureType != want.texture {
+						t.Errorf("sampler pair %s = {HasSampler:%v Comparison:%v TextureType:%v}, want {HasSampler:%v Comparison:%v TextureType:%v}",
+							sp.Name, sp.HasSampler, sp.Comparison, sp.TextureType, want.hasSampler, want.comparison, want.texture)
+					}
+				}
+			})
+		}
+	}
+}

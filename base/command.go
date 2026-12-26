@@ -84,7 +84,8 @@ func (r *CommandRef) MatchedCount() int {
 // list under their sections' headers, a section showing where its best
 // match ranks. The first enabled match is highlighted while
 // the field keeps the keyboard focus, so Up, Down, Page Up and Down move
-// it, Return chooses and Escape clears the query, then reports OnCancel.
+// it, Return chooses and Escape clears the query, then reports OnCancel, or
+// without one goes on to what is around it, such as a dialog.
 // Without a search field, Home, End, Space and letters by typeahead work
 // too. The rows' Focused and Checked styles are the app's: it has no look.
 type Command struct {
@@ -786,16 +787,19 @@ func (c Command) Render(cx *core.Scope) core.Node {
 		if c.NoSearch {
 			bind("space", core.KeyNotEditing, false, p.accept)
 		}
-		// Escape clears a query, and with none it is OnCancel: a focused
-		// text field would only leave the field otherwise.
-		bind("escape", core.KeyAlways, false, func() {
-			if !c.NoSearch && core.Untracked(cx, query) != "" {
-				edited("")
-			} else if c.OnCancel != nil {
-				c.OnCancel()
-			}
-		})
-		return nil
+		// Escape clears a query, and with none it is OnCancel's, or without
+		// one goes on to what is around the menu, such as a dialog.
+		clears := func() bool { return !c.NoSearch && query() != "" }
+		return core.Show{When: func() bool { return c.OnCancel != nil || clears() }, Then: func(cx *core.Scope) core.Node {
+			cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, func() {
+				if core.Untracked(cx, clears) {
+					edited("")
+				} else if c.OnCancel != nil {
+					c.OnCancel()
+				}
+			})
+			return nil
+		}}
 	}}
 	typed := typeaheadKeys(func() bool { return c.NoSearch && focused() }, p.typeAhead)
 	if c.Ref != nil {

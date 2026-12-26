@@ -700,11 +700,12 @@ func (v *rv) handleView(cx *core.Scope, edge handleEdge) core.Node {
 		StyleFunc: func() core.Style {
 			s := at.Get()
 			st := core.Style{
-				Position: core.Absolute,
-				Left:     core.Pt(core.Points(s.r.X)),
-				Top:      core.Pt(core.Points(s.r.Y)),
-				Width:    core.Pt(handleWidth),
-				Height:   core.Pt(core.Points(max(s.r.Height, knobRoom))),
+				Position:      core.Absolute,
+				Left:          core.Pt(core.Points(s.r.X)),
+				Top:           core.Pt(core.Points(s.r.Y)),
+				Width:         core.Pt(handleWidth),
+				Height:        core.Pt(core.Points(max(s.r.Height, knobRoom))),
+				PhysicalEdges: core.PhysicalEdges{Inset: core.SideLeft | core.SideRight},
 			}
 			if !s.ok {
 				st.Opacity = core.Alpha(0)

@@ -198,7 +198,8 @@ func (v *rv) geometryOf(b *block) (tableGeometry, bool) {
 }
 
 func at(x, y, w, h float64) core.Style {
-	return core.Style{Position: core.Absolute, Left: core.Pt(core.Points(x)), Top: core.Pt(core.Points(y)), Width: core.Pt(core.Points(w)), Height: core.Pt(core.Points(h))}
+	return core.Style{Position: core.Absolute, Left: core.Pt(core.Points(x)), Top: core.Pt(core.Points(y)), Width: core.Pt(core.Points(w)), Height: core.Pt(core.Points(h)),
+		PhysicalEdges: core.PhysicalEdges{Inset: core.SideLeft | core.SideRight}}
 }
 
 // tableControls draws, over the content, each table's handles while the
