@@ -2253,7 +2253,7 @@ func TestDrawingsPaintWithTheirViewsStyle(t *testing.T) {
 	if fill, stroke := d.Ops[0].Color, d.Ops[1].Color; fill != RGB(0x0000ff) || stroke != RGB(0xff0000) {
 		t.Fatalf("fill %08x, stroke %08x: want the view's blue and its text color", fill, stroke)
 	}
-	if w, dash := d.Ops[2].W, d.Ops[3].Dash; w != 3 || dash == nil || len(*dash) != 2 || (*dash)[1] != 4 {
+	if w, dash := d.Ops[2].W, d.OpDash(&d.Ops[3]); w != 3 || dash == nil || len(*dash) != 2 || (*dash)[1] != 4 {
 		t.Fatalf("width %v, dash %v: want 3 and 4 4", w, dash)
 	}
 	fill.Set(Paint{})
@@ -2295,10 +2295,11 @@ func TestCanvasFillsShapesWithItsBackground(t *testing.T) {
 		}
 	}
 	var fills []string
-	for _, op := range d.Ops {
+	for i := range d.Ops {
+		op := &d.Ops[i]
 		switch op.Kind {
 		case driver.DrawFillGradient:
-			g := op.Gradient
+			g := d.OpGradient(op)
 			fills = append(fills, fmt.Sprintf("gradient %v,%v-%v,%v", g.X1, g.Y1, g.X2, g.Y2))
 		case driver.DrawFill:
 			fills = append(fills, "fill")

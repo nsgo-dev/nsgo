@@ -129,7 +129,7 @@ func (p *player) atlasFast(op *driver.DrawOp, imgSrc *driver.ImageSource, sprite
 				return true
 			}
 			return blitAtlasInto(dstPix, dstStride, dstBGRA, 0, dstH, clipX0, clipY0, clipX1, clipY1,
-				ctm, st.alpha, op.Sampling == driver.ImageSamplingNearest,
+				ctm, st.alpha, op.Sampling() == driver.ImageSamplingNearest,
 				srcPix, srcW, srcH, srcStride, points, srcBGRA, sprites)
 		}
 	}
@@ -235,7 +235,7 @@ func (p *player) atlasScratch(op *driver.DrawOp, imgSrc *driver.ImageSource, spr
 	}
 	dstPix := unsafe.Slice(*(**byte)(unsafe.Pointer(&data)), bh*bpr)
 	ok := blitAtlasInto(dstPix, bpr, true, dxMin, dyMax, 0, 0, bw, bh,
-		ctm, stateAlpha, op.Sampling == driver.ImageSamplingNearest,
+		ctm, stateAlpha, op.Sampling() == driver.ImageSamplingNearest,
 		srcPix, srcW, srcH, srcStride, points, srcBGRA, sprites)
 	if !ok {
 		Release(scratch)

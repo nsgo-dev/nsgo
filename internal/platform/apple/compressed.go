@@ -359,7 +359,7 @@ func (p *player) drawCompressedMetal(op *driver.DrawOp, im *loadedImage) bool {
 	if im.compressedFormat.IsSRGB() {
 		flags |= 2
 	}
-	if op.Sampling == driver.ImageSamplingNearest {
+	if op.Sampling() == driver.ImageSamplingNearest {
 		flags |= 4
 	}
 	var ubuf [16]byte

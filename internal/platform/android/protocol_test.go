@@ -600,13 +600,9 @@ func TestWriteStyleAndDrawingPreserveFontFamilyList(t *testing.T) {
 	}
 
 	var dw writer
-	writeDrawing(&dw, &driver.Drawing{
-		Ops: []driver.DrawOp{{
-			Kind: driver.DrawFillText,
-			Text: "hello",
-			Font: driver.Font{Family: list, Size: 14, Weight: 400},
-		}},
-	})
+	d := driver.NewDrawing(nil)
+	d.FillText("hello", 0, 0, driver.Font{Family: list, Size: 14, Weight: 400})
+	writeDrawing(&dw, d)
 	dr := reader{dw.buf}
 	_ = dr.u32() // op bytes length
 	if kind := dr.byte(); kind != byte(driver.DrawFillText) {
@@ -1409,9 +1405,9 @@ func TestWriteAlertSendsItsFieldOnlyToRuntimesThatReadIt(t *testing.T) {
 func TestWriteDrawingMarksGeometricText(t *testing.T) {
 	for _, r := range []driver.TextRendering{driver.TextRenderingAuto, driver.TextRenderingGeometricPrecision} {
 		var w writer
-		writeDrawing(&w, &driver.Drawing{
-			Ops: []driver.DrawOp{{Kind: driver.DrawFillText, Text: "Hg", Font: driver.Font{Size: 18, Weight: 400}, TextRendering: r}},
-		})
+		d := driver.NewDrawing(nil)
+		d.SetTextRendering(r).FillText("Hg", 0, 0, driver.Font{Size: 18, Weight: 400})
+		writeDrawing(&w, d)
 		rd := reader{w.buf}
 		_ = rd.u32() // op bytes length
 		_ = rd.byte()

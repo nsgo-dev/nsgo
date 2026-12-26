@@ -44,7 +44,7 @@ func TestSVGPathCommands(t *testing.T) {
 			t.Errorf("point %d = %g,%g, want %g,%g", i, op.X, op.Y, p[0], p[1])
 		}
 	}
-	if ops[6].Color != 0 || ops[7].W != 2 || ops[8].Cap != CapRound || ops[9].Join != JoinRound {
+	if ops[6].Color != 0 || ops[7].W != 2 || ops[8].Cap() != CapRound || ops[9].Join() != JoinRound {
 		t.Errorf("stroke = %+v %+v %+v %+v", ops[6], ops[7], ops[8], ops[9])
 	}
 }
@@ -128,10 +128,10 @@ func TestSVGShapes(t *testing.T) {
 	if got := opKinds(ops); !slices.Equal(got, want) {
 		t.Fatalf("ops = %v, want %v", got, want)
 	}
-	if op := ops[1]; op.R != 2 || op.RY != 2 {
+	if op := ops[1]; op.R() != 2 || op.RY() != 2 {
 		t.Errorf("circle = %+v", op)
 	}
-	if op := ops[27]; op.Kind != DrawRoundRect || op.R != 1 {
+	if op := ops[27]; op.Kind != DrawRoundRect || op.R() != 1 {
 		t.Errorf("rect = %+v", op)
 	}
 }
@@ -196,9 +196,9 @@ func TestSVGViewBoxAndStyles(t *testing.T) {
 		case DrawLineWidth:
 			width = op.W
 		case DrawLineCap:
-			cap = op.Cap
+			cap = op.Cap()
 		case DrawLineJoin:
-			join = op.Join
+			join = op.Join()
 		case DrawStrokeColor:
 			if op.Color != RGB(0x00ff00) {
 				t.Errorf("stroke color = %#x", op.Color)
@@ -253,7 +253,7 @@ func TestSVGTransforms(t *testing.T) {
 		t.Errorf("scaled rect = %+v", rects)
 	}
 	ellipses := kindsOf(ops, DrawEllipse)
-	if len(ellipses) != 1 || ellipses[0].X != 4 || ellipses[0].Y != 5 || ellipses[0].R != 2 || ellipses[0].RY != 2 {
+	if len(ellipses) != 1 || ellipses[0].X != 4 || ellipses[0].Y != 5 || ellipses[0].R() != 2 || ellipses[0].RY() != 2 {
 		t.Errorf("scaled circle = %+v", ellipses)
 	}
 	// Strokes scale with the transform.
@@ -297,19 +297,19 @@ func TestSVGColorsAndOpacity(t *testing.T) {
 		}
 	}
 	fills := kindsOf(ops, DrawFill)
-	if !fills[2].EvenOdd || fills[0].EvenOdd {
+	if !fills[2].EvenOdd() || fills[0].EvenOdd() {
 		t.Errorf("fill rules = %+v", fills)
 	}
 	// currentColor keeps the color zero and fades with the global alpha.
 	ops = svgOps(t, `<svg viewBox="0 0 10 10"><g opacity="0.5"><rect width="1" height="1" fill="currentColor"/></g></svg>`)
 	wantKinds := []DrawKind{DrawBeginPath, DrawRect, DrawSave, DrawAlpha, DrawFillColor, DrawFill, DrawRestore}
-	if got := opKinds(ops); !slices.Equal(got, wantKinds) || ops[3].A != 0.5 || ops[4].Color != 0 {
+	if got := opKinds(ops); !slices.Equal(got, wantKinds) || ops[3].A() != 0.5 || ops[4].Color != 0 {
 		t.Errorf("faded currentColor = %+v", ops)
 	}
 }
 
 func TestSVGGradients(t *testing.T) {
-	ops := svgOps(t, `<svg viewBox="0 0 10 10">
+	s := mustParse(t, []byte(`<svg viewBox="0 0 10 10">
 		<rect x="2" y="4" width="4" height="2" fill="url(#b)" stroke="url('#r')"/>
 		<rect width="1" height="1" fill="url(#missing) #0f0"/>
 		<rect width="1" height="1" fill="url(#missing)"/>
@@ -320,7 +320,8 @@ func TestSVGGradients(t *testing.T) {
 				<stop offset="0.25" stop-color="#fff" stop-opacity="0.5"/><stop offset="0.75" stop-color="#000"/>
 			</radialGradient>
 		</defs>
-	</svg>`)
+	</svg>`))
+	ops := s.ops
 	want := []DrawKind{DrawBeginPath, DrawRect, DrawFillColor, DrawFillGradient, DrawFill,
 		DrawStrokeColor, DrawStrokeGradient, DrawLineWidth, DrawLineCap, DrawLineJoin, DrawStroke,
 		DrawBeginPath, DrawRect, DrawFillColor, DrawFill}
@@ -331,7 +332,10 @@ func TestSVGGradients(t *testing.T) {
 	if c := ops[2].Color; c != 0x800080ff {
 		t.Errorf("fallback = %#x", c)
 	}
-	g := ops[3].Gradient
+	var g *CanvasGradient
+	if ops[3].data > 0 {
+		g = s.gradients[ops[3].data-1]
+	}
 	if g == nil || g.Radial || g.X1 != 0 || g.Y1 != 0 || g.X2 != 0 || g.Y2 != 1 || len(g.Stops) != 2 ||
 		g.Stops[0] != (GradientStop{0, RGB(0xff0000)}) || g.Stops[1] != (GradientStop{1, RGB(0x0000ff)}) {
 		t.Fatalf("linear gradient = %+v", g)
@@ -340,7 +344,10 @@ func TestSVGGradients(t *testing.T) {
 	if g.Transform != [6]float32{4, 0, 0, 2, 2, 4} {
 		t.Errorf("transform = %v", g.Transform)
 	}
-	r := ops[6].Gradient
+	var r *CanvasGradient
+	if ops[6].data > 0 {
+		r = s.gradients[ops[6].data-1]
+	}
 	if r == nil || !r.Radial || r.X2 != 5 || r.Y2 != 5 || r.R2 != 5 || r.X1 != 5 || r.R1 != 0 ||
 		r.Spread != SpreadReflect || r.Transform != [6]float32{1, 0, 0, 1, 0, 0} || r.Stops[0].Color != 0xffffff80 {
 		t.Errorf("radial gradient = %+v", r)
@@ -445,7 +452,7 @@ func TestSVGClipPaths(t *testing.T) {
 	if got := opKinds(ops); !slices.Equal(got, want) {
 		t.Fatalf("ops = %v, want %v", got, want)
 	}
-	if !ops[3].EvenOdd || ops[2].W != 5 {
+	if !ops[3].EvenOdd() || ops[2].W != 5 {
 		t.Errorf("clip = %+v %+v", ops[2], ops[3])
 	}
 }
@@ -515,7 +522,7 @@ func TestSVGDashes(t *testing.T) {
 		t.Fatal(err)
 	}
 	ops := kindsOf(s.ops, DrawLineDash)
-	if len(ops) != 2 || ops[0].Dash == nil || !slices.Equal(*ops[0].Dash, LineDash{2, 4, 6, 2, 4, 6}) || ops[1].Dash != nil {
+	if len(ops) != 2 || ops[0].data <= 0 || !slices.Equal(*s.dashes[ops[0].data-1], LineDash{2, 4, 6, 2, 4, 6}) || ops[1].data != 0 {
 		t.Errorf("dashes %+v", ops)
 	}
 	if off := kindsOf(s.ops, DrawLineDashOffset); len(off) != 2 || off[0].W != 8 || off[1].W != 0 {

@@ -171,7 +171,7 @@ func (s *SVG) drawAt(d *Drawing, x, y, w, h float32, color Color) {
 		)
 	}
 	d.Ops = append(d.Ops,
-		DrawOp{Kind: DrawImage, ImageIndex: imgIdx, X: ox, Y: oy, W: dw, H: dh},
+		DrawOp{Kind: DrawImage, data: imgIdx, X: ox, Y: oy, W: dw, H: dh},
 		DrawOp{Kind: DrawRestore},
 	)
 }

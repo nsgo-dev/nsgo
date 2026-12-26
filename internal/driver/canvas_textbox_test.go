@@ -44,10 +44,10 @@ func TestFillTextBoxAlignsEachLine(t *testing.T) {
 	// Centered in 10–40, trailing spaces dropped; baselines 8 below each
 	// 12-point line's top, its leading split around it.
 	a, b := texts[0], texts[1]
-	if a.Text != "aaaa" || a.X != 25 || a.X1 != -12 || a.Y != 28 {
+	if d.OpText(&a) != "aaaa" || a.X != 25 || a.X1 != -12 || a.Y != 28 {
 		t.Fatalf("first line = %+v", a)
 	}
-	if b.Text != "bb" || b.X1 != -6 || b.Y != 40 {
+	if d.OpText(&b) != "bb" || b.X1 != -6 || b.Y != 40 {
 		t.Fatalf("second line = %+v", b)
 	}
 	d = &Drawing{}

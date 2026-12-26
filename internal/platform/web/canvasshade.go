@@ -195,7 +195,7 @@ func (s *surface) shadeCanvas(v *view, p *canvas2d.Player, op *driver.DrawOp) bo
 	shaderir.PutLanes(prog.buf, prog.offsets, prog.types, lanes, 4)
 	js.CopyBytesToJS(prog.bytes, prog.buf)
 	alpha := 1.0
-	if op.Dither {
+	if op.Dither() {
 		alpha = pass.Fade(op, p.Ctx.Get("globalAlpha").Float())
 	}
 	verts := pass.Pack(nil, false)
@@ -234,7 +234,7 @@ func (s *surface) shadeCanvas(v *view, p *canvas2d.Player, op *driver.DrawOp) bo
 
 	ctx := p.Ctx
 	ctx.Call("save")
-	if op.Dither {
+	if op.Dither() {
 		ctx.Set("globalAlpha", alpha)
 	}
 	ctx.Call("setTransform", 1, 0, 0, 1, 0, 0)

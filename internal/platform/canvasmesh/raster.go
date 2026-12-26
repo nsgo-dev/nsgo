@@ -101,7 +101,7 @@ func Draw(dst Target, d *driver.Drawing, op *driver.DrawOp, texture Texture) {
 		return
 	}
 	pw, ph := dst.Width, dst.Height
-	s := sampler{Texture: texture, nearest: op.Sampling == driver.ImageSamplingNearest, swap: texture.BGRA != dst.BGRA}
+	s := sampler{Texture: texture, nearest: op.Sampling() == driver.ImageSamplingNearest, swap: texture.BGRA != dst.BGRA}
 	sx, sy := dst.ScaleX, dst.ScaleY
 	triangles := make([]triangle, 0, len(vertices)/3)
 	for i := 0; i+2 < len(vertices); i += 3 {

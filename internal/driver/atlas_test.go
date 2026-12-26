@@ -80,7 +80,7 @@ func TestDrawAtlasKeepsSavedSampling(t *testing.T) {
 	var got []ImageSampling
 	for _, op := range d.Ops {
 		if op.Kind == DrawAtlas {
-			got = append(got, op.Sampling)
+			got = append(got, op.Sampling())
 		}
 	}
 	if !slices.Equal(got, want) {

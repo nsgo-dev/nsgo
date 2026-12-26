@@ -38,7 +38,7 @@ func (e *offscreenEntry) destroy() {
 
 // tinted returns the surface op draws: the entry's own, or one copy of it multiplied by op's tint.
 func (e *offscreenEntry) tinted(op *driver.DrawOp) uintptr {
-	if !op.Tinted || op.Color == 0xffffffff {
+	if !op.Tinted() || op.Color == 0xffffffff {
 		return e.surface
 	}
 	if e.canvasTint != 0 && e.canvasTintColor == op.Color {

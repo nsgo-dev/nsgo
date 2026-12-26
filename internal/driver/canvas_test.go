@@ -12,11 +12,11 @@ func TestArcToTouchesBothLines(t *testing.T) {
 	d := &Drawing{}
 	d.BeginPath().MoveTo(0, 0).ArcTo(100, 0, 100, 100, 20)
 	arc := d.Ops[len(d.Ops)-1]
-	if arc.Kind != DrawArc || !close(float64(arc.X), 80) || !close(float64(arc.Y), 20) || arc.R != 20 || arc.CCW {
+	if arc.Kind != DrawArc || !close(float64(arc.X), 80) || !close(float64(arc.Y), 20) || arc.R() != 20 || arc.CCW() {
 		t.Fatalf("arc = %+v, want clockwise around (80, 20)", arc)
 	}
-	if !close(float64(arc.A0), -math.Pi/2) || !close(float64(arc.A1), 0) {
-		t.Fatalf("arc runs from %v to %v, want -π/2 to 0", arc.A0, arc.A1)
+	if !close(float64(arc.A0()), -math.Pi/2) || !close(float64(arc.A1()), 0) {
+		t.Fatalf("arc runs from %v to %v, want -π/2 to 0", arc.A0(), arc.A1())
 	}
 	// Without a current point it only starts a subpath; collinear points
 	// draw a line.
@@ -222,10 +222,10 @@ func TestBoundArgumentsPlayWithTheirValues(t *testing.T) {
 	reported := 0
 	a.ChangedCanvases(func(NodeID) { reported++ })
 	ops := a.CanvasOps(7, d)
-	if reported != 1 || ops[2].R != 30 || ops[0].Color != RGB(0xff0000) {
+	if reported != 1 || ops[2].R() != 30 || ops[0].Color != RGB(0xff0000) {
 		t.Fatalf("ops = %+v after %d reports", ops, reported)
 	}
-	if d.Ops[2].R != 10 {
+	if d.Ops[2].R() != 10 {
 		t.Fatal("the recording changed")
 	}
 	a.Apply([]AnimationOp{{Kind: AnimSet, Node: 2, Value: 1}})
@@ -242,7 +242,7 @@ func TestBoundArgumentsPlayWithTheirValues(t *testing.T) {
 func TestLineDashesRepeatOddLists(t *testing.T) {
 	d := &Drawing{}
 	d.SetLineDash(4, 2, 1)
-	if dash := *d.Ops[0].Dash; len(dash) != 6 || dash[3] != 4 {
+	if dash := *d.OpDash(&d.Ops[0]); len(dash) != 6 || dash[3] != 4 {
 		t.Fatalf("dash = %v", dash)
 	}
 	if d.SetLineDash(1, -1); len(d.Ops) != 1 {
@@ -360,9 +360,10 @@ func TestMeasurementPreparesTextOnce(t *testing.T) {
 func TestTextRenderingIsSavedAndStampedOnTexts(t *testing.T) {
 	texts := func(d *Drawing) string {
 		var got string
-		for _, op := range d.Ops {
+		for i := range d.Ops {
+			op := &d.Ops[i]
 			if op.Kind == DrawFillText || op.Kind == DrawStrokeText {
-				got += op.Text + string("-+"[op.TextRendering])
+				got += d.OpText(op) + string("-+"[op.TextRendering()])
 			}
 		}
 		return got
@@ -391,8 +392,8 @@ func TestDitherIsSavedAndStampedOnPaintingOps(t *testing.T) {
 		for i := range d.Ops {
 			op := &d.Ops[i]
 			if op.Kind.Paints() {
-				got += string("-+"[btoi(op.Dither)])
-			} else if op.Dither {
+				got += string("-+"[btoi(op.Dither())])
+			} else if op.Dither() {
 				t.Errorf("op %d of kind %d does not paint and is dithered", i, op.Kind)
 			}
 		}
@@ -601,12 +602,12 @@ func TestDrawingPaintedResolvesDeferredColors(t *testing.T) {
 		if out.Ops[3].Color != pal.roles[PaletteRoleAccent] {
 			t.Errorf("%s: fill grad fallback = %#x, want %#x", name, out.Ops[3].Color, pal.roles[PaletteRoleAccent])
 		}
-		fg := out.Ops[4].Gradient
+		fg := out.OpGradient(&out.Ops[4])
 		if fg == grad || fg.Stops[0].Color != pal.roles[PaletteRoleAccent] || fg.Stops[1].Color != current {
 			t.Errorf("%s: fill grad stops = %#x, %#x", name, fg.Stops[0].Color, fg.Stops[1].Color)
 		}
 		// Consecutive ops sharing grad reuse the same resolved *CanvasGradient.
-		if out.Ops[6].Gradient != fg {
+		if out.OpGradient(&out.Ops[6]) != fg {
 			t.Errorf("%s: shared gradient was not deduplicated across ops", name)
 		}
 		if out.Ops[7].Color != pal.roles[PaletteRoleDanger] {
