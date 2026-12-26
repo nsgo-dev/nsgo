@@ -49,8 +49,12 @@ func drawStyle(t *testing.T, node core.Node) stylePixels {
 	app.Settle()
 	// Pictures decode and the window presents after the app settles.
 	time.Sleep(300 * time.Millisecond)
+	// A phone's window is the screen's, whatever size the test asks for.
+	var width core.Points
+	app.Post(func() { width = scope.Env().Window().Width })
+	app.Settle()
 	img := captureWindow(t, app, scope)
-	return stylePixels{img, float64(img.Bounds().Dx()) / styleW}
+	return stylePixels{img, float64(img.Bounds().Dx()) / float64(width)}
 }
 
 // captureWindow is what app's window draws. The Linux test host replays the nodes through Cairo at a pixel a point, so there it takes the app's own capture, which goes through the window's renderer.
