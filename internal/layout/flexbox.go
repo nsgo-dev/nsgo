@@ -642,6 +642,13 @@ func flexDetermineBaseSize(c *flexConstants, available Size[AvailableSpace], ite
 		crossParentSize := c.nodeInnerSize.cross(dir)
 		childParentSize := fromCross(dir, crossParentSize)
 
+		// A minimum width that is a sizing keyword is a column item's width under that constraint. It comes first, as it clamps the space the item is measured in below.
+		if c.isColumn && cs.MinSize.Width.isSizingKeyword() {
+			space := available.Width.maybeSet(crossParentSize).subF(rectHSum(child.margin)).maxF(0)
+			child.minSize.Width = flexMeasureMin(child, cs.MinSize.Width, Horizontal, space, crossParentSize,
+				noneSize, childParentSize, maxContentSpaces)
+		}
+
 		// Available space for child sizing, excluding the child's margins. Min
 		// and max sizes transferred through the aspect ratio are taken into
 		// account here (https://github.com/w3c/csswg-drafts/issues/10997).
@@ -724,6 +731,13 @@ func flexDetermineBaseSize(c *flexConstants, available Size[AvailableSpace], ite
 		basisStyle := cs.FlexBasis
 		flexBasis := basisStyle.maybeResolve(percentMain).addF(boxSizingAdjustment)
 
+		// A minimum main size that is a sizing keyword is the item's main size under that constraint, at the cross size just found. The automatic minimum and a content flex basis measure the same, so the cache mostly has it.
+		if minMain := cs.MinSize.main(dir); minMain.isSizingKeyword() {
+			child.minSize.setMain(dir, flexMeasureMin(child, minMain, dir.mainAxis(),
+				available.main(dir).subF(rectMainSum(child.margin, dir)).maxF(0), percentMain, childKnown,
+				childParentSize, maxContentSpaces.withCross(dir, crossAvailable)))
+		}
+
 		child.flexBasis = flexBaseSize(c, child, available, basisStyle, flexBasis, percentMain, childKnown,
 			childParentSize, crossAvailable, childCrossSizeIsDefinite)
 
@@ -779,6 +793,28 @@ func flexDetermineBaseSize(c *flexConstants, available Size[AvailableSpace], ite
 		child.hypotheticalInnerSize.setMain(dir, hypotheticalInner)
 		child.hypotheticalOuterSize.setMain(dir, hypotheticalOuter)
 	}
+}
+
+// flexMeasureMin resolves an item's minimum size on axis that is a sizing keyword: the item's content measured under it, in the space the item has there, with what is known and available on the other axis.
+func flexMeasureMin(child *flexItem, keyword Length, axis AbsoluteAxis, space AvailableSpace, percentBasis Opt,
+	known, parentSize Size[Opt], available Size[AvailableSpace]) Opt {
+	r, ok := resolveSizingKeyword(keyword, space.intoOption(), percentBasis)
+	if !ok {
+		if keyword.Unit != UnitFitContent {
+			return None
+		}
+		// In no definite space, fit-content is the constraint the item is under.
+		r = sizingKeywordResolution{measure: true, available: space}
+	}
+	if !r.measure {
+		return Some(r.exact)
+	}
+	if axis == Horizontal {
+		available.Width = r.available
+	} else {
+		available.Height = r.available
+	}
+	return Some(measureChildSize(child.node, known, parentSize, available, contentSize, axis, Line[bool]{}))
 }
 
 // flexBaseSize computes an item's flex base size, before it is floored by
@@ -1477,8 +1513,9 @@ func flexDetermineHypotheticalCrossSize(line *flexLine, c *flexConstants, availa
 	dir := c.dir
 	for i := range line.items {
 		child := &line.items[i]
+		minHeightIsKeyword := c.isRow && child.style.MinSize.Height.isSizingKeyword()
 		// In a single-line flex container with a definite cross size, flexCalculateCrossSize takes the container's inner cross size directly, and flexDetermineUsedCrossSize stretches stretched items to that line without reading hypothetical cross size.
-		if singleLineDefiniteCross && !child.participatesInBaselineAlignment(dir) &&
+		if singleLineDefiniteCross && !minHeightIsKeyword && !child.participatesInBaselineAlignment(dir) &&
 			!child.marginIsAuto.crossStart(dir) && !child.marginIsAuto.crossEnd(dir) &&
 			(child.sizeStyle.cross(dir).isStretch() || (child.alignSelf == alignOf(AlignStretch) && child.style.Size.cross(dir).IsAuto())) {
 			continue
@@ -1487,6 +1524,14 @@ func flexDetermineHypotheticalCrossSize(line *flexLine, c *flexConstants, availa
 
 		// The available space passed to the child excludes its margins.
 		childAvailableMain := Definite(fmax(c.containerSize.main(dir)-rectMainSum(child.margin, dir), 0))
+
+		// A minimum height that is a sizing keyword is a row item's height at its used width, known only now.
+		if minHeightIsKeyword {
+			space := available.Height.maybeSet(c.nodeInnerSize.Height).subF(rectVSum(child.margin)).maxF(0)
+			child.minSize.Height = flexMeasureMin(child, child.style.MinSize.Height, Vertical, space,
+				c.nodeInnerSize.Height, Size[Opt]{Width: Some(child.targetSize.Width)}, c.nodeInnerSize,
+				Size[AvailableSpace]{Width: childAvailableMain})
+		}
 
 		// Sizes transferred through the aspect ratio clamp the hypothetical
 		// cross size (https://github.com/w3c/csswg-drafts/issues/10997).

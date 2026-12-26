@@ -177,9 +177,7 @@ var (
 // KeyframeAnimation.Keyframes.
 func CustomKeyframes(steps ...KeyframeStep) Keyframes { return driver.CustomKeyframes(steps...) }
 
-// The intrinsic sizes, for Width, Height and their limits: the narrowest a
-// box gets without overflowing (its longest word), the widest its content
-// asks for (no wrapping), and that up to the space it has.
+// The intrinsic sizes, for Width, Height, FlexBasis and a flex item's MinWidth and MinHeight: the narrowest a box gets without overflowing (its longest word), the widest its content asks for (no wrapping), and that up to the space it has.
 var (
 	MinContent = driver.MinContent
 	MaxContent = driver.MaxContent

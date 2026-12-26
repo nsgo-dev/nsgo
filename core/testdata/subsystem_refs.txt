@@ -2286,6 +2286,11 @@ node.mirrorsContent scrollNode.config
 node.position node
 node.position node.flatChildren
 node.position node.nativeParent
+node.reportIgnoredMinimum node
+node.reportIgnoredMinimum node.isRoot
+node.reportIgnoredMinimum node.nativeParent
+node.reportIgnoredMinimum node.owner
+node.reportIgnoredMinimum node.style
 node.resizeMode node
 node.resizeMode node.style
 node.resolveWithoutHoverActive PartStates.Data

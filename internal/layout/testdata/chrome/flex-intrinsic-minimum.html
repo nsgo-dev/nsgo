@@ -1,0 +1,77 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Intrinsic minimum sizes of flex items</title>
+<style>
+  div { box-sizing: border-box; position: relative; }
+  body > div { position: absolute; }
+</style>
+<body>
+<script>
+// Prints each case as a fixture of ../README.md: flex items whose minimum is a sizing keyword, holding three 30 by 10 boxes that wrap, so their min-content width is 30, their max-content width 90 and their height follows their width.
+const row = "display: flex; align-items: flex-start";
+const column = "display: flex; flex-direction: column; align-items: flex-start";
+const cases = {
+  row_wrap: [`${row}; flex-wrap: wrap; width: 100px`, "flex-grow: 1; flex-basis: 0px; min-width: KEYWORD", 2],
+  row_shrink: [`${row}; width: 100px`, "min-width: KEYWORD", 2],
+  row_overflow_hidden: [`${row}; width: 40px`, "min-width: KEYWORD; overflow: hidden", 2],
+  row_width: [`${row}; width: 50px`, "width: 10px; min-width: KEYWORD", 1],
+  row_padding: [`${row}; width: 60px`, "min-width: KEYWORD; padding: 5px; margin: 3px", 1],
+  row_content_box: [`${row}; width: 60px`, "min-width: KEYWORD; padding: 5px; box-sizing: content-box", 1],
+  row_of_its_content: [row, "width: 10px; min-width: KEYWORD", 2],
+  row_of_min_content: [`${row}; width: min-content`, "min-width: KEYWORD", 1],
+  row_height: ["display: flex; height: 5px; width: 300px", "width: 60px; min-height: KEYWORD", 2],
+  row_height_of_its_content: [`${row}; width: 300px`, "width: 60px; height: 5px; min-height: KEYWORD", 2],
+  column_width: [`${column}; width: 50px`, "width: 10px; min-width: KEYWORD", 2],
+  column_stretch: ["display: flex; flex-direction: column; width: 20px", "min-width: KEYWORD", 2],
+  column_height: [`${column}; width: 60px; height: 15px`, "flex-grow: 1; flex-basis: 0px; min-height: KEYWORD; overflow: hidden", 2],
+  column_height_of_its_content: [`${column}; width: 60px`, "height: 5px; min-height: KEYWORD", 2],
+};
+
+function box(style, ...nodes) {
+  const div = document.createElement("div");
+  div.style.cssText = style;
+  div.append(...nodes);
+  return div;
+}
+
+// Each longhand of the inline style is an attribute of the same name.
+function input(e, indent) {
+  let attrs = ` position="${getComputedStyle(e).position}" box-sizing="${getComputedStyle(e).boxSizing}"`;
+  for (const name of e.style) {
+    if (name !== "box-sizing") attrs += ` ${name}="${e.style.getPropertyValue(name)}"`;
+  }
+  const inner = [...e.children].map(c => input(c, indent + "  ")).join("");
+  return `${indent}<div${attrs}` + (inner ? `>\n${inner}${indent}</div>\n` : "/>\n");
+}
+
+function output(e, parent, indent) {
+  const r = e.getBoundingClientRect();
+  const attrs = ` x="${r.x - parent.x}" y="${r.y - parent.y}" width="${r.width}" height="${r.height}"`;
+  const inner = [...e.children].map(c => output(c, r, indent + "  ")).join("");
+  return `${indent}<node${attrs}` + (inner ? `>\n${inner}${indent}</node>\n` : "/>\n");
+}
+
+let xml = "";
+for (const keyword of ["min-content", "max-content", "fit-content"]) {
+  for (const [name, [container, item, count]] of Object.entries(cases)) {
+    // Not comparable: while it sizes this container by its content, Chrome takes the items' fit-content as min-content, NSGo as what fits the room around the container.
+    if (name === "row_of_its_content" && keyword === "fit-content") continue;
+    const items = Array.from({ length: count }, () =>
+      box(`display: flex; flex-wrap: wrap; align-content: flex-start; ${item.replace("KEYWORD", keyword)}`,
+        ...Array.from({ length: 3 }, () => box("display: block; width: 30px; height: 10px"))));
+    const root = box("display: flex; flex-direction: column; align-items: flex-start; width: 400px",
+      box(container, ...items), box("display: block; width: 10px; height: 10px"));
+    document.body.append(root);
+    xml += `<test name="${name}_${keyword.replace("-", "_")}" use-rounding="false">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+${input(root, "    ")}  </input>
+  <expectations>
+${output(root, root.getBoundingClientRect(), "    ")}  </expectations>
+</test>
+`;
+    root.remove();
+  }
+}
+document.body.textContent = xml;
+</script>

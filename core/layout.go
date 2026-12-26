@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/nsgo-dev/nsgo/internal/layout"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // Layout runs NSGo's port of Taffy (core/internal/layout): CSS flexbox,
@@ -89,6 +90,7 @@ func (n *node) Style() *layout.Style {
 	if n.lstyle == nil {
 		ls := n.layoutStyle()
 		if n.owner != nil {
+			n.reportIgnoredMinimum()
 			n.lstyle = n.owner.rt.internLayoutStyle(&ls)
 		} else {
 			cp := ls
@@ -599,6 +601,24 @@ func sizeLayout(l Length) layout.Length {
 		return layout.Percent(pct / 100)
 	}
 	return layout.Auto
+}
+
+// reportIgnoredMinimum logs once that a minimum size is an intrinsic keyword where layout measures none, outside flex items.
+func (n *node) reportIgnoredMinimum() {
+	s := n.style
+	intrinsic := func(l Length) bool { return l == MinContent || l == MaxContent || l == FitContent }
+	if !intrinsic(s.MinWidth) && !intrinsic(s.MinHeight) {
+		return
+	}
+	p := n.nativeParent()
+	if !n.isRoot && s.Position != Absolute && s.Position != Fixed && p != nil && (p.style.Display == 0 || p.style.Display == DisplayFlex) {
+		return
+	}
+	const key = "minimum\x00intrinsic"
+	if _, seen := n.owner.rt.reported.Get(key); !seen {
+		n.owner.rt.reported.Put(key, true)
+		logging.Warnf("core: MinWidth and MinHeight ignore MinContent, MaxContent and FitContent on views that are not flex items, such as a grid's children and absolute views")
+	}
 }
 
 // lengthMinLayout maps a minimum size: unset (and invalid negative/non-finite

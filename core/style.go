@@ -35,7 +35,8 @@ type Style struct {
 	FlexShrink   FlexShrink
 	FlexBasis    Length
 
-	Width, Height       Length
+	Width, Height Length
+	// MinWidth and MinHeight take MinContent, MaxContent and FitContent on flex items only: children of a grid, a ZStack or a block box, and absolute and fixed views, ignore them, with a warning in the log.
 	MinWidth, MinHeight Length
 	MaxWidth, MaxHeight Length
 	// AspectRatio is width divided by height; 0 is unset.

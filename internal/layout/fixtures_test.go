@@ -245,8 +245,8 @@ func buildStyle(e *xmlElement) (Style, error) {
 
 	attr("width", set(&s.Size.Width, parseDimension))
 	attr("height", set(&s.Size.Height, parseDimension))
-	attr("min-width", set(&s.MinSize.Width, parseLengthPercentageAuto))
-	attr("min-height", set(&s.MinSize.Height, parseLengthPercentageAuto))
+	attr("min-width", set(&s.MinSize.Width, parseDimension))
+	attr("min-height", set(&s.MinSize.Height, parseDimension))
 	attr("max-width", set(&s.MaxSize.Width, parseLengthPercentageAuto))
 	attr("max-height", set(&s.MaxSize.Height, parseLengthPercentageAuto))
 	attr("top", set(&s.Inset.Top, parseLengthPercentageAuto))
