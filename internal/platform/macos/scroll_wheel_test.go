@@ -278,7 +278,7 @@ func TestMultilineInputWheelBubblesToEnclosingScroll(t *testing.T) {
 		// queue and delivers each scroll event through filterEvent + hitTest,
 		// matching real macOS delivery so NSScrollView's tracking loop receives
 		// phaseChanged and phaseEnded in order.
-		dispatchTrackpad := func(at driver.Point, deltas [][2]int32, mayBegin bool) {
+		dispatchTrackpad := func(at driver.Point, deltas [][2]int32, mayBegin bool) int {
 			const cgMayBegin, cgBegan, cgChanged, cgEnded = 128, 1, 2, 4
 			app := nsApp()
 			add := func(dx, dy int32, phase uint32) {
@@ -293,29 +293,29 @@ func TestMultilineInputWheelBubblesToEnclosingScroll(t *testing.T) {
 				add(d[0], d[1], cgChanged)
 			}
 			add(0, 0, cgEnded)
-			const anyEventMask = ^uint64(0)
+			// Leave unrelated events from earlier tests queued: sending them
+			// through AppKit can enter other tracking loops during this gesture.
+			const scrollWheelMask = uint64(1 << 22)
 			mode := apple.NSString("kCFRunLoopDefaultMode")
 			past := objc.ID(apple.Class("NSDate")).Send(sel("distantPast"))
 			winPt := apple.CGPoint{X: float64(at.X), Y: height - float64(at.Y)}
+			delivered := 0
 			for {
-				ev := app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), anyEventMask, past, mode, true)
+				ev := app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), scrollWheelMask, past, mode, true)
 				if ev == 0 {
 					break
 				}
-				const typeScrollWheel = 22
-				if objc.Send[uint](ev, sel("type")) == typeScrollWheel {
-					if s.filterEvent(ev) == 0 {
-						continue
-					}
-					hit := s.hitTestAt(winPt, false)
-					if hit == 0 {
-						hit = s.native
-					}
-					hit.Send(sel("scrollWheel:"), ev)
-				} else {
-					app.Send(sel("sendEvent:"), ev)
+				delivered++
+				if s.filterEvent(ev) == 0 {
+					continue
 				}
+				hit := s.hitTestAt(winPt, false)
+				if hit == 0 {
+					hit = s.native
+				}
+				hit.Send(sel("scrollWheel:"), ev)
 			}
+			return delivered
 		}
 
 		// 4. Trackpad gesture over non-overflowing textarea bubbles cleanly to outer Scroll.
@@ -324,7 +324,22 @@ func TestMultilineInputWheelBubblesToEnclosingScroll(t *testing.T) {
 		sc.moveTo(200)
 		sc.commit()
 		s.wheels.latch = nil
-		dispatchTrackpad(shortPt, [][2]int32{{0, -24}, {0, -24}}, true)
+		// Leave an unrelated application event ahead of the gesture, as earlier
+		// tests can do. Dispatching the gesture must not send it through AppKit.
+		const applicationDefined = 15
+		app := nsApp()
+		marker := objc.ID(apple.Class("NSEvent")).Send(
+			sel("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:"),
+			uint(applicationDefined), apple.CGPoint{}, uint(0), uptime(), 0, objc.ID(0), int16(6352), 0, 0)
+		app.Send(sel("postEvent:atStart:"), marker, true)
+		if got := dispatchTrackpad(shortPt, [][2]int32{{0, -24}, {0, -24}}, true); got != 5 {
+			t.Fatalf("delivered %d trackpad events over non-overflowing textarea, want 5", got)
+		}
+		past := objc.ID(apple.Class("NSDate")).Send(sel("distantPast"))
+		if got := app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), uint64(1<<applicationDefined), past,
+			apple.NSString("kCFRunLoopDefaultMode"), true); got == 0 || objc.Send[int16](got, sel("subtype")) != 6352 {
+			t.Fatal("trackpad dispatch consumed an unrelated application event")
+		}
 		if !pump(func() bool { return sc.pos() > 200 }) {
 			t.Fatalf("trackpad gesture over non-overflowing textarea did not scroll outer Scroll (pos=%v, want > 200)", sc.pos())
 		}
