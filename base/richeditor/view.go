@@ -1796,13 +1796,15 @@ func (v *rv) innerView(b *block) core.Node {
 // document and takes no positions, but for a task item's box.
 func (v *rv) marker(b *block) core.Node {
 	list := b.parent
-	place := core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(-24), Width: core.Pt(20)}
 	if b.line != nil {
-		return v.taskCheckbox(b, place)
+		return v.taskCheckbox(b, core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(-24), Width: core.Pt(20)})
 	}
+	// Held by its end, 4 points before the item: a number of more digits grows away from the text instead of wrapping.
+	place := core.Style{Position: core.Absolute, Top: core.Pt(0), Right: core.Pct(100), Margin: core.Edges{Right: 4}, MinWidth: core.Pt(20),
+		WhiteSpace: core.WhiteSpaceNoWrap, TextAlign: core.TextAlignRight}
 	return core.Text{Class: v.p.Classes.ListMarker, PointerEvents: core.PointerEventsNone,
 		StyleFunc: func() core.Style {
-			return place.Merge(core.Style{TextAlign: core.TextAlignRight}).Merge(v.looks.Get().ListMarker)
+			return place.Merge(v.looks.Get().ListMarker)
 		},
 		ContentFunc: func() string {
 			if list.typ.Spec.Extra["listMarker"] == "ordered" {
