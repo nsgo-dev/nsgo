@@ -574,9 +574,9 @@ func TestCheckTargetsDedupsGoFixAndCoversHostDev(t *testing.T) {
 		return nil, nil
 	})
 
-	// macos_universal vets as darwin/arm64, so it shares macos_arm64's go fix pass; each Windows architecture compiles its own arch file and gets its own narrowed go fix pass, while portable packages are fixed only once. On an arm64 Mac the host is macos_arm64, whose dev client go fix must still run when macos_universal claims the pass first.
+	// macos_universal vets as darwin/arm64, so it shares macos_arm64's go fix pass; each Windows architecture compiles its own arch file and gets its own narrowed go fix pass, while portable packages are fixed only once. On an arm64 Mac the host is macos_arm64, whose dev client go fix must still run when macos_universal claims the pass first, and an Intel Mac's host, macos_x64, compiles the same files as darwin/arm64, so with -jobs 0 either Darwin architecture may claim the shared pass.
 	names := []string{"macos_universal", "macos_arm64", "windows_arm64", "windows_x64"}
-	want := map[string]int{"darwin/arm64": 1, "windows/arm64": 1, "windows/amd64": 1}
+	want := map[string]int{"windows/arm64": 1, "windows/amd64": 1}
 	host := hostTargetName()
 	if host != "" && !slices.Contains(names, host) {
 		names = append(names, host)
@@ -584,7 +584,6 @@ func TestCheckTargetsDedupsGoFixAndCoversHostDev(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// An Intel Mac's host compiles the same files as darwin/arm64, which already claimed them.
 		if goos := lastEnvValue(env, "GOOS"); goos != "darwin" {
 			want[goos+"/"+lastEnvValue(env, "GOARCH")] = 1
 		}
@@ -597,6 +596,7 @@ func TestCheckTargetsDedupsGoFixAndCoversHostDev(t *testing.T) {
 			t.Fatalf("-jobs %d: %v", jobs, err)
 		}
 		mainFixes := map[string]int{}
+		var darwinFixes int
 		var macosTestFixes, winTestFixes, linuxTestFixes, sharedTestFixes int
 		var portableFixes, hostDevVets, hostDevFixes int
 		for _, c := range calls {
@@ -620,11 +620,18 @@ func TestCheckTargetsDedupsGoFixAndCoversHostDev(t *testing.T) {
 					sharedTestFixes++
 				}
 			case strings.HasPrefix(args, "fix "):
-				mainFixes[platform]++
+				if strings.HasPrefix(platform, "darwin/") {
+					darwinFixes++
+				} else {
+					mainFixes[platform]++
+				}
 				if strings.HasSuffix(args, " ./...") || strings.Contains(args, "./portable") {
 					portableFixes++
 				}
 			}
+		}
+		if darwinFixes != 1 {
+			t.Errorf("-jobs %d: main darwin fixes %d, want 1\ncalls: %q", jobs, darwinFixes, calls)
 		}
 		if !maps.Equal(mainFixes, want) {
 			t.Errorf("-jobs %d: main fixes %v, want %v\ncalls: %q", jobs, mainFixes, want, calls)
