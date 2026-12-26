@@ -36,7 +36,7 @@ func TestCanvasDrawingSnapshotSurvivesRedraws(t *testing.T) {
 
 	check := func(d *core.Drawing, recorded, played []driver.DrawOp, node *core.CanvasNode, frame int) {
 		t.Helper()
-		if len(d.Ops) != 2 || d.Ops[0].A != float32(frame)/8 || recorded[0].A != float32(frame)/8 || played[0].A != 1-float32(frame)/4 {
+		if len(d.Ops) != 2 || d.Ops[0].A() != float32(frame)/8 || recorded[0].A() != float32(frame)/8 || played[0].A() != 1-float32(frame)/4 {
 			t.Fatalf("frame %d: drawing ops = %v, recorded ops = %v, played ops = %v", frame, d.Ops, recorded, played)
 		}
 		img := d.Image(&recorded[1])

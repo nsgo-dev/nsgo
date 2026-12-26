@@ -80,3 +80,53 @@ func TestRefFocusUsesNativeKeyboardStops(t *testing.T) {
 	// This test owns the surface's engine; browser listeners last until the per-test page closes, as in the backend's other browser tests.
 	s.engine.Close()
 }
+
+// A frame that does not have keyboard focus takes it on a press, without focusing the view.
+func TestPressFocusesAnEmbeddedPage(t *testing.T) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		t.Skip("no document here: run with nsgo test -target web")
+	}
+	mount := doc.Call("createElement", "div")
+	mount.Set("id", "nsgo-press-frame")
+	setStyle(mount, map[string]string{"width": "200px", "height": "200px"})
+	doc.Get("body").Call("appendChild", mount)
+	defer mount.Call("remove")
+	s := open(func(cx *core.Scope) core.Node {
+		return core.View{TestID: "pad", Style: core.Style{Height: core.Pt(30)}, OnPress: func(core.PressEvent) {}}
+	}, Options{Mount: "#nsgo-press-frame"}, nil)
+	defer s.engine.Close()
+	find := func() js.Value { return mount.Call("querySelector", "[data-testid=pad]") }
+	for end := time.Now().Add(5 * time.Second); !find().Truthy(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the view did not mount")
+		}
+	}
+
+	focused, taken := false, 0
+	has := js.FuncOf(func(js.Value, []js.Value) any { return focused })
+	defer has.Release()
+	take := js.FuncOf(func(js.Value, []js.Value) any { taken++; return nil })
+	defer take.Release()
+	win, focus := js.Global(), js.Global().Get("focus")
+	doc.Set("hasFocus", has)
+	defer js.Global().Get("Reflect").Call("deleteProperty", doc, "hasFocus")
+	win.Set("focus", take)
+	defer win.Set("focus", focus)
+	press := func() js.Value {
+		e := win.Get("MouseEvent").New("mousedown", map[string]any{"bubbles": true, "cancelable": true})
+		find().Call("dispatchEvent", e)
+		return e
+	}
+	active := doc.Get("activeElement")
+	if e := press(); !e.Get("defaultPrevented").Bool() || taken != 1 {
+		t.Fatalf("a press in an unfocused page: prevented %v, window.focus called %d times, want 1", e.Get("defaultPrevented").Bool(), taken)
+	}
+	if !doc.Get("activeElement").Equal(active) {
+		t.Fatal("the press focused an element")
+	}
+	focused = true
+	if press(); taken != 1 {
+		t.Fatalf("a press in a focused page called window.focus")
+	}
+}

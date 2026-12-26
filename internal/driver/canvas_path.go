@@ -57,7 +57,7 @@ func (p *Path) Arc(x, y, r, a0, a1 float32, ccw bool) *Path {
 	if r < 0 {
 		return p
 	}
-	return p.op(DrawOp{Kind: DrawArc, X: x, Y: y, R: r, A0: a0, A1: a1, CCW: ccw})
+	return p.op(DrawOp{Kind: DrawArc, X: x, Y: y, X1: r, Y1: a0, X2: a1, flags: drawFlags(ccw)})
 }
 
 // ArcTo adds an arc as Drawing.ArcTo does.
@@ -87,7 +87,7 @@ func (p *Path) Ellipse(x, y, rx, ry float32) *Path {
 	if rx < 0 || ry < 0 {
 		return p
 	}
-	return p.op(DrawOp{Kind: DrawEllipse, X: x, Y: y, R: rx, RY: ry})
+	return p.op(DrawOp{Kind: DrawEllipse, X: x, Y: y, X1: rx, Y1: ry})
 }
 
 func (p *Path) Rect(x, y, w, h float32) *Path {
@@ -96,7 +96,7 @@ func (p *Path) Rect(x, y, w, h float32) *Path {
 
 // RoundRect adds a rectangle with corners of radius r.
 func (p *Path) RoundRect(x, y, w, h, r float32) *Path {
-	return p.op(DrawOp{Kind: DrawRoundRect, X: x, Y: y, W: w, H: h, R: r})
+	return p.op(DrawOp{Kind: DrawRoundRect, X: x, Y: y, W: w, H: h, X1: r})
 }
 
 // RoundRectCorners adds a rectangle as Drawing.RoundRectCorners does.
@@ -161,7 +161,7 @@ func local(op *DrawOp) canvasMatrix {
 	case DrawScale:
 		return canvasMatrix{a: float64(op.X), d: float64(op.Y)}
 	case DrawRotate:
-		sin, cos := math.Sincos(float64(op.A))
+		sin, cos := math.Sincos(float64(op.A()))
 		return canvasMatrix{a: cos, b: sin, c: -sin, d: cos}
 	}
 	return opMatrix(op)
@@ -198,8 +198,8 @@ func appendArcTo(ops []DrawOp, p0 cpoint, x1, y1, x2, y2, r float32) []DrawOp {
 	a1 := math.Atan2(t2.y-c.y, t2.x-c.x)
 	// A turn clockwise on screen (y down) has a negative cross product
 	// and an arc of increasing angles.
-	return append(ops, DrawOp{Kind: DrawArc, X: float32(c.x), Y: float32(c.y), R: r,
-		A0: float32(a0), A1: float32(a1), CCW: cross > 0})
+	return append(ops, DrawOp{Kind: DrawArc, X: float32(c.x), Y: float32(c.y), X1: r,
+		Y1: float32(a0), X2: float32(a1), flags: drawFlags(cross > 0)})
 }
 
 // arcSweep is the web's sweep of an arc from a0 to a1.

@@ -178,21 +178,22 @@ func TestCanvasDrawSVGUsesPlatformTextEngineAndRedrawsOnFontChange(t *testing.T)
 	})
 	h.commit()
 
-	textOffset := func(id string) (DrawOp, bool) {
-		for _, op := range h.find(id).canvas.drawing.Ops {
+	textOffset := func(id string) (*Drawing, DrawOp, bool) {
+		d := h.find(id).canvas.drawing
+		for _, op := range d.Ops {
 			if op.Kind == DrawFillText {
-				return op, true
+				return d, op, true
 			}
 		}
-		return DrawOp{}, false
+		return d, DrawOp{}, false
 	}
 
-	canvasBefore, ok := textOffset("canvas")
-	if !ok || canvasBefore.Text != "Hello" || canvasBefore.X1 >= 0 {
+	canvasDrawingBefore, canvasBefore, ok := textOffset("canvas")
+	if !ok || canvasDrawingBefore.OpText(&canvasBefore) != "Hello" || canvasBefore.X1 >= 0 {
 		t.Fatalf("canvas DrawFillText = %+v (ok=%v)", canvasBefore, ok)
 	}
-	viewBefore, ok := textOffset("svgview")
-	if !ok || viewBefore.Text != "Hello" || viewBefore.X1 != canvasBefore.X1 {
+	viewDrawingBefore, viewBefore, ok := textOffset("svgview")
+	if !ok || viewDrawingBefore.OpText(&viewBefore) != "Hello" || viewBefore.X1 != canvasBefore.X1 {
 		t.Fatalf("svgview DrawFillText = %+v, want X1=%v", viewBefore, canvasBefore.X1)
 	}
 
@@ -211,8 +212,8 @@ func TestCanvasDrawSVGUsesPlatformTextEngineAndRedrawsOnFontChange(t *testing.T)
 		t.Fatalf("plain icon without text redrew %d times after RegisterFont, want 0", h.drawings(batch, "plain"))
 	}
 
-	canvasAfter, _ := textOffset("canvas")
-	viewAfter, _ := textOffset("svgview")
+	_, canvasAfter, _ := textOffset("canvas")
+	_, viewAfter, _ := textOffset("svgview")
 	if canvasAfter.X1 != canvasBefore.X1*2 {
 		t.Errorf("canvas text offset after font change = %v, want %v", canvasAfter.X1, canvasBefore.X1*2)
 	}

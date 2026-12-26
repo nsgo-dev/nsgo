@@ -215,21 +215,7 @@ func canvasJSON(d *driver.Drawing, ops []driver.DrawOp, packed bool) string {
 			// The host has no GPU path for canvases: a shaded image draws plain.
 			continue
 		}
-		c := canvasOp{
-			K: int(o.Kind), X: o.X, Y: o.Y, Y1: o.Y1, X2: o.X2,
-			W: o.W, H: o.H, R: o.R, A0: o.A0, A1: o.A1, RY: o.RY, CCW: o.CCW, EO: o.EvenOdd,
-			T: o.Text, FF: o.Font.Family, FS: float32(o.Font.Size), FW: int(o.Font.Weight), FI: o.Font.Italic,
-			GP: o.TextRendering == driver.TextRenderingGeometricPrecision && (o.Kind == driver.DrawFillText || o.Kind == driver.DrawStrokeText),
-		}
-		if o.X1 != 0 || o.Kind == driver.DrawTransform || o.Kind == driver.DrawSetTransform {
-			c.X1 = &o.X1
-		}
-		if o.Y2 != 0 || o.Kind == driver.DrawTransform || o.Kind == driver.DrawSetTransform {
-			c.Y2 = &o.Y2
-		}
-		if o.A != 0 || o.Kind == driver.DrawAlpha {
-			c.A = &o.A
-		}
+		c := canvasOp{K: int(o.Kind), X: o.X, Y: o.Y, W: o.W, H: o.H}
 		switch o.Kind {
 		case driver.DrawSave:
 			saved = append(saved, alpha)
@@ -237,33 +223,84 @@ func canvasJSON(d *driver.Drawing, ops []driver.DrawOp, packed bool) string {
 			if n := len(saved); n != 0 {
 				alpha, saved = saved[n-1], saved[:n-1]
 			}
+		case driver.DrawRotate:
+			if a := o.A(); a != 0 {
+				c.A = &a
+			}
 		case driver.DrawAlpha:
-			if o.A >= 0 && o.A <= 1 {
-				alpha = o.A
+			a := o.A()
+			c.A = &a
+			if a >= 0 && a <= 1 {
+				alpha = a
 			}
-		case driver.DrawFillColor, driver.DrawStrokeColor, driver.DrawShadow:
+		case driver.DrawQuadTo:
+			if o.X1 != 0 {
+				c.X1 = &o.X1
+			}
+			c.Y1 = o.Y1
+		case driver.DrawCubicTo:
+			if o.X1 != 0 {
+				c.X1 = &o.X1
+			}
+			c.Y1, c.X2 = o.Y1, o.X2
+			if o.Y2 != 0 {
+				c.Y2 = &o.Y2
+			}
+		case driver.DrawTransform, driver.DrawSetTransform:
+			c.X1, c.Y1, c.X2, c.Y2 = &o.X1, o.Y1, o.X2, &o.Y2
+		case driver.DrawArc:
+			c.R, c.A0, c.A1, c.CCW = o.R(), o.A0(), o.A1(), o.CCW()
+		case driver.DrawRoundRect:
+			c.R = o.R()
+		case driver.DrawEllipse:
+			c.R, c.RY = o.R(), o.RY()
+		case driver.DrawFill, driver.DrawClip:
+			c.EO = o.EvenOdd()
+		case driver.DrawFillColor, driver.DrawStrokeColor:
 			c.C = webstyle.Color(o.Color)
+		case driver.DrawShadow:
+			c.C = webstyle.Color(o.Color)
+			c.R = o.R()
 		case driver.DrawLineCap:
-			c.Cap = int(o.Cap) + 1
+			c.Cap = int(o.Cap()) + 1
 		case driver.DrawLineJoin:
-			c.Join = int(o.Join) + 1
+			c.Join = int(o.Join()) + 1
 		case driver.DrawComposite:
-			c.CO = int(o.Composite) + 1
+			c.CO = int(o.Composite()) + 1
 		case driver.DrawFillGradient, driver.DrawStrokeGradient:
-			c.G = gradientOf(o.Gradient)
+			c.G = gradientOf(d.OpGradient(o))
 		case driver.DrawLineDash:
-			if o.Dash != nil {
-				c.D = append([]float32(nil), (*o.Dash)...)
+			if ds := d.OpDash(o); ds != nil {
+				c.D = append([]float32(nil), (*ds)...)
 			}
+		case driver.DrawFillText, driver.DrawStrokeText:
+			if o.X1 != 0 {
+				c.X1 = &o.X1
+			}
+			c.Y1 = o.Y1
+			font := d.OpFont(o)
+			c.T, c.FF, c.FS, c.FW, c.FI = d.OpText(o), font.Family, float32(font.Size), int(font.Weight), font.Italic
+			c.GP = o.TextRendering() == driver.TextRenderingGeometricPrecision
 		case driver.DrawVertices:
 			if draw, ok := d.ImageRect(o); ok {
 				c = canvasOp{K: int(driver.DrawImage), X: draw.X, Y: draw.Y, W: draw.W, H: draw.H, X1: &draw.X1, Y1: draw.Y1, X2: draw.X2, Y2: &draw.Y2}
 			} else if vertices := d.MeshVertices(o); len(vertices) > 0 {
 				c = canvasOp{K: c.K, V: meshVertices(vertices), VA: meshAlphas(vertices), E: meshSeams(vertices)}
 			}
-			fallthrough
+			if imgSrc := d.Image(o); imgSrc != nil {
+				c.image(imgSrc, o.Sampling(), sent)
+			} else {
+				continue
+			}
 		case driver.DrawImage:
-			if o.Tinted {
+			if o.X1 != 0 {
+				c.X1 = &o.X1
+			}
+			c.Y1, c.X2 = o.Y1, o.X2
+			if o.Y2 != 0 {
+				c.Y2 = &o.Y2
+			}
+			if o.Tinted() {
 				tint := uint32(o.Color)
 				c.Tint = &tint
 			}
@@ -271,7 +308,7 @@ func canvasJSON(d *driver.Drawing, ops []driver.DrawOp, packed bool) string {
 			if imgSrc == nil {
 				continue
 			}
-			c.image(imgSrc, o.Sampling, sent)
+			c.image(imgSrc, o.Sampling(), sent)
 		case driver.DrawAtlas:
 			imgSrc := d.Image(o)
 			sprites := d.AtlasSprites(o)
@@ -279,7 +316,7 @@ func canvasJSON(d *driver.Drawing, ops []driver.DrawOp, packed bool) string {
 				continue
 			}
 			if !packed {
-				out = appendAtlas(out, imgSrc, o.Sampling, sprites, alpha, sent)
+				out = appendAtlas(out, imgSrc, o.Sampling(), sprites, alpha, sent)
 				continue
 			}
 			// Split into contiguous packed runs for untinted RSXform sprites
@@ -292,7 +329,7 @@ func canvasJSON(d *driver.Drawing, ops []driver.DrawOp, packed bool) string {
 						end++
 					}
 					op := canvasOp{K: int(driver.DrawAtlas)}
-					op.image(imgSrc, o.Sampling, sent)
+					op.image(imgSrc, o.Sampling(), sent)
 					op.Sprites = atlasSprites(sprites[j:end])
 					out = append(out, op)
 					j = end
@@ -302,7 +339,7 @@ func canvasJSON(d *driver.Drawing, ops []driver.DrawOp, packed bool) string {
 				for end < len(sprites) && !atlasCanPack(sprites[end]) {
 					end++
 				}
-				out = appendAtlas(out, imgSrc, o.Sampling, sprites[j:end], alpha, sent)
+				out = appendAtlas(out, imgSrc, o.Sampling(), sprites[j:end], alpha, sent)
 				j = end
 			}
 			continue

@@ -26,7 +26,9 @@ type svgVector struct {
 	aspectAX, aspectAY         float32
 	aspectUniform, aspectSlice bool
 	// ops draw the document in its viewBox; a Color of 0 is currentColor.
-	ops []DrawOp
+	ops       []DrawOp
+	gradients []*CanvasGradient
+	dashes    []*LineDash
 	// texts hold parsed <text> elements in painter's order, interleaved
 	// with ops at each entry's at index when drawn into a Drawing.
 	texts []svgTextOp
@@ -108,6 +110,14 @@ func (s *svgVector) drawAt(d *Drawing, x, y, w, h float32, color Color) {
 		case DrawFillColor, DrawStrokeColor:
 			if op.Color == 0 {
 				op.Color = color
+			}
+		case DrawFillGradient, DrawStrokeGradient:
+			if op.data > 0 && int(op.data) <= len(s.gradients) {
+				op.data = d.addGradient(s.gradients[op.data-1])
+			}
+		case DrawLineDash:
+			if op.data > 0 && int(op.data) <= len(s.dashes) {
+				op.data = d.addDash(s.dashes[op.data-1])
 			}
 		}
 		d.Ops = append(d.Ops, op)
@@ -326,9 +336,11 @@ func defaultSVGStyle() svgStyle {
 type svgParser struct {
 	ids map[string]*svgNode
 	// vw and vh are the viewBox's size, which percentages are of.
-	vw, vh float32
-	ops    []DrawOp
-	texts  []svgTextOp
+	vw, vh    float32
+	ops       []DrawOp
+	gradients []*CanvasGradient
+	dashes    []*LineDash
+	texts     []svgTextOp
 	// local is the shape being read, in its own coordinates.
 	local []DrawOp
 	// joins are the indices in local of the curves that continue an arc, whose starts are not vertices for markers.
@@ -389,6 +401,8 @@ func (p *svgParser) root(el *svgNode, s *svgVector) error {
 		return errSVGTooComplex
 	}
 	s.ops = p.ops
+	s.gradients = p.gradients
+	s.dashes = p.dashes
 	s.texts = p.texts
 	return nil
 }
@@ -632,7 +646,7 @@ func (p *svgParser) clip(v string, style svgStyle) (clipped, visible bool, err e
 		return false, false, nil
 	}
 	// Several shapes clip to their union, which nonzero comes closest to.
-	p.op(DrawOp{Kind: DrawClip, EvenOdd: evenOdd && shapes == 1})
+	p.op(DrawOp{Kind: DrawClip, flags: drawFlags(evenOdd && shapes == 1)})
 	return true, true, nil
 }
 
@@ -653,7 +667,7 @@ func (p *svgParser) paint(style svgStyle) error {
 	p.emitPath(style.ctm, true)
 	painted := false
 	if ok, restore := p.setPaint(fill, style, style.fillOpacity, true); ok {
-		p.op(DrawOp{Kind: DrawFill, EvenOdd: style.evenOdd})
+		p.op(DrawOp{Kind: DrawFill, flags: drawFlags(style.evenOdd)})
 		if restore {
 			p.op(DrawOp{Kind: DrawRestore})
 		}
@@ -666,8 +680,8 @@ func (p *svgParser) paint(style svgStyle) error {
 			width = float32(float64(width) * math.Sqrt(math.Abs(det)))
 		}
 		p.op(DrawOp{Kind: DrawLineWidth, W: width})
-		p.op(DrawOp{Kind: DrawLineCap, Cap: style.cap})
-		p.op(DrawOp{Kind: DrawLineJoin, Join: style.join})
+		p.op(DrawOp{Kind: DrawLineCap, attr: uint8(style.cap)})
+		p.op(DrawOp{Kind: DrawLineJoin, attr: uint8(style.join)})
 		dashed := len(style.dash) > 0
 		if dashed {
 			scale := width / style.width
@@ -675,7 +689,8 @@ func (p *svgParser) paint(style svgStyle) error {
 			for i, l := range style.dash {
 				d[i] = l * scale
 			}
-			p.op(DrawOp{Kind: DrawLineDash, Dash: &d})
+			p.dashes = append(p.dashes, &d)
+			p.op(DrawOp{Kind: DrawLineDash, data: int32(len(p.dashes))})
 			p.op(DrawOp{Kind: DrawLineDashOffset, W: style.dashOffset * scale})
 		}
 		p.op(DrawOp{Kind: DrawStroke})
@@ -745,7 +760,8 @@ func (p *svgParser) setPaint(paint svgPaint, style svgStyle, alpha float32, fill
 				fallback = 1 // transparent but not currentColor
 			}
 			p.op(DrawOp{Kind: colorKind, Color: fallback})
-			p.op(DrawOp{Kind: gradientKind, Gradient: g})
+			p.gradients = append(p.gradients, g)
+			p.op(DrawOp{Kind: gradientKind, data: int32(len(p.gradients))})
 			return true, false
 		}
 	}
@@ -756,7 +772,7 @@ func (p *svgParser) setPaint(paint svgPaint, style svgStyle, alpha float32, fill
 	case paintCurrent:
 		if alpha < 1 {
 			p.op(DrawOp{Kind: DrawSave})
-			p.op(DrawOp{Kind: DrawAlpha, A: alpha})
+			p.op(DrawOp{Kind: DrawAlpha, X1: alpha})
 			restore = true
 		}
 		p.op(DrawOp{Kind: colorKind})
@@ -824,7 +840,7 @@ func (p *svgParser) emitPath(m svgMatrix, begin bool) {
 			if aligned && (op.Kind == DrawRect || sx == sy) {
 				x0, y0 := m.apply(op.X, op.Y)
 				op.X, op.Y = min(x0, x0+float32(m.a)*op.W), min(y0, y0+float32(m.d)*op.H)
-				op.W, op.H, op.R = op.W*sx, op.H*sy, op.R*sx
+				op.W, op.H, op.X1 = op.W*sx, op.H*sy, op.R()*sx
 				p.op(op)
 				continue
 			}
@@ -836,18 +852,18 @@ func (p *svgParser) emitPath(m svgMatrix, begin bool) {
 					{Kind: DrawLineTo, X: op.X, Y: op.Y + op.H},
 					{Kind: DrawClosePath}}
 			} else {
-				path = roundRectPath(nil, op.X, op.Y, op.W, op.H, op.R, op.R)
+				path = roundRectPath(nil, op.X, op.Y, op.W, op.H, op.R(), op.R())
 			}
 			p.emitOps(path, m)
 		case DrawEllipse:
 			if aligned {
 				op.X, op.Y = m.apply(op.X, op.Y)
-				op.R, op.RY = op.R*sx, op.RY*sy
+				op.X1, op.Y1 = op.R()*sx, op.RY()*sy
 				p.op(op)
 				continue
 			}
-			path := []DrawOp{{Kind: DrawMoveTo, X: op.X + op.R, Y: op.Y}}
-			path = appendCorner(path, op.X, op.Y, op.R, op.RY, 0, 360)
+			path := []DrawOp{{Kind: DrawMoveTo, X: op.X + op.R(), Y: op.Y}}
+			path = appendCorner(path, op.X, op.Y, op.R(), op.RY(), 0, 360)
 			path = append(path, DrawOp{Kind: DrawClosePath})
 			p.emitOps(path, m)
 		default:

@@ -82,7 +82,7 @@ func (c *canvasCache) setDrawing(d *driver.Drawing) {
 func mixesAfter(ops []driver.DrawOp, at int) bool {
 	for i, op := range ops {
 		switch {
-		case op.Kind == driver.DrawComposite && op.Composite != driver.CompositeSourceOver:
+		case op.Kind == driver.DrawComposite && op.Composite() != driver.CompositeSourceOver:
 			return true
 		case op.Kind == driver.DrawClear && i >= at:
 			return true
@@ -265,7 +265,7 @@ func (p *painter) canvas(v *view, width, height float32) {
 func (p *painter) playCanvas(v *view, ops []driver.DrawOp, width, height float32) {
 	mixes := false
 	for i := range ops {
-		if op := &ops[i]; op.Kind == driver.DrawClear || op.Kind == driver.DrawComposite && op.Composite != 0 {
+		if op := &ops[i]; op.Kind == driver.DrawClear || op.Kind == driver.DrawComposite && op.Composite() != 0 {
 			mixes = true
 			break
 		}
@@ -295,7 +295,7 @@ func (p *painter) recordCanvas(v *view, ops []driver.DrawOp, split driver.Canvas
 	mixes := false
 	for i := range ops {
 		if op := &ops[i]; !split.Skips(i, op) &&
-			(op.Kind == driver.DrawClear || op.Kind == driver.DrawComposite && op.Composite != 0) {
+			(op.Kind == driver.DrawClear || op.Kind == driver.DrawComposite && op.Composite() != 0) {
 			mixes = true
 			break
 		}

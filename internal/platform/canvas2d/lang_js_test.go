@@ -49,12 +49,18 @@ func jsStrings(v js.Value) []string {
 	return out
 }
 
-func textOp(kind driver.DrawKind, text, language string, precise bool) driver.DrawOp {
-	op := driver.DrawOp{Kind: kind, Text: text, Font: driver.Font{Size: 40, Language: language}}
+func recordTextOp(d *driver.Drawing, kind driver.DrawKind, text, language string, precise bool) {
 	if precise {
-		op.TextRendering = driver.TextRenderingGeometricPrecision
+		d.SetTextRendering(driver.TextRenderingGeometricPrecision)
+	} else {
+		d.SetTextRendering(driver.TextRenderingAuto)
 	}
-	return op
+	f := driver.Font{Size: 40, Language: language}
+	if kind == driver.DrawStrokeText {
+		d.StrokeText(text, 0, 0, f)
+	} else {
+		d.FillText(text, 0, 0, f)
+	}
 }
 
 func TestTextTakesItsFontsLanguage(t *testing.T) {
@@ -71,16 +77,17 @@ func TestTextTakesItsFontsLanguage(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := recordingContext(t, tc.withLang)
+			d := driver.NewDrawing(nil)
+			recordTextOp(d, driver.DrawFillText, "骨", "", false)
+			recordTextOp(d, driver.DrawFillText, "直角骨", "ja", true)
+			recordTextOp(d, driver.DrawStrokeText, "直角骨", "ja", false)
+			recordTextOp(d, driver.DrawFillText, "直角骨", "zh-Hans", true)
+			recordTextOp(d, driver.DrawFillText, "骨", "", false)
+			recordTextOp(d, driver.DrawFillText, "骨", "ja", false)
 			p := NewPlayer(ctx, 1, 100)
+			p.Drawing = d
 			p.Font = func(driver.Font) string { return "40px sans-serif" }
-			ops := []driver.DrawOp{
-				textOp(driver.DrawFillText, "骨", "", false),
-				textOp(driver.DrawFillText, "直角骨", "ja", true),
-				textOp(driver.DrawStrokeText, "直角骨", "ja", false),
-				textOp(driver.DrawFillText, "直角骨", "zh-Hans", true),
-				textOp(driver.DrawFillText, "骨", "", false),
-				textOp(driver.DrawFillText, "骨", "ja", false),
-			}
+			ops := d.Ops
 			for i := range ops {
 				p.Play(&ops[i])
 			}
@@ -129,15 +136,16 @@ func TestTextLanguageAfterRestore(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := recordingContext(t, tc.withLang)
+			d := driver.NewDrawing(nil)
+			recordTextOp(d, driver.DrawFillText, "直", "", false)
+			d.Save()
+			recordTextOp(d, driver.DrawFillText, "直", "ja", false)
+			d.Restore()
+			recordTextOp(d, driver.DrawFillText, "直", "ja", false)
 			p := NewPlayer(ctx, 1, 100)
+			p.Drawing = d
 			p.Font = func(driver.Font) string { return "40px sans-serif" }
-			ops := []driver.DrawOp{
-				textOp(driver.DrawFillText, "直", "", false),
-				{Kind: driver.DrawSave},
-				textOp(driver.DrawFillText, "直", "ja", false),
-				{Kind: driver.DrawRestore},
-				textOp(driver.DrawFillText, "直", "ja", false),
-			}
+			ops := d.Ops
 			for i := range ops {
 				p.Play(&ops[i])
 			}
@@ -170,10 +178,12 @@ func TestDoneGivesTheCanvasItsLanguageBack(t *testing.T) {
 			if !tc.before.IsNull() {
 				attrs.Set("lang", tc.before)
 			}
+			d := driver.NewDrawing(nil)
+			recordTextOp(d, driver.DrawFillText, "直", "ja", false)
 			p := NewPlayer(ctx, 1, 100)
+			p.Drawing = d
 			p.Font = func(driver.Font) string { return "40px sans-serif" }
-			op := textOp(driver.DrawFillText, "直", "ja", false)
-			p.Play(&op)
+			p.Play(&d.Ops[0])
 			p.Done()
 			if got := jsStrings(ctx.Get("sets")); !slices.Equal(got, tc.sets) {
 				t.Errorf("given %q, want %q", got, tc.sets)
@@ -187,8 +197,8 @@ func TestDoneGivesTheCanvasItsLanguageBack(t *testing.T) {
 			if !tc.before.IsNull() {
 				own = tc.before.String()
 			}
-			op = textOp(driver.DrawFillText, "直", own, false)
-			p.Play(&op)
+			recordTextOp(d, driver.DrawFillText, "直", own, false)
+			p.Play(&d.Ops[len(d.Ops)-1])
 			log := jsStrings(ctx.Get("log"))
 			if want := "fill 直 " + own + " 40px sans-serif"; log[len(log)-1] != want {
 				t.Errorf("drawn after Done as %q, want %q", log[len(log)-1], want)

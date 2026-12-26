@@ -158,7 +158,7 @@ func playCanvas(d *driver.Drawing, ops []driver.DrawOp, size driver.Size) *dots 
 		case driver.DrawScale:
 			st.m = st.m.then(affine{a: x, d: y})
 		case driver.DrawRotate:
-			s, c := math.Sincos(float64(op.A))
+			s, c := math.Sincos(float64(op.A()))
 			st.m = st.m.then(affine{a: c, b: s, c: -s, d: c})
 		case driver.DrawTransform:
 			st.m = st.m.then(affine{float64(op.X1), float64(op.Y1), float64(op.X2), float64(op.Y2), x, y})
@@ -190,16 +190,16 @@ func playCanvas(d *driver.Drawing, ops []driver.DrawOp, size driver.Size) *dots 
 				lineTo(px, py)
 			}
 		case driver.DrawArc:
-			arc(x, y, float64(op.R), float64(op.R), float64(op.A0), float64(op.A1), op.CCW)
+			arc(x, y, float64(op.R()), float64(op.R()), float64(op.A0()), float64(op.A1()), op.CCW())
 		case driver.DrawEllipse:
 			path = append(path, subpath{})
-			arc(x, y, float64(op.R), float64(op.RY), 0, 2*math.Pi, false)
+			arc(x, y, float64(op.R()), float64(op.RY()), 0, 2*math.Pi, false)
 			current().closed = true
 		case driver.DrawRect:
 			rectPath(x, y, float64(op.W), float64(op.H))
 		case driver.DrawRoundRect:
 			w, h := float64(op.W), float64(op.H)
-			r := min(float64(op.R), math.Abs(w)/2, math.Abs(h)/2)
+			r := min(float64(op.R()), math.Abs(w)/2, math.Abs(h)/2)
 			path = append(path, subpath{})
 			arc(x+w-r, y+r, r, r, -math.Pi/2, 0, false)
 			arc(x+w-r, y+h-r, r, r, 0, math.Pi/2, false)
@@ -219,10 +219,10 @@ func playCanvas(d *driver.Drawing, ops []driver.DrawOp, size driver.Size) *dots 
 		case driver.DrawStrokeColor:
 			st.stroke = op.Color
 		case driver.DrawAlpha:
-			st.alpha = min(max(op.A, 0), 1)
+			st.alpha = min(max(op.A(), 0), 1)
 		case driver.DrawFill:
 			if c, ok := paintColor(st.fill, st.alpha); ok {
-				g.fill(path, op.EvenOdd, func(i int) { set(i, c) })
+				g.fill(path, op.EvenOdd(), func(i int) { set(i, c) })
 			}
 		case driver.DrawStroke:
 			if c, ok := paintColor(st.stroke, st.alpha); ok {
@@ -230,7 +230,7 @@ func playCanvas(d *driver.Drawing, ops []driver.DrawOp, size driver.Size) *dots 
 			}
 		case driver.DrawClip:
 			mask := make([]bool, len(g.on))
-			g.fill(path, op.EvenOdd, func(i int) { mask[i] = st.clip == nil || st.clip[i] })
+			g.fill(path, op.EvenOdd(), func(i int) { mask[i] = st.clip == nil || st.clip[i] })
 			st.clip = mask
 		case driver.DrawClear:
 			var r []subpath
@@ -243,18 +243,20 @@ func playCanvas(d *driver.Drawing, ops []driver.DrawOp, size driver.Size) *dots 
 			if op.Kind == driver.DrawStrokeText {
 				c = st.stroke
 			}
+			text := d.OpText(op)
 			c, ok := paintColor(c, st.alpha)
-			if !ok || op.Text == "" {
+			if !ok || text == "" {
 				continue
 			}
 			p := st.m.apply(x+float64(op.X1), y+float64(op.Y1))
+			font := d.OpFont(op)
 			style := driver.TextStyle{Color: c}
-			if op.Font.Weight >= driver.FontWeightSemibold {
+			if font.Weight >= driver.FontWeightSemibold {
 				style.Font.Weight = driver.FontWeightBold
 			}
-			style.Font.Italic = op.Font.Italic
+			style.Font.Italic = font.Italic
 			// The baseline is three quarters of a row down a cell.
-			g.texts = append(g.texts, canvasText{x: driver.Points(p[0]), y: driver.Points(p[1]) - cellHeight*3/4, text: safeLine(op.Text), style: style})
+			g.texts = append(g.texts, canvasText{x: driver.Points(p[0]), y: driver.Points(p[1]) - cellHeight*3/4, text: safeLine(text), style: style})
 		}
 	}
 	return g

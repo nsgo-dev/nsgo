@@ -121,7 +121,7 @@ func TestDitheredCanvasesKeepTheRest(t *testing.T) {
 			on := *s.Drawing
 			on.Ops = append([]driver.DrawOp(nil), on.Ops...)
 			for i := range on.Ops {
-				on.Ops[i].Dither = on.Ops[i].Kind.Paints()
+				on.Ops[i].SetDither(on.Ops[i].Kind.Paints())
 			}
 			off, got := playImage(w, s.Drawing, s.Width, s.Height), playImage(w, &on, s.Width, s.Height)
 			writePNG(s.Name+" dithered", got)

@@ -32,7 +32,7 @@ func TestDrawVerticesSnapshotsItsTriangles(t *testing.T) {
 	}
 	nearestDrawing := NewDrawing(nil).SetImageSmoothing(false).DrawVertices(src, []CanvasVertex{a, b, c, a, c, e})
 	nearest := nearestDrawing.Ops[0]
-	if crop, ok := nearestDrawing.ImageRect(&nearest); !ok || nearest.Sampling != ImageSamplingNearest || crop.Sampling != ImageSamplingNearest {
+	if crop, ok := nearestDrawing.ImageRect(&nearest); !ok || nearest.Sampling() != ImageSamplingNearest || crop.Sampling() != ImageSamplingNearest {
 		t.Fatalf("a nearest mesh became %+v, ok=%v", crop, ok)
 	}
 
@@ -44,19 +44,14 @@ func TestDrawVerticesSnapshotsItsTriangles(t *testing.T) {
 		t.Fatalf("mesh damage = %+v, ok=%v", area, ok)
 	}
 
-	// Equal checks VertexStart and VertexLen.
+	// Equal checks the span index.
 	op2 := op
 	if !op.Equal(op2) {
 		t.Fatalf("identical DrawVertices ops did not compare equal")
 	}
-	op2.VertexStart = 3
+	op2.data++
 	if op.Equal(op2) {
-		t.Fatalf("DrawVertices ops with different VertexStart compared equal")
-	}
-	op2.VertexStart = op.VertexStart
-	op2.VertexLen = 3
-	if op.Equal(op2) {
-		t.Fatalf("DrawVertices ops with different VertexLen compared equal")
+		t.Fatalf("DrawVertices ops with different span indices compared equal")
 	}
 
 	// An all-invalid batch records neither an op nor vertices.
@@ -65,12 +60,16 @@ func TestDrawVerticesSnapshotsItsTriangles(t *testing.T) {
 		t.Fatalf("all-invalid batch recorded ops=%d vertices=%d, want 0", len(onlyInvalid.Ops), len(onlyInvalid.Vertices))
 	}
 
-	// Out-of-bounds ranges return nil safely.
-	if got := d.MeshVertices(&DrawOp{Kind: DrawVertices, VertexStart: -1, VertexLen: 3}); got != nil {
-		t.Fatalf("negative VertexStart returned %+v, want nil", got)
+	// Out-of-bounds spans return nil safely.
+	dBad := &Drawing{Vertices: d.Vertices, spans: []drawSpan{{image: 1, start: -1, len: 3}, {image: 1, start: 6, len: 3}}}
+	if got := dBad.MeshVertices(&DrawOp{Kind: DrawVertices, data: 1}); got != nil {
+		t.Fatalf("negative span start returned %+v, want nil", got)
 	}
-	if got := d.MeshVertices(&DrawOp{Kind: DrawVertices, VertexStart: 6, VertexLen: 3}); got != nil {
-		t.Fatalf("out-of-range VertexStart returned %+v, want nil", got)
+	if got := dBad.MeshVertices(&DrawOp{Kind: DrawVertices, data: 2}); got != nil {
+		t.Fatalf("out-of-range span start returned %+v, want nil", got)
+	}
+	if got := d.MeshVertices(&DrawOp{Kind: DrawVertices, data: 99}); got != nil {
+		t.Fatalf("out-of-range span index returned %+v, want nil", got)
 	}
 	if got := (*Drawing)(nil).MeshVertices(&op); got != nil {
 		t.Fatalf("nil Drawing returned %+v, want nil", got)

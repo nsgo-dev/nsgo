@@ -64,7 +64,7 @@ func (p *player) vertices(op *driver.DrawOp) {
 	if dst.Width == 0 {
 		return
 	}
-	sampling := op.Sampling
+	sampling := op.Sampling()
 	if aligned {
 		sampling = driver.ImageSamplingNearest
 	}

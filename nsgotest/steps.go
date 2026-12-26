@@ -182,7 +182,7 @@ func (a *App) PressAtWith(selector string, at driver.Point, mods driver.Modifier
 	}
 	m := a.pick(selector, "view", func(m *View) (*View, bool) { return m, true })
 	page := m.pagePoint(at)
-	v := a.pressableAt(page)
+	v := a.pressableAtFrom(a.hitRoot(m), page)
 	if v == nil {
 		a.failWithDumpf("nsgotest: nothing pressable at %v in %q", at, selector)
 	}
@@ -356,19 +356,41 @@ func walk(v *View, fn func(*View)) {
 	}
 }
 
+// hitRoot is the root tree to hit-test a point in m: headless, a view in a
+// detached root the platform places itself (a screen's header view or a
+// keyboard accessory bar) lives at 0, 0 in its own root rather than under
+// a.rootID, so hit-testing starts there instead of mixing separate roots at
+// the surface's corner.
+func (a *App) hitRoot(m *View) *View {
+	if a.target == nil && m != nil {
+		r := m
+		for r.Parent != nil {
+			r = r.Parent
+		}
+		if r != a.views[a.rootID] {
+			return r
+		}
+	}
+	return a.views[a.rootID]
+}
+
 // pressableAt finds the press target at p. Headless, views without press
 // handlers can still hit-test, so search only within the hit's ancestor
 // chain. A touch-only descendant does not take the press from a button.
 func (a *App) pressableAt(p driver.Point) *View {
+	return a.pressableAtFrom(a.views[a.rootID], p)
+}
+
+func (a *App) pressableAtFrom(root *View, p driver.Point) *View {
 	if a.target != nil {
 		// Native input goes through the platform's own hit testing.
-		if v := a.viewAt(p, primaryPressTarget); v != nil {
+		if v := a.viewAtFrom(root, p, primaryPressTarget); v != nil {
 			return v
 		}
-		return a.viewAt(p, pointerPressable)
+		return a.viewAtFrom(root, p, pointerPressable)
 	}
 	var touch *View
-	for v := a.viewAt(p, func(*View) bool { return true }); v != nil; v = v.Parent {
+	for v := a.viewAtFrom(root, p, func(*View) bool { return true }); v != nil; v = v.Parent {
 		if v.Props.PointerEvents == driver.PointerEventsBoxNone {
 			continue
 		}
@@ -385,6 +407,13 @@ func (a *App) pressableAt(p driver.Point) *View {
 // viewAt returns the topmost visible view at the surface point p that ok
 // accepts, as a pointer there finds it.
 func (a *App) viewAt(p driver.Point, ok func(*View) bool) *View {
+	return a.viewAtFrom(a.views[a.rootID], p, ok)
+}
+
+func (a *App) viewAtFrom(root *View, p driver.Point, ok func(*View) bool) *View {
+	if root == nil {
+		return nil
+	}
 	var visit func(*View, driver.Point) *View
 	visit = func(v *View, at driver.Point) *View {
 		s := v.Animated.Apply(v.Style)
@@ -422,10 +451,7 @@ func (a *App) viewAt(p driver.Point, ok func(*View) bool) *View {
 		}
 		return nil
 	}
-	if r := a.views[a.rootID]; r != nil {
-		return visit(r, p)
-	}
-	return nil
+	return visit(root, p)
 }
 
 // PressDown starts a press on the view selector matches, or the pressable
@@ -546,7 +572,7 @@ func (a *App) LongPressAt(selector string, at driver.Point) {
 	a.step("longPressAt(%s, %v, %v)", selector, at.X, at.Y)
 	m := a.pick(selector, "view", func(m *View) (*View, bool) { return m, true })
 	page := m.pagePoint(at)
-	v := a.viewAt(page, func(v *View) bool {
+	v := a.viewAtFrom(a.hitRoot(m), page, func(v *View) bool {
 		return v.Events.Has(driver.EventLongPress) || pressable(v) || v.Events.Has(driver.EventTouch) ||
 			v.Props.SelectionArea || v.Kind == KindText && v.Props.Selectable == driver.SelectableOn ||
 			v.Kind == KindInput && a.target != nil
@@ -633,7 +659,7 @@ func (a *App) RightClickAt(selector string, at driver.Point) {
 		}
 		return true
 	}
-	v := a.viewAt(page, hears)
+	v := a.viewAtFrom(a.hitRoot(m), page, hears)
 	if v == nil {
 		v = m.upTo(hears)
 	}

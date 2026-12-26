@@ -59,5 +59,5 @@ func (d *Drawing) DrawAtlas(img ImageSource, sprites []AtlasSprite) *Drawing {
 	if count == 0 {
 		return d
 	}
-	return d.op(DrawOp{Kind: DrawAtlas, ImageIndex: d.addImage(img), SpriteStart: int32(start), SpriteLen: int32(count)})
+	return d.op(DrawOp{Kind: DrawAtlas, data: d.addSpan(d.addImage(img), int32(start), int32(count))})
 }

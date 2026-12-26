@@ -60,7 +60,7 @@ func TestSVGMarkerIssueReproduction(t *testing.T) {
 			continue
 		}
 		dots = append(dots, [2]float32{op.X, op.Y})
-		if op.R != 4 || op.RY != 4 || ops[i+1].Kind != DrawFillColor || ops[i+1].Color != RGB(0xff0000) {
+		if op.R() != 4 || op.RY() != 4 || ops[i+1].Kind != DrawFillColor || ops[i+1].Color != RGB(0xff0000) {
 			t.Fatalf("dot = %+v then %+v, want a red circle of radius 4", op, ops[i+1])
 		}
 	}
@@ -181,8 +181,8 @@ func TestSVGMarkerViewBox(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			op := ellipse(t, `<svg viewBox="0 0 100 100"><marker id="m" overflow="visible" `+tt.marker+`</marker><path fill="none" marker-start="url(#m)" `+tt.path+`/></svg>`)
-			if op.X != tt.x || op.Y != tt.y || op.R != tt.rx || op.RY != tt.ry {
-				t.Fatalf("ellipse = (%v, %v) radii %v, %v, want (%v, %v) radii %v, %v", op.X, op.Y, op.R, op.RY, tt.x, tt.y, tt.rx, tt.ry)
+			if op.X != tt.x || op.Y != tt.y || op.R() != tt.rx || op.RY() != tt.ry {
+				t.Fatalf("ellipse = (%v, %v) radii %v, %v, want (%v, %v) radii %v, %v", op.X, op.Y, op.R(), op.RY(), tt.x, tt.y, tt.rx, tt.ry)
 			}
 		})
 	}
@@ -263,15 +263,15 @@ func TestSVGMarkerPaint(t *testing.T) {
 		}
 	})
 	t.Run("a context gradient keeps the marked shape's coordinates", func(t *testing.T) {
-		ops := svgOps(t, `<svg viewBox="0 0 100 100">
+		s := mustParse(t, []byte(`<svg viewBox="0 0 100 100">
 			<linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>
 			<marker id="m" overflow="visible"><path d="M0 0L5 0L5 5Z" fill="context-fill"/></marker>
 			<path d="M10 10L50 10L50 50Z" fill="url(#g)" marker-start="url(#m)" marker-end="url(#m)"/>
-		</svg>`)
+		</svg>`))
 		var gradients []*CanvasGradient
-		for _, op := range ops {
-			if op.Kind == DrawFillGradient {
-				gradients = append(gradients, op.Gradient)
+		for _, op := range s.ops {
+			if op.Kind == DrawFillGradient && op.data > 0 {
+				gradients = append(gradients, s.gradients[op.data-1])
 			}
 		}
 		if len(gradients) != 3 {
