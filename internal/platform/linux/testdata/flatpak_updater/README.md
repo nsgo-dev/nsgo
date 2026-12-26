@@ -6,7 +6,7 @@ Build the app and lower-level native regression from the repository root:
 
 ```sh
 go tool nsgo build -target linux_x64 -output /absolute/task/app internal/platform/linux/testdata/flatpak_updater
-go tool nsgo test -env GOOS=linux -env GOARCH=amd64 ./internal/platform/linux -- -json=false -c -ldflags="-s -w" -o /absolute/task/nsgo-test
+go tool nsgo test -env GOOS=linux -env GOARCH=amd64 ./internal/platform/linux -- -c -ldflags="-s -w" -o /absolute/task/nsgo-test
 ```
 
 On Linux, stage the app executable and `nsgo-test` under a task-owned Flatpak build directory's `files/bin/`. Write its `metadata` as:
@@ -25,7 +25,7 @@ Run the application under an owned Xvfb/D-Bus session, or an available desktop:
 
 ```sh
 xvfb-run -a dbus-run-session -- flatpak run --user --socket=x11 --share=ipc --env=GTK_A11Y=none --env=GSETTINGS_BACKEND=memory dev.nsgo.Updater1419
-flatpak run --user --command=nsgo-test --env=NSGO_REQUIRE_FLATPAK=1 dev.nsgo.Updater1419 -test.run '^TestInstalledFlatpakNeverFetchesItsAppcast$' -test.v
+flatpak run --user --command=nsgo-test --env=NSGO_REQUIRE_FLATPAK=1 dev.nsgo.Updater1419 -test.run '^TestInstalledFlatpakNeverFetchesItsManifest$' -test.v
 flatpak uninstall --user --noninteractive dev.nsgo.Updater1419
 ```
 

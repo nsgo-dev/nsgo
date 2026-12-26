@@ -104,7 +104,7 @@ nsgo test
 - `-v` (or `-- -v` headless) prints each test's log output (`t.Log`, `t.Logf`, stdout) under its line, for passing and skipped tests as well as failures.
 - `-run` picks tests; `-failfast` stops at the first failure.
 - `-junit report.xml` writes a report; `-trace` prints each step's updates.
-- `-bench REGEXP` runs benchmarks and prints each result line (with `-v`, any `b.Log` output under it); pass `-- -benchmem` for allocations or `-json` to stream `go test -json` to stdout for tools such as `benchstat`.
+- `-bench REGEXP` runs benchmarks and prints each result line (with `-v`, any `b.Log` output under it); pass `-- -benchmem` for allocations, or `-json` before the path to stream `go test -json` to stdout for tools such as `benchstat`.
 - `nsgo test . ./cmd/...` takes package patterns; with none, it tests everything below.
 - `-race`, `-count` and `-cover` go before the path too; other flags after `--` go to `go test`: `nsgo test -race ./pkg -- -shuffle=on`. Headless, everything after `-args` goes to the test binary.
 - `-tags a,b` before the path adds build tags to those of `GOFLAGS` and `nsgo.yaml`, headless and on a target. A later `-- -tags=x` replaces them headless, as `go test`'s does, but keeps those of `-tags`.
