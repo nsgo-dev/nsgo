@@ -493,8 +493,10 @@ func TestSearchWithScrollbackRevealsInSameFrame(t *testing.T) {
 		t.Fatalf("viewport matches = %d, want 1", len(ref.v.matches))
 	}
 	found := false
-	for _, op := range canvasOps(t, app) {
-		if op.Kind == driver.DrawFillText && strings.Contains(op.Text, "Anchor_42") {
+	cv := canvasView(t, app)
+	for i := range cv.Ops {
+		op := &cv.Ops[i]
+		if op.Kind == driver.DrawFillText && strings.Contains(cv.Drawing.OpText(op), "Anchor_42") {
 			found = true
 		}
 	}

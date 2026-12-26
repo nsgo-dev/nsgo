@@ -64,12 +64,9 @@ func (r *tintRig) drawn() []js.Value {
 
 // tintedDraws draws source rectangles of src's image in each of colors.
 func tintedDraws(src driver.ImageSource, colors ...driver.Color) *driver.Drawing {
-	d := &driver.Drawing{Images: []driver.ImageSource{src}}
+	d := driver.NewDrawing(nil)
 	for _, c := range colors {
-		d.Ops = append(d.Ops, driver.DrawOp{
-			Kind: driver.DrawImage, ImageIndex: 1, Tinted: true, Color: c,
-			X1: 2, Y1: 2, X2: 4, Y2: 4, W: 4, H: 4,
-		})
+		d.DrawTintedImageFrom(src, c, 2, 2, 4, 4, 0, 0, 4, 4)
 	}
 	return d
 }

@@ -259,7 +259,7 @@ func TestUISubpackageComponentsCopyIntoScratchModule(t *testing.T) {
 		}
 	}
 
-	// Verify chat's copy holds its exact 22 files, LICENSE, NOTICE and nsgo-copy.yaml.
+	// Verify chat's copy holds its exact 24 files, LICENSE, NOTICE and nsgo-copy.yaml.
 	chatDir := filepath.Join(scratchDir, "components", "chat")
 	gotChatFiles := listDirFiles(t, chatDir)
 	wantChatFiles := []string{
@@ -288,6 +288,7 @@ func TestUISubpackageComponentsCopyIntoScratchModule(t *testing.T) {
 		"nsgo-copy.yaml",
 		"reasoning.go",
 		"reasoning_test.go",
+		"submit_test.go",
 		"tokens_test.go",
 	}
 	if !slices.Equal(gotChatFiles, wantChatFiles) {
@@ -301,8 +302,8 @@ func TestUISubpackageComponentsCopyIntoScratchModule(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse chat %s: %v", copyRecordName, err)
 	}
-	if len(chatRec.Files) != 24 || !slices.Equal(chatRec.Generated, []string{"locales/catalog_gen.go"}) {
-		t.Fatalf("chat %s files=%d generated=%v, want 24 files and [locales/catalog_gen.go]", copyRecordName, len(chatRec.Files), chatRec.Generated)
+	if len(chatRec.Files) != 25 || !slices.Equal(chatRec.Generated, []string{"locales/catalog_gen.go"}) {
+		t.Fatalf("chat %s files=%d generated=%v, want 25 files and [locales/catalog_gen.go]", copyRecordName, len(chatRec.Files), chatRec.Generated)
 	}
 
 	// Run the copied chat tests with nsgo test completely offline.

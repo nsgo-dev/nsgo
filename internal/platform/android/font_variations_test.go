@@ -77,20 +77,16 @@ func TestWriteStyleEncodesAxesAndFeaturesWithBackwardsCompat(t *testing.T) {
 
 func TestWriteDrawingEncodesFontAxesAndFeatures(t *testing.T) {
 	var dw writer
-	writeDrawing(&dw, &driver.Drawing{
-		Ops: []driver.DrawOp{{
-			Kind: driver.DrawFillText,
-			Text: "0123",
-			Font: driver.Font{
-				Family:   "Roboto Flex",
-				Size:     20,
-				Weight:   600,
-				Italic:   true,
-				Axes:     map[string]float32{"wdth": 85},
-				Features: map[string]int{"zero": 1, "ss01": 1},
-			},
-		}},
+	d := driver.NewDrawing(nil)
+	d.FillText("0123", 0, 0, driver.Font{
+		Family:   "Roboto Flex",
+		Size:     20,
+		Weight:   600,
+		Italic:   true,
+		Axes:     map[string]float32{"wdth": 85},
+		Features: map[string]int{"zero": 1, "ss01": 1},
 	})
+	writeDrawing(&dw, d)
 	dr := reader{dw.buf}
 	_ = dr.u32() // op bytes length
 	if kind := dr.byte(); kind != byte(driver.DrawFillText) {

@@ -505,7 +505,7 @@ func (w *segWriter) add(op *DrawOp) {
 		w.begin(op.X1, op.Y1)
 		w.emit(PathSegment{Kind: PathCubicTo, X1: op.X1, Y1: op.Y1, X2: op.X2, Y2: op.Y2, X: op.X, Y: op.Y})
 	case DrawArc:
-		w.expanded = appendEllipseArc(w.expanded[:0], w.has, op.X, op.Y, op.R, op.R, 0, op.A0, op.A1, op.CCW)
+		w.expanded = appendEllipseArc(w.expanded[:0], w.has, op.X, op.Y, op.R(), op.R(), 0, op.A0(), op.A1(), op.CCW())
 		w.addAll(w.expanded)
 	case DrawRect:
 		x, y, wd, h := op.X, op.Y, op.W, op.H
@@ -516,11 +516,11 @@ func (w *segWriter) add(op *DrawOp) {
 		w.closePath()
 		w.moveTo(x, y)
 	case DrawRoundRect:
-		r := op.R
+		r := op.R()
 		w.expanded = appendRoundRect(w.expanded[:0], op.X, op.Y, op.W, op.H, [4]float32{r, r, r, r})
 		w.addAll(w.expanded)
 	case DrawEllipse:
-		w.expanded = appendEllipse(w.expanded[:0], op.X, op.Y, op.R, op.RY)
+		w.expanded = appendEllipse(w.expanded[:0], op.X, op.Y, op.R(), op.RY())
 		w.addAll(w.expanded)
 	case DrawClosePath:
 		w.closePath()

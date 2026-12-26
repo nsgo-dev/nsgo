@@ -121,7 +121,7 @@ func TestBarsGrowAndDim(t *testing.T) {
 	var alphas []float32
 	for _, op := range canvases(app, "id:plot")[0].Ops {
 		if op.Kind == driver.DrawAlpha {
-			alphas = append(alphas, op.A)
+			alphas = append(alphas, op.A())
 		}
 	}
 	if !slices.Equal(alphas, []float32{0.5, 1}) {
@@ -169,7 +169,7 @@ func TestDotsFindThePointer(t *testing.T) {
 		return out
 	}
 	got := arcs()
-	if len(got) != 2 || got[1].X != 200 || got[1].Y != 0 || got[1].R != 10 {
+	if len(got) != 2 || got[1].X != 200 || got[1].Y != 0 || got[1].R() != 10 {
 		t.Fatalf("dots %+v", got)
 	}
 	app.HoverAt("id:plot", core.Point{X: 195, Y: 5})
@@ -686,7 +686,7 @@ func TestArcSweepsToItsNewValue(t *testing.T) {
 	rim := func() float32 {
 		for _, op := range canvases(app, "id:arc")[0].Ops {
 			if op.Kind == driver.DrawArc {
-				return op.A1 - op.A0
+				return op.A1() - op.A0()
 			}
 		}
 		return 0
@@ -1074,8 +1074,8 @@ func TestMovingCornersKeepTheirRadius(t *testing.T) {
 	for _, op := range canvases(app, "id:tree")[0].Ops {
 		if op.Kind == driver.DrawArc {
 			arcs++
-			if op.R > 3+1e-3 {
-				t.Fatalf("a moving corner's radius is %v, want at most 3", op.R)
+			if op.R() > 3+1e-3 {
+				t.Fatalf("a moving corner's radius is %v, want at most 3", op.R())
 			}
 		}
 	}
@@ -1165,8 +1165,8 @@ func TestCellsCrossFadeTheirColors(t *testing.T) {
 	for _, op := range canvases(app, "id:cells")[0].Ops {
 		switch {
 		case op.Kind == driver.DrawAlpha:
-			alphas = append(alphas, op.A)
-		case op.Kind == driver.DrawComposite && op.Composite == driver.CompositeLighter:
+			alphas = append(alphas, op.A())
+		case op.Kind == driver.DrawComposite && op.Composite() == driver.CompositeLighter:
 			adds = true
 		}
 	}
