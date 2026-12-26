@@ -62,7 +62,7 @@ desktop.OnOpenLinks(cx, func(links []string) { show(links[0]) })
 
 - On phones, use `mobile.OnOpenLinks`.
 - Anyone can write such a link: check it and ask before it changes anything.
-- Try one with `xcrun simctl openurl booted myapp://settings` or `adb shell am start -a android.intent.action.VIEW -d myapp://settings`, or `app.OpenLinks` in a test.
+- Try one with `xcrun simctl openurl booted myapp://settings` or `adb shell am start -a android.intent.action.VIEW -d myapp://settings`, or in a test with `app.OpenLinks`, and with `nsgotest.LaunchedWith` for an app a link starts.
 - `app_links` lists HTTPS hosts for iOS universal links. Each host must serve an `apple-app-site-association` file naming the app ([Apple's guide](https://developer.apple.com/documentation/xcode/supporting-associated-domains)).
 - `mobile.OpenedURL(cx)` reads the link that opened the app.
 

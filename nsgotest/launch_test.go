@@ -3,6 +3,7 @@ package nsgotest_test
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -131,5 +132,57 @@ func TestLaunchDataQueuesUntilFirstHandlerAndDistinguishesModes(t *testing.T) {
 	}
 	if !slices.Equal(actions, want) {
 		t.Fatalf("actions = %+v, want %+v", actions, want)
+	}
+}
+
+// An app launched for a payload, files and links hears each once, in the desktops' order, as if it was not running: no reopen, before what it posted while it built its first view, and by a handler registered later when none was there (#6462).
+func TestLaunchedWithReachesTheFirstHandlers(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("checks the headless model")
+	}
+	launch := nsgotest.Launch{Data: []byte("tab"), Files: []string{"/tmp/notes.txt"}, Links: []string{"game://a", "game://b"}}
+	want := []string{"data:tab", "files:/tmp/notes.txt", "links:game://a game://b"}
+	for _, env := range []core.Environment{
+		{OS: core.OSMacOS, Idiom: core.IdiomMac},
+		{OS: core.OSWindows, Idiom: core.IdiomDesktop},
+		{OS: core.OSLinux, Idiom: core.IdiomDesktop},
+		{OS: core.OSIOS},
+	} {
+		for _, late := range []bool{false, true} {
+			var heard []string
+			var ready *core.Signal[bool]
+			listen := func(cx *core.Scope) {
+				desktop.OnReopen(cx, func() { heard = append(heard, "reopen") })
+				desktop.OnLaunchData(cx, func(data []byte) { heard = append(heard, "data:"+string(data)) })
+				desktop.OnOpenFiles(cx, func(paths []string) { heard = append(heard, "files:"+strings.Join(paths, " ")) })
+				desktop.OnOpenLinks(cx, func(links []string) { heard = append(heard, "links:"+strings.Join(links, " ")) })
+			}
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				ready = core.NewSignal(cx, !late)
+				cx.Post(func() { heard = append(heard, "posted") })
+				return core.Show{When: ready.Get, Then: func(cx *core.Scope) core.Node {
+					listen(cx)
+					return core.Text{Content: "ready"}
+				}}
+			}, nsgotest.Environment(env), nsgotest.LaunchedWith(launch))
+			wantHeard := append(slices.Clone(want), "posted")
+			if late {
+				if !slices.Equal(heard, []string{"posted"}) {
+					t.Fatalf("OS %v: heard %q before any handler, want none", env.OS, heard)
+				}
+				app.Post(func() { ready.Set(true) })
+				wantHeard = append([]string{"posted"}, want...)
+			}
+			app.Settle()
+			if !slices.Equal(heard, wantHeard) {
+				t.Errorf("OS %v, late handlers %v: heard %q, want %q", env.OS, late, heard, wantHeard)
+			}
+			// What a later launch hands the running app comes after, and nothing of the first again.
+			heard = nil
+			app.Launch(nsgotest.Launch{Links: []string{"game://c"}})
+			if want := []string{"links:game://c"}; !slices.Equal(heard, want) {
+				t.Errorf("OS %v, late handlers %v: the next launch gave %q, want %q", env.OS, late, heard, want)
+			}
+		}
 	}
 }
