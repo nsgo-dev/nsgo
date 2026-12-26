@@ -58,3 +58,33 @@ func TestProgressDirections(t *testing.T) {
 		t.Errorf("inverted fill = %v, want 40 wide at the end", f)
 	}
 }
+
+// TestProgressTrackShows keeps the empty part of a bar in sight on the page and on a section's card, in light and in dark.
+func TestProgressTrackShows(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		env := desktopEnv
+		env.Dark = dark
+		var page core.Color
+		app, _ := start(t, env, func(cx *core.Scope) core.Node {
+			page = core.Untracked(cx, ColorsOf(cx).Background)
+			bar := func(id string) core.Node { return Progress{Label: id, TestID: id, Value: func() float32 { return 40 }} }
+			return core.View{Children: []core.Node{bar("page"), FormSection{Children: []core.Node{bar("card")}}}}
+		})
+		card := page
+		for v := app.Find("card").Parent; v != nil; v = v.Parent {
+			if _, _, _, alpha := v.Style.Background.Components(); alpha > 0 {
+				card = compositeOver(v.Style.Background, page)
+				break
+			}
+		}
+		if card == page {
+			t.Fatalf("dark %v: found no card under the bar", dark)
+		}
+		for id, under := range map[string]core.Color{"page": page, "card": card} {
+			track := compositeOver(app.Find(id).Children[0].Style.Background, under)
+			if ratio := contrastRatio(track, under); ratio < 1.2 {
+				t.Errorf("dark %v: the track on the %s has a contrast of %.2f, under 1.2", dark, id, ratio)
+			}
+		}
+	}
+}
