@@ -303,13 +303,7 @@ func (s *labelScratch) hasName(n *node) bool {
 			s.seen = make(map[*node]struct{})
 		}
 		s.seen[n] = struct{}{}
-		found := false
-		for _, src := range sources {
-			if s.hasName(src) {
-				found = true
-				break
-			}
-		}
+		found := slices.ContainsFunc(sources, s.hasName)
 		delete(s.seen, n)
 		if found {
 			return true
