@@ -64,7 +64,10 @@ func (p Editor) Render(cx *core.Scope) core.Node {
 		left := core.NewSignal(cx, core.Points(0))
 		text = core.Scroll{Horizontal: true, Ref: e.hs, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)},
 			BehaviorFunc: func() core.ScrollBehavior {
-				return core.ScrollBehavior{ScrollbarInset: textBarInset(e.barInset(), left.Get())}
+				return core.ScrollBehavior{
+					ScrollbarInset:            textBarInset(e.barInset(), left.Get()),
+					KeyboardShouldPersistTaps: core.KeyboardTapsAlways,
+				}
 			},
 			OnLayout: func(b core.Bounds) { left.Set(b.Origin.X) },
 			OnScroll: func(ev core.ScrollEvent) { e.scrollX.Set(ev.Offset.X) }, Children: []core.Node{text}}
@@ -91,10 +94,15 @@ func (p Editor) Render(cx *core.Scope) core.Node {
 		Children: []core.Node{
 			core.Scroll{
 				Ref: e.vs, TestID: "editor-scroll",
-				Style:        core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)},
-				BehaviorFunc: func() core.ScrollBehavior { return core.ScrollBehavior{ScrollbarInset: e.barInset()} },
-				OnScroll:     func(ev core.ScrollEvent) { e.scrollY.Set(ev.Offset.Y) },
-				OnLayout:     func(b core.Bounds) { e.viewport.Set(b.Size) },
+				Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)},
+				BehaviorFunc: func() core.ScrollBehavior {
+					return core.ScrollBehavior{
+						ScrollbarInset:            e.barInset(),
+						KeyboardShouldPersistTaps: core.KeyboardTapsAlways,
+					}
+				},
+				OnScroll: func(ev core.ScrollEvent) { e.scrollY.Set(ev.Offset.Y) },
+				OnLayout: func(b core.Bounds) { e.viewport.Set(b.Size) },
 				Children: []core.Node{core.View{
 					Style: core.Style{Direction: core.Row},
 					StyleFunc: func() core.Style {

@@ -2466,6 +2466,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemModal:
 			v.modal = *it.Modal()
+			if v.sheet != nil && !v.sheet.gone {
+				v.sheet.controller.Send(sel("setModalInPresentation:"),
+					sheetModalInPresentation(v.modal.NoCloseOnSwipe, s.fingers.blockedSheet == v))
+			}
 			if v.modal.Orientations != 0 {
 				s.oriented = append(s.oriented, v)
 			}
@@ -2870,6 +2874,10 @@ func (s *surface) create(kind driver.ViewKind, id driver.NodeID) *view {
 
 // delete releases v; kept leaves its native where it is, going away.
 func (s *surface) delete(v *view, kept bool) {
+	if s.fingers.blockView == v {
+		s.blockNative(nil)
+	}
+	s.clearTouchRoot(v.native)
 	if s.fileDropTarget == v {
 		s.setFileDropTarget(nil)
 	}
