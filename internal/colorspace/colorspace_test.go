@@ -96,6 +96,28 @@ func TestLuminance(t *testing.T) {
 	}
 }
 
+func TestLinearizeByteAndFromLinearParity(t *testing.T) {
+	for i := range 256 {
+		got := LinearizeByte(uint8(i))
+		want := Linearize(float64(i) / 255)
+		if math.Float64bits(got) != math.Float64bits(want) {
+			t.Fatalf("LinearizeByte(%d) = %x, want %x", i, math.Float64bits(got), math.Float64bits(want))
+		}
+	}
+	byteGrid(15, func(c RGB, r, g, b int) {
+		lr, lg, lb := LinearizeByte(uint8(r)), LinearizeByte(uint8(g)), LinearizeByte(uint8(b))
+		if got, want := LuminanceFromLinear(lr, lg, lb), c.Luminance(); math.Float64bits(got) != math.Float64bits(want) {
+			t.Fatalf("%d,%d,%d: LuminanceFromLinear = %x, want %x", r, g, b, math.Float64bits(got), math.Float64bits(want))
+		}
+		gotLab, wantLab := OKLabFromLinear(lr, lg, lb), c.OKLab()
+		if math.Float64bits(gotLab.L) != math.Float64bits(wantLab.L) ||
+			math.Float64bits(gotLab.A) != math.Float64bits(wantLab.A) ||
+			math.Float64bits(gotLab.B) != math.Float64bits(wantLab.B) {
+			t.Fatalf("%d,%d,%d: OKLabFromLinear = %+v, want %+v", r, g, b, gotLab, wantLab)
+		}
+	})
+}
+
 func TestLstar(t *testing.T) {
 	if got := YFromLstar(50); !near(got, 18.418651851244416, 1e-9) {
 		t.Errorf("YFromLstar(50) = %v", got)

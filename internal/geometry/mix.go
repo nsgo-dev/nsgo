@@ -42,30 +42,77 @@ func MixColors(a, b Color, t float32, space ColorSpace) Color {
 			usesPalette: ColorUsesPalette(a) || ColorUsesPalette(b),
 		})
 	}
-	ar, ag, ab, aa := a.Components()
-	br, bg, bb, ba := b.Components()
+	au, bu := uint32(a), uint32(b)
 	f := float64(t)
-	lerp := func(x, y float64) float64 { return x + float64((y-x)*f) }
+	finite := f-f == 0
 	if space == BlendChannels {
-		return PackColor([4]float64{lerp(ar, br), lerp(ag, bg), lerp(ab, bb), lerp(aa, ba)})
+		if finite {
+			if f == 0 || au == bu {
+				return Color(au)
+			}
+			if f == 1 {
+				return Color(bu)
+			}
+		}
+		ar, ag, ab, aa := a.Components()
+		br, bg, bb, ba := b.Components()
+		return PackColor([4]float64{
+			ar + float64((br-ar)*f),
+			ag + float64((bg-ag)*f),
+			ab + float64((bb-ab)*f),
+			aa + float64((ba-aa)*f),
+		})
 	}
-	alpha := lerp(aa, ba)
+	aa8, ba8 := uint8(au), uint8(bu)
+	aa, ba := float64(aa8)/255, float64(ba8)/255
+	alpha := aa + float64((ba-aa)*f)
 	if alpha <= 0 {
 		return 0
 	}
-	x := toSpace(ar, ag, ab, space)
-	y := toSpace(br, bg, bb, space)
+	if finite {
+		if f == 0 {
+			return Color(au)
+		}
+		if f == 1 {
+			return Color(bu)
+		}
+		if aa8 == 0 {
+			return Color(bu&^0xff | packChannel(alpha))
+		}
+		if ba8 == 0 || au>>8 == bu>>8 {
+			return Color(au&^0xff | packChannel(alpha))
+		}
+	}
+	opaque := finite && aa8 == 0xff && ba8 == 0xff
+	if space == ColorSpaceSRGB && opaque {
+		ar, ag, ab := float64(uint8(au>>24))/255, float64(uint8(au>>16))/255, float64(uint8(au>>8))/255
+		br, bg, bb := float64(uint8(bu>>24))/255, float64(uint8(bu>>16))/255, float64(uint8(bu>>8))/255
+		return PackColor([4]float64{
+			ar + float64((br-ar)*f),
+			ag + float64((bg-ag)*f),
+			ab + float64((bb-ab)*f),
+			1,
+		})
+	}
+	x := toSpaceByte(uint8(au>>24), uint8(au>>16), uint8(au>>8), space)
+	y := toSpaceByte(uint8(bu>>24), uint8(bu>>16), uint8(bu>>8), space)
 	// A transparent end takes the other's color, so no grey creeps in.
-	if aa == 0 {
+	if aa8 == 0 {
 		x = y
 	}
-	if ba == 0 {
+	if ba8 == 0 {
 		y = x
 	}
 	var m [3]float64
-	for i := range m {
-		xa := float64(x[i] * aa)
-		m[i] = (xa + float64((float64(y[i]*ba)-xa)*f)) / alpha
+	if opaque {
+		for i := range m {
+			m[i] = x[i] + float64((y[i]-x[i])*f)
+		}
+	} else {
+		for i := range m {
+			xa := float64(x[i] * aa)
+			m[i] = (xa + float64((float64(y[i]*ba)-xa)*f)) / alpha
+		}
 	}
 	if space == ColorSpaceOklch {
 		// Hues take the shorter way, without premultiplying.
@@ -75,7 +122,7 @@ func MixColors(a, b Color, t float32, space ColorSpace) Color {
 		} else if d < -180 {
 			hy += 360
 		}
-		m[2] = math.Mod(lerp(hx, hy)+360, 360)
+		m[2] = math.Mod(hx+float64((hy-hx)*f)+360, 360)
 		if x[1] < 1e-4 {
 			m[2] = y[2]
 		} else if y[1] < 1e-4 {
@@ -86,15 +133,20 @@ func MixColors(a, b Color, t float32, space ColorSpace) Color {
 	return PackColor([4]float64{r, g, bl, alpha})
 }
 
-// toSpace converts sRGB channels to space's coordinates.
-func toSpace(r, g, b float64, space ColorSpace) [3]float64 {
+func packChannel(v float64) uint32 {
+	return uint32(float64(min(max(v, 0), 1)*255) + 0.5)
+}
+
+// toSpaceByte converts 8-bit sRGB channels to space's coordinates using the
+// precomputed 8-bit linearization table.
+func toSpaceByte(r, g, b uint8, space ColorSpace) [3]float64 {
 	switch space {
 	case ColorSpaceSRGB:
-		return [3]float64{r, g, b}
+		return [3]float64{float64(r) / 255, float64(g) / 255, float64(b) / 255}
 	case ColorSpaceLinearSRGB:
-		return [3]float64{colorspace.Linearize(r), colorspace.Linearize(g), colorspace.Linearize(b)}
+		return [3]float64{colorspace.LinearizeByte(r), colorspace.LinearizeByte(g), colorspace.LinearizeByte(b)}
 	}
-	lab := colorspace.RGB{r, g, b}.OKLab()
+	lab := colorspace.OKLabFromLinear(colorspace.LinearizeByte(r), colorspace.LinearizeByte(g), colorspace.LinearizeByte(b))
 	if space == ColorSpaceOklch {
 		lch := lab.LCh()
 		return [3]float64{lch.L, lch.C, lch.H}
