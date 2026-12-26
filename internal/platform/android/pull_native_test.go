@@ -123,3 +123,18 @@ func TestScrollTouchPullsPastTheTop(t *testing.T) {
 		t.Errorf("heard %q, want one start, its end and no refresh", heard)
 	}
 }
+
+// TestScrollTouchEndsReleasedPull lets a pull go short of refreshing, then past it with an app that does not keep the spinner: each ends the scroll once, with the content back at its top.
+func TestScrollTouchEndsReleasedPull(t *testing.T) {
+	p := openPullStage(t)
+	p.drag(50, 90)
+	p.want("after the pull", 0)
+	if heard, want := p.take(), []string{"start", "drag end", "end"}; !slices.Equal(heard, want) {
+		t.Errorf("a short pull reported %q, want %q", heard, want)
+	}
+	p.drag(50, 250)
+	p.want("after the refresh", 0)
+	if heard, want := p.take(), []string{"start", "drag end", "refresh", "end"}; !slices.Equal(heard, want) {
+		t.Errorf("a pull that refreshes reported %q, want %q", heard, want)
+	}
+}

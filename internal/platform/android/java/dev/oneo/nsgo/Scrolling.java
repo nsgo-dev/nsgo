@@ -408,6 +408,8 @@ final class Scrolling {
         private float pull, pullTarget;
         /** The finger's place from which it pulls: where the content came to its top. */
         private float pullY;
+        /** Whether the content closing a pull the user let go is a scroll that has yet to end. */
+        private boolean ending;
         private boolean pulling, refreshing;
         boolean suppressPull;
         private boolean suppressOverScroll;
@@ -762,6 +764,7 @@ final class Scrolling {
                     if (pulling || pullable() && dy > 0 && e.getY() > pullY) {
                         if (!pulling) {
                             pulling = true;
+                            content.animate().cancel();
                             if (!dragging) dragStart();
                         }
                         pull = Math.max(rubber(Math.max(e.getY() - pullY, 0) / density, view.getHeight() / density) * density, 0);
@@ -779,6 +782,7 @@ final class Scrolling {
                     pulling = touching = false;
                     dragging = false;
                     event(Protocol.EVENT_SCROLL_DRAG_END);
+                    ending = true;
                     if (pull >= config.refreshPull() * density && e.getActionMasked() == MotionEvent.ACTION_UP) {
                         // Shown right away; the next config says whether the app keeps it.
                         event(Protocol.EVENT_REFRESH);
@@ -817,6 +821,7 @@ final class Scrolling {
 
         private void dragStart() {
             dragging = true;
+            ending = false;
             event(Protocol.EVENT_SCROLL_DRAG_START);
             if (config.dismiss != 0) host.dismissKeyboard();
         }
@@ -936,6 +941,10 @@ final class Scrolling {
                 pull = to;
                 if (to == 0) showSpinner(false);
                 host.scrolled(offsetX(), offsetY(), 1);
+                if (ending) {
+                    ending = false;
+                    event(Protocol.EVENT_SCROLL_END);
+                }
             }).start();
         }
 

@@ -20,4 +20,6 @@ public class ViewPropertyAnimator {
     }
 
     public void start() {}
+
+    public void cancel() {}
 }
