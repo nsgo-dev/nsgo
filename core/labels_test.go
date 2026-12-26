@@ -3,6 +3,7 @@ package core
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -236,4 +237,172 @@ func TestLabelCannotCrossConfinementOrActivateBelowModal(t *testing.T) {
 	if command(h.commit(), driver.ItemFocus) != nil || presses != 0 {
 		t.Fatal("modal label activated a covered control")
 	}
+}
+
+func TestUpdateLabelsDynamicRefsTabPanelsAndDeletedNodes(t *testing.T) {
+	t.Run("tab panel naming switches with selected tab and respects explicit LabelFor", func(t *testing.T) {
+		panel, tabA, tabB := new(Ref), new(Ref), new(Ref)
+		var active *Signal[int]
+		var showExplicit *Signal[bool]
+		h := newHost(t, Size{Width: 300, Height: 300}, func(cx *Scope) Node {
+			active = NewSignal(cx, 0)
+			showExplicit = NewSignal(cx, false)
+			return View{Children: []Node{
+				View{TestID: "tab-a", Ref: tabA, Role: RoleTab, Controls: []*Ref{panel}, Selected: func() bool { return active.Get() == 0 }, Children: []Node{Text{Content: "General"}}},
+				View{TestID: "tab-b", Ref: tabB, Role: RoleTab, Controls: []*Ref{panel}, Selected: func() bool { return active.Get() == 1 }, Children: []Node{Text{Content: "Security"}}},
+				Show{When: showExplicit.Get, Then: func(*Scope) Node {
+					return Text{TestID: "panel-label", Content: "Custom Panel", LabelFor: panel}
+				}},
+				View{TestID: "panel", Ref: panel, Role: RoleTabPanel},
+			}}
+		})
+		h.commit()
+		p := h.find("panel")
+		if p.sent.props.Label != "General" || p.sent.props.LabelledBy == nil || !slices.Equal(*p.sent.props.LabelledBy, []NodeID{tabA.n.id}) {
+			t.Fatalf("panel initially = %+v", p.sent.props)
+		}
+		active.Set(1)
+		h.commit()
+		if p.sent.props.Label != "Security" || p.sent.props.LabelledBy == nil || !slices.Equal(*p.sent.props.LabelledBy, []NodeID{tabB.n.id}) {
+			t.Fatalf("panel after tab switch = %+v", p.sent.props)
+		}
+		showExplicit.Set(true)
+		h.commit()
+		if p.sent.props.Label != "Custom Panel" {
+			t.Fatalf("panel with explicit LabelFor = %q, want Custom Panel", p.sent.props.Label)
+		}
+		showExplicit.Set(false)
+		h.commit()
+		if p.sent.props.Label != "Security" {
+			t.Fatalf("panel after removing LabelFor = %q, want Security", p.sent.props.Label)
+		}
+	})
+
+	t.Run("deleted label and target cleanup and scratch cleared", func(t *testing.T) {
+		field, descA, descB := new(Ref), new(Ref), new(Ref)
+		var showLabel, showDesc, showField *Signal[bool]
+		h := newHost(t, Size{Width: 300, Height: 300}, func(cx *Scope) Node {
+			showLabel = NewSignal(cx, true)
+			showDesc = NewSignal(cx, true)
+			showField = NewSignal(cx, true)
+			return View{Children: []Node{
+				Show{When: showLabel.Get, Then: func(*Scope) Node {
+					return Text{TestID: "lbl", Content: "Username", LabelFor: field}
+				}},
+				Show{When: showDesc.Get, Then: func(*Scope) Node {
+					return View{Children: []Node{
+						Text{Ref: descA, Content: "Letters"},
+						Text{Ref: descB, Content: "only"},
+					}}
+				}},
+				Show{When: showField.Get, Then: func(*Scope) Node {
+					return View{TestID: "ctrl", Ref: field, Role: RoleCheckbox, DescribedBy: []*Ref{descA, descB}}
+				}},
+			}}
+		})
+		h.commit()
+		ctrl := h.find("ctrl")
+		if ctrl.sent.props.Label != "Username" || ctrl.sent.props.Description != "Letters only" {
+			t.Fatalf("initial ctrl = %+v", ctrl.sent.props)
+		}
+		// Deleting label and descriptions clears target naming and description.
+		showLabel.Set(false)
+		showDesc.Set(false)
+		h.commit()
+		if ctrl.sent.props.Label != "" || ctrl.sent.props.LabelledBy != nil || ctrl.sent.props.Description != "" {
+			t.Fatalf("after deleting label & desc = %+v", ctrl.sent.props)
+		}
+		// Deleting the control itself empties t.labels and t.labelled and leaves scratch empty.
+		showField.Set(false)
+		h.commit()
+		if len(h.tree.labels) != 0 || len(h.tree.labelled) != 0 {
+			t.Fatalf("labels=%d labelled=%d after unmounting all, want 0/0", len(h.tree.labels), len(h.tree.labelled))
+		}
+		if s := h.tree.labelScratch; s != nil {
+			if len(s.by) != 0 || len(s.targets) != 0 || len(s.described) != 0 || len(s.controlled) != 0 || len(s.involved) != 0 || len(s.tabs) != 0 || len(s.acyclic) != 0 || len(s.seen) != 0 {
+				t.Fatalf("labelScratch retained entries after updateLabels")
+			}
+		}
+	})
+
+	t.Run("steady state updateLabels allocates zero objects", func(t *testing.T) {
+		root := NewRoot(RootOptions{Post: func(func()) {}, Clock: NewManualClock(time.Unix(0, 0)), RequestFrame: func() {}})
+		defer root.Dispose()
+		tree := NewTree(root, ApproxTextEngine{})
+		tree.Resize(Size{Width: 800, Height: 600}, Geometry{})
+		tree.Mount(func(cx *Scope) Node {
+			children := make([]Node, 0, 36)
+			for i := range 6 {
+				field := new(Ref)
+				descA, descB := new(Ref), new(Ref)
+				panel := new(Ref)
+				selected := i == 0
+				children = append(children,
+					Text{Content: "Field", LabelFor: field},
+					Text{Content: "Part A", Ref: descA},
+					Text{Content: "Part B", Ref: descB},
+					View{Role: RoleCheckbox, Ref: field, DescribedBy: []*Ref{descA, descB}},
+					View{Role: RoleTab, Controls: []*Ref{panel}, Selected: func() bool { return selected }, Children: []Node{Text{Content: "Tab"}}},
+					View{Role: RoleTabPanel, Ref: panel},
+				)
+			}
+			return View{Children: children}
+		})
+		tree.Commit()
+		// Warm up scratch maps/pools once.
+		tree.updateLabels()
+		allocs := testing.AllocsPerRun(50, func() {
+			if tree.updateLabels() {
+				t.Fatal("steady-state updateLabels unexpectedly reported change")
+			}
+		})
+		if allocs != 0 {
+			t.Fatalf("steady-state updateLabels allocated %.2f times/run, want 0", allocs)
+		}
+	})
+}
+
+func BenchmarkTreeUpdateLabelsUnchangedCommit(b *testing.B) {
+	root := NewRoot(RootOptions{Post: func(func()) {}, Clock: NewManualClock(time.Unix(0, 0)), RequestFrame: func() {}})
+	defer root.Dispose()
+	tree := NewTree(root, ApproxTextEngine{})
+	tree.Resize(Size{Width: 800, Height: 600}, Geometry{})
+	var counter *Signal[string]
+	tree.Mount(func(cx *Scope) Node {
+		counter = NewSignal(cx, "0")
+		children := make([]Node, 0, 62)
+		children = append(children, Text{ContentFunc: counter.Get})
+		for i := range 10 {
+			field := new(Ref)
+			descA, descB := new(Ref), new(Ref)
+			panel := new(Ref)
+			selected := i == 0
+			children = append(children,
+				Text{Content: "Field", LabelFor: field},
+				Text{Content: "Help", Ref: descA},
+				Text{Content: "text", Ref: descB},
+				View{Role: RoleCheckbox, Ref: field, DescribedBy: []*Ref{descA, descB}},
+				View{Role: RoleTab, Controls: []*Ref{panel}, Selected: func() bool { return selected }, Children: []Node{Text{Content: "Tab"}}},
+				View{Role: RoleTabPanel, Ref: panel},
+			)
+		}
+		return View{Children: children}
+	})
+	tree.Commit()
+
+	b.Run("DirectUpdateLabels", func(b *testing.B) {
+		b.ReportAllocs()
+		for range b.N {
+			tree.updateLabels()
+		}
+	})
+
+	b.Run("UnchangedCommit", func(b *testing.B) {
+		vals := [2]string{"1", "2"}
+		b.ReportAllocs()
+		for i := range b.N {
+			counter.Set(vals[i&1])
+			tree.Commit()
+		}
+	})
 }
