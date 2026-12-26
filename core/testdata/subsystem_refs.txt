@@ -525,6 +525,7 @@ Tree.replaceChild Tree.childrenChanged
 Tree.replaceChild node
 Tree.replaceChild node.children
 Tree.setPlaceholderHeight Tree
+Tree.setPlaceholderHeight Tree.cull
 Tree.setPlaceholderHeight Tree.restyle
 Tree.setPlaceholderHeight node
 Tree.setPlaceholderHeight node.base
@@ -563,6 +564,7 @@ eachRow node
 eachRow.dispose Tree
 eachRow.dispose Tree.discard
 eachRow.materializeRow Tree
+eachRow.materializeRow Tree.cull
 eachRow.materializeRow Tree.discard
 eachRow.materializeRow Tree.newRegion
 eachRow.materializeRow node.deleted
@@ -888,8 +890,10 @@ Tree.overlayPlaced Tree
 Tree.overlayPlaced Tree.changed
 Tree.overlayPlaced Tree.node
 Tree.overlayPlaced Tree.overlayRoom
+Tree.overlayPlaced hiddenIn
 Tree.overlayPlaced hoistNode.beyond
 Tree.overlayPlaced hoistNode.placed
+Tree.overlayPlaced node.hidden
 Tree.overlayPlaced nodeExtra.hoist
 Tree.readEnv Scope.AnimateLayout
 Tree.readEnv Tree

@@ -48,7 +48,7 @@ Một engine Go sở hữu ứng dụng: trạng thái, kiểu dáng, bố cục
 
 ## Trạng thái
 
-Các kế hoạch tiếp theo nằm trong [lộ trình](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). NSGo đưa thiết kế của [Native Shell](https://github.com/longbridge/nsh) sang Go.
+Các kế hoạch tiếp theo được theo dõi trong [GitHub issues](https://github.com/nsgo-dev/nsgo/issues). NSGo đưa thiết kế của [Native Shell](https://github.com/longbridge/nsh) sang Go.
 
 ## Bắt đầu từ đâu
 

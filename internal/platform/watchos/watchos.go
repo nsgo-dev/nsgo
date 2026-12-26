@@ -73,9 +73,10 @@ func viewOf(n *watchNode) *view {
 type surface struct {
 	commitPool apple.CommitPool
 	watchTree
-	sensors apple.Sensors
-	auths   authSessions
-	perms   watchPermissions
+	sensors     apple.Sensors
+	accessCover accessCover
+	auths       authSessions
+	perms       watchPermissions
 
 	opts        Options
 	test        *testOpen
@@ -692,6 +693,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 	}
 	s.flushDetaches(&detached)
 	s.setRootNode(b.Root)
+	s.coverAccess()
 	for _, n := range s.views {
 		if v := viewOf(n); v != nil && v.image != nil {
 			v.image.Start(float64(s.env.PixelRatio))
@@ -983,10 +985,25 @@ func (s *surface) sendScroll(v *view) {
 	s.w.f64(float64(bar.Top), float64(bar.Left), float64(bar.Bottom), float64(bar.Right))
 }
 
+// coverAccess hides what the newest modal shown covers from VoiceOver, and shows what no modal covers any longer.
+func (s *surface) coverAccess() {
+	was := s.accessCover
+	s.accessCover = accessCoverOf(s.node(s.root))
+	if len(was.covered) == 0 && !was.topped && len(s.accessCover.covered) == 0 && !s.accessCover.topped {
+		return
+	}
+	for _, n := range s.views {
+		if v := viewOf(n); v != nil {
+			s.sendAccess(v)
+		}
+	}
+}
+
 // sendAccess sends v's accessibility state to the host when it changes.
 func (s *surface) sendAccess(v *view) {
 	inputDisabled := v.field != nil && v.field.Config.Disabled
 	a := watchAccessOf(v.kind, v.viewProps(), v.events, v.plain, inputDisabled)
+	a.flags = s.accessCover.flags(v.watchNode, a.flags)
 	if a == v.sentAccess {
 		return
 	}

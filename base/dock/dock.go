@@ -336,8 +336,12 @@ func (r *AreaRef) GroupOf(key string) (uint64, bool) {
 // How far a pointer drags a tab before it moves, and the share of a
 // group's content along each edge where a drop splits it.
 const (
-	dockDragSlop  core.Points = 4
-	dockSplitZone             = 0.35
+	// dockDragSlop is how far a mouse drags a tab before it moves, and
+	// dockTouchDragSlop a finger on a desktop's touchscreen: a finger wobbles
+	// more in a press, and touch scrolling starts at 10.
+	dockDragSlop      core.Points = 4
+	dockTouchDragSlop core.Points = 8
+	dockSplitZone                 = 0.35
 )
 
 // dockArea is a mounted Area.
@@ -1135,8 +1139,6 @@ func tabBar(p part, ref *core.Ref, tabs core.Node) core.Node {
 		StyleFunc: p.Fn, Children: []core.Node{tabs}}
 }
 
-// tab is panel key's tab in group id's bar: a press displays it, a drag
-// moves it (a pointer's after 4 points, a finger's after a long press).
 // tabIndex is panel key's place among its group's shown tabs.
 func (a *dockArea) tabIndex(key string) int {
 	l := a.untracked()
@@ -1156,6 +1158,9 @@ func (a *dockArea) tabIndex(key string) int {
 	return 0
 }
 
+// tab is panel key's tab in group id's bar: a press displays it, a drag
+// moves it (on desktops past dockDragSlop or a finger's dockTouchDragSlop,
+// elsewhere after a long press).
 func (a *dockArea) tab(cx *core.Scope, g *dockGroup, group uint64, key string, index func() int) core.Node {
 	ref := new(core.Ref)
 	g.tabs[key] = ref
@@ -1198,7 +1203,11 @@ func (a *dockArea) tab(cx *core.Scope, g *dockGroup, group uint64, key string, i
 				}
 				if desktop {
 					d := e.Gesture.Delta
-					return d.X*d.X+d.Y*d.Y >= dockDragSlop*dockDragSlop
+					slop := dockDragSlop
+					if e.Pointer == core.PointerTouch {
+						slop = dockTouchDragSlop
+					}
+					return d.X*d.X+d.Y*d.Y > slop*slop
 				}
 				return a.armed == key
 			}}},

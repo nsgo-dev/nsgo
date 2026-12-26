@@ -59,6 +59,8 @@ const (
 	glColorBufferBit        uint32 = 0x4000
 	glDepthBufferBit        uint32 = 0x0100
 	glStencilBufferBit      uint32 = 0x0400
+	glSampleBuffers         uint32 = 0x80A8
+	glSamples               uint32 = 0x80A9
 	glColorEnum             uint32 = 0x1800
 	glDepthStencilEnum      uint32 = 0x84F9
 	glInvalidIndex          uint32 = 0xFFFFFFFF
@@ -506,10 +508,51 @@ func MipDim(base, mip uint32) uint32 {
 
 // isSwapchainPass reports whether pass targets the default canvas swapchain rather than offscreen render-target textures (including depth-only passes).
 func isSwapchainPass(pass driver.GPUPass) bool {
+	if pass.IsCompute {
+		return false
+	}
 	if len(pass.ColorAttachments) > 0 {
-		return pass.ColorAttachments[0].Texture == 0
+		for _, ca := range pass.ColorAttachments {
+			if ca.Texture == 0 {
+				return true
+			}
+		}
+		return false
 	}
 	return pass.DepthStencil == nil || pass.DepthStencil.Texture == 0
+}
+
+// passNeedsSurfaceScratch reports whether pass draws a surface color attachment
+// through an internal top-row-first color target because it also binds
+// offscreen color or depth attachments, which WebGL cannot attach to the
+// default framebuffer.
+func passNeedsSurfaceScratch(pass driver.GPUPass) bool {
+	if pass.IsCompute || !isSwapchainPass(pass) || len(pass.ColorAttachments) == 0 {
+		return false
+	}
+	if pass.DepthStencil != nil && pass.DepthStencil.Texture != 0 {
+		return true
+	}
+	return len(pass.ColorAttachments) > 1
+}
+
+// surfaceScratchSamples returns the sample count an internal surface-color
+// target must match so every attachment on passFBO shares one sample count.
+func surfaceScratchSamples(pass driver.GPUPass, sampleOf func(driver.GPUID) int) int {
+	for _, ca := range pass.ColorAttachments {
+		if ca.Texture == 0 {
+			continue
+		}
+		if n := sampleOf(ca.Texture); n > 0 {
+			return max(n, 1)
+		}
+	}
+	if pass.DepthStencil != nil && pass.DepthStencil.Texture != 0 {
+		if n := sampleOf(pass.DepthStencil.Texture); n > 0 {
+			return max(n, 1)
+		}
+	}
+	return 1
 }
 
 const webgl2EmptyFragSource = "#version 300 es\nprecision highp float;\nvoid main() {}\n"

@@ -22,7 +22,7 @@ func (t *Tree) handOn(region *node, old []*node) {
 		return
 	}
 	var pairs [][2]*node
-	pairs = t.matchViews(pairs, appendNative(nil, old), appendNative(nil, region.children))
+	pairs = t.matchViews(pairs, appendHandOnViews(nil, old), appendHandOnViews(nil, region.children))
 	if len(pairs) == 0 {
 		return
 	}
@@ -87,9 +87,27 @@ func (t *Tree) matchViews(pairs [][2]*node, old, now []*node) [][2]*node {
 		}
 		o := old[at]
 		pairs = append(pairs, [2]*node{o, n})
-		pairs = t.matchViews(pairs, appendNative(nil, o.children), appendNative(nil, n.children))
+		pairs = t.matchViews(pairs, appendHandOnViews(nil, o.children), appendHandOnViews(nil, n.children))
 	}
 	return pairs
+}
+
+// appendHandOnViews is appendNative stopping at Holder place and root regions:
+// handsOn checks x.place and x.held, which only sit on kind == 0 region nodes,
+// so recursing through them would hand a Holder's views to a new Dynamic run.
+func appendHandOnViews(out, children []*node) []*node {
+	for _, c := range children {
+		switch {
+		case c.kind == 0:
+			if c.place != nil || c.held != nil {
+				continue
+			}
+			out = appendHandOnViews(out, c.children)
+		case (c.nodeExtra == &zeroExtra || (c.hoist == nil && c.attach == nil && c.accessory == nil && c.pip == nil)) && !c.headerView && !c.inputBar:
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // sameView reports whether n may take o's view.
@@ -150,6 +168,11 @@ func (t *Tree) takeView(o, n *node) {
 	n.created = true
 	n.sent = o.sent
 	n.sent.children = slices.Clone(o.sent.children)
+	for _, c := range n.sent.children {
+		if c.sent.parent == o {
+			c.sent.parent = n
+		}
+	}
 	// Its frame goes again, a frame no view has, so its OnLayout hears it.
 	n.sent.frame = Bounds{Size: Size{Width: -1}}
 	if o.hasFlag(flagSentVSOwned) {

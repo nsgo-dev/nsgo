@@ -27,7 +27,6 @@ import (
 	"cmp"
 	"math"
 	"slices"
-	"strings"
 	"syscall"
 	"unicode"
 	"unicode/utf16"
@@ -88,6 +87,8 @@ const (
 	vkEnd     = 0x23
 	vkRight   = 0x27
 	vkUp      = 0x26
+	vkPrior   = 0x21 // Page Up
+	vkNext    = 0x22 // Page Down
 	vkDown    = 0x28
 	vkInsert  = 0x2D
 	vkDelete  = 0x2E
@@ -1100,7 +1101,10 @@ func (w *window) focusedField() *textInput {
 
 // setFocus moves the focus to in, or nowhere, reporting the blur of the
 // field that had it, then the focus of in.
-func (w *window) setFocus(in *textInput) {
+func (w *window) setFocus(in *textInput) { w.focusField(in, true) }
+
+// focusField is setFocus, which shows in's caret when reveal says to: a press puts the caret where it is, in the text as it shows, so showing the old one first would move the text away under it.
+func (w *window) focusField(in *textInput, reveal bool) {
 	w.blurControl()
 	old := w.focusedField()
 	if old == in {
@@ -1128,6 +1132,7 @@ func (w *window) setFocus(in *textInput) {
 		w.report(old.v, driver.Event{Kind: driver.EventBlur, ID: old.v.id})
 	}
 	if in != nil {
+		w.clearSelection() // a text selection's keys are the field's now
 		// Ensure RichEdit exists before updateIME so a synchronous
 		// WM_IME_SETCONTEXT from ImmAssociateContextEx cannot create and
 		// focus it before ImmAssociateContextEx returns.
@@ -1146,7 +1151,9 @@ func (w *window) setFocus(in *textInput) {
 			in.syncFromRichEdit()
 		}
 		in.wakeCaret()
-		in.reveal()
+		if reveal {
+			in.reveal()
+		}
 		w.report(in.v, driver.Event{Kind: driver.EventFocus, ID: in.v.id})
 		w.uiaFocusChanged(in.v)
 		// The scroll views around bring the field into view.
@@ -2168,14 +2175,21 @@ func (w *window) fieldDown(at driver.Point, clicks int, shift bool) bool {
 		// What is composed is kept, where it was typed.
 		w.notifyComposition(cpsComplete)
 	}
-	w.setFocus(in)
-	if re := in.ensureRichEdit(); re != nil {
+	re := in.ensureRichEdit()
+	var scroll point
+	if re != nil {
+		re.sendMessage(emGetScrollPos, 0, uintptr(unsafe.Pointer(&scroll)))
+	}
+	w.focusField(in, false)
+	if re != nil {
 		wp := uintptr(mkLButton)
 		if shift {
 			wp |= mkShift
 		}
 		lp := re.packLocalPoint(at)
 		re.suppressNotify++
+		// RichEdit scrolled to its old caret as it took the focus.
+		re.sendMessage(emSetScrollPos, 0, uintptr(unsafe.Pointer(&scroll)))
 		switch {
 		case clicks <= 1:
 			re.sendMessage(wmLButtonDown, wp, lp)
@@ -2264,8 +2278,12 @@ func (w *window) fieldUp(at driver.Point) bool {
 		in.re.suppressNotify++
 		in.re.sendMessage(wmLButtonUp, 0, in.re.packLocalPoint(at))
 		in.re.suppressNotify--
-		in.syncFromRichEdit()
-		in.reportRichEditText()
+		// A press in the selection leaves it until the release, which puts the caret there unless it was dragged.
+		if _, moved := in.syncFromRichEdit(); moved {
+			in.afterEdit(false)
+		} else {
+			in.reportRichEditText()
+		}
 	}
 	in.drag = dragNone
 	w.selecting = nil
@@ -2522,7 +2540,7 @@ func (w *window) richEditKey(in *textInput, re *richEditHost, vk uintptr, ctrl, 
 			to = in.lineHit(vk == vkEnd, 0)
 		}
 		return syncSel(func() { m.moveTo(to, shift) })
-	case (vk == vkUp || vk == vkDown) && in.multiline():
+	case (vk == vkUp || vk == vkDown || vk == vkPrior || vk == vkNext) && in.multiline():
 		return forward(wmKeyDown, vk)
 	case vk == vkBack || vk == vkDelete:
 		if !in.editable() {
@@ -2665,9 +2683,9 @@ func (w *window) paste(in *textInput) {
 	if !w.pasteEvent(in) {
 		return
 	}
-	text := pasted(w.clipboard())
-	if in.multiline() {
-		text = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(w.clipboard())
+	text := w.clipboard()
+	if !in.multiline() {
+		text = pasted(text)
 	}
 	if text != "" {
 		in.insert(text)
@@ -2815,6 +2833,8 @@ func (w *window) fieldContextMenu(at *driver.Point) bool {
 			return false
 		}
 		cx, cy, h, _ := in.caretRect()
+		// One scrolled out of view opens it at the field's edge.
+		cx, cy = min(max(cx, 0), in.width), min(max(cy, -h), in.height-h)
 		world := in.world
 		c := in.config.Content.Origin
 		gx, gy := world.apply(float64(cx)+float64(c.X), float64(cy+h)+float64(c.Y))

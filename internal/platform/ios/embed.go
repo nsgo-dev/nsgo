@@ -374,6 +374,7 @@ func (s *surface) close() {
 		s.audio.Close()
 		s.audio = nil
 	}
+	s.blockNative(nil)
 	// Its views let go of what they hold, shaders' layers and threads among it; their native views stay where they are and go with the surface's.
 	for _, v := range s.views {
 		if v != nil {

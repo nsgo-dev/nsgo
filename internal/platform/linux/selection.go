@@ -417,11 +417,13 @@ func (w *window) hitTouchSelectionHandle(p driver.Point) (h driver.SelectionHand
 
 // touchSelectDown handles a touchscreen finger-down for text selection:
 // grabbing an active selection handle consumes the touch immediately; otherwise
-// an active touch selection is cleared, and a touch on a SelectionArea (without
-// a view claiming EventLongPress) arms a long-press timer to select a word.
+// an active touch selection is cleared, which consumes the touch too, and a
+// touch on a SelectionArea (without a view claiming EventLongPress) arms a
+// long-press timer to select a word, also after clearing a selection.
 func (w *window) touchSelectDown(at driver.Point) (took bool) {
 	w.cancelTouchSelect()
-	if w.touchSel && w.selecting != nil {
+	clears := w.touchSel && w.selecting != nil
+	if clears {
 		if h, caret, ok := w.hitTouchSelectionHandle(at); ok {
 			w.touchSelDragging = true
 			w.touchSelHandle = h
@@ -438,14 +440,13 @@ func (w *window) touchSelectDown(at driver.Point) (took bool) {
 			return false
 		}
 		w.clearSelection()
-		return true
 	}
 	if w.hitEvent(at, driver.EventLongPress) != nil {
-		return false
+		return clears
 	}
 	area, _ := w.areaAt(at)
 	if area == nil {
-		return false
+		return clears
 	}
 	w.touchSelSeq++
 	seq := w.touchSelSeq
@@ -458,7 +459,7 @@ func (w *window) touchSelectDown(at driver.Point) (took bool) {
 			w.selectTouchWord(area, at)
 		})
 	})
-	return false
+	return clears
 }
 
 func (w *window) inOverlay(v *view) bool {

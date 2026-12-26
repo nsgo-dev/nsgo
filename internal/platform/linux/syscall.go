@@ -137,6 +137,15 @@ func bindSyscallSym(fn any, sym uintptr, name string) {
 		*dst = func(a, b uintptr, c int32) {
 			purego.SyscallN(sym, a, b, uintptr(c))
 		}
+	case *func(uintptr, int32, int32, int32):
+		*dst = func(a uintptr, b, c, d int32) {
+			purego.SyscallN(sym, a, uintptr(b), uintptr(c), uintptr(d))
+		}
+	case *func(int32, int32) uintptr:
+		*dst = func(a, b int32) uintptr {
+			r, _, _ := purego.SyscallN(sym, uintptr(a), uintptr(b))
+			return r
+		}
 	case *func(uintptr, int32, int32, int32, uintptr):
 		*dst = func(a uintptr, b, c, d int32, e uintptr) {
 			purego.SyscallN(sym, a, uintptr(b), uintptr(c), uintptr(d), e)

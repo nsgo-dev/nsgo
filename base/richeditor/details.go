@@ -515,7 +515,8 @@ func (v *rv) detailsButtons() core.Node {
 			v.geo.Get()
 			r, _ := v.refBox(b().marker)
 			return core.Style{Position: core.Absolute, Left: core.Pt(core.Points(r.X)), Top: core.Pt(core.Points(r.Y)),
-				Width: core.Pt(core.Points(r.Width)), Height: core.Pt(core.Points(r.Height))}
+				Width: core.Pt(core.Points(r.Width)), Height: core.Pt(core.Points(r.Height)),
+				PhysicalEdges: core.PhysicalEdges{Inset: core.SideLeft | core.SideRight}}
 		}
 		return button
 	})

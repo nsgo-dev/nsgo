@@ -36,4 +36,4 @@ I package importano solo verso il basso; `internal/moduletest/layering_test.go` 
 - Viste native, uguali su ogni piattaforma: ciò che ha una, le altre lo imitano.
 - Niente C scritto a mano, e solo macOS, Xcode e Go per compilare.
 
-Ciò che manca è nella [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
+Ciò che manca è tracciato nelle [issue GitHub](https://github.com/nsgo-dev/nsgo/issues).

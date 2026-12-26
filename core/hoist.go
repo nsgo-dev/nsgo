@@ -619,6 +619,12 @@ func (t *Tree) placeHoisted(host *node) {
 			}
 		}
 		if n.hidden {
+			// Forget the platform's placement while hidden: showing starts
+			// from the anchor-derived request and waits for a fresh report
+			// once it is visible at its real size (#6011).
+			if b := n.hoist.beyond; b != nil {
+				b.placed, b.room, b.roomAt = nil, nil, Bounds{}
+			}
 			t.setFrame(n, Bounds{})
 		}
 		t.syncFrames(n)
@@ -1301,12 +1307,12 @@ func place(anchor Bounds, size Size, area Bounds, side Placement, align Align, o
 	return p, side, room
 }
 
-// back routes Escape or back: the root view's Topmost overlay listening for cancel, else the topmost overlay listening for cancel, in the topmost modal or the root view and then in the frames there, else the topmost modal, else the innermost stack that can pop. A confined owner's overlay listens only while the focus is within that owner (Scope.Confine).
-func (t *Tree) back() {
+// back routes Escape or back: the root view's Topmost overlay listening for cancel, else the topmost overlay listening for cancel, in the topmost modal or the root view and then in the frames there, else the topmost modal, else the innermost stack that can pop. A confined owner's overlay listens only while the focus is within that owner (Scope.Confine). It reports whether anything took it.
+func (t *Tree) back() bool {
 	host, o := t.takesBack()
 	if o != nil {
 		t.within(o.owner, o.h.cancel)
-		return
+		return true
 	}
 	if host.kind == driver.KindModal {
 		if len(t.backs) > 0 {
@@ -1318,13 +1324,13 @@ func (t *Tree) back() {
 				taken := false
 				t.within(b.owner, func() { taken = b.fn() })
 				if taken {
-					return
+					return true
 				}
 			}
 		}
 		if t.nav != nil {
 			if stack := t.nav.innerStack(t, host); stack != nil && t.pop(stack) {
-				return
+				return true
 			}
 		}
 		if f := host.hoist.modal.OnRequestClose; f != nil {
@@ -1334,7 +1340,7 @@ func (t *Tree) back() {
 			// A confined owner's modal covers the window around it, so back takes it away whether or not its owner removes it, as the user expects (Scope.Confine). Deleting its view dismisses it on every platform, which a hidden one is not where the platform presented it; its owner removing it later finds it gone.
 			t.discard(host)
 		}
-		return
+		return true
 	}
 	var places *keyPlaces
 	if len(t.backs) > 0 {
@@ -1347,16 +1353,15 @@ func (t *Tree) back() {
 		taken := false
 		t.within(b.owner, func() { taken = b.fn() })
 		if taken {
-			return
+			return true
 		}
 	}
 	if t.nav != nil {
 		if stack := t.nav.innerStack(t, host); stack != nil && t.pop(stack) {
-			return
+			return true
 		}
 	}
-	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemBackUnhandled})
-	t.changed = true
+	return false
 }
 
 // backHost returns the deepest modal host taking back, or t.view when no modal

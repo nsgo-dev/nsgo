@@ -580,11 +580,11 @@ func pictureBitmap(dc *comObject, p *picture, pix []byte, cs driver.ImageColorSp
 }
 
 // tintInto copies premultiplied pixels from src to dst with their colors
-// replaced by tint's, keeping their alpha.
+// replaced by tint's, their alpha multiplied by its.
 func tintInto(dst, src []byte, tint driver.Color) {
 	r, g, b := uint32(tint>>24&0xff), uint32(tint>>16&0xff), uint32(tint>>8&0xff)
 	for i := 0; i+3 < len(src); i += 4 {
-		a := uint32(src[i+3])
+		a := uint32(src[i+3]) * uint32(tint&0xff) / 255
 		dst[i], dst[i+1], dst[i+2], dst[i+3] = byte(b*a/255), byte(g*a/255), byte(r*a/255), byte(a)
 	}
 }
@@ -611,11 +611,6 @@ func (w *window) fadeIn(v *view, s *imageSlot) {
 	})
 }
 
-func (w *window) imageBox(style *driver.ViewStyle, width, height float32) rectF {
-	bw := w.borderEdges(style)
-	return rectF{bw[3], bw[0], width - bw[1], height - bw[2]}
-}
-
 // imageHit uses the alpha of the source or placeholder at p, in the
 // same fitted rectangle and frame that drawImage uses.
 func (w *window) imageHit(v *view, size driver.Size, p driver.Point) bool {
@@ -623,7 +618,7 @@ func (w *window) imageHit(v *view, size driver.Size, p driver.Point) bool {
 	if driver.Painted(driver.KindView, style, 0, 0) {
 		return true
 	}
-	box := w.imageBox(style, float32(size.Width), float32(size.Height))
+	box := rectF{0, 0, float32(size.Width), float32(size.Height)}
 	if box.empty() || float32(p.X) < box.left || float32(p.X) >= box.right ||
 		float32(p.Y) < box.top || float32(p.Y) >= box.bottom {
 		return false
@@ -721,11 +716,11 @@ func (p *painter) drawPicture(v *view, s *imageSlot, tint driver.Color, r rectF)
 		return
 	}
 	// The effect draws in the picture's own pixels, one DIP each, which
-	// the world transform maps onto d; a blur radius is twice the
-	// standard deviation, in points, as NSH reads it.
+	// the world transform maps onto d; a blur radius is the standard
+	// deviation, in points, as CSS's blur() reads it.
 	sx := float64(d.right-d.left) / float64(s.pic.width)
 	sy := float64(d.bottom-d.top) / float64(s.pic.height)
-	sigma := blur / 2 / float32(max(min(sx, sy), 1e-6))
+	sigma := blur / float32(max(min(sx, sy), 1e-6))
 	const standardDeviation, borderMode, borderHard = 0, 2, 1
 	const d2dPropertyEnum = 11
 	effect.call(effectSetValue, standardDeviation, d2dPropertyFloat, uintptr(unsafe.Pointer(&sigma)), 4)
