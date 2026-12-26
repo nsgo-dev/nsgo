@@ -43,6 +43,7 @@ type mockDrawCall struct {
 	indirectBuf   uint32
 	prog          uint32
 	fbo           uint32
+	tex0          uint32
 }
 
 type mockUBOBind struct {
@@ -93,7 +94,8 @@ type mockGL struct {
 	nextID uint32
 
 	liveBuffers       map[uint32][]byte
-	liveTextures      map[uint32]uint32 // glID -> target
+	liveTextures      map[uint32]uint32   // glID -> target
+	liveTextureSizes  map[uint32][2]int32 // glID -> (width, height) of mip 0
 	liveRenderbuffers map[uint32]mockRenderbuffer
 	liveSamplers      map[uint32]map[uint32]int32
 	liveVAOs          map[uint32]bool
@@ -151,6 +153,8 @@ type mockGL struct {
 	blitCalls          int
 	blitRecords        []mockBlitCall
 	blitScissorEnabled []bool
+	invalidBlits       []string
+	invalidDrawBufs    []string
 	execLog            []string
 	readPixelsCalls    [][4]int32
 	readPixelsFBOs     []uint32
@@ -163,6 +167,7 @@ func newMockGL() *mockGL {
 	return &mockGL{
 		liveBuffers:       map[uint32][]byte{},
 		liveTextures:      map[uint32]uint32{},
+		liveTextureSizes:  map[uint32][2]int32{},
 		liveRenderbuffers: map[uint32]mockRenderbuffer{},
 		liveSamplers:      map[uint32]map[uint32]int32{},
 		liveVAOs:          map[uint32]bool{},
@@ -331,7 +336,10 @@ func (m *mockGL) GenTexture() uint32 {
 	m.liveTextures[id] = 0
 	return id
 }
-func (m *mockGL) DeleteTexture(id uint32)   { delete(m.liveTextures, id) }
+func (m *mockGL) DeleteTexture(id uint32) {
+	delete(m.liveTextures, id)
+	delete(m.liveTextureSizes, id)
+}
 func (m *mockGL) ActiveTexture(unit uint32) { m.activeTexUnit = unit - gpuGLTexture0 }
 func (m *mockGL) BindTexture(target, id uint32) {
 	m.boundTextures[m.activeTexUnit] = id
@@ -346,6 +354,11 @@ func (m *mockGL) PixelStorei(pname uint32, param int32) {
 }
 func (m *mockGL) TexImage2D(target uint32, level, internalFormat, width, height, border int32, format, typ uint32, data []byte) {
 	m.allocate()
+	if level == 0 {
+		if id := m.boundTextures[m.activeTexUnit]; id != 0 {
+			m.liveTextureSizes[id] = [2]int32{width, height}
+		}
+	}
 }
 func (m *mockGL) TexSubImage2D(target uint32, level, x, y, width, height int32, format, typ uint32, data []byte) {
 	m.texUploads = append(m.texUploads, mockTexUpload{
@@ -441,6 +454,10 @@ func (m *mockGL) FramebufferTexture2D(target, attachment, texTarget, texture uin
 	} else if target == gpuGLDrawFramebuffer {
 		fbo = m.boundDrawFBO
 	}
+	if attachment == gpuGLDepthStencilAttach && texture == 0 {
+		m.fboAttachments[[2]uint32{fbo, gpuGLDepthAttachment}] = 0
+		m.fboAttachments[[2]uint32{fbo, gpuGLStencilAttachment}] = 0
+	}
 	m.fboAttachments[[2]uint32{fbo, attachment}] = texture
 }
 func (m *mockGL) FramebufferTextureLayer(target, attachment, texture uint32, level, layer int32) {
@@ -473,12 +490,70 @@ func (m *mockGL) FramebufferRenderbuffer(target, attachment, renderbufferTarget,
 	}
 	m.fboAttachments[[2]uint32{fbo, attachment}] = renderbuffer
 }
-func (m *mockGL) DrawBuffers(bufs []uint32)            { m.drawBufs = append([]uint32(nil), bufs...) }
-func (m *mockGL) CheckFramebufferStatus(uint32) uint32 { return m.fboStatus }
+func (m *mockGL) fboSamples(fbo uint32) int32 {
+	if fbo == 0 {
+		return 1
+	}
+	for k, obj := range m.fboAttachments {
+		if k[0] != fbo || obj == 0 {
+			continue
+		}
+		if rb, ok := m.liveRenderbuffers[obj]; ok {
+			return max(rb.samples, 1)
+		}
+	}
+	return 1
+}
+
+func (m *mockGL) DrawBuffers(bufs []uint32) {
+	m.drawBufs = append([]uint32(nil), bufs...)
+	if m.boundDrawFBO != 0 {
+		for i, b := range bufs {
+			if b != gpuGLNone && b != gpuGLColorAttachment0+uint32(i) {
+				m.invalidDrawBufs = append(m.invalidDrawBufs, fmt.Sprintf("FBO %d drawBuffers[%d]=%#x", m.boundDrawFBO, i, b))
+			}
+		}
+	}
+}
+func (m *mockGL) CheckFramebufferStatus(target uint32) uint32 {
+	if m.fboStatus != gpuGLFramebufferComplete {
+		return m.fboStatus
+	}
+	fbo := m.boundFBO
+	if target == gpuGLReadFramebuffer {
+		fbo = m.boundReadFBO
+	} else if target == gpuGLDrawFramebuffer {
+		fbo = m.boundDrawFBO
+	}
+	if fbo != 0 {
+		var first int32
+		for k, obj := range m.fboAttachments {
+			if k[0] != fbo || obj == 0 {
+				continue
+			}
+			s := int32(1)
+			if rb, ok := m.liveRenderbuffers[obj]; ok {
+				s = max(rb.samples, 1)
+			}
+			if first == 0 {
+				first = s
+			} else if s != first {
+				return 0x8D56 // GL_FRAMEBUFFER_INCOMPLETE_MULTISAMPLE
+			}
+		}
+	}
+	return m.fboStatus
+}
 func (m *mockGL) BlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1 int32, mask, filter uint32) {
 	m.blitCalls++
 	sc := m.enabledCaps[gpuGLScissorTest]
 	m.blitScissorEnabled = append(m.blitScissorEnabled, sc)
+	if ds := m.fboSamples(m.boundDrawFBO); ds > 1 {
+		m.invalidBlits = append(m.invalidBlits, fmt.Sprintf("blit into MSAA drawFBO %d (%dx)", m.boundDrawFBO, ds))
+	}
+	if rs := m.fboSamples(m.boundReadFBO); rs > 1 && (srcX0 != dstX0 || srcY0 != dstY0 || srcX1 != dstX1 || srcY1 != dstY1) {
+		m.invalidBlits = append(m.invalidBlits, fmt.Sprintf("flipped/scaled blit from MSAA readFBO %d (%dx): (%d,%d,%d,%d)->(%d,%d,%d,%d)", m.boundReadFBO, rs, srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1))
+	}
 	m.blitRecords = append(m.blitRecords, mockBlitCall{
 		readFBO: m.boundReadFBO, drawFBO: m.boundDrawFBO,
 		srcX0: srcX0, srcY0: srcY0, srcX1: srcX1, srcY1: srcY1,
@@ -532,7 +607,7 @@ func (m *mockGL) ClearBufferfv(buffer uint32, drawBuffer int32, value *[4]float3
 func (m *mockGL) DrawArrays(mode uint32, first, count int32) {
 	m.drawCalls = append(m.drawCalls, mockDrawCall{
 		kind: "arrays", mode: mode, first: first, count: count,
-		vao: m.boundVAO, prog: m.boundProg, fbo: m.boundFBO,
+		vao: m.boundVAO, prog: m.boundProg, fbo: m.boundFBO, tex0: m.boundTextures[0],
 	})
 }
 func (m *mockGL) DrawArraysInstanced(mode uint32, first, count, instanceCount int32) {
@@ -579,8 +654,19 @@ func (m *mockGL) DrawElementsIndirect(mode uint32, typ uint32, offset uintptr) {
 }
 
 func (m *mockGL) GetIntegerv(pname uint32) int32 {
-	if pname == gpuGLMaxSamples {
+	switch pname {
+	case gpuGLMaxSamples:
 		return m.maxSamples
+	case gpuGLSampleBuffers:
+		if m.fboSamples(m.boundDrawFBO) > 1 {
+			return 1
+		}
+		return 0
+	case gpuGLSamples:
+		if s := m.fboSamples(m.boundDrawFBO); s > 1 {
+			return s
+		}
+		return 0
 	}
 	return 0
 }
@@ -891,6 +977,286 @@ func TestGLGPUDrawsTexturesTopRowFirst(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGLGPUSurfaceColorWithDepthTextureUsesScratchTarget(t *testing.T) {
+	ir := compileTestWGSL(t, testTexturedLitWGSL)
+	const (
+		surfaceFBO = 42
+		surfW      = 12
+		surfH      = 8
+	)
+	for _, tc := range []struct {
+		name          string
+		loadOp        driver.GPULoadOp
+		storeOp       driver.GPUStoreOp
+		extraColorTex bool
+		surfaceAt1    bool
+		wantBlits     int
+		wantDrawBufs  []uint32
+	}{
+		{"clear_store", driver.GPULoadClear, driver.GPUStoreStore, false, false, 1, []uint32{gpuGLColorAttachment0}},
+		{"load_store", driver.GPULoadLoad, driver.GPUStoreStore, false, false, 2, []uint32{gpuGLColorAttachment0}},
+		{"clear_discard", driver.GPULoadClear, driver.GPUStoreDiscard, false, false, 0, []uint32{gpuGLColorAttachment0}},
+		{"mixed_color_attachments", driver.GPULoadClear, driver.GPUStoreStore, true, false, 1, []uint32{gpuGLColorAttachment0, gpuGLColorAttachment0 + 1}},
+		{"mixed_surface_at_slot_1", driver.GPULoadLoad, driver.GPUStoreStore, true, true, 2, []uint32{gpuGLColorAttachment0, gpuGLColorAttachment0 + 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gl := newMockGL()
+			ctx := newGLGPUContext(gl, true, 1, driver.DefaultGPULimits(), driver.GPUFeatures{})
+			ops := []driver.GPUResourceOp{
+				{Kind: driver.GPUOpCreateTexture, ID: 2, Texture: &driver.GPUTextureDesc{Width: surfW, Height: surfH, Format: driver.GPUFormatDepth32Float, Usage: driver.GPUTextureRenderAttachment}},
+				{Kind: driver.GPUOpCreatePipeline, ID: 1, Pipeline: &driver.GPUPipelineDesc{
+					Vertex:       driver.GPUShaderStage{IR: ir},
+					Fragment:     driver.GPUShaderStage{IR: ir},
+					Primitive:    driver.GPUPrimitiveState{FrontFace: driver.GPUFrontCW, CullMode: driver.GPUCullBack},
+					DepthStencil: &driver.GPUDepthStencilState{Format: driver.GPUFormatDepth32Float, DepthWrite: true, DepthCompare: driver.GPUCompareLess},
+					Targets:      []driver.GPUColorTargetState{{Format: driver.GPUFormatRGBA8Unorm}},
+				}},
+			}
+			if tc.extraColorTex {
+				ops = append(ops[:1], append([]driver.GPUResourceOp{
+					{Kind: driver.GPUOpCreateTexture, ID: 3, Texture: &driver.GPUTextureDesc{Width: surfW, Height: surfH, Format: driver.GPUFormatRGBA8Unorm, Usage: driver.GPUTextureRenderAttachment}},
+				}, ops[1:]...)...)
+			}
+			surfCA := driver.GPUColorAttachment{Texture: 0, LoadOp: tc.loadOp, StoreOp: tc.storeOp, ClearColor: driver.RGB(0xff0000)}
+			var colors []driver.GPUColorAttachment
+			surfSlot := uint32(0)
+			if tc.extraColorTex && tc.surfaceAt1 {
+				colors = []driver.GPUColorAttachment{
+					{Texture: 3, LoadOp: driver.GPULoadClear, StoreOp: driver.GPUStoreStore, ClearColor: driver.RGB(0x0000ff)},
+					surfCA,
+				}
+				surfSlot = 1
+			} else if tc.extraColorTex {
+				colors = []driver.GPUColorAttachment{
+					surfCA,
+					{Texture: 3, LoadOp: driver.GPULoadClear, StoreOp: driver.GPUStoreStore, ClearColor: driver.RGB(0x0000ff)},
+				}
+			} else {
+				colors = []driver.GPUColorAttachment{surfCA}
+			}
+			pass := driver.GPUPass{
+				ColorAttachments: colors,
+				DepthStencil: &driver.GPUDepthStencilAttachment{
+					Texture: 2, DepthLoadOp: driver.GPULoadClear, DepthStoreOp: driver.GPUStoreStore, ClearDepth: 1,
+				},
+				Commands: []driver.GPUCommand{
+					{Kind: driver.GPUCmdSetPipeline, ID: 1},
+					{Kind: driver.GPUCmdDraw, U0: 3},
+				},
+			}
+			if passIsOffscreen(pass) {
+				t.Fatal("pass with surface color and explicit depth texture classified as offscreen")
+			}
+			if !frameHasSwapchainPass(driver.GPUFrame{Passes: []driver.GPUPass{pass}}) {
+				t.Fatal("pass with surface color and explicit depth texture not counted as swapchain pass")
+			}
+			_, errs := ctx.executeFrame(driver.GPUFrame{Ops: ops, Passes: []driver.GPUPass{pass}}, surfaceFBO, surfW, surfH)
+			if len(errs) != 0 {
+				t.Fatalf("executeFrame: %+v", errs)
+			}
+			if len(gl.invalidBlits) != 0 || len(gl.invalidDrawBufs) != 0 {
+				t.Fatalf("invalid GLES3 blits=%v drawBufs=%v", gl.invalidBlits, gl.invalidDrawBufs)
+			}
+			if len(gl.drawCalls) != 1 {
+				t.Fatalf("drawCalls = %d, want 1", len(gl.drawCalls))
+			}
+			drawFBO := gl.drawCalls[0].fbo
+			if drawFBO == 0 || drawFBO == surfaceFBO {
+				t.Fatalf("draw targeted FBO %d, want internal scratch FBO", drawFBO)
+			}
+			if !slices.Equal(gl.drawBufs, tc.wantDrawBufs) {
+				t.Errorf("drawBufs = %#x, want %#x", gl.drawBufs, tc.wantDrawBufs)
+			}
+			// Must render top-row-first (glRowsDown = -1) so explicit depth and MRT textures stay aligned with every other offscreen pass.
+			if gl.rows != glRowsDown || gl.frontFace != gpuGLCCW || gl.viewport != [4]int32{0, 0, surfW, surfH} {
+				t.Errorf("rows = %d frontFace = %#x viewport = %v, want glRowsDown (%d), CCW (%#x) and [0 0 %d %d]", gl.rows, gl.frontFace, gl.viewport, glRowsDown, gpuGLCCW, surfW, surfH)
+			}
+			colorTex := gl.fboAttachments[[2]uint32{drawFBO, gpuGLColorAttachment0 + surfSlot}]
+			size, ok := gl.liveTextureSizes[colorTex]
+			if colorTex == 0 || !ok || size != [2]int32{surfW, surfH} {
+				t.Errorf("scratch color attachment = %d size=%v (ok=%v), want live %dx%d 1x texture", colorTex, size, ok, surfW, surfH)
+			}
+			if tc.extraColorTex {
+				otherSlot := uint32(1)
+				if tc.surfaceAt1 {
+					otherSlot = 0
+				}
+				if got, want := gl.fboAttachments[[2]uint32{drawFBO, gpuGLColorAttachment0 + otherSlot}], ctx.textures[3].glID; got != want {
+					t.Errorf("offscreen color attachment = %d, want texture %d", got, want)
+				}
+			}
+			depth := gl.fboAttachments[[2]uint32{drawFBO, gpuGLDepthAttachment}]
+			if depth != ctx.textures[2].glID {
+				t.Errorf("depth attachment = %d, want explicit depth texture %d", depth, ctx.textures[2].glID)
+			}
+			if len(gl.blitRecords) != tc.wantBlits {
+				t.Fatalf("blitCalls = %d, want %d (%+v)", len(gl.blitRecords), tc.wantBlits, gl.blitRecords)
+			}
+			if tc.loadOp == driver.GPULoadLoad {
+				b := gl.blitRecords[0]
+				if b.readFBO != surfaceFBO || b.drawFBO != drawFBO ||
+					b.srcX0 != 0 || b.srcY0 != surfH || b.srcX1 != surfW || b.srcY1 != 0 ||
+					b.dstX0 != 0 || b.dstY0 != 0 || b.dstX1 != surfW || b.dstY1 != surfH {
+					t.Errorf("load blit = %+v, want Y-flipped surface %d (0,%d,%d,0) -> scratch %d (0,0,%d,%d)", b, surfaceFBO, surfH, surfW, drawFBO, surfW, surfH)
+				}
+			}
+			if tc.storeOp == driver.GPUStoreStore {
+				b := gl.blitRecords[len(gl.blitRecords)-1]
+				if b.readFBO != drawFBO || b.drawFBO != surfaceFBO || b.mask != gpuGLColorBufferBit ||
+					b.srcX0 != 0 || b.srcY0 != surfH || b.srcX1 != surfW || b.srcY1 != 0 ||
+					b.dstX0 != 0 || b.dstY0 != 0 || b.dstX1 != surfW || b.dstY1 != surfH {
+					t.Errorf("final surface blit = %+v, want Y-flipped scratch %d (0,%d,%d,0) -> surface %d (0,0,%d,%d)", b, drawFBO, surfH, surfW, surfaceFBO, surfW, surfH)
+				}
+			}
+			ctx.destroyAll()
+			if len(gl.liveTextures) != 0 || len(gl.liveRenderbuffers) != 0 || len(gl.livePrograms) != 0 || len(gl.liveVAOs) != 0 {
+				t.Errorf("leaked GL objects after destroyAll: tex=%d rb=%d prog=%d vao=%d", len(gl.liveTextures), len(gl.liveRenderbuffers), len(gl.livePrograms), len(gl.liveVAOs))
+			}
+		})
+	}
+}
+
+func TestGLGPUSurfaceColorWithDepthTextureMSAA(t *testing.T) {
+	ir := compileTestWGSL(t, testTexturedLitWGSL)
+	const (
+		resolveFBO = 99
+		surfW      = 16
+		surfH      = 10
+	)
+
+	t.Run("msaa4x_swapchain_with_1x_depth", func(t *testing.T) {
+		gl := newMockGL()
+		ctx := newGLGPUContext(gl, true, 1, driver.DefaultGPULimits(), driver.GPUFeatures{MSAA4x: true, Depth32Float: true})
+		var msaa glSwapchainMSAA
+		msaaFBO := msaa.ensure(ctx, surfW, surfH, 4, driver.GPUFormatRGBA8Unorm, driver.GPUFormatDepth24Plus)
+		if msaaFBO == 0 {
+			t.Fatal("msaa.ensure returned 0")
+		}
+
+		_, errs := ctx.executeFrameResolved(driver.GPUFrame{
+			Ops: []driver.GPUResourceOp{
+				{Kind: driver.GPUOpCreateTexture, ID: 2, Texture: &driver.GPUTextureDesc{
+					Width: surfW, Height: surfH, SampleCount: 1, Format: driver.GPUFormatDepth32Float, Usage: driver.GPUTextureRenderAttachment,
+				}},
+				{Kind: driver.GPUOpCreatePipeline, ID: 1, Pipeline: &driver.GPUPipelineDesc{
+					Vertex:       driver.GPUShaderStage{IR: ir},
+					Fragment:     driver.GPUShaderStage{IR: ir},
+					DepthStencil: &driver.GPUDepthStencilState{Format: driver.GPUFormatDepth32Float, DepthWrite: true, DepthCompare: driver.GPUCompareLess},
+					Targets:      []driver.GPUColorTargetState{{Format: driver.GPUFormatRGBA8Unorm}},
+					SampleCount:  1,
+				}},
+			},
+			Passes: []driver.GPUPass{{
+				ColorAttachments: []driver.GPUColorAttachment{{
+					Texture: 0, LoadOp: driver.GPULoadLoad, StoreOp: driver.GPUStoreStore,
+				}},
+				DepthStencil: &driver.GPUDepthStencilAttachment{
+					Texture: 2, DepthLoadOp: driver.GPULoadClear, DepthStoreOp: driver.GPUStoreStore, ClearDepth: 1,
+				},
+				Commands: []driver.GPUCommand{
+					{Kind: driver.GPUCmdSetPipeline, ID: 1},
+					{Kind: driver.GPUCmdDraw, U0: 3},
+				},
+			}},
+		}, msaaFBO, resolveFBO, surfW, surfH)
+		if len(errs) != 0 {
+			t.Fatalf("executeFrameResolved: %+v", errs)
+		}
+		if len(gl.invalidBlits) != 0 || len(gl.invalidDrawBufs) != 0 {
+			t.Fatalf("invalid GLES3 blits=%v drawBufs=%v", gl.invalidBlits, gl.invalidDrawBufs)
+		}
+		if gl.rows != glRowsDown {
+			t.Errorf("rows = %d, want glRowsDown (%d)", gl.rows, glRowsDown)
+		}
+		// Draw 0: scene triangle into 1x scratchFBO; Draw 1: Y-flip fullscreen triangle sampling 1x scratch texture into 4x msaaFBO.
+		if len(gl.drawCalls) != 2 {
+			t.Fatalf("drawCalls = %d, want 2 (%+v)", len(gl.drawCalls), gl.drawCalls)
+		}
+		scratchFBO := gl.drawCalls[0].fbo
+		scratchTex := ctx.surfaceScratch[0].glID
+		if ctx.surfaceScratch[0].isRB || ctx.surfaceScratch[0].samples != 1 {
+			t.Fatalf("surfaceScratch[0] = %+v, want 1x texture matching 1x depth texture", ctx.surfaceScratch[0])
+		}
+		if gl.drawCalls[1].fbo != msaaFBO || gl.drawCalls[1].tex0 != scratchTex || gl.drawCalls[1].count != 3 {
+			t.Errorf("store flip draw = %+v, want fullscreen triangle sampling scratchTex %d into msaaFBO %d", gl.drawCalls[1], scratchTex, msaaFBO)
+		}
+		// Blit 0: unflipped MSAA resolve msaaFBO -> readFBO (blitTex).
+		// Blit 1: Y-flipped 1x blit readFBO (blitTex) -> 1x scratchFBO.
+		// Blit 2: end-of-frame unflipped MSAA resolve msaaFBO -> resolveFBO.
+		if len(gl.blitRecords) != 3 {
+			t.Fatalf("blitRecords = %d, want 3 (%+v)", len(gl.blitRecords), gl.blitRecords)
+		}
+		if b := gl.blitRecords[0]; b.readFBO != msaaFBO || b.srcY0 != 0 || b.srcY1 != surfH || b.dstY0 != 0 || b.dstY1 != surfH {
+			t.Errorf("load MSAA resolve blit = %+v, want unflipped (0,0,%d,%d)", b, surfW, surfH)
+		}
+		if b := gl.blitRecords[1]; b.drawFBO != scratchFBO || b.srcY0 != surfH || b.srcY1 != 0 || b.dstY0 != 0 || b.dstY1 != surfH {
+			t.Errorf("load Y-flip 1x blit = %+v, want flipped into scratchFBO %d", b, scratchFBO)
+		}
+		if b := gl.blitRecords[2]; b.readFBO != msaaFBO || b.drawFBO != resolveFBO || b.srcY0 != 0 || b.srcY1 != surfH {
+			t.Errorf("frame resolve blit = %+v, want unflipped %d -> %d", b, msaaFBO, resolveFBO)
+		}
+
+		msaa.release(gl)
+		ctx.destroyAll()
+		if len(gl.liveTextures) != 0 || len(gl.liveRenderbuffers) != 0 || len(gl.liveFBOs) != 0 || len(gl.livePrograms) != 0 || len(gl.liveVAOs) != 0 {
+			t.Errorf("leaked GL objects: tex=%d rb=%d fbo=%d prog=%d vao=%d", len(gl.liveTextures), len(gl.liveRenderbuffers), len(gl.liveFBOs), len(gl.livePrograms), len(gl.liveVAOs))
+		}
+	})
+
+	t.Run("1x_swapchain_with_4x_depth", func(t *testing.T) {
+		gl := newMockGL()
+		ctx := newGLGPUContext(gl, true, 1, driver.DefaultGPULimits(), driver.GPUFeatures{MSAA4x: true, Depth32Float: true})
+		_, errs := ctx.executeFrame(driver.GPUFrame{
+			Ops: []driver.GPUResourceOp{
+				{Kind: driver.GPUOpCreateTexture, ID: 2, Texture: &driver.GPUTextureDesc{
+					Width: surfW, Height: surfH, SampleCount: 4, Format: driver.GPUFormatDepth32Float, Usage: driver.GPUTextureRenderAttachment,
+				}},
+				{Kind: driver.GPUOpCreatePipeline, ID: 1, Pipeline: &driver.GPUPipelineDesc{
+					Vertex:       driver.GPUShaderStage{IR: ir},
+					Fragment:     driver.GPUShaderStage{IR: ir},
+					DepthStencil: &driver.GPUDepthStencilState{Format: driver.GPUFormatDepth32Float, DepthWrite: true, DepthCompare: driver.GPUCompareLess},
+					Targets:      []driver.GPUColorTargetState{{Format: driver.GPUFormatRGBA8Unorm}},
+					SampleCount:  4,
+				}},
+			},
+			Passes: []driver.GPUPass{{
+				ColorAttachments: []driver.GPUColorAttachment{{
+					Texture: 0, LoadOp: driver.GPULoadLoad, StoreOp: driver.GPUStoreStore,
+				}},
+				DepthStencil: &driver.GPUDepthStencilAttachment{
+					Texture: 2, DepthLoadOp: driver.GPULoadClear, DepthStoreOp: driver.GPUStoreStore, ClearDepth: 1,
+				},
+				Commands: []driver.GPUCommand{
+					{Kind: driver.GPUCmdSetPipeline, ID: 1},
+					{Kind: driver.GPUCmdDraw, U0: 3},
+				},
+			}},
+		}, resolveFBO, surfW, surfH)
+		if len(errs) != 0 {
+			t.Fatalf("executeFrame: %+v", errs)
+		}
+		if len(gl.invalidBlits) != 0 || len(gl.invalidDrawBufs) != 0 {
+			t.Fatalf("invalid GLES3 blits=%v drawBufs=%v", gl.invalidBlits, gl.invalidDrawBufs)
+		}
+		if !ctx.surfaceScratch[0].isRB || ctx.surfaceScratch[0].samples != 4 {
+			t.Fatalf("surfaceScratch[0] = %+v, want 4x renderbuffer matching 4x depth attachment", ctx.surfaceScratch[0])
+		}
+		// Blit 0: unflipped copy resolveFBO -> readFBO (blitTex) for shader load into 4x renderbuffer.
+		// Blit 1: unflipped MSAA resolve 4x scratchFBO -> drawFBO (blitTex).
+		// Blit 2: Y-flipped 1x blit drawFBO (blitTex) -> 1x resolveFBO.
+		if len(gl.blitRecords) != 3 {
+			t.Fatalf("blitRecords = %d, want 3 (%+v)", len(gl.blitRecords), gl.blitRecords)
+		}
+		if b := gl.blitRecords[2]; b.drawFBO != resolveFBO || b.srcY0 != surfH || b.srcY1 != 0 || b.dstY0 != 0 || b.dstY1 != surfH {
+			t.Errorf("final Y-flip blit = %+v, want flipped into resolveFBO %d", b, resolveFBO)
+		}
+		ctx.destroyAll()
+		if len(gl.liveTextures) != 0 || len(gl.liveRenderbuffers) != 0 || len(gl.liveFBOs) != 0 || len(gl.livePrograms) != 0 || len(gl.liveVAOs) != 0 {
+			t.Errorf("leaked GL objects: tex=%d rb=%d fbo=%d prog=%d vao=%d", len(gl.liveTextures), len(gl.liveRenderbuffers), len(gl.liveFBOs), len(gl.livePrograms), len(gl.liveVAOs))
+		}
+	})
 }
 
 func TestGLGPURenderStateDepthCullBlendViewportScissor(t *testing.T) {

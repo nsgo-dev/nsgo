@@ -72,6 +72,8 @@ An app started with a function, `nsgo.Run(func(app *core.Scope) {...})`, is test
 - **Game controllers**: `ConnectGamepad`, `SetGamepadButton` and `SetGamepadAxis`.
 - **From the app's side**: `app.Post(fn)` runs code on the app's goroutine.
 
+Headless steps turn view pacing off so they reach every view. Pass `nsgotest.ViewPacing()` to `Start` or `StartApp` to keep lazy `Each` row placeholders and native view culling active; under `-target`, tests with `ViewPacing()` skip because test hosts disable view pacing while observing batches.
+
 Each step waits until the app settles and its finite animations end; endless animations and periodic video or audio playback progress updates do not hold a step (the model still applies them). On a target, other continuous commits within 100 ms still wait up to 5 seconds unless you start with `nsgotest.Measure()`.
 
 ### Fakes

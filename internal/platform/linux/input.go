@@ -36,6 +36,7 @@ const (
 	gdkDown       = 0xff54
 	gdkSpace      = 0x020
 	gdkF1         = 0xffbe
+	gdkF11        = 0xffc8
 	gdkF35        = 0xffe0
 	// gdkShiftL to gdkHyperR are the modifier keys, Caps Lock among them.
 	gdkShiftL = 0xffe1
@@ -269,6 +270,14 @@ func (w *window) pointerDownAt(at driver.Point, button uint32, device uintptr, s
 		w.panning = nil
 		return
 	}
+	// A primary press in an Input's padding or border misses its hosted GTK
+	// editor (`nativeAt` was false); focus the editor so clicking anywhere
+	// inside the field's box edits it, as on the other desktops.
+	if button == 1 && !fromPopup {
+		if target := inputFocusTarget(w.view(w.root), at); target != nil && w.canFocusInputOnPress(target) {
+			w.focusEntry(target)
+		}
+	}
 	// A finger scrolls the content instead: no bar shows for it to take.
 	if button == 1 && !touch && w.pressBar(at) {
 		w.cancelTouches()
@@ -314,6 +323,33 @@ func (w *window) pointerDownAt(at driver.Point, button uint32, device uintptr, s
 	if button == 1 && !w.pressConsumed {
 		w.startLongPress(at)
 	}
+}
+
+// inputFocusTarget returns the KindInput under at when a press hits its
+// padding or border (missing its hosted GTK editor) without hitting a
+// pressable control above it (such as a clear button).
+func inputFocusTarget(root *view, at driver.Point) *view {
+	if root == nil {
+		return nil
+	}
+	v := viewAt(root, at, func(v *view) bool {
+		return v.kind == driver.KindInput || v.events.Has(driver.EventPress) ||
+			v.events.Has(driver.EventLongPress) || v.events.Has(driver.EventPressDown) ||
+			v.events.Has(driver.EventPressUp)
+	})
+	if v != nil && v.kind == driver.KindInput {
+		return v
+	}
+	return nil
+}
+
+// canFocusInputOnPress reports whether a press in v's padding or border should
+// focus v's hosted GTK editor.
+func (w *window) canFocusInputOnPress(v *view) bool {
+	if v == nil || v.deleted || v.entry == 0 || v.viewProps().NoFocus {
+		return false
+	}
+	return w.focusableView(v)
 }
 
 // keepsFocusOnPress reports whether a press at at hits a NoFocus interactive
@@ -1010,9 +1046,11 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 		if _, repeat := w.held[keycode]; repeat && keyval == gdkF10 {
 			return 1
 		}
+		w.holdEscape(keycode, keyval)
 		return 0
 	}
 	if keyval == gdkEscape && lockedPointer.owner == w {
+		w.holdEscape(keycode, keyval)
 		if rel, ok := linuxPointerRelease.Get(); ok {
 			rel(w, true)
 		}
@@ -1060,6 +1098,12 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 	if w.menuBarKey(keyval, state, true, repeat) {
 		return 1
 	}
+	if keyval == gdkF11 && state&(gdkControl|gdkAlt|gdkShift|gdkSuper|gdkMeta) == 0 && w.ownWindow() {
+		if !repeat {
+			w.toggleFullScreen()
+		}
+		return 1
+	}
 	if (keyval == gdkTab || keyval == gdkISOLeftTab) && state&(gdkControl|gdkAlt|gdkSuper|gdkMeta) == 0 && w.focusedWeb() == nil && w.tab(state&gdkShift != 0 || keyval == gdkISOLeftTab) {
 		return 1
 	}
@@ -1068,6 +1112,9 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 	}
 	if keyval == gdkEscape && composing {
 		return 0 // the composition's, never a way back
+	}
+	if keyval == gdkEscape && repeat {
+		return 1 // one press closes one layer
 	}
 	if keyval == gdkEscape {
 		// Escape goes back from a field too, which still has the focus as the engine routes the back, then leaves it.
@@ -1082,6 +1129,17 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 		return 1
 	}
 	return 0
+}
+
+// holdEscape records Escape as held where a native menu or the pointer's lock takes its press, so its repeats do not go back once that is gone.
+func (w *window) holdEscape(keycode, keyval uint32) {
+	if _, held := w.held[keycode]; held || keyval != gdkEscape {
+		return
+	}
+	if w.held == nil {
+		w.held = map[uint32]heldKey{}
+	}
+	w.held[keycode] = heldKey{keyval: keyval}
 }
 
 // forwardKey hands the key controller is reporting to the focused editor, whose input method hears it first, and reports whether either took it.
@@ -1466,7 +1524,7 @@ func (w *window) resizeEdge(at driver.Point) (edge int32, cursor string, ok bool
 	if !w.hidden() || !w.ownWindow() || w.transparent || windowFixedSize(w.chrome.constraints) || w.surface == 0 || w.win == 0 {
 		return 0, "", false
 	}
-	if gtkWindowIsMaximized(w.win) != 0 || gtkWindowIsFullscreen(w.win) != 0 {
+	if w.isMaximized() || gtkWindowIsFullscreen(w.win) != 0 {
 		return 0, "", false
 	}
 	size := driver.Size{
@@ -2162,23 +2220,47 @@ func itoa(n int) string {
 	return string(b[i:])
 }
 
+// lookupMenuShortcut finds the application menu item bound to key on this
+// window or, when this window is one the app opened without a menu of its own
+// binding key, on its opener (the app's primary surface).
+func (w *window) lookupMenuShortcut(key string) (ref menuRef, owner *window, ok bool) {
+	if ref, ok := w.chrome.keys[key]; ok {
+		return ref, w, true
+	}
+	if !w.embedded && w.opener != nil && !w.opener.closing.Load() {
+		if ref, ok := w.opener.chrome.keys[key]; ok {
+			return ref, w.opener, true
+		}
+	}
+	return menuRef{}, nil, false
+}
+
 // menuShortcut runs the menu item bound to key, if any.
 func (w *window) menuShortcut(key string) bool {
-	ref, ok := w.chrome.keys[key]
+	ref, owner, ok := w.lookupMenuShortcut(key)
 	if !ok || (ref.notInText || ref.role.EditsText()) && (w.focus != nil || w.focusedWeb() != nil) {
 		return false
 	}
-	return w.menuChosen(ref)
+	return w.menuChosenFor(ref, owner)
 }
 
 // menuChosen runs an application menu item's role, or reports its ID. An editing role goes to the focused field, the focused page or the text selection first, and reports its ID only when none of them takes it.
 func (w *window) menuChosen(ref menuRef) bool {
+	return w.menuChosenFor(ref, w)
+}
+
+func (w *window) menuChosenFor(ref menuRef, owner *window) bool {
 	if (ref.role.EditsText() || ref.role == driver.MenuPasteAndMatchStyle) && w.menuEdit(ref.role) {
 		return true
 	}
 	if ref.id != 0 {
-		w.engine.Dispatch(driver.Event{Kind: driver.EventMenu, Count: ref.id})
-		return true
+		if owner == nil {
+			owner = w
+		}
+		if owner.engine != nil {
+			owner.engine.Dispatch(driver.Event{Kind: driver.EventMenu, Count: ref.id})
+			return true
+		}
 	}
 	switch ref.role {
 	case driver.MenuClose:

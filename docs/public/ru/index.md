@@ -48,7 +48,7 @@ func Root(cx *core.Scope) core.Node {
 
 ## Статус
 
-Дальнейшие планы перечислены в [дорожной карте](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). NSGo переносит на Go дизайн [Native Shell](https://github.com/longbridge/nsh).
+Дальнейшие планы отслеживаются в [GitHub issues](https://github.com/nsgo-dev/nsgo/issues). NSGo переносит на Go дизайн [Native Shell](https://github.com/longbridge/nsh).
 
 ## С чего начать
 

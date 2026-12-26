@@ -1080,8 +1080,9 @@ func (a *App) moveSelection(v *View, r driver.TextRange) {
 
 // Compose has an input method compose text in the field selector names;
 // "" ends the composition, after the Type of what it commits, or Commit
-// commits it. While it lasts the field holds the values the app sets, as
-// platforms do. Under nsgo test -target it goes through the platform's
+// commits it, and Escape no binding takes drops it, as the input method does.
+// While it lasts the field holds the values the app sets, as platforms do.
+// Under nsgo test -target it goes through the platform's
 // text input client, as an input method's does.
 func (a *App) Compose(selector, text string) {
 	a.t.Helper()
@@ -1100,6 +1101,11 @@ func (a *App) Compose(selector, text string) {
 		}
 		return
 	}
+	a.endComposition(v)
+}
+
+// endComposition ends what v composes, which leaves none of it in the text.
+func (a *App) endComposition(v *View) {
 	v.Composing = ""
 	if v.Events.Has(driver.EventCompositionChange) {
 		a.dispatch(driver.Event{Kind: driver.EventCompositionChange, ID: v.ID, Finished: true})
@@ -1216,7 +1222,7 @@ func (a *App) KeyCommands() []KeyCommand {
 	return out
 }
 
-// Key presses a key on a hardware keyboard, as the app's keymap reads it ("mod+s", "Escape", "a", or a modifier alone, "shift"), and lets it come up: the focused view's OnKeyDown hears it first, and a key it consumes goes no further; else a binding of the keymap fires, unless the focused view uses the key itself as on a device (core.KeyAuto), a field its editing keys, a pressable view Return and Space, a slider or a tab bar its arrows; else, in a desktop or web environment, Tab and Shift+Tab move the keyboard focus between fields and pressable views, and Return or Space press the pressable view it is on with the modifiers held, except with Alt on Windows, where they go to the window menu; else the focused field takes a character, Backspace or Enter, mod+a selects all its text, and mod+c, mod+x and mod+v copy, cut and paste with Clipboard when no application-menu item has the key as its shortcut; else, in a macOS, Windows or Linux environment, the enabled application-menu item with the key as its shortcut is chosen, unless it is NotInText and a field or web view has the focus; else Escape goes back. A key nothing takes does nothing, as on a device. Then the key comes up, which OnKeyUp of the view that heard it go down hears, with the key's modifiers still held. The modifiers KeyDown holds join the key, so KeyDown("shift") then Key("a") presses shift+a.
+// Key presses a key on a hardware keyboard, as the app's keymap reads it ("mod+s", "Escape", "a", or a modifier alone, "shift"), and lets it come up: the focused view's OnKeyDown hears it first, and a key it consumes goes no further; else a binding of the keymap fires, unless the focused view uses the key itself as on a device (core.KeyAuto), a field its editing keys, a pressable view Return and Space, a slider or a tab bar its arrows; else, in a desktop or web environment, Tab and Shift+Tab move the keyboard focus between fields and pressable views, and Return or Space press the pressable view it is on with the modifiers held, except with Alt on Windows, where they go to the window menu; else the focused field takes a character, Backspace or Enter, mod+a selects all its text, and mod+c, mod+x and mod+v copy, cut and paste with Clipboard when no application-menu item has the key as its shortcut; else, in a macOS, Windows or Linux environment, the enabled application-menu item with the key as its shortcut is chosen, unless it is NotInText and a field or web view has the focus; else Escape goes back, once however long it is held. A key nothing takes does nothing, as on a device. Then the key comes up, which OnKeyUp of the view that heard it go down hears, with the key's modifiers still held. The modifiers KeyDown holds join the key, so KeyDown("shift") then Key("a") presses shift+a.
 func (a *App) Key(key string) {
 	a.t.Helper()
 	a.step("key(%s)", key)
@@ -1231,7 +1237,7 @@ func (a *App) Key(key string) {
 	a.done()
 }
 
-// KeyDown presses one key and holds it, as the keymap names it ("a", "left", "space", "shift", "mod"), never a chord, which fails the step: what Key does as a key goes down, OnKeyDown, the keymap, Tab, the focused field and the menu, without its coming up. A modifier it holds joins every later KeyDown, KeyUp and Key until KeyUp releases it, so KeyDown("shift") then Key("a") presses shift+a. A key already held goes down again as its auto-repeat, except on the iOS and tvOS simulators, where UIKit reports a held key's down once. A key still held as the test ends is released then, under nsgo test -target through the platform, whose OnKeyUp the view that heard it go down hears, so none stays held into the next test. Under nsgo test -target, a platform that cannot hold a key skips the test: Android, HarmonyOS and watchOS.
+// KeyDown presses one key and holds it, as the keymap names it ("a", "left", "space", "shift", "mod"), never a chord, which fails the step: what Key does as a key goes down, OnKeyDown, the keymap, Tab, the focused field and the menu, without its coming up. A modifier it holds joins every later KeyDown, KeyUp and Key until KeyUp releases it, so KeyDown("shift") then Key("a") presses shift+a. A key already held goes down again as its auto-repeat, except on the iOS and tvOS simulators, where UIKit reports a held key's down once. A key still held as the test ends is released then, under nsgo test -target through the platform, whose OnKeyUp the view that heard it go down hears, so none stays held into the next test. Under nsgo test -target, a platform that cannot hold a key, watchOS, skips the test.
 func (a *App) KeyDown(key string) {
 	a.t.Helper()
 	a.step("keyDown(%s)", key)
@@ -1343,11 +1349,6 @@ func (a *App) press(key, code string) {
 	if !a.keyModifiers(keyMods).HoldsShortcut(false) {
 		a.inputBy(driver.ModalityKeyboard)
 	}
-	if (k == "escape" || strings.HasSuffix(k, "+escape")) && a.unlockPointer() {
-		a.keyMatcher.Reset()
-		a.done()
-		return
-	}
 	names := a.keyNames(k)
 	identity := code
 	if identity == "" {
@@ -1355,6 +1356,18 @@ func (a *App) press(key, code string) {
 		identity = name
 	}
 	_, repeat := a.held[identity]
+	if (k == "escape" || strings.HasSuffix(k, "+escape")) && a.unlockPointer() {
+		if !repeat {
+			// Held from here, so its repeats do not go back.
+			if a.held == nil {
+				a.held = map[string]heldKey{}
+			}
+			a.held[identity] = heldKey{name: name, code: code}
+		}
+		a.keyMatcher.Reset()
+		a.done()
+		return
+	}
 	if a.keyDown(keyMods, name, code, identity, repeat) {
 		a.keyMatcher.Reset()
 		return
@@ -1434,6 +1447,10 @@ func (a *App) press(key, code string) {
 		if !v.Focused || v.Kind != KindInput || v.Input.Readonly || v.Input.Disabled {
 			continue
 		}
+		if k == "escape" && v.Composing != "" {
+			a.endComposition(v)
+			return
+		}
 		if v.Composing == "" && a.env != nil && (a.env.OS == driver.OSMacOS || a.env.OS == driver.OSIOS) && v.Input.ReportTextCommands {
 			if cmds := macTextCommands[k]; len(cmds) > 0 {
 				for _, cmd := range cmds {
@@ -1505,7 +1522,7 @@ func (a *App) press(key, code string) {
 			a.selectedArea, a.selectedText, a.selectedItem = 0, "", nil
 		}
 	}
-	if k == "escape" {
+	if k == "escape" && !repeat { // one press closes one layer
 		a.dispatch(driver.Event{Kind: driver.EventBack, ID: a.rootID})
 	}
 }

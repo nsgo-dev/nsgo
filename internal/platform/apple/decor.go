@@ -31,7 +31,7 @@ const (
 	zShadow  = -1030
 	zFill    = -1020
 	zInset   = -1000
-	zStroke  = 0
+	zStroke  = 500
 	zOutline = 1000
 )
 
@@ -58,8 +58,10 @@ type decor struct {
 	insets objc.ID
 	// clip and mask are the layer's masks, which d owns: the clip shape,
 	// and a gradient mask over it.
-	clip      objc.ID
-	stroke    objc.ID
+	clip   objc.ID
+	stroke objc.ID
+	// sides are a dashed border's sides where they differ, clockwise from the top.
+	sides     [4]objc.ID
 	outline   objc.ID
 	shadows   []objc.ID
 	gradients []objc.ID
@@ -342,6 +344,7 @@ func (d *decor) follow(at CGPoint) {
 	// The masks under the top one are in its coordinates.
 	m := d.topMask()
 	ls := append([]objc.ID{d.fill, d.cover, d.insets, d.stroke, d.outline, m}, d.gradients...)
+	ls = append(ls, d.sides[:]...)
 	for _, l := range d.shadows {
 		// Inset shadows in the holder move with it.
 		if l.Send(selSuperlayer) != d.insets {
@@ -798,9 +801,14 @@ func (d *decor) shape(l objc.ID, w, h float64, radii driver.Corners) {
 
 // paintGradient makes gradient layer g draw p on a w by h box.
 func paintGradient(g objc.ID, p *driver.GradientPaint, w, h float64) {
+	stops := p.Stops
+	var dx, dy float64
+	if p.Kind == driver.GradientConic {
+		dx, dy, stops = unitConic(p, w, h)
+	}
 	colors := objc.ID(Class("NSMutableArray")).Send(sel("array"))
 	var at []float64
-	for _, s := range p.Stops {
+	for _, s := range stops {
 		c := CGColor(s.Color)
 		colors.Send(selAddObject, c)
 		Release(c)
@@ -816,35 +824,33 @@ func paintGradient(g objc.ID, p *driver.GradientPaint, w, h float64) {
 	case driver.GradientConic:
 		g.Send(selSetType, NSString("conic"))
 		g.Send(selSetStartPoint, CGPoint{X: float64(p.CX), Y: float64(p.CY)})
-		// The direction it starts in, the same in points on both axes.
-		s, c := math.Sincos(float64(p.Angle) * math.Pi / 180)
-		k := min(w, h) / 2
-		g.Send(selSetEndPoint, CGPoint{X: float64(p.CX) + s*k/max(w, 1), Y: float64(p.CY) - c*k/max(h, 1)})
+		g.Send(selSetEndPoint, CGPoint{X: float64(p.CX) + dx, Y: float64(p.CY) + dy})
 	default:
 		g.Send(selSetType, NSString("axial"))
-		g.Send(selSetStartPoint, CGPoint{X: float64(p.X0), Y: float64(p.Y0)})
-		g.Send(selSetEndPoint, CGPoint{X: float64(p.X1), Y: float64(p.Y1)})
+		x0, y0, x1, y1 := unitLine(p, w, h)
+		g.Send(selSetStartPoint, CGPoint{X: x0, Y: y0})
+		g.Send(selSetEndPoint, CGPoint{X: x1, Y: y1})
 	}
 }
 
 // layoutStroke draws a dashed or dotted border, or a solid one around
-// shaped corners, as a stroke over the content.
+// shaped corners, as a stroke over the content. Sides that differ are rings
+// (setBorders) when solid and a stroke each when dashed.
 func (d *decor) layoutStroke(layer objc.ID, w, h float64, radii driver.Corners) {
 	vs := &d.vs
-	dashed := vs.BorderStyle == driver.BorderDashed || vs.BorderStyle == driver.BorderDotted
+	dashed := vs.BorderStyle.Dashed()
+	sides := vs.DashedSides(driver.Size{Width: driver.Points(w), Height: driver.Points(h)})
+	d.layoutSides(layer, sides, w, h)
 	width, color := vs.BorderWidth, vs.BorderColor
 	if rim, _, rimmed := vs.Rim(); rimmed {
 		color = rim
 	}
 	if vs.Borders != (driver.Edges{}) {
-		// Sides that differ are rings (setBorders); dashes take the
-		// widest side.
-		if !dashed {
+		if !dashed || sides != nil {
 			drop(&d.stroke)
 			return
 		}
-		b, c := vs.Borders, vs.BorderColors
-		width, color = max(b.Top, b.Right, b.Bottom, b.Left), c.Top
+		width, color = vs.Borders.Top, vs.BorderColors.Top
 	}
 	if width <= 0 || color&0xff == 0 || (!dashed && !d.shaped) {
 		drop(&d.stroke)
@@ -860,6 +866,44 @@ func (d *decor) layoutStroke(layer objc.ID, w, h float64, radii driver.Corners) 
 	strokeShape(d.stroke, w, h, radii, vs.ContinuousCorners, width, width/2, color, vs.BorderStyle)
 }
 
+// layoutSides draws the sides of a dashed border that differ, each a line
+// masked to its part of the box.
+func (d *decor) layoutSides(layer objc.ID, sides []driver.BorderSide, w, h float64) {
+	for i := range d.sides {
+		if sides == nil || sides[i].Line == nil {
+			drop(&d.sides[i])
+			continue
+		}
+		s := &sides[i]
+		if d.sides[i] == 0 {
+			d.sides[i] = newLayer(layer, "CAShapeLayer", zStroke)
+			mask := objc.ID(Class("CAShapeLayer")).Send(selNew)
+			d.sides[i].Send(selSetMask, mask)
+			mask.Send(selRelease)
+		}
+		l := d.sides[i]
+		box := CGRect{Size: CGSize{Width: w, Height: h}}
+		l.Send(selSetFrame, box)
+		line := cgPath(s.Line)
+		l.Send(selSetPath, line)
+		Release(line)
+		strokeLine(l, s.Width, s.Color, d.vs.BorderStyle)
+		mask := l.Send(selMask)
+		mask.Send(selSetFrame, box)
+		part := cgPathCreateMutable()
+		for j, p := range s.Part {
+			if j == 0 {
+				cgPathMoveToPoint(part, 0, p[0], p[1])
+			} else {
+				cgPathAddLineToPoint(part, 0, p[0], p[1])
+			}
+		}
+		cgPathCloseSubpath(part)
+		mask.Send(selSetPath, part)
+		Release(part)
+	}
+}
+
 // strokeShape makes shape layer l stroke a line of width in color along
 // the box inset by inset (outset when negative). The layer's frame holds
 // the line.
@@ -871,6 +915,12 @@ func strokeShape(l objc.ID, w, h float64, radii driver.Corners, continuous bool,
 	path := boxPath(pad+in, pad+in, w-2*in, h-2*in, radii.Inset(inset), continuous)
 	l.Send(selSetPath, path)
 	Release(path)
+	strokeLine(l, width, color, style)
+}
+
+// strokeLine makes shape layer l stroke its path in color, width wide,
+// dashed as style says.
+func strokeLine(l objc.ID, width driver.Points, color driver.Color, style driver.BorderStyle) {
 	l.Send(selSetFill, uintptr(0))
 	c := CGColor(color)
 	l.Send(selSetStrokeColor, c)
@@ -974,8 +1024,9 @@ func UsesFilters(vs *driver.ViewStyle) bool {
 	return color || blur > 0
 }
 
-// blendFilter is the compositing filter of a blend mode: a Core Image
-// filter on macOS, its name on iOS; nil for normal.
+// blendFilter is the compositing filter of a blend mode, by Core
+// Animation's own name for it, which mixes encoded colors as CSS does;
+// Core Image's filters mix in linear light. It is nil for normal.
 func blendFilter(b driver.BlendMode) objc.ID {
 	names := [...]string{"", "multiply", "screen", "overlay", "darken", "lighten", "colorDodge", "colorBurn",
 		"hardLight", "softLight", "difference", "exclusion", "hue", "saturation", "color", "luminosity", "plusL", "plusD"}
@@ -983,18 +1034,10 @@ func blendFilter(b driver.BlendMode) objc.ID {
 		return 0
 	}
 	name := names[b]
-	if runtime.GOOS == "ios" {
-		if b == driver.BlendPlusLighter || b == driver.BlendPlusDarker {
-			return NSString(name)
-		}
-		return NSString(name + "BlendMode")
+	if b == driver.BlendPlusLighter || b == driver.BlendPlusDarker {
+		return NSString(name)
 	}
-	ci := map[driver.BlendMode]string{driver.BlendPlusLighter: "CIAdditionCompositing",
-		driver.BlendPlusDarker: "CILinearBurnBlendMode"}[b]
-	if ci == "" {
-		ci = "CI" + string(name[0]-'a'+'A') + name[1:] + "BlendMode"
-	}
-	return objc.ID(Class("CIFilter")).Send(selFilterWithName, NSString(ci))
+	return NSString(name + "BlendMode")
 }
 
 // layoutPerspective gives the children the view's perspective, seen from

@@ -140,6 +140,25 @@ func TestTransitionMovesFiltersAndClipPaths(t *testing.T) {
 	}
 }
 
+// TestShadowWithoutFill checks that a view without a fill casts the shadow of what it draws, through its transition and a bound radius too.
+func TestShadowWithoutFill(t *testing.T) {
+	vs := driver.ViewStyle{ShadowColor: driver.RGB(0), ShadowRadius: 3, Transition: driver.Transition{Duration: 200 * time.Millisecond, Properties: driver.TransitionShadow}}
+	if got := Filters(&vs); Shadow(&vs) != "" || !strings.HasPrefix(got, "drop-shadow(0px 0px 3px ") {
+		t.Errorf("shadow %q and filter %q, want only a drop-shadow of deviation 3", Shadow(&vs), got)
+	}
+	if got := Transition(ViewTransition(&vs)); !strings.Contains(got, "filter") {
+		t.Errorf("transition %q leaves the shadow out", got)
+	}
+	got := AnimatedInline(vs, driver.AnimatedValues{Set: 1 << driver.PropShadowRadius, ShadowRadius: 8})
+	if !strings.Contains(got["filter"], " 8px ") || strings.Contains(got["transition"], "filter") {
+		t.Errorf("bound radius = %+v", got)
+	}
+	vs.Background = driver.RGB(0xffffff)
+	if Shadow(&vs) == "" || Filters(&vs) != "" {
+		t.Errorf("filled: shadow %q and filter %q, want only the box's", Shadow(&vs), Filters(&vs))
+	}
+}
+
 // TestViewTransitionMovesOnlyALoneBlur checks that CSS moves a view's filters only when they are one blur or none, and changes other lists at once.
 func TestViewTransitionMovesOnlyALoneBlur(t *testing.T) {
 	all := driver.Transition{Duration: 200 * time.Millisecond}

@@ -38,3 +38,12 @@ func TestSelectionCoversWrappedRows(t *testing.T) {
 		t.Fatalf("rects %+v", got)
 	}
 }
+
+func TestEditorScrollPersistsKeyboardTaps(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return Editor{DefaultValue: "alpha beta\n", Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)}}
+	})
+	if taps := app.Find("id:editor-scroll").Scroll.Behavior.KeyboardShouldPersistTaps; taps != core.KeyboardTapsAlways {
+		t.Fatalf("editor-scroll KeyboardShouldPersistTaps = %v, want KeyboardTapsAlways", taps)
+	}
+}

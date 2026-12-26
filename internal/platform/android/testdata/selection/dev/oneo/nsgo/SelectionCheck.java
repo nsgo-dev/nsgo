@@ -46,8 +46,9 @@ public final class SelectionCheck {
             area.addView(texts[i]);
         }
         List<Report> reports = new ArrayList<>();
+        WindowPlaces places = new WindowPlaces(host);
         Selection selection = new Selection(host, area,
-                (text, x, y, width, height) -> reports.add(new Report(text, x, y, width, height)));
+                (text, x, y, width, height) -> reports.add(new Report(text, x, y, width, height)), places);
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(System.out))) {
             int steps = in.readInt();
             for (int i = 0; i < steps; i++) {
@@ -87,6 +88,9 @@ public final class SelectionCheck {
                         if (!selection.refresh()) selection.clear();
                         break;
                     }
+                    case 8:
+                        places.scale = x;
+                        break;
                     default: throw new IOException("unknown selection step " + op);
                 }
                 out.writeBoolean(selection.isEmpty());

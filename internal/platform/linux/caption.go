@@ -230,7 +230,7 @@ func (w *window) redrawCaption() {
 // currentCaptionLook is the look the buttons show in now.
 func (w *window) currentCaptionLook() captionLook {
 	return captionLook{
-		maximized: gtkWindowIsMaximized(w.win) != 0,
+		maximized: w.isMaximized(),
 		inactive:  !windowActive(w.win),
 		dark:      w.shownDark(),
 		palette:   w.captionPalette(),

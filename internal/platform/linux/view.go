@@ -65,6 +65,7 @@ type view struct {
 	// named parts (access.go). focusable and editorFocusable cache what
 	// gtk_widget_set_focusable last set on widget and its hosted input editor.
 	access          accessState
+	accessCovered   bool // a modal covers it: assistive technology does not see it
 	parts           []canvasPart
 	focusable       bool
 	editorFocusable bool
@@ -426,6 +427,16 @@ func hit(v *view, p driver.Point, match func(*view) bool) *view {
 // above reports whether v shows above modal m though it is not in it.
 func above(v, m *view) bool {
 	return viewtree.Above(v, m, func(v *view) *view { return v.parent }, func(v *view) []*view { return v.children })
+}
+
+// reaches reports whether drops reach v while scope, the newest modal or the root, bounds them: v is in scope or above it.
+func reaches(scope, v *view) bool {
+	for p := v; p != nil; p = p.parent {
+		if p == scope {
+			return true
+		}
+	}
+	return above(v, scope)
 }
 
 func (v *view) PointerVisibility() (hidden, transparent bool) {

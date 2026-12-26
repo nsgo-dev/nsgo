@@ -917,6 +917,7 @@ func (w *window) setAppearance(a driver.Appearance) {
 		if w.menuBar != 0 && menuHasTemplateIcon(w.chrome.menu) {
 			w.showMenuBar()
 		}
+		w.refreshMaterial()
 		w.followCaptionLook()
 	}
 }

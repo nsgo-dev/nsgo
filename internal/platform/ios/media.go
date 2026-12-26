@@ -512,10 +512,7 @@ func (v *view) styleLayer(vs *driver.ViewStyle, bound uint16) {
 		apple.ClearBoundAnimations(layer, added)
 	}
 	v.bound = bound
-	if apple.RestyleLayerGeometry(layer, shown, &drawn, 0, bound, &v.layerGeom) {
-		// RestyleLayer may create per-side rings after setBackdrop ran; move them above the backdrop now that they exist.
-		apple.MoveBorders(layer, v.borderHost())
-	}
+	apple.RestyleLayerGeometry(layer, shown, &drawn, 0, bound, &v.layerGeom)
 	clipChanged := apple.TextBackgroundChanged(v.drawnStyle(), &drawn)
 	if drawn == *v.viewStyle() {
 		v.drawn = v.viewStyle()

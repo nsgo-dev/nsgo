@@ -71,6 +71,35 @@ public final class BoxMaskCheck {
                     "empty view should not allocate saveLayer or draw mask: " + d.kind);
         }
 
+        // A blur draws inside the mask and the clip path, which cut what it drew: neither is filtered with the view.
+        look.blur = 6;
+        look.clipPath = new float[12];
+        view.effect = null;
+        look.apply(view, box, false);
+        check(view.effect == null, "the view's own effect would blur its mask and clip path");
+        check(view.invalidations > 0, "a view must draw again to be filtered inside its cuts");
+        Canvas outer = new Canvas();
+        Canvas[] inner = new Canvas[1];
+        Box.decorate(outer, view, c -> {
+            inner[0] = c;
+            box.draw(c);
+        });
+        StringBuilder order = new StringBuilder();
+        for (Canvas.Draw d : outer.draws) order.append(d.kind).append(' ');
+        check("clip saveLayer clip node paint ".equals(order.toString()), "cuts around the filtered node: " + order);
+        check(outer.getSaveCount() == 0, "unbalanced saves: " + outer.getSaveCount());
+        check(outer.nodes.get(0).recorded == inner[0] && outer.nodes.get(0).effect.blur > 0, "the body must draw into the blurred node");
+        for (Canvas.Draw d : inner[0].draws) check(!"saveLayer".equals(d.kind) && !"paint".equals(d.kind), "the body cut itself: " + d.kind);
+
+        // Without anything to cut, the view takes the effect itself.
+        look.mask = null;
+        look.clipPath = null;
+        look.apply(view, box, false);
+        check(view.effect != null && view.effect.blur > 0, "an uncut view must take its own effect");
+        Canvas plain = new Canvas();
+        Box.decorate(plain, view, box::draw);
+        check(plain.nodes.isEmpty(), "an uncut view must draw without a node");
+
         System.out.println("ok");
     }
 }

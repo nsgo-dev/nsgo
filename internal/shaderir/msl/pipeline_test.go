@@ -321,7 +321,7 @@ fn fs_main() -> @location(0) vec4<f32> {
 	}
 }
 
-// TestStructOffsetsMatchWGSLInIRAndMSL checks the IR's WGSL offsets and the MSL struct that pads to them; the GLSL, HLSL and WGSL writers are only checked to accept the struct. HLSL lays it out by cbuffer and StructuredBuffer packing, a gap the roadmap records.
+// TestStructOffsetsMatchWGSLInIRAndMSL checks the IR's WGSL offsets and the MSL struct that pads to them; the GLSL, HLSL and WGSL writers are only checked to accept the struct. HLSL lays it out by cbuffer and StructuredBuffer packing, a gap tracked in GitHub issues.
 func TestStructOffsetsMatchWGSLInIRAndMSL(t *testing.T) {
 	const src = `
 struct Packet {

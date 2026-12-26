@@ -28,7 +28,7 @@ Each `(domain, target)` cell carries one of four statuses:
 | Status | Meaning | Required fields |
 | --- | --- | --- |
 | `supported` | Core contract is implemented natively for the target (target-irrelevant items in the domain, such as desktop menus on mobile, remain intentional no-ops gated by `Env`). | `status` (optional `notes`) |
-| `partial` | Core subset works natively, while specific sub-features differ intentionally or remain tracked in [roadmap](../roadmap.md). | `status`, `notes` (optional `fallback`) |
+| `partial` | Core subset works natively, while specific sub-features differ intentionally or remain tracked in [GitHub issues](https://github.com/nsgo-dev/nsgo/issues). | `status`, `notes` (optional `fallback`) |
 | `fallback` | No native equivalent exists on the target; NSGo provides a deterministic in-process or degraded substitute (for example, `driver.MemoryClipboard` in TUI or model-only semantics on canvas-only runtimes). | `status`, `notes`, `fallback` |
 | `unsupported` | Target platform cannot host the capability (for example, `WebView` on tvOS/watchOS/TUI/mini programs or `KindGPU` on TUI). | `status`, `notes`, `fallback` |
 

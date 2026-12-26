@@ -115,6 +115,7 @@ public class Paint {
     public void getTextBounds(String text, int start, int end, Rect bounds) {
         bounds.set(0, -Math.round(textSize * 0.6f), (end - start) * 10, 0);
     }
+    public float measureText(String text) { return text.length() * 10f; }
     public float measureText(CharSequence text, int start, int end) {
         return (end - start) * 10f;
     }

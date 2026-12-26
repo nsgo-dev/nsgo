@@ -344,6 +344,10 @@ var (
 	pangoLayoutSetSpacing              func(uintptr, int32)
 	pangoLayoutSetFontDescription      func(uintptr, uintptr)
 	pangoLayoutSetAttributes           func(uintptr, uintptr)
+	pangoLayoutSetTabs                 func(layout, tabs uintptr)
+	pangoTabArrayNew                   func(size, inPixels int32) uintptr
+	pangoTabArraySetTab                func(tabs uintptr, i, align, location int32)
+	pangoTabArrayFree                  func(uintptr)
 	pangoLayoutContextChanged          func(uintptr)
 	pangoLayoutGetSize                 func(uintptr, *int32, *int32)
 	pangoLayoutGetLineCount            func(uintptr) int32
@@ -394,6 +398,7 @@ var (
 	pangoLayoutGetIter                 func(uintptr) uintptr
 	pangoLayoutGetLines                func(uintptr) uintptr
 	pangoLayoutGetLinesReadonly        func(uintptr) uintptr
+	pangoLayoutGetLogAttrsReadonly     func(uintptr, *int32) uintptr
 	pangoLayoutIterFree                func(uintptr)
 	pangoLayoutIterNextLine            func(uintptr) int32
 	pangoLayoutIterNextRun             func(uintptr) int32
@@ -829,6 +834,10 @@ func bindCanvasLibs() {
 	bindSyscall(&pangoLayoutSetSpacing, pangoLib, "pango_layout_set_spacing")
 	bindSyscall(&pangoLayoutSetFontDescription, pangoLib, "pango_layout_set_font_description")
 	bindSyscall(&pangoLayoutSetAttributes, pangoLib, "pango_layout_set_attributes")
+	bindSyscall(&pangoLayoutSetTabs, pangoLib, "pango_layout_set_tabs")
+	bindSyscall(&pangoTabArrayNew, pangoLib, "pango_tab_array_new")
+	bindSyscall(&pangoTabArraySetTab, pangoLib, "pango_tab_array_set_tab")
+	bindSyscall(&pangoTabArrayFree, pangoLib, "pango_tab_array_free")
 	bindSyscall(&pangoLayoutContextChanged, pangoLib, "pango_layout_context_changed")
 	bindSyscall(&pangoLayoutGetSize, pangoLib, "pango_layout_get_size")
 	bindSyscall(&pangoLayoutGetLineCount, pangoLib, "pango_layout_get_line_count")
@@ -879,6 +888,7 @@ func bindCanvasLibs() {
 	bindSyscall(&pangoLayoutGetIter, pangoLib, "pango_layout_get_iter")
 	bindSyscall(&pangoLayoutGetLines, pangoLib, "pango_layout_get_lines")
 	bindSyscall(&pangoLayoutGetLinesReadonly, pangoLib, "pango_layout_get_lines_readonly")
+	purego.RegisterLibFunc(&pangoLayoutGetLogAttrsReadonly, pangoLib, "pango_layout_get_log_attrs_readonly")
 	bindSyscall(&pangoLayoutIterFree, pangoLib, "pango_layout_iter_free")
 	bindSyscall(&pangoLayoutIterNextLine, pangoLib, "pango_layout_iter_next_line")
 	bindSyscall(&pangoLayoutIterNextRun, pangoLib, "pango_layout_iter_next_run")

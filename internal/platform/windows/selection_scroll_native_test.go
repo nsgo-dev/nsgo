@@ -10,18 +10,22 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 // TestSelectionDragAutoScroll holds one native mouse move at an edge. The
 // frame clock must keep moving both the viewport and DirectWrite selection,
-// with the selectable area either inside or around the scroll view.
+// with the selectable area either inside or around the scroll view. The window
+// is a test host's, so the moves Windows sends for the real pointer resting
+// over it never move the drag.
 func TestSelectionDragAutoScroll(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
 	}
 	content := strings.Repeat("Synthetic paragraph for cross-screen text selection.\n", 100)
 	var scrollEvents, selectionEvents atomic.Int64
-	hwnd := startApp(t, "nsgo-selection-autoscroll", func(*core.Scope) core.Node {
+	test := &testOpen{ready: make(chan *window, 1), options: testhost.Options{Environment: testhost.EnvironmentPin{Full: &driver.Environment{}}}}
+	hwnd := startAppWith(t, func(*core.Scope) core.Node {
 		text := func() core.Node {
 			return core.Text{Content: content, Style: core.Style{Width: core.Pct(100), FontSize: 16, LineHeight: 24}}
 		}
@@ -39,7 +43,7 @@ func TestSelectionDragAutoScroll(t *testing.T) {
 			core.View{Selectable: true, OnTextSelection: func(core.TextSelection) { selectionEvents.Add(1) },
 				Style: core.Style{Width: core.Pt(480), Height: core.Pt(240), FlexShrink: core.NoShrink}, Children: []core.Node{scroll(padded(false))}},
 		}}
-	}, 1032, 288)
+	}, Options{Title: "nsgo-selection-autoscroll", Width: 1032, Height: 288, test: test})
 	windows[hwnd].engine.Sync()
 	for _, tc := range []struct {
 		name    string
@@ -82,7 +86,9 @@ func TestSelectionDragAutoScroll(t *testing.T) {
 				}
 				pointer := func(message uint32, buttons uintptr, p driver.Point) {
 					packed := uintptr(uint16(w.px(p.X))) | uintptr(uint16(w.px(p.Y)))<<16
+					w.inputGate.enter()
 					sendMessage.Call(hwnd, uintptr(message), buttons, packed)
+					w.inputGate.leave()
 				}
 				anchor := driver.Point{X: bounds.Origin.X + 180, Y: bounds.Origin.Y + bounds.Size.Height - 36}
 				edge := driver.Point{X: anchor.X, Y: bounds.Origin.Y + 1}
@@ -100,6 +106,8 @@ func TestSelectionDragAutoScroll(t *testing.T) {
 				}
 				sc.barAlpha, sc.barShown = 0, time.Time{}
 				pointer(wmMouseMove, mkLButton, edge)
+				// The real pointer rests inside the view.
+				postMessageW.Call(hwnd, wmMouseMove, 0, uintptr(uint16(w.px(anchor.X)))|uintptr(uint16(w.px(anchor.Y)))<<16)
 				beforeEvents, beforeSelections, applied := scrollEvents.Load(), selectionEvents.Load(), sc.applied
 				selected := func() int { return len(w.textSelection.Model.Text(w.textSelection)) }
 				moved := func(from, to driver.Points) bool {

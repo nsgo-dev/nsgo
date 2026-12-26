@@ -193,6 +193,7 @@ const (
 	formatSetParagraphAlignment = 4
 	formatSetWordWrapping       = 5
 	formatSetReadingDirection   = 6
+	formatSetIncrementalTabStop = 8
 	formatSetTrimming           = 9
 	formatSetLineSpacing        = 10
 

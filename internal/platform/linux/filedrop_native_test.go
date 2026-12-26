@@ -179,6 +179,7 @@ func TestFileDropFromX11FileManagerReachesView(t *testing.T) {
 		events   []string
 		lastDrop []string
 		modalSig *core.Signal[bool]
+		sheetSig *core.Signal[bool]
 		scopes   = make(chan *core.Scope, 1)
 	)
 	record := func(s string) {
@@ -216,6 +217,8 @@ func TestFileDropFromX11FileManagerReachesView(t *testing.T) {
 	app := func(cx *core.Scope) core.Node {
 		showModal := core.NewSignal(cx, false)
 		modalSig = showModal
+		showSheet := core.NewSignal(cx, false)
+		sheetSig = showSheet
 		scopes <- cx
 		zone := func(name string, style core.Style, disabled bool, children ...core.Node) core.Node {
 			return core.View{
@@ -254,6 +257,9 @@ func TestFileDropFromX11FileManagerReachesView(t *testing.T) {
 						}
 					},
 				},
+				core.Show{When: showSheet.Get, Then: func(*core.Scope) core.Node {
+					return core.Overlay{Children: []core.Node{zone("sheetZone", abs(0, 0, 100, 240, driver.RGB(0xffeedd)), false)}}
+				}},
 			},
 		}
 	}
@@ -589,6 +595,34 @@ func TestFileDropFromX11FileManagerReachesView(t *testing.T) {
 	}
 	wantModal := "drop modalZone " + strings.Join(wantURIs, " ")
 	waitEvents([]string{"enter modalZone", wantModal, "leave modalZone"})
+
+	// 5. A sheet the page opens after the modal is above it and takes drops.
+	clearEvents()
+	cx.Post(func() { sheetSig.Set(true) })
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(15 * time.Millisecond) {
+		var shown bool
+		w.onLoop(t, func() {
+			for _, v := range w.views {
+				shown = shown || v != nil && !v.deleted && v.viewProps().TestID == "sheetZone" && v.frame.Size.Width > 0
+			}
+		})
+		if shown {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the sheet never mounted")
+		}
+	}
+	sendMsg(xdndEnter, [5]int{int(source), 5 << 24, int(uriListAtom), 0, 0})
+	if accepted, action := sendPosition(25, 25); !accepted || action != xdndActionCopy {
+		t.Fatalf("over sheetZone: status = (%v, %#x), want (true, Copy=%#x)", accepted, action, xdndActionCopy)
+	}
+	sendMsg(xdndDrop, [5]int{int(source), 0, int(serverTime), 0, 0})
+	fin = waitReply(xdndFinished, "XdndFinished on sheetZone")
+	if fin[1]&1 == 0 || uintptr(fin[2]) != xdndActionCopy {
+		t.Fatalf("sheet XdndFinished = %v, want accepted with Copy (%#x)", fin, xdndActionCopy)
+	}
+	waitEvents([]string{"enter sheetZone", "drop sheetZone " + strings.Join(wantURIs, " "), "leave sheetZone"})
 }
 
 // TestFileURIsReadsSingleGFile checks that fileURIs also reads a GValue holding

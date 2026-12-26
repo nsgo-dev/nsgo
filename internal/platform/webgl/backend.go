@@ -30,6 +30,19 @@ type gl2Texture struct {
 	desc   driver.GPUTextureDesc
 }
 
+// gl2SurfaceColor is an internal top-row-first color target standing in for a
+// canvas surface color attachment while a pass also binds offscreen attachments.
+// Single-sampled passes use a 2D texture so antialiased canvases can sample it
+// directly when flipping rows back to the surface; multisampled passes use a
+// renderbuffer matching the pass's offscreen sample count.
+type gl2SurfaceColor struct {
+	obj     js.Value
+	isRB    bool
+	width   int
+	height  int
+	samples int
+}
+
 type gl2Sampler struct {
 	glSampler    js.Value
 	glSamplerMip js.Value
@@ -153,6 +166,12 @@ type Backend struct {
 	passFBOColorCount int
 	readFBO           js.Value
 	drawFBO           js.Value
+	surfaceColors     []gl2SurfaceColor
+	surfaceBlitTex    js.Value
+	surfaceBlitW      int
+	surfaceBlitH      int
+	surfaceBlitProg   js.Value
+	surfaceBlitVAO    js.Value
 
 	buffers      map[driver.GPUID]*gl2Buffer
 	textures     map[driver.GPUID]*gl2Texture
@@ -470,6 +489,256 @@ func (b *Backend) ensureDrawFBO() js.Value {
 		b.drawFBO = b.gl.Call("createFramebuffer")
 	}
 	return b.drawFBO
+}
+
+// ensureSurfaceColor returns the reusable top-row-first color target for color
+// attachment index, resizing or recreating it when size or sample count changes.
+func (b *Backend) ensureSurfaceColor(index, width, height, samples int) gl2SurfaceColor {
+	if samples < 1 {
+		samples = 1
+	}
+	isRB := samples > 1
+	for len(b.surfaceColors) <= index {
+		b.surfaceColors = append(b.surfaceColors, gl2SurfaceColor{})
+	}
+	sc := &b.surfaceColors[index]
+	if sc.obj.Truthy() && sc.isRB == isRB && sc.width == width && sc.height == height && sc.samples == samples {
+		return *sc
+	}
+	if sc.obj.Truthy() {
+		if sc.isRB {
+			b.gl.Call("deleteRenderbuffer", sc.obj)
+		} else {
+			b.gl.Call("deleteTexture", sc.obj)
+		}
+		*sc = gl2SurfaceColor{}
+	}
+	if isRB {
+		rb := b.gl.Call("createRenderbuffer")
+		b.gl.Call("bindRenderbuffer", int(glRenderbuffer), rb)
+		b.gl.Call("renderbufferStorageMultisample", int(glRenderbuffer), samples, int(glRGBA8), width, height)
+		b.gl.Call("bindRenderbuffer", int(glRenderbuffer), js.Null())
+		*sc = gl2SurfaceColor{obj: rb, isRB: true, width: width, height: height, samples: samples}
+		return *sc
+	}
+	tex := b.gl.Call("createTexture")
+	b.gl.Call("bindTexture", int(glTexture2D), tex)
+	b.gl.Call("texStorage2D", int(glTexture2D), 1, int(glRGBA8), width, height)
+	b.gl.Call("texParameteri", int(glTexture2D), int(glTextureMinFilter), int(glNearest))
+	b.gl.Call("texParameteri", int(glTexture2D), int(glTextureMagFilter), int(glNearest))
+	b.gl.Call("texParameteri", int(glTexture2D), int(glTextureWrapS), int(glClampToEdge))
+	b.gl.Call("texParameteri", int(glTexture2D), int(glTextureWrapT), int(glClampToEdge))
+	b.gl.Call("bindTexture", int(glTexture2D), js.Null())
+	*sc = gl2SurfaceColor{obj: tex, isRB: false, width: width, height: height, samples: 1}
+	return *sc
+}
+
+func (b *Backend) ensureSurfaceBlitTex(width, height int) js.Value {
+	if b.surfaceBlitTex.Truthy() && b.surfaceBlitW == width && b.surfaceBlitH == height {
+		return b.surfaceBlitTex
+	}
+	if b.surfaceBlitTex.Truthy() {
+		b.gl.Call("deleteTexture", b.surfaceBlitTex)
+		b.surfaceBlitTex = js.Undefined()
+	}
+	tex := b.gl.Call("createTexture")
+	b.gl.Call("bindTexture", int(glTexture2D), tex)
+	b.gl.Call("texStorage2D", int(glTexture2D), 1, int(glRGBA8), width, height)
+	b.gl.Call("texParameteri", int(glTexture2D), int(glTextureMinFilter), int(glNearest))
+	b.gl.Call("texParameteri", int(glTexture2D), int(glTextureMagFilter), int(glNearest))
+	b.gl.Call("texParameteri", int(glTexture2D), int(glTextureWrapS), int(glClampToEdge))
+	b.gl.Call("texParameteri", int(glTexture2D), int(glTextureWrapT), int(glClampToEdge))
+	b.gl.Call("bindTexture", int(glTexture2D), js.Null())
+	b.surfaceBlitTex = tex
+	b.surfaceBlitW = width
+	b.surfaceBlitH = height
+	return tex
+}
+
+const (
+	webgl2SurfaceFlipVS = "#version 300 es\nprecision highp float;\nout vec2 v_uv;\nvoid main() {\n\tvec2 c = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));\n\tv_uv = vec2(c.x, 1.0 - c.y);\n\tgl_Position = vec4(c * 2.0 - 1.0, 0.0, 1.0);\n}\n"
+	webgl2SurfaceFlipFS = "#version 300 es\nprecision highp float;\nuniform sampler2D u_tex;\nin vec2 v_uv;\nout vec4 o_color;\nvoid main() {\n\to_color = texture(u_tex, v_uv);\n}\n"
+)
+
+func (b *Backend) ensureSurfaceBlitProg() (js.Value, js.Value, bool) {
+	if b.surfaceBlitProg.Truthy() && b.surfaceBlitVAO.Truthy() {
+		return b.surfaceBlitProg, b.surfaceBlitVAO, true
+	}
+	vs, err := b.compileShader(glVertexShader, webgl2SurfaceFlipVS)
+	if err != nil {
+		b.report(b.ctrl.MakeError(driver.GPUErrorShaderCompile, err.Error()))
+		return js.Null(), js.Null(), false
+	}
+	fs, err := b.compileShader(glFragmentShader, webgl2SurfaceFlipFS)
+	if err != nil {
+		b.gl.Call("deleteShader", vs)
+		b.report(b.ctrl.MakeError(driver.GPUErrorShaderCompile, err.Error()))
+		return js.Null(), js.Null(), false
+	}
+	prog := b.gl.Call("createProgram")
+	b.gl.Call("attachShader", prog, vs)
+	b.gl.Call("attachShader", prog, fs)
+	b.gl.Call("linkProgram", prog)
+	b.gl.Call("deleteShader", vs)
+	b.gl.Call("deleteShader", fs)
+	if !b.gl.Call("getProgramParameter", prog, int(glLinkStatus)).Truthy() {
+		info := b.gl.Call("getProgramInfoLog", prog).String()
+		b.gl.Call("deleteProgram", prog)
+		b.report(b.ctrl.MakeError(driver.GPUErrorShaderCompile, "webgl2 surface blit link: "+info))
+		return js.Null(), js.Null(), false
+	}
+	b.gl.Call("useProgram", prog)
+	if loc := b.gl.Call("getUniformLocation", prog, "u_tex"); loc.Truthy() {
+		b.gl.Call("uniform1i", loc, 0)
+	}
+	b.gl.Call("useProgram", js.Null())
+	vao := b.gl.Call("createVertexArray")
+	b.surfaceBlitProg = prog
+	b.surfaceBlitVAO = vao
+	return prog, vao, true
+}
+
+func (b *Backend) isTargetMultisampled() bool {
+	gl := b.gl
+	gl.Call("bindFramebuffer", int(glFramebuffer), b.target)
+	if v := gl.Call("getParameter", int(glSampleBuffers)); v.Type() == js.TypeNumber && v.Int() > 0 {
+		return true
+	}
+	if v := gl.Call("getParameter", int(glSamples)); v.Type() == js.TypeNumber && v.Int() > 1 {
+		return true
+	}
+	if (b.target.IsNull() || b.target.IsUndefined()) && gl.Get("getContextAttributes").Type() == js.TypeFunction {
+		if attrs := gl.Call("getContextAttributes"); attrs.Truthy() && attrs.Get("antialias").Truthy() {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *Backend) drawSurfaceFlipBlit(dstFBO, tex js.Value, dstW, dstH int) {
+	prog, vao, ok := b.ensureSurfaceBlitProg()
+	if !ok {
+		return
+	}
+	gl := b.gl
+	gl.Call("bindFramebuffer", int(glFramebuffer), dstFBO)
+	gl.Call("disable", int(glScissorTest))
+	gl.Call("disable", int(glDepthTest))
+	gl.Call("disable", int(glCullFaceEnable))
+	gl.Call("disable", int(glBlendEnable))
+	gl.Call("disable", int(glPolygonOffsetFill))
+	gl.Call("depthMask", false)
+	gl.Call("colorMask", true, true, true, true)
+	gl.Call("viewport", 0, 0, dstW, dstH)
+	gl.Call("useProgram", prog)
+	gl.Call("bindVertexArray", vao)
+	gl.Call("activeTexture", int(glTexture0))
+	gl.Call("bindSampler", 0, js.Null())
+	gl.Call("bindTexture", int(glTexture2D), tex)
+	gl.Call("drawArrays", int(glTriangles), 0, 3)
+	gl.Call("bindTexture", int(glTexture2D), js.Null())
+	gl.Call("bindVertexArray", js.Null())
+	gl.Call("useProgram", js.Null())
+}
+
+func gl2SingleAttachmentDrawBuffers(index int) []any {
+	bufs := make([]any, index+1)
+	for i := range index {
+		bufs[i] = int(glNone)
+	}
+	bufs[index] = int(glColorAttachment0 + uint32(index))
+	return bufs
+}
+
+func (b *Backend) copyTargetToBlitTex() js.Value {
+	gl := b.gl
+	blitTex := b.ensureSurfaceBlitTex(b.width, b.height)
+	gl.Call("disable", int(glScissorTest))
+	if b.target.IsNull() || b.target.IsUndefined() {
+		gl.Call("bindFramebuffer", int(glReadFramebuffer), js.Null())
+		gl.Call("activeTexture", int(glTexture0))
+		gl.Call("bindTexture", int(glTexture2D), blitTex)
+		gl.Call("copyTexSubImage2D", int(glTexture2D), 0, 0, 0, 0, 0, b.width, b.height)
+		gl.Call("bindTexture", int(glTexture2D), js.Null())
+		return blitTex
+	}
+	dfbo := b.ensureDrawFBO()
+	gl.Call("bindFramebuffer", int(glReadFramebuffer), b.target)
+	gl.Call("readBuffer", int(glColorAttachment0))
+	gl.Call("bindFramebuffer", int(glDrawFramebuffer), dfbo)
+	gl.Call("framebufferTexture2D", int(glDrawFramebuffer), int(glColorAttachment0), int(glTexture2D), blitTex, 0)
+	gl.Call("drawBuffers", []any{int(glColorAttachment0)})
+	gl.Call("blitFramebuffer", 0, 0, b.width, b.height, 0, 0, b.width, b.height, int(glColorBufferBit), int(glNearest))
+	return blitTex
+}
+
+func (b *Backend) loadSurfaceColor(index int, passFBO js.Value, surfaceMSAA bool, targetW, targetH int) {
+	gl := b.gl
+	sc := b.surfaceColors[index]
+	if !surfaceMSAA && !sc.isRB {
+		gl.Call("disable", int(glScissorTest))
+		gl.Call("bindFramebuffer", int(glReadFramebuffer), b.target)
+		if !b.target.IsNull() && !b.target.IsUndefined() {
+			gl.Call("readBuffer", int(glColorAttachment0))
+		}
+		gl.Call("bindFramebuffer", int(glDrawFramebuffer), passFBO)
+		gl.Call("drawBuffers", gl2SingleAttachmentDrawBuffers(index))
+		gl.Call("blitFramebuffer", 0, b.height, b.width, 0, 0, 0, targetW, targetH, int(glColorBufferBit), int(glNearest))
+		return
+	}
+	blitTex := b.copyTargetToBlitTex()
+	if !sc.isRB {
+		rfbo := b.ensureReadFBO()
+		gl.Call("disable", int(glScissorTest))
+		gl.Call("bindFramebuffer", int(glReadFramebuffer), rfbo)
+		gl.Call("framebufferTexture2D", int(glReadFramebuffer), int(glColorAttachment0), int(glTexture2D), blitTex, 0)
+		gl.Call("readBuffer", int(glColorAttachment0))
+		gl.Call("bindFramebuffer", int(glDrawFramebuffer), passFBO)
+		gl.Call("drawBuffers", gl2SingleAttachmentDrawBuffers(index))
+		gl.Call("blitFramebuffer", 0, b.height, b.width, 0, 0, 0, targetW, targetH, int(glColorBufferBit), int(glNearest))
+		return
+	}
+	dfbo := b.ensureDrawFBO()
+	gl.Call("bindFramebuffer", int(glFramebuffer), dfbo)
+	gl.Call("framebufferRenderbuffer", int(glFramebuffer), int(glColorAttachment0), int(glRenderbuffer), sc.obj)
+	gl.Call("drawBuffers", []any{int(glColorAttachment0)})
+	b.drawSurfaceFlipBlit(dfbo, blitTex, targetW, targetH)
+	gl.Call("bindFramebuffer", int(glFramebuffer), dfbo)
+	gl.Call("framebufferRenderbuffer", int(glFramebuffer), int(glColorAttachment0), int(glRenderbuffer), js.Null())
+}
+
+func (b *Backend) storeSurfaceColor(index int, passFBO js.Value, surfaceMSAA bool, targetW, targetH int) {
+	gl := b.gl
+	sc := b.surfaceColors[index]
+	if !sc.isRB && !surfaceMSAA {
+		gl.Call("disable", int(glScissorTest))
+		gl.Call("bindFramebuffer", int(glReadFramebuffer), passFBO)
+		gl.Call("readBuffer", int(glColorAttachment0+uint32(index)))
+		gl.Call("bindFramebuffer", int(glDrawFramebuffer), b.target)
+		gl.Call("blitFramebuffer", 0, targetH, targetW, 0, 0, 0, b.width, b.height, int(glColorBufferBit), int(glNearest))
+		return
+	}
+	if !sc.isRB && surfaceMSAA {
+		b.drawSurfaceFlipBlit(b.target, sc.obj, b.width, b.height)
+		return
+	}
+	blitTex := b.ensureSurfaceBlitTex(targetW, targetH)
+	dfbo := b.ensureDrawFBO()
+	gl.Call("disable", int(glScissorTest))
+	gl.Call("bindFramebuffer", int(glReadFramebuffer), passFBO)
+	gl.Call("readBuffer", int(glColorAttachment0+uint32(index)))
+	gl.Call("bindFramebuffer", int(glDrawFramebuffer), dfbo)
+	gl.Call("framebufferTexture2D", int(glDrawFramebuffer), int(glColorAttachment0), int(glTexture2D), blitTex, 0)
+	gl.Call("drawBuffers", []any{int(glColorAttachment0)})
+	gl.Call("blitFramebuffer", 0, 0, targetW, targetH, 0, 0, targetW, targetH, int(glColorBufferBit), int(glNearest))
+	if !surfaceMSAA {
+		gl.Call("bindFramebuffer", int(glReadFramebuffer), dfbo)
+		gl.Call("readBuffer", int(glColorAttachment0))
+		gl.Call("bindFramebuffer", int(glDrawFramebuffer), b.target)
+		gl.Call("blitFramebuffer", 0, targetH, targetW, 0, 0, 0, b.width, b.height, int(glColorBufferBit), int(glNearest))
+		return
+	}
+	b.drawSurfaceFlipBlit(b.target, blitTex, b.width, b.height)
 }
 
 // Submit runs frame: its resource operations, copies and passes in recorded encoder order, and readbacks.
@@ -1172,35 +1441,73 @@ func (b *Backend) attachTextureToFBO(fboTarget, attachment uint32, tex *gl2Textu
 func (b *Backend) execPass(pass driver.GPUPass) {
 	gl := b.gl
 	isSwapchain := isSwapchainPass(pass)
+	surfaceScratch := passNeedsSurfaceScratch(pass)
+	renderOffscreen := !isSwapchain || surfaceScratch
 	targetW, targetH := b.width, b.height
+	var (
+		passFBO     js.Value
+		drawBufs    []any
+		surfaceMSAA bool
+		passSamples = 1
+	)
 
-	if isSwapchain {
+	if !renderOffscreen {
 		gl.Call("bindFramebuffer", int(glFramebuffer), b.target)
 	} else {
-		fbo := b.ensurePassFBO()
-		gl.Call("bindFramebuffer", int(glFramebuffer), fbo)
+		if surfaceScratch {
+			surfaceMSAA = b.isTargetMultisampled()
+			passSamples = surfaceScratchSamples(pass, func(id driver.GPUID) int {
+				if tex := b.textures[id]; tex != nil {
+					return max(tex.desc.SampleCount, 1)
+				}
+				return 0
+			})
+		}
+		passFBO = b.ensurePassFBO()
+		gl.Call("bindFramebuffer", int(glFramebuffer), passFBO)
 		if len(pass.ColorAttachments) == 0 {
 			for i := range b.passFBOColorCount {
 				b.attachTextureToFBO(glFramebuffer, glColorAttachment0+uint32(i), nil, 0, 0)
 			}
 			b.passFBOColorCount = 0
-			gl.Call("drawBuffers", []any{int(glNone)})
+			drawBufs = []any{int(glNone)}
+			gl.Call("drawBuffers", drawBufs)
 		} else {
-			drawBufs := make([]any, 0, len(pass.ColorAttachments))
+			drawBufs = make([]any, 0, len(pass.ColorAttachments))
+			var haveSize bool
+			if surfaceScratch {
+				haveSize = true
+			}
 			for i, ca := range pass.ColorAttachments {
 				att := glColorAttachment0 + uint32(i)
+				if ca.Texture == 0 {
+					if !surfaceScratch {
+						b.attachTextureToFBO(glFramebuffer, att, nil, 0, 0)
+						drawBufs = append(drawBufs, int(glNone))
+						continue
+					}
+					sc := b.ensureSurfaceColor(i, targetW, targetH, passSamples)
+					if sc.isRB {
+						gl.Call("framebufferRenderbuffer", int(glFramebuffer), int(att), int(glRenderbuffer), sc.obj)
+					} else {
+						gl.Call("framebufferTexture2D", int(glFramebuffer), int(att), int(glTexture2D), sc.obj, 0)
+					}
+					drawBufs = append(drawBufs, int(att))
+					continue
+				}
 				tex := b.textures[ca.Texture]
 				b.attachTextureToFBO(glFramebuffer, att, tex, ca.MipLevel, ca.ArrayLayer)
-				if i == 0 && tex != nil {
+				if !haveSize && tex != nil {
 					targetW = int(MipDim(tex.desc.Width, ca.MipLevel))
 					targetH = int(MipDim(tex.desc.Height, ca.MipLevel))
+					haveSize = true
 				}
 				drawBufs = append(drawBufs, int(att))
 			}
-			for i := len(pass.ColorAttachments); i < b.passFBOColorCount; i++ {
+			for i := len(drawBufs); i < b.passFBOColorCount; i++ {
 				b.attachTextureToFBO(glFramebuffer, glColorAttachment0+uint32(i), nil, 0, 0)
 			}
-			b.passFBOColorCount = len(pass.ColorAttachments)
+			b.passFBOColorCount = len(drawBufs)
 			gl.Call("drawBuffers", drawBufs)
 		}
 		if pass.DepthStencil != nil && pass.DepthStencil.Texture != 0 {
@@ -1221,7 +1528,7 @@ func (b *Backend) execPass(pass driver.GPUPass) {
 	}
 
 	rows := targetH
-	if !isSwapchain {
+	if renderOffscreen {
 		rows = glRowsDown
 	}
 	gl.Call("viewport", 0, 0, targetW, targetH)
@@ -1232,7 +1539,7 @@ func (b *Backend) execPass(pass driver.GPUPass) {
 	gl.Call("colorMask", true, true, true, true)
 	gl.Call("depthMask", true)
 
-	if isSwapchain {
+	if !renderOffscreen {
 		var bits uint32
 		if len(pass.ColorAttachments) > 0 && pass.ColorAttachments[0].LoadOp == driver.GPULoadClear {
 			r, g, bl, a := pass.ColorAttachments[0].ClearColor.Components()
@@ -1274,6 +1581,27 @@ func (b *Backend) execPass(pass driver.GPUPass) {
 			if bits != 0 {
 				gl.Call("clear", int(bits))
 			}
+		}
+	}
+
+	if surfaceScratch {
+		var loaded bool
+		for i, ca := range pass.ColorAttachments {
+			if ca.Texture != 0 || ca.LoadOp != driver.GPULoadLoad {
+				continue
+			}
+			loaded = true
+			b.loadSurfaceColor(i, passFBO, surfaceMSAA, targetW, targetH)
+		}
+		if loaded {
+			gl.Call("bindFramebuffer", int(glFramebuffer), passFBO)
+			if len(drawBufs) > 0 {
+				gl.Call("drawBuffers", drawBufs)
+			} else {
+				gl.Call("drawBuffers", []any{int(glNone)})
+			}
+			gl.Call("viewport", 0, 0, targetW, targetH)
+			gl.Call("depthMask", true)
 		}
 	}
 
@@ -1393,7 +1721,7 @@ func (b *Backend) execPass(pass driver.GPUPass) {
 	}
 
 	// Perform MSAA resolve blits for offscreen attachments with ResolveTarget.
-	if !isSwapchain {
+	if renderOffscreen {
 		for _, ca := range pass.ColorAttachments {
 			if ca.Texture == 0 || ca.ResolveTarget == 0 {
 				continue
@@ -1413,6 +1741,14 @@ func (b *Backend) execPass(pass driver.GPUPass) {
 				0, 0, int(dst.desc.Width), int(dst.desc.Height), int(glColorBufferBit), int(glNearest))
 			gl.Call("bindFramebuffer", int(glReadFramebuffer), b.target)
 			gl.Call("bindFramebuffer", int(glDrawFramebuffer), b.target)
+		}
+		if surfaceScratch {
+			for i, ca := range pass.ColorAttachments {
+				if ca.Texture != 0 || ca.StoreOp == driver.GPUStoreDiscard {
+					continue
+				}
+				b.storeSurfaceColor(i, passFBO, surfaceMSAA, targetW, targetH)
+			}
 		}
 	}
 
@@ -1755,6 +2091,11 @@ func (b *Backend) clearGLObjectMaps() {
 	b.passFBOColorCount = 0
 	b.readFBO = js.Undefined()
 	b.drawFBO = js.Undefined()
+	b.surfaceColors = nil
+	b.surfaceBlitTex = js.Undefined()
+	b.surfaceBlitW, b.surfaceBlitH = 0, 0
+	b.surfaceBlitProg = js.Undefined()
+	b.surfaceBlitVAO = js.Undefined()
 }
 
 // Destroy deletes what the backend made in its context, and loses the context unless it is shared.
@@ -1812,6 +2153,25 @@ func (b *Backend) Destroy() {
 		}
 		if b.drawFBO.Truthy() {
 			gl.Call("deleteFramebuffer", b.drawFBO)
+		}
+		for i := range b.surfaceColors {
+			if !b.surfaceColors[i].obj.Truthy() {
+				continue
+			}
+			if b.surfaceColors[i].isRB {
+				gl.Call("deleteRenderbuffer", b.surfaceColors[i].obj)
+			} else {
+				gl.Call("deleteTexture", b.surfaceColors[i].obj)
+			}
+		}
+		if b.surfaceBlitTex.Truthy() {
+			gl.Call("deleteTexture", b.surfaceBlitTex)
+		}
+		if b.surfaceBlitProg.Truthy() {
+			gl.Call("deleteProgram", b.surfaceBlitProg)
+		}
+		if b.surfaceBlitVAO.Truthy() {
+			gl.Call("deleteVertexArray", b.surfaceBlitVAO)
 		}
 		if !b.shared {
 			if lose := gl.Call("getExtension", "WEBGL_lose_context"); lose.Truthy() {

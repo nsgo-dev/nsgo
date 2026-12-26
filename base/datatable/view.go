@@ -1246,7 +1246,11 @@ func (t *dataTable) titleCell(cx *core.Scope, def int, which tableRegion, w tabl
 			if t.resizing == def || t.resizable(def) && start > t.st.columns.width(def)-float32(parts.HandleBand) {
 				return false
 			}
-			return dx > moveSlop && dx > dy && t.movable(def)
+			slop := float64(moveSlop)
+			if e.Pointer == core.PointerTouch {
+				slop = touchMoveSlop
+			}
+			return dx > slop && dx > dy && t.movable(def)
 		}}},
 		OnGrant: func(core.ResponderEvent) {
 			moved = true
