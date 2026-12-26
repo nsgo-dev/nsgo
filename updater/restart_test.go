@@ -46,7 +46,14 @@ func TestUpdateWaitsForQuitRequest(t *testing.T) {
 				}, append([]nsgotest.Option{nsgotest.Environment(core.Environment{OS: platform.os})}, platform.opts...)...)
 				app.Update = func(bool) core.UpdateCheck { return platform.found }
 				app.Press("text:Check")
-				app.Answer(0)
+				if platform.name == "macos" {
+					win := app.Surface("title:Software Update")
+					win.Press("id:updater.button.install")
+					app.WaitUntil(5*time.Second, func() bool { return win.Exists("id:updater.button.relaunch") })
+					win.Press("id:updater.button.relaunch")
+				} else {
+					app.Answer(0)
+				}
 				app.WaitUntil(5*time.Second, func() bool { return requests != 0 || app.Restarts != 0 })
 				if requests != 1 || app.Restarts != 0 || app.Quits != 0 {
 					t.Fatalf("quit requests=%d, restarts=%d, quits=%d before approval", requests, app.Restarts, app.Quits)

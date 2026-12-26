@@ -24,17 +24,22 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/logging"
-	"github.com/nsgo-dev/nsgo/updater/locales"
 )
 
 // Check checks for a newer version now, as a Check for Updates… item
-// does, and shows what it finds: on Linux, Windows and direct Android and
-// macOS an alert that installs the
-// signed package after confirmation, on Google Play its native update flow,
-// elsewhere an alert that offers to open
-// the newer version's page, says the app is up to date, or says the check
-// failed.
-func Check(cx *core.Scope) { check(cx, false, nil) }
+// does, and shows what it finds in NSGo's update window (or an alert where
+// the app has no windows): on Linux, Windows and direct Android and macOS
+// the window installs the signed package after confirmation, on Google Play
+// its native update flow runs, elsewhere it offers to open the newer
+// version's page, says the app is up to date, or says the check failed. An
+// app that presents updates itself uses Find and UpdaterStatus instead.
+func Check(cx *core.Scope) {
+	if p := openCheckingPrompt(cx); p != nil {
+		Find(cx, false, func(u Update) { presentWith(cx, false, u, p) })
+		return
+	}
+	check(cx, false, nil)
+}
 
 // CheckInBackground checks without showing anything unless it finds a
 // newer version, as the platforms' scheduled checks do.
@@ -198,18 +203,36 @@ func Install(cx *core.Scope, done func(error)) {
 
 // install is Install whose done also hears the app's root scope, which it runs under.
 func install(cx *core.Scope, done func(app *core.Scope, err error)) {
+	installStaged(cx, func(app *core.Scope, staged core.UpdateCheck, path string, err error) {
+		if err == nil && restartAfterInstall(app, staged) {
+			defer app.RequestRestart()
+		}
+		done(app, err)
+	})
+}
+
+// installStaged installs a staged update and hands each outcome to done
+// without asking the app to restart: the update window shows its Ready
+// view, whose Relaunch asks for the restart, while Install restarts once
+// done returns.
+func installStaged(cx *core.Scope, done func(app *core.Scope, staged core.UpdateCheck, path string, err error)) {
 	core.InstallStagedUpdate(cx, func(app *core.Scope, staged core.UpdateCheck, path string, err error) {
 		if err != nil {
 			logging.Errorf("updater: %v", err)
 		} else if sys := app.Env().OS(); staged.Restart || sys == core.OSLinux || sys == core.OSMacOS {
 			installed(path)
-			defer app.RequestRestart()
-		} else if app.Env().OS() == core.OSWindows {
-			// A portable executable is in place, or the restart runs the release's setup from where it was staged.
-			defer app.RequestRestart()
 		}
-		done(app, err)
+		done(app, staged, path, err)
 	})
+}
+
+// restartAfterInstall reports whether installing staged restarts the app
+// once done returns: Android opens its installer, which restarts the app
+// itself, and every other platform restarts or runs the release's setup as
+// the app quits.
+func restartAfterInstall(app *core.Scope, staged core.UpdateCheck) bool {
+	sys := app.Env().OS()
+	return staged.Restart || sys == core.OSLinux || sys == core.OSMacOS || sys == core.OSWindows
 }
 
 // InstallOnQuit has the update Download readied install as the app next quits, on Linux, Windows and macOS: once the app's OnQuitRequest handlers agreed to a quit the user or the system asked for, or to RequestQuit or RequestRestart, the app installs it before it quits, and the next launch runs the new version: Windows' setup installs it as the app exits, and starts it again only for a restart, and macOS stages the bundle and swaps it in once the app exits; a failure is logged and the app quits anyway. A forced quit, as at logout, and Quit, which asks no handler, leave it for the next time. Android, whose installer the user confirms with the app in front, installs only through Install. Downloading another update or finding the app up to date cancels it.
@@ -254,172 +277,6 @@ func check(cx *core.Scope, background bool, answered func(Update)) {
 		}
 		present(cx, background, u)
 	})
-}
-
-// present says what a check found in NSGo's alerts: in the background only a newer release, which a copy with automatic downloads on Linux, Windows or macOS downloads and installs as the app quits without asking.
-func present(cx *core.Scope, background bool, u Update) {
-	if u.Shown {
-		return
-	}
-	msgs := locales.For(cx)
-	ok := []core.AlertAction{{Label: msgs.Ok(), Role: core.AlertDefault}}
-	switch {
-	case u.Err != nil:
-		logging.Errorf("updater: %v", u.Err)
-		if !background {
-			cx.ShowAlert(core.AlertConfig{Title: msgs.UpdateError(), Message: msgs.UpdateErrorMessage(),
-				Actions: ok, Cancelable: true}, func(int) {})
-		}
-	case u.Managed == ManagedDevelopment || u.Managed == ManagedChannel || u.Managed == ManagedStore:
-		if !background {
-			message := msgs.UpdateChannel()
-			if u.Managed == ManagedDevelopment {
-				message = msgs.UpdateDevelopment()
-			}
-			if u.Managed == ManagedStore {
-				message = msgs.UpdateStore(u.Store)
-			}
-			cx.ShowAlert(core.AlertConfig{Title: msgs.UpdateError(), Message: message, Actions: ok, Cancelable: true}, func(int) {})
-		}
-	case !u.Found():
-		if !background {
-			cx.ShowAlert(core.AlertConfig{Title: msgs.UpToDate(), Message: msgs.UpToDateMessage(u.App, u.Current),
-				Actions: ok, Cancelable: true}, func(int) {})
-		}
-	case background && u.Size > 0 && Status(cx).AutomaticDownloads:
-		// Downloaded without asking: Linux, Windows and macOS install it as the app quits, and Android, whose installer the user confirms, offers it once it is here.
-		Download(cx, u, func(err error) {
-			switch {
-			case errors.Is(err, ErrGone):
-				findAgain(cx, true, u)
-			case err != nil:
-				offer(cx, u)
-			case cx.Env().OS() == core.OSLinux || cx.Env().OS() == core.OSWindows || cx.Env().OS() == core.OSMacOS:
-				InstallOnQuit(cx)
-			default:
-				offer(cx, u)
-			}
-		})
-	default:
-		offer(cx, u)
-	}
-}
-
-// offer asks whether to update to u now, saying what changed since the running version: each release's notes, newest first, read first from the files a manifest keeps long ones in. Update installs it, downloading it first unless it is ready, and restarts; elsewhere it opens its page.
-func offer(cx *core.Scope, u Update) {
-	loadNotes(cx, u.Releases, func(notes []string) {
-		if cx.Disposed() {
-			return
-		}
-		msgs := locales.For(cx)
-		message := msgs.UpdateAvailableMessage(u.App, u.Version, u.Current)
-		if u.Restart && (u.Version == "" || u.Version == u.Current) {
-			message = msgs.UpdateReadyMessage(u.App)
-		}
-		cx.ShowAlert(core.AlertConfig{
-			Title:   msgs.UpdateAvailable(u.App),
-			Message: updateMessage(message, u.Releases, notes),
-			Actions: []core.AlertAction{{Label: msgs.Update(), Role: core.AlertDefault},
-				{Label: msgs.Later(), Role: core.AlertCancel}},
-			Cancelable: true,
-		}, func(index int) {
-			switch {
-			case index != 0:
-			case u.Restart:
-				cx.RequestRestart()
-			case u.Size > 0:
-				update(cx, u)
-			default:
-				cx.OpenURL(u.Page, nil)
-			}
-		})
-	})
-}
-
-// loadNotes reads the Markdown of each release's notes, those in files at once, and done hears them in order, "" for a release whose notes have none or could not be read, which leaves them out rather than the offer.
-func loadNotes(cx *core.Scope, releases []Release, done func([]string)) {
-	notes := make([]string, len(releases))
-	pending := 1
-	finish := func() {
-		if pending--; pending == 0 {
-			done(notes)
-		}
-	}
-	for i, r := range releases {
-		if r.Notes.Markdown != "" || r.Notes.Size == 0 {
-			notes[i] = r.Notes.Markdown
-			continue
-		}
-		pending++
-		LoadNotes(cx, r.Notes, func(markdown string, err error) {
-			if err != nil {
-				logging.Warnf("updater: the notes of %s: %v", r.Version, err)
-			}
-			notes[i] = markdown
-			finish()
-		})
-	}
-	finish()
-}
-
-// update downloads u, unless it is ready, and installs it, after the user chose Update, which is their approval; package managers still ask for their own elevation or install permission. A failure offers the release's page, where the user can get the package themselves. Update chosen again while one runs is ignored.
-func update(cx *core.Scope, u Update) {
-	if cx.UpdateActive() {
-		logging.Warnf("updater: an update is already downloading or installing")
-		return
-	}
-	download(cx, u, func(app *core.Scope, err error) {
-		if errors.Is(err, ErrGone) {
-			findAgain(app, false, u)
-			return
-		}
-		if err != nil {
-			showInstallError(app, u)
-			return
-		}
-		install(app, func(app *core.Scope, err error) {
-			if err != nil {
-				showInstallError(app, u)
-			}
-		})
-	})
-}
-
-// findAgain checks again once gone's package was gone from every source (ErrGone) and presents what it found, so the user approves a newer release before it installs. Finding gone again, as in a feed not yet updated, fails as the download did.
-func findAgain(cx *core.Scope, background bool, gone Update) {
-	Find(cx, background, func(u Update) {
-		if u.Found() && sameUpdate(u.check, gone.check) {
-			if !background {
-				showInstallError(cx, gone)
-			}
-			return
-		}
-		present(cx, background, u)
-	})
-}
-
-// maxNotes is how many characters of the releases' notes the prompt shows; longer notes end in an ellipsis, as the releases' pages have them whole.
-const maxNotes = 2000
-
-// updateMessage is the prompt's message: the line offering the version, then the notes, Markdown as plain text, of each of releases, newest first, under its version when more than one has notes, cut to maxNotes characters.
-func updateMessage(offer string, releases []Release, notes []string) string {
-	var parts []string
-	for i, markdown := range notes {
-		if text := plainText(markdown); text != "" {
-			parts = append(parts, releases[i].Version+"\n"+text)
-		}
-	}
-	text := strings.Join(parts, "\n\n")
-	switch len(parts) {
-	case 0:
-		return offer
-	case 1:
-		_, text, _ = strings.Cut(parts[0], "\n")
-	}
-	if r := []rune(text); len(r) > maxNotes {
-		text = strings.TrimSpace(string(r[:maxNotes])) + "…"
-	}
-	return offer + "\n\n" + text
 }
 
 // stagingDir is the directory under the app's cache that holds the packages Download stages, which only it writes.
@@ -515,19 +372,4 @@ func discardCommittedStaged(cx *core.Scope) {
 			logging.Errorf("updater: %v", err)
 		}
 	}
-}
-
-func showInstallError(app *core.Scope, u Update) {
-	msgs := locales.For(app)
-	app.ShowAlert(core.AlertConfig{
-		Title:   msgs.InstallError(),
-		Message: msgs.InstallErrorMessage(u.App, u.Version),
-		Actions: []core.AlertAction{{Label: msgs.OpenPage(), Role: core.AlertDefault},
-			{Label: msgs.Later(), Role: core.AlertCancel}},
-		Cancelable: true,
-	}, func(index int) {
-		if index == 0 {
-			app.OpenURL(u.Page, nil)
-		}
-	})
 }

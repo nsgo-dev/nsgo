@@ -151,7 +151,7 @@ nsgo build -release-notes notes.md -release-notes zh-Hans=notes.zh-Hans.md -rele
 - Notes up to 4 KB stay in `nsgo-update.yaml`. Longer ones go into `nsgo-update-notes-<version>.<language>.md` beside it, which the signed manifest pins: upload them with it. Each language's notes may be up to 64 KB.
 - `nsgo sign updates` takes the same `-release-notes`.
 - A feed that keeps earlier releases (`nsgo sign feed -keep N`) keeps their notes, so a user several releases behind sees what changed in each.
-- The update prompt shows each release's notes since the user's version, as plain text, in the language the app shows (falling back one subtag at a time, such as `zh-Hant-TW` → `zh-Hant` → `zh`, before using the default notes).
+- The update window shows each release's notes since the user's version, as scrollable Markdown in the language the app shows (falling back one subtag at a time, such as `zh-Hant-TW` → `zh-Hant` → `zh`, before using the default notes); where no window can open, the alert shows them as plain text.
 
 ### Release channels and phased rollouts
 
@@ -228,7 +228,7 @@ Development builds never update.
 
 ### Your own update UI
 
-`updater.Check` shows NSGo's alerts. To show your own, use the same steps it does:
+`updater.Check` shows NSGo's update window (an alert where no window can open). To show your own, use the same steps it does:
 
 ```go
 updater.Find(cx, false, func(u updater.Update) {

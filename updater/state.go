@@ -61,6 +61,7 @@ const lastCheckKey = "last-check"
 const channelKey = "channel"
 const rolloutKey = "rollout-id"
 const migratedKey = "migrated"
+const skippedKey = "skipped-version"
 
 // Status returns tracked state and preferences, without checking for updates.
 func Status(cx *core.Scope) State {
@@ -105,6 +106,24 @@ func Status(cx *core.Scope) State {
 }
 
 // SetAutomaticChecks persists the user's choice in the updater's private partition, which the daily schedule reads; a browser or a mini program's host, which keeps its own preferences, takes it itself.
+// skippedVersion is the version the user chose not to be offered again in
+// background checks, "" for none.
+func skippedVersion(cx *core.Scope) string {
+	value, _ := scheduleStorage(cx).GetItem(skippedKey)
+	return value
+}
+
+// skipVersion remembers version as the one background checks skip, so they
+// keep quiet about it while a check the user asks for still offers it.
+func skipVersion(cx *core.Scope, version string) {
+	if version == "" {
+		return
+	}
+	if err := scheduleStorage(cx).SetItem(skippedKey, version); err != nil {
+		logging.Errorf("updater: %v", err)
+	}
+}
+
 func SetAutomaticChecks(cx *core.Scope, on bool) {
 	s := core.UpdaterStatus(cx)
 	if s.Managed != ManagedSelf && s.Managed != ManagedPage {
