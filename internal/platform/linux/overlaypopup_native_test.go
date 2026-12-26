@@ -458,7 +458,7 @@ func TestOverlayPopupFlippedShadowMenuResizeStaysOnFlippedSide(t *testing.T) {
 			t.Fatal("popup lost render node after resize")
 		}
 		dx, dy := popup.drawOffset()
-		if dx != -float32(popup.nodeOrigin.X) || dy != -float32(popup.nodeOrigin.Y) {
+		if dx != popup.marginX-float32(popup.nodeOrigin.X) || dy != popup.marginY-float32(popup.nodeOrigin.Y) {
 			t.Fatalf("drawOffset (%v, %v) out of sync with nodeOrigin %v", dx, dy, popup.nodeOrigin)
 		}
 	})

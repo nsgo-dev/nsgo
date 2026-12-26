@@ -125,10 +125,8 @@ func (w *window) showMenuBar() {
 	if w.menuBar != 0 && w.menuModel != 0 && w.actionGroup != 0 {
 		syncGTKMenuItems(gtkMenuBarOps{w}, w.menuModel, w.menuTree, next)
 		w.menuTree = next
-		// GTK makes rows for inserted items as the model changes; their icons
-		// and canonical shortcut labels need updating as the first ones did.
+		// GTK makes rows for inserted items as the model changes; their icons need showing as the first ones did.
 		showMenuIcons(w.menuBar)
-		relabelMenuShortcuts(w.menuBar, collectGTKMenuAccelLabels(w.menuTree, nil))
 		return
 	}
 	w.clearMenuBar()
@@ -151,7 +149,6 @@ func (w *window) showMenuBar() {
 		return
 	}
 	showMenuIcons(bar)
-	relabelMenuShortcuts(bar, collectGTKMenuAccelLabels(w.menuTree, nil))
 	gtkWidgetSetHalign(bar, 1) // start
 	gtkBoxPrepend(w.box, bar)
 	gtkWidgetSetVisible(bar, 1)

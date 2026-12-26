@@ -2046,15 +2046,6 @@ func (w *window) shortcut(keycode, keyval, state uint32, repeat bool) bool {
 	code := keyCode(keycode)
 	w.keyNaming.Saw(name)
 	names := w.keyNaming.ShortcutNames(name, code, modifiers(state), false)
-	if layout := w.shortcutLayout(keycode); layout.available {
-		ctrl, alt := state&gdkControl != 0, state&gdkAlt != 0
-		shift, meta := state&gdkShift != 0, state&(gdkSuper|gdkMeta) != 0
-		for _, extra := range shortcutNamesForKey(keycode, keyval, ctrl, alt, shift, meta, keyName, layout) {
-			if !slices.Contains(names, extra) {
-				names = append(names, extra)
-			}
-		}
-	}
 	var focus driver.KeyUse
 	if editing {
 		focus = driver.KeyUseText

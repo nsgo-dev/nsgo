@@ -31,7 +31,6 @@ package linux
 // surface: there the overlays stay in their window.
 
 import (
-	"fmt"
 	"math"
 	"slices"
 	"sync"
@@ -49,8 +48,6 @@ const popupCSS = `popover.nsgo-popup, popover.nsgo-popup > contents {
 	margin: 0; padding: 0; min-width: 0; min-height: 0;
 }
 popover.nsgo-popup > arrow { min-width: 0; min-height: 0; }`
-
-const popupCSSPriority = 800 + 2
 
 // popupMotionRoom is room around an overlay's frame for what its children
 // draw past it in motion, beyond its own shadows.
@@ -103,8 +100,7 @@ var (
 		painterType = gTypeRegisterStaticSimple(gtkWidgetGetType(), cstr("NsgoPopupPainter"), widget.classSize,
 			cbPainterClassInit, widget.instanceSize, 0, 0)
 	})
-	popupStyled       bool
-	popupShadowWidths = map[int32]bool{}
+	popupStyled bool
 	// overlayPopups are the open popups, by their handle, which their
 	// widgets' callbacks and input controllers carry.
 	overlayPopups = map[uintptr]*overlayPopup{}
@@ -130,15 +126,13 @@ type overlayPopup struct {
 	width, height int32
 	// marginX and marginY are the room around the frame the popup has.
 	marginX, marginY float32
-	shadowWidth      int32
 	// inputRect is the frame in the popup's surface as it was last placed (syncInputRegion).
 	inputRect cairoRectInt
 	// request is the box and side the popup was last placed against, and
-	// the overlay's size then: placed again only when they change.
+	// the overlay's size then: placed again only when they or margins change.
 	request      driver.Bounds
 	side         uint8
 	appliedSide  uint8
-	flipOffset   bool
 	flipAdjusted bool
 	// unplaced is the compositor's flip on its way to the side it chose:
 	// laid out with the offset of the side asked, the popup draws nothing
@@ -280,7 +274,7 @@ func (w *window) openPopup(root, v *view) {
 		popupStyled = true
 		provider := gtkCssProviderNew()
 		gtkCssProviderLoadFromString(provider, cstr(popupCSS))
-		gtkStyleContextAddForDisplay(gdkDisplayGetDefault(), provider, popupCSSPriority)
+		gtkStyleContextAddForDisplay(gdkDisplayGetDefault(), provider, 800+2)
 	}
 	h := nextHandle.Add(1)
 	p := &overlayPopup{w: w, v: v, handle: h}
@@ -299,11 +293,6 @@ func (w *window) openPopup(root, v *view) {
 	// mirrored in a right-to-left layout.
 	gtkWidgetSetDirection(p.popover, 1) // GTK_TEXT_DIR_LTR
 	gtkPopoverSetChild(p.popover, p.painter)
-	// The painter draws the overlay's shadow past its own edges, inside the
-	// popover's transparent CSS shadow (applyPopupShadowClass).
-	if contents := gtkWidgetGetParent(p.painter); contents != 0 && gtkWidgetSetOverflow != nil {
-		gtkWidgetSetOverflow(contents, 0) // GTK_OVERFLOW_VISIBLE
-	}
 	gtkWidgetSetParent(p.popover, w.surface)
 	gSignalConnect(p.popover, "realize", cbPopupRealize, h)
 	w.setupPointerInputs(p.popover, h)
@@ -372,69 +361,24 @@ func (w *window) windowMoved() {
 	}
 }
 
-// popupShadowClassName returns the CSS class for a transparent popover shadow
-// of width m points.
-func popupShadowClassName(m int32) string {
-	return fmt.Sprintf("nsgo-popup-shadow-%d", m)
-}
-
-// applyPopupShadowClass tells GTK—and through it the compositor—that the room
-// m around a popup's frame is shadow. GTK derives a popover's window geometry
-// (the rectangle Wayland and X11 place, flip and slide against the screen edge)
-// from its contents' box-shadow; giving contents a transparent shadow of width
-// m keeps the overlay's shadow out of where the compositor places the frame.
-func applyPopupShadowClass(popover uintptr, prev, next int32) {
-	if popover == 0 {
-		return
-	}
-	if prev > 0 && prev != next && gtkWidgetRemoveCSSClass != nil {
-		gtkWidgetRemoveCSSClass(popover, cstr(popupShadowClassName(prev)))
-	}
-	if next <= 0 {
-		return
-	}
-	class := popupShadowClassName(next)
-	if !popupShadowWidths[next] && gtkCssProviderNew != nil && gdkDisplayGetDefault != nil {
-		if display := gdkDisplayGetDefault(); display != 0 {
-			popupShadowWidths[next] = true
-			provider := gtkCssProviderNew()
-			css := fmt.Sprintf("popover.%s > contents { box-shadow: 0 0 0 %dpx transparent; }", class, next)
-			gtkCssProviderLoadFromString(provider, cstr(css))
-			gtkStyleContextAddForDisplay(display, provider, popupCSSPriority+1)
-		}
-	}
-	if gtkWidgetAddCSSClass != nil {
-		gtkWidgetAddCSSClass(popover, cstr(class))
-	}
-}
-
 // place puts p against its overlay's box, on the side the core requested,
-// when the box, side or size changed. When the anchor stays the same across
-// a resize, it keeps the side the compositor chose so a flipped popup does
-// not jump back across its anchor.
+// when the box, side, size or shadow margins changed. When the anchor stays
+// the same across a resize, it keeps the side the compositor chose so a
+// flipped popup does not jump back across its anchor.
 func (p *overlayPopup) place() {
 	v := p.v
 	f := v.frame
 	mx, my := popupMargin(v.viewStyle())
 	marginChanged := mx != p.marginX || my != p.marginY
-	if marginChanged {
-		prev := p.shadowWidth
-		next := int32(mx)
-		p.marginX, p.marginY, p.shadowWidth = mx, my, next
-		applyPopupShadowClass(p.popover, prev, next)
-	}
-	// The painter is the frame; the shadow around it belongs to the popover's
-	// transparent CSS box-shadow (applyPopupShadowClass), which the painter
-	// draws into past its own edges.
-	offX, offY := -float32(f.Origin.X), -float32(f.Origin.Y)
+	p.marginX, p.marginY = mx, my
+	offX, offY := mx-float32(f.Origin.X), my-float32(f.Origin.Y)
 	if offX != p.offX || offY != p.offY {
 		p.offX, p.offY = offX, offY
 	}
 	if marginChanged && p.painter != 0 && gtkWidgetQueueDraw != nil {
 		gtkWidgetQueueDraw(p.painter)
 	}
-	// At least 1x1: the compositor rejects an empty popup before first layout.
-	width, height := int32(math.Ceil(max(float64(f.Size.Width), 1))), int32(math.Ceil(max(float64(f.Size.Height), 1)))
+	width, height := int32(math.Ceil(float64(f.Size.Width)+float64(mx)*2)), int32(math.Ceil(float64(f.Size.Height)+float64(my)*2))
 	if width != p.width || height != p.height {
 		p.width, p.height = width, height
 		if p.painter != 0 && gtkWidgetQueueResize != nil {
@@ -442,18 +386,15 @@ func (p *overlayPopup) place() {
 		}
 	}
 	box, side := v.viewProps().OverlayAnchor, v.viewProps().OverlaySide
-	reapply, appliedSide := p.planPlacement(box, side, f.Size, false)
+	reapply, appliedSide := p.planPlacement(box, side, f.Size, marginChanged)
 	if !reapply {
-		if marginChanged && p.placedOnce && p.popover != 0 && gtkPopoverPresent != nil {
-			gtkPopoverPresent(p.popover)
-		}
 		return
 	}
 	wantOrigin := popupWantOrigin(box, side, f.Size)
 	p.placedOnce, p.request, p.side, p.appliedSide, p.flipAdjusted, p.size, p.want =
 		true, box, side, appliedSide, false, f.Size, wantOrigin
 	placementFrame := flippedPopupFrame(box, side, appliedSide, driver.Bounds{Origin: wantOrigin, Size: f.Size})
-	p.applyPlacement(box, appliedSide, placementFrame)
+	p.applyPlacement(box, appliedSide, placementFrame, mx, my)
 }
 
 // planPlacement reports whether p needs to re-apply its popover placement and
@@ -511,15 +452,8 @@ func samePopupAnchor(oldBox, newBox driver.Bounds, side uint8, oldSize, newSize 
 	}
 }
 
-func (p *overlayPopup) applyPlacement(box driver.Bounds, side uint8, f driver.Bounds) {
-	// The shadow room belongs to the popover's CSS box-shadow, so the
-	// compositor places, flips and slides the frame alone (zero margin).
-	rect, ox, oy := popupLayout(box, side, f, 0, 0)
-	if side == driver.OverlaySideLeft || side == driver.OverlaySideRight {
-		p.flipOffset = ox != 0
-	} else {
-		p.flipOffset = oy != 0
-	}
+func (p *overlayPopup) applyPlacement(box driver.Bounds, side uint8, f driver.Bounds, mx, my float32) {
+	rect, ox, oy := popupLayout(box, side, f, mx, my)
 	// What GTK takes of the gap to the box, for its theme's arrow, given
 	// back.
 	switch g := p.w.popupGap; side {
@@ -649,9 +583,7 @@ func popupMargin(s *driver.ViewStyle) (float32, float32) {
 			x, y = max(x, abs32(float32(b.Offset.X))+r), max(y, abs32(float32(b.Offset.Y))+r)
 		}
 	}
-	// Same on both axes: the popover's transparent CSS box-shadow is uniform.
-	m := float32(math.Ceil(float64(max(x, y) + popupMotionRoom)))
-	return m, m
+	return float32(math.Ceil(float64(x + popupMotionRoom))), float32(math.Ceil(float64(y + popupMotionRoom)))
 }
 
 func abs32(v float32) float32 { return float32(math.Abs(float64(v))) }
@@ -690,17 +622,19 @@ func (p *overlayPopup) placed(surface uintptr) {
 	}
 	at := [2]int32{gdkPopupGetPositionX(surface), gdkPopupGetPositionY(surface)}
 	nx, ny = p.shadowAt(at, [2]float64{nx, ny}, drawsOnX11())
-	// The painter is the frame, already inset by the popover's CSS shadow.
-	x := float32(at[0]) + float32(px) + painterAt.x - float32(nx) - rootAt.x
-	y := float32(at[1]) + float32(py) + painterAt.y - float32(ny) - rootAt.y
+	x := float32(at[0]) + float32(px) + painterAt.x + p.marginX - float32(nx) - rootAt.x
+	y := float32(at[1]) + float32(py) + painterAt.y + p.marginY - float32(ny) - rootAt.y
 	f := p.v.frame
 	side, ok := placedSide(p.side, g, p.request, x, y, f.Size)
 	if !ok {
 		return
 	}
-	// When the compositor flips a popup whose placement carried a non-zero
-	// primary-axis offset (e.g. overlapping the anchor), re-apply for the
-	// actual side once so the offset mirrors cleanly without oscillating.
+	// When the compositor flips or slides the popup to the opposite side,
+	// GTK/Wayland keeps the offset we set for the applied side (e.g. a
+	// negative y offset compensating for shadow margin on bottom pushes a
+	// flipped top popup further upward). Re-apply the placement for the
+	// actual side once per placement so the visible frame stays flush with
+	// its anchor without oscillating.
 	if p.shouldFlipReapply(side) {
 		wantSide := p.side
 		req := p.request
@@ -713,16 +647,16 @@ func (p *overlayPopup) placed(surface uintptr) {
 		w.post(func() {
 			if q := overlayPopups[h]; q != nil && q.side == wantSide && q.request == req && q.size == size && q.appliedSide == flipped {
 				ff := flippedPopupFrame(q.request, q.side, flipped, driver.Bounds{Origin: q.want, Size: q.size})
-				q.applyPlacement(q.request, flipped, ff)
+				q.applyPlacement(q.request, flipped, ff, q.marginX, q.marginY)
 			}
 		})
 		return
 	}
 	p.setUnplaced(false)
-	p.appliedSide = side
 	// The compositor shrinks a popup the screen has no room for: the
-	// frame's share of what it gave is what the surface has past the
-	// painter's start, less the shadow on the far side.
+	// frame's share of what it gave is the overlay's room there. The
+	// popover lays the painter out from the surface's start whichever side
+	// was cut, so the frame keeps what is past its start.
 	shown := driver.Size{
 		Width:  driver.Points(min(float32(gdkSurfaceGetWidth(surface))-painterAt.x-p.marginX, float32(f.Size.Width))),
 		Height: driver.Points(min(float32(gdkSurfaceGetHeight(surface))-painterAt.y-p.marginY, float32(f.Size.Height))),
@@ -762,8 +696,8 @@ func (p *overlayPopup) placed(surface uintptr) {
 		p.told, p.toldSet = ev, true
 		w.engine.Dispatch(ev)
 	}
-	// The shadow lets the pointer through: only the frame (the painter) takes it.
-	p.inputRect = cairoRectInt{int32(math.Round(px + float64(painterAt.x))), int32(math.Round(py + float64(painterAt.y))),
+	// The shadow lets the pointer through: only the frame takes it.
+	p.inputRect = cairoRectInt{int32(math.Round(px + float64(painterAt.x+p.marginX))), int32(math.Round(py + float64(painterAt.y+p.marginY))),
 		int32(math.Ceil(float64(f.Size.Width))), int32(math.Ceil(float64(f.Size.Height)))}
 	p.syncInputRegion()
 }
@@ -973,15 +907,15 @@ func (p *overlayPopup) setUnplaced(on bool) {
 }
 
 // shouldFlipReapply reports whether a compositor flip to side requires one
-// placement re-application to mirror a non-zero primary-axis offset.
+// placement re-application to mirror the shadow margin offset.
 func (p *overlayPopup) shouldFlipReapply(side uint8) bool {
-	return side != p.appliedSide && !p.flipAdjusted && p.flipOffset
+	return side != p.appliedSide && !p.flipAdjusted && (p.marginX > 0 || p.marginY > 0)
 }
 
 // drawOffset returns the translation that places p.node (recorded when p.v
-// was allocated at p.nodeOrigin) at (0, 0) inside p.painter.
+// was allocated at p.nodeOrigin) at (p.marginX, p.marginY) inside p.painter.
 func (p *overlayPopup) drawOffset() (float32, float32) {
-	return -float32(p.nodeOrigin.X), -float32(p.nodeOrigin.Y)
+	return p.marginX - float32(p.nodeOrigin.X), p.marginY - float32(p.nodeOrigin.Y)
 }
 
 // popupInput returns the window a popup's input controller's data names,
