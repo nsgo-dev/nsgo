@@ -83,7 +83,8 @@ func SaveType(name string) objc.ID {
 
 // SaveTypes returns the concrete UTTypes a save dialog allows for r:
 // Name's extension first when present so NSSavePanel preserves the suggested
-// filename, followed by concrete types from r.Types, or 0 when neither names one.
+// filename, followed by the concrete types of all r.SaveFilters' entries, or
+// 0 when neither names one or a filter offers every file.
 func SaveTypes(r driver.SaveRequest) objc.ID {
 	class := UTType()
 	var list []objc.ID
@@ -107,17 +108,25 @@ func SaveTypes(r driver.SaveRequest) objc.ID {
 		}
 		return class.Send(sel("typeWithFilenameExtension:"), NSString(ext))
 	}
+	filters := r.SaveFilters()
+	for _, f := range filters {
+		if len(f.Types) == 0 {
+			return 0
+		}
+	}
 	add(SaveType(r.Name))
-	for _, t := range r.Types {
-		if ext, ok := strings.CutPrefix(t, "."); ok {
-			add(byExtension(ext))
-		} else if !strings.HasSuffix(t, "/*") {
-			if ut := class.Send(sel("typeWithMIMEType:"), NSString(t)); ut != 0 && !objc.Send[bool](ut, sel("isDynamic")) {
-				add(ut)
-			} else {
-				exts, _ := driver.FilesRequest{Types: []string{t}}.Extensions()
-				for _, ext := range exts {
-					add(byExtension(ext))
+	for _, f := range filters {
+		for _, t := range f.Types {
+			if ext, ok := strings.CutPrefix(t, "."); ok {
+				add(byExtension(ext))
+			} else if !strings.HasSuffix(t, "/*") {
+				if ut := class.Send(sel("typeWithMIMEType:"), NSString(t)); ut != 0 && !objc.Send[bool](ut, sel("isDynamic")) {
+					add(ut)
+				} else {
+					exts, _ := driver.FilesRequest{Types: []string{t}}.Extensions()
+					for _, ext := range exts {
+						add(byExtension(ext))
+					}
 				}
 			}
 		}

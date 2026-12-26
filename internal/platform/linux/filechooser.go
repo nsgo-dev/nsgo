@@ -379,30 +379,38 @@ func portalSaveOptions(r driver.SaveRequest) []string {
 	if r.Name != "" {
 		extra = append(extra, "'current_name': <"+portalQuote(r.Name)+">")
 	}
-	var rules []string
-	for _, t := range r.SaveFilterTypes() {
-		if ext, ok := strings.CutPrefix(t, "."); ok && ext != "" {
-			rules = append(rules, "(uint32 0, "+portalQuote("*."+ext)+")")
-		} else if t != "" {
-			rules = append(rules, "(uint32 1, "+portalQuote(t)+")")
+	var entries []string
+	for _, f := range r.SaveMenuFilters() {
+		name := f.Name
+		var rules []string
+		for _, t := range f.Types {
+			if ext, ok := strings.CutPrefix(t, "."); ok && ext != "" {
+				rules = append(rules, "(uint32 0, "+portalQuote("*."+ext)+")")
+			} else if t != "" {
+				rules = append(rules, "(uint32 1, "+portalQuote(t)+")")
+			}
 		}
-	}
-	if len(rules) > 0 {
-		name := r.TypesName
-		if name == "" {
+		if len(rules) == 0 {
+			if name == "" {
+				name = "All files"
+			}
+			rules = append(rules, "(uint32 0, "+portalQuote("*")+")")
+		} else if name == "" {
 			name = "Files"
 		}
-		cur := fmt.Sprintf("(%s, [%s])", portalQuote(name), strings.Join(rules, ", "))
-		filters := fmt.Sprintf("[%s, ('All files', [(uint32 0, '*')])]", cur)
-		extra = append(extra, "'filters': <"+filters+">", "'current_filter': <"+cur+">")
+		entries = append(entries, fmt.Sprintf("(%s, [%s])", portalQuote(name), strings.Join(rules, ", ")))
+	}
+	if len(entries) > 0 {
+		cur := entries[0]
+		extra = append(extra, "'filters': <["+strings.Join(entries, ", ")+"]>", "'current_filter': <"+cur+">")
 	}
 	return extra
 }
 
 func (w *window) portalSaveFile(r driver.SaveRequest, id uint32) {
 	extra := portalSaveOptions(r)
-	w.choosePortalFiles("SaveFile", "", func(token string) string {
-		return portalChooserOptions(token, "", r.Start, extra...)
+	w.choosePortalFiles("SaveFile", r.Title, func(token string) string {
+		return portalChooserOptions(token, r.Button, r.Start, extra...)
 	}, func(paths []string, why string) {
 		if len(paths) == 0 {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: why})

@@ -48,6 +48,7 @@ var (
 	gtkFileDialogSetTitle                     func(dialog uintptr, title *byte)
 	gtkFileDialogSetAcceptLabel               func(dialog uintptr, label *byte)
 	gtkFileDialogSetInitialFolder             func(dialog, folder uintptr)
+	gtkFileDialogSetFilters                   func(dialog, filters uintptr)
 	gtkFileDialogSetDefaultFilter             func(dialog, filter uintptr)
 	gtkFileDialogOpen                         func(dialog, parent, cancellable, callback, data uintptr)
 	gtkFileDialogOpenFinish                   func(dialog, result, err uintptr) uintptr
@@ -58,10 +59,13 @@ var (
 	gtkFileDialogSelectMultipleFolders        func(dialog, parent, cancellable, callback, data uintptr)
 	gtkFileDialogSelectMultipleFoldersFinish  func(dialog, result, err uintptr) uintptr
 	gtkFileFilterNew                          func() uintptr
+	gtkFileFilterGetType                      func() uintptr
 	gtkFileFilterSetName                      func(filter uintptr, name *byte)
 	gtkFileFilterAddSuffix                    func(filter uintptr, suffix *byte)
 	gtkFileFilterAddPattern                   func(filter uintptr, pattern *byte)
 	gtkFileFilterAddMIMEType                  func(filter uintptr, mime *byte)
+	gListStoreNew                             func(itemType uintptr) uintptr
+	gListStoreAppend                          func(store, item uintptr)
 	gtkFileDialogSetInitialName               func(dialog uintptr, name *byte)
 	gtkFileDialogSave                         func(dialog, parent, cancellable, callback, data uintptr)
 	gtkFileDialogSaveFinish                   func(dialog, result, err uintptr) uintptr
@@ -114,6 +118,7 @@ func bindSystem() {
 	gtk(&gtkFileDialogSetTitle, "gtk_file_dialog_set_title")
 	gtk(&gtkFileDialogSetAcceptLabel, "gtk_file_dialog_set_accept_label")
 	gtk(&gtkFileDialogSetInitialFolder, "gtk_file_dialog_set_initial_folder")
+	gtk(&gtkFileDialogSetFilters, "gtk_file_dialog_set_filters")
 	gtk(&gtkFileDialogSetDefaultFilter, "gtk_file_dialog_set_default_filter")
 	gtk(&gtkFileDialogOpen, "gtk_file_dialog_open")
 	gtk(&gtkFileDialogOpenFinish, "gtk_file_dialog_open_finish")
@@ -124,10 +129,13 @@ func bindSystem() {
 	gtk(&gtkFileDialogSelectMultipleFolders, "gtk_file_dialog_select_multiple_folders")
 	gtk(&gtkFileDialogSelectMultipleFoldersFinish, "gtk_file_dialog_select_multiple_folders_finish")
 	gtk(&gtkFileFilterNew, "gtk_file_filter_new")
+	gtk(&gtkFileFilterGetType, "gtk_file_filter_get_type")
 	gtk(&gtkFileFilterSetName, "gtk_file_filter_set_name")
 	gtk(&gtkFileFilterAddSuffix, "gtk_file_filter_add_suffix")
 	gtk(&gtkFileFilterAddPattern, "gtk_file_filter_add_pattern")
 	gtk(&gtkFileFilterAddMIMEType, "gtk_file_filter_add_mime_type")
+	purego.RegisterLibFunc(&gListStoreNew, gioLib, "g_list_store_new")
+	purego.RegisterLibFunc(&gListStoreAppend, gioLib, "g_list_store_append")
 	gtk(&gtkFileDialogSetInitialName, "gtk_file_dialog_set_initial_name")
 	gtk(&gtkFileDialogSave, "gtk_file_dialog_save")
 	gtk(&gtkFileDialogSaveFinish, "gtk_file_dialog_save_finish")
@@ -578,11 +586,24 @@ func gtkFileFilterFor(types []string, name string) uintptr {
 	if len(types) == 0 {
 		return 0
 	}
-	filter := gtkFileFilterNew()
 	if name == "" {
 		name = "Files"
 	}
+	return gtkFileFilterNamed(types, name)
+}
+
+// gtkFileFilterNamed makes a GtkFileFilter named name that offers types, or
+// every file when types is empty.
+func gtkFileFilterNamed(types []string, name string) uintptr {
+	filter := gtkFileFilterNew()
+	if name == "" {
+		name = "All files"
+	}
 	gtkFileFilterSetName(filter, cstr(name))
+	if len(types) == 0 {
+		gtkFileFilterAddPattern(filter, cstr("*"))
+		return filter
+	}
 	for _, t := range types {
 		if ext, ok := strings.CutPrefix(t, "."); ok {
 			if strings.Contains(ext, ".") {
@@ -595,6 +616,26 @@ func gtkFileFilterFor(types []string, name string) uintptr {
 		}
 	}
 	return filter
+}
+
+// gtkSaveFilters makes a GListModel of r's type filters in order and returns
+// it with the first filter, which is the dialog's default. The list owns the
+// filters, so the caller unrefs only the model.
+func gtkSaveFilters(r driver.SaveRequest) (model, first uintptr) {
+	filters := r.SaveMenuFilters()
+	if len(filters) == 0 {
+		return 0, 0
+	}
+	store := gListStoreNew(gtkFileFilterGetType())
+	for _, f := range filters {
+		filter := gtkFileFilterNamed(f.Types, f.Name)
+		if first == 0 {
+			first = filter
+		}
+		gListStoreAppend(store, filter)
+		gObjectUnref(filter)
+	}
+	return store, first
 }
 
 // showSaveFile shows GtkFileDialog's save dialog suggesting r's name, then
@@ -614,10 +655,13 @@ func (w *window) showSaveDialog(r driver.SaveRequest, id uint32) {
 		return
 	}
 	gtkFileDialogSetModal(dialog, 1)
-	configureFileDialog(dialog, "", "", r.Start)
-	if filter := gtkFileFilterFor(r.SaveFilterTypes(), r.TypesName); filter != 0 {
-		gtkFileDialogSetDefaultFilter(dialog, filter)
-		gObjectUnref(filter)
+	configureFileDialog(dialog, r.Title, r.Button, r.Start)
+	if model, first := gtkSaveFilters(r); model != 0 {
+		gtkFileDialogSetFilters(dialog, model)
+		if first != 0 {
+			gtkFileDialogSetDefaultFilter(dialog, first)
+		}
+		gObjectUnref(model)
 	}
 	gtkFileDialogSetInitialName(dialog, cstr(r.Name))
 	gtkFileDialogSave(dialog, w.toplevel(), 0, cbAsync, async(func(source, result uintptr) {

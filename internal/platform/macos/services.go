@@ -388,7 +388,7 @@ func savePanel(r driver.SaveRequest) objc.ID {
 	panel := objc.ID(apple.Class("NSSavePanel")).Send(sel("savePanel"))
 	panel.Send(sel("setNameFieldStringValue:"), apple.NSString(r.Name))
 	panel.Send(sel("setCanCreateDirectories:"), true)
-	configureFilePanel(panel, "", "", r.Start)
+	configureFilePanel(panel, r.Title, r.Button, r.Start)
 	if types := apple.SaveTypes(r); types != 0 {
 		panel.Send(sel("setAllowedContentTypes:"), types)
 		panel.Send(sel("setAllowsOtherFileTypes:"), true)

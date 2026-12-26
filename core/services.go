@@ -1215,26 +1215,41 @@ func (cx *Scope) ReleaseDirectory(token string, done func(err error)) {
 	})
 }
 
+// SaveFilter is one entry of a save dialog's type menu: Name with the Types
+// it offers, or every file when Types is empty.
+type SaveFilter struct {
+	Name  string
+	Types []string
+}
+
 // SaveOptions say what SaveFile saves: the file at Path, or else Data.
 type SaveOptions struct {
 	// Name is the file name the dialog suggests; Path's when empty.
 	Name string
 	// MIME is its media type; Name's extension says when empty.
 	MIME string
-	// Types and TypesName set the save dialog's file-type filter on Windows
-	// and Linux (defaulting to Name's extension when Types is empty). macOS
-	// adds concrete UTTypes from Types to NSSavePanel's allowed content types
-	// alongside Name's extension (with other file types allowed) and shows no
-	// filter menu, so TypesName is ignored there; iOS, Android and the web
-	// ignore both.
+	// Types and TypesName set one entry of the save dialog's file-type menu on
+	// Windows and Linux (defaulting to Name's extension when Types is empty).
+	// macOS adds concrete UTTypes from Types to NSSavePanel's allowed content
+	// types alongside Name's extension (with other file types allowed) and
+	// shows no filter menu, so TypesName is ignored there; iOS, Android and the
+	// web ignore both.
 	Types     []string
 	TypesName string
-	// Start is the absolute path of an existing folder to open in the save
-	// dialog on macOS, Windows, Linux and iOS. An empty or unusable path
-	// leaves the choice to the system.
-	Start string
-	Path  string
-	Data  []byte
+	// Filters are the entries of the save dialog's type menu on Windows and
+	// Linux, in order, the first chosen; macOS allows the types of all of them
+	// and shows no menu. A filter with no Types offers every file. Types and
+	// TypesName make one entry when Filters is empty.
+	Filters []SaveFilter
+	// Title, Button and Start are hints as in PickFilesOptions: Title says
+	// what the dialog is for, Button labels the button that saves, and Start
+	// is the absolute path of an existing folder it opens in. Each "" leaves
+	// the system's own; desktop backends and the Linux portal take all three.
+	Title  string
+	Button string
+	Start  string
+	Path   string
+	Data   []byte
 	// Preflight asks the platform to check the chosen destination before saving.
 	// Setting Accept also requests this check.
 	Preflight bool
@@ -1325,10 +1340,13 @@ func (cx *Scope) saveFile(o SaveOptions, done func(saved bool, path string, err 
 			return
 		}
 	}
-	r := driver.SaveRequest{Photo: photo, ChooseOnly: chooseOnly, Name: o.Name, MIME: o.MIME, Path: o.Path, Data: o.Data, Preflight: o.Preflight || o.Accept != nil}
+	r := driver.SaveRequest{Photo: photo, ChooseOnly: chooseOnly, Name: o.Name, MIME: o.MIME, Path: o.Path, Data: o.Data, Preflight: o.Preflight || o.Accept != nil, Title: o.Title, Button: o.Button}
 	if !photo {
 		r.Types = normalizeFileTypes(o.Types)
 		r.TypesName = o.TypesName
+		for _, f := range o.Filters {
+			r.Filters = append(r.Filters, driver.SaveFilter{Name: f.Name, Types: normalizeFileTypes(f.Types)})
+		}
 	}
 	if filepath.IsAbs(o.Start) {
 		r.Start = o.Start

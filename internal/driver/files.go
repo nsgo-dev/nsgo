@@ -352,6 +352,13 @@ const NoDirectoryPicker = "this platform has no folder picker"
 // answers ItemOpenDirectory and ItemReleaseDirectory with.
 const NoDirectoryPersistence = "this platform does not persist directory access"
 
+// SaveFilter is one entry of a save dialog's type menu: Name with the
+// Types it offers, or every file when Types is empty.
+type SaveFilter struct {
+	Name  string
+	Types []string
+}
+
 // SaveRequest is a save as the platform carries it out: the file the
 // dialog suggests and what goes in it, the file at Path or else Data.
 type SaveRequest struct {
@@ -361,6 +368,10 @@ type SaveRequest struct {
 	// Name is a file name without directories, never empty.
 	Name string
 	MIME string
+	// Title and Button are the save dialog's title and button label, as
+	// in FilesRequest; "" leaves the system's own.
+	Title  string
+	Button string
 	// Start is the absolute starting directory, or empty for the system's.
 	Start string
 	Path  string
@@ -370,9 +381,14 @@ type SaveRequest struct {
 	// ChooseOnly answers the chosen destination without writing to it, on
 	// platforms whose save dialog returns a file path.
 	ChooseOnly bool
-	// Types and TypesName filter the save dialog on desktops.
+	// Types and TypesName make one entry of the save dialog's type menu on
+	// desktops; Filters replaces them with ordered entries.
 	Types     []string
 	TypesName string
+	// Filters are the entries of the save dialog's type menu on Windows and
+	// Linux, in order, the first chosen; macOS allows the types of all of
+	// them and shows no menu. A filter with no Types offers every file.
+	Filters []SaveFilter
 }
 
 const (
@@ -393,6 +409,36 @@ func (r SaveRequest) SaveFilterTypes() []string {
 		return []string{ext}
 	}
 	return nil
+}
+
+// SaveFilters returns the save dialog's filters in menu order: r.Filters
+// when set, else one entry from r.Types and r.TypesName. A filter with no
+// Types offers every file.
+func (r SaveRequest) SaveFilters() []SaveFilter {
+	if len(r.Filters) > 0 {
+		return r.Filters
+	}
+	types := r.SaveFilterTypes()
+	if len(types) == 0 && r.TypesName == "" {
+		return nil
+	}
+	return []SaveFilter{{Name: r.TypesName, Types: types}}
+}
+
+// SaveMenuFilters returns the entries of a save dialog's type menu: r's
+// filters in order with an "All files" entry at the end when none offers
+// every file. It is empty when r sets no filter.
+func (r SaveRequest) SaveMenuFilters() []SaveFilter {
+	filters := r.SaveFilters()
+	if len(filters) == 0 {
+		return nil
+	}
+	for _, f := range filters {
+		if len(f.Types) == 0 {
+			return filters
+		}
+	}
+	return append(append([]SaveFilter(nil), filters...), SaveFilter{Name: "All files"})
 }
 
 // Open opens what r saves.

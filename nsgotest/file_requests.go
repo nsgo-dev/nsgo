@@ -88,8 +88,11 @@ type FileSave struct {
 	Photo     bool
 	Name      string
 	MIME      string
+	Title     string
+	Button    string
 	Types     []string
 	TypesName string
+	Filters   []core.SaveFilter
 	Start     string
 	Path      string
 	Data      []byte
@@ -100,8 +103,13 @@ type FileSave struct {
 }
 
 func fileSave(r driver.SaveRequest) FileSave {
+	var filters []core.SaveFilter
+	for _, f := range r.Filters {
+		filters = append(filters, core.SaveFilter{Name: f.Name, Types: slices.Clone(f.Types)})
+	}
 	return FileSave{
-		Photo: r.Photo, Name: r.Name, MIME: r.MIME, Types: slices.Clone(r.Types), TypesName: r.TypesName,
+		Photo: r.Photo, Name: r.Name, MIME: r.MIME, Title: r.Title, Button: r.Button,
+		Types: slices.Clone(r.Types), TypesName: r.TypesName, Filters: filters,
 		Start: r.Start, Path: r.Path, Data: slices.Clone(r.Data), Preflight: r.Preflight, ChooseOnly: r.ChooseOnly,
 	}
 }
