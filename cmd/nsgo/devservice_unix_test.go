@@ -68,7 +68,8 @@ func TestDevServicesStopOnOwnerSIGHUP(t *testing.T) {
 	}
 	select {
 	case <-owner.done:
-	case <-time.After(10 * time.Second):
+	// dash may catch the SIGINT between writing the ready file and starting sleep, and then waits for sleep to end, so only stopWatchedService's kill after 15 seconds stops the service. The wait is longer than that and shorter than startUnixTestOwner's limit.
+	case <-time.After(20 * time.Second):
 		t.Fatal("owner did not exit after SIGHUP")
 	}
 	if owner.waitErr != nil {
