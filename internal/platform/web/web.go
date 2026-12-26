@@ -537,10 +537,11 @@ func open(app engine.App, opts Options, test *testOpen) *surface {
 			close(s.done)
 			return s
 		}
-		setStyle(host, map[string]string{"position": "relative", "overflow": "hidden"})
+		setStyle(host, map[string]string{"position": "relative", "overflow": clipOverflow()})
 	} else {
-		setStyle(doc.Get("documentElement"), map[string]string{"width": "100%", "height": "100%"})
-		setStyle(host, map[string]string{"position": "relative", "overflow": "hidden", "margin": "0", "width": "100%", "height": "100%"})
+		// Without an overflow of the root element's own, the body's would go to the viewport, which focus can scroll whatever it is.
+		setStyle(doc.Get("documentElement"), map[string]string{"overflow": clipOverflow(), "width": "100%", "height": "100%"})
+		setStyle(host, map[string]string{"position": "relative", "overflow": clipOverflow(), "margin": "0", "width": "100%", "height": "100%"})
 	}
 	pageStyle(doc, "nsgo-base", baseCSS)
 	s := &surface{doc: doc, host: host, components: opts.Components, unknown: map[string]bool{}, dom: newDOM(), effects: map[*view]bool{}, done: make(chan struct{})}

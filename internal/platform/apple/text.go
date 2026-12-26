@@ -640,6 +640,8 @@ const (
 	// to right 0, right to left 1.
 	specBaseWritingDirection = 13
 	specFirstLineHeadIndent  = 1
+	specTabStops             = 4
+	specDefaultTabInterval   = 5
 	specMaxLineHeight        = 8
 	specMinLineHeight        = 9
 )
@@ -776,7 +778,9 @@ type attrsKey struct {
 	st              driver.TextStyleKey
 	withAttachments bool
 	paragraph       bool
-	hidden          bool
+	// tabs is whether the text has tabs, whose stops the paragraph style then sets.
+	tabs   bool
+	hidden bool
 
 	noLanguage     bool
 	noFontLanguage bool
@@ -855,6 +859,18 @@ func buildAttributes(k attrsKey, st driver.TextStyle) uintptr {
 				settings = append(settings, paragraphSetting{spec: specMaxLineHeight, size: 8, value: unsafe.Pointer(&lineHeight)})
 			}
 		}
+		var stops uintptr
+		var tab float64
+		if k.tabs {
+			tab = tabInterval(k, st)
+		}
+		if tab > 0 {
+			// Without stops of its own, which Core Text puts every 28 points, a paragraph's tabs go by the interval.
+			stops = cfArray(nil)
+			settings = append(settings, paragraphSetting{spec: specTabStops, size: 8, value: unsafe.Pointer(&stops)},
+				paragraphSetting{spec: specDefaultTabInterval, size: 8, value: unsafe.Pointer(&tab)})
+			owned = append(owned, stops)
+		}
 		para := ctParagraphStyleCreate(unsafe.Pointer(&settings[0]), uintptr(len(settings)))
 		keys, values, owned = append(keys, attrParagraph), append(values, para), append(owned, para)
 	}
@@ -869,6 +885,19 @@ func buildAttributes(k attrsKey, st driver.TextStyle) uintptr {
 		Release(ref)
 	}
 	return attrs
+}
+
+// tabInterval is how far apart a text's tab stops are: eight spaces of its font, letter spacing included, as CSS's.
+func tabInterval(k attrsKey, st driver.TextStyle) float64 {
+	attrs := runAttributes(st, nil, nil, k.noLanguage, k.noFontLanguage)
+	spaces := CFString("        ")
+	str := cfAttributedStringCreate(0, spaces, attrs)
+	line := ctLineCreateWithAttrString(str)
+	width := ctLineGetTypographicBounds(line, nil, nil, nil)
+	for _, ref := range []uintptr{line, str, spaces, attrs} {
+		Release(ref)
+	}
+	return width
 }
 
 // needsLanguageAttr reports whether CoreText needs kCTLanguageAttributeName for
@@ -950,7 +979,7 @@ func attributed(t *driver.AttributedText, laid string, toUTF16 []int, fonts []dr
 			noLang = true
 		}
 	}
-	attrs := attributes(attrsKey{st: driver.TextStyleKeyOf(t.Style), withAttachments: canGrow(t), paragraph: true, noLanguage: noLang, noFontLanguage: emojiOnly}, t.Style)
+	attrs := attributes(attrsKey{st: driver.TextStyleKeyOf(t.Style), withAttachments: canGrow(t), paragraph: true, tabs: strings.IndexByte(t.Text, '\t') >= 0, noLanguage: noLang, noFontLanguage: emojiOnly}, t.Style)
 	str := CFString(laid)
 	out := cfAttributedStringCreate(0, str, attrs)
 	Release(str)
