@@ -536,6 +536,8 @@ type (
 	// name the other app sees and its type, which Path's name and
 	// extension say when empty.
 	SharedFile = driver.SharedFile
+	// SaveFilter is an entry of the save dialog's type menu (SaveOptions.Filters).
+	SaveFilter = driver.SaveFilter
 	// WindowPlacement is the side of a screen rectangle where a panel goes.
 	WindowPlacement = driver.WindowPlacement
 	// WindowDrag marks a view as a handle that moves the desktop window, or

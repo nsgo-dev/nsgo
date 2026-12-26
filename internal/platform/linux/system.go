@@ -49,6 +49,10 @@ var (
 	gtkFileDialogSetAcceptLabel               func(dialog uintptr, label *byte)
 	gtkFileDialogSetInitialFolder             func(dialog, folder uintptr)
 	gtkFileDialogSetDefaultFilter             func(dialog, filter uintptr)
+	gtkFileDialogSetFilters                   func(dialog, filters uintptr)
+	gtkFileFilterGetType                      func() uintptr
+	gListStoreNew                             func(itemType uintptr) uintptr
+	gListStoreAppend                          func(store, item uintptr)
 	gtkFileDialogOpen                         func(dialog, parent, cancellable, callback, data uintptr)
 	gtkFileDialogOpenFinish                   func(dialog, result, err uintptr) uintptr
 	gtkFileDialogOpenMultiple                 func(dialog, parent, cancellable, callback, data uintptr)
@@ -115,6 +119,10 @@ func bindSystem() {
 	gtk(&gtkFileDialogSetAcceptLabel, "gtk_file_dialog_set_accept_label")
 	gtk(&gtkFileDialogSetInitialFolder, "gtk_file_dialog_set_initial_folder")
 	gtk(&gtkFileDialogSetDefaultFilter, "gtk_file_dialog_set_default_filter")
+	gtk(&gtkFileDialogSetFilters, "gtk_file_dialog_set_filters")
+	gtk(&gtkFileFilterGetType, "gtk_file_filter_get_type")
+	purego.RegisterLibFunc(&gListStoreNew, gioLib, "g_list_store_new")
+	purego.RegisterLibFunc(&gListStoreAppend, gioLib, "g_list_store_append")
 	gtk(&gtkFileDialogOpen, "gtk_file_dialog_open")
 	gtk(&gtkFileDialogOpenFinish, "gtk_file_dialog_open_finish")
 	gtk(&gtkFileDialogOpenMultiple, "gtk_file_dialog_open_multiple")
@@ -597,6 +605,17 @@ func gtkFileFilterFor(types []string, name string) uintptr {
 	return filter
 }
 
+// gtkSaveFilter is a new GtkFileFilter of an entry of a save dialog's type menu.
+func gtkSaveFilter(f driver.SaveFilter) uintptr {
+	if len(f.Types) > 0 {
+		return gtkFileFilterFor(f.Types, f.Name)
+	}
+	filter := gtkFileFilterNew()
+	gtkFileFilterSetName(filter, cstr(f.Name))
+	gtkFileFilterAddPattern(filter, cstr("*"))
+	return filter
+}
+
 // showSaveFile shows GtkFileDialog's save dialog suggesting r's name, then
 // writes the file where the user chose off the main thread.
 func (w *window) showSaveFile(r driver.SaveRequest, id uint32) {
@@ -614,10 +633,19 @@ func (w *window) showSaveDialog(r driver.SaveRequest, id uint32) {
 		return
 	}
 	gtkFileDialogSetModal(dialog, 1)
-	configureFileDialog(dialog, "", "", r.Start)
-	if filter := gtkFileFilterFor(r.SaveFilterTypes(), r.TypesName); filter != 0 {
-		gtkFileDialogSetDefaultFilter(dialog, filter)
-		gObjectUnref(filter)
+	configureFileDialog(dialog, r.Title, r.Button, r.Start)
+	if filters := r.SaveFilters(); len(filters) > 0 {
+		list := gListStoreNew(gtkFileFilterGetType())
+		for i, f := range filters {
+			filter := gtkSaveFilter(f)
+			gListStoreAppend(list, filter)
+			if i == 0 {
+				gtkFileDialogSetDefaultFilter(dialog, filter)
+			}
+			gObjectUnref(filter)
+		}
+		gtkFileDialogSetFilters(dialog, list)
+		gObjectUnref(list)
 	}
 	gtkFileDialogSetInitialName(dialog, cstr(r.Name))
 	gtkFileDialogSave(dialog, w.toplevel(), 0, cbAsync, async(func(source, result uintptr) {

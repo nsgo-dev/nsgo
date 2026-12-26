@@ -1229,6 +1229,11 @@ type SaveOptions struct {
 	// ignore both.
 	Types     []string
 	TypesName string
+	// Filters are the entries of the type menu on Windows and Linux, for a file the app saves in one of several formats, the first of them chosen, instead of the one Types and TypesName make. An entry for every file follows where none has empty Types. macOS, which shows no menu, allows the types of them all.
+	Filters []SaveFilter
+	// Title says what the dialog is for, as its title or, on macOS, whose sheets have none, its message, and Button labels the button that saves. Each is "" for the system's own. macOS, Windows and Linux take both, and the other platforms neither.
+	Title  string
+	Button string
 	// Start is the absolute path of an existing folder to open in the save
 	// dialog on macOS, Windows, Linux and iOS. An empty or unusable path
 	// leaves the choice to the system.
@@ -1329,6 +1334,15 @@ func (cx *Scope) saveFile(o SaveOptions, done func(saved bool, path string, err 
 	if !photo {
 		r.Types = normalizeFileTypes(o.Types)
 		r.TypesName = o.TypesName
+		r.Title, r.Button = o.Title, o.Button
+		if len(o.Filters) > 0 {
+			r.Types, r.TypesName = nil, ""
+			for _, f := range o.Filters {
+				types := normalizeFileTypes(f.Types)
+				r.Filters = append(r.Filters, SaveFilter{Name: f.Name, Types: types})
+				r.Types = append(r.Types, types...)
+			}
+		}
 	}
 	if filepath.IsAbs(o.Start) {
 		r.Start = o.Start

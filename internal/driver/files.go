@@ -373,6 +373,47 @@ type SaveRequest struct {
 	// Types and TypesName filter the save dialog on desktops.
 	Types     []string
 	TypesName string
+	// Filters are the entries of the dialog's type menu, instead of the one Types and TypesName make. Types then holds the types of them all, for a dialog without a menu.
+	Filters []SaveFilter
+	// Title and Button are the dialog's title and the label of the button that saves, "" for the system's own.
+	Title  string
+	Button string
+}
+
+// SaveFilter is an entry of a save dialog's type menu.
+type SaveFilter struct {
+	// Name is what the menu shows; "" shows the English "Files", or "All files" where Types is empty.
+	Name string
+	// Types are the entry's files, as PickFilesOptions.Types names them; none stands for every file.
+	Types []string
+}
+
+// SaveFilters are the entries of the type menu of r's dialog, the first of them chosen: Filters, or else the one of SaveFilterTypes, each with its name, then every file where no entry offers it. A request that names no type has none.
+func (r SaveRequest) SaveFilters() []SaveFilter {
+	filters := slices.Clone(r.Filters)
+	if len(filters) == 0 {
+		types := r.SaveFilterTypes()
+		if len(types) == 0 {
+			return nil
+		}
+		filters = []SaveFilter{{Name: r.TypesName, Types: types}}
+	}
+	every := false
+	for i, f := range filters {
+		if len(f.Types) == 0 {
+			every = true
+		}
+		if f.Name == "" {
+			filters[i].Name = "Files"
+			if len(f.Types) == 0 {
+				filters[i].Name = "All files"
+			}
+		}
+	}
+	if !every {
+		filters = append(filters, SaveFilter{Name: "All files"})
+	}
+	return filters
 }
 
 const (

@@ -1282,28 +1282,33 @@ func (w *window) folderDialog(r driver.DirectoriesRequest) ([]string, error) {
 	return paths, nil
 }
 
-// saveDialog suggests name, opens at start when it exists, and asks
-// before replacing a file. It returns an empty path when cancelled.
+// saveFilterSpecs is the type menu of r's save dialog, whose entries name extensions only, so one of types without any is left out.
 func saveFilterSpecs(r driver.SaveRequest) []comFilterSpec {
-	var patterns []string
-	for _, t := range r.SaveFilterTypes() {
-		if ext, ok := strings.CutPrefix(t, "."); ok && ext != "" {
-			patterns = append(patterns, "*."+ext)
+	var specs []comFilterSpec
+	for _, f := range r.SaveFilters() {
+		pattern := "*.*"
+		if len(f.Types) > 0 {
+			var patterns []string
+			for _, t := range f.Types {
+				if ext, ok := strings.CutPrefix(t, "."); ok && ext != "" {
+					patterns = append(patterns, "*."+ext)
+				}
+			}
+			if len(patterns) == 0 {
+				continue
+			}
+			pattern = strings.Join(patterns, ";")
 		}
+		specs = append(specs, comFilterSpec{name: wide(f.Name), pattern: wide(pattern)})
 	}
-	if len(patterns) == 0 {
-		return []comFilterSpec{{name: wide("All files"), pattern: wide("*.*")}}
+	if len(specs) == 0 {
+		specs = []comFilterSpec{{name: wide("All files"), pattern: wide("*.*")}}
 	}
-	name := r.TypesName
-	if name == "" {
-		name = "Files"
-	}
-	return []comFilterSpec{
-		{name: wide(name), pattern: wide(strings.Join(patterns, ";"))},
-		{name: wide("All files"), pattern: wide("*.*")},
-	}
+	return specs
 }
 
+// saveDialog suggests name, opens at start when it exists, and asks
+// before replacing a file. It returns an empty path when cancelled.
 func (w *window) saveDialog(r driver.SaveRequest, preflight *saveDialogPreflight) (string, error) {
 	name, start := r.Name, r.Start
 	if err := initCOM(); err != nil {
@@ -1320,6 +1325,12 @@ func (w *window) saveDialog(r driver.SaveRequest, preflight *saveDialogPreflight
 	options |= fosForceFileSystem | fosPathMustExist | fosNoChangeDir | fosOverwritePrompt
 	if hr := dialog.call(fileDialogSetOptions, uintptr(options)); failed(hr) {
 		return "", hresultError("save dialog options", hr)
+	}
+	if r.Title != "" {
+		dialog.call(fileDialogSetTitle, uintptr(unsafe.Pointer(wide(r.Title))))
+	}
+	if r.Button != "" {
+		dialog.call(fileDialogSetOkButtonLabel, uintptr(unsafe.Pointer(wide(r.Button))))
 	}
 	filters := saveFilterSpecs(r)
 	if hr := dialog.call(fileDialogSetFileTypes, uintptr(len(filters)), uintptr(unsafe.Pointer(&filters[0]))); failed(hr) {
