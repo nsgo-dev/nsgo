@@ -96,7 +96,7 @@ func (p Progress) Render(cx *core.Scope) core.Node {
 		}
 	}
 	return base.Progress{Value: p.Value, Indeterminate: p.Indeterminate, Axis: p.Axis, Inverted: p.Inverted, Label: p.Label, LabelFunc: p.LabelFunc, TestID: p.TestID, Style: p.Style,
-		TrackStyle:         thick.Merge(core.Style{CornerRadius: RadiusFull, BorderWidth: 0, Overflow: core.Hidden, Background: ColorInset}),
+		TrackStyle:         thick.Merge(core.Style{CornerRadius: RadiusFull, BorderWidth: 0, Overflow: core.Hidden, Background: Alpha(core.ColorText, 0.12)}),
 		IndicatorStyle:     indicatorStyle,
 		IndicatorStyleFunc: indicatorStyleFunc}
 }

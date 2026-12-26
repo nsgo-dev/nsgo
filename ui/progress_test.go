@@ -37,6 +37,56 @@ func TestProgress(t *testing.T) {
 	})
 }
 
+// TestProgressTrackContrast keeps the track visible on the page and inside a
+// FormSection in both appearances, with the indeterminate and vertical bars
+// painting the same track (#6361).
+func TestProgressTrackContrast(t *testing.T) {
+	headless(t)
+	for _, dark := range []bool{false, true} {
+		mode := "light"
+		if dark {
+			mode = "dark"
+		}
+		t.Run(mode, func(t *testing.T) {
+			env := desktopEnv
+			env.Dark = dark
+			forty := func() float32 { return 40 }
+			app, p := start(t, env, func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
+					Progress{TestID: "standalone", Value: forty},
+					Progress{TestID: "indeterminate", Indeterminate: func() bool { return true }},
+					Progress{TestID: "vertical", Value: forty, Axis: base.Vertical, Style: core.Style{Height: core.Pt(80)}},
+					FormSection{Title: "Account", TestID: "section", Children: []core.Node{
+						Progress{TestID: "in-section", Value: func() float32 { return 13 }},
+					}},
+				}}
+			})
+			card := app.Find("section").Children[1]
+			cardBg := compositeOver(card.Style.Background, p.Background)
+			const minContrast = 1.1
+			standalone := app.Find("standalone").Children[0].Style.Background
+			check := func(id string, track core.Color, surface core.Color) {
+				t.Helper()
+				over := compositeOver(track, surface)
+				if ratio := contrastRatio(over, surface); ratio < minContrast {
+					t.Errorf("%s track contrast on %s = %.2f < %.2f (track=%#x over=%#x surface=%#x)",
+						id, mode, ratio, minContrast, track, over, surface)
+				}
+			}
+			check("standalone", standalone, p.Background)
+			check("indeterminate", app.Find("indeterminate").Children[0].Style.Background, p.Background)
+			check("vertical", app.Find("vertical").Children[0].Style.Background, p.Background)
+			inSection := app.Find("in-section").Children[0].Style.Background
+			check("in-section", inSection, cardBg)
+			for _, id := range []string{"indeterminate", "vertical", "in-section"} {
+				if got := app.Find(id).Children[0].Style.Background; got != standalone {
+					t.Errorf("%s track = %#x, want the same track as the determinate bar %#x", id, got, standalone)
+				}
+			}
+		})
+	}
+}
+
 // TestProgressDirections fills a bar from the end Axis and Inverted say.
 func TestProgressDirections(t *testing.T) {
 	app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
