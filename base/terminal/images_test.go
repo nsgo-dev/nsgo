@@ -9,6 +9,7 @@ import (
 	stdcolor "image/color"
 	"image/png"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -162,16 +163,13 @@ func TestTerminalGraphicsPlaceholders(t *testing.T) {
 	term.Feed([]byte(text))
 	app.Settle()
 	_, ops := imageOps(t, app)
-	if len(ops) != 2 {
-		t.Fatalf("virtual image ops %d, want 2", len(ops))
+	if len(ops) != 1 {
+		t.Fatalf("virtual image ops %d, want one for both cells", len(ops))
 	}
-	for _, op := range ops {
-		if op.W > ref.v.cellW || op.H > ref.v.cellH {
-			t.Fatalf("placeholder escaped its cell %+v", op)
-		}
-	}
-	if ops[1].X <= ops[0].X {
-		t.Fatal("inherited placeholder did not advance")
+	// The square image is as high as its two cells or as wide, in their middle.
+	side := min(2*ref.v.cellW, ref.v.cellH)
+	if op := ops[0]; math.Abs(float64(op.W-side)) > 0.01 || math.Abs(float64(op.H-side)) > 0.01 {
+		t.Fatalf("the placeholders show %vx%v, want %v", op.W, op.H, side)
 	}
 	cv := canvasView(t, app)
 	for i := range cv.Ops {
@@ -183,6 +181,42 @@ func TestTerminalGraphicsPlaceholders(t *testing.T) {
 	app.Screenshot("terminal-graphics-placeholder")
 }
 
+// The areas of a picture that text cuts out of are drawn apart, each with its part of the image.
+func TestTerminalPictureWrittenOver(t *testing.T) {
+	term, ref, app := graphicsView(t, Options{}, nil)
+	term.mu.Lock()
+	cw, ch := term.size.cellW, term.size.cellH
+	term.mu.Unlock()
+	term.Feed(fmt.Appendf(nil, "\x1bPq\"1;1;%d;%d#1;2;100;0;0#1!%d~\x1b\\\x1b[2;2Hx", 3*cw, 4*ch, 3*cw))
+	app.Settle()
+	_, ops := imageOps(t, app)
+	// Row 1 whole, the cells beside the x in row 2, rows 3 and 4 whole, in cells: x, y, width, height.
+	want := [][4]float32{{0, 0, 3, 1}, {0, 1, 1, 1}, {2, 1, 1, 1}, {0, 2, 3, 2}}
+	if len(ops) != len(want) {
+		t.Fatalf("image ops %d, want %d", len(ops), len(want))
+	}
+	v := ref.v
+	for _, w := range want {
+		if !slices.ContainsFunc(ops, func(op driver.DrawOp) bool {
+			near := func(a, b float32) bool { return math.Abs(float64(a-b)) < 0.01 }
+			return near(op.X, v.padX+w[0]*v.cellW) && near(op.Y, v.padY+w[1]*v.cellH) && near(op.W, w[2]*v.cellW) && near(op.H, w[3]*v.cellH)
+		}) {
+			t.Errorf("no drawing over cells %v in %+v", w, ops)
+		}
+	}
+}
+
+func TestCellPixelsAreTheClosest(t *testing.T) {
+	v := &view{cellW: 8.9, cellH: 17, ratio: 1}
+	if w, h := v.cellPixels(); w != 9 || h != 17 {
+		t.Errorf("a cell of 8.9x17 is %dx%d pixels", w, h)
+	}
+	v.ratio = 1.5
+	if w, h := v.cellPixels(); w != 13 || h != 26 {
+		t.Errorf("a cell of 13.35x25.5 is %dx%d pixels", w, h)
+	}
+}
+
 // A Sixel picture shows pixel for pixel, moves with the text and is no part of what is copied.
 func TestTerminalSixelPicture(t *testing.T) {
 	term, ref, app := graphicsView(t, Options{}, nil)
@@ -192,8 +226,11 @@ func TestTerminalSixelPicture(t *testing.T) {
 	term.Feed(fmt.Appendf(nil, "ab\x1bPq\"1;1;%d;%d#1;2;100;0;0#1!%d~\x1b\\\r\nend", 2*cw, 2*ch, 2*cw))
 	app.Settle()
 	d, ops := imageOps(t, app)
-	if len(ops) != 4 {
-		t.Fatalf("image ops %d, want one for each of 4 cells", len(ops))
+	if len(ops) != 1 {
+		t.Fatalf("image ops %d, want one for all 4 cells", len(ops))
+	}
+	if op := ops[0]; math.Abs(float64(op.W-2*ref.v.cellW)) > 0.01 || math.Abs(float64(op.H-2*ref.v.cellH)) > 0.01 {
+		t.Fatalf("picture of %vx%v, want that of 2 by 2 cells", op.W, op.H)
 	}
 	pixels := d.Image(&ops[0]).Pixels
 	if got := pixels.Rect.Size(); got != image.Pt(2*cw, 2*ch) {

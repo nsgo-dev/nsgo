@@ -435,6 +435,11 @@ func clampGridDim(n int) int {
 	return min(n, 0xFFFF)
 }
 
+// cellPixels returns the size of a cell in whole pixels, as programs and pictures take it: the closest one, since a picture is shown through as many cells as it needs of that size.
+func (v *view) cellPixels() (width, height int) {
+	return max(int(math.Round(float64(v.cellW*v.ratio))), 1), max(int(math.Round(float64(v.cellH*v.ratio))), 1)
+}
+
 // layout sizes the grid for the canvas's size, applying any explicit Cols/Rows
 // override, and returns the primary font's text metrics.
 func (v *view) layout(d *core.Drawing, size core.Size) core.TextMetrics {
@@ -498,7 +503,8 @@ func (v *view) draw(d *core.Drawing, size core.Size) {
 	themeDropped := t.useTheme(th)
 	t.lang = i18n.Language(cx)
 	if v.cols > 0 && v.rows > 0 {
-		t.viewResize(gridSize{v.cols, v.rows, int(v.cellW * v.ratio), int(v.cellH * v.ratio)})
+		cw, ch := v.cellPixels()
+		t.viewResize(gridSize{v.cols, v.rows, cw, ch})
 	}
 	// A synchronized update shows when it ends, or after a second.
 	if t.held && time.Since(t.heldSince) > time.Second {
@@ -1788,7 +1794,8 @@ func (v *view) dragTo(p core.Point) bool {
 		cur, hasCur := t.term.Selection()
 		return hasCur != hadPrev || (hasCur && cur != prev)
 	}
-	geo := vt.Geometry{Columns: v.cols, CellWidth: int(v.cellW * v.ratio), Height: int(float32(v.rows) * v.cellH * v.ratio)}
+	cw, _ := v.cellPixels()
+	geo := vt.Geometry{Columns: v.cols, CellWidth: cw, Height: int(float32(v.rows) * v.cellH * v.ratio)}
 	if s, ok := v.gesture.Drag(t.term, ref, px, py, geo, false); ok {
 		return v.setSelectionLocked(&s)
 	}
