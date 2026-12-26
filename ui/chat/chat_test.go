@@ -1469,6 +1469,61 @@ func TestConversationKeepsTheTurnReadAsOlderTurnsArrive(t *testing.T) {
 	}
 }
 
+// A transcript that follows its end stays there as what is below it, such as a composer, grows and shrinks, and one the user scrolled up keeps its place.
+func TestConversationKeepsTheEndAsItsViewportChanges(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		build func(s *ConversationState, turns []core.Node) core.Node
+	}{
+		{"plain", func(s *ConversationState, turns []core.Node) core.Node {
+			return Conversation{State: s, JumpLabel: "Latest", TestID: "transcript", Children: turns}
+		}},
+		{"floating", func(s *ConversationState, turns []core.Node) core.Node {
+			return FloatingConversation{State: s, JumpLabel: "Latest", TestID: "transcript", Children: turns}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var state *ConversationState
+			var dock *core.Signal[core.Points]
+			app := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+				state, dock = NewConversationState(cx), core.NewSignal(cx, core.Points(80))
+				turns := make([]core.Node, 20)
+				for i := range turns {
+					turns[i] = core.View{TestID: "turn-" + strconv.Itoa(i), Style: core.Style{Height: core.Pt(160)}}
+				}
+				return core.View{Style: core.Style{Height: core.Pt(600)}, Children: []core.Node{
+					tc.build(state, turns),
+					core.View{Style: core.Style{FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Height: core.Pt(dock.Get())} }},
+				}}
+			})
+			below := func() core.Points {
+				last, viewport := app.Find("id:turn-19").WindowFrame(), app.Find("id:transcript").WindowFrame()
+				return viewport.Origin.Y + viewport.Size.Height - last.Origin.Y - last.Size.Height
+			}
+			resize := func(height core.Points) {
+				app.Post(func() { dock.Set(height) })
+				app.Settle()
+			}
+			room := below()
+			if room < 0 {
+				t.Fatalf("the last turn ends %v below the viewport as the transcript opens", -room)
+			}
+			for _, height := range []core.Points{240, 400, 80} {
+				resize(height)
+				if got := below(); math.Abs(float64(got-room)) > 1 || !state.AtLatest() {
+					t.Fatalf("with %v below the transcript its last turn has %v of room, want %v; at the latest turn: %v", height, got, room, state.AtLatest())
+				}
+			}
+			app.Scroll("id:transcript", -900)
+			top := app.Find("id:turn-10").WindowFrame().Origin.Y
+			resize(240)
+			if got := app.Find("id:turn-10").WindowFrame().Origin.Y; math.Abs(float64(got-top)) > 1 || state.AtLatest() {
+				t.Fatalf("a transcript scrolled up moved from %v to %v; at the latest turn: %v", top, got, state.AtLatest())
+			}
+		})
+	}
+}
+
 // After StopFollowing, a turn revealed while a reply streams stays in view as the reply grows, and the jump button shows.
 func TestConversationStopFollowingKeepsARevealedTurn(t *testing.T) {
 	h := startHistory(t)

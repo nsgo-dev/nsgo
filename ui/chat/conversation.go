@@ -151,6 +151,13 @@ func (s *ConversationState) laidOut(threshold float32, load func()) func(core.Bo
 	}
 }
 
+// resized is the viewport's OnLayout: it keeps a following transcript at its end as the viewport gets shorter, such as beside a composer that grows, which moves no content and so reports neither a layout of the transcript nor a scroll.
+func (s *ConversationState) resized(core.Bounds) {
+	if s.following.GetUntracked() {
+		s.scroll.ScrollToEnd(false)
+	}
+}
+
 // Conversation is a bounded scroll viewport with a jump button, which floats over it so showing it never changes the viewport's height. Give its parent a bounded height. Label its button with JumpLabel. It follows the end, and yields as the user scrolls up. ContentWidth caps the transcript's reading width, centered; zero fills the conversation.
 //
 // OnLoadMoreAtStart asks for older turns, as List's does: it runs once each time the user scrolls within LoadMoreAtStartThreshold viewports (1 when 0) of the start, again after leaving that zone and coming back, and again when the transcript's height changed while it stayed there, such as when a page of older turns arrived that left it there. Turns the app then puts before the others, in an Each keyed by turn, keep the turn the user reads in place (Scroll.AnchorContent).
@@ -168,7 +175,7 @@ type Conversation struct {
 func (v Conversation) Render(cx *core.Scope) core.Node {
 	s := v.State
 	setupSearch(cx, s)
-	return core.View{TestID: v.TestID, Style: ui.FillRest, Children: []core.Node{
+	return core.View{TestID: v.TestID, Style: ui.FillRest, OnLayout: s.resized, Children: []core.Node{
 		core.Scroll{Ref: s.scroll, OnScroll: s.onScroll(v.LoadMoreAtStartThreshold, v.OnLoadMoreAtStart), AnchorContent: true, Style: ui.FillRest, Children: []core.Node{
 			chatTranscript(s.laidOut(v.LoadMoreAtStartThreshold, v.OnLoadMoreAtStart), v.ContentWidth, core.Edges{Top: 22, Right: 20, Bottom: 22, Left: 20}, v.Children, nil),
 		}},
@@ -258,7 +265,7 @@ func (v FloatingConversation) Render(cx *core.Scope) core.Node {
 	inset := max(0, v.TopInset)
 	transparent := core.Style{Background: core.Transparent}
 	// Only the scroll view clips: the composer's glass and shadow reach past its margins.
-	return core.View{TestID: v.TestID, Style: ui.FillRest, Children: []core.Node{
+	return core.View{TestID: v.TestID, Style: ui.FillRest, OnLayout: s.resized, Children: []core.Node{
 		// A transparent background keeps the edge a bare blur: its usual tint would wash out the transcript.
 		core.Scroll{Ref: s.scroll, OnScroll: s.onScroll(v.LoadMoreAtStartThreshold, v.OnLoadMoreAtStart), AnchorContent: true, EdgeEffects: core.EdgeEffects{Top: core.EdgeEffectSoft, Bottom: core.EdgeEffectSoft}, TestID: "chat-transcript",
 			Behavior: core.ScrollBehavior{KeyboardDismissMode: core.KeyboardDismissInteractive},
