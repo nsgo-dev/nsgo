@@ -137,3 +137,25 @@ func BenchmarkDrawingPurePath4500Ops(b *testing.B) {
 	b.ReportMetric(float64(unsafe.Sizeof(DrawOp{})), "B/DrawOp")
 	b.ReportMetric(float64(len(d.Ops)), "ops/drawing")
 }
+
+func BenchmarkDrawingRoundRectAndFillText(b *testing.B) {
+	metrics := &TextMetricsCache{}
+	d := NewDrawingWithMetrics(nil, metrics)
+	font := Font{Family: "Inter", Size: 12, Weight: FontWeightNormal}
+	draw := func() {
+		d.Reset()
+		d.SetTextAlign(TextAlignCenter).SetTextBaseline(BaselineMiddle)
+		for i := range 50 {
+			x := float32((i % 10) * 80)
+			y := float32((i / 10) * 32)
+			d.SetFillColor(RGB(0x1f2937)).BeginPath().RoundRect(x, y, 72, 24, 6).Fill()
+			d.SetFillColor(RGB(0xffffff)).FillText("Label", x+36, y+12, font)
+		}
+	}
+	draw()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		draw()
+	}
+}
