@@ -39,9 +39,7 @@ type WindowOptions struct {
 	// Width and Height are the content's size in points; zero is the
 	// main window's (nsgo.WindowSize).
 	Width, Height Points
-	// Frame, when it moves, opens the window there at its size instead of
-	// centered, as an app restoring a window does: Width and Height give
-	// way to it, and a window no screen would show opens centered.
+	// Frame, when it moves, opens the window there at its size, as an app restoring a window does: Width and Height give way to it, and a window no screen would show opens centered. Unset, the platform finds a place: centered, or beside the app's window in front.
 	Frame WindowFrame
 	// Key, when set, finds a window opened with the same key and still
 	// open: OpenWindow shows and focuses it instead of opening another.
