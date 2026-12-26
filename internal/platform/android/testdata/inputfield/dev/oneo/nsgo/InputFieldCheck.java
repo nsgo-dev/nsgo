@@ -144,7 +144,7 @@ public final class InputFieldCheck {
             expectText("unsynced-blur", f.field, "ni!");
         }
 
-        // 3. Stale setValue held during composition is dropped on blur, and so is a fresh one, as the blur commits what was composed: the app hears it again.
+        // 3. Stale setValue held during composition is dropped on blur; fresh setValue is applied.
         {
             Fixture f = new Fixture(false);
             f.ic.setComposingText("ni", 1);
@@ -160,8 +160,8 @@ public final class InputFieldCheck {
             f.field.setValue("fresh", f.field.count);
             f.field.clearFocus();
             f.field.flushPosted();
-            expect("held-fresh", f.events, "focus", "comp:ni", "change:ni", "change:ni", "comp:end", "blur");
-            expectText("held-fresh", f.field, "ni");
+            expect("held-fresh", f.events, "focus", "comp:ni", "change:ni", "comp:end", "blur");
+            expectText("held-fresh", f.field, "fresh");
         }
 
         // 3b. commitComposition keeps what was composed, applies a value held for the composition's end

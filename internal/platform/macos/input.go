@@ -916,12 +916,15 @@ func (in *input) compose(composing bool, marked string, sel *driver.TextRange, c
 		in.markedClauses = nil
 		sel, clauses = nil, nil
 	}
-	if value, apply := in.fs.Compose(composing, marked, sel, clauses, in.text()); apply {
+	cancelled := in.fs.Known() != in.text()
+	if value, apply := in.fs.Compose(composing, marked, sel, clauses, in.text()); apply && cancelled {
 		in.replaceLater(value)
+	} else if apply {
+		in.replaceText(value)
 	}
 }
 
-// replaceLater puts the app's text in the field once AppKit is done with the edit that ended a composition: it goes on to change the text by the ranges it had before. An edit or a value that comes first wins.
+// replaceLater puts the app's text in the field once AppKit is done with the edit that cancelled a composition: it goes on to change the text by the ranges it had before. An edit or a value that comes first wins.
 func (in *input) replaceLater(text string) {
 	count := in.fs.Count
 	apple.OnMain(func() {
@@ -934,15 +937,8 @@ func (in *input) replaceLater(text string) {
 
 // commitMarked commits any marked text the editor still composes, ends the input method's session so it does not linger or drop the text on focus loss, and reports the committed text before ending the composition.
 func (in *input) commitMarked(e objc.ID) {
-	if in.unmark(e) {
-		in.compose(false, "", nil, nil)
-	}
-}
-
-// unmark is commitMarked before the composition's end, and returns whether the editor composed.
-func (in *input) unmark(e objc.ID) bool {
 	if in == nil || e == 0 || !objc.Send[bool](e, selHasMarkedText) {
-		return false
+		return
 	}
 	r := objc.Send[apple.NSRange](e, selMarkedRange)
 	in.applying = true
@@ -962,17 +958,15 @@ func (in *input) unmark(e objc.ID) bool {
 	in.editing = false
 	text := apple.GoString(e.Send(selString))
 	in.fs.Edited(text)
-	return true
+	in.compose(false, "", nil, nil)
 }
 
 // commitComposition is ItemCommitComposition: the marked text stays in the text, which the engine already knows, and the input method's session ends, so the end applies a value the app set during the composition.
 func (in *input) commitComposition() {
-	if in == nil || !in.unmark(in.editor()) {
+	if in == nil {
 		return
 	}
-	if value, apply := in.fs.End(in.text()); apply {
-		in.replaceText(value)
-	}
+	in.commitMarked(in.editor())
 }
 
 // commitMarked commits any composition in the surface's active editor.

@@ -125,7 +125,7 @@ public final class InputEditsCheck {
         heldValues();
     }
 
-    /** A value set during a composition shows once it ends with nothing committed, unreported; a commit is a newer edit, as field.State has it. */
+    /** A value set during a composition shows once it ends with nothing committed or the text the app has heard, unreported; a commit of other text is a newer edit, as field.State has it. */
     private static void heldValues() throws Exception {
         for (String value : new String[] {"X", "", "start"}) {
             Fixture f = composing("the app's", value);
@@ -142,17 +142,19 @@ public final class InputEditsCheck {
         f.expect("a commit", "key:\u4f60 change:start\u4f60|start\u4f60");
         f = composing("X");
         f.ic.finishComposingText();
-        f.expect("a commit as composed", "change:startni|startni");
+        f.field.flushPosted();
+        f.expect("a commit as composed", "|X");
         f = composing("X");
         f.field.clearFocus();
-        f.expect("the focus lost", "change:startni|startni");
+        f.field.flushPosted();
+        f.expect("the focus lost", "|X");
         f = composing("X");
         f.field.commitComposition();
         f.expect("the app's end", "|X");
         f = composing();
         f.ic.finishComposingText();
         f.expect("a commit with no value", "|startni");
-        // A keyboard takes a word back to compose with no edit: nothing is committed.
+        // A keyboard takes a word back to compose with no edit.
         f = new Fixture();
         f.field.setValue("word", f.field.count);
         f.ic.setComposingRegion(0, 4);

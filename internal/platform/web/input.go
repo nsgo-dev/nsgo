@@ -139,7 +139,7 @@ func (s *surface) setFieldElement(v *view, tag string) {
 		// The committed text goes first; browsers differ in whether its
 		// input event comes before or after this.
 		s.fieldEdited(v)
-		s.endComposition(v, s.composedEdit == in)
+		s.compose(v, false, "")
 	})
 	on("keydown", func(e js.Value) {
 		key := e.Get("key").String()
@@ -268,15 +268,6 @@ func (s *surface) compose(v *view, composing bool, text string) {
 	}
 }
 
-// endComposition is compose ending the composition. answered says a value the app set is newer than what is composed: the app ended the composition, or answered the edit that committed it, which the browser reports just before the end.
-func (s *surface) endComposition(v *view, answered bool) {
-	if !answered || v.input.doc != nil {
-		s.compose(v, false, "")
-	} else if value, apply := v.input.fs.End(v.inner.Get("value").String()); apply {
-		s.setFieldValue(v, value)
-	}
-}
-
 // setFieldValue puts the app's text in v's field, whose caret the browser would move to the end, and keeps a focused field's caret where driver.CaretAfter puts it. Setting the text the field shows would move the caret too.
 func (s *surface) setFieldValue(v *view, text string) {
 	el := v.inner
@@ -323,10 +314,7 @@ func (s *surface) fieldEdited(v *view) {
 	in, el := v.input, v.inner
 	now := el.Get("value").String()
 	if in.doc == nil {
-		if in.fs.Edited(now) && in.fs.Composing() {
-			// A composition's commit and its end come in one task.
-			s.noteComposedEdit(in)
-		}
+		in.fs.Edited(now)
 		return
 	}
 	value, ok := in.doc.edited(in.fs.Known(), now)
@@ -337,21 +325,6 @@ func (s *surface) fieldEdited(v *view) {
 		return
 	}
 	in.fs.Edited(value)
-}
-
-// noteComposedEdit keeps in as composedEdit until the browser's current task is over.
-func (s *surface) noteComposedEdit(in *webInput) {
-	if s.composedEditClear.IsUndefined() {
-		s.composedEditClear = js.FuncOf(func(js.Value, []js.Value) any {
-			s.composedEdit, s.composedEditTimer = nil, js.Undefined()
-			return nil
-		})
-	}
-	if s.composedEditTimer.Truthy() {
-		js.Global().Call("clearTimeout", s.composedEditTimer)
-	}
-	s.composedEdit = in
-	s.composedEditTimer = js.Global().Call("setTimeout", s.composedEditClear, 0)
 }
 
 // setFieldDocument is ViewProps.Document for v's field: the field shows the document in a textarea, which holds its lines, in place of its value.
@@ -437,7 +410,7 @@ func (s *surface) commitComposition(v *view) {
 		return
 	}
 	if in.fs.Holds() {
-		s.endComposition(v, true)
+		s.compose(v, false, "")
 		return
 	}
 	in.refocusing = true

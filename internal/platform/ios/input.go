@@ -583,12 +583,15 @@ func (in *input) changed() {
 }
 
 func (in *input) compose(composing bool, marked string, selRange *driver.TextRange) {
-	if value, apply := in.fs.Compose(composing, marked, selRange, nil, in.text()); apply {
+	cancelled := in.fs.Known() != in.text()
+	if value, apply := in.fs.Compose(composing, marked, selRange, nil, in.text()); apply && cancelled {
 		in.replaceLater(value)
+	} else if apply {
+		in.replaceText(value)
 	}
 }
 
-// replaceLater puts the app's text in the field once UIKit is done with the edit that ended a composition: it goes on to change the text by the ranges it had before. An edit or a value that comes first wins.
+// replaceLater puts the app's text in the field once UIKit is done with the edit that cancelled a composition: it goes on to change the text by the ranges it had before. An edit or a value that comes first wins.
 func (in *input) replaceLater(text string) {
 	count := in.fs.Count
 	apple.OnMain(func() {
@@ -758,34 +761,17 @@ func (in *input) setSelection(r driver.TextRange) {
 	in.applying = false
 }
 
-// commitComposition is ItemCommitComposition: the marked text stays as text, which the engine already knows, and the composition's end applies a value the app set during it.
+// commitComposition is ItemCommitComposition, and what an insert does first: the marked text stays as text (UITextInput's unmarkText), which the engine already knows, and the composition's end applies a value the app set during it.
 func (in *input) commitComposition() {
-	if !in.unmark() {
-		return
-	}
-	if value, apply := in.fs.End(in.text()); apply {
-		in.replaceText(value)
-	}
-}
-
-// commitMarked commits the marked text as the user would, which an insert does first.
-func (in *input) commitMarked() {
-	if in.unmark() {
-		in.compose(false, "", nil)
-	}
-}
-
-// unmark leaves the marked text as text (UITextInput's unmarkText), reports it if the engine does not know it, and returns whether there was any.
-func (in *input) unmark() bool {
 	if in == nil || in.field == 0 || in.field.Send(sel("markedTextRange")) == 0 {
-		return false
+		return
 	}
 	in.applying = true
 	in.field.Send(sel("unmarkText"))
 	in.applying = false
 	in.updatePlaceholder()
 	in.fs.Edited(in.text())
-	return true
+	in.compose(false, "", nil)
 }
 
 // insertText is ItemInsertText: replaces the current selection (or inserts at
@@ -796,7 +782,7 @@ func (in *input) insertText(text string) {
 		return
 	}
 	f := in.field
-	in.commitMarked()
+	in.commitComposition()
 	current := in.text()
 	selRange, ok := in.selection()
 	if !ok {

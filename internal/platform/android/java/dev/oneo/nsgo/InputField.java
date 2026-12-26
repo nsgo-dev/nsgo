@@ -573,11 +573,7 @@ final class InputField extends EditText {
     /** ItemCommitComposition: the keyboard's composition ends as the user's commit would, the text it composed staying as committed text, which the engine already knows; the end applies the value the app set during it ({@link #syncComposition}). The keyboard restarts, so it drops the word it was composing rather than editing it on. */
     void commitComposition() {
         if (!inComposition) return;
-        // The app ends it: a value it set replaces what was composed, which is no edit of the user's.
-        edited(getText().toString());
-        composedInText = "";
-        clearComposingText();
-        syncComposition();
+        endComposition();
         InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.restartInput(this);
     }
@@ -592,21 +588,16 @@ final class InputField extends EditText {
 
     /** Reports the user's edit leaving text in the field, unless a value the app set waits and the edit only took what was composed out again: the composition's end applies the value, and the app hears no edit. As field.State's Edited. */
     private void edited(String text) {
-        if (text.equals(known)) return;
-        if (cancels(text)) return;
+        if (text.equals(known) || cancels(text)) return;
         composedInText = inComposition && text.contains(composed) ? composed : "";
-        report(text);
+        known = text;
+        count++;
+        listener.send(Protocol.EVENT_CHANGE_TEXT, count, 0, text, false);
     }
 
     /** Whether text only lacks what was composed, while a value the app set waits to replace it. */
     private boolean cancels(String text) {
         return inComposition && pendingText != null && pendingCount >= count && uncomposed(known, composedInText, text);
-    }
-
-    private void report(String text) {
-        known = text;
-        count++;
-        listener.send(Protocol.EVENT_CHANGE_TEXT, count, 0, text, false);
     }
 
     /** Whether text is known without the composition in it. */
@@ -867,9 +858,7 @@ final class InputField extends EditText {
 
     /**
      * Reports a change of the composition and applies the value the app set
-     * during it once it ends with nothing committed. What the user committed is
-     * an edit newer than that value, which drops it: one that left the text as
-     * it was composed is reported here, as field.State's Compose does. Read from the composing span after every edit:
+     * during it once it ends. Read from the composing span after every edit:
      * keyboards start, change and end compositions in many ways.
      */
     private void syncComposition() {
@@ -881,14 +870,7 @@ final class InputField extends EditText {
         if (now == inComposition && composedNow.equals(composed)) return;
         inComposition = now;
         composed = composedNow;
-        if (!now) {
-            if (pendingText != null && pendingCount >= count && !composedInText.isEmpty() && text != null
-                    && known.contentEquals(text)) {
-                pendingText = null;
-                report(known);
-            }
-            composedInText = "";
-        }
+        if (!now) composedInText = "";
         if (listener.has(Protocol.EVENT_COMPOSITION_CHANGE)) {
             listener.send(Protocol.EVENT_COMPOSITION_CHANGE, 0, 0, composedNow, !now);
         }

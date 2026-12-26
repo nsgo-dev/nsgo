@@ -206,15 +206,11 @@ type surface struct {
 	live           js.Value // the region announcements are read from
 	liveTimer      js.Value // clears the live region after announceClearDelay
 	liveClear      js.Func
-	// composedEdit is the field that reported an edit of a composing text in the browser's current task, which composedEditTimer ends.
-	composedEdit      *webInput
-	composedEditTimer js.Value
-	composedEditClear js.Func
-	watch             watch
-	env               driver.Environment // as last sent
-	gestures          gestures
-	slops             map[*view]bool // the views with a hit slop
-	slopsMoved        bool           // where the slops go may have changed
+	watch          watch
+	env            driver.Environment // as last sent
+	gestures       gestures
+	slops          map[*view]bool // the views with a hit slop
+	slopsMoved     bool           // where the slops go may have changed
 	// canvasImages are the images canvases draw, bounded by count and byte budget, by ImageSource.Key.
 	canvasImages boundedImageCache[*canvasImage]
 	// svgImages caches browser-rendered SVG documents drawn through core.SVG
@@ -3942,14 +3938,6 @@ func (s *surface) closeResources() {
 	if !s.liveClear.IsUndefined() {
 		s.liveClear.Release()
 		s.liveClear = js.Func{}
-	}
-	if s.composedEditTimer.Truthy() {
-		js.Global().Call("clearTimeout", s.composedEditTimer)
-		s.composedEditTimer = js.Undefined()
-	}
-	if !s.composedEditClear.IsUndefined() {
-		s.composedEditClear.Release()
-		s.composedEditClear = js.Func{}
 	}
 	if s.live.Truthy() && s.live.Get("remove").Type() == js.TypeFunction {
 		s.live.Call("remove")

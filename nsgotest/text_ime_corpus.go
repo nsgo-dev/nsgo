@@ -544,9 +544,11 @@ func ContractTextIMEExternalValueUpdateMidComposition(t *testing.T, opts ...Opti
 // ContractTextIMEValueSetMidComposition verifies what becomes of a Value the
 // app sets while an input method composes. A composition that ends with nothing
 // committed leaves the value the app set last, which no OnChange reports back
-// as typed. A commit, by the user or by losing the focus, is a newer edit: the
-// app hears it, and the field shows what the app makes of it. A composition the
-// app itself ends (Ref.CommitComposition) leaves the value it set.
+// as typed. A commit of text the app has not heard is a newer edit: the app
+// hears it, and the field shows what the app makes of it. Text committed as it
+// was composed, as when the focus leaves, is news only on Windows, on Linux and
+// headless, where the app hears it no sooner: elsewhere the app's value stands,
+// so a draft cleared as it is sent stays cleared.
 func ContractTextIMEValueSetMidComposition(t *testing.T, opts ...Option) {
 	t.Helper()
 
@@ -597,9 +599,20 @@ func ContractTextIMEValueSetMidComposition(t *testing.T, opts ...Option) {
 			Children: []core.Node{
 				field("follows", follows, value.Get, value.Set),
 				field("rejects", rejects, func() string { return "fixed" }, func(string) {}),
+				core.View{
+					TestID: "send", Style: core.Style{Width: core.Pt(60), Height: core.Pt(30)},
+					OnPress: func(core.PressEvent) { value.Set("") },
+				},
 			},
 		}
-	}, contractOpts(opts, Size(340, 140))...)
+	}, contractOpts(opts, Size(340, 180))...)
+
+	// What text committed as it was composed leaves: the app's value where the app has heard the text, else the commit.
+	inText := slices.Contains([]string{"macos", "ios", "ios_simulator", "tvos", "tvos_simulator", "android", "web"}, Target())
+	asComposed, heardFollows, heardRejects := "startni", []string{"change startni", "end"}, []string{"change fixedni", "end"}
+	if inText {
+		asComposed, heardFollows, heardRejects = "the app's", []string{"end"}, []string{"end"}
+	}
 
 	set := func(s string) func(string) {
 		return func(string) {
@@ -615,6 +628,7 @@ func ContractTextIMEValueSetMidComposition(t *testing.T, opts ...Option) {
 			app.Settle()
 		}
 	}
+	send := func(string) { app.Press("id:send") }
 	type step = func(id string)
 	for _, c := range []struct {
 		name, field string
@@ -631,12 +645,17 @@ func ContractTextIMEValueSetMidComposition(t *testing.T, opts ...Option) {
 		{"deleted", "follows", []step{compose("ni"), compose("n"), set("the app's")}, []step{compose("")}, "the app's", []string{"end"}},
 		{"cancelled, the app rejects", "rejects", []step{compose("ni"), compose("nih")}, []step{compose("")}, "fixed", []string{"end"}},
 		{"committed", "follows", []step{compose("ni"), set("the app's")}, []step{commit("你")}, "start你", []string{"change start你", "end"}},
-		{"committed as composed", "follows", []step{compose("ni"), set("the app's")}, []step{commit("ni")}, "startni", []string{"change startni", "end"}},
+		{"committed as composed", "follows", []step{compose("ni"), set("the app's")}, []step{commit("ni")}, asComposed, heardFollows},
 		{"committed, the app rejects", "rejects", []step{compose("ni")}, []step{commit("你")}, "fixed", []string{"change fixed你", "end"}},
-		{"committed as composed, the app rejects", "rejects", []step{compose("ni")}, []step{commit("ni")}, "fixed", []string{"change fixedni", "end"}},
-		{"the focus lost", "follows", []step{compose("ni"), set("the app's")}, []step{post(follows.Blur)}, "startni", []string{"change startni", "end"}},
+		{"committed as composed, the app rejects", "rejects", []step{compose("ni")}, []step{commit("ni")}, "fixed", heardRejects},
+		{"the focus lost", "follows", []step{compose("ni"), set("the app's")}, []step{post(follows.Blur)}, asComposed, heardFollows},
+		{"sent, then committed as composed", "follows", []step{compose("ni"), send}, []step{commit("ni")}, "", []string{"end"}},
+		{"sent, then the focus lost", "follows", []step{compose("ni"), send}, []step{post(follows.Blur)}, "", []string{"end"}},
 		{"ended by the app", "follows", []step{compose("ni"), set("the app's")}, []step{post(follows.CommitComposition)}, "the app's", []string{"end"}},
 	} {
+		if strings.HasPrefix(c.name, "sent") && !inText {
+			continue // The press may end the composition itself, before OnPress.
+		}
 		id, ref, start := "id:"+c.field, follows, "start"
 		if c.field == "rejects" {
 			ref, start = rejects, "fixed"

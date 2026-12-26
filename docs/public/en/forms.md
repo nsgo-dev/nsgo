@@ -32,7 +32,7 @@ ui.Input{
 
 ## Values set while composing
 
-The field holds back a `Value` you set while an input method composes, so it never breaks the composition. If the user cancels, the field shows the last value you set, with no `OnChange`. If they commit, leaving the field included, that edit is newer: `OnChange` hears it and your value is dropped.
+The field holds back a `Value` you set while an input method composes, so it never breaks the composition. If the user cancels, the field shows the last value you set, with no `OnChange`. If they commit text `OnChange` hasn't heard, that edit is newer and your value is dropped. On macOS, iOS, Android and the web `OnChange` hears text as it's composed, so your value stays when that text is committed unchanged. On Windows and Linux `OnChange` hears it only on commit.
 
 ## Sending a draft
 

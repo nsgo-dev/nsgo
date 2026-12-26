@@ -272,7 +272,7 @@ func TestReplaced(t *testing.T) {
 	}
 }
 
-// TestCompositionsEndOverAHeldValue ends compositions a field keeps in its text while a value the app set waits: one with nothing committed gives the value unreported, and a commit is a newer edit.
+// TestCompositionsEndOverAHeldValue ends compositions a field keeps in its text while a value the app set waits: one that commits nothing, or the text the app has heard, gives the value unreported, and a commit of other text is a newer edit.
 func TestCompositionsEndOverAHeldValue(t *testing.T) {
 	compose := func(s *State, text string) {
 		s.Compose(true, text, nil, nil, s.Known())
@@ -331,11 +331,15 @@ func TestCompositionsEndOverAHeldValue(t *testing.T) {
 		}, "", false, []string{"start你"}},
 		{"committed as composed", nil, []string{"X"}, func(s *State) (string, bool) {
 			return s.Compose(false, "", nil, nil, "startni")
-		}, "", false, []string{"startni"}},
+		}, "X", true, nil},
+		{"committed as composed after a deletion, as in Safari", nil, []string{"X"}, func(s *State) (string, bool) {
+			s.Edited("start")
+			s.Edited("startni")
+			return s.Compose(false, "", nil, nil, "startni")
+		}, "X", true, nil},
 		{"committed as composed with no value", nil, nil, func(s *State) (string, bool) {
 			return s.Compose(false, "", nil, nil, "startni")
 		}, "", false, nil},
-		{"ended by the app", nil, []string{"X"}, func(s *State) (string, bool) { return s.End("startni") }, "X", true, nil},
 	} {
 		s, got := newState(driver.EventCompositionChange, driver.EventSelectionChange)
 		s.Inline = true

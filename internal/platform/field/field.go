@@ -73,7 +73,12 @@ func (s *State) Edited(text string) bool {
 	if s.Inline && s.composing && strings.Contains(text, s.composition) {
 		s.inText = s.composition
 	}
-	s.edit(text)
+	s.known = text
+	s.Count++
+	if s.Dispatch != nil {
+		// Always reported: the engine keeps the text.
+		s.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: s.ID, Text: text, Count: s.Count})
+	}
 	return true
 }
 
@@ -91,16 +96,6 @@ func (s *State) uncomposed(text string) bool {
 		if text[:at] == s.known[:at] && text[at:] == s.known[at+len(s.inText):] {
 			return true
 		}
-	}
-}
-
-// edit counts and reports an edit leaving text in the field.
-func (s *State) edit(text string) {
-	s.known = text
-	s.Count++
-	if s.Dispatch != nil {
-		// Always reported: the engine keeps the text.
-		s.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: s.ID, Text: text, Count: s.Count})
 	}
 }
 
@@ -124,11 +119,9 @@ func (s *State) Value(text string, count uint32) bool {
 // it ended), with an optional inner selection sel in UTF-16 units of text
 // (nil where the platform does not report one) and the clauses it styles
 // (nil where the platform does not say), and reports a change. When it
-// ends with nothing committed, it returns a value the app set meanwhile for
-// the backend to set, provided no edit came since. What the user committed is
-// an edit newer than that value, which drops it: one that left the text as it
-// was composed, which the engine knew before the app set the value, is
-// reported here. current is the field's text.
+// ends, it returns a value the app set meanwhile for the backend to set,
+// provided no edit came since and current, the field's text, is what the
+// engine knows, or that without the composition.
 func (s *State) Compose(composing bool, text string, sel *driver.TextRange, clauses []driver.CompositionClause, current string) (value string, apply bool) {
 	var compSel driver.TextRange
 	hasSel := false
@@ -150,13 +143,9 @@ func (s *State) Compose(composing bool, text string, sel *driver.TextRange, clau
 	}
 	s.composing, s.composition, s.compSel, s.hasCompSel, s.clauses = composing, text, compSel, hasSel, slices.Clone(clauses)
 	if !composing && s.held != nil {
-		h, fresh := s.held, s.Holds()
+		h := s.held
 		s.held = nil
-		switch {
-		case !fresh:
-		case current == s.known && s.inText != "":
-			s.edit(current)
-		case current == s.known || s.uncomposed(current):
+		if h.count >= s.Count && (current == s.known || s.uncomposed(current)) {
 			s.known = h.text
 			value, apply = h.text, true
 		}
@@ -176,14 +165,6 @@ func (s *State) Compose(composing bool, text string, sel *driver.TextRange, clau
 		Clauses:                 s.clauses,
 	})
 	return value, apply
-}
-
-// End is Compose ending a composition the app ends (Ref.CommitComposition) in a field that keeps it in its text: a value the app set during it replaces what was composed, which is no edit of the user's.
-func (s *State) End(current string) (value string, apply bool) {
-	if current == s.known {
-		s.inText = ""
-	}
-	return s.Compose(false, "", nil, nil, current)
 }
 
 // Holds reports whether a value the app set during the composition waits for its end, and is not stale.
