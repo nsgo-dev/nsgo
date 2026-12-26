@@ -28,6 +28,7 @@ package windows
 import (
 	"math"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -771,6 +772,9 @@ func (pt *preparedText) build() *comObject {
 		format.ptr(), f32(unbounded), f32(unboundedHeight), uintptr(unsafe.Pointer(&layout)))) {
 		return nil
 	}
+	if slices.Contains(pt.units, '\t') {
+		setTabStops(layout, format, float32(pt.style.LetterSpacing))
+	}
 	var spacing, layout4 *comObject
 	baseSize := max(float32(base.Size), 0.1)
 	for _, r := range pt.runs {
@@ -844,6 +848,23 @@ func (pt *preparedText) build() *comObject {
 		layout.callRange(layoutSetInlineObject, 0, a.pos, 1, pt.inlines[i].ptr())
 	}
 	return layout
+}
+
+// setTabStops puts layout's tab stops every eight spaces of format's font, letter spacing included, as CSS does: DirectWrite's default is four ems.
+func setTabStops(layout, format *comObject, letterSpacing float32) {
+	const n = 8
+	spaces := [n]uint16{' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '}
+	var measured *comObject
+	if failed(dwriteFactory().callF(dwCreateTextLayout, 0b11000, uintptr(unsafe.Pointer(&spaces[0])), n,
+		format.ptr(), f32(unbounded), f32(unboundedHeight), uintptr(unsafe.Pointer(&measured)))) {
+		return
+	}
+	var m textMetrics
+	measured.call(layoutGetMetrics, uintptr(unsafe.Pointer(&m)))
+	measured.release()
+	if stop := m.widthWithTrailing + n*letterSpacing; stop > 0 {
+		layout.callF(formatSetIncrementalTabStop, 1, f32(stop))
+	}
 }
 
 // paragraphStarts returns the first unit of each paragraph of units

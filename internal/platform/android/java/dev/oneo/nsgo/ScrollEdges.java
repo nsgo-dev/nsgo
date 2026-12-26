@@ -103,9 +103,7 @@ final class ScrollEdges extends FrameLayout {
 
     private void drawDecorated(Canvas canvas) {
         // Box keeps the outer shadows and outline outside the content clip.
-        int save = Box.begin(canvas, this);
-        drawContent(canvas);
-        Box.end(canvas, this, save);
+        Box.decorate(canvas, this, this::drawContent);
     }
 
     private void drawContent(Canvas canvas) {

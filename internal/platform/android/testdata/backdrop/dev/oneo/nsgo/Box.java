@@ -29,6 +29,12 @@ final class Box {
 
     float[] glassCorners(int width, int height) { return new float[4]; }
 
+    interface Painter {
+        void draw(Canvas canvas);
+    }
+
+    static void cut(Canvas canvas, View view, Painter painter) { painter.draw(canvas); }
+
     static int begin(Canvas canvas, View view) {
         if (!clips(view)) return -1;
         int save = canvas.save();
