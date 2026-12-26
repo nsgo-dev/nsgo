@@ -194,9 +194,23 @@ func TestDrawnFieldEditsSelectsAndIsCovered(t *testing.T) {
 	}
 	title := "nsgo-field"
 	hwnd := startApp(t, title+"||0|0|0|false", fieldApp(title), 320, 200)
-	// A click in the field focuses it.
+	// A click in the field focuses it, once it is laid out: the title can come first.
 	var px, py int32
-	onMain(t, hwnd, func(w *window) { px, py = w.px(100), w.px(30) })
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var hit bool
+		onMain(t, hwnd, func(w *window) {
+			px, py = w.px(100), w.px(30)
+			for _, v := range w.views {
+				hit = hit || v != nil && v.field != nil && v.frame.Size.Width > 0
+			}
+		})
+		if hit {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the field was not laid out")
+		}
+	}
 	click(t, hwnd, px, py)
 	waitForTitle(t, hwnd, title+"||1|0|0|false", 5*time.Second)
 
