@@ -886,8 +886,14 @@ func (op DrawOp) Composite() CompositeOp { return CompositeOp(op.attr) }
 // TextAlign returns the text alignment of a text or DrawTextAlign op.
 func (op DrawOp) TextAlign() TextAlign { return TextAlign(op.attr) }
 
-// ColorSpace returns the color space override of an image, vertices, or atlas op.
-func (op DrawOp) ColorSpace() ImageColorSpace { return ImageColorSpace(op.attr) }
+// ColorSpace returns the color space set for the image of a DrawImage, DrawVertices or DrawAtlas op, and sRGB for any other op, whose attr is a cap, a join or the like.
+func (op DrawOp) ColorSpace() ImageColorSpace {
+	switch op.Kind {
+	case DrawImage, DrawVertices, DrawAtlas:
+		return ImageColorSpace(op.attr)
+	}
+	return ImageColorSpaceSRGB
+}
 
 // TextBaseline returns the text baseline of a text or DrawTextBaseline op.
 func (op DrawOp) TextBaseline() TextBaseline { return TextBaseline(op.attr2) }

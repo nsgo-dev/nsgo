@@ -69,3 +69,17 @@ func TestDrawingSetColorSpaceAndPrecedence(t *testing.T) {
 		t.Fatalf("after Reset, ImageColorSpace = %v, want ImageColorSpaceSRGB", got)
 	}
 }
+
+// TestOnlyImagesHaveAColorSpace covers the ops that keep something else where an image keeps its color space: taken for one, they gave a browser's whole canvas a wide color space.
+func TestOnlyImagesHaveAColorSpace(t *testing.T) {
+	d := NewDrawing(nil)
+	d.SetLineCap(CapRound).SetLineJoin(JoinRound).SetComposite(CompositeSourceIn).SetTextAlign(TextAlignCenter).FillText("a", 0, 0, Font{Size: 12})
+	for i := range d.Ops {
+		if d.Ops[i].attr == 0 {
+			t.Errorf("op %d of kind %v keeps nothing there", i, d.Ops[i].Kind)
+		}
+		if got := d.ImageColorSpace(&d.Ops[i]); got != ImageColorSpaceSRGB {
+			t.Errorf("op %d of kind %v has the color space %v, want sRGB", i, d.Ops[i].Kind, got)
+		}
+	}
+}
