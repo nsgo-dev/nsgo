@@ -1122,6 +1122,7 @@ jobs:
           "$NSGO" test -run '^(TestWICWebPDecode|TestWICWebPAnimationBlendingAndDisposal)$' ./internal/platform/windows
           "$NSGO" test -trace -run '^TestWindowsAudio' ./internal/platform/windows
           "$NSGO" test -run '^TestToast' ./internal/platform/windows
+          "$NSGO" test -run '^(TestWICDecoderRegistration|TestWICDecoderMIMETypes)$' ./internal/platform/windows
           "$NSGO" test -run '^TestInstance' ./internal/platform/windows
       - name: Test nsgotest widgets and windowless canvas shaders
         shell: bash

@@ -32,6 +32,7 @@ func TestWICDecoderRegistration(t *testing.T) {
 		want bool
 	}{
 		{"image/png", true},
+		{"image/tif", true}, // not the first type its codec lists
 		{"image/x-nsgo-test-no-decoder", false},
 	} {
 		if got, err := wicHasDecoder(factory, test.mime); got != test.want || err != nil {
