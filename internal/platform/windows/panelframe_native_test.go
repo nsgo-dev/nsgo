@@ -16,12 +16,18 @@ import (
 
 func openNativeFramePanel(t *testing.T, dock core.PanelDock, content func(*core.Scope) core.Node) (uintptr, *window, *testOpen) {
 	t.Helper()
+	return openNativePanel(t, core.PanelOptions{Width: 160, Height: 100, NoActivate: true, Dock: dock}, content)
+}
+
+// openNativePanel opens an app whose one panel, of opts, shows.
+func openNativePanel(t *testing.T, opts core.PanelOptions, content func(*core.Scope) core.Node) (uintptr, *window, *testOpen) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("opens a native panel")
 	}
 	test := &testOpen{ready: make(chan *window, 1), options: testhost.Options{Environment: testhost.EnvironmentPin{Full: &driver.Environment{}}}}
 	root := startAppWith(t, core.AppRoot(func(cx *core.Scope) {
-		cx.OpenPanel(core.PanelOptions{Width: 160, Height: 100, NoActivate: true, Dock: dock}, content)
+		cx.OpenPanel(opts, content)
 	}), Options{Title: "nsgo-native-" + t.Name(), Width: 300, Height: 200, Hidden: true, test: test})
 	var panel *window
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {

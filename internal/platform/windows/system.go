@@ -1715,6 +1715,29 @@ func (w *window) raiseTopmost() {
 	setWindowPos.Call(w.hwnd, hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
 }
 
+// placeShownPanel places an undocked panel about to show: beside its anchor, at the default spot, or where it is when the app or the user's drag gave it a frame.
+func (w *window) placeShownPanel() {
+	if w.anchor != 0 || w.placement != driver.WindowPlaceDefault {
+		w.panelFramed = false
+	}
+	if w.panelFramed {
+		w.placePanelInPlace()
+		return
+	}
+	w.placePanel(w.anchor, w.anchorBounds, w.placement, w.align)
+}
+
+// placePanelInPlace sets a panel with a system backdrop to the rectangle it has, in the window's own pixels so no rounding moves or sizes it. DWM can leave a popup's backdrop at its opaque fallback color as it shows or takes the focus back until SetWindowPos gives it a position and a size (#6504). A drag by hand and a frame in motion place the panel themselves, and go on.
+func (w *window) placePanelInPlace() {
+	if w.hwnd == 0 || !w.visible || w.destroying || w.material == driver.WindowMaterialNone || w.sizeMoving || w.panelMotion.Active() || isIconicWindow(w.hwnd) {
+		return
+	}
+	var r rect
+	if ok, _, _ := getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&r))); ok != 0 {
+		w.setWindowPosAt(r.Left, r.Top, r.Right-r.Left, r.Bottom-r.Top)
+	}
+}
+
 // placePanel moves a panel beside the rectangle beside on side aligned by align when side is set (core.Window.ShowAt), inside the work area of the monitor that holds its center, else beside tray icon anchor, else, with no anchor or none the shell places, to the upper middle of the monitor with the pointer, as macOS shows it.
 func (w *window) placePanel(anchor uint32, beside driver.Bounds, side driver.WindowPlacement, align driver.WindowAlign) {
 	w.panelFrameSerial++

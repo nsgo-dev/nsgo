@@ -2688,12 +2688,7 @@ func (w *window) presentFirst() {
 	}
 	w.visible = true
 	if w.kind == driver.SurfacePanel {
-		if w.anchor != 0 || w.placement != driver.WindowPlaceDefault {
-			w.panelFramed = false
-			w.placePanel(w.anchor, w.anchorBounds, w.placement, w.align)
-		} else if !w.panelFramed {
-			w.placePanel(w.anchor, w.anchorBounds, w.placement, w.align)
-		}
+		w.placeShownPanel()
 		w.orderFront()
 		return
 	}
@@ -3954,6 +3949,9 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		}
 		return 0
 	case wmActivate:
+		if wParam&0xffff != 0 && w.kind == driver.SurfacePanel {
+			w.post(w.placePanelInPlace) // once the activation is over
+		}
 		if wParam&0xffff == 0 {
 			// WA_INACTIVE: a click under way ends, and activating another
 			// window (same app or another app) dismisses this window's overlay
