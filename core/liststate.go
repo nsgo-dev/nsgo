@@ -56,7 +56,8 @@ type listState struct {
 	mirrored bool
 	// endAligned rests the list at its end (ListAlignEnd): content
 	// shorter than the viewport sits at its end, after lead.
-	endAligned bool
+	endAligned   bool
+	followPaused bool
 	// followEnd is AutoscrollToBottomThreshold, or negative when the
 	// list does not follow its end.
 	followEnd Points
@@ -551,7 +552,7 @@ func (s *listState) spliceKept(at, removed, inserted int, kept keptIndex) {
 		s.pin = &listPin{end: true}
 	}
 	if anchored {
-		if !s.inverted && fromTop > 0 && moved > anchor {
+		if !s.inverted && fromTop >= 0 && moved > anchor {
 			s.spliceRow = s.rowOf(moved) + 1
 		}
 		if s.inverted {
@@ -852,7 +853,9 @@ func (s *listState) anchorEndStep(commit int, beforeAnchor Points, allowAnimate 
 	}
 	end := s.ownEnd()
 	if !s.inverted {
-		if s.followEnd < 0 {
+		if s.followEnd < 0 || s.followPaused {
+			s.anchoredEnd = end
+			s.cancelFollowAnim()
 			return 0, 0, false, false
 		}
 		was := s.anchoredEnd
@@ -965,7 +968,7 @@ func (s *listState) anchorEndStep(commit int, beforeAnchor Points, allowAnimate 
 			return 0, 0, false, false
 		}
 		d = end - s.offset
-	} else if last := s.endOffset(); !s.chat() && s.followEnd >= 0 && s.pin == nil && end != s.anchoredEnd &&
+	} else if last := s.endOffset(); !s.chat() && s.followEnd >= 0 && !s.followPaused && s.pin == nil && end != s.anchoredEnd &&
 		!s.userOwnsScroll(now) && s.offset-beforeAnchor-last <= s.followEnd {
 		// Right to left the last item is at the left, which stays where it is as rows arrive there.
 		d = last - s.offset
