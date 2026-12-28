@@ -365,6 +365,12 @@ func (p *player) drawCompressedMetal(op *driver.DrawOp, src driver.ImageSource, 
 	binary.LittleEndian.PutUint32(ubuf[4:8], math.Float32bits(float32(im.height)))
 	binary.LittleEndian.PutUint32(ubuf[8:12], flags)
 
+	st := p.st()
+	alpha := st.alpha
+	if op.Kind == driver.DrawAtlas && st.composite.Unbounded() && !st.shadow {
+		pass.FadeEach(alpha) // as composed does
+		alpha = 1
+	}
 	w, h := pass.Bounds.Dx(), pass.Bounds.Dy()
 	img := renderCompressedCanvasPass(state, w, h, pass.Pack(nil, false), len(pass.Vertices), ubuf[:], im.metal)
 	if img == 0 {
@@ -372,6 +378,7 @@ func (p *player) drawCompressedMetal(op *driver.DrawOp, src driver.ImageSource, 
 	}
 	defer Release(img)
 	cgContextSaveGState(p.ctx)
+	cgContextSetAlpha(p.ctx, alpha)
 	cgContextConcatCTM(p.ctx, ctm.invert())
 	p.drawImage(img, float64(pass.Bounds.Min.X), float64(pass.Bounds.Min.Y), float64(w), float64(h), driver.ImageSamplingNearest)
 	cgContextRestoreGState(p.ctx)

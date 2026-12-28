@@ -118,7 +118,7 @@ func (p *player) atlas(op *driver.DrawOp) {
 	effSrc := *imgSrc
 	effSrc.ColorSpace = p.drawing.ImageColorSpace(op)
 	if effSrc.Offscreen != nil {
-		p.atlasImages(op, sprites)
+		p.composed(func() { p.atlasImages(op, sprites) })
 		return
 	}
 	var im *loadedImage
@@ -141,7 +141,29 @@ func (p *player) atlas(op *driver.DrawOp) {
 	if p.atlasFast(op, &effSrc, sprites, im) {
 		return
 	}
-	p.atlasCG(op, effSrc, sprites, im)
+	p.composed(func() { p.atlasCG(op, effSrc, sprites, im) })
+}
+
+// composed runs draw, which draws an atlas sprite by sprite. Under an operator that clears around what is drawn, the sprites draw over each other in a transparency layer, which meets the canvas once. Under a shadow each sprite meets the canvas by itself.
+func (p *player) composed(draw func()) {
+	st := p.st()
+	composite := st.composite
+	if !composite.Unbounded() || st.shadow {
+		draw()
+		return
+	}
+	cgContextSaveGState(p.ctx)
+	cgContextSetAlpha(p.ctx, 1)
+	cgContextBeginTransparency(p.ctx, 0)
+	cgContextSaveGState(p.ctx)
+	cgContextSetBlendMode(p.ctx, 0)
+	cgContextSetAlpha(p.ctx, st.alpha)
+	st.composite = driver.CompositeSourceOver
+	draw()
+	st.composite = composite
+	cgContextRestoreGState(p.ctx)
+	p.draw(true, func() { cgContextEndTransparency(p.ctx) })
+	cgContextRestoreGState(p.ctx)
 }
 
 // atlasColorParts splits a sprite's Color into an opaque RGB tint (untinted

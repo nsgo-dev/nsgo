@@ -307,12 +307,17 @@ func (p *Pass) Fade(op *driver.DrawOp, alpha float64) float64 {
 	if !op.Dither() || op.Kind != driver.DrawShader && op.Kind != driver.DrawImage {
 		return alpha
 	}
+	p.FadeEach(alpha)
+	return 1
+}
+
+// FadeEach fades each of the pass's sprites or triangles by alpha, which then show through each other.
+func (p *Pass) FadeEach(alpha float64) {
 	a := float32(alpha)
 	for i := range p.Vertices {
 		v := &p.Vertices[i]
 		v.R, v.G, v.B, v.A = v.R*a, v.G*a, v.B*a, v.A*a
 	}
-	return 1
 }
 
 // premultiplied returns c's components from 0 to 1, premultiplied.
