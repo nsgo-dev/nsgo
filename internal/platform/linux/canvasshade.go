@@ -486,7 +486,7 @@ func (p *canvasPlayer) shadeSource(src driver.ImageSource) *shadeSource {
 		p.waited = p.waited || (s != nil && s.load != nil)
 		return nil
 	}
-	return &shadeSource{pic: s.pic, w: s.pic.width, h: s.pic.height, points: natural(s)}
+	return &shadeSource{pic: s.pic, w: s.pic.width, h: s.pic.height, points: s.naturalAt(src.Size)}
 }
 
 // bindTexture binds src's texture to the active unit, uploading it unless

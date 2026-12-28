@@ -1063,7 +1063,7 @@ func (p *canvasPlayer) image(op *driver.DrawOp) {
 		if surf == 0 {
 			return
 		}
-		pw, ph, nat = s.pic.width, s.pic.height, natural(s)
+		pw, ph, nat = s.pic.width, s.pic.height, s.naturalAt(imgSrc.Size)
 	}
 	p.drawImage(op, surf, pw, ph, nat)
 }

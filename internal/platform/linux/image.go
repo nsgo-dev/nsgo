@@ -1075,12 +1075,15 @@ func (w *window) fit(v *view, s *imageSlot, r rect) rect {
 		w: float64(b.Size.Width), h: float64(b.Size.Height)}
 }
 
-// natural returns the size in points s's picture shows at: the size its
-// source declares, an SVG's intrinsic size, or its pixels over the
-// density its URI's "@2x" declares.
+// natural returns the size in points s's picture shows at.
 func natural(s *imageSlot) driver.Size {
-	if driver.ValidImageSize(s.src.Size) {
-		return s.src.Size
+	return s.naturalAt(s.src.Size)
+}
+
+// naturalAt returns the size in points s's picture shows at for a source that declares size: that size, an SVG's intrinsic size, or its pixels over the density its URI's "@2x" declares. A canvas draws one slot for every size its picture is declared at.
+func (s *imageSlot) naturalAt(size driver.Size) driver.Size {
+	if driver.ValidImageSize(size) {
+		return size
 	}
 	if s.pic.vector {
 		return s.pic.size

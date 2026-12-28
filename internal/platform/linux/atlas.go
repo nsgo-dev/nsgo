@@ -33,7 +33,7 @@ func (p *canvasPlayer) atlas(op *driver.DrawOp) {
 		return
 	}
 	src := slot.surfaceOf(0)
-	nat := natural(slot)
+	nat := slot.naturalAt(imgSrc.Size)
 	if src == 0 || nat.Width <= 0 || nat.Height <= 0 {
 		return
 	}
