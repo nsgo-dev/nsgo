@@ -35,11 +35,12 @@ func useVertices(vertices func(*canvasPlayer, *driver.DrawOp)) {
 func wholeMesh(c *canvasPlayer, op *driver.DrawOp) {
 	m := c.st.ctm.then(c.world)
 	src := *c.drawing.Image(op)
+	raster := driver.ImageSource{Pixels: canvasmesh.Raster(c.drawing, op, canvasmesh.RGBA(src.Pixels, src.Size),
+		float64(c.p.scale)*max(math.Hypot(m.a, m.b), math.Hypot(m.c, m.d)))}
 	var slot imageSlot
-	slot.showPixels(driver.ImageSource{Pixels: canvasmesh.Raster(c.drawing, op, canvasmesh.RGBA(src.Pixels, src.Size),
-		float64(c.p.scale)*max(math.Hypot(m.a, m.b), math.Hypot(m.c, m.d)))})
+	slot.showPixels(raster)
 	defer slot.reset(driver.ImageSource{})
-	c.drawImage(op, &slot)
+	c.drawImage(op, &slot, raster)
 }
 
 // TestCutMeshesMatchWholeOnes compares meshes cut to what shows with whole ones.

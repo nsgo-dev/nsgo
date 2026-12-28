@@ -64,6 +64,12 @@ func DrawImageSizePicture(d *driver.Drawing) {
 	}
 }
 
+// ImageSizeOffscreenSource makes the picture as an offscreen canvas drawn by DrawImageSizePicture.
+func ImageSizeOffscreenSource(d *driver.Drawing, id uint64) driver.ImageSource {
+	DrawImageSizePicture(d)
+	return driver.ImageSource{Offscreen: &driver.OffscreenCanvas{ID: id, Version: 1, Size: ImageSizeOffscreen, Scale: 1, Drawing: d}}
+}
+
 // imageSizeBoxes are where the sample shows the picture's columns from left and rows from top on.
 var imageSizeBoxes = []struct {
 	name                  string

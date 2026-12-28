@@ -2110,7 +2110,7 @@ func (s ImageSource) PixelScales(w, h, density float64) (x, y float64) {
 	if !ValidImageSize(s.Size) || s.Offscreen != nil && s.Size == s.Offscreen.Size {
 		return density, density
 	}
-	return w / float64(s.Size.Width), h / float64(s.Size.Height)
+	return w / max(float64(s.Size.Width), 1e-9), h / max(float64(s.Size.Height), 1e-9)
 }
 
 // Key returns a string naming the image s loads, for caches: its URI, a digest of its bytes or compressed blocks, an offscreen canvas's ID and version, or where its pixels are and their version. Bytes are named by what they hold, not where: a collected buffer's address can come back in a new buffer of the same length, which must not be handed the image cached for the old one (#738). A buffer is hashed only the first time.

@@ -234,7 +234,7 @@ func (c *canvasPlayer) shade(op *driver.DrawOp) bool {
 			if first = s.shadeTexture(g); first == nil {
 				return false
 			}
-			nat = natural(s)
+			nat = s.naturalAt(imgSrc.Size)
 		}
 		size = canvasshade.Image{W: float64(nat.Width), H: float64(nat.Height), PixelsW: first.w, PixelsH: first.h}
 	}

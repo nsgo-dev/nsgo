@@ -47,7 +47,7 @@ func (c *canvasPlayer) vertices(op *driver.DrawOp) {
 		}
 		pic := slot.pic
 		texture = canvasmesh.Texture{Pix: pic.frames[0].Pix, Width: pic.width, Height: pic.height,
-			Stride: pic.width * 4, Points: natural(slot), BGRA: true}
+			Stride: pic.width * 4, Points: slot.naturalAt(src.Size), BGRA: true}
 	}
 	if len(texture.Pix) == 0 {
 		return

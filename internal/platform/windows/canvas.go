@@ -1297,30 +1297,38 @@ func (c *canvasPlayer) image(op *driver.DrawOp) {
 		c.waited = c.waited || (s != nil && s.load != nil)
 		return
 	}
-	c.drawImage(op, s)
+	c.drawImage(op, s, effSrc)
 }
 
-func (c *canvasPlayer) drawImage(op *driver.DrawOp, s *imageSlot) {
+// drawImage draws op's image, src, whose picture s holds.
+func (c *canvasPlayer) drawImage(op *driver.DrawOp, s *imageSlot, src driver.ImageSource) {
 	bmp := s.canvasBitmap(c.p.dc, op)
 	if bmp == nil {
 		return
 	}
-	nat := natural(s)
+	nat := s.naturalAt(src.Size)
 	w, h := op.W, op.H
 	if w == 0 && h == 0 {
 		w, h = float32(nat.Width), float32(nat.Height)
 	}
-	src := rectF{0, 0, float32(s.pic.width), float32(s.pic.height)}
+	crop := rectF{0, 0, float32(s.pic.width), float32(s.pic.height)}
 	if op.X2 != 0 || op.Y2 != 0 {
-		k := float32(s.pic.width) / max(float32(nat.Width), 1e-3)
-		src = canvasImageCrop(op.X1, op.Y1, op.X2, op.Y2, k)
+		kx, ky := s.pixelScales(src)
+		crop = canvasImageCrop(op.X1, op.Y1, op.X2, op.Y2, kx, ky)
 	}
 	dst := rectF{op.X, op.Y, op.X + w, op.Y + h}
-	c.paintBitmap(bmp, src, dst, c.st.alpha, c.st.ctm, op.Sampling())
+	c.paintBitmap(bmp, crop, dst, c.st.alpha, c.st.ctm, op.Sampling())
 }
 
-func canvasImageCrop(x, y, w, h, scale float32) rectF {
-	return rectF{x * scale, y * scale, (x + w) * scale, (y + h) * scale}
+// pixelScales returns the pixels a point of src's picture, which s holds, has across and down.
+func (s *imageSlot) pixelScales(src driver.ImageSource) (kx, ky float32) {
+	density := float32(s.pic.width) / max(float32(s.naturalAt(driver.Size{}).Width), 1e-3)
+	x, y := src.PixelScales(float64(s.pic.width), float64(s.pic.height), float64(density))
+	return float32(x), float32(y)
+}
+
+func canvasImageCrop(x, y, w, h, kx, ky float32) rectF {
+	return rectF{x * kx, y * ky, (x + w) * kx, (y + h) * ky}
 }
 
 func (c *canvasPlayer) paintBitmap(bmp *comObject, src, dst rectF, alpha float32, transform matrix, sampling driver.ImageSampling) {
