@@ -135,6 +135,9 @@ final class InputField extends EditText {
     private String composedInText = "";
     private String pendingText;
     private long pendingCount;
+    /** The count of a selection the app set during a composition, 0 for none, as field.State's selectionCount, and its range. */
+    private long pendingSelection;
+    private int pendingStart, pendingEnd;
     /** Inside the text watcher, where replacing the text would corrupt the IME's edit. */
     private boolean watching;
     private int selStart = -1, selEnd = -1;
@@ -325,6 +328,7 @@ final class InputField extends EditText {
             selectionDue = true;
             return;
         }
+        if (!inComposition && holdsSelection()) return; // about to be replaced
         selStart = start;
         selEnd = end;
         listener.send(Protocol.EVENT_SELECTION_CHANGE, Math.max(start, end), Math.min(start, end), "", shown());
@@ -967,7 +971,7 @@ final class InputField extends EditText {
         if (listener.has(Protocol.EVENT_COMPOSITION_CHANGE)) {
             listener.composition(composedNow, detail, !now);
         }
-        if (!now && pendingText != null) {
+        if (!now && (pendingText != null || holdsSelection())) {
             // Not from inside the text watcher: the edit that ended the
             // composition is still in progress there.
             if (watching) post(this::applyPending);
@@ -984,11 +988,20 @@ final class InputField extends EditText {
     }
 
     private void applyPending() {
-        if (inComposition || pendingText == null) return;
-        String text = pendingText;
-        pendingText = null;
-        setValue(text, pendingCount);
+        if (inComposition) return;
+        // Before setValue, which gives count the app's.
+        boolean select = holdsSelection();
+        pendingSelection = 0;
+        if (pendingText != null) {
+            String text = pendingText;
+            pendingText = null;
+            setValue(text, pendingCount);
+        }
+        if (select) select(pendingStart, pendingEnd, 0);
     }
+
+    /** Whether a selection the app set during the composition waits, and the user has not edited the text since. */
+    private boolean holdsSelection() { return pendingSelection > count; }
 
     /** driver.CaretAfter, a caret's place once the app replaces old by text. */
     static int caretAfter(String old, int caret, String text) {
@@ -1001,8 +1014,9 @@ final class InputField extends EditText {
         return at;
     }
 
-    /** ItemInputValue: the app's text unless the user typed since it saw count. */
+    /** ItemInputValue: the app's text unless the user typed since it saw count. It drops a selection held from before it, as field.State's Value. */
     void setValue(String text, long count) {
+        if (count >= this.count) pendingSelection = 0;
         if (inComposition) {
             pendingText = text;
             pendingCount = count;
@@ -1085,9 +1099,16 @@ final class InputField extends EditText {
         }
     }
 
-    /** ItemSelection: selects start to end, clamped to the text, unless count, one more than the edits the app had seen, says it chose them in a text the field no longer shows, or does not show yet. As field.State's Late. */
+    /** ItemSelection: selects start to end, clamped to the text, unless the user edited the text since the app chose them: count is one more than the edits it had seen, 0 for any. One that comes during a composition is held until it ends, after the value that waits for that. As field.State's Select. */
     void select(int start, int end, long count) {
-        if (count > 0 && (count - 1 < this.count || pendingText != null && pendingCount >= this.count)) return;
+        if (count == 0) count = this.count + 1;
+        if (count <= this.count) return;
+        if (inComposition || holdsSelection() || pendingText != null && pendingCount >= this.count) {
+            pendingSelection = count;
+            pendingStart = start;
+            pendingEnd = end;
+            return;
+        }
         int length = length();
         int s = Math.min(Math.max(start, 0), length);
         applying = true;

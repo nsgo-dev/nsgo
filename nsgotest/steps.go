@@ -1288,7 +1288,7 @@ func (a *App) masksText(selector string) bool {
 // Compose has an input method compose text in the field selector names;
 // "" ends the composition, after the Type of what it commits, or Commit
 // commits it, and Escape no binding takes drops it, as the input method does.
-// While it lasts the field holds the values the app sets, as platforms do.
+// While it lasts the field holds the values and selections the app sets, as platforms do.
 // With InlineComposition the field's text holds it at the caret and OnChange
 // hears it, as on macOS, iOS, Android and the web; Commit then commits it.
 // Under nsgo test -target it goes through the platform's
@@ -1302,6 +1302,8 @@ func (a *App) Compose(selector, text string) {
 		a.done()
 		return
 	}
+	// What the app set before the step reaches the field before the composition, which would hold it.
+	a.Settle()
 	v := a.Find(selector)
 	if text != "" {
 		v.Composing = text
@@ -1350,13 +1352,7 @@ func (a *App) endComposition(v *View) {
 	if v.Events.Has(driver.EventCompositionChange) {
 		a.dispatch(driver.Event{Kind: driver.EventCompositionChange, ID: v.ID, Finished: true})
 	}
-	if it := v.held; it != nil {
-		v.held = nil
-		if a.edits[v.ID] <= it.Count {
-			v.setValue(it.Value)
-			a.syncInputContent(v)
-		}
-	}
+	a.setHeld(v)
 }
 
 // Commit has the input method composing in the field selector names

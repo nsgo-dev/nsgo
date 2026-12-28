@@ -616,6 +616,28 @@ func (in *input) compose(composing bool, marked string, selRange *driver.TextRan
 	} else if apply {
 		in.replaceText(value)
 	}
+	if !composing {
+		in.selectLater()
+	}
+}
+
+// selectLater selects what the app set during a composition once UIKit is done with the edit that ended it, which leaves its own caret.
+func (in *input) selectLater() {
+	if !in.fs.HoldsSelection() {
+		return
+	}
+	apple.OnMain(func() {
+		if v := views[in.field]; v != nil && v.input == in {
+			in.selectHeld()
+		}
+	})
+}
+
+// selectHeld selects what the app set during a composition, if it has ended.
+func (in *input) selectHeld() {
+	if r, ok := in.fs.TakeSelection(); ok {
+		in.setSelection(r)
+	}
 }
 
 // replaceLater puts the app's text in the field once UIKit is done with the edit that cancelled a composition: it goes on to change the text by the ranges it had before. An edit or a value that comes first wins.
@@ -799,6 +821,7 @@ func (in *input) commitComposition() {
 	in.updatePlaceholder()
 	in.fs.Edited(in.text())
 	in.compose(false, "", nil)
+	in.selectHeld()
 }
 
 // insertText is ItemInsertText: replaces the current selection (or inserts at

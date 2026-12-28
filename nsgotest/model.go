@@ -101,7 +101,8 @@ type View struct {
 	Composing string
 	held      *driver.MountItem
 	// inText is where the text holds what is composed, in UTF-16 units, empty when it does not (InlineComposition).
-	inText driver.TextRange
+	inText  driver.TextRange
+	heldSel *driver.MountItem // an ItemSelection
 	// Screen is a screen's system header, sent where the environment
 	// has HeaderHeight; Modal a modal's config.
 	Screen    ScreenConfig
@@ -1008,6 +1009,9 @@ func (a *App) apply(b *driver.MountBatch) {
 			}
 			resized = append(resized, v)
 		case driver.ItemInputValue:
+			if a.edits[it.ID] <= it.Count {
+				v.heldSel = nil // one in the text the value replaces
+			}
 			if v.Composing != "" {
 				held := it
 				v.held = &held
@@ -1016,9 +1020,14 @@ func (a *App) apply(b *driver.MountBatch) {
 				resized = append(resized, v)
 			}
 		case driver.ItemSelection:
-			n := driver.UTF16Len(v.Text)
-			r := it.Selection
-			v.Selection = driver.TextRange{Start: min(max(r.Start, 0), n), End: min(max(r.End, 0), n)}
+			if it.Count == 0 {
+				it.Count = a.edits[it.ID] + 1
+			}
+			held := it
+			v.heldSel = &held
+			if v.Composing == "" {
+				a.setHeld(v)
+			}
 		case driver.ItemFocusStart:
 			a.focusStart, a.focusStartIn = it.ID, it.Parent
 			if it.ID != 0 {
@@ -2524,12 +2533,20 @@ func (a *App) commitComposingOnEnd(v *View) {
 	if v.Events.Has(driver.EventCompositionChange) {
 		a.post(driver.Event{Kind: driver.EventCompositionChange, ID: v.ID, Finished: true})
 	}
-	if it := v.held; it != nil {
-		v.held = nil
-		if a.edits[v.ID] <= it.Count {
-			v.setValue(it.Value)
-			a.syncInputContent(v)
-		}
+	a.setHeld(v)
+}
+
+// setHeld sets what the app set while v composed, the value and then the selection, unless the user edited the text since, as field.State has platforms do.
+func (a *App) setHeld(v *View) {
+	value, sel := v.held, v.heldSel
+	v.held, v.heldSel = nil, nil
+	if value != nil && a.edits[v.ID] <= value.Count {
+		v.setValue(value.Value)
+		a.syncInputContent(v)
+	}
+	if sel != nil && a.edits[v.ID] < sel.Count {
+		n := driver.UTF16Len(v.Text)
+		v.Selection = driver.TextRange{Start: min(max(sel.Selection.Start, 0), n), End: min(max(sel.Selection.End, 0), n)}
 	}
 }
 
@@ -2546,9 +2563,7 @@ func (a *App) commitComposition(v *View) {
 	if v.Events.Has(driver.EventCompositionChange) {
 		a.post(driver.Event{Kind: driver.EventCompositionChange, ID: v.ID, Finished: true})
 	}
-	v.setValue(v.held.Value)
-	v.held = nil
-	a.syncInputContent(v)
+	a.setHeld(v)
 }
 
 // insertText is ItemInsertText in headless mode: replaces v's current

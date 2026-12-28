@@ -2729,7 +2729,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemInputValue:
 			v.input.value(it.Value, it.Count)
 		case driver.ItemSelection:
-			if v.input != nil && !v.input.fs.Late(it.Count) {
+			if v.input != nil && v.input.fs.Select(it.Selection, it.Count) {
 				v.input.setSelection(it.Selection)
 			}
 		case driver.ItemInsertText:

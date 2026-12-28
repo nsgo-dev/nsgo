@@ -280,11 +280,22 @@ func (s *surface) compose(v *view, composing bool, text string) {
 		in.fs.Compose(composing, text, selection, nil, in.fs.Known())
 		if !composing {
 			s.showDocument(v)
+			s.selectHeld(v)
 		}
 		return
 	}
 	if value, apply := v.input.fs.Compose(composing, text, selection, nil, el.Get("value").String()); apply {
 		s.setFieldValue(v, value)
+	}
+	if !composing {
+		s.selectHeld(v)
+	}
+}
+
+// selectHeld selects what the app set during a composition that has ended.
+func (s *surface) selectHeld(v *view) {
+	if r, ok := v.input.fs.TakeSelection(); ok {
+		s.selectInput(v, r)
 	}
 }
 

@@ -37,6 +37,9 @@ func RunTextIMECorpus(t *testing.T, opts ...Option) {
 	t.Run("ValueSetMidComposition", func(t *testing.T) {
 		ContractTextIMEValueSetMidComposition(t, opts...)
 	})
+	t.Run("SelectionSetMidComposition", func(t *testing.T) {
+		ContractTextIMESelectionSetMidComposition(t, opts...)
+	})
 	t.Run("WindowTeardownMidComposition", func(t *testing.T) {
 		ContractTextIMEWindowTeardownMidComposition(t, opts...)
 	})
@@ -732,6 +735,118 @@ func ContractTextIMEValueSetMidComposition(t *testing.T, opts ...Option) {
 		if len(changes) != 1 || strings.Replace(changes[0], "!", "", 1) != c.want {
 			t.Errorf("%s: typing after it reported %q, want one change of %q", c.name, changes, c.want)
 		}
+	}
+}
+
+// ContractTextIMESelectionSetMidComposition verifies that a selection the app sets while an input method composes, alone or after a Value, leaves the composition be, and that the field takes it, after the value, as the composition ends, unless the text was edited or a value set since.
+func ContractTextIMESelectionSetMidComposition(t *testing.T, opts ...Option) {
+	t.Helper()
+
+	var (
+		mu    sync.Mutex
+		text  string // the app heard last
+		ended int
+		value *core.Signal[string]
+		ref   = &core.Ref{}
+	)
+	app := Start(t, func(cx *core.Scope) core.Node {
+		value = core.NewSignal(cx, "")
+		return core.View{
+			Style: core.Style{Padding: core.All(12)},
+			Children: []core.Node{core.Input{
+				TestID: "field", Ref: ref, Value: value.Get,
+				Style: core.Style{Width: core.Pt(300), Height: core.Pt(36)},
+				OnChange: func(s string) {
+					mu.Lock()
+					text = s
+					mu.Unlock()
+					value.Set(s)
+				},
+				OnCompositionChange: func(c core.Composition) {
+					if !c.Composing {
+						mu.Lock()
+						ended++
+						mu.Unlock()
+					}
+				},
+			}},
+		}
+	}, contractOpts(opts, Size(340, 120))...)
+
+	const id = "id:field"
+	// In a field that keeps the composition in its text, cancelling it is an edit, and committing it as composed is none.
+	inText := slices.Contains([]string{"macos", "ios", "ios_simulator", "tvos", "tvos_simulator", "android", "web"}, Target()) || Target() == "" && app.inlineComposition
+	pick := func(in, out string) string {
+		if inText {
+			return in
+		}
+		return out
+	}
+	cancel := func() { app.Compose(id, "") }
+	commit := func(s string) func() { return func() { app.Commit(id, s) } }
+	end := func() { app.Post(ref.CommitComposition) }
+	const selectsFirst = "cancelled, with a value after the selection"
+	for _, c := range []struct {
+		name, value string // the app's value, "" for none
+		end         func()
+		want        string // once a "!" is typed at the caret
+	}{
+		{"cancelled", "", cancel, pick("start!", "s!tart")},
+		{"committed", "", commit("你"), "start你!"},
+		{"committed as composed", "", commit("ni"), pick("s!tartni", "startni!")},
+		{"ended by the app", "", end, pick("s!tartni", "startni!")},
+		{"cancelled, with a value", "the app's", cancel, "t!he app's"},
+		{"committed, with a value", "the app's", commit("你"), "the app's你!"},
+		{"committed as composed, with a value", "the app's", commit("ni"), pick("t!he app's", "the app'sni!")},
+		{"ended by the app, with a value", "the app's", end, "t!he app's"},
+		{selectsFirst, "the app's", cancel, "the app's!"},
+	} {
+		app.Post(func() { value.Set("start") })
+		app.Settle()
+		app.Post(func() {
+			ref.Focus()
+			ref.SetSelection(5, 5)
+		})
+		app.Settle()
+		app.Compose(id, "ni")
+		app.Settle()
+		mu.Lock()
+		before := ended
+		mu.Unlock()
+		setValue := func() {
+			if c.value != "" {
+				value.Set(c.value)
+			}
+		}
+		app.Post(func() {
+			if c.name != selectsFirst {
+				setValue()
+			}
+			ref.SetSelection(0, 0)
+			ref.SetSelection(1, 1)
+		})
+		app.Settle()
+		if c.name == selectsFirst {
+			app.Post(setValue)
+			app.Settle()
+		}
+		mu.Lock()
+		if ended != before {
+			t.Errorf("%s: the selection ended the composition", c.name)
+		}
+		mu.Unlock()
+		c.end()
+		app.Settle()
+		app.Type(id, "!")
+		app.Settle()
+		mu.Lock()
+		if text != c.want {
+			t.Errorf("%s: typing after it left %q, want %q", c.name, text, c.want)
+		}
+		if ended != before+1 {
+			t.Errorf("%s: the composition ended %d times", c.name, ended-before)
+		}
+		mu.Unlock()
 	}
 }
 

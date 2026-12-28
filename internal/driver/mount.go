@@ -188,7 +188,7 @@ const (
 	// Count.
 	ItemImageInfo
 	// ItemSelection selects Selection in text field ID, after the batch's
-	// value; the platform clamps it to the text. With a Count, a backend drops it when the user edited the field after the edit numbered Count-1, as a value older than the edit is, or while a value waits for a composition's end.
+	// value; the platform clamps it to the text. With a Count, a backend drops it when the user edited the field after the edit numbered Count-1, as a value older than the edit is. While an input method composes, a backend that holds a value for the composition's end holds the selection with it.
 	ItemSelection
 	// ItemScrollBy moves scroll view ID's offset by Point without
 	// clamping it, carrying a drag or glide in flight along, so the

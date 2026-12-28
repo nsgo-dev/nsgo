@@ -646,7 +646,7 @@ type Input struct {
 	// answers the input method with its cursor. Windows places them by it;
 	// other platforms by the field's layout. A zero box is none.
 	CompositionBox func() Bounds
-	// SelectedRange, when set, selects its range whenever it changes.
+	// SelectedRange, when set, selects its range whenever it changes, as Ref.SetSelection does.
 	SelectedRange func() TextRange
 	// InputAccessoryViewID names the InputAccessoryView shown above the
 	// software keyboard while the field has focus.

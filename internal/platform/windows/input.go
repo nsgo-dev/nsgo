@@ -1900,12 +1900,33 @@ func (in *textInput) insert(text string) {
 	}
 }
 
-// selectRange is ItemSelection: start to end in UTF-16 units, clamped.
-func (in *textInput) selectRange(r driver.TextRange) {
+// setSelection is ItemSelection: it waits as a value does (setValue).
+func (in *textInput) setSelection(r driver.TextRange, count uint32) {
+	if in.re != nil && in.re.tsfChanged {
+		in.applyTSFComposition(false)
+	}
 	if in.waitsForKey() {
-		in.wait.selection, in.wait.edits = &r, in.fs.Count
+		if count == 0 {
+			// Of the text the field has now, which the key may edit.
+			count = in.fs.Count + 1
+		}
+		in.wait.selection = &waitingSelection{r, count}
 		return
 	}
+	if in.fs.Select(r, count) {
+		in.selectRange(r)
+	}
+}
+
+// selectHeld selects what the app set during a composition that has ended.
+func (in *textInput) selectHeld() {
+	if r, ok := in.fs.TakeSelection(); ok {
+		in.selectRange(r)
+	}
+}
+
+// selectRange selects start to end in UTF-16 units, clamped.
+func (in *textInput) selectRange(r driver.TextRange) {
 	defer in.uiaSelectionMoved()
 	if re := in.ensureRichEdit(); re != nil {
 		in.syncFromRichEdit()
@@ -1959,6 +1980,7 @@ func (in *textInput) commitComposition() {
 	}
 	if value, ok := in.fs.Replace(func() { in.endComposition(cpsCancel) }); ok {
 		in.setText(value)
+		in.selectHeld()
 		return
 	}
 	in.endComposition(cpsComplete)
@@ -2058,7 +2080,7 @@ func (in *textInput) insertText(text string) {
 }
 
 // compose follows the IME's composition once the model has it, applying
-// a value the app set while it lasted.
+// a value and a selection the app set while it lasted.
 func (in *textInput) compose() {
 	m := &in.model
 	text := ""
@@ -2076,6 +2098,8 @@ func (in *textInput) compose() {
 	}
 	if composing {
 		in.endKeyWait()
+	} else {
+		in.selectHeld()
 	}
 }
 

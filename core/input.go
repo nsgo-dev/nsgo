@@ -91,7 +91,9 @@ const (
 )
 
 // SetSelection selects start to end, in UTF-16 units, in the element, a
-// text field; equal offsets place the caret.
+// text field; equal offsets place the caret. While an input method composes, the
+// last one set waits for the composition's end, as a Value does, and is dropped
+// if the text is edited before.
 func (r *Ref) SetSelection(start, end int) {
 	if r.n == nil || r.n.deleted || r.n.input == nil {
 		return

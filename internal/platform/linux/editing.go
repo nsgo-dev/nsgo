@@ -987,6 +987,7 @@ func (w *window) commitComposition(v *view) {
 		return
 	}
 	w.setText(v, value)
+	w.selectHeld(v)
 	w.updateHint(v)
 }
 
@@ -1325,12 +1326,20 @@ func (w *window) finishPreedit(v *view) {
 	w.endComposition(v)
 }
 
-// endComposition reports the composition's end and applies a value the app set while it lasted.
+// endComposition reports the composition's end and applies a value and a selection the app set while it lasted.
 func (w *window) endComposition(v *view) {
 	if value, apply := v.fs.Compose(false, "", nil, nil, w.editorText(v)); apply {
 		w.setText(v, value)
 	}
+	w.selectHeld(v)
 	w.updateHint(v)
+}
+
+// selectHeld selects what the app set during a composition that has ended.
+func (w *window) selectHeld(v *view) {
+	if r, ok := v.fs.TakeSelection(); ok {
+		w.selectRange(v, r)
+	}
 }
 
 // preeditCallback follows an input method's preedit: its end applies a

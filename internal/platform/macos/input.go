@@ -1002,6 +1002,28 @@ func (in *input) compose(composing bool, marked string, sel *driver.TextRange, c
 	} else if apply {
 		in.replaceText(value)
 	}
+	if !composing {
+		in.selectLater()
+	}
+}
+
+// selectLater selects what the app set during a composition once AppKit is done with the edit that ended it, which leaves its own caret.
+func (in *input) selectLater() {
+	if !in.fs.HoldsSelection() {
+		return
+	}
+	apple.OnMain(func() {
+		if v := views[in.field]; v != nil && v.input == in {
+			in.selectHeld()
+		}
+	})
+}
+
+// selectHeld selects what the app set during a composition, if it has ended.
+func (in *input) selectHeld() {
+	if r, ok := in.fs.TakeSelection(); ok {
+		in.setSelection(r)
+	}
 }
 
 // replaceLater puts the app's text in the field once AppKit is done with the edit that cancelled a composition: it goes on to change the text by the ranges it had before. An edit or a value that comes first wins.
@@ -1039,6 +1061,7 @@ func (in *input) commitMarked(e objc.ID) {
 	text := apple.GoString(e.Send(selString))
 	in.fs.Edited(text)
 	in.compose(false, "", nil, nil)
+	in.selectHeld()
 }
 
 // commitComposition is ItemCommitComposition: the marked text stays in the text, which the engine already knows, and the input method's session ends, so the end applies a value the app set during the composition.

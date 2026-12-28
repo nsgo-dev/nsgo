@@ -26,7 +26,7 @@ func TestValueWaitsForTheInputMethodsKey(t *testing.T) {
 		// As TSF does, which calls it only for keys the message loop takes.
 		tsfKeySinkOnKeyTraceDown(in.re.tsfKeys, key, lParam)
 		in.setValue("X", in.fs.Count)
-		in.selectRange(driver.TextRange{})
+		in.setSelection(driver.TextRange{}, in.fs.Count+1)
 		if got := in.re.getText(); got != "ab" {
 			t.Errorf("with the key at the input method the text is %q, want ab", got)
 		}
@@ -48,12 +48,13 @@ func TestValueWaitsForTheInputMethodsKey(t *testing.T) {
 		}, "abn", "abn"},
 		{"selection alone", func(w *window, in *textInput, service *tsfTestService) error {
 			tsfKeySinkOnKeyTraceDown(in.re.tsfKeys, key, lParam)
-			in.selectRange(driver.TextRange{})
+			in.setSelection(driver.TextRange{}, in.fs.Count+1)
 			return service.compose("n")
 		}, "abn", "abn"},
 		{"edited", func(w *window, in *textInput, _ *tsfTestService) error {
 			press(w, in)
-			in.re.typeText(".") // as an input method inserts a punctuation mark at once
+			in.setSelection(driver.TextRange{}, 0) // without a count, which is of the text it came in
+			in.re.typeText(".")                    // as an input method inserts a punctuation mark at once
 			if s, e := in.re.getSel(); s != 3 || e != 3 {
 				t.Errorf("after the edit the selection is %d to %d, want 3", s, e)
 			}
@@ -64,6 +65,15 @@ func TestValueWaitsForTheInputMethodsKey(t *testing.T) {
 			tsfKeySinkOnKeyTraceUp(in.re.tsfKeys, key, lParam)
 			return nil
 		}, "X", ""},
+		{"a value after the selection", func(w *window, in *textInput, _ *tsfTestService) error {
+			press(w, in)
+			in.setValue("XY", in.fs.Count)
+			tsfKeySinkOnKeyTraceUp(in.re.tsfKeys, key, lParam)
+			if got := in.fs.Selection(); in.re.getText() == "XY" && got.Start == 0 {
+				t.Errorf("the selection %v from before the value is selected in it", got)
+			}
+			return nil
+		}, "XY", ""},
 		{"left alone", func(w *window, in *textInput, _ *tsfTestService) error {
 			press(w, in)
 			w.keyArrived(wmKeyDown, key)

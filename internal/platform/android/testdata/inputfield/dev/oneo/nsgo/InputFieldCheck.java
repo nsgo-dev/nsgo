@@ -236,7 +236,7 @@ public final class InputFieldCheck {
                     "change:abc<3>", "sel:3..3<4>", "change:d<5:>", "sel:1..1<6>", "sel:2..2<7:xyz>", "sel:3..3<7>");
         }
 
-        // 1d. A selection the app made in a text the user has edited since is late, as is one in a value that waits.
+        // 1d. A selection the app made in a text the user has edited since is late, and one that comes during a composition waits for its end.
         {
             Fixture f = new Fixture(false);
             f.field.setValue("hello", 0);
@@ -253,6 +253,30 @@ public final class InputFieldCheck {
             f.field.setValue("the app's", 1);
             f.field.select(0, 0, 2);
             if (f.field.getSelectionEnd() != 2) throw new AssertionError("a selection in a waiting value moves the caret of the composition");
+        }
+
+        // 1e. A selection held during a composition goes with the value set before it, and not with one set after it or with text edited since.
+        for (String how : new String[]{"alone", "with a value", "old runtime", "before a value", "late", "edited since", "cancelled with a value"}) {
+            Fixture f = new Fixture(false);
+            f.trackSelection = true;
+            f.ic.setComposingText("ni", 1);
+            f.field.setSelection(2);
+            boolean value = how.endsWith("a value") || how.equals("old runtime");
+            if (value && !how.equals("before a value")) f.field.setValue("the app's", 1);
+            f.field.select(0, 0, how.equals("late") ? 1 : 2);
+            if (!how.equals("late")) f.field.select(1, 1, how.equals("old runtime") ? 0 : 2);
+            if (how.equals("before a value")) f.field.setValue("the app's", 1);
+            if (f.field.getSelectionEnd() != 2) throw new AssertionError(how + ": the caret of the composition moved");
+            f.events.clear();
+            if (how.equals("edited since")) f.ic.commitText("你好", 1);
+            else if (how.equals("cancelled with a value")) f.ic.commitText("", 1);
+            else f.ic.finishComposingText();
+            f.field.flushPosted();
+            expectText("held-selection " + how, f.field, how.equals("edited since") ? "你好" : value ? "the app's" : "ni");
+            int want = how.equals("before a value") ? 9 : how.equals("late") || how.equals("edited since") ? 2 : 1;
+            if (f.field.getSelectionStart() != want || f.field.getSelectionEnd() != want) {
+                throw new AssertionError(how + ": the caret is at " + f.field.getSelectionEnd() + ", want " + want);
+            }
         }
 
         // 2. Unreported text edit present at blur reports change before composition end and blur.
