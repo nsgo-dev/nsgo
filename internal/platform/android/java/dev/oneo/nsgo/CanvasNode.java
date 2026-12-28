@@ -86,31 +86,18 @@ class CanvasNode extends View {
     static final class Picture {
         final Bitmap bitmap;
         final CompressedCanvasBlitter.Texture compressed;
-        /** The pixels a point of the picture has across and down. */
-        final float scaleX, scaleY;
+        final float scale;
 
         Picture(Bitmap bitmap, float scale) {
             this.bitmap = bitmap;
             this.compressed = null;
-            this.scaleX = this.scaleY = scale > 0 ? scale : 1;
+            this.scale = scale > 0 ? scale : 1;
         }
 
         Picture(CompressedCanvasBlitter.Texture compressed, float scale) {
             this.bitmap = null;
             this.compressed = compressed;
-            this.scaleX = this.scaleY = scale > 0 ? scale : 1;
-        }
-
-        private Picture(Picture of, float w, float h) {
-            this.bitmap = of.bitmap;
-            this.compressed = of.compressed;
-            this.scaleX = of.width() / w;
-            this.scaleY = of.height() / h;
-        }
-
-        /** This picture w by h points large, as its source declares, or itself for 0 by 0. It lives while this one does. */
-        Picture at(float w, float h) {
-            return w > 0 && h > 0 ? new Picture(this, w, h) : this;
+            this.scale = scale > 0 ? scale : 1;
         }
 
         int width() { return bitmap != null ? bitmap.getWidth() : (compressed != null ? compressed.width : 0); }
@@ -985,6 +972,8 @@ class CanvasNode extends View {
             PorterDuff.Mode.DARKEN, PorterDuff.Mode.LIGHTEN};
 
     static final class Player {
+        /** The pixels a point of the image being drawn has across and down (scaleImage): fields, as a Picture for each op would be garbage on every replay. */
+        private float imageScaleX, imageScaleY;
         /** Four times the 1/4096 under which Skia counts a transform axis-aligned (shearText). */
         private static final float TEXT_SHEAR = 1f / 1024f;
         /** Maximum fills and strokes per replay whose unchanged paths are kept for Skia mask reuse. */
@@ -2017,31 +2006,39 @@ class CanvasNode extends View {
             if (transparent()) return;
             if (pixels.containsKey(key)) {
                 Picture picture = pixels.get(key);
-                if (picture != null) image(picture.at(pw, ph), x, y, w, h, sx, sy, sw, sh, nearest, tinted, tint);
+                if (picture != null) image(picture, pw, ph, x, y, w, h, sx, sy, sw, sh, nearest, tinted, tint);
             } else if (pictures != null && !key.isEmpty()) {
                 try (CanvasImages<Picture>.Lease lease = pictures.acquire(key)) {
-                    if (lease != null) image(lease.value.at(pw, ph), x, y, w, h, sx, sy, sw, sh, nearest, tinted, tint);
+                    if (lease != null) image(lease.value, pw, ph, x, y, w, h, sx, sy, sw, sh, nearest, tinted, tint);
                 }
             }
         }
 
-        private void image(Picture p, float x, float y, float w, float h, float sx, float sy, float sw, float sh,
-                boolean nearest, boolean tinted, int tint) {
+        /** Sets the scales of the image op being drawn, whose source declares its picture w by h points large, or no size with 0 by 0. */
+        private void scaleImage(Picture p, float w, float h) {
+            boolean sized = w > 0 && h > 0;
+            imageScaleX = sized ? p.width() / w : p.scale;
+            imageScaleY = sized ? p.height() / h : p.scale;
+        }
+
+        private void image(Picture p, float pw, float ph, float x, float y, float w, float h,
+                float sx, float sy, float sw, float sh, boolean nearest, boolean tinted, int tint) {
+            scaleImage(p, pw, ph);
             if (p.compressed != null) {
                 final float fw = w, fh = h;
                 paint.reset();
                 paint.setAntiAlias(true);
                 paint.setFilterBitmap(!nearest);
-                draw(() -> CompressedCanvasBlitter.drawImage(canvas, scaleX, scaleY, width, height, state.ctm, p,
+                draw(() -> CompressedCanvasBlitter.drawImage(canvas, scaleX, scaleY, width, height, state.ctm, p, imageScaleX, imageScaleY,
                         x, y, fw, fh, sx, sy, sw, sh, state.alpha, nearest, tinted, tint, paint), false);
                 return;
             }
             if (w == 0 && h == 0) {
-                w = p.bitmap.getWidth() / p.scaleX;
-                h = p.bitmap.getHeight() / p.scaleY;
+                w = p.bitmap.getWidth() / imageScaleX;
+                h = p.bitmap.getHeight() / imageScaleY;
             }
-            Rect from = sw == 0 && sh == 0 ? null : new Rect(Math.round(sx * p.scaleX), Math.round(sy * p.scaleY),
-                    Math.round((sx + sw) * p.scaleX), Math.round((sy + sh) * p.scaleY));
+            Rect from = sw == 0 && sh == 0 ? null : new Rect(Math.round(sx * imageScaleX), Math.round(sy * imageScaleY),
+                    Math.round((sx + sw) * imageScaleX), Math.round((sy + sh) * imageScaleY));
             paint.reset();
             paint.setAntiAlias(true);
             paint.setFilterBitmap(!nearest);
@@ -2072,21 +2069,22 @@ class CanvasNode extends View {
             }
             if (pixels.containsKey(key)) {
                 Picture picture = pixels.get(key);
-                if (picture != null) vertices(b, count, picture.at(pw, ph), nearest);
+                if (picture != null) vertices(b, count, picture, pw, ph, nearest);
             } else if (pictures != null && !key.isEmpty()) {
                 try (CanvasImages<Picture>.Lease lease = pictures.acquire(key)) {
-                    if (lease != null) vertices(b, count, lease.value.at(pw, ph), nearest);
+                    if (lease != null) vertices(b, count, lease.value, pw, ph, nearest);
                 }
             }
             b.position(end);
         }
 
-        private void vertices(ByteBuffer b, int count, Picture picture, boolean nearest) {
+        private void vertices(ByteBuffer b, int count, Picture picture, float pw, float ph, boolean nearest) {
+            scaleImage(picture, pw, ph);
             if (picture.compressed != null) {
                 paint.reset();
                 paint.setFilterBitmap(!nearest);
                 draw(() -> CompressedCanvasBlitter.drawVertices(canvas, scaleX, scaleY, width, height, state.ctm,
-                        picture, b, count, state.alpha, nearest, paint), false);
+                        picture, imageScaleX, imageScaleY, b, count, state.alpha, nearest, paint), false);
                 return;
             }
             float[] verts = new float[count * 2], tex = new float[count * 2];
@@ -2094,8 +2092,8 @@ class CanvasNode extends View {
             for (int i = 0; i < count; i++) {
                 verts[i * 2] = b.getFloat();
                 verts[i * 2 + 1] = b.getFloat();
-                tex[i * 2] = b.getFloat() * picture.scaleX;
-                tex[i * 2 + 1] = b.getFloat() * picture.scaleY;
+                tex[i * 2] = b.getFloat() * imageScaleX;
+                tex[i * 2 + 1] = b.getFloat() * imageScaleY;
                 int color = b.getInt();
                 colors[i] = color == 0 ? Color.WHITE : Text.argb(color);
             }
@@ -2121,27 +2119,28 @@ class CanvasNode extends View {
             if (count == 0 || transparent()) return;
             if (pixels.containsKey(key)) {
                 Picture picture = pixels.get(key);
-                if (picture != null) atlas(picture.at(pw, ph), sprites, count, nearest);
+                if (picture != null) atlas(picture, pw, ph, sprites, count, nearest);
             } else if (pictures != null && !key.isEmpty()) {
                 try (CanvasImages<Picture>.Lease lease = pictures.acquire(key)) {
-                    if (lease != null) atlas(lease.value.at(pw, ph), sprites, count, nearest);
+                    if (lease != null) atlas(lease.value, pw, ph, sprites, count, nearest);
                 }
             }
         }
 
-        private void atlas(Picture p, ByteBuffer sprites, int count, boolean nearest) {
+        private void atlas(Picture p, float pw, float ph, ByteBuffer sprites, int count, boolean nearest) {
+            scaleImage(p, pw, ph);
             if (p.compressed != null) {
                 paint.reset();
                 paint.setAntiAlias(true);
                 paint.setFilterBitmap(!nearest);
-                draw(() -> CompressedCanvasBlitter.drawAtlas(canvas, scaleX, scaleY, width, height, state.ctm, p,
+                draw(() -> CompressedCanvasBlitter.drawAtlas(canvas, scaleX, scaleY, width, height, state.ctm, p, imageScaleX, imageScaleY,
                         sprites, count, state.alpha, nearest, paint), false);
                 return;
             }
             canvas.save();
             canvas.concat(state.ctm);
             boolean simple = state.composite == SOURCE_OVER && Color.alpha(state.shadowColor) == 0;
-            if (simple && AtlasMesh.draw(canvas, p, sprites, count, state.alpha, nearest)) {
+            if (simple && AtlasMesh.draw(canvas, p, imageScaleX, imageScaleY, sprites, count, state.alpha, nearest)) {
                 canvas.restore();
                 return;
             }
@@ -2160,8 +2159,8 @@ class CanvasNode extends View {
                 int argb = rawColor == 0 ? Color.WHITE : Text.argb(rawColor);
                 int alpha255 = Math.round(Color.alpha(argb) * state.alpha);
                 if (alpha255 == 0) continue;
-                from.set(Math.round(x * p.scaleX), Math.round(y * p.scaleY),
-                        Math.round((x + w) * p.scaleX), Math.round((y + h) * p.scaleY));
+                from.set(Math.round(x * imageScaleX), Math.round(y * imageScaleY),
+                        Math.round((x + w) * imageScaleX), Math.round((y + h) * imageScaleY));
                 paint.setAlpha(alpha255);
                 int rgb = argb & 0x00ffffff;
                 if (rgb != lastTintRGB) {

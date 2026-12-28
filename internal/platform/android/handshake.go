@@ -103,7 +103,7 @@ const (
 	featShownText uint64 = 1 << 43
 	// featSecureAlertInput marks a runtime that reads bit 2 of an alert field's flags and hides its text (NsgoView.alert); without it Go sends a secure alert without its field, whose text the runtime would show.
 	featSecureAlertInput uint64 = 1 << 44
-	// featImageSize marks a runtime that reads the size in points a canvas image declares, after the flags of DrawImage, DrawVertices and DrawAtlas when drawImageSized is set in them (CanvasNode.Picture.at); without it the image's pixels and the density its name gives measure it.
+	// featImageSize marks a runtime that reads the size in points a canvas image declares, after the flags of DrawImage, DrawVertices and DrawAtlas when drawImageSized is set in them (CanvasNode.Player.scaleImage); without it the image's pixels and the density its name gives measure it.
 	featImageSize uint64 = 1 << 42
 
 	supportedProtocolFeatures uint64 = featExtendedMessages |

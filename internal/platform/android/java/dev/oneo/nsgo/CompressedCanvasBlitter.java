@@ -408,20 +408,20 @@ final class CompressedCanvasBlitter {
 
     /** Draws a single DrawImage / DrawImageFrom op from a compressed texture. */
     static void drawImage(Canvas canvas, float scaleX, float scaleY, float viewW, float viewH,
-            Matrix ctm, CanvasNode.Picture p, float x, float y, float w, float h,
+            Matrix ctm, CanvasNode.Picture p, float kx, float ky, float x, float y, float w, float h,
             float sx, float sy, float sw, float sh, float stateAlpha, boolean nearest, boolean tinted, int tint, Paint paint) {
         Texture tex = p.compressed;
         if (w == 0 && h == 0) {
-            w = tex.width / p.scaleX;
-            h = tex.height / p.scaleY;
+            w = tex.width / kx;
+            h = tex.height / ky;
         }
         if (sw == 0 && sh == 0) {
             sx = 0; sy = 0;
-            sw = tex.width / p.scaleX;
-            sh = tex.height / p.scaleY;
+            sw = tex.width / kx;
+            sh = tex.height / ky;
         }
-        float u0 = sx * p.scaleX, v0 = sy * p.scaleY;
-        float u1 = (sx + sw) * p.scaleX, v1 = (sy + sh) * p.scaleY;
+        float u0 = sx * kx, v0 = sy * ky;
+        float u1 = (sx + sw) * kx, v1 = (sy + sh) * ky;
         float r = stateAlpha, g = stateAlpha, b = stateAlpha, a = stateAlpha;
         if (tinted) {
             float ta = Color.alpha(tint) / 255f;
@@ -437,7 +437,7 @@ final class CompressedCanvasBlitter {
 
     /** Draws a DrawAtlas op from a compressed texture. */
     static void drawAtlas(Canvas canvas, float scaleX, float scaleY, float viewW, float viewH,
-            Matrix ctm, CanvasNode.Picture p, ByteBuffer sprites, int count,
+            Matrix ctm, CanvasNode.Picture p, float kx, float ky, ByteBuffer sprites, int count,
             float stateAlpha, boolean nearest, Paint paint) {
         Texture tex = p.compressed;
         float[] verts = new float[count * 6 * 8];
@@ -462,8 +462,8 @@ final class CompressedCanvasBlitter {
             float x1 = a * sw + tx, y1 = b * sw + ty;
             float x2 = c * sh + tx, y2 = d * sh + ty;
             float x3 = a * sw + c * sh + tx, y3 = b * sw + d * sh + ty;
-            float u0 = sx * p.scaleX, v0 = sy * p.scaleY;
-            float u1 = (sx + sw) * p.scaleX, v1 = (sy + sh) * p.scaleY;
+            float u0 = sx * kx, v0 = sy * ky;
+            float u1 = (sx + sw) * kx, v1 = (sy + sh) * ky;
             putQuad(verts, out, x0, y0, x1, y1, x2, y2, x3, y3, u0, v0, u1, v1, cr, cg, cb, ca);
             out += 6 * 8;
         }
@@ -472,7 +472,7 @@ final class CompressedCanvasBlitter {
 
     /** Draws a DrawVertices op from a compressed texture. */
     static void drawVertices(Canvas canvas, float scaleX, float scaleY, float viewW, float viewH,
-            Matrix ctm, CanvasNode.Picture p, ByteBuffer b, int count,
+            Matrix ctm, CanvasNode.Picture p, float kx, float ky, ByteBuffer b, int count,
             float stateAlpha, boolean nearest, Paint paint) {
         Texture tex = p.compressed;
         float[] verts = new float[count * 8];
@@ -480,8 +480,8 @@ final class CompressedCanvasBlitter {
             int off = i * 8;
             verts[off] = b.getFloat();
             verts[off + 1] = b.getFloat();
-            verts[off + 2] = b.getFloat() * p.scaleX;
-            verts[off + 3] = b.getFloat() * p.scaleY;
+            verts[off + 2] = b.getFloat() * kx;
+            verts[off + 3] = b.getFloat() * ky;
             int color = b.getInt();
             if (color == 0) {
                 verts[off + 4] = stateAlpha;

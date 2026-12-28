@@ -433,7 +433,7 @@ final class Protocol {
     static final long FEAT_REMOVABLE_STORAGE = 1L << 41;
     /** Reads bit 2 of an alert field's flags, secure, and hides its text (NsgoView.alert; featSecureAlertInput in handshake.go). */
     static final long FEAT_SECURE_ALERT_INPUT = 1L << 44;
-    /** Reads the size in points a canvas image declares after an image op's flags (CanvasNode.Picture.at; featImageSize in handshake.go). */
+    /** Reads the size in points a canvas image declares after an image op's flags (CanvasNode.Player.scaleImage; featImageSize in handshake.go). */
     static final long FEAT_IMAGE_SIZE = 1L << 42;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD

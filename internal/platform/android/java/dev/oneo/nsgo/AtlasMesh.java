@@ -23,7 +23,7 @@ final class AtlasMesh {
     // The matrix is used only to decide whether the recorded quads line
     // up with device pixels. Drawing still uses the canvas transform.
     @SuppressWarnings("deprecation")
-    static boolean draw(Canvas canvas, CanvasNode.Picture picture, ByteBuffer source, int count, float alpha, boolean nearest) {
+    static boolean draw(Canvas canvas, CanvasNode.Picture picture, float kx, float ky, ByteBuffer source, int count, float alpha, boolean nearest) {
         if (Build.VERSION.SDK_INT < 29 || !canvas.isHardwareAccelerated()) return false;
         Matrix device = canvas.getMatrix();
         float[] m = new float[9];
@@ -33,7 +33,6 @@ final class AtlasMesh {
         float scaleX = m[Matrix.MSCALE_X], scaleY = m[Matrix.MSCALE_Y];
         float offsetX = m[Matrix.MTRANS_X], offsetY = m[Matrix.MTRANS_Y];
         ByteBuffer sprites = source.duplicate();
-        final float kx = picture.scaleX, ky = picture.scaleY;
         int bitmapWidth = picture.bitmap.getWidth(), bitmapHeight = picture.bitmap.getHeight();
         // Mesh edges are aliased. Keep drawBitmap for fractional or
         // rotated edges and for crops outside the bitmap.
