@@ -88,6 +88,9 @@ func (pt *preparedText) breakLines(layout *comObject, width float32) {
 		f := forcedBreak{unit: last}
 		if pt.units[last] == '\t' {
 			for f.tabs = 1; f.tabs <= last && pt.offsets[last-f.tabs] >= line.Content; f.tabs++ {
+				if _, added := slices.BinarySearch(pt.breakable, last-f.tabs); added {
+					break // it holds the indent
+				}
 			}
 			font := pt.runAt(last).style.Font
 			m, size := metricsOf(font), float32(font.Size)
@@ -182,7 +185,7 @@ func (pt *preparedText) clusters(layout *comObject) []clusterMetrics {
 	return clusters[:min(int(count), len(clusters))]
 }
 
-// collapseBreakable takes the width of the spaces encodeBreakable added out of layout, with as much negative spacing.
+// collapseBreakable takes the width of the spaces encodeBreakable and openTabs added out of layout, with as much negative spacing, and gives those that open a paragraph its indent.
 func (pt *preparedText) collapseBreakable(layout *comObject) {
 	if len(pt.breakable) == 0 {
 		return
@@ -192,6 +195,14 @@ func (pt *preparedText) collapseBreakable(layout *comObject) {
 		return
 	}
 	defer spacing.release()
+	leading := make([]float32, len(pt.breakable))
+	if indent := float32(pt.style.Indent); indent > 0 {
+		for _, start := range paragraphStarts(pt.units) {
+			if i, ok := slices.BinarySearch(pt.breakable, start); ok {
+				leading[i] = indent
+			}
+		}
+	}
 	if pt.breakableWidths == nil {
 		pt.breakableWidths = make([]float32, len(pt.breakable))
 		unit := uint32(0)
@@ -203,6 +214,6 @@ func (pt *preparedText) collapseBreakable(layout *comObject) {
 		}
 	}
 	for i, unit := range pt.breakable {
-		spacing.callRange(layoutSetCharacterSpacing, 0b111, unit, 1, f32(0), f32(float32(pt.runAt(unit).style.LetterSpacing)-pt.breakableWidths[i]), f32(0))
+		spacing.callRange(layoutSetCharacterSpacing, 0b111, unit, 1, f32(leading[i]), f32(float32(pt.runAt(unit).style.LetterSpacing)-pt.breakableWidths[i]), f32(0))
 	}
 }

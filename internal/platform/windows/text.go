@@ -615,7 +615,8 @@ type preparedText struct {
 	plain          string
 	emojiOnly      bool
 	// text, advances, tab and forced are breakLines's; breakable are the
-	// units encodeBreakable added, and breakableWidths their own widths.
+	// units encodeBreakable and openTabs added, and breakableWidths their own
+	// widths.
 	breakable       []uint32
 	breakableWidths []float32
 	text            string
@@ -690,6 +691,9 @@ func (w *window) prepareAlone(t *driver.AttributedText) *preparedText {
 		if at := gluedStarts(t.Text); at != nil {
 			pt.units, pt.offsets, pt.origUTF16, pt.breakable = encodeBreakable(t.Text, at)
 		}
+	}
+	if t.Style.Indent > 0 {
+		pt.units, pt.offsets, pt.origUTF16, pt.breakable = openTabs(pt.units, pt.offsets, pt.origUTF16, pt.breakable)
 	}
 	// unit returns the UTF-16 offset of byte offset b.
 	unit := func(b int) uint32 {
@@ -846,13 +850,17 @@ func (pt *preparedText) build() *comObject {
 	}
 	// DirectWrite has no first-line indent: the first character of each
 	// paragraph takes it as leading spacing, which DirectWrite breaks,
-	// aligns and hit-tests with, so no offset moves.
+	// aligns and hit-tests with, so no offset moves. A tab takes none, so
+	// openTabs put a character before it, which collapseBreakable indents.
 	if indent := float32(pt.style.Indent); indent > 0 {
 		if spacing == nil {
 			spacing = layout.query(&iidDWriteTextLayout1)
 		}
 		if spacing != nil {
 			for _, at := range paragraphStarts(pt.units) {
+				if _, added := slices.BinarySearch(pt.breakable, at); added {
+					continue
+				}
 				n := uint32(1)
 				if utf16.IsSurrogate(rune(pt.units[at])) && int(at)+1 < len(pt.units) {
 					n = 2
@@ -889,24 +897,6 @@ func setTabStops(layout, format *comObject, letterSpacing float32) float32 {
 	}
 	layout.callF(formatSetIncrementalTabStop, 1, f32(stop))
 	return stop
-}
-
-// paragraphStarts returns the first unit of each paragraph of units
-// that holds a character: the text's start and each unit after a line
-// break.
-func paragraphStarts(units []uint16) []uint32 {
-	var out []uint32
-	start := true
-	for i, u := range units {
-		switch {
-		case u == '\n' || u == '\r' || u == 0x2029:
-			start = true
-		case start:
-			out = append(out, uint32(i))
-			start = false
-		}
-	}
-	return out
 }
 
 // lineMetricsOf returns layout's lines.
@@ -1603,17 +1593,26 @@ func (l *textLayout) unindentRange(i int, start uint32, left, right float32) (fl
 // unindent takes the indent a paragraph's first line opens with, which
 // DirectWrite counts in its first character's box as leading spacing,
 // out of that character and the line, so its caret and selection start
-// past the indent.
+// past the indent. A tab's box starts past it already (openTabs).
 func unindent(cl *driver.CaretLine, indent driver.Points) {
 	for j := range cl.Clusters {
 		c := &cl.Clusters[j]
-		if c.Start != cl.Start || c.Right-c.Left <= indent {
+		if c.Start != cl.Start {
 			continue
 		}
+		before := c.Left - cl.Box.Origin.X
 		if c.RTL {
-			c.Right -= indent
-		} else {
-			c.Left += indent
+			before = cl.Box.Origin.X + cl.Box.Size.Width - c.Right
+		}
+		if before < indent-0.01 {
+			if c.Right-c.Left <= indent {
+				continue
+			}
+			if c.RTL {
+				c.Right -= indent
+			} else {
+				c.Left += indent
+			}
 		}
 		if cl.Box.Size.Width > indent {
 			cl.Box.Size.Width -= indent
