@@ -179,7 +179,7 @@ func registerInput() {
 	delegate := []*objc.Protocol{objc.GetProtocol("NSTextFieldDelegate")}
 	classField = register("NsgoField", apple.Class("NSTextField"), delegate, fieldMethods)
 	classSecureField = register("NsgoSecureField", apple.Class("NSSecureTextField"), delegate, fieldMethods)
-	classSecureEditor = register("NsgoSecureEditor", apple.Class("NSSecureTextView"), nil, slices.Concat(editorCursor(), pasteEditorMethods()))
+	classSecureEditor = register("NsgoSecureEditor", apple.Class("NSSecureTextView"), nil, slices.Concat(editorCursor(), []objc.MethodDef{editorDrawMethod()}, pasteEditorMethods()))
 	classSecureFieldCell = register("NsgoSecureFieldCell", apple.Class("NSSecureTextFieldCell"), nil, append(editorAccessMethods(true), fieldCellDrawMethod(), fieldCellEditorMethod()))
 	if superFrag := apple.Class("NSTextLayoutFragment"); superFrag != 0 {
 		classTextFragment = register("NsgoInputTextFragment", superFrag, nil, []objc.MethodDef{
@@ -353,6 +353,18 @@ func fieldCellDrawMethod() objc.MethodDef {
 		Fn: func(self objc.ID, cmd objc.SEL, frame apple.CGRect, view objc.ID) {
 			apple.DrawWithFontSmoothing(currentCGContext(), inputOf(view).antialiased(), func() {
 				apple.Super(self, cmd, frame, view)
+			})
+		},
+	}
+}
+
+// editorDrawMethod has a field editor, a secure field's too, draw the text being edited, and the placeholder while there is none, with its input's font smoothing.
+func editorDrawMethod() objc.MethodDef {
+	return objc.MethodDef{
+		Cmd: sel("drawRect:"),
+		Fn: func(self objc.ID, cmd objc.SEL, rect apple.CGRect) {
+			apple.DrawWithFontSmoothing(currentCGContext(), pasteInput(self).antialiased(), func() {
+				apple.Super(self, cmd, rect)
 			})
 		},
 	}
