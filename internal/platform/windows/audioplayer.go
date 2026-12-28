@@ -52,6 +52,9 @@ type winAudioPlayer struct {
 	ticked time.Time
 	// downmix is the engine's audio effect that mixes it down to mono while the surface's output is.
 	downmix *monoTransform
+	// device is the endpoint the engine was opened on, "" for the default one, and reopening says that it loads again on another.
+	device    string
+	reopening bool
 }
 
 func (p *winAudioPlayer) apply(r *driver.AudioRequest) {
@@ -167,6 +170,13 @@ func (p *winAudioPlayer) open(uri string, data []byte, serial uint64) {
 	media.call(meSetPreload, mePreloadAuto)
 	p.applySettings()
 	p.insertDownmix()
+	p.device = p.a.device
+	if p.device != "" {
+		if err := setAudioEndpoint(media, p.device); err != nil {
+			p.fail(driver.AudioUnavailable, err.Error())
+			return
+		}
+	}
 	if err := setAudioSource(media, uri, data); err != nil {
 		p.fail(p.sourceError(), err.Error())
 	}
@@ -177,23 +187,13 @@ func (p *winAudioPlayer) makeEngine(serial uint64) (*mediaEngine, error) {
 	if err := mfStarted(); err != nil {
 		return nil, err
 	}
-	notify := newNotify(&iidMediaEngineNotify, func(event, param1, param2 uintptr) {
+	media, err := newAudioEngine(func(event, param1, param2 uintptr) {
 		p.a.w.post(func() {
 			if p.serial == serial && p.media != nil {
 				p.notified(uint32(event), param1, param2)
 			}
 		})
 	})
-	defer notify.release()
-	var attributes *comObject
-	if hr, _, _ := mfCreateAttributes.Call(uintptr(unsafe.Pointer(&attributes)), 1); failed(hr) || attributes == nil {
-		return nil, hresultError("no audio media attributes", hr)
-	}
-	defer attributes.release()
-	if hr := attributes.call(attributesSetUnknown, uintptr(unsafe.Pointer(&mfMediaEngineCallback)), notify.ptr()); failed(hr) {
-		return nil, hresultError("cannot observe the audio player", hr)
-	}
-	media, err := newMediaEngineOn(mfMediaAudioOnly, attributes, mediaCallWait)
 	if err != nil {
 		return nil, err
 	}
@@ -205,6 +205,21 @@ func (p *winAudioPlayer) makeEngine(serial uint64) (*mediaEngine, error) {
 		})
 	}
 	return media, nil
+}
+
+// newAudioEngine makes an audio-only media engine that reports its events to notified, on its own threads.
+func newAudioEngine(notified func(event, param1, param2 uintptr)) (*mediaEngine, error) {
+	notify := newNotify(&iidMediaEngineNotify, notified)
+	defer notify.release()
+	var attributes *comObject
+	if hr, _, _ := mfCreateAttributes.Call(uintptr(unsafe.Pointer(&attributes)), 1); failed(hr) || attributes == nil {
+		return nil, hresultError("no audio media attributes", hr)
+	}
+	defer attributes.release()
+	if hr := attributes.call(attributesSetUnknown, uintptr(unsafe.Pointer(&mfMediaEngineCallback)), notify.ptr()); failed(hr) {
+		return nil, hresultError("cannot observe the audio player", hr)
+	}
+	return newMediaEngineOn(mfMediaAudioOnly, attributes, mediaCallWait)
 }
 
 // insertDownmix gives the engine the effect that mixes it down to mono, before the source loads, as the engine applies effects as it loads one. The effect is optional, so a format it cannot pass still plays, in stereo.
@@ -340,8 +355,11 @@ func (p *winAudioPlayer) notified(event uint32, param1, param2 uintptr) {
 		p.opened = true
 		p.stopLoading()
 		p.duration = max(0, seconds(finite(p.media.getDouble(meGetDuration))))
-		p.report(driver.AudioEvent{Phase: driver.AudioOpened, Duration: p.duration})
-		p.seekQueued = p.seekQueued || p.position > 0
+		if !p.reopening {
+			p.report(driver.AudioEvent{Phase: driver.AudioOpened, Duration: p.duration})
+			p.seekQueued = p.seekQueued || p.position > 0
+		}
+		p.reopening = false
 		p.seek()
 		if p.wanted {
 			p.start()
@@ -376,6 +394,11 @@ func (p *winAudioPlayer) notified(event uint32, param1, param2 uintptr) {
 			p.finished()
 		}
 	case mediaError:
+		if p.device != "" && !p.a.endpointActive(p.device) {
+			// The output is to blame, not the source.
+			p.a.applyDevice()
+			return
+		}
 		code := driver.AudioFailed
 		if !p.opened {
 			code = p.sourceError()
@@ -506,6 +529,12 @@ func (p *winAudioPlayer) stopTicker() {
 }
 
 func (p *winAudioPlayer) close() {
+	p.dropEngine()
+	p.wanted, p.buffering, p.reopening = false, false, false
+}
+
+// dropEngine closes the engine, or stops loading its source, and keeps what the app asked of the player.
+func (p *winAudioPlayer) dropEngine() {
 	p.serial++
 	p.stopLoading()
 	p.stopTicker()
@@ -515,6 +544,5 @@ func (p *winAudioPlayer) close() {
 		p.downmix.release()
 		p.downmix = nil
 	}
-	p.opened, p.playing, p.playSent, p.wanted = false, false, false, false
-	p.buffering, p.seeking = false, false
+	p.opened, p.playing, p.playSent, p.seeking = false, false, false, false
 }

@@ -53,7 +53,10 @@ type sound struct {
 	glitch    bool  // WASAPI flagged a discontinuity on the packet, so the engine may have dropped audio before it
 }
 
-func openLoopbackCapture(t *testing.T) *loopbackCapture {
+func openLoopbackCapture(t *testing.T) *loopbackCapture { return openLoopbackCaptureOf(t, "") }
+
+// openLoopbackCaptureOf captures the render endpoint with the ID id, or the default one with "".
+func openLoopbackCaptureOf(t *testing.T, id string) *loopbackCapture {
 	t.Helper()
 	var enumerator, device, client, capture *comObject
 	if hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidMMDeviceEnumerator)), 0, clsctxAll, uintptr(unsafe.Pointer(&iidMMDeviceEnumerator)), uintptr(unsafe.Pointer(&enumerator))); failed(hr) || enumerator == nil {
@@ -61,7 +64,11 @@ func openLoopbackCapture(t *testing.T) *loopbackCapture {
 	}
 	defer enumerator.release()
 	const eRender, eConsole = 0, 0
-	if hr := enumerator.call(mmEnumGetDefaultAudioEndpoint, eRender, eConsole, uintptr(unsafe.Pointer(&device))); failed(hr) || device == nil {
+	if id != "" {
+		if hr := enumerator.call(mmEnumGetDevice, uintptr(unsafe.Pointer(wide(id))), uintptr(unsafe.Pointer(&device))); failed(hr) || device == nil {
+			t.Fatal(hresultError("cannot find the render endpoint for loopback capture", hr))
+		}
+	} else if hr := enumerator.call(mmEnumGetDefaultAudioEndpoint, eRender, eConsole, uintptr(unsafe.Pointer(&device))); failed(hr) || device == nil {
 		t.Skip(hresultError("no default render endpoint for loopback capture", hr))
 	}
 	defer device.release()
@@ -110,7 +117,7 @@ func openLoopbackCapture(t *testing.T) *loopbackCapture {
 	c.client, c.capture = client, capture
 	var period, minimum int64
 	client.call(acGetDevicePeriod, uintptr(unsafe.Pointer(&period)), uintptr(unsafe.Pointer(&minimum)))
-	t.Logf("default endpoint mix: %d channel(s) at %g Hz, float %v, engine period %v", c.channels, c.rate, c.float, time.Duration(period*100))
+	t.Logf("endpoint mix: %d channel(s) at %g Hz, float %v, engine period %v", c.channels, c.rate, c.float, time.Duration(period*100))
 	if hr := client.call(acStart); failed(hr) {
 		c.close()
 		t.Fatal(hresultError("cannot start loopback capture", hr))

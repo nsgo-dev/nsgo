@@ -218,7 +218,7 @@ func TestWindowsAudioOverlapsAndStopsVoices(t *testing.T) {
 	sound := &winSound{format: soundFormat{channels: 1, rate: testAudioRate}, data: buf, size: n}
 	a.sounds[1], a.sounds[2] = sound, sound
 	var err error
-	a.output, err = openSoundOutput()
+	a.output, err = openSoundOutput("")
 	if err != nil {
 		t.Skip(err)
 	}
@@ -320,7 +320,7 @@ func TestWindowsSoundStartsAtItsOffset(t *testing.T) {
 	}
 	a.sounds[1] = &winSound{format: soundFormat{channels: 1, rate: testAudioRate}, data: buf, size: n}
 	var err error
-	a.output, err = openSoundOutput()
+	a.output, err = openSoundOutput("")
 	if err != nil {
 		t.Skip(err)
 	}
@@ -382,7 +382,7 @@ func TestWindowsSoundLoopsARegion(t *testing.T) {
 	}
 	a.sounds[1] = &winSound{format: soundFormat{channels: 1, rate: testAudioRate}, data: buf, size: n}
 	var err error
-	a.output, err = openSoundOutput()
+	a.output, err = openSoundOutput("")
 	if err != nil {
 		t.Skip(err)
 	}
@@ -474,7 +474,7 @@ func TestWindowsSoundFadesInAheadOfItsSound(t *testing.T) {
 	copy(unsafe.Slice((*float32)(buf), n/4), slices.Repeat([]float32{0.01}, n/4))
 	a.sounds[1] = &winSound{format: soundFormat{channels: 1, rate: testAudioRate}, data: buf, size: n}
 	var err error
-	a.output, err = openSoundOutput()
+	a.output, err = openSoundOutput("")
 	if err != nil {
 		t.Skip(err)
 	}
@@ -489,7 +489,7 @@ func TestWindowsAudioPlayerState(t *testing.T) {
 	// No output is opened by the app until an operation needs it. Probe
 	// the runner here so an endpoint-less machine can still test decoding.
 	runtime.LockOSThread()
-	output, err := openSoundOutput()
+	output, err := openSoundOutput("")
 	probe := &windowAudio{output: output}
 	probe.closeOutput()
 	runtime.UnlockOSThread()
@@ -625,7 +625,7 @@ func TestWindowsAudioPlayerState(t *testing.T) {
 func TestWindowsAudioControlsOneNativeVoiceAndReportsEachEnd(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	output, err := openSoundOutput()
+	output, err := openSoundOutput("")
 	if err != nil {
 		t.Skip(err)
 	}
@@ -721,7 +721,7 @@ func TestWindowsAudioControlsOneNativeVoiceAndReportsEachEnd(t *testing.T) {
 
 func TestWindowsAudioPlaybackEndsWhileItsWindowIsHidden(t *testing.T) {
 	runtime.LockOSThread()
-	output, err := openSoundOutput()
+	output, err := openSoundOutput("")
 	probe := &windowAudio{output: output}
 	probe.closeOutput()
 	runtime.UnlockOSThread()

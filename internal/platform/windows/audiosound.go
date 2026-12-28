@@ -60,8 +60,11 @@ type soundVoice struct {
 	voice           *comObject
 	format          soundFormat
 	sound, playback uint32
+	volume, rate    float32
 	pan             float32
 	paused          bool
+	// buffers is what the playback submitted, which moves with it to another output.
+	buffers []xaBuffer
 	// restricted marks a playback of a scope held to core.Access, which counts against driver.MaxSoundVoices among the restricted playbacks whatever the engine's limit.
 	restricted bool
 	// matrix is XAudio2's default output matrix into a mastering voice of two or more channels, one row of format.channels levels per output channel, which Voice.Pan scales; nil for a mono output, which takes no pan.
@@ -104,7 +107,8 @@ func (b *xaBuffer) region(sound *winSound, request *driver.AudioRequest) (ok boo
 	return true
 }
 
-func openSoundOutput() (_ *soundOutput, err error) {
+// openSoundOutput opens an output on the endpoint device, or on the default one, which XAudio2 follows as it changes, with "".
+func openSoundOutput(device string) (_ *soundOutput, err error) {
 	audioOutputOpens.Add(1)
 	const apartmentThreaded = 2
 	com, _, _ := coInitializeEx.Call(0, apartmentThreaded)
@@ -131,10 +135,14 @@ func openSoundOutput() (_ *soundOutput, err error) {
 	if failed(hr) || engine == nil {
 		return nil, hresultError("cannot initialize XAudio2", hr)
 	}
+	var id *uint16
+	if device != "" {
+		id = wide(device)
+	}
 	var master *comObject
-	if hr := engine.call(xaCreateMasterVoice, uintptr(unsafe.Pointer(&master)), 0, 0, 0, 0, 0, xaGameEffects); failed(hr) || master == nil {
+	if hr := engine.call(xaCreateMasterVoice, uintptr(unsafe.Pointer(&master)), 0, 0, 0, uintptr(unsafe.Pointer(id)), 0, xaGameEffects); failed(hr) || master == nil {
 		engine.release()
-		return nil, hresultError("cannot open the default XAudio2 output", hr)
+		return nil, hresultError("cannot open the XAudio2 output", hr)
 	}
 	var details [4]uint32 // XAUDIO2_VOICE_DETAILS: CreationFlags, ActiveFlags, InputChannels, InputSampleRate
 	master.call(xaVoiceDetails, uintptr(unsafe.Pointer(&details)))
@@ -262,6 +270,34 @@ func (s *soundOutput) play(id uint32, sound *winSound, request *driver.AudioRequ
 	voice := v.voice
 	// An idle voice has played its last head.
 	v.freeHead()
+	buffers, ok := v.buffersFor(sound, request)
+	if !ok {
+		voice.call(xaVoiceDestroy)
+		return false
+	}
+	v.sound, v.playback, v.volume, v.rate, v.pan, v.paused, v.restricted = id, request.Playback, request.Volume, request.Rate, request.Pan, false, request.Restricted
+	v.buffers = buffers
+	if !s.start(v) {
+		voice.call(xaVoiceDestroy)
+		v.freeHead()
+		return false
+	}
+	s.voices = append(s.voices, v)
+	return true
+}
+
+// start submits v's buffers to its native voice with its settings, and plays them unless it is paused.
+func (s *soundOutput) start(v soundVoice) bool {
+	voice := v.voice
+	ready := !failed(voice.callF(xaVoiceVolume, 1, f32(v.volume), 0)) && !failed(voice.callF(xaVoiceRate, 1, f32(v.rate), 0)) && !failed(s.pan(v, v.pan))
+	for i := range v.buffers {
+		ready = ready && !failed(voice.call(xaVoiceSubmit, uintptr(unsafe.Pointer(&v.buffers[i])), 0))
+	}
+	return ready && (v.paused || !failed(voice.call(xaVoiceStart, 0, 0)))
+}
+
+// buffersFor is what a playback of sound submits, false when there is no memory for a FadeIn's head, which v keeps.
+func (v *soundVoice) buffersFor(sound *winSound, request *driver.AudioRequest) ([]xaBuffer, bool) {
 	total := int(sound.size) / (4 * max(1, int(sound.format.channels)))
 	from, to := 0, total
 	if request.Loop {
@@ -269,8 +305,7 @@ func (s *soundOutput) play(id uint32, sound *winSound, request *driver.AudioRequ
 	}
 	buffers, ok := v.fadeIn(sound, request, from, to)
 	if !ok {
-		voice.call(xaVoiceDestroy)
-		return false
+		return nil, false
 	}
 	buffer := xaBuffer{flags: xaEndOfStream, size: sound.size, data: sound.data}
 	if len(buffers) == 0 {
@@ -284,18 +319,7 @@ func (s *soundOutput) play(id uint32, sound *winSound, request *driver.AudioRequ
 		binary.LittleEndian.PutUint32(buffer.tail[12:], uint32(to-from))
 		buffers = append(buffers, buffer)
 	}
-	ready := !failed(voice.callF(xaVoiceVolume, 1, f32(request.Volume), 0)) && !failed(voice.callF(xaVoiceRate, 1, f32(request.Rate), 0)) && !failed(s.pan(v, request.Pan))
-	for i := range buffers {
-		ready = ready && !failed(voice.call(xaVoiceSubmit, uintptr(unsafe.Pointer(&buffers[i])), 0))
-	}
-	if !ready || failed(voice.call(xaVoiceStart, 0, 0)) {
-		voice.call(xaVoiceDestroy)
-		v.freeHead()
-		return false
-	}
-	v.sound, v.playback, v.pan, v.paused, v.restricted = id, request.Playback, request.Pan, false, request.Restricted
-	s.voices = append(s.voices, v)
-	return true
+	return buffers, true
 }
 
 // fadeIn is what a playback with a FadeIn submits ahead of the sound, which loops its region from loopFrom to loopTo after them: a native copy of the frames it plays first faded in (driver.SoundFadeHead), which v keeps as its head, and the rest of the sound, or of a loop's first pass or of the region the head ended in (driver.SoundFadeTail), which ends the stream for a playback that does not loop. It is empty without a FadeIn, and false when there is no memory for the head.
@@ -393,20 +417,26 @@ func (a *windowAudio) play(id uint32, r *driver.AudioRequest) {
 		a.playbackEnded(id, r.Playback)
 		return
 	}
-	if a.output == nil {
-		a.output, _ = openSoundOutput()
-		if a.output != nil {
-			a.output.ended = a.playbackEnded
-			a.output.mono = a.mono
-		}
-	}
+	a.openOutput()
 	if a.output == nil || !a.output.play(id, sound, r) {
-		// Device failures are silent. The next Play can reopen the default output.
+		// Device failures are silent. The next Play can reopen the output.
 		a.closeOutput()
 		a.playbackEnded(id, r.Playback)
 		return
 	}
 	a.watchVoices()
+}
+
+// openOutput opens the output that now applies, unless one is open.
+func (a *windowAudio) openOutput() {
+	if a.output != nil {
+		return
+	}
+	a.output, _ = openSoundOutput(a.device)
+	if a.output != nil {
+		a.output.ended = a.playbackEnded
+		a.output.mono = a.mono
+	}
 }
 
 func (a *windowAudio) playbackEnded(sound, playback uint32) {
@@ -449,7 +479,7 @@ func (a *windowAudio) controlPlayback(id uint32, r *driver.AudioRequest) {
 			output.voices[i].paused = false
 			a.watchVoices()
 		default:
-			output.voices[i].pan = r.Pan
+			output.voices[i].volume, output.voices[i].rate, output.voices[i].pan = r.Volume, r.Rate, r.Pan
 			if failed(v.voice.callF(xaVoiceVolume, 1, f32(r.Volume), 0)) || failed(v.voice.callF(xaVoiceRate, 1, f32(r.Rate), 0)) || failed(output.pan(output.voices[i], r.Pan)) {
 				a.closeOutput()
 			}
@@ -502,21 +532,31 @@ func (a *windowAudio) unload(id uint32) {
 	}
 }
 
-func (a *windowAudio) closeOutput() {
+func (a *windowAudio) unwatchVoices() {
 	a.voiceGeneration++
 	if a.voiceTimer != nil {
 		a.voiceTimer.Stop()
 		a.voiceTimer = nil
 	}
-	if a.output != nil {
-		for _, v := range a.output.voices {
-			a.output.retire(v)
-		}
-		a.output.master.call(xaVoiceDestroy)
-		a.output.engine.release()
-		if a.output.initialized {
-			coUninitialize.Call()
-		}
+}
+
+func (a *windowAudio) closeOutput() {
+	a.unwatchVoices()
+	if output := a.output; output != nil {
 		a.output = nil
+		output.close()
+	}
+}
+
+// close ends what s plays and closes its engine.
+func (s *soundOutput) close() {
+	for _, v := range s.voices {
+		s.retire(v)
+	}
+	s.voices = nil
+	s.master.call(xaVoiceDestroy)
+	s.engine.release()
+	if s.initialized {
+		coUninitialize.Call()
 	}
 }

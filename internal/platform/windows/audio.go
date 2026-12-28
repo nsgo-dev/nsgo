@@ -42,8 +42,10 @@ type windowAudio struct {
 	voiceTimer      *time.Timer
 	voiceGeneration uint64
 	mono            bool
-	routeEnum       *comObject
-	routeNotify     *wasapiNotifier
+	// chosen is the endpoint audio.SetOutputDevice chose, "" for the default one, and device the one that applies: "" too while the chosen one is unplugged.
+	chosen, device string
+	routeEnum      *comObject
+	routeNotify    *wasapiNotifier
 }
 
 func (w *window) audioCommand(id uint32, r *driver.AudioRequest) {
@@ -57,6 +59,8 @@ func (w *window) audioCommand(id uint32, r *driver.AudioRequest) {
 	switch r.Command {
 	case driver.AudioSetMono:
 		a.setMono(r.Mono)
+	case driver.AudioSetOutputDevice:
+		a.setDevice(r.Device)
 	case driver.AudioObserve:
 		a.watchRoute()
 	case driver.AudioLoad:
@@ -145,6 +149,7 @@ func (a *windowAudio) watchRoute() {
 	}, func() {
 		a.w.post(func() {
 			if a.w.audio == a {
+				a.applyDevice()
 				a.report(0, driver.AudioEvent{Phase: driver.AudioOutputDevicesChanged})
 			}
 		})
