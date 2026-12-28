@@ -40,7 +40,7 @@ func (p *Player) atlas(op *driver.DrawOp) {
 	if imgSrc == nil || len(sprites) == 0 {
 		return
 	}
-	if sheet, ok := p.sheetOf(op, *imgSrc, sprites); ok {
+	if sheet, ok := p.sheetOf(op, *imgSrc, sprites); ok && !p.atlasAsOne(op, sheet, sprites) {
 		p.sprites(p.Ctx, op, sheet, sprites)
 	}
 }
