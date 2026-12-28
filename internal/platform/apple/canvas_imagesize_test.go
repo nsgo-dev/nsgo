@@ -35,9 +35,10 @@ func TestCanvasImageSize(t *testing.T) {
 	const id = 1<<40 + 7028
 	defer ReleaseOffscreen(id)
 	sources := map[string]driver.ImageSource{
-		"encoded":   encoded,
-		"pixels":    canvastest.ImageSizeSource(false),
-		"offscreen": canvastest.ImageSizeOffscreenSource(driver.NewDrawing(TextEngine{}), id),
+		"encoded":    encoded,
+		"pixels":     canvastest.ImageSizeSource(false),
+		"compressed": canvastest.ImageSizeCompressedSource(),
+		"offscreen":  canvastest.ImageSizeOffscreenSource(driver.NewDrawing(TextEngine{}), id),
 	}
 	for name, src := range sources {
 		for paintName, paint := range paints {

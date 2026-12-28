@@ -50,6 +50,22 @@ func ImageSizeSource(encoded bool) driver.ImageSource {
 	return driver.ImageSource{Data: data.Bytes()}
 }
 
+// ImageSizeCompressedSource makes the picture as an ETC2 texture of 32 by 32 pixels, each of the picture's a block of one color. Its declared size makes it the same picture to the sample.
+func ImageSizeCompressedSource() driver.ImageSource {
+	img := imageSizePicture()
+	var data []byte
+	for y := range imageSizeTexels {
+		for x := range imageSizeTexels {
+			c := img.RGBAAt(x, y)
+			// A differential block: 5 bits a channel, no difference between its halves, and every pixel 2 levels up.
+			five := func(v uint8) byte { return byte(math.Round(float64(v-2)*31/255)) << 3 }
+			data = append(data, five(c.R), five(c.G), five(c.B), 2, 0, 0, 0, 0)
+		}
+	}
+	const side = 4 * imageSizeTexels
+	return driver.ImageSource{Compressed: &driver.CompressedImage{Format: driver.CompressedETC2RGB8Unorm, Width: side, Height: side, Data: data, Premultiplied: true}}
+}
+
 // ImageSizeOffscreen is the size in points of an offscreen image of the sample's picture, which DrawImageSizePicture draws.
 var ImageSizeOffscreen = driver.Size{Width: imageSizeTexels, Height: imageSizeTexels}
 

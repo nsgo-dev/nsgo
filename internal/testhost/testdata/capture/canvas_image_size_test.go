@@ -9,7 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
-// TestCanvasImageSize draws an image whose Size has another aspect ratio than its pixels, from encoded bytes, a pixel buffer and an offscreen drawing.
+// TestCanvasImageSize draws an image whose Size has another aspect ratio than its pixels, from encoded bytes, a pixel buffer, a compressed texture and an offscreen drawing.
 func TestCanvasImageSize(t *testing.T) {
 	if nsgotest.Target() == "" {
 		t.Skip("run with nsgo test -target")
@@ -29,14 +29,14 @@ func checkCanvasImageSize(t *testing.T, paint core.ShaderPaint) {
 	if target == "harmonyos" {
 		t.Skip("HarmonyOS's canvases do not read an image's Size yet (#7028)")
 	}
-	names := []string{"encoded", "pixels", "offscreen"}
+	names := []string{"encoded", "pixels", "compressed", "offscreen"}
 	if target == "android" {
-		names = names[:2] // its canvases draw no offscreen images yet
+		names = names[:3] // its canvases draw no offscreen images yet
 	}
 	var scope *core.Scope
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		scope = cx
-		encoded, pixels := canvastest.ImageSizeSource(true), canvastest.ImageSizeSource(false)
+		encoded, pixels, compressed := canvastest.ImageSizeSource(true), canvastest.ImageSizeSource(false), canvastest.ImageSizeCompressedSource()
 		offscreen := cx.NewOffscreenImage(canvastest.ImageSizeOffscreen, 1, canvastest.DrawImageSizePicture)
 		var canvases []core.Node
 		for _, name := range names {
@@ -44,13 +44,13 @@ func checkCanvasImageSize(t *testing.T, paint core.ShaderPaint) {
 				TestID: name,
 				Style:  core.Style{Width: core.Pt(canvastest.ImageSizeWidth), Height: core.Pt(canvastest.ImageSizeHeight)},
 				Draw: func(d *core.Drawing, size core.Size) {
-					src := map[string]core.ImageSource{"encoded": encoded, "pixels": pixels, "offscreen": offscreen.Source()}[name]
+					src := map[string]core.ImageSource{"encoded": encoded, "pixels": pixels, "compressed": compressed, "offscreen": offscreen.Source()}[name]
 					canvastest.DrawImageSizeSample(d, src, paint, float32(size.Width), float32(size.Height))
 				},
 			})
 		}
 		return core.View{Style: core.Style{Background: core.RGB(0xffffff), Width: core.Pct(100), Height: core.Pct(100)}, Children: canvases}
-	}, nsgotest.Size(canvastest.ImageSizeWidth, 3*canvastest.ImageSizeHeight))
+	}, nsgotest.Size(canvastest.ImageSizeWidth, 4*canvastest.ImageSizeHeight))
 
 	var scale float32
 	app.Post(func() { scale = scope.Env().PixelRatio() })
