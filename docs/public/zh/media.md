@@ -43,6 +43,24 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 
 默认每个音效最长 5 秒、8 MiB，最多 64 个音效、32 个同时播放。加载前用 `audio.SetSoundLimits` 调高。
 
+## 替换音效
+
+`Sound.Replace` 给已加载的音效换上别的音频，持有它的代码都不用改，比如游戏在素材文件变化时重新加载：
+
+```go
+click.Replace(audio.Source{URI: "/path/to/click.wav"}, func(err error) {
+	if err != nil {
+		log.Print(err) // the sound keeps the audio it had
+	}
+})
+```
+
+- 即使文件或 URL 与原来相同，也会重新读取。新音频解码完成后，下一次 `Play` 播放它；正在播放的（包括循环的）用旧音频播完，但在 `Play` 不返回可用句柄的平台上会随替换停止。想立即切换，就先 `Stop` 再 `Play`。
+- `Duration` 变为新音频的长度，每次 `Play` 的区间也以它为准：`Offset` 超出结尾时，不循环的播放不出声；`LoopEnd` 超出时在结尾处循环；`LoopStart` 超出时从开头循环。
+- 只有这个 `Sound` 改变，从同一来源加载的其他 `Sound` 不变。
+- 两次替换重叠时，后一次生效，前一次以 `audio.Superseded` 失败；期间关闭音效，则以 `audio.Closed` 失败。
+- 新旧音频同时在内存中时，都计入[音效限制](#音效限制)。
+
 ## 拉取 PCM 音频与语音通话路由
 
 `audio.NewOutput` 播放应用生成的 Float32 采样，比如来自解码器、合成器或 WebRTC 语音轨道。它的 `Render` 函数在音频线程上运行：请尽快填满缓冲区，不要阻塞或分配内存。

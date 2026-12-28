@@ -296,7 +296,11 @@ func (a *webAudio) soundBytes(ctx context.Context, source driver.ImageSource, li
 	controller := g.Get("AbortController").New()
 	stop := context.AfterFunc(ctx, func() { controller.Call("abort") })
 	defer stop()
-	res, err := await(g.Call("fetch", url, map[string]any{"signal": controller.Get("signal")}))
+	request := map[string]any{"signal": controller.Get("signal")}
+	if driver.ImageSourceReread(source) {
+		request["cache"] = "no-cache"
+	}
+	res, err := await(g.Call("fetch", url, request))
 	if err != nil {
 		return nil, driver.AudioNetwork, err.Error()
 	}

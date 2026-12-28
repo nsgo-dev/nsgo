@@ -1986,6 +1986,8 @@ type ImageSource struct {
 	// For Pixels buffers and canvas image draws, backends that support wide color tag the image with
 	// this space; Linux (Cairo) draws sRGB only.
 	ColorSpace ImageColorSpace
+	// reread says the URI may have changed since it was last read (SetImageSourceReread).
+	reread bool
 	// sourceCheck, when non-nil, validates HTTP redirect hops and local file
 	// re-checks in imageload. Core sets it for restricted scopes via
 	// SetImageSourceCheck.

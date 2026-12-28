@@ -279,16 +279,19 @@ func Load(ctx context.Context, src driver.ImageSource, progress Progress) ([]byt
 	}
 	normHeaders := driver.NormalizeImageHeaders(src.Headers)
 	if check := driver.ImageSourceCheck(src); check != nil {
-		return loadChecked(ctx, uri, normHeaders, check, progress)
+		return loadChecked(ctx, uri, normHeaders, check, driver.ImageSourceReread(src), progress)
 	}
 	if isLocalURI(uri) {
-		return fetch(ctx, uri, nil, progress)
+		return fetch(ctx, uri, nil, false, progress)
 	}
-	key := memCacheKey(uri, normHeaders)
+	key, reread := memCacheKey(uri, normHeaders), driver.ImageSourceReread(src)
 	mu.Lock()
-	if ent, ok := cache.get(key); ok {
+	if ent, ok := cache.get(key); ok && !reread {
 		mu.Unlock()
 		return ent.data, nil
+	}
+	if reread {
+		supersede(key)
 	}
 	c := inflight[key]
 	if c == nil || c.waiters == 0 {
@@ -296,7 +299,7 @@ func Load(ctx context.Context, src driver.ImageSource, progress Progress) ([]byt
 		fetchCtx, cancel := context.WithCancel(context.Background())
 		c = &call{done: make(chan struct{}), cancel: cancel}
 		inflight[key] = c
-		go c.fetch(fetchCtx, key, uri, normHeaders)
+		go c.fetch(fetchCtx, key, uri, normHeaders, reread)
 	}
 	c.waiters++
 	if progress != nil {
@@ -315,6 +318,12 @@ func Load(ctx context.Context, src driver.ImageSource, progress Progress) ([]byt
 		mu.Unlock()
 		return nil, ctx.Err()
 	}
+}
+
+// supersede retires the calls under way for key as a reread begins: they may have read what it is to replace, so no load joins them and their bytes are not cached. The caller holds mu.
+func supersede(key string) {
+	delete(inflight, key)
+	delete(checkedInflight, key)
 }
 
 type checkedWaiter struct {
@@ -382,16 +391,16 @@ func (c *checkedCall) fetch(ctx context.Context, key, canon string, headers map[
 	mu.Lock()
 	if checkedInflight[key] == c {
 		delete(checkedInflight, key)
-	}
-	if err == nil && ctx.Err() == nil {
-		cache.put(key, data, hops, true)
+		if err == nil && ctx.Err() == nil {
+			cache.put(key, data, hops, true)
+		}
 	}
 	c.data, c.hops, c.badLocation, c.policyDenied, c.err = data, hops, badLoc, policyDenied, err
 	mu.Unlock()
 	close(c.done)
 }
 
-func loadChecked(ctx context.Context, uri string, headers map[string]string, check func(string) error, progress Progress) ([]byte, error) {
+func loadChecked(ctx context.Context, uri string, headers map[string]string, check func(string) error, reread bool, progress Progress) ([]byte, error) {
 	switch {
 	case strings.HasPrefix(uri, "data:"):
 		return decodeDataURI(uri)
@@ -412,7 +421,7 @@ func loadChecked(ctx context.Context, uri string, headers map[string]string, che
 		key := memCacheKey(canon, headers)
 		for attempt := 0; ; attempt++ {
 			mu.Lock()
-			if ent, ok := cache.get(key); ok && ent.hopsVerified {
+			if ent, ok := cache.get(key); ok && ent.hopsVerified && !reread {
 				mu.Unlock()
 				for _, hop := range ent.hops {
 					if err := check(hop); err != nil {
@@ -420,6 +429,9 @@ func loadChecked(ctx context.Context, uri string, headers map[string]string, che
 					}
 				}
 				return ent.data, nil
+			}
+			if reread {
+				supersede(key)
 			}
 			var c *checkedCall
 			w := &checkedWaiter{check: check, progress: progress}
@@ -579,14 +591,14 @@ func Info(it *driver.MountItem, size func(data []byte) (driver.Size, error)) dri
 	return ev
 }
 
-func (c *call) fetch(ctx context.Context, key, uri string, headers map[string]string) {
-	data, err := fetch(ctx, uri, headers, c.report)
+func (c *call) fetch(ctx context.Context, key, uri string, headers map[string]string, reread bool) {
+	data, err := fetch(ctx, uri, headers, reread, c.report)
 	mu.Lock()
 	if inflight[key] == c {
 		delete(inflight, key)
-	}
-	if err == nil && ctx.Err() == nil {
-		cache.put(key, data, nil, false)
+		if err == nil && ctx.Err() == nil {
+			cache.put(key, data, nil, false)
+		}
 	}
 	c.data, c.err = data, err
 	mu.Unlock()
@@ -602,7 +614,8 @@ func (c *call) report(loaded, total int64) {
 	}
 }
 
-func fetch(ctx context.Context, uri string, headers map[string]string, progress Progress) ([]byte, error) {
+// fetch reads uri; with reread its server confirms or replaces what the disk cache holds of it.
+func fetch(ctx context.Context, uri string, headers map[string]string, reread bool, progress Progress) ([]byte, error) {
 	switch {
 	case strings.HasPrefix(uri, "data:"):
 		return decodeDataURI(uri)
@@ -625,7 +638,7 @@ func fetch(ctx context.Context, uri string, headers map[string]string, progress 
 	case strings.HasPrefix(uri, "http://"), strings.HasPrefix(uri, "https://"):
 		if !shouldSkipDiskCache(headers) {
 			if c := disk.Load(); c != nil {
-				return c.fetchWithHeaders(ctx, uri, headers, progress)
+				return c.fetchWithHeaders(ctx, uri, headers, reread, progress)
 			}
 		}
 		if len(headers) > 0 {

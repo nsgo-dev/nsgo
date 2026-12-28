@@ -49,6 +49,24 @@ On native targets, `stream.Open` from `github.com/nsgo-dev/nsgo/audio/stream` pr
 
 By default a sound holds up to 5 seconds and 8 MiB, with 64 sounds and 32 overlapping playbacks. Raise them with `audio.SetSoundLimits` before loading.
 
+## Replacing a sound
+
+`Sound.Replace` moves a loaded sound to other audio, for whoever holds it, such as when a game reloads its assets as their files change:
+
+```go
+click.Replace(audio.Source{URI: "/path/to/click.wav"}, func(err error) {
+	if err != nil {
+		log.Print(err) // the sound keeps the audio it had
+	}
+})
+```
+
+- A file or URL is read again even when it is the one the sound has. The next `Play` after it decodes plays the new audio, and what already plays, loops included, finishes on the old, except where `Play` returns no live handle, which stops it: call `Stop` and `Play` to switch at once.
+- `Duration` is the new audio's, and each `Play`'s regions are held to it: an `Offset` past its end plays nothing unless it loops, a `LoopEnd` past it loops at the end, and a `LoopStart` past it loops from the start.
+- Only that `Sound` changes, not others loaded from the same source.
+- When two replacements overlap, the later wins and the earlier fails with `audio.Superseded`. Closing the sound fails it with `audio.Closed`.
+- The old and the new audio count against the [sound limits](#sound-limits) while both are in memory.
+
 ## Pull PCM audio and voice-call routing
 
 `audio.NewOutput` plays Float32 samples your app makes, such as from a decoder, synthesizer, or WebRTC voice track. Its `Render` function runs on the audio thread: fill the buffer quickly, without blocking or allocating.
