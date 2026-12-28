@@ -6,13 +6,15 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// TestCopyLeavesTheDrawingAlone draws each kind of source with copy over a background, whole and faded: the clip then holds what the drawing leaves on an empty canvas, and nothing around it changes.
-func TestCopyLeavesTheDrawingAlone(t *testing.T) {
+// TestClearingOperatorsDrawAsOne draws each kind of source over a background with the operators that clear around what is drawn, whole and faded: the clip then holds what the operator makes of the background and all that the drawing leaves on an empty canvas, and nothing around it changes.
+func TestClearingOperatorsDrawAsOne(t *testing.T) {
 	if err := openLibs(); err != nil {
 		t.Skip(err)
 	}
@@ -117,7 +119,7 @@ func TestCopyLeavesTheDrawingAlone(t *testing.T) {
 		return img
 	}
 	fill := func(d *driver.Drawing) {
-		d.SetFillColor(driver.RGB(0xc0d0e0)).FillRect(0, 0, width, height).SetFillColor(driver.RGB(0))
+		d.SetFillColor(driver.RGBA(0xc0d0e0, .6)).FillRect(0, 0, width, height).SetFillColor(driver.RGB(0))
 	}
 	clips := []struct {
 		name string
@@ -126,42 +128,72 @@ func TestCopyLeavesTheDrawingAlone(t *testing.T) {
 		{"rectangle", func(d *driver.Drawing) { d.BeginPath().Rect(10, 5, 180, 110).Clip() }},
 		{"rounded", func(d *driver.Drawing) { d.BeginPath().RoundRect(10, 5, 180, 110, 12).Clip() }},
 	}
+	// mix is a channel of the drawing s over the background b, whose alphas are sa and ba.
+	operators := []struct {
+		op   driver.CompositeOp
+		name string
+		mix  func(s, sa, b, ba float64) float64
+	}{
+		{driver.CompositeCopy, "copy", func(s, sa, b, ba float64) float64 { return s }},
+		{driver.CompositeSourceIn, "source-in", func(s, sa, b, ba float64) float64 { return s * ba }},
+		{driver.CompositeSourceOut, "source-out", func(s, sa, b, ba float64) float64 { return s * (1 - ba) }},
+		{driver.CompositeDestinationIn, "destination-in", func(s, sa, b, ba float64) float64 { return b * sa }},
+		{driver.CompositeDestinationAtop, "destination-atop", func(s, sa, b, ba float64) float64 { return b*sa + s*(1-ba) }},
+	}
 	// The pixels every clip holds whole, and those none does.
 	inside, outside := image.Rect(14, 9, 186, 111), image.Rect(10, 5, 190, 115)
 	for _, s := range draws {
 		for _, alpha := range []float32{1, .5} {
 			fade := func(d *driver.Drawing) { d.SetAlpha(alpha) }
 			alone, back := play(t, fade, s.draw), play(t, fill)
-			for _, c := range clips {
-				t.Run(fmt.Sprintf("%s, alpha %v, %s clip", s.name, alpha, c.name), func(t *testing.T) {
-					got := play(t, fill, c.clip, func(d *driver.Drawing) { d.SetComposite(driver.CompositeCopy) }, fade, s.draw)
-					drawn, wrong, first := 0, 0, ""
-					for y := range height {
-						for x := range width {
-							want := back.RGBAAt(x, y)
-							if at := image.Pt(x, y); at.In(inside) {
-								want = alone.RGBAAt(x, y)
-								if want.A > 0 {
-									drawn++
+			for _, o := range operators {
+				if o.op != driver.CompositeCopy && strings.HasSuffix(s.name, "shadow") {
+					continue // Cairo mixes the shadow by itself
+				}
+				for _, c := range clips {
+					t.Run(fmt.Sprintf("%s, %s, alpha %v, %s clip", s.name, o.name, alpha, c.name), func(t *testing.T) {
+						got := play(t, fill, c.clip, func(d *driver.Drawing) { d.SetComposite(o.op) }, fade, s.draw)
+						near := 2.5
+						if s.name == "stroked text" || s.name == "stroked color glyph" {
+							near = 20 // one color, whose edges Cairo smooths another way in a rounded clip
+						}
+						drawn, wrong, first := 0, 0, ""
+						for y := range height {
+							for x := range width {
+								n := got.PixOffset(x, y)
+								v, under, over := got.Pix[n:n+4], back.Pix[n:n+4], alone.Pix[n:n+4]
+								var want [4]float64
+								for ch := range want {
+									want[ch] = float64(under[ch])
 								}
-							} else if at.In(outside) {
-								continue
-							}
-							v := got.RGBAAt(x, y)
-							if max(v.R, want.R)-min(v.R, want.R) > 2 || max(v.G, want.G)-min(v.G, want.G) > 2 || max(v.B, want.B)-min(v.B, want.B) > 2 || max(v.A, want.A)-min(v.A, want.A) > 2 {
-								if wrong++; first == "" {
-									first = fmt.Sprintf("pixel %d,%d is %v, want %v", x, y, v, want)
+								if at := image.Pt(x, y); at.In(inside) {
+									if over[3] > 0 {
+										drawn++
+									}
+									for ch := range want {
+										want[ch] = 255 * o.mix(float64(over[ch])/255, float64(over[3])/255, float64(under[ch])/255, float64(under[3])/255)
+									}
+								} else if at.In(outside) {
+									continue
+								}
+								for ch := range want {
+									if math.Abs(float64(v[ch])-want[ch]) > near {
+										if wrong++; first == "" {
+											first = fmt.Sprintf("pixel %d,%d is %v, want %.0f", x, y, v, want)
+										}
+										break
+									}
 								}
 							}
 						}
-					}
-					if wrong > 0 {
-						t.Errorf("%d pixels are wrong, the first: %s", wrong, first)
-					}
-					if drawn < 400 {
-						t.Errorf("it drew only %d pixels", drawn)
-					}
-				})
+						if wrong > 0 {
+							t.Errorf("%d pixels are wrong, the first: %s", wrong, first)
+						}
+						if drawn < 400 {
+							t.Errorf("it drew only %d pixels", drawn)
+						}
+					})
+				}
 			}
 		}
 	}

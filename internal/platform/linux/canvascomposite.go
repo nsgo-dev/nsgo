@@ -89,15 +89,16 @@ func (p *canvasPlayer) unclipped(draw func()) {
 	cairoPatternDestroy(copied)
 }
 
-// composed draws with draw. Under copy, what draw leaves on a group of its own, however many parts it takes and faded as they are, replaces all that the clip holds, as the operator does on every other target: Cairo's own replaces only where a shape covers, by as much as an alpha says, and fades what is around a color glyph. Within draw, composed only draws.
+// composed draws with draw as one. Under an operator that clears around what is drawn, what draw leaves on a group of its own, however many parts it takes and faded as they are, meets all that the clip holds once: Cairo's own copy replaces only where a shape covers, by as much as an alpha says, and its others clear only within the rectangle an image is clipped to, once for each part. They draw one color right, and a shadow as they always did. Within draw, composed only draws.
 func (p *canvasPlayer) composed(draw func()) {
-	if p.composing || p.st.composite != driver.CompositeCopy {
+	plain := !p.picture || p.st.shadow.Color&0xff != 0
+	if p.composing || !p.st.composite.Unbounded() || plain && p.st.composite != driver.CompositeCopy {
 		draw()
 		return
 	}
 	p.composing = true
 	defer func() { p.composing = false }()
-	const operatorSource, operatorOver = 1, 2
+	const operatorOver = 2
 	cr := p.cr
 	bindComposites()
 	cairoPushGroup(cr)
@@ -106,7 +107,6 @@ func (p *canvasPlayer) composed(draw func()) {
 	draw()
 	drawn := cairoPopGroup(cr)
 	cairoSave(cr)
-	cairoSetOperator(cr, operatorSource)
 	cairoSetSource(cr, drawn)
 	cairoPaint(cr)
 	cairoRestore(cr)

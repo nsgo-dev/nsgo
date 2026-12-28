@@ -237,6 +237,7 @@ type canvasPlayer struct {
 	st               canvasState
 	stack            []canvasState
 	dither           bool // the op playing is dithered (canvasdither.go)
+	picture          bool // the op playing draws a picture (drawsPicture)
 	composing        bool // composed is drawing its group
 	waited           bool
 	pathNonEmpty     bool
@@ -323,8 +324,8 @@ func (w *window) playCanvasOps(v *view, d *driver.Drawing, cr uintptr, r rect, o
 }
 
 func (p *canvasPlayer) play(op *driver.DrawOp) {
-	p.dither = op.Dither()
-	if p.misreadsSource() && p.drawsPicture(op) && !p.clipsToRegion() {
+	p.dither, p.picture = op.Dither(), p.drawsPicture(op)
+	if p.misreadsSource() && p.picture && !p.clipsToRegion() {
 		p.unclipped(func() { p.playOp(op) })
 		return
 	}
