@@ -1541,16 +1541,8 @@ class CanvasNode extends View {
                 draw.run();
                 return;
             }
-            Paint mix = new Paint();
-            if (Build.VERSION.SDK_INT >= 29) {
-                mix.setBlendMode(blendMode(c));
-            } else if (c < PORTER_DUFF.length) {
-                mix.setXfermode(new PorterDuffXfermode(PORTER_DUFF[c]));
-            }
-            boolean unbounded = c == SOURCE_IN || c == SOURCE_OUT || c == DESTINATION_IN || c == DESTINATION_ATOP
-                    || c == COPY;
-            if (unbounded) {
-                int layer = canvas.saveLayer(null, mix);
+            if (unbounded(c)) {
+                int layer = canvas.saveLayer(null, mix(c));
                 draw.run();
                 canvas.restoreToCount(layer);
                 return;
@@ -1561,6 +1553,22 @@ class CanvasNode extends View {
                 paint.setXfermode(new PorterDuffXfermode(PORTER_DUFF[c]));
             }
             draw.run();
+        }
+
+        /** Whether operator c clears the canvas around what is drawn. */
+        private static boolean unbounded(int c) {
+            return c == SOURCE_IN || c == SOURCE_OUT || c == DESTINATION_IN || c == DESTINATION_ATOP || c == COPY;
+        }
+
+        /** The paint of a layer that operator c mixes. */
+        private static Paint mix(int c) {
+            Paint mix = new Paint();
+            if (Build.VERSION.SDK_INT >= 29) {
+                mix.setBlendMode(blendMode(c));
+            } else if (c < PORTER_DUFF.length) {
+                mix.setXfermode(new PorterDuffXfermode(PORTER_DUFF[c]));
+            }
+            return mix;
         }
 
         private static BlendMode blendMode(int c) {
@@ -2127,7 +2135,21 @@ class CanvasNode extends View {
             }
         }
 
+        /**
+         * Draws sprites of p. Under an operator that clears around what is
+         * drawn they draw over each other in a layer, which meets the canvas
+         * once; under a shadow each sprite meets the canvas by itself.
+         */
         private void atlas(Picture p, float pw, float ph, ByteBuffer sprites, int count, boolean nearest) {
+            int composite = state.composite;
+            if (p.compressed == null && unbounded(composite) && !shadowed()) {
+                int layer = canvas.saveLayer(null, mix(composite));
+                state.composite = SOURCE_OVER;
+                atlas(p, pw, ph, sprites, count, nearest);
+                state.composite = composite;
+                canvas.restoreToCount(layer);
+                return;
+            }
             scaleImage(p, pw, ph);
             if (p.compressed != null) {
                 paint.reset();
