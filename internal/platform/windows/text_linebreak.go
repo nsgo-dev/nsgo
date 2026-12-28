@@ -13,12 +13,15 @@ import (
 // and has no value that breaks at white space alone, so breakLines has it
 // wrap at characters and ends each line where driver.LineBreak did: the last
 // space a line hangs takes trailing spacing wider than the layout, which
-// hangs with it, so nothing after it fits. The characters stay the text's.
+// hangs with it, so nothing after it fits. It gives a tab no spacing, so where
+// the last is one, an inline object stands for the white space the line hangs
+// and has the line end after it. The characters stay the text's.
 
-// forcedBreak is a space breakLines widened: its unit, and its width without.
+// forcedBreak is where breakLines ended a line: the unit of the space it widened, and its width without, or the last of the tabs units an inline object stands for.
 type forcedBreak struct {
 	unit  uint32
 	width float32
+	tabs  uint32
 }
 
 // breaksLines reports whether the text chooses where its lines break.
@@ -57,6 +60,10 @@ func (pt *preparedText) breakLines(layout *comObject, width float32) {
 		spacing.callRange(layoutSetCharacterSpacing, 0b111, unit, 1, f32(leading), f32(float32(pt.runAt(unit).style.LetterSpacing)+trailing), f32(0))
 	}
 	for _, f := range pt.forced {
+		if f.tabs > 0 {
+			layout.callRange(layoutSetInlineObject, 0, f.unit+1-f.tabs, f.tabs, 0)
+			continue
+		}
 		space(f.unit, 0)
 	}
 	pt.forced = nil
@@ -79,6 +86,18 @@ func (pt *preparedText) breakLines(layout *comObject, width float32) {
 			continue
 		}
 		f := forcedBreak{unit: last}
+		if pt.units[last] == '\t' {
+			for f.tabs = 1; f.tabs <= last && pt.offsets[last-f.tabs] >= line.Content; f.tabs++ {
+			}
+			font := pt.runAt(last).style.Font
+			m, size := metricsOf(font), float32(font.Size)
+			o := newInline(inlineMetrics{height: (m.ascent + m.descent) * size, baseline: m.ascent * size})
+			o.ends = true
+			layout.callRange(layoutSetInlineObject, 0, last+1-f.tabs, f.tabs, o.ptr())
+			inlineRelease(o)
+			pt.forced = append(pt.forced, f)
+			continue
+		}
 		if line.Content < line.End {
 			f.width = float32(pt.advances[pt.offsets[last]])
 		}
@@ -145,7 +164,7 @@ func (l *textLayout) shownEnd(b lineBox) uint32 { return endBefore(l.forced, b) 
 // unforce returns the left edge and width of the character m hit, without the spacing breakLines gave it.
 func (l *textLayout) unforce(m hitTestMetrics) (left, width float32) {
 	f, ok := forcedAt(l.forced, m.position)
-	if !ok || m.width <= f.width {
+	if !ok || f.tabs > 0 || m.width <= f.width {
 		return m.left, m.width
 	}
 	if m.bidiLevel&1 != 0 {

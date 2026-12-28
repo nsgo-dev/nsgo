@@ -495,6 +495,8 @@ type inlineObject struct {
 	vtbl    *[7]uintptr
 	refs    int32
 	metrics inlineMetrics
+	// ends has the line end after it.
+	ends bool
 }
 
 var (
@@ -564,6 +566,9 @@ func inlineGetOverhang(o *inlineObject, out *overhangMetrics) uintptr {
 
 func inlineGetBreakConditions(o *inlineObject, before, after *uint32) uintptr {
 	*before, *after = 0, 0 // DWRITE_BREAK_CONDITION_NEUTRAL
+	if o.ends {
+		*before, *after = 2, 3 // DWRITE_BREAK_CONDITION_MAY_NOT_BREAK, DWRITE_BREAK_CONDITION_MUST_BREAK
+	}
 	return sOK
 }
 
