@@ -56,12 +56,16 @@ func TestCompositesKeepPicturesInPlaceInClips(t *testing.T) {
 		{"turned image", false, func(d *driver.Drawing) {
 			d.Save().Translate(75, 55).Rotate(.3).DrawImageIn(src, -48, -48, 96, 96).Restore()
 		}},
+		{"faded turned image", false, func(d *driver.Drawing) {
+			d.Save().SetAlpha(.6).Translate(75, 55).Rotate(.3).DrawImageIn(src, -48, -48, 96, 96).Restore()
+		}},
 		{"offscreen image", false, func(d *driver.Drawing) { d.DrawImageIn(offscreen, 20, 10, 90, 90) }},
 		{"mesh", false, func(d *driver.Drawing) { d.DrawVertices(src, mesh) }},
 		{"turned mesh", false, func(d *driver.Drawing) {
 			d.Save().Translate(75, 55).Rotate(.2).Translate(-65, -55).DrawVertices(src, mesh).Restore()
 		}},
 		{"atlas", false, func(d *driver.Drawing) { d.DrawAtlas(src, sprites) }},
+		{"faded atlas", false, func(d *driver.Drawing) { d.SetAlpha(.6).DrawAtlas(src, sprites) }},
 		{"turned atlas", false, func(d *driver.Drawing) { d.DrawAtlas(src, turned) }},
 		{"filled gradient", false, func(d *driver.Drawing) { d.SetFillGradient(gradient).BeginPath().RoundRect(20, 10, 95, 95, 9).Fill() }},
 		{"stroked gradient", false, func(d *driver.Drawing) {
@@ -109,9 +113,6 @@ func TestCompositesKeepPicturesInPlaceInClips(t *testing.T) {
 		for _, s := range draws {
 			alone := play(s.draw)
 			for _, o := range operators {
-				if o.op == driver.CompositeCopy && s.name == "faded image" {
-					continue // Cairo mixes it with the background instead
-				}
 				t.Run(fmt.Sprintf("%s %s at %dx", s.name, o.name, scale), func(t *testing.T) {
 					var got [2]*image.RGBA
 					for i, c := range clips {
@@ -195,5 +196,34 @@ func TestCompositesKeepShadingInPlaceInClips(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestCopyReplacesUnderFadedShading draws a shaded image with copy and an alpha over a background and over nothing, which show the same.
+func TestCopyReplacesUnderFadedShading(t *testing.T) {
+	(*window)(nil).EnableCanvasShaders()
+	if startHeadlessCanvasGL() == nil {
+		t.Skip("no headless GL context for canvases")
+	}
+	ir, err := shader.CompileFragment([]byte(canvastest.TurnShader))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pixels := image.NewRGBA(image.Rect(0, 0, 40, 40))
+	for i := range pixels.Pix {
+		pixels.Pix[i] = 180
+	}
+	var got [2]color.RGBA
+	for i, under := range []float32{0, .5} {
+		d := driver.NewDrawing(nil).SetFillColor(driver.RGBA(0xc0d0e0, under)).FillRect(0, 0, 60, 60).SetAlpha(.6).SetComposite(driver.CompositeCopy)
+		d.SetShader(driver.NewShaderPaint(&driver.Shader{Program: &driver.ShaderProgram{IR: ir}})).DrawImage(driver.ImageSource{Pixels: pixels}, 10, 10)
+		img, err := RenderDrawing(d, driver.Size{Width: 60, Height: 60}, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got[i] = img.RGBAAt(30, 30)
+	}
+	if got[0] != got[1] || got[0].A < 100 {
+		t.Errorf("the image is %v over a background, want %v as over nothing", got[1], got[0])
 	}
 }

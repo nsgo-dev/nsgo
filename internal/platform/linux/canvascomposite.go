@@ -41,8 +41,7 @@ func (p *canvasPlayer) drawsPicture(op *driver.DrawOp) bool {
 	return false
 }
 
-// clipsToRegion reports whether the clip is of whole-pixel rectangles alone.
-func (p *canvasPlayer) clipsToRegion() bool {
+func bindComposites() {
 	canvasCompositeOnce.Do(func() {
 		reg := purego.RegisterLibFunc
 		reg(&cairoGetGroupTarget, cairoLib, "cairo_get_group_target")
@@ -50,6 +49,11 @@ func (p *canvasPlayer) clipsToRegion() bool {
 		reg(&cairoCopyClipRectangleList, cairoLib, "cairo_copy_clip_rectangle_list")
 		reg(&cairoRectangleListDestroy, cairoLib, "cairo_rectangle_list_destroy")
 	})
+}
+
+// clipsToRegion reports whether the clip is of whole-pixel rectangles alone.
+func (p *canvasPlayer) clipsToRegion() bool {
+	bindComposites()
 	// Cairo has no list for a turned user space either.
 	var m cairoMatrix
 	cairoGetMatrix(p.cr, &m)
@@ -85,7 +89,7 @@ func (p *canvasPlayer) unclipped(draw func()) {
 	cairoPatternDestroy(copied)
 }
 
-// paintClipped paints cr's source under alpha within a rectangle of its user space it is clipped to. A turned one is a clip that Cairo misplaces the source in too, but not under a mask it cannot tell to be opaque.
+// paintClipped paints cr's source under alpha within a rectangle of its user space it is clipped to. Cairo takes the alpha for how much of what lies under it copy replaces, so there the source fades in a group first. A turned one is a clip that Cairo misplaces the source in too, but not under a mask it cannot tell to be opaque.
 func (p *canvasPlayer) paintClipped(cr uintptr, alpha float64) {
 	if cr == p.cr && alpha >= 1 && p.misreadsSource() {
 		var m cairoMatrix
@@ -96,6 +100,17 @@ func (p *canvasPlayer) paintClipped(cr uintptr, alpha float64) {
 			cairoPatternDestroy(mask)
 			return
 		}
+	}
+	if cr == p.cr && alpha < 1 && p.st.composite == driver.CompositeCopy {
+		const operatorOver = 2
+		bindComposites()
+		cairoPushGroup(cr)
+		cairoResetClip(cr)
+		cairoSetOperator(cr, operatorOver)
+		cairoPaintWithAlpha(cr, alpha)
+		cairoPopGroupToSource(cr)
+		cairoPaint(cr)
+		return
 	}
 	cairoPaintWithAlpha(cr, alpha)
 }

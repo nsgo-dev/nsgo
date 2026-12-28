@@ -744,7 +744,7 @@ func (p *canvasPlayer) shade(op *driver.DrawOp) bool {
 		cairoSetSourceSurface(cr, surf, bx, by)
 		const cairoFilterNearest = 3
 		cairoPatternSetFilter(cairoGetSource(cr), cairoFilterNearest)
-		cairoPaintWithAlpha(cr, alpha)
+		p.paintClipped(cr, alpha)
 		cairoRestore(cr)
 	})
 	cairoRestore(cr)
