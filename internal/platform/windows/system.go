@@ -4,10 +4,8 @@ package windows
 
 import (
 	"bytes"
-	"encoding/binary"
 	"errors"
 	"fmt"
-	"image"
 	"image/png"
 	"math"
 	"os"
@@ -23,7 +21,6 @@ import (
 	"golang.org/x/image/bmp"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/picked"
 )
 
@@ -146,65 +143,6 @@ func pngOf(data []byte) *driver.ClipboardImage {
 		data = b.Bytes()
 	}
 	return driver.ClipboardPNG(data)
-}
-
-// setClipboardImage puts the image data encodes on the clipboard as a
-// PNG, which keeps its transparency, and a device-independent bitmap
-// over white, which every app reads.
-func (w *window) setClipboardImage(data []byte) {
-	img, err := imagedecode.Decode(data, imagedecode.Options{Layout: imagedecode.RGBA})
-	if err != nil || len(img.Frames) == 0 {
-		return
-	}
-	pix := img.Frames[0].Pix
-	rgba := &image.RGBA{Pix: pix, Stride: img.Width * 4, Rect: image.Rect(0, 0, img.Width, img.Height)}
-	var encoded bytes.Buffer
-	if png.Encode(&encoded, rgba) != nil {
-		return
-	}
-	// BITMAPINFOHEADER, then rows bottom up of blue, green, red and an
-	// unused byte.
-	dib := make([]byte, 40+len(pix))
-	binary.LittleEndian.PutUint32(dib[0:], 40)
-	binary.LittleEndian.PutUint32(dib[4:], uint32(img.Width))
-	binary.LittleEndian.PutUint32(dib[8:], uint32(img.Height))
-	binary.LittleEndian.PutUint16(dib[12:], 1)
-	binary.LittleEndian.PutUint16(dib[14:], 32)
-	binary.LittleEndian.PutUint32(dib[20:], uint32(len(pix)))
-	row := img.Width * 4
-	for y := range img.Height {
-		src := pix[y*row : (y+1)*row]
-		dst := dib[40+(img.Height-1-y)*row:]
-		for x := 0; x < row; x += 4 {
-			white := 255 - src[x+3] // premultiplied over white
-			dst[x], dst[x+1], dst[x+2], dst[x+3] = src[x+2]+white, src[x+1]+white, src[x]+white, 255
-		}
-	}
-	if w.openClipboard() != nil {
-		return
-	}
-	defer closeClipboard.Call()
-	emptyClipboard.Call()
-	put := func(format uintptr, b []byte) {
-		h, _, _ := globalAlloc.Call(gmemMoveable, uintptr(len(b)))
-		if h == 0 {
-			return
-		}
-		p, _, _ := globalLock.Call(h)
-		if p == 0 {
-			globalFree.Call(h)
-			return
-		}
-		rtlMoveMemory.Call(p, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)))
-		globalUnlock.Call(h)
-		if r, _, _ := setClipboardData.Call(format, h); r == 0 {
-			globalFree.Call(h)
-		}
-	}
-	if f := pngFormat(); f != 0 {
-		put(f, encoded.Bytes())
-	}
-	put(cfDIB, dib)
 }
 
 // shellExecuteInfo is SHELLEXECUTEINFOW.

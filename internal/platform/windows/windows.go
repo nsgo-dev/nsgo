@@ -4670,6 +4670,9 @@ func (w *window) onDestroy(hwnd uintptr) {
 	w.cancelSwapRetry()
 	w.cancelDeviceLostTimer(hwnd)
 	w.hwnd = 0
+	if w.primary || len(windows) == 0 {
+		closeClipboardImageOwner()
+	}
 	if len(windows) == 0 {
 		resetDeviceLostRecovery()
 		releaseMainGfx()

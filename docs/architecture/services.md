@@ -57,13 +57,14 @@ On tvOS, UIKit's public pasteboard API is unavailable. One `generalPasteboard` g
 - Other backends report representation access as unavailable. `nsgotest` models these commands in its own clipboard. Its representation writes, plain text writes and image writes all advance the same count.
 
 - An image is read as a PNG and its size in pixels. One whose PNG is over 48 MB fails with `CodeQuotaExceeded`, as NSH's, and one the platform cannot read or convert fails with why (`driver.ReadClipboardImage`), so `readImage` rejects both and resolves null only for none. One beside copied files is their icon, not the user's image, and reads as none.
+- Windows promises the PNG of a copied image and encodes it at `WM_RENDERFORMAT`, as it takes most of a second for 12 megapixels ([#7125](https://github.com/nsgo-dev/nsgo/issues/7125)); the reader waits for it, and so does the app's UI thread. A PNG that is upright is offered as it is. A message-only window owns the image, so closing a window renders nothing, the main one included, which an app that keeps running only hides. Quitting renders the PNG, as does a host destroying an embedded view, blocking its thread once. Reading the PNG leaves the sequence number alone; rendering it on quitting raises it by one. It keeps the encoded source, a few MB, until the PNG is rendered or something else is copied, rather than 48 MB of pixels.
 - Files are the `file:` URLs a file manager copied. Android and iOS rarely hold any, and the web has no access to them.
 
 | Target | Writes an image as | Reads an image from |
 | --- | --- | --- |
 | macOS | PNG and TIFF | PNG, TIFF, JPEG, HEIC or GIF, converted by ImageIO |
 | iOS | PNG | The same types, else `UIPasteboard.image` |
-| Windows | `PNG` and a DIB over white | `PNG`, else the DIB through `x/image/bmp` |
+| Windows | `PNG`, rendered when asked for, and a DIB over white | `PNG`, else the DIB through `x/image/bmp` |
 | Linux | A `GdkTexture` | A texture, saved as PNG |
 | Android | A PNG `FileProvider` serves | An image URI, decoded and encoded as PNG |
 | Web | The PNG browsers take | `image/png`, with the page's permission: a refused read fails |
