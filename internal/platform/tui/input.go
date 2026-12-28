@@ -191,10 +191,18 @@ func (t *tree) key(name, text string, mods driver.Modifiers, repeat bool) bool {
 	return false
 }
 
+// report sends an event of field v, unless v is an alert's, which the
+// engine does not know and hears of as the alert is answered.
+func (t *tree) report(v *view, ev driver.Event) {
+	if v.id != 0 {
+		t.emit(ev)
+	}
+}
+
 func (t *tree) selection(v *view, from, to int) {
 	v.selection = driver.TextRange{Start: from, End: to}
 	shown := v.value
-	t.emit(driver.Event{Kind: driver.EventSelectionChange, ID: v.id, Index: from, Count: uint32(to), Shown: &shown})
+	t.report(v, driver.Event{Kind: driver.EventSelectionChange, ID: v.id, Index: from, Count: uint32(to), Shown: &shown})
 }
 
 func (t *tree) replace(v *view, text string) {
@@ -214,7 +222,7 @@ func (t *tree) replace(v *view, text string) {
 	shown := v.value
 	v.value = v.value[:from] + insert + v.value[to:]
 	v.edits++
-	t.emit(driver.Event{Kind: driver.EventChangeText, ID: v.id, Text: v.value, Count: v.edits, Shown: &shown})
+	t.report(v, driver.Event{Kind: driver.EventChangeText, ID: v.id, Text: v.value, Count: v.edits, Shown: &shown})
 	t.selection(v, start+driver.UTF16Len(insert), start+driver.UTF16Len(insert))
 }
 
@@ -305,7 +313,7 @@ func (t *tree) editKey(v *view, name, text string, mods driver.Modifiers) bool {
 		return true
 	case "backspace", "delete":
 		if !v.inputConfig().Readonly {
-			t.emit(driver.Event{Kind: driver.EventKeyPress, ID: v.id, Text: "Backspace"})
+			t.report(v, driver.Event{Kind: driver.EventKeyPress, ID: v.id, Text: "Backspace"})
 		}
 		if v.inputConfig().Readonly {
 			return true
@@ -318,12 +326,12 @@ func (t *tree) editKey(v *view, name, text string, mods driver.Modifiers) bool {
 		return true
 	case "enter":
 		if !v.inputConfig().Readonly {
-			t.emit(driver.Event{Kind: driver.EventKeyPress, ID: v.id, Text: "Enter"})
+			t.report(v, driver.Event{Kind: driver.EventKeyPress, ID: v.id, Text: "Enter"})
 		}
 		if v.inputConfig().Submit() == driver.SubmitBehaviorNewline || v.inputConfig().Multiline && mods.Shift {
 			t.replace(v, "\n")
 		} else {
-			t.emit(driver.Event{Kind: driver.EventSubmitEditing, ID: v.id, Text: v.value})
+			t.report(v, driver.Event{Kind: driver.EventSubmitEditing, ID: v.id, Text: v.value})
 			if v.inputConfig().Submit() == driver.SubmitBehaviorBlurAndSubmit {
 				t.setFocus(nil)
 			}
@@ -332,7 +340,7 @@ func (t *tree) editKey(v *view, name, text string, mods driver.Modifiers) bool {
 	default:
 		if text != "" {
 			if !v.inputConfig().Readonly {
-				t.emit(driver.Event{Kind: driver.EventKeyPress, ID: v.id, Text: driver.KeyOf(text)})
+				t.report(v, driver.Event{Kind: driver.EventKeyPress, ID: v.id, Text: driver.KeyOf(text)})
 			}
 			t.replace(v, text)
 			return true
@@ -360,6 +368,17 @@ func (t *tree) local(v *view, p driver.Point) driver.Point {
 	return p
 }
 
+// placeCaret puts field v's caret where a press at p in the screen is.
+func (t *tree) placeCaret(v *view, p driver.Point) {
+	local := t.local(v, p)
+	local.X -= v.inputConfig().Content.Origin.X
+	local.Y -= v.inputConfig().Content.Origin.Y
+	layout := v.editLayout(v.value, v.inputConfig().Style)
+	local.X += v.inputShift
+	at := driver.HitTest(layout, local).Offset
+	t.selection(v, at, at)
+}
+
 func (t *tree) mouseDown(p driver.Point, mods driver.Modifiers) {
 	t.keyMatcher.Reset()
 	t.streak.Press(p, driver.PointerMouse, time.Now(), 0)
@@ -380,13 +399,7 @@ func (t *tree) mouseDown(p driver.Point, mods driver.Modifiers) {
 		t.setFocus(nil)
 	}
 	if v.kind == driver.KindInput {
-		local := t.local(v, p)
-		local.X -= v.inputConfig().Content.Origin.X
-		local.Y -= v.inputConfig().Content.Origin.Y
-		layout := v.editLayout(v.value, v.inputConfig().Style)
-		local.X += v.inputShift
-		at := driver.HitTest(layout, local).Offset
-		t.selection(v, at, at)
+		t.placeCaret(v, p)
 	}
 	t.emit(driver.Event{Kind: driver.EventPressDown, ID: v.id, Page: p, Point: t.local(v, p), Modifiers: mods, Count: 1, Pointer: driver.PointerMouse})
 }
@@ -608,7 +621,7 @@ func (t *tree) pasteText(v *view, text string) {
 		return
 	}
 	if v.events.Has(driver.EventPaste) {
-		t.emit(driver.Event{Kind: driver.EventPaste, ID: v.id, Data: &driver.PasteEvent{Text: text}})
+		t.report(v, driver.Event{Kind: driver.EventPaste, ID: v.id, Data: &driver.PasteEvent{Text: text}})
 	}
 	if v.inputConfig().PasteBehavior != driver.PasteReport {
 		t.replace(v, text)

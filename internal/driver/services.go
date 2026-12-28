@@ -108,7 +108,7 @@ type AlertConfig struct {
 	// Cancelable lets Escape, back and a press outside close it without
 	// an action, answered with -1.
 	Cancelable bool
-	// Input is a text field in an alert, never an action sheet, focused as it shows: the system's own on macOS, iOS, tvOS, Android and the web, whose EventAlert carries its text in Text, with Finished; elsewhere the alert shows without it, answered without Finished, and Value stays as it was.
+	// Input is a text field in an alert, never an action sheet, focused as it shows: the platform's own, whose EventAlert carries its text in Text, with Finished. Mini programs, HarmonyOS and watchOS show the alert without it, answered without Finished, and Value stays as it was.
 	Input *AlertInput
 	// ID numbers the alert; the engine sets it.
 	ID uint32
@@ -148,6 +148,21 @@ const (
 	// AlertDestructive is drawn as dangerous.
 	AlertDestructive
 )
+
+// AlertReturn is the action Return chooses from the field of alert a: the last default one, or -1.
+func AlertReturn(a *AlertConfig) int {
+	for i, act := range slices.Backward(a.Actions) {
+		if act.Role == AlertDefault {
+			return i
+		}
+	}
+	return -1
+}
+
+// AlertDisabled reports whether the action at index of alert a cannot be chosen while its field holds text: any but the cancel ones while a required field is empty.
+func AlertDisabled(a *AlertConfig, index int, text string) bool {
+	return a.Input != nil && a.Input.Required && text == "" && index >= 0 && index < len(a.Actions) && a.Actions[index].Role != AlertCancel
+}
 
 // TitleBarStyle is whether the system draws the window's title bar.
 type TitleBarStyle uint8

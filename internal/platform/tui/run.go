@@ -515,7 +515,7 @@ func (w *surface) event(ev tcell.Event) error {
 	case *tcell.EventPaste:
 		w.pasting = ev.Start()
 		if ev.End() {
-			if v := w.tree.focus; v != nil && v.kind == driver.KindInput {
+			if v := w.tree.typingIn(); v != nil {
 				w.tree.pasteText(v, w.paste.String())
 			}
 			w.paste.Reset()

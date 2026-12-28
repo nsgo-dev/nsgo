@@ -614,6 +614,7 @@ func inside(clips []clip, p driver.Point) bool {
 func (t *tree) render(width, height int) *grid {
 	g := newGrid(width, height)
 	t.width, t.height = g.width, g.height
+	focus := t.focus
 	var draw func(*view, driver.Matrix3D, []clip)
 	draw = func(v *view, parent driver.Matrix3D, clips []clip) {
 		if v == nil {
@@ -707,7 +708,7 @@ func (t *tree) render(width, height int) *grid {
 			v.inputShift = 0
 			textMatrix = matrix.Mul(driver.Translate3D(float64(v.inputConfig().Content.Origin.X), float64(v.inputConfig().Content.Origin.Y), 0))
 			clips = append(slices.Clip(clips), clip{textMatrix, driver.Bounds{Size: v.inputConfig().Content.Size}})
-			if t.focus == v && !v.inputConfig().Multiline {
+			if focus == v && !v.inputConfig().Multiline {
 				if box, ok := layout.CaretRect(driver.Caret{Offset: v.selection.End}); ok {
 					shift := max(0, box.Origin.X-v.inputConfig().Content.Size.Width+cellWidth)
 					v.inputShift = shift
@@ -752,7 +753,7 @@ func (t *tree) render(width, height int) *grid {
 					}
 				}
 			}
-			if t.focus == v && v.kind == driver.KindInput && !v.inputConfig().HideCaret {
+			if focus == v && v.kind == driver.KindInput && !v.inputConfig().HideCaret {
 				if box, ok := layout.CaretRect(driver.Caret{Offset: v.selection.End}); ok {
 					x, y := textMatrix.Apply(float64(box.Origin.X), float64(box.Origin.Y))
 					cx, cy := int(x/float64(cellWidth)), int(y/float64(cellHeight))
@@ -771,6 +772,11 @@ func (t *tree) render(width, height int) *grid {
 	}
 	draw(t.views[t.root], driver.Identity3D, nil)
 	t.drawOverlays(g)
+	if v := t.alertField(); v != nil {
+		focus = t.typingIn()
+		draw(v, driver.Identity3D, nil)
+		t.alerts[0].markField(g)
+	}
 	return g
 }
 

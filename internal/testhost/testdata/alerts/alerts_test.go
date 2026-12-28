@@ -210,7 +210,7 @@ func TestClosedSecondaryWindowAlertDoesNotCollide(t *testing.T) {
 // one and reads the text back as the alert closes.
 func TestAlertTextField(t *testing.T) {
 	switch nsgotest.Target() {
-	case "", "macos", "web", "android", "ios_simulator", "tvos_simulator":
+	case "", "macos", "tui", "web", "android", "ios_simulator", "tvos_simulator":
 	default:
 		t.Skip("the platform's alert shows no text field")
 	}
@@ -238,7 +238,7 @@ func TestAlertTextField(t *testing.T) {
 // TestAlertTextFieldWithManyActions reads a required field's text back from an alert of more than three actions, which Android lists.
 func TestAlertTextFieldWithManyActions(t *testing.T) {
 	switch nsgotest.Target() {
-	case "", "macos", "web", "android", "ios_simulator", "tvos_simulator":
+	case "", "macos", "tui", "web", "android", "ios_simulator", "tvos_simulator":
 	default:
 		t.Skip("the platform's alert shows no text field")
 	}
