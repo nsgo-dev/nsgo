@@ -1377,6 +1377,9 @@ func cookiesOfHeader(rawURL, header string) []driver.WebCookie {
 	return cookies
 }
 
+// menuFromAccess is the text of an EventContextMenu assistive technology asked for (Protocol.MENU_FROM_ACCESS), whose point and size are the canvas node it is on.
+const menuFromAccess = "access"
+
 // readEvent reads a msgEvent as NsgoView.event writes it: the target surface,
 // the event, its payload string and the optional v2 attachment generation.
 func readEvent(r *reader, ids *eventIDs) (uint32, driver.Event, string, uint64) {
@@ -1430,6 +1433,10 @@ func readEvent(r *reader, ids *eventIDs) (uint32, driver.Event, string, uint64) 
 		// A screen's insets come in the point (top, right) and size (bottom, left) slots.
 		ev.Insets = driver.Edges{Top: ev.Point.X, Right: ev.Point.Y, Bottom: ev.Size.Width, Left: ev.Size.Height}
 		ev.Point, ev.Size = driver.Point{}, driver.Size{}
+	}
+	if ev.Kind == driver.EventContextMenu && ev.Text == menuFromAccess {
+		ev.Keyboard, ev.Bounds = true, driver.Bounds{Origin: ev.Point, Size: ev.Size}
+		ev.Text, ev.Point, ev.Size = "", driver.Point{}, driver.Size{}
 	}
 	mods := r.byte()
 	ev.Modifiers = driver.Modifiers{Control: mods&1 != 0, Alt: mods&2 != 0, Shift: mods&4 != 0, Platform: mods&8 != 0}

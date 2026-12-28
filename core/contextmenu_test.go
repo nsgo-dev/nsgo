@@ -227,3 +227,17 @@ func TestKeyOpensNoContextMenuBehindAModal(t *testing.T) {
 	app.Focus("id:inside")
 	m.take(t, app) // nor does one in the modal reach the page's
 }
+
+// A row that has the focus, or that assistive technology asks, opens the menu a view in it listens for (#5752).
+func TestKeyOpensTheMenuInAFocusedRow(t *testing.T) {
+	var m keyMenus
+	app := linuxApp(t, func(*core.Scope) core.Node {
+		return core.View{Role: core.RoleTree, Children: []core.Node{
+			core.View{TestID: "row", Role: core.RoleTreeItem, OnPress: func(core.PressEvent) {}, Children: []core.Node{
+				core.View{OnContextMenu: m.on("content", false), Style: core.Style{Width: core.Pt(200), Height: core.Pt(30)}},
+			}},
+		}}
+	})
+	app.Focus("id:row")
+	m.take(t, app, "content")
+}

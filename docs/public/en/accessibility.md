@@ -89,6 +89,8 @@ core.Input{
 
 ## Actions
 
+A [context menu](ui/menu.md#context-menus), or your own `OnContextMenu`, needs no action of yours: a screen reader's own command opens it on the element, or on the canvas node, that it reads (VO-Shift-M in VoiceOver on macOS, UI Automation's `ShowContextMenu` on Windows, the `menu.popup` action on Linux, and the context click and long click actions on Android). In TalkBack a double tap and hold is a touch hold, which opens a `ContextMenu` as a finger does. Linux has no such action on canvas nodes and text fields.
+
 `AccessibilityActions` lists what a screen reader can do on an element, such as increment and decrement; `OnAccessibilityAction` handles them.
 
 ```go

@@ -541,6 +541,7 @@ type window struct {
 	focusScopeCache *view
 	focusScopeValid bool
 	modalCount      int     // live KindModal views in this window
+	contextMenus    bool    // whether a view has listened for context menus (syncMenuActions)
 	accessCovers    []*view // the outermost views the newest modal covers (coverAccess)
 	// covered are the fields and stops modals covered while they had the keyboard focus, oldest first (focus.go).
 	covered      []*view
@@ -1811,7 +1812,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			scrollSync = append(scrollSync, sv)
 		}
 	}
-	var focusSingles, focusSubtrees []*view
+	var focusSingles, focusSubtrees, menuSubtrees []*view
 	var focusTreeDirty, pointerTargetsDirty, cursorDirty, inputRegionDirty bool
 	type focusChange struct {
 		v     *view
@@ -2222,6 +2223,7 @@ func (w *window) apply(b *driver.MountBatch) {
 				}
 				w.keyframeChanged(p)
 				w.inserted(v, it.Transition(), now)
+				menuSubtrees = append(menuSubtrees, v)
 				if v.kind == driver.KindModal || w.modalCount > 0 {
 					focusTreeDirty = true
 				} else {
@@ -2442,6 +2444,10 @@ func (w *window) apply(b *driver.MountBatch) {
 			oldStop := v.focusStopSelf()
 			oldHover := hover.Follows(v.events)
 			w.setEvents(v, it.Events)
+			if (oldEvents ^ v.events).Has(driver.EventContextMenu) {
+				w.contextMenus = true
+				menuSubtrees = append(menuSubtrees, v)
+			}
 			if v.imagePending {
 				loads = append(loads, v)
 			}
@@ -2470,7 +2476,11 @@ func (w *window) apply(b *driver.MountBatch) {
 					v.viewProps().Controls != it.ViewProps.Controls {
 					labels = append(labels, v)
 				}
+				activeChanged := v.viewProps().ActiveDescendant != it.ViewProps.ActiveDescendant
 				v.props = it.ViewProps
+				if activeChanged && w.contextMenus {
+					w.syncMenuAction(v)
+				}
 				if oldDocument != v.viewProps().Document {
 					accessDocumentChanged(v, oldDocument)
 				}
@@ -2733,6 +2743,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.load(v, &v.source, true)
 		}
 	}
+	w.syncMenuActions(menuSubtrees)
 	if focusTreeDirty || len(focusSingles) > 0 || len(focusSubtrees) > 0 || len(removed) > 0 || len(focus) > 0 {
 		if focusTreeDirty {
 			w.invalidateFocusScope()

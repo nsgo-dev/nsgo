@@ -72,7 +72,7 @@ func TestContextMenuKey(t *testing.T) {
 				add("outer %v,%v key %v", e.PagePosition.X, e.PagePosition.Y, e.Keyboard)
 			}, Children: []core.Node{
 				core.View{Ref: &plain, Focusable: focusable, Style: row},
-				core.View{Ref: &button, OnPress: func(core.PressEvent) { add("press") }, Style: row},
+				core.View{Ref: &button, TestID: "button", OnPress: func(core.PressEvent) { add("press") }, Style: row},
 				core.View{Ref: &hears, Focusable: focusable, Style: row, OnKeyDown: func(e core.KeyEvent) bool {
 					if e.Key == "enter" {
 						add("view")
@@ -82,6 +82,10 @@ func TestContextMenuKey(t *testing.T) {
 				}},
 				core.Input{Ref: &field, DefaultValue: "one", Style: row, OnContextMenu: menu("field"), OnSubmit: func(string) { add("submit") }},
 				core.Input{Ref: &lines, DefaultValue: "two", Multiline: true, Style: row, OnContextMenu: menu("lines"), OnChange: func(s string) { add("input %q", s) }},
+				core.Text{TestID: "text", Content: "Title", Style: row},
+				core.Canvas{Style: row, Draw: func(d *core.Drawing, _ core.Size) {
+					d.Node(core.CanvasNode{ID: "bar", TestID: "bar", Role: core.RoleImage, Label: "Bar", Bounds: core.Bounds{Origin: core.Point{X: 40, Y: 10}, Size: core.Size{Width: 20, Height: 10}}})
+				}},
 			}},
 			base.ContextMenu{
 				Trigger: core.View{Ref: &own, Focusable: focusable, Style: row,
@@ -136,6 +140,31 @@ func TestContextMenuKey(t *testing.T) {
 				until("the focus moving", func() bool { return live.firstResponder() != before })
 			}
 		}
+		// showMenu asks a view, or a node of the canvas, for its menu as VoiceOver does, and notes in refused one that does not offer it.
+		var refused string
+		showMenu := func(id string, refused *string) func() {
+			return func() {
+				main(func() {
+					var e objc.ID
+					for _, v := range live.views {
+						if v == nil {
+							continue
+						}
+						if v.viewProps().TestID == id {
+							e = v.native
+						}
+						for _, n := range v.axNodes {
+							if axNodes[n].node.TestID == id {
+								e = n
+							}
+						}
+					}
+					if e == 0 || !objc.Send[bool](e, sel("isAccessibilitySelectorAllowed:"), selAccessibilityShowMenu) || !objc.Send[bool](e, selAccessibilityShowMenu) {
+						*refused = id
+					}
+				})
+			}
+		}
 		menuKey := func() { press(36, flagControl, 0) }
 		check := func() error {
 			if err := until("the window", func() bool {
@@ -177,6 +206,10 @@ func TestContextMenuKey(t *testing.T) {
 				{"Escape", func() { press(53, 0, 0) }, "own focus"},
 				{"Control+Return again", menuKey, "own blur"},
 				{"Return on the first item", func() { press(36, 0, 0) }, "one own focus"},
+				{"focus the plain view again", focus(&plain), "own blur"},
+				{"AXShowMenu on an unfocused text", showMenu("text", &refused), "outer 1,179 key true"},
+				{"AXShowMenu on a button", showMenu("button", &refused), "outer 1,59 key true"},
+				{"AXShowMenu on a canvas's node", showMenu("bar", &refused), "outer 41,199 key true"},
 				{"bind Control+Return", func() { scope.Post(func() { bound.Set(true) }) }, ""},
 				{"Control+Return bound", menuKey, "binding"},
 			} {
@@ -186,6 +219,9 @@ func TestContextMenuKey(t *testing.T) {
 				until(s.name, func() bool { live.engine.Sync(); got = strings.Join(log, " "); return got == s.want })
 				time.Sleep(200 * time.Millisecond) // for anything beyond it
 				main(func() { live.engine.Sync(); got = strings.Join(log, " ") })
+				if refused != "" {
+					return fmt.Errorf("%s offers no menu", refused)
+				}
 				if got != s.want {
 					return fmt.Errorf("%s: heard %q, want %q", s.name, got, s.want)
 				}

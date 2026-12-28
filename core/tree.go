@@ -5154,7 +5154,7 @@ func (t *Tree) dispatchContextMenu(n *node, ev driver.Event) {
 		// The menu's focus shows, whatever gave n its own.
 		t.inputModality(driver.ModalityKeyboard)
 		if n.input == nil {
-			n, ev.Page, anchor = t.keyContextMenu(n)
+			n, ev.Page, anchor = t.keyContextMenu(n, ev.Bounds)
 			ev.Point, ev.Index = n.surfacePoint(ev.Page), -1
 			if n.disabledInTree() {
 				return

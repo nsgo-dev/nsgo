@@ -1116,6 +1116,8 @@ final class Protocol {
     static final int EVENT_LOAD_END = 19;
     static final int EVENT_PRESS_OUTSIDE = 20;
     static final int EVENT_CONTEXT_MENU = 21;
+    /** The text of an EVENT_CONTEXT_MENU assistive technology asked for, whose point and size are the part of a canvas it is on. */
+    static final String MENU_FROM_ACCESS = "access";
     static final int EVENT_PAN = 22;
     static final int EVENT_PINCH = 23;
     static final int EVENT_ROTATION = 24;

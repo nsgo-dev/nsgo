@@ -300,6 +300,103 @@ final class TestAgent {
         return places;
     }
 
+    /** A node assistive technology reads. */
+    private static final class Access {
+        final android.view.accessibility.AccessibilityNodeInfo info;
+        final Access parent;
+        final ArrayList<Access> kids = new ArrayList<>();
+
+        Access(View v, Access parent) {
+            this.parent = parent;
+            android.view.accessibility.AccessibilityNodeProvider provider = v.getAccessibilityNodeProvider();
+            info = provider == null ? v.createAccessibilityNodeInfo() : provider.createAccessibilityNodeInfo(View.NO_ID);
+            if (provider != null) {
+                for (int i = 0; i < info.getChildCount(); i++) kids.add(new Access(provider.createAccessibilityNodeInfo(i), this));
+            } else if (v instanceof ViewGroup) {
+                ArrayList<View> views = new ArrayList<>();
+                ((ViewGroup) v).addChildrenForAccessibility(views);
+                for (View c : views) kids.add(new Access(c, this));
+            }
+        }
+
+        Access(android.view.accessibility.AccessibilityNodeInfo info, Access parent) {
+            this.info = info;
+            this.parent = parent;
+        }
+
+        boolean offers(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction action) {
+            return info.getActionList().contains(action);
+        }
+
+        boolean clicks() {
+            return info.isClickable() || info.isLongClickable() || offers(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+                    || offers(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_LONG_CLICK);
+        }
+
+        boolean acts() {
+            return clicks() || info.isScreenReaderFocusable() || info.isFocusable();
+        }
+
+        boolean item() {
+            if (parent == null) return false;
+            String name = String.valueOf(parent.info.getClassName());
+            return name.endsWith("ScrollView") || name.endsWith("ListView") || name.endsWith("GridView")
+                    || parent.offers(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+                    || parent.offers(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
+        }
+
+        String own() {
+            if (info.getContentDescription() != null) return info.getContentDescription().toString();
+            return info.getText() == null ? "" : info.getText().toString();
+        }
+
+        boolean says() {
+            return !own().isEmpty() || info.getHintText() != null || info.isCheckable() || info.getRangeInfo() != null
+                    || Build.VERSION.SDK_INT >= 30 && info.getStateDescription() != null;
+        }
+
+        boolean speaks() {
+            if (says()) return true;
+            for (Access k : kids) if (!k.acts() && !(k.item() && k.speaks() && !clicks()) && k.speaks()) return true;
+            return false;
+        }
+
+        boolean stop() {
+            if (acts() || item() && speaks()) return kids.isEmpty() || speaks();
+            for (Access p = parent; p != null; p = p.parent) if (p.acts() || p.item() && p.speaks()) return false;
+            return says();
+        }
+
+        String reads() {
+            StringBuilder s = new StringBuilder(own());
+            if (info.getContentDescription() == null) {
+                for (Access k : kids) {
+                    if (k.acts() || k.item() && k.speaks()) continue;
+                    String t = k.reads();
+                    if (!t.isEmpty()) s.append(s.length() > 0 ? ", " : "").append(t);
+                }
+            }
+            return s.toString();
+        }
+
+        void stops(JSONArray out) throws JSONException {
+            if (stop()) {
+                out.put(new JSONObject().put("reads", reads()).put("menu", offers(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_CONTEXT_CLICK))
+                        .put("long", info.isLongClickable()));
+            } else if (info.isContextClickable()) {
+                out.put(new JSONObject().put("reads", "no stop: " + reads()).put("menu", true));
+            }
+            for (Access k : kids) k.stops(out);
+        }
+    }
+
+    /** The stops TalkBack makes in v, by its AccessibilityNodeInfoUtils (shouldFocusNode, isSpeakingNode) and TreeNodesDescription: what each reads and whether it offers a context menu. */
+    private static JSONArray accessStops(View v) throws JSONException {
+        JSONArray out = new JSONArray();
+        new Access(v, null).stops(out);
+        return out;
+    }
+
     /** Counts the virtual views assistive technology reaches inside v, such as a canvas's nodes. */
     private static int virtualViews(View v) {
         android.view.accessibility.AccessibilityNodeProvider provider = v.getAccessibilityNodeProvider();
@@ -685,6 +782,24 @@ final class TestAgent {
                 view.testReply(id, "", metrics.toString());
                 return;
             }
+            case "access-menu": {
+                // Asks for the context menu of a view, or of a canvas's node, as TalkBack does, and replies whether each action is offered.
+                View target = view.findViewWithTag(op.getString("testID"));
+                int part = op.optInt("part", View.NO_ID);
+                android.view.accessibility.AccessibilityNodeProvider provider = target.getAccessibilityNodeProvider();
+                android.view.accessibility.AccessibilityNodeInfo info = provider != null ? provider.createAccessibilityNodeInfo(part)
+                        : target.createAccessibilityNodeInfo();
+                int action = op.optBoolean("long") ? android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK
+                        : android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_CONTEXT_CLICK.getId();
+                boolean offered = false;
+                for (android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction a : info.getActionList()) offered |= a.getId() == action;
+                boolean done = provider != null ? provider.performAction(part, action, null) : target.performAccessibilityAction(action, null);
+                view.testReply(id, "", new JSONObject().put("offered", offered).put("done", done).toString());
+                return;
+            }
+            case "access-stops":
+                view.testReply(id, "", accessStops(view.findViewWithTag(op.getString("testID"))).toString());
+                return;
             case "placed-views":
                 view.testReply(id, "", placedViews(op.getJSONArray("ids")).toString());
                 return;

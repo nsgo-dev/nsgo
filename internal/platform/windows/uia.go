@@ -52,6 +52,7 @@ var (
 	safeArrayUnaccessData                  = oleaut32.NewProc("SafeArrayUnaccessData")
 	safeArrayDestroy                       = oleaut32.NewProc("SafeArrayDestroy")
 	iidRawElementProviderSimple            = parseGUID("d6dd68d1-86fd-4332-8666-9abedea2d24c")
+	iidRawElementProviderSimple2           = parseGUID("a0a839a9-8da1-4a82-806a-8e0d44e79f56")
 	iidRawElementProviderFragment          = parseGUID("f7063da8-8359-439c-9297-bbc5299a7d87")
 	iidRawElementProviderFragRoot          = parseGUID("620ce2a5-ab8f-40a9-86cb-de3c75599b58")
 	iidInvokeProvider                      = parseGUID("54fcb24b-e18e-47a2-b4d3-eccbe77599a2")
@@ -66,11 +67,12 @@ var (
 )
 
 const (
-	wmGetObject       = 0x003D
-	uiaRootObjectID   = -25
-	uiaElementGone    = 0x80040201 // UIA_E_ELEMENTNOTAVAILABLE
-	providerServer    = 0x2        // ProviderOptions_ServerSideProvider
-	providerComThread = 0x20       // ProviderOptions_UseComThreading
+	wmGetObject         = 0x003D
+	uiaRootObjectID     = -25
+	uiaElementGone      = 0x80040201 // UIA_E_ELEMENTNOTAVAILABLE
+	uiaInvalidOperation = 0x80131509 // UIA_E_INVALIDOPERATION
+	providerServer      = 0x2        // ProviderOptions_ServerSideProvider
+	providerComThread   = 0x20       // ProviderOptions_UseComThreading
 
 	vtEmpty   = 0
 	vtI4      = 3
@@ -201,7 +203,7 @@ type uiaIface struct {
 // uiaElement is one provider: the window and the view, or a canvas's
 // part of it (part 1 is the first), a dialog the window draws or a part of it, or the root (no view and no dialog).
 type uiaElement struct {
-	simple, fragment, root, invoke, toggle, rangeValue, expand, selection, selectionProvider, value, text uiaIface
+	simple, simple2, fragment, root, invoke, toggle, rangeValue, expand, selection, selectionProvider, value, text uiaIface
 
 	refs         atomic.Int32
 	disconnected atomic.Bool
@@ -272,7 +274,7 @@ func (e *uiaElement) setVtbls() {
 	for _, f := range []struct {
 		i    *uiaIface
 		vtbl *[16]uintptr
-	}{{&e.simple, &uiaSimpleVtbl}, {&e.fragment, &uiaFragmentVtbl}, {&e.root, &uiaRootVtbl},
+	}{{&e.simple, &uiaSimpleVtbl}, {&e.simple2, &uiaSimple2Vtbl}, {&e.fragment, &uiaFragmentVtbl}, {&e.root, &uiaRootVtbl},
 		{&e.invoke, &uiaInvokeVtbl}, {&e.toggle, &uiaToggleVtbl}, {&e.rangeValue, &uiaRangeVtbl},
 		{&e.expand, &uiaExpandVtbl}, {&e.selection, &uiaSelectionVtbl}, {&e.selectionProvider, &uiaSelectionProviderVtbl}, {&e.value, &uiaValueVtbl}, {&e.text, &uiaTextVtbl}} {
 		f.i.vtbl, f.i.el = f.vtbl, e
@@ -328,6 +330,8 @@ func uiaQueryInterface(i *uiaIface, iid *guid, out *unsafe.Pointer) uintptr {
 	switch *iid {
 	case iidUnknown, iidRawElementProviderSimple:
 		to = &e.simple
+	case iidRawElementProviderSimple2:
+		to = &e.simple2
 	case iidRawElementProviderFragment:
 		to = &e.fragment
 	case iidRawElementProviderFragRoot:
@@ -979,6 +983,64 @@ func uiaHostProvider(i *uiaIface, out *uintptr) uintptr {
 	}
 	r, _, _ := uiaHostProviderFromHwnd.Call(i.el.w.hwnd, uintptr(unsafe.Pointer(out)))
 	return r
+}
+
+// IRawElementProviderSimple2.
+
+// uiaShowContextMenu opens the menu of the element or the nearest around it that has one. It is asked once the call returned, as a field's own menu runs until it closes.
+func uiaShowContextMenu(i *uiaIface) uintptr {
+	e := i.el
+	v, ok := e.alive()
+	if !ok {
+		return uiaElementGone
+	}
+	if v == nil || !e.w.offersPartMenu(v, e.part) {
+		return uiaInvalidOperation
+	}
+	postMessageW.Call(e.w.hwnd, wmAccessMenu, uintptr(v.id), uintptr(e.part))
+	return sOK
+}
+
+// offersContextMenu reports whether assistive technology can ask v for a context menu: a field's own, or viewtree.OffersContextMenu.
+func (w *window) offersContextMenu(v *view) bool {
+	for p := v; p != nil; p = p.parent {
+		if p.viewProps().Disabled {
+			return false
+		}
+	}
+	return v.field != nil || viewtree.OffersContextMenu(v, func(v *view) *view { return v.parent }, func(v *view) []*view { return v.children },
+		func(v *view) driver.Role { return v.viewProps().Role }, func(v *view) *view { return w.view(v.viewProps().ActiveDescendant) },
+		func(v *view) bool { return v.field == nil && v.events.Has(driver.EventContextMenu) })
+}
+
+// offersPartMenu is offersContextMenu for part, from 1, of v's canvas, or v itself for 0. A disabled part has none, nor has one that is gone.
+func (w *window) offersPartMenu(v *view, part int) bool {
+	if part > 0 {
+		if nodes := v.canvasNodes(); part > len(nodes) || nodes[part-1].Disabled {
+			return false
+		}
+	}
+	return w.offersContextMenu(v)
+}
+
+// accessContextMenu opens the context menu assistive technology asked for on view id, or on part of its canvas.
+func (w *window) accessContextMenu(id driver.NodeID, part int) {
+	v := w.view(id)
+	if v == nil || v.deleted || w.drawnDialog() != nil || !w.offersPartMenu(v, part) {
+		return
+	}
+	if v.field != nil {
+		if v.field.focusable() {
+			w.setFocus(v.field)
+			w.fieldContextMenu(nil)
+		}
+		return
+	}
+	ev := driver.Event{Kind: driver.EventContextMenu, ID: v.id, Keyboard: true}
+	if part > 0 {
+		ev.Bounds, _ = v.placed(v.canvasNodes()[part-1].Bounds)
+	}
+	w.engine.Dispatch(ev)
 }
 
 // IRawElementProviderFragment.

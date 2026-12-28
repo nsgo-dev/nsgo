@@ -117,6 +117,18 @@ class CanvasNode extends View {
         boolean pressAt(float rawX, float rawY);
     }
 
+    /** Opens the context menu assistive technology asks for on a canvas node. */
+    interface MenuListener {
+        /** Whether there is a context menu to ask for. */
+        boolean offers();
+
+        /** Offers it in the info of a part, where that leaves TalkBack's stops as they are. */
+        void offer(AccessibilityNodeInfo info);
+
+        /** Opens it on the part at x and y, of width and height, in the canvas's points. */
+        void open(float x, float y, float width, float height);
+    }
+
     /** Reports an assistive-technology action performed on a canvas node. */
     interface ActionListener {
         boolean onAction(String nodeID, String action, float value, boolean hasValue);
@@ -145,6 +157,8 @@ class CanvasNode extends View {
     private CanvasPart[] parts = new CanvasPart[0];
     Presser presser;
     ActionListener actionListener;
+    /** Asks for the context menu on a part, or is null when the canvas has none. */
+    MenuListener menuListener;
     // The first drawing can arrive before the vocabulary, and a language change need not redraw it.
     private final Supplier<String[]> spoken;
     boolean handlesActions;
@@ -664,6 +678,8 @@ class CanvasNode extends View {
             float density = getResources().getDisplayMetrics().density;
             if (id == View.NO_ID) {
                 AccessibilityNodeInfo info = AccessibilityNodeInfo.obtain(CanvasNode.this);
+                // First, as what the canvas offers depends on whether it has any.
+                for (int i = 0; i < parts.length; i++) info.addChild(CanvasNode.this, i);
                 onInitializeAccessibilityNodeInfo(info);
                 // A canvas is an image until it has nodes, and then a group of them, as on Apple's targets.
                 if (parts.length > 0) {
@@ -671,7 +687,6 @@ class CanvasNode extends View {
                     String group = Accessibility.spokenWord(spoken.get(), Protocol.SPOKEN_GROUP);
                     if (group != null) info.getExtras().putCharSequence("AccessibilityNodeInfo.roleDescription", group);
                 }
-                for (int i = 0; i < parts.length; i++) info.addChild(CanvasNode.this, i);
                 return info;
             }
             if (id < 0 || id >= parts.length) return null;
@@ -730,6 +745,7 @@ class CanvasNode extends View {
                 if ((p.actions & CanvasPart.ACTION_DISMISS) != 0) {
                     info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS);
                 }
+                if (menuListener != null) menuListener.offer(info);
             }
             Rect parent = new Rect((int) (p.x * density), (int) (p.y * density), (int) ((p.x + p.w) * density),
                     (int) ((p.y + p.h) * density));
@@ -779,6 +795,12 @@ class CanvasNode extends View {
                     postDelayed(settleClick, CLICK_SETTLE_MS);
                 }
                 return clicked;
+            }
+            if (action == AccessibilityNodeInfo.ACTION_LONG_CLICK
+                    || action == AccessibilityNodeInfo.AccessibilityAction.ACTION_CONTEXT_CLICK.getId()) {
+                if (menuListener == null || !menuListener.offers()) return false;
+                menuListener.open(p.x, p.y, p.w, p.h);
+                return true;
             }
             if (!handlesActions || actionListener == null) return false;
             if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) {

@@ -205,8 +205,9 @@ type ContextMenuEvent struct {
 	// selected text or field vertical band, or the focused view's with Keyboard)
 	// that a context menu should open beside rather than over.
 	Anchor Bounds
-	// Keyboard is set when a key asked for the menu, as the Menu key,
-	// Shift+F10 and macOS's Control+Return do: a menu opened so focuses its first item.
+	// Keyboard is set when a key asked for the menu, as the Menu key, Shift+F10
+	// and macOS's Control+Return do, or a screen reader's menu action: a menu
+	// opened so focuses its first item.
 	Keyboard bool
 	// Pointer is the kind of pointing device that asked for the menu (mouse,
 	// touch, pen, or touchpad); zero with Keyboard, or when the platform did

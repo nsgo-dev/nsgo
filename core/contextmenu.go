@@ -8,19 +8,22 @@ func contextMenuOf(ev driver.Event, at Point, anchor Bounds, declined *bool) Con
 		Keyboard: ev.Keyboard, Pointer: ev.Pointer, declined: declined}
 }
 
-// keyContextMenu returns the view a key's context menu request on the focused view n goes to first, the point its menu opens at, just inside the bottom leading corner so that a view finds what it draws there, and the band it opens beside: the leading edge of what shows of the view, or of its active row when it tells one. A view that shows nothing, scrolled away, has the band of the nearest view around it that does.
-func (t *Tree) keyContextMenu(n *node) (from *node, at Point, band Bounds) {
+// keyContextMenu returns the view a context menu request goes to first that a key makes on the focused view n or assistive technology on element n, or on part of it, a canvas's node, when that is not empty, the point its menu opens at, just inside the bottom leading corner so that a view finds what it draws there, and the band it opens beside: the leading edge of what shows of the view, or of its active row when it tells one. A view that shows nothing, scrolled away, has the band of the nearest view around it that does.
+func (t *Tree) keyContextMenu(n *node, part Bounds) (from *node, at Point, band Bounds) {
 	from = n
-	if row := t.activeRow(n); row != nil {
+	if row := t.activeRow(n); row != nil && boundsEmpty(part) {
 		from = row
 	}
-	box := t.shownBounds(from)
+	box := part
+	if boundsEmpty(box) {
+		box = t.shownBounds(from)
+	}
 	for p := from; boundsEmpty(box); box = t.shownBounds(p) {
 		if p = p.nativeParent(); p == nil {
 			break
 		}
 	}
-	if from != n {
+	if from != n || n.props.Role.IsRow() {
 		from = t.rowMenu(from, Point{X: box.Origin.X + box.Size.Width/2, Y: box.Origin.Y + box.Size.Height/2})
 	}
 	at = Point{X: box.Origin.X + min(1, box.Size.Width/2), Y: box.Origin.Y + max(box.Size.Height-1, box.Size.Height/2)}
@@ -39,9 +42,7 @@ func (t *Tree) activeRow(n *node) *node {
 			return a
 		}
 	}
-	switch n.props.Role {
-	case driver.RoleListbox, driver.RoleTree, driver.RoleGrid, driver.RoleTreeGrid, driver.RoleTable:
-	default:
+	if !n.props.Role.HoldsRows() {
 		return nil
 	}
 	var row *node
@@ -51,14 +52,11 @@ func (t *Tree) activeRow(n *node) *node {
 		if p.hoist != nil || nodeHiddenForFocus(p) {
 			return
 		}
-		switch p.props.Role {
-		case driver.RoleOption, driver.RoleTreeItem, driver.RoleRow, driver.RoleCell:
-			if p.props.Selected {
-				if b := t.shownBounds(p); !boundsEmpty(b) && (row == nil || b.Origin.Y < top) {
-					row, top = p, b.Origin.Y
-				}
-				return
+		if p.props.Role.IsRow() && p.props.Selected {
+			if b := t.shownBounds(p); !boundsEmpty(b) && (row == nil || b.Origin.Y < top) {
+				row, top = p, b.Origin.Y
 			}
+			return
 		}
 		for _, c := range p.children {
 			visit(c)

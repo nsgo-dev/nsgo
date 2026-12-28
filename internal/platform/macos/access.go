@@ -64,6 +64,7 @@ var (
 	selAccessibilityDisclosureLevel           = sel("accessibilityDisclosureLevel")
 	selAccessibilityIndex                     = sel("accessibilityIndex")
 	selAccessibilityRowCount                  = sel("accessibilityRowCount")
+	selAccessibilityShowMenu                  = sel("accessibilityPerformShowMenu")
 	selCustomAction                           = sel("nsgoAccessibilityAction:")
 
 	axPerform = map[objc.SEL]string{
@@ -149,6 +150,7 @@ func accessOnMainVoid(fn func()) {
 func accessMethods() []objc.MethodDef {
 	defs := []objc.MethodDef{
 		{Cmd: sel("accessibilityPerformPress"), Fn: accessibilityPress},
+		{Cmd: selAccessibilityShowMenu, Fn: accessibilityShowMenu},
 		{Cmd: sel("isAccessibilitySelectorAllowed:"), Fn: accessibilityAllowed},
 		{Cmd: selCustomAction, Fn: accessibilityCustom},
 		{Cmd: sel("accessibilityLabel"), Fn: accessibilityLabel},
@@ -1302,6 +1304,23 @@ func accessibilityPress(self objc.ID, _ objc.SEL) bool {
 	})
 }
 
+// accessibilityShowMenu opens the context menu of a view, or the nearest around it that has one, for VoiceOver's VO-Shift-M (AXShowMenu); AppKit's own answer looks for an NSMenu.
+func accessibilityShowMenu(self objc.ID, cmd objc.SEL) bool {
+	return accessOnMain(func() bool {
+		v := views[self]
+		if !v.menuFromAccess() {
+			return apple.SendSuper[bool](self, cmd)
+		}
+		v.surface.engine.Dispatch(driver.Event{Kind: driver.EventContextMenu, ID: v.id, Keyboard: true})
+		return true
+	})
+}
+
+// menuFromAccess reports whether assistive technology can ask v for a context menu. An input's field answers for itself (contextMenuMethods).
+func (v *view) menuFromAccess() bool {
+	return v != nil && v.surface != nil && v.surface.engine != nil && v.input == nil && !v.isDisabledInTree() && v.offersContextMenu()
+}
+
 // accessibilityAllowed offers VoiceOver only the actions and level attributes a view has.
 func accessibilityAllowed(self objc.ID, cmd objc.SEL, selector objc.SEL) bool {
 	return accessOnMain(func() bool {
@@ -1316,6 +1335,9 @@ func accessibilityAllowed(self objc.ID, cmd objc.SEL, selector objc.SEL) bool {
 		case selAccessibilityRowCount:
 			v := views[self]
 			return v != nil && v.viewProps().Position.RowCount > 0
+		}
+		if selector == selAccessibilityShowMenu && views[self].menuFromAccess() {
+			return true
 		}
 		if name, ok := axPerform[selector]; ok {
 			v := views[self]

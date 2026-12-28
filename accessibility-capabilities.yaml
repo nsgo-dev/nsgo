@@ -65,7 +65,7 @@ targets:
         notes: Integrates with AppKit key-view loop, logical tree-ordered VoiceOver traversal under ItemTreeOrder (ZIndex and recycled List rows), modal focus restoration, and ItemAccessibilityFocus.
       actions:
         status: supported
-        notes: Maps AXPress, AXIncrement, AXDecrement, AXCancel, and custom NSAccessibilityCustomAction items.
+        notes: Maps AXPress, AXIncrement, AXDecrement, AXCancel, AXShowMenu (context menus), and custom NSAccessibilityCustomAction items.
       live_regions_and_announcements:
         status: supported
         notes: Posts NSAccessibilityAnnouncementRequestedNotification for ItemAnnounce, polite/assertive live-region updates, and active-descendant changes without moving keyboard focus.
@@ -244,7 +244,7 @@ targets:
         notes: Supports importantForAccessibility, explore-by-touch, tree-ordered child traversal behind CAP_TREE_ORDER, and ItemAccessibilityFocus.
       actions:
         status: supported
-        notes: Maps click, long-click, scroll forward/backward, expand, collapse, set-progress, and stable-ID custom AccessibilityAction entries (no escape/magicTap on Android).
+        notes: Maps click, long-click, context-click (context menus), scroll forward/backward, expand, collapse, set-progress, and stable-ID custom AccessibilityAction entries (no escape/magicTap on Android).
       live_regions_and_announcements:
         status: supported
         notes: Maps ACCESSIBILITY_LIVE_REGION_POLITE / ASSERTIVE and ItemAnnounce. The bundled runtime advertises CAP_ACTIVE_DESCENDANT for TalkBack announcements when the active option changes. Android AccessibilityNodeInfo has no native controls or active-descendant relation API.
@@ -298,7 +298,7 @@ targets:
         notes: Integrates native keyboard Tab focus and UIA SetFocus / FocusChanged events.
       actions:
         status: partial
-        notes: Supports standard UIA patterns (Invoke, Toggle, ExpandCollapse, RangeValue, SelectionItem); UI Automation has no arbitrary custom-action menu.
+        notes: Supports standard UIA patterns (Invoke, Toggle, ExpandCollapse, RangeValue, SelectionItem) and ShowContextMenu; UI Automation has no arbitrary custom-action menu.
         fallback: Non-standard custom action names remain inspectable in nsgotest without failing UIA queries.
       live_regions_and_announcements:
         status: supported
@@ -349,7 +349,7 @@ targets:
         notes: Keeps active Tab stops focusable in GTK/AT-SPI, orders AT-SPI accessible sibling chains by ItemTreeOrder on GTK 4.10+, and supports modal focus restoration and ItemAccessibilityFocus.
       actions:
         status: partial
-        notes: Supports GtkAccessibleRange.set_current_value and keyboard activation/standard key actions; GTK 4 has no custom accessibility actions API (access.go).
+        notes: Supports GtkAccessibleRange.set_current_value and keyboard activation/standard key actions, and opens context menus through the menu.popup action; GTK 4 has no custom accessibility actions API (access.go).
         fallback: Custom accessibility action menus are omitted cleanly while standard keyboard and range actions work.
       live_regions_and_announcements:
         status: supported

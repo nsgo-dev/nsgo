@@ -173,6 +173,8 @@ type tree struct {
 	keys                    []driver.KeyBinding
 	keyMatcher              driver.KeyMatcher
 	typing                  driver.NodeID // the field that takes typed text while nothing has the focus (driver.MountItem.Field)
+	// caret is the bottom of the focused field's caret as last rendered.
+	caret driver.Point
 	// aux follows the right and middle buttons' presses toward an aux click.
 	aux            driver.AuxClicks
 	streak         driver.PressStreak
@@ -753,11 +755,12 @@ func (t *tree) render(width, height int) *grid {
 					}
 				}
 			}
-			if focus == v && v.kind == driver.KindInput && !v.inputConfig().HideCaret {
+			if focus == v && v.kind == driver.KindInput {
 				if box, ok := layout.CaretRect(driver.Caret{Offset: v.selection.End}); ok {
 					x, y := textMatrix.Apply(float64(box.Origin.X), float64(box.Origin.Y))
 					cx, cy := int(x/float64(cellWidth)), int(y/float64(cellHeight))
-					if cx >= 0 && cx < g.width && cy >= 0 && cy < g.height {
+					t.caret = driver.Point{X: driver.Points(cx) * cellWidth, Y: driver.Points(cy+1) * cellHeight}
+					if !v.inputConfig().HideCaret && cx >= 0 && cx < g.width && cy >= 0 && cy < g.height {
 						g.cursorX, g.cursorY = cx, cy
 					} else {
 						g.cursorX, g.cursorY = -1, -1

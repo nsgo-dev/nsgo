@@ -176,9 +176,14 @@ func (t *tree) key(name, text string, mods driver.Modifiers, repeat bool) bool {
 		t.emit(driver.Event{Kind: driver.EventPress, ID: v.id, Modifiers: mods, Count: 1})
 		return true
 	}
-	if v != nil && v.kind != driver.KindInput && name == "f10" && mods == (driver.Modifiers{Shift: true}) {
+	if v != nil && name == "f10" && mods == (driver.Modifiers{Shift: true}) {
 		if !repeat {
-			t.emit(driver.Event{Kind: driver.EventContextMenu, ID: v.id, Modifiers: mods, Keyboard: true})
+			ev := driver.Event{Kind: driver.EventContextMenu, ID: v.id, Modifiers: mods, Keyboard: true}
+			if v.kind == driver.KindInput {
+				// Under the caret, as a click there.
+				ev.Page, ev.Point = t.caret, t.local(v, t.caret)
+			}
+			t.emit(ev)
 		}
 		return true
 	}

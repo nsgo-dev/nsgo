@@ -577,7 +577,7 @@ type Event struct {
 	Size   Size
 	// Bounds carries a surface-coordinate rectangle when an event reports one
 	// alongside Point/Page (for example an input's selection bounds on
-	// EventContextMenu).
+	// EventContextMenu, or with Keyboard the canvas node it is asked on).
 	Bounds Bounds
 	// Loaded and Total are an image's bytes loaded and expected.
 	Loaded, Total int64
@@ -628,7 +628,7 @@ type Event struct {
 	Shown *string
 	// Repeat is whether EventKeyDown's key is a held key's auto-repeat.
 	Repeat bool
-	// Keyboard is whether a key asked for EventContextMenu.
+	// Keyboard is whether a key or assistive technology, on ID's element, asked for EventContextMenu.
 	Keyboard bool
 	// Composing is whether an input method is actively composing during an EventKeyDown or EventKeyUp.
 	Composing bool

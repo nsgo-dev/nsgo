@@ -86,7 +86,8 @@ type View struct {
 	// or Shift+F10 on Windows, Linux and the web and Control+Return from macOS
 	// 15, while the view or one in it has the keyboard focus and nothing took
 	// the key, as Control+Return presses a focused view with OnPress
-	// (ContextMenuEvent.Keyboard). Calling ContextMenuEvent.Decline passes the
+	// (ContextMenuEvent.Keyboard). A screen reader's menu command on the view
+	// or one in it comes the same way. Calling ContextMenuEvent.Decline passes the
 	// event to the next enclosing view with OnContextMenu.
 	OnContextMenu func(ContextMenuEvent)
 	// OnTouch hears the fingers on the surface while one that went down

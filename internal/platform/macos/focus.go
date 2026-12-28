@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/viewtree"
 )
 
 // Keyboard focus for pressable views, as NSH's macOS backend gives it: a
@@ -115,10 +116,7 @@ func contextMenuKey(first, event objc.ID) bool {
 	case v == nil && objc.Send[bool](first, sel("isKindOfClass:"), apple.Class("NSTextView")):
 		return pasteInput(first).reportMenuKey(event)
 	}
-	if v == nil || v.native != first || !v.focusable() {
-		return false
-	}
-	if !v.contextMenuNear() {
+	if v == nil || v.native != first || !v.focusable() || !v.offersContextMenu() {
 		return false
 	}
 	if event == 0 || !objc.Send[bool](event, sel("isARepeat")) {
@@ -155,23 +153,10 @@ func keyModifiers(event objc.ID) driver.Modifiers {
 	return apple.Modifiers(objc.Send[uint](event, sel("modifierFlags")))
 }
 
-// contextMenuNear reports whether v, a view around it or one in it, such as a list's active row, listens for context menus.
-func (v *view) contextMenuNear() bool {
-	for p := v; p != nil; p = p.up {
-		if p.events.Has(driver.EventContextMenu) {
-			return true
-		}
-	}
-	var within func(*view) bool
-	within = func(p *view) bool {
-		for _, c := range p.treeChildren() {
-			if c.events.Has(driver.EventContextMenu) || within(c) {
-				return true
-			}
-		}
-		return false
-	}
-	return within(v)
+// offersContextMenu is viewtree.OffersContextMenu of v.
+func (v *view) offersContextMenu() bool {
+	return viewtree.OffersContextMenu(v, func(v *view) *view { return v.up }, (*view).treeChildren,
+		func(v *view) driver.Role { return v.viewProps().Role }, (*view).activeDescendantView, func(v *view) bool { return v.input == nil && v.events.Has(driver.EventContextMenu) })
 }
 
 // activates reports whether a key event is Return, the keypad's Enter or Space, with any modifiers: the keymap has already had the key.

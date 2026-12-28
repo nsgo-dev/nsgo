@@ -48,7 +48,7 @@ ui.ContextMenu{Trigger: fileRow, Children: []core.Node{
 }}
 ```
 
-在 Windows、Linux 和网页上可按菜单键或 Shift+F10，在 macOS 15 及以上可按 Control+Return 打开菜单，前提是没有别处用到该按键；视图设有 `OnPress` 时，Control+Return 会按下它。菜单取自有焦点的视图或其外层最近一个设有菜单的视图，在该视图旁（列表、树和表格则在选中行旁）打开，并聚焦第一项。
+在 Windows、Linux 和网页上可按菜单键或 Shift+F10，在终端里可按 Shift+F10，在 macOS 15 及以上可按 Control+Return 打开菜单，前提是没有别处用到该按键；视图设有 `OnPress` 时，Control+Return 会按下它。菜单取自有焦点的视图或其外层最近一个设有菜单的视图，在该视图旁（列表、树和表格则在选中行旁）打开，并聚焦第一项。屏幕阅读器的菜单命令以同样的方式在它读到的元素上打开菜单（[无障碍](../accessibility.md#操作)）。
 
 触发器中的文本框会打开这些菜单项来替代系统的编辑菜单（[文本框](input.md)）。
 

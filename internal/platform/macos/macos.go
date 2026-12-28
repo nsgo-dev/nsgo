@@ -4661,6 +4661,12 @@ func (v *view) pageRoot() objc.ID {
 	return root
 }
 
+// pageBounds converts b, in v's coordinates, to those of v's pageRoot.
+func (v *view) pageBounds(b driver.Bounds) driver.Bounds {
+	r := objc.Send[apple.CGRect](v.native, sel("convertRect:toView:"), apple.Rect(float64(b.Origin.X), float64(b.Origin.Y), float64(b.Size.Width), float64(b.Size.Height)), v.pageRoot())
+	return driver.Bounds{Origin: driver.Point{X: driver.Points(r.Origin.X), Y: driver.Points(r.Origin.Y)}, Size: driver.Size{Width: driver.Points(r.Size.Width), Height: driver.Points(r.Size.Height)}}
+}
+
 // page converts a window point to the coordinates of v's pageRoot.
 func (v *view) page(loc apple.CGPoint) driver.Point {
 	p := objc.Send[apple.CGPoint](v.pageRoot(), selConvertPoint, loc, objc.ID(0))

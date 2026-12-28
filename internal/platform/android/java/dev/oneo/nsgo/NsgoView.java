@@ -9582,6 +9582,23 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                         0, 0, false, nodeID, hasVal);
                 return true;
             };
+            cn.menuListener = new CanvasNode.MenuListener() {
+                @Override
+                public boolean offers() {
+                    return menuFromAccess(n);
+                }
+
+                @Override
+                public void offer(AccessibilityNodeInfo info) {
+                    offerMenu(n, info, cn);
+                }
+
+                @Override
+                public void open(float x, float y, float width, float height) {
+                    float[] page = pageOf(cn, x, y);
+                    accessMenu(n, page[0], page[1], width, height);
+                }
+            };
         }
         byView.put(view, n);
         view.setOnFocusChangeListener((v, focused) -> {
@@ -9735,6 +9752,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 String name = actionName(n, action);
                 if (name != null && n.offers(name) && n.has(Protocol.EVENT_ACCESSIBILITY_ACTION)) {
                     event(Protocol.EVENT_ACCESSIBILITY_ACTION, n.id, 0, 0, 0, name);
+                    return true;
+                }
+                if (menuFromAccess(n) && (action == AccessibilityNodeInfo.AccessibilityAction.ACTION_CONTEXT_CLICK.getId()
+                        || (action == AccessibilityNodeInfo.ACTION_LONG_CLICK && !host.isLongClickable()))) {
+                    accessMenu(n, 0, 0, 0, 0);
                     return true;
                 }
                 return super.performAccessibilityAction(host, action, args);
@@ -10644,6 +10666,87 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
     }
 
+    /** Whether assistive technology can ask n for a context menu, as viewtree.OffersContextMenu has it. A field answers for itself. */
+    private boolean menuFromAccess(Node n) {
+        if (n.field != null) return false;
+        boolean menu = false;
+        for (Node p = n; p != null; p = p.up) {
+            if (p.disabled) return false;
+            menu |= p.has(Protocol.EVENT_CONTEXT_MENU);
+        }
+        if (menu || Accessibility.hasRows(n.role) && holdsMenu(n)) return true;
+        Node row = nodes.get(n.activeDescendant);
+        menu = row != null && holdsMenu(row);
+        for (Node p = row; p != null; p = p.up) {
+            if (p == n) return menu;
+            menu |= p.has(Protocol.EVENT_CONTEXT_MENU);
+        }
+        return false;
+    }
+
+    /**
+     * Offers the context menu of n in info, of n or a part of its canvas, whose parent for accessibility is parent: the action
+     * for one and, where nothing else takes it, the long click, as Android's own views do. Only what is a stop of TalkBack's
+     * already offers it, as the long click makes a stop of anything and has the stop around it no longer read it. The
+     * others still take both actions, and TalkBack's double tap and hold is a touch of its own.
+     */
+    private void offerMenu(Node n, AccessibilityNodeInfo info, View parent) {
+        if (!menuFromAccess(n) || !isStop(info, parent)) return;
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CONTEXT_CLICK);
+        info.setContextClickable(true);
+        if (info.isLongClickable()) return;
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_LONG_CLICK);
+        info.setLongClickable(true);
+    }
+
+    /** Whether info is a stop of TalkBack's that a long click leaves one, and all around it as they are (its AccessibilityNodeInfoUtils.shouldFocusNode); false when in doubt. */
+    private boolean isStop(AccessibilityNodeInfo info, View parent) {
+        if (info.isClickable() || info.isLongClickable()) return true;
+        // What scrolls and only takes the focus leaves its rows stops of their own until it takes clicks.
+        if (info.isFocusable() || info.isScreenReaderFocusable()) return !info.isScrollable() && !info.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+                && !info.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
+        if (info.getChildCount() > 0 || TextUtils.isEmpty(info.getText()) && TextUtils.isEmpty(info.getContentDescription())) return false;
+        // Text is one when it is directly in what scrolls, or when no view around it is one that reads it.
+        for (View v = parent; v != null; v = accessParent(v)) {
+            if (v.isClickable() || v.isLongClickable()) return false;
+            if (v == parent && stopsWithin(v)) return true;
+            Node n = byView.get(v);
+            if (v.isFocusable() || v.isScreenReaderFocusable() || stopsWithin(accessParent(v)) || n != null && readsWithin(n)) return false;
+        }
+        return true;
+    }
+
+    /** The view assistive technology finds v in, or null. */
+    private static View accessParent(View v) {
+        ViewParent p = v.getParentForAccessibility();
+        return p instanceof View ? (View) p : null;
+    }
+
+    /** Whether TalkBack makes stops of the views directly in v. */
+    private boolean stopsWithin(View v) {
+        Node n = byView.get(v);
+        return v instanceof Scrolling.Scroller || n != null && (n.offers("increment") || n.offers("decrement"));
+    }
+
+    /** Whether n, taking no clicks or focus itself, may be a stop for its actions or state that reads what is in it. */
+    private boolean readsWithin(Node n) {
+        if (n.offers("activate") || n.offers("longpress")) return true;
+        if (n.described != null) return false;
+        Accessibility.Description d = Accessibility.describe(n.role, false, null, n.checked, n.mixed, n.pressed, n.busy,
+                n.expandable, n.expanded, n.level, n.current, n.valueText, spoken);
+        return !n.hint.isEmpty() || n.range || d.checkable || d.stateDescription != null;
+    }
+
+    private static boolean holdsMenu(Node n) {
+        for (Node c : n.kids) if (c.field == null && c.has(Protocol.EVENT_CONTEXT_MENU) || holdsMenu(c)) return true;
+        return false;
+    }
+
+    /** Asks for the context menu of n, or of the part of its canvas at x and y, of width and height, in the points of its root view. */
+    private void accessMenu(Node n, float x, float y, float width, float height) {
+        event(Protocol.EVENT_CONTEXT_MENU, n.id, 0, x, y, Protocol.MENU_FROM_ACCESS, width, height, 0);
+    }
+
     /** Sets what assistive technology reads: the label, else a text node's text. */
     private static void describe(Node n) {
         String d = !n.label.isEmpty() ? n.label : n.text;
@@ -10709,6 +10812,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_LONG_CLICK);
             info.setLongClickable(true);
         }
+        offerMenu(n, info, accessParent(n.accessible()));
         for (int i = 0; i < n.actionNames.length; i++) {
             if (n.actionIDs[i] == 0) continue;
             String label = n.actionLabels[i].isEmpty() ? n.actionNames[i] : n.actionLabels[i];

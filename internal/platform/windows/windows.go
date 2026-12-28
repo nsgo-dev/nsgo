@@ -197,6 +197,7 @@ const (
 	scKeyMenu             = 0xF100      // SC_KEYMENU
 	wmGPU                 = 0x8000 + 10 // off-commit GPUFrame batches are queued
 	wmBareZoomed          = 0x8000 + 11 // the window has begun to maximize
+	wmAccessMenu          = 0x8000 + 14 // assistive technology asked view wParam, or part lParam of its canvas, for its context menu
 	wmStartDrag           = 0x8000 + 13 // explicit OLE value drag sessions are queued
 
 	wsOverlappedWindow = 0x00CF0000
@@ -3826,6 +3827,9 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if fn, ok := winAlerts.Get(); ok {
 			fn(w)
 		}
+		return 0
+	case wmAccessMenu:
+		w.accessContextMenu(driver.NodeID(wParam), int(lParam))
 		return 0
 	case wmStartDrag:
 		w.runPendingDragSessions()
