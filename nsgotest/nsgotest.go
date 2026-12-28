@@ -2689,7 +2689,7 @@ func (a *App) AnswerInput(text string, index int) {
 	if a.target == nil && !a.showsAlertFields() {
 		a.t.Fatalf("nsgotest: the alert %q shows no text field in this environment", a.alerts[0].Title)
 	}
-	a.stepName = fmt.Sprintf("answerInput(%q, %d)", text, index)
+	a.stepName = fmt.Sprintf("answerInput(%d)", index) // without the text, which may be a secret, as Type's
 	a.answerTextAt(0, index, &text)
 	a.done()
 }
@@ -2757,12 +2757,9 @@ func (a *App) answerTextAt(i, index int, text *string) {
 	a.dispatchOn(tree, driver.Event{Kind: driver.EventAlert, Count: alert.ID, Index: index, Text: left, Finished: shown})
 }
 
-// showsAlertFields reports whether the headless environment's platform shows an alert's text field, as every one but Windows, Linux and watchOS does.
+// showsAlertFields reports whether the headless environment's platform shows an alert's text field, as every one but watchOS does.
 func (a *App) showsAlertFields() bool {
-	if a.env == nil {
-		return true
-	}
-	return a.env.OS != driver.OSWindows && a.env.OS != driver.OSLinux && a.env.Idiom != driver.IdiomWatch
+	return a.env == nil || a.env.Idiom != driver.IdiomWatch
 }
 
 // PictureInPictureSupport configures the headless system's PiP support

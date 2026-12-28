@@ -143,7 +143,7 @@ func TestShowAlertKeepsTheStartingTextWhereNoFieldShowed(t *testing.T) {
 	if it == nil || it.Alert() == nil {
 		t.Fatal("ShowAlert emitted no ItemAlert")
 	}
-	// A platform without the field answers without its text, as Windows does.
+	// A platform without the field answers without its text, as watchOS does.
 	h.tree.Dispatch(driver.Event{Kind: driver.EventAlert, Count: it.Alert().ID, Index: 1})
 	if got != "Trip" {
 		t.Fatalf("done read %q, want the starting Trip", got)
