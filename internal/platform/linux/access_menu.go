@@ -49,9 +49,31 @@ func (w *window) syncMenuActions(roots []*view) {
 	}
 }
 
+// syncFieldMenu gives v's text view, when v listens for context menus, an action that reports its menu, and takes it back when v stops. A GtkTextView has a menu.popup of its own that opens GTK's menu, which it lists to AT-SPI. GTK looks an action up in the widget's class before its groups, so no menu.popup of ours could replace it: GTK's is disabled, which leaves it out of the list, and ours is called context.menu beside it. A GtkEntry offers none: GTK lists a fixed set of actions for it.
+func (w *window) syncFieldMenu(v *view) {
+	offers := v.textView != 0 && v.events.Has(driver.EventContextMenu)
+	if offers == v.menuAction {
+		return
+	}
+	v.menuAction = offers
+	if v.textView == 0 {
+		return
+	}
+	gtkWidgetActionSetEnabled(v.textView, cstr("menu.popup"), boolInt(!offers))
+	if offers {
+		insertMenuAction(v.textView, "context", "menu", v.widget)
+	} else {
+		gtkWidgetInsertActionGroup(v.textView, cstr("context"), 0)
+	}
+}
+
 // syncMenuAction does it for v. A view with GTK's generic role, laying out others, is no stop of a screen reader and gets none, as each action costs memory.
 func (w *window) syncMenuAction(v *view) {
-	offers := v.kind != driver.KindInput && v.widget != 0 && v.role >= 0 && viewtree.OffersContextMenu(v, viewParent, func(v *view) []*view { return v.children },
+	if v.kind == driver.KindInput {
+		w.syncFieldMenu(v)
+		return
+	}
+	offers := v.widget != 0 && v.role >= 0 && viewtree.OffersContextMenu(v, viewParent, func(v *view) []*view { return v.children },
 		func(v *view) driver.Role { return v.viewProps().Role }, func(v *view) *view { return w.view(v.viewProps().ActiveDescendant) }, listensForMenus)
 	if offers == v.menuAction {
 		return
@@ -63,23 +85,36 @@ func (w *window) syncMenuAction(v *view) {
 		v.menuAction = false
 		return
 	}
-	action := gSimpleActionNew(cstr("popup"), 0)
-	if action == 0 {
-		return
-	}
-	group := gSimpleActionGroupNew()
-	gSignalConnect(action, "activate", cbAccessMenu, v.widget)
+	insertMenuAction(v.widget, "menu", "popup", v.widget)
+	v.menuAction = true
+}
+
+// insertMenuAction gives widget the action prefix.name, which asks for the context menu of the view whose widget is host.
+func insertMenuAction(widget uintptr, prefix, name string, host uintptr) {
+	action, group := gSimpleActionNew(cstr(name), 0), gSimpleActionGroupNew()
+	gSignalConnect(action, "activate", cbAccessMenu, host)
 	gActionMapAddAction(group, action)
-	gtkWidgetInsertActionGroup(v.widget, cstr("menu"), group)
+	gtkWidgetInsertActionGroup(widget, cstr(prefix), group)
 	gObjectUnref(action)
 	gObjectUnref(group)
-	v.menuAction = true
 }
 
 // accessMenuCallback opens the context menu assistive technology asked widget's view for.
 func accessMenuCallback(action, parameter, widget uintptr) {
 	r, ok := lookupWidget(widget)
 	if !ok || r.w == nil || r.v == nil || r.v.deleted || r.w.closing.Load() {
+		return
+	}
+	if r.v.kind == driver.KindInput {
+		for p := r.v; p != nil; p = p.parent {
+			if p.viewProps().Disabled || p == r.v && p.inputConfig().Disabled {
+				return
+			}
+		}
+		if r.w.focus != r.v {
+			r.w.focusEntry(r.v)
+		}
+		r.w.inputMenuAtCaret(r.v, driver.Modifiers{})
 		return
 	}
 	r.w.engine.Dispatch(driver.Event{Kind: driver.EventContextMenu, ID: r.v.id, Keyboard: true})

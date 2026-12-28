@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -98,4 +99,73 @@ func TestContextMenuKeyFocus(t *testing.T) {
 		textStep{"the menu key once more", presses(xkMenu), "view blur"},
 		textStep{"Down and Return", func(_ *window, x *xtest) { x.press(0xff54); x.press(0xff0d) }, "two view focus"},
 	)
+}
+
+// TestFieldContextMenuKeysAndClicks sends a multi-line field real keys and clicks while it listens for context menus and after: its menu opens once for each, never with GTK's, and the editing keys, whose bindings run GTK's actions too, keep working (#7136).
+func TestFieldContextMenuKeysAndClicks(t *testing.T) {
+	var state *core.Signal[bool]
+	var scope *core.Scope
+	native := func(want bool) func(*window, *xtest) {
+		return func(w *window, x *xtest) {
+			t.Helper()
+			var popover uintptr
+			for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+				w.onLoop(t, func() {
+					for _, v := range w.views {
+						if v != nil && v.textView != 0 {
+							popover = openPopover(v.textView)
+						}
+					}
+				})
+				if popover != 0 || !want || time.Now().After(deadline) {
+					break
+				}
+			}
+			if (popover != 0) != want {
+				t.Errorf("GTK's menu open = %v, want %v", popover != 0, want)
+			}
+			if popover != 0 {
+				w.onLoop(t, func() { gtkPopoverPopdown(popover) })
+				time.Sleep(300 * time.Millisecond) // it fades and gives the focus back
+			}
+		}
+	}
+	listen := func(on bool) func(*window, *xtest) {
+		return func(*window, *xtest) {
+			scope.Post(func() { state.Set(on) })
+			time.Sleep(150 * time.Millisecond)
+		}
+	}
+	right := func(_ *window, x *xtest) { x.move(60, 20); x.down(3); x.up(3) }
+	const change = "area:change(%q)"
+	steps := []textStep{{"focus", clicks(60, 20, 1), "-"}, {"select all", presses('a', xkControl), "-"}}
+	for _, on := range []bool{true, false, true} {
+		steps = append(steps, textStep{fmt.Sprint("listening ", on), listen(on), "-"})
+		for _, ask := range []textStep{{"the menu key", presses(xkMenu), "menu(true)"}, {"Shift+F10", presses(xkF10, xkShift), "menu(true)"}, {"a secondary click", right, "menu(false)"}} {
+			if !on {
+				ask.want = ""
+			}
+			steps = append(steps, ask, textStep{ask.name + " and GTK's menu", native(!on), "-"})
+		}
+		steps = append(steps,
+			textStep{"select all", presses('a', xkControl), "-"},
+			textStep{"copy", presses('c', xkControl), ""},
+			textStep{"cut", presses('x', xkControl), fmt.Sprintf(change, "")},
+			textStep{"paste", presses('v', xkControl), fmt.Sprintf(change, "one two")},
+			textStep{"undo", presses('z', xkControl), fmt.Sprintf(change, "")},
+			textStep{"redo", presses('z', xkControl, xkShift), fmt.Sprintf(change, "one two")},
+		)
+	}
+	runTextSteps(t, "field-menu-keys", func(l *eventLog, cx *core.Scope) []core.Node {
+		scope = cx
+		state = core.NewSignal(cx, true)
+		return []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
+			in := core.Input{DefaultValue: "one two", Multiline: true, Style: core.Style{Width: core.Pt(300), Height: core.Pt(80), FontSize: 16},
+				OnChange: func(s string) { l.add(change, s) }}
+			if state.Get() {
+				in.OnContextMenu = func(e core.ContextMenuEvent) { l.add("menu(%v)", e.Keyboard) }
+			}
+			return in
+		})}
+	}, steps...)
 }

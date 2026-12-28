@@ -219,6 +219,12 @@ func (w *window) inputMenuKey(state uint32) bool {
 	if v == nil || v.entry == 0 || !v.events.Has(driver.EventContextMenu) {
 		return false
 	}
+	w.inputMenuAtCaret(v, modifiers(state))
+	return true
+}
+
+// inputMenuAtCaret reports that the keyboard, or assistive technology, asked for the menu of the input v at its caret.
+func (w *window) inputMenuAtCaret(v *view, mods driver.Modifiers) {
 	var page driver.Point
 	var caret graphenePoint
 	if v.textView != 0 {
@@ -235,6 +241,5 @@ func (w *window) inputMenuKey(state uint32) bool {
 	page = driver.Point{X: driver.Points(caret.x), Y: driver.Points(caret.y)}
 	w.pressOutside(page)
 	w.engine.Dispatch(driver.Event{Kind: driver.EventContextMenu, ID: v.id, Point: v.surfacePoint(page), Page: page,
-		Bounds: w.inputSelectionBounds(v), Modifiers: modifiers(state), Count: uint32(w.menuEdits(v)), Keyboard: true})
-	return true
+		Bounds: w.inputSelectionBounds(v), Modifiers: mods, Count: uint32(w.menuEdits(v)), Keyboard: true})
 }

@@ -573,6 +573,7 @@ func (w *window) makeEditor(v *view, multiline bool) {
 	// Hosted in the input's widget underneath any overlay children such as a Scrollbar host.
 	gtkWidgetInsertBefore(v.entry, v.widget, firstView)
 	w.entries[v.entry] = v
+	w.syncFieldMenu(v)
 	w.setNativeTarget(v, true)
 	v.editorFocusable = w.inputFocusWidget(v) != 0
 	if v.viewProps().ActiveDescendant != 0 || v.viewProps().Controls != nil {
@@ -614,6 +615,7 @@ func (w *window) dropEditor(v *view) {
 		}
 	}
 	v.textView, v.buffer, v.vadj = 0, 0, 0
+	v.menuAction = false
 	v.editorFocusable = false
 	v.langTag, v.keepAllTag, v.alignTag = 0, 0, 0
 	v.acting, v.changed, v.deleting, v.replacing = false, false, false, false

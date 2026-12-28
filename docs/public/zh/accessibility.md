@@ -70,7 +70,7 @@ core.View{Ref: panel, Role: core.RoleTabPanel, Children: []core.Node{
 
 ## 操作
 
-[右键菜单](ui/menu.md#右键菜单)和你自己的 `OnContextMenu` 不用另外声明操作：屏幕阅读器用自己的命令就能在它读到的元素或画布节点上打开菜单（macOS 上是旁白的 VO-Shift-M，Windows 上是 UI Automation 的 `ShowContextMenu`，Linux 上是 `menu.popup` 操作，Android 上是上下文点击和长按操作）。TalkBack 里双击并按住就是手指长按，同样会打开 `ContextMenu`。Linux 的画布节点和文本框没有这个操作。
+[右键菜单](ui/menu.md#右键菜单)和你自己的 `OnContextMenu` 不用另外声明操作：屏幕阅读器用自己的命令就能在它读到的元素或画布节点上打开菜单（macOS 上是旁白的 VO-Shift-M，Windows 上是 UI Automation 的 `ShowContextMenu`，Linux 上是 `menu.popup` 操作、多行文本框上是 `context.menu`，Android 上是上下文点击和长按操作）。TalkBack 里双击并按住就是手指长按，同样会打开 `ContextMenu`。Linux 的画布节点和单行文本框没有这个操作，单行文本框的菜单可以用菜单键打开。
 
 `AccessibilityActions` 列出屏幕阅读器可以对元素执行的操作，比如增加和减少；`OnAccessibilityAction` 处理它们。
 
