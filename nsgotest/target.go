@@ -2,6 +2,7 @@ package nsgotest
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -898,6 +899,39 @@ func (a *App) inBar(v *View) {
 	default:
 		a.failWithDumpf("nsgotest: %s: the screen's header does not show the view", a.stepName)
 	}
+}
+
+// focusMoved waits, after a Tab, for the platform to report the focus on another view than before, and then for what the report set off to land: the commits of the app's handlers and of a list mounting the rows the stop scrolled to, and the focus moving on in one of them. It does not wait for the app to be quiet or for animations, such as a focus ring's. It reports false, for a settle to decide, when that takes longer than quietFor, as after a Tab that moves nothing or takes the focus off every view.
+func (t *target) focusMoved(before []driver.NodeID) bool {
+	root := t.root()
+	deadline := time.Now().Add(t.a.realTime(quietFor))
+	root.syncAnswers()
+	for {
+		posted := root.runPosts()
+		if !root.sync(deadline) || !t.applied(deadline) {
+			return false
+		}
+		if reported := root.drainEvents(); !reported && !posted && !root.pending() {
+			if now := t.a.focusedIDs(); len(now) > 0 && !slices.Equal(now, before) {
+				return true
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+	}
+}
+
+// applied waits until the platform has applied the surface's commits, where it reports that, and returns false when deadline comes first.
+func (t *target) applied(deadline time.Time) bool {
+	s, ok := t.surface.(testhost.BarrierSurface)
+	if !ok {
+		return true
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+	return !errors.Is(s.WaitApplied(ctx), context.DeadlineExceeded)
 }
 
 func (t *target) animating() bool {

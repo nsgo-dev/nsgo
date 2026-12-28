@@ -921,35 +921,40 @@ func (a *App) Focus(selector string) {
 }
 
 // tabTo presses Tab until v has the keyboard focus, as a user reaches a view no tap focuses, so the stops on the way take and lose the focus on a platform and headless alike. It fails the test once a Tab leaves the focus where it was, as when the app binds Tab, or brings it back around to where the first Tab put it without reaching v.
+//
+// On a target it settles only where the walk ends, as a settle at every stop takes seconds in a long list. An app that goes on working after a stop took the focus, such as one moving it once a goroutine answers, can lead that walk past v, so one that went around goes around again settling at each stop before it fails.
 func (a *App) tabTo(selector string, v *View) {
 	a.t.Helper()
-	// The views with the focus, in a fixed order to compare.
-	focused := func() []driver.NodeID {
-		var ids []driver.NodeID
-		for id, o := range a.views {
-			if o.Focused {
-				ids = append(ids, id)
-			}
-		}
-		slices.Sort(ids)
-		return ids
+	if a.target != nil && a.tabAround(selector, v, false) {
+		return
 	}
+	if !a.tabAround(selector, v, true) {
+		a.failWithDumpf("nsgotest: %q could not take the keyboard focus: Tab went around every stop without reaching it", selector)
+	}
+}
+
+// tabAround is one walk of tabTo, settling at each stop or only at v. It reports whether v took the focus, false once the walk went around.
+func (a *App) tabAround(selector string, v *View, settle bool) bool {
+	a.t.Helper()
 	var first []driver.NodeID
 	// Going around comes back to the first stop within a Tab a view; the bound only keeps a platform whose focus never repeats from holding the test.
 	for range len(a.views) + 1 {
-		before := focused()
+		before := a.focusedIDs()
 		if a.target != nil {
 			a.target.keys(nil, "tab")
-			a.target.settle()
+			// What a stop set off can still take the focus off v, so v's own settles.
+			if settle || !a.target.focusMoved(before) || v.Focused {
+				a.target.settle()
+			}
 		} else {
 			a.inputBy(driver.ModalityKeyboard)
 			a.moveFocus(false)
 			a.Settle()
 		}
 		if v.Focused {
-			return
+			return true
 		}
-		now := focused()
+		now := a.focusedIDs()
 		switch {
 		case slices.Equal(now, before) && a.target != nil:
 			a.failWithDumpf("nsgotest: %q could not take the keyboard focus: Tab left the focus where it was, as it does when the app binds Tab", selector)
@@ -958,10 +963,22 @@ func (a *App) tabTo(selector string, v *View) {
 		case first == nil && len(now) > 0:
 			first = now
 		case first != nil && slices.Equal(now, first):
-			a.failWithDumpf("nsgotest: %q could not take the keyboard focus: Tab went around every stop without reaching it", selector)
+			return false
 		}
 	}
-	a.failWithDumpf("nsgotest: %q could not take the keyboard focus", selector)
+	return false
+}
+
+// focusedIDs are the views with the focus, in a fixed order to compare.
+func (a *App) focusedIDs() []driver.NodeID {
+	var ids []driver.NodeID
+	for id, v := range a.views {
+		if v.Focused {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 // Type types text over the selection of the field selector names (the
