@@ -133,6 +133,9 @@ type canvasPlayer struct {
 	// split is what a list played over the static part leaves out
 	// (canvascache.go).
 	split driver.CanvasSplit
+	// parts, when not nil, keeps what paint is given, for composed to paint as one, and held the bitmaps it draws.
+	parts *[]func(dc *comObject, base matrix)
+	held  []*comObject
 	// pixelScale is the pixels a DIP of the context it plays on covers,
 	// when not the painter's (canvasOffscreen).
 	pixelScale float32
@@ -831,6 +834,10 @@ func (c *canvasPlayer) strokeStyle() *comObject {
 // the view's points as base: after its shadow, through the effect, and
 // mixed by the operator into a canvas bitmap of its own.
 func (c *canvasPlayer) paint(draw func(dc *comObject, base matrix)) {
+	if c.parts != nil {
+		*c.parts = append(*c.parts, draw)
+		return
+	}
 	if sh := c.st.shadow; visible(sh.Color) && (sh.X != 0 || sh.Y != 0 || sh.R() != 0) {
 		if list := c.record(draw); list != nil {
 			c.drawShadow(list, sh)
@@ -846,6 +853,35 @@ func (c *canvasPlayer) paint(draw func(dc *comObject, base matrix)) {
 	}
 	draw(c.p.dc, c.world)
 	c.p.setTransform(c.world)
+}
+
+// composed runs draw, which paints an atlas sprite by sprite. Under an operator that clears around what is drawn, the sprites are painted over each other as one draw. Under a shadow each sprite is mixed by itself.
+func (c *canvasPlayer) composed(draw func()) {
+	if sh := c.st.shadow; !c.st.composite.Unbounded() || visible(sh.Color) && (sh.X != 0 || sh.Y != 0 || sh.R() != 0) {
+		draw()
+		return
+	}
+	var parts []func(dc *comObject, base matrix)
+	c.parts = &parts
+	draw()
+	c.parts = nil
+	c.paint(func(dc *comObject, base matrix) {
+		for _, part := range parts {
+			part(dc, base)
+		}
+	})
+	for _, bmp := range c.held {
+		bmp.release()
+	}
+	c.held = nil
+}
+
+// hold keeps bmp, whose owner may replace it, until composed has painted it.
+func (c *canvasPlayer) hold(bmp *comObject) {
+	if c.parts != nil {
+		bmp.addRef()
+		c.held = append(c.held, bmp)
+	}
 }
 
 // record records draw on the second context, in the view's points.
@@ -1282,9 +1318,10 @@ func (c *canvasPlayer) image(op *driver.DrawOp) {
 			return
 		}
 		dst := rectF{op.X, op.Y, op.X + w, op.Y + h}
-		alpha := c.st.alpha
+		alpha, ctm := c.st.alpha, c.st.ctm
+		c.hold(bmp)
 		c.paint(func(dc *comObject, base matrix) {
-			c.setTransform(dc, c.st.ctm.then(base))
+			c.setTransform(dc, ctm.then(base))
 			dc.callF(rtDrawBitmap, 0b100, bmp.ptr(), uintptr(unsafe.Pointer(&dst)), f32(alpha), imageInterpolation(op.Sampling()),
 				uintptr(unsafe.Pointer(&src)))
 		})

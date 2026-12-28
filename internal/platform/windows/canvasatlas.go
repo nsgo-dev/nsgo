@@ -46,7 +46,7 @@ func (c *canvasPlayer) atlas(op *driver.DrawOp) {
 		return
 	}
 	if imgSrc.Offscreen != nil {
-		c.atlasImages(op, sprites)
+		c.composed(func() { c.atlasImages(op, sprites) })
 		return
 	}
 	effSrc := *imgSrc
@@ -64,6 +64,11 @@ func (c *canvasPlayer) atlas(op *driver.DrawOp) {
 	if c.batchAtlas(bitmap, sprites, kx, ky, s.pic.width, s.pic.height, op.Sampling()) {
 		return
 	}
+	c.composed(func() { c.atlasParts(op, sprites, s, bitmap, kx, ky) })
+}
+
+// atlasParts draws each sprite as a part of bitmap, s's picture, kx and ky of whose pixels make a point.
+func (c *canvasPlayer) atlasParts(op *driver.DrawOp, sprites driver.AtlasSprites, s *imageSlot, bitmap *comObject, kx, ky float32) {
 	var tintedBitmaps map[driver.Color]*comObject
 	defer func() {
 		for _, bmp := range tintedBitmaps {
@@ -97,6 +102,7 @@ func (c *canvasPlayer) atlas(op *driver.DrawOp) {
 		}
 		source, dest := atlasRects(sprite, kx, ky)
 		transform := atlasMatrix(sprite.Transform).then(c.st.ctm)
+		c.hold(bmp)
 		c.paintBitmap(bmp, source, dest, c.st.alpha*spriteAlpha, transform, op.Sampling())
 	}
 }
