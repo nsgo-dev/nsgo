@@ -433,6 +433,8 @@ final class Protocol {
     static final long FEAT_REMOVABLE_STORAGE = 1L << 41;
     /** Reads bit 2 of an alert field's flags, secure, and hides its text (NsgoView.alert; featSecureAlertInput in handshake.go). */
     static final long FEAT_SECURE_ALERT_INPUT = 1L << 44;
+    /** Reads the size in points a canvas image declares after an image op's flags (CanvasNode.Picture.at; featImageSize in handshake.go). */
+    static final long FEAT_IMAGE_SIZE = 1L << 42;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
             | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS
@@ -442,7 +444,7 @@ final class Protocol {
             | FEAT_GPU_FRAME_DONE | FEAT_CLIP_PATH | FEAT_GPU_BIND_GROUP_SUBRESOURCE | FEAT_SYSTEM_PROXY
             | FEAT_AUDIO_MICROS | FEAT_TEXT_LOUPE | FEAT_COMPOSITION_DETAIL | FEAT_POPUP_ANCHOR
             | FEAT_LINE_BREAK | FEAT_LAYOUT_CONTINUE | FEAT_ITEM_MOTION | FEAT_MENU_ICONS | FEAT_SELECTION_DETAIL
-            | FEAT_SELECTION_ACTIONS | FEAT_REMOVABLE_STORAGE | FEAT_SHOWN_TEXT | FEAT_SECURE_ALERT_INPUT;
+            | FEAT_SELECTION_ACTIONS | FEAT_REMOVABLE_STORAGE | FEAT_SHOWN_TEXT | FEAT_SECURE_ALERT_INPUT | FEAT_IMAGE_SIZE;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {
@@ -1444,6 +1446,10 @@ final class Protocol {
     static final int DRAW_IMAGE = 37;
     static final int DRAW_VERTICES = 40;
     static final int DRAW_ATLAS = 41;
+    /** The flags of DRAW_IMAGE, DRAW_VERTICES and DRAW_ATLAS; with DRAW_IMAGE_SIZED the image's size in points follows them (writeDrawImageFlags in drawing.go). */
+    static final int DRAW_IMAGE_NEAREST = 1;
+    static final int DRAW_IMAGE_TINTED = 2;
+    static final int DRAW_IMAGE_SIZED = 4;
 
     // Gradient spreads, as in core/canvas.go; Pad is 0.
     static final int SPREAD_REFLECT = 1;

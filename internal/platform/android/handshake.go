@@ -103,6 +103,8 @@ const (
 	featShownText uint64 = 1 << 43
 	// featSecureAlertInput marks a runtime that reads bit 2 of an alert field's flags and hides its text (NsgoView.alert); without it Go sends a secure alert without its field, whose text the runtime would show.
 	featSecureAlertInput uint64 = 1 << 44
+	// featImageSize marks a runtime that reads the size in points a canvas image declares, after the flags of DrawImage, DrawVertices and DrawAtlas when drawImageSized is set in them (CanvasNode.Picture.at); without it the image's pixels and the density its name gives measure it.
+	featImageSize uint64 = 1 << 42
 
 	supportedProtocolFeatures uint64 = featExtendedMessages |
 		featBulkTransfer |
@@ -147,7 +149,8 @@ const (
 		featSelectionActions |
 		featRemovableStorage |
 		featShownText |
-		featSecureAlertInput
+		featSecureAlertInput |
+		featImageSize
 )
 
 // errIncompatibleProtocol wraps protocol version negotiation failures so callers
@@ -275,7 +278,7 @@ func negotiateHandshake(localVersion, localMinVersion uint32, localFeatures uint
 	features := localFeatures & req.Features
 	if negotiated < 2 {
 		// Legacy v1 protocol does not negotiate v2 extensions.
-		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation | featMaskImage | featModalBackPreview | featStyleShadow | featKeyframeFill | featSoundRegion | featGPUFrameDone | featClipPath | featGPUBindGroupSubresource | featSystemProxy | featAudioMicros | featTextLoupe | featCompositionDetail | featPopupAnchor | featLineBreak | featLayoutContinue | featItemMotion | featMenuIcons | featSelectionDetail | featSelectionActions | featRemovableStorage | featShownText | featSecureAlertInput
+		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation | featMaskImage | featModalBackPreview | featStyleShadow | featKeyframeFill | featSoundRegion | featGPUFrameDone | featClipPath | featGPUBindGroupSubresource | featSystemProxy | featAudioMicros | featTextLoupe | featCompositionDetail | featPopupAnchor | featLineBreak | featLayoutContinue | featItemMotion | featMenuIcons | featSelectionDetail | featSelectionActions | featRemovableStorage | featShownText | featSecureAlertInput | featImageSize
 	}
 	reply.Status = handshakeAccepted
 	reply.NegotiatedVersion = negotiated

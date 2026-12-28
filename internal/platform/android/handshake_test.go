@@ -113,6 +113,10 @@ func TestJavaHandshakeConstantsMatchGo(t *testing.T) {
 	checkInt("LINE_BREAK_ANYWHERE", uint32(driver.LineBreakAnywhere))
 	checkBit("FEAT_SHOWN_TEXT", featShownText)
 	checkBit("FEAT_SECURE_ALERT_INPUT", featSecureAlertInput)
+	checkBit("FEAT_IMAGE_SIZE", featImageSize)
+	checkInt("DRAW_IMAGE_NEAREST", drawImageNearest)
+	checkInt("DRAW_IMAGE_TINTED", drawImageTinted)
+	checkInt("DRAW_IMAGE_SIZED", drawImageSized)
 	checkInt("ASSET_PACKS_WATCH", assetPacksWatch)
 	checkInt("ASSET_PACKS_FETCH", assetPacksFetch)
 }

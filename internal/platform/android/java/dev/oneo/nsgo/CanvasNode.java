@@ -86,18 +86,31 @@ class CanvasNode extends View {
     static final class Picture {
         final Bitmap bitmap;
         final CompressedCanvasBlitter.Texture compressed;
-        final float scale;
+        /** The pixels a point of the picture has across and down. */
+        final float scaleX, scaleY;
 
         Picture(Bitmap bitmap, float scale) {
             this.bitmap = bitmap;
             this.compressed = null;
-            this.scale = scale > 0 ? scale : 1;
+            this.scaleX = this.scaleY = scale > 0 ? scale : 1;
         }
 
         Picture(CompressedCanvasBlitter.Texture compressed, float scale) {
             this.bitmap = null;
             this.compressed = compressed;
-            this.scale = scale > 0 ? scale : 1;
+            this.scaleX = this.scaleY = scale > 0 ? scale : 1;
+        }
+
+        private Picture(Picture of, float w, float h) {
+            this.bitmap = of.bitmap;
+            this.compressed = of.compressed;
+            this.scaleX = of.width() / w;
+            this.scaleY = of.height() / h;
+        }
+
+        /** This picture w by h points large, as its source declares, or itself for 0 by 0. It lives while this one does. */
+        Picture at(float w, float h) {
+            return w > 0 && h > 0 ? new Picture(this, w, h) : this;
         }
 
         int width() { return bitmap != null ? bitmap.getWidth() : (compressed != null ? compressed.width : 0); }
@@ -971,7 +984,7 @@ class CanvasNode extends View {
             PorterDuff.Mode.XOR, PorterDuff.Mode.MULTIPLY, PorterDuff.Mode.SCREEN, PorterDuff.Mode.OVERLAY,
             PorterDuff.Mode.DARKEN, PorterDuff.Mode.LIGHTEN};
 
-    private static final class Player {
+    static final class Player {
         /** Four times the 1/4096 under which Skia counts a transform axis-aligned (shearText). */
         private static final float TEXT_SHEAR = 1f / 1024f;
         /** Maximum fills and strokes per replay whose unchanged paths are kept for Skia mask reuse. */
@@ -1997,15 +2010,17 @@ class CanvasNode extends View {
             float x = b.getFloat(), y = b.getFloat(), w = b.getFloat(), h = b.getFloat();
             float sx = b.getFloat(), sy = b.getFloat(), sw = b.getFloat(), sh = b.getFloat();
             byte flags = b.get();
-            boolean nearest = (flags & 1) != 0, tinted = (flags & 2) != 0;
+            boolean nearest = (flags & Protocol.DRAW_IMAGE_NEAREST) != 0, tinted = (flags & Protocol.DRAW_IMAGE_TINTED) != 0;
+            boolean sized = (flags & Protocol.DRAW_IMAGE_SIZED) != 0;
+            float pw = sized ? b.getFloat() : 0, ph = sized ? b.getFloat() : 0;
             int tint = tinted ? Text.argb(b.getInt()) : 0;
             if (transparent()) return;
             if (pixels.containsKey(key)) {
                 Picture picture = pixels.get(key);
-                if (picture != null) image(picture, x, y, w, h, sx, sy, sw, sh, nearest, tinted, tint);
+                if (picture != null) image(picture.at(pw, ph), x, y, w, h, sx, sy, sw, sh, nearest, tinted, tint);
             } else if (pictures != null && !key.isEmpty()) {
                 try (CanvasImages<Picture>.Lease lease = pictures.acquire(key)) {
-                    if (lease != null) image(lease.value, x, y, w, h, sx, sy, sw, sh, nearest, tinted, tint);
+                    if (lease != null) image(lease.value.at(pw, ph), x, y, w, h, sx, sy, sw, sh, nearest, tinted, tint);
                 }
             }
         }
@@ -2022,11 +2037,11 @@ class CanvasNode extends View {
                 return;
             }
             if (w == 0 && h == 0) {
-                w = p.bitmap.getWidth() / p.scale;
-                h = p.bitmap.getHeight() / p.scale;
+                w = p.bitmap.getWidth() / p.scaleX;
+                h = p.bitmap.getHeight() / p.scaleY;
             }
-            Rect from = sw == 0 && sh == 0 ? null : new Rect(Math.round(sx * p.scale), Math.round(sy * p.scale),
-                    Math.round((sx + sw) * p.scale), Math.round((sy + sh) * p.scale));
+            Rect from = sw == 0 && sh == 0 ? null : new Rect(Math.round(sx * p.scaleX), Math.round(sy * p.scaleY),
+                    Math.round((sx + sw) * p.scaleX), Math.round((sy + sh) * p.scaleY));
             paint.reset();
             paint.setAntiAlias(true);
             paint.setFilterBitmap(!nearest);
@@ -2046,7 +2061,9 @@ class CanvasNode extends View {
 
         private void vertices(ByteBuffer b) {
             String key = string(b);
-            boolean nearest = b.get() != 0;
+            byte flags = b.get();
+            boolean nearest = (flags & Protocol.DRAW_IMAGE_NEAREST) != 0, sized = (flags & Protocol.DRAW_IMAGE_SIZED) != 0;
+            float pw = sized ? b.getFloat() : 0, ph = sized ? b.getFloat() : 0;
             int count = b.getInt();
             int end = b.position() + count * 20;
             if (transparent()) {
@@ -2055,10 +2072,10 @@ class CanvasNode extends View {
             }
             if (pixels.containsKey(key)) {
                 Picture picture = pixels.get(key);
-                if (picture != null) vertices(b, count, picture, nearest);
+                if (picture != null) vertices(b, count, picture.at(pw, ph), nearest);
             } else if (pictures != null && !key.isEmpty()) {
                 try (CanvasImages<Picture>.Lease lease = pictures.acquire(key)) {
-                    if (lease != null) vertices(b, count, lease.value, nearest);
+                    if (lease != null) vertices(b, count, lease.value.at(pw, ph), nearest);
                 }
             }
             b.position(end);
@@ -2077,8 +2094,8 @@ class CanvasNode extends View {
             for (int i = 0; i < count; i++) {
                 verts[i * 2] = b.getFloat();
                 verts[i * 2 + 1] = b.getFloat();
-                tex[i * 2] = b.getFloat() * picture.scale;
-                tex[i * 2 + 1] = b.getFloat() * picture.scale;
+                tex[i * 2] = b.getFloat() * picture.scaleX;
+                tex[i * 2 + 1] = b.getFloat() * picture.scaleY;
                 int color = b.getInt();
                 colors[i] = color == 0 ? Color.WHITE : Text.argb(color);
             }
@@ -2095,17 +2112,19 @@ class CanvasNode extends View {
 
         private void atlas(ByteBuffer ops) {
             String key = string(ops);
-            boolean nearest = ops.get() != 0;
+            byte flags = ops.get();
+            boolean nearest = (flags & Protocol.DRAW_IMAGE_NEAREST) != 0, sized = (flags & Protocol.DRAW_IMAGE_SIZED) != 0;
+            float pw = sized ? ops.getFloat() : 0, ph = sized ? ops.getFloat() : 0;
             int count = ops.getInt();
             ByteBuffer sprites = ops.slice();
             ops.position(ops.position() + count * AtlasMesh.SPRITE_BYTES);
             if (count == 0 || transparent()) return;
             if (pixels.containsKey(key)) {
                 Picture picture = pixels.get(key);
-                if (picture != null) atlas(picture, sprites, count, nearest);
+                if (picture != null) atlas(picture.at(pw, ph), sprites, count, nearest);
             } else if (pictures != null && !key.isEmpty()) {
                 try (CanvasImages<Picture>.Lease lease = pictures.acquire(key)) {
-                    if (lease != null) atlas(lease.value, sprites, count, nearest);
+                    if (lease != null) atlas(lease.value.at(pw, ph), sprites, count, nearest);
                 }
             }
         }
@@ -2141,8 +2160,8 @@ class CanvasNode extends View {
                 int argb = rawColor == 0 ? Color.WHITE : Text.argb(rawColor);
                 int alpha255 = Math.round(Color.alpha(argb) * state.alpha);
                 if (alpha255 == 0) continue;
-                from.set(Math.round(x * p.scale), Math.round(y * p.scale),
-                        Math.round((x + w) * p.scale), Math.round((y + h) * p.scale));
+                from.set(Math.round(x * p.scaleX), Math.round(y * p.scaleY),
+                        Math.round((x + w) * p.scaleX), Math.round((y + h) * p.scaleY));
                 paint.setAlpha(alpha255);
                 int rgb = argb & 0x00ffffff;
                 if (rgb != lastTintRGB) {

@@ -412,16 +412,16 @@ final class CompressedCanvasBlitter {
             float sx, float sy, float sw, float sh, float stateAlpha, boolean nearest, boolean tinted, int tint, Paint paint) {
         Texture tex = p.compressed;
         if (w == 0 && h == 0) {
-            w = tex.width / p.scale;
-            h = tex.height / p.scale;
+            w = tex.width / p.scaleX;
+            h = tex.height / p.scaleY;
         }
         if (sw == 0 && sh == 0) {
             sx = 0; sy = 0;
-            sw = tex.width / p.scale;
-            sh = tex.height / p.scale;
+            sw = tex.width / p.scaleX;
+            sh = tex.height / p.scaleY;
         }
-        float u0 = sx * p.scale, v0 = sy * p.scale;
-        float u1 = (sx + sw) * p.scale, v1 = (sy + sh) * p.scale;
+        float u0 = sx * p.scaleX, v0 = sy * p.scaleY;
+        float u1 = (sx + sw) * p.scaleX, v1 = (sy + sh) * p.scaleY;
         float r = stateAlpha, g = stateAlpha, b = stateAlpha, a = stateAlpha;
         if (tinted) {
             float ta = Color.alpha(tint) / 255f;
@@ -462,8 +462,8 @@ final class CompressedCanvasBlitter {
             float x1 = a * sw + tx, y1 = b * sw + ty;
             float x2 = c * sh + tx, y2 = d * sh + ty;
             float x3 = a * sw + c * sh + tx, y3 = b * sw + d * sh + ty;
-            float u0 = sx * p.scale, v0 = sy * p.scale;
-            float u1 = (sx + sw) * p.scale, v1 = (sy + sh) * p.scale;
+            float u0 = sx * p.scaleX, v0 = sy * p.scaleY;
+            float u1 = (sx + sw) * p.scaleX, v1 = (sy + sh) * p.scaleY;
             putQuad(verts, out, x0, y0, x1, y1, x2, y2, x3, y3, u0, v0, u1, v1, cr, cg, cb, ca);
             out += 6 * 8;
         }
@@ -480,8 +480,8 @@ final class CompressedCanvasBlitter {
             int off = i * 8;
             verts[off] = b.getFloat();
             verts[off + 1] = b.getFloat();
-            verts[off + 2] = b.getFloat() * p.scale;
-            verts[off + 3] = b.getFloat() * p.scale;
+            verts[off + 2] = b.getFloat() * p.scaleX;
+            verts[off + 3] = b.getFloat() * p.scaleY;
             int color = b.getInt();
             if (color == 0) {
                 verts[off + 4] = stateAlpha;

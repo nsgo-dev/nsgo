@@ -723,6 +723,8 @@ type writer struct {
 	menuIcon func(driver.MenuIcon) []byte
 	// selectionCount is set for a runtime that negotiated featShownText (ItemSelection).
 	selectionCount bool
+	// imageSize is set for a runtime that negotiated featImageSize (writeDrawImageFlags).
+	imageSize bool
 }
 
 func (w *writer) byte(b byte)            { w.buf = append(w.buf, b) }
