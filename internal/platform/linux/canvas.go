@@ -237,6 +237,7 @@ type canvasPlayer struct {
 	st               canvasState
 	stack            []canvasState
 	dither           bool // the op playing is dithered (canvasdither.go)
+	composing        bool // composed is drawing its group
 	waited           bool
 	pathNonEmpty     bool
 	uiFamily         string
@@ -640,6 +641,10 @@ func sortFloats(v []float64) {
 // from its current path, first into a mask for the shadow when one is
 // on, which it blurs and paints offset in the shadow's color.
 func (p *canvasPlayer) shadowed(draw func(cr uintptr)) {
+	p.composed(func() { p.drawShadowed(draw) })
+}
+
+func (p *canvasPlayer) drawShadowed(draw func(cr uintptr)) {
 	sh := p.st.shadow
 	if sh.Color&0xff == 0 || (sh.X == 0 && sh.Y == 0 && sh.R() == 0) {
 		draw(p.cr)
@@ -730,13 +735,13 @@ func (p *canvasPlayer) text(op *driver.DrawOp) {
 		if p.st.alpha < 1 {
 			var runBuf [8]textRun
 			if runs, hasColor := layoutTextRuns(l, x, y, runBuf[:0]); hasColor {
-				p.showFadedTextRuns(l, runs)
+				p.composed(func() { p.showFadedTextRuns(l, runs) })
 				return
 			}
 		}
 		cairoMoveTo(cr, x, y)
 		setColorAlpha(cr, p.st.fill, p.st.alpha)
-		pangoCairoShowLayout(cr, l)
+		p.composed(func() { pangoCairoShowLayout(cr, l) })
 		return
 	}
 	if !stroke {

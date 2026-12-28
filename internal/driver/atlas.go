@@ -39,6 +39,7 @@ type AtlasSprites []AtlasSprite
 // Invalid rectangles and non-finite or singular transforms are skipped. The
 // drawing copies the sprite data into its Sprites buffer so callers may reuse
 // their slice on the next frame.
+// Under an operator that clears around what is drawn, such as CompositeCopy, the sprites are drawn over each other first, and what they make meets the canvas once.
 func (d *Drawing) DrawAtlas(img ImageSource, sprites []AtlasSprite) *Drawing {
 	if len(sprites) == 0 || img.Empty() {
 		return d

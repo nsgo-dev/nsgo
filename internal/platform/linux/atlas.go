@@ -24,7 +24,7 @@ func (p *canvasPlayer) atlas(op *driver.DrawOp) {
 		return
 	}
 	if imgSrc.Offscreen != nil {
-		p.atlasImages(op, sprites)
+		p.composed(func() { p.atlasImages(op, sprites) })
 		return
 	}
 	slot := p.canvasImage(*imgSrc)
@@ -37,6 +37,11 @@ func (p *canvasPlayer) atlas(op *driver.DrawOp) {
 	if src == 0 || nat.Width <= 0 || nat.Height <= 0 {
 		return
 	}
+	p.composed(func() { p.atlasParts(op, sprites, slot, src, nat) })
+}
+
+// atlasParts draws sprites as parts of slot's picture, src, that share a pattern.
+func (p *canvasPlayer) atlasParts(op *driver.DrawOp, sprites driver.AtlasSprites, slot *imageSlot, src uintptr, nat driver.Size) {
 	makePattern := func(surf uintptr) uintptr {
 		pat := cairoPatternCreateForSurface(surf)
 		cairoPatternSetExtend(pat, 3) // CAIRO_EXTEND_PAD

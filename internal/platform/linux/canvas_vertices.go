@@ -50,6 +50,7 @@ func (p *canvasPlayer) vertices(op *driver.DrawOp) {
 	ctm := [6]float64{m.xx, m.yx, m.xy, m.yy, m.x0, m.y0}
 	whole := canvasmesh.Fit(p.drawing, op, texture, ctm, view)
 	if whole.Width == 0 {
+		p.composed(func() {}) // which clears under copy
 		return
 	}
 	part := whole.Part(whole.Pixels(ctm), view)

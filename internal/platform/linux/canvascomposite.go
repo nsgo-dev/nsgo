@@ -89,7 +89,31 @@ func (p *canvasPlayer) unclipped(draw func()) {
 	cairoPatternDestroy(copied)
 }
 
-// paintClipped paints cr's source under alpha within a rectangle of its user space it is clipped to. Cairo takes the alpha for how much of what lies under it copy replaces, so there the source fades in a group first. A turned one is a clip that Cairo misplaces the source in too, but not under a mask it cannot tell to be opaque.
+// composed draws with draw. Under copy, what draw leaves on a group of its own, however many parts it takes and faded as they are, replaces all that the clip holds, as the operator does on every other target: Cairo's own replaces only where a shape covers, by as much as an alpha says, and fades what is around a color glyph. Within draw, composed only draws.
+func (p *canvasPlayer) composed(draw func()) {
+	if p.composing || p.st.composite != driver.CompositeCopy {
+		draw()
+		return
+	}
+	p.composing = true
+	defer func() { p.composing = false }()
+	const operatorSource, operatorOver = 1, 2
+	cr := p.cr
+	bindComposites()
+	cairoPushGroup(cr)
+	cairoResetClip(cr)
+	cairoSetOperator(cr, operatorOver)
+	draw()
+	drawn := cairoPopGroup(cr)
+	cairoSave(cr)
+	cairoSetOperator(cr, operatorSource)
+	cairoSetSource(cr, drawn)
+	cairoPaint(cr)
+	cairoRestore(cr)
+	cairoPatternDestroy(drawn)
+}
+
+// paintClipped paints cr's source under alpha within a rectangle of its user space it is clipped to. A turned one is a clip that Cairo misplaces the source in too, but not under a mask it cannot tell to be opaque.
 func (p *canvasPlayer) paintClipped(cr uintptr, alpha float64) {
 	if cr == p.cr && alpha >= 1 && p.misreadsSource() {
 		var m cairoMatrix
@@ -100,17 +124,6 @@ func (p *canvasPlayer) paintClipped(cr uintptr, alpha float64) {
 			cairoPatternDestroy(mask)
 			return
 		}
-	}
-	if cr == p.cr && alpha < 1 && p.st.composite == driver.CompositeCopy {
-		const operatorOver = 2
-		bindComposites()
-		cairoPushGroup(cr)
-		cairoResetClip(cr)
-		cairoSetOperator(cr, operatorOver)
-		cairoPaintWithAlpha(cr, alpha)
-		cairoPopGroupToSource(cr)
-		cairoPaint(cr)
-		return
 	}
 	cairoPaintWithAlpha(cr, alpha)
 }
