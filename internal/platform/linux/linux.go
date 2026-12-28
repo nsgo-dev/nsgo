@@ -548,7 +548,8 @@ type window struct {
 	alerts       []driver.AlertConfig
 	alerting     bool
 	alertingID   uint32
-	alertShown   driver.AlertConfig // the alert showing, for a test host
+	alertShown   driver.AlertConfig // the alert showing
+	alertField   *alertField        // its text field, if it shows one
 	menuCounter  uint32
 	menuModel    uintptr
 	menuTree     []gtkMenuNode

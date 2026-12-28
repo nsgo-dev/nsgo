@@ -762,8 +762,8 @@ var gActionGetParameterType func(action uintptr) uintptr
 
 var (
 	gtkButtonGetLabel    func(b uintptr) uintptr
+	gtkWidgetIsSensitive func(uintptr) int32
 	gtkButtonType        func() uintptr
-	gTypeCheckInstanceIs func(instance, gtype uintptr) int32
 )
 
 func loadDialogs() {
@@ -771,13 +771,14 @@ func loadDialogs() {
 		return
 	}
 	purego.RegisterLibFunc(&gtkButtonGetLabel, gtkLib, "gtk_button_get_label")
+	purego.RegisterLibFunc(&gtkWidgetIsSensitive, gtkLib, "gtk_widget_is_sensitive")
 	purego.RegisterLibFunc(&gtkButtonType, gtkLib, "gtk_button_get_type")
-	purego.RegisterLibFunc(&gTypeCheckInstanceIs, gobjectLib, "g_type_check_instance_is_a")
+	loadAlertFields()
 }
 
 // findButton finds the button labelled label under widget.
 func findButton(widget uintptr, label string) uintptr {
-	if gTypeCheckInstanceIs(widget, gtkButtonType()) != 0 && goString(gtkButtonGetLabel(widget)) == label {
+	if gTypeCheckInstanceIsA(widget, gtkButtonType()) != 0 && goString(gtkButtonGetLabel(widget)) == label {
 		return widget
 	}
 	for c := gtkWidgetGetFirstChild(widget); c != 0; c = gtkWidgetGetNextSibling(c) {
@@ -786,6 +787,22 @@ func findButton(widget uintptr, label string) uintptr {
 		}
 	}
 	return 0
+}
+
+// AnswerInput implements testhost.AlertInputSurface: it types text in place of what the alert's field holds, as the user would, then answers it.
+func (t *testSurface) AnswerInput(id uint32, index int, text string) error {
+	var err error
+	t.scripted(func() {
+		if t.w.closing.Load() || !t.w.alerting || t.w.alertingID != id || t.w.alertField == nil {
+			err = fmt.Errorf("alert %d shows no text field", id)
+			return
+		}
+		gtkEditableSetText(t.w.alertField.entry, cstr(text))
+	})
+	if err != nil {
+		return err
+	}
+	return t.Answer(id, index)
 }
 
 // Answer clicks the button of the alert dialog GTK shows, which it presents a moment after the app asks.
@@ -833,6 +850,10 @@ func (t *testSurface) answer(id uint32, index int) (done bool, err error) {
 			}
 			b := findButton(win, label)
 			if b != 0 {
+				if gtkWidgetIsSensitive(b) == 0 {
+					err = fmt.Errorf("button %d of alert %d is disabled", index, id)
+					return
+				}
 				gSignalEmitByName(b, cstr("clicked"))
 				done = true
 				return
