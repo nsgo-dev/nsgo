@@ -33,7 +33,7 @@ import (
 // and images inside them name them and are no elements of their own. A
 // canvas's named parts are its children.
 //
-// While an alert or the camera's card shows, which the window draws rather than a view, the root holds only that: a dialog with its message and its buttons (uiadialog.go).
+// While an alert or the camera's card shows, which the window draws rather than a view, the root holds only that: a dialog with its message, an alert's text field and its buttons (uiadialog.go).
 //
 // Each element has a control type, its TestID as the automation id, its Hint as help text, its KeyShortcuts as the accelerator key, which Narrator and NVDA read and which is for shortcuts where the access key is for a label's Alt mnemonic, and the patterns its role and state call for: Invoke (presses), Toggle (Checked, except a radio's, which SelectionItem reports), ExpandCollapse, SelectionItem, RangeValue (a range Value) and Value (fields). An element clients were given raises a property-changed event when its name, description, shortcuts, toggle state, range value, expanded state, selection or field text changes, so a screen reader hears the change on the element it is on. Live regions raise LiveRegionChanged; Announce is a notification.
 
@@ -359,6 +359,14 @@ func (e *uiaElement) pattern(iid guid) *uiaIface {
 	if ok && e.dialog != nil && iid == iidInvokeProvider && e.dialogButton() >= 0 {
 		return &e.invoke
 	}
+	if in := e.field(); in != nil {
+		switch {
+		case iid == iidTextProvider && !in.masked():
+			return &e.text
+		case iid == iidValueProvider:
+			return &e.value
+		}
+	}
 	if !ok || v == nil {
 		return nil
 	}
@@ -376,12 +384,33 @@ func (e *uiaElement) pattern(iid guid) *uiaIface {
 		return &e.selection
 	case iid == iidSelectionProvider && s.multiselectable:
 		return &e.selectionProvider
-	case iid == iidTextProvider && e.part == 0 && v.field != nil && !v.field.masked():
-		return &e.text
-	case iid == iidValueProvider && ((v.field != nil && e.part == 0) || (e.part > 0 && s.valueText != "")):
+	case iid == iidValueProvider && e.part > 0 && s.valueText != "":
 		return &e.value
 	}
 	return nil
+}
+
+// field returns the text field e stands for, an input view's or an alert's, or nil.
+func (e *uiaElement) field() *textInput {
+	v, ok := e.alive()
+	switch {
+	case ok && e.dialog != nil && e.part == dialogFieldPart:
+		return e.dialog.accessField()
+	case ok && v != nil && e.part == 0:
+		return v.field
+	}
+	return nil
+}
+
+// fieldElement returns the provider of field in, nil when no client asked for it.
+func (w *window) fieldElement(in *textInput) *uiaElement {
+	if in != w.alertField() {
+		return w.uia[uiaKey(in.v.id, 0)]
+	}
+	if len(w.alert.uia) <= dialogFieldPart {
+		return nil
+	}
+	return w.alert.uia[dialogFieldPart]
 }
 
 func patternIID(id uintptr) (guid, bool) {
@@ -835,7 +864,8 @@ func uiaGetPropertyValue(i *uiaIface, id uintptr, out *variant) uintptr {
 	s := e.spec(v)
 	switch id {
 	case propTextPatternAvailable:
-		out.setBool(v != nil && e.part == 0 && v.field != nil && !v.field.masked())
+		in := e.field()
+		out.setBool(in != nil && !in.masked())
 	case propLabeledBy:
 		if v != nil && e.part == 0 && v.viewProps().LabelledBy != nil {
 			for _, id := range *v.viewProps().LabelledBy {
@@ -1050,8 +1080,8 @@ func uiaSetFocus(i *uiaIface) uintptr {
 		return uiaElementGone
 	}
 	if d := i.el.dialog; d != nil {
-		if b := i.el.dialogButton(); b >= 0 {
-			d.focusButton(i.el.w, b)
+		if i.el.part >= dialogFieldPart {
+			d.focusButton(i.el.w, i.el.dialogButton())
 		}
 		return sOK
 	}
@@ -1131,7 +1161,7 @@ func uiaGetFocus(i *uiaIface, out *unsafe.Pointer) uintptr {
 	*out = nil
 	w := i.el.w
 	if d := w.drawnDialog(); d != nil {
-		e := w.dialogElement(d, dialogButtonPart+d.accessParts().focus)
+		e := w.dialogElement(d, d.accessParts().focusPart())
 		e.addRef()
 		*out = unsafe.Pointer(&e.fragment)
 		return sOK
@@ -1268,6 +1298,13 @@ func (e *uiaElement) setRange(value float64) uintptr {
 
 func uiaReadOnly(i *uiaIface, out *int32) uintptr {
 	v, ok := i.el.alive()
+	if in := i.el.field(); in != nil {
+		*out = 0
+		if in.config.Readonly {
+			*out = 1
+		}
+		return sOK
+	}
 	if !ok || v == nil {
 		return uiaElementGone
 	}
@@ -1279,7 +1316,7 @@ func uiaReadOnly(i *uiaIface, out *int32) uintptr {
 		}
 		return sOK
 	}
-	if v.field != nil && v.field.config.Readonly || v.field == nil && !v.viewProps().HasAction(driver.ActionIncrement) {
+	if !v.viewProps().HasAction(driver.ActionIncrement) {
 		*out = 1
 	}
 	return sOK
@@ -1397,34 +1434,28 @@ func uiaSelectionRequired(i *uiaIface, out *int32) uintptr {
 
 func uiaFieldValue(i *uiaIface, out *uintptr) uintptr {
 	*out = 0
-	v, ok := i.el.alive()
-	if !ok || v == nil {
+	var text string
+	if in := i.el.field(); in != nil {
+		if in.masked() {
+			return sOK // assistive technology must not read it
+		}
+		text = in.uiaDocument().Text
+	} else if v, ok := i.el.alive(); ok && v != nil && i.el.part > 0 {
+		text = i.el.spec(v).valueText
+	} else {
 		return uiaElementGone
 	}
-	if i.el.part > 0 {
-		text := i.el.spec(v).valueText
-		b, _, _ := sysAllocString.Call(uintptr(unsafe.Pointer(wide(text))))
-		*out = b
-		return sOK
-	}
-	if v.field == nil {
-		return uiaElementGone
-	}
-	if v.field.masked() {
-		return sOK // assistive technology must not read it
-	}
-	b, _, _ := sysAllocString.Call(uintptr(unsafe.Pointer(wide(v.field.uiaDocument().Text))))
+	b, _, _ := sysAllocString.Call(uintptr(unsafe.Pointer(wide(text))))
 	*out = b
 	return sOK
 }
 
 func uiaSetFieldValue(i *uiaIface, text *uint16) uintptr {
-	v, ok := i.el.alive()
-	if !ok || v == nil || v.field == nil {
+	in := i.el.field()
+	if in == nil {
 		return uiaElementGone
 	}
-	in := v.field
-	if v.viewProps().Document != nil {
+	if in.v.viewProps().Document != nil {
 		return eNotImpl
 	}
 	in.selectAll()
@@ -1609,7 +1640,7 @@ func (w *window) uiaValueChanged(in *textInput) {
 	if in.masked() || w.uia == nil || in.v == nil || in.v.viewProps().Document != nil || !uiaListening() {
 		return
 	}
-	if e := w.uia[uiaKey(in.v.id, 0)]; e != nil {
+	if e := w.fieldElement(in); e != nil {
 		e.raiseString(propValueValue, "", in.model.text)
 		uiaRaiseAutomationEvent.Call(uintptr(unsafe.Pointer(&e.simple)), eventTextChanged)
 	}

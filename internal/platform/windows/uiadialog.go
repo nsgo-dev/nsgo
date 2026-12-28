@@ -10,11 +10,12 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// The dialogs the window draws itself, an alert or the camera's card, in the UI Automation tree. No view draws them, so their providers stand for the dialog and a part of it: part 0 is the dialog, the root's only child while it shows, and its message and buttons are inside. They go with the dialog: a client that holds one hears that it is gone, not what the next dialog says.
+// The dialogs the window draws itself, an alert or the camera's card, in the UI Automation tree. No view draws them, so their providers stand for the dialog and a part of it: part 0 is the dialog, the root's only child while it shows, and its message, an alert's text field and its buttons are inside. They go with the dialog: a client that holds one hears that it is gone, not what the next dialog says.
 
 const (
 	dialogMessagePart = 1
-	dialogButtonPart  = 2 // the first button's, the others' after it
+	dialogFieldPart   = 2
+	dialogButtonPart  = 3 // the first button's, the others' after it
 )
 
 // drawnDialog is a dialog the window draws over its views.
@@ -24,19 +25,29 @@ type drawnDialog interface {
 	// accessID tells the dialog from every other the window draws, in runtime IDs.
 	accessID() [2]int32
 	accessParts() dialogParts
+	// accessField returns the dialog's text field, nil without one.
+	accessField() *textInput
 	// accessBoxes returns the parts' boxes, laid out for a surface of size.
 	accessBoxes(w *window, size driver.Size) dialogBoxes
 	// pressButton presses the button at index i, as a click on it does.
 	pressButton(w *window, i int)
-	// focusButton gives the button at index i the keys, if it can take them.
+	// focusButton gives the button at index i the keys, if it can take them, or the field for -1.
 	focusButton(w *window, i int)
 }
 
 // dialogParts is what a drawn dialog says. A dialog without a name is named by its message.
 type dialogParts struct {
-	name, message string
-	buttons       []dialogButton
-	focus         int // the index of the button that has the keys
+	name, message, field string // field is the text field's name
+	buttons              []dialogButton
+	focus                int // the index of the button that has the keys, -1 for the field
+}
+
+// focusPart is the part with the keys.
+func (p dialogParts) focusPart() int {
+	if p.focus < 0 {
+		return dialogFieldPart
+	}
+	return dialogButtonPart + p.focus
 }
 
 type dialogButton struct {
@@ -45,8 +56,8 @@ type dialogButton struct {
 }
 
 type dialogBoxes struct {
-	card, message rectF
-	buttons       []rectF
+	card, message, field rectF
+	buttons              []rectF
 }
 
 func (s *shownAlert) accessElements() *[]*uiaElement { return &s.uia }
@@ -55,27 +66,27 @@ func (s *shownAlert) accessID() [2]int32 { return [2]int32{0, int32(s.config.ID)
 
 func (s *shownAlert) accessParts() dialogParts {
 	p := dialogParts{name: s.config.Title, message: s.config.Message, focus: s.focus}
-	for _, l := range s.labels {
-		p.buttons = append(p.buttons, dialogButton{label: l, focusable: true})
+	if s.field != nil {
+		p.field = s.alertFieldName()
+	}
+	for i, l := range s.labels {
+		off := s.disabled(i)
+		p.buttons = append(p.buttons, dialogButton{label: l, disabled: off, focusable: !off})
 	}
 	return p
 }
 
+func (s *shownAlert) accessField() *textInput { return s.field }
+
 func (s *shownAlert) accessBoxes(w *window, size driver.Size) dialogBoxes {
 	s.layout(size, w.rtl)
 	top := s.messageTop()
-	return dialogBoxes{card: s.card, message: rectF{s.card.left + alertPad, top, s.card.right - alertPad, top + s.messageShown}, buttons: s.buttons}
+	return dialogBoxes{card: s.card, message: rectF{s.card.left + alertPad, top, s.card.right - alertPad, top + s.messageShown}, field: s.fieldBox, buttons: s.buttons}
 }
 
-func (s *shownAlert) pressButton(w *window, i int) { w.answerAlert(i) }
+func (s *shownAlert) pressButton(w *window, i int) { w.chooseAlert(i) }
 
-func (s *shownAlert) focusButton(w *window, i int) {
-	if i != s.focus {
-		s.focus = i
-		w.dialogFocusChanged(s)
-		w.redrawAll()
-	}
-}
+func (s *shownAlert) focusButton(w *window, i int) { w.focusAlert(i) }
 
 // The camera's buttons, in the order they are read.
 const (
@@ -97,6 +108,8 @@ func (sc *shownScanner) accessParts() dialogParts {
 	return dialogParts{name: msgs.TakePhoto(), focus: sc.focus,
 		buttons: []dialogButton{{label: cancel, focusable: true}, {label: msgs.TakePhoto(), focusable: ready || sc.focus == scanShutterButton, disabled: !ready}}}
 }
+
+func (sc *shownScanner) accessField() *textInput { return nil }
 
 func (sc *shownScanner) accessBoxes(_ *window, size driver.Size) dialogBoxes {
 	sc.layout(size)
@@ -126,11 +139,16 @@ func (sc *shownScanner) focusButton(w *window, i int) {
 
 // shutterEnabled tells clients the shutter takes a photo now, as the first frame shows.
 func (sc *shownScanner) shutterEnabled() {
-	if sc.w.drawnDialog() == drawnDialog(sc) && uiaListening() {
+	sc.w.dialogButtonEnabled(sc, scanShutterButton, true)
+}
+
+// dialogButtonEnabled tells clients d's button at index i went on or off, if d has the keys.
+func (w *window) dialogButtonEnabled(d drawnDialog, i int, on bool) {
+	if w.drawnDialog() == d && uiaListening() {
 		var was, now variant
-		was.setBool(false)
-		now.setBool(true)
-		sc.w.dialogElement(sc, dialogButtonPart+scanShutterButton).raise(propIsEnabled, &was, &now)
+		was.setBool(!on)
+		now.setBool(on)
+		w.dialogElement(d, dialogButtonPart+i).raise(propIsEnabled, &was, &now)
 	}
 }
 
@@ -171,6 +189,9 @@ func (e *uiaElement) dialogSpec() uiaSpec {
 		b := p.buttons[i]
 		spec.control, spec.name, spec.enabled = ctButton, b.label, !b.disabled
 		spec.invoke, spec.focusable, spec.focused = true, b.focusable, i == p.focus
+	case e.part == dialogFieldPart:
+		spec.control, spec.name = ctEdit, p.field
+		spec.focusable, spec.focused = true, p.focus < 0
 	case e.part == dialogMessagePart:
 		spec.control, spec.name = ctText, p.message
 	default:
@@ -182,7 +203,7 @@ func (e *uiaElement) dialogSpec() uiaSpec {
 	return spec
 }
 
-// dialogChildren returns the elements inside element e of a drawn dialog, as they are read: the dialog's message, then its buttons.
+// dialogChildren returns the elements inside element e of a drawn dialog, as they are read: the dialog's message, its field, then its buttons.
 func (e *uiaElement) dialogChildren() []*uiaElement {
 	if e.part != 0 {
 		return nil
@@ -192,6 +213,9 @@ func (e *uiaElement) dialogChildren() []*uiaElement {
 	if p.message != "" {
 		out = append(out, e.w.dialogElement(e.dialog, dialogMessagePart))
 	}
+	if e.dialog.accessField() != nil {
+		out = append(out, e.w.dialogElement(e.dialog, dialogFieldPart))
+	}
 	for i := range p.buttons {
 		out = append(out, e.w.dialogElement(e.dialog, dialogButtonPart+i))
 	}
@@ -200,13 +224,12 @@ func (e *uiaElement) dialogChildren() []*uiaElement {
 
 // dialogBounds returns the box of element e of a drawn dialog in the surface, laid out for its size now, which no frame may have drawn yet.
 func (e *uiaElement) dialogBounds() driver.Bounds {
-	var client rect
-	getClientRect.Call(e.w.hwnd, uintptr(unsafe.Pointer(&client)))
-	size := e.w.point(client.Right, client.Bottom)
-	boxes := e.dialog.accessBoxes(e.w, driver.Size{Width: size.X, Height: size.Y})
+	boxes := e.dialog.accessBoxes(e.w, e.w.clientSize())
 	r := boxes.card
 	if i := e.dialogButton(); i >= 0 {
 		r = boxes.buttons[i]
+	} else if e.part == dialogFieldPart {
+		r = boxes.field
 	} else if e.part == dialogMessagePart {
 		r = boxes.message
 	}
@@ -235,15 +258,15 @@ func (e *uiaElement) pressDialogButton() {
 	})
 }
 
-// dialogFocusChanged tells clients the focus is on d's focused button, if d has the keys.
+// dialogFocusChanged tells clients the focus is on d's focused button or its field, if d has the keys.
 func (w *window) dialogFocusChanged(d drawnDialog) {
 	if w.drawnDialog() == d && uiaListening() {
-		e := w.dialogElement(d, dialogButtonPart+d.accessParts().focus)
+		e := w.dialogElement(d, d.accessParts().focusPart())
 		uiaRaiseAutomationEvent.Call(uintptr(unsafe.Pointer(&e.simple)), eventFocusChanged)
 	}
 }
 
-// dialogAccessShown puts the drawn dialog d, which shows now, in the tree instead of the views, with the focus on its button.
+// dialogAccessShown puts the drawn dialog d, which shows now, in the tree instead of the views, with the focus on its field or button.
 func (w *window) dialogAccessShown(d drawnDialog) {
 	w.uiaChildren = nil
 	w.structureChanged()

@@ -290,7 +290,11 @@ func (w *window) openCamera(sc *shownScanner) {
 	w.scanner = sc
 	if in := w.focusedField(); in != nil {
 		sc.restore = in
-		w.blurAll()
+		if in == w.alertField() {
+			w.moveFocus(nil, false) // which keeps what gets the focus once the alert closes
+		} else {
+			w.blurAll()
+		}
 	}
 	if w.primary && w.opts.Hidden {
 		const margin = 16
@@ -947,7 +951,7 @@ func (w *window) scannerKey(vk uintptr) bool {
 		sc.pressButton(w, sc.focus)
 	default:
 		// The layout keeps Cancel on the left in both directions.
-		sc.focusButton(w, dialogFocusMoved(vk, sc.focus, len(sc.accessParts().buttons), false))
+		sc.focusButton(w, dialogFocusMoved(vk, keyDown(vkShift), sc.focus, len(sc.accessParts().buttons), false))
 	}
 	return true
 }

@@ -845,14 +845,18 @@ func (t *testSurface) deliverKeyDown(vk, lParam uintptr, state *[256]byte, ctrl,
 	if v := w.typingField(vk, lParam); v != nil {
 		w.setFocus(v.field)
 	}
-	if w.focusedField() != nil && w.editKey(vk, ctrl, shift, alt) {
-		return
+	if w.alert != nil && w.scanner == nil {
+		w.alertKey(vk, ctrl, shift, alt)
+	} else {
+		if w.focusedField() != nil && w.editKey(vk, ctrl, shift, alt) {
+			return
+		}
+		message := uintptr(wmKeyDown)
+		if vk == vkF10 && shift {
+			message = wmSysKeyDown // as Windows sends F10, on which the window asks for a context menu
+		}
+		hostSendMessage.Call(w.hwnd, message, vk, lParam)
 	}
-	message := uintptr(wmKeyDown)
-	if vk == vkF10 && shift {
-		message = wmSysKeyDown // as Windows sends F10, on which the window asks for a context menu
-	}
-	hostSendMessage.Call(w.hwnd, message, vk, lParam)
 	if w.skipChar {
 		w.skipChar = false
 		return
@@ -876,6 +880,33 @@ func (t *testSurface) deliverKeyDown(vk, lParam uintptr, state *[256]byte, ctrl,
 			if u >= 0x20 && u != 0x7f {
 				hostSendMessage.Call(w.hwnd, wmChar, uintptr(u), lParam)
 			}
+		}
+	}
+}
+
+// AnswerInput implements testhost.AlertInputSurface: it types text in place of what the alert's field holds, as the user would, then answers it.
+func (t *testSurface) AnswerInput(id uint32, index int, text string) error {
+	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		waits := false
+		err := fmt.Errorf("alert %d shows no text field", id)
+		t.onMain(func() {
+			w := t.w
+			switch in := w.alertField(); {
+			case in != nil && w.alertShown.ID == id:
+				w.inputGate.enter()
+				defer w.inputGate.leave()
+				in.selectAll()
+				in.insert(text)
+				err = nil
+			case !w.alerting || w.alertShown.ID != id:
+				waits = slices.ContainsFunc(w.alerts, func(a driver.AlertConfig) bool { return a.ID == id })
+			}
+		})
+		if err == nil {
+			return t.Answer(id, index)
+		}
+		if !waits || time.Now().After(deadline) {
+			return err
 		}
 	}
 }
@@ -919,6 +950,10 @@ func (t *testSurface) Answer(id uint32, index int) error {
 			}
 			if index >= len(s.buttons) {
 				err = fmt.Errorf("alert %d has no button %d", id, index)
+				return
+			}
+			if s.disabled(index) {
+				err = fmt.Errorf("button %d of alert %d is disabled", index, id)
 				return
 			}
 			r := s.buttons[index]

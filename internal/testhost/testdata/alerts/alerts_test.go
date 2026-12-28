@@ -210,7 +210,7 @@ func TestClosedSecondaryWindowAlertDoesNotCollide(t *testing.T) {
 // one and reads the text back as the alert closes.
 func TestAlertTextField(t *testing.T) {
 	switch nsgotest.Target() {
-	case "", "macos", "linux", "tui", "web", "android", "ios_simulator", "tvos_simulator":
+	case "", "macos", "windows", "linux", "tui", "web", "android", "ios_simulator", "tvos_simulator":
 	default:
 		t.Skip("the platform's alert shows no text field")
 	}
@@ -238,7 +238,7 @@ func TestAlertTextField(t *testing.T) {
 // TestAlertTextFieldWithManyActions reads a required field's text back from an alert of more than three actions, which Android lists.
 func TestAlertTextFieldWithManyActions(t *testing.T) {
 	switch nsgotest.Target() {
-	case "", "macos", "linux", "tui", "web", "android", "ios_simulator", "tvos_simulator":
+	case "", "macos", "windows", "linux", "tui", "web", "android", "ios_simulator", "tvos_simulator":
 	default:
 		t.Skip("the platform's alert shows no text field")
 	}
@@ -260,7 +260,7 @@ func TestAlertTextFieldWithManyActions(t *testing.T) {
 	}
 }
 
-// TestAlertKeepsItsStartingTextWithoutAField answers a headless Windows alert, which shows no field, leaving the app's text as it was.
+// TestAlertKeepsItsStartingTextWithoutAField answers a headless watch's alert, which shows no field, leaving the app's text as it was.
 func TestAlertKeepsItsStartingTextWithoutAField(t *testing.T) {
 	if nsgotest.Target() != "" {
 		t.Skip("headless only: it sets the environment")
@@ -273,7 +273,7 @@ func TestAlertKeepsItsStartingTextWithoutAField(t *testing.T) {
 				Actions: []core.AlertAction{{Label: "Cancel", Role: core.AlertCancel}, {Label: "Save"}}},
 				func(int) { got = input.Value })
 		}}
-	}, nsgotest.PendingAlerts(), nsgotest.Environment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop}))
+	}, nsgotest.PendingAlerts(), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomWatch}))
 	a.Press("id:rename")
 	a.Answer(1)
 	if got != "Trip" {

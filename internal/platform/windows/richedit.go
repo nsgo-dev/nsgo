@@ -656,6 +656,9 @@ func (w *window) rescaleEditors() {
 			v.field.re.resize(v.field.width, v.field.height)
 		}
 	}
+	if in := w.alertField(); in != nil && in.re != nil {
+		in.re.resize(in.width, in.height)
+	}
 }
 
 func (h *richEditHost) zoom() zoomRatio {

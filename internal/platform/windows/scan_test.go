@@ -3,10 +3,8 @@
 package windows
 
 import (
-	"runtime"
 	"testing"
 	"time"
-	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -196,19 +194,6 @@ func TestCameraKeysMoveTheFocus(t *testing.T) {
 
 // TestDialogFocusMoved checks the keys that move the focus between the buttons of the dialogs the window draws, Shift+Tab and buttons that run from right to left among them.
 func TestDialogFocusMoved(t *testing.T) {
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	hold := func(vk uintptr, down bool) {
-		var state [256]byte
-		getKeyboardState.Call(uintptr(unsafe.Pointer(&state[0])))
-		state[vk] = 0
-		if down {
-			state[vk] = 0x80
-		}
-		user32.NewProc("SetKeyboardState").Call(uintptr(unsafe.Pointer(&state[0])))
-	}
-	hold(vkShift, false)
-	defer hold(vkShift, false)
 	for _, tc := range []struct {
 		vk              uintptr
 		shift, mirrored bool
@@ -224,9 +209,8 @@ func TestDialogFocusMoved(t *testing.T) {
 		{vkDown, false, true, [3]int{1, 2, 2}},
 		{vkShift, true, false, [3]int{0, 1, 2}},
 	} {
-		hold(vkShift, tc.shift)
 		for from, want := range tc.want {
-			if got := dialogFocusMoved(tc.vk, from, 3, tc.mirrored); got != want {
+			if got := dialogFocusMoved(tc.vk, tc.shift, from, 3, tc.mirrored); got != want {
 				t.Errorf("key %#x, shift %v, mirrored %v moves the focus from %d to %d, want %d", tc.vk, tc.shift, tc.mirrored, from, got, want)
 			}
 		}

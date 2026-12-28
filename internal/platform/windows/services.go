@@ -735,7 +735,17 @@ func textOf(v *view) (indexedText, bool) {
 
 // contextMenuKey opens the context menu the menu key or Shift+F10 asks for, once what else uses keys left them: the focused field's, or the one of the view with the focus or the nearest around it.
 func (w *window) contextMenuKey() {
-	if w.scanner != nil || w.alert != nil || w.fullscreenVideo != nil || w.fieldContextMenu(nil) {
+	if w.scanner != nil {
+		return
+	}
+	if w.alert != nil {
+		// A button of the alert has no menu; its field does.
+		if w.focusedField() != nil {
+			w.fieldContextMenu(nil)
+		}
+		return
+	}
+	if w.fullscreenVideo != nil || w.fieldContextMenu(nil) {
 		return
 	}
 	if v := w.controlFocus; w.focusableView(v) {

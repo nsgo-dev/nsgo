@@ -2641,7 +2641,7 @@ func (w *window) apply(b *driver.MountBatch) {
 		case f.v.deleted:
 		case f.focus:
 			w.focusView(f.v)
-		case w.focusedView() == f.v:
+		case w.heldView() == f.v:
 			w.setFocus(nil)
 		}
 	}
@@ -3658,14 +3658,23 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	}
 	if w.alert != nil {
 		switch message {
-		case wmMouseMove, wmLButtonDown, wmLButtonUp:
-			x, y := int16(lParam&0xffff), int16(lParam>>16&0xffff)
-			w.alertMouse(message, w.point(int32(x), int32(y)))
+		case wmMouseMove, wmLButtonDown, wmLButtonUp, wmRButtonUp:
+			if f, _, _ := getFocus.Call(); message == wmLButtonDown && w.embedded && f != hwnd {
+				// A child window takes the keyboard when pressed.
+				setFocus.Call(hwnd)
+			}
+			w.alertMouse(message, wParam, lParam)
 			return 0
-		case wmRButtonDown, wmRButtonUp, wmMButtonDown, wmMButtonUp, wmMouseWheel, wmChar:
+		case wmRButtonDown, wmMButtonDown, wmMButtonUp, wmMouseWheel:
+			return 0
+		case wmChar:
+			if in := w.alertField(); in != nil && w.focusedField() == in && !w.skipChar {
+				w.fieldChar(uint16(wParam))
+			}
+			w.skipChar = false
 			return 0
 		case wmKeyDown:
-			if wParam == vkEscape && repeated(lParam) || w.alertKey(wParam) {
+			if wParam == vkEscape && repeated(lParam) || w.alertKey(wParam, keyDown(vkControl), keyDown(vkShift), keyDown(vkMenu)) {
 				return 0
 			}
 		}
@@ -4623,6 +4632,9 @@ func (w *window) onDestroy(hwnd uintptr) {
 	}
 	// Clients let the window's providers go.
 	w.forgetUIA()
+	if s := w.alert; s != nil && s.field != nil {
+		w.closeField(s)
+	}
 	if hwnd != 0 {
 		uiaDisconnectHwndFn(hwnd)
 	}

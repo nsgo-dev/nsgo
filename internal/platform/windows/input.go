@@ -1156,7 +1156,26 @@ func (w *window) setFocus(in *textInput) { w.focusField(in, true) }
 
 // focusField is setFocus, which shows in's caret when reveal says to: a press puts the caret where it is, in the text as it shows, so showing the old one first would move the text away under it.
 func (w *window) focusField(in *textInput, reveal bool) {
-	w.blurControl()
+	switch f := w.alertField(); {
+	case f == nil:
+		w.blurControl()
+		w.moveFocus(in, reveal)
+	case in == f:
+		moved := w.alert.focus >= 0
+		w.alert.focus = -1
+		w.moveFocus(in, reveal)
+		if moved {
+			w.dialogFocusChanged(w.alert)
+		}
+	default:
+		// The alert's field keeps the focus: in gets it once the alert closes.
+		w.blurControl()
+		w.alertRestore = in
+	}
+}
+
+// moveFocus is focusField once nothing else decides where the focus goes.
+func (w *window) moveFocus(in *textInput, reveal bool) {
 	old := w.focusedField()
 	if old == in {
 		return
@@ -2260,6 +2279,13 @@ func (w *window) countClicks(lParam uintptr) int {
 // fieldAt returns the input under client point at that may take the
 // pointer.
 func (w *window) fieldAt(at driver.Point) *textInput {
+	if s := w.alert; s != nil {
+		// The alert covers the views.
+		if r := s.fieldBox; s.field != nil && float32(at.X) >= r.left && float32(at.X) < r.right && float32(at.Y) >= r.top && float32(at.Y) < r.bottom {
+			return s.field
+		}
+		return nil
+	}
 	root := w.view(w.root)
 	if root == nil {
 		return nil
@@ -2932,6 +2958,12 @@ func (w *window) fieldContextMenu(at *driver.Point) bool {
 	var in *textInput
 	var x, y int32
 	var page driver.Point
+	if at != nil && w.alert != nil {
+		if in = w.fieldAt(*at); in != nil {
+			w.fieldMenu(in, w.px(at.X), w.px(at.Y))
+		}
+		return true
+	}
 	if at != nil {
 		root := w.view(w.root)
 		if root == nil {
@@ -2963,7 +2995,9 @@ func (w *window) fieldContextMenu(at *driver.Point) bool {
 		gx, gy := in.toSurface().apply(float64(cx)+float64(c.X), float64(cy+h)+float64(c.Y))
 		x, y = int32(math.Round(gx*w.scale)), int32(math.Round(gy*w.scale))
 		page = driver.Point{X: driver.Points(gx), Y: driver.Points(gy)}
-		w.pressOutside(x, y)
+		if w.alert == nil {
+			w.pressOutside(x, y)
+		}
 	}
 	if v := in.v; v != nil && v.events.Has(driver.EventContextMenu) {
 		if w.focusedField() != in {

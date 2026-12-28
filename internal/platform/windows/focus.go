@@ -49,7 +49,8 @@ func reaches(scope, v *view) bool { return isAncestor(scope, v) || above(v, scop
 // focusView handles Ref.Focus and accessibility focus for either kind of stop, without moving to an invalid target or through a modal.
 func (w *window) focusView(v *view) {
 	if v != nil && v.web != nil {
-		if !v.web.focused && w.reachableIn(v, w.focusScope()) {
+		// An alert's field keeps the keyboard.
+		if !v.web.focused && w.alertField() == nil && w.reachableIn(v, w.focusScope()) {
 			w.setFocus(nil)
 			v.web.takeFocus()
 		}
@@ -62,7 +63,7 @@ func (w *window) focusView(v *view) {
 	if wh := webViews.Load(); wh != nil {
 		wh.blurFocused(w)
 	}
-	if w.focusedView() == v {
+	if w.heldView() == v {
 		return
 	}
 	if v.field != nil {
@@ -97,7 +98,7 @@ func (w *window) keyboardStop(v *view) bool { return w.focusableIn(v, w.view(w.r
 
 // coverFocus takes the focus off a field or stop that is no longer a keyboard stop. One a modal covers is kept in covered to get it back as the modal goes. A batch runs it before its focus requests, so a modal that focuses its own stop as it comes still gives the focus back to the stop it covered.
 func (w *window) coverFocus() {
-	v := w.focusedView()
+	v := w.heldView()
 	if v == nil || w.focusableView(v) {
 		return
 	}
@@ -118,7 +119,7 @@ func (w *window) checkFocus() {
 	for n := len(w.covered); n > 0 && w.focusableIn(w.covered[n-1], scope); n-- {
 		v := w.covered[n-1]
 		w.covered = w.covered[:n-1]
-		if w.focusedView() == nil {
+		if w.heldView() == nil {
 			w.focusView(v)
 		}
 	}
