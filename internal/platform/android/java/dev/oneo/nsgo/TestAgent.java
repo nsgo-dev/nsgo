@@ -701,6 +701,20 @@ final class TestAgent {
                     view.inputGate.leaveScripted();
                 }
                 break;
+            case "alert-field": {
+                // What an alert's field shows, tells its keyboard and tells accessibility services, with all its text selected.
+                Alert a = view.alerts.get(op.getInt("id"));
+                if (a == null || a.field == null) throw new IllegalStateException("the alert shows no text field");
+                a.field.selectAll();
+                android.view.accessibility.AccessibilityNodeInfo node = a.field.createAccessibilityNodeInfo();
+                int actions = node.getActions();
+                view.testReply(id, "", new JSONObject().put("shown", a.field.getLayout().getText().toString())
+                        .put("inputType", a.field.getInputType()).put("imeOptions", a.field.getImeOptions())
+                        .put("read", String.valueOf(node.getText())).put("password", node.isPassword())
+                        .put("copy", (actions & android.view.accessibility.AccessibilityNodeInfo.ACTION_COPY) != 0)
+                        .put("cut", (actions & android.view.accessibility.AccessibilityNodeInfo.ACTION_CUT) != 0).toString());
+                break;
+            }
             case "answer": {
                 int alert = op.getInt("id");
                 view.inputGate.enterScripted();

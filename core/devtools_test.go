@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"encoding/json"
 	"runtime"
 	"slices"
 	"strconv"
@@ -392,5 +393,39 @@ func TestDevToolsSelectTextsAsTheyRead(t *testing.T) {
 		if clipped := len(want) > 200; n.Clipped != clipped || clipped && !utf8.ValidString(n.Text) {
 			t.Errorf("%q shows as %q, clipped %v", want, n.Text, n.Clipped)
 		}
+	}
+}
+
+// DevTools' trees and recorded steps leave out what an alert's secure field starts with and what is typed there.
+func TestDevToolsHideAnAlertsSecret(t *testing.T) {
+	devtools.Enabled = true
+	t.Cleanup(func() { devtools.Enabled = false })
+	got := ""
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{TestID: "ask", Style: core.Style{Height: core.Pt(40)}, OnPress: func(core.PressEvent) {
+			in := &core.AlertInput{Value: "hunter2", Secure: true}
+			cx.ShowAlert(core.AlertConfig{Title: "Unlock", Input: in, Actions: []core.AlertAction{{Label: "Unlock"}}}, func(int) { got = in.Value })
+		}}
+	}, nsgotest.PendingAlerts())
+	surfaces := devtools.Surfaces()
+	s := surfaces[len(surfaces)-1]
+	t.Cleanup(func() { devtools.Unregister(s) })
+	var seen []any
+	look := func() {
+		app.Post(func() { seen = append(seen, s.Elements(), s.Owners(), s.Hot(50)) })
+		app.Settle()
+	}
+	app.Post(func() { s.Record(true, func(st devtools.Step) { seen = append(seen, st) }) })
+	app.Settle()
+	app.Press("id:ask")
+	look()
+	app.AnswerInput("swordfish", 0)
+	look()
+	out, err := json.Marshal(seen)
+	if err != nil || got != "swordfish" || !strings.Contains(string(out), "id:ask") {
+		t.Fatalf("answered %q, recorded %s, %v", got, out, err)
+	}
+	if strings.Contains(string(out), "hunter2") || strings.Contains(string(out), "swordfish") {
+		t.Errorf("DevTools show the secret:\n%s", out)
 	}
 }

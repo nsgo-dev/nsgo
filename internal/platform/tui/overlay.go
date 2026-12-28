@@ -61,7 +61,7 @@ func newAlert(cfg driver.AlertConfig, locale string) *alert {
 	if in := cfg.Input; in != nil && !cfg.Sheet {
 		end := driver.UTF16Len(in.Value)
 		a.field = &view{kind: driver.KindInput, style: &driver.DefaultViewStyle, value: in.Value, selection: driver.TextRange{Start: end, End: end},
-			input: &driver.InputConfig{Placeholder: in.Placeholder, SelectionColor: fieldSelection}}
+			input: &driver.InputConfig{Placeholder: in.Placeholder, Masked: in.Secure, SelectionColor: fieldSelection}}
 		if in.SelectAll {
 			a.field.selection.Start = 0
 		}

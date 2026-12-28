@@ -42,6 +42,13 @@ func (w *window) addAlertField(dialog uintptr, a *driver.AlertConfig) {
 	}
 	in := a.Input
 	entry := gtkEntryNew()
+	if in.Secure {
+		// Before the text, which is never shown. GTK copies and cuts none of a hidden text.
+		gtkEntrySetVisibility(entry, 0)
+		purpose, hints := inputPurpose(&driver.InputConfig{Masked: true, NoAutoCorrect: true, AutoCapitalize: driver.AutoCapitalizeNone})
+		gtkEntrySetInputPurpose(entry, purpose)
+		gtkEntrySetInputHints(entry, hints)
+	}
 	gtkEditableSetText(entry, cstr(in.Value))
 	if in.Placeholder != "" {
 		gtkEntrySetPlaceholderText(entry, cstr(in.Placeholder))

@@ -9249,10 +9249,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             int fieldFlags = in.readUnsignedByte();
             selectAll = (fieldFlags & 1) != 0;
             required = (fieldFlags & 2) != 0;
+            boolean secure = (fieldFlags & 4) != 0;
             field = new EditText(getContext());
             field.setSingleLine(true);
-            field.setInputType(InputType.TYPE_CLASS_TEXT);
-            field.setImeOptions(EditorInfo.IME_ACTION_DONE);
+            // Before the text, which a secure field never shows: a password's type hides it, as a masked input's does, and keeps it from copy and cut.
+            field.setInputType(inputType(0, secure) | (secure ? InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS : 0));
+            field.setImeOptions(EditorInfo.IME_ACTION_DONE | (secure ? EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING : 0));
             field.setText(value);
             if (!placeholder.isEmpty()) field.setHint(placeholder);
             field.setContentDescription(placeholder.isEmpty() ? title : placeholder);

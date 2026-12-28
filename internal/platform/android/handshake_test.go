@@ -112,6 +112,7 @@ func TestJavaHandshakeConstantsMatchGo(t *testing.T) {
 	checkInt("LINE_BREAK_SPACES", uint32(driver.LineBreakSpaces))
 	checkInt("LINE_BREAK_ANYWHERE", uint32(driver.LineBreakAnywhere))
 	checkBit("FEAT_SHOWN_TEXT", featShownText)
+	checkBit("FEAT_SECURE_ALERT_INPUT", featSecureAlertInput)
 	checkInt("ASSET_PACKS_WATCH", assetPacksWatch)
 	checkInt("ASSET_PACKS_FETCH", assetPacksFetch)
 }

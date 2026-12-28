@@ -33,6 +33,7 @@ func TestTraceHidesSecretClipboardText(t *testing.T) {
 		{Kind: ItemSetClipboard, Value: "hunter2", On: true},
 		{Kind: ItemSetClipboard, Value: "hunter2", Time: time.Second},
 		{Kind: ItemClearClipboard, Value: "hunter2"},
+		NewAlertItem(&AlertConfig{Title: "Unlock", Input: &AlertInput{Value: "hunter2", Secure: true}}),
 	} {
 		if line := it.TraceLine(); strings.Contains(line, "hunter2") {
 			t.Errorf("trace shows the secret: %s", line)

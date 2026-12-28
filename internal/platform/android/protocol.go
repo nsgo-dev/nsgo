@@ -655,15 +655,15 @@ func writeAlert(w *writer, a *driver.AlertConfig, lang string) {
 	if in != nil {
 		w.str(in.Value)
 		w.str(in.Placeholder)
-		w.flags(in.SelectAll, in.Required)
+		w.flags(in.SelectAll, in.Required, in.Secure)
 	}
 }
 
-// withoutAlertInputs is b with its alerts' text fields left out, for a runtime without capAlertInput; b itself when it has none.
-func withoutAlertInputs(b *driver.MountBatch) *driver.MountBatch {
+// withoutAlertInputs is b without its alerts' text fields that the runtime cannot show: all of them unless it shows fields (capAlertInput), and the secure ones, whose text it would show, unless it hides it (featSecureAlertInput). It is b itself when it leaves none out.
+func withoutAlertInputs(b *driver.MountBatch, shows, showsSecure bool) *driver.MountBatch {
 	var out *driver.MountBatch
 	for i, it := range b.Items {
-		if it.Kind != driver.ItemAlert || it.Alert() == nil || it.Alert().Input == nil {
+		if it.Kind != driver.ItemAlert || it.Alert() == nil || it.Alert().Input == nil || shows && (showsSecure || !it.Alert().Input.Secure) {
 			continue
 		}
 		if out == nil {

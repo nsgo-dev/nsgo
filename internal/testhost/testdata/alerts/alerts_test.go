@@ -235,6 +235,29 @@ func TestAlertTextField(t *testing.T) {
 	}
 }
 
+// TestSecureAlertTextField reads a password back from an alert's secure field.
+func TestSecureAlertTextField(t *testing.T) {
+	switch nsgotest.Target() {
+	case "", "macos", "windows", "linux", "tui", "web", "android", "ios_simulator", "tvos_simulator":
+	default:
+		t.Skip("the platform's alert shows no secure text field")
+	}
+	got := ""
+	a := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return ui.Button{Text: "Unlock", TestID: "unlock", OnPress: func() {
+			input := &core.AlertInput{Placeholder: "Password", Required: true, Secure: true}
+			cx.ShowAlert(core.AlertConfig{Title: "Unlock", Input: input,
+				Actions: []core.AlertAction{{Label: "Cancel", Role: core.AlertCancel}, {Label: "Unlock"}}},
+				func(int) { got = input.Value })
+		}}
+	}, desktopOpts()...)
+	a.Press("id:unlock")
+	a.AnswerInput("hunter2", 1)
+	if got != "hunter2" {
+		t.Fatalf("the app read %q, want what was typed", got)
+	}
+}
+
 // TestAlertTextFieldWithManyActions reads a required field's text back from an alert of more than three actions, which Android lists.
 func TestAlertTextFieldWithManyActions(t *testing.T) {
 	switch nsgotest.Target() {

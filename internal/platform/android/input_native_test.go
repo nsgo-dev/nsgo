@@ -3,6 +3,7 @@
 package android
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
@@ -544,5 +545,56 @@ func sendsAndGoesOn(t *testing.T, multiline bool, op, want string) {
 	defer mu.Unlock()
 	if sent != "hello" || draft != want {
 		t.Errorf("sent %q and the draft is %q, want %q and %q", sent, draft, "hello", want)
+	}
+}
+
+// TestIMESecureAlertField hides the text of an alert's secure field from the screen, copy and cut, accessibility services and the keyboard's suggestions and learning, which a plain field does not.
+func TestIMESecureAlertField(t *testing.T) {
+	const (
+		password          = 0x81    // TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_PASSWORD
+		noSuggestions     = 0x80000 // TYPE_TEXT_FLAG_NO_SUGGESTIONS
+		noPersonalization = 0x1000000
+	)
+	secure, got := false, ""
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{TestID: "ask", Style: core.Style{Height: core.Pt(200)}, OnPress: func(core.PressEvent) {
+			in := &core.AlertInput{Value: "hunter2", Placeholder: "Password", Secure: secure}
+			cx.ShowAlert(core.AlertConfig{Title: "Unlock", Input: in, Actions: []core.AlertAction{{Label: "Unlock"}}}, func(int) { got = in.Value })
+		}}
+	}, nsgotest.PendingAlerts())
+	live := testhost.Current().(*host).live
+	for _, secure = range []bool{false, true} {
+		app.Press("id:ask")
+		var f struct {
+			Shown, Read         string
+			InputType           int
+			ImeOptions          int
+			Password, Copy, Cut bool
+		}
+		var data string
+		var err error
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+			if data, err = live.ask(map[string]any{"op": "alert-field", "id": app.Alerts()[0].ID}); err == nil {
+				break
+			}
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(data), &f); err != nil {
+			t.Fatal(err)
+		}
+		if secure {
+			if f.Shown != "•••••••" || strings.Contains(f.Read, "hunter2") || !f.Password || f.Copy || f.Cut ||
+				f.InputType != password|noSuggestions || f.ImeOptions&noPersonalization == 0 {
+				t.Errorf("the secure field is %s", data)
+			}
+		} else if f.Shown != "hunter2" || f.Password || !f.Copy || !f.Cut || f.InputType != 1 || f.ImeOptions&noPersonalization != 0 {
+			t.Errorf("the plain field is %s", data)
+		}
+		app.AnswerInput("swordfish", 0)
+		if got != "swordfish" {
+			t.Errorf("secure %v: the app read %q, want what was typed", secure, got)
+		}
 	}
 }

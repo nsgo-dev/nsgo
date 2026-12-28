@@ -188,3 +188,35 @@ func TestAlertFieldComposesWithIBus(t *testing.T) {
 		t.Fatalf("Return answered %+v, want Save with 日", got)
 	}
 }
+
+// TestAlertFieldSecure hides a secure field's text on the screen and from AT-SPI, and keeps it off the clipboard.
+func TestAlertFieldSecure(t *testing.T) {
+	w, x, answered := showAlertField(t, "nsgo-alert-secure", core.AlertInput{Value: "hunter", Secure: true})
+	var visible func(uintptr) int32
+	purego.RegisterLibFunc(&visible, gtkLib, "gtk_entry_get_visibility")
+	var purpose func(uintptr) int32
+	purego.RegisterLibFunc(&purpose, gtkLib, "gtk_entry_get_input_purpose")
+	var hints func(uintptr) int32
+	purego.RegisterLibFunc(&hints, gtkLib, "gtk_entry_get_input_hints")
+	w.onLoop(t, func() {
+		e := w.alertField.entry
+		if v, p, h := visible(e), purpose(e), hints(e); v != 0 || p != purposePassword || h != hintNoSpellcheck {
+			t.Errorf("visible %d, purpose %d, hints %d; want a hidden password without spelling", v, p, h)
+		}
+		w.setClipboard("keep")
+	})
+	x.typeText("b")
+	x.press('a', xkControl)
+	x.press('c', xkControl)
+	x.press('x', xkControl)
+	if got := x.alertText(); got != "hunterb" {
+		t.Errorf("Ctrl+X left %q", got)
+	}
+	x.press(xkEnd)
+	x.press('v', xkControl)
+	waitFrameCondition(t, "the clipboard no longer holds what was there before", func() bool { return x.alertText() == "hunterbkeep" })
+	x.press(xkRet)
+	if got := takeAnswer(t, answered); got != (alertAnswer{2, "hunterbkeep"}) {
+		t.Fatalf("Return answered %+v, want Save with the text", got)
+	}
+}

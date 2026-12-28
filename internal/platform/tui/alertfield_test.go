@@ -121,3 +121,28 @@ func TestCellAlertFieldKeepsItsRow(t *testing.T) {
 		t.Fatalf("the field is on row %d with the caret on %d, want both above the buttons' %d:\n%s", y, g.cursorY, by, screenText(g))
 	}
 }
+
+// TestCellAlertFieldSecure shows bullets for a secure field's text, which no key copies or cuts, and answers with the text.
+func TestCellAlertFieldSecure(t *testing.T) {
+	tr, events := fixture()
+	none, ctrl := driver.Modifiers{}, driver.Modifiers{Control: true}
+	tr.clipboard.Text = "keep"
+	g := showField(tr, driver.AlertInput{Value: "hunter", Secure: true})
+	find(t, g, "••••••")
+	tr.key("2", "2", none, false)
+	g = tr.render(60, 20)
+	find(t, g, "•••••••")
+	if s := screenText(g); strings.Contains(s, "hunter") || strings.Contains(s, "2") {
+		t.Fatalf("the secure text shows:\n%s", s)
+	}
+	tr.key("a", "", ctrl, false)
+	tr.key("c", "", ctrl, false)
+	tr.key("x", "", ctrl, false)
+	if tr.clipboard.Text != "keep" || tr.alertField().value != "hunter2" {
+		t.Fatalf("copy and cut left %q on the clipboard and %q in the field", tr.clipboard.Text, tr.alertField().value)
+	}
+	tr.key("enter", "", none, false)
+	if ev := (*events)[len(*events)-1]; ev.Kind != driver.EventAlert || ev.Text != "hunter2" || !ev.Finished {
+		t.Fatalf("Enter answered %+v, want the text", ev)
+	}
+}

@@ -112,7 +112,7 @@ func TestShowAlertSendsItsFieldAndWritesBackTheText(t *testing.T) {
 	h := newHost(t, Size{Width: 100, Height: 100}, func(c *Scope) Node { cx = c; return View{} })
 	h.commit()
 
-	in := &AlertInput{Value: "Trip", Placeholder: "Name", SelectAll: true, Required: true}
+	in := &AlertInput{Value: "Trip", Placeholder: "Name", SelectAll: true, Required: true, Secure: true}
 	var got string
 	cx.ShowAlert(AlertConfig{Title: "Rename", Input: in, Actions: []AlertAction{{Label: "Cancel", Role: AlertCancel}, {Label: "Save"}}},
 		func(int) { got = in.Value })
@@ -121,7 +121,7 @@ func TestShowAlertSendsItsFieldAndWritesBackTheText(t *testing.T) {
 		t.Fatal("ShowAlert sent no field")
 	}
 	sent := it.Alert().Input
-	if sent == in || *sent != (AlertInput{Value: "Trip", Placeholder: "Name", SelectAll: true, Required: true}) {
+	if sent == in || *sent != (AlertInput{Value: "Trip", Placeholder: "Name", SelectAll: true, Required: true, Secure: true}) {
 		t.Fatalf("the platform got %+v (shared %v), want a copy of the app's field", *sent, sent == in)
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventAlert, Count: it.Alert().ID, Index: 1, Text: "Holiday", Finished: true})

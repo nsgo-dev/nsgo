@@ -1695,6 +1695,13 @@ func (s *surface) showAlert(a *driver.AlertConfig, reply func(ctrl objc.ID, inde
 	if field {
 		in := *a.Input
 		configure := objcblock.New(func(_ objc.Block, f objc.ID) {
+			if in.Secure {
+				const no, none = 1, 0
+				f.Send(selSetSecure, true)
+				f.Send(sel("setAutocorrectionType:"), no)
+				f.Send(sel("setSpellCheckingType:"), no)
+				f.Send(sel("setAutocapitalizationType:"), none)
+			}
 			f.Send(sel("setText:"), apple.NSString(in.Value))
 			if in.Placeholder != "" {
 				f.Send(sel("setPlaceholder:"), apple.NSString(in.Placeholder))

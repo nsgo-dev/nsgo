@@ -2410,10 +2410,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 		if sh := shaders.Load(); sh != nil {
 			shaderItems, pending = sh.track(s, v, batch)
 		}
-		sent := batch
-		if !s.alertInputCap.Load() {
-			sent = withoutAlertInputs(batch)
-		}
+		sent := withoutAlertInputs(batch, s.alertInputCap.Load(), s.protocolFeatures.Load()&featSecureAlertInput != 0)
 		err := s.sendBatch(frames, func(w *writer) {
 			w.u32(v.id)
 			feats := s.protocolFeatures.Load()

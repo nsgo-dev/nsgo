@@ -3302,7 +3302,11 @@ func alertField(alert objc.ID, a *driver.AlertConfig, order []int) (field objc.I
 	if in == nil || a.Sheet {
 		return 0, placeCaret, stop
 	}
-	field = objc.ID(apple.Class("NSTextField")).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 260, 24))
+	class := "NSTextField"
+	if in.Secure {
+		class = "NSSecureTextField"
+	}
+	field = objc.ID(apple.Class(class)).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 260, 24))
 	field.Send(sel("setStringValue:"), apple.NSString(in.Value))
 	if in.Placeholder != "" {
 		field.Send(sel("setPlaceholderString:"), apple.NSString(in.Placeholder))

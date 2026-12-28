@@ -130,6 +130,11 @@ type AlertInput struct {
 	// Required disables every action but the cancel ones while the field
 	// is empty.
 	Required bool
+	// Secure hides the text, for passwords, as core.Input's Masked does: it
+	// shows bullets, is never copied or cut, and assistive technology and the
+	// keyboard's suggestions leave it alone. A platform that cannot hide it
+	// shows the alert without its field.
+	Secure bool
 }
 
 // AlertAction is one button of an alert.

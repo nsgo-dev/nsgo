@@ -105,6 +105,7 @@ func (s *shownAlert) configureField(rtl bool) {
 	c := driver.InputConfig{
 		Style:         driver.TextStyle{Font: font, Color: color, RTL: rtl},
 		Placeholder:   s.config.Input.Placeholder,
+		Masked:        s.config.Input.Secure,
 		NoAutoCorrect: true,
 		Content:       driver.Bounds{Origin: driver.Point{X: alertFieldPad}, Size: driver.Size{Width: size.Width - 2*alertFieldPad, Height: size.Height}},
 		Padding:       driver.Edges{Left: alertFieldPad, Right: alertFieldPad},

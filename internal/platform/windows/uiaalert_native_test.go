@@ -790,3 +790,41 @@ func TestUIAAlertField(t *testing.T) {
 		waitForTitle(t, hwnd, title+"|2 Lisbon", 5*time.Second)
 	}
 }
+
+// TestAlertFieldSecure shows bullets for a secure field's text, keeps it off the clipboard and from the input method, and tells assistive technology it is a password without reading it out.
+func TestAlertFieldSecure(t *testing.T) {
+	const title = "nsgo-alert-secure"
+	hwnd := startAlertField(t, title, core.AlertInput{Value: "hunter", Placeholder: "Password", Secure: true})
+	postKey(hwnd, '2')
+	waitForAlertText(t, hwnd, "hunter2")
+	onMain(t, hwnd, func(w *window) {
+		in := w.alertField()
+		if !in.masked() || w.imeState.enabled {
+			t.Errorf("masked %v with the input method on %v", in.masked(), w.imeState.enabled)
+		}
+		w.setClipboard("keep")
+		w.alertKey('A', true, false, false)
+		w.alertKey('C', true, false, false)
+		w.alertKey('X', true, false, false)
+		if got := w.alert.text(); got != "hunter2" {
+			t.Errorf("Ctrl+X left %q", got)
+		}
+		e := w.dialogElement(w.alert, dialogFieldPart)
+		if e.pattern(iidTextProvider) != nil {
+			t.Error("assistive technology gets the text through the Text pattern")
+		}
+		var text uintptr
+		if uiaFieldValue(&e.value, &text); text != 0 {
+			t.Error("assistive technology gets the text through the Value pattern")
+			sysFreeString.Call(text)
+		}
+		if s := e.dialogSpec(); !s.password || s.name != "Password" {
+			t.Errorf("the field is %q, a password %v", s.name, s.password)
+		}
+		w.alertKey(vkEnd, false, false, false)
+		w.alertKey('V', true, false, false)
+	})
+	waitForAlertText(t, hwnd, "hunter2keep")
+	postKey(hwnd, vkReturn)
+	waitForTitle(t, hwnd, title+"|2 hunter2keep", 5*time.Second)
+}

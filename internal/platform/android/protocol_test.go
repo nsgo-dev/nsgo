@@ -1404,7 +1404,7 @@ func TestWriteAlertSendsItsFieldOnlyToRuntimesThatReadIt(t *testing.T) {
 	}
 
 	b := &driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemAlert, Payload: alert}}}
-	old := withoutAlertInputs(b)
+	old := withoutAlertInputs(b, false, false)
 	if old == b || old.Items[0].Alert().Input != nil || b.Items[0].Alert().Input != in {
 		t.Fatal("an older runtime's batch kept the field, or the field left the engine's batch")
 	}
@@ -1413,8 +1413,28 @@ func TestWriteAlertSendsItsFieldOnlyToRuntimesThatReadIt(t *testing.T) {
 	if got := plain.buf[len(plain.buf)-1]; got != 0 || len(plain.buf) != len(w.buf)-len("Trip")-len("Name")-9 {
 		t.Fatalf("an older runtime's alert ends with %d in %d bytes", got, len(plain.buf))
 	}
-	if b2 := (&driver.MountBatch{}); withoutAlertInputs(b2) != b2 {
+	if b2 := (&driver.MountBatch{}); withoutAlertInputs(b2, false, false) != b2 {
 		t.Fatal("a batch without fields was copied")
+	}
+}
+
+// TestSecureAlertFieldsAreNotSentInClear leaves a secure field out of the alert for a runtime that shows fields but would show its text.
+func TestSecureAlertFieldsAreNotSentInClear(t *testing.T) {
+	for _, tc := range []struct{ secure, shows, showsSecure, sent bool }{
+		{secure: false, shows: true, sent: true},
+		{secure: true, shows: true, sent: false},
+		{secure: true, shows: true, showsSecure: true, sent: true},
+		{secure: true, showsSecure: true, sent: false},
+	} {
+		b := &driver.MountBatch{Items: []driver.MountItem{driver.NewAlertItem(&driver.AlertConfig{ID: 1, Input: &driver.AlertInput{Value: "hunter2", Secure: tc.secure}})}}
+		if got := withoutAlertInputs(b, tc.shows, tc.showsSecure).Items[0].Alert().Input != nil; got != tc.sent {
+			t.Errorf("%+v: field sent %v", tc, got)
+		}
+	}
+	var w writer
+	writeAlert(&w, &driver.AlertConfig{ID: 1, Actions: []driver.AlertAction{{Label: "Unlock"}}, Input: &driver.AlertInput{Secure: true}}, "en")
+	if got := w.buf[len(w.buf)-1]; got != 4 {
+		t.Errorf("a secure field's flags are %d, want bit 2 alone", got)
 	}
 }
 

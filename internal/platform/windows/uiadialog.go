@@ -191,7 +191,7 @@ func (e *uiaElement) dialogSpec() uiaSpec {
 		spec.invoke, spec.focusable, spec.focused = true, b.focusable, i == p.focus
 	case e.part == dialogFieldPart:
 		spec.control, spec.name = ctEdit, p.field
-		spec.focusable, spec.focused = true, p.focus < 0
+		spec.focusable, spec.focused, spec.password = true, p.focus < 0, e.dialog.accessField().masked()
 	case e.part == dialogMessagePart:
 		spec.control, spec.name = ctText, p.message
 	default:

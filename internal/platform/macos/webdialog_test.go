@@ -40,6 +40,7 @@ func TestWebDialogs(t *testing.T) {
 		testWebDialogsClose(t)
 		testWebFileInput(t)
 		testWebDialogsUnseen(t)
+		testSecureAlertField(t)
 	})
 }
 
@@ -260,5 +261,52 @@ func testWebDialogsUnseen(t *testing.T) {
 				t.Errorf("%s: %d dialogs show", state, len(s.alerts))
 			}
 		}()
+	}
+}
+
+// testSecureAlertField shows an app's alert with a secure field, whose text AppKit shows as bullets, does not copy or cut, and does not tell assistive technology.
+func testSecureAlertField(t *testing.T) {
+	s, events, closeOwner := panelTestOwner(t, "visible")
+	defer closeOwner()
+	board := objc.ID(apple.Class("NSPasteboard")).Send(sel("generalPasteboard"))
+	for _, secure := range []bool{true, false} {
+		s.alert(&driver.AlertConfig{ID: 1, Title: "Unlock", Input: &driver.AlertInput{Value: "hunter2", Secure: secure}, Actions: []driver.AlertAction{{Label: "Unlock"}}})
+		a := webAlert(t, s)
+		field := a.alert.Send(sel("accessoryView"))
+		if got := objc.Send[bool](field, sel("isKindOfClass:"), apple.Class("NSSecureTextField")); got != secure {
+			t.Errorf("secure %v: an NSSecureTextField is %v", secure, got)
+		}
+		var editor objc.ID
+		if !panelTestPump(func() bool {
+			editor = field.Send(sel("currentEditor"))
+			return editor != 0 && objc.Send[apple.NSRange](editor, sel("selectedRange")) == apple.NSRange{Location: 7}
+		}, 5*time.Second) {
+			t.Fatalf("secure %v: the caret is not after the text", secure)
+		}
+		if secure {
+			editor.Send(sel("selectAll:"), objc.ID(0))
+			for _, action := range []string{"copy:", "cut:"} {
+				item := objc.ID(apple.Class("NSMenuItem")).Send(selAlloc).Send(sel("initWithTitle:action:keyEquivalent:"), apple.NSString(action), sel(action), apple.NSString(""))
+				if objc.Send[bool](editor, sel("validateMenuItem:"), item) {
+					t.Errorf("AppKit offers %s for the secure text", action)
+				}
+				item.Send(selRelease)
+			}
+			before := objc.Send[int](board, sel("changeCount"))
+			editor.Send(sel("copy:"), objc.ID(0))
+			if objc.Send[int](board, sel("changeCount")) != before {
+				t.Error("the secure text reached the pasteboard")
+			}
+			if got := apple.GoString(field.Send(sel("cell")).Send(sel("accessibilityValue"))); strings.Contains(got, "hunter2") {
+				t.Errorf("assistive technology reads %q", got)
+			}
+		}
+		a.alert.Send(sel("buttons")).Send(sel("objectAtIndex:"), uint(0)).Send(sel("performClick:"), objc.ID(0))
+		if !panelTestPump(func() bool { return len(events) > 0 }, 5*time.Second) {
+			t.Fatal("the alert was not answered")
+		}
+		if ev := <-events; ev.Text != "hunter2" || !ev.Finished {
+			t.Errorf("secure %v: answered %+v, want the text", secure, ev)
+		}
 	}
 }
