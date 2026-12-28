@@ -308,19 +308,20 @@ func (s *surface) canvasTexture(g *canvasGL, v *view, src driver.ImageSource) (g
 	if nw <= 0 || nh <= 0 {
 		return glTexture{}, 0, false
 	}
-	t, ok := g.textures.get(key)
-	if !ok {
-		t = glTexture{tex: gl.Call("createTexture")}
+	t, kept := g.textures.get(key)
+	if !kept {
+		t = glTexture{tex: gl.Call("createTexture"), w: nw, h: nh}
 	}
-	t.w, t.h = nw, nh
 	gl.Call("bindTexture", gl.Get("TEXTURE_2D"), t.tex)
 	// Programs read premultiplied colors, the image's top row first.
 	gl.Call("pixelStorei", gl.Get("UNPACK_PREMULTIPLY_ALPHA_WEBGL"), true)
 	gl.Call("texImage2D", gl.Get("TEXTURE_2D"), 0, gl.Get("RGBA"), gl.Get("RGBA"), gl.Get("UNSIGNED_BYTE"), img)
 	nearest(gl)
 	// An offscreen image's canvas changes in place, so its texture is
-	// written again on each pass that reads it.
-	g.textures.put(key, t, int64(nw)*int64(nh)*4)
+	// written again on each pass that reads it. Putting it again would delete it.
+	if !kept {
+		g.textures.put(key, t, int64(nw)*int64(nh)*4)
+	}
 	return t, im.density, true
 }
 
