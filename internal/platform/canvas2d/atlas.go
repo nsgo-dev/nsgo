@@ -47,9 +47,10 @@ func (p *Player) atlas(op *driver.DrawOp) {
 
 // sheet is a loaded image that sprites show parts of.
 type sheet struct {
-	src     driver.ImageSource
-	img     js.Value
-	density float64
+	src driver.ImageSource
+	img js.Value
+	// kx and ky are the image's pixels a point, across and down.
+	kx, ky float64
 	// w and h are the image's pixels, read only for sprites that tint it.
 	w, h int
 }
@@ -68,7 +69,11 @@ func (p *Player) sheetOf(op *driver.DrawOp, src driver.ImageSource, sprites []dr
 	if !ok {
 		return sheet{}, false
 	}
-	s := sheet{src: src, img: img, density: density}
+	s := sheet{src: src, img: img, kx: density, ky: density}
+	if driver.ValidImageSize(src.Size) {
+		w, h := imagePixels(img)
+		s.kx, s.ky = src.PixelScales(float64(w), float64(h), density)
+	}
 	if hasTint {
 		if s.w, s.h = imagePixels(img); s.w <= 0 || s.h <= 0 {
 			return sheet{}, false
@@ -87,7 +92,7 @@ func imagePixels(img js.Value) (w, h int) {
 
 // sprites draws sprites, parts of sh, into ctx through its transform, one image each in the order given.
 func (p *Player) sprites(ctx js.Value, op *driver.DrawOp, sh sheet, sprites []driver.AtlasSprite) {
-	img, density := sh.img, sh.density
+	img := sh.img
 	var tintIdx map[driver.Color]uint32
 	var tintedImgs []js.Value
 	resolveTint := func(rgb driver.Color) (uint32, bool) {
@@ -137,15 +142,14 @@ func (p *Player) sprites(ctx js.Value, op *driver.DrawOp, sh sheet, sprites []dr
 		}
 		packet := js.Global().Get("Uint8Array").New(len(data))
 		js.CopyBytesToJS(packet, data)
+		tintsJS := js.Undefined()
 		if len(tintedImgs) > 0 {
-			tintsJS := js.Global().Get("Array").New(len(tintedImgs))
+			tintsJS = js.Global().Get("Array").New(len(tintedImgs))
 			for i, v := range tintedImgs {
 				tintsJS.SetIndex(i, v)
 			}
-			draw.Invoke(ctx, img, packet, density, tintsJS)
-			return
 		}
-		draw.Invoke(ctx, img, packet, density)
+		draw.Invoke(ctx, img, packet, sh.kx, tintsJS, sh.ky)
 		return
 	}
 	alpha := ctx.Get("globalAlpha").Float()
@@ -164,15 +168,15 @@ func (p *Player) sprites(ctx js.Value, op *driver.DrawOp, sh sheet, sprites []dr
 		}
 		b, t := sprite.Rect, sprite.Transform
 		w, h := float64(b.Size.Width), float64(b.Size.Height)
-		x, y := float64(b.Origin.X)*density, float64(b.Origin.Y)*density
+		x, y := float64(b.Origin.X)*sh.kx, float64(b.Origin.Y)*sh.ky
 		ctx.Set("globalAlpha", alpha*float64(spriteAlpha))
 		if t.B == 0 && t.C == 0 && t.A > 0 && t.D > 0 {
-			ctx.Call("drawImage", src, x, y, w*density, h*density, t.TX, t.TY, w*float64(t.A), h*float64(t.D))
+			ctx.Call("drawImage", src, x, y, w*sh.kx, h*sh.ky, t.TX, t.TY, w*float64(t.A), h*float64(t.D))
 			continue
 		}
 		ctx.Call("save")
 		ctx.Call("transform", t.A, t.B, t.C, t.D, t.TX, t.TY)
-		ctx.Call("drawImage", src, x, y, w*density, h*density, 0, 0, w, h)
+		ctx.Call("drawImage", src, x, y, w*sh.kx, h*sh.ky, 0, 0, w, h)
 		ctx.Call("restore")
 	}
 	ctx.Set("globalAlpha", alpha)

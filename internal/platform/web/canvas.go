@@ -827,7 +827,7 @@ func (s *surface) loadCanvasImage(src driver.ImageSource, v *view, readable bool
 			if el, rgba, ok := decodeCompressedCanvas(s.doc, comp); ok {
 				im.img = el
 				im.loaded = true
-				im.texture = canvasmesh.RGBA(rgba, src.Size)
+				im.texture = canvasmesh.RGBA(rgba, driver.Size{})
 				im.readTexture = true
 			} else {
 				im.failed = true
@@ -933,19 +933,24 @@ func (s *surface) meshTexture(src driver.ImageSource, v *view) (canvasmesh.Textu
 		if !e.readTexture {
 			e.texture = canvas2d.ReadTexture(s.scratchMeshCanvas(), canvas, density)
 			e.texture.Points = off.Size
-			if driver.ValidImageSize(src.Size) {
-				e.texture.Points = src.Size
-			}
 			e.readTexture = true
 		}
-		return e.texture, true
+		return sizedTexture(e.texture, src), true
 	}
 	im := s.loadImage(src, v)
 	if im.loaded && !im.readTexture {
 		im.texture = canvas2d.ReadTexture(s.scratchMeshCanvas(), im.img, im.density)
 		im.readTexture = true
 	}
-	return im.texture, im.loaded
+	return sizedTexture(im.texture, src), im.loaded
+}
+
+// sizedTexture returns tex, kept for every source of its image, at the size src declares.
+func sizedTexture(tex canvasmesh.Texture, src driver.ImageSource) canvasmesh.Texture {
+	if driver.ValidImageSize(src.Size) {
+		tex.Points = src.Size
+	}
+	return tex
 }
 
 // fontCSS is the CSS font shorthand of fnt.

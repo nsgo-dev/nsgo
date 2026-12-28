@@ -48,7 +48,7 @@ type Player struct {
 	// Font is the context's font shorthand of a font.
 	Font func(driver.Font) string
 	// Image returns the loaded image an op draws and its pixels per
-	// point; false while it loads, when the op draws nothing.
+	// point without a Size; false while it loads, when the op draws nothing.
 	Image func(driver.ImageSource, bool) (img js.Value, density float64, ok bool)
 	// NewCanvas creates a scratch canvas for tinting.
 	NewCanvas func(width, height int) js.Value
@@ -385,17 +385,17 @@ func (p *Player) image(op *driver.DrawOp) {
 			return
 		}
 	}
+	kx, ky := effSrc.PixelScales(nw, nh, density)
 	w, h := f(op.W), f(op.H)
 	if w == 0 && h == 0 {
-		w, h = nw/density, nh/density
+		w, h = nw/kx, nh/ky
 	}
 	p.Ctx.Set("imageSmoothingEnabled", op.Sampling() != driver.ImageSamplingNearest)
 	if op.X2 == 0 && op.Y2 == 0 {
 		p.Ctx.Call("drawImage", img, f(op.X), f(op.Y), w, h)
 		return
 	}
-	k := density
-	p.Ctx.Call("drawImage", img, f(op.X1)*k, f(op.Y1)*k, f(op.X2)*k, f(op.Y2)*k, f(op.X), f(op.Y), w, h)
+	p.Ctx.Call("drawImage", img, f(op.X1)*kx, f(op.Y1)*ky, f(op.X2)*kx, f(op.Y2)*ky, f(op.X), f(op.Y), w, h)
 }
 
 // tintedImage returns img multiplied by tint in a canvas of its own, which the caller draws through the player's current transform, clip and composition state, and keeps the copy in cache for the draws after it.

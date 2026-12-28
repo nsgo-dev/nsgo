@@ -603,7 +603,11 @@ func (s *surface) canvasTextureResolver(id driver.NodeID, waiting *bool) func(dr
 			im.readTexture = true
 			s.images.grow(src.Key(), int64(len(im.texture.Pix)))
 		}
-		return im.texture
+		tex := im.texture // kept for every source of the image
+		if driver.ValidImageSize(src.Size) {
+			tex.Points = src.Size
+		}
+		return tex
 	}
 }
 

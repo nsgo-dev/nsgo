@@ -161,7 +161,8 @@ func (s *surface) shadeCanvas(v *view, p *canvas2d.Player, op *driver.DrawOp) bo
 			return true
 		}
 		first = t
-		size = canvasshade.Image{W: t.w / density, H: t.h / density, PixelsW: t.w, PixelsH: t.h}
+		kx, ky := imgSrc.PixelScales(t.w, t.h, density)
+		size = canvasshade.Image{W: t.w / kx, H: t.h / ky, PixelsW: t.w, PixelsH: t.h}
 	}
 	m := p.Ctx.Call("getTransform")
 	at := canvasshade.Affine{A: m.Get("a").Float(), B: m.Get("b").Float(), C: m.Get("c").Float(),
@@ -250,10 +251,7 @@ func (s *surface) shadeCanvas(v *view, p *canvas2d.Player, op *driver.DrawOp) bo
 func (s *surface) canvasTexture(g *canvasGL, v *view, src driver.ImageSource) (glTexture, float64, bool) {
 	gl := g.gl
 	if px := src.Pixels; px != nil {
-		density := 1.0
-		if driver.ValidImageSize(src.Size) {
-			density = float64(px.Rect.Dx()) / float64(src.Size.Width)
-		}
+		const density = 1.0
 		if t := g.pixels[px]; t != nil {
 			t.used = g.pass
 			return t.glTexture, density, true
@@ -279,9 +277,6 @@ func (s *surface) canvasTexture(g *canvasGL, v *view, src driver.ImageSource) (g
 		}
 		key := src.Key()
 		density := float64(src.Density())
-		if driver.ValidImageSize(src.Size) {
-			density = float64(comp.Width) / float64(src.Size.Width)
-		}
 		if t, ok := g.textures.get(key); ok {
 			return t, density, true
 		}

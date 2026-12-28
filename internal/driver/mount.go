@@ -2105,6 +2105,14 @@ func (s ImageSource) Density() float32 {
 	return ImageDensity(s.URI)
 }
 
+// PixelScales returns the pixels a point of s's picture, w by h pixels, across and down: by the Size s declares, or density both ways without one. An offscreen drawing's own size is none, as its pixels are rounded up from it.
+func (s ImageSource) PixelScales(w, h, density float64) (x, y float64) {
+	if !ValidImageSize(s.Size) || s.Offscreen != nil && s.Size == s.Offscreen.Size {
+		return density, density
+	}
+	return w / float64(s.Size.Width), h / float64(s.Size.Height)
+}
+
 // Key returns a string naming the image s loads, for caches: its URI, a digest of its bytes or compressed blocks, an offscreen canvas's ID and version, or where its pixels are and their version. Bytes are named by what they hold, not where: a collected buffer's address can come back in a new buffer of the same length, which must not be handed the image cached for the old one (#738). A buffer is hashed only the first time.
 func (s ImageSource) Key() string {
 	var key string

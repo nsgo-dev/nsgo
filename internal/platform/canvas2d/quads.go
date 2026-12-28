@@ -48,7 +48,7 @@ func (p *Player) quads(op *driver.DrawOp, src driver.ImageSource, m [6]float64, 
 		pixels = float64(op.W) * float64(op.H) * p.Ratio * p.Ratio
 	}
 	w, h := imagePixels(sh.img)
-	if w <= 0 || h <= 0 || !p.fits(sh, sprites, float64(w)/sh.density, float64(h)/sh.density, pixels) {
+	if w <= 0 || h <= 0 || !p.fits(sh, sprites, float64(w)/sh.kx, float64(h)/sh.ky, pixels) {
 		return false
 	}
 	if !gather {
