@@ -50,6 +50,11 @@ final class InputField extends EditText {
 
         void send(int kind, long count, int index, String text, boolean finished);
 
+        /** An edit of the user's or a selection of theirs, with what the field showed (shown()). */
+        default void send(int kind, long count, int index, String text, String shown) {
+            send(kind, count, index, text, false);
+        }
+
         /** Whether the engine reads a composition's detail. */
         default boolean composesInDetail() { return false; }
 
@@ -97,6 +102,11 @@ final class InputField extends EditText {
     long count;
     /** The text as last reported or set. */
     private String known = "";
+    /** The text the engine has from the event numbered tells, null before the first. */
+    private String told;
+    private long tells;
+    /** The selection moved with an edit the field has yet to report. */
+    private boolean selectionDue;
     private boolean multiline;
     private boolean readonly, disabled;
     /** Whether the field hides its characters, which it does not copy. */
@@ -228,6 +238,7 @@ final class InputField extends EditText {
                 } finally {
                     watching = false;
                 }
+                if (selectionDue) selectionMoved(getSelectionStart(), getSelectionEnd());
             }
         });
         setOnEditorActionListener((v, action, event) -> {
@@ -300,11 +311,39 @@ final class InputField extends EditText {
             });
         }
         if (listener != null && !applying) moveInComposition();
-        if (listener == null || applying || !listener.has(Protocol.EVENT_SELECTION_CHANGE)) return;
-        if (start == selStart && end == selEnd || cancels(String.valueOf(getText()))) return;
+        if (listener == null || applying) return;
+        selectionMoved(start, end);
+    }
+
+    /** Reports a selection of the user's, once the engine has heard the edit it moved with, as it is one of the text that edit left. */
+    private void selectionMoved(int start, int end) {
+        selectionDue = false;
+        if (!listener.has(Protocol.EVENT_SELECTION_CHANGE) || start == selStart && end == selEnd) return;
+        String text = String.valueOf(getText());
+        if (cancels(text)) return;
+        if (!text.equals(known)) {
+            selectionDue = true;
+            return;
+        }
         selStart = start;
         selEnd = end;
-        listener.send(Protocol.EVENT_SELECTION_CHANGE, Math.max(start, end), Math.min(start, end), "", false);
+        listener.send(Protocol.EVENT_SELECTION_CHANGE, Math.max(start, end), Math.min(start, end), "", shown());
+    }
+
+    /** What the field showed before the event about to go: its number and, where the engine does not have it since the app set another, a colon and the text. As shownTexts.read reads it. */
+    private String shown() {
+        if (known.equals(told)) return Long.toString(tells);
+        told = known;
+        return ++tells + ":" + known;
+    }
+
+    /** Reports that the user's edit left text in the field. */
+    private void changed(String text) {
+        String shown = shown();
+        known = told = text;
+        tells++;
+        count++;
+        listener.send(Protocol.EVENT_CHANGE_TEXT, count, 0, text, shown);
     }
 
     /** Reports where the caret is, while the field has the focus, from its Layout. */
@@ -636,9 +675,7 @@ final class InputField extends EditText {
     private void edited(String text) {
         if (text.equals(known) || cancels(text)) return;
         composedInText = inComposition && text.contains(composed) ? composed : "";
-        known = text;
-        count++;
-        listener.send(Protocol.EVENT_CHANGE_TEXT, count, 0, text, false);
+        changed(text);
     }
 
     /** Whether text only lacks what was composed, while a value the app set waits to replace it. */
@@ -1048,8 +1085,9 @@ final class InputField extends EditText {
         }
     }
 
-    /** ItemSelection: selects start to end, clamped to the text. */
-    void select(int start, int end) {
+    /** ItemSelection: selects start to end, clamped to the text, unless count, one more than the edits the app had seen, says it chose them in a text the field no longer shows, or does not show yet. As field.State's Late. */
+    void select(int start, int end, long count) {
+        if (count > 0 && (count - 1 < this.count || pendingText != null && pendingCount >= this.count)) return;
         int length = length();
         int s = Math.min(Math.max(start, 0), length);
         applying = true;
@@ -1117,17 +1155,13 @@ final class InputField extends EditText {
         }
         String after = editable.toString();
         boolean changed = !after.equals(known);
-        if (changed) {
-            known = after;
-            count++;
-            listener.send(Protocol.EVENT_CHANGE_TEXT, count, 0, after, false);
-        }
+        if (changed) changed(after);
         int newStart = getSelectionStart(), newEnd = getSelectionEnd();
         if (newStart != prevSelStart || newEnd != prevSelEnd) {
             selStart = newStart;
             selEnd = newEnd;
             if (listener.has(Protocol.EVENT_SELECTION_CHANGE)) {
-                listener.send(Protocol.EVENT_SELECTION_CHANGE, Math.max(newStart, newEnd), Math.min(newStart, newEnd), "", false);
+                listener.send(Protocol.EVENT_SELECTION_CHANGE, Math.max(newStart, newEnd), Math.min(newStart, newEnd), "", shown());
             }
         }
         if ((changed || newStart != prevSelStart || newEnd != prevSelEnd) && !caretPosted) {

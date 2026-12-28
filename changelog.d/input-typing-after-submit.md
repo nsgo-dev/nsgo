@@ -1,7 +1,7 @@
 ### Changed
 
 - Breaking: `OnSubmit` of an input with a `Value` gets that value, as your app rewrote it, not the field's text. (#6943 by @oneo-me)
-- Breaking: Text committed over a `Value` set while composing joins it, except on Android and HarmonyOS. (#6943 by @oneo-me)
+- Breaking: Text committed over a `Value` set while composing joins it, except on HarmonyOS. (#6943 by @oneo-me)
 
 ### Fixed
 

@@ -470,3 +470,79 @@ func TestIMEDecimalFollowsTheLanguage(t *testing.T) {
 	app.Commit("id:field", "5")
 	app.WaitFor("text:Holds 1,5", 2*time.Second)
 }
+
+// TestIMETypingAfterSending sends a text and types on while the app is still busy, so all that is typed reaches a field that shows the text sent. The app hears it made to the value it cleared.
+func TestIMETypingAfterSending(t *testing.T) { sendsAndGoesOn(t, false, "type", "there") }
+
+func TestIMEMultilineTypingAfterSending(t *testing.T) { sendsAndGoesOn(t, true, "type", "there") }
+
+func TestIMEComposingAfterSending(t *testing.T) { sendsAndGoesOn(t, false, "commit", "你好") }
+
+func TestIMEMultilineComposingAfterSending(t *testing.T) { sendsAndGoesOn(t, true, "commit", "你好") }
+
+func sendsAndGoesOn(t *testing.T, multiline bool, op, want string) {
+	t.Helper()
+	var mu sync.Mutex
+	var sent, draft string
+	focused, sending, release := make(chan struct{}, 1), make(chan struct{}), make(chan struct{})
+	s, err := testhost.Current().Open(func(cx *core.Scope) core.Node {
+		value := core.NewSignal(cx, "")
+		return core.Input{AutoFocus: true, Multiline: multiline, SubmitBehavior: core.SubmitBehaviorSubmit, Value: value.Get,
+			Style: core.Style{Width: core.Pt(240), Height: core.Pt(60)},
+			OnFocus: func() {
+				select {
+				case focused <- struct{}{}:
+				default:
+				}
+			},
+			OnChange: func(s string) {
+				value.Set(s)
+				mu.Lock()
+				draft = s
+				mu.Unlock()
+			},
+			OnSubmit: func(s string) {
+				value.Set("")
+				mu.Lock()
+				sent, draft = s, ""
+				mu.Unlock()
+				close(sending)
+				<-release
+			}}
+	}, testhost.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := s.(*testSurface)
+	select {
+	case <-focused:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the native input did not take the focus")
+	}
+	ts.Sync()
+	do := func(op map[string]any) {
+		t.Helper()
+		if err := ts.do(op); err != nil {
+			t.Fatal(err)
+		}
+	}
+	do(map[string]any{"op": "type", "text": "hello"})
+	do(map[string]any{"op": "key", "parts": []string{"enter"}})
+	select {
+	case <-sending:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Return sent nothing")
+	}
+	if op == "commit" {
+		do(map[string]any{"op": "compose", "text": "nihao"})
+	}
+	do(map[string]any{"op": op, "text": want})
+	close(release)
+	ts.Sync()
+	ts.Sync()
+	mu.Lock()
+	defer mu.Unlock()
+	if sent != "hello" || draft != want {
+		t.Errorf("sent %q and the draft is %q, want %q and %q", sent, draft, "hello", want)
+	}
+}

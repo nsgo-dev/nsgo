@@ -415,6 +415,8 @@ final class Protocol {
     static final long FEAT_COMPOSITION_DETAIL = 1L << 35;
     /** Reads the size of the frame a menu opens from after ITEM_POPUP_MENU's point (NsgoView.popupMenu; featPopupAnchor in handshake.go). */
     static final long FEAT_POPUP_ANCHOR = 1L << 33;
+    /** Go reads what an input showed in the data of EVENT_CHANGE_TEXT and EVENT_SELECTION_CHANGE (InputField.shown), and writes the edit count after ITEM_SELECTION's range (featShownText in handshake.go). */
+    static final long FEAT_SHOWN_TEXT = 1L << 43;
     /** Reads where a text's lines break at the end of TEXT_PREPARE (TextCache.prepare; featLineBreak in handshake.go). */
     static final long FEAT_LINE_BREAK = 1L << 34;
     /** Reads LayoutTransition.CONTINUES for a frame's transition in ITEM_FRAME and turns the motion the view is in toward the frame (NsgoView.setFrame; featLayoutContinue in handshake.go). */
@@ -438,7 +440,7 @@ final class Protocol {
             | FEAT_GPU_FRAME_DONE | FEAT_CLIP_PATH | FEAT_GPU_BIND_GROUP_SUBRESOURCE | FEAT_SYSTEM_PROXY
             | FEAT_AUDIO_MICROS | FEAT_TEXT_LOUPE | FEAT_COMPOSITION_DETAIL | FEAT_POPUP_ANCHOR
             | FEAT_LINE_BREAK | FEAT_LAYOUT_CONTINUE | FEAT_ITEM_MOTION | FEAT_MENU_ICONS | FEAT_SELECTION_DETAIL
-            | FEAT_SELECTION_ACTIONS | FEAT_REMOVABLE_STORAGE;
+            | FEAT_SELECTION_ACTIONS | FEAT_REMOVABLE_STORAGE | FEAT_SHOWN_TEXT;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {

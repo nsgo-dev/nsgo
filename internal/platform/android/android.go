@@ -298,6 +298,8 @@ type surface struct {
 	pendingScenes map[uint32]*overlay
 	// fence tracks each surface's active 64-bit attachment generation and detach boundary so stale events are dropped.
 	fence *surfaceFence
+	// shown is what the runtime's fields showed as they last told.
+	shown shownTexts
 	// Handshake state negotiated from msgEngineHandshake (or degraded v1).
 	handshakeMu         sync.Mutex
 	engineID            string
@@ -795,6 +797,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			if ev.Kind == driver.EventTouch {
 				ev.Touches, ev.TouchGeometry = readTouchEvent(data, ev.Phase)
 			}
+			s.shown.read(from, &ev, data)
 			switch ev.Kind {
 			case driver.EventOpenLinks:
 				ev.Data, ev.Text = []string{ev.Text}, ""
@@ -2391,8 +2394,11 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 		nativeItems = nh.track(s, v.id, b)
 	}
 	for i := range b.Items {
-		if b.Items[i].Kind == driver.ItemDirection {
+		switch b.Items[i].Kind {
+		case driver.ItemDirection:
 			v.language = b.Items[i].Language
+		case driver.ItemDelete:
+			s.shown.forget(v.id, b.Items[i].ID)
 		}
 	}
 	first := !v.defaultsSent
@@ -2419,6 +2425,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 			if feats&featMenuIcons != 0 {
 				w.menuIcon = s.menuIcon
 			}
+			w.selectionCount = feats&featShownText != 0
 			encodeBatchWithCanvasTextLanguage(w, sent, first, s.scrollTargetCap.Load(), s.panScrollHandoffCap.Load(), s.activeDescendantCap.Load(), s.documentCap.Load(), s.scrollFadingAndPinCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), feats&featSelectionHighlight != 0, feats&featKeyframeFrameRate != 0, feats&featWheelActivation != 0, feats&featMaskImage != 0, feats&featModalBackPreview != 0, feats&featKeyframeFill != 0, feats&featSoundRegion != 0, feats&featStyleShadow != 0, feats&featClipPath != 0, s.accessibilityCurrentCap.Load(), s.canvasTextLanguageCap.Load(), s.eventIDs.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
 		})
 		if err != nil {
@@ -3181,6 +3188,9 @@ func encodeBatchWithCanvasTextLanguage(w *writer, b *driver.MountBatch, first, s
 		case driver.ItemSelection:
 			w.u32(uint32(max(it.Selection.Start, 0)))
 			w.u32(uint32(max(it.Selection.End, 0)))
+			if w.selectionCount {
+				w.u32(it.Count)
+			}
 		case driver.ItemInsertText:
 			w.str(it.Value)
 		case driver.ItemEditCommand:

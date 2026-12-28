@@ -36,6 +36,7 @@ public final class InputFieldCheck {
         boolean trackSelection;
         boolean trackKeys;
         boolean detail;
+        boolean trackShown;
         boolean appMenu;
         boolean ancestorHearsKeys;
         boolean consumePassedKeys;
@@ -63,6 +64,12 @@ public final class InputFieldCheck {
                     } else if (kind == Protocol.EVENT_KEY_PRESS && trackKeys) {
                         events.add("key:" + text);
                     }
+                }
+
+                @Override public void send(int kind, long count, int index, String text, String shown) {
+                    int before = events.size();
+                    send(kind, count, index, text, false);
+                    if (trackShown && events.size() > before) events.set(before, events.get(before) + "<" + shown + ">");
                 }
 
                 @Override public boolean composesInDetail() { return detail; }
@@ -208,6 +215,44 @@ public final class InputFieldCheck {
             f.ic.setComposingText("ni", 1);
             f.field.setSelection(1);
             expect("no-detail", f.events, "focus", "comp:ni", "change:ni");
+        }
+
+        // 1c. An event says what the field showed: a number the engine has the text of, and the text where the app set another.
+        {
+            Fixture f = new Fixture(false);
+            f.trackShown = f.trackSelection = true;
+            f.events.clear();
+            f.field.setSelection(0);
+            f.field.insertText("a");
+            f.field.insertText("b");
+            f.field.setValue("ab", 2);
+            f.field.insertText("c");
+            f.field.setValue("", 3);
+            f.field.insertText("d");
+            f.field.setValue("xyz", 4);
+            f.field.setSelection(2);
+            f.field.setSelection(3);
+            expect("shown", f.events, "sel:0..0<1:>", "change:a<1>", "sel:1..1<2>", "change:ab<2>", "sel:2..2<3>",
+                    "change:abc<3>", "sel:3..3<4>", "change:d<5:>", "sel:1..1<6>", "sel:2..2<7:xyz>", "sel:3..3<7>");
+        }
+
+        // 1d. A selection the app made in a text the user has edited since is late, as is one in a value that waits.
+        {
+            Fixture f = new Fixture(false);
+            f.field.setValue("hello", 0);
+            f.field.select(1, 2, 1);
+            if (f.field.getSelectionStart() != 1 || f.field.getSelectionEnd() != 2) throw new AssertionError("a selection in time is not taken");
+            f.field.insertText("y");
+            f.field.select(0, 5, 1);
+            if (f.field.getSelectionStart() != 2 || f.field.getSelectionEnd() != 2) throw new AssertionError("a late selection is taken");
+            f.field.select(0, 1, 2);
+            if (f.field.getSelectionEnd() != 1) throw new AssertionError("a selection of the edited text is not taken");
+            f = new Fixture(false);
+            f.ic.setComposingText("ni", 1);
+            f.field.setSelection(2);
+            f.field.setValue("the app's", 1);
+            f.field.select(0, 0, 2);
+            if (f.field.getSelectionEnd() != 2) throw new AssertionError("a selection in a waiting value moves the caret of the composition");
         }
 
         // 2. Unreported text edit present at blur reports change before composition end and blur.
@@ -545,7 +590,7 @@ public final class InputFieldCheck {
             f.field.notifyWatcherOnReplace = true;
             f.configure(false, 0, false, false);
             f.field.setValue("Hello world", 0);
-            f.field.select(6, 11);
+            f.field.select(6, 11, 0);
             f.events.clear();
 
             final List<String> undoLog = new ArrayList<>();
@@ -589,7 +634,7 @@ public final class InputFieldCheck {
             f.configure(false, 0, false, false);
             f.field.setValue("Hi 👋 world", 0);
             // Offset 4 lands in the middle of 👋 (UTF-16 units 3..5); alignUTF16 advances to 5.
-            f.field.select(4, 4);
+            f.field.select(4, 4, 0);
             f.events.clear();
 
             f.field.insertText(" 🎉");
@@ -606,14 +651,14 @@ public final class InputFieldCheck {
             Fixture single = new Fixture(false);
             single.configure(false, 0, false, false);
             single.field.setValue("ab", 0);
-            single.field.select(1, 1);
+            single.field.select(1, 1, 0);
             single.field.insertText("1\n2\r\n3\r4");
             expectText("insertText-single-line", single.field, "a1 2 3 4b");
 
             Fixture multi = new Fixture(false);
             multi.configure(true, 0, false, false);
             multi.field.setValue("ab", 0);
-            multi.field.select(1, 1);
+            multi.field.select(1, 1, 0);
             multi.field.insertText("1\n2");
             expectText("insertText-multiline", multi.field, "a1\n2b");
         }
@@ -623,7 +668,7 @@ public final class InputFieldCheck {
             Fixture f = new Fixture(false);
             f.configure(false, 5, false, false);
             f.field.setValue("ab", 0);
-            f.field.select(2, 2);
+            f.field.select(2, 2, 0);
             f.events.clear();
             // Room is 3 UTF-16 units: "12" (2) fits, "😀" (2) does not -> "ab12".
             f.field.insertText("12😀");
@@ -643,7 +688,7 @@ public final class InputFieldCheck {
             Fixture ro = new Fixture(false);
             ro.configure(false, 0, true, false);
             ro.field.setValue("locked", 0);
-            ro.field.select(0, 6);
+            ro.field.select(0, 6, 0);
             ro.events.clear();
             int before = ro.field.replaceCalls;
             ro.field.insertText("nope");
@@ -656,7 +701,7 @@ public final class InputFieldCheck {
             Fixture dis = new Fixture(false);
             dis.configure(false, 0, false, true);
             dis.field.setValue("disabled", 0);
-            dis.field.select(0, 8);
+            dis.field.select(0, 8, 0);
             dis.events.clear();
             int disBefore = dis.field.replaceCalls;
             dis.field.insertText("nope");
@@ -674,13 +719,13 @@ public final class InputFieldCheck {
             f.trackKeys = true;
             f.configure(false, 0, false, false);
             f.field.setValue("Hello world", 0);
-            f.field.select(5, 5);
+            f.field.select(5, 5, 0);
             f.events.clear();
             f.field.insertText("");
             expectText("insertText-empty-collapsed", f.field, "Hello world");
             expect("insertText-empty-collapsed-events", f.events);
 
-            f.field.select(5, 11);
+            f.field.select(5, 11, 0);
             f.field.insertText("");
             expectText("insertText-empty-selection", f.field, "Hello");
             if (f.field.getSelectionStart() != 5 || f.field.getSelectionEnd() != 5) {
@@ -694,7 +739,7 @@ public final class InputFieldCheck {
             Fixture f = new Fixture(false);
             f.configure(false, 0, false, false);
             f.ic.setComposingText("ni", 1);
-            f.field.select(2, 2);
+            f.field.select(2, 2, 0);
             f.field.insertText("!");
             expectText("insertText-after-composition", f.field, "ni!");
             expect("insertText-after-composition-events", f.events, "focus", "comp:ni", "change:ni", "comp:end", "change:ni!");
@@ -707,7 +752,7 @@ public final class InputFieldCheck {
             f.trackKeys = true;
             f.configure(false, 0, false, false);
             f.field.setValue("Hello world", 0);
-            f.field.select(6, 11);
+            f.field.select(6, 11, 0);
             f.field.clearFocus();
             f.events.clear();
 
@@ -721,7 +766,7 @@ public final class InputFieldCheck {
             Fixture f = new Fixture(false);
             f.configure(false, 0, false, false);
             f.field.setValue("Hello world", 0);
-            f.field.select(6, 11);
+            f.field.select(6, 11, 0);
             f.events.clear();
             f.field.startActionMode(null, android.view.ActionMode.TYPE_FLOATING);
             f.field.showContextMenu(1, 2);

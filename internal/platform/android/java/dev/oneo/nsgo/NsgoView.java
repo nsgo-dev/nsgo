@@ -5868,7 +5868,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             }
             case Protocol.ITEM_SELECTION: {
                 int start = in.readInt(), end = in.readInt();
-                if (n.field != null) n.field.select(start, end);
+                long count = engine != null && engine.hasFeature(Protocol.FEAT_SHOWN_TEXT) ? in.readInt() & 0xffffffffL : 0;
+                if (n.field != null) n.field.select(start, end, count);
                 break;
             }
             case Protocol.ITEM_INSERT_TEXT: {
@@ -9766,6 +9767,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 // Text changes always go: the engine keeps the text.
                 if (kind != Protocol.EVENT_CHANGE_TEXT && !n.has(kind)) return;
                 event(kind, n.id, count, 0, 0, text, 0, 0, index, 0, 0, 0, 0, null, 0, 0, false, "", finished);
+            }
+
+            @Override public void send(int kind, long count, int index, String text, String shown) {
+                if (kind != Protocol.EVENT_CHANGE_TEXT && !n.has(kind)) return;
+                boolean read = engine != null && engine.hasFeature(Protocol.FEAT_SHOWN_TEXT);
+                event(kind, n.id, count, 0, 0, text, 0, 0, index, 0, 0, 0, 0, null, 0, 0, false, read ? shown : "", false);
             }
 
             @Override public boolean composesInDetail() {

@@ -721,6 +721,8 @@ type writer struct {
 	selectionActions bool
 	// menuIcon encodes a menu entry's icon for a runtime that negotiated featMenuIcons, else nil (writeMenuEntries).
 	menuIcon func(driver.MenuIcon) []byte
+	// selectionCount is set for a runtime that negotiated featShownText (ItemSelection).
+	selectionCount bool
 }
 
 func (w *writer) byte(b byte)            { w.buf = append(w.buf, b) }
@@ -1457,9 +1459,12 @@ func readEvent(r *reader, ids *eventIDs) (uint32, driver.Event, string, uint64) 
 		readComposition(&ev, data)
 		data = ""
 	}
-	if ev.Kind == driver.EventSelectionChange && data != "" {
-		readSelection(&ev, data)
-		data = ""
+	if ev.Kind == driver.EventSelectionChange {
+		// A selection area's numbers are a space apart. A field's one number, and its text after a colon, are for shownTexts.
+		if number, _, _ := strings.Cut(data, ":"); strings.Contains(number, " ") {
+			readSelection(&ev, data)
+			data = ""
+		}
 	}
 	var gen uint64
 	if len(r.buf) >= 8 {

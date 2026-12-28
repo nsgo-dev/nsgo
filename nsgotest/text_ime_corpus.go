@@ -546,13 +546,12 @@ func ContractTextIMEExternalValueUpdateMidComposition(t *testing.T, opts ...Opti
 // committed leaves the value the app set last, which no OnChange reports back
 // as typed. A commit of text the app has not heard is an edit of the text
 // from before that value: the app hears it made to its value, and the field
-// shows what the app makes of it. Android and HarmonyOS do not say what the
-// field showed (driver.Event.Shown), and the app hears the field's text there,
-// without its value. Text committed as it
-// was composed, as when the focus leaves, is news only on Windows, on Linux and
-// headless without InlineComposition, where the app hears it no sooner:
-// elsewhere the app's value stands, so a draft cleared as it is sent stays
-// cleared.
+// shows what the app makes of it. HarmonyOS does not say what the field showed
+// (driver.Event.Shown), and the app hears the field's text there, without its
+// value. Text committed as it was composed, as when the focus leaves, is news
+// only on Windows, on Linux and headless without InlineComposition, where the
+// app hears it no sooner: elsewhere the app's value stands, so a draft cleared
+// as it is sent stays cleared.
 func ContractTextIMEValueSetMidComposition(t *testing.T, opts ...Option) {
 	t.Helper()
 
@@ -615,7 +614,7 @@ func ContractTextIMEValueSetMidComposition(t *testing.T, opts ...Option) {
 	inText := slices.Contains([]string{"macos", "ios", "ios_simulator", "tvos", "tvos_simulator", "android", "web"}, Target()) || Target() == "" && app.inlineComposition
 	// rebased is what a commit makes of the value "the app's" set after "start".
 	rebased := func(committed string) string {
-		if t := Target(); t == "android" || t == "harmonyos" {
+		if Target() == "harmonyos" {
 			return "start" + committed
 		}
 		return "the app's" + committed

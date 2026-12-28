@@ -1007,6 +1007,7 @@ func TestReadEventSelectionChange(t *testing.T) {
 		detail  string
 		ranges  []driver.SelectedRange
 		lines   *driver.SelectionGeometry
+		data    string
 	}{
 		{
 			name: "selected", surface: 0, id: 17, text: "alpha\nbeta",
@@ -1023,6 +1024,8 @@ func TestReadEventSelectionChange(t *testing.T) {
 		},
 		{name: "a detail cut short", surface: 0, id: 17, text: "ta", detail: "12.5 24.0 60.25 48.0 32.5 48.0 0.0 24.0 21 3"},
 		{name: "a detail with no numbers", surface: 0, id: 17, text: "ta", detail: "a b c d e f g h i j k"},
+		{name: "a field's text", surface: 0, id: 17, detail: "5:12.5 24 x", data: "5:12.5 24 x"},
+		{name: "a field's text Go has", surface: 0, id: 17, detail: "5", data: "5"},
 		{
 			name: "cleared", surface: 2, id: 17, text: "",
 			box: driver.Bounds{},
@@ -1031,7 +1034,7 @@ func TestReadEventSelectionChange(t *testing.T) {
 	for _, tc := range cases {
 		r := reader{encode(tc.surface, tc.id, tc.text, tc.box, tc.detail)}
 		from, ev, data, _ := readEvent(&r, nil)
-		if len(r.buf) != 0 || from != tc.surface || data != "" {
+		if len(r.buf) != 0 || from != tc.surface || data != tc.data {
 			t.Fatalf("%s: from=%d data=%q remaining=%d", tc.name, from, data, len(r.buf))
 		}
 		if ev.Kind != driver.EventSelectionChange || ev.ID != tc.id || ev.Text != tc.text ||
