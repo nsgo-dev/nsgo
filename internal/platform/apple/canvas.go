@@ -1063,7 +1063,7 @@ func (p *player) image(op *driver.DrawOp) {
 	effSrc := *imgSrc
 	effSrc.ColorSpace = p.drawing.ImageColorSpace(op)
 	var cgImg uintptr
-	var imgWidth float64
+	var imgWidth, imgHeight float64
 	var points driver.Size
 	var loaded *loadedImage
 	if p.host.image != nil {
@@ -1072,13 +1072,13 @@ func (p *player) image(op *driver.DrawOp) {
 			return
 		}
 		if img.image == 0 && img.metal != 0 {
-			p.drawCompressedMetal(op, img)
+			p.drawCompressedMetal(op, effSrc, img)
 			return
 		}
-		cgImg, imgWidth, points, loaded = img.image, img.width, img.points, img
+		cgImg, points, loaded = img.image, img.pointsAs(effSrc), img
 	} else if effSrc.Offscreen != nil {
 		var waited bool
-		cgImg, imgWidth, _, points, waited = offscreenImage(effSrc, p.host)
+		cgImg, imgWidth, imgHeight, points, waited = offscreenImage(effSrc, p.host)
 		p.waited = p.waited || waited
 		if cgImg == 0 {
 			return
@@ -1091,10 +1091,10 @@ func (p *player) image(op *driver.DrawOp) {
 			return
 		}
 		if img.image == 0 && img.metal != 0 {
-			p.drawCompressedMetal(op, img)
+			p.drawCompressedMetal(op, effSrc, img)
 			return
 		}
-		cgImg, imgWidth, points, loaded = img.image, img.width, img.points, img
+		cgImg, points, loaded = img.image, img.pointsAs(effSrc), img
 	}
 	f := func(v float32) float64 { return float64(v) }
 	w, h := f(op.W), f(op.H)
@@ -1106,9 +1106,12 @@ func (p *player) image(op *driver.DrawOp) {
 		tint = op.Color
 	}
 	part := op.X2 != 0 || op.Y2 != 0
+	// The part named in points of the image.
+	crop := driver.Bounds{Origin: driver.Point{X: driver.Points(op.X1), Y: driver.Points(op.Y1)}, Size: driver.Size{Width: driver.Points(op.X2), Height: driver.Points(op.Y2)}}
 	if part && loaded != nil {
 		// A sprite-sheet frame drawn again reuses its crop rather than cutting a new CGImage at every draw (#2814).
-		tile, temporary := loaded.crop(driver.Bounds{Origin: driver.Point{X: driver.Points(op.X1), Y: driver.Points(op.Y1)}, Size: driver.Size{Width: driver.Points(op.X2), Height: driver.Points(op.Y2)}}, tint)
+		kx, ky := loaded.pixelScales(effSrc)
+		tile, temporary := loaded.crop(pixelRect(crop, kx, ky), tint)
 		if tile == 0 {
 			return
 		}
@@ -1130,9 +1133,8 @@ func (p *player) image(op *driver.DrawOp) {
 		}
 	}
 	if part {
-		// The part named in points of the image, in its pixels.
-		k := imgWidth / max(float64(points.Width), 1e-9)
-		src = cgImageCreateWithImageInRect(src, Rect(f(op.X1)*k, f(op.Y1)*k, f(op.X2)*k, f(op.Y2)*k))
+		kx, ky := effSrc.PixelScales(imgWidth, imgHeight, imgWidth/max(float64(points.Width), 1e-9))
+		src = cgImageCreateWithImageInRect(src, pixelRect(crop, kx, ky))
 		if src == 0 {
 			return
 		}
@@ -1450,7 +1452,7 @@ func canvasImage(src driver.ImageSource, host CanvasHost) *loadedImage {
 	evictCanvasImages(reserve)
 	if src.Compressed != nil {
 		im := &loadedImage{used: canvasImageUse}
-		if err := loadCompressedCanvas(im, src.Compressed, 1, src.Size); err != nil {
+		if err := loadCompressedCanvas(im, src.Compressed, 1); err != nil {
 			im.failed = true
 			logging.Errorf("nsgo: canvas: compressed image %s: %v", key, err)
 		}
@@ -1514,7 +1516,7 @@ func canvasImage(src driver.ImageSource, host CanvasHost) *loadedImage {
 		if err == nil && comp != nil {
 			WithPool(func() {
 				compLoaded = &loadedImage{}
-				err = loadCompressedCanvas(compLoaded, comp, uriScale(src.URI), src.Size)
+				err = loadCompressedCanvas(compLoaded, comp, uriScale(src.URI))
 			})
 		}
 		OnMain(func() {
@@ -1600,9 +1602,6 @@ func canvasFrame(src driver.ImageSource) *loadedImage {
 	}
 	d := pixelsImage(src, request{})
 	im := &loadedImage{image: d.image, width: d.width, height: d.height, points: d.points, failed: d.image == 0}
-	if driver.ValidImageSize(src.Size) {
-		im.points = src.Size
-	}
 	trimCanvasFrames(1, pixelCount(src.Pixels))
 	canvasFramePixels += pixelCount(src.Pixels)
 	canvasFrames = append(canvasFrames, pixelFrame{src.Pixels, src.ColorSpace, im, canvasImageUse})

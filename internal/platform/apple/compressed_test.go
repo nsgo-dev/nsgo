@@ -89,7 +89,7 @@ func TestCompressedAtlasAndCanvasOpsParity(t *testing.T) {
 	// Verify Metal uploads natively with zero RGBA backing allocation when supported.
 	if appleSupportsCompressedFormat(driver.GPUFormatASTC4x4UnormSRGB) {
 		im := &loadedImage{}
-		if err := loadCompressedCanvas(im, comp, 1, driver.Size{}); err != nil {
+		if err := loadCompressedCanvas(im, comp, 1); err != nil {
 			t.Fatalf("loadCompressedCanvas(ASTC): %v", err)
 		}
 		defer im.release()

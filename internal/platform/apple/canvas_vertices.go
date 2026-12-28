@@ -47,10 +47,10 @@ func (p *player) vertices(op *driver.DrawOp) {
 			}
 		}
 		if im.image == 0 && im.metal != 0 {
-			p.drawCompressedMetal(op, im)
+			p.drawCompressedMetal(op, src, im)
 			return
 		}
-		texture = im.meshTexture()
+		texture = im.meshTexture(src)
 	}
 	if len(texture.Pix) == 0 {
 		return
@@ -118,12 +118,12 @@ func bgraImage(pix []byte, w, h int) uintptr {
 	return cgImageCreate(w, h, 8, 32, w*4, srgb, premultipliedFirst|byteOrder32Little, provider, 0, true, 0)
 }
 
-func (im *loadedImage) meshTexture() canvasmesh.Texture {
+func (im *loadedImage) meshTexture(src driver.ImageSource) canvasmesh.Texture {
 	w, h := int(im.width), int(im.height)
 	if im.meshPixels == nil {
 		im.meshPixels = imagePixels(im.image, w, h)
 	}
-	return canvasmesh.Texture{Pix: im.meshPixels, Width: w, Height: h, Stride: w * 4, Points: im.points, BGRA: true}
+	return canvasmesh.Texture{Pix: im.meshPixels, Width: w, Height: h, Stride: w * 4, Points: im.pointsAs(src), BGRA: true}
 }
 
 // offscreenMeshTexture returns the pixels of img, offscreen drawing id's image, read once per cached version.
