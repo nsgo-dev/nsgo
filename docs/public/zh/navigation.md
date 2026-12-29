@@ -85,7 +85,7 @@ ui.Popover{Trigger: ui.Button{Text: "发布", Disabled: nothingToShip}, OnPress:
 
 `base.SplitView` 并排显示侧栏、可选的内容栏和详情栏，每栏各有自己的导航栈。用户可在你设定的范围内通过分隔条拖动调整栏宽；屏幕阅读器默认称其为“调整大小”，除非由 `HandleLabel` 命名。`Visibility` 决定显示哪些栏：`base.AllColumns`、`base.DoubleColumn`（不含侧栏）或 `base.DetailOnly`。窗口窄于 `CompactWidth` 时，只有它显示的第一栏铺满视图，各栏的导航栈都保留页面。`Visibility` 留空时由分栏自己保存，`OnVisibilityChange` 告诉你用户显示了哪些栏。`ui.SplitView` 用同样的字段，带 NSGo 的外观。
 
-在 iOS 上，分栏就是系统的 `UISplitViewController`：Liquid Glass 浮动侧栏，带系统的侧栏按钮和边缘轻扫；窄于 `CompactWidth` 时收拢成一个导航栈，在某栏的第一页返回会显示上一栏。那里请让侧栏页面背景透明，以显出玻璃效果。
+在 iOS 上，分栏就是系统的 `UISplitViewController`：Liquid Glass 浮动侧栏，带系统的侧栏按钮和边缘轻扫；窄于 `CompactWidth` 时收拢成一个导航栈，在某栏的第一页返回会显示上一栏。在 macOS 上，分栏是 AppKit 的 `NSSplitViewController`，在 macOS 26+ 上带有浮动液态玻璃侧栏、原生收起动画、分隔条以及标准窗口中的工具栏切换按钮。在 Windows、Linux 和 Web 上，`ui.SplitView` 会以一致的圆角浮动玻璃面板仿制该侧栏，侧栏内的 `ui.NavPage` 与 `ui.NavHeader` 会自动保持背景透明以透出玻璃质感。
 
 ```go
 return base.SplitView{

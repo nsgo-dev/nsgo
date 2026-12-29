@@ -14,7 +14,7 @@ import (
 // tailwindWords and glassWords are the words in NSGo's names that lead to Tailwind classes and to glass. TestStyleUseNamesTracked holds them to what the framework's components use.
 var (
 	tailwindWords = []string{"Class", "StyleSheet", "Tailwind"}
-	glassWords    = []string{"Glass", "ScrollView", "Toast", "Toaster", "FloatingConversation"}
+	glassWords    = []string{"Glass", "ScrollView", "SplitView", "Toast", "Toaster", "FloatingConversation"}
 )
 
 // tailwindComponents are ui's components that set classes of their own, the last two by the FormSections they hold.

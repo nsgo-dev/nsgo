@@ -28,6 +28,9 @@ func (s *surface) configureNative(v *view, c *driver.NativeConfig) {
 		if factory == nil && c.Component == driver.SwitchComponent {
 			factory = newSwitch
 		}
+		if factory == nil && c.Component == driver.SplitViewComponent {
+			factory = func(cx *driver.NativeContext) driver.NativeComponent { return newSplitView(s, cx) }
+		}
 		if factory == nil && c.Component == driver.CameraPreviewComponent {
 			factory = newCameraPreview
 		}

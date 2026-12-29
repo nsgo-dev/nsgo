@@ -725,6 +725,9 @@ func (v *view) place(f driver.Bounds) {
 	if v.backdrop != 0 && !v.glass {
 		v.fitBackdrop(v.viewStyle())
 	}
+	if v.split != nil {
+		v.split.follow(v)
+	}
 	if resized {
 		v.sizeContent()
 		if v.sc != nil {
