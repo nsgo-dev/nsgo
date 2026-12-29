@@ -501,7 +501,11 @@ func (t *Tree) clearTextSpans(n *node, tn *textNode) {
 func (t *Tree) setTextSpans(cx *Scope, n *node, tn *textNode, spans []Span) {
 	hadCtx := tn.hasSpanContextMenu()
 	t.clearTextSpans(n, tn)
-	for _, sp := range spans {
+	if len(spans) > 0 && cap(tn.spans) < len(spans) {
+		tn.spans = make([]spanNode, 0, len(spans))
+	}
+	for i := range spans {
+		sp := &spans[i]
 		style := sp.Style
 		if sp.StyleFunc != nil {
 			style = style.Merge(sp.StyleFunc())
@@ -518,7 +522,11 @@ func (t *Tree) setTextSpans(cx *Scope, n *node, tn *textNode, spans []Span) {
 			if sp.ContentFunc != nil {
 				copied = sp.ContentFunc()
 			}
-			tn.spans = append(tn.spans, spanNode{content: copied, copyItem: driver.CloneClipboardItem(sp.CopyItem), testID: sp.TestID, attach: w})
+			ex := &zeroSpanExtra
+			if copyItem := driver.CloneClipboardItem(sp.CopyItem); copyItem != nil || sp.TestID != "" {
+				ex = &spanExtra{copyItem: copyItem, testID: sp.TestID}
+			}
+			tn.spans = append(tn.spans, spanNode{content: copied, style: &zeroStyle, attach: w, spanExtra: ex})
 			tn.attachments++
 			t.hasAttachments = true
 			continue
@@ -527,8 +535,12 @@ func (t *Tree) setTextSpans(cx *Scope, n *node, tn *textNode, spans []Span) {
 		if sp.ContentFunc != nil {
 			s = sp.ContentFunc()
 		}
-		style, cls := t.spanStyle(n, sp.Class, style)
-		tn.spans = appendTextSpanWithStyle(tn.spans, &sp, s, &style, cls)
+		if !tailwindEnabled || sp.Class == "" {
+			tn.spans = t.appendTextSpanWithStyle(tn.spans, sp, s, &style, nil)
+		} else {
+			style, cls := t.spanStyle(n, sp.Class, style)
+			tn.spans = t.appendTextSpanWithStyle(tn.spans, sp, s, &style, cls)
+		}
 		sn := &tn.spans[len(tn.spans)-1]
 		t.resolveSpanMenu(cx, n, sn)
 		t.listenForSpan(cx, n, sn)

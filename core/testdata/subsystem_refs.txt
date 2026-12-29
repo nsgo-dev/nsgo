@@ -66,12 +66,12 @@ Tree.wouldHoldView node.placeholderRow
 cullColumn Points
 cullColumn.ranges Point
 cullColumn.ranges Points
+cullState.allocCol Points
 findCullColumn Points
 frameCallback Scope
 frameCallback cleanup
 frameCallback.cancel cleanup.remove
 gap Points
-moves Transform
 runtime.beginWork Scope
 runtime.beginWork Scope.parent
 runtime.beginWork Scope.work
@@ -117,9 +117,6 @@ scheduler -> layout
 Tree.keepView stateFocusWithin
 Tree.resetReleased defaultViewStyle
 Tree.resetReleased zeroViewProps
-moves Style.Animated
-moves Style.Transform
-moves Style.Transforms
 
 scheduler -> reconciler
 Deferred Node
@@ -160,6 +157,8 @@ Tree.cullColumn scrollNode.config
 Tree.cullMadeOutside Tree
 Tree.cullMadeOutside Tree.cull
 Tree.cullMadeOutside node
+Tree.cullMadeOutside node.frame
+Tree.cullMadeOutside node.nativeChildren
 Tree.cullMadeOutside node.nativeParent
 Tree.cullScope Tree
 Tree.cullScope Tree.sticky
@@ -349,13 +348,13 @@ Tree.wouldHoldView Tree
 Tree.wouldHoldView Tree.views
 Tree.wouldHoldView node
 Tree.wouldHoldView node.pace
-cullColumn node
 cullColumn.madeIn node
 cullColumn.madeIn node.created
 cullColumn.ranges node
 cullColumn.ranges node.frame
 cullColumn.ranges nodeExtra.scroll
 cullState node
+cullState.deleteCol node
 findCullColumn Tree
 findCullColumn node
 findCullColumn node.created
@@ -369,8 +368,9 @@ findCullColumn nodeExtra.list
 findCullColumn nodeExtra.scroll
 madeChildren node
 madeChildren node.created
+moves flagStyleMoves
 moves node
-moves node.style
+moves node.hasFlag
 moves nodeExtra.anim
 neverPaced Tree
 neverPaced Tree.sticky
@@ -2650,4 +2650,4 @@ nodeExtra videoNode
 nodeExtra viewMenu
 nodeExtra webNode
 replacingTwins Uniforms
-spanNode MenuItem
+spanExtra MenuItem

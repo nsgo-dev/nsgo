@@ -39,9 +39,15 @@ type styleIntern struct {
 	seed        maphash.Seed
 	now, old    map[uint64]styleBucket
 	nowCount    int
-	last0       *Style
-	last1       *Style
+	last        [4]*Style
 	classMerges parse.Cache[mergedClassStyleKey, *Style]
+}
+
+func (c *styleIntern) remember(s *Style) {
+	c.last[3] = c.last[2]
+	c.last[2] = c.last[1]
+	c.last[1] = c.last[0]
+	c.last[0] = s
 }
 
 func (b styleBucket) find(s *Style) *Style {
@@ -64,29 +70,34 @@ func (c *styleIntern) intern(s *Style) *Style {
 	if s.Animated != nil || s.CursorImage != nil {
 		return new(*s)
 	}
-	if c.last0 != nil && sameStyle(c.last0, s) {
-		return c.last0
-	}
-	if c.last1 != nil && sameStyle(c.last1, s) {
-		c.last0, c.last1 = c.last1, c.last0
-		return c.last0
+	for i, cand := range c.last {
+		if cand == nil {
+			break
+		}
+		if sameStyle(cand, s) {
+			if i > 0 {
+				copy(c.last[1:i+1], c.last[:i])
+				c.last[0] = cand
+			}
+			return cand
+		}
 	}
 	if c.seed == (maphash.Seed{}) {
 		c.seed = maphash.MakeSeed()
 	}
 	h := hashStyle(c.seed, s)
 	if cand := c.now[h].find(s); cand != nil {
-		c.last1, c.last0 = c.last0, cand
+		c.remember(cand)
 		return cand
 	}
 	if cand := c.old[h].find(s); cand != nil {
 		c.put(h, cand)
-		c.last1, c.last0 = c.last0, cand
+		c.remember(cand)
 		return cand
 	}
 	stored := c.cloneImmutable(s)
 	c.put(h, stored)
-	c.last1, c.last0 = c.last0, stored
+	c.remember(stored)
 	return stored
 }
 
@@ -117,8 +128,7 @@ func (c *styleIntern) clear() {
 	c.now = nil
 	c.old = nil
 	c.nowCount = 0
-	c.last0 = nil
-	c.last1 = nil
+	c.last = [4]*Style{}
 	c.classMerges.Clear()
 }
 
@@ -267,6 +277,13 @@ func sameStyle(a, b *Style) bool {
 		return true
 	}
 	if a == nil || b == nil {
+		return false
+	}
+	// Fast-reject on the fields that most commonly distinguish sibling styles
+	// (span colors/weights, view backgrounds, sizes, flex direction, padding).
+	if a.Color != b.Color || a.Background != b.Background || a.FontSize != b.FontSize ||
+		a.FontWeight != b.FontWeight || a.Width != b.Width || a.Height != b.Height ||
+		a.Direction != b.Direction || a.Padding != b.Padding || a.FlexGrow != b.FlexGrow {
 		return false
 	}
 	if a.Display != b.Display || a.Position != b.Position || a.Direction != b.Direction || a.Wrap != b.Wrap ||
@@ -973,6 +990,31 @@ func (rt *runtime) internViewStyle(vs driver.ViewStyle) *driver.ViewStyle {
 	}
 	cp := vs
 	rt.viewStyles.Put(vs, &cp)
+	return &cp
+}
+
+func (rt *runtime) internViewProps(p driver.ViewProps) *driver.ViewProps {
+	if p == zeroViewProps {
+		return &zeroViewProps
+	}
+	if p == defaultTextProps {
+		return &defaultTextProps
+	}
+	// Skip interning props carrying per-node pointers, unique IDs/labels, or
+	// per-row accessibility positions so transient instances do not churn the cache.
+	if rt == nil || p.TestID != "" || p.Label != "" ||
+		p.LabelFor != 0 || p.ActiveDescendant != 0 || p.ScrollTarget != 0 || p.TabAfter != 0 ||
+		p.Position != (AccessibilityPosition{}) ||
+		p.LabelledBy != nil || p.Controls != nil || p.Document != nil ||
+		p.Actions != nil || p.SelectionActions != nil || p.Ripple != nil ||
+		p.DragFiles != nil || p.LoadDragFile != nil || p.DropValueTypes != nil {
+		return nil
+	}
+	if cached, ok := rt.viewProps.Get(p); ok {
+		return cached
+	}
+	cp := p
+	rt.viewProps.Put(p, &cp)
 	return &cp
 }
 

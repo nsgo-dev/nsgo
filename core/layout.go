@@ -760,7 +760,7 @@ func (t *Tree) layout() {
 	if relaid {
 		t.layoutRuns++
 		t.cull.dirty = true
-		clear(t.cull.cols)
+		t.cull.clearCols()
 		if !t.view.layoutDirty {
 			if t.hoistedDirty || anchored(t.view) {
 				t.hoistedDirty = false
@@ -783,7 +783,7 @@ func (t *Tree) layout() {
 	}
 	t.layoutRuns++
 	t.cull.dirty = true
-	clear(t.cull.cols)
+	t.cull.clearCols()
 	if t.fit != (Size{}) {
 		t.fitted()
 	} else {

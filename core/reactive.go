@@ -336,6 +336,7 @@ type runtime struct {
 	styles           styleIntern
 	layoutStyles     layoutStyleIntern
 	viewStyles       parse.Cache[driver.ViewStyle, *driver.ViewStyle]
+	viewProps        parse.Cache[driver.ViewProps, *driver.ViewProps]
 	textFieldCache   parse.Cache[textFields, *textFields]
 	iconDrawings     parse.Cache[iconDrawingKey, *driver.Drawing]
 	textIconDrawings parse.Cache[textIconDrawingKey, *driver.Drawing]

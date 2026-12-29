@@ -456,3 +456,47 @@ func BenchmarkTreeCommit300MountedRowsStreaming(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkMountCommitDiffSpans benchmarks mounting and committing a 200-line
+// syntax-highlighted selectable diff view (6 styled spans per line), directly
+// exercising spanNode allocation/style sharing and ViewProps interning.
+func BenchmarkMountCommitDiffSpans(b *testing.B) {
+	kwStyle := Style{Color: RGB(0xc678dd), FontWeight: FontWeightSemibold}
+	fnStyle := Style{Color: RGB(0x61afef)}
+	strStyle := Style{Color: RGB(0x98c379)}
+	punctStyle := Style{Color: RGB(0xabb2bf)}
+	rowStyle := Style{Direction: Row, Height: Pt(20), Padding: Symmetric(0, 8), Gap: 8}
+	gutterStyle := Style{Width: Pt(36), FontSize: 12, Color: RGB(0x636d83)}
+	codeStyle := Style{FontSize: 12, FlexGrow: 1}
+	makeSpans := func(i int) []Span {
+		return []Span{
+			{Content: "func ", Style: kwStyle},
+			{Content: fmt.Sprintf("handleLine%d", i), Style: fnStyle},
+			{Content: "(", Style: punctStyle},
+			{Content: fmt.Sprintf(`"path/to/file_%02d.go"`, i%20), Style: strStyle},
+			{Content: ") ", Style: punctStyle},
+			{Content: "error", Style: kwStyle},
+		}
+	}
+	b.ReportAllocs()
+	for range b.N {
+		root := NewRoot(RootOptions{Post: func(func()) {}, Clock: NewManualClock(time.Unix(0, 0)), RequestFrame: func() {}})
+		tree := NewTree(root, ApproxTextEngine{})
+		tree.Resize(Size{Width: 960, Height: 720}, Geometry{})
+		tree.Mount(func(*Scope) Node {
+			rows := make([]Node, 200)
+			for i := range rows {
+				rows[i] = View{
+					Style: rowStyle,
+					Children: []Node{
+						Text{Content: fmt.Sprintf("%4d", i+1), Style: gutterStyle, Selectable: SelectableOff},
+						Text{Spans: makeSpans(i), Style: codeStyle, Selectable: SelectableOn},
+					},
+				}
+			}
+			return Scroll{Style: Style{FlexGrow: 1}, Children: rows}
+		})
+		tree.Commit()
+		root.Dispose()
+	}
+}

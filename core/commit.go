@@ -1230,7 +1230,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, in
 					wantInk = true
 				}
 			}
-			wantPalette := inheritedUsesPal || n.usesOwnPalette() || (n.canvas != nil && n.canvas.usesPalette())
+			wantPalette := inheritedUsesPal || n.usesOwnPaletteWithCheck(t.checking) || (n.canvas != nil && n.canvas.usesPalette())
 			if wantPalette {
 				if b == nil {
 					if ps == nil {
@@ -1244,7 +1244,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, in
 			if wantInk || wantPalette || n.ink != nil {
 				t.setPaletteSub(n, b, wantInk, wantPalette)
 			}
-			if n.style != &zeroStyle {
+			if (t.checking && n.style != &zeroStyle) || (!t.checking && n.hasFlag(flagStyleInheritsText)) || inherited.LineHeightEm != 0 || inherited.LetterSpacingEm != 0 {
 				inherited = n.style.inheritWithPalette(inherited, pal)
 				inheritedPassed = nil
 				inheritedUsesPal = inherited.usesPalette()
@@ -1360,9 +1360,10 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, in
 		}
 		selColor := inherited.resolveSelectionColor(pal)
 		if n.props.SelectionColor != selColor || n.props.Selectable != sel {
-			p := n.ownProps()
+			p := *n.props
 			p.SelectionColor = selColor
 			p.Selectable = sel
+			n.setProps(p)
 			n.flags |= flagPartsDirty
 		}
 		if noWrap := inherited.WhiteSpace == WhiteSpaceNoWrap; noWrap != tn.noWrap {
@@ -1430,7 +1431,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, in
 						at.Spans = append(at.Spans, driver.TextSpan{Start: start, End: b.Len(), Style: ts, Cursor: sp.style.Cursor, Copy: sp.content, CopyItem: copyItem, TestID: sp.testID})
 						continue
 					}
-					spStyle := &sp.style
+					spStyle := sp.style
 					var hoveredStyle Style
 					if spStyle.Hover != nil && tn.mouse != nil && k == tn.mouse.hovered-1 {
 						hoveredStyle = spStyle.Merge(*spStyle.Hover)
@@ -2147,12 +2148,11 @@ func (t *Tree) emitParts(n *node) bool {
 			rest.Label = n.sent.props.Label
 			labelOnly := !first && rest == *n.sent.props
 			var sp *driver.ViewProps
-			switch p {
-			case zeroViewProps:
-				sp = &zeroViewProps
-			case defaultTextProps:
-				sp = &defaultTextProps
-			default:
+			if !n.hasFlag(flagPropsOwned) {
+				sp = n.props
+			} else if shared := t.rt.internViewProps(p); shared != nil {
+				sp = shared
+			} else {
 				cp := p
 				sp = &cp
 			}
@@ -2171,12 +2171,9 @@ func (t *Tree) emitParts(n *node) bool {
 			rest.Label = n.sent.props.Label
 			labelOnly := !first && rest == *n.sent.props
 			var sp *driver.ViewProps
-			switch p {
-			case zeroViewProps:
-				sp = &zeroViewProps
-			case defaultTextProps:
-				sp = &defaultTextProps
-			default:
+			if shared := t.rt.internViewProps(p); shared != nil {
+				sp = shared
+			} else {
 				cp := p
 				sp = &cp
 			}
@@ -2653,7 +2650,7 @@ func spanBaselineShift(style Style, parent Points, run driver.TextStyle) Points 
 }
 
 func (n *node) isDefaultViewStyle() bool {
-	if n.confines || !n.style.isDefaultViewStyle() {
+	if n.confines || !n.hasFlag(flagDefaultVS) {
 		return false
 	}
 	if n.nodeExtra == &zeroExtra {
@@ -2663,10 +2660,11 @@ func (n *node) isDefaultViewStyle() bool {
 		(n.hoist == nil || !n.hidden) && (n.attach == nil || !n.attach.cut)
 }
 
-const treeVSCacheSize = 128
+const treeVSCacheSize = 256
 
 type vsCache struct {
 	seed  maphash.Seed
+	evict uint8
 	slots [treeVSCacheSize]*driver.ViewStyle
 }
 
@@ -2674,13 +2672,25 @@ func (c *vsCache) intern(vs driver.ViewStyle) *driver.ViewStyle {
 	if c.seed == (maphash.Seed{}) {
 		c.seed = maphash.MakeSeed()
 	}
-	idx := maphash.Comparable(c.seed, vs) & (treeVSCacheSize - 1)
-	if existing := c.slots[idx]; existing != nil && *existing == vs {
-		return existing
+	base := maphash.Comparable(c.seed, vs) & (treeVSCacheSize - 2)
+	s0 := c.slots[base]
+	if s0 != nil && *s0 == vs {
+		return s0
+	}
+	s1 := c.slots[base+1]
+	if s1 != nil && *s1 == vs {
+		return s1
 	}
 	cp := vs
 	ptr := &cp
-	c.slots[idx] = ptr
+	if s0 == nil {
+		c.slots[base] = ptr
+	} else if s1 == nil {
+		c.slots[base+1] = ptr
+	} else {
+		c.evict ^= 1
+		c.slots[base+uint64(c.evict)] = ptr
+	}
 	return ptr
 }
 

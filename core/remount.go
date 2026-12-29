@@ -52,7 +52,7 @@ func (t *Tree) Remount() {
 	t.focusStartSent = [2]NodeID{}
 	t.full, t.changed = true, true
 	t.cull.dirty = true
-	clear(t.cull.cols)
+	t.cull.clearCols()
 }
 
 // forgetNativeParts marks what n's native view carried beyond its style and

@@ -597,11 +597,6 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 			rt.observer = prevObs
 			return
 		}
-		if cap(order) < len(items) {
-			order = make([]*node, 0, len(items))
-		} else {
-			order = order[:0]
-		}
 		lazy := st != nil && !st.disabled && !t.views.off && !all
 		if lazy && !region.verticalFlowParent() {
 			st.disabled = true
@@ -611,7 +606,22 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 		prevLen := len(prevKeys)
 		sameKeys := prevLen > 0 && prevLen == len(items)
 		buildingNext := false
+		ensureOrder := func(prefixLen int) {
+			if cap(order) < len(items) {
+				order = make([]*node, prefixLen, len(items))
+			} else {
+				order = order[:prefixLen]
+			}
+			for j := range prefixLen {
+				order[j] = prevRows[j].node
+			}
+		}
 		if !sameKeys {
+			if cap(order) < len(items) {
+				order = make([]*node, 0, len(items))
+			} else {
+				order = order[:0]
+			}
 			if cap(nextKeys) < len(items) {
 				nextKeys = make([]K, 0, len(items))
 				nextRows = make([]*eachRow[T, K], 0, len(items))
@@ -630,6 +640,7 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 			} else {
 				if sameKeys {
 					sameKeys = false
+					ensureOrder(i)
 					if cap(nextKeys) < len(items) {
 						nextKeys = make([]K, i, len(items))
 						nextRows = make([]*eachRow[T, K], i, len(items))
@@ -650,10 +661,10 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 					if len(r.item.subs.list) == 0 && !driver.TraceCauses {
 						r.item.value = it
 					} else {
-						r.item.Set(it)
+						r.item.set(it)
 					}
 					if r.index.value != i {
-						r.index.Set(i)
+						r.index.set(i)
 					}
 					if lazy && r.node.rowOutOfFlow() {
 						st.disabled = true
@@ -665,6 +676,7 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 			} else {
 				if sameKeys {
 					sameKeys = false
+					ensureOrder(i)
 					if cap(nextKeys) < len(items) {
 						nextKeys = make([]K, i, len(items))
 						nextRows = make([]*eachRow[T, K], i, len(items))
@@ -703,11 +715,11 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 			if buildingNext {
 				nextKeys = append(nextKeys, k)
 				nextRows = append(nextRows, r)
+				order = append(order, r.node)
 			}
 			if r.scope == nil {
 				pending++
 			}
-			order = append(order, r.node)
 		}
 		removedAny := false
 		if len(rows) > unique {
@@ -743,10 +755,13 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 			st.pending = pending
 		}
 		if !sameKeys || removedAny || hadExtra || len(nextExtra) > 0 {
+			if !buildingNext {
+				ensureOrder(len(items))
+			}
 			t.setChildren(region, order)
+			clear(order)
+			order = order[:0]
 		}
-		clear(order)
-		order = order[:0]
 		if st != nil && (st.disabled || all) && st.pending > 0 {
 			st.buildPending(t)
 		}

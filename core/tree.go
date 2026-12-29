@@ -489,6 +489,10 @@ const (
 	flagClassThemeBound
 	flagHandedOn // its view went to the node that took its place (handOn)
 	flagPaletteSub
+	flagStyleMoves        // n.style has Animated, Transform, or Transforms set
+	flagDefaultVS         // n.style.isDefaultViewStyle() is true
+	flagStyleUsesPalette  // n.style.usesPalette() is true
+	flagStyleInheritsText // n.style.hasInheritedFields() is true
 )
 
 // nodeExtra holds rare per-node element payloads and feature state, allocated
@@ -649,6 +653,28 @@ func (n *node) ownExtra() *nodeExtra {
 }
 
 func (n *node) hasFlag(f nodeFlags) bool { return n.flags&f != 0 }
+
+func (n *node) syncStyleFlags() {
+	s := n.style
+	if s == &zeroStyle {
+		n.flags = (n.flags &^ (flagStyleMoves | flagStyleUsesPalette | flagStyleInheritsText)) | flagDefaultVS
+		return
+	}
+	var set nodeFlags
+	if s.Animated != nil || len(s.Transforms) > 0 || s.Transform != (Transform{}) {
+		set |= flagStyleMoves
+	}
+	if s.isDefaultViewStyle() {
+		set |= flagDefaultVS
+	}
+	if s.usesPalette() {
+		set |= flagStyleUsesPalette
+	}
+	if s.hasInheritedFields() {
+		set |= flagStyleInheritsText
+	}
+	n.flags = (n.flags &^ (flagStyleMoves | flagDefaultVS | flagStyleUsesPalette | flagStyleInheritsText)) | set
+}
 
 func (n *node) palette() driver.ColorLookup {
 	if n.ink != nil && n.ink.palette != nil {
@@ -892,7 +918,15 @@ func (n *node) usesPalette(inherited textFields) bool {
 }
 
 func (n *node) usesOwnPalette() bool {
-	if n.style != &zeroStyle && n.style.usesPalette() {
+	return n.usesOwnPaletteWithCheck(true)
+}
+
+func (n *node) usesOwnPaletteWithCheck(checking bool) bool {
+	if checking {
+		if n.style != &zeroStyle && n.style.usesPalette() {
+			return true
+		}
+	} else if n.hasFlag(flagStyleUsesPalette) {
 		return true
 	}
 	if n.text != nil {
@@ -961,6 +995,13 @@ func (n *node) setProps(p driver.ViewProps) {
 		n.props = &defaultTextProps
 		n.flags &^= flagPropsOwned
 		return
+	}
+	if n.owner != nil && n.owner.rt != nil {
+		if shared := n.owner.rt.internViewProps(p); shared != nil {
+			n.props = shared
+			n.flags &^= flagPropsOwned
+			return
+		}
 	}
 	*n.ownProps() = p
 }
@@ -1567,13 +1608,13 @@ func fontMultiplier(scale float32, noScale bool, maxScale float32) float32 {
 	return scale
 }
 
-type spanNode struct {
-	end         int  // end byte in the prepared text, before emoji split the run
-	hidden      bool // resolved visibility, including hover styles
-	content     string
+var zeroSpanExtra spanExtra
+
+// spanExtra holds interactive, menu, tooltip, clipboard, and dynamic attachment
+// fields for a spanNode, allocated lazily so plain styled spans stay compact.
+type spanExtra struct {
 	copyItem    *driver.ClipboardItem
 	testID      string
-	style       Style
 	press       func(PressEvent)
 	long        func(PressEvent)
 	contextMenu func(ContextMenuEvent)
@@ -1583,11 +1624,26 @@ type spanNode struct {
 	enter       func(MouseEvent)
 	leave       func(MouseEvent)
 	tip         Node
-	attach      *node        // the view of an attachment
-	cls         *spanClasses // its classes, when it has any
 	// made is, for an attachment a SpansFunc mounted, the span its view was made of, which the spans that follow keep the view for when they hold the same; scope owns that view.
 	made  *Span
 	scope *Scope
+}
+
+type spanNode struct {
+	content    string
+	style      *Style       // always non-nil; shared interned Style or &zeroStyle
+	attach     *node        // the view of an attachment
+	cls        *spanClasses // its classes, when it has any
+	*spanExtra              // always non-nil; &zeroSpanExtra until a span sets an extra field
+	end        int          // end byte in the prepared text, before emoji split the run
+	hidden     bool         // resolved visibility, including hover styles
+}
+
+func (sp *spanNode) ownExtra() *spanExtra {
+	if sp.spanExtra == &zeroSpanExtra {
+		sp.spanExtra = new(spanExtra)
+	}
+	return sp.spanExtra
 }
 
 // attachNode is the view of a text's attachment: a layout root of its own at its content size, which the text places in its lines.
@@ -1841,6 +1897,7 @@ func newTree(root *Scope, text driver.TextEngine, id uint32) *Tree {
 	t.view = t.newNode(driver.KindView, nil, root)
 	t.view.base = t.internStyle(&Style{Direction: Column})
 	t.view.style = t.view.base
+	t.view.syncStyleFlags()
 	// The app-wide bindings (KeyOptions.AllSurfaces) come before what it shows binds.
 	for _, g := range root.rt.globalKeys {
 		g.bind(t, false)
@@ -2196,6 +2253,7 @@ func (t *Tree) newNode(kind driver.ViewKind, parent *node, owner *Scope) *node {
 		h:             &noHandlers,
 		nodeExtra:     &zeroExtra,
 		sent:          sent{viewStyle: &defaultViewStyle, props: &zeroViewProps},
+		flags:         flagDefaultVS,
 		layoutDirty:   true,
 		childrenDirty: true,
 		rtl:           t.rtl,
@@ -2665,6 +2723,9 @@ func (t *Tree) mount(cx *Scope, parent *node, el Node) {
 	case mounter:
 		el.mountIn(t, cx, parent)
 	case Group:
+		if len(el) > 0 {
+			parent.children = slices.Grow(parent.children, len(el))
+		}
 		for _, c := range el {
 			t.mount(cx, parent, c)
 		}
@@ -2875,6 +2936,9 @@ func (t *Tree) restyle(n *node) bool {
 			lines, overflow, pointer, visibility, display := was.NumberOfLines, was.TextOverflow, was.PointerEvents, was.Visibility, was.Display
 			n.style = shared
 			n.flags &^= flagStyleOwned
+			if shared != was {
+				n.syncStyleFlags()
+			}
 			n.covered = false
 			return t.finishRestyle(n, z, sticky, lines, overflow, pointer, visibility, display)
 		}
@@ -2962,6 +3026,7 @@ func (t *Tree) restyle(n *node) bool {
 		n.style = s
 		n.flags |= flagStyleOwned
 	}
+	n.syncStyleFlags()
 	return t.finishRestyle(n, z, sticky, lines, overflow, pointer, visibility, display)
 }
 
@@ -2984,7 +3049,7 @@ func (t *Tree) finishRestyle(n *node, z int, sticky bool, lines int, overflow El
 		}
 		if parent := n.nativeParent(); parent != nil {
 			t.reorder(parent)
-			delete(t.cull.cols, parent)
+			t.cull.deleteCol(parent)
 		}
 	}
 	if n.style.Display != display {
@@ -3605,6 +3670,9 @@ func (t *Tree) mountView(cx *Scope, parent *node, v *View) {
 		})
 	}
 	t.rebind(n, boundValues{pan: v.PanValues, pinch: v.PinchValue, rotation: v.RotationValue})
+	if len(v.Children) > 0 {
+		n.children = make([]*node, 0, len(v.Children))
+	}
 	for _, c := range v.Children {
 		t.mount(cx, n, c)
 	}
@@ -3749,17 +3817,21 @@ func (t *Tree) mountText(cx *Scope, parent *node, v *Text) {
 			w.ownExtra().attach = &attachNode{}
 			outOfFlow(w)
 			t.setClasses(w, sp.Class)
-			t.bindStyle(cx, w, sp.Style, sp.StyleFunc)
+			t.bindStylePtr(cx, w, &sp.Style, sp.StyleFunc)
 			t.mount(cx, w, sp.Attachment)
-			n.text.spans = append(n.text.spans, spanNode{content: sp.Content, copyItem: driver.CloneClipboardItem(sp.CopyItem), testID: sp.TestID, attach: w})
+			ex := &zeroSpanExtra
+			if copyItem := driver.CloneClipboardItem(sp.CopyItem); copyItem != nil || sp.TestID != "" {
+				ex = &spanExtra{copyItem: copyItem, testID: sp.TestID}
+			}
+			n.text.spans = append(n.text.spans, spanNode{content: sp.Content, style: &zeroStyle, attach: w, spanExtra: ex})
 			n.text.attachments++
 			t.hasAttachments = true
 		} else {
 			if !tailwindEnabled || sp.Class == "" {
-				n.text.spans = appendTextSpan(n.text.spans, sp, sp.Content, nil)
+				n.text.spans = t.appendTextSpan(n.text.spans, sp, sp.Content, nil)
 			} else {
 				style, cls := t.spanStyle(n, sp.Class, sp.Style)
-				n.text.spans = appendTextSpanWithStyle(n.text.spans, sp, sp.Content, &style, cls)
+				n.text.spans = t.appendTextSpanWithStyle(n.text.spans, sp, sp.Content, &style, cls)
 			}
 			t.listenForSpan(cx, n, &n.text.spans[len(n.text.spans)-1])
 		}
@@ -3787,8 +3859,8 @@ func (t *Tree) mountText(cx *Scope, parent *node, v *Text) {
 					Untracked(n.owner, func() bool { env = t.classEnv(n); return true })
 					s = c.resolve(&env)
 				}
-				if !sameStyle(&s, &n.text.spans[i].style) {
-					n.text.spans[i].style = s
+				if !sameStyle(&s, n.text.spans[i].style) {
+					n.text.spans[i].style = t.internStyle(&s)
 					n.text.stale = true
 					t.markResolve(n)
 					t.listenForSpan(cx, n, &n.text.spans[i])
@@ -3831,7 +3903,7 @@ func (t *Tree) mountText(cx *Scope, parent *node, v *Text) {
 			for i := 0; same && i < len(spans); i++ {
 				sp := &spans[i]
 				old := &n.text.spans[i]
-				own := &old.style
+				own := old.style
 				if old.cls != nil {
 					own = &old.cls.base
 				}
@@ -3856,7 +3928,11 @@ func (t *Tree) mountText(cx *Scope, parent *node, v *Text) {
 					sp := &spans[i]
 					if sp.Attachment == nil {
 						old := &n.text.spans[i]
-						old.press, old.long, old.contextMenu, old.iosMenu, old.enter, old.leave, old.tip = sp.OnPress, sp.OnLongPress, sp.OnContextMenu, sp.IOS.ContextMenu, sp.OnMouseEnter, sp.OnMouseLeave, sp.Tooltip
+						if old.spanExtra != &zeroSpanExtra || sp.OnPress != nil || sp.OnLongPress != nil || sp.OnContextMenu != nil ||
+							sp.IOS.ContextMenu != nil || sp.OnMouseEnter != nil || sp.OnMouseLeave != nil || sp.Tooltip != nil {
+							ex := old.ownExtra()
+							ex.press, ex.long, ex.contextMenu, ex.iosMenu, ex.enter, ex.leave, ex.tip = sp.OnPress, sp.OnLongPress, sp.OnContextMenu, sp.IOS.ContextMenu, sp.OnMouseEnter, sp.OnMouseLeave, sp.Tooltip
+						}
 						prev := old.menu
 						next := t.resolveSpanMenu(cx, n, old)
 						menuChanged = menuChanged || !sameMenuExact(prev, next)
@@ -3891,10 +3967,10 @@ func (t *Tree) mountText(cx *Scope, parent *node, v *Text) {
 				sp := &spans[i]
 				if sp.Attachment == nil {
 					if !tailwindEnabled || sp.Class == "" {
-						n.text.spans = appendTextSpan(n.text.spans, sp, sp.Content, nil)
+						n.text.spans = t.appendTextSpan(n.text.spans, sp, sp.Content, nil)
 					} else {
 						style, cls := t.spanStyle(n, sp.Class, sp.Style)
-						n.text.spans = appendTextSpanWithStyle(n.text.spans, sp, sp.Content, &style, cls)
+						n.text.spans = t.appendTextSpanWithStyle(n.text.spans, sp, sp.Content, &style, cls)
 					}
 					sn := &n.text.spans[len(n.text.spans)-1]
 					t.resolveSpanMenu(cx, n, sn)
@@ -3906,7 +3982,9 @@ func (t *Tree) mountText(cx *Scope, parent *node, v *Text) {
 					kept[j] = true
 					old := olds[j]
 					old.content = sp.Content
-					old.copyItem = driver.CloneClipboardItem(sp.CopyItem)
+					if copyItem := driver.CloneClipboardItem(sp.CopyItem); copyItem != nil || old.spanExtra != &zeroSpanExtra {
+						old.ownExtra().copyItem = copyItem
+					}
 					n.text.spans = append(n.text.spans, old)
 				} else {
 					s := &Scope{}
@@ -3915,10 +3993,20 @@ func (t *Tree) mountText(cx *Scope, parent *node, v *Text) {
 					w.ownExtra().attach = &attachNode{}
 					outOfFlow(w)
 					t.setClasses(w, sp.Class)
-					t.bindStyle(s, w, sp.Style, nil)
+					t.bindStylePtr(s, w, &sp.Style, nil)
 					t.within(s, func() { t.mount(s, w, sp.Attachment) })
 					made := *sp
-					n.text.spans = append(n.text.spans, spanNode{content: sp.Content, copyItem: driver.CloneClipboardItem(sp.CopyItem), testID: sp.TestID, attach: w, made: &made, scope: s})
+					n.text.spans = append(n.text.spans, spanNode{
+						content: sp.Content,
+						style:   &zeroStyle,
+						attach:  w,
+						spanExtra: &spanExtra{
+							copyItem: driver.CloneClipboardItem(sp.CopyItem),
+							testID:   sp.TestID,
+							made:     &made,
+							scope:    s,
+						},
+					})
 				}
 				moved = moved || k >= len(olds) || j != k
 				k++
@@ -4151,7 +4239,7 @@ func (t *Tree) mountScroll(cx *Scope, parent *node, v Scroll) {
 	if v.NoShrink {
 		style = Style{FlexShrink: NoShrink}.Merge(style)
 	}
-	t.bindStyle(cx, n, style, v.StyleFunc)
+	t.bindStylePtr(cx, n, &style, v.StyleFunc)
 	h := handlers{layout: v.OnLayout}
 	if on := v.OnScroll; on != nil {
 		h.scroll = func(p Point) { on(n.scrollEvent(p)) }
@@ -4183,6 +4271,9 @@ func (t *Tree) mountScroll(cx *Scope, parent *node, v Scroll) {
 	t.rebind(n, boundValues{scroll: v.OffsetValues, pull: v.PullValue})
 	if v.AnchorContent {
 		t.anchoredScrolls = append(t.anchoredScrolls, n)
+	}
+	if len(v.Children) > 0 {
+		n.children = make([]*node, 0, len(v.Children))
 	}
 	for _, c := range v.Children {
 		t.mount(cx, n, c)
@@ -5037,26 +5128,31 @@ func (t *Tree) Dispatch(ev driver.Event) {
 
 // textSpan returns the node of span sp, no attachment, showing content
 // styled style.
-func appendTextSpan(dst []spanNode, sp *Span, content string, cls *spanClasses) []spanNode {
-	return appendTextSpanWithStyle(dst, sp, content, &sp.Style, cls)
+func (t *Tree) appendTextSpan(dst []spanNode, sp *Span, content string, cls *spanClasses) []spanNode {
+	return t.appendTextSpanWithStyle(dst, sp, content, &sp.Style, cls)
 }
 
-func appendTextSpanWithStyle(dst []spanNode, sp *Span, content string, style *Style, cls *spanClasses) []spanNode {
-	idx := len(dst)
-	dst = append(dst, spanNode{
-		content:     content,
-		testID:      sp.TestID,
-		press:       sp.OnPress,
-		long:        sp.OnLongPress,
-		contextMenu: sp.OnContextMenu,
-		iosMenu:     sp.IOS.ContextMenu,
-		enter:       sp.OnMouseEnter,
-		leave:       sp.OnMouseLeave,
-		tip:         sp.Tooltip,
-		cls:         cls,
+func (t *Tree) appendTextSpanWithStyle(dst []spanNode, sp *Span, content string, style *Style, cls *spanClasses) []spanNode {
+	ex := &zeroSpanExtra
+	if sp.TestID != "" || sp.OnPress != nil || sp.OnLongPress != nil || sp.OnContextMenu != nil ||
+		sp.IOS.ContextMenu != nil || sp.OnMouseEnter != nil || sp.OnMouseLeave != nil || sp.Tooltip != nil {
+		ex = &spanExtra{
+			testID:      sp.TestID,
+			press:       sp.OnPress,
+			long:        sp.OnLongPress,
+			contextMenu: sp.OnContextMenu,
+			iosMenu:     sp.IOS.ContextMenu,
+			enter:       sp.OnMouseEnter,
+			leave:       sp.OnMouseLeave,
+			tip:         sp.Tooltip,
+		}
+	}
+	return append(dst, spanNode{
+		content:   content,
+		style:     t.internStyle(style),
+		cls:       cls,
+		spanExtra: ex,
 	})
-	dst[idx].style = *style
-	return dst
 }
 
 func (tn *textNode) hasSpanContextMenu() bool {

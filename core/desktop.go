@@ -1004,6 +1004,9 @@ func takeViewMenu(o, n *node) {
 }
 
 func (t *Tree) forgetSpanMenu(sp *spanNode) {
+	if sp.spanExtra == &zeroSpanExtra {
+		return
+	}
 	for _, id := range sp.menuIDs {
 		delete(t.viewMenuActions, id)
 	}
@@ -1041,9 +1044,10 @@ func (t *Tree) resolveSpanMenu(cx *Scope, n *node, sp *spanNode) []driver.MenuEn
 	if t.viewMenuActions == nil && len(actions) > 0 {
 		t.viewMenuActions = map[uint32]menuAction{}
 	}
-	sp.menuIDs = menuActionIDs(entries, sp.menuIDs)
+	ex := sp.ownExtra()
+	ex.menuIDs = menuActionIDs(entries, ex.menuIDs)
 	maps.Copy(t.viewMenuActions, actions)
-	sp.menu = entries
+	ex.menu = entries
 	return entries
 }
 

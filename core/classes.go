@@ -88,7 +88,8 @@ func (t *Tree) resolveSharedClasses(l *classList, env *classEnv) *nodeClasses {
 	e.position = 0
 	e.peer = nil
 	e.has = nil
-	props := l.resolveInto(&e, &t.cnormal, &t.cimportant, &t.cnprops, &t.ciprops)
+	props, sc := l.resolveIntoPooled(&e, &t.cnormal, &t.cimportant, &t.cnprops, &t.ciprops, true)
+	defer sc.release()
 	if g := l.groups; len(g) > 0 {
 		t.cnormal.Group = g[len(g)-1]
 		if t.cnormal.Group == "" {
@@ -479,7 +480,7 @@ func (t *Tree) resolveClassesAt(n *node, position uint8) {
 		return
 	}
 	c := n.ownClasses()
-	if c.list != nil && len(c.list.rules) > 0 {
+	if c.list != nil && (len(c.list.plain) > 0 || len(c.list.rules) > 0) {
 		t.work.StyleCacheMisses++
 	}
 	c.position = position
@@ -502,7 +503,8 @@ func (t *Tree) resolveClassesAt(n *node, position uint8) {
 		env.has = func(s *classSelector) bool { return s.has(t, n) }
 	}
 	env.position = position
-	props := c.list.resolveInto(&env, &t.cnormal, &t.cimportant, &t.cnprops, &t.ciprops)
+	props, sc := c.list.resolveIntoPooled(&env, &t.cnormal, &t.cimportant, &t.cnprops, &t.ciprops, true)
+	defer sc.release()
 	if g := c.list.groups; len(g) > 0 {
 		// An unnamed group takes a name, as only named groups are groups
 		// to Style; GroupStyle's empty Name follows any.
@@ -747,8 +749,8 @@ func hasEnvSpans(n *node) bool {
 	if n.text == nil {
 		return false
 	}
-	for _, sp := range n.text.spans {
-		if sp.cls != nil && (sp.cls.list.env || len(sp.cls.list.unknown) > 0) {
+	for i := range n.text.spans {
+		if sp := &n.text.spans[i]; sp.cls != nil && (sp.cls.list.env || len(sp.cls.list.unknown) > 0) {
 			return true
 		}
 	}
@@ -759,8 +761,8 @@ func hasStepSpans(n *node) bool {
 	if n.text == nil {
 		return false
 	}
-	for _, sp := range n.text.spans {
-		if sp.cls != nil && sp.cls.list.stepTokens {
+	for i := range n.text.spans {
+		if sp := &n.text.spans[i]; sp.cls != nil && sp.cls.list.stepTokens {
 			return true
 		}
 	}
@@ -779,10 +781,12 @@ func (t *Tree) resolveSpanClasses(n *node) {
 		if sp.cls != nil && !sp.cls.list.parsedFor(&env) {
 			sp.cls.list = t.rt.parseClasses(&env, sp.cls.list.class)
 			t.rt.reportClassesWithoutPeers(sp.cls.list, "span classes")
-			sp.style = sp.cls.resolve(&env)
+			resolved := sp.cls.resolve(&env)
+			sp.style = t.internStyle(&resolved)
 			changed = true
 		} else if sp.cls != nil && sp.cls.list.env {
-			sp.style = sp.cls.resolve(&env)
+			resolved := sp.cls.resolve(&env)
+			sp.style = t.internStyle(&resolved)
 			changed = true
 		}
 	}

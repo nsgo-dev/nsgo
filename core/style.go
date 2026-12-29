@@ -1287,6 +1287,26 @@ type textFields struct {
 }
 
 // inherit returns s's text fields, falling back to parent's. A line
+// hasInheritedFields reports whether s sets any field read by inheritWithPalette.
+func (s *Style) hasInheritedFields() bool {
+	if s == &zeroStyle {
+		return false
+	}
+	return s.Color != 0 || s.FontFamily != "" || s.Language != "" ||
+		s.FontSize != 0 || s.FontWeight != 0 || s.FontStyle != 0 ||
+		s.LineHeight != 0 || s.LineHeightMultiple != 0 || s.LineHeightEm != 0 ||
+		s.LetterSpacing != 0 || s.LetterSpacingEm != 0 ||
+		s.TextAlign != 0 || s.TextIndent != 0 || s.LineBreak != 0 ||
+		s.TextDecoration != 0 || s.TextDecorationStyle != 0 || s.TextDecorationColor != 0 ||
+		s.TextDecorationThickness != (Length{}) || s.TextUnderlineOffset != (Length{}) ||
+		s.FontVariant != 0 || s.FontAxes != nil || s.FontFeatures != nil ||
+		s.TextTransform != 0 || s.FontSmoothing != 0 ||
+		s.TextShadowColor != 0 || s.TextShadowOffset != (Point{}) || s.TextShadowRadius != 0 ||
+		s.TextAlignVertical != 0 || s.SelectionColor != 0 || s.PlaceholderColor != 0 ||
+		s.Fill.IsSet() || s.Stroke.IsSet() || s.StrokeWidth != 0 || s.StrokeDash != nil ||
+		s.WhiteSpace != 0 || s.UserSelect != 0 || s.WritingDirection != 0 || s.LayoutDirection != 0
+}
+
 // height in em becomes a length where it is set.
 func (s *Style) inherit(parent textFields) textFields {
 	return s.inheritWithPalette(parent, nil)
@@ -1720,10 +1740,11 @@ func (s *Style) effects(size Size, color Color) *driver.Effects {
 	return s.effectsWithPalette(size, color, nil)
 }
 
-const effectsCacheSize = 64
+const effectsCacheSize = 128
 
 type effectsCache struct {
 	seed  maphash.Seed
+	evict uint8
 	slots [effectsCacheSize]*driver.Effects
 }
 
@@ -1732,14 +1753,26 @@ func (c *effectsCache) get(cand *driver.Effects) (*driver.Effects, uint64) {
 		c.seed = maphash.MakeSeed()
 	}
 	h := hashEffects(c.seed, cand)
-	if existing := c.slots[h&(effectsCacheSize-1)]; existing != nil && cand.Equal(existing) {
+	base := h & (effectsCacheSize - 2)
+	if existing := c.slots[base]; existing != nil && cand.Equal(existing) {
+		return existing, h
+	}
+	if existing := c.slots[base+1]; existing != nil && cand.Equal(existing) {
 		return existing, h
 	}
 	return nil, h
 }
 
 func (c *effectsCache) put(h uint64, e *driver.Effects) {
-	c.slots[h&(effectsCacheSize-1)] = e
+	base := h & (effectsCacheSize - 2)
+	if c.slots[base] == nil {
+		c.slots[base] = e
+	} else if c.slots[base+1] == nil {
+		c.slots[base+1] = e
+	} else {
+		c.evict ^= 1
+		c.slots[base+uint64(c.evict)] = e
+	}
 }
 
 func hashEffects(seed maphash.Seed, e *driver.Effects) uint64 {
