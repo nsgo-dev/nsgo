@@ -55,11 +55,11 @@ func gifPlaysIn(data []byte) (int, bool) {
 	// The NETSCAPE2.0 application extension's loop count, its
 	// sub-block 1, counts repetitions after the first play.
 	for _, sig := range [...][]byte{gifNetscapeExt, gifAnimExtsExt} {
-		i := bytes.Index(data, sig)
-		if i < 0 {
+		_, after, ok := bytes.Cut(data, sig)
+		if !ok {
 			continue
 		}
-		b := data[i+len(sig):]
+		b := after
 		if len(b) >= 4 && b[0] >= 3 && b[1] == 1 {
 			return imageframes.GIFPlays(int(binary.LittleEndian.Uint16(b[2:]))), true
 		}
