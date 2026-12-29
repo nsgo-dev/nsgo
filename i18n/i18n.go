@@ -264,6 +264,9 @@ func (t *Texts) index() {
 			start := int(ends[n-1]) + 1
 			if start < end && text[start] == '"' {
 				if s, err := strconv.Unquote(text[start:end]); err == nil {
+					if t.quoted == nil {
+						t.quoted = make([]quotedText, 0, min(max(cap(ends)/16, 4), 64))
+					}
 					t.quoted = append(t.quoted, quotedText{idx: n - 1, val: s})
 				}
 			}

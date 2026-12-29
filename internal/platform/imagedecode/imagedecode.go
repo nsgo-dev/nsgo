@@ -421,6 +421,28 @@ func still(m image.Image, straight bool) *Image {
 	}
 }
 
+// unpremulEntry holds 24-bit fixed-point reciprocal constants so that for every
+// alpha in [1..254] and channel c in [0..255],
+// uint8(min((uint64(c)*mul+bias)>>24, 255)) matches
+// uint8(min((uint32(c)*255+uint32(a)/2)/uint32(a), 255)) bit-for-bit.
+type unpremulEntry struct {
+	mul  uint64
+	bias uint64
+}
+
+var unpremulLUT = func() [256]unpremulEntry {
+	var t [256]unpremulEntry
+	for a := 1; a < 255; a++ {
+		au := uint64(a)
+		t[a] = unpremulEntry{
+			mul:  ((255 << 24) + au - 1) / au,
+			bias: ((uint64(a>>1) << 24) + au - 1) / au,
+		}
+	}
+	t[255] = unpremulEntry{mul: 1 << 24}
+	return t
+}()
+
 func straightRGBA(m image.Image) []byte {
 	b := m.Bounds()
 	w, h := b.Dx(), b.Dy()
@@ -457,15 +479,17 @@ func straightRGBA(m image.Image) []byte {
 			src := img.Pix[off : off+row]
 			dst := out[y*row : (y+1)*row]
 			for i := 0; i+3 < row; i += 4 {
-				a := src[i+3]
+				s := src[i : i+4 : i+4]
+				d := dst[i : i+4 : i+4]
+				a := s[3]
 				if a == 255 {
-					dst[i+0], dst[i+1], dst[i+2], dst[i+3] = src[i+0], src[i+1], src[i+2], 255
+					d[0], d[1], d[2], d[3] = s[0], s[1], s[2], 255
 				} else if a > 0 {
-					au := uint32(a)
-					dst[i+0] = uint8(min((uint32(src[i+0])*255+au/2)/au, 255))
-					dst[i+1] = uint8(min((uint32(src[i+1])*255+au/2)/au, 255))
-					dst[i+2] = uint8(min((uint32(src[i+2])*255+au/2)/au, 255))
-					dst[i+3] = a
+					e := unpremulLUT[a]
+					d[0] = uint8(min((uint64(s[0])*e.mul+e.bias)>>24, 255))
+					d[1] = uint8(min((uint64(s[1])*e.mul+e.bias)>>24, 255))
+					d[2] = uint8(min((uint64(s[2])*e.mul+e.bias)>>24, 255))
+					d[3] = a
 				}
 			}
 		}
@@ -488,12 +512,16 @@ func straightRGBA(m image.Image) []byte {
 func unpremultiplyFrames(frames []Frame) {
 	for _, f := range frames {
 		pix := f.Pix
-		for i := 0; i+3 < len(pix); i += 4 {
-			a := pix[i+3]
+		n := len(pix) &^ 3
+		pix = pix[:n]
+		for i := 0; i < n; i += 4 {
+			p := pix[i : i+4 : i+4]
+			a := p[3]
 			if a > 0 && a < 255 {
-				pix[i+0] = uint8(min((uint32(pix[i+0])*255+uint32(a)/2)/uint32(a), 255))
-				pix[i+1] = uint8(min((uint32(pix[i+1])*255+uint32(a)/2)/uint32(a), 255))
-				pix[i+2] = uint8(min((uint32(pix[i+2])*255+uint32(a)/2)/uint32(a), 255))
+				e := unpremulLUT[a]
+				p[0] = uint8(min((uint64(p[0])*e.mul+e.bias)>>24, 255))
+				p[1] = uint8(min((uint64(p[1])*e.mul+e.bias)>>24, 255))
+				p[2] = uint8(min((uint64(p[2])*e.mul+e.bias)>>24, 255))
 			}
 		}
 	}

@@ -55,7 +55,7 @@ func (p *parser) commitParts(local []Part) []Part {
 			copy(out, local)
 			return out
 		}
-		p.partArena = make([]Part, 0, max(len(local), 8))
+		p.partArena = make([]Part, 0, max(len(local), 24))
 	}
 	start := len(p.partArena)
 	p.partArena = append(p.partArena, local...)
@@ -68,7 +68,7 @@ func (p *parser) commitCases(local []Case) []Case {
 		return nil
 	}
 	if p.caseArena == nil {
-		p.caseArena = make([]Case, 0, max(len(local), 4))
+		p.caseArena = make([]Case, 0, max(len(local), 12))
 	}
 	start := len(p.caseArena)
 	p.caseArena = append(p.caseArena, local...)
@@ -771,46 +771,76 @@ type PluralChoice struct {
 
 // PluralCases returns the choices of kind (plural or selectordinal) in parts.
 func PluralCases(parts []Part, kind string) []PluralChoice {
-	var out []PluralChoice
-	walkPluralCases(parts, kind, &out)
+	nChoices, nCats, nExacts := countPluralCases(parts, kind)
+	if nChoices == 0 {
+		return nil
+	}
+	out := make([]PluralChoice, 0, nChoices)
+	var catArena []string
+	if nCats > 0 {
+		catArena = make([]string, 0, nCats)
+	}
+	var exactArena []float64
+	if nExacts > 0 {
+		exactArena = make([]float64, 0, nExacts)
+	}
+	walkPluralCases(parts, kind, &out, &catArena, &exactArena)
 	return out
 }
 
-func walkPluralCases(parts []Part, kind string, out *[]PluralChoice) {
+func countPluralCases(parts []Part, kind string) (choices, cats, exacts int) {
 	for _, part := range parts {
 		if ch, ok := part.(Choice); ok {
 			if ch.Kind == kind {
-				nExact := 0
+				choices++
 				for i := range ch.Cases {
 					if len(ch.Cases[i].Key) > 0 && ch.Cases[i].Key[0] == '=' {
-						nExact++
+						exacts++
+					} else {
+						cats++
 					}
 				}
-				choice := PluralChoice{
-					Offset: ch.Offset,
-				}
-				if nCat := len(ch.Cases) - nExact; nCat > 0 {
-					choice.Categories = make([]string, 0, nCat)
-				}
-				if nExact > 0 {
-					choice.Exact = make([]float64, 0, nExact)
-				}
+			}
+			for i := range ch.Cases {
+				c, ct, ex := countPluralCases(ch.Cases[i].Parts, kind)
+				choices += c
+				cats += ct
+				exacts += ex
+			}
+		}
+	}
+	return choices, cats, exacts
+}
+
+func walkPluralCases(parts []Part, kind string, out *[]PluralChoice, catArena *[]string, exactArena *[]float64) {
+	for _, part := range parts {
+		if ch, ok := part.(Choice); ok {
+			if ch.Kind == kind {
+				catStart := len(*catArena)
+				exactStart := len(*exactArena)
 				for i := range ch.Cases {
 					key := ch.Cases[i].Key
 					if raw, ok := strings.CutPrefix(key, "="); ok {
 						if n, ok := parseFastUint(raw); ok {
-							choice.Exact = append(choice.Exact, n)
+							*exactArena = append(*exactArena, n)
 						} else if n, err := strconv.ParseFloat(raw, 64); err == nil {
-							choice.Exact = append(choice.Exact, n)
+							*exactArena = append(*exactArena, n)
 						}
 					} else {
-						choice.Categories = append(choice.Categories, key)
+						*catArena = append(*catArena, key)
 					}
+				}
+				choice := PluralChoice{Offset: ch.Offset}
+				if catEnd := len(*catArena); catEnd > catStart {
+					choice.Categories = (*catArena)[catStart:catEnd:catEnd]
+				}
+				if exactEnd := len(*exactArena); exactEnd > exactStart {
+					choice.Exact = (*exactArena)[exactStart:exactEnd:exactEnd]
 				}
 				*out = append(*out, choice)
 			}
 			for i := range ch.Cases {
-				walkPluralCases(ch.Cases[i].Parts, kind, out)
+				walkPluralCases(ch.Cases[i].Parts, kind, out, catArena, exactArena)
 			}
 		}
 	}

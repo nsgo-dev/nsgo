@@ -21,6 +21,10 @@ const (
 	tagOS2  uint32 = 'O'<<24 | 'S'<<16 | '/'<<8 | '2'
 	tagFvar uint32 = 'f'<<24 | 'v'<<16 | 'a'<<8 | 'r'
 	tagName uint32 = 'n'<<24 | 'a'<<16 | 'm'<<8 | 'e'
+	tagTTCF uint32 = 't'<<24 | 't'<<16 | 'c'<<8 | 'f'
+	tagOTTO uint32 = 'O'<<24 | 'T'<<16 | 'T'<<8 | 'O'
+	tagTrue uint32 = 't'<<24 | 'r'<<16 | 'u'<<8 | 'e'
+	tagWght uint32 = 'w'<<24 | 'g'<<16 | 'h'<<8 | 't'
 )
 
 // Face is one face of a font file.
@@ -42,7 +46,7 @@ func Describe(data []byte) ([]Face, error) {
 	if err != nil {
 		return nil, err
 	}
-	if string(sfnt[:4]) != "ttcf" {
+	if binary.BigEndian.Uint32(sfnt[:4]) != tagTTCF {
 		f, err := face(sfnt, 0)
 		if err != nil {
 			return nil, err
@@ -69,23 +73,25 @@ func face(data []byte, offset int) (Face, error) {
 	if offset < 0 || offset+12 > len(data) {
 		return Face{}, errors.New("fontfile: bad offset")
 	}
-	switch string(data[offset : offset+4]) {
-	case "\x00\x01\x00\x00", "OTTO", "true":
+	switch binary.BigEndian.Uint32(data[offset : offset+4]) {
+	case 0x00010000, tagOTTO, tagTrue:
 	default:
 		return Face{}, errors.New("fontfile: not a TrueType or OpenType font")
 	}
 	var os2, fvar, names []byte
 	n := int(binary.BigEndian.Uint16(data[offset+4:]))
+	if offset+12+16*n > len(data) {
+		return Face{}, errors.New("fontfile: bad table directory")
+	}
+	dataLen := len(data)
+	dir := data[offset+12 : offset+12+16*n]
 	for i := range n {
-		rec := offset + 12 + 16*i
-		if rec+16 > len(data) {
-			return Face{}, errors.New("fontfile: bad table directory")
-		}
-		at, size := int(binary.BigEndian.Uint32(data[rec+8:])), int(binary.BigEndian.Uint32(data[rec+12:]))
-		if at < 0 || size < 0 || at > len(data) || size > len(data)-at {
+		rec := dir[16*i : 16*i+16 : 16*i+16]
+		at, size := int(binary.BigEndian.Uint32(rec[8:12])), int(binary.BigEndian.Uint32(rec[12:16]))
+		if at < 0 || size < 0 || at > dataLen || size > dataLen-at {
 			return Face{}, errors.New("fontfile: truncated table data")
 		}
-		switch binary.BigEndian.Uint32(data[rec : rec+4]) {
+		switch binary.BigEndian.Uint32(rec[0:4]) {
 		case tagOS2:
 			os2 = data[at : at+size]
 		case tagFvar:
@@ -119,18 +125,21 @@ type nameCand struct {
 }
 
 func (c *nameCand) record(platform, encoding, language uint16, raw []byte) {
+	if c.winEn != nil {
+		return
+	}
 	switch {
 	case platform == 3 && (encoding == 1 || encoding == 10):
-		if len(raw)%2 != 0 || isBlankUTF16BE(raw) {
+		if len(raw)%2 != 0 {
 			return
 		}
 		if language == 0x409 || language&0xff == 0x09 {
-			if c.winEn == nil {
+			if !isBlankUTF16BE(raw) {
 				c.winEn = raw
 			}
 			return
 		}
-		if c.unicodeAny == nil {
+		if c.unicodeAny == nil && !isBlankUTF16BE(raw) {
 			c.unicodeAny = raw
 		}
 	case platform == 0:
@@ -171,21 +180,20 @@ func familyName(t []byte) string {
 		return ""
 	}
 	var fam, typo nameCand
-	for i := range count {
-		rec := 6 + 12*i
-		if rec+12 > len(t) {
-			break
-		}
-		nameID := binary.BigEndian.Uint16(t[rec+6:])
+	maxCount := min(count, (len(t)-6)/12)
+	recs := t[6 : 6+12*maxCount]
+	for i := range maxCount {
+		rec := recs[12*i : 12*i+12 : 12*i+12]
+		nameID := binary.BigEndian.Uint16(rec[6:8])
 		if nameID != 1 && nameID != 16 {
 			continue
 		}
-		size, at := int(binary.BigEndian.Uint16(t[rec+8:])), stringsOff+int(binary.BigEndian.Uint16(t[rec+10:]))
+		size, at := int(binary.BigEndian.Uint16(rec[8:10])), stringsOff+int(binary.BigEndian.Uint16(rec[10:12]))
 		if size == 0 || at < stringsOff || at+size > len(t) {
 			continue
 		}
-		platform, encoding := binary.BigEndian.Uint16(t[rec:]), binary.BigEndian.Uint16(t[rec+2:])
-		language := binary.BigEndian.Uint16(t[rec+4:])
+		platform, encoding := binary.BigEndian.Uint16(rec[0:2]), binary.BigEndian.Uint16(rec[2:4])
+		language := binary.BigEndian.Uint16(rec[4:6])
 		raw := t[at : at+size]
 		if nameID == 16 {
 			typo.record(platform, encoding, language, raw)
@@ -230,6 +238,10 @@ func isBlankUTF16BE(raw []byte) bool {
 	return true
 }
 
+func isASCIISpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f'
+}
+
 func decodeUTF16BE(raw []byte) string {
 	n := len(raw) / 2
 	var stack [192]byte
@@ -237,8 +249,14 @@ func decodeUTF16BE(raw []byte) string {
 	if n*3 > len(stack) {
 		buf = make([]byte, 0, n*3)
 	}
+	hasNonASCII := false
 	for i := 0; i < n; i++ {
 		u := binary.BigEndian.Uint16(raw[2*i:])
+		if u < utf8.RuneSelf {
+			buf = append(buf, byte(u))
+			continue
+		}
+		hasNonASCII = true
 		var r rune
 		if utf16.IsSurrogate(rune(u)) && i+1 < n {
 			u2 := binary.BigEndian.Uint16(raw[2*(i+1):])
@@ -251,6 +269,16 @@ func decodeUTF16BE(raw []byte) string {
 			r = rune(u)
 		}
 		buf = utf8.AppendRune(buf, r)
+	}
+	if !hasNonASCII {
+		start, end := 0, len(buf)
+		for start < end && isASCIISpace(buf[start]) {
+			start++
+		}
+		for end > start && isASCIISpace(buf[end-1]) {
+			end--
+		}
+		return string(buf[start:end])
 	}
 	return strings.TrimSpace(string(buf))
 }
@@ -269,7 +297,7 @@ func fvarWeightRange(t []byte) (lo, hi int, ok bool) {
 	}
 	for i := range axisCount {
 		rec := axesOff + i*axisSize
-		if string(t[rec:rec+4]) != "wght" {
+		if binary.BigEndian.Uint32(t[rec:rec+4]) != tagWght {
 			continue
 		}
 		minFixed := int32(binary.BigEndian.Uint32(t[rec+4:]))

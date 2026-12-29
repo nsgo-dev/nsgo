@@ -50,7 +50,8 @@ func Split(in Input) []Run {
 	if at < textLen {
 		count++
 	}
-	out := make([]Run, 0, count)
+	out := make([]Run, count)
+	idx := 0
 	at = 0
 	for i := range in.Spans {
 		sp := &in.Spans[i]
@@ -59,16 +60,18 @@ func Split(in Input) []Run {
 			continue
 		}
 		if start > at {
-			out = append(out, Run{Start: at, End: start, Text: in.Text[at:start], Style: in.Style})
+			out[idx] = Run{Start: at, End: start, Text: in.Text[at:start], Style: in.Style}
+			idx++
 		}
-		out = append(out, Run{
+		out[idx] = Run{
 			Start: start, End: end, Text: in.Text[start:end],
 			Style: sp.Style, Link: sp.Link, Hidden: sp.Hidden, Background: sp.Background,
-		})
+		}
+		idx++
 		at = end
 	}
 	if at < textLen {
-		out = append(out, Run{Start: at, End: textLen, Text: in.Text[at:], Style: in.Style})
+		out[idx] = Run{Start: at, End: textLen, Text: in.Text[at:], Style: in.Style}
 	}
 	return out
 }

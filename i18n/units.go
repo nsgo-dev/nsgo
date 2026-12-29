@@ -46,17 +46,54 @@ func FormatUnitWith(lang string, n float64, unit string, w Width, o NumberOption
 	}
 	if num, per, ok := strings.Cut(unit, "-per-"); ok {
 		if p, ok := cldr.UnitCount(lang, num, cat, w); ok {
-			counted := fillPattern(p, text, "")
 			if pp, ok := cldr.UnitPer(lang, per, w); ok {
-				return fillPattern(pp, counted, "")
+				return fillNestedPattern(pp, p, text)
 			}
 			if one, ok := cldr.UnitCount(lang, per, One.String(), w); ok {
-				name := strings.TrimSpace(strings.Replace(one, "{0}", "", 1))
+				counted := fillPattern(p, text, "")
+				name := stripZeroPlaceholder(one)
 				return fillPattern(cldr.PerPattern(lang, w), counted, name)
 			}
 		}
 	}
 	return text + " " + unit
+}
+
+// fillNestedPattern substitutes {0} in outer with inner (where inner's {0} is
+// substituted with text) in a single allocation.
+func fillNestedPattern(outer, inner, text string) string {
+	oi := strings.IndexByte(outer, '{')
+	ii := strings.IndexByte(inner, '{')
+	if oi >= 0 && oi+2 < len(outer) && outer[oi+1] == '0' && outer[oi+2] == '}' &&
+		ii >= 0 && ii+2 < len(inner) && inner[ii+1] == '0' && inner[ii+2] == '}' {
+		oRest := outer[oi+3:]
+		iRest := inner[ii+3:]
+		if strings.IndexByte(oRest, '{') < 0 && strings.IndexByte(iRest, '{') < 0 {
+			var b strings.Builder
+			b.Grow(oi + ii + len(text) + len(iRest) + len(oRest))
+			b.WriteString(outer[:oi])
+			b.WriteString(inner[:ii])
+			b.WriteString(text)
+			b.WriteString(iRest)
+			b.WriteString(oRest)
+			return b.String()
+		}
+	}
+	return fillPattern(outer, fillPattern(inner, text, ""), "")
+}
+
+func stripZeroPlaceholder(one string) string {
+	before, after, ok := strings.Cut(one, "{0}")
+	if !ok {
+		return strings.TrimSpace(one)
+	}
+	if before == "" {
+		return strings.TrimSpace(after)
+	}
+	if after == "" {
+		return strings.TrimSpace(before)
+	}
+	return strings.TrimSpace(before + after)
 }
 
 // fillPattern writes a CLDR pattern with {0} and {1} replaced by a and b.

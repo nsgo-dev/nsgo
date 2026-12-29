@@ -34,11 +34,23 @@ func riffChunks(b []byte) []imageframes.RIFFChunk {
 
 // riff writes chunks as a WebP file.
 func riff(chunks ...imageframes.RIFFChunk) []byte {
+	return riffInto(nil, chunks...)
+}
+
+// riffInto writes chunks as a WebP file into dst (reusing its backing array
+// when large enough).
+func riffInto(dst []byte, chunks ...imageframes.RIFFChunk) []byte {
 	bodyLen := 4
 	for _, c := range chunks {
 		bodyLen += 8 + len(c.Data) + (len(c.Data) & 1)
 	}
-	out := make([]byte, 8+bodyLen)
+	total := 8 + bodyLen
+	var out []byte
+	if cap(dst) >= total {
+		out = dst[:total]
+	} else {
+		out = make([]byte, total)
+	}
 	copy(out[0:4], "RIFF")
 	binary.LittleEndian.PutUint32(out[4:8], uint32(bodyLen))
 	copy(out[8:12], "WEBP")
@@ -49,6 +61,7 @@ func riff(chunks ...imageframes.RIFFChunk) []byte {
 		pos += 8
 		pos += copy(out[pos:], c.Data)
 		if len(c.Data)&1 == 1 {
+			out[pos] = 0
 			pos++
 		}
 	}
@@ -84,12 +97,12 @@ func ParseWebPAnimation(data []byte, stillOnly bool) (*WebPAnimation, error) {
 	if end < 12 {
 		return nil, errWebP
 	}
-	chunks := riffChunks(data[12:end])
-	if len(chunks) == 0 || chunks[0].ID != "VP8X" || len(chunks[0].Data) < 10 || chunks[0].Data[0]&0x02 == 0 {
+	body := data[12:end]
+	first, pos, ok := imageframes.NextRIFFChunk(body, 0)
+	if !ok || first.ID != "VP8X" || len(first.Data) < 10 || first.Data[0]&0x02 == 0 {
 		return nil, nil
 	}
-	header := chunks[0].Data
-	w, h, _ := imageframes.WebPCanvas(header)
+	w, h, _ := imageframes.WebPCanvas(first.Data)
 	if err := checkBitmap(w, h); err != nil {
 		return nil, err
 	}
@@ -101,8 +114,12 @@ func ParseWebPAnimation(data []byte, stillOnly bool) (*WebPAnimation, error) {
 	if stillOnly {
 		limit = 1
 	}
-scan:
-	for _, chunk := range chunks[1:] {
+	for {
+		chunk, next, ok := imageframes.NextRIFFChunk(body, pos)
+		if !ok {
+			break
+		}
+		pos = next
 		switch chunk.ID {
 		case "ANIM":
 			if !stillOnly && len(chunk.Data) >= 6 {
@@ -111,13 +128,14 @@ scan:
 		case "ANMF":
 			animation.Frames = append(animation.Frames, chunk.Data)
 			if stillOnly {
-				break scan
+				goto done
 			}
 			if len(animation.Frames) == limit {
 				return animation, nil
 			}
 		}
 	}
+done:
 	if len(animation.Frames) == 0 {
 		return nil, fmt.Errorf("%w: an animation without frames", errWebP)
 	}
@@ -127,35 +145,42 @@ scan:
 // ParseWebPFrame validates an ANMF chunk and returns its picture as a still
 // WebP. Data borrows the chunk.
 func ParseWebPFrame(chunk []byte) (WebPFrame, error) {
+	var r bytes.Reader
+	f, _, err := parseWebPFrameInto(chunk, nil, &r)
+	return f, err
+}
+
+func parseWebPFrameInto(chunk, buf []byte, r *bytes.Reader) (WebPFrame, []byte, error) {
 	f, err := imageframes.ParseWebPFrame(chunk)
 	if err != nil {
-		return WebPFrame{}, errWebP
+		return WebPFrame{}, buf, errWebP
 	}
 	w, h := f.Rect.Dx(), f.Rect.Dy()
 	if int64(w)*int64(h) > MaxPixels {
-		return WebPFrame{}, ErrTooLarge
+		return WebPFrame{}, buf, ErrTooLarge
 	}
 	var data []byte
 	switch {
 	case f.VP8L != nil:
-		data = riff(imageframes.RIFFChunk{ID: "VP8L", Data: f.VP8L})
+		data = riffInto(buf[:0], imageframes.RIFFChunk{ID: "VP8L", Data: f.VP8L})
 	case f.VP8 != nil && f.ALPH != nil:
 		var header [10]byte
 		header[0] = 0x10 // alpha
 		header[4], header[5], header[6] = byte(w-1), byte((w-1)>>8), byte((w-1)>>16)
 		header[7], header[8], header[9] = byte(h-1), byte((h-1)>>8), byte((h-1)>>16)
-		data = riff(imageframes.RIFFChunk{ID: "VP8X", Data: header[:]}, imageframes.RIFFChunk{ID: "ALPH", Data: f.ALPH}, imageframes.RIFFChunk{ID: "VP8 ", Data: f.VP8})
+		data = riffInto(buf[:0], imageframes.RIFFChunk{ID: "VP8X", Data: header[:]}, imageframes.RIFFChunk{ID: "ALPH", Data: f.ALPH}, imageframes.RIFFChunk{ID: "VP8 ", Data: f.VP8})
 	case f.VP8 != nil:
-		data = riff(imageframes.RIFFChunk{ID: "VP8 ", Data: f.VP8})
+		data = riffInto(buf[:0], imageframes.RIFFChunk{ID: "VP8 ", Data: f.VP8})
 	default:
-		return WebPFrame{}, fmt.Errorf("%w: a frame without a picture", errWebP)
+		return WebPFrame{}, buf, fmt.Errorf("%w: a frame without a picture", errWebP)
 	}
-	cfg, err := webp.DecodeConfig(bytes.NewReader(data))
+	r.Reset(data)
+	cfg, err := webp.DecodeConfig(r)
 	if err != nil {
-		return WebPFrame{}, err
+		return WebPFrame{}, data, err
 	}
 	if cfg.Width != w || cfg.Height != h {
-		return WebPFrame{}, fmt.Errorf("%w: a %d×%d frame holds a %d×%d picture", errWebP, w, h, cfg.Width, cfg.Height)
+		return WebPFrame{}, data, fmt.Errorf("%w: a %d×%d frame holds a %d×%d picture", errWebP, w, h, cfg.Width, cfg.Height)
 	}
 	return WebPFrame{
 		Data:    data,
@@ -163,7 +188,7 @@ func ParseWebPFrame(chunk []byte) (WebPFrame, error) {
 		Delay:   f.Delay,
 		Blend:   !f.Replace,
 		Dispose: f.Dispose == imageframes.Clear,
-	}, nil
+	}, data, nil
 }
 
 // DecodeWebP decodes a still WebP, expanding lossy VP8's video-range planes
@@ -187,30 +212,32 @@ func decodeWebP(data []byte, straight, stillOnly bool) (*Image, error) {
 		end = int(max(size, 12))
 	}
 	body := data[12:end]
-	chunks := riffChunks(body)
-	if len(chunks) == 0 || chunks[0].ID != "VP8X" || len(chunks[0].Data) < 10 || chunks[0].Data[0]&0x02 == 0 {
-		if len(chunks) > 0 && chunks[0].ID == "VP8X" && len(chunks[0].Data) >= 10 {
-			vp8x := chunks[0].Data
-			cw, ch, _ := imageframes.WebPCanvas(vp8x)
+	first, pos, ok := imageframes.NextRIFFChunk(body, 0)
+	if !ok || first.ID != "VP8X" || len(first.Data) < 10 || first.Data[0]&0x02 == 0 {
+		if ok && first.ID == "VP8X" && len(first.Data) >= 10 {
+			cw, ch, _ := imageframes.WebPCanvas(first.Data)
 			if err := checkBitmap(cw, ch); err != nil {
 				return nil, err
 			}
 		}
-		cfg, err := webp.DecodeConfig(bytes.NewReader(data))
+		var r bytes.Reader
+		r.Reset(data)
+		cfg, err := webp.DecodeConfig(&r)
 		if err != nil {
 			return nil, err
 		}
 		if err := checkBitmap(cfg.Width, cfg.Height); err != nil {
 			return nil, err
 		}
-		m, err := DecodeWebP(data)
+		r.Reset(data)
+		m, err := webp.Decode(&r)
 		if err != nil {
 			return nil, err
 		}
+		colorspace.ExpandVideoRange(m)
 		return still(m, straight), nil
 	}
-	vp8x := chunks[0].Data
-	cw, ch, _ := imageframes.WebPCanvas(vp8x)
+	cw, ch, _ := imageframes.WebPCanvas(first.Data)
 	if stillOnly {
 		if err := checkBitmap(cw, ch); err != nil {
 			return nil, err
@@ -224,8 +251,12 @@ func decodeWebP(data []byte, straight, stillOnly bool) (*Image, error) {
 		Size:   driver.Size{Width: driver.Points(cw), Height: driver.Points(ch)},
 	}
 	var frames [][]byte
-scan:
-	for _, c := range chunks[1:] {
+	for {
+		c, next, ok := imageframes.NextRIFFChunk(body, pos)
+		if !ok {
+			break
+		}
+		pos = next
 		switch c.ID {
 		case "ANIM":
 			// The background color is a hint browsers ignore, as this does.
@@ -235,10 +266,11 @@ scan:
 		case "ANMF":
 			frames = append(frames, c.Data)
 			if stillOnly {
-				break scan
+				goto scanned
 			}
 		}
 	}
+scanned:
 	keep := min(len(frames), MaxFrames)
 	if stillOnly {
 		keep = min(len(frames), 1)
@@ -247,11 +279,19 @@ scan:
 	img.Width, img.Height = outW, outH
 	img.Frames = make([]Frame, 0, keep)
 	canvas := imageframes.NewCanvas(cw, ch)
+	var frameBuf []byte
+	var reader bytes.Reader
 	for i, chunk := range frames[:keep] {
-		f, err := ParseWebPFrame(chunk)
+		var f WebPFrame
+		var err error
+		f, frameBuf, err = parseWebPFrameInto(chunk, frameBuf, &reader)
 		var m image.Image
 		if err == nil {
-			m, err = DecodeWebP(f.Data)
+			reader.Reset(f.Data)
+			m, err = webp.Decode(&reader)
+			if err == nil {
+				colorspace.ExpandVideoRange(m)
+			}
 		}
 		if err != nil {
 			if i == 0 {

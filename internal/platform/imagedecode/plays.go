@@ -27,20 +27,33 @@ func Plays(data []byte) int {
 		if len(data) < 12 {
 			return 0
 		}
-		for _, c := range riffChunks(data[12:]) {
+		body := data[12:]
+		for pos := 0; ; {
+			c, next, ok := imageframes.NextRIFFChunk(body, pos)
+			if !ok {
+				break
+			}
 			if c.ID == "ANIM" && len(c.Data) >= 6 {
 				return int(binary.LittleEndian.Uint16(c.Data[4:]))
 			}
+			pos = next
 		}
 	case PNG:
-		chunks, _ := readPNGChunks(data)
-		for _, c := range chunks {
+		if !bytes.HasPrefix(data, pngSig) {
+			return 0
+		}
+		for pos := len(pngSig); ; {
+			c, next, ok := imageframes.NextPNGChunk(data, pos)
+			if !ok {
+				break
+			}
 			if c.Type == "acTL" && len(c.Data) >= 8 {
 				return int(min(uint64(binary.BigEndian.Uint32(c.Data[4:8])), uint64(math.MaxInt32)))
 			}
-			if c.Type == "IDAT" {
+			if c.Type == "IDAT" || c.Type == "IEND" {
 				break
 			}
+			pos = next
 		}
 	}
 	return 0

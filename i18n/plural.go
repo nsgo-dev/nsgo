@@ -219,8 +219,15 @@ func cardinalCategory(lang string, n float64) Category {
 // cardinalOf returns the cardinal category of a number of operands op.
 func cardinalOf(lang string, op pluralOperands) Category {
 	i, v, f := op.i, op.v, op.f
+	base := langBase(lang)
+	if base == "en" {
+		if i == 1 && v == 0 {
+			return One
+		}
+		return Other
+	}
 
-	switch langBase(lang) {
+	switch base {
 	// No plural distinction (other only).
 	case "zh", "yue", "ja", "ko", "vi", "th", "lo", "km", "my", "id", "ms", "jv", "su", "tr", "az", "ka", "kk", "ky", "uz", "mn", "bo", "dz", "ug", "yo", "ig", "wo", "bm", "sg", "to", "sm", "haw", "mi":
 		return Other

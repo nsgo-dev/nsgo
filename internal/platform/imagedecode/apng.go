@@ -46,14 +46,19 @@ type apngFrameSpec struct {
 // decodePNG decodes a standard still PNG or an animated PNG (APNG) composited
 // onto its canvas (or only frame 0 when still is set).
 func decodePNG(data []byte, straight, still bool) (*Image, error) {
-	chunks, ok := readPNGChunks(data)
-	if !ok {
+	if !bytes.HasPrefix(data, pngSig) {
 		return decodeStill(data, PNG, straight)
 	}
 	var ihdr []byte
 	var numFrames, numPlays uint32
 	hasACTL := false
-	for _, c := range chunks {
+	pos := len(pngSig)
+	for {
+		c, next, ok := imageframes.NextPNGChunk(data, pos)
+		if !ok {
+			break
+		}
+		pos = next
 		switch c.Type {
 		case "IHDR":
 			if ihdr == nil && len(c.Data) >= 13 {
@@ -65,7 +70,7 @@ func decodePNG(data []byte, straight, still bool) (*Image, error) {
 				numPlays = binary.BigEndian.Uint32(c.Data[4:8])
 				hasACTL = true
 			}
-		case "IDAT":
+		case "IDAT", "IEND":
 			// acTL must appear before the first IDAT.
 			goto parsedHeader
 		}
@@ -90,12 +95,22 @@ parsedHeader:
 	cw, ch := int(cw32), int(ch32)
 
 	var shared []imageframes.PNGChunk
-	var frames []apngFrameSpec
+	capFrames := min(int(numFrames), MaxFrames)
+	if still {
+		capFrames = 1
+	}
+	frames := make([]apngFrameSpec, 0, capFrames)
 	var cur *apngFrameSpec
 	seenIDAT := false
 	var expectSeq uint32
+	pos = len(pngSig)
 scan:
-	for _, c := range chunks {
+	for {
+		c, next, ok := imageframes.NextPNGChunk(data, pos)
+		if !ok {
+			break
+		}
+		pos = next
 		switch c.Type {
 		case "PLTE", "tRNS", "gAMA", "cHRM", "sRGB", "iCCP":
 			if !seenIDAT {
@@ -144,6 +159,8 @@ scan:
 			}
 			expectSeq++
 			cur.idats = append(cur.idats, c.Data[4:])
+		case "IEND":
+			break scan
 		}
 	}
 	if len(frames) == 0 {
