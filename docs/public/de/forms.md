@@ -120,4 +120,4 @@ core.VStack(core.Style{Gap: 4},
 )
 ```
 
-`cx.AnimateLayout` animiert das Einblenden der Meldung.
+`AnimateLayout` auf dem `Ref` der umgebenden Ansicht animiert das Einblenden der Meldung.

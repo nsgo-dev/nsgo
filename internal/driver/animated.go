@@ -293,13 +293,8 @@ type AnimationOp struct {
 	X, Y    uint32
 }
 
-// LayoutAnimation animates the frame changes, insertions and removals of
-// one commit on the platform, as React Native's LayoutAnimation does.
-// Create animates the views the commit inserts, Update those whose frame
-// changes, Delete those it removes; a nil phase leaves its changes
-// instant. OnEnd, when set, runs once on the engine goroutine after the
-// animation finishes (accounting for every configured phase's delay and
-// duration, or spring settling time; immediately under reduced motion).
+// LayoutAnimation animates the frame changes, insertions and removals of one commit in an element on the platform, as React Native's LayoutAnimation does (core's Ref.AnimateLayout).
+// Create animates the views the commit inserts, Update those whose frame changes, Delete those it removes; a nil phase leaves its changes instant. OnEnd, when set, runs once on the engine goroutine after the animation finishes (accounting for every configured phase's delay and duration, or spring settling time; immediately under reduced motion or when nothing moves).
 type LayoutAnimation struct {
 	Create, Update, Delete *LayoutTransition
 	OnEnd                  func()

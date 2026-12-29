@@ -25,10 +25,11 @@ core.View{Style: core.Style{
 
 ## 版面配置動畫
 
-`cx.AnimateLayout` 讓下一次變化中的移動、插入和刪除帶上動畫，類似 React Native 的 `LayoutAnimation`：
+`Ref.AnimateLayout` 讓下一次變化在一個元素裡引起的移動、插入和刪除帶上動畫，被它推開或改變大小的周圍視圖也一起動：
 
 ```go
-cx.AnimateLayout(core.LayoutAnimation{
+panel := &core.Ref{} // core.View{Ref: panel, …}
+panel.AnimateLayout(core.LayoutAnimation{
 	Update: &core.LayoutTransition{
 		Curve:        core.LayoutSpring,
 		Response:     280 * time.Millisecond,
@@ -37,6 +38,8 @@ cx.AnimateLayout(core.LayoutAnimation{
 })
 open.Set(!open.Get())
 ```
+
+同時發生的其他變化直接到位。這次呼叫只對緊接著的一次變化有效，所以兩者要寫在同一輪裡。互相推動的視圖一起移動，用最後一次呼叫的 `Update`。
 
 `core.LayoutEaseInEaseOutPreset` 等預設覆蓋常用的曲線。
 

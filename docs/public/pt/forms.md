@@ -120,4 +120,4 @@ core.VStack(core.Style{Gap: 4},
 )
 ```
 
-`cx.AnimateLayout` anima a entrada da mensagem.
+`AnimateLayout` no `Ref` da view que a contém anima a entrada da mensagem.

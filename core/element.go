@@ -133,7 +133,7 @@ type View struct {
 	ScrollTarget func() *Ref
 	// MatchID makes the view one with a view of the same ID that the
 	// commit inserting it removes, as SwiftUI's matchedGeometryEffect and
-	// Motion's layoutId: under Scope.AnimateLayout's Update, it moves and
+	// Motion's layoutId: under the Update of a Ref.AnimateLayout around it, it moves and
 	// resizes from the frame the removed view showed, which leaves at
 	// once, rather than appearing with Create. A thumbnail and the page
 	// it opens into share one, so the picture travels between them.

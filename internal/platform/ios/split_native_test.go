@@ -61,12 +61,12 @@ func startSplit(t *testing.T, keep bool) *splitApp {
 		sa.env = cx.Env()
 		sa.visibility = core.NewSignal(cx, base.AllColumns)
 		sa.compact = core.NewSignal(cx, core.Points(0))
-		removed := core.NewSignal(cx, false)
+		removed, all := core.NewSignal(cx, false), &core.Ref{}
 		sa.remove = func() {
-			cx.AnimateLayout(core.LayoutAnimation{Delete: &core.LayoutTransition{Duration: 10 * time.Second}})
+			all.AnimateLayout(core.LayoutAnimation{Delete: &core.LayoutTransition{Duration: 10 * time.Second}})
 			removed.Set(true)
 		}
-		return core.Dynamic(func(cx *core.Scope) core.Node {
+		return core.View{Ref: all, Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)}, Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
 			if removed.Get() {
 				return core.View{}
 			}
@@ -83,7 +83,7 @@ func startSplit(t *testing.T, keep bool) *splitApp {
 				Content:      splitStack(base.NewNav(cx, "messages")),
 				Detail:       splitStack(base.NewNav(cx, "message")),
 				Style:        core.Style{Width: core.Pct(100), Height: core.Pct(100)}}
-		})
+		})}}
 	})
 	return sa
 }

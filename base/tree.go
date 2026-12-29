@@ -622,7 +622,7 @@ func (t Tree) Render(cx *core.Scope) core.Node {
 			same := lastFlat == now
 			lastFlat = now
 			if same && t.Reveal && !env.ReduceMotion() {
-				cx.AnimateLayout(core.LayoutAnimation{Update: &revealTransition})
+				list.AnimateLayout(core.LayoutAnimation{Update: &revealTransition})
 			}
 		})
 	})

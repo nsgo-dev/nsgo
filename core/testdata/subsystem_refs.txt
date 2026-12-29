@@ -923,8 +923,8 @@ Tree.overlayPlaced hoistNode.beyond
 Tree.overlayPlaced hoistNode.placed
 Tree.overlayPlaced node.hidden
 Tree.overlayPlaced nodeExtra.hoist
-Tree.readEnv Scope.AnimateLayout
 Tree.readEnv Tree
+Tree.readEnv Tree.animateLayout
 Tree.readEnv node
 Tree.readEnv node.nodeExtra
 Tree.readEnv node.ownExtra

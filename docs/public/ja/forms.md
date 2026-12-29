@@ -120,4 +120,4 @@ core.VStack(core.Style{Gap: 4},
 )
 ```
 
-`cx.AnimateLayout` でメッセージをアニメーション付きで表示します。
+外側のビューの `Ref` で `AnimateLayout` を呼ぶと、メッセージをアニメーション付きで表示します。

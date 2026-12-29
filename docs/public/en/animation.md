@@ -25,10 +25,11 @@ core.View{Style: core.Style{
 
 ## Layout animation
 
-`cx.AnimateLayout` animates the next change's moves, insertions and removals, like React Native's `LayoutAnimation`:
+`Ref.AnimateLayout` animates what the next change moves, inserts and removes in an element, and what that pushes or resizes around it:
 
 ```go
-cx.AnimateLayout(core.LayoutAnimation{
+panel := &core.Ref{} // core.View{Ref: panel, …}
+panel.AnimateLayout(core.LayoutAnimation{
 	Update: &core.LayoutTransition{
 		Curve:        core.LayoutSpring,
 		Response:     280 * time.Millisecond,
@@ -38,7 +39,9 @@ cx.AnimateLayout(core.LayoutAnimation{
 open.Set(!open.Get())
 ```
 
-`core.LayoutEaseInEaseOutPreset` and the other presets cover the common curves. Set `OnEnd` on `LayoutAnimation` to run a callback once the longest configured phase completes (delays, durations and spring settling times included). When several calls precede one change, the last one's animation plays and each call's `OnEnd` runs once.
+Anything else that changes at the same time lands at once. The call is for the next change alone, so make both in the same turn. Views that push each other move together, on the last call's `Update`.
+
+`core.LayoutEaseInEaseOutPreset` and the other presets cover the common curves. Set `OnEnd` on `LayoutAnimation` to run a callback once the longest configured phase completes (delays, durations and spring settling times included). Each call's `OnEnd` runs once, at once when its change moves nothing.
 
 Use `ref.TransitionTime()` to query the longest style transition or finite keyframe animation duration on a mounted element (`View.OnTransitionEnd` waits for the same duration).
 

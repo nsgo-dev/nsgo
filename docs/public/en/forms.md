@@ -178,4 +178,4 @@ core.VStack(core.Style{Gap: 4},
 )
 ```
 
-`cx.AnimateLayout` animates the message in.
+`AnimateLayout` on the `Ref` of the view around it animates the message in.

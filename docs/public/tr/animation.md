@@ -25,10 +25,11 @@ core.View{Style: core.Style{
 
 ## Yerleşim animasyonu
 
-`cx.AnimateLayout`, sonraki değişikliğin taşımalarını, eklemelerini ve kaldırmalarını React Native'in `LayoutAnimation`'ı gibi canlandırır:
+`Ref.AnimateLayout`, sonraki değişikliğin bir öğenin içinde taşıdığı, eklediği ve kaldırdığı şeyleri ve bunun çevrede ittiği ya da yeniden boyutlandırdığı şeyleri canlandırır:
 
 ```go
-cx.AnimateLayout(core.LayoutAnimation{
+panel := &core.Ref{} // core.View{Ref: panel, …}
+panel.AnimateLayout(core.LayoutAnimation{
 	Update: &core.LayoutTransition{
 		Curve:        core.LayoutSpring,
 		Response:     280 * time.Millisecond,
@@ -37,6 +38,8 @@ cx.AnimateLayout(core.LayoutAnimation{
 })
 open.Set(!open.Get())
 ```
+
+Aynı anda değişen diğer her şey hemen yerini alır. Çağrı yalnızca bir sonraki değişiklik içindir, bu yüzden ikisini aynı turda yapın. Birbirini iten görünümler, son çağrının `Update` değeriyle birlikte hareket eder.
 
 `core.LayoutEaseInEaseOutPreset` ve diğer hazır ayarlar yaygın eğrileri kapsar.
 

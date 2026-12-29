@@ -120,4 +120,4 @@ core.VStack(core.Style{Gap: 4},
 )
 ```
 
-`cx.AnimateLayout` menganimasikan munculnya pesan.
+`AnimateLayout` pada `Ref` view yang memuatnya menganimasikan munculnya pesan.

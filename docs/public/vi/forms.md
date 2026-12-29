@@ -120,4 +120,4 @@ core.VStack(core.Style{Gap: 4},
 )
 ```
 
-`cx.AnimateLayout` tạo hoạt ảnh khi thông báo xuất hiện.
+Gọi `AnimateLayout` trên `Ref` của view bao quanh sẽ tạo hoạt ảnh khi thông báo xuất hiện.

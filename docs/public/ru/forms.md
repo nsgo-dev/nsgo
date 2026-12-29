@@ -120,4 +120,4 @@ core.VStack(core.Style{Gap: 4},
 )
 ```
 
-`cx.AnimateLayout` анимирует появление сообщения.
+`AnimateLayout` на `Ref` окружающего представления анимирует появление сообщения.

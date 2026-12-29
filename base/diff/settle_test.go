@@ -11,13 +11,13 @@ import (
 )
 
 // growingAnnotations shows a diff with an annotation of a height that changes, "grows", over one of a fixed height, "below".
-func growingAnnotations(t *testing.T, opts ...nsgotest.Option) (app *nsgotest.App, root *core.Scope, height *core.Signal[core.Points]) {
+func growingAnnotations(t *testing.T, opts ...nsgotest.Option) (app *nsgotest.App, root *core.Ref, height *core.Signal[core.Points]) {
 	t.Helper()
+	root = &core.Ref{}
 	text := strings.Repeat("line\n", 12)
 	app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		root = cx
 		height = core.NewSignal(cx, core.Points(40))
-		return core.View{Style: core.Style{Width: core.Pt(400), Height: core.Pt(600)}, Children: []core.Node{DiffView{
+		return core.View{Ref: root, Style: core.Style{Width: core.Pt(400), Height: core.Pt(600)}, Children: []core.Node{DiffView{
 			Unified:  true,
 			OldValue: func() string { return text },
 			NewValue: func() string { return "new\n" + text },

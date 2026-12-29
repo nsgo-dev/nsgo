@@ -851,19 +851,17 @@ var (
 	}
 )
 
-// layoutAnimEnd is one AnimateLayout call's OnEnd and the owner it runs under, kept apart from the animation, which a later call replaces.
-type layoutAnimEnd struct {
-	owner *Scope
-	fn    func()
-}
-
-// AnimateLayout animates the changes of the next commit with a: views move and resize, and appear and go, on the platform. A commit with no changes consumes the animation without animating later changes. Of several calls before that commit, the last one's phases play.
-// When a.OnEnd is set, it runs once on the engine goroutine under cx's owner after the longest phase of the animation that plays completes, even when a later call replaced a or the commit had no changes (accounting for phase delays, durations and the distance a spring's views travel; immediately under reduced motion).
-func (cx *Scope) AnimateLayout(a LayoutAnimation) {
-	t := cx.tree()
-	t.layoutAnim = &a
-	if a.OnEnd != nil {
-		t.layoutAnimEnds = append(t.layoutAnimEnds, layoutAnimEnd{cx.current(), a.OnEnd})
+// AnimateLayout animates what the next commit changes in the element and what it holds, and what those changes push or resize around it, on the platform: views move and resize on a.Update, and those that appear and go within it do on a.Create and a.Delete. Any other change of that commit lands at once. The call is for that commit alone, whether or not it moves anything, so change the tree in the same turn.
+//
+// Several calls play in one commit, each on what it covers, the nearest to a view when they nest. Calls on views that push each other share the Update of the last one, and of several calls on one element only the last plays. A view's own TransitionLayout or FollowTransition comes first.
+//
+// When a.OnEnd is set, it runs once on the engine goroutine under the calling code's owner after the call's longest phase completes (accounting for phase delays, durations and the distance a spring's views travel): at once under reduced motion or when nothing moves, and before AnimateLayout returns while the element is not mounted.
+func (r *Ref) AnimateLayout(a LayoutAnimation) {
+	if !r.placed() {
+		if a.OnEnd != nil {
+			a.OnEnd()
+		}
+		return
 	}
-	t.changed = true
+	r.t.animateLayout(r.n, a)
 }

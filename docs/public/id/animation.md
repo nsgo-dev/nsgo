@@ -25,10 +25,11 @@ core.View{Style: core.Style{
 
 ## Animasi tata letak
 
-`cx.AnimateLayout` menganimasikan perpindahan, penyisipan, dan penghapusan pada perubahan berikutnya, seperti `LayoutAnimation` di React Native:
+`Ref.AnimateLayout` menganimasikan apa yang dipindahkan, disisipkan, dan dihapus perubahan berikutnya di dalam sebuah elemen, serta apa yang terdorong atau berubah ukuran di sekitarnya:
 
 ```go
-cx.AnimateLayout(core.LayoutAnimation{
+panel := &core.Ref{} // core.View{Ref: panel, …}
+panel.AnimateLayout(core.LayoutAnimation{
 	Update: &core.LayoutTransition{
 		Curve:        core.LayoutSpring,
 		Response:     280 * time.Millisecond,
@@ -37,6 +38,8 @@ cx.AnimateLayout(core.LayoutAnimation{
 })
 open.Set(!open.Get())
 ```
+
+Hal lain yang berubah pada saat yang sama langsung berada di tempatnya. Panggilan ini hanya berlaku untuk perubahan berikutnya, jadi lakukan keduanya dalam giliran yang sama. View yang saling mendorong bergerak bersama, dengan `Update` dari panggilan terakhir.
 
 `core.LayoutEaseInEaseOutPreset` dan preset lain mencakup kurva umum.
 

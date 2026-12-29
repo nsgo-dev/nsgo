@@ -120,4 +120,4 @@ core.VStack(core.Style{Gap: 4},
 )
 ```
 
-`cx.AnimateLayout` mesajın girişini canlandırır.
+Çevreleyen görünümün `Ref`'inde `AnimateLayout` çağırmak mesajın girişini canlandırır.

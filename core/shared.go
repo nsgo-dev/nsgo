@@ -274,8 +274,7 @@ type (
 	KeyboardTaps = driver.KeyboardTaps
 	// KeyboardType picks a software keyboard.
 	KeyboardType = driver.KeyboardType
-	// LayoutAnimation animates the frame changes, insertions and removals of
-	// one commit on the platform, as React Native's LayoutAnimation does.
+	// LayoutAnimation animates the frame changes, insertions and removals of one commit in an element on the platform, as React Native's LayoutAnimation does (Ref.AnimateLayout).
 	LayoutAnimation = driver.LayoutAnimation
 	// LayoutCurve is how a layout change progresses.
 	LayoutCurve = driver.LayoutCurve

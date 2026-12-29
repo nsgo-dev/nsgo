@@ -25,10 +25,11 @@ core.View{Style: core.Style{
 
 ## Hoạt ảnh bố cục
 
-`cx.AnimateLayout` tạo hoạt ảnh cho việc di chuyển, chèn và xóa của thay đổi kế tiếp, như `LayoutAnimation` của React Native:
+`Ref.AnimateLayout` tạo hoạt ảnh cho những gì thay đổi kế tiếp di chuyển, chèn và xóa trong một phần tử, cùng những gì nó đẩy hoặc làm đổi kích thước xung quanh:
 
 ```go
-cx.AnimateLayout(core.LayoutAnimation{
+panel := &core.Ref{} // core.View{Ref: panel, …}
+panel.AnimateLayout(core.LayoutAnimation{
 	Update: &core.LayoutTransition{
 		Curve:        core.LayoutSpring,
 		Response:     280 * time.Millisecond,
@@ -37,6 +38,8 @@ cx.AnimateLayout(core.LayoutAnimation{
 })
 open.Set(!open.Get())
 ```
+
+Mọi thứ khác thay đổi cùng lúc sẽ vào chỗ ngay. Lệnh gọi chỉ áp dụng cho thay đổi kế tiếp, nên hãy làm cả hai trong cùng một lượt. Các view đẩy nhau sẽ di chuyển cùng nhau, theo `Update` của lệnh gọi cuối cùng.
 
 `core.LayoutEaseInEaseOutPreset` và các preset khác phủ các đường cong thông dụng.
 

@@ -25,10 +25,11 @@ core.View{Style: core.Style{
 
 ## レイアウトアニメーション
 
-`cx.AnimateLayout` は次の変更での移動、挿入、削除をアニメーションします。React Native の `LayoutAnimation` と同じです。
+`Ref.AnimateLayout` は、次の変更で要素の中に起こる移動、挿入、削除と、それが周りで押したり大きさを変えたりするものをアニメーションします。
 
 ```go
-cx.AnimateLayout(core.LayoutAnimation{
+panel := &core.Ref{} // core.View{Ref: panel, …}
+panel.AnimateLayout(core.LayoutAnimation{
 	Update: &core.LayoutTransition{
 		Curve:        core.LayoutSpring,
 		Response:     280 * time.Millisecond,
@@ -37,6 +38,8 @@ cx.AnimateLayout(core.LayoutAnimation{
 })
 open.Set(!open.Get())
 ```
+
+同時に起こるほかの変更はすぐに反映されます。呼び出しは次の変更だけに効くので、両方を同じターンで行ってください。互いに押し合うビューは、最後の呼び出しの `Update` で一緒に動きます。
 
 `core.LayoutEaseInEaseOutPreset` などのプリセットがよく使う曲線をカバーします。
 

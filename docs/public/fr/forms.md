@@ -120,4 +120,4 @@ core.VStack(core.Style{Gap: 4},
 )
 ```
 
-`cx.AnimateLayout` anime l'apparition du message.
+`AnimateLayout` sur le `Ref` de la vue englobante anime l'apparition du message.

@@ -25,10 +25,11 @@ core.View{Style: core.Style{
 
 ## Анимация раскладки
 
-`cx.AnimateLayout` анимирует перемещения, вставки и удаления следующего изменения, как `LayoutAnimation` в React Native:
+`Ref.AnimateLayout` анимирует то, что следующее изменение перемещает, вставляет и удаляет внутри элемента, и то, что оно при этом сдвигает или меняет в размере вокруг него:
 
 ```go
-cx.AnimateLayout(core.LayoutAnimation{
+panel := &core.Ref{} // core.View{Ref: panel, …}
+panel.AnimateLayout(core.LayoutAnimation{
 	Update: &core.LayoutTransition{
 		Curve:        core.LayoutSpring,
 		Response:     280 * time.Millisecond,
@@ -37,6 +38,8 @@ cx.AnimateLayout(core.LayoutAnimation{
 })
 open.Set(!open.Get())
 ```
+
+Всё остальное, что меняется одновременно, сразу встаёт на место. Вызов действует только на следующее изменение, поэтому делайте и то и другое в одном такте. Представления, которые сдвигают друг друга, движутся вместе, с `Update` последнего вызова.
 
 `core.LayoutEaseInEaseOutPreset` и другие предустановки покрывают обычные кривые.
 

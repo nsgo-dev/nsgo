@@ -17,14 +17,14 @@ func TestLayoutAnimationItems(t *testing.T) {
 		return View{TestID: id, MatchID: match, Style: Style{Height: Pt(height), FlexShrink: NoShrink}, Children: children}
 	}
 	for _, reduced := range []bool{false, true} {
-		var cx0 *Scope
+		all := &Ref{}
 		var on *Signal[bool]
 		h := newHost(t, Size{Width: 300, Height: 300}, func(cx *Scope) Node {
-			cx0, on = cx, NewSignal(cx, false)
+			on = NewSignal(cx, false)
 			show := func(when bool, n Node) Node {
 				return Show{When: func() bool { return on.Get() == when }, Then: func(*Scope) Node { return n }}
 			}
-			return View{Children: []Node{
+			return View{Ref: all, Children: []Node{
 				show(false, box("old", "", 20, box("old child", "", 10))),
 				show(false, box("source", "hero", 20)),
 				show(false, Modal{Children: []Node{box("old dialog", "", 10)}}),
@@ -54,7 +54,7 @@ func TestLayoutAnimationItems(t *testing.T) {
 			h.tree.SetEnvironment(Environment{ReduceMotion: true})
 			h.commit()
 		}
-		cx0.AnimateLayout(LayoutAnimation{Create: create, Update: update, Delete: leave})
+		all.AnimateLayout(LayoutAnimation{Create: create, Update: update, Delete: leave})
 		on.Set(true)
 		b := h.commit()
 		gone := map[string]NodeID{"old": ids["old"], "old child": ids["old child"], "source": ids["source"]}

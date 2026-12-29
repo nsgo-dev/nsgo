@@ -207,8 +207,9 @@ func (p AccordionPanel) Render(cx *core.Scope) core.Node {
 	if item := accordionItemKey.Use(cx); item != nil {
 		open = item.open
 	}
+	region := new(core.Ref)
 	var height core.Points
-	mounted := followOpen(cx, open, p.Reveal, func() core.Points { return height })
+	mounted := followOpen(cx, region, open, p.Reveal, func() core.Points { return height })
 	held := core.NewHolder(cx, func(*core.Scope) core.Node { return core.Group(p.Children) })
 	style := func() core.Style {
 		var s core.Style
@@ -239,7 +240,7 @@ func (p AccordionPanel) Render(cx *core.Scope) core.Node {
 			p.OnLayout(b)
 		}
 	}
-	return core.View{Class: p.Class, Style: p.Style, StyleFunc: style, Role: core.RoleRegion, Label: p.Label, LabelFunc: p.LabelFunc, TestID: p.TestID, OnLayout: layout, OnFocusIn: p.OnFocusIn, OnFocusOut: p.OnFocusOut, Tooltip: p.Tooltip,
+	return core.View{Ref: region, Class: p.Class, Style: p.Style, StyleFunc: style, Role: core.RoleRegion, Label: p.Label, LabelFunc: p.LabelFunc, TestID: p.TestID, OnLayout: layout, OnFocusIn: p.OnFocusIn, OnFocusOut: p.OnFocusOut, Tooltip: p.Tooltip,
 		AccessibilityElementsHidden: func() bool { return !open() },
 		Children:                    []core.Node{core.Show{When: func() bool { return mounted() || is(p.KeepMounted) }, Then: func(*core.Scope) core.Node { return held.Place() }}}}
 }

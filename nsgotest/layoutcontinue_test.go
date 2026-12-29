@@ -21,14 +21,14 @@ func TestPlainCommitKeepsLayoutMotion(t *testing.T) {
 		{"spring", core.LayoutTransition{Curve: core.LayoutSpring, Response: 300 * time.Millisecond, DampingRatio: 1}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			var cx0 *core.Scope
+			grows := &core.Ref{}
 			var a, b *core.Signal[core.Points]
-			box := func(id string, h *core.Signal[core.Points]) core.Node {
-				return core.View{TestID: id, StyleFunc: func() core.Style { return core.Style{Height: core.Pt(h.Get())} }}
+			box := func(id string, ref *core.Ref, h *core.Signal[core.Points]) core.Node {
+				return core.View{TestID: id, Ref: ref, StyleFunc: func() core.Style { return core.Style{Height: core.Pt(h.Get())} }}
 			}
 			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-				cx0, a, b = cx, core.NewSignal(cx, core.Points(100)), core.NewSignal(cx, core.Points(50))
-				return core.View{Children: []core.Node{box("a", a), box("b", b), box("c", b)}}
+				a, b = core.NewSignal(cx, core.Points(100)), core.NewSignal(cx, core.Points(50))
+				return core.View{Children: []core.Node{box("a", grows, a), box("b", nil, b), box("c", nil, b)}}
 			}, nsgotest.ManualFrames())
 			last := core.Points(0)
 			flush := func(at time.Duration) {
@@ -46,7 +46,7 @@ func TestPlainCommitKeepsLayoutMotion(t *testing.T) {
 				last = cs.Origin.Y
 			}
 			app.Post(func() {
-				cx0.AnimateLayout(core.LayoutAnimation{Update: &c.tr})
+				grows.AnimateLayout(core.LayoutAnimation{Update: &c.tr})
 				a.Set(200)
 			})
 			for at := time.Duration(0); at < 2*time.Second; at += step {
@@ -105,16 +105,16 @@ func TestPlainCommitAboveKeepsStyleTransition(t *testing.T) {
 func TestFramesThatLandDuringLayoutAnimation(t *testing.T) {
 	animation := core.LayoutAnimation{Update: &core.LayoutTransition{Curve: core.LayoutLinear, Duration: 10 * time.Second}}
 	start := func(t *testing.T) (*nsgotest.App, *core.Signal[core.Points]) {
-		var cx0 *core.Scope
+		grows := &core.Ref{}
 		var a, b *core.Signal[core.Points]
 		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-			cx0, a, b = cx, core.NewSignal(cx, core.Points(100)), core.NewSignal(cx, core.Points(50))
+			a, b = core.NewSignal(cx, core.Points(100)), core.NewSignal(cx, core.Points(50))
 			return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
-				core.View{StyleFunc: func() core.Style { return core.Style{Height: core.Pt(a.Get())} }},
+				core.View{Ref: grows, StyleFunc: func() core.Style { return core.Style{Height: core.Pt(a.Get())} }},
 				core.View{TestID: "b", StyleFunc: func() core.Style { return core.Style{Height: core.Pt(b.Get())} }},
 			}}
 		}, nsgotest.Size(400, 600), nsgotest.ManualFrames())
-		app.Post(func() { cx0.AnimateLayout(animation); a.Set(200) })
+		app.Post(func() { grows.AnimateLayout(animation); a.Set(200) })
 		app.Advance(time.Second)
 		if v := app.Find("id:b"); v.ShownFrame == v.Frame {
 			t.Fatal("b does not move")
@@ -139,11 +139,11 @@ func TestFramesThatLandDuringLayoutAnimation(t *testing.T) {
 		}
 	})
 	t.Run("recycled cells", func(t *testing.T) {
-		var cx0 *core.Scope
+		list := &core.Ref{}
 		var first *core.Signal[core.Points]
 		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-			cx0, first = cx, core.NewSignal(cx, core.Points(40))
-			return core.List{TestID: "list", Count: func() int { return 1000 }, Style: core.Style{Height: core.Pt(400)},
+			first = core.NewSignal(cx, core.Points(40))
+			return core.List{Ref: list, TestID: "list", Count: func() int { return 1000 }, Style: core.Style{Height: core.Pt(400)},
 				Row: func(cx *core.Scope, r core.ListRow) core.Node {
 					return core.View{StyleFunc: func() core.Style {
 						if r.Index() == 0 {
@@ -153,7 +153,7 @@ func TestFramesThatLandDuringLayoutAnimation(t *testing.T) {
 					}}
 				}}
 		}, nsgotest.Size(400, 400), nsgotest.ManualFrames())
-		app.Post(func() { cx0.AnimateLayout(animation); first.Set(80) })
+		app.Post(func() { list.AnimateLayout(animation); first.Set(80) })
 		app.Advance(time.Second)
 		// moving finds a view of a row that moves: what holds the rows is taller.
 		var moving func(v *nsgotest.View) *nsgotest.View

@@ -120,4 +120,4 @@ core.VStack(core.Style{Gap: 4},
 )
 ```
 
-`cx.AnimateLayout` 讓提示以動畫出現。
+在外層視圖的 `Ref` 上呼叫 `AnimateLayout`，提示就會以動畫出現。

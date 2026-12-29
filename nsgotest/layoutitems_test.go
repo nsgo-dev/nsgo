@@ -23,11 +23,10 @@ func inFlight(v *nsgotest.View) (moving []string) {
 
 // TestRecycledRowsLandAtOnce jumps a list in the commit of a layout animation: the cells that take other rows show them in their places, while a row that stays in its cell still moves with what is above it.
 func TestRecycledRowsLandAtOnce(t *testing.T) {
-	var cx0 *core.Scope
 	var tall *core.Signal[bool]
 	list := &core.Ref{}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		cx0, tall = cx, core.NewSignal(cx, false)
+		tall = core.NewSignal(cx, false)
 		return core.List{TestID: "list", Ref: list, Style: core.Style{Width: core.Pt(100), Height: core.Pt(400)}, Count: func() int { return 1000 }, EstimatedSize: 40,
 			Row: func(_ *core.Scope, r core.ListRow) core.Node {
 				return core.View{StyleFunc: func() core.Style {
@@ -41,7 +40,7 @@ func TestRecycledRowsLandAtOnce(t *testing.T) {
 	app.Settle()
 	animate := func(change func()) {
 		app.Post(func() {
-			cx0.AnimateLayout(core.LayoutAnimation{Update: &core.LayoutTransition{Curve: core.LayoutLinear, Duration: 400 * time.Millisecond}})
+			list.AnimateLayout(core.LayoutAnimation{Update: &core.LayoutTransition{Curve: core.LayoutLinear, Duration: 400 * time.Millisecond}})
 			change()
 		})
 		app.Settle()
@@ -97,10 +96,10 @@ func TestTreeRevealLandsRecycledRows(t *testing.T) {
 
 // TestOwnTransitionBeatsLayoutAnimation resizes a view with a TransitionLayout and moves a follower in the commit of a layout animation: both keep their own time, and a view with neither takes the animation's.
 func TestOwnTransitionBeatsLayoutAnimation(t *testing.T) {
-	var cx0 *core.Scope
+	all := &core.Ref{}
 	var on *core.Signal[bool]
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		cx0, on = cx, core.NewSignal(cx, false)
+		on = core.NewSignal(cx, false)
 		a, b := &core.Ref{}, &core.Ref{}
 		box := func(id string, tr core.Transition) core.Node {
 			return core.View{TestID: id, StyleFunc: func() core.Style {
@@ -111,7 +110,7 @@ func TestOwnTransitionBeatsLayoutAnimation(t *testing.T) {
 				return core.Style{Width: core.Pt(w), Height: core.Pt(40), Transition: tr}
 			}}
 		}
-		return core.View{Style: core.Style{Width: core.Pt(400), Height: core.Pt(200), AlignItems: core.AlignStart}, Children: []core.Node{
+		return core.View{Ref: all, Style: core.Style{Width: core.Pt(400), Height: core.Pt(200), AlignItems: core.AlignStart}, Children: []core.Node{
 			box("own", core.Transition{Properties: core.TransitionLayout, Easing: core.Linear, Duration: 200 * time.Millisecond}),
 			box("plain", core.Transition{}),
 			core.View{Ref: a, Style: core.Style{Width: core.Pt(40), Height: core.Pt(20)}},
@@ -132,7 +131,7 @@ func TestOwnTransitionBeatsLayoutAnimation(t *testing.T) {
 	app.Settle()
 	from := app.Find("id:mark").Frame
 	app.Post(func() {
-		cx0.AnimateLayout(core.LayoutAnimation{Update: &core.LayoutTransition{Curve: core.LayoutLinear, Duration: 800 * time.Millisecond}})
+		all.AnimateLayout(core.LayoutAnimation{Update: &core.LayoutTransition{Curve: core.LayoutLinear, Duration: 800 * time.Millisecond}})
 		on.Set(true)
 	})
 	app.Advance(0)

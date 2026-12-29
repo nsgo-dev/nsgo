@@ -25,10 +25,11 @@ core.View{Style: core.Style{
 
 ## Animation de mise en page
 
-`cx.AnimateLayout` anime les déplacements, insertions et suppressions du prochain changement, comme le `LayoutAnimation` de React Native :
+`Ref.AnimateLayout` anime ce que le prochain changement déplace, insère et supprime dans un élément, et ce que cela pousse ou redimensionne autour de lui :
 
 ```go
-cx.AnimateLayout(core.LayoutAnimation{
+panel := &core.Ref{} // core.View{Ref: panel, …}
+panel.AnimateLayout(core.LayoutAnimation{
 	Update: &core.LayoutTransition{
 		Curve:        core.LayoutSpring,
 		Response:     280 * time.Millisecond,
@@ -37,6 +38,8 @@ cx.AnimateLayout(core.LayoutAnimation{
 })
 open.Set(!open.Get())
 ```
+
+Tout ce qui change en même temps ailleurs prend place aussitôt. L'appel ne vaut que pour le prochain changement : faites les deux dans le même tour. Les vues qui se poussent bougent ensemble, avec l'`Update` du dernier appel.
 
 `core.LayoutEaseInEaseOutPreset` et les autres préréglages couvrent les courbes courantes.
 

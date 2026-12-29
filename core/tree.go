@@ -156,16 +156,17 @@ type Tree struct {
 	fullScreenErrors  []*screenErrorHandler
 	orientationErrors []*screenErrorHandler
 	anim              animations
-	layoutAnim        *LayoutAnimation
-	layoutAnimEnds    []layoutAnimEnd
-	layoutTravel      Points
+	layoutCalls       []layoutCall  // what Ref.AnimateLayout asked of the next commit
+	reframed          []reframed    // the views whose frames this commit changed
 	leaving           []leavingView // the tops of the subtrees this commit deleted
 	layoutEnds        map[uint64]func() bool
 	layoutEndSeq      uint64
 	fontScale         float32
 	// layoutUntil is when the last layout animation is over at the latest, and resized says the surface got another size since the last commit (resolveLayoutMotion).
 	layoutUntil time.Time
-	resized     bool
+	// layoutWas is layoutUntil as the commit began, as DevTools resolves its motion more than once.
+	layoutWas time.Time
+	resized   bool
 	// ratio is the device pixels per point layout rounds to.
 	ratio  float32
 	alerts map[uint32]alertWait

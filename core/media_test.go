@@ -326,11 +326,10 @@ func TestLayoutTransitionMovesTheFrameItsStyleChanges(t *testing.T) {
 
 func TestLayoutAnimationRidesTheNextBatch(t *testing.T) {
 	var wide *Signal[bool]
-	var cx0 *Scope
+	box := &Ref{}
 	h := newHost(t, Size{Width: 300, Height: 300}, func(cx *Scope) Node {
-		cx0 = cx
 		wide = NewSignal(cx, false)
-		return View{TestID: "box", StyleFunc: func() Style {
+		return View{Ref: box, TestID: "box", StyleFunc: func() Style {
 			if wide.Get() {
 				return Style{Width: Pt(200), Height: Pt(10)}
 			}
@@ -348,7 +347,7 @@ func TestLayoutAnimationRidesTheNextBatch(t *testing.T) {
 	if moves(h.commit()) != nil {
 		t.Fatal("animated without asking")
 	}
-	cx0.AnimateLayout(LayoutSpringPreset)
+	box.AnimateLayout(LayoutSpringPreset)
 	wide.Set(true)
 	if tr := moves(h.commit()); tr == nil || tr.Curve != driver.LayoutSpring {
 		t.Fatalf("layout animation %+v", tr)
@@ -413,11 +412,10 @@ func TestRubberBandClamp(t *testing.T) {
 
 func TestMatchedViewsCountAsOne(t *testing.T) {
 	var open *Signal[bool]
-	var cx0 *Scope
+	all := &Ref{}
 	h := newHost(t, Size{Width: 300, Height: 300}, func(cx *Scope) Node {
-		cx0 = cx
 		open = NewSignal(cx, false)
-		return Show{When: open.Get,
+		return View{Ref: all, Children: []Node{Show{When: open.Get,
 			Then: func(cx *Scope) Node {
 				return View{TestID: "page", Children: []Node{
 					View{TestID: "hero", MatchID: "photo", Style: Style{Width: Pt(300), Height: Pt(200)}},
@@ -426,7 +424,7 @@ func TestMatchedViewsCountAsOne(t *testing.T) {
 			Else: func(cx *Scope) Node {
 				return View{TestID: "thumb", MatchID: "photo", Style: Style{Width: Pt(40), Height: Pt(40)}}
 			},
-		}
+		}}}
 	})
 	h.commit()
 	thumb := h.find("thumb").id
@@ -454,7 +452,7 @@ func TestMatchedViewsCountAsOne(t *testing.T) {
 	h.commit()
 	thumb = h.find("thumb").id
 
-	cx0.AnimateLayout(LayoutEaseInEaseOutPreset)
+	all.AnimateLayout(LayoutEaseInEaseOutPreset)
 	open.Set(true)
 	m := matches(h.commit())
 	if len(m) != 1 || m[0].ID != h.find("hero").id || m[0].Before != thumb {
@@ -464,11 +462,10 @@ func TestMatchedViewsCountAsOne(t *testing.T) {
 
 func TestMatchedViewsPairOnlyWithinOneLayoutRoot(t *testing.T) {
 	var open *Signal[bool]
-	var cx0 *Scope
+	all := &Ref{}
 	h := newHost(t, Size{Width: 300, Height: 300}, func(cx *Scope) Node {
-		cx0 = cx
 		open = NewSignal(cx, false)
-		return View{Children: []Node{
+		return View{Ref: all, Children: []Node{
 			Show{When: open.Get,
 				Then: func(cx *Scope) Node {
 					return Modal{Children: []Node{
@@ -493,7 +490,7 @@ func TestMatchedViewsPairOnlyWithinOneLayoutRoot(t *testing.T) {
 	})
 	h.commit()
 	small := h.find("small").id
-	cx0.AnimateLayout(LayoutEaseInEaseOutPreset)
+	all.AnimateLayout(LayoutEaseInEaseOutPreset)
 	open.Set(true)
 	var m []driver.MountItem
 	for _, it := range h.commit().Items {

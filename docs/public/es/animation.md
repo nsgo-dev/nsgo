@@ -25,10 +25,11 @@ core.View{Style: core.Style{
 
 ## Animación de diseño
 
-`cx.AnimateLayout` anima los movimientos, inserciones y eliminaciones del siguiente cambio, como `LayoutAnimation` de React Native:
+`Ref.AnimateLayout` anima lo que el siguiente cambio mueve, inserta y elimina en un elemento, y lo que eso empuja o redimensiona a su alrededor:
 
 ```go
-cx.AnimateLayout(core.LayoutAnimation{
+panel := &core.Ref{} // core.View{Ref: panel, …}
+panel.AnimateLayout(core.LayoutAnimation{
 	Update: &core.LayoutTransition{
 		Curve:        core.LayoutSpring,
 		Response:     280 * time.Millisecond,
@@ -37,6 +38,8 @@ cx.AnimateLayout(core.LayoutAnimation{
 })
 open.Set(!open.Get())
 ```
+
+Lo demás que cambie a la vez queda en su sitio al instante. La llamada vale solo para el siguiente cambio, así que haz ambos en el mismo turno. Las vistas que se empujan entre sí se mueven juntas, con el `Update` de la última llamada.
 
 `core.LayoutEaseInEaseOutPreset` y los demás presets cubren las curvas habituales.
 

@@ -362,6 +362,10 @@ func (l Layer) Node() core.Node {
 		}
 		// The panel takes Starting until its motion in settles and Ending once it closes, reading them as the motion goes, as the Show's content is built once.
 		var wasKB core.Points = -1
+		panelRef := l.PanelRef
+		if panelRef == nil {
+			panelRef = new(core.Ref)
+		}
 		panelFn := func() core.Style {
 			var s core.Style
 			if l.Panel.Fn != nil {
@@ -398,7 +402,7 @@ func (l Layer) Node() core.Node {
 				}
 				if wasKB >= 0 && wasKB != kb {
 					d := core.Untracked(cx, env.KeyboardDuration)
-					cx.AnimateLayout(core.LayoutAnimation{Update: &core.LayoutTransition{Curve: core.LayoutKeyboard, Duration: d}})
+					panelRef.AnimateLayout(core.LayoutAnimation{Update: &core.LayoutTransition{Curve: core.LayoutKeyboard, Duration: d}})
 				}
 				wasKB = kb
 				if kb > 0 {
@@ -421,7 +425,7 @@ func (l Layer) Node() core.Node {
 			}
 		}
 		panel := core.View{
-			Ref:   l.PanelRef,
+			Ref:   panelRef,
 			Class: l.Panel.Class, ClassFunc: panelClassFn,
 			Style: panelPlace(l.Side).Merge(l.Panel.Style).Merge(core.Style{Animated: &core.AnimatedStyle{
 				TranslateX: m.x, TranslateY: translateY}}),

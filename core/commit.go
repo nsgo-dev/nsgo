@@ -76,7 +76,6 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		t.lastShared = false
 	}
 	t.items = t.items[:0]
-	t.layoutTravel = 0
 	if len(t.attachFitted) > 0 {
 		clear(t.attachFitted)
 	}
@@ -88,6 +87,7 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	t.layoutRuns = 0
 	t.commits++
 	t.commitStart = t.rt.clock.Now()
+	t.layoutWas = t.layoutUntil
 	t.appDeleted = false
 	if devtools.Available && t.devSource == nil {
 		if devtools.Enabled && t.devDrawn == nil {
@@ -145,7 +145,18 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	t.resolveLayoutMotion()
 	t.endTransits()
 	clear(t.leaving)
-	t.leaving, t.resized = t.leaving[:0], false
+	clear(t.reframed)
+	t.leaving, t.reframed, t.resized = t.leaving[:0], t.reframed[:0], false
+	// The calls end with the commit they were made for, whether or not it changes anything.
+	animated := len(t.layoutCalls) > 0
+	for i := range t.layoutCalls {
+		c := &t.layoutCalls[i]
+		for _, e := range c.ends {
+			t.scheduleLayoutEnd(e, c.takes())
+		}
+	}
+	clear(t.layoutCalls)
+	t.layoutCalls = t.layoutCalls[:0]
 	// Commands and late culling/reclaim may have queued parent overflow updates.
 	t.flushOverflow()
 	t.emitKeyEdgeScrolls()
@@ -218,7 +229,6 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		t.streak.Hold(t.rt.clock.Now())
 	}
 	if len(t.items) == 0 && (!devtools.Available || t.devNative == nil || !t.devNative.pending) {
-		t.clearLayoutAnim()
 		return nil
 	}
 	if len(t.items) > 0 {
@@ -252,8 +262,7 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		t.items = t.items[:0]
 		t.shrinkItems(len(items))
 	}
-	progressOnly := t.rt.commitProgressOnly && !t.rt.sawNonVideoProgress && t.layoutAnim == nil && !hasNonProgressItem(items)
-	t.clearLayoutAnim()
+	progressOnly := t.rt.commitProgressOnly && !t.rt.sawNonVideoProgress && !animated && !hasNonProgressItem(items)
 	var b *driver.MountBatch
 	if shared {
 		t.sharedBatch = driver.MountBatch{Root: t.view.id, Items: items, Causes: causes, DevOnly: devOnly, ProgressOnly: progressOnly}
@@ -313,28 +322,11 @@ func (t *Tree) endTransits() {
 	}
 }
 
-// clearLayoutAnim consumes the pending layout animation and schedules every waiting OnEnd.
-func (t *Tree) clearLayoutAnim() {
-	if t.layoutAnim == nil {
-		return
-	}
-	d := t.layoutAnim.EndFor(t.layoutTravel)
-	for _, e := range t.layoutAnimEnds {
-		t.scheduleLayoutEnd(e, d)
-	}
-	t.layoutAnim = nil
-	t.layoutAnimEnds = nil
-	t.layoutTravel = 0
-}
-
-// scheduleLayoutEnd runs e in d, the longest configured phase of the commit's layout animation (immediately under reduced motion or when no phase has a positive duration).
-func (t *Tree) scheduleLayoutEnd(e layoutAnimEnd, d time.Duration) {
+// scheduleLayoutEnd runs e in d.
+func (t *Tree) scheduleLayoutEnd(e layoutEnd, d time.Duration) {
 	owner := e.owner
-	if owner == nil || owner.Disposed() {
+	if owner.Disposed() {
 		return
-	}
-	if t.root.Env().reduce.GetUntracked() {
-		d = 0
 	}
 	t.layoutEndSeq++
 	id := t.layoutEndSeq
@@ -1904,7 +1896,7 @@ func (t *Tree) emit(n *node) bool {
 	}
 	if self && (first || n.frame != n.sent.frame) {
 		if !first {
-			t.layoutTravel = max(t.layoutTravel, frameTravel(n.sent.frame, n.frame))
+			t.reframed = append(t.reframed, reframed{n, n.sent.frame})
 		}
 		n.sent.frame = n.frame
 		t.items = append(t.items, driver.MountItem{Kind: driver.ItemFrame, ID: n.id, Frame: n.frame})
@@ -2740,10 +2732,10 @@ func matchRoot(n *node) *node {
 // MatchID of one it deletes in the same layout root (matchRoot), after
 // the inserts, so the backend has both in place, and before the deletes.
 // Frames in different roots are not in the same space, so a view in a
-// dialog never pairs with one under it. Only a layout animation's Update
-// moves it; otherwise the views come and go as any.
+// dialog never pairs with one under it. Only the Update of
+// a layout animation of a view around the new one moves it; otherwise the views come and go as any.
 func (t *Tree) emitMatches() {
-	if a := t.layoutAnim; a != nil && a.Update != nil && len(t.matchGone) > 0 && len(t.matchNew) > 0 {
+	if len(t.layoutCalls) > 0 && len(t.matchGone) > 0 && len(t.matchNew) > 0 {
 		type key struct {
 			match string
 			root  *node
@@ -2753,6 +2745,9 @@ func (t *Tree) emitMatches() {
 			gone[key{g.n.match, g.root}] = g.n
 		}
 		for _, n := range t.matchNew {
+			if c := t.layoutCallAround(n); c == nil || c.a.Update == nil {
+				continue
+			}
 			k := key{n.match, matchRoot(n)}
 			if g := gone[k]; g != nil && !n.deleted {
 				delete(gone, k)
@@ -2795,7 +2790,7 @@ func (t *Tree) emitDeletes() {
 	for _, id := range t.deleted {
 		if n := t.nodes[id]; n.created {
 			if p := n.sent.parent; p != nil && !p.deleted && n.kind != driver.KindModal {
-				t.leaving = append(t.leaving, leavingView{item: len(t.items), parent: p})
+				t.leaving = append(t.leaving, leavingView{item: len(t.items), n: n, parent: p})
 			}
 			t.items = append(t.items, driver.MountItem{Kind: driver.ItemDelete, ID: id})
 		}

@@ -20,12 +20,14 @@ import (
 func TestItemsMoveOnTheirTransitions(t *testing.T) {
 	var scope *core.Scope
 	var on *core.Signal[bool]
+	all := &core.Ref{}
 	box := func(c driver.Color, height core.Points) core.Node {
 		return core.View{Style: core.Style{Width: core.Pt(40), Height: core.Pt(height), Background: c}}
 	}
 	surface, err := testhost.Current().Open(func(cx *core.Scope) core.Node {
 		scope, on = cx, core.NewSignal(cx, false)
 		return core.View{
+			Ref:   all,
 			Style: core.Style{Width: core.Pct(100), Height: core.Pct(100), Background: core.RGB(0xffffff)},
 			Children: []core.Node{
 				core.Show{When: on.Get, Then: func(*core.Scope) core.Node { return box(core.RGB(0x00aa00), 80) }, Else: func(*core.Scope) core.Node { return box(core.RGB(0xcc0000), 40) }},
@@ -76,7 +78,7 @@ func TestItemsMoveOnTheirTransitions(t *testing.T) {
 		}
 	}
 	scope.Post(func() {
-		scope.AnimateLayout(core.LayoutAnimation{
+		all.AnimateLayout(core.LayoutAnimation{
 			Create: &core.LayoutTransition{Curve: core.LayoutLinear, Duration: 6 * time.Second},
 			Update: &core.LayoutTransition{Curve: core.LayoutLinear, Duration: 6 * time.Second},
 			Delete: &core.LayoutTransition{Curve: core.LayoutLinear, Duration: 6 * time.Second},

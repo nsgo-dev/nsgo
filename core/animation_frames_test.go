@@ -133,14 +133,14 @@ func TestOnTransitionEndWaitsForFiniteKeyframeAnimation(t *testing.T) {
 
 func TestAnimateLayoutOnEndAccountsForPhaseDelaysAndDurations(t *testing.T) {
 	var wide *Signal[bool]
-	var rootScope *Scope
+	box := &Ref{}
 	var ended []time.Duration
 	var start time.Time
 
 	h := newHost(t, Size{Width: 200, Height: 200}, func(s *Scope) Node {
-		rootScope = s
 		wide = NewSignal(s, false)
 		return View{
+			Ref: box,
 			StyleFunc: func() Style {
 				w := Pt(40)
 				if wide.Get() {
@@ -153,7 +153,7 @@ func TestAnimateLayoutOnEndAccountsForPhaseDelaysAndDurations(t *testing.T) {
 	h.commit()
 	start = h.clock.Now()
 
-	rootScope.AnimateLayout(LayoutAnimation{
+	box.AnimateLayout(LayoutAnimation{
 		Create: &LayoutTransition{Curve: LayoutLinear, Delay: 100 * time.Millisecond, Duration: 150 * time.Millisecond},
 		Update: &LayoutTransition{Curve: LayoutLinear, Delay: 400 * time.Millisecond, Duration: 500 * time.Millisecond},
 		Delete: &LayoutTransition{Curve: LayoutLinear, Duration: 200 * time.Millisecond},
@@ -186,7 +186,7 @@ func TestAnimateLayoutOnEndAccountsForPhaseDelaysAndDurations(t *testing.T) {
 	h.tree.SetEnvironment(Environment{ReduceMotion: true})
 	ended = nil
 	start = h.clock.Now()
-	rootScope.AnimateLayout(LayoutAnimation{
+	box.AnimateLayout(LayoutAnimation{
 		Update: &LayoutTransition{Curve: LayoutLinear, Delay: 400 * time.Millisecond, Duration: 500 * time.Millisecond},
 		OnEnd: func() {
 			ended = append(ended, h.clock.Now().Sub(start))
@@ -203,13 +203,13 @@ func TestAnimateLayoutOnEndAccountsForPhaseDelaysAndDurations(t *testing.T) {
 
 func TestAnimateLayoutRunsEveryOnEnd(t *testing.T) {
 	var wide *Signal[bool]
-	var root, inner *Scope
+	root, inner := &Ref{}, &Ref{}
 	var ended []string
 	var start time.Time
 	h := newHost(t, Size{Width: 200, Height: 200}, func(s *Scope) Node {
-		root = s
 		wide = NewSignal(s, false)
 		return View{
+			Ref: root,
 			StyleFunc: func() Style {
 				if wide.Get() {
 					return Style{Width: Pt(120)}
@@ -217,14 +217,13 @@ func TestAnimateLayoutRunsEveryOnEnd(t *testing.T) {
 				return Style{Width: Pt(40)}
 			},
 			Children: []Node{Show{When: func() bool { return true }, Then: func(s *Scope) Node {
-				inner = s
-				return View{}
+				return View{Ref: inner}
 			}}},
 		}
 	})
 	h.commit()
-	animate := func(s *Scope, name string, d time.Duration) {
-		s.AnimateLayout(LayoutAnimation{
+	animate := func(r *Ref, name string, d time.Duration) {
+		r.AnimateLayout(LayoutAnimation{
 			Update: &LayoutTransition{Curve: LayoutLinear, Duration: d},
 			OnEnd:  func() { ended = append(ended, name+" "+h.clock.Now().Sub(start).String()) },
 		})
@@ -260,13 +259,12 @@ func TestAnimateLayoutRunsEveryOnEnd(t *testing.T) {
 }
 
 func TestAnimateLayoutWithNothingToAnimateIsConsumed(t *testing.T) {
-	var root *Scope
+	box := &Ref{}
 	var wide *Signal[bool]
 	ended := 0
 	h := newHost(t, Size{Width: 300, Height: 300}, func(cx *Scope) Node {
-		root = cx
 		wide = NewSignal(cx, false)
-		return View{TestID: "box", StyleFunc: func() Style {
+		return View{Ref: box, TestID: "box", StyleFunc: func() Style {
 			w := Pt(100)
 			if wide.Get() {
 				w = Pt(200)
@@ -275,20 +273,18 @@ func TestAnimateLayoutWithNothingToAnimateIsConsumed(t *testing.T) {
 		}}
 	})
 	h.commit()
-	root.AnimateLayout(LayoutAnimation{
+	box.AnimateLayout(LayoutAnimation{
 		Update: &LayoutTransition{Curve: LayoutLinear, Duration: 400 * time.Millisecond},
 		OnEnd:  func() { ended++ },
 	})
 	if b := h.commit(); b != nil && len(b.Items) != 0 {
 		t.Fatalf("empty layout animation batch has %d items", len(b.Items))
 	}
-	if !h.tree.PendingTransitionEnds() {
-		t.Fatal("expected PendingTransitionEnds while the empty commit's OnEnd waits")
-	}
-	h.clock.Advance(400 * time.Millisecond)
+	// Nothing moves, so there is nothing to wait for.
+	h.clock.Advance(0)
 	h.drain()
 	if ended != 1 {
-		t.Fatalf("OnEnd ran %d times after an empty commit, want 1", ended)
+		t.Fatalf("OnEnd ran %d times right after an empty commit, want 1", ended)
 	}
 	if h.tree.PendingTransitionEnds() {
 		t.Fatal("expected PendingTransitionEnds=false after the empty commit's OnEnd")

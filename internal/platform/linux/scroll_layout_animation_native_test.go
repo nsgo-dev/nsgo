@@ -17,9 +17,10 @@ func TestScrollGrowingInALayoutAnimationStaysWithinItsContent(t *testing.T) {
 	}
 	var wide *core.Signal[bool]
 	var root *core.Scope
+	all := &core.Ref{}
 	w := startTestWindow(t, func(cx *core.Scope) core.Node {
 		wide, root = core.NewSignal(cx, false), cx
-		return core.View{Style: core.Style{Direction: core.Column, AlignItems: core.AlignStart}, Children: []core.Node{
+		return core.View{Ref: all, Style: core.Style{Direction: core.Column, AlignItems: core.AlignStart}, Children: []core.Node{
 			core.Scroll{TestID: "strip", Horizontal: true,
 				StyleFunc: func() core.Style {
 					width := core.Pt(100)
@@ -63,7 +64,7 @@ func TestScrollGrowingInALayoutAnimationStaysWithinItsContent(t *testing.T) {
 
 	animated := false
 	root.Post(func() {
-		root.AnimateLayout(core.LayoutLinearPreset)
+		all.AnimateLayout(core.LayoutLinearPreset)
 		wide.Set(true)
 	})
 	waitFor("the strip did not grow", func() bool {
