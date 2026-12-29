@@ -108,7 +108,7 @@ type Composer struct {
 	// so the card stays light.
 	Glass bool
 	State *ConversationState
-	// TestID names the composer; its editor is TestID+"-input" and its suggestions TestID+"-suggestions", or "composer" and "composer-suggestions" when TestID is empty.
+	// TestID names the composer; its editor is TestID+"-input", its suggestions TestID+"-suggestions", and its Send and Stop buttons TestID+"-send" and TestID+"-stop", or "composer", "composer-suggestions", "composer-send" and "composer-stop" when TestID is empty.
 	TestID string
 }
 
@@ -286,10 +286,10 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 	} else {
 		submitFunc = func() core.SubmitBehavior { return resolve(m.SubmitBehaviorFunc()) }
 	}
-	// Parts are named after the composer's TestID, so two composers' editors differ.
-	editorID, suggestionsID := "composer", "composer-suggestions"
+	// Parts are named after the composer's TestID, so two composers' parts differ and Send never hands its view and focus on to Stop.
+	editorID, suggestionsID, sendID, stopID := "composer", "composer-suggestions", "composer-send", "composer-stop"
 	if m.TestID != "" {
-		editorID, suggestionsID = m.TestID+"-input", m.TestID+"-suggestions"
+		editorID, suggestionsID, sendID, stopID = m.TestID+"-input", m.TestID+"-suggestions", m.TestID+"-send", m.TestID+"-stop"
 	}
 	var editor core.Node
 	if tokenMode {
@@ -386,7 +386,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 	}
 	action := core.Dynamic(func(cx *core.Scope) core.Node {
 		if running() && !hasContent() {
-			return chatPill{Label: m.StopLabel, LabelFunc: m.StopLabelFunc, Disabled: m.StopDisabled, OnPress: m.OnStop, Background: func() core.Color {
+			return chatPill{Label: m.StopLabel, LabelFunc: m.StopLabelFunc, Disabled: m.StopDisabled, TestID: stopID, OnPress: m.OnStop, Background: func() core.Color {
 				if is(m.StopDisabled) {
 					return chatOverlayStrong
 				}
@@ -398,7 +398,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 				return core.ColorDanger
 			}}
 		}
-		return chatPill{Label: m.SendLabel, LabelFunc: m.SendLabelFunc, Disabled: func() bool { return !canSend() }, OnPress: send, Background: func() core.Color {
+		return chatPill{Label: m.SendLabel, LabelFunc: m.SendLabelFunc, Disabled: func() bool { return !canSend() }, TestID: sendID, OnPress: send, Background: func() core.Color {
 			if canSend() {
 				return ui.ColorAccentFill
 			}
@@ -664,13 +664,14 @@ type chatPill struct {
 	Label                  string
 	LabelFunc              func() string
 	Disabled               func() bool
+	TestID                 string
 	OnPress                func()
 	Background, Foreground func() core.Color
 }
 
 // Render implements core.Node.
 func (p chatPill) Render(_ *core.Scope) core.Node {
-	return base.Button{Label: p.Label, LabelFunc: p.LabelFunc, Disabled: p.Disabled, OnPress: func(core.PressEvent) {
+	return base.Button{Label: p.Label, LabelFunc: p.LabelFunc, Disabled: p.Disabled, TestID: p.TestID, OnPress: func(core.PressEvent) {
 		if p.OnPress != nil {
 			p.OnPress()
 		}
