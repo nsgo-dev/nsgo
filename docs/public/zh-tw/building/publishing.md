@@ -23,7 +23,7 @@ curl -fsSL https://github.com/me/hello/releases/latest/download/install.sh | sh 
 irm https://github.com/me/hello/releases/latest/download/install.ps1 | iex         # Windows
 ```
 
-指令碼先校驗校驗和，再使用磁碟映像、Linux 包管理器或靜默的 Windows 安裝程式。`HELLO_VERSION=1.1.0`（你的應用程式名大寫）指定版本。
+指令碼先校驗校驗和，再使用磁碟映像、Linux 包管理器或靜默的 Windows 安裝程式。`HELLO_VERSION=1.1.0`（你的應用程式名大寫）指定版本。指令碼涵蓋 `build.targets` 中的所有桌面系統，所以多台機器用 `-target` 各建置一部分時，上傳其中任意一台的指令碼即可。
 
 ## 發佈到 itch.io
 

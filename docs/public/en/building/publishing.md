@@ -23,7 +23,7 @@ curl -fsSL https://github.com/me/hello/releases/latest/download/install.sh | sh 
 irm https://github.com/me/hello/releases/latest/download/install.ps1 | iex         # Windows
 ```
 
-The scripts check checksums, then use the disk image, the Linux package manager or the silent Windows installer. `HELLO_VERSION=1.1.0` (your app's name in capitals) picks a release.
+The scripts check checksums, then use the disk image, the Linux package manager or the silent Windows installer. `HELLO_VERSION=1.1.0` (your app's name in capitals) picks a release. The scripts cover every desktop system in `build.targets`, so when several machines each build some of them with `-target`, upload the scripts from any one.
 
 ## Publish on itch.io
 
