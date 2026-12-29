@@ -509,7 +509,7 @@ func mprisGetProperty(conn, sender, path, iface, property, errPtr, data uintptr)
 		case "Identity":
 			return gVariantNewString(cstr(mprisIdentity(title, appID)))
 		case "DesktopEntry":
-			return gVariantNewString(cstr(appID))
+			return gVariantNewString(cstr(desktopAppID(appID)))
 		case "SupportedUriSchemes", "SupportedMimeTypes":
 			return menuArray("s", nil)
 		}

@@ -71,6 +71,8 @@ type Options struct {
 	Name string
 	// InstanceKey scopes the single-instance lock; empty keeps one lock per ID.
 	InstanceKey string
+	// DesktopEntry names the desktop entry the process belongs to, without .desktop; empty takes ID (nsgo.DesktopEntry).
+	DesktopEntry string
 	// ShortcutLinks are app URLs passed via --nsgo-shortcut=<link> from a .desktop Action.
 	ShortcutLinks []string
 	// LaunchFiles replaces the command-line file scan (nsgo.LaunchFiles).
@@ -700,6 +702,9 @@ func start(app engine.App, opts Options) (*window, error) {
 	}
 	if err := openLibs(); err != nil {
 		return nil, fmt.Errorf("the Linux backend needs GTK 4, Pango and Cairo: %w", err)
+	}
+	if opts.DesktopEntry != "" {
+		desktopEntry = opts.DesktopEntry
 	}
 	setProgramIdentity(desktopAppID(opts.ID))
 	runtime.LockOSThread()

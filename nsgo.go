@@ -113,6 +113,11 @@ func InstanceKey(key string) Option {
 	return func(o *options) { o.platform.InstanceKey = key }
 }
 
+// DesktopEntry names the installed desktop entry this process belongs to on Linux, without its .desktop suffix. Set it when one binary ships under several entries, such as editions installed side by side, so that docks, notifications and portals show each run as its own entry. The name is the windows' Wayland app ID and X11 class; core.App().ID, the app's storage and the single-instance lock keep the app's ID. Without it the entry is the app's ID, and in a Flatpak it is always the Flatpak's. Other targets ignore it.
+func DesktopEntry(name string) Option {
+	return func(o *options) { o.platform.DesktopEntry = name }
+}
+
 // LaunchFiles replaces Run's command-line file scan on macOS, Windows and Linux.
 // By default the scan takes existing files and directories (including local
 // file URLs) before the first "--" and delivers their absolute paths to
