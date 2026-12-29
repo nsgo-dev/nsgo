@@ -16,10 +16,11 @@ type leavingView struct {
 	n, parent *node
 }
 
-// reframed is a view whose frame the commit changed, and the frame it had before.
+// reframed is a view whose frame the commit changed, the frame it had before, and whether that is the empty one of a view hidden until now.
 type reframed struct {
-	n   *node
-	was Bounds
+	n     *node
+	was   Bounds
+	shown bool
 }
 
 // layoutCall is what a Ref.AnimateLayout asks of the next commit: to animate what changes in n and what that pushes or resizes around it.
@@ -282,7 +283,7 @@ func (n *node) ledBy() *node {
 
 // resolveLayoutMotion sets what the items of this commit animate on as their Payload. DevTools has it run after each round too, so it works out every item anew.
 //
-// A frame lands at once when its view is new, a modal or in a list's cell that now shows another row, whose old frame was that row's. Else it moves on the view's own transition (TransitionLayout, FollowTransition), else on the Update of the call that moves it (layoutCall), and else goes on with the motion the view may be in (driver.LayoutContinue), so what moves together stays together, unless the surface got another size. Within a view with a call, the top view of each subtree the commit adds appears on Create, that of each it deletes leaves on Delete, and a match moves on Update; modals do none of it. Reduced motion lands everything.
+// A frame lands at once when its view is new, a modal or in a list's cell that now shows another row, whose old frame was that row's, and when DisplayNone hides the view or hid it until this commit, as a hidden view's frame is empty. Else it moves on the view's own transition (TransitionLayout, FollowTransition), else on the Update of the call that moves it (layoutCall), and else goes on with the motion the view may be in (driver.LayoutContinue), so what moves together stays together, unless the surface got another size. Within a view with a call, the top view of each subtree the commit adds appears on Create, that of each it deletes leaves on Delete, and a match moves on Update; modals do none of it. Reduced motion lands everything.
 func (t *Tree) resolveLayoutMotion() {
 	ongoing := t.commitStart.Before(t.layoutWas) && !t.resized
 	if !ongoing && len(t.layoutCalls) == 0 && len(t.transits) == 0 && !t.followersMove() || t.root.Env().reduce.GetUntracked() {
@@ -294,6 +295,15 @@ func (t *Tree) resolveLayoutMotion() {
 		return tr
 	}
 	var created map[NodeID]bool
+	var shown map[*node]bool // hidden until now
+	for _, r := range t.reframed {
+		if r.shown {
+			if shown == nil {
+				shown = map[*node]bool{}
+			}
+			shown[r.n] = true
+		}
+	}
 	var replaced []NodeID // by a match, so hidden already
 	leaving := t.leaving
 	for i := range t.items {
@@ -336,7 +346,7 @@ func (t *Tree) resolveLayoutMotion() {
 			}
 		case driver.ItemFrame:
 			n := t.node(it.ID)
-			if created[it.ID] || n == nil || n.kind == driver.KindModal || t.showsAnotherRow(n) {
+			if created[it.ID] || n == nil || n.kind == driver.KindModal || n.hidden || shown[n] || t.showsAnotherRow(n) {
 				break
 			}
 			if tr = n.ownFrameTransition(); tr == nil {

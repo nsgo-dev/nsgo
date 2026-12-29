@@ -1903,7 +1903,7 @@ func (t *Tree) emit(n *node) bool {
 	}
 	if self && (first || n.frame != n.sent.frame) {
 		if !first {
-			t.reframed = append(t.reframed, reframed{n, n.sent.frame})
+			t.reframed = append(t.reframed, reframed{n, n.sent.frame, n.sent.hidden && !n.hidden})
 		}
 		n.sent.frame = n.frame
 		t.items = append(t.items, driver.MountItem{Kind: driver.ItemFrame, ID: n.id, Frame: n.frame})
@@ -1912,6 +1912,9 @@ func (t *Tree) emit(n *node) bool {
 			t.laidOut = append(t.laidOut, n)
 		}
 		moved = true
+	}
+	if self {
+		n.sent.hidden = n.hidden
 	}
 	return moved
 }

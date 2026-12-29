@@ -355,3 +355,41 @@ func TestAnimateLayoutTakesAnchoredOverlays(t *testing.T) {
 		t.Errorf("the overlay of the other anchor moves over %d ms, want it at once (%v)", ms, got)
 	}
 }
+
+// TestAnimateLayoutLandsWhatWasHidden hides and shows a panel beside a pane with a call: the pane moves over and back, while the panel, which has an empty frame as long as it is hidden, lands at once with what it holds instead of growing out of the corner.
+func TestAnimateLayoutLandsWhatWasHidden(t *testing.T) {
+	for _, own := range []bool{false, true} {
+		t.Run(fmt.Sprintf("own transition %v", own), func(t *testing.T) {
+			var shown *Signal[bool]
+			s := newScopeHost(t, func(s *scopeHost, cx *Scope) Node {
+				shown = NewSignal(cx, true)
+				return s.group("row", Style{Direction: Row, Width: Pt(400), Height: Pt(100)},
+					s.group("pane", Style{FlexGrow: 1}),
+					View{TestID: "panel", StyleFunc: func() Style {
+						st := Style{Width: Pt(100), Padding: All(10)}
+						if own {
+							st.Transition = Transition{Properties: TransitionLayout, Duration: 50 * time.Millisecond}
+						}
+						if !shown.Get() {
+							st.Display = DisplayNone
+						}
+						return st
+					}, Children: []Node{s.box(cx, "inside", 20)}})
+			})
+			for range 2 {
+				for _, on := range []bool{false, true} {
+					s.clock.Advance(time.Minute)
+					s.ref("row").AnimateLayout(updateOver(100))
+					shown.Set(on)
+					s.wantMoves(t, fmt.Sprintf("shown %v", on), map[string]int{"pane": 100, "panel": 0, "inside": 0})
+				}
+			}
+
+			// Once it shows, it moves as any other view.
+			s.clock.Advance(time.Minute)
+			s.ref("inside").AnimateLayout(updateOver(100))
+			s.heights["inside"].Set(40)
+			s.wantMoves(t, "later", map[string]int{"inside": 100})
+		})
+	}
+}

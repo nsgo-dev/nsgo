@@ -1663,6 +1663,8 @@ type sent struct {
 	overflow  Bounds // the area ItemOverflow last gave
 	// transformed is the flag ItemOverflow last gave.
 	transformed bool
+	// hidden is set while the view is hidden, and its frame empty.
+	hidden bool
 	// removed is set from removal until the view is inserted again.
 	removed bool
 	// treeOrder is set while ItemTreeOrder gave the children an order of the tree's own.
