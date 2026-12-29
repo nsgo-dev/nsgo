@@ -45,6 +45,7 @@ import android.net.NetworkCapabilities;
 import android.net.LinkProperties;
 import android.net.LocalSocket;
 import android.net.Network;
+import android.net.Uri;
 import android.os.Build;
 import android.os.StatFs;
 import android.os.storage.StorageManager;
