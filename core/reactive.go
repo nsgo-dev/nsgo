@@ -60,16 +60,14 @@ type Scope struct {
 	park *parking
 	// keyMark is the Tree.keyMarks round that wants this scope's key place
 	// (keyPlacesOf), so the walk tells it apart without a map.
-	keyMark uint64
-	// keyReadMark is the Tree.keyMarks round of a modal-aware key read's keyPlacesFor.
-	keyReadMark uint64
-	timerMu     sync.Mutex
-	removed     int32 // how many in cleanups cleanup.remove left as holes, so the rest keep their order
-	timerCount  atomic.Int32
-	disposed    atomic.Bool
-	dead        bool
-	disposing   bool
-	cleaning    bool
+	keyMark    uint64
+	timerMu    sync.Mutex
+	removed    int32 // how many in cleanups cleanup.remove left as holes, so the rest keep their order
+	timerCount atomic.Int32
+	disposed   atomic.Bool
+	dead       bool
+	disposing  bool
+	cleaning   bool
 	// everTimed is set on the graph goroutine once AfterFunc arms a timer on this
 	// scope, avoiding atomic timerCount loads and preventing reuse of a scope a
 	// timer callback may still reference.

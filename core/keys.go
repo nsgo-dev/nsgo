@@ -949,12 +949,12 @@ func (t *Tree) keyPlaces() *keyPlaces {
 
 // keyPlacesFor reads where o's views show without recording other owners or leaving the back handler cache's marks stale.
 func (t *Tree) keyPlacesFor(o *Scope) *keyPlaces {
-	t.keyMarks++
-	round := t.keyMarks
+	// A set of its own rather than a mark in Scope, which every computation holds and would pay for.
+	chain := map[*Scope]bool{}
 	for s := o; s != nil; s = s.parent {
-		s.keyReadMark = round
+		chain[s] = true
 	}
-	return t.keyPlacesOfRead(round)
+	return t.keyPlacesWanted(func(s *Scope) bool { return chain[s] })
 }
 
 // keyPlacesSignal is the signal KeysDownIn and its siblings read for modal coverage, made on first use.
@@ -1005,28 +1005,12 @@ func (t *Tree) markKeyPlaces() (round uint64, mark func(*Scope)) {
 // the tree. shows answers as keyPlaces' does for an owner whose scope and
 // every scope around it are marked.
 func (t *Tree) keyPlacesOf(round uint64) *keyPlaces {
-	return t.keyPlacesOfRound(round, false)
+	return t.keyPlacesWanted(func(s *Scope) bool { return s != nil && (round == 0 || s.keyMark == round) })
 }
 
-// keyPlacesOfRead reads keyPlacesOf for the scopes keyPlacesFor marked.
-func (t *Tree) keyPlacesOfRead(round uint64) *keyPlaces {
-	return t.keyPlacesOfRound(round, true)
-}
-
-func (t *Tree) keyPlacesOfRound(round uint64, read bool) *keyPlaces {
+// keyPlacesWanted is keyPlaces for the scopes that wants reports, which it may ask about nil.
+func (t *Tree) keyPlacesWanted(wants func(*Scope) bool) *keyPlaces {
 	p := &keyPlaces{of: make(map[*Scope]keyPlace)}
-	wants := func(s *Scope) bool {
-		if s == nil {
-			return false
-		}
-		if round == 0 {
-			return true
-		}
-		if read {
-			return s.keyReadMark == round
-		}
-		return s.keyMark == round
-	}
 	for _, n := range t.nodes {
 		if n != nil && !n.deleted && wants(n.owner) {
 			p.of[n.owner] |= ownsView
