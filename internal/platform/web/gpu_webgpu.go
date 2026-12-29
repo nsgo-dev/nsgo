@@ -1122,17 +1122,24 @@ func (b *webgpuBackend) createPipeline(id driver.GPUID, desc driver.GPUPipelineD
 	if len(desc.Layouts) > 0 {
 		texTypes := map[[2]uint32]shaderir.BasicType{}
 		sampled := map[[2]uint32]bool{}
+		nonFilteringSamplers := map[[2]uint32]bool{}
 		for _, ir := range []*shaderir.Program{desc.Vertex.IR, desc.Fragment.IR} {
 			if ir == nil {
 				continue
 			}
 			throughSampler := ir.SampledTextures()
+			depthSamplers := ir.DepthSamplers()
 			for i, bd := range ir.Bindings {
-				if bd.Kind == shaderir.BindingTexture {
+				switch bd.Kind {
+				case shaderir.BindingTexture:
 					if throughSampler[i] {
 						sampled[[2]uint32{bd.Group, bd.Binding}] = true
 					}
 					texTypes[[2]uint32{bd.Group, bd.Binding}] = bd.Type.Main
+				case shaderir.BindingSampler:
+					if depthSamplers[i] {
+						nonFilteringSamplers[[2]uint32{bd.Group, bd.Binding}] = true
+					}
 				}
 			}
 		}
@@ -1145,10 +1152,15 @@ func (b *webgpuBackend) createPipeline(id driver.GPUID, desc driver.GPUPipelineD
 			}
 			needSpec := false
 			for _, e := range l.desc.Entries {
-				if e.Type == driver.GPUBindingTexture {
-					if bt, ok := texTypes[[2]uint32{uint32(groupIdx), e.Binding}]; ok && (bt != shaderir.Texture2D && bt != shaderir.Texture || !sampled[[2]uint32{uint32(groupIdx), e.Binding}]) {
+				at := [2]uint32{uint32(groupIdx), e.Binding}
+				switch e.Type {
+				case driver.GPUBindingTexture:
+					if bt, ok := texTypes[at]; ok && (bt != shaderir.Texture2D && bt != shaderir.Texture || !sampled[at]) {
 						needSpec = true
-						break
+					}
+				case driver.GPUBindingSampler:
+					if nonFilteringSamplers[at] {
+						needSpec = true
 					}
 				}
 			}
@@ -1194,7 +1206,11 @@ func (b *webgpuBackend) createPipeline(id driver.GPUID, desc driver.GPUPipelineD
 					}
 					entry["texture"] = texEntry
 				case driver.GPUBindingSampler:
-					entry["sampler"] = map[string]any{"type": "filtering"}
+					samplerType := "filtering"
+					if nonFilteringSamplers[[2]uint32{uint32(groupIdx), e.Binding}] {
+						samplerType = "non-filtering"
+					}
+					entry["sampler"] = map[string]any{"type": samplerType}
 				case driver.GPUBindingComparisonSampler:
 					entry["sampler"] = map[string]any{"type": "comparison"}
 				}

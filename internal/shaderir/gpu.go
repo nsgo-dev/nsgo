@@ -307,6 +307,128 @@ func (p *Program) SampledTextures() []bool {
 	return sampled
 }
 
+// DepthSamplers reports, for each binding, whether p samples a depth texture through it as a sampler.
+func (p *Program) DepthSamplers() []bool {
+	type body struct {
+		id    int
+		fn    *Func
+		block *Block
+	}
+	bodies := []body{
+		{0, nil, p.VertexFunc.Block},
+		{1, nil, p.FragmentFunc.Block},
+		{2, nil, p.ComputeFunc.Block},
+	}
+	funcBody := make(map[int]int, len(p.Funcs))
+	for i := range p.Funcs {
+		funcBody[p.Funcs[i].Index] = len(bodies)
+		bodies = append(bodies, body{len(bodies), &p.Funcs[i], p.Funcs[i].Block})
+	}
+	// origins maps each local variable or parameter to the bindings assigned to it.
+	origins := map[[2]int]map[int]bool{}
+	resolve := func(b body, e Expr) []int {
+		switch e.Type {
+		case BindingVariable:
+			if e.Index >= 0 && e.Index < len(p.Bindings) {
+				return []int{e.Index}
+			}
+		case LocalVariable:
+			var out []int
+			for i := range origins[[2]int{b.id, e.Index}] {
+				out = append(out, i)
+			}
+			return out
+		}
+		return nil
+	}
+	union := func(key [2]int, binding int) bool {
+		if origins[key] == nil {
+			origins[key] = map[int]bool{}
+		}
+		if origins[key][binding] {
+			return false
+		}
+		origins[key][binding] = true
+		return true
+	}
+	var walkStmts func(block *Block, visit func(*Stmt))
+	walkStmts = func(block *Block, visit func(*Stmt)) {
+		if block == nil {
+			return
+		}
+		for i := range block.Stmts {
+			s := &block.Stmts[i]
+			visit(s)
+			for _, inner := range s.Blocks {
+				walkStmts(inner, visit)
+			}
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, b := range bodies {
+			walkStmts(b.block, func(s *Stmt) {
+				if s.Type != Assign || len(s.Exprs) < 2 || s.Exprs[0].Type != LocalVariable {
+					return
+				}
+				for _, src := range resolve(b, s.Exprs[1]) {
+					if union([2]int{b.id, s.Exprs[0].Index}, src) {
+						changed = true
+					}
+				}
+			})
+			walkExprs(func(e *Expr) {
+				if e.Type != Call || len(e.Exprs) == 0 || e.Exprs[0].Type != FunctionExpr {
+					return
+				}
+				callee, ok := funcBody[e.Exprs[0].Index]
+				if !ok {
+					return
+				}
+				for i, arg := range e.Exprs[1:] {
+					if i >= len(bodies[callee].fn.InParams) {
+						break
+					}
+					for _, src := range resolve(b, arg) {
+						if union([2]int{callee, i}, src) {
+							changed = true
+						}
+					}
+				}
+			}, b.block)
+		}
+	}
+	samplers := make([]bool, len(p.Bindings))
+	for _, b := range bodies {
+		walkExprs(func(e *Expr) {
+			if e.Type != Call || len(e.Exprs) < 3 || e.Exprs[0].Type != BuiltinFuncExpr {
+				return
+			}
+			switch e.Exprs[0].BuiltinFunc {
+			case TextureSample, TextureSampleLevel, TextureSampleBias, TextureSampleGrad:
+			default:
+				return
+			}
+			depth := false
+			for _, t := range resolve(b, e.Exprs[1]) {
+				if bd := p.Bindings[t]; bd.Kind == BindingTexture && bd.Type.Main == TextureDepth2D {
+					depth = true
+					break
+				}
+			}
+			if !depth {
+				return
+			}
+			for _, s := range resolve(b, e.Exprs[2]) {
+				if p.Bindings[s].Kind == BindingSampler {
+					samplers[s] = true
+				}
+			}
+		}, b.block)
+	}
+	return samplers
+}
+
 // UsedBindings reports, for each binding, whether entry, the block of an entry point, or a function it reaches names it.
 func (p *Program) UsedBindings(entry *Block) []bool {
 	used := make([]bool, len(p.Bindings))
