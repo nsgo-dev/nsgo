@@ -145,7 +145,7 @@ func (e *measureEntry) matchesStoreKey(key cacheKey, ignoresParentHeight bool) b
 type cache struct {
 	final            layoutOutput
 	measure          []measureEntry
-	measureBuf       [4]measureEntry
+	measureBuf       [2]measureEntry
 	finalKdAvailable uint64
 	finalParentSize  uint64
 	recentlyUsed     uint16
@@ -280,7 +280,7 @@ func (c *cache) storeKey(mode runMode, cacheMode uint8, key cacheKey, out *layou
 			if c.measure == nil {
 				c.measure = c.measureBuf[:0]
 			} else if len(c.measure) == cap(c.measure) {
-				// Grow directly from inline measureBuf (4) to cacheSize (9) in one step.
+				// Grow directly from inline measureBuf (2) to cacheSize (9) in one step.
 				grown := make([]measureEntry, len(c.measure), cacheSize)
 				copy(grown, c.measure)
 				c.measure = grown
