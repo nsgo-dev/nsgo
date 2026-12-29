@@ -547,18 +547,21 @@ func wrapParagraphTextAnywhere(out []WrappedLine, text string, advances []Points
 			} else {
 				x += sumAdvances(advances, i, e)
 			}
-			// A cluster contributes non-space content unless its final rune is a breaking space.
-			endsSpace := false
+			// A cluster contributes non-space content up to its last non-breaking-space
+			// byte; a word joiner can glue non-space text to a trailing breaking space.
 			if e == i+1 {
 				b := para[i]
-				endsSpace = b == ' ' || (b >= '\t' && b <= '\r')
-			} else {
-				r, _ := utf8.DecodeLastRuneInString(para[i:e])
-				endsSpace = BreakingSpace(r)
-			}
-			if !endsSpace {
-				lastNonSpaceEnd = e
-				xAtLastNonSpace = x
+				if b != ' ' && (b < '\t' || b > '\r') {
+					lastNonSpaceEnd = e
+					xAtLastNonSpace = x
+				}
+			} else if trimmed := trimBreakingSpace(para, i, e); trimmed > i {
+				lastNonSpaceEnd = trimmed
+				if trimmed == e {
+					xAtLastNonSpace = x
+				} else {
+					xAtLastNonSpace = x - sumAdvances(advances, trimmed, e)
+				}
 			}
 			if e == end || !isBreakingSpaceAt(para, e) {
 				if firstStop < 0 {

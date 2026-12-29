@@ -131,7 +131,7 @@ func TestWrapTextNoTabsParityWithWrapLines(t *testing.T) {
 		"supercalifragilisticexpialidocious short superlongwordhere   end",
 		"a   b   c   ",
 		"line1\nline2\r\nline3\n",
-		"日本語 テスト wrapping 🚀🔥 cafe\u0301 a\u2060b c\u00a0d",
+		"日本語 テスト wrapping 🚀🔥 cafe\u0301 a\u2060b a\u2060 b \u2060a c\u00a0d",
 		"  leading   spaces   and\n\nblank lines  ",
 	}
 	for _, c := range linebreaktest.Cases {
