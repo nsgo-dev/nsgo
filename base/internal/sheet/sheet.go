@@ -51,6 +51,10 @@ type Motion struct {
 	entering bool
 	// generation tells a motion's end from an older one's.
 	generation int
+	// run and stopTimer are the active motion's animation and fallback
+	// timer, owned by cx so re-running the open effect never cancels them.
+	run       *core.AnimationRun
+	stopTimer func() bool
 }
 
 // NewMotion returns a motion following open, its panel on side.
@@ -66,8 +70,9 @@ func NewMotion(cx *core.Scope, open func() bool, side core.Placement) *Motion {
 	m.remaining = remaining
 	m.x = core.Mul(m.awayX, remaining)
 	m.y = core.Add(core.Mul(m.awayY, remaining), down)
+	isOpen := core.NewMemo(cx, open)
 	cx.Effect(func() {
-		o := open()
+		o := isOpen.Get()
 		cx.Untrack(func() { m.follow(o) })
 	})
 	return m
@@ -128,15 +133,22 @@ func (m *Motion) follow(open bool) {
 	out := core.TimingConfig{Duration: sheetOut, Easing: core.BezierEasing(core.EaseIn)}
 	gone := func() {
 		if m.generation == gen && m.closing.GetUntracked() {
+			m.stop()
 			m.closing.Set(false)
 			m.shown.Set(false)
 		}
 	}
 	// Gone when the platform reports the motion's end, or after its time
-	// on one that reports none.
-	m.cx.StartAnimation(core.Parallel(core.Timing(m.drag, 0, out), core.Timing(m.fade, 0, out)),
-		func(bool) { gone() })
-	m.cx.AfterFunc(sheetOut, gone)
+	// on one that reports none. Run under cx, not the open effect's owner,
+	// so re-running the effect cannot cancel the motion or its fallback.
+	m.cx.Run(func() {
+		run := m.cx.StartAnimation(core.Parallel(core.Timing(m.drag, 0, out), core.Timing(m.fade, 0, out)),
+			func(bool) { gone() })
+		if m.generation == gen && m.closing.GetUntracked() {
+			m.run = run
+			m.stopTimer = m.cx.AfterFunc(sheetOut, gone)
+		}
+	})
 }
 
 // laidOut gives the panel's size, which it comes in from.
@@ -160,18 +172,50 @@ func (m *Motion) comeIn() {
 		return
 	}
 	in := core.TimingConfig{Duration: sheetIn, Easing: core.BezierEasing(core.EaseOut)}
-	there := func() {
+	finished := false
+	there := func(fromAnim bool) {
 		if m.generation == gen && !m.closing.GetUntracked() && m.shown.GetUntracked() {
+			m.clearTimer()
+			if fromAnim {
+				finished = true
+				m.run = nil
+			}
 			m.settled.Set(true)
 		}
 	}
-	m.cx.StartAnimation(core.Parallel(core.Timing(m.drag, m.rest, in), core.Timing(m.fade, 1, in)),
-		func(bool) { there() })
-	m.cx.AfterFunc(sheetIn, there)
+	// Run under cx, not the open effect's or Show's owner, so re-running
+	// the open effect cannot cancel the motion or its fallback.
+	m.cx.Run(func() {
+		run := m.cx.StartAnimation(core.Parallel(core.Timing(m.drag, m.rest, in), core.Timing(m.fade, 1, in)),
+			func(bool) { there(true) })
+		if !finished && m.generation == gen && !m.closing.GetUntracked() && m.shown.GetUntracked() {
+			m.run = run
+			if !m.settled.GetUntracked() {
+				m.stopTimer = m.cx.AfterFunc(sheetIn, func() { there(false) })
+			}
+		}
+	})
+}
+
+func (m *Motion) clearTimer() {
+	if m.stopTimer != nil {
+		m.stopTimer()
+		m.stopTimer = nil
+	}
+}
+
+func (m *Motion) stop() {
+	m.clearTimer()
+	if m.run != nil {
+		r := m.run
+		m.run = nil
+		r.Stop()
+	}
 }
 
 func (m *Motion) next() int {
 	m.generation++
+	m.stop()
 	return m.generation
 }
 
