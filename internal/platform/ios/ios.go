@@ -3187,7 +3187,65 @@ func keepDoubleTaps(window, event objc.ID) {
 	}
 }
 
-// ignoreHandledTaps keeps a touch that goes down on a pressable view or a text field from the double-tap interactions around it. From iOS 26 on UIKit puts one on navigation bars as well, and takes a single tap there as one on the status bar unless it lands in a UIControl. NSGo's views are none, so a press on a header's button scrolled the page to its top.
+// headerHandlesTouches reports whether view or an NSGo ancestor up to bar
+// handles its own touches, gestures, input, or menus.
+func headerHandlesTouches(view, bar objc.ID) bool {
+	for p := view; p != 0 && p != bar; p = p.Send(selSuperview) {
+		if v := views[p]; v != nil && headerViewHandlesTouches(
+			v.events,
+			v.viewProps().TouchResponder,
+			v.input != nil,
+			v.menuButton != 0,
+			v.contextInteraction != 0,
+			v.longPress != 0,
+		) {
+			return true
+		}
+	}
+	return false
+}
+
+// headerBarLongPress reports whether r is a UINavigationBar-owned
+// UILongPressGestureRecognizer (such as UIKit's 0.15 s accessibility HUD long
+// press in accessibility text sizes) competing with a touch on a custom header
+// view that handles its own interaction. System bar items (Back,
+// HeaderRightSymbols, HeaderRightSystemItem) are not inside NSGo views, so
+// headerHandlesTouches returns false and UIKit's accessibility HUD keeps
+// working for them.
+func headerBarLongPress(view, r objc.ID) bool {
+	if view == 0 || r == 0 {
+		return false
+	}
+	longPressClass := apple.Class("UILongPressGestureRecognizer")
+	navBarClass := apple.Class("UINavigationBar")
+	if longPressClass == 0 || navBarClass == 0 {
+		return false
+	}
+	isLongPress := objc.Send[bool](r, selIsKindOf, longPressClass)
+	if !isLongPress {
+		return false
+	}
+	bar := r.Send(selView)
+	ownerIsNavBar := bar != 0 && objc.Send[bool](bar, selIsKindOf, navBarClass)
+	if !ownerIsNavBar {
+		return false
+	}
+	ownerIsTarget := bar == view
+	if ownerIsTarget {
+		return false
+	}
+	return shouldIgnoreHeaderBarLongPress(isLongPress, ownerIsNavBar, ownerIsTarget, headerHandlesTouches(view, bar))
+}
+
+// ignoreHandledTaps keeps a touch that goes down on a pressable view or a text
+// field from the double-tap interactions around it, and keeps a touch on an
+// interactive custom header view from an enclosing UINavigationBar's long-press
+// recognizer (such as UIKit's accessibility HUD recognizer, which cancels
+// touches in the view after 0.15 s in accessibility text sizes). From iOS 26 on
+// UIKit puts a double-tap interaction on navigation bars as well, and takes a
+// single tap there as one on the status bar unless it lands in a UIControl.
+// NSGo's views are none, so a press on a header's button scrolled the page to
+// its top.
 func ignoreHandledTaps(event objc.ID) {
 	const touchBegan = 0 // UITouchPhaseBegan
 	if event == 0 || objc.Send[int](event, sel("type")) != eventTypeTouches {
@@ -3197,11 +3255,14 @@ func ignoreHandledTaps(event objc.ID) {
 		if objc.Send[int](t, sel("phase")) != touchBegan {
 			return
 		}
-		if under := t.Send(selView); !handlesTouches(under, 0) && !onInput(under, 0) {
-			return
-		}
+		under := t.Send(selView)
+		handled := handlesTouches(under, 0) || onInput(under, 0)
 		apple.ForEach(t.Send(sel("gestureRecognizers")), func(g objc.ID) {
-			if apple.GoString(g.Send(sel("name"))) == doubleTapRecognizer {
+			if handled && apple.GoString(g.Send(sel("name"))) == doubleTapRecognizer {
+				g.Send(sel("ignoreTouch:forEvent:"), t, event)
+				return
+			}
+			if headerBarLongPress(under, g) {
 				g.Send(sel("ignoreTouch:forEvent:"), t, event)
 			}
 		})
