@@ -157,6 +157,7 @@ type watchNode struct {
 	moving   *motion
 	trans    *transition
 	kfStart  time.Time
+	kfPacer  *driver.KeyframePacer
 	hasKF    bool
 
 	// A scroll view's config, content size, offset, the app's scrolls applied
@@ -247,10 +248,15 @@ func (n *watchNode) shownStyle() driver.ViewStyle {
 
 // keyframeAt is n's keyframe at now, and whether it has keyframes.
 func (n *watchNode) keyframeAt(now time.Time) (driver.Keyframe, bool) {
-	if !n.hasKF || !n.viewStyle().Animation.Active() {
+	a := n.viewStyle().Animation
+	if !n.hasKF || !a.Active() {
 		return driver.Keyframe{Opacity: 1, Scale: 1}, false
 	}
-	k, _ := n.viewStyle().Animation.At(now.Sub(n.kfStart))
+	if n.kfPacer != nil {
+		k, _ := n.kfPacer.AtElapsed(a, now.Sub(n.kfStart))
+		return k, true
+	}
+	k, _ := a.At(now.Sub(n.kfStart))
 	return k, true
 }
 
@@ -484,10 +490,19 @@ func (t *watchTree) setNodeStyle(n *watchNode, st *driver.ViewStyle, now time.Ti
 		if st.Animation.Active() && !reduced {
 			n.kfStart = now
 			n.hasKF = true
+			if driver.KeyframeRate(st.Animation) > 0 {
+				if n.kfPacer == nil {
+					n.kfPacer = &driver.KeyframePacer{}
+				}
+				n.kfPacer.Reset()
+			} else {
+				n.kfPacer = nil
+			}
 			t.ensureMaps()
 			t.motions[n] = true
 		} else {
 			n.hasKF = false
+			n.kfPacer = nil
 		}
 	}
 	n.style, n.styled, n.trans = st, true, nil
@@ -629,6 +644,7 @@ func (t *watchTree) retireNode(n *watchNode, onRetire func(*watchNode)) {
 	n.trans = nil
 	n.animated = nil
 	n.hasKF = false
+	n.kfPacer = nil
 	if onRetire != nil {
 		onRetire(n)
 	}
@@ -718,6 +734,7 @@ func (t *watchTree) destroyNode(n *watchNode, onRetire, onDestroy func(*watchNod
 	n.trans = nil
 	n.animated = nil
 	n.hasKF = false
+	n.kfPacer = nil
 
 	delete(t.dirty, n)
 	delete(t.redraw, n)
@@ -762,10 +779,24 @@ func (t *watchTree) stepNodes(now time.Time, onDestroy func(*watchNode)) {
 			t.touchedNode(n)
 		}
 		if n.hasKF {
-			if _, running := n.viewStyle().Animation.At(now.Sub(n.kfStart)); running {
+			a := n.viewStyle().Animation
+			var due, running bool
+			if driver.KeyframeRate(a) > 0 {
+				if n.kfPacer == nil {
+					n.kfPacer = &driver.KeyframePacer{}
+				}
+				due, running = n.kfPacer.Step(a, now.Sub(n.kfStart))
+			} else {
+				n.kfPacer = nil
+				_, running = a.At(now.Sub(n.kfStart))
+				due = true
+			}
+			if running {
 				keep = true
 			}
-			t.touchedNode(n)
+			if due {
+				t.touchedNode(n)
+			}
 		}
 		if m := n.moving; m != nil {
 			if m.move != nil {

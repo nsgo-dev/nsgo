@@ -865,3 +865,288 @@ func TestRedirectNodeKeepsMoving(t *testing.T) {
 		t.Errorf("halfway it shows at %v", shown)
 	}
 }
+
+func TestKeyframeFrameRatePacesLooksAndSettles(t *testing.T) {
+	steps := driver.CustomKeyframes(
+		driver.KeyframeStep{Offset: 0, Opacity: driver.Alpha(0.5), TranslateX: 0.1},
+		driver.KeyframeStep{Offset: 1, Opacity: driver.Alpha(0.25), TranslateX: 1},
+	)
+
+	for _, fill := range []driver.KeyframeFill{driver.FillNone, driver.FillForwards} {
+		t0 := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+		var tr watchTree
+		tr.initTree(t0)
+		root := tr.createNode(driver.KindView, 1)
+		box := tr.createNode(driver.KindView, 2)
+		tr.insertNode(box, root, nil, nil, t0)
+		tr.setRootNode(1)
+		tr.setNodeFrame(root, rectBounds(0, 0, 200, 200), nil, t0)
+		tr.setNodeFrame(box, rectBounds(0, 0, 100, 40), nil, t0)
+
+		st := driver.DefaultViewStyle
+		st.Animation = driver.KeyframeAnimation{
+			Keyframes:  steps,
+			Delay:      50 * time.Millisecond,
+			Duration:   250 * time.Millisecond,
+			Iterations: 1,
+			FrameRate:  10, // 100 ms period
+			Fill:       fill,
+		}
+		tr.setNodeStyle(box, &st, t0, false)
+
+		// Initial flush before any host tick shows elapsed = 0 (rest during Delay),
+		// even if the flush happens slightly after t0.
+		tr.flushNodeLooks(t0.Add(10 * time.Millisecond))
+		ops := takeOps(t, &tr)
+		if look, ok := lastLookOp(ops, box.hostID); !ok || !nearFloat(look.opacity, 1, 1e-4) || !nearFloat(look.transform[4], 0, 1e-4) {
+			t.Fatalf("fill %d initial look = (%+v, %v), want rest opacity=1 tx=0", fill, look, ok)
+		}
+
+		// First delay tick (10ms) records the delay period; second delay tick (30ms) skips.
+		tr.stepNodes(t0.Add(10*time.Millisecond), nil)
+		tr.flushNodeLooks(t0.Add(10 * time.Millisecond))
+		_ = takeOps(t, &tr)
+
+		tr.stepNodes(t0.Add(30*time.Millisecond), nil)
+		if tr.dirty[box] {
+			t.Fatalf("fill %d redundant delay tick dirtied box", fill)
+		}
+		tr.flushNodeLooks(t0.Add(30 * time.Millisecond))
+		if hasOp(takeOps(t, &tr), opLook, box.hostID) {
+			t.Fatalf("fill %d redundant delay tick emitted opLook", fill)
+		}
+
+		// Delay ends at 50ms: active start updates immediately to step 0 (opacity 0.5, tx 10).
+		tr.stepNodes(t0.Add(50*time.Millisecond), nil)
+		if !tr.dirty[box] {
+			t.Fatalf("fill %d delay-end tick did not dirty box", fill)
+		}
+		tr.flushNodeLooks(t0.Add(50 * time.Millisecond))
+		if look, ok := lastLookOp(takeOps(t, &tr), box.hostID); !ok || !nearFloat(look.opacity, 0.5, 1e-4) || !nearFloat(look.transform[4], 10, 1e-4) {
+			t.Fatalf("fill %d active start look = (%+v, %v), want opacity=0.5 tx=10", fill, look, ok)
+		}
+
+		// Intermediate 60 Hz ticks inside period 0 neither dirty the node, emit opLook,
+		// nor advance keyframeAt / pointerMatrixAt.
+		for _, ms := range []time.Duration{66, 83, 100, 116, 133} {
+			at := t0.Add(ms * time.Millisecond)
+			tr.stepNodes(at, nil)
+			if tr.dirty[box] {
+				t.Fatalf("fill %d skipped tick at %dms dirtied box", fill, ms)
+			}
+			if !tr.motions[box] {
+				t.Fatalf("fill %d dropped from motions early at %dms", fill, ms)
+			}
+			tr.flushNodeLooks(at)
+			if hasOp(takeOps(t, &tr), opLook, box.hostID) {
+				t.Fatalf("fill %d skipped tick at %dms emitted opLook", fill, ms)
+			}
+			if k, ok := box.keyframeAt(at); !ok || !nearFloat(float64(k.TranslateX), 0.1, 1e-5) {
+				t.Fatalf("fill %d keyframeAt(%dms) = (%+v, %v), want held TranslateX=0.1", fill, ms, k, ok)
+			}
+			if m := box.pointerMatrixAt(at); !nearFloat(float64(m[12]), 10, 1e-4) {
+				t.Fatalf("fill %d pointerMatrixAt(%dms) tx = %v, want held 10", fill, ms, m[12])
+			}
+		}
+
+		// Period 1 (150ms = 40% of 250ms) and Period 2 (250ms = 80% of 250ms) each update once.
+		for _, tc := range []struct {
+			ms     time.Duration
+			wantTX float64
+		}{
+			{150, 100 * (0.1 + 0.9*0.4)},
+			{250, 100 * (0.1 + 0.9*0.8)},
+		} {
+			at := t0.Add(tc.ms * time.Millisecond)
+			tr.stepNodes(at, nil)
+			if !tr.dirty[box] {
+				t.Fatalf("fill %d period tick at %dms did not dirty box", fill, tc.ms)
+			}
+			tr.flushNodeLooks(at)
+			if look, ok := lastLookOp(takeOps(t, &tr), box.hostID); !ok || !nearFloat(look.transform[4], tc.wantTX, 1e-3) {
+				t.Fatalf("fill %d look at %dms = (%+v, %v), want tx=%v", fill, tc.ms, look, ok, tc.wantTX)
+			}
+		}
+
+		// 300ms ends mid-period 2: MUST dirty, emit final settled opLook, and leave motions.
+		tEnd := t0.Add(300 * time.Millisecond)
+		tr.stepNodes(tEnd, nil)
+		if !tr.dirty[box] {
+			t.Fatalf("fill %d settled tick did not dirty box", fill)
+		}
+		if tr.motions[box] {
+			t.Fatalf("fill %d still in motions after settling", fill)
+		}
+		tr.flushNodeLooks(tEnd)
+		wantOp, wantTX := 1.0, 0.0
+		if fill == driver.FillForwards {
+			wantOp, wantTX = 0.25, 100.0
+		}
+		if look, ok := lastLookOp(takeOps(t, &tr), box.hostID); !ok || !nearFloat(look.opacity, wantOp, 1e-4) || !nearFloat(look.transform[4], wantTX, 1e-4) {
+			t.Fatalf("fill %d settled look = (%+v, %v), want opacity=%v tx=%v", fill, look, ok, wantOp, wantTX)
+		}
+		// Later reads remain at the settled keyframe.
+		if k, ok := box.keyframeAt(t0.Add(500 * time.Millisecond)); !ok || !nearFloat(float64(k.Opacity), wantOp, 1e-4) || !nearFloat(float64(k.TranslateX)*100, wantTX, 1e-4) {
+			t.Fatalf("fill %d post-settle keyframeAt = (%+v, %v), want opacity=%v tx=%v", fill, k, ok, wantOp, wantTX)
+		}
+	}
+}
+
+func TestKeyframeFrameRateShowsFirstFrameWithoutDelay(t *testing.T) {
+	t0 := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	var tr watchTree
+	tr.initTree(t0)
+	root := tr.createNode(driver.KindView, 1)
+	box := tr.createNode(driver.KindView, 2)
+	tr.insertNode(box, root, nil, nil, t0)
+	tr.setRootNode(1)
+	tr.setNodeFrame(root, rectBounds(0, 0, 200, 200), nil, t0)
+	tr.setNodeFrame(box, rectBounds(0, 0, 100, 40), nil, t0)
+
+	st := driver.DefaultViewStyle
+	st.Animation = driver.KeyframeAnimation{
+		Keyframes: driver.CustomKeyframes(
+			driver.KeyframeStep{Offset: 0, Opacity: driver.Alpha(0.4), TranslateX: 0.2},
+			driver.KeyframeStep{Offset: 1, Opacity: driver.Alpha(1), TranslateX: 1},
+		),
+		Duration:   200 * time.Millisecond,
+		Iterations: 1,
+		FrameRate:  5, // 200 ms period: only period 0 runs before settling
+		Fill:       driver.FillForwards,
+	}
+	tr.setNodeStyle(box, &st, t0, false)
+	tr.flushNodeLooks(t0)
+	if look, ok := lastLookOp(takeOps(t, &tr), box.hostID); !ok || !nearFloat(look.opacity, 0.4, 1e-4) || !nearFloat(look.transform[4], 20, 1e-4) {
+		t.Fatalf("first frame look = (%+v, %v), want opacity=0.4 tx=20", look, ok)
+	}
+
+	// Host tick at 0ms starts period 0 (already sent); intermediate ticks skip.
+	tr.stepNodes(t0, nil)
+	tr.flushNodeLooks(t0)
+	_ = takeOps(t, &tr)
+	for _, ms := range []time.Duration{50, 100, 150} {
+		at := t0.Add(ms * time.Millisecond)
+		tr.stepNodes(at, nil)
+		if tr.dirty[box] {
+			t.Fatalf("tick at %dms dirtied box during 200ms period", ms)
+		}
+		tr.flushNodeLooks(at)
+		if hasOp(takeOps(t, &tr), opLook, box.hostID) {
+			t.Fatalf("tick at %dms emitted opLook", ms)
+		}
+	}
+
+	// Settled frame at 200ms shows the final step.
+	tr.stepNodes(t0.Add(200*time.Millisecond), nil)
+	tr.flushNodeLooks(t0.Add(200 * time.Millisecond))
+	if look, ok := lastLookOp(takeOps(t, &tr), box.hostID); !ok || !nearFloat(look.opacity, 1, 1e-4) || !nearFloat(look.transform[4], 100, 1e-4) {
+		t.Fatalf("settled frame look = (%+v, %v), want opacity=1 tx=100", look, ok)
+	}
+}
+
+func TestKeyframeFrameRateAlongsideUncappedAnimations(t *testing.T) {
+	t0 := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	var tr watchTree
+	tr.initTree(t0)
+	tr.batch = 1
+	root := tr.createNode(driver.KindView, 1)
+	capped := tr.createNode(driver.KindView, 2)
+	uncapped := tr.createNode(driver.KindView, 3)
+	mixed := tr.createNode(driver.KindView, 4)
+	tr.insertNode(capped, root, nil, nil, t0)
+	tr.insertNode(uncapped, root, nil, nil, t0)
+	tr.insertNode(mixed, root, nil, nil, t0)
+	tr.setRootNode(1)
+	tr.setNodeFrame(root, rectBounds(0, 0, 200, 200), nil, t0)
+	tr.setNodeFrame(capped, rectBounds(0, 0, 100, 40), nil, t0)
+	tr.setNodeFrame(uncapped, rectBounds(0, 50, 100, 40), nil, t0)
+	tr.setNodeFrame(mixed, rectBounds(0, 100, 100, 40), nil, t0)
+
+	// Give mixed an initial style in batch 1 so batch 2 starts a style transition on it.
+	base := driver.DefaultViewStyle
+	base.Opacity = 1
+	tr.setNodeStyle(mixed, &base, t0, false)
+	tr.flushNodeLooks(t0)
+	_ = takeOps(t, &tr)
+
+	tr.batch = 2
+	slide := driver.CustomKeyframes(
+		driver.KeyframeStep{Offset: 0, TranslateX: 0},
+		driver.KeyframeStep{Offset: 1, TranslateX: 1},
+	)
+	cappedStyle := driver.DefaultViewStyle
+	cappedStyle.Animation = driver.KeyframeAnimation{Keyframes: slide, Duration: time.Second, FrameRate: 10}
+	uncappedStyle := driver.DefaultViewStyle
+	uncappedStyle.Animation = driver.KeyframeAnimation{Keyframes: slide, Duration: time.Second}
+	mixedStyle := driver.DefaultViewStyle
+	mixedStyle.Opacity = 0.2
+	mixedStyle.Transition = driver.Transition{Duration: time.Second, Properties: driver.TransitionOpacity}
+	mixedStyle.Animation = driver.KeyframeAnimation{Keyframes: slide, Duration: time.Second, FrameRate: 10}
+
+	tr.setNodeStyle(capped, &cappedStyle, t0, false)
+	tr.setNodeStyle(uncapped, &uncappedStyle, t0, false)
+	tr.setNodeStyle(mixed, &mixedStyle, t0, false)
+	tr.flushNodeLooks(t0)
+	_ = takeOps(t, &tr)
+
+	// Step 60 Hz frames across 1 second (skipping 0ms which was already flushed).
+	cappedLooks, uncappedLooks, mixedLooks := 0, 0, 0
+	var mixedTXAt16, mixedTXAt50, mixedOpAt16, mixedOpAt50 float64
+	for f := 1; f < 60; f++ {
+		at := t0.Add(time.Duration(math.Round(float64(f) * float64(time.Second) / 60)))
+		tr.stepNodes(at, nil)
+		tr.flushNodeLooks(at)
+		ops := takeOps(t, &tr)
+		if hasOp(ops, opLook, capped.hostID) {
+			cappedLooks++
+		}
+		if hasOp(ops, opLook, uncapped.hostID) {
+			uncappedLooks++
+		}
+		if look, ok := lastLookOp(ops, mixed.hostID); ok {
+			mixedLooks++
+			if f == 1 {
+				mixedTXAt16, mixedOpAt16 = look.transform[4], look.opacity
+			}
+			if f == 3 {
+				mixedTXAt50, mixedOpAt50 = look.transform[4], look.opacity
+			}
+		}
+	}
+
+	if uncappedLooks != 59 {
+		t.Errorf("uncapped sibling emitted %d opLook updates over 59 frames, want 59", uncappedLooks)
+	}
+	if cappedLooks < 9 || cappedLooks > 10 {
+		t.Errorf("capped 10 Hz sibling emitted %d opLook updates in 1s, want 9..10", cappedLooks)
+	}
+	if mixedLooks != 59 {
+		t.Errorf("mixed node with full-rate transition emitted %d opLook updates, want 59", mixedLooks)
+	}
+	// Between 16ms (f=1) and 50ms (f=3), both in period 0, mixed's opacity keeps moving
+	// while its capped keyframe X translation stays held at period 0's value.
+	if !(mixedOpAt50 < mixedOpAt16-0.01) {
+		t.Errorf("mixed node transition did not advance: opacity@16ms=%v opacity@50ms=%v", mixedOpAt16, mixedOpAt50)
+	}
+	if !nearFloat(mixedTXAt16, mixedTXAt50, 1e-6) {
+		t.Errorf("mixed node capped keyframe leaked unpaced tx: tx@16ms=%v tx@50ms=%v", mixedTXAt16, mixedTXAt50)
+	}
+
+	// Switching from capped to uncapped (or invalid/extreme rates) clears pacing and updates every frame.
+	for _, rate := range []float64{0, -10, math.NaN(), math.Inf(1), 1e7} {
+		t1 := t0.Add(2 * time.Second)
+		st := driver.DefaultViewStyle
+		st.Animation = driver.KeyframeAnimation{Keyframes: slide, Duration: time.Second, FrameRate: rate}
+		tr.setNodeStyle(capped, &st, t1, false)
+		tr.flushNodeLooks(t1)
+		_ = takeOps(t, &tr)
+		for _, ms := range []time.Duration{16, 33, 50} {
+			at := t1.Add(ms * time.Millisecond)
+			tr.stepNodes(at, nil)
+			tr.flushNodeLooks(at)
+			if !hasOp(takeOps(t, &tr), opLook, capped.hostID) {
+				t.Fatalf("rate %v skipped opLook at %dms", rate, ms)
+			}
+		}
+	}
+}
