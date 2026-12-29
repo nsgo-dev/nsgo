@@ -99,34 +99,50 @@ func CheckToken(token string, extraColors map[string]bool) bool {
 }
 
 func checkTokenWithVariants(token string, extraColors map[string]bool) bool {
-	var varBuf [8]string
-	parts := splitVariantsInto(token, varBuf[:0])
-	utility, variants := parts[len(parts)-1], parts[:len(parts)-1]
+	var st variantState
+	var utility string
+	if strings.IndexByte(token, '[') < 0 && strings.IndexByte(token, '(') < 0 {
+		rest := token
+		for {
+			colon := strings.IndexByte(rest, ':')
+			if colon < 0 {
+				utility = rest
+				break
+			}
+			if !st.apply(rest[:colon]) {
+				return false
+			}
+			rest = rest[colon+1:]
+		}
+	} else {
+		var varBuf [8]string
+		parts := splitVariantsInto(token, varBuf[:0])
+		utility = parts[len(parts)-1]
+		for _, v := range parts[:len(parts)-1] {
+			if selector, arb := arbitrary(v); arb {
+				if st.placeholder || st.selection {
+					return false
+				}
+				if !strings.Contains(selector, "&") {
+					if !validWrappedArbitraryVariantSelector(selector) {
+						return false
+					}
+				} else if !validArbitraryVariantSelector(selector) {
+					return false
+				}
+				st = variantState{}
+				continue
+			}
+			if !st.apply(v) {
+				return false
+			}
+		}
+	}
 	if len(utility) > 0 {
 		if utility[0] == '!' {
 			utility = utility[1:]
 		} else if utility[len(utility)-1] == '!' {
 			utility = utility[:len(utility)-1]
-		}
-	}
-	var st variantState
-	for _, v := range variants {
-		if selector, arb := arbitrary(v); arb {
-			if st.placeholder || st.selection {
-				return false
-			}
-			if !strings.Contains(selector, "&") {
-				if !validWrappedArbitraryVariantSelector(selector) {
-					return false
-				}
-			} else if !validArbitraryVariantSelector(selector) {
-				return false
-			}
-			st = variantState{}
-			continue
-		}
-		if !st.apply(v) {
-			return false
 		}
 	}
 	if ignoredUtility(utility) {
@@ -685,6 +701,7 @@ var (
 	keywordSet       map[string]bool
 	defaultColors    map[string]bool
 	themeColors      map[string]bool
+	knownColors      map[string]bool
 	cssNamedColorSet map[string]bool
 )
 
@@ -779,6 +796,14 @@ func init() {
 		"faint": true, "accentFill": true, "accent-fill": true, "light": true, "onLight": true, "on-light": true, "track": true,
 		"knob": true, "code": true, "info": true, "down": true,
 	}
+	knownColors = make(map[string]bool, len(defaultColors)+len(themeColors)+1)
+	knownColors["current"] = true
+	for k := range defaultColors {
+		knownColors[k] = true
+	}
+	for k := range themeColors {
+		knownColors[k] = true
+	}
 	cssNamedColorSet = make(map[string]bool, 150)
 	for name := range strings.FieldsSeq(cssNamedColors) {
 		cssNamedColorSet[name] = true
@@ -809,11 +834,11 @@ func checkUtilityBody(u string, extraColors map[string]bool) bool {
 			return !neg && (v == "square" || v == "video" || validRatio(v))
 		}
 		if v, ok := strings.CutPrefix(u, "auto-cols-"); ok {
-			_, ok := arbitrary(v)
+			_, ok := arbitraryRaw(v)
 			return !neg && ok
 		}
 		if v, ok := strings.CutPrefix(u, "auto-rows-"); ok {
-			_, ok := arbitrary(v)
+			_, ok := arbitraryRaw(v)
 			return !neg && ok
 		}
 	case 'b':
@@ -1559,7 +1584,7 @@ func validRatio(v string) bool {
 
 func validPositiveNumeric(v string) bool {
 	n, ok := parseNumber(v)
-	if _, arb := arbitrary(v); !arb && !digits(v) {
+	if _, arb := arbitraryRaw(v); !arb && !digits(v) {
 		return false
 	}
 	return ok && n >= 0 && isFinite32(n)
@@ -1858,7 +1883,7 @@ func validFont(v string) bool {
 		"sans", "serif", "mono":
 		return true
 	}
-	if _, ok := arbitrary(v); ok {
+	if _, ok := arbitraryRaw(v); ok {
 		return true
 	}
 	hint, _, ok := typedToken(v)
@@ -2136,7 +2161,7 @@ func validNonNegPercent(v string) bool {
 }
 
 func validNonNegFraction(v string) bool {
-	if _, ok := arbitrary(v); ok {
+	if _, ok := arbitraryRaw(v); ok {
 		return validNonNegPercent(v)
 	}
 	f, ok := parseNumber(v)
@@ -2351,7 +2376,7 @@ func validColorSplit(name, mod string, hasMod bool, extraColors map[string]bool)
 	if hasMod && !validFraction(mod) {
 		return false
 	}
-	if name == "current" || defaultColors[name] {
+	if knownColors[name] {
 		return true
 	}
 	if a, ok := arbitraryRaw(name); ok {

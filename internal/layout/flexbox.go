@@ -211,15 +211,25 @@ func flexComputePreliminary(n Node, style *Style, in layoutInput, padding, borde
 	c := flexComputeConstants(style, known, in.knownDimensionsAreDefinite, availableSpace, padding, border, minSize, maxSize)
 
 	// 9. Flex Layout Algorithm
+	// 9.1. Initial Setup: generate anonymous flex items.
+	// 9.2. Line Length Determination: available space and flex base sizes.
+	// 9.3. Collect flex items into flex lines.
+	available := flexDetermineAvailableSpace(known, availableSpace, &c)
+	childCount := n.ChildCount()
+	if childCount <= 4 && !c.isWrap {
+		var inlineItems [4]flexItem
+		items, hasOutOfFlow, hasHidden := flexGenerateItems(n, &c, inlineItems[:0])
+		flexDetermineBaseSize(&c, available, items)
+		var singleLine [1]flexLine
+		singleLine[0] = flexLine{items: items}
+		return flexComputeFromLines(n, style, in, &c, available, items, singleLine[:1], hasOutOfFlow, hasHidden)
+	}
 
-	// 9.1. Initial Setup
-
-	// 1. Generate anonymous flex items as described in §4 Flex Items.
 	var items []flexItem
 	var hasOutOfFlow, hasHidden bool
 	var poolBuf *[]flexItem
 	var ex *stateExtra
-	if n.ChildCount() <= 16 {
+	if childCount <= 16 {
 		poolBuf = itemBuffers.Get().(*[]flexItem)
 		items, hasOutOfFlow, hasHidden = flexGenerateItems(n, &c, (*poolBuf)[:0])
 	} else {
@@ -229,24 +239,18 @@ func flexComputePreliminary(n Node, style *Style, in layoutInput, padding, borde
 		items, hasOutOfFlow, hasHidden = flexGenerateItems(n, &c, buf)
 	}
 
-	// 9.2. Line Length Determination
-
-	// 2. Determine the available main and cross space for the flex items.
-	available := flexDetermineAvailableSpace(known, availableSpace, &c)
-
-	// 3. Determine the flex base size and hypothetical main size of each
-	//    item.
 	flexDetermineBaseSize(&c, available, items)
 
-	// 4. Determine the main size of the flex container. This has already
-	//    been done in flexComputeConstants: the inner size is
-	//    c.nodeInnerSize.
-
-	// 9.3. Main Size Determination
-
-	// 5. Collect flex items into flex lines.
 	var singleLine [1]flexLine
 	lines := flexCollectLines(&c, available, items, singleLine[:0])
+	out := flexComputeFromLines(n, style, in, &c, available, items, lines, hasOutOfFlow, hasHidden)
+	releaseFlexItemBuffer(poolBuf, ex, items)
+	return out
+}
+
+func flexComputeFromLines(n Node, style *Style, in layoutInput, c *flexConstants, available Size[AvailableSpace],
+	items []flexItem, lines []flexLine, hasOutOfFlow, hasHidden bool) layoutOutput {
+	known := in.knownDimensions
 
 	// If the container's size is undefined, determine its main size, then
 	// re-resolve gaps against the new size.
@@ -258,7 +262,7 @@ func flexComputePreliminary(n Node, style *Style, in layoutInput, padding, borde
 	} else {
 		widthUpdated = c.isRow
 		// Sets c.containerSize and c.innerContainerSize.
-		flexDetermineContainerMainSize(available, lines, &c)
+		flexDetermineContainerMainSize(available, lines, c)
 		c.nodeInnerSize.setMain(c.dir, Some(c.innerContainerSize.main(c.dir)))
 		c.nodeOuterSize.setMain(c.dir, Some(c.containerSize.main(c.dir)))
 
@@ -277,7 +281,6 @@ func flexComputePreliminary(n Node, style *Style, in layoutInput, padding, borde
 		if mainIsRequested {
 			var size Size[float32]
 			size.setMain(c.dir, c.containerSize.main(c.dir))
-			releaseFlexItemBuffer(poolBuf, ex, items)
 			return outputFromOuterSize(size)
 		}
 	}
@@ -285,7 +288,7 @@ func flexComputePreliminary(n Node, style *Style, in layoutInput, padding, borde
 	// 6. Resolve the flexible lengths of all the flex items to find their
 	//    used main size.
 	for i := range lines {
-		flexResolveFlexibleLengths(&lines[i], &c)
+		flexResolveFlexibleLengths(&lines[i], c)
 	}
 
 	// 9.4. Cross Size Determination
@@ -293,56 +296,55 @@ func flexComputePreliminary(n Node, style *Style, in layoutInput, padding, borde
 	// 7. Determine the hypothetical cross size of each item.
 	singleLineDefiniteCross := !c.isWrap && known.cross(c.dir).Valid
 	for i := range lines {
-		flexDetermineHypotheticalCrossSize(&lines[i], &c, available, singleLineDefiniteCross)
+		flexDetermineHypotheticalCrossSize(&lines[i], c, available, singleLineDefiniteCross)
 	}
 
 	// Calculate child baselines. This only computes baselines when they are
 	// needed.
-	hasBaseline := flexCalculateChildrenBaselines(known, available, lines, &c)
+	hasBaseline := flexCalculateChildrenBaselines(known, available, lines, c)
 
 	// 8. Calculate the cross size of each flex line.
-	flexCalculateCrossSize(lines, known, &c, hasBaseline)
+	flexCalculateCrossSize(lines, known, c, hasBaseline)
 
 	// 9. Handle 'align-content: stretch'.
-	flexHandleAlignContentStretch(lines, known, &c)
+	flexHandleAlignContentStretch(lines, known, c)
 
 	// 10. Collapse visibility:collapse items. Not implemented, as
 	//     visibility is not supported.
 
 	// 11. Determine the used cross size of each flex item.
-	flexDetermineUsedCrossSize(lines, &c, widthUpdated)
+	flexDetermineUsedCrossSize(lines, c, widthUpdated)
 
 	// 9.5. Main-Axis Alignment
 
 	// 12. Distribute any remaining free space.
-	flexDistributeRemainingFreeSpace(lines, &c)
+	flexDistributeRemainingFreeSpace(lines, c)
 
 	// 9.6. Cross-Axis Alignment
 
 	// 13. Resolve cross-axis auto margins (also includes 14).
-	flexResolveCrossAxisAutoMargins(lines, &c, hasBaseline)
+	flexResolveCrossAxisAutoMargins(lines, c, hasBaseline)
 
 	// 15. Determine the flex container's used cross size.
-	totalLineCrossSize := flexDetermineContainerCrossSize(lines, known, &c)
+	totalLineCrossSize := flexDetermineContainerCrossSize(lines, known, c)
 
 	// We have the container's size. If only its size is wanted, we are done.
 	if in.runMode == computeSize {
-		releaseFlexItemBuffer(poolBuf, ex, items)
 		return outputFromOuterSize(c.containerSize)
 	}
 
 	// 16. Align all flex lines per align-content.
-	flexAlignLinesPerAlignContent(lines, &c, totalLineCrossSize)
+	flexAlignLinesPerAlignContent(lines, c, totalLineCrossSize)
 
 	// Do a final layout pass and gather the resulting layouts.
-	inflowOverflow, hasBubbledOof := flexFinalLayoutPass(lines, &c)
+	inflowOverflow, hasBubbledOof := flexFinalLayoutPass(lines, c)
 
 	// Collect out-of-flow candidates in document order (direct out-of-flow
 	// children interleaved with candidates bubbled from in-flow children's
 	// subtrees), for the out-of-flow pass that runs after this algorithm.
 	var candidates []oofCandidate
 	if hasOutOfFlow || hasBubbledOof {
-		candidates = flexCollectOofCandidates(n, &c, items)
+		candidates = flexCollectOofCandidates(n, c, items)
 	}
 
 	inset := c.border
@@ -402,7 +404,6 @@ func flexComputePreliminary(n Node, style *Style, in layoutInput, padding, borde
 	out.oofCandidates = candidates
 	out.oofArea = oofPositioningArea{size: areaSize, offset: areaOffset}
 	out.hasOofArea = true
-	releaseFlexItemBuffer(poolBuf, ex, items)
 	return out
 }
 
@@ -547,11 +548,13 @@ func flexGenerateItems(n Node, c *flexConstants, items []flexItem) ([]flexItem, 
 		border := rectResolveOrZero(cs.Border, c.nodeInnerSize.Width)
 		pbSum := rectSumAxes(rectAdd(padding, border))
 		var boxSizingAdjustment Size[float32]
-		if cs.BoxSizing == ContentBox {
+		hasBoxAdj := false
+		if cs.BoxSizing == ContentBox && pbSum != (Size[float32]{}) {
 			boxSizingAdjustment = pbSum
+			hasBoxAdj = true
 		}
 		var relativeInset Size[float32]
-		if cs.Position == PositionRelative {
+		if cs.Position == PositionRelative && cs.Inset != (Rect[Length]{}) {
 			inset := Rect[Opt]{
 				Left:   cs.Inset.Left.maybeResolve(c.nodeInnerSize.Width),
 				Right:  cs.Inset.Right.maybeResolve(c.nodeInnerSize.Width),
@@ -567,15 +570,34 @@ func flexGenerateItems(n Node, c *flexConstants, items []flexItem) ([]flexItem, 
 			resolvedMargin = rectResolveOrZero(margin, c.nodeInnerSize.Width)
 			marginIsAuto = rectIsAuto(margin)
 		}
-		items = append(items, flexItem{
-			node:  child,
-			style: cs,
-			order: uint32(index),
-			size: optsAddF(resolveSize(cs.Size, cs.MinSize, cs.MaxSize, percentBasis, aspectRatio),
-				boxSizingAdjustment),
+		var size, minSize, maxSize Size[Opt]
+		if cs.Size != (Size[Length]{}) || aspectRatio.Valid {
+			size = resolveSize(cs.Size, cs.MinSize, cs.MaxSize, percentBasis, aspectRatio)
+			if hasBoxAdj {
+				size = optsAddF(size, boxSizingAdjustment)
+			}
+		}
+		if cs.MinSize != (Size[Length]{}) {
+			minSize = sizeMaybeResolve(cs.MinSize, percentBasis)
+			if hasBoxAdj {
+				minSize = optsAddF(minSize, boxSizingAdjustment)
+			}
+		}
+		if cs.MaxSize != (Size[Length]{}) {
+			maxSize = sizeMaybeResolve(cs.MaxSize, percentBasis)
+			if hasBoxAdj {
+				maxSize = optsAddF(maxSize, boxSizingAdjustment)
+			}
+		}
+		items = items[:len(items)+1]
+		items[len(items)-1] = flexItem{
+			node:          child,
+			style:         cs,
+			order:         uint32(index),
+			size:          size,
 			sizeStyle:     cs.Size,
-			minSize:       optsAddF(sizeMaybeResolve(cs.MinSize, percentBasis), boxSizingAdjustment),
-			maxSize:       optsAddF(sizeMaybeResolve(cs.MaxSize, percentBasis), boxSizingAdjustment),
+			minSize:       minSize,
+			maxSize:       maxSize,
 			aspectRatio:   aspectRatio,
 			relativeInset: relativeInset,
 			margin:        resolvedMargin,
@@ -590,7 +612,7 @@ func flexGenerateItems(n Node, c *flexConstants, items []flexItem) ([]flexItem, 
 			scrollbarWidth: cs.ScrollbarWidth,
 			flexGrow:       cs.FlexGrow,
 			flexShrink:     cs.flexShrink(),
-		})
+		}
 	}
 	return items, hasOutOfFlow, hasHidden
 }
@@ -689,8 +711,12 @@ func flexDetermineBaseSize(c *flexConstants, available Size[AvailableSpace], ite
 		// Available space for child sizing, excluding the child's margins. Min
 		// and max sizes transferred through the aspect ratio are taken into
 		// account here (https://github.com/w3c/csswg-drafts/issues/10997).
-		transferredMin := optsAspectRatio(child.minSize, child.aspectRatio)
-		transferredMax := optsAspectRatio(child.maxSize, child.aspectRatio)
+		transferredMin := child.minSize
+		transferredMax := child.maxSize
+		if child.aspectRatio.Valid {
+			transferredMin = optsAspectRatio(child.minSize, child.aspectRatio)
+			transferredMax = optsAspectRatio(child.maxSize, child.aspectRatio)
+		}
 		childMinCross := transferredMin.cross(dir)
 		childMaxCross := transferredMax.cross(dir)
 
@@ -793,20 +819,35 @@ func flexDetermineBaseSize(c *flexConstants, available Size[AvailableSpace], ite
 		// parent size and available space should be set as usual on the cross
 		// axis so that wrapping content wraps correctly
 		// (https://drafts.csswg.org/css-sizing-3/#min-percentage-contribution).
-		automaticMin := Size[Opt]{child.overflow.X.automaticMinSize(), child.overflow.Y.automaticMinSize()}
-		styleMinMain := optsOr(child.minSize, automaticMin).main(dir)
+		var autoMinMain Opt
+		if c.isRow {
+			autoMinMain = child.overflow.X.automaticMinSize()
+		} else {
+			autoMinMain = child.overflow.Y.automaticMinSize()
+		}
+		styleMinMain := child.minSize.main(dir).OrOpt(autoMinMain)
 
 		if styleMinMain.Valid {
 			child.resolvedMinimumMainSize = styleMinMain.Value
 		} else {
-			childAvailable := minContentSpaces.withCross(dir, crossAvailable)
-			minContentMain := measureChildSize(child.node, childKnown, childParentSize, childAvailable, contentSize,
-				dir.mainAxis(), Line[bool]{})
+			sizeMain := child.size.main(dir)
+			maxMain := transferredMax.main(dir)
+			// Skip min-content measurement when the automatic minimum is guaranteed
+			// to be floored at pbMain or cannot exceed flexBasis on a non-shrinking item.
+			if (sizeMain.Valid && sizeMain.Value <= pbMain) ||
+				(maxMain.Valid && maxMain.Value <= pbMain) ||
+				(!child.aspectRatio.Valid && child.flexShrink == 0 && sizeMain.Valid && child.flexBasis >= sizeMain.Value) {
+				child.resolvedMinimumMainSize = pbMain
+			} else {
+				childAvailable := minContentSpaces.withCross(dir, crossAvailable)
+				minContentMain := measureChildSize(child.node, childKnown, childParentSize, childAvailable, contentSize,
+					dir.mainAxis(), Line[bool]{})
 
-			// 4.5. Automatic Minimum Size of Flex Items
-			// (https://www.w3.org/TR/css-flexbox-1/#min-size-auto)
-			clamped := fminOpt(fminOpt(minContentMain, child.size.main(dir)), transferredMax.main(dir))
-			child.resolvedMinimumMainSize = fmax(clamped, pbMain)
+				// 4.5. Automatic Minimum Size of Flex Items
+				// (https://www.w3.org/TR/css-flexbox-1/#min-size-auto)
+				clamped := fminOpt(fminOpt(minContentMain, sizeMain), maxMain)
+				child.resolvedMinimumMainSize = fmax(clamped, pbMain)
+			}
 		}
 
 		// Sizes transferred through the aspect ratio clamp the hypothetical

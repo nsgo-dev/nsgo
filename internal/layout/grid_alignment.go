@@ -95,28 +95,59 @@ func gridAlignAndPositionItem(node Node, order uint32, gridArea Rect[float32], c
 	alignSelf := style.alignSelfOr(containerAlignItems).resolveSelfRelative(itemDirection, direction, false)
 
 	position := style.Position
-	insetH := Line[Opt]{
-		style.Inset.Left.resolveToOption(containingBlockSize.Width),
-		style.Inset.Right.resolveToOption(containingBlockSize.Width),
-	}
-	insetV := Line[Opt]{
-		style.Inset.Top.resolveToOption(containingBlockSize.Height),
-		style.Inset.Bottom.resolveToOption(containingBlockSize.Height),
+	var insetH, insetV Line[Opt]
+	if style.Inset != (Rect[Length]{}) {
+		insetH = Line[Opt]{
+			style.Inset.Left.resolveToOption(containingBlockSize.Width),
+			style.Inset.Right.resolveToOption(containingBlockSize.Width),
+		}
+		insetV = Line[Opt]{
+			style.Inset.Top.resolveToOption(containingBlockSize.Height),
+			style.Inset.Bottom.resolveToOption(containingBlockSize.Height),
+		}
 	}
 	padding := rectResolveOrZero(style.Padding, Some(containingBlockSize.Width))
 	border := rectResolveOrZero(style.Border, Some(containingBlockSize.Width))
 	paddingBorderSize := rectSumAxes(rectAdd(padding, border))
 	var boxSizingAdjustment Size[float32]
-	if style.BoxSizing == ContentBox {
+	hasBoxAdj := false
+	if style.BoxSizing == ContentBox && paddingBorderSize != (Size[float32]{}) {
 		boxSizingAdjustment = paddingBorderSize
+		hasBoxAdj = true
 	}
 
 	cbOpts := sizeSome(containingBlockSize)
 	sizeStyle := style.Size
-	styleSize := optsAddF(resolveSize(sizeStyle, style.MinSize, style.MaxSize, cbOpts, aspectRatio), boxSizingAdjustment)
-	minSize := optsAspectRatio(optsMaxF(optsOr(optsAddF(sizeMaybeResolve(style.MinSize, cbOpts), boxSizingAdjustment),
-		sizeSome(paddingBorderSize)), paddingBorderSize), aspectRatio)
-	maxSize := optsAddF(optsAspectRatio(sizeMaybeResolve(style.MaxSize, cbOpts), aspectRatio), boxSizingAdjustment)
+	var styleSize Size[Opt]
+	if sizeStyle != (Size[Length]{}) || aspectRatio.Valid {
+		styleSize = resolveSize(sizeStyle, style.MinSize, style.MaxSize, cbOpts, aspectRatio)
+		if hasBoxAdj {
+			styleSize = optsAddF(styleSize, boxSizingAdjustment)
+		}
+	}
+	var minSize Size[Opt]
+	if style.MinSize != (Size[Length]{}) {
+		ms := sizeMaybeResolve(style.MinSize, cbOpts)
+		if hasBoxAdj {
+			ms = optsAddF(ms, boxSizingAdjustment)
+		}
+		minSize = optsMaxF(optsOr(ms, sizeSome(paddingBorderSize)), paddingBorderSize)
+	} else {
+		minSize = sizeSome(paddingBorderSize)
+	}
+	if aspectRatio.Valid {
+		minSize = optsAspectRatio(minSize, aspectRatio)
+	}
+	var maxSize Size[Opt]
+	if style.MaxSize != (Size[Length]{}) {
+		maxSize = sizeMaybeResolve(style.MaxSize, cbOpts)
+		if aspectRatio.Valid {
+			maxSize = optsAspectRatio(maxSize, aspectRatio)
+		}
+		if hasBoxAdj {
+			maxSize = optsAddF(maxSize, boxSizingAdjustment)
+		}
+	}
 
 	// Resolve normal alignment (the default when alignment is set on neither
 	// the parent nor the node). With a preferred aspect ratio but no width or

@@ -166,7 +166,8 @@ func gifPicture(b, colors []byte, transparent int16) (Picture, error) {
 		return Picture{}, fmt.Errorf("%w: reading pixels: %w", errGIF, err)
 	}
 	// The end code may be missing, but more pixels or data mean damage.
-	if n, err := codes.Read(make([]byte, 1)); n > 0 || err != io.EOF && err != io.ErrUnexpectedEOF || !src.ends() {
+	var one [1]byte
+	if n, err := codes.Read(one[:]); n > 0 || err != io.EOF && err != io.ErrUnexpectedEOF || !src.ends() {
 		return Picture{}, fmt.Errorf("%w: too much pixel data", errGIF)
 	}
 	if len(palette) < 256 {

@@ -175,7 +175,7 @@ func computeInFlowRootLayout(root Node, available Size[AvailableSpace], rootIsCa
 			stats.Lookups++
 		}
 		output = st.cache.final.clone()
-		st.lastIn, st.hasLast = in, true
+		st.lastIn, st.hasLast = packAnswerIn(&in), true
 	} else {
 		output = computeChildLayout(root, in)
 	}
@@ -306,7 +306,7 @@ func computeNodeLayout(n Node, in layoutInput, bctx *blockContext) layoutOutput 
 		}
 	}
 	if in.runMode == performLayout {
-		st.lastIn, st.hasLast = in, true
+		st.lastIn, st.hasLast = packAnswerIn(&in), true
 	}
 	return out
 }

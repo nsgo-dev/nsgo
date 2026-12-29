@@ -516,19 +516,20 @@ const (
 )
 
 type message struct {
-	// surface identifies the surface a frame, environment, resize, or
-	// event came from.
-	surface uint32
-	frame   bool
+	event driver.Event
 	// frameAt is the display's time for the frame, zero where the platform gave none.
-	frameAt     time.Time
-	frameWindow frameWindow
-	event       driver.Event
-	resize      *driver.Size
+	frameAt time.Time
+	// enqueuedAt records when this message entered the queue, for wait-time metrics.
+	enqueuedAt time.Time
 	// geometry is the fold geometry measured at resize, which travels with it.
 	geometry driver.Geometry
 	// resized are closed once the commit after the resize is mounted.
 	resized []chan struct{}
+	// attach is the platform of an opened surface; detach ends it.
+	attach Platform
+	// surfaceErr reports a localized platform error on surface (ReportSurfaceError).
+	surfaceErr error
+	resize     *driver.Size
 	// synced is closed once this pass's commits have been mounted.
 	synced chan struct{}
 	// stepFrame runs one deterministic display frame on the engine's clock and
@@ -539,18 +540,17 @@ type message struct {
 	keyDown   *keyDownRequest
 	tokens    *core.Tokens
 	fn        func()
-	fonts     bool
-	// attach is the platform of an opened surface; detach ends it.
-	attach Platform
-	detach bool
 	// remount runs just before this surface's next complete native tree.
 	remount func()
-	// surfaceErr reports a localized platform error on surface (ReportSurfaceError).
-	surfaceErr error
 	// hidden is closed once the OnQuit handlers ran for a hidden app.
 	hidden chan struct{}
-	// enqueuedAt records when this message entered the queue, for wait-time metrics.
-	enqueuedAt time.Time
+	// surface identifies the surface a frame, environment, resize, or
+	// event came from.
+	surface     uint32
+	frameWindow frameWindow
+	frame       bool
+	fonts       bool
+	detach      bool
 	// coalescedOwned reports whether event.Coalesced was allocated by the queue
 	// for this slot and may be appended to in place on subsequent merges.
 	coalescedOwned bool
@@ -1490,6 +1490,7 @@ func (e *Engine) stop() {
 	e.queue = nil
 	e.head = 0
 	e.fenceCount = 0
+	e.blurCount = 0
 	e.carryDepth = 0
 	e.backpressureActive = false
 	e.coalesceIndex = nil
@@ -1527,9 +1528,6 @@ func (e *Engine) push(m message) bool {
 // of them.
 func (e *Engine) enqueue(m message) bool {
 	class, key, barrier := classifyMessage(&m)
-	if m.enqueuedAt.IsZero() {
-		m.enqueuedAt = time.Now()
-	}
 	contended, waited := e.lockQueue()
 	if contended {
 		e.stats.lockContentions++
@@ -1557,10 +1555,16 @@ func (e *Engine) enqueue(m message) bool {
 	if key.kind != coalesceNone && e.mergeLocked(key, &m) {
 		e.stats.coalesced++
 	} else {
+		if m.enqueuedAt.IsZero() {
+			m.enqueuedAt = time.Now()
+		}
 		seq := e.headSeq + uint64(len(e.queue)-e.head)
 		e.queue = append(e.queue, m)
 		if m.isFence() {
 			e.fenceCount++
+		}
+		if m.event.Kind == driver.EventBlur {
+			e.blurCount++
 		}
 		if !barrier && key.kind != coalesceNone {
 			if e.coalesceIndex == nil {
@@ -1635,16 +1639,18 @@ func (e *Engine) takeBatch(dst []message) (batch []message, more bool) {
 	waiting := false
 	if hitFence {
 		e.fenceCount--
-	} else if i := e.heldBlur(now); i < n {
-		n, waiting = i, true
-		hitCountBudget = false
-		if !e.focusTimer {
-			e.focusTimer = true
-			time.AfterFunc(focusMoveWait, e.endFocusWait)
-		}
-		if n == 0 {
-			e.mu.Unlock()
-			return dst[:0], false
+	} else if e.blurCount > 0 {
+		if i := e.heldBlur(now); i < n {
+			n, waiting = i, true
+			hitCountBudget = false
+			if !e.focusTimer {
+				e.focusTimer = true
+				time.AfterFunc(focusMoveWait, e.endFocusWait)
+			}
+			if n == 0 {
+				e.mu.Unlock()
+				return dst[:0], false
+			}
 		}
 	}
 
@@ -1670,6 +1676,7 @@ func (e *Engine) takeBatch(dst []message) (batch []message, more bool) {
 		}
 		e.queue = dst[:0]
 		e.head = 0
+		e.blurCount = 0
 		e.headSeq += uint64(n)
 		e.resetIndexLocked()
 	} else {
@@ -1679,6 +1686,13 @@ func (e *Engine) takeBatch(dst []message) (batch []message, more bool) {
 			dst = dst[:n]
 		}
 		copy(dst, e.queue[e.head:e.head+n])
+		if e.blurCount > 0 {
+			for i := range n {
+				if dst[i].event.Kind == driver.EventBlur {
+					e.blurCount--
+				}
+			}
+		}
 		clear(e.queue[e.head : e.head+n])
 		batch = dst
 		e.head += n
@@ -1690,6 +1704,7 @@ func (e *Engine) takeBatch(dst []message) (batch []message, more bool) {
 				e.queue = e.queue[:0]
 			}
 			e.head = 0
+			e.blurCount = 0
 			e.resetIndexLocked()
 		} else if e.head >= 256 && e.head >= len(e.queue)-e.head {
 			rem := copy(e.queue, e.queue[e.head:])

@@ -73,7 +73,7 @@ func Relayout(n Node) bool {
 	}
 	passes.Add(1)
 	before := st.cache.final
-	after := computeNodeLayout(n, st.lastIn, nil)
+	after := computeNodeLayout(n, st.lastIn.unpack(), nil)
 	if !sameForParent(&after, &before) && !(clipsOverflow(n.Style()) && sameClipped(&after, &before)) {
 		return false
 	}
@@ -110,12 +110,14 @@ func MeasuresAsBefore(n Node) bool {
 			return false
 		}
 		if isScroll {
-			if out.scrollableOverflow != a.out.scrollableOverflow {
+			if out.scrollableOverflow.Left != 0 || out.scrollableOverflow.Top != 0 ||
+				out.scrollableOverflow.Right != a.out.overflowRight ||
+				out.scrollableOverflow.Bottom != a.out.overflowBottom {
 				return false
 			}
 			continue
 		}
-		if past(out.size, out.scrollableOverflow) != past(a.out.size, a.out.scrollableOverflow) {
+		if past(out.size, out.scrollableOverflow) != past(a.out.size, Rect[float32]{Right: a.out.overflowRight, Bottom: a.out.overflowBottom}) {
 			return false
 		}
 	}

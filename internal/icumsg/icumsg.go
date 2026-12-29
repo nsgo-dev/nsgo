@@ -39,8 +39,41 @@ type Case struct {
 }
 
 type parser struct {
-	src string
-	pos int
+	src       string
+	pos       int
+	partArena []Part
+	caseArena []Case
+}
+
+func (p *parser) commitParts(local []Part) []Part {
+	if len(local) == 0 {
+		return nil
+	}
+	if p.partArena == nil {
+		if p.pos >= len(p.src) {
+			out := make([]Part, len(local))
+			copy(out, local)
+			return out
+		}
+		p.partArena = make([]Part, 0, max(len(local), 8))
+	}
+	start := len(p.partArena)
+	p.partArena = append(p.partArena, local...)
+	end := len(p.partArena)
+	return p.partArena[start:end:end]
+}
+
+func (p *parser) commitCases(local []Case) []Case {
+	if len(local) == 0 {
+		return nil
+	}
+	if p.caseArena == nil {
+		p.caseArena = make([]Case, 0, max(len(local), 4))
+	}
+	start := len(p.caseArena)
+	p.caseArena = append(p.caseArena, local...)
+	end := len(p.caseArena)
+	return p.caseArena[start:end:end]
 }
 
 var wordStop = [256]bool{
@@ -96,7 +129,8 @@ func (p *parser) errorf(format string, args ...any) error {
 // parts reads text and arguments up to an unmatched } or the end; in a
 // plural case # is the number.
 func (p *parser) parts(inPlural bool) ([]Part, error) {
-	var parts []Part
+	var localBuf [4]Part
+	parts := localBuf[:0]
 	var text strings.Builder
 	usingBuilder := false
 	runStart := p.pos
@@ -140,9 +174,6 @@ func (p *parser) parts(inPlural bool) ([]Part, error) {
 			p.quoted(&text, inPlural)
 			runStart = p.pos
 		case c == '{':
-			if parts == nil {
-				parts = make([]Part, 0, 4)
-			}
 			flush()
 			part, err := p.argument(inPlural)
 			if err != nil {
@@ -152,11 +183,8 @@ func (p *parser) parts(inPlural bool) ([]Part, error) {
 			runStart = p.pos
 		case c == '}':
 			flush()
-			return parts, nil
+			return p.commitParts(parts), nil
 		case c == '#' && inPlural:
-			if parts == nil {
-				parts = make([]Part, 0, 4)
-			}
 			flush()
 			parts = append(parts, Pound{})
 			p.pos++
@@ -177,7 +205,7 @@ func (p *parser) parts(inPlural bool) ([]Part, error) {
 		}
 	}
 	flush()
-	return parts, nil
+	return p.commitParts(parts), nil
 }
 
 // quoted reads an apostrophe: two say one, and one before {, } or a
@@ -421,7 +449,9 @@ func (p *parser) choice(name, kind string, inPlural bool) (Part, error) {
 	if err := p.expect(','); err != nil {
 		return nil, err
 	}
-	ch := Choice{Name: name, Kind: kind, Cases: make([]Case, 0, 4)}
+	var localBuf [4]Case
+	cases := localBuf[:0]
+	ch := Choice{Name: name, Kind: kind}
 	var seen map[string]bool
 	hasOther := false
 	for {
@@ -434,7 +464,7 @@ func (p *parser) choice(name, kind string, inPlural bool) (Part, error) {
 		if key == "" {
 			return nil, p.errorf("want a case")
 		}
-		if off, ok := strings.CutPrefix(key, "offset:"); ok && kind == "plural" && len(ch.Cases) == 0 {
+		if off, ok := strings.CutPrefix(key, "offset:"); ok && kind == "plural" && len(cases) == 0 {
 			if off == "" {
 				off = p.word()
 			}
@@ -454,15 +484,15 @@ func (p *parser) choice(name, kind string, inPlural bool) (Part, error) {
 			}
 			seen[key] = true
 		} else {
-			for i := range ch.Cases {
-				if ch.Cases[i].Key == key {
+			for i := range cases {
+				if cases[i].Key == key {
 					return nil, p.errorf("case %s twice", key)
 				}
 			}
-			if len(ch.Cases) >= 16 {
-				seen = make(map[string]bool, len(ch.Cases)+2)
-				for i := range ch.Cases {
-					seen[ch.Cases[i].Key] = true
+			if len(cases) >= 16 {
+				seen = make(map[string]bool, len(cases)+2)
+				for i := range cases {
+					seen[cases[i].Key] = true
 				}
 				seen[key] = true
 			}
@@ -483,11 +513,12 @@ func (p *parser) choice(name, kind string, inPlural bool) (Part, error) {
 		if err := p.expect('}'); err != nil {
 			return nil, err
 		}
-		ch.Cases = append(ch.Cases, Case{Key: key, Parts: parts})
+		cases = append(cases, Case{Key: key, Parts: parts})
 	}
 	if !hasOther {
 		return nil, p.errorf("{%s, %s} has no other case", name, kind)
 	}
+	ch.Cases = p.commitCases(cases)
 	return ch, nil
 }
 
@@ -749,9 +780,20 @@ func walkPluralCases(parts []Part, kind string, out *[]PluralChoice) {
 	for _, part := range parts {
 		if ch, ok := part.(Choice); ok {
 			if ch.Kind == kind {
+				nExact := 0
+				for i := range ch.Cases {
+					if len(ch.Cases[i].Key) > 0 && ch.Cases[i].Key[0] == '=' {
+						nExact++
+					}
+				}
 				choice := PluralChoice{
-					Categories: make([]string, 0, len(ch.Cases)),
-					Offset:     ch.Offset,
+					Offset: ch.Offset,
+				}
+				if nCat := len(ch.Cases) - nExact; nCat > 0 {
+					choice.Categories = make([]string, 0, nCat)
+				}
+				if nExact > 0 {
+					choice.Exact = make([]float64, 0, nExact)
 				}
 				for i := range ch.Cases {
 					key := ch.Cases[i].Key

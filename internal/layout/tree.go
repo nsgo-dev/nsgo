@@ -68,7 +68,7 @@ type State struct {
 
 	// lastIn is what the parent's last full layout gave the node while
 	// hasLast is set; the corresponding output lives in cache.final.
-	lastIn layoutInput
+	lastIn answerIn
 
 	extra *stateExtra
 	asked *leafAnswers
@@ -133,99 +133,141 @@ func (s *State) gridInfo() *gridInfo {
 func (s *State) Rounds() uint64 { return s.rounds }
 
 // leafOutput is the subset of layoutOutput that computeLeafLayout produces.
+// computeLeafLayout always leaves scrollableOverflow.Left and .Top at 0.
 type leafOutput struct {
 	size                      Size[float32]
-	scrollableOverflow        Rect[float32]
+	overflowRight             float32
+	overflowBottom            float32
 	marginsCanCollapseThrough bool
 }
 
 // answerIn is a compact, branchless lossless packing of layoutInput for leaf
-// answer caching (52 bytes vs 72 bytes for layoutInput).
+// answer caching and State.lastIn (36 bytes vs 72 bytes for layoutInput).
 type answerIn struct {
-	knownW, knownH               float32
-	parentW, parentH             float32
-	availW, availH               float32
-	availMaxW, availMaxH         float32
-	availWKind, availHKind       SpaceKind
-	runMode                      runMode
-	sizingMode                   sizingMode
-	axis                         requestedAxis
-	knownWValid, knownHValid     bool
-	parentWValid, parentHValid   bool
-	availWFit, availHFit         bool
-	availWMaxValid, availHMaxVal bool
-	vMarginStart, vMarginEnd     bool
-	knownWDef, knownHDef         bool
-	ignoreSizeConstraints        bool
+	knownW, knownH       float32
+	parentW, parentH     float32
+	availW, availH       float32
+	availMaxW, availMaxH float32
+	flags                uint32
 }
 
+const (
+	ansAvailWKindShift = 0 // 2 bits
+	ansAvailHKindShift = 2 // 2 bits
+	ansRunModeShift    = 4 // 2 bits
+	ansSizingModeShift = 6 // 1 bit
+	ansAxisShift       = 7 // 2 bits
+
+	ansKnownWValid uint32 = 1 << 9
+	ansKnownHValid uint32 = 1 << 10
+	ansParentWVal  uint32 = 1 << 11
+	ansParentHVal  uint32 = 1 << 12
+	ansAvailWFit   uint32 = 1 << 13
+	ansAvailHFit   uint32 = 1 << 14
+	ansAvailWMaxV  uint32 = 1 << 15
+	ansAvailHMaxV  uint32 = 1 << 16
+	ansVMarginS    uint32 = 1 << 17
+	ansVMarginE    uint32 = 1 << 18
+	ansKnownWDef   uint32 = 1 << 19
+	ansKnownHDef   uint32 = 1 << 20
+	ansIgnoreConst uint32 = 1 << 21
+)
+
 func packAnswerIn(in *layoutInput) answerIn {
+	flags := uint32(in.availableSpace.Width.Kind)<<ansAvailWKindShift |
+		uint32(in.availableSpace.Height.Kind)<<ansAvailHKindShift |
+		uint32(in.runMode)<<ansRunModeShift |
+		uint32(in.sizingMode)<<ansSizingModeShift |
+		uint32(in.axis)<<ansAxisShift
+	if in.knownDimensions.Width.Valid {
+		flags |= ansKnownWValid
+	}
+	if in.knownDimensions.Height.Valid {
+		flags |= ansKnownHValid
+	}
+	if in.parentSize.Width.Valid {
+		flags |= ansParentWVal
+	}
+	if in.parentSize.Height.Valid {
+		flags |= ansParentHVal
+	}
+	if in.availableSpace.Width.Fit {
+		flags |= ansAvailWFit
+	}
+	if in.availableSpace.Height.Fit {
+		flags |= ansAvailHFit
+	}
+	if in.availableSpace.Width.Max.Valid {
+		flags |= ansAvailWMaxV
+	}
+	if in.availableSpace.Height.Max.Valid {
+		flags |= ansAvailHMaxV
+	}
+	if in.verticalMarginsAreCollapsible.Start {
+		flags |= ansVMarginS
+	}
+	if in.verticalMarginsAreCollapsible.End {
+		flags |= ansVMarginE
+	}
+	if in.knownDimensionsAreDefinite.Width {
+		flags |= ansKnownWDef
+	}
+	if in.knownDimensionsAreDefinite.Height {
+		flags |= ansKnownHDef
+	}
+	if in.ignoreSizeConstraints {
+		flags |= ansIgnoreConst
+	}
 	return answerIn{
-		knownW:                in.knownDimensions.Width.Value,
-		knownH:                in.knownDimensions.Height.Value,
-		parentW:               in.parentSize.Width.Value,
-		parentH:               in.parentSize.Height.Value,
-		availW:                in.availableSpace.Width.Value,
-		availH:                in.availableSpace.Height.Value,
-		availMaxW:             in.availableSpace.Width.Max.Value,
-		availMaxH:             in.availableSpace.Height.Max.Value,
-		availWKind:            in.availableSpace.Width.Kind,
-		availHKind:            in.availableSpace.Height.Kind,
-		runMode:               in.runMode,
-		sizingMode:            in.sizingMode,
-		axis:                  in.axis,
-		knownWValid:           in.knownDimensions.Width.Valid,
-		knownHValid:           in.knownDimensions.Height.Valid,
-		parentWValid:          in.parentSize.Width.Valid,
-		parentHValid:          in.parentSize.Height.Valid,
-		availWFit:             in.availableSpace.Width.Fit,
-		availHFit:             in.availableSpace.Height.Fit,
-		availWMaxValid:        in.availableSpace.Width.Max.Valid,
-		availHMaxVal:          in.availableSpace.Height.Max.Valid,
-		vMarginStart:          in.verticalMarginsAreCollapsible.Start,
-		vMarginEnd:            in.verticalMarginsAreCollapsible.End,
-		knownWDef:             in.knownDimensionsAreDefinite.Width,
-		knownHDef:             in.knownDimensionsAreDefinite.Height,
-		ignoreSizeConstraints: in.ignoreSizeConstraints,
+		knownW:    in.knownDimensions.Width.Value,
+		knownH:    in.knownDimensions.Height.Value,
+		parentW:   in.parentSize.Width.Value,
+		parentH:   in.parentSize.Height.Value,
+		availW:    in.availableSpace.Width.Value,
+		availH:    in.availableSpace.Height.Value,
+		availMaxW: in.availableSpace.Width.Max.Value,
+		availMaxH: in.availableSpace.Height.Max.Value,
+		flags:     flags,
 	}
 }
 
 func (a answerIn) unpack() layoutInput {
+	f := a.flags
 	return layoutInput{
 		knownDimensions: Size[Opt]{
-			Width:  Opt{Value: a.knownW, Valid: a.knownWValid},
-			Height: Opt{Value: a.knownH, Valid: a.knownHValid},
+			Width:  Opt{Value: a.knownW, Valid: f&ansKnownWValid != 0},
+			Height: Opt{Value: a.knownH, Valid: f&ansKnownHValid != 0},
 		},
 		parentSize: Size[Opt]{
-			Width:  Opt{Value: a.parentW, Valid: a.parentWValid},
-			Height: Opt{Value: a.parentH, Valid: a.parentHValid},
+			Width:  Opt{Value: a.parentW, Valid: f&ansParentWVal != 0},
+			Height: Opt{Value: a.parentH, Valid: f&ansParentHVal != 0},
 		},
 		availableSpace: Size[AvailableSpace]{
 			Width: AvailableSpace{
 				Value: a.availW,
-				Kind:  a.availWKind,
-				Fit:   a.availWFit,
-				Max:   Opt{Value: a.availMaxW, Valid: a.availWMaxValid},
+				Kind:  SpaceKind((f >> ansAvailWKindShift) & 3),
+				Fit:   f&ansAvailWFit != 0,
+				Max:   Opt{Value: a.availMaxW, Valid: f&ansAvailWMaxV != 0},
 			},
 			Height: AvailableSpace{
 				Value: a.availH,
-				Kind:  a.availHKind,
-				Fit:   a.availHFit,
-				Max:   Opt{Value: a.availMaxH, Valid: a.availHMaxVal},
+				Kind:  SpaceKind((f >> ansAvailHKindShift) & 3),
+				Fit:   f&ansAvailHFit != 0,
+				Max:   Opt{Value: a.availMaxH, Valid: f&ansAvailHMaxV != 0},
 			},
 		},
 		verticalMarginsAreCollapsible: Line[bool]{
-			Start: a.vMarginStart,
-			End:   a.vMarginEnd,
+			Start: f&ansVMarginS != 0,
+			End:   f&ansVMarginE != 0,
 		},
 		knownDimensionsAreDefinite: Size[bool]{
-			Width:  a.knownWDef,
-			Height: a.knownHDef,
+			Width:  f&ansKnownWDef != 0,
+			Height: f&ansKnownHDef != 0,
 		},
-		runMode:               a.runMode,
-		sizingMode:            a.sizingMode,
-		axis:                  a.axis,
-		ignoreSizeConstraints: a.ignoreSizeConstraints,
+		runMode:               runMode((f >> ansRunModeShift) & 3),
+		sizingMode:            sizingMode((f >> ansSizingModeShift) & 1),
+		axis:                  requestedAxis((f >> ansAxisShift) & 3),
+		ignoreSizeConstraints: f&ansIgnoreConst != 0,
 	}
 }
 
@@ -283,7 +325,8 @@ func (s *State) ask(in *layoutInput, out *layoutOutput) {
 		in: packed,
 		out: leafOutput{
 			size:                      out.size,
-			scrollableOverflow:        out.scrollableOverflow,
+			overflowRight:             out.scrollableOverflow.Right,
+			overflowBottom:            out.scrollableOverflow.Bottom,
 			marginsCanCollapseThrough: out.marginsCanCollapseThrough,
 		},
 	})

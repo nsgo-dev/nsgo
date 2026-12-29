@@ -12,8 +12,10 @@ func computeLeafLayout(in layoutInput, style *Style, n Node) layoutOutput {
 	paddingBorder := rectAdd(padding, border)
 	pbSum := rectSumAxes(paddingBorder)
 	var boxSizingAdjustment Size[float32]
-	if style.BoxSizing == ContentBox {
+	hasBoxAdj := false
+	if style.BoxSizing == ContentBox && pbSum != (Size[float32]{}) {
 		boxSizingAdjustment = pbSum
+		hasBoxAdj = true
 	}
 
 	// Resolve the node's preferred, min and max sizes against the available
@@ -26,19 +28,56 @@ func computeLeafLayout(in layoutInput, style *Style, n Node) layoutOutput {
 		ratio := style.AspectRatio
 		transferredMin, transferredMax := noneSize, noneSize
 		if !in.ignoreSizeConstraints {
-			minStyle := sizeMaybeResolve(style.MinSize, parentSize)
-			maxStyle := sizeMaybeResolve(style.MaxSize, parentSize)
-			nodeMinSize = optsAddF(minStyle, boxSizingAdjustment)
-			nodeMaxSize = optsAddF(maxStyle, boxSizingAdjustment)
-			transferredMin = optsAddF(optsAspectRatio(minStyle, ratio), boxSizingAdjustment)
-			transferredMax = optsAddF(optsAspectRatio(maxStyle, ratio), boxSizingAdjustment)
+			if style.MinSize != (Size[Length]{}) {
+				minStyle := sizeMaybeResolve(style.MinSize, parentSize)
+				nodeMinSize = minStyle
+				transferredMin = minStyle
+				if ratio.Valid {
+					transferredMin = optsAspectRatio(minStyle, ratio)
+				}
+				if hasBoxAdj {
+					nodeMinSize = optsAddF(nodeMinSize, boxSizingAdjustment)
+					transferredMin = optsAddF(transferredMin, boxSizingAdjustment)
+				}
+			}
+			if style.MaxSize != (Size[Length]{}) {
+				maxStyle := sizeMaybeResolve(style.MaxSize, parentSize)
+				nodeMaxSize = maxStyle
+				transferredMax = maxStyle
+				if ratio.Valid {
+					transferredMax = optsAspectRatio(maxStyle, ratio)
+				}
+				if hasBoxAdj {
+					nodeMaxSize = optsAddF(nodeMaxSize, boxSizingAdjustment)
+					transferredMax = optsAddF(transferredMax, boxSizingAdjustment)
+				}
+			}
 		}
 		nodeSize = transferAspectRatio(known, in.knownDimensionsAreDefinite, ratio, transferredMin, transferredMax)
 	} else {
 		aspectRatio = style.AspectRatio
-		styleSize := optsAddF(resolveSize(style.Size, style.MinSize, style.MaxSize, parentSize, aspectRatio), boxSizingAdjustment)
-		nodeMinSize = optsAddF(optsAspectRatio(sizeMaybeResolve(style.MinSize, parentSize), aspectRatio), boxSizingAdjustment)
-		nodeMaxSize = optsAddF(sizeMaybeResolve(style.MaxSize, parentSize), boxSizingAdjustment)
+		var styleSize Size[Opt]
+		if style.Size != (Size[Length]{}) || aspectRatio.Valid {
+			styleSize = resolveSize(style.Size, style.MinSize, style.MaxSize, parentSize, aspectRatio)
+			if hasBoxAdj {
+				styleSize = optsAddF(styleSize, boxSizingAdjustment)
+			}
+		}
+		if style.MinSize != (Size[Length]{}) {
+			nodeMinSize = sizeMaybeResolve(style.MinSize, parentSize)
+			if aspectRatio.Valid {
+				nodeMinSize = optsAspectRatio(nodeMinSize, aspectRatio)
+			}
+			if hasBoxAdj {
+				nodeMinSize = optsAddF(nodeMinSize, boxSizingAdjustment)
+			}
+		}
+		if style.MaxSize != (Size[Length]{}) {
+			nodeMaxSize = sizeMaybeResolve(style.MaxSize, parentSize)
+			if hasBoxAdj {
+				nodeMaxSize = optsAddF(nodeMaxSize, boxSizingAdjustment)
+			}
+		}
 		nodeSize = optsOr(known, styleSize)
 	}
 

@@ -43,8 +43,7 @@ type cssToken struct {
 
 // tokenizeCSS splits a value into tokens, dropping whitespace.
 func tokenizeCSS(s string) ([]cssToken, error) {
-	var arena []cssToken
-	start, end, err := tokenizeCSSInto(s, &arena)
+	arena, start, end, err := tokenizeCSSInto(s, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -52,16 +51,16 @@ func tokenizeCSS(s string) ([]cssToken, error) {
 }
 
 // tokenizeCSSInto splits a value into tokens using arena (which may be
-// stack-backed) and returns the top-level token range [start:end] in arena.
-func tokenizeCSSInto(s string, arena *[]cssToken) (int, int, error) {
-	start, end, rest, err := tokenizeRange(s, 0, arena)
+// stack-backed) and returns the updated arena and top-level token range [start:end].
+func tokenizeCSSInto(s string, arena []cssToken) ([]cssToken, int, int, error) {
+	arena, start, end, rest, err := tokenizeRange(s, 0, arena)
 	if err != nil {
-		return 0, 0, err
+		return nil, 0, 0, err
 	}
 	if rest != "" {
-		return 0, 0, fmt.Errorf("unbalanced %q", s)
+		return nil, 0, 0, fmt.Errorf("unbalanced %q", s)
 	}
-	return start, end, nil
+	return arena, start, end, nil
 }
 
 func isNameStart(c byte) bool {
@@ -110,32 +109,35 @@ func trimCSSSpaceLeft(s string) string {
 	return ""
 }
 
-func tokenizeRange(s string, closer byte, arena *[]cssToken) (int, int, string, error) {
+func tokenizeRange(s string, closer byte, arena []cssToken) ([]cssToken, int, int, string, error) {
 	var localBuf [8]cssToken
 	local := localBuf[:0]
 	for {
 		s = trimCSSSpaceLeft(s)
 		if s == "" {
 			if closer != 0 {
-				return 0, 0, "", fmt.Errorf("missing %q", closer)
+				return nil, 0, 0, "", fmt.Errorf("missing %q", closer)
 			}
-			start := len(*arena)
-			*arena = append(*arena, local...)
-			return start, len(*arena), "", nil
+			start := len(arena)
+			arena = append(arena, local...)
+			return arena, start, len(arena), "", nil
 		}
 		c := s[0]
 		switch {
 		case c == closer:
-			start := len(*arena)
-			*arena = append(*arena, local...)
-			return start, len(*arena), s[1:], nil
+			start := len(arena)
+			arena = append(arena, local...)
+			return arena, start, len(arena), s[1:], nil
 		case c == ',':
 			local = append(local, cssToken{kind: cssComma})
 			s = s[1:]
 		case c == '[':
-			bs, be, rest, err := tokenizeRange(s[1:], ']', arena)
+			var bs, be int
+			var rest string
+			var err error
+			arena, bs, be, rest, err = tokenizeRange(s[1:], ']', arena)
 			if err != nil {
-				return 0, 0, "", err
+				return nil, 0, 0, "", err
 			}
 			local = append(local, cssToken{kind: cssSquareBlock, blockStart: bs, blockEnd: be})
 			s = rest
@@ -151,9 +153,12 @@ func tokenizeRange(s string, closer byte, arena *[]cssToken) (int, int, string, 
 			name := s[:i]
 			s = s[i:]
 			if s != "" && s[0] == '(' {
-				bs, be, rest, err := tokenizeRange(s[1:], ')', arena)
+				var bs, be int
+				var rest string
+				var err error
+				arena, bs, be, rest, err = tokenizeRange(s[1:], ')', arena)
 				if err != nil {
-					return 0, 0, "", err
+					return nil, 0, 0, "", err
 				}
 				local = append(local, cssToken{kind: cssFunction, ident: name, blockStart: bs, blockEnd: be})
 				s = rest
@@ -252,8 +257,7 @@ func cssSingle(s string) (cssToken, error) {
 // cssSingleArena tokenizes s into a single token and returns the backing token arena.
 func cssSingleArena(s string) (cssToken, []cssToken, error) {
 	var arenaBuf [16]cssToken
-	arena := arenaBuf[:0]
-	start, end, err := tokenizeCSSInto(s, &arena)
+	arena, start, end, err := tokenizeCSSInto(s, arenaBuf[:0])
 	if err != nil {
 		return cssToken{}, nil, err
 	}
@@ -463,13 +467,66 @@ func repetitionFrom(toks, arena []cssToken) (*Repetition, error) {
 	default:
 		return nil, fmt.Errorf("bad repeat() count")
 	}
-	comps, names, err := trackListFrom(toks[2:], arena, false)
-	if err != nil {
-		return nil, err
+	body := toks[2:]
+	nTracks := 0
+	totalLineNames := 0
+	for i := range body {
+		if body[i].kind == cssSquareBlock {
+			totalLineNames += body[i].blockEnd - body[i].blockStart
+		} else {
+			nTracks++
+		}
 	}
-	tracks := make([]TrackSizing, len(comps))
-	for i := range comps {
-		tracks[i] = comps[i].Track
+	if nTracks == 0 {
+		return nil, fmt.Errorf("empty track list")
+	}
+	tracks := make([]TrackSizing, 0, nTracks)
+	var names [][]string
+	var namePool []string
+	if totalLineNames > 0 {
+		names = make([][]string, 0, nTracks+1)
+		namePool = make([]string, 0, totalLineNames)
+	}
+	lineNames := func() []string {
+		if len(body) > 0 && body[0].kind == cssSquareBlock {
+			block := arena[body[0].blockStart:body[0].blockEnd]
+			start := len(namePool)
+			for i := range block {
+				if block[i].kind != cssIdent {
+					namePool = namePool[:start]
+					return nil
+				}
+				namePool = append(namePool, block[i].ident)
+			}
+			body = body[1:]
+			if len(namePool) == start {
+				return nil
+			}
+			return namePool[start:len(namePool):len(namePool)]
+		}
+		return nil
+	}
+	if names != nil {
+		names = append(names, lineNames())
+	} else {
+		_ = lineNames()
+	}
+	for len(body) > 0 {
+		tok := body[0]
+		body = body[1:]
+		t, ok := trackFrom(tok, arena)
+		if !ok {
+			return nil, fmt.Errorf("bad track %+v", tok)
+		}
+		tracks = append(tracks, t)
+		if names != nil {
+			names = append(names, lineNames())
+		} else {
+			_ = lineNames()
+		}
+	}
+	if len(tracks) == 0 {
+		return nil, fmt.Errorf("empty track list")
 	}
 	return &Repetition{Count: count, Tracks: tracks, LineNames: names}, nil
 }
@@ -478,8 +535,7 @@ func repetitionFrom(toks, arena []cssToken) (*Repetition, error) {
 // tracks and line names.
 func ParseGridTemplate(s string) ([]GridTemplateComponent, [][]string, error) {
 	var arenaBuf [32]cssToken
-	arena := arenaBuf[:0]
-	start, end, err := tokenizeCSSInto(s, &arena)
+	arena, start, end, err := tokenizeCSSInto(s, arenaBuf[:0])
 	if err != nil {
 		return nil, nil, err
 	}
@@ -489,8 +545,7 @@ func ParseGridTemplate(s string) ([]GridTemplateComponent, [][]string, error) {
 // ParseGridAutoTracks parses grid-auto-rows or grid-auto-columns.
 func ParseGridAutoTracks(s string) ([]TrackSizing, error) {
 	var arenaBuf [16]cssToken
-	arena := arenaBuf[:0]
-	start, end, err := tokenizeCSSInto(s, &arena)
+	arena, start, end, err := tokenizeCSSInto(s, arenaBuf[:0])
 	if err != nil {
 		return nil, err
 	}
@@ -512,8 +567,7 @@ func ParseGridAutoTracks(s string) ([]TrackSizing, error) {
 // ParseGridPlacement parses grid-row-start or one of its siblings.
 func ParseGridPlacement(s string) (GridPlacement, error) {
 	var arenaBuf [8]cssToken
-	arena := arenaBuf[:0]
-	start, end, err := tokenizeCSSInto(s, &arena)
+	arena, start, end, err := tokenizeCSSInto(s, arenaBuf[:0])
 	if err != nil {
 		return GridPlacement{}, err
 	}

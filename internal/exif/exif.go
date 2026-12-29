@@ -183,39 +183,89 @@ func Orient(m image.Image, turn int) *image.RGBA {
 
 // OrientPixels writes src, w by h pixels of 4 bytes in rows stride bytes apart, to dst turned upright from EXIF orientation turn, in rows without padding.
 func OrientPixels(dst, src []byte, w, h, stride, turn int) {
-	// Where source pixel 0, 0 goes, and how far a step right and a step down go from there.
-	var origin, right, down int
-	switch turn {
-	case 2:
-		origin, right, down = w-1, -1, w
-	case 3:
-		origin, right, down = w*h-1, -1, -w
-	case 4:
-		origin, right, down = (h-1)*w, 1, -w
-	case 5:
-		origin, right, down = 0, h, 1
-	case 6:
-		origin, right, down = h-1, h, -1
-	case 7:
-		origin, right, down = w*h-1, -h, -1
-	case 8:
-		origin, right, down = (w-1)*h, -h, 1
-	default:
-		origin, right, down = 0, 1, w
+	if w <= 0 || h <= 0 {
+		return
 	}
-	// A quarter turn reads along rows and writes along columns: small tiles keep both in the cache.
-	const tile = 32
-	for top := 0; top < h; top += tile {
-		for left := 0; left < w; left += tile {
-			n := min(tile, w-left)
-			for y := top; y < min(top+tile, h); y++ {
-				row := src[y*stride+left*4:][:n*4]
-				at := origin + left*right + y*down
-				for ; len(row) >= 4; row = row[4:] {
-					binary.NativeEndian.PutUint32(dst[at*4:], binary.NativeEndian.Uint32(row))
-					at += right
+	rowBytes := w * 4
+	switch turn {
+	case 2: // flip horizontal
+		for y := range h {
+			sRow := src[y*stride : y*stride+rowBytes]
+			dRow := dst[y*rowBytes : (y+1)*rowBytes]
+			reversePixels(dRow, sRow)
+		}
+		return
+	case 3: // rotate 180
+		for y := range h {
+			sRow := src[y*stride : y*stride+rowBytes]
+			dy := h - 1 - y
+			dRow := dst[dy*rowBytes : (dy+1)*rowBytes]
+			reversePixels(dRow, sRow)
+		}
+		return
+	case 4: // flip vertical
+		for y := range h {
+			dy := h - 1 - y
+			copy(dst[dy*rowBytes:(dy+1)*rowBytes], src[y*stride:y*stride+rowBytes])
+		}
+		return
+	case 5, 6, 7, 8:
+		// Quarter turns read along rows and write along columns: small tiles keep both in cache.
+		var origin, right, down int
+		switch turn {
+		case 5:
+			origin, right, down = 0, h, 1
+		case 6:
+			origin, right, down = h-1, h, -1
+		case 7:
+			origin, right, down = w*h-1, -h, -1
+		case 8:
+			origin, right, down = (w-1)*h, -h, 1
+		}
+		const tile = 32
+		for top := 0; top < h; top += tile {
+			yEnd := min(top+tile, h)
+			for left := 0; left < w; left += tile {
+				n := min(tile, w-left)
+				for y := top; y < yEnd; y++ {
+					row := src[y*stride+left*4:][:n*4]
+					at := origin + left*right + y*down
+					for ; len(row) >= 4; row = row[4:] {
+						binary.NativeEndian.PutUint32(dst[at*4:], binary.NativeEndian.Uint32(row))
+						at += right
+					}
 				}
 			}
 		}
+		return
+	default: // identity (turn == 1)
+		for y := range h {
+			copy(dst[y*rowBytes:(y+1)*rowBytes], src[y*stride:y*stride+rowBytes])
+		}
+		return
+	}
+}
+
+func reversePixels(dst, src []byte) {
+	n := len(src)
+	if n < 4 {
+		return
+	}
+	_ = dst[n-1]
+	_ = src[n-1]
+	s := 0
+	d := n - 4
+	for ; s+16 <= n; s, d = s+16, d-16 {
+		p0 := binary.NativeEndian.Uint32(src[s:])
+		p1 := binary.NativeEndian.Uint32(src[s+4:])
+		p2 := binary.NativeEndian.Uint32(src[s+8:])
+		p3 := binary.NativeEndian.Uint32(src[s+12:])
+		binary.NativeEndian.PutUint32(dst[d:], p0)
+		binary.NativeEndian.PutUint32(dst[d-4:], p1)
+		binary.NativeEndian.PutUint32(dst[d-8:], p2)
+		binary.NativeEndian.PutUint32(dst[d-12:], p3)
+	}
+	for ; s < n; s, d = s+4, d-4 {
+		binary.NativeEndian.PutUint32(dst[d:], binary.NativeEndian.Uint32(src[s:]))
 	}
 }

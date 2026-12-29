@@ -62,6 +62,28 @@ func Break(text string, start, end int) (from, to int, insert string, ok bool) {
 		return lineStart, rest, "", true
 	}
 
+	if !isNumbered && indent == "" && ws1 == " " {
+		if !hasTask {
+			switch bullet {
+			case '-':
+				return start, end, "\n- ", true
+			case '*':
+				return start, end, "\n* ", true
+			case '+':
+				return start, end, "\n+ ", true
+			}
+		} else if ws2 == " " {
+			switch bullet {
+			case '-':
+				return start, end, "\n- [ ] ", true
+			case '*':
+				return start, end, "\n* [ ] ", true
+			case '+':
+				return start, end, "\n+ [ ] ", true
+			}
+		}
+	}
+
 	var numBuf [16]byte
 	var numBytes []byte
 	signLen := 1
@@ -73,22 +95,27 @@ func Break(text string, start, end int) (from, to int, insert string, ok bool) {
 	if hasTask {
 		total += 3 + len(ws2)
 	}
-	var b strings.Builder
-	b.Grow(total)
-	b.WriteByte('\n')
-	b.WriteString(indent)
-	if isNumbered {
-		b.Write(numBytes)
-		b.WriteByte(delim)
+	var stackBuf [64]byte
+	var buf []byte
+	if total <= len(stackBuf) {
+		buf = stackBuf[:0]
 	} else {
-		b.WriteByte(bullet)
+		buf = make([]byte, 0, total)
 	}
-	b.WriteString(ws1)
+	buf = append(buf, '\n')
+	buf = append(buf, indent...)
+	if isNumbered {
+		buf = append(buf, numBytes...)
+		buf = append(buf, delim)
+	} else {
+		buf = append(buf, bullet)
+	}
+	buf = append(buf, ws1...)
 	if hasTask {
-		b.WriteString("[ ]")
-		b.WriteString(ws2)
+		buf = append(buf, "[ ]"...)
+		buf = append(buf, ws2...)
 	}
-	return start, end, b.String(), true
+	return start, end, string(buf), true
 }
 
 // spaces is where the spaces and tabs of s from i on end.

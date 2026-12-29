@@ -820,7 +820,7 @@ func blockFinalLayout(runMode runMode, items []blockItem, containerOuterWidth fl
 
 		// Resolve the item's inset only when relatively positioned.
 		var insetOffset Point[float32]
-		if item.position == PositionRelative {
+		if item.position == PositionRelative && item.inset != (Rect[Length]{}) {
 			inset := Rect[Opt]{
 				Left:   item.inset.Left.maybeResolve(Some(containerInnerWidth)),
 				Right:  item.inset.Right.maybeResolve(Some(containerInnerWidth)),
