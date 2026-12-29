@@ -10,22 +10,24 @@ import (
 )
 
 type stubWindowOps struct {
-	calls     []string
-	mapped    map[uintptr]bool
-	visible   map[uintptr]bool
-	active    map[uintptr]bool
-	surfaces  map[uintptr]uintptr
-	topStates map[uintptr]uint32
+	calls         []string
+	mapped        map[uintptr]bool
+	visible       map[uintptr]bool
+	active        map[uintptr]bool
+	surfaces      map[uintptr]uintptr
+	topStates     map[uintptr]uint32
+	displayServer string
 }
 
 func installStubWindowOps(t *testing.T) *stubWindowOps {
 	t.Helper()
 	ops := &stubWindowOps{
-		mapped:    map[uintptr]bool{},
-		visible:   map[uintptr]bool{},
-		active:    map[uintptr]bool{},
-		surfaces:  map[uintptr]uintptr{},
-		topStates: map[uintptr]uint32{},
+		mapped:        map[uintptr]bool{},
+		visible:       map[uintptr]bool{},
+		active:        map[uintptr]bool{},
+		surfaces:      map[uintptr]uintptr{},
+		topStates:     map[uintptr]uint32{},
+		displayServer: "x11",
 	}
 
 	prevMapped := gtkWidgetGetMapped
@@ -34,12 +36,23 @@ func installStubWindowOps(t *testing.T) *stubWindowOps {
 	prevGetVisible := gtkWidgetGetVisible
 	prevPresent := gtkWindowPresent
 	prevStartupID := gtkWindowSetStartupID
+	prevToplevelStartupID := gdkToplevelSetStartupID
 	prevIsActive := gtkWindowIsActive
 	prevNativeSurface := gtkNativeGetSurface
 	prevToplevelState := gdkToplevelGetState
+	prevDisplayDefault := gdkDisplayGetDefault
+	prevTypeIsA := gTypeIsA
+	prevX11DisplayType := gdkX11DisplayType
+	prevWaylandDisplayType := gdkWaylandDisplayType
 	prevBindX11 := bindX11Panels
 	prevX11Ready := x11PanelsReady
 	prevActivation := activation
+
+	const (
+		stubDisplay     = uintptr(0x10)
+		stubX11Type     = uintptr(0x11)
+		stubWaylandType = uintptr(0x12)
+	)
 
 	gtkWidgetGetMapped = func(win uintptr) int32 {
 		if ops.mapped[win] {
@@ -75,6 +88,9 @@ func installStubWindowOps(t *testing.T) *stubWindowOps {
 	gtkWindowSetStartupID = func(win uintptr, id *byte) {
 		ops.calls = append(ops.calls, "startup:"+goString(uintptr(unsafe.Pointer(id))))
 	}
+	gdkToplevelSetStartupID = func(surface uintptr, id *byte) {
+		ops.calls = append(ops.calls, "toplevel-startup:"+goString(uintptr(unsafe.Pointer(id))))
+	}
 	gtkWindowIsActive = func(win uintptr) int32 {
 		if ops.active[win] {
 			return 1
@@ -86,6 +102,30 @@ func installStubWindowOps(t *testing.T) *stubWindowOps {
 	}
 	gdkToplevelGetState = func(surface uintptr) uint32 {
 		return ops.topStates[surface]
+	}
+	gdkDisplayGetDefault = func() uintptr {
+		if ops.displayServer == "" {
+			return 0
+		}
+		return stubDisplay
+	}
+	gdkX11DisplayType = func() uintptr { return stubX11Type }
+	gdkWaylandDisplayType = func() uintptr { return stubWaylandType }
+	gTypeIsA = func(instance, typ uintptr) int32 {
+		if instance != stubDisplay {
+			return 0
+		}
+		switch ops.displayServer {
+		case "x11":
+			if typ == stubX11Type {
+				return 1
+			}
+		case "wayland":
+			if typ == stubWaylandType {
+				return 1
+			}
+		}
+		return 0
 	}
 	bindX11Panels = func() {}
 	x11PanelsReady = false
@@ -101,9 +141,14 @@ func installStubWindowOps(t *testing.T) *stubWindowOps {
 		gtkWidgetGetVisible = prevGetVisible
 		gtkWindowPresent = prevPresent
 		gtkWindowSetStartupID = prevStartupID
+		gdkToplevelSetStartupID = prevToplevelStartupID
 		gtkWindowIsActive = prevIsActive
 		gtkNativeGetSurface = prevNativeSurface
 		gdkToplevelGetState = prevToplevelState
+		gdkDisplayGetDefault = prevDisplayDefault
+		gTypeIsA = prevTypeIsA
+		gdkX11DisplayType = prevX11DisplayType
+		gdkWaylandDisplayType = prevWaylandDisplayType
 		bindX11Panels = prevBindX11
 		x11PanelsReady = prevX11Ready
 		activation = prevActivation
@@ -278,5 +323,166 @@ func TestSyncOwnedVisibilityUnminimizesReopenedChild(t *testing.T) {
 	parent.syncOwnedVisibility()
 	if want := []string{"unminimize", "show"}; !slices.Equal(ops.calls, want) {
 		t.Fatalf("reopen syncOwnedVisibility calls = %v, want %v", ops.calls, want)
+	}
+}
+
+func TestWaylandPresentWithTokenUsesToplevelStartupID(t *testing.T) {
+	t.Run("hidden window via presentWindow", func(t *testing.T) {
+		ops := installStubWindowOps(t)
+		ops.displayServer = "wayland"
+		w := &window{win: 0x500}
+		ops.surfaces[w.win] = 0x501
+
+		w.presentWindow()
+		gtkWidgetSetVisible(w.win, 0)
+		ops.calls = nil
+
+		grantActivation("wl-token-hidden")
+		w.presentWindow()
+		want := []string{"unminimize", "show", "toplevel-startup:wl-token-hidden"}
+		if !slices.Equal(ops.calls, want) {
+			t.Fatalf("Wayland hidden presentWindow calls = %v, want %v", ops.calls, want)
+		}
+		if activationGranted() {
+			t.Fatal("activation token was not consumed")
+		}
+	})
+
+	t.Run("hidden window via showWindow", func(t *testing.T) {
+		ops := installStubWindowOps(t)
+		ops.displayServer = "wayland"
+		w := &window{win: 0x502}
+		ops.surfaces[w.win] = 0x503
+
+		w.presentWindow()
+		gtkWidgetSetVisible(w.win, 0)
+		ops.calls = nil
+
+		grantActivation("wl-token-show-hidden")
+		w.showWindow()
+		want := []string{"unminimize", "show", "toplevel-startup:wl-token-show-hidden"}
+		if !slices.Equal(ops.calls, want) {
+			t.Fatalf("Wayland hidden showWindow calls = %v, want %v", ops.calls, want)
+		}
+	})
+
+	t.Run("mapped window via presentWindow", func(t *testing.T) {
+		ops := installStubWindowOps(t)
+		ops.displayServer = "wayland"
+		w := &window{win: 0x504}
+		ops.surfaces[w.win] = 0x505
+
+		w.presentWindow()
+		ops.calls = nil
+
+		grantActivation("wl-token-mapped")
+		w.presentWindow()
+		want := []string{"show", "toplevel-startup:wl-token-mapped"}
+		if !slices.Equal(ops.calls, want) {
+			t.Fatalf("Wayland mapped presentWindow calls = %v, want %v", ops.calls, want)
+		}
+	})
+
+	t.Run("mapped minimized window via showWindow", func(t *testing.T) {
+		ops := installStubWindowOps(t)
+		ops.displayServer = "wayland"
+		w := &window{win: 0x506}
+		ops.surfaces[w.win] = 0x507
+
+		w.presentWindow()
+		ops.topStates[0x507] = toplevelMinimized
+		ops.calls = nil
+
+		grantActivation("wl-token-minimized")
+		w.showWindow()
+		want := []string{"show", "toplevel-startup:wl-token-minimized"}
+		if !slices.Equal(ops.calls, want) {
+			t.Fatalf("Wayland mapped minimized showWindow calls = %v, want %v", ops.calls, want)
+		}
+	})
+
+	t.Run("first show with token preserves pre-first-show minimize", func(t *testing.T) {
+		ops := installStubWindowOps(t)
+		ops.displayServer = "wayland"
+		w := &window{win: 0x508}
+		ops.surfaces[w.win] = 0x509
+
+		grantActivation("wl-token-first")
+		w.presentWindow()
+		want := []string{"show", "toplevel-startup:wl-token-first"}
+		if !slices.Equal(ops.calls, want) {
+			t.Fatalf("Wayland first presentWindow calls = %v, want %v", ops.calls, want)
+		}
+	})
+
+	t.Run("without token or expired token still calls gtkWindowPresent", func(t *testing.T) {
+		ops := installStubWindowOps(t)
+		ops.displayServer = "wayland"
+		w := &window{win: 0x50a}
+		ops.surfaces[w.win] = 0x50b
+
+		w.presentWindow()
+		ops.calls = nil
+
+		// No token on mapped window.
+		w.presentWindow()
+		if want := []string{"show", "present"}; !slices.Equal(ops.calls, want) {
+			t.Fatalf("Wayland mapped no-token calls = %v, want %v", ops.calls, want)
+		}
+
+		// Expired token on hidden window.
+		gtkWidgetSetVisible(w.win, 0)
+		ops.calls = nil
+		activation.token = "expired-token"
+		activation.given = time.Now().Add(-activationLife - time.Second)
+		w.presentWindow()
+		if want := []string{"unminimize", "show", "present"}; !slices.Equal(ops.calls, want) {
+			t.Fatalf("Wayland hidden expired-token calls = %v, want %v", ops.calls, want)
+		}
+	})
+
+	t.Run("fallback when surface is unavailable", func(t *testing.T) {
+		ops := installStubWindowOps(t)
+		ops.displayServer = "wayland"
+		w := &window{win: 0x50c}
+
+		grantActivation("wl-token-fallback")
+		w.presentWindow()
+		want := []string{"show", "startup:wl-token-fallback", "present"}
+		if !slices.Equal(ops.calls, want) {
+			t.Fatalf("Wayland no-surface fallback calls = %v, want %v", ops.calls, want)
+		}
+	})
+}
+
+func TestDropActivationTokenOnPress(t *testing.T) {
+	_ = installStubWindowOps(t)
+	prevEventType := gdkEventGetEventType
+	t.Cleanup(func() { gdkEventGetEventType = prevEventType })
+
+	var evType int32
+	gdkEventGetEventType = func(uintptr) int32 { return evType }
+
+	for _, tc := range []struct {
+		name      string
+		typ       int32
+		wantDrops bool
+	}{
+		{"key press", gdkKeyPress, true},
+		{"button press", gdkButtonPress, true},
+		{"touch begin", gdkTouchBegin, true},
+		{"motion notify", gdkMotionNotify, false},
+		{"button release", gdkButtonRelease, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			grantActivation("kept-token")
+			evType = tc.typ
+			if got := dropActivationTokenCallback(0, 0x1, 0); got != 0 {
+				t.Fatalf("dropActivationTokenCallback returned %d, want 0 (propagate)", got)
+			}
+			if got := !activationGranted(); got != tc.wantDrops {
+				t.Fatalf("dropped = %v, want %v", got, tc.wantDrops)
+			}
+		})
 	}
 }

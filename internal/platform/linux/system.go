@@ -806,6 +806,7 @@ func (w *window) showPopupMenu(entries []driver.MenuEntry, p driver.Point, from 
 		popover = gtkPopoverMenuNewFromModel(menu)
 	}
 	gObjectUnref(menu)
+	w.dropTokenOnPress(popover)
 	showMenuIcons(popover)
 	if w.dir != 0 {
 		directTree(popover, w.dir)

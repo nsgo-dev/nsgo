@@ -101,6 +101,7 @@ func (w *window) watchBarMenus() {
 				continue
 			}
 			gObjectSetData(child, key, 1)
+			w.dropTokenOnPress(child)
 			gSignalConnect(child, "show", cbBarMenuShow, w.handle)
 			gSignalConnect(child, "closed", cbBarMenuClosed, w.handle)
 		}

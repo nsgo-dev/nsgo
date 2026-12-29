@@ -367,6 +367,7 @@ func (w *window) openPopup(root, v *view) {
 	gtkWidgetSetParent(p.popover, w.surface)
 	gSignalConnect(p.popover, "realize", cbPopupRealize, h)
 	gSignalConnect(p.popover, "unrealize", cbPopupUnrealize, h)
+	w.dropTokenOnPress(p.popover)
 	w.setupPointerInputs(p.popover, h)
 	w.overlayPopups = append(w.overlayPopups, p)
 	w.syncScrollContent(root)

@@ -169,6 +169,7 @@ var (
 	gtkWindowIsMaximized                   func(uintptr) int32
 	gtkWindowIsActive                      func(uintptr) int32
 	gdkToplevelGetState                    func(uintptr) uint32
+	gdkToplevelSetStartupID                func(toplevel uintptr, id *byte)
 	gtkWidgetShow                          func(uintptr)
 	gtkWidgetSetVisible                    func(uintptr, int32)
 	gtkWidgetGetVisible                    func(uintptr) int32
@@ -607,6 +608,7 @@ func bind() {
 	purego.RegisterLibFunc(&gtkWindowIsMaximized, gtkLib, "gtk_window_is_maximized")
 	purego.RegisterLibFunc(&gtkWindowIsActive, gtkLib, "gtk_window_is_active")
 	purego.RegisterLibFunc(&gdkToplevelGetState, gtkLib, "gdk_toplevel_get_state")
+	purego.RegisterLibFunc(&gdkToplevelSetStartupID, gtkLib, "gdk_toplevel_set_startup_id")
 	purego.RegisterLibFunc(&gtkWidgetShow, gtkLib, "gtk_widget_show")
 	purego.RegisterLibFunc(&gtkWidgetSetVisible, gtkLib, "gtk_widget_set_visible")
 	purego.RegisterLibFunc(&gtkWidgetGetVisible, gtkLib, "gtk_widget_get_visible")

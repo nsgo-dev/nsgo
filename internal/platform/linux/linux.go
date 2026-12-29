@@ -670,6 +670,7 @@ func claimRunInstance(opts Options, args engine.Launch) (*instance, bool) {
 
 // launched hands the running app what a second launch asked of it: non-empty Data delivers EventLaunchData before any files or links and suppresses EventReopen, a launch to open links alone brings the app's window to the front, as opening a link does on macOS, any other launch reopens the app, and the files and links it names open.
 func (w *window) launched(args engine.Launch) {
+	dropActivationToken()
 	grantActivation(args.Token)
 	switch {
 	case len(args.Data) > 0:

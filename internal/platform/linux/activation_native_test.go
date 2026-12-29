@@ -3,6 +3,10 @@
 package linux
 
 import (
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -75,20 +79,29 @@ func TestASecondLaunchBringsTheWindowForwardWithItsToken(t *testing.T) {
 	}
 	w := startTestWindow(t, func(*core.Scope) core.Node { return core.View{} }, Options{Title: "nsgo-activation", Width: 200, Height: 100})
 	var token atomic.Value
-	var set func(uintptr, *byte)
+	var setWindow, setToplevel func(uintptr, *byte)
 	waitFrameCondition(t, "the window did not show", func() (ok bool) {
 		w.onLoop(t, func() { ok = gtkWidgetGetMapped(w.win) != 0 })
 		return
 	})
 	w.onLoop(t, func() {
-		set = gtkWindowSetStartupID
+		setWindow = gtkWindowSetStartupID
+		setToplevel = gdkToplevelSetStartupID
 		gtkWindowSetStartupID = func(win uintptr, id *byte) {
 			if win == w.win {
 				token.Store(goString(uintptr(unsafe.Pointer(id))))
 			}
 		}
+		gdkToplevelSetStartupID = func(surface uintptr, id *byte) {
+			if surface == gtkNativeGetSurface(w.win) {
+				token.Store(goString(uintptr(unsafe.Pointer(id))))
+			}
+		}
 	})
-	defer w.onLoop(t, func() { gtkWindowSetStartupID = set })
+	defer w.onLoop(t, func() {
+		gtkWindowSetStartupID = setWindow
+		gdkToplevelSetStartupID = setToplevel
+	})
 	for name, launch := range map[string]engine.Launch{
 		"link": {Links: []string{"nsgo-test://x"}, Token: "link-token"},
 		"app":  {Token: "app-token"},
@@ -229,6 +242,109 @@ func TestReopenHiddenWindowCallsUnminimize(t *testing.T) {
 		}
 		if got := mappedAtUnminimize.Load(); got != 0 {
 			t.Errorf("reopen %d (%v): gtk_window_unminimize was called while mapped %d times", i, action, got)
+		}
+	}
+}
+
+// TestWaylandActivationSendsSingleRequest runs a real Wayland GTK client with
+// WAYLAND_DEBUG=client and verifies that presenting or showing a hidden or
+// already-mapped window with a supplied activation token emits exactly one
+// xdg_activation_v1.activate request with that token and zero
+// get_activation_token requests.
+func TestWaylandActivationSendsSingleRequest(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	const childEnv = "NSGO_TEST_WAYLAND_ACTIVATION_CHILD"
+	if os.Getenv(childEnv) == "1" {
+		w := startTestWindow(t, func(*core.Scope) core.Node { return core.View{} }, Options{Title: "nsgo-wl-activation", Width: 240, Height: 160})
+		waitFrameCondition(t, "window did not map", func() (ok bool) {
+			w.onLoop(t, func() { ok = gtkWidgetGetMapped(w.win) != 0 })
+			return
+		})
+		time.Sleep(200 * time.Millisecond)
+
+		steps := []struct {
+			name     string
+			minimize bool
+			hide     bool
+			action   driver.WindowAction
+		}{
+			{"hidden-focus", false, true, driver.WindowOrderFront},
+			{"mapped-focus", false, false, driver.WindowOrderFront},
+			{"hidden-show", false, true, driver.WindowShow},
+			{"mapped-show", false, false, driver.WindowShow},
+			{"minimized-hidden-focus", true, true, driver.WindowOrderFront},
+		}
+		for _, step := range steps {
+			if step.minimize {
+				w.onLoop(t, func() {
+					w.windowCommand(&driver.WindowCommand{Action: driver.WindowMinimize})
+				})
+				time.Sleep(100 * time.Millisecond)
+			}
+			if step.hide {
+				w.onLoop(t, func() {
+					w.windowCommand(&driver.WindowCommand{Action: driver.WindowHide})
+				})
+				waitFrameCondition(t, "window did not unmap for "+step.name, func() (ok bool) {
+					w.onLoop(t, func() { ok = gtkWidgetGetMapped(w.win) == 0 })
+					return
+				})
+				time.Sleep(200 * time.Millisecond)
+			}
+			fmt.Fprintf(os.Stderr, "[%s]\n", step.name)
+			w.onLoop(t, func() {
+				grantActivation(step.name + "-token")
+				w.windowCommand(&driver.WindowCommand{Action: step.action})
+			})
+			waitFrameCondition(t, "window did not map for "+step.name, func() (ok bool) {
+				w.onLoop(t, func() { ok = gtkWidgetGetMapped(w.win) != 0 })
+				return
+			})
+			time.Sleep(300 * time.Millisecond)
+			fmt.Fprintln(os.Stderr, "[end]")
+		}
+		return
+	}
+
+	if os.Getenv("WAYLAND_DISPLAY") == "" || strings.EqualFold(os.Getenv("GDK_BACKEND"), "x11") {
+		t.Skip("requires a Wayland display")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-test.run=^TestWaylandActivationSendsSingleRequest$", "-test.v")
+	cmd.Env = append(os.Environ(),
+		childEnv+"=1",
+		"GDK_BACKEND=wayland",
+		"WAYLAND_DEBUG=client",
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("wayland activation child failed: %v\n%s", err, out)
+	}
+	log := string(out)
+	for _, step := range []string{"hidden-focus", "mapped-focus", "hidden-show", "mapped-show", "minimized-hidden-focus"} {
+		marker := "[" + step + "]\n"
+		_, rest, ok := strings.Cut(log, marker)
+		if !ok {
+			t.Fatalf("missing step %q in log:\n%s", step, log)
+		}
+		section, _, ok := strings.Cut(rest, "[end]\n")
+		if !ok {
+			t.Fatalf("missing [end] for step %q in log:\n%s", step, log)
+		}
+		var sent []string
+		for line := range strings.SplitSeq(section, "\n") {
+			if strings.Contains(line, "get_activation_token(") || strings.Contains(line, "xdg_activation_v1") && strings.Contains(line, ".activate(") {
+				sent = append(sent, strings.TrimSpace(line))
+			}
+		}
+		wantToken := `.activate("` + step + `-token"`
+		if len(sent) != 1 || !strings.Contains(sent[0], wantToken) {
+			t.Errorf("step %s: activation requests = %q, want exactly one containing %q", step, sent, wantToken)
 		}
 	}
 }

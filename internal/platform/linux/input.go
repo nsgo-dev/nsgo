@@ -1200,12 +1200,14 @@ func (w *window) setupInputs() {
 	// A window of its own hears every key; a host's widget those pressed
 	// while the focus is in it.
 	if w.embedded {
+		w.dropTokenOnPress(w.surface)
 		gtkWidgetAddController(w.surface, keys)
 		// The keys held go up elsewhere once the focus leaves the surface for the host's widgets, which leaves the host's window active (activityCallback).
 		focus := gtkEventControllerFocusNew()
 		gSignalConnect(focus, "leave", cbKeysLeave, w.handle)
 		gtkWidgetAddController(w.surface, focus)
 	} else {
+		w.dropTokenOnPress(w.win)
 		gtkWidgetAddController(w.win, keys)
 		// GTK's own title bar is in the window beside the surface.
 		frame := gtkGestureClickNew()
@@ -2364,6 +2366,7 @@ const (
 	gdkMotionNotify  = 1
 	gdkButtonPress   = 2
 	gdkButtonRelease = 3
+	gdkKeyPress      = 4
 	gdkScrollEvent   = 15
 	gdkGrabBroken    = 16
 	gdkTouchBegin    = 17
