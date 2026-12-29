@@ -185,8 +185,9 @@ func (p *Player) Play(op *driver.DrawOp) {
 	case driver.DrawLineDash:
 		var dash []any
 		if d := p.Drawing.OpDash(op); d != nil {
-			for _, l := range *d {
-				dash = append(dash, float64(l))
+			dash = make([]any, len(*d))
+			for i, l := range *d {
+				dash[i] = float64(l)
 			}
 		}
 		ctx.Call("setLineDash", dash)
@@ -339,7 +340,7 @@ func (p *Player) repeat(g *driver.CanvasGradient, x1, y1, x2, y2 float64) (float
 	}
 	n := int(min(math.Ceil(p.Size/period)+1, 32))
 	total := 2*n + 1
-	var stops []driver.GradientStop
+	stops := make([]driver.GradientStop, 0, total*len(g.Stops))
 	for k := -n; k <= n; k++ {
 		flip := g.Spread == driver.SpreadReflect && k%2 != 0
 		for i := range g.Stops {

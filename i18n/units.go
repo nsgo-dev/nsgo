@@ -65,6 +65,17 @@ func fillPattern(p, a, b string) string {
 	if i < 0 {
 		return p
 	}
+	// Fast path for the common single-placeholder pattern "pre{0}post" (units, relative times).
+	if i+2 < len(p) && p[i+2] == '}' && (p[i+1] == '0' || p[i+1] == '1') {
+		rest := p[i+3:]
+		if strings.IndexByte(rest, '{') < 0 {
+			val := a
+			if p[i+1] == '1' {
+				val = b
+			}
+			return p[:i] + val + rest
+		}
+	}
 	var s strings.Builder
 	s.Grow(len(p) + len(a) + len(b))
 	for {

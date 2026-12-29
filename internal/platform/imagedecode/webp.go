@@ -21,7 +21,7 @@ var errWebP = errors.New("imagedecode: invalid WebP")
 
 // riffChunks reads the chunks in b, stopping at a truncated one.
 func riffChunks(b []byte) []imageframes.RIFFChunk {
-	var chunks []imageframes.RIFFChunk
+	chunks := make([]imageframes.RIFFChunk, 0, 8)
 	for pos := 0; ; {
 		c, next, ok := imageframes.NextRIFFChunk(b, pos)
 		if !ok {
@@ -34,20 +34,25 @@ func riffChunks(b []byte) []imageframes.RIFFChunk {
 
 // riff writes chunks as a WebP file.
 func riff(chunks ...imageframes.RIFFChunk) []byte {
-	var body bytes.Buffer
-	body.WriteString("WEBP")
+	bodyLen := 4
 	for _, c := range chunks {
-		body.WriteString(c.ID)
-		_ = binary.Write(&body, binary.LittleEndian, uint32(len(c.Data)))
-		body.Write(c.Data)
+		bodyLen += 8 + len(c.Data) + (len(c.Data) & 1)
+	}
+	out := make([]byte, 8+bodyLen)
+	copy(out[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(out[4:8], uint32(bodyLen))
+	copy(out[8:12], "WEBP")
+	pos := 12
+	for _, c := range chunks {
+		copy(out[pos:pos+4], c.ID)
+		binary.LittleEndian.PutUint32(out[pos+4:pos+8], uint32(len(c.Data)))
+		pos += 8
+		pos += copy(out[pos:], c.Data)
 		if len(c.Data)&1 == 1 {
-			body.WriteByte(0)
+			pos++
 		}
 	}
-	out := make([]byte, 8, 8+body.Len())
-	copy(out, "RIFF")
-	binary.LittleEndian.PutUint32(out[4:], uint32(body.Len()))
-	return append(out, body.Bytes()...)
+	return out
 }
 
 // WebPAnimation holds a WebP animation's canvas and its encoded ANMF chunks
@@ -135,11 +140,11 @@ func ParseWebPFrame(chunk []byte) (WebPFrame, error) {
 	case f.VP8L != nil:
 		data = riff(imageframes.RIFFChunk{ID: "VP8L", Data: f.VP8L})
 	case f.VP8 != nil && f.ALPH != nil:
-		header := make([]byte, 10)
+		var header [10]byte
 		header[0] = 0x10 // alpha
 		header[4], header[5], header[6] = byte(w-1), byte((w-1)>>8), byte((w-1)>>16)
 		header[7], header[8], header[9] = byte(h-1), byte((h-1)>>8), byte((h-1)>>16)
-		data = riff(imageframes.RIFFChunk{ID: "VP8X", Data: header}, imageframes.RIFFChunk{ID: "ALPH", Data: f.ALPH}, imageframes.RIFFChunk{ID: "VP8 ", Data: f.VP8})
+		data = riff(imageframes.RIFFChunk{ID: "VP8X", Data: header[:]}, imageframes.RIFFChunk{ID: "ALPH", Data: f.ALPH}, imageframes.RIFFChunk{ID: "VP8 ", Data: f.VP8})
 	case f.VP8 != nil:
 		data = riff(imageframes.RIFFChunk{ID: "VP8 ", Data: f.VP8})
 	default:
@@ -240,6 +245,7 @@ scan:
 	}
 	outW, outH := AnimationOutputSize(cw, ch, keep)
 	img.Width, img.Height = outW, outH
+	img.Frames = make([]Frame, 0, keep)
 	canvas := imageframes.NewCanvas(cw, ch)
 	for i, chunk := range frames[:keep] {
 		f, err := ParseWebPFrame(chunk)

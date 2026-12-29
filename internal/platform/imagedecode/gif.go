@@ -40,6 +40,7 @@ func decodeGIF(data []byte, still bool) (*Image, error) {
 		Height: outH,
 		Size:   driver.Size{Width: driver.Points(w), Height: driver.Points(h)},
 		Plays:  plays,
+		Frames: make([]Frame, 0, len(g.Image)),
 	}
 	for i, m := range g.Image {
 		p := imageframes.Picture{Image: m, At: m.Rect.Min}

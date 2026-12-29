@@ -64,23 +64,39 @@ func EncodePNG(pix []byte, width, height int, layout Layout) ([]byte, error) {
 		return nil, errors.New("imagedecode: invalid bitmap for PNG")
 	}
 	img := image.NewNRGBA(image.Rect(0, 0, width, height))
-	for i := 0; i < width*height*4; i += 4 {
-		a := pix[i+3]
-		if a == 0 {
-			continue
+	n := width * height * 4
+	dst := img.Pix[:n]
+	src := pix[:n]
+	if layout == BGRA {
+		for i := 0; i < n; i += 4 {
+			a := src[i+3]
+			if a == 0 {
+				continue
+			}
+			b, g, r := src[i], src[i+1], src[i+2]
+			if a < 255 {
+				au := uint32(a)
+				r = byte(min(255, (uint32(r)*255+au/2)/au))
+				g = byte(min(255, (uint32(g)*255+au/2)/au))
+				b = byte(min(255, (uint32(b)*255+au/2)/au))
+			}
+			dst[i], dst[i+1], dst[i+2], dst[i+3] = r, g, b, a
 		}
-		var r, g, b byte
-		if layout == BGRA {
-			b, g, r = pix[i], pix[i+1], pix[i+2]
-		} else {
-			r, g, b = pix[i], pix[i+1], pix[i+2]
+	} else {
+		for i := 0; i < n; i += 4 {
+			a := src[i+3]
+			if a == 0 {
+				continue
+			}
+			r, g, b := src[i], src[i+1], src[i+2]
+			if a < 255 {
+				au := uint32(a)
+				r = byte(min(255, (uint32(r)*255+au/2)/au))
+				g = byte(min(255, (uint32(g)*255+au/2)/au))
+				b = byte(min(255, (uint32(b)*255+au/2)/au))
+			}
+			dst[i], dst[i+1], dst[i+2], dst[i+3] = r, g, b, a
 		}
-		if a < 255 {
-			r = byte(min(255, (uint32(r)*255+uint32(a)/2)/uint32(a)))
-			g = byte(min(255, (uint32(g)*255+uint32(a)/2)/uint32(a)))
-			b = byte(min(255, (uint32(b)*255+uint32(a)/2)/uint32(a)))
-		}
-		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = r, g, b, a
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {

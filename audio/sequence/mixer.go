@@ -75,17 +75,61 @@ func (m *Mixer) Render(out []float32) int {
 	m.apply(m.plan.Load())
 	n := len(out) / 2
 	defer func() { m.frame += int64(n) }()
-	for i := range n {
+	for i := 0; i < n; {
 		if !m.ready() {
 			return i
 		}
+		// Fast path: bulk-render contiguous buffered frames outside a crossfade.
+		if m.fadeStep == 0 {
+			a := m.current
+			chunk := min(len(a.data)/2, n-i)
+			if m.next != nil && m.applied != nil && m.applied.overlap > 0 && a.length > 0 {
+				window := min(m.applied.overlap, a.length/2)
+				if m.next.length > 0 {
+					window = min(window, m.next.length/2)
+				}
+				beforeFade := (a.length - a.consumed) - window
+				if beforeFade <= 0 {
+					chunk = 0
+				} else if beforeFade < int64(chunk) {
+					chunk = int(beforeFade)
+				}
+			}
+			if chunk > 0 {
+				if !a.hasEntered {
+					a.entered.CompareAndSwap(0, m.frame+int64(i)+1)
+					a.hasEntered = true
+				}
+				samples := chunk * 2
+				src := a.data[:samples]
+				dst := out[i*2 : i*2+samples]
+				if gain := a.gain; gain == 1 {
+					for j, s := range src {
+						dst[j] = limitSample(s)
+					}
+				} else {
+					for j, s := range src {
+						dst[j] = limitSample(s * gain)
+					}
+				}
+				a.data = a.data[samples:]
+				a.consumed += int64(chunk)
+				i += chunk
+				m.last = m.frame + int64(i)
+				continue
+			}
+		}
 		frame := m.frame + int64(i) + 1
-		m.current.entered.CompareAndSwap(0, frame)
+		if !m.current.hasEntered {
+			m.current.entered.CompareAndSwap(0, frame)
+			m.current.hasEntered = true
+		}
 		left, right := m.mix()
 		out[2*i], out[2*i+1] = limitSample(left), limitSample(right)
 		m.last = frame
+		i++
 	}
-	if n > 0 && m.current.entered.Load() != 0 && m.current.ended() {
+	if n > 0 && m.current.hasEntered && m.current.ended() {
 		m.current.left.CompareAndSwap(0, m.last)
 	}
 	return n
@@ -147,8 +191,14 @@ func (m *Mixer) mix() (float32, float32) {
 }
 
 func limitSample(value float32) float32 {
-	if math.IsNaN(float64(value)) {
+	if value != value {
 		return 0
 	}
-	return max(-1, min(1, value))
+	if value > 1 {
+		return 1
+	}
+	if value < -1 {
+		return -1
+	}
+	return value
 }

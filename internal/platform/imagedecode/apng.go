@@ -22,7 +22,7 @@ func readPNGChunks(data []byte) ([]imageframes.PNGChunk, bool) {
 	if !bytes.HasPrefix(data, pngSig) {
 		return nil, false
 	}
-	var chunks []imageframes.PNGChunk
+	chunks := make([]imageframes.PNGChunk, 0, 16)
 	for pos := len(pngSig); ; {
 		c, next, ok := imageframes.NextPNGChunk(data, pos)
 		if !ok {
@@ -165,6 +165,7 @@ scan:
 		Height: outH,
 		Plays:  plays,
 		Size:   driver.Size{Width: driver.Points(cw), Height: driver.Points(ch)},
+		Frames: make([]Frame, 0, keep),
 	}
 	canvas := imageframes.NewCanvas(cw, ch)
 	decoder := imageframes.PNGFrames{Header: ihdr, Shared: shared}

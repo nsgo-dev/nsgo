@@ -1,7 +1,6 @@
 package sequence
 
 import (
-	"bufio"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -168,8 +167,10 @@ func waveFormat(data []byte) (waveFile, error) {
 
 type waveReader struct {
 	file           waveFile
+	src            io.Reader
 	closer         io.Closer
-	input          *bufio.Reader
+	buf            [4096]byte
+	off, end       int
 	previous, next [2]float32
 	read, left     int64
 	phase, rate    int64
@@ -183,7 +184,7 @@ func newWaveReader(r io.ReadSeekCloser, file waveFile, rate int, frames, start i
 	if _, err := r.Seek(file.data+at*int64(file.bytes*file.channels), io.SeekStart); err != nil {
 		return nil, err
 	}
-	w := &waveReader{file: file, closer: r, input: bufio.NewReader(r), read: at, left: frames - start, rate: int64(rate), phase: phase}
+	w := &waveReader{file: file, src: r, closer: r, read: at, left: frames - start, rate: int64(rate), phase: phase}
 	if err := w.advance(); err != nil {
 		return nil, err
 	}
@@ -193,16 +194,39 @@ func newWaveReader(r io.ReadSeekCloser, file waveFile, rate int, frames, start i
 	return w, nil
 }
 
+func (w *waveReader) readBytes(need int) ([]byte, error) {
+	if w.end-w.off >= need {
+		p := w.buf[w.off : w.off+need]
+		w.off += need
+		return p, nil
+	}
+	rem := copy(w.buf[:], w.buf[w.off:w.end])
+	w.off, w.end = 0, rem
+	for w.end < need {
+		n, err := w.src.Read(w.buf[w.end:])
+		w.end += n
+		if err != nil {
+			if w.end >= need {
+				break
+			}
+			if errors.Is(err, io.EOF) {
+				return nil, io.ErrUnexpectedEOF
+			}
+			return nil, err
+		}
+	}
+	p := w.buf[:need]
+	w.off = need
+	return p, nil
+}
+
 func (w *waveReader) advance() error {
 	w.previous = w.next
 	if w.read == w.file.frames {
 		return nil
 	}
-	var raw [8]byte
-	if _, err := io.ReadFull(w.input, raw[:w.file.bytes*w.file.channels]); err != nil {
-		if errors.Is(err, io.EOF) {
-			return io.ErrUnexpectedEOF
-		}
+	raw, err := w.readBytes(w.file.bytes * w.file.channels)
+	if err != nil {
 		return err
 	}
 	for n := range w.file.channels {
@@ -233,12 +257,25 @@ func (w *waveReader) advance() error {
 
 func (w *waveReader) ReadFrames(out []float32) (int, error) {
 	frames := min(w.left, int64(len(out)/2))
-	for i := range frames {
-		fraction := float32(w.phase) / float32(w.rate)
-		for channel := range 2 {
-			before := w.previous[channel]
-			out[2*i+int64(channel)] = before + (w.next[channel]-before)*fraction
+	if w.phase == 0 && int64(w.file.rate) == w.rate {
+		for i := range frames {
+			out[2*i] = w.previous[0]
+			out[2*i+1] = w.previous[1]
+			w.left--
+			if w.left == 0 {
+				return int(i + 1), io.EOF
+			}
+			if err := w.advance(); err != nil {
+				return int(i + 1), err
+			}
 		}
+		return int(frames), nil
+	}
+	invRate := 1 / float32(w.rate)
+	for i := range frames {
+		fraction := float32(w.phase) * invRate
+		out[2*i] = w.previous[0] + (w.next[0]-w.previous[0])*fraction
+		out[2*i+1] = w.previous[1] + (w.next[1]-w.previous[1])*fraction
 		w.left--
 		if w.left == 0 {
 			return int(i + 1), io.EOF

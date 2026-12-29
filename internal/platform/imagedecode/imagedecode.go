@@ -213,7 +213,9 @@ func Decode(data []byte, opts Options) (img *Image, err error) {
 		return nil, err
 	}
 	img.Format = format
-	img.orient(exif.Orientation(bytes.NewReader(data)))
+	if format == JPEG || format == PNG || format == WebP {
+		img.orient(exif.Orientation(bytes.NewReader(data)))
+	}
 	if opts.Layout == BGRA {
 		for _, f := range img.Frames {
 			swapRB(f.Pix)
@@ -440,6 +442,31 @@ func straightRGBA(m image.Image) []byte {
 				out[di+1] = img.Pix[off+2]
 				out[di+2] = img.Pix[off+4]
 				out[di+3] = img.Pix[off+6]
+			}
+		}
+		return out
+	case *image.YCbCr:
+		// YCbCr images are always opaque (A = 255), so premultiplied RGBA equals straight RGBA.
+		dst := &image.RGBA{Pix: out, Stride: w * 4, Rect: image.Rect(0, 0, w, h)}
+		draw.Draw(dst, dst.Rect, img, b.Min, draw.Src)
+		return out
+	case *image.RGBA:
+		row := w * 4
+		for y := range h {
+			off := img.PixOffset(b.Min.X, b.Min.Y+y)
+			src := img.Pix[off : off+row]
+			dst := out[y*row : (y+1)*row]
+			for i := 0; i+3 < row; i += 4 {
+				a := src[i+3]
+				if a == 255 {
+					dst[i+0], dst[i+1], dst[i+2], dst[i+3] = src[i+0], src[i+1], src[i+2], 255
+				} else if a > 0 {
+					au := uint32(a)
+					dst[i+0] = uint8(min((uint32(src[i+0])*255+au/2)/au, 255))
+					dst[i+1] = uint8(min((uint32(src[i+1])*255+au/2)/au, 255))
+					dst[i+2] = uint8(min((uint32(src[i+2])*255+au/2)/au, 255))
+					dst[i+3] = a
+				}
 			}
 		}
 		return out

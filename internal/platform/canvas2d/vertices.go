@@ -147,9 +147,16 @@ func ReadTexture(canvas, img js.Value, density float64) (tex canvasmesh.Texture)
 	js.CopyBytesToGo(data, raw)
 	for i := 0; i < len(data); i += 4 {
 		a := uint32(data[i+3])
-		for c := range 3 {
-			data[i+c] = byte((uint32(data[i+c])*a + 127) / 255)
+		if a == 255 {
+			continue
 		}
+		if a == 0 {
+			data[i], data[i+1], data[i+2] = 0, 0, 0
+			continue
+		}
+		data[i+0] = byte((uint32(data[i+0])*a + 127) / 255)
+		data[i+1] = byte((uint32(data[i+1])*a + 127) / 255)
+		data[i+2] = byte((uint32(data[i+2])*a + 127) / 255)
 	}
 	return canvasmesh.Texture{Pix: data, Width: w, Height: h, Stride: w * 4,
 		Points: driver.Size{Width: driver.Points(float64(w) / density), Height: driver.Points(float64(h) / density)}}
@@ -186,16 +193,22 @@ func drawsPixels(ctx js.Value) bool {
 
 // straighten writes the premultiplied RGBA pixels of src to dst, which may be src, with straight alpha.
 func straighten(dst, src []byte) {
-	for i := 0; i+3 < len(dst) && i+3 < len(src); i += 4 {
+	n := min(len(dst), len(src)) &^ 3
+	dst, src = dst[:n], src[:n]
+	for i := 0; i < n; i += 4 {
 		a := uint32(src[i+3])
 		dst[i+3] = byte(a)
 		if a == 0 {
 			dst[i], dst[i+1], dst[i+2] = 0, 0, 0
 			continue
 		}
-		for c := range 3 {
-			dst[i+c] = byte(min(uint32(src[i+c])*255/a, 255))
+		if a == 255 {
+			dst[i], dst[i+1], dst[i+2] = src[i], src[i+1], src[i+2]
+			continue
 		}
+		dst[i+0] = byte(min(uint32(src[i+0])*255/a, 255))
+		dst[i+1] = byte(min(uint32(src[i+1])*255/a, 255))
+		dst[i+2] = byte(min(uint32(src[i+2])*255/a, 255))
 	}
 }
 

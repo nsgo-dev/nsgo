@@ -46,15 +46,20 @@ func Plays(data []byte) int {
 	return 0
 }
 
+var (
+	gifNetscapeExt = []byte("\x21\xff\x0bNETSCAPE2.0")
+	gifAnimExtsExt = []byte("\x21\xff\x0bANIMEXTS1.0")
+)
+
 func gifPlaysIn(data []byte) (int, bool) {
 	// The NETSCAPE2.0 application extension's loop count, its
 	// sub-block 1, counts repetitions after the first play.
-	for _, app := range []string{"NETSCAPE2.0", "ANIMEXTS1.0"} {
-		i := bytes.Index(data, []byte("\x21\xff\x0b"+app))
+	for _, sig := range [...][]byte{gifNetscapeExt, gifAnimExtsExt} {
+		i := bytes.Index(data, sig)
 		if i < 0 {
 			continue
 		}
-		b := data[i+3+len(app):]
+		b := data[i+len(sig):]
 		if len(b) >= 4 && b[0] >= 3 && b[1] == 1 {
 			return imageframes.GIFPlays(int(binary.LittleEndian.Uint16(b[2:]))), true
 		}

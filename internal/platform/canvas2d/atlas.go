@@ -129,13 +129,21 @@ func (p *Player) sprites(ctx js.Value, op *driver.DrawOp, sh sheet, sprites []dr
 				continue
 			}
 			b, t := sprite.Rect, sprite.Transform
-			for _, v := range [11]float32{
-				float32(b.Origin.X), float32(b.Origin.Y), float32(b.Size.Width), float32(b.Size.Height),
-				t.A, t.B, t.C, t.D, t.TX, t.TY, spriteAlpha,
-			} {
-				data = binary.LittleEndian.AppendUint32(data, math.Float32bits(v))
-			}
-			data = binary.LittleEndian.AppendUint32(data, idx)
+			off := len(data)
+			data = data[:off+48]
+			slot := data[off : off+48]
+			binary.LittleEndian.PutUint32(slot[0:4], math.Float32bits(float32(b.Origin.X)))
+			binary.LittleEndian.PutUint32(slot[4:8], math.Float32bits(float32(b.Origin.Y)))
+			binary.LittleEndian.PutUint32(slot[8:12], math.Float32bits(float32(b.Size.Width)))
+			binary.LittleEndian.PutUint32(slot[12:16], math.Float32bits(float32(b.Size.Height)))
+			binary.LittleEndian.PutUint32(slot[16:20], math.Float32bits(t.A))
+			binary.LittleEndian.PutUint32(slot[20:24], math.Float32bits(t.B))
+			binary.LittleEndian.PutUint32(slot[24:28], math.Float32bits(t.C))
+			binary.LittleEndian.PutUint32(slot[28:32], math.Float32bits(t.D))
+			binary.LittleEndian.PutUint32(slot[32:36], math.Float32bits(t.TX))
+			binary.LittleEndian.PutUint32(slot[36:40], math.Float32bits(t.TY))
+			binary.LittleEndian.PutUint32(slot[40:44], math.Float32bits(spriteAlpha))
+			binary.LittleEndian.PutUint32(slot[44:48], idx)
 		}
 		if len(data) == 0 {
 			return

@@ -76,12 +76,36 @@ func ViewsAt[V Node[V]](v V, p driver.Point, match func(V) bool, out []V) ([]V, 
 // at p. Unlike Hit, an unmatched frontmost view that takes the pointer stops
 // the search instead of letting events punch through to siblings behind it.
 func ViewAt[V Node[V]](v V, p driver.Point, match func(V) bool) V {
-	under, _ := ViewsAt(v, p, match, nil)
-	if len(under) == 0 {
-		var none V
-		return none
+	hit, _, _ := viewAtIn(v, p, match)
+	return hit
+}
+
+func viewAtIn[V Node[V]](v V, p driver.Point, match func(V) bool) (V, bool, bool) {
+	var none V
+	hidden, transparent := v.PointerVisibility()
+	if hidden || transparent {
+		return none, false, false
 	}
-	return under[len(under)-1]
+	local, self, children := v.PointerReach(p)
+	if children {
+		content, kids := v.PointerChildren(local)
+		for _, child := range slices.Backward(kids) {
+			hit, found, took := viewAtIn(child, content, match)
+			if took {
+				if found {
+					return hit, true, true
+				}
+				if self && match(v) {
+					return v, true, true
+				}
+				return none, false, true
+			}
+		}
+	}
+	if self && match(v) {
+		return v, true, true
+	}
+	return none, false, self
 }
 
 // BarAt returns the innermost reachable scrollbar and the point in its view's
@@ -138,13 +162,15 @@ func Find[V Node[V]](v V, match func(V) bool) (V, bool) {
 // target, the ancestor walk redirects to that target, keeping inner scroll
 // views ahead of the redirected target.
 func ScrollsAt[V Node[V]](v V, p driver.Point, isScroll func(V) bool, target func(V) (V, bool), parent func(V) (V, bool), out []V) []V {
-	hit, _ := ViewsAt(v, p, func(n V) bool {
+	base := len(out)
+	out, _ = ViewsAt(v, p, func(n V) bool {
 		if isScroll(n) {
 			return true
 		}
 		_, ok := target(n)
 		return ok
-	}, nil)
+	}, out)
+	hit := out[base:]
 	if len(hit) == 0 {
 		return out
 	}
@@ -156,10 +182,10 @@ func ScrollsAt[V Node[V]](v V, p driver.Point, isScroll func(V) bool, target fun
 		}
 	}
 	if !hasTarget {
-		return append(out, hit...)
+		return out
 	}
-	var rev []V
-	seen := map[V]bool{}
+	rev := make([]V, 0, len(hit))
+	seen := make(map[V]bool, len(hit))
 	for _, n := range slices.Backward(hit) {
 		if seen[n] {
 			continue
@@ -188,6 +214,7 @@ func ScrollsAt[V Node[V]](v V, p driver.Point, isScroll func(V) bool, target fun
 			break
 		}
 	}
+	out = out[:base]
 	for _, r := range slices.Backward(rev) {
 		out = append(out, r)
 	}
