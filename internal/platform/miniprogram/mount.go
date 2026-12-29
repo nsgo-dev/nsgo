@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/textselect"
+	"github.com/nsgo-dev/nsgo/internal/platform/viewtree"
 	"github.com/nsgo-dev/nsgo/internal/platform/webstyle"
 )
 
@@ -171,6 +172,7 @@ type view struct {
 	events          driver.EventMask
 	props           *driver.ViewProps
 	ax              string // last sent accessibility JSON, empty for none
+	accessCovered   bool   // covered by the newest visible modal
 	overflow        driver.Bounds
 	transformedKids bool
 	layout          *TextLayout
@@ -223,11 +225,12 @@ func (v *view) border() driver.Edges {
 }
 
 type mounter struct {
-	h        host
-	views    []*view
-	root     driver.NodeID
-	modals   []*view
-	blocking *view
+	h            host
+	views        []*view
+	root         driver.NodeID
+	modals       []*view
+	accessCovers []*view
+	blocking     *view
 	// outside are the views listening for presses outside them, for which the root and the modals follow touches.
 	outside map[*view]struct{}
 	// focused is the text field with the focus, alerts the alerts showing by ID and viewport the page's size, which nsgo dev -automation reads (testsurface.go).
@@ -355,6 +358,7 @@ func (m *mounter) mount(b *driver.MountBatch) {
 		m.item(b, it, &detached)
 	}
 	detached.Flush(compact)
+	m.coverAccess()
 	m.applyAnimated()
 	m.refreshSelection()
 	if m.emitOps {
@@ -1238,7 +1242,7 @@ func (m *mounter) sendAccess(v *view) {
 		m.dirty = true
 		return
 	}
-	data := accessJSON(v.kind, v.viewProps())
+	data := accessJSON(v.kind, v.viewProps(), v.accessCovered)
 	s := string(data)
 	if s == v.ax {
 		return
@@ -1249,6 +1253,60 @@ func (m *mounter) sendAccess(v *view) {
 		return
 	}
 	m.o.op("ax", v.id).raw(data)
+}
+
+// newestModal returns the last visible modal in tree order, or nil.
+func (m *mounter) newestModal() *view {
+	if len(m.modals) == 0 {
+		return nil
+	}
+	root := m.view(m.root)
+	if root == nil {
+		return nil
+	}
+	var modal *view
+	var find func(v *view)
+	find = func(v *view) {
+		if v == nil || v.viewStyle().Hidden {
+			return
+		}
+		if v.kind == driver.KindModal {
+			modal = v
+		}
+		for _, c := range v.children {
+			find(c)
+		}
+	}
+	find(root)
+	return modal
+}
+
+// coverAccess hides the outermost views the newest visible modal covers from
+// screen readers (aria-hidden) and restores those no modal covers any longer.
+// Views inside or above the modal stay reachable.
+func (m *mounter) coverAccess() {
+	if !m.emitOps || (len(m.modals) == 0 && len(m.accessCovers) == 0) {
+		return
+	}
+	was := m.accessCovers
+	m.accessCovers = nil
+	if modal := m.newestModal(); modal != nil {
+		viewtree.Covered(modal, func(v *view) *view { return v.parent }, func(v *view) []*view { return v.children }, func(v *view) {
+			m.accessCovers = append(m.accessCovers, v)
+		})
+	}
+	for _, v := range was {
+		v.accessCovered = false
+	}
+	for _, v := range m.accessCovers {
+		v.accessCovered = true
+		m.sendAccess(v)
+	}
+	for _, v := range was {
+		if !v.accessCovered && m.view(v.id) == v {
+			m.sendAccess(v)
+		}
+	}
 }
 
 // animatedStyle sends what v's animated values draw, when it changed.

@@ -186,6 +186,29 @@ func (v *view) viewStyle() *driver.ViewStyle {
 	return v.style
 }
 
+// viewProps is v's props, read-only.
+func (v *view) viewProps() *driver.ViewProps {
+	if v.props == nil {
+		return &driver.ZeroViewProps
+	}
+	return v.props
+}
+
+// ownProps gives v props of its own to change in place.
+func (v *view) ownProps() *driver.ViewProps {
+	p := *v.viewProps()
+	v.props = &p
+	return v.props
+}
+
+func (m *mounter) coverAccess() {
+	m.scene.coverAccess(func(id driver.NodeID, _ bool) {
+		if v := m.views[id]; v != nil && !v.viewProps().ElementsHidden {
+			m.emitViewProps(id, v.viewProps())
+		}
+	})
+}
+
 // mount applies a batch and hands its operations to the render layer.
 func (m *mounter) mount(b *driver.MountBatch) {
 	m.o.reset()
@@ -203,6 +226,7 @@ func (m *mounter) mount(b *driver.MountBatch) {
 		m.itemWithDetach(b, it, &detached)
 	}
 	detached.Flush((*touchNode).compactDetached)
+	m.coverAccess()
 	m.applyAnimated()
 	m.flush()
 	if len(m.pending) > 0 {
@@ -930,6 +954,9 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 		// app's name.
 		m.s.bridge.Call("title", it.Value)
 	case driver.ItemAccessibilityLabel:
+		if v := m.views[it.ID]; v != nil {
+			v.ownProps().Label = it.Value
+		}
 		m.o.op("al", it.ID).str(it.Value)
 		m.speak(it.ID, it.Value)
 	case driver.ItemAnnounce:
@@ -1202,7 +1229,7 @@ func (m *mounter) style(id driver.NodeID, s *driver.ViewStyle) {
 // emitViewProps writes op "vp" with accessibility, pointer, and text selection
 // properties and refreshes the spoken label when lines were broken.
 func (m *mounter) emitViewProps(id driver.NodeID, p *driver.ViewProps) {
-	a := harmonyAccessOfIn(p, m.language)
+	a := harmonyAccessFor(p, m.language, m.scene.isAccessCovered(id))
 	selBg, selHandle := textSelectionColors(p.SelectionColor)
 	m.o.op("vp", id).str(p.TestID).num(float64(p.PointerEvents)).
 		str(a.label).str(a.desc).boolean(a.disabled).str(a.level).boolean(a.group).
