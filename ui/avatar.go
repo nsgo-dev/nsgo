@@ -1,8 +1,8 @@
 package ui
 
 import (
-	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -117,19 +117,56 @@ func (a Avatar) render(_ *core.Scope, ring core.Points, lift bool) core.Node {
 
 // avatarInitials matches base.Avatar's initials derivation for reactive NameFunc.
 func avatarInitials(name string) string {
-	words := strings.Fields(name)
-	if len(words) == 0 {
+	i := 0
+	for i < len(name) {
+		r, sz := utf8.DecodeRuneInString(name[i:])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		i += sz
+	}
+	if i >= len(name) {
 		return ""
 	}
-	first := []rune(words[0])
-	var picked []rune
-	switch {
-	case len(words) > 1:
-		picked = []rune{first[0], []rune(words[1])[0]}
-	case unicode.IsUpper(first[0]) || unicode.IsLower(first[0]):
-		picked = first[:min(2, len(first))]
-	default:
-		picked = first[:1]
+	r0, sz0 := utf8.DecodeRuneInString(name[i:])
+	i += sz0
+	var r1 rune
+	hasSecondInWord := false
+	for i < len(name) {
+		r, sz := utf8.DecodeRuneInString(name[i:])
+		if unicode.IsSpace(r) {
+			i += sz
+			break
+		}
+		if !hasSecondInWord {
+			r1 = r
+			hasSecondInWord = true
+		}
+		i += sz
 	}
-	return strings.ToUpper(string(picked))
+	for i < len(name) {
+		r, sz := utf8.DecodeRuneInString(name[i:])
+		if !unicode.IsSpace(r) {
+			return upperInitialRunes(r0, r, 2)
+		}
+		i += sz
+	}
+	if (unicode.IsUpper(r0) || unicode.IsLower(r0)) && hasSecondInWord {
+		return upperInitialRunes(r0, r1, 2)
+	}
+	return upperInitialRunes(r0, 0, 1)
+}
+
+func upperInitialRunes(r0, r1 rune, n int) string {
+	if n == 1 {
+		u0 := unicode.ToUpper(r0)
+		var buf [utf8.UTFMax]byte
+		k := utf8.EncodeRune(buf[:], u0)
+		return string(buf[:k])
+	}
+	u0, u1 := unicode.ToUpper(r0), unicode.ToUpper(r1)
+	var buf [2 * utf8.UTFMax]byte
+	k := utf8.EncodeRune(buf[:], u0)
+	k += utf8.EncodeRune(buf[k:], u1)
+	return string(buf[:k])
 }

@@ -107,6 +107,33 @@ var (
 		FlexShrink: core.Shrink(1),
 		MinWidth:   core.Pt(0),
 	}
+	listRowLineStyle = core.Style{
+		Direction:  core.Row,
+		AlignItems: core.AlignCenter,
+		Gap:        8,
+		MinWidth:   core.Pt(0),
+	}
+	listRowDefaultSlotStyle = core.Style{
+		Width:          core.Pt(listRowLeadingWidth),
+		FlexShrink:     core.NoShrink,
+		AlignItems:     core.AlignCenter,
+		JustifyContent: core.JustifyCenter,
+	}
+	listRowSubIconSlotStyle = core.Style{
+		Width:          core.Pt(listRowSubIconSize),
+		FlexShrink:     core.NoShrink,
+		AlignItems:     core.AlignCenter,
+		JustifyContent: core.JustifyCenter,
+	}
+	listRowTrailingStyle = core.Style{
+		FlexShrink:     core.NoShrink,
+		AlignItems:     core.AlignCenter,
+		JustifyContent: core.JustifyCenter,
+	}
+	listRowDimmedWrapStyle = core.Style{
+		Gap:      2,
+		MinWidth: core.Pt(0),
+	}
 )
 
 // Render implements core.Node.
@@ -133,13 +160,12 @@ func (r ListRow) Render(_ *core.Scope) core.Node {
 				lead = core.Icon{SVGFunc: r.Icon, Style: core.Style{Width: core.Pt(sz), Height: core.Pt(sz), Color: core.ColorAccent}}
 			}
 		}
+		slotStyle := listRowDefaultSlotStyle
+		if slotW != listRowLeadingWidth {
+			slotStyle.Width = core.Pt(slotW)
+		}
 		line1Children = append(line1Children, core.View{
-			Style: core.Style{
-				Width:          core.Pt(slotW),
-				FlexShrink:     core.NoShrink,
-				AlignItems:     core.AlignCenter,
-				JustifyContent: core.JustifyCenter,
-			},
+			Style:    slotStyle,
 			Children: []core.Node{lead},
 		})
 	}
@@ -156,85 +182,28 @@ func (r ListRow) Render(_ *core.Scope) core.Node {
 	})
 	if r.Trailing != nil {
 		line1Children = append(line1Children, core.View{
-			Style:    core.Style{FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+			Style:    listRowTrailingStyle,
 			Children: []core.Node{r.Trailing},
 		})
 	}
 	line1 := core.View{
-		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)},
+		Style:    listRowLineStyle,
 		Children: line1Children,
 	}
 
-	subLeading, subIcon, subIconTint := r.SubtitleLeading, r.SubtitleIcon, r.SubtitleIconTint
-	subTitle, subTitleFunc, subTrailing := r.Subtitle, r.SubtitleFunc, r.SubtitleTrailing
-	leadingWidth := r.LeadingWidth
-	buildLine2 := func() core.Node {
-		line2Cap := 1
-		if hasLeading || hasSubLeading {
-			line2Cap++
-		}
-		if subTrailing != nil {
-			line2Cap++
-		}
-		line2Children := make([]core.Node, 0, line2Cap)
-		if hasLeading || hasSubLeading {
-			slotStyle := core.Style{
-				FlexShrink:     core.NoShrink,
-				AlignItems:     core.AlignCenter,
-				JustifyContent: core.JustifyCenter,
-			}
-			subSlotW := slotW
-			if !hasLeading && leadingWidth == 0 {
-				if subLeading == nil {
-					subSlotW = listRowSubIconSize
-					slotStyle.Width = core.Pt(subSlotW)
-				}
-			} else {
-				slotStyle.Width = core.Pt(subSlotW)
-			}
-			var slotChildren []core.Node
-			if subLeading != nil {
-				slotChildren = []core.Node{subLeading}
-			} else if subIcon != nil {
-				sz := min(listRowSubIconSize, subSlotW)
-				if subIconTint != nil {
-					slotChildren = []core.Node{core.Icon{SVGFunc: subIcon, Style: core.Style{Width: core.Pt(sz), Height: core.Pt(sz)}, StyleFunc: func() core.Style { return core.Style{Color: subIconTint()} }}}
-				} else {
-					slotChildren = []core.Node{core.Icon{SVGFunc: subIcon, Style: core.Style{Width: core.Pt(sz), Height: core.Pt(sz), Color: core.ColorTextMuted}}}
-				}
-			}
-			line2Children = append(line2Children, core.View{
-				Style:    slotStyle,
-				Children: slotChildren,
-			})
-		}
-		subText, subFunc := textPair(subTitle, subTitleFunc)
-		line2Children = append(line2Children, core.Text{
-			Content:     subText,
-			ContentFunc: subFunc,
-			MaxLines:    1,
-			Style:       listRowSubtitleStyle,
-		})
-		if subTrailing != nil {
-			line2Children = append(line2Children, core.View{
-				Style:    core.Style{FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-				Children: []core.Node{subTrailing},
-			})
-		}
-		return core.View{
-			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)},
-			Children: line2Children,
-		}
-	}
-
 	var lines []core.Node
-	hasSubStatic := subTitle != "" || subIcon != nil || subLeading != nil || subTrailing != nil
+	hasSubStatic := r.Subtitle != "" || r.SubtitleIcon != nil || r.SubtitleLeading != nil || r.SubtitleTrailing != nil
 	if hasSubStatic {
-		lines = []core.Node{line1, buildLine2()}
-	} else if subTitleFunc != nil {
+		lines = []core.Node{line1, buildListRowLine2(hasLeading, hasSubLeading, slotW, r.LeadingWidth, r.SubtitleLeading, r.SubtitleIcon, r.SubtitleIconTint, r.Subtitle, r.SubtitleFunc, r.SubtitleTrailing)}
+	} else if r.SubtitleFunc != nil {
+		subLeading, subIcon, subIconTint := r.SubtitleLeading, r.SubtitleIcon, r.SubtitleIconTint
+		subTitle, subTitleFunc, subTrailing := r.Subtitle, r.SubtitleFunc, r.SubtitleTrailing
+		leadingWidth := r.LeadingWidth
 		lines = []core.Node{line1, core.Show{
 			When: func() bool { return subTitleFunc() != "" },
-			Then: func(*core.Scope) core.Node { return buildLine2() },
+			Then: func(*core.Scope) core.Node {
+				return buildListRowLine2(hasLeading, hasSubLeading, slotW, leadingWidth, subLeading, subIcon, subIconTint, subTitle, subTitleFunc, subTrailing)
+			},
 		}}
 	} else {
 		lines = []core.Node{line1}
@@ -269,7 +238,7 @@ func (r ListRow) Render(_ *core.Scope) core.Node {
 	content := lines
 	if dimmed != nil {
 		content = []core.Node{core.View{
-			Style: core.Style{Gap: 2, MinWidth: core.Pt(0)},
+			Style: listRowDimmedWrapStyle,
 			StyleFunc: func() core.Style {
 				if dimmed() {
 					return core.Style{Opacity: core.Alpha(dimmedOpacity)}
@@ -327,5 +296,71 @@ func (r ListRow) Render(_ *core.Scope) core.Node {
 		Style:      rootStyle,
 		StyleFunc:  rootStyleFunc,
 		Children:   content,
+	}
+}
+
+func buildListRowLine2(
+	hasLeading, hasSubLeading bool,
+	slotW, leadingWidth core.Points,
+	subLeading core.Node,
+	subIcon func() *core.SVG,
+	subIconTint func() core.Color,
+	subTitle string,
+	subTitleFunc func() string,
+	subTrailing core.Node,
+) core.Node {
+	line2Cap := 1
+	if hasLeading || hasSubLeading {
+		line2Cap++
+	}
+	if subTrailing != nil {
+		line2Cap++
+	}
+	line2Children := make([]core.Node, 0, line2Cap)
+	if hasLeading || hasSubLeading {
+		slotStyle := listRowTrailingStyle
+		subSlotW := slotW
+		if !hasLeading && leadingWidth == 0 {
+			if subLeading == nil {
+				subSlotW = listRowSubIconSize
+				slotStyle = listRowSubIconSlotStyle
+			}
+		} else if subSlotW == listRowLeadingWidth {
+			slotStyle = listRowDefaultSlotStyle
+		} else {
+			slotStyle.Width = core.Pt(subSlotW)
+		}
+		var slotChildren []core.Node
+		if subLeading != nil {
+			slotChildren = []core.Node{subLeading}
+		} else if subIcon != nil {
+			sz := min(listRowSubIconSize, subSlotW)
+			if subIconTint != nil {
+				slotChildren = []core.Node{core.Icon{SVGFunc: subIcon, Style: core.Style{Width: core.Pt(sz), Height: core.Pt(sz)}, StyleFunc: func() core.Style { return core.Style{Color: subIconTint()} }}}
+			} else {
+				slotChildren = []core.Node{core.Icon{SVGFunc: subIcon, Style: core.Style{Width: core.Pt(sz), Height: core.Pt(sz), Color: core.ColorTextMuted}}}
+			}
+		}
+		line2Children = append(line2Children, core.View{
+			Style:    slotStyle,
+			Children: slotChildren,
+		})
+	}
+	subText, subFunc := textPair(subTitle, subTitleFunc)
+	line2Children = append(line2Children, core.Text{
+		Content:     subText,
+		ContentFunc: subFunc,
+		MaxLines:    1,
+		Style:       listRowSubtitleStyle,
+	})
+	if subTrailing != nil {
+		line2Children = append(line2Children, core.View{
+			Style:    listRowTrailingStyle,
+			Children: []core.Node{subTrailing},
+		})
+	}
+	return core.View{
+		Style:    listRowLineStyle,
+		Children: line2Children,
 	}
 }

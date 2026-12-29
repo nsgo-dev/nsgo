@@ -156,6 +156,10 @@ func isNilView(v View) bool {
 	if v == nil {
 		return true
 	}
+	switch v.(type) {
+	case Text, Symbol, Image, Date, Column, Row, Stack, Spacer, Divider, Rectangle, Progress, Gauge, Button:
+		return false
+	}
 	rv := reflect.ValueOf(v)
 	return rv.Kind() == reflect.Pointer && rv.IsNil()
 }
@@ -174,13 +178,16 @@ func (e *encoder) finish(n *node, s Style, children []View, parent *font) (*node
 		n.Font = f
 	}
 	applyStyle(n, s)
-	for _, c := range children {
-		cn, err := e.node(c, f)
-		if err != nil {
-			return nil, err
-		}
-		if cn != nil {
-			n.Children = append(n.Children, cn)
+	if len(children) > 0 {
+		n.Children = make([]*node, 0, len(children))
+		for _, c := range children {
+			cn, err := e.node(c, f)
+			if err != nil {
+				return nil, err
+			}
+			if cn != nil {
+				n.Children = append(n.Children, cn)
+			}
 		}
 	}
 	return n, nil
@@ -420,8 +427,9 @@ func currentEntry(entries []Entry, now time.Time) (cur Entry, ok bool) {
 // writeTimeline writes the timeline of entries into dir, in timelineOrder, with its images, and removes the images of the timeline it replaces.
 func writeTimeline(dir string, entries []Entry, now time.Time) error {
 	e := &encoder{images: map[string][]byte{}}
-	tl := timeline{V: timelineVersion, Entries: []entry{}}
-	for _, en := range timelineOrder(entries, now) {
+	ordered := timelineOrder(entries, now)
+	tl := timeline{V: timelineVersion, Entries: make([]entry, 0, len(ordered))}
+	for _, en := range ordered {
 		out := entry{Date: float64(en.Date.UnixNano()) / 1e9, URL: en.URL}
 		var err error
 		if out.View, err = e.node(en.View, nil); err != nil {

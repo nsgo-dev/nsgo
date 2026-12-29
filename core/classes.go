@@ -309,6 +309,18 @@ func (t *Tree) followSpanClasses(n *node) {
 	}
 }
 
+type (
+	themeClassKey struct{}
+	envClassKey   struct{}
+)
+
+// classScopeBinding shares one owner-scoped renderEffect across all classed
+// nodes under the same owner, avoiding per-node computations and signal
+// subscriptions for Tailwind theme/env invalidation.
+type classScopeBinding struct {
+	nodes []any
+}
+
 // followTheme resolves n's classes again only when its subtree theme or host
 // tokens change, so named radius/text steps follow SetTheme and SetTokens
 // without subscribing to window resizes or appearance switches.
@@ -316,20 +328,39 @@ func (t *Tree) followTheme(n *node) {
 	if !tailwindEnabled {
 		return
 	}
+	o := n.owner
+	if o.values != nil {
+		if b, ok := o.values[themeClassKey{}].(*classScopeBinding); ok {
+			b.nodes = append(b.nodes, n)
+			return
+		}
+	} else {
+		o.values = map[any]any{}
+	}
+	b := &classScopeBinding{nodes: []any{n}}
+	o.values[themeClassKey{}] = b
 	first := true
-	t.within(n.owner, func() {
-		n.owner.renderEffect(func() {
-			o := n.owner
+	t.within(o, func() {
+		o.renderEffect(func() {
 			_ = o.Theme()
 			_ = o.Env().tokens.Get()
 			if first {
 				first = false
 				return
 			}
-			if n.hasFlag(flagClassEnvBound) {
-				return
+			env := t.classEnvUntracked(n)
+			live := b.nodes[:0]
+			for _, raw := range b.nodes {
+				nd := raw.(*node)
+				if nd.hasFlag(flagClassEnvBound) {
+					continue
+				}
+				if t.reapplyEnvClasses(nd, env) {
+					live = append(live, raw)
+				}
 			}
-			t.reapplyEnvClasses(n, t.classEnvUntracked(n))
+			clear(b.nodes[len(live):])
+			b.nodes = live
 		})
 	})
 }
@@ -342,23 +373,45 @@ func (t *Tree) followEnv(n *node) {
 	if !tailwindEnabled {
 		return
 	}
+	o := n.owner
+	if o.values != nil {
+		if b, ok := o.values[envClassKey{}].(*classScopeBinding); ok {
+			b.nodes = append(b.nodes, n)
+			return
+		}
+	} else {
+		o.values = map[any]any{}
+	}
+	b := &classScopeBinding{nodes: []any{n}}
+	o.values[envClassKey{}] = b
 	first := true
-	t.within(n.owner, func() {
-		n.owner.renderEffect(func() {
+	t.within(o, func() {
+		o.renderEffect(func() {
 			env := t.classEnv(n)
 			if first {
 				first = false
 				return
 			}
-			t.reapplyEnvClasses(n, env)
+			live := b.nodes[:0]
+			for _, raw := range b.nodes {
+				nd := raw.(*node)
+				if t.reapplyEnvClasses(nd, env) {
+					live = append(live, raw)
+				}
+			}
+			clear(b.nodes[len(live):])
+			b.nodes = live
 		})
 	})
 }
 
-func (t *Tree) reapplyEnvClasses(n *node, env classEnv) {
+func (t *Tree) reapplyEnvClasses(n *node, env classEnv) bool {
+	if n.deleted {
+		return false
+	}
 	c := n.cls
-	if c == nil || n.deleted {
-		return
+	if c == nil {
+		return true
 	}
 	if n.created {
 		env.rtl = n.rtl
@@ -392,6 +445,7 @@ func (t *Tree) reapplyEnvClasses(n *node, env classEnv) {
 		t.markLayout(n)
 	}
 	t.restyleGroup(n)
+	return true
 }
 
 // classEnvUntracked reads classEnv without tracking signals or allocating a closure.
@@ -608,7 +662,9 @@ func mergeStyles(a, b Style) Style {
 			BottomRight: cmpOr(b.CornerRadii.BottomRight, a.CornerRadii.BottomRight),
 			BottomLeft:  cmpOr(b.CornerRadii.BottomLeft, a.CornerRadii.BottomLeft)}
 	}
-	mergeStates(out.states(), a.states(), b.states())
+	if a.hasStateStyles() && b.hasStateStyles() {
+		mergeStates(out.states(), a.states(), b.states())
+	}
 	if a.GroupStyle != nil && b.GroupStyle != nil && a.GroupStyle.Name == b.GroupStyle.Name {
 		g := *b.GroupStyle
 		mergeStates(g.states(), a.GroupStyle.states(), b.GroupStyle.states())

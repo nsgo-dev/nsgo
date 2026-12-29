@@ -2057,21 +2057,82 @@ func (t *dataTable) dump(start, end int) Dump {
 			ds := t.dataStart()
 			dataLen := data.len
 			cols := make([]rowColumn, nCols)
+			var numColBuf [16]int
+			numColIdx := numColBuf[:0]
 			for j, def := range order {
 				if def >= 0 && def < len(t.st.defs) {
 					cols[j] = data.columns[t.st.defs[def].Key]
+					if len(cols[j].numbers) > 0 {
+						numColIdx = append(numColIdx, j)
+					}
 				}
 			}
+			if len(numColIdx) == 0 {
+				for i := range nRows {
+					row := start + i
+					cells := flat[i*nCols : (i+1)*nCols : (i+1)*nCols]
+					dr := row - ds
+					if dr >= 0 && dr < dataLen {
+						for j := range nCols {
+							cells[j] = cols[j].text(dr)
+						}
+					}
+					out.Rows[i] = cells
+				}
+				return
+			}
+			numLens := make([]uint16, 0, nRows*len(numColIdx))
+			var numBuf strings.Builder
+			numBuf.Grow(nRows * len(numColIdx) * 8)
+			var scratch [64]byte
 			for i := range nRows {
 				row := start + i
-				cells := flat[i*nCols : (i+1)*nCols : (i+1)*nCols]
+				baseIdx := i * nCols
+				cells := flat[baseIdx : baseIdx+nCols : baseIdx+nCols]
 				dr := row - ds
 				if dr >= 0 && dr < dataLen {
 					for j := range nCols {
-						cells[j] = cols[j].text(dr)
+						c := cols[j]
+						switch {
+						case dr < len(c.texts):
+							cells[j] = c.texts[dr]
+						case dr < len(c.numbers):
+							if n := c.numbers[dr]; !math.IsNaN(n) {
+								pStart := numBuf.Len()
+								if n >= -1e15 && n <= 1e15 && n == math.Trunc(n) && !(n == 0 && math.Signbit(n)) {
+									numBuf.Write(strconv.AppendInt(scratch[:0], int64(n), 10))
+								} else {
+									numBuf.Write(strconv.AppendFloat(scratch[:0], n, 'f', -1, 64))
+								}
+								numLens = append(numLens, uint16(numBuf.Len()-pStart))
+							}
+						case dr < len(c.bools):
+							cells[j] = strconv.FormatBool(c.bools[dr])
+						}
 					}
 				}
 				out.Rows[i] = cells
+			}
+			if len(numLens) > 0 {
+				formatted := numBuf.String()
+				pos := 0
+				k := 0
+				for i := range nRows {
+					dr := start + i - ds
+					if dr < 0 || dr >= dataLen {
+						continue
+					}
+					baseIdx := i * nCols
+					for _, j := range numColIdx {
+						c := cols[j]
+						if dr >= len(c.texts) && dr < len(c.numbers) && !math.IsNaN(c.numbers[dr]) {
+							l := int(numLens[k])
+							flat[baseIdx+j] = formatted[pos : pos+l]
+							pos += l
+							k++
+						}
+					}
+				}
 			}
 			return
 		}

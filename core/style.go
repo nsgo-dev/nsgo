@@ -887,17 +887,56 @@ const Zero Points = math.SmallestNonzeroFloat32
 
 // unzeroed is s with Zero as 0 in the fields that take it.
 func (s Style) unzeroed() Style {
-	for _, e := range []*Edges{&s.Margin, &s.Padding, &s.Borders} {
-		for _, p := range []*Points{&e.Top, &e.Right, &e.Bottom, &e.Left} {
-			if *p == Zero {
-				*p = 0
-			}
-		}
+	if s.Margin.Top == Zero {
+		s.Margin.Top = 0
 	}
-	for _, p := range []*Points{&s.Gap, &s.RowGap, &s.ColumnGap, &s.BorderWidth, &s.CornerRadius} {
-		if *p == Zero {
-			*p = 0
-		}
+	if s.Margin.Right == Zero {
+		s.Margin.Right = 0
+	}
+	if s.Margin.Bottom == Zero {
+		s.Margin.Bottom = 0
+	}
+	if s.Margin.Left == Zero {
+		s.Margin.Left = 0
+	}
+	if s.Padding.Top == Zero {
+		s.Padding.Top = 0
+	}
+	if s.Padding.Right == Zero {
+		s.Padding.Right = 0
+	}
+	if s.Padding.Bottom == Zero {
+		s.Padding.Bottom = 0
+	}
+	if s.Padding.Left == Zero {
+		s.Padding.Left = 0
+	}
+	if s.Borders.Top == Zero {
+		s.Borders.Top = 0
+	}
+	if s.Borders.Right == Zero {
+		s.Borders.Right = 0
+	}
+	if s.Borders.Bottom == Zero {
+		s.Borders.Bottom = 0
+	}
+	if s.Borders.Left == Zero {
+		s.Borders.Left = 0
+	}
+	if s.Gap == Zero {
+		s.Gap = 0
+	}
+	if s.RowGap == Zero {
+		s.RowGap = 0
+	}
+	if s.ColumnGap == Zero {
+		s.ColumnGap = 0
+	}
+	if s.BorderWidth == Zero {
+		s.BorderWidth = 0
+	}
+	if s.CornerRadius == Zero {
+		s.CornerRadius = 0
 	}
 	return s
 }
@@ -1012,12 +1051,25 @@ func (s Style) Merge(o Style) Style {
 	set(&s.Transition, o.Transition)
 	set(&s.Animation, o.Animation)
 	set(&s.Animated, o.Animated)
-	s.mergeText(o)
+	s.mergeText(&o)
 	set(&s.Group, o.Group)
 	set(&s.GroupStyle, o.GroupStyle)
-	dst, src := s.states(), o.states()
-	for i := range dst.slots {
-		set(dst.slots[i], *src.slots[i])
+	if o.hasStateStyles() {
+		set(&s.Checked, o.Checked)
+		set(&s.Indeterminate, o.Indeterminate)
+		set(&s.Selected, o.Selected)
+		set(&s.FocusWithin, o.FocusWithin)
+		set(&s.Hover, o.Hover)
+		set(&s.Focus, o.Focus)
+		set(&s.FocusVisible, o.FocusVisible)
+		set(&s.Active, o.Active)
+		set(&s.AriaBusy, o.AriaBusy)
+		set(&s.AriaChecked, o.AriaChecked)
+		set(&s.Expanded, o.Expanded)
+		set(&s.AriaInvalid, o.AriaInvalid)
+		set(&s.Pressed, o.Pressed)
+		set(&s.AriaSelected, o.AriaSelected)
+		set(&s.Disabled, o.Disabled)
 	}
 	setSlice(&s.Data, o.Data)
 	set(&s.NumberOfLines, o.NumberOfLines)
@@ -1080,6 +1132,9 @@ func statesOf(states uint8, p *driver.ViewProps, data []string) shownStates {
 // its group's first. A state's Background without Gradients replaces the
 // gradients, so press feedback shows.
 func (s Style) withStates(own, group shownStates) Style {
+	if s.GroupStyle == nil && !s.hasStateStyles() {
+		return s
+	}
 	out := s
 	merge := func(on bool, st *Style) {
 		if !on || st == nil {
@@ -1117,7 +1172,7 @@ func (s Style) withStates(own, group shownStates) Style {
 	return out
 }
 
-func (s *Style) mergeText(o Style) {
+func (s *Style) mergeText(o *Style) {
 	set(&s.Color, o.Color)
 	set(&s.FontFamily, o.FontFamily)
 	set(&s.Language, o.Language)

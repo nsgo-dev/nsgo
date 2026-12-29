@@ -387,6 +387,7 @@ type GPUSoftwareDevice struct {
 
 // NewGPUSoftwareDevice creates a software GPU device for a surface of width x height pixels.
 func NewGPUSoftwareDevice(width, height int, cfg GPUViewConfig) *GPUSoftwareDevice {
+	ensureSRGBLUT()
 	if width <= 0 {
 		width = 1
 	}
@@ -1057,6 +1058,9 @@ func (d *GPUSoftwareDevice) execOp(op GPUResourceOp) (*GPUSoftReadback, error) {
 				copyD = 0
 			}
 		}
+		isByteQuantized := tex.desc.Format == GPUFormatRGBA8Unorm || tex.desc.Format == GPUFormatBGRA8Unorm ||
+			tex.desc.Format == GPUFormatRGBA8UnormSRGB || tex.desc.Format == GPUFormatBGRA8UnormSRGB ||
+			tex.desc.Format == GPUFormatR8Unorm || tex.desc.Format == GPUFormatRG8Unorm
 		for z := range copyD {
 			sliceStart := z * sliceStride
 			for y := range copyH {
@@ -1069,7 +1073,10 @@ func (d *GPUSoftwareDevice) execOp(op GPUResourceOp) (*GPUSoftReadback, error) {
 					if si+bpp > len(src) {
 						break
 					}
-					c := quantizeColorForFormat(tex.desc.Format, decodePixelBytes(src[si:si+bpp], tex.desc.Format))
+					c := decodePixelBytes(src[si:si+bpp], tex.desc.Format)
+					if !isByteQuantized {
+						c = quantizeColorForFormat(tex.desc.Format, c)
+					}
 					pixIdx := ((z+oz)*h+(y+oy))*w + (x + ox)
 					for s := range tex.samples {
 						di := (pixIdx*tex.samples + s) * 4
@@ -1355,9 +1362,16 @@ func decodeCompressedIntoTexture(tex *softTexture, originX, originY, regionW, re
 	for y := int(originY); y < int(originY+regionH) && y < int(tex.desc.Height); y++ {
 		for x := int(originX); x < int(originX+regionW) && x < tw; x++ {
 			si := (y*tw + x) * 4
-			c := [4]float32{float32(rgba[si]) / 255, float32(rgba[si+1]) / 255, float32(rgba[si+2]) / 255, float32(rgba[si+3]) / 255}
+			var c [4]float32
 			if srgb {
-				c[0], c[1], c[2] = srgbToLinear(c[0]), srgbToLinear(c[1]), srgbToLinear(c[2])
+				c = [4]float32{
+					srgbByteToLinearLUT[rgba[si]],
+					srgbByteToLinearLUT[rgba[si+1]],
+					srgbByteToLinearLUT[rgba[si+2]],
+					float32(rgba[si+3]) / 255,
+				}
+			} else {
+				c = [4]float32{float32(rgba[si]) / 255, float32(rgba[si+1]) / 255, float32(rgba[si+2]) / 255, float32(rgba[si+3]) / 255}
 			}
 			tex.storeTexel(y*tw+x, c)
 		}
@@ -1433,6 +1447,9 @@ func (d *GPUSoftwareDevice) execCopy(cp GPUCopyOp) error {
 			if t == nil {
 				return fmt.Errorf("gpu: CopyBufferToTexture subresource out of bounds")
 			}
+			isByteQuantized := t.desc.Format == GPUFormatRGBA8Unorm || t.desc.Format == GPUFormatBGRA8Unorm ||
+				t.desc.Format == GPUFormatRGBA8UnormSRGB || t.desc.Format == GPUFormatBGRA8UnormSRGB ||
+				t.desc.Format == GPUFormatR8Unorm || t.desc.Format == GPUFormatRG8Unorm
 			sliceStart := int(l) * sliceStride
 			for y := 0; y < int(cp.Height) && oy+y < dh; y++ {
 				rowStart := sliceStart + y*stride
@@ -1444,7 +1461,11 @@ func (d *GPUSoftwareDevice) execCopy(cp GPUCopyOp) error {
 					if si+bpp > len(src) {
 						break
 					}
-					t.storeTexel((z*dh+(oy+y))*dw+(ox+x), quantizeColorForFormat(t.desc.Format, decodePixelBytes(src[si:si+bpp], t.desc.Format)))
+					c := decodePixelBytes(src[si:si+bpp], t.desc.Format)
+					if !isByteQuantized {
+						c = quantizeColorForFormat(t.desc.Format, c)
+					}
+					t.storeTexel((z*dh+(oy+y))*dw+(ox+x), c)
 				}
 			}
 		}
@@ -2568,9 +2589,9 @@ func (d *GPUSoftwareDevice) flushSwapchain() {
 		avg[3] *= invSamp
 		di := p * 4
 		if fmtVal.IsSRGB() {
-			d.colorBuf[di+0] = floatToByte(linearToSRGB(avg[0]))
-			d.colorBuf[di+1] = floatToByte(linearToSRGB(avg[1]))
-			d.colorBuf[di+2] = floatToByte(linearToSRGB(avg[2]))
+			d.colorBuf[di+0] = linearToSRGBByteFast(avg[0])
+			d.colorBuf[di+1] = linearToSRGBByteFast(avg[1])
+			d.colorBuf[di+2] = linearToSRGBByteFast(avg[2])
 			d.colorBuf[di+3] = floatToByte(avg[3])
 		} else {
 			d.colorBuf[di+0] = floatToByte(avg[0])
@@ -4112,6 +4133,70 @@ func applyBlend(bs *GPUBlendState, src, dst, c [4]float32, clamp bool) (float32,
 
 // --- Format quantization, sRGB, float16, and RG11B10F conversion ---
 
+var (
+	srgbLUTOnce sync.Once
+	// srgbByteToLinearLUT holds exact srgbToLinear(float32(b)/255.0) for every byte.
+	srgbByteToLinearLUT [256]float32
+	// linearToSRGBThresh[b] is the exact smallest float32 c in [0, 1] such that
+	// floatToByte(linearToSRGB(c)) >= b+1; entry 255 is +Inf.
+	linearToSRGBThresh [256]float32
+	// linearToSRGBLoLUT[idx] is the exact floatToByte(linearToSRGB(float32(idx)/4096.0)).
+	// Because the maximum slope of 255*linearToSRGB(c) is ~3295 < 4096, every bucket
+	// spans at most one threshold crossing.
+	linearToSRGBLoLUT [4096]byte
+)
+
+func ensureSRGBLUT() {
+	srgbLUTOnce.Do(initSRGBLUT)
+}
+
+func initSRGBLUT() {
+	for i := range srgbByteToLinearLUT {
+		srgbByteToLinearLUT[i] = srgbToLinear(float32(i) / 255.0)
+	}
+	const oneBits = uint32(0x3f800000) // float32(1.0)
+	prevBits := uint32(0)
+	for b := range 255 {
+		target := byte(b + 1)
+		lo, hi := prevBits, oneBits
+		for lo < hi {
+			mid := lo + (hi-lo)/2
+			if floatToByte(linearToSRGB(math.Float32frombits(mid))) >= target {
+				hi = mid
+			} else {
+				lo = mid + 1
+			}
+		}
+		linearToSRGBThresh[b] = math.Float32frombits(lo)
+		prevBits = lo
+	}
+	linearToSRGBThresh[255] = float32(math.Inf(1))
+	var cur byte
+	for i := range linearToSRGBLoLUT {
+		x := float32(i) / 4096.0
+		for x >= linearToSRGBThresh[cur] {
+			cur++
+		}
+		linearToSRGBLoLUT[i] = cur
+	}
+}
+
+// linearToSRGBByteFast returns floatToByte(linearToSRGB(c)) using precomputed
+// tables; callers must have run ensureSRGBLUT.
+func linearToSRGBByteFast(c float32) byte {
+	if !(c > 0) {
+		return 0
+	}
+	if c >= 1 {
+		return 255
+	}
+	lo := linearToSRGBLoLUT[int(c*4096)]
+	for c >= linearToSRGBThresh[lo] {
+		lo++
+	}
+	return lo
+}
+
 func srgbToLinear(c float32) float32 {
 	return float32(colorspace.Linearize(float64(clamp01(c))))
 }
@@ -4256,10 +4341,11 @@ func quantizeColorForFormat(format GPUTextureFormat, c [4]float32) [4]float32 {
 		encodePixelBytes(stored[:], format, c)
 		return decodePixelBytes(stored[:], format)
 	case GPUFormatRGBA8UnormSRGB, GPUFormatBGRA8UnormSRGB:
+		ensureSRGBLUT()
 		return [4]float32{
-			srgbToLinear(float32(floatToByte(linearToSRGB(c[0]))) / 255.0),
-			srgbToLinear(float32(floatToByte(linearToSRGB(c[1]))) / 255.0),
-			srgbToLinear(float32(floatToByte(linearToSRGB(c[2]))) / 255.0),
+			srgbByteToLinearLUT[linearToSRGBByteFast(c[0])],
+			srgbByteToLinearLUT[linearToSRGBByteFast(c[1])],
+			srgbByteToLinearLUT[linearToSRGBByteFast(c[2])],
 			float32(floatToByte(c[3])) / 255.0,
 		}
 	case GPUFormatR8Unorm:
@@ -4313,10 +4399,11 @@ func quantizeColorForFormat(format GPUTextureFormat, c [4]float32) [4]float32 {
 func decodePixelBytes(src []byte, format GPUTextureFormat) [4]float32 {
 	switch format {
 	case GPUFormatRGBA8UnormSRGB:
+		ensureSRGBLUT()
 		return [4]float32{
-			srgbToLinear(float32(src[0]) / 255.0),
-			srgbToLinear(float32(src[1]) / 255.0),
-			srgbToLinear(float32(src[2]) / 255.0),
+			srgbByteToLinearLUT[src[0]],
+			srgbByteToLinearLUT[src[1]],
+			srgbByteToLinearLUT[src[2]],
 			float32(src[3]) / 255.0,
 		}
 	case GPUFormatBGRA8Unorm:
@@ -4327,10 +4414,11 @@ func decodePixelBytes(src []byte, format GPUTextureFormat) [4]float32 {
 			float32(src[3]) / 255.0,
 		}
 	case GPUFormatBGRA8UnormSRGB:
+		ensureSRGBLUT()
 		return [4]float32{
-			srgbToLinear(float32(src[2]) / 255.0),
-			srgbToLinear(float32(src[1]) / 255.0),
-			srgbToLinear(float32(src[0]) / 255.0),
+			srgbByteToLinearLUT[src[2]],
+			srgbByteToLinearLUT[src[1]],
+			srgbByteToLinearLUT[src[0]],
 			float32(src[3]) / 255.0,
 		}
 	case GPUFormatR8Unorm:
@@ -4437,9 +4525,10 @@ func encodePixelBytes(dst []byte, format GPUTextureFormat, c [4]float32) {
 			binary.LittleEndian.PutUint16(dst[i*2:], float32ToFloat16(c[i]))
 		}
 	case GPUFormatRGBA8UnormSRGB, GPUFormatBGRA8UnormSRGB:
-		dst[0] = floatToByte(linearToSRGB(c[0]))
-		dst[1] = floatToByte(linearToSRGB(c[1]))
-		dst[2] = floatToByte(linearToSRGB(c[2]))
+		ensureSRGBLUT()
+		dst[0] = linearToSRGBByteFast(c[0])
+		dst[1] = linearToSRGBByteFast(c[1])
+		dst[2] = linearToSRGBByteFast(c[2])
 		dst[3] = floatToByte(c[3])
 	case GPUFormatRGBA16Float:
 		binary.LittleEndian.PutUint16(dst[0:2], float32ToFloat16(c[0]))

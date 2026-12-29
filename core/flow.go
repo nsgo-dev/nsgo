@@ -545,8 +545,8 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 	rows := map[K]*eachRow[T, K]{}
 	var extra []*eachRow[T, K] // rows of duplicate keys, built again each run
 	var order []*node
-	var prevKeys []K
-	var prevRows []*eachRow[T, K]
+	var prevKeys, nextKeys []K
+	var prevRows, nextRows []*eachRow[T, K]
 	var gen uint64
 	owner.renderEffect(func() {
 		items := e.items()
@@ -571,12 +571,21 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 			extra = nil
 			clear(prevKeys)
 			clear(prevRows)
+			clear(nextKeys)
+			clear(nextRows)
 			if cap(prevKeys) > 64 {
 				prevKeys = nil
 				prevRows = nil
 			} else {
 				prevKeys = prevKeys[:0]
 				prevRows = prevRows[:0]
+			}
+			if cap(nextKeys) > 64 {
+				nextKeys = nil
+				nextRows = nil
+			} else {
+				nextKeys = nextKeys[:0]
+				nextRows = nextRows[:0]
 			}
 			if st != nil {
 				st.pending = 0
@@ -601,6 +610,17 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 		unique, pending := 0, 0
 		prevLen := len(prevKeys)
 		sameKeys := prevLen > 0 && prevLen == len(items)
+		buildingNext := false
+		if !sameKeys {
+			if cap(nextKeys) < len(items) {
+				nextKeys = make([]K, 0, len(items))
+				nextRows = make([]*eachRow[T, K], 0, len(items))
+			} else {
+				nextKeys = nextKeys[:0]
+				nextRows = nextRows[:0]
+			}
+			buildingNext = true
+		}
 		for i, it := range items {
 			k := e.key(it)
 			var r *eachRow[T, K]
@@ -608,7 +628,19 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 			if i < prevLen && prevKeys[i] == k {
 				r, exists = prevRows[i], true
 			} else {
-				sameKeys = false
+				if sameKeys {
+					sameKeys = false
+					if cap(nextKeys) < len(items) {
+						nextKeys = make([]K, i, len(items))
+						nextRows = make([]*eachRow[T, K], i, len(items))
+					} else {
+						nextKeys = nextKeys[:i]
+						nextRows = nextRows[:i]
+					}
+					copy(nextKeys, prevKeys[:i])
+					copy(nextRows, prevRows[:i])
+					buildingNext = true
+				}
 				r, exists = rows[k]
 			}
 			if exists && r.gen != gen {
@@ -631,7 +663,19 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 					r.pending, r.at = it, i
 				}
 			} else {
-				sameKeys = false
+				if sameKeys {
+					sameKeys = false
+					if cap(nextKeys) < len(items) {
+						nextKeys = make([]K, i, len(items))
+						nextRows = make([]*eachRow[T, K], i, len(items))
+					} else {
+						nextKeys = nextKeys[:i]
+						nextRows = nextRows[:i]
+					}
+					copy(nextKeys, prevKeys[:i])
+					copy(nextRows, prevRows[:i])
+					buildingNext = true
+				}
 				dup := exists // already claimed in this generation
 				r = &eachRow[T, K]{gen: gen}
 				if lazy && i >= eachEagerRows {
@@ -655,6 +699,10 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 					rows[k] = r
 					unique++
 				}
+			}
+			if buildingNext {
+				nextKeys = append(nextKeys, k)
+				nextRows = append(nextRows, r)
 			}
 			if r.scope == nil {
 				pending++
@@ -681,23 +729,15 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 			clear(prevRows)
 			prevKeys = prevKeys[:0]
 			prevRows = prevRows[:0]
-		} else if !sameKeys {
-			if cap(prevKeys) < len(items) {
-				prevKeys = make([]K, len(items))
-				prevRows = make([]*eachRow[T, K], len(items))
-			} else {
-				if len(items) < len(prevKeys) {
-					clear(prevKeys[len(items):])
-					clear(prevRows[len(items):])
-				}
-				prevKeys = prevKeys[:len(items)]
-				prevRows = prevRows[:len(items)]
-			}
-			for i, it := range items {
-				k := e.key(it)
-				prevKeys[i] = k
-				prevRows[i] = rows[k]
-			}
+			clear(nextKeys)
+			clear(nextRows)
+			nextKeys = nextKeys[:0]
+			nextRows = nextRows[:0]
+		} else if buildingNext {
+			clear(prevKeys)
+			clear(prevRows)
+			prevKeys, nextKeys = nextKeys, prevKeys[:0]
+			prevRows, nextRows = nextRows, prevRows[:0]
 		}
 		if st != nil {
 			st.pending = pending

@@ -29,10 +29,11 @@ func CanvasDamage(drawing *Drawing, before, after []DrawOp) (Bounds, bool) {
 	}
 	var d damageScan
 	d.drawing = drawing
+	d.before = before
 	d.reset()
 	for i := range after {
 		a, b := &before[i], &after[i]
-		if !d.step(a, b, *a != *b) {
+		if !d.step(i, a, b, *a != *b) {
 			return Bounds{}, false
 		}
 	}
@@ -109,16 +110,23 @@ type damageState struct {
 // damageScan replays two ops lists side by side.
 type damageScan struct {
 	drawing    *Drawing
+	before     []DrawOp
 	cur        [2]damageState
 	savedBuf   [8][2]damageState
 	savedTop   int
 	savedExtra [][2]damageState
 	// path is the current path's bounds in canvas points, per replay;
-	// pathMoved whether it differs between them.
-	path      [2]box
-	pathMoved bool
-	box       box
-	empty     bool
+	// pathMoved whether it differs between them. When pathDeferred is true,
+	// unchanged path ops in before[pathStart:idx] have not yet been added to
+	// path and are materialized only if a transform, path change, or dirty
+	// fill/stroke needs them.
+	path             [2]box
+	pathStart        int
+	pathDeferred     bool
+	pathMaterialized bool
+	pathMoved        bool
+	box              box
+	empty            bool
 }
 
 func (d *damageScan) reset() {
@@ -127,14 +135,37 @@ func (d *damageScan) reset() {
 	d.savedTop = 0
 	d.savedExtra = d.savedExtra[:0]
 	d.path = [2]box{noBox, noBox}
+	d.pathStart = 0
+	d.pathDeferred = false
+	d.pathMaterialized = false
+	d.pathMoved = false
 	d.box, d.empty = noBox, true
+}
+
+func (d *damageScan) flushDeferredPath(until int) {
+	if !d.pathDeferred {
+		return
+	}
+	d.pathDeferred = false
+	d.pathMaterialized = true
+	for j := d.pathStart; j < until; j++ {
+		op := &d.before[j]
+		switch op.Kind {
+		case DrawMoveTo, DrawLineTo, DrawQuadTo, DrawCubicTo, DrawArc, DrawRect, DrawRoundRect, DrawEllipse:
+			d.addPath(0, op)
+		}
+	}
+	d.path[1] = d.path[0]
 }
 
 // step plays op a of the first replay and b of the second, which differ
 // when changed, and reports false when only a full redraw is right.
-func (d *damageScan) step(a, b *DrawOp, changed bool) bool {
+func (d *damageScan) step(idx int, a, b *DrawOp, changed bool) bool {
 	switch b.Kind {
 	case DrawSave:
+		if d.pathDeferred {
+			d.flushDeferredPath(idx)
+		}
 		if d.savedTop < len(d.savedBuf) {
 			d.savedBuf[d.savedTop] = d.cur
 			d.savedTop++
@@ -142,6 +173,9 @@ func (d *damageScan) step(a, b *DrawOp, changed bool) bool {
 			d.savedExtra = append(d.savedExtra, d.cur)
 		}
 	case DrawRestore:
+		if d.pathDeferred {
+			d.flushDeferredPath(idx)
+		}
 		if n := len(d.savedExtra); n > 0 {
 			d.cur, d.savedExtra = d.savedExtra[n-1], d.savedExtra[:n-1]
 		} else if d.savedTop > 0 {
@@ -149,6 +183,9 @@ func (d *damageScan) step(a, b *DrawOp, changed bool) bool {
 			d.cur = d.savedBuf[d.savedTop]
 		}
 	case DrawTranslate, DrawScale, DrawRotate, DrawTransform, DrawSetTransform:
+		if d.pathDeferred {
+			d.flushDeferredPath(idx)
+		}
 		if !changed && !d.cur[1].moved {
 			if b.Kind == DrawSetTransform {
 				d.cur[0].m = opMatrix(b)
@@ -174,11 +211,26 @@ func (d *damageScan) step(a, b *DrawOp, changed bool) bool {
 		}
 	case DrawBeginPath:
 		d.path, d.pathMoved = [2]box{noBox, noBox}, false
+		d.pathStart = idx + 1
+		d.pathDeferred = false
+		d.pathMaterialized = false
 	case DrawMoveTo, DrawLineTo, DrawQuadTo, DrawCubicTo, DrawArc, DrawRect, DrawRoundRect, DrawEllipse:
 		if !changed && !d.cur[1].moved && !d.pathMoved {
+			if !d.pathMaterialized {
+				if !d.pathDeferred {
+					d.pathStart = idx
+					d.pathDeferred = true
+				}
+				return true
+			}
 			d.addPath(0, b)
 			d.path[1] = d.path[0]
 			return true
+		}
+		if d.pathDeferred {
+			d.flushDeferredPath(idx)
+		} else {
+			d.pathMaterialized = true
 		}
 		d.addPath(0, a)
 		d.addPath(1, b)
@@ -243,11 +295,17 @@ func (d *damageScan) step(a, b *DrawOp, changed bool) bool {
 		if !changed && !s.painted && !d.pathMoved && !s.moved && !s.composed {
 			return true
 		}
+		if d.pathDeferred {
+			d.flushDeferredPath(idx)
+		}
 		return d.paintBoxes(d.path[0], d.path[1])
 	case DrawStroke:
 		s := &d.cur[1]
 		if !changed && !s.painted && !d.pathMoved && !s.moved && !s.composed {
 			return true
+		}
+		if d.pathDeferred {
+			d.flushDeferredPath(idx)
 		}
 		return d.paintBoxes(d.path[0].inflate(d.cur[0].strokeReach()), d.path[1].inflate(d.cur[1].strokeReach()))
 	case DrawFillText, DrawStrokeText, DrawClear, DrawImage, DrawVertices, DrawAtlas, DrawShader:

@@ -2,7 +2,6 @@ package driver
 
 import (
 	"math"
-	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -89,6 +88,14 @@ func ClusterEnds(text string) []int { return clusterEnds(text, 0, len(text)) }
 // trimBreakingSpace returns the end of text[start:end] without the white space a line's end hangs.
 func trimBreakingSpace(text string, start, end int) int {
 	for end > start {
+		b := text[end-1]
+		if b < utf8.RuneSelf {
+			if b == ' ' || (b >= '\t' && b <= '\r') {
+				end--
+				continue
+			}
+			break
+		}
 		r, n := utf8.DecodeLastRuneInString(text[start:end])
 		if !BreakingSpace(r) {
 			break
@@ -137,17 +144,35 @@ type WrappedLine struct {
 
 // WrapLines breaks text into the lines b asks for, LineBreakSpaces or LineBreakAnywhere, for engines whose platform cannot: as many characters to a line as fits says fit, one at least. fits is asked of content without the white space at its end, first when the line opens a paragraph, and answers yes to any shorter piece of what it did. A text that ends in a line break ends with an empty line.
 func WrapLines(b LineBreak, text string, fits func(start, end int, first bool) bool) []WrappedLine {
+	return wrapLinesWithCap(b, text, 0, fits)
+}
+
+func wrapLinesWithCap(b LineBreak, text string, estLines int, fits func(start, end int, first bool) bool) []WrappedLine {
 	var out []WrappedLine
+	if estLines > 0 {
+		out = make([]WrappedLine, 0, estLines)
+	}
 	for at := 0; ; {
 		end, next, hard := len(text), len(text), false
-		for i, r := range text[at:] {
-			if MandatoryBreak(r) {
-				end, next, hard = at+i, at+i+utf8.RuneLen(r), true
-				if r == '\r' && next < len(text) && text[next] == '\n' {
-					next++
+		for i := at; i < len(text); {
+			c := text[i]
+			if c < utf8.RuneSelf {
+				if c == '\n' || c == '\r' || c == '\v' || c == '\f' {
+					end, next, hard = i, i+1, true
+					if c == '\r' && next < len(text) && text[next] == '\n' {
+						next++
+					}
+					break
 				}
+				i++
+				continue
+			}
+			r, size := utf8.DecodeRuneInString(text[i:])
+			if MandatoryBreak(r) {
+				end, next, hard = i, i+size, true
 				break
 			}
+			i += size
 		}
 		out = wrapParagraph(b, out, text, at, end, fits)
 		last := &out[len(out)-1]
@@ -169,9 +194,14 @@ func wrapParagraph(b LineBreak, out []WrappedLine, text string, start, end int, 
 	para := text[:end]
 	// stops are where the paragraph may break, each past the white space
 	// before it.
+	var stopsBuf [64]int
 	var stops []int
 	if b == LineBreakAnywhere {
-		stops = make([]int, 0, end-start)
+		if end-start <= len(stopsBuf) {
+			stops = stopsBuf[:0]
+		} else {
+			stops = make([]int, 0, end-start)
+		}
 		for i := start; i < end; {
 			e := nextCluster(para, i)
 			if e == end {
@@ -186,7 +216,12 @@ func wrapParagraph(b LineBreak, out []WrappedLine, text string, start, end int, 
 			i = e
 		}
 	} else {
-		stops = make([]int, 0, max((end-start)/6, 8))
+		estStops := max((end-start)/6, 8)
+		if estStops <= len(stopsBuf) {
+			stops = stopsBuf[:0]
+		} else {
+			stops = make([]int, 0, estStops)
+		}
 		space := false
 		for i := start; i < end; {
 			var s bool
@@ -255,7 +290,16 @@ func mostThatFit(stops []int, guess int, fits func(int) bool) int {
 		}
 		lo += step
 	}
-	return lo + sort.Search(hi-lo-1, func(i int) bool { return !fits(stops[lo+i]) })
+	l, r := lo, hi-1
+	for l < r {
+		mid := int(uint(l+r) >> 1)
+		if fits(stops[mid]) {
+			l = mid + 1
+		} else {
+			r = mid
+		}
+	}
+	return l
 }
 
 // WrapText is WrapLines by width: advances holds, at the byte each character starts at, how wide it is with the text on one line, 0 at other bytes. Lines are no wider than limit, a paragraph's first with indent before it. tab, when more than 0, is how far apart the text's tab stops are: a tab is as wide as where it falls makes it, not as advances say, and goes on to the next stop where it would be narrower than leastTab.
@@ -274,8 +318,12 @@ func WrapText(b LineBreak, text string, advances []Points, limit, indent, tab, l
 	for i, w := range advances {
 		sums[i+1] = sums[i] + float64(w)
 	}
+	estLines := 1
+	if limit > 0 && len(sums) > 0 {
+		estLines = max(int(sums[len(sums)-1]/float64(limit))+2, 4)
+	}
 	tabs := tab > 0 && strings.IndexByte(text, '\t') >= 0
-	return WrapLines(b, text, func(start, end int, first bool) bool {
+	return wrapLinesWithCap(b, text, estLines, func(start, end int, first bool) bool {
 		x := 0.0
 		if first {
 			x = float64(max(indent, 0))

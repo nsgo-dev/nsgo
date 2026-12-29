@@ -330,8 +330,19 @@ func MixStyles(from, to ViewStyle, t float64, props TransitionProperty) ViewStyl
 		}
 		// Box shadows move layer by layer when the layers match.
 		if a, b := from.Effects, to.Effects; a != b && a != nil && b != nil && len(a.Shadows) == len(b.Shadows) && len(a.Shadows) > 0 && !slices.Equal(a.Shadows, b.Shadows) {
-			e := *b
-			e.Shadows = make([]BoxShadow, len(b.Shadows))
+			var e *Effects
+			if len(b.Shadows) <= 2 {
+				box := &struct {
+					e Effects
+					s [2]BoxShadow
+				}{e: *b}
+				box.e.Shadows = box.s[:len(b.Shadows)]
+				e = &box.e
+			} else {
+				cp := *b
+				cp.Shadows = make([]BoxShadow, len(b.Shadows))
+				e = &cp
+			}
 			for i, s := range b.Shadows {
 				f := a.Shadows[i]
 				if f.Inset != s.Inset {
@@ -342,7 +353,7 @@ func MixStyles(from, to ViewStyle, t float64, props TransitionProperty) ViewStyl
 					Blur: mixPoints(f.Blur, s.Blur, t), Spread: mixPoints(f.Spread, s.Spread, t),
 					Color: mixColor(f.Color, s.Color, t), Inset: s.Inset}
 			}
-			out.Effects = &e
+			out.Effects = e
 		}
 	}
 	if props&(TransitionFilter|TransitionClipPath) != 0 && (from.Effects != nil || to.Effects != nil) {
