@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ type stubWindowOps struct {
 	surfaces      map[uintptr]uintptr
 	topStates     map[uintptr]uint32
 	displayServer string
+	serverTime    uint32
 }
 
 func installStubWindowOps(t *testing.T) *stubWindowOps {
@@ -28,6 +30,7 @@ func installStubWindowOps(t *testing.T) *stubWindowOps {
 		surfaces:      map[uintptr]uintptr{},
 		topStates:     map[uintptr]uint32{},
 		displayServer: "x11",
+		serverTime:    42,
 	}
 
 	prevMapped := gtkWidgetGetMapped
@@ -35,6 +38,7 @@ func installStubWindowOps(t *testing.T) *stubWindowOps {
 	prevSetVisible := gtkWidgetSetVisible
 	prevGetVisible := gtkWidgetGetVisible
 	prevPresent := gtkWindowPresent
+	prevPresentWithTime := gtkWindowPresentWithTime
 	prevStartupID := gtkWindowSetStartupID
 	prevToplevelStartupID := gdkToplevelSetStartupID
 	prevIsActive := gtkWindowIsActive
@@ -43,6 +47,7 @@ func installStubWindowOps(t *testing.T) *stubWindowOps {
 	prevDisplayDefault := gdkDisplayGetDefault
 	prevTypeIsA := gTypeIsA
 	prevX11DisplayType := gdkX11DisplayType
+	prevX11ServerTime := gdkX11GetServerTime
 	prevWaylandDisplayType := gdkWaylandDisplayType
 	prevBindX11 := bindX11Panels
 	prevX11Ready := x11PanelsReady
@@ -85,6 +90,11 @@ func installStubWindowOps(t *testing.T) *stubWindowOps {
 		ops.visible[win] = true
 		ops.mapped[win] = true
 	}
+	gtkWindowPresentWithTime = func(win uintptr, ts uint32) {
+		ops.calls = append(ops.calls, fmt.Sprintf("present-with-time:%d", ts))
+		ops.visible[win] = true
+		ops.mapped[win] = true
+	}
 	gtkWindowSetStartupID = func(win uintptr, id *byte) {
 		ops.calls = append(ops.calls, "startup:"+goString(uintptr(unsafe.Pointer(id))))
 	}
@@ -110,6 +120,10 @@ func installStubWindowOps(t *testing.T) *stubWindowOps {
 		return stubDisplay
 	}
 	gdkX11DisplayType = func() uintptr { return stubX11Type }
+	gdkX11GetServerTime = func(surface uintptr) uint32 {
+		ops.calls = append(ops.calls, "x11-server-time")
+		return ops.serverTime
+	}
 	gdkWaylandDisplayType = func() uintptr { return stubWaylandType }
 	gTypeIsA = func(instance, typ uintptr) int32 {
 		if instance != stubDisplay {
@@ -140,6 +154,7 @@ func installStubWindowOps(t *testing.T) *stubWindowOps {
 		gtkWidgetSetVisible = prevSetVisible
 		gtkWidgetGetVisible = prevGetVisible
 		gtkWindowPresent = prevPresent
+		gtkWindowPresentWithTime = prevPresentWithTime
 		gtkWindowSetStartupID = prevStartupID
 		gdkToplevelSetStartupID = prevToplevelStartupID
 		gtkWindowIsActive = prevIsActive
@@ -148,6 +163,7 @@ func installStubWindowOps(t *testing.T) *stubWindowOps {
 		gdkDisplayGetDefault = prevDisplayDefault
 		gTypeIsA = prevTypeIsA
 		gdkX11DisplayType = prevX11DisplayType
+		gdkX11GetServerTime = prevX11ServerTime
 		gdkWaylandDisplayType = prevWaylandDisplayType
 		bindX11Panels = prevBindX11
 		x11PanelsReady = prevX11Ready
@@ -276,7 +292,7 @@ func TestMappedWindowDoesNotCallUnminimize(t *testing.T) {
 	ops.topStates[0x301] = toplevelMinimized
 	grantActivation("tray-token-3")
 	w.showWindow()
-	if want := []string{"startup:tray-token-3", "show", "present"}; !slices.Equal(ops.calls, want) {
+	if want := []string{"startup:tray-token-3", "show", "x11-server-time", "present-with-time:42"}; !slices.Equal(ops.calls, want) {
 		t.Fatalf("mapped showWindow calls = %v, want %v", ops.calls, want)
 	}
 
@@ -485,4 +501,98 @@ func TestDropActivationTokenOnPress(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestX11StartupIDHasTime(t *testing.T) {
+	for _, tc := range []struct {
+		id   string
+		want bool
+	}{
+		{"", false},
+		{"app-token", false},
+		{"_TIME", false},
+		{"_TIME0", false},
+		{"_TIMEabc", false},
+		{"_TIME4294967296", false},
+		{"_TIME12345", true},
+		{"launcher-123_TIME67890", true},
+		{"launcher_TIME0_TIME42", true},
+		{"launcher_TIME42_TIME0", false},
+	} {
+		if got := x11StartupIDHasTime(tc.id); got != tc.want {
+			t.Errorf("x11StartupIDHasTime(%q) = %v, want %v", tc.id, got, tc.want)
+		}
+	}
+}
+
+func TestX11PresentUsesServerTimeWithoutStartupTimestamp(t *testing.T) {
+	t.Run("no token uses server time", func(t *testing.T) {
+		ops := installStubWindowOps(t)
+		ops.serverTime = 98765
+		w := &window{win: 0x600}
+		ops.surfaces[w.win] = 0x601
+
+		w.presentWindow()
+		want := []string{"show", "x11-server-time", "present-with-time:98765"}
+		if !slices.Equal(ops.calls, want) {
+			t.Fatalf("X11 presentWindow calls = %v, want %v", ops.calls, want)
+		}
+	})
+
+	t.Run("reopen hidden window uses unminimize then server time", func(t *testing.T) {
+		ops := installStubWindowOps(t)
+		ops.serverTime = 55555
+		w := &window{win: 0x602}
+		ops.surfaces[w.win] = 0x603
+
+		w.presentWindow()
+		gtkWidgetSetVisible(w.win, 0)
+		ops.calls = nil
+
+		w.presentWindow()
+		want := []string{"unminimize", "show", "x11-server-time", "present-with-time:55555"}
+		if !slices.Equal(ops.calls, want) {
+			t.Fatalf("X11 hidden presentWindow calls = %v, want %v", ops.calls, want)
+		}
+	})
+
+	t.Run("opaque token without _TIME still uses server time", func(t *testing.T) {
+		ops := installStubWindowOps(t)
+		ops.serverTime = 77777
+		w := &window{win: 0x604}
+		ops.surfaces[w.win] = 0x605
+
+		grantActivation("opaque-token")
+		w.presentWindow()
+		want := []string{"startup:opaque-token", "show", "x11-server-time", "present-with-time:77777"}
+		if !slices.Equal(ops.calls, want) {
+			t.Fatalf("X11 opaque-token presentWindow calls = %v, want %v", ops.calls, want)
+		}
+	})
+
+	t.Run("startup ID with _TIME preserves launcher timestamp", func(t *testing.T) {
+		ops := installStubWindowOps(t)
+		w := &window{win: 0x606}
+		ops.surfaces[w.win] = 0x607
+
+		grantActivation("gnome-shell-123_TIME456789")
+		w.presentWindow()
+		want := []string{"startup:gnome-shell-123_TIME456789", "show", "present"}
+		if !slices.Equal(ops.calls, want) {
+			t.Fatalf("X11 _TIME startup ID presentWindow calls = %v, want %v", ops.calls, want)
+		}
+	})
+
+	t.Run("falls back to gtkWindowPresent when server time is zero", func(t *testing.T) {
+		ops := installStubWindowOps(t)
+		ops.serverTime = 0
+		w := &window{win: 0x608}
+		ops.surfaces[w.win] = 0x609
+
+		w.presentWindow()
+		want := []string{"show", "x11-server-time", "present"}
+		if !slices.Equal(ops.calls, want) {
+			t.Fatalf("X11 zero server-time calls = %v, want %v", ops.calls, want)
+		}
+	})
 }

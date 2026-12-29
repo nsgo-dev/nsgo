@@ -179,6 +179,75 @@ func TestShowLeavesTheFocusWithAnotherApp(t *testing.T) {
 	waitFrameCondition(t, "Focus did not take the focus", func() (ok bool) { w.onLoop(t, func() { ok = appActive() }); return })
 }
 
+// TestFocusRegainsFocusAfterStaleX11Event verifies that WindowOrderFront
+// regains focus on X11 even after GDK has recorded an older real X event
+// timestamp and another client took focus at a newer time (#7161).
+func TestFocusRegainsFocusAfterStaleX11Event(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	c := openFrameXClient(t)
+	libX, err := purego.Dlopen("libX11.so.6", purego.RTLD_NOW|purego.RTLD_LOCAL)
+	if err != nil {
+		t.Skip(err)
+	}
+	var create func(display, parent uintptr, x, y int32, width, height, border uint32, borderPixel, background uintptr) uintptr
+	var mapWindow, destroy func(display, window uintptr) int32
+	var focus func(display, window uintptr, revert int32, at uintptr) int32
+	var focused func(display uintptr, window *uintptr, revert *int32) int32
+	var sync func(display uintptr, discard int32) int32
+	purego.RegisterLibFunc(&create, libX, "XCreateSimpleWindow")
+	purego.RegisterLibFunc(&mapWindow, libX, "XMapRaised")
+	purego.RegisterLibFunc(&destroy, libX, "XDestroyWindow")
+	purego.RegisterLibFunc(&focus, libX, "XSetInputFocus")
+	purego.RegisterLibFunc(&focused, libX, "XGetInputFocus")
+	purego.RegisterLibFunc(&sync, libX, "XSync")
+
+	w := startTestWindow(t, func(*core.Scope) core.Node { return core.View{} }, Options{Title: "nsgo-stale-x11-focus", Width: 200, Height: 100})
+	// Send a real XTest key event so GDK records a non-zero display user_time.
+	x := newXTest(t, w)
+	x.press(xkShift)
+
+	other := create(c.display, c.root, 300, 300, 100, 100, 0, 0, 0)
+	defer func() { destroy(c.display, other); sync(c.display, 0) }()
+	mapWindow(c.display, other)
+	sync(c.display, 0)
+	holder := func() (window uintptr) {
+		var revert int32
+		focused(c.display, &window, &revert)
+		return window
+	}
+
+	// Ensure the X server clock advances past GDK's recorded user_time before
+	// another client takes focus with CurrentTime.
+	time.Sleep(50 * time.Millisecond)
+
+	for _, hidden := range []bool{false, true} {
+		w.onLoop(t, func() {
+			if hidden {
+				w.windowCommand(&driver.WindowCommand{Action: driver.WindowHide})
+			}
+		})
+		if hidden {
+			waitFrameCondition(t, "window did not unmap on hide", func() (ok bool) {
+				w.onLoop(t, func() { ok = gtkWidgetGetMapped(w.win) == 0 })
+				return
+			})
+		}
+		waitFrameCondition(t, "the other app's window did not take the focus", func() (away bool) {
+			focus(c.display, other, 1, 0)
+			sync(c.display, 0)
+			w.onLoop(t, func() { away = !appActive() })
+			return away && holder() == other
+		})
+		w.onLoop(t, func() { w.windowCommand(&driver.WindowCommand{Action: driver.WindowOrderFront}) })
+		waitFrameCondition(t, fmt.Sprintf("hidden=%v: Focus did not regain focus after stale X11 user_time", hidden), func() (ok bool) {
+			w.onLoop(t, func() { ok = appActive() })
+			return
+		})
+	}
+}
+
 // TestReopenHiddenWindowCallsUnminimize checks on a real GtkWindow that
 // hiding and reopening a previously shown window clears GTK's sticky
 // minimize_initially flag via gtk_window_unminimize while still unmapped,

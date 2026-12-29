@@ -4,6 +4,8 @@ package linux
 
 import (
 	"os"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -85,8 +87,29 @@ func (w *window) prepareShow() {
 	w.shownOnce = true
 }
 
+// x11StartupIDHasTime reports whether an X11 startup notification ID carries a
+// non-zero _TIME<timestamp> suffix that GTK's gtk_window_set_startup_id parses
+// into gdk_x11_surface_set_user_time.
+func x11StartupIDHasTime(id string) bool {
+	idx := strings.LastIndex(id, "_TIME")
+	if idx < 0 {
+		return false
+	}
+	s := id[idx+len("_TIME"):]
+	end := 0
+	for end < len(s) && s[end] >= '0' && s[end] <= '9' {
+		end++
+	}
+	if end == 0 {
+		return false
+	}
+	v, err := strconv.ParseUint(s[:end], 10, 64)
+	return err == nil && uint32(v) != 0
+}
+
 // presentWindow shows the window in front with the focus, claiming it with the token the desktop gave, once.
 // On Wayland, when a valid activation token was supplied, mapping the window and handing the token directly to its GdkToplevel via gdk_toplevel_set_startup_id avoids gtk_window_present: GTK 4's gtk_window_present does not check the window's startup ID before requesting another activation token using the app's last input serial and emitting extra xdg_activation_v1.activate requests.
+// On X11, gtk_window_present passes GDK_CURRENT_TIME to an already-visible window, which GTK 4 replaces with gdk_x11_display_get_user_time (the timestamp of the last X event this process observed). Once another client has taken focus at a newer time, that stale timestamp causes both EWMH window managers (_NET_ACTIVE_WINDOW) and the X server (XSetInputFocus without a WM) to reject the focus request. Unless the startup ID already supplies a _TIME timestamp, query the current X server time and pass it to gtk_window_present_with_time.
 func (w *window) presentWindow() {
 	w.prepareShow()
 	token := takeActivationToken()
@@ -104,6 +127,14 @@ func (w *window) presentWindow() {
 		gtkWindowSetStartupID(w.win, cstr(token))
 	}
 	gtkWidgetSetVisible(w.win, 1)
+	if displayServer() == "x11" && !x11StartupIDHasTime(token) && gdkX11GetServerTime != nil && gtkWindowPresentWithTime != nil {
+		if surface := gtkNativeGetSurface(w.win); surface != 0 {
+			if ts := gdkX11GetServerTime(surface); ts != 0 {
+				gtkWindowPresentWithTime(w.win, ts)
+				return
+			}
+		}
+	}
 	gtkWindowPresent(w.win)
 }
 

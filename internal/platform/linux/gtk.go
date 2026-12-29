@@ -154,6 +154,7 @@ var (
 	gtkWindowSetFocus                      func(uintptr, uintptr)
 	gtkWindowGetFocus                      func(uintptr) uintptr
 	gtkWindowPresent                       func(uintptr)
+	gtkWindowPresentWithTime               func(uintptr, uint32)
 	gtkWindowDestroy                       func(uintptr)
 	gtkWindowClose                         func(uintptr)
 	gtkWindowSetDecorated                  func(uintptr, int32)
@@ -288,6 +289,7 @@ var (
 	// Optional GDK functions, nil where GTK lacks them: the fractional monitor scale (GTK 4.14), the X11 and Wayland display types, and the work area GTK 4 has only for X11 monitors, where GTK was built with X11.
 	gdkMonitorGetScale       func(uintptr) float64
 	gdkX11DisplayType        func() uintptr
+	gdkX11GetServerTime      func(uintptr) uint32
 	gdkWaylandDisplayType    func() uintptr
 	gdkX11MonitorGetType     func() uintptr
 	gdkX11MonitorGetWorkarea func(uintptr, *gdkMonitorRectangle)
@@ -593,6 +595,9 @@ func bind() {
 	purego.RegisterLibFunc(&gtkWindowSetFocus, gtkLib, "gtk_window_set_focus")
 	purego.RegisterLibFunc(&gtkWindowGetFocus, gtkLib, "gtk_window_get_focus")
 	purego.RegisterLibFunc(&gtkWindowPresent, gtkLib, "gtk_window_present")
+	if _, err := purego.Dlsym(gtkLib, "gtk_window_present_with_time"); err == nil {
+		purego.RegisterLibFunc(&gtkWindowPresentWithTime, gtkLib, "gtk_window_present_with_time")
+	}
 	purego.RegisterLibFunc(&gtkWindowDestroy, gtkLib, "gtk_window_destroy")
 	purego.RegisterLibFunc(&gtkWindowClose, gtkLib, "gtk_window_close")
 	purego.RegisterLibFunc(&gtkWindowSetDecorated, gtkLib, "gtk_window_set_decorated")
@@ -726,6 +731,9 @@ func bind() {
 	}
 	if _, err := purego.Dlsym(gtkLib, "gdk_x11_display_get_type"); err == nil {
 		purego.RegisterLibFunc(&gdkX11DisplayType, gtkLib, "gdk_x11_display_get_type")
+	}
+	if _, err := purego.Dlsym(gtkLib, "gdk_x11_get_server_time"); err == nil {
+		purego.RegisterLibFunc(&gdkX11GetServerTime, gtkLib, "gdk_x11_get_server_time")
 	}
 	if _, err := purego.Dlsym(gtkLib, "gdk_wayland_display_get_type"); err == nil {
 		purego.RegisterLibFunc(&gdkWaylandDisplayType, gtkLib, "gdk_wayland_display_get_type")
