@@ -156,6 +156,7 @@ func TestCanvasNodeOrientationReachesATSPI(t *testing.T) {
 			d.Node(core.CanvasNode{ID: "gain", Bounds: core.Bounds{Size: size}, Role: core.RoleAdjustable, Label: accessTestLabel, Max: 10, Orientation: orientation.Get()})
 		}}
 	}, Options{Title: "canvas-orientation", Width: 150, Height: 150})
+	waitForTitle(t, w, fmt.Sprintf("canvas-orientation|%d", core.AccessibilityVertical)) // set is there once the tree is built
 	for _, step := range []struct {
 		orientation core.AccessibilityOrientation
 		want        string
