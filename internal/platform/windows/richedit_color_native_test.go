@@ -130,3 +130,101 @@ func TestRichEditTextAlphaAndColorEmoji(t *testing.T) {
 		}
 	})
 }
+
+// TestRestyledFieldKeepsItsSelectionShown checks that a field's selection shows
+// while it has the focus and only then, whatever changes about the field.
+func TestRestyledFieldKeepsItsSelectionShown(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	if !richEditAvailable() {
+		t.Skip("msftedit.dll windowless RichEdit unavailable on this architecture")
+	}
+	style := core.Style{Width: core.Pt(220), Height: core.Pt(64), FontSize: 28,
+		Color: driver.RGB(0x000000), Background: driver.RGB(0xffffff), SelectionColor: driver.RGB(0xff0000)}
+	tall := style
+	tall.LineHeight = 40
+	hwnd := startApp(t, "nsgo-richedit-restyled", func(*core.Scope) core.Node {
+		return core.View{Children: []core.Node{
+			core.Input{TestID: "plain", DefaultValue: "MMMM", Style: style},
+			core.Input{TestID: "masked", DefaultValue: "MMMM", Masked: true, Style: style},
+			core.Input{TestID: "readonly", DefaultValue: "MMMM", Readonly: true, Style: style},
+			core.Input{TestID: "multiline", DefaultValue: "MMMM", Multiline: true, Style: style},
+			core.Input{TestID: "line height", DefaultValue: "MMMM", Multiline: true, Style: tall},
+		}}
+	}, 240, 340)
+	onMain(t, hwnd, func(w *window) {
+		w.setAppearance(driver.AppearanceLight)
+		w.windowFocus(true)
+		g, err := devices()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{"plain", "masked", "readonly", "multiline", "line height"} {
+			in := inputField(w, id)
+			if in == nil || in.ensureRichEdit() == nil {
+				t.Fatalf("%s: the field has no RichEdit", id)
+			}
+			check := func(when string, want bool) {
+				t.Helper()
+				img := drawImage(t, g, 220, 64, func(p *painter) {
+					p.fillRect(rectF{right: 220, bottom: 64}, driver.RGB(0xffffff))
+					if !in.re.drawD2D(p, identity) {
+						t.Fatal("TxDrawD2D failed")
+					}
+				}, w)
+				tinted := 0
+				for y := range img.Rect.Dy() {
+					for x := range img.Rect.Dx() {
+						if c := img.RGBAAt(x, y); c.R > 245 && c.G >= 170 && c.G <= 185 && c.B >= 170 && c.B <= 185 {
+							tinted++
+						}
+					}
+				}
+				if got := tinted > 200; got != want {
+					t.Errorf("%s, %s: the selection shows is %v (%d pixels), want %v", id, when, got, tinted, want)
+				}
+				if start, end := in.re.getSel(); start != 0 || end != 4 {
+					t.Errorf("%s, %s: selected %d..%d, want 0..4", id, when, start, end)
+				}
+			}
+			change := func(edit func(*driver.InputConfig)) {
+				cfg := in.config
+				edit(&cfg)
+				in.configure(&cfg)
+			}
+			color := func(c driver.Color) { change(func(cfg *driver.InputConfig) { cfg.Style.Color = c }) }
+
+			w.setFocus(in)
+			in.re.setSel(0, 4)
+			check("focused", true)
+			color(driver.RGB(0x0000ff))
+			check("restyled", true)
+			w.setFocus(nil)
+			check("blurred", false)
+			color(driver.RGB(0x000000))
+			check("restyled while blurred", false)
+			w.setFocus(in)
+			in.re.setSel(0, 4) // a field may put its caret elsewhere on focus
+			check("focused again", true)
+			w.windowFocus(false)
+			check("in an inactive window", false)
+			color(driver.RGB(0x0000ff))
+			check("restyled in an inactive window", false)
+			w.windowFocus(true)
+			check("in the active window again", true)
+			for range 2 {
+				change(func(cfg *driver.InputConfig) { cfg.Readonly = !cfg.Readonly })
+				check("read-only switched", true)
+			}
+			if !in.config.Multiline {
+				for range 2 {
+					change(func(cfg *driver.InputConfig) { cfg.Masked = !cfg.Masked })
+					check("masked switched", true)
+				}
+			}
+			w.setFocus(nil)
+			check("blurred at the end", false)
+		}
+	})
+}

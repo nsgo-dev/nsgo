@@ -575,13 +575,14 @@ func (h *richEditHost) applyAllConfig(initial bool) {
 
 	bits := richEditPropertyBits(cfg)
 	mask := txtBitMultiline | txtBitReadOnly | txtBitUsePassword |
-		txtBitHideSelection | txtBitSaveSelection | txtBitAutoWordSel | txtBitWordWrap |
+		txtBitSaveSelection | txtBitAutoWordSel | txtBitWordWrap |
 		txtBitAllowBeep | txtBitD2DDWrite
 	// Set the text mode before seeding the editor. Notifying RichEdit about
 	// its text mode again after it has text can reject the entire update,
-	// including changes to read-only state.
+	// including changes to read-only state. Naming the hidden selection again
+	// hides a focused field's until it changes.
 	if initial {
-		mask |= txtBitRichText
+		mask |= txtBitRichText | txtBitHideSelection
 	}
 	h.ts2.call(tsOnTxPropertyBitsChange, uintptr(mask), uintptr(bits))
 
