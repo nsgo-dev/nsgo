@@ -293,6 +293,137 @@ func TestScreenDelayLongPress(t *testing.T) {
 	}
 }
 
+// TestScreenLongPressKeepsTheTouchOfAResponder moves quickly after a long press
+// before ItemBlockNative arrives: a view with ViewProps.TouchResponder keeps
+// the touch from enclosing scroll views and pans until all fingers lift, while
+// a plain or disabled view, or a quick sweep without a hold, scrolls as ever.
+func TestScreenLongPressKeepsTheTouchOfAResponder(t *testing.T) {
+	const pressTouch = 1<<driver.EventPress | 1<<driver.EventPressDown | 1<<driver.EventPressUp | 1<<driver.EventLongPress | 1<<driver.EventTouch
+	setup := func() (*mounter, *fakeHost, *screenInput) {
+		h := &fakeHost{}
+		m := newMounter(h)
+		m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+			{Kind: driver.ItemCreate, ID: 1, View: driver.KindScroll},
+			{Kind: driver.ItemCreate, ID: 2, View: driver.KindView},
+			{Kind: driver.ItemCreate, ID: 3, View: driver.KindView},
+			{Kind: driver.ItemCreate, ID: 4, View: driver.KindView},
+			{Kind: driver.ItemInsert, ID: 2, Parent: 1},
+			{Kind: driver.ItemInsert, ID: 3, Parent: 1},
+			{Kind: driver.ItemInsert, ID: 4, Parent: 1},
+			frame(1, 0, 0, 375, 600),
+			frame(2, 0, 0, 375, 200),
+			frame(3, 0, 200, 375, 200),
+			frame(4, 0, 400, 375, 200),
+			{Kind: driver.ItemScrollConfig, ID: 1, Payload: &driver.ScrollConfig{}},
+			{Kind: driver.ItemScrollContent, ID: 1, Size: driver.Size{Width: 375, Height: 2000}},
+			{Kind: driver.ItemEvents, ID: 1, Events: 1<<driver.EventScroll | 1<<driver.EventScrollDragStart},
+			{Kind: driver.ItemEvents, ID: 2, Events: pressTouch},
+			{Kind: driver.ItemEvents, ID: 3, Events: pressTouch},
+			{Kind: driver.ItemEvents, ID: 4, Events: pressTouch},
+			viewProps(2, driver.ViewProps{TouchResponder: true}),
+			viewProps(4, driver.ViewProps{TouchResponder: true, Disabled: true}),
+		}})
+		in := newScreenInput(m)
+		m.scrollTo = in.scrollTo
+		m.scrollBy = in.scrollBy
+		m.scrollChanged = in.scrollChanged
+		return m, h, in
+	}
+
+	for _, c := range []struct {
+		name  string
+		y     driver.Points
+		hold  time.Duration
+		keeps bool
+	}{
+		{"responder held", 100, longPressDelay, true},
+		{"responder swept", 100, 0, false},
+		{"plain held", 300, longPressDelay, false},
+		{"disabled responder held", 500, longPressDelay, false},
+	} {
+		m, h, in := setup()
+		now := time.Duration(0)
+		in.touch(driver.GestureBegan, at(1, 100, c.y), at(1, 100, c.y), now)
+		if c.hold > 0 {
+			now += c.hold
+			in.step(now)
+		}
+		now += 16 * time.Millisecond
+		in.touch(driver.GestureChanged, at(1, 100, c.y-60), at(1, 100, c.y-60), now)
+		now += 16 * time.Millisecond
+		in.touch(driver.GestureChanged, at(1, 100, c.y-120), at(1, 100, c.y-120), now)
+		now += 16 * time.Millisecond
+		in.touch(driver.GestureEnded, at(1, 100, c.y-120), nil, now)
+
+		var phases []driver.GesturePhase
+		for _, ev := range h.events {
+			if ev.Kind == driver.EventTouch {
+				phases = append(phases, ev.Phase)
+			}
+		}
+		if keeps := !slices.Contains(phases, driver.GestureCancelled); keeps != c.keeps {
+			t.Errorf("%s: touch phases = %v, kept %v, want %v", c.name, phases, keeps, c.keeps)
+		}
+		if scrolled := m.view(1).offset.Y != 0; scrolled == c.keeps {
+			t.Errorf("%s: scroll offset = %v, scrolled %v, want %v", c.name, m.view(1).offset, scrolled, !c.keeps)
+		}
+		if m.blocking != nil {
+			t.Errorf("%s: view %d still blocking after finger lifted", c.name, m.blocking.id)
+		}
+	}
+
+	// An enclosing pan is also cancelled when a responder long-presses.
+	{
+		m, h, in := setup()
+		m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemEvents, ID: 1, Events: 1<<driver.EventScroll | 1<<driver.EventPan}}})
+		in.touch(driver.GestureBegan, at(1, 100, 100), at(1, 100, 100), 0)
+		in.step(longPressDelay)
+		in.touch(driver.GestureChanged, at(1, 100, 40), at(1, 100, 40), longPressDelay+16*time.Millisecond)
+		in.touch(driver.GestureEnded, at(1, 100, 40), nil, longPressDelay+32*time.Millisecond)
+		for _, ev := range h.events {
+			if ev.Kind == driver.EventPan {
+				t.Errorf("enclosing pan ran after responder long press: %+v", ev)
+			}
+		}
+	}
+
+	// A second finger lifting while the first stays down keeps the block until all fingers lift.
+	m, _, in := setup()
+	in.touch(driver.GestureBegan, at(1, 100, 100), at(1, 100, 100), 0)
+	in.step(longPressDelay)
+	if m.blocking != m.view(2) {
+		t.Fatalf("blocking after long press = %v, want view 2", m.blocking)
+	}
+	f1 := finger{id: 1, page: driver.Point{X: 100, Y: 100}}
+	f2 := finger{id: 2, page: driver.Point{X: 200, Y: 100}}
+	in.touch(driver.GestureBegan, []finger{f2}, []finger{f1, f2}, longPressDelay+10*time.Millisecond)
+	in.touch(driver.GestureEnded, []finger{f2}, []finger{f1}, longPressDelay+20*time.Millisecond)
+	if m.blocking != m.view(2) {
+		t.Fatalf("blocking cleared while first finger remained down: %v", m.blocking)
+	}
+	in.touch(driver.GestureEnded, []finger{f1}, nil, longPressDelay+30*time.Millisecond)
+	if m.blocking != nil {
+		t.Fatalf("blocking stayed set after all fingers lifted: %v", m.blocking)
+	}
+
+	// Render-layer mini programs also toggle touchCapture (bit 16) immediately on long press and clear it on lift.
+	m, h, _ := setup()
+	h.batches = nil
+	m.touch(2, 1, driver.GestureBegan, at(1, 100, 100), at(1, 100, 100), 0)
+	m.press(2, driver.EventLongPress, driver.Point{X: 100, Y: 100})
+	if m.blocking != m.view(2) {
+		t.Fatalf("render-layer blocking after long press = %v, want view 2", m.blocking)
+	}
+	m.touch(2, 2, driver.GestureEnded, at(1, 100, 100), nil, longPressDelay+20*time.Millisecond)
+	if m.blocking != nil {
+		t.Fatalf("render-layer blocking after lift = %v, want nil", m.blocking)
+	}
+	// touchPress(1)|touchPressInOut(2)|touchLongPress(4)|touchFollow(8) = 15; with touchCapture(16) = 31.
+	if got := h.ops("e"); len(got) != 2 || got[0] != "[2,31]" || got[1] != "[2,15]" {
+		t.Fatalf("render-layer long press ops = %v, want [[2,31] [2,15]]", got)
+	}
+}
+
 // TestFocusAgainAfterBlur focuses a field, lets the user dismiss its keyboard, and focuses it again: the render layer focuses only when its focus property changes.
 func TestFocusAgainAfterBlur(t *testing.T) {
 	h := &fakeHost{}

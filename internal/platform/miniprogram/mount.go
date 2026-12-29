@@ -429,25 +429,11 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, detached *dri
 		m.h.dispatch(driver.NoWebCookies(it))
 		return
 	case driver.ItemBlockNative:
-		prev := m.blocking
-		m.blocking = nil
-		if prev != nil {
-			m.sendEvents(prev)
-		}
+		var next *view
 		if it.ID != 0 {
-			if next := m.view(it.ID); next != nil {
-				m.blocking = next
-				m.sendEvents(next)
-				for _, p := range m.touches.pointers {
-					if p.pan != nil && p.pan != next {
-						if p.panState == 1 {
-							m.send(p.pan, m.panEvent(p, driver.GestureCancelled))
-						}
-						p.pan, p.panState = nil, -1
-					}
-				}
-			}
+			next = m.view(it.ID)
 		}
+		m.blockNative(next)
 		return
 	}
 	v := m.view(it.ID)
@@ -1855,7 +1841,52 @@ func (m *mounter) press(id driver.NodeID, kind driver.EventKind, page driver.Poi
 			return
 		}
 	}
+	if kind == driver.EventLongPress && v.events.Has(driver.EventLongPress) && v.viewProps().TouchResponder && !v.viewProps().Disabled && len(m.touches.pointers) > 0 {
+		// A view that may claim the touch as it moves on, as a text's sweep does,
+		// has it from here: its claim comes from the engine after the move, by
+		// when a scroll view may have taken the finger.
+		if m.blockNative(v) {
+			m.flush()
+		}
+	}
 	m.send(v, ev)
+}
+
+// blockNative keeps scroll views around next and other views' pans from taking
+// the active touches, or lets them go when next is nil. It reports whether the
+// blocking view changed.
+func (m *mounter) blockNative(next *view) bool {
+	if next != nil && m.view(next.id) != next {
+		next = nil
+	}
+	prev := m.blocking
+	if prev == next {
+		if next != nil {
+			m.cancelOtherPans(next)
+		}
+		return false
+	}
+	m.blocking = nil
+	if prev != nil {
+		m.sendEvents(prev)
+	}
+	if next != nil {
+		m.blocking = next
+		m.sendEvents(next)
+		m.cancelOtherPans(next)
+	}
+	return true
+}
+
+func (m *mounter) cancelOtherPans(owner *view) {
+	for _, p := range m.touches.pointers {
+		if p.pan != nil && p.pan != owner {
+			if p.panState == 1 {
+				m.send(p.pan, m.panEvent(p, driver.GestureCancelled))
+			}
+			p.pan, p.panState = nil, -1
+		}
+	}
 }
 
 // scrolled reports that scroll view id scrolled to offset.

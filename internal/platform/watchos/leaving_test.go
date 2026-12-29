@@ -25,6 +25,7 @@ type decodedOp struct {
 	pathRect  driver.Bounds
 	pathRadii [4]float64
 	blur      float64
+	flag      bool
 }
 
 // decodeOps parses the binary op stream written by writer, matching Host.swift's Reader.
@@ -98,7 +99,7 @@ func decodeOps(t *testing.T, buf []byte) []decodedOp {
 			d.blur = f64()
 		case opCull, opLock:
 			d.id = driver.NodeID(u32())
-			_ = u8()
+			d.flag = u8() != 0
 		default:
 			t.Fatalf("unexpected op %d at offset %d", op, at-1)
 		}

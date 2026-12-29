@@ -75,6 +75,7 @@ func viewOf(n *watchNode) *view {
 type surface struct {
 	commitPool apple.CommitPool
 	watchTree
+	watchTouch
 	sensors     apple.Sensors
 	accessCover accessCover
 	auths       authSessions
@@ -104,11 +105,7 @@ type surface struct {
 	// focused is the field the system's text input edits.
 	focused *view
 
-	touch     touchState
-	fingers   responderTouches
-	crown     crownRouter
-	blockView *view   // the touch responder blocking scroll views and enclosing pans (ItemBlockNative)
-	blocked   []*view // the scroll views a touch responder locked (ItemBlockNative)
+	crown crownRouter
 }
 
 func init() {
@@ -748,12 +745,8 @@ func (s *surface) retirePayload(n *watchNode) {
 		v.frozenOps = s.animator.CanvasOps(n.id, v.drawing)
 	}
 	s.animator.Forget(n.id)
+	s.watchTouch.forget(&s.watchTree, n)
 	if v != nil {
-		if s.touch.pressed == v {
-			s.touch.pressed = nil
-		}
-		s.touch.locked = dropView(s.touch.locked, v)
-		s.blocked = dropView(s.blocked, v)
 		if s.focused == v {
 			s.focused = nil
 			s.w.op(opBlur, v.hostID)

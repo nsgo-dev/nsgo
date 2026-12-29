@@ -212,6 +212,10 @@ func (m *mounter) touch(id driver.NodeID, seq int, phase driver.GesturePhase, ch
 		t.pointers = kept
 		if len(t.pointers) == 0 {
 			t.touching = false
+			if m.blockNative(nil) {
+				// No responder outlives its touches, nor does what a long press kept for one that never claimed.
+				m.flush()
+			}
 		}
 	}
 }
