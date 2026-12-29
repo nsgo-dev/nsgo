@@ -98,7 +98,7 @@ if err := store.SetItem("tab", "library"); err != nil {
 - `cx.DataDir()` and `cx.CacheDir()` hold larger files; `cx.LogsDir()` holds logs; `cx.ConfigDir()` holds settings, in `$XDG_CONFIG_HOME` on Linux and the data directory elsewhere.
 - Before `nsgo.Run` (such as in a CLI subcommand), `core.AppDirs(id)` returns those standard per-OS paths (`Data`, `Cache`, `Logs`, `Config`) without a `Scope`. It reads only the OS environment and does not see runtime overrides such as `nsgo.DataDir`, iOS App Groups or `nsgotest` isolation; prefer `Scope.*Dir()` inside a running app.
 - On the web, storage is `localStorage`; set [`web.storage: indexeddb`](web.md#web-storage) for more.
-- On the web, the tabs of an app share storage, and reads follow what other tabs write, shortly after they write it. Reading a value, merging and saving it is not atomic between tabs: a change still on its way is overwritten. Give what each tab adds a key of its own when none may be lost.
+- Processes sharing a data directory on native targets, and tabs of an app on the web, share storage, and reads follow what other instances write shortly after they write it. Reading a value, merging and saving it is not atomic across processes or tabs: a change still on its way is overwritten. Give what each instance adds a key of its own when none may be lost.
 - Storage is not encrypted: keep tokens in [secrets](#secrets).
 
 ### Local SQLite with GORM

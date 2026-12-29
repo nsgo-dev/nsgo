@@ -134,6 +134,7 @@ type Store struct {
 	writeErr error
 	damaged  error
 	watchers []*storageWatch
+	watching bool
 
 	// stale is what the backend reported changed (StorageBackendWithChanges)
 	// and refresh has not read again yet. Its lock is never held while the
@@ -184,11 +185,23 @@ func (s *Store) load() {
 	}
 	if b, ok := s.backend.(StorageBackendWithChanges); ok {
 		// Before loading, so a change made meanwhile is read again.
-		b.Watch(s.changedElsewhere)
+		// Backends that can pause watching only watch while at least one
+		// graph is attached.
+		_, unwatchable := s.backend.(interface{ Unwatch() })
+		if !unwatchable || len(s.watchers) > 0 {
+			s.watching = true
+			b.Watch(s.changedElsewhere)
+		}
 	}
 	entries, err := s.backend.Load()
 	if err != nil {
 		s.loadErr = err
+		if s.watching {
+			if u, ok := s.backend.(interface{ Unwatch() }); ok {
+				s.watching = false
+				u.Unwatch()
+			}
+		}
 		logging.Errorf("nsgo: the app's storage could not be read: %v", err)
 		return
 	}
@@ -256,6 +269,7 @@ func (s *Store) reread(all bool, keys []string) error {
 	if err != nil {
 		return err
 	}
+	s.refreshDamaged()
 	for _, k := range slices.Sorted(maps.Keys(s.entries)) {
 		if _, ok := kept[k]; !ok {
 			s.follow(k, "", false)
@@ -462,14 +476,27 @@ func (s *Store) clearPart(prefix string, from *runtime) ([]string, error) {
 
 func (s *Store) watch(w *storageWatch) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.watchers = append(s.watchers, w)
-	s.mu.Unlock()
+	if len(s.watchers) == 1 && s.entries != nil && s.loadErr == nil && !s.watching {
+		if b, ok := s.backend.(StorageBackendWithChanges); ok {
+			s.watching = true
+			b.Watch(s.changedElsewhere)
+			s.changedElsewhere()
+		}
+	}
 }
 
 func (s *Store) unwatch(w *storageWatch) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.watchers = slices.DeleteFunc(s.watchers, func(x *storageWatch) bool { return x == w })
-	s.mu.Unlock()
+	if len(s.watchers) == 0 && s.watching {
+		if u, ok := s.backend.(interface{ Unwatch() }); ok {
+			s.watching = false
+			u.Unwatch()
+		}
+	}
 }
 
 // storageWatch is one graph's signals over a store: a version per key read
@@ -544,14 +571,15 @@ func (w *storageWatch) removed(keys []string) {
 // subscribes it to changes. Use Storage where the app's code runs:
 // components, handlers, effects and posted functions.
 //
-// On the web the tabs of an app share its storage, and each follows what the
-// others write: a computation that read a key another tab changed runs again.
-// The browser reports a change some time after it is made, and until then a
-// tab reads the old value. Nothing locks storage between tabs, so reading,
-// merging and writing back is not atomic: it keeps every change reported
-// before the read, and overwrites one still on its way. When two tabs write a
-// key at once, the last write is kept and every tab ends up reading it. Keys
-// of their own for what tabs add apart need no merge.
+// On the web the tabs of an app share its storage, and on native targets
+// processes sharing a data directory do too: each follows what the others
+// write, so a computation that read a changed key runs again. Reports arrive
+// shortly after a write is made, and until then a reader sees the old value.
+// Reading, merging and writing back is not atomic across tabs or processes:
+// it keeps every change observed before the read, and overwrites one still on
+// its way. When two instances write a key at once, the last write is kept and
+// every instance ends up reading it. Keys of their own for what each instance
+// adds apart need no merge.
 type Storage struct {
 	store *Store
 	watch *storageWatch

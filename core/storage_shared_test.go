@@ -188,3 +188,72 @@ func TestPersistedFollowsChangesMadeElsewhere(t *testing.T) {
 		}
 	})
 }
+
+type unwatchableSharedBackend struct {
+	sharedBackend
+	watches   int
+	unwatches int
+}
+
+func (b *unwatchableSharedBackend) Watch(changed func(keys ...string)) {
+	b.watches++
+	b.sharedBackend.Watch(changed)
+}
+
+func (b *unwatchableSharedBackend) Unwatch() {
+	b.unwatches++
+	b.changed = nil
+}
+
+func TestStorageUnwatchableBackendPausesAndResumes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := &unwatchableSharedBackend{
+			kept: map[string]string{"k": "1"},
+		}
+		store := NewStore(b)
+
+		// Probing Damaged with no attached graph does not start watching.
+		if err := store.Damaged(); err != nil {
+			t.Fatalf("Damaged = %v", err)
+		}
+		if b.watches != 0 || b.unwatches != 0 {
+			t.Fatalf("probed store watches=%d unwatches=%d, want 0/0", b.watches, b.unwatches)
+		}
+
+		// Attaching a graph starts watching and loads any changes made since.
+		b.kept["k"] = "2"
+		g1 := newGraph(store)
+		s1 := g1.root.Storage()
+		synctest.Wait()
+		g1.drain()
+		if b.watches != 1 || b.unwatches != 0 {
+			t.Fatalf("after attach watches=%d unwatches=%d, want 1/0", b.watches, b.unwatches)
+		}
+		if v, ok := s1.GetItem("k"); !ok || v != "2" {
+			t.Fatalf("s1 k = (%q, %v), want (2, true)", v, ok)
+		}
+
+		// Disposing the last graph stops watching cleanly.
+		g1.root.Dispose()
+		if b.unwatches != 1 {
+			t.Fatalf("after dispose unwatches=%d, want 1", b.unwatches)
+		}
+
+		// Changes written while no graph is attached are picked up when a new graph attaches.
+		b.kept["k"] = "3"
+		g2 := newGraph(store)
+		s2 := g2.root.Storage()
+		synctest.Wait()
+		g2.drain()
+		if b.watches != 2 || b.unwatches != 1 {
+			t.Fatalf("after reattach watches=%d unwatches=%d, want 2/1", b.watches, b.unwatches)
+		}
+		if v, ok := s2.GetItem("k"); !ok || v != "3" {
+			t.Fatalf("s2 k = (%q, %v), want (3, true)", v, ok)
+		}
+		g2.root.Dispose()
+		if b.unwatches != 2 {
+			t.Fatalf("after second dispose unwatches=%d, want 2", b.unwatches)
+		}
+	})
+}
