@@ -64,16 +64,14 @@ func mixedCacheKey(kd Opt, a AvailableSpace) uint32 {
 	return spaceCacheKey(a)
 }
 
+var axisBitsTable = [3]uint64{
+	requestHorizontal: signBit1,
+	requestVertical:   signBit2,
+	requestBoth:       bothSignBitsMask,
+}
+
 func newCacheKey(in *layoutInput) cacheKey {
-	var axisBits uint64
-	switch in.axis {
-	case requestHorizontal:
-		axisBits = signBit1
-	case requestVertical:
-		axisBits = signBit2
-	default:
-		axisBits = signBit1 | signBit2
-	}
+	axisBits := axisBitsTable[in.axis]
 	kd, as := in.knownDimensions, in.availableSpace
 	parent := uint64(optionCacheKey(in.parentSize.Width))<<32 | uint64(optionCacheKey(in.parentSize.Height))
 	var flags uint8
@@ -186,6 +184,33 @@ func (c *cache) get(in *layoutInput) (layoutOutput, bool) {
 	return c.getKey(in.runMode, cacheModeOf(in), newCacheKey(in))
 }
 
+func (c *cache) getMeasure(cacheMode uint8, key cacheKey) (Size[float32], bool) {
+	if c.mode != cacheMode || len(c.measure) == 0 {
+		return Size[float32]{}, false
+	}
+	kd := key.kdAvailableSpace
+	flags := key.flags
+	keyAxis := key.parentSize & bothSignBitsMask
+	keyParent := key.parentSize & nonSignBitsMask
+	keyParentX := key.parentSize & (xAxisValueMask & nonSignBitsMask)
+	for i := range c.measure {
+		e := &c.measure[i]
+		if e.kdAvailableSpace != kd || e.flags != flags {
+			continue
+		}
+		axis := e.parentSize & bothSignBitsMask
+		if axis != bothSignBitsMask && axis != keyAxis {
+			continue
+		}
+		if e.parentSize&nonSignBitsMask == keyParent ||
+			(e.ignoresParentHeight && e.parentSize&(xAxisValueMask&nonSignBitsMask) == keyParentX) {
+			c.recentlyUsed |= 1 << i
+			return e.size, true
+		}
+	}
+	return Size[float32]{}, false
+}
+
 func (c *cache) getKey(mode runMode, cacheMode uint8, key cacheKey) (layoutOutput, bool) {
 	if c.mode != cacheMode {
 		return layoutOutput{}, false
@@ -196,25 +221,8 @@ func (c *cache) getKey(mode runMode, cacheMode uint8, key cacheKey) (layoutOutpu
 			return c.final.clone(), true
 		}
 	case computeSize:
-		kd := key.kdAvailableSpace
-		flags := key.flags
-		keyAxis := key.parentSize & bothSignBitsMask
-		keyParent := key.parentSize & nonSignBitsMask
-		keyParentX := key.parentSize & (xAxisValueMask & nonSignBitsMask)
-		for i := range c.measure {
-			e := &c.measure[i]
-			if e.kdAvailableSpace != kd || e.flags != flags {
-				continue
-			}
-			axis := e.parentSize & bothSignBitsMask
-			if axis != bothSignBitsMask && axis != keyAxis {
-				continue
-			}
-			if e.parentSize&nonSignBitsMask == keyParent ||
-				(e.ignoresParentHeight && e.parentSize&(xAxisValueMask&nonSignBitsMask) == keyParentX) {
-				c.recentlyUsed |= 1 << i
-				return outputFromOuterSize(e.size), true
-			}
+		if sz, ok := c.getMeasure(cacheMode, key); ok {
+			return outputFromOuterSize(sz), true
 		}
 	}
 	return layoutOutput{}, false

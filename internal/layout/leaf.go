@@ -7,15 +7,18 @@ func computeLeafLayout(in layoutInput, style *Style, n Node) layoutOutput {
 
 	// Both horizontal and vertical percentage padding and borders resolve
 	// against the containing block's inline size (width), as CSS specifies.
-	padding := rectResolveOrZero(style.Padding, parentSize.Width)
-	border := rectResolveOrZero(style.Border, parentSize.Width)
-	paddingBorder := rectAdd(padding, border)
-	pbSum := rectSumAxes(paddingBorder)
-	var boxSizingAdjustment Size[float32]
+	var padding, border, paddingBorder Rect[float32]
+	var pbSum, boxSizingAdjustment Size[float32]
 	hasBoxAdj := false
-	if style.BoxSizing == ContentBox && pbSum != (Size[float32]{}) {
-		boxSizingAdjustment = pbSum
-		hasBoxAdj = true
+	if style.Padding != (Rect[Length]{}) || style.Border != (Rect[Length]{}) {
+		padding = rectResolveOrZero(style.Padding, parentSize.Width)
+		border = rectResolveOrZero(style.Border, parentSize.Width)
+		paddingBorder = rectAdd(padding, border)
+		pbSum = rectSumAxes(paddingBorder)
+		if style.BoxSizing == ContentBox && pbSum != (Size[float32]{}) {
+			boxSizingAdjustment = pbSum
+			hasBoxAdj = true
+		}
 	}
 
 	// Resolve the node's preferred, min and max sizes against the available
@@ -98,7 +101,7 @@ func computeLeafLayout(in layoutInput, style *Style, n Node) layoutOutput {
 
 	// Return early if both width and height are known.
 	if in.runMode == computeSize && preventsCollapseThrough && optsBoth(nodeSize) {
-		size := sizeMaxOpt(sizeClamp(optsUnwrapOr(nodeSize, Size[float32]{}), nodeMinSize, nodeMaxSize), sizeSome(pbSum))
+		size := sizeMax(sizeClamp(optsUnwrapOr(nodeSize, Size[float32]{}), nodeMinSize, nodeMaxSize), pbSum)
 		return layoutOutput{size: size}
 	}
 
@@ -127,7 +130,7 @@ func computeLeafLayout(in layoutInput, style *Style, n Node) layoutOutput {
 		Width:  clamped.Width,
 		Height: fmax(clamped.Height, aspectHeight(clamped.Width, aspectRatio)),
 	}
-	size = sizeMaxOpt(size, sizeSome(pbSum))
+	size = sizeMax(size, pbSum)
 
 	// A scroll container's own end padding is part of its scrollable
 	// overflow; other boxes don't extend their overflow by their padding.
@@ -156,8 +159,9 @@ func computeLeafLayout(in layoutInput, style *Style, n Node) layoutOutput {
 func leafAvailable(available AvailableSpace, known, nodeSize, min, max Opt, inset float32) AvailableSpace {
 	if known.Valid {
 		available = Definite(known.Value)
+	} else if nodeSize.Valid {
+		available = Definite(nodeSize.Value)
 	}
-	available = available.maybeSet(known).maybeSet(nodeSize)
 	if available.isDefinite() {
 		available.Value = fclamp(available.Value, min, max) - inset
 		if !known.Valid && !nodeSize.Valid {

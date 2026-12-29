@@ -148,8 +148,9 @@ func resolveItemTrackIndexes(items []gridItem, columnCounts, rowCounts trackCoun
 }
 
 // determineIfItemCrossesFlexibleOrIntrinsicTracks records, per item and
-// axis, whether it spans flexible or intrinsic tracks.
-func determineIfItemCrossesFlexibleOrIntrinsicTracks(items []gridItem, columns, rows []gridTrack) {
+// axis, whether it spans flexible or intrinsic tracks, and reports whether
+// any item crosses an intrinsic column or row.
+func determineIfItemCrossesFlexibleOrIntrinsicTracks(items []gridItem, columns, rows []gridTrack) (anyIntrinsicCol, anyIntrinsicRow bool) {
 	for i := range items {
 		it := &items[i]
 		it.crossesFlexibleColumn, it.crossesIntrinsicColumn = false, false
@@ -157,19 +158,26 @@ func determineIfItemCrossesFlexibleOrIntrinsicTracks(items []gridItem, columns, 
 			it.crossesFlexibleColumn = it.crossesFlexibleColumn || t.isFlexible()
 			it.crossesIntrinsicColumn = it.crossesIntrinsicColumn || t.hasIntrinsicSizingFunction()
 		}
+		if it.crossesIntrinsicColumn {
+			anyIntrinsicCol = true
+		}
 		it.crossesFlexibleRow, it.crossesIntrinsicRow = false, false
 		for _, t := range it.spannedTracks(Block, rows) {
 			it.crossesFlexibleRow = it.crossesFlexibleRow || t.isFlexible()
 			it.crossesIntrinsicRow = it.crossesIntrinsicRow || t.hasIntrinsicSizingFunction()
 		}
+		if it.crossesIntrinsicRow {
+			anyIntrinsicRow = true
+		}
 	}
+	return anyIntrinsicCol, anyIntrinsicRow
 }
 
 // trackSizingAlgorithm sizes the tracks of one axis.
 func trackSizingAlgorithm(axis AbstractAxis, axisMinSize, axisMaxSize Opt, axisAlignment,
 	otherAxisAlignment AlignContent, availableGridSpace Size[AvailableSpace], innerNodeSize Size[Opt],
 	axisTracks, otherAxisTracks []gridTrack, items []gridItem, estimate gridTrackEstimate,
-	hasBaselineAlignedItem bool) {
+	hasBaselineAlignedItem, cacheMinContent bool) {
 	// 11.4 Initialise Track sizes: each track's base size and growth limit.
 	percentageBasis := innerNodeSize.getAbstract(axis).OrOpt(axisMinSize)
 	initializeTrackSizes(axisTracks, percentageBasis)
@@ -216,7 +224,7 @@ func trackSizingAlgorithm(axis AbstractAxis, axisMinSize, axisMaxSize Opt, axisA
 
 	// 11.5 Resolve Intrinsic Track Sizes.
 	resolveIntrinsicTrackSizes(axis, axisTracks, otherAxisTracks, items, availableGridSpace.getAbstract(axis),
-		innerNodeSize, estimate)
+		innerNodeSize, estimate, cacheMinContent)
 
 	// 11.6. Maximise Tracks: distribute free space (if any) to tracks with
 	// finite growth limits, up to their limits.
@@ -390,7 +398,8 @@ const (
 
 // resolveIntrinsicTrackSizes is 11.5 Resolve Intrinsic Track Sizes.
 func resolveIntrinsicTrackSizes(axis AbstractAxis, axisTracks, otherAxisTracks []gridTrack, items []gridItem,
-	axisAvailableGridSpace AvailableSpace, innerNodeSize Size[Opt], estimate gridTrackEstimate) {
+	axisAvailableGridSpace AvailableSpace, innerNodeSize Size[Opt], estimate gridTrackEstimate,
+	cacheMinContent bool) {
 	// Step 1. Shim baseline-aligned items so that their intrinsic size
 	// contributions reflect their baseline alignment: done already, see
 	// resolveItemBaselines.
@@ -460,7 +469,7 @@ func resolveIntrinsicTrackSizes(axis AbstractAxis, axisTracks, otherAxisTracks [
 		// intrinsic, non-flexible track sizing function, consider its items
 		// with a span of 1.
 		if !isFlex && ozSpan(batch[0].placement(axis)) == 1 {
-			resolveSpanOneItems(&sizer, batch, axis, axisTracks, axisAvailableGridSpace, axisInnerNodeSize)
+			resolveSpanOneItems(&sizer, batch, axis, axisTracks, axisAvailableGridSpace, axisInnerNodeSize, cacheMinContent)
 			continue
 		}
 
@@ -705,7 +714,7 @@ func crossedFlexFactorSum(tracks []gridTrack) float32 {
 
 // resolveSpanOneItems is step 2 for items spanning one track.
 func resolveSpanOneItems(sizer *gridIntrinsicSizer, batch []*gridItem, axis AbstractAxis, axisTracks []gridTrack,
-	axisAvailableGridSpace AvailableSpace, axisInnerNodeSize Opt) {
+	axisAvailableGridSpace AvailableSpace, axisInnerNodeSize Opt, cacheMinContent bool) {
 	isDefiniteAvail := axisAvailableGridSpace.isDefinite()
 	for _, item := range batch {
 		trackIndex := int(item.placementIndexes(axis).Start) + 1
@@ -763,7 +772,7 @@ func resolveSpanOneItems(sizer *gridIntrinsicSizer, batch []*gridItem, axis Abst
 		// each such item's min-content contribution with the one cached here.
 		fitContentLimit := track.fitContentLimit
 		var minContent Opt
-		if hasIntrinsicTrack {
+		if hasIntrinsicTrack && (cacheMinContent || maxIsFit || (!maxIsMaxContent && maxFn.isIntrinsic())) {
 			minContent = Some(item.minContentContributionCached(axis, area, available) + marginOnAxis)
 		}
 		var planned Opt

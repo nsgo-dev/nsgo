@@ -106,14 +106,17 @@ func gridAlignAndPositionItem(node Node, order uint32, gridArea Rect[float32], c
 			style.Inset.Bottom.resolveToOption(containingBlockSize.Height),
 		}
 	}
-	padding := rectResolveOrZero(style.Padding, Some(containingBlockSize.Width))
-	border := rectResolveOrZero(style.Border, Some(containingBlockSize.Width))
-	paddingBorderSize := rectSumAxes(rectAdd(padding, border))
-	var boxSizingAdjustment Size[float32]
+	var padding, border Rect[float32]
+	var paddingBorderSize, boxSizingAdjustment Size[float32]
 	hasBoxAdj := false
-	if style.BoxSizing == ContentBox && paddingBorderSize != (Size[float32]{}) {
-		boxSizingAdjustment = paddingBorderSize
-		hasBoxAdj = true
+	if style.Padding != (Rect[Length]{}) || style.Border != (Rect[Length]{}) {
+		padding = rectResolveOrZero(style.Padding, Some(containingBlockSize.Width))
+		border = rectResolveOrZero(style.Border, Some(containingBlockSize.Width))
+		paddingBorderSize = rectSumAxes(rectAdd(padding, border))
+		if style.BoxSizing == ContentBox && paddingBorderSize != (Size[float32]{}) {
+			boxSizingAdjustment = paddingBorderSize
+			hasBoxAdj = true
+		}
 	}
 
 	cbOpts := sizeSome(containingBlockSize)
@@ -173,12 +176,17 @@ func gridAlignAndPositionItem(node Node, order uint32, gridArea Rect[float32], c
 
 	// Both horizontal and vertical margins resolve against the width of the
 	// grid area, as CSS specifies.
-	sm := style.margin()
-	margin := Rect[Opt]{
-		Left:   sm.Left.resolveToOption(containingBlockSize.Width),
-		Right:  sm.Right.resolveToOption(containingBlockSize.Width),
-		Top:    sm.Top.resolveToOption(containingBlockSize.Width),
-		Bottom: sm.Bottom.resolveToOption(containingBlockSize.Width),
+	var margin Rect[Opt]
+	if style.Margin == (Rect[Length]{}) {
+		margin = Rect[Opt]{Left: Some(0), Right: Some(0), Top: Some(0), Bottom: Some(0)}
+	} else {
+		sm := style.margin()
+		margin = Rect[Opt]{
+			Left:   sm.Left.resolveToOption(containingBlockSize.Width),
+			Right:  sm.Right.resolveToOption(containingBlockSize.Width),
+			Top:    sm.Top.resolveToOption(containingBlockSize.Width),
+			Bottom: sm.Bottom.resolveToOption(containingBlockSize.Width),
+		}
 	}
 
 	areaMinusMargins := Size[float32]{
@@ -190,10 +198,10 @@ func gridAlignAndPositionItem(node Node, order uint32, gridArea Rect[float32], c
 	// is resolved by measuring the item under the keyword's constraint.
 	var kw, kh sizingKeywordResolution
 	var okW, okH bool
-	if !styleSize.Width.Valid {
+	if !styleSize.Width.Valid && sizeStyle.Width.isSizingKeyword() {
 		kw, okW = resolveSizingKeyword(sizeStyle.Width, Some(areaMinusMargins.Width), Some(containingBlockSize.Width))
 	}
-	if !styleSize.Height.Valid {
+	if !styleSize.Height.Valid && sizeStyle.Height.isSizingKeyword() {
 		kh, okH = resolveSizingKeyword(sizeStyle.Height, Some(areaMinusMargins.Height),
 			Some(containingBlockSize.Height))
 	}
