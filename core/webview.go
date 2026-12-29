@@ -615,7 +615,7 @@ func (r *Ref) Load(src WebSource) {
 	r.t.changed = true
 }
 
-// TrustCertificate has the web view accept certificate, the DER form WebError.Certificate has, from host, a host name or an IP address without a port, although the platform does not trust it. Any other certificate of that host, and that certificate from another host, stay refused. It loads nothing itself: call Reload or Load next. Nothing is kept on disk, but the system's web engine shares the decision: every view with the same DataStore accepts the certificate until the app quits, so do not offer it as a choice for one view. Platforms that leave WebError.Certificate empty ignore it.
+// TrustCertificate has the web view accept certificate, the DER form WebError.Certificate has, from host, a host name or an IP address without a port, although the platform does not trust it. Any other certificate of that host, and that certificate from another host, stay refused. It loads nothing itself: call Reload or Load next. Nothing is kept on disk, but the system's web engine shares the decision: every view with the same DataStore, and on Linux every view of the app, accepts the certificate until the app quits, so do not offer it as a choice for one view. Platforms that leave WebError.Certificate empty ignore it.
 //
 // Accepting a certificate the platform refuses gives up what protects the page from a server in between, so ask the user first, naming the host and the certificate's fingerprint.
 func (r *Ref) TrustCertificate(host string, certificate []byte) {

@@ -106,7 +106,7 @@ func TestWebViewTrustsOneCertificate(t *testing.T) {
 	refused(second.URL, other)
 }
 
-// TestWebViewsShareATrustedCertificate accepts a certificate in one web view: another view with the same data store takes it too, and one with a store of its own refuses it.
+// TestWebViewsShareATrustedCertificate accepts a certificate in one web view: another view with the same data store takes it too, and one with a store of its own refuses it, except on Linux.
 func TestWebViewsShareATrustedCertificate(t *testing.T) {
 	switch nsgotest.Target() {
 	case "macos", "ios", "ios_simulator", "linux", "windows":
@@ -159,6 +159,9 @@ func TestWebViewsShareATrustedCertificate(t *testing.T) {
 	app.Post(func() { shown[1].Set(true) })
 	if err := wait(1); err != nil {
 		t.Fatalf("another view with the same data store refused it: %v", err)
+	}
+	if nsgotest.Target() == "linux" {
+		return // WebKitGTK's network process keeps it for every session
 	}
 	app.Post(func() { shown[2].Set(true) })
 	refused(2)
