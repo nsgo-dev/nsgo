@@ -3869,6 +3869,7 @@ func (s *surface) connectBackgroundRefresh() {
 	if wantProcessing {
 		driver.ConnectBackgroundProcessing(s.background.processingHost())
 	}
+	driver.ConnectAndroidBackgroundControl(s.background.controlHost())
 }
 
 func (s *surface) connectAppShortcuts() {
