@@ -221,7 +221,7 @@ The portable executable carries its license notices inside, so its package must 
 ### Checking from the app
 
 - `updater.Check(cx)` checks now, as the menu item does; `updater.CheckInBackground(cx)` speaks only when there is something new; `updater.CheckDaily(cx)` at most once a day.
-- `updater.Status(cx)` follows the state, including download progress on Linux, Windows, macOS and Android.
+- `updater.Status(cx)` follows the state, including download progress on Linux, Windows, macOS and Android. `Checking` is true while a check runs, so a button can show it: `ui.Button{Busy: func() bool { return updater.Status(cx).Checking }}`.
 - `updater.SetAutomaticChecks`, `updater.SetAutomaticDownloads` and `updater.SetChannel` keep the user's choices.
 - With automatic downloads, `updates.automatic_downloads`, a check in the background downloads a new version without asking: Linux, Windows and macOS install it when the app quits, and Android offers it once it is downloaded. Turning automatic downloads off before quitting leaves the downloaded update staged instead of installing it on quit.
 - `updater.CapabilityOf(cx)` says how this copy updates, and on Linux, Windows and macOS where it came from (`Origin`), without a network request.

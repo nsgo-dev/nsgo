@@ -113,7 +113,7 @@ func UserDirs(dirs map[core.StandardDir]string) Option {
 	return func(a *App) { a.userDirs = maps.Clone(dirs); a.userDirsPinned = true }
 }
 
-// UpdaterState supplies the updater snapshot before the first render, in place of the default: a build that updates itself and checks on its own, with the schedule the app's runtime configuration sets (updater.Configure).
+// UpdaterState supplies the updater snapshot before the first render, Checking for a check that never ends included, in place of the default: a build that updates itself and checks on its own, with the schedule the app's runtime configuration sets (updater.Configure).
 func UpdaterState(state core.UpdaterState) Option { return func(a *App) { a.updater = state } }
 
 // UpdaterMirrors starts the app as a build whose nsgo.yaml lists mirrors under updates.mirrors, which updater.Mirrors reports until the app replaces them, in place of those the app's runtime configuration lists (updater.Configure).
@@ -425,12 +425,16 @@ type App struct {
 	// in the background. Update answers each with what the updater found;
 	// with none the app is the newest. UpdateRequests are the same checks'
 	// release channel, rollout ID, mirrors, remembered source and accepted
-	// manifests, which Background repeats.
+	// manifests, which Background repeats. HoldUpdates, headless, leaves
+	// each check waiting, as one on a slow network does, with
+	// updater.State's Checking true, until AnswerUpdate answers it.
 	updater        core.UpdaterState
 	updaterMirrors []string
 	UpdateChecks   []bool
 	UpdateRequests []core.UpdateRequest
 	Update         func(background bool) core.UpdateCheck
+	HoldUpdates    bool
+	heldUpdates    []func(core.UpdateCheck)
 	// DownloadUpdate answers each update download the app starts headless (updater.Download, or an update the user or automatic downloads approved): progress reports the bytes read so far, and it returns nil once the package is there, or why the download failed, such as updater.ErrGone or context.Canceled. It runs on a goroutine of its own, as the platform's downloader does, so it may block on a channel while the test looks at a download under way, and WaitUntil waits for what the app hears; ctx ends once the download is given up, as when the test ends. With none each download succeeds at once. The package staged is an empty file named as UpdateCheck.Download, which Installs then lists, and InstallPackage answers its install.
 	DownloadUpdate func(ctx context.Context, update core.UpdateCheck, progress func(loaded, total int64)) error
 	// Picks are the photo picks the app asked for, oldest first. PickImages answers each with the files the user picks; with none the user cancels. It answers headless and under `nsgo test -target` macos, windows and linux, in place of the system's picker; on the other targets the system's picker shows and PickImages is not asked.
@@ -2603,11 +2607,36 @@ func (a *App) checkForUpdates(it *driver.MountItem) {
 		r.Channel, r.RolloutID, r.Mirrors, r.Source, r.Accepted = u.Channel, u.RolloutID, u.Mirrors, u.Source, u.Accepted
 	}
 	a.UpdateRequests = append(a.UpdateRequests, r)
+	send, _ := a.answerer(it.Count)
+	count := it.Count
+	answer := func(c core.UpdateCheck) { send(updateEvent(count, c)) }
+	if a.HoldUpdates && a.target == nil {
+		a.heldUpdates = append(a.heldUpdates, answer)
+		return
+	}
 	var c core.UpdateCheck
 	if a.Update != nil {
 		c = a.Update(it.On)
 	}
-	ev := driver.Event{Kind: driver.EventUpdate, Count: it.Count, Finished: c.Shown}
+	answer(c)
+}
+
+// AnswerUpdate answers the oldest check HoldUpdates left waiting with what the updater found, the zero UpdateCheck saying the app is the newest. It is a step as Press is.
+func (a *App) AnswerUpdate(found core.UpdateCheck) {
+	a.t.Helper()
+	a.step("answerUpdate(%s)", found.Version)
+	if len(a.heldUpdates) == 0 {
+		a.t.Fatalf("nsgotest: no check for updates waits for an answer")
+	}
+	answer := a.heldUpdates[0]
+	a.heldUpdates = a.heldUpdates[1:]
+	answer(found)
+	a.done()
+}
+
+// updateEvent is the platform's answer c to check count.
+func updateEvent(count uint32, c core.UpdateCheck) driver.Event {
+	ev := driver.Event{Kind: driver.EventUpdate, Count: count, Finished: c.Shown}
 	if !c.Shown {
 		u := &driver.Update{Restart: c.Restart, App: c.App, Current: c.Current, Version: c.Version, URL: c.URL,
 			Download: c.Download, Sources: c.Sources, SHA256: c.SHA256, Size: c.Size, Managed: driver.UpdateManaged(c.Managed), Store: c.Store,
@@ -2618,7 +2647,7 @@ func (a *App) checkForUpdates(it *driver.MountItem) {
 		}
 		ev.Data = u
 	}
-	a.post(ev)
+	return ev
 }
 
 // driverReleases are releases the core keeps, as a platform reports them.

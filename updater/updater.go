@@ -98,18 +98,22 @@ func CheckDaily(cx *core.Scope) {
 	})
 }
 
-// Find checks for a newer release without showing anything, and done hears what it found on the app's graph goroutine, for an app that presents updates itself; Check is Find with NSGo's alerts. background checks as the scheduled checks do, applying phased rollouts to the installation's group, where a check the user asked for takes a phased release at once. Status reports what Find found meanwhile (Available, Releases, LastCheck). Where the platform's own updater shows what it finds in its windows, as Google Play's does, the answer says Shown; a web or mini program build answers Restart for an update the platform prepared.
+// Find checks for a newer release without showing anything, and done hears what it found on the app's graph goroutine, for an app that presents updates itself; Check is Find with NSGo's alerts. background checks as the scheduled checks do, applying phased rollouts to the installation's group, where a check the user asked for takes a phased release at once. Status reports that it runs (Checking) and what it found (Available, Releases, LastCheck). Where the platform's own updater shows what it finds in its windows, as Google Play's does, the answer says Shown; a web or mini program build answers Restart for an update the platform prepared.
 func Find(cx *core.Scope, background bool, done func(Update)) {
-	r := core.UpdateRequest{Background: background, Channel: Status(cx).Channel}
+	r := core.UpdateRequest{Background: background}
 	manifest := false
-	if releaseChannels(cx, core.UpdaterStatus(cx)) {
-		// Linux, Windows, Android and direct macOS builds read the release manifest themselves, through the mirrors and with what the last check accepted.
-		manifest = true
-		r = withSources(cx, r)
-		if background {
-			r.RolloutID = rolloutID(cx)
+	// Untracked, as a binding that checks would otherwise run again, and check again, as Checking changes.
+	cx.Untrack(func() {
+		r.Channel = Status(cx).Channel
+		if releaseChannels(cx, core.UpdaterStatus(cx)) {
+			// Linux, Windows, Android and direct macOS builds read the release manifest themselves, through the mirrors and with what the last check accepted.
+			manifest = true
+			r = withSources(cx, r)
+			if background {
+				r.RolloutID = rolloutID(cx)
+			}
 		}
-	}
+	})
 	cx.CheckForUpdates(r, func(c core.UpdateCheck) {
 		if !c.Shown {
 			if manifest {

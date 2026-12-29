@@ -546,6 +546,11 @@ func (s *surface) apply(b *driver.MountBatch) {
 				}
 			}
 			continue
+		case driver.ItemCheckForUpdates:
+			if it.Count != 0 {
+				s.engine.Dispatch(driver.Event{Kind: driver.EventUpdate, Count: it.Count, Data: &driver.Update{Err: "watchOS has no updater"}})
+			}
+			continue
 		case driver.ItemInstallPackage:
 			s.engine.Dispatch(driver.NoPackageInstaller(it.Count))
 			continue

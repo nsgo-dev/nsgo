@@ -483,15 +483,27 @@ type UpdateRequest struct {
 	Accepted   map[string]string
 }
 
-// CheckForUpdates is the core's part of updater.Check and updater.CheckInBackground, which apps use: it asks the platform's updater for a newer version of the app as r says, and done hears its answer. A platform with no updater, such as the web, never answers.
+// CheckForUpdates is the core's part of updater.Check and updater.CheckInBackground, which apps use: it asks the platform's updater for a newer version of the app as r says, and done hears its answer. UpdaterStatus's Checking is true until it does, or until the window it was asked from closes, which takes the answer with it.
 func (cx *Scope) CheckForUpdates(r UpdateRequest, done func(UpdateCheck)) {
 	t := cx.tree()
-	if t == nil {
+	if t == nil || t.root.closing() {
 		return
 	}
+	rt := t.rt
+	rt.countUpdateChecks(1)
+	ended := false
+	end := func() {
+		if !ended {
+			ended = true
+			rt.countUpdateChecks(-1)
+		}
+	}
+	closed := t.root.addCleanup(end)
 	item := driver.MountItem{Kind: driver.ItemCheckForUpdates, On: r.Background,
 		Payload: &driver.UpdateRequest{Channel: r.Channel, Phased: r.Background, RolloutID: r.RolloutID, Mirrors: r.Mirrors, Source: r.Source, Accepted: r.Accepted}}
 	t.request(cx, item, func(ev driver.Event) {
+		closed.remove()
+		end()
 		c := UpdateCheck{Shown: ev.Finished}
 		if u, ok := ev.Data.(*driver.Update); ok && u != nil {
 			c.Restart = u.Restart
@@ -506,6 +518,14 @@ func (cx *Scope) CheckForUpdates(r UpdateRequest, done func(UpdateCheck)) {
 		}
 		done(c)
 	})
+}
+
+// countUpdateChecks adds n to the checks that wait for their answer, and records whether any does in the updater's tracked state (UpdaterStatus).
+func (rt *runtime) countUpdateChecks(n int) {
+	rt.updateChecks += n
+	state := rt.updater.GetUntracked()
+	state.Checking = rt.updateChecks > 0
+	rt.updater.Set(state)
 }
 
 // SetUpdaterHTTP is the core's part of updater/updatehttp's Use: get carries every request for update manifests and packages in place of the platform's HTTP client, nil restoring the platform's. get sends header with one GET of url, follows no redirect, writes the body of a 200 or 206 answer to body while reporting progress, and returns the status and the answer's headers, a redirect's Location among them.

@@ -99,6 +99,7 @@ finish <- nil // 或返回错误，如取消下载时返回 context.Canceled
 app.WaitFor("text:Restart to update", 5*time.Second)
 ```
 
+- `app.HoldUpdates = true` 让每次检查保持进行中（`updater.Status(cx).Checking` 为 true），直到 `app.AnswerUpdate(core.UpdateCheck{...})` 应答它，用来查看按钮的忙碌状态。
 - 未设置 `DownloadUpdate` 时，每次下载都会立即成功。
 - `app.InstallPackage` 返回安装的错误，`app.Installs` 列出已安装的包，`app.Restarts` 统计 `updater.Install` 请求重启的次数。
 - `app.RequestQuit(false)` 模拟用户退出应用，会安装由 `updater.InstallOnQuit` 就绪的更新。

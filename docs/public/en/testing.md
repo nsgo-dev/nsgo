@@ -110,6 +110,7 @@ finish <- nil // or an error, such as context.Canceled for a cancelled download
 app.WaitFor("text:Restart to update", 5*time.Second)
 ```
 
+- `app.HoldUpdates = true` keeps each check running, with `updater.Status(cx).Checking` true, until `app.AnswerUpdate(core.UpdateCheck{...})` answers it, to look at a busy button.
 - Without `DownloadUpdate`, each download succeeds at once.
 - `app.InstallPackage` returns an install's error, and `app.Installs` lists the packages installed. `app.Restarts` counts the restarts `updater.Install` asks for.
 - `app.RequestQuit(false)` quits as the user does, which installs what `updater.InstallOnQuit` readied.

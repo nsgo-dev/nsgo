@@ -469,6 +469,8 @@ type runtime struct {
 	taskProgressSent bool
 	// updateActive says an in-app update downloads or installs (UpdateActive).
 	updateActive atomic.Bool
+	// updateChecks counts the checks for a newer version that wait for their answer (UpdaterState.Checking).
+	updateChecks int
 	// updateStaged is the update a download staged, which waits to be installed, and updateOnQuit hears it installed as the app quits (InstallStagedUpdateOnQuit; updateOnQuitWhen asks whether it still applies).
 	updateStaged     *stagedUpdate
 	updateOnQuit     func(app *Scope, update UpdateCheck, path string, err error)
