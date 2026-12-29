@@ -236,6 +236,8 @@ type surface struct {
 
 	batch          uint64 // batches applied
 	inBatch        bool
+	applying       bool
+	reapply        bool
 	batchAnnounced map[string]bool
 	devGeometry    driver.GeometryObserver
 	// hinge is the latest a UIHingeInteraction reported (watchHinge).
@@ -2736,8 +2738,8 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemInputValue:
 			v.input.value(it.Value, it.Count)
 		case driver.ItemSelection:
-			if v.input != nil && v.input.fs.Select(it.Selection, it.Count) {
-				v.input.setSelection(it.Selection)
+			if v.input != nil {
+				v.input.selectItem(it.Selection, it.Count)
 			}
 		case driver.ItemInsertText:
 			if v.input != nil {
@@ -3785,32 +3787,50 @@ func surfaceApply(self objc.ID, _ objc.SEL, _ objc.ID) {
 }
 
 func (s *surface) applyQueued() {
+	if s.applying {
+		// A batch spun a nested run loop (for example UIKit's keyboard draining
+		// queued tasks inside textWillChange:/textDidChange:). Mount wakes
+		// once per drain, so the outer call drains what arrived.
+		s.reapply = true
+		return
+	}
+	s.applying = true
+	defer func() { s.applying = false }()
 	done := s.measuring(true)
 	eng := s.surfaceEngine()
 	var maxApplied uint64
-	commits := s.batches.DrainCommits()
-	for i, c := range commits {
-		b := c.Batch
-		if s.tree != 0 && !s.closed && !s.ending && s.native == 0 && !isWindowDestroyBatch(b) {
-			s.surfaceLost.Store(true)
-			for ; i < len(commits); i++ {
-				driver.ReleaseBatchDrawings(commits[i].Batch)
-			}
-			done()
-			if eng != nil {
-				eng.ReportSurfaceError(&engine.SurfaceFault{Surface: s.tree, Op: "mount", Err: errNativeSurfaceLost})
-			}
-			return
+	for {
+		commits := s.batches.DrainCommits()
+		if len(commits) == 0 {
+			break
 		}
-		if s.perf != nil && !b.Sent.IsZero() {
-			s.perf.RecordLatency(time.Since(b.Sent))
-		}
-		driver.Apply(b, s.apply)
-		if c.Seq > 0 {
-			maxApplied = max(maxApplied, c.Seq)
-			if eng != nil {
-				eng.MarkApplied(eng.SurfaceID(), c.Seq)
+		s.reapply = false
+		for i, c := range commits {
+			b := c.Batch
+			if s.tree != 0 && !s.closed && !s.ending && s.native == 0 && !isWindowDestroyBatch(b) {
+				s.surfaceLost.Store(true)
+				for ; i < len(commits); i++ {
+					driver.ReleaseBatchDrawings(commits[i].Batch)
+				}
+				done()
+				if eng != nil {
+					eng.ReportSurfaceError(&engine.SurfaceFault{Surface: s.tree, Op: "mount", Err: errNativeSurfaceLost})
+				}
+				return
 			}
+			if s.perf != nil && !b.Sent.IsZero() {
+				s.perf.RecordLatency(time.Since(b.Sent))
+			}
+			driver.Apply(b, s.apply)
+			if c.Seq > 0 {
+				maxApplied = max(maxApplied, c.Seq)
+				if eng != nil {
+					eng.MarkApplied(eng.SurfaceID(), c.Seq)
+				}
+			}
+		}
+		if s.ending || !s.reapply {
+			break
 		}
 	}
 	done()

@@ -36,6 +36,9 @@ type input struct {
 	// applying is a change made here, clipping an insertion cut to
 	// maxLength, lineBreak a line break typed with a modifier.
 	applying, clipping, lineBreak bool
+	// notifying counts active programmatic inputDelegate will/did scopes so
+	// callbacks drained during them never nest programmatic notifications.
+	notifying int
 	// hardwareReturn keeps a physical Return's unhandled UIKit edit from being matched again as an unmodified software-keyboard action.
 	hardwareReturn bool
 	// caretDrag is a floating cursor reported as EventCaretDrag, begun at
@@ -497,19 +500,40 @@ func (in *input) selectRange(r driver.TextRange) {
 
 // replaceText sets the text without reporting it, keeping the caret where driver.CaretAfter puts it. A focused editor replaces only what changed, through UITextInput, and tells the keyboard (programmatic).
 func (in *input) replaceText(text string) {
+	if !in.focused {
+		in.applyText(text)
+		return
+	}
+	if in.notifying > 0 {
+		in.replaceLater(text)
+		return
+	}
+	count := in.fs.Count
+	in.programmatic(true, func() {
+		if in.fs.Count != count || in.fs.Composing() || in.fs.Known() != text {
+			return
+		}
+		in.applyText(text)
+	})
+}
+
+// applyText updates the editor's text and caret with applying held only across
+// NSGo's own mutation, never across inputDelegate will/did notifications.
+func (in *input) applyText(text string) {
 	current := in.text()
+	if current == text {
+		return
+	}
 	caret, ok := in.selection()
 	in.applying = true
 	if in.focused {
-		in.programmatic(true, func() {
-			if !in.replaceRange(current, text) {
-				in.field.Send(selSetText, apple.NSString(text))
-			}
-			if ok {
-				at := driver.CaretAfter(current, caret.End, text)
-				in.selectRange(driver.TextRange{Start: at, End: at})
-			}
-		})
+		if !in.replaceRange(current, text) {
+			in.field.Send(selSetText, apple.NSString(text))
+		}
+		if ok {
+			at := driver.CaretAfter(current, caret.End, text)
+			in.selectRange(driver.TextRange{Start: at, End: at})
+		}
 	} else {
 		in.field.Send(selSetText, apple.NSString(text))
 	}
@@ -566,6 +590,8 @@ func (in *input) replaceRange(current, text string) bool {
 
 // programmatic makes change, NSGo's change to a focused editor's text (when text) and selection, between the input delegate's will and did calls, as UITextInput asks of changes from outside the text input system, so the keyboard rereads the text around the caret and drops what it offered for the old text. A keyboard that counts the characters of the word it is completing may still delete that many on its next key: on an iPhone, Qwen's English mode turned "@re" accepted as "README.md" into "README.c" with a following "c", as it does after a tap that moves the caret in Apple's own text fields, and only hiding and showing the keyboard resets it.
 func (in *input) programmatic(text bool, change func()) {
+	in.notifying++
+	defer func() { in.notifying-- }()
 	d := in.field.Send(sel("inputDelegate"))
 	if d != 0 {
 		if text {
@@ -793,20 +819,48 @@ func inputShouldChange(self objc.ID, _ objc.SEL, _ objc.ID, r apple.NSRange, rep
 
 // value is ItemInputValue.
 func (in *input) value(text string, count uint32) {
-	if in.fs.Value(text, count) && in.text() != text {
-		in.replaceText(text)
-	}
+	applyIOSInputValue(
+		&in.fs,
+		in.focused,
+		text,
+		count,
+		in.text,
+		func(change func()) { in.programmatic(true, change) },
+		in.applyText,
+	)
 }
 
-// setSelection is ItemSelection.
+// selectItem is ItemSelection.
+func (in *input) selectItem(r driver.TextRange, count uint32) {
+	applyIOSInputSelection(
+		&in.fs,
+		in.focused,
+		r,
+		count,
+		func(change func()) { in.programmatic(false, change) },
+		in.applySelection,
+	)
+}
+
+// setSelection selects r without reporting it, as selectHeld does once a composition ends.
 func (in *input) setSelection(r driver.TextRange) {
+	if !in.focused {
+		in.applySelection(r)
+		return
+	}
+	count := in.fs.Count
+	in.programmatic(false, func() {
+		if in.fs.Count != count || in.fs.Composing() {
+			return
+		}
+		in.applySelection(r)
+	})
+}
+
+func (in *input) applySelection(r driver.TextRange) {
 	in.fs.SetSelection(r)
 	in.applying = true
-	if in.focused {
-		in.programmatic(false, func() { in.selectRange(r) })
-	} else {
-		in.selectRange(r)
-	}
+	in.selectRange(r)
 	in.applying = false
 }
 
