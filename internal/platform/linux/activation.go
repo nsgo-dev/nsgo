@@ -36,8 +36,17 @@ func activationGranted() bool {
 	return activation.token != "" && time.Since(activation.given) < activationLife
 }
 
+// prepareShow clears GTK 4's sticky minimize_initially flag before mapping a previously shown window again. gtk_window_minimize sets that flag and GTK retains it across unmap/map until gtk_window_unminimize runs, which on Wayland re-minimizes a reopened hidden window. Calling it only while unmapped avoids presenting a mapped window, and skipping it before the first show preserves an intentional minimize requested before mapping.
+func (w *window) prepareShow() {
+	if w.shownOnce && w.win != 0 && gtkWidgetGetMapped != nil && gtkWindowUnminimize != nil && gtkWidgetGetMapped(w.win) == 0 {
+		gtkWindowUnminimize(w.win)
+	}
+	w.shownOnce = true
+}
+
 // presentWindow shows the window in front with the focus, claiming it with the token the desktop gave, once.
 func (w *window) presentWindow() {
+	w.prepareShow()
 	if activationGranted() {
 		gtkWindowSetStartupID(w.win, cstr(activation.token))
 	}
@@ -53,6 +62,7 @@ func (w *window) showWindow() {
 		w.presentWindow()
 		return
 	}
+	w.prepareShow()
 	gtkWidgetSetVisible(w.win, 1)
 	if display, xid, ok := w.x11Window(); ok {
 		x11RaiseWindow(display, xid)

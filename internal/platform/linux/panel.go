@@ -209,6 +209,7 @@ func (w *window) showPanel(at driver.Bounds, side driver.WindowPlacement, align 
 		return
 	}
 	w.visible = true
+	w.prepareShow()
 	gtkWidgetSetVisible(w.win, 1)
 	if w.noActivate {
 		return

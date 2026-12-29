@@ -165,3 +165,70 @@ func TestShowLeavesTheFocusWithAnotherApp(t *testing.T) {
 	w.onLoop(t, func() { w.windowCommand(&driver.WindowCommand{Action: driver.WindowOrderFront}) })
 	waitFrameCondition(t, "Focus did not take the focus", func() (ok bool) { w.onLoop(t, func() { ok = appActive() }); return })
 }
+
+// TestReopenHiddenWindowCallsUnminimize checks on a real GtkWindow that
+// hiding and reopening a previously shown window clears GTK's sticky
+// minimize_initially flag via gtk_window_unminimize while still unmapped,
+// whereas minimizing a start-hidden window before its first show does not.
+func TestReopenHiddenWindowCallsUnminimize(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	w := startTestWindow(t, func(*core.Scope) core.Node { return core.View{} }, Options{Title: "nsgo-reopen-unminimize", Width: 200, Height: 100, Hidden: true})
+	var unminimized atomic.Int32
+	var mappedAtUnminimize atomic.Int32
+	var prevUnminimize func(uintptr)
+	w.onLoop(t, func() {
+		prevUnminimize = gtkWindowUnminimize
+		gtkWindowUnminimize = func(win uintptr) {
+			if win == w.win {
+				unminimized.Add(1)
+				if gtkWidgetGetMapped(win) != 0 {
+					mappedAtUnminimize.Add(1)
+				}
+			}
+			prevUnminimize(win)
+		}
+	})
+	defer w.onLoop(t, func() { gtkWindowUnminimize = prevUnminimize })
+
+	// Minimize before first show, then show for the first time: must NOT call
+	// gtk_window_unminimize so the pre-first-show minimize is preserved.
+	w.onLoop(t, func() {
+		w.windowCommand(&driver.WindowCommand{Action: driver.WindowMinimize})
+		w.windowCommand(&driver.WindowCommand{Action: driver.WindowOrderFront})
+	})
+	waitFrameCondition(t, "window did not map on first show", func() (ok bool) {
+		w.onLoop(t, func() { ok = gtkWidgetGetMapped(w.win) != 0 })
+		return
+	})
+	if got := unminimized.Load(); got != 0 {
+		t.Fatalf("first show called gtk_window_unminimize %d times, want 0", got)
+	}
+
+	// Hide and reopen via WindowOrderFront (tray Focus) and WindowShow (tray Show):
+	// each reopen must call gtk_window_unminimize while the window is still unmapped.
+	for i, action := range []driver.WindowAction{driver.WindowOrderFront, driver.WindowShow} {
+		w.onLoop(t, func() {
+			w.windowCommand(&driver.WindowCommand{Action: driver.WindowHide})
+		})
+		waitFrameCondition(t, "window did not unmap on hide", func() (ok bool) {
+			w.onLoop(t, func() { ok = gtkWidgetGetMapped(w.win) == 0 })
+			return
+		})
+		before := unminimized.Load()
+		w.onLoop(t, func() {
+			w.windowCommand(&driver.WindowCommand{Action: action})
+		})
+		waitFrameCondition(t, "window did not remap on reopen", func() (ok bool) {
+			w.onLoop(t, func() { ok = gtkWidgetGetMapped(w.win) != 0 })
+			return
+		})
+		if got := unminimized.Load() - before; got != 1 {
+			t.Errorf("reopen %d (%v): gtk_window_unminimize called %d times, want 1", i, action, got)
+		}
+		if got := mappedAtUnminimize.Load(); got != 0 {
+			t.Errorf("reopen %d (%v): gtk_window_unminimize was called while mapped %d times", i, action, got)
+		}
+	}
+}

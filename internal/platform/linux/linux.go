@@ -174,6 +174,8 @@ type window struct {
 	kind            driver.SurfaceKind
 	hideOnBlur      bool
 	visible         bool
+	// shownOnce records that the window has already been shown at least once, so reopening it while unmapped clears GTK 4's sticky minimize_initially flag without canceling a minimize requested before first show.
+	shownOnce bool
 	// trayID is the tray icon a SurfaceTrayIcon draws (traydraw.go); trayDrawPending coalesces its redraws, trayWalk is set while it walks the views to draw them, and trayScale is the highest pixels-per-point scale published in trayIconSizes so canvases and SVG icons rasterize sharply.
 	trayID          uint32
 	trayDrawPending bool

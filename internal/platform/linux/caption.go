@@ -195,6 +195,7 @@ func (w *window) setTitlebar(titlebar uintptr) {
 	gtkWindowSetTitlebar(w.win, titlebar)
 	w.caption.titlebar = titlebar
 	if mapped && gtkWidgetGetMapped(w.win) == 0 {
+		w.prepareShow()
 		gtkWidgetMap(w.win)
 		w.updateDecorationLayout()
 	}

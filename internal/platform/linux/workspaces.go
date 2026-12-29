@@ -62,6 +62,7 @@ func (w *window) canSetWorkspaces() bool {
 // windowMappedCallback runs after GtkWindow has presented its toplevel: it watches the state of a GdkSurface made anew as the window hid (releaseServerDecorations), asks again for the X11 workspaces the window manager forgot as the window unmapped, has an unmanaged panel refuse input again, which GTK takes back as it maps, and starts the Wayland xdg-foreign export for Window.PortalParent.
 func windowMappedCallback(widget, data uintptr) {
 	if w := windowOf(data); w != nil && !w.closing.Load() {
+		w.shownOnce = true
 		if native := gtkNativeGetSurface(w.win); native != 0 {
 			w.rewatchToplevel(native)
 		}
