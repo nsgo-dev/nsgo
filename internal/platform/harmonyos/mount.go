@@ -1176,18 +1176,6 @@ func (m *mounter) style(id driver.NodeID, s *driver.ViewStyle) {
 		vs = anim.Apply(vs)
 	}
 	s = &vs
-	radius := float64(s.CornerRadius)
-	if s.Corners != (driver.Corners{}) {
-		radius = float64(s.Corners.TopLeft)
-	}
-	border := float64(s.BorderWidth)
-	borderColor := s.BorderColor
-	if s.Borders != (driver.Edges{}) {
-		border = float64(s.Borders.Top)
-	}
-	if s.BorderColors != (driver.EdgeColors{}) {
-		borderColor = s.BorderColors.Top
-	}
 	opacity := float64(s.Opacity)
 	t := s.Transform
 	sx, sy := t.ScaleX, t.ScaleY
@@ -1209,8 +1197,9 @@ func (m *mounter) style(id driver.NodeID, s *driver.ViewStyle) {
 	if s.Effects != nil {
 		_, _, blur, _ = driver.SplitFilters(s.Effects.Filters)
 	}
-	m.o.op("s", id).str(webstyle.Color(s.Background)).num(radius).num(border).
-		str(webstyle.Color(borderColor)).num(opacity).boolean(s.Hidden).
+	m.o.op("s", id).str(webstyle.Color(s.Background)).
+		raw(encodeStyleCorners(s)).raw(encodeStyleBorders(s)).
+		raw(encodeStyleBorderColors(s)).num(opacity).boolean(s.Hidden).
 		boolean(s.Clip).
 		num(float64(t.TranslateX)).num(float64(t.TranslateY)).
 		num(float64(sx)).num(float64(sy)).num(float64(t.Rotate)).

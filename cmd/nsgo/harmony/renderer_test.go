@@ -171,6 +171,51 @@ func TestRendererAppliesOps(t *testing.T) {
 			batch(vp(3,false,0,false,'',''));
 			const s4 = [a3.copyOption, a3.selectedBackgroundColor, a3.caretColor].join('|');
 			[s1, s2, s3, s4].join(';')`, `LocalDevice|rgba(37,99,235,0.2)|rgba(37,99,235,1)|None;None;LocalDevice|rgba(0,0,1,0)|rgba(0,0,1,0);None|$r(sys.color.ohos_id_color_text_highlight_bg)|$r(sys.color.brand)`},
+		{"per-corner radii and per-side borders apply, update and reset cleanly", `
+			const st = (id, r, bw, bc, clip) => ['s',id,'',r,bw,bc,1,false,!!clip,0,0,1,1,0,0,false];
+			batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,200,100), st(2,[12,12,0,0],[0,0,1,0],['','','rgba(200,200,200,1)',''],true));
+			const a = renderer.nodes.get(2).attrs;
+			const s1 = JSON.stringify([a.borderRadius, a.border, a.clip]);
+			batch(st(2,[2,4,6,8],[1,2,3,4],['#f00','#0f0','#00f','#ff0'],true));
+			const s2 = JSON.stringify([a.borderRadius, a.border]);
+			batch(st(2,[2,4,6,8],2,['#f00','#0f0','#00f','#ff0'],true));
+			const s3 = JSON.stringify(a.border);
+			batch(st(2,8,[1,0,0,0],'#111',false));
+			const s4 = JSON.stringify([a.borderRadius, a.border, a.clip]);
+			batch(st(2,0,0,'',false));
+			const s5 = JSON.stringify([a.borderRadius, a.border]);
+			[s1, s2, s3, s4, s5].join('|')`,
+			`[{"topLeft":12,"topRight":12,"bottomRight":0,"bottomLeft":0},{"width":{"top":0,"right":0,"bottom":1,"left":0},"color":{"top":"Transparent","right":"Transparent","bottom":"rgba(200,200,200,1)","left":"Transparent"}},true]|[{"topLeft":2,"topRight":4,"bottomRight":6,"bottomLeft":8},{"width":{"top":1,"right":2,"bottom":3,"left":4},"color":{"top":"#f00","right":"#0f0","bottom":"#00f","left":"#ff0"}}]|{"width":2,"color":{"top":"#f00","right":"#0f0","bottom":"#00f","left":"#ff0"}}|[8,{"width":{"top":1,"right":0,"bottom":0,"left":0},"color":"#111"},false]|[0,{"width":0,"color":"Transparent"}]`},
+		{"a text input applies per-corner radii, per-side borders, per-side padding and resets", `
+			const st = (id, r, bw, bc) => ['s',id,'#fff',r,bw,bc,1,false,false,0,0,1,1,0,0,false];
+			const inp = (id) => ['in',id,'ph',16,400,'#000','',false,false,10,8,176,22,false,false,0,0,0,0,false,'',false,0,0,0,0,false,'',''];
+			batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,200,40,false,3), inp(2), st(2,[8,8,0,0],[1,2,3,4],['#f00','#0f0','#00f','#ff0']));
+			const a = renderer.nodes.get(2).attrs;
+			const s1 = JSON.stringify([a.borderRadius, a.border, a.padding]);
+			batch(st(2,0,[0,0,2,0],['','','#333','']));
+			const s2 = JSON.stringify([a.borderRadius, a.border, a.padding]);
+			batch(st(2,6,0,''));
+			const s3 = JSON.stringify([a.borderRadius, a.border, a.padding]);
+			[s1, s2, s3].join('|')`,
+			`[{"topLeft":8,"topRight":8,"bottomRight":0,"bottomLeft":0},{"width":{"top":1,"right":2,"bottom":3,"left":4},"color":{"top":"#f00","right":"#0f0","bottom":"#00f","left":"#ff0"}},{"top":7,"left":6,"right":12,"bottom":7}]|[0,{"width":{"top":0,"right":0,"bottom":2,"left":0},"color":{"top":"Transparent","right":"Transparent","bottom":"#333","left":"Transparent"}},{"top":8,"left":10,"right":14,"bottom":8}]|[6,{"width":0,"color":"Transparent"},{"top":8,"left":10,"right":14,"bottom":10}]`},
+		{"unchanged per-corner radii and per-side borders skip redundant attribute writes", `
+			const st = (id, r, bw, bc) => ['s',id,'',r,bw,bc,1,false,false,0,0,1,1,0,0,false];
+			batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,100,50), st(2,[4,8,12,16],[1,2,3,4],['#1','#2','#3','#4']));
+			const n = renderer.nodes.get(2);
+			let rWrites = 0, bWrites = 0;
+			const orig = n.commonAttribute;
+			n.commonAttribute = new Proxy(orig, { get: (t, k) => (...args) => {
+				if (k === 'borderRadius') rWrites++;
+				if (k === 'border') bWrites++;
+				return orig[k](...args);
+			} });
+			batch(st(2,[4,8,12,16],[1,2,3,4],['#1','#2','#3','#4']));
+			const same = rWrites + ',' + bWrites;
+			batch(st(2,[4,8,12,0],[1,2,3,4],['#1','#2','#3','#4']));
+			const oneCorner = rWrites + ',' + bWrites;
+			batch(st(2,[4,8,12,0],[1,2,3,4],['#1','#2','#3','#5']));
+			const oneColor = rWrites + ',' + bWrites;
+			[same, oneCorner, oneColor].join('|')`, `0,0|1,0|1,1`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			vm := arkRenderer(t)

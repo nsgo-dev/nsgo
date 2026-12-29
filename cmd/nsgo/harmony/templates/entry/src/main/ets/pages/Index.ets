@@ -404,9 +404,18 @@ class VNode {
   ay: number = 0;
   hit: number = 0;
   bg: string = '';
-  radius: number = 0;
-  bw: number = 0;
-  bc: string = '';
+  rTL: number = 0;
+  rTR: number = 0;
+  rBR: number = 0;
+  rBL: number = 0;
+  bwT: number = 0;
+  bwR: number = 0;
+  bwB: number = 0;
+  bwL: number = 0;
+  bcT: string = '';
+  bcR: string = '';
+  bcB: string = '';
+  bcL: string = '';
   op: number = 1;
   hidden: boolean = false;
   clip: boolean = false;
@@ -891,9 +900,45 @@ class Tree {
           v.h = o[5] as number;
         } else if (code === 's') {
           v.bg = o[2] as string;
-          v.radius = o[3] as number;
-          v.bw = o[4] as number;
-          v.bc = o[5] as string;
+          if (Array.isArray(o[3])) {
+            const rs = o[3] as number[];
+            v.rTL = rs.length > 0 ? rs[0] : 0;
+            v.rTR = rs.length > 1 ? rs[1] : 0;
+            v.rBR = rs.length > 2 ? rs[2] : 0;
+            v.rBL = rs.length > 3 ? rs[3] : 0;
+          } else {
+            const r = o[3] as number;
+            v.rTL = r;
+            v.rTR = r;
+            v.rBR = r;
+            v.rBL = r;
+          }
+          if (Array.isArray(o[4])) {
+            const bw = o[4] as number[];
+            v.bwT = bw.length > 0 ? bw[0] : 0;
+            v.bwR = bw.length > 1 ? bw[1] : 0;
+            v.bwB = bw.length > 2 ? bw[2] : 0;
+            v.bwL = bw.length > 3 ? bw[3] : 0;
+          } else {
+            const bw = o[4] as number;
+            v.bwT = bw;
+            v.bwR = bw;
+            v.bwB = bw;
+            v.bwL = bw;
+          }
+          if (Array.isArray(o[5])) {
+            const bc = o[5] as string[];
+            v.bcT = bc.length > 0 ? bc[0] : '';
+            v.bcR = bc.length > 1 ? bc[1] : '';
+            v.bcB = bc.length > 2 ? bc[2] : '';
+            v.bcL = bc.length > 3 ? bc[3] : '';
+          } else {
+            const bc = o[5] as string;
+            v.bcT = bc;
+            v.bcR = bc;
+            v.bcB = bc;
+            v.bcL = bc;
+          }
           v.op = o[6] as number;
           v.hidden = o[7] as boolean;
           v.clip = o[8] as boolean;
@@ -5766,14 +5811,24 @@ class Renderer {
       c.backgroundColor(v.bg === '' ? Color.Transparent : v.bg);
       a.bg = v.bg;
     }
-    if (a.radius !== v.radius) {
-      c.borderRadius(v.radius);
-      a.radius = v.radius;
+    if (a.rTL !== v.rTL || a.rTR !== v.rTR || a.rBR !== v.rBR || a.rBL !== v.rBL) {
+      c.borderRadius(borderRadiusOf(v));
+      a.rTL = v.rTL;
+      a.rTR = v.rTR;
+      a.rBR = v.rBR;
+      a.rBL = v.rBL;
     }
-    if (a.bw !== v.bw || a.bc !== v.bc) {
-      c.border({ width: v.bw, color: v.bc === '' ? Color.Transparent : v.bc });
-      a.bw = v.bw;
-      a.bc = v.bc;
+    if (a.bwT !== v.bwT || a.bwR !== v.bwR || a.bwB !== v.bwB || a.bwL !== v.bwL ||
+      a.bcT !== v.bcT || a.bcR !== v.bcR || a.bcB !== v.bcB || a.bcL !== v.bcL) {
+      c.border(borderOf(v));
+      a.bwT = v.bwT;
+      a.bwR = v.bwR;
+      a.bwB = v.bwB;
+      a.bwL = v.bwL;
+      a.bcT = v.bcT;
+      a.bcR = v.bcR;
+      a.bcB = v.bcB;
+      a.bcL = v.bcL;
     }
     if (a.op !== v.op) {
       c.opacity(v.op);
@@ -5917,13 +5972,13 @@ class Renderer {
     const cw = v.inW >= 0 ? v.inW : v.w;
     const ch = v.inH >= 0 ? v.inH : v.h;
     const pad: Padding = {
-      top: Math.max(v.inY - v.bw, 0), left: Math.max(v.inX - v.bw, 0),
-      right: Math.max(v.w - v.inX - cw - v.bw, 0), bottom: Math.max(v.h - v.inY - ch - v.bw, 0)
+      top: Math.max(v.inY - v.bwT, 0), left: Math.max(v.inX - v.bwL, 0),
+      right: Math.max(v.w - v.inX - cw - v.bwR, 0), bottom: Math.max(v.h - v.inY - ch - v.bwB, 0)
     };
     // ArkUI's TextInput draws its theme's grey capsule unless its own background, corners and border are set: the common attributes style() writes do not reach them. The engine's are written here again, transparent where it gives none.
     a.backgroundColor(v.bg === '' ? Color.Transparent : v.bg)
-      .borderRadius(v.radius)
-      .border({ width: v.bw, color: v.bc === '' ? Color.Transparent : v.bc });
+      .borderRadius(borderRadiusOf(v))
+      .border(borderOf(v));
     if (v.multiline) {
       // A field as tall as a page is not a line as tall as a page: using its whole height as lineHeight drops the glyphs into the middle. A single line is centered in the content box.
       node.commonAttribute.align(Alignment.TopStart);
@@ -6343,6 +6398,42 @@ class Renderer {
 }
 
 // Styled is what style last wrote to a view's node. NaN and undefined differ from every value, so the first write of each attribute happens.
+function borderRadiusOf(v: VNode): Length | BorderRadiuses {
+  if (v.rTL === v.rTR && v.rTL === v.rBR && v.rTL === v.rBL) {
+    return v.rTL;
+  }
+  const r: BorderRadiuses = {
+    topLeft: v.rTL,
+    topRight: v.rTR,
+    bottomRight: v.rBR,
+    bottomLeft: v.rBL
+  };
+  return r;
+}
+
+function borderColorPart(c: string): ResourceColor {
+  return c === '' ? Color.Transparent : c;
+}
+
+function borderOf(v: VNode): BorderOptions {
+  let width: Length | EdgeWidths = v.bwT;
+  if (v.bwT !== v.bwR || v.bwT !== v.bwB || v.bwT !== v.bwL) {
+    const w: EdgeWidths = { top: v.bwT, right: v.bwR, bottom: v.bwB, left: v.bwL };
+    width = w;
+  }
+  let color: ResourceColor | EdgeColors = borderColorPart(v.bcT);
+  if (v.bcT !== v.bcR || v.bcT !== v.bcB || v.bcT !== v.bcL) {
+    const c: EdgeColors = {
+      top: borderColorPart(v.bcT),
+      right: borderColorPart(v.bcR),
+      bottom: borderColorPart(v.bcB),
+      left: borderColorPart(v.bcL)
+    };
+    color = c;
+  }
+  return { width: width, color: color };
+}
+
 class Styled {
   v: VNode | undefined = undefined;
   node: FrameNode | undefined = undefined;
@@ -6351,9 +6442,18 @@ class Styled {
   x: number = NaN;
   y: number = NaN;
   bg: string | undefined = undefined;
-  radius: number = NaN;
-  bw: number = NaN;
-  bc: string | undefined = undefined;
+  rTL: number = NaN;
+  rTR: number = NaN;
+  rBR: number = NaN;
+  rBL: number = NaN;
+  bwT: number = NaN;
+  bwR: number = NaN;
+  bwB: number = NaN;
+  bwL: number = NaN;
+  bcT: string | undefined = undefined;
+  bcR: string | undefined = undefined;
+  bcB: string | undefined = undefined;
+  bcL: string | undefined = undefined;
   op: number = NaN;
   tx: number = NaN;
   ty: number = NaN;
@@ -6392,9 +6492,18 @@ class Styled {
     a.v = v;
     a.node = node;
     a.bg = '';
-    a.radius = 0;
-    a.bw = 0;
-    a.bc = '';
+    a.rTL = 0;
+    a.rTR = 0;
+    a.rBR = 0;
+    a.rBL = 0;
+    a.bwT = 0;
+    a.bwR = 0;
+    a.bwB = 0;
+    a.bwL = 0;
+    a.bcT = '';
+    a.bcR = '';
+    a.bcB = '';
+    a.bcL = '';
     a.op = 1;
     a.tx = 0;
     a.ty = 0;
