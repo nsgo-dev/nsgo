@@ -59,6 +59,7 @@ func (w *window) syncFieldMenu(v *view) {
 	if v.textView == 0 {
 		return
 	}
+	bindWindowLimits()
 	gtkWidgetActionSetEnabled(v.textView, cstr("menu.popup"), boolInt(!offers))
 	if offers {
 		insertMenuAction(v.textView, "context", "menu", v.widget)
