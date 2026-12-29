@@ -128,23 +128,25 @@ type privatePtrCall struct {
 // fnInfo is a function's signature and what it reads, for the program's
 // inputs and whether it animates.
 type fnInfo struct {
-	decl            *fnDecl
-	index           int
-	params          []ty
-	ret             ty
-	readsTime       bool
-	usesWorkgroup   bool
-	textures        uint8 // the pictures it samples, a bit each
-	calls           []*fnInfo
-	privates        map[int]bool
-	privatePtrCalls []privatePtrCall
-	fragmentOnly    *stageOnlyUse // the first use of what only fragment shaders have, nil for none
-	computeOnly     *stageOnlyUse // the first barrier, nil for none
-	atomics         *stageOnlyUse // the first atomic built-in, nil for none
-	state           uint8         // 1 while its body is written, 2 after
-	writes          bool          // it, or a function it calls, writes memory other than function variables
-	discards        bool          // it, or a function it calls, discards
-	waits           bool          // it, or a function it calls, waits at a barrier
+	decl             *fnDecl
+	index            int
+	params           []ty
+	ret              ty
+	readsTime        bool
+	usesWorkgroup    bool
+	textures         uint8 // the pictures it samples, a bit each
+	calls            []*fnInfo
+	privates         map[int]bool
+	privatePtrCalls  []privatePtrCall
+	fragmentOnly     *stageOnlyUse // the first use of what only fragment shaders have, nil for none
+	computeOnly      *stageOnlyUse // the first barrier, nil for none
+	atomics          *stageOnlyUse // the first atomic built-in, nil for none
+	state            uint8         // 1 while its body is written, 2 after
+	writes           bool          // it, or a function it calls, writes memory other than function variables
+	discards         bool          // it, or a function it calls, discards
+	waits            bool          // it, or a function it calls, waits at a barrier
+	hasUniformityReq bool          // it directly calls a barrier, derivative, or implicit-LOD sampling built-in
+	uniformity       *fnUniformity // cached WGSL §15.2 uniformity summary for helper functions
 }
 
 // stageOnlyUse is a statement or built-in that WGSL allows only in functions reached from entry points of some stages, where a function uses it.
@@ -398,6 +400,14 @@ func (c *checker) check() {
 	}
 	c.recursion()
 	c.checkPrivateAlias(c.fns)
+	c.checkEntryUniformity(shade.fn, "", nil)
+	var userHelpers []*fnInfo
+	for _, f := range c.fns {
+		if f != shade.fn && f.decl.pos < c.user {
+			userHelpers = append(userHelpers, f)
+		}
+	}
+	c.checkHelperUniformity(userHelpers)
 
 	entry := c.global.names["__nsh_fragment"].fn
 	var stmts []shaderir.Stmt

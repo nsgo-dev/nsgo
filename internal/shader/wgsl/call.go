@@ -66,8 +66,13 @@ func (c *checker) call(x *callExpr, out *[]shaderir.Stmt, place callPlace) value
 	if strings.HasPrefix(name, "__") && x.fn.pos >= c.user {
 		return c.intrinsic(x, out)
 	}
-	if c.pipeline && fragmentOnlyBuiltins[name] {
-		c.useFragmentOnly(name, x.at())
+	if fragmentOnlyBuiltins[name] {
+		if c.pipeline {
+			c.useFragmentOnly(name, x.at())
+		}
+		if c.cur != nil {
+			c.cur.info.hasUniformityReq = true
+		}
 	}
 	if f := builtin(name); f != nil {
 		args := c.evalExprList(x.args, out)

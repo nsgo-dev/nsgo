@@ -485,6 +485,7 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 		entryInfos = append(entryInfos, c.compileComputeEntry(compFns[0]))
 	}
 	c.checkPrivateAlias(entryInfos)
+	c.checkHelperUniformity(userFns)
 	c.compileReachedBuiltins(entryInfos, compiledBuiltins)
 	p.MemoizeRayQuery()
 	return res
@@ -948,6 +949,7 @@ func (c *checker) compileFragmentEntry(f *fnDecl) *fnInfo {
 	if reachWorkgroup(info) {
 		fail(f.pos, "var<workgroup> is only allowed in @compute shaders")
 	}
+	c.checkEntryUniformity(info, "fragment", nil)
 	if !p.FragmentVoid && !returns(f.body.stmts) {
 		fail(f.pos, "%s does not return a value on every path", f.name)
 	}
@@ -1031,6 +1033,23 @@ func (c *checker) compileComputeEntry(f *fnDecl) *fnInfo {
 	c.emitInitPrivates(&top.Stmts)
 	c.stmts(f.body.stmts, &top.Stmts)
 	checkFragmentOnly(info, "compute")
+	var uniformParams map[string]bool
+	for _, plan := range plans {
+		allUniform := len(plan.fields) > 0
+		for _, fb := range plan.fields {
+			if fb.builtin != shaderir.BuiltinWorkgroupID && fb.builtin != shaderir.BuiltinNumWorkgroups {
+				allUniform = false
+				break
+			}
+		}
+		if allUniform {
+			if uniformParams == nil {
+				uniformParams = map[string]bool{}
+			}
+			uniformParams[plan.name] = true
+		}
+	}
+	c.checkEntryUniformity(info, "compute", uniformParams)
 	c.pop()
 	for _, b := range c.cur.blocks {
 		b.LocalVarIndexOffset = len(top.LocalVars)
@@ -1475,6 +1494,7 @@ func (c *checker) useComputeOnly(name string, pos int) {
 		c.cur.info.computeOnly = &stageOnlyUse{name: name, pos: pos}
 	}
 	c.cur.info.waits = true
+	c.cur.info.hasUniformityReq = true
 }
 
 // checkComputeOnly fails when entry, a vertex or fragment entry point as stage says, or a function it reaches calls a barrier, which WGSL allows only in a compute shader (#5453).
