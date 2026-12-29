@@ -24,12 +24,10 @@ func TestRichEditTextAlphaAndColorEmoji(t *testing.T) {
 				Color: 0x0000004d, Background: driver.RGB(0xffffff), SelectionColor: driver.RGB(0xff0000)}}
 	}, 240, 100)
 	onMain(t, hwnd, func(w *window) {
-		var in *textInput
-		for _, v := range w.views {
-			if v.viewProps().TestID == "field" {
-				in = v.field
-			}
-		}
+		// RichEdit's highlight is composed over the theme's base, so its tint
+		// below holds only in light mode, whatever the system's is.
+		w.setAppearance(driver.AppearanceLight)
+		in := inputField(w, "field")
 		if in == nil || in.ensureRichEdit() == nil {
 			t.Fatal("field did not initialize RichEdit")
 		}
