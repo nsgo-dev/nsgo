@@ -1,3 +1,3 @@
 ### Changed
 
-- Speed up animated image decoding and canvas disposal, screen capture scaling, version comparison, update manifest/patch processing, release notes formatting, logging observers, and WGSL/Kage shader compilation.
+- Faster animated image decoding, WGSL compilation, screen capture scaling, and updater diffing.
