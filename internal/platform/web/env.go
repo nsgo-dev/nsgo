@@ -9,6 +9,7 @@ import (
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/syslocale"
 )
 
 // watch is what the page's environment is read from. The page cannot
@@ -540,8 +541,8 @@ func (s *surface) environment() driver.Environment {
 			env.AccentColor = c
 		}
 	}
-	if lang := g.Get("navigator").Get("language"); lang.Type() == js.TypeString {
-		env.Locale = lang.String()
+	if lang := syslocale.System(); lang != "" {
+		env.Locale = lang
 		primary, _, _ := strings.Cut(strings.ToLower(env.Locale), "-")
 		env.RTL = rtlLanguages[primary]
 		env.LocaleSettings = s.localeSettings(env.Locale)

@@ -67,6 +67,7 @@ var coreSubsystemAllowedImports = map[coreSubsystem][]string{
 		"internal/crashreport",
 		"internal/driver",
 		"internal/logging",
+		"internal/syslocale",
 	},
 	subText: {
 		"core/internal/text",

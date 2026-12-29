@@ -13,6 +13,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/speechd"
+	"github.com/nsgo-dev/nsgo/internal/syslocale"
 )
 
 // speakAvailable is Environment.Speak, read once: speech-dispatcher listens or is installed.
@@ -146,7 +147,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 	if dpi > 0 {
 		fontScale = float32(float64(dpi) / float64(96*xftDPIUnit))
 	}
-	locale := sessionLocale()
+	locale := syslocale.System()
 	probed := driver.EnvLazy(linuxProbed.Load())
 	var lazyMask driver.EnvLazy
 
@@ -953,23 +954,6 @@ func windowStateCallback(window, pspec, data uintptr) {
 	}
 	w.updateEnvironment()
 	w.updatePointerCursor()
-}
-
-// sessionLocale returns the user's locale as a BCP 47 tag, such as
-// "en-US".
-func sessionLocale() string {
-	locale := ""
-	for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
-		if v := os.Getenv(key); v != "" {
-			locale = v
-			break
-		}
-	}
-	// Drop the encoding and modifier: "de_DE.UTF-8@euro" is "de-DE".
-	if i := strings.IndexAny(locale, ".@"); i >= 0 {
-		locale = locale[:i]
-	}
-	return strings.ReplaceAll(locale, "_", "-")
 }
 
 // localeSettings reads the LC_TIME region and short date, LC_MEASUREMENT system and GNOME clock preferences.

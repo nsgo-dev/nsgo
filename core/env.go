@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/syslocale"
 )
 
 // Env is the environment as signals, one per part, so a binding runs
@@ -1106,6 +1107,18 @@ func (e *Env) Locale() string {
 	}
 	return e.locale.Get()
 }
+
+// SystemLocale returns the user's locale, the BCP 47 tag Env.Locale starts with when the app launches, without requiring a Scope: for a command line handled before nsgo.Run, or an error shown when starting fails.
+//
+// It starts no UI, needs no app or backend, and may be called from any goroutine:
+//   - macOS and iOS: the language chosen for this app in Settings, else the first preferred language, in the user's region; a process outside an app bundle has no language of its own
+//   - Windows: the user's regional format
+//   - Linux: LC_ALL, LC_MESSAGES or LANG, the first one set, so "C" in the C locale and "" when none is; terminal builds read them on every system and take "en" there
+//   - Web: the browser's preferred language
+//   - Android, HarmonyOS and mini programs: "", as their runtimes tell the locale once the app runs
+//
+// It does not see Scope.SetLocale, --nsgo-lang, an embedding host's locale or nsgotest's. Inside a running app, use Env.Locale, which also follows changes.
+func SystemLocale() string { return syslocale.Tag() }
 
 // LocaleSettings reports the user's preferences for weeks, dates, times and measures. i18n.Regional fills missing values from the locale.
 func (e *Env) LocaleSettings() LocaleSettings { return e.settings.Get() }

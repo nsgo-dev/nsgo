@@ -170,15 +170,6 @@ func TestWindowIsComposingFollowsFocusedPreedit(t *testing.T) {
 	}
 }
 
-func TestSessionLocaleIsABCP47Tag(t *testing.T) {
-	t.Setenv("LC_ALL", "")
-	t.Setenv("LC_MESSAGES", "de_DE.UTF-8@euro")
-	t.Setenv("LANG", "fr_FR.UTF-8")
-	if got := sessionLocale(); got != "de-DE" {
-		t.Fatalf("locale = %q, want de-DE", got)
-	}
-}
-
 func TestRightToLeftFollowsTheLanguage(t *testing.T) {
 	for _, c := range []struct {
 		locale string
