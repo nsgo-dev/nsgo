@@ -40,9 +40,10 @@ func TestViewPropsAndAccessibilityLabelOps(t *testing.T) {
 		t.Fatalf("ops = %v, want 2", got)
 	}
 	vp := got[0]
-	if len(vp) != 9 || vp[0] != "vp" || vp[1] != float64(3) || vp[2] != "email-label" ||
+	if len(vp) != 14 || vp[0] != "vp" || vp[1] != float64(3) || vp[2] != "email-label" ||
 		vp[4] != "Email" || vp[5] != "Required, invalid data" || vp[6] != true ||
-		vp[7] != "yes" || vp[8] != true {
+		vp[7] != "yes" || vp[8] != true || vp[9] != false || vp[10] != float64(0) ||
+		vp[11] != false || vp[12] != "" || vp[13] != "" {
 		t.Fatalf("vp op = %v", vp)
 	}
 	al := got[1]

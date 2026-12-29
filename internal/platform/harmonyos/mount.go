@@ -662,10 +662,7 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 		if it.Language != prevLang {
 			for id, v := range m.views {
 				if v != nil && v.props != nil && v.props.Current != driver.AccessibilityCurrentNone {
-					a := harmonyAccessOfIn(v.props, m.language)
-					m.o.op("vp", id).str(v.props.TestID).num(float64(v.props.PointerEvents)).
-						str(a.label).str(a.desc).boolean(a.disabled).str(a.level).boolean(a.group)
-					m.speak(id, a.label)
+					m.emitViewProps(id, v.props)
 				}
 			}
 		}
@@ -943,10 +940,7 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 				v.disabled = it.ViewProps.Disabled
 				v.props = it.ViewProps
 			}
-			a := harmonyAccessOfIn(it.ViewProps, m.language)
-			m.o.op("vp", it.ID).str(it.ViewProps.TestID).num(float64(it.ViewProps.PointerEvents)).
-				str(a.label).str(a.desc).boolean(a.disabled).str(a.level).boolean(a.group)
-			m.speak(it.ID, a.label)
+			m.emitViewProps(it.ID, it.ViewProps)
 		}
 	case driver.ItemImageInfo:
 		if it.Image() != nil {
@@ -1205,6 +1199,18 @@ func (m *mounter) style(id driver.NodeID, s *driver.ViewStyle) {
 	}
 }
 
+// emitViewProps writes op "vp" with accessibility, pointer, and text selection
+// properties and refreshes the spoken label when lines were broken.
+func (m *mounter) emitViewProps(id driver.NodeID, p *driver.ViewProps) {
+	a := harmonyAccessOfIn(p, m.language)
+	selBg, selHandle := textSelectionColors(p.SelectionColor)
+	m.o.op("vp", id).str(p.TestID).num(float64(p.PointerEvents)).
+		str(a.label).str(a.desc).boolean(a.disabled).str(a.level).boolean(a.group).
+		boolean(p.SelectionArea).num(float64(p.Selectable)).boolean(p.TouchResponder).
+		str(selBg).str(selHandle)
+	m.speak(id, a.label)
+}
+
 // speak gives a view without a label of its own, which was just written, the text of the app where the one drawn is broken into lines.
 func (m *mounter) speak(id driver.NodeID, label string) {
 	v := m.views[id]
@@ -1309,6 +1315,7 @@ func (m *mounter) input(id driver.NodeID, c *driver.InputConfig) {
 		f.Weight = 400
 	}
 	family, ownForms := hostFamily(f, m.locale)
+	caretColor, selBg := inputSelectionColors(c)
 	m.o.op("in", id).str(c.Placeholder).num(float64(f.Size)).num(float64(f.Weight)).
 		str(webstyle.Color(c.Style.Color)).str(webstyle.Fill(c.PlaceholderColor)).
 		boolean(c.Masked).boolean(c.Multiline).
@@ -1321,7 +1328,7 @@ func (m *mounter) input(id driver.NodeID, c *driver.InputConfig) {
 		str(family).boolean(f.Italic).num(float64(c.Style.LineHeight)).
 		num(float64(c.Style.Align)).
 		num(float64(c.MaxLength)).num(float64(c.PasteBehavior)).
-		boolean(ownForms)
+		boolean(ownForms).str(caretColor).str(selBg)
 }
 
 // setLocale takes the system's locale, and writes the texts and inputs again when it draws other Han forms than the last: which languages name a font of their own changes with it.

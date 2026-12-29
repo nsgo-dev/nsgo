@@ -427,6 +427,16 @@ class VNode {
   propDisabled: boolean = false;
   accLevel: string = 'auto';
   accGroup: boolean = false;
+  // Selection state from vp (SelectionArea, Selectable, TouchResponder, SelectionColor)
+  // and input caret/selection highlight colors from in (CaretColor, SelectionColor).
+  selArea: boolean = false;
+  selectableMode: number = 0;
+  touchResponder: boolean = false;
+  selectable: boolean = false;
+  textSelBg: string = '';
+  textSelHandle: string = '';
+  caretColor: string = '';
+  inputSelBg: string = '';
   // A screen's system header: its title, whether it shows, and a back
   // button to the screen below. Its height and colors are the core's:
   // a large title's header is taller, and a transparent one leaves its
@@ -950,6 +960,8 @@ class Tree {
           v.maxLength = ml > 0 ? ml : 0;
           v.pasteBehavior = o.length > 25 ? (o[25] as number) : 0;
           v.ownForms = o.length > 26 && o[26] as boolean;
+          v.caretColor = o.length > 27 ? (o[27] as string) : '';
+          v.inputSelBg = o.length > 28 ? (o[28] as string) : '';
         } else if (code === 'iv') {
           v.value = o[2] as string;
           v.curSelStart = v.value.length;
@@ -1034,6 +1046,17 @@ class Tree {
           v.propDisabled = o[6] as boolean;
           v.accLevel = o[7] as string;
           v.accGroup = o[8] as boolean;
+          const selArea = o.length > 9 && (o[9] as boolean);
+          const selectableMode = o.length > 10 ? (o[10] as number) : 0;
+          const touchResponder = o.length > 11 && (o[11] as boolean);
+          if (v.selArea !== selArea || v.selectableMode !== selectableMode || v.touchResponder !== touchResponder) {
+            v.selArea = selArea;
+            v.selectableMode = selectableMode;
+            v.touchResponder = touchResponder;
+            this.geometry = true;
+          }
+          v.textSelBg = o.length > 12 ? (o[12] as string) : '';
+          v.textSelHandle = o.length > 13 ? (o[13] as string) : '';
         } else if (code === 'sel') {
           v.selStart = o[2] as number;
           v.selEnd = o[3] as number;
@@ -1069,11 +1092,11 @@ class Tree {
   // window and the view a press on it goes to.
   measure(): void {
     if (this.root >= 0) {
-      this.walk(this.root, 0, 0, 0);
+      this.walk(this.root, 0, 0, 0, false, false);
     }
   }
 
-  walk(id: number, ox: number, oy: number, hit: number): void {
+  walk(id: number, ox: number, oy: number, hit: number, inArea: boolean, blocked: boolean): void {
     const v = this.nodes.get(id);
     if (v === undefined) {
       return;
@@ -1081,8 +1104,15 @@ class Tree {
     v.ax = ox + v.x;
     v.ay = oy + v.y;
     v.hit = v.press ? v.id : hit;
+    const nowBlocked = blocked || v.touchResponder;
+    const nowInArea = !nowBlocked && (inArea || v.selArea);
+    const nowSelectable = !nowBlocked && (v.selectableMode === 1 || (v.selectableMode === 0 && nowInArea));
+    if (v.kind === KIND_TEXT && v.selectable !== nowSelectable) {
+      v.selectable = nowSelectable;
+      this.mark(v);
+    }
     for (let i = 0; i < v.children.length; i++) {
-      this.walk(v.children[i], v.ax, v.ay, v.hit);
+      this.walk(v.children[i], v.ax, v.ay, v.hit, nowInArea, nowBlocked);
     }
   }
 
@@ -4298,7 +4328,17 @@ struct WebView {
 // The builders for the leaves typeNode cannot make: rich text (Span), an
 // image drawn from its bytes, and a canvas.
 @Builder function spanBuilder(v: VNode) {
-  SpanTextView({ runs: v.runs, textAlignment: v.align, maxLines: v.maxLines, indent: v.indent, viewWidth: v.w, viewHeight: v.h })
+  SpanTextView({
+    runs: v.runs,
+    textAlignment: v.align,
+    maxLines: v.maxLines,
+    indent: v.indent,
+    viewWidth: v.w,
+    viewHeight: v.h,
+    selectable: v.selectable,
+    selBg: v.textSelBg,
+    selHandle: v.textSelHandle
+  })
 }
 
 // Native layout is available after the frame's layout task. Redraw once there rather than measuring the span again or moving its glyphs.
@@ -4324,6 +4364,9 @@ struct SpanTextView {
   @Prop @Watch('schedulePaint') indent: number = 0;
   @Prop @Watch('schedulePaint') viewWidth: number = 0;
   @Prop @Watch('schedulePaint') viewHeight: number = 0;
+  @Prop selectable: boolean = false;
+  @Prop selBg: string = '';
+  @Prop selHandle: string = '';
   private controller: TextController = new TextController();
   private bgCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
   private fgCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
@@ -4569,6 +4612,9 @@ struct SpanTextView {
       .textIndent(this.indent)
       .maxLines(this.maxLines > 0 ? this.maxLines : Infinity)
       .textOverflow({ overflow: TextOverflow.Ellipsis })
+      .copyOption(this.selectable ? CopyOptions.LocalDevice : CopyOptions.None)
+      .caretColor(this.selHandle !== '' ? this.selHandle : $r('sys.color.brand'))
+      .selectedBackgroundColor(this.selBg !== '' ? this.selBg : $r('sys.color.ohos_id_color_text_highlight_bg'))
       .width('100%')
       .onAreaChange(() => { this.schedulePaint(); })
       if (this.hasDecorationCanvas()) {
@@ -5815,7 +5861,7 @@ class Renderer {
       t.initialize(v.text);
       this.shown.set(v.id, v.text);
     }
-    const font = v.fs + '|' + v.fw + '|' + v.color + '|' + v.align + '|' + v.maxLines + '|' + v.indent + '|' + v.family + '|' + v.italic + '|' + v.lh + '|' + v.dec + '|' + v.decStyle + '|' + v.decColor + '|' + v.decThick + '|' + v.ownForms;
+    const font = v.fs + '|' + v.fw + '|' + v.color + '|' + v.align + '|' + v.maxLines + '|' + v.indent + '|' + v.family + '|' + v.italic + '|' + v.lh + '|' + v.dec + '|' + v.decStyle + '|' + v.decColor + '|' + v.decThick + '|' + v.ownForms + '|' + v.selectable + '|' + v.textSelBg + '|' + v.textSelHandle;
     const st = this.styled.get(v.id);
     if (st !== undefined && st.node === node && st.font === font) {
       return;
@@ -5837,7 +5883,10 @@ class Renderer {
         (v.align === 2 ? TextAlign.End : TextAlign.Start))
       .textIndent(v.indent)
       .maxLines(v.maxLines > 0 ? v.maxLines : Infinity)
-      .textOverflow({ overflow: TextOverflow.Ellipsis });
+      .textOverflow({ overflow: TextOverflow.Ellipsis })
+      .copyOption(v.selectable ? CopyOptions.LocalDevice : CopyOptions.None)
+      .caretColor(v.textSelHandle !== '' ? v.textSelHandle : $r('sys.color.brand'))
+      .selectedBackgroundColor(v.textSelBg !== '' ? v.textSelBg : $r('sys.color.ohos_id_color_text_highlight_bg'));
   }
 
   input(v: VNode, node: FrameNode): void {
@@ -5977,6 +6026,8 @@ class Renderer {
     if (v.phColor !== '') {
       a.placeholderColor(v.phColor);
     }
+    a.caretColor(v.caretColor !== '' ? v.caretColor : $r('sys.color.brand'))
+      .selectedBackgroundColor(v.inputSelBg !== '' ? v.inputSelBg : $r('sys.color.ohos_id_color_text_highlight_bg'));
     if (v.selStart >= 0) {
       const control = this.controllers.get(v.id);
       const start = v.selStart;
@@ -6312,6 +6363,16 @@ class Styled {
   accDesc: string = '';
   accLevel: string = 'auto';
   accGroup: boolean = false;
+  // Selection state from vp (SelectionArea, Selectable, TouchResponder, SelectionColor)
+  // and input caret/selection highlight colors from in (CaretColor, SelectionColor).
+  selArea: boolean = false;
+  selectableMode: number = 0;
+  touchResponder: boolean = false;
+  selectable: boolean = false;
+  textSelBg: string = '';
+  textSelHandle: string = '';
+  caretColor: string = '';
+  inputSelBg: string = '';
   enabled: boolean = true;
   key: string | undefined = undefined;
   pointer: number = NaN;
