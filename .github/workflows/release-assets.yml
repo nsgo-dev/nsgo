@@ -37,7 +37,7 @@ jobs:
       # A pull request has no version, so it builds a prerelease that is never tagged anywhere but its own checkout.
       VERSION: ${{ inputs.version || '0.0.0-check' }}
     steps:
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

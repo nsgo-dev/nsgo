@@ -41,7 +41,7 @@ jobs:
       go_version: ${{ steps.detect.outputs.go_version }}
     steps:
       - name: Check out
-        uses: useblacksmith/checkout@v1 # v7.0.1
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -113,13 +113,13 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Check out
-        uses: useblacksmith/checkout@v1 # v7.0.1
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - name: Setup Blacksmith Builder
-        uses: useblacksmith/setup-docker-builder@v1
+        uses: useblacksmith/setup-docker-builder@00b770997181b0ea829a64add3dbd306fe9cfa25 # v1
       - name: Build ci-base (no push)
-        uses: useblacksmith/build-push-action@v2 # v7.4.0
+        uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2
         with:
           context: .github/containers/ci-base
           file: .github/containers/ci-base/Dockerfile
@@ -160,7 +160,7 @@ jobs:
             extra_context: ""
     steps:
       - name: Check out
-        uses: useblacksmith/checkout@v1 # v7.0.1
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - name: Download ci-base OCI image
@@ -185,9 +185,9 @@ jobs:
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
       - name: Setup Blacksmith Builder
-        uses: useblacksmith/setup-docker-builder@v1
+        uses: useblacksmith/setup-docker-builder@00b770997181b0ea829a64add3dbd306fe9cfa25 # v1
       - name: Build ${{ matrix.image }} (no push)
-        uses: useblacksmith/build-push-action@v2 # v7.4.0
+        uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
@@ -205,13 +205,13 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Check out
-        uses: useblacksmith/checkout@v1 # v7.0.1
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - name: Setup Blacksmith Builder
-        uses: useblacksmith/setup-docker-builder@v1
+        uses: useblacksmith/setup-docker-builder@00b770997181b0ea829a64add3dbd306fe9cfa25 # v1
       - name: Build ci-linux-gstreamer128 (no push)
-        uses: useblacksmith/build-push-action@v2 # v7.4.0
+        uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2
         with:
           context: .github/containers/ci-linux-gstreamer128
           file: .github/containers/ci-linux-gstreamer128/Dockerfile
@@ -233,11 +233,11 @@ jobs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
       - name: Check out
-        uses: useblacksmith/checkout@v1 # v7.0.1
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - name: Setup Blacksmith Builder
-        uses: useblacksmith/setup-docker-builder@v1
+        uses: useblacksmith/setup-docker-builder@00b770997181b0ea829a64add3dbd306fe9cfa25 # v1
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -254,7 +254,7 @@ jobs:
             type=raw,value=main,enable={{is_default_branch}}
       - name: Build and push ci-base
         id: build
-        uses: useblacksmith/build-push-action@v2 # v7.4.0
+        uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2
         with:
           context: .github/containers/ci-base
           file: .github/containers/ci-base/Dockerfile
@@ -292,11 +292,11 @@ jobs:
             extra_context: ""
     steps:
       - name: Check out
-        uses: useblacksmith/checkout@v1 # v7.0.1
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - name: Setup Blacksmith Builder
-        uses: useblacksmith/setup-docker-builder@v1
+        uses: useblacksmith/setup-docker-builder@00b770997181b0ea829a64add3dbd306fe9cfa25 # v1
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -312,7 +312,7 @@ jobs:
             type=sha,prefix=sha-
             type=raw,value=main,enable={{is_default_branch}}
       - name: Build and push ${{ matrix.image }}
-        uses: useblacksmith/build-push-action@v2 # v7.4.0
+        uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
@@ -335,11 +335,11 @@ jobs:
       packages: write
     steps:
       - name: Check out
-        uses: useblacksmith/checkout@v1 # v7.0.1
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - name: Setup Blacksmith Builder
-        uses: useblacksmith/setup-docker-builder@v1
+        uses: useblacksmith/setup-docker-builder@00b770997181b0ea829a64add3dbd306fe9cfa25 # v1
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -355,7 +355,7 @@ jobs:
             type=sha,prefix=sha-
             type=raw,value=main,enable={{is_default_branch}}
       - name: Build and push ci-linux-gstreamer128
-        uses: useblacksmith/build-push-action@v2 # v7.4.0
+        uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2
         with:
           context: .github/containers/ci-linux-gstreamer128
           file: .github/containers/ci-linux-gstreamer128/Dockerfile

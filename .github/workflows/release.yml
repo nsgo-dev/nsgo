@@ -34,7 +34,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
     steps:
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -147,7 +147,7 @@ jobs:
         shell: bash
     timeout-minutes: 15
     steps:
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - name: Rebuild the runtime and compare it with the committed one
@@ -303,7 +303,7 @@ jobs:
           # With assets, gh creates the release as a draft, uploads them and only then publishes it; a failed upload deletes the draft and fails the step, so no release is ever public without its archives.
           gh release create "$TAG" --verify-tag --title "NSGo $VERSION" --notes-file notes.md "${prerelease[@]}" assets/*
       # setup-go reads the toolchain from go.mod, so the job checks out that file alone, without credentials, into src, which leaves the downloaded notes and assets alone.
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           sparse-checkout: go.mod
           sparse-checkout-cone-mode: false
