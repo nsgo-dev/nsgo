@@ -152,9 +152,9 @@ func TestAlertFieldIsNamed(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
 	}
+	w := startTestWindow(t, func(*core.Scope) core.Node { return core.View{} }, Options{Title: "nsgo-alert-named", Width: 300, Height: 200})
 	var check func(accessible uintptr, property int32, value *byte) uintptr
 	purego.RegisterLibFunc(&check, gtkLib, "gtk_test_accessible_check_property")
-	w := startTestWindow(t, func(*core.Scope) core.Node { return core.View{} }, Options{Title: "nsgo-alert-named", Width: 300, Height: 200})
 	for _, tc := range []struct{ placeholder, want string }{{"Trip's name", "Trip's name"}, {"", "Rename"}} {
 		w.onLoop(t, func() {
 			w.showAlert(&driver.AlertConfig{ID: 1, Title: "Rename", Cancelable: true, Actions: []driver.AlertAction{{Label: "Save"}},
