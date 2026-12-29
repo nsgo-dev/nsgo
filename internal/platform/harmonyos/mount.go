@@ -741,7 +741,7 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 			return
 		}
 		// The host's clipset takes no sensitive mark yet (ShareOption.LOCALDEVICE is tracked in GitHub issues).
-		m.s.bridge.Call("clipset", it.Value, int(it.Count))
+		m.s.bridge.Call("clipset", clipsetArgs(it)...)
 	case driver.ItemClearClipboard:
 		// An ordinary HAP cannot read the pasteboard (ohos.permission.READ_PASTEBOARD is system_basic), so it cannot tell whether another app copied since, and an expiry leaves the text (tracked in GitHub issues).
 	case driver.ItemSetClipboardImage:

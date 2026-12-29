@@ -31,7 +31,7 @@ import {
   decorationThickness, underlineTopOffset, zigzagPoints, wavySegments, decorationDashes
 } from './SpanBackground';
 import {
-  CoalescingDispatcher, MeasureTextRequest, MeasureTextSize, clipPathCommands, fontFeatureOf, measureTextJSON, POINTER_PEN, POINTER_TOUCH, setClipboardWith, textShear, touchDeviceJSON
+  CoalescingDispatcher, MeasureTextRequest, MeasureTextSize, clipPathCommands, fontFeatureOf, measureTextJSON, POINTER_PEN, POINTER_TOUCH, setClipboardWith, textShear, touchDeviceJSON, writeClipboardData
 } from './HostBridge';
 import { canInsertInput, clampInputText, decideInputPaste } from './InputLimits';
 import {
@@ -1221,9 +1221,9 @@ class Bridge {
     }
   }
 
-  clipset(text: string, id: number): void {
+  clipset(text: string, id: number, html?: string): void {
     if (this.host !== undefined) {
-      this.host.clipset(text, id);
+      this.host.clipset(text, id, html);
     }
   }
 
@@ -1486,15 +1486,21 @@ struct Index {
     });
   }
 
-  // clipset replaces the clipboard with text and answers ItemSetClipboard when id > 0.
-  clipset(text: string, id: number): void {
+  // clipset replaces the clipboard with text (and optional HTML as an extra record) and answers ItemSetClipboard when id > 0.
+  clipset(text: string, id: number, html?: string): void {
     setClipboardWith(
       text,
       id,
-      (value: string): Promise<void> => {
-        const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, value);
-        return pasteboard.getSystemPasteboard().setData(data);
-      },
+      html,
+      (value: string, htmlValue: string): Promise<void> => writeClipboardData<pasteboard.PasteData>(
+        value,
+        htmlValue,
+        (plain: string): pasteboard.PasteData => pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, plain),
+        (data: pasteboard.PasteData, markup: string): void => {
+          data.addRecord(pasteboard.MIMETYPE_TEXT_HTML, markup);
+        },
+        (data: pasteboard.PasteData): Promise<void> => pasteboard.getSystemPasteboard().setData(data)
+      ),
       (errText: string): void => {
         console.error('NSGO harmony: clipboard: ' + errText);
       },

@@ -188,7 +188,7 @@ func (cx *Scope) ClearTextSelection() {
 
 // ClipboardOptions say how SetClipboard puts its text on the clipboard.
 type ClipboardOptions struct {
-	// HTML is the same content with its formatting, which goes on the clipboard beside the text, for the apps pasted into to take the one they can: a rich text editor the HTML and a plain field the text. HarmonyOS, mini programs and the terminal put the text alone.
+	// HTML is the same content with its formatting, which goes on the clipboard beside the text, for the apps pasted into to take the one they can: a rich text editor the HTML and a plain field the text. Mini programs and the terminal put the text alone.
 	HTML string
 	// Sensitive marks the text a secret, such as a password or a token: clipboard history, clipboard managers, other devices and the system's previews of it leave it out where the platform has a way to say so. iOS keeps it on the device (UIPasteboard's local-only option); macOS marks it concealed and transient (nspasteboard.org's types) and keeps it off other devices (Universal Clipboard); Android marks it sensitive (ClipDescription.EXTRA_IS_SENSITIVE, which Android 13 and later honor); Windows keeps it out of the clipboard's history, its cloud sync and clipboard monitors; Linux sets x-kde-passwordManagerHint, which KDE's Klipper and other managers honor. The web, HarmonyOS and mini programs put it on the clipboard unmarked.
 	Sensitive bool
