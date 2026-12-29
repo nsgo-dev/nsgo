@@ -1539,6 +1539,7 @@ type inputNode struct {
 	scroll            scroll.Tracker
 	platformScroll    Size // non-zero when platform reported its exact scrollable content size
 	onScroll          func(ScrollEvent)
+	reportHandOn      bool       // tell onScroll the kept view's offset after the commit's layout
 	deferredSelection *TextRange // selection queued while hidden before first creation
 }
 
@@ -1602,6 +1603,7 @@ type scrollNode struct {
 	latest        Point
 	waiting       bool
 	waitStop      func() bool
+	reportHandOn  bool // tell onScroll the kept view's offset after the commit's layout
 	appDragging   bool
 	hasAppDragEnd bool
 	appDragEndSeq uint32
@@ -4898,6 +4900,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 				t.changed = true
 			}
 			if in.onScroll != nil {
+				in.reportHandOn = false
 				e := t.inputScrollEvent(n, ev.Point)
 				t.within(n.owner, func() { in.onScroll(e) })
 			}

@@ -1596,3 +1596,72 @@ func TestContextMenuKeyNamesTheSelection(t *testing.T) {
 		}
 	}
 }
+
+func TestDataTableInDynamic(t *testing.T) {
+	var item *core.Signal[string]
+	var rev *core.Signal[int]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		item = core.NewSignal(cx, "a")
+		rev = core.NewSignal(cx, 0)
+		return core.Dynamic(func(*core.Scope) core.Node {
+			cur := item.Get()
+			rev.Get()
+			return datatable.DataTable{
+				Columns:  func() []datatable.Column { return []datatable.Column{{Key: "a", Title: "A", Width: 200}} },
+				RowCount: func() int { return 500 },
+				Text:     func(row, _ int) string { return fmt.Sprintf("%s-%03d", cur, row) },
+				Style:    core.Style{Width: core.Pt(300), Height: core.Pt(200)},
+			}
+		})
+	}, nsgotest.Size(400, 400))
+	scroll := app.Find("id:data-table-scroll")
+	scrollID := scroll.ID
+	app.Scroll("id:data-table-scroll", 3000)
+	app.Settle()
+
+	visibleRow := func(prefix string) string {
+		var shown []string
+		for i := range 500 {
+			s := fmt.Sprintf("%03d", i)
+			if app.Exists(fmt.Sprintf("text:%s-%s", prefix, s)) {
+				shown = append(shown, s)
+			}
+		}
+		if len(shown) == 0 {
+			return ""
+		}
+		return shown[len(shown)/2]
+	}
+	beforeRow := visibleRow("a")
+	if beforeRow == "" || beforeRow == "000" {
+		t.Fatalf("scrolled table shows row %q, want a scrolled row past 000", beforeRow)
+	}
+
+	// Switching items hands the scroll view on and must lay out rows in view, not row 0.
+	app.Post(func() { item.Set("b") })
+	app.Settle()
+	afterSwitch := app.Find("id:data-table-scroll")
+	if afterSwitch.ID != scrollID {
+		t.Fatalf("scroll view ID changed %d -> %d", scrollID, afterSwitch.ID)
+	}
+	if y := afterSwitch.Offset.Y; y != 0 && app.Exists("text:b-000") {
+		t.Fatalf("after switching item: the view is at %v, but the table lays out its first rows", y)
+	}
+	if !app.Exists("text:b-" + beforeRow) {
+		t.Fatalf("after switching item: expected row b-%s in view at offset %v", beforeRow, afterSwitch.Offset.Y)
+	}
+
+	// Rerunning the Dynamic for the same item must keep laying out rows in view.
+	app.Post(func() { rev.Set(1) })
+	app.Settle()
+	afterSame := app.Find("id:data-table-scroll")
+	if afterSame.ID != scrollID {
+		t.Fatalf("same-item rerun: scroll view ID changed %d -> %d", scrollID, afterSame.ID)
+	}
+	if y := afterSame.Offset.Y; y != 0 && app.Exists("text:b-000") {
+		t.Fatalf("after same-item rerun: the view is at %v, but the table lays out its first rows", y)
+	}
+	if !app.Exists("text:b-" + beforeRow) {
+		t.Fatalf("after same-item rerun: expected row b-%s in view at offset %v", beforeRow, afterSame.Offset.Y)
+	}
+}

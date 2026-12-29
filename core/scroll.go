@@ -275,6 +275,7 @@ func (t *Tree) reportScroll(n *node, p Point) {
 	}
 	d := sc.on.throttle
 	if d <= 0 {
+		sc.reportHandOn = false
 		t.within(n.owner, func() { n.h.scroll(p) })
 		return
 	}
@@ -293,6 +294,7 @@ func (t *Tree) reportScroll(n *node, p Point) {
 				}
 				sc.waiting = false
 				sc.waitStop = nil
+				sc.reportHandOn = false
 				sc.reported = clock.Now()
 				if n.h.scroll != nil && sc.on.onScroll != nil {
 					n.h.scroll(sc.latest)
@@ -301,6 +303,7 @@ func (t *Tree) reportScroll(n *node, p Point) {
 		})
 		return
 	}
+	sc.reportHandOn = false
 	sc.reported = now
 	t.within(n.owner, func() { n.h.scroll(p) })
 }
@@ -338,6 +341,7 @@ func (t *Tree) flushPendingScrollForPhase(n *node, kind driver.EventKind) {
 		sc.waitStop = nil
 	}
 	sc.waiting = false
+	sc.reportHandOn = false
 	sc.reported = n.owner.rt.clock.Now()
 	p := sc.latest
 	t.within(n.owner, func() { n.h.scroll(p) })

@@ -179,12 +179,12 @@ func (t *Tree) takeView(o, n *node) {
 		n.flags |= flagSentVSOwned
 	}
 	n.transformed = o.transformed
-	if os, ns := o.scroll, n.scroll; os != nil && ns != nil {
-		ns.sent, ns.sentContent, ns.sentFitted = os.sent, os.sentContent, os.sentFitted
-		ns.Tracker, ns.zoom, ns.latest, ns.reported = os.Tracker, os.zoom, os.latest, os.reported
+	t.takeBound(id, o, n)
+	if o.scroll != nil && n.scroll != nil {
+		t.takeScroll(o, n)
 	}
 	if oi, ni := o.input, n.input; oi != nil && ni != nil {
-		t.takeInput(oi, ni)
+		t.takeInput(n, oi, ni)
 		t.markResolve(n) // a multiline field measures its value
 	}
 	takeViewMenu(o, n)
@@ -199,16 +199,110 @@ func (t *Tree) takeView(o, n *node) {
 	t.mark(n)
 }
 
+// takeBound rewrites animated value bindings queued under n's temporary
+// ID onto the kept view's ID, and unbinds any old bindings n dropped.
+func (t *Tree) takeBound(oldID NodeID, o, n *node) {
+	if n.bound != nil {
+		kept := t.anim.ops[:0]
+		for _, op := range t.anim.ops {
+			if op.View == oldID {
+				continue
+			}
+			kept = append(kept, op)
+		}
+		clear(t.anim.ops[len(kept):])
+		t.anim.ops = kept
+	}
+	if o.bound == nil && n.bound == nil {
+		return
+	}
+	var want boundValues
+	if n.bound != nil {
+		want = *n.bound
+	}
+	if o.bound != nil {
+		cp := *o.bound
+		n.ownExtra().bound = &cp
+	} else if n.nodeExtra != &zeroExtra {
+		n.nodeExtra.bound = nil
+	}
+	t.rebind(n, want)
+}
+
+// takeScroll has scroll view n take what scroll view o's native view holds,
+// seeds fresh OffsetValues from its preserved offset, and tells n's OnScroll
+// where the view stands once this commit's layout has run.
+func (t *Tree) takeScroll(o, n *node) {
+	os, ns := o.scroll, n.scroll
+	ns.sent, ns.sentContent, ns.sentFitted = os.sent, os.sentContent, os.sentFitted
+	ns.Tracker, ns.zoom, ns.latest, ns.reported = os.Tracker, os.zoom, os.latest, os.reported
+	ns.dragging, ns.animating, ns.programmatic = os.dragging, os.animating, os.programmatic
+	if n.bound != nil && n.bound.scroll != (AnimatedXY{}) {
+		var ob AnimatedXY
+		if o.bound != nil {
+			ob = o.bound.scroll
+		}
+		if x := n.bound.scroll.X; x != nil && ob.X != x && ns.Offset.X != 0 {
+			x.Set(float64(ns.Offset.X))
+		}
+		if y := n.bound.scroll.Y; y != nil && ob.Y != y && ns.Offset.Y != 0 {
+			y.Set(float64(ns.Offset.Y))
+		}
+	}
+	if ns.on.onScroll != nil && (ns.Offset != (Point{}) || ns.on.offset != (Point{}) || ns.zoom != ns.config.ZoomScale) {
+		ns.reportHandOn = true
+		t.after(n, func() { t.reportHandedOnScroll(n) })
+	}
+}
+
+func (t *Tree) reportHandedOnScroll(n *node) {
+	sc := n.scroll
+	if sc == nil || !sc.reportHandOn || n.h.scroll == nil || sc.on.onScroll == nil {
+		return
+	}
+	sc.reportHandOn = false
+	if sc.waiting {
+		if sc.waitStop != nil {
+			sc.waitStop()
+			sc.waitStop = nil
+		}
+		sc.waiting = false
+	}
+	p := t.visibleScrollOffset(n)
+	if sc.on.throttle > 0 {
+		sc.latest = p
+		sc.reported = n.owner.rt.clock.Now()
+	}
+	e := n.scrollEvent(p)
+	e.Stale = false
+	sc.on.onScroll(e)
+}
+
 // takeInput has field ni take what field oi's view holds: what was sent
 // for it, and the text the user typed into an uncontrolled field, which
 // the view keeps with its selection. A controlled field shows its value.
-func (t *Tree) takeInput(oi, ni *inputNode) {
+func (t *Tree) takeInput(n *node, oi, ni *inputNode) {
 	ni.sent, ni.shown, ni.count, ni.edits, ni.rebased = oi.sent, oi.shown, oi.count, oi.edits, oi.rebased
 	if ni.valueFn == nil {
 		ni.value = oi.value
 	}
 	ni.scroll, ni.platformScroll = oi.scroll, oi.platformScroll
 	ni.reported, ni.reportedOK = oi.reported, oi.reportedOK
+	if ni.config.Multiline && ni.onScroll != nil && ni.scroll.Offset != (Point{}) {
+		ni.reportHandOn = true
+		t.after(n, func() { t.reportHandedOnInputScroll(n) })
+	}
+}
+
+func (t *Tree) reportHandedOnInputScroll(n *node) {
+	in := n.input
+	if in == nil || !in.reportHandOn || !in.config.Multiline || in.onScroll == nil {
+		return
+	}
+	in.reportHandOn = false
+	e := t.inputScrollEvent(n, in.scroll.Offset)
+	e.Stale = false
+	in.onScroll(e)
 }
 
 // takeFocus has n take o's place in the focus: the platform's focus
