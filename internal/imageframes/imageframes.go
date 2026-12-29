@@ -36,7 +36,7 @@ type Animation struct {
 
 	data   []byte
 	frames []frame
-	decode func(frame) (Picture, error)
+	decode func(*Player, frame) (Picture, error)
 }
 
 // frame is one frame of an Animation, small as a hostile file may hold one in a dozen bytes: where its blocks are in the file, and what its header says.
@@ -55,7 +55,7 @@ func Parse(data []byte, maxPixels int64) (*Animation, error) {
 	switch {
 	case bytes.HasPrefix(data, pngSignature):
 		err = a.parsePNG(maxPixels)
-	case bytes.HasPrefix(data, []byte("GIF87a")), bytes.HasPrefix(data, []byte("GIF89a")):
+	case bytes.HasPrefix(data, gif87aSignature), bytes.HasPrefix(data, gif89aSignature):
 		err = a.parseGIF(maxPixels)
 	case len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WEBP":
 		err = a.parseWebP(maxPixels)
@@ -93,9 +93,11 @@ func (a *Animation) Delays() []time.Duration {
 
 // Player composites an Animation's frames in order.
 type Player struct {
-	a      *Animation
-	next   int
-	canvas *Canvas
+	a         *Animation
+	next      int
+	canvas    *Canvas
+	pngFrames *PNGFrames
+	pngData   [][]byte
 }
 
 // Play returns a Player at the first frame.
@@ -103,7 +105,7 @@ func (a *Animation) Play() *Player { return &Player{a: a} }
 
 // Next draws the next frame and calls show with the canvas, which is the Player's: show copies what it keeps.
 func (p *Player) Next(show func(*image.RGBA)) error {
-	picture, err := p.a.picture(p.next)
+	picture, err := p.a.picture(p, p.next)
 	if err != nil {
 		return fmt.Errorf("image frames: frame %d: %w", p.next, err)
 	}
@@ -116,14 +118,14 @@ func (p *Player) Next(show func(*image.RGBA)) error {
 }
 
 // picture decodes frame i on its own. A codec's panic is an error.
-func (a *Animation) picture(i int) (p Picture, err error) {
+func (a *Animation) picture(pl *Player, i int) (p Picture, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("the decoder panicked: %v", r)
 		}
 	}()
 	f := a.frames[i]
-	p, err = a.decode(f)
+	p, err = a.decode(pl, f)
 	p.Replace, p.Dispose = f.replace, f.dispose
 	return p, err
 }

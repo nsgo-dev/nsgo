@@ -273,32 +273,42 @@ func (s *compileState) addError(pos token.Pos, str string) {
 	})
 }
 
+var (
+	internalRegionDirectiveBytes = []byte(internalRegionDirective)
+	internalRegionBeginBytes     = []byte("begin")
+	internalRegionEndBytes       = []byte("end")
+)
+
 // parseInternalRegion records the byte offsets of the internal region in src, the source of file, and
 // reports malformed internal region directives.
 func (cs *compileState) parseInternalRegion(file *token.File, src []byte) {
+	if !bytes.Contains(src, internalRegionDirectiveBytes) {
+		return
+	}
 	begin, end := -1, -1
 	var offset int
 	for line := range bytes.Lines(src) {
 		lineOffset := offset
 		offset += len(line)
 
-		directive := strings.TrimSpace(string(line))
-		arg, ok := strings.CutPrefix(directive, internalRegionDirective)
+		directive := bytes.TrimSpace(line)
+		arg, ok := bytes.CutPrefix(directive, internalRegionDirectiveBytes)
 		if !ok {
 			continue
 		}
 		// Skip another directive whose name merely starts with the same prefix.
-		if arg != "" && arg[0] != ' ' && arg[0] != '\t' {
+		if len(arg) > 0 && arg[0] != ' ' && arg[0] != '\t' {
 			continue
 		}
-		switch strings.TrimSpace(arg) {
-		case "begin":
+		trimmedArg := bytes.TrimSpace(arg)
+		switch {
+		case bytes.Equal(trimmedArg, internalRegionBeginBytes):
 			if begin >= 0 {
 				cs.addError(file.Pos(lineOffset), "at most one internal region can exist in a shader")
 				return
 			}
 			begin = lineOffset
-		case "end":
+		case bytes.Equal(trimmedArg, internalRegionEndBytes):
 			if end >= 0 {
 				cs.addError(file.Pos(lineOffset), "at most one internal region can exist in a shader")
 				return

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"io"
 	"time"
 
 	"golang.org/x/image/vp8"
@@ -22,6 +23,31 @@ type RIFFChunk struct {
 	Data []byte
 }
 
+func riffChunkID(b []byte) string {
+	switch binary.BigEndian.Uint32(b) {
+	case 'V'<<24 | 'P'<<16 | '8'<<8 | ' ':
+		return "VP8 "
+	case 'V'<<24 | 'P'<<16 | '8'<<8 | 'L':
+		return "VP8L"
+	case 'V'<<24 | 'P'<<16 | '8'<<8 | 'X':
+		return "VP8X"
+	case 'A'<<24 | 'N'<<16 | 'I'<<8 | 'M':
+		return "ANIM"
+	case 'A'<<24 | 'N'<<16 | 'M'<<8 | 'F':
+		return "ANMF"
+	case 'A'<<24 | 'L'<<16 | 'P'<<8 | 'H':
+		return "ALPH"
+	case 'I'<<24 | 'C'<<16 | 'C'<<8 | 'P':
+		return "ICCP"
+	case 'E'<<24 | 'X'<<16 | 'I'<<8 | 'F':
+		return "EXIF"
+	case 'X'<<24 | 'M'<<16 | 'P'<<8 | ' ':
+		return "XMP "
+	default:
+		return string(b[:4])
+	}
+}
+
 // NextRIFFChunk reads the chunk at pos and returns where the next one starts; ok is false when the data ends first.
 func NextRIFFChunk(data []byte, pos int) (c RIFFChunk, next int, ok bool) {
 	b := data[pos:]
@@ -33,7 +59,7 @@ func NextRIFFChunk(data []byte, pos int) (c RIFFChunk, next int, ok bool) {
 		return c, pos, false
 	}
 	end := 8 + int(n)
-	c = RIFFChunk{ID: string(b[:4]), Data: b[8:end]}
+	c = RIFFChunk{ID: riffChunkID(b[:4]), Data: b[8:end]}
 	// A chunk of odd length is padded, which some encoders leave out of the last one.
 	return c, pos + min(end+int(n&1), len(b)), true
 }
@@ -142,7 +168,7 @@ func (a *Animation) parseWebP(maxPixels int64) error {
 		if len(a.frames) == 0 {
 			return fmt.Errorf("%w: an animation without frames", errWebP)
 		}
-		a.decode = func(f frame) (Picture, error) {
+		a.decode = func(_ *Player, f frame) (Picture, error) {
 			w, err := ParseWebPFrame(a.data[f.start:f.end])
 			if err != nil {
 				return Picture{}, err
@@ -166,7 +192,7 @@ func (a *Animation) parseWebP(maxPixels int64) error {
 	}
 	still.Rect = image.Rect(0, 0, w, h)
 	a.frames = []frame{{replace: true}}
-	a.decode = func(frame) (Picture, error) {
+	a.decode = func(*Player, frame) (Picture, error) {
 		m, err := still.decode()
 		return Picture{Image: m}, err
 	}
@@ -190,20 +216,28 @@ func (f *WebPFrame) size() (w, h int, err error) {
 
 // decode decodes the frame's picture, checking that its size is Rect's before allocating its pixels. It expands lossy VP8's video-range planes for Go's full-range YCbCr conversion.
 func (f *WebPFrame) decode() (image.Image, error) {
-	w, h, err := f.size()
-	if err != nil {
-		return nil, err
-	}
-	if w != f.Rect.Dx() || h != f.Rect.Dy() {
-		return nil, fmt.Errorf("%w: a %v frame holds a %d×%d picture", errWebP, f.Rect.Size(), w, h)
-	}
 	if f.VP8L != nil {
+		c, err := vp8l.DecodeConfig(bytes.NewReader(f.VP8L))
+		if err != nil {
+			return nil, err
+		}
+		if c.Width != f.Rect.Dx() || c.Height != f.Rect.Dy() {
+			return nil, fmt.Errorf("%w: a %v frame holds a %d×%d picture", errWebP, f.Rect.Size(), c.Width, c.Height)
+		}
 		return vp8l.Decode(bytes.NewReader(f.VP8L))
+	}
+	if f.VP8 == nil {
+		return nil, fmt.Errorf("%w: a frame without a picture", errWebP)
 	}
 	d := vp8.NewDecoder()
 	d.Init(bytes.NewReader(f.VP8), len(f.VP8))
-	if _, err := d.DecodeFrameHeader(); err != nil {
+	hdr, err := d.DecodeFrameHeader()
+	if err != nil {
 		return nil, err
+	}
+	w, h := hdr.Width, hdr.Height
+	if w != f.Rect.Dx() || h != f.Rect.Dy() {
+		return nil, fmt.Errorf("%w: a %v frame holds a %d×%d picture", errWebP, f.Rect.Size(), w, h)
 	}
 	m, err := d.DecodeFrame()
 	if err != nil {
@@ -218,6 +252,45 @@ func (f *WebPFrame) decode() (image.Image, error) {
 		return nil, err
 	}
 	return &image.NYCbCrA{YCbCr: *m, A: alpha, AStride: w}, nil
+}
+
+type vp8lAlphaReader struct {
+	hdr  [5]byte
+	pos  int
+	rest []byte
+}
+
+func (r *vp8lAlphaReader) Read(p []byte) (int, error) {
+	if r.pos < len(r.hdr) {
+		n := copy(p, r.hdr[r.pos:])
+		r.pos += n
+		if n < len(p) && len(r.rest) > 0 {
+			m := copy(p[n:], r.rest)
+			r.rest = r.rest[m:]
+			n += m
+		}
+		return n, nil
+	}
+	if len(r.rest) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(p, r.rest)
+	r.rest = r.rest[n:]
+	return n, nil
+}
+
+func (r *vp8lAlphaReader) ReadByte() (byte, error) {
+	if r.pos < len(r.hdr) {
+		b := r.hdr[r.pos]
+		r.pos++
+		return b, nil
+	}
+	if len(r.rest) == 0 {
+		return 0, io.EOF
+	}
+	b := r.rest[0]
+	r.rest = r.rest[1:]
+	return b, nil
 }
 
 // decodeAlpha decodes the data of an ALPH chunk: a byte of flags, then the alpha of w by h pixels, raw or as the green of a VP8L picture without its header.
@@ -235,15 +308,17 @@ func decodeAlpha(b []byte, w, h int) ([]byte, error) {
 		alpha = bytes.Clone(b[:w*h])
 	case 1:
 		// A VP8L header is a signature, 14 bits of width and of height, each less one, and four bits unused here. VP8's sizes fit them.
-		header := binary.LittleEndian.AppendUint32([]byte{0x2f}, uint32(w-1)|uint32(h-1)<<14)
-		m, err := vp8l.Decode(bytes.NewReader(append(header, b...)))
+		r := vp8lAlphaReader{rest: b}
+		r.hdr[0] = 0x2f
+		binary.LittleEndian.PutUint32(r.hdr[1:], uint32(w-1)|uint32(h-1)<<14)
+		m, err := vp8l.Decode(&r)
 		if err != nil {
 			return nil, err
 		}
 		pix := m.(*image.NRGBA).Pix
 		alpha = make([]byte, w*h)
-		for i := range alpha {
-			alpha[i] = pix[4*i+1]
+		for i, j := 0, 1; i < len(alpha); i, j = i+1, j+4 {
+			alpha[i] = pix[j]
 		}
 	default:
 		return nil, errWebP
@@ -254,23 +329,67 @@ func decodeAlpha(b []byte, w, h int) ([]byte, error) {
 
 // unfilterAlpha adds to each byte its prediction from those left of it and above. Every filter predicts the first row from the left and the first column from above.
 func unfilterAlpha(alpha []byte, w int, filter byte) {
-	if filter == 0 {
+	if filter == 0 || w <= 0 || len(alpha) == 0 {
 		return
 	}
-	for i := 1; i < w; i++ {
-		alpha[i] += alpha[i-1]
+	if w <= len(alpha) {
+		first := alpha[:w]
+		prev := first[0]
+		for i := 1; i < len(first); i++ {
+			prev += first[i]
+			first[i] = prev
+		}
 	}
-	for y := w; y < len(alpha); y += w {
-		row, above := alpha[y:y+w], alpha[y-w:y]
-		row[0] += above[0]
-		for x := 1; x < w; x++ {
-			switch filter {
-			case 1:
-				row[x] += row[x-1]
-			case 2:
+	switch filter {
+	case 1:
+		for y := w; y < len(alpha); y += w {
+			row := alpha[y : y+w : y+w]
+			prev := row[0] + alpha[y-w]
+			row[0] = prev
+			for x := 1; x < len(row); x++ {
+				prev += row[x]
+				row[x] = prev
+			}
+		}
+	case 2:
+		for y := w; y < len(alpha); y += w {
+			row := alpha[y : y+w : y+w]
+			above := alpha[y-w : y : y]
+			x := 0
+			for ; x+7 < len(row); x += 8 {
+				r := row[x : x+8 : x+8]
+				a := above[x : x+8 : x+8]
+				r[0] += a[0]
+				r[1] += a[1]
+				r[2] += a[2]
+				r[3] += a[3]
+				r[4] += a[4]
+				r[5] += a[5]
+				r[6] += a[6]
+				r[7] += a[7]
+			}
+			for ; x < len(row); x++ {
 				row[x] += above[x]
-			case 3:
-				row[x] += uint8(min(max(int(row[x-1])+int(above[x])-int(above[x-1]), 0), 255))
+			}
+		}
+	case 3:
+		for y := w; y < len(alpha); y += w {
+			row := alpha[y : y+w : y+w]
+			above := alpha[y-w : y : y]
+			prev := row[0] + above[0]
+			row[0] = prev
+			prevAbove := above[0]
+			for x := 1; x < len(row); x++ {
+				curAbove := above[x]
+				pred := int(prev) + int(curAbove) - int(prevAbove)
+				if pred < 0 {
+					pred = 0
+				} else if pred > 255 {
+					pred = 255
+				}
+				prev = row[x] + byte(pred)
+				row[x] = prev
+				prevAbove = curAbove
 			}
 		}
 	}

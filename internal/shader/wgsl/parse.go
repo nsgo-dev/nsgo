@@ -46,7 +46,7 @@ type (
 )
 
 func (e *identExpr) at() int  { return e.pos }
-func (e *litExpr) at() int    { return e.tok.pos }
+func (e *litExpr) at() int    { return int(e.tok.pos) }
 func (e *unaryExpr) at() int  { return e.pos }
 func (e *binaryExpr) at() int { return e.pos }
 func (e *callExpr) at() int   { return e.fn.pos }
@@ -226,8 +226,9 @@ func parseWithOffset(src string, pipeline bool, posBase int) (*module, error) {
 		return nil, err
 	}
 	if posBase != 0 {
+		base := int32(posBase)
 		for i := range toks {
-			toks[i].pos += posBase
+			toks[i].pos += base
 		}
 	}
 	p := &parser{toks: toks, pipeline: pipeline, templates: templateLists(toks)}
@@ -294,7 +295,7 @@ func (p *parser) accept(text string) bool {
 func (p *parser) expect(text string) lexeme {
 	t := p.peek()
 	if !p.accept(text) {
-		fail(t.pos, "expected %s, found %s", quote(text), describe(t))
+		fail(int(t.pos), "expected %s, found %s", quote(text), describe(t))
 	}
 	return t
 }
@@ -302,10 +303,10 @@ func (p *parser) expect(text string) lexeme {
 func (p *parser) ident() lexeme {
 	t := p.next()
 	if t.kind != tIdent {
-		fail(t.pos, "expected a name, found %s", describe(t))
+		fail(int(t.pos), "expected a name, found %s", describe(t))
 	}
 	if isReserved(t.text) {
-		fail(t.pos, "%s is a reserved word", t.text)
+		fail(int(t.pos), "%s is a reserved word", t.text)
 	}
 	return t
 }
@@ -319,7 +320,10 @@ func describe(t lexeme) string {
 	case tIdent, tPunct:
 		return quote(t.text)
 	}
-	return "the number " + t.text + t.suffix
+	if t.suffix != 0 {
+		return "the number " + t.text + string(t.suffix)
+	}
+	return "the number " + t.text
 }
 
 func isReserved(s string) bool {
@@ -339,15 +343,15 @@ func (p *parser) attrs() []attr {
 		at := p.next()
 		name := p.next()
 		if name.kind != tIdent {
-			fail(name.pos, "expected an attribute's name, found %s", describe(name))
+			fail(int(name.pos), "expected an attribute's name, found %s", describe(name))
 		}
-		a := attr{name: name.text, pos: at.pos}
+		a := attr{name: name.text, pos: int(at.pos)}
 		if p.accept("(") {
 			for depth := 1; depth > 0; {
 				t := p.next()
 				switch {
 				case t.kind == tEOF:
-					fail(t.pos, "the attribute's arguments are not closed")
+					fail(int(t.pos), "the attribute's arguments are not closed")
 				case t.text == "(" && t.kind == tPunct:
 					depth++
 				case t.text == ")" && t.kind == tPunct:
@@ -380,7 +384,7 @@ func (p *parser) topLevel(m *module) {
 		return
 	case p.is("enable") && p.pipeline && len(attrs) == 0:
 		if len(m.order) > 0 || len(m.fns) > 0 {
-			fail(t.pos, "an enable directive comes before the module's declarations")
+			fail(int(t.pos), "an enable directive comes before the module's declarations")
 		}
 		p.next()
 		for {
@@ -389,7 +393,7 @@ func (p *parser) topLevel(m *module) {
 			case "wgpu_ray_query":
 				m.rayQuery = true
 			default:
-				fail(ext.pos, "the extension %s is not supported", ext.text)
+				fail(int(ext.pos), "the extension %s is not supported", ext.text)
 			}
 			if !p.accept(",") || p.is(";") {
 				break
@@ -398,7 +402,7 @@ func (p *parser) topLevel(m *module) {
 		p.expect(";")
 		return
 	case p.is("enable"), p.is("requires"), p.is("diagnostic"):
-		fail(t.pos, "a shader takes no %s directive", t.text)
+		fail(int(t.pos), "a shader takes no %s directive", t.text)
 	}
 	if len(attrs) > 0 {
 		if p.pipeline && p.is("var") {
@@ -425,41 +429,41 @@ func (p *parser) topLevel(m *module) {
 		p.next()
 		name := p.ident()
 		p.expect("=")
-		a := &aliasDecl{name: name.text, typ: p.typ(), pos: name.pos}
+		a := &aliasDecl{name: name.text, typ: p.typ(), pos: int(name.pos)}
 		p.expect(";")
 		m.aliases = append(m.aliases, a)
 		m.order = append(m.order, a)
 	case p.is("const_assert"):
 		p.next()
-		a := &assertStmt{x: p.expr(), pos: t.pos}
+		a := &assertStmt{x: p.expr(), pos: int(t.pos)}
 		p.expect(";")
 		m.asserts = append(m.asserts, a)
 	case p.is("const"), p.is("var"), p.is("override"), p.is("let"):
 		if p.is("override") {
-			fail(t.pos, "a shader declares no overrides: set its values through uniforms")
+			fail(int(t.pos), "a shader declares no overrides: set its values through uniforms")
 		}
 		if p.is("let") {
-			fail(t.pos, "let declares values in functions only; declare a const")
+			fail(int(t.pos), "let declares values in functions only; declare a const")
 		}
 		d := p.decl()
 		p.expect(";")
 		m.globals = append(m.globals, d)
 		m.order = append(m.order, d)
 	default:
-		fail(t.pos, "expected a declaration, found %s", describe(t))
+		fail(int(t.pos), "expected a declaration, found %s", describe(t))
 	}
 }
 
 func (p *parser) fn() *fnDecl {
 	p.expect("fn")
 	name := p.ident()
-	f := &fnDecl{name: name.text, pos: name.pos}
+	f := &fnDecl{name: name.text, pos: int(name.pos)}
 	p.expect("(")
 	for !p.is(")") {
 		pattrs := p.attrs()
 		pn := p.ident()
 		p.expect(":")
-		f.params = append(f.params, param{name: pn.text, typ: p.typ(), attrs: pattrs, pos: pn.pos})
+		f.params = append(f.params, param{name: pn.text, typ: p.typ(), attrs: pattrs, pos: int(pn.pos)})
 		if !p.accept(",") {
 			break
 		}
@@ -476,13 +480,13 @@ func (p *parser) fn() *fnDecl {
 func (p *parser) structDecl() *structDecl {
 	p.expect("struct")
 	name := p.ident()
-	s := &structDecl{name: name.text, pos: name.pos}
+	s := &structDecl{name: name.text, pos: int(name.pos)}
 	p.expect("{")
 	for !p.is("}") {
 		mattrs := p.attrs()
 		mn := p.ident()
 		p.expect(":")
-		s.members = append(s.members, member{name: mn.text, typ: p.typ(), attrs: mattrs, pos: mn.pos})
+		s.members = append(s.members, member{name: mn.text, typ: p.typ(), attrs: mattrs, pos: int(mn.pos)})
 		if !p.accept(",") {
 			break
 		}
@@ -506,7 +510,7 @@ func isTemplateName(name string) bool {
 
 func (p *parser) typ() *typeExpr {
 	name := p.ident()
-	t := &typeExpr{name: name.text, pos: name.pos}
+	t := &typeExpr{name: name.text, pos: int(name.pos)}
 	if p.is("<") {
 		t.args = p.template()
 	}
@@ -550,7 +554,7 @@ func (p *parser) isTemplateEnd() bool {
 func (p *parser) closeTemplate() {
 	t := p.peek()
 	if t.kind != tPunct || t.text == "" || t.text[0] != '>' {
-		fail(t.pos, "expected '>' closing the template, found %s", describe(t))
+		fail(int(t.pos), "expected '>' closing the template, found %s", describe(t))
 	}
 	if t.text == ">" {
 		p.i++
@@ -563,10 +567,13 @@ func (p *parser) closeTemplate() {
 
 func (p *parser) block() *block {
 	t := p.expect("{")
-	b := &block{pos: t.pos}
+	b := &block{pos: int(t.pos)}
+	if !p.is("}") {
+		b.stmts = make([]stmt, 0, 4)
+	}
 	for !p.is("}") {
 		if p.peek().kind == tEOF {
-			fail(p.peek().pos, "the block is not closed")
+			fail(int(p.peek().pos), "the block is not closed")
 		}
 		if s := p.stmt(); s != nil {
 			b.stmts = append(b.stmts, s)
@@ -586,7 +593,7 @@ func (p *parser) stmt() stmt {
 		return p.block()
 	case p.is("return"):
 		p.next()
-		s := &returnStmt{pos: t.pos}
+		s := &returnStmt{pos: int(t.pos)}
 		if !p.is(";") {
 			s.x = p.expr()
 		}
@@ -596,7 +603,7 @@ func (p *parser) stmt() stmt {
 		return p.ifStmt()
 	case p.is("for"):
 		p.next()
-		s := &forStmt{pos: t.pos}
+		s := &forStmt{pos: int(t.pos)}
 		p.expect("(")
 		if !p.is(";") {
 			s.init = p.simple()
@@ -614,28 +621,28 @@ func (p *parser) stmt() stmt {
 		return s
 	case p.is("while"):
 		p.next()
-		s := &whileStmt{pos: t.pos, cond: p.expr()}
+		s := &whileStmt{pos: int(t.pos), cond: p.expr()}
 		s.body = p.block()
 		return s
 	case p.is("loop"):
 		p.next()
-		return p.loop(t.pos)
+		return p.loop(int(t.pos))
 	case p.is("switch"):
 		return p.switchStmt()
 	case p.is("break"), p.is("continue"), p.is("discard"):
 		p.next()
 		if t.text == "break" && p.is("if") {
-			fail(t.pos, "break if ends a continuing block only")
+			fail(int(t.pos), "break if ends a continuing block only")
 		}
 		p.expect(";")
-		return &branchStmt{kind: t.text, pos: t.pos}
+		return &branchStmt{kind: t.text, pos: int(t.pos)}
 	case p.is("const_assert"):
 		p.next()
-		s := &assertStmt{x: p.expr(), pos: t.pos}
+		s := &assertStmt{x: p.expr(), pos: int(t.pos)}
 		p.expect(";")
 		return s
 	case p.is("continuing"):
-		fail(t.pos, "continuing comes last in a loop's body only")
+		fail(int(t.pos), "continuing comes last in a loop's body only")
 	}
 	s := p.simple()
 	p.expect(";")
@@ -652,7 +659,7 @@ func (p *parser) simple() stmt {
 	case p.is("_"):
 		p.next()
 		p.expect("=")
-		return &assignStmt{op: "=", rhs: p.expr(), pos: t.pos}
+		return &assignStmt{op: "=", rhs: p.expr(), pos: int(t.pos)}
 	}
 	lhs := p.unary()
 	op := p.peek()
@@ -660,22 +667,22 @@ func (p *parser) simple() stmt {
 		switch op.text {
 		case "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=":
 			p.next()
-			return &assignStmt{lhs: lhs, op: op.text, rhs: p.expr(), pos: t.pos}
+			return &assignStmt{lhs: lhs, op: op.text, rhs: p.expr(), pos: int(t.pos)}
 		case "++", "--":
 			p.next()
-			return &incStmt{lhs: lhs, op: op.text, pos: t.pos}
+			return &incStmt{lhs: lhs, op: op.text, pos: int(t.pos)}
 		}
 	}
 	if c, ok := lhs.(*callExpr); ok {
 		return &callStmt{call: c}
 	}
-	fail(t.pos, "the expression is evaluated but not used")
+	fail(int(t.pos), "the expression is evaluated but not used")
 	return nil
 }
 
 func (p *parser) decl() *declStmt {
 	t := p.next()
-	d := &declStmt{kind: t.text, pos: t.pos}
+	d := &declStmt{kind: t.text, pos: int(t.pos)}
 	if t.text == "var" && p.is("<") {
 		p.next()
 		d.space = p.ident().text
@@ -685,7 +692,7 @@ func (p *parser) decl() *declStmt {
 		p.closeTemplate()
 	}
 	name := p.ident()
-	d.name, d.pos = name.text, name.pos
+	d.name, d.pos = name.text, int(name.pos)
 	if p.accept(":") {
 		d.typ = p.typ()
 	}
@@ -697,7 +704,7 @@ func (p *parser) decl() *declStmt {
 
 func (p *parser) ifStmt() *ifStmt {
 	t := p.expect("if")
-	s := &ifStmt{cond: p.expr(), pos: t.pos}
+	s := &ifStmt{cond: p.expr(), pos: int(t.pos)}
 	s.then = p.block()
 	if p.accept("else") {
 		if p.is("if") {
@@ -711,18 +718,18 @@ func (p *parser) ifStmt() *ifStmt {
 
 func (p *parser) loop(pos int) *loopStmt {
 	open := p.expect("{")
-	s := &loopStmt{pos: pos, body: &block{pos: open.pos}}
+	s := &loopStmt{pos: pos, body: &block{pos: int(open.pos)}}
 	for !p.is("}") {
 		if p.peek().kind == tEOF {
-			fail(p.peek().pos, "the loop is not closed")
+			fail(int(p.peek().pos), "the loop is not closed")
 		}
 		if p.is("continuing") {
 			p.next()
 			c := p.expect("{")
-			s.continuing = &block{pos: c.pos}
+			s.continuing = &block{pos: int(c.pos)}
 			for !p.is("}") {
 				if p.peek().kind == tEOF {
-					fail(p.peek().pos, "the continuing block is not closed")
+					fail(int(p.peek().pos), "the continuing block is not closed")
 				}
 				if p.is("break") && p.peekAt(1).text == "if" {
 					p.next()
@@ -730,7 +737,7 @@ func (p *parser) loop(pos int) *loopStmt {
 					s.breakIf = p.expr()
 					p.expect(";")
 					if !p.is("}") {
-						fail(p.peek().pos, "break if ends its continuing block")
+						fail(int(p.peek().pos), "break if ends its continuing block")
 					}
 					break
 				}
@@ -740,7 +747,7 @@ func (p *parser) loop(pos int) *loopStmt {
 			}
 			p.expect("}")
 			if !p.is("}") {
-				fail(p.peek().pos, "continuing comes last in a loop's body")
+				fail(int(p.peek().pos), "continuing comes last in a loop's body")
 			}
 			break
 		}
@@ -754,7 +761,7 @@ func (p *parser) loop(pos int) *loopStmt {
 
 func (p *parser) switchStmt() *switchStmt {
 	t := p.expect("switch")
-	s := &switchStmt{x: p.expr(), pos: t.pos}
+	s := &switchStmt{x: p.expr(), pos: int(t.pos)}
 	p.attrs()
 	p.expect("{")
 	for !p.is("}") {
@@ -774,7 +781,7 @@ func (p *parser) switchStmt() *switchStmt {
 				}
 			}
 		default:
-			fail(p.peek().pos, "expected case or default, found %s", describe(p.peek()))
+			fail(int(p.peek().pos), "expected case or default, found %s", describe(p.peek()))
 		}
 		p.accept(":")
 		c.body = p.block()
@@ -840,19 +847,19 @@ func (p *parser) binary(min int) (expr, lexeme) {
 			return x, last
 		}
 		if !takesBare(t.text, last.text) {
-			failMix(t.pos, last, t)
+			failMix(int(t.pos), last, t)
 		}
 		p.next()
 		y, right := p.binary(prec + 1)
 		if !takesBare(t.text, right.text) {
-			failMix(right.pos, t, right)
+			failMix(int(right.pos), t, right)
 		}
-		if next := p.peek(); p.templates[t.pos] {
+		if next := p.peek(); p.templates != nil && p.templates[int(t.pos)] {
 			if nextPrec, ok := binaryPrecedence(next.text); next.kind != tPunct || !ok || nextPrec != precRelational {
-				fail(t.pos, "WGSL reads this < and the > after it as a template list: add parentheses around the comparison")
+				fail(int(t.pos), "WGSL reads this < and the > after it as a template list: add parentheses around the comparison")
 			}
 		}
-		x, last = &binaryExpr{op: t.text, x: x, y: y, pos: t.pos}, t
+		x, last = &binaryExpr{op: t.text, x: x, y: y, pos: int(t.pos)}, t
 	}
 }
 
@@ -887,8 +894,9 @@ func failMix(pos int, first, second lexeme) {
 // templateLists returns the positions of the < that open a template list by WGSL's rules, which look only at the tokens: a < after an identifier with a > to match, whatever the identifier names.
 func templateLists(toks []lexeme) map[int]bool {
 	type open struct{ pos, depth int }
-	found := map[int]bool{}
-	var pending []open
+	var found map[int]bool
+	var pendingBuf [8]open
+	pending := pendingBuf[:0]
 	depth := 0
 	drop := func() {
 		for len(pending) > 0 && pending[len(pending)-1].depth >= depth {
@@ -902,13 +910,16 @@ func templateLists(toks []lexeme) map[int]bool {
 		switch t.text {
 		case "<":
 			if i > 0 && toks[i-1].kind == tIdent {
-				pending = append(pending, open{t.pos, depth})
+				pending = append(pending, open{int(t.pos), depth})
 			}
 		case ">", ">>", ">=", ">>=":
 			closed := false
 			for range strings.Count(t.text, ">") {
 				n := len(pending)
 				if closed = n > 0 && pending[n-1].depth == depth; closed {
+					if found == nil {
+						found = make(map[int]bool, 8)
+					}
 					found[pending[n-1].pos] = true
 					pending = pending[:n-1]
 				}
@@ -936,10 +947,10 @@ func (p *parser) unary() expr {
 		switch t.text {
 		case "-", "!", "~":
 			p.next()
-			return &unaryExpr{op: t.text, x: p.unary(), pos: t.pos}
+			return &unaryExpr{op: t.text, x: p.unary(), pos: int(t.pos)}
 		case "&", "*":
 			p.next()
-			return &unaryExpr{op: t.text, x: p.unary(), pos: t.pos}
+			return &unaryExpr{op: t.text, x: p.unary(), pos: int(t.pos)}
 		}
 	}
 	return p.postfix(p.primary())
@@ -957,20 +968,20 @@ func (p *parser) primary() expr {
 			return &litExpr{tok: t}
 		}
 		p.next()
-		fn := &typeExpr{name: t.text, pos: t.pos}
 		if isTemplateName(t.text) && p.is("<") {
-			fn.args = p.template()
+			fn := &typeExpr{name: t.text, args: p.template(), pos: int(t.pos)}
+			if p.is("(") {
+				return &callExpr{fn: fn, args: p.args()}
+			}
+			fail(int(t.pos), "the type %s is not called", t.text)
 		}
 		if p.is("(") {
-			return &callExpr{fn: fn, args: p.args()}
-		}
-		if fn.args != nil {
-			fail(t.pos, "the type %s is not called", t.text)
+			return &callExpr{fn: &typeExpr{name: t.text, pos: int(t.pos)}, args: p.args()}
 		}
 		if isReserved(t.text) {
-			fail(t.pos, "expected an expression, found %s", describe(t))
+			fail(int(t.pos), "expected an expression, found %s", describe(t))
 		}
-		return &identExpr{name: t.text, pos: t.pos}
+		return &identExpr{name: t.text, pos: int(t.pos)}
 	case tPunct:
 		if t.text == "(" {
 			p.next()
@@ -979,16 +990,26 @@ func (p *parser) primary() expr {
 			return x
 		}
 	}
-	fail(t.pos, "expected an expression, found %s", describe(t))
+	fail(int(t.pos), "expected an expression, found %s", describe(t))
 	return nil
 }
 
 func (p *parser) args() []expr {
 	p.expect("(")
-	var args []expr
-	for !p.is(")") {
+	if p.is(")") {
+		p.next()
+		return nil
+	}
+	first := p.expr()
+	if !p.accept(",") || p.is(")") {
+		p.expect(")")
+		return []expr{first}
+	}
+	args := make([]expr, 1, 4)
+	args[0] = first
+	for {
 		args = append(args, p.expr())
-		if !p.accept(",") {
+		if !p.accept(",") || p.is(")") {
 			break
 		}
 	}
@@ -1003,13 +1024,13 @@ func (p *parser) postfix(x expr) expr {
 		case p.accept("."):
 			name := p.next()
 			if name.kind != tIdent {
-				fail(name.pos, "expected a member's name, found %s", describe(name))
+				fail(int(name.pos), "expected a member's name, found %s", describe(name))
 			}
-			x = &memberExpr{x: x, name: name.text, pos: name.pos}
+			x = &memberExpr{x: x, name: name.text, pos: int(name.pos)}
 		case p.accept("["):
 			i := p.expr()
 			p.expect("]")
-			x = &indexExpr{x: x, i: i, pos: t.pos}
+			x = &indexExpr{x: x, i: i, pos: int(t.pos)}
 		default:
 			return x
 		}

@@ -12,7 +12,13 @@ import (
 	"time"
 )
 
-var errGIF = errors.New("invalid GIF")
+var (
+	errGIF            = errors.New("invalid GIF")
+	gif87aSignature   = []byte("GIF87a")
+	gif89aSignature   = []byte("GIF89a")
+	gifNetscapePrefix = []byte("\xff\x0bNETSCAPE2.0\x03\x01")
+	gifAnimextsPrefix = []byte("\xff\x0bANIMEXTS1.0\x03\x01")
+)
 
 // GIFPlays converts a GIF's loop count, which counts repetitions after the first play, into plays; a negative one is a GIF without a count, which plays once.
 func GIFPlays(loops int) int {
@@ -94,7 +100,7 @@ scan:
 				default:
 					next.dispose = Keep
 				}
-			case bytes.HasPrefix(b, []byte("\xff\x0bNETSCAPE2.0\x03\x01")), bytes.HasPrefix(b, []byte("\xff\x0bANIMEXTS1.0\x03\x01")):
+			case bytes.HasPrefix(b, gifNetscapePrefix), bytes.HasPrefix(b, gifAnimextsPrefix):
 				loops = int(binary.LittleEndian.Uint16(b[15:]))
 			}
 			pos = end
@@ -127,7 +133,9 @@ scan:
 		a.Plays = GIFPlays(loops)
 	}
 	colors := data[13 : 13+global]
-	a.decode = func(f frame) (Picture, error) { return gifPicture(data[f.start:f.end], colors, f.transparent) }
+	a.decode = func(_ *Player, f frame) (Picture, error) {
+		return gifPicture(data[f.start:f.end], colors, f.transparent)
+	}
 	return nil
 }
 

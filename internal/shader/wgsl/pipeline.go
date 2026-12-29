@@ -17,21 +17,22 @@ const maxPipelineSourceBytes = 256 << 10
 
 var pipelineBuiltinsCache struct {
 	once sync.Once
-	mod  *module
+	rb   *resolvedBuiltins
 }
 
-// pipelineBuiltins parses the shared WGSL built-in helper structs and functions
-// once, shifting their source positions past maxPipelineSourceBytes so every
-// checker pos < c.user check treats them as compiler-internal declarations.
-func pipelineBuiltins() *module {
+// pipelineBuiltins parses and resolves the shared WGSL built-in helper structs
+// and function signatures once, shifting their source positions past
+// maxPipelineSourceBytes so every checker pos < c.user check treats them as
+// compiler-internal declarations.
+func pipelineBuiltins() *resolvedBuiltins {
 	pipelineBuiltinsCache.once.Do(func() {
 		m, err := parseWithOffset(wgslBuiltinSource(), true, maxPipelineSourceBytes+1)
 		if err != nil {
 			panic("wgsl: invalid built-in helper source: " + err.Error())
 		}
-		pipelineBuiltinsCache.mod = m
+		pipelineBuiltinsCache.rb = resolveBuiltins(m)
 	})
-	return pipelineBuiltinsCache.mod
+	return pipelineBuiltinsCache.rb
 }
 
 // PipelineProgram is a compiled 3D GPU WGSL module containing @vertex, @fragment, and/or @compute entry points and explicit @group/@binding resource declarations.
@@ -146,6 +147,7 @@ func findPipelineEntry(entries []*fnDecl, stage, name string) *fnDecl {
 }
 
 func compilePipelineModule(m *module, src string) *PipelineProgram {
+	bm := pipelineBuiltins()
 	c := &checker{
 		m:        m,
 		user:     len(src),
@@ -153,26 +155,36 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 		rayQuery: m.rayQuery,
 		prog:     &shaderir.Program{},
 	}
-	c.global = &scope{names: map[string]*symbol{}}
+	c.global = &scope{names: make(map[string]*symbol, len(bm.structs)+len(bm.fns)+len(m.order)+8)}
 	c.scope = c.global
 	c.uniforms = map[string]uniformInfo{}
 	p := c.prog
 
 	// 1. Aliases and structs (in source order so structs may reference aliases and earlier structs),
 	// followed by built-in helper result structs (__modf_result_*, __frexp_result_*).
-	bm := pipelineBuiltins()
 	for _, decl := range m.order {
 		switch d := decl.(type) {
 		case *aliasDecl:
 			c.declare(d.name, d.pos, &symbol{kind: symType, t: c.resolveType(d.typ)})
 		case *structDecl:
-			st := &structType{name: d.name}
-			seen := map[string]bool{}
+			st := &structType{name: d.name, fields: make([]structField, 0, len(d.members))}
+			var seen map[string]bool
+			if len(d.members) > 8 {
+				seen = make(map[string]bool, len(d.members))
+			}
 			for i, mb := range d.members {
-				if seen[mb.name] {
-					fail(mb.pos, "struct %s declares member %s twice", d.name, mb.name)
+				if seen != nil {
+					if seen[mb.name] {
+						fail(mb.pos, "struct %s declares member %s twice", d.name, mb.name)
+					}
+					seen[mb.name] = true
+				} else {
+					for j := range st.fields {
+						if st.fields[j].name == mb.name {
+							fail(mb.pos, "struct %s declares member %s twice", d.name, mb.name)
+						}
+					}
 				}
-				seen[mb.name] = true
 				ft := c.resolveType(mb.typ)
 				if ft.k == kPtr {
 					fail(mb.pos, "struct %s member %s cannot have a pointer type", d.name, mb.name)
@@ -193,21 +205,16 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 			c.declare(d.name, d.pos, &symbol{kind: symType, t: ty{k: kStruct, st: st}})
 		}
 	}
-	for _, decl := range bm.order {
-		d, ok := decl.(*structDecl)
-		if !ok {
-			continue
+	builtinSyms := make([]symbol, len(bm.structs)+len(bm.fns))
+	for i, st := range bm.structs {
+		if c.global.names[st.name] != nil {
+			fail(st.decl.pos, "%s is declared twice", st.name)
 		}
-		st := &structType{name: d.name, builtin: true}
-		for _, mb := range d.members {
-			st.fields = append(st.fields, structField{
-				name:  mb.name,
-				t:     c.resolveType(mb.typ),
-				attrs: mb.attrs,
-				pos:   mb.pos,
-			})
-		}
-		c.declare(d.name, d.pos, &symbol{kind: symType, t: ty{k: kStruct, st: st}})
+		sym := &builtinSyms[i]
+		sym.kind = symType
+		sym.t = ty{k: kStruct, st: st}
+		sym.name = st.name
+		c.global.names[st.name] = sym
 	}
 
 	// 2. Module-scope consts, var<private>, var<workgroup>, and @group/@binding resource variables.
@@ -395,16 +402,23 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 	}
 
 	// Register built-in helper signatures so built-in lowering can call them on demand.
-	for _, f := range bm.fns {
-		info := &fnInfo{decl: f, index: len(c.fns)}
-		for _, prm := range f.params {
-			info.params = append(info.params, c.resolveType(prm.typ))
+	c.fns = slices.Grow(c.fns, len(bm.fns))
+	builtinFns := make([]fnInfo, len(bm.fns))
+	for i, bf := range bm.fns {
+		if c.global.names[bf.decl.name] != nil {
+			fail(bf.decl.pos, "%s is declared twice", bf.decl.name)
 		}
-		if f.ret != nil {
-			info.ret = c.resolveType(f.ret)
-		}
+		info := &builtinFns[i]
+		info.decl = bf.decl
+		info.index = len(c.fns)
+		info.params = bf.params
+		info.ret = bf.ret
 		c.fns = append(c.fns, info)
-		c.declare(f.name, f.pos, &symbol{kind: symFn, fn: info})
+		sym := &builtinSyms[len(bm.structs)+i]
+		sym.kind = symFn
+		sym.fn = info
+		sym.name = bf.decl.name
+		c.global.names[bf.decl.name] = sym
 	}
 
 	if len(vertFns) == 0 && len(fragFns) == 0 && len(compFns) == 0 {

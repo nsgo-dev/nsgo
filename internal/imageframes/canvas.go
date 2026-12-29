@@ -53,7 +53,20 @@ func (c *Canvas) Draw(p Picture, show func()) {
 	show()
 	switch p.Dispose {
 	case Clear:
-		draw.Draw(c.RGBA, r, image.Transparent, image.Point{}, draw.Src)
+		if !r.Empty() {
+			if r.Dx()*4 == c.Stride {
+				start := (r.Min.Y - c.Rect.Min.Y) * c.Stride
+				end := (r.Max.Y - c.Rect.Min.Y) * c.Stride
+				clear(c.Pix[start:end])
+			} else {
+				rowBytes := r.Dx() * 4
+				off := (r.Min.Y-c.Rect.Min.Y)*c.Stride + (r.Min.X-c.Rect.Min.X)*4
+				for y := r.Min.Y; y < r.Max.Y; y++ {
+					clear(c.Pix[off : off+rowBytes])
+					off += c.Stride
+				}
+			}
+		}
 	case Restore:
 		copy(c.Pix, c.saved)
 	}

@@ -239,7 +239,8 @@ func mk(e shaderir.Expr, t ty) shaderir.Expr {
 
 // check checks the module and writes the program.
 func (c *checker) check() {
-	c.global = &scope{names: map[string]*symbol{}}
+	bm := nshBuiltins()
+	c.global = &scope{names: make(map[string]*symbol, len(bm.structs)+len(bm.fns)+len(c.m.order)+8)}
 	c.scope = c.global
 	c.uniforms = map[string]uniformInfo{}
 	p := c.prog
@@ -251,7 +252,6 @@ func (c *checker) check() {
 	p.Varyings = []shaderir.Type{{Main: shaderir.Vec2}}
 
 	// Pass 1: register all module-scope declarations so they may reference one another in any order.
-	bm := nshBuiltins()
 	var privSyms []*symbol
 	var constSyms []*symbol
 	for _, a := range c.m.aliases {
@@ -266,9 +266,16 @@ func (c *checker) check() {
 		st := &structType{name: s.name, decl: s, builtin: s.pos >= c.user}
 		c.declare(s.name, s.pos, &symbol{kind: symType, t: ty{k: kStruct, st: st}})
 	}
-	for _, s := range bm.structs {
-		st := &structType{name: s.name, decl: s, builtin: true}
-		c.declare(s.name, s.pos, &symbol{kind: symType, t: ty{k: kStruct, st: st}})
+	builtinSyms := make([]symbol, len(bm.structs)+len(bm.fns))
+	for i, st := range bm.structs {
+		if c.global.names[st.name] != nil {
+			fail(st.decl.pos, "%s is declared twice", st.name)
+		}
+		sym := &builtinSyms[i]
+		sym.kind = symType
+		sym.t = ty{k: kStruct, st: st}
+		sym.name = st.name
+		c.global.names[st.name] = sym
 	}
 	for _, g := range c.m.globals {
 		switch {
@@ -302,13 +309,26 @@ func (c *checker) check() {
 		c.fns = append(c.fns, info)
 		c.declare(f.name, f.pos, &symbol{kind: symFn, fn: info})
 	}
-	for _, f := range bm.fns {
-		info := &fnInfo{decl: f, index: len(c.fns)}
+	userFnCount := len(c.fns)
+	builtinFns := make([]fnInfo, len(bm.fns))
+	for i, bf := range bm.fns {
+		if c.global.names[bf.decl.name] != nil {
+			fail(bf.decl.pos, "%s is declared twice", bf.decl.name)
+		}
+		info := &builtinFns[i]
+		info.decl = bf.decl
+		info.index = len(c.fns)
+		info.params = bf.params
+		info.ret = bf.ret
 		c.fns = append(c.fns, info)
-		c.declare(f.name, f.pos, &symbol{kind: symFn, fn: info})
+		sym := &builtinSyms[len(bm.structs)+i]
+		sym.kind = symFn
+		sym.fn = info
+		sym.name = bf.decl.name
+		c.global.names[bf.decl.name] = sym
 	}
 
-	// Pass 2: resolve aliases, structs, uniforms, consts, function signatures, and var<private> globals.
+	// Pass 2: resolve aliases, structs, uniforms, consts, user function signatures, and var<private> globals.
 	for _, a := range c.m.aliases {
 		c.resolveAlias(c.global.names[a.name])
 	}
@@ -318,14 +338,11 @@ func (c *checker) check() {
 		}
 		c.resolveStruct(c.global.names[s.name].t.st)
 	}
-	for _, s := range bm.structs {
-		c.resolveStruct(c.global.names[s.name].t.st)
-	}
 	c.uniformsOf()
 	for _, sym := range constSyms {
 		c.resolveConst(sym)
 	}
-	for _, info := range c.fns {
+	for _, info := range c.fns[:userFnCount] {
 		f := info.decl
 		for _, prm := range f.params {
 			t := c.resolveType(prm.typ)
@@ -456,12 +473,24 @@ func (c *checker) resolveStruct(st *structType) {
 	if len(st.decl.members) == 0 {
 		fail(st.decl.pos, "struct %s has no members", st.name)
 	}
-	seen := map[string]bool{}
+	st.fields = make([]structField, 0, len(st.decl.members))
+	var seen map[string]bool
+	if len(st.decl.members) > 8 {
+		seen = make(map[string]bool, len(st.decl.members))
+	}
 	for _, m := range st.decl.members {
-		if seen[m.name] {
-			fail(m.pos, "struct %s has member %s twice", st.name, m.name)
+		if seen != nil {
+			if seen[m.name] {
+				fail(m.pos, "struct %s has member %s twice", st.name, m.name)
+			}
+			seen[m.name] = true
+		} else {
+			for i := range st.fields {
+				if st.fields[i].name == m.name {
+					fail(m.pos, "struct %s has member %s twice", st.name, m.name)
+				}
+			}
 		}
-		seen[m.name] = true
 		t := c.resolveType(m.typ)
 		if t.k == kPtr {
 			fail(m.pos, "struct %s member %s cannot have a pointer type", st.name, m.name)

@@ -26,7 +26,55 @@ type PNGChunk struct {
 }
 
 func (c PNGChunk) checksum() uint32 {
+	if len(c.Type) == 4 {
+		var tag [4]byte
+		copy(tag[:], c.Type)
+		return crc32.Update(crc32.ChecksumIEEE(tag[:]), crc32.IEEETable, c.Data)
+	}
 	return crc32.Update(crc32.ChecksumIEEE([]byte(c.Type)), crc32.IEEETable, c.Data)
+}
+
+func pngChunkType(b []byte) string {
+	switch binary.BigEndian.Uint32(b) {
+	case 'I'<<24 | 'H'<<16 | 'D'<<8 | 'R':
+		return "IHDR"
+	case 'I'<<24 | 'D'<<16 | 'A'<<8 | 'T':
+		return "IDAT"
+	case 'I'<<24 | 'E'<<16 | 'N'<<8 | 'D':
+		return "IEND"
+	case 'P'<<24 | 'L'<<16 | 'T'<<8 | 'E':
+		return "PLTE"
+	case 't'<<24 | 'R'<<16 | 'N'<<8 | 'S':
+		return "tRNS"
+	case 'a'<<24 | 'c'<<16 | 'T'<<8 | 'L':
+		return "acTL"
+	case 'f'<<24 | 'c'<<16 | 'T'<<8 | 'L':
+		return "fcTL"
+	case 'f'<<24 | 'd'<<16 | 'A'<<8 | 'T':
+		return "fdAT"
+	case 'g'<<24 | 'A'<<16 | 'M'<<8 | 'A':
+		return "gAMA"
+	case 'c'<<24 | 'H'<<16 | 'R'<<8 | 'M':
+		return "cHRM"
+	case 's'<<24 | 'R'<<16 | 'G'<<8 | 'B':
+		return "sRGB"
+	case 'i'<<24 | 'C'<<16 | 'C'<<8 | 'P':
+		return "iCCP"
+	case 't'<<24 | 'E'<<16 | 'X'<<8 | 't':
+		return "tEXt"
+	case 'z'<<24 | 'T'<<16 | 'X'<<8 | 't':
+		return "zTXt"
+	case 'i'<<24 | 'T'<<16 | 'X'<<8 | 't':
+		return "iTXt"
+	case 'p'<<24 | 'H'<<16 | 'Y'<<8 | 's':
+		return "pHYs"
+	case 'b'<<24 | 'K'<<16 | 'G'<<8 | 'D':
+		return "bKGD"
+	case 't'<<24 | 'I'<<16 | 'M'<<8 | 'E':
+		return "tIME"
+	default:
+		return string(b[:4])
+	}
 }
 
 // NextPNGChunk reads the chunk at pos and returns where the next one starts; ok is false when the data ends first.
@@ -40,7 +88,7 @@ func NextPNGChunk(data []byte, pos int) (c PNGChunk, next int, ok bool) {
 		return c, pos, false
 	}
 	end := 8 + int(n)
-	return PNGChunk{Type: string(b[4:8]), Data: b[8:end], CRC: binary.BigEndian.Uint32(b[end:])}, pos + end + 4, true
+	return PNGChunk{Type: pngChunkType(b[4:8]), Data: b[8:end], CRC: binary.BigEndian.Uint32(b[end:])}, pos + end + 4, true
 }
 
 // FrameControl is an APNG frame's fcTL chunk.
@@ -87,15 +135,33 @@ type PNGFrames struct {
 	// Shared are the chunks every frame needs before its pixels, such as the palette.
 	Shared []PNGChunk
 
-	buf bytes.Buffer
+	buf    bytes.Buffer
+	reader bytes.Reader
 }
 
 // Decode decodes a frame of w by h pixels from its compressed data.
 func (p *PNGFrames) Decode(w, h uint32, data [][]byte) (image.Image, error) {
-	header := bytes.Clone(p.Header)
+	var hdrBuf [13]byte
+	var header []byte
+	if len(p.Header) == len(hdrBuf) {
+		copy(hdrBuf[:], p.Header)
+		header = hdrBuf[:]
+	} else {
+		header = bytes.Clone(p.Header)
+	}
 	binary.BigEndian.PutUint32(header, w)
 	binary.BigEndian.PutUint32(header[4:], h)
+	need := len(pngSignature) + 12 + len(header) + 12
+	for _, c := range p.Shared {
+		need += 12 + len(c.Data)
+	}
+	for _, d := range data {
+		need += 12 + len(d)
+	}
 	p.buf.Reset()
+	if p.buf.Cap() < need {
+		p.buf.Grow(need)
+	}
 	p.buf.Write(pngSignature)
 	p.write("IHDR", header)
 	for _, c := range p.Shared {
@@ -105,7 +171,8 @@ func (p *PNGFrames) Decode(w, h uint32, data [][]byte) (image.Image, error) {
 		p.write("IDAT", d)
 	}
 	p.write("IEND", nil)
-	return png.Decode(bytes.NewReader(p.buf.Bytes()))
+	p.reader.Reset(p.buf.Bytes())
+	return png.Decode(&p.reader)
 }
 
 func (p *PNGFrames) write(typ string, data []byte) {
@@ -214,7 +281,7 @@ func (a *Animation) parsePNG(maxPixels int64) error {
 	if count <= 1 {
 		a.Plays = 0
 		a.frames = []frame{{end: pos, replace: true}}
-		a.decode = func(f frame) (Picture, error) {
+		a.decode = func(_ *Player, f frame) (Picture, error) {
 			m, err := png.Decode(bytes.NewReader(a.data[:f.end]))
 			return Picture{Image: m}, err
 		}
@@ -223,18 +290,23 @@ func (a *Animation) parsePNG(maxPixels int64) error {
 	if uint64(len(a.frames)) != uint64(count) || !hasData {
 		return fmt.Errorf("%w: it declares %d frames and holds %d", errAPNG, count, len(a.frames))
 	}
-	a.decode = func(f frame) (Picture, error) { return a.pngPicture(&PNGFrames{Header: header, Shared: shared}, f) }
+	a.decode = func(pl *Player, f frame) (Picture, error) {
+		if pl.pngFrames == nil {
+			pl.pngFrames = &PNGFrames{Header: header, Shared: shared}
+		}
+		return a.pngPicture(pl, pl.pngFrames, f)
+	}
 	return nil
 }
 
 // pngPicture decodes the frame whose fcTL chunk starts at f.start, from the IDAT or fdAT chunks up to f.end.
-func (a *Animation) pngPicture(frames *PNGFrames, f frame) (Picture, error) {
+func (a *Animation) pngPicture(pl *Player, frames *PNGFrames, f frame) (Picture, error) {
 	c, pos, _ := NextPNGChunk(a.data, f.start)
 	fc, err := ParseFrameControl(c.Data)
 	if err != nil {
 		return Picture{}, err
 	}
-	var data [][]byte
+	data := pl.pngData[:0]
 	for pos < f.end {
 		c, pos, _ = NextPNGChunk(a.data, pos)
 		switch c.Type {
@@ -244,6 +316,7 @@ func (a *Animation) pngPicture(frames *PNGFrames, f frame) (Picture, error) {
 			data = append(data, c.Data[4:])
 		}
 	}
+	pl.pngData = data
 	m, err := frames.Decode(fc.W, fc.H, data)
 	return Picture{Image: m, At: image.Pt(int(fc.X), int(fc.Y))}, err
 }

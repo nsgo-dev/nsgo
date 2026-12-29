@@ -433,21 +433,21 @@ func literal(t lexeme) value {
 	case t.kind == tInt:
 		x := constant.MakeFromLiteral(t.text, token.INT, 0)
 		switch t.suffix {
-		case "i":
-			return checkedInt(x, tI32, t.pos)
-		case "u":
-			return checkedInt(x, tU32, t.pos)
+		case 'i':
+			return checkedInt(x, tI32, int(t.pos))
+		case 'u':
+			return checkedInt(x, tU32, int(t.pos))
 		}
 		return value{t: tAbsInt, c: x}
 	}
-	if t.suffix == "h" {
-		fail(t.pos, "f16 is not supported")
+	if t.suffix == 'h' {
+		fail(int(t.pos), "f16 is not supported")
 	}
 	x := constant.MakeFromLiteral(normalFloat(t.text), token.FLOAT, 0)
 	if x.Kind() == constant.Unknown {
-		fail(t.pos, "the number %s is not valid", t.text)
+		fail(int(t.pos), "the number %s is not valid", t.text)
 	}
-	if t.suffix == "f" {
+	if t.suffix == 'f' {
 		return value{t: tF32, c: constant.ToFloat(x)}
 	}
 	return value{t: tAbsFloat, c: constant.ToFloat(x)}
