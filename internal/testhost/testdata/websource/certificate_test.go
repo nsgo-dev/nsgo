@@ -105,3 +105,61 @@ func TestWebViewTrustsOneCertificate(t *testing.T) {
 	app.Post(func() { page.ref.Load(core.WebSrc(second.URL + "/")) })
 	refused(second.URL, other)
 }
+
+// TestWebViewsShareATrustedCertificate accepts a certificate in one web view: another view with the same data store takes it too, and one with a store of its own refuses it.
+func TestWebViewsShareATrustedCertificate(t *testing.T) {
+	switch nsgotest.Target() {
+	case "macos", "ios", "ios_simulator", "linux", "windows":
+	default:
+		t.Skip("checks the web views that report a refused certificate")
+	}
+	server, certificate := selfSigned(t, 3)
+	var refs [3]core.Ref
+	var shown [3]*core.Signal[bool]
+	results := [3]chan error{make(chan error, 8), make(chan error, 8), make(chan error, 8)}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		if !cx.Env().HasIsolatedWebDataStore() {
+			t.Skip("needs data stores of their own")
+		}
+		views := make([]core.Node, len(refs))
+		for i := range refs {
+			shown[i] = core.NewSignal(cx, i == 0)
+			views[i] = core.Show{When: shown[i].Get, Then: func(*core.Scope) core.Node {
+				return core.WebView{
+					Source: core.WebSrc(server.URL + "/"), Ref: &refs[i], Incognito: i == 2,
+					Style:   core.Style{Width: core.Pt(120), Height: core.Pt(80)},
+					OnLoad:  func(core.WebNavigation) { results[i] <- nil },
+					OnError: func(err error) { results[i] <- err },
+				}
+			}}
+		}
+		return core.View{Children: views}
+	}, nsgotest.Size(200, 280))
+	wait := func(i int) error {
+		t.Helper()
+		app.WaitUntil(30*time.Second, func() bool { return len(results[i]) != 0 })
+		return <-results[i]
+	}
+	refused := func(i int) {
+		t.Helper()
+		err := wait(i)
+		var web *core.WebError
+		if !errors.As(err, &web) || !bytes.Equal(web.Certificate, certificate) {
+			t.Fatalf("view %d got %+v; want its certificate refused", i, err)
+		}
+	}
+	refused(0)
+	app.Post(func() {
+		refs[0].TrustCertificate("127.0.0.1", certificate)
+		refs[0].Load(core.WebSrc(server.URL + "/"))
+	})
+	if err := wait(0); err != nil {
+		t.Fatalf("the accepted certificate was refused: %v", err)
+	}
+	app.Post(func() { shown[1].Set(true) })
+	if err := wait(1); err != nil {
+		t.Fatalf("another view with the same data store refused it: %v", err)
+	}
+	app.Post(func() { shown[2].Set(true) })
+	refused(2)
+}
