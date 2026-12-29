@@ -391,6 +391,8 @@ Apple's query runs only when the project declares `NSPrivacyAccessedAPICategoryD
 
 `Env.RemovableStorage` reports read-only removable storage and USB mass-storage presence (`Supported`, `Volumes` with `ID`, `Name`, `Path` and `ReadOnly`, and `Present()`) reactively, and `Scope.OnRemovableStorageChange` delivers `RemovableStorageChange` (`Storage`, `Attached`, `Detached`) on the engine goroutine until the scope is disposed. Like `Network`, watching is behind `driver.RemovableStorageWatcher` on `engine.Options` / `core.RootOptions` and activates lazily on the app's first read or subscription so apps that never query removable storage link no native watcher.
 
+Both are held to `AccessRemovableStorage`, as volume names, IDs and paths say what the user plugs in. A refused owner gets the answer of a target that cannot monitor storage (`Supported: false`, no `Volumes`), tracks nothing, is never called and starts no watcher. `Env` is shared by its window's scopes, so its read is held to the running owner alone, while `OnRemovableStorageChange` is held to the scope it is called on too.
+
 | Target | Detection and notifications | Notes |
 | --- | --- | --- |
 | macOS | `NSFileManager.mountedVolumeURLsIncludingResourceValuesForKeys:` (`NSVolumeEnumerationSkipHiddenVolumes`, local non-root volumes where `IsRemovable`, `IsEjectable` or `!IsInternal` holds) and `NSWorkspace` `DidMount` / `DidUnmount` / `DidRenameVolume` notifications | Read-only; observers are removed idempotently on shutdown |

@@ -34,8 +34,13 @@ func newRemovableStorageState(owner *Scope) *removableStorageState {
 // RemovableStorage reports the system's currently attached removable storage
 // volumes and USB mass-storage devices. On platforms that cannot monitor
 // removable storage, Supported is false and Volumes is empty. Bindings that
-// read it follow attach and detach updates reactively.
+// read it follow attach and detach updates reactively. Where the running
+// owner's Access refuses AccessRemovableStorage it answers as those platforms
+// do, tracking nothing.
 func (e *Env) RemovableStorage() RemovableStorage {
+	if e.owner.denied(serviceRemovableStorage, "") {
+		return RemovableStorage{}
+	}
 	e.removableStorage.observe()
 	return e.removableStorage.value.Get().Clone()
 }
@@ -43,9 +48,10 @@ func (e *Env) RemovableStorage() RemovableStorage {
 // OnRemovableStorageChange calls fn on the graph's goroutine whenever the
 // attached removable storage volumes change (attached, detached, or updated),
 // until cx is disposed. The initial state at registration does not trigger fn;
-// read Env().RemovableStorage() for the current snapshot.
+// read Env().RemovableStorage() for the current snapshot. Where the current
+// owner's Access refuses AccessRemovableStorage, fn is never called.
 func (cx *Scope) OnRemovableStorageChange(fn func(RemovableStorageChange)) {
-	if fn == nil || cx == nil || cx.Disposed() {
+	if fn == nil || cx == nil || cx.Disposed() || cx.denied(serviceRemovableStorage, "") {
 		return
 	}
 	state := cx.Env().removableStorage

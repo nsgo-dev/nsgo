@@ -160,7 +160,7 @@ cx.OnRemovableStorageChange(func(ch core.RemovableStorageChange) {
 })
 ```
 
-Supported on macOS (`NSFileManager` and `NSWorkspace` mount/unmount notifications), Android (`StorageManager` / `UsbManager` mass-storage and media/USB broadcasts), Linux (`/proc/self/mountinfo` and `/sys/block`), and Windows (`GetDriveTypeW` and `WM_DEVICECHANGE`). iOS, iPadOS, tvOS, watchOS, the web, terminal, mini programs, and HarmonyOS report `Supported: false` with empty `Volumes`. Drive headless and target tests with `nsgotest.RemovableStorage`, `app.SetRemovableStorage`, `app.AttachRemovableStorage`, and `app.DetachRemovableStorage`.
+Supported on macOS (`NSFileManager` and `NSWorkspace` mount/unmount notifications), Android (`StorageManager` / `UsbManager` mass-storage and media/USB broadcasts), Linux (`/proc/self/mountinfo` and `/sys/block`), and Windows (`GetDriveTypeW` and `WM_DEVICECHANGE`). iOS, iPadOS, tvOS, watchOS, the web, terminal, mini programs, and HarmonyOS report `Supported: false` with empty `Volumes`. So does code held to a `core.Access` that refuses `core.AccessRemovableStorage`, and its handlers are never called. Drive headless and target tests with `nsgotest.RemovableStorage`, `app.SetRemovableStorage`, `app.AttachRemovableStorage`, and `app.DetachRemovableStorage`.
 
 ## Cloud storage
 

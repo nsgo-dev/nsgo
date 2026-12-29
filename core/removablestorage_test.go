@@ -143,6 +143,85 @@ func TestRemovableStorageSubscriptionStartsWatcher(t *testing.T) {
 	}
 }
 
+// TestRemovableStorageIsHeldToAccess checks that code whose Access refuses AccessRemovableStorage sees what a system that cannot monitor storage gives and starts no watcher, and that code granted it sees the volumes and their changes.
+func TestRemovableStorageIsHeldToAccess(t *testing.T) {
+	usb := RemovableStorageVolume{ID: "usb-1", Name: "BACKUP", Path: "/Volumes/BACKUP"}
+	sd := RemovableStorageVolume{ID: "sd-1", Name: "CAMERA", Path: "/Volumes/CAMERA"}
+	starts := 0
+	var pending []func()
+	var report func(driver.RemovableStorage)
+	root := NewRoot(RootOptions{
+		Post: func(fn func()) { pending = append(pending, fn) },
+		RemovableStorageWatcher: testRemovableStorageWatcher(func(changed func(driver.RemovableStorage)) (driver.RemovableStorage, func()) {
+			starts++
+			report = changed
+			return driver.RemovableStorage{Supported: true, Volumes: []RemovableStorageVolume{usb}}, nil
+		}),
+	})
+	defer root.Dispose()
+
+	type seen struct {
+		scope   *Scope
+		reads   []RemovableStorage
+		changes []RemovableStorageChange
+	}
+	// watch mounts code held to a scope that allows permission alone, which follows the storage as a component's would.
+	watch := func(permission string) *seen {
+		s := &seen{scope: root.Child()}
+		s.scope.Run(func() {
+			s.scope.ProvideAccess(allows(func(req AccessRequest) bool { return req.Permission == permission }))
+			s.scope.OnRemovableStorageChange(func(ch RemovableStorageChange) { s.changes = append(s.changes, ch) })
+			s.scope.Effect(func() { s.reads = append(s.reads, s.scope.Env().RemovableStorage()) })
+		})
+		return s
+	}
+	unsupported := func(st RemovableStorage) bool { return !st.Supported && !st.Present() && len(st.Volumes) == 0 }
+
+	refused := watch(AccessNetwork)
+	if starts != 0 {
+		t.Fatalf("refused code started %d watchers", starts)
+	}
+	granted := watch(AccessRemovableStorage)
+	if starts != 1 {
+		t.Fatalf("granted code started %d watchers, want 1", starts)
+	}
+	report(driver.RemovableStorage{Supported: true, Volumes: []RemovableStorageVolume{usb, sd}})
+	for _, fn := range pending {
+		fn()
+	}
+
+	if len(refused.reads) != 1 || !unsupported(refused.reads[0]) || len(refused.changes) != 0 {
+		t.Errorf("refused code read %+v and heard %+v", refused.reads, refused.changes)
+	}
+	if len(granted.reads) != 2 || !slices.Equal(granted.reads[0].Volumes, []RemovableStorageVolume{usb}) || len(granted.reads[1].Volumes) != 2 {
+		t.Errorf("granted code read %+v", granted.reads)
+	}
+	if len(granted.changes) != 1 || !slices.Equal(granted.changes[0].Attached, []RemovableStorageVolume{sd}) {
+		t.Errorf("granted code heard %+v", granted.changes)
+	}
+
+	// Subscribing outside any owner is held to the scope it is called on.
+	late := 0
+	refused.scope.OnRemovableStorageChange(func(RemovableStorageChange) { late++ })
+	// Once the watcher runs, for the app or for granted code, refused code still learns nothing of it.
+	refused.scope.Run(func() {
+		if st := refused.scope.Env().RemovableStorage(); !unsupported(st) {
+			t.Errorf("refused code read %+v from a running watcher", st)
+		}
+	})
+	pending = nil
+	report(driver.RemovableStorage{Supported: true})
+	for _, fn := range pending {
+		fn()
+	}
+	if late != 0 || len(refused.changes) != 0 || len(granted.changes) != 2 {
+		t.Errorf("after the volumes went: refused heard %d and %+v, granted %+v", late, refused.changes, granted.changes)
+	}
+	if st := root.Env().RemovableStorage(); !st.Supported {
+		t.Errorf("the app's own code read %+v", st)
+	}
+}
+
 type testRemovableStorageWatcher func(changed func(driver.RemovableStorage)) (driver.RemovableStorage, func())
 
 func (w testRemovableStorageWatcher) WatchRemovableStorage(changed func(driver.RemovableStorage)) (driver.RemovableStorage, func()) {

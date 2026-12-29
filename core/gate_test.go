@@ -140,6 +140,7 @@ var gated = map[string]service{
 	"SetLaunchAtLogin":              serviceLaunchAtLogin,
 	"RegisterHotKey":                serviceHotKey,
 	"NewTray":                       serviceTray,
+	"OnRemovableStorageChange":      serviceRemovableStorage,
 }
 
 // exempt are the exported Scope methods that do not ask gate, by why.
