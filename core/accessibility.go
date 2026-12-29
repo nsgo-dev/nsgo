@@ -228,6 +228,34 @@ func (n *node) sentProps() driver.ViewProps {
 	return n.sentPropsWith(true)
 }
 
+// sentPropsMatch reports whether n.sentPropsWith(hasTooltips) is guaranteed to
+// equal *sent without copying the full ViewProps struct through labelProps and
+// sentPropsWith when no override branch applies.
+func (n *node) sentPropsMatch(sent *driver.ViewProps, hasTooltips bool) bool {
+	np := n.props
+	if n.appearance != np.Appearance {
+		return false
+	}
+	if n.nodeExtra != &zeroExtra {
+		if n.hoist != nil || n.input != nil || n.native != nil || n.labels != nil ||
+			n.responder != nil || n.tip != nil ||
+			(n.screen != nil && (n.screen.under || n.screen.leaving)) ||
+			n.tooltipDescription != "" || n.yielded {
+			return false
+		}
+	}
+	if tn := n.text; tn != nil && np.Label == "" && tn.text.HasHidden() {
+		return false
+	}
+	if np.Accessible == AccessibleYes && np.Label == "" && n.text == nil {
+		return false
+	}
+	if hasTooltips && n.inTooltip() {
+		return false
+	}
+	return np == sent || *np == *sent
+}
+
 func (n *node) sentPropsWith(hasTooltips bool) driver.ViewProps {
 	p := n.labelProps()
 	p.Appearance = n.appearance

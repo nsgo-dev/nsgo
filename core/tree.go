@@ -80,6 +80,7 @@ type Tree struct {
 	syncPrev        []int
 	syncTails       []int
 	checkFrames     []Bounds
+	checkCache      *checkScratch
 	layoutRuns      int
 	laidOut         []*node
 	transits        []*node // nodes whose frames in this commit their layout transition moves
@@ -777,8 +778,121 @@ func (t *Tree) markScopePalettes(scope *Scope) {
 	}
 }
 
+// checkScratch holds per-checkCommit deduplication tables for layoutStyle and
+// viewStyle verification so repeated rows sharing identical styles avoid
+// redundant full struct builds and comparisons without weakening any check.
+// Entries are cleared before checkCommit returns so no pointers are retained.
+type checkStyleKey struct {
+	style  *Style
+	lstyle *layout.Style
+	shrink float32
+}
+
+type checkViewStyleKey struct {
+	style *Style
+	sent  *driver.ViewStyle
+	size  Size
+	color Color
+	ink   *textColorBinding
+}
+
+type checkResolveKey struct {
+	style    *Style
+	inPassed *textFields
+}
+
+type checkResolveEntry struct {
+	key             checkResolveKey
+	outPassed       *textFields
+	outPaletteColor bool
+}
+
+type checkScratch struct {
+	lstyle  [16]checkStyleKey
+	nl      int
+	lNext   int
+	vstyle  [16]checkViewStyleKey
+	nv      int
+	vNext   int
+	resolve [16]checkResolveEntry
+	nr      int
+	rNext   int
+	active  bool
+}
+
+func (c *checkScratch) hasLayoutStyle(k checkStyleKey) bool {
+	for i := range c.nl {
+		if c.lstyle[i] == k {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *checkScratch) addLayoutStyle(k checkStyleKey) {
+	if c.nl < len(c.lstyle) {
+		c.lstyle[c.nl] = k
+		c.nl++
+		return
+	}
+	c.lstyle[c.lNext&(len(c.lstyle)-1)] = k
+	c.lNext++
+}
+
+func (c *checkScratch) hasViewStyle(k checkViewStyleKey) bool {
+	for i := range c.nv {
+		if c.vstyle[i] == k {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *checkScratch) addViewStyle(k checkViewStyleKey) {
+	if c.nv < len(c.vstyle) {
+		c.vstyle[c.nv] = k
+		c.nv++
+		return
+	}
+	c.vstyle[c.vNext&(len(c.vstyle)-1)] = k
+	c.vNext++
+}
+
+func (c *checkScratch) lookupResolve(k checkResolveKey) (checkResolveEntry, bool) {
+	for i := range c.nr {
+		if c.resolve[i].key == k {
+			return c.resolve[i], true
+		}
+	}
+	return checkResolveEntry{}, false
+}
+
+func (c *checkScratch) addResolve(e checkResolveEntry) {
+	if c.nr < len(c.resolve) {
+		c.resolve[c.nr] = e
+		c.nr++
+		return
+	}
+	c.resolve[c.rNext&(len(c.resolve)-1)] = e
+	c.rNext++
+}
+
+func (c *checkScratch) reset() {
+	clear(c.lstyle[:c.nl])
+	clear(c.vstyle[:c.nv])
+	clear(c.resolve[:c.nr])
+	c.nl, c.lNext = 0, 0
+	c.nv, c.vNext = 0, 0
+	c.nr, c.rNext = 0, 0
+	c.active = false
+}
+
 func (n *node) usesPalette(inherited textFields) bool {
-	if n.style.usesPalette() || inherited.usesPalette() {
+	return inherited.usesPalette() || n.usesOwnPalette()
+}
+
+func (n *node) usesOwnPalette() bool {
+	if n.style != &zeroStyle && n.style.usesPalette() {
 		return true
 	}
 	if n.text != nil {
@@ -5674,10 +5788,13 @@ func (n *node) takesPresses() bool {
 
 func (n *node) events() driver.EventMask {
 	h, s := n.h, n.style
-	if h == &noHandlers && n.cls == nil && n.nodeExtra == &zeroExtra &&
+	if h == &noHandlers && n.cls == nil &&
 		!n.panning && !n.pinching && !n.rotating && !n.props.Focusable && n.props.DragFiles == nil &&
 		n.kind != driver.KindInput && n.kind != driver.KindWeb && !n.text.hasSpanContextMenu() &&
-		s.Group == "" && s.Hover == nil && s.Focus == nil && s.FocusVisible == nil && s.Active == nil {
+		s.Group == "" && s.Hover == nil && s.Focus == nil && s.FocusVisible == nil && s.Active == nil &&
+		(n.nodeExtra == &zeroExtra || (n.tip == nil && n.drop == nil && n.labels == nil && n.responder == nil &&
+			n.hoist == nil && n.input == nil && n.native == nil && n.shader == nil && n.fx == nil &&
+			n.web == nil && n.pip == nil && n.video == nil && n.scroll == nil && n.list == nil)) {
 		return 0
 	}
 	var m driver.EventMask

@@ -322,3 +322,137 @@ func BenchmarkCommitGradientEffectsTree200(b *testing.B) {
 		pulse.Set(i)
 	})
 }
+
+// BenchmarkTreeCommit300MountedRowsIdle benchmarks CheckCommits commits on a
+// 300-row Each-mounted tree (with collapsed/hidden detail subtrees) when a
+// non-layout visual signal updates (e.g. cursor/status indicator tick).
+func BenchmarkTreeCommit300MountedRowsIdle(b *testing.B) {
+	type toolRow struct {
+		id    int
+		title string
+		meta  string
+	}
+	items := make([]toolRow, 300)
+	for i := range items {
+		items[i] = toolRow{
+			id:    i,
+			title: fmt.Sprintf("tool_call_%03d: read_file(path=\"src/module_%02d.go\")", i, i%25),
+			meta:  fmt.Sprintf("%d ms", 10+i%90),
+		}
+	}
+	var pulse *Signal[int]
+	tree := benchTreeChecked(b, Size{Width: 900, Height: 700}, true, func(cx *Scope) Node {
+		pulse = NewSignal(cx, 0)
+		return View{
+			Style: Style{FlexGrow: 1},
+			Children: []Node{
+				View{
+					Style: Style{Direction: Row, Height: Pt(24), Padding: All(4), Gap: 8},
+					Children: []Node{
+						View{
+							Style: Style{Width: Pt(8), Height: Pt(8), CornerRadius: 4},
+							StyleFunc: func() Style {
+								return Style{Background: RGB(uint32(0x22aa44 + pulse.Get()%32))}
+							},
+						},
+						Text{Content: "Streaming session active", Style: Style{FontSize: 12}},
+					},
+				},
+				Scroll{
+					Style: Style{FlexGrow: 1},
+					Children: []Node{
+						Each(func() []toolRow { return items }, func(r toolRow) any { return r.id }, func(cx *Scope, item func() toolRow, _ func() int) Node {
+							r := item()
+							return View{
+								Style: Style{Padding: All(4), Gap: 2},
+								Children: []Node{
+									View{
+										Style: Style{Direction: Row, Height: Pt(22), Gap: 8, AlignItems: AlignCenter},
+										Children: []Node{
+											View{Style: Style{Width: Pt(6), Height: Pt(6), CornerRadius: 3, Background: RGB(0x44aa66)}},
+											Text{Content: r.title, Style: Style{FontSize: 12, FlexGrow: 1}},
+											Text{Content: r.meta, Style: Style{FontSize: 11, Color: RGB(0x888888)}},
+										},
+									},
+									View{
+										Style: Style{Display: DisplayNone},
+										Children: []Node{
+											Text{Content: "collapsed detail output", Style: Style{FontSize: 11}},
+										},
+									},
+								},
+							}
+						}),
+					},
+				},
+			},
+		}
+	})
+	commitEach(b, tree, func(i int) { pulse.Set(i + 1) })
+}
+
+// BenchmarkTreeCommit300MountedRowsStreaming benchmarks CheckCommits commits on
+// a 300-row Each-mounted tree during live streaming updates to the active tail
+// row (both fixed-height text updates and layout-changing text growth).
+func BenchmarkTreeCommit300MountedRowsStreaming(b *testing.B) {
+	type toolRow struct {
+		id    int
+		title string
+		meta  string
+	}
+	items := make([]toolRow, 300)
+	for i := range items {
+		items[i] = toolRow{
+			id:    i,
+			title: fmt.Sprintf("tool_call_%03d: inspect_package(pkg=\"core/sub_%02d\")", i, i%20),
+			meta:  fmt.Sprintf("%d ms", 12+i%80),
+		}
+	}
+	for _, growLayout := range []bool{false, true} {
+		name := "SameHeight"
+		if growLayout {
+			name = "WithLayout"
+		}
+		b.Run(name, func(b *testing.B) {
+			var chunk *Signal[int]
+			tree := benchTreeChecked(b, Size{Width: 900, Height: 700}, true, func(cx *Scope) Node {
+				chunk = NewSignal(cx, 0)
+				return Scroll{
+					Style: Style{FlexGrow: 1},
+					Children: []Node{
+						Each(func() []toolRow { return items }, func(r toolRow) any { return r.id }, func(cx *Scope, item func() toolRow, _ func() int) Node {
+							r := item()
+							return View{
+								Style: Style{Direction: Row, Height: Pt(24), Padding: All(4), Gap: 8, AlignItems: AlignCenter},
+								Children: []Node{
+									View{Style: Style{Width: Pt(6), Height: Pt(6), CornerRadius: 3, Background: RGB(0x44aa66)}},
+									Text{Content: r.title, Style: Style{FontSize: 12, FlexGrow: 1}},
+									Text{Content: r.meta, Style: Style{FontSize: 11, Color: RGB(0x888888)}},
+								},
+							}
+						}),
+						View{
+							Style: Style{Padding: All(8)},
+							Children: []Node{
+								Text{
+									ContentFunc: func() string {
+										n := chunk.Get()
+										if growLayout {
+											if n%2 == 0 {
+												return fmt.Sprintf("streaming line %d", n)
+											}
+											return fmt.Sprintf("streaming line %d\nsecond line of streamed output %d", n, n)
+										}
+										return fmt.Sprintf("streaming token %05d", n)
+									},
+									Style: Style{FontSize: 13},
+								},
+							},
+						},
+					},
+				}
+			})
+			commitEach(b, tree, func(i int) { chunk.Set(i + 1) })
+		})
+	}
+}

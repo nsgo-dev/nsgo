@@ -464,28 +464,70 @@ func (t *Tree) checkCommit(needLayout bool) {
 	clear(t.boundaries)
 	t.boundaries = t.boundaries[:0]
 	t.fastTextsOverflow = true
+	cs := t.checkCache
+	if cs == nil {
+		cs = new(checkScratch)
+		t.checkCache = cs
+	}
+	cs.active = true
+	defer cs.reset()
 	for i, n := range t.nodes {
-		if n != nil {
-			t.checkFrames[i] = n.sent.frame
-			if !n.deleted {
-				if n.lstyle != nil {
-					ls := n.layoutStyle()
-					if !n.lstyle.Equal(&ls) {
-						n.lstyle = nil
-						needLayout = true
-					}
-				} else {
-					needLayout = true
+		if n == nil || n.deleted || n.kind == 0 {
+			continue
+		}
+		t.checkFrames[i] = n.sent.frame
+		// Regions (skipped above), hidden subtrees whose parent is hidden,
+		// hidden overlays/modals, and discarded screens are never laid out, so
+		// nil lstyle or stale layoutDirty on them is expected and must not
+		// force a full-tree relayout on idle/non-layout commits.
+		if (n.hoist != nil && n.hidden) || (t.discardedScreens > 0 && t.inDiscardedScreen(n)) {
+			continue
+		}
+		var parent *node
+		if n.hidden {
+			parent = n.nativeParent()
+			if parent != nil && parent.hidden {
+				continue
+			}
+		}
+		if n.lstyle != nil {
+			canCache := !n.isRoot && !n.rtl && !n.covered && n.style.Position != Absolute &&
+				(n.nodeExtra == &zeroExtra || (n.scroll == nil && n.input == nil && n.attach == nil && n.screen == nil))
+			if canCache {
+				if parent == nil {
+					parent = n.nativeParent()
 				}
-				if n.layoutDirty {
-					needLayout = true
+				if parent != nil && (parent.style.Display == DisplayOverlay || parent.mirrorsContent()) {
+					canCache = false
 				}
 			}
+			var key checkStyleKey
+			if canCache {
+				key = checkStyleKey{style: n.style, lstyle: n.lstyle, shrink: n.defaultFlexShrink()}
+				if cs.hasLayoutStyle(key) {
+					if n.layoutDirty {
+						needLayout = true
+					}
+					continue
+				}
+			}
+			t.lscratch = n.layoutStyle()
+			if !n.lstyle.Equal(&t.lscratch) {
+				n.lstyle = nil
+				needLayout = true
+			} else if canCache {
+				cs.addLayoutStyle(key)
+			}
+		} else {
+			needLayout = true
+		}
+		if n.layoutDirty {
+			needLayout = true
 		}
 	}
 	if needLayout {
 		for _, n := range t.nodes {
-			if n != nil && !n.deleted {
+			if n != nil && !n.deleted && n.kind != 0 {
 				n.layoutDirty = true
 				n.invalidateLayout()
 			}
@@ -1113,10 +1155,10 @@ func (t *Tree) commitFastTexts() bool {
 // changed text: in the nodes marked for it, and in every node inside one
 // whose inherited fields changed, or everywhere when force is set.
 func (t *Tree) resolve(n *node, inherited textFields, force bool) {
-	t.resolveNode(n, inherited, nil, force)
+	t.resolveNode(n, inherited, nil, nil, inherited.usesPalette(), force)
 }
 
-func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, force bool) {
+func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, inheritedPassed *textFields, inheritedUsesPal bool, force bool) {
 	if n.screen != nil && n.screen.discarded {
 		n.unresolved, n.resolveKids = false, false
 		return
@@ -1133,13 +1175,14 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 	n.unresolved, n.resolveKids = false, false
 	if !self && n.kind != 0 && n.passed != nil {
 		pass := *n.passed
+		passUsesPal := pass.usesPalette()
 		var passPS *Scope
 		if pass.paletteColor {
 			passPS = t.paletteScope(n.owner)
 		}
 		for _, c := range n.children {
 			if c.unresolved || c.resolveKids {
-				t.resolveNode(c, pass, passPS, false)
+				t.resolveNode(c, pass, passPS, n.passed, passUsesPal, false)
 			}
 		}
 		return
@@ -1150,47 +1193,88 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 	var pal driver.ColorLookup
 	var palPtr *Palette
 	if n.kind != 0 {
-		var ps *Scope
-		var b *textColorBinding
-		wantInk := false
-		if inherited.Color == 0 || inherited.paletteColor {
-			ps = t.paletteScope(n.owner)
-			if inherited.Color == 0 || inheritedPS != ps {
-				b = t.ensurePaletteBinding(ps)
-				inherited.Color = b.color
-				inherited.paletteColor = true
-				inheritedPS = ps
-				wantInk = true
-			}
-		}
-		wantPalette := n.usesPalette(inherited) || (n.canvas != nil && n.canvas.usesPalette())
-		if wantPalette {
-			if b == nil {
-				if ps == nil {
-					ps = t.paletteScope(n.owner)
+		resolveHit := false
+		var canCacheResolve bool
+		var rKey checkResolveKey
+		if self && t.checking && t.checkCache != nil && t.checkCache.active &&
+			inheritedPassed != nil && inherited.Color != 0 && !inheritedUsesPal &&
+			n.ink == nil && n.canvas == nil && n.screen == nil &&
+			(n.text == nil || len(n.text.spans) == 0) &&
+			(!inherited.paletteColor || inheritedPS == t.paletteScope(n.owner)) {
+			canCacheResolve = true
+			rKey = checkResolveKey{style: n.style, inPassed: inheritedPassed}
+			if e, ok := t.checkCache.lookupResolve(rKey); ok && n.passed == e.outPassed {
+				resolveHit = true
+				if e.outPassed != inheritedPassed {
+					inherited = *e.outPassed
+					if !e.outPaletteColor {
+						inheritedPS = nil
+					}
 				}
-				b = t.ensurePaletteBinding(ps)
+				inheritedPassed = e.outPassed
 			}
-			palPtr = b.palette
-			pal = palPtr.lookup()
 		}
-		if wantInk || wantPalette || n.ink != nil {
-			t.setPaletteSub(n, b, wantInk, wantPalette)
-		}
-		inherited = n.style.inheritWithPalette(inherited, pal)
-		if n.style.Color != 0 && n.style.Color != CurrentColor {
-			inherited.paletteColor = false
-			inheritedPS = nil
-		}
-		if self && (n.passed == nil || inherited != *n.passed) {
-			n.passed = t.rt.internTextFields(inherited)
-			kids = true
+		if !resolveHit {
+			var ps *Scope
+			var b *textColorBinding
+			wantInk := false
+			if inherited.Color == 0 || inherited.paletteColor {
+				ps = t.paletteScope(n.owner)
+				if inherited.Color == 0 || inheritedPS != ps {
+					b = t.ensurePaletteBinding(ps)
+					inherited.Color = b.color
+					inherited.paletteColor = true
+					inheritedPS = ps
+					inheritedPassed = nil
+					inheritedUsesPal = inherited.usesPalette()
+					wantInk = true
+				}
+			}
+			wantPalette := inheritedUsesPal || n.usesOwnPalette() || (n.canvas != nil && n.canvas.usesPalette())
+			if wantPalette {
+				if b == nil {
+					if ps == nil {
+						ps = t.paletteScope(n.owner)
+					}
+					b = t.ensurePaletteBinding(ps)
+				}
+				palPtr = b.palette
+				pal = palPtr.lookup()
+			}
+			if wantInk || wantPalette || n.ink != nil {
+				t.setPaletteSub(n, b, wantInk, wantPalette)
+			}
+			if n.style != &zeroStyle {
+				inherited = n.style.inheritWithPalette(inherited, pal)
+				inheritedPassed = nil
+				inheritedUsesPal = inherited.usesPalette()
+				if n.style.Color != 0 && n.style.Color != CurrentColor {
+					inherited.paletteColor = false
+					inheritedPS = nil
+				}
+			}
+			if self {
+				if inheritedPassed == nil || n.passed != inheritedPassed {
+					if n.passed == nil || inherited != *n.passed {
+						n.passed = t.rt.internTextFields(inherited)
+						kids = true
+					}
+				}
+				inheritedPassed = n.passed
+				if canCacheResolve && !wantInk && !wantPalette && !inheritedUsesPal && n.passed != nil {
+					t.checkCache.addResolve(checkResolveEntry{
+						key:             rKey,
+						outPassed:       n.passed,
+						outPaletteColor: inherited.paletteColor,
+					})
+				}
+			}
 		}
 	}
 	if !self {
 		for _, c := range n.children {
 			if kids || c.unresolved || c.resolveKids {
-				t.resolveNode(c, inherited, inheritedPS, kids)
+				t.resolveNode(c, inherited, inheritedPS, inheritedPassed, inheritedUsesPal, kids)
 			}
 		}
 		return
@@ -1471,14 +1555,14 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 		// resolves as a view's children do.
 		for _, c := range n.children {
 			if c.attach == nil && (kids || c.unresolved || c.resolveKids) {
-				t.resolveNode(c, inherited, inheritedPS, kids)
+				t.resolveNode(c, inherited, inheritedPS, inheritedPassed, inheritedUsesPal, kids)
 			}
 		}
 		return
 	}
 	for _, c := range n.children {
 		if kids || c.unresolved || c.resolveKids {
-			t.resolveNode(c, inherited, inheritedPS, kids)
+			t.resolveNode(c, inherited, inheritedPS, inheritedPassed, inheritedUsesPal, kids)
 		}
 	}
 }
@@ -1586,12 +1670,13 @@ func (t *Tree) sizeAttachments(n *node, inherited textFields, scale float32, for
 	if inherited.paletteColor {
 		inheritedPS = t.paletteScope(n.owner)
 	}
+	inheritedUsesPal := inherited.usesPalette()
 	for _, sp := range n.text.spans {
 		w := sp.attach
 		if w == nil {
 			continue
 		}
-		t.resolveNode(w, inherited, inheritedPS, force)
+		t.resolveNode(w, inherited, inheritedPS, nil, inheritedUsesPal, force)
 		if w.layoutDirty {
 			if n.text.fitState != nil {
 				n.text.fitState.fitStale = true
@@ -1991,7 +2076,7 @@ func (t *Tree) emitParts(n *node) bool {
 		n.flags &^= flagSentVSOwned
 	}
 	// A check of the commit (checkCommit) takes neither shortcut below, holding what they sent to viewStyle and sentPropsWith.
-	if !t.checking && n.isDefaultViewStyle() {
+	if (!t.checking && n.isDefaultViewStyle()) || (n.style == &zeroStyle && n.nodeExtra == &zeroExtra && !n.confines) {
 		if n.sent.viewStyle != &defaultViewStyle && *n.sent.viewStyle != defaultViewStyle {
 			n.sent.viewStyle = &defaultViewStyle
 			n.flags &^= flagSentVSOwned
@@ -2000,30 +2085,50 @@ func (t *Tree) emitParts(n *node) bool {
 			t.topBgDirty = true
 		}
 	} else {
-		var vs driver.ViewStyle
-		if !t.checking && n.style.CursorImage == nil && (n.nodeExtra == &zeroExtra || n.canvas == nil && n.cursorPixels == nil) {
-			n.fillSimpleViewStyleWithCache(&vs, &t.effectsCache)
-		} else {
-			vs = n.viewStyle()
-		}
-		if vs != *n.sent.viewStyle {
-			var sent *driver.ViewStyle
-			switch {
-			case vs == defaultViewStyle:
-				n.sent.viewStyle = &defaultViewStyle
-				n.flags &^= flagSentVSOwned
-				sent = &defaultViewStyle
-			case n.hasFlag(flagSentVSOwned), n.dyn != nil && !first:
-				sent = t.cacheDynamicViewStyle(vs)
-				n.sent.viewStyle = sent
-				n.flags &^= flagSentVSOwned
-			default:
-				sent = t.internTreeViewStyle(vs)
-				n.sent.viewStyle = sent
+		vsMatched := false
+		var vsKey checkViewStyleKey
+		canCacheVS := false
+		if t.checking && !first && t.checkCache != nil && t.checkCache.active {
+			s := n.style
+			if !n.rtl && !n.confines && s.CursorImage == nil && s.Hover == nil && s.Active == nil &&
+				(n.nodeExtra == &zeroExtra || (n.material == 0 && n.elevation == 0 && n.canvas == nil && n.hoist == nil && n.attach == nil && n.cursorPixels == nil)) {
+				canCacheVS = true
+				var sz Size
+				if styleSizeDependent(s) {
+					sz = n.frame.Size
+				}
+				vsKey = checkViewStyleKey{style: s, sent: n.sent.viewStyle, size: sz, color: n.color, ink: n.ink}
+				vsMatched = t.checkCache.hasViewStyle(vsKey)
 			}
-			t.items = append(t.items, driver.MountItem{Kind: driver.ItemViewStyle, ID: n.id, ViewStyle: sent})
-			styled = true
-			t.topBgDirty = true
+		}
+		if !vsMatched {
+			var vs driver.ViewStyle
+			if !t.checking && n.style.CursorImage == nil && (n.nodeExtra == &zeroExtra || n.canvas == nil && n.cursorPixels == nil) {
+				n.fillSimpleViewStyleWithCache(&vs, &t.effectsCache)
+			} else {
+				vs = n.viewStyle()
+			}
+			if vs != *n.sent.viewStyle {
+				var sent *driver.ViewStyle
+				switch {
+				case vs == defaultViewStyle:
+					n.sent.viewStyle = &defaultViewStyle
+					n.flags &^= flagSentVSOwned
+					sent = &defaultViewStyle
+				case n.hasFlag(flagSentVSOwned), n.dyn != nil && !first:
+					sent = t.cacheDynamicViewStyle(vs)
+					n.sent.viewStyle = sent
+					n.flags &^= flagSentVSOwned
+				default:
+					sent = t.internTreeViewStyle(vs)
+					n.sent.viewStyle = sent
+				}
+				t.items = append(t.items, driver.MountItem{Kind: driver.ItemViewStyle, ID: n.id, ViewStyle: sent})
+				styled = true
+				t.topBgDirty = true
+			} else if canCacheVS {
+				t.checkCache.addViewStyle(vsKey)
+			}
 		}
 	}
 	simpleProps := !t.checking && len(t.tooltips) == 0 &&
@@ -2055,27 +2160,29 @@ func (t *Tree) emitParts(n *node) bool {
 				t.items = append(t.items, driver.MountItem{Kind: driver.ItemViewProps, ID: n.id, ViewProps: sp})
 			}
 		}
-	} else if p := n.sentPropsWith(len(t.tooltips) > 0); p != *n.sent.props {
-		// A label changing alone goes alone: it is the one that follows
-		// app state (a count, a price).
-		rest := p
-		rest.Label = n.sent.props.Label
-		labelOnly := !first && rest == *n.sent.props
-		var sp *driver.ViewProps
-		switch p {
-		case zeroViewProps:
-			sp = &zeroViewProps
-		case defaultTextProps:
-			sp = &defaultTextProps
-		default:
-			cp := p
-			sp = &cp
-		}
-		n.sent.props = sp
-		if labelOnly {
-			t.items = append(t.items, driver.MountItem{Kind: driver.ItemAccessibilityLabel, ID: n.id, Value: p.Label})
-		} else {
-			t.items = append(t.items, driver.MountItem{Kind: driver.ItemViewProps, ID: n.id, ViewProps: sp})
+	} else if hasTips := len(t.tooltips) > 0; !n.sentPropsMatch(n.sent.props, hasTips) {
+		if p := n.sentPropsWith(hasTips); p != *n.sent.props {
+			// A label changing alone goes alone: it is the one that follows
+			// app state (a count, a price).
+			rest := p
+			rest.Label = n.sent.props.Label
+			labelOnly := !first && rest == *n.sent.props
+			var sp *driver.ViewProps
+			switch p {
+			case zeroViewProps:
+				sp = &zeroViewProps
+			case defaultTextProps:
+				sp = &defaultTextProps
+			default:
+				cp := p
+				sp = &cp
+			}
+			n.sent.props = sp
+			if labelOnly {
+				t.items = append(t.items, driver.MountItem{Kind: driver.ItemAccessibilityLabel, ID: n.id, Value: p.Label})
+			} else {
+				t.items = append(t.items, driver.MountItem{Kind: driver.ItemViewProps, ID: n.id, ViewProps: sp})
+			}
 		}
 	}
 	if n.style.Animated != nil || n.anim != nil {
@@ -2142,8 +2249,12 @@ func (t *Tree) emitParts(n *node) bool {
 		c := im.config
 		c.ResizeMode = n.resizeMode(c.ResizeMode, Cover)
 		c.Position = n.style.ObjectPosition
-		c.Source = t.pickScale(c.Source)
-		c.Placeholder = t.pickScale(c.Placeholder)
+		if c.Source.Scales != 0 {
+			c.Source = t.pickScale(c.Source)
+		}
+		if c.Placeholder.Scales != 0 {
+			c.Placeholder = t.pickScale(c.Placeholder)
+		}
 		// A placeholder shows while a source loads, which pixels and offscreen drawings never do: they have none, and a placeholder's pixels or offscreen drawing are dropped.
 		if c.Source.Pixels != nil || c.Source.Offscreen != nil {
 			c.Placeholder = ImageSource{}
@@ -2619,6 +2730,13 @@ func (n *node) fillSimpleViewStyleWithCache(vs *driver.ViewStyle, cache *effects
 	if (n.style.Hover != nil || n.style.Active != nil) && n.style.GroupStyle == nil && vs.Effects == nil && vs.Transition == (driver.Transition{}) {
 		vs.Interaction = n.interactionLook(*vs, n.sent.viewStyle.Interaction, true)
 	}
+}
+
+func styleSizeDependent(s *Style) bool {
+	return len(s.Transforms) != 0 || s.Transform.TranslateXPercent != 0 || s.Transform.TranslateYPercent != 0 ||
+		s.TransformOrigin != (ObjectPosition{}) ||
+		len(s.Shadows) != 0 || len(s.Gradients) != 0 || s.BackgroundClip == BackgroundClipText ||
+		len(s.Filters) != 0 || len(s.BackdropFilters) != 0 || s.Mask != nil || s.ClipPath != nil
 }
 
 func (n *node) viewStyle() driver.ViewStyle {
