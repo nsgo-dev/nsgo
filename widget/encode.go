@@ -34,43 +34,46 @@ type timeline struct {
 }
 
 type entry struct {
-	Date     float64          `json:"date"`
-	View     *node            `json:"view,omitempty"`
-	Families map[Family]*node `json:"families,omitempty"`
-	BG       *node            `json:"bg,omitempty"`
-	URL      string           `json:"url,omitempty"`
+	Date      float64          `json:"date"`
+	View      *node            `json:"view,omitempty"`
+	Families  map[Family]*node `json:"families,omitempty"`
+	BG        *node            `json:"bg,omitempty"`
+	FamilyBGs map[Family]*node `json:"familyBgs,omitempty"`
+	URL       string           `json:"url,omitempty"`
 }
 
 // node is a view as the extension reads it. Fonts are resolved here, each
 // text taking its containers', so that the extension sets whole fonts.
 type node struct {
-	T         string      `json:"t"`
-	Text      string      `json:"text,omitempty"`
-	Symbol    string      `json:"symbol,omitempty"`
-	Image     string      `json:"image,omitempty"`
-	Cover     bool        `json:"cover,omitempty"`
-	Date      *float64    `json:"date,omitempty"`
-	DateStyle string      `json:"dateStyle,omitempty"`
-	Value     *float64    `json:"value,omitempty"`
-	Children  []*node     `json:"children,omitempty"`
-	Gap       *float64    `json:"gap,omitempty"`
-	Items     string      `json:"items,omitempty"`
-	Justify   string      `json:"justify,omitempty"`
-	Font      *font       `json:"font,omitempty"`
-	Color     *color      `json:"color,omitempty"`
-	BG        *color      `json:"bg,omitempty"`
-	Padding   *[4]float64 `json:"padding,omitempty"` // top, end, bottom, start
-	Width     *float64    `json:"width,omitempty"`
-	Height    *float64    `json:"height,omitempty"`
-	FillW     bool        `json:"fillW,omitempty"`
-	FillH     bool        `json:"fillH,omitempty"`
-	Radius    *float64    `json:"radius,omitempty"`
-	Link      string      `json:"link,omitempty"`
-	MaxLines  *int        `json:"maxLines,omitempty"`
-	MinScale  *float64    `json:"minScale,omitempty"`
-	TextAlign string      `json:"textAlign,omitempty"`
-	Accent    bool        `json:"accent,omitempty"`
-	Action    string      `json:"action,omitempty"`
+	T                 string      `json:"t"`
+	Text              string      `json:"text,omitempty"`
+	Symbol            string      `json:"symbol,omitempty"`
+	Image             string      `json:"image,omitempty"`
+	DarkImage         string      `json:"darkImage,omitempty"`
+	Cover             bool        `json:"cover,omitempty"`
+	AccentedRendering string      `json:"accentedRendering,omitempty"`
+	Date              *float64    `json:"date,omitempty"`
+	DateStyle         string      `json:"dateStyle,omitempty"`
+	Value             *float64    `json:"value,omitempty"`
+	Children          []*node     `json:"children,omitempty"`
+	Gap               *float64    `json:"gap,omitempty"`
+	Items             string      `json:"items,omitempty"`
+	Justify           string      `json:"justify,omitempty"`
+	Font              *font       `json:"font,omitempty"`
+	Color             *color      `json:"color,omitempty"`
+	BG                *color      `json:"bg,omitempty"`
+	Padding           *[4]float64 `json:"padding,omitempty"` // top, end, bottom, start
+	Width             *float64    `json:"width,omitempty"`
+	Height            *float64    `json:"height,omitempty"`
+	FillW             bool        `json:"fillW,omitempty"`
+	FillH             bool        `json:"fillH,omitempty"`
+	Radius            *float64    `json:"radius,omitempty"`
+	Link              string      `json:"link,omitempty"`
+	MaxLines          *int        `json:"maxLines,omitempty"`
+	MinScale          *float64    `json:"minScale,omitempty"`
+	TextAlign         string      `json:"textAlign,omitempty"`
+	Accent            bool        `json:"accent,omitempty"`
+	Action            string      `json:"action,omitempty"`
 
 	Effect     string   `json:"effect,omitempty"`
 	Transition string   `json:"transition,omitempty"`
@@ -126,8 +129,9 @@ var (
 	dateStyles  = [...]string{"time", "date", "relative", "offset", "timer"}
 	aligns      = [...]string{"", "start", "end"}
 
-	symbolEffects      = [...]string{"", "pulse", "variableColor", "bounce", "replace"}
-	contentTransitions = [...]string{"", "numericText", "interpolate"}
+	symbolEffects          = [...]string{"", "pulse", "variableColor", "bounce", "replace"}
+	contentTransitions     = [...]string{"", "numericText", "interpolate"}
+	accentedRenderingModes = [...]string{"", "accented", "desaturated", "accentedDesaturated", "fullColor"}
 )
 
 func pick[T ~uint8](names []string, v T) string {
@@ -190,22 +194,37 @@ func (v Symbol) encode(e *encoder, parent *font) (*node, error) {
 	return e.finish(&node{T: "symbol", Symbol: v.Name, Effect: pick(symbolEffects[:], v.Effect)}, v.Style, nil, parent)
 }
 
+func (e *encoder) image(data []byte, file string) (string, error) {
+	if file != "" {
+		var err error
+		if data, err = os.ReadFile(file); err != nil {
+			return "", err
+		}
+	}
+	sum := sha256.Sum256(data)
+	name := imagePrefix + hex.EncodeToString(sum[:16])
+	if e.images == nil {
+		e.images = map[string][]byte{}
+	}
+	e.images[name] = data
+	return name, nil
+}
+
 func (v Image) encode(e *encoder, parent *font) (*node, error) {
-	n := &node{T: "image", Cover: v.Cover}
+	n := &node{T: "image", Cover: v.Cover, AccentedRendering: pick(accentedRenderingModes[:], v.AccentedRendering)}
 	if !e.skipImages {
-		data := v.Data
-		if v.File != "" {
+		if v.File != "" || len(v.Data) > 0 {
 			var err error
-			if data, err = os.ReadFile(v.File); err != nil {
+			if n.Image, err = e.image(v.Data, v.File); err != nil {
 				return nil, err
 			}
 		}
-		sum := sha256.Sum256(data)
-		n.Image = imagePrefix + hex.EncodeToString(sum[:16])
-		if e.images == nil {
-			e.images = map[string][]byte{}
+		if v.DarkFile != "" || len(v.DarkData) > 0 {
+			var err error
+			if n.DarkImage, err = e.image(v.DarkData, v.DarkFile); err != nil {
+				return nil, err
+			}
 		}
-		e.images[n.Image] = data
 	}
 	return e.finish(n, v.Style, nil, parent)
 }
@@ -421,6 +440,18 @@ func writeTimeline(dir string, entries []Entry, now time.Time) error {
 					out.Families = map[Family]*node{}
 				}
 				out.Families[fam] = n
+			}
+		}
+		for fam, v := range en.FamilyBackgrounds {
+			n, err := e.node(v, nil)
+			if err != nil {
+				return err
+			}
+			if n != nil {
+				if out.FamilyBGs == nil {
+					out.FamilyBGs = map[Family]*node{}
+				}
+				out.FamilyBGs[fam] = n
 			}
 		}
 		tl.Entries = append(tl.Entries, out)
