@@ -13,6 +13,9 @@ import (
 
 // TestCanvasAtlasAsOne draws the shared sample of atlases under the operators that clear around what is drawn, from each kind of source (#7134).
 func TestCanvasAtlasAsOne(t *testing.T) {
+	if err := openLibs(); err != nil {
+		t.Skip(err)
+	}
 	offscreen := driver.NewDrawing(nil)
 	canvastest.DrawAtlasAsOnePicture(offscreen)
 	for name, src := range map[string]driver.ImageSource{
