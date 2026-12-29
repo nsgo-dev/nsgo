@@ -70,9 +70,17 @@ func (c Checkbox) Render(*core.Scope) core.Node {
 	if c.Indicator != nil {
 		mark = []core.Node{c.Indicator}
 	}
+	checked := c.Checked
+	if c.Indeterminate != nil {
+		checked = func() bool { return is(c.Checked) && !is(c.Indeterminate) }
+	}
+	children := make([]core.Node, 1+len(c.Children))
+	children[0] = core.View{Class: c.IndicatorClass, Style: c.IndicatorStyle, StyleFunc: c.IndicatorStyleFunc,
+		PartStates: shows, Children: mark}
+	copy(children[1:], c.Children)
 	return core.View{Class: c.Class, Style: c.Style, StyleFunc: c.StyleFunc, Ref: c.Ref, LabelledBy: c.LabelledBy, Role: role, Label: c.Label, LabelFunc: c.LabelFunc, Hint: c.Hint, HintFunc: c.HintFunc, KeyShortcuts: c.KeyShortcuts, KeyShortcutsFunc: c.KeyShortcutsFunc,
 		TestID: c.TestID, TestIDFunc: c.TestIDFunc, OnLayout: c.OnLayout, OnFocusIn: c.OnFocusIn, OnFocusOut: c.OnFocusOut, Tooltip: c.Tooltip, HitSlop: c.HitSlop, Disabled: c.Disabled, Invalid: c.Invalid, Indeterminate: c.Indeterminate,
-		Checked: func() bool { return is(c.Checked) && !is(c.Indeterminate) },
+		Checked: checked,
 		OnPress: func(e core.PressEvent) {
 			next := is(c.Indeterminate) || !is(c.Checked)
 			if c.OnChangeEvent != nil {
@@ -81,6 +89,5 @@ func (c Checkbox) Render(*core.Scope) core.Node {
 				c.OnChange(next)
 			}
 		},
-		Children: append([]core.Node{core.View{Class: c.IndicatorClass, Style: c.IndicatorStyle, StyleFunc: c.IndicatorStyleFunc,
-			PartStates: shows, Children: mark}}, c.Children...)}
+		Children: children}
 }

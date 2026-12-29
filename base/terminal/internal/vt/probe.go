@@ -105,6 +105,7 @@ const (
 
 func (t *Terminal) resetScan() {
 	t.scan, t.scanCtrl, t.scanAbandoned, t.activeProbe = scanGround, nil, false, nil
+	t.pendingProbe = probeDecision{}
 	t.csiState, t.csiParam, t.csiHasParam, t.csiMouseMode = csiStart, 0, false, false
 	t.oscState, t.oscLen = oscStart, 0
 	t.pic = picture{next: t.pic.next}
@@ -131,7 +132,8 @@ func (t *Terminal) writeVT(p []byte) {
 				if i > flushed {
 					t.vtWrite(p[flushed:i])
 				}
-				t.scroll(p[i:end], func() { t.vtWrite(p[i:end]) })
+				chunk := p[i:end]
+				t.scroll(chunk, func() { t.vtWrite(chunk) })
 				flushed = end
 			}
 			if j < 0 {
@@ -142,15 +144,17 @@ func (t *Terminal) writeVT(p []byte) {
 			continue
 		}
 		t.scanFinal = t.scan
-		ev, d := t.observe(p[i])
+		ev := t.observe(p[i])
 		switch ev {
 		case scanProbeEnd:
 			if t.effects.WritePTY != nil {
 				if i > flushed {
 					t.vtWrite(p[flushed:i])
 				}
-				t.writeProbeEnd(p[i:i+1], d)
+				t.writeProbeEnd(p[i : i+1])
 				flushed = i + 1
+			} else {
+				t.pendingProbe = probeDecision{}
 			}
 		case scanFeatureQuery:
 			if i > flushed {
@@ -165,8 +169,10 @@ func (t *Terminal) writeVT(p []byte) {
 				t.vtWrite([]byte{0x18})
 			}
 			flushed = i + 1
-			if t.effects.WritePTY != nil && len(d.reply) > 0 {
-				t.effects.WritePTY(d.reply)
+			reply := t.pendingProbe.reply
+			t.pendingProbe = probeDecision{}
+			if t.effects.WritePTY != nil && len(reply) > 0 {
+				t.effects.WritePTY(reply)
 			}
 		case scanMouseMode:
 			t.vtWrite(p[flushed : i+1])
@@ -195,7 +201,8 @@ func (t *Terminal) writeVT(p []byte) {
 				flushed = i
 			}
 			if m, moves := t.rowMove(p[i]); moves && !t.AltScreen() {
-				t.effects.MoveRows(m, func() { t.vtWrite(p[i : i+1]) })
+				one := p[i : i+1]
+				t.effects.MoveRows(m, func() { t.vtWrite(one) })
 				flushed = i + 1
 			}
 		case scanScroll:
@@ -203,7 +210,8 @@ func (t *Terminal) writeVT(p []byte) {
 				if i > flushed {
 					t.vtWrite(p[flushed:i])
 				}
-				t.scroll(nil, func() { t.vtWrite(p[i : i+1]) })
+				one := p[i : i+1]
+				t.scroll(nil, func() { t.vtWrite(one) })
 				flushed = i + 1
 			}
 		case scanOSC22:
@@ -235,16 +243,19 @@ func (t *Terminal) vtWrite(p []byte) {
 	call(fnTerminalVTWrite, t.h, uintptr(unsafe.Pointer(&p[0])), uintptr(len(p)))
 }
 
-func (t *Terminal) writeProbeEnd(b []byte, d probeDecision) {
-	t.activeProbe = &d
-	defer func() { t.activeProbe = nil }()
+func (t *Terminal) writeProbeEnd(b []byte) {
+	t.activeProbe = &t.pendingProbe
+	defer func() {
+		t.activeProbe = nil
+		t.pendingProbe = probeDecision{}
+	}()
 	t.vtWrite(b)
 }
 
-func (t *Terminal) observe(b byte) (scanEvent, probeDecision) {
+func (t *Terminal) observe(b byte) scanEvent {
 	abort := b == 0x18 || b == 0x1a // CAN, SUB end a sequence
 	if b >= '\n' && b <= '\f' && (t.scan == scanEsc || t.scan == scanEscIntermediate || t.scan == scanCSI) {
-		return scanScroll, probeDecision{} // it takes effect, and the sequence goes on
+		return scanScroll // it takes effect, and the sequence goes on
 	}
 	switch t.scan {
 	case scanGround:
@@ -255,21 +266,21 @@ func (t *Terminal) observe(b byte) (scanEvent, probeDecision) {
 		if t.pic.ending {
 			if b == '\\' {
 				t.scan = scanGround
-				return scanPicture, probeDecision{}
+				return scanPicture
 			}
 			t.pic.drop()
 		}
 		if b == 'c' {
 			t.scan = scanGround
-			return scanReset, probeDecision{}
+			return scanReset
 		}
 		if b == 'M' {
 			t.scan = scanGround
-			return scanMoveRows, probeDecision{}
+			return scanMoveRows
 		}
 		if b == 'D' || b == 'E' {
 			t.scan = scanGround
-			return scanScroll, probeDecision{}
+			return scanScroll
 		}
 		t.enterEsc(b)
 	case scanEscIntermediate:
@@ -308,18 +319,18 @@ func (t *Terminal) observe(b byte) (scanEvent, probeDecision) {
 					t.pic.right = b == 'h'
 				}
 				if t.csiMouseMode {
-					return scanMouseMode, probeDecision{}
+					return scanMouseMode
 				}
 			}
 			if t.csiState == csiPrivate && b == 'S' {
 				t.observeCSIParam()
-				return scanGraphics, probeDecision{}
+				return scanGraphics
 			}
 			switch b {
 			case 'L', 'M', 'S', 'T':
-				return scanMoveRows, probeDecision{}
+				return scanMoveRows
 			case 'b':
-				return scanScroll, probeDecision{}
+				return scanScroll
 			case 'p', 'r', 's': // DECSTR, DECSTBM and DECSLRM, among others
 				if t.csiState != csiPrivate {
 					t.marginsStale, t.checkMargins = true, true
@@ -336,16 +347,16 @@ func (t *Terminal) observe(b byte) (scanEvent, probeDecision) {
 		case b == 0x07:
 			t.scan = scanGround
 			if t.oscState == osc22Payload {
-				return scanOSC22, probeDecision{}
+				return scanOSC22
 			}
 			if t.pic.kind == pictureFile {
-				return scanPicture, probeDecision{}
+				return scanPicture
 			}
 		case b == 0x1b:
 			t.scan = scanEsc
 			t.pic.ending = t.pic.kind == pictureFile
 			if t.oscState == osc22Payload {
-				return scanOSC22, probeDecision{}
+				return scanOSC22
 			}
 		default:
 			t.observeOSCByte(b)
@@ -354,7 +365,7 @@ func (t *Terminal) observe(b byte) (scanEvent, probeDecision) {
 		switch {
 		case b == 0x9c && t.pic.kind == pictureSixel:
 			t.scan = scanGround
-			return scanPicture, probeDecision{}
+			return scanPicture
 		case abort, b == 0x9c:
 			t.scan = scanGround
 			t.pic.drop()
@@ -421,7 +432,7 @@ func (t *Terminal) observe(b byte) (scanEvent, probeDecision) {
 			t.enterC1(b)
 		}
 	}
-	return scanNone, probeDecision{}
+	return scanNone
 }
 
 // enterC1 updates the scanner when a C1 control byte (0x80..0x9f other than
@@ -447,17 +458,19 @@ func (t *Terminal) enterC1(b byte) {
 	}
 }
 
-func (t *Terminal) endKittyAPC() (scanEvent, probeDecision) {
+func (t *Terminal) endKittyAPC() scanEvent {
 	if t.scanAbandoned {
-		return scanScroll, probeDecision{}
+		return scanScroll
 	}
 	if reply, ok := t.decideFeatureQuery(t.scanCtrl); ok {
-		return scanFeatureQuery, probeDecision{reply: reply}
+		t.pendingProbe = probeDecision{reply: reply}
+		return scanFeatureQuery
 	}
 	if d, ok := t.decideProbe(t.scanCtrl); ok {
-		return scanProbeEnd, d
+		t.pendingProbe = d
+		return scanProbeEnd
 	}
-	return scanScroll, probeDecision{}
+	return scanScroll
 }
 
 // enterEsc updates the scanner for the byte after an ESC in ground state.

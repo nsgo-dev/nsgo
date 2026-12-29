@@ -107,3 +107,53 @@ func TestWrapCountsIndentsAndTabs(t *testing.T) {
 		}
 	}
 }
+
+func TestWrapTextNoTabsParityWithWrapLines(t *testing.T) {
+	refWrap := func(b driver.LineBreak, text string, advances []driver.Points, limit, indent driver.Points) []driver.WrappedLine {
+		sums := make([]float64, len(advances)+1)
+		for i, w := range advances {
+			sums[i+1] = sums[i] + float64(w)
+		}
+		return driver.WrapLines(b, text, func(start, end int, first bool) bool {
+			x := 0.0
+			if first {
+				x = float64(max(indent, 0))
+			}
+			return x+sums[end]-sums[start] <= float64(limit)
+		})
+	}
+	samples := []string{
+		"",
+		"   ",
+		"hello",
+		"  hello world  ",
+		"alpha beta gamma delta epsilon zeta",
+		"supercalifragilisticexpialidocious short superlongwordhere   end",
+		"a   b   c   ",
+		"line1\nline2\r\nline3\n",
+		"日本語 テスト wrapping 🚀🔥 cafe\u0301 a\u2060b c\u00a0d",
+		"  leading   spaces   and\n\nblank lines  ",
+	}
+	for _, c := range linebreaktest.Cases {
+		if !strings.Contains(c.Text, "\t") {
+			samples = append(samples, c.Text)
+		}
+	}
+	for _, mode := range []driver.LineBreak{driver.LineBreakSpaces, driver.LineBreakAnywhere} {
+		for _, text := range samples {
+			adv := make([]driver.Points, len(text))
+			for i := range adv {
+				adv[i] = driver.Points(7 + (i % 5))
+			}
+			for _, indent := range []driver.Points{0, 12} {
+				for _, limit := range []driver.Points{0, 8, 25, 60, 120, 500} {
+					got := driver.WrapText(mode, text, adv, limit, indent, 0, 0)
+					want := refWrap(mode, text, adv, limit, indent)
+					if !slices.Equal(got, want) {
+						t.Fatalf("mode=%d limit=%v indent=%v text=%q:\n got=%+v\nwant=%+v", mode, limit, indent, text, got, want)
+					}
+				}
+			}
+		}
+	}
+}

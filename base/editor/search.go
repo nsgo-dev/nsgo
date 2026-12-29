@@ -41,10 +41,19 @@ func findAll(r *rope, re *regexp.Regexp, scope []span) []span {
 	return out
 }
 
+func findAllAppend(dst []span, r *rope, re *regexp.Regexp, scope []span) []span {
+	out, _ := findAllCancelableAppend(dst, r, re, scope, nil)
+	return out
+}
+
 // findAllCancelable runs findAll while periodically checking cancel. It returns
 // ok=false when canceled before completing.
 func findAllCancelable(r *rope, re *regexp.Regexp, scope []span, cancel *atomic.Bool) ([]span, bool) {
-	return findUpTo(r, re, scope, maxMatches, cancel)
+	return findUpToAppend(nil, r, re, scope, maxMatches, cancel)
+}
+
+func findAllCancelableAppend(dst []span, r *rope, re *regexp.Regexp, scope []span, cancel *atomic.Bool) ([]span, bool) {
+	return findUpToAppend(dst, r, re, scope, maxMatches, cancel)
 }
 
 type matchMode uint8
@@ -340,6 +349,13 @@ func hasFoldedASCIIPrefix(l string, folded []byte, firstUp, firstLo byte) bool {
 	return false
 }
 
+func appendSpan(out []span, sp span, limit int) []span {
+	if cap(out) == 0 {
+		out = make([]span, 0, min(limit, 64))
+	}
+	return append(out, sp)
+}
+
 func (m *lineMatcher) appendLine(out []span, line int, l string, scope []span, limit int) []span {
 	switch m.mode {
 	case matchLiteralCS:
@@ -354,7 +370,7 @@ func (m *lineMatcher) appendLine(out []span, line int, l string, scope []span, l
 			end := start + mlen
 			sp := span{pos{line, start}, pos{line, end}}
 			if len(scope) == 0 || inScope(sp, scope) {
-				out = append(out, sp)
+				out = appendSpan(out, sp, limit)
 				if len(out) >= limit {
 					return out
 				}
@@ -376,7 +392,7 @@ func (m *lineMatcher) appendLine(out []span, line int, l string, scope []span, l
 				if !m.whole || (isASCIIWordBoundary(l, start) && isASCIIWordBoundary(l, end)) {
 					sp := span{pos{line, start}, pos{line, end}}
 					if len(scope) == 0 || inScope(sp, scope) {
-						out = append(out, sp)
+						out = appendSpan(out, sp, limit)
 						if len(out) >= limit {
 							return out
 						}
@@ -420,7 +436,7 @@ func (m *lineMatcher) appendLine(out []span, line int, l string, scope []span, l
 				if !m.whole || (isASCIIWordBoundary(l, i) && isASCIIWordBoundary(l, end)) {
 					sp := span{pos{line, i}, pos{line, end}}
 					if len(scope) == 0 || inScope(sp, scope) {
-						out = append(out, sp)
+						out = appendSpan(out, sp, limit)
 						if len(out) >= limit {
 							return out
 						}
@@ -448,7 +464,7 @@ func (m *lineMatcher) appendLine(out []span, line int, l string, scope []span, l
 		if len(scope) > 0 && !inScope(sp, scope) {
 			continue
 		}
-		out = append(out, sp)
+		out = appendSpan(out, sp, limit)
 		if len(out) >= limit {
 			return out
 		}
@@ -457,9 +473,13 @@ func (m *lineMatcher) appendLine(out []span, line int, l string, scope []span, l
 }
 
 func findUpTo(r *rope, re *regexp.Regexp, scope []span, limit int, cancel *atomic.Bool) ([]span, bool) {
+	return findUpToAppend(nil, r, re, scope, limit, cancel)
+}
+
+func findUpToAppend(dst []span, r *rope, re *regexp.Regexp, scope []span, limit int, cancel *atomic.Bool) ([]span, bool) {
 	var m lineMatcher
 	initMatcherForRegexp(&m, re)
-	var out []span
+	out := dst[:0]
 	line := 0
 	for _, ch := range r.chunks {
 		for _, l := range ch {

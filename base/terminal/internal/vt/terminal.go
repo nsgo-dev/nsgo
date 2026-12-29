@@ -46,7 +46,10 @@ type Terminal struct {
 	scanAbandoned bool
 	// activeProbe is non-nil only while feeding the byte that ends a
 	// handled a=q probe, so rewriteProbeReply rewrites only its reply.
-	activeProbe *probeDecision
+	// pendingProbe holds the decision written by observe so writeVT does not
+	// allocate a probeDecision on every escape byte.
+	activeProbe  *probeDecision
+	pendingProbe probeDecision
 	// CSI and OSC 22 observer state for effective mouse shape tracking.
 	csiState      uint8
 	csiParam      int

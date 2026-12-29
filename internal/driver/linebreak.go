@@ -307,6 +307,10 @@ func WrapText(b LineBreak, text string, advances []Points, limit, indent, tab, l
 	if limit.IsAuto() {
 		return WrapLines(b, text, func(int, int, bool) bool { return true })
 	}
+	tabs := tab > 0 && strings.IndexByte(text, '\t') >= 0
+	if !tabs && len(advances) >= len(text) {
+		return wrapTextNoTabs(b, text, advances, float64(limit), float64(max(indent, 0)))
+	}
 	var sumBuf [256]float64
 	var sums []float64
 	if len(advances) < len(sumBuf) {
@@ -322,7 +326,6 @@ func WrapText(b LineBreak, text string, advances []Points, limit, indent, tab, l
 	if limit > 0 && len(sums) > 0 {
 		estLines = max(int(sums[len(sums)-1]/float64(limit))+2, 4)
 	}
-	tabs := tab > 0 && strings.IndexByte(text, '\t') >= 0
 	return wrapLinesWithCap(b, text, estLines, func(start, end int, first bool) bool {
 		x := 0.0
 		if first {
@@ -347,6 +350,240 @@ func WrapText(b LineBreak, text string, advances []Points, limit, indent, tab, l
 		}
 		return x <= float64(limit)
 	})
+}
+
+func isBreakingSpaceAt(s string, i int) bool {
+	b := s[i]
+	if b < utf8.RuneSelf {
+		return b == ' ' || (b >= '\t' && b <= '\r')
+	}
+	r, _ := utf8.DecodeRuneInString(s[i:])
+	return BreakingSpace(r)
+}
+
+func sumAdvances(advances []Points, start, end int) float64 {
+	var total float64
+	for i := start; i < end; i++ {
+		total += float64(advances[i])
+	}
+	return total
+}
+
+func wrapTextNoTabs(b LineBreak, text string, advances []Points, limit, indent float64) []WrappedLine {
+	estLines := 4
+	if limit > 0 && len(text) > 0 {
+		var total float64
+		for i := range len(text) {
+			total += float64(advances[i])
+		}
+		estLines = max(int(total/limit)+2, 4)
+	}
+	out := make([]WrappedLine, 0, estLines)
+	for at := 0; ; {
+		end, next, hard := len(text), len(text), false
+		for i := at; i < len(text); {
+			c := text[i]
+			if c < utf8.RuneSelf {
+				if c == '\n' || c == '\r' || c == '\v' || c == '\f' {
+					end, next, hard = i, i+1, true
+					if c == '\r' && next < len(text) && text[next] == '\n' {
+						next++
+					}
+					break
+				}
+				i++
+				continue
+			}
+			r, size := utf8.DecodeRuneInString(text[i:])
+			if MandatoryBreak(r) {
+				end, next, hard = i, i+size, true
+				break
+			}
+			i += size
+		}
+		if b == LineBreakAnywhere {
+			out = wrapParagraphTextAnywhere(out, text, advances, at, end, limit, indent)
+		} else {
+			out = wrapParagraphTextSpaces(out, text, advances, at, end, limit, indent)
+		}
+		last := &out[len(out)-1]
+		last.End, last.Hard = next, hard
+		if !hard {
+			return out
+		}
+		at = next
+	}
+}
+
+func wrapParagraphTextSpaces(out []WrappedLine, text string, advances []Points, start, end int, limit, indent float64) []WrappedLine {
+	whole := trimBreakingSpace(text, start, end)
+	if whole <= start || indent+sumAdvances(advances, start, whole) <= limit {
+		return append(out, WrappedLine{Start: start, Content: whole, End: end, First: true})
+	}
+	para := text[:end]
+	first := true
+	lineStart := start
+	for lineStart < end {
+		xInit := 0.0
+		if first {
+			xInit = indent
+		}
+		x := 0.0
+		lastNonSpaceEnd := lineStart
+		xAtLastNonSpace := 0.0
+		bestStop := -1
+		bestContent := lineStart
+		space := false
+		i := lineStart
+		for i < end {
+			var isSp bool
+			var n int
+			if para[i] < utf8.RuneSelf {
+				b := para[i]
+				isSp = b == ' ' || (b >= '\t' && b <= '\r')
+				n = 1
+			} else {
+				r, sz := utf8.DecodeRuneInString(para[i:])
+				isSp = BreakingSpace(r)
+				n = sz
+			}
+			if isSp != space {
+				if space {
+					// Transition space -> !space: i is a break stop.
+					if lastNonSpaceEnd <= lineStart || xInit+xAtLastNonSpace <= limit {
+						bestStop = i
+						bestContent = lastNonSpaceEnd
+					} else {
+						break
+					}
+				}
+				space = isSp
+			}
+			if n == 1 {
+				x += float64(advances[i])
+			} else {
+				x += sumAdvances(advances, i, i+n)
+			}
+			i += n
+			if !isSp {
+				lastNonSpaceEnd = i
+				xAtLastNonSpace = x
+			}
+		}
+		if i == end {
+			// Final stop at end.
+			if lastNonSpaceEnd <= lineStart || xInit+xAtLastNonSpace <= limit {
+				out = append(out, WrappedLine{Start: lineStart, Content: lastNonSpaceEnd, End: end, First: first})
+				return out
+			}
+		}
+		if bestStop >= 0 {
+			out = append(out, WrappedLine{Start: lineStart, Content: bestContent, End: bestStop, First: first})
+			lineStart = bestStop
+			first = false
+			continue
+		}
+		// Single word wider than the line: find the first stop (end of word + trailing space)
+		// and break the word cluster-by-cluster without allocating stops/clusterEnds.
+		firstStop := min(i, end)
+		wordEnd := lastNonSpaceEnd
+		wordSub := para[:wordEnd]
+		wx := 0.0
+		fitEnd := -1
+		for pos := lineStart; pos < wordEnd; {
+			nextPos := nextCluster(wordSub, pos)
+			if nextPos == pos+1 {
+				wx += float64(advances[pos])
+			} else {
+				wx += sumAdvances(advances, pos, nextPos)
+			}
+			if xInit+wx <= limit {
+				fitEnd = nextPos
+				pos = nextPos
+			} else {
+				if fitEnd < 0 {
+					fitEnd = nextPos
+				}
+				break
+			}
+		}
+		if fitEnd < 0 || fitEnd >= wordEnd {
+			out = append(out, WrappedLine{Start: lineStart, Content: wordEnd, End: firstStop, First: first})
+			lineStart = firstStop
+		} else {
+			out = append(out, WrappedLine{Start: lineStart, Content: fitEnd, End: fitEnd, First: first})
+			lineStart = fitEnd
+		}
+		first = false
+	}
+	return out
+}
+
+func wrapParagraphTextAnywhere(out []WrappedLine, text string, advances []Points, start, end int, limit, indent float64) []WrappedLine {
+	whole := trimBreakingSpace(text, start, end)
+	if whole <= start || indent+sumAdvances(advances, start, whole) <= limit {
+		return append(out, WrappedLine{Start: start, Content: whole, End: end, First: true})
+	}
+	para := text[:end]
+	first := true
+	lineStart := start
+	for lineStart < end {
+		xInit := 0.0
+		if first {
+			xInit = indent
+		}
+		x := 0.0
+		lastNonSpaceEnd := lineStart
+		xAtLastNonSpace := 0.0
+		bestStop := -1
+		bestContent := lineStart
+		firstStop := -1
+		firstContent := lineStart
+		i := lineStart
+		for i < end {
+			e := nextCluster(para, i)
+			if e == i+1 {
+				x += float64(advances[i])
+			} else {
+				x += sumAdvances(advances, i, e)
+			}
+			// A cluster contributes non-space content unless its final rune is a breaking space.
+			endsSpace := false
+			if e == i+1 {
+				b := para[i]
+				endsSpace = b == ' ' || (b >= '\t' && b <= '\r')
+			} else {
+				r, _ := utf8.DecodeLastRuneInString(para[i:e])
+				endsSpace = BreakingSpace(r)
+			}
+			if !endsSpace {
+				lastNonSpaceEnd = e
+				xAtLastNonSpace = x
+			}
+			if e == end || !isBreakingSpaceAt(para, e) {
+				if firstStop < 0 {
+					firstStop = e
+					firstContent = lastNonSpaceEnd
+				}
+				if lastNonSpaceEnd <= lineStart || xInit+xAtLastNonSpace <= limit {
+					bestStop = e
+					bestContent = lastNonSpaceEnd
+				} else {
+					break
+				}
+			}
+			i = e
+		}
+		if bestStop >= 0 {
+			out = append(out, WrappedLine{Start: lineStart, Content: bestContent, End: bestStop, First: first})
+			lineStart = bestStop
+		} else {
+			out = append(out, WrappedLine{Start: lineStart, Content: firstContent, End: firstStop, First: first})
+			lineStart = firstStop
+		}
+		first = false
+	}
+	return out
 }
 
 // SpreadAdvances readies for WrapText the advances of clusters that hold several characters, such as an fi ligature, whose width is all at the byte the cluster starts at: each of its characters takes as much of it. starts says where a cluster starts, by byte; a line break belongs to none.

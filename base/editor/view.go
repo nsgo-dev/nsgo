@@ -470,12 +470,12 @@ func (e *ed) textArea() core.Node {
 		}
 	}
 	box.Children = []core.Node{
-		e.layer(func() []rect { return e.lineRects() }),
-		e.layer(func() []rect { return e.rulerRects() }),
-		e.layer(func() []rect { return e.guideRects() }),
-		e.layer(func() []rect { return e.matchRects() }),
-		e.layer(func() []rect { return e.selectionRects() }),
-		e.layer(func() []rect { return e.bracketRects() }),
+		e.layer(func() []rect { return e.lineRects() }, true),
+		e.layer(func() []rect { return e.rulerRects() }, c.Ruler != ""),
+		e.layer(func() []rect { return e.guideRects() }, c.IndentGuide != ""),
+		e.layer(func() []rect { return e.matchRects() }, c.SearchMatch != "" || c.CurrentSearchMatch != ""),
+		e.layer(func() []rect { return e.selectionRects() }, c.Selection != ""),
+		e.layer(func() []rect { return e.bracketRects() }, c.MatchingBracket != ""),
 		core.Each(e.rowSlots.list, func(slot int) int { return slot }, func(cx *core.Scope, slot func() int, _ func() int) core.Node {
 			sidx := core.Untracked(cx, slot)
 			row := e.rowSlots.item(cx, sidx)
@@ -570,8 +570,8 @@ func (e *ed) textArea() core.Node {
 		e.replacementLayer(),
 		e.inlayLayer(),
 		e.blockLayer(),
-		e.layer(func() []rect { return e.linkRects() }),
-		e.layer(func() []rect { return e.caretRects() }),
+		e.layer(func() []rect { return e.linkRects() }, c.DefinitionLink != ""),
+		e.layer(func() []rect { return e.caretRects() }, c.Caret != ""),
 		e.inlineView(),
 		core.Show{When: func() bool {
 			e.textRev.Get()
@@ -586,30 +586,98 @@ func (e *ed) textArea() core.Node {
 	return box
 }
 
-// layer is a layer of boxes, each a view styled by its part.
-func (e *ed) layer(rects func() []rect) core.Node {
+var editorLayerHiddenStyle = core.Style{Display: core.DisplayNone}
+
+func rectStyle(r rect) core.Style {
+	if r.style == nil {
+		return at(r.x, r.y, r.w, r.h)
+	}
+	s := *r.style
+	if s.Position == 0 {
+		s.Position = core.Absolute
+	}
+	if s.Left == (core.Length{}) {
+		s.Left = core.Pt(core.Points(r.x))
+	}
+	if s.Top == (core.Length{}) {
+		s.Top = core.Pt(core.Points(r.y))
+	}
+	if s.Width == (core.Length{}) {
+		s.Width = core.Pt(core.Points(r.w))
+	}
+	if s.Height == (core.Length{}) {
+		s.Height = core.Pt(core.Points(r.h))
+	}
+	return s
+}
+
+// layer is a layer of boxes, each a view styled by its part. Slots are pooled
+// up to a high-water mark with per-slot signals so varying highlight counts
+// (e.g. live find across keystrokes) reuse mounted views and only update slots
+// whose rect actually changed or toggled visibility.
+func (e *ed) layer(rects func() []rect, hasClass bool) core.Node {
 	list := core.NewMemoFunc(e.cx, rects, slices.Equal)
+	var slots []*core.Signal[rect]
+	var idxCache []int
+	active := 0
+	count := core.NewSignal(e.cx, 0)
+	e.cx.Effect(func() {
+		all := list.Get()
+		n := len(all)
+		e.cx.Untrack(func() {
+			pool := len(slots)
+			switch {
+			case n > pool:
+				for len(slots) < n {
+					slots = append(slots, core.NewSignal(e.cx, rect{}))
+				}
+				count.Set(len(slots))
+			case pool > max(n*4, 512):
+				keep := max(n, 256)
+				clear(slots[keep:pool])
+				slots = slots[:keep]
+				if active > keep {
+					active = keep
+				}
+				count.Set(keep)
+			}
+			for i := range n {
+				slots[i].Set(all[i])
+			}
+			for i := n; i < active; i++ {
+				slots[i].Set(rect{})
+			}
+			active = n
+		})
+	})
 	return core.Each(func() []int {
-		n := len(list.Get())
-		out := make([]int, n)
-		for i := range out {
-			out[i] = i
+		n := count.Get()
+		if len(idxCache) != n {
+			idxCache = make([]int, n)
+			for i := range idxCache {
+				idxCache[i] = i
+			}
 		}
-		return out
+		return idxCache
 	}, func(i int) int { return i }, func(cx *core.Scope, i func() int, _ func() int) core.Node {
-		return core.View{PointerEvents: core.PointerEventsNone, StyleFunc: func() core.Style {
-			all := list.Get()
-			if i() >= len(all) {
-				return core.Style{Display: core.DisplayNone}
+		slot := core.Untracked(cx, i)
+		sig := slots[slot]
+		v := core.View{
+			PointerEvents: core.PointerEventsNone,
+			StyleFunc: func() core.Style {
+				r := sig.Get()
+				if r.style == nil && r.class == "" {
+					return editorLayerHiddenStyle
+				}
+				return rectStyle(r)
+			},
+		}
+		if hasClass {
+			v.ClassFunc = func() string {
+				return sig.Get().class
 			}
-			r := all[i()]
-			return merge(at(r.x, r.y, r.w, r.h), *r.style)
-		}, ClassFunc: func() string {
-			if all := list.Get(); i() < len(all) {
-				return all[i()].class
-			}
-			return ""
-		}}
+		}
+		return v
 	})
 }
 
@@ -1337,12 +1405,23 @@ func (e *ed) lineRects() []rect {
 	return out
 }
 
+func (e *ed) currentMatchStyle(st *Styles) *core.Style {
+	if e.curMatchPtr != nil && e.curMatchSrc == st {
+		return e.curMatchPtr
+	}
+	merged := merge(st.SearchMatch, st.CurrentSearchMatch)
+	e.curMatchSrc = st
+	e.curMatchPtr = &merged
+	return e.curMatchPtr
+}
+
 func (e *ed) matchRects() []rect {
 	e.matchRev.Get()
 	e.selRev.Get()
 	e.geoRev.Get()
 	e.imeRev.Get()
 	if len(e.matches) == 0 || e.st.disp.count() == 0 {
+		e.matchRectLast = nil
 		return nil
 	}
 	current := e.currentMatch()
@@ -1357,15 +1436,28 @@ func (e *ed) matchRects() []rect {
 			i++
 		}
 	}
-	var out []rect
+	st := e.styles()
+	matchStyle := &st.SearchMatch
+	matchClass := e.p.Classes.SearchMatch
+	curClass := ""
+	if current >= 0 {
+		curClass = joinClasses(matchClass, e.p.Classes.CurrentSearchMatch)
+	}
+	spare := e.matchRectSpareIdx
+	out := e.matchRectBuf[spare][:0]
 	for ; i < len(e.matches) && e.matches[i].from.line <= to; i++ {
-		style, class := &e.styles().SearchMatch, e.p.Classes.SearchMatch
+		style, class := matchStyle, matchClass
 		if i == current {
-			cur := merge(e.styles().SearchMatch, e.styles().CurrentSearchMatch)
-			style, class = &cur, joinClasses(class, e.p.Classes.CurrentSearchMatch)
+			style, class = e.currentMatchStyle(st), curClass
 		}
 		out = e.spanRects(e.matches[i].from, e.matches[i].to, style, class, out)
 	}
+	e.matchRectBuf[spare] = out
+	if slices.Equal(out, e.matchRectLast) {
+		return e.matchRectLast
+	}
+	e.matchRectLast = out
+	e.matchRectSpareIdx = spare ^ 1
 	return out
 }
 

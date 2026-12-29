@@ -182,18 +182,25 @@ type ed struct {
 	// wraps says long lines wrap: SoftWrap, or what SoftWrapFunc returns.
 	wraps *core.Signal[bool]
 	// Search.
-	search         Search
-	re             *regexp.Regexp
-	searchErr      string
-	matches        []span
-	scope          []span
-	searchGen      int
-	searchCancel   *atomic.Bool
-	searchStop     func() bool
-	searchComplete bool
-	marks          []mark
-	multiMarks     []int // indices into marks where to.line > from.line, in marks order
-	markReach      int   // max(m.to.line - m.from.line) across marks
+	search            Search
+	re                *regexp.Regexp
+	searchErr         string
+	matches           []span
+	matchSpare        []span
+	lastMatchCap      int
+	curMatchSrc       *Styles
+	curMatchPtr       *core.Style
+	matchRectBuf      [2][]rect
+	matchRectLast     []rect
+	matchRectSpareIdx int
+	scope             []span
+	searchGen         int
+	searchCancel      *atomic.Bool
+	searchStop        func() bool
+	searchComplete    bool
+	marks             []mark
+	multiMarks        []int // indices into marks where to.line > from.line, in marks order
+	markReach         int   // max(m.to.line - m.from.line) across marks
 	// strip says the gutter holds its strip of marks, hasShapes that a
 	// decoration hides or replaces its inline range, hasInlays that one
 	// has an Inlay, hasLineBoxes that one styles a line box, hasBlocks
@@ -1816,16 +1823,43 @@ func (e *ed) cancelSearch() {
 	}
 }
 
+func (e *ed) takeMatchBuf() []span {
+	if e.matchSpare != nil {
+		buf := e.matchSpare[:0]
+		e.matchSpare = nil
+		return buf
+	}
+	if e.lastMatchCap > 0 {
+		return make([]span, 0, e.lastMatchCap)
+	}
+	return nil
+}
+
+func (e *ed) putMatchBuf(buf []span) {
+	c := cap(buf)
+	if c == 0 || c > maxMatches*2 {
+		return
+	}
+	if want := min(c, maxMatches); want > e.lastMatchCap {
+		e.lastMatchCap = want
+	}
+	if c >= cap(e.matchSpare) {
+		e.matchSpare = buf[:0]
+	}
+}
+
 func (e *ed) findMatches() {
 	e.cancelSearch()
+	prev := e.matches
 	e.matches = nil
+	e.putMatchBuf(prev)
 	if e.re == nil {
 		e.searchComplete = true
 		e.matchRev.Update(inc)
 		return
 	}
 	if e.st.r().lines() <= syncSearchLines {
-		e.matches = findAll(e.st.r(), e.re, e.scope)
+		e.matches = findAllAppend(e.takeMatchBuf(), e.st.r(), e.re, e.scope)
 		e.searchComplete = true
 		e.matchRev.Update(inc)
 		return
@@ -1840,14 +1874,19 @@ func (e *ed) findMatches() {
 func (e *ed) updateSearchAfterEdit(changes []change) bool {
 	if e.re == nil {
 		if len(e.matches) > 0 {
+			prev := e.matches
 			e.matches = nil
+			e.putMatchBuf(prev)
 			return true
 		}
 		return false
 	}
 	if e.st.r().lines() <= syncSearchLines {
 		e.cancelSearch()
-		e.matches = findAll(e.st.r(), e.re, e.scope)
+		prev := e.matches
+		e.matches = nil
+		e.putMatchBuf(prev)
+		e.matches = findAllAppend(e.takeMatchBuf(), e.st.r(), e.re, e.scope)
 		e.searchComplete = true
 		return true
 	}
@@ -1918,17 +1957,21 @@ func (e *ed) startAsyncSearch(debounce bool) {
 		re := e.re
 		scope := slices.Clone(e.scope)
 		version := e.st.buf.version
+		dst := e.takeMatchBuf()
 		go func() {
-			found, ok := findAllCancelable(snap, re, scope, cancel)
+			found, ok := findAllCancelableAppend(dst, snap, re, scope, cancel)
 			if !ok {
 				return
 			}
 			e.cx.Post(func() {
 				if e.searchGen != gen || e.st.buf.version != version {
+					e.putMatchBuf(found)
 					return
 				}
 				e.searchCancel = nil
+				prev := e.matches
 				e.matches = found
+				e.putMatchBuf(prev)
 				e.searchComplete = true
 				e.matchRev.Update(inc)
 				e.reportSearch()
@@ -1947,7 +1990,10 @@ func (e *ed) ensureMatchesSync() {
 		return
 	}
 	e.cancelSearch()
-	e.matches = findAll(e.st.r(), e.re, e.scope)
+	prev := e.matches
+	e.matches = nil
+	e.putMatchBuf(prev)
+	e.matches = findAllAppend(e.takeMatchBuf(), e.st.r(), e.re, e.scope)
 	e.searchComplete = true
 	e.matchRev.Update(inc)
 }
