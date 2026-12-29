@@ -567,12 +567,58 @@ func (e *irEncoder) program(p *Program) error {
 }
 
 type irDecoder struct {
-	data     []byte
-	depth    int
-	version  uint8
-	exprSlab []Expr
-	stmtSlab []Stmt
-	typeSlab []Type
+	data         []byte
+	depth        int
+	version      uint8
+	exprSlab     []Expr
+	stmtSlab     []Stmt
+	typeSlab     []Type
+	blockSlab    []Block
+	blockPtrSlab []*Block
+	strSlab      []string
+}
+
+func (d *irDecoder) allocBlock() *Block {
+	if len(d.blockSlab) == 0 {
+		d.blockSlab = make([]Block, 16)
+	}
+	b := &d.blockSlab[0]
+	d.blockSlab = d.blockSlab[1:]
+	return b
+}
+
+func (d *irDecoder) allocBlockPtrs(n int) []*Block {
+	if n > 16 {
+		return make([]*Block, n)
+	}
+	if len(d.blockPtrSlab) < n {
+		d.blockPtrSlab = make([]*Block, 32)
+	}
+	s := d.blockPtrSlab[:n:n]
+	d.blockPtrSlab = d.blockPtrSlab[n:]
+	return s
+}
+
+func (d *irDecoder) allocStrings(n int) []string {
+	if n > 16 {
+		return make([]string, n)
+	}
+	if len(d.strSlab) < n {
+		d.strSlab = make([]string, 32)
+	}
+	s := d.strSlab[:n:n]
+	d.strSlab = d.strSlab[n:]
+	return s
+}
+
+func (d *irDecoder) allocTypePtr(t Type) *Type {
+	if len(d.typeSlab) == 0 {
+		d.typeSlab = make([]Type, 64)
+	}
+	p := &d.typeSlab[0]
+	d.typeSlab = d.typeSlab[1:]
+	*p = t
+	return p
 }
 
 func (d *irDecoder) allocExprs(n int) []Expr {
@@ -718,7 +764,7 @@ func (d *irDecoder) strings() ([]string, error) {
 	if n == 0 {
 		return nil, nil
 	}
-	out := make([]string, n)
+	out := d.allocStrings(n)
 	for i := range n {
 		s, err := d.str()
 		if err != nil {
@@ -1185,7 +1231,7 @@ func (d *irDecoder) exprInto(out *Expr) error {
 			d.depth--
 			return err
 		}
-		out.StructType = &st
+		out.StructType = d.allocTypePtr(st)
 	}
 	if flags&exprHasCastType != 0 {
 		ct, err := d.typ()
@@ -1193,7 +1239,7 @@ func (d *irDecoder) exprInto(out *Expr) error {
 			d.depth--
 			return err
 		}
-		out.CastType = &ct
+		out.CastType = d.allocTypePtr(ct)
 	}
 	d.depth--
 	return nil
@@ -1234,7 +1280,7 @@ func (d *irDecoder) stmtInto(out *Stmt) error {
 			d.depth--
 			return err
 		}
-		out.Blocks = make([]*Block, n)
+		out.Blocks = d.allocBlockPtrs(n)
 		for i := range n {
 			b, err := d.block()
 			if err != nil {
@@ -1325,11 +1371,13 @@ func (d *irDecoder) block() (*Block, error) {
 		}
 	}
 	d.depth--
-	return &Block{
+	blk := d.allocBlock()
+	*blk = Block{
 		LocalVars:           localVars,
 		LocalVarIndexOffset: offset,
 		Stmts:               stmts,
-	}, nil
+	}
+	return blk, nil
 }
 
 func (d *irDecoder) program() (*Program, error) {

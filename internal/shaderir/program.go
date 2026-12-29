@@ -649,12 +649,15 @@ func IsValidSwizzling(s string) bool {
 }
 
 func (p *Program) ReachableFuncsFromBlock(block *Block) []*Func {
-	indexToFunc := map[int]*Func{}
-	for _, f := range p.Funcs {
-		indexToFunc[f.Index] = &f
+	if len(p.Funcs) == 0 || block == nil {
+		return nil
+	}
+	indexToFunc := make(map[int]*Func, len(p.Funcs))
+	for i := range p.Funcs {
+		indexToFunc[p.Funcs[i].Index] = &p.Funcs[i]
 	}
 
-	visited := map[int]struct{}{}
+	visited := make(map[int]struct{}, len(p.Funcs))
 	var indices []int
 	var f func(expr *Expr)
 	f = func(expr *Expr) {
@@ -670,6 +673,9 @@ func (p *Program) ReachableFuncsFromBlock(block *Block) []*Func {
 	}
 	walkExprs(f, block)
 
+	if len(indices) == 0 {
+		return nil
+	}
 	slices.Sort(indices)
 
 	funcs := make([]*Func, 0, len(indices))
@@ -711,9 +717,10 @@ func walkExprs(f func(expr *Expr), block *Block) {
 	if block == nil {
 		return
 	}
-	for _, s := range block.Stmts {
-		for _, e := range s.Exprs {
-			walkExprsInExpr(f, &e)
+	for i := range block.Stmts {
+		s := &block.Stmts[i]
+		for j := range s.Exprs {
+			walkExprsInExpr(f, &s.Exprs[j])
 		}
 		for _, b := range s.Blocks {
 			walkExprs(f, b)
@@ -726,15 +733,21 @@ func walkExprsInExpr(f func(expr *Expr), expr *Expr) {
 		return
 	}
 	f(expr)
-	for _, e := range expr.Exprs {
-		walkExprsInExpr(f, &e)
+	for i := range expr.Exprs {
+		walkExprsInExpr(f, &expr.Exprs[i])
 	}
 }
 
 func (p *Program) appendReachableUniformVariablesFromBlock(indices []int, block *Block) []int {
-	indexToFunc := map[int]*Func{}
-	for _, f := range p.Funcs {
-		indexToFunc[f.Index] = &f
+	if block == nil {
+		return indices
+	}
+	var indexToFunc map[int]*Func
+	if len(p.Funcs) > 0 {
+		indexToFunc = make(map[int]*Func, len(p.Funcs))
+		for i := range p.Funcs {
+			indexToFunc[p.Funcs[i].Index] = &p.Funcs[i]
+		}
 	}
 
 	visitedFuncs := map[int]struct{}{}

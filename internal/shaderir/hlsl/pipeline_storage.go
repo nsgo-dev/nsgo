@@ -30,6 +30,9 @@ func (r storageRef) address() string {
 }
 
 func (w *pipeWriter) storageRef(e shaderir.Expr, env *blockEnv) (storageRef, bool) {
+	if !w.hasRawBindings {
+		return storageRef{}, false
+	}
 	switch e.Type {
 	case shaderir.BindingVariable:
 		if e.Index >= 0 && e.Index < len(w.p.Bindings) && e.Index < len(w.rawBindings) && w.rawBindings[e.Index] {
@@ -124,6 +127,9 @@ func (w *pipeWriter) storageHelper(binding int, t shaderir.Type) string {
 		return name
 	}
 	name := fmt.Sprintf("__load_B%d_%d", binding, len(w.storageHelpers))
+	if w.storageHelpers == nil {
+		w.storageHelpers = map[storageHelperKey]string{}
+	}
 	w.storageHelpers[key] = name
 	typ := w.typeStr(t)
 	retTyp := typ
@@ -295,6 +301,9 @@ func (w *pipeWriter) storageStoreHelper(binding int, t shaderir.Type) string {
 		return name
 	}
 	name := fmt.Sprintf("__store_B%d_%d", binding, len(w.storageHelpers))
+	if w.storageHelpers == nil {
+		w.storageHelpers = map[storageHelperKey]string{}
+	}
 	w.storageHelpers[key] = name
 	typ := w.typeStr(t)
 	lines := []string{fmt.Sprintf("void %s(uint at, %s value) {", name, typ)}

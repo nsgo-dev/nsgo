@@ -92,7 +92,7 @@ func CheckToken(token string, extraColors map[string]bool) bool {
 			return true
 		}
 	}
-	if keywordSet[utility] || ignoredUtility(utility) {
+	if isKeyword(utility) || ignoredUtility(utility) {
 		return true
 	}
 	return checkUtilityBody(utility, extraColors)
@@ -697,121 +697,145 @@ func selectorAttrKnown(name string) bool {
 
 // Utility matching.
 
-var (
-	keywordSet       map[string]bool
-	defaultColors    map[string]bool
-	themeColors      map[string]bool
-	knownColors      map[string]bool
-	cssNamedColorSet map[string]bool
-)
+var cssNamedColorSet map[string]bool
 
 func init() {
-	keywordSet = map[string]bool{
-		"flex": true, "inline-flex": true, "text-left": true, "text-right": true,
-		"inset-ring": true, "truncate": true, "text-ellipsis": true, "text-clip": true,
-		"line-clamp-none": true, "pointer-events-none": true, "pointer-events-auto": true, "pointer-events-box-none": true,
-		"space-x-reverse": true, "space-y-reverse": true,
-		"transition": true, "transition-all": true, "transition-colors": true,
-		"transition-opacity": true, "transition-shadow": true, "transition-transform": true,
-		"transition-none": true, "border": true, "outline": true,
-		"outline-none": true, "outline-hidden": true, "outline-solid": true,
-		"outline-dashed": true, "outline-dotted": true, "ring": true, "ring-inset": true,
-		"shadow-none": true, "blur-none": true, "grayscale": true, "invert": true, "sepia": true,
-		"bg-none": true, "bg-radial": true, "bg-conic": true,
-		"transform-none": true, "translate-none": true, "scale-none": true, "rotate-none": true,
-		"perspective-none": true, "justify-items-normal": true, "self-auto": true,
-		"justify-self-auto": true, "place-self-auto": true, "text-current": true, "text-inherit": true,
-		"fill-current": true, "stroke-current": true, "fill-inherit": true, "stroke-inherit": true,
-		"block": true, "inline-block": true, "inline": true, "flow-root": true,
-		"grid": true, "inline-grid": true, "hidden": true, "box-content": true,
-		"static": true, "relative": true, "absolute": true, "fixed": true, "sticky": true,
-		"visible": true, "invisible": true, "collapse": true,
-		"overflow-hidden": true, "overflow-clip": true, "overflow-visible": true,
-		"overflow-scroll": true, "overflow-auto": true,
-		"overflow-x-hidden": true, "overflow-y-hidden": true,
-		"overflow-x-auto": true, "overflow-y-auto": true,
-		"overflow-x-scroll": true, "overflow-y-scroll": true,
-		"flex-row": true, "flex-row-reverse": true, "flex-col": true, "flex-col-reverse": true,
-		"flex-wrap": true, "flex-wrap-reverse": true, "flex-nowrap": true,
-		"flex-auto": true, "flex-initial": true, "flex-none": true, "grow": true, "shrink": true,
-		"justify-start": true, "justify-normal": true, "justify-end": true, "justify-center": true,
-		"justify-between": true, "justify-around": true, "justify-evenly": true, "justify-stretch": true,
-		"justify-items-start": true, "justify-items-end": true, "justify-items-center": true, "justify-items-stretch": true,
-		"justify-self-start": true, "justify-self-end": true, "justify-self-center": true, "justify-self-stretch": true,
-		"content-normal": true, "content-start": true, "content-end": true, "content-center": true,
-		"content-between": true, "content-around": true, "content-evenly": true, "content-stretch": true,
-		"items-start": true, "items-end": true, "items-center": true, "items-baseline": true, "items-stretch": true,
-		"self-start": true, "self-end": true, "self-center": true, "self-stretch": true, "self-baseline": true,
-		"place-content-center": true, "place-content-start": true, "place-content-end": true,
-		"place-content-between": true, "place-content-stretch": true,
-		"place-items-center": true, "place-items-start": true, "place-items-end": true, "place-items-stretch": true,
-		"place-self-center": true, "place-self-start": true, "place-self-end": true, "place-self-stretch": true,
-		"grid-flow-row": true, "grid-flow-col": true, "grid-flow-dense": true,
-		"grid-flow-row-dense": true, "grid-flow-col-dense": true,
-		"col-span-full": true, "row-span-full": true,
-		"auto-cols-auto": true, "auto-cols-min": true, "auto-cols-max": true, "auto-cols-fr": true,
-		"auto-rows-auto": true, "auto-rows-min": true, "auto-rows-max": true, "auto-rows-fr": true,
-		"italic": true, "not-italic": true, "underline": true, "line-through": true, "no-underline": true,
-		"decoration-solid": true, "decoration-double": true, "decoration-dotted": true,
-		"decoration-dashed": true, "decoration-wavy": true, "decoration-auto": true,
-		"decoration-from-font": true, "underline-offset-auto": true,
-		"normal-nums": true, "small-caps": true, "oldstyle-nums": true, "lining-nums": true,
-		"tabular-nums": true, "proportional-nums": true,
-		"uppercase": true, "lowercase": true, "capitalize": true, "normal-case": true,
-		"antialiased": true, "subpixel-antialiased": true,
-		"text-start": true, "text-center": true, "text-end": true, "text-justify": true,
-		"align-baseline": true, "align-text-top": true, "align-text-bottom": true,
-		"align-middle": true, "align-center": true, "align-sub": true, "align-super": true,
-		"whitespace-nowrap": true, "text-nowrap": true, "whitespace-normal": true,
-		"text-wrap": true, "text-balance": true, "text-pretty": true,
-		"select-none": true, "select-text": true, "select-auto": true,
-		"border-solid": true, "border-dashed": true, "border-dotted": true,
-		"border-hidden": true, "border-none": true,
-		"rounded-full": true, "aspect-auto": true, "backface-hidden": true,
-		"animate-spin": true, "animate-ping": true, "animate-pulse": true, "animate-bounce": true, "animate-none": true,
-		"fill-none": true, "stroke-none": true,
-	}
-	defaultColors = map[string]bool{"black": true, "white": true, "transparent": true}
-	for name := range Palette {
-		for _, shade := range Shades {
-			defaultColors[name+"-"+shade] = true
-		}
-	}
-	themeColors = map[string]bool{
-		// Palette roles (camelCase and kebab-case)
-		"background": true, "surface": true, "surfaceHover": true, "surface-hover": true,
-		"surfacePressed": true, "surface-pressed": true, "border": true, "text": true,
-		"textMuted": true, "text-muted": true, "accent": true, "accentHover": true, "accent-hover": true,
-		"accentPressed": true, "accent-pressed": true, "accentText": true, "accent-text": true,
-		"danger": true, "warning": true, "success": true, "selection": true, "focus": true, "scrollbar": true,
-		// DefaultTheme shadcn/ui tokens
-		"foreground": true, "card": true, "card-foreground": true, "popover": true, "popover-foreground": true,
-		"primary": true, "primary-foreground": true, "secondary": true, "secondary-foreground": true,
-		"muted": true, "muted-foreground": true, "accent-foreground": true, "destructive": true,
-		"input": true, "ring": true, "chart-1": true, "chart-2": true, "chart-3": true, "chart-4": true, "chart-5": true,
-		"sidebar": true, "sidebar-foreground": true, "sidebar-primary": true, "sidebar-primary-foreground": true,
-		"sidebar-accent": true, "sidebar-accent-foreground": true, "sidebar-border": true, "sidebar-ring": true,
-		// DefaultTheme ui roles
-		"inset": true, "raised": true, "field": true, "fieldBorder": true, "field-border": true, "line": true,
-		"faint": true, "accentFill": true, "accent-fill": true, "light": true, "onLight": true, "on-light": true, "track": true,
-		"knob": true, "code": true, "info": true, "down": true,
-	}
-	knownColors = make(map[string]bool, len(defaultColors)+len(themeColors)+1)
-	knownColors["current"] = true
-	for k := range defaultColors {
-		knownColors[k] = true
-	}
-	for k := range themeColors {
-		knownColors[k] = true
-	}
 	cssNamedColorSet = make(map[string]bool, 150)
 	for name := range strings.FieldsSeq(cssNamedColors) {
 		cssNamedColorSet[name] = true
 	}
 }
 
+func isKeyword(u string) bool {
+	switch u {
+	case "flex", "inline-flex", "text-left", "text-right",
+		"inset-ring", "truncate", "text-ellipsis", "text-clip",
+		"line-clamp-none", "pointer-events-none", "pointer-events-auto", "pointer-events-box-none",
+		"space-x-reverse", "space-y-reverse",
+		"transition", "transition-all", "transition-colors",
+		"transition-opacity", "transition-shadow", "transition-transform",
+		"transition-none", "border", "outline",
+		"outline-none", "outline-hidden", "outline-solid",
+		"outline-dashed", "outline-dotted", "ring", "ring-inset",
+		"shadow-none", "blur-none", "grayscale", "invert", "sepia",
+		"bg-none", "bg-radial", "bg-conic",
+		"transform-none", "translate-none", "scale-none", "rotate-none",
+		"perspective-none", "justify-items-normal", "self-auto",
+		"justify-self-auto", "place-self-auto", "text-current", "text-inherit",
+		"fill-current", "stroke-current", "fill-inherit", "stroke-inherit",
+		"block", "inline-block", "inline", "flow-root",
+		"grid", "inline-grid", "hidden", "box-content",
+		"static", "relative", "absolute", "fixed", "sticky",
+		"visible", "invisible", "collapse",
+		"overflow-hidden", "overflow-clip", "overflow-visible",
+		"overflow-scroll", "overflow-auto",
+		"overflow-x-hidden", "overflow-y-hidden",
+		"overflow-x-auto", "overflow-y-auto",
+		"overflow-x-scroll", "overflow-y-scroll",
+		"flex-row", "flex-row-reverse", "flex-col", "flex-col-reverse",
+		"flex-wrap", "flex-wrap-reverse", "flex-nowrap",
+		"flex-auto", "flex-initial", "flex-none", "grow", "shrink",
+		"justify-start", "justify-normal", "justify-end", "justify-center",
+		"justify-between", "justify-around", "justify-evenly", "justify-stretch",
+		"justify-items-start", "justify-items-end", "justify-items-center", "justify-items-stretch",
+		"justify-self-start", "justify-self-end", "justify-self-center", "justify-self-stretch",
+		"content-normal", "content-start", "content-end", "content-center",
+		"content-between", "content-around", "content-evenly", "content-stretch",
+		"items-start", "items-end", "items-center", "items-baseline", "items-stretch",
+		"self-start", "self-end", "self-center", "self-stretch", "self-baseline",
+		"place-content-center", "place-content-start", "place-content-end",
+		"place-content-between", "place-content-stretch",
+		"place-items-center", "place-items-start", "place-items-end", "place-items-stretch",
+		"place-self-center", "place-self-start", "place-self-end", "place-self-stretch",
+		"grid-flow-row", "grid-flow-col", "grid-flow-dense",
+		"grid-flow-row-dense", "grid-flow-col-dense",
+		"col-span-full", "row-span-full",
+		"auto-cols-auto", "auto-cols-min", "auto-cols-max", "auto-cols-fr",
+		"auto-rows-auto", "auto-rows-min", "auto-rows-max", "auto-rows-fr",
+		"italic", "not-italic", "underline", "line-through", "no-underline",
+		"decoration-solid", "decoration-double", "decoration-dotted",
+		"decoration-dashed", "decoration-wavy", "decoration-auto",
+		"decoration-from-font", "underline-offset-auto",
+		"normal-nums", "small-caps", "oldstyle-nums", "lining-nums",
+		"tabular-nums", "proportional-nums",
+		"uppercase", "lowercase", "capitalize", "normal-case",
+		"antialiased", "subpixel-antialiased",
+		"text-start", "text-center", "text-end", "text-justify",
+		"align-baseline", "align-text-top", "align-text-bottom",
+		"align-middle", "align-center", "align-sub", "align-super",
+		"whitespace-nowrap", "text-nowrap", "whitespace-normal",
+		"text-wrap", "text-balance", "text-pretty",
+		"select-none", "select-text", "select-auto",
+		"border-solid", "border-dashed", "border-dotted",
+		"border-hidden", "border-none",
+		"rounded-full", "aspect-auto", "backface-hidden",
+		"animate-spin", "animate-ping", "animate-pulse", "animate-bounce", "animate-none",
+		"fill-none", "stroke-none":
+		return true
+	}
+	return false
+}
+
+func isPaletteName(name string) bool {
+	switch name {
+	case "red", "orange", "amber", "yellow", "lime", "green", "emerald", "teal",
+		"cyan", "sky", "blue", "indigo", "violet", "purple", "fuchsia", "pink",
+		"rose", "slate", "gray", "zinc", "neutral", "stone", "mauve", "olive",
+		"mist", "taupe":
+		return true
+	}
+	return false
+}
+
+func isPaletteShade(shade string) bool {
+	switch shade {
+	case "50", "100", "200", "300", "400", "500", "600", "700", "800", "900", "950":
+		return true
+	}
+	return false
+}
+
+func isThemeColorDirect(name string) bool {
+	switch name {
+	case "background", "surface", "surfaceHover", "surface-hover",
+		"surfacePressed", "surface-pressed", "border", "text",
+		"textMuted", "text-muted", "accent", "accentHover", "accent-hover",
+		"accentPressed", "accent-pressed", "accentText", "accent-text",
+		"danger", "warning", "success", "selection", "focus", "scrollbar",
+		"foreground", "card", "card-foreground", "popover", "popover-foreground",
+		"primary", "primary-foreground", "secondary", "secondary-foreground",
+		"muted", "muted-foreground", "accent-foreground", "destructive",
+		"input", "ring", "chart-1", "chart-2", "chart-3", "chart-4", "chart-5",
+		"sidebar", "sidebar-foreground", "sidebar-primary", "sidebar-primary-foreground",
+		"sidebar-accent", "sidebar-accent-foreground", "sidebar-border", "sidebar-ring",
+		"inset", "raised", "field", "fieldBorder", "field-border", "line",
+		"faint", "accentFill", "accent-fill", "light", "onLight", "on-light", "track",
+		"knob", "code", "info", "down":
+		return true
+	}
+	return false
+}
+
+func isKnownColor(name string) bool {
+	if dash := strings.LastIndexByte(name, '-'); dash > 0 && dash+1 < len(name) {
+		suffix := name[dash+1:]
+		if suffix[0] >= '0' && suffix[0] <= '9' {
+			if isPaletteShade(suffix) && isPaletteName(name[:dash]) {
+				return true
+			}
+			return isThemeColorDirect(name)
+		}
+		return isThemeColorDirect(name)
+	}
+	switch name {
+	case "black", "white", "transparent", "current":
+		return true
+	}
+	return isThemeColorDirect(name)
+}
+
 func checkUtility(u string, extraColors map[string]bool) bool {
-	if keywordSet[u] {
+	if isKeyword(u) {
 		return true
 	}
 	return checkUtilityBody(u, extraColors)
@@ -1905,8 +1929,12 @@ func validText(v string, extraColors map[string]bool) bool {
 		}
 		return validLeading(mod)
 	}
-	if a, ok := arbitrary(v); ok {
-		if p, ok := parseLength(strings.TrimPrefix(a, "length:")); ok {
+	if a, ok := arbitraryRaw(v); ok {
+		a = trimSpaceAndUnderscore(a)
+		if rest, has := strings.CutPrefix(a, "length:"); has {
+			a = trimSpaceAndUnderscore(rest)
+		}
+		if p, ok := parseLength(a); ok {
 			return p >= 0
 		}
 	}
@@ -2376,7 +2404,7 @@ func validColorSplit(name, mod string, hasMod bool, extraColors map[string]bool)
 	if hasMod && !validFraction(mod) {
 		return false
 	}
-	if knownColors[name] {
+	if isKnownColor(name) {
 		return true
 	}
 	if a, ok := arbitraryRaw(name); ok {
@@ -2394,7 +2422,7 @@ func validColorSplit(name, mod string, hasMod bool, extraColors map[string]bool)
 }
 
 func isThemeColor(name string) bool {
-	if themeColors[name] {
+	if isThemeColorDirect(name) {
 		return true
 	}
 	if strings.IndexByte(name, '-') < 0 {
@@ -2414,16 +2442,16 @@ func isThemeColor(name string) bool {
 				if c >= 'a' && c <= 'z' {
 					c -= 'a' - 'A'
 				} else if c >= 0x80 {
-					return themeColors[camel(name)]
+					return isThemeColorDirect(camel(name))
 				}
 				upper = false
 			}
 			buf[n] = c
 			n++
 		}
-		return themeColors[string(buf[:n])]
+		return isThemeColorDirect(string(buf[:n]))
 	}
-	return themeColors[camel(name)]
+	return isThemeColorDirect(camel(name))
 }
 
 func camel(s string) string {

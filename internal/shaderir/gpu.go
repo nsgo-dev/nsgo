@@ -217,20 +217,20 @@ func (p *Program) MemoizeRayQuery() {
 
 // walkRayQuery reports whether p uses ray queries. Backends emit every function of p, reached or not, so it looks at the entry points and all of p.Funcs.
 func (p *Program) walkRayQuery() bool {
-	for _, b := range p.Bindings {
-		if b.Kind == BindingAccelerationStructure {
+	for i := range p.Bindings {
+		if p.Bindings[i].Kind == BindingAccelerationStructure {
 			return true
 		}
 	}
-	blocks := []*Block{p.ComputeFunc.Block, p.VertexFunc.Block, p.FragmentFunc.Block}
-	if slices.ContainsFunc(blocks, blockUsesRayQueryType) {
+	if blockUsesRayQueryType(p.ComputeFunc.Block) ||
+		blockUsesRayQueryType(p.VertexFunc.Block) ||
+		blockUsesRayQueryType(p.FragmentFunc.Block) {
 		return true
 	}
 	for i := range p.Funcs {
 		if funcUsesRayQueryType(&p.Funcs[i]) {
 			return true
 		}
-		blocks = append(blocks, p.Funcs[i].Block)
 	}
 	// Every function is walked as a root, so calls need not be followed, and an acceleration structure binding already returned above.
 	found := false
@@ -239,8 +239,14 @@ func (p *Program) walkRayQuery() bool {
 			found = true
 		}
 	}
-	for _, b := range blocks {
+	for _, b := range [3]*Block{p.ComputeFunc.Block, p.VertexFunc.Block, p.FragmentFunc.Block} {
 		walkExprs(visit, b)
+		if found {
+			return true
+		}
+	}
+	for i := range p.Funcs {
+		walkExprs(visit, p.Funcs[i].Block)
 		if found {
 			return true
 		}
@@ -484,14 +490,20 @@ func (p *Program) transitiveHelpers(matchStmt func(*Stmt) bool, matchExpr func(*
 	if len(p.Funcs) == 0 {
 		return nil
 	}
-	matched := map[int]bool{}
-	callees := map[int][]int{}
+	var matched map[int]bool
+	var callees map[int][]int
 	var walkExpr func(fnIdx int, e *Expr)
 	walkExpr = func(fnIdx int, e *Expr) {
 		if matchExpr(e) {
+			if matched == nil {
+				matched = map[int]bool{}
+			}
 			matched[fnIdx] = true
 		}
 		if e.Type == FunctionExpr {
+			if callees == nil {
+				callees = map[int][]int{}
+			}
 			callees[fnIdx] = append(callees[fnIdx], e.Index)
 		}
 		for i := range e.Exprs {
@@ -506,6 +518,9 @@ func (p *Program) transitiveHelpers(matchStmt func(*Stmt) bool, matchExpr func(*
 		for i := range b.Stmts {
 			s := &b.Stmts[i]
 			if matchStmt(s) {
+				if matched == nil {
+					matched = map[int]bool{}
+				}
 				matched[fnIdx] = true
 			}
 			for j := range s.Exprs {
@@ -542,6 +557,9 @@ func (p *Program) transitiveHelpers(matchStmt func(*Stmt) bool, matchExpr func(*
 
 // FuncsInCallOrder returns p.Funcs with every function after the functions it calls, otherwise in source order. WGSL lets a function call one declared later, but MSL, HLSL and GLSL need a function declared before its first call, so their pipeline backends emit functions in this order. WGSL forbids recursion; a cycle, which the front end rejects, keeps the order in which it is first reached.
 func (p *Program) FuncsInCallOrder() []Func {
+	if len(p.Funcs) <= 1 {
+		return p.Funcs
+	}
 	pos := make(map[int]int, len(p.Funcs))
 	for i, f := range p.Funcs {
 		pos[f.Index] = i

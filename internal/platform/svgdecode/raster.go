@@ -50,13 +50,20 @@ type crossing struct {
 	dir int32
 }
 
+type activeEdge struct {
+	x0, y0, y1 float64
+	dxdy       float64
+	rowX       float64
+	dir        int32
+}
+
 type rasterizer struct {
 	w, h    int
 	edges   []edge
 	acc     []float32 // coverage deltas: a row's coverage is their running sum
 	cov     []float32
 	cross   []crossing
-	active  []edge
+	active  []activeEdge
 	work    int
 	points  int
 	tmp     []point
@@ -127,6 +134,73 @@ func (r *rasterizer) convex4(p0, p1, p2, p3 point) {
 	r.convexSlice(pts[:])
 }
 
+func sortEdgesByY0(edges []edge) {
+	n := len(edges)
+	if n <= 1 {
+		return
+	}
+	if n <= 24 {
+		for i := 1; i < n; i++ {
+			v := edges[i]
+			j := i - 1
+			for j >= 0 && edges[j].y0 > v.y0 {
+				edges[j+1] = edges[j]
+				j--
+			}
+			edges[j+1] = v
+		}
+		return
+	}
+	qsortEdgesByY0(edges, 0, n-1)
+}
+
+func qsortEdgesByY0(a []edge, lo, hi int) {
+	for hi-lo >= 24 {
+		mid := lo + (hi-lo)>>1
+		if a[mid].y0 < a[lo].y0 {
+			a[lo], a[mid] = a[mid], a[lo]
+		}
+		if a[hi].y0 < a[lo].y0 {
+			a[lo], a[hi] = a[hi], a[lo]
+		}
+		if a[hi].y0 < a[mid].y0 {
+			a[mid], a[hi] = a[hi], a[mid]
+		}
+		pivot := a[mid].y0
+		i, j := lo, hi
+		for {
+			for a[i].y0 < pivot {
+				i++
+			}
+			for a[j].y0 > pivot {
+				j--
+			}
+			if i >= j {
+				break
+			}
+			a[i], a[j] = a[j], a[i]
+			i++
+			j--
+		}
+		if j-lo < hi-j {
+			qsortEdgesByY0(a, lo, j)
+			lo = j + 1
+		} else {
+			qsortEdgesByY0(a, j+1, hi)
+			hi = j
+		}
+	}
+	for i := lo + 1; i <= hi; i++ {
+		v := a[i]
+		j := i - 1
+		for j >= lo && a[j].y0 > v.y0 {
+			a[j+1] = a[j]
+			j--
+		}
+		a[j+1] = v
+	}
+}
+
 func sortCrossings(cross []crossing) {
 	n := len(cross)
 	if n <= 1 {
@@ -141,6 +215,9 @@ func sortCrossings(cross []crossing) {
 	if n <= 24 {
 		for i := 1; i < n; i++ {
 			v := cross[i]
+			if cross[i-1].x <= v.x {
+				continue
+			}
 			j := i - 1
 			for j >= 0 && cross[j].x > v.x {
 				cross[j+1] = cross[j]
@@ -150,15 +227,145 @@ func sortCrossings(cross []crossing) {
 		}
 		return
 	}
-	slices.SortFunc(cross, func(a, b crossing) int {
-		switch {
-		case a.x < b.x:
-			return -1
-		case a.x > b.x:
-			return 1
+	// Active edges are kept ordered by midpoint x, so crossings are nearly sorted.
+	// Try bounded insertion sort first; fall back to quicksort if heavily inverted.
+	shifts := 0
+	for i := 1; i < n; i++ {
+		v := cross[i]
+		if cross[i-1].x <= v.x {
+			continue
 		}
-		return 0
-	})
+		j := i - 1
+		for j >= 0 && cross[j].x > v.x {
+			cross[j+1] = cross[j]
+			j--
+			shifts++
+		}
+		cross[j+1] = v
+		if shifts > n*2 {
+			qsortCrossings(cross, 0, n-1)
+			return
+		}
+	}
+}
+
+func qsortCrossings(a []crossing, lo, hi int) {
+	for hi-lo >= 24 {
+		mid := lo + (hi-lo)>>1
+		if a[mid].x < a[lo].x {
+			a[lo], a[mid] = a[mid], a[lo]
+		}
+		if a[hi].x < a[lo].x {
+			a[lo], a[hi] = a[hi], a[lo]
+		}
+		if a[hi].x < a[mid].x {
+			a[mid], a[hi] = a[hi], a[mid]
+		}
+		pivot := a[mid].x
+		i, j := lo, hi
+		for {
+			for a[i].x < pivot {
+				i++
+			}
+			for a[j].x > pivot {
+				j--
+			}
+			if i >= j {
+				break
+			}
+			a[i], a[j] = a[j], a[i]
+			i++
+			j--
+		}
+		if j-lo < hi-j {
+			qsortCrossings(a, lo, j)
+			lo = j + 1
+		} else {
+			qsortCrossings(a, j+1, hi)
+			hi = j
+		}
+	}
+	for i := lo + 1; i <= hi; i++ {
+		v := a[i]
+		j := i - 1
+		for j >= lo && a[j].x > v.x {
+			a[j+1] = a[j]
+			j--
+		}
+		a[j+1] = v
+	}
+}
+
+func sortActiveByRowX(active []activeEdge) {
+	n := len(active)
+	if n <= 1 {
+		return
+	}
+	shifts := 0
+	for i := 1; i < n; i++ {
+		v := active[i]
+		if active[i-1].rowX <= v.rowX {
+			continue
+		}
+		j := i - 1
+		for j >= 0 && active[j].rowX > v.rowX {
+			active[j+1] = active[j]
+			j--
+			shifts++
+		}
+		active[j+1] = v
+		if shifts > n*2 {
+			qsortActiveByRowX(active, 0, n-1)
+			return
+		}
+	}
+}
+
+func qsortActiveByRowX(a []activeEdge, lo, hi int) {
+	for hi-lo >= 24 {
+		mid := lo + (hi-lo)>>1
+		if a[mid].rowX < a[lo].rowX {
+			a[lo], a[mid] = a[mid], a[lo]
+		}
+		if a[hi].rowX < a[lo].rowX {
+			a[lo], a[hi] = a[hi], a[lo]
+		}
+		if a[hi].rowX < a[mid].rowX {
+			a[mid], a[hi] = a[hi], a[mid]
+		}
+		pivot := a[mid].rowX
+		i, j := lo, hi
+		for {
+			for a[i].rowX < pivot {
+				i++
+			}
+			for a[j].rowX > pivot {
+				j--
+			}
+			if i >= j {
+				break
+			}
+			a[i], a[j] = a[j], a[i]
+			i++
+			j--
+		}
+		if j-lo < hi-j {
+			qsortActiveByRowX(a, lo, j)
+			lo = j + 1
+		} else {
+			qsortActiveByRowX(a, j+1, hi)
+			hi = j
+		}
+	}
+	for i := lo + 1; i <= hi; i++ {
+		v := a[i]
+		j := i - 1
+		for j >= lo && a[j].rowX > v.rowX {
+			a[j+1] = a[j]
+			j--
+		}
+		a[j+1] = v
+	}
 }
 
 // fill computes the coverage of the polygons added since the last fill and
@@ -173,15 +380,7 @@ func (r *rasterizer) fill(evenOdd bool, span func(y, x0 int, cov []float32)) boo
 	if r.points > maxRasterPoints {
 		return false
 	}
-	slices.SortFunc(edges, func(a, b edge) int {
-		switch {
-		case a.y0 < b.y0:
-			return -1
-		case a.y0 > b.y0:
-			return 1
-		}
-		return 0
-	})
+	sortEdgesByY0(edges)
 	top, bottom := float64(r.h), 0.0
 	fh := float64(r.h)
 	for i := range edges {
@@ -204,19 +403,35 @@ func (r *rasterizer) fill(evenOdd bool, span func(y, x0 int, cov []float32)) boo
 	for y := yStart; y < yEnd; y++ {
 		fy := float64(y)
 		fy1 := fy + 1
-		for next < len(edges) && edges[next].y0 < fy1 {
-			active = append(active, edges[next])
-			next++
-		}
+		fmid := fy + 0.5
 		kept := active[:0]
 		for i := range active {
-			if active[i].y1 > fy {
-				kept = append(kept, active[i])
+			e := &active[i]
+			if e.y1 > fy {
+				e.rowX = e.x0 + float64((fmid-e.y0)*e.dxdy)
+				kept = append(kept, *e)
 			}
 		}
 		active = kept
+		for next < len(edges) && edges[next].y0 < fy1 {
+			e := edges[next]
+			next++
+			if e.y1 > fy {
+				active = append(active, activeEdge{
+					x0:   e.x0,
+					y0:   e.y0,
+					y1:   e.y1,
+					dxdy: e.dxdy,
+					rowX: e.x0 + float64((fmid-e.y0)*e.dxdy),
+					dir:  e.dir,
+				})
+			}
+		}
 		if len(active) == 0 {
 			continue
+		}
+		if len(active) > 2 {
+			sortActiveByRowX(active)
 		}
 		for k := range subsamples {
 			sy := fy + subsampleOffsets[k]
@@ -234,23 +449,30 @@ func (r *rasterizer) fill(evenOdd bool, span func(y, x0 int, cov []float32)) boo
 			sortCrossings(cross)
 			var wind int32
 			var start float64
-			for _, c := range cross {
-				var was bool
-				if evenOdd {
-					was = wind&1 != 0
-				} else {
-					was = wind != 0
+			if evenOdd {
+				for _, c := range cross {
+					was := wind&1 != 0
+					wind += c.dir
+					is := wind&1 != 0
+					if is && !was {
+						start = c.x
+					} else if was && !is && c.x > start && c.x > 0 && start < w {
+						xs := min(max(start, 0), w)
+						is0 := int(xs)
+						fs0 := float32(xs - float64(is0))
+						acc[is0] += float32(weight * (1 - fs0))
+						acc[is0+1] += float32(weight * fs0)
+						lo, hi = min(lo, is0), max(hi, is0+1)
+
+						xe := min(max(c.x, 0), w)
+						ie0 := int(xe)
+						fe0 := float32(xe - float64(ie0))
+						acc[ie0] += float32((-weight) * (1 - fe0))
+						acc[ie0+1] += float32((-weight) * fe0)
+						lo, hi = min(lo, ie0), max(hi, ie0+1)
+					}
 				}
-				wind += c.dir
-				var is bool
-				if evenOdd {
-					is = wind&1 != 0
-				} else {
-					is = wind != 0
-				}
-				if is && !was {
-					start = c.x
-				} else if was && !is && c.x > start {
+				if wind&1 != 0 && start < w {
 					xs := min(max(start, 0), w)
 					is0 := int(xs)
 					fs0 := float32(xs - float64(is0))
@@ -258,31 +480,45 @@ func (r *rasterizer) fill(evenOdd bool, span func(y, x0 int, cov []float32)) boo
 					acc[is0+1] += float32(weight * fs0)
 					lo, hi = min(lo, is0), max(hi, is0+1)
 
-					xe := min(max(c.x, 0), w)
-					ie0 := int(xe)
-					fe0 := float32(xe - float64(ie0))
-					acc[ie0] += float32((-weight) * (1 - fe0))
-					acc[ie0+1] += float32((-weight) * fe0)
+					ie0 := r.w
+					acc[ie0] += -weight
 					lo, hi = min(lo, ie0), max(hi, ie0+1)
 				}
-			}
-			var tailInside bool
-			if evenOdd {
-				tailInside = wind&1 != 0
 			} else {
-				tailInside = wind != 0
-			}
-			if tailInside {
-				xs := min(max(start, 0), w)
-				is0 := int(xs)
-				fs0 := float32(xs - float64(is0))
-				acc[is0] += float32(weight * (1 - fs0))
-				acc[is0+1] += float32(weight * fs0)
-				lo, hi = min(lo, is0), max(hi, is0+1)
+				for _, c := range cross {
+					was := wind != 0
+					wind += c.dir
+					is := wind != 0
+					if is && !was {
+						start = c.x
+					} else if was && !is && c.x > start && c.x > 0 && start < w {
+						xs := min(max(start, 0), w)
+						is0 := int(xs)
+						fs0 := float32(xs - float64(is0))
+						acc[is0] += float32(weight * (1 - fs0))
+						acc[is0+1] += float32(weight * fs0)
+						lo, hi = min(lo, is0), max(hi, is0+1)
 
-				ie0 := r.w
-				acc[ie0] += -weight
-				lo, hi = min(lo, ie0), max(hi, ie0+1)
+						xe := min(max(c.x, 0), w)
+						ie0 := int(xe)
+						fe0 := float32(xe - float64(ie0))
+						acc[ie0] += float32((-weight) * (1 - fe0))
+						acc[ie0+1] += float32((-weight) * fe0)
+						lo, hi = min(lo, ie0), max(hi, ie0+1)
+					}
+				}
+				if wind != 0 && start < w {
+					xs := min(max(start, 0), w)
+					is0 := int(xs)
+					fs0 := float32(xs - float64(is0))
+					acc[is0] += float32(weight * (1 - fs0))
+					acc[is0+1] += float32(weight * fs0)
+					lo, hi = min(lo, is0), max(hi, is0+1)
+
+					ie0 := r.w
+					acc[ie0] += -weight
+					lo, hi = min(lo, ie0), max(hi, ie0+1)
+				}
 			}
 		}
 		if hi < 0 {

@@ -498,15 +498,20 @@ func (e *Encoder) RefitBLAS(blas *BLAS) error {
 	return e.recordBLASOp(driver.GPUAccelRefitBLAS, blas)
 }
 
-func isFiniteTransform(m [3][4]float32) bool {
-	for r := range 3 {
-		for c := range 4 {
-			if math.Float32bits(m[r][c])&0x7f800000 == 0x7f800000 {
-				return false
-			}
-		}
-	}
-	return true
+func isFiniteTransform(m *[3][4]float32) bool {
+	const expMask = 0x7f800000
+	return math.Float32bits(m[0][0])&expMask != expMask &&
+		math.Float32bits(m[0][1])&expMask != expMask &&
+		math.Float32bits(m[0][2])&expMask != expMask &&
+		math.Float32bits(m[0][3])&expMask != expMask &&
+		math.Float32bits(m[1][0])&expMask != expMask &&
+		math.Float32bits(m[1][1])&expMask != expMask &&
+		math.Float32bits(m[1][2])&expMask != expMask &&
+		math.Float32bits(m[1][3])&expMask != expMask &&
+		math.Float32bits(m[2][0])&expMask != expMask &&
+		math.Float32bits(m[2][1])&expMask != expMask &&
+		math.Float32bits(m[2][2])&expMask != expMask &&
+		math.Float32bits(m[2][3])&expMask != expMask
 }
 
 func (e *Encoder) recordTLASOp(kind driver.GPUAccelOpKind, tlas *TLAS, instances []TLASInstance) error {
@@ -528,11 +533,18 @@ func (e *Encoder) recordTLASOp(kind driver.GPUAccelOpKind, tlas *TLAS, instances
 		return Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("instance count %d exceeds limit %d", len(instances), dev.limits.MaxTLASInstances)}
 	}
 	dInsts := make([]driver.GPUTLASInstance, len(instances))
+	var lastBLAS *BLAS
 	for i := range instances {
 		inst := &instances[i]
 		b := inst.BLAS
-		if b == nil || b.closed.Load() || b.dev.Load() != dev || b.epoch.Load() != epoch {
+		if b == nil {
 			return Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("instance %d references a closed or invalid BLAS", i)}
+		}
+		if b != lastBLAS {
+			if b.closed.Load() || b.dev.Load() != dev || b.epoch.Load() != epoch {
+				return Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("instance %d references a closed or invalid BLAS", i)}
+			}
+			lastBLAS = b
 		}
 		if inst.CustomIndex > maxAccelCustomIndex {
 			return Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("instance %d CustomIndex 0x%x exceeds 24-bit maximum 0x%x", i, inst.CustomIndex, maxAccelCustomIndex)}
@@ -543,7 +555,7 @@ func (e *Encoder) recordTLASOp(kind driver.GPUAccelOpKind, tlas *TLAS, instances
 		if inst.Flags&(AccelInstanceForceOpaque|AccelInstanceForceNonOpaque) == (AccelInstanceForceOpaque | AccelInstanceForceNonOpaque) {
 			return Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("instance %d AccelInstanceForceOpaque and AccelInstanceForceNonOpaque are mutually exclusive", i)}
 		}
-		if !isFiniteTransform(inst.Transform) {
+		if !isFiniteTransform(&inst.Transform) {
 			return Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("instance %d Transform contains non-finite value", i)}
 		}
 		dInsts[i] = driver.GPUTLASInstance{
