@@ -95,9 +95,11 @@ const (
 	KeyboardAppearanceDark    = driver.KeyboardAppearanceDark
 )
 
-// InputSnapshot is a field's native text and UTF-16 selection before an
-// edit. Replacement is the explicit range taken back at composition start,
-// or zero when the input method did not specify one.
+// InputSnapshot pairs a field's native text with a UTF-16 selection in it.
+// OnChange sees the state before the edit. OnSelectionChange sees the
+// selection before an independent move, or the resulting text and selection
+// when the move accompanies an edit. Replacement is the explicit range
+// taken back at composition start, or zero when none was specified.
 type InputSnapshot struct {
 	Text        string
 	Selection   TextRange

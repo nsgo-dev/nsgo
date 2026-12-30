@@ -377,6 +377,21 @@ func TestCompositionsEndOverAHeldValue(t *testing.T) {
 	}
 }
 
+func TestSelectionAfterUnreportedCaret(t *testing.T) {
+	for _, record := range []func(*State, driver.TextRange){(*State).Selected, (*State).SetSelection} {
+		s, got := newState(driver.EventSelectionChange)
+		s.Edited("ab")
+		record(s, driver.TextRange{})
+		s.Selected(driver.TextRange{Start: 1, End: 1})
+		if len(*got) != 2 {
+			t.Fatalf("got %d reports, want an edit and a move", len(*got))
+		}
+		if before := (*got)[1].ShownSelection; before == nil || *before != (driver.TextRange{}) {
+			t.Fatalf("first independent move started at %v, want the beginning", before)
+		}
+	}
+}
+
 func TestEventsSayWhatTheFieldShowed(t *testing.T) {
 	s, got := newState(driver.EventSelectionChange)
 	s.Edited("a")
@@ -400,7 +415,7 @@ func TestEventsSayWhatTheFieldShowed(t *testing.T) {
 	s.Edited("xy")
 	var shown []string
 	for i, ev := range *got {
-		at := []int{0, 0, 0, 2, 2, 1}[i]
+		at := []int{0, 0, 2, 2, 1, 1}[i]
 		if ev.ShownSelection == nil || *ev.ShownSelection != (driver.TextRange{Start: at, End: at}) {
 			t.Errorf("selection before event %d = %v, want %d", i, ev.ShownSelection, at)
 		}

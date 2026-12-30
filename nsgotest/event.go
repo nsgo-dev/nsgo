@@ -74,8 +74,8 @@ type Event struct {
 	// EventCompositionChange's text when HasCompositionSelection is true.
 	CompositionSelection    core.TextRange
 	HasCompositionSelection bool
-	// Before describes a native field before a change, selection move
-	// or the first composition update.
+	// Before follows core.InputSnapshot. A selection accompanying an edit
+	// uses the resulting text and selection.
 	Before *core.InputSnapshot
 	// CompositionReplacement is the nonempty UTF-16 range replaced at
 	// composition start in the field's original text, or zero if unspecified.

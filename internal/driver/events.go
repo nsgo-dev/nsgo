@@ -632,7 +632,9 @@ type Event struct {
 
 	// Shown is the text a text field showed as the user edited it (EventChangeText), moved its selection (EventSelectionChange) or started composing (EventCompositionChange), nil on a platform that does not say. It is not the app's value while one the app set is on its way.
 	Shown *string
-	// ShownSelection is the UTF-16 selection in Shown before the event.
+	// ShownSelection is a UTF-16 range in Shown. It precedes the edit or
+	// independent move. A selection reported with an edit is already in
+	// the new text, so it supplies its own range.
 	ShownSelection *TextRange
 	// Repeat is whether EventKeyDown's key is a held key's auto-repeat.
 	Repeat bool

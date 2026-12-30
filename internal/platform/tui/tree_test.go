@@ -611,3 +611,26 @@ func TestInputSaysWhatItShowed(t *testing.T) {
 		t.Fatalf("shown %q and left %q, want %q and x", shown, v.value, want)
 	}
 }
+
+func TestSelectionSnapshotAfterEdit(t *testing.T) {
+	tr, events := fixture()
+	tr.setFocus(tr.views[2])
+	tr.key("a", "🙂", driver.Modifiers{}, false)
+	tr.key("left", "", driver.Modifiers{}, false)
+	tr.key("right", "", driver.Modifiers{}, false)
+	tr.key("backspace", "", driver.Modifiers{}, false)
+	type snapshot struct {
+		text      string
+		selection driver.TextRange
+	}
+	var got []snapshot
+	for _, ev := range *events {
+		if ev.Kind == driver.EventSelectionChange {
+			got = append(got, snapshot{*ev.Shown, *ev.ShownSelection})
+		}
+	}
+	end := driver.TextRange{Start: 2, End: 2}
+	if want := []snapshot{{"🙂", end}, {"🙂", end}, {text: "🙂"}, {}}; !slices.Equal(got, want) {
+		t.Fatalf("selection snapshots %+v, want %+v", got, want)
+	}
+}

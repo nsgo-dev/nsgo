@@ -32,7 +32,7 @@ ui.Input{
 - `OnContextMenu` 用自定义菜单替代系统的编辑菜单（`ContextMenuEvent.Anchor` 给出所选行或文本框的纵向范围，便于在文字旁而非遮挡文字处弹出菜单）；选区保持原生，`Ref.EditActions` 报告可执行的编辑动作并由 `Ref` 的 `Cut`、`Copy`、`Paste`、`SelectAll`、`Undo`、`Redo` 执行。位于 `ContextMenu` 触发器中的文本框会改为打开该菜单。
 - iOS 上的自定义编辑器可通过 `Input.IOS.HistoryActions` 返回可用的 `EditUndo` 和 `EditRedo` 标志，在 `OnEditAction` 中执行。历史为空时返回零，函数留空则沿用 UIKit 的撤销历史。
 - macOS 输入法显式回改时，`Composition.Replacement` 记录组字开始前原文中的 UTF-16 范围。富文本编辑器以隐藏输入框的局部文本为准。若原生窗口已过期，富文本编辑器仅在能将该范围映射到上次插入的文字时保留它。其余失效范围及组字结束时该字段为 nil。
-- 自绘文档编辑器可设置 `core.Input.NativeEdits` 并订阅选区变化。在 `OnChange` 和 `OnSelectionChange` 中调用 `Ref.InputBefore()`，若返回原生编辑前的文字和 UTF-16 选区，请自行映射原生编辑。缺少快照时沿用默认行为。
+- 自绘文档编辑器可设置 `core.Input.NativeEdits` 并订阅选区变化。若 `Ref.InputBefore()` 返回快照，请自行映射原生编辑。UTF-16 选区始终对应快照中的文字。`OnChange` 读到编辑前的状态。`OnSelectionChange` 在独立移动选区时读到移动前的状态，在选区随编辑变化时读到编辑后的文字和选区。缺少快照时沿用默认行为。
 - `Suggest` 配合 `ui.SuggestList`，在 `@` 或其他触发字符后提供补全。
 
 `chat.Composer` 设 `Variant: chat.ComposerInline` 时整个输入框排成一行，草稿只有一行时高 40 点，依次为 `Accessory`、文字、`Trailing` 和发送或停止按钮。草稿增高时按钮留在最后一行旁边，到 `MaxLines` 行（默认十行）后开始滚动。默认的 `chat.ComposerStacked` 把控件放在文字下方单独一行。

@@ -223,8 +223,12 @@ func (t *tree) report(v *view, ev driver.Event) {
 func (t *tree) selection(v *view, from, to int) {
 	before := v.selection
 	v.selection = driver.TextRange{Start: from, End: to}
+	t.reportSelection(v, before)
+}
+
+func (t *tree) reportSelection(v *view, before driver.TextRange) {
 	shown := v.value
-	t.report(v, driver.Event{Kind: driver.EventSelectionChange, ID: v.id, Index: from, Count: uint32(to), Shown: &shown, ShownSelection: &before})
+	t.report(v, driver.Event{Kind: driver.EventSelectionChange, ID: v.id, Index: v.selection.Start, Count: uint32(v.selection.End), Shown: &shown, ShownSelection: &before})
 }
 
 func (t *tree) replace(v *view, text string) {
@@ -249,7 +253,9 @@ func (t *tree) replaceRange(v *view, r driver.TextRange, text string) {
 	v.value = v.value[:from] + insert + v.value[to:]
 	v.edits++
 	t.report(v, driver.Event{Kind: driver.EventChangeText, ID: v.id, Text: v.value, Count: v.edits, Shown: &shown, ShownSelection: &before})
-	t.selection(v, start+driver.UTF16Len(insert), start+driver.UTF16Len(insert))
+	at := start + driver.UTF16Len(insert)
+	v.selection = driver.TextRange{Start: at, End: at}
+	t.reportSelection(v, v.selection)
 }
 
 // adjacent moves by grapheme, keeping combining characters and joined emoji
