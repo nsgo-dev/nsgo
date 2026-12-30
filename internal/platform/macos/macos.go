@@ -775,7 +775,13 @@ func loadAppKit() {
 	}})
 	refresh := func(self objc.ID, cmd objc.SEL) {
 		apple.Super(self, cmd)
-		if v := views[self]; v != nil {
+		v := views[self]
+		switch {
+		case v == nil:
+		case v.surface.kind == driver.SurfaceTrayIcon:
+			// AppKit gives a status item another appearance for as long as it takes a picture of it, such as for the menu bar of another display, on every change of what it draws. Drawing for that appearance is such a change, and would never end.
+			v.surface.requestRefresh()
+		default:
 			v.surface.refresh()
 		}
 	}
