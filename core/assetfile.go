@@ -147,10 +147,12 @@ func (f *AssetFile) fill(p []byte) (int, error) {
 
 // ended is why the file can no longer be read, or nil.
 func (f *AssetFile) ended() error {
+	// Close sets closed before it cancels the context, so closed is read last: a context Close ended then never passes for the caller's.
+	err := f.ctx.Err()
 	if f.closed.Load() {
 		return fs.ErrClosed
 	}
-	return f.ctx.Err()
+	return err
 }
 
 // Seek implements io.Seeker. It reads nothing, and may pass the file's end.
