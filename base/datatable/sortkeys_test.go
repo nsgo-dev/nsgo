@@ -218,6 +218,6 @@ func TestSortTitleKeepsTheKeyboardAsColumnsChange(t *testing.T) {
 	app.Settle()
 	wantFocus(t, app, "enter", "B")
 	wantSorts(t, sorts, "b")
-	// A new column comes after those there were.
-	wantFocus(t, app, "end", "New")
+	wantFocus(t, app, "home", "New")
+	wantFocus(t, app, "end", "B")
 }
