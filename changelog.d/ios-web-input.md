@@ -1,3 +1,3 @@
 ### Fixed
 
-- Keep apps on iOS running when they send input to a web view, which takes none there: `Env.CanSendInput` is now false.
+- Keep iOS apps running when they send a web view input, which `Env.CanSendInput` no longer offers there. (#7422 by @houko)
