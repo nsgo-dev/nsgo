@@ -50,5 +50,5 @@ func (s Submenu) Render(cx *core.Scope) core.Node {
 		Back: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 			Children: []core.Node{core.Icon{SVGFunc: lucide.ChevronLeft, Style: core.Style{Width: core.Pt(chevron), Height: core.Pt(chevron), Color: core.ColorTextMuted}},
 				core.Text{Content: back, ContentFunc: s.BackFunc, MaxLines: 1, Style: submenuBackLabelStyle}}},
-		BackStyle: style, Children: s.Children, Key: s.Key, Label: text, LabelFunc: s.TextFunc, TestID: s.TestID}
+		BackStyle: style, Children: checkColumn(s.Children), Key: s.Key, Label: text, LabelFunc: s.TextFunc, TestID: s.TestID}
 }

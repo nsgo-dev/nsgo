@@ -53,7 +53,7 @@ func (m Menu) render(cx *core.Scope, compact bool) core.Node {
 	present := presentation(compact)
 	sheet := present == base.PresentSheet
 	popup, backdrop := menuSurface(cx, sheet)
-	children := m.Children
+	children := checkColumn(m.Children)
 	switch {
 	case m.MaxHeight > 0 && sheet:
 		popup, children = menuScroll(popup, m.MaxHeight, children)
@@ -112,8 +112,21 @@ const (
 	MenuItemDanger
 )
 
+// menuChecksKey holds how many items of a menu, or of one of its submenus,
+// have a Checked: while any does, every item leaves room for a check.
+var menuChecksKey = core.NewKey[*core.Signal[int]]("ui.menuChecks", nil)
+
+// checkColumn is a menu's or a submenu's items sharing one column of checks.
+func checkColumn(items []core.Node) []core.Node {
+	return []core.Node{core.Func(func(cx *core.Scope) core.Node {
+		menuChecksKey.Provide(cx, core.NewSignal(cx, 0))
+		return core.Group(items)
+	})}
+}
+
 // MenuItem is a choice of a menu. Checked, when set, keeps a check before
-// its text while it returns true, for an option of the menu.
+// its text while it returns true, for an option of the menu, whose other
+// items then leave the same room before theirs.
 type MenuItem struct {
 	Text     string
 	TextFunc func() string
@@ -254,11 +267,13 @@ func menuRow(sheet bool) core.Style {
 	return menuRowPopupStyle
 }
 
-// menuLeading is what goes before an item's text: its check, its icon,
-// or nothing, pre-sized with room for extraCap trailing nodes.
+// menuLeading is what goes before an item's text: its check or the room
+// for the other items' checks, its icon, or nothing, pre-sized with room
+// for extraCap trailing nodes.
 func menuLeading(cx *core.Scope, icon func() *core.SVG, checked func() bool, extraCap int) []core.Node {
 	n := extraCap
-	if checked != nil {
+	checks := menuChecksKey.Use(cx)
+	if checked != nil || checks != nil {
 		n++
 	}
 	if icon != nil {
@@ -269,16 +284,25 @@ func menuLeading(cx *core.Scope, icon func() *core.SVG, checked func() bool, ext
 	}
 	out := make([]core.Node, 0, n)
 	var size core.Points
-	if checked != nil || icon != nil {
+	if checked != nil || checks != nil || icon != nil {
 		size = menuIconSize(cx)
 	}
-	if checked != nil {
+	switch {
+	case checked != nil:
+		if checks != nil {
+			checks.Update(func(n int) int { return n + 1 })
+			cx.Cleanup(func() { checks.Update(func(n int) int { return n - 1 }) })
+		}
 		out = append(out, core.View{Style: core.Style{FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 			if !checked() {
 				return core.Style{Opacity: core.Alpha(0)}
 			}
 			return core.Style{}
 		}, Children: []core.Node{core.Icon{SVGFunc: lucide.Check, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), Color: core.ColorText}}}})
+	case checks != nil:
+		out = append(out, core.Show{When: func() bool { return checks.Get() > 0 }, Then: func(*core.Scope) core.Node {
+			return core.View{Style: core.Style{Width: core.Pt(size), FlexShrink: core.NoShrink}}
+		}})
 	}
 	if icon != nil {
 		out = append(out, core.Icon{SVGFunc: icon, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), Color: core.ColorTextMuted}})

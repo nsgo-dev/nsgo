@@ -39,5 +39,5 @@ func (m ContextMenu) render(cx *core.Scope, compact bool) core.Node {
 	return base.ContextMenu{Open: m.Open, OnOpenChange: m.OnOpenChange, OnCancel: m.OnCancel, Disabled: m.Disabled, NoLongPress: m.NoLongPress, AnchorAt: m.AnchorAt, NoCloseOnPressOutside: m.NoCloseOnPressOutside, ConsumeOutsidePress: m.ConsumeOutsidePress, Presentation: present,
 		Offset: 2, Margin: 8,
 		Style: m.Style, PopupStyleFunc: popup, BackdropStyle: backdrop, EndingStyle: end,
-		Trigger: m.Trigger, Children: m.Children, TestID: m.TestID}
+		Trigger: m.Trigger, Children: checkColumn(m.Children), TestID: m.TestID}
 }
