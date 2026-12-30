@@ -3,6 +3,7 @@ package core
 import (
 	"cmp"
 	goruntime "runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -275,7 +276,7 @@ type AnimationRun struct {
 	resetID   uint32 // the first request keeps the original values across restarts
 	ended     bool
 	noDone    bool
-	cleanup   *cleanup
+	cleanups  []*cleanup
 	gcCleanup goruntime.Cleanup
 	forgotten *atomic.Bool
 	// halt stops a tween's frames; rewind gives its update its from again.
@@ -295,10 +296,7 @@ func (r *AnimationRun) Stop() {
 	defer r.answer(w)
 	if !r.ended {
 		r.ended = true
-		if r.cleanup != nil {
-			r.cleanup.remove()
-			r.cleanup = nil
-		}
+		r.clearCleanups()
 		if r.halt != nil {
 			r.halt()
 		}
@@ -320,10 +318,7 @@ func (r *AnimationRun) Reset() {
 	w := r.unsuspend()
 	defer r.answer(w)
 	r.ended = true
-	if r.cleanup != nil {
-		r.cleanup.remove()
-		r.cleanup = nil
-	}
+	r.clearCleanups()
 	if r.halt != nil {
 		r.halt()
 	}
@@ -343,6 +338,24 @@ func (r *AnimationRun) Reset() {
 		r.release()
 		r.release = nil
 	}
+}
+
+// clearCleanups removes the cleanups that stop r with any owner of its values.
+func (r *AnimationRun) clearCleanups() {
+	for _, c := range r.cleanups {
+		c.remove()
+	}
+	r.cleanups = nil
+}
+
+// ownerGone stops r when an owner of a value it moves goes.
+func (r *AnimationRun) ownerGone() {
+	r.clearCleanups()
+	delete(r.t.anim.waits, r.id)
+	// The owner going ends a suspended run silently.
+	r.takeSuspension()
+	r.Stop()
+	r.forget()
 }
 
 // unsuspend ends r's suspension, returning the answer it waited for when
@@ -404,9 +417,12 @@ func forgetAnimRun(f animForget) {
 // Velocity stopping where it is), unless the animation has KeepTime set;
 // an endless run does not move and never calls done. Stopping or resetting
 // it, a value's Set or Stop, or another animation of one of its values
-// ends it early. The owner going stops it. An animation that repeats
-// forever, started in a List row, stops while the row's cell is spare and
-// starts over when the cell shows a row again, without done.
+// ends it early. The run lives as long as the values it moves: the owner
+// of any of them going stops it, while the owner that started it going,
+// if it owns none of them, leaves it running. An owner going never calls
+// done. An animation that repeats forever, started in a List row, stops
+// while the row's cell is spare and starts over when the cell shows a row
+// again, without done.
 func (cx *Scope) StartAnimation(a *Animation, done func(finished bool)) *AnimationRun {
 	return cx.startAnimation(a, done, false)
 }
@@ -432,6 +448,7 @@ func (cx *Scope) Tween(from, to float64, c TimingConfig, update func(float64), d
 		}
 		valCleanup.remove()
 		valCleanup = nil
+		delete(t.anim.owners, v.id)
 		if !t.root.Disposed() {
 			t.anim.add(driver.AnimationOp{Kind: driver.AnimRelease, Node: v.id})
 		}
@@ -478,18 +495,16 @@ func (cx *Scope) startAnimation(a *Animation, done func(finished bool), endless 
 	forgotten := &atomic.Bool{}
 	r := &AnimationRun{t: t, noDone: done == nil, forgotten: forgotten}
 	reported := false
-	r.id = t.anim.wait(cx, func(e driver.Event) {
+	doneOwner := cx.current()
+	r.id = t.anim.waitLive(doneOwner, func(e driver.Event) {
 		r.untrackLoop()
 		r.ended = true
-		if r.cleanup != nil {
-			r.cleanup.remove()
-			r.cleanup = nil
-		}
+		r.clearCleanups()
 		if r.release != nil {
 			r.release()
 			r.release = nil
 		}
-		if done != nil && !reported {
+		if done != nil && !reported && !doneOwner.Disposed() {
 			reported = true
 			done(e.Finished)
 		}
@@ -506,14 +521,17 @@ func (cx *Scope) startAnimation(a *Animation, done func(finished bool), endless 
 		}
 	}
 	r.gcCleanup = goruntime.AddCleanup(r, forgetAnimRun, animForget{t: t, id: r.id, done: forgotten})
-	r.cleanup = cx.current().addCleanup(func() {
-		r.cleanup = nil
-		delete(t.anim.waits, r.id)
-		// The owner going ends a suspended run silently.
-		r.takeSuspension()
-		r.Stop()
-		r.forget()
-	})
+	owners := t.anim.valueOwners(a)
+	if len(owners) == 0 {
+		owners = []*Scope{cx.current()}
+	}
+	for _, owner := range owners {
+		c := owner.addCleanup(r.ownerGone)
+		if r.ended {
+			break
+		}
+		r.cleanups = append(r.cleanups, c)
+	}
 	return r
 }
 
@@ -656,6 +674,7 @@ type animations struct {
 	// they run in stops until it shows a row again (suspend).
 	endless     map[*AnimationRun]struct{}
 	loopByValue map[uint32]*AnimationRun
+	owners      map[uint32]*Scope
 	forgetMu    sync.Mutex
 	forgotten   []uint32
 }
@@ -663,6 +682,8 @@ type animations struct {
 type animWait struct {
 	owner *Scope
 	fn    func(driver.Event)
+	// live keeps a run answered after its owner goes.
+	live bool
 }
 
 func (a *animations) node() uint32 { a.nodes++; return a.nodes }
@@ -674,7 +695,13 @@ func (a *animations) add(o driver.AnimationOp) {
 
 // own releases n when cx goes.
 func (a *animations) own(cx *Scope, n *animNode) *cleanup {
-	return cx.current().addCleanup(func() {
+	owner := cx.current()
+	if a.owners == nil {
+		a.owners = map[uint32]*Scope{}
+	}
+	a.owners[n.id] = owner
+	return owner.addCleanup(func() {
+		delete(a.owners, n.id)
 		if a.t.root.Disposed() {
 			return
 		}
@@ -699,12 +726,32 @@ func (a *animations) derive(src *animNode, op driver.AnimationOp) AnimatedNode {
 
 // wait registers fn for the EventAnimation answering a new request.
 func (a *animations) wait(cx *Scope, fn func(driver.Event)) uint32 {
+	return a.enqueueWait(cx.current(), fn, false)
+}
+
+// waitLive registers fn for a run whose answer still matters after owner goes.
+func (a *animations) waitLive(owner *Scope, fn func(driver.Event)) uint32 {
+	return a.enqueueWait(owner, fn, true)
+}
+
+func (a *animations) enqueueWait(owner *Scope, fn func(driver.Event), live bool) uint32 {
 	a.requests++
 	if a.waits == nil {
 		a.waits = map[uint32]animWait{}
 	}
-	a.waits[a.requests] = animWait{owner: cx.current(), fn: fn}
+	a.waits[a.requests] = animWait{owner: owner, fn: fn, live: live}
 	return a.requests
+}
+
+// valueOwners returns the distinct owners of the values a moves.
+func (a *animations) valueOwners(an *Animation) []*Scope {
+	var owners []*Scope
+	animationValues(an, func(id uint32) {
+		if o := a.owners[id]; o != nil && !slices.Contains(owners, o) {
+			owners = append(owners, o)
+		}
+	})
+	return owners
 }
 
 func animationValues(a *Animation, visit func(uint32)) {
@@ -807,6 +854,10 @@ func (t *Tree) animationEvent(ev driver.Event) {
 	delete(t.anim.waits, ev.Count)
 	if !w.owner.Disposed() {
 		t.within(w.owner, func() { w.fn(ev) })
+		return
+	}
+	if w.live && !t.root.Disposed() {
+		t.within(t.root, func() { w.fn(ev) })
 	}
 }
 
