@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
@@ -455,26 +456,38 @@ func (c *checker) callValue(x *callExpr, out *[]shaderir.Stmt, place callPlace) 
 }
 
 var (
-	wgslSmallIntConsts = func() [65]constant.Value {
-		var a [65]constant.Value
-		for i := range a {
-			a[i] = constant.MakeInt64(int64(i))
-		}
-		return a
-	}()
-	wgslFloat0    = constant.MakeFloat64(0.0)
-	wgslFloat025  = constant.MakeFloat64(0.25)
-	wgslFloat05   = constant.MakeFloat64(0.5)
-	wgslFloat1    = constant.MakeFloat64(1.0)
-	wgslFloat2    = constant.MakeFloat64(2.0)
-	wgslFloat4    = constant.MakeFloat64(4.0)
-	wgslFloat8    = constant.MakeFloat64(8.0)
-	wgslFloat16   = constant.MakeFloat64(16.0)
-	wgslBoolTrue  = constant.MakeBool(true)
-	wgslBoolFalse = constant.MakeBool(false)
+	wgslConstsOnce     sync.Once
+	wgslSmallIntConsts [65]constant.Value
+	wgslFloat0         constant.Value
+	wgslFloat025       constant.Value
+	wgslFloat05        constant.Value
+	wgslFloat1         constant.Value
+	wgslFloat2         constant.Value
+	wgslFloat4         constant.Value
+	wgslFloat8         constant.Value
+	wgslFloat16        constant.Value
+	wgslBoolTrue       constant.Value
+	wgslBoolFalse      constant.Value
 )
 
+func initWGSLConsts() {
+	for i := range wgslSmallIntConsts {
+		wgslSmallIntConsts[i] = constant.MakeInt64(int64(i))
+	}
+	wgslFloat0 = constant.MakeFloat64(0.0)
+	wgslFloat025 = constant.MakeFloat64(0.25)
+	wgslFloat05 = constant.MakeFloat64(0.5)
+	wgslFloat1 = constant.MakeFloat64(1.0)
+	wgslFloat2 = constant.MakeFloat64(2.0)
+	wgslFloat4 = constant.MakeFloat64(4.0)
+	wgslFloat8 = constant.MakeFloat64(8.0)
+	wgslFloat16 = constant.MakeFloat64(16.0)
+	wgslBoolTrue = constant.MakeBool(true)
+	wgslBoolFalse = constant.MakeBool(false)
+}
+
 func exactFloatLiteral(s string) (constant.Value, bool) {
+	wgslConstsOnce.Do(initWGSLConsts)
 	switch s {
 	case "0.0", "0.", ".0", "0.00", "0.000":
 		return wgslFloat0, true
@@ -497,6 +510,7 @@ func exactFloatLiteral(s string) (constant.Value, bool) {
 }
 
 func literal(t lexeme) value {
+	wgslConstsOnce.Do(initWGSLConsts)
 	switch {
 	case t.text == "true":
 		return value{t: tBool, c: wgslBoolTrue}
