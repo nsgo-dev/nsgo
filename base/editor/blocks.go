@@ -19,6 +19,7 @@ type blockSpec struct {
 	after              bool
 	hidden             bool
 	deco               *Decoration
+	gen                uint64
 }
 
 // blockPosKey identifies a block's line anchor so its measured height can be
@@ -47,6 +48,7 @@ type fontWidthEntry struct {
 // blockPlacement is a visible Block decoration rendered in blockLayer.
 type blockPlacement struct {
 	deco *Decoration
+	gen  uint64
 	row  int
 }
 
@@ -439,6 +441,7 @@ func (e *ed) collectBlocks() []blockSpec {
 				inserted:  true,
 				after:     m.after,
 				deco:      d,
+				gen:       e.marksGen,
 			})
 			continue
 		}
@@ -449,6 +452,7 @@ func (e *ed) collectBlocks() []blockSpec {
 			endLine:   endLine,
 			hidden:    d.Replace == nil && d.Hidden,
 			deco:      d,
+			gen:       e.marksGen,
 		})
 	}
 	if len(raw) == 0 {
@@ -1001,7 +1005,7 @@ func (e *ed) blockList() []blockPlacement {
 	for row := s; row < end; row++ {
 		d := e.st.disp.row(row, r)
 		if d.block != nil && d.block.deco != nil && d.block.deco.Replace != nil {
-			out = append(out, blockPlacement{deco: d.block.deco, row: row})
+			out = append(out, blockPlacement{deco: d.block.deco, gen: d.block.gen, row: row})
 		}
 	}
 	return out
@@ -1011,7 +1015,7 @@ func (e *ed) blockList() []blockPlacement {
 // *Decoration so unchanged widgets stay mounted as rows shift.
 func (e *ed) blockLayer() core.Node {
 	list := core.NewMemoFunc(e.cx, e.blockList, slices.Equal[[]blockPlacement])
-	return core.Each(list.Get, func(b blockPlacement) *Decoration { return b.deco }, func(cx *core.Scope, item func() blockPlacement, _ func() int) core.Node {
+	return core.Each(list.Get, func(b blockPlacement) decoKey { return decoKey{b.deco, b.gen} }, func(cx *core.Scope, item func() blockPlacement, _ func() int) core.Node {
 		deco := item().deco
 		return core.View{
 			Class: joinClasses(deco.LineClass, deco.Class),
