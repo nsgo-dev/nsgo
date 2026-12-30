@@ -80,7 +80,7 @@ func textIn(v *nsgotest.View) string {
 
 func wantFocus(t *testing.T, app *nsgotest.App, keys, want string) {
 	t.Helper()
-	for _, k := range strings.Fields(keys) {
+	for k := range strings.FieldsSeq(keys) {
 		app.Key(k)
 	}
 	if got := focusedOn(app); got != want {
