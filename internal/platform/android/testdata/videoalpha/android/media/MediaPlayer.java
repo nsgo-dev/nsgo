@@ -28,6 +28,7 @@ public class MediaPlayer {
     public float maxSupportedRate = Float.POSITIVE_INFINITY;
     public RuntimeException getParamsFailure;
     public RuntimeException setParamsFailure;
+    public int getParamsCalls;
     public int setParamsCalls;
     private OnPreparedListener preparedListener;
     private OnVideoSizeChangedListener sizeListener;
@@ -96,9 +97,11 @@ public class MediaPlayer {
     public int getVideoHeight() { return videoHeight; }
     public int getAudioSessionId() { return 0; }
     public PlaybackParams getPlaybackParams() {
+        getParamsCalls++;
         if (getParamsFailure != null) throw getParamsFailure;
         return new PlaybackParams().setSpeed(speed);
     }
+    public float currentSpeed() { return speed; }
     public void setPlaybackParams(PlaybackParams p) {
         setParamsCalls++;
         if (setParamsFailure != null) throw setParamsFailure;

@@ -77,6 +77,8 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
     /** Whether the player plays or not is the controls' or the system's, not paused, until paused changes: each such play or pause is reported once. resumable is a pause for a transient loss of the audio focus, which plays on when the focus comes back. */
     private boolean held, resumable;
     private float volume = 1, rate = 1;
+    /** Last playback speed applied to the current player, 1 when it was created. */
+    private float appliedRate = 1;
     private float warnedRate = Float.NaN;
     private int resizeMode = Protocol.RESIZE_CONTAIN;
     private long progressInterval = 250;
@@ -211,6 +213,7 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
         if (source == null) return;
         MediaPlayer p = new MediaPlayer();
         player = p;
+        appliedRate = 1;
         p.setOnPreparedListener(mp -> {
             if (mp != player) return;
             prepared = true;
@@ -383,13 +386,14 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
 
     /** Applies rate to a playing player, keeping its current speed when the decoder or state rejects the change. */
     private void applyRate(MediaPlayer p) {
-        if (rate <= 0 || !Float.isFinite(rate)) return;
+        if (rate <= 0 || !Float.isFinite(rate) || rate == appliedRate) return;
         try {
             PlaybackParams params = p.getPlaybackParams();
             if (params == null) return;
             if (params.getSpeed() != rate) {
                 p.setPlaybackParams(params.setSpeed(rate));
             }
+            appliedRate = rate;
             warnedRate = Float.NaN;
         } catch (IllegalArgumentException | IllegalStateException | UnsupportedOperationException e) {
             if (warnedRate != rate) {

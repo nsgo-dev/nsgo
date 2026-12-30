@@ -15,7 +15,8 @@ import java.util.List;
 /**
  * Verifies that VideoNode does not crash when MediaPlayer rejects playback rate changes
  * in apply() or platformPlay(), keeps playing at the previous valid speed, preserves
- * progress/play event reporting, and recovers when a supported rate is later configured (#7211).
+ * progress/play event reporting, recovers when a supported rate is later configured,
+ * and skips playback parameter queries when the requested rate is unchanged (#7211).
  */
 public final class VideoRateCheck {
     private static void require(boolean ok, String why) {
@@ -44,6 +45,7 @@ public final class VideoRateCheck {
         unsupportedRateInPlatformPlayStillStartsAndReports();
         illegalStateAndUnsupportedOperationDoNotCrash();
         nonFiniteRatesAreIgnored();
+        unchangedRateSkipsPlaybackParams();
     }
 
     private static void unsupportedRateOnPreparedKeepsPlaying() throws Exception {
@@ -216,6 +218,54 @@ public final class VideoRateCheck {
         require(mp.setParamsCalls == before, "non-finite rates must not call setPlaybackParams");
         require(mp.isPlaying() && mp.getPlaybackParams().getSpeed() == 1.0f,
                 "player must remain playing at 1.0x for non-finite rates");
+        node.destroy();
+    }
+
+    private static void unchangedRateSkipsPlaybackParams() throws Exception {
+        Handler ui = new Handler();
+        VideoNode node = new VideoNode(new Context(), ui, new VideoNode.Reporter() {
+            @Override public boolean wants(int kind) { return false; }
+            @Override public void report(int kind, String text, long time, long duration,
+                    int width, int height, int index, boolean buffering) {}
+        });
+
+        node.configure(config("https://example.com/rate-cache.mp4", false, 1.0f, 1.0f));
+        MediaPlayer mp = MediaPlayer.lastInstance;
+        mp.triggerPrepared();
+        require(mp.isPlaying(), "player must start at the default rate");
+        require(mp.getParamsCalls == 0, "default 1x playback must not query playback params");
+        require(mp.setParamsCalls == 0, "default 1x playback must not set playback params");
+
+        // Play and pause updates at 1x, including during a pending seek, must keep the player untouched.
+        node.configure(config("https://example.com/rate-cache.mp4", true, 1.0f, 1.0f));
+        node.configure(config("https://example.com/rate-cache.mp4", false, 1.0f, 1.0f));
+        node.pause();
+        node.start();
+        require(mp.getParamsCalls == 0, "unchanged 1x updates must not query playback params");
+
+        node.configure(config("https://example.com/rate-cache.mp4", false, 1.0f, 2.0f));
+        require(mp.currentSpeed() == 2.0f, "new 2x rate must be applied, got " + mp.currentSpeed());
+        int queried = mp.getParamsCalls;
+        require(queried > 0, "new rate must query playback params");
+
+        node.configure(config("https://example.com/rate-cache.mp4", false, 0.5f, 2.0f));
+        require(mp.currentSpeed() == 2.0f, "2x rate must stay applied");
+        require(mp.getParamsCalls == queried, "unchanged 2x rate must not query playback params again");
+
+        node.configure(config("https://example.com/rate-cache.mp4", false, 0.5f, 1.0f));
+        require(mp.currentSpeed() == 1.0f, "return to 1x must be applied, got " + mp.currentSpeed());
+        require(mp.getParamsCalls > queried, "return to 1x from another speed must query playback params");
+
+        // A recreated player starts at 1x again.
+        node.configure(config("https://example.com/rate-cache-2.mp4", false, 0.5f, 1.0f));
+        MediaPlayer recreated = MediaPlayer.lastInstance;
+        require(recreated != mp, "source change must create a new player");
+        recreated.triggerPrepared();
+        require(recreated.currentSpeed() == 1.0f, "new player must start at 1x");
+        require(recreated.getParamsCalls == 0, "new player at 1x must not query playback params");
+        node.configure(config("https://example.com/rate-cache-2.mp4", false, 0.5f, 2.0f));
+        require(recreated.currentSpeed() == 2.0f, "new player must apply 2x after recreation");
+        require(recreated.getParamsCalls > 0, "new player must query playback params for 2x");
         node.destroy();
     }
 }
