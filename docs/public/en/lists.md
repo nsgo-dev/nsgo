@@ -71,6 +71,10 @@ core.List{Ref: list, Count: count, EstimatedSize: 64, Row: row, OnLoadMore: load
 	StickyHeaderIndices: headers(cx), Footer: core.View{Style: core.Style{Height: core.Pt(24)}}}
 ```
 
+## Rows in a Dynamic
+
+`core.Each` keeps rows with their items by key when items arrive, go or reorder. A `core.Dynamic` that builds rows has no keys: give each row a `TestID` of its item, or use `core.Each`, when rows can change. A `Dynamic` run moves the focus and the typed text of an uncontrolled field to a rebuilt view only when the item is certain: a `TestID` match, or the same number of views of that form at every level. Otherwise the focus is dropped. Call `Ref.Focus` to move the focus to a neighbour on purpose.
+
 ## Cards in columns
 
 `ui.Masonry` lays cards of different heights out in columns that share the width, as a wall of cards does. As many columns as fit at least `MinColumnWidth` wide, `Gap` apart, share the width; each card goes under the column shortest so far, by the height it measures.
