@@ -547,6 +547,9 @@ func (in *input) applyText(text string) {
 	}
 	in.styleLines()
 	in.applying = false
+	if r, ok := in.selection(); ok {
+		in.fs.SetSelection(r)
+	}
 	in.updatePlaceholder()
 }
 
@@ -807,6 +810,9 @@ func (in *input) shouldChange(r apple.NSRange, repl string) bool {
 			}
 		}
 	}
+	if sel, ok := in.selection(); ok {
+		in.fs.SetSelection(sel)
+	}
 	kept, ok, whole := in.fs.Insert(in.text(), int(r.Length), repl)
 	in.holdReplacement(r, kept)
 	if whole && !undone {
@@ -979,8 +985,8 @@ func (in *input) insertText(text string) {
 	in.selectRange(caret)
 	in.applying = false
 	in.updatePlaceholder()
-	in.fs.SetSelection(caret)
 	in.fs.Edited(edit.Value)
+	in.fs.SetSelection(caret)
 }
 
 // setBar makes bar the view above the editor's keyboard.

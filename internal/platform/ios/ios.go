@@ -3534,6 +3534,10 @@ func pressesBegan(self objc.ID, cmd objc.SEL, presses, event objc.ID) {
 				name = remoteArrowName(objc.Send[int](press, sel("type")))
 			}
 			if name != "" {
+				if app.composing() {
+					app.keyMatcher.Reset()
+					return
+				}
 				app.keyLayout.Saw(name)
 				id, consumed = app.keyMatcher.Match(app.keyLayout.ShortcutNames(name, code, apple.Modifiers(flags), true),
 					focus, false, time.Now())

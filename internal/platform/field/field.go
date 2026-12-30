@@ -89,12 +89,12 @@ func (s *State) Edited(text string) bool {
 	if s.Inline && s.composing && strings.Contains(text, s.composition) {
 		s.inText = s.composition
 	}
-	shown := s.known
+	shown, selection := s.known, s.selection
 	s.known = text
 	s.Count++
 	if s.Dispatch != nil {
 		// Always reported: the engine keeps the text.
-		s.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: s.ID, Text: text, Count: s.Count, Shown: &shown})
+		s.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: s.ID, Text: text, Count: s.Count, Shown: &shown, ShownSelection: &selection})
 	}
 	return true
 }
@@ -167,9 +167,10 @@ func (s *State) Compose(composing bool, text string, sel *driver.TextRange, clau
 		return "", false
 	}
 	var shown *string
+	var selection *driver.TextRange
 	if !s.composing && s.CompositionReplacement.End != 0 {
-		value := s.known
-		shown = &value
+		value, r := s.known, s.selection
+		shown, selection = &value, &r
 	}
 	s.composing, s.composition, s.compSel, s.hasCompSel, s.clauses = composing, text, compSel, hasSel, slices.Clone(clauses)
 	if h := s.held; !composing && h != nil {
@@ -194,7 +195,7 @@ func (s *State) Compose(composing bool, text string, sel *driver.TextRange, clau
 		Kind:     driver.EventCompositionChange,
 		Text:     text,
 		Finished: !composing,
-		Shown:    shown, CompositionReplacement: s.CompositionReplacement,
+		Shown:    shown, CompositionReplacement: s.CompositionReplacement, ShownSelection: selection,
 		CompositionSelection:    compSel,
 		HasCompositionSelection: hasSel,
 		Clauses:                 s.clauses,
@@ -232,9 +233,10 @@ func (s *State) Selected(r driver.TextRange) {
 	if r == s.selection || s.replacing || s.cancelled || !s.composing && s.HoldsSelection() {
 		return
 	}
+	selection := s.selection
 	s.selection = r
 	shown := s.known
-	s.send(driver.Event{Kind: driver.EventSelectionChange, Index: r.Start, Count: uint32(r.End), Shown: &shown})
+	s.send(driver.Event{Kind: driver.EventSelectionChange, Index: r.Start, Count: uint32(r.End), Shown: &shown, ShownSelection: &selection})
 }
 
 // Selection is the selection last reported or set.

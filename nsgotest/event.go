@@ -74,6 +74,9 @@ type Event struct {
 	// EventCompositionChange's text when HasCompositionSelection is true.
 	CompositionSelection    core.TextRange
 	HasCompositionSelection bool
+	// Before describes a native field before a change, selection move
+	// or the first composition update.
+	Before *core.InputSnapshot
 	// CompositionReplacement is the nonempty UTF-16 range replaced at
 	// composition start in the field's original text, or zero if unspecified.
 	CompositionReplacement core.TextRange
@@ -118,7 +121,17 @@ func (e Event) driverEvent() driver.Event {
 		copy := *e.Navigation
 		navigation = &copy
 	}
+	var shown *string
+	var selection *driver.TextRange
+	if e.Before != nil {
+		b := *e.Before
+		shown, selection = &b.Text, &b.Selection
+		if e.CompositionReplacement == (core.TextRange{}) {
+			e.CompositionReplacement = b.Replacement
+		}
+	}
 	return driver.Event{
+		Shown: shown, ShownSelection: selection,
 		Kind:                    e.Kind,
 		ID:                      e.ID,
 		Text:                    e.Text,

@@ -615,6 +615,10 @@ type Input struct {
 	Multiline bool
 	// ContinueLists goes on with a Markdown list as the user breaks the line in a multiline field: after "- one" the next line starts with "- ", after "1. one" with "2. ", and after a task with an open one, while a break in an item without words takes its marker away, which ends the list. OnChange receives the text it makes. Text pasted with more than a line break stays as it is.
 	ContinueLists bool
+	// NativeEdits lets a document editor map the field's edits itself.
+	// Where Ref.InputBefore is available, OnChange and OnSelectionChange
+	// receive the native text and offsets without rebasing them onto Value.
+	NativeEdits bool
 	// HideIndicator hides a multiline field's native scroll bar.
 	HideIndicator bool
 	// Bar draws a multiline field's scroll bar in place of the platform's indicator, over the app's (Scope.SetScrollbars).

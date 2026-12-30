@@ -1163,3 +1163,20 @@ func TestCompositionReplacementNeedsCurrentField(t *testing.T) {
 		}
 	}
 }
+
+func TestInputBeforeBelongsToTheReportingField(t *testing.T) {
+	var a, b Ref
+	var heard bool
+	h := newHost(t, Size{Width: 200, Height: 200}, func(*Scope) Node {
+		return Group{Input{Ref: &a, NativeEdits: true, TestID: "a", OnChange: func(string) {
+			snapshot, ok := a.InputBefore()
+			_, other := b.InputBefore()
+			heard = ok && !other && snapshot.Text == "old" && snapshot.Selection.End == 2
+		}}, Input{Ref: &b}}
+	})
+	h.commit()
+	h.tree.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: h.find("a").id, Text: "x", Shown: new("old"), ShownSelection: &TextRange{End: 2}})
+	if _, ok := a.InputBefore(); ok || !heard {
+		t.Fatal("input state must be available only to this field's callback")
+	}
+}

@@ -1438,6 +1438,12 @@ func (in *input) shouldChange(tv objc.ID, r apple.NSRange, repl objc.ID) bool {
 	if in == nil || in.applying || in.clipping || repl == 0 {
 		return true
 	}
+	// AppKit can select on focus without a selection notification.
+	if !in.editing {
+		if r, ok := in.selection(); ok {
+			in.fs.SetSelection(r)
+		}
+	}
 	in.editing = true
 	kept, ok, whole := in.fs.Insert(apple.GoString(tv.Send(selString)), int(r.Length), apple.GoString(repl))
 	if whole {
@@ -1863,8 +1869,8 @@ func (in *input) insertText(text string) {
 	in.updatePlaceholder()
 	caret := driver.TextRange{Start: edit.Caret, End: edit.Caret}
 	in.pendingSelection = &caret
-	in.fs.SetSelection(caret)
 	in.fs.Edited(edit.Value)
+	in.fs.SetSelection(caret)
 }
 
 var pendingUndoBoundary atomic.Bool

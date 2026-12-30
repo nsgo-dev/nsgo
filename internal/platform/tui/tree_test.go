@@ -595,13 +595,19 @@ func TestInputSaysWhatItShowed(t *testing.T) {
 	tr.key("c", "c", driver.Modifiers{}, false)
 	set("x", 3, 0)
 	tr.key("d", "d", driver.Modifiers{}, false)
+	tr.key("backspace", "", driver.Modifiers{}, false)
 	var shown []string
+	var before []driver.TextRange
 	for _, ev := range *events {
 		if ev.Kind == driver.EventChangeText {
+			before = append(before, *ev.ShownSelection)
 			shown = append(shown, *ev.Shown)
 		}
 	}
-	if want := []string{"", "a", "ab", "x"}; !slices.Equal(shown, want) || v.value != "dx" {
-		t.Fatalf("shown %q and left %q, want %q and dx", shown, v.value, want)
+	if want := []driver.TextRange{{}, {Start: 1, End: 1}, {Start: 2, End: 2}, {}, {Start: 1, End: 1}}; !slices.Equal(before, want) {
+		t.Fatalf("selections before editing %v, want %v", before, want)
+	}
+	if want := []string{"", "a", "ab", "x", "dx"}; !slices.Equal(shown, want) || v.value != "x" {
+		t.Fatalf("shown %q and left %q, want %q and x", shown, v.value, want)
 	}
 }

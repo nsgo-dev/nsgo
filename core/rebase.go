@@ -22,7 +22,7 @@ type composedEdit struct {
 
 // rebase is the text the app hears of ev, a field's edit. A value the app set takes a moment to reach the field, and an edit made meanwhile is one of the text the field still showed: the app hears it made to its own value, or what it cleared, formatted or refused would come back. ok is false for an edit of the app's value itself, heard as it is.
 func (in *inputNode) rebase(ev driver.Event) (text string, ok bool) {
-	if ev.Shown == nil || in.valueFn == nil {
+	if ev.Shown == nil || in.valueFn == nil || in.hasSnapshot(&ev) {
 		in.composed = nil
 		return ev.Text, false
 	}

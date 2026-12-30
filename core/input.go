@@ -95,6 +95,42 @@ const (
 	KeyboardAppearanceDark    = driver.KeyboardAppearanceDark
 )
 
+// InputSnapshot is a field's native text and UTF-16 selection before an
+// edit. Replacement is the explicit range taken back at composition start,
+// or zero when the input method did not specify one.
+type InputSnapshot struct {
+	Text        string
+	Selection   TextRange
+	Replacement TextRange
+}
+
+// InputBefore returns a NativeEdits field's state for the current OnChange,
+// OnSelectionChange or initial OnCompositionChange callback. Editors
+// drawing their own text can map the edit even while a value is on its
+// way to the field. It returns false outside the callback or when the
+// platform does not supply a snapshot.
+func (r *Ref) InputBefore() (InputSnapshot, bool) {
+	if r == nil || r.n == nil || r.n.deleted || r.n.input == nil || r.n.input.before == nil {
+		return InputSnapshot{}, false
+	}
+	return *r.n.input.before, true
+}
+
+func (in *inputNode) hasSnapshot(ev *driver.Event) bool {
+	return in.nativeEdits && ev.Shown != nil && ev.ShownSelection != nil
+}
+
+func (in *inputNode) withSnapshot(ev *driver.Event, f func()) {
+	if !in.hasSnapshot(ev) {
+		f()
+		return
+	}
+	prev := in.before
+	in.before = &InputSnapshot{Text: *ev.Shown, Selection: *ev.ShownSelection, Replacement: ev.CompositionReplacement}
+	defer func() { in.before = prev }()
+	f()
+}
+
 // SetSelection selects start to end, in UTF-16 units, in the element, a
 // text field; equal offsets place the caret. While an input method composes, the
 // last one set waits for the composition's end, as a Value does, and is dropped
