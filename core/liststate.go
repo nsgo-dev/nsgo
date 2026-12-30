@@ -936,7 +936,7 @@ func (s *listState) anchorEndStep(commit int, beforeAnchor Points, allowAnimate 
 		}
 		s.offset = end
 		s.followCommitBy += d
-		return d, 0, false, false
+		return s.endStep(d)
 	}
 	var d Points
 	if isNaN(s.anchoredEnd) {
@@ -955,6 +955,14 @@ func (s *listState) anchorEndStep(commit int, beforeAnchor Points, allowAnimate 
 	}
 	s.anchoredEnd = end
 	s.offset += d
+	return s.endStep(d)
+}
+
+// endStep is the step of anchorEndStep that moved the list by d, to s.offset. A move to the list's start says where it goes, as the platform keeps a view resting at its start there when the leading inset changes, and a distance would move it twice.
+func (s *listState) endStep(d Points) (by, to Points, hasTo, animated bool) {
+	if d != 0 && !s.parent && s.offset == -s.inset[0] {
+		return 0, s.offset, true, false
+	}
 	return d, 0, false, false
 }
 

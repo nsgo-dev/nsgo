@@ -426,6 +426,43 @@ func TestListRowOfNoHeightStaysInRenderWindow(t *testing.T) {
 	}
 }
 
+// TestShortListMovesOnceAsItsLeadingInsetChanges checks that a list resting at its start is sent there, not by a distance on top of the platform's own move, also when the platform reports where it was before the change.
+func TestShortListMovesOnceAsItsLeadingInsetChanges(t *testing.T) {
+	for _, inverted := range []bool{false, true} {
+		l := testList(3, 50, 800)
+		l.inverted = inverted
+		if !inverted {
+			l.followEnd = 1
+		}
+		l.inset = [2]Points{92, 0}
+		l.anchorEndStep(1, 0, false, time.Time{})
+		if !inverted {
+			// The platform shows a list that starts at its start there by itself.
+			l.movedTo(-92, true, time.Time{})
+		}
+		if l.offset != -92 {
+			t.Fatalf("inverted %v: starts at %v, want -92", inverted, l.offset)
+		}
+		for i, lead := range []Points{144, 100} {
+			l.inset[0] = lead
+			by, to, hasTo, anim := l.anchorEndStep(2+i, 0, true, time.Time{})
+			if by != 0 || !hasTo || anim || to != -lead || l.offset != -lead {
+				t.Fatalf("inverted %v, inset %v: by %v, to %v (%v, animated %v), offset %v", inverted, lead, by, to, hasTo, anim, l.offset)
+			}
+		}
+	}
+	l := testList(3, 50, 800)
+	l.followEnd = 1
+	l.inset = [2]Points{144, 0}
+	l.anchorEndStep(1, 0, false, time.Time{})
+	l.movedTo(-144, true, time.Time{})
+	l.movedTo(-92, true, time.Time{})
+	l.inset[0] = 150
+	if by, to, hasTo, _ := l.anchorEndStep(2, 0, false, time.Time{}); by != 0 || !hasTo || to != -150 {
+		t.Fatalf("after a late report: by %v, to %v (%v)", by, to, hasTo)
+	}
+}
+
 // TestInvertedListRestsAboveTrailingInset checks that an inverted list with
 // ContentInset rests item 0 above the trailing inset, keeps short content
 // between the insets, keeps naturalOffset unshifted for viewability and
