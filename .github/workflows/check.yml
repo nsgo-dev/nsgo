@@ -62,7 +62,7 @@ jobs:
     name: Build and vet (primary)
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     # NSGO_CHECK_RUNNER, or else NSGO_TEST_RUNNER, moves the vets to a GCP Spot VM defined in nsgo-dev/.cirun (cirun-linux-qq bills a second account's credit); fork pull requests get no repository variables and keep the hosted runner.
-    runs-on: ${{ (vars.NSGO_CHECK_RUNNER || vars.NSGO_TEST_RUNNER) && format('{0}--{1}', vars.NSGO_CHECK_RUNNER || vars.NSGO_TEST_RUNNER, github.run_id) || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.NSGO_CHECK_RUNNER || vars.NSGO_TEST_RUNNER) && format(startsWith(vars.NSGO_CHECK_RUNNER || vars.NSGO_TEST_RUNNER, 'cirun-') && '{0}--{1}' || '{0}', vars.NSGO_CHECK_RUNNER || vars.NSGO_TEST_RUNNER, github.run_id) || 'ubuntu-24.04' }}
     container:
       image: ghcr.io/nsgo-dev/ci-base@sha256:e1fec1ebc1cb88ed6551407d7a8e959e55580de95eaa074f97b70166109b5814
     defaults:
@@ -176,7 +176,7 @@ jobs:
     name: Build and vet (secondary architectures)
     needs: changes
     if: ${{ needs.changes.outputs.apple != 'false' || needs.changes.outputs.windows != 'false' || needs.changes.outputs.linux != 'false' }}
-    runs-on: ${{ (vars.NSGO_CHECK_RUNNER || vars.NSGO_TEST_RUNNER) && format('{0}--{1}', vars.NSGO_CHECK_RUNNER || vars.NSGO_TEST_RUNNER, github.run_id) || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.NSGO_CHECK_RUNNER || vars.NSGO_TEST_RUNNER) && format(startsWith(vars.NSGO_CHECK_RUNNER || vars.NSGO_TEST_RUNNER, 'cirun-') && '{0}--{1}' || '{0}', vars.NSGO_CHECK_RUNNER || vars.NSGO_TEST_RUNNER, github.run_id) || 'ubuntu-24.04' }}
     container:
       image: ghcr.io/nsgo-dev/ci-base@sha256:e1fec1ebc1cb88ed6551407d7a8e959e55580de95eaa074f97b70166109b5814
     defaults:
@@ -208,7 +208,7 @@ jobs:
     name: Build and vet (tag sets)
     needs: changes
     if: ${{ needs.changes.outputs.apple != 'false' || needs.changes.outputs.windows != 'false' || needs.changes.outputs.android != 'false' || needs.changes.outputs.linux != 'false' }}
-    runs-on: ${{ (vars.NSGO_CHECK_RUNNER || vars.NSGO_TEST_RUNNER) && format('{0}--{1}', vars.NSGO_CHECK_RUNNER || vars.NSGO_TEST_RUNNER, github.run_id) || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.NSGO_CHECK_RUNNER || vars.NSGO_TEST_RUNNER) && format(startsWith(vars.NSGO_CHECK_RUNNER || vars.NSGO_TEST_RUNNER, 'cirun-') && '{0}--{1}' || '{0}', vars.NSGO_CHECK_RUNNER || vars.NSGO_TEST_RUNNER, github.run_id) || 'ubuntu-24.04' }}
     container:
       image: ghcr.io/nsgo-dev/ci-base@sha256:e1fec1ebc1cb88ed6551407d7a8e959e55580de95eaa074f97b70166109b5814
     defaults:

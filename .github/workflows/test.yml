@@ -39,8 +39,8 @@ jobs:
   # The required check test: the whole suite and the native GTK, WebKit, GStreamer, Wayland and D-Bus tests, one runner for all of them.
   test:
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
-    # NSGO_TEST_RUNNER=cirun-linux moves this job to a GCP Spot VM defined in nsgo-dev/.cirun, outside the organization's 20 shared runners; the run ID suffix ties each VM to its job.
-    runs-on: ${{ vars.NSGO_TEST_RUNNER && format('{0}--{1}', vars.NSGO_TEST_RUNNER, github.run_id) || 'ubuntu-24.04' }}
+    # NSGO_TEST_RUNNER=cirun-linux moves this job to a GCP Spot VM defined in nsgo-dev/.cirun, outside the organization's 20 shared runners; the run ID suffix ties each VM to its job. A value without the cirun- prefix, such as labic-linux, is the whole label: runners.nsgo.dev starts one VM per job by itself. The same holds for the other NSGO_*_RUNNER variables.
+    runs-on: ${{ vars.NSGO_TEST_RUNNER && format(startsWith(vars.NSGO_TEST_RUNNER, 'cirun-') && '{0}--{1}' || '{0}', vars.NSGO_TEST_RUNNER, github.run_id) || 'ubuntu-24.04' }}
     container:
       image: ghcr.io/nsgo-dev/ci-linux@sha256:f461a4acd39f3c291efff32b3cd01818e38cd38e83c205a4596d0c78350bbc12
       # SYS_ADMIN + NET_ADMIN + unconfined seccomp/apparmor lets WebKitGTK's bubblewrap create namespaces and configure loopback; SYS_PTRACE lets gdb capture C frames under NSGO_GTK_GDB=1; 2g /dev/shm avoids IPC exhaustion.
@@ -354,7 +354,7 @@ jobs:
     # It runs when the changes job fails, and skips a docs-only change.
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.code != 'false' }}
     # NSGO_GALLERY_RUNNER, or else NSGO_TEST_RUNNER, moves this job to a GCP Spot VM defined in nsgo-dev/.cirun (cirun-linux-hz bills a third account's credit); fork pull requests get no repository variables and keep the hosted runner.
-    runs-on: ${{ (vars.NSGO_GALLERY_RUNNER || vars.NSGO_TEST_RUNNER) && format('{0}--{1}', vars.NSGO_GALLERY_RUNNER || vars.NSGO_TEST_RUNNER, github.run_id) || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.NSGO_GALLERY_RUNNER || vars.NSGO_TEST_RUNNER) && format(startsWith(vars.NSGO_GALLERY_RUNNER || vars.NSGO_TEST_RUNNER, 'cirun-') && '{0}--{1}' || '{0}', vars.NSGO_GALLERY_RUNNER || vars.NSGO_TEST_RUNNER, github.run_id) || 'ubuntu-24.04' }}
     container:
       image: ghcr.io/nsgo-dev/ci-web@sha256:c35d8af58c5989fe70a19bd2201df0cb0e2273960e7b5693e0698556ee128b3a
       # Headless Chromium crashes tabs on Docker's 64 MB /dev/shm default.
@@ -528,7 +528,7 @@ jobs:
     # The emulator needs KVM or Hypervisor.framework, which GitHub's runners have. It runs once android-runtime built the runtime.
     needs: android-runtime
     # NSGO_ANDROID_RUNNER=cirun-android moves this job to a GCP Spot VM with nested KVM defined in nsgo-dev/.cirun; ANDROID_HOME names the SDK that image keeps where the hosted runner keeps it.
-    runs-on: ${{ vars.NSGO_ANDROID_RUNNER && format('{0}--{1}', vars.NSGO_ANDROID_RUNNER, github.run_id) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.NSGO_ANDROID_RUNNER && format(startsWith(vars.NSGO_ANDROID_RUNNER, 'cirun-') && '{0}--{1}' || '{0}', vars.NSGO_ANDROID_RUNNER, github.run_id) || 'ubuntu-24.04' }}
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
@@ -577,7 +577,7 @@ jobs:
     # The emulator needs KVM or Hypervisor.framework, which GitHub's runners have. It runs once android-runtime built the runtime.
     needs: android-runtime
     # NSGO_ANDROID_RUNNER=cirun-android moves this job to a GCP Spot VM with nested KVM defined in nsgo-dev/.cirun; ANDROID_HOME names the SDK that image keeps where the hosted runner keeps it.
-    runs-on: ${{ vars.NSGO_ANDROID_RUNNER && format('{0}--{1}', vars.NSGO_ANDROID_RUNNER, github.run_id) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.NSGO_ANDROID_RUNNER && format(startsWith(vars.NSGO_ANDROID_RUNNER, 'cirun-') && '{0}--{1}' || '{0}', vars.NSGO_ANDROID_RUNNER, github.run_id) || 'ubuntu-24.04' }}
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
@@ -624,7 +624,7 @@ jobs:
     # The emulator needs KVM or Hypervisor.framework, which GitHub's runners have. It runs once android-runtime built the runtime.
     needs: android-runtime
     # NSGO_ANDROID_RUNNER=cirun-android moves this job to a GCP Spot VM with nested KVM defined in nsgo-dev/.cirun; ANDROID_HOME names the SDK that image keeps where the hosted runner keeps it.
-    runs-on: ${{ vars.NSGO_ANDROID_RUNNER && format('{0}--{1}', vars.NSGO_ANDROID_RUNNER, github.run_id) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.NSGO_ANDROID_RUNNER && format(startsWith(vars.NSGO_ANDROID_RUNNER, 'cirun-') && '{0}--{1}' || '{0}', vars.NSGO_ANDROID_RUNNER, github.run_id) || 'ubuntu-24.04' }}
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
@@ -1047,7 +1047,7 @@ jobs:
     # It runs when the changes job fails, and skips a docs-only change and one whose every file belongs to another platform (changes.yml) unless all-jobs is set.
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (inputs.all-jobs || (needs.changes.outputs.code != 'false' && needs.changes.outputs.windows != 'false')) }}
     # NSGO_WINDOWS_RUNNER=cirun-windows moves this job to a GCP Spot VM defined in nsgo-dev/.cirun, whose image has the Japanese, Chinese and Korean input methods and runs the runner in a logged-on desktop session.
-    runs-on: ${{ vars.NSGO_WINDOWS_RUNNER && format('{0}--{1}', vars.NSGO_WINDOWS_RUNNER, github.run_id) || 'windows-2025' }}
+    runs-on: ${{ vars.NSGO_WINDOWS_RUNNER && format(startsWith(vars.NSGO_WINDOWS_RUNNER, 'cirun-') && '{0}--{1}' || '{0}', vars.NSGO_WINDOWS_RUNNER, github.run_id) || 'windows-2025' }}
     # A hosted runner spends about 13 minutes testing, and 25 to 43 more (a median of about 35, and once past the timeout) installing the input methods from Windows Update, so on a hosted runner it skips them on pull requests and runs them in the merge queue when the change can affect IME composition (changes.yml's windows_ime), for all-jobs, and on manual runs. A Cirun VM has them in its image, takes about 13 minutes in all and always runs the IME tests.
     timeout-minutes: 60
     steps:

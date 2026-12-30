@@ -151,7 +151,7 @@ jobs:
   cirun:
     name: Go (Linux container)
     if: github.ref == 'refs/heads/main'
-    runs-on: ${{ vars.NSGO_TEST_RUNNER && format('{0}--{1}', vars.NSGO_TEST_RUNNER, github.run_id) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.NSGO_TEST_RUNNER && format(startsWith(vars.NSGO_TEST_RUNNER, 'cirun-') && '{0}--{1}' || '{0}', vars.NSGO_TEST_RUNNER, github.run_id) || 'ubuntu-24.04' }}
     container:
       image: ghcr.io/nsgo-dev/ci-base@sha256:e1fec1ebc1cb88ed6551407d7a8e959e55580de95eaa074f97b70166109b5814
     defaults:
