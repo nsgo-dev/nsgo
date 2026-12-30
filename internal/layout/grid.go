@@ -451,7 +451,7 @@ func computeGridLayout(n Node, in layoutInput) layoutOutput {
 		}
 		contribution, y, height := gridAlignAndPositionItem(it.node, uint32(i), area,
 			Size[float32]{area.Right - area.Left, area.Bottom - area.Top}, alignItems, justifyItems, it.baselineShim,
-			direction, borderBox.Width, border, isScrollContainer, &it.oofCandidates)
+			direction, borderBox.Width, border, isScrollContainer, it.participatesInBaselineAlignment(), &it.oofCandidates)
 		if len(it.oofCandidates) > 0 {
 			hasBubbledOof = true
 		}
@@ -479,7 +479,7 @@ func computeGridLayout(n Node, in layoutInput) layoutOutput {
 			// Hidden children.
 			if cs.Display == DisplayNone {
 				child.LayoutState().Unrounded = Layout{Order: order}
-				performChildLayout(child, noneSize, noneSize, maxContentSpaces, inherentSize)
+				performChildLayout(child, noneSize, noneSize, maxContentSpaces, inherentSize, false)
 				order++
 				continue
 			}

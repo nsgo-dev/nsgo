@@ -176,6 +176,22 @@ func (n *node) Measure(known layout.Size[layout.Opt], available layout.Size[layo
 	}
 }
 
+// FirstBaseline returns the first baseline of a text laid out in content, on the device pixel its glyphs are drawn on, so that texts of other sizes beside it are on the same one. Other leaves have none and align by their bottom edge.
+func (n *node) FirstBaseline(content layout.Size[float32]) layout.Opt {
+	if n.text == nil {
+		return layout.None
+	}
+	y, ok := n.text.firstBaseline(Size{Width: Points(content.Width), Height: Points(content.Height)})
+	if !ok {
+		return layout.None
+	}
+	ratio := n.text.ratio
+	if ratio <= 0 {
+		ratio = 1
+	}
+	return layout.Some(float32(math.Round(float64(y)*float64(ratio)) / float64(ratio)))
+}
+
 // fitNatural fits a leaf's natural size to the sizes layout already knows.
 func fitNatural(nat Size, known layout.Size[layout.Opt]) Size {
 	w, h := known.Width, known.Height

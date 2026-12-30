@@ -1269,6 +1269,66 @@ func (tn *textNode) size(width Points) Size {
 	return tn.measures.SizeWith(tn.hash, width, tn.ensurePrepared)
 }
 
+// shares reports whether equal texts can show one layout.
+func (tn *textNode) shares() bool {
+	return tn.attachments == 0 && len(tn.text.Attachments) == 0 && !tn.fit && (tn.fitState == nil || tn.fitState.fitted == nil)
+}
+
+// firstBaseline returns how far the first baseline is below the top of a content box of size, placed and fitted in it as Tree.layoutText does. It is the laid-out text's own, as only that knows the fonts its first line fell back to, and costs that layout, which the text then shows where layouts are shared.
+func (tn *textNode) firstBaseline(size Size) (Points, bool) {
+	if !tn.resolved || tn.text.Text == "" {
+		return 0, false
+	}
+	var top Points
+	if f := tn.alignV.fraction(); f > 0 {
+		if h := tn.size(size.Width).Height; h < size.Height {
+			top, size.Height = f*(size.Height-h), h
+		}
+	}
+	if tn.fit {
+		if fitted, ok := fitText(tn.engine, &tn.text, size, tn.minScale, nil); ok {
+			p := tn.engine.Prepare(&fitted)
+			defer p.Release()
+			b := layoutBaseline(p, size)
+			return top + b.Y, b.OK
+		}
+	}
+	if tn.noWrap {
+		size.Width = max(size.Width, ceil(tn.size(Auto).Width, tn.ratio))
+	}
+	if tn.measures == nil {
+		b := layoutBaseline(tn.ensurePrepared(), size)
+		return top + b.Y, b.OK
+	}
+	b := tn.measures.Baseline(tn.hash, size.Width, func() coretext.Baseline {
+		shares := tn.shares()
+		if shares {
+			if l := tn.measures.LaidOut(tn.hash, size, &tn.text, tn.hasCacheFlag(tfColorAtDraw)); l != nil {
+				defer l.Release()
+				return baselineOf(l)
+			}
+		}
+		l := tn.ensurePrepared().Layout(size)
+		defer l.Release()
+		if sl, ok := l.(driver.SharedTextLayout); ok && shares {
+			tn.measures.PutLaid(tn.hash, size, &tn.text, sl)
+		}
+		return baselineOf(l)
+	})
+	return top + b.Y, b.OK
+}
+
+func layoutBaseline(p driver.PreparedText, size Size) coretext.Baseline {
+	l := p.Layout(size)
+	defer l.Release()
+	return baselineOf(l)
+}
+
+func baselineOf(l driver.TextLayout) coretext.Baseline {
+	y, ok := firstLineBaseline(l)
+	return coretext.Baseline{Y: y, OK: ok}
+}
+
 // attachmentSpace is the space its attachments are laid out in, as CSS
 // lays out an inline-block in its containing block: the text's content
 // width, which their percentages are of and which they shrink to fit, and

@@ -112,6 +112,8 @@ type flexConstants struct {
 	hasDefiniteMainSize               bool
 	hasDefiniteCrossSize              bool
 	crossAxisAvailableSpaceIsDefinite bool
+	// baseline says whether the container was asked for its first baseline.
+	baseline bool
 
 	containerSize      Size[float32]
 	innerContainerSize Size[float32]
@@ -211,6 +213,7 @@ func flexComputePreliminary(n Node, style *Style, in layoutInput, padding, borde
 
 	// Define some general constants needed for the rest of the algorithm.
 	c := flexComputeConstants(style, known, in.knownDimensionsAreDefinite, availableSpace, padding, border, minSize, maxSize)
+	c.baseline = in.baseline
 
 	// 9. Flex Layout Algorithm
 	// 9.1. Initial Setup: generate anonymous flex items.
@@ -376,7 +379,7 @@ func flexComputeFromLines(n Node, style *Style, in layoutInput, c *flexConstants
 			child := n.Child(order)
 			if child.Style().Display == DisplayNone {
 				child.LayoutState().Unrounded = Layout{Order: uint32(order)}
-				performChildLayout(child, noneSize, noneSize, maxContentSpaces, contentSize)
+				performChildLayout(child, noneSize, noneSize, maxContentSpaces, contentSize, false)
 			}
 		}
 	}
@@ -1923,6 +1926,7 @@ func flexCalculateChildrenBaselines(nodeSize Size[Opt], available Size[Available
 				knownDimensionsAreDefinite: flexItemKnownDimensionDefiniteness(c, child),
 				parentSize:                 c.nodeInnerSize,
 				availableSpace:             avail,
+				baseline:                   true,
 			})
 
 			height := out.size.Height
@@ -2388,6 +2392,8 @@ func flexCalculateItem(item *flexItem, totalOffsetMain *float32, totalOffsetCros
 		parentSize:                 c.nodeInnerSize,
 		// The available space passed to the child excludes its margins.
 		availableSpace: spacesDefinite(sizeMax(sizeSub(containerSize, rectSumAxes(item.margin)), Size[float32]{})),
+		// An item its row aligned by its baseline reports a change of it, for Relayout to see.
+		baseline: c.baseline || direction.isRow() && item.participatesInBaselineAlignment(direction),
 	})
 	size := out.size
 

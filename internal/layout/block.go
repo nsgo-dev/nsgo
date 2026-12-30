@@ -293,7 +293,7 @@ func computeBlockInner(n Node, style *Style, in layoutInput, isRoot, isScrollCon
 	}
 	flow := blockFinalLayout(runMode, items, containerOuterWidth, containerPercentageHeight,
 		resolvedContentBoxInset, resolvedBorder, textAlign, justifyItems, direction, ownMarginsCollapseWithChildren,
-		childrenMarginsAdjoinOwnEdges, isScrollContainer)
+		childrenMarginsAdjoinOwnEdges, isScrollContainer, in.baseline)
 	inflowOverflow, intrinsicOuterHeight, firstBaseline := flow.overflow, flow.contentHeight, flow.firstBaseline
 
 	var containerOuterHeight float32
@@ -476,7 +476,7 @@ func computeBlockInner(n Node, style *Style, in layoutInput, isRoot, isScrollCon
 			child := n.Child(i)
 			if child.Style().Display == DisplayNone {
 				child.LayoutState().Unrounded = Layout{Order: uint32(i)}
-				performChildLayout(child, noneSize, noneSize, maxContentSpaces, inherentSize)
+				performChildLayout(child, noneSize, noneSize, maxContentSpaces, inherentSize, false)
 			}
 		}
 	}
@@ -645,7 +645,7 @@ type blockFlow struct {
 func blockFinalLayout(runMode runMode, items []blockItem, containerOuterWidth float32,
 	containerPercentageHeight Opt, resolvedContentBoxInset, resolvedBorder Rect[float32],
 	textAlign TextAlign, justifyItems Align, direction Direction, ownMarginsCollapseWithChildren,
-	childrenMarginsAdjoinOwnEdges Line[bool], isScrollContainer bool) blockFlow {
+	childrenMarginsAdjoinOwnEdges Line[bool], isScrollContainer, baseline bool) blockFlow {
 	// Resolve the inner width for sizing children from the initial content
 	// box inset.
 	containerInnerWidth := fmax(containerOuterWidth-rectHSum(resolvedContentBoxInset), 0)
@@ -778,6 +778,7 @@ func blockFinalLayout(runMode runMode, items []blockItem, containerOuterWidth fl
 			parentSize:                    parentSize,
 			availableSpace:                Size[AvailableSpace]{Definite(stretchWidth), available.Height},
 			verticalMarginsAreCollapsible: blockCollapsible(item),
+			baseline:                      baseline,
 		}
 
 		var itemLayout layoutOutput

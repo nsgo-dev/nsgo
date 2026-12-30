@@ -562,8 +562,9 @@ func measureChildSizeBoth(n Node, known, parentSize Size[Opt], available Size[Av
 	return out.size
 }
 
-// performChildLayout lays out a child's subtree.
-func performChildLayout(n Node, known, parentSize Size[Opt], available Size[AvailableSpace], mode sizingMode) layoutOutput {
+// performChildLayout lays out a child's subtree, with its first baseline when
+// baseline asks for it.
+func performChildLayout(n Node, known, parentSize Size[Opt], available Size[AvailableSpace], mode sizingMode, baseline bool) layoutOutput {
 	return computeChildLayout(n, layoutInput{
 		knownDimensions:            known,
 		knownDimensionsAreDefinite: Size[bool]{true, true},
@@ -572,6 +573,7 @@ func performChildLayout(n Node, known, parentSize Size[Opt], available Size[Avai
 		sizingMode:                 mode,
 		axis:                       requestBoth,
 		runMode:                    performLayout,
+		baseline:                   baseline,
 	})
 }
 

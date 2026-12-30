@@ -32,6 +32,7 @@ const (
 	keyDefiniteWidth uint8 = 1 << iota
 	keyDefiniteHeight
 	keyIgnoreSizeConstraints
+	keyBaseline
 )
 
 type cacheKey struct {
@@ -83,6 +84,9 @@ func newCacheKey(in *layoutInput) cacheKey {
 	}
 	if in.ignoreSizeConstraints {
 		flags |= keyIgnoreSizeConstraints
+	}
+	if in.baseline {
+		flags |= keyBaseline
 	}
 	return cacheKey{
 		kdAvailableSpace: uint64(mixedCacheKey(kd.Width, as.Width))<<32 | uint64(mixedCacheKey(kd.Height, as.Height)),
@@ -158,6 +162,7 @@ const (
 	finalIgnoresParentHeight
 	finalDefiniteWidth
 	finalDefiniteHeight
+	finalBaseline
 )
 
 func (c *cache) setFinalKey(k cacheKey) {
@@ -166,6 +171,10 @@ func (c *cache) setFinalKey(k cacheKey) {
 }
 
 func (c *cache) matchesFinal(key cacheKey) bool {
+	// A layout with the baseline answers one without, not the reverse.
+	if key.flags&keyBaseline != 0 && c.finalFlags&finalBaseline == 0 {
+		return false
+	}
 	wantDef := uint8(0)
 	if key.flags&keyDefiniteWidth != 0 {
 		wantDef |= finalDefiniteWidth
@@ -257,6 +266,9 @@ func (c *cache) storeKey(mode runMode, cacheMode uint8, key cacheKey, out *layou
 		}
 		if key.flags&keyDefiniteHeight != 0 {
 			f |= finalDefiniteHeight
+		}
+		if key.flags&keyBaseline != 0 {
+			f |= finalBaseline
 		}
 		c.finalFlags = f
 	case computeSize:

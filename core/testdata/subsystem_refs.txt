@@ -1178,6 +1178,7 @@ Tree.batchTextBox TextAlignVertical.fraction
 Tree.batchTextBox ceil
 Tree.fitAttachmentTexts TextAlignVertical.fraction
 Tree.fitAttachmentTexts ceil
+fittedAttachmentNode.FirstBaseline node.FirstBaseline
 fittedAttachmentNode.Measure fitNatural
 fittedAttachmentNode.Measure node.Measure
 fittedAttachmentNode.apply Absolute
@@ -1272,12 +1273,8 @@ Tree.buildSelectedLeaf node.props
 Tree.buildSelectedLeaf node.text
 Tree.buildSelectedLeaf textNode.paddingOffset
 Tree.canShareLayout Tree
-Tree.canShareLayout textFitState.fitted
 Tree.canShareLayout textNode
-Tree.canShareLayout textNode.attachments
-Tree.canShareLayout textNode.fit
-Tree.canShareLayout textNode.fitState
-Tree.canShareLayout textNode.text
+Tree.canShareLayout textNode.shares
 Tree.fitAttachmentTexts Tree
 Tree.fitAttachmentTexts Tree.fullRound
 Tree.fitAttachmentTexts Tree.placeAttachments
@@ -2224,6 +2221,10 @@ node.Child node
 node.Child node.flatChildren
 node.ChildCount node
 node.ChildCount node.flatChildren
+node.FirstBaseline node
+node.FirstBaseline node.text
+node.FirstBaseline textNode.firstBaseline
+node.FirstBaseline textNode.ratio
 node.LayoutState node
 node.LayoutState node.lstate
 node.LayoutState node.owner

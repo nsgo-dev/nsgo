@@ -106,7 +106,7 @@ func MeasuresAsBefore(n Node) bool {
 	for i := range st.asked.list {
 		a := &st.asked.list[i]
 		out := computeLeafLayout(a.in.unpack(), style, n)
-		if out.size != a.out.size || out.marginsCanCollapseThrough != a.out.marginsCanCollapseThrough {
+		if out.size != a.out.size || out.baselines.first != (Opt{Value: a.out.baseline, Valid: a.out.hasBaseline}) || out.marginsCanCollapseThrough != a.out.marginsCanCollapseThrough {
 			return false
 		}
 		if isScroll {
