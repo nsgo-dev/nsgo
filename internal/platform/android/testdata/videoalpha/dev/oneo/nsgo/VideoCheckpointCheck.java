@@ -67,6 +67,8 @@ public final class VideoCheckpointCheck {
         check(p2.isPlaying(), "recreated video did not resume playing");
         check(p2.currentSpeed() == 1.0f, "recreated video changed rate before its restore seek completed");
         p2.triggerSeekComplete();
+        check(p2.currentSpeed() == 1.0f, "recreated video changed rate before its first frame");
+        p2.triggerInfo(MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
         check(p2.currentSpeed() == 1.5f, "recreated video did not restore playback rate 1.5f");
         check(store.takeVideo(0, 21) == null, "video checkpoint was not one-shot consumed");
         second.destroy();

@@ -321,6 +321,8 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
         if (disposed || failed || firstFrame) return;
         firstFrameReady = true;
         emitFirstFrame();
+        MediaPlayer p = player;
+        if (p != null && prepared && p.isPlaying()) applyRate(p);
     }
 
     private void emitFirstFrame() {
@@ -395,10 +397,11 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
         followPlaying();
     }
 
-    /** Applies rate to a playing player, keeping its current speed when the decoder or state rejects the change. */
+    /** Applies rate to a playing player once the first video frame is ready and seeking or buffering ends; a rejected change keeps the current speed. */
     private void applyRate(MediaPlayer p) {
         if (rate <= 0 || !Float.isFinite(rate) || rate == appliedRate) return;
         if (seeking || buffering) return;
+        if (!firstFrameReady && hasVideoTrack()) return;
         try {
             PlaybackParams params = p.getPlaybackParams();
             if (params == null) return;
