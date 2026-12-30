@@ -1,6 +1,7 @@
 package dev.oneo.nsgo;
 
 import android.content.Context;
+import android.graphics.SurfaceTexture;
 import android.media.MediaPlayer;
 import android.os.Handler;
 import android.util.Log;
@@ -62,18 +63,19 @@ public final class VideoRateCheck {
             }
         });
 
+        node.onSurfaceTextureAvailable(new SurfaceTexture(), 1, 1);
         node.configure(config("https://example.com/high-rate.mp4", false, 1.0f, 8.0f));
         MediaPlayer mp = MediaPlayer.lastInstance;
         mp.maxSupportedRate = 2.0f;
         mp.triggerPrepared();
 
-        require(mp.isPlaying(), "player must stay playing when onPrepared rate is unsupported");
+        require(mp.playing, "player must stay playing when onPrepared rate is unsupported");
         require(mp.getParamsCalls == 0 && mp.setParamsCalls == 0,
                 "onPrepared must wait for the first video frame before querying playback params");
         require(mp.currentSpeed() == 1.0f, "player must start at 1.0x before the first frame");
         mp.triggerInfo(MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
-        require(mp.getPlaybackParams().getSpeed() == 1.0f,
-                "player must keep default 1.0x speed, got " + mp.getPlaybackParams().getSpeed());
+        require(mp.currentSpeed() == 1.0f,
+                "player must keep default 1.0x speed, got " + mp.currentSpeed());
         require(ui.postDelayedCalls > 0, "progress timer must still be scheduled after rate failure");
         require(!events.contains(Protocol.EVENT_ERROR), "unsupported rate must not emit EVENT_ERROR: " + events);
         require(events.contains(Protocol.EVENT_LOAD), "expected EVENT_LOAD: " + events);
@@ -93,20 +95,21 @@ public final class VideoRateCheck {
             }
         });
 
+        node.onSurfaceTextureAvailable(new SurfaceTexture(), 1, 1);
         node.configure(config("https://example.com/live-rate.mp4", false, 1.0f, 1.5f));
         MediaPlayer mp = MediaPlayer.lastInstance;
         mp.maxSupportedRate = 2.0f;
         mp.triggerPrepared();
         require(mp.getParamsCalls == 0, "prepared video must wait for the first frame before applying 1.5x");
         mp.triggerInfo(MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
-        require(mp.getPlaybackParams().getSpeed() == 1.5f, "expected 1.5x before unsupported rate");
+        require(mp.currentSpeed() == 1.5f, "expected 1.5x before unsupported rate");
 
         // Jump to unsupported 4.0x: must keep 1.5x and stay playing.
         ui.postDelayedCalls = 0;
         node.configure(config("https://example.com/live-rate.mp4", false, 1.0f, 4.0f));
-        require(mp.isPlaying(), "player must stay playing after unsupported rate update");
-        require(mp.getPlaybackParams().getSpeed() == 1.5f,
-                "player must keep previous 1.5x speed, got " + mp.getPlaybackParams().getSpeed());
+        require(mp.playing, "player must stay playing after unsupported rate update");
+        require(mp.currentSpeed() == 1.5f,
+                "player must keep previous 1.5x speed, got " + mp.currentSpeed());
         require(ui.postDelayedCalls > 0, "progress timer must still be scheduled on configure");
         require(!events.contains(Protocol.EVENT_ERROR), "unsupported rate update must not emit EVENT_ERROR");
         require(Log.warnings.size() == 1, "expected one warning for 4.0x, got " + Log.warnings);
@@ -117,8 +120,8 @@ public final class VideoRateCheck {
 
         // Changing back to a supported rate must succeed.
         node.configure(config("https://example.com/live-rate.mp4", false, 0.5f, 2.0f));
-        require(mp.getPlaybackParams().getSpeed() == 2.0f,
-                "player must apply subsequent supported rate 2.0x, got " + mp.getPlaybackParams().getSpeed());
+        require(mp.currentSpeed() == 2.0f,
+                "player must apply subsequent supported rate 2.0x, got " + mp.currentSpeed());
         node.destroy();
     }
 
@@ -134,20 +137,21 @@ public final class VideoRateCheck {
             }
         });
 
+        node.onSurfaceTextureAvailable(new SurfaceTexture(), 1, 1);
         node.configure(config("https://example.com/paused-high-rate.mp4", true, 1.0f, 8.0f));
         MediaPlayer mp = MediaPlayer.lastInstance;
         mp.maxSupportedRate = 2.0f;
         mp.triggerPrepared();
-        require(!mp.isPlaying(), "paused video must not start on prepared");
+        require(!mp.playing, "paused video must not start on prepared");
         mp.triggerInfo(MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
 
         events.clear();
         ui.postDelayedCalls = 0;
         node.start(); // MediaController / audio-focus path -> platformPlay()
 
-        require(mp.isPlaying(), "platformPlay must start playback even when rate is unsupported");
-        require(mp.getPlaybackParams().getSpeed() == 1.0f,
-                "platformPlay must keep 1.0x speed, got " + mp.getPlaybackParams().getSpeed());
+        require(mp.playing, "platformPlay must start playback even when rate is unsupported");
+        require(mp.currentSpeed() == 1.0f,
+                "platformPlay must keep 1.0x speed, got " + mp.currentSpeed());
         require(ui.postDelayedCalls > 0, "platformPlay must schedule progress even when rate fails");
         require(events.contains(Protocol.EVENT_VIDEO_PLAY),
                 "platformPlay must still report EVENT_VIDEO_PLAY, got " + events);
@@ -168,6 +172,7 @@ public final class VideoRateCheck {
             }
         });
 
+        node.onSurfaceTextureAvailable(new SurfaceTexture(), 1, 1);
         node.configure(config("https://example.com/state-errors.mp4", false, 1.0f, 1.0f));
         MediaPlayer mp = MediaPlayer.lastInstance;
         mp.triggerPrepared();
@@ -176,35 +181,35 @@ public final class VideoRateCheck {
         // IllegalStateException from getPlaybackParams in apply() and platformPlay().
         mp.getParamsFailure = new IllegalStateException("player not initialized");
         node.configure(config("https://example.com/state-errors.mp4", false, 1.0f, 1.5f));
-        require(mp.isPlaying(), "apply must keep playing on getPlaybackParams IllegalStateException");
+        require(mp.playing, "apply must keep playing on getPlaybackParams IllegalStateException");
         node.pause();
         events.clear();
         node.start();
-        require(mp.isPlaying() && events.contains(Protocol.EVENT_VIDEO_PLAY),
+        require(mp.playing && events.contains(Protocol.EVENT_VIDEO_PLAY),
                 "platformPlay must keep playing and report on getPlaybackParams IllegalStateException");
 
         // IllegalStateException from setPlaybackParams.
         mp.getParamsFailure = null;
         mp.setParamsFailure = new IllegalStateException("invalid player state");
         node.configure(config("https://example.com/state-errors.mp4", false, 1.0f, 1.75f));
-        require(mp.isPlaying() && mp.getPlaybackParams().getSpeed() == 1.0f,
+        require(mp.playing && mp.currentSpeed() == 1.0f,
                 "apply must keep playing at 1.0x on setPlaybackParams IllegalStateException");
 
         // UnsupportedOperationException from setPlaybackParams in apply() and platformPlay().
         mp.setParamsFailure = new UnsupportedOperationException("speed change unsupported");
         node.configure(config("https://example.com/state-errors.mp4", false, 1.0f, 1.25f));
-        require(mp.isPlaying() && mp.getPlaybackParams().getSpeed() == 1.0f,
+        require(mp.playing && mp.currentSpeed() == 1.0f,
                 "apply must keep playing at 1.0x on UnsupportedOperationException");
         node.pause();
         events.clear();
         node.start();
-        require(mp.isPlaying() && events.contains(Protocol.EVENT_VIDEO_PLAY),
+        require(mp.playing && events.contains(Protocol.EVENT_VIDEO_PLAY),
                 "platformPlay must keep playing and report on UnsupportedOperationException");
 
         // Once the error clears, a subsequent apply succeeds.
         mp.setParamsFailure = null;
         node.configure(config("https://example.com/state-errors.mp4", false, 1.0f, 1.25f));
-        require(mp.getPlaybackParams().getSpeed() == 1.25f,
+        require(mp.currentSpeed() == 1.25f,
                 "expected rate 1.25x once player accepts playback params again");
         require(!events.contains(Protocol.EVENT_ERROR), "must not emit EVENT_ERROR on rate exceptions");
         node.destroy();
@@ -218,6 +223,7 @@ public final class VideoRateCheck {
                     int width, int height, int index, boolean buffering) {}
         });
 
+        node.onSurfaceTextureAvailable(new SurfaceTexture(), 1, 1);
         node.configure(config("https://example.com/nonfinite.mp4", false, 1.0f, 1.0f));
         MediaPlayer mp = MediaPlayer.lastInstance;
         mp.triggerPrepared();
@@ -226,7 +232,7 @@ public final class VideoRateCheck {
         node.configure(config("https://example.com/nonfinite.mp4", false, 1.0f, Float.POSITIVE_INFINITY));
         node.configure(config("https://example.com/nonfinite.mp4", false, 1.0f, Float.NaN));
         require(mp.setParamsCalls == before, "non-finite rates must not call setPlaybackParams");
-        require(mp.isPlaying() && mp.getPlaybackParams().getSpeed() == 1.0f,
+        require(mp.playing && mp.currentSpeed() == 1.0f,
                 "player must remain playing at 1.0x for non-finite rates");
         node.destroy();
     }
@@ -239,10 +245,11 @@ public final class VideoRateCheck {
                     int width, int height, int index, boolean buffering) {}
         });
 
+        node.onSurfaceTextureAvailable(new SurfaceTexture(), 1, 1);
         node.configure(config("https://example.com/rate-cache.mp4", false, 1.0f, 1.0f));
         MediaPlayer mp = MediaPlayer.lastInstance;
         mp.triggerPrepared();
-        require(mp.isPlaying(), "player must start at the default rate");
+        require(mp.playing, "player must start at the default rate");
         require(mp.getParamsCalls == 0, "default 1x playback must not query playback params");
         require(mp.setParamsCalls == 0, "default 1x playback must not set playback params");
         mp.triggerInfo(MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
@@ -280,6 +287,7 @@ public final class VideoRateCheck {
         require(recreated.getParamsCalls > 0, "new player must query playback params for 2x");
         node.destroy();
     }
+
     private static void rateChangesWaitForSeekAndBuffering() throws Exception {
         Handler ui = new Handler();
         VideoNode node = new VideoNode(new Context(), ui, new VideoNode.Reporter() {
@@ -288,10 +296,11 @@ public final class VideoRateCheck {
                     int width, int height, int index, boolean buffering) {}
         });
 
+        node.onSurfaceTextureAvailable(new SurfaceTexture(), 1, 1);
         node.configure(config("https://example.com/seek-rate.mp4", false, 1.0f, 1.0f));
         MediaPlayer mp = MediaPlayer.lastInstance;
         mp.triggerPrepared();
-        require(mp.isPlaying(), "player must start at the default rate");
+        require(mp.playing, "player must start at the default rate");
         mp.triggerInfo(MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
 
         node.seek(55_000);
@@ -333,10 +342,12 @@ public final class VideoRateCheck {
                     int width, int height, int index, boolean buffering) {}
         });
 
+        node.onSurfaceTextureAvailable(new SurfaceTexture(), 1, 1);
+
         node.configure(config("https://example.com/first-frame.mp4", false, 1.0f, 1.0f));
         MediaPlayer mp = MediaPlayer.lastInstance;
         mp.triggerPrepared();
-        require(mp.isPlaying(), "player must start playing before its first frame");
+        require(mp.playing, "player must start playing before its first frame");
         node.configure(config("https://example.com/first-frame.mp4", false, 1.0f, 2.0f));
         require(mp.getParamsCalls == 0 && mp.setParamsCalls == 0,
                 "rate change before the first video frame must not query or set playback params");
@@ -369,14 +380,14 @@ public final class VideoRateCheck {
         node.configure(config("https://example.com/paused-first-frame.mp4", true, 1.0f, 2.0f));
         MediaPlayer mp3 = MediaPlayer.lastInstance;
         mp3.triggerPrepared();
-        require(!mp3.isPlaying(), "paused video must not play before its first frame");
+        require(!mp3.playing, "paused video must not play before its first frame");
         require(mp3.getParamsCalls == 0 && mp3.setParamsCalls == 0,
                 "paused video must not query or set playback params before play");
         mp3.triggerInfo(MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
         require(mp3.getParamsCalls == 0 && mp3.setParamsCalls == 0,
                 "paused video must not query or set playback params on first frame");
         node.start();
-        require(mp3.isPlaying() && mp3.currentSpeed() == 2.0f,
+        require(mp3.playing && mp3.currentSpeed() == 2.0f,
                 "play after the first frame must apply the requested 2x rate, got " + mp3.currentSpeed());
 
         node.configure(config("https://example.com/first-frame-surface.mp4", false, 1.0f, 1.0f));
@@ -397,7 +408,14 @@ public final class VideoRateCheck {
         require(audio.currentSpeed() == 2.0f,
                 "audio-only media must apply the requested 2x rate without waiting for a video frame");
         require(audio.getParamsCalls > 0, "audio-only rate change must query playback params");
+
+        // Without a surface no frame comes to wait for.
+        node.onSurfaceTextureDestroyed(new SurfaceTexture());
+        node.configure(config("https://example.com/no-surface.mp4", false, 1.0f, 2.0f));
+        MediaPlayer unseen = MediaPlayer.lastInstance;
+        unseen.triggerPrepared();
+        require(unseen.currentSpeed() == 2.0f,
+                "a video without a surface must take its rate without a frame, got " + unseen.currentSpeed());
         node.destroy();
     }
-
 }

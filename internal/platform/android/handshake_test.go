@@ -448,7 +448,7 @@ func TestAndroidWebAndVideoCheckpointRestore(t *testing.T) {
 	})
 	t.Run("video", func(t *testing.T) {
 		runJavaAlgorithm(t, "videoalpha", "VideoCheckpointCheck", nil,
-			"Protocol", "VideoNode", "NativeStateStore")
+			"Protocol", "VideoNode", "VideoPlayer", "NativeStateStore")
 	})
 }
 
