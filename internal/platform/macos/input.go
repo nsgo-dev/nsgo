@@ -1914,6 +1914,8 @@ var appAccent driver.Color
 // Multicolor leaves it to the app. An input method reads the accent as
 // its context activates, so the context activates again, unless it is
 // composing: the next focus or theme change applies the color then.
+// Only the current input context refreshes; an early focus leaves the
+// first activation to AppKit.
 func (in *input) followAccent(editor objc.ID) {
 	accent := in.fs.Config.AccentColor
 	if _, composing := in.markedText(); in.embedded || composing || accent == 0 || accent == appAccent {
@@ -1926,6 +1928,9 @@ func (in *input) followAccent(editor objc.ID) {
 	app.Send(set, nsColor(accent))
 	appAccent = accent
 	context := editor.Send(selInputContext)
+	if context == 0 || context != objc.ID(apple.Class("NSTextInputContext")).Send(sel("currentInputContext")) {
+		return
+	}
 	context.Send(sel("deactivate"))
 	context.Send(sel("activate"))
 }

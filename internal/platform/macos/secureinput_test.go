@@ -4,9 +4,12 @@ package macos
 
 import (
 	"testing"
+	"time"
 
+	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 )
@@ -137,4 +140,115 @@ func TestSetEditorResignsFocusedSecureField(t *testing.T) {
 		}
 		window.Send(selRelease)
 	})
+}
+
+// secureEventInput loads Carbon's Secure Event Input query and disable functions.
+func secureEventInput(t *testing.T) (func() bool, func() int32) {
+	t.Helper()
+	lib, err := purego.Dlopen("/System/Library/Frameworks/Carbon.framework/Carbon", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	if err != nil {
+		t.Skipf("Carbon is unavailable: %v", err)
+	}
+	var enabled func() bool
+	var disable func() int32
+	purego.RegisterLibFunc(&enabled, lib, "IsSecureEventInputEnabled")
+	purego.RegisterLibFunc(&disable, lib, "DisableSecureEventInput")
+	return enabled, disable
+}
+
+// TestEarlyMaskedFocusFirstAccentRefreshBalancesSecureEventInput checks that a masked field focused before its window becomes active, with the first accent refresh, leaves Secure Event Input off once the window closes.
+func TestEarlyMaskedFocusFirstAccentRefreshBalancesSecureEventInput(t *testing.T) {
+	enabled, disable := secureEventInput(t)
+	if enabled() {
+		t.Skip("Secure Event Input is already enabled")
+	}
+	var accentSupported bool
+	onMain(func() {
+		loadAppKit()
+		app, setAccent := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication")), sel("_setAccentColor:")
+		accentSupported = objc.Send[bool](app, sel("respondsToSelector:"), setAccent)
+	})
+	if !accentSupported {
+		t.Skip("AppKit does not accept an app accent")
+	}
+	for _, tc := range []struct {
+		name      string
+		autoFocus bool
+	}{
+		{"autofocus", true},
+		{"explicit focus", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			onMain(func() {
+				prevAccent := appAccent
+				prevOwn, prevDir, prevID, prevCache := own, macDownloadDir, macDownloadID, macCacheDir
+				appAccent = 0
+				defer func() {
+					appAccent = prevAccent
+					own, macDownloadDir, macDownloadID, macCacheDir = prevOwn, prevDir, prevID, prevCache
+				}()
+				var ref core.Ref
+				var win *core.Window
+				owner := startOwn(core.AppRoot(func(cx *core.Scope) {
+					cx.SetShutdownMode(core.ShutdownOnExplicit)
+					cx.SetMainView(func(*core.Scope) core.Node { return core.View{} })
+					win = cx.OpenWindow(core.WindowOptions{Title: "early focus", Width: 240, Height: 40, Hidden: true}, func(cx *core.Scope) core.Node {
+						return core.Input{
+							Ref:          &ref,
+							Masked:       true,
+							AutoFocus:    tc.autoFocus,
+							DefaultValue: "secret",
+							TestID:       "secret",
+							Style:        core.Style{Width: core.Pt(240), Height: core.Pt(36)},
+						}
+					})
+				}), Options{ID: "dev.nsgo.test.secureinput", Width: 240, Height: 40, Hidden: true})
+				var inView *view
+				var winSurface *surface
+				defer func() {
+					if winSurface != nil && !winSurface.closed {
+						winSurface.destroy()
+					}
+					owner.destroy()
+					own = nil
+					if enabled() {
+						disable()
+					}
+				}()
+				find := func() bool {
+					for s := range surfaces {
+						if s.windowOwner != owner {
+							continue
+						}
+						for _, v := range s.views {
+							if v != nil && v.input != nil && v.viewProps().TestID == "secret" {
+								inView, winSurface = v, s
+								return true
+							}
+						}
+					}
+					return false
+				}
+				if !panelTestPump(find, 3*time.Second) {
+					t.Fatal("masked input did not mount")
+				}
+				if !tc.autoFocus {
+					win.Scope().Post(func() { ref.Focus() })
+				}
+				if !panelTestPump(func() bool { return inView.input.focused }, 3*time.Second) {
+					t.Fatal("masked input did not take focus")
+				}
+				if objc.Send[bool](winSurface.window, sel("isKeyWindow")) {
+					t.Fatal("window became key; early focus was not exercised")
+				}
+				if accent := inView.input.fs.Config.AccentColor; accent == 0 || appAccent != accent {
+					t.Fatalf("first accent refresh did not run: config=%#x appAccent=%#x", accent, appAccent)
+				}
+				winSurface.destroy()
+				if enabled() {
+					t.Error("Secure Event Input remains enabled after the window closes")
+				}
+			})
+		})
+	}
 }
