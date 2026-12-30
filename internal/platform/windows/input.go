@@ -1902,7 +1902,8 @@ func (in *textInput) afterEdit(changed bool) {
 // reportSelection reports the selection in UTF-16 units, if it moved.
 func (in *textInput) reportSelection() {
 	in.uiaSelectionMoved()
-	if in.fs.Events.Has(driver.EventSelectionChange) {
+	// UIA sees RichEdit's inline preedit. The field knows only the committed text.
+	if !in.re.isComposing() && in.fs.Events.Has(driver.EventSelectionChange) {
 		in.fs.Selected(in.selectionUnits())
 	}
 }

@@ -37,6 +37,8 @@ ui.Input{
 
 ## Values set while composing
 
+On Windows, `OnSelectionChange` reports positions in committed text. For the caret inside the composition, read `Composition.Selection` in `OnCompositionChange` when `HasSelection` is true.
+
 The field holds back a `Value` you set while an input method composes, so it never breaks the composition. If the user cancels, the field shows the last value you set, with no `OnChange`. If they commit text `OnChange` hasn't heard, that edit is newer: `OnChange` hears it made to your value, or on HarmonyOS to the text from before it. On macOS, iOS, Android and the web `OnChange` hears text as it's composed, so your value stays when that text is committed unchanged. On Windows and Linux `OnChange` hears it only on commit.
 
 A selection you set while composing, with `Ref.SetSelection` or `SelectedRange`, waits by the same rule: the field selects the last one once the composition ends, after your `Value`, and drops it if the text was edited or you set another `Value` since. HarmonyOS and mini programs don't tell NSGo about compositions, so a `Value` or selection you set there applies at once.

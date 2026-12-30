@@ -1081,6 +1081,75 @@ func TestInputSelectionAfterValue(t *testing.T) {
 	}
 }
 
+func TestRichEditPreeditSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name, left, right string
+		tsf, cancel       bool
+	}{
+		{name: "IMM32 commit"},
+		{name: "TSF commit in text", left: "🙂", right: "abc", tsf: true},
+		{name: "TSF cancel and type", left: "🙂", right: "abc", tsf: true, cancel: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start := tc.left + tc.right
+			in := &textInput{w: &window{}, re: &richEditHost{}, reBaseline: start}
+			in.fs.Value(start, 0)
+			at := driver.UTF16Len(tc.left)
+			before := driver.TextRange{Start: at, End: at}
+			in.fs.SetSelection(before)
+			var reports []driver.Event
+			in.fs.Events = 1 << driver.EventSelectionChange
+			in.fs.Dispatch = func(ev driver.Event) { reports = append(reports, ev) }
+
+			// Mirror the text and caret RichEdit gives us on each notification.
+			report := func(insert string) {
+				in.model.text = tc.left + insert + tc.right
+				in.model.moveTo(len(tc.left)+len(insert), false)
+				in.reportRichEditText()
+				in.reportSelection()
+			}
+			for _, preedit := range []string{"n", "ni"} {
+				if tc.tsf {
+					// TSF can report a selection before its posted message runs.
+					in.re.tsfCurrent = &tsfComposition{text: preedit, cursor: len(preedit)}
+				} else {
+					in.re.composing = true
+				}
+				report(preedit)
+				in.re.composing = true
+				in.model.composition = &imeText{text: preedit, cursor: len(preedit)}
+				in.compose()
+				if doc := in.uiaDocument(); doc.Text != in.model.text || doc.Selection.End != at+len(preedit) {
+					t.Errorf("UIA during %q = %+v", preedit, doc)
+				}
+			}
+			in.re.composing, in.re.tsfCurrent, in.model.composition = false, nil, nil
+			insert := "你"
+			if tc.cancel {
+				report("")
+				in.compose()
+				insert = "x"
+			}
+			report(insert)
+			in.compose()
+			end := tc.left + insert + tc.right
+			after := driver.TextRange{Start: at + 1, End: at + 1}
+			if len(reports) != 2 {
+				t.Fatalf("got %d reports, want one edit and its selection", len(reports))
+			}
+			edit, move := reports[0], reports[1]
+			if edit.Kind != driver.EventChangeText || edit.Text != end || edit.Shown == nil || *edit.Shown != start ||
+				edit.ShownSelection == nil || *edit.ShownSelection != before {
+				t.Errorf("got %v to %q from selection %v, want edit to %q from %q at %v", edit.Kind, edit.Text, edit.ShownSelection, end, start, before)
+			}
+			if move.Kind != driver.EventSelectionChange || move.Index != after.Start || int(move.Count) != after.End ||
+				move.Shown == nil || *move.Shown != end || move.ShownSelection == nil || *move.ShownSelection != after {
+				t.Errorf("got %v at %d-%d with snapshot selection %v, want selection %v in %q", move.Kind, move.Index, move.Count, move.ShownSelection, after, end)
+			}
+		})
+	}
+}
+
 // TestEditModelKeepsUndoOverAValue undoes what was typed before and after the app changed the text.
 func TestEditModelKeepsUndoOverAValue(t *testing.T) {
 	m := editModelOf("")

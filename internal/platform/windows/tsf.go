@@ -596,7 +596,9 @@ func (in *textInput) applyTSFComposition(ended bool) {
 	in.syncFromRichEdit()
 	if c == nil {
 		if !re.tsfComposing {
+			// The composition ended before its posted message ran.
 			in.reportRichEditText()
+			in.reportSelection()
 			return
 		}
 		re.composing, re.tsfComposing = false, false
