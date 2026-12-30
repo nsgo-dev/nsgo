@@ -255,7 +255,7 @@ func TestTouchRoutingHeldSourceKeepsAQuickMove(t *testing.T) {
 		source("slow card", size(300, 60), 0),
 		source("outer", size(300, 120), shortDelay, source("inner", size(300, 60), shortDelay),
 			core.Scroll{Ref: &list, TestID: "list", Style: size(300, 60), OnScroll: lists,
-				Children: []core.Node{core.View{TestID: "row", Style: size(150, 600), OnPress: func(core.PressEvent) { heard <- "press" }}}}),
+				Children: []core.Node{core.View{TestID: "row", Style: size(200, 600), OnPress: func(core.PressEvent) { heard <- "press" }}}}),
 		source("lists", size(300, 120), shortDelay,
 			core.Scroll{Ref: &across2, TestID: "sideways", Horizontal: true, Style: size(300, 60), OnScroll: lists, Children: []core.Node{core.View{Style: size(900, 60)}}},
 			core.Scroll{Ref: &zoomed, TestID: "zoomed", MaxZoomScale: 3, Style: size(300, 60), OnScroll: lists, Children: []core.Node{core.View{Style: size(300, 600)}}}),
@@ -336,6 +336,9 @@ func TestTouchRoutingHeldSourceKeepsAQuickMove(t *testing.T) {
 		moved(within)
 	}
 	// A finger that brakes the page's glide is the page's, however long it rests: nothing drags on while it scrolls.
+	// It glides over one tall source, so how far it got does not decide what the finger lands on.
+	p.Post(func() { p.ref.ScrollTo(core.Point{Y: 900}, false) })
+	p.Settle()
 	finger := func(y core.Points) core.Point { return core.Point{X: 150, Y: y} }
 	p.motion(actionDown, finger(400), 0)
 	for y := core.Points(360); y >= 200; y -= 40 {
