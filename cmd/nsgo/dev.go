@@ -703,6 +703,11 @@ func startDevServer(host string, port int, strict bool) (*devServer, error) {
 		ln, err = listenFixed(addr)
 	} else {
 		for ; addr.Port <= min(port+100, 65535); addr.Port++ {
+			if addr.IP == nil || addr.IP.IsUnspecified() {
+				if err = localAddressesInUse(addr.Port); err != nil {
+					continue
+				}
+			}
 			if ln, err = net.ListenTCP("tcp", addr); err == nil || port == 0 {
 				break
 			}

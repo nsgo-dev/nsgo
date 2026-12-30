@@ -15,10 +15,10 @@ import (
 	"time"
 )
 
-// listenFixed listens on addr and no other port, for a server that must not move: nsgo dev's with -strict-port, and nsgo serve's. On macOS and the BSDs a listener on every interface binds beside one on a loopback address, since Go sets SO_REUSEADDR, and the loopback URL the server prints would then reach the other server; so on every interface it first checks loopback is free. It checks before it listens, as on Linux its own listener would hold loopback. Port 0 takes any free port.
+// listenFixed listens on addr and no other port, for a server that must not move: nsgo dev's with -strict-port, and nsgo serve's. On macOS and the BSDs a listener on every interface binds beside one on a single address, since Go sets SO_REUSEADDR, and the URL the server prints would then reach the other server; so on every interface it first checks loopback and the machine's own addresses are free. It checks before it listens, as on Linux its own listener would hold those addresses. Port 0 takes any free port.
 func listenFixed(addr *net.TCPAddr) (*net.TCPListener, error) {
 	if addr.Port != 0 && (addr.IP == nil || addr.IP.IsUnspecified()) {
-		if err := loopbackInUse(addr.Port); err != nil {
+		if err := localAddressesInUse(addr.Port); err != nil {
 			return nil, err
 		}
 	}
@@ -35,7 +35,16 @@ func heldBy(port int) string {
 
 // loopbackInUse returns the error of listening on port at 127.0.0.1 or ::1 when another socket holds it there, or nil; a machine without IPv6 fails the second for another reason, which does not count.
 func loopbackInUse(port int) error {
-	for _, a := range []struct{ network, host string }{{"tcp4", "127.0.0.1"}, {"tcp6", "::1"}} {
+	return addressesInUse(port, []struct{ network, host string }{{"tcp4", "127.0.0.1"}, {"tcp6", "::1"}})
+}
+
+// localAddressesInUse reports when port is held on loopback or on one of the machine's own unicast addresses. A listener on a single address does not stop Listen on every interface, so the check has to try those addresses itself.
+func localAddressesInUse(port int) error {
+	return addressesInUse(port, localListenAddresses())
+}
+
+func addressesInUse(port int, addrs []struct{ network, host string }) error {
+	for _, a := range addrs {
 		ln, err := net.Listen(a.network, net.JoinHostPort(a.host, strconv.Itoa(port)))
 		if err == nil {
 			ln.Close()
@@ -44,6 +53,35 @@ func loopbackInUse(port int) error {
 		}
 	}
 	return nil
+}
+
+// localListenAddresses lists loopback and each unicast address of this machine that a TCP listener can bind.
+func localListenAddresses() []struct{ network, host string } {
+	addrs := []struct{ network, host string }{{"tcp4", "127.0.0.1"}, {"tcp6", "::1"}}
+	ifaces, err := net.InterfaceAddrs()
+	if err != nil {
+		return addrs
+	}
+	seen := map[string]bool{"127.0.0.1": true, "::1": true}
+	for _, iface := range ifaces {
+		ipNet, ok := iface.(*net.IPNet)
+		if !ok || ipNet.IP.IsLoopback() || ipNet.IP.IsUnspecified() || ipNet.IP.IsMulticast() {
+			continue
+		}
+		ip := ipNet.IP
+		network := "tcp6"
+		if v4 := ip.To4(); v4 != nil {
+			ip = v4
+			network = "tcp4"
+		}
+		host := ip.String()
+		if seen[host] {
+			continue
+		}
+		seen[host] = true
+		addrs = append(addrs, struct{ network, host string }{network, host})
+	}
+	return addrs
 }
 
 // portHolder names the process listening on TCP port on this machine, as "name (pid N)", for the error of a server that cannot take it, or "" when the platform cannot tell: lsof on macOS and Linux, which on Linux may miss another user's processes, and netstat with tasklist on Windows.

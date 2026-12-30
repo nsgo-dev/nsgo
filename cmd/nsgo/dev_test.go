@@ -363,6 +363,62 @@ func TestDevServerStrictPortRefusesATakenPort(t *testing.T) {
 	}
 }
 
+func TestDevServerMovesOffAPortHeldOnLoopback(t *testing.T) {
+	busy, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	port := busy.Addr().(*net.TCPAddr).Port
+
+	s, err := startDevServer("", port, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	if s.addr.Port == port {
+		t.Fatalf("dev server kept port %d beside a listener on 127.0.0.1", port)
+	}
+}
+
+func TestDevServerStrictPortOnEveryInterfaceRefusesATakenOwnAddress(t *testing.T) {
+	host := firstNonLoopbackIPv4(t)
+	busy, err := net.Listen("tcp4", net.JoinHostPort(host, "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	port := busy.Addr().(*net.TCPAddr).Port
+
+	s, err := startDevServer("", port, true)
+	if err == nil {
+		s.close()
+		t.Fatalf("a strict dev server listened on %s while another listener held %s:%d", s.addr, host, port)
+	}
+	if !strings.Contains(err.Error(), "port "+strconv.Itoa(port)) || !strings.Contains(err.Error(), "-strict-port") {
+		t.Errorf("error = %q, want it to name port %d and -strict-port", err, port)
+	}
+}
+
+func firstNonLoopbackIPv4(t *testing.T) string {
+	t.Helper()
+	ifaces, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, iface := range ifaces {
+		ipNet, ok := iface.(*net.IPNet)
+		if !ok || ipNet.IP.IsLoopback() {
+			continue
+		}
+		if v4 := ipNet.IP.To4(); v4 != nil {
+			return v4.String()
+		}
+	}
+	t.Skip("this machine has no non-loopback IPv4 address")
+	return ""
+}
+
 func TestDevServerStrictPortOnEveryInterfaceRefusesATakenLoopback(t *testing.T) {
 	busy, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
