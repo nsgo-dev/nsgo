@@ -514,6 +514,41 @@ func TestTouchTapInsideEditorKeepsFocusWithoutBlur(t *testing.T) {
 	}
 }
 
+// A long press brings up the keyboard, which arrives after the menu opened on lift: the menu stays and follows the text that the keyboard moved.
+func TestTouchEditMenuFollowsTheKeyboard(t *testing.T) {
+	s := session(t, "alpha\n")
+	env := core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}
+	richeditor.NeedsPhone(t)
+	editor := view(s)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{Children: []core.Node{
+			core.View{StyleFunc: func() core.Style { return core.Style{Height: core.Pt(300 - cx.Env().KeyboardHeight())} }},
+			editor(cx)}}
+	}, nsgotest.Environment(env))
+	app.Settle()
+	app.LongPressAt("id:rich-editor-content", contentPoint(t, app, s, 2))
+	if app.EditMenu == nil {
+		t.Fatal("no edit menu after a long press")
+	}
+	before, at := app.EditMenu.Bounds, app.Find("id:rich-editor-content").Bounds()
+	env.KeyboardHeight = 120
+	app.SetEnvironment(env)
+	app.Settle()
+	if app.EditMenu == nil {
+		t.Fatal("the keyboard closed the edit menu")
+	}
+	moved := app.Find("id:rich-editor-content").Bounds().Origin.Y - at.Origin.Y
+	if got := app.EditMenu.Bounds.Origin.Y - before.Origin.Y; moved == 0 || got != moved {
+		t.Fatalf("the text moved by %v and the menu by %v", moved, got)
+	}
+	env.KeyboardHeight = 0
+	app.SetEnvironment(env)
+	app.Settle()
+	if app.EditMenu != nil {
+		t.Fatal("the menu stayed as the keyboard left")
+	}
+}
+
 func TestTouchLongPressKeepsItsWordWhileTheContentMovesUnderIt(t *testing.T) {
 	s := session(t, "alpha\n\nbravo\n\ncharlie\n\ndelta\n\necho\n\nfoxtrot\n")
 	var page core.Ref

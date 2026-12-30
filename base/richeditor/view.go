@@ -582,8 +582,18 @@ func (p View) Render(cx *core.Scope) core.Node {
 		if kb == lastKB {
 			return
 		}
+		rises := kb > lastKB
 		lastKB = kb
-		cx.Untrack(v.closeEditMenu)
+		if !rises {
+			cx.Untrack(v.closeEditMenu)
+			return
+		}
+		// The keyboard arrives after the long press that brought it up opened the menu, and moves the page: the menu follows the text to its new place.
+		v.content.Measure(func(_, _ core.Bounds, ok bool) {
+			if ok && v.touch.menu.kind != menuClosed {
+				v.openEditMenu()
+			}
+		})
 	})
 	// A view built again in another's place takes its field with the focus it has, which no OnFocus says.
 	cx.Post(func() {
