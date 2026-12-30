@@ -358,7 +358,9 @@ const (
 	EventPointerDelta
 	// EventPointerUnlocked says the lock numbered Count was released or refused.
 	EventPointerUnlocked
-	// EventEditAction is an action chosen from the edit menu ItemEditMenu opened on input ID (Count is the EditAction: EditCut, EditCopy or EditSelectAll; Paste runs the input's own EventPaste). Like EventKeyUp and EventMouseUp, it is never in a view's EventMask.
+	// EventEditAction carries one EditAction in Count for input ID, from
+	// ItemEditMenu (Cut, Copy or Select All) or ReportHistory (Undo or Redo).
+	// Paste runs EventPaste. This event has no EventMask bit.
 	EventEditAction
 	// EventMiniProgramSignIn answers ItemMiniProgramSignIn Count, Data a *MiniProgramCredential, or Text a stable failure code.
 	EventMiniProgramSignIn

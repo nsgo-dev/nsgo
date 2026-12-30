@@ -3165,6 +3165,7 @@ func (s *surface) delete(v *view, kept bool) {
 	delete(views, v.native)
 	if v.input != nil {
 		delete(views, v.input.field)
+		v.input.dropUndo()
 		// The ups of the keys held in a removed editor may never reach the surface.
 		clear(s.modHeld)
 	}

@@ -256,6 +256,11 @@ func (p WebViewProps) href(owner *Scope) string {
 type IOSInputProps struct {
 	// KeyboardAppearance picks iOS's light or dark keyboard.
 	KeyboardAppearance KeyboardAppearance
+	// HistoryActions lets a custom editor supply the Undo and Redo steps
+	// available to UIKit as EditUndo and EditRedo bits. OnEditAction runs
+	// them. Returning zero offers neither. A nil function keeps the field's
+	// own history.
+	HistoryActions func() EditAction
 }
 
 // IOSModalProps are a Modal's props only iOS has.

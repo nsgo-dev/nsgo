@@ -1438,6 +1438,10 @@ type InputConfig struct {
 	HideIndicator bool
 	// PasteBehavior says whether a paste inserts its text.
 	PasteBehavior PasteBehavior
+	// ReportHistory routes native undo and redo to the document through
+	// EventEditAction even when HistoryActions currently offers neither.
+	ReportHistory  bool
+	HistoryActions EditAction
 	// ReportTextCommands asks the backend to forward platform text-editing
 	// commands (such as macOS Cocoa doCommandBySelector: actions) via
 	// EventTextCommand rather than applying them to the native field's own buffer.
@@ -1450,6 +1454,15 @@ type InputConfig struct {
 	// it out; backends that support it place the input method's windows by
 	// it (Input.CompositionBox).
 	CompositionBox Bounds
+}
+
+// DocumentHistory is the operations available from a custom editor.
+// ReportHistory determines ownership even when this returns zero.
+func (c *InputConfig) DocumentHistory() EditAction {
+	if !c.ReportHistory || c.Readonly || c.Disabled {
+		return 0
+	}
+	return c.HistoryActions & (EditUndo | EditRedo)
 }
 
 // Equal reports whether a and b describe the same input configuration.
@@ -1466,6 +1479,7 @@ func (a InputConfig) Equal(b InputConfig) bool {
 		a.SelectionColor == b.SelectionColor && a.CaretColor == b.CaretColor &&
 		a.AccentColor == b.AccentColor && a.HideCaret == b.HideCaret &&
 		a.HideIndicator == b.HideIndicator && a.PasteBehavior == b.PasteBehavior &&
+		a.ReportHistory == b.ReportHistory && a.HistoryActions == b.HistoryActions &&
 		a.ReportTextCommands == b.ReportTextCommands && a.ReportCaretDrag == b.ReportCaretDrag &&
 		a.CompositionBox == b.CompositionBox
 }

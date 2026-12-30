@@ -26,6 +26,7 @@ import (
 type input struct {
 	fs    field.State
 	field objc.ID // the UITextField or UITextView
+	undo  objc.ID // the document undo manager
 	label objc.ID // a text view's placeholder
 	// lift is how far a text view's lines, and its placeholder's, are drawn above where UIKit puts them: UIKit sets a line's extra height above its glyphs, where core.Text centers the font in the line.
 	lift       float64
@@ -167,10 +168,11 @@ func registerInput() {
 	returnCancel := objc.MethodDef{Cmd: sel("pressesCancelled:withEvent:"), Fn: pressesEnded}
 	editorKeys := objc.MethodDef{Cmd: sel("keyCommands"), Fn: editorKeyCommands}
 	floating := floatingCursorMethods()
+	history := documentUndoMethods()
 	textCmdAction := objc.MethodDef{Cmd: sel("nsgoTextCommand:"), Fn: invokeEditorTextCommand}
 	classField = register("NsgoField", apple.Class("UITextField"), nil,
-		slices.Concat([]objc.MethodDef{caretRect, deleteBackward, editorPress, returnEnd, returnCancel, editorKeys, textCmdAction}, pasteMethods(), editorAccess(), documentAccess(), floating))
-	classTextView = register("NsgoTextView", apple.Class("UITextView"), nil, append(slices.Concat(pasteMethods(), editorAccess(), documentAccess(), floating), caretRect, deleteBackward, editorPress, returnEnd, returnCancel, editorKeys, textCmdAction,
+		slices.Concat([]objc.MethodDef{caretRect, deleteBackward, editorPress, returnEnd, returnCancel, editorKeys, textCmdAction}, pasteMethods(), editorAccess(), documentAccess(), floating, history))
+	classTextView = register("NsgoTextView", apple.Class("UITextView"), nil, append(slices.Concat(pasteMethods(), editorAccess(), documentAccess(), floating, history), caretRect, deleteBackward, editorPress, returnEnd, returnCancel, editorKeys, textCmdAction,
 		objc.MethodDef{Cmd: sel("nsgoInsertLineBreak:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
 			if in := inputOf(self); in != nil && !in.fs.Config.Readonly {
 				in.lineBreak = true
@@ -361,6 +363,7 @@ func (v *view) setEditor(multiline bool) {
 		text = in.text()
 		in.field.Send(selRemoveFromSuperview)
 		delete(views, in.field)
+		in.dropUndo()
 		if in.label != 0 {
 			in.label.Send(selRemoveFromSuperview)
 			in.label = 0
@@ -1195,6 +1198,9 @@ func (v *view) configure(c *driver.InputConfig) {
 		}
 	}
 	in.fs.Config = *c
+	if !c.ReportHistory {
+		in.dropUndo()
+	}
 	in.configured = true
 	f := in.field
 	font := apple.Font(c.Style.Font)

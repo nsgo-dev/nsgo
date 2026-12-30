@@ -106,6 +106,7 @@ type View struct {
 	// held is a value the app set meanwhile, applied when it ends.
 	Composing string
 	held      *driver.MountItem
+	history   core.EditAction
 	// inText is where the text holds what is composed, in UTF-16 units, empty when it does not (InlineComposition).
 	inText  driver.TextRange
 	heldSel *driver.MountItem // an ItemSelection
@@ -1030,6 +1031,7 @@ func (a *App) apply(b *driver.MountBatch) {
 			v.textLayout, v.textBox = it.Text.Layout, it.Text.Content
 		case driver.ItemInput:
 			next := inputConfig(*it.Input())
+			v.history = it.Input().DocumentHistory()
 			if a.target == nil && v.Focused && v.Composing != "" && !v.Input.Disabled && !v.Input.Readonly && (next.Disabled || next.Readonly) {
 				a.commitComposingOnEnd(v)
 			}
@@ -2650,8 +2652,8 @@ func (a *App) insertText(v *View, text string) {
 
 // inputEdits is the edit actions field v can take, as its EventContextMenu
 // reports them headless: Cut and Copy with a selection, Paste with text on
-// the test's clipboard and Select All with text. Headless fields keep no
-// history to undo.
+// the test's clipboard and Select All with text. Only a custom editor
+// supplies a history in headless mode.
 func (a *App) inputEdits(v *View) core.EditAction {
 	var acts core.EditAction
 	editable := !v.Input.Readonly && !v.Input.Disabled
@@ -2664,6 +2666,9 @@ func (a *App) inputEdits(v *View) core.EditAction {
 	if editable && a.Clipboard != "" {
 		acts |= core.EditPaste
 	}
+	if v.Focused {
+		acts |= v.history
+	}
 	if v.Text != "" {
 		acts |= core.EditSelectAll
 	}
@@ -2672,8 +2677,7 @@ func (a *App) inputEdits(v *View) core.EditAction {
 
 // editCommand is ItemEditCommand in headless mode: Cut and Copy move the
 // selection to the test's clipboard, Paste reports it as the user's paste
-// would, Select All selects the text; Undo and Redo do nothing, as
-// headless fields keep no history.
+// would, Select All selects the text and a document handles Undo and Redo.
 func (a *App) editCommand(v *View, act core.EditAction) {
 	if v == nil || v.Kind != KindInput || a.inputEdits(v)&act == 0 {
 		return
@@ -2681,6 +2685,8 @@ func (a *App) editCommand(v *View, act core.EditAction) {
 	r := v.Selection
 	start, end := driver.UTF16Offset(v.Text, min(r.Start, r.End)), driver.UTF16Offset(v.Text, max(r.Start, r.End))
 	switch act {
+	case core.EditUndo, core.EditRedo:
+		a.post(driver.Event{Kind: driver.EventEditAction, ID: v.ID, Count: uint32(act)})
 	case core.EditCut, core.EditCopy:
 		a.Clipboard = v.Text[start:end]
 		a.ClipboardChangeCount++
