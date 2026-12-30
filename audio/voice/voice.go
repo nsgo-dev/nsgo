@@ -56,7 +56,7 @@ type OutputRoute = core.AudioOutputRoute
 const (
 	// RouteDefault lets the system pick the route (wired headset, Bluetooth headset, or earpiece during a voice call).
 	RouteDefault = core.AudioOutputRouteDefault
-	// RouteSpeaker routes voice-call audio to the built-in loudspeaker.
+	// RouteSpeaker routes voice-call audio to the built-in loudspeaker instead of the earpiece. A connected wired, USB or Bluetooth headset goes before it, also one that connects during the call.
 	RouteSpeaker = core.AudioOutputRouteSpeaker
 	// RouteEarpiece routes voice-call audio to the built-in earpiece/receiver.
 	RouteEarpiece = core.AudioOutputRouteEarpiece
@@ -158,7 +158,7 @@ type Config struct {
 	// uses the system default communications output.
 	OutputDevice string
 	// Route selects the initial mobile voice-call output route on iOS and Android
-	// (default, speaker, earpiece, or bluetooth).
+	// (default, speaker, earpiece, or bluetooth). On iOS it ends with the session.
 	Route OutputRoute
 
 	// DisableEchoCancellation disables OS acoustic echo cancellation (AEC).

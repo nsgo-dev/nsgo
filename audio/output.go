@@ -17,7 +17,7 @@ type OutputRoute = core.AudioOutputRoute
 const (
 	// OutputRouteDefault lets the system pick the route (wired headset, Bluetooth headset, or earpiece during a voice call).
 	OutputRouteDefault = core.AudioOutputRouteDefault
-	// OutputRouteSpeaker routes voice-call audio to the built-in loudspeaker.
+	// OutputRouteSpeaker routes voice-call audio to the built-in loudspeaker instead of the earpiece. A connected wired, USB or Bluetooth headset goes before it, also one that connects during the call.
 	OutputRouteSpeaker = core.AudioOutputRouteSpeaker
 	// OutputRouteEarpiece routes voice-call audio to the built-in earpiece/receiver.
 	OutputRouteEarpiece = core.AudioOutputRouteEarpiece

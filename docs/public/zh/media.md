@@ -67,7 +67,7 @@ click.Replace(audio.Source{URI: "/path/to/click.wav"}, func(err error) {
 
 - 通过 `OutputConfig.Session` 设置平台音频会话（`core.AudioSessionDefault`、`core.AudioSessionMixWithOthers`、用于 iOS 后台播放的 `core.AudioSessionPlayback`，以及用于双向语音通话与回声消除的 `core.AudioSessionVoiceChat`）。
 - 通过 `OutputConfig.Device` 指定 `audio.OutputDevices(cx)` 列出的输出设备而不修改系统默认设备（支持 macOS、Windows、Linux、Android 和支持 `AudioContext.setSinkId` 的浏览器）。`audio.OnOutputDevicesChange(cx, fn)` 监听热插拔，`audio.SetOutputDevice(cx, id)` 可为音效与播放器（包括正在播放的）指定输出设备；视频和未设 `Device` 的输出仍使用系统默认设备。
-- 在 iOS 和 Android 上，调用 `audio.SetOutputRoute(cx, route)`（`audio.OutputRouteDefault`、`audio.OutputRouteSpeaker`、`audio.OutputRouteEarpiece`、`audio.OutputRouteBluetooth`）切换语音通话输出路由；其他平台返回 `audio.ErrRouteUnsupported`。
+- 在 iOS 和 Android 上，调用 `audio.SetOutputRoute(cx, route)`（`audio.OutputRouteDefault`、`audio.OutputRouteSpeaker`、`audio.OutputRouteEarpiece`、`audio.OutputRouteBluetooth`）切换语音通话输出路由。扬声器只代替听筒：已连接的耳机优先。其他平台返回 `audio.ErrRouteUnsupported`。
 
 `audio/sequence` 为同一个 `audio.Output` 准备当前曲目和下一首的立体声 PCM。将 `OutputConfig.Render` 设为 `Mixer.Render`，通过 `Mixer.Set` 选择无缝接续或指定交叉淡化帧数，最长为任一曲目的一半（交叉淡化需要当前曲目已知 `Source.Frames`；为 0 时会退化为无缝接续）。对照 `Track.EnteredFrame`（交叉淡化时落在淡化结束处）和 `Output.Position()` 更新当前曲目；最后一首播完后请暂停输出，以免后续渲染持续计入 underrun。`sequence.WAV` 可从可寻址的 WAV 读取器创建音源，重采样采用无低通滤波的线性插值。
 
