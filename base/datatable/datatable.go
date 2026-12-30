@@ -295,6 +295,10 @@ type DataTable struct {
 	// its classes, after the row's parts' classes.
 	RowClass func(row int) string
 	RowStyle func(row int) core.Style
+	// RowTree makes the table a tree table, whose rows open and close: it says where each row is in the tree. The app draws it, in RenderCell with a Disclosure, and keeps the rows: RowCount and the cells count those shown now. Rows tell assistive technology their level and whether they are expanded. With a row selected and no cells selecting, Left closes it or goes to its parent and Right opens it or goes to its first child, the other way around right to left; Left and Right then select no column.
+	RowTree func(row int) TreeState
+	// OnRowToggle is asked to open or close a row, by a press of its Disclosure, a key or assistive technology. The selection is of row indexes, so an app that opens or closes a row above the selected one moves Selection with it.
+	OnRowToggle func(row int, expand bool)
 	// RowHeight is a body row's height (32 when 0); HeaderHeight a title
 	// row's (RowHeight when 0). ContentInset adds space inside the scrolled
 	// rows before the first row and after the last one; Top and Bottom
@@ -630,6 +634,8 @@ type dataTable struct {
 	tip     *core.Signal[tableHit]
 	tipAt   tableHit
 	tipStop func() bool
+	// disclosures are the Disclosures mounted, nil without RowTree (tree.go).
+	disclosures map[*treeCell]bool
 	// sizes is the geometry without the offsets, so what reads only sizes
 	// does not run again at each scroll.
 	sizes *core.Memo[tableGeo]
@@ -680,6 +686,9 @@ func newDataTable(cx *core.Scope, p DataTable) *dataTable {
 			s := p.StylesFunc()
 			return &s
 		}, nil)
+	}
+	if p.RowTree != nil {
+		t.disclosures = map[*treeCell]bool{}
 	}
 	if p.Ref != nil {
 		p.Ref.t = t
@@ -1421,6 +1430,9 @@ func (t *dataTable) sideways(m tableMove) tableMove {
 // keyMove moves the selection by a key.
 func (t *dataTable) keyMove(m tableMove) {
 	m = t.sideways(m)
+	if t.keyTree(m) {
+		return
+	}
 	if t.multiRows() {
 		t.keyMoveRows(m, false)
 		return
@@ -1522,13 +1534,25 @@ func (t *dataTable) keyMoveRows(m tableMove, extend bool) {
 			anchor = row
 		}
 		t.setSelectedRows(rangeSelection(anchor, row, nav.rows), true)
-	} else {
+		t.setSelection(next, false)
+		t.revealRow(row)
+		return
+	}
+	t.keyToRow(row)
+}
+
+// keyToRow selects row alone, as a key does, and brings it into view.
+func (t *dataTable) keyToRow(row int) {
+	next := tableSel{kind: selRow, row: row}
+	if t.multiRows() {
 		if t.st.selectedRows.count != 1 || t.st.selectedRows.spans[0].start != row {
-			t.setSelectedRows(singleRowSelection(row, nav.rows), true)
+			t.setSelectedRows(singleRowSelection(row, core.Untracked(t.cx, t.rowCount)), true)
 		}
 		t.st.anchorRow = row
+		t.setSelection(next, false)
+	} else {
+		t.setSelection(next, true)
 	}
-	t.setSelection(next, false)
 	t.revealRow(row)
 }
 

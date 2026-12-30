@@ -67,7 +67,7 @@ func (p DataTable) Render(cx *core.Scope) core.Node {
 	font := t.font()
 	root := core.Style{Overflow: core.Hidden, FontSize: font.Size, FontFamily: font.Family}.Merge(p.Style)
 	return core.View{
-		Ref: t.focusRef, Role: core.RoleGrid, MultiSelectable: p.MultiSelect && !p.NoRowSelect, Label: p.Label, LabelFunc: p.LabelFunc, Focusable: func() bool { return true },
+		Ref: t.focusRef, Role: t.role(), MultiSelectable: p.MultiSelect && !p.NoRowSelect, Label: p.Label, LabelFunc: p.LabelFunc, Focusable: func() bool { return true },
 		OnFocus: func() { t.focused.Set(true) }, OnBlur: func() { t.focused.Set(false) },
 		TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip, Class: parts.JoinClasses(p.Classes.Root, p.Class), Style: root, StyleFunc: p.StyleFunc,
 		Children: []core.Node{core.View{
@@ -147,7 +147,11 @@ func (t *dataTable) hitLayer() core.Node {
 			t.focused.Set(true)
 			return
 		}
-		t.press(t.hitAt(e.Position), e.Clicks, e.Modifiers)
+		h := t.hitAt(e.Position)
+		if c := t.disclosureAt(h, e.PagePosition); c != nil && t.pressDisclosure(c) {
+			return
+		}
+		t.press(h, e.Clicks, e.Modifiers)
 	}
 	box := core.View{
 		// The hit layer handles pointer presses but is neither an accessibility element nor a Tab stop; keyboard focus belongs to the named grid.
@@ -713,7 +717,7 @@ func (t *dataTable) region(which tableRegion, w tableWindows) core.Node {
 				},
 				Children: []core.Node{core.Each(w.rowSlots.list, func(slot int) int { return slot },
 					func(cx *core.Scope, slot func() int, _ func() int) core.Node {
-						return t.bodyRow(cx, w.rowSlots.item(cx, core.Untracked(cx, slot)), which, w)
+						return t.bodyRow(cx, t.treeRow(cx, w.rowSlots.item(cx, core.Untracked(cx, slot))), which, w)
 					})},
 			}},
 		}
@@ -845,7 +849,7 @@ func (t *dataTable) bodyRow(cx *core.Scope, row *core.Memo[int], which tableRegi
 				return t.cell(cx, row, def, which, w)
 			})}
 	}
-	return core.View{
+	return t.inTree(cx, row, core.View{
 		ClassFunc: classes,
 		StyleFunc: func() core.Style {
 			r := row.Get()
@@ -885,7 +889,7 @@ func (t *dataTable) bodyRow(cx *core.Scope, row *core.Memo[int], which tableRegi
 			}
 		},
 		Children: children,
-	}
+	})
 }
 
 // rowNumber is a row's number, in the row numbers' column.
@@ -993,6 +997,9 @@ func (t *dataTable) cell(cx *core.Scope, row, def *core.Memo[int], which tableRe
 		}).Get
 	}
 	if t.p.RenderCell != nil {
+		if t.p.RowTree != nil {
+			treeCellKey.Provide(cx, &treeCell{t: t, row: row, def: def})
+		}
 		content = core.View{Style: core.Style{FlexGrow: 1, MinWidth: px(0)}, Children: []core.Node{t.p.RenderCell(cx, func() Cell {
 			r, d := row.Get(), def.Get()
 			t.dataRev.Get()

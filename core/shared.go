@@ -994,6 +994,8 @@ const (
 	ActionActivate   = driver.ActionActivate
 	ActionIncrement  = driver.ActionIncrement
 	ActionDecrement  = driver.ActionDecrement
+	ActionExpand     = driver.ActionExpand
+	ActionCollapse   = driver.ActionCollapse
 	ActionEscape     = driver.ActionEscape
 	ActionMagicTap   = driver.ActionMagicTap
 	ActionScroll     = driver.ActionScroll
