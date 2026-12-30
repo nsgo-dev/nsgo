@@ -49,6 +49,15 @@ func (s *surface) setPanelFrame(frame apple.CGRect, animated bool, now time.Time
 	s.applyPanelFrame(frame)
 }
 
+// endPanelMotion ends the panel's motion and returns its frame for placing it again: a panel in motion has the size it was going to, not the one it shows at the moment.
+func (s *surface) endPanelMotion() apple.CGRect {
+	frame := objc.Send[apple.CGRect](s.window, sel("frame"))
+	if to, moving := s.panelMotion.Finish(); moving {
+		frame.Size = apple.CGSize{Width: float64(to.Size.Width), Height: float64(to.Size.Height)}
+	}
+	return frame
+}
+
 func (s *surface) stepPanelFrame(now time.Time) {
 	if !s.panelMotion.Active() {
 		return

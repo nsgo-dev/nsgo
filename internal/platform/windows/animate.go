@@ -464,6 +464,9 @@ func panelFrameBounds(r rect) driver.Bounds {
 func (w *window) setPanelFrame(current, target rect, animated bool) {
 	if animated && w.panelFrameVisible() && !w.motionReduced() {
 		if w.panelMotion.Start(panelFrameBounds(current), panelFrameBounds(target), time.Now()) {
+			monitor, _, _ := monitorFromRect.Call(uintptr(unsafe.Pointer(&target)), monitorDefaultNear)
+			scale := driver.Points(w.monitorScale(monitor))
+			w.panelMotionSize = driver.Size{Width: driver.Points(target.Right-target.Left) / scale, Height: driver.Points(target.Bottom-target.Top) / scale}
 			w.startClock()
 		}
 		return
