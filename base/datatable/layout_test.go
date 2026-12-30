@@ -774,3 +774,42 @@ func BenchmarkCopyWideRow100kCols(b *testing.B) {
 		}
 	}
 }
+
+func TestTableGeoFollowYBoundsWithContentInset(t *testing.T) {
+	g := tableGeo{
+		rowHeight:   32,
+		insetTop:    20,
+		insetBottom: 40,
+		y:           tableAxis{total: 20 + 100*32 + 40, viewport: 200},
+	}
+	cases := []struct {
+		name    string
+		rows    [2]int
+		originY float64
+		want    [2]float64
+	}{
+		{
+			name:    "top window includes top inset",
+			rows:    [2]int{0, 10},
+			originY: 0,
+			want:    [2]float64{0, 20 + 10*32 - 200},
+		},
+		{
+			name:    "scrolled window stops at first made row with top inset",
+			rows:    [2]int{20, 35},
+			originY: 100,
+			want:    [2]float64{20 + 20*32 - 100, 20 + 35*32 - 200 - 100},
+		},
+		{
+			name:    "bottom window includes bottom inset",
+			rows:    [2]int{90, 100},
+			originY: 0,
+			want:    [2]float64{20 + 90*32, 20 + 100*32 + 40 - 200},
+		},
+	}
+	for _, tc := range cases {
+		if got := g.followYBounds(tc.rows, 100, tc.originY); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

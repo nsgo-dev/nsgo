@@ -663,6 +663,22 @@ func newTableFollow(cx *core.Scope, t *dataTable) tableFollow {
 	return f
 }
 
+// followYBounds returns the vertical scroll-offset bounds covered by the made
+// row window rows = [first, end), including the top inset when row 0 is made
+// and the bottom inset when the last row is made.
+func (g tableGeo) followYBounds(rows [2]int, total int, originY float64) [2]float64 {
+	rh := float64(g.rowHeight)
+	firstY := 0.0
+	if rows[0] > 0 {
+		firstY = g.insetTop + float64(rows[0])*rh
+	}
+	blankBelow := 0.0
+	if rows[1] == total {
+		blankBelow = g.insetBottom
+	}
+	return [2]float64{firstY - originY, g.insetTop + float64(rows[1])*rh - g.y.viewport + blankBelow - originY}
+}
+
 // track sets the bases as the commit places the regions.
 func (f tableFollow) track(cx *core.Scope, t *dataTable, w tableWindows) {
 	cx.Effect(func() {
@@ -673,14 +689,7 @@ func (f tableFollow) track(cx *core.Scope, t *dataTable, w tableWindows) {
 	// The cells that show their texts are those it may reach.
 	cx.Effect(func() {
 		g := t.sizes.Get()
-		rh := float64(g.rowHeight)
-		oy := t.originY.Get()
-		rows := w.rowSlots.window.Get()
-		blankBelow := 0.0
-		if rows[1] == t.rowCount() {
-			blankBelow = g.insetBottom
-		}
-		f.madeY.Set([2]float64{float64(rows[0])*rh - oy, g.insetTop + float64(rows[1])*rh - g.y.viewport + blankBelow - oy})
+		f.madeY.Set(g.followYBounds(w.rowSlots.window.Get(), t.rowCount(), t.originY.Get()))
 		t.layoutRev.Get()
 		ox := t.originX.Get()
 		cols := w.shownCols.Get()
