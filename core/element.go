@@ -1093,15 +1093,9 @@ func (t *Tree) effectiveFocus() *node {
 	return cur
 }
 
-// FocusAsked reports whether the app's latest focus request (Ref.Focus,
-// an input's or Button's AutoFocus) is on the element or a view inside it
-// and can take the focus; it is not tracked.
-func (r *Ref) FocusAsked() bool {
-	if !r.placed() {
-		return false
-	}
-	n := r.t.focusAsked
-	return n != nil && !n.deleted && r.n.holds(n) && takesAskedFocus(n)
+// FocusOpened gives the element, which the app opened, the keyboard focus at its first enabled Tab stop, as a Modal takes it, unless it holds the focus or the app asked for one inside it (Ref.Focus, an input's or Button's AutoFocus), and reports whether it did. As with Ref.Focus, the focus shows only when the user last pressed a key. It is the core's part of base.Sheet.
+func (r *Ref) FocusOpened() bool {
+	return r.placed() && r.t.mayMoveFocus(r.n.owner) && r.t.focusReaches(r.n) && r.t.focusOpened(r.n)
 }
 
 // HoldsFocus reports whether the keyboard focus is on the element or

@@ -383,6 +383,7 @@ type Tree struct {
 	// focusParts the nodes whose part shows the focus (PartStates.Focused),
 	// restyled as it starts or stops showing (updateFocusVisible).
 	modality       uint32
+	modalityOwn    bool // TakeOwnModality
 	focusVisible   bool
 	focusVisibleOn *node
 	focusParts     []*node
@@ -396,7 +397,7 @@ type Tree struct {
 	focusByKeyboard bool
 	focusHint       *node
 	focusNoReveal   *node
-	// focusAsked is the view the app last asked to focus, by a Ref's Focus or an input's AutoFocus, and modalFocus the one an opening modal gave the focus until the platform reports a focus or the user gives input (focusModal).
+	// focusAsked is the view the app last asked to focus, by a Ref's Focus or an input's AutoFocus, and modalFocus the one what opened gave the focus until the platform reports a focus or the user gives input (focusFirst).
 	focusAsked, modalFocus *node
 	// modalBacks are the views the open modals give the focus to as they close (focusUnderModal).
 	modalBacks []modalFocusBack
@@ -3198,7 +3199,7 @@ func (t *Tree) focusReported(n *node, focused bool) {
 		}
 		if n != nil {
 			if n == t.modalFocus {
-				// What a dialog focuses as it opens shows no tooltip, which would cover the dialog and take the first Escape.
+				// What a dialog or a sheet focuses as it opens shows no tooltip, which would cover it and take the first Escape.
 				t.focusByKeyboard = false
 			}
 			t.modalFocus = nil
@@ -3238,6 +3239,21 @@ func (t *Tree) inputModality(m uint32) {
 		t.focusVisible = true
 		t.focusMoved, t.changed = true, true
 	}
+}
+
+// actAsKeyboard has what the app does for the user, such as MoveFocus for a gamepad's D-pad, count as the keyboard's until the next input.
+func (t *Tree) actAsKeyboard() {
+	if t.modality != driver.ModalityKeyboard {
+		t.modalityOwn = true
+	}
+	t.inputModality(driver.ModalityKeyboard)
+}
+
+// TakeOwnModality reports whether the tree took the keyboard for the last input by itself since the last call (actAsKeyboard). What reports the input modality as it changes knows nothing of that, so it then reports the next input even when it is as the last it reported: a press would count as the keyboard's otherwise.
+func (t *Tree) TakeOwnModality() bool {
+	own := t.modalityOwn
+	t.modalityOwn = false
+	return own
 }
 
 // focusShows reports whether the focus coming to n shows (focus-visible:),
@@ -5397,7 +5413,7 @@ func (t *Tree) dispatchContextMenu(n *node, ev driver.Event) {
 	}
 	if ev.Keyboard {
 		// The menu's focus shows, whatever gave n its own.
-		t.inputModality(driver.ModalityKeyboard)
+		t.actAsKeyboard()
 		if n.input == nil {
 			n, ev.Page, anchor = t.keyContextMenu(n, ev.Bounds)
 			ev.Point, ev.Index = n.surfacePoint(ev.Page), -1

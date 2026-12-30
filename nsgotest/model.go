@@ -631,7 +631,13 @@ func (a *App) dispatchOn(tree *core.Tree, ev driver.Event) {
 // before what it causes, as platforms do.
 func (a *App) inputBy(m uint32) {
 	a.takeKeyboard()
-	if a.target != nil || a.modality == m {
+	if a.target != nil {
+		return
+	}
+	if a.tree.TakeOwnModality() {
+		a.modality = 0 // as the engine does
+	}
+	if a.modality == m {
 		return
 	}
 	a.modality = m
