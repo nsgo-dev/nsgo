@@ -198,13 +198,13 @@ type ed struct {
 	searchCancel      *atomic.Bool
 	searchStop        func() bool
 	searchComplete    bool
-	marks        []mark
-	multiMarks   []int // indices into marks where to.line > from.line, in marks order
-	markReach    int   // max(m.to.line - m.from.line) across marks
-	marksGen     uint64
-	decoStoreBuf [2][]Decoration
-	diagStoreBuf [2][]Diagnostic
-	markStoreIdx int
+	marks             []mark
+	multiMarks        []int // indices into marks where to.line > from.line, in marks order
+	markReach         int   // max(m.to.line - m.from.line) across marks
+	marksGen          uint64
+	decoStoreBuf      [2][]Decoration
+	diagStoreBuf      [2][]Diagnostic
+	markStoreIdx      int
 	// strip says the gutter holds its strip of marks, hasShapes that a
 	// decoration hides or replaces its inline range, hasInlays that one
 	// has an Inlay, hasLineBoxes that one styles a line box, hasBlocks
