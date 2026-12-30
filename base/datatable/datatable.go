@@ -289,6 +289,8 @@ type DataTable struct {
 	// RowCount, when nil, is where it ends.
 	Data      func() *Rows
 	DataStart func() int
+	// RowKey names a row whatever its index, unique among the rows, for a table whose rows move or are replaced, as one that sorts live data: presses in a row are one row's only while its key stays (OnDoublePress). Without it a row is its index.
+	RowKey func(row int) string
 	// RowStyle is a row's own look, after the row's parts, and RowClass
 	// its classes, after the row's parts' classes.
 	RowClass func(row int) string
@@ -376,8 +378,7 @@ type DataTable struct {
 	// OnSelectedRowsChange receives the rows a user selected in MultiSelect mode, in ascending order. It does not run for app or Ref writes.
 	OnSelectedRowsChange func([]int)
 	OnRowPress           func(Press)
-	// OnDoublePress receives a row, a cell or a title pressed twice: its
-	// row and column, -1 for none.
+	// OnDoublePress receives a row, a cell or a title pressed twice: its row and column, -1 for none. Both presses are of one row when they are of one RowKey, wherever the row moved between them, or of one index without RowKey.
 	OnDoublePress func(row, column int)
 	OnContextMenu func(ContextMenu)
 	// OnSortChange receives the next sort of the cycle unsorted, ascending,
@@ -641,6 +642,8 @@ type dataTable struct {
 	hasLastPress    bool
 	lastPress       tableHit
 	lastPressClicks int
+	// lastPressKey is the RowKey of lastPress's row as it was pressed.
+	lastPressKey string
 	// hlead is which of the horizontal strip (true) and the horizontal
 	// scroll view moved last.
 	hlead tableLead
@@ -1687,8 +1690,19 @@ func (t *dataTable) clicksOn(hit tableHit, clicks int) int {
 	if clicks <= 0 {
 		return 0
 	}
-	counted := streakClicks(t.hasLastPress, t.lastPress, t.lastPressClicks, hit, clicks)
-	t.hasLastPress, t.lastPress, t.lastPressClicks = true, hit, counted
+	last, key := t.lastPress, ""
+	if t.p.RowKey != nil && hit.row >= 0 {
+		key = core.Untracked(t.cx, func() string { return t.p.RowKey(hit.row) })
+		if last.row >= 0 {
+			// The last press's row is where its key is now: here or nowhere.
+			last.row = -1
+			if key == t.lastPressKey {
+				last.row = hit.row
+			}
+		}
+	}
+	counted := streakClicks(t.hasLastPress, last, t.lastPressClicks, hit, clicks)
+	t.hasLastPress, t.lastPress, t.lastPressClicks, t.lastPressKey = true, hit, counted, key
 	return counted
 }
 
