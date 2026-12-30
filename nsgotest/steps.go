@@ -278,9 +278,9 @@ func (a *App) pressAt(v *View, at driver.Point, index int, mods driver.Modifiers
 	a.touchAt(driver.GestureBegan, at, 0)
 	a.pressOutside(v, at)
 	a.keyboardAwayOnTap(v)
-	// A pointer's press takes the keyboard focus off pressable views and moves it into an editable field it hits.
+	// A pointer's press takes the keyboard focus off pressable views, but not off one around the NoFocus view it hits, and moves it into an editable field it hits.
 	for _, o := range a.views {
-		if o.Focused && (o.Kind != KindInput && a.tabs() || field && o != v) {
+		if o.Focused && (o.Kind != KindInput && a.tabs() && !(v.Props.NoFocus && v.upTo(func(p *View) bool { return p == o }) != nil) || field && o != v) {
 			a.setFocus(o, false)
 			a.Settle()
 		}

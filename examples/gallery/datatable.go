@@ -206,7 +206,7 @@ func tableParts(cx *core.Scope) datatable.Styles {
 	chevron := core.Style{Color: colors.Muted, Opacity: core.Alpha(0.6), Selected: selected}
 	return datatable.Styles{
 		Header:             core.Style{Background: ui.Alpha(colors.Inset, 0.5), Color: colors.Muted, Borders: core.Edges{Bottom: 1}, BorderColor: colors.Border},
-		HeaderCell:         core.Style{Padding: core.Edges{Left: 8, Right: 4}},
+		HeaderCell:         core.Style{Padding: core.Edges{Left: 8, Right: 4}, FocusVisible: &core.Style{OutlineWidth: 2, OutlineOffset: -2, OutlineColor: colors.Accent}},
 		HeaderContent:      core.Style{Gap: 4},
 		HeaderCellSelected: core.Style{Background: ui.Alpha(colors.Accent, 0.10)},
 		HeaderCellDragging: core.Style{Opacity: core.Alpha(0.5)},

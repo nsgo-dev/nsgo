@@ -341,6 +341,10 @@ type tableWindows struct {
 	// each way, whose cells show their texts; the other cells made keep
 	// what they showed, hidden.
 	shownCols *core.Signal[[2]int]
+	// colsRev is the defsRev the columns made are of: once the app's columns changed, the effect that says which are made is yet to run, and a title it still makes would go and come back, without the keyboard focus it had.
+	colsRev *core.Signal[int]
+	// sortStop is the key of the column whose title is a Tab stop (sortStop), nil in the body and where nothing sorts.
+	sortStop *core.Memo[string]
 }
 
 func (t *dataTable) windows(cx *core.Scope) tableWindows {
@@ -353,8 +357,9 @@ func (t *dataTable) windows(cx *core.Scope) tableWindows {
 	rows := core.NewSignal(cx, [2]int{})
 	cols := core.NewSignalFunc(cx, []int(nil), slices.Equal)
 	rowOrigin, colOrigin := core.NewSignal(cx, 0), core.NewSignal(cx, 0)
-	w.shownCols = core.NewSignal(cx, [2]int{})
+	w.shownCols, w.colsRev = core.NewSignal(cx, [2]int{}), core.NewSignal(cx, 0)
 	cx.Effect(func() {
+		w.colsRev.Set(t.defsRev.Get())
 		g := t.geo()
 		rowTotal := t.rowCount()
 		rh := float64(g.rowHeight)
@@ -1147,6 +1152,7 @@ func (t *dataTable) groupCells(scroll bool, window []int, origin int) []groupCel
 func (t *dataTable) header() core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
 		w := t.windows(cx)
+		w.sortStop = t.sortStop(cx, w)
 		z := core.Pt(0)
 		return core.View{
 			Class:        t.p.Classes.Header,
@@ -1185,7 +1191,15 @@ func (t *dataTable) headerRegion(which tableRegion, w tableWindows) core.Node {
 			return t.groupCells(which == regionScroll, w.scrollCols.Get(), w.colOrigin.Get())
 		}, slices.Equal)
 		list := w.regionCols(which)
-		titles := core.NewMemoFunc(cx, func() []titleColumn { return t.titleColumns(list.Get()) }, slices.Equal)
+		var last []titleColumn
+		titles := core.NewMemoFunc(cx, func() []titleColumn {
+			if defs := list.Get(); w.colsRev.Get() == t.defsRev.Get() {
+				last = t.titleColumns(defs)
+			} else {
+				last = t.keptTitles(last)
+			}
+			return last
+		}, slices.Equal)
 		z := core.Pt(0)
 		return core.View{
 			StyleFunc: func() core.Style {
@@ -1229,6 +1243,20 @@ func (t *dataTable) headerRegion(which tableRegion, w tableWindows) core.Node {
 			}},
 		}
 	}}
+}
+
+// keptTitles are the titles of was whose columns there are still, at their defs now.
+func (t *dataTable) keptTitles(was []titleColumn) []titleColumn {
+	var out []titleColumn
+	for _, c := range was {
+		if c.key != "" {
+			c.def = t.defOf(c.key)
+		}
+		if t.st.columns.hasDef(c.def) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func (t *dataTable) groupCell(cell func() groupCell, which tableRegion, w tableWindows) core.Node {
@@ -1436,7 +1464,7 @@ func (t *dataTable) titleCell(cx *core.Scope, col *core.Memo[int], which tableRe
 			t.resizeEnd(by)
 		}
 	}
-	return core.View{
+	return t.sortTitle(cx, col, w.sortStop, core.View{
 		Role:                     core.RoleColumnHeader,
 		Selected:                 selected.Get,
 		NoFocus:                  true,
@@ -1493,7 +1521,7 @@ func (t *dataTable) titleCell(cx *core.Scope, col *core.Memo[int], which tableRe
 		},
 		Responder: responder,
 		Children:  children,
-	}
+	})
 }
 
 // titleCellTrailingPadding is the trailing padding the column's title cell

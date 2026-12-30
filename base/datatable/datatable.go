@@ -226,9 +226,7 @@ type Dump struct {
 // whole look; a state's part merges over the part it follows.
 type Styles struct {
 	// Header is the header across the table; GroupCell a group label;
-	// HeaderCell every title, HeaderContent the row of its label and sort
-	// button, and HeaderCellDragging, HeaderCellSorted and
-	// HeaderCellSelected the dragged, sorted and selected column's title.
+	// HeaderCell every title, HeaderContent the row of its label and sort button, and HeaderCellDragging, HeaderCellSorted and HeaderCellSelected the dragged, sorted and selected column's title. A title may take the keyboard (OnSortChange): give HeaderCell a FocusVisible with an outline inside the title, as the header clips.
 	Header, GroupCell, HeaderCell, HeaderContent             core.Style
 	HeaderCellDragging, HeaderCellSorted, HeaderCellSelected core.Style
 	// SortIndicator is a sortable column's sort button; SortAscending and
@@ -384,8 +382,7 @@ type DataTable struct {
 	// OnDoublePress receives a row, a cell or a title pressed twice: its row and column, -1 for none. Both presses are of one row when they are of one RowKey, wherever the row moved between them, or of one index without RowKey.
 	OnDoublePress func(row, column int)
 	OnContextMenu func(ContextMenu)
-	// OnSortChange receives the next sort of the cycle unsorted, ascending,
-	// descending as a sort button is pressed; the zero value clears it.
+	// OnSortChange receives the next sort of the cycle unsorted, ascending, descending as a sort button is pressed, or Enter or Space on a selected column that is Sortable; the zero value clears it. Where the arrow keys do not reach every sortable column, as with NoColumnSelect, MultiSelect or cells selecting, the sortable titles are one more Tab stop after the grid: Left, Right, Home and End move among them, Enter and Space sort, Down goes to the rows, and Styles.HeaderCell's FocusVisible shows the focused one.
 	OnSortChange func(Sort)
 	// OnColumnResize receives a column's width at every step of a drag
 	// and when a fit sets it.
@@ -622,6 +619,9 @@ type dataTable struct {
 	// move to (tableNav.tab), so they are left unbound and focus leaves the
 	// table.
 	tabEdges *core.Signal[[2]bool]
+	// sortAt is the key of the sortable column whose title last had the keyboard and sortTo that of the one whose title is to take it, empty for none (sortkeys.go).
+	sortAt   *core.Signal[string]
+	sortTo   *core.Signal[string]
 	focusRef *core.Ref
 	drag     *core.Signal[tableDrag]
 	// cellDrag is a mouse drag selecting a range of cells.
@@ -674,7 +674,7 @@ func newDataTable(cx *core.Scope, p DataTable) *dataTable {
 		viewport: core.NewSignal(cx, core.Size{}), hover: core.NewSignal(cx, -1), tip: core.NewSignal(cx, noHit), tipAt: noHit, focused: core.NewSignal(cx, false), tabEdges: core.NewSignal(cx, [2]bool{true, true}), focusRef: &core.Ref{},
 		drag: core.NewSignal(cx, tableDrag{from: -1}), vscroll: &core.Ref{}, hscroll: &core.Ref{},
 		stripRef: &core.Ref{}, rtl: core.NewSignal(cx, core.Untracked(cx, cx.Env().RTL)),
-		colsWin: window.New(1, 3), resizing: -1, handleTap: -1}
+		colsWin: window.New(1, 3), resizing: -1, handleTap: -1, sortAt: core.NewSignal(cx, ""), sortTo: core.NewSignal(cx, "")}
 	if p.StylesFunc != nil {
 		t.looks = core.NewMemoFunc(cx, func() *Styles {
 			s := p.StylesFunc()
@@ -1631,6 +1631,7 @@ func (t *dataTable) keys(cx *core.Scope) core.Node {
 			cx.OnKeyWith("shift+tab", core.KeyOptions{When: core.KeyNotEditing}, func() { t.tabMove(false) })
 			return nil
 		}},
+		t.bindSort(),
 	}
 }
 
