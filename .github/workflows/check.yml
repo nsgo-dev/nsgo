@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
+  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}${{ github.event.pull_request.draft && github.event.action != 'converted_to_draft' && '-draft' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
