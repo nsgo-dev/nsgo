@@ -180,6 +180,7 @@ const (
 	textStateCollapsed
 	textStatePressed
 	textStateBusy
+	textStateInvalid
 	textStateCurrent
 	textStateCurrentPage
 	textStateCurrentStep
@@ -285,6 +286,7 @@ var keyOfText = [numTexts]string{
 	"stateCollapsed",
 	"statePressed",
 	"stateBusy",
+	"stateInvalid",
 	"stateCurrent",
 	"stateCurrentPage",
 	"stateCurrentStep",
@@ -388,6 +390,7 @@ expanded
 collapsed
 pressed
 busy
+invalid data
 current
 current page
 current step
@@ -491,6 +494,7 @@ Bluetooth
 折りたたみ済み
 押下状態
 処理中
+無効なデータ
 現在
 現在のページ
 現在のステップ
@@ -594,6 +598,7 @@ App管理
 已收起
 已按下
 忙碌
+数据无效
 当前
 当前页面
 当前步骤
@@ -697,6 +702,7 @@ App 管理
 已收合
 已按下
 忙碌中
+資料無效
 目前
 目前頁面
 目前步驟
@@ -2141,7 +2147,7 @@ func (msgs Messages) RoleHeadingLevel(level string) string {
 // StateLevel says "level {level}"
 // in the language the app shows under cx.
 //
-// What Android's screen reader announces a nested item's level, such as a tree item's depth, as; level is the item's level, from 1.
+// What a screen reader without a native level announces a nested item's level, such as a tree item's depth, as; level is the item's level, from 1.
 func StateLevel(cx *core.Scope, level string) string { return For(cx).StateLevel(level) }
 
 // StateLevel is the package's StateLevel in the language of msgs.
@@ -2271,7 +2277,7 @@ func (msgs Messages) RoleToolbar() string { return msgs.text(textRoleToolbar) }
 // StatePartiallyChecked says "partially checked"
 // in the language the app shows under cx.
 //
-// What Android's screen reader announces a checkbox in its mixed state as, checked for some of the items it stands for.
+// What a screen reader without a native mixed state announces a checkbox in that state as, checked for some of the items it stands for.
 func StatePartiallyChecked(cx *core.Scope) string { return textFor(cx, textStatePartiallyChecked) }
 
 // StatePartiallyChecked is the package's StatePartiallyChecked in the language of msgs.
@@ -2280,7 +2286,7 @@ func (msgs Messages) StatePartiallyChecked() string { return msgs.text(textState
 // StateExpanded says "expanded"
 // in the language the app shows under cx.
 //
-// What Android's screen reader announces an expandable element that shows its content as.
+// What a screen reader without a native expanded state announces an expandable element that shows its content as.
 func StateExpanded(cx *core.Scope) string { return textFor(cx, textStateExpanded) }
 
 // StateExpanded is the package's StateExpanded in the language of msgs.
@@ -2289,7 +2295,7 @@ func (msgs Messages) StateExpanded() string { return msgs.text(textStateExpanded
 // StateCollapsed says "collapsed"
 // in the language the app shows under cx.
 //
-// What Android's screen reader announces an expandable element that hides its content as.
+// What a screen reader without a native expanded state announces an expandable element that hides its content as.
 func StateCollapsed(cx *core.Scope) string { return textFor(cx, textStateCollapsed) }
 
 // StateCollapsed is the package's StateCollapsed in the language of msgs.
@@ -2312,6 +2318,15 @@ func StateBusy(cx *core.Scope) string { return textFor(cx, textStateBusy) }
 
 // StateBusy is the package's StateBusy in the language of msgs.
 func (msgs Messages) StateBusy() string { return msgs.text(textStateBusy) }
+
+// StateInvalid says "invalid data"
+// in the language the app shows under cx.
+//
+// What a screen reader without a native invalid state announces a field or control whose value is not valid as.
+func StateInvalid(cx *core.Scope) string { return textFor(cx, textStateInvalid) }
+
+// StateInvalid is the package's StateInvalid in the language of msgs.
+func (msgs Messages) StateInvalid() string { return msgs.text(textStateInvalid) }
 
 // StateCurrent says "current"
 // in the language the app shows under cx.
