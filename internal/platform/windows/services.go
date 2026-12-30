@@ -214,6 +214,10 @@ func (w *window) pressAux(btn driver.MouseButton, at driver.Point) {
 // releaseAux reports btn coming up at client point at as an aux click,
 // after its mouse up, when its press is still followed.
 func (w *window) releaseAux(btn driver.MouseButton, at driver.Point) {
+	w.releaseAuxWith(btn, at, 0)
+}
+
+func (w *window) releaseAuxWith(btn driver.MouseButton, at driver.Point, wParam uintptr) {
 	root := w.view(w.root)
 	if !w.aux.Active() || root == nil || w.engine == nil {
 		return
@@ -222,13 +226,17 @@ func (w *window) releaseAux(btn driver.MouseButton, at driver.Point) {
 	if hit := pick(root, at); hit != nil {
 		id = hit.id
 	}
-	if ev, ok := w.aux.Release(btn, 0, at, id, modifiers()); ok {
+	if ev, ok := w.aux.Release(btn, 0, at, id, mouseMessageModifiers(modifiers(), wParam)); ok {
 		w.engine.Dispatch(ev)
 	}
 }
 
 // mouseButtonDown reports btn going down at client point at, returning whether a view heard it.
 func (w *window) mouseButtonDown(btn driver.MouseButton, at driver.Point, clicks uint32) bool {
+	return w.mouseButtonDownWith(btn, at, clicks, 0)
+}
+
+func (w *window) mouseButtonDownWith(btn driver.MouseButton, at driver.Point, clicks uint32, wParam uintptr) bool {
 	w.keyMatcher.Reset()
 	if btn == driver.MouseButtonNone || w.engine == nil {
 		return false
@@ -237,7 +245,7 @@ func (w *window) mouseButtonDown(btn driver.MouseButton, at driver.Point, clicks
 	if v == nil && !w.heldMouse {
 		return false
 	}
-	mods := modifiers()
+	mods := mouseMessageModifiers(modifiers(), wParam)
 	if clicks == 0 {
 		clicks = 1
 	}
@@ -276,10 +284,14 @@ func (w *window) mouseButtonDown(btn driver.MouseButton, at driver.Point, clicks
 
 // mouseButtonUp reports btn coming up at client point at to the view its down went to (or the view currently under the pointer).
 func (w *window) mouseButtonUp(btn driver.MouseButton, at driver.Point) {
+	w.mouseButtonUpWith(btn, at, 0)
+}
+
+func (w *window) mouseButtonUpWith(btn driver.MouseButton, at driver.Point, wParam uintptr) {
 	if btn == driver.MouseButtonNone || w.engine == nil {
 		return
 	}
-	mods := modifiers()
+	mods := mouseMessageModifiers(modifiers(), wParam)
 	if h, ok := w.mouseHeld[btn]; ok {
 		delete(w.mouseHeld, btn)
 		ev := driver.Event{
@@ -391,7 +403,7 @@ func (w *window) isComposingKey(vk uintptr) bool {
 	return vk == 0xe5 || (w.focus != nil && (w.focus.isComposing() || w.focus.model.composition != nil))
 }
 
-// keyDown offers a key going down to the focused view that hears keys (View.OnKeyDown), before the keymap and the view's own keys, and reports whether it consumed the key. A modifier alone is reported but never consumed: no binding takes one, and the window follows the modifiers through its messages. Where no view that hears keys has the focus and the surface asked for held keys, the down is reported asynchronously with ID 0 and consumes nothing. Either way the window records the key with the view and the name it reported, the first time the key is seen going down, even as an auto-repeat (a key held as the window got the keyboard), so its up reaches the same view (keyUp); a recorded key going down again without repeating lost its up, which it reports first. Keys typed while a text field or a page has the focus are neither reported nor recorded; an input method composing sends VK_PROCESSKEY, which has no name.
+// keyDown offers a key going down to the focused view that hears keys (View.OnKeyDown), before the keymap and the view's own keys, and reports whether it consumed the key. A modifier alone is reported but never consumed: no binding takes one, and the window follows the modifiers through its messages. Where no view that hears keys has the focus and the surface asked for held keys, the down is reported asynchronously with ID 0 and consumes nothing. Either way the window records the key with the view and the name it reported, the first time the key is seen going down, even as an auto-repeat (a key held as the window got the keyboard), so its up reaches the same view (keyUp); a recorded key going down again without repeating lost its up, which it reports first. Keys typed while a text field or a page has the focus are neither reported nor recorded; a standalone modifier is still recorded and reported app-wide when the surface asked for held keys. An input method composing sends VK_PROCESSKEY, which has no name.
 func (w *window) keyDown(vk, lParam uintptr) bool {
 	if w.escapePointer(vk) || w.fullScreenKey(vk, lParam) {
 		return true
@@ -402,7 +414,7 @@ func (w *window) keyDown(vk, lParam uintptr) bool {
 	w.releaseShifts()
 	name, modifier := heldName(vk)
 	field := w.passingField(name, vk, lParam)
-	if w.editing() && field == nil {
+	if w.editing() && field == nil && !modifier {
 		return false
 	}
 	position := positionOfKey(vk, lParam)

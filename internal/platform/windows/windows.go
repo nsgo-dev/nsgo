@@ -3337,6 +3337,10 @@ func viewsAt(v *view, p driver.Point, match func(*view) bool, out []*view) ([]*v
 // hoverViews reports the pointer entering and leaving the views that
 // follow hovers, as NSH's views hear it from the system.
 func (w *window) hoverViews() {
+	w.hoverViewsWith(0)
+}
+
+func (w *window) hoverViewsWith(wParam uintptr) {
 	var under []driver.NodeID
 	if root := w.view(w.root); root != nil && w.pointerIn {
 		views, _ := viewsAt(root, w.pointer, func(v *view) bool { return hover.Follows(v.events) }, nil)
@@ -3348,7 +3352,7 @@ func (w *window) hoverViews() {
 	if len(events) == 0 {
 		return
 	}
-	mods, button := modifiers(), hover.Pressed(uint32(w.held), mouseButtons)
+	mods, button := mouseMessageModifiers(modifiers(), wParam), hover.Pressed(uint32(w.held), mouseButtons)
 	for _, e := range events {
 		if v := w.view(e.ID); v != nil {
 			e.Point = v.surfacePoint(w.pointer)
@@ -3361,6 +3365,10 @@ func (w *window) hoverViews() {
 // pointerMoved follows the mouse to client pixel x, y, asking to hear
 // when it leaves the client area.
 func (w *window) pointerMoved(x, y int32) {
+	w.pointerMovedWith(x, y, 0)
+}
+
+func (w *window) pointerMovedWith(x, y int32, wParam uintptr) {
 	if !w.tracking {
 		w.tracking = true
 		t := trackMouse{Flags: tmeLeave, Track: w.hwnd}
@@ -3368,7 +3376,7 @@ func (w *window) pointerMoved(x, y int32) {
 		trackMouseEvent.Call(uintptr(unsafe.Pointer(&t)))
 	}
 	w.pointer, w.pointerIn = w.point(x, y), true
-	w.hoverViews()
+	w.hoverViewsWith(wParam)
 }
 
 // touch reports the views' fingers, when ok.
@@ -3395,16 +3403,24 @@ var mouseButtons = [5]uint32{mkLButton, mkRButton, mkMButton, mkXButton1, mkXBut
 // mouseMoved reports the mouse's move to the views under it that follow
 // moves, innermost first.
 func (w *window) mouseMoved() {
+	w.mouseMovedWith(0)
+}
+
+func (w *window) mouseMovedWith(wParam uintptr) {
 	root := w.view(w.root)
 	if root == nil || !w.pointerIn {
 		return
 	}
-	w.reportMouseMove()
+	w.reportMouseMoveWith(wParam)
 }
 
 // reportMouseMove sends a move to where the mouse is to the views under it
 // that hear moves, innermost first.
 func (w *window) reportMouseMove() {
+	w.reportMouseMoveWith(0)
+}
+
+func (w *window) reportMouseMoveWith(wParam uintptr) {
 	// The samples belong to the move that brought them: a modifier key's resent move has none.
 	samples := w.deviceSamples
 	w.deviceSamples = nil
@@ -3413,7 +3429,7 @@ func (w *window) reportMouseMove() {
 	if len(under) == 0 {
 		return
 	}
-	mods, button := modifiers(), hover.Pressed(uint32(w.held), mouseButtons)
+	mods, button := mouseMessageModifiers(modifiers(), wParam), hover.Pressed(uint32(w.held), mouseButtons)
 	for _, v := range slices.Backward(under) {
 		local := v.surfacePoint(w.pointer)
 		w.engine.Dispatch(driver.Event{Kind: driver.EventMouseMove, ID: v.id, Point: local, Page: w.pointer, Modifiers: mods, Button: button,
@@ -3722,8 +3738,8 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.testPanelPointer, w.testPanelPointerSet = at, ok != 0
 		}
 		w.held = wParam
-		w.pointerMoved(int32(int16(lParam&0xffff)), int32(int16(lParam>>16&0xffff)))
-		w.mouseMoved()
+		w.pointerMovedWith(int32(int16(lParam&0xffff)), int32(int16(lParam>>16&0xffff)), wParam)
+		w.mouseMovedWith(wParam)
 	}
 	switch message {
 	case wmMouseMove, wmLButtonDown, wmLButtonUp, wmRButtonDown, wmRButtonUp, wmMButtonDown, wmMButtonUp,
@@ -4046,7 +4062,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		at := w.point(int32(x), int32(y))
 		if message == wmRButtonDown {
 			w.pressAux(driver.MouseButtonRight, at)
-			w.mouseButtonDown(driver.MouseButtonRight, at, w.countButtonClicks(driver.MouseButtonRight, lParam))
+			w.mouseButtonDownWith(driver.MouseButtonRight, at, w.countButtonClicks(driver.MouseButtonRight, lParam), wParam)
 		}
 		if message == wmLButtonDown {
 			w.pressFrom = nil
@@ -4064,9 +4080,9 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if message == wmLButtonDown {
 			clicks := w.countClicks(lParam)
 			if !touchMouse() {
-				w.mouseButtonDown(driver.MouseButtonLeft, at, uint32(clicks))
+				w.mouseButtonDownWith(driver.MouseButtonLeft, at, uint32(clicks), wParam)
 			}
-			w.down = driver.Event{Modifiers: modifiers(), Count: uint32(clicks), Pointer: mousePointerKind()}
+			w.down = driver.Event{Modifiers: mouseMessageModifiers(modifiers(), wParam), Count: uint32(clicks), Pointer: mousePointerKind()}
 			if w.fieldDown(at, clicks, wParam&mkShift != 0) {
 				w.clearSelection()
 				return 0
@@ -4086,8 +4102,8 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		w.held = wParam & 0xffff
 		x, y := int16(lParam&0xffff), int16(lParam>>16&0xffff)
 		at := w.point(int32(x), int32(y))
-		w.mouseButtonUp(driver.MouseButtonRight, at)
-		w.releaseAux(driver.MouseButtonRight, at)
+		w.mouseButtonUpWith(driver.MouseButtonRight, at, wParam)
+		w.releaseAuxWith(driver.MouseButtonRight, at, wParam)
 		w.releaseButtons(wParam) // before the context menu DefWindowProc asks for
 	case wmMButtonDown, wmMButtonUp:
 		w.held = wParam & 0xffff
@@ -4096,11 +4112,11 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if message == wmMButtonDown {
 			defer w.captureButtons()
 			w.pressAux(driver.MouseButtonMiddle, at)
-			w.mouseButtonDown(driver.MouseButtonMiddle, at, w.countButtonClicks(driver.MouseButtonMiddle, lParam))
+			w.mouseButtonDownWith(driver.MouseButtonMiddle, at, w.countButtonClicks(driver.MouseButtonMiddle, lParam), wParam)
 			w.pressOutside(int32(x), int32(y))
 		} else {
-			w.mouseButtonUp(driver.MouseButtonMiddle, at)
-			w.releaseAux(driver.MouseButtonMiddle, at)
+			w.mouseButtonUpWith(driver.MouseButtonMiddle, at, wParam)
+			w.releaseAuxWith(driver.MouseButtonMiddle, at, wParam)
 		}
 	case wmXButtonDown, wmXButtonUp:
 		w.held = wParam & 0xffff
@@ -4116,7 +4132,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if message == wmXButtonDown {
 			defer w.captureButtons()
 			w.pressAux(btn, at)
-			heard := w.mouseButtonDown(btn, at, w.countButtonClicks(btn, lParam))
+			heard := w.mouseButtonDownWith(btn, at, w.countButtonClicks(btn, lParam), wParam)
 			if btn == driver.MouseButtonBack && !heard {
 				// DefWindowProc makes it WM_APPCOMMAND's back, which goes back: one press closes one layer, so it is no press outside too.
 				w.aux.CancelButton(btn, 0)
@@ -4131,8 +4147,8 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 				return 1
 			}
 		} else {
-			w.mouseButtonUp(btn, at)
-			w.releaseAux(btn, at)
+			w.mouseButtonUpWith(btn, at, wParam)
+			w.releaseAuxWith(btn, at, wParam)
 		}
 	case wmEnterSizeMove:
 		w.cancelPanelFrame()
@@ -4170,7 +4186,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		w.held = wParam & 0xffff
 		x, y := int16(lParam&0xffff), int16(lParam>>16&0xffff)
 		at := w.point(int32(x), int32(y))
-		w.mouseButtonUp(driver.MouseButtonLeft, at)
+		w.mouseButtonUpWith(driver.MouseButtonLeft, at, wParam)
 		w.touch(w.fingers.Up(at))
 		if w.fieldUp(at) || w.selectUp() {
 			return 0
