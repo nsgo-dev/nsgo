@@ -514,6 +514,7 @@ func TestX11StartupIDHasTime(t *testing.T) {
 		{"_TIME0", false},
 		{"_TIMEabc", false},
 		{"_TIME4294967296", false},
+		{"_TIME4294967295", true},
 		{"_TIME12345", true},
 		{"launcher-123_TIME67890", true},
 		{"launcher_TIME0_TIME42", true},

@@ -103,8 +103,9 @@ func x11StartupIDHasTime(id string) bool {
 	if end == 0 {
 		return false
 	}
-	v, err := strconv.ParseUint(s[:end], 10, 64)
-	return err == nil && uint32(v) != 0
+	// X11 timestamps are 32 bits, so a larger suffix carries no usable time.
+	v, err := strconv.ParseUint(s[:end], 10, 32)
+	return err == nil && v != 0
 }
 
 // presentWindow shows the window in front with the focus, claiming it with the token the desktop gave, once.
