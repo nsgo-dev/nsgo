@@ -3294,8 +3294,9 @@ func (s *surface) showAlert(a *driver.AlertConfig, reply func(index int, text st
 // alertField gives alert a's text field, as its accessory view, focused
 // as it shows; order is the action of each of its buttons. placeCaret,
 // called as the alert shows, puts the caret at the end unless the text is
-// to be selected, and stop ends the field's watch of its text, which keeps
-// the actions disabled while a required field is empty.
+// to be selected, and stop, called as it is answered, ends that and the
+// field's watch of its text, which keeps the actions disabled while a
+// required field is empty.
 func alertField(alert objc.ID, a *driver.AlertConfig, order []int) (field objc.ID, placeCaret, stop func()) {
 	in := a.Input
 	placeCaret, stop = func() {}, func() {}
@@ -3334,14 +3335,41 @@ func alertField(alert objc.ID, a *driver.AlertConfig, order []int) (field objc.I
 	}
 	// AppKit selects a field's text as it takes the focus: without
 	// SelectAll the caret goes to the end once the alert shows, on the
-	// main queue, which runs inside the modal loop too.
+	// main queue, which runs inside the modal loop too. The field may take
+	// the focus later still, as in a sheet of an inactive app on macOS 26,
+	// so the caret waits for its editor.
+	center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
 	if !in.SelectAll {
+		answered, stopWait := false, func() {}
+		stop = func() {
+			answered = true
+			stopWait()
+		}
+		place := func() bool {
+			if answered {
+				return true
+			}
+			editor := field.Send(sel("currentEditor"))
+			if editor == 0 {
+				return false
+			}
+			n := objc.Send[uint](editor.Send(sel("string")), sel("length"))
+			editor.Send(sel("setSelectedRange:"), apple.NSRange{Location: n})
+			return true
+		}
 		placeCaret = func() {
 			apple.OnMain(func() {
-				if editor := field.Send(sel("currentEditor")); editor != 0 {
-					n := objc.Send[uint](editor.Send(sel("string")), sel("length"))
-					editor.Send(sel("setSelectedRange:"), apple.NSRange{Location: n})
+				if place() {
+					return
 				}
+				stopWait = apple.Observe(center, apple.Global(appKitPath, "NSTextViewDidChangeSelectionNotification"), func(note objc.ID) {
+					if note.Send(sel("object")) != field.Send(sel("currentEditor")) {
+						return
+					}
+					stopWait()
+					// AppKit is still selecting the text.
+					apple.OnMain(func() { place() })
+				})
 			})
 		}
 	}
@@ -3357,13 +3385,16 @@ func alertField(alert objc.ID, a *driver.AlertConfig, order []int) (field objc.I
 		}
 	}
 	enable()
-	center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
-	stop = apple.Observe(center, apple.Global(appKitPath, "NSControlTextDidChangeNotification"), func(note objc.ID) {
+	stopEnable := apple.Observe(center, apple.Global(appKitPath, "NSControlTextDidChangeNotification"), func(note objc.ID) {
 		if note.Send(sel("object")) == field {
 			enable()
 		}
 	})
-	return field, placeCaret, stop
+	stopCaret := stop
+	return field, placeCaret, func() {
+		stopCaret()
+		stopEnable()
+	}
 }
 
 // pasteboardText is NSPasteboardTypeString.
