@@ -105,14 +105,28 @@ func TestRepairMath(t *testing.T) {
 		// Already closed math before a code span stays intact.
 		{"Value $x^2$ and `code`", "Value $x^2$ and `code`"},
 		{"Set $HOME and `code` and $x^2", "Set $HOME and `code` and $x^2$"},
+		// Explicitly closed `${...}$` or word-attached `$...$` followed by punctuation or CJK stays closed.
+		{"Use ${a+b}$.", "Use ${a+b}$."},
+		{"Use ${a+b}$, and more", "Use ${a+b}$, and more"},
+		{"公式${a+b}$的", "公式${a+b}$的"},
+		{"Check foo$(a+1)$.", "Check foo$(a+1)$."},
+		{"Set $HOME and ${a+b}$.", "Set $HOME and ${a+b}$."},
 	})
 
 	// Explicit closed `${...}$` still parses as math even though streaming does
-	// not speculatively close `${...`.
+	// not speculatively close `${...`, including before punctuation.
 	doc := ParseWith("Use ${a+b}$ here", Options{Streaming: true})
 	want := []Block{Paragraph{Content: []Inline{Text{"Use "}, Math{TeX: "{a+b}"}, Text{" here"}}}}
 	if !reflect.DeepEqual(doc.Blocks, want) {
 		t.Errorf("ParseWith(closed ${a+b}$) = %#v, want %#v", doc.Blocks, want)
+	}
+	docPunct := ParseWith("Use ${a+b}$.", Options{Streaming: true})
+	wantPunct := []Block{Paragraph{Content: []Inline{Text{"Use "}, Math{TeX: "{a+b}"}, Text{"."}}}}
+	if !reflect.DeepEqual(docPunct.Blocks, wantPunct) {
+		t.Errorf("ParseWith(closed ${a+b}$.) = %#v, want %#v", docPunct.Blocks, wantPunct)
+	}
+	if !isTableLineClean("| ${a+b}$. | ok |") {
+		t.Errorf("isTableLineClean(| ${a+b}$. | ok |) = false, want true")
 	}
 
 	// Regression: nested backticks with `${...}` and subsequent code spans must

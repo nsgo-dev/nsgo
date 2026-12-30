@@ -720,6 +720,17 @@ func closeMarkers(text string) string {
 				opened = append(opened, token)
 			}
 		}
+		if b == '$' && n == 1 && !closed && len(opened) == 0 {
+			// A single `$` that does not speculatively open math (such as `${a+b}`
+			// or `foo$(a+1)`) may still open an already-closed inline formula;
+			// skip the whole span so its closing `$` is not misread as a new opener
+			// when followed by punctuation or CJK text.
+			if _, end, ok := parseInlineMath(text[:scanEnd], i); ok {
+				stack = slices.DeleteFunc(stack, func(m marker) bool { return m.token[0] == '$' })
+				i = end
+				continue
+			}
+		}
 		if i+n == len(text) && !closed && len(opened) == 0 {
 			idleAt, idleLen, idleByte = i, n, b
 		}
@@ -910,6 +921,7 @@ func isTableLineClean(line string) bool {
 		canClose := hasPrev && !unicode.IsSpace(prev) && (b != '_' || !hasNext || !isAlnum(next))
 		var openedBuf [2]string
 		opened := openedBuf[:0]
+		closed := false
 		for _, token := range markerTokens(b, n) {
 			at := -1
 			for k, m := range slices.Backward(stack) {
@@ -921,8 +933,16 @@ func isTableLineClean(line string) bool {
 			switch {
 			case at >= 0 && canClose:
 				stack = slices.Delete(stack, at, at+1)
+				closed = true
 			case canOpen:
 				opened = append(opened, token)
+			}
+		}
+		if b == '$' && n == 1 && !closed && len(opened) == 0 {
+			if _, end, ok := parseInlineMath(line, i); ok {
+				stack = slices.DeleteFunc(stack, func(m marker) bool { return m.token[0] == '$' })
+				i = end
+				continue
 			}
 		}
 		for _, token := range slices.Backward(opened) {
