@@ -720,6 +720,8 @@ func (p *player) layered(gradient bool, pt paint, inPath bool, draw func()) {
 	p.draw(pt == paintShared, func() {
 		if inPath {
 			cgContextBeginTransparencyIn(p.ctx, box, 0)
+		} else if unbounded {
+			p.beginUnbounded()
 		} else {
 			cgContextBeginTransparency(p.ctx, 0)
 		}
@@ -731,6 +733,21 @@ func (p *player) layered(gradient bool, pt paint, inPath bool, draw func()) {
 		cgContextRestoreGState(p.ctx)
 	})
 	p.draw(st.shadow || st.composite != driver.CompositeSourceOver, func() { cgContextEndTransparency(p.ctx) })
+}
+
+// beginUnbounded begins the transparency layer of an operator that clears around what is drawn, and clears the clip in it. A window records a layer's drawing before it paints and cuts the layer to what was drawn in it, so without that the operator would not reach the rest of the clip. The path being built survives.
+func (p *player) beginUnbounded() {
+	cgContextBeginTransparency(p.ctx, 0)
+	var kept uintptr
+	if !cgContextIsPathEmpty(p.ctx) {
+		kept = cgContextCopyPath(p.ctx)
+	}
+	cgContextClearRect(p.ctx, cgContextGetClipBoundingBox(p.ctx))
+	if kept != 0 {
+		cgContextBeginPath(p.ctx)
+		cgContextAddPath(p.ctx, kept)
+		Release(kept)
+	}
 }
 
 // fillGlyphOutlines fills the glyphs of line, at the context's origin, as
