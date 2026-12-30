@@ -15,7 +15,7 @@ func (c *checker) call(x *callExpr, out *[]shaderir.Stmt, place callPlace) value
 	if strings.HasPrefix(name, "__") && x.fn.pos < c.user {
 		fail(x.at(), "%s is not declared", name)
 	}
-	if sym := c.scope.lookup(name); sym != nil {
+	if sym := c.lookup(name); sym != nil {
 		switch sym.kind {
 		case symFn:
 			return c.callFn(sym.fn, x, out, place)

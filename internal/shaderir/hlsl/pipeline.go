@@ -231,14 +231,11 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 			typesBuf.WriteString("];\n")
 			continue
 		}
-		name := "S" + strconv.Itoa(i)
+		name := indexedName("S", i)
 		typesBuf.WriteString("struct ")
 		typesBuf.WriteString(name)
 		typesBuf.WriteString(" {\n")
-		for _, l := range w.emitPaddedStructFields(st) {
-			typesBuf.WriteString(l)
-			typesBuf.WriteByte('\n')
-		}
+		w.writePaddedStructFields(&typesBuf, st)
 		typesBuf.WriteString("};\n\n")
 		if w.needStructCtor[name] {
 			typesBuf.WriteString(name)
@@ -324,9 +321,8 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 			fmt.Fprintf(&headerBuf, "uint __len_B%d(uint base, uint stride) { uint size; B%d.GetDimensions(size); return (max(size, base) - base) / stride; }\n", i, i)
 		}
 	}
-	for _, l := range w.storageFuncs {
-		headerBuf.WriteString(l)
-		headerBuf.WriteByte('\n')
+	if w.storageFuncsBuf.Len() > 0 {
+		headerBuf.WriteString(w.storageFuncsBuf.String())
 	}
 	for i, pv := range p.Privates {
 		var leaves []flatPrivLeaf
@@ -488,29 +484,33 @@ func (w *pipeWriter) writeDeclareBindings(out *strings.Builder, regs []uint32) {
 	}
 }
 
-// emitPaddedStructFields gives HLSL structs the offsets and stride used by
-// WGSL storage and uniform buffers. HLSL otherwise packs float3 at the next
-// four-byte boundary, while WGSL aligns it to sixteen bytes.
-func (w *pipeWriter) emitPaddedStructFields(t shaderir.Type) []string {
-	var lines []string
+// writePaddedStructFields writes HLSL struct fields with the offsets and stride
+// used by WGSL storage and uniform buffers directly to out.
+func (w *pipeWriter) writePaddedStructFields(out *strings.Builder, t shaderir.Type) {
 	cursor := 0
 	pad := 0
 	for i, field := range t.Sub {
 		offset := t.StorageStructFieldOffset(i)
 		for cursor < offset {
-			lines = append(lines, fmt.Sprintf("\tuint __pad%d;", pad))
+			out.WriteString("\tuint __pad")
+			writeInt(out, pad)
+			out.WriteString(";\n")
 			pad++
 			cursor += 4
 		}
-		lines = append(lines, fmt.Sprintf("\t%s;", w.declVar(field, fmt.Sprintf("M%d", i))))
+		out.WriteByte('\t')
+		w.writeDeclVarPrefix(out, field, "M", i)
+		out.WriteString(";\n")
 		cursor = offset + hlslCbufferFieldSizeBytes(field)
 	}
-	for cursor < t.StorageSizeBytes() {
-		lines = append(lines, fmt.Sprintf("\tuint __pad%d;", pad))
+	totalSize := t.StorageSizeBytes()
+	for cursor < totalSize {
+		out.WriteString("\tuint __pad")
+		writeInt(out, pad)
+		out.WriteString(";\n")
 		pad++
 		cursor += 4
 	}
-	return lines
 }
 
 func hlslCbufferFieldSizeBytes(t shaderir.Type) int {
@@ -546,7 +546,7 @@ type pipeWriter struct {
 	rawBindings          []bool
 	hasRawBindings       bool
 	storageHelpers       map[storageHelperKey]string
-	storageFuncs         []string
+	storageFuncsBuf      strings.Builder
 	storageErr           error
 	flatPrivReadHelpers  map[string]string
 	flatPrivWriteHelpers map[string]string
@@ -623,7 +623,66 @@ func (w *pipeWriter) emitFlatPrivAssignExpr(indent string, lhs shaderir.Expr, rh
 	return []string{fmt.Sprintf("%s%s(%s);", indent, w.flatPrivWriteHelper(ref), rhsExpr)}, true
 }
 
+var (
+	hlslStructNames = [16]string{
+		"S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7",
+		"S8", "S9", "S10", "S11", "S12", "S13", "S14", "S15",
+	}
+	hlslArrayNames = [16]string{
+		"A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7",
+		"A8", "A9", "A10", "A11", "A12", "A13", "A14", "A15",
+	}
+	hlslArrayRetNames = [16]string{
+		"R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7",
+		"R8", "R9", "R10", "R11", "R12", "R13", "R14", "R15",
+	}
+)
+
+func indexedName(prefix string, i int) string {
+	if i >= 0 && i < 16 {
+		switch prefix {
+		case "S":
+			return hlslStructNames[i]
+		case "A":
+			return hlslArrayNames[i]
+		case "R":
+			return hlslArrayRetNames[i]
+		}
+	}
+	return prefix + strconv.Itoa(i)
+}
+
 func (w *pipeWriter) valueTypeName(t shaderir.Type) string {
+	if len(w.valueTypes) <= 16 && w.valueNames == nil {
+		for i := range w.valueTypes {
+			if t.Equal(&w.valueTypes[i]) {
+				if t.Main == shaderir.Array {
+					return indexedName("A", i)
+				}
+				return indexedName("S", i)
+			}
+		}
+		for _, f := range t.Sub {
+			w.typeStr(f)
+		}
+		idx := len(w.valueTypes)
+		w.valueTypes = append(w.valueTypes, t)
+		prefix := "S"
+		if t.Main == shaderir.Array {
+			prefix = "A"
+		}
+		if len(w.valueTypes) > 16 {
+			w.valueNames = make(map[string]string, len(w.valueTypes)*2)
+			for i := range w.valueTypes {
+				p := "S"
+				if w.valueTypes[i].Main == shaderir.Array {
+					p = "A"
+				}
+				w.valueNames[w.valueTypes[i].String()] = indexedName(p, i)
+			}
+		}
+		return indexedName(prefix, idx)
+	}
 	key := t.String()
 	if n, ok := w.valueNames[key]; ok {
 		return n
@@ -635,7 +694,7 @@ func (w *pipeWriter) valueTypeName(t shaderir.Type) string {
 	if t.Main == shaderir.Array {
 		prefix = "A"
 	}
-	n := fmt.Sprintf("%s%d", prefix, len(w.valueTypes))
+	n := indexedName(prefix, len(w.valueTypes))
 	if w.valueNames == nil {
 		w.valueNames = map[string]string{}
 	}
@@ -645,12 +704,29 @@ func (w *pipeWriter) valueTypeName(t shaderir.Type) string {
 }
 
 func (w *pipeWriter) arrayReturnStruct(t shaderir.Type) string {
+	if len(w.arrayReturnTypes) <= 16 && w.arrayReturnNames == nil {
+		for i := range w.arrayReturnTypes {
+			if t.Equal(&w.arrayReturnTypes[i]) {
+				return indexedName("R", i)
+			}
+		}
+		w.typeStr(t)
+		idx := len(w.arrayReturnTypes)
+		w.arrayReturnTypes = append(w.arrayReturnTypes, t)
+		if len(w.arrayReturnTypes) > 16 {
+			w.arrayReturnNames = make(map[string]string, len(w.arrayReturnTypes)*2)
+			for i := range w.arrayReturnTypes {
+				w.arrayReturnNames[w.arrayReturnTypes[i].String()] = indexedName("R", i)
+			}
+		}
+		return indexedName("R", idx)
+	}
 	key := t.String()
 	if n, ok := w.arrayReturnNames[key]; ok {
 		return n
 	}
 	w.typeStr(t)
-	n := fmt.Sprintf("R%d", len(w.arrayReturnTypes))
+	n := indexedName("R", len(w.arrayReturnTypes))
 	if w.arrayReturnNames == nil {
 		w.arrayReturnNames = map[string]string{}
 	}
@@ -1307,7 +1383,30 @@ func (w *pipeWriter) emitPtrCopyCall(indent string, lhsExpr *shaderir.Expr, call
 	return lines, true
 }
 
+func (w *pipeWriter) isMatrixAssignLHS(lhs shaderir.Expr, env *blockEnv) bool {
+	if lhs.Type == shaderir.Index && len(lhs.Exprs) >= 2 {
+		if shaderir.TypeOf(&lhs.Exprs[0], env).IsMatrix() {
+			return true
+		}
+		if base := lhs.Exprs[0]; base.Type == shaderir.Index && len(base.Exprs) >= 2 {
+			if shaderir.TypeOf(&base.Exprs[0], env).IsMatrix() {
+				return true
+			}
+		}
+		return false
+	}
+	if lhs.Type == shaderir.FieldSelector && len(lhs.Exprs) >= 2 && lhs.Exprs[1].Type == shaderir.SwizzlingExpr && len(lhs.Exprs[1].Swizzling) == 1 {
+		if base := lhs.Exprs[0]; base.Type == shaderir.Index && len(base.Exprs) >= 2 {
+			return shaderir.TypeOf(&base.Exprs[0], env).IsMatrix()
+		}
+	}
+	return false
+}
+
 func (w *pipeWriter) emitMatrixAssign(indent string, lhs, rhs shaderir.Expr, env *blockEnv) ([]string, bool) {
+	if !w.isMatrixAssignLHS(lhs, env) {
+		return nil, false
+	}
 	return w.emitMatrixAssignExpr(indent, lhs, w.emitExpr(rhs, env), env)
 }
 
@@ -1626,9 +1725,9 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
 }
 
 func (w *pipeWriter) writeExpr(out *strings.Builder, e *shaderir.Expr, env *blockEnv) {
-	if w.hasRawBindings {
+	if w.hasRawBindings && (e.Type == shaderir.BindingVariable || e.Type == shaderir.FieldSelector || e.Type == shaderir.Index) {
 		if ref, ok := w.storageRef(*e, env); ok {
-			out.WriteString(w.storageLoad(ref))
+			w.writeStorageLoad(out, ref)
 			return
 		}
 	}

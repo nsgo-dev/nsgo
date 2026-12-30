@@ -82,17 +82,19 @@ type pipelineEntryNames struct {
 }
 
 type pipelineEntries struct {
-	base         shaderir.Program
-	baseBuiltins map[*fnInfo]bool
-	global       *scope
-	src          string
-	rayQuery     bool
-	initPriv     *shaderir.Func
-	vertices     []*fnDecl
-	fragments    []*fnDecl
-	computes     []*fnDecl
-	mu           sync.Mutex
-	programs     map[pipelineEntryNames]*shaderir.Program
+	base          shaderir.Program
+	baseBuiltins  map[*fnInfo]bool
+	global        *scope
+	builtins      *resolvedBuiltins
+	builtinFnBase int
+	src           string
+	rayQuery      bool
+	initPriv      *shaderir.Func
+	vertices      []*fnDecl
+	fragments     []*fnDecl
+	computes      []*fnDecl
+	mu            sync.Mutex
+	programs      map[pipelineEntryNames]*shaderir.Program
 }
 
 func (e *pipelineEntries) selectEntries(vertex, fragment, compute string) (*shaderir.Program, error) {
@@ -110,7 +112,7 @@ func (e *pipelineEntries) selectEntries(vertex, fragment, compute string) (*shad
 	p.Funcs = slices.Clone(e.base.Funcs)
 	compiledBuiltins := make(map[*fnInfo]bool, len(e.baseBuiltins))
 	maps.Copy(compiledBuiltins, e.baseBuiltins)
-	c := checker{user: len(e.src), pipeline: true, rayQuery: e.rayQuery, prog: &p, global: e.global, scope: e.global, initPriv: e.initPriv}
+	c := checker{user: len(e.src), pipeline: true, rayQuery: e.rayQuery, prog: &p, global: e.global, builtins: e.builtins, builtinFnBase: e.builtinFnBase, initPriv: e.initPriv}
 	err := catch(func() {
 		var entryInfos []*fnInfo
 		if vertex != "" {
@@ -155,8 +157,8 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 		rayQuery: m.rayQuery,
 		prog:     &shaderir.Program{},
 	}
-	c.global = &scope{names: make(map[string]*symbol, len(bm.structs)+len(bm.fns)+len(m.order)+8)}
-	c.scope = c.global
+	c.global = &scope{names: make(map[string]*symbol, len(m.order)+8)}
+	c.builtins = bm
 	c.uniforms = map[string]uniformInfo{}
 	p := c.prog
 
@@ -204,17 +206,6 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 			}
 			c.declare(d.name, d.pos, &symbol{kind: symType, t: ty{k: kStruct, st: st}})
 		}
-	}
-	builtinSyms := make([]symbol, len(bm.structs)+len(bm.fns))
-	for i, st := range bm.structs {
-		if c.global.names[st.name] != nil {
-			fail(st.decl.pos, "%s is declared twice", st.name)
-		}
-		sym := &builtinSyms[i]
-		sym.kind = symType
-		sym.t = ty{k: kStruct, st: st}
-		sym.name = st.name
-		c.global.names[st.name] = sym
 	}
 
 	// 2. Module-scope consts, var<private>, var<workgroup>, and @group/@binding resource variables.
@@ -401,25 +392,8 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 		}
 	}
 
-	// Register built-in helper signatures so built-in lowering can call them on demand.
-	c.fns = slices.Grow(c.fns, len(bm.fns))
-	builtinFns := make([]fnInfo, len(bm.fns))
-	for i, bf := range bm.fns {
-		if c.global.names[bf.decl.name] != nil {
-			fail(bf.decl.pos, "%s is declared twice", bf.decl.name)
-		}
-		info := &builtinFns[i]
-		info.decl = bf.decl
-		info.index = len(c.fns)
-		info.params = bf.params
-		info.ret = bf.ret
-		c.fns = append(c.fns, info)
-		sym := &builtinSyms[len(bm.structs)+i]
-		sym.kind = symFn
-		sym.fn = info
-		sym.name = bf.decl.name
-		c.global.names[bf.decl.name] = sym
-	}
+	// Record the base function index for lazily materialized built-in helpers.
+	c.builtinFnBase = len(c.fns)
 
 	if len(vertFns) == 0 && len(fragFns) == 0 && len(compFns) == 0 {
 		fail(0, "pipeline module defines no @vertex, @fragment, or @compute entry point")
@@ -467,15 +441,17 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 		base := *p
 		base.Funcs = slices.Clone(p.Funcs)
 		entries := &pipelineEntries{
-			base:         base,
-			baseBuiltins: maps.Clone(compiledBuiltins),
-			global:       c.global,
-			src:          src,
-			rayQuery:     m.rayQuery,
-			initPriv:     c.initPriv,
-			vertices:     vertFns,
-			fragments:    fragFns,
-			computes:     compFns,
+			base:          base,
+			baseBuiltins:  maps.Clone(compiledBuiltins),
+			global:        c.global,
+			builtins:      bm,
+			builtinFnBase: c.builtinFnBase,
+			src:           src,
+			rayQuery:      m.rayQuery,
+			initPriv:      c.initPriv,
+			vertices:      vertFns,
+			fragments:     fragFns,
+			computes:      compFns,
 		}
 		res.SelectEntries = entries.selectEntries
 	}

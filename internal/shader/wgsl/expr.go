@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
@@ -75,7 +76,10 @@ func vecFunc(t ty) shaderir.BuiltinFunc {
 }
 
 func builtinCall(f shaderir.BuiltinFunc, t ty, args ...shaderir.Expr) shaderir.Expr {
-	return mk(shaderir.Expr{Type: shaderir.Call, Exprs: append([]shaderir.Expr{{Type: shaderir.BuiltinFuncExpr, BuiltinFunc: f}}, args...)}, t)
+	exprs := make([]shaderir.Expr, 1+len(args))
+	exprs[0] = shaderir.Expr{Type: shaderir.BuiltinFuncExpr, BuiltinFunc: f}
+	copy(exprs[1:], args)
+	return mk(shaderir.Expr{Type: shaderir.Call, Exprs: exprs}, t)
 }
 
 // ir is v's IR: a constant written as a literal of its type.
@@ -156,6 +160,9 @@ func (c *checker) snapshotValue(v value, out *[]shaderir.Stmt) value {
 
 // mayChange reports whether one of hoists may change what e reads.
 func mayChange(e shaderir.Expr, hoists []hoist) bool {
+	if len(hoists) == 0 {
+		return false
+	}
 	switch e.Type {
 	case shaderir.LocalVariable:
 		if slices.ContainsFunc(hoists, func(h hoist) bool { return slices.Contains(h.roots, ptrRoot{kind: rootLocal, index: e.Index}) }) {
@@ -185,28 +192,49 @@ func (c *checker) ordered(x *callExpr, out *[]shaderir.Stmt) *callExpr {
 	if c.cur == nil || len(x.args) < 2 {
 		return x
 	}
-	vals := make([]value, len(x.args))
-	r := &callExpr{fn: x.fn, args: make([]expr, len(x.args))}
+	n := len(x.args)
+	var valsBuf [8]value
+	var vals []value
+	if n <= len(valsBuf) {
+		vals = valsBuf[:n]
+	} else {
+		vals = make([]value, n)
+	}
 	for i, a := range x.args {
 		var pre []shaderir.Stmt
 		before := len(c.cur.hoists)
 		vals[i] = c.expr(a, &pre)
-		for j := range i {
-			if mayChange(vals[j].e, c.cur.hoists[before:]) {
-				vals[j] = c.snapshotValue(vals[j], out)
+		if len(c.cur.hoists) > before {
+			added := c.cur.hoists[before:]
+			for j := range i {
+				if mayChange(vals[j].e, added) {
+					vals[j] = c.snapshotValue(vals[j], out)
+				}
 			}
 		}
-		*out = append(*out, pre...)
+		if len(pre) > 0 {
+			*out = append(*out, pre...)
+		}
 	}
+	vexprs := make([]valueExpr, n)
+	args := make([]expr, n)
 	for i, a := range x.args {
-		r.args[i] = &valueExpr{v: vals[i], pos: a.at()}
+		vexprs[i] = valueExpr{v: vals[i], pos: a.at()}
+		args[i] = &vexprs[i]
 	}
-	return r
+	return &callExpr{fn: x.fn, args: args}
 }
 
 func (c *checker) evalExprList(exprs []expr, out *[]shaderir.Stmt) []value {
-	vals := make([]value, len(exprs))
-	frozen := make([]bool, len(exprs))
+	n := len(exprs)
+	vals := make([]value, n)
+	var frozenBuf [8]bool
+	var frozen []bool
+	if n <= len(frozenBuf) {
+		frozen = frozenBuf[:n]
+	} else {
+		frozen = make([]bool, n)
+	}
 	for i, a := range exprs {
 		var argPre []shaderir.Stmt
 		v := c.expr(a, &argPre)
@@ -360,7 +388,7 @@ func (c *checker) loneCall(e expr) *callExpr {
 		case *litExpr:
 			return true
 		case *identExpr:
-			if sym := c.scope.lookup(x.name); sym != nil {
+			if sym := c.lookup(x.name); sym != nil {
 				switch {
 				case sym.t.k == kPtr, sym.kind == symPrivate, sym.kind == symWorkgroup, sym.kind == symBinding && sym.addrSpace != "uniform":
 					reads = true
@@ -380,7 +408,7 @@ func (c *checker) loneCall(e expr) *callExpr {
 			return apart(x.x, x.y)
 		case *callExpr:
 			name := x.fn.name
-			sym := c.scope.lookup(name)
+			sym := c.lookup(name)
 			if sym == nil || sym.kind != symFn {
 				if strings.HasPrefix(name, "atomic") {
 					return false
@@ -412,7 +440,7 @@ func (c *checker) loneCall(e expr) *callExpr {
 		}
 		return false
 	}
-	if !walk(e) || calls != 1 || reads && c.scope.lookup(call.fn.name).fn.writes {
+	if !walk(e) || calls != 1 || reads && c.lookup(call.fn.name).fn.writes {
 		return nil
 	}
 	return call
@@ -426,12 +454,65 @@ func (c *checker) callValue(x *callExpr, out *[]shaderir.Stmt, place callPlace) 
 	return v
 }
 
+var (
+	wgslSmallIntConsts = func() [65]constant.Value {
+		var a [65]constant.Value
+		for i := range a {
+			a[i] = constant.MakeInt64(int64(i))
+		}
+		return a
+	}()
+	wgslFloat0    = constant.MakeFloat64(0.0)
+	wgslFloat025  = constant.MakeFloat64(0.25)
+	wgslFloat05   = constant.MakeFloat64(0.5)
+	wgslFloat1    = constant.MakeFloat64(1.0)
+	wgslFloat2    = constant.MakeFloat64(2.0)
+	wgslFloat4    = constant.MakeFloat64(4.0)
+	wgslFloat8    = constant.MakeFloat64(8.0)
+	wgslFloat16   = constant.MakeFloat64(16.0)
+	wgslBoolTrue  = constant.MakeBool(true)
+	wgslBoolFalse = constant.MakeBool(false)
+)
+
+func exactFloatLiteral(s string) (constant.Value, bool) {
+	switch s {
+	case "0.0", "0.", ".0", "0.00", "0.000":
+		return wgslFloat0, true
+	case "0.25", ".25":
+		return wgslFloat025, true
+	case "0.5", ".5", "0.50":
+		return wgslFloat05, true
+	case "1.0", "1.", "1.00":
+		return wgslFloat1, true
+	case "2.0", "2.":
+		return wgslFloat2, true
+	case "4.0", "4.":
+		return wgslFloat4, true
+	case "8.0", "8.":
+		return wgslFloat8, true
+	case "16.0", "16.":
+		return wgslFloat16, true
+	}
+	return nil, false
+}
+
 func literal(t lexeme) value {
 	switch {
-	case t.text == "true" || t.text == "false":
-		return value{t: tBool, c: constant.MakeBool(t.text == "true")}
+	case t.text == "true":
+		return value{t: tBool, c: wgslBoolTrue}
+	case t.text == "false":
+		return value{t: tBool, c: wgslBoolFalse}
 	case t.kind == tInt:
-		x := constant.MakeFromLiteral(t.text, token.INT, 0)
+		var x constant.Value
+		if v, err := strconv.ParseInt(t.text, 0, 64); err == nil {
+			if v >= 0 && v < int64(len(wgslSmallIntConsts)) {
+				x = wgslSmallIntConsts[v]
+			} else {
+				x = constant.MakeInt64(v)
+			}
+		} else {
+			x = constant.MakeFromLiteral(t.text, token.INT, 0)
+		}
 		switch t.suffix {
 		case 'i':
 			return checkedInt(x, tI32, int(t.pos))
@@ -442,6 +523,12 @@ func literal(t lexeme) value {
 	}
 	if t.suffix == 'h' {
 		fail(int(t.pos), "f16 is not supported")
+	}
+	if x, ok := exactFloatLiteral(t.text); ok {
+		if t.suffix == 'f' {
+			return value{t: tF32, c: x}
+		}
+		return value{t: tAbsFloat, c: x}
 	}
 	x := constant.MakeFromLiteral(normalFloat(t.text), token.FLOAT, 0)
 	if x.Kind() == constant.Unknown {
@@ -477,7 +564,7 @@ func (c *checker) ident(x *identExpr, out *[]shaderir.Stmt) value {
 	if strings.HasPrefix(x.name, "__") && x.pos < c.user {
 		fail(x.pos, "%s is not declared", x.name)
 	}
-	sym := c.scope.lookup(x.name)
+	sym := c.lookup(x.name)
 	if sym == nil {
 		switch x.name {
 		case "uniforms":
@@ -524,10 +611,12 @@ func (c *checker) ident(x *identExpr, out *[]shaderir.Stmt) value {
 			}
 			return *sym.val
 		}
-		saved := c.scope
-		c.scope = c.global
+		savedLocalBase, savedMarkBase := c.localBase, c.markBase
+		c.localBase, c.markBase = len(c.locals), len(c.localMarks)
 		v := c.expr(sym.init, out)
-		c.scope = saved
+		c.locals = c.locals[:c.localBase]
+		c.localMarks = c.localMarks[:c.markBase]
+		c.localBase, c.markBase = savedLocalBase, savedMarkBase
 		if sym.t.k != kNone {
 			v = c.convert(v, sym.t, x.pos)
 		}
@@ -949,7 +1038,7 @@ var swizzleSets = []string{"xyzw", "rgba"}
 
 func (c *checker) member(x *memberExpr, out *[]shaderir.Stmt) value {
 	if id, ok := x.x.(*identExpr); ok {
-		if sym := c.scope.lookup(id.name); sym != nil && sym.kind == symBuiltin {
+		if sym := c.lookup(id.name); sym != nil && sym.kind == symBuiltin {
 			return c.builtinMember(id.name, x)
 		}
 	}
