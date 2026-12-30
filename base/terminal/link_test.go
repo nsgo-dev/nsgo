@@ -1,6 +1,11 @@
 package terminal
 
 import (
+	"bytes"
+	"encoding/base64"
+	"fmt"
+	"image"
+	"image/png"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -656,5 +661,82 @@ func TestLinkSchemesOptInCannotReenableRefused(t *testing.T) {
 	)
 	if !slices.Equal(app.OpenedURLs, wantOptIn) {
 		t.Errorf("LinkSchemes OpenedURLs = %v, want %v", app.OpenedURLs, wantOptIn)
+	}
+}
+
+func TestWindowsDrive(t *testing.T) {
+	for _, path := range []string{`C:\a`, `z:\a b\c`, `\\?\D:\a`} {
+		if !windowsDrive(path) {
+			t.Errorf("%s is not on a drive", path)
+		}
+	}
+	for _, path := range []string{``, `C:`, `C:a`, `\a`, `1:\a`, `\\host\share\f`, `\\?\UNC\host\share\f`, `\\?\GLOBALROOT\Device\Mup\host\share`, `\\.\UNC\host\share`,
+		`\\.\C:\a`, `\??\UNC\host\share`, `\??\C:\a`, `\\wsl$\Ubuntu\f`, `\\wsl.localhost\Ubuntu\f`, `\\localhost\C$\a`} {
+		if windowsDrive(path) {
+			t.Errorf("%s is on a drive", path)
+		}
+	}
+}
+
+// TestExistingPathNetwork checks that only files on drives are found. Its shares
+// are this machine's own.
+func TestExistingPathNetwork(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("paths of Windows")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "f"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	host := `localhost\` + strings.Replace(dir, ":", "$", 1)
+	slashed := filepath.ToSlash(host)
+	for _, raw := range []string{`\\` + host + `\f`, `//` + slashed + `/f`, `\/` + slashed + `\f`, `file:////` + slashed + `/f`, `\\?\UNC\` + host + `\f`, `//?/UNC/` + slashed + `/f`,
+		`\??\UNC\` + host + `\f`, `/??/UNC/` + slashed + `/f`, `\\.\UNC\` + host + `\f`, `\\?\GLOBALROOT\Device\Mup\` + host + `\f`} {
+		if got := existingPath(raw, dir); got != "" {
+			t.Errorf("%s is %s", raw, got)
+		}
+	}
+	if got := existingPath("f", `\\`+host); got != "" {
+		t.Errorf("a name in a directory of a share is %s", got)
+	}
+	if got := existingPath("f", dir); got != filepath.Join(dir, "f") {
+		t.Errorf("a name in a directory is %q", got)
+	}
+	for name, to := range map[string]string{"near": dir, "up": `..\` + filepath.Base(dir), "far": `\\` + host} {
+		if err := os.Symlink(to, filepath.Join(dir, name)); err != nil {
+			t.Skip(err) // needs a right or the developer mode
+		}
+		if got := existingPath(name+`\f`, dir); (got != "") != (name != "far") {
+			t.Errorf("through the link %s to %s: %q", name, to, got)
+		}
+	}
+}
+
+// TestImageFileOnDrive sends a terminal a picture by its path with the drive's
+// letter, which shows it, and without the letter, which does not.
+func TestImageFileOnDrive(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("paths of Windows")
+	}
+	var picture bytes.Buffer
+	if err := png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "picture.png")
+	if err := os.WriteFile(file, picture.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	term := newTerminal(t, Options{Conn: newRecordingConn()})
+	term.mu.Lock()
+	term.term.SetImageMediums(os.TempDir()) // as a local program's terminal does
+	term.mu.Unlock()
+	for id, path := range []string{file, strings.TrimPrefix(file, filepath.VolumeName(file))} {
+		term.write(fmt.Appendf(nil, "\x1b_Ga=t,i=%d,f=100,t=f;%s\x1b\\", id+1, base64.StdEncoding.EncodeToString([]byte(path))))
+		term.mu.Lock()
+		_, shown := term.term.Image(uint32(id + 1))
+		term.mu.Unlock()
+		if want := id == 0; shown != want {
+			t.Errorf("%s: shown is %t, want %t", path, shown, want)
+		}
 	}
 }

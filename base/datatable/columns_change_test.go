@@ -129,16 +129,16 @@ func TestDataTableHeaderFollowsTheColumns(t *testing.T) {
 	// As many columns as before, others in their places and with other props.
 	b.Title, b.NoResize, c.Sortable = "Bee", true, true
 	app.set(d, b, c)
-	want("with a new first column", "Beev+b Sort by Bee", "C=c+c Sort by C", "D=d+d Sort by D")
+	want("with a new first column", "D=d+d Sort by D", "Beev+b Sort by Bee", "C=c+c Sort by C")
 	app.Press("id:sort:d")
-	want("sorted by the new column", "Bee+b Sort by Bee", "C=c+c Sort by C", "D^=d+d Sort by D")
+	want("sorted by the new column", "D^=d+d Sort by D", "Bee+b Sort by Bee", "C=c+c Sort by C")
 	app.Press("Bee")
 	if s := app.ref.Selection(); s != (datatable.Selection{Row: -1, Column: 1}) {
 		t.Errorf("selection %+v after pressing Bee, want column 1", s)
 	}
 
 	app.set(c, d)
-	want("without the selected column", "C=c+c Sort by C", "D^=d+d Sort by D")
+	want("without the selected column", "D^=d+d Sort by D", "C=c+c Sort by C")
 	if s := app.ref.Selection(); s != datatable.NoTableSelection {
 		t.Errorf("selection %+v once its column is gone, want none", s)
 	}
@@ -201,4 +201,45 @@ func actionsOf(v *nsgotest.View) []core.AccessibilityAction {
 		return nil
 	}
 	return *v.Props.Actions
+}
+
+// TestDataTableNewColumnsShowWhereTheAppHasThem adds columns among those there are: each shows after the column before it in Columns, also once a user moved one.
+func TestDataTableNewColumnsShowWhereTheAppHasThem(t *testing.T) {
+	col := func(key string) datatable.Column { return datatable.Column{Key: key, Title: key, Width: 80} }
+	left := func(key string) datatable.Column { c := col(key); c.Fixed = true; return c }
+	right := func(key string) datatable.Column { c := left(key); c.FixedRight = true; return c }
+	var title func(v *nsgotest.View) string
+	title = func(v *nsgotest.View) string {
+		text := v.Text
+		for _, c := range v.Children {
+			text += title(c)
+		}
+		return text
+	}
+	shown := func(a *columnsApp) string {
+		views := a.Query("role:columnheader")
+		slices.SortFunc(views, func(x, y *nsgotest.View) int { return int(pageX(x) - pageX(y)) })
+		var keys []string
+		for _, v := range views {
+			keys = append(keys, title(v))
+		}
+		return strings.Join(keys, " ")
+	}
+	a := newColumnsApp(t, []datatable.Column{col("a"), col("d")})
+	for _, step := range []struct {
+		columns []datatable.Column
+		want    string
+	}{
+		{[]datatable.Column{col("a"), col("b"), col("c"), col("d")}, "a b c d"},
+		{[]datatable.Column{col("a"), col("d")}, "a d"},
+		{[]datatable.Column{col("a"), col("b"), col("d")}, "a b d"},
+		{[]datatable.Column{col("c"), col("a"), col("b"), col("d")}, "c a b d"},
+		{[]datatable.Column{left("b"), col("a"), right("d")}, "b a d"},
+		{[]datatable.Column{left("c"), left("b"), col("a"), right("d")}, "c b a d"},
+	} {
+		a.set(step.columns...)
+		if got := shown(a); got != step.want {
+			t.Errorf("the columns show as %q, want %q", got, step.want)
+		}
+	}
 }

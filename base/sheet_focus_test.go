@@ -241,3 +241,47 @@ func TestSheetCloseRestoresFocus(t *testing.T) {
 		})
 	}
 }
+
+// The focus an opening sheet takes is the app's move, as a dialog's: after a press it does not show, and the presses that follow are the pointer's.
+func TestSheetFocusIsNotTheKeyboards(t *testing.T) {
+	row := core.Style{Width: core.Pt(120), Height: core.Pt(30)}
+	for _, c := range []struct {
+		name  string
+		popup func(open func() bool, content core.Node) core.Node
+	}{
+		{"dialog", func(open func() bool, content core.Node) core.Node {
+			return base.Dialog{Open: open, Children: []core.Node{content}}
+		}},
+		{"sheet", func(open func() bool, content core.Node) core.Node {
+			return base.Sheet{Open: open, Children: []core.Node{content}}
+		}},
+	} {
+		for _, key := range []bool{false, true} {
+			var byKey []bool
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				open := core.NewSignal(cx, false)
+				first := row
+				first.FocusVisible = &core.Style{BorderWidth: 3}
+				return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+					core.View{TestID: "open", Role: core.RoleButton, Style: row, OnPress: func(core.PressEvent) { open.Set(true) }},
+					c.popup(open.Get, core.View{TestID: "first", Role: core.RoleButton, Style: first,
+						OnPress: func(e core.PressEvent) { byKey = append(byKey, e.Keyboard) }}),
+				}}
+			}, nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop}), nsgotest.Size(500, 500))
+			if key {
+				app.Key("tab")
+				app.Key("enter")
+			} else {
+				app.Press("id:open")
+			}
+			app.Advance(time.Second)
+			if v := app.Find("id:first"); !v.Focused || v.Style.BorderWidth > 0 != key {
+				t.Errorf("%s opened by a key %v: focused %v, focus shows %v", c.name, key, v.Focused, v.Style.BorderWidth > 0)
+			}
+			app.Press("id:first")
+			if len(byKey) != 1 || byKey[0] {
+				t.Errorf("%s opened by a key %v: a click pressed by the keyboard: %v, want one false", c.name, key, byKey)
+			}
+		}
+	}
+}

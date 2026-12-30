@@ -464,8 +464,8 @@ func (h HostEnvironment) over(env driver.Environment) driver.Environment {
 type Engine struct {
 	*runner
 	surface uint32
-	// modality is the input modality last reported (InputModality).
-	modality atomic.Uint32
+	// modality is the input modality last reported and the modalityEpoch it was reported in (InputModality).
+	modality atomic.Uint64
 	// frameWindow is the window state last queued (SetFrameWindow).
 	// The runner's mutex protects it.
 	frameWindow frameWindow
@@ -481,6 +481,8 @@ type runner struct {
 	host        HostEnvironment
 	messageQueue
 	stopped bool // protected by mu; stopped engines reject new messages
+	// modalityEpoch changes for the surfaces to report their next input whatever they reported last (InputModality).
+	modalityEpoch atomic.Uint32
 	// focusTimer is whether a timer will wake the engine for a blur that waits for its focus (heldBlur), protected by mu.
 	focusTimer bool
 	wake       chan struct{}
@@ -1025,9 +1027,9 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		commit := s.commit
 		s.commit = func() *driver.MountBatch {
 			b := commit()
-			if t.TakeFocusStarted() {
-				// The next press is reported even after another: it ends the place Tab goes on from.
-				e.modality.Store(0)
+			if started, own := t.TakeFocusStarted(), t.TakeOwnModality(); started || own {
+				// The next press is reported even after another: it ends the place Tab goes on from, and a focus the app moved as the keyboard does.
+				e.modalityEpoch.Add(1)
 			}
 			return b
 		}
@@ -1897,7 +1899,10 @@ func (e *Engine) enqueueKeyDown(ev driver.Event) *keyDownRequest {
 // (driver.ModalityKeyboard or ModalityPointer), as it changes: a backend
 // calls it for every key and press, before the focus moves they cause.
 func (e *Engine) InputModality(m uint32) {
-	if e != nil && e.modality.Swap(m) != m {
+	if e == nil {
+		return
+	}
+	if now := uint64(e.modalityEpoch.Load())<<32 | uint64(m); e.modality.Swap(now) != now {
 		e.Dispatch(driver.Event{Kind: driver.EventInputModality, Count: m})
 	}
 }

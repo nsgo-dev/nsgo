@@ -44,6 +44,11 @@ type Terminal struct {
 	scan          int
 	scanCtrl      []byte
 	scanAbandoned bool
+	// scanPath is the payload of a graphics command that names a file, while
+	// scanFile, for Effects.AllowFile.
+	scanPath []byte
+	scanFile bool
+	tempDir  string // of the images sent by temporary file
 	// activeProbe is non-nil only while feeding the byte that ends a
 	// handled a=q probe, so rewriteProbeReply rewrites only its reply.
 	// pendingProbe holds the decision written by observe so writeVT does not
@@ -180,6 +185,10 @@ type Effects struct {
 	// MoveRows runs write, output that moves rows of the primary screen as m
 	// tells and leaves their TrackedRefs behind.
 	MoveRows func(m RowMove, write func())
+	// AllowFile reports whether a Kitty graphics command may read the file it
+	// names (t=f, t=t), which is not opened or deleted otherwise. Nil allows
+	// any.
+	AllowFile func(path string) bool
 }
 
 // ProgramStatusState is a GhosttyProgramStatusState.
