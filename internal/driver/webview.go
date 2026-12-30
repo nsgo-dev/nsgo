@@ -603,6 +603,33 @@ func (p *WebSubresources) ContentRules() string {
 	return string(data)
 }
 
+// TopLevelRules is where Hosts lets a restricted view's top level go as a WebKit content rule list, as ContentRules is for subresources: block the top frame's http and https documents, then let those of the allowed hosts through.
+func (c *WebConfig) TopLevelRules() string {
+	rule := func(filter, action string) string {
+		data, _ := json.Marshal(filter)
+		return `{"trigger":{"url-filter":` + string(data) + `,"resource-type":["document"],"load-context":["top-frame"]},"action":{"type":"` + action + `"}}`
+	}
+	rules := []string{rule("^https?://", "block")}
+	for host := range strings.FieldsSeq(c.Hosts) {
+		host = strings.ToLower(strings.TrimSuffix(host, "."))
+		var re string
+		switch suffix, sub := strings.CutPrefix(host, "*."); {
+		case host == "*":
+			rules = append(rules, rule("^https?://", "ignore-previous-rules"))
+			continue
+		case sub:
+			re = `([^./:@]+\.)+` + regexp.QuoteMeta(suffix)
+		case strings.Contains(host, ":"):
+			re = `\[` + regexp.QuoteMeta(strings.Trim(host, "[]")) + `\]`
+		default:
+			re = regexp.QuoteMeta(host)
+		}
+		// The port ends at the path, so that a user name such as "allowed.example:1@" is not taken for the host.
+		rules = append(rules, rule(`^https?://([^/@]*@)?`+re+`\.?(:[0-9]*)?/`, "ignore-previous-rules"))
+	}
+	return "[" + strings.Join(rules, ",") + "]"
+}
+
 // ContentSecurityPolicy is p as a Content-Security-Policy for a document the platform writes itself: every fetch directive allows only p's sources, while the page's inline scripts and styles, which are no subresources, keep running.
 func (p *WebSubresources) ContentSecurityPolicy() string {
 	var sources []string
