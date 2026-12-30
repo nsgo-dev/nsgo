@@ -76,6 +76,40 @@ func TestInputPassesTabAndFunctionKeysToTheViewsAroundIt(t *testing.T) {
 	}
 }
 
+func TestKeysWhileComposingInACommandField(t *testing.T) {
+	for _, os := range []driver.OS{driver.OSMacOS, driver.OSIOS} {
+		t.Run(string(os), func(t *testing.T) {
+			var submits, commands int
+			a := Start(t, func(*core.Scope) core.Node {
+				submit := func(string) { submits++ }
+				return core.View{Children: []core.Node{
+					core.Input{TestID: "plain", OnSubmit: submit},
+					core.Input{TestID: "editor", OnSubmit: submit, OnTextCommand: func(string) { commands++ }},
+				}}
+			}, Environment(driver.Environment{OS: os}))
+			a.Focus("id:plain")
+			a.Compose("id:plain", "ni")
+			a.Key("enter")
+			if submits != 1 {
+				t.Fatal("the plain field lost Return")
+			}
+			a.Compose("id:plain", "")
+			a.Focus("id:editor")
+			a.Compose("id:editor", "ni")
+			a.Key("ctrl+a")
+			a.Key("enter")
+			if submits != 1 || commands != 0 {
+				t.Fatalf("while composing: %d submits, %d commands", submits, commands)
+			}
+			a.Key("escape")
+			a.Key("ctrl+a")
+			if commands != 1 {
+				t.Fatal("the editor lost the first command after Escape")
+			}
+		})
+	}
+}
+
 // Shift or Alt with Return breaks a multiline field's line where Return alone submits, and a single line takes Shift with it as Return.
 func TestShiftReturnBreaksTheLineOfAFieldThatSubmits(t *testing.T) {
 	for _, os := range []driver.OS{driver.OSMacOS, driver.OSWindows, driver.OSLinux, driver.OSWeb, driver.OSAndroid} {

@@ -20,6 +20,8 @@ type State struct {
 	// Inline says the control keeps what an input method composes in its
 	// text, so that Edited reports it as it changes, and not beside it.
 	Inline bool
+	// Until the first selection in the new text, selection belongs to the old text.
+	selectionPending bool
 	// Events is the field's mask (ItemEvents); Config its last ItemInput.
 	Events   driver.EventMask
 	Config   driver.InputConfig
@@ -42,8 +44,6 @@ type State struct {
 	held        *held  // what the app set during a composition
 	inText      string // Inline: the composition known holds, as Edited last reported it
 	selection   driver.TextRange
-	// Until the first selection in the new text, selection belongs to the old text.
-	selectionPending bool
 }
 
 // held is the value and the selection the app set last during a composition, each with its item's count.

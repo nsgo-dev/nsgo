@@ -1652,9 +1652,10 @@ func (a *App) press(key, code string) {
 		a.keyMatcher.Reset()
 		return
 	}
-	// Escape still reaches the field's composition cancellation below.
+	// Editors taking text commands can keep their bindings installed while
+	// the input method has the keys. Escape still cancels the composition below.
 	if k != "escape" && a.env != nil && (a.env.OS == driver.OSMacOS || a.env.OS == driver.OSIOS) {
-		if v := a.focusedView(); v != nil && v.Composing != "" {
+		if v := a.focusedView(); v != nil && v.Input.ReportTextCommands && v.Composing != "" {
 			a.keyMatcher.Reset()
 			return
 		}
