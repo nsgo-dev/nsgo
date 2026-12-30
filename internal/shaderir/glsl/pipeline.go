@@ -798,7 +798,38 @@ func (w *pipeWriter) registerStructs(t shaderir.Type) {
 	}
 }
 
+var glslStructNames = [16]string{
+	"S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7",
+	"S8", "S9", "S10", "S11", "S12", "S13", "S14", "S15",
+}
+
+func glslStructNameByIdx(i int) string {
+	if i >= 0 && i < len(glslStructNames) {
+		return glslStructNames[i]
+	}
+	return "S" + strconv.Itoa(i)
+}
+
 func (w *pipeWriter) structName(t shaderir.Type) string {
+	if len(w.structTypes) <= 16 && w.structNames == nil {
+		for i := range w.structTypes {
+			if t.Equal(&w.structTypes[i]) {
+				return glslStructNameByIdx(i)
+			}
+		}
+		for _, f := range t.Sub {
+			w.registerStructs(f)
+		}
+		idx := len(w.structTypes)
+		w.structTypes = append(w.structTypes, t)
+		if len(w.structTypes) > 16 {
+			w.structNames = make(map[string]string, len(w.structTypes)*2)
+			for i := range w.structTypes {
+				w.structNames[w.structTypes[i].String()] = glslStructNameByIdx(i)
+			}
+		}
+		return glslStructNameByIdx(idx)
+	}
 	key := t.String()
 	if n, ok := w.structNames[key]; ok {
 		return n
@@ -806,7 +837,7 @@ func (w *pipeWriter) structName(t shaderir.Type) string {
 	for _, f := range t.Sub {
 		w.registerStructs(f)
 	}
-	n := "S" + strconv.Itoa(len(w.structTypes))
+	n := glslStructNameByIdx(len(w.structTypes))
 	if w.structNames == nil {
 		w.structNames = map[string]string{}
 	}

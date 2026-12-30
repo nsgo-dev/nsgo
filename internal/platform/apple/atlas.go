@@ -154,7 +154,7 @@ func (p *player) composed(draw func()) {
 	}
 	cgContextSaveGState(p.ctx)
 	cgContextSetAlpha(p.ctx, 1)
-	cgContextBeginTransparency(p.ctx, 0)
+	p.beginUnbounded()
 	cgContextSaveGState(p.ctx)
 	cgContextSetBlendMode(p.ctx, 0)
 	cgContextSetAlpha(p.ctx, st.alpha)

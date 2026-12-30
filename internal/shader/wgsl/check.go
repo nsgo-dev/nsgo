@@ -21,14 +21,21 @@ type checker struct {
 	m *module
 	// user is the length of the app's source, before the built-ins: what
 	// lies past it may use the intrinsics and names starting with __.
-	user     int
-	pipeline bool
-	rayQuery bool
-	prog     *shaderir.Program
-	global   *scope
-	scope    *scope
-	fns      []*fnInfo
-	cur      *fnState
+	user          int
+	pipeline      bool
+	rayQuery      bool
+	prog          *shaderir.Program
+	global        *scope
+	builtins      *resolvedBuiltins
+	builtinFnBase int
+	locals        []localSym
+	localMarks    []int
+	localBase     int
+	markBase      int
+	localBuf      [16]localSym
+	markBuf       [8]int
+	fns           []*fnInfo
+	cur           *fnState
 	// nsh is the IR uniform holding time, progress and overflow;
 	// pictures how many textures the program reads.
 	nsh      int
@@ -84,22 +91,76 @@ type symbol struct {
 	name      string
 }
 
-type scope struct {
-	parent *scope
-	names  map[string]*symbol
+type localSym struct {
+	name string
+	sym  *symbol
 }
 
-func (s *scope) lookup(name string) *symbol {
-	for ; s != nil; s = s.parent {
-		if sym := s.names[name]; sym != nil {
-			return sym
+type scope struct {
+	names map[string]*symbol
+}
+
+func (c *checker) push() {
+	if c.locals == nil {
+		c.locals = c.localBuf[:0]
+		c.localMarks = c.markBuf[:0]
+	}
+	c.localMarks = append(c.localMarks, len(c.locals))
+}
+
+func (c *checker) pop() {
+	n := len(c.localMarks) - 1
+	mark := c.localMarks[n]
+	c.localMarks = c.localMarks[:n]
+	c.locals = c.locals[:mark]
+}
+
+func (c *checker) lookupBuiltin(name string) *symbol {
+	bm := c.builtins
+	if bm == nil {
+		return nil
+	}
+	if sym := bm.structSyms[name]; sym != nil {
+		return sym
+	}
+	if idx, ok := bm.fnIdx[name]; ok {
+		bf := bm.fns[idx]
+		info := &fnInfo{
+			decl:   bf.decl,
+			index:  c.builtinFnBase + idx,
+			params: bf.params,
+			ret:    bf.ret,
 		}
+		c.fns = append(c.fns, info)
+		sym := &symbol{kind: symFn, fn: info, name: bf.decl.name}
+		c.global.names[name] = sym
+		return sym
 	}
 	return nil
 }
 
-func (c *checker) push() { c.scope = &scope{parent: c.scope, names: map[string]*symbol{}} }
-func (c *checker) pop()  { c.scope = c.scope.parent }
+func (c *checker) lookupGlobal(name string) *symbol {
+	if sym := c.global.names[name]; sym != nil {
+		return sym
+	}
+	return c.lookupBuiltin(name)
+}
+
+func (c *checker) lookup(name string) *symbol {
+	for i := len(c.locals) - 1; i >= c.localBase; i-- {
+		if c.locals[i].name == name {
+			return c.locals[i].sym
+		}
+	}
+	return c.lookupGlobal(name)
+}
+
+func (c *checker) nextHelperIndex() int {
+	if c.builtins != nil {
+		return c.builtinFnBase + len(c.builtins.fns)
+	}
+	return len(c.fns)
+}
 
 func (c *checker) declare(name string, pos int, sym *symbol) {
 	if strings.HasPrefix(name, "__") && pos < c.user {
@@ -108,14 +169,33 @@ func (c *checker) declare(name string, pos int, sym *symbol) {
 	if _, ok := lookupBuiltinType(name); ok {
 		fail(pos, "%s is a type", name)
 	}
-	if c.scope.names[name] != nil {
-		fail(pos, "%s is declared twice", name)
+	if len(c.localMarks) == c.markBase {
+		if c.global.names[name] != nil {
+			fail(pos, "%s is declared twice", name)
+		}
+		if c.builtins != nil {
+			if stSym := c.builtins.structSyms[name]; stSym != nil {
+				fail(stSym.t.st.decl.pos, "%s is declared twice", name)
+			}
+			if idx, ok := c.builtins.fnIdx[name]; ok {
+				fail(c.builtins.fns[idx].decl.pos, "%s is declared twice", name)
+			}
+		}
+		if builtin(name) != nil && pos < c.user {
+			fail(pos, "%s is a built-in function", name)
+		}
+		sym.name = name
+		c.global.names[name] = sym
+		return
 	}
-	if c.scope == c.global && builtin(name) != nil && pos < c.user {
-		fail(pos, "%s is a built-in function", name)
+	mark := c.localMarks[len(c.localMarks)-1]
+	for i := mark; i < len(c.locals); i++ {
+		if c.locals[i].name == name {
+			fail(pos, "%s is declared twice", name)
+		}
 	}
 	sym.name = name
-	c.scope.names[name] = sym
+	c.locals = append(c.locals, localSym{name: name, sym: sym})
 }
 
 type privatePtrCall struct {
@@ -240,8 +320,8 @@ func mk(e shaderir.Expr, t ty) shaderir.Expr {
 // check checks the module and writes the program.
 func (c *checker) check() {
 	bm := nshBuiltins()
-	c.global = &scope{names: make(map[string]*symbol, len(bm.structs)+len(bm.fns)+len(c.m.order)+8)}
-	c.scope = c.global
+	c.global = &scope{names: make(map[string]*symbol, len(c.m.order)+8)}
+	c.builtins = bm
 	c.uniforms = map[string]uniformInfo{}
 	p := c.prog
 
@@ -266,17 +346,6 @@ func (c *checker) check() {
 		st := &structType{name: s.name, decl: s, builtin: s.pos >= c.user}
 		c.declare(s.name, s.pos, &symbol{kind: symType, t: ty{k: kStruct, st: st}})
 	}
-	builtinSyms := make([]symbol, len(bm.structs)+len(bm.fns))
-	for i, st := range bm.structs {
-		if c.global.names[st.name] != nil {
-			fail(st.decl.pos, "%s is declared twice", st.name)
-		}
-		sym := &builtinSyms[i]
-		sym.kind = symType
-		sym.t = ty{k: kStruct, st: st}
-		sym.name = st.name
-		c.global.names[st.name] = sym
-	}
 	for _, g := range c.m.globals {
 		switch {
 		case g.kind == "var" && g.space == "private":
@@ -297,7 +366,7 @@ func (c *checker) check() {
 			constSyms = append(constSyms, sym)
 		}
 	}
-	c.fns = make([]*fnInfo, 0, len(c.m.fns)+len(bm.fns))
+	c.fns = make([]*fnInfo, 0, len(c.m.fns)+4)
 	for _, f := range c.m.fns {
 		for _, a := range f.attrs {
 			switch a.name {
@@ -310,23 +379,7 @@ func (c *checker) check() {
 		c.declare(f.name, f.pos, &symbol{kind: symFn, fn: info})
 	}
 	userFnCount := len(c.fns)
-	builtinFns := make([]fnInfo, len(bm.fns))
-	for i, bf := range bm.fns {
-		if c.global.names[bf.decl.name] != nil {
-			fail(bf.decl.pos, "%s is declared twice", bf.decl.name)
-		}
-		info := &builtinFns[i]
-		info.decl = bf.decl
-		info.index = len(c.fns)
-		info.params = bf.params
-		info.ret = bf.ret
-		c.fns = append(c.fns, info)
-		sym := &builtinSyms[len(bm.structs)+i]
-		sym.kind = symFn
-		sym.fn = info
-		sym.name = bf.decl.name
-		c.global.names[bf.decl.name] = sym
-	}
+	c.builtinFnBase = userFnCount
 
 	// Pass 2: resolve aliases, structs, uniforms, consts, user function signatures, and var<private> globals.
 	for _, a := range c.m.aliases {
@@ -396,11 +449,11 @@ func (c *checker) check() {
 			queue = append(queue, f)
 		}
 	}
-	for _, f := range c.fns {
-		if f.decl.pos < c.user || f.decl.name == "__nsh_fragment" {
-			enqueue(f)
-		}
+	entry := c.lookupGlobal("__nsh_fragment").fn
+	for _, f := range c.fns[:userFnCount] {
+		enqueue(f)
 	}
+	enqueue(entry)
 	for _, f := range initCalls {
 		enqueue(f)
 	}
@@ -419,14 +472,13 @@ func (c *checker) check() {
 	c.checkPrivateAlias(c.fns)
 	c.checkEntryUniformity(shade.fn, "", nil)
 	var userHelpers []*fnInfo
-	for _, f := range c.fns {
-		if f != shade.fn && f.decl.pos < c.user {
+	for _, f := range c.fns[:userFnCount] {
+		if f != shade.fn {
 			userHelpers = append(userHelpers, f)
 		}
 	}
 	c.checkHelperUniformity(userHelpers)
 
-	entry := c.global.names["__nsh_fragment"].fn
 	var stmts []shaderir.Stmt
 	if initPriv != nil {
 		stmts = append(stmts, shaderir.Stmt{
@@ -519,7 +571,7 @@ func (c *checker) initPrivates(syms []*symbol) (*shaderir.Func, []*fnInfo) {
 	if len(syms) == 0 {
 		return nil, nil
 	}
-	info := &fnInfo{index: len(c.fns)}
+	info := &fnInfo{index: c.nextHelperIndex()}
 	top := &shaderir.Block{}
 	c.cur = &fnState{info: info, top: top}
 	c.inInit = true
@@ -679,7 +731,7 @@ func (c *checker) resolveType(t *typeExpr) ty {
 		}
 		return bt
 	}
-	if sym := c.scope.lookup(t.name); sym != nil && sym.kind == symType {
+	if sym := c.lookup(t.name); sym != nil && sym.kind == symType {
 		if sym.alias != nil {
 			c.resolveAlias(sym)
 		}
@@ -907,8 +959,10 @@ func (c *checker) compiled(f *fnInfo) shaderir.Func {
 	if fn, ok := c.bodies[f]; ok {
 		return fn
 	}
-	cur, scope, depth := c.cur, c.scope, c.depth
-	c.scope, c.depth = c.global, 0
+	cur, depth := c.cur, c.depth
+	savedLocalBase, savedMarkBase := c.localBase, c.markBase
+	c.localBase, c.markBase = len(c.locals), len(c.localMarks)
+	c.depth = 0
 	f.state = 1
 	fn := c.function(f)
 	for _, g := range f.calls {
@@ -917,7 +971,10 @@ func (c *checker) compiled(f *fnInfo) shaderir.Func {
 		f.waits = f.waits || g.waits
 	}
 	f.state = 2
-	c.cur, c.scope, c.depth = cur, scope, depth
+	c.locals = c.locals[:c.localBase]
+	c.localMarks = c.localMarks[:c.markBase]
+	c.localBase, c.markBase = savedLocalBase, savedMarkBase
+	c.cur, c.depth = cur, depth
 	if c.bodies == nil {
 		c.bodies = map[*fnInfo]shaderir.Func{}
 	}
@@ -1246,9 +1303,9 @@ func (c *checker) decl(s *declStmt, out *[]shaderir.Stmt) {
 		if s.init == nil {
 			fail(s.pos, "the const %s has no value", s.name)
 		}
-		saved := c.scope
+		savedLocals, savedMarks := len(c.locals), len(c.localMarks)
 		sym := c.constSymbol(s)
-		c.scope = saved
+		c.locals, c.localMarks = c.locals[:savedLocals], c.localMarks[:savedMarks]
 		if sym.t.k == kPtr {
 			fail(s.pos, "const %s cannot have a pointer type", s.name)
 		}
@@ -1450,7 +1507,7 @@ func (c *checker) ref(e expr, out *[]shaderir.Stmt) value {
 		}
 	}
 	if id, ok := root.(*identExpr); ok {
-		if sym := c.scope.lookup(id.name); sym != nil && sym.kind == symConst {
+		if sym := c.lookup(id.name); sym != nil && sym.kind == symConst {
 			fail(e.at(), "the value cannot be assigned: declare it with var")
 		}
 	}

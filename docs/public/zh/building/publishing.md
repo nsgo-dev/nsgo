@@ -23,7 +23,7 @@ curl -fsSL https://github.com/me/hello/releases/latest/download/install.sh | sh 
 irm https://github.com/me/hello/releases/latest/download/install.ps1 | iex         # Windows
 ```
 
-脚本先校验校验和，再使用磁盘映像、Linux 包管理器或静默的 Windows 安装程序。`HELLO_VERSION=1.1.0`（你的应用名大写）指定版本。
+脚本先校验校验和，再使用磁盘映像、Linux 包管理器或静默的 Windows 安装程序。`HELLO_VERSION=1.1.0`（你的应用名大写）指定版本。脚本覆盖 `build.targets` 中的所有桌面系统，所以多台机器用 `-target` 各构建一部分时，上传其中任意一台的脚本即可。
 
 ## 发布到 itch.io
 

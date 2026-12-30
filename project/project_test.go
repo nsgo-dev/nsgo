@@ -247,6 +247,9 @@ func TestLoadDefaults(t *testing.T) {
 	if want := []string{"macos_" + arch}; !slices.Equal(cfg.Build.Targets, want) {
 		t.Errorf("Build.Targets = %v, want %v", cfg.Build.Targets, want)
 	}
+	if got := cfg.DeclaredTargets(); got != nil {
+		t.Errorf("DeclaredTargets() = %v, want none without build.targets", got)
+	}
 }
 
 func TestLoadExplicitFieldsAndPaths(t *testing.T) {
@@ -848,6 +851,11 @@ launch_screen:
 	}
 	if !slices.Contains(cfg.Build.Targets, "web") || !slices.Contains(cfg.Build.Targets, "macos_arm64") {
 		t.Errorf("expanded all targets missing expected entries: %v", cfg.Build.Targets)
+	}
+	expanded := cfg.Build.Targets
+	cfg.Build.Targets = []string{"web"}
+	if got := cfg.DeclaredTargets(); !slices.Equal(got, expanded) {
+		t.Errorf("DeclaredTargets() = %v after replacing Build.Targets, want %v", got, expanded)
 	}
 	if cfg.LaunchScreen == nil || cfg.LaunchScreen.Color() != 0xff14a7cd || cfg.LaunchScreen.Dark.Color() != 0xff000000 {
 		t.Errorf("LaunchScreen colors = %#x / %#x", cfg.LaunchScreen.Color(), cfg.LaunchScreen.Dark.Color())

@@ -1,6 +1,9 @@
 package wgsl
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // The syntax tree: what parse reads, with each node's byte offset in the
 // source, which check turns into the IR.
@@ -209,7 +212,78 @@ type parser struct {
 	toks      []lexeme
 	i         int
 	pipeline  bool
-	templates map[int]bool // templateLists of toks
+	templates []int32 // templateLists of toks, sorted when len > 8
+
+	identSlab    []identExpr
+	litSlab      []litExpr
+	binarySlab   []binaryExpr
+	callSlab     []callExpr
+	memberSlab   []memberExpr
+	typeSlab     []typeExpr
+	declSlab     []declStmt
+	assignSlab   []assignStmt
+	exprListSlab []expr
+	anyListSlab  []any
+	stmtListSlab []stmt
+}
+
+func allocAST[T any](slab *[]T, capHint int) *T {
+	if len(*slab) == cap(*slab) {
+		*slab = make([]T, 0, capHint)
+	}
+	i := len(*slab)
+	*slab = (*slab)[:i+1]
+	return &(*slab)[i]
+}
+
+func (p *parser) allocExprs(src []expr) []expr {
+	n := len(src)
+	if n == 0 {
+		return nil
+	}
+	if len(p.exprListSlab)+n > cap(p.exprListSlab) {
+		p.exprListSlab = make([]expr, 0, max(n, 16))
+	}
+	start := len(p.exprListSlab)
+	p.exprListSlab = append(p.exprListSlab, src...)
+	return p.exprListSlab[start : start+n : start+n]
+}
+
+func (p *parser) allocAnys(src []any) []any {
+	n := len(src)
+	if n == 0 {
+		return nil
+	}
+	if len(p.anyListSlab)+n > cap(p.anyListSlab) {
+		p.anyListSlab = make([]any, 0, max(n, 8))
+	}
+	start := len(p.anyListSlab)
+	p.anyListSlab = append(p.anyListSlab, src...)
+	return p.anyListSlab[start : start+n : start+n]
+}
+
+func (p *parser) allocStmts(src []stmt) []stmt {
+	n := len(src)
+	if n == 0 {
+		return nil
+	}
+	if len(p.stmtListSlab)+n > cap(p.stmtListSlab) {
+		p.stmtListSlab = make([]stmt, 0, max(n, 16))
+	}
+	start := len(p.stmtListSlab)
+	p.stmtListSlab = append(p.stmtListSlab, src...)
+	return p.stmtListSlab[start : start+n : start+n]
+}
+
+func (p *parser) isTemplatePos(pos int32) bool {
+	if len(p.templates) == 0 {
+		return false
+	}
+	if len(p.templates) <= 8 {
+		return slices.Contains(p.templates, pos)
+	}
+	_, ok := slices.BinarySearch(p.templates, pos)
+	return ok
 }
 
 func parse(src string) (*module, error) {
@@ -510,7 +584,8 @@ func isTemplateName(name string) bool {
 
 func (p *parser) typ() *typeExpr {
 	name := p.ident()
-	t := &typeExpr{name: name.text, pos: int(name.pos)}
+	t := allocAST(&p.typeSlab, 16)
+	*t = typeExpr{name: name.text, pos: int(name.pos)}
 	if p.is("<") {
 		t.args = p.template()
 	}
@@ -521,7 +596,8 @@ func (p *parser) typ() *typeExpr {
 // cannot be (an array's length).
 func (p *parser) template() []any {
 	p.expect("<")
-	var args []any
+	var argsBuf [4]any
+	args := argsBuf[:0]
 	for {
 		if t := p.peek(); t.kind == tIdent && !isReserved(t.text) && !p.isCallAfterIdent() && t.text != "true" && t.text != "false" {
 			args = append(args, p.typ())
@@ -537,7 +613,7 @@ func (p *parser) template() []any {
 		}
 	}
 	p.closeTemplate()
-	return args
+	return p.allocAnys(args)
 }
 
 // isCallAfterIdent reports whether the identifier at the cursor is called
@@ -569,15 +645,17 @@ func (p *parser) block() *block {
 	t := p.expect("{")
 	b := &block{pos: int(t.pos)}
 	if !p.is("}") {
-		b.stmts = make([]stmt, 0, 4)
-	}
-	for !p.is("}") {
-		if p.peek().kind == tEOF {
-			fail(int(p.peek().pos), "the block is not closed")
+		var stmtsBuf [16]stmt
+		stmts := stmtsBuf[:0]
+		for !p.is("}") {
+			if p.peek().kind == tEOF {
+				fail(int(p.peek().pos), "the block is not closed")
+			}
+			if s := p.stmt(); s != nil {
+				stmts = append(stmts, s)
+			}
 		}
-		if s := p.stmt(); s != nil {
-			b.stmts = append(b.stmts, s)
-		}
+		b.stmts = p.allocStmts(stmts)
 	}
 	p.expect("}")
 	return b
@@ -659,7 +737,9 @@ func (p *parser) simple() stmt {
 	case p.is("_"):
 		p.next()
 		p.expect("=")
-		return &assignStmt{op: "=", rhs: p.expr(), pos: int(t.pos)}
+		s := allocAST(&p.assignSlab, 8)
+		*s = assignStmt{op: "=", rhs: p.expr(), pos: int(t.pos)}
+		return s
 	}
 	lhs := p.unary()
 	op := p.peek()
@@ -667,7 +747,9 @@ func (p *parser) simple() stmt {
 		switch op.text {
 		case "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=":
 			p.next()
-			return &assignStmt{lhs: lhs, op: op.text, rhs: p.expr(), pos: int(t.pos)}
+			s := allocAST(&p.assignSlab, 8)
+			*s = assignStmt{lhs: lhs, op: op.text, rhs: p.expr(), pos: int(t.pos)}
+			return s
 		case "++", "--":
 			p.next()
 			return &incStmt{lhs: lhs, op: op.text, pos: int(t.pos)}
@@ -682,7 +764,8 @@ func (p *parser) simple() stmt {
 
 func (p *parser) decl() *declStmt {
 	t := p.next()
-	d := &declStmt{kind: t.text, pos: int(t.pos)}
+	d := allocAST(&p.declSlab, 8)
+	*d = declStmt{kind: t.text, pos: int(t.pos)}
 	if t.text == "var" && p.is("<") {
 		p.next()
 		d.space = p.ident().text
@@ -854,12 +937,15 @@ func (p *parser) binary(min int) (expr, lexeme) {
 		if !takesBare(t.text, right.text) {
 			failMix(int(right.pos), t, right)
 		}
-		if next := p.peek(); p.templates != nil && p.templates[int(t.pos)] {
+		if t.text == "<" && p.isTemplatePos(t.pos) {
+			next := p.peek()
 			if nextPrec, ok := binaryPrecedence(next.text); next.kind != tPunct || !ok || nextPrec != precRelational {
 				fail(int(t.pos), "WGSL reads this < and the > after it as a template list: add parentheses around the comparison")
 			}
 		}
-		x, last = &binaryExpr{op: t.text, x: x, y: y, pos: int(t.pos)}, t
+		be := allocAST(&p.binarySlab, 16)
+		*be = binaryExpr{op: t.text, x: x, y: y, pos: int(t.pos)}
+		x, last = be, t
 	}
 }
 
@@ -892,9 +978,12 @@ func failMix(pos int, first, second lexeme) {
 }
 
 // templateLists returns the positions of the < that open a template list by WGSL's rules, which look only at the tokens: a < after an identifier with a > to match, whatever the identifier names.
-func templateLists(toks []lexeme) map[int]bool {
-	type open struct{ pos, depth int }
-	var found map[int]bool
+func templateLists(toks []lexeme) []int32 {
+	type open struct {
+		pos   int32
+		depth int
+	}
+	var found []int32
 	var pendingBuf [8]open
 	pending := pendingBuf[:0]
 	depth := 0
@@ -910,17 +999,14 @@ func templateLists(toks []lexeme) map[int]bool {
 		switch t.text {
 		case "<":
 			if i > 0 && toks[i-1].kind == tIdent {
-				pending = append(pending, open{int(t.pos), depth})
+				pending = append(pending, open{t.pos, depth})
 			}
 		case ">", ">>", ">=", ">>=":
 			closed := false
 			for range strings.Count(t.text, ">") {
 				n := len(pending)
 				if closed = n > 0 && pending[n-1].depth == depth; closed {
-					if found == nil {
-						found = make(map[int]bool, 8)
-					}
-					found[pending[n-1].pos] = true
+					found = append(found, pending[n-1].pos)
 					pending = pending[:n-1]
 				}
 			}
@@ -938,6 +1024,9 @@ func templateLists(toks []lexeme) map[int]bool {
 			pending, depth = pending[:0], 0
 		}
 	}
+	if len(found) > 8 {
+		slices.Sort(found)
+	}
 	return found
 }
 
@@ -945,10 +1034,7 @@ func (p *parser) unary() expr {
 	t := p.peek()
 	if t.kind == tPunct {
 		switch t.text {
-		case "-", "!", "~":
-			p.next()
-			return &unaryExpr{op: t.text, x: p.unary(), pos: int(t.pos)}
-		case "&", "*":
+		case "-", "!", "~", "&", "*":
 			p.next()
 			return &unaryExpr{op: t.text, x: p.unary(), pos: int(t.pos)}
 		}
@@ -961,27 +1047,40 @@ func (p *parser) primary() expr {
 	switch t.kind {
 	case tInt, tFloat:
 		p.next()
-		return &litExpr{tok: t}
+		l := allocAST(&p.litSlab, 16)
+		*l = litExpr{tok: t}
+		return l
 	case tIdent:
 		if t.text == "true" || t.text == "false" {
 			p.next()
-			return &litExpr{tok: t}
+			l := allocAST(&p.litSlab, 16)
+			*l = litExpr{tok: t}
+			return l
 		}
 		p.next()
 		if isTemplateName(t.text) && p.is("<") {
-			fn := &typeExpr{name: t.text, args: p.template(), pos: int(t.pos)}
+			fn := allocAST(&p.typeSlab, 16)
+			*fn = typeExpr{name: t.text, args: p.template(), pos: int(t.pos)}
 			if p.is("(") {
-				return &callExpr{fn: fn, args: p.args()}
+				c := allocAST(&p.callSlab, 16)
+				*c = callExpr{fn: fn, args: p.args()}
+				return c
 			}
 			fail(int(t.pos), "the type %s is not called", t.text)
 		}
 		if p.is("(") {
-			return &callExpr{fn: &typeExpr{name: t.text, pos: int(t.pos)}, args: p.args()}
+			fn := allocAST(&p.typeSlab, 16)
+			*fn = typeExpr{name: t.text, pos: int(t.pos)}
+			c := allocAST(&p.callSlab, 16)
+			*c = callExpr{fn: fn, args: p.args()}
+			return c
 		}
 		if isReserved(t.text) {
 			fail(int(t.pos), "expected an expression, found %s", describe(t))
 		}
-		return &identExpr{name: t.text, pos: int(t.pos)}
+		id := allocAST(&p.identSlab, 24)
+		*id = identExpr{name: t.text, pos: int(t.pos)}
+		return id
 	case tPunct:
 		if t.text == "(" {
 			p.next()
@@ -1000,21 +1099,13 @@ func (p *parser) args() []expr {
 		p.next()
 		return nil
 	}
-	first := p.expr()
-	if !p.accept(",") || p.is(")") {
-		p.expect(")")
-		return []expr{first}
-	}
-	args := make([]expr, 1, 4)
-	args[0] = first
-	for {
+	var argsBuf [8]expr
+	args := append(argsBuf[:0], p.expr())
+	for p.accept(",") && !p.is(")") {
 		args = append(args, p.expr())
-		if !p.accept(",") || p.is(")") {
-			break
-		}
 	}
 	p.expect(")")
-	return args
+	return p.allocExprs(args)
 }
 
 func (p *parser) postfix(x expr) expr {
@@ -1026,7 +1117,9 @@ func (p *parser) postfix(x expr) expr {
 			if name.kind != tIdent {
 				fail(int(name.pos), "expected a member's name, found %s", describe(name))
 			}
-			x = &memberExpr{x: x, name: name.text, pos: int(name.pos)}
+			m := allocAST(&p.memberSlab, 16)
+			*m = memberExpr{x: x, name: name.text, pos: int(name.pos)}
+			x = m
 		case p.accept("["):
 			i := p.expr()
 			p.expect("]")

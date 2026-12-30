@@ -76,8 +76,7 @@ type testSurface struct {
 	s       *surface
 	own     *surface
 	test    *testWindow
-	fixed   bool // act on s even when another window is main
-	hovered []objc.ID
+	fixed   bool  // act on s even when another window is main
 	pressed *view // native responder for the current offscreen mouse sequence
 	clicks  testhost.Clicks
 	pressID int // the last press's marker, read and written on the main thread
@@ -838,29 +837,9 @@ func (t *testSurface) trackHover(at driver.Point) []objc.ID {
 	if at.X >= 0 && at.Y >= 0 {
 		hit = t.s.hitAt(loc)
 	}
+	// Press and drag can enter views before the first explicit Hover. Follow the surface's current hit path even when the test window is ordered.
 	under := t.hoverPath(hit)
-	if t.offscreen() {
-		// Press and Drag already update the surface's hover state.
-		// HoverOut must leave those views too, even on its first step.
-		t.s.pickHit(hit, t.s.native.Send(selSuperview), loc, false, false)
-	} else {
-		in := func(list []objc.ID, n objc.ID) bool {
-			return slices.Contains(list, n)
-		}
-		for _, n := range t.hovered {
-			// A view the app removed since is gone with its events.
-			if v := views[n]; v != nil && v.native == n && !in(under, n) {
-				n.Send(sel("mouseExited:"), objc.ID(0))
-			}
-		}
-		for _, u := range slices.Backward(under) {
-			// A view this test hovered last may have been left since: a press elsewhere moves the test's pointer, and the window picks again from it when its content moves. The pointer coming back enters it again, as its tracking area would.
-			if !in(t.hovered, u) || !views[u].over {
-				u.Send(sel("mouseEntered:"), objc.ID(0))
-			}
-		}
-		t.hovered = under
-	}
+	t.s.pickHit(hit, t.s.native.Send(selSuperview), loc, false, false)
 	return under
 }
 

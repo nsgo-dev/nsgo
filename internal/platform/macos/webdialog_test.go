@@ -15,6 +15,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
 // TestWebDialogs answers what a page asks the user, alert, confirm, prompt and a file input, in the sheets they show, and closes the view and the window under them: WebKit raises an exception, which ends the process, for a handler nobody called (#5698).
@@ -41,6 +42,7 @@ func TestWebDialogs(t *testing.T) {
 		testWebFileInput(t)
 		testWebDialogsUnseen(t)
 		testSecureAlertField(t)
+		testAlertCaretWaitsForFocus(t)
 	})
 }
 
@@ -281,7 +283,7 @@ func testSecureAlertField(t *testing.T) {
 			editor = field.Send(sel("currentEditor"))
 			return editor != 0 && objc.Send[apple.NSRange](editor, sel("selectedRange")) == apple.NSRange{Location: 7}
 		}, 5*time.Second) {
-			t.Fatalf("secure %v: the caret is not after the text", secure)
+			t.Fatalf("secure %v: the caret is not after the text: the field has an editor: %v, which selects %+v", secure, editor != 0, objc.Send[apple.NSRange](editor, sel("selectedRange")))
 		}
 		if secure {
 			editor.Send(sel("selectAll:"), objc.ID(0))
@@ -308,5 +310,53 @@ func testSecureAlertField(t *testing.T) {
 		if ev := <-events; ev.Text != "hunter2" || !ev.Finished {
 			t.Errorf("secure %v: answered %+v, want the text", secure, ev)
 		}
+	}
+}
+
+// testAlertCaretWaitsForFocus places the caret of alerts whose field takes the focus only later, as in a sheet of an inactive app on macOS 26 (#7371): it waits for the field's editor, and an alert answered before that leaves nothing waiting.
+func testAlertCaretWaitsForFocus(t *testing.T) {
+	s, _, closeOwner := panelTestOwner(t, "visible")
+	defer closeOwner()
+	for _, c := range []struct {
+		name     string
+		in       driver.AlertInput
+		answered bool
+		want     apple.NSRange
+	}{
+		{"a secure field", driver.AlertInput{Value: "hunter2", Secure: true}, false, apple.NSRange{Location: 7}},
+		{"a required field", driver.AlertInput{Value: "hunter2", Required: true}, false, apple.NSRange{Location: 7}},
+		{"a field to be selected", driver.AlertInput{Value: "hunter2", SelectAll: true}, false, apple.NSRange{Length: 7}},
+		{"an answered alert", driver.AlertInput{Value: "hunter2"}, true, apple.NSRange{Length: 7}},
+	} {
+		alert := objc.ID(apple.Class("NSAlert")).Send(selNew)
+		alert.Send(sel("addButtonWithTitle:"), apple.NSString("Unlock"))
+		field, placeCaret, stop := alertField(alert, &driver.AlertConfig{Input: &c.in, Actions: []driver.AlertAction{{Label: "Unlock"}}}, []int{0})
+		placeCaret()
+		turns := 0
+		panelTestPump(func() bool { turns++; return turns > 5 }, 5*time.Second)
+		if field.Send(sel("currentEditor")) != 0 {
+			t.Fatalf("%s: the field has the focus before the alert shows", c.name)
+		}
+		if c.answered {
+			stop()
+		}
+		done := objcblock.New(func(objc.Block, int) {})
+		alert.Send(sel("beginSheetModalForWindow:completionHandler:"), s.window, done)
+		done.Release()
+		selected := func() apple.NSRange {
+			return objc.Send[apple.NSRange](field.Send(sel("currentEditor")), sel("selectedRange"))
+		}
+		panelTestPump(func() bool { return field.Send(sel("currentEditor")) != 0 && selected() == c.want }, 5*time.Second)
+		turns = 0
+		panelTestPump(func() bool { turns++; return turns > 5 }, 5*time.Second)
+		if got := selected(); got != c.want {
+			t.Errorf("%s: selects %d characters from %d on, want %d from %d on", c.name, got.Length, got.Location, c.want.Length, c.want.Location)
+		}
+		stop()
+		s.window.Send(sel("endSheet:"), alert.Send(selWindow))
+		if !panelTestPump(func() bool { return s.window.Send(sel("attachedSheet")) == 0 }, 5*time.Second) {
+			t.Fatalf("%s: the sheet does not close", c.name)
+		}
+		alert.Send(selRelease)
 	}
 }

@@ -170,6 +170,8 @@ type Config struct {
 
 	idDefault  bool
 	allTargets bool
+	// declaredTargets is nsgo.yaml's build.targets expanded, nil when it names none.
+	declaredTargets []string
 }
 
 // Registry is one custom registry entry declared under nsgo.yaml's registries map.
@@ -1463,7 +1465,8 @@ func (c *Config) Validate() error {
 			*path = c.Resolve(*path)
 		}
 	}
-	if len(c.Build.Targets) == 0 {
+	declared := len(c.Build.Targets) > 0
+	if !declared {
 		c.Build.Targets = []string{"macos_" + goArchName(runtime.GOARCH)}
 	}
 	if slices.Contains(c.Build.Targets, "all") {
@@ -1474,6 +1477,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	c.Build.Targets = expanded
+	if declared {
+		c.declaredTargets = slices.Clone(expanded)
+	}
 	if err := c.validateBuildCgo(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
@@ -1555,6 +1561,9 @@ func (c *Config) DefaultID() bool { return c.idDefault }
 // AllTargets reports whether nsgo.yaml's build.targets listed "all" before
 // target expansion.
 func (c *Config) AllTargets() bool { return c.allTargets }
+
+// DeclaredTargets returns the targets nsgo.yaml's build.targets names, expanded, or nil when it names none and Build.Targets holds the default. Replacing Build.Targets, as nsgo build -target does, leaves them.
+func (c *Config) DeclaredTargets() []string { return slices.Clone(c.declaredTargets) }
 
 // OpenOutput reports whether nsgo build opens its output directory.
 func (c *Config) OpenOutput() bool { return c.Build.Open != nil && *c.Build.Open }

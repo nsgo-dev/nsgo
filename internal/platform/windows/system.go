@@ -1717,7 +1717,7 @@ func (w *window) raiseTopmost() {
 
 // placePanel moves a panel beside the rectangle beside on side aligned by align when side is set (core.Window.ShowAt), inside the work area of the monitor that holds its center, else beside tray icon anchor, else, with no anchor or none the shell places, to the upper middle of the monitor with the pointer, as macOS shows it.
 func (w *window) placePanel(anchor uint32, beside driver.Bounds, side driver.WindowPlacement, align driver.WindowAlign) {
-	w.cancelPanelFrame()
+	w.panelFrameSerial++
 	if side != driver.WindowPlaceDefault && w.placeBeside(beside, side, align) {
 		return
 	}
@@ -1785,23 +1785,33 @@ func (w *window) fitPanel(f driver.WindowFrame) {
 	}
 }
 
-// panelPixels returns the panel's size in pixels on monitor: its size in points now, at that monitor's scale, which may not be the one it was laid out at (a panel is made on the primary monitor).
+// panelPixels returns the panel's size in pixels on monitor: its size in points now, or the one it is in motion to, at that monitor's scale, which may not be the one it was laid out at (a panel is made on the primary monitor).
 func (w *window) panelPixels(monitor uintptr) (width, height int32, ok bool) {
 	var client rect
 	if r, _, _ := getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client))); r == 0 || client.Right <= 0 || client.Bottom <= 0 {
 		return 0, 0, false
 	}
-	size := w.point(client.Right, client.Bottom)
-	scale := w.scale
-	var dpi, dpiY uint32
-	if r, _, _ := getDpiForMonitor.Call(monitor, 0, uintptr(unsafe.Pointer(&dpi)), uintptr(unsafe.Pointer(&dpiY))); r == 0 && dpi > 0 {
-		scale = float64(dpi) / 96 // MDT_EFFECTIVE_DPI
+	at := w.point(client.Right, client.Bottom)
+	size := driver.Size{Width: at.X, Height: at.Y}
+	if w.panelMotion.Active() {
+		size = w.panelMotionSize
 	}
-	return int32(math.Round(float64(size.X) * scale)), int32(math.Round(float64(size.Y) * scale)), true
+	scale := w.monitorScale(monitor)
+	return int32(math.Round(float64(size.Width) * scale)), int32(math.Round(float64(size.Height) * scale)), true
 }
 
-// movePanel moves and sizes the panel to the pixels it chose on its monitor, which a DPI change the move causes keeps (setWindowPosAt), then lays it out at the scale it has there: a hidden window may move to a monitor of another scale without a WM_DPICHANGED.
+// monitorScale returns monitor's scale, or the window's where Windows does not tell.
+func (w *window) monitorScale(monitor uintptr) float64 {
+	var dpi, dpiY uint32
+	if r, _, _ := getDpiForMonitor.Call(monitor, 0, uintptr(unsafe.Pointer(&dpi)), uintptr(unsafe.Pointer(&dpiY))); r == 0 && dpi > 0 {
+		return float64(dpi) / 96 // MDT_EFFECTIVE_DPI
+	}
+	return w.scale
+}
+
+// movePanel ends the panel's motion, then moves and sizes it to the pixels it chose on its monitor, which a DPI change the move causes keeps (setWindowPosAt), then lays it out at the scale it has there: a hidden window may move to a monitor of another scale without a WM_DPICHANGED.
 func (w *window) movePanel(x, y, width, height int32) {
+	w.panelMotion.Stop()
 	serial := w.panelFrameSerial
 	w.setWindowPosAt(x, y, width, height)
 	if w.panelFrameSerial != serial {

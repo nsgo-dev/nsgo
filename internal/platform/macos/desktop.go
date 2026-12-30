@@ -286,10 +286,9 @@ func (s *surface) applyWindowCommand(c *driver.WindowCommand) {
 		if c.Placement != driver.WindowPlaceDefault {
 			s.panelFramed = false
 		}
-		s.panelMotion.Stop()
 		// Moving a panel that shows leaves the key window as it is.
 		if c.Placement != driver.WindowPlaceDefault && objc.Send[bool](s.window, sel("isVisible")) {
-			frame := objc.Send[apple.CGRect](s.window, sel("frame"))
+			frame := s.endPanelMotion()
 			frame.Origin = placePanel(c.AnchorBounds, frame.Size, c.Placement, c.Align)
 			s.applyPanelFrame(frame)
 		}

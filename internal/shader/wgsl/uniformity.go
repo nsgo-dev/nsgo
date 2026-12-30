@@ -1,7 +1,6 @@
 package wgsl
 
 import (
-	"maps"
 	"slices"
 	"strings"
 
@@ -24,29 +23,42 @@ import (
 // var<private> variables, so callers instantiate them precisely without
 // exponential blowup on diamond call graphs.
 
-type uNode int
+type uNode int32
 
 const (
-	nodeUniform uNode = iota
-	nodeMayBeNonUniform
-	nodeCFStart
+	nodeUnset           uNode = -1
+	nodeUniform         uNode = 0
+	nodeMayBeNonUniform uNode = 1
+	nodeCFStart         uNode = 2
 )
 
-// uGraph is a function's uniformity dependency graph.
-type uGraph struct {
-	edges [][]uNode
+type uEdge struct {
+	to   uNode
+	next int32
 }
 
-func newUGraph() *uGraph {
-	return &uGraph{
-		// Reserve nodeUniform (0), nodeMayBeNonUniform (1), nodeCFStart (2).
-		edges: make([][]uNode, 3),
+// uGraph is a function's uniformity dependency graph stored as a flat linked
+// adjacency list to avoid per-node slice allocations.
+type uGraph struct {
+	head  []int32
+	edges []uEdge
+}
+
+func newUGraph() uGraph {
+	// Reserve nodeUniform (0), nodeMayBeNonUniform (1), nodeCFStart (2).
+	head := make([]int32, 3, 32)
+	head[0], head[1], head[2] = -1, -1, -1
+	return uGraph{
+		head:  head,
+		edges: make([]uEdge, 0, 64),
 	}
 }
 
+func (g *uGraph) numNodes() int { return len(g.head) }
+
 func (g *uGraph) newNode() uNode {
-	id := uNode(len(g.edges))
-	g.edges = append(g.edges, nil)
+	id := uNode(len(g.head))
+	g.head = append(g.head, -1)
 	return id
 }
 
@@ -54,13 +66,42 @@ func (g *uGraph) addEdge(from, to uNode) {
 	if from == nodeUniform || from == nodeMayBeNonUniform || to == nodeUniform || from == to {
 		return
 	}
-	if !slices.Contains(g.edges[from], to) {
-		g.edges[from] = append(g.edges[from], to)
+	for e := g.head[from]; e >= 0; e = g.edges[e].next {
+		if g.edges[e].to == to {
+			return
+		}
 	}
+	idx := int32(len(g.edges))
+	g.edges = append(g.edges, uEdge{to: to, next: g.head[from]})
+	g.head[from] = idx
 }
 
-// join returns a node that depends on every node in nodes.
-func (g *uGraph) join(nodes ...uNode) uNode {
+func (g *uGraph) join2(a, b uNode) uNode {
+	if a == nodeMayBeNonUniform || b == nodeMayBeNonUniform {
+		return nodeMayBeNonUniform
+	}
+	if a == nodeUniform {
+		return b
+	}
+	if b == nodeUniform || a == b {
+		return a
+	}
+	m := g.newNode()
+	g.addEdge(m, a)
+	g.addEdge(m, b)
+	return m
+}
+
+func (g *uGraph) join3(a, b, c uNode) uNode {
+	return g.join2(g.join2(a, b), c)
+}
+
+func (g *uGraph) join4(a, b, c, d uNode) uNode {
+	return g.join2(g.join2(a, b), g.join2(c, d))
+}
+
+// joinSlice returns a node that depends on every node in nodes.
+func (g *uGraph) joinSlice(nodes []uNode) uNode {
 	var first uNode
 	count := 0
 	for _, n := range nodes {
@@ -92,33 +133,72 @@ func (g *uGraph) join(nodes ...uNode) uNode {
 	return m
 }
 
-// reverseEdges builds the transposed adjacency list (v -> all u that depend on v).
-func (g *uGraph) reverseEdges() [][]uNode {
-	rev := make([][]uNode, len(g.edges))
-	for u, outs := range g.edges {
-		for _, v := range outs {
-			rev[v] = append(rev[v], uNode(u))
+// uRevGraph is the transposed adjacency list (v -> all u that depend on v)
+// stored in compressed sparse row format.
+type uRevGraph struct {
+	off  []int32
+	data []uNode
+}
+
+func (g *uGraph) reverseEdges() uRevGraph {
+	n := len(g.head)
+	off := make([]int32, n+1)
+	for u := range n {
+		for e := g.head[u]; e >= 0; e = g.edges[e].next {
+			off[g.edges[e].to+1]++
 		}
 	}
-	return rev
+	for i := 1; i <= n; i++ {
+		off[i] += off[i-1]
+	}
+	data := make([]uNode, off[n])
+	cur := make([]int32, n)
+	copy(cur, off[:n])
+	for u := range n {
+		for e := g.head[u]; e >= 0; e = g.edges[e].next {
+			v := g.edges[e].to
+			data[cur[v]] = uNode(u)
+			cur[v]++
+		}
+	}
+	return uRevGraph{off: off, data: data}
+}
+
+func (r *uRevGraph) hasIncoming(n uNode) bool {
+	return r.off[n] < r.off[n+1]
 }
 
 // affectedBy returns a bitmap of every node u that has a directed path u ->* start.
-func affectedBy(rev [][]uNode, start uNode) []bool {
-	vis := make([]bool, len(rev))
+func affectedBy(rev *uRevGraph, start uNode, queue []uNode) ([]bool, []uNode) {
+	vis := make([]bool, len(rev.off)-1)
 	vis[start] = true
-	queue := []uNode{start}
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		for _, next := range rev[cur] {
+	queue = append(queue[:0], start)
+	for head := 0; head < len(queue); head++ {
+		cur := queue[head]
+		for _, next := range rev.data[rev.off[cur]:rev.off[cur+1]] {
 			if !vis[next] {
 				vis[next] = true
 				queue = append(queue, next)
 			}
 		}
 	}
-	return vis
+	return vis, queue
+}
+
+// markAffectedBit sets bit on aff[u] for every node u with a directed path u ->* start.
+func markAffectedBit(rev *uRevGraph, start uNode, bit uint64, aff []uint64, queue []uNode) []uNode {
+	aff[start] |= bit
+	queue = append(queue[:0], start)
+	for head := 0; head < len(queue); head++ {
+		cur := queue[head]
+		for _, next := range rev.data[rev.off[cur]:rev.off[cur+1]] {
+			if aff[next]&bit == 0 {
+				aff[next] |= bit
+				queue = append(queue, next)
+			}
+		}
+	}
+	return queue
 }
 
 // uDepSet describes which function inputs a summarized value, variable, or
@@ -164,7 +244,7 @@ type uReq struct {
 	callee string
 }
 
-type varID int
+type varID int32
 
 const noVar varID = -1
 
@@ -185,23 +265,14 @@ type uSym struct {
 	rwStorageTex  bool  // for uSymVal: handle is a read_write storage texture
 }
 
-type uScope struct {
-	parent *uScope
-	names  map[string]uSym
-}
-
-func (s *uScope) lookup(name string) (uSym, bool) {
-	for ; s != nil; s = s.parent {
-		if sym, ok := s.names[name]; ok {
-			return sym, true
-		}
-	}
-	return uSym{}, false
+type uScopeEntry struct {
+	name string
+	sym  uSym
 }
 
 type uPathExit struct {
 	cf   uNode
-	vars map[varID]uNode
+	vars []uNode
 }
 
 type uLoopTarget struct {
@@ -214,11 +285,15 @@ type uAnalyzer struct {
 	c         *checker
 	fn        *fnInfo
 	isEntry   bool
-	g         *uGraph
-	scope     *uScope
+	g         uGraph
 	cf        uNode
-	vars      map[varID]uNode
+	vars      []uNode
 	nextVarID varID
+
+	scopeEntries []uScopeEntry
+	scopeMarks   []int
+	scopeBuf     [16]uScopeEntry
+	markBuf      [8]int
 
 	// Mapping of module-scope var<private> index -> varID and initial node.
 	privVarIDs  []varID
@@ -231,7 +306,7 @@ type uAnalyzer struct {
 
 	// Exit tracking for helper summaries.
 	retNode    uNode
-	returnVars []map[varID]uNode
+	returnVars [][]uNode
 
 	// Active loop/switch targets for break and continue.
 	targets []*uLoopTarget
@@ -248,13 +323,14 @@ func newUAnalyzer(c *checker, fn *fnInfo, isEntry bool) *uAnalyzer {
 		isEntry: isEntry,
 		g:       newUGraph(),
 		cf:      nodeCFStart,
-		vars:    map[varID]uNode{},
-		reqIdx:  map[uReqKey]int{},
 	}
+	a.scopeEntries = a.scopeBuf[:0]
+	a.scopeMarks = a.markBuf[:0]
 	numPriv := len(c.prog.Privates)
 	if numPriv > 0 {
 		a.privVarIDs = make([]varID, numPriv)
 		a.privInNodes = make([]uNode, numPriv)
+		a.vars = make([]uNode, 0, numPriv+4)
 		for i := range numPriv {
 			vid := a.allocVar()
 			a.privVarIDs[i] = vid
@@ -262,11 +338,11 @@ func newUAnalyzer(c *checker, fn *fnInfo, isEntry bool) *uAnalyzer {
 				// Module-scope var<private> initializers are constant expressions, so
 				// every entry point starts with uniform private variables.
 				a.privInNodes[i] = nodeUniform
-				a.vars[vid] = nodeUniform
+				a.setVar(vid, nodeUniform)
 			} else {
 				in := a.g.newNode()
 				a.privInNodes[i] = in
-				a.vars[vid] = in
+				a.setVar(vid, in)
 			}
 		}
 	}
@@ -283,68 +359,161 @@ func (a *uAnalyzer) allocVar() varID {
 	return id
 }
 
+func (a *uAnalyzer) getVar(vid varID) uNode {
+	if int(vid) < len(a.vars) {
+		if n := a.vars[vid]; n != nodeUnset {
+			return n
+		}
+	}
+	return nodeUniform
+}
+
+func (a *uAnalyzer) setVar(vid varID, n uNode) {
+	idx := int(vid)
+	if idx >= len(a.vars) {
+		oldLen := len(a.vars)
+		if idx >= cap(a.vars) {
+			grown := make([]uNode, idx+1, max(idx+1, cap(a.vars)*2, 8))
+			copy(grown, a.vars)
+			a.vars = grown
+		} else {
+			a.vars = a.vars[:idx+1]
+		}
+		for i := oldLen; i < idx; i++ {
+			a.vars[i] = nodeUnset
+		}
+	}
+	a.vars[idx] = n
+}
+
 func (a *uAnalyzer) pushScope() {
-	a.scope = &uScope{parent: a.scope, names: map[string]uSym{}}
+	a.scopeMarks = append(a.scopeMarks, len(a.scopeEntries))
 }
 
 func (a *uAnalyzer) popScope() {
-	for _, sym := range a.scope.names {
-		if sym.kind == uSymVar {
-			delete(a.vars, sym.vid)
+	n := len(a.scopeMarks) - 1
+	mark := a.scopeMarks[n]
+	a.scopeMarks = a.scopeMarks[:n]
+	for i := mark; i < len(a.scopeEntries); i++ {
+		if sym := a.scopeEntries[i].sym; sym.kind == uSymVar && int(sym.vid) < len(a.vars) {
+			a.vars[sym.vid] = nodeUnset
 		}
 	}
-	a.scope = a.scope.parent
+	a.scopeEntries = a.scopeEntries[:mark]
+}
+
+func (a *uAnalyzer) lookupScope(name string) (uSym, bool) {
+	for _, v := range slices.Backward(a.scopeEntries) {
+		if v.name == name {
+			return v.sym, true
+		}
+	}
+	return uSym{}, false
 }
 
 func (a *uAnalyzer) declare(name string, sym uSym) {
-	a.scope.names[name] = sym
+	a.scopeEntries = append(a.scopeEntries, uScopeEntry{name: name, sym: sym})
 }
 
 func (a *uAnalyzer) addReq(name string, pos int, callee string, dep uNode) {
-	key := uReqKey{pos: pos, name: name, callee: callee}
-	idx, ok := a.reqIdx[key]
-	if !ok {
-		idx = len(a.reqs)
-		a.reqIdx[key] = idx
-		a.reqs = append(a.reqs, uReq{
-			node:   a.g.newNode(),
-			name:   name,
-			pos:    pos,
-			callee: callee,
-		})
+	if a.reqIdx != nil {
+		key := uReqKey{pos: pos, name: name, callee: callee}
+		idx, ok := a.reqIdx[key]
+		if !ok {
+			idx = len(a.reqs)
+			a.reqIdx[key] = idx
+			a.reqs = append(a.reqs, uReq{
+				node:   a.g.newNode(),
+				name:   name,
+				pos:    pos,
+				callee: callee,
+			})
+		}
+		a.g.addEdge(a.reqs[idx].node, dep)
+		return
 	}
+	for i := range a.reqs {
+		r := &a.reqs[i]
+		if r.pos == pos && r.name == name && r.callee == callee {
+			a.g.addEdge(r.node, dep)
+			return
+		}
+	}
+	idx := len(a.reqs)
+	a.reqs = append(a.reqs, uReq{
+		node:   a.g.newNode(),
+		name:   name,
+		pos:    pos,
+		callee: callee,
+	})
 	a.g.addEdge(a.reqs[idx].node, dep)
+	if len(a.reqs) > 8 {
+		a.reqIdx = make(map[uReqKey]int, len(a.reqs)*2)
+		for i := range a.reqs {
+			r := &a.reqs[i]
+			a.reqIdx[uReqKey{pos: r.pos, name: r.name, callee: r.callee}] = i
+		}
+	}
 }
 
-func cloneVars(m map[varID]uNode) map[varID]uNode {
-	out := make(map[varID]uNode, len(m))
-	maps.Copy(out, m)
-	return out
+func cloneVars(v []uNode) []uNode {
+	if len(v) == 0 {
+		return nil
+	}
+	return slices.Clone(v)
 }
 
-func (a *uAnalyzer) mergeVars(paths []map[varID]uNode) map[varID]uNode {
+func (a *uAnalyzer) mergeVars(paths [][]uNode) []uNode {
 	if len(paths) == 0 {
-		return map[varID]uNode{}
+		return nil
 	}
 	if len(paths) == 1 {
 		return cloneVars(paths[0])
 	}
-	out := make(map[varID]uNode, len(paths[0]))
-	seen := make(map[varID]bool, len(paths[0]))
-	var nodes []uNode
+	maxLen := 0
 	for _, p := range paths {
-		for id := range p {
-			if seen[id] {
-				continue
+		maxLen = max(maxLen, len(p))
+	}
+	if maxLen == 0 {
+		return nil
+	}
+	out := make([]uNode, maxLen)
+	if len(paths) == 2 {
+		p0, p1 := paths[0], paths[1]
+		for i := range maxLen {
+			n0, n1 := nodeUnset, nodeUnset
+			if i < len(p0) {
+				n0 = p0[i]
 			}
-			seen[id] = true
-			nodes = nodes[:0]
-			for _, q := range paths {
-				if n, ok := q[id]; ok {
-					nodes = append(nodes, n)
-				}
+			if i < len(p1) {
+				n1 = p1[i]
 			}
-			out[id] = a.g.join(nodes...)
+			switch {
+			case n0 == nodeUnset && n1 == nodeUnset:
+				out[i] = nodeUnset
+			case n0 == nodeUnset:
+				out[i] = n1
+			case n1 == nodeUnset:
+				out[i] = n0
+			default:
+				out[i] = a.g.join2(n0, n1)
+			}
+		}
+		return out
+	}
+	var nodesBuf [8]uNode
+	nodes := nodesBuf[:0]
+	for i := range maxLen {
+		nodes = nodes[:0]
+		for _, p := range paths {
+			if i < len(p) && p[i] != nodeUnset {
+				nodes = append(nodes, p[i])
+			}
+		}
+		if len(nodes) == 0 {
+			out[i] = nodeUnset
+		} else {
+			out[i] = a.g.joinSlice(nodes)
 		}
 	}
 	return out
@@ -361,7 +530,16 @@ func isDerivativeOrImplicitLODBuiltin(name string) bool {
 // reachUniformityReq reports whether f or any function it transitively calls
 // invokes a uniformity-requiring built-in.
 func reachUniformityReq(f *fnInfo) bool {
-	seen := map[*fnInfo]bool{}
+	if f == nil {
+		return false
+	}
+	if f.hasUniformityReq {
+		return true
+	}
+	if len(f.calls) == 0 {
+		return false
+	}
+	seen := make(map[*fnInfo]bool, 4)
 	var walk func(*fnInfo) bool
 	walk = func(cur *fnInfo) bool {
 		if cur == nil || seen[cur] {
@@ -396,7 +574,7 @@ func (c *checker) checkEntryUniformity(entry *fnInfo, stage string, uniformParam
 		return
 	}
 	rev := a.g.reverseEdges()
-	nonUnif := affectedBy(rev, nodeMayBeNonUniform)
+	nonUnif, _ := affectedBy(&rev, nodeMayBeNonUniform, nil)
 	for _, req := range a.reqs {
 		if nonUnif[req.node] {
 			if req.callee == "" {
@@ -435,9 +613,11 @@ func (c *checker) summarizeFnUniformity(f *fnInfo) *fnUniformity {
 	}
 	a := newUAnalyzer(c, f, false)
 	np := len(f.decl.params)
-	a.paramValNodes = make([]uNode, np)
-	a.paramContentsNodes = make([]uNode, np)
-	a.paramPtrVarIDs = make([]varID, np)
+	if np > 0 {
+		a.paramValNodes = make([]uNode, np)
+		a.paramContentsNodes = make([]uNode, np)
+		a.paramPtrVarIDs = make([]varID, np)
+	}
 	for i, prm := range f.decl.params {
 		pv := a.g.newNode()
 		a.paramValNodes[i] = pv
@@ -451,7 +631,7 @@ func (c *checker) summarizeFnUniformity(f *fnInfo) *fnUniformity {
 			vid := a.allocVar()
 			a.paramContentsNodes[i] = pc
 			a.paramPtrVarIDs[i] = vid
-			a.vars[vid] = pc
+			a.setVar(vid, pc)
 			a.declare(prm.name, uSym{kind: uSymPtr, node: pv, vid: vid})
 		} else {
 			rwTex := isStorageTexture(pt) && pt.storageAccess == shaderir.StorageAccessReadWrite
@@ -461,92 +641,148 @@ func (c *checker) summarizeFnUniformity(f *fnInfo) *fnUniformity {
 
 	beh := a.stmts(f.decl.body.stmts)
 
-	var exitPaths []map[varID]uNode
-	exitPaths = append(exitPaths, a.returnVars...)
+	var exitPathsBuf [4][]uNode
+	exitPaths := append(exitPathsBuf[:0], a.returnVars...)
 	if beh&behNext != 0 {
 		exitPaths = append(exitPaths, a.vars)
 	}
 	exitVars := a.mergeVars(exitPaths)
 
 	rev := a.g.reverseEdges()
-	nonUnif := affectedBy(rev, nodeMayBeNonUniform)
-	cfStartAff := affectedBy(rev, nodeCFStart)
+	numPriv := len(a.privInNodes)
+	totalSources := 2 + 2*np + numPriv
 
-	pValAff := make([][]bool, np)
-	pContAff := make([][]bool, np)
-	for i := range np {
-		if len(rev[a.paramValNodes[i]]) > 0 {
-			pValAff[i] = affectedBy(rev, a.paramValNodes[i])
-		}
-		if a.paramPtrVarIDs[i] != noVar && len(rev[a.paramContentsNodes[i]]) > 0 {
-			pContAff[i] = affectedBy(rev, a.paramContentsNodes[i])
-		}
-	}
-	var privAff [][]bool
-	if len(a.privInNodes) > 0 {
-		privAff = make([][]bool, len(a.privInNodes))
-		for i, n := range a.privInNodes {
-			if len(rev[n]) > 0 {
-				privAff[i] = affectedBy(rev, n)
-			}
-		}
-	}
-
-	depsOf := func(u uNode) uDepSet {
-		if u == nodeUniform {
-			return uDepSet{}
-		}
-		if nonUnif[u] {
-			return uDepSet{nonUniform: true}
-		}
-		d := uDepSet{cfStart: cfStartAff[u]}
+	var depsOf func(u uNode) uDepSet
+	if totalSources <= 64 {
+		aff := make([]uint64, a.g.numNodes())
+		var queueBuf [32]uNode
+		queue := queueBuf[:0]
+		queue = markAffectedBit(&rev, nodeMayBeNonUniform, 1<<0, aff, queue)
+		queue = markAffectedBit(&rev, nodeCFStart, 1<<1, aff, queue)
 		for i := range np {
-			if pValAff[i] != nil && pValAff[i][u] {
-				d.paramVal = append(d.paramVal, i)
+			if rev.hasIncoming(a.paramValNodes[i]) {
+				queue = markAffectedBit(&rev, a.paramValNodes[i], 1<<uint(2+i), aff, queue)
 			}
-			if pContAff[i] != nil && pContAff[i][u] {
-				d.paramContents = append(d.paramContents, i)
-			}
-		}
-		for i := range privAff {
-			if privAff[i] != nil && privAff[i][u] {
-				d.privIn = append(d.privIn, i)
+			if a.paramPtrVarIDs[i] != noVar && rev.hasIncoming(a.paramContentsNodes[i]) {
+				queue = markAffectedBit(&rev, a.paramContentsNodes[i], 1<<uint(2+np+i), aff, queue)
 			}
 		}
-		return d
+		for i, n := range a.privInNodes {
+			if rev.hasIncoming(n) {
+				queue = markAffectedBit(&rev, n, 1<<uint(2+2*np+i), aff, queue)
+			}
+		}
+		depsOf = func(u uNode) uDepSet {
+			if u == nodeUniform {
+				return uDepSet{}
+			}
+			mask := aff[u]
+			if mask&(1<<0) != 0 {
+				return uDepSet{nonUniform: true}
+			}
+			d := uDepSet{cfStart: mask&(1<<1) != 0}
+			for i := range np {
+				if mask&(1<<uint(2+i)) != 0 {
+					d.paramVal = append(d.paramVal, i)
+				}
+				if mask&(1<<uint(2+np+i)) != 0 {
+					d.paramContents = append(d.paramContents, i)
+				}
+			}
+			for i := range numPriv {
+				if mask&(1<<uint(2+2*np+i)) != 0 {
+					d.privIn = append(d.privIn, i)
+				}
+			}
+			return d
+		}
+	} else {
+		var queueBuf [32]uNode
+		queue := queueBuf[:0]
+		var nonUnif, cfStartAff []bool
+		nonUnif, queue = affectedBy(&rev, nodeMayBeNonUniform, queue)
+		cfStartAff, queue = affectedBy(&rev, nodeCFStart, queue)
+
+		pValAff := make([][]bool, np)
+		pContAff := make([][]bool, np)
+		for i := range np {
+			if rev.hasIncoming(a.paramValNodes[i]) {
+				pValAff[i], queue = affectedBy(&rev, a.paramValNodes[i], queue)
+			}
+			if a.paramPtrVarIDs[i] != noVar && rev.hasIncoming(a.paramContentsNodes[i]) {
+				pContAff[i], queue = affectedBy(&rev, a.paramContentsNodes[i], queue)
+			}
+		}
+		var privAff [][]bool
+		if numPriv > 0 {
+			privAff = make([][]bool, numPriv)
+			for i, n := range a.privInNodes {
+				if rev.hasIncoming(n) {
+					privAff[i], queue = affectedBy(&rev, n, queue)
+				}
+			}
+		}
+		depsOf = func(u uNode) uDepSet {
+			if u == nodeUniform {
+				return uDepSet{}
+			}
+			if nonUnif[u] {
+				return uDepSet{nonUniform: true}
+			}
+			d := uDepSet{cfStart: cfStartAff[u]}
+			for i := range np {
+				if pValAff[i] != nil && pValAff[i][u] {
+					d.paramVal = append(d.paramVal, i)
+				}
+				if pContAff[i] != nil && pContAff[i][u] {
+					d.paramContents = append(d.paramContents, i)
+				}
+			}
+			for i := range privAff {
+				if privAff[i] != nil && privAff[i][u] {
+					d.privIn = append(d.privIn, i)
+				}
+			}
+			return d
+		}
 	}
 
 	s := &fnUniformity{
 		retDeps: depsOf(a.retNode),
-		ptrOut:  make([]uPtrOut, np),
 	}
-	for _, req := range a.reqs {
-		callee := req.callee
-		if callee == "" {
-			callee = f.decl.name
+	if np > 0 {
+		s.ptrOut = make([]uPtrOut, np)
+	}
+	if len(a.reqs) > 0 {
+		s.reqs = make([]uSummaryReq, 0, len(a.reqs))
+		for _, req := range a.reqs {
+			callee := req.callee
+			if callee == "" {
+				callee = f.decl.name
+			}
+			s.reqs = append(s.reqs, uSummaryReq{
+				name:   req.name,
+				pos:    req.pos,
+				callee: callee,
+				deps:   depsOf(req.node),
+			})
 		}
-		s.reqs = append(s.reqs, uSummaryReq{
-			name:   req.name,
-			pos:    req.pos,
-			callee: callee,
-			deps:   depsOf(req.node),
-		})
 	}
 	for i := range np {
 		vid := a.paramPtrVarIDs[i]
 		if vid == noVar {
 			continue
 		}
-		if endNode, ok := exitVars[vid]; ok && endNode != a.paramContentsNodes[i] {
-			s.ptrOut[i] = uPtrOut{written: true, deps: depsOf(endNode)}
+		if int(vid) < len(exitVars) && exitVars[vid] != nodeUnset && exitVars[vid] != a.paramContentsNodes[i] {
+			s.ptrOut[i] = uPtrOut{written: true, deps: depsOf(exitVars[vid])}
 		}
 	}
 	for i, vid := range a.privVarIDs {
-		if endNode, ok := exitVars[vid]; ok && endNode != a.privInNodes[i] {
+		if int(vid) < len(exitVars) && exitVars[vid] != nodeUnset && exitVars[vid] != a.privInNodes[i] {
 			if s.privOut == nil {
 				s.privOut = map[int]uDepSet{}
 			}
-			s.privOut[i] = depsOf(endNode)
+			s.privOut[i] = depsOf(exitVars[vid])
 		}
 	}
 
@@ -582,8 +818,8 @@ func (a *uAnalyzer) stmt(st stmt) behavior {
 	case *incStmt:
 		lv := a.evalLValue(s.lhs)
 		if lv.root != noVar {
-			prev := a.vars[lv.root]
-			a.vars[lv.root] = a.g.join(prev, lv.addrNode, a.cf)
+			prev := a.getVar(lv.root)
+			a.setVar(lv.root, a.g.join3(prev, lv.addrNode, a.cf))
 		}
 		return behNext
 	case *callStmt:
@@ -596,9 +832,9 @@ func (a *uAnalyzer) stmt(st stmt) behavior {
 	case *forStmt:
 		return a.forStmt(s)
 	case *whileStmt:
-		return a.loop(s.cond, s.body, nil, nil)
+		return a.loop(s.cond, s.body, nil, nil, nil)
 	case *loopStmt:
-		return a.loop(nil, s.body, s.continuing, s.breakIf)
+		return a.loop(nil, s.body, s.continuing, nil, s.breakIf)
 	case *returnStmt:
 		var v uNode
 		if s.x != nil {
@@ -676,7 +912,7 @@ func (a *uAnalyzer) decl(s *declStmt) {
 			initNode = a.evalExpr(s.init)
 		}
 		vid := a.allocVar()
-		a.vars[vid] = initNode
+		a.setVar(vid, initNode)
 		a.declare(s.name, uSym{kind: uSymVar, vid: vid})
 	}
 }
@@ -692,10 +928,10 @@ func (a *uAnalyzer) assign(s *assignStmt) {
 		return
 	}
 	if s.op != "=" || lv.partial {
-		prev := a.vars[lv.root]
-		a.vars[lv.root] = a.g.join(prev, rhs, lv.addrNode, a.cf)
+		prev := a.getVar(lv.root)
+		a.setVar(lv.root, a.g.join4(prev, rhs, lv.addrNode, a.cf))
 	} else {
-		a.vars[lv.root] = a.g.join(rhs, lv.addrNode, a.cf)
+		a.setVar(lv.root, a.g.join3(rhs, lv.addrNode, a.cf))
 	}
 }
 
@@ -704,7 +940,7 @@ func (a *uAnalyzer) ifStmt(s *ifStmt) behavior {
 	cfBefore := a.cf
 	varsBefore := a.vars
 
-	cfBranch := a.g.join(cfBefore, condNode)
+	cfBranch := a.g.join2(cfBefore, condNode)
 
 	// Analyze then branch.
 	a.cf = cfBranch
@@ -718,7 +954,7 @@ func (a *uAnalyzer) ifStmt(s *ifStmt) behavior {
 	// Analyze else branch (or implicit empty else).
 	var behElse behavior
 	var cfElseEnd uNode
-	var varsElseEnd map[varID]uNode
+	var varsElseEnd []uNode
 	if s.els != nil {
 		a.cf = cfBranch
 		a.vars = cloneVars(varsBefore)
@@ -732,7 +968,8 @@ func (a *uAnalyzer) ifStmt(s *ifStmt) behavior {
 	}
 
 	beh := behThen | behElse
-	var fallthroughVars []map[varID]uNode
+	var fallthroughBuf [2][]uNode
+	fallthroughVars := fallthroughBuf[:0]
 	if behThen&behNext != 0 {
 		fallthroughVars = append(fallthroughVars, varsThenEnd)
 	}
@@ -746,14 +983,15 @@ func (a *uAnalyzer) ifStmt(s *ifStmt) behavior {
 			// Neither branch exits early, so control flow reconverges at cfBefore.
 			a.cf = cfBefore
 		} else {
-			var cfDeps []uNode
+			var cfDepsBuf [2]uNode
+			cfDeps := cfDepsBuf[:0]
 			if behThen&behNext != 0 {
 				cfDeps = append(cfDeps, cfThenEnd)
 			}
 			if behElse&behNext != 0 {
 				cfDeps = append(cfDeps, cfElseEnd)
 			}
-			a.cf = a.g.join(cfDeps...)
+			a.cf = a.g.joinSlice(cfDeps)
 		}
 	}
 	return beh
@@ -764,13 +1002,13 @@ func (a *uAnalyzer) switchStmt(s *switchStmt) behavior {
 	cfBefore := a.cf
 	varsBefore := a.vars
 
-	cfCaseStart := a.g.join(cfBefore, selNode)
+	cfCaseStart := a.g.join2(cfBefore, selNode)
 	target := &uLoopTarget{isSwitch: true}
 	a.targets = append(a.targets, target)
 
 	var combinedBeh behavior
 	hasDefault := false
-	var exitPaths []map[varID]uNode
+	var exitPaths [][]uNode
 	var exitCFs []uNode
 
 	for _, cs := range s.cases {
@@ -813,7 +1051,7 @@ func (a *uAnalyzer) switchStmt(s *switchStmt) behavior {
 			// reconverge after the switch.
 			a.cf = cfBefore
 		} else {
-			a.cf = a.g.join(exitCFs...)
+			a.cf = a.g.joinSlice(exitCFs)
 		}
 	}
 	return outBeh
@@ -828,14 +1066,10 @@ func (a *uAnalyzer) forStmt(s *forStmt) behavior {
 			return b
 		}
 	}
-	var update *block
-	if s.update != nil {
-		update = &block{stmts: []stmt{s.update}, pos: s.update.at()}
-	}
-	return a.loop(s.cond, s.body, update, nil)
+	return a.loop(s.cond, s.body, nil, s.update, nil)
 }
 
-func (a *uAnalyzer) loop(cond expr, body *block, continuing *block, breakIf expr) behavior {
+func (a *uAnalyzer) loop(cond expr, body *block, continuing *block, update stmt, breakIf expr) behavior {
 	cfBefore := a.cf
 	varsBefore := a.vars
 
@@ -844,11 +1078,18 @@ func (a *uAnalyzer) loop(cond expr, body *block, continuing *block, breakIf expr
 	cfLoopStart := a.g.newNode()
 	a.g.addEdge(cfLoopStart, cfBefore)
 
-	loopStartVars := make(map[varID]uNode, len(varsBefore))
-	for vid, prev := range varsBefore {
-		phi := a.g.newNode()
-		a.g.addEdge(phi, prev)
-		loopStartVars[vid] = phi
+	var loopStartVars []uNode
+	if len(varsBefore) > 0 {
+		loopStartVars = make([]uNode, len(varsBefore))
+		for vid, prev := range varsBefore {
+			if prev == nodeUnset {
+				loopStartVars[vid] = nodeUnset
+				continue
+			}
+			phi := a.g.newNode()
+			a.g.addEdge(phi, prev)
+			loopStartVars[vid] = phi
+		}
 	}
 
 	target := &uLoopTarget{isSwitch: false}
@@ -859,7 +1100,7 @@ func (a *uAnalyzer) loop(cond expr, body *block, continuing *block, breakIf expr
 
 	if cond != nil {
 		condNode := a.evalExpr(cond)
-		cfCond := a.g.join(a.cf, condNode)
+		cfCond := a.g.join2(a.cf, condNode)
 		// When cond is false, the loop exits via break.
 		target.breaks = append(target.breaks, uPathExit{cf: cfCond, vars: cloneVars(a.vars)})
 		a.cf = cfCond
@@ -875,13 +1116,15 @@ func (a *uAnalyzer) loop(cond expr, body *block, continuing *block, breakIf expr
 	reachesCont := behBody&(behNext|behContinue) != 0
 
 	var cfBack uNode
-	var varsBack map[varID]uNode
+	var varsBack []uNode
 	backReachable := false
 	var contBeh behavior
 
 	if reachesCont {
-		var contVarPaths []map[varID]uNode
-		var contCFs []uNode
+		var contVarBuf [4][]uNode
+		var contCFBuf [4]uNode
+		contVarPaths := contVarBuf[:0]
+		contCFs := contCFBuf[:0]
 		if behBody&behNext != 0 {
 			contVarPaths = append(contVarPaths, varsBodyEnd)
 			contCFs = append(contCFs, cfBodyEnd)
@@ -896,20 +1139,22 @@ func (a *uAnalyzer) loop(cond expr, body *block, continuing *block, breakIf expr
 			// Body never breaks or returns: all invocations entering body reach continuing.
 			cfContStart = cfBodyStart
 		} else {
-			cfContStart = a.g.join(contCFs...)
+			cfContStart = a.g.joinSlice(contCFs)
 		}
 
 		a.cf = cfContStart
 		a.vars = varsContStart
 		if continuing != nil {
 			contBeh = a.stmts(continuing.stmts)
+		} else if update != nil {
+			contBeh = a.stmt(update)
 		} else {
 			contBeh = behNext
 		}
 		if contBeh&behNext != 0 {
 			if breakIf != nil {
 				biNode := a.evalExpr(breakIf)
-				cfBI := a.g.join(a.cf, biNode)
+				cfBI := a.g.join2(a.cf, biNode)
 				target.breaks = append(target.breaks, uPathExit{cf: cfBI, vars: cloneVars(a.vars)})
 				cfBack = cfBI
 			} else {
@@ -925,8 +1170,11 @@ func (a *uAnalyzer) loop(cond expr, body *block, continuing *block, breakIf expr
 	if backReachable {
 		a.g.addEdge(cfLoopStart, cfBack)
 		for vid, phi := range loopStartVars {
-			if end, ok := varsBack[vid]; ok && end != phi {
-				a.g.addEdge(phi, end)
+			if phi == nodeUnset {
+				continue
+			}
+			if vid < len(varsBack) && varsBack[vid] != nodeUnset && varsBack[vid] != phi {
+				a.g.addEdge(phi, varsBack[vid])
 			}
 		}
 	}
@@ -940,11 +1188,13 @@ func (a *uAnalyzer) loop(cond expr, body *block, continuing *block, breakIf expr
 	}
 	if hasBreak {
 		outBeh |= behNext
-		breakVarPaths := make([]map[varID]uNode, len(target.breaks))
-		breakCFs := make([]uNode, len(target.breaks))
-		for i, brk := range target.breaks {
-			breakVarPaths[i] = brk.vars
-			breakCFs[i] = brk.cf
+		var breakVarBuf [4][]uNode
+		var breakCFBuf [4]uNode
+		breakVarPaths := breakVarBuf[:0]
+		breakCFs := breakCFBuf[:0]
+		for _, brk := range target.breaks {
+			breakVarPaths = append(breakVarPaths, brk.vars)
+			breakCFs = append(breakCFs, brk.cf)
 		}
 		a.vars = a.mergeVars(breakVarPaths)
 		if !hasReturn {
@@ -952,7 +1202,7 @@ func (a *uAnalyzer) loop(cond expr, body *block, continuing *block, breakIf expr
 			// exits via break and reconverges at cfBefore.
 			a.cf = cfBefore
 		} else {
-			a.cf = a.g.join(breakCFs...)
+			a.cf = a.g.joinSlice(breakCFs)
 		}
 	}
 	return outBeh
@@ -977,7 +1227,7 @@ type uPtrInfo struct {
 func (a *uAnalyzer) evalLValue(e expr) uLVal {
 	switch x := e.(type) {
 	case *identExpr:
-		if sym, ok := a.scope.lookup(x.name); ok {
+		if sym, ok := a.lookupScope(x.name); ok {
 			switch sym.kind {
 			case uSymVar:
 				return uLVal{root: sym.vid, addrNode: nodeUniform}
@@ -1004,7 +1254,7 @@ func (a *uAnalyzer) evalLValue(e expr) uLVal {
 		base := a.evalLValue(x.x)
 		idx := a.evalExpr(x.i)
 		base.partial = true
-		base.addrNode = a.g.join(base.addrNode, idx)
+		base.addrNode = a.g.join2(base.addrNode, idx)
 		return base
 	case *unaryExpr:
 		if x.op == "*" {
@@ -1029,7 +1279,7 @@ func (a *uAnalyzer) tryPtrExpr(e expr) (uPtrInfo, bool) {
 			}, true
 		}
 	case *identExpr:
-		if sym, ok := a.scope.lookup(x.name); ok && sym.kind == uSymPtr {
+		if sym, ok := a.lookupScope(x.name); ok && sym.kind == uSymPtr {
 			return uPtrInfo{
 				target:        sym.vid,
 				partial:       sym.partial,
@@ -1044,13 +1294,13 @@ func (a *uAnalyzer) tryPtrExpr(e expr) (uPtrInfo, bool) {
 func (a *uAnalyzer) readPtr(pi uPtrInfo) uNode {
 	var contents uNode
 	if pi.target != noVar {
-		contents = a.vars[pi.target]
+		contents = a.getVar(pi.target)
 	} else if pi.nonUniformMem {
 		contents = nodeMayBeNonUniform
 	} else {
 		contents = nodeUniform
 	}
-	return a.g.join(pi.ptrNode, contents)
+	return a.g.join2(pi.ptrNode, contents)
 }
 
 func (a *uAnalyzer) isNonUniformBinding(sym *symbol) bool {
@@ -1066,7 +1316,7 @@ func (a *uAnalyzer) isRWStorageTexExpr(e expr) bool {
 	if !ok {
 		return false
 	}
-	if sym, ok := a.scope.lookup(id.name); ok {
+	if sym, ok := a.lookupScope(id.name); ok {
 		return sym.rwStorageTex
 	}
 	if g := a.c.global.names[id.name]; g != nil && g.kind == symBinding {
@@ -1103,17 +1353,18 @@ func (a *uAnalyzer) evalExpr(e expr) uNode {
 			// Short-circuit: RHS runs only when LHS does not short-circuit.
 			cfBefore := a.cf
 			varsBefore := a.vars
-			a.cf = a.g.join(cfBefore, lhs)
+			a.cf = a.g.join2(cfBefore, lhs)
 			a.vars = cloneVars(varsBefore)
 			rhs := a.evalExpr(x.y)
 			varsAfterRHS := a.vars
 			// Merge state from short-circuited and evaluated paths.
-			a.vars = a.mergeVars([]map[varID]uNode{varsBefore, varsAfterRHS})
+			paths := [2][]uNode{varsBefore, varsAfterRHS}
+			a.vars = a.mergeVars(paths[:])
 			a.cf = cfBefore
-			return a.g.join(lhs, rhs)
+			return a.g.join2(lhs, rhs)
 		}
 		rhs := a.evalExpr(x.y)
-		return a.g.join(lhs, rhs)
+		return a.g.join2(lhs, rhs)
 	case *memberExpr:
 		if id, ok := x.x.(*identExpr); ok {
 			if g := a.c.global.names[id.name]; g != nil && g.kind == symBuiltin {
@@ -1133,7 +1384,7 @@ func (a *uAnalyzer) evalExpr(e expr) uNode {
 			base = a.evalExpr(x.x)
 		}
 		idx := a.evalExpr(x.i)
-		return a.g.join(base, idx)
+		return a.g.join2(base, idx)
 	case *callExpr:
 		return a.evalCall(x)
 	}
@@ -1141,12 +1392,12 @@ func (a *uAnalyzer) evalExpr(e expr) uNode {
 }
 
 func (a *uAnalyzer) evalIdent(x *identExpr) uNode {
-	if sym, ok := a.scope.lookup(x.name); ok {
+	if sym, ok := a.lookupScope(x.name); ok {
 		switch sym.kind {
 		case uSymVal:
 			return sym.node
 		case uSymVar:
-			return a.vars[sym.vid]
+			return a.getVar(sym.vid)
 		case uSymPtr:
 			return sym.node
 		}
@@ -1156,7 +1407,7 @@ func (a *uAnalyzer) evalIdent(x *identExpr) uNode {
 		case symConst, symBuiltin:
 			return nodeUniform
 		case symPrivate:
-			return a.vars[a.privVarIDs[g.local]]
+			return a.getVar(a.privVarIDs[g.local])
 		case symWorkgroup:
 			return nodeMayBeNonUniform
 		case symBinding:
@@ -1171,7 +1422,7 @@ func (a *uAnalyzer) evalIdent(x *identExpr) uNode {
 
 func (a *uAnalyzer) evalCall(x *callExpr) uNode {
 	name := x.fn.name
-	if sym := a.c.global.names[name]; sym != nil && sym.kind == symFn {
+	if sym := a.c.lookupGlobal(name); sym != nil && sym.kind == symFn {
 		return a.evalUserCall(sym.fn, x)
 	}
 	if isBarrierBuiltin(name) {
@@ -1191,14 +1442,15 @@ func (a *uAnalyzer) evalCall(x *callExpr) uNode {
 		return nodeUniform
 	}
 	if name == "textureLoad" {
-		var argNodes []uNode
+		var argBuf [8]uNode
+		argNodes := argBuf[:0]
 		for _, arg := range x.args {
 			argNodes = append(argNodes, a.evalExpr(arg))
 		}
 		if len(x.args) > 0 && a.isRWStorageTexExpr(x.args[0]) {
 			return nodeMayBeNonUniform
 		}
-		return a.g.join(argNodes...)
+		return a.g.joinSlice(argNodes)
 	}
 	if strings.HasPrefix(name, "atomic") || strings.HasPrefix(name, "rayQuery") {
 		for _, arg := range x.args {
@@ -1206,20 +1458,46 @@ func (a *uAnalyzer) evalCall(x *callExpr) uNode {
 		}
 		return nodeMayBeNonUniform
 	}
-	var argNodes []uNode
+	switch len(x.args) {
+	case 0:
+		return nodeUniform
+	case 1:
+		return a.evalExpr(x.args[0])
+	case 2:
+		return a.g.join2(a.evalExpr(x.args[0]), a.evalExpr(x.args[1]))
+	case 3:
+		return a.g.join3(a.evalExpr(x.args[0]), a.evalExpr(x.args[1]), a.evalExpr(x.args[2]))
+	}
+	var argBuf [8]uNode
+	argNodes := argBuf[:0]
 	for _, arg := range x.args {
 		argNodes = append(argNodes, a.evalExpr(arg))
 	}
-	return a.g.join(argNodes...)
+	return a.g.joinSlice(argNodes)
 }
 
 func (a *uAnalyzer) evalUserCall(callee *fnInfo, x *callExpr) uNode {
 	s := a.c.summarizeFnUniformity(callee)
 
-	argVals := make([]uNode, len(x.args))
-	argContents := make([]uNode, len(x.args))
-	argPtrs := make([]uPtrInfo, len(x.args))
-	isPtrArg := make([]bool, len(x.args))
+	nargs := len(x.args)
+	var argValsBuf [8]uNode
+	var argContentsBuf [8]uNode
+	var argPtrsBuf [8]uPtrInfo
+	var isPtrArgBuf [8]bool
+	var argVals, argContents []uNode
+	var argPtrs []uPtrInfo
+	var isPtrArg []bool
+	if nargs <= len(argValsBuf) {
+		argVals = argValsBuf[:nargs]
+		argContents = argContentsBuf[:nargs]
+		argPtrs = argPtrsBuf[:nargs]
+		isPtrArg = isPtrArgBuf[:nargs]
+	} else {
+		argVals = make([]uNode, nargs)
+		argContents = make([]uNode, nargs)
+		argPtrs = make([]uPtrInfo, nargs)
+		isPtrArg = make([]bool, nargs)
+	}
 
 	for i, arg := range x.args {
 		if i < len(callee.params) && callee.params[i].k == kPtr {
@@ -1228,7 +1506,7 @@ func (a *uAnalyzer) evalUserCall(callee *fnInfo, x *callExpr) uNode {
 			argPtrs[i] = pi
 			argVals[i] = pi.ptrNode
 			if pi.target != noVar {
-				argContents[i] = a.vars[pi.target]
+				argContents[i] = a.getVar(pi.target)
 			} else if pi.nonUniformMem {
 				argContents[i] = nodeMayBeNonUniform
 			} else {
@@ -1241,9 +1519,17 @@ func (a *uAnalyzer) evalUserCall(callee *fnInfo, x *callExpr) uNode {
 
 	// Snapshot pre-call private variable nodes so multiple outputs from the same
 	// call see the call's entry state.
-	prePriv := make([]uNode, len(a.privVarIDs))
-	for i, vid := range a.privVarIDs {
-		prePriv[i] = a.vars[vid]
+	var prePrivBuf [8]uNode
+	var prePriv []uNode
+	if len(a.privVarIDs) > 0 {
+		if len(a.privVarIDs) <= len(prePrivBuf) {
+			prePriv = prePrivBuf[:len(a.privVarIDs)]
+		} else {
+			prePriv = make([]uNode, len(a.privVarIDs))
+		}
+		for i, vid := range a.privVarIDs {
+			prePriv[i] = a.getVar(vid)
+		}
 	}
 	preCF := a.cf
 
@@ -1251,7 +1537,8 @@ func (a *uAnalyzer) evalUserCall(callee *fnInfo, x *callExpr) uNode {
 		if d.nonUniform {
 			return nodeMayBeNonUniform
 		}
-		var nodes []uNode
+		var nodesBuf [8]uNode
+		nodes := nodesBuf[:0]
 		if d.cfStart {
 			nodes = append(nodes, preCF)
 		}
@@ -1270,7 +1557,7 @@ func (a *uAnalyzer) evalUserCall(callee *fnInfo, x *callExpr) uNode {
 				nodes = append(nodes, prePriv[pIdx])
 			}
 		}
-		return a.g.join(nodes...)
+		return a.g.joinSlice(nodes)
 	}
 
 	for _, req := range s.reqs {
@@ -1290,16 +1577,16 @@ func (a *uAnalyzer) evalUserCall(callee *fnInfo, x *callExpr) uNode {
 		}
 		outVal := resolveDeps(po.deps)
 		if pi.partial {
-			a.vars[pi.target] = a.g.join(a.vars[pi.target], outVal, pi.ptrNode, preCF)
+			a.setVar(pi.target, a.g.join4(a.getVar(pi.target), outVal, pi.ptrNode, preCF))
 		} else {
-			a.vars[pi.target] = a.g.join(outVal, pi.ptrNode, preCF)
+			a.setVar(pi.target, a.g.join3(outVal, pi.ptrNode, preCF))
 		}
 	}
 
 	// Update module-scope var<private> variables modified by callee.
 	for pIdx, d := range s.privOut {
 		if pIdx < len(a.privVarIDs) {
-			a.vars[a.privVarIDs[pIdx]] = a.g.join(resolveDeps(d), preCF)
+			a.setVar(a.privVarIDs[pIdx], a.g.join2(resolveDeps(d), preCF))
 		}
 	}
 

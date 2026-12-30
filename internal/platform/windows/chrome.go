@@ -398,8 +398,6 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 				w.placePanel(w.anchor, w.anchorBounds, w.placement, w.align)
 			} else if !w.panelFramed {
 				w.placePanel(w.anchor, w.anchorBounds, w.placement, w.align)
-			} else {
-				w.cancelPanelFrame()
 			}
 			// Placement can apply another batch through the native resize.
 			if !w.visible || w.destroying || w.hwnd == 0 {
@@ -438,8 +436,6 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 				w.placePanel(w.anchor, w.anchorBounds, w.placement, w.align)
 			} else if !w.panelFramed {
 				w.placePanel(w.anchor, w.anchorBounds, w.placement, w.align)
-			} else {
-				w.cancelPanelFrame()
 			}
 			if !w.visible || w.destroying || w.hwnd == 0 {
 				break
@@ -495,7 +491,7 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 			}
 			// Moving a panel that shows changes neither the z-order nor the focus.
 			if w.visible && w.placement != driver.WindowPlaceDefault {
-				w.cancelPanelFrame()
+				w.panelFrameSerial++
 				w.placeBeside(w.anchorBounds, w.placement, w.align)
 			}
 		}

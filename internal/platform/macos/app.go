@@ -374,8 +374,6 @@ func (s *surface) showPanel(anchor uint32, at driver.Bounds, side driver.WindowP
 		s.movePanel(anchor, at, side, align)
 	} else if !s.panelFramed {
 		s.movePanel(anchor, at, side, align)
-	} else {
-		s.panelMotion.Stop()
 	}
 	s.orderPanelFront()
 	if !s.closed {
@@ -385,8 +383,7 @@ func (s *surface) showPanel(anchor uint32, at driver.Bounds, side driver.WindowP
 
 // movePanel moves a panel where showPanel shows it, without showing it.
 func (s *surface) movePanel(anchor uint32, at driver.Bounds, side driver.WindowPlacement, align driver.WindowAlign) {
-	s.panelMotion.Stop()
-	frame := objc.Send[apple.CGRect](s.window, sel("frame"))
+	frame := s.endPanelMotion()
 	frame.Origin = panelOrigin(anchor, at, side, align, frame.Size)
 	s.applyPanelFrame(frame)
 }

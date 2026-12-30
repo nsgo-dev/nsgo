@@ -103,8 +103,10 @@ type builtinFnSig struct {
 }
 
 type resolvedBuiltins struct {
-	structs []*structType
-	fns     []builtinFnSig
+	structs    []*structType
+	fns        []builtinFnSig
+	structSyms map[string]*symbol
+	fnIdx      map[string]int
 }
 
 func resolveBuiltins(m *module) *resolvedBuiltins {
@@ -112,10 +114,11 @@ func resolveBuiltins(m *module) *resolvedBuiltins {
 		m:      m,
 		global: &scope{names: make(map[string]*symbol, len(m.structs)+len(m.fns)+4)},
 	}
-	c.scope = c.global
 	rb := &resolvedBuiltins{
-		structs: make([]*structType, 0, len(m.structs)),
-		fns:     make([]builtinFnSig, 0, len(m.fns)),
+		structs:    make([]*structType, 0, len(m.structs)),
+		fns:        make([]builtinFnSig, 0, len(m.fns)),
+		structSyms: make(map[string]*symbol, len(m.structs)),
+		fnIdx:      make(map[string]int, len(m.fns)),
 	}
 	for _, s := range m.structs {
 		st := &structType{name: s.name, decl: s, builtin: true, state: 2, fields: make([]structField, 0, len(s.members))}
@@ -127,7 +130,9 @@ func resolveBuiltins(m *module) *resolvedBuiltins {
 				pos:   mb.pos,
 			})
 		}
-		c.global.names[s.name] = &symbol{kind: symType, t: ty{k: kStruct, st: st}, name: s.name}
+		sym := &symbol{kind: symType, t: ty{k: kStruct, st: st}, name: s.name}
+		c.global.names[s.name] = sym
+		rb.structSyms[s.name] = sym
 		rb.structs = append(rb.structs, st)
 	}
 	for _, f := range m.fns {
@@ -141,6 +146,7 @@ func resolveBuiltins(m *module) *resolvedBuiltins {
 		if f.ret != nil {
 			sig.ret = c.resolveType(f.ret)
 		}
+		rb.fnIdx[f.name] = len(rb.fns)
 		rb.fns = append(rb.fns, sig)
 	}
 	return rb

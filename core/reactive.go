@@ -350,6 +350,7 @@ type runtime struct {
 	cleanupDepth int          // nested cleanups run immediately during or after final disposal
 	guardDepth   int          // nested rt.guard frames on the call stack
 	batch        int
+	untrack      int
 	flushing     bool
 	committing   bool
 
@@ -1004,7 +1005,11 @@ func (cx *Scope) Untrack(fn func()) {
 	rt := cx.rt
 	prev := rt.observer
 	rt.observer = nil
-	defer func() { rt.observer = prev }()
+	rt.untrack++
+	defer func() {
+		rt.untrack--
+		rt.observer = prev
+	}()
 	fn()
 }
 

@@ -564,6 +564,7 @@ type window struct {
 	placing bool
 	// Frame motion belongs to panels; a newer frame request can land in synchronous WM_SIZE.
 	panelMotion      driver.PanelFrameMotion
+	panelMotionSize  driver.Size // the size panelMotion goes to, in points: a display can change its scale meanwhile
 	panelFrameSerial uint64
 	panelStepping    bool
 	panelHoverLayout bool // re-pick after a resize layout that missed the frame
@@ -2687,8 +2688,6 @@ func (w *window) presentFirst() {
 			w.placePanel(w.anchor, w.anchorBounds, w.placement, w.align)
 		} else if !w.panelFramed {
 			w.placePanel(w.anchor, w.anchorBounds, w.placement, w.align)
-		} else {
-			w.cancelPanelFrame()
 		}
 		w.orderFront()
 		return
@@ -3914,7 +3913,11 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if !w.placing && w.chrome.fullScreen {
 			w.displayChanged()
 		} else if !w.placing && lParam != 0 {
-			r := *(**rect)(unsafe.Pointer(&lParam)) // the message's, valid while it is handled
+			r := **(**rect)(unsafe.Pointer(&lParam)) // the message's, valid while it is handled
+			if w.panelMotion.Active() {
+				// The move ends the motion, whose frames are pixels of the scale before.
+				r.Right, r.Bottom = r.Left+w.px(w.panelMotionSize.Width), r.Top+w.px(w.panelMotionSize.Height)
+			}
 			setWindowPos.Call(hwnd, 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), swpNoZOrder|swpNoActivate)
 		}
 		if w.engine != nil {

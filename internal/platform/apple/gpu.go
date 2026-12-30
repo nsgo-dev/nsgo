@@ -1248,6 +1248,10 @@ func gpuNewTexture(dev objc.ID, desc driver.GPUTextureDesc) objc.ID {
 	if desc.Usage&driver.GPUTextureStorage != 0 {
 		usage |= mtlTextureUsageShaderRead | mtlTextureUsageShaderWrite
 	}
+	// Metal on an AMD GPU keeps showing the depth a pass cleared after a blit into a depth texture that is a render target alone (#7368).
+	if desc.Format.IsDepth() && desc.Usage&driver.GPUTextureCopyDst != 0 {
+		usage |= mtlTextureUsageShaderRead
+	}
 	d.Send(sel("setUsage:"), usage)
 	// Uploads and readbacks blit through buffers, so no texture needs the CPU.
 	d.Send(sel("setStorageMode:"), uint(mtlStorageModePrivate))
