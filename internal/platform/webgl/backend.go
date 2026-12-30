@@ -1705,6 +1705,9 @@ func (b *Backend) execPass(pass driver.GPUPass) {
 			att := glDepthAttachment
 			if dtex != nil && dtex.info.HasStencil {
 				att = glDepthStencilAttach
+			} else {
+				// A stencil an earlier pass left attached is of another image, which leaves the framebuffer incomplete.
+				b.attachTextureToFBO(glFramebuffer, glDepthStencilAttach, nil, 0, 0)
 			}
 			b.attachTextureToFBO(glFramebuffer, att, dtex, 0, 0)
 			if len(pass.ColorAttachments) == 0 && dtex != nil {
