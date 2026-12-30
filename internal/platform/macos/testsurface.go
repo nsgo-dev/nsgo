@@ -1929,7 +1929,8 @@ func menuItem(menu objc.ID, id uint32) (item, in objc.ID) {
 	n := objc.Send[int](menu, sel("numberOfItems"))
 	for i := range n {
 		it := menu.Send(sel("itemAtIndex:"), i)
-		if objc.Send[int](it, sel("tag")) == int(id) && it.Send(sel("action")) != 0 {
+		// AppKit adds commands such as Writing Tools whose tags can coincide with application action IDs.
+		if objc.Send[int](it, sel("tag")) == int(id) && isOwnItem(it) && it.Send(sel("action")) != 0 {
 			return it, menu
 		}
 		if sub := it.Send(sel("submenu")); sub != 0 {
