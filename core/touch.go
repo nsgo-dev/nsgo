@@ -775,32 +775,23 @@ func (t *Tree) pressCancelled(n *node) bool {
 }
 
 // dropCancelledPress drops the release and long-press events of a press
-// cancelled by cancelPress. The mark stays until a later touch sequence,
-// a press it did not cancel, or keyboard input begins, so a platform that
-// reports the same tap again does not get it through.
+// cancelled by cancelPress, and clears the cancellation once a new touch
+// sequence, press, or keyboard input begins, or the cancelled press ends
+// after the responder has let go.
 func (t *Tree) dropCancelledPress(ev driver.Event) bool {
 	if t.touches.cancelled == nil {
 		return false
 	}
 	switch ev.Kind {
 	case driver.EventTouch:
-		// A fresh sequence starts only once the responder has let go. A
-		// second finger of the same gesture also begins with every touch
-		// changed, and must not restore a press this claim cancelled.
 		if ev.Phase == driver.GestureBegan && len(ev.Touches) > 0 &&
-			!slices.ContainsFunc(ev.Touches, func(p Touch) bool { return !p.Changed }) &&
-			t.touches.responder == nil {
+			!slices.ContainsFunc(ev.Touches, func(p Touch) bool { return !p.Changed }) {
 			t.touches.cancelled = nil
 		}
 		return false
 	case driver.EventPressDown:
 		if t.touches.responder != nil {
 			return t.pressCancelled(t.node(ev.ID))
-		}
-		// The responder already let go. A press it cancelled is still
-		// dropped: the platform sends the tap after the touch ends.
-		if t.pressCancelled(t.node(ev.ID)) {
-			return true
 		}
 		t.touches.cancelled = nil
 		return false
@@ -817,9 +808,9 @@ func (t *Tree) dropCancelledPress(ev driver.Event) bool {
 		if n.states&statePressed != 0 {
 			t.setState(n, statePressed, false)
 		}
-		// The mark stays until a press is delivered. A platform may report
-		// the same tap again, and clearing it on the dropped one would let
-		// the next through.
+		if ev.Kind == driver.EventPress && t.touches.responder == nil {
+			t.touches.cancelled = nil
+		}
 		return true
 	default:
 		return false

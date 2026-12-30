@@ -457,4 +457,9 @@ func TestClaimWithoutKeepPressCancelsThePress(t *testing.T) {
 	if *game != 0 || *menu != 0 {
 		t.Errorf("a claim cancelled the game press %d times and the menu press %d times, want both 0", *game, *menu)
 	}
+	// A fresh press after the cancelled gesture runs normally.
+	app.Touch("id:menu", core.Point{X: 25, Y: 25}).Lift()
+	if *menu != 1 {
+		t.Errorf("fresh press after cancelled claim pressed menu %d times, want 1", *menu)
+	}
 }
