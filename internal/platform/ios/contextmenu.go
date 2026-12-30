@@ -100,32 +100,95 @@ func contextMenuItemPreview(_ objc.ID, _ objc.SEL, _, config, _ objc.ID) objc.ID
 	return contextMenuTargetedPreview(config)
 }
 
-// contextMenuTargetedPreview lifts the link's characters alone rather than the whole text; 0 has UIKit lift the view.
+// contextMenuTargetedPreview lifts a detached snapshot of the link's characters
+// rather than the live text view so the surrounding text stays visible in place;
+// 0 has UIKit lift the view.
 func contextMenuTargetedPreview(config objc.ID) objc.ID {
 	st, ok := contextMenuConfigs[config]
 	if !ok || st.view == nil || st.view.native == 0 || objc.Send[uintptr](st.view.native, sel("window")) == 0 || st.end <= st.start {
 		return 0
 	}
-	rects := st.view.rangeRects(st.start, st.end)
-	path := objc.ID(apple.Class("UIBezierPath")).Send(sel("bezierPath"))
-	added := 0
-	for _, r := range rects {
-		if r.Size.Width <= 0 || r.Size.Height <= 0 {
-			continue
+	rawRects := st.view.rangeRects(st.start, st.end)
+	rects := make([]contextMenuPreviewRect, len(rawRects))
+	for i, r := range rawRects {
+		rects[i] = contextMenuPreviewRect{
+			X: r.Origin.X,
+			Y: r.Origin.Y,
+			W: r.Size.Width,
+			H: r.Size.Height,
 		}
-		padded := apple.Rect(r.Origin.X-2, r.Origin.Y-1, r.Size.Width+4, r.Size.Height+2)
-		sub := objc.ID(apple.Class("UIBezierPath")).Send(sel("bezierPathWithRoundedRect:cornerRadius:"), padded, float64(4))
-		path.Send(sel("appendPath:"), sub)
-		added++
 	}
-	if added == 0 {
+	union, localRects, cx, cy, ok := linkPreviewLayout(rects)
+	if !ok {
 		return 0
+	}
+	layer := st.view.layer
+	if layer == 0 {
+		layer = st.view.native.Send(selLayer)
+	}
+	if layer == 0 {
+		return 0
+	}
+	format := objc.ID(apple.Class("UIGraphicsImageRendererFormat")).Send(sel("preferredFormat"))
+	format.Send(sel("setOpaque:"), false)
+	if tc := st.view.native.Send(sel("traitCollection")); tc != 0 {
+		if scale := objc.Send[float64](tc, sel("displayScale")); scale > 0 {
+			format.Send(sel("setScale:"), scale)
+		}
+	}
+	renderer := objc.ID(apple.Class("UIGraphicsImageRenderer")).Send(selAlloc).
+		Send(sel("initWithSize:format:"), apple.CGSize{Width: union.W, Height: union.H}, format)
+	if renderer == 0 {
+		return 0
+	}
+	draw := objcblock.New(func(_ objc.Block, ctx objc.ID) {
+		cg := uintptr(ctx.Send(sel("CGContext")))
+		if cg == 0 {
+			return
+		}
+		apple.TranslateCTM(cg, -union.X, -union.Y)
+		apple.WithoutAnimation(func() {
+			layer.Send(sel("renderInContext:"), cg)
+		})
+	})
+	img := renderer.Send(sel("imageWithActions:"), draw)
+	draw.Release()
+	renderer.Send(selRelease)
+	if img == 0 {
+		return 0
+	}
+	snap := objc.ID(apple.Class("UIImageView")).Send(selAlloc).Send(sel("initWithImage:"), img)
+	if snap == 0 {
+		return 0
+	}
+	clearColor := objc.ID(apple.Class("UIColor")).Send(sel("clearColor"))
+	snap.Send(selSetFrame, apple.Rect(0, 0, union.W, union.H))
+	snap.Send(sel("setBackgroundColor:"), clearColor)
+
+	path := objc.ID(apple.Class("UIBezierPath")).Send(sel("bezierPath"))
+	for _, r := range localRects {
+		sub := objc.ID(apple.Class("UIBezierPath")).Send(
+			sel("bezierPathWithRoundedRect:cornerRadius:"),
+			apple.Rect(r.X, r.Y, r.W, r.H), float64(4),
+		)
+		path.Send(sel("appendPath:"), sub)
 	}
 	params := objc.ID(apple.Class("UIPreviewParameters")).Send(selNew)
 	params.Send(sel("setVisiblePath:"), path)
-	params.Send(sel("setBackgroundColor:"), objc.ID(apple.Class("UIColor")).Send(sel("clearColor")))
-	preview := objc.ID(apple.Class("UITargetedPreview")).Send(selAlloc).Send(sel("initWithView:parameters:"), st.view.native, params)
+	params.Send(sel("setBackgroundColor:"), clearColor)
+
+	target := objc.ID(apple.Class("UIPreviewTarget")).Send(selAlloc).
+		Send(sel("initWithContainer:center:"), st.view.native, apple.CGPoint{X: cx, Y: cy})
+	if target == 0 {
+		params.Send(selRelease)
+		snap.Send(selRelease)
+		return 0
+	}
+	preview := objc.ID(apple.Class("UITargetedPreview")).Send(selAlloc).
+		Send(sel("initWithView:parameters:target:"), snap, params, target)
+	target.Send(selRelease)
 	params.Send(selRelease)
+	snap.Send(selRelease)
 	if preview == 0 {
 		return 0
 	}
