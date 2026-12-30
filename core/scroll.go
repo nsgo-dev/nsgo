@@ -287,8 +287,10 @@ func (t *Tree) reportScroll(n *node, p Point) {
 	now := clock.Now()
 	if wait := sc.reported.Add(d).Sub(now); !sc.reported.IsZero() && wait > 0 {
 		sc.waiting = true
+		// The clock calls on its own goroutine, by when the view may be gone and n.owner cleared.
+		owner := n.owner
 		sc.waitStop = clock.AfterFunc(wait, func() {
-			n.owner.Post(func() {
+			owner.Post(func() {
 				if n.deleted || !sc.waiting {
 					return
 				}
@@ -306,6 +308,15 @@ func (t *Tree) reportScroll(n *node, p Point) {
 	sc.reportHandOn = false
 	sc.reported = now
 	t.within(n.owner, func() { n.h.scroll(p) })
+}
+
+// stopWaiting cancels the throttled report that waits, if one does.
+func (sc *scrollNode) stopWaiting() {
+	if sc.waitStop != nil {
+		sc.waitStop()
+		sc.waitStop = nil
+	}
+	sc.waiting = false
 }
 
 // listensPhase reports whether the app subscribed to scroll phase-boundary
@@ -336,11 +347,7 @@ func (t *Tree) flushPendingScrollForPhase(n *node, kind driver.EventKind) {
 	if !sc.waiting || !sc.listensPhase(kind) || sc.on.onScroll == nil || n.h.scroll == nil {
 		return
 	}
-	if sc.waitStop != nil {
-		sc.waitStop()
-		sc.waitStop = nil
-	}
-	sc.waiting = false
+	sc.stopWaiting()
 	sc.reportHandOn = false
 	sc.reported = n.owner.rt.clock.Now()
 	p := sc.latest

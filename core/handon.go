@@ -313,13 +313,7 @@ func (t *Tree) reportHandedOnScroll(n *node) {
 		return
 	}
 	sc.reportHandOn = false
-	if sc.waiting {
-		if sc.waitStop != nil {
-			sc.waitStop()
-			sc.waitStop = nil
-		}
-		sc.waiting = false
-	}
+	sc.stopWaiting()
 	p := t.visibleScrollOffset(n)
 	if sc.on.throttle > 0 {
 		sc.latest = p

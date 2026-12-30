@@ -1780,7 +1780,7 @@ type scrollNode struct {
 	// reported is when OnScroll last ran, latest the offset it runs with
 	// next, waiting whether a timer waits for the throttle to pass, and
 	// waitStop cancels that timer when a subscribed phase boundary flushes
-	// early.
+	// early or the view goes.
 	reported      time.Time
 	latest        Point
 	waiting       bool
@@ -2641,6 +2641,9 @@ func (t *Tree) discard(n *node) {
 	}
 	if n.text != nil {
 		n.text.release()
+	}
+	if n.scroll != nil {
+		n.scroll.stopWaiting()
 	}
 	if n.web != nil {
 		t.endEvals(n, ErrWebViewClosed)
