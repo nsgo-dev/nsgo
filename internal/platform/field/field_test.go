@@ -415,8 +415,12 @@ func TestEventsSayWhatTheFieldShowed(t *testing.T) {
 	s.Edited("xy")
 	var shown []string
 	for i, ev := range *got {
-		at := []int{0, 0, 2, 2, 1, 1}[i]
-		if ev.ShownSelection == nil || *ev.ShownSelection != (driver.TextRange{Start: at, End: at}) {
+		at := []int{0, -1, 2, -1, 1, -1}[i]
+		if at < 0 {
+			if ev.ShownSelection != nil {
+				t.Errorf("selection before event %d = %v, want none until reported in the new text", i, ev.ShownSelection)
+			}
+		} else if ev.ShownSelection == nil || *ev.ShownSelection != (driver.TextRange{Start: at, End: at}) {
 			t.Errorf("selection before event %d = %v, want %d", i, ev.ShownSelection, at)
 		}
 		shown = append(shown, *ev.Shown)

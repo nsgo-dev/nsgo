@@ -634,7 +634,8 @@ type Event struct {
 	Shown *string
 	// ShownSelection is a UTF-16 range in Shown. It precedes the edit or
 	// independent move. A selection reported with an edit is already in
-	// the new text, so it supplies its own range.
+	// the new text, so it supplies its own range. Until a selection in
+	// Shown is known, ShownSelection is nil.
 	ShownSelection *TextRange
 	// Repeat is whether EventKeyDown's key is a held key's auto-repeat.
 	Repeat bool

@@ -80,6 +80,13 @@ func (s *State) setKnown(text string) {
 	}
 }
 
+func (s *State) snapshot() (*string, *driver.TextRange) {
+	if s.selectionPending {
+		return new(s.known), nil
+	}
+	return new(s.known), new(s.selection)
+}
+
 // Edited reports the user's edit leaving text in the field, unless the
 // engine already knows it holds text, or a value the app set waits and the
 // edit only took what was composed out again: Compose applies the value as
@@ -98,12 +105,12 @@ func (s *State) Edited(text string) bool {
 	if s.Inline && s.composing && strings.Contains(text, s.composition) {
 		s.inText = s.composition
 	}
-	shown, selection := s.known, s.selection
+	shown, selection := s.snapshot()
 	s.setKnown(text)
 	s.Count++
 	if s.Dispatch != nil {
 		// Always reported: the engine keeps the text.
-		s.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: s.ID, Text: text, Count: s.Count, Shown: &shown, ShownSelection: &selection})
+		s.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: s.ID, Text: text, Count: s.Count, Shown: shown, ShownSelection: selection})
 	}
 	return true
 }
@@ -178,8 +185,7 @@ func (s *State) Compose(composing bool, text string, sel *driver.TextRange, clau
 	var shown *string
 	var selection *driver.TextRange
 	if !s.composing && s.CompositionReplacement.End != 0 {
-		value, r := s.known, s.selection
-		shown, selection = &value, &r
+		shown, selection = s.snapshot()
 	}
 	s.composing, s.composition, s.compSel, s.hasCompSel, s.clauses = composing, text, compSel, hasSel, slices.Clone(clauses)
 	if h := s.held; !composing && h != nil {

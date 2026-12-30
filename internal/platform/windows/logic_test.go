@@ -1060,6 +1060,27 @@ func editModelOf(text string) *editModel {
 	return m
 }
 
+func TestInputSelectionAfterValue(t *testing.T) {
+	in := &textInput{w: &window{}}
+	var got []driver.Event
+	in.fs.Events = 1 << driver.EventSelectionChange
+	in.fs.Dispatch = func(ev driver.Event) { got = append(got, ev) }
+	in.setValue("abc", 0)
+	in.setValue("ab", 0)
+	in.model.moveTo(1, false)
+	in.reportSelection()
+	in.setValue("", 0)
+	in.fs.Edited("x")
+	if len(got) != 2 {
+		t.Fatalf("got %d reports, want a move and an edit", len(got))
+	}
+	for i, want := range []driver.TextRange{{Start: 2, End: 2}, {}} {
+		if r := got[i].ShownSelection; r == nil || *r != want {
+			t.Errorf("selection before report %d = %v, want %v", i, r, want)
+		}
+	}
+}
+
 // TestEditModelKeepsUndoOverAValue undoes what was typed before and after the app changed the text.
 func TestEditModelKeepsUndoOverAValue(t *testing.T) {
 	m := editModelOf("")
