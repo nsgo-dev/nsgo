@@ -57,8 +57,22 @@ var (
 	}
 )
 
-// syntaxKeys are the GPUI Kit / NSH syntax group keys mapped onto Kind.
-var syntaxKeys = [...]string{"comment", "keyword", "string", "number", "title", "attribute", "type", "operator"}
+// syntax group keys mapped onto Kind, precomputed to avoid per-call string
+// concatenation in Palette and hasSyntaxOverrides.
+var (
+	syntaxColorKeys = [...]string{
+		"syntax-comment", "syntax-keyword", "syntax-string", "syntax-number",
+		"syntax-title", "syntax-attribute", "syntax-type", "syntax-operator",
+	}
+	syntaxItalicKeys = [...]string{
+		"syntax-comment-italic", "syntax-keyword-italic", "syntax-string-italic", "syntax-number-italic",
+		"syntax-title-italic", "syntax-attribute-italic", "syntax-type-italic", "syntax-operator-italic",
+	}
+	syntaxWeightKeys = [...]string{
+		"syntax-comment-font-weight", "syntax-keyword-font-weight", "syntax-string-font-weight", "syntax-number-font-weight",
+		"syntax-title-font-weight", "syntax-attribute-font-weight", "syntax-type-font-weight", "syntax-operator-font-weight",
+	}
+)
 
 // Palette returns the syntax highlighting styles for cx's subtree: the theme's
 // syntax group tokens (syntax-<key>, syntax-<key>-italic, syntax-<key>-font-weight)
@@ -80,16 +94,16 @@ func Palette(cx *core.Scope) *[Kinds]core.Style {
 		return base
 	}
 	out := *base
-	apply := func(k Kind, names ...string) {
-		for _, name := range names {
-			if c, ok := pal.Color("syntax-" + name); ok && c != 0 {
+	apply := func(k Kind, indices ...int) {
+		for _, idx := range indices {
+			if c, ok := pal.Color(syntaxColorKeys[idx]); ok && c != 0 {
 				out[k].Color = c
 				break
 			}
 		}
 		if theme != nil && len(theme.Tokens) > 0 {
-			for _, name := range names {
-				if raw, ok := theme.Tokens["syntax-"+name+"-italic"]; ok {
+			for _, idx := range indices {
+				if raw, ok := theme.Tokens[syntaxItalicKeys[idx]]; ok {
 					if v, err := strconv.ParseFloat(strings.TrimSpace(raw), 32); err == nil {
 						if v > 0 {
 							out[k].FontStyle = core.FontStyleItalic
@@ -100,8 +114,8 @@ func Palette(cx *core.Scope) *[Kinds]core.Style {
 					}
 				}
 			}
-			for _, name := range names {
-				if raw, ok := theme.Tokens["syntax-"+name+"-font-weight"]; ok {
+			for _, idx := range indices {
+				if raw, ok := theme.Tokens[syntaxWeightKeys[idx]]; ok {
 					if v, err := strconv.ParseFloat(strings.TrimSpace(raw), 32); err == nil && v > 0 {
 						out[k].FontWeight = core.FontWeight(min(max(v, 1), 1000))
 						break
@@ -110,31 +124,31 @@ func Palette(cx *core.Scope) *[Kinds]core.Style {
 			}
 		}
 	}
-	apply(Comment, "comment")
-	apply(Keyword, "keyword")
-	apply(String, "string")
-	apply(Number, "number")
-	apply(Title, "title")
-	apply(Attr, "attribute")
-	apply(Built, "type")
-	apply(Operator, "operator", "keyword")
+	apply(Comment, 0)
+	apply(Keyword, 1)
+	apply(String, 2)
+	apply(Number, 3)
+	apply(Title, 4)
+	apply(Attr, 5)
+	apply(Built, 6)
+	apply(Operator, 7, 1)
 	return &out
 }
 
 func hasSyntaxOverrides(pal *core.Palette, theme *core.Theme) bool {
 	if pal != nil && len(pal.Colors) > 0 {
-		for _, k := range syntaxKeys {
-			if c, ok := pal.Colors["syntax-"+k]; ok && c != 0 {
+		for _, k := range syntaxColorKeys {
+			if c, ok := pal.Colors[k]; ok && c != 0 {
 				return true
 			}
 		}
 	}
 	if theme != nil && len(theme.Tokens) > 0 {
-		for _, k := range syntaxKeys {
-			if _, ok := theme.Tokens["syntax-"+k+"-italic"]; ok {
+		for i := range syntaxItalicKeys {
+			if _, ok := theme.Tokens[syntaxItalicKeys[i]]; ok {
 				return true
 			}
-			if _, ok := theme.Tokens["syntax-"+k+"-font-weight"]; ok {
+			if _, ok := theme.Tokens[syntaxWeightKeys[i]]; ok {
 				return true
 			}
 		}
@@ -191,6 +205,9 @@ type Tok struct {
 	Start, End int
 	Kind       Kind
 }
+
+// tokSlabSize is how many tokens to allocate at once for lines, whose slices share the array: few for a short snippet, which would keep the rest of a large one alive.
+func tokSlabSize(lines int) int { return min(8*lines, 1024) }
 
 const maxLexerCacheEntries = 2048
 
@@ -325,6 +342,15 @@ func LexLinesContext(ctx context.Context, lexer chroma.Lexer, lines []string, ma
 	if err != nil {
 		return out, true
 	}
+	slabSize := tokSlabSize(len(lines))
+	var slab []Tok
+	lineStart := 0
+	flushLine := func(ln int) {
+		if len(slab) > lineStart {
+			out[ln] = slab[lineStart:len(slab):len(slab)]
+			lineStart = len(slab)
+		}
+	}
 	line, col, steps := 0, 0, 0
 	for t := range it {
 		steps++
@@ -340,19 +366,29 @@ func LexLinesContext(ctx context.Context, lexer chroma.Lexer, lines []string, ma
 				part = v[:i]
 			}
 			if k != Plain && part != "" {
-				ts := out[line]
-				if n := len(ts); n > 0 && ts[n-1].Kind == k && ts[n-1].End == col {
-					ts[n-1].End += len(part)
+				if n := len(slab); n > lineStart && slab[n-1].Kind == k && slab[n-1].End == col {
+					slab[n-1].End += len(part)
 				} else {
-					out[line] = append(ts, Tok{Start: col, End: col + len(part), Kind: k})
+					if len(slab) == cap(slab) {
+						curLen := len(slab) - lineStart
+						next := make([]Tok, curLen, max(slabSize, curLen*2))
+						copy(next, slab[lineStart:])
+						slab = next
+						lineStart = 0
+					}
+					slab = append(slab, Tok{Start: col, End: col + len(part), Kind: k})
 				}
 			}
 			col += len(part)
 			if i < 0 {
 				break
 			}
+			flushLine(line)
 			line, col, v = line+1, 0, v[i+1:]
 		}
+	}
+	if line < len(out) {
+		flushLine(line)
 	}
 	if ctx.Err() != nil {
 		return nil, false
@@ -409,20 +445,34 @@ func KindNamed(name string) Kind {
 func HighlightLines(h Highlighter, lines []string, from, to int) [][]Tok {
 	got := h.Highlight(lines, from, to)
 	out := make([][]Tok, to-from)
+	slabSize := tokSlabSize(len(out))
+	var slab []Tok
 	for i := range out {
 		if i >= len(got) {
 			break
 		}
 		n := len(lines[from+i])
-		for _, t := range got[i] {
+		lineToks := got[i]
+		if len(lineToks) == 0 {
+			continue
+		}
+		if cap(slab)-len(slab) < len(lineToks) {
+			slab = make([]Tok, 0, max(slabSize, len(lineToks)))
+		}
+		start := len(slab)
+		for _, t := range lineToks {
 			k := KindNamed(t.Kind)
 			s, e := max(t.Start, 0), min(t.End, n)
 			if k == Plain || s >= e {
 				continue
 			}
-			out[i] = append(out[i], Tok{Start: s, End: e, Kind: k})
+			slab = append(slab, Tok{Start: s, End: e, Kind: k})
 		}
-		slices.SortFunc(out[i], func(a, b Tok) int { return cmp.Compare(a.Start, b.Start) })
+		if len(slab) > start {
+			row := slab[start:len(slab):len(slab)]
+			slices.SortFunc(row, func(a, b Tok) int { return cmp.Compare(a.Start, b.Start) })
+			out[i] = row
+		}
 	}
 	return out
 }

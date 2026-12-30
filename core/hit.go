@@ -24,6 +24,12 @@ type PointerHit struct {
 // below a modal receive nothing. base/dragdrop uses the batch form to avoid
 // walking the tree again for every registered target.
 func HitTest(p Point, refs ...*Ref) []PointerHit {
+	if len(refs) == 1 {
+		if pos, ok := refs[0].HitTest(p); ok {
+			return []PointerHit{{Ref: refs[0], Position: pos}}
+		}
+		return nil
+	}
 	var tree *Tree
 	nodes := make(map[*node]*Ref, len(refs))
 	for _, r := range refs {
@@ -468,9 +474,14 @@ func (t *Tree) presentationGeometryFrame() (driver.GeometrySnapshot, bool) {
 // its descendants and returns p in its coordinates, using HitTest's
 // presentation geometry and interaction boundaries.
 func (r *Ref) HitTest(p Point) (Point, bool) {
-	hits := HitTest(p, r)
-	if len(hits) == 0 {
+	if !r.placed() || !r.n.alive() || r.t.view == nil || !r.t.labelActive(r.n) {
 		return Point{}, false
 	}
-	return hits[0].Position, true
+	leaf, frame, hasFrame := r.t.hitLeafPresented(p)
+	for n := leaf; n != nil; n = n.nativeParent() {
+		if n == r.n {
+			return r.t.presentedPoint(n, p, frame, hasFrame), true
+		}
+	}
+	return Point{}, false
 }

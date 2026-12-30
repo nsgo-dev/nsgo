@@ -158,9 +158,9 @@ func (m *mdReader) siblings(first, end ast.Node) []*Node {
 	for c := first; c != end; c = c.NextSibling() {
 		switch n := c.(type) {
 		case *ast.Paragraph, *ast.TextBlock:
-			out = append(out, m.splitBlocks("paragraph", nil, m.inline(c, nil))...)
+			out = m.appendSplitBlocks(out, "paragraph", nil, m.appendInline(nil, c, nil))
 		case *ast.Heading:
-			out = append(out, m.splitBlocks("heading", Attrs{"level": n.Level}, m.inline(c, nil))...)
+			out = m.appendSplitBlocks(out, "heading", Attrs{"level": n.Level}, m.appendInline(nil, c, nil))
 		case *ast.Blockquote:
 			out = append(out, m.filledBlock("blockquote", nil, m.blocks(c)...))
 		case *ast.FencedCodeBlock:
@@ -188,7 +188,7 @@ func (m *mdReader) siblings(first, end ast.Node) []*Node {
 				}
 			}
 		case *ast.List:
-			out = append(out, m.list(n)...)
+			out = m.appendList(out, n)
 		case *east.Table:
 			out = append(out, m.table(n))
 		}
@@ -203,29 +203,41 @@ func (m *mdReader) siblings(first, end ast.Node) []*Node {
 	return out[:n]
 }
 
-// splitBlocks makes a textblock of inline content, a block among it, such
-// as the starter's images, breaking it.
-func (m *mdReader) splitBlocks(name string, attrs Attrs, inline []*Node) []*Node {
-	var out, run []*Node
-	flush := func() {
-		if len(run) > 0 {
-			out = append(out, m.block(name, attrs, run...))
-			run = nil
-		}
-	}
+// appendSplitBlocks appends a textblock of inline content to out, with any
+// block among inline (such as the starter's images) breaking it into siblings.
+func (m *mdReader) appendSplitBlocks(out []*Node, name string, attrs Attrs, inline []*Node) []*Node {
+	hasBlock := false
 	for _, n := range inline {
 		if n.IsBlock() {
-			flush()
-			out = append(out, n)
-		} else {
-			run = append(run, n)
+			hasBlock = true
+			break
 		}
 	}
-	flush()
-	if len(out) == 0 {
-		out = []*Node{m.block(name, attrs)}
+	if !hasBlock {
+		return append(out, m.block(name, attrs, inline...))
+	}
+	start := len(out)
+	runStart := 0
+	for i, n := range inline {
+		if n.IsBlock() {
+			if i > runStart {
+				out = append(out, m.block(name, attrs, inline[runStart:i:i]...))
+			}
+			out = append(out, n)
+			runStart = i + 1
+		}
+	}
+	if runStart < len(inline) {
+		out = append(out, m.block(name, attrs, inline[runStart:]...))
+	}
+	if len(out) == start {
+		out = append(out, m.block(name, attrs))
 	}
 	return out
+}
+
+func (m *mdReader) splitBlocks(name string, attrs Attrs, inline []*Node) []*Node {
+	return m.appendSplitBlocks(nil, name, attrs, inline)
 }
 
 func (m *mdReader) code(n ast.Node, attrs Attrs) *Node {
@@ -261,10 +273,9 @@ func isTaskItem(item ast.Node) (checked, ok bool) {
 	return false, false
 }
 
-// list is a run of a list's items, a run of task items splitting off as a
-// task list.
-func (m *mdReader) list(l *ast.List) []*Node {
-	var out []*Node
+// appendList appends a run of a list's items to out, a run of task items
+// splitting off as a task list.
+func (m *mdReader) appendList(out []*Node, l *ast.List) []*Node {
 	var run []*Node
 	task := false
 	flush := func() {
@@ -339,25 +350,27 @@ func (m *mdReader) mark(name string, attrs Attrs, marks []*Mark) []*Mark {
 }
 
 func (m *mdReader) inline(parent ast.Node, marks []*Mark) []*Node {
-	var out []*Node
-	add := func(text string) {
-		if text != "" {
-			out = append(out, m.s.Text(text, marks...))
-		}
-	}
+	return m.appendInline(nil, parent, marks)
+}
+
+func (m *mdReader) appendInline(out []*Node, parent ast.Node, marks []*Mark) []*Node {
 	for c := parent.FirstChild(); c != nil; c = c.NextSibling() {
 		switch n := c.(type) {
 		case *ast.Text:
-			add(unescapeMarkdown(n.Value(m.src)))
+			if text := unescapeMarkdown(n.Value(m.src)); text != "" {
+				out = append(out, m.s.Text(text, marks...))
+			}
 			if n.HardLineBreak() {
 				if br := m.hardBreak(marks); br != nil {
 					out = append(out, br)
 				}
 			} else if n.SoftLineBreak() {
-				add(" ")
+				out = append(out, m.s.Text(" ", marks...))
 			}
 		case *ast.String:
-			add(string(n.Value))
+			if len(n.Value) > 0 {
+				out = append(out, m.s.Text(string(n.Value), marks...))
+			}
 		case *ast.RawHTML:
 			var tag bytes.Buffer
 			for i := range n.Segments.Len() {
@@ -372,25 +385,35 @@ func (m *mdReader) inline(parent ast.Node, marks []*Mark) []*Node {
 			if n.Level == 2 {
 				name = "bold"
 			}
-			out = append(out, m.inline(c, m.mark(name, nil, marks))...)
+			out = m.appendInline(out, c, m.mark(name, nil, marks))
 		case *east.Strikethrough:
-			out = append(out, m.inline(c, m.mark("strike", nil, marks))...)
+			out = m.appendInline(out, c, m.mark("strike", nil, marks))
 		case *ast.CodeSpan:
-			var b strings.Builder
-			for k := c.FirstChild(); k != nil; k = k.NextSibling() {
-				if t, ok := k.(*ast.Text); ok {
-					b.Write(t.Value(m.src))
+			first := c.FirstChild()
+			var code string
+			if first != nil && first.NextSibling() == nil {
+				if t, ok := first.(*ast.Text); ok {
+					if raw := t.Value(m.src); len(raw) > 0 {
+						code = string(raw)
+					}
 				}
+			} else {
+				var b strings.Builder
+				for k := first; k != nil; k = k.NextSibling() {
+					if t, ok := k.(*ast.Text); ok {
+						b.Write(t.Value(m.src))
+					}
+				}
+				code = b.String()
 			}
-			if b.Len() > 0 {
-				code := b.String()
+			if code != "" {
 				if strings.IndexByte(code, '\n') >= 0 {
 					code = strings.ReplaceAll(code, "\n", " ")
 				}
 				out = append(out, m.s.Text(code, m.mark("code", nil, marks)...))
 			}
 		case *ast.Link:
-			out = append(out, m.inline(c, m.mark("link", linkAttrs(m.s, unescapeMarkdown(n.Destination), unescapeMarkdown(n.Title)), marks))...)
+			out = m.appendInline(out, c, m.mark("link", linkAttrs(m.s, unescapeMarkdown(n.Destination), unescapeMarkdown(n.Title)), marks))
 		case *ast.AutoLink:
 			href := decodeMarkdown(n.URL(m.src), false)
 			if n.AutoLinkType == ast.AutoLinkEmail && !strings.HasPrefix(strings.ToLower(href), "mailto:") {
@@ -399,7 +422,7 @@ func (m *mdReader) inline(parent ast.Node, marks []*Mark) []*Node {
 			out = append(out, m.s.Text(decodeMarkdown(n.Label(m.src), false), m.mark("link", Attrs{"href": href}, marks)...))
 		case *ast.Image:
 			attrs := Attrs{"src": unescapeMarkdown(n.Destination), "title": nilIfEmpty(unescapeMarkdown(n.Title)),
-				"alt": nilIfEmpty(textOfInline(m.inline(c, nil)))}
+				"alt": nilIfEmpty(textOfInline(m.appendInline(nil, c, nil)))}
 			// An image inline in a schema that names one stays in its
 			// paragraph when text stands around it; else the block's.
 			t := m.s.Nodes["image"]

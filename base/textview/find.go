@@ -265,7 +265,25 @@ func (f *finder) wholeWord(runes []rune, start, end int) bool {
 
 // spansText is the text spans make, as core lays it out: an attachment is one U+FFFC.
 func spansText(spans []core.Span) string {
+	if len(spans) == 0 {
+		return ""
+	}
+	if len(spans) == 1 {
+		if spans[0].Attachment != nil {
+			return "\ufffc"
+		}
+		return spans[0].Content
+	}
+	total := 0
+	for _, sp := range spans {
+		if sp.Attachment != nil {
+			total += 3
+		} else {
+			total += len(sp.Content)
+		}
+	}
 	var b strings.Builder
+	b.Grow(total)
 	for _, sp := range spans {
 		if sp.Attachment != nil {
 			b.WriteRune('\ufffc')

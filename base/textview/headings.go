@@ -78,7 +78,7 @@ func (h *Headings) follow(cx *core.Scope, doc func() parsedDoc, root *core.Ref) 
 			out = appendHeadings(out, b.block)
 		}
 		return out
-	}, equal[[]Heading])
+	}, sameHeadings)
 	h.all.Set(all)
 	h.root = root
 	cx.Cleanup(func() {

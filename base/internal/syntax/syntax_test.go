@@ -2,6 +2,7 @@ package syntax_test
 
 import (
 	"context"
+	"fmt"
 	"iter"
 	"sync"
 	"testing"
@@ -364,4 +365,36 @@ func TestLexLinesRecoversFromLexerPanic(t *testing.T) {
 			t.Fatalf("LexLinesContext on cancelled panic = (%+v, %v), want (nil, false)", toks, ok)
 		}
 	})
+}
+
+func BenchmarkLexLines1000(b *testing.B) {
+	lexer := syntax.Lexer("go")
+	if lexer == nil {
+		b.Fatal("nil go lexer")
+	}
+	lines := make([]string, 1000)
+	lines[0] = "package bench"
+	lines[1] = ""
+	lines[2] = `import "fmt"`
+	lines[3] = ""
+	for i := 4; i < len(lines); i++ {
+		switch i % 10 {
+		case 0:
+			lines[i] = fmt.Sprintf("func Handler%04d(input string, limit int) (string, error) {", i)
+		case 9:
+			lines[i] = "}"
+		case 5:
+			lines[i] = fmt.Sprintf("\treturn fmt.Sprintf(\"val:%%s:%%d\", input, limit+%d), nil", i)
+		default:
+			lines[i] = fmt.Sprintf("\tvalue%d := limit + %d // compute step %d", i, i, i)
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		toks := syntax.LexLines(lexer, lines)
+		if len(toks) != len(lines) {
+			b.Fatalf("len=%d", len(toks))
+		}
+	}
 }

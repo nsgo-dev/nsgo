@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // FileStatus is what a patch did to a file.
@@ -45,7 +46,6 @@ func parsePatch(text string) ([]filePatch, error) {
 	var f *filePatch
 	var h *patchHunk
 	oldLeft, newLeft := 0, 0
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	newFile := func() {
 		files = append(files, filePatch{})
 		f, h = &files[len(files)-1], nil
@@ -70,19 +70,36 @@ func parsePatch(text string) ([]filePatch, error) {
 		}
 		return p
 	}
-	for n, line := range lines {
+	rest := text
+	for n, more := 0, true; more; n++ {
+		var line string
+		if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
+			line = rest[:nl]
+			if len(line) > 0 && line[len(line)-1] == '\r' {
+				line = line[:len(line)-1]
+			}
+			rest = rest[nl+1:]
+		} else {
+			line = rest
+			more = false
+		}
 		if h != nil && (oldLeft > 0 || newLeft > 0) {
 			switch {
-			case strings.HasPrefix(line, " ") || line == "":
+			case len(line) > 0 && line[0] == ' ':
 				oldLeft--
 				newLeft--
-				h.lines = append(h.lines, " "+strings.TrimPrefix(line, " "))
+				h.lines = append(h.lines, line)
 				continue
-			case strings.HasPrefix(line, "-"):
+			case line == "":
+				oldLeft--
+				newLeft--
+				h.lines = append(h.lines, " ")
+				continue
+			case line[0] == '-':
 				oldLeft--
 				h.lines = append(h.lines, line)
 				continue
-			case strings.HasPrefix(line, "+"):
+			case line[0] == '+':
 				newLeft--
 				h.lines = append(h.lines, line)
 				continue
@@ -146,12 +163,12 @@ func parsePatch(text string) ([]filePatch, error) {
 			if !ok {
 				return nil, fmt.Errorf("line %d: a hunk header without its closing @@", n+1)
 			}
-			ranges := strings.Fields(rangeText)
-			if len(ranges) != 2 {
+			r0, r1, ok := splitTwoFields(rangeText)
+			if !ok {
 				return nil, fmt.Errorf("line %d: a hunk header needs two ranges", n+1)
 			}
-			os, oc, err1 := hunkRange(ranges[0], '-')
-			ns, nc, err2 := hunkRange(ranges[1], '+')
+			os, oc, err1 := hunkRange(r0, '-')
+			ns, nc, err2 := hunkRange(r1, '+')
 			if err1 != nil || err2 != nil {
 				return nil, fmt.Errorf("line %d: a malformed hunk range", n+1)
 			}
@@ -161,7 +178,17 @@ func parsePatch(text string) ([]filePatch, error) {
 			if header == "" {
 				header = "@@ " + rangeText + " @@"
 			}
-			f.hunks = append(f.hunks, patchHunk{oldStart: os, newStart: ns, header: header})
+			linesCap := min(max(oc, nc, 0), 1024)
+			var hunkLines []string
+			if linesCap > 0 {
+				hunkLines = make([]string, 0, linesCap)
+			}
+			f.hunks = append(f.hunks, patchHunk{
+				oldStart: os,
+				newStart: ns,
+				header:   header,
+				lines:    hunkLines,
+			})
 			h = &f.hunks[len(f.hunks)-1]
 			oldLeft, newLeft = oc, nc
 		}
@@ -284,6 +311,50 @@ func cutGitQuoted(s string) (value, rest string, ok bool) {
 	return "", "", false
 }
 
+// splitTwoFields splits s into exactly two whitespace-separated fields without
+// allocating on ASCII inputs, falling back to strings.Fields for non-ASCII.
+func splitTwoFields(s string) (a, b string, ok bool) {
+	for i := range len(s) {
+		if s[i] >= utf8.RuneSelf {
+			fields := strings.Fields(s)
+			if len(fields) != 2 {
+				return "", "", false
+			}
+			return fields[0], fields[1], true
+		}
+	}
+	i, n := 0, len(s)
+	for i < n && isASCIISpaceByte(s[i]) {
+		i++
+	}
+	aStart := i
+	for i < n && !isASCIISpaceByte(s[i]) {
+		i++
+	}
+	aEnd := i
+	if aStart == aEnd {
+		return "", "", false
+	}
+	for i < n && isASCIISpaceByte(s[i]) {
+		i++
+	}
+	bStart := i
+	for i < n && !isASCIISpaceByte(s[i]) {
+		i++
+	}
+	bEnd := i
+	if bStart == bEnd {
+		return "", "", false
+	}
+	for i < n && isASCIISpaceByte(s[i]) {
+		i++
+	}
+	if i != n {
+		return "", "", false
+	}
+	return s[aStart:aEnd], s[bStart:bEnd], true
+}
+
 // hunkRange reads "-start,count" or "+start".
 func hunkRange(s string, sign byte) (int, int, error) {
 	if s == "" || s[0] != sign {
@@ -306,7 +377,38 @@ func hunkRange(s string, sign byte) (int, int, error) {
 // texts is what a view shows of a patched file: its hunks' lines on each
 // side, and each line's number in the file.
 func (f filePatch) texts() (old, new string, oldNums, newNums []int) {
+	oldBytes, newBytes, oldCount, newCount := 0, 0, 0, 0
+	for _, h := range f.hunks {
+		for _, l := range h.lines {
+			n := len(l) // len(l[1:]) + 1 for '\n'
+			switch l[0] {
+			case '-':
+				oldBytes += n
+				oldCount++
+			case '+':
+				newBytes += n
+				newCount++
+			default:
+				oldBytes += n
+				newBytes += n
+				oldCount++
+				newCount++
+			}
+		}
+	}
 	var o, n strings.Builder
+	if oldBytes > 0 {
+		o.Grow(oldBytes)
+	}
+	if newBytes > 0 {
+		n.Grow(newBytes)
+	}
+	if oldCount > 0 {
+		oldNums = make([]int, 0, oldCount)
+	}
+	if newCount > 0 {
+		newNums = make([]int, 0, newCount)
+	}
 	for _, h := range f.hunks {
 		oi, ni := h.oldStart, h.newStart
 		for k, l := range h.lines {
@@ -314,27 +416,32 @@ func (f filePatch) texts() (old, new string, oldNums, newNums []int) {
 			lineIdx := k + 1
 			switch l[0] {
 			case '-':
-				o.WriteString(text + eol(lineIdx == h.noEOL[0]))
+				o.WriteString(text)
+				if lineIdx != h.noEOL[0] {
+					o.WriteByte('\n')
+				}
 				oldNums = append(oldNums, oi)
 				oi++
 			case '+':
-				n.WriteString(text + eol(lineIdx == h.noEOL[1]))
+				n.WriteString(text)
+				if lineIdx != h.noEOL[1] {
+					n.WriteByte('\n')
+				}
 				newNums = append(newNums, ni)
 				ni++
 			default:
-				o.WriteString(text + eol(lineIdx == h.noEOL[0]))
-				n.WriteString(text + eol(lineIdx == h.noEOL[1]))
+				o.WriteString(text)
+				if lineIdx != h.noEOL[0] {
+					o.WriteByte('\n')
+				}
+				n.WriteString(text)
+				if lineIdx != h.noEOL[1] {
+					n.WriteByte('\n')
+				}
 				oldNums, newNums = append(oldNums, oi), append(newNums, ni)
 				oi, ni = oi+1, ni+1
 			}
 		}
 	}
 	return o.String(), n.String(), oldNums, newNums
-}
-
-func eol(none bool) string {
-	if none {
-		return ""
-	}
-	return "\n"
 }

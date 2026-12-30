@@ -118,11 +118,12 @@ func (r *renderer) selectionInlinesOf(content []Inline) []core.SelectionInline {
 		case Break:
 			out = append(out, core.SelectionInline{Kind: core.SelectionInlineBreak, UTF16Len: 1})
 		case FootnoteReference:
+			var buf [20]byte
 			out = append(out, core.SelectionInline{
 				Kind:     core.SelectionInlineFootnoteRef,
 				Label:    in.Label,
 				Index:    in.Index,
-				UTF16Len: utf16StringLen("[" + strconv.Itoa(in.Index) + "]"),
+				UTF16Len: 2 + len(strconv.AppendInt(buf[:0], int64(in.Index), 10)),
 			})
 		case Custom:
 			if r.tv.CustomSpan != nil {

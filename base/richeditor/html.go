@@ -305,14 +305,14 @@ func (h *htmlReader) blocks(n *nethtml.Node, marks []*Mark) []*Node {
 	}
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		if c.Type == nethtml.TextNode || c.Type == nethtml.ElementNode && isInlineTag(c.Data) {
-			run = append(run, h.inlineOf(c, marks)...)
+			run = h.appendInlineOf(run, c, marks)
 			continue
 		}
 		if c.Type != nethtml.ElementNode {
 			continue
 		}
 		flush()
-		out = append(out, h.block(c, marks)...)
+		out = h.appendBlock(out, c, marks)
 	}
 	flush()
 	kept := 0
@@ -325,29 +325,29 @@ func (h *htmlReader) blocks(n *nethtml.Node, marks []*Mark) []*Node {
 	return out[:kept]
 }
 
-func (h *htmlReader) block(n *nethtml.Node, marks []*Mark) []*Node {
+func (h *htmlReader) appendBlock(out []*Node, n *nethtml.Node, marks []*Mark) []*Node {
 	switch n.Data {
 	case "p":
-		return []*Node{h.make("paragraph", nil, h.inline(n, marks)...)}
+		return append(out, h.make("paragraph", nil, h.appendInline(nil, n, marks)...))
 	case "h1", "h2", "h3", "h4", "h5", "h6":
-		return []*Node{h.make("heading", Attrs{"level": int(n.Data[1] - '0')}, h.inline(n, marks)...)}
+		return append(out, h.make("heading", Attrs{"level": int(n.Data[1] - '0')}, h.appendInline(nil, n, marks)...))
 	case "blockquote":
-		return []*Node{h.make("blockquote", nil, h.blocks(n, marks)...)}
+		return append(out, h.make("blockquote", nil, h.blocks(n, marks)...))
 	case "pre":
 		text := h.text(textOf(n))
 		var kids []*Node
 		if text != "" {
 			kids = []*Node{h.s.Text(strings.TrimSuffix(text, "\n"))}
 		}
-		return []*Node{h.make("codeBlock", nil, kids...)}
+		return append(out, h.make("codeBlock", nil, kids...))
 	case "details":
 		if h.s.Nodes["details"] != nil {
-			return []*Node{h.details(n, marks)}
+			return append(out, h.details(n, marks))
 		}
 	case "hr":
-		return []*Node{h.make("horizontalRule", nil)}
+		return append(out, h.make("horizontalRule", nil))
 	case "img":
-		return []*Node{h.make("image", Attrs{"src": attrOf(n, "src"), "alt": attrOf(n, "alt")})}
+		return append(out, h.make("image", Attrs{"src": attrOf(n, "src"), "alt": attrOf(n, "alt")}))
 	case "ul", "ol":
 		name := "bulletList"
 		item := "listItem"
@@ -372,7 +372,7 @@ func (h *htmlReader) block(n *nethtml.Node, marks []*Mark) []*Node {
 			}
 			items = append(items, h.make(item, attrs, kids...))
 		}
-		return []*Node{h.make(name, nil, items...)}
+		return append(out, h.make(name, nil, items...))
 	case "table":
 		var rows []*Node
 		var walk func(p *nethtml.Node)
@@ -425,26 +425,40 @@ func (h *htmlReader) block(n *nethtml.Node, marks []*Mark) []*Node {
 			}
 		}
 		walk(n)
-		return []*Node{h.make("table", nil, rows...)}
+		return append(out, h.make("table", nil, rows...))
 	}
-	return h.blocks(n, marks)
+	return append(out, h.blocks(n, marks)...)
+}
+
+func writeTextOf(b *strings.Builder, n *nethtml.Node) {
+	if n.Type == nethtml.TextNode {
+		b.WriteString(n.Data)
+		return
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		writeTextOf(b, c)
+	}
 }
 
 func textOf(n *nethtml.Node) string {
 	if n.Type == nethtml.TextNode {
 		return n.Data
 	}
-	var b strings.Builder
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		b.WriteString(textOf(c))
+	if n.FirstChild != nil && n.FirstChild.NextSibling == nil && n.FirstChild.Type == nethtml.TextNode {
+		return n.FirstChild.Data
 	}
+	var b strings.Builder
+	writeTextOf(&b, n)
 	return b.String()
 }
 
 func (h *htmlReader) inline(n *nethtml.Node, marks []*Mark) []*Node {
-	var out []*Node
+	return h.appendInline(nil, n, marks)
+}
+
+func (h *htmlReader) appendInline(out []*Node, n *nethtml.Node, marks []*Mark) []*Node {
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		out = append(out, h.inlineOf(c, marks)...)
+		out = h.appendInlineOf(out, c, marks)
 	}
 	return out
 }
@@ -528,16 +542,16 @@ func collapseHTMLWhitespace(s string) string {
 	return b.String()
 }
 
-func (h *htmlReader) inlineOf(n *nethtml.Node, marks []*Mark) []*Node {
+func (h *htmlReader) appendInlineOf(out []*Node, n *nethtml.Node, marks []*Mark) []*Node {
 	if n.Type == nethtml.TextNode {
 		text := collapseHTMLWhitespace(n.Data)
 		if text == "" {
-			return nil
+			return out
 		}
-		return []*Node{h.s.Text(h.text(text), marks...)}
+		return append(out, h.s.Text(h.text(text), marks...))
 	}
 	if n.Type != nethtml.ElementNode {
-		return nil
+		return out
 	}
 	name := ""
 	var attrs Attrs
@@ -567,21 +581,21 @@ func (h *htmlReader) inlineOf(n *nethtml.Node, marks []*Mark) []*Node {
 			if label := attrOf(n, "data-label"); label != "" {
 				attrs["label"] = label
 			}
-			return []*Node{t.Create(attrs, nil, marks)}
+			return append(out, t.Create(attrs, nil, marks))
 		}
 	case "br":
 		if t := h.s.Nodes["hardBreak"]; t != nil {
-			return []*Node{t.Create(nil, nil, marks)}
+			return append(out, t.Create(nil, nil, marks))
 		}
-		return nil
+		return out
 	case "img":
 		if t := h.s.Nodes["inlineImage"]; t != nil {
-			return []*Node{t.Create(Attrs{"src": attrOf(n, "src"), "alt": nilIfEmpty(attrOf(n, "alt")), "title": nilIfEmpty(attrOf(n, "title"))}, nil, marks)}
+			return append(out, t.Create(Attrs{"src": attrOf(n, "src"), "alt": nilIfEmpty(attrOf(n, "alt")), "title": nilIfEmpty(attrOf(n, "title"))}, nil, marks))
 		}
-		return nil
+		return out
 	}
 	if t := h.s.Marks[name]; t != nil {
 		marks = addReadMark(t, attrs, marks)
 	}
-	return h.inline(n, marks)
+	return h.appendInline(out, n, marks)
 }

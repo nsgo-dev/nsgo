@@ -3,7 +3,6 @@ package textview
 import (
 	"cmp"
 	"maps"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -271,7 +270,7 @@ func (tv TextView) Render(cx *core.Scope) core.Node {
 		tv.HTMLFunc = core.NewMemo(cx, tv.HTMLFunc).Get
 	}
 	if tv.DocumentFunc != nil {
-		tv.DocumentFunc = core.NewMemoFunc(cx, tv.DocumentFunc, equal[Document]).Get
+		tv.DocumentFunc = core.NewMemoFunc(cx, tv.DocumentFunc, sameDocument).Get
 	}
 	var inc incrementalParser
 	doc := core.NewMemoFunc(cx, func() parsedDoc { return tv.parsed(&inc) }, nil)
@@ -282,7 +281,7 @@ func (tv TextView) Render(cx *core.Scope) core.Node {
 	if r.caret != nil {
 		caret = func() bool { return true }
 	}
-	notes := core.NewMemoFunc(cx, func() []Footnote { return doc.Get().footnotes }, equal[[]Footnote])
+	notes := core.NewMemoFunc(cx, func() []Footnote { return doc.Get().footnotes }, sameFootnotes)
 	blocks := r.liveSharedBlocks(cx, func() []*sharedBlock { return doc.Get().blocks }, 0, caret, TextRef{Footnote: -1})
 	return core.View{
 		Class:           r.class(PartRoot),
@@ -344,8 +343,6 @@ type CodeBlockAction struct {
 	// check, for 1.6 seconds.
 	Done func() bool
 }
-
-func equal[T any](a, b T) bool { return reflect.DeepEqual(a, b) }
 
 // renderer builds a TextView's blocks with the primitives.
 type renderer struct {
@@ -491,7 +488,7 @@ func sameBlockFrame(a, b Block) bool {
 		if len(a.Content) == 0 && len(b.Content) == 0 {
 			return true
 		}
-		return reflect.DeepEqual(a, b)
+		return sameInlines(a.Content, b.Content)
 	case Heading:
 		b, ok := b.(Heading)
 		return ok && a.Level == b.Level && a.Anchor == b.Anchor && len(a.Content) == 0 && len(b.Content) == 0
@@ -511,11 +508,11 @@ func sameBlockFrame(a, b Block) bool {
 		b, ok := b.(Math)
 		return ok && a == b
 	}
-	return reflect.DeepEqual(a, b)
+	return sameBlock(a, b)
 }
 
 // liveSharedBlocks is liveBlocks for top-level blocks backed by *sharedBlock,
-// comparing settled blocks by pointer before falling back to reflect.DeepEqual.
+// comparing settled blocks by pointer before falling back to sameBlock.
 func (r *renderer) liveSharedBlocks(cx *core.Scope, live func() []*sharedBlock, depth int, caret func() bool, in TextRef) []core.Node {
 	rows := func() []sharedRow {
 		blocks := live()
@@ -561,8 +558,8 @@ func (r *renderer) liveBlocks(cx *core.Scope, live func() []Block, depth int, ca
 	count := core.NewMemo(cx, func() int { return len(live()) })
 	blocks := []core.Node{core.Each(rows, func(r row) rowKey { return rowKey{r.index, r.block.Kind()} },
 		func(cx *core.Scope, item func() row, index func() int) core.Node {
-			block := core.NewMemoFunc(cx, func() Block { return item().block }, equal[Block])
-			frame := core.NewMemoFunc(cx, func() Block { return r.frame(block.Get()) }, equal[Block])
+			block := core.NewMemoFunc(cx, func() Block { return item().block }, sameBlock)
+			frame := core.NewMemoFunc(cx, func() Block { return r.frame(block.Get()) }, sameBlockFrame)
 			last := tailCaret(cx, caret, index, count.Get)
 			return core.Dynamic(func(cx *core.Scope) core.Node {
 				frame.Get()
@@ -938,7 +935,7 @@ func (r *renderer) liveStaticCustom(cx *core.Scope, liveCustom func() Custom, li
 			cur.Children = r.frames(cur.Children)
 		}
 		return cur
-	}, equal[Custom])
+	}, sameCustom)
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		staticFrame.Get()
 		return r.staticCustom(cx, core.Untracked(cx, liveCustom), live, depth, caret, at, after, false)
@@ -1085,7 +1082,7 @@ func (r *renderer) list(cx *core.Scope, l List, live func() List, depth int, car
 		count := core.NewMemo(cx, func() int { return len(live().Items) })
 		items = []core.Node{core.Each(rows, func(row itemRow) int { return row.index },
 			func(cx *core.Scope, row func() itemRow, index func() int) core.Node {
-				item := core.NewMemoFunc(cx, func() ListItem { return row().item }, equal[ListItem])
+				item := core.NewMemoFunc(cx, func() ListItem { return row().item }, sameListItem)
 				i := index()
 				return r.listItem(cx, l, item.Get(), item.Get, i, depth, tailCaret(cx, caret, index, count.Get), at.child(i))
 			})}
@@ -1630,16 +1627,6 @@ type tableRowCache struct {
 	rows []tableRowEntry
 }
 
-func sameTableRow(a, b []TableCell) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	if len(a) == 0 || &a[0] == &b[0] {
-		return true
-	}
-	return reflect.DeepEqual(a, b)
-}
-
 func (c *tableRowCache) update(t Table) []float64 {
 	cols := t.Columns()
 	if cols == 0 {
@@ -1672,7 +1659,7 @@ func (c *tableRowCache) update(t Table) []float64 {
 		col := 0
 		for _, cell := range row {
 			if cell.span() == 1 && col < cols {
-				if w := textWidth(PlainText(cell.Content)); w > widths[col] {
+				if w := inlineTextWidth(cell.Content); w > widths[col] {
 					widths[col] = w
 				}
 			}
@@ -1786,7 +1773,7 @@ func (r *renderer) table(cx *core.Scope, t Table, live func() Table, caret func(
 									col += row[j].span()
 								}
 								return cellEntry{col: col, cell: row[k]}
-							}, equal[cellEntry])
+							}, func(a, b cellEntry) bool { return a.col == b.col && sameTableCell(a.cell, b.cell) })
 							pos := core.NewMemo(cx, func() cellPos {
 								e := entry.Get()
 								return cellPos{col: e.col, span: e.cell.span()}
@@ -1924,11 +1911,13 @@ func (r *renderer) staticTable(cx *core.Scope, t Table, em core.Points, caret fu
 		Children:       nodes}
 }
 
-// textWidth estimates the width of text's widest line in ems: wide (East
-// Asian) characters an em, spaces a third, the rest a little over half.
-func textWidth(text string) float64 {
-	var widest float64
-	var w float64
+type textWidthState struct {
+	widest, cur float64
+}
+
+func (st *textWidthState) addString(text string) {
+	w := st.cur
+	widest := st.widest
 	for i := 0; i < len(text); {
 		b := text[i]
 		if b < utf8.RuneSelf {
@@ -1955,7 +1944,82 @@ func textWidth(text string) float64 {
 		}
 		i += sz
 	}
-	return max(widest, w)
+	st.cur, st.widest = w, widest
+}
+
+func (st *textWidthState) addInlines(content []Inline) {
+	for _, in := range content {
+		switch in := in.(type) {
+		case Text:
+			st.addString(in.Text)
+		case Code:
+			st.addString(in.Code)
+		case Strong:
+			st.addInlines(in.Content)
+		case Emphasis:
+			st.addInlines(in.Content)
+		case Strikethrough:
+			st.addInlines(in.Content)
+		case Underline:
+			st.addInlines(in.Content)
+		case Mark:
+			st.addInlines(in.Content)
+		case Span:
+			st.addInlines(in.Content)
+		case Spoiler:
+			st.addInlines(in.Content)
+		case Superscript:
+			st.addInlines(in.Content)
+		case Subscript:
+			st.addInlines(in.Content)
+		case Small:
+			st.addInlines(in.Content)
+		case Keyboard:
+			st.addString(in.Text)
+		case Math:
+			st.addString(in.TeX)
+		case Link:
+			st.addInlines(in.Content)
+		case Image:
+			st.addString(in.Alt)
+		case Break:
+			st.widest = max(st.widest, st.cur)
+			st.cur = 0
+		case FootnoteReference:
+			var buf [24]byte
+			b := append(buf[:0], '[')
+			b = strconv.AppendInt(b, int64(in.Index), 10)
+			b = append(b, ']')
+			for range len(b) {
+				st.cur += 0.6
+			}
+		case Custom:
+			switch {
+			case len(in.Content) > 0:
+				st.addInlines(in.Content)
+			case len(in.Children) > 0:
+				var sb strings.Builder
+				in.write(&sb)
+				st.addString(sb.String())
+			default:
+				st.addString(in.Text)
+			}
+		}
+	}
+}
+
+func inlineTextWidth(content []Inline) float64 {
+	var st textWidthState
+	st.addInlines(content)
+	return max(st.widest, st.cur)
+}
+
+// textWidth estimates the width of text's widest line in ems: wide (East
+// Asian) characters an em, spaces a third, the rest a little over half.
+func textWidth(text string) float64 {
+	var st textWidthState
+	st.addString(text)
+	return max(st.widest, st.cur)
 }
 
 func (r *renderer) footnotes(cx *core.Scope, notes []Footnote) core.Node {
@@ -2148,7 +2212,10 @@ type keptKey struct {
 }
 
 // run starts a run of the spans.
-func (k *keeper) run() { k.last, k.next = k.next, nil }
+func (k *keeper) run() {
+	clear(k.last)
+	k.last, k.next = k.next, k.last[:0]
+}
 
 // node is the attachment showing inline in parts trail, which build makes; a nil keeper builds it each time.
 func (k *keeper) node(trail string, inline Inline, build func() core.Node) core.Node {
@@ -2158,7 +2225,7 @@ func (k *keeper) node(trail string, inline Inline, build func() core.Node) core.
 	key := keptKey{trail, inline}
 	i := len(k.next)
 	var n core.Node
-	if i < len(k.last) && reflect.DeepEqual(k.last[i].key, key) {
+	if i < len(k.last) && k.last[i].key.trail == key.trail && sameInline(k.last[i].key.inline, key.inline) {
 		n = k.last[i].node
 	} else {
 		n = &pinnedNode{build()}

@@ -3,7 +3,6 @@ package richeditor
 import (
 	"errors"
 	"fmt"
-	"slices"
 )
 
 // ResolvedPos is a position with what it is in.
@@ -174,10 +173,25 @@ func (r *ResolvedPos) MarksHere() []*Mark {
 		main, other = other, main
 	}
 	marks := main.Marks
-	for _, m := range slices.Clone(marks) {
+	return filterInclusiveMarks(marks, other)
+}
+
+func filterInclusiveMarks(marks []*Mark, other *Node) []*Mark {
+	var out []*Mark
+	for i, m := range marks {
 		if m.Type.Spec.NotInclusive && (other == nil || !m.IsInSet(other.Marks)) {
-			marks = m.RemoveFromSet(marks)
+			if out == nil {
+				out = make([]*Mark, 0, len(marks)-1)
+				out = append(out, marks[:i]...)
+			}
+			continue
 		}
+		if out != nil {
+			out = append(out, m)
+		}
+	}
+	if out != nil {
+		return out
 	}
 	return marks
 }
@@ -188,14 +202,8 @@ func (r *ResolvedPos) MarksAcross(end *ResolvedPos) []*Mark {
 	if after == nil || !after.IsInline() {
 		return nil
 	}
-	marks := after.Marks
 	next := end.Parent().MaybeChild(end.Index(end.Depth))
-	for _, m := range slices.Clone(marks) {
-		if m.Type.Spec.NotInclusive && (next == nil || !m.IsInSet(next.Marks)) {
-			marks = m.RemoveFromSet(marks)
-		}
-	}
-	return marks
+	return filterInclusiveMarks(after.Marks, next)
 }
 
 // SharedDepth is the deepest ancestor holding pos too.

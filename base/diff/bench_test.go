@@ -423,3 +423,52 @@ func BenchmarkFitContentInScroll(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkParsePatch120Files(b *testing.B) {
+	patchText := makeBenchMultiFilePatch(120)
+	b.ReportAllocs()
+	b.SetBytes(int64(len(patchText)))
+	for b.Loop() {
+		files, err := parsePatch(patchText)
+		if err != nil || len(files) != 120 {
+			b.Fatalf("files=%d err=%v", len(files), err)
+		}
+	}
+}
+
+func BenchmarkDiffModel1000Lines(b *testing.B) {
+	oldText, newText := makeBenchSingleFileGo(1000)
+	b.ReportAllocs()
+	for b.Loop() {
+		m := newModel(oldText, newText)
+		if len(m.hunks) == 0 {
+			b.Fatal("expected hunks")
+		}
+	}
+}
+
+func BenchmarkInlineWordDiff(b *testing.B) {
+	pairs := [][2]string{
+		{
+			"\treturn fmt.Sprintf(\"old:%s:%d\", input, limit+10), nil\n",
+			"\treturn fmt.Sprintf(\"new:%s:%d\", input, limit+11), nil\n",
+		},
+		{
+			"\tif count <= 0 || count > h.Limit { return \"\", fmt.Errorf(\"invalid count: %d\", count) }\n",
+			"\tif count < 0 || count >= h.Limit { return \"\", fmt.Errorf(\"count %d exceeds %d\", count, h.Limit) }\n",
+		},
+		{
+			"\ttotal += idx + 42 // accumulate offset\n",
+			"\ttotal += idx*2 + 43 // accumulate doubled offset\n",
+		},
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		for _, p := range pairs {
+			o, n := inline(p[0], p[1], InlineWordAlt)
+			if len(o) == 0 || len(n) == 0 {
+				b.Fatal("expected inline ranges")
+			}
+		}
+	}
+}

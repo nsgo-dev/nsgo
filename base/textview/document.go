@@ -7,6 +7,9 @@
 package textview
 
 import (
+	"maps"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -346,6 +349,25 @@ func (Custom) inline()            {}
 // PlainText returns content as text: images their description, a footnote
 // reference its number in brackets.
 func PlainText(content []Inline) string {
+	switch len(content) {
+	case 0:
+		return ""
+	case 1:
+		switch in := content[0].(type) {
+		case Text:
+			return in.Text
+		case Code:
+			return in.Code
+		case Keyboard:
+			return in.Text
+		case Math:
+			return in.TeX
+		case Image:
+			return in.Alt
+		case Break:
+			return "\n"
+		}
+	}
 	var b strings.Builder
 	writeInlines(&b, content)
 	return b.String()
@@ -378,10 +400,14 @@ func writeBlock(b *strings.Builder, bl Block) {
 	case CodeBlock:
 		b.WriteString(bl.Code)
 	case Table:
-		for i, row := range append([][]TableCell{bl.Head}, bl.Rows...) {
-			if i > 0 {
-				b.WriteByte('\n')
+		for j, c := range bl.Head {
+			if j > 0 {
+				b.WriteByte('\t')
 			}
+			writeInlines(b, c.Content)
+		}
+		for _, row := range bl.Rows {
+			b.WriteByte('\n')
 			for j, c := range row {
 				if j > 0 {
 					b.WriteByte('\t')
@@ -451,9 +477,239 @@ func writeInlines(b *strings.Builder, content []Inline) {
 		case Break:
 			b.WriteByte('\n')
 		case FootnoteReference:
-			b.WriteString("[" + strconv.Itoa(in.Index) + "]")
+			b.WriteByte('[')
+			var buf [20]byte
+			b.Write(strconv.AppendInt(buf[:0], int64(in.Index), 10))
+			b.WriteByte(']')
 		case Custom:
 			in.write(b)
 		}
 	}
+}
+
+func equal[T any](a, b T) bool { return reflect.DeepEqual(a, b) }
+
+func sameHeadings(a, b []Heading) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 || &a[0] == &b[0] {
+		return true
+	}
+	for i := range a {
+		if a[i].Level != b[i].Level || a[i].Anchor != b[i].Anchor || !sameInlines(a[i].Content, b[i].Content) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameDocument(a, b Document) bool {
+	return sameBlocks(a.Blocks, b.Blocks) && sameFootnotes(a.Footnotes, b.Footnotes)
+}
+
+func sameFootnotes(a, b []Footnote) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 || &a[0] == &b[0] {
+		return true
+	}
+	for i := range a {
+		if a[i].Label != b[i].Label || a[i].Index != b[i].Index || !sameBlocks(a[i].Children, b[i].Children) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameBlocks(a, b []Block) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 || &a[0] == &b[0] {
+		return true
+	}
+	for i := range a {
+		if !sameBlock(a[i], b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameListItem(a, b ListItem) bool {
+	return a.Task == b.Task && a.Done == b.Done && sameBlocks(a.Children, b.Children)
+}
+
+func sameTableCell(a, b TableCell) bool {
+	return a.ColSpan == b.ColSpan && sameInlines(a.Content, b.Content)
+}
+
+func sameTableRow(a, b []TableCell) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 || &a[0] == &b[0] {
+		return true
+	}
+	for i := range a {
+		if !sameTableCell(a[i], b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameCustom(a, b Custom) bool {
+	if a.Name != b.Name || a.Text != b.Text || !maps.Equal(a.Attributes, b.Attributes) {
+		return false
+	}
+	if (a.Data != nil || b.Data != nil) && !reflect.DeepEqual(a.Data, b.Data) {
+		return false
+	}
+	return sameBlocks(a.Children, b.Children) && sameInlines(a.Content, b.Content)
+}
+
+func sameBlock(a, b Block) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	switch a := a.(type) {
+	case Paragraph:
+		bb, ok := b.(Paragraph)
+		return ok && sameInlines(a.Content, bb.Content)
+	case Heading:
+		bb, ok := b.(Heading)
+		return ok && a.Level == bb.Level && a.Anchor == bb.Anchor && sameInlines(a.Content, bb.Content)
+	case Blockquote:
+		bb, ok := b.(Blockquote)
+		return ok && a.Alert == bb.Alert && sameBlocks(a.Children, bb.Children)
+	case List:
+		bb, ok := b.(List)
+		if !ok || a.Ordered != bb.Ordered || a.Start != bb.Start || a.Loose != bb.Loose || len(a.Items) != len(bb.Items) {
+			return false
+		}
+		if len(a.Items) == 0 || &a.Items[0] == &bb.Items[0] {
+			return true
+		}
+		for i := range a.Items {
+			if !sameListItem(a.Items[i], bb.Items[i]) {
+				return false
+			}
+		}
+		return true
+	case CodeBlock:
+		bb, ok := b.(CodeBlock)
+		return ok && a == bb
+	case Table:
+		bb, ok := b.(Table)
+		if !ok || !slices.Equal(a.Align, bb.Align) || !sameTableRow(a.Head, bb.Head) || len(a.Rows) != len(bb.Rows) {
+			return false
+		}
+		if len(a.Rows) == 0 || &a.Rows[0] == &bb.Rows[0] {
+			return true
+		}
+		for i := range a.Rows {
+			if !sameTableRow(a.Rows[i], bb.Rows[i]) {
+				return false
+			}
+		}
+		return true
+	case Rule:
+		_, ok := b.(Rule)
+		return ok
+	case Details:
+		bb, ok := b.(Details)
+		return ok && a.Open == bb.Open && sameInlines(a.Summary, bb.Summary) && sameBlocks(a.Children, bb.Children)
+	case Math:
+		bb, ok := b.(Math)
+		return ok && a == bb
+	case Custom:
+		bb, ok := b.(Custom)
+		return ok && sameCustom(a, bb)
+	}
+	return reflect.DeepEqual(a, b)
+}
+
+func sameInlines(a, b []Inline) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 || &a[0] == &b[0] {
+		return true
+	}
+	for i := range a {
+		if !sameInline(a[i], b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameInline(a, b Inline) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	switch a := a.(type) {
+	case Text:
+		bb, ok := b.(Text)
+		return ok && a == bb
+	case Code:
+		bb, ok := b.(Code)
+		return ok && a == bb
+	case Strong:
+		bb, ok := b.(Strong)
+		return ok && sameInlines(a.Content, bb.Content)
+	case Emphasis:
+		bb, ok := b.(Emphasis)
+		return ok && sameInlines(a.Content, bb.Content)
+	case Strikethrough:
+		bb, ok := b.(Strikethrough)
+		return ok && sameInlines(a.Content, bb.Content)
+	case Underline:
+		bb, ok := b.(Underline)
+		return ok && sameInlines(a.Content, bb.Content)
+	case Mark:
+		bb, ok := b.(Mark)
+		return ok && a.Color == bb.Color && sameInlines(a.Content, bb.Content)
+	case Span:
+		bb, ok := b.(Span)
+		return ok && a.Color == bb.Color && a.Background == bb.Background && maps.Equal(a.Attributes, bb.Attributes) && sameInlines(a.Content, bb.Content)
+	case Spoiler:
+		bb, ok := b.(Spoiler)
+		return ok && a.Reason == bb.Reason && sameInlines(a.Content, bb.Content)
+	case Superscript:
+		bb, ok := b.(Superscript)
+		return ok && sameInlines(a.Content, bb.Content)
+	case Subscript:
+		bb, ok := b.(Subscript)
+		return ok && sameInlines(a.Content, bb.Content)
+	case Small:
+		bb, ok := b.(Small)
+		return ok && sameInlines(a.Content, bb.Content)
+	case Keyboard:
+		bb, ok := b.(Keyboard)
+		return ok && a == bb
+	case Math:
+		bb, ok := b.(Math)
+		return ok && a == bb
+	case Link:
+		bb, ok := b.(Link)
+		return ok && a.URL == bb.URL && a.Title == bb.Title && sameInlines(a.Content, bb.Content)
+	case Image:
+		bb, ok := b.(Image)
+		return ok && a.Src == bb.Src && a.Alt == bb.Alt && a.Title == bb.Title &&
+			a.Width == bb.Width && a.Height == bb.Height && maps.Equal(a.Attributes, bb.Attributes)
+	case Break:
+		_, ok := b.(Break)
+		return ok
+	case FootnoteReference:
+		bb, ok := b.(FootnoteReference)
+		return ok && a == bb
+	case Custom:
+		bb, ok := b.(Custom)
+		return ok && sameCustom(a, bb)
+	}
+	return reflect.DeepEqual(a, b)
 }

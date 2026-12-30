@@ -1,7 +1,6 @@
 package textview
 
 import (
-	"reflect"
 	"slices"
 	"strings"
 )
@@ -17,7 +16,7 @@ type sharedBlock struct {
 }
 
 func (a *sharedBlock) equal(b *sharedBlock) bool {
-	return a == b || (a != nil && b != nil && reflect.DeepEqual(a.block, b.block))
+	return a == b || (a != nil && b != nil && sameBlock(a.block, b.block))
 }
 
 type parsedDoc struct {
@@ -398,7 +397,7 @@ func (pf *parsePrefix) settle(text string, opts Options, ext []Extension, open b
 		if open {
 			if tbl, cache, ok := parseTablePrefix(source, opts, ext); ok {
 				if repairClean && source == rawRest {
-					cache.fastSafe = tableSourceClean(cache.source)
+					cache.fastSafe = tableSourceClean(source[:len(cache.source)])
 				}
 				pf.table = cache
 				return []Block{tbl}, nil, true
@@ -464,7 +463,7 @@ func (pf *parsePrefix) settle(text string, opts Options, ext []Extension, open b
 				toOff := lineStarts[rawBlocks[count].startLine]
 				if cache, ok := tablePrefixFromRead(source[toOff:], tbl); ok {
 					if repairClean && source == rawRest && toOff == 0 {
-						cache.fastSafe = tableSourceClean(cache.source)
+						cache.fastSafe = tableSourceClean(source[:len(cache.source)])
 					}
 					pf.table = cache
 				}
@@ -946,8 +945,7 @@ type tablePrefix struct {
 	rows      [][]TableCell
 }
 
-func tableSourceClean(src []byte) bool {
-	s := string(src)
+func tableSourceClean(s string) bool {
 	for at := 0; at < len(s); {
 		nl := strings.IndexByte(s[at:], '\n')
 		var line string

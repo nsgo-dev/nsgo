@@ -179,3 +179,77 @@ func BenchmarkSelectionMapping(b *testing.B) {
 		}
 	})
 }
+
+func BenchmarkTableRowCacheUpdate200(b *testing.B) {
+	var sb strings.Builder
+	sb.WriteString("| Column A | Column B | Column C | Column D |\n| --- | ---: | :---: | --- |\n")
+	for i := range 200 {
+		fmt.Fprintf(&sb, "| item_%03d | %d.50 | **active** | Description for row %d with `code_%d` |\n", i, i*17, i, i)
+	}
+	doc := ParseWith(sb.String(), Options{})
+	tbl, ok := doc.Blocks[0].(Table)
+	if !ok {
+		b.Fatal("expected table")
+	}
+	// Clone table rows with distinct backing slices for the tail row to simulate streaming updates.
+	tblNext := Table{
+		Align: tbl.Align,
+		Head:  tbl.Head,
+		Rows:  append([][]TableCell(nil), tbl.Rows...),
+	}
+	lastCopy := append([]TableCell(nil), tbl.Rows[len(tbl.Rows)-1]...)
+	tblNext.Rows[len(tblNext.Rows)-1] = lastCopy
+
+	b.Run("Cold200Rows", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			var cache tableRowCache
+			if len(cache.update(tbl)) != 4 {
+				b.Fatal("expected 4 cols")
+			}
+		}
+	})
+	b.Run("StreamingTailRow", func(b *testing.B) {
+		var cache tableRowCache
+		cache.update(tbl)
+		b.ReportAllocs()
+		for b.Loop() {
+			if len(cache.update(tblNext)) != 4 {
+				b.Fatal("expected 4 cols")
+			}
+		}
+	})
+}
+
+func BenchmarkSharedBlockEqual(b *testing.B) {
+	md := buildRichMarkdownReply()
+	docA := ParseWith(md, Options{})
+	docB := ParseWith(md, Options{})
+	aBlocks := parsedFromDocument(docA).blocks
+	bBlocks := parsedFromDocument(docB).blocks
+	b.ReportAllocs()
+	for b.Loop() {
+		for i := range aBlocks {
+			if !aBlocks[i].equal(bBlocks[i]) {
+				b.Fatalf("block %d unequal", i)
+			}
+		}
+	}
+}
+
+func BenchmarkInlineMathPadding(b *testing.B) {
+	samples := []string{
+		"$x_1 + y_2 = z_3$",
+		"$\\alpha + \\beta \\cdot \\gamma$",
+		"$$\\sum_{i=0}^{n} x_i^2$$",
+		"$a +\nb$",
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		for _, s := range samples {
+			if _, _, ok := parseInlineMath(s, 0); !ok {
+				b.Fatalf("failed %q", s)
+			}
+		}
+	}
+}

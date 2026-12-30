@@ -73,7 +73,24 @@ func isMathBlockClose(line string, fence int) bool {
 // padding returns a formula's TeX with its line endings as spaces, and
 // one space dropped from each end when both have one.
 func padding(tex string) string {
-	tex = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(tex)
+	if strings.IndexByte(tex, '\n') >= 0 || strings.IndexByte(tex, '\r') >= 0 {
+		var b strings.Builder
+		b.Grow(len(tex))
+		for i := 0; i < len(tex); i++ {
+			switch tex[i] {
+			case '\r':
+				if i+1 < len(tex) && tex[i+1] == '\n' {
+					i++
+				}
+				b.WriteByte(' ')
+			case '\n':
+				b.WriteByte(' ')
+			default:
+				b.WriteByte(tex[i])
+			}
+		}
+		tex = b.String()
+	}
 	if len(tex) >= 2 && tex[0] == ' ' && tex[len(tex)-1] == ' ' && strings.Trim(tex, " ") != "" {
 		tex = tex[1 : len(tex)-1]
 	}
@@ -201,7 +218,10 @@ func scanFenceBlanks(src string, onBlank func(srcAt, outAt int)) {
 type sourceLine struct{ start, end, next int }
 
 func sourceLines(src string) []sourceLine {
-	var lines []sourceLine
+	if src == "" {
+		return nil
+	}
+	lines := make([]sourceLine, 0, strings.Count(src, "\n")+1)
 	for start := 0; start < len(src); {
 		end := strings.IndexByte(src[start:], '\n')
 		if end < 0 {

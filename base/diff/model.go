@@ -15,7 +15,7 @@ func splitLines(text string) []string {
 	if text == "" {
 		return nil
 	}
-	var out []string
+	out := make([]string, 0, strings.Count(text, "\n")+1)
 	for len(text) > 0 {
 		i := strings.IndexByte(text, '\n')
 		if i < 0 {
@@ -42,6 +42,10 @@ const (
 // over the middle the common prefix and suffix leave; past maxD steps, or
 // past the cells its trace may keep, the rest is one change.
 func myers[T comparable](a, b []T, maxD int) []op {
+	return myersAppend(nil, a, b, maxD)
+}
+
+func myersAppend[T comparable](dst []op, a, b []T, maxD int) []op {
 	pre := 0
 	for pre < len(a) && pre < len(b) && a[pre] == b[pre] {
 		pre++
@@ -50,21 +54,20 @@ func myers[T comparable](a, b []T, maxD int) []op {
 	for suf < len(a)-pre && suf < len(b)-pre && a[len(a)-1-suf] == b[len(b)-1-suf] {
 		suf++
 	}
-	out := make([]op, 0, len(a)+len(b))
+	out := slices.Grow(dst, len(a)+len(b)-pre-suf)
 	for range pre {
 		out = append(out, opEqual)
 	}
-	out = append(out, middle(a[pre:len(a)-suf], b[pre:len(b)-suf], maxD)...)
+	out = appendMiddle(out, a[pre:len(a)-suf], b[pre:len(b)-suf], maxD)
 	for range suf {
 		out = append(out, opEqual)
 	}
 	return out
 }
 
-func middle[T comparable](a, b []T, maxD int) []op {
+func appendMiddle[T comparable](out []op, a, b []T, maxD int) []op {
 	n, m := len(a), len(b)
 	if n == 0 || m == 0 {
-		out := make([]op, 0, n+m)
 		for range n {
 			out = append(out, opDelete)
 		}
@@ -74,11 +77,25 @@ func middle[T comparable](a, b []T, maxD int) []op {
 		return out
 	}
 	maxD = min(maxD, traceMaxD())
-	prev := band{base: -1, vals: make([]int, 3)}
-	trace := []band{prev}
+	const traceSlabSize = 4096
+	var initSlab [512]int
+	slab := initSlab[:]
+	slabPos := 0
+	allocBand := func(need int) []int {
+		if slabPos+need > len(slab) {
+			slab = make([]int, max(traceSlabSize, need*2))
+			slabPos = 0
+		}
+		vals := slab[slabPos : slabPos+need : slabPos+need]
+		slabPos += need
+		return vals
+	}
+	prev := band{base: -1, vals: allocBand(3)}
+	var traceBuf [32]band
+	trace := append(traceBuf[:0], prev)
 	found := false
 	for d := 0; d <= n+m && d <= maxD; d++ {
-		cur := band{base: -d - 1, vals: make([]int, 2*d+3)}
+		cur := band{base: -d - 1, vals: allocBand(2*d + 3)}
 		for k := -d; k <= d; k += 2 {
 			var x int
 			if k == -d || k != d && prev.get(k-1) < prev.get(k+1) {
@@ -103,7 +120,6 @@ func middle[T comparable](a, b []T, maxD int) []op {
 		prev = cur
 	}
 	if !found {
-		out := make([]op, 0, n+m)
 		for range n {
 			out = append(out, opDelete)
 		}
@@ -112,8 +128,8 @@ func middle[T comparable](a, b []T, maxD int) []op {
 		}
 		return out
 	}
-	// Back through the trace.
-	var rev []op
+	// Back through the trace directly into out, then reverse the middle span.
+	midStart := len(out)
 	x, y := n, m
 	for d := len(trace) - 2; d >= 0; d-- {
 		vd := trace[d]
@@ -127,26 +143,23 @@ func middle[T comparable](a, b []T, maxD int) []op {
 		prevX := vd.get(prevK)
 		prevY := prevX - prevK
 		for x > prevX && y > prevY {
-			rev = append(rev, opEqual)
+			out = append(out, opEqual)
 			x, y = x-1, y-1
 		}
 		if d > 0 {
 			if x == prevX {
-				rev = append(rev, opInsert)
+				out = append(out, opInsert)
 			} else {
-				rev = append(rev, opDelete)
+				out = append(out, opDelete)
 			}
 		}
 		x, y = prevX, prevY
 	}
 	for x > 0 && y > 0 {
-		rev = append(rev, opEqual)
+		out = append(out, opEqual)
 		x, y = x-1, y-1
 	}
-	out := make([]op, len(rev))
-	for i, o := range rev {
-		out[len(rev)-1-i] = o
-	}
+	slices.Reverse(out[midStart:])
 	return out
 }
 
@@ -523,9 +536,61 @@ func appendWords(out []string, s string) []string {
 // tokens splits s into words (letter, digit and _ runs; a CJK character
 // alone), white space runs and other characters alone; with chars, into
 // characters.
-func tokens(s string, chars bool) []string {
-	var out []string
+func appendTokens(out []string, s string, chars bool) []string {
 	for i := 0; i < len(s); {
+		b := s[i]
+		if b < utf8.RuneSelf {
+			if chars {
+				out = append(out, s[i:i+1])
+				i++
+				continue
+			}
+			if isASCIIWordByte(b) {
+				j := i + 1
+				for j < len(s) {
+					c := s[j]
+					if c < utf8.RuneSelf {
+						if !isASCIIWordByte(c) {
+							break
+						}
+						j++
+						continue
+					}
+					r2, n2 := utf8.DecodeRuneInString(s[j:])
+					if !isWord(r2) || cjk(r2) {
+						break
+					}
+					j += n2
+				}
+				out = append(out, s[i:j])
+				i = j
+				continue
+			}
+			if isASCIISpaceByte(b) {
+				j := i + 1
+				for j < len(s) {
+					c := s[j]
+					if c < utf8.RuneSelf {
+						if !isASCIISpaceByte(c) {
+							break
+						}
+						j++
+						continue
+					}
+					r2, n2 := utf8.DecodeRuneInString(s[j:])
+					if !unicode.IsSpace(r2) {
+						break
+					}
+					j += n2
+				}
+				out = append(out, s[i:j])
+				i = j
+				continue
+			}
+			out = append(out, s[i:i+1])
+			i++
+			continue
+		}
 		r, n := utf8.DecodeRuneInString(s[i:])
 		j := i + n
 		if !chars {
@@ -589,8 +654,11 @@ func inline(a, b string, mode Inline) (old, new [][2]int) {
 	if mode == InlineNone || len(a) > maxLineHighlightBytes || len(b) > maxLineHighlightBytes || a == b {
 		return nil, nil
 	}
-	ta, tb := tokens(a, mode == InlineChar), tokens(b, mode == InlineChar)
-	ops := myers(ta, tb, 2000)
+	var taBuf, tbBuf [64]string
+	ta := appendTokens(taBuf[:0], a, mode == InlineChar)
+	tb := appendTokens(tbBuf[:0], b, mode == InlineChar)
+	var opBuf [128]op
+	ops := myersAppend(opBuf[:0], ta, tb, 2000)
 	i, j, pa, pb := 0, 0, 0, 0
 	for _, o := range ops {
 		switch o {
