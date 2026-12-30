@@ -940,6 +940,9 @@ func (t *dataTable) cell(cx *core.Scope, row, def *core.Memo[int], which tableRe
 	text := core.NewMemo(cx, func() string {
 		r, d := row.Get(), def.Get()
 		if r >= 0 && d >= 0 && colShown.Get() {
+			if t.p.Data != nil {
+				t.defsRev.Get() // Data's cells are read by their columns' keys.
+			}
 			last = t.cellText(r, d)
 		}
 		return last
@@ -1169,6 +1172,7 @@ func (t *dataTable) headerRegion(which tableRegion, w tableWindows) core.Node {
 			return t.groupCells(which == regionScroll, w.scrollCols.Get(), w.colOrigin.Get())
 		}, slices.Equal)
 		list := w.regionCols(which)
+		titles := core.NewMemoFunc(cx, func() []titleColumn { return t.titleColumns(list.Get()) }, slices.Equal)
 		z := core.Pt(0)
 		return core.View{
 			StyleFunc: func() core.Style {
@@ -1204,9 +1208,9 @@ func (t *dataTable) headerRegion(which tableRegion, w tableWindows) core.Node {
 						func(_ *core.Scope, g func() groupCell, _ func() int) core.Node {
 							return t.groupCell(g, which, w)
 						}),
-					core.Each(list.Get, func(def int) int { return def },
-						func(cx *core.Scope, def func() int, _ func() int) core.Node {
-							return t.titleCell(cx, core.Untracked(cx, def), which, w)
+					core.Each(titles.Get, titleColumn.id,
+						func(cx *core.Scope, col func() titleColumn, _ func() int) core.Node {
+							return t.titleCell(cx, core.NewMemo(cx, func() int { return col().def }), which, w)
 						}),
 				},
 			}},
@@ -1238,26 +1242,64 @@ func (t *dataTable) groupCell(cell func() groupCell, which tableRegion, w tableW
 	}
 }
 
-func (t *dataTable) titleCell(cx *core.Scope, def int, which tableRegion, w tableWindows) core.Node {
-	col := t.column(def)
+// titleColumn is a column whose title the header shows, with its def now.
+type titleColumn struct {
+	key string
+	def int
+}
+
+// id keeps a title to its column as the app's columns change: by the column's key, or by its def without one.
+func (c titleColumn) id() titleColumn {
+	if c.key != "" {
+		c.def = -1
+	}
+	return c
+}
+
+// titleColumns are the columns there are of defs (tracked).
+func (t *dataTable) titleColumns(defs []int) []titleColumn {
+	t.defsRev.Get()
+	out := make([]titleColumn, 0, len(defs))
+	for _, def := range defs {
+		if t.st.columns.hasDef(def) {
+			out = append(out, titleColumn{key: t.st.defs[def].Key, def: def})
+		}
+	}
+	return out
+}
+
+// titleCell is the title of the column whose def is col, which moves as the app's columns change around it.
+func (t *dataTable) titleCell(cx *core.Scope, col *core.Memo[int], which tableRegion, w tableWindows) core.Node {
+	column := func() Column { t.defsRev.Get(); return t.column(col.Get()) }
+	sortable := core.NewMemo(cx, func() bool { return column().Sortable })
+	resizable := core.NewMemo(cx, func() bool { t.defsRev.Get(); return t.resizable(col.Get()) })
 	sorted := core.NewMemo(cx, func() Sort {
 		if t.p.Sort == nil {
 			return Sort{}
 		}
-		if sort := t.p.Sort(); sort.Key == col.Key && col.Key != "" {
+		if sort, key := t.p.Sort(), column().Key; sort.Key == key && key != "" {
 			return sort
 		}
 		return Sort{}
 	})
-	selected := core.NewMemo(cx, func() bool { return t.selection() == tableSel{kind: selColumn, col: def} })
+	selected := core.NewMemo(cx, func() bool { return t.selection() == tableSel{kind: selColumn, col: col.Get()} })
 	dragging := core.NewMemo(cx, func() bool {
 		d := t.drag.Get()
-		return d.moving && t.st.columns.hasDef(def) && t.st.columns.displayOf(def) == d.from
+		if !d.moving {
+			return false
+		}
+		t.layoutRev.Get()
+		c, def := t.st.columns, col.Get()
+		return c.hasDef(def) && c.displayOf(def) == d.from
 	})
 	moved := false
 	responder := &core.Responder{
 		Keep: true,
 		Claims: []core.TouchClaim{{OnMove: true, Ask: func(e core.ResponderEvent) bool {
+			def := col.GetUntracked()
+			if !t.st.columns.hasDef(def) {
+				return false
+			}
 			dx, dy := math.Abs(float64(e.Gesture.Delta.X)), math.Abs(float64(e.Gesture.Delta.Y))
 			// A drag from the resize handle's band resizes.
 			start := float32(t.inward(e.Position.X-e.Gesture.Delta.X, core.Points(t.st.columns.width(def))))
@@ -1272,11 +1314,12 @@ func (t *dataTable) titleCell(cx *core.Scope, def int, which tableRegion, w tabl
 		}}},
 		OnGrant: func(core.ResponderEvent) {
 			moved = true
-			if t.st.columns.hasDef(def) {
+			if def := col.GetUntracked(); t.st.columns.hasDef(def) {
 				t.moveStart(t.st.columns.displayOf(def))
 			}
 		},
 		OnMove: func(e core.ResponderEvent) {
+			def := col.GetUntracked()
 			if !t.st.columns.hasDef(def) {
 				return
 			}
@@ -1290,29 +1333,27 @@ func (t *dataTable) titleCell(cx *core.Scope, def int, which tableRegion, w tabl
 	var label core.Node
 	if t.p.RenderHeaderCell != nil {
 		label = core.View{Style: core.Style{FlexGrow: 1, MinWidth: px(0)}, Children: []core.Node{t.p.RenderHeaderCell(cx, func() HeaderCell {
-			sort := sorted.Get()
-			return HeaderCell{Column: def, Key: col.Key, Title: t.title(def), Sorted: sort.Key != "",
+			sort, c := sorted.Get(), column()
+			return HeaderCell{Column: col.Get(), Key: c.Key, Title: c.title(), Sorted: sort.Key != "",
 				Descending: sort.Descending, Selected: selected.Get()}
 		})}}
 	} else {
-		align := core.TextAlignStart
-		switch col.Align {
-		case AlignCenterColumn:
-			align = core.TextAlignCenter
-		case AlignEndColumn:
-			align = core.TextAlignEnd
-		}
 		// The title takes the room the sort button leaves, aligned as the
 		// column's cells, and passes hits through to the header cell or
 		// the resize handle's touch slop.
-		label = core.Text{Content: col.title(), MaxLines: 1, PointerEvents: core.PointerEventsNone,
-			Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: px(0), TextAlign: align}}
+		label = core.Text{ContentFunc: func() string { return column().title() }, MaxLines: 1, PointerEvents: core.PointerEventsNone,
+			StyleFunc: func() core.Style {
+				align := core.TextAlignStart
+				switch column().Align {
+				case AlignCenterColumn:
+					align = core.TextAlignCenter
+				case AlignEndColumn:
+					align = core.TextAlignEnd
+				}
+				return core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: px(0), TextAlign: align}
+			}}
 	}
-	content := []core.Node{label}
-	if col.Sortable {
-		content = append(content, t.sortButton(def, sorted))
-	}
-	resizable := t.resizable(def)
+	content := []core.Node{label, core.Show{When: sortable.Get, Then: func(*core.Scope) core.Node { return t.sortButton(col, sorted) }}}
 	// Above the resize handle (ZIndex 1) so the sort button and any custom
 	// header controls take taps even where the handle's touch slop reaches
 	// left, while keeping clear of the handle's own band and passing empty
@@ -1323,11 +1364,11 @@ func (t *dataTable) titleCell(cx *core.Scope, def int, which tableRegion, w tabl
 		Style:         core.Style{FlexGrow: 1, Direction: core.Row, AlignItems: core.AlignCenter, MinWidth: px(0), ZIndex: 2},
 		StyleFunc: func() core.Style {
 			s := t.styles().HeaderContent
-			if resizable {
+			if resizable.Get() {
 				// The cell's own padding already keeps the title off the
 				// handle's band; only the rest of the band needs a margin.
 				rtl := t.rtl.Get()
-				pad := t.titleCellTrailingPadding(col, sorted.Get().Key != "", selected.Get(), dragging.Get(), rtl)
+				pad := t.titleCellTrailingPadding(column(), sorted.Get().Key != "", selected.Get(), dragging.Get(), rtl)
 				if need := parts.HandleBand - pad; need > 0 {
 					if rtl && s.PhysicalEdges.Margin&(core.SideLeft|core.SideRight) != 0 {
 						s.PhysicalEdges.Margin |= core.SideLeft
@@ -1341,29 +1382,30 @@ func (t *dataTable) titleCell(cx *core.Scope, def int, which tableRegion, w tabl
 		},
 		Children: content,
 	}}
-	if resizable {
-		children = append(children, base.ResizeHandle{
-			Axis: base.Horizontal, Edge: base.HandleTrailing, TestID: "resize:" + col.Key,
-			LabelFunc:   func() string { return locales.ResizeColumn(t.cx, t.title(def)) },
-			OnDragStart: func() { t.resizeStart(def) },
+	children = append(children, core.Show{When: resizable.Get, Then: func(cx *core.Scope) core.Node {
+		return base.ResizeHandle{
+			Axis: base.Horizontal, Edge: base.HandleTrailing, TestID: "resize:" + core.Untracked(cx, column).Key,
+			LabelFunc:   func() string { return locales.ResizeColumn(t.cx, column().title()) },
+			OnDragStart: func() { t.resizeStart(col.GetUntracked()) },
 			OnDragMove:  t.resizeMove,
 			OnDragEnd:   t.resizeEnd,
 			Class:       t.p.Classes.ResizeHandle,
 			Style:       core.Style{Width: px(1)},
 			StyleFunc:   func() core.Style { return t.styles().ResizeHandle },
-		})
-	}
+		}
+	}})
 	// An element of iOS hides what is inside it from VoiceOver, so the cell has the actions of its controls too.
 	actions := func() (list []core.AccessibilityAction) {
-		if col.Sortable {
-			list = append(list, core.AccessibilityAction{Name: "sort", Label: locales.SortBy(t.cx, t.title(def))})
+		if sortable.Get() {
+			list = append(list, core.AccessibilityAction{Name: "sort", Label: locales.SortBy(t.cx, column().title())})
 		}
-		if resizable {
+		if resizable.Get() {
 			list = append(list, core.AccessibilityAction{Name: core.ActionIncrement}, core.AccessibilityAction{Name: core.ActionDecrement})
 		}
 		return list
 	}
 	act := func(name string) {
+		def := col.GetUntracked()
 		by := parts.HandleStep
 		switch name {
 		case "sort":
@@ -1398,11 +1440,11 @@ func (t *dataTable) titleCell(cx *core.Scope, def int, which tableRegion, w tabl
 			if dragging.Get() {
 				out = parts.JoinClasses(out, tc.HeaderCellDragging)
 			}
-			return parts.JoinClasses(out, col.HeaderClass)
+			return parts.JoinClasses(out, column().HeaderClass)
 		},
 		StyleFunc: func() core.Style {
 			t.layoutRev.Get()
-			c := t.st.columns
+			c, def := t.st.columns, col.Get()
 			if !c.hasDef(def) {
 				return core.Style{Display: core.DisplayNone}
 			}
@@ -1411,7 +1453,7 @@ func (t *dataTable) titleCell(cx *core.Scope, def int, which tableRegion, w tabl
 			origin := t.regionOrigin(which, w)
 			st := core.Style{Position: core.Absolute, Top: px(h * float32(levels-1)), Height: px(h),
 				Left: px(c.start(c.displayOf(def)) - origin), Width: px(c.width(def)), Direction: core.Row,
-				AlignItems: core.AlignCenter, Overflow: core.Hidden, JustifyContent: justify(col.Align)}
+				AlignItems: core.AlignCenter, Overflow: core.Hidden, JustifyContent: justify(t.column(def).Align)}
 			ts := t.styles()
 			st = merge(st, ts.HeaderCell)
 			if sorted.Get().Key != "" {
@@ -1423,7 +1465,7 @@ func (t *dataTable) titleCell(cx *core.Scope, def int, which tableRegion, w tabl
 			if dragging.Get() {
 				st = merge(st, ts.HeaderCellDragging)
 			}
-			return merge(st, col.HeaderStyle)
+			return merge(st, t.column(def).HeaderStyle)
 		},
 		OnPress: func(e core.PressEvent) {
 			// A drag that moved the column is not a press.
@@ -1431,11 +1473,13 @@ func (t *dataTable) titleCell(cx *core.Scope, def int, which tableRegion, w tabl
 				moved = false
 				return
 			}
-			t.headerPress(def, e.Clicks)
+			t.headerPress(col.GetUntracked(), e.Clicks)
 		},
-		OnContextMenu: func(e core.ContextMenuEvent) { t.contextMenu(tableHit{row: -1, col: def}, e.PagePosition) },
-		Responder:     responder,
-		Children:      children,
+		OnContextMenu: func(e core.ContextMenuEvent) {
+			t.contextMenu(tableHit{row: -1, col: col.GetUntracked()}, e.PagePosition)
+		},
+		Responder: responder,
+		Children:  children,
 	}
 }
 
@@ -1468,7 +1512,7 @@ func (t *dataTable) titleCellTrailingPadding(col Column, sorted, selected, dragg
 
 // sortButton is the button at the end of a sortable title, which asks for
 // the next sort; the app styles it and its two chevrons.
-func (t *dataTable) sortButton(def int, sorted *core.Memo[Sort]) core.Node {
+func (t *dataTable) sortButton(def *core.Memo[int], sorted *core.Memo[Sort]) core.Node {
 	const k = float32(12.0 / 24.0)
 	chevron := func(pts [6]float32, descending bool, class string, style func() core.Style) core.Node {
 		return core.View{
@@ -1486,12 +1530,12 @@ func (t *dataTable) sortButton(def int, sorted *core.Memo[Sort]) core.Node {
 		}
 	}
 	return core.View{
-		Role: core.RoleButton, LabelFunc: func() string { return locales.SortBy(t.cx, t.title(def)) }, TestID: "sort:" + t.column(def).Key, NoFocus: true,
+		Role: core.RoleButton, LabelFunc: func() string { t.defsRev.Get(); return locales.SortBy(t.cx, t.title(def.Get())) }, TestID: "sort:" + t.column(def.GetUntracked()).Key, NoFocus: true,
 		Style: core.Style{FlexShrink: core.NoShrink, Width: px(sortWidth), Height: px(sortWidth), AlignItems: core.AlignCenter,
 			JustifyContent: core.JustifyCenter},
 		Class:     t.p.Classes.SortIndicator,
 		StyleFunc: func() core.Style { return t.styles().SortIndicator },
-		OnPress:   func(core.PressEvent) { t.sortNext(def) },
+		OnPress:   func(core.PressEvent) { t.sortNext(def.GetUntracked()) },
 		Children: []core.Node{core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Width: px(12), Height: px(12)}, Children: []core.Node{
 			chevron([6]float32{7, 9, 12, 4, 17, 9}, false, t.p.Classes.SortAscending,
 				func() core.Style { return t.styles().SortAscending }),

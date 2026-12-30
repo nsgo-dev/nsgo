@@ -599,8 +599,9 @@ type dataTable struct {
 	cx *core.Scope
 	st *tableState
 	// layoutRev counts changes of the columns, their widths and order;
-	// dataRev of what is drawn over the data (selection, marks).
-	layoutRev, dataRev *core.Signal[int]
+	// dataRev of what is drawn over the data (selection, marks); defsRev of
+	// the app's columns alone.
+	layoutRev, dataRev, defsRev *core.Signal[int]
 	// scrollX is how far the columns scrolled from their start, which right
 	// to left is the scroll view's right end (nativeX).
 	scrollX, scrollY *core.Signal[core.Points]
@@ -658,7 +659,7 @@ func (t *dataTable) dataStart() int {
 
 func newDataTable(cx *core.Scope, p DataTable) *dataTable {
 	t := &dataTable{p: p, cx: cx, st: &tableState{columns: newTableColumns(nil), loadMoreAt: -1, anchorRow: -1},
-		layoutRev: core.NewSignal(cx, 0), dataRev: core.NewSignal(cx, 0),
+		layoutRev: core.NewSignal(cx, 0), dataRev: core.NewSignal(cx, 0), defsRev: core.NewSignal(cx, 0),
 		scrollX: core.NewSignal(cx, core.Points(0)), scrollY: core.NewSignal(cx, core.Points(0)),
 		originX: core.NewSignal(cx, 0.0), originY: core.NewSignal(cx, 0.0),
 		viewport: core.NewSignal(cx, core.Size{}), hover: core.NewSignal(cx, -1), tip: core.NewSignal(cx, noHit), tipAt: noHit, focused: core.NewSignal(cx, false), tabEdges: core.NewSignal(cx, [2]bool{true, true}), focusRef: &core.Ref{},
@@ -724,10 +725,16 @@ func (t *dataTable) syncColumns() {
 				}
 				return -1
 			}
-			st.columns = st.columns.updated(specs, oldOf)
-			// A selected column stays the column of its key.
+			was := st.columns
+			st.columns = was.updated(specs, oldOf)
+			// A selected column stays the column of its key, or of its place without one.
 			kept := func(c int) int {
-				if c < 0 || c >= len(old) {
+				switch {
+				case c < 0 || c >= len(old):
+					return -1
+				case c < len(defs) && defs[c].Key == old[c].Key:
+					return c
+				case old[c].Key == "":
 					return -1
 				}
 				return slices.IndexFunc(defs, func(d Column) bool { return d.Key == old[c].Key })
@@ -751,10 +758,44 @@ func (t *dataTable) syncColumns() {
 			for i, c := range defs {
 				st.toned[i] = !c.PositiveStyle.IsZero() || !c.NegativeStyle.IsZero() || c.PositiveClass != "" || c.NegativeClass != ""
 			}
+			t.followColumns(was, kept)
+			t.defsRev.Update(func(r int) int { return r + 1 })
 			t.bumpLayout()
 			t.bumpData()
 		})
 	})
+}
+
+// followColumns has what is under way on a column, a press, a drag or its menu, go on with the column as the app's columns change from those of was, and end with a column that is gone; kept is where a def of was is now, or -1.
+func (t *dataTable) followColumns(was *tableColumns, kept func(def int) int) {
+	t.resizing, t.handleTap = kept(t.resizing), kept(t.handleTap)
+	if d := t.drag.GetUntracked(); d.from >= 0 {
+		c := t.st.columns
+		if from := kept(was.def(d.from)); from < 0 {
+			d = tableDrag{from: -1}
+		} else {
+			to := kept(was.def(d.to))
+			if to < 0 {
+				to = from
+			}
+			d.from = c.displayOf(from)
+			lo, hi := c.groupRange(d.from)
+			d.to = max(lo, min(c.displayOf(to), hi))
+		}
+		t.drag.Set(d)
+	}
+	if d := &t.cellDrag; d.on {
+		d.c0, d.c1 = kept(d.c0), kept(d.c1)
+		d.on = d.c0 >= 0 && d.c1 >= 0
+	}
+	if t.hasLastPress && t.lastPress.col >= 0 {
+		t.lastPress.col = kept(t.lastPress.col)
+		t.hasLastPress = t.lastPress.col >= 0
+	}
+	if st := t.st; st.active && st.activeCol >= 0 {
+		st.activeCol = kept(st.activeCol)
+		st.active = st.activeCol >= 0
+	}
 }
 
 // syncSelection follows the app's selection and keeps the selection
