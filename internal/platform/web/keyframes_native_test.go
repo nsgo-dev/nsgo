@@ -86,7 +86,8 @@ func TestKeyframesSurviveOpacityChanges(t *testing.T) {
 			if state := a.Get("playState").String(); iterations == 1 && state != "finished" {
 				t.Errorf("the finished animation is %s after an opacity change", state)
 			}
-			if at := a.Get("currentTime").Float(); at < float64(duration/time.Millisecond) {
+			// The clock is a sum of floats, so an animation at its end can read 199.99999999999196 ms.
+			if at := a.Get("currentTime").Float(); at < float64(duration/time.Millisecond)-0.001 {
 				t.Errorf("iterations %d: the animation is at %v ms after an opacity change at its end", iterations, at)
 			}
 		}

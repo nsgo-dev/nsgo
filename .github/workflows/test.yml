@@ -560,10 +560,13 @@ jobs:
           disable-animations: false
           ndk: 27.2.12479018
           # The launcher of a slow emulator can stop responding, and its error dialog then covers the app under test, so all three shares have Android end such an app without a dialog. An app under test that hangs or crashes ends the same way and still fails its test.
+          # The emulator's own screen has 320 by 640 pixels, one a point. The size and density set here are a phone's, 411 by 914 points, which the touch and text tests are written for.
           # -failfast ends a leg at its first failing test instead of running
           # the rest of its tests.
           script: |
             adb shell settings put global hide_error_dialogs 1
+            adb shell wm size 822x1828
+            adb shell wm density 320
             NSGO_FULL_MATRIX=android NSGO_ANDROID_E2E=1 NSGO_ANDROID_DEVICE=emulator-5554 go tool nsgo test -run '^TestAndroidProcessExitResults$' ./cmd/nsgo || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
             NSGO_FULL_MATRIX=android NSGO_ANDROID_E2E=1 NSGO_ANDROID_DEVICE=emulator-5554 go tool nsgo test -run '^TestAndroidBackgroundRefresh$' ./cmd/nsgo || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
             go tool nsgo test -target android -device emulator-5554 -timeout 2m ./internal/testhost/testdata/frameclock -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
@@ -612,6 +615,8 @@ jobs:
           # the rest of its tests.
           script: |
             adb shell settings put global hide_error_dialogs 1
+            adb shell wm size 822x1828
+            adb shell wm density 320
             go tool nsgo test -target android -device emulator-5554 -timeout 2m ./testdata/devtools-geometry -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
             go tool nsgo test -target android -device emulator-5554 -timeout 2m -run '^TestGreets$' ./examples/hello -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
             go tool nsgo test -target android -device emulator-5554 -timeout 2m ./internal/testhost/testdata/press -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
@@ -659,6 +664,8 @@ jobs:
           # the rest of its tests.
           script: |
             adb shell settings put global hide_error_dialogs 1
+            adb shell wm size 822x1828
+            adb shell wm density 320
             go tool nsgo test -target android -device emulator-5554 -timeout 10m -run '(^TestStandaloneRuntimeHasNoProprietaryPlaySDK$)|(^TestCanvasAtlasWire$)|(^TestHardwareKeys|^TestTabBar(BadgesNative|IconColorNative)$)|(^TestNotificationPressIntentsKeepCollidingIDs$)|(^TestTextRPC)|(^TestMountFlushesDeferredShaderPixels$|^TestSendExtended)|(^Test(DetachedViewReleasesWidgetsAndResyncsItsLiveGraph|EmbeddedVideoBackground(Playback|Surface))$)|(^TestAudioPlayCarriesOffsetAndLoopRegion$)|(^TestNativeAndroid(Sound|SoundOffsetAndLoopRegion|PlaybackControls|Player|MonoPlayer|PlayerTurnsMono|OutputLatency|BackgroundAudioPlayback|NowPlayingBackgroundPlayback)$)|(ListTouchStopsMomentum$|^TestScrollTouch)|(^TestIME|^TestHardwareEnter|^Test(ImmersiveAndroidSystemBars|LateViewTakesSafeArea)$)|(^TestDirectionMirrorsNativeControls$)|(^Test(ImageFileDecodesInJava|LocalImageSource|LoadSendsAFile|CanvasImageFlags|PickLargeImages))' ./internal/platform/android -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
             go tool nsgo test -target android -device emulator-5554 -timeout 5m -run '(^TestCanvasBackend$)|(^TestCanvasAtlas(MatchesDrawImageFrom|Sampling)$)|(^TestClipKeepsOuterDecoration$)|(^TestCanvasImageTint$)|(^TestCanvasResolutionScale$)|(^TestCanvasGeometricText(MovesSmoothly|KeepsPaints)$)|(^TestNativeUnderlineClearsDescenders$)|(^TestStyle)' ./internal/testhost/testdata/capture -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
             go tool nsgo test -target android -device emulator-5554 -timeout 2m ./internal/testhost/testdata/soundlimits -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
