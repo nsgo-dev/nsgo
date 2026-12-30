@@ -33,6 +33,7 @@ public class MediaPlayer {
     private OnPreparedListener preparedListener;
     private OnVideoSizeChangedListener sizeListener;
     private OnInfoListener infoListener;
+    private OnSeekCompleteListener seekListener;
     private OnErrorListener errorListener;
     public int duration = nextDuration;
     public int videoWidth = 640;
@@ -50,7 +51,7 @@ public class MediaPlayer {
     public void setOnPreparedListener(OnPreparedListener l) { preparedListener = l; }
     public void setOnVideoSizeChangedListener(OnVideoSizeChangedListener l) { sizeListener = l; }
     public void setOnCompletionListener(OnCompletionListener l) {}
-    public void setOnSeekCompleteListener(OnSeekCompleteListener l) {}
+    public void setOnSeekCompleteListener(OnSeekCompleteListener l) { seekListener = l; }
     public void setOnInfoListener(OnInfoListener l) { infoListener = l; }
     public void setOnErrorListener(OnErrorListener l) { errorListener = l; }
     public void setSurface(Surface s) {}
@@ -65,6 +66,9 @@ public class MediaPlayer {
     }
     public void triggerInfo(int what, int extra) {
         if (infoListener != null) infoListener.onInfo(this, what, extra);
+    }
+    public void triggerSeekComplete() {
+        if (seekListener != null) seekListener.onSeekComplete(this);
     }
     public void triggerVideoSizeChanged(int w, int h) {
         videoWidth = w;

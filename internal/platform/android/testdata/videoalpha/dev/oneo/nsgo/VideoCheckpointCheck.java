@@ -65,7 +65,9 @@ public final class VideoCheckpointCheck {
         p2.triggerPrepared();
         check(p2.lastSeekMs == 42_500 && p2.currentPosition == 42_500, "recreated video did not seek to 42500ms: " + p2.lastSeekMs);
         check(p2.isPlaying(), "recreated video did not resume playing");
-        check(p2.getPlaybackParams().getSpeed() == 1.5f, "recreated video did not restore playback rate 1.5f");
+        check(p2.currentSpeed() == 1.0f, "recreated video changed rate before its restore seek completed");
+        p2.triggerSeekComplete();
+        check(p2.currentSpeed() == 1.5f, "recreated video did not restore playback rate 1.5f");
         check(store.takeVideo(0, 21) == null, "video checkpoint was not one-shot consumed");
         second.destroy();
     }

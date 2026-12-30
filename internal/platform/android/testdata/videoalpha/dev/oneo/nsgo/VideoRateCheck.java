@@ -46,6 +46,7 @@ public final class VideoRateCheck {
         illegalStateAndUnsupportedOperationDoNotCrash();
         nonFiniteRatesAreIgnored();
         unchangedRateSkipsPlaybackParams();
+        rateChangesWaitForSeekAndBuffering();
     }
 
     private static void unsupportedRateOnPreparedKeepsPlaying() throws Exception {
@@ -268,4 +269,48 @@ public final class VideoRateCheck {
         require(recreated.getParamsCalls > 0, "new player must query playback params for 2x");
         node.destroy();
     }
+    private static void rateChangesWaitForSeekAndBuffering() throws Exception {
+        Handler ui = new Handler();
+        VideoNode node = new VideoNode(new Context(), ui, new VideoNode.Reporter() {
+            @Override public boolean wants(int kind) { return false; }
+            @Override public void report(int kind, String text, long time, long duration,
+                    int width, int height, int index, boolean buffering) {}
+        });
+
+        node.configure(config("https://example.com/seek-rate.mp4", false, 1.0f, 1.0f));
+        MediaPlayer mp = MediaPlayer.lastInstance;
+        mp.triggerPrepared();
+        require(mp.isPlaying(), "player must start at the default rate");
+
+        node.seek(55_000);
+        require(mp.lastSeekMs == 55_000, "seek must request the target position");
+        node.configure(config("https://example.com/seek-rate.mp4", false, 1.0f, 2.0f));
+        require(mp.getParamsCalls == 0 && mp.setParamsCalls == 0,
+                "rate change during a pending seek must not query or set playback params");
+        require(mp.currentSpeed() == 1.0f, "speed must stay 1x until the seek lands");
+
+        mp.triggerInfo(MediaPlayer.MEDIA_INFO_BUFFERING_START, 0);
+        node.configure(config("https://example.com/seek-rate.mp4", false, 1.0f, 1.5f));
+        require(mp.getParamsCalls == 0 && mp.setParamsCalls == 0,
+                "rate change while buffering must not query or set playback params");
+        mp.triggerSeekComplete();
+        require(mp.getParamsCalls == 0 && mp.setParamsCalls == 0,
+                "seek completion during buffering must still wait for the buffer");
+
+        mp.triggerInfo(MediaPlayer.MEDIA_INFO_BUFFERING_END, 0);
+        require(mp.currentSpeed() == 1.5f,
+                "buffering end must apply the requested 1.5x rate, got " + mp.currentSpeed());
+        require(mp.getParamsCalls > 0, "buffering end must query playback params once");
+
+        int queried = mp.getParamsCalls;
+        node.seek(20_000);
+        node.configure(config("https://example.com/seek-rate.mp4", false, 1.0f, 2.0f));
+        require(mp.getParamsCalls == queried, "rate change during a pending seek must stay deferred");
+        mp.triggerSeekComplete();
+        require(mp.currentSpeed() == 2.0f,
+                "seek completion must apply the requested 2x rate, got " + mp.currentSpeed());
+        require(mp.getParamsCalls > queried, "seek completion must query playback params");
+        node.destroy();
+    }
+
 }

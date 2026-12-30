@@ -69,6 +69,8 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
     private boolean completed;
     /** A seek that moved a completed player back has not landed yet: it plays, if paused is false, once it does. */
     private boolean replaying;
+    /** A seek or a buffer stall is pending; playback settings wait until both end. */
+    private boolean seeking, buffering;
     private boolean paused, muted, repeat;
     private boolean preserveState;
     private NativeStateStore.VideoCheckpoint pendingCheckpoint;
@@ -224,10 +226,12 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
                 int duration = mp.getDuration();
                 if (duration > 0 && cp.positionMs > 0) {
                     long target = Math.min(cp.positionMs, (long) duration);
+                    seeking = true;
                     try {
                         mp.seekTo(target, MediaPlayer.SEEK_CLOSEST);
                         initialPos = target;
                     } catch (RuntimeException ignored) {
+                        seeking = false;
                         // Fall back cleanly to start when the decoder rejects seeking.
                         initialPos = 0;
                     }
@@ -267,14 +271,21 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
             followPlaying();
         });
         p.setOnSeekCompleteListener(mp -> {
-            if (mp != player || !replaying) return;
-            replaying = false;
-            apply();
+            if (mp != player) return;
+            seeking = false;
+            if (replaying) {
+                replaying = false;
+                apply();
+            } else if (mp.isPlaying()) {
+                applyRate(mp);
+            }
         });
         p.setOnInfoListener((mp, what, extra) -> {
             if (mp != player) return false;
             if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START || what == MediaPlayer.MEDIA_INFO_BUFFERING_END) {
-                report(Protocol.EVENT_BUFFER, "", 0, 0, 0, 0, what == MediaPlayer.MEDIA_INFO_BUFFERING_START);
+                buffering = what == MediaPlayer.MEDIA_INFO_BUFFERING_START;
+                report(Protocol.EVENT_BUFFER, "", 0, 0, 0, 0, buffering);
+                if (!buffering && mp.isPlaying()) applyRate(mp);
             } else if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
                 markFirstFrameReady();
             }
@@ -387,6 +398,7 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
     /** Applies rate to a playing player, keeping its current speed when the decoder or state rejects the change. */
     private void applyRate(MediaPlayer p) {
         if (rate <= 0 || !Float.isFinite(rate) || rate == appliedRate) return;
+        if (seeking || buffering) return;
         try {
             PlaybackParams params = p.getPlaybackParams();
             if (params == null) return;
@@ -532,7 +544,13 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
             // The seek is asynchronous, and a start before it lands plays on from the end, which ends again at once: the seek's completion applies paused.
             replaying = true;
         }
-        p.seekTo(millis, MediaPlayer.SEEK_CLOSEST);
+        seeking = true;
+        try {
+            p.seekTo(millis, MediaPlayer.SEEK_CLOSEST);
+        } catch (RuntimeException e) {
+            seeking = false;
+            throw e;
+        }
     }
 
     /** Scales the picture inside the view by its resize mode. */
@@ -583,6 +601,8 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
             player.release();
             player = null;
         }
+        buffering = false;
+        seeking = false;
         held = false;
         resumable = false;
         warnedRate = Float.NaN;
