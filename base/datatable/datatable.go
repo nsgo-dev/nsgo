@@ -294,8 +294,11 @@ type DataTable struct {
 	RowClass func(row int) string
 	RowStyle func(row int) core.Style
 	// RowHeight is a body row's height (32 when 0); HeaderHeight a title
-	// row's (RowHeight when 0).
+	// row's (RowHeight when 0). ContentInset adds space inside the scrolled
+	// rows before the first row and after the last one; Top and Bottom
+	// apply, and the default zero adds none.
 	RowHeight, HeaderHeight core.Points
+	ContentInset            core.Edges
 	// Groups are labels above the columns, the lowest level first.
 	Groups func() [][]ColumnGroup
 	Sort   func() Sort
@@ -590,6 +593,9 @@ type tableGeo struct {
 	// at the right.
 	rowHeight, header, lead, fixed, right float32
 	y, x                                  tableAxis
+	// insetTop and insetBottom are the content inset above the first row
+	// and below the last.
+	insetTop, insetBottom float64
 	// cx and cy are the content offsets.
 	cx, cy float64
 }
@@ -1137,8 +1143,9 @@ func (t *dataTable) measureSizes() tableGeo {
 	w, h := max(float32(size.Width), 0), max(float32(size.Height), 0)
 	rh := t.rowHeight()
 	g := tableGeo{rowHeight: rh, header: t.headerRowHeight() * float32(t.headerLevels()), lead: t.leadWidth(),
-		fixed: float32(t.st.columns.fixedWidth()), right: float32(t.st.columns.rightWidth())}
-	g.y = tableAxis{float64(t.rowCount()) * float64(rh), float64(max(h-g.header, 0))}
+		fixed: float32(t.st.columns.fixedWidth()), right: float32(t.st.columns.rightWidth()),
+		insetTop: max(float64(t.p.ContentInset.Top), 0), insetBottom: max(float64(t.p.ContentInset.Bottom), 0)}
+	g.y = tableAxis{g.insetTop + float64(t.rowCount())*float64(rh) + g.insetBottom, float64(max(h-g.header, 0))}
 	g.x = tableAxis{t.st.columns.scrollWidth(), float64(max(w-g.lead-g.fixed-g.right, 0))}
 	return g
 }
@@ -1161,11 +1168,18 @@ func (t *dataTable) viewX(display int, g tableGeo) float32 {
 
 // visibleRows is the rows in view (tracked).
 func (t *dataTable) visibleRows() (int, int) {
-	g := t.geo()
-	rows := t.rowCount()
+	return t.geo().visibleRows(t.rowCount())
+}
+
+// visibleRows is the rows whose boxes intersect the body viewport, end
+// excluded, counted from the top inset.
+func (g tableGeo) visibleRows(rows int) (int, int) {
 	rh := float64(g.rowHeight)
-	first := min(int(math.Max(math.Floor(g.cy/rh), 0)), rows)
-	last := min(int(math.Max(math.Ceil((g.cy+g.y.viewport)/rh), 0)), rows)
+	if rows <= 0 || rh <= 0 {
+		return 0, 0
+	}
+	first := min(max(int(math.Floor((g.cy-g.insetTop)/rh)), 0), rows)
+	last := min(max(int(math.Ceil((g.cy+g.y.viewport-g.insetTop)/rh)), 0), rows)
 	return first, max(last, first)
 }
 
@@ -1619,7 +1633,7 @@ func (t *dataTable) scrollToContentX(target float64, animated bool) {
 
 func (t *dataTable) revealRow(row int) {
 	g := t.untrackedGeo()
-	top := float64(row) * float64(g.rowHeight)
+	top := g.insetTop + float64(row)*float64(g.rowHeight)
 	if to := g.y.reveal(g.cy, top, top+float64(g.rowHeight)); to != g.cy {
 		t.scrollToContentY(to, false)
 	}
@@ -1647,7 +1661,7 @@ func (t *dataTable) scrollToRow(row int, animated bool) {
 	if rows == 0 {
 		return
 	}
-	top := float64(min(max(row, 0), rows-1)) * float64(g.rowHeight)
+	top := g.insetTop + float64(min(max(row, 0), rows-1))*float64(g.rowHeight)
 	t.scrollToContentY(top, animated)
 }
 
@@ -1699,7 +1713,7 @@ func (t *dataTable) hitAt(p core.Point) tableHit {
 	t.cx.Untrack(func() { vx = t.inward(p.X-t.nativeX(t.scrollX.Get()), t.viewport.Get().Width) })
 	vy := float64(p.Y - t.scrollY.GetUntracked())
 	h := tableHit{row: -1, col: -1}
-	if at := math.Floor((g.cy + vy) / float64(g.rowHeight)); at >= 0 && int(at) < core.Untracked(t.cx, t.rowCount) {
+	if at := math.Floor((g.cy + vy - g.insetTop) / float64(g.rowHeight)); at >= 0 && int(at) < core.Untracked(t.cx, t.rowCount) {
 		h.row = int(at)
 	}
 	if vx < core.Points(g.lead) {

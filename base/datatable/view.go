@@ -358,8 +358,7 @@ func (t *dataTable) windows(cx *core.Scope) tableWindows {
 		g := t.geo()
 		rowTotal := t.rowCount()
 		rh := float64(g.rowHeight)
-		vs := min(int(math.Max(math.Floor(g.cy/rh), 0)), rowTotal)
-		ve := max(min(int(math.Max(math.Ceil((g.cy+g.y.viewport)/rh), 0)), rowTotal), vs)
+		vs, ve := g.visibleRows(rowTotal)
 		// As many rows as the viewport can show at any offset, so the
 		// window keeps its length as a scroll moves a row in and out at
 		// each edge and no slot is hidden and shown again.
@@ -589,7 +588,7 @@ func (t *dataTable) scrollOrigin(w tableWindows) float32 {
 // on whole device pixels, as scrollOrigin is for the columns.
 func (t *dataTable) rowsTop(w tableWindows) float64 {
 	g := t.geo()
-	return t.onPixel(float64(w.rowOrigin.Get())*float64(g.rowHeight) - g.cy)
+	return t.onPixel(g.insetTop + float64(w.rowOrigin.Get())*float64(g.rowHeight) - g.cy)
 }
 
 // onPixel rounds points to the surface's device pixels.
@@ -667,7 +666,8 @@ func newTableFollow(cx *core.Scope, t *dataTable) tableFollow {
 // track sets the bases as the commit places the regions.
 func (f tableFollow) track(cx *core.Scope, t *dataTable, w tableWindows) {
 	cx.Effect(func() {
-		f.baseY.Set(float64(w.rowOrigin.Get())*float64(t.geo().rowHeight) - t.rowsTop(w) - t.originY.Get())
+		g := t.geo()
+		f.baseY.Set(g.insetTop + float64(w.rowOrigin.Get())*float64(g.rowHeight) - t.rowsTop(w) - t.originY.Get())
 		f.baseX.Set(t.scrollStart(w.colOrigin.Get()) - float64(t.scrollOrigin(w)) - t.originX.Get())
 	})
 	// The cells that show their texts are those it may reach.
@@ -676,7 +676,11 @@ func (f tableFollow) track(cx *core.Scope, t *dataTable, w tableWindows) {
 		rh := float64(g.rowHeight)
 		oy := t.originY.Get()
 		rows := w.rowSlots.window.Get()
-		f.madeY.Set([2]float64{float64(rows[0])*rh - oy, float64(rows[1])*rh - g.y.viewport - oy})
+		blankBelow := 0.0
+		if rows[1] == t.rowCount() {
+			blankBelow = g.insetBottom
+		}
+		f.madeY.Set([2]float64{float64(rows[0])*rh - oy, g.insetTop + float64(rows[1])*rh - g.y.viewport + blankBelow - oy})
 		t.layoutRev.Get()
 		ox := t.originX.Get()
 		cols := w.shownCols.Get()

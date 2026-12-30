@@ -172,6 +172,113 @@ func TestDataTableMakesOnlyTheCellsInView(t *testing.T) {
 	}
 }
 
+// TestDataTableContentInsetPadsRowsOutsideTheViewport checks that the top
+// and bottom content inset shifts rows, visible ranges, hit testing, drag
+// selection, ScrollToRow and load-more, without changing row indexes.
+func TestDataTableContentInsetPadsRowsOutsideTheViewport(t *testing.T) {
+	var (
+		ref       datatable.Ref
+		rows      [2]int
+		loadMore  int
+		presses   []datatable.Press
+		selection datatable.Selection
+	)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return datatable.DataTable{
+			TestID:          "table",
+			Ref:             &ref,
+			NoRowHeader:     true,
+			CellSelect:      func() bool { return true },
+			CellRangeSelect: true,
+			RowHeight:       32,
+			ContentInset:    core.Edges{Top: 20, Bottom: 40},
+			Columns: func() []datatable.Column {
+				return []datatable.Column{{Key: "a", Width: 100}, {Key: "b", Width: 100}, {Key: "c", Width: 100}}
+			},
+			RowCount:            func() int { return 100 },
+			Text:                func(row, col int) string { return fmt.Sprintf("R%dC%d", row, col) },
+			Style:               core.Style{Width: core.Pt(300), Height: core.Pt(232)},
+			OnRowPress:          func(p datatable.Press) { presses = append(presses, p) },
+			OnSelectionChange:   func(s datatable.Selection) { selection = s },
+			OnVisibleRowsChange: func(s, e int) { rows = [2]int{s, e} },
+			HasMore:             func() bool { return true },
+			LoadMoreThreshold:   5,
+			OnLoadMore:          func() { loadMore++ },
+		}
+	}, nsgotest.Size(400, 400), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+
+	rowView := func(text string) *nsgotest.View {
+		t.Helper()
+		v := app.Find("text:" + text)
+		for v != nil && v.Props.Role != core.RoleRow {
+			v = v.Parent
+		}
+		if v == nil {
+			t.Fatalf("no row for %s", text)
+		}
+		return v
+	}
+	tableY := pageY(app.Find("id:table"))
+	if got := pageY(rowView("R0C0")); got != tableY+32+20 {
+		t.Errorf("row 0 starts at y=%v, want %v below the table header and inset", got, tableY+32+20)
+	}
+	if got := pageY(rowView("R1C0")) - pageY(rowView("R0C0")); got != 32 {
+		t.Errorf("row 1 starts %v below row 0, want 32", got)
+	}
+	// The 20-point top inset and 200-point viewport show rows 0 through 5.
+	if rows != [2]int{0, 6} {
+		t.Fatalf("visible rows %v, want 0 to 6", rows)
+	}
+
+	presses = nil
+	app.PressAt("id:data-table-hit", driver.Point{X: 50, Y: 10})
+	if len(presses) != 0 {
+		t.Fatalf("a press in the top inset pressed rows %+v", presses)
+	}
+	app.PressAt("id:data-table-hit", driver.Point{X: 50, Y: 25})
+	if len(presses) != 1 || presses[0].Row != 0 {
+		t.Fatalf("a press below the top inset pressed rows %+v, want row 0", presses)
+	}
+
+	app.MouseDown("text:R1C0", driver.MouseButtonLeft)
+	app.Hover("text:R2C1")
+	app.MouseUp("text:R2C1", driver.MouseButtonLeft)
+	wantRange := datatable.Selection{Row: 1, Column: 0, Range: datatable.CellRange{StartRow: 1, StartColumn: 0, EndRow: 2, EndColumn: 1}}
+	if selection != wantRange {
+		t.Fatalf("drag selected %+v, want %+v", selection, wantRange)
+	}
+
+	ref.ScrollToRow(10, false)
+	app.Settle()
+	if rows != [2]int{10, 17} {
+		t.Fatalf("visible rows after ScrollToRow(10) = %v, want 10 to 17", rows)
+	}
+	if got := pageY(rowView("R10C0")); got != tableY+32 {
+		t.Errorf("scrolled row 10 starts at y=%v, want %v below the header", got, tableY+32)
+	}
+
+	ref.ScrollToRow(96, false)
+	app.Settle()
+	if rows != [2]int{95, 100} {
+		t.Fatalf("visible rows at the bottom = %v, want 95 to 100", rows)
+	}
+	if loadMore != 1 {
+		t.Errorf("bottom of the rows called OnLoadMore %d times, want once", loadMore)
+	}
+	presses = nil
+	app.PressAt("id:data-table-hit", driver.Point{X: 50, Y: 3240})
+	if len(presses) != 0 {
+		t.Fatalf("a press in the bottom inset pressed rows %+v", presses)
+	}
+	app.PressAt("id:data-table-hit", driver.Point{X: 50, Y: 3200})
+	if len(presses) != 1 || presses[0].Row != 99 {
+		t.Fatalf("a press above the bottom inset pressed rows %+v, want row 99", presses)
+	}
+	if ref.Dump(0, 2).Rows[0][0] != "R0C0" {
+		t.Error("content inset changed row indexes")
+	}
+}
+
 func TestDataTableCellTooltip(t *testing.T) {
 	desktop := nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop})
 	texts := []string{"Shared", "Private"}

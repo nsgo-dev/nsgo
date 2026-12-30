@@ -94,4 +94,4 @@ ui.Masonry{
 
 ## Tables
 
-`base/datatable` shows a million rows with a sticky header, fixed columns, sorting, selection, and resizing and moving columns. `base.Table` is a plain table for small data, and `base/plot` draws charts.
+`base/datatable` shows a million rows with a sticky header, fixed columns, sorting, selection, and resizing and moving columns. `DataTable.ContentInset` adds space inside its scrolled content above the first row and below the last. `base.Table` is a plain table for small data, and `base/plot` draws charts.
