@@ -267,19 +267,20 @@ func (s *listState) blocks() listBlocks {
 	return b
 }
 
-// contentLen is the content's length along the main axis; an inverted
-// list fills what the content insets leave of its viewport so short content
-// sits between them, and an end-aligned list fills its viewport.
+// room is what the content insets, a transparent header's included, leave of
+// the viewport.
+func (s *listState) room() Points { return max(s.viewport-s.inset[0]-s.inset[1], 0) }
+
+// contentLen is the content's length along the main axis; an inverted or
+// end-aligned list fills the room so short content sits between the insets
+// and does not scroll.
 func (s *listState) contentLen() Points {
 	return s.contentLenWith(s.blocks().total)
 }
 
 func (s *listState) contentLenWith(total Points) Points {
-	if s.endAligned {
-		return max(total, s.viewport)
-	}
-	if (s.inverted || s.chat()) && !s.parent {
-		return max(total, max(s.viewport-s.inset[0]-s.inset[1], 0))
+	if s.endAligned || (s.inverted || s.chat()) && !s.parent {
+		return max(total, s.room())
 	}
 	return total
 }
@@ -291,20 +292,20 @@ func (s *listState) ownEnd() Points {
 	return max(s.contentLen()+s.inset[1]-s.viewport, -s.inset[0])
 }
 
-// lead is the room before the content of an end-aligned list shorter
-// than its viewport.
+// leadRoom is the empty space before the content of an end-aligned list
+// shorter than its room.
 func (s *listState) leadRoom() Points {
 	if !s.endAligned {
 		return 0
 	}
-	return max(s.viewport-s.blocks().total, 0)
+	return max(s.room()-s.blocks().total, 0)
 }
 
 func (s *listState) leadRoomWith(total Points) Points {
 	if !s.endAligned {
 		return 0
 	}
-	return max(s.viewport-total, 0)
+	return max(s.room()-total, 0)
 }
 
 // toContent is the content coordinate of a span at natural position at.

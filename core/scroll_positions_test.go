@@ -463,6 +463,33 @@ func TestShortListMovesOnceAsItsLeadingInsetChanges(t *testing.T) {
 	}
 }
 
+// TestShortEndAlignedListRestsBetweenInsets checks that an end-aligned list whose content fits between its insets, such as a transparent header's, ends above the trailing one and does not scroll, and that longer content scrolls from inset to inset.
+func TestShortEndAlignedListRestsBetweenInsets(t *testing.T) {
+	short := testList(3, 50, 800)
+	short.endAligned = true
+	short.inset = [2]Points{170, 30}
+	lo, hi := short.offsetLimits()
+	if lo != -170 || hi != -170 {
+		t.Fatalf("short limits = (%v, %v), want (-170, -170)", lo, hi)
+	}
+	short.jump(short.endOffset())
+	if got := short.toContent(short.itemAt(2), 50) + 50 - short.offset; got != 770 {
+		t.Fatalf("last item ends at %v, want 770", got)
+	}
+
+	// Longer than the room between the insets but shorter than the viewport, it scrolls by what does not fit.
+	mid := testList(14, 50, 800)
+	mid.endAligned = true
+	mid.inset = [2]Points{170, 30}
+	if lo, hi := mid.offsetLimits(); lo != -170 || hi != -70 {
+		t.Fatalf("limits = (%v, %v), want (-170, -70)", lo, hi)
+	}
+	mid.jump(mid.endOffset())
+	if got := mid.toContent(mid.itemAt(13), 50) + 50 - mid.offset; got != 770 {
+		t.Fatalf("last item ends at %v, want 770", got)
+	}
+}
+
 // TestInvertedListRestsAboveTrailingInset checks that an inverted list with
 // ContentInset rests item 0 above the trailing inset, keeps short content
 // between the insets, keeps naturalOffset unshifted for viewability and
