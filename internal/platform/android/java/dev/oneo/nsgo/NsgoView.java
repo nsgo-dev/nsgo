@@ -8246,17 +8246,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         event(Protocol.EVENT_OPEN_FILES, 0, 0, 0, 0, path);
     }
 
-    /** The input modality last reported (modality). */
-    private int modality;
-
     /**
      * Reports what the user gives input with, a key or a finger, before
-     * the focus moves it causes, as it changes: the engine shows the
-     * focus by it.
+     * the focus moves it causes: the engine shows the focus by it.
      */
     private void modality(int m) {
-        if (modality == m) return;
-        modality = m;
         event(Protocol.EVENT_INPUT_MODALITY, 0, m, 0, 0, "");
     }
 

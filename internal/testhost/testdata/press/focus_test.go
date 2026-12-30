@@ -1,6 +1,7 @@
 package press_test
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -36,4 +37,34 @@ func TestPressReportsFocus(t *testing.T) {
 	}
 	app.PressAt("id:inner", core.Point{X: 50, Y: 16})
 	check("id:inner", "id:direct")
+}
+
+// A tap after the app moves focus as the keyboard does is still the finger's on Android.
+func TestTapAfterMoveFocusIsThePointers(t *testing.T) {
+	if nsgotest.Target() != "android" {
+		t.Skip("checks Android's input modality reporting")
+	}
+	var (
+		mu    sync.Mutex
+		scope *core.Scope
+		byKey []bool
+	)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		return core.View{TestID: "stop", Style: core.Style{Width: core.Pt(160), Height: core.Pt(60)},
+			OnPress: func(e core.PressEvent) { mu.Lock(); byKey = append(byKey, e.Keyboard); mu.Unlock() }}
+	}, nsgotest.Size(200, 120))
+	app.Press("id:stop")
+	app.Post(func() {
+		if !core.MoveFocus(scope, core.FocusDirNext, true) {
+			t.Error("MoveFocus moved nothing")
+		}
+	})
+	app.Settle()
+	app.Press("id:stop")
+	mu.Lock()
+	defer mu.Unlock()
+	if len(byKey) != 2 || byKey[0] || byKey[1] {
+		t.Fatalf("the taps were the keyboard's: %v, want two false", byKey)
+	}
 }
