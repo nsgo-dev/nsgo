@@ -83,9 +83,9 @@ marker := core.View{StyleFunc: func() core.Style {
 - 触控板、触摸屏和滚动条按像素滚动回滚区，可以停在两行之间；鼠标滚轮按整行滚动，每格滚动 `MouseScrollMultiplier.Discrete` 行。
 - `ReadOnly: true` 显示程序的输出，但不向它发送按键、粘贴、鼠标或焦点；选择、复制、搜索和滚动照常可用。
 - 右键打开复制、粘贴、全选和清除。`RightClickAction` 可以修改。
-- 程序可以用 Kitty 协议显示图片；`Options.ImageLimit` 限制占用的内存。
+- 程序可以用 Kitty 协议显示图片；`Options.ImageLimit` 限制占用的内存。在 Windows 上，程序按路径指定的图片只从带盘符的驱动器读取。
 
 ## 链接与剪贴板
 
-- Command 点击（Windows 和 Linux 上是 Control 点击）激活 OSC 8 超链接、识别到的 URL 和存在的本地文件路径，默认分别用 `Scope.OpenURL` 和 `Scope.OpenFile` 打开。在 `View` 上设置 `OnOpenLink` 可先拦截激活并收到 `Link`（包含 `URL`、解析后的绝对 `Path`，以及存在末尾 `:line[:col]` 后缀时的 1-based `Line` 和 `Column`）；返回 `true` 表示已处理或阻止打开，返回 `false` 或留空则回退到默认行为。在 `View` 上设置 `NoLinkHighlight: true` 可关闭悬停下划线，同时保持修饰键点击激活功能独立可用。
+- Command 点击（Windows 和 Linux 上是 Control 点击）激活 OSC 8 超链接、识别到的 URL 和存在的本地文件路径，默认分别用 `Scope.OpenURL` 和 `Scope.OpenFile` 打开。在 `View` 上设置 `OnOpenLink` 可先拦截激活并收到 `Link`（包含 `URL`、解析后的绝对 `Path`，以及存在末尾 `:line[:col]` 后缀时的 1-based `Line` 和 `Column`）；返回 `true` 表示已处理或阻止打开，返回 `false` 或留空则回退到默认行为。在 `View` 上设置 `NoLinkHighlight: true` 可关闭悬停下划线，同时保持修饰键点击激活功能独立可用。在 Windows 上，只有带盘符的驱动器上的文件会成为链接，网络共享（`\\host\share`）和 WSL 中的文件不会，路径中的链接指向这些位置时也是如此。
 - 除非 `AllowClipboardRead` 和 `AllowClipboardWrite` 允许，程序不能读写剪贴板。

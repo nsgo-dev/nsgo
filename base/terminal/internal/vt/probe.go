@@ -2,6 +2,7 @@ package vt
 
 import (
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"strconv"
 	"unsafe"
@@ -66,6 +67,10 @@ const (
 
 const maxProbeControl = 4096
 
+// maxFilePayload bounds the base64 of a file's path, which Windows limits to
+// 32,767 UTF-16 units.
+const maxFilePayload = 128 << 10
+
 const (
 	csiStart uint8 = iota
 	csiPrivate
@@ -101,6 +106,7 @@ const (
 	scanGraphics // XTSMGRAPHICS
 	scanMoveRows // the final byte of IL, DL, SU, SD or RI
 	scanScroll   // what else may scroll besides plain output: IND, NEL, REP, a graphics command, or a line feed within a sequence
+	scanFile     // a graphics command ends whose file Effects.AllowFile allows
 )
 
 func (t *Terminal) resetScan() {
@@ -174,6 +180,17 @@ func (t *Terminal) writeVT(p []byte) {
 			if t.effects.WritePTY != nil && len(reply) > 0 {
 				t.effects.WritePTY(reply)
 			}
+		case scanFile:
+			if i > flushed {
+				t.vtWrite(p[flushed:i])
+			}
+			one := p[i : i+1]
+			t.scroll(nil, func() {
+				t.setFileMediums(true)
+				t.vtWrite(one)
+				t.setFileMediums(false)
+			})
+			flushed = i + 1
 		case scanMouseMode:
 			t.vtWrite(p[flushed : i+1])
 			flushed = i + 1
@@ -386,7 +403,7 @@ func (t *Terminal) observe(b byte) scanEvent {
 		case b >= 0xa0:
 			// Ignored inside an APC string by the VT parser.
 		case b == 'G':
-			t.scan, t.scanCtrl, t.scanAbandoned = scanCtrl, t.scanCtrl[:0], false
+			t.scan, t.scanCtrl, t.scanAbandoned, t.scanFile = scanCtrl, t.scanCtrl[:0], false, false
 		case b == 0x1b:
 			t.scan = scanEsc
 		default:
@@ -398,6 +415,8 @@ func (t *Terminal) observe(b byte) scanEvent {
 			t.scan = scanGround
 		case b == ';':
 			t.scan = scanPayload
+			t.scanFile = t.effects.AllowFile != nil && namesFile(t.scanCtrl)
+			t.scanPath = t.scanPath[:0]
 		case b == 0x1b, b == 0x9c:
 			if b == 0x1b {
 				t.scan = scanEsc
@@ -430,6 +449,8 @@ func (t *Terminal) observe(b byte) scanEvent {
 			return t.endKittyAPC()
 		case b >= 0x80 && b <= 0x9f:
 			t.enterC1(b)
+		case t.scanFile && b < 0x80 && len(t.scanPath) <= maxFilePayload:
+			t.scanPath = append(t.scanPath, b)
 		}
 	}
 	return scanNone
@@ -458,6 +479,28 @@ func (t *Terminal) enterC1(b byte) {
 	}
 }
 
+// namesFile reports whether a graphics command's payload is a file's path (t=f
+// and t=t). The library reads the file by the path in the one command, also with
+// more chunks to come (m=1).
+func namesFile(ctrl []byte) bool {
+	medium := controlValues(ctrl)['t']
+	return medium == "f" || medium == "t"
+}
+
+// allowsFile asks Effects.AllowFile about the path of the command that ends.
+func (t *Terminal) allowsFile() bool {
+	if len(t.scanPath) > maxFilePayload {
+		return false
+	}
+	path, err := base64.StdEncoding.DecodeString(string(t.scanPath))
+	if err != nil {
+		if path, err = base64.RawStdEncoding.DecodeString(string(t.scanPath)); err != nil {
+			return false
+		}
+	}
+	return t.effects.AllowFile(string(path))
+}
+
 func (t *Terminal) endKittyAPC() scanEvent {
 	if t.scanAbandoned {
 		return scanScroll
@@ -469,6 +512,9 @@ func (t *Terminal) endKittyAPC() scanEvent {
 	if d, ok := t.decideProbe(t.scanCtrl); ok {
 		t.pendingProbe = d
 		return scanProbeEnd
+	}
+	if t.scanFile && t.allowsFile() {
+		return scanFile
 	}
 	return scanScroll
 }

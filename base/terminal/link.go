@@ -393,7 +393,7 @@ func existingPath(raw, dir string) string {
 		}
 	}
 	path = filepath.Clean(path)
-	if runtime.GOOS == "windows" && !windowsNames(path) {
+	if runtime.GOOS == "windows" && !localOnWindows(path) {
 		return ""
 	}
 	info, err := os.Stat(path)
@@ -432,3 +432,55 @@ func windowsNames(path string) bool {
 }
 
 var windowsDevice = regexp.MustCompile(`(?i)^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[0-9¹²³])$`)
+
+// windowsDrive reports whether a clean path of Windows is on a drive with a
+// letter. Any other, such as \\host\share, \\?\UNC\host\share, \??\UNC\host\share
+// and the names of devices, may be on another machine, which Windows connects
+// to just to look for a file.
+func windowsDrive(path string) bool {
+	path = strings.TrimPrefix(path, `\\?\`)
+	return len(path) > 2 && path[1] == ':' && path[2] == '\\' && ('a' <= path[0]|0x20 && path[0]|0x20 <= 'z')
+}
+
+// localOnWindows reports whether looking for the file of a clean path a program
+// printed stays on this machine and opens no device.
+func localOnWindows(path string) bool { return windowsNames(path) && onWindowsDrives(path) }
+
+// onWindowsDrives reports whether a path stays on drives through the links in
+// it. It reads each link before anything is looked for beyond it.
+func onWindowsDrives(path string) bool {
+	for range 40 {
+		if !windowsDrive(path) {
+			return false
+		}
+		next := ""
+		for i := strings.Index(path, `:\`) + 2; i < len(path) && next == ""; {
+			end := len(path)
+			if n := strings.IndexByte(path[i:], '\\'); n >= 0 {
+				end = i + n
+			}
+			info, err := os.Lstat(path[:end])
+			if err != nil {
+				return false
+			}
+			if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+				// What is no link, such as a file kept online, has no target,
+				// and a volume mounted in a folder has one without a letter.
+				if to, err := os.Readlink(path[:end]); err == nil && !strings.HasPrefix(to, `\\?\Volume{`) {
+					if !filepath.IsAbs(to) && !strings.HasPrefix(to, `\`) {
+						to = path[:strings.LastIndexByte(path[:end], '\\')+1] + to
+					} else if !filepath.IsAbs(to) {
+						to = filepath.VolumeName(path) + to
+					}
+					next = filepath.Clean(to + path[end:])
+				}
+			}
+			i = end + 1
+		}
+		if next == "" {
+			return true
+		}
+		path = next
+	}
+	return false
+}
