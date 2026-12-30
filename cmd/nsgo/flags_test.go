@@ -431,6 +431,71 @@ func TestBuildSigningProfileFlags(t *testing.T) {
 	}
 }
 
+func TestBuildSigningFileFlagsClearEmpty(t *testing.T) {
+	fs := flag.NewFlagSet("build", flag.ContinueOnError)
+	f := bindBuildFlags(fs)
+	if err := fs.Parse([]string{
+		"-certificate", "",
+		"-keystore", "",
+		"-profile", "",
+		"-watch-profile", "",
+		"-widgets-profile", "",
+		"-share-profile", "",
+		"-clip-profile", "",
+		"-quicklook-profile", "",
+		"-quicklook-thumbnail-profile", "",
+		"-keyboard-profile", "",
+		"-macos-profile", "",
+		"-sign-command", "signtool sign %1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p := &project{Dir: t.TempDir(), Name: "App", Sign: signing{
+		Certificate:               "from-yaml.pfx",
+		Keystore:                  "from-yaml.p12",
+		Profile:                   "from-yaml.mobileprovision",
+		WatchProfile:              "from-yaml-watch.mobileprovision",
+		WidgetsProfile:            "from-yaml-widgets.mobileprovision",
+		ShareProfile:              "from-yaml-share.mobileprovision",
+		ClipProfile:               "from-yaml-clip.mobileprovision",
+		QuickLookProfile:          "from-yaml-quicklook.provisionprofile",
+		QuickLookThumbnailProfile: "from-yaml-quicklook-thumb.provisionprofile",
+		KeyboardProfile:           "from-yaml-keyboard.mobileprovision",
+		MacOSProfile:              "from-yaml-macos.provisionprofile",
+	}}
+
+	if err := f.apply(p); err != nil {
+		t.Fatal(err)
+	}
+
+	cleared := []struct {
+		name, got string
+	}{
+		{"sign.certificate", p.Sign.Certificate},
+		{"sign.keystore", p.Sign.Keystore},
+		{"sign.profile", p.Sign.Profile},
+		{"sign.watch_profile", p.Sign.WatchProfile},
+		{"sign.widgets_profile", p.Sign.WidgetsProfile},
+		{"sign.share_profile", p.Sign.ShareProfile},
+		{"sign.clip_profile", p.Sign.ClipProfile},
+		{"sign.quicklook_profile", p.Sign.QuickLookProfile},
+		{"sign.quicklook_thumbnail_profile", p.Sign.QuickLookThumbnailProfile},
+		{"sign.keyboard_profile", p.Sign.KeyboardProfile},
+		{"sign.macos_profile", p.Sign.MacOSProfile},
+	}
+	for _, field := range cleared {
+		if field.got != "" {
+			t.Errorf("%s = %q, want it cleared", field.name, field.got)
+		}
+		if field.got == p.Dir {
+			t.Errorf("%s names the project's directory", field.name)
+		}
+	}
+	if got, want := p.Sign.SignCommand, "signtool sign %1"; got != want {
+		t.Errorf("sign.sign_command = %q, want %q", got, want)
+	}
+}
+
 func TestBuildFlagsLdflags(t *testing.T) {
 	fs := flag.NewFlagSet("build", flag.ContinueOnError)
 	f := bindBuildFlags(fs)

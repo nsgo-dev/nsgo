@@ -52,43 +52,51 @@ func (f *signFlags) bind(fs *flag.FlagSet) {
 func (f *signFlags) apply(p *project) {
 	f.identity.replace(&p.Sign.Identity)
 	if f.profile.set {
-		p.Sign.Profile = p.resolve(f.profile.value)
+		p.Sign.Profile = signingPath(f.profile, p)
 	}
 	if f.watchProfile.set {
-		p.Sign.WatchProfile = p.resolve(f.watchProfile.value)
+		p.Sign.WatchProfile = signingPath(f.watchProfile, p)
 	}
 	if f.widgetsProfile.set {
-		p.Sign.WidgetsProfile = p.resolve(f.widgetsProfile.value)
+		p.Sign.WidgetsProfile = signingPath(f.widgetsProfile, p)
 	}
 	if f.shareProfile.set {
-		p.Sign.ShareProfile = p.resolve(f.shareProfile.value)
+		p.Sign.ShareProfile = signingPath(f.shareProfile, p)
 	}
 	if f.clipProfile.set {
-		p.Sign.ClipProfile = p.resolve(f.clipProfile.value)
+		p.Sign.ClipProfile = signingPath(f.clipProfile, p)
 	}
 	if f.quickLookProfile.set {
-		p.Sign.QuickLookProfile = p.resolve(f.quickLookProfile.value)
+		p.Sign.QuickLookProfile = signingPath(f.quickLookProfile, p)
 	}
 	if f.quickLookThumbnailProfile.set {
-		p.Sign.QuickLookThumbnailProfile = p.resolve(f.quickLookThumbnailProfile.value)
+		p.Sign.QuickLookThumbnailProfile = signingPath(f.quickLookThumbnailProfile, p)
 	}
 	if f.keyboardProfile.set {
-		p.Sign.KeyboardProfile = p.resolve(f.keyboardProfile.value)
+		p.Sign.KeyboardProfile = signingPath(f.keyboardProfile, p)
 	}
 	if f.macOSProfile.set {
-		p.Sign.MacOSProfile = p.resolve(f.macOSProfile.value)
+		p.Sign.MacOSProfile = signingPath(f.macOSProfile, p)
 	}
 	f.installer.replace(&p.Sign.Installer)
 	if f.keystore.set {
-		p.Sign.Keystore = p.resolve(f.keystore.value)
+		p.Sign.Keystore = signingPath(f.keystore, p)
 	}
 	if f.certificate.set {
-		p.Sign.Certificate = p.resolve(f.certificate.value)
+		p.Sign.Certificate = signingPath(f.certificate, p)
 	}
 	f.alias.replace(&p.Sign.KeyAlias)
 	f.notarize.replace(&p.Sign.Notarize)
 	f.signCommand.replace(&p.Sign.SignCommand)
 	f.timestamp.replace(&p.Sign.TimestampURL)
+}
+
+// signingPath is a signing flag that names a file. A path is resolved against the project; an empty value stays empty, so the flag clears nsgo.yaml instead of naming the project's directory.
+func signingPath(flag *override[string], p *project) string {
+	if flag.value == "" {
+		return ""
+	}
+	return p.resolve(flag.value)
 }
 
 // releaseKey is the key release APKs are signed with: the keystore's, or
