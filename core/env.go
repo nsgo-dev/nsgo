@@ -1112,7 +1112,7 @@ func (e *Env) Locale() string {
 //
 // It starts no UI, needs no app or backend, and may be called from any goroutine:
 //   - macOS and iOS: the language chosen for this app in Settings, else the first preferred language, in the user's region; a process outside an app bundle has no language of its own
-//   - Windows: the user's regional format
+//   - Windows: the first display language, in the region of the user's regional format
 //   - Linux: LC_ALL, LC_MESSAGES or LANG, the first one set, so "C" in the C locale and "" when none is; terminal builds read them on every system and take "en" there
 //   - Web: the browser's preferred language
 //   - Android, HarmonyOS and mini programs: "", as their runtimes tell the locale once the app runs
