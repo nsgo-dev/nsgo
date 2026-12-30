@@ -144,6 +144,8 @@ func TestShowLeavesTheFocusWithAnotherApp(t *testing.T) {
 		w.onLoop(t, func() { _, xid, ok = w.x11Window(); ok = ok && gtkWidgetGetMapped(w.win) != 0 })
 		return
 	})
+	// Hear the focus the window took as it opened first: heard after the other window took it, it makes the app look active again for a moment, and Show may then take the focus.
+	waitFrameCondition(t, "the window did not take the focus as it opened", func() (ok bool) { w.onLoop(t, func() { ok = appActive() }); return })
 	other := create(c.display, c.root, 300, 300, 100, 100, 0, 0, 0)
 	defer func() { destroy(c.display, other); sync(c.display, 0) }()
 	mapWindow(c.display, other)
