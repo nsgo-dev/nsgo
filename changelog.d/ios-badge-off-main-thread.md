@@ -1,3 +1,3 @@
 ### Fixed
 
-- Set the iOS app badge off the main thread, so the app no longer freezes while the system notification service does not answer.
+- iOS app badges no longer freeze the app while the system notification service does not answer.
