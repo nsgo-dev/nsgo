@@ -266,6 +266,8 @@ claude mcp add nsgo -- nsgo mcp
 
 Views are named with [test selectors](testing.md#a-test). Only tools on this machine with the token in `.nsgo/automation.yaml` can connect.
 
+On iOS and Android the tabs of `mobile.TabBar` are the system's own, which `press` does not reach: `snapshot` lists them with their index, and `select_tab` chooses one.
+
 While `-automation` runs, the app makes every view, so a `find` reaches any row of a long list, below a scroll view's fold too. A plain `nsgo dev` run makes only the views near the fold.
 
 On the web, the browser `-automation` starts has fake microphones and cameras and allows them without asking, as the test browser does.

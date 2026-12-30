@@ -487,6 +487,8 @@ func (g *agent) do(req automation.Request) (any, *automation.Error) {
 		}, func(sel string) string { return dragLine(sel, at, path) })
 	case *automation.HoverParams:
 		return g.step(p.Window, p.Selector, p.Snapshot, func(a *App) { a.Hover(p.Selector) }, func(sel string) string { return appCall("Hover", sel) })
+	case *automation.SelectTabParams:
+		return g.step(p.Window, p.Selector, p.Snapshot, func(a *App) { a.SelectTab(p.Selector, p.Index) }, func(sel string) string { return fmt.Sprintf("app.SelectTab(%s, %d)", goString(sel), p.Index) })
 	case *automation.MenuParams:
 		return g.menu(p)
 	case *automation.AlertParams:
@@ -1032,6 +1034,7 @@ func outline(a *App, all, bounds bool) string {
 			b.WriteString(line(element(v, bounds)))
 			b.WriteByte('\n')
 			depth++
+			writeTabs(&b, v, depth)
 			named = v.Props.Role != driver.RoleNone && v.Props.Label == "" && v.Kind != KindText
 		}
 		for _, c := range v.Children {
@@ -1044,10 +1047,27 @@ func outline(a *App, all, bounds bool) string {
 	return b.String()
 }
 
+// writeTabs lists the tabs of the system's tab bar v, which are no views of the app: `- tab "Settings" index=3 selected`.
+func writeTabs(b *strings.Builder, v *View, depth int) {
+	if v.Component != driver.TabBarComponent {
+		return
+	}
+	items, _ := v.NativeProps["items"].([]any)
+	for i, item := range items {
+		tab, _ := item.(map[string]any)
+		title, _ := tab["title"].(string)
+		fmt.Fprintf(b, "%s- tab %q index=%d", strings.Repeat("  ", depth), title, i)
+		if v.NativeProps["selectedIndex"] == float64(i) {
+			b.WriteString(" selected")
+		}
+		b.WriteByte('\n')
+	}
+}
+
 // listed reports whether a snapshot lists v when it lists the named views alone.
 func listed(v *View) bool {
 	switch {
-	case v.Props.Role != driver.RoleNone, v.Props.TestID != "", v.Props.Label != "", v.Kind == KindInput:
+	case v.Props.Role != driver.RoleNone, v.Props.TestID != "", v.Props.Label != "", v.Kind == KindInput, v.Component == driver.TabBarComponent:
 		return true
 	case v.Kind == KindText:
 		return strings.TrimSpace(driver.VisibleText(v.Text, v.Spans)) != ""
