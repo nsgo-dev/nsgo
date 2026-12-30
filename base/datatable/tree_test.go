@@ -82,7 +82,7 @@ func newTreeTable(t *testing.T, rtl bool, edit func(*datatable.DataTable)) *tree
 				first := core.NewMemo(cx, func() bool { return cell().Key == "name" })
 				return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
 					core.Show{When: first.Get, Then: func(*core.Scope) core.Node {
-						return datatable.Disclosure{Style: core.Style{Width: core.Pt(20), Height: core.Pt(20)}, LabelFunc: func() string { return "Contents of " + cell().Text }}
+						return datatable.Disclosure{Style: core.Style{Width: core.Pt(20), Height: core.Pt(20)}, LabelFunc: func() string { return "Contents of " + cell().Text }, TestIDFunc: func() string { return "toggle-" + cell().Text }}
 					}},
 					core.Text{ContentFunc: func() string { return cell().Text }},
 				}}
@@ -101,6 +101,17 @@ func (tt *treeTable) want(t *testing.T, what string, selected int, toggles ...st
 	t.Helper()
 	if got := tt.ref.Selection().Row; got != selected || !slices.Equal(tt.toggles, toggles) {
 		t.Fatalf("%s: row %d is selected and the toggles are %q, want row %d and %q", what, got, tt.toggles, selected, toggles)
+	}
+}
+
+func TestDisclosureIsFoundByItsRow(t *testing.T) {
+	tt := newTreeTable(t, false, nil)
+	tt.app.Press("id:toggle-src")
+	tt.want(t, "pressing src's disclosure", -1, "src false")
+	tt.app.Press("id:toggle-app")
+	tt.want(t, "pressing app's disclosure", -1, "src false", "app false")
+	if tt.app.Exists("id:toggle-src") || !tt.app.Exists("id:toggle-readme") {
+		t.Error("a disclosure kept the ID of the row it was in")
 	}
 }
 

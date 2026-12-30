@@ -21,7 +21,9 @@ type Disclosure struct {
 	// Label and LabelFunc name it for a screen reader, as "Show details of build"; without a name it is hidden from one, which then has the row's own expanded state and actions alone.
 	Label     string
 	LabelFunc func() string
-	TestID    string
+	// TestIDFunc names it by its row as the row under it changes, in place of TestID.
+	TestID     string
+	TestIDFunc func() string
 }
 
 // treeCell is the cell a Disclosure is in.
@@ -38,7 +40,7 @@ var treeCellKey = core.NewKey[*treeCell]("datatable.treeCell", nil)
 func (d Disclosure) Render(cx *core.Scope) core.Node {
 	in := treeCellKey.Use(cx)
 	if in == nil {
-		return core.View{Class: d.Class, Style: d.Style, StyleFunc: d.StyleFunc, Children: d.Children, TestID: d.TestID}
+		return core.View{Class: d.Class, Style: d.Style, StyleFunc: d.StyleFunc, Children: d.Children, TestID: d.TestID, TestIDFunc: d.TestIDFunc}
 	}
 	c, t := &treeCell{t: in.t, row: in.row, def: in.def, ref: new(core.Ref)}, in.t
 	t.disclosures[c] = true
@@ -46,7 +48,7 @@ func (d Disclosure) Render(cx *core.Scope) core.Node {
 	state := core.NewMemo(cx, func() TreeState { return t.treeState(c.row.Get()) })
 	named := d.Label != "" || d.LabelFunc != nil
 	return core.View{
-		Ref: c.ref, Role: core.RoleButton, NoFocus: true, Label: d.Label, LabelFunc: d.LabelFunc, TestID: d.TestID,
+		Ref: c.ref, Role: core.RoleButton, NoFocus: true, Label: d.Label, LabelFunc: d.LabelFunc, TestID: d.TestID, TestIDFunc: d.TestIDFunc,
 		Class: d.Class, Style: d.Style, StyleFunc: func() core.Style {
 			var s core.Style
 			if d.StyleFunc != nil {
