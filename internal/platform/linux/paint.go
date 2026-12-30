@@ -521,11 +521,17 @@ func (w *window) snapshotChild(v *view, c, cur uintptr, clip bool, sh *shape) ui
 	}
 	below := gtkSnapshotFreeToNode(cur)
 	cur = gtkSnapshotNew()
-	gtkSnapshotPushBlend(cur, mode)
-	if below != 0 {
-		gtkSnapshotAppendNode(cur, below)
-		gskRenderNodeUnref(below)
+	if below == 0 {
+		// Every mode over nothing gives the child itself, and GTK aborts on a blend whose layers are both empty, as they are when c draws nothing either.
+		if clip {
+			sh.pushClip(cur)
+		}
+		w.snapshotChildWidget(v, c, cur)
+		return cur
 	}
+	gtkSnapshotPushBlend(cur, mode)
+	gtkSnapshotAppendNode(cur, below)
+	gskRenderNodeUnref(below)
 	gtkSnapshotPop(cur)
 	if clip {
 		sh.pushClip(cur)
