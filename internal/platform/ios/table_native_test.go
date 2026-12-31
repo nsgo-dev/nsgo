@@ -399,7 +399,7 @@ func TestFormListHoldsViews(t *testing.T) {
 			ui.FormSection{Title: "Build", Children: []core.Node{
 				ui.FormRow{Title: "Note", Value: note.Get, TestID: "note"},
 				core.Show{When: more.Get, Then: func(*core.Scope) core.Node { return ui.FormRow{Title: "Came", TestID: "came"} }},
-				ui.FormField{Title: "Branch", Input: base.Input{TestID: "field", Value: text.Get, OnBlur: func() { blurs++ }, OnChange: func(v string) { text.Set(v); note.Set(v) }}},
+				ui.FormField{Title: "Branch", Input: base.Input{TestID: "field", AutoCapitalize: core.AutoCapitalizeNone, NoAutoCorrect: true, Value: text.Get, OnBlur: func() { blurs++ }, OnChange: func(v string) { text.Set(v); note.Set(v) }}},
 			}},
 			ui.Button{Text: "Start", TestID: "start", Variant: ui.ButtonPrimary, Size: ui.SizeLarge, OnPress: func() { pressed++ }},
 			ui.Spinner{TestID: "spinner", Label: "Loading"},

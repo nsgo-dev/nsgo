@@ -118,6 +118,39 @@ func TestTargetFindsHeaderViewsInTheSystemBar(t *testing.T) {
 	}
 }
 
+// The system places a sheet down the window and the core lays it out at 0, 0, so a step in it goes where the sheet is (#7531).
+func TestTargetFindsViewsInTheSystemsSheet(t *testing.T) {
+	a := Start(t, func(*core.Scope) core.Node {
+		return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(20)}, Children: []core.Node{
+			core.View{TestID: "under", Style: core.Style{Height: core.Pt(100)}, OnPress: func(core.PressEvent) {}},
+			core.Modal{TestID: "sheet", Presentation: core.ModalPageSheet, Animation: core.ModalNone, Children: []core.Node{
+				core.View{Style: core.Style{Padding: core.All(24)}, Children: []core.Node{
+					core.View{TestID: "add", Style: core.Style{Width: core.Pt(40), Height: core.Pt(20)}, OnPress: func(core.PressEvent) {}},
+				}},
+			}},
+		}}
+	}, Size(400, 800), Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}))
+	surface := &barSurface{places: map[driver.NodeID]driver.Point{a.Find("id:sheet").ID: {Y: 62}}}
+	a.target = &target{a: a, surface: surface}
+	defer func() { a.target = nil }()
+	a.Settle()
+
+	a.Press("id:add")
+	if want := []driver.Point{{X: 44, Y: 96}}; !slices.Equal(surface.presses, want) {
+		t.Fatalf("the press landed at %v, want %v", surface.presses, want)
+	}
+	add := a.Find("id:add")
+	if want := (core.Bounds{Origin: core.Point{X: 24, Y: 86}, Size: core.Size{Width: 40, Height: 20}}); add.WindowFrame() != want {
+		t.Errorf("WindowFrame = %v, want %v", add.WindowFrame(), want)
+	}
+	if want := (core.Bounds{Origin: core.Point{X: 24, Y: 24}, Size: core.Size{Width: 40, Height: 20}}); add.Bounds() != want {
+		t.Errorf("Bounds = %v, want %v as Ref.Bounds reports", add.Bounds(), want)
+	}
+	if v := a.pressableAt(driver.Point{X: 44, Y: 96}); v != add {
+		t.Errorf("the point in the sheet finds %v, want its button", v)
+	}
+}
+
 // Headless, each screen header view is a detached root laid out at 0, 0 with no platform bar placing it, so PressAt on one must hit-test within that root rather than missing it or hitting another header root at the same coordinates.
 func TestHeadlessPressAtReachesHeaderViews(t *testing.T) {
 	var got []string

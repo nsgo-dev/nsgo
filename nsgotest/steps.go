@@ -459,6 +459,9 @@ func (a *App) viewAtFrom(root *View, p driver.Point, ok func(*View) bool) *View 
 		if s.Hidden || v.covered || (v.Kind != KindModal && s.Opacity <= 0) || v.Node != nil {
 			return nil
 		}
+		if v.placedIn() == nil {
+			at = p
+		}
 		local, mapped := driver.IntoView(v.placed(), v.pointerMatrix(), at)
 		if !mapped {
 			return nil

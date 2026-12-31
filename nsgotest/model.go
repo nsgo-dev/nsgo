@@ -113,7 +113,7 @@ type View struct {
 	// has HeaderHeight; Modal a modal's config.
 	Screen    ScreenConfig
 	hasScreen bool
-	// barPlace is where the platform's bar has a header view, nil headless.
+	// barPlace is where the platform has a header view or a sheet, nil headless.
 	barPlace     *barPlace
 	screenInsets *driver.Edges
 	// Synthetic views exposing a native header search field (Screen.Search) to headless selectors and steps.
@@ -175,7 +175,7 @@ func (v *View) clamp(p driver.Point) driver.Point {
 	return p
 }
 
-// barPlace is where a target's system bar has a header view: the surface point of its top left while shown. err is why the platform could not say.
+// barPlace is where a target's system bar has a header view, or the system a sheet: the surface point of its top left while shown. err is why the platform could not say.
 type barPlace struct {
 	at    driver.Point
 	shown bool
@@ -195,7 +195,7 @@ func (v *View) headerViews() []driver.NodeID {
 
 // placed is v's frame where it shows: its layout frame, moved by its sticky
 // shift (2D when Pinned) while it is a sticky cell pinned there, as the
-// platforms move it, or where the platform's bar has it.
+// platforms move it, or where the platform's bar or sheet has it.
 func (v *View) placed() driver.Bounds {
 	b := v.Frame
 	if v.barPlace != nil && v.barPlace.shown {
@@ -211,6 +211,14 @@ func (v *View) placed() driver.Bounds {
 		}
 	}
 	return b
+}
+
+// placedIn is the view whose content v's placed frame is in, nil for the surface itself, where the platform's bar or sheet has v.
+func (v *View) placedIn() *View {
+	if v.barPlace != nil && v.barPlace.shown {
+		return nil
+	}
+	return v.Parent
 }
 
 // StickyShift is how far the sticky cell id of scroll view v moves from
@@ -2979,7 +2987,7 @@ func (v *View) pagePoint(p driver.Point) driver.Point {
 }
 
 func (v *View) localPoint(p driver.Point) driver.Point {
-	if parent := v.Parent; parent != nil {
+	if parent := v.placedIn(); parent != nil {
 		p = parent.localPoint(p)
 		p = parent.intoContent(p)
 	}
@@ -3038,7 +3046,7 @@ func (v *View) TabBadge(index int) core.TabBadge {
 	return badges.Items[index]
 }
 
-// Bounds is v's layout frame in surface points, as its ancestors and their scroll offsets place it, before transforms: what Ref.Bounds reports.
+// Bounds is v's layout frame in surface points, as its ancestors and their scroll offsets place it, before transforms: what Ref.Bounds reports, which leaves out where the system has a sheet.
 func (v *View) Bounds() core.Bounds { return v.surfaceFrame() }
 
 // WindowFrame returns v's bounding frame in window points, accounting for
@@ -3083,9 +3091,15 @@ func (v *View) localBoundsIn(ancestor *View) driver.Bounds {
 // surfaceFrame is v's frame in surface points, as its ancestors and their
 // scroll offsets place it; a modal's views are placed over the window.
 func (v *View) surfaceFrame() driver.Bounds {
-	b := v.placed()
+	laid := func(v *View) driver.Bounds {
+		if v.Kind == KindModal {
+			return v.Frame // the engine does not know where the system has a sheet
+		}
+		return v.placed()
+	}
+	b := laid(v)
 	for p := v.Parent; p != nil; p = p.Parent {
-		o := p.placed().Origin
+		o := laid(p).Origin
 		b.Origin.X += o.X - p.Offset.X
 		b.Origin.Y += o.Y - p.Offset.Y
 	}
@@ -3158,7 +3172,7 @@ func (v *View) showsDrawn(at driver.Point) bool {
 func (v *View) pageMatrix() driver.Matrix3D {
 	o := v.placed().Origin
 	m := driver.Translate3D(float64(o.X), float64(o.Y), 0).Mul(v.pointerMatrix())
-	if parent := v.Parent; parent != nil {
+	if parent := v.placedIn(); parent != nil {
 		m = parent.pageMatrix().Mul(parent.contentMatrix()).Mul(m)
 	}
 	return m

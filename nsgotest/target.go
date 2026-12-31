@@ -863,7 +863,7 @@ func (t *target) settleUntil(deadline time.Time) {
 	}
 }
 
-// placeHeaderViews reads where the platform's bars have the screens' header views, whose own frames start at 0, 0.
+// placeHeaderViews reads where the platform's bars have the screens' header views, and the system its sheets, whose own frames start at 0, 0.
 func (t *target) placeHeaderViews() {
 	s, ok := t.surface.(testhost.PlacedViewsSurface)
 	if !ok {
@@ -875,6 +875,9 @@ func (t *target) placeHeaderViews() {
 			if id != 0 && t.a.views[id] != nil {
 				ids = append(ids, id)
 			}
+		}
+		if v.Kind == KindModal && v.Modal.Presentation != core.ModalFullScreen {
+			ids = append(ids, v.ID)
 		}
 	}
 	if len(ids) == 0 {
