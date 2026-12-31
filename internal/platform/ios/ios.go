@@ -1501,6 +1501,9 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 	env.OtherAudioPlaying = otherAudio
 	env.CanUseGameServices = gameOK
 	env.HeaderHeight, env.LargeHeaderHeight = s.headers[0], s.headers[1]
+	if idiom == driver.IdiomTablet {
+		env.TitleBar = coveredByControls(s.native)
+	}
 	return env
 }
 

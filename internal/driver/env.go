@@ -33,8 +33,7 @@ type Environment struct {
 	// SafeArea is the part of each edge that system bars, notches and
 	// rounded corners cover.
 	SafeArea Edges
-	// TitleBar is what a hidden desktop title bar still covers: its
-	// height on top, its buttons on the left or right.
+	// TitleBar is what a hidden desktop title bar still covers: its height on top, its buttons on the left or right. In a window on an iPad it is only the width of the window's controls.
 	TitleBar Edges
 	// MenuButton is the frame of the menu and close buttons a mini game's host keeps over the screen (WeChat's and Douyin's capsule), in the surface's points; the zero Bounds where the host draws none, as on every other target. SafeArea leaves it out.
 	MenuButton Bounds
