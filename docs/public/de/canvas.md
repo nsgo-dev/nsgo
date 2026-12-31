@@ -49,7 +49,7 @@ Standardmäßig ist es aus. Was gerastert wird, hängt von der Plattform ab; der
 | Linux | Ja | Ja | Ja |
 | Apple-Plattformen | Ja | Macht das System bereits | Ja |
 | Windows | Ja | Ja | Ja |
-| Web | Nein | Entscheidet der Browser | Ja |
+| Web | Ja | Durchscheinende (deckende entscheidet der Browser) | Ja |
 | Android, HarmonyOS, Miniprogramme | Nein | Nein | Nein |
 
 - Volltonfarben bleiben exakt. Eine durchscheinende Farbe, die ein Verlauf oder Shader konstant hält, kann zwischen ihren zwei nächsten Stufen wechseln.

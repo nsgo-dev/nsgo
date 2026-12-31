@@ -245,9 +245,10 @@ type surface struct {
 	// svgImages caches browser-rendered SVG documents drawn through core.SVG
 	// separately from canvasImages.
 	svgImages boundedImageCache[*canvasImage]
-	// canvasGL is the WebGL context canvas ops that shade share.
-	canvasGL   *canvasGL
-	meshCanvas js.Value
+	// canvasGL is the WebGL context canvas ops that shade or dither share.
+	canvasGL     *canvasGL
+	meshCanvas   js.Value
+	ditherCanvas js.Value
 	// placed are the views a batch gave a frame or their parent a border, whose reach it checks at its end (reaches).
 	placed []*view
 	// slicedCanvases are the canvases past the bitmap budget whose visible part is drawn and updated as scrolling or panning moves them.
@@ -4257,6 +4258,11 @@ func (s *surface) closeResources() {
 	if s.canvasGL != nil {
 		s.canvasGL.release()
 		s.canvasGL = nil
+	}
+	if s.ditherCanvas.Truthy() {
+		s.ditherCanvas.Set("width", 0)
+		s.ditherCanvas.Set("height", 0)
+		s.ditherCanvas = js.Undefined()
 	}
 	s.canvasImages.clear()
 	s.svgImages.clear()

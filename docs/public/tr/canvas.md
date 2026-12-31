@@ -49,7 +49,7 @@ Varsayılan olarak kapalıdır. Nelere uygulandığı platforma bağlıdır; ger
 | Linux | Evet | Evet | Evet |
 | Apple platformları | Evet | Sistem zaten yapar | Evet |
 | Windows | Evet | Evet | Evet |
-| Web | Hayır | Tarayıcıya bağlı | Evet |
+| Web | Evet | Yarı saydam olanlar (opak olanlar tarayıcıya bağlı) | Evet |
 | Android, HarmonyOS, mini programlar | Hayır | Hayır | Hayır |
 
 - Düz renkler tam kalır. Bir gradyanın veya gölgelendiricinin sabit tuttuğu yarı saydam bir renk, en yakın iki düzeyi arasında değişebilir.
