@@ -164,6 +164,10 @@ type surface struct {
 	extentTop        js.Value // 0x0 text-top marker in extentProbe
 	extentBottom     js.Value // 0x0 text-bottom marker in extentProbe
 	fontExtents      map[driver.FontKey]driver.FontExtent
+	tabProbe         js.Value // hidden inline probe measuring eight spaces for tab-size
+	tabCSS           *cssBox  // tabProbe's style
+	tabLang          string   // tabProbe's lang attribute
+	tabSpaces        map[driver.FontKey]driver.Points
 	widths           textWidths // texts measured on a canvas
 	paragraphs       map[paragraphKey]*paragraphStyle
 	classes          classSheet
@@ -1317,10 +1321,12 @@ type paragraphKey struct {
 	shadow    driver.TextShadow
 	maxLines  int
 	ellipsize driver.EllipsizeMode
+	tabs      bool
 }
 
 func (s *surface) paragraphStyle(t *driver.AttributedText) *paragraphStyle {
-	key := paragraphKey{driver.TextStyleKeyOf(t.Style), t.Shadow, t.MaxLines, t.Ellipsize}
+	hasTabs := strings.IndexByte(t.Text, '\t') >= 0
+	key := paragraphKey{driver.TextStyleKeyOf(t.Style), t.Shadow, t.MaxLines, t.Ellipsize, hasTabs}
 	if ps, ok := s.paragraphs[key]; ok {
 		return ps
 	}
@@ -1330,6 +1336,11 @@ func (s *surface) paragraphStyle(t *driver.AttributedText) *paragraphStyle {
 	style["display"], style["-webkit-box-orient"], style["-webkit-line-clamp"], style["overflow"] =
 		"block", "", "", "visible"
 	style["text-shadow"] = webstyle.TextShadow(t.Shadow)
+	if hasTabs {
+		style["tab-size"] = s.tabSizeCSS(t.Style)
+	} else {
+		style["tab-size"] = "8"
+	}
 	var drawn map[string]string
 	if t.MaxLines > 0 {
 		style["display"], style["-webkit-box-orient"], style["-webkit-line-clamp"], style["overflow"] =
@@ -1507,6 +1518,49 @@ func (s *surface) fontExtent(st driver.TextStyle) driver.FontExtent {
 	}
 	s.fontExtents[key] = ext
 	return ext
+}
+
+// tabSizeCSS returns a CSS tab-size length equal to eight shaped spaces of st's
+// font plus letter spacing, or "8" when DOM metrics are unavailable. Blink's
+// default tab-size: 8 multiplies the font's raw untracked space advance, which
+// diverges from shaped spaces on tracked system fonts such as SF Pro on macOS.
+func (s *surface) tabSizeCSS(st driver.TextStyle) string {
+	return tabStopCSS(s.eightSpacesWidth(st.Font), st.LetterSpacing)
+}
+
+func (s *surface) eightSpacesWidth(f driver.Font) driver.Points {
+	key := driver.FontKeyOf(f)
+	if w, ok := s.tabSpaces[key]; ok {
+		return w
+	}
+	if !s.doc.Truthy() || !s.measureRoot.Truthy() || !s.measureRoot.Get("isConnected").Bool() {
+		return 0
+	}
+	if !s.tabProbe.Truthy() {
+		probe := s.doc.Call("createElement", "div")
+		setStyle(probe, map[string]string{
+			"position": "absolute", "left": "0", "top": "0",
+			"white-space": "pre", "width": "max-content",
+		})
+		probe.Set("textContent", "        ")
+		s.tabCSS = newCSSBox(probe)
+		s.measureRoot.Call("appendChild", probe)
+		s.tabProbe = probe
+	}
+	s.tabCSS.set(fontStyleBase(driver.TextStyle{Font: f}))
+	if s.tabLang != f.Language {
+		s.tabLang = f.Language
+		setAttr(s.tabProbe, "lang", f.Language)
+	}
+	w := driver.Points(s.tabProbe.Call("getBoundingClientRect").Get("width").Float())
+	if !(w > 0) {
+		return 0
+	}
+	if s.tabSpaces == nil || len(s.tabSpaces) >= maxWebFontExtents {
+		s.tabSpaces = map[driver.FontKey]driver.Points{}
+	}
+	s.tabSpaces[key] = w
+	return w
 }
 
 // verticalAligns are the CSS keywords of the vertical aligns that correspond
@@ -4197,6 +4251,11 @@ func (s *surface) closeResources() {
 	s.extentBottom = js.Undefined()
 	s.extentCSS = nil
 	s.fontExtents = nil
+	s.tabProbe = js.Undefined()
+	s.tabCSS = nil
+	s.tabLang = ""
+	s.tabSpaces = nil
+	s.paragraphs = nil
 	if s.measureRoot.Truthy() && s.measureRoot.Get("remove").Type() == js.TypeFunction {
 		s.measureRoot.Call("remove")
 	}
