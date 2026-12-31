@@ -131,6 +131,32 @@ func TestHiddenKeyboardStaysHiddenOnResizeAndLateCompletion(t *testing.T) {
 	}
 }
 
+// The frames and guides are those UIKit reports on an iPhone 18 Pro (iOS 27) while it turns to landscape and back.
+func TestTurnTakesOnlyTheKeyboardOfTheNewSize(t *testing.T) {
+	portrait, landscape := keyboardRect{0, 0, 402, 874}, keyboardRect{0, 0, 874, 402}
+	toLandscape, toPortrait := keyboardTurn{id: 1, width: 874, height: 402}, keyboardTurn{id: 2, width: 402, height: 874}
+	for _, c := range []struct {
+		name          string
+		turn          keyboardTurn
+		bounds, frame keyboardRect
+		want          bool
+	}{
+		{"the old keyboard in the new size", toLandscape, landscape, keyboardRect{0, 73, 402, 329}, false},
+		{"a frame partway", toLandscape, landscape, keyboardRect{0, 33.6, 402, 368.4}, false},
+		{"an empty frame of the new size", toLandscape, landscape, keyboardRect{0, 402, 874, 0}, false},
+		{"the new frame before the new size", toLandscape, portrait, keyboardRect{0, 178, 874, 224}, false},
+		{"the new frame", toLandscape, landscape, keyboardRect{0, 178, 874, 224}, true},
+		{"the old safe area in the new size", toPortrait, portrait, keyboardRect{0, 840, 874, 34}, false},
+		{"the new frame in portrait", toPortrait, portrait, keyboardRect{0, 545, 402, 329}, true},
+		{"a floating keyboard", toPortrait, portrait, keyboardRect{40, 400, 320, 260}, false},
+		{"any frame between turns", keyboardTurn{}, portrait, keyboardRect{0, 178, 874, 224}, true},
+	} {
+		if got := c.turn.takes(c.bounds, c.frame); got != c.want {
+			t.Errorf("%s: takes = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 func TestMapKeyboardTraits(t *testing.T) {
 	got := mapKeyboardTraits(7, 7, 2, 1, true, true, true)
 	want := driver.KeyboardTraits{

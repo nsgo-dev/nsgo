@@ -327,7 +327,12 @@ type surface struct {
 	// rootResized says the core laid out for a new size since keepFocusedClear last measured.
 	rootResized bool
 	// keyboardAhead says the last keyboard frame was for a size the window has yet to take.
-	keyboardAhead    bool
+	keyboardAhead bool
+	// keyboardPlace is where the surface was on the screen as keyboardState was last read.
+	keyboardPlace apple.CGRect
+	// keyboardTurn is the turn the surface is in, and keyboardTurns counts them.
+	keyboardTurn     keyboardTurn
+	keyboardTurns    int
 	turned           turnedScroll
 	keyboardDuration time.Duration
 	// keyboardStart is when the keyboard last started to move, on clock.
@@ -590,6 +595,12 @@ func loadUIKit() {
 		{Cmd: sel("viewDidAppear:"), Fn: func(self objc.ID, cmd objc.SEL, animated bool) {
 			apple.Super(self, cmd, animated)
 			self.Send(selBecomeFirst)
+		}},
+		{Cmd: sel("viewWillTransitionToSize:withTransitionCoordinator:"), Fn: func(self objc.ID, cmd objc.SEL, size apple.CGSize, coordinator objc.ID) {
+			if s := controllerSurface(self); s != nil && s.controller == self {
+				s.turnKeyboard(size, coordinator)
+			}
+			apple.Super(self, cmd, size, coordinator)
 		}},
 		{Cmd: sel("pressesBegan:withEvent:"), Fn: pressesBegan},
 		{Cmd: sel("pressesEnded:withEvent:"), Fn: pressesEnded},

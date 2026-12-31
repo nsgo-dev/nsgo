@@ -1,6 +1,7 @@
 package ios
 
 import (
+	"math"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -50,6 +51,26 @@ func (k keyboardState) shouldReconcile(completed bool, now time.Duration) bool {
 		return false
 	}
 	return true
+}
+
+// keyboardTurn is a surface on its way to a new size, as when the screen turns. Until it is there UIKit reports keyboard frames and layout guides of the old size, frames partway and a hide for a keyboard that stays open, so only a docked keyboard that spans the new size counts, and the height reported last stands until one does.
+type keyboardTurn struct {
+	// id tells this turn from one that replaced it, and is 0 between turns.
+	id            int
+	width, height float64
+	// held says a keyboard was passed over, in the turn or right before it, so the turn's end has to read where it came to rest.
+	held bool
+}
+
+// takes reports whether frame, in a surface with bounds, is a docked keyboard at the size the surface turns to. Between turns every frame counts.
+func (t keyboardTurn) takes(bounds, frame keyboardRect) bool {
+	const slack = 1
+	if t.id == 0 {
+		return true
+	}
+	return frame.Height > 0 && math.Abs(bounds.Width-t.width) <= slack && math.Abs(bounds.Height-t.height) <= slack &&
+		math.Abs(frame.X-bounds.X) <= slack && math.Abs(frame.Width-bounds.Width) <= slack &&
+		math.Abs(frame.Y+frame.Height-bounds.Y-bounds.Height) <= slack
 }
 
 // keyboardInset returns the docked keyboard inset for a surface with bounds
