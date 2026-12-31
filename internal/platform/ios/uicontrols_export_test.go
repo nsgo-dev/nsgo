@@ -17,6 +17,11 @@ type SystemControl struct {
 	// Menu are the titles of a button's menu, which Primary says a tap opens.
 	Menu    []string
 	Primary bool
+	// Image says a button shows an image, Symbol that the image is an SF Symbol, Bold that its title's font is a bold one, and InsetStart and InsetEnd are the room its configuration keeps before and after the content.
+	Image, Symbol, Bold  bool
+	InsetStart, InsetEnd float64
+	// FontSize is that of a button's title in points.
+	FontSize float64
 	// Segments are a segmented control's titles and Selected its choice.
 	Segments []string
 	Selected int
@@ -43,6 +48,15 @@ func SystemControlForTest(testID string) (c SystemControl, ok bool) {
 				config := n.Send(sel("configuration"))
 				c.Class, c.Title, c.Enabled = "UIButton", apple.GoString(config.Send(sel("title"))), objc.Send[bool](n, sel("isEnabled"))
 				c.Primary = objc.Send[bool](n, sel("showsMenuAsPrimaryAction"))
+				insets := objc.Send[edgeInsets](config, sel("contentInsets"))
+				c.InsetStart, c.InsetEnd = insets.Left, insets.Right
+				if img := config.Send(sel("image")); img != 0 {
+					c.Image, c.Symbol = true, objc.Send[bool](img, sel("isSymbolImage"))
+				}
+				if font := n.Send(sel("titleLabel")).Send(sel("font")); font != 0 {
+					const traitBold = 1 << 1 // UIFontDescriptorTraitBold
+					c.Bold, c.FontSize = objc.Send[uint32](font.Send(sel("fontDescriptor")), sel("symbolicTraits"))&traitBold != 0, objc.Send[float64](font, sel("pointSize"))
+				}
 				if menu := n.Send(sel("menu")); menu != 0 {
 					apple.ForEach(menu.Send(sel("children")), func(el objc.ID) { c.Menu = append(c.Menu, apple.GoString(el.Send(sel("title")))) })
 				}
@@ -96,4 +110,17 @@ func symbolButtonsForTest(testID string) []objc.ID {
 		}
 	}
 	return nil
+}
+
+// SetTextSizeForTest gives the window the text size of the UIContentSizeCategory constant named, or the system's own for "".
+func SetTextSizeForTest(category string) {
+	onMainSync(func() {
+		overrides := runner.window.Send(sel("traitOverrides"))
+		if category == "" {
+			overrides.Send(sel("removeTrait:"), apple.Class("UITraitPreferredContentSizeCategory"))
+		} else {
+			overrides.Send(sel("setPreferredContentSizeCategory:"), apple.Global(uikitPath, category))
+		}
+		runner.window.Send(sel("layoutIfNeeded"))
+	})
 }

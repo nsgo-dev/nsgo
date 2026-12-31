@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/internal/platform/ios"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
@@ -71,6 +72,57 @@ func TestSystemButtonIsUIKits(t *testing.T) {
 	app.WaitUntil(10*time.Second, func() bool { return len(ios.ShownMenuLabelsForTest()) == 0 })
 	if chosen != "Date" {
 		t.Fatalf("choosing Date from the menu chose %q", chosen)
+	}
+}
+
+// TestSystemButtonDetails checks that UIKit's button shows the SF Symbol asked for and the icon in place of one the system does not know, that a large prominent one's title is semibold, and that a flush one ends where it does.
+func TestSystemButtonDetails(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		menu := func() []core.MenuItem { return []core.MenuItem{{Label: "main", OnSelect: func() {}}} }
+		return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(80), Gap: 20, AlignItems: core.AlignStart}, Children: []core.Node{
+			core.SystemButton{TestID: "symbol", Text: "Share", Icon: lucide.Share, Symbol: "square.and.arrow.up"},
+			core.SystemButton{TestID: "unknown", Text: "Share", Icon: lucide.Share, Symbol: "nsgo.no.such.symbol"},
+			core.SystemButton{TestID: "large", Text: "Build", Symbol: "hammer.fill", Size: "large", Variant: core.SystemButtonProminent},
+			core.SystemButton{TestID: "regular", Text: "Build", Variant: core.SystemButtonProminent},
+			core.SystemButton{TestID: "roomy", Text: "main", Variant: core.SystemButtonPlain, PopUp: true, Menu: menu},
+			core.SystemButton{TestID: "flush", Text: "main", Variant: core.SystemButtonPlain, PopUp: true, Menu: menu, FlushEnd: true},
+		}}
+	})
+	get := func(id string) ios.SystemControl {
+		c, _ := ios.SystemControlForTest(id)
+		return c
+	}
+	app.WaitUntil(5*time.Second, func() bool {
+		for _, id := range []string{"symbol", "unknown", "large", "regular", "roomy", "flush"} {
+			if c := get(id); c.FitWidth <= 0 || c.Width < c.FitWidth-1 || c.Width > c.FitWidth+1 {
+				return false
+			}
+		}
+		return true
+	})
+	for id, symbol := range map[string]bool{"symbol": true, "unknown": false, "large": true} {
+		if c := get(id); !c.Image || c.Symbol != symbol {
+			t.Errorf("%s: image %v, an SF Symbol %v, want %v", id, c.Image, c.Symbol, symbol)
+		}
+	}
+	if large, regular := get("large"), get("regular"); !large.Bold || large.Title != "Build" || regular.Bold {
+		t.Errorf("titles: large %q semibold %v, regular semibold %v", large.Title, large.Bold, regular.Bold)
+	}
+	small, plain := get("large").FontSize, get("regular").FontSize
+	ios.SetTextSizeForTest("UIContentSizeCategoryExtraExtraExtraLarge")
+	defer ios.SetTextSizeForTest("")
+	app.WaitUntil(5*time.Second, func() bool { return get("regular").FontSize > plain })
+	if large := get("large"); large.FontSize <= small || !large.Bold {
+		t.Errorf("with larger text the large title is %v points, semibold %v, from %v", large.FontSize, large.Bold, small)
+	}
+	ios.SetTextSizeForTest("")
+	app.WaitUntil(5*time.Second, func() bool { return get("regular").FontSize == plain })
+	roomy, flush := get("roomy"), get("flush")
+	if flush.InsetEnd != 0 || roomy.InsetEnd <= 0 || flush.InsetStart != roomy.InsetStart {
+		t.Errorf("insets: %v and %v flush, %v and %v else", flush.InsetStart, flush.InsetEnd, roomy.InsetStart, roomy.InsetEnd)
+	}
+	if got := roomy.Width - flush.Width; got < roomy.InsetEnd-1 || got > roomy.InsetEnd+1 {
+		t.Errorf("a flush button is %v narrower, want the %v of its inset", got, roomy.InsetEnd)
 	}
 }
 

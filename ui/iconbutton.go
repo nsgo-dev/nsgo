@@ -24,7 +24,9 @@ const (
 
 // IconButton is a button of an icon alone, Size points across, faded while Disabled. Icon follows what it reads, and LabelFunc replaces Label, what assistive technology reads. The label is also the tooltip that shows as the pointer rests on it, unless Tooltip says otherwise. As Adapt.System says, on iOS it is the system's (core.SystemButton), glass but for IconButtonGhost, unless it sets Selected or Style gives it a background.
 type IconButton struct {
-	Icon      func() *core.SVG
+	Icon func() *core.SVG
+	// Symbol is Button's.
+	Symbol    string
 	Label     string
 	LabelFunc func() string
 	// Tooltip, when set, says the tooltip in place of the label, and follows it; one that returns "" shows none.

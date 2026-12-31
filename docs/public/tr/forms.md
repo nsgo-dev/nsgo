@@ -91,6 +91,7 @@ ui.NumberInput{Value: gravity.Get, OnChange: gravity.Set, Min: 0, Max: 100, Step
 
 - `CardStyle` kartı değiştirir; `DividerInset` ayırıcıları ayarlar.
 - `LeadingWidth`, `TileSize` ve `MinHeight` bir satırı boyutlandırır.
+- `TileColor` ve `IconColor` bir simgeyi ve karosunu renklendirir, `ValueStyle` değeri biçimlendirir, `Accessory: ui.FormRowAccessoryExternal` ise uygulamadan çıkan bir satırı okla bitirir.
 - Tek seçim için bölümü `base.RadioGroup` ile sarın ve satırlara `Role: core.RoleRadio` verin.
 
 ## Doğrulama

@@ -91,6 +91,7 @@ ui.NumberInput{Value: gravity.Get, OnChange: gravity.Set, Min: 0, Max: 100, Step
 
 - `CardStyle` modifica la scheda; `DividerInset` regola i separatori.
 - `LeadingWidth`, `TileSize` e `MinHeight` dimensionano una riga.
+- `TileColor` e `IconColor` colorano un'icona e il suo riquadro, `ValueStyle` dà stile al valore e `Accessory: ui.FormRowAccessoryExternal` termina con una freccia una riga che esce dall'app.
 - Per una scelta singola, avvolgi la sezione in `base.RadioGroup` e dai alle righe `Role: core.RoleRadio`.
 
 ## Validazione

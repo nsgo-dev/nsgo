@@ -91,6 +91,7 @@ ui.NumberInput{Value: gravity.Get, OnChange: gravity.Set, Min: 0, Max: 100, Step
 
 - `CardStyle` mengubah kartu; `DividerInset` menyesuaikan pemisah.
 - `LeadingWidth`, `TileSize`, dan `MinHeight` mengatur ukuran baris.
+- `TileColor` dan `IconColor` mewarnai ikon dan petaknya, `ValueStyle` mengatur gaya nilai, dan `Accessory: ui.FormRowAccessoryExternal` mengakhiri baris yang keluar dari aplikasi dengan panah.
 - Untuk pilihan tunggal, bungkus bagian dalam `base.RadioGroup` dan beri baris `Role: core.RoleRadio`.
 
 ## Validasi

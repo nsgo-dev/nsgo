@@ -323,14 +323,17 @@ func formFieldCard(cx *core.Scope) core.Node {
 func formSectionCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	last := core.NewSignal(cx, "")
-	name, notify := core.NewSignal(cx, ""), core.NewSignal(cx, true)
+	name, notify, theme := core.NewSignal(cx, ""), core.NewSignal(cx, true), core.NewSignal(cx, core.AppearanceSystem)
 	return Playground{Title: "FormSection", Adapt: adaptTouch | adaptSystem, UIOnly: true, Event: last.Get, Stage: func() core.Node {
 		return ui.FormSection{Title: tr.FormAccount(), Footer: tr.FormSectionFooter(), Style: core.Style{Width: core.Pt(320)}, Children: []core.Node{
 			ui.FormField{Title: tr.FormName(), Input: base.Input{Value: name.Get, OnChange: name.Set, Placeholder: tr.FormEnterYourName()}},
-			ui.FormRow{Icon: lucide.Bell, Title: tr.FormNotifications(),
+			ui.FormRow{Icon: lucide.Bell, Symbol: "bell.fill", TileColor: core.ColorDanger, Title: tr.FormNotifications(),
 				Control: ui.Switch{Label: tr.FormNotifications(), Checked: notify.Get, OnChange: notify.Set}},
-			ui.FormRow{Icon: lucide.Globe, Title: tr.FormWebsite(), Value: func() string { return "nsgo.dev" },
-				OnPress: func() { last.Set("FormRow: " + tr.FormWebsite()) }},
+			ui.FormRow{Icon: lucide.Palette, Symbol: "circle.lefthalf.filled", Title: tr.Theme(),
+				Control: ui.Select[core.Appearance]{Label: tr.Theme(), Value: theme.Get, OnChange: theme.Set, Style: core.Style{Width: core.Pt(140)},
+					Options: options([]core.Appearance{core.AppearanceSystem, core.AppearanceLight, core.AppearanceDark}, tr.ThemeSystem(), tr.ThemeLight(), tr.ThemeDark())}},
+			ui.FormRow{Icon: lucide.Globe, Symbol: "globe", Title: tr.FormWebsite(), Value: func() string { return "nsgo.dev" }, ValueStyle: core.Style{Color: core.ColorAccent},
+				Accessory: ui.FormRowAccessoryExternal, OnPress: func() { last.Set("FormRow: " + tr.FormWebsite()) }},
 			ui.FormRow{Title: tr.FormSignOut(), Variant: ui.FormRowDanger, OnPress: func() { last.Set("FormRow: " + tr.FormSignOut()) }},
 		}}
 	}}

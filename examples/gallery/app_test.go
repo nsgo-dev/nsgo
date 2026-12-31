@@ -1326,7 +1326,7 @@ func TestPlaygrounds(t *testing.T) {
 	if app.Find("id:button").Props.Disabled {
 		t.Fatal("the button starts disabled")
 	}
-	for _, name := range []string{"Primary", "Secondary", "Outline", "Ghost", "Small", "Default", "Large"} {
+	for _, name := range []string{"Primary", "Secondary", "Outline", "Ghost >> nth=0", "GhostTinted", "GhostDanger", "Small", "Default", "Large"} {
 		app.Find("id:stage-Button >> role:button " + name)
 	}
 	app.Press("role:switch Disabled >> nth=0")

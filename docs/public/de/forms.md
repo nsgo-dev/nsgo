@@ -91,6 +91,7 @@ ui.NumberInput{Value: gravity.Get, OnChange: gravity.Set, Min: 0, Max: 100, Step
 
 - `CardStyle` ändert die Karte; `DividerInset` passt Trennlinien an.
 - `LeadingWidth`, `TileSize` und `MinHeight` bemessen eine Zeile.
+- `TileColor` und `IconColor` färben ein Symbol und seine Kachel, `ValueStyle` gestaltet den Wert, und `Accessory: ui.FormRowAccessoryExternal` beendet eine Zeile, die die App verlässt, mit einem Pfeil.
 - Für eine Einfachauswahl umschließe den Abschnitt mit `base.RadioGroup` und gib Zeilen `Role: core.RoleRadio`.
 
 ## Validierung

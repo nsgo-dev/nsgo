@@ -91,6 +91,7 @@ ui.NumberInput{Value: gravity.Get, OnChange: gravity.Set, Min: 0, Max: 100, Step
 
 - `CardStyle` 修改卡片；`DividerInset` 調整分隔線。
 - `LeadingWidth`、`TileSize` 和 `MinHeight` 調整行的尺寸。
+- `TileColor` 和 `IconColor` 設定圖示及其底塊的顏色，`ValueStyle` 設定值的樣式，`Accessory: ui.FormRowAccessoryExternal` 在會離開應用程式的行末顯示箭頭。
 - 單選時，用 `base.RadioGroup` 包住分組，並給行設定 `Role: core.RoleRadio`。
 
 ## 校驗

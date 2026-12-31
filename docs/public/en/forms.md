@@ -151,6 +151,7 @@ ui.NumberInput{Value: gravity.Get, OnChange: gravity.Set, Min: 0, Max: 100, Step
 
 - `CardStyle` changes the card; `DividerInset` adjusts dividers.
 - `LeadingWidth`, `TileSize` and `MinHeight` size a row.
+- `TileColor` and `IconColor` color an icon and its tile, `ValueStyle` styles the value, and `Accessory: ui.FormRowAccessoryExternal` ends a row that leaves the app in an arrow.
 - For a single choice, wrap the section in `base.RadioGroup` and give rows `Role: core.RoleRadio`.
 
 ## Validation

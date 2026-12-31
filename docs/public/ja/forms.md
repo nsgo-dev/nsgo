@@ -91,6 +91,7 @@ ui.NumberInput{Value: gravity.Get, OnChange: gravity.Set, Min: 0, Max: 100, Step
 
 - `CardStyle` でカードを変え、`DividerInset` で区切り線を調整します。
 - `LeadingWidth`、`TileSize`、`MinHeight` で行のサイズを決めます。
+- `TileColor` と `IconColor` はアイコンとそのタイルの色を、`ValueStyle` は値のスタイルを決めます。`Accessory: ui.FormRowAccessoryExternal` はアプリの外へ出る行の末尾に矢印を付けます。
 - 単一選択では、セクションを `base.RadioGroup` で包み、行に `Role: core.RoleRadio` を付けます。
 
 ## 検証

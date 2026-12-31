@@ -91,6 +91,7 @@ ui.NumberInput{Value: gravity.Get, OnChange: gravity.Set, Min: 0, Max: 100, Step
 
 - `CardStyle` modifie la carte ; `DividerInset` ajuste les séparateurs.
 - `LeadingWidth`, `TileSize` et `MinHeight` dimensionnent une ligne.
+- `TileColor` et `IconColor` colorent une icône et sa tuile, `ValueStyle` met en forme la valeur, et `Accessory: ui.FormRowAccessoryExternal` termine par une flèche une ligne qui quitte l'app.
 - Pour un choix unique, enveloppez la section dans `base.RadioGroup` et donnez aux lignes `Role: core.RoleRadio`.
 
 ## Validation

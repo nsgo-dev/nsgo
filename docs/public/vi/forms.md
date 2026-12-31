@@ -91,6 +91,7 @@ ui.NumberInput{Value: gravity.Get, OnChange: gravity.Set, Min: 0, Max: 100, Step
 
 - `CardStyle` đổi thẻ; `DividerInset` chỉnh đường phân cách.
 - `LeadingWidth`, `TileSize` và `MinHeight` định kích thước một dòng.
+- `TileColor` và `IconColor` tô màu biểu tượng và ô của nó, `ValueStyle` định kiểu giá trị, còn `Accessory: ui.FormRowAccessoryExternal` kết thúc một dòng rời khỏi ứng dụng bằng mũi tên.
 - Với lựa chọn đơn, bọc mục trong `base.RadioGroup` và cho các dòng `Role: core.RoleRadio`.
 
 ## Kiểm tra hợp lệ

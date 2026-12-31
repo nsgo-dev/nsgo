@@ -22,11 +22,27 @@ const (
 	FormRowDanger
 )
 
-// FormRow is a row of a FormSection: Leading or an Icon on a tile, Title over Detail, then Value in the muted color and the Control. Of the text and the Value, the shorter keeps its words whole while the longer gives way, and two long ones share the row evenly. With OnPress it is a button; core.RoleRadio gives it base.Radio's controlled selection and keyboard behavior within a base.RadioGroup.
+// FormRowAccessory is the mark at a FormRow's end.
+type FormRowAccessory uint8
+
+const (
+	// FormRowAccessoryDefault is a chevron on a FormRowDefault row that can be pressed, and nothing on another.
+	FormRowAccessoryDefault FormRowAccessory = iota
+	// FormRowAccessoryExternal is an arrow up and out, for a row that leaves the app, such as for the browser.
+	FormRowAccessoryExternal
+	// FormRowAccessoryNone is nothing, for a row that acts where it is.
+	FormRowAccessoryNone
+)
+
+// FormRow is a row of a FormSection: Leading or an Icon on a tile, Title over Detail, then Value in the muted color, the Control and the Accessory. Of the text and the Value, the shorter keeps its words whole while the longer gives way, and two long ones share the row evenly. With OnPress it is a button; core.RoleRadio gives it base.Radio's controlled selection and keyboard behavior within a base.RadioGroup.
 type FormRow struct {
 	Icon func() *core.SVG
+	// Symbol is the SF Symbol shown in Icon's place on iOS, such as "bell.fill" (Adapt.System); ui's own look keeps Icon.
+	Symbol string
 	// TileSize is the side of the icon tile in points, 24 when zero.
 	TileSize core.Points
+	// TileColor fills the icon tile, the accent, or the danger color of a FormRowDanger, when zero. IconColor is the icon's on it, when zero white on a TileColor and the theme's AccentText on the others.
+	TileColor, IconColor core.Color
 	// Leading replaces the icon. LeadingWidth is the width reserved for
 	// it in points, 24 when zero, and aligns the section's divider.
 	Leading       core.Node
@@ -42,13 +58,16 @@ type FormRow struct {
 	// MinHeight overrides the row's minimum height in points; zero keeps its default.
 	MinHeight core.Points
 	// Role overrides the row's role. core.RoleRadio uses base.Radio behavior in a base.RadioGroup, with Checked supplying the controlled state.
-	Role     core.Role
-	Checked  func() bool
-	Value    func() string
-	Control  core.Node
-	OnPress  func()
-	Disabled func() bool
-	Variant  FormRowVariant
+	Role    core.Role
+	Checked func() bool
+	Value   func() string
+	// ValueStyle merges over the value's, such as its color or tabular digits.
+	ValueStyle core.Style
+	Control    core.Node
+	Accessory  FormRowAccessory
+	OnPress    func()
+	Disabled   func() bool
+	Variant    FormRowVariant
 	// Label names a pressable row for assistive technology, Title by default.
 	Label string
 	// LabelFunc binds an explicit accessible name; an empty name uses Title.
@@ -78,11 +97,19 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 		if r.Variant == FormRowDanger {
 			fill = core.ColorDanger
 		}
+		ink := core.ColorAccentText
+		if r.TileColor != 0 {
+			fill, ink = r.TileColor, core.RGB(0xffffff)
+		}
+		icon := core.Icon{SVGFunc: r.Icon, Style: core.Style{Width: core.Pt(width * 14 / formIconTile), Height: core.Pt(width * 14 / formIconTile), Color: cmp.Or(r.IconColor, ink)}}
+		if m.system && r.Symbol != "" {
+			icon.Symbol = &core.Symbol{Name: r.Symbol}
+		}
 		children = append(children, core.View{Style: core.Style{Width: core.Pt(width), Height: core.Pt(width), FlexShrink: core.NoShrink,
 			CornerRadius: width / 4, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
 			Background: fill,
 		},
-			Children: []core.Node{core.Icon{SVGFunc: r.Icon, Style: core.Style{Width: core.Pt(width * 14 / formIconTile), Height: core.Pt(width * 14 / formIconTile), Color: core.ColorAccentText}}}})
+			Children: []core.Node{icon}})
 	}
 	titleStyle := core.Style{FontSize: m.title, LineHeight: m.titleLine, Color: tint}
 	titleStyle = mergeStyle(titleStyle, r.TitleStyle)
@@ -102,7 +129,7 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 		children = append(children, core.Text{
 			ContentFunc: r.Value,
 			MaxLines:    1,
-			Style:       core.Style{FontSize: m.value, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: core.ColorTextMuted},
+			Style:       mergeStyle(core.Style{FontSize: m.value, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: core.ColorTextMuted}, r.ValueStyle),
 		})
 	}
 	if r.Control != nil {
@@ -111,8 +138,8 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 			return r.Control
 		})}})
 	}
-	if r.OnPress != nil && r.Role != core.RoleRadio && r.Variant == FormRowDefault {
-		children = append(children, core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(m.chevron), Height: core.Pt(m.chevron), Color: ColorFaint}})
+	if mark := r.accessory(m); mark != nil {
+		children = append(children, mark)
 	}
 	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: m.gap, MinHeight: core.Pt(cmp.Or(r.MinHeight, m.height)),
 		Padding: core.Symmetric(m.padY, m.pad)}
@@ -149,6 +176,22 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 	return base.Button{Role: r.Role, Label: label, LabelFunc: labelFunc, TestID: r.TestID, Disabled: r.Disabled, OnPress: func(core.PressEvent) { r.OnPress() },
 		Style:    mergeStyle(style, r.Style),
 		Children: children}
+}
+
+// accessory is the mark at the row's end, or nil.
+func (r FormRow) accessory(m *formMeasures) core.Node {
+	mark, symbol := lucide.ChevronRight, "chevron.forward"
+	switch {
+	case r.Accessory == FormRowAccessoryExternal:
+		mark, symbol = lucide.ArrowUpRight, "arrow.up.forward"
+	case r.Accessory == FormRowAccessoryNone || r.OnPress == nil || r.Role == core.RoleRadio || r.Variant != FormRowDefault:
+		return nil
+	}
+	if m.system {
+		// By its type size, as UIKit's, as a symbol fills a box that an icon leaves room in.
+		return core.Icon{SVGFunc: mark, Symbol: &core.Symbol{Name: symbol, Weight: Semibold}, Style: core.Style{FontSize: m.chevron, FlexShrink: core.NoShrink, Color: ColorFaint}}
+	}
+	return core.Icon{SVGFunc: mark, Style: core.Style{Width: core.Pt(m.chevron), Height: core.Pt(m.chevron), Color: ColorFaint}}
 }
 
 // leadingWidth is the slot used by both the row and its hairline.

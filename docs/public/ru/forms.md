@@ -91,6 +91,7 @@ ui.NumberInput{Value: gravity.Get, OnChange: gravity.Set, Min: 0, Max: 100, Step
 
 - `CardStyle` меняет карточку; `DividerInset` настраивает разделители.
 - `LeadingWidth`, `TileSize` и `MinHeight` задают размеры строки.
+- `TileColor` и `IconColor` задают цвета значка и его плитки, `ValueStyle` — стиль значения, а `Accessory: ui.FormRowAccessoryExternal` завершает стрелкой строку, которая ведёт из приложения.
 - Для единственного выбора оберните раздел в `base.RadioGroup` и дайте строкам `Role: core.RoleRadio`.
 
 ## Проверка

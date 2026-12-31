@@ -26,14 +26,20 @@ const (
 	ButtonTinted
 	// ButtonDanger uses danger text on a quiet danger fill.
 	ButtonDanger
+	// ButtonGhostTinted is ButtonGhost in the accent, for a lesser action
+	// beside a filled one or in a row.
+	ButtonGhostTinted
+	// ButtonGhostDanger is ButtonGhost in the danger color.
+	ButtonGhostDanger
 )
 
 // Button is ui's button, as tall as its Size: Text with an optional
 // leading Icon, or the Icon alone in a square. base.Button gives the
 // behavior; the look is ui's. As Adapt.System says, on iOS it is the
 // system's (core.SystemButton), unless it sets a TextStyle or Style gives it a
-// background: ButtonPrimary glass filled with the accent, ButtonGhost no
-// glass, and the others glass with their text's color.
+// background: ButtonPrimary glass filled with the accent, its text semibold
+// at SizeLarge, the ghosts no glass, and the others glass with their text's
+// color.
 type Button struct {
 	Ref        *core.Ref
 	LabelledBy []*core.Ref
@@ -45,6 +51,10 @@ type Button struct {
 	// Icon is the leading glyph, which the button follows: a func that reads
 	// signals redraws the glyph when they change.
 	Icon func() *core.SVG
+	// Symbol is the SF Symbol the system's button shows in Icon's place on
+	// iOS, such as "square.and.arrow.up" (Adapt.System); ui's own look
+	// keeps Icon.
+	Symbol string
 	// Label is what assistive technology reads, Text when empty: give it
 	// to a button of an icon alone.
 	Label     string
@@ -108,13 +118,16 @@ var (
 	buttonDangerPressed = core.Style{Background: Alpha(core.ColorDanger, 0.25)}
 	buttonDangerGroup   = core.GroupStyle{Hover: &buttonDangerHover, Active: &buttonDangerPressed, Expanded: &buttonDangerHover}
 
-	buttonVariantLooks = [6]buttonVariantLook{
+	buttonVariantLooks = [...]buttonVariantLook{
 		ButtonPrimary:   {fg: core.ColorAccentText, rest: core.ColorAccent, group: &buttonPrimaryGroup},
 		ButtonSecondary: {fg: core.ColorText, rest: Alpha(core.ColorText, 0.08), group: &buttonSecondaryGroup},
 		ButtonOutline:   {fg: core.ColorText, rest: 0, group: &buttonDefaultGroup},
 		ButtonGhost:     {fg: core.ColorText, rest: 0, group: &buttonDefaultGroup},
 		ButtonTinted:    {fg: core.ColorAccent, rest: Alpha(core.ColorAccent, 0.12), group: &buttonTintedGroup},
 		ButtonDanger:    {fg: core.ColorDanger, rest: Alpha(core.ColorDanger, 0.12), group: &buttonDangerGroup},
+
+		ButtonGhostTinted: {fg: core.ColorAccent, rest: 0, group: &buttonDefaultGroup},
+		ButtonGhostDanger: {fg: core.ColorDanger, rest: 0, group: &buttonDefaultGroup},
 	}
 )
 

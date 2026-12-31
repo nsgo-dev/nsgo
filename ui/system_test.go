@@ -213,3 +213,141 @@ func TestSystemHeaderButtons(t *testing.T) {
 		}
 	}
 }
+
+// TestSystemSymbols has iOS's buttons and menus show SF Symbols beside the SVG they fall back to, and ui's own look the SVG alone.
+func TestSystemSymbols(t *testing.T) {
+	headless(t)
+	build := func(*core.Scope) core.Node {
+		return core.Group{
+			Button{Text: "Share", Icon: lucide.Share, Symbol: "square.and.arrow.up", TestID: "share"},
+			IconButton{Label: "End", Icon: lucide.ArrowDown, Symbol: "arrow.down", TestID: "end"},
+			Menu{TestID: "more", Trigger: Button{Label: "More", Icon: lucide.Ellipsis, Symbol: "ellipsis"}, Children: []core.Node{
+				MenuItem{Text: "Delete", Icon: lucide.Trash, Symbol: "trash"},
+				Submenu{Text: "Copy", Icon: lucide.Copy, Symbol: "doc.on.doc", Children: []core.Node{MenuItem{Text: "All"}}},
+			}},
+		}
+	}
+	app := startSystem(t, iosEnv, build)
+	for id, want := range map[string]string{"share": "square.and.arrow.up", "end": "arrow.down", "more": "ellipsis"} {
+		if props := app.Find("id:" + id).NativeProps; props["symbol"] != want || props["icon"] == nil {
+			t.Errorf("%s shows the symbol %v beside the icon %v, want %s", id, props["symbol"], props["icon"], want)
+		}
+	}
+	app.Press("id:more")
+	if m := app.PopupMenu; len(m) != 2 || m[0].Symbol != "trash" || m[1].Symbol != "doc.on.doc" || m[0].Icon.SVG == nil || m[1].Icon.SVG == nil {
+		t.Errorf("the menu is %+v", m)
+	}
+	android := startSystem(t, core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}, build)
+	if v := android.Find("id:share"); v.Component != "" || len(v.Children[0].Children) != 2 || len(v.Children[0].Children[0].Ops) == 0 {
+		t.Errorf("Android shows the component %q with %d views, want ui's look with its icon", v.Component, len(v.Children[0].Children))
+	}
+}
+
+// TestButtonGhostVariants colors the text of the two ghosts by the accent and the danger color, with no fill at rest, in ui's look and in iOS's.
+func TestButtonGhostVariants(t *testing.T) {
+	headless(t)
+	build := func(*core.Scope) core.Node {
+		return core.Group{Button{Text: "Demo", Variant: ButtonGhostTinted, TestID: "demo"}, Button{Text: "Sign out", Variant: ButtonGhostDanger, TestID: "out"}}
+	}
+	palette := core.DefaultTheme().Light
+	for id, want := range map[string]struct {
+		text  string
+		color core.Color
+	}{"demo": {"Demo", palette.Accent}, "out": {"Sign out", palette.Danger}} {
+		if props := startSystem(t, iosEnv, build).Find("id:" + id).NativeProps; props["variant"] != "plain" || props["tint"] != want.color {
+			t.Errorf("%s is iOS's %v button in %v, want plain in %v", id, props["variant"], props["tint"], want.color)
+		}
+		app := startSystem(t, core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}, build)
+		if text := app.Find("text:" + want.text); text.TextStyle.Color != want.color || text.Parent.Style.Background != 0 {
+			t.Errorf("%s is %v on %v, want %v on nothing", id, text.TextStyle.Color, text.Parent.Style.Background, want.color)
+		}
+	}
+}
+
+// TestSystemButtonWeight makes the text of a large main button semibold, and no other's.
+func TestSystemButtonWeight(t *testing.T) {
+	headless(t)
+	app := startSystem(t, iosEnv, func(*core.Scope) core.Node {
+		return core.Group{Button{Text: "Build", Size: SizeLarge, TestID: "large"}, Button{Text: "Go", TestID: "default"},
+			Button{Text: "Later", Size: SizeLarge, Variant: ButtonSecondary, TestID: "secondary"}}
+	})
+	for id, want := range map[string]bool{"large": true, "default": false, "secondary": false} {
+		if got := app.Find("id:" + id).NativeProps["semibold"]; got != want {
+			t.Errorf("%s: semibold %v, want %v", id, got, want)
+		}
+	}
+}
+
+// TestSystemRowEnds ends a plain system control where the row's values end, without UIKit's room after its content, and leaves that room in one with a face or outside a row.
+func TestSystemRowEnds(t *testing.T) {
+	headless(t)
+	pick := Select[int]{TestID: "pick", Label: "Count", Options: []Option[int]{{Value: 1, Label: "One"}}, Value: func() int { return 1 }}
+	alone := pick
+	alone.TestID = "alone"
+	app := startSystem(t, iosEnv, func(*core.Scope) core.Node {
+		return core.Group{alone, FormSection{Style: core.Style{Width: core.Pt(320)}, Children: []core.Node{
+			FormRow{Title: "Branch", Value: func() string { return "main" }},
+			FormRow{Title: "Count", Control: pick},
+			FormRow{Title: "Phone", Control: Button{Text: "Sign out", Variant: ButtonGhostDanger, TestID: "out"}},
+			FormRow{Title: "Package", Control: Button{Text: "Open", Size: SizeSmall, Variant: ButtonSecondary, TestID: "open"}},
+			FormRow{Title: "Share", Control: IconButton{Label: "Share", Icon: lucide.Share, TestID: "share"}},
+		}}}
+	})
+	for id, want := range map[string]bool{"pick": true, "out": true, "open": false, "alone": false, "share": false} {
+		if got := app.Find("id:" + id).NativeProps["flushEnd"]; got != want {
+			t.Errorf("%s: flush %v, want %v", id, got, want)
+		}
+	}
+	end := func(v *nsgotest.View) core.Points { return v.Frame.Origin.X + v.Frame.Size.Width }
+	value := app.Find("text:main")
+	for id := range map[string]bool{"pick": true, "out": true} {
+		slot := app.Find("id:" + id).Parent
+		if got, want := end(slot), end(value); got != want {
+			t.Errorf("%s ends at %v of its row, the value of the one above at %v", id, got, want)
+		}
+	}
+}
+
+// TestHeaderTintColorsSelect gives a select in the system's header its TintColor, as UIKit does the symbols beside it, and follows it.
+func TestHeaderTintColorsSelect(t *testing.T) {
+	headless(t)
+	red, blue := core.RGB(0xff0000), core.RGB(0x0000ff)
+	android := iosEnv
+	android.OS = core.OSAndroid
+	for _, env := range []core.Environment{iosEnv, android} {
+		env.HeaderHeight = 44
+		var on *core.Signal[bool]
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			SetAdapt(cx, Adapt{System: SystemAuto})
+			on = core.NewSignal(cx, false)
+			pick := func(id string) core.Node {
+				return Select[int]{TestID: id, Label: id, Options: []Option[int]{{Value: 1, Label: "acme"}}, Value: func() int { return 1 }}
+			}
+			return base.NewNav(cx, "home").Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, _ string, _ func() int) base.NavPage {
+				return NavPage(cx, base.NavPage{Title: "Home", HeaderStyle: core.Style{TintColor: red}, HeaderStyleFunc: func() core.Style {
+					if on.Get() {
+						return core.Style{TintColor: blue}
+					}
+					return core.Style{}
+				}, Children: []core.Node{pick("page")}}, NavHeader{Leading: []core.Node{pick("start")}, Trailing: []core.Node{pick("end")}})
+			})
+		}, nsgotest.Environment(env))
+		color := func(id string) any {
+			if v := app.Find("id:" + id); v.Component != "" {
+				return v.NativeProps["tint"]
+			}
+			return app.Find("id:" + id + " >> text:acme").TextStyle.Color
+		}
+		text := core.DefaultTheme().Light.Text
+		check := func(want core.Color) {
+			t.Helper()
+			if start, end, page := color("start"), color("end"), color("page"); start != want || end != want || page != text {
+				t.Errorf("%s: selects are %v and %v in the header and %v in the page, want %v, %v and %v", env.OS, start, end, page, want, want, text)
+			}
+		}
+		check(red)
+		app.Post(func() { on.Set(true) })
+		app.Settle()
+		check(blue)
+	}
+}

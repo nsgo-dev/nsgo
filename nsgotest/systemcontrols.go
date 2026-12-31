@@ -14,7 +14,10 @@ func (a *App) sizeSystemControl(v *View) {
 	case driver.ButtonComponent:
 		title, _ := v.NativeProps["title"].(string)
 		size = driver.Size{Width: driver.Points(24 + letter*utf8.RuneCountInString(title)), Height: 34}
-		if _, ok := v.NativeProps["icon"]; ok {
+		if flush, _ := v.NativeProps["flushEnd"].(bool); flush {
+			size.Width -= 12
+		}
+		if v.NativeProps["icon"] != nil || v.NativeProps["symbol"] != nil {
 			size.Width += 22
 		}
 	case driver.SegmentedComponent:

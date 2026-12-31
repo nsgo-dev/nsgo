@@ -79,7 +79,7 @@ func menuItems(cx *core.Scope, last *core.Signal[string], checked, disabled *cor
 	tr := locales.For(cx)
 	choose := func(name string) func() { return func() { last.Set("Menu: " + name) } }
 	return []core.Node{
-		ui.MenuItem{Text: tr.TerminalCopy(), Icon: lucide.Copy, Shortcut: "mod+c", OnSelect: choose(tr.TerminalCopy())},
+		ui.MenuItem{Text: tr.TerminalCopy(), Icon: lucide.Copy, Symbol: "doc.on.doc", Shortcut: "mod+c", OnSelect: choose(tr.TerminalCopy())},
 		ui.MenuItem{Text: tr.TerminalPaste(), Disabled: disabled.Get, OnSelect: choose(tr.TerminalPaste())},
 		ui.MenuItem{Text: tr.LibStarred(), Checked: checked.Get, NoCloseOnSelect: true, OnSelect: func() { toggled(checked) }},
 		ui.Submenu{Text: tr.KitMore(), Back: tr.LibBack(), Children: []core.Node{

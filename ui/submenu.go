@@ -16,7 +16,9 @@ type Submenu struct {
 	// Key, when set, makes it the same submenu each time it renders, so that one whose row renders again stays open.
 	Key  string
 	Icon func() *core.SVG
-	Back string
+	// Symbol is a MenuItem's.
+	Symbol string
+	Back   string
 	// BackFunc, when set, is the label for returning in place of Back and follows it, without rendering the submenu again.
 	BackFunc func() string
 	Children []core.Node

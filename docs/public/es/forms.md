@@ -91,6 +91,7 @@ ui.NumberInput{Value: gravity.Get, OnChange: gravity.Set, Min: 0, Max: 100, Step
 
 - `CardStyle` cambia la tarjeta; `DividerInset` ajusta los divisores.
 - `LeadingWidth`, `TileSize` y `MinHeight` dimensionan una fila.
+- `TileColor` e `IconColor` colorean un icono y su recuadro, `ValueStyle` da estilo al valor y `Accessory: ui.FormRowAccessoryExternal` termina con una flecha una fila que sale de la app.
 - Para una elección única, envuelve la sección en `base.RadioGroup` y da a las filas `Role: core.RoleRadio`.
 
 ## Validación

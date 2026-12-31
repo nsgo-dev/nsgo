@@ -117,7 +117,7 @@ var (
 	formOwnTouch = func() formMeasures { m := formOwn; m.height = 48; return m }()
 	// formIOS are iOS 26's inset grouped lists, and formIOS18 those before it.
 	formIOS = formMeasures{system: true, height: 52, padY: 4, pad: 16, gap: 12, tile: 30, radius: 26, textPad: 6,
-		title: 17, titleLine: 22, detail: 15, detailLine: 20, value: 17, chevron: 16,
+		title: 17, titleLine: 22, detail: 15, detailLine: 20, value: 17, chevron: 14,
 		header: 17, headerWeight: Semibold, footer: 13, footerLine: 18}
 	formIOS18 = func() formMeasures {
 		m := formIOS

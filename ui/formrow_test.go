@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -235,5 +237,93 @@ func TestFormRowStyle(t *testing.T) {
 	app.Hover("default")
 	if fill("default") != 0 {
 		t.Errorf("a row without a Style shows %x under the pointer", fill("default"))
+	}
+}
+
+// TestFormRowLook gives a row's icon tile, its icon and its value the colors and type the app sets, the same in ui's look and with iOS's measures.
+func TestFormRowLook(t *testing.T) {
+	headless(t)
+	green, red, white := core.RGB(0x00ff00), core.RGB(0xff0000), core.RGB(0xffffff)
+	for _, env := range []core.Environment{desktopEnv, iosEnv} {
+		var shown Palette
+		app := startSystem(t, env, func(cx *core.Scope) core.Node {
+			colors := ColorsOf(cx)
+			shown = core.Untracked(cx, colors.Now)
+			return FormSection{Style: core.Style{Width: core.Pt(360)}, Children: []core.Node{
+				FormRow{TestID: "plain", Icon: lucide.Bell, Title: "Alerts"},
+				FormRow{TestID: "danger", Icon: lucide.Bell, Title: "Delete", Variant: FormRowDanger},
+				FormRow{TestID: "tile", Icon: lucide.Bell, TileColor: green, Title: "Devices", Value: func() string { return "a1b2c3" },
+					ValueStyle: core.Style{FontFamily: Mono, FontSize: 15, Color: red}},
+				FormRow{TestID: "ink", Icon: lucide.Bell, TileColor: green, IconColor: red, Title: "Android"},
+			}}
+		})
+		for id, want := range map[string][2]core.Color{"plain": {shown.AccentFill, shown.OnAccent}, "danger": {shown.Danger, shown.OnAccent}, "tile": {green, white}, "ink": {green, red}} {
+			tile := app.Find("id:" + id).Children[0]
+			drawn := slices.ContainsFunc(tile.Children[0].Ops, func(op driver.DrawOp) bool { return op.Color == want[1] })
+			if tile.Style.Background != want[0] || !drawn {
+				t.Errorf("%s: the tile of %s is %x, and its icon in %x is %v", env.OS, id, tile.Style.Background, want[1], drawn)
+			}
+		}
+		if v := app.Find("text:a1b2c3").TextStyle; v.Color != red || v.Font.Size != 15 || v.Font.Family != Mono {
+			t.Errorf("%s: the value is %+v", env.OS, v)
+		}
+	}
+}
+
+// TestFormRowAccessory ends a row in its chevron, the arrow out of the app or nothing, SF Symbols with iOS's measures and icons in ui's look.
+func TestFormRowAccessory(t *testing.T) {
+	headless(t)
+	press := func() {}
+	for name, c := range map[string]struct {
+		row    FormRow
+		mark   func() *core.SVG
+		symbol string
+	}{
+		"plain":             {FormRow{}, nil, ""},
+		"pressable":         {FormRow{OnPress: press}, lucide.ChevronRight, "chevron.forward"},
+		"action":            {FormRow{OnPress: press, Variant: FormRowAccent}, nil, ""},
+		"radio":             {FormRow{OnPress: press, Role: core.RoleRadio}, nil, ""},
+		"external":          {FormRow{OnPress: press, Accessory: FormRowAccessoryExternal}, lucide.ArrowUpRight, "arrow.up.forward"},
+		"external action":   {FormRow{OnPress: press, Variant: FormRowAccent, Accessory: FormRowAccessoryExternal}, lucide.ArrowUpRight, "arrow.up.forward"},
+		"without accessory": {FormRow{OnPress: press, Accessory: FormRowAccessoryNone}, nil, ""},
+	} {
+		c.row.Title, c.row.TestID = "Row", "row"
+		c.row.Icon, c.row.Symbol = lucide.Bell, "bell.fill"
+		for _, env := range []core.Environment{desktopEnv, iosEnv} {
+			var tile, end *core.Icon
+			startSystem(t, env, func(cx *core.Scope) core.Node {
+				var children []core.Node
+				switch n := c.row.Render(cx).(type) {
+				case core.View:
+					children = n.Children
+				case base.Button:
+					children = n.Children
+				case base.Radio:
+					children = n.Children
+				}
+				icon := children[0].(core.View).Children[0].(core.Icon)
+				tile = &icon
+				if mark, ok := children[len(children)-1].(core.Icon); ok {
+					end = &mark
+				}
+				return core.View{}
+			})
+			symbol := func(i *core.Icon) string {
+				if i == nil || i.Symbol == nil {
+					return ""
+				}
+				return i.Symbol.Name
+			}
+			wantTile, wantEnd := "", ""
+			if env.OS == core.OSIOS {
+				wantTile, wantEnd = "bell.fill", c.symbol
+			}
+			if got := symbol(tile); got != wantTile {
+				t.Errorf("%s on %s: the tile shows the symbol %q, want %q", name, env.OS, got, wantTile)
+			}
+			if (end != nil) != (c.mark != nil) || end != nil && (end.SVGFunc() != c.mark() || symbol(end) != wantEnd) {
+				t.Errorf("%s on %s ends in %+v, want the symbol %q", name, env.OS, end, wantEnd)
+			}
+		}
 	}
 }

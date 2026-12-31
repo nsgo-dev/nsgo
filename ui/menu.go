@@ -141,6 +141,8 @@ type MenuItem struct {
 	Text     string
 	TextFunc func() string
 	Icon     func() *core.SVG
+	// Symbol is the SF Symbol the system's menu shows in Icon's place on iOS, such as "trash" (Adapt.System); ui's own menu keeps Icon.
+	Symbol string
 	// Shortcut is the keys that choose it, such as "mod+c", shown at its
 	// end in a popup as the platform writes them when a hardware keyboard
 	// is connected, and told to assistive technology

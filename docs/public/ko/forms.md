@@ -91,6 +91,7 @@ ui.NumberInput{Value: gravity.Get, OnChange: gravity.Set, Min: 0, Max: 100, Step
 
 - `CardStyle`로 카드를 바꾸고, `DividerInset`으로 구분선을 조정합니다.
 - `LeadingWidth`, `TileSize`, `MinHeight`로 행 크기를 정합니다.
+- `TileColor`와 `IconColor`는 아이콘과 그 타일의 색을, `ValueStyle`은 값의 스타일을 정하고, `Accessory: ui.FormRowAccessoryExternal`은 앱 밖으로 나가는 행 끝에 화살표를 붙입니다.
 - 단일 선택은 섹션을 `base.RadioGroup`으로 감싸고 행에 `Role: core.RoleRadio`를 줍니다.
 
 ## 검증

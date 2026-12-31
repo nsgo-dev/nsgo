@@ -4,11 +4,13 @@ package ios
 
 import (
 	"math"
+	"sync"
 
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
 // uiControl is a component whose view is one of UIKit's own controls: assistive technology reads that view, under the element's label.
@@ -105,12 +107,15 @@ type uiButton struct {
 	view         objc.ID
 	title        string
 	icon         driver.MenuIcon
+	symbol       string // an SF Symbol in icon's place, where the system has it
 	variant      string
 	size         string
 	tint, onTint driver.Color
 	busy         bool
 	popUp        bool
 	alignStart   bool
+	flushEnd     bool // no inset after the content
+	semibold     bool
 	asked        driver.Size
 	entries      []driver.MenuEntry
 }
@@ -156,6 +161,8 @@ func (b *uiButton) SetProp(name string, value any) {
 		b.title, _ = value.(string)
 	case "icon":
 		b.icon, _ = value.(driver.MenuIcon)
+	case "symbol":
+		b.symbol, _ = value.(string)
 	case "variant":
 		b.variant, _ = value.(string)
 	case "size":
@@ -170,6 +177,10 @@ func (b *uiButton) SetProp(name string, value any) {
 		b.popUp, _ = value.(bool)
 	case "alignStart":
 		b.alignStart, _ = value.(bool)
+	case "flushEnd":
+		b.flushEnd, _ = value.(bool)
+	case "semibold":
+		b.semibold, _ = value.(bool)
 	case "disabled":
 		off, _ := value.(bool)
 		b.view.Send(sel("setEnabled:"), !off)
@@ -192,7 +203,21 @@ func (b *uiButton) applyProps() {
 	if b.title != "" {
 		config.Send(sel("setTitle:"), apple.NSString(b.title))
 	}
-	if img := templateImage(b.s, b.icon, icon); img != 0 {
+	if b.semibold {
+		config.Send(sel("setTitleTextAttributesTransformer:"), headlineTitle())
+	}
+	img := objc.ID(0)
+	if b.symbol != "" {
+		img = objc.ID(apple.Class("UIImage")).Send(sel("systemImageNamed:"), apple.NSString(b.symbol))
+	}
+	if img != 0 && b.semibold {
+		config.Send(sel("setPreferredSymbolConfigurationForImage:"),
+			objc.ID(apple.Class("UIImageSymbolConfiguration")).Send(sel("configurationWithTextStyle:"), headlineStyle()))
+	}
+	if img == 0 {
+		img = templateImage(b.s, b.icon, icon)
+	}
+	if img != 0 {
 		config.Send(sel("setImage:"), img)
 		config.Send(sel("setImagePadding:"), float64(6))
 	}
@@ -210,6 +235,11 @@ func (b *uiButton) applyProps() {
 		}
 		config.Send(sel("setIndicator:"), indicator)
 	}
+	if b.flushEnd {
+		insets := objc.Send[edgeInsets](config, sel("contentInsets"))
+		insets.Right = 0 // NSDirectionalEdgeInsets has the trailing one here.
+		config.Send(sel("setContentInsets:"), insets)
+	}
 	align := contentAlignmentCenter
 	if b.alignStart {
 		align = contentAlignmentLeading
@@ -219,6 +249,18 @@ func (b *uiButton) applyProps() {
 	b.offerMenu()
 	askSize(b.cx, b.view, &b.asked)
 }
+
+// headlineStyle is UIKit's text style of the body's size in semibold, which follows the text size as the body does.
+func headlineStyle() objc.ID { return apple.Global(uikitPath, "UIFontTextStyleHeadline") }
+
+// headlineTitle gives a button's title the font of headlineStyle. UIKit calls the block for every title it draws, so the font follows the text size where one set with the title would keep the size it had.
+var headlineTitle = sync.OnceValue(func() objc.Block {
+	return objcblock.New(func(_ objc.Block, attributes objc.ID) objc.ID {
+		out := attributes.Send(sel("mutableCopy")).Send(sel("autorelease"))
+		out.Send(sel("setObject:forKey:"), objc.ID(apple.Class("UIFont")).Send(sel("preferredFontForTextStyle:compatibleWithTraitCollection:"), headlineStyle(), objc.ID(apple.Class("UITraitCollection")).Send(sel("currentTraitCollection"))), apple.Global(uikitPath, "NSFontAttributeName"))
+		return out
+	})
+})
 
 // setMenu gives the button the entries of its element's menu, or none.
 func (b *uiButton) setMenu(entries []driver.MenuEntry) {
