@@ -188,19 +188,25 @@ type surface struct {
 	audioAllowedSent bool
 	views            []*view // index is NodeID
 	// treeOrders are the children's ids in the tree's order of the views whose children stack in another (driver.ItemTreeOrder), kept off view, which most never need.
-	treeOrders   map[*view][]driver.NodeID
-	dirtyOrder   []*view
-	stackedCount int
-	stackCSS     bool
-	pointerLock  webPointerLock
-	press        press
-	touch        fingers
-	covers       covers  // the modals and what they cover (focus.go)
-	refocus      refocus // what gets the focus back in an embedded page (focus.go)
-	retab        bool    // a batch disabled or enabled a view, or moved one into or out of a disabled one
-	history      history
-	pageHead     pageHeadState
-	screen       browserScreen
+	treeOrders    map[*view][]driver.NodeID
+	dirtyOrder    []*view
+	stackedCount  int
+	stackCSS      bool
+	pointerLock   webPointerLock
+	press         press
+	touch         fingers
+	covers        covers   // the modals and what they cover (focus.go)
+	refocus       refocus  // what gets the focus back in an embedded page (focus.go)
+	retab         bool     // a batch disabled or enabled a view, or moved one into or out of a disabled one
+	nativeFocus   *view    // the native view whose component holds the focus (nativefocus.go)
+	nativeHanded  bool     // DOM focus is in a descendant of nativeFocus.el
+	nativeHanding *view    // the native view whose Focus is running now
+	tabbing       uint8    // 1 for Tab, 2 for Shift+Tab, cleared after the event turn
+	tabTimer      js.Value // clears tabbing on the next turn
+	tabClear      js.Func  // tabTimer callback
+	history       history
+	pageHead      pageHeadState
+	screen        browserScreen
 	// whole is set when the app fills the page; an app in an element of
 	// it takes the page's keys only after a press in it, pressedIn, or
 	// while the focus is in it, as another app on the page has them
@@ -2428,6 +2434,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 				s.freeClasses(v)
 			}
 			if v.component != nil {
+				s.nativeGone(v)
 				v.component.Close()
 			}
 			if v.layout != nil {
@@ -2699,9 +2706,13 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.flushOrder()
 			s.dom.flush()
 			s.coverViews()
+			s.tabbing = 0
 			if v.kind == driver.KindInput {
 				s.focus(v.inner)
 			} else if v.viewProps().FocusStop(v.events) {
+				if v.kind == driver.KindNative && s.nativeFocus == v && s.nativeContains(v, s.doc.Get("activeElement")) {
+					break
+				}
 				s.focus(v.el)
 			}
 		case driver.ItemBlur:
@@ -2711,11 +2722,18 @@ func (s *surface) mount(b *driver.MountBatch) {
 			el := v.el
 			if v.kind == driver.KindInput {
 				el = v.inner
+			} else if v.kind == driver.KindNative {
+				if active := s.doc.Get("activeElement"); s.nativeContains(v, active) {
+					el = active
+				}
 			}
-			if s.refocus.el.Equal(el) {
+			if s.refocus.el.Equal(el) || (v.kind == driver.KindNative && s.nativeContains(v, s.refocus.el)) {
 				s.refocus.el = js.Undefined()
 			}
 			el.Call("blur")
+			if v.kind == driver.KindNative && s.nativeFocus == v {
+				s.nativeFocusLeft()
+			}
 		}
 	}
 	detached.Flush(compact)
@@ -3535,8 +3553,13 @@ func (v *view) setTabIndex() {
 	}
 	setAttr(v.el, "tabindex", tabIndex)
 	// A focused view that stops being a stop lets the focus go.
-	if tabIndex == "" && v.el.Equal(v.el.Get("ownerDocument").Get("activeElement")) {
-		v.el.Call("blur")
+	if tabIndex == "" {
+		active := v.el.Get("ownerDocument").Get("activeElement")
+		if v.el.Equal(active) {
+			v.el.Call("blur")
+		} else if v.kind == driver.KindNative && v.component != nil && active.Truthy() && v.el.Call("contains", active).Bool() {
+			active.Call("blur")
+		}
 	}
 }
 
@@ -4086,6 +4109,7 @@ func (s *surface) closeResources() {
 	}
 	s.sharedBackdrop = js.Undefined()
 	s.closePresses()
+	s.closeNativeFocus()
 	if s.scrollTimer.Truthy() && js.Global().Get("clearTimeout").Type() == js.TypeFunction {
 		js.Global().Call("clearTimeout", s.scrollTimer)
 		s.scrollTimer = js.Undefined()
@@ -4259,6 +4283,7 @@ func (s *surface) releaseView(v *view) {
 	s.endEffect(v)
 	s.freeClasses(v)
 	if v.component != nil {
+		s.nativeGone(v)
 		v.component.Close()
 		v.component = nil
 	}
