@@ -1752,6 +1752,9 @@ func buildMacApp(ctx context.Context, p *project, dir, arch string) (string, err
 	if err := addMacLibraries(ctx, p, app, arch); err != nil {
 		return "", err
 	}
+	if err := p.checkBuiltMacCgoDeps("macos_"+goArchName(arch), app); err != nil {
+		return "", err
+	}
 	if p.Release {
 		return app, nil
 	}
@@ -1807,10 +1810,15 @@ func buildWindows(ctx context.Context, p *project, dir, arch string) error {
 	if err := addDesktopLibraries(ctx, p, dir, "windows", arch); err != nil {
 		return err
 	}
-	if err := p.addCommands(ctx, "windows_"+goArchName(arch), dir); err != nil {
+	winTarget := "windows_" + goArchName(arch)
+	if err := p.addCommands(ctx, winTarget, dir); err != nil {
 		return err
 	}
-	return validateWindowsDir(dir, nil)
+	if err := validateWindowsDir(dir, nil); err != nil {
+		return err
+	}
+	winBins := append([]string{filepath.Join(dir, p.outputStem()+".exe")}, p.commandFiles(dir, winTarget)...)
+	return p.checkBuiltDesktopCgoDeps(winTarget, dir, winBins...)
 }
 
 // buildLinux writes <dir>/<name> with the resources, icon and the app's commands beside it.
@@ -1819,8 +1827,9 @@ func buildLinux(ctx context.Context, p *project, dir, arch string) error {
 	if err != nil {
 		return err
 	}
+	linuxTarget := "linux_" + goArchName(arch)
 	if err := goBuildWith(ctx, p, filepath.Join(dir, p.outputStem()),
-		env, buildExtra{target: "linux_" + goArchName(arch)}); err != nil {
+		env, buildExtra{target: linuxTarget}); err != nil {
 		return err
 	}
 	stage(ctx, "copying resources")
@@ -1836,7 +1845,14 @@ func buildLinux(ctx context.Context, p *project, dir, arch string) error {
 	if err := addLinuxKeyboard(ctx, p, dir, arch); err != nil {
 		return err
 	}
-	return p.addCommands(ctx, "linux_"+goArchName(arch), dir)
+	if err := p.addCommands(ctx, linuxTarget, dir); err != nil {
+		return err
+	}
+	linuxBins := append([]string{filepath.Join(dir, p.outputStem())}, p.commandFiles(dir, linuxTarget)...)
+	if p.Keyboard != nil && p.Keyboard.Main != "." {
+		linuxBins = append(linuxBins, filepath.Join(dir, linuxKeyboardBinaryName(p)))
+	}
+	return p.checkBuiltDesktopCgoDeps(linuxTarget, dir, linuxBins...)
 }
 
 // buildFPS is -fps: the site starts its app with --nsgo-fps, which a page
