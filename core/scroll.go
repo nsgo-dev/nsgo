@@ -126,6 +126,18 @@ func (t *Tree) visibleScrollOffset(n *node) Point {
 	return sc.ReplayVisible(clamp)
 }
 
+// cullOffset is the offset culling looks at scroll view n's content from: where the core expects the platform to be, kept within the content. A scroll to past either end stops there, and until the platform says so, or where it is already there, the offset asked for would show nothing. Insets need no room here: past the content they show none of it.
+func (n *node) cullOffset() Point {
+	sc := n.scroll
+	off := sc.CullOffset()
+	if sc.config.Horizontal {
+		off.X = min(max(off.X, 0), max(sc.content.Width-n.frame.Size.Width, 0))
+	} else {
+		off.Y = min(max(off.Y, 0), max(sc.content.Height-n.frame.Size.Height, 0))
+	}
+	return off
+}
+
 // bindScrollSpec configures scroll view n from s: its ScrollConfig, kept
 // up to date, its handlers and its initial offset.
 func (t *Tree) bindScrollSpec(cx *Scope, n *node, s scrollSpec) {

@@ -674,6 +674,8 @@ final class Scrolling {
                 int before = pos();
                 move(target);
                 if (pos() != before) event(Protocol.EVENT_SCROLL_END);
+                // There already, as at an end asked past: the view says nothing, and the core would take it to be where it asked.
+                else host.scrolled(offsetX(), offsetY(), 1);
             }
         }
 
@@ -769,7 +771,9 @@ final class Scrolling {
                 return;
             }
             if (motion != null) carry += d;
-            move(pos() + d);
+            int before = pos();
+            move(before + d);
+            if (pos() == before) host.scrolled(offsetX(), offsetY(), 1);
         }
 
         /** Moves the view as the pull takes or gives room above the content, which stays where it is; a motion in flight or a command goes along. */
@@ -2049,6 +2053,8 @@ final class Scrolling {
             moveTo(toX, toY);
             if (getScrollX() != fromX || getScrollY() != fromY) {
                 event(Protocol.EVENT_SCROLL_END);
+            } else {
+                host.scrolled(offsetX(), offsetY(), zoom);
             }
         }
 
@@ -2057,7 +2063,9 @@ final class Scrolling {
             host.scrollApplied(1);
             carryX += Math.round(dx * density);
             carryY += Math.round(dy * density);
-            moveTo(getScrollX() + Math.round(dx * density), getScrollY() + Math.round(dy * density));
+            int fromX = getScrollX(), fromY = getScrollY();
+            moveTo(fromX + Math.round(dx * density), fromY + Math.round(dy * density));
+            if (getScrollX() == fromX && getScrollY() == fromY) host.scrolled(offsetX(), offsetY(), zoom);
         }
 
         @Override

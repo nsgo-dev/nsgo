@@ -351,8 +351,8 @@ Tree.wouldHoldView node.pace
 cullColumn.madeIn node
 cullColumn.madeIn node.created
 cullColumn.ranges node
+cullColumn.ranges node.cullOffset
 cullColumn.ranges node.frame
-cullColumn.ranges nodeExtra.scroll
 cullState node
 cullState.deleteCol node
 findCullColumn Tree
@@ -395,6 +395,7 @@ pacesIn nodeExtra.scroll
 sight node
 sightWithin node
 sightWithin node.created
+sightWithin node.cullOffset
 sightWithin node.frame
 sightWithin node.hidden
 sightWithin node.isRoot
@@ -403,6 +404,7 @@ sightWithin nodeExtra.scroll
 sightWithin scrollNode.config
 withinSight node
 withinSight node.created
+withinSight node.cullOffset
 withinSight node.frame
 withinSight node.hidden
 withinSight node.isRoot

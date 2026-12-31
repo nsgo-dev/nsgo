@@ -2710,7 +2710,8 @@ func (s *surface) apply(b *driver.MountBatch) {
 					}
 				}
 			}
-			if flushedPrior && to == at && v.sc != nil {
+			// UIKit says nothing where it is there already, as at an end asked past, and the core would take it to be where it asked.
+			if v.sc != nil && (flushedPrior && to == at || !it.Animated && objc.Send[apple.CGPoint](v.native, selContentOffset) == at) {
 				v.scrollEvent(driver.EventScroll)
 			}
 		case driver.ItemScrollBy:

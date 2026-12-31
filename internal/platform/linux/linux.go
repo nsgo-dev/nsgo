@@ -2654,8 +2654,8 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.interruptScroll(v)
 			if it.Animated {
 				w.scrollAnimated(v, it.Point)
-			} else if w.scrollTo(v, it.Point) {
-				w.restScroll(v)
+			} else {
+				w.jumpTo(v, it.Point)
 			}
 			pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
 		case driver.ItemZoomTo:
@@ -3104,6 +3104,15 @@ func (w *window) scrollTo(v *view, offset driver.Point) bool {
 	}
 	w.moveOffset(v, offset)
 	return true
+}
+
+// jumpTo scrolls v to offset at once for the core and reports where it is, also when it was there already, as at an end asked past: the core takes it to be where it asked until told.
+func (w *window) jumpTo(v *view, offset driver.Point) {
+	if w.scrollTo(v, offset) {
+		w.restScroll(v)
+		return
+	}
+	w.reportScroll(driver.Event{Kind: driver.EventScroll, ID: v.id, Point: v.clampOffset(v.offset, false), Value: v.zoomValue(), Count: v.applied})
 }
 
 // moveOffset puts v's content at offset, unclamped, and reports it.
