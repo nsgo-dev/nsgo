@@ -174,7 +174,7 @@ func TestHeaderSymbolsStandForSystemButtons(t *testing.T) {
 				return []core.HeaderSymbol{{Name: "square.and.arrow.up", Label: "Share"}, {Name: "ellipsis", Label: "More"}}
 			}},
 			HeaderRight: core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
-				core.SystemButton{Text: "Share", Disabled: off.Get, OnPress: func() { shares++ }},
+				core.SystemButton{Text: "Share", TestID: "share", Disabled: off.Get, OnPress: func() { shares++ }},
 				core.SystemButton{Text: "More", Menu: func() []core.MenuItem {
 					label := "Wrap"
 					if wrap.Get() {
@@ -194,6 +194,9 @@ func TestHeaderSymbolsStandForSystemButtons(t *testing.T) {
 	app.WaitUntil(5*time.Second, shows(true, "Wrap"))
 	ios.PressHeaderSymbolForTest("log", 0)
 	app.WaitUntil(5*time.Second, func() bool { return shares == 1 })
+	// A test presses the system's button by the app's it stands for.
+	app.Press("id:share")
+	app.WaitUntil(5*time.Second, func() bool { return shares == 2 })
 	app.Post(func() { wrap.Set(true); off.Set(true) })
 	app.WaitUntil(5*time.Second, shows(false, "Unwrap"))
 }

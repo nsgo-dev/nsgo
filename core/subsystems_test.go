@@ -252,6 +252,7 @@ var coreFileSubsystem = map[string]coreSubsystem{
 	"remount.go":                subReconciler,
 	"render.go":                 subReconciler,
 	"reveal.go":                 subReconciler,
+	"systemlist.go":             subReconciler,
 	"edgepin.go":                subReconciler,
 	"scroll.go":                 subReconciler,
 	"scrollanchor.go":           subReconciler,

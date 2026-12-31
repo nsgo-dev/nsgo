@@ -49,6 +49,14 @@ func (a *App) AccessibilityAction(selector, name string) {
 		}
 		return
 	}
+	if act, _ := v.rowAction(name); act != nil {
+		a.dispatch(driver.Event{Kind: driver.EventMenu, Count: act.ID})
+		return
+	}
+	if v.row != nil && name == driver.ActionActivate && v.row.Pressable {
+		a.tableEvent(v)
+		return
+	}
 	switch {
 	case v.Props.HasAction(name) && v.Events.Has(driver.EventAccessibilityAction):
 		a.dispatch(driver.Event{Kind: driver.EventAccessibilityAction, ID: v.ID, Text: name})
@@ -860,6 +868,12 @@ func (a *App) SwipeAction(selector, action string) {
 	a.done()
 	a.step("swipeAction(%s, %q)", selector, action)
 	m := a.Find(selector)
+	for p := m; p != nil; p = p.Parent {
+		if act, leading := p.rowAction(action); act != nil {
+			a.swipeRow(p, act, leading)
+			return
+		}
+	}
 
 	var row *View
 	var wantLabel string

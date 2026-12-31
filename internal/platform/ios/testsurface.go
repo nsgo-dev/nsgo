@@ -1672,6 +1672,98 @@ func (t *testSurface) PlacedViews(ids []driver.NodeID) (map[driver.NodeID]driver
 	return places, nil
 }
 
+// HeaderButton implements testhost.HeaderButtonSurface, by the order of the buttons as settleSymbols goes.
+func (t *testSurface) HeaderButton(id driver.NodeID) (at driver.Point, ok bool) {
+	onMainSync(func() {
+		if t.s.closed || t.s.ending {
+			return
+		}
+		for v := range t.s.symbolScreens {
+			if v.bar == nil || t.s.viewOf(v.id) != v || v.native.Send(sel("window")) == 0 {
+				continue
+			}
+			right := t.s.viewOf(v.bar.config.Right)
+			if right == nil {
+				continue
+			}
+			for i, item := range v.bar.symbolButtons {
+				if p := pressableAt(right.native, &i); p == nil || p.id != id || !objc.Send[bool](item, sel("respondsToSelector:"), sel("frameInView:")) {
+					continue
+				}
+				f := objc.Send[apple.CGRect](item, sel("frameInView:"), t.s.native)
+				if f.Size.Width > 0 && f.Size.Height > 0 {
+					at, ok = driver.Point{X: driver.Points(f.Origin.X + f.Size.Width/2), Y: driver.Points(f.Origin.Y + f.Size.Height/2)}, true
+				}
+				return
+			}
+		}
+	})
+	return at, ok
+}
+
+// TableRows implements testhost.TableSurface.
+func (t *testSurface) TableRows(table driver.NodeID) (rows map[driver.NodeID]driver.Bounds, content driver.Size, shown bool) {
+	onMainSync(func() {
+		tb := t.tableOf(table)
+		if tb == nil || tb.shown == nil {
+			return
+		}
+		rows, shown = map[driver.NodeID]driver.Bounds{}, true
+		size := objc.Send[apple.CGSize](tb.v.native, sel("contentSize"))
+		content = driver.Size{Width: driver.Points(size.Width), Height: driver.Points(size.Height)}
+		for cell, c := range tableCells {
+			if c.t != tb || !c.displayed || c.row.TableRow == nil {
+				continue
+			}
+			f := tb.frameOf(cell)
+			rows[c.row.ID] = driver.Bounds{Origin: driver.Point{X: driver.Points(f.Origin.X), Y: driver.Points(f.Origin.Y)},
+				Size: driver.Size{Width: driver.Points(f.Size.Width), Height: driver.Points(f.Size.Height)}}
+		}
+	})
+	return rows, content, shown
+}
+
+func (t *testSurface) tableOf(id driver.NodeID) *tableView {
+	if t.s.closed || t.s.ending {
+		return nil
+	}
+	if v := t.s.viewOf(id); v != nil {
+		return v.table
+	}
+	return nil
+}
+
+// TableButton implements testhost.TableSurface: UIKit shows a swipe's actions beside the row, each a view of its own that holds the action's title and, on iOS 26, its button above it.
+func (t *testSurface) TableButton(table driver.NodeID, label string) (at driver.Point, shown bool) {
+	onMainSync(func() {
+		tb := t.tableOf(table)
+		if tb == nil {
+			return
+		}
+		var find func(view objc.ID) objc.ID
+		find = func(view objc.ID) objc.ID {
+			if tableCells[view] != nil || objc.Send[bool](view, sel("isHidden")) {
+				return 0
+			}
+			if objc.Send[bool](view, sel("isKindOfClass:"), apple.Class("UILabel")) && apple.GoString(view.Send(sel("text"))) == label {
+				return view.Send(selSuperview)
+			}
+			for _, sub := range subviews(view) {
+				if b := find(sub); b != 0 {
+					return b
+				}
+			}
+			return 0
+		}
+		if b := find(tb.v.native); b != 0 {
+			r := objc.Send[apple.CGRect](b, selBounds)
+			p := objc.Send[apple.CGPoint](b, sel("convertPoint:toView:"), apple.CGPoint{X: r.Size.Width / 2, Y: r.Size.Height / 2}, t.s.native)
+			at, shown = driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}, true
+		}
+	})
+	return at, shown
+}
+
 // AnswerInput implements testhost.AlertInputSurface: it puts text in the alert's field, as typing would, then answers it.
 func (t *testSurface) AnswerInput(id uint32, index int, text string) error {
 	var err error

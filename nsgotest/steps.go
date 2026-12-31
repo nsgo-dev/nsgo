@@ -264,6 +264,12 @@ func (a *App) pressAt(v *View, at driver.Point, index int, mods driver.Modifiers
 		}
 		return
 	}
+	if v.row != nil {
+		a.pressOutside(v, at)
+		a.keyboardAwayOnTap(v)
+		a.tableEvent(v)
+		return
+	}
 	if v.Kind == KindNative && v.Component == driver.SwitchComponent {
 		// The system switch takes the press itself, as on a target, and reports the value it flips to.
 		if v.NativeProps["disabled"] == true || v.disabled(nil) {

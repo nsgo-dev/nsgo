@@ -257,12 +257,17 @@ type Tree struct {
 	menuActions  map[uint32]menuAction
 	// viewMenuActions are the items of the views' own menus (IOSViewProps.Menu), by ID.
 	viewMenuActions map[uint32]menuAction
-	menu            []driver.MenuEntry // the application menu set, nil for the platform's default (menuHasKey)
-	menuShown       []driver.MenuEntry // the application menu last sent to the platform, which keeps its IDs (keepShownMenu)
-	popup           popupMenu
-	menuID          uint32
-	menuGen         uint32
-	rtl             bool // the layout direction the nodes were mapped for
+	// tableRows are the rows of the SystemLists, by ID, and tableIDs the last ID one took.
+	tableRows map[NodeID]*tablePart
+	tableIDs  NodeID
+	// eachRows find the rows of the Eaches by their keys, by region (Ref.RevealKey).
+	eachRows  map[*node]func(key any) *node
+	menu      []driver.MenuEntry // the application menu set, nil for the platform's default (menuHasKey)
+	menuShown []driver.MenuEntry // the application menu last sent to the platform, which keeps its IDs (keepShownMenu)
+	popup     popupMenu
+	menuID    uint32
+	menuGen   uint32
+	rtl       bool // the layout direction the nodes were mapped for
 	// directionSent records that the platform has the direction and
 	// language, the language it was told last and whether the app forced it.
 	directionSent bool
@@ -560,6 +565,8 @@ type nodeExtra struct {
 	web          *webNode
 	video        *videoNode
 	native       *nativeNode
+	table        *tableNode // a SystemList's, whose scroll view is n.scroll
+	tablePart    *tablePart // a region's that is a section or a row of a SystemList
 	// accessory is an InputAccessoryView's: a layout root as wide as the
 	// surface that no view holds.
 	accessory *accessoryNode
@@ -1836,6 +1843,9 @@ type scrollNode struct {
 	programmatic bool
 	on           scrollSpec
 	resend       bool // EventRefresh came: send the config again
+	// loadingMore is Scroll.LoadingMore, and loadedAt the content's length OnLoadMore last ran for (scrollNearsEnd).
+	loadingMore bool
+	loadedAt    Points
 	// by is the ItemScrollBy the lists ask for in this commit, sent with
 	// the content size; to the ItemScrollTo their parent-viewport lists
 	// ask for.
@@ -2631,6 +2641,7 @@ func (t *Tree) discard(n *node) {
 	t.setPaletteSub(n, nil, false, false)
 	if n.kind == 0 {
 		delete(t.regions, n)
+		delete(t.eachRows, n)
 	}
 	if n.kind == driver.KindModal {
 		// What it covered comes back to the keymap (keyActive).
@@ -3112,6 +3123,9 @@ func (t *Tree) restyle(n *node) bool {
 }
 
 func (t *Tree) finishRestyle(n *node, z int, sticky bool, lines int, overflow EllipsizeMode, pointer PointerEvents, visibility Visibility, display Display) bool {
+	if n.table != nil && n.padTable() {
+		t.touch(n)
+	}
 	if n.style.NumberOfLines != lines || n.style.TextOverflow != overflow {
 		if n.text != nil {
 			n.text.stale = true
@@ -4361,7 +4375,7 @@ func (t *Tree) mountScroll(cx *Scope, parent *node, v Scroll) {
 		refreshing: v.Refreshing, onRefresh: v.OnRefresh, onScroll: v.OnScroll, throttle: v.ScrollEventThrottle,
 		onDragStart: v.OnScrollDragStart, onDragEnd: v.OnScrollDragEnd,
 		onMomentum: v.OnMomentumStart, onMomentumEnd: v.OnMomentumEnd, onScrollEnd: v.OnScrollEnd,
-		virtualRange: v.VirtualRange, onVirtualScroll: v.OnVirtualScroll,
+		onLoadMore: v.OnLoadMore, loadingMore: v.LoadingMore, virtualRange: v.VirtualRange, onVirtualScroll: v.OnVirtualScroll,
 		minZoom: v.MinZoomScale, maxZoom: v.MaxZoomScale, zoom: v.ZoomScale, zoomFunc: v.ZoomScaleFunc,
 		noBouncesZoom: v.NoBouncesZoom, noPinch: v.NoPinchZoom, centerContent: v.CenterContent})
 	t.rebind(n, boundValues{scroll: v.OffsetValues, pull: v.PullValue})
@@ -4724,6 +4738,10 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		return
 	}
 	if n.native != nil && t.dispatchNative(n, ev) {
+		return
+	}
+	if n.table != nil && ev.Kind == driver.EventNative {
+		t.dispatchTable(n, ev)
 		return
 	}
 	if n.shader != nil && t.dispatchShader(n, ev) {
@@ -5190,6 +5208,10 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		}
 		if n.scroll != nil {
 			t.invalidatePageOrigins()
+			if n.scroll.on.onLoadMore != nil {
+				// The commit looks at how near the end it came.
+				t.mark(n)
+			}
 			if ev.Value > 0 {
 				n.scroll.zoom = ev.Value
 			}
@@ -6069,6 +6091,9 @@ func (n *node) events() driver.EventMask {
 		bit(driver.EventNative, n.native.event != nil)
 		bit(driver.EventNativeSize, true)
 		bit(driver.EventError, n.native.onError != nil)
+	}
+	if n.table != nil {
+		bit(driver.EventNative, true)
 	}
 	if n.shader != nil {
 		bit(driver.EventError, n.shader.onError != nil)

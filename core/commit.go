@@ -2113,7 +2113,7 @@ func (t *Tree) emitParts(n *node) bool {
 					return false
 				}
 			case driver.KindScroll:
-				if sc := n.scroll; sc != nil && t.nav == nil &&
+				if sc := n.scroll; sc != nil && t.nav == nil && n.table == nil && sc.on.onLoadMore == nil &&
 					!(devtools.Available && t.devDrawn != nil && n.bound != nil) &&
 					!sc.resend && !sc.flexContent && sc.sent.HeaderInset == 0 &&
 					sc.by == (Point{}) && sc.asked == (Point{}) && sc.to == nil &&
@@ -2127,7 +2127,11 @@ func (t *Tree) emitParts(n *node) bool {
 	first := !n.created
 	styled := false
 	if first {
-		t.items = append(t.items, driver.MountItem{Kind: driver.ItemCreate, ID: n.id, View: n.kind})
+		create := driver.MountItem{Kind: driver.ItemCreate, ID: n.id, View: n.kind}
+		if n.table != nil {
+			create.Value = driver.TableComponent
+		}
+		t.items = append(t.items, create)
 		if n.match != "" {
 			t.matchNew = append(t.matchNew, n)
 		}
@@ -2449,7 +2453,7 @@ func (t *Tree) emitParts(n *node) bool {
 		}
 		t.limitAnchor(n, &c)
 		t.emitScrollBy(n, true)
-		if fitted := n.fittedContent(&c); first || sc.content != sc.sentContent || fitted != sc.sentFitted {
+		if fitted := n.fittedContent(&c); n.table == nil && (first || sc.content != sc.sentContent || fitted != sc.sentFitted) {
 			sc.sentContent, sc.sentFitted = sc.content, fitted
 			t.items = append(t.items, driver.MountItem{Kind: driver.ItemScrollContent, ID: n.id, Size: fitted})
 		}
@@ -2472,6 +2476,10 @@ func (t *Tree) emitParts(n *node) bool {
 			}
 		}
 		t.emitScrollTo(n)
+		if n.table != nil {
+			t.emitTable(n, first)
+		}
+		t.scrollNearsEnd(n)
 	}
 	if sc := n.screen; sc != nil && (sc.native || sc.searchActive) && t.nav != nil {
 		t.nav.emitScreen(t, n)

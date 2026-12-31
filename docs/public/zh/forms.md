@@ -98,8 +98,43 @@ ui.NumberInput{Value: gravity.Get, OnChange: gravity.Set, Min: 0, Max: 100, Step
 
 - `CardStyle` 修改卡片；`DividerInset` 调整分隔线。
 - `LeadingWidth`、`TileSize` 和 `MinHeight` 调整行的尺寸。
-- `TileColor` 和 `IconColor` 设置图标及其底块的颜色，`ValueStyle` 设置值的样式，`Accessory: ui.FormRowAccessoryExternal` 在会离开应用的行末显示箭头。
-- 单选时，用 `base.RadioGroup` 包住分组，并给行设置 `Role: core.RoleRadio`。
+- `TileColor` 和 `IconColor` 设置图标及其底块的颜色，`SymbolFunc` 和 `IconColorFunc` 让图标跟随状态变化，`TitleMaxLines` 和 `DetailMaxLines` 限制行数，`ValueStyle` 设置值的样式，`Accessory: ui.FormRowAccessoryExternal` 在会离开应用的行末显示箭头。
+- `IconVariant: ui.FormRowIconPlain` 只用图标自己的颜色显示它，不带底块，适合表示状态的图标。
+- `Menu` 是行的右键菜单；`SwipeLeading` 和 `SwipeTrailing` 是滑动后露出的操作，屏幕阅读器也会提供它们。第一个操作是 `ui.SwipeActionDanger` 时，滑到底会直接运行它。
+- 单选时，用 `base.RadioGroup` 包住分组，并给行设置 `Role: core.RoleRadio` 和 `Accessory: ui.FormRowAccessoryCheck`，后者在 `Checked` 的行上显示勾选标记。在 `ui.FormList` 里不需要包这一层。
+
+## 整页的行
+
+`ui.FormList` 是由分组组成、可以滚动的页面：设置、表单，或按天分组的几千行。设置 `ui.Adapt{System: ui.SystemAuto}` 后，它在 iOS 上就是系统自己的表格 `UITableView`，单元格、滑动操作、菜单和大号文字都是系统的。在其他平台上它是 `ui` 的外观，较长的 `core.Each` 里的行在滚动进入视野时才构建。
+
+```go
+ui.FormList{
+	OnRefresh: reload, Refreshing: refreshing.Get,
+	OnLoadMore: nextPage, LoadingMore: loading.Get,
+	Children: []core.Node{
+		core.Each(days.Get, func(d Day) string { return d.Name }, func(cx *core.Scope, day func() Day, _ func() int) core.Node {
+			return ui.FormSection{TitleFunc: func() string { return day().Name }, Children: []core.Node{
+				core.Each(func() []Build { return day().Builds }, func(b Build) int { return b.ID }, func(cx *core.Scope, build func() Build, _ func() int) core.Node {
+					return ui.FormRow{
+						Icon: lucide.CircleCheck, Symbol: "checkmark.circle.fill", IconVariant: ui.FormRowIconPlain, IconColor: core.ColorSuccess,
+						TitleFunc: func() string { return build().Title }, DetailFunc: func() string { return build().Branch },
+						Value:         func() string { return build().Took },
+						OnPress:       func() { open(build().ID) },
+						Menu:          []core.Node{ui.MenuItem{Text: "复制链接", Symbol: "link", OnSelect: func() { copyLink(build()) }}},
+						SwipeTrailing: []ui.SwipeAction{{Label: "删除", Symbol: "trash", Variant: ui.SwipeActionDanger, OnPress: func() { remove(build().ID) }}},
+					}
+				}),
+			}}
+		}),
+	},
+}
+```
+
+- 它的子元素可以是 `ui.FormSection`、`ui.FormRow`、任何其他视图，以及增删它们的区域，例如 `core.Each` 和 `core.Show`。不是 `ui.FormRow` 的视图，例如 `ui.FormField` 或一段日志摘录，在 iOS 上显示在单元格里，与卡片同宽，高度由它自己决定。
+- 把 `Ref` 交给 `ui.NavHeader` 的 `Scroll`，就有大标题。`Ref.RevealKey(id, core.RevealOptions{})` 按键滚动到 `core.Each` 的某一行。
+- `OnLoadMore` 在接近末尾时运行；`LoadingMore` 返回 true 期间不运行，末尾显示加载指示。
+- 它的末尾会避开安全区、`ui.TabShell` 的悬浮标签栏和键盘：不要再为它们加内边距。
+- 用到系统单元格没有的功能的行，例如 `Leading`、`Below` 或 `Style`，在单元格里保持 `ui` 的外观。
 
 ## 校验
 

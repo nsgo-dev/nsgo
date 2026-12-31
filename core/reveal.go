@@ -35,6 +35,8 @@ type reveal struct {
 	n    *node
 	opts RevealOptions
 	box  *Bounds
+	// key, when set, names the row of an Each in n to reveal in its place.
+	key any
 }
 
 // Reveal scrolls every scroll view around the element until it shows,
@@ -59,11 +61,52 @@ func (r *Ref) RevealBox(box Bounds, opts RevealOptions) {
 	r.t.changed = true
 }
 
+// RevealKey scrolls the element, a Scroll or SystemList, until the row whose key in an Each inside it is key shows, as Reveal shows an element, whether that row has scrolled in before or not. A key no Each has scrolls nothing.
+func (r *Ref) RevealKey(key any, opts RevealOptions) {
+	if !r.placed() {
+		return
+	}
+	r.t.reveals = append(r.t.reveals, reveal{n: r.n, opts: opts, key: key})
+	r.t.changed = true
+}
+
+// rowOfKey is the row in n of an Each with key, or nil.
+func (t *Tree) rowOfKey(n *node, key any) *node {
+	if rowOf := t.eachRows[n]; rowOf != nil {
+		if row := rowOf(key); row != nil {
+			return row
+		}
+	}
+	for _, c := range n.children {
+		if row := t.rowOfKey(c, key); row != nil {
+			return row
+		}
+	}
+	return nil
+}
+
 // revealViews turns the reveals asked for into scrolls of the scroll
 // views around each view, from this commit's layout.
 func (t *Tree) revealViews() {
 	for _, rv := range t.reveals {
 		if rv.n != nil && !rv.n.deleted && !t.detached(rv.n) {
+			if rv.key != nil {
+				within := rv.n
+				if rv.n = t.rowOfKey(within, rv.key); rv.n == nil {
+					continue
+				}
+				if within.table != nil {
+					t.revealRow(within, rv.n, rv.opts)
+					continue
+				}
+				if rv.n.kind == 0 {
+					kids := rv.n.flatChildren()
+					if len(kids) == 0 {
+						continue
+					}
+					rv.n = kids[0]
+				}
+			}
 			box := Bounds{Size: rv.n.frame.Size}
 			if rv.box != nil {
 				box = *rv.box

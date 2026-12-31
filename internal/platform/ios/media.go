@@ -525,6 +525,9 @@ func (v *view) styleLayer(vs *driver.ViewStyle, bound uint16) {
 	if clipChanged {
 		v.redraw()
 	}
+	if v.table != nil {
+		v.table.paint()
+	}
 	if drawn.Transform != (driver.Transform{}) || drawn.Animation.Active() {
 		v.transformed = true
 	}
@@ -572,15 +575,19 @@ func (v *view) place(f driver.Bounds) {
 	} else {
 		v.layerGeom.ClearSize()
 	}
+	at := driver.Point{X: f.Origin.X + v.shift.X, Y: f.Origin.Y + v.shift.Y}
+	if v.up != nil && v.up.table != nil {
+		at = v.up.table.localOrigin(v)
+	}
 	transformed := v.styled && v.drawnStyle().Transform != (driver.Transform{})
 	if !transformed && v.bar == nil && v.kind != driver.KindScroll {
-		apple.MsgRect(v.native, selSetFrame, apple.Rect(float64(f.Origin.X+v.shift.X), float64(f.Origin.Y+v.shift.Y),
+		apple.MsgRect(v.native, selSetFrame, apple.Rect(float64(at.X), float64(at.Y),
 			float64(f.Size.Width), float64(f.Size.Height)))
 	} else {
 		b := objc.Send[apple.CGRect](v.native, selBounds)
 		b.Size = apple.CGSize{Width: float64(f.Size.Width), Height: float64(f.Size.Height)}
 		v.native.Send(sel("setBounds:"), b)
-		at := v.screenOrigin(driver.Point{X: f.Origin.X + v.shift.X, Y: f.Origin.Y + v.shift.Y})
+		at = v.screenOrigin(at)
 		v.native.Send(sel("setCenter:"), apple.CGPoint{X: float64(at.X + f.Size.Width/2), Y: float64(at.Y + f.Size.Height/2)})
 		if st := v.surface.stackOf(v); st != nil && st.shown == v {
 			st.fit(v)
@@ -716,6 +723,8 @@ func (s *surface) configureNative(v *view, c *driver.NativeConfig) {
 				factory = func(cx *driver.NativeContext) driver.NativeComponent { return newUISegmented(s, cx) }
 			case driver.ProgressComponent:
 				factory = newUIProgress
+			case driver.SpinnerComponent:
+				factory = newUISpinner
 			}
 		}
 		if factory == nil {

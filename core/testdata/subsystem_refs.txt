@@ -567,6 +567,7 @@ each.buildRow Tree
 each.buildRow Tree.mount
 each.buildRow Tree.within
 each.mount Tree
+each.mount Tree.eachRows
 each.mount Tree.newRegion
 each.mount Tree.placeholderSizers
 each.mount Tree.setChildren
@@ -2004,9 +2005,11 @@ Tree.syncContent node.hidden
 Tree.syncContent node.text
 Tree.syncContent nodeExtra.input
 Tree.syncContent nodeExtra.scroll
+Tree.syncContent nodeExtra.table
 Tree.syncContent scrollNode.config
 Tree.syncContent scrollNode.content
 Tree.syncContent scrollNode.contentEnd
+Tree.syncContent tableNode.content
 Tree.syncContent textNode.attachments
 Tree.syncContent textNode.box
 Tree.syncContent textNode.dropTextLayout
@@ -2047,7 +2050,9 @@ Tree.syncFramesWalk nodeExtra.follow
 Tree.syncFramesWalk nodeExtra.hosted
 Tree.syncFramesWalk nodeExtra.input
 Tree.syncFramesWalk nodeExtra.scroll
+Tree.syncFramesWalk nodeExtra.table
 Tree.syncFramesWalk scrollNode.content
+Tree.syncFramesWalk tableNode.tableFrame
 Tree.trackClassRelations Tree
 Tree.trackClassRelations Tree.relationScopes
 Tree.trackClassRelations Tree.relationSources
@@ -2306,12 +2311,15 @@ node.layoutStyle nodeExtra.hoist
 node.layoutStyle nodeExtra.input
 node.layoutStyle nodeExtra.screen
 node.layoutStyle nodeExtra.scroll
+node.layoutStyle nodeExtra.table
 node.layoutStyle screenNode.pad
 node.layoutStyle screenNode.titleFills
 node.layoutStyle screenNode.titleLaidWidth
 node.layoutStyle screenNode.view
 node.layoutStyle scrollNode.config
 node.layoutStyle scrollNode.contentGrow
+node.layoutStyle tableNode.left
+node.layoutStyle tableNode.right
 node.mirrorsContent node
 node.mirrorsContent node.rtl
 node.mirrorsContent nodeExtra.scroll
@@ -2439,6 +2447,10 @@ Scope.overlayPermission Tree.request
 Scope.overlays Scope.denied
 Scope.overlays serviceOverlay
 Screen TransitionShader
+SystemList.Render systemOrNothing
+SystemListAction MenuItem
+SystemListAvailable systemControlsOn
+SystemListRow MenuItem
 Tree OffscreenImage
 Tree SensorStream
 Tree SystemGestureOptions
@@ -2506,6 +2518,12 @@ Tree.baselineDescent canvasNode.em
 Tree.baselineDescent emNode.descentAt
 Tree.baselineDescent nativeNode.symbol
 Tree.baselineDescent symbolNode.descentAt
+Tree.cellActions MenuItem
+Tree.cellMenu MenuItem
+Tree.cellMenu Tree.viewMenuEntries
+Tree.cellMenu menuAction
+Tree.cellMenu moveMenuActions
+Tree.cellMenu sameMenu
 Tree.childrenChanged Tree.queuePeerParent
 Tree.clearTextSpans Tree.forgetSpanMenus
 Tree.commit Tree.Graph
@@ -2573,6 +2591,7 @@ Tree.emitParts viewMenu.dirty
 Tree.emitParts viewMenu.entries
 Tree.emitParts webNode.config
 Tree.emitParts webNode.sent
+Tree.forgetMenuEntries menuActionIDs
 Tree.forgetNativeParts canvasNode.fresh
 Tree.forgetNativeParts fxNode.fresh
 Tree.forgetNativeParts gpuNode.fresh
@@ -2621,6 +2640,7 @@ Tree.valueDropEvent DragSession.value
 attachmentCopyItem canvasNode.copyItem
 cloneCursorHeaders cloneImageSource
 handlers CanvasActionEvent
+mountedTable.mountIn Tree.enableNative
 newTree devSurface
 newTree unwrapPlatform
 node.events fxNode.onError

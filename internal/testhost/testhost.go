@@ -275,6 +275,20 @@ type PlacedViewsSurface interface {
 	PlacedViews(ids []driver.NodeID) (map[driver.NodeID]driver.Point, error)
 }
 
+// HeaderButtonSurface is a surface whose header shows buttons of the system in the place of the app's (driver.ScreenConfig.RightSymbols).
+type HeaderButtonSurface interface {
+	// HeaderButton returns the surface point of the middle of the system's button that stands for view id, and false while none shows.
+	HeaderButton(id driver.NodeID) (driver.Point, bool)
+}
+
+// TableSurface is a surface with the platform's own list (driver.TableComponent), which places its rows itself.
+type TableSurface interface {
+	// TableRows returns the frames, in the content of the list that view table is, of the rows that show, by their IDs, and the size of the content, and false while the list does not show.
+	TableRows(table driver.NodeID) (rows map[driver.NodeID]driver.Bounds, content driver.Size, shown bool)
+	// TableButton returns the surface point of the middle of the button that a swipe on a row of the list revealed for its action label.
+	TableButton(table driver.NodeID, label string) (driver.Point, bool)
+}
+
 // SplitSurface is a surface whose platform shows the app's split views itself, a collapsed one a column at a time, which the engine does not know: a UISplitViewController's.
 type SplitSurface interface {
 	// CoveredColumns returns the views of the columns that collapsed splits do not show.

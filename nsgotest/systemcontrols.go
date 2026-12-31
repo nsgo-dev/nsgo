@@ -6,7 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// sizeSystemControl has a system button, segmented control or progress bar ask for about the size UIKit gives it, as its component does on a device, so a headless test sees one whose style leaves its size open.
+// sizeSystemControl has a system button, switch, segmented control, progress bar or spinner ask for about the size UIKit gives it, as its component does on a device, so a headless test sees one whose style leaves its size open.
 func (a *App) sizeSystemControl(v *View) {
 	var size driver.Size
 	const letter = 9
@@ -26,8 +26,15 @@ func (a *App) sizeSystemControl(v *View) {
 		for _, s := range items {
 			size.Width += driver.Points(24 + letter*utf8.RuneCountInString(s.Title))
 		}
+	case driver.SwitchComponent:
+		size = driver.Size{Width: 51, Height: 31}
 	case driver.ProgressComponent:
 		size.Height = 4
+	case driver.SpinnerComponent:
+		size = driver.Size{Width: 20, Height: 20}
+		if v.NativeProps["size"] == "large" {
+			size = driver.Size{Width: 37, Height: 37}
+		}
 	default:
 		return
 	}

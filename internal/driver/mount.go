@@ -84,7 +84,7 @@ const (
 type ItemKind uint8
 
 const (
-	// ItemCreate makes a detached view of Kind for ID.
+	// ItemCreate makes a detached view of Kind for ID. A Value names the component that lays out a scroll view's content (TableComponent).
 	ItemCreate ItemKind = iota + 1
 	// ItemInsert inserts or moves ID into Parent, below sibling Before
 	// (on top when 0). Siblings rather than indices, so views a platform

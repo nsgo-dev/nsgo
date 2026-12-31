@@ -15,6 +15,13 @@ type barSurface struct {
 	recordingSurface
 	places map[driver.NodeID]driver.Point
 	err    error
+	// buttons are the middles of the system's buttons that stand for views.
+	buttons map[driver.NodeID]driver.Point
+}
+
+func (s *barSurface) HeaderButton(id driver.NodeID) (driver.Point, bool) {
+	at, ok := s.buttons[id]
+	return at, ok
 }
 
 func (s *barSurface) PlacedViews(ids []driver.NodeID) (map[driver.NodeID]driver.Point, error) {
@@ -67,6 +74,16 @@ func TestTargetFindsHeaderViewsInTheSystemBar(t *testing.T) {
 	if v := a.pressableAt(driver.Point{X: 200, Y: 400}); v != a.Find("id:under") {
 		t.Errorf("the point below the bar finds %v, want the content", v)
 	}
+
+	// The bar shows a button of the system's in the place of one of the app's.
+	surface.places = map[driver.NodeID]driver.Point{screen.Left: {X: 16, Y: 50}}
+	surface.buttons = map[driver.NodeID]driver.Point{add.ID: {X: 372, Y: 72}}
+	a.Settle()
+	a.Press("id:add")
+	if at := surface.presses[len(surface.presses)-1]; at != surface.buttons[add.ID] {
+		t.Errorf("the press landed at %v, want the system's button at %v", at, surface.buttons[add.ID])
+	}
+	surface.buttons = nil
 
 	// The bar no longer shows the trailing view: its place is unknown, so no step may act for it.
 	presses := len(surface.presses)

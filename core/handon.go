@@ -190,7 +190,7 @@ func handsOn(n *node) bool {
 	}
 	return x.anim == nil && x.match == "" && x.follow == nil && x.hoist == nil && len(x.hosted) == 0 &&
 		x.attach == nil && x.screen == nil && x.list == nil && x.canvas == nil && x.gpu == nil && x.shader == nil &&
-		x.fx == nil && x.web == nil && x.video == nil && x.native == nil && x.accessory == nil && x.pip == nil &&
+		x.fx == nil && x.web == nil && x.video == nil && x.native == nil && x.table == nil && x.accessory == nil && x.pip == nil &&
 		x.place == nil && x.held == nil && x.elemState == nil && x.selection == nil && x.edgeBar == nil &&
 		x.cursorPixels == nil && x.drop == nil
 }

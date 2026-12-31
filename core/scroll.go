@@ -61,6 +61,8 @@ type scrollSpec struct {
 	onMomentum      func(ScrollEvent)
 	onMomentumEnd   func(ScrollEvent)
 	onScrollEnd     func(ScrollEvent)
+	onLoadMore      func()
+	loadingMore     func() bool
 	virtualRange    func() ScrollRange
 	onVirtualScroll func(float64)
 	// Zooming, for Scroll only.
@@ -153,6 +155,14 @@ func (t *Tree) bindScrollSpec(cx *Scope, n *node, s scrollSpec) {
 			}
 		})
 	}
+	if f := s.loadingMore; f != nil && s.onLoadMore != nil {
+		cx.renderEffect(func() {
+			if on := f(); on != sc.loadingMore {
+				sc.loadingMore = on
+				t.touch(n)
+			}
+		})
+	}
 	if f := s.zoomFunc; f != nil {
 		cx.renderEffect(func() {
 			if z := sc.config.ClampZoom(zoomOr(f(), 1)); z != sc.config.ZoomScale {
@@ -178,6 +188,25 @@ func (t *Tree) bindScrollSpec(cx *Scope, n *node, s scrollSpec) {
 	}
 	if s.offset != (Point{}) {
 		t.scrollTo(n, s.offset, false)
+	}
+}
+
+// scrollNearsEnd runs scroll view n's OnLoadMore as the end of its content comes within a viewport of what shows, once for each length of the content until it scrolls away, and not while LoadingMore.
+func (t *Tree) scrollNearsEnd(n *node) {
+	sc := n.scroll
+	if sc.on.onLoadMore == nil || sc.loadingMore || n.hidden || n.table != nil && n.table.laid != n.table.rev {
+		return
+	}
+	at, seen, length := sc.Offset.Y, n.frame.Size.Height, sc.content.Height*Points(sc.zoom)
+	if sc.config.Horizontal {
+		at, seen, length = sc.Offset.X, n.frame.Size.Width, sc.content.Width*Points(sc.zoom)
+	}
+	switch {
+	case seen <= 0 || length <= 0 || at+seen < length-seen:
+		sc.loadedAt = 0
+	case sc.loadedAt != length:
+		sc.loadedAt = length
+		t.after(n, sc.on.onLoadMore)
 	}
 }
 

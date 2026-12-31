@@ -809,6 +809,9 @@ type Scroll struct {
 	// indicator, which PullValue animates.
 	OnRefresh  func()
 	Refreshing func() bool
+	// OnLoadMore runs as the end of the content comes within a viewport of what shows, for the next page: once for each length of the content until it scrolls away from the end, and not while LoadingMore returns true.
+	OnLoadMore  func()
+	LoadingMore func() bool
 	// PullValue follows how far the content is pulled past its top on
 	// the platform's main thread: 0 at rest, the indicator's room while
 	// it refreshes. Draw an indicator of the app's own over the top of

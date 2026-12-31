@@ -423,6 +423,10 @@ func (n *node) layoutStyle() layout.Style {
 		// The content goes below the system header.
 		l.Padding.Top = layout.Px(float32(validEdge(s.Padding.Top, false) + sc.pad))
 	}
+	if tb := n.table; tb != nil {
+		// The views in its rows are as wide as its cards, one under the other until it reports where they are.
+		l.Padding = layout.Rect[layout.Length]{Left: layout.Px(float32(tb.left)), Right: layout.Px(float32(tb.right)), Top: layout.Px(0), Bottom: layout.Px(0)}
+	}
 	l.Border = edgesLayout(s.borders(), 0, false)
 	rowGap, colGap := s.Gap, s.Gap
 	if s.RowGap != 0 {
@@ -894,6 +898,10 @@ func (t *Tree) syncFramesWalk(n *node, ancestorMoved bool) {
 		ancestorMoved = false
 	}
 	mirror := n.mirrorsContent()
+	if n.table != nil {
+		// Its rows hold these views at their sizes.
+		t.mark(n)
+	}
 	for _, c := range n.flatChildren() {
 		l := c.roundedLayout()
 		f := Bounds{
@@ -902,6 +910,9 @@ func (t *Tree) syncFramesWalk(n *node, ancestorMoved bool) {
 		}
 		if mirror {
 			f.Origin.X = n.scroll.content.Width - f.Origin.X - f.Size.Width
+		}
+		if n.table != nil {
+			f = n.table.tableFrame(c, f)
 		}
 		if c.style.Position == Absolute {
 			// Layout placed it in its containing block, past the static
@@ -1005,6 +1016,8 @@ func (t *Tree) syncContent(n *node) bool {
 	case n.scroll != nil:
 		var c Size
 		switch {
+		case n.table != nil:
+			c = Size{Width: Points(l.Size.Width), Height: n.table.content.Height}
 		case n.scroll.config.Zooms():
 			c = Size{Width: Points(l.Size.Width + l.ScrollWidth()), Height: Points(l.Size.Height + l.ScrollHeight())}
 			if n.scroll.config.CenterContent && !n.hidden {
@@ -1015,7 +1028,11 @@ func (t *Tree) syncContent(n *node) bool {
 		default:
 			c = Size{Width: Points(l.Size.Width), Height: Points(l.Size.Height + l.ScrollHeight())}
 		}
-		if end := Points(l.ScrollableOverflow.Bottom + l.Border.Top + l.Border.Bottom); c != n.scroll.content || end != n.scroll.contentEnd {
+		end := Points(l.ScrollableOverflow.Bottom + l.Border.Top + l.Border.Bottom)
+		if n.table != nil {
+			end = c.Height
+		}
+		if c != n.scroll.content || end != n.scroll.contentEnd {
 			n.scroll.content, n.scroll.contentEnd = c, end
 			t.invalidatePageOrigins()
 			t.mark(n)

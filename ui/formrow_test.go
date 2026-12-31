@@ -293,7 +293,11 @@ func TestFormRowAccessory(t *testing.T) {
 			var tile, end *core.Icon
 			startSystem(t, env, func(cx *core.Scope) core.Node {
 				var children []core.Node
-				switch n := c.row.Render(cx).(type) {
+				row := c.row.Render(cx)
+				if cell, ok := row.(core.SystemListRow); ok {
+					row = cell.Else(cx)
+				}
+				switch n := row.(type) {
 				case core.View:
 					children = n.Children
 				case base.Button:

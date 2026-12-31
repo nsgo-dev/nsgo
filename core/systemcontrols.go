@@ -54,6 +54,37 @@ func (s SystemSegmented) native(cx *Scope) Node {
 		}}
 }
 
+// SystemSpinner is the platform's own mark of work of unknown length: a UIActivityIndicatorView on iOS, a native component the backend registers; ui.Spinner shows it there under ui.Adapt.System. Elsewhere it shows nothing, and SystemSpinnerAvailable says whether it shows. Its size is the system's.
+type SystemSpinner struct {
+	Large bool
+	// Tint colors it, the system's gray when nil.
+	Tint      func() Color
+	Label     string
+	LabelFunc func() string
+	Style     Style
+	TestID    string
+}
+
+// SystemSpinnerAvailable reports whether the platform has a SystemSpinner: iOS, not a watch or a TV.
+func SystemSpinnerAvailable(cx *Scope) bool { return systemControlsOn(cx) }
+
+// Render implements Node.
+func (s SystemSpinner) Render(cx *Scope) Node { return systemOrNothing(cx, s.TestID, s.native) }
+
+func (s SystemSpinner) native(cx *Scope) Node {
+	return Native{Component: driver.SpinnerComponent, Style: s.Style, Label: s.Label, LabelFunc: s.LabelFunc, TestID: s.TestID, role: RoleProgressBar, control: true,
+		PropsFunc: func() map[string]any {
+			props := map[string]any{}
+			if s.Large {
+				props["size"] = "large"
+			}
+			if s.Tint != nil {
+				props["tint"] = cx.ResolveColor(s.Tint())
+			}
+			return props
+		}}
+}
+
 // SystemProgress is the platform's own bar of how far a task is: a UIProgressView on iOS, a native component the backend registers; ui.Progress and ui.Meter show it there under ui.Adapt.System. Elsewhere it shows nothing, and SystemProgressAvailable says whether it shows.
 type SystemProgress struct {
 	// Value is from 0 to 1.

@@ -193,6 +193,7 @@ type view struct {
 	// split is the split that shows this box of a column in its own
 	// controllers rather than in the box's parent (split.go).
 	split       *splitView
+	table       *tableView
 	style       *driver.ViewStyle
 	animated    driver.AnimatedValues
 	bound       uint16
@@ -312,6 +313,7 @@ type surface struct {
 	// resizedScrolls are checked after the current batch or animation step;
 	// scrollFollows are scroll views finishing a deferred ItemScrollTo across a shrinking layout motion.
 	resizedScrolls []*view
+	tables         []*tableView // those the batch touched (settleTables)
 	scrollFollows  map[*view]bool
 	// dragHandoff and handoffGlide coordinate horizontal drags past a nested
 	// scroll view's edge into an enclosing horizontal scroll view (scrollhandoff.go).
@@ -2017,6 +2019,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 		if len(s.splits) > 0 {
 			s.settleSplits()
 		}
+		if len(s.tables) > 0 {
+			s.settleTables()
+		}
 		s.settleSymbols()
 	}()
 	type activeChange struct {
@@ -2055,7 +2060,11 @@ func (s *surface) apply(b *driver.MountBatch) {
 			for len(s.views) <= int(it.ID) {
 				s.views = append(s.views, nil)
 			}
-			s.views[it.ID] = s.create(it.View, it.ID)
+			if nh := natives.Load(); it.Value == driver.TableComponent && nh != nil {
+				s.views[it.ID] = s.createWith(it.View, it.ID, nh.newTable)
+			} else {
+				s.views[it.ID] = s.create(it.View, it.ID)
+			}
 			continue
 		case driver.ItemPictureInPictureCommand:
 			if it.Count == driver.PictureInPictureRestored {
@@ -2448,6 +2457,13 @@ func (s *surface) apply(b *driver.MountBatch) {
 				s.appear(v, it.Transition())
 				break
 			}
+			if t := parentView.table; t != nil {
+				// A row's view shows in its cell.
+				t.moved = true
+				s.touchTable(t)
+				s.appear(v, it.Transition())
+				break
+			}
 			parent := s.views[it.Parent].children()
 			var before *view
 			var next objc.ID
@@ -2656,6 +2672,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			at := objc.Send[apple.CGPoint](v.native, selContentOffset)
 			v.native.Send(sel("setContentOffset:animated:"), to, it.Animated)
+			if !it.Animated && v.table != nil {
+				to = v.table.land(to, to.Y > end.Y-1)
+			}
 			if !it.Animated && v.sc != nil {
 				v.sc.at = driver.Point{X: driver.Points(to.X), Y: driver.Points(to.Y)}
 				if to != at {
@@ -2933,19 +2952,26 @@ func (v *view) viewProps() *driver.ViewProps {
 }
 
 func (s *surface) create(kind driver.ViewKind, id driver.NodeID) *view {
+	return s.createWith(kind, id, nil)
+}
+
+// createWith makes the view of id, whose native view is native's when set.
+func (s *surface) createWith(kind driver.ViewKind, id driver.NodeID, native func(*view)) *view {
 	// A new view has the default style and no props or events: the core
 	// sends them only when they differ.
 	v := &view{surface: s, id: id, kind: kind, style: &driver.DefaultViewStyle,
 		drawn: &driver.DefaultViewStyle, props: &driver.ZeroViewProps, born: s.batch}
-	switch kind {
-	case driver.KindScroll:
+	switch {
+	case native != nil:
+		native(v)
+	case kind == driver.KindScroll:
 		v.native = objc.ID(classScroll).Send(selNew)
 		newScroll(v)
 		// It shows only what it scrolls to.
 		v.native.Send(sel("setClipsToBounds:"), true)
-	case driver.KindInput:
+	case kind == driver.KindInput:
 		v.newInput()
-	case driver.KindText:
+	case kind == driver.KindText:
 		v.native = objc.ID(apple.Msg(objc.ID(classText), selNew))
 	default:
 		v.native = objc.ID(apple.Msg(objc.ID(classView), selNew))
@@ -3010,6 +3036,10 @@ func (s *surface) delete(v *view, kept bool) {
 			}
 		}
 	}
+	if v.table != nil {
+		v.table.close()
+	}
+	forgetRowView(v)
 	if v.sheet != nil {
 		s.dismissSheet(v)
 		defer s.updateOrientations()

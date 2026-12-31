@@ -76,6 +76,9 @@ func (t *Tree) forgetNativeParts(n *node) {
 	if n.native != nil {
 		n.native.sent, n.native.bound, n.native.named = nil, nil, false
 	}
+	if n.table != nil {
+		n.table.named = false
+	}
 	if n.screen != nil {
 		n.screen.sentOK = false
 	}

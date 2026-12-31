@@ -89,6 +89,10 @@ type View struct {
 	Component      string
 	NativeProps    map[string]any
 	NativeCommands []NativeCommand
+	// table is the rows of a system list (core.SystemList), and row the row a view the model made for one shows, in rowTable.
+	table    *tableModel
+	row      *driver.TableRow
+	rowTable *View
 	// systemSize is the size a system control last asked for (sizeSystemControl).
 	systemSize driver.Size
 	// Animated are the values of the animated properties bound to the
@@ -862,7 +866,11 @@ func (a *App) apply(b *driver.MountBatch) {
 		}
 		switch it.Kind {
 		case driver.ItemCreate:
-			a.views[it.ID] = &View{ID: it.ID, Kind: viewKind(it.View), Style: viewStyle(driver.DefaultViewStyle), anim: a.anim}
+			v = &View{ID: it.ID, Kind: viewKind(it.View), Style: viewStyle(driver.DefaultViewStyle), anim: a.anim}
+			if it.Value == driver.TableComponent {
+				v.Component, v.table = it.Value, &tableModel{dirty: true}
+			}
+			a.views[it.ID] = v
 		case driver.ItemDelete:
 			if v != nil {
 				v.releaseDrawing()
@@ -904,6 +912,11 @@ func (a *App) apply(b *driver.MountBatch) {
 			p := a.views[it.Parent]
 			if p == nil {
 				a.t.Fatalf("nsgotest: ItemInsert for view %d names unknown parent %d", it.ID, it.Parent)
+			}
+			if p.table != nil {
+				// A row takes it.
+				v.Parent, p.table.dirty = p, true
+				break
 			}
 			at := len(p.Children)
 			for i, c := range p.Children {
@@ -951,6 +964,7 @@ func (a *App) apply(b *driver.MountBatch) {
 				v.ShownFrame = it.Frame
 			}
 			v.framed = true
+			v.touchTable()
 			resized = append(resized, v)
 			screensChanged = true
 		case driver.ItemMatch:
@@ -1149,6 +1163,9 @@ func (a *App) apply(b *driver.MountBatch) {
 			v.Seeks = append(v.Seeks, it.Time)
 		case driver.ItemNative:
 			v.Component = it.Native().Component
+			if t, ok := it.Native().Props["table"].(*driver.Table); ok && v.table != nil {
+				v.table.table, v.table.dirty = t, true
+			}
 			if v.NativeProps == nil {
 				v.NativeProps = map[string]any{}
 			}
@@ -1167,6 +1184,9 @@ func (a *App) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemNativeCommand:
 			v.NativeCommands = append(v.NativeCommands, NativeCommand{it.Value, it.Data()})
+			if to, ok := it.Data().(driver.TableReveal); ok {
+				a.revealTableRow(v, to)
+			}
 		case driver.ItemHotKeys:
 			// As the desktop platforms do, a combination the app registered already is taken.
 			held := map[string]bool{}
@@ -1850,6 +1870,7 @@ func (a *App) apply(b *driver.MountBatch) {
 		a.giveFocusBack(modalsClosed)
 	}
 	a.syncGPUViews(gpuConfigured, resized)
+	a.settleTables()
 	// When content shrinks or the viewport grows, pull an offset past the new end back after the batch's scroll commands keep the visible content in place.
 	for _, v := range resized {
 		if a.views[v.ID] != v {
