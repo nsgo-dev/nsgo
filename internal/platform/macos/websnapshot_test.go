@@ -30,6 +30,7 @@ func TestWebSnapshotRendersThePage(t *testing.T) {
 	const tallPage = `<!doctype html><body style="margin:0"><div style="height:10000px;background:#f00"></div><div style="height:10000px;background:#00f"></div></body>`
 	type shot struct {
 		name string
+		opts core.WebSnapshot
 		img  image.Image
 		err  error
 	}
@@ -44,10 +45,10 @@ func TestWebSnapshotRendersThePage(t *testing.T) {
 				return
 			}
 			pending := 0
-			take := func(name string, ref *core.Ref, full bool) {
+			take := func(name string, ref *core.Ref, opts core.WebSnapshot) {
 				pending++
-				ref.Snapshot(core.WebSnapshot{FullPage: full}, func(data []byte, err error) {
-					s := shot{name: name, err: err}
+				ref.Snapshot(opts, func(data []byte, err error) {
+					s := shot{name: name, opts: opts, err: err}
 					if err == nil {
 						s.img, s.err = png.Decode(bytes.NewReader(data))
 					}
@@ -57,10 +58,17 @@ func TestWebSnapshotRendersThePage(t *testing.T) {
 					}
 				})
 			}
-			take("inside, viewport", &inside, false)
-			take("inside, full page", &inside, true)
-			take("outside, full page", &outside, true)
-			take("tall, full page", &tall, true)
+			take("inside, viewport", &inside, core.WebSnapshot{})
+			take("inside, viewport, width 100", &inside, core.WebSnapshot{Width: 100})
+			take("inside, viewport, width -50", &inside, core.WebSnapshot{Width: -50})
+			take("inside, viewport, width 500", &inside, core.WebSnapshot{Width: 500})
+			take("outside, viewport, width 100", &outside, core.WebSnapshot{Width: 100})
+			take("inside, full page", &inside, core.WebSnapshot{FullPage: true})
+			take("inside, full page, width 100", &inside, core.WebSnapshot{FullPage: true, Width: 100})
+			take("inside, full page, width -50", &inside, core.WebSnapshot{FullPage: true, Width: -50})
+			take("inside, full page, width 500", &inside, core.WebSnapshot{FullPage: true, Width: 500})
+			take("outside, full page", &outside, core.WebSnapshot{FullPage: true})
+			take("tall, full page", &tall, core.WebSnapshot{FullPage: true})
 			pending++
 			outside.Snapshot(core.WebSnapshot{PDF: true}, func(data []byte, err error) {
 				pdf, pdfErr = data, err
@@ -81,8 +89,8 @@ func TestWebSnapshotRendersThePage(t *testing.T) {
 	watchdog := time.AfterFunc(30*time.Second, func() { panic("the web views did not answer their snapshots") })
 	defer watchdog.Stop()
 	onMain(func() { Run(app, Options{Title: "Web snapshot", Width: 400, Height: 300}) })
-	if len(shots) != 4 {
-		t.Fatalf("%d snapshots answered, want 4", len(shots))
+	if len(shots) != 11 {
+		t.Fatalf("%d snapshots answered, want 11", len(shots))
 	}
 	if pdfErr != nil {
 		t.Fatalf("PDF: %v", pdfErr)
@@ -90,15 +98,40 @@ func TestWebSnapshotRendersThePage(t *testing.T) {
 	if pages, width, height, err := testhost.PDFPages(pdf); err != nil || pages != 1 || width > 201 || width < 180 || height < 3999 || height > 4001 {
 		t.Errorf("the PDF has %d pages, the first %gx%g points (%v), want one of 200x4000", pages, width, height, err)
 	}
-	// The viewport shot is the view's whole width, so it gives the backing scale. A full-page shot is the document's width, which is narrower by the vertical scroll bar when the system shows legacy scroll bars, as it does on a Mac without a trackpad.
-	scale := 0.0
+	byName := map[string]shot{}
 	for _, s := range shots {
-		if s.name == "inside, viewport" && s.err == nil {
-			scale = float64(s.img.Bounds().Dx()) / 200
-		}
+		byName[s.name] = s
 	}
+	// The viewport shot is the view's whole width, so it gives the backing scale. A full-page shot is the document's width, which is narrower by the vertical scroll bar when the system shows legacy scroll bars, as it does on a Mac without a trackpad.
+	vp := byName["inside, viewport"]
+	if vp.err != nil || vp.img == nil {
+		t.Fatalf("the viewport snapshot gave no image: %v", vp.err)
+	}
+	scale := float64(vp.img.Bounds().Dx()) / 200
 	if scale == 0 {
-		t.Fatal("the viewport snapshot gave no image")
+		t.Fatal("the viewport snapshot gave zero width")
+	}
+	fp := byName["inside, full page"]
+	if fp.err != nil || fp.img == nil {
+		t.Fatalf("the full-page snapshot gave no image: %v", fp.err)
+	}
+	checkColors := func(name string, img image.Image, full bool) {
+		b := img.Bounds()
+		at := func(y int) string {
+			r, g, bl, _ := img.At(b.Dx()/2, y).RGBA()
+			return fmt.Sprintf("%02x%02x%02x", r>>8, g>>8, bl>>8)
+		}
+		if top := at(1); top != "ff0000" {
+			t.Errorf("%s: the top is #%s, want #ff0000", name, top)
+		}
+		if full {
+			if above, below := at(b.Dy()/2-4), at(b.Dy()/2+4); above != "ff0000" || below != "0000ff" {
+				t.Errorf("%s: the middle goes from #%s to #%s, want from #ff0000 to #0000ff", name, above, below)
+			}
+			if bottom := at(b.Dy() - 2); bottom != "0000ff" {
+				t.Errorf("%s: the bottom is #%s, want #0000ff", name, bottom)
+			}
+		}
 	}
 	for _, s := range shots {
 		if s.err != nil {
@@ -106,33 +139,48 @@ func TestWebSnapshotRendersThePage(t *testing.T) {
 			continue
 		}
 		b := s.img.Bounds()
-		wantHeight := 150 * scale
-		if s.name != "inside, viewport" {
-			wantHeight = 4000 * scale
+		switch s.name {
+		case "inside, viewport":
+			if diff := float64(b.Dy()) - 150*scale; diff < -2 || diff > 2 {
+				t.Errorf("%s: %dx%d pixels, want height %g", s.name, b.Dx(), b.Dy(), 150*scale)
+			}
+		case "inside, viewport, width -50", "inside, viewport, width 500":
+			if b != vp.img.Bounds() {
+				t.Errorf("%s: %dx%d pixels, want viewport size %dx%d", s.name, b.Dx(), b.Dy(), vp.img.Bounds().Dx(), vp.img.Bounds().Dy())
+			}
+		case "inside, viewport, width 100", "outside, viewport, width 100":
+			wantW, wantH := 100*scale, 75*scale
+			if dw := float64(b.Dx()) - wantW; dw < -2 || dw > 2 {
+				t.Errorf("%s: %dx%d pixels, want width %g", s.name, b.Dx(), b.Dy(), wantW)
+			}
+			if dh := float64(b.Dy()) - wantH; dh < -2 || dh > 2 {
+				t.Errorf("%s: %dx%d pixels, want height %g", s.name, b.Dx(), b.Dy(), wantH)
+			}
+		case "inside, full page", "outside, full page", "tall, full page":
+			wantHeight := 4000 * scale
 			if s.name == "tall, full page" {
 				wantHeight = 20000 * scale
 			}
 			if w := float64(b.Dx()); w > 200*scale+2 || w < 180*scale-2 {
 				t.Errorf("%s: %dx%d pixels, want a width between %g and %g", s.name, b.Dx(), b.Dy(), 180*scale, 200*scale)
 			}
-		}
-		if diff := float64(b.Dy()) - wantHeight; diff < -2 || diff > 2 {
-			t.Errorf("%s: %dx%d pixels, want a height of %g", s.name, b.Dx(), b.Dy(), wantHeight)
-		}
-		at := func(y int) string {
-			r, g, bl, _ := s.img.At(b.Dx()/2, y).RGBA()
-			return fmt.Sprintf("%02x%02x%02x", r>>8, g>>8, bl>>8)
-		}
-		if top := at(1); top != "ff0000" {
-			t.Errorf("%s: the top is #%s, want #ff0000", s.name, top)
-		}
-		if s.name != "inside, viewport" {
-			if above, below := at(b.Dy()/2-4), at(b.Dy()/2+4); above != "ff0000" || below != "0000ff" {
-				t.Errorf("%s: the middle goes from #%s to #%s, want from #ff0000 to #0000ff", s.name, above, below)
+			if diff := float64(b.Dy()) - wantHeight; diff < -2 || diff > 2 {
+				t.Errorf("%s: %dx%d pixels, want a height of %g", s.name, b.Dx(), b.Dy(), wantHeight)
 			}
-			if bottom := at(b.Dy() - 2); bottom != "0000ff" {
-				t.Errorf("%s: the bottom is #%s, want #0000ff", s.name, bottom)
+		case "inside, full page, width -50", "inside, full page, width 500":
+			if b != fp.img.Bounds() {
+				t.Errorf("%s: %dx%d pixels, want full-page size %dx%d", s.name, b.Dx(), b.Dy(), fp.img.Bounds().Dx(), fp.img.Bounds().Dy())
+			}
+		case "inside, full page, width 100":
+			wantW := 100 * scale
+			wantH := float64(fp.img.Bounds().Dy()) * wantW / float64(fp.img.Bounds().Dx())
+			if dw := float64(b.Dx()) - wantW; dw < -2 || dw > 2 {
+				t.Errorf("%s: %dx%d pixels, want width %g", s.name, b.Dx(), b.Dy(), wantW)
+			}
+			if dh := float64(b.Dy()) - wantH; dh < -2 || dh > 2 {
+				t.Errorf("%s: %dx%d pixels, want proportional height %g", s.name, b.Dx(), b.Dy(), wantH)
 			}
 		}
+		checkColors(s.name, s.img, s.opts.FullPage)
 	}
 }

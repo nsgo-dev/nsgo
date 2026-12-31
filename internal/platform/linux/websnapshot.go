@@ -9,6 +9,8 @@ import (
 	"image/png"
 	"unsafe"
 
+	xdraw "golang.org/x/image/draw"
+
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
@@ -35,6 +37,7 @@ func (w *window) snapshotWeb(v *view, req *webSnapshotRequest) {
 	if req.opts.FullPage {
 		region = regionFullDocument
 	}
+	reqWidth := req.opts.Width
 	webkitWebViewGetSnapshot(v.web.widget, region, 0, 0, cbAsync, async(func(page, result uintptr) {
 		var gerr uintptr
 		texture := webkitWebViewGetSnapshotFinish(page, result, uintptr(unsafe.Pointer(&gerr)))
@@ -54,6 +57,16 @@ func (w *window) snapshotWeb(v *view, req *webSnapshotRequest) {
 			fail(errors.New("linux: the web view rendered no pixels"))
 			return
 		}
+		scale := float64(gtkWidgetGetScaleFactor(page))
+		if scale <= 0 && w.surface != 0 {
+			scale = float64(gtkWidgetGetScaleFactor(w.surface))
+		}
+		if scale <= 0 {
+			scale = float64(w.env.PixelRatio)
+		}
+		if scale <= 0 {
+			scale = 1
+		}
 		img := image.NewRGBA(image.Rect(0, 0, width, height))
 		gdkTextureDownload(texture, unsafe.Pointer(&img.Pix[0]), uintptr(img.Stride))
 		go func() {
@@ -61,9 +74,21 @@ func (w *window) snapshotWeb(v *view, req *webSnapshotRequest) {
 			for i := 0; i < len(img.Pix); i += 4 {
 				img.Pix[i], img.Pix[i+2] = img.Pix[i+2], img.Pix[i]
 			}
+			img = scaleWebSnapshot(img, scale, reqWidth)
 			var data bytes.Buffer
 			err := png.Encode(&data, img)
 			dispatch(driver.CaptureResult(req.count, data.Bytes(), err))
 		}()
 	}))
+}
+
+// scaleWebSnapshot shrinks img on the worker when width points at scale is narrower than img; otherwise it returns img unchanged.
+func scaleWebSnapshot(img *image.RGBA, scale float64, width driver.Points) *image.RGBA {
+	dstW, dstH, ok := driver.WebSnapshotSize(img.Bounds().Dx(), img.Bounds().Dy(), scale, width)
+	if !ok {
+		return img
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+	xdraw.BiLinear.Scale(dst, dst.Rect, img, img.Bounds(), xdraw.Src, nil)
+	return dst
 }

@@ -7,7 +7,7 @@ import java.util.function.BiConsumer;
 final class SurfaceCapture {
     private SurfaceCapture() {}
 
-    static void drawScrolled(View view, BiConsumer<byte[], String> done) {
+    static void drawScrolled(View view, float widthPoints, float density, BiConsumer<byte[], String> done) {
         done.accept(null, "stub");
     }
 }

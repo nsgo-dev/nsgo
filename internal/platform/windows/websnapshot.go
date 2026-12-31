@@ -46,7 +46,7 @@ func (wv *webView) snapshot(req *webSnapshotRequest) {
 			wv.answer(driver.CaptureResult(req.count, png, err))
 		})
 	}
-	if !req.opts.FullPage {
+	if !req.opts.FullPage && !driver.WebSnapshotWidthValid(req.opts.Width) {
 		capture(`{"format":"png"}`)
 		return
 	}
@@ -55,13 +55,66 @@ func (wv *webView) snapshot(req *webSnapshotRequest) {
 			fail(err)
 			return
 		}
-		size, err := cssContentSize(data)
+		params, err := snapshotCaptureParams(data, req.opts)
 		if err != nil {
 			fail(err)
 			return
 		}
-		capture(fmt.Sprintf(`{"format":"png","captureBeyondViewport":true,"clip":{"x":0,"y":0,"width":%g,"height":%g,"scale":1}}`, size.Width, size.Height))
+		capture(params)
 	})
+}
+
+// snapshotCaptureParams builds Page.captureScreenshot's JSON parameters from Page.getLayoutMetrics's answer, scaling down via clip.scale when opts.Width is narrower than the captured width.
+func snapshotCaptureParams(metrics string, opts driver.WebSnapshot) (string, error) {
+	if opts.FullPage {
+		size, err := cssContentSize(metrics)
+		if err != nil {
+			return "", err
+		}
+		scale := driver.WebSnapshotScale(float64(size.Width), opts.Width)
+		return fmt.Sprintf(`{"format":"png","captureBeyondViewport":true,"clip":{"x":0,"y":0,"width":%g,"height":%g,"scale":%g}}`, size.Width, size.Height, scale), nil
+	}
+	vp, err := cssVisualViewport(metrics)
+	if err != nil {
+		return "", err
+	}
+	scale := driver.WebSnapshotScale(vp.width, opts.Width)
+	if scale >= 1 {
+		return `{"format":"png"}`, nil
+	}
+	return fmt.Sprintf(`{"format":"png","clip":{"x":%g,"y":%g,"width":%g,"height":%g,"scale":%g}}`, vp.x, vp.y, vp.width, vp.height, scale), nil
+}
+
+type cssViewport struct {
+	x, y, width, height float64
+}
+
+// cssVisualViewport reads the visible viewport's CSS rectangle from Page.getLayoutMetrics's answer.
+func cssVisualViewport(metrics string) (cssViewport, error) {
+	var m struct {
+		Visual struct {
+			PageX        float64 `json:"pageX"`
+			PageY        float64 `json:"pageY"`
+			ClientWidth  float64 `json:"clientWidth"`
+			ClientHeight float64 `json:"clientHeight"`
+		} `json:"cssVisualViewport"`
+		Layout struct {
+			PageX        float64 `json:"pageX"`
+			PageY        float64 `json:"pageY"`
+			ClientWidth  float64 `json:"clientWidth"`
+			ClientHeight float64 `json:"clientHeight"`
+		} `json:"cssLayoutViewport"`
+	}
+	if err := json.Unmarshal([]byte(metrics), &m); err != nil {
+		return cssViewport{}, err
+	}
+	if m.Visual.ClientWidth > 0 && m.Visual.ClientHeight > 0 {
+		return cssViewport{x: m.Visual.PageX, y: m.Visual.PageY, width: m.Visual.ClientWidth, height: m.Visual.ClientHeight}, nil
+	}
+	if m.Layout.ClientWidth > 0 && m.Layout.ClientHeight > 0 {
+		return cssViewport{x: m.Layout.PageX, y: m.Layout.PageY, width: m.Layout.ClientWidth, height: m.Layout.ClientHeight}, nil
+	}
+	return cssViewport{}, errors.New("windows: the web view's page has no size")
 }
 
 // devToolsData reads the bytes a DevTools method answers with.

@@ -1163,8 +1163,8 @@ final class WebNode {
         }
     }
 
-    /** Renders the page's viewport, as the WebView draws it into a bitmap of its own size, whether or not the window shows it, and encodes it away from the UI thread. The whole document needs WebView.enableSlowWholeDocumentDraw, which slows every web view in the process and must come before the first is made, so it answers Protocol.NO_WEB_SNAPSHOT. */
-    void snapshot(boolean full, BiConsumer<byte[], String> done) {
+    /** Renders the page's viewport, as the WebView draws it into a bitmap of its own size (or scaled down to width points at density), whether or not the window shows it, and encodes it away from the UI thread. The whole document needs WebView.enableSlowWholeDocumentDraw, which slows every web view in the process and must come before the first is made, so it answers Protocol.NO_WEB_SNAPSHOT. */
+    void snapshot(boolean full, float width, float density, BiConsumer<byte[], String> done) {
         if (full) {
             done.accept(null, Protocol.NO_WEB_SNAPSHOT);
             return;
@@ -1177,7 +1177,7 @@ final class WebNode {
             done.accept(null, "android: the web view has no size");
             return;
         }
-        SurfaceCapture.drawScrolled(view, done);
+        SurfaceCapture.drawScrolled(view, width, density, done);
     }
 
     /**

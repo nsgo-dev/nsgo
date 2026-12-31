@@ -725,6 +725,8 @@ type writer struct {
 	selectionCount bool
 	// imageSize is set for a runtime that negotiated featImageSize (writeDrawImageFlags).
 	imageSize bool
+	// webSnapshotWidth is set for a runtime that advertises capWebSnapshotWidth (writeWebCommand).
+	webSnapshotWidth bool
 }
 
 func (w *writer) byte(b byte)            { w.buf = append(w.buf, b) }
@@ -1101,6 +1103,9 @@ const capTreeOrder = 4
 
 // capCanvasTextLanguage is the eighth capability byte's bit for a runtime whose CanvasNode, CanvasSplit and CanvasDamage read bit 4 of DrawFillText and DrawStrokeText's flags byte and the trailing language tag, applying it via Paint.setTextLocale (Protocol.CAP_CANVAS_TEXT_LANGUAGE). Older prebuilt runtimes leave it clear so Go omits the language tag and keeps the prior op encoding.
 const capCanvasTextLanguage = 8
+
+// capWebSnapshotWidth is the eighth capability byte's bit for a runtime that reads bit 1 of a WebSnapshot web command's flags byte and the trailing width in points, drawing the WebView into a scaled bitmap (Protocol.CAP_WEB_SNAPSHOT_WIDTH). Older prebuilt runtimes leave it clear so Go omits the width and they still answer with the full size.
+const capWebSnapshotWidth = 16
 
 // readEighthCapabilities reads the eighth capability byte appended after the short date pattern; older runtimes stop earlier and read as 0.
 func readEighthCapabilities(r *reader) byte {

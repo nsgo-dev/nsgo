@@ -54,11 +54,29 @@ final class SurfaceCapture {
         }
     }
 
-    /** Draws view, scrolled as it is, into a bitmap of its size and encodes it away from the UI thread. */
-    static void drawScrolled(View view, BiConsumer<byte[], String> done) {
-        Bitmap bitmap = Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
+    /** Draws view, scrolled as it is, into a bitmap of its size (or scaled down to widthPoints at density, never enlarging) and encodes it away from the UI thread. */
+    static void drawScrolled(View view, float widthPoints, float density, BiConsumer<byte[], String> done) {
+        int srcW = view.getWidth();
+        int srcH = view.getHeight();
+        int dstW = srcW;
+        int dstH = srcH;
+        if (widthPoints > 0f && Float.isFinite(widthPoints)) {
+            float scale = density > 0f && Float.isFinite(density) ? density : 1f;
+            double targetW = (double) widthPoints * scale;
+            if (targetW < srcW) {
+                int w = Math.max(1, (int) Math.round(targetW));
+                if (w < srcW) {
+                    dstW = w;
+                    dstH = Math.max(1, (int) Math.round((double) srcH * targetW / srcW));
+                }
+            }
+        }
+        Bitmap bitmap = Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888);
         try {
             Canvas canvas = new Canvas(bitmap);
+            if (dstW != srcW || dstH != srcH) {
+                canvas.scale((float) dstW / srcW, (float) dstH / srcH);
+            }
             canvas.translate(-view.getScrollX(), -view.getScrollY());
             view.draw(canvas);
         } catch (RuntimeException error) {

@@ -35,7 +35,7 @@ func loadPDF() {
 	})
 }
 
-// Snapshot renders the page to a PNG and calls done on the main thread, or on a worker once it has the pixels: its viewport through takeSnapshotWithConfiguration, or its whole document through createPDFWithConfiguration, whose pages are put together again and drawn at scale pixels a point. A PDF is that document itself. WebKit renders the page in its own process, so neither needs the view on screen. Call it on the main thread.
+// Snapshot renders the page to a PNG and calls done on the main thread, or on a worker once it has the pixels: its viewport through takeSnapshotWithConfiguration (with snapshotWidth when opts.Width shrinks it), or its whole document through createPDFWithConfiguration, whose pages are put together again and drawn at scale pixels a point (scaled down when opts.Width shrinks it). A PDF is that document itself. WebKit renders the page in its own process, so neither needs the view on screen. Call it on the main thread.
 func (w *Web) Snapshot(opts driver.WebSnapshot, scale float64, done func([]byte, error)) {
 	if w.web == 0 {
 		done(nil, errors.New("apple: the web view has no page"))
@@ -49,7 +49,7 @@ func (w *Web) Snapshot(opts driver.WebSnapshot, scale float64, done func([]byte,
 		return
 	}
 	if opts.FullPage {
-		w.snapshotDocument(scale, done)
+		w.snapshotDocument(scale, opts.Width, done)
 		return
 	}
 	answer := objcblock.New(func(_ objc.Block, image, failure objc.ID) {
@@ -81,7 +81,14 @@ func (w *Web) Snapshot(opts driver.WebSnapshot, scale float64, done func([]byte,
 		}()
 	})
 	defer answer.Release()
-	w.web.Send(sel("takeSnapshotWithConfiguration:completionHandler:"), objc.ID(0), answer)
+	var cfg objc.ID
+	bounds := objc.Send[CGRect](w.web, selBounds)
+	if driver.WebSnapshotScale(bounds.Size.Width, opts.Width) < 1 {
+		cfg = objc.ID(Class("WKSnapshotConfiguration")).Send(sel("new"))
+		defer cfg.Send(sel("release"))
+		cfg.Send(sel("setSnapshotWidth:"), objc.ID(Class("NSNumber")).Send(selNumberWithDouble, float64(opts.Width)))
+	}
+	w.web.Send(sel("takeSnapshotWithConfiguration:completionHandler:"), cfg, answer)
 }
 
 // pdf calls done on the main thread with the whole document as one PDF page.
@@ -97,7 +104,7 @@ func (w *Web) pdf(done func([]byte, error)) {
 	w.web.Send(sel("createPDFWithConfiguration:completionHandler:"), objc.ID(0), answer)
 }
 
-func (w *Web) snapshotDocument(scale float64, done func([]byte, error)) {
+func (w *Web) snapshotDocument(scale float64, reqWidth driver.Points, done func([]byte, error)) {
 	w.pdf(func(data []byte, err error) {
 		if err != nil {
 			done(nil, err)
@@ -109,7 +116,7 @@ func (w *Web) snapshotDocument(scale float64, done func([]byte, error)) {
 				err     error
 			)
 			WithPool(func() {
-				pngData, err = rasterizePDF(data, scale)
+				pngData, err = rasterizePDF(data, scale, reqWidth)
 			})
 			done(pngData, err)
 		}()
@@ -123,8 +130,8 @@ func snapshotError(failure objc.ID) error {
 	return errors.New("apple: " + GoString(failure.Send(sel("localizedDescription"))))
 }
 
-// rasterizePDF draws the pages of pdf below each other at scale pixels a point and encodes them as one PNG. WebKit gives a document one page up to 14400 points, the largest a PDF page may be, and cuts a taller one into several.
-func rasterizePDF(pdf []byte, scale float64) ([]byte, error) {
+// rasterizePDF draws the pages of pdf below each other at scale pixels a point (scaled down when reqWidth is narrower than the document) and encodes them as one PNG. WebKit gives a document one page up to 14400 points, the largest a PDF page may be, and cuts a taller one into several.
+func rasterizePDF(pdf []byte, scale float64, reqWidth driver.Points) ([]byte, error) {
 	if len(pdf) == 0 {
 		return nil, errors.New("apple: the web view rendered no page")
 	}
@@ -157,7 +164,20 @@ func rasterizePDF(pdf []byte, scale float64) ([]byte, error) {
 		size.Width = max(size.Width, box.Size.Width)
 		size.Height += box.Size.Height
 	}
-	width, height := int(math.Ceil(size.Width*scale)), int(math.Ceil(size.Height*scale))
+	ratio := driver.WebSnapshotScale(size.Width, reqWidth)
+	var (
+		width, height int
+		sx, sy        float64
+	)
+	if ratio < 1 {
+		renderScale := scale * ratio
+		width = max(1, int(math.Round(float64(reqWidth)*scale)))
+		height = max(1, int(math.Round(size.Height*renderScale)))
+		sx, sy = float64(width)/size.Width, float64(height)/size.Height
+	} else {
+		width, height = int(math.Ceil(size.Width*scale)), int(math.Ceil(size.Height*scale))
+		sx, sy = scale, scale
+	}
 	if width <= 0 || height <= 0 {
 		return nil, errors.New("apple: the web view's page has no size")
 	}
@@ -168,7 +188,7 @@ func rasterizePDF(pdf []byte, scale float64) ([]byte, error) {
 		return nil, errors.New("apple: the web view's page is too large to render")
 	}
 	defer Release(ctx)
-	cgContextScaleCTM(ctx, scale, scale)
+	cgContextScaleCTM(ctx, sx, sy)
 	// The context's origin is its bottom left, so the first page is the highest one.
 	bottom := size.Height
 	for _, s := range sheets {

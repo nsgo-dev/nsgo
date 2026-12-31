@@ -159,15 +159,29 @@ func TestWebSnapshotCapabilityGate(t *testing.T) {
 		}
 	}
 
+	if capWebSnapshotWidth == 0 || capWebSnapshotWidth&(capWebSnapshotWidth-1) != 0 || capWebSnapshotWidth&(capClipboardWriteResult|capAccessibilityCurrent|capTreeOrder|capCanvasTextLanguage) != 0 {
+		t.Fatalf("capWebSnapshotWidth %d is not a free single bit of the eighth byte", capWebSnapshotWidth)
+	}
+	for _, c := range []struct {
+		tail []byte
+		want byte
+	}{{nil, 0}, {[]byte{capWebSnapshotWidth}, capWebSnapshotWidth}} {
+		r := reader{c.tail}
+		if got := readEighthCapabilities(&r); got != c.want || len(r.buf) != 0 {
+			t.Errorf("eighth byte %v: read %d, want %d", c.tail, got, c.want)
+		}
+	}
+
 	testhost.RequireSource(t)
 	protocol, err := os.ReadFile("java/dev/oneo/nsgo/Protocol.java")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{
-		`static final int CAP_WEB_SNAPSHOT = (\d+);`:    strconv.Itoa(capWebSnapshot),
-		`static final int WEB_SNAPSHOT = (\d+);`:        strconv.Itoa(int(driver.WebSnapshotPage)),
-		`static final String NO_WEB_SNAPSHOT = "(.*)";`: driver.NoWebSnapshot,
+		`static final int CAP_WEB_SNAPSHOT = (\d+);`:       strconv.Itoa(capWebSnapshot),
+		`static final int CAP_WEB_SNAPSHOT_WIDTH = (\d+);`: strconv.Itoa(capWebSnapshotWidth),
+		`static final int WEB_SNAPSHOT = (\d+);`:           strconv.Itoa(int(driver.WebSnapshotPage)),
+		`static final String NO_WEB_SNAPSHOT = "(.*)";`:    driver.NoWebSnapshot,
 	} {
 		if m := regexp.MustCompile(name).FindSubmatch(protocol); m == nil || string(m[1]) != want {
 			t.Errorf("Protocol.java's %s is %q, want %q", name, m, want)
@@ -179,5 +193,8 @@ func TestWebSnapshotCapabilityGate(t *testing.T) {
 	}
 	if !regexp.MustCompile(`d\.writeByte\([^;]*Protocol\.CAP_WEB_SNAPSHOT[^;]*\);`).Match(view) {
 		t.Error("NsgoView.environment does not write the fifth capability byte")
+	}
+	if !regexp.MustCompile(`d\.writeByte\([^;]*Protocol\.CAP_WEB_SNAPSHOT_WIDTH[^;]*\);`).Match(view) {
+		t.Error("NsgoView.environment does not write CAP_WEB_SNAPSHOT_WIDTH in the eighth capability byte")
 	}
 }
