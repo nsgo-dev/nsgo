@@ -241,3 +241,31 @@ func TestKeyOpensTheMenuInAFocusedRow(t *testing.T) {
 	app.Focus("id:row")
 	m.take(t, app, "content")
 }
+
+// An open menu of iOS still runs what is chosen from it once its view reads the same items anew, as a row that follows a poll does, and a menu that reads otherwise is sent again.
+func TestSystemContextMenuKeepsItsItems(t *testing.T) {
+	var poll *core.Signal[int]
+	var danger *core.Signal[bool]
+	ran := -1
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		poll, danger = core.NewSignal(cx, 0), core.NewSignal(cx, false)
+		return core.View{TestID: "row", IOS: core.IOSViewProps{ContextMenu: func() []core.MenuItem {
+			n := poll.Get()
+			return []core.MenuItem{{Label: "More", Items: []core.MenuItem{{Label: "Stop", Destructive: danger.Get(), OnSelect: func() { ran = n }}}}}
+		}}, Children: []core.Node{core.Text{Content: "Build"}}}
+	}, nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}))
+	app.LongPress("text:Build")
+	for i := range 2 {
+		app.Post(func() { poll.Set(i + 1) })
+		app.Settle()
+	}
+	app.ChoosePopup("More", "Stop")
+	if ran != 2 {
+		t.Fatalf("the open menu ran the items of poll %d, want the last, 2", ran)
+	}
+	app.Post(func() { danger.Set(true) })
+	app.Settle()
+	if m := app.Find("id:row").ContextMenu; len(m) != 1 || !m[0].Items[0].Destructive {
+		t.Fatalf("the view has %+v, want a destructive item", m)
+	}
+}

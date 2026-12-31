@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -121,6 +122,123 @@ func TestSystemMenu(t *testing.T) {
 	app.ChoosePopup("Copy", "All")
 	if !wrap.GetUntracked() || copied != 1 {
 		t.Fatalf("wrap %v, copied %d", wrap.GetUntracked(), copied)
+	}
+}
+
+// TestSystemContextMenu holds a row of a list, whose menu is iOS's with its items' icons, states, sections and submenus, presses no row and follows what its items read.
+func TestSystemContextMenu(t *testing.T) {
+	headless(t)
+	var done *core.Signal[bool]
+	pressed, chosen := 0, ""
+	choose := func(name string) func() { return func() { chosen = name } }
+	app := startSystem(t, iosEnv, func(cx *core.Scope) core.Node {
+		done = core.NewSignal(cx, false)
+		return List{TestID: "builds", Label: "Builds", Count: func() int { return 30 }, Style: core.Style{Width: core.Pt(300), Height: core.Pt(400)},
+			Row: func(_ *core.Scope, r core.ListRow) core.Node {
+				name := fmt.Sprintf("Build %02d", r.Index())
+				return ContextMenu{TestID: name, Trigger: core.View{OnPress: func(core.PressEvent) { pressed++ }, Style: core.Style{Height: core.Pt(60)}, Children: []core.Node{core.Text{Content: name}}},
+					Children: []core.Node{
+						MenuItem{Text: "Share", Icon: lucide.Share, OnSelect: choose("share " + name)},
+						Submenu{Text: "Copy", Children: []core.Node{MenuItem{Text: "Commit", OnSelect: choose("commit " + name)}}},
+						MenuSeparator{},
+						MenuItem{Text: "Cancel", Variant: MenuItemDanger, Disabled: done.Get, OnSelect: choose("cancel " + name)},
+					}}
+			}}
+	})
+	hold := func(row string) []nsgotest.MenuItem {
+		t.Helper()
+		app.LongPress("text:" + row)
+		if len(app.PopupMenu) != 4 || app.Exists("role:menuitem") {
+			t.Fatalf("holding %s opened %+v, a menu of ui's: %v", row, app.PopupMenu, app.Exists("role:menuitem"))
+		}
+		return app.PopupMenu
+	}
+	menu := hold("Build 02")
+	if share, sub, cancel := menu[0], menu[1], menu[3]; share.Label != "Share" || share.Icon.Empty() || len(sub.Items) != 1 || sub.Items[0].Label != "Commit" ||
+		!menu[2].Separator || !cancel.Destructive || cancel.Disabled || share.Destructive {
+		t.Fatalf("menu = %+v", menu)
+	}
+	app.ChoosePopup("Copy", "Commit")
+	if chosen != "commit Build 02" || pressed != 0 || app.PopupMenu != nil {
+		t.Fatalf("chose %q with %d presses of the row, menu %+v", chosen, pressed, app.PopupMenu)
+	}
+	app.Press("text:Build 02")
+	if pressed != 1 || app.PopupMenu != nil {
+		t.Fatalf("a tap made %d presses and opened %+v", pressed, app.PopupMenu)
+	}
+	app.Post(func() { done.Set(true) })
+	app.Settle()
+	if menu := hold("Build 01"); !menu[3].Disabled {
+		t.Fatal("the menu did not follow its item")
+	}
+	app.ClosePopup()
+	app.RightClick("text:Build 03")
+	app.ChoosePopup("Share")
+	if chosen != "share Build 03" {
+		t.Fatalf("a secondary click chose %q", chosen)
+	}
+}
+
+// TestSystemContextMenuKeepsUIs keeps ui's menu without Adapt.System, on the other systems and a watch, in a confined scope, for what iOS's lacks and for a text input in the trigger.
+func TestSystemContextMenuKeepsUIs(t *testing.T) {
+	headless(t)
+	label := core.Text{Content: "report.pdf", TestID: "row"}
+	item := MenuItem{Text: "Rename"}
+	plain := ContextMenu{TestID: "x", Trigger: label, Children: []core.Node{item, core.Group{MenuSeparator{}, item}}}
+	with := func(set func(*ContextMenu)) ContextMenu { m := plain; set(&m); return m }
+	for name, c := range map[string]struct {
+		menu     ContextMenu
+		env      core.Environment
+		off      bool
+		confined bool
+		system   bool
+	}{
+		"iOS":           {menu: plain, env: iosEnv, system: true},
+		"no Adapt":      {menu: plain, env: iosEnv, off: true},
+		"confined":      {menu: plain, env: iosEnv, confined: true},
+		"Android":       {menu: plain, env: core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}},
+		"macOS":         {menu: plain, env: core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}},
+		"watch":         {menu: plain, env: core.Environment{OS: core.OSIOS, Idiom: core.IdiomWatch}},
+		"change heard":  {menu: with(func(m *ContextMenu) { m.OnOpenChange = func(bool, base.Reason) {} }), env: iosEnv},
+		"cancel heard":  {menu: with(func(m *ContextMenu) { m.OnCancel = func() {} }), env: iosEnv},
+		"trailing item": {menu: with(func(m *ContextMenu) { m.Children = []core.Node{MenuItem{Text: "Rename", Trailing: label}} }), env: iosEnv},
+	} {
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			if !c.off {
+				SetAdapt(cx, Adapt{System: SystemAuto})
+			}
+			if !c.confined {
+				return c.menu
+			}
+			return core.View{Children: []core.Node{core.Func(func(cx *core.Scope) core.Node { cx.Confine(); return c.menu })}}
+		}, nsgotest.Environment(c.env))
+		if got := len(app.FindMounted("id:x").ContextMenu) > 0; got != c.system {
+			t.Errorf("%s: iOS's menu %v, want %v", name, got, c.system)
+		}
+		app.RightClick("id:row")
+		if got := app.Exists("role:menuitem Rename"); got == c.system {
+			t.Errorf("%s: ui's menu %v, want %v", name, got, !c.system)
+		}
+	}
+	// The trigger hears its own long press.
+	app := startSystem(t, iosEnv, func(*core.Scope) core.Node { return with(func(m *ContextMenu) { m.NoLongPress = true }) })
+	if v := app.FindMounted("id:x"); len(v.ContextMenu) > 0 {
+		t.Error("NoLongPress has iOS's menu, which a finger opens")
+	}
+	if v := startSystem(t, iosEnv, func(*core.Scope) core.Node { return with(func(m *ContextMenu) { m.Disabled = true }) }).FindMounted("id:x"); len(v.ContextMenu) > 0 {
+		t.Error("a disabled one has iOS's menu")
+	}
+	ref := new(core.Ref)
+	app = startSystem(t, iosEnv, func(*core.Scope) core.Node {
+		return ContextMenu{TestID: "x", Trigger: core.View{Children: []core.Node{Input{TestID: "field", Ref: ref, Label: "Name"}, label}}, Children: []core.Node{item}}
+	})
+	app.LongPress("id:field")
+	if app.PopupMenu != nil {
+		t.Errorf("holding the field opened %+v", app.PopupMenu)
+	}
+	app.RightClick("id:field")
+	if app.PopupMenu != nil || !app.Exists("role:menuitem Rename") {
+		t.Errorf("the field opened iOS's menu %+v, ui's %v", app.PopupMenu, app.Exists("role:menuitem Rename"))
 	}
 }
 

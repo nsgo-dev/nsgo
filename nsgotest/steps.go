@@ -594,15 +594,7 @@ func (a *App) LongPress(selector string) {
 	if v == match && v.Kind == KindText && len(v.Spans) > 0 {
 		index, _ = a.charsAt(selector, v)
 	}
-	entries := spanContextMenuAt(v, index)
-	if len(entries) == 0 {
-		for p := v; p != nil; p = p.Parent {
-			if len(p.contextMenu) > 0 {
-				entries = p.contextMenu
-				break
-			}
-		}
-	}
+	entries := nativeContextMenu(v, match, index)
 	if a.target != nil {
 		if v == match {
 			at = a.target.revealNamed(v, selector)
@@ -689,15 +681,7 @@ func (a *App) LongPressAt(selector string, at driver.Point) {
 	if v.Kind == KindText && len(v.Spans) > 0 {
 		index = v.textIndexAt(page)
 	}
-	entries := spanContextMenuAt(v, index)
-	if len(entries) == 0 {
-		for p := v; p != nil; p = p.Parent {
-			if len(p.contextMenu) > 0 {
-				entries = p.contextMenu
-				break
-			}
-		}
-	}
+	entries := nativeContextMenu(v, m, index)
 	hold := v.Props.DelayLongPress
 	if hold <= 0 {
 		hold = defaultLongPress

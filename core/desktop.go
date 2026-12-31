@@ -743,7 +743,7 @@ func sameMenu(a, b []driver.MenuEntry) bool {
 	for i := range a {
 		x, y := &a[i], &b[i]
 		if (x.ID == 0) != (y.ID == 0) || x.Label != y.Label || x.Subtitle != y.Subtitle || x.Symbol != y.Symbol || x.Shortcut != y.Shortcut || x.Role != y.Role ||
-			x.Disabled != y.Disabled || x.Checkable != y.Checkable || x.Checked != y.Checked || x.Radio != y.Radio ||
+			x.Disabled != y.Disabled || x.Destructive != y.Destructive || x.Checkable != y.Checkable || x.Checked != y.Checked || x.Radio != y.Radio ||
 			x.Separator != y.Separator || x.NotInText != y.NotInText || !x.Icon.Equal(y.Icon) || !sameMenu(x.Items, y.Items) {
 			return false
 		}
@@ -944,8 +944,16 @@ func (t *Tree) bindViewMenu(cx *Scope, n *node, menu func() []MenuItem) {
 	t.bindViewMenuSlot(cx, n, false, menu)
 }
 
-// bindViewContextMenu sends the items menu returns as n's own context menu (ItemViewMenu with On == true, UIContextMenuInteraction) on iOS. A confined owner's view has none.
+// SystemContextMenuAvailable reports whether IOSViewProps.ContextMenu gives the views cx makes the system's menu: on iOS, not a watch or a TV, and not in a scope Scope.Confine confined.
+func SystemContextMenuAvailable(cx *Scope) bool {
+	return systemControlsOn(cx) && confinement(cx.current()) == nil
+}
+
+// bindViewContextMenu sends the items menu returns as n's own context menu (ItemViewMenu with On == true, UIContextMenuInteraction) on iOS. A confined owner's view has none, nor one on a watch or a TV, whose systems have no such menu.
 func (t *Tree) bindViewContextMenu(cx *Scope, n *node, menu func() []MenuItem) {
+	if !Untracked(cx, func() bool { return systemControlsOn(cx) }) {
+		return
+	}
 	t.bindViewMenuSlot(cx, n, true, menu)
 }
 
@@ -966,10 +974,14 @@ func (t *Tree) bindViewMenuSlot(cx *Scope, n *node, context bool, menu func() []
 		m.ids = m.ids[:0]
 	}
 	cx.renderEffect(func() {
-		items := menu()
-		forget()
 		actions := map[uint32]menuAction{}
-		entries := t.viewMenuEntries(items, n.owner, actions)
+		entries := t.viewMenuEntries(menu(), n.owner, actions)
+		if len(entries) > 0 && sameMenu(m.entries, entries) {
+			// Keeps its items' IDs, so the one on screen still runs what is chosen from it.
+			moveMenuActions(m.entries, entries, actions, t.viewMenuActions)
+			return
+		}
+		forget()
 		if len(entries) == 0 && len(m.entries) == 0 {
 			return
 		}

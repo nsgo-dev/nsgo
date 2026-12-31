@@ -452,6 +452,23 @@ func (t *testSurface) pressSimulatorHID(w objc.ID, at driver.Point, hold time.Du
 	return nil
 }
 
+// openContextMenuAt opens the system's context menu a finger held on hit at p in window w would, and reports whether there is one. No injected touch reaches UIKit's gesture on a device, so the interaction is asked to present its menu, through a call UIKit keeps to itself.
+func openContextMenuAt(hit, w objc.ID, p apple.CGPoint) bool {
+	present := sel("_presentMenuAtLocation:")
+	for n := hit; n != 0; n = n.Send(selSuperview) {
+		v := views[n]
+		if v == nil || v.native != n || v.contextInteraction == 0 {
+			continue
+		}
+		at := objc.Send[apple.CGPoint](n, sel("convertPoint:fromView:"), p, w)
+		if v.hasContextMenuAtPoint(at) && !onInput(hit, n) && objc.Send[bool](v.contextInteraction, selRespondsTo, present) {
+			v.contextInteraction.Send(present, at)
+			return true
+		}
+	}
+	return false
+}
+
 // pressDevice delivers a press on a physical iPhone or Apple TV through UIKit's
 // hit testing, accessibility actions, UIControl actions and NSGo's event dispatch.
 func (t *testSurface) pressDevice(w objc.ID, at driver.Point, hold time.Duration, mods driver.Modifiers, during func()) error {
@@ -468,6 +485,9 @@ func (t *testSurface) pressDevice(w objc.ID, at driver.Point, hold time.Duration
 		wp := apple.CGPoint{X: float64(at.X), Y: float64(at.Y)}
 		hit := w.Send(sel("hitTest:withEvent:"), wp, objc.ID(0))
 		t.pressOutsideAt(hit, w, at)
+		if hold >= longPressDelay && openContextMenuAt(hit, w, wp) {
+			return
+		}
 		listensTouches = t.s.listensTouches()
 		if listensTouches {
 			deviceTouchID++
