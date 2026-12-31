@@ -1189,6 +1189,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         hardwareKeys.cancel();
         cancelViewDragLift();
         activeViewDrag = null;
+        viewDrag.cancel();
         if (!audioInBackground()) pauseAudio();
         hapticPatterns.stop();
         getViewTreeObserver().removeOnPreDrawListener(drawEffects);
@@ -1987,6 +1988,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (nowPlaying != null) { nowPlaying.release(); nowPlaying = null; }
         AuthSession.dispose(this);
         hardwareKeys.cancel();
+        viewDrag.cancel();
         measuring = false;
         if (perfPanel != null) {
             getOverlay().remove(perfPanel);
@@ -2310,6 +2312,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                         view.hardwareKeys.reply(request, consumed);
                     }
                 });
+                break;
+            }
+
+            case Protocol.EXT_VIEW_DRAG_REPLY: {
+                int from = message.readInt(), request = message.readInt(), proposal = message.readUnsignedByte();
+                NsgoView view = from == surface ? this : overlays == null ? null : overlays.view(from);
+                if (view != null) view.viewDrag.onReply(request, proposal);
                 break;
             }
 
@@ -5161,6 +5170,16 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     // Keep the Go value on its surface. The drag carries only this activity's node as local state, with a transparent shadow underneath the core's preview.
     private Node pendingViewDrag, activeViewDrag;
     private float viewDragX, viewDragY;
+    private final ViewDrag viewDrag = new ViewDrag(new ViewDrag.Host() {
+        @Override public void send(int sourceId, int request, float x, float y, int index, int phase) {
+            event(Protocol.EVENT_VIEW_DRAG, sourceId, request & 0xffffffffL, x / density, y / density, "", 0, 0, index, phase, 0, 0, 0, null);
+        }
+
+        @Override public boolean supportsReply() {
+            NsgoEngine e = primary == null ? engine : primary.engine;
+            return e != null && e.hasFeature(Protocol.FEAT_VIEW_DRAG_REPLY);
+        }
+    });
     private final Runnable liftViewDrag = () -> {
         Node source = pendingViewDrag;
         pendingViewDrag = null;
@@ -5174,8 +5193,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             @Override public void onDrawShadow(android.graphics.Canvas canvas) {}
         };
         activeViewDrag = source;
+        viewDrag.begin(source.id);
         if (!source.view.startDragAndDrop(ClipData.newPlainText("", ""), shadow, source, 0)) {
             activeViewDrag = null;
+            viewDrag.cancel();
         }
     };
 
@@ -5188,22 +5209,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     @Override public boolean dispatchDragEvent(android.view.DragEvent e) {
         if (activeViewDrag == null || e.getLocalState() != activeViewDrag) return super.dispatchDragEvent(e);
-        int phase;
-        switch (e.getAction()) {
-            case android.view.DragEvent.ACTION_DRAG_STARTED: phase = 1; break;
-            case android.view.DragEvent.ACTION_DRAG_EXITED:
-                event(Protocol.EVENT_VIEW_DRAG, activeViewDrag.id, 0, 0, 0, "", 0, 0, Protocol.VIEW_DRAG_EXIT, 2, 0, 0, 0, null);
-                return true;
-            case android.view.DragEvent.ACTION_DRAG_LOCATION: phase = 2; break;
-            case android.view.DragEvent.ACTION_DROP: phase = 3; break;
-            case android.view.DragEvent.ACTION_DRAG_ENDED: phase = 4; break;
-            default: return true;
+        boolean handled = viewDrag.onDrag(e.getAction(), e.getX(), e.getY(), viewDragX, viewDragY);
+        if (e.getAction() == android.view.DragEvent.ACTION_DROP
+                || e.getAction() == android.view.DragEvent.ACTION_DRAG_ENDED) {
+            activeViewDrag = null;
         }
-        float x = phase == 1 ? viewDragX : e.getX();
-        float y = phase == 1 ? viewDragY : e.getY();
-        event(Protocol.EVENT_VIEW_DRAG, activeViewDrag.id, 0, x / density, y / density, "", 0, 0, 0, phase, 0, 0, 0, null);
-        if (phase >= 3) activeViewDrag = null;
-        return true;
+        return handled;
     }
 
     /** Files dragged in from other apps, over what in the surface takes no drag itself. */

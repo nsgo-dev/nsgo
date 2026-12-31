@@ -5481,6 +5481,18 @@ func (t *Tree) Wheel(ev driver.Event) bool {
 	return t.wheel(n, ev)
 }
 
+// ViewDrag dispatches EventViewDrag ev as Dispatch does and reports the tree's
+// drop proposal at the drag's point, for a platform that must answer its native
+// drag interaction (engine.Engine.DispatchViewDrag).
+func (t *Tree) ViewDrag(ev driver.Event) driver.ViewDragProposal {
+	if devtools.Available {
+		if f := t.follower; f != nil {
+			f.Event(ev)
+		}
+	}
+	return t.nativeViewDrag(ev)
+}
+
 // wheel runs n's OnWheel for EventWheel ev and reports whether it used it.
 func (t *Tree) wheel(n *node, ev driver.Event) bool {
 	fn := n.h.wheel

@@ -18,8 +18,10 @@ import (
 
 // UIDropOperation values.
 const (
-	dropOperationCopy = 2
-	dropOperationMove = 3
+	dropOperationCancel    = 0
+	dropOperationForbidden = 1
+	dropOperationCopy      = 2
+	dropOperationMove      = 3
 )
 
 // dragsFiles reports whether a drag on v carries files out of the app now.

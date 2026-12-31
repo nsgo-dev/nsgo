@@ -540,6 +540,7 @@ type message struct {
 	env       *driver.Environment
 	at        *driver.Event // a press to hit test
 	keyDown   *keyDownRequest
+	viewDrag  *viewDragRequest
 	tokens    *core.Tokens
 	fn        func()
 	// remount runs just before this surface's next complete native tree.
@@ -572,7 +573,7 @@ func isProgressEventMessage(m *message) bool {
 	if m.synced != nil || m.stepFrame != nil || m.frame || m.fn != nil || m.hidden != nil ||
 		m.tokens != nil || m.fonts || m.attach != nil || m.remount != nil || m.surfaceErr != nil ||
 		m.detach || m.frameWindow != frameWindowUnknown || m.resize != nil || m.env != nil ||
-		m.at != nil || m.keyDown != nil {
+		m.at != nil || m.keyDown != nil || m.viewDrag != nil {
 		return false
 	}
 	switch m.event.Kind {
@@ -602,6 +603,14 @@ type keyDownRequest struct {
 	done       chan bool
 	enqueuedAt time.Time
 	state      atomic.Uint32
+}
+
+// viewDragRequest is an EventViewDrag whose drop proposal a platform waits on
+// (DispatchViewDrag / DispatchViewDragAsync): done receives the tree's proposal
+// once, or ViewDragCancel if the surface or engine ends first.
+type viewDragRequest struct {
+	event driver.Event
+	done  chan driver.ViewDragProposal
 }
 
 // stepFrameRequest is a deterministic display frame step (StepFrame): done hears
@@ -1358,6 +1367,10 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 						req.done <- false
 					}
 				}
+				if m.viewDrag != nil {
+					m.viewDrag.done <- driver.ViewDragCancel
+					m.viewDrag = nil
+				}
 				continue
 			}
 			t := s.tree
@@ -1413,6 +1426,11 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 				m.keyDown = nil
 				e.recordKeyDownWait(time.Since(req.enqueuedAt))
 				req.done <- consumed
+			case m.viewDrag != nil:
+				req := m.viewDrag
+				m.viewDrag = nil
+				// The platform waits for the proposal, not for the commit.
+				req.done <- t.ViewDrag(req.event)
 			default:
 				t.Dispatch(m.event)
 			}
@@ -1474,6 +1492,12 @@ func discardMessage(m *message) {
 		m.keyDown.state.Store(keyDownAborted)
 		select {
 		case m.keyDown.done <- false:
+		default:
+		}
+	}
+	if m.viewDrag != nil {
+		select {
+		case m.viewDrag.done <- driver.ViewDragCancel:
 		default:
 		}
 	}
@@ -1881,6 +1905,71 @@ func (e *Engine) DispatchWheelContext(ctx context.Context, ev driver.Event) (boo
 // DispatchWheelAsync queues EventWheel ev and returns the buffered OnWheel answer, as DispatchKeyDownAsync does for a key down.
 func (e *Engine) DispatchWheelAsync(ev driver.Event) <-chan bool {
 	return e.DispatchKeyDownAsync(ev)
+}
+
+// DispatchViewDrag reports EventViewDrag ev and waits at most timeout for the
+// tree's drop proposal at the drag's point, returning the proposal and whether
+// the engine answered before timeout or shutdown. Even on timeout the event
+// stays queued so the drag's preview and target state still follow the pointer.
+// It must not be called from the engine goroutine.
+func (e *Engine) DispatchViewDrag(ev driver.Event, timeout time.Duration) (driver.ViewDragProposal, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return e.DispatchViewDragContext(ctx, ev)
+}
+
+// DispatchViewDragContext is DispatchViewDrag waiting until ctx ends or the
+// engine stops.
+func (e *Engine) DispatchViewDragContext(ctx context.Context, ev driver.Event) (driver.ViewDragProposal, bool) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	req := e.enqueueViewDrag(ev)
+	if req == nil {
+		return driver.ViewDragCancel, false
+	}
+	select {
+	case proposal := <-req.done:
+		return proposal, true
+	case <-ctx.Done():
+		select {
+		case proposal := <-req.done:
+			return proposal, true
+		default:
+			return driver.ViewDragCancel, false
+		}
+	case <-e.exited:
+		select {
+		case proposal := <-req.done:
+			return proposal, true
+		default:
+			return driver.ViewDragCancel, false
+		}
+	}
+}
+
+// DispatchViewDragAsync queues EventViewDrag ev before returning a buffered
+// channel that receives the tree's drop proposal once the engine has processed
+// it, or ViewDragCancel if the engine stops first.
+func (e *Engine) DispatchViewDragAsync(ev driver.Event) <-chan driver.ViewDragProposal {
+	req := e.enqueueViewDrag(ev)
+	if req == nil {
+		done := make(chan driver.ViewDragProposal, 1)
+		done <- driver.ViewDragCancel
+		return done
+	}
+	return req.done
+}
+
+func (e *Engine) enqueueViewDrag(ev driver.Event) *viewDragRequest {
+	if e.event != nil {
+		e.event(e.surface, ev)
+	}
+	req := &viewDragRequest{event: ev, done: make(chan driver.ViewDragProposal, 1)}
+	if !e.push(message{surface: e.surface, viewDrag: req, enqueuedAt: time.Now()}) {
+		return nil
+	}
+	return req
 }
 
 func (e *Engine) enqueueKeyDown(ev driver.Event) *keyDownRequest {

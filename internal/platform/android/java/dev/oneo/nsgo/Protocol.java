@@ -201,6 +201,8 @@ final class Protocol {
                 return true;
             case EXT_REMOVABLE_STORAGE:
                 return true;
+            case EXT_VIEW_DRAG_REPLY:
+                return true;
             default:
                 return false;
         }
@@ -346,6 +348,8 @@ final class Protocol {
     static final int EXT_REMOVABLE_STORAGE = 34;
     static final int REMOVABLE_STORAGE_STOP = 0;
     static final int REMOVABLE_STORAGE_WATCH = 1;
+    /** Answers an EVENT_VIEW_DRAG that carried a nonzero request count: surface, request and drop proposal (ViewDrag, viewdrag.go). */
+    static final int EXT_VIEW_DRAG_REPLY = 35;
 
     // Engine protocol version handshake constants (kept in sync with handshake.go).
     static final int PROTOCOL_VERSION = 2;
@@ -435,6 +439,8 @@ final class Protocol {
     static final long FEAT_SECURE_ALERT_INPUT = 1L << 44;
     /** Reads the size in points a canvas image declares after an image op's flags (CanvasNode.Player.scaleImage; featImageSize in handshake.go). */
     static final long FEAT_IMAGE_SIZE = 1L << 42;
+    /** Reads EXT_VIEW_DRAG_REPLY so DragEvent.ACTION_DROP reports whether an accepting target took the view drag (ViewDrag, viewdrag.go; featViewDragReply in handshake.go). */
+    static final long FEAT_VIEW_DRAG_REPLY = 1L << 45;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
             | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS
@@ -444,7 +450,8 @@ final class Protocol {
             | FEAT_GPU_FRAME_DONE | FEAT_CLIP_PATH | FEAT_GPU_BIND_GROUP_SUBRESOURCE | FEAT_SYSTEM_PROXY
             | FEAT_AUDIO_MICROS | FEAT_TEXT_LOUPE | FEAT_COMPOSITION_DETAIL | FEAT_POPUP_ANCHOR
             | FEAT_LINE_BREAK | FEAT_LAYOUT_CONTINUE | FEAT_ITEM_MOTION | FEAT_MENU_ICONS | FEAT_SELECTION_DETAIL
-            | FEAT_SELECTION_ACTIONS | FEAT_REMOVABLE_STORAGE | FEAT_SHOWN_TEXT | FEAT_SECURE_ALERT_INPUT | FEAT_IMAGE_SIZE;
+            | FEAT_SELECTION_ACTIONS | FEAT_REMOVABLE_STORAGE | FEAT_SHOWN_TEXT | FEAT_SECURE_ALERT_INPUT | FEAT_IMAGE_SIZE
+            | FEAT_VIEW_DRAG_REPLY;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {
@@ -521,6 +528,7 @@ final class Protocol {
                     case EXT_FRAME_RATE:
                     case EXT_GEOMETRY:
                     case EXT_KEY_REPLY:
+                    case EXT_VIEW_DRAG_REPLY:
                     case EXT_PLAY_UPDATE:
                     case EXT_DISCOVERY:
                     case EXT_GPU_FRAME:
@@ -1157,6 +1165,10 @@ final class Protocol {
     static final int EVENT_FIRST_FRAME = 53;
     static final int EVENT_VIEW_DRAG = 54;
     static final int VIEW_DRAG_EXIT = 1;
+    /** EXT_VIEW_DRAG_REPLY proposal values, kept in sync with driver.ViewDragProposal. */
+    static final int VIEW_DRAG_CANCEL = 0;
+    static final int VIEW_DRAG_FORBIDDEN = 1;
+    static final int VIEW_DRAG_ACCEPT = 2;
     static final int EVENT_WEB_FULL_SCREEN = 56;
 
     // Non-mask event kinds (>= 64), as in internal/driver/events.go.
