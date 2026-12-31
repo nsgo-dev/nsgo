@@ -654,6 +654,14 @@ type node struct {
 	unresolved, resolveKids    bool
 }
 
+// styleStates is n's interaction states as its style sees them, a focused part's focus included.
+func (n *node) styleStates() uint8 {
+	if n.part.Focused {
+		return n.states | stateFocused
+	}
+	return n.states
+}
+
 func (n *node) ownExtra() *nodeExtra {
 	if n.nodeExtra == &zeroExtra {
 		n.nodeExtra = new(nodeExtra)

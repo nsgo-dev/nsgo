@@ -2266,6 +2266,7 @@ node.insetParent node
 node.insetParent node.isRoot
 node.insetParent node.nativeParent
 node.insetParent node.style
+node.interactionLook PartStates.Data
 node.interactionLook PartStates.Disabled
 node.interactionLook node
 node.interactionLook node.color
@@ -2276,6 +2277,7 @@ node.interactionLook node.palette
 node.interactionLook node.rtl
 node.interactionLook node.states
 node.interactionLook node.style
+node.interactionLook node.styleStates
 node.interactionLook node.takesPresses
 node.interactionLook nodeExtra.elevation
 node.interactionLook nodeExtra.material
@@ -2325,12 +2327,11 @@ node.reportIgnoredMinimum node.style
 node.resizeMode node
 node.resizeMode node.style
 node.resolveWithoutHoverActive PartStates.Data
-node.resolveWithoutHoverActive PartStates.Focused
 node.resolveWithoutHoverActive node
 node.resolveWithoutHoverActive node.base
 node.resolveWithoutHoverActive node.cls
 node.resolveWithoutHoverActive node.dyn
-node.resolveWithoutHoverActive node.states
+node.resolveWithoutHoverActive node.styleStates
 node.resolveWithoutHoverActive nodeExtra.part
 node.roundedLayout node
 node.roundedLayout node.lstate
