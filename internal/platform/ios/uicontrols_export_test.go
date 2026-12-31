@@ -3,6 +3,8 @@
 package ios
 
 import (
+	"testing"
+
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
@@ -123,4 +125,11 @@ func SetTextSizeForTest(category string) {
 		}
 		runner.window.Send(sel("layoutIfNeeded"))
 	})
+}
+
+// SetBarGlassForTest has the bars t opens be those of a system with glass or without it.
+func SetBarGlassForTest(t *testing.T, glass bool) {
+	was := classicTabBar
+	onMainSync(func() { classicTabBar = func() bool { return !glass } })
+	t.Cleanup(func() { onMainSync(func() { classicTabBar = was }) })
 }

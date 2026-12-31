@@ -41,6 +41,7 @@ type navBar struct {
 	// sidebar button the bar has beside it, and leftSet that the bar has
 	// them.
 	left, button    objc.ID
+	edges           [2]*uiButton // the system's buttons at the bar's edges (flushHeaders)
 	leftSet         bool
 	styled          bool
 	styledCollapsed bool
@@ -498,6 +499,61 @@ func (s *surface) setSplitItems(v *view, animated bool) {
 func (s *surface) setLeftItem(v *view) {
 	b := v.bar
 	b.left, b.leftSet = s.barItem(v, b.config.Left), false
+}
+
+// flushHeaders has a text button of the system's at the bar's edge in each header view of s that changed leave out the room it keeps on that side, so that its text stands at the bar's margin as the system's own bar buttons and the large title do. The bar's glass needs the room. The batch's frames are set by then.
+func (s *surface) flushHeaders() {
+	for h := range s.headersMoved {
+		delete(s.headersMoved, h)
+		v := h.header
+		if s.viewOf(h.id) != h || v == nil || v.bar == nil || s.viewOf(v.id) != v {
+			continue
+		}
+		c, edge := &v.bar.config, 1
+		switch n := len(c.RightItems); {
+		case h.id == c.Left:
+			edge = 0
+		case n > 0 && h.id != c.RightItems[n-1].View || n == 0 && h.id != c.Right:
+			continue
+		}
+		was, now := v.bar.edges[edge], s.buttonAtEdge(h, edge)
+		if now == was {
+			continue
+		}
+		v.bar.edges[edge] = now
+		for _, b := range []*uiButton{was, now} {
+			if b != nil && uiButtons[b.view] == b {
+				b.barEdge[edge] = b == now
+				b.applyProps()
+			}
+		}
+	}
+}
+
+// headerMoved has flushHeaders look at header view h, which came or has a new size.
+func (s *surface) headerMoved(h *view) {
+	if onTV() || !classicTabBar() {
+		return
+	}
+	if s.headersMoved == nil {
+		s.headersMoved = map[*view]struct{}{}
+	}
+	s.headersMoved[h] = struct{}{}
+}
+
+// buttonAtEdge returns the system's button that starts where h does, or ends there for edge 1, nil when there is none.
+func (s *surface) buttonAtEdge(h *view, edge int) *uiButton {
+	left := (edge == 0) != s.rtl
+	for native, b := range uiButtons {
+		if b.s != s || !objc.Send[bool](native, selIsDescendant, h.native) {
+			continue
+		}
+		at := objc.Send[apple.CGRect](native, sel("convertRect:toView:"), objc.Send[apple.CGRect](native, selBounds), h.native)
+		if left && at.Origin.X < 1 || !left && at.Origin.X+at.Size.Width > float64(h.frame.Size.Width)-1 {
+			return b
+		}
+	}
+	return nil
 }
 
 // headerSized follows header view h, one of a screen's Left and Right, as it
@@ -1253,6 +1309,7 @@ func (s *surface) barItem(v *view, id driver.NodeID) objc.ID {
 	if h.empty() {
 		return 0
 	}
+	s.headerMoved(h)
 	if h.headerItem == 0 {
 		h.headerItem = objc.ID(apple.Class("UIBarButtonItem")).Send(selAlloc).Send(sel("initWithCustomView:"), wrap)
 	}
@@ -1272,6 +1329,7 @@ func (s *surface) setRunItems(v *view, animated bool) {
 		if h.empty() {
 			continue
 		}
+		s.headerMoved(h)
 		fill := it.Fill && !classicTabBar()
 		if n := len(want); n > 0 && !fill && !want[n-1].fill {
 			want[n-1].views = append(want[n-1].views, it.View)

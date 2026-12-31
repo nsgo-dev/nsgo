@@ -225,6 +225,8 @@ type surface struct {
 	// symbolScreens are the screens whose header has buttons of RightSymbols, and symbolTargetsMoved that what those stand for may have changed (settleSymbols).
 	symbolScreens      map[*view]struct{}
 	symbolTargetsMoved bool
+	// headersMoved are the header views whose buttons flushHeaders looks at.
+	headersMoved map[*view]struct{}
 	// commitPool drains Objective-C autoreleased objects created on the engine
 	// goroutine during each commit (BeginCommit/EndCommit).
 	commitPool     apple.CommitPool
@@ -2024,6 +2026,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.settleTables()
 		}
 		s.settleSymbols()
+		s.flushHeaders()
 	}()
 	type activeChange struct {
 		v    *view
@@ -2526,6 +2529,8 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			if v.header != nil && v.empty() != empty {
 				s.headerSized(v)
+			} else if v.header != nil {
+				s.headerMoved(v)
 			}
 		case driver.ItemScreen:
 			s.configureScreen(v, it.Screen())

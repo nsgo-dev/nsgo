@@ -117,7 +117,8 @@ type uiButton struct {
 	busy         bool
 	popUp        bool
 	alignStart   bool
-	flushEnd     bool // no inset after the content
+	flushEnd     bool    // no inset after the content
+	barEdge      [2]bool // stands at the start of a bar without glass, or at its end (flushHeaders)
 	semibold     bool
 	asked        driver.Size
 	entries      []driver.MenuEntry
@@ -238,9 +239,14 @@ func (b *uiButton) applyProps() {
 		}
 		config.Send(sel("setIndicator:"), indicator)
 	}
-	if b.flushEnd {
+	if text := b.variant == "plain" && b.title != ""; b.flushEnd || text && b.barEdge != [2]bool{} {
 		insets := objc.Send[edgeInsets](config, sel("contentInsets"))
-		insets.Right = 0 // NSDirectionalEdgeInsets has the trailing one here.
+		if text && b.barEdge[0] {
+			insets.Left = 0 // NSDirectionalEdgeInsets has the leading one here, and the trailing one at the right.
+		}
+		if b.flushEnd || text && b.barEdge[1] {
+			insets.Right = 0
+		}
 		config.Send(sel("setContentInsets:"), insets)
 	}
 	align := contentAlignmentCenter

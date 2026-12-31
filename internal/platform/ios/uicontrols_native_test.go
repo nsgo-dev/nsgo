@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/internal/platform/ios"
@@ -199,4 +200,42 @@ func TestHeaderSymbolsStandForSystemButtons(t *testing.T) {
 	app.WaitUntil(5*time.Second, func() bool { return shares == 2 })
 	app.Post(func() { wrap.Set(true); off.Set(true) })
 	app.WaitUntil(5*time.Second, shows(false, "Unwrap"))
+}
+
+// TestHeaderButtonsStandAtTheMargin has the text of a system button at either edge of a header without glass leave no room before the bar's margin.
+func TestHeaderButtonsStandAtTheMargin(t *testing.T) { testHeaderButtons(t, false) }
+
+// TestHeaderButtonsKeepTheirRoomInGlass has them keep the room the bar's glass needs.
+func TestHeaderButtonsKeepTheirRoomInGlass(t *testing.T) { testHeaderButtons(t, true) }
+
+func testHeaderButtons(t *testing.T, glass bool) {
+	ios.SetBarGlassForTest(t, glass)
+	var before *core.Signal[bool]
+	na := startNav(t, func(cx *core.Scope, _ string, p *base.NavPage) {
+		before = core.NewSignal(cx, false)
+		button := func(id, text string) core.Node {
+			return core.SystemButton{TestID: id, Text: text, Variant: core.SystemButtonPlain}
+		}
+		p.HeaderLeft = core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
+			core.Show{When: before.Get, Then: func(*core.Scope) core.Node {
+				return core.View{Style: core.Style{Width: core.Pt(20), Height: core.Pt(20)}}
+			}},
+			button("start", "acme"),
+		}}
+		p.HeaderRight = core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{button("middle", "Sort"), button("end", "Edit")}}
+	})
+	insets := func(id string, start, end bool) {
+		t.Helper()
+		na.WaitUntil(5*time.Second, func() bool {
+			c, ok := ios.SystemControlForTest(id)
+			return ok && (c.InsetStart > 0) == start && (c.InsetEnd > 0) == end && c.Width > c.FitWidth-1 && c.Width < c.FitWidth+1
+		})
+	}
+	insets("start", glass, true)
+	insets("middle", true, true)
+	insets("end", true, glass)
+	na.do(func() { before.Set(true) })
+	insets("start", true, true)
+	na.do(func() { before.Set(false) })
+	insets("start", glass, true)
 }
