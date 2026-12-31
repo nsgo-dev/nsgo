@@ -700,6 +700,8 @@ func (a *App) ClosePopup() {
 	}
 	if a.popupID != 0 {
 		a.postTo(a.popupTree, driver.Event{Kind: driver.EventMenuClosed, Count: a.popupID})
+	} else if a.popupView != 0 {
+		a.postTo(a.popupTree, driver.Event{Kind: driver.EventMenuClosed, ID: a.popupView})
 	}
 	a.clearPopupMenu()
 	a.Settle()

@@ -2077,11 +2077,11 @@ func (t *testSurface) ChoosePopup(id uint32) error {
 			err = fmt.Errorf("context menu has no enabled item %d", id)
 			return
 		}
-		if shown.interaction != 0 {
-			shown.interaction.Send(sel("dismissMenu"))
-		}
 		if !t.s.closed {
 			t.s.engine.Dispatch(driver.Event{Kind: driver.EventMenu, Count: id})
+		}
+		if shown.interaction != 0 {
+			shown.interaction.Send(sel("dismissMenu"))
 		}
 	})
 	return err

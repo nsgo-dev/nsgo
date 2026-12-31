@@ -82,6 +82,10 @@ type view struct {
 	menuHolder objc.ID
 	// menuOpen says the menu shows, morphed out of menuButton's glass, so v draws nothing around its content.
 	menuOpen bool
+	// menuShowing says menuButton's menu is open, from willDisplay until willEnd or forgetMenu reports EventMenuClosed.
+	menuShowing bool
+	// menuPressed says menuButton forwarded a touch-down to v's press state and has not yet ended it.
+	menuPressed bool
 	// menuShows counts the times the menu showed, so one closing says nothing of one that opened since.
 	menuShows int
 	// decorFades has the restyle under way ease what v draws around its content in or out (setMenuOpen).

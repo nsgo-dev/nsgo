@@ -500,7 +500,7 @@ const (
 	ItemEditCommand
 	// ItemAppIcon shows the PNG Data ([]byte) as the running app's icon, or the packaged icon again when it is empty, without changing the app's files. Core sends it only where Environment.CanSetAppIcon is set, with an image it decoded.
 	ItemAppIcon
-	// ItemViewMenu gives view ID the system's menu of Menu, which a tap on the view opens natively, or takes it away when Menu is empty. iOS covers the view with a button whose primary action is a UIMenu of the entries in their order, reporting a chosen one with EventMenu. Core sends it only on iOS.
+	// ItemViewMenu gives view ID the system's menu of Menu, which a tap or hardware-keyboard activation on the view opens natively, or takes it away when Menu is empty. iOS covers the view with a button whose primary action is a UIMenu of the entries in their order, forwarding press state, reporting a chosen item with EventMenu and dismissal with EventMenuClosed (carrying ID with Count == 0). Core sends it only on iOS.
 	ItemViewMenu
 	// ItemCommitComposition ends the input method's composition in text field ID as the user's commit would: what it composed stays in the text, then a value set during the composition applies, as at any composition's end. Nothing happens without a composition.
 	ItemCommitComposition

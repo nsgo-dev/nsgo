@@ -96,7 +96,7 @@ func (t *Tree) mountNative(cx *Scope, parent *node, v Native) {
 		t.bindAccessibilityText(cx, n, &n.ownProps().TestID, v.testIDFunc)
 	}
 	if v.menu != nil {
-		t.bindViewMenu(cx, n, v.menu)
+		t.bindViewMenu(cx, n, v.menu, nil)
 	}
 	t.bindFocusable(cx, n, v.Focusable)
 	nn := &nativeNode{component: v.Component, control: v.control, props: v.Props, event: v.OnEvent, onError: v.OnError}

@@ -2492,6 +2492,7 @@ Tree.Dispatch Tree.dispatchVideo
 Tree.Dispatch Tree.popupClosed
 Tree.Dispatch Tree.sensorEvent
 Tree.Dispatch Tree.speakEvent
+Tree.Dispatch Tree.viewMenuClosed
 Tree.Dispatch UpdaterState.Releases
 Tree.Dispatch gpuNode.onEvent
 Tree.Dispatch gpuNode.surf

@@ -42,7 +42,7 @@ func menuItems(entries []driver.MenuEntry) []MenuItem {
 }
 
 func (a *App) clearPopupMenu() {
-	a.popupMenu, a.PopupMenu, a.popupID, a.popupTree = nil, nil, 0, nil
+	a.popupMenu, a.PopupMenu, a.popupID, a.popupView, a.popupTree = nil, nil, 0, 0, nil
 }
 
 // EditMenu records the system touch edit menu an input opened with Ref.OpenEditMenu, clear of Bounds in surface points, offering Actions.
@@ -59,14 +59,16 @@ type TextLoupe struct {
 	Caret core.Bounds
 }
 
-// openViewMenu opens the menu of v or the view around it that has one (View.Menu), as iOS's button over that view takes the tap, its press reaching none of the app's views, and reports whether one opened. iOS reports no closing, so ClosePopup sends none.
+// openViewMenu opens the menu of v or the view around it that has one (View.Menu), as iOS's button over that view takes the tap or keyboard activation, its press reaching none of the app's views, and reports whether one opened. ClosePopup reports EventMenuClosed for that view.
 func (a *App) openViewMenu(v *View) bool {
-	id, tree := a.popupID, a.popupTree
+	id, viewID, tree := a.popupID, a.popupView, a.popupTree
 	if !a.recordViewMenu(v) {
 		return false
 	}
 	if id != 0 {
 		a.postTo(tree, driver.Event{Kind: driver.EventMenuClosed, Count: id})
+	} else if viewID != 0 {
+		a.postTo(tree, driver.Event{Kind: driver.EventMenuClosed, ID: viewID})
 	}
 	a.Settle()
 	return true
@@ -80,7 +82,7 @@ func (a *App) recordViewMenu(v *View) bool {
 		}
 		b := v.surfaceFrame()
 		a.popupMenu, a.PopupMenu = v.menu, v.Menu
-		a.PopupAt, a.popupID, a.popupTree = core.Point{X: b.Origin.X, Y: b.Origin.Y + b.Size.Height}, 0, a.tree
+		a.PopupAt, a.popupID, a.popupView, a.popupTree = core.Point{X: b.Origin.X, Y: b.Origin.Y + b.Size.Height}, 0, v.ID, a.tree
 		return true
 	}
 	return false
@@ -115,9 +117,13 @@ func nativeContextMenu(v, match *View, index int) []driver.MenuEntry {
 }
 
 func (a *App) openNativeContextMenu(entries []driver.MenuEntry, at core.Point) {
-	if a.popupID != 0 && a.target == nil {
-		a.postTo(a.popupTree, driver.Event{Kind: driver.EventMenuClosed, Count: a.popupID})
+	if a.target == nil {
+		if a.popupID != 0 {
+			a.postTo(a.popupTree, driver.Event{Kind: driver.EventMenuClosed, Count: a.popupID})
+		} else if a.popupView != 0 {
+			a.postTo(a.popupTree, driver.Event{Kind: driver.EventMenuClosed, ID: a.popupView})
+		}
 	}
 	a.popupMenu, a.PopupMenu = entries, menuItems(entries)
-	a.PopupAt, a.popupID, a.popupTree = at, 0, a.tree
+	a.PopupAt, a.popupID, a.popupView, a.popupTree = at, 0, 0, a.tree
 }

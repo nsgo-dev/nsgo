@@ -246,7 +246,7 @@ const (
 	// EventPick answers ItemPickImages or ItemTakePhoto Count with the files picked or the photo taken (Data, a []PickedFile), none when the user cancelled, and ItemScanCode Count with the code read (Data, a *ScannedCode), none when the user closed the scanner; a photo or a scan that failed says why in Text.
 	EventPick
 	// EventMenuClosed answers ItemPopupMenu Count once its menu closed,
-	// after the EventMenu of an item chosen.
+	// or view ID's ItemViewMenu (with Count == 0), after the EventMenu of an item chosen.
 	EventMenuClosed
 	// EventFiles answers ItemPickFiles Count with the files picked (Data,
 	// a []File), ItemPickDirectories Count with the folders picked (a

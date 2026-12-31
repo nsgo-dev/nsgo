@@ -1676,9 +1676,11 @@ func (a *App) apply(b *driver.MountBatch) {
 			// One context menu shows at a time, whichever surface asks.
 			if a.popupID != 0 {
 				a.postTo(a.popupTree, driver.Event{Kind: driver.EventMenuClosed, Count: a.popupID})
+			} else if a.popupView != 0 {
+				a.postTo(a.popupTree, driver.Event{Kind: driver.EventMenuClosed, ID: a.popupView})
 			}
 			a.popupMenu, a.PopupMenu = it.Menu(), menuItems(it.Menu())
-			a.PopupAt, a.popupID, a.popupTree = it.Point, it.Count, a.responseTree
+			a.PopupAt, a.popupID, a.popupView, a.popupTree = it.Point, it.Count, 0, a.responseTree
 			if a.target != nil {
 				a.target.popup = a.target.applying
 			}
@@ -1709,9 +1711,11 @@ func (a *App) apply(b *driver.MountBatch) {
 		case driver.ItemTrayMenu:
 			if a.popupID != 0 {
 				a.postTo(a.popupTree, driver.Event{Kind: driver.EventMenuClosed, Count: a.popupID})
+			} else if a.popupView != 0 {
+				a.postTo(a.popupTree, driver.Event{Kind: driver.EventMenuClosed, ID: a.popupView})
 			}
 			a.popupMenu, a.PopupMenu = it.Menu(), menuItems(it.Menu())
-			a.PopupAt, a.popupID, a.popupTree = core.Point{}, it.Count, a.responseTree
+			a.PopupAt, a.popupID, a.popupView, a.popupTree = core.Point{}, it.Count, 0, a.responseTree
 			if a.target != nil {
 				a.target.popup = a.target.applying
 			}

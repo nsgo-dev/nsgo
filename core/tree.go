@@ -3790,7 +3790,7 @@ func (t *Tree) mountView(cx *Scope, parent *node, v *View) {
 		t.mountTooltip(cx, n, v.Tooltip)
 	}
 	if menu := v.IOS.Menu; menu != nil {
-		t.bindViewMenu(cx, n, menu)
+		t.bindViewMenu(cx, n, menu, v.IOS.OnMenuClose)
 	}
 	if menu := v.IOS.ContextMenu; menu != nil {
 		t.bindViewContextMenu(cx, n, menu)
@@ -4669,7 +4669,11 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		t.answerSavePreflight(ev)
 		return
 	case driver.EventMenuClosed:
-		t.popupClosed(ev.Count, true)
+		if ev.Count != 0 {
+			t.popupClosed(ev.Count, true)
+		} else if ev.ID != 0 {
+			t.viewMenuClosed(ev.ID)
+		}
 		return
 	case driver.EventSensor:
 		t.sensorEvent(ev)

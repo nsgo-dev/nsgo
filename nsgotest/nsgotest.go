@@ -647,6 +647,7 @@ type App struct {
 	PopupMenu []MenuItem
 	PopupAt   core.Point
 	popupID   uint32
+	popupView driver.NodeID
 	// EditMenu is the touch edit menu an input opened with Ref.OpenEditMenu; nil when none shows.
 	EditMenu *EditMenu
 	// TextLoupe is the text selection magnifier a view opened with Ref.ShowTextLoupe; nil when none shows.

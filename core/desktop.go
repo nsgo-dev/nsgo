@@ -932,16 +932,31 @@ func (t *Tree) popupClosed(id uint32, user bool) {
 	}
 }
 
-// viewMenu is what IOSViewProps.Menu or IOSViewProps.ContextMenu gives a view: the entries sent and its actions' IDs in Tree.viewMenuActions.
+// viewMenuClosed runs the OnMenuClose callback of view id's menu once it closed.
+func (t *Tree) viewMenuClosed(id NodeID) {
+	n := t.node(id)
+	if n == nil || n.viewMenu == nil || n.viewMenu.onClose == nil {
+		return
+	}
+	owner := n.owner
+	if owner.Disposed() {
+		owner = t.root
+	}
+	t.activated = owner
+	t.within(owner, n.viewMenu.onClose)
+}
+
+// viewMenu is what IOSViewProps.Menu or IOSViewProps.ContextMenu gives a view: the entries sent, its actions' IDs in Tree.viewMenuActions, and OnMenuClose for Menu.
 type viewMenu struct {
 	entries []driver.MenuEntry
 	ids     []uint32
 	dirty   bool
+	onClose func()
 }
 
-// bindViewMenu sends the items menu returns as n's own primary-tap menu (ItemViewMenu) on iOS, the only platform that opens one from a view. A confined owner's view has none, as Scope.Confine keeps a PopupMenu from it.
-func (t *Tree) bindViewMenu(cx *Scope, n *node, menu func() []MenuItem) {
-	t.bindViewMenuSlot(cx, n, false, menu)
+// bindViewMenu sends the items menu returns as n's own primary-tap menu (ItemViewMenu) on iOS, the only platform that opens one from a view, and stores onClose for its dismissal. A confined owner's view has none, as Scope.Confine keeps a PopupMenu from it.
+func (t *Tree) bindViewMenu(cx *Scope, n *node, menu func() []MenuItem, onClose func()) {
+	t.bindViewMenuSlot(cx, n, false, menu, onClose)
 }
 
 // SystemContextMenuAvailable reports whether IOSViewProps.ContextMenu gives the views cx makes the system's menu: on iOS, not a watch or a TV, and not in a scope Scope.Confine confined.
@@ -954,14 +969,14 @@ func (t *Tree) bindViewContextMenu(cx *Scope, n *node, menu func() []MenuItem) {
 	if !Untracked(cx, func() bool { return systemControlsOn(cx) }) {
 		return
 	}
-	t.bindViewMenuSlot(cx, n, true, menu)
+	t.bindViewMenuSlot(cx, n, true, menu, nil)
 }
 
-func (t *Tree) bindViewMenuSlot(cx *Scope, n *node, context bool, menu func() []MenuItem) {
+func (t *Tree) bindViewMenuSlot(cx *Scope, n *node, context bool, menu func() []MenuItem, onClose func()) {
 	if cx.Env().hostUntracked() != OSIOS || confinement(n.owner) != nil {
 		return
 	}
-	m := &viewMenu{}
+	m := &viewMenu{onClose: onClose}
 	if context {
 		n.ownExtra().contextMenu = m
 	} else {

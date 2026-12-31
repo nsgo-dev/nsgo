@@ -1491,7 +1491,19 @@ func (a *App) Key(key string) {
 	a.t.Helper()
 	a.step("key(%s)", key)
 	if a.target != nil {
+		var menuTarget *View
+		if runtime.GOOS == "ios" || a.env != nil && a.env.OS == core.OSIOS {
+			_, keyName := driver.SplitKeyStroke(driver.NormalizeKey(key))
+			if keyName == "enter" || keyName == "space" {
+				if v := a.focusedView(); v != nil && v.Kind != KindInput && !v.disabled(nil) && len(v.menu) > 0 && !v.Events.Has(driver.EventKeyDown) {
+					menuTarget = v
+				}
+			}
+		}
 		a.target.keys(nil, key)
+		if menuTarget != nil {
+			a.recordViewMenu(menuTarget)
+		}
 		a.done()
 		return
 	}
@@ -1658,7 +1670,10 @@ func (a *App) press(key, code string) {
 		if (keyName == "enter" || keyName == "space") && !(mods.Alt && a.env.OS == driver.OSWindows) {
 			// Return or Space press the pressable the keyboard focus is on, sending the down, up and press events it handles and taking the key even when it handles only a long press, as the platforms do.
 			for _, v := range a.shown() {
-				if v.Focused && v.Kind != KindInput && a.canFocus(v) && v.Events.Pressable() {
+				if v.Focused && v.Kind != KindInput && a.canFocus(v) && (v.Events.Pressable() || len(v.menu) > 0) {
+					if a.openViewMenu(v) {
+						return
+					}
 					for _, kind := range []driver.EventKind{driver.EventPressDown, driver.EventPressUp, driver.EventPress} {
 						a.send(v, driver.Event{Kind: kind, Modifiers: mods})
 					}

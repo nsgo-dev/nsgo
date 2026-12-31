@@ -22,6 +22,10 @@ const (
 	// menuElementOrderFixed is UIContextMenuConfigurationElementOrderFixed: the elements top to bottom in their order wherever the menu opens, where .automatic puts the first next to the button, reversing a menu that opens upward.
 	menuElementOrderFixed int  = 2
 	autoresizeFill        uint = 1<<1 | 1<<4 // UIViewAutoresizingFlexibleWidth | FlexibleHeight
+	controlTouchDown      uint = 1 << 0      // UIControlEventTouchDown
+	controlTouchUpOutside uint = 1 << 7      // UIControlEventTouchUpOutside
+	controlTouchCancel    uint = 1 << 8      // UIControlEventTouchCancel
+	controlMenuPressEnd   uint = controlTouchUpInside | controlTouchUpOutside | controlTouchCancel
 )
 
 // menuReturn is how long a closing menu's glass takes to be back in its button's place.
@@ -48,7 +52,79 @@ func registerMenuButton() {
 	classMenuButton = register("NsgoMenuButton", apple.Class("UIButton"), nil, []objc.MethodDef{
 		{Cmd: sel("contextMenuInteraction:willDisplayMenuForConfiguration:animator:"), Fn: menuWillShow},
 		{Cmd: sel("contextMenuInteraction:willEndForConfiguration:animator:"), Fn: menuWillEnd},
+		{Cmd: sel("nsgoMenuTouchDown:forEvent:"), Fn: menuTouchDown},
+		{Cmd: sel("nsgoMenuTouchUp:forEvent:"), Fn: menuTouchUp},
 	})
+}
+
+func menuTouchDown(self objc.ID, _ objc.SEL, _, event objc.ID) {
+	v := menuButtons[self]
+	if v == nil || v.surface == nil || v.surface.closed || !iosInputAllowed(v.surface.window, event) {
+		return
+	}
+	v.surface.keyMatcher.Reset()
+	v.beginMenuPress(event)
+}
+
+func menuTouchUp(self objc.ID, _ objc.SEL, _, _ objc.ID) {
+	v := menuButtons[self]
+	if v == nil || v.surface == nil || v.surface.closed {
+		return
+	}
+	v.endMenuPress()
+}
+
+func (v *view) beginMenuPress(event objc.ID) {
+	if v.menuPressed {
+		return
+	}
+	v.menuPressed = true
+	ev := driver.Event{Kind: driver.EventPressDown, Index: -1, Count: 1}
+	if event != 0 {
+		if touches := event.Send(sel("allTouches")); touches != 0 {
+			if touch := touches.Send(selAnyObject); touch != 0 {
+				ev = v.pointer(driver.EventPressDown, touch, event)
+				ev.Pointer = touchPointerKind(objc.Send[int](touch, selType))
+				ev.Count = uint32(max(objc.Send[int](touch, sel("tapCount")), 1))
+				ev.Index = -1
+			}
+		}
+	}
+	v.pressAt = &ev
+	v.pressed(driver.EventPressDown)
+}
+
+func (v *view) endMenuPress() {
+	if !v.menuPressed {
+		return
+	}
+	v.menuPressed = false
+	v.pressed(driver.EventPressUp)
+	v.pressAt = nil
+}
+
+// openMenu opens v's menu button's UIMenu programmatically (as from a hardware keyboard's Space or Return) and reports whether v had an enabled menu button to open.
+func (v *view) openMenu() bool {
+	b := v.menuButton
+	if b == 0 {
+		return false
+	}
+	menu := sel("performPrimaryAction")
+	if !objc.Send[bool](b, sel("isEnabled")) || !objc.Send[bool](b, sel("showsMenuAsPrimaryAction")) || !objc.Send[bool](b, selRespondsTo, menu) {
+		return false
+	}
+	b.Send(menu)
+	return true
+}
+
+func (v *view) menuClosed() {
+	if !v.menuShowing {
+		return
+	}
+	v.menuShowing = false
+	if v.surface != nil && !v.surface.closed {
+		v.surface.engine.Dispatch(driver.Event{Kind: driver.EventMenuClosed, ID: v.id})
+	}
 }
 
 func menuWillShow(self objc.ID, cmd objc.SEL, interaction, config, animator objc.ID) {
@@ -59,6 +135,7 @@ func menuWillShow(self objc.ID, cmd objc.SEL, interaction, config, animator objc
 	}
 	if v := menuButtons[self]; v != nil {
 		v.menuShows++
+		v.menuShowing = true
 		v.setMenuOpen(true)
 		if v.surface != nil {
 			v.surface.shownContextMenu = &shownContextMenu{interaction: interaction, config: config, entries: v.menuEntries}
@@ -81,6 +158,8 @@ func menuWillEnd(self objc.ID, cmd objc.SEL, interaction, config, animator objc.
 	if v.surface != nil && v.surface.shownContextMenu != nil && v.surface.shownContextMenu.config == config {
 		v.surface.shownContextMenu = nil
 	}
+	v.endMenuPress()
+	v.menuClosed()
 	shows := v.menuShows
 	// UIKit says when the animation has settled, long after the glass is back in place.
 	time.AfterFunc(menuReturn, func() {
@@ -109,6 +188,8 @@ func (v *view) setMenu(entries []driver.MenuEntry) {
 		b.Send(selSetFrame, objc.Send[apple.CGRect](v.native, selBounds))
 		b.Send(sel("setAutoresizingMask:"), autoresizeFill)
 		b.Send(sel("setShowsMenuAsPrimaryAction:"), true)
+		b.Send(sel("addTarget:action:forControlEvents:"), b, sel("nsgoMenuTouchDown:forEvent:"), controlTouchDown)
+		b.Send(sel("addTarget:action:forControlEvents:"), b, sel("nsgoMenuTouchUp:forEvent:"), controlMenuPressEnd)
 		keepMenuOrder(b)
 		// VoiceOver reads and activates v; its activation taps the button (accessibilityActivate).
 		b.Send(selSetIsAccessibilityElement, false)
@@ -147,7 +228,11 @@ func (v *view) forgetMenu() {
 		}
 		i.Send(sel("dismissMenu"))
 	}
+	v.endMenuPress()
+	v.menuClosed()
 	v.setMenuOpen(false)
+	b.Send(sel("removeTarget:action:forControlEvents:"), b, sel("nsgoMenuTouchDown:forEvent:"), controlTouchDown)
+	b.Send(sel("removeTarget:action:forControlEvents:"), b, sel("nsgoMenuTouchUp:forEvent:"), controlMenuPressEnd)
 	b.Send(sel("setMenu:"), objc.ID(0))
 	b.Send(sel("setUserInteractionEnabled:"), false)
 	b.Send(selRelease)
