@@ -296,6 +296,8 @@ type Options struct {
 	EnvProbe driver.EnvProbe
 	// Updater is known before the app runs, without a network request.
 	Updater driver.UpdaterState
+	// TestUpdater is a test host's whole updater snapshot, for what Updater has no fields for as no platform reports it when the app starts: a check, a download or an install that runs, or one that is ready. Nil outside a test.
+	TestUpdater *core.UpdaterState
 	// Clock runs the app's timers; the system's when nil.
 	Clock core.Clock
 	// TransitionEnds is a test host's (testhost.Options.TransitionEnds): it takes, as the app starts, whether a view of any of its surfaces waits for its style transition to end.
@@ -969,25 +971,22 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 				})
 			}
 		},
-		Storage:           opts.Storage,
-		Secrets:           opts.Secrets,
-		ReadAsset:         opts.ReadAsset,
-		ReadAssetProgress: opts.ReadAssetProgress,
-		OpenAsset:         opts.OpenAsset,
-		DataDir:           opts.DataDir,
-		CacheDir:          opts.CacheDir,
-		LogsDir:           opts.LogsDir,
-		ConfigDir:         opts.ConfigDir,
-		UserDir:           opts.UserDir,
-		Host:              opts.Host.Channel,
-		Windows:           opts.Windows,
-		PlatformMain:      opts.PlatformMain,
-		HotKeys:           opts.HotKeys,
-		Tray:              opts.Tray,
-		Updater: core.UpdaterState{Managed: core.UpdaterManaged(opts.Updater.Managed), Store: opts.Updater.Store,
-			NativePreferences: opts.Updater.NativePreferences, ReadsManifest: opts.Updater.ReadsManifest, AutomaticChecks: opts.Updater.AutomaticChecks,
-			AutomaticDownloads: opts.Updater.AutomaticDownloads, Channel: opts.Updater.Channel, Releases: coreReleases(opts.Updater.Releases),
-			LastCheck: opts.Updater.LastCheck, CheckInterval: opts.Updater.CheckInterval, Origin: opts.Updater.Origin, Legacy: (*core.UpdaterPreferences)(opts.Updater.Legacy)},
+		Storage:                 opts.Storage,
+		Secrets:                 opts.Secrets,
+		ReadAsset:               opts.ReadAsset,
+		ReadAssetProgress:       opts.ReadAssetProgress,
+		OpenAsset:               opts.OpenAsset,
+		DataDir:                 opts.DataDir,
+		CacheDir:                opts.CacheDir,
+		LogsDir:                 opts.LogsDir,
+		ConfigDir:               opts.ConfigDir,
+		UserDir:                 opts.UserDir,
+		Host:                    opts.Host.Channel,
+		Windows:                 opts.Windows,
+		PlatformMain:            opts.PlatformMain,
+		HotKeys:                 opts.HotKeys,
+		Tray:                    opts.Tray,
+		Updater:                 opts.updaterState(),
 		UpdaterMirrors:          opts.Updater.Mirrors,
 		NetworkWatcher:          opts.NetworkWatcher,
 		RemovableStorageWatcher: opts.RemovableStorageWatcher,
@@ -2376,4 +2375,16 @@ func driverReleases(releases []core.UpdateRelease) []driver.UpdateRelease {
 		out = append(out, driver.UpdateRelease(r))
 	}
 	return out
+}
+
+// updaterState is the updater's state the app starts with.
+func (o *Options) updaterState() core.UpdaterState {
+	s := core.UpdaterState{Managed: core.UpdaterManaged(o.Updater.Managed), Store: o.Updater.Store,
+		NativePreferences: o.Updater.NativePreferences, ReadsManifest: o.Updater.ReadsManifest, AutomaticChecks: o.Updater.AutomaticChecks,
+		AutomaticDownloads: o.Updater.AutomaticDownloads, Channel: o.Updater.Channel, Releases: coreReleases(o.Updater.Releases),
+		LastCheck: o.Updater.LastCheck, CheckInterval: o.Updater.CheckInterval, Origin: o.Updater.Origin, Legacy: (*core.UpdaterPreferences)(o.Updater.Legacy)}
+	if t := o.TestUpdater; t != nil {
+		s.Checking, s.Phase, s.Loaded, s.Total = t.Checking, t.Phase, t.Loaded, t.Total
+	}
+	return s
 }
