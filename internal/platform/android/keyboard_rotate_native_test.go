@@ -142,14 +142,18 @@ func (p *keyboardRotation) check(when string) {
 // checkEnd scrolls to the end of the page, which stops on the keyboard: the scroll view has just the room the keyboard takes of it.
 func (p *keyboardRotation) checkEnd() {
 	p.t.Helper()
+	p.checkEndAt(float64(p.size().Height) - p.keyboard())
+}
+
+func (p *keyboardRotation) checkEndAt(bottom float64) {
+	p.t.Helper()
 	p.toEnd()
-	top := float64(p.size().Height) - p.keyboard()
 	var end []keyboardBox
 	if !waitKeyboard(func() bool {
 		end = p.boxes("end")
-		return len(end) == 1 && math.Abs(end[0].Y+end[0].Height-top) <= 1
+		return len(end) == 1 && math.Abs(end[0].Y+end[0].Height-bottom) <= 1
 	}) {
-		p.t.Errorf("scrolled to its end, the page's last view is at %+v, want its bottom on the keyboard at %v", end, top)
+		p.t.Errorf("scrolled to its end, the page's last view is at %+v, want its bottom at %v", end, bottom)
 	}
 }
 

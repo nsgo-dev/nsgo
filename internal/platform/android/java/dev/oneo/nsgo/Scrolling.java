@@ -292,6 +292,9 @@ final class Scrolling {
         /** The vertical viewport height the current layout is moving toward, in pixels. */
         default int scrollTargetHeight() { return Integer.MAX_VALUE; }
 
+        /** The vertical scroll view has its new place and size and is about to lay out its content. */
+        default void layingOut() {}
+
         /** Credits completed scroll commands before reporting their new offset. */
         default void scrollApplied(int count) {}
 
@@ -601,17 +604,11 @@ final class Scrolling {
             } else if (field != null && field != turned) {
                 turned = null;
             }
-            int[] at = new int[2];
-            int covered = 0;
-            if (field != null) {
-                view.getLocationInWindow(at);
-                covered = Math.max(0, at[1] + view.getHeight() - keyboardTop);
-            }
-            if (covered != keyboardPad) {
-                keyboardPad = covered;
-                pad();
-            }
+            if (field == null) setKeyboardPad(0);
+            else measureKeyboard(keyboardTop);
             if (field == null || horizontal) return;
+            int[] at = new int[2];
+            view.getLocationInWindow(at);
             int top = at[1] + view.getPaddingTop();
             field.getLocationInWindow(at);
             int margin = Math.round(8 * density);
@@ -631,6 +628,20 @@ final class Scrolling {
                 ease(Math.max(0, Math.min(pos() + by, range())), ANIMATION, false);
             };
             view.post(clear);
+        }
+
+        /** Gives the view the room the keyboard whose top is at keyboardTop in the window takes of it where it is now, and reports whether that changed. */
+        boolean measureKeyboard(int keyboardTop) {
+            int[] at = new int[2];
+            view.getLocationInWindow(at);
+            return setKeyboardPad(Math.max(0, at[1] + view.getHeight() - keyboardTop));
+        }
+
+        private boolean setKeyboardPad(int covered) {
+            if (covered == keyboardPad) return false;
+            keyboardPad = covered;
+            pad();
+            return true;
         }
 
         /** Drops the scroll keepClear asked for, if it has not begun. */
@@ -1380,6 +1391,8 @@ final class Scrolling {
 
         @Override
         protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            // Before the platform clamps the offset, which the room is part of the range of.
+            d.host.layingOut();
             int before = getScrollY();
             super.onLayout(changed, l, t, r, b);
             d.recordLayoutClamp(getScrollY() - before);

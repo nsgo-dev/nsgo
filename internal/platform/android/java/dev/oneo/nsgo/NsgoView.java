@@ -3748,9 +3748,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             reportAllScreenInsets();
             if (!environmentHeld && !startHeld) environment();
         }
-        if (rootResized) {
-            removeCallbacks(clearResized);
-            post(clearResized);
+        // A view around the scroll view may have moved it without laying it out.
+        followKeyboardRoom();
+        if (rootResized || keyboardRoomChanged) {
+            removeCallbacks(clearMoved);
+            post(clearMoved);
         }
         // onSizeChanged has sent a new size with the folds already.
         if (!foldsPending) return;
@@ -7532,12 +7534,16 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     /** The scroll view keeping the focused field clear of the keyboard. */
     private Scrolling.VScroll keyboardScroll;
-    /** Whether the core laid out for a new size that the views have yet to take, after which clearResized keeps the focused field clear. */
+    /** Whether the core laid out for a new size that the views have yet to take, after which clearMoved keeps the focused field clear. */
     private boolean rootResized;
-    private final Runnable clearResized = () -> {
-        if (!rootResized || !laidOut() || focusedMoves()) return;
+    /** Whether a layout changed the room the keyboard takes of keyboardScroll, after which clearMoved keeps the focused field clear. */
+    private boolean keyboardRoomChanged;
+    private final Runnable clearMoved = () -> {
+        if (!rootResized && !keyboardRoomChanged || !laidOut() || focusedMoves()) return;
+        boolean resized = rootResized;
         rootResized = false;
-        keepFocusedClear(true);
+        keyboardRoomChanged = false;
+        keepFocusedClear(resized);
     };
 
     /** Whether the core's layout is for the size the view has, which its root view fills: not between a new size and the batch that answers it. */
@@ -7557,7 +7563,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     private void keepFocusedClear() {
-        // Measured now, the field would be where the old size put it: clearResized follows the layout for the new one.
+        // Measured now, the field would be where the old size put it: clearMoved follows the layout for the new one.
         if (!rootResized && laidOut()) keepFocusedClear(false);
     }
 
@@ -7577,11 +7583,21 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
         if (keyboardScroll != null && keyboardScroll != scroll) keyboardScroll.d.keepClear(null, 0, false);
         keyboardScroll = scroll;
-        if (scroll == null) return;
+        if (scroll != null) scroll.d.keepClear(field, keyboardTop(), resized);
+    }
+
+    /** Where the keyboard, or the accessory bar above it, starts in the window, in pixels. */
+    private int keyboardTop() {
         int[] at = new int[2];
         getLocationInWindow(at);
         int bar = accessoryShown != null && accessoryShown.frame != null ? px(accessoryShown.frame[3]) : 0;
-        scroll.d.keepClear(field, at[1] + getHeight() - keyboard - bar, resized);
+        return at[1] + getHeight() - keyboard - bar;
+    }
+
+    /** Gives the scroll view around the focused field the room the keyboard takes of it now. keepFocusedClear measures it as the keyboard comes up, before the app has laid out for the keyboard: a scroll view that ends above it since needs none. */
+    private void followKeyboardRoom() {
+        if (keyboardScroll == null || keyboard <= 0 || rootResized || !laidOut()) return;
+        if (keyboardScroll.d.measureKeyboard(keyboardTop())) keyboardRoomChanged = true;
     }
 
     /** Places the accessory bar on the keyboard: its top keyboard pixels plus its height above the bottom. */
@@ -12537,6 +12553,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             public int scrollTargetHeight() {
                 float[] target = n.motion != null ? n.motion.target : n.frame;
                 return target == null ? Integer.MAX_VALUE : px(target[1] + target[3]) - px(target[1]);
+            }
+
+            @Override
+            public void layingOut() {
+                if (keyboardScroll != null && keyboardScroll == n.scroller) followKeyboardRoom();
             }
 
             @Override
