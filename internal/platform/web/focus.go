@@ -75,6 +75,7 @@ func (s *surface) listenFocus(ls *listeners) {
 				return
 			}
 			e.Call("preventDefault")
+			s.keepKeyboard()
 			// Canceling the press also keeps the browser from moving keyboard focus into an embedded page, so its keys would keep going to the page around it.
 			if !s.doc.Call("hasFocus").Bool() {
 				js.Global().Call("focus")
@@ -83,6 +84,31 @@ func (s *surface) listenFocus(ls *listeners) {
 	})
 	ls.on(s.host, "keydown", s.tabFocusScope)
 	s.listenRefocus(ls)
+}
+
+// keepKeyboard keeps the click of the mousedown being handled from showing the soft keyboard the user put away: Chrome for Android shows it after any tap that leaves an editable element focused, wherever the tap was. It stays up when it is up.
+func (s *surface) keepKeyboard() {
+	const policy = "virtualkeyboardpolicy"
+	el := s.doc.Get("activeElement")
+	if !el.Truthy() || !el.Call("matches", "input, textarea, [contenteditable]").Bool() {
+		return
+	}
+	old := el.Call("getAttribute", policy)
+	if !old.IsNull() && old.String() == "manual" {
+		return
+	}
+	el.Call("setAttribute", policy, "manual")
+	var restore js.Func
+	restore = js.FuncOf(func(js.Value, []js.Value) any {
+		restore.Release()
+		if old.IsNull() {
+			el.Call("removeAttribute", policy)
+		} else {
+			el.Call("setAttribute", policy, old)
+		}
+		return nil
+	})
+	js.Global().Call("setTimeout", restore, 0)
 }
 
 // selectsIn reports whether el is a text with SelectableOn inside the pressable view v, which a drag from there selects, as on the desktops, while a click presses v.
