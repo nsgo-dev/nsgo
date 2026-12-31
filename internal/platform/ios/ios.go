@@ -321,7 +321,12 @@ type surface struct {
 	keyboardState keyboardState
 	// keyboardScroll is the scroll view keeping the focused input clear
 	// of the keyboard (keyboard.go).
-	keyboardScroll   *view
+	keyboardScroll *view
+	// rootResized says the core laid out for a new size since keepFocusedClear last measured.
+	rootResized bool
+	// keyboardAhead says the last keyboard frame was for a size the window has yet to take.
+	keyboardAhead    bool
+	turned           turnedScroll
 	keyboardDuration time.Duration
 	// keyboardStart is when the keyboard last started to move, on clock.
 	keyboardStart time.Duration
@@ -2488,6 +2493,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 				break
 			}
 			empty := v.empty()
+			if v.id == b.Root && v.framed && v.frame.Size != it.Frame.Size {
+				s.rootResized = true
+			}
 			s.setFrame(v, it)
 			if v.bar != nil {
 				s.layoutBar(v)
@@ -2624,6 +2632,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 				v.scrollInputTo(it.Point, it.Animated)
 				break
 			}
+			s.turned.scrolled(v)
 			start, end := scrollLimits(v.native)
 			var to apple.CGPoint
 			flushedPrior := false
@@ -2662,6 +2671,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemScrollBy:
 			if v.sc != nil {
+				s.turned.scrolled(v)
 				if !v.sc.follow.ScrollBy(it.Point) {
 					v.sc.applied++
 				}
@@ -2843,6 +2853,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 		s.revisit()
 		s.applyAnimated()
 	})
+	s.clearResized()
 	s.followWindowBackdrop()
 	// Start image loads after stepMotions so animated views already have their
 	// placed bounds before decoding begins.
@@ -3752,6 +3763,7 @@ func surfaceLayout(self objc.ID, cmd objc.SEL) {
 		s := v.surface
 		size := driver.Size{Width: driver.Points(b.Size.Width), Height: driver.Points(b.Size.Height)}
 		g := s.geometry(size)
+		s.keyboardAhead = false
 		keyboardChanged := s.reconcileKeyboardState(false)
 		env := publishedEnvironment(s.environmentLazy(), s.env, s.envSet)
 		if !s.envSet || !env.Equal(s.env) {

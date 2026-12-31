@@ -598,6 +598,7 @@ func scrollView(self objc.ID) *view {
 
 func scrollWillDrag(self objc.ID, _ objc.SEL, _ objc.ID) {
 	if v := scrollView(self); v != nil {
+		v.surface.turned.scrolled(v)
 		if n := v.sc.follow.Cancel(); n > 0 {
 			v.sc.applied += n
 			delete(v.surface.scrollFollows, v)

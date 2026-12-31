@@ -495,6 +495,11 @@ final class Scrolling {
 
         /** What the keyboard covers of the view, added to its bottom inset, in pixels. */
         private int keyboardPad;
+        /** The field a new size left in the view, at offset turnedFrom, until the user or the app scrolls it. The keyboard may take a few heights as a screen turns, and a scroll for one must not stay: each measures from here. */
+        private View turned;
+        private int turnedFrom;
+        /** The scroll keepClear asked for, until it begins. */
+        private Runnable clear;
 
         void configure(Config c) {
             config = c;
@@ -584,10 +589,18 @@ final class Scrolling {
         /**
          * Keeps field clear of the keyboard whose top is at keyboardTop in
          * the window: what it covers of the view adds to the bottom inset,
-         * and the view scrolls the field above it. A null field gives the
-         * inset back.
+         * and the view scrolls the field above it. After a new size
+         * (resized) it also scrolls back a field above its top, as far as
+         * the keyboard lets it. A null field gives the inset back.
          */
-        void keepClear(View field, int keyboardTop) {
+        void keepClear(View field, int keyboardTop, boolean resized) {
+            dropClear();
+            if (resized) {
+                turned = field;
+                turnedFrom = pos();
+            } else if (field != null && field != turned) {
+                turned = null;
+            }
             int[] at = new int[2];
             int covered = 0;
             if (field != null) {
@@ -599,14 +612,32 @@ final class Scrolling {
                 pad();
             }
             if (field == null || horizontal) return;
+            int top = at[1] + view.getPaddingTop();
             field.getLocationInWindow(at);
             int margin = Math.round(8 * density);
-            int over = at[1] + field.getHeight() + margin - keyboardTop;
-            if (over > 0) {
-                stop();
-                // The new inset takes a layout pass to widen the range.
-                view.post(() -> ease(Math.min(pos() + over, range()), ANIMATION, false));
+            int over = at[1] + field.getHeight() + margin - keyboardTop, by;
+            if (turned == null) {
+                by = Math.max(over, 0);
+            } else {
+                int moved = pos() - turnedFrom;
+                over += moved;
+                by = (over < 0 ? Math.max(over, Math.min(at[1] + moved - top, 0)) : over) - moved;
             }
+            if (by == 0) return;
+            stop();
+            // The new inset takes a layout pass to widen the range.
+            clear = () -> {
+                clear = null;
+                ease(Math.max(0, Math.min(pos() + by, range())), ANIMATION, false);
+            };
+            view.post(clear);
+        }
+
+        /** Drops the scroll keepClear asked for, if it has not begun. */
+        void dropClear() {
+            if (clear == null) return;
+            view.removeCallbacks(clear);
+            clear = null;
         }
 
         void deferScrollBy(int delta) {
@@ -619,6 +650,7 @@ final class Scrolling {
         }
 
         void scrollTo(float x, float y, boolean animated) {
+            turned = null;
             stop();
             int target = Math.max(0, Math.round((horizontal ? x : y) * density + lead()));
             int end = range();
@@ -704,6 +736,7 @@ final class Scrolling {
 
         /** ItemScrollBy: a motion in flight carries the shift along; a drag goes on from where it is. */
         void scrollBy(float dx, float dy) {
+            turned = null;
             int d = Math.round((horizontal ? dx : dy) * density);
             int absorbed = 0;
             if (d < 0 && layoutClamp < 0) {
@@ -995,6 +1028,7 @@ final class Scrolling {
         }
 
         private void dragStart() {
+            turned = null;
             dragging = true;
             braked = ending = false;
             event(Protocol.EVENT_SCROLL_DRAG_START);

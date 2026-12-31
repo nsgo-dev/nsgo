@@ -922,6 +922,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             updateAccessory();
             reportAllScreenInsets();
         }
+        // The insets of a rotation come before its size, so the scroll they asked for was measured in the old layout.
+        if (keyboardScroll != null && !laidOut()) keyboardScroll.d.dropClear();
         updateGestureRects();
         if (primary != null) {
             // An overlay's size goes with its environment.
@@ -3737,6 +3739,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             reportAllScreenInsets();
             if (!environmentHeld && !startHeld) environment();
         }
+        if (rootResized) {
+            removeCallbacks(clearResized);
+            post(clearResized);
+        }
         // onSizeChanged has sent a new size with the folds already.
         if (!foldsPending) return;
         foldsPending = false;
@@ -5826,9 +5832,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 if (n.modal >= 0) event(Protocol.EVENT_MODAL_DISMISSED, n.id, 0, 0, 0, "");
                 break;
             }
-            case Protocol.ITEM_FRAME:
-                setFrame(n, new float[] {in.readFloat(), in.readFloat(), in.readFloat(), in.readFloat()}, motion(in));
+            case Protocol.ITEM_FRAME: {
+                float[] f = {in.readFloat(), in.readFloat(), in.readFloat(), in.readFloat()};
+                if (n.id == rootID && n.frame != null && (n.frame[2] != f[2] || n.frame[3] != f[3])) rootResized = true;
+                setFrame(n, f, motion(in));
                 break;
+            }
             case Protocol.ITEM_MATCH: {
                 Node old = nodes.get(in.readInt());
                 if (itemMotion()) match(n, old, motion(in));
@@ -7506,12 +7515,41 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     /** The scroll view keeping the focused field clear of the keyboard. */
     private Scrolling.VScroll keyboardScroll;
+    /** Whether the core laid out for a new size that the views have yet to take, after which clearResized keeps the focused field clear. */
+    private boolean rootResized;
+    private final Runnable clearResized = () -> {
+        if (!rootResized || !laidOut() || focusedMoves()) return;
+        rootResized = false;
+        keepFocusedClear(true);
+    };
+
+    /** Whether the core's layout is for the size the view has, which its root view fills: not between a new size and the batch that answers it. */
+    private boolean laidOut() {
+        Node root = nodes.get(rootID);
+        if (root == null || root.frame == null) return true;
+        float[] f = root.motion != null ? root.motion.target : root.frame;
+        return px(f[2]) == getWidth() && px(f[3]) == getHeight();
+    }
+
+    /** Whether a layout animation moves the focused field or a view around it. */
+    private boolean focusedMoves() {
+        for (Node p = focusedInput; p != null; p = p.up) {
+            if (p.motion != null) return true;
+        }
+        return false;
+    }
+
+    private void keepFocusedClear() {
+        // Measured now, the field would be where the old size put it: clearResized follows the layout for the new one.
+        if (!rootResized && laidOut()) keepFocusedClear(false);
+    }
 
     /**
      * Keeps the focused field clear of the keyboard and the accessory bar
-     * above it, through the innermost vertical scroll view around it.
+     * above it, through the innermost vertical scroll view around it, and
+     * after a new size also below the scroll view's top.
      */
-    private void keepFocusedClear() {
+    private void keepFocusedClear(boolean resized) {
         View field = focusedInput != null && keyboard > 0 ? focusedInput.fieldHost() : null;
         Scrolling.VScroll scroll = null;
         for (android.view.ViewParent p = field != null ? field.getParent() : null; p != null; p = p.getParent()) {
@@ -7520,13 +7558,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 break;
             }
         }
-        if (keyboardScroll != null && keyboardScroll != scroll) keyboardScroll.d.keepClear(null, 0);
+        if (keyboardScroll != null && keyboardScroll != scroll) keyboardScroll.d.keepClear(null, 0, false);
         keyboardScroll = scroll;
         if (scroll == null) return;
         int[] at = new int[2];
         getLocationInWindow(at);
         int bar = accessoryShown != null && accessoryShown.frame != null ? px(accessoryShown.frame[3]) : 0;
-        scroll.d.keepClear(field, at[1] + getHeight() - keyboard - bar);
+        scroll.d.keepClear(field, at[1] + getHeight() - keyboard - bar, resized);
     }
 
     /** Places the accessory bar on the keyboard: its top keyboard pixels plus its height above the bottom. */

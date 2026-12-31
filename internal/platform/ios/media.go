@@ -271,6 +271,7 @@ func (s *surface) tick() {
 		s.pullBackResizedScrolls()
 		s.applyAnimated()
 	})
+	s.clearResized()
 	if s.windowBackdrop.showsLaunchColor() {
 		s.followWindowBackdrop()
 	}
