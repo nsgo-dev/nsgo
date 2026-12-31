@@ -416,7 +416,7 @@ func TestSystemRowEnds(t *testing.T) {
 			t.Errorf("%s: flush %v, want %v", id, got, want)
 		}
 	}
-	end := func(v *nsgotest.View) core.Points { return v.Frame.Origin.X + v.Frame.Size.Width }
+	end := func(v *nsgotest.View) core.Points { return v.Bounds().Origin.X + v.Bounds().Size.Width }
 	value := app.Find("text:main")
 	for id := range map[string]bool{"pick": true, "out": true} {
 		slot := app.Find("id:" + id).Parent

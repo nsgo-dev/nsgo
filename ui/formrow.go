@@ -2,6 +2,7 @@ package ui
 
 import (
 	"cmp"
+	"math"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -46,7 +47,7 @@ const (
 	FormRowIconPlain
 )
 
-// FormRow is a row of a FormSection: Leading or an Icon on a tile, Title over Detail, then Value in the muted color, the Control and the Accessory. Of the text and the Value, the shorter keeps its words whole while the longer gives way, and two long ones share the row evenly. With OnPress it is a button; core.RoleRadio gives it base.Radio's controlled selection and keyboard behavior within a base.RadioGroup. In a FormList on iOS, as Adapt.System says, it is a cell of the system's table, which draws its texts, icon, value, press, swipe actions and menu, and sizes the row; one with a Leading, a Below, a Style or a text style beyond a color and weight shows ui's look inside the cell.
+// FormRow is a row of a FormSection: Leading or an Icon on a tile, Title over Detail, then Value in the muted color, the Control and the Accessory. Of the text and the Value, the shorter keeps its words whole while the longer gives way, and two long ones share the row evenly. A Control too wide to leave the text a readable width goes under it, at the text's start; Wrap: core.NoWrap in Style keeps it beside the text. With OnPress it is a button; core.RoleRadio gives it base.Radio's controlled selection and keyboard behavior within a base.RadioGroup. In a FormList on iOS, as Adapt.System says, it is a cell of the system's table, which draws its texts, icon, value, press, swipe actions and menu, and sizes the row; one with a Leading, a Below, a Style or a text style beyond a color and weight shows ui's look inside the cell.
 type FormRow struct {
 	Icon func() *core.SVG
 	// Symbol is the SF Symbol shown in Icon's place on iOS, such as "bell.fill" (Adapt.System); ui's own look keeps Icon.
@@ -200,10 +201,11 @@ func (r FormRow) row(cx *core.Scope, m *formMeasures, inCell bool) core.Node {
 	}
 	titleStyle := core.Style{FontSize: m.title, LineHeight: m.titleLine, Color: tint}
 	titleStyle = mergeStyle(titleStyle, r.TitleStyle)
+	var detailStyle core.Style
 	texts := make([]core.Node, 1, 3)
 	texts[0] = core.Text{Content: r.Title, ContentFunc: r.TitleFunc, MaxLines: r.TitleMaxLines, Style: titleStyle}
 	if r.Detail != "" || r.DetailFunc != nil {
-		detailStyle := mergeStyle(core.Style{FontSize: m.detail, FontWeight: Regular, LineHeight: m.detailLine, Color: core.ColorTextMuted}, r.DetailStyle)
+		detailStyle = mergeStyle(core.Style{FontSize: m.detail, FontWeight: Regular, LineHeight: m.detailLine, Color: core.ColorTextMuted}, r.DetailStyle)
 		texts = append(texts, core.Show{When: func() bool { return textValue(r.Detail, r.DetailFunc) != "" }, Then: func(*core.Scope) core.Node {
 			return core.Text{Content: r.Detail, ContentFunc: r.DetailFunc, MaxLines: r.DetailMaxLines, Style: detailStyle}
 		}})
@@ -211,35 +213,53 @@ func (r FormRow) row(cx *core.Scope, m *formMeasures, inCell bool) core.Node {
 	if r.Below != nil {
 		texts = append(texts, r.Below)
 	}
-	children = append(children, core.View{Style: core.Style{Gap: 1, Padding: core.Symmetric(m.textPad, 0), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: texts})
+	words := core.View{Style: core.Style{Gap: 1, Padding: core.Symmetric(m.textPad, 0), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: texts}
+	var value core.Node
+	valueStyle := mergeStyle(core.Style{FontSize: m.value, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: core.ColorTextMuted}, r.ValueStyle)
 	if r.Value != nil {
-		children = append(children, core.Text{
-			ContentFunc: r.Value,
-			MaxLines:    1,
-			Style:       mergeStyle(core.Style{FontSize: m.value, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: core.ColorTextMuted}, r.ValueStyle),
-		})
+		value = core.Text{ContentFunc: r.Value, MaxLines: 1, Style: valueStyle}
 	}
+	var control core.Node
 	if r.Control != nil {
-		children = append(children, core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+		control = core.View{Style: core.Style{FlexShrink: core.NoShrink, MaxWidth: core.Pct(100)}, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 			rowEndKey.Provide(cx, true)
 			return r.Control
-		})}})
+		})}}
+	}
+	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: m.gap, MinHeight: core.Pt(cmp.Or(r.MinHeight, m.height)),
+		Padding: core.Symmetric(m.padY, m.pad)}
+	// A flex row would take from the title and the value by their widths, breaking a short one beside a long one. These two columns instead grow evenly up to their content, so the shorter stays whole and the longer takes what is left, and then the text's fills the row.
+	const valueColumns = "minmax(0, auto) minmax(0, max-content)"
+	if control != nil && r.wrapsControl() {
+		// The words and the control share the row's place between the icon and the mark, where the control wraps under words it would leave less than leastWords.
+		row := mergeStyle(style, r.Style)
+		if value != nil {
+			words = core.View{Style: core.Style{Display: core.DisplayGrid, GridAutoFlow: core.FlowColumn, GridTemplateColumns: valueColumns, AlignItems: row.AlignItems, Gap: row.Gap,
+				FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{words, value}}
+		}
+		words.StyleFunc = func() core.Style {
+			return core.Style{FlexBasis: core.Pt(r.leastWords(cx, titleStyle, detailStyle, valueStyle, row.Gap))}
+		}
+		children = append(children, core.View{Style: core.Style{Direction: row.Direction, AlignItems: row.AlignItems, Gap: row.Gap, RowGap: formControlGap, Wrap: core.Wrap,
+			FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{words, control}})
+	} else {
+		children = append(children, words)
+		if value != nil {
+			children = append(children, value)
+			style.Display, style.GridAutoFlow, style.GridAutoColumns, style.GridTemplateColumns = core.DisplayGrid, core.FlowColumn, "max-content", valueColumns
+			if width != 0 {
+				style.GridTemplateColumns = "max-content " + valueColumns
+			}
+		}
+		if control != nil {
+			children = append(children, control)
+		}
 	}
 	if mark := r.accessory(m); mark != nil {
 		children = append(children, mark)
 	}
 	if r.Accessory == FormRowAccessoryCheck {
 		children = append(children, core.Show{When: func() bool { return is(r.Checked) }, Then: func(*core.Scope) core.Node { return formCheck(m) }})
-	}
-	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: m.gap, MinHeight: core.Pt(cmp.Or(r.MinHeight, m.height)),
-		Padding: core.Symmetric(m.padY, m.pad)}
-	if r.Value != nil {
-		// A flex row would take from the title and the value by their widths, breaking a short one beside a long one. These two columns instead grow evenly up to their content, so the shorter stays whole and the longer takes what is left, and then the text's fills the row.
-		style.Display, style.GridAutoFlow, style.GridAutoColumns = core.DisplayGrid, core.FlowColumn, "max-content"
-		style.GridTemplateColumns = "minmax(0, auto) minmax(0, max-content)"
-		if width != 0 {
-			style.GridTemplateColumns = "max-content " + style.GridTemplateColumns
-		}
 	}
 	if inCell {
 		margin := FormRowMargin(cx)
@@ -274,6 +294,42 @@ func (r FormRow) row(cx *core.Scope, m *formMeasures, inCell bool) core.Node {
 	return base.Button{Role: r.Role, Label: label, LabelFunc: labelFunc, TestID: r.TestID, Disabled: r.Disabled, OnPress: func(core.PressEvent) { r.OnPress() },
 		Style:    mergeStyle(style, r.Style),
 		Children: children}
+}
+
+const (
+	// formReadable is the width a FormRow's words keep beside its Control, in ems of the title, about two words.
+	formReadable = 8
+	// formControlGap is the gap between a FormRow's words and a Control under them.
+	formControlGap core.Points = 6
+)
+
+// wrapsControl reports whether the Control goes under the words when it leaves them too little: unless the app's Style lays the row out its own way.
+func (r FormRow) wrapsControl() bool {
+	s := r.Style
+	return s.Wrap == 0 && s.Display == 0 && s.GridTemplateColumns == "" && (s.Direction == 0 || s.Direction == core.Row || s.Direction == core.RowReverse)
+}
+
+// leastWords is the width under which the Control leaves the words' side: a readable one, or that of words that need less, and a Value's beside it likewise. Measured words count a point less, so that a row as wide as its content keeps them side by side.
+func (r FormRow) leastWords(cx *core.Scope, title, detail, value core.Style, gap core.Points) core.Points {
+	scale := core.Points(cx.Env().FontScale())
+	readable := formReadable * title.FontSize * scale
+	width := func(text string, s core.Style) core.Points {
+		if text == "" {
+			return 0
+		}
+		w := cx.MeasureText(text, core.Font{Family: s.FontFamily, Size: s.FontSize * scale, Weight: s.FontWeight, Italic: s.FontStyle == core.FontStyleItalic}).Width
+		return min(max(core.Points(math.Floor(float64(w)))-1, 0), readable)
+	}
+	least := readable
+	if r.Below == nil {
+		least = max(width(textValue(r.Title, r.TitleFunc), title), width(textValue(r.Detail, r.DetailFunc), detail))
+	}
+	if r.Value != nil {
+		if w := width(r.Value(), value); w > 0 {
+			least += gap + w
+		}
+	}
+	return least
 }
 
 // accessory is the mark at the row's end, or nil.

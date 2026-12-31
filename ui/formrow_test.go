@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -28,7 +29,7 @@ func TestFormRowTextColumnOptions(t *testing.T) {
 		if row.Frame.Size.Height != 84 {
 			t.Fatalf("row height = %v, want 84", row.Frame.Size.Height)
 		}
-		title := row.Children[1].Children[0]
+		title := row.Children[1].Children[0].Children[0]
 		if title.MaxLines != 1 || title.Frame.Size.Height >= app.Find("uncapped").Children[0].Children[0].Frame.Size.Height {
 			t.Fatalf("title was not limited to one line: max %d, height %v", title.MaxLines, title.Frame.Size.Height)
 		}
@@ -329,5 +330,105 @@ func TestFormRowAccessory(t *testing.T) {
 				t.Errorf("%s on %s ends in %+v, want the symbol %q", name, env.OS, end, wantEnd)
 			}
 		}
+	}
+}
+
+// wideControl is three segments' width, wider than a narrow page leaves beside the words.
+func wideControl(width core.Points) core.Node {
+	return core.View{TestID: "control", Style: core.Style{Width: core.Pt(width), Height: core.Pt(28)}}
+}
+
+// TestFormRowWrapsAWideControl puts a Control that leaves the words no room under them, at their start and inside the row, and keeps it beside them where they have it as a row that never wraps does.
+func TestFormRowWrapsAWideControl(t *testing.T) {
+	const title, detail = "Default permission mode", "What a new session may do before it asks."
+	press, value := func() {}, func() string { return "Ask" }
+	rows := map[string]FormRow{
+		"plain":     {Title: title, Detail: detail},
+		"icon":      {Icon: lucide.Bell, Title: title, Detail: detail},
+		"pressable": {Icon: lucide.Bell, Title: title, Detail: detail, OnPress: press},
+		"radio":     {Title: title, Detail: detail, OnPress: press, Role: core.RoleRadio},
+		"radio icon": {Icon: lucide.Bell, Title: title, Detail: detail, OnPress: press, Role: core.RoleRadio, Accessory: FormRowAccessoryCheck,
+			Checked: func() bool { return true }},
+		"value": {Title: title, Value: value},
+		"below": {Title: "Mode", Below: core.View{Style: core.Style{Height: core.Pt(4)}}},
+	}
+	const wrapped, beside, page, short = "wrapped ", "beside ", 340, 180
+	widths := []core.Points{440, 700, 2000}
+	for _, direction := range []core.LayoutDirection{core.DirectionLTR, core.DirectionRTL} {
+		each(t, func(t *testing.T, e core.Environment) {
+			app, _ := start(t, e, func(*core.Scope) core.Node {
+				var out []core.Node
+				at := func(id string, width core.Points, control core.Points, row FormRow) {
+					row.TestID, row.Control = id, wideControl(control)
+					out = append(out, core.View{Style: core.Style{Width: core.Pt(width), LayoutDirection: direction}, Children: []core.Node{FormSection{Children: []core.Node{row}}}})
+				}
+				for name, row := range rows {
+					at(wrapped+name, page, 260, row)
+					at("over "+name, page, 900, row)
+					flat := row
+					flat.Style.Wrap = core.NoWrap
+					for _, w := range widths {
+						at(fmt.Sprint(beside, name, w), w, short, row)
+						at(fmt.Sprint("flat ", name, w), w, short, flat)
+					}
+				}
+				// A row as wide as its content.
+				tight := core.Style{Direction: core.Row, AlignSelf: core.AlignStart, LayoutDirection: direction}
+				out = append(out, core.View{Style: tight, Children: []core.Node{FormRow{TestID: "tight", Title: title, Control: wideControl(260)}}},
+					core.View{Style: tight, Children: []core.Node{FormRow{TestID: "flat tight", Title: title, Control: wideControl(260), Style: core.Style{Wrap: core.NoWrap}}}})
+				return core.Group(out)
+			}, nsgotest.Size(2100, 9000))
+			text := func(id, text string) core.Bounds { return app.Find(fmt.Sprintf("id:%s >> text:%s", id, text)).Bounds() }
+			control := func(id string) core.Bounds { return app.Find(fmt.Sprintf("id:%s >> id:control", id)).Bounds() }
+			line := text("flat plain2000", title).Size.Height
+			for name, row := range rows {
+				id := wrapped + name
+				words, under, in := text(id, row.Title), control(id), app.Find("id:"+id).Bounds()
+				if words.Size.Height != line {
+					t.Errorf("%s: the title is %v tall, want one line's %v", id, words.Size.Height, line)
+				}
+				if bottom := words.Origin.Y + words.Size.Height; under.Origin.Y < bottom || under.Origin.Y+under.Size.Height > in.Origin.Y+in.Size.Height {
+					t.Errorf("%s: the control at %v is not between the title at %v and the end of the row at %v", id, under, words, in)
+				}
+				start, end := words.Origin.X, under.Origin.X
+				if direction == core.DirectionRTL {
+					start, end = start+words.Size.Width, end+under.Size.Width
+				}
+				if start != end {
+					t.Errorf("%s: the control starts at %v, the title at %v", id, end, start)
+				}
+				if row.Detail != "" {
+					if d := text(id, detail); under.Origin.Y < d.Origin.Y+d.Size.Height || d.Size.Width < 200 {
+						t.Errorf("%s: the detail at %v is over the control at %v or narrow", id, d, under)
+					}
+				}
+				holder := app.Find("id:over " + name + " >> id:control").Parent.Bounds()
+				if over := app.Find("id:over " + name).Bounds(); holder.Origin.X < over.Origin.X || holder.Origin.X+holder.Size.Width > over.Origin.X+over.Size.Width {
+					t.Errorf("%s: a control wider than the page has %v of the row at %v", name, holder, over)
+				}
+				for _, w := range widths {
+					got, want := fmt.Sprint(beside, name, w), fmt.Sprint("flat ", name, w)
+					g, f := app.Find("id:"+got).Bounds(), app.Find("id:"+want).Bounds()
+					same := func(what string, a, b core.Bounds) {
+						a.Origin.X, a.Origin.Y, b.Origin.X, b.Origin.Y = a.Origin.X-g.Origin.X, a.Origin.Y-g.Origin.Y, b.Origin.X-f.Origin.X, b.Origin.Y-f.Origin.Y
+						if a != b {
+							t.Errorf("%s: %s at %v, want %v", got, what, a, b)
+						}
+					}
+					same("the row", g, f)
+					same("the title", text(got, row.Title), text(want, row.Title))
+					same("the control", control(got), control(want))
+					if row.Detail != "" {
+						same("the detail", text(got, detail), text(want, detail))
+					}
+					if row.Value != nil {
+						same("the value", text(got, "Ask"), text(want, "Ask"))
+					}
+				}
+			}
+			if got, want := app.Find("id:tight").Frame.Size, app.Find("id:flat tight").Frame.Size; got != want {
+				t.Errorf("a row as wide as its content is %v, want %v", got, want)
+			}
+		})
 	}
 }

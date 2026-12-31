@@ -151,6 +151,7 @@ ui.NumberInput{Value: gravity.Get, OnChange: gravity.Set, Min: 0, Max: 100, Step
 
 - `CardStyle` changes the card; `DividerInset` adjusts dividers.
 - `LeadingWidth`, `TileSize` and `MinHeight` size a row.
+- A `Control` too wide to leave the text a readable width, about two words, goes under it. `Style: core.Style{Wrap: core.NoWrap}` keeps it beside the text.
 - `TileColor` and `IconColor` color an icon and its tile, `SymbolFunc` and `IconColorFunc` have it follow a state, `TitleMaxLines` and `DetailMaxLines` limit the lines, `ValueStyle` styles the value, and `Accessory: ui.FormRowAccessoryExternal` ends a row that leaves the app in an arrow.
 - `IconVariant: ui.FormRowIconPlain` shows the icon in its color without a tile, as a state's.
 - `Menu` is the row's context menu; `SwipeLeading` and `SwipeTrailing` are the actions a swipe reveals, which screen readers offer as well. A full swipe runs the first when it is a `ui.SwipeActionDanger`.
