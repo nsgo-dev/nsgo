@@ -129,6 +129,8 @@ type listState struct {
 	parent     bool
 	outerStart Points
 	limits     [2]Points
+	// laid is the content length the last update gave the layout, which limits is for.
+	laid Points
 }
 
 // listExtra is a header, footer or empty cell's presence and size.
@@ -174,7 +176,7 @@ var nan = Points(math.NaN())
 func isNaN(p Points) bool { return p != p }
 
 func newListState() listState {
-	return listState{estimated: 50, columns: 1, followEnd: -1, anchoredEnd: nan, outerStart: nan}
+	return listState{estimated: 50, columns: 1, followEnd: -1, anchoredEnd: nan, outerStart: nan, laid: nan}
 }
 
 // --- Geometry ---
@@ -1011,7 +1013,12 @@ func (s *listState) jump(offset Points) {
 // its parent's viewport its view's, in the list's coordinates.
 func (s *listState) offsetLimits() (Points, Points) {
 	if s.parent {
-		return s.limits[0], s.limits[1]
+		end := s.limits[1]
+		if !isNaN(s.laid) {
+			// The view's content grows, or shrinks, by what this update's measurements add to the list's.
+			end += s.contentLen() - s.laid
+		}
+		return s.limits[0], max(end, s.limits[0])
 	}
 	return -s.inset[0], s.ownEnd()
 }
@@ -1042,7 +1049,7 @@ func (s *listState) endOffset() Points {
 	case s.inverted:
 		return -s.inset[0]
 	case s.parent:
-		return min(max(s.contentLen()+s.keyboard-s.viewport, s.limits[0]), s.limits[1])
+		return s.clamped(s.contentLen() + s.keyboard - s.viewport)
 	}
 	return s.ownEnd()
 }

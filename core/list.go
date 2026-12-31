@@ -803,13 +803,16 @@ func (t *Tree) outer(ln *listNode) (outerInput, bool) {
 	in := outerInput{view: o, start: start, viewport: ln.main(o.frame.Size), settled: true}
 	if sc := o.scroll; sc != nil {
 		in.scrolls = true
-		at := sc.main(sc.edgeOffset())
+		at, by := sc.main(sc.edgeOffset()), sc.main(sc.by)
 		if sc.keyScrollPending && !sc.keyScrollAnimated {
 			at = sc.main(sc.keyScrollTo)
 		} else if sc.to != nil && !sc.to.Animated {
 			at = sc.main(sc.to.Point)
+		} else if _, ok := sc.keyEdgeTarget(); !ok {
+			// edgeOffset has the anchoring in it.
+			by = 0
 		}
-		in.offset = at + sc.main(sc.by)
+		in.offset = at + by
 		if lo, hi, ok := t.scrollBounds(o); ok {
 			in.minOffset, in.maxOffset = lo, hi
 		} else {
@@ -1212,6 +1215,7 @@ func (t *Tree) updateList(v *node) bool {
 	}
 	ln.sticky = ranges
 
+	st.laid = contentLen
 	total := contentLen - st.padStart - st.padEnd
 	wantCross := ln.crossExtent
 	if ln.spacerLen() != total || ln.spacerCross() != wantCross {
@@ -1235,8 +1239,14 @@ func (t *Tree) updateList(v *node) bool {
 			}
 			if anchor != 0 && !(sc.edge != nil && sc.edge.hasTarget) {
 				d := ln.along(anchor)
-				sc.by.X += d.X
-				sc.by.Y += d.Y
+				if sc.to != nil && !sc.to.Animated {
+					// The jump goes out after a scroll by and to where it was asked: it takes the anchoring along.
+					sc.to.Point.X += d.X
+					sc.to.Point.Y += d.Y
+				} else {
+					sc.by.X += d.X
+					sc.by.Y += d.Y
+				}
 				t.mark(outer.view)
 			}
 		}
