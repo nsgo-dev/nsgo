@@ -350,14 +350,24 @@ func asInt(v any) int {
 	return 0
 }
 
-// Close implements driver.NativeComponent.
+// Close implements driver.NativeComponent. A split inside a view fading out or
+// a leaving screen keeps its controller's view in holder until holder goes, as
+// navStack.close does, so the columns fade out in place instead of vanishing.
 func (sp *splitView) Close() {
 	if sp.closed {
 		return
 	}
 	sp.closed = true
+	leaving := sp.s.inGhost(sp.holder) || sp.s.leaves(sp.holder)
 	delete(sp.s.splits, sp)
 	for i := range sp.boxes {
+		if leaving {
+			if old := sp.s.viewOf(sp.boxes[i]); old != nil && old.split == sp && (old.up == nil || sp.s.views[old.up.id] != old.up) {
+				old.split = nil
+				sp.boxes[i] = 0
+				continue
+			}
+		}
 		sp.adopt(i, 0)
 	}
 	sp.setButton(nil)
@@ -366,7 +376,16 @@ func (sp *splitView) Close() {
 		sp.item = 0
 	}
 	if c := sp.controller; c != 0 {
-		removeChildController(c)
+		c.Send(sel("setDelegate:"), objc.ID(0))
+		if leaving {
+			if c.Send(sel("parentViewController")) != 0 {
+				c.Send(sel("willMoveToParentViewController:"), objc.ID(0))
+				c.Send(sel("removeFromParentViewController"))
+			}
+			retainAssociated(sp.holder, uintptr(classSplitHolder), c)
+		} else {
+			removeChildController(c)
+		}
 		delete(splitsOf, c)
 		c.Send(selRelease)
 		sp.controller = 0
@@ -528,6 +547,7 @@ func (sp *splitView) controllerForColumns() {
 		sp.item = 0
 	}
 	if old := sp.controller; old != 0 {
+		old.Send(sel("setDelegate:"), objc.ID(0))
 		removeChildController(old)
 		delete(splitsOf, old)
 		old.Send(selRelease)

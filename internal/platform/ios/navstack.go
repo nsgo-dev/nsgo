@@ -100,12 +100,19 @@ var (
 	setAssociated func(object objc.ID, key uintptr, value objc.ID, policy uintptr)
 )
 
-func registerNavStack() {
-	libobjc, err := purego.Dlopen("/usr/lib/libobjc.A.dylib", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		panic(err)
+func retainAssociated(object objc.ID, key uintptr, value objc.ID) {
+	if setAssociated == nil {
+		libobjc, err := purego.Dlopen("/usr/lib/libobjc.A.dylib", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+		if err != nil {
+			panic(err)
+		}
+		purego.RegisterLibFunc(&setAssociated, libobjc, "objc_setAssociatedObject")
 	}
-	purego.RegisterLibFunc(&setAssociated, libobjc, "objc_setAssociatedObject")
+	const retainNonatomic = 1
+	setAssociated(object, key, value, retainNonatomic)
+}
+
+func registerNavStack() {
 
 	const began, changed = 1, 2
 	// asks reports whether a pop comes from the user, whom the core
@@ -1111,8 +1118,7 @@ func (st *navStack) close() {
 		st.contentPopDeleg.Send(selRelease)
 		st.contentPopDeleg = 0
 	}
-	const retainNonatomic = 1
-	setAssociated(st.holder, uintptr(classNavHolder), st.nav, retainNonatomic)
+	retainAssociated(st.holder, uintptr(classNavHolder), st.nav)
 	for _, o := range []objc.ID{st.nav, st.holder, st.bar} {
 		delete(navStacks, o)
 	}

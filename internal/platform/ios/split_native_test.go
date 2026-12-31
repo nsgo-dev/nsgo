@@ -30,8 +30,8 @@ type splitApp struct {
 	reported   []base.ColumnVisibility
 	keep       bool
 	env        *core.Env
-	// remove deletes the split, fading it out.
-	remove func()
+	// remove deletes the split, fading it out for d when positive.
+	remove func(d time.Duration)
 }
 
 // reports are what the split reported.
@@ -62,9 +62,13 @@ func startSplit(t *testing.T, keep bool) *splitApp {
 		sa.visibility = core.NewSignal(cx, base.AllColumns)
 		sa.compact = core.NewSignal(cx, core.Points(0))
 		removed, all := core.NewSignal(cx, false), &core.Ref{}
-		sa.remove = func() {
-			all.AnimateLayout(core.LayoutAnimation{Delete: &core.LayoutTransition{Duration: 10 * time.Second}})
-			removed.Set(true)
+		sa.remove = func(d time.Duration) {
+			cx.Post(func() {
+				if d > 0 {
+					all.AnimateLayout(core.LayoutAnimation{Delete: &core.LayoutTransition{Duration: d}})
+				}
+				removed.Set(true)
+			})
 		}
 		return core.View{Ref: all, Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)}, Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
 			if removed.Get() {
@@ -222,21 +226,55 @@ func TestSplitShowsItsColumnsAtAnyWidth(t *testing.T) {
 	}
 }
 
-// A split that fades out keeps its columns until it is gone.
+// A split that fades out keeps its columns until it is gone, then releases them.
 func TestSplitFadesOutWithItsColumns(t *testing.T) {
-	sa := startSplit(t, false)
-	sa.wait(t, "the split shows its columns", func(st ios.SplitState) bool { return st.Found && st.Adopted })
-	columns, release := ios.SplitColumnsInWindow()
-	defer release()
-	sa.app.Post(sa.remove)
-	for deadline := time.Now().Add(5 * time.Second); ios.Split().Found; time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the split did not close")
+	waitClosed := func(t *testing.T) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); ios.Split().Found; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("the split did not close")
+			}
 		}
 	}
-	if n := columns(); n != 3 {
-		t.Errorf("%d columns fade out with the split, want 3", n)
+	start := func(t *testing.T) (*splitApp, func() int) {
+		t.Helper()
+		sa := startSplit(t, false)
+		sa.wait(t, "the split shows its columns", func(st ios.SplitState) bool {
+			return st.Found && !st.Collapsed && st.Adopted && st.DisplayMode >= 4
+		})
+		columns, release := ios.SplitColumnsInWindow()
+		t.Cleanup(release)
+		return sa, columns
 	}
+
+	t.Run("during fade", func(t *testing.T) {
+		sa, columns := start(t)
+		sa.remove(10 * time.Second)
+		waitClosed(t)
+		if n := columns(); n != 3 {
+			t.Errorf("%d columns fade out with the split, want 3", n)
+		}
+	})
+
+	t.Run("releases after fade", func(t *testing.T) {
+		sa, columns := start(t)
+		sa.remove(150 * time.Millisecond)
+		waitClosed(t)
+		for deadline := time.Now().Add(5 * time.Second); columns() != 0; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%d columns stayed in the window after the fade ended, want 0", columns())
+			}
+		}
+	})
+
+	t.Run("without fade", func(t *testing.T) {
+		sa, columns := start(t)
+		sa.remove(0)
+		waitClosed(t)
+		if n := columns(); n != 0 {
+			t.Errorf("%d columns stayed in the window without a fade, want 0", n)
+		}
+	})
 }
 
 // Below CompactWidth the split collapses into one stack of the columns'
