@@ -61,7 +61,7 @@ An app started with a function, `nsgo.Run(func(app *core.Scope) {...})`, is test
 
 ## Steps
 
-- **Press and type**: `Press`, `DoublePress`, `LongPress`, `Type`, `Clear`, `Key("mod+a")`, `DragCaret`.
+- **Press and type**: `Press`, `DoublePress`, `LongPress`, `Type`, `Clear`, `Key("mod+a")`, `DragCaret`. `Type` gives the field the text as written, without the keyboard's corrections or capitals.
 - **Pointer**: `Hover`, `RightClick`, `RightClickAt`, `Drag`, `DragTo`, `LongPressDrag`, `Touch`, `TouchWith` (a pen with its pressure and tilt), `Pan`, `SwipeAction`, `Pinch`, `Wheel`, `Scroll`, `Fling`, `ScrollIntoView`.
 - **Input methods**: `Compose` composes text in a field, `Commit` commits it and `Compose` with `""` cancels it. Headless, `OnChange` hears only what is committed, as on Windows and Linux. Pass `nsgotest.InlineComposition()` to `Start` or `StartApp` to have the text hold what is composed and `OnChange` hear it, as on macOS, iOS, Android and the web ([values set while composing](forms.md#values-set-while-composing)). Test both when a component combines `Value` with `OnCompositionChange`.
 - **Focus**: `Focus`, then `Key("Return")`. A closed modal gives the focus back to what had it.

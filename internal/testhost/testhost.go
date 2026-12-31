@@ -143,7 +143,7 @@ type Surface interface {
 	Wheel(at, delta driver.Point, mods driver.Modifiers) error
 	// Hover moves the mouse to at; a point outside the surface leaves it.
 	Hover(at driver.Point) error
-	// Type types text into the focused field, a key at a time.
+	// Type types text into the focused field, a key at a time and as given: a platform's keyboard that would correct or capitalize it does not.
 	Type(text string) error
 	// Compose has an input method compose text in the focused field
 	// through the platform's text input client, as one marks what it

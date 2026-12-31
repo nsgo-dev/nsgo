@@ -1075,6 +1075,32 @@ func typeLatin() {
 	}
 }
 
+// verbatimTraits are the setters of the keyboard's traits that have it change what is typed, each with the value that turns it off: UITextAutocapitalizationTypeNone, and the No of UITextAutocorrectionType, UITextSmartQuotesType, UITextSmartDashesType and UITextInlinePredictionType.
+var verbatimTraits = []struct {
+	set objc.SEL
+	off int
+}{
+	{sel("setAutocapitalizationType:"), 0},
+	{sel("setAutocorrectionType:"), 1},
+	{sel("setSmartQuotesType:"), 1},
+	{sel("setSmartDashesType:"), 1},
+	{sel("setInlinePredictionType:"), 1},
+}
+
+// typeVerbatim has kb type the keys a test presses as they are. They come with no place on the keyboard, so its autocorrection took most words for misses and put another in their place at the next space. Only the keyboard's own copy of the traits changes, which it takes from a field anew as the field takes the focus: the app's field keeps its traits, and the simulator the user's keyboard settings, which TIPreferencesController would change for good and too late for the first word.
+func typeVerbatim(kb objc.ID) {
+	traits := kb.Send(sel("textInputTraits"))
+	for _, tr := range verbatimTraits {
+		if traits != 0 && objc.Send[bool](traits, sel("respondsToSelector:"), tr.set) {
+			traits.Send(tr.set, tr.off)
+		}
+	}
+	// The keyboard may have shifted for a capital as the field took the focus, before its traits changed.
+	if off := sel("setShift:"); objc.Send[bool](kb, sel("respondsToSelector:"), off) {
+		kb.Send(off, false)
+	}
+}
+
 func (t *testSurface) Type(text string) error {
 	w, err := t.window()
 	if err != nil {
@@ -1084,9 +1110,20 @@ func (t *testSurface) Type(text string) error {
 		return t.typeDevice(w, text)
 	}
 	onMainSync(typeLatin)
+	var last rune
 	for _, r := range text {
 		scriptedMainSync(func() {
+			if r == ' ' && last == ' ' {
+				// The keyboard makes a period of two quick spaces after a word, which no trait turns off. It types from a queue, which the field's own insertion must not overtake.
+				if kb := keyboardImpl(); kb != 0 && objc.Send[bool](kb, sel("respondsToSelector:"), sel("taskQueue")) {
+					kb.Send(sel("taskQueue")).Send(sel("waitUntilAllTasksAreFinished"))
+				}
+				insertInto(t.focusedEditor(w), " ")
+				return
+			}
 			if kb := keyboardImpl(); kb != 0 {
+				// Each time, as the field may be configured anew between two keys.
+				typeVerbatim(kb)
 				kb.Send(sel("addInputString:"), apple.NSString(string(r)))
 				return
 			}
@@ -1094,37 +1131,38 @@ func (t *testSurface) Type(text string) error {
 				f.Send(sel("insertText:"), apple.NSString(string(r)))
 			}
 		})
+		last = r
 		time.Sleep(30 * time.Millisecond)
 	}
 	return nil
 }
 
-// typeDevice enters text into the focused field on a physical device through
-// public UIKeyInput/UITextInput methods and the field's own validation.
+// insertInto enters s into f, the focused editor or 0, through public UIKeyInput/UITextInput methods and the field's own validation.
+func insertInto(f objc.ID, s string) {
+	if f == 0 {
+		return
+	}
+	if in := inputOf(f); in != nil {
+		selRange, ok := in.selection()
+		if !ok {
+			n := driver.UTF16Len(in.text())
+			selRange = driver.TextRange{Start: n, End: n}
+		}
+		nsRange := apple.NSRange{Location: uint(selRange.Start), Length: uint(selRange.End - selRange.Start)}
+		if in.shouldChange(nsRange, s) {
+			f.Send(sel("insertText:"), apple.NSString(s))
+		}
+		return
+	}
+	if objc.Send[bool](f, sel("respondsToSelector:"), sel("insertText:")) {
+		f.Send(sel("insertText:"), apple.NSString(s))
+	}
+}
+
+// typeDevice enters text into the focused field on a physical device (insertInto).
 func (t *testSurface) typeDevice(w objc.ID, text string) error {
 	for _, r := range text {
-		s := string(r)
-		scriptedMainSync(func() {
-			f := t.focusedEditor(w)
-			if f == 0 {
-				return
-			}
-			if in := inputOf(f); in != nil {
-				selRange, ok := in.selection()
-				if !ok {
-					n := driver.UTF16Len(in.text())
-					selRange = driver.TextRange{Start: n, End: n}
-				}
-				nsRange := apple.NSRange{Location: uint(selRange.Start), Length: uint(selRange.End - selRange.Start)}
-				if in.shouldChange(nsRange, s) {
-					f.Send(sel("insertText:"), apple.NSString(s))
-				}
-				return
-			}
-			if objc.Send[bool](f, sel("respondsToSelector:"), sel("insertText:")) {
-				f.Send(sel("insertText:"), apple.NSString(s))
-			}
-		})
+		scriptedMainSync(func() { insertInto(t.focusedEditor(w), string(r)) })
 		time.Sleep(15 * time.Millisecond)
 	}
 	return nil
