@@ -131,7 +131,7 @@ func (a *App) showTable(v *View) {
 	if v.Frame.Size.Width <= 0 {
 		return
 	}
-	next := driver.TableLayout{Rev: m.table.Rev, Content: v.Content, Left: tableMargin, Right: tableMargin}
+	next := driver.TableLayout{Rev: m.table.Rev, Content: v.Content, Left: tableMargin, Right: tableMargin, Margin: tableMargin}
 	for id, at := range held {
 		if was, ok := m.at[id]; !ok || was != at {
 			next.Places = append(next.Places, driver.TablePlace{View: id, At: at})

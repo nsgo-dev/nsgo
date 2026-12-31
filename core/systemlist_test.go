@@ -325,3 +325,27 @@ func TestSystemListElsewhere(t *testing.T) {
 		t.Error("a desktop has a SystemList")
 	}
 }
+
+// TestSystemListMargin has a view in a row pad itself as the platform's cells do.
+func TestSystemListMargin(t *testing.T) {
+	outside := Points(-1)
+	h := systemListHost(t, func(cx *Scope) Node {
+		outside = SystemListMargin(cx)()
+		return SystemList{TestID: "list", Children: []Node{Func(func(cx *Scope) Node {
+			margin := SystemListMargin(cx)
+			return View{TestID: "row", StyleFunc: func() Style { return Style{Height: Pt(40), Padding: Symmetric(0, margin())} }, Children: []Node{View{TestID: "in", Style: Style{Height: Pt(10)}}}}
+		})}}
+	})
+	h.commit()
+	n := h.find("list")
+	for _, c := range []struct{ margin, want Points }{{16, 16}, {20, 20}, {0, 20}} {
+		h.tree.Dispatch(driver.Event{Kind: driver.EventNative, ID: n.id, Text: "layout", Data: &driver.TableLayout{Rev: n.table.rev, Content: Size{Width: 400, Height: 100}, Left: 16, Right: 16, Margin: c.margin}})
+		h.commit()
+		if at := h.find("in").frame.Origin.X; at != c.want {
+			t.Errorf("with a margin of %v the content starts at %v, want %v", c.margin, at, c.want)
+		}
+	}
+	if outside != 0 {
+		t.Errorf("the margin outside a list is %v", outside)
+	}
+}

@@ -456,6 +456,14 @@ func (t *testSurface) pressSimulatorHID(w objc.ID, at driver.Point, hold time.Du
 func openContextMenuAt(hit, w objc.ID, p apple.CGPoint) bool {
 	present := sel("_presentMenuAtLocation:")
 	for n := hit; n != 0; n = n.Send(selSuperview) {
+		if c := tableCells[n]; c != nil && c.row.TableRow != nil && len(c.row.Menu) > 0 && !c.row.Disabled {
+			// UIKit's table opens the menus of its rows itself.
+			table := c.t.v.native
+			if menus := table.Send(sel("contextMenuInteraction")); menus != 0 && objc.Send[bool](menus, selRespondsTo, present) {
+				menus.Send(present, objc.Send[apple.CGPoint](table, sel("convertPoint:fromView:"), p, w))
+				return true
+			}
+		}
 		v := views[n]
 		if v == nil || v.native != n || v.contextInteraction == 0 {
 			continue

@@ -106,8 +106,20 @@ func (l SystemList) Render(cx *Scope) Node {
 	return systemOrNothing(cx, l.TestID, func(cx *Scope) Node {
 		// The platform makes cells of the rows that show, from what every row says.
 		ProvideEagerRows(cx, func() bool { return true })
-		return mountedTable{l}
+		margin := NewSignal(cx, Points(0))
+		systemListMarginKey.Provide(cx, margin)
+		return mountedTable{l, margin}
 	})
+}
+
+var systemListMarginKey = NewKey[*Signal[Points]]("system list margin", nil)
+
+// SystemListMargin returns the room the platform's cells leave at the sides of their texts in the SystemList around cx, for a view in one of its rows to start and end where they do. It is 0 outside a SystemList and until the platform has shown a row.
+func SystemListMargin(cx *Scope) func() Points {
+	if margin := systemListMarginKey.Use(cx); margin != nil {
+		return margin.Get
+	}
+	return func() Points { return 0 }
 }
 
 // tableNode is what a SystemList's scroll view keeps.
@@ -115,6 +127,7 @@ type tableNode struct {
 	// content, left and right are what the platform last reported of its content (driver.TableLayout), and at the places of the views its rows hold.
 	content     Size
 	left, right Points
+	margin      *Signal[Points] // SystemListMargin's
 	at          map[NodeID]Point
 	// pad is what the view's padding adds to the content's insets (padTable).
 	pad Edges
@@ -154,14 +167,17 @@ type tablePart struct {
 }
 
 // mountedTable is a SystemList where the platform has one.
-type mountedTable struct{ SystemList }
+type mountedTable struct {
+	SystemList
+	margin *Signal[Points]
+}
 
 func (l mountedTable) Render(*Scope) Node { return l }
 
 func (l mountedTable) mountIn(t *Tree, cx *Scope, parent *node) {
 	t.enableNative()
 	n := t.newNode(driver.KindScroll, parent, cx)
-	n.ownExtra().table = &tableNode{left: tableMargin, right: tableMargin, at: map[NodeID]Point{}, own: map[NodeID]*ownRow{}}
+	n.ownExtra().table = &tableNode{left: tableMargin, right: tableMargin, margin: l.margin, at: map[NodeID]Point{}, own: map[NodeID]*ownRow{}}
 	sc := &scrollNode{}
 	sc.Epoch = &t.pageEpoch
 	n.scroll = sc
@@ -514,6 +530,9 @@ func (t *Tree) dispatchTable(n *node, ev driver.Event) {
 			tb.laid = data.Rev
 			// The commit looks at how near the end the rows that came are.
 			t.mark(n)
+		}
+		if data.Margin > 0 {
+			tb.margin.Set(data.Margin)
 		}
 		moved := data.Content != tb.content
 		tb.content = data.Content

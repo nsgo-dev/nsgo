@@ -1,6 +1,10 @@
 package ui
 
-import "github.com/nsgo-dev/nsgo/core"
+import (
+	"cmp"
+
+	"github.com/nsgo-dev/nsgo/core"
+)
 
 // FormSection is related rows on a rounded card, divided by hairlines from the start of the titles above them, as an inset grouped list of iOS Settings: Title above the card and Footer below it, in the muted color. Its rows are FormRow and FormField, or the app's own nodes, which pad themselves; the rows a core.Group, core.Each, core.Show, core.Dynamic, core.Catch, core.Presence, core.PresenceOf or core.Suspense among them renders each get a hairline of their own, and one that renders nothing gets none. As Adapt.System says, on iOS it has the measures and type of the system's inset grouped lists, on the theme's Surface where that differs from its Background, and in a FormList it is a section of the system's table, which draws its card, hairlines, Title and Footer and takes only the Background of CardStyle.
 type FormSection struct {
@@ -184,6 +188,12 @@ func formMeasuresOf(cx *core.Scope) *formMeasures {
 		return &formOwnTouch
 	}
 	return &formOwn
+}
+
+// FormRowMargin returns the room the rows of the FormSection around cx leave at their sides, for a row of the app's own to start and end where a FormRow's texts do: ui's, or in iOS's own list its cells', which differs by iPhone.
+func FormRowMargin(cx *core.Scope) func() core.Points {
+	pad, margin := formMeasuresOf(cx).pad, core.SystemListMargin(cx)
+	return func() core.Points { return cmp.Or(margin(), pad) }
 }
 
 // formRowLead is where the hairline below row starts, aligned with the

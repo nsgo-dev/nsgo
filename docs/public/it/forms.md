@@ -123,7 +123,7 @@ ui.FormList{
 }
 ```
 
-- I suoi figli sono `ui.FormSection`, `ui.FormRow`, qualsiasi altra vista e le regioni che li aggiungono e li tolgono, come `core.Each` e `core.Show`. Una vista che non è una `ui.FormRow`, come un `ui.FormField` o un estratto di un log, su iOS appare dentro una cella, larga quanto la scheda e con la propria altezza.
+- I suoi figli sono `ui.FormSection`, `ui.FormRow`, qualsiasi altra vista e le regioni che li aggiungono e li tolgono, come `core.Each` e `core.Show`. Una vista che non è una `ui.FormRow`, come un `ui.FormField` o un estratto di un log, su iOS appare dentro una cella, larga quanto la scheda e con la propria altezza. Dai a una riga tua `ui.FormRowMargin(cx)` come spaziatura interna ai lati perché i suoi testi inizino e finiscano dove quelli delle altre righe.
 - Passa `Ref` a `Scroll` di un `ui.NavHeader` per un titolo grande. `Ref.RevealKey(id, core.RevealOptions{})` scorre fino alla riga di un `core.Each` in base alla sua chiave.
 - `OnLoadMore` scatta vicino alla fine, ma non mentre `LoadingMore` restituisce true, quando lì appare un indicatore.
 - Tiene la propria fine libera dall'area sicura, dalla barra flottante di una `ui.TabShell` e dalla tastiera: non aggiungere spaziatura interna per loro.

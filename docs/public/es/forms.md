@@ -123,7 +123,7 @@ ui.FormList{
 }
 ```
 
-- Sus hijos son `ui.FormSection`, `ui.FormRow`, cualquier otra vista y las regiones que los añaden y quitan, como `core.Each` y `core.Show`. Una vista que no es `ui.FormRow`, como un `ui.FormField` o un extracto de un registro, se muestra en iOS dentro de una celda, tan ancha como la tarjeta y con su propia altura.
+- Sus hijos son `ui.FormSection`, `ui.FormRow`, cualquier otra vista y las regiones que los añaden y quitan, como `core.Each` y `core.Show`. Una vista que no es `ui.FormRow`, como un `ui.FormField` o un extracto de un registro, se muestra en iOS dentro de una celda, tan ancha como la tarjeta y con su propia altura. Usa `ui.FormRowMargin(cx)` como relleno lateral de una fila propia para que sus textos empiecen y terminen donde los de las demás filas.
 - Pasa `Ref` al `Scroll` de un `ui.NavHeader` para tener un título grande. `Ref.RevealKey(id, core.RevealOptions{})` desplaza hasta la fila de un `core.Each` por su clave.
 - `OnLoadMore` se ejecuta cerca del final, y no mientras `LoadingMore` devuelve true, cuando aparece allí un indicador de carga.
 - Mantiene su final libre del área segura, de la barra flotante de un `ui.TabShell` y del teclado: no añadas padding para ellos.

@@ -46,7 +46,8 @@ func (f FormField) Render(cx *core.Scope) core.Node {
 			return core.Style{}
 		}
 	}
-	return core.View{TestID: f.TestID, Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: m.gap,
-		MinHeight: core.Pt(row), Padding: core.Symmetric(pad, m.pad)},
-		Children: []core.Node{title, in}}
+	margin := FormRowMargin(cx)
+	return core.View{TestID: f.TestID, Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: m.gap, MinHeight: core.Pt(row)},
+		StyleFunc: func() core.Style { return core.Style{Padding: core.Symmetric(pad, margin())} },
+		Children:  []core.Node{title, in}}
 }

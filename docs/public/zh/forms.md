@@ -130,7 +130,7 @@ ui.FormList{
 }
 ```
 
-- 它的子元素可以是 `ui.FormSection`、`ui.FormRow`、任何其他视图，以及增删它们的区域，例如 `core.Each` 和 `core.Show`。不是 `ui.FormRow` 的视图，例如 `ui.FormField` 或一段日志摘录，在 iOS 上显示在单元格里，与卡片同宽，高度由它自己决定。
+- 它的子元素可以是 `ui.FormSection`、`ui.FormRow`、任何其他视图，以及增删它们的区域，例如 `core.Each` 和 `core.Show`。不是 `ui.FormRow` 的视图，例如 `ui.FormField` 或一段日志摘录，在 iOS 上显示在单元格里，与卡片同宽，高度由它自己决定。自己写的行用 `ui.FormRowMargin(cx)` 作左右内边距，文字的起止位置就和其他行对齐。
 - 把 `Ref` 交给 `ui.NavHeader` 的 `Scroll`，就有大标题。`Ref.RevealKey(id, core.RevealOptions{})` 按键滚动到 `core.Each` 的某一行。
 - `OnLoadMore` 在接近末尾时运行；`LoadingMore` 返回 true 期间不运行，末尾显示加载指示。
 - 它的末尾会避开安全区、`ui.TabShell` 的悬浮标签栏和键盘：不要再为它们加内边距。

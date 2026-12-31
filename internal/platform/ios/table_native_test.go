@@ -4,6 +4,7 @@ package ios_test
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -173,6 +174,13 @@ func TestFormListIsUIKitsTable(t *testing.T) {
 	if want := []string{"wifi", "retry", "copy"}; !slices.Equal(s.log, want) {
 		t.Errorf("ran %q, want %q", s.log, want)
 	}
+	// On a device a long press asks for the menu instead.
+	if ios.OpenRowMenuForTest("list", "Wi-Fi") || !ios.OpenRowMenuForTest("list", cell(app.table(), "build").Title) {
+		t.Error("a long press on a device opens the wrong menu")
+	}
+	app.WaitUntil(10*time.Second, func() bool { return slices.Contains(ios.ShownMenuLabelsForTest(), "Copy Link") })
+	ios.DismissRowMenuForTest("list")
+	app.WaitUntil(10*time.Second, func() bool { return len(ios.ShownMenuLabelsForTest()) == 0 })
 
 	s.log = nil
 	if !ios.ActivateTableRowForTest("list", "docs", "") {
@@ -381,8 +389,11 @@ func TestFormListHoldsViews(t *testing.T) {
 		text, note, lines, more = core.NewSignal(cx, ""), core.NewSignal(cx, "none"), core.NewSignal(cx, 3), core.NewSignal(cx, false)
 		return ui.FormList{Ref: scroll, TestID: "list", Children: []core.Node{
 			ui.FormSection{Title: "Log", Children: []core.Node{
-				core.View{TestID: "log", Style: core.Style{Padding: core.Symmetric(12, 16)}, Children: []core.Node{core.Text{TestID: "log-text", Style: core.Style{FontFamily: core.FontMonospace, FontSize: 13, Color: core.ColorText},
-					ContentFunc: func() string { return strings.TrimSpace(strings.Repeat("ld: symbol not found\n", lines.Get())) }}}},
+				core.Func(func(cx *core.Scope) core.Node {
+					margin := ui.FormRowMargin(cx)
+					return core.View{TestID: "log", StyleFunc: func() core.Style { return core.Style{Padding: core.Symmetric(12, margin())} }, Children: []core.Node{core.Text{TestID: "log-text", Style: core.Style{FontFamily: core.FontMonospace, FontSize: 13, Color: core.ColorText},
+						ContentFunc: func() string { return strings.TrimSpace(strings.Repeat("ld: symbol not found\n", lines.Get())) }}}}
+				}),
 				ui.FormRow{Title: "Whole log", OnPress: func() {}},
 			}},
 			ui.FormSection{Title: "Build", Children: []core.Node{
@@ -395,6 +406,11 @@ func TestFormListHoldsViews(t *testing.T) {
 		}}
 	}))
 	got := app.wait("the rows did not show", func(t ios.Table) bool { return cell(t, "note").Title != "" && t.Cells[0].Hosted })
+	// The field's title and the log start where the cells' titles do, whatever this iPhone's margin.
+	want := cell(got, "note").X + cell(got, "note").TitleX
+	for _, text := range []string{"text:Branch", "id:log-text"} {
+		app.WaitUntil(5*time.Second, func() bool { return math.Abs(float64(app.Find(text).Bounds().Origin.X)-want) < 1 })
+	}
 	app.Screenshot("form")
 	card := got.Cells[0]
 	if log := app.Find("id:log").Bounds(); float64(log.Size.Width) < card.Width-1 || float64(log.Size.Width) > card.Width+1 || float64(log.Size.Height) < card.Height-1 {

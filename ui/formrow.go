@@ -242,7 +242,12 @@ func (r FormRow) row(cx *core.Scope, m *formMeasures, inCell bool) core.Node {
 		}
 	}
 	if inCell {
-		return core.View{Style: mergeStyle(style, r.Style), Children: children}
+		margin := FormRowMargin(cx)
+		return core.View{StyleFunc: func() core.Style {
+			s := style
+			s.Padding = core.Symmetric(m.padY, margin())
+			return mergeStyle(s, r.Style)
+		}, Children: children}
 	}
 	label, labelFunc := textBinding(r.Label, r.LabelFunc, r.Title, r.TitleFunc)
 	if r.Role == core.RoleRadio {

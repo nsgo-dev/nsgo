@@ -123,7 +123,7 @@ ui.FormList{
 }
 ```
 
-- Anaknya adalah `ui.FormSection`, `ui.FormRow`, view lain apa pun, dan region yang menambah dan menghapusnya, seperti `core.Each` dan `core.Show`. View yang bukan `ui.FormRow`, seperti `ui.FormField` atau cuplikan log, tampil di dalam sel di iOS, selebar kartu dan setinggi view itu sendiri.
+- Anaknya adalah `ui.FormSection`, `ui.FormRow`, view lain apa pun, dan region yang menambah dan menghapusnya, seperti `core.Each` dan `core.Show`. View yang bukan `ui.FormRow`, seperti `ui.FormField` atau cuplikan log, tampil di dalam sel di iOS, selebar kartu dan setinggi view itu sendiri. Beri baris buatan Anda sendiri padding samping `ui.FormRowMargin(cx)` agar teksnya mulai dan berakhir di tempat yang sama dengan teks baris lain.
 - Berikan `Ref` ke `Scroll` milik `ui.NavHeader` untuk judul besar. `Ref.RevealKey(id, core.RevealOptions{})` menggulir ke baris dari `core.Each` berdasarkan kuncinya.
 - `OnLoadMore` berjalan di dekat akhir, dan tidak selama `LoadingMore` mengembalikan true, saat spinner tampil di sana.
 - Ia menjaga bagian akhirnya bebas dari area aman, bilah mengambang `ui.TabShell`, dan keyboard: jangan tambahkan padding untuk itu.

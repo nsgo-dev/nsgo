@@ -70,10 +70,11 @@ type tableView struct {
 	rtl  bool
 	// ends run once a row of a destructive action is removed, or tableSettle later.
 	ends map[driver.NodeID]objc.ID
-	// content, left, right and places are what the core knows of the layout.
+	// content, left, right, margin and places are what the core knows of the layout.
 	rev         uint32
 	content     driver.Size
 	left, right driver.Points
+	margin      driver.Points
 	places      map[driver.NodeID]driver.Point
 	// to is the row to scroll to at the end of the batch.
 	to     *driver.TableReveal
@@ -637,6 +638,9 @@ func (t *tableView) contentOf(r tableRow) objc.ID {
 			properties.Send(sel("setColor:"), systemColor("tertiaryLabelColor"))
 		} else if color != 0 {
 			properties.Send(sel("setColor:"), uiColor(color))
+		} else if r.Subtitle != "" {
+			// Before iOS 26 UIKit's own is as dark as the title.
+			properties.Send(sel("setColor:"), systemColor("secondaryLabelColor"))
 		}
 		if r.Subtitle != "" && r.SubtitleLines > 0 {
 			properties.Send(sel("setNumberOfLines:"), r.SubtitleLines)
@@ -1162,7 +1166,7 @@ func (t *tableView) report() {
 	}
 	round := func(f float64) driver.Points { return driver.Points(math.Round(f*1000) / 1000) }
 	size := objc.Send[apple.CGSize](native, sel("contentSize"))
-	next := driver.TableLayout{Rev: t.shown.Rev, Content: driver.Size{Width: round(size.Width), Height: round(size.Height)}, Left: t.left, Right: t.right}
+	next := driver.TableLayout{Rev: t.shown.Rev, Content: driver.Size{Width: round(size.Width), Height: round(size.Height)}, Left: t.left, Right: t.right, Margin: t.margin}
 	measured := false
 	for cell, c := range tableCells {
 		if c.t != t || !c.displayed || c.row.TableRow == nil {
@@ -1173,6 +1177,7 @@ func (t *tableView) report() {
 			if f.Size.Width > 0 {
 				measured = true
 				next.Left, next.Right = round(f.Origin.X), round(bounds.Size.Width-f.Origin.X-f.Size.Width)
+				next.Margin = round(objc.Send[edgeInsets](cell.Send(sel("contentView")), sel("directionalLayoutMargins")).Left)
 			}
 		}
 		if c.hosted == nil {
@@ -1185,10 +1190,10 @@ func (t *tableView) report() {
 			next.Places = append(next.Places, driver.TablePlace{View: c.hosted.id, At: at})
 		}
 	}
-	if next.Rev == t.rev && len(next.Places) == 0 && next.Content == t.content && next.Left == t.left && next.Right == t.right {
+	if next.Rev == t.rev && len(next.Places) == 0 && next.Content == t.content && next.Left == t.left && next.Right == t.right && next.Margin == t.margin {
 		return
 	}
-	t.rev, t.content, t.left, t.right = next.Rev, next.Content, next.Left, next.Right
+	t.rev, t.content, t.left, t.right, t.margin = next.Rev, next.Content, next.Left, next.Right, next.Margin
 	t.v.sc.content = next.Content
 	t.s.engine.Dispatch(driver.Event{Kind: driver.EventNative, ID: t.v.id, Text: "layout", Data: &next})
 }

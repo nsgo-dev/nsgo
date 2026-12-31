@@ -123,7 +123,7 @@ ui.FormList{
 }
 ```
 
-- Con của nó là các `ui.FormSection`, `ui.FormRow`, bất kỳ view nào khác và các vùng thêm và bớt chúng, như `core.Each` và `core.Show`. Một view không phải `ui.FormRow`, như `ui.FormField` hoặc một đoạn trích nhật ký, hiện bên trong một ô trên iOS, rộng bằng thẻ và cao đúng bằng chính nó.
+- Con của nó là các `ui.FormSection`, `ui.FormRow`, bất kỳ view nào khác và các vùng thêm và bớt chúng, như `core.Each` và `core.Show`. Một view không phải `ui.FormRow`, như `ui.FormField` hoặc một đoạn trích nhật ký, hiện bên trong một ô trên iOS, rộng bằng thẻ và cao đúng bằng chính nó. Dùng `ui.FormRowMargin(cx)` làm phần đệm hai bên cho hàng của riêng bạn để chữ trong đó bắt đầu và kết thúc cùng chỗ với các hàng khác.
 - Đưa `Ref` cho `Scroll` của `ui.NavHeader` để có tiêu đề lớn. `Ref.RevealKey(id, core.RevealOptions{})` cuộn đến dòng của một `core.Each` theo khóa của nó.
 - `OnLoadMore` chạy khi gần cuối, và không chạy trong lúc `LoadingMore` trả về true, khi đó một vòng quay hiện ở đấy.
 - Nó giữ phần cuối không bị vùng an toàn, thanh nổi của `ui.TabShell` và bàn phím che: đừng thêm padding cho chúng.

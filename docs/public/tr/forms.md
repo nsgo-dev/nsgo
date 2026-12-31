@@ -123,7 +123,7 @@ ui.FormList{
 }
 ```
 
-- Çocukları `ui.FormSection`'lar, `ui.FormRow`'lar, diğer tüm görünümler ve bunları ekleyip kaldıran `core.Each` ve `core.Show` gibi bölgelerdir. `ui.FormField` veya bir günlük alıntısı gibi `ui.FormRow` olmayan bir görünüm, iOS'ta bir hücrenin içinde, kart genişliğinde ve kendi yüksekliğinde gösterilir.
+- Çocukları `ui.FormSection`'lar, `ui.FormRow`'lar, diğer tüm görünümler ve bunları ekleyip kaldıran `core.Each` ve `core.Show` gibi bölgelerdir. `ui.FormField` veya bir günlük alıntısı gibi `ui.FormRow` olmayan bir görünüm, iOS'ta bir hücrenin içinde, kart genişliğinde ve kendi yüksekliğinde gösterilir. Kendi satırınızın yan iç boşluğu olarak `ui.FormRowMargin(cx)` kullanın; böylece metinleri diğer satırlarınkiyle aynı yerde başlar ve biter.
 - Büyük başlık için `Ref`'i bir `ui.NavHeader`'ın `Scroll` alanına verin. `Ref.RevealKey(id, core.RevealOptions{})`, bir `core.Each`'in satırına anahtarıyla kaydırır.
 - `OnLoadMore` sona yakın çalışır; `LoadingMore` true döndürürken çalışmaz ve orada dönen bir gösterge görünür.
 - Sonunu güvenli alandan, `ui.TabShell`'in yüzen çubuğundan ve klavyeden uzak tutar: bunlar için iç boşluk eklemeyin.

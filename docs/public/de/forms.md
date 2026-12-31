@@ -123,7 +123,7 @@ ui.FormList{
 }
 ```
 
-- Ihre Kinder sind `ui.FormSection`s, `ui.FormRow`s, beliebige andere Ansichten und die Bereiche, die sie hinzufügen und entfernen, etwa `core.Each` und `core.Show`. Eine Ansicht, die keine `ui.FormRow` ist, etwa ein `ui.FormField` oder ein Auszug aus einem Protokoll, erscheint auf iOS in einer Zelle, so breit wie die Karte und so hoch, wie sie selbst ist.
+- Ihre Kinder sind `ui.FormSection`s, `ui.FormRow`s, beliebige andere Ansichten und die Bereiche, die sie hinzufügen und entfernen, etwa `core.Each` und `core.Show`. Eine Ansicht, die keine `ui.FormRow` ist, etwa ein `ui.FormField` oder ein Auszug aus einem Protokoll, erscheint auf iOS in einer Zelle, so breit wie die Karte und so hoch, wie sie selbst ist. Mit `ui.FormRowMargin(cx)` als seitlichem Innenabstand beginnen und enden die Texte einer eigenen Zeile dort, wo die der anderen Zeilen es tun.
 - Übergib `Ref` an `Scroll` eines `ui.NavHeader`, um einen großen Titel zu erhalten. `Ref.RevealKey(id, core.RevealOptions{})` scrollt anhand des Schlüssels zur Zeile eines `core.Each`.
 - `OnLoadMore` läuft nahe dem Ende, aber nicht, solange `LoadingMore` true zurückgibt; dann erscheint dort ein Spinner.
 - Sie hält ihr Ende von sicherem Bereich, schwebender Leiste einer `ui.TabShell` und Tastatur frei: Füge dafür keinen Innenabstand hinzu.

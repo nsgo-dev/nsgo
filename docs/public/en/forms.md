@@ -183,7 +183,7 @@ ui.FormList{
 }
 ```
 
-- Its children are `ui.FormSection`s, `ui.FormRow`s, any other views, and the regions that add and remove them, such as `core.Each` and `core.Show`. A view that is no `ui.FormRow`, such as a `ui.FormField` or an excerpt of a log, shows inside a cell on iOS, as wide as the card and as tall as it is.
+- Its children are `ui.FormSection`s, `ui.FormRow`s, any other views, and the regions that add and remove them, such as `core.Each` and `core.Show`. A view that is no `ui.FormRow`, such as a `ui.FormField` or an excerpt of a log, shows inside a cell on iOS, as wide as the card and as tall as it is. Pad a row of your own with `ui.FormRowMargin(cx)` at its sides for its texts to start and end where the other rows' do.
 - Give `Ref` to a `ui.NavHeader`'s `Scroll` for a large title. `Ref.RevealKey(id, core.RevealOptions{})` scrolls to the row of a `core.Each` by its key.
 - `OnLoadMore` runs as the end comes near and not while `LoadingMore` returns true, when a spinner shows there.
 - It keeps its end clear of the safe area, a `ui.TabShell`'s floating bar and the keyboard: add no padding for them.

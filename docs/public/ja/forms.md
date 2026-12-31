@@ -123,7 +123,7 @@ ui.FormList{
 }
 ```
 
-- 子は `ui.FormSection`、`ui.FormRow`、その他の任意のビュー、そしてそれらを追加・削除する `core.Each` や `core.Show` などの領域です。`ui.FormField` やログの抜粋のように `ui.FormRow` でないビューは、iOS ではセルの中に、カードと同じ幅、ビュー自身の高さで表示します。
+- 子は `ui.FormSection`、`ui.FormRow`、その他の任意のビュー、そしてそれらを追加・削除する `core.Each` や `core.Show` などの領域です。`ui.FormField` やログの抜粋のように `ui.FormRow` でないビューは、iOS ではセルの中に、カードと同じ幅、ビュー自身の高さで表示します。独自の行は、左右のパディングに `ui.FormRowMargin(cx)` を使うと、テキストの始まりと終わりがほかの行とそろいます。
 - 大きなタイトルにするには、`Ref` を `ui.NavHeader` の `Scroll` に渡します。`Ref.RevealKey(id, core.RevealOptions{})` は `core.Each` の行までキーを指定してスクロールします。
 - `OnLoadMore` は末尾に近づくと実行されます。`LoadingMore` が true を返す間は実行されず、末尾にスピナーを表示します。
 - 末尾がセーフエリア、`ui.TabShell` のフローティングバー、キーボードに隠れないようにするので、そのためのパディングは足さないでください。

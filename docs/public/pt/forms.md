@@ -123,7 +123,7 @@ ui.FormList{
 }
 ```
 
-- Seus filhos são `ui.FormSection`s, `ui.FormRow`s, quaisquer outras views e as regiões que os adicionam e removem, como `core.Each` e `core.Show`. Uma view que não é uma `ui.FormRow`, como um `ui.FormField` ou um trecho de um log, aparece no iOS dentro de uma célula, com a largura do cartão e a própria altura.
+- Seus filhos são `ui.FormSection`s, `ui.FormRow`s, quaisquer outras views e as regiões que os adicionam e removem, como `core.Each` e `core.Show`. Uma view que não é uma `ui.FormRow`, como um `ui.FormField` ou um trecho de um log, aparece no iOS dentro de uma célula, com a largura do cartão e a própria altura. Use `ui.FormRowMargin(cx)` como preenchimento lateral de uma linha sua para que os textos dela comecem e terminem onde os das outras linhas.
 - Passe `Ref` ao `Scroll` de um `ui.NavHeader` para ter um título grande. `Ref.RevealKey(id, core.RevealOptions{})` rola até a linha de um `core.Each` pela chave dela.
 - `OnLoadMore` roda perto do fim, mas não enquanto `LoadingMore` retorna true, quando um indicador aparece ali.
 - Ela mantém seu fim livre da área segura, da barra flutuante de um `ui.TabShell` e do teclado: não adicione espaçamento interno para eles.

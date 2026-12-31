@@ -123,7 +123,7 @@ ui.FormList{
 }
 ```
 
-- Ses enfants sont des `ui.FormSection`, des `ui.FormRow`, toute autre vue et les régions qui les ajoutent et les retirent, comme `core.Each` et `core.Show`. Une vue qui n'est pas une `ui.FormRow`, comme un `ui.FormField` ou un extrait de journal, s'affiche sur iOS dans une cellule, aussi large que la carte et avec sa propre hauteur.
+- Ses enfants sont des `ui.FormSection`, des `ui.FormRow`, toute autre vue et les régions qui les ajoutent et les retirent, comme `core.Each` et `core.Show`. Une vue qui n'est pas une `ui.FormRow`, comme un `ui.FormField` ou un extrait de journal, s'affiche sur iOS dans une cellule, aussi large que la carte et avec sa propre hauteur. Donnez à une ligne à vous `ui.FormRowMargin(cx)` comme marge intérieure sur les côtés pour que ses textes commencent et finissent là où le font ceux des autres lignes.
 - Donnez `Ref` au `Scroll` d'un `ui.NavHeader` pour un grand titre. `Ref.RevealKey(id, core.RevealOptions{})` fait défiler jusqu'à la ligne d'un `core.Each` d'après sa clé.
 - `OnLoadMore` s'exécute près de la fin, mais pas tant que `LoadingMore` renvoie true ; un indicateur s'y affiche alors.
 - Elle garde sa fin dégagée de la zone sûre, de la barre flottante d'un `ui.TabShell` et du clavier : n'ajoutez pas de marge intérieure pour eux.

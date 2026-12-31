@@ -248,3 +248,33 @@ func SetAccessibilityOnForTest(on bool) {
 		}
 	})
 }
+
+// OpenRowMenuForTest opens the menu of the row whose cell shows title as a long press does on a device, where no injected touch reaches UIKit's gesture.
+func OpenRowMenuForTest(testID, title string) (opened bool) {
+	onMainSync(func() {
+		t := tableForTest(testID)
+		if t == nil {
+			return
+		}
+		for cell, c := range tableCells {
+			if c.t != t || !c.displayed || c.row.TableRow == nil || c.row.Title != title {
+				continue
+			}
+			w := cell.Send(sel("window"))
+			b := objc.Send[apple.CGRect](cell, selBounds)
+			at := objc.Send[apple.CGPoint](cell, sel("convertPoint:toView:"), apple.CGPoint{X: b.Size.Width / 2, Y: b.Size.Height / 2}, w)
+			opened = openContextMenuAt(w.Send(sel("hitTest:withEvent:"), at, objc.ID(0)), w, at)
+			return
+		}
+	})
+	return opened
+}
+
+// DismissRowMenuForTest closes the menu OpenRowMenuForTest opened.
+func DismissRowMenuForTest(testID string) {
+	onMainSync(func() {
+		if t := tableForTest(testID); t != nil {
+			t.v.native.Send(sel("contextMenuInteraction")).Send(sel("dismissMenu"))
+		}
+	})
+}

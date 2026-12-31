@@ -91,11 +91,12 @@ func (r *TableRow) Hosted() (NodeID, Size) {
 	return r.Control, r.ControlSize
 }
 
-// TableLayout is where a TableComponent has put its content: the content's size, the room its cards leave at the sides, negative until a row showed, and the places in its content of the views its rows hold, those that changed since the last one. A component sends one after each Table, and whenever its layout changes.
+// TableLayout is where a TableComponent has put its content: the content's size, the room its cards leave at the sides, negative until a row showed, the margin its cells leave beside their texts, and the places in its content of the views its rows hold, those that changed since the last one. A component sends one after each Table, and whenever its layout changes.
 type TableLayout struct {
 	Rev         uint32
 	Content     Size
 	Left, Right Points
+	Margin      Points
 	Places      []TablePlace
 }
 

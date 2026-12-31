@@ -123,7 +123,7 @@ ui.FormList{
 }
 ```
 
-- 자식은 `ui.FormSection`, `ui.FormRow`, 그 밖의 모든 뷰, 그리고 이들을 추가하고 제거하는 `core.Each`, `core.Show` 같은 영역입니다. `ui.FormField`나 로그 발췌처럼 `ui.FormRow`가 아닌 뷰는 iOS에서 셀 안에, 카드와 같은 너비와 뷰 자체의 높이로 표시됩니다.
+- 자식은 `ui.FormSection`, `ui.FormRow`, 그 밖의 모든 뷰, 그리고 이들을 추가하고 제거하는 `core.Each`, `core.Show` 같은 영역입니다. `ui.FormField`나 로그 발췌처럼 `ui.FormRow`가 아닌 뷰는 iOS에서 셀 안에, 카드와 같은 너비와 뷰 자체의 높이로 표시됩니다. 직접 만든 행은 양옆 패딩에 `ui.FormRowMargin(cx)`를 쓰면 텍스트의 시작과 끝이 다른 행과 맞습니다.
 - 큰 제목을 쓰려면 `Ref`를 `ui.NavHeader`의 `Scroll`에 주세요. `Ref.RevealKey(id, core.RevealOptions{})`는 `core.Each`의 행으로 키를 써서 스크롤합니다.
 - `OnLoadMore`는 끝에 가까워지면 실행되며, `LoadingMore`가 true를 반환하는 동안에는 실행되지 않고 그 자리에 스피너가 보입니다.
 - 끝부분이 안전 영역, `ui.TabShell`의 떠 있는 바, 키보드에 가리지 않게 하므로, 이를 위한 패딩을 더하지 마세요.

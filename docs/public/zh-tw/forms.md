@@ -123,7 +123,7 @@ ui.FormList{
 }
 ```
 
-- 它的子元素可以是 `ui.FormSection`、`ui.FormRow`、任何其他視圖，以及增刪它們的區域，例如 `core.Each` 和 `core.Show`。不是 `ui.FormRow` 的視圖，例如 `ui.FormField` 或一段日誌摘錄，在 iOS 上顯示在儲存格裡，與卡片同寬，高度由它自己決定。
+- 它的子元素可以是 `ui.FormSection`、`ui.FormRow`、任何其他視圖，以及增刪它們的區域，例如 `core.Each` 和 `core.Show`。不是 `ui.FormRow` 的視圖，例如 `ui.FormField` 或一段日誌摘錄，在 iOS 上顯示在儲存格裡，與卡片同寬，高度由它自己決定。自己寫的列用 `ui.FormRowMargin(cx)` 作左右內邊距，文字的起訖位置就和其他列對齊。
 - 把 `Ref` 交給 `ui.NavHeader` 的 `Scroll`，就有大標題。`Ref.RevealKey(id, core.RevealOptions{})` 按鍵捲動到 `core.Each` 的某一行。
 - `OnLoadMore` 在接近末尾時執行；`LoadingMore` 返回 true 期間不執行，末尾顯示載入指示。
 - 它的末尾會避開安全區、`ui.TabShell` 的懸浮標籤欄和鍵盤：不要再為它們加內邊距。
