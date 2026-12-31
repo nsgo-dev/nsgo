@@ -143,9 +143,9 @@ func (p *Player) Play(op *driver.DrawOp) {
 	if len(p.Drawing.Vertices) > 0 || dither {
 		p.reach.play(ctx, op)
 	}
-	if op.Dither() && p.DitherShadow != nil && p.hasShadow() &&
+	if op.Dither() && ditherShadowOp != nil && p.DitherShadow != nil && p.hasShadow() &&
 		op.Kind.Paints() && op.Kind != driver.DrawClear && !p.clearsAround() &&
-		p.ditheredShadow(op) {
+		ditherShadowOp(p, op) {
 		return
 	}
 	p.playOp(op)
@@ -325,7 +325,7 @@ func rule(evenOdd bool) string {
 // paintOp runs draw with g, dithering a translucent gradient when requested,
 // and applying g's own transform otherwise.
 func (p *Player) paintOp(op *driver.DrawOp, g *driver.CanvasGradient, draw func(), stroke bool) {
-	if g != nil && op.Dither() && p.DitherGradient != nil && p.ditheredGradient(op, g, draw, stroke) {
+	if g != nil && op.Dither() && ditherGradientOp != nil && p.DitherGradient != nil && ditherGradientOp(p, op, g, draw, stroke) {
 		return
 	}
 	p.paint(g, draw, stroke)

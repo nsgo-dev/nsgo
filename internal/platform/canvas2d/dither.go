@@ -134,6 +134,17 @@ func isTranslucentGradient(g *driver.CanvasGradient, alpha float64) bool {
 	return distinct && translucent
 }
 
+// ditherShadowOp and ditherGradientOp are ditheredShadow and ditheredGradient, nil until EnableDither, so an app that never dithers does not link them.
+var (
+	ditherShadowOp   func(*Player, *driver.DrawOp) bool
+	ditherGradientOp func(*Player, *driver.DrawOp, *driver.CanvasGradient, func(), bool) bool
+)
+
+// EnableDither lets players with DitherShadow or DitherGradient dither.
+func EnableDither() {
+	ditherShadowOp, ditherGradientOp = (*Player).ditheredShadow, (*Player).ditheredGradient
+}
+
 // ditheredGradient paints draw using a dithered CanvasPattern for translucent
 // gradient g, reporting whether it handled the draw.
 func (p *Player) ditheredGradient(op *driver.DrawOp, g *driver.CanvasGradient, draw func(), stroke bool) bool {

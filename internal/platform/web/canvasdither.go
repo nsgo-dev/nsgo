@@ -32,12 +32,30 @@ func drawingHasDither(d *driver.Drawing) bool {
 	return false
 }
 
+// canvasDitherHost connects dithering once the app dithers (driver.CanvasDitherHost).
+type canvasDitherHost struct{}
+
+func init() { driver.CanvasDitherHost = canvasDitherHost{} }
+
+func (canvasDitherHost) EnableCanvasDither() {
+	if wireCanvasDither == nil {
+		canvas2d.EnableDither()
+		wireCanvasDither = (*surface).wireDither
+	}
+}
+
+// wireCanvasDither is wireDither, nil until the app dithers.
+var wireCanvasDither func(*surface, *canvas2d.Player)
+
 // attachCanvasDither wires shadow and translucent gradient dithering on p when
 // its drawing contains any op marked with SetDither(true).
 func (s *surface) attachCanvasDither(p *canvas2d.Player) {
-	if !drawingHasDither(p.Drawing) {
-		return
+	if wireCanvasDither != nil && drawingHasDither(p.Drawing) {
+		wireCanvasDither(s, p)
 	}
+}
+
+func (s *surface) wireDither(p *canvas2d.Player) {
 	p.DitherGradient = s.ditherGradient
 	p.DitherShadow = s.ditherShadow
 	p.ReadShadowMask = func() bool { return s.canvasContext().gl.IsNull() }
