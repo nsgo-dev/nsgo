@@ -112,6 +112,7 @@ func (t *Tree) visibleScrollOffset(n *node) Point {
 			}
 			in := c.Behavior.ContentInset
 			content := n.fittedContent(&c)
+			in.Bottom += t.keyboardRoom(n)
 			if c.Horizontal {
 				current.X = min(max(target.X, -in.Left), max(-in.Left, content.Width+in.Right-n.frame.Size.Width))
 			} else {
@@ -199,12 +200,13 @@ func scrollAxisRange(content, viewport, lead, trail Points, zoom float32) (Point
 }
 
 // scrollInsets returns n's effective content insets, adding any navigation
-// header inset on top.
+// header inset on top and the keyboard's room at the bottom.
 func (t *Tree) scrollInsets(n *node) Edges {
 	in := n.scroll.config.Behavior.ContentInset
 	if t.nav != nil {
 		in.Top += t.nav.headerInset(t, n)
 	}
+	in.Bottom += t.keyboardRoom(n)
 	return in
 }
 

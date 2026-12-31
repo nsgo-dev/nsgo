@@ -63,7 +63,9 @@ type Environment struct {
 	// covers; KeyboardDuration is how long it takes to move.
 	KeyboardHeight   Points
 	KeyboardDuration time.Duration
-	Dark             bool
+	// KeyboardScrollRoom says the platform adds what the keyboard covers to the end of the innermost vertical scroll view around the focused input, so the content behind the keyboard can be scrolled above it.
+	KeyboardScrollRoom bool
+	Dark               bool
 	// AccentColor is the system's accent color, or 0 where the platform reports none (core.Env.AccentColor).
 	AccentColor Color
 	// DynamicColors is the system's color scheme taken from the wallpaper, nil where the device has none (core.Env.DynamicColors).
@@ -723,6 +725,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.PortalParent == other.PortalParent &&
 		e.KeyboardHeight == other.KeyboardHeight &&
 		e.KeyboardDuration == other.KeyboardDuration &&
+		e.KeyboardScrollRoom == other.KeyboardScrollRoom &&
 		e.Dark == other.Dark &&
 		e.AccentColor == other.AccentColor &&
 		sameDynamicColors(e.DynamicColors, other.DynamicColors) &&

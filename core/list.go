@@ -840,18 +840,20 @@ func (t *Tree) updateList(v *node) bool {
 			return false
 		}
 		outer = o
+		st.setKeyboard(t.keyboardRoom(o.view))
 		st.setOuter(o.start, o.offset, o.viewport, o.minOffset, o.maxOffset, o.settled, now)
 		if sc := o.view.scroll; sc != nil && !slices.Contains(sc.dependents, ln) {
 			sc.dependents = append(sc.dependents, ln)
 		}
 		ln.outer = o.view
 	} else if v.scroll != nil {
-		in := t.scrollInsets(v)
+		in, room := t.scrollInsets(v), t.keyboardRoom(v)
 		if ln.spec.Horizontal {
 			st.inset = [2]Points{in.Left, in.Right}
 		} else {
-			st.inset = [2]Points{in.Top, in.Bottom}
+			st.inset = [2]Points{in.Top, in.Bottom - room}
 		}
+		st.setKeyboard(room)
 	}
 	changed := false
 	ps, b := validEdges(v.style.Padding, false), v.style.borders()

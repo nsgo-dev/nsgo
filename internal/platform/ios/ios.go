@@ -1429,6 +1429,7 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 			Bottom: driver.Points(in.Bottom), Left: driver.Points(in.Left)},
 		KeyboardHeight:            s.keyboardState.height(),
 		KeyboardDuration:          s.keyboardDuration,
+		KeyboardScrollRoom:        !isTV,
 		Dark:                      objc.Send[int](traits, sel("userInterfaceStyle")) == dark,
 		AccentColor:               tintAccent(s.native, traits),
 		FontScale:                 float32(objc.Send[float64](body, sel("pointSize")) / 17),

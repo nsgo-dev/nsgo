@@ -221,6 +221,7 @@ var coreFileSubsystem = map[string]coreSubsystem{
 	"element.go":                subReconciler,
 	"focus.go":                  subReconciler,
 	"focusstart.go":             subReconciler,
+	"keyboardroom.go":           subReconciler,
 	"direction.go":              subReconciler,
 	"follow.go":                 subReconciler,
 	"layout_motion.go":          subReconciler,
