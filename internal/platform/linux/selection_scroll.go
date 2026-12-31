@@ -35,9 +35,11 @@ func (w *window) setSelectionAutoScrollActive(v *view) {
 	old := s.active
 	s.active = v
 	if old != nil && !old.deleted && old.widget != 0 {
+		w.invalidateBlurCache(old)
 		gtkWidgetQueueDraw(old.widget)
 	}
 	if v != nil && !v.deleted && v.widget != 0 {
+		w.invalidateBlurCache(v)
 		gtkWidgetQueueDraw(v.widget)
 	}
 }

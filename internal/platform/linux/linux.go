@@ -336,40 +336,44 @@ type window struct {
 	backdrops            map[*view]uintptr
 	backdropClock        uintptr
 	backdropClockHandler uint64
-	entries              map[uintptr]*view
-	caret                caretState
-	imCursor             imCursorTracker
-	imCursorQueued       bool
-	imCursorForce        bool
-	natives              map[uintptr]*view  // by the objects of hosted widgets
-	nativeTargets        map[*view]struct{} // views holding a native widget that takes its own pointer events
-	pickCovers           map[*view]struct{} // views drawn over a native target (syncPickCovers)
-	pickCoversStale      bool               // a native target came or went, or a view turned fully transparent or back, since syncPickCovers
-	appID                string
-	keys                 []driver.KeyBinding
-	keyMatcher           driver.KeyMatcher
-	keyNaming            driver.KeyLayout
-	dockMenu             *launcherMenu
-	hotKeys              *globalHotKeys
-	colorPick            *portalColorPick
-	fileChoices          []*portalFileChoice
-	discovery            avahiDiscovery
-	scanner              *codeScanner
-	held                 map[uint32]heldKey                  // the keys down, by keycode (keyPressedCallback)
-	heldKeys             bool                                // the app follows every key going down and up (driver.MountItem.HeldKeys)
-	typing               driver.NodeID                       // the text field that takes typed text while nothing has the focus (driver.MountItem.Field)
-	heldMouse            bool                                // the app follows every mouse button going down and up (driver.MountItem.HeldMouseButtons)
-	mouseHeld            map[driver.MouseButton]heldMouseBtn // mouse buttons reported going down and not yet up
-	aux                  driver.AuxClicks                    // presses of buttons other than the left one toward an aux click
-	mouseClicks          map[driver.MouseButton]buttonClicks
-	lastPointerDevice    uintptr                // last GdkDevice seen on pointer press/motion (for gdk_drag_begin)
-	device               driver.PointerState    // the pen behind the pointer event being handled, zero for the mouse (pen.go)
-	deviceSamples        []driver.PointerSample // the samples GDK merged into the motion being handled
-	keyLayoutGroup       int32
-	animating            []*view
-	hiddenKeyframes      map[*view]bool
-	keyframePacers       map[*view]*driver.KeyframePacer
-	ticking              bool
+	// blurCache and blurEntries track cached GdkTexture handles for blurred
+	// views under a per-window LRU byte budget (blurcache.go).
+	blurCache         blurCachePool
+	blurEntries       map[*view]*blurCacheEntry
+	entries           map[uintptr]*view
+	caret             caretState
+	imCursor          imCursorTracker
+	imCursorQueued    bool
+	imCursorForce     bool
+	natives           map[uintptr]*view  // by the objects of hosted widgets
+	nativeTargets     map[*view]struct{} // views holding a native widget that takes its own pointer events
+	pickCovers        map[*view]struct{} // views drawn over a native target (syncPickCovers)
+	pickCoversStale   bool               // a native target came or went, or a view turned fully transparent or back, since syncPickCovers
+	appID             string
+	keys              []driver.KeyBinding
+	keyMatcher        driver.KeyMatcher
+	keyNaming         driver.KeyLayout
+	dockMenu          *launcherMenu
+	hotKeys           *globalHotKeys
+	colorPick         *portalColorPick
+	fileChoices       []*portalFileChoice
+	discovery         avahiDiscovery
+	scanner           *codeScanner
+	held              map[uint32]heldKey                  // the keys down, by keycode (keyPressedCallback)
+	heldKeys          bool                                // the app follows every key going down and up (driver.MountItem.HeldKeys)
+	typing            driver.NodeID                       // the text field that takes typed text while nothing has the focus (driver.MountItem.Field)
+	heldMouse         bool                                // the app follows every mouse button going down and up (driver.MountItem.HeldMouseButtons)
+	mouseHeld         map[driver.MouseButton]heldMouseBtn // mouse buttons reported going down and not yet up
+	aux               driver.AuxClicks                    // presses of buttons other than the left one toward an aux click
+	mouseClicks       map[driver.MouseButton]buttonClicks
+	lastPointerDevice uintptr                // last GdkDevice seen on pointer press/motion (for gdk_drag_begin)
+	device            driver.PointerState    // the pen behind the pointer event being handled, zero for the mouse (pen.go)
+	deviceSamples     []driver.PointerSample // the samples GDK merged into the motion being handled
+	keyLayoutGroup    int32
+	animating         []*view
+	hiddenKeyframes   map[*view]bool
+	keyframePacers    map[*view]*driver.KeyframePacer
+	ticking           bool
 	// tickID is the surface's tick callback, watchID the timer watching it
 	// while the clock runs, and deadlineID a one-shot timer for suppressed
 	// finite animations.
@@ -1191,6 +1195,7 @@ func (w *window) stop() {
 	w.closeEditors()
 	w.closeImages()
 	w.clearBackdrops()
+	w.clearBlurCache()
 	w.dropPendingOverlays()
 	w.detachInputAnswer()
 	w.destroyOwnedWindows()
@@ -1742,6 +1747,7 @@ func (w *window) releaseSurface() {
 		}
 	}
 	w.clearBackdrops()
+	w.clearBlurCache()
 	w.dropPendingOverlays()
 	w.detachInputAnswer()
 	w.destroyOwnedWindows()
@@ -2144,6 +2150,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			imageload.Trim()
 			pictures.evict(0)
 			w.releaseRasterCache()
+			w.clearBlurCache()
 			w.sharedBackdrop = nil
 			if fn, ok := linuxCanvasTrim.Get(); ok {
 				fn(w)
@@ -2380,7 +2387,11 @@ func (w *window) apply(b *driver.MountBatch) {
 				pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
 			}
 			inv, allocSelf := classifyStyleInvalidation(oldStyle, v.viewStyle(), hadTransition, v.transition != nil)
-			w.invalidate(v, inv)
+			if inv == invalidateDraw && !blurContentStyleChanged(oldStyle, v.viewStyle()) {
+				w.redraw(v)
+			} else {
+				w.invalidate(v, inv)
+			}
 			if allocSelf {
 				if v.widget != 0 {
 					w.queueAllocate(v.widget)
@@ -2870,6 +2881,8 @@ func (w *window) delete(v *view) {
 		sh.release(w, v)
 	}
 	w.releaseBackdrop(v)
+	w.releaseBlurCache(v)
+	w.invalidateAncestorBlurCaches(v)
 	w.forgetDestination(v)
 	w.hovered.Forget(v.id)
 	delete(w.hiddenKeyframes, v)
@@ -3103,6 +3116,7 @@ func (w *window) moveOffset(v *view, offset driver.Point) {
 		w.syncPickCovers()
 	}
 	if v.widget != 0 {
+		w.invalidateBlurCache(v)
 		w.queueAllocate(v.widget)
 		gtkWidgetQueueDraw(v.widget)
 	}

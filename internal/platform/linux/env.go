@@ -814,8 +814,12 @@ func (w *window) updateEnvironment() {
 	redock := w.dock.Edge != driver.WindowPlaceDefault && w.visible && !slices.Equal(env.Displays, w.env.Displays)
 	selectionLookChanged := env.AccentColor != w.env.AccentColor || env.Dark != w.env.Dark
 	darkChanged := env.Dark != w.env.Dark
+	pixelRatioChanged := env.PixelRatio != w.env.PixelRatio
 	wasReduced := w.motionReduced()
 	w.env = env
+	if pixelRatioChanged {
+		w.invalidateBlurCacheForScale()
+	}
 	if darkChanged {
 		for _, v := range w.views {
 			if v != nil && !v.deleted && v.kind == driver.KindScroll && v.barAlpha > 0 {
@@ -829,6 +833,7 @@ func (w *window) updateEnvironment() {
 	if selectionLookChanged {
 		for _, v := range w.selected {
 			if !v.deleted && v.widget != 0 {
+				w.invalidateBlurCache(v)
 				gtkWidgetQueueDraw(v.widget)
 			}
 		}
