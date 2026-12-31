@@ -127,6 +127,7 @@ nsgo
 │   ├── internal/appstartup              Packaged startup identities shared by the tool and runtime
 │   ├── internal/processstart            Process launch timestamp, with no backend dependency
 │   ├── internal/syslocale               The user's locale, shared by core and the backends, with no backend dependency
+│   ├── internal/systrash                Moving files to the Trash or Recycle Bin, shared by desktop and the backends, with no backend dependency
 │   ├── internal/syswait                 Bounded waits for system services that can hang, and when the process's apps end
 │   ├── internal/webload                 Web loader startup timing marks, with no backend dependency
 │   ├── internal/mimeinfo                Fixed extension/MIME table shared by the tool and runtime
@@ -200,6 +201,7 @@ A line means "imports". `internal/moduletest/layering_test.go` checks the graph 
 - `i18n` imports only `core`, `internal/cldr` and `internal/icumsg`; `base`'s packages import it for their catalogs, as `mobile/locales` and `ui/chat/locales` do for theirs.
 - `updater` imports only `core`, `i18n`, to match its notes to the app's language, and its catalogs; `internal/backend` imports it, to check as the app starts where the platform's updater keeps no schedule. `updater/updatekey`, the text form of update keys, imports nothing of NSGo's, so the tool and `project` link it; `internal/updatemanifest`, the release manifest's reader and writer, imports only it, and links no YAML library. `updater/updatehttp` imports only `core`, and is the one way an app's `net/http` reaches the updater.
 - `systemproxy` imports only `internal/driver` and `internal/logging`, and is a package of its own for the same reason: it names `net/http`. `audio/stream` imports it. Android's backend stores `driver.SystemProxyHost`, and `nsgotest` the fake `driver.SetTestSystemProxies` takes.
+- `desktop` imports `core` and `internal/systrash`, which reaches Foundation on macOS, `IFileOperation` on Windows and GIO on Linux itself rather than through a backend hook, so `desktop.MoveToTrash` works in a process that links no backend.
 - `ui` imports `base`, `core`, `mobile`, `desktop` and the icons; `base` never imports it.
 - `base/terminal` is the package of `base` that is not portable (`unportable` in `layering_test.go`): `base/terminal` loads native libghostty-vt through purego (using NSGo's cgo-free bionic `internal/purego` subset on Android arm64 until upstream purego ships it) or an embedded browser WebAssembly module, runs programs on desktops and remote sessions there, on iOS, Android arm64 and in the browser, and elsewhere builds to report that it cannot.
 

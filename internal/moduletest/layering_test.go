@@ -86,6 +86,8 @@ var layers = []struct {
 	{"internal/processstart", nil},
 	// The user's locale comes from Foundation through purego on Apple platforms, kernel32 through syscall on Windows and navigator on the web, so core answers it in a process that links no backend.
 	{"internal/syslocale", nil},
+	// Moving a file to the Trash or Recycle Bin without a Scope reaches Foundation on macOS, IFileOperation on Windows and GIO on Linux, so desktop answers it in a process that links no backend.
+	{"internal/systrash", nil},
 	{"internal/webload", nil},
 	// The contract between the nsgo tool and its plugins is the standard library's JSON alone.
 	{"toolplugin", nil},
@@ -216,7 +218,7 @@ var layers = []struct {
 	{"gpu/headless", []string{"internal/platform/android", "internal/platform/apple", "internal/platform/linux", "internal/platform/windows"}},
 	{"gpu", []string{"core", "internal/colorspace", "internal/driver", "internal/logging", "internal/shader", "internal/shader/wgsl", "internal/shaderir/"}},
 	{"desktop/locales", []string{"core", "i18n"}},
-	{"desktop", []string{"core"}},
+	{"desktop", []string{"core", "internal/systrash"}},
 	{"updater/locales", []string{"core", "i18n"}},
 	// Update keys' text is the standard library's alone, so the nsgo tool links it.
 	{"updater/updatekey", nil},
@@ -253,6 +255,7 @@ var platformShared = []string{
 	"internal/exif",
 	"internal/imageframes",
 	"internal/syslocale",
+	"internal/systrash",
 	"internal/platform/authscheme",
 	"internal/audiosession", "internal/platform/apple", "internal/platform/canvas2d", "internal/platform/canvasdither", "internal/platform/canvaslang", "internal/platform/canvasmesh", "internal/platform/canvasshade", "internal/platform/canvastest", "internal/platform/caption", "internal/platform/codescan", "internal/platform/cuda", "internal/platform/qrpayload", "internal/platform/field", "internal/platform/finger",
 	"internal/platform/appimage", "internal/platform/fontfile", "internal/platform/hover", "internal/platform/icu", "internal/platform/imagedecode", "internal/platform/svgdecode", "internal/platform/imageload", "internal/platform/knownfolder", "internal/platform/loopback", "internal/platform/menuspeech", "internal/platform/menutext", "internal/platform/objcblock", "internal/platform/perfhud", "internal/platform/picked", "internal/platform/privacy", "internal/platform/queue", "internal/platform/raster", "internal/platform/raster/gofallback", "internal/platform/scrollbar", "internal/platform/shareinbox", "internal/platform/speechd",

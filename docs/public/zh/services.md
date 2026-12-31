@@ -103,7 +103,7 @@ cx.Share(core.ShareOptions{
 ```
 
 - `mobile.OnShared` 接收其他应用分享给你的内容（[接收分享](building/integration.md#接收-ios-分享)）。
-- 在桌面上，`desktop.RevealFile` 在访达或资源管理器中显示文件，`desktop.TrashFile` 把它移到废纸篓。
+- 在桌面上，`desktop.RevealFile` 在访达或资源管理器中显示文件，`desktop.TrashFile` 把它移到废纸篓或回收站。没有 `core.Scope` 的代码（如命令行子命令或未调用 `nsgo.Run` 的包）可在任意 goroutine 调用阻塞函数 `desktop.MoveToTrash(path)`，同样不会永久删除，无法放入回收站时返回 `core.ErrNoTrash` 并保留原文件，在非桌面平台返回包装 `errors.ErrUnsupported` 的错误。
 - `desktop.QuickLook` 在 macOS、Windows 和 GNOME 上预览文件：
 
 ```go

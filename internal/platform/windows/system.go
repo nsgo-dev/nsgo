@@ -22,6 +22,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/picked"
+	"github.com/nsgo-dev/nsgo/internal/systrash"
 )
 
 // The services Win32 performs: the clipboard's images and files, opening
@@ -216,207 +217,20 @@ func (w *window) revealFile(f driver.SharedFile, id uint32) {
 	w.engine.Dispatch(ev)
 }
 
-var (
-	clsidFileOperation           = parseGUID("3AD05575-8857-4850-9277-11B85BDB8E09")
-	iidFileOperation             = parseGUID("947AAB5F-0A5C-4C13-B4D6-4BF7836FC9F8")
-	iidFileOperationProgressSink = parseGUID("04B0F1A7-9490-44BC-96E1-4296A31252E2")
+var getDiskFreeSpaceExW = kernel32.NewProc("GetDiskFreeSpaceExW")
 
-	// recycleSinkVtbl is IFileOperationProgressSink's: PreDeleteItem refuses an item the Recycle Bin cannot take, PostDeleteItem records the outcome, and the rest accept. Each callback takes exactly the method's arguments, which 386's stdcall pops.
-	recycleSinkVtbl = [19]uintptr{
-		syscall.NewCallback(recycleSinkQueryInterface),
-		syscall.NewCallback(recycleSinkAddRef),
-		syscall.NewCallback(recycleSinkRelease),
-		syscall.NewCallback(func(s *recycleSink) uintptr { return sOK }),                                                       // StartOperations
-		syscall.NewCallback(func(s *recycleSink, hr uintptr) uintptr { return sOK }),                                           // FinishOperations
-		syscall.NewCallback(func(s *recycleSink, flags, item, name uintptr) uintptr { return sOK }),                            // PreRenameItem
-		syscall.NewCallback(func(s *recycleSink, flags, item, name, hr, created uintptr) uintptr { return sOK }),               // PostRenameItem
-		syscall.NewCallback(func(s *recycleSink, flags, item, dest, name uintptr) uintptr { return sOK }),                      // PreMoveItem
-		syscall.NewCallback(func(s *recycleSink, flags, item, dest, name, hr, created uintptr) uintptr { return sOK }),         // PostMoveItem
-		syscall.NewCallback(func(s *recycleSink, flags, item, dest, name uintptr) uintptr { return sOK }),                      // PreCopyItem
-		syscall.NewCallback(func(s *recycleSink, flags, item, dest, name, hr, created uintptr) uintptr { return sOK }),         // PostCopyItem
-		syscall.NewCallback(recycleSinkPreDelete),                                                                              // PreDeleteItem
-		syscall.NewCallback(recycleSinkPostDelete),                                                                             // PostDeleteItem
-		syscall.NewCallback(func(s *recycleSink, flags, dest, name uintptr) uintptr { return sOK }),                            // PreNewItem
-		syscall.NewCallback(func(s *recycleSink, flags, dest, name, template, attrs, hr, item uintptr) uintptr { return sOK }), // PostNewItem
-		syscall.NewCallback(func(s *recycleSink, total, done uintptr) uintptr { return sOK }),                                  // UpdateProgress
-		syscall.NewCallback(func(s *recycleSink) uintptr { return sOK }),                                                       // ResetTimer
-		syscall.NewCallback(func(s *recycleSink) uintptr { return sOK }),                                                       // PauseTimer
-		syscall.NewCallback(func(s *recycleSink) uintptr { return sOK }),                                                       // ResumeTimer
-	}
-)
-
-// IFileOperation's methods, and the flags trashFile sets.
-const (
-	fileOperationSetOperationFlags       = 5
-	fileOperationDeleteItem              = 18
-	fileOperationPerformOperations       = 21
-	fileOperationGetAnyOperationsAborted = 22
-
-	fofAllowUndo               = 0x40
-	fofNoUI                    = 0x4 | 0x10 | 0x400 | 0x200 // FOF_NO_UI: FOF_SILENT, FOF_NOCONFIRMATION, FOF_NOERRORUI and FOF_NOCONFIRMMKDIR
-	fofxRecycleOnDelete        = 0x00080000
-	tsfDeleteRecycleIfPossible = 0x80 // TSF_DELETE_RECYCLE_IF_POSSIBLE
-	eAbort                     = 0x80004004
-)
-
-// recycleSink is trashFile's IFileOperationProgressSink, implemented in Go. The operation calls it on the window's thread while it performs, and trashFile keeps it alive until the operation is released, so nothing is freed when it is released.
-type recycleSink struct {
-	vtbl *[19]uintptr
-	refs atomic.Int32
-	// refused is whether an item would have been deleted permanently. deleted is whether PostDeleteItem ran, with the delete's result, whether the item went to the Recycle Bin and its path there.
-	refused, deleted, recycled bool
-	result                     uint32
-	at                         string
-}
-
-func recycleSinkQueryInterface(s *recycleSink, iid *guid, out *unsafe.Pointer) uintptr {
-	if *iid == iidUnknown || *iid == iidFileOperationProgressSink {
-		*out = unsafe.Pointer(s)
-		s.refs.Add(1)
-		return sOK
-	}
-	*out = nil
-	return eNoInterface
-}
-
-func recycleSinkAddRef(s *recycleSink) uintptr { return uintptr(s.refs.Add(1)) }
-
-func recycleSinkRelease(s *recycleSink) uintptr { return uintptr(s.refs.Add(-1)) }
-
-// recycleSinkPreDelete cancels the operation before an item the shell would delete instead of recycling: one on a volume without a Recycle Bin, such as a network share, any when the user has the Recycle Bin remove files at once, and each item of a folder over the Recycle Bin's size, which the shell then deletes one by one without TSF_DELETE_RECYCLE_IF_POSSIBLE. A single file over the Recycle Bin's size has that flag and is deleted within the same call, which is why trashFile checks a file's size first. The flags are a DWORD, whose register's upper half is undefined.
-func recycleSinkPreDelete(s *recycleSink, flags uintptr, item *comObject) uintptr {
-	if uint32(flags)&tsfDeleteRecycleIfPossible == 0 {
-		s.refused = true
-		return eAbort
-	}
-	return sOK
-}
-
-// recycleSinkPostDelete records the delete's HRESULT, a 32-bit value, and the item now in the Recycle Bin, nil when it was deleted for good.
-func recycleSinkPostDelete(s *recycleSink, flags uintptr, item *comObject, hr uintptr, created *comObject) uintptr {
-	s.deleted, s.result, s.recycled = true, uint32(hr), created != nil
-	if created != nil {
-		var name *uint16
-		if !failed(created.call(shellItemGetName, sigdnFileSysPath, uintptr(unsafe.Pointer(&name)))) {
-			s.at = takeString(name)
-		}
-	}
-	return sOK
-}
-
-// recycleBinKeeps reports whether a Recycle Bin of maxMB megabytes, capped at policyPercent of a volume of volume bytes, keeps a file of size bytes. Windows 11 compares a file's length with the whole bin, not its free room: a 1 MB bin kept a file of 1 MiB, compressed or not, and deleted one a byte larger. This answers false at the bin's size exactly, a byte stricter, and for a bin of 0, which is what a size it cannot read is.
-func recycleBinKeeps(size uint64, maxMB, policyPercent uint32, volume uint64) bool {
-	return size < min(uint64(maxMB)<<20, volume/100*uint64(policyPercent))
-}
-
-var (
-	getFinalPathNameByHandleW = kernel32.NewProc("GetFinalPathNameByHandleW")
-	getDiskFreeSpaceExW       = kernel32.NewProc("GetDiskFreeSpaceExW")
-)
-
-// recycleBinTakes reports whether the Recycle Bin keeps the item at path rather than deleting it for good, which Windows does to a file over the bin's size without telling IFileOperation's sink first: PreDeleteItem has the same flags as for a file it recycles, and FOF_WANTNUKEWARNING asks the user. The bin's size is the MaxCapacity Explorer keeps, in megabytes, under HKEY_CURRENT_USER for the GUID of the volume the item is on, through junctions, mounted folders and subst drives, capped by the RecycleBinSize policy's percentage of the volume where one is set. It answers false when it cannot tell, as on a network share, which has no volume GUID, or a volume whose bin Explorer has not sized. A folder it answers true for: the shell sizes a folder before recycling it and deletes one too large item by item, which the progress sink refuses. err is why the item could not be read.
-func recycleBinTakes(path string) (bool, error) {
-	// The item itself, not what a symbolic link at path points to: the shell recycles the link.
-	h, err := syscall.CreateFile(wide(path), 0, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE, nil,
-		syscall.OPEN_EXISTING, syscall.FILE_FLAG_BACKUP_SEMANTICS|syscall.FILE_FLAG_OPEN_REPARSE_POINT, 0)
-	if err != nil {
-		return false, err
-	}
-	defer syscall.CloseHandle(h)
-	var info syscall.ByHandleFileInformation
-	if err := syscall.GetFileInformationByHandle(h, &info); err != nil {
-		return false, err
-	}
-	if info.FileAttributes&syscall.FILE_ATTRIBUTE_DIRECTORY != 0 {
-		return true, nil
-	}
-	const volumeNameGUID = 0x1 // VOLUME_NAME_GUID
-	name := make([]uint16, len(path)+64)
-	for {
-		r, _, _ := getFinalPathNameByHandleW.Call(uintptr(h), uintptr(unsafe.Pointer(&name[0])), uintptr(len(name)), volumeNameGUID)
-		if r == 0 {
-			return false, nil
-		}
-		if int(r) < len(name) {
-			name = name[:r]
-			break
-		}
-		// r is the length it needs, with the terminating NUL.
-		name = make([]uint16, r)
-	}
-	// The name is \\?\Volume{GUID}\ and the item's path on the volume.
-	final := syscall.UTF16ToString(name)
-	const prefix = `\\?\Volume`
-	end := strings.IndexByte(final, '}')
-	if !strings.HasPrefix(final, prefix+"{") || end < 0 {
-		return false, nil
-	}
-	root := wide(final[:end+1] + `\`)
-	maxMB := regDWORD(`Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\`+final[len(prefix):end+1], "MaxCapacity", 0)
-	const policies = `Software\Microsoft\Windows\CurrentVersion\Policies\Explorer`
-	percent := min(regDWORDIn(syscall.HKEY_CURRENT_USER, policies, "RecycleBinSize", 100), regDWORDIn(syscall.HKEY_LOCAL_MACHINE, policies, "RecycleBinSize", 100))
-	var free, total, totalFree uint64
-	getDiskFreeSpaceExW.Call(uintptr(unsafe.Pointer(root)), uintptr(unsafe.Pointer(&free)), uintptr(unsafe.Pointer(&total)), uintptr(unsafe.Pointer(&totalFree)))
-	return recycleBinKeeps(uint64(info.FileSizeHigh)<<32|uint64(info.FileSizeLow), maxMB, percent, total), nil
-}
-
-// trashFile has the shell move f to the Recycle Bin without UI, as IFileOperation does with FOFX_RECYCLEONDELETE, and answers NoTrash, leaving f where it is, when the Recycle Bin cannot take it: FOF_ALLOWUNDO alone recycles only if possible and silently deletes the rest for good. It refuses a file the Recycle Bin may not keep before the operation, as recycleBinTakes tells, and the progress sink refuses the rest. It answers the item's path in the Recycle Bin when the shell gives one.
+// trashFile moves f to the Recycle Bin without UI via internal/systrash and
+// dispatches the result back to the engine.
 func (w *window) trashFile(f driver.SharedFile, id uint32) {
-	ev := driver.Event{Kind: driver.EventFiles, Count: id}
-	what := "Windows could not move " + f.Path + " to the Recycle Bin"
-	if takes, err := recycleBinTakes(f.Path); err != nil || !takes {
-		ev.Text = driver.NoTrash
-		if err != nil {
-			ev.Text = what + ": " + err.Error()
-		}
-		w.engine.Dispatch(ev)
-		return
-	}
-	sink := &recycleSink{vtbl: &recycleSinkVtbl}
-	// The operation holds the sink until it is released, which the deferred release below does first.
-	defer runtime.KeepAlive(sink)
-	if err := initCOM(); err != nil {
-		ev.Text = err.Error()
-		w.engine.Dispatch(ev)
-		return
-	}
-	var op *comObject
-	if hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidFileOperation)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&iidFileOperation)), uintptr(unsafe.Pointer(&op))); failed(hr) || op == nil {
-		ev.Text = hresultError(what, hr).Error()
-		w.engine.Dispatch(ev)
-		return
-	}
-	defer op.release()
-	var item *comObject
-	hr, _, _ := shCreateItemFromParsingName.Call(uintptr(unsafe.Pointer(wide(f.Path))), 0,
-		uintptr(unsafe.Pointer(&iidShellItem)), uintptr(unsafe.Pointer(&item)))
-	if failed(hr) || item == nil {
-		ev.Text = hresultError(what, hr).Error()
-		w.engine.Dispatch(ev)
-		return
-	}
-	defer item.release()
-	if hr = op.call(fileOperationSetOperationFlags, fofAllowUndo|fofNoUI|fofxRecycleOnDelete); !failed(hr) {
-		if hr = op.call(fileOperationDeleteItem, item.ptr(), uintptr(unsafe.Pointer(sink))); !failed(hr) {
-			hr = op.call(fileOperationPerformOperations)
-		}
-	}
-	var aborted int32
-	op.call(fileOperationGetAnyOperationsAborted, uintptr(unsafe.Pointer(&aborted)))
+	at, err := systrash.Move(f.Path)
+	ev := driver.Event{Kind: driver.EventFiles, Count: id, Finished: err == nil}
 	switch {
-	case sink.refused:
+	case err == nil:
+		ev.Data = at
+	case errors.Is(err, systrash.ErrNoTrash):
 		ev.Text = driver.NoTrash
-	case failed(hr):
-		ev.Text = hresultError(what, hr).Error()
-	case sink.deleted && failed(uintptr(sink.result)):
-		ev.Text = hresultError(what, uintptr(sink.result)).Error()
-	case aborted != 0 || !sink.deleted:
-		ev.Text = what
-	case !sink.recycled:
-		ev.Text = "Windows deleted " + f.Path + " instead of moving it to the Recycle Bin"
 	default:
-		ev.Finished, ev.Data = true, sink.at
+		ev.Text = err.Error()
 	}
 	w.engine.Dispatch(ev)
 }
