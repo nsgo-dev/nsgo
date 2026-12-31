@@ -1151,11 +1151,11 @@ func (w *window) endMessages() {
 		}
 	}
 	w.closeEngine()
-	unwatchFrontmost()
-	if fn, ok := winNotifyStop.Get(); ok {
-		fn()
-	}
 	if len(windows) == 0 {
+		unwatchFrontmost()
+		if fn, ok := winNotifyStop.Get(); ok {
+			fn()
+		}
 		releaseMainGfx()
 	}
 }
@@ -4597,12 +4597,6 @@ func (w *window) onDestroy(hwnd uintptr) {
 		w.clock.close()
 		w.clock = nil
 	}
-	if w.primary {
-		unwatchFrontmost()
-		if fn, ok := winNotifyStop.Get(); ok {
-			fn()
-		}
-	}
 	// Close the engine before tearing down secondary windows and GPU/view
 	// resources so OnQuit and Dispose finish cleanly without racing against
 	// destroyed HWNDs, and queued batches can be drained deterministically.
@@ -4712,6 +4706,10 @@ func (w *window) onDestroy(hwnd uintptr) {
 		closeClipboardImageOwner()
 	}
 	if len(windows) == 0 {
+		unwatchFrontmost()
+		if fn, ok := winNotifyStop.Get(); ok {
+			fn()
+		}
 		resetDeviceLostRecovery()
 		releaseMainGfx()
 	}
