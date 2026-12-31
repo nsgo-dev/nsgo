@@ -631,6 +631,7 @@ func scrollWillEndDrag(self objc.ID, _ objc.SEL, _ objc.ID, velocity apple.CGPoi
 		return
 	}
 	if !v.sc.config.Behavior.Snaps() {
+		v.settleTitle((*apple.CGPoint)(target))
 		return
 	}
 	c := &v.sc.config

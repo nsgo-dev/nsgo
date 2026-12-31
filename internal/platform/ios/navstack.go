@@ -580,7 +580,8 @@ func (st *navStack) put(v *view) {
 	host := b.host()
 	if !b.hosted || v.native.Send(selSuperview) != host {
 		b.hosted = true
-		st.s.rehome(v.native, func() { host.Send(selAddSubview, v.native) })
+		// Under the scroll view that carries its large title.
+		st.s.rehome(v.native, func() { host.Send(sel("insertSubview:atIndex:"), v.native, 0) })
 		v.centerScreen()
 	}
 	v.native.Send(selSetHidden, false)

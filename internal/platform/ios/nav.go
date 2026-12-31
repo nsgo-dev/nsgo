@@ -31,6 +31,10 @@ type navBar struct {
 	stack            *navStack
 	hosted, titled   bool
 	config           driver.ScreenConfig
+	// follower carries the large title over the page from iOS 26, which followLargeTitle scrolls as the page scrolls, 0 for none.
+	follower objc.ID
+	// titleAt is how far the large title is scrolled in follower.
+	titleAt driver.Points
 	// backShown and backTitle are the back item the bar has, its screen's
 	// own or a split's way back to a column (setSplitItems), and backLabel
 	// the title the screen above gives its back button, empty for this
@@ -392,6 +396,9 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 	if b == nil {
 		b = s.newNavBar(v)
 		v.bar = b
+		if c.LargeTitle && hasGlass() && !onTV() {
+			b.carryTitle()
+		}
 		// Core already lays out a new screen using s.headers[0]/[1]; only
 		// dispatch EventScreenHeader if UIKit's measured bar height differs.
 		if c.LargeTitle {
@@ -784,6 +791,76 @@ func (s *surface) styleBar(b *navBar, c *driver.ScreenConfig) {
 	a.Send(selRelease)
 }
 
+// carryTitle has UIKit draw the screen's large title in a scroll view over the page. From iOS 26 UIKit moves the large title from the bar into the scroll view it follows, where it scrolls as content does. The page's own cannot be that one: UIKit would lay it out by its safe area, and the core lays it out by the header's height. This one takes no touches and only holds the title.
+func (b *navBar) carryTitle() {
+	const top, never, flexibleSize = 1, 2, 2 | 16
+	host := b.host()
+	f := objc.ID(apple.Class("UIScrollView")).Send(selNew)
+	f.Send(sel("setContentInsetAdjustmentBehavior:"), never)
+	f.Send(sel("setUserInteractionEnabled:"), false)
+	f.Send(sel("setShowsVerticalScrollIndicator:"), false)
+	// A status bar's tap scrolls to the top only where one scroll view takes it.
+	f.Send(sel("setScrollsToTop:"), false)
+	f.Send(sel("setAutoresizingMask:"), uint(flexibleSize))
+	f.Send(selSetFrame, objc.Send[apple.CGRect](host, selBounds))
+	host.Send(selAddSubview, f)
+	b.controller.Send(sel("setContentScrollView:forEdge:"), f, uint(top))
+	f.Send(selRelease)
+	b.follower = f
+}
+
+// titleRow is how far the page scrolls until the large title of bar b left with it, 0 when the title does not scroll with the page: before iOS 26, and with a search field, whose row under the title only the bar moves.
+func (s *surface) titleRow(b *navBar) driver.Points {
+	if b.follower == 0 || !b.config.LargeTitle || b.searchBar != 0 {
+		return 0
+	}
+	return s.headers[1] - s.headers[0]
+}
+
+// moveTitle scrolls bar b's large title as far as the page around sv. A page that refreshes when pulled shows its indicator right under the title, which therefore stays.
+func (s *surface) moveTitle(b *navBar, sv *view, scrolled, row driver.Points) {
+	if sv.sc.config.Refreshable {
+		scrolled = max(scrolled, 0)
+	}
+	// UIKit collapses the bar by itself once the whole row left, and then opens it again only past the top. followLargeTitle does both.
+	b.titleAt = min(scrolled, row-1)
+	b.placeTitle()
+}
+
+// placeTitle keeps the large title where the page has it, as UIKit scrolls it back to its start when its screen shows again.
+func (b *navBar) placeTitle() {
+	if b.follower == 0 {
+		return
+	}
+	if at := (apple.CGPoint{Y: float64(b.titleAt)}); objc.Send[apple.CGPoint](b.follower, selContentOffset) != at {
+		b.follower.Send(sel("setContentOffset:"), at)
+	}
+}
+
+// openBar has bar b make room for its large title again while the title is still partly scrolled away. UIKit does so only for a page pulled past its top, which the title's scroll view is for as long as the bar lays out.
+func (s *surface) openBar(b *navBar) {
+	b.follower.Send(sel("setContentOffset:"), apple.CGPoint{Y: -1})
+	s.showLargeTitle(b)
+	b.stack.bar.Send(sel("sizeToFit"))
+	b.stack.nav.Send(sel("view")).Send(sel("layoutIfNeeded"))
+	b.placeTitle()
+}
+
+// settleTitle keeps a drag that ends at to from resting with half a large title: it goes on to the nearer end of the title's row, as UIKit's own do.
+func (v *view) settleTitle(to *apple.CGPoint) {
+	if v.sc.config.HeaderInset <= 0 || v.sc.config.Horizontal || v.sc.room > 0 {
+		return
+	}
+	screen := v.screenAround()
+	if screen == nil {
+		return
+	}
+	row := v.surface.titleRow(screen.bar)
+	start := -float64(v.sc.config.Behavior.ContentInset.Top)
+	end := objc.Send[apple.CGSize](v.native, sel("contentSize")).Height + objc.Send[edgeInsets](v.native, sel("contentInset")).Bottom - objc.Send[apple.CGRect](v.native, selBounds).Size.Height
+	to.Y = start + float64(settledTitle(driver.Points(to.Y-start), row, driver.Points(end-start)))
+}
+
 // showLargeTitle sets whether bar b shows its large title.
 func (s *surface) showLargeTitle(b *navBar) {
 	const always, never = 1, 2
@@ -834,6 +911,7 @@ func (s *surface) layoutBar(v *view) {
 			b.fit = height
 		}
 	}
+	b.placeTitle()
 	top := s.barTop(v)
 	if onBar {
 		st.placeBar(v, float64(top), float64(s.shownBar(v)))
@@ -975,10 +1053,7 @@ func (s *surface) barTop(v *view) driver.Points {
 	return max(v.bar.config.HeaderHeight-s.expandedBar(v), 0)
 }
 
-// followLargeTitle collapses the large title of the screen around scroll
-// view sv into its bar once the content scrolled half the title's row
-// under the header, and brings it back nearer the top, as UIKit's
-// navigation controller does.
+// followLargeTitle scrolls the large title of the screen around scroll view sv with it, and has the bar show its own once the large one left (titleRow). Where the title does not scroll with the page, it collapses into the bar once the content scrolled half the title's row under the header, and comes back nearer the top.
 func (s *surface) followLargeTitle(sv *view, offset driver.Points) {
 	if sv.sc == nil || sv.sc.config.HeaderInset <= 0 {
 		return
@@ -998,7 +1073,16 @@ func (s *surface) followLargeTitle(sv *view, offset driver.Points) {
 	scrolled := offset + sv.sc.config.Behavior.ContentInset.Top
 	collapsed := b.collapsed
 	if hasLarge {
-		collapsed = scrolled > (s.headers[1]-s.headers[0])/2
+		if row := s.titleRow(b); row > 0 {
+			s.moveTitle(b, sv, scrolled, row)
+			// Within half a point, as UIKit rounds offsets to pixels.
+			collapsed = scrolled > row-0.5
+		} else {
+			// The title stands still, also where a search field came to a scrolled page.
+			b.titleAt = 0
+			b.placeTitle()
+			collapsed = scrolled > (s.headers[1]-s.headers[0])/2
+		}
 	}
 	scrolledUnder := b.scrolledUnder
 	if hasBgOnScroll {
@@ -1012,9 +1096,13 @@ func (s *surface) followLargeTitle(sv *view, offset driver.Points) {
 	if collapsed == b.collapsed && scrolledUnder == b.scrolledUnder && searchCollapsed == b.searchCollapsed {
 		return
 	}
+	opens := b.collapsed && !collapsed && s.titleRow(b) > 0
 	b.collapsed = collapsed
 	b.scrolledUnder = scrolledUnder
 	b.searchCollapsed = searchCollapsed
+	if opens && b.stack != nil {
+		apple.WithoutAnimation(func() { s.openBar(b) })
+	}
 	animations := objcblock.New(func(objc.Block) {
 		if hasLarge {
 			s.showLargeTitle(b)
