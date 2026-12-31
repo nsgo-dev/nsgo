@@ -6818,8 +6818,14 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
     }
 
+    private ShaderNode newShaderNode(Node node) {
+        ShaderNode shader = new ShaderNode(getContext(), canvasImages);
+        shader.errorReporter = message -> report(node, Protocol.EVENT_ERROR, 0, 0, message);
+        return shader;
+    }
+
     private void setShader(Node node, DataInputStream in) throws IOException {
-        if (node.shader == null) node.shader = new ShaderNode(getContext(), canvasImages);
+        if (node.shader == null) node.shader = newShaderNode(node);
         ShaderNode shader = node.shader;
         shader.set(in);
         animator.bindCanvas(node.id, shader.boundNodes);
@@ -6840,7 +6846,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     private ShaderEffect shaderEffect(Node node) {
         if (node.effect == null) {
-            if (node.shader == null) node.shader = new ShaderNode(getContext(), canvasImages);
+            if (node.shader == null) node.shader = newShaderNode(node);
             node.effect = new ShaderEffect(node.view, node.shader, () -> rootView, this);
             if (effects.isEmpty() && isAttachedToWindow()) getViewTreeObserver().addOnPreDrawListener(drawEffects);
             effects.add(node.effect);
@@ -9752,7 +9758,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             case Protocol.KIND_SHADER:
                 // A TextureView draws no background, so the shader fills the
                 // node's view, which draws its style.
-                n.shader = new ShaderNode(context, canvasImages);
+                n.shader = newShaderNode(n);
                 n.children = (ViewGroup) view;
                 n.children.addView(n.shader, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
                 break;

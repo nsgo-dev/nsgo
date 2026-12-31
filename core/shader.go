@@ -279,7 +279,7 @@ type Shader struct {
 	Children []Node
 	// OnError receives an error when the platform does not draw shaders,
 	// such as mini programs (matching errors.ErrUnsupported), or on Linux
-	// when there is no GPU memory to draw this one.
+	// and Android when there is no GPU memory to draw this one.
 	OnError  func(err error)
 	OnPress  func(PressEvent)
 	OnLayout func(Bounds)
