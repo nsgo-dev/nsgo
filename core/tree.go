@@ -318,6 +318,8 @@ type Tree struct {
 	webClose           func(*Tree, *node)
 	updateListsFn      func() bool
 	flushListsFn       func()
+	viewportReaders    []*node     // the views with a parentViewport
+	updateViewportsFn  func() bool // set as one is first read
 	listContentChanged []*node
 	nav                *navHooks
 	// edgeBars are the views that are bars over a scroll view's side, and
@@ -517,6 +519,8 @@ type nodeExtra struct {
 	contentBox *Signal[Bounds]
 	// pointerLocked is allocated only when a Ref observes its pointer lock.
 	pointerLocked *Signal[bool]
+	// parentViewport is allocated only when a Ref reads the viewport around it.
+	parentViewport *parentViewport
 
 	responder    *Responder // a view's part in the touch responder
 	drop         *viewDrop

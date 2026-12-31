@@ -704,7 +704,7 @@ func (t *Tree) commitRound(last bool) {
 		len(t.scrollAnchors) == 0 && len(t.labels) == 0 && len(t.tooltips) == 0 &&
 		len(t.scrollTargets) == 0 && len(t.reveals) == 0 &&
 		len(t.view.hosted) == 0 && len(t.frames) == 0 && !t.keysChanged &&
-		!t.topBgDirty && !t.hasAttachments && !t.hasGroups && t.updateListsFn == nil &&
+		!t.topBgDirty && !t.hasAttachments && !t.hasGroups && t.updateListsFn == nil && len(t.viewportReaders) == 0 &&
 		t.nav == nil && len(t.backs) == 0 && !t.historyAgain &&
 		(t.rt.address == nil || t.rt.address.pending == nil) &&
 		t.syncDevDrawnFn == nil && t.bumpAudit == nil && len(t.reports) == 0 &&
@@ -768,9 +768,9 @@ func (t *Tree) commitRound(last bool) {
 	t.timeLayout()
 	t.layoutContainers(lang)
 	t.lap(phaseLayout)
-	// Lists fill their windows from the layout, which may need another.
+	// Lists, and views that read the viewport around them, fill their windows from the layout, which may need another.
 	for range 4 {
-		if t.updateListsFn == nil || !t.updateListsFn() {
+		if !t.updateWindows() {
 			t.lap(phaseLists)
 			break
 		}
@@ -802,7 +802,7 @@ func (t *Tree) commitRound(last bool) {
 		t.layoutContainers(lang)
 		t.lap(phaseLayout)
 	}
-	if t.updateListsFn != nil && t.updateLabels() {
+	if (t.updateListsFn != nil || len(t.viewportReaders) > 0) && t.updateLabels() {
 		t.tooltipsDirty = true
 		t.resolve(t.view, textFields{Language: lang}, false)
 		t.flushPrepareQueue()
@@ -963,7 +963,7 @@ func (t *Tree) commitRound(last bool) {
 	// In-round resolve/setFrame marks set t.changed before emit consumes them;
 	// clear it when all round work has drained so the commit loop skips a
 	// redundant empty round unless a post-emit callback below dirties the tree.
-	if t.changed && !t.checking && t.updateListsFn == nil && !t.full &&
+	if t.changed && !t.checking && t.updateListsFn == nil && len(t.viewportReaders) == 0 && !t.full &&
 		!t.view.dirty && !t.view.dirtyKids &&
 		!t.view.unresolved && !t.view.resolveKids &&
 		!t.view.layoutDirty && len(t.boundaries) == 0 &&

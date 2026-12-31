@@ -752,8 +752,7 @@ func (ln *listNode) along(d Points) Point {
 	return Point{Y: d}
 }
 
-// outerInput is where a parent-viewport list is in the view it scrolls
-// in.
+// outerInput is where a parent-viewport list, or a view whose Ref reads ParentViewport, is in the view it scrolls in.
 type outerInput struct {
 	view                   *node
 	start, offset          Points
@@ -762,17 +761,18 @@ type outerInput struct {
 	settled, scrolls, seen bool
 }
 
-// findOuter returns the view list n scrolls in: the nearest scroll view
-// on its axis around it, else the root, modal, overlay or screen it is
-// in, and the views between them.
-func (ln *listNode) findOuter() (*node, int) {
+// findOuter returns the view list n scrolls in: the nearest scroll view on its axis around it, else the root, modal, overlay or screen it is in, and the views between them.
+func (ln *listNode) findOuter() (*node, int) { return ln.view.findOuter(ln.spec.Horizontal) }
+
+// findOuter is listNode.findOuter for any view, on the axis given.
+func (n *node) findOuter(horizontal bool) (*node, int) {
 	depth := 0
-	for p := ln.view.parent; p != nil; p = p.parent {
+	for p := n.parent; p != nil; p = p.parent {
 		if p.kind == 0 {
 			continue
 		}
 		depth++
-		if p.scroll != nil && p.scroll.config.Horizontal == ln.spec.Horizontal {
+		if p.scroll != nil && p.scroll.config.Horizontal == horizontal {
 			return p, depth
 		}
 		if p.isRoot || p.hoist != nil || p.screen != nil || p.accessory != nil || p.pip != nil || p.attach != nil || p.parent == nil {
@@ -784,23 +784,36 @@ func (ln *listNode) findOuter() (*node, int) {
 
 // outer measures where a parent-viewport list is in its view.
 func (t *Tree) outer(ln *listNode) (outerInput, bool) {
-	o, _ := ln.findOuter()
-	if o == nil || ln.view.hidden || o.hidden {
+	in, ok := t.outerOf(ln.view, ln.spec.Horizontal)
+	b := ln.view.style.borders()
+	if ln.spec.Horizontal {
+		in.start += b.Left
+	} else {
+		in.start += b.Top
+	}
+	return in, ok
+}
+
+// outerOf measures where view v is in the view it scrolls in on the axis given.
+func (t *Tree) outerOf(v *node, horizontal bool) (outerInput, bool) {
+	main := func(p Point) Points {
+		if horizontal {
+			return p.X
+		}
+		return p.Y
+	}
+	o, _ := v.findOuter(horizontal)
+	if o == nil || v.hidden || o.hidden {
 		return outerInput{}, false
 	}
 	var start Points
-	for n := ln.view; n != o; n = n.parent {
+	for n := v; n != o; n = n.parent {
 		if n.kind != 0 {
-			start += ln.main(Size{Width: n.frame.Origin.X, Height: n.frame.Origin.Y})
+			start += main(n.frame.Origin)
 		}
 	}
-	b := ln.view.style.borders()
-	if ln.spec.Horizontal {
-		start += b.Left
-	} else {
-		start += b.Top
-	}
-	in := outerInput{view: o, start: start, viewport: ln.main(o.frame.Size), settled: true}
+	size := main(Point{X: o.frame.Size.Width, Y: o.frame.Size.Height})
+	in := outerInput{view: o, start: start, viewport: size, settled: true}
 	if sc := o.scroll; sc != nil {
 		in.scrolls = true
 		at, by := sc.main(sc.edgeOffset()), sc.main(sc.by)
@@ -816,11 +829,11 @@ func (t *Tree) outer(ln *listNode) (outerInput, bool) {
 		if lo, hi, ok := t.scrollBounds(o); ok {
 			in.minOffset, in.maxOffset = lo, hi
 		} else {
-			in.maxOffset = max(ln.main(sc.content)-in.viewport, 0)
+			in.maxOffset = max(main(Point{X: sc.content.Width, Y: sc.content.Height})-in.viewport, 0)
 		}
 		in.settled = sc.settled()
 	} else {
-		in.maxOffset = max(ln.main(o.frame.Size)-in.viewport, 0)
+		in.maxOffset = max(size-in.viewport, 0)
 	}
 	return in, true
 }
@@ -1985,7 +1998,7 @@ func (t *Tree) scrolled(n *node, ev driver.Event) {
 		ln.st.movedTo(sc.main(sc.Offset), sc.settled(), t.rt.clock.Now())
 		t.changed = true
 	}
-	if len(sc.dependents) > 0 {
+	if len(sc.dependents) > 0 || t.viewportRead(n) {
 		t.changed = true
 	}
 }
