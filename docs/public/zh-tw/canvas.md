@@ -48,7 +48,7 @@ d.Save().SetDither(true).SetShadow(core.RGBA(0x1e1b4b, 0.1), 0, 20, 60).
 | --- | --- | --- | --- |
 | Linux | 是 | 是 | 是 |
 | Apple 平台 | 是 | 系統已自行抖動 | 是 |
-| Windows | 否 | 否 | 是 |
+| Windows | 是 | 是 | 是 |
 | Web | 否 | 由瀏覽器決定 | 是 |
 | Android、鴻蒙、小程式 | 否 | 否 | 否 |
 

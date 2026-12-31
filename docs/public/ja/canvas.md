@@ -48,7 +48,7 @@ d.Save().SetDither(true).SetShadow(core.RGBA(0x1e1b4b, 0.1), 0, 20, 60).
 | --- | --- | --- | --- |
 | Linux | はい | はい | はい |
 | Apple プラットフォーム | はい | システムがすでに行います | はい |
-| Windows | いいえ | いいえ | はい |
+| Windows | はい | はい | はい |
 | Web | いいえ | ブラウザーによります | はい |
 | Android、HarmonyOS、ミニプログラム | いいえ | いいえ | いいえ |
 

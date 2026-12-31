@@ -48,7 +48,7 @@ Standardmäßig ist es aus. Was gerastert wird, hängt von der Plattform ab; der
 | --- | --- | --- | --- |
 | Linux | Ja | Ja | Ja |
 | Apple-Plattformen | Ja | Macht das System bereits | Ja |
-| Windows | Nein | Nein | Ja |
+| Windows | Ja | Ja | Ja |
 | Web | Nein | Entscheidet der Browser | Ja |
 | Android, HarmonyOS, Miniprogramme | Nein | Nein | Nein |
 

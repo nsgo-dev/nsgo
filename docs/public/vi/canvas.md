@@ -48,7 +48,7 @@ Mặc định là tắt. Phần được dither tùy nền tảng; phần còn l
 | --- | --- | --- | --- |
 | Linux | Có | Có | Có |
 | Các nền tảng Apple | Có | Hệ thống đã làm sẵn | Có |
-| Windows | Không | Không | Có |
+| Windows | Có | Có | Có |
 | Web | Không | Tùy trình duyệt | Có |
 | Android, HarmonyOS, mini program | Không | Không | Không |
 

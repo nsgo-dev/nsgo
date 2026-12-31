@@ -48,7 +48,7 @@ Está desactivado por defecto. Lo que trama depende de la plataforma; el resto s
 | --- | --- | --- | --- |
 | Linux | Sí | Sí | Sí |
 | Plataformas de Apple | Sí | Ya lo hace el sistema | Sí |
-| Windows | No | No | Sí |
+| Windows | Sí | Sí | Sí |
 | Web | No | Depende del navegador | Sí |
 | Android, HarmonyOS, miniprogramas | No | No | No |
 

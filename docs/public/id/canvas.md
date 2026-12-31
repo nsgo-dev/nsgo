@@ -48,7 +48,7 @@ Secara bawaan nonaktif. Yang di-dither bergantung pada platform; sisanya digamba
 | --- | --- | --- | --- |
 | Linux | Ya | Ya | Ya |
 | Platform Apple | Ya | Sudah dilakukan sistem | Ya |
-| Windows | Tidak | Tidak | Ya |
+| Windows | Ya | Ya | Ya |
 | Web | Tidak | Tergantung browser | Ya |
 | Android, HarmonyOS, mini program | Tidak | Tidak | Tidak |
 

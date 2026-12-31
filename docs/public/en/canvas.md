@@ -48,7 +48,7 @@ It is off by default. What it dithers depends on the platform; the rest is drawn
 | --- | --- | --- | --- |
 | Linux | Yes | Yes | Yes |
 | Apple platforms | Yes | The system does already | Yes |
-| Windows | No | No | Yes |
+| Windows | Yes | Yes | Yes |
 | Web | No | Up to the browser | Yes |
 | Android, HarmonyOS, mini programs | No | No | No |
 

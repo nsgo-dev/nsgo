@@ -139,6 +139,8 @@ type canvasPlayer struct {
 	// pixelScale is the pixels a DIP of the context it plays on covers,
 	// when not the painter's (canvasOffscreen).
 	pixelScale float32
+	// dither reports whether the op playing now dithers soft ramps (canvasdither.go).
+	dither bool
 }
 
 // changedCanvases draws again what the bound arguments of canvases
@@ -293,6 +295,7 @@ func snapOffscreenMatrix(m matrix, scale float32) (matrix, bool) {
 }
 
 func (c *canvasPlayer) play(op *driver.DrawOp) {
+	c.dither = op.Dither()
 	x, y := float64(op.X), float64(op.Y)
 	f := func(v float32) float64 { return float64(v) }
 	switch op.Kind {
@@ -624,13 +627,15 @@ func scaleColorAlpha(col driver.Color, alpha float32) driver.Color {
 }
 
 // brush returns a brush of col, or of g when not nil, under the global
-// alpha, its space mapped to the view's points by to; the caller
-// releases it. Nil paints nothing.
-func (c *canvasPlayer) brush(col driver.Color, g *driver.CanvasGradient, to matrix) *comObject {
-	return c.brushWithAlpha(col, g, to, c.st.alpha)
+// alpha, its space mapped to the render target's user space by to; the caller
+// releases it. Nil paints nothing. brushToView maps that user space to canvas
+// points (identity for paths, the text transform for text), and bounds, when
+// non-nil, bounds the painted shape in canvas points for dithered gradients.
+func (c *canvasPlayer) brush(col driver.Color, g *driver.CanvasGradient, to, brushToView matrix, bounds *rectF) *comObject {
+	return c.brushWithAlpha(col, g, to, brushToView, c.st.alpha, bounds)
 }
 
-func (c *canvasPlayer) brushWithAlpha(col driver.Color, g *driver.CanvasGradient, to matrix, alpha float32) *comObject {
+func (c *canvasPlayer) brushWithAlpha(col driver.Color, g *driver.CanvasGradient, to, brushToView matrix, alpha float32, bounds *rectF) *comObject {
 	props := struct {
 		opacity   float32
 		transform matrix3x2
@@ -644,6 +649,11 @@ func (c *canvasPlayer) brushWithAlpha(col driver.Color, g *driver.CanvasGradient
 		var b *comObject
 		c.p.dc.call(rtCreateSolidColorBrush, uintptr(unsafe.Pointer(&cf)), 0, uintptr(unsafe.Pointer(&b)))
 		return b
+	}
+	if c.dither {
+		if b, ok := c.ditheredGradient(g, brushToView, alpha, bounds); ok {
+			return b
+		}
 	}
 	m := g.Matrix()
 	gm := matrix{float64(m[0]), float64(m[1]), float64(m[2]), float64(m[3]), float64(m[4]), float64(m[5])}
@@ -734,7 +744,14 @@ func (c *canvasPlayer) fill(evenOdd bool) {
 		return
 	}
 	defer g.release()
-	b := c.brush(c.st.fill, c.st.fillGrad, c.st.ctm)
+	var bounds *rectF
+	if c.dither && c.st.fillGrad != nil {
+		var r rectF
+		if !failed(g.call(geometryGetBounds, 0, uintptr(unsafe.Pointer(&r)))) {
+			bounds = &r
+		}
+	}
+	b := c.brush(c.st.fill, c.st.fillGrad, c.st.ctm, identity, bounds)
 	if b == nil {
 		return
 	}
@@ -755,7 +772,17 @@ func (c *canvasPlayer) stroke() {
 		return
 	}
 	defer g.release()
-	b := c.brush(c.st.stroke, c.st.strokeGrad, c.st.ctm)
+	var bounds *rectF
+	if c.dither && c.st.strokeGrad != nil {
+		var r rectF
+		if !failed(g.call(geometryGetBounds, 0, uintptr(unsafe.Pointer(&r)))) && r.left <= r.right && r.top <= r.bottom {
+			// Miter joins reach furthest; square caps reach width/2 * sqrt(2).
+			pad := width / 2 * max(c.st.miter, math.Sqrt2)
+			r = rectF{r.left - pad, r.top - pad, r.right + pad, r.bottom + pad}
+			bounds = &r
+		}
+	}
+	b := c.brush(c.st.stroke, c.st.strokeGrad, c.st.ctm, identity, bounds)
 	if b == nil {
 		return
 	}
@@ -840,7 +867,9 @@ func (c *canvasPlayer) paint(draw func(dc *comObject, base matrix)) {
 	}
 	if sh := c.st.shadow; visible(sh.Color) && (sh.X != 0 || sh.Y != 0 || sh.R() != 0) {
 		if list := c.record(draw); list != nil {
-			c.drawShadow(list, sh)
+			if !c.dither || !c.ditheredShadow(list, sh) {
+				c.drawShadow(list, sh)
+			}
 			list.release()
 		}
 	}
@@ -891,9 +920,10 @@ func (c *canvasPlayer) record(draw func(dc *comObject, base matrix)) *comObject 
 	if failed(bake.call(dcCreateCommandList, uintptr(unsafe.Pointer(&list)))) {
 		return nil
 	}
+	scale := c.pixels()
 	bake.call(dcSetTarget, list.ptr())
-	bake.callF(rtSetDpi, 0b11, f32(96*c.p.scale), f32(96*c.p.scale))
-	setTextRenderingParams(bake, c.p.windowHWND(), c.p.scale)
+	bake.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
+	setTextRenderingParams(bake, c.p.windowHWND(), scale)
 	bake.call(rtBeginDraw)
 	draw(bake, identity)
 	hr := bake.call(rtEndDraw, 0, 0)
@@ -1108,7 +1138,7 @@ func (c *canvasPlayer) text(op *driver.DrawOp) {
 	fill := op.Kind == driver.DrawFillText
 	outlined := !fill || op.TextRendering() == driver.TextRenderingGeometricPrecision
 	if fill && !outlined {
-		b := c.brush(c.st.fill, c.st.fillGrad, translation(-float64(x), -float64(y)))
+		b := c.brush(c.st.fill, c.st.fillGrad, translation(-float64(x), -float64(y)), at, nil)
 		if b == nil {
 			return
 		}
@@ -1136,7 +1166,7 @@ func (c *canvasPlayer) text(op *driver.DrawOp) {
 	if fill {
 		paint, grad = c.st.fill, c.st.fillGrad
 	}
-	b := c.brush(paint, grad, translation(-float64(x), -float64(y)))
+	b := c.brush(paint, grad, translation(-float64(x), -float64(y)), at, nil)
 	if b == nil || (len(runs) == 0 && !(fill && color)) {
 		return
 	}
@@ -1155,7 +1185,7 @@ func (c *canvasPlayer) text(op *driver.DrawOp) {
 				}
 			}
 		}
-		colorBrush = c.colorRunBrush(x, y, b)
+		colorBrush = c.colorRunBrush(at, x, y, b)
 		if colorBrush != b {
 			defer colorBrush.release()
 		}
@@ -1178,11 +1208,11 @@ func (c *canvasPlayer) clearTextBrush() *comObject {
 	return b
 }
 
-func (c *canvasPlayer) colorRunBrush(x, y float32, b *comObject) *comObject {
+func (c *canvasPlayer) colorRunBrush(at matrix, x, y float32, b *comObject) *comObject {
 	if c.st.alpha >= 1 {
 		return b
 	}
-	return c.brushWithAlpha(c.st.fill, c.st.fillGrad, translation(-float64(x), -float64(y)), 1)
+	return c.brushWithAlpha(c.st.fill, c.st.fillGrad, translation(-float64(x), -float64(y)), at, 1, nil)
 }
 
 func (c *canvasPlayer) drawTextRuns(layout *comObject, runs []*comObject, fill, color bool, at matrix, b, colorBrush, style *comObject, textOpts uintptr) {
@@ -1221,7 +1251,7 @@ func (c *canvasPlayer) drawLayoutFaded(dc, layout, brush *comObject, textOpts ui
 // color glyphs in a layer. Each pass hides the other's glyphs in a clear
 // brush; without one, all of the text draws in the layer.
 func (c *canvasPlayer) fadedColorText(layout *comObject, nonColor []textRange, at matrix, x, y float32, b *comObject) {
-	colorBrush := c.colorRunBrush(x, y, b)
+	colorBrush := c.colorRunBrush(at, x, y, b)
 	if colorBrush == nil {
 		return
 	}

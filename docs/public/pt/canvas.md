@@ -48,7 +48,7 @@ Vem desativado por padrão. O que ele pontilha depende da plataforma; o resto é
 | --- | --- | --- | --- |
 | Linux | Sim | Sim | Sim |
 | Plataformas da Apple | Sim | O sistema já faz | Sim |
-| Windows | Não | Não | Sim |
+| Windows | Sim | Sim | Sim |
 | Web | Não | Depende do navegador | Sim |
 | Android, HarmonyOS, miniprogramas | Não | Não | Não |
 

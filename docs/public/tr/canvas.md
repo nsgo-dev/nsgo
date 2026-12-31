@@ -48,7 +48,7 @@ Varsayılan olarak kapalıdır. Nelere uygulandığı platforma bağlıdır; ger
 | --- | --- | --- | --- |
 | Linux | Evet | Evet | Evet |
 | Apple platformları | Evet | Sistem zaten yapar | Evet |
-| Windows | Hayır | Hayır | Evet |
+| Windows | Evet | Evet | Evet |
 | Web | Hayır | Tarayıcıya bağlı | Evet |
 | Android, HarmonyOS, mini programlar | Hayır | Hayır | Hayır |
 
