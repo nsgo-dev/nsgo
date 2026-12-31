@@ -2025,6 +2025,55 @@ func (t *testSurface) ReceiveShare(items []driver.SharedItem) {
 // ChooseDockMenu implements testhost.Surface: iOS has no app icon menu.
 func (t *testSurface) ChooseDockMenu(uint32) error { return testhost.ErrNoMenu }
 
+// A symbol's UIBarButtonItem presents the menu itself, so the system button it represents never gets menuWillShow. Ask the live bar at the item's center which interaction is active.
+func (t *testSurface) headerMenu() (*shownContextMenu, bool) {
+	pending := false
+	for v := range t.s.symbolScreens {
+		if v.bar == nil || v.bar.stack == nil || t.s.viewOf(v.id) != v || v.native.Send(sel("window")) == 0 {
+			continue
+		}
+		right := t.s.viewOf(v.bar.config.Right)
+		if right == nil {
+			continue
+		}
+		bar := v.bar.stack.bar
+		for i, item := range v.bar.symbolButtons {
+			if item.Send(sel("menu")) == 0 || !objc.Send[bool](item, selRespondsTo, sel("frameInView:")) {
+				continue
+			}
+			p := pressableAt(right.native, &i)
+			if p == nil {
+				continue
+			}
+			button, ok := p.component.(*uiButton)
+			if !ok || !button.opensMenu() {
+				continue
+			}
+			if interaction := barMenuInteraction(bar, item); interaction != 0 {
+				return &shownContextMenu{interaction: interaction, entries: button.entries}, false
+			}
+			pending = true
+		}
+	}
+	return nil, pending
+}
+
+// UIKit knows the menu appearance only while the interaction is active.
+func barMenuInteraction(bar, item objc.ID) objc.ID {
+	f := objc.Send[apple.CGRect](item, sel("frameInView:"), bar)
+	at := apple.CGPoint{X: f.Origin.X + f.Size.Width/2, Y: f.Origin.Y + f.Size.Height/2}
+	for n := bar.Send(sel("hitTest:withEvent:"), at, objc.ID(0)); n != 0 && n != bar; n = n.Send(selSuperview) {
+		interactions := n.Send(sel("interactions"))
+		for j := range objc.Send[int](interactions, sel("count")) {
+			interaction := interactions.Send(sel("objectAtIndex:"), j)
+			if objc.Send[bool](interaction, selRespondsTo, sel("menuAppearance")) && objc.Send[int](interaction, sel("menuAppearance")) != 0 {
+				return interaction
+			}
+		}
+	}
+	return 0
+}
+
 // ChoosePopup implements testhost.Surface: it chooses item id of the UIMenu a long press or a menu button's tap shows, or dismisses it for 0.
 func (t *testSurface) ChoosePopup(id uint32) error {
 	// UIKit asks for a menu before it shows it.
@@ -2033,6 +2082,11 @@ func (t *testSurface) ChoosePopup(id uint32) error {
 		var pending bool
 		onMainSync(func() {
 			if t.s == nil || t.s.shownContextMenu != nil {
+				return
+			}
+			var header *shownContextMenu
+			header, pending = t.headerMenu()
+			if header != nil {
 				return
 			}
 			for _, st := range contextMenuConfigs {
@@ -2054,6 +2108,9 @@ func (t *testSurface) ChoosePopup(id uint32) error {
 			return
 		}
 		shown := t.s.shownContextMenu
+		if shown == nil {
+			shown, _ = t.headerMenu()
+		}
 		if shown == nil {
 			if id != 0 {
 				err = testhost.ErrNoMenu

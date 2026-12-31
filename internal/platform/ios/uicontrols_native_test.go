@@ -167,7 +167,7 @@ func TestSystemSegmentedAndProgressAreUIKits(t *testing.T) {
 // TestHeaderSymbolsStandForSystemButtons checks that a header's symbols press the system's buttons they stand for, open their menus and are disabled with them.
 func TestHeaderSymbolsStandForSystemButtons(t *testing.T) {
 	var wrap, off *core.Signal[bool]
-	shares := 0
+	shares, choices := 0, 0
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		wrap, off = core.NewSignal(cx, false), core.NewSignal(cx, false)
 		return core.Stack{Style: core.Style{FlexGrow: 1}, Children: []core.Node{core.Screen{Title: "Log", TestID: "log",
@@ -176,12 +176,12 @@ func TestHeaderSymbolsStandForSystemButtons(t *testing.T) {
 			}},
 			HeaderRight: core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
 				core.SystemButton{Text: "Share", TestID: "share", Disabled: off.Get, OnPress: func() { shares++ }},
-				core.SystemButton{Text: "More", Menu: func() []core.MenuItem {
+				core.SystemButton{Text: "More", TestID: "more", Menu: func() []core.MenuItem {
 					label := "Wrap"
 					if wrap.Get() {
 						label = "Unwrap"
 					}
-					return []core.MenuItem{{Label: label, OnSelect: func() {}}}
+					return []core.MenuItem{{Label: label, OnSelect: func() { choices++ }}}
 				}},
 			}}}}}
 	})
@@ -198,6 +198,19 @@ func TestHeaderSymbolsStandForSystemButtons(t *testing.T) {
 	// A test presses the system's button by the app's it stands for.
 	app.Press("id:share")
 	app.WaitUntil(5*time.Second, func() bool { return shares == 2 })
+	for want, choose := range []bool{false, true} {
+		app.Press("id:more")
+		app.WaitUntil(5*time.Second, func() bool { return slices.Contains(ios.ShownMenuLabelsForTest(), "Wrap") })
+		if choose {
+			app.ChoosePopup("Wrap")
+		} else {
+			app.ClosePopup()
+		}
+		app.WaitUntil(5*time.Second, func() bool { return len(ios.ShownMenuLabelsForTest()) == 0 })
+		if choices != want {
+			t.Fatalf("choosing = %v, got %d actions", choose, choices)
+		}
+	}
 	app.Post(func() { wrap.Set(true); off.Set(true) })
 	app.WaitUntil(5*time.Second, shows(false, "Unwrap"))
 }
