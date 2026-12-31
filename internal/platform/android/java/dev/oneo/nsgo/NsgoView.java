@@ -2684,9 +2684,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     | Protocol.CAP_IMAGE_FILE | Protocol.CAP_ALERT_INPUT | Protocol.CAP_ACCESSIBILITY_DOCUMENT | Protocol.CAP_SCROLL_FADING_AND_PIN);
             DynamicColors.write(getContext(), d);
             Protocol.writeString(d, first.shortDatePattern(formatLocale));
-            // The seventh capability byte's bits are all taken: an eighth follows the short date pattern. Its bits: Protocol.CAP_CLIPBOARD_WRITE_RESULT, Protocol.CAP_ACCESSIBILITY_CURRENT, Protocol.CAP_TREE_ORDER, Protocol.CAP_CANVAS_TEXT_LANGUAGE, Protocol.CAP_GOOGLE_SIGN_IN.
+            // The seventh capability byte's bits are all taken: an eighth follows the short date pattern. Its bits: Protocol.CAP_CLIPBOARD_WRITE_RESULT, Protocol.CAP_ACCESSIBILITY_CURRENT, Protocol.CAP_TREE_ORDER, Protocol.CAP_CANVAS_TEXT_LANGUAGE, Protocol.CAP_GOOGLE_SIGN_IN, Protocol.CAP_WEB_SNAPSHOT_WIDTH.
             d.writeByte(Protocol.CAP_CLIPBOARD_WRITE_RESULT | Protocol.CAP_ACCESSIBILITY_CURRENT | Protocol.CAP_TREE_ORDER | Protocol.CAP_CANVAS_TEXT_LANGUAGE
-                    | ((engine != null && engine.hasGoogleSignInBridge()) || GoogleSignIn.isSdkPresent() ? Protocol.CAP_GOOGLE_SIGN_IN : 0));
+                    | ((engine != null && engine.hasGoogleSignInBridge()) || GoogleSignIn.isSdkPresent() ? Protocol.CAP_GOOGLE_SIGN_IN : 0)
+                    | Protocol.CAP_WEB_SNAPSHOT_WIDTH);
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }
@@ -6503,12 +6504,14 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     n.web.command(command, value, Protocol.readString(in), Protocol.readString(in));
                 } else if (command == Protocol.WEB_SNAPSHOT) {
                     int count = in.readInt();
-                    boolean full = Protocol.flag(in.readUnsignedByte(), 0);
+                    int flags = in.readUnsignedByte();
+                    boolean full = Protocol.flag(flags, 0);
+                    float width = Protocol.flag(flags, 1) ? in.readFloat() : 0f;
                     WebNode web = n.web;
                     if (web == null) {
                         captureReply(count, null, "android: the view shows no web page");
                     } else {
-                        web.snapshot(full, (png, error) -> captureReply(count, png, error));
+                        web.snapshot(full, width, density, (png, error) -> captureReply(count, png, error));
                     }
                 } else if (command == Protocol.WEB_DECIDE_DOWNLOAD) {
                     n.web.decideDownload(value, Protocol.readString(in));
