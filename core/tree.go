@@ -3280,7 +3280,7 @@ func (t *Tree) focusReported(n *node, focused bool) {
 		t.focusByKeyboard = n != nil && t.keyboardMovesFocus()
 		if t.focusByKeyboard && !noReveal {
 			// A stop the keyboard reaches scrolls into view.
-			t.reveals = append(t.reveals, reveal{n: n, opts: RevealOptions{Vertical: ScrollAlignNearest, Horizontal: ScrollAlignNearest}})
+			t.reveals = append(t.reveals, reveal{n: n, opts: RevealOptions{Vertical: ScrollAlignNearest, Horizontal: ScrollAlignNearest}, focused: true})
 		}
 		if n != nil {
 			if n == t.modalFocus {

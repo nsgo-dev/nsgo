@@ -37,6 +37,8 @@ type reveal struct {
 	box  *Bounds
 	// key, when set, names the row of an Each in n to reveal in its place.
 	key any
+	// focused marks the reveal of a view that took the focus. The platform keeps a focused input clear of the keyboard by itself, with a margin and its own motion, which a scroll of the core's would cut short.
+	focused bool
 }
 
 // Reveal scrolls every scroll view around the element until it shows,
@@ -111,13 +113,13 @@ func (t *Tree) revealViews() {
 			if rv.box != nil {
 				box = *rv.box
 			}
-			t.revealNode(rv.n, box, rv.opts)
+			t.revealNode(rv.n, box, rv.opts, rv.focused)
 		}
 	}
 }
 
-// revealNode scrolls the scroll views around n so box, in n's frame, shows: the box, in each one's content, goes where opts say, and on to the next one out as that scroll leaves it. The outermost one, up to an overlay, a modal or a fixed view, keeps opts.Margin clear around it.
-func (t *Tree) revealNode(n *node, box Bounds, opts RevealOptions) {
+// revealNode scrolls the scroll views around n so box, in n's frame, shows: the box, in each one's content, goes where opts say, and on to the next one out as that scroll leaves it. The outermost one, up to an overlay, a modal or a fixed view, keeps opts.Margin clear around it. focused is reveal.focused.
+func (t *Tree) revealNode(n *node, box Bounds, opts RevealOptions, focused bool) {
 	var outer *node
 	for c := n; c.parent != nil && c.hoist == nil; c = c.parent {
 		if p := c.parent; p.scroll != nil && !p.deleted {
@@ -145,6 +147,11 @@ func (t *Tree) revealNode(n *node, box Bounds, opts RevealOptions) {
 		// into p's own box.
 		in := t.scrollInsets(p)
 		size, content := p.frame.Size, sc.content
+		shownHeight := size.Height
+		if !focused {
+			// What the keyboard covers shows nothing.
+			shownHeight = max(size.Height-t.keyboardRoom(p), 0)
+		}
 		xLo, xHi := scrollAxisRange(content.Width, size.Width, in.Left, in.Right, float32(z))
 		yLo, yHi := scrollAxisRange(content.Height, size.Height, in.Top, in.Bottom, float32(z))
 		at := t.projectedScrollOffset(p, xLo, xHi, yLo, yHi)
@@ -160,7 +167,7 @@ func (t *Tree) revealNode(n *node, box Bounds, opts RevealOptions) {
 				orDefault(opts.Horizontal, ScrollAlignNearest))
 		}
 		if !sc.config.Horizontal || sc.config.Zooms() {
-			to.Y = revealAtRange(shown.Origin.Y, shown.Size.Height, at.Y, size.Height, yLo, yHi,
+			to.Y = revealAtRange(shown.Origin.Y, shown.Size.Height, at.Y, shownHeight, yLo, yHi,
 				orDefault(opts.Vertical, ScrollAlignStart))
 		}
 		if to != at {

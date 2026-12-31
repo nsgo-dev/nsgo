@@ -1028,13 +1028,15 @@ func (s *listState) clamped(offset Points) Points {
 	return min(max(offset, lo), hi)
 }
 
-// offsetForIndex is the offset that shows item index at viewPosition (0
-// the viewport's start, 1 its end), shifted by viewOffset.
+// shown is how much of the viewport the keyboard leaves in view.
+func (s *listState) shown() Points { return max(s.viewport-s.keyboard, 0) }
+
+// offsetForIndex is the offset that shows item index at viewPosition (0 the viewport's start, 1 its end above the keyboard), shifted by viewOffset.
 func (s *listState) offsetForIndex(index int, viewPosition float32, viewOffset Points) Points {
 	index = min(index, max(s.count-1, 0))
 	size := s.rowSize(s.rowOf(index))
 	at := s.toContent(s.itemAt(index), size)
-	free := s.viewport - size
+	free := s.shown() - size
 	var offset Points
 	if s.inverted {
 		offset = at - Points(1-viewPosition)*free + viewOffset
@@ -1064,13 +1066,10 @@ func (s *listState) targetOffset(p *listPin) Points {
 	return s.offsetForIndex(p.index, p.viewPosition, p.viewOffset)
 }
 
-// nearestOffset is the offset nearest the list's that shows item index
-// whole, as Reveal's ScrollAlignNearest: the list's own while it does,
-// and the one showing the item's start when it is longer than the
-// viewport.
+// nearestOffset is the offset nearest the list's that shows item index whole, as Reveal's ScrollAlignNearest: the list's own while it does, and the one showing the item's start when it is longer than what shows of the viewport.
 func (s *listState) nearestOffset(index int) Points {
 	start, end := s.offsetForIndex(index, 0, 0), s.offsetForIndex(index, 1, 0)
-	if s.rowSize(s.rowOf(min(index, max(s.count-1, 0)))) > s.viewport {
+	if s.rowSize(s.rowOf(min(index, max(s.count-1, 0)))) > s.shown() {
 		return start
 	}
 	return min(max(s.offset, min(start, end)), max(start, end))

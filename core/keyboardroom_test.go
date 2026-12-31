@@ -211,3 +211,112 @@ func TestParentViewportListEndAboveKeyboard(t *testing.T) {
 		t.Errorf("the scroll view is at %v, want the list's end above the keyboard at 1550", got)
 	}
 }
+
+// placedAboveKeyboard are the ways to scroll row 20 of 40, 50 points high from 1050 on, into a view 800 points high with 300 of them behind the keyboard: from where, and to where.
+var placedAboveKeyboard = []struct {
+	name     string
+	align    ScrollAlignment
+	from, to Points
+	// without is where it goes without a keyboard.
+	without Points
+}{
+	{"start", ScrollAlignStart, 0, 1050, 1050},
+	{"center", ScrollAlignCenter, 0, 1075 - 250, 1075 - 400},
+	{"end", ScrollAlignEnd, 0, 1100 - 500, 1100 - 800},
+	{"nearest, behind the keyboard", ScrollAlignNearest, 400, 1100 - 500, 400},
+	{"nearest, above the keyboard", ScrollAlignNearest, 700, 700, 700},
+	{"nearest, before the viewport", ScrollAlignNearest, 1200, 1050, 1050},
+}
+
+// A view or a row scrolled to a place in the viewport goes there in what the keyboard leaves of it (#7574).
+func TestPlacedAboveKeyboard(t *testing.T) {
+	const rows = 40
+	field := Input{TestID: "field", Style: Style{Height: Pt(50)}}
+	row := View{Style: Style{Height: Pt(50), FlexShrink: NoShrink}}
+	index := func(ref *Ref, align ScrollAlignment) {
+		switch align {
+		case ScrollAlignNearest:
+			ref.RevealIndex(20, false)
+		case ScrollAlignStart:
+			ref.ScrollToIndex(20, false)
+		case ScrollAlignCenter:
+			ref.ScrollToIndexAt(20, 0.5, 0, false)
+		default:
+			ref.ScrollToIndexAt(20, 1, 0, false)
+		}
+	}
+	reveal := func(ref *Ref, align ScrollAlignment) { ref.Reveal(RevealOptions{Vertical: align}) }
+	list := func(ref *Ref) List {
+		return List{Ref: ref, Count: func() int { return rows }, EstimatedSize: 50, Row: func(*Scope, ListRow) Node { return row }}
+	}
+	for _, page := range []struct {
+		name  string
+		view  func(ref *Ref) Node
+		place func(ref *Ref, align ScrollAlignment)
+	}{
+		{"scroll", func(ref *Ref) Node {
+			children := []Node{field}
+			for i := range rows {
+				r := row
+				if i == 20 {
+					r.Ref = ref
+				}
+				children = append(children, r)
+			}
+			return Scroll{TestID: "scroll", Style: Style{Height: Pt(800)}, Children: children}
+		}, reveal},
+		{"list", func(ref *Ref) Node {
+			l := list(ref)
+			l.TestID, l.Style, l.Header = "scroll", Style{Height: Pt(800)}, field
+			return l
+		}, index},
+		{"list in its parent's viewport", func(ref *Ref) Node {
+			l := list(ref)
+			l.Viewport = ListViewportParent
+			return Scroll{TestID: "scroll", Style: Style{Height: Pt(800)}, Children: []Node{field, l}}
+		}, index},
+	} {
+		for _, c := range placedAboveKeyboard {
+			t.Run(page.name+"/"+c.name, func(t *testing.T) {
+				var ref Ref
+				h := newHost(t, Size{Width: 400, Height: 800}, func(*Scope) Node { return page.view(&ref) })
+				keyboardOver(h, OSIOS, "field")
+				at := func(what string, want Points) {
+					t.Helper()
+					n := h.find("scroll")
+					(&Ref{t: h.tree, n: n}).ScrollTo(Point{Y: c.from}, false)
+					h.scrolls("scroll")
+					page.place(&ref, c.align)
+					h.scrolls("scroll")
+					if got := n.scroll.Offset.Y; got != want {
+						t.Errorf("%s, the view went from %v to %v, want %v", what, c.from, got, want)
+					}
+				}
+				at("with the keyboard", c.to)
+				h.tree.SetEnvironment(Environment{OS: OSIOS, KeyboardScrollRoom: true})
+				at("without the keyboard", c.without)
+			})
+		}
+	}
+}
+
+// The row nearest an inverted list's start is at the bottom of the viewport, which is above the keyboard.
+func TestInvertedListPlacedAboveKeyboard(t *testing.T) {
+	var ref Ref
+	h := newHost(t, Size{Width: 400, Height: 800}, func(*Scope) Node {
+		return List{Ref: &ref, TestID: "list", Inverted: true, Style: Style{Height: Pt(800)}, Header: Input{TestID: "field", Style: Style{Height: Pt(50)}},
+			Count: func() int { return 40 }, EstimatedSize: 50, Row: func(*Scope, ListRow) Node { return View{Style: Style{Height: Pt(50)}} }}
+	})
+	keyboardOver(h, OSAndroid, "field")
+	// Row 20 is 1050 to 1100 from the content's bottom at 2050, so from 950 to 1000.
+	for _, c := range []struct {
+		position float32
+		want     Points
+	}{{0, 1000 - 500}, {0.5, 975 - 250}, {1, 950}} {
+		ref.ScrollToIndexAt(20, c.position, 0, false)
+		h.scrolls("list")
+		if got := h.find("list").scroll.Offset.Y; got != c.want {
+			t.Errorf("row 20 at %v of the viewport puts the list at %v, want %v", c.position, got, c.want)
+		}
+	}
+}

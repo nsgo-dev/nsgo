@@ -1349,11 +1349,7 @@ func (r *Ref) ScrollToIndex(index int, animated bool) {
 	r.ScrollToIndexAt(index, 0, 0, animated)
 }
 
-// ScrollToIndexAt scrolls the element, a List, so row index is at
-// viewPosition of its viewport (0 its start, 0.5 its middle, 1 its end),
-// viewOffset before it. Sizes of rows never shown are estimates, so the
-// list keeps following the row as the rows around it are measured, until
-// the user scrolls away or the rows change.
+// ScrollToIndexAt scrolls the element, a List, so row index is at viewPosition of its viewport (0 its start, 0.5 its middle, 1 its end), viewOffset before it. What the software keyboard covers of a list around the focused input is no part of the viewport. Sizes of rows never shown are estimates, so the list keeps following the row as the rows around it are measured, until the user scrolls away or the rows change.
 func (r *Ref) ScrollToIndexAt(index int, viewPosition float32, viewOffset Points, animated bool) {
 	if !r.placed() || r.n.list == nil {
 		return
