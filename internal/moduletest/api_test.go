@@ -256,7 +256,7 @@ var textPropNonReactive = strings.Fields(`
 core.AccessibilityDocument.Text core.AutomationResource.Description core.AutomationResourceContent.Text core.AutomationTool.Description core.Composition.Text core.DataSyncNotification.Title core.HeaderSymbol.Label core.MenuItem.Label core.Notification.Title core.NotificationAction.Title core.NotificationAction.ReplyPlaceholder core.NotificationResponse.Text
 core.PickDirectoriesOptions.Title core.PickFilesOptions.Title core.PickMediaOptions.Title core.SaveOptions.Title core.SearchItem.Title core.ShareOptions.Text core.Shortcut.Title core.SuggestTrigger.Text core.TabBarItem.Title
 core.SelectionBlock.Label core.SelectionBlock.Title core.SelectionInline.Label core.SelectionInline.Text core.SelectionInline.Title
-core.TextSelection.Text core.TrayOptions.Title core.WindowOptions.Title
+core.SystemSegment.Label core.TextSelection.Text core.TrayOptions.Title core.WindowOptions.Title
 
 base.AlertDialog.Title base.AlertDialog.Description base.ColorChoice.Text base.ColorMenuParts.Label
 base.CommandEntry.Label base.CommandEntry.Description base.CommandEntry.ShortcutLabel

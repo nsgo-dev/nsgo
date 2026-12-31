@@ -12,7 +12,11 @@ import (
 // MenuItem, MenuSeparator and Submenu, in any arrangement.
 
 // Menu opens its items from a trigger, which Trigger's look and content
-// draw.
+// draw. As Adapt.System says, on iOS it is the system's menu growing out of
+// the system's button, which place it themselves, unless the menu sets Face,
+// Open or what hears of its opening, or holds more than MenuItem,
+// MenuSeparator and Submenu, or an item with Leading, Trailing or
+// NoCloseOnSelect.
 type Menu struct {
 	Open                  func() bool
 	OnOpenChange          func(open bool, reason base.Reason)
@@ -39,7 +43,13 @@ type Menu struct {
 }
 
 // Render implements core.Node.
-func (m Menu) Render(cx *core.Scope) core.Node { return compactForms(cx, m.render) }
+func (m Menu) Render(cx *core.Scope) core.Node {
+	own := func(cx *core.Scope) core.Node { return compactForms(cx, m.render) }
+	if m.Open != nil || m.OnOpenChange != nil || m.OnCancel != nil || m.Face != nil || !m.Trigger.fitsSystem() || !systemMenuFits(m.Children) {
+		return own(cx)
+	}
+	return systemForm(cx, core.SystemButtonAvailable, own, m.system)
+}
 
 // render is the menu in a small window's forms (Adapt.Compact) or not.
 func (m Menu) render(cx *core.Scope, compact bool) core.Node {

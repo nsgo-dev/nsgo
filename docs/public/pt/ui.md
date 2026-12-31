@@ -20,7 +20,7 @@ func Root(cx *core.Scope) core.Node {
 
 - `Touch` deixa os botões com 40, 44 e 48 pontos de altura, os campos da altura de um botão padrão e as linhas de formulário com pelo menos 48 pontos. `ui.TouchAuto` aplica isso em telas de toque, no navegador do celular também.
 - `Compact` abre diálogos, menus e seletores como sheets vindo de baixo. `ui.CompactAuto` aplica isso enquanto a janela tem menos de 600 pontos de largura.
-- `System` mostra o switch da própria plataforma. `ui.SystemAuto` aplica isso no macOS e iOS; `ui.SystemOn` inclui o Android.
+- `System` mostra o switch da própria plataforma. `ui.SystemAuto` aplica isso no macOS e iOS; `ui.SystemOn` inclui o Android. No iOS, botões, menus, seletores, abas segmentadas, barras de progresso e medidores também são os do UIKit, de Liquid Glass a partir do iOS 26, e as seções de formulário têm as medidas do sistema; um controle que pede o que o UIKit não tem, como um seletor com busca, mantém a aparência do ui.
 - Cada modo fica desligado até ser definido; `ui.TouchOn` e `ui.CompactOn` o aplicam em todo dispositivo. Um `SetAdapt` mais interno vale para a própria subárvore; para mudar um modo, altere `ui.AdaptOf(cx)`.
 
 ## Ações

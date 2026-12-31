@@ -221,6 +221,9 @@ type view struct {
 type surface struct {
 	// splits are the surface's base.SplitView splits (split.go).
 	splits map[*splitView]bool
+	// symbolScreens are the screens whose header has buttons of RightSymbols, and symbolTargetsMoved that what those stand for may have changed (settleSymbols).
+	symbolScreens      map[*view]struct{}
+	symbolTargetsMoved bool
 	// commitPool drains Objective-C autoreleased objects created on the engine
 	// goroutine during each commit (BeginCommit/EndCommit).
 	commitPool     apple.CommitPool
@@ -2009,6 +2012,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 		if len(s.splits) > 0 {
 			s.settleSplits()
 		}
+		s.settleSymbols()
 	}()
 	type activeChange struct {
 		v    *view

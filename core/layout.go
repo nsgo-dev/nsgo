@@ -166,7 +166,10 @@ func (n *node) Measure(known layout.Size[layout.Opt], available layout.Size[layo
 		box := em.boxAt(width, fs)
 		m = Size{Width: Points(max(box.Width, 0)) * fs, Height: Points(max(box.Ascent, 0)+max(box.Descent, 0)) * fs}
 	case n.native != nil:
-		m = fitNatural(n.native.size, known)
+		m = n.native.size
+		if !n.native.control {
+			m = fitNatural(m, known)
+		}
 	default:
 		return layout.Size[float32]{}
 	}

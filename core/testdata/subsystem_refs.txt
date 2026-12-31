@@ -2413,6 +2413,7 @@ node.Measure emNode.measure
 node.Measure emNode.naturalSize
 node.Measure iconNode.naturalSize
 node.Measure imageNode.naturalSize
+node.Measure nativeNode.control
 node.Measure nativeNode.size
 node.resizeMode resolveMode
 
@@ -2632,6 +2633,7 @@ node.labelProps nativeNode.component
 node.labelProps nativeNode.props
 node.releaseMemory canvasNode.drawing
 node.releaseMemory canvasNode.effect
+node.restingFill nativeNode.paintsButton
 node.viewStyle Tree.pickScale
 node.viewStyle Tree.refuseImageOwner
 node.viewStyle canvasNode.drawing

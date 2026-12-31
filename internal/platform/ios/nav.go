@@ -1120,6 +1120,11 @@ func (s *surface) symbolItems(v *view, c *driver.ScreenConfig) objc.ID {
 	}
 	b.symbols = array
 	b.symbolButtons = buttons
+	if s.symbolScreens == nil {
+		s.symbolScreens = map[*view]struct{}{}
+	}
+	s.symbolScreens[v] = struct{}{}
+	s.symbolTargetsMoved = true
 	b.shownSymbols = slices.Clone(c.RightSymbols)
 	b.shownSymbolsLang = s.language
 	return array
@@ -1160,17 +1165,63 @@ func headerItemPressed(self objc.ID, _ objc.SEL, sender objc.ID) {
 	}
 	skip := objc.Send[int](sender, sel("tag"))
 	if p := pressableAt(s.views[id].native, &skip); p != nil {
+		if b, ok := p.component.(*uiButton); ok {
+			b.Command("activate", nil)
+			return
+		}
 		p.report(driver.Event{Kind: driver.EventPress, Index: -1})
 	}
 }
 
-// pressableAt returns the view under native, depth first, that takes presses
-// after *skip others.
+// settleSymbols has each bar button of RightSymbols that stands for one of the system's buttons open that button's menu and be disabled with it, once a batch that may have changed either is mounted.
+func (s *surface) settleSymbols() {
+	if !s.symbolTargetsMoved {
+		return
+	}
+	s.symbolTargetsMoved = false
+	for v := range s.symbolScreens {
+		if v.bar == nil || int(v.id) >= len(s.views) || s.views[v.id] != v || len(v.bar.config.RightSymbols) == 0 {
+			delete(s.symbolScreens, v)
+			continue
+		}
+		right := s.viewOf(v.bar.config.Right)
+		if right == nil {
+			continue
+		}
+		for i, item := range v.bar.symbolButtons {
+			menu, target, enabled := objc.ID(0), v.native, true
+			if p := pressableAt(right.native, &i); p != nil {
+				if b, ok := p.component.(*uiButton); ok {
+					enabled = objc.Send[bool](b.view, sel("isEnabled"))
+					if b.opensMenu() {
+						// UIKit opens an item's menu at a tap only while it has no action.
+						menu, target = b.view.Send(sel("menu")), 0
+					}
+				}
+			}
+			action := objc.SEL(0)
+			if target != 0 {
+				action = selHeaderItem
+			}
+			item.Send(sel("setTarget:"), target)
+			item.Send(sel("setAction:"), action)
+			item.Send(sel("setEnabled:"), enabled)
+			if objc.Send[objc.ID](item, sel("menu")) != menu {
+				item.Send(sel("setMenu:"), menu)
+				if menu != 0 {
+					keepMenuOrder(item)
+				}
+			}
+		}
+	}
+}
+
+// pressableAt returns the view under native, depth first, that takes presses, the system's buttons among them, after *skip others.
 func pressableAt(native objc.ID, skip *int) *view {
 	subs := native.Send(sel("subviews"))
 	for i, n := 0, objc.Send[int](subs, sel("count")); i < n; i++ {
 		sub := subs.Send(sel("objectAtIndex:"), i)
-		if v := views[sub]; v != nil && v.native == sub && v.events.Has(driver.EventPress) {
+		if v := views[sub]; v != nil && v.native == sub && v.takesPress() {
 			if *skip == 0 {
 				return v
 			}
@@ -1182,6 +1233,12 @@ func pressableAt(native objc.ID, skip *int) *view {
 		}
 	}
 	return nil
+}
+
+// takesPress reports whether a header's bar button can stand for v.
+func (v *view) takesPress() bool {
+	_, button := v.component.(*uiButton)
+	return button || v.events.Has(driver.EventPress)
 }
 
 // barItem returns the bar button item showing header view id of screen v,

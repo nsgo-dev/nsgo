@@ -104,5 +104,8 @@ func (n navTrailing) HeaderItems() []core.Node {
 
 // navItems lays out views of the system header in a row.
 func navItems(children []core.Node) core.Node {
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: children}
+	return core.Func(func(cx *core.Scope) core.Node {
+		barKey.Provide(cx, true)
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: children}
+	})
 }

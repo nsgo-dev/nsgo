@@ -97,7 +97,7 @@ func menuPlayground(cx *core.Scope) core.Node {
 	placement := core.NewSignal(cx, core.PlaceBottom)
 	align := core.NewSignal(cx, core.AlignStart)
 	checked, disabled := core.NewSignal(cx, true), core.NewSignal(cx, true)
-	return Playground{Title: "Menu · Submenu", Adapt: adaptTouch | adaptCompact, Event: last.Get, Base: baseMenuForm(cx, last, placement, align), Stage: func() core.Node {
+	return Playground{Title: "Menu · Submenu", Adapt: adaptTouch | adaptCompact | adaptSystem, Event: last.Get, Base: baseMenuForm(cx, last, placement, align), Stage: func() core.Node {
 		return ui.Menu{Trigger: ui.Button{Text: tr.KitOpen(), Variant: ui.ButtonSecondary}, Placement: placement.Get(), Align: align.Get(), Label: tr.DemoMenu(), TestID: "ui-menu",
 			Children: menuItems(cx, last, checked, disabled)}
 	}, BaseKnobs: []core.Node{choiceKnob("Placement", placement, placements...), choiceKnob("Align", align, aligns...)},

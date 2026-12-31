@@ -22,7 +22,7 @@ const (
 	IconButtonFilled
 )
 
-// IconButton is a button of an icon alone, Size points across, faded while Disabled. Icon follows what it reads, and LabelFunc replaces Label, what assistive technology reads. The label is also the tooltip that shows as the pointer rests on it, unless Tooltip says otherwise.
+// IconButton is a button of an icon alone, Size points across, faded while Disabled. Icon follows what it reads, and LabelFunc replaces Label, what assistive technology reads. The label is also the tooltip that shows as the pointer rests on it, unless Tooltip says otherwise. As Adapt.System says, on iOS it is the system's (core.SystemButton), glass but for IconButtonGhost, unless it sets Selected or Style gives it a background.
 type IconButton struct {
 	Icon      func() *core.SVG
 	Label     string
@@ -68,6 +68,14 @@ var (
 
 // Render implements core.Node.
 func (b IconButton) Render(cx *core.Scope) core.Node {
+	if b.Selected != nil || b.Style.Background != 0 {
+		return b.own(cx)
+	}
+	return systemForm(cx, core.SystemButtonAvailable, b.own, b.system)
+}
+
+// own is the button in ui's look.
+func (b IconButton) own(cx *core.Scope) core.Node {
 	if b.Variant != IconButtonGhost {
 		return b.circle(cx)
 	}

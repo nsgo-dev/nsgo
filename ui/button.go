@@ -30,7 +30,10 @@ const (
 
 // Button is ui's button, as tall as its Size: Text with an optional
 // leading Icon, or the Icon alone in a square. base.Button gives the
-// behavior; the look is ui's.
+// behavior; the look is ui's. As Adapt.System says, on iOS it is the
+// system's (core.SystemButton), unless it sets a TextStyle or Style gives it a
+// background: ButtonPrimary glass filled with the accent, ButtonGhost no
+// glass, and the others glass with their text's color.
 type Button struct {
 	Ref        *core.Ref
 	LabelledBy []*core.Ref
@@ -124,6 +127,14 @@ func buttonLookFor(v ButtonVariant) buttonVariantLook {
 
 // Render implements core.Node.
 func (b Button) Render(cx *core.Scope) core.Node {
+	if !b.fitsSystem() {
+		return b.own(cx)
+	}
+	return systemForm(cx, core.SystemButtonAvailable, b.own, func(cx *core.Scope) core.Node { return b.system(cx) })
+}
+
+// own is the button in ui's look.
+func (b Button) own(cx *core.Scope) core.Node {
 	style, focus, face := b.parts(cx)
 	var press func(core.PressEvent)
 	if onPress := b.OnPress; onPress != nil {

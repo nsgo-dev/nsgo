@@ -707,6 +707,16 @@ func (s *surface) configureNative(v *view, c *driver.NativeConfig) {
 		if factory == nil && c.Component == driver.SymbolComponent {
 			factory = newSymbol
 		}
+		if factory == nil && !onTV() {
+			switch c.Component {
+			case driver.ButtonComponent:
+				factory = func(cx *driver.NativeContext) driver.NativeComponent { return newUIButton(s, v, cx) }
+			case driver.SegmentedComponent:
+				factory = func(cx *driver.NativeContext) driver.NativeComponent { return newUISegmented(s, cx) }
+			case driver.ProgressComponent:
+				factory = newUIProgress
+			}
+		}
 		if factory == nil {
 			if !s.unknown[c.Component] {
 				s.unknown[c.Component] = true
@@ -753,7 +763,10 @@ func (s *surface) configureNative(v *view, c *driver.NativeConfig) {
 	for name, value := range c.Props {
 		v.component.SetProp(name, value)
 	}
-	if _, ok := v.component.(*uiSwitch); ok {
+	if c, ok := v.component.(propsApplier); ok {
+		c.applyProps()
+	}
+	if _, ok := v.component.(uiControl); ok {
 		v.updateAccessibility()
 	}
 }

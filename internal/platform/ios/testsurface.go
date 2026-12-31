@@ -561,7 +561,10 @@ func (t *testSurface) pressDevice(w objc.ID, at driver.Point, hold time.Duration
 			}
 		case devicePressControl:
 			targetID := ids[target.index]
-			if objc.Send[bool](targetID, sel("isEnabled")) {
+			// UIKit opens a button's menu from its own gesture, which an action sent does not start.
+			if menu := sel("performPrimaryAction"); objc.Send[bool](targetID, sel("isEnabled")) && objc.Send[bool](targetID, sel("showsMenuAsPrimaryAction")) && objc.Send[bool](targetID, selRespondsTo, menu) {
+				targetID.Send(menu)
+			} else if objc.Send[bool](targetID, sel("isEnabled")) {
 				const touchUpInside = 1 << 6
 				targetID.Send(sel("sendActionsForControlEvents:"), uint(touchUpInside))
 			}
@@ -1610,6 +1613,9 @@ func (t *testSurface) SelectTab(id driver.NodeID, index int) error {
 		v := t.s.views[id]
 		if v == nil {
 			err = fmt.Errorf("no view has ID %d", id)
+			return
+		}
+		if c, ok := v.component.(*uiSegmented); ok && c.selectIndex(index) {
 			return
 		}
 		bar, ok := v.component.(*tabBar)

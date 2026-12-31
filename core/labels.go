@@ -195,7 +195,7 @@ func (n *node) labelProps() driver.ViewProps {
 		if n.input != nil && n.input.config.Disabled {
 			p.Disabled = true
 		}
-		if nn := n.native; nn != nil && nn.component == driver.SwitchComponent {
+		if nn := n.native; nn != nil && driver.IsSystemControl(nn.component) {
 			disabled, _ := nn.props["disabled"].(bool)
 			p.Disabled = p.Disabled || disabled
 		}
@@ -689,7 +689,7 @@ func (t *Tree) updateLabels() bool {
 		if target != nil {
 			if s.targets[target] == nil {
 				disabled = target.props.Disabled || target.input != nil && target.input.config.Disabled
-				if nn := target.native; nn != nil && nn.component == driver.SwitchComponent {
+				if nn := target.native; nn != nil && driver.IsSystemControl(nn.component) {
 					off, _ := nn.props["disabled"].(bool)
 					disabled = disabled || off
 				}
@@ -705,7 +705,7 @@ func (t *Tree) updateLabels() bool {
 					}
 					s.seen[cur] = struct{}{}
 					disabled = disabled || cur.props.Disabled || cur.input != nil && cur.input.config.Disabled
-					if nn := cur.native; nn != nil && nn.component == driver.SwitchComponent {
+					if nn := cur.native; nn != nil && driver.IsSystemControl(nn.component) {
 						off, _ := nn.props["disabled"].(bool)
 						disabled = disabled || off
 					}
@@ -813,7 +813,7 @@ func (t *Tree) pressLabel(n *node, ev driver.Event) {
 	}
 	t.focusNoReveal = target
 	t.command(driver.ItemFocus, target)
-	if nn := target.native; nn != nil && nn.component == driver.SwitchComponent {
+	if nn := target.native; nn != nil && driver.IsSystemControl(nn.component) {
 		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemNativeCommand, ID: target.id, Value: "activate"})
 		return
 	}

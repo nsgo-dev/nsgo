@@ -89,6 +89,8 @@ type View struct {
 	Component      string
 	NativeProps    map[string]any
 	NativeCommands []NativeCommand
+	// systemSize is the size a system control last asked for (sizeSystemControl).
+	systemSize driver.Size
 	// Animated are the values of the animated properties bound to the
 	// view, which the model's animator steps with the clock.
 	Animated AnimatedValues
@@ -1159,6 +1161,9 @@ func (a *App) apply(b *driver.MountBatch) {
 			}
 			if it.Native().Bind {
 				a.anim.BindNative(it.ID, it.Native().Bindings)
+			}
+			if a.target == nil {
+				a.sizeSystemControl(v)
 			}
 		case driver.ItemNativeCommand:
 			v.NativeCommands = append(v.NativeCommands, NativeCommand{it.Value, it.Data()})

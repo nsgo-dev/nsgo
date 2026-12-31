@@ -645,9 +645,11 @@ type MenuItem struct {
 	Checkable bool
 	Checked   bool
 	// Radio makes the item checkable and shows it as one of a group of choices, a radio on Windows and Linux; the app still says which item is Checked.
-	Radio     bool
-	Separator bool
-	Items     []MenuItem
+	Radio bool
+	// Destructive marks it as one that deletes, which iOS shows in red.
+	Destructive bool
+	Separator   bool
+	Items       []MenuItem
 	// When says whether the shortcut chooses the item while a text input
 	// or a web view has the keyboard focus.
 	When MenuWhen
@@ -1093,7 +1095,7 @@ func (t *Tree) viewMenuEntries(items []MenuItem, owner *Scope, actions map[uint3
 			}
 		}
 		if len(it.Items) == 0 && !it.Separator && !it.Role.HoldsMenu() {
-			e.Subtitle = it.Subtitle
+			e.Subtitle, e.Destructive = it.Subtitle, it.Destructive
 		}
 		if e.Label == "" {
 			e.Label = it.Role.Label()

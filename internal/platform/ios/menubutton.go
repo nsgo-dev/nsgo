@@ -15,9 +15,10 @@ import (
 
 // The values of UIKit's enums a view's menu uses.
 const (
-	menuOptionsDisplayInline     uint = 1 << 0 // UIMenuOptionsDisplayInline
-	menuElementAttributeDisabled uint = 1 << 0 // UIMenuElementAttributesDisabled
-	menuElementStateOn           int  = 1      // UIMenuElementStateOn
+	menuOptionsDisplayInline        uint = 1 << 0 // UIMenuOptionsDisplayInline
+	menuElementAttributeDisabled    uint = 1 << 0 // UIMenuElementAttributesDisabled
+	menuElementAttributeDestructive uint = 1 << 1 // UIMenuElementAttributesDestructive
+	menuElementStateOn              int  = 1      // UIMenuElementStateOn
 	// menuElementOrderFixed is UIContextMenuConfigurationElementOrderFixed: the elements top to bottom in their order wherever the menu opens, where .automatic puts the first next to the button, reversing a menu that opens upward.
 	menuElementOrderFixed int  = 2
 	autoresizeFill        uint = 1<<1 | 1<<4 // UIViewAutoresizingFlexibleWidth | FlexibleHeight
@@ -52,6 +53,10 @@ func registerMenuButton() {
 
 func menuWillShow(self objc.ID, cmd objc.SEL, interaction, config, animator objc.ID) {
 	apple.Super(self, cmd, interaction, config, animator)
+	if b := uiButtons[self]; b != nil {
+		b.s.shownContextMenu = &shownContextMenu{interaction: interaction, config: config, entries: b.entries}
+		return
+	}
 	if v := menuButtons[self]; v != nil {
 		v.menuShows++
 		v.setMenuOpen(true)
@@ -63,6 +68,12 @@ func menuWillShow(self objc.ID, cmd objc.SEL, interaction, config, animator objc
 
 func menuWillEnd(self objc.ID, cmd objc.SEL, interaction, config, animator objc.ID) {
 	apple.Super(self, cmd, interaction, config, animator)
+	if b := uiButtons[self]; b != nil {
+		if shown := b.s.shownContextMenu; shown != nil && shown.config == config {
+			b.s.shownContextMenu = nil
+		}
+		return
+	}
 	v := menuButtons[self]
 	if v == nil {
 		return
@@ -83,6 +94,10 @@ func menuWillEnd(self objc.ID, cmd objc.SEL, interaction, config, animator objc.
 
 // setMenu gives v the system's menu of entries (ItemViewMenu), or takes it away when there are none: a UIButton over v's content whose primary action is a UIMenu, so UIKit answers the tap itself, draws and places the menu and reports the item chosen as EventMenu. The button is clear, or v's Liquid Glass with the content in it (backdropMenuGlass).
 func (v *view) setMenu(entries []driver.MenuEntry) {
+	if b, ok := v.component.(*uiButton); ok {
+		b.setMenu(entries)
+		return
+	}
 	if len(entries) == 0 {
 		v.dropMenu()
 		return
@@ -294,8 +309,15 @@ func (s *surface) menuSection(entries []driver.MenuEntry) objc.ID {
 		if e.Subtitle != "" {
 			action.Send(sel("setSubtitle:"), apple.NSString(e.Subtitle))
 		}
+		var attributes uint
 		if e.Disabled || id == 0 {
-			action.Send(sel("setAttributes:"), menuElementAttributeDisabled)
+			attributes |= menuElementAttributeDisabled
+		}
+		if e.Destructive {
+			attributes |= menuElementAttributeDestructive
+		}
+		if attributes != 0 {
+			action.Send(sel("setAttributes:"), attributes)
 		}
 		if e.Checked {
 			action.Send(sel("setState:"), menuElementStateOn)

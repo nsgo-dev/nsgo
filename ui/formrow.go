@@ -60,6 +60,7 @@ type FormRow struct {
 
 // Render implements core.Node.
 func (r FormRow) Render(cx *core.Scope) core.Node {
+	m := formMeasuresOf(cx)
 	tint := core.ColorText
 	switch r.Variant {
 	case FormRowAccent:
@@ -68,7 +69,7 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 		tint = core.ColorDanger
 	}
 	var children []core.Node
-	width := r.leadingWidth()
+	width := r.leadingWidth(m)
 	if r.Leading != nil {
 		children = append(children, core.View{Style: core.Style{Width: core.Pt(width), FlexShrink: core.NoShrink,
 			AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{r.Leading}})
@@ -83,12 +84,12 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 		},
 			Children: []core.Node{core.Icon{SVGFunc: r.Icon, Style: core.Style{Width: core.Pt(width * 14 / formIconTile), Height: core.Pt(width * 14 / formIconTile), Color: core.ColorAccentText}}}})
 	}
-	titleStyle := core.Style{FontSize: TypeBody.FontSize, LineHeight: TypeBody.LineHeight, Color: tint}
+	titleStyle := core.Style{FontSize: m.title, LineHeight: m.titleLine, Color: tint}
 	titleStyle = mergeStyle(titleStyle, r.TitleStyle)
 	texts := make([]core.Node, 1, 3)
 	texts[0] = core.Text{Content: r.Title, ContentFunc: r.TitleFunc, MaxLines: r.TitleMaxLines, Style: titleStyle}
 	if r.Detail != "" || r.DetailFunc != nil {
-		detailStyle := mergeStyle(core.Style{FontSize: 11.5, FontWeight: Regular, LineHeight: 15, Color: core.ColorTextMuted}, r.DetailStyle)
+		detailStyle := mergeStyle(core.Style{FontSize: m.detail, FontWeight: Regular, LineHeight: m.detailLine, Color: core.ColorTextMuted}, r.DetailStyle)
 		texts = append(texts, core.Show{When: func() bool { return textValue(r.Detail, r.DetailFunc) != "" }, Then: func(*core.Scope) core.Node {
 			return core.Text{Content: r.Detail, ContentFunc: r.DetailFunc, Style: detailStyle}
 		}})
@@ -96,22 +97,25 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 	if r.Below != nil {
 		texts = append(texts, r.Below)
 	}
-	children = append(children, core.View{Style: core.Style{Gap: 1, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: texts})
+	children = append(children, core.View{Style: core.Style{Gap: 1, Padding: core.Symmetric(m.textPad, 0), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: texts})
 	if r.Value != nil {
 		children = append(children, core.Text{
 			ContentFunc: r.Value,
 			MaxLines:    1,
-			Style:       core.Style{FontSize: 13, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: core.ColorTextMuted},
+			Style:       core.Style{FontSize: m.value, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: core.ColorTextMuted},
 		})
 	}
 	if r.Control != nil {
-		children = append(children, core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{r.Control}})
+		children = append(children, core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+			rowEndKey.Provide(cx, true)
+			return r.Control
+		})}})
 	}
 	if r.OnPress != nil && r.Role != core.RoleRadio && r.Variant == FormRowDefault {
-		children = append(children, core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13), Color: ColorFaint}})
+		children = append(children, core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(m.chevron), Height: core.Pt(m.chevron), Color: ColorFaint}})
 	}
-	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: formRowGap, MinHeight: core.Pt(cmp.Or(r.MinHeight, formRowHeightFor(cx))),
-		Padding: core.Symmetric(6, formRowPad)}
+	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: m.gap, MinHeight: core.Pt(cmp.Or(r.MinHeight, m.height)),
+		Padding: core.Symmetric(m.padY, m.pad)}
 	if r.Value != nil {
 		// A flex row would take from the title and the value by their widths, breaking a short one beside a long one. These two columns instead grow evenly up to their content, so the shorter stays whole and the longer takes what is left, and then the text's fills the row.
 		style.Display, style.GridAutoFlow, style.GridAutoColumns = core.DisplayGrid, core.FlowColumn, "max-content"
@@ -148,12 +152,12 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 }
 
 // leadingWidth is the slot used by both the row and its hairline.
-func (r FormRow) leadingWidth() core.Points {
+func (r FormRow) leadingWidth(m *formMeasures) core.Points {
 	switch {
 	case r.Leading != nil:
-		return cmp.Or(r.LeadingWidth, formIconTile)
+		return cmp.Or(r.LeadingWidth, m.tile)
 	case r.Icon != nil:
-		return cmp.Or(r.TileSize, formIconTile)
+		return cmp.Or(r.TileSize, m.tile)
 	default:
 		return 0
 	}

@@ -273,7 +273,7 @@ type IOSScreenProps struct {
 	// HeaderRightSymbols shows UIKit's own bar buttons, each on glass of
 	// its own, in place of HeaderRight's views, none while it returns none.
 	// A press on one presses that of HeaderRight's views that take presses,
-	// in order: keep one there for each.
+	// in order: keep one there for each. For a SystemButton with a Menu it opens that menu, and it is disabled with the SystemButton it stands for.
 	HeaderRightSymbols func() []HeaderSymbol
 }
 

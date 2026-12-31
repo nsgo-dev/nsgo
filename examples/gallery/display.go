@@ -324,7 +324,7 @@ func formSectionCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	last := core.NewSignal(cx, "")
 	name, notify := core.NewSignal(cx, ""), core.NewSignal(cx, true)
-	return Playground{Title: "FormSection", Adapt: adaptTouch, UIOnly: true, Event: last.Get, Stage: func() core.Node {
+	return Playground{Title: "FormSection", Adapt: adaptTouch | adaptSystem, UIOnly: true, Event: last.Get, Stage: func() core.Node {
 		return ui.FormSection{Title: tr.FormAccount(), Footer: tr.FormSectionFooter(), Style: core.Style{Width: core.Pt(320)}, Children: []core.Node{
 			ui.FormField{Title: tr.FormName(), Input: base.Input{Value: name.Get, OnChange: name.Set, Placeholder: tr.FormEnterYourName()}},
 			ui.FormRow{Icon: lucide.Bell, Title: tr.FormNotifications(),

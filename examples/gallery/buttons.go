@@ -29,7 +29,7 @@ func buttonCard(cx *core.Scope) core.Node {
 		}
 		return b
 	}
-	return Playground{Title: "Button", Adapt: adaptTouch, Base: baseButtonForm(cx, selected, disabled), Stage: func() core.Node {
+	return Playground{Title: "Button", Adapt: adaptTouch | adaptSystem, Base: baseButtonForm(cx, selected, disabled), Stage: func() core.Node {
 		var buttons []core.Node
 		for _, v := range buttonVariants {
 			b := button(v.Label)
@@ -55,7 +55,7 @@ func iconButtonCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	size := core.NewSignal(cx, 32.0)
 	selected, disabled := core.NewSignal(cx, false), core.NewSignal(cx, false)
-	return Playground{Title: "IconButton", UIOnly: true, Stage: func() core.Node {
+	return Playground{Title: "IconButton", Adapt: adaptTouch | adaptSystem, UIOnly: true, Stage: func() core.Node {
 		var buttons []core.Node
 		for _, v := range []ui.IconButtonVariant{ui.IconButtonGhost, ui.IconButtonPrimary, ui.IconButtonRaised} {
 			buttons = append(buttons, ui.IconButton{Icon: lucide.Star, Label: tr.LibStarred(), Variant: v, Size: core.Points(size.Get()), Selected: selected.Get, Disabled: disabled.Get, OnPress: func() {}})
