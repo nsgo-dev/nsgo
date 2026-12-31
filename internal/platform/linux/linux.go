@@ -338,6 +338,9 @@ type window struct {
 	backdropClockHandler uint64
 	entries              map[uintptr]*view
 	caret                caretState
+	imCursor             imCursorTracker
+	imCursorQueued       bool
+	imCursorForce        bool
 	natives              map[uintptr]*view  // by the objects of hosted widgets
 	nativeTargets        map[*view]struct{} // views holding a native widget that takes its own pointer events
 	pickCovers           map[*view]struct{} // views drawn over a native target (syncPickCovers)

@@ -936,6 +936,9 @@ func (w *window) allocateSurface(width, height int32) {
 	if surfaceMoved {
 		w.presentPopups()
 	}
+	if w.focus != nil {
+		w.scheduleIMCursor(false)
+	}
 }
 
 // resize reports the surface's new size to the engine without blocking GTK's
@@ -1026,9 +1029,15 @@ func (w *window) allocateView(v *view) {
 			spaceEditorAsText(v)
 			allocateNative(c, b)
 			w.settleInputScroll(v, b)
+			if w.focus == v {
+				w.scheduleIMCursor(true)
+			}
 		case c == v.entry, c == v.hint:
 			spaceEditorAsText(v)
 			allocateNative(c, v.inputConfig().Content)
+			if c == v.entry && w.focus == v {
+				w.scheduleIMCursor(true)
+			}
 		case v.hosted() != nil && c == v.hosted().child:
 			b := driver.Bounds{Size: v.shownFrame().Size}
 			if v.web != nil {
@@ -1067,6 +1076,9 @@ func (w *window) allocateScrollLayer(v *view, ox, oy float32) {
 	gtkWidgetAllocate(v.scrollContent, cw, ch, -1, t)
 	if !v.scrollContentPlaced && v.scrollContentAllocNeeded {
 		w.allocateScrollContent(v)
+	}
+	if w.focus != nil {
+		w.scheduleIMCursor(false)
 	}
 }
 
@@ -1164,6 +1176,9 @@ func (w *window) placeWith(v *view, ox, oy float32, applyParentZoom bool) {
 	if !v.placed && v.allocNeeded {
 		w.allocateView(v)
 	}
+	if w.focus != nil {
+		w.scheduleIMCursor(false)
+	}
 }
 
 // allocateNative gives a hosted widget b, or its minimum size where that
@@ -1204,6 +1219,9 @@ func (w *window) snapshotSurface(snap uintptr) {
 	w.snapshotSelectionHandles(snap)
 	w.snapshotCaption(snap, rect.w)
 	w.snapshotPerf(snap, rect.w)
+	if w.focus != nil {
+		w.scheduleIMCursor(false)
+	}
 }
 
 // rgba is c as GDK's color.
