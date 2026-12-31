@@ -158,6 +158,7 @@ type ed struct {
 	link                 *core.Signal[span]
 	hasLink              *core.Signal[bool]
 	sinkRef, vs, hs, box *core.Ref
+	accessible           accessibleText
 	win                  *window.Rows
 	font                 core.Font
 	// charW, wideW and lh are laid out: the font's widths and the line height at metrics.scale, the user's text size. font and what styles say stay as the app wrote them, which core scales as it lays texts out.

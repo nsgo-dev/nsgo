@@ -1,10 +1,14 @@
 package editor
 
-import (
-	"strings"
+import "github.com/nsgo-dev/nsgo/core"
 
-	"github.com/nsgo-dev/nsgo/core"
-)
+// accessibleText holds only the part of the document that changes with the
+// buffer. Selection, sink value and visible runs follow the view on every read.
+type accessibleText struct {
+	version int
+	text    string
+	starts  []int // UTF-16 offset of each line
+}
 
 // accessibleDocument is what the sink reports to screen readers: the whole text, the primary selection in UTF-16 units of it, the part the sink's text stands for, and the rows in view placed on their texts.
 func (e *ed) accessibleDocument() core.AccessibilityDocument {
@@ -16,22 +20,27 @@ func (e *ed) accessibleDocument() core.AccessibilityDocument {
 	w := e.rowSlots.window.Get()
 	count := e.rowSlots.count.Get()
 	r := e.st.r()
-	n := r.lines()
-	starts := make([]int, n)
-	var b strings.Builder
-	units := 0
-	for i := range n {
-		if i > 0 {
-			b.WriteByte('\n')
-			units++
+	a := &e.accessible
+	if a.starts == nil || a.version != e.st.buf.version {
+		a.version = e.st.buf.version
+		if a.version == 0 && e.p.Value == nil {
+			a.text = normalize(e.p.DefaultValue)
+		} else {
+			a.text = r.text()
 		}
-		starts[i] = units
-		l := r.line(i)
-		b.WriteString(l)
-		units += utf16Len(l)
+		if len(a.starts) != r.lines() {
+			a.starts = make([]int, r.lines())
+		}
+		units := 0
+		for i, chunk := range r.chunks {
+			for j, line := range chunk {
+				a.starts[r.starts[i]+j] = units
+				units += utf16Len(line) + 1
+			}
+		}
 	}
 	at := func(line, col int) int {
-		return starts[line] + utf16Col(r.line(line), col)
+		return a.starts[line] + utf16Col(r.line(line), col)
 	}
 	s := e.st.primary()
 	start, end := r.clamp(s.start()), r.clamp(s.end())
@@ -42,7 +51,7 @@ func (e *ed) accessibleDocument() core.AccessibilityDocument {
 	if t := e.sink.Get(); t != "" && e.sinkFits() {
 		value.Start -= utf16Len(t)
 	}
-	doc := core.AccessibilityDocument{Text: b.String(), Selection: sel, Value: value}
+	doc := core.AccessibilityDocument{Text: a.text, Selection: sel, Value: value}
 	if count == 0 {
 		return doc
 	}

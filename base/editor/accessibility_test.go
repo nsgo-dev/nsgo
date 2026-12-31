@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 	"unicode/utf16"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/base/editor"
 	"github.com/nsgo-dev/nsgo/core"
@@ -136,4 +137,36 @@ func TestEditorAccessibilityDocumentValueIsTheSink(t *testing.T) {
 	if doc := field.Props.Document; field.Text != "" || doc.Value != (core.TextRange{Start: 1, End: 3}) || doc.Selection != doc.Value {
 		t.Fatalf("sink %q, value %+v, selection %+v", field.Text, doc.Value, doc.Selection)
 	}
+}
+
+// A new selection needs fresh ranges, but the same immutable document text (#7491).
+func TestEditorAccessibilitySelectionReusesText(t *testing.T) {
+	ref := &editor.Ref{}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return editor.Editor{Ref: ref, TestID: "editor", DefaultValue: "a\r\n中",
+			Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)}}
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, AccessibilityDocuments: true}))
+	document := func(want string, offset int) string {
+		app.Settle()
+		field := findView(app.Find("id:editor"), func(v *nsgotest.View) bool { return v.Props.Document != nil })
+		doc := field.Props.Document
+		if doc.Text != want || doc.Selection != (core.TextRange{Start: offset, End: offset}) {
+			t.Fatalf("text %q, selection %+v, want %q at %d", doc.Text, doc.Selection, want, offset)
+		}
+		return doc.Text
+	}
+	before := document("a\n中", 0)
+	app.Post(func() {
+		p := editor.Position{Line: 1, Column: 1}
+		ref.SetSelections([]editor.Selection{{Anchor: p, Head: p}})
+	})
+	if after := document("a\n中", 3); unsafe.StringData(before) != unsafe.StringData(after) {
+		t.Error("moving the caret rebuilt the document text")
+	}
+	app.Post(func() { ref.Edit([]editor.Edit{{Text: "😀\n"}}) })
+	document("😀\na\n中", 6)
+	app.Post(func() { ref.Run(editor.Undo) })
+	document("a\n中", 3)
+	app.Post(func() { ref.Run(editor.Redo) })
+	document("😀\na\n中", 6)
 }
