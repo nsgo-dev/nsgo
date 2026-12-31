@@ -40,6 +40,7 @@ func check(ctx context.Context, p *project, target string, jobs int, patterns ..
 			return err
 		}
 		checkUnknownClasses(ctx, p, dirs...)
+		checkPlatformCapabilities(ctx, p, target, dirs...)
 		return err
 	}
 	if !p.bare {
@@ -72,6 +73,7 @@ func check(ctx context.Context, p *project, target string, jobs int, patterns ..
 		return err
 	}
 	checkUnknownClasses(ctx, p, dirs...)
+	checkPlatformCapabilities(ctx, p, target, dirs...)
 	if !p.bare && !hasGo(p.Dir) {
 		return p.checkPlugins(ctx)
 	}
