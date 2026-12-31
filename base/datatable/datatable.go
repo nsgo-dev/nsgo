@@ -77,11 +77,12 @@ type Column struct {
 	// CellStyle styles its cells after the Cell part, HeaderStyle its
 	// title after the HeaderCell part, and PositiveStyle and NegativeStyle
 	// its cells that hold a rise or a fall: a number above or below zero,
-	// or a text starting with + or -. Their classes go under them.
+	// or a text starting with + or -. Their classes go under them. They are
+	// pointers for tables of very many columns: a Style takes 1.5 kB.
 	CellClass, HeaderClass       string
 	PositiveClass, NegativeClass string
-	CellStyle, HeaderStyle       core.Style
-	PositiveStyle, NegativeStyle core.Style
+	CellStyle, HeaderStyle       *core.Style
+	PositiveStyle, NegativeStyle *core.Style
 }
 
 func (c Column) title() string {
@@ -774,7 +775,7 @@ func (t *dataTable) syncColumns() {
 			st.defs = defs
 			st.toned = make([]bool, len(defs))
 			for i, c := range defs {
-				st.toned[i] = !c.PositiveStyle.IsZero() || !c.NegativeStyle.IsZero() || c.PositiveClass != "" || c.NegativeClass != ""
+				st.toned[i] = styled(c.PositiveStyle) || styled(c.NegativeStyle) || c.PositiveClass != "" || c.NegativeClass != ""
 			}
 			t.followColumns(was, kept)
 			t.defsRev.Update(func(r int) int { return r + 1 })
