@@ -38,6 +38,8 @@ import (
 // Players are AVPlayers without a layer, as Video's, made at their first preload or play: their load is polled until the item is ready or fails, as a paused player reports no time, their position comes from a periodic time observer, their end from AVPlayerItemDidPlayToEndTimeNotification and a stop no command asked for from AVPlayerRateDidChangeNotification, besides the time observer. On iOS each holds the shared audio session (internal/audiosession) at the level its AudioSession asks for while it plays, and playing sounds hold it ambient; an interruption of the session pauses the players as it begins, and they stay paused as it ends.
 type Audio struct {
 	dispatch func(driver.Event)
+	// holdSession acquires a player's process audio session.
+	holdSession func(audiosession.Level) (func(), error)
 	// queue runs the engine's and the voices' native work in order, off the main thread; engine, unwatchEngine, epoch and lastPlay are its own.
 	queue  soundQueue
 	engine objc.ID
@@ -167,7 +169,7 @@ func AudioAvailable() bool { return true }
 
 // NewAudio returns an engine's sounds and players, reporting EventAudio through dispatch.
 func NewAudio(dispatch func(driver.Event)) *Audio {
-	return &Audio{dispatch: dispatch, sounds: map[uint32]*decodedSound{}, loading: map[uint32]bool{}, players: map[uint32]*audioPlayer{}}
+	return &Audio{dispatch: dispatch, holdSession: audiosession.Hold, sounds: map[uint32]*decodedSound{}, loading: map[uint32]bool{}, players: map[uint32]*audioPlayer{}}
 }
 
 func (a *Audio) report(id uint32, e driver.AudioEvent) {
@@ -1754,11 +1756,14 @@ func (p *audioPlayer) finishSeek(player objc.ID, serial uint64, resume bool) {
 // start plays the loaded player from where it is, from the start after it ended, holding the session while it plays.
 func (p *audioPlayer) start() {
 	p.wantsPlay = false
+	if err := p.hold(); err != nil {
+		p.fail(driver.AudioFailed, "cannot activate the audio session: "+err.Error())
+		return
+	}
 	if p.ended {
 		p.ended = false
 		p.seek(0)
 	}
-	p.hold()
 	p.player.Send(sel("setRate:"), p.rate)
 	p.playing = true
 	p.report(driver.AudioEvent{Phase: driver.AudioPlaying})
@@ -1853,9 +1858,9 @@ func (p *audioPlayer) reachedEnd() {
 }
 
 // hold has the player hold the session at its level while it plays.
-func (p *audioPlayer) hold() {
+func (p *audioPlayer) hold() error {
 	if p.release != nil {
-		return
+		return nil
 	}
 	level := audiosession.Ambient
 	switch p.session {
@@ -1866,12 +1871,12 @@ func (p *audioPlayer) hold() {
 	case driver.AudioSessionVoiceChat:
 		level = audiosession.VoiceChat
 	}
-	release, err := audiosession.Hold(level)
+	release, err := p.audio.holdSession(level)
 	if err != nil {
-		logging.Errorf("nsgo: cannot set and activate the audio session for a player")
-		return
+		return err
 	}
 	p.release = release
+	return nil
 }
 
 func (p *audioPlayer) letGo() {

@@ -4,6 +4,7 @@ package apple
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -21,6 +22,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
+	"github.com/nsgo-dev/nsgo/internal/audiosession"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
@@ -979,6 +981,86 @@ func TestAPlayerFailsAsTheDesignSays(t *testing.T) {
 		// Played again, it loads again and fails again.
 		ta.send(id, driver.AudioRequest{Command: driver.AudioResume})
 		ta.wait(id, driver.AudioFailure, 10*time.Second, nil)
+	}
+}
+
+// A session refusal must reach the app as a failure, whether Play loads the
+// source or starts one that Preload already loaded. Each Audio has its own
+// holder so this test never changes the process's real session or other engines.
+func TestAPlayerReportsSessionActivationFailureAndRetries(t *testing.T) {
+	for _, preloaded := range []bool{false, true} {
+		t.Run(fmt.Sprintf("preloaded=%t", preloaded), func(t *testing.T) {
+			ta := newTestAudio(t)
+			refuse := true
+			calls, releases := 0, 0
+			onMain(func() {
+				ta.audio.holdSession = func(level audiosession.Level) (func(), error) {
+					calls++
+					if level != audiosession.Playback {
+						t.Errorf("requested session %v, want Playback", level)
+					}
+					if refuse {
+						return nil, errors.New("session activation denied")
+					}
+					return func() { releases++ }, nil
+				}
+			})
+			ta.send(1, driver.AudioRequest{Command: driver.AudioOpen,
+				Source: driver.ImageSource{Data: wav(3 * time.Second)}, Volume: 0.01, Rate: 1,
+				Session: driver.AudioSessionPlayback, Position: 600 * time.Millisecond,
+				ProgressInterval: 50 * time.Millisecond})
+			if preloaded {
+				ta.send(1, driver.AudioRequest{Command: driver.AudioPreload})
+				ta.wait(1, driver.AudioOpened, 5*time.Second, nil)
+				onMain(func() {
+					if calls != 0 {
+						t.Error("preloading acquired the session")
+					}
+				})
+			}
+			ta.send(1, driver.AudioRequest{Command: driver.AudioResume})
+			e := ta.wait(1, driver.AudioFailure, 5*time.Second, func(e driver.AudioEvent) {
+				if e.Phase == driver.AudioPlaying {
+					t.Error("reported playback after the session was refused")
+				}
+			})
+			if e.Error != driver.AudioFailed || !strings.Contains(e.Message, "session activation denied") {
+				t.Errorf("session failure = %q (%s)", e.Error, e.Message)
+			}
+			onMain(func() {
+				p := ta.audio.players[1]
+				if !p.failed || p.playing || p.wantsPlay || p.release != nil || objc.Send[float32](p.player, sel("rate")) != 0 {
+					t.Error("a refused session left the player playing or holding a session")
+				}
+				if calls != 1 || releases != 0 {
+					t.Errorf("failed hold: calls=%d releases=%d, want 1/0", calls, releases)
+				}
+				refuse = false
+			})
+			// A later Play reopens at the saved position and acquires a fresh hold.
+			ta.send(1, driver.AudioRequest{Command: driver.AudioResume})
+			ta.wait(1, driver.AudioOpened, 5*time.Second, nil)
+			ta.wait(1, driver.AudioPlaying, time.Second, nil)
+			if e := ta.wait(1, driver.AudioProgress, 2*time.Second, nil); e.Position < 600*time.Millisecond {
+				t.Errorf("retry played from %v, want 600ms on", e.Position)
+			}
+			// Playing again keeps the existing hold rather than acquiring another.
+			ta.send(1, driver.AudioRequest{Command: driver.AudioResume})
+			ta.wait(1, driver.AudioPlaying, time.Second, nil)
+			onMain(func() {
+				if calls != 2 || releases != 0 || ta.audio.players[1].release == nil {
+					t.Errorf("retry hold: calls=%d releases=%d, want 2/0 and an active hold", calls, releases)
+				}
+			})
+			ta.send(1, driver.AudioRequest{Command: driver.AudioPause})
+			ta.wait(1, driver.AudioPaused, time.Second, nil)
+			ta.send(1, driver.AudioRequest{Command: driver.AudioClose})
+			onMain(func() {
+				if releases != 1 {
+					t.Errorf("pause and close released the session %d times, want 1", releases)
+				}
+			})
+		})
 	}
 }
 
