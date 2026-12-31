@@ -159,7 +159,7 @@ func Linux(c updates.Config) Match {
 	}
 }
 
-// Windows matches the package c's copy installs as the update policy chose: the release's setup for a copy NSGo's setup installed (driver.UpdateActionPackage), its portable executable to replace a portable one (driver.UpdateActionReplace), each a .exe.
+// Windows matches the package c's copy installs as the update policy chose: the release's setup for a copy the configured setup installed (driver.UpdateActionPackage), its portable executable to replace a portable one (driver.UpdateActionReplace), each a .exe.
 func Windows(c updates.Config) Match {
 	return func(kind updatemanifest.Kind, link string) bool {
 		u, err := url.Parse(link)

@@ -76,9 +76,20 @@ type Config struct {
 	Target string
 	// Schedule is when the app checks and downloads on its own, in place of nsgo.yaml's updates.automatic, automatic_downloads and interval, until its user chooses (SetAutomaticChecks, SetAutomaticDownloads); nil keeps the build's.
 	Schedule *Schedule
-	// Policy chooses how the running copy updates from what NSGo found out about where it came from, nil for DefaultPolicy. It is asked once as the app starts, and the result is reported through Status and CapabilityOf. An action the copy cannot take offers the release's page instead: a package where neither dpkg, pacman nor NSGo's setup owns the copy, as releases carry no other, or the setup's in a directory the app may not write, or a replacement of anything but an AppImage or a portable Windows executable whose directory is writable or a macOS bundle the app may replace (Origin.Writable). A policy may read what the app keeps of its own, such as its user's earlier answer to whether to update a copy their package manager installed. Builds that check nothing never ask it.
+	// WindowsSetup describes a per-user Windows installer supplied by the app. Nil keeps the setup built by nsgo build.
+	WindowsSetup *WindowsSetup
+	// Policy chooses how the running copy updates from what NSGo found out about where it came from, nil for DefaultPolicy. It is asked once as the app starts, and the result is reported through Status and CapabilityOf. An action the copy cannot take offers the release's page instead: a package where neither dpkg, pacman nor the Windows setup owns the copy, as releases carry no other, or the setup's in a directory the app may not write, or a replacement of anything but an AppImage or a portable Windows executable whose directory is writable or a macOS bundle the app may replace (Origin.Writable). A policy may read what the app keeps of its own, such as its user's earlier answer to whether to update a copy their package manager installed. Builds that check nothing never ask it.
 	Policy func(Origin) Action
 }
+
+// WindowsSetup describes how a direct Windows build recognizes its installed
+// copy and runs a verified setup package. UninstallKey names a single subkey
+// of HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall, such as
+// "dev.example.hello_is1" for Inno Setup. Its InstallLocation must match the
+// running executable's directory. The setup receives SilentArgs on quit and
+// restart, with RelaunchArgs appended only on restart. It must wait for the
+// process named by NSGO_RESTART_AFTER and handle relaunch itself.
+type WindowsSetup = core.UpdaterWindowsSetup
 
 // Schedule is when the app checks for updates and downloads them on its own by default (Config.Schedule). Checks has nsgo.Run check in the background as the app starts and comes back, every Interval, 0 for a day (CheckDaily). Downloads has such a check download what it finds and install it as the app quits (InstallOnQuit), on Linux, Windows and macOS; Android, whose installer the user confirms, downloads it and offers to install it.
 type Schedule struct {

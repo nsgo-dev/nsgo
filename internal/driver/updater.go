@@ -38,11 +38,11 @@ type UpdaterState struct {
 type UpdateOrigin struct {
 	// Kind is the form the copy takes.
 	Kind UpdateOriginKind
-	// Manager names what owns the copy: dpkg, pacman, rpm, Nix, Guix, Homebrew, Flatpak or Snap, as each spells itself, or setup, NSGo's Windows setup; "" when nothing does, or nothing is known.
+	// Manager names what owns the copy: dpkg, pacman, rpm, Nix, Guix, Homebrew, Flatpak or Snap, as each spells itself, or setup, the app's Windows setup; "" when nothing does, or nothing is known.
 	Manager string
-	// Package is the owning package's name, "" with no Manager or for a macOS app copied out of Nix's store: the app's ID for NSGo's Windows setup, the name of the key it registers the installation under.
+	// Package is the owning package's name, "" with no Manager or for a macOS app copied out of Nix's store: the app's ID for a Windows setup.
 	Package string
-	// Direct reports that the owning package carries NSGo's direct-release marker, which nsgo build writes into the metadata of the direct channel's Debian and Arch packages and which a package rebuilt from their files does not inherit, and that NSGo's Windows setup, the direct channel's installer, installed the copy.
+	// Direct reports that the owning package carries NSGo's direct-release marker, which nsgo build writes into the metadata of the direct channel's Debian and Arch packages and which a package rebuilt from their files does not inherit, or the app's per-user Windows setup installed the copy.
 	Direct bool
 	// Writable reports whether the app may write the directory holding Path, where replacing the copy in place puts the new one, and for a macOS bundle the bundle itself, which is neither translocated nor on a read-only volume.
 	Writable bool
@@ -68,7 +68,7 @@ const (
 	UpdateOriginBundle
 )
 
-// SetupManager is the Manager of a Windows copy NSGo's setup installed.
+// SetupManager is the Manager of a Windows copy the configured setup installed.
 const SetupManager = "setup"
 
 // UpdateAction is how an installed copy updates (updater.Action).
@@ -85,7 +85,7 @@ const (
 	UpdateActionPage
 )
 
-// Can reports whether the copy can take a: a package only where dpkg or pacman owns it, or NSGo's Windows setup does in a directory the app may write, as the setup never asks for administrator rights and releases carry no other package, and a replacement only of an AppImage or a portable Windows executable whose directory is writable, or a macOS app bundle the app may replace (Writable), as releases carry no other bare executable. Offering the page or nothing is always possible.
+// Can reports whether the copy can take a: a package only where dpkg or pacman owns it, or the app's Windows setup does in a directory the app may write, as the setup never asks for administrator rights and releases carry no other package, and a replacement only of an AppImage or a portable Windows executable whose directory is writable, or a macOS app bundle the app may replace (Writable), as releases carry no other bare executable. Offering the page or nothing is always possible.
 func (in UpdateOrigin) Can(a UpdateAction) bool {
 	switch a {
 	case UpdateActionPackage:

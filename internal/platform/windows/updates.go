@@ -28,21 +28,22 @@ var winUpdateConfig updates.Config
 // winLegacyPreferences are the choices WinSparkle, which direct builds before NSGo's own updater updated with, kept in the registry, which package updater moves into its own partition once.
 var winLegacyPreferences *driver.UpdatePreference
 
-// ResolveUpdates finds out, once as the app starts, where the running copy came from and how it updates, which decide, the app's update policy, chooses (updates.ResolveWindows): a copy in the directory NSGo's setup registered for the current user is the setup's, any other a portable executable. Only a build that reads a release manifest asks.
+// ResolveUpdates finds out, once as the app starts, where the running copy came from and how it updates, which decide, the app's update policy, chooses (updates.ResolveWindows): a copy in the directory the configured setup registered for the current user is the setup's, any other a portable executable. Only a build that reads a release manifest asks.
 func ResolveUpdates(c updates.Config, decide func(driver.UpdateOrigin) driver.UpdateAction) updates.Config {
 	if !c.ReadsManifest() {
 		return c
 	}
 	exe, _ := os.Executable()
-	return updates.ResolveWindows(c, exe, setupLocation(c.ID), updates.DirWritable, decide)
+	return updates.ResolveWindows(c, exe, setupLocation(c.WindowsUninstallKey()), updates.DirWritable, decide)
 }
 
-// setupLocation is the directory NSGo's setup registered the app with id as installed in, for the current user, under the uninstall key it shares with the app's earlier NSIS installers; "" for none.
-func setupLocation(id string) string {
-	if id == "" {
+// setupLocation reads only InstallLocation from the current user's uninstall entry.
+// The executable to run always comes from the verified release package.
+func setupLocation(name string) string {
+	if name == "" {
 		return ""
 	}
-	key, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Uninstall\`+id, registry.QUERY_VALUE)
+	key, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Uninstall\`+name, registry.QUERY_VALUE)
 	if err != nil {
 		return ""
 	}
@@ -147,10 +148,10 @@ func installUpdate(c updates.Config, path string) error {
 	return errors.New("updater: the update policy does not install this package over this copy")
 }
 
-// restartAfter is the variable internal/restart names the exiting process in, which NSGo's setup waits for before it closes the app's processes.
+// restartAfter is the variable internal/restart names the exiting process in, which the setup waits for before it closes the app's processes.
 const restartAfter = "NSGO_RESTART_AFTER"
 
-// setupRestarter restarts an app whose update is the release's setup by running that setup quietly, /S, which replaces the installed files once this process exits and starts the app again, /RELAUNCH. If the setup cannot start, then restarts the app as it was.
+// setupRestarter restarts an app whose update is the release's setup by asking the setup to install quietly and start the app again. If the setup cannot start, then restarts the app as it was.
 type setupRestarter struct {
 	setup string
 	then  driver.Restarter
@@ -158,7 +159,7 @@ type setupRestarter struct {
 
 func (r setupRestarter) RestartApp(args []string) error {
 	stagedSetup.Store(nil)
-	err := startSetup(r.setup, "/S", "/RELAUNCH")
+	err := startSetup(r.setup, true)
 	if err == nil {
 		return nil
 	}
@@ -172,20 +173,20 @@ func (r setupRestarter) RestartApp(args []string) error {
 // stagedSetup is the release's setup installUpdate staged, until a restart runs it.
 var stagedSetup atomic.Pointer[string]
 
-// RunStagedSetup runs the release's setup installUpdate staged quietly, /S, once the app exits without restarting, as when a quit request handler cancelled the restart package updater asked for and the app later quits, or the app installs the update as it quits (updater.InstallOnQuit); it does not start the app again. It runs none as the session ends, which could stop the setup half done.
+// RunStagedSetup runs the release's setup installUpdate staged quietly once the app exits without restarting, as when a quit request handler cancelled the restart package updater asked for and the app later quits, or the app installs the update as it quits (updater.InstallOnQuit); it does not start the app again. It runs none as the session ends, which could stop the setup half done.
 func RunStagedSetup() {
 	setup := stagedSetup.Swap(nil)
 	if setup == nil || sessionEnded.Load() {
 		return
 	}
-	if err := startSetup(*setup, "/S"); err != nil {
+	if err := startSetup(*setup, false); err != nil {
 		logging.Errorf("nsgo: %v", err)
 	}
 }
 
-// startSetup starts setup with args, telling it this process, which it waits for before it closes the app's processes.
-func startSetup(setup string, args ...string) error {
-	cmd := exec.Command(setup, args...)
+// startSetup tells the installer which process to wait for before replacing files.
+func startSetup(setup string, relaunch bool) error {
+	cmd := exec.Command(setup, winUpdateConfig.WindowsSetupArgs(relaunch)...)
 	cmd.Dir = filepath.Dir(setup)
 	cmd.Env = append(os.Environ(), restartAfter+"="+strconv.Itoa(os.Getpid()))
 	if err := cmd.Start(); err != nil {

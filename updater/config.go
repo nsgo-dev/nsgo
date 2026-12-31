@@ -8,7 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// Configure sets how the app updates (Config) in place of what nsgo build built in. Call it before nsgo.Run, which reads it as the app starts; a later call takes effect at the next launch. It returns an error, and changes nothing, for a feed or mirror that is not an https URL or a channel name SetChannel would refuse. The zero Config restores the build's.
+// Configure sets how the app updates (Config) in place of what nsgo build built in. Call it before nsgo.Run, which reads it as the app starts; a later call takes effect at the next launch. It returns an error, and changes nothing, for a feed or mirror that is not an https URL or a channel name SetChannel would refuse, or invalid Windows setup settings. The zero Config restores the build's.
 func Configure(c Config) error {
 	for _, u := range append([]string{c.Feed}, feedURLs(c.Feeds)...) {
 		if u != "" && !httpsURL(u) {
@@ -43,6 +43,18 @@ func Configure(c Config) error {
 		}
 		keys = append(keys, k)
 	}
+	if setup := c.WindowsSetup; setup != nil {
+		if strings.TrimSpace(setup.UninstallKey) == "" || strings.ContainsAny(setup.UninstallKey, "/\\\x00") {
+			return fmt.Errorf("updater: Windows setup needs a single uninstall key name")
+		}
+		for _, args := range [][]string{setup.SilentArgs, setup.RelaunchArgs} {
+			for _, arg := range args {
+				if strings.ContainsRune(arg, 0) {
+					return fmt.Errorf("updater: Windows setup argument contains a NUL")
+				}
+			}
+		}
+	}
 	var schedule *core.UpdaterSchedule
 	if s := c.Schedule; s != nil {
 		if s.Interval < 0 {
@@ -51,7 +63,7 @@ func Configure(c Config) error {
 		schedule = &core.UpdaterSchedule{Checks: s.Checks, Downloads: s.Downloads, Interval: s.Interval}
 	}
 	core.SetUpdaterConfig(core.UpdaterConfig{Version: strings.TrimSpace(c.Version), Build: strings.TrimSpace(c.Build), Feed: c.Feed, Feeds: c.Feeds,
-		Keys: keys, Mirrors: c.Mirrors, Channels: c.Channels, Target: c.Target, Schedule: schedule})
+		Keys: keys, Mirrors: c.Mirrors, Channels: c.Channels, Target: c.Target, Schedule: schedule, WindowsSetup: c.WindowsSetup})
 	core.SetUpdaterPolicy(c.Policy)
 	return nil
 }

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -18,7 +19,28 @@ import (
 // OldSuffix is what a portable Windows executable's name takes while the version replacing it waits at its own path (ReplaceExecutable); the next launch removes it (RemoveOldExecutable).
 const OldSuffix = ".old"
 
-// ResolveWindows finds out, once as the app starts and before the first view, where the running copy came from and how it updates: exe is its executable, installed the directory NSGo's setup registered the app's installation in for the current user, "" for none, and writable whether the app may create files in a directory. A copy in the registered directory is the setup's (driver.SetupManager), which the release's setup updates; any other is a portable executable. A build that checks for updates then has decide, the app's update policy, choose how it updates (Config.Decide); any other reports only what it found.
+// WindowsUninstallKey names the per-user uninstall entry to check for InstallLocation.
+func (c Config) WindowsUninstallKey() string {
+	if c.WindowsSetup != nil && c.ID != "" {
+		return c.WindowsSetup.UninstallKey
+	}
+	return c.ID
+}
+
+// WindowsSetupArgs returns arguments for the verified setup. A quit never asks
+// it to start the app again, even after the user cancelled an earlier restart.
+func (c Config) WindowsSetupArgs(relaunch bool) []string {
+	silent, restart := []string{"/S"}, []string{"/RELAUNCH"}
+	if setup := c.WindowsSetup; setup != nil {
+		silent, restart = setup.SilentArgs, setup.RelaunchArgs
+	}
+	if relaunch {
+		return slices.Concat(silent, restart)
+	}
+	return silent
+}
+
+// ResolveWindows finds out, once as the app starts and before the first view, where the running copy came from and how it updates: exe is its executable, installed the directory the configured setup registered the app's installation in for the current user, "" for none, and writable whether the app may create files in a directory. A copy in the registered directory is the setup's (driver.SetupManager), which the release's setup updates; any other is a portable executable. A build that checks for updates then has decide, the app's update policy, choose how it updates (Config.Decide); any other reports only what it found.
 func ResolveWindows(c Config, exe, installed string, writable func(dir string) bool, decide func(driver.UpdateOrigin) driver.UpdateAction) Config {
 	in := driver.UpdateOrigin{Kind: driver.UpdateOriginPortable, Path: exe}
 	if exe == "" {

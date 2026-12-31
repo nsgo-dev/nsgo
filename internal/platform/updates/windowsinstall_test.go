@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -202,5 +203,34 @@ func assertOnly(t *testing.T, dir string, names ...string) {
 	}
 	if strings.Join(got, ",") != strings.Join(names, ",") {
 		t.Fatalf("%s holds %v, want %v", dir, got, names)
+	}
+}
+
+func TestWindowsSetupUsesOnlyTheConfiguredKeyAndArguments(t *testing.T) {
+	const id = "dev.nsgo.hello"
+	c := Config{ID: id}
+	check := func(key string, quit, restart []string) {
+		t.Helper()
+		if got := c.WindowsUninstallKey(); got != key {
+			t.Errorf("uninstall key %q, want %q", got, key)
+		}
+		if got := c.WindowsSetupArgs(true); !slices.Equal(got, restart) {
+			t.Errorf("restart %q, want %q", got, restart)
+		}
+		if got := c.WindowsSetupArgs(false); !slices.Equal(got, quit) {
+			t.Errorf("quit %q, want %q", got, quit)
+		}
+	}
+	check(id, []string{"/S"}, []string{"/S", "/RELAUNCH"})
+	c.WindowsSetup = &WindowsSetup{
+		UninstallKey: id + "_is1",
+		SilentArgs:   []string{"/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"},
+		RelaunchArgs: []string{"/STARTAPP=1"},
+	}
+	check(id+"_is1", []string{"/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"},
+		[]string{"/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/STARTAPP=1"})
+	c.ID = ""
+	if key := c.WindowsUninstallKey(); key != "" {
+		t.Errorf("a copy without an app ID would probe %q", key)
 	}
 }
