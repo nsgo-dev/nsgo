@@ -1356,17 +1356,25 @@ func TestIOSGalleryCrypto(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("needs the go command")
 	}
-	cmd := exec.Command("go", "list", "-deps", "-tags=nsgo_noupdates", "-f", "{{.ImportPath}}", modulePath+"/examples/gallery")
-	cmd.Dir = moduleRoot
-	cmd.Env = append(os.Environ(), "GOOS=ios", "GOARCH=arm64", "CGO_ENABLED=1")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("go list: %v\n%s", err, out)
-	}
-	deps := strings.Fields(string(out))
-	for _, pkg := range []string{"crypto/internal/fips140/aes", "crypto/aes", "crypto/tls", "crypto/rand", "crypto/sha256"} {
-		if slices.Contains(deps, pkg) {
-			t.Errorf("iOS Gallery imports %s", pkg)
-		}
+	// The store channel enables update checks even when the project's default build omits them.
+	for _, tc := range []struct{ name, tags string }{
+		{"default", "nsgo_noupdates"},
+		{"store", "nsgo_release,nsgo_nocustomcursor,nsgo_noscancode,nsgo_nobuttonbusy"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := exec.Command("go", "list", "-deps", "-tags="+tc.tags, "-f", "{{.ImportPath}}", modulePath+"/examples/gallery")
+			cmd.Dir = moduleRoot
+			cmd.Env = append(os.Environ(), "GOOS=ios", "GOARCH=arm64", "CGO_ENABLED=1")
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("go list: %v\n%s", err, out)
+			}
+			deps := strings.Fields(string(out))
+			for _, pkg := range []string{"crypto/internal/fips140/aes", "crypto/aes", "crypto/tls", "crypto/rand", "crypto/sha256"} {
+				if slices.Contains(deps, pkg) {
+					t.Errorf("iOS Gallery imports %s", pkg)
+				}
+			}
+		})
 	}
 }
