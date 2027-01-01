@@ -776,7 +776,7 @@ func activityCallback(object, pspec, data uintptr) {
 			if !rootActive {
 				w.releaseKeys()
 				w.aux.Cancel()
-				if !hasActiveValueDrag() {
+				if !w.draggingOut() {
 					w.releaseMouseButtons()
 					w.cancelPan()
 				}

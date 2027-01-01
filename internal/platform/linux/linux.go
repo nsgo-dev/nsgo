@@ -431,7 +431,6 @@ type window struct {
 	components driver.NativeComponents
 	drop       fileDrop
 	valueDrop  valueDrop
-	dragOut    fileDragOut
 
 	// surfaceCursor is the cursor last set on the surface, once surfaceCursorSet: the style's over the view the hit test finds.
 	surfaceCursor    driver.Cursor
