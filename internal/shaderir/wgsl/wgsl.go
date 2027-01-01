@@ -4,7 +4,6 @@ package wgsl
 
 import (
 	"fmt"
-	"go/constant"
 	"strconv"
 	"strings"
 
@@ -154,27 +153,27 @@ func writeUint(sb *strings.Builder, v uint64) {
 	sb.Write(strconv.AppendUint(buf[:0], v, 10))
 }
 
-func writeConstLit(sb *strings.Builder, c constant.Value, unsigned bool) {
+func writeConstLit(sb *strings.Builder, c shaderir.Const, unsigned bool) {
 	switch c.Kind() {
-	case constant.Bool:
-		if constant.BoolVal(c) {
+	case shaderir.ConstBool:
+		if c.Bool() {
 			sb.WriteString("true")
 		} else {
 			sb.WriteString("false")
 		}
-	case constant.Int:
+	case shaderir.ConstInt:
 		var buf [24]byte
 		if unsigned {
-			v, _ := constant.Uint64Val(c)
+			v, _ := c.Uint64()
 			sb.Write(strconv.AppendUint(buf[:0], v, 10))
 			sb.WriteByte('u')
 		} else {
-			v, _ := constant.Int64Val(c)
+			v, _ := c.Int64()
 			sb.Write(strconv.AppendInt(buf[:0], v, 10))
 			sb.WriteByte('i')
 		}
-	case constant.Float:
-		f, _ := constant.Float64Val(c)
+	case shaderir.ConstFloat:
+		f := c.Float64()
 		var buf [32]byte
 		b := strconv.AppendFloat(buf[:0], f, 'g', -1, 64)
 		sb.Write(b)

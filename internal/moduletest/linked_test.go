@@ -387,7 +387,8 @@ func TestMinimalAppLinks(t *testing.T) {
 	}
 }
 
-func TestMinimalAppLinksNoShaderConstants(t *testing.T) {
+// TestAppsLinkNoShaderConstants verifies that an app drawing precompiled shaders, like one showing a text, evaluates no go/constant value, which would link math/big: only the compilers in internal/shader do. Their import leaves go/constant's init, whose one math/big call is allowed.
+func TestAppsLinkNoShaderConstants(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("needs the go command")
 	}
@@ -395,11 +396,41 @@ func TestMinimalAppLinksNoShaderConstants(t *testing.T) {
 	for _, target := range linkTargets {
 		t.Run(target[0]+"_"+target[1], func(t *testing.T) {
 			t.Parallel()
-			_, syms := linkedPackagesAndSymbolsOf(t, moduleRoot+"/testdata/minimal", target[0], target[1], "")
-			for _, sym := range []string{"go/constant.MakeFloat64", "math/big.(*Int).Add"} {
-				if syms[sym] {
-					t.Errorf("an app showing one text links %s", sym)
+			for _, app := range []string{"minimal", "shaderir"} {
+				linked, syms := linkedPackagesAndSymbolsOf(t, moduleRoot+"/testdata/"+app, target[0], target[1], "")
+				if linked["go/constant"] {
+					t.Errorf("testdata/%s links go/constant", app)
 				}
+				for sym := range syms {
+					// go/constant's initializer keeps math/big's (*Float).SetPrec and what it calls, as core imports the WGSL compiler.
+					if strings.HasPrefix(sym, "math/big.(*Int)") || strings.HasPrefix(sym, "math/big.(*Rat)") || strings.HasPrefix(sym, "math/big.nat") {
+						t.Errorf("testdata/%s links %s", app, sym)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestReleasesImportNoPNG verifies that a release for iOS or the web of an app that decodes no image frames leaves image/png out: its init registers the decoder with package image, so the linker keeps it in every app that imports it, and a linked symbol shows no caller. Android's backend imports it for itself.
+func TestReleasesImportNoPNG(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("needs the go command")
+	}
+	for _, target := range [][3]string{{"ios", "arm64", "1"}, {"js", "wasm", "0"}} {
+		t.Run(target[0]+"_"+target[1], func(t *testing.T) {
+			t.Parallel()
+			cmd := exec.Command("go", "list", "-deps", "-tags=nsgo_noimageframes", "-f", "{{$p := .ImportPath}}{{range .Imports}}{{if eq . \"image/png\"}}{{$p}}\n{{end}}{{end}}", "./testdata/shaderir")
+			cmd.Dir = moduleRoot
+			cmd.Env = append(os.Environ(), "GOOS="+target[0], "GOARCH="+target[1], "CGO_ENABLED="+target[2])
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("go list: %v\n%s", err, stderr.Bytes())
+			}
+			for pkg := range strings.FieldsSeq(string(out)) {
+				t.Errorf("%s imports image/png", pkg)
 			}
 		})
 	}

@@ -960,6 +960,9 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 		if !feats.imageDecode {
 			tags = append(tags, "nsgo_noimagedecode")
 		}
+		if !feats.imageFrames {
+			tags = append(tags, "nsgo_noimageframes")
+		}
 		if !feats.downloads {
 			tags = append(tags, "nsgo_nodownloads")
 		}
@@ -1154,6 +1157,7 @@ type coreFeatureUsage struct {
 	webView         bool
 	glass           bool
 	imageDecode     bool
+	imageFrames     bool
 	downloads       bool
 	// userAuth is no build tag: the Linux packages of an app that uses it install its polkit policy.
 	userAuth bool
@@ -1261,6 +1265,9 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		[]byte("ProgressRing"),
 		[]byte("Shader"),
 	}
+	imageFramesNeedles := [][]byte{
+		[]byte("DecodeImageFrames"),
+	}
 	downloadNeedles := [][]byte{
 		[]byte(".Download"),
 		[]byte("OnDownloadUpdate"),
@@ -1313,9 +1320,9 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 	allSet := func() bool {
 		return out.selectionFormat && out.tailwind && out.customCursor &&
 			out.shaders && out.kageCompile && out.grid && out.scanCode && out.buttonBusy && out.hostBridge &&
-			out.authSession && out.speak && out.webView && out.glass && out.imageDecode && out.downloads && out.userAuth
+			out.authSession && out.speak && out.webView && out.glass && out.imageDecode && out.imageFrames && out.downloads && out.userAuth
 	}
-	scanFile := func(path string, checkSel, checkTW, checkCur, checkShader, checkKage, importsCore, importsGPU, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkUserAuth, checkSpeak, checkWebView, checkGlass, checkImg, checkDownloads bool) {
+	scanFile := func(path string, checkSel, checkTW, checkCur, checkShader, checkKage, importsCore, importsGPU, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkUserAuth, checkSpeak, checkWebView, checkGlass, checkImg, checkFrames, checkDownloads bool) {
 		if (!checkSel || out.selectionFormat) &&
 			(!checkTW || out.tailwind) &&
 			(!checkCur || out.customCursor) &&
@@ -1331,6 +1338,7 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 			(!checkWebView || out.webView) &&
 			(!checkGlass || out.glass) &&
 			(!checkImg || out.imageDecode) &&
+			(!checkFrames || out.imageFrames) &&
 			(!checkDownloads || out.downloads) {
 			return
 		}
@@ -1381,6 +1389,9 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 			if checkImg {
 				out.imageDecode = true
 			}
+			if checkFrames {
+				out.imageFrames = true
+			}
 			if checkDownloads {
 				out.downloads = true
 			}
@@ -1430,6 +1441,9 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		}
 		if checkImg && !out.imageDecode && containsAny(data, imageDecodeNeedles) {
 			out.imageDecode = true
+		}
+		if checkFrames && !out.imageFrames && containsAny(data, imageFramesNeedles) {
+			out.imageFrames = true
 		}
 		if checkDownloads && !out.downloads && containsAny(data, downloadNeedles) {
 			out.downloads = true
@@ -1494,6 +1508,7 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		checkSpeak := !inFramework
 		checkWebView := !inFramework
 		checkImg := !inFramework
+		checkFrames := !inFramework
 		checkDownloads := !inFramework
 		for _, name := range slices.Concat(pkg.GoFiles, pkg.CgoFiles) {
 			fSel := checkSel
@@ -1506,14 +1521,14 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 					path = mapped
 				}
 			}
-			scanFile(path, fSel, checkStyles, checkCur, checkShader, checkKage, importsCore, importsGPU, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkUserAuth, checkSpeak, checkWebView, checkStyles, checkImg, checkDownloads)
+			scanFile(path, fSel, checkStyles, checkCur, checkShader, checkKage, importsCore, importsGPU, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkUserAuth, checkSpeak, checkWebView, checkStyles, checkImg, checkFrames, checkDownloads)
 		}
 		if !pkg.DepOnly {
 			for name, mapped := range overlayFiles {
 				if !strings.HasSuffix(name, ".go") {
 					continue
 				}
-				scanFile(mapped, checkSel, checkStyles, checkCur, checkShader, checkKage, importsCore, importsGPU, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkUserAuth, checkSpeak, checkWebView, checkStyles, checkImg, checkDownloads)
+				scanFile(mapped, checkSel, checkStyles, checkCur, checkShader, checkKage, importsCore, importsGPU, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkUserAuth, checkSpeak, checkWebView, checkStyles, checkImg, checkFrames, checkDownloads)
 			}
 		}
 	}

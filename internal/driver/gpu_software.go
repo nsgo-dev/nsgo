@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/binary"
 	"fmt"
-	"go/constant"
 	"image"
 	"math"
 	"math/bits"
@@ -133,10 +132,9 @@ type softPipeline struct {
 	attrs    []softAttrBinding
 }
 
-// softProgram holds what the interpreter would otherwise work out on every evaluation, built once per pipeline: float constants already converted from go/constant, a big.Rat conversion with allocations that otherwise ran for every literal of every fragment, and functions by index.
+// softProgram holds what the interpreter would otherwise work out on every evaluation, built once per pipeline, such as functions by index.
 type softProgram struct {
-	floats map[constant.Value]float32
-	funcs  []*shaderir.Func
+	funcs []*shaderir.Func
 	// writes reports whether the program may write storage buffers or storage textures, whose order across invocations is observable, so its fragments run one at a time.
 	writes bool
 	// hasStorageBindings reports whether the program declares any read or read-write storage buffer binding.
@@ -158,7 +156,7 @@ type softProgram struct {
 }
 
 func newSoftProgram(p *shaderir.Program) *softProgram {
-	sp := &softProgram{floats: map[constant.Value]float32{}, fragDepth: -1}
+	sp := &softProgram{fragDepth: -1}
 	if p == nil {
 		return sp
 	}
@@ -186,12 +184,6 @@ func newSoftProgram(p *shaderir.Program) *softProgram {
 	}
 	var visit func(e shaderir.Expr)
 	visit = func(e shaderir.Expr) {
-		if e.Type == shaderir.NumberExpr && e.Const != nil && e.Const.Kind() == constant.Float {
-			if _, ok := sp.floats[e.Const]; !ok {
-				f, _ := constant.Float64Val(e.Const)
-				sp.floats[e.Const] = float32(f)
-			}
-		}
 		if e.Type == shaderir.BuiltinFuncExpr && (e.BuiltinFunc == shaderir.WorkgroupBarrier || e.BuiltinFunc == shaderir.StorageBarrier) {
 			sp.hasBarrier = true
 		}
@@ -291,12 +283,12 @@ func loopPasses(s shaderir.Stmt) float64 {
 	if len(s.Exprs) >= 2 {
 		from, to = s.Exprs[0].Const, s.Exprs[1].Const
 	}
-	if s.IsForeverLoop() || from == nil || to == nil || s.ForDelta == nil {
+	if s.IsForeverLoop() || from.Kind() == shaderir.ConstNone || to.Kind() == shaderir.ConstNone || s.ForDelta.Kind() == shaderir.ConstNone {
 		return softLoopPasses
 	}
-	a, _ := constant.Float64Val(from)
-	b, _ := constant.Float64Val(to)
-	step, _ := constant.Float64Val(s.ForDelta)
+	a := from.Float64()
+	b := to.Float64()
+	step := s.ForDelta.Float64()
 	if step == 0 {
 		return 0
 	}
@@ -5037,10 +5029,10 @@ func (vm *irVM) execFor(s shaderir.Stmt) {
 			end = int64(v1.i[0])
 		}
 	} else {
-		cur, _ = constant.Int64Val(s.ForInit)
-		end, _ = constant.Int64Val(s.ForEnd)
+		cur, _ = s.ForInit.Int64()
+		end, _ = s.ForEnd.Int64()
 	}
-	delta, _ = constant.Int64Val(s.ForDelta)
+	delta, _ = s.ForDelta.Int64()
 	if delta == 0 {
 		return
 	}
@@ -5357,23 +5349,17 @@ func (vm *irVM) evalExpr(e shaderir.Expr) irVal {
 	switch e.Type {
 	case shaderir.NumberExpr:
 		switch e.Const.Kind() {
-		case constant.Bool:
-			return irVal{typ: shaderir.Type{Main: shaderir.Bool}, b: constant.BoolVal(e.Const)}
-		case constant.Int:
+		case shaderir.ConstBool:
+			return irVal{typ: shaderir.Type{Main: shaderir.Bool}, b: e.Const.Bool()}
+		case shaderir.ConstInt:
 			if e.Unsigned {
-				v, _ := constant.Uint64Val(e.Const)
+				v, _ := e.Const.Uint64()
 				return irVal{typ: shaderir.Type{Main: shaderir.Uint}, u: [4]uint32{uint32(v)}, f: [16]float32{float32(v)}}
 			}
-			v, _ := constant.Int64Val(e.Const)
+			v, _ := e.Const.Int64()
 			return irVal{typ: shaderir.Type{Main: shaderir.Int}, i: [4]int32{int32(v)}, f: [16]float32{float32(v)}}
-		case constant.Float:
-			if vm.ctx != nil && vm.ctx.sp != nil {
-				if f, ok := vm.ctx.sp.floats[e.Const]; ok {
-					return irVal{typ: shaderir.Type{Main: shaderir.Float}, f: [16]float32{f}}
-				}
-			}
-			f, _ := constant.Float64Val(e.Const)
-			return irVal{typ: shaderir.Type{Main: shaderir.Float}, f: [16]float32{float32(f)}}
+		case shaderir.ConstFloat:
+			return irVal{typ: shaderir.Type{Main: shaderir.Float}, f: [16]float32{float32(e.Const.Float64())}}
 		}
 	case shaderir.LocalVariable:
 		if e.Index >= 0 && e.Index < len(vm.locals) {

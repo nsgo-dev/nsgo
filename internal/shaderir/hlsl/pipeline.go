@@ -2,7 +2,6 @@ package hlsl
 
 import (
 	"fmt"
-	"go/constant"
 	"slices"
 	"strconv"
 	"strings"
@@ -1454,26 +1453,26 @@ func (w *pipeWriter) emitMatrixAssignExpr(indent string, lhs shaderir.Expr, rhsE
 	return nil, false
 }
 
-func writeHLSLConstLit(out *strings.Builder, c constant.Value, unsigned bool) {
+func writeHLSLConstLit(out *strings.Builder, c shaderir.Const, unsigned bool) {
 	switch c.Kind() {
-	case constant.Bool:
-		if constant.BoolVal(c) {
+	case shaderir.ConstBool:
+		if c.Bool() {
 			out.WriteString("true")
 		} else {
 			out.WriteString("false")
 		}
-	case constant.Int:
+	case shaderir.ConstInt:
 		var buf [24]byte
 		if unsigned {
-			v, _ := constant.Uint64Val(c)
+			v, _ := c.Uint64()
 			out.Write(strconv.AppendUint(buf[:0], v, 10))
 			out.WriteByte('u')
 		} else {
-			v, _ := constant.Int64Val(c)
+			v, _ := c.Int64()
 			out.Write(strconv.AppendInt(buf[:0], v, 10))
 		}
-	case constant.Float:
-		f, _ := constant.Float64Val(c)
+	case shaderir.ConstFloat:
+		f := c.Float64()
 		var buf [48]byte
 		b := strconv.AppendFloat(buf[:0], f, 'g', -1, 64)
 		out.Write(b)
@@ -2610,22 +2609,22 @@ func (w *pipeWriter) texType(e shaderir.Expr) shaderir.BasicType {
 	return shaderir.Texture2D
 }
 
-func hlslConstLit(c constant.Value, unsigned bool) string {
+func hlslConstLit(c shaderir.Const, unsigned bool) string {
 	switch c.Kind() {
-	case constant.Bool:
-		if constant.BoolVal(c) {
+	case shaderir.ConstBool:
+		if c.Bool() {
 			return "true"
 		}
 		return "false"
-	case constant.Int:
+	case shaderir.ConstInt:
 		if unsigned {
-			v, _ := constant.Uint64Val(c)
+			v, _ := c.Uint64()
 			return strconv.FormatUint(v, 10) + "u"
 		}
-		v, _ := constant.Int64Val(c)
+		v, _ := c.Int64()
 		return strconv.FormatInt(v, 10)
-	case constant.Float:
-		f, _ := constant.Float64Val(c)
+	case shaderir.ConstFloat:
+		f := c.Float64()
 		s := strconv.FormatFloat(f, 'g', -1, 64)
 		if !strings.ContainsAny(s, ".eE") {
 			s += ".0"

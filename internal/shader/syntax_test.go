@@ -18,7 +18,6 @@ package shader_test
 
 import (
 	"fmt"
-	gconstant "go/constant"
 	"strings"
 	"testing"
 
@@ -5360,27 +5359,27 @@ func Fragment(dstPos vec4, src0Pos vec2, color vec4) vec4 {
 func TestSyntaxVarDeclConstantKind(t *testing.T) {
 	cases := []struct {
 		stmt  string
-		kinds []gconstant.Kind
+		kinds []shaderir.ConstKind
 	}{
 		{
 			stmt:  "var x int = 1.0; _ = x",
-			kinds: []gconstant.Kind{gconstant.Int},
+			kinds: []shaderir.ConstKind{shaderir.ConstInt},
 		},
 		{
 			stmt:  "const c = 2.0; var x int = c; _ = x",
-			kinds: []gconstant.Kind{gconstant.Int},
+			kinds: []shaderir.ConstKind{shaderir.ConstInt},
 		},
 		{
 			stmt:  "var x, y int = 1.0, 2; _, _ = x, y",
-			kinds: []gconstant.Kind{gconstant.Int, gconstant.Int},
+			kinds: []shaderir.ConstKind{shaderir.ConstInt, shaderir.ConstInt},
 		},
 		{
 			stmt:  "var x float = 1; _ = x",
-			kinds: []gconstant.Kind{gconstant.Float},
+			kinds: []shaderir.ConstKind{shaderir.ConstFloat},
 		},
 		{
 			stmt:  "var x, y float = 1, 2.0; _, _ = x, y",
-			kinds: []gconstant.Kind{gconstant.Float, gconstant.Float},
+			kinds: []shaderir.ConstKind{shaderir.ConstFloat, shaderir.ConstFloat},
 		},
 	}
 
@@ -5398,7 +5397,7 @@ func Fragment(dstPos vec4, src0Pos vec2, color vec4) vec4 {
 		}
 
 		// Collect the constants assigned to the declared variables.
-		var kinds []gconstant.Kind
+		var kinds []shaderir.ConstKind
 		for _, s := range p.FragmentFunc.Block.Stmts {
 			if s.Type != shaderir.Assign {
 				continue

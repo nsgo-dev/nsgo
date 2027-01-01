@@ -2,7 +2,7 @@
 //
 // core.DecodeImageFrames reads files with it, and imagedecode, whose players keep every frame at their own limits, shares its chunks and its Canvas.
 //
-// It decodes GIF and WebP pictures itself, on compress/lzw, vp8 and vp8l, rather than with image/gif and golang.org/x/image/webp: those register themselves with package image in an init, which the linker keeps, so core's importing them through imagedecode, with its image/jpeg and bmp, added 318 KB on macOS and 431 KB on Android to an app that decodes no frames. This package declares no init, and of such codecs imports only image/png, which core links anyway, so that app links none of it. Do not replace its decoders with those.
+// It decodes GIF and WebP pictures itself, on compress/lzw, vp8 and vp8l, rather than with image/gif and golang.org/x/image/webp: those register themselves with package image in an init, which the linker keeps, so core's importing them through imagedecode, with its image/jpeg and bmp, added 318 KB on macOS and 431 KB on Android to an app that decodes no frames. This package declares no init, and of such codecs imports only image/png, which release builds of that app leave out (nsgo_noimageframes), so it links none of it. Do not replace its decoders with those.
 //
 // Files are hostile. Parse trusts no count or size a file claims: it allocates in proportion to the file's length, and refuses a canvas over the caller's limit and a frame that leaves the canvas before any pixels are allocated.
 package imageframes

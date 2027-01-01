@@ -94,3 +94,10 @@ func TestOperatorErrorsSayWhereAndWhat(t *testing.T) {
 		}
 	}
 }
+
+func TestLoopStepPast64Bits(t *testing.T) {
+	_, err := wgsl.Compile("fn shade(uv: vec2f) -> vec4f { var s = 0; for (var i = 0; i < 4; i += 99999999999999999999) { s += i; } return vec4f(f32(s)); }")
+	if err == nil || !strings.Contains(err.Error(), "does not fit a i32") {
+		t.Errorf("a loop stepping by 99999999999999999999: %v, want an error that an i32 does not hold it", err)
+	}
+}

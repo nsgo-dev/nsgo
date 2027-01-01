@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"hash/crc32"
 	"image"
-	"image/png"
 	"math"
 	"time"
 )
@@ -172,7 +171,7 @@ func (p *PNGFrames) Decode(w, h uint32, data [][]byte) (image.Image, error) {
 	}
 	p.write("IEND", nil)
 	p.reader.Reset(p.buf.Bytes())
-	return png.Decode(&p.reader)
+	return decodePNG(&p.reader)
 }
 
 func (p *PNGFrames) write(typ string, data []byte) {
@@ -282,7 +281,7 @@ func (a *Animation) parsePNG(maxPixels int64) error {
 		a.Plays = 0
 		a.frames = []frame{{end: pos, replace: true}}
 		a.decode = func(_ *Player, f frame) (Picture, error) {
-			m, err := png.Decode(bytes.NewReader(a.data[:f.end]))
+			m, err := decodePNG(bytes.NewReader(a.data[:f.end]))
 			return Picture{Image: m}, err
 		}
 		return nil
