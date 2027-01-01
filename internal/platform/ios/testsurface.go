@@ -1780,7 +1780,7 @@ func (t *testSurface) tableOf(id driver.NodeID) *tableView {
 	return nil
 }
 
-// TableButton implements testhost.TableSurface: UIKit shows a swipe's actions beside the row, each a view of its own that holds the action's title and, on iOS 26, its button above it.
+// TableButton implements testhost.TableSurface: UIKit shows a swipe's actions beside the row, each a view of its own that holds the action's title and, on iOS 26, its button above it. Before iOS 26 a row too short for an icon and a title shows the icon alone and hides the title.
 func (t *testSurface) TableButton(table driver.NodeID, label string) (at driver.Point, shown bool) {
 	onMainSync(func() {
 		tb := t.tableOf(table)
@@ -1789,11 +1789,11 @@ func (t *testSurface) TableButton(table driver.NodeID, label string) (at driver.
 		}
 		var find func(view objc.ID) objc.ID
 		find = func(view objc.ID) objc.ID {
-			if tableCells[view] != nil || objc.Send[bool](view, sel("isHidden")) {
-				return 0
-			}
 			if objc.Send[bool](view, sel("isKindOfClass:"), apple.Class("UILabel")) && apple.GoString(view.Send(sel("text"))) == label {
 				return view.Send(selSuperview)
+			}
+			if tableCells[view] != nil || objc.Send[bool](view, sel("isHidden")) {
+				return 0
 			}
 			for _, sub := range subviews(view) {
 				if b := find(sub); b != 0 {
