@@ -1,5 +1,5 @@
 #!/bin/bash
-# Decides what a change can affect, for changes.yml, which documents each answer, and for the jobs that do not wait for changes.yml's runner (check.yml's primary and test.yml's test), which run it in a step of their own. It writes each answer as key=value to $GITHUB_OUTPUT, or prints it when that is unset, and as NSGO_CHANGES_KEY=value to $GITHUB_ENV, for scoped.sh in the steps after it, from the change EVENT names: a pull_request's merge commit against its first parent, a merge_group's GROUP_BASE..GROUP_HEAD, and true for everything else.
+# Decides what a change can affect, for changes.yml, which documents each answer, and for check.yml's primary, which does not wait for changes.yml's runner and runs it in a step of its own. It writes each answer as key=value to $GITHUB_OUTPUT, or prints it when that is unset, and as NSGO_CHANGES_KEY=value to $GITHUB_ENV, for scoped.sh in the steps after it, from the change EVENT names: a pull_request's merge commit against its first parent, a merge_group's GROUP_BASE..GROUP_HEAD, and true for everything else.
 set -euo pipefail
 : "${GITHUB_OUTPUT:=/dev/stdout}"
 : "${EVENT:=}"
@@ -105,12 +105,12 @@ while IFS= read -r path; do
       windows_ime=true ;;
   esac
   if [ "$windows_ime" = true ]; then
-    echo "$path can affect IME composition on Windows, so the windows job installs the input methods and runs the IME tests."
+    echo "$path can affect IME composition on Windows, so the Windows IME job runs on a hosted runner too."
     break
   fi
 done <<< "$changed"
 if [ "$windows_ime" = false ]; then
-  echo "::notice::No changed file can affect IME composition on Windows, so the windows job skips installing the input methods and the IME tests."
+  echo "::notice::No changed file can affect IME composition on Windows, so the Windows IME job skips a hosted runner."
 fi
 answer windows_ime "$windows_ime"
 
