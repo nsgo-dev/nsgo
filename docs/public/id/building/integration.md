@@ -16,6 +16,15 @@ apps:
     autostart: app.desktop
 ```
 
+Secara bawaan Flatpak tidak bisa membaca pengaturan ini: `desktop.LaunchAtLogin` mengembalikan jawaban terakhir portal selama aplikasi berjalan kali ini, dan false setelah dimulai ulang sampai aplikasi mengaturnya lagi. Untuk membaca keadaan di sistem, termasuk setelah perubahan di luar aplikasi, tambahkan folder autostart ke `finish-args` di salinan `flatpak/<id>.yml` Anda, karena setiap build menulis ulang file itu:
+
+```yaml
+finish-args:
+  - --filesystem=xdg-config/autostart:ro
+```
+
+`.flatpak` yang ditulis `nsgo build` tidak punya izin ini. Penggunanya bisa memberikannya dengan `flatpak override --user --filesystem=xdg-config/autostart:ro <id>`.
+
 ## Jenis file
 
 `file_types` mendaftarkan dokumen yang dibuka aplikasi, di macOS, Windows, Linux, iOS, Android, dan HarmonyOS:

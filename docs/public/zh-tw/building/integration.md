@@ -16,6 +16,15 @@ apps:
     autostart: app.desktop
 ```
 
+Flatpak 預設讀不到這個設定：`desktop.LaunchAtLogin` 回傳本次執行中 portal 的最後一次答覆，重新啟動後在應用程式重新設定之前回傳 false。要讀取系統裡的實際狀態（包括在應用程式外所做的變更），請在你自己保存的 `flatpak/<id>.yml` 副本的 `finish-args` 中加上自動啟動資料夾，因為每次建置都會重寫該檔案：
+
+```yaml
+finish-args:
+  - --filesystem=xdg-config/autostart:ro
+```
+
+`nsgo build` 產生的 `.flatpak` 沒有這項權限，使用者可以用 `flatpak override --user --filesystem=xdg-config/autostart:ro <id>` 授予。
+
 ## 檔案型別
 
 `file_types` 註冊應用程式能開啟的文件，支援 macOS、Windows、Linux、iOS、Android 和 HarmonyOS：

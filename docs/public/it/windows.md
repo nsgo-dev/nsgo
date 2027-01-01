@@ -149,7 +149,7 @@ warning := core.Text{ContentFunc: func() string {
 - `desktop.CursorPoint` legge la posizione del puntatore, anche fuori dall'app.
 - `desktop.IdleTime` dice da quanto l'utente non tocca tastiera o mouse; `desktop.WatchIdle` avvisa quando diventa inattivo e quando torna, come lo stato "assente" di un'app di chat.
 
-Nessuno dei due funziona nella maggior parte dei compositor Wayland, sui telefoni o sul web.
+Nessuno dei due funziona sui telefoni o sul web. Nella maggior parte dei compositor Wayland funziona solo `desktop.WatchIdle`: verifica `desktop.CanWatchIdle` e `desktop.CanReadIdleTime`.
 
 ## Schermo intero
 

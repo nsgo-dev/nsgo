@@ -149,7 +149,7 @@ warning := core.Text{ContentFunc: func() string {
 - `desktop.CursorPoint` 讀取指標位置，即使在應用程式之外。
 - `desktop.IdleTime` 說明使用者多久沒碰鍵盤和滑鼠；`desktop.WatchIdle` 在使用者離開和回來時回呼，就像聊天應用程式的"離開"狀態。
 
-大多數 Wayland 合成器、手機和 Web 都不支援。
+手機和 Web 都不支援。大多數 Wayland 合成器只支援 `desktop.WatchIdle`，請檢查 `desktop.CanWatchIdle` 和 `desktop.CanReadIdleTime`。
 
 ## 全屏
 

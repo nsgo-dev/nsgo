@@ -154,7 +154,7 @@ On Windows and Linux each window shows only the menu set in it, but a shortcut i
 cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 ```
 
-- `desktop.OnQuitRequest` can cancel or delay a quit, such as to ask about unsaved changes. `Forced()` is true at logout and when a Windows setup or uninstaller closes the app, when it cannot wait. `Restart()` is true when the app restarts afterwards, as `desktop.RequestRestart` and an update do.
+- `desktop.OnQuitRequest` can cancel or delay a quit, such as to ask about unsaved changes. `Forced()` is true at logout, when Linux ends the app with SIGTERM and when a Windows setup or uninstaller closes the app, when it cannot wait. `Restart()` is true when the app restarts afterwards, as `desktop.RequestRestart` and an update do.
 - `cx.OnKey` binds a keyboard shortcut; `core.KeyOptions` sets where it works.
 - `cx.OnOpenFiles` receives documents opened with the app.
 - `desktop.FrontmostApp` says which app is in front, for desktop pets and time trackers.

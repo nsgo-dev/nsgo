@@ -149,7 +149,7 @@ warning := core.Text{ContentFunc: func() string {
 - `desktop.CursorPoint` はアプリの外でもポインタの位置を読みます。
 - `desktop.IdleTime` はユーザーが最後にキーボードやマウスに触れてからの時間を返し、`desktop.WatchIdle` はチャットアプリの離席状態のように、離れたときと戻ったときに呼ばれます。
 
-ほとんどの Wayland コンポジタ、スマートフォン、Web では使えません。
+スマートフォンと Web では使えません。ほとんどの Wayland コンポジタでは `desktop.WatchIdle` だけが使えるので、`desktop.CanWatchIdle` と `desktop.CanReadIdleTime` を確かめてください。
 
 ## フルスクリーン
 

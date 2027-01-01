@@ -149,7 +149,7 @@ warning := core.Text{ContentFunc: func() string {
 - `desktop.CursorPoint`, uygulamanın dışında bile işaretçinin konumunu okur.
 - `desktop.IdleTime`, kullanıcının klavyeye veya fareye en son ne zaman dokunduğunu söyler; `desktop.WatchIdle`, bir sohbet uygulamasının uzakta durumu gibi, boşta kaldıklarında ve döndüklerinde haber verir.
 
-İkisi de çoğu Wayland bileşimcisinde, telefonlarda ve web'de çalışmaz.
+İkisi de telefonlarda ve web'de çalışmaz. Çoğu Wayland bileşimcisinde yalnızca `desktop.WatchIdle` çalışır: `desktop.CanWatchIdle` ve `desktop.CanReadIdleTime` değerlerini kontrol edin.
 
 ## Tam ekran
 

@@ -16,6 +16,15 @@ apps:
     autostart: app.desktop
 ```
 
+Flatpak은 기본적으로 이 설정을 읽을 수 없습니다. `desktop.LaunchAtLogin`은 이번 실행에서 포털이 마지막으로 준 응답을 돌려주고, 다시 시작한 뒤에는 앱이 다시 설정할 때까지 false를 돌려줍니다. 앱 밖에서 바뀐 경우까지 시스템의 상태를 읽으려면, 빌드할 때마다 파일이 새로 쓰이므로 따로 복사해 둔 `flatpak/<id>.yml`의 `finish-args`에 자동 시작 폴더를 추가하세요.
+
+```yaml
+finish-args:
+  - --filesystem=xdg-config/autostart:ro
+```
+
+`nsgo build`가 만드는 `.flatpak`에는 이 권한이 없습니다. 사용자는 `flatpak override --user --filesystem=xdg-config/autostart:ro <id>`로 허용할 수 있습니다.
+
 ## 파일 형식
 
 `file_types`는 macOS, Windows, Linux, iOS, Android, HarmonyOS에서 앱이 여는 문서를 등록합니다.

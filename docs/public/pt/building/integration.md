@@ -16,6 +16,15 @@ apps:
     autostart: app.desktop
 ```
 
+Por padrão, um Flatpak não consegue ler a configuração: `desktop.LaunchAtLogin` devolve a última resposta do portal nesta execução e, depois de reiniciar, false até o app defini-la de novo. Para ler o que o sistema tem, inclusive após uma mudança fora do app, adicione a pasta de inicialização automática a `finish-args` na sua cópia de `flatpak/<id>.yml`, pois cada build reescreve esse arquivo:
+
+```yaml
+finish-args:
+  - --filesystem=xdg-config/autostart:ro
+```
+
+O `.flatpak` que `nsgo build` grava não tem essa permissão. O usuário pode concedê-la com `flatpak override --user --filesystem=xdg-config/autostart:ro <id>`.
+
 ## Tipos de arquivo
 
 `file_types` registra os documentos que o app abre, no macOS, Windows, Linux, iOS, Android e HarmonyOS:

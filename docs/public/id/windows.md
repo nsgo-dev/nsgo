@@ -149,7 +149,7 @@ warning := core.Text{ContentFunc: func() string {
 - `desktop.CursorPoint` membaca posisi penunjuk, bahkan di luar aplikasi.
 - `desktop.IdleTime` memberi tahu berapa lama pengguna tidak menyentuh keyboard atau mouse; `desktop.WatchIdle` memberi kabar saat mereka menganggur dan kembali, seperti status "pergi" di aplikasi chat.
 
-Keduanya tidak berfungsi di sebagian besar compositor Wayland, ponsel, atau web.
+Keduanya tidak berfungsi di ponsel atau web. Di sebagian besar compositor Wayland hanya `desktop.WatchIdle` yang berfungsi: periksa `desktop.CanWatchIdle` dan `desktop.CanReadIdleTime`.
 
 ## Layar penuh
 

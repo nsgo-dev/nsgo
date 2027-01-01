@@ -16,6 +16,15 @@ apps:
     autostart: app.desktop
 ```
 
+Flatpak 默认读不到这个设置：`desktop.LaunchAtLogin` 返回本次运行中 portal 的最后一次答复，重启后在应用重新设置之前返回 false。要读取系统里的实际状态（包括在应用外所做的更改），请在你自己保存的 `flatpak/<id>.yml` 副本的 `finish-args` 中加上自启动目录，因为每次构建都会重写该文件：
+
+```yaml
+finish-args:
+  - --filesystem=xdg-config/autostart:ro
+```
+
+`nsgo build` 生成的 `.flatpak` 没有这项权限，用户可以用 `flatpak override --user --filesystem=xdg-config/autostart:ro <id>` 授予。
+
 ## 文件类型
 
 `file_types` 注册应用能打开的文档，支持 macOS、Windows、Linux、iOS、Android 和 HarmonyOS：

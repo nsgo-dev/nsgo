@@ -16,6 +16,15 @@ apps:
     autostart: app.desktop
 ```
 
+Mặc định Flatpak không đọc được cài đặt này: `desktop.LaunchAtLogin` trả về câu trả lời cuối cùng của portal trong lần chạy này, và false sau khi khởi động lại cho đến khi ứng dụng đặt lại. Để đọc trạng thái của hệ thống, kể cả sau thay đổi bên ngoài ứng dụng, hãy thêm thư mục tự khởi động vào `finish-args` trong bản sao `flatpak/<id>.yml` của bạn, vì mỗi lần build đều ghi lại tệp đó:
+
+```yaml
+finish-args:
+  - --filesystem=xdg-config/autostart:ro
+```
+
+Tệp `.flatpak` do `nsgo build` ghi ra không có quyền này. Người dùng có thể cấp bằng `flatpak override --user --filesystem=xdg-config/autostart:ro <id>`.
+
 ## Loại tệp
 
 `file_types` đăng ký các tài liệu mà ứng dụng mở, trên macOS, Windows, Linux, iOS, Android và HarmonyOS:

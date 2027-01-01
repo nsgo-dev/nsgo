@@ -16,6 +16,15 @@ apps:
     autostart: app.desktop
 ```
 
+Bir Flatpak varsayılan olarak ayarı okuyamaz: `desktop.LaunchAtLogin` portalın bu çalıştırmadaki son yanıtını, yeniden başlatmadan sonra ise uygulama ayarı yeniden yapana kadar false döndürür. Uygulama dışındaki değişiklikler dahil sistemdeki durumu okumak için otomatik başlatma klasörünü kendi `flatpak/<id>.yml` kopyanızdaki `finish-args` listesine ekleyin; her derleme bu dosyayı yeniden yazar:
+
+```yaml
+finish-args:
+  - --filesystem=xdg-config/autostart:ro
+```
+
+`nsgo build` komutunun yazdığı `.flatpak` bu izne sahip değildir. Kullanıcısı izni `flatpak override --user --filesystem=xdg-config/autostart:ro <id>` ile verebilir.
+
 ## Dosya türleri
 
 `file_types`, uygulamanın açtığı belgeleri macOS, Windows, Linux, iOS, Android ve HarmonyOS'ta kaydeder:

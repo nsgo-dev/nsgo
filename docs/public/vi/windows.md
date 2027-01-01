@@ -149,7 +149,7 @@ warning := core.Text{ContentFunc: func() string {
 - `desktop.CursorPoint` đọc vị trí con trỏ, kể cả ngoài ứng dụng.
 - `desktop.IdleTime` cho biết người dùng đã không chạm bàn phím hay chuột bao lâu; `desktop.WatchIdle` báo khi họ rảnh và khi quay lại, như trạng thái vắng mặt của ứng dụng chat.
 
-Cả hai đều không hoạt động trên hầu hết compositor Wayland, điện thoại hay web.
+Cả hai đều không hoạt động trên điện thoại hay web. Trên hầu hết compositor Wayland chỉ `desktop.WatchIdle` hoạt động: hãy kiểm tra `desktop.CanWatchIdle` và `desktop.CanReadIdleTime`.
 
 ## Toàn màn hình
 
