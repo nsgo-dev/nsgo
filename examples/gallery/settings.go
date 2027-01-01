@@ -138,11 +138,18 @@ const warmDusk = "warmDusk"
 
 // showTheme gives cx the built-in theme named.
 func showTheme(cx *core.Scope, name string) {
+	theme := core.DefaultTheme()
 	if name == warmDusk {
-		cx.SetTheme(ui.WarmDuskTheme())
-		return
+		theme = ui.WarmDuskTheme()
 	}
-	cx.SetTheme(core.DefaultTheme())
+	for _, palette := range []*core.Palette{&theme.Light, &theme.Dark} {
+		palette.SetColor("catalogSecondary", palette.Text.Faded(0.76))
+		if cx.Env().OS() == core.OSAndroid {
+			palette.SetColor("tabBarBackground", palette.Surface)
+			palette.SetColor("tabBarIdle", palette.Text.Faded(0.76))
+		}
+	}
+	cx.SetTheme(theme)
 }
 
 // rememberTheme shows the built-in theme chosen last time.

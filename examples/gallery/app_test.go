@@ -193,6 +193,44 @@ func TestTabShellBlursHiddenInput(t *testing.T) {
 	}
 }
 
+func TestAndroidCatalogBar(t *testing.T) {
+	if target := nsgotest.Target(); target != "" && target != "android" {
+		t.Skip("requires Android navigation")
+	}
+	a := nsgotest.Start(t, Root, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, Locale: "en-US"}))
+	bar := a.Find("id:tab-bar")
+	if got := bar.NativeProps["background"]; got != float64(core.DefaultTheme().Light.Surface) {
+		t.Fatalf("unexpected tab bar background %v", got)
+	}
+}
+
+func TestPhoneCatalog(t *testing.T) {
+	a := startPhone(t)
+	a.Press("id:toggle-Actions")
+	if a.Exists("id:nav-Button") {
+		t.Fatal("collapsed group still interactive")
+	}
+	a.Press("id:toggle-Actions")
+	a.Press("id:nav-Button")
+	a.Back()
+	a.Press("id:search-components")
+	a.Type("id:search-dialog >> role:textbox", "datatable")
+	a.Key("enter")
+	a.FastForward(time.Second)
+	a.Find("id:screen-DataTable")
+	a.Back()
+	openTab(a, recentTab())
+	a.Find("id:recent-DataTable")
+	a.Press("id:recent-Button")
+	a.Back()
+	a.Find("id:recent-page")
+	a.Press("id:clear-recent")
+	if a.Exists("id:recent-Button") {
+		t.Fatal("recent demo was kept after clearing")
+	}
+	a.Find("id:recent-empty")
+}
+
 // TestPhoneTabs shows the tabs and the settings at the bottom, and the
 // settings' theme.
 func TestPhoneTabs(t *testing.T) {
@@ -203,8 +241,8 @@ func TestPhoneTabs(t *testing.T) {
 		t.Fatalf("the bars are %v", bars)
 	}
 	items, ok := bars[0].NativeProps["items"].([]any)
-	if !ok || len(items) != len(tabs)+1 {
-		t.Fatalf("tab bar items = %v (%T), want %d items", bars[0].NativeProps["items"], bars[0].NativeProps["items"], len(tabs)+1)
+	if !ok || len(items) != len(tabs)+2 {
+		t.Fatalf("tab bar items = %v (%T), want %d items", bars[0].NativeProps["items"], bars[0].NativeProps["items"], len(tabs)+2)
 	}
 	openPhone(app, "Checkbox")
 	app.Back()
