@@ -21,6 +21,7 @@ import android.util.Log;
 import android.util.SparseArray;
 import android.view.ContextThemeWrapper;
 import android.view.Display;
+import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
@@ -293,7 +294,7 @@ final class Overlays {
         return new ContextThemeWrapper(base, theme != 0 ? theme : android.R.style.Theme_DeviceDefault_NoActionBar);
     }
 
-    /** The display's usable area in pixels: without the system bars and the cutout from API 30, the whole display before. */
+    /** The display's usable area in pixels: without the system bars and the cutout from API 30, without the cutout on API 29, as the system keeps the window out of it there without telling the app, and the whole display before. */
     private static Rect usable(WindowManager windows) {
         if (Build.VERSION.SDK_INT >= 30) {
             WindowMetrics m = windows.getCurrentWindowMetrics();
@@ -308,7 +309,15 @@ final class Overlays {
         }
         DisplayMetrics metrics = new DisplayMetrics();
         windows.getDefaultDisplay().getRealMetrics(metrics);
-        return new Rect(0, 0, metrics.widthPixels, metrics.heightPixels);
+        Rect r = new Rect(0, 0, metrics.widthPixels, metrics.heightPixels);
+        DisplayCutout cutout = Build.VERSION.SDK_INT >= 29 ? windows.getDefaultDisplay().getCutout() : null;
+        if (cutout != null) {
+            r.left += cutout.getSafeInsetLeft();
+            r.top += cutout.getSafeInsetTop();
+            r.right -= cutout.getSafeInsetRight();
+            r.bottom -= cutout.getSafeInsetBottom();
+        }
+        return r;
     }
 
     /**

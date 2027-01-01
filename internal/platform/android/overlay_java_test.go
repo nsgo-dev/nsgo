@@ -61,6 +61,12 @@ func TestOverlayJava(t *testing.T) {
 	for _, name := range []string{"Overlays.java", "OverlayService.java", "NsgoActivity.java", "Protocol.java"} {
 		args = append(args, filepath.Join(runtime, name))
 	}
+	for _, path := range args[5:] {
+		// The test cache sees what the test opens, not what javac reads.
+		if _, err := os.ReadFile(path); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if out, err := exec.CommandContext(t.Context(), javac, args...).CombinedOutput(); err != nil {
 		t.Fatalf("javac: %v\n%s", err, out)
 	}

@@ -4,3 +4,4 @@
 - Call `OnEnd` again for an Android overlay refused as it opens, which also blocked opening another. (#5665 by @oneo-me)
 - Deliver touches and other input to Android overlays again. (#5665 by @oneo-me)
 - Draw text in Android overlays again. (#5665 by @oneo-me)
+- Keep an Android 10 overlay clear of the display cutout in the frame it reports. (#5665 by @oneo-me)

@@ -133,14 +133,16 @@ public final class OverlayCheck {
         // Rotated with a cutout on its left, it keeps what fits, and takes its size again as the display turns back.
         FakeSystem.bounds = new Rect(0, 0, 2000, 1000);
         FakeSystem.insets = Insets.of(120, 0, 0, 40);
+        FakeSystem.cutout = Insets.of(120, 0, 0, 0);
         first.overlays.fit(view);
         int height = sdk >= 30 ? 960 : 1000;
-        window(view, sdk >= 30 ? 120 : 100, 0, 900, height);
+        window(view, sdk >= 29 ? 120 : 100, 0, 900, height);
         int updates = FakeSystem.updated;
         first.overlays.fit(view);
         equal(FakeSystem.updated, updates);
         FakeSystem.bounds = new Rect(0, 0, 1000, 2000);
         FakeSystem.insets = Insets.of(0, 100, 0, 50);
+        FakeSystem.cutout = null;
         first.overlays.fit(view);
         window(view, 100, top, 900, 1200);
         close();

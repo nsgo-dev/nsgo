@@ -39,6 +39,8 @@ public final class FakeSystem {
     public static boolean notified;
     public static Rect bounds;
     public static Insets insets;
+    /** What the display's cutout alone takes of insets, or null where it has none. */
+    public static Insets cutout;
     public static Context app;
 
     private FakeSystem() {}
@@ -57,6 +59,7 @@ public final class FakeSystem {
         service = null;
         bounds = new Rect(0, 0, 1000, 2000);
         insets = Insets.of(0, 100, 0, 50);
+        cutout = null;
         app = new Context();
     }
 
