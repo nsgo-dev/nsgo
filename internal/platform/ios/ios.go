@@ -3355,6 +3355,10 @@ func ignoreHandledTaps(event objc.ID) {
 // ancestor.
 func touchesBegan(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 	v := views[self]
+	if v != nil && v.container == self {
+		apple.Super(self, cmd, touches, event)
+		return
+	}
 	if v != nil && !iosInputAllowed(v.surface.window, event) {
 		return
 	}
@@ -3405,7 +3409,7 @@ const longPressSlop = 10
 // drag is no long press of the view under where it began.
 func touchesMoved(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 	v := views[self]
-	if v == nil || !v.pressable() {
+	if v == nil || v.container == self || !v.pressable() {
 		apple.Super(self, cmd, touches, event)
 		return
 	}
@@ -3420,6 +3424,10 @@ func touchesMoved(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 
 func touchesCancelled(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 	v := views[self]
+	if v != nil && v.container == self {
+		apple.Super(self, cmd, touches, event)
+		return
+	}
 	if v != nil && !iosInputAllowed(v.surface.window, event) {
 		return
 	}
@@ -3434,6 +3442,10 @@ func touchesCancelled(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 
 func touchesEnded(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 	v := views[self]
+	if v != nil && v.container == self {
+		apple.Super(self, cmd, touches, event)
+		return
+	}
 	if v != nil && !iosInputAllowed(v.surface.window, event) {
 		return
 	}

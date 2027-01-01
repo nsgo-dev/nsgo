@@ -68,7 +68,7 @@ func pressMethods() []objc.MethodDef {
 	return []objc.MethodDef{
 		{Cmd: sel("pressesBegan:withEvent:"), Fn: func(self objc.ID, cmd objc.SEL, presses, event objc.ID) {
 			v := views[self]
-			if v == nil || !v.selects(presses) {
+			if v == nil || v.native != self || !v.selects(presses) {
 				apple.Super(self, cmd, presses, event)
 				return
 			}
@@ -81,7 +81,7 @@ func pressMethods() []objc.MethodDef {
 		}},
 		{Cmd: sel("pressesEnded:withEvent:"), Fn: func(self objc.ID, cmd objc.SEL, presses, event objc.ID) {
 			v := views[self]
-			if v == nil || !v.selects(presses) {
+			if v == nil || v.native != self || !v.selects(presses) {
 				apple.Super(self, cmd, presses, event)
 				return
 			}
@@ -94,7 +94,7 @@ func pressMethods() []objc.MethodDef {
 		}},
 		{Cmd: sel("pressesCancelled:withEvent:"), Fn: func(self objc.ID, cmd objc.SEL, presses, event objc.ID) {
 			v := views[self]
-			if v == nil || !v.selects(presses) {
+			if v == nil || v.native != self || !v.selects(presses) {
 				apple.Super(self, cmd, presses, event)
 				return
 			}
@@ -123,7 +123,7 @@ func keyboardResponderMethods() []objc.MethodDef {
 	return []objc.MethodDef{
 		{Cmd: sel("canBecomeFirstResponder"), Fn: func(self objc.ID, _ objc.SEL) bool {
 			v := views[self]
-			return v != nil && !onTV() && v.focusable()
+			return v != nil && v.native == self && !onTV() && v.focusable()
 		}},
 		{Cmd: sel("becomeFirstResponder"), Fn: becomeKeyboardResponder},
 		{Cmd: sel("resignFirstResponder"), Fn: resignKeyboardResponder},
@@ -132,7 +132,7 @@ func keyboardResponderMethods() []objc.MethodDef {
 
 func becomeKeyboardResponder(self objc.ID, cmd objc.SEL) bool {
 	ok := apple.SendSuper[bool](self, cmd)
-	if v := views[self]; ok && v != nil && !onTV() && v.focusable() {
+	if v := views[self]; ok && v != nil && v.native == self && !onTV() && v.focusable() {
 		v.surface.focused = v
 		v.dispatch(driver.EventFocus)
 		v.surface.nativeFocusCame(v)
@@ -143,7 +143,7 @@ func becomeKeyboardResponder(self objc.ID, cmd objc.SEL) bool {
 func resignKeyboardResponder(self objc.ID, cmd objc.SEL) bool {
 	ok := apple.SendSuper[bool](self, cmd)
 	// A component moving the focus into its own views keeps the element's (nativefocus.go).
-	if v := views[self]; ok && v != nil && !onTV() && v.surface.focused == v && v.surface.nativeHanding != v {
+	if v := views[self]; ok && v != nil && v.native == self && !onTV() && v.surface.focused == v && v.surface.nativeHanding != v {
 		v.surface.focused = nil
 		v.dispatch(driver.EventBlur)
 	}
