@@ -47,6 +47,14 @@ func appleLinkPlatform(sys *appleOS) applelink.Platform {
 	return applelink.IOS
 }
 
+// linksWithoutXcode reports whether env's builds link Apple's programs with Go's own linker.
+func linksWithoutXcode(env []string) bool { return goCommand(env) != "go" }
+
+// extensionLdflags links an app extension that is a Go program of its own. Its entry point is Go's, which App Store Connect refuses, but it refuses any app built without Apple's SDK.
+func extensionLdflags(p *project) string {
+	return applelink.Ldflags(applelink.IOS, p.IOSMinimum())
+}
+
 // checkBuildsWithoutXcode refuses what of p's app for sys only Xcode builds, all of it at once.
 func checkBuildsWithoutXcode(p *project, sys *appleOS, simulator bool) error {
 	target := sys.target
@@ -69,8 +77,6 @@ func checkBuildsWithoutXcode(p *project, sys *appleOS, simulator bool) error {
 		add(len(p.WidgetsOn("ios")) > 0, "widgets")
 		add(p.LiveActivities.Enabled, "live_activities")
 		add(len(p.Intents) > 0, "intents")
-		add(p.iosShares(), "apple.share_types")
-		add(p.iosKeyboard(), "keyboard")
 		add(p.iosAssetPacks(), "mobile.asset_packs")
 	}
 	if len(needs) > 0 {

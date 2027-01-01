@@ -90,6 +90,20 @@ func init() { shareextension.Register() }
 func main() {}
 `
 
+// shareProgram is the extension's main package where there is no Xcode to link an archive.
+const shareProgram = `package main
+
+import (
+	"runtime"
+
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/shareextension"
+)
+
+func init() { runtime.LockOSThread() }
+
+func main() { shareextension.Main() }
+`
+
 // addIOSShare builds a small Go host using only extension-safe Foundation and UIKit APIs. Go builds it as a static library, which clang links into an executable whose entry point is Foundation's NSExtensionMain, as Xcode links an app extension: App Store Connect rejects an extension whose entry point is anything else (#2718).
 func addIOSShare(ctx context.Context, p *project, app string, env []string, simulator bool) error {
 	if !p.iosShares() {
@@ -102,27 +116,29 @@ func addIOSShare(ctx context.Context, p *project, app string, env []string, simu
 	}
 	defer os.RemoveAll(dir)
 	source := filepath.Join(dir, "main.go")
-	if err := os.WriteFile(source, []byte(shareMain), 0o600); err != nil {
+	code := shareMain
+	if linksWithoutXcode(env) {
+		code = shareProgram
+	}
+	if err := os.WriteFile(source, []byte(code), 0o600); err != nil {
 		return err
 	}
 	appex := iosSharePath(app)
 	if err := os.MkdirAll(appex, 0o755); err != nil {
 		return err
 	}
-	archive := filepath.Join(dir, "share.a")
-	if err := goTool(ctx, p.Dir, env, "build", "-trimpath", "-buildvcs=false", "-buildmode=c-archive", "-ldflags", "-s -w", "-o", archive, source); err != nil {
-		return err
-	}
-	cc := envValue(env, "CC")
-	if len(cc) == 0 {
-		return fmt.Errorf("the share extension needs CC in the build environment")
-	}
 	executable := filepath.Join(appex, shareExecutable)
-	if err := run(ctx, cc[0], shareLinkArgs(cc[1:], archive, executable)...); err != nil {
-		return err
+	if linksWithoutXcode(env) {
+		err = goTool(ctx, p.Dir, env, "build", "-trimpath", "-buildvcs=false", "-ldflags", "-s -w "+extensionLdflags(p), "-o", executable, source)
+	} else {
+		archive := filepath.Join(dir, "share.a")
+		if err := goTool(ctx, p.Dir, env, "build", "-trimpath", "-buildvcs=false", "-buildmode=c-archive", "-ldflags", "-s -w", "-o", archive, source); err != nil {
+			return err
+		}
+		err = linkExtension(ctx, env, archive, executable)
 	}
-	if err := checkShareEntry(executable); err != nil {
-		return err
+	if err != nil {
+		return fmt.Errorf("share extension: %w", err)
 	}
 	platform, err := appleBuildInfo(ctx, iOS, simulator)
 	if err != nil {
@@ -240,6 +256,18 @@ func envValue(env []string, name string) []string {
 // shareEntry is the entry point App Store Connect requires of an app extension's executable (error 90898).
 const shareEntry = "_NSExtensionMain"
 
+// linkExtension links the Go archive into the extension's executable with Xcode's clang, and checks where it starts.
+func linkExtension(ctx context.Context, env []string, archive, executable string) error {
+	cc := envValue(env, "CC")
+	if len(cc) == 0 {
+		return errors.New("linking needs CC in the build environment")
+	}
+	if err := run(ctx, cc[0], shareLinkArgs(cc[1:], archive, executable)...); err != nil {
+		return err
+	}
+	return checkShareEntry(executable)
+}
+
 // shareLinkArgs are clang's arguments that link the Go archive into the extension's executable: the whole archive, as nothing else refers to it and its initializer starts Go's runtime, with NSExtensionMain as the entry point and only the APIs an app extension may use. The frameworks are what Go's runtime and net link (iosLinked); Go's runtime objects target a newer OS than the minimum, a warning -w silences.
 func shareLinkArgs(flags []string, archive, out string) []string {
 	args := append(slices.Clone(flags), "-fapplication-extension", "-Wl,-application_extension", "-Wl,-e,"+shareEntry,
@@ -254,13 +282,13 @@ func shareLinkArgs(flags []string, archive, out string) []string {
 func checkShareEntry(path string) error {
 	got, err := machoEntrySymbol(path)
 	if errors.Is(err, errNoMachoMain) {
-		return fmt.Errorf("the share extension %s has no LC_MAIN entry point; App Store Connect requires %s", filepath.Base(path), shareEntry)
+		return fmt.Errorf("%s has no LC_MAIN entry point; App Store Connect requires %s", filepath.Base(path), shareEntry)
 	}
 	if err != nil {
-		return fmt.Errorf("the share extension %s: %w", filepath.Base(path), err)
+		return fmt.Errorf("%s: %w", filepath.Base(path), err)
 	}
 	if got != shareEntry {
-		return fmt.Errorf("the share extension's entry point is %s, not %s, which App Store Connect requires", got, shareEntry)
+		return fmt.Errorf("its entry point is %s, not %s, which App Store Connect requires", got, shareEntry)
 	}
 	return nil
 }

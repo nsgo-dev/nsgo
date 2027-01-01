@@ -38,7 +38,7 @@ Linux 和 Windows 只用 Go 就能构建、签名并发布 macOS、iOS 和 tvOS 
 以下情况仍需要装有 Xcode 的 Mac：
 
 - watchOS、模拟器，以及在设备上启动应用
-- 带有小组件、实时活动、App Intents、应用内购买、年龄范围检查、资源包、分享扩展或键盘扩展的 iOS 应用，以及任何启用 `build.cgo` 的应用
+- 带有小组件、实时活动、App Intents、应用内购买、年龄范围检查或资源包的 iOS 应用，以及任何启用 `build.cgo` 的应用
 - 向 App Store 上传 iOS 和 tvOS 应用：商店要求用 Apple 的 SDK 构建，而不用它的构建不会声称用过
 
 [Icon Composer 图标](configuration.md)的编译结果与在 Mac 上相同，只有 26 以前的系统显示的平面图标没有玻璃的光影。工具无法编译某个图标时，会给出警告并改用 PNG 或 SVG。

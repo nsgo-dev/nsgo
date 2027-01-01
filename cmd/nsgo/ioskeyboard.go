@@ -81,8 +81,9 @@ func iosKeyboardInfo(p *project, platform map[string]any) map[string]any {
 }
 
 // addIOSKeyboard compiles keyboard.main as an iOS static archive with an
-// injected init overlay, links it into PlugIns/Keyboard.appex/Keyboard with
-// _NSExtensionMain as entry point, writes Info.plist and resources, and ad-hoc
+// injected init overlay and links it into PlugIns/Keyboard.appex/Keyboard with
+// _NSExtensionMain as entry point, or without Xcode builds it as the program it
+// is, whose RunKeyboard enters NSExtensionMain. It writes Info.plist and resources, and ad-hoc
 // signs it for the simulator.
 func addIOSKeyboard(ctx context.Context, p *project, app string, env []string, simulator bool) error {
 	if !p.iosKeyboard() {
@@ -95,31 +96,36 @@ func addIOSKeyboard(ctx context.Context, p *project, app string, env []string, s
 	}
 	defer os.RemoveAll(dir)
 
-	pkgDir, err := keyboardPackageDir(ctx, p, env)
-	if err != nil {
-		return err
-	}
-	overlaySrc := filepath.Join(dir, "zz_nsgo_keyboard_ios.go")
-	if err := os.WriteFile(overlaySrc, []byte(iosKeyboardOverlay), 0o600); err != nil {
-		return err
-	}
-	overlayFile, err := writeKeyboardOverlay(dir, pkgDir, "zz_nsgo_keyboard_ios.go", overlaySrc)
-	if err != nil {
-		return err
-	}
-
 	appex := iosKeyboardPath(app)
 	if err := os.MkdirAll(appex, 0o755); err != nil {
 		return err
 	}
-	archive := filepath.Join(dir, "keyboard.a")
+	executable := filepath.Join(appex, keyboardExecutable)
+	out := executable
+	var mode []string
+	if !linksWithoutXcode(env) {
+		pkgDir, err := keyboardPackageDir(ctx, p, env)
+		if err != nil {
+			return err
+		}
+		overlaySrc := filepath.Join(dir, "zz_nsgo_keyboard_ios.go")
+		if err := os.WriteFile(overlaySrc, []byte(iosKeyboardOverlay), 0o600); err != nil {
+			return err
+		}
+		overlayFile, err := writeKeyboardOverlay(dir, pkgDir, "zz_nsgo_keyboard_ios.go", overlaySrc)
+		if err != nil {
+			return err
+		}
+		out = filepath.Join(dir, "keyboard.a")
+		mode = []string{"-overlay", overlayFile, "-buildmode=c-archive"}
+	}
 	tags, err := goTags(ctx, p, env)
 	if err != nil {
 		return err
 	}
 	tags = append(tags, "nsgokeyboard")
 	args := append([]string{"build"}, tagsArgs(tags)...)
-	args = append(args, "-overlay", overlayFile, "-buildmode=c-archive")
+	args = append(args, mode...)
 	var ldflags []string
 	if p.Release {
 		args = append(args, "-trimpath", "-buildvcs=false")
@@ -132,21 +138,18 @@ func addIOSKeyboard(ctx context.Context, p *project, app string, env []string, s
 		allFlags = append(allFlags, "-X "+corePath+".appRelease=1")
 	}
 	allFlags = append(allFlags, ldflags...)
-	args = append(args, "-ldflags", strings.Join(allFlags, " "), "-o", archive, "--", p.Keyboard.Main)
+	if linksWithoutXcode(env) {
+		allFlags = append(allFlags, extensionLdflags(p))
+	}
+	args = append(args, "-ldflags", strings.Join(allFlags, " "), "-o", out, "--", p.Keyboard.Main)
 	if err := goTool(ctx, p.Dir, env, args...); err != nil {
 		return fmt.Errorf("keyboard: %s: %w", p.Keyboard.Main, err)
 	}
 
-	cc := envValue(env, "CC")
-	if len(cc) == 0 {
-		return fmt.Errorf("the keyboard extension needs CC in the build environment")
-	}
-	executable := filepath.Join(appex, keyboardExecutable)
-	if err := run(ctx, cc[0], shareLinkArgs(cc[1:], archive, executable)...); err != nil {
-		return err
-	}
-	if err := checkShareEntry(executable); err != nil {
-		return fmt.Errorf("keyboard extension: %w", err)
+	if !linksWithoutXcode(env) {
+		if err := linkExtension(ctx, env, out, executable); err != nil {
+			return fmt.Errorf("keyboard extension: %w", err)
+		}
 	}
 	if err := copyResources(p, appex); err != nil {
 		return err

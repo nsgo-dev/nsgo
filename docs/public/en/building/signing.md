@@ -42,7 +42,7 @@ Linux and Windows build, sign and ship macOS, iOS and tvOS apps with Go alone, w
 These still need a Mac with Xcode:
 
 - watchOS, the simulators, and starting an app on a device
-- iOS apps with widgets, Live Activities, App Intents, in-app purchases, age range checks, asset packs, or a share or keyboard extension, and any app with `build.cgo`
+- iOS apps with widgets, Live Activities, App Intents, in-app purchases, age range checks or asset packs, and any app with `build.cgo`
 - iOS and tvOS uploads to the App Store, which asks for packages built with Apple's SDK: a build without it names none
 
 An [Icon Composer icon](configuration.md) compiles as on a Mac. Only its flat form, which systems before 26 show, lacks the glass's light. Where the tool cannot compile one, the PNG or SVG stands in with a warning.

@@ -248,7 +248,7 @@ func buildIOSApp(ctx context.Context, p *project, sys *appleOS, dir string, simu
 	if err != nil {
 		return "", err
 	}
-	if goCommand(env) != "go" {
+	if linksWithoutXcode(env) {
 		minimum, err := p.appleMinimum(sys)
 		if err != nil {
 			return "", err

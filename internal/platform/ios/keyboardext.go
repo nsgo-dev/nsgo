@@ -5,6 +5,7 @@ package ios
 import (
 	"errors"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/appextension"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 )
 
@@ -62,7 +64,9 @@ func StartKeyboardExtension(mainFn func()) {
 // RunKeyboard stores the keyboard factory and options and registers
 // NSGoKeyboardController. Inside a Keyboard.appex extension started via
 // StartKeyboardExtension, RunKeyboard signals readiness and blocks while
-// NSExtensionMain runs UIKit on the main thread.
+// NSExtensionMain runs UIKit on the main thread. In an extension that is a Go
+// program of its own, as builds without Xcode make it, RunKeyboard runs
+// NSExtensionMain itself.
 func RunKeyboard(makeSession keyboardSessionFactory, opts driver.KeyboardRuntimeOptions) error {
 	if makeSession == nil {
 		return errors.New("nsgo: nil keyboard factory")
@@ -82,6 +86,10 @@ func RunKeyboard(makeSession keyboardSessionFactory, opts driver.KeyboardRuntime
 		select {}
 	}
 	registerKeyboardController()
+	path := objc.ID(apple.Class("NSBundle")).Send(sel("mainBundle")).Send(sel("bundlePath"))
+	if strings.HasSuffix(apple.GoString(path), ".appex") {
+		appextension.Main()
+	}
 	return nil
 }
 

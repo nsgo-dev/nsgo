@@ -32,10 +32,8 @@ func TestChecksBuildsWithoutXcode(t *testing.T) {
 	if err == nil {
 		t.Fatal("an app with Xcode's parts builds without it")
 	}
-	for _, key := range []string{"live_activities", "apple.share_types", "keyboard"} {
-		if !strings.Contains(err.Error(), key) {
-			t.Errorf("%q does not name %s", err, key)
-		}
+	if !strings.Contains(err.Error(), "live_activities") || strings.Contains(err.Error(), "share_types") {
+		t.Errorf("%q names the wrong parts", err)
 	}
 	// What only iOS has is left out on an Apple TV.
 	if err := checkBuildsWithoutXcode(p, tvOS, false); err != nil {
@@ -133,6 +131,42 @@ func TestLinkWithoutXcode(t *testing.T) {
 			if lib != "/usr/lib/libSystem.B.dylib" && lib != "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation" && lib != "/System/Library/Frameworks/Security.framework/Security" && lib != "/usr/lib/libresolv.9.dylib" {
 				t.Errorf("links %s", lib)
 			}
+		}
+	}
+}
+
+// Share and keyboard extensions are programs that Go's linker links, with no C toolchain.
+func TestExtensionsLinkWithoutXcode(t *testing.T) {
+	fullmatrix.Needs(t, "ios/arm64")
+	keyOnNSGo(t, "ios/arm64")
+	setMacHost(t, false)
+	p, err := load("../../examples/keyboard")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Apple.ShareTypes = []string{"public.url"}
+	env, err := appleLinkEnv(t.Context(), p.Dir, iOS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := t.TempDir()
+	if err := addIOSShare(t.Context(), p, app, env, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := addIOSKeyboard(t.Context(), p, app, env, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(iosSharePath(app), shareExecutable), filepath.Join(iosKeyboardPath(app), keyboardExecutable)} {
+		f, err := macho.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.Type != macho.TypeExec {
+			t.Errorf("%s is a %v", path, f.Type)
+		}
+		f.Close()
+		if _, err := os.Stat(filepath.Join(filepath.Dir(path), "Info.plist")); err != nil {
+			t.Error(err)
 		}
 	}
 }
