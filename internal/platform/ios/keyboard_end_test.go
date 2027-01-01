@@ -156,7 +156,7 @@ func TestTapPutsKeyboardAwayAndPresses(t *testing.T) {
 	}
 	app.Type("id:amount", "42")
 	if !keyboard(true) {
-		t.Skip("the simulator shows no software keyboard")
+		noSoftwareKeyboard(t)
 	}
 	app.Post(func() { ref.ScrollToEnd(false) })
 	app.Settle()
