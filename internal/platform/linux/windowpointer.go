@@ -21,6 +21,8 @@ var (
 	cairoRegionUnionRectangle func(region uintptr, r *cairoRectInt) int32
 	cairoRegionFromRectangles func(rects *cairoRectInt, count int32) uintptr
 	cairoRegionDestroy        func(region uintptr)
+
+	cbWindowPointerLayout uintptr
 )
 
 // cairoRectInt is cairo_rectangle_int_t.
@@ -33,6 +35,8 @@ type windowInput struct {
 	set   bool
 	stale bool
 	rects []cairoRectInt
+	// watched is the surface whose layouts mark the region stale.
+	watched uintptr
 }
 
 // bindWindowPointer registers the input region's bindings; bind calls it.
@@ -43,6 +47,15 @@ func bindWindowPointer() {
 	purego.RegisterLibFunc(&cairoRegionUnionRectangle, cairoLib, "cairo_region_union_rectangle")
 	purego.RegisterLibFunc(&cairoRegionFromRectangles, cairoLib, "cairo_region_create_rectangles")
 	purego.RegisterLibFunc(&cairoRegionDestroy, cairoLib, "cairo_region_destroy")
+	cbWindowPointerLayout = newCallback(windowPointerLayout)
+}
+
+// windowPointerLayout has a window set its region again in the frame that laid it out: GTK sets its own whenever it allocates the window, such as for a new title, even where the content keeps its size and would not draw.
+func windowPointerLayout(_ uintptr, _, _ int32, data uintptr) {
+	if w := windowOf(data); w != nil && w.win != 0 && w.input.mode != driver.WindowPointerAuto {
+		w.input.stale = true
+		gtkWidgetQueueDraw(w.surface)
+	}
 }
 
 // setPointerEvents makes the window take the pointer as mode says, from its next frame.
@@ -80,6 +93,10 @@ func (w *window) updateInputRegion() {
 	}
 	if w.input.set && !w.input.stale && slices.Equal(rects, w.input.rects) {
 		return
+	}
+	if w.input.watched != surface {
+		w.input.watched = surface
+		gSignalConnect(surface, "layout", cbWindowPointerLayout, w.handle)
 	}
 	region := cairoRegionFromRectangles(unsafe.SliceData(rects), int32(len(rects)))
 	gdkSurfaceSetInputRegion(surface, region)

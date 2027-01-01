@@ -6,3 +6,4 @@
 ### Fixed
 
 - Show videos opened paused on Linux without the GTK 4 GStreamer plug-in. (#7726 by @oneo-me)
+- Keep the pointer passing through a decorated window on Linux after its title changes. (#7726 by @oneo-me)

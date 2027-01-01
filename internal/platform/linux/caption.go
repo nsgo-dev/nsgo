@@ -205,7 +205,7 @@ func (w *window) setTitlebar(titlebar uintptr) {
 // unrealize drops the GtkWindow's GdkSurface, which GTK makes anew as the window next shows; the toplevel's state is watched again as it maps (rewatchToplevel).
 func (w *window) unrealize() {
 	w.limits.rewatchState = w.watchedRoot != 0
-	w.limits.native = 0
+	w.limits.native, w.input.watched = 0, 0
 	gtkWidgetUnrealize(w.win)
 }
 

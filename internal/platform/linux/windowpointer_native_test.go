@@ -160,6 +160,17 @@ func TestWindowPointerModesRouteNativeEvents(t *testing.T) {
 	click(500, 350, &lower.press, &upper.press)
 	click(475, 150, &upper.press, &lower.press)
 	click(425, 150, &lower.press, &upper.press)
+	// A new title makes GTK allocate the window, and so set the region of its own again, but not the content, whose size stays.
+	for _, title := range []string{"a longer title", upperTitle} {
+		cx.Post(func() { cx.SetTitle(title) })
+		pointerWait(t, "the title "+title, func() bool {
+			var is bool
+			host.onLoop(t, func() { is = goString(gtkWindowGetTitle(top.win)) == title })
+			return is
+		})
+		time.Sleep(200 * time.Millisecond)
+	}
+	click(500, 350, &lower.press, &upper.press)
 	entered, scrolled = lower.enter.Load(), lower.wheel.Load()
 	mouse.raise(top)
 	moveTo(500, 350)
