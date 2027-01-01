@@ -25,6 +25,23 @@ sign:
 - `-team` 为 iPhone 构建签名；`-profile`、`-macos-profile` 等 `-…-profile` 参数覆盖描述文件。
 - Apple Watch 应用构建为仅限手表的 IPA；用 `sign.watch_profile` 给手表应用单独的描述文件，或使用通配描述文件。
 
+## 不用 Mac 构建
+
+Linux 和 Windows 只用 Go 就能构建、签名并发布 macOS、iOS 和 tvOS 应用，不需要 Xcode 或 Apple SDK，其中 iOS 和 tvOS 为试验性支持。Mac 保存在钥匙串里的内容改由环境变量提供：
+
+| 变量 | 内容 |
+| --- | --- |
+| `NSGO_APPLE_CERTIFICATE`、`NSGO_APPLE_CERTIFICATE_PASSWORD` | 为应用签名的 `.p12`（路径或 base64）：Developer ID、Apple Development 或 Apple Distribution |
+| `NSGO_APPLE_INSTALLER_CERTIFICATE`、`NSGO_APPLE_INSTALLER_CERTIFICATE_PASSWORD` | 为 Mac App Store 安装包签名的 `.p12` |
+| `NSGO_NOTARY_KEY`、`NSGO_NOTARY_KEY_ID`、`NSGO_NOTARY_ISSUER` | 用于公证的 App Store Connect API 密钥 |
+
+以下情况仍需要装有 Xcode 的 Mac：
+
+- watchOS、模拟器，以及在设备上启动应用
+- 带有小组件、实时活动、App Intents、应用内购买、年龄范围检查、资源包、分享扩展或键盘扩展的 iOS 应用，以及任何启用 `build.cgo` 的应用
+- 向 App Store 上传 iOS 和 tvOS 应用：商店要求用 Apple 的 SDK 构建，而不用它的构建不会声称用过
+- [Icon Composer 图标](configuration.md)；会改用 PNG 或 SVG
+
 ## 为 Windows 包签名
 
 `sign.certificate`（一个 `.pfx`）为可执行文件、它的库、安装程序和 MSIX 签名。签名在 Go 中完成，所以 Mac 不需要 Windows SDK 就能为 Windows 构建签名：

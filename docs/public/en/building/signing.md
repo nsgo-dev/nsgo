@@ -29,6 +29,23 @@ sign:
 - iOS, tvOS, watchOS and their extensions sign with explicit `keychain-access-groups` (`<TEAM>.<bundle id>` by default, plus any entries in `apple.keychain_access_groups`), never copying a provisioning profile's `<TEAM>.*` wildcard; development builds signed through Xcode and distribution IPAs signed with a profile claim the same groups, validated against the profile.
 - An Apple Watch app builds as a watch-only IPA; give the watch app its own profile with `sign.watch_profile`, or use a wildcard profile.
 
+## Without a Mac
+
+Linux and Windows build, sign and ship macOS, iOS and tvOS apps with Go alone, without Xcode or an Apple SDK. iOS and tvOS are experimental there. What a Mac keeps in its keychain comes from the environment:
+
+| Variable | What |
+| --- | --- |
+| `NSGO_APPLE_CERTIFICATE`, `NSGO_APPLE_CERTIFICATE_PASSWORD` | The `.p12`, a path or base64, that signs the app: Developer ID, Apple Development or Apple Distribution |
+| `NSGO_APPLE_INSTALLER_CERTIFICATE`, `NSGO_APPLE_INSTALLER_CERTIFICATE_PASSWORD` | The `.p12` that signs a Mac App Store package |
+| `NSGO_NOTARY_KEY`, `NSGO_NOTARY_KEY_ID`, `NSGO_NOTARY_ISSUER` | The App Store Connect API key that notarizes |
+
+These still need a Mac with Xcode:
+
+- watchOS, the simulators, and starting an app on a device
+- iOS apps with widgets, Live Activities, App Intents, in-app purchases, age range checks, asset packs, or a share or keyboard extension, and any app with `build.cgo`
+- iOS and tvOS uploads to the App Store, which asks for packages built with Apple's SDK: a build without it names none
+- [Icon Composer icons](configuration.md); the PNG or SVG stands in
+
 ## App Store Connect signing
 
 `nsgo sign` registers missing Apple bundle IDs for the app and its extensions, enables the capabilities `nsgo.yaml` asks for, selects or creates App Store distribution (and, for macOS, installer) certificates, and downloads or regenerates App Store provisioning profiles into the tool's cache:

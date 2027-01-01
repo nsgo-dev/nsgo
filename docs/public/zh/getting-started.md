@@ -11,13 +11,13 @@ order: 10
 
 | 要做的事 | 还需要 |
 | --- | --- |
-| 为 iOS、tvOS 或 watchOS 构建 | Xcode |
+| 在 Mac 上为 iOS、tvOS 或 watchOS 构建 | Xcode |
 | 在 iPhone 上运行 | Xcode 的 Accounts 中有 Apple ID，iPhone 已信任这台 Mac，并开启开发者模式 |
 | 在 Android 上运行 | Android SDK platform-tools 中的 `adb` |
 | 为 x86_64 Android 模拟器构建 | Android NDK |
 | 在 Linux 上运行 | GTK 4.14 或更新版本、Pango 和 Cairo；网络图片需要 libsoup 3，网页视图需要 WebKitGTK 6.0，音频和视频需要 GStreamer 插件 |
 
-Windows 只需要 Go，它也能构建 Windows 和 Web 包。在 AppArmor 限制用户命名空间的 Linux 系统上，[WebKitGTK 需要 bubblewrap 配置](debugging.md#linux-网页视图)。
+Windows 和 Linux 也只需要 Go，还能构建大部分 [Apple 包](building/signing.md#不用-mac-构建)。在 AppArmor 限制用户命名空间的 Linux 系统上，[WebKitGTK 需要 bubblewrap 配置](debugging.md#linux-网页视图)。
 
 ## 安装 nsgo
 
