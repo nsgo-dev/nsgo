@@ -2668,7 +2668,6 @@ node.restingFill nativeNode.paintsButton
 node.viewStyle Tree.pickScale
 node.viewStyle Tree.refuseImageOwner
 node.viewStyle canvasNode.drawing
-node.viewStyle cloneImageSource
 node.viewStyle enableService
 node.viewStyle pixelFrame
 node.viewStyle pixelFrame.of

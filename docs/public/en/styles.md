@@ -115,4 +115,4 @@ core.HStack(row,
 
 ## Cursors
 
-Leave the pointer alone on pressables: they keep the platform's arrow. `Style.Cursor` is for what the arrow cannot say, such as `core.CursorText` or `core.CursorColResize`. `Style.CursorImage` takes a custom image on desktops and the web.
+Leave the pointer alone on pressables: they keep the platform's arrow. `Style.Cursor` is for what the arrow cannot say, such as `core.CursorText` or `core.CursorColResize`. `Style.CursorImage` takes a custom image on desktops and the web, with `Image2x` and `Image3x` for dense displays. An animated PNG, GIF or WebP plays while the pointer rests on the view in the active app.

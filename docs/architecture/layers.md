@@ -80,6 +80,7 @@ nsgo
 │   │   ├── webpcm                       Shared Web Audio PCM output state of the web and mini games
 │   │   ├── webstorage                   Shared Web Storage (localStorage) backend of the web and HarmonyOS fallback
 │   │   ├── imagedecode, imageload, svgdecode  Shared images and SVG rasterizer
+│   │   ├── customcursor                 Shared cache and frame timing of custom cursors
 │   │   ├── canvasdither                 Shadows, gradients and shader code that hide the steps of soft canvas ramps
 │   │   ├── canvasmesh                   Shared triangle-mesh rasterizer of canvases without textured vertices
 │   │   ├── menutext, menuspeech         Shared menu labels and the Speech menu's read of a focused page
@@ -96,7 +97,7 @@ nsgo
 │   │   ├── glgpu, vkgpu, webgl, cuda    Shared OpenGL, Vulkan compute, WebGL 2 and CUDA texture-interop GPU backends
 │   │   ├── videoplay                    App and platform ownership of video playback
 │   │   ├── queue, perfhud               Shared batches and readings
-│   │   └── canvastest, gputest, imageloadtest    Shared test drawings, GPU scenes and HTTP client checks
+│   │   └── canvastest, gputest, imageloadtest, cursortest    Shared test drawings, GPU scenes, HTTP client checks and animated cursors
 │   └── internal/audiosession            iOS's one audio session, shared with microphone and audio
 │
 ├── Engine

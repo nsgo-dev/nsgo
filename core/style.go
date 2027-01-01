@@ -175,7 +175,8 @@ type Style struct {
 	// desktops and the web (Env.SupportsCustomCursor). When set, it takes
 	// precedence over Cursor on the same view; if its images are empty or
 	// cannot be loaded, Fallback (or Cursor, else the platform default) is
-	// shown. Ignored on touch platforms.
+	// shown. An animated image plays while the pointer rests on the view.
+	// Ignored on touch platforms.
 	CursorImage *CustomCursor
 	// ObjectPosition places an image in its view once ResizeMode has
 	// sized it; centered when unset.

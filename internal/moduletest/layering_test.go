@@ -165,7 +165,7 @@ var layers = []struct {
 	{"internal/platform/updatedownload", []string{"internal/driver", "internal/filelock", "internal/platform/imageload", "internal/updatepatch"}},
 	// Linux's and Android's reader of the release manifest, a package of its own so other targets link neither the manifest's parser nor its keys.
 	{"internal/platform/updatefeed", []string{"internal/driver", "internal/platform/imageload", "internal/platform/updatedownload", "internal/platform/updates", "internal/updatemanifest", "updater/updatekey"}},
-	{"internal/platform/appimage", "internal/platform/customcursor", nil},
+	{"internal/platform/appimage", nil},
 	{"internal/platform/videoalpha", nil},
 	{"internal/platform/videoplay", []string{"internal/driver"}},
 	{"internal/platform/videoalpha/clips", nil},
@@ -261,7 +261,7 @@ var platformShared = []string{
 	"internal/syslocale",
 	"internal/platform/authscheme",
 	"internal/audiosession", "internal/platform/apple", "internal/platform/canvas2d", "internal/platform/canvasdither", "internal/platform/canvaslang", "internal/platform/canvasmesh", "internal/platform/canvasshade", "internal/platform/canvastest", "internal/platform/caption", "internal/platform/codescan", "internal/platform/cuda", "internal/platform/cursortest", "internal/platform/qrpayload", "internal/platform/field", "internal/platform/finger",
-	"internal/platform/appimage", "internal/platform/fontfile", "internal/platform/hover", "internal/platform/icu", "internal/platform/imagedecode", "internal/platform/svgdecode", "internal/platform/imageload", "internal/platform/knownfolder", "internal/platform/loopback", "internal/platform/menuspeech", "internal/platform/menutext", "internal/platform/objcblock", "internal/platform/perfhud", "internal/platform/picked", "internal/platform/privacy", "internal/platform/queue", "internal/platform/raster", "internal/platform/raster/gofallback", "internal/platform/scrollbar", "internal/platform/shareinbox", "internal/platform/speechd",
+	"internal/platform/appimage", "internal/platform/customcursor", "internal/platform/fontfile", "internal/platform/hover", "internal/platform/icu", "internal/platform/imagedecode", "internal/platform/svgdecode", "internal/platform/imageload", "internal/platform/knownfolder", "internal/platform/loopback", "internal/platform/menuspeech", "internal/platform/menutext", "internal/platform/objcblock", "internal/platform/perfhud", "internal/platform/picked", "internal/platform/privacy", "internal/platform/queue", "internal/platform/raster", "internal/platform/raster/gofallback", "internal/platform/scrollbar", "internal/platform/shareinbox", "internal/platform/speechd",
 	"internal/platform/mp3tag", "internal/platform/ops", "internal/platform/pcmoutput", "internal/platform/textruns", "internal/platform/textselect", "internal/platform/unixinstance", "internal/platform/updatedownload", "internal/platform/updatefeed", "internal/platform/updates", "internal/platform/videoalpha", "internal/platform/videoplay", "internal/platform/viewtree", "internal/platform/vkgpu", "internal/platform/wasmhost", "internal/platform/glgpu", "internal/platform/webgl", "internal/platform/webpcm", "internal/platform/webstorage", "internal/platform/webstyle", "internal/shaderir/",
 }
 
