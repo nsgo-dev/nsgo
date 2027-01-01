@@ -1196,7 +1196,7 @@ func windowsResourceOverlay(ctx context.Context, p *project, target string, syso
 	}
 	return map[string]string{
 		filepath.Join(dir, "resources.go"): stub,
-		"zz_nsgo_winres.go":                hook,
+		overlayName(hook):                  hook,
 	}, nil
 }
 
