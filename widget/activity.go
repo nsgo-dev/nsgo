@@ -46,7 +46,7 @@ type ActivityContent struct {
 	Timer time.Time
 	// Symbol names one of Apple's SF Symbols that iOS shows before the
 	// title and in the minimal Dynamic Island; Android shows the app's
-	// icon.
+	// icon, and none on Actions.
 	Symbol string
 	// Progress, from 0 to 1, shows as a bar when ShowProgress is set.
 	Progress     float64

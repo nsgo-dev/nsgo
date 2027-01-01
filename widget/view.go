@@ -36,11 +36,25 @@ const (
 	Interpolate
 )
 
-// Symbol shows one of Apple's SF Symbols by name, as "drop.fill", sized
-// by the font and colored by Style.Color. Android draws common portable
-// glyphs; use Image for other artwork that must show there.
+// Symbol shows one of Apple's SF Symbols by name on Apple platforms, and
+// SVG on Android, sized by the font and colored by Style.Color:
+//
+//	widget.Symbol{Name: "drop.fill", SVG: lucide.Droplet()}
 type Symbol struct {
-	Name   string
+	// Name is the symbol's, as the SF Symbols app shows it.
+	Name string
+	// SVG is what Android draws, other artwork such as Lucide's, as SF
+	// Symbols may appear only in apps for Apple platforms. As in
+	// core.Icon, it is as high as the font, its currentColor is
+	// Style.Color and its own colors stay; its text is not drawn.
+	//
+	// Without it, Android shows a character for a few simple names, such
+	// as "plus", "checkmark" and "star.fill"; of any other it keeps the
+	// space, draws nothing and logs a warning.
+	//
+	// Unlike core.Icon, Apple's widgets never fall back to it: a name the
+	// system lacks shows nothing there.
+	SVG    *core.SVG
 	Effect SymbolEffect
 	Style  Style
 }

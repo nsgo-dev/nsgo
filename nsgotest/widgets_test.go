@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/widget"
 )
@@ -15,6 +16,7 @@ func TestWidgetTimelines(t *testing.T) {
 	wall := time.Date(2026, time.November, 21, 10, 0, 0, 0, time.UTC)
 	text := &widget.Text{Content: "Continue reading"}
 	image := widget.Image{Data: []byte{1, 2, 3}, DarkData: []byte{4, 5, 6}, AccentedRendering: widget.FullColor}
+	symbol := widget.Symbol{Name: "book.fill", SVG: lucide.Book()}
 	families := map[widget.Family]widget.View{widget.Small: text}
 	familyBG := widget.Image{Data: []byte{7, 8, 9}, DarkData: []byte{10, 11, 12}, Cover: true}
 	familyBGs := map[widget.Family]widget.View{widget.Medium: familyBG}
@@ -23,7 +25,7 @@ func TestWidgetTimelines(t *testing.T) {
 			t.Error("widget.Available is false")
 		}
 		err := widget.Update("continue", widget.Entry{
-			View:              widget.Row{Children: []widget.View{text, image}},
+			View:              widget.Row{Children: []widget.View{text, image, symbol}},
 			Families:          families,
 			FamilyBackgrounds: familyBGs,
 		}, widget.Entry{Date: wall.Add(time.Hour), View: widget.Text{Content: "New chapter"}})
@@ -46,6 +48,9 @@ func TestWidgetTimelines(t *testing.T) {
 	}
 	familyText := got[0].Families[widget.Small].(*widget.Text)
 	children := got[0].View.(widget.Row).Children
+	if children[2] != symbol {
+		t.Errorf("published symbol = %+v, want %+v, its SVG included", children[2], symbol)
+	}
 	gotImg := children[1].(widget.Image)
 	gotMedBG := got[0].FamilyBackgrounds[widget.Medium].(widget.Image)
 	if familyText.Content != "Continue reading" ||

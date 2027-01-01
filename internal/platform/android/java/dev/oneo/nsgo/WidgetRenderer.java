@@ -19,6 +19,7 @@ import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.text.format.DateUtils;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 
@@ -26,6 +27,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -67,6 +70,7 @@ final class WidgetRenderer {
     private final long now;
     private final float fontScale, maximumWidth, maximumHeight;
     private final HashMap<String, Bitmap> images = new HashMap<>();
+    private final HashMap<String, WidgetSymbol> drawings = new HashMap<>();
     private final StringBuilder description = new StringBuilder();
     private final Result result = new Result();
     private Canvas canvas;
@@ -120,7 +124,15 @@ final class WidgetRenderer {
         if (children != null) for (int i = 0; i < Math.min(children.length(), 4096); i++) box.children.add(measure(children.optJSONObject(i), availableW, availableH, depth + 1));
         float w = 0, h = 0;
         switch (box.type()) {
-            case "text": case "date": case "symbol": {
+            case "symbol":
+                // A drawn symbol is as high as its font, as core.Icon is, and one without artwork keeps that space.
+                if (drawing(node) != null || text(node).isEmpty()) {
+                    float[] size = symbolSize(node, availableW, availableH);
+                    w = size[0]; h = size[1];
+                    break;
+                }
+                // Else its character, as text.
+            case "text": case "date": {
                 TextPaint paint = textPaint(node, dark ? Color.WHITE : Color.BLACK);
                 String text = text(node);
                 w = Math.min(availableW, Math.max(1, (float) Math.ceil(Layout.getDesiredWidth(text, paint))));
@@ -173,7 +185,8 @@ final class WidgetRenderer {
         float[] p = padding(n);
         float left = x + p[3], top = y + p[0], w = Math.max(0, width - p[1] - p[3]), h = Math.max(0, height - p[0] - p[2]);
         switch (box.type()) {
-            case "text": case "date": case "symbol": drawText(n, left, top, w, h, color); break;
+            case "symbol": if (drawing(n) != null) { drawSymbol(n, left, top, w, h, color); break; }
+            case "text": case "date": drawText(n, left, top, w, h, color); break;
             case "image": drawImage(n, left, top, w, h); break;
             case "rectangle": canvas.drawRoundRect(bounds, radius, radius, paint(color)); break;
             case "divider": canvas.drawRect(left, top + h / 2, left + w, top + h / 2 + 1, paint(withAlpha(color, 0.25f))); break;
@@ -293,6 +306,7 @@ final class WidgetRenderer {
         if (width <= 0 || height <= 0) return;
         TextPaint paint = textPaint(n, color);
         String text = text(n);
+        if (text.isEmpty()) return;
         if (description.length() > 0) description.append(", "); description.append(text);
         if ("date".equals(n.optString("t")) && "timer".equals(n.optString("dateStyle")) && result.timers.size() < 16) {
             Timer timer = new Timer(); timer.bounds = new RectF(x, y, x + width, y + height); timer.date = (long) (n.optDouble("date", 0) * 1000);
@@ -309,7 +323,7 @@ final class WidgetRenderer {
     }
 
     private String text(JSONObject n) {
-        if ("symbol".equals(n.optString("t"))) return symbol(n.optString("symbol", ""));
+        if ("symbol".equals(n.optString("t"))) return WidgetSymbol.glyph(n.optString("symbol", ""));
         if (!"date".equals(n.optString("t"))) return n.optString("text", "");
         long date = (long) (n.optDouble("date", 0) * 1000);
         String style = n.optString("dateStyle", "time");
@@ -338,15 +352,37 @@ final class WidgetRenderer {
         if (result.nextRefresh == 0 || date < result.nextRefresh) result.nextRefresh = date;
     }
 
-    private static String symbol(String name) {
-        switch (name) {
-            case "number": return "#"; case "plus": return "+"; case "minus": return "−";
-            case "checkmark": return "✓"; case "xmark": return "×"; case "star": return "☆"; case "star.fill": return "★";
-            case "heart": return "♡"; case "heart.fill": return "♥"; case "circle": return "○"; case "circle.fill": return "●";
-            case "square": return "□"; case "square.fill": return "■"; case "chevron.left": return "‹"; case "chevron.right": return "›";
-            case "arrow.left": return "←"; case "arrow.right": return "→"; case "arrow.up": return "↑"; case "arrow.down": return "↓";
-            default: return "";
-        }
+    /** A symbol's size in the space it has: as high as its font and as wide as its drawing makes it, or square without one. */
+    private float[] symbolSize(JSONObject n, float width, float height) {
+        WidgetSymbol drawing = drawing(n);
+        float high = textPaint(n, Color.BLACK).getTextSize(), wide = drawing == null ? high : high * drawing.width / drawing.height;
+        float fit = Math.min(1, Math.min(width / wide, height / high));
+        return new float[] {wide * fit, high * fit};
+    }
+
+    /** Draws a symbol's SVG at its font's size in the middle of its space, its currentColor in color. */
+    private void drawSymbol(JSONObject n, float x, float y, float width, float height, int color) {
+        if (width <= 0 || height <= 0) return;
+        WidgetSymbol drawing = drawing(n);
+        float[] size = symbolSize(n, width, height);
+        float scale = size[1] / drawing.height;
+        canvas.save();
+        canvas.translate(x + (width - size[0]) / 2, y + (height - size[1]) / 2); canvas.scale(scale, scale);
+        try { CanvasNode.play(canvas, drawing.width, drawing.height, drawing.ops, color); }
+        catch (RuntimeException broken) { Log.w("nsgo", "widgets: the drawing of symbol " + n.optString("symbol"), broken); }
+        canvas.restore();
+    }
+
+    /** The SVG of a symbol, which entries with the same one share, or null without one this runtime reads. */
+    private WidgetSymbol drawing(JSONObject n) {
+        String name = n.optString("drawing", "");
+        if (!name.matches("img-[a-f0-9]{32}")) return null;
+        if (drawings.containsKey(name)) return drawings.get(name);
+        WidgetSymbol drawing = null;
+        File file = new File(directory, name);
+        try { if (file.length() <= 2 * 1024 * 1024) drawing = WidgetSymbol.read(Files.readAllBytes(file.toPath())); }
+        catch (IOException missing) { /* draws as without one */ }
+        drawings.put(name, drawing); return drawing;
     }
 
     private Bitmap image(String name) {

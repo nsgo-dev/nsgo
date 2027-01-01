@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/widget"
 )
@@ -165,7 +166,7 @@ func entry(n int, now time.Time) widget.Entry {
 				widget.Text{Content: count, Style: widget.Style{TextStyle: widget.Title, FontVariant: core.FontTabularNums}},
 			}},
 			widget.Inline: widget.Row{Style: widget.Style{Gap: 4}, Children: []widget.View{
-				widget.Symbol{Name: "number"}, widget.Text{Content: "Count " + count},
+				widget.Symbol{Name: "number", SVG: lucide.Hash()}, widget.Text{Content: "Count " + count},
 			}},
 		},
 	}
