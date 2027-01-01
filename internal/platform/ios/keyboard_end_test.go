@@ -19,6 +19,15 @@ var (
 	keyboardEnd   = core.View{TestID: "end", Style: core.Style{Height: core.Pt(20), Background: core.RGB(0x3366cc)}}
 )
 
+// noSoftwareKeyboard ends a test whose focused field shows no software keyboard. An iPhone with a hardware keyboard connected shows none, a simulator always does: a test left out there would go unseen.
+func noSoftwareKeyboard(t *testing.T) {
+	t.Helper()
+	if ios.OnSimulatorForTest() {
+		t.Fatal("the focused field shows no software keyboard")
+	}
+	t.Skip("the device shows no software keyboard")
+}
+
 // keyboardRowType keeps the last row from recycling another.
 func keyboardRowType(row int) any { return row == 59 }
 
@@ -77,7 +86,7 @@ func testScrollToEndAboveKeyboard(t *testing.T, parent bool, page func(ref, view
 	}
 	app.Press("id:field")
 	if !within(func() bool { return keyboard() > 0 }) {
-		t.Skip("the simulator shows no software keyboard")
+		noSoftwareKeyboard(t)
 	}
 	endsAboveKeyboard := func(what string) {
 		t.Helper()
@@ -187,7 +196,7 @@ func testPlacedAboveKeyboard(t *testing.T, scroller *core.Ref, page func(target 
 	}
 	app.Press("id:field")
 	if !within(func() bool { return keyboard() > 0 }) {
-		t.Skip("the simulator shows no software keyboard")
+		noSoftwareKeyboard(t)
 	}
 	for _, step := range []struct {
 		name  string

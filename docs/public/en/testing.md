@@ -164,6 +164,7 @@ Targets include `macos`, `windows`, `linux`, `tui`, `web`, `ios`, `ios_simulator
 - `app.Screenshot("en/library")` saves a PNG under `.nsgo/test/screenshots/<target>/`. `app.Capture()` returns the image. Both also capture windows and panels opened with `ExcludeFromCapture` on target runs, while `Scope.Capture` still refuses excluded surfaces as in shipped apps.
 - On macOS, `-activate` lets a visible test app take keyboard focus when a test needs it. When a native macOS test fails, `nsgotest` includes the GUI session lock state (`locked`, `unlocked`, or `unknown`) without logging user identifiers so locked-screen input delivery failures stand out from app regressions.
 - On phones, tests install beside your app and are removed afterwards.
+- Each test on `ios_simulator` starts without a hardware keyboard, so a focused field shows the software keyboard. A test's `Key` connects one, as on a device, and fields focused after it in that test show none.
 - When a simulator app crashes in a test, the failure shows why and the crashed thread's native frames, from the crash report macOS writes.
 - `-timeout` sets each test's deadline, three minutes by default.
 - `-env KEY=VALUE` passes a variable to the tests, even on a phone.
