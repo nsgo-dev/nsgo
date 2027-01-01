@@ -788,13 +788,13 @@ domains:
         notes: Shows a view's own menu (ItemViewMenu, base.MenuButton) as a UIMenu from a button over the view, in its items' order, and the context menu of a view (ui.ContextMenu under Adapt.System) or a text's span (textview.TextView's links) through UIContextMenuInteraction; iOS manages scenes at the OS level and has no desktop window frames, menu bar, popup menus at a point, tray icons, or app-initiated quit.
         fallback: Desktop window/menu/tray/quit items are safe no-ops, PopupMenu answers closed at once, and Env.WindowCapabilities is zero.
       tvos:
-        status: unsupported
-        notes: tvOS is a single-surface living-room OS with no desktop windows, menus, or tray icons.
-        fallback: Desktop window/menu/tray/quit items are safe no-ops and Env.WindowCapabilities is zero.
+        status: partial
+        notes: Shows a view's own menu (ItemViewMenu, base.MenuButton) as a UIMenu from the select button of the remote, from tvOS 17.4; tvOS is a single-surface living-room OS with no desktop windows, menu bar, context menus, popup menus at a point, or tray icons.
+        fallback: Desktop window/menu/tray/quit items are safe no-ops, PopupMenu answers closed at once, as base.MenuButton does before tvOS 17.4, and Env.WindowCapabilities is zero.
       watchos:
         status: unsupported
-        notes: watchOS runs a single watch surface with no desktop windows, menus, or tray icons.
-        fallback: Desktop window/menu/tray/quit items are safe no-ops and Env.WindowCapabilities is zero.
+        notes: watchOS runs a single watch surface with no desktop windows, menus, or tray icons, and SwiftUI's Menu is unavailable there.
+        fallback: Desktop window/menu/tray/quit items are safe no-ops, PopupMenu and base.MenuButton answer closed at once (use ui.Menu), and Env.WindowCapabilities is zero.
       android:
         status: partial
         notes: Supports ItemQuit (finishing the Activity), ItemPopupMenu (android.widget.PopupMenu, with a runtime that negotiates featPopupMenu) and system overlay surfaces (with SYSTEM_ALERT_WINDOW); desktop menu bars, tray icons, Dock, and launch-at-login are absent.
@@ -823,9 +823,9 @@ domains:
         notes: Mini games run on a single host canvas with no desktop windows, menus, or trays.
         fallback: Desktop window/menu/tray/quit items are dropped cleanly as no-ops.
       harmonyos:
-        status: unsupported
-        notes: HarmonyOS target currently runs a single ArkUI window without desktop multi-window, tray, or menu bar APIs.
-        fallback: Desktop window/menu/tray/quit items are dropped cleanly as no-ops, and ItemPopupMenu answers closed at once.
+        status: partial
+        notes: Shows ItemPopupMenu (base.MenuButton, desktop.PopupMenu) as ArkUI's menu, without icons, subtitles or shortcuts; the target currently runs a single ArkUI window without desktop multi-window, tray, or menu bar APIs.
+        fallback: Desktop window/menu/tray/quit items are dropped cleanly as no-ops.
 
   system_services:
     summary: Native alerts, URL opening, runtime permissions, notifications and badges, biometrics, location/motion sensors, power assertions, background time, disk space, LAN discovery, updates, auth sessions, sign-in providers, in-app purchases, age signals, store reviews, and package installation.
@@ -1303,10 +1303,12 @@ symbols:
     guards: [desktop.IsAvailable, Env.Desktop]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: supported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: core
     symbol: Scope
     member: OpenWindow
@@ -1316,10 +1318,12 @@ symbols:
     guards: [desktop.IsAvailable, Env.Desktop]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: supported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: desktop
     symbol: OpenPanel
     kind: func
@@ -1328,10 +1332,12 @@ symbols:
     guards: [desktop.IsAvailable, desktop.CanDockPanels, Env.Desktop, Env.CanDockPanels]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: supported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: core
     symbol: Scope
     member: OpenPanel
@@ -1341,10 +1347,12 @@ symbols:
     guards: [desktop.IsAvailable, desktop.CanDockPanels, Env.Desktop, Env.CanDockPanels]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: supported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: desktop
     symbol: NewTray
     kind: func
@@ -1353,10 +1361,12 @@ symbols:
     guards: [desktop.IsAvailable, Env.Desktop]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: supported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: core
     symbol: Scope
     member: NewTray
@@ -1366,10 +1376,12 @@ symbols:
     guards: [desktop.IsAvailable, Env.Desktop]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: supported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: desktop
     symbol: SetApplicationMenu
     kind: func
@@ -1378,10 +1390,12 @@ symbols:
     guards: [desktop.IsAvailable, Env.Desktop]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: supported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: core
     symbol: Scope
     member: SetApplicationMenu
@@ -1391,10 +1405,12 @@ symbols:
     guards: [desktop.IsAvailable, Env.Desktop]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: supported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: desktop
     symbol: SetMenuBar
     kind: func
@@ -1403,10 +1419,12 @@ symbols:
     guards: [desktop.IsAvailable, Env.Desktop]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: supported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: desktop
     symbol: SetDockMenu
     kind: func
@@ -1415,10 +1433,12 @@ symbols:
     guards: [desktop.IsAvailable, Env.Desktop]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: supported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: core
     symbol: Scope
     member: SetDockMenu
@@ -1428,10 +1448,12 @@ symbols:
     guards: [desktop.IsAvailable, Env.Desktop]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: supported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: desktop
     symbol: SetDockVisible
     kind: func
@@ -1440,11 +1462,13 @@ symbols:
     guards: [desktop.IsAvailable, Env.Desktop]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       windows: unsupported
       linux: unsupported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: core
     symbol: Scope
     member: SetDockVisible
@@ -1454,11 +1478,13 @@ symbols:
     guards: [desktop.IsAvailable, Env.Desktop]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       windows: unsupported
       linux: unsupported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: desktop
     symbol: SetAppIcon
     kind: func
@@ -1467,10 +1493,12 @@ symbols:
     guards: [desktop.CanSetAppIcon, Env.CanSetAppIcon]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: unsupported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: core
     symbol: Scope
     member: SetAppIcon
@@ -1480,10 +1508,12 @@ symbols:
     guards: [desktop.CanSetAppIcon, Env.CanSetAppIcon]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: unsupported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: desktop
     symbol: SetLaunchAtLogin
     kind: func
@@ -1492,10 +1522,12 @@ symbols:
     guards: [desktop.IsAvailable, Env.Desktop]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: supported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: core
     symbol: Scope
     member: SetLaunchAtLogin
@@ -1505,10 +1537,12 @@ symbols:
     guards: [desktop.IsAvailable, Env.Desktop]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: supported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: desktop
     symbol: LaunchAtLogin
     kind: func
@@ -1517,10 +1551,12 @@ symbols:
     guards: [desktop.IsAvailable, Env.Desktop]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: supported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: core
     symbol: Scope
     member: SetTaskProgress
@@ -1530,10 +1566,12 @@ symbols:
     guards: [desktop.IsAvailable, Env.Desktop]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: supported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: desktop
     symbol: SetWindowFrame
     kind: func
@@ -1542,10 +1580,12 @@ symbols:
     guards: [desktop.CanPlaceWindows, Env.CanPlaceWindows]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: partial
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: desktop
     symbol: SetWindowLevel
     kind: func
@@ -1554,10 +1594,12 @@ symbols:
     guards: [desktop.CanSetWindowLevel, Env.CanSetWindowLevel]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: partial
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: desktop
     symbol: SetWindowWorkspaces
     kind: func
@@ -1566,11 +1608,13 @@ symbols:
     guards: [desktop.CanSetWindowWorkspaces, Env.CanSetWindowWorkspaces]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       windows: unsupported
       linux: partial
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: desktop
     symbol: SetWindowExcludedFromCapture
     kind: func
@@ -1579,10 +1623,12 @@ symbols:
     guards: [desktop.CanExcludeWindowsFromCapture, Env.CanExcludeWindowsFromCapture]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: partial
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: desktop
     symbol: SetWindowTransparent
     kind: func
@@ -1591,10 +1637,12 @@ symbols:
     guards: [desktop.CanMakeWindowsTransparent, Env.CanMakeWindowsTransparent]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: supported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: desktop
     symbol: SetSkipTaskbar
     kind: func
@@ -1603,10 +1651,12 @@ symbols:
     guards: [desktop.CanSkipTaskbar, Env.CanSkipTaskbar]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: partial
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: desktop
     symbol: SetFullScreen
     kind: func
@@ -1615,10 +1665,12 @@ symbols:
     guards: [desktop.CanFullScreen, Env.CanFullScreen]
     targets:
       ios: unsupported
+      tvos: unsupported
       android: unsupported
       linux: supported
       web: supported
       tui: unsupported
+      harmonyos: unsupported
   - package: desktop
     symbol: PopupMenu
     kind: func
@@ -1626,10 +1678,12 @@ symbols:
     item: ItemPopupMenu
     targets:
       ios: unsupported
+      tvos: unsupported
       android: supported
       linux: supported
       web: supported
       tui: unsupported
+      harmonyos: supported
   - package: core
     symbol: Scope
     member: PopupMenu
@@ -1638,10 +1692,12 @@ symbols:
     item: ItemPopupMenu
     targets:
       ios: unsupported
+      tvos: unsupported
       android: supported
       linux: supported
       web: supported
       tui: unsupported
+      harmonyos: supported
   - package: core
     symbol: Scope
     member: PopupMenuBelow
@@ -1650,10 +1706,12 @@ symbols:
     item: ItemPopupMenu
     targets:
       ios: unsupported
+      tvos: unsupported
       android: supported
       linux: supported
       web: supported
       tui: unsupported
+      harmonyos: supported
   - package: base
     symbol: MenuButton
     kind: type
@@ -1662,11 +1720,13 @@ symbols:
     targets:
       macos: supported
       ios: supported
+      tvos: partial
       android: supported
       windows: supported
       linux: supported
       web: supported
       tui: unsupported
+      harmonyos: supported
 
   # --- files_clipboard_and_drag ---
   - package: desktop
@@ -3006,11 +3066,13 @@ symbols:
     targets:
       macos: unsupported
       ios: unsupported
+      tvos: unsupported
       android: supported
       windows: unsupported
       linux: unsupported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: core
     symbol: Scope
     member: OpenOverlay
@@ -3020,11 +3082,13 @@ symbols:
     targets:
       macos: unsupported
       ios: unsupported
+      tvos: unsupported
       android: supported
       windows: unsupported
       linux: unsupported
       web: unsupported
       tui: unsupported
+      harmonyos: unsupported
   - package: mobile
     symbol: OverlayPermission
     kind: func

@@ -883,7 +883,7 @@ type popupMenu struct {
 	closed  func()
 }
 
-// PopupMenu is the core's part of desktop.PopupMenu and base.MenuButton, which apps use: macOS, Windows, Linux, Android and the web show it. A confined owner shows one only as Scope.Confine allows, else closed runs at once.
+// PopupMenu is the core's part of desktop.PopupMenu and base.MenuButton, which apps use: macOS, Windows, Linux, Android, HarmonyOS and the web show it. A confined owner shows one only as Scope.Confine allows, else closed runs at once.
 func (cx *Scope) PopupMenu(items []MenuItem, at Point, closed func()) {
 	cx.PopupMenuBelow(items, Bounds{Origin: at}, closed)
 }
@@ -954,7 +954,7 @@ type viewMenu struct {
 	onClose func()
 }
 
-// bindViewMenu sends the items menu returns as n's own primary-tap menu (ItemViewMenu) on iOS, the only platform that opens one from a view, and stores onClose for its dismissal. A confined owner's view has none, as Scope.Confine keeps a PopupMenu from it.
+// bindViewMenu sends the items menu returns as n's own primary-tap menu (ItemViewMenu) on iOS and tvOS, the only platforms that open one from a view, and stores onClose for its dismissal. A confined owner's view has none, as Scope.Confine keeps a PopupMenu from it.
 func (t *Tree) bindViewMenu(cx *Scope, n *node, menu func() []MenuItem, onClose func()) {
 	t.bindViewMenuSlot(cx, n, false, menu, onClose)
 }

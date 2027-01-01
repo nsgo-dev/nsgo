@@ -127,7 +127,7 @@ if desktop.CanLookUp(cx) {
 
 ## Native menu icons
 
-`desktop.MenuItem.Icon` shows an icon in application, Dock, tray and popup menus, and in the menus phones open from a view, such as `base.MenuButton`'s, on iOS and Android 10 and later. A one-color SVG follows the menu's text color. `desktop.MenuItem.Symbol` names an SF Symbol on macOS and iOS (falling back to `Icon` if the symbol name is unavailable or on other targets).
+`desktop.MenuItem.Icon` shows an icon in application, Dock, tray and popup menus, and in the menus phones open from a view, such as `base.MenuButton`'s, on iOS, tvOS and Android 10 and later. A one-color SVG follows the menu's text color. `desktop.MenuItem.Symbol` names an SF Symbol on macOS and iOS (falling back to `Icon` if the symbol name is unavailable or on other targets).
 
 ```go
 desktop.SetApplicationMenu(cx, []desktop.MenuItem{{

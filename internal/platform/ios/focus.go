@@ -87,7 +87,8 @@ func pressMethods() []objc.MethodDef {
 			}
 			pressed := v.pressing.Swap(false)
 			v.pressed(driver.EventPressUp)
-			if pressed && !v.longFired.Load() {
+			// A menu button's press opens its menu, which UIKit gives the focus and takes it back from as it closes.
+			if pressed && !v.longFired.Load() && !v.openMenu() {
 				v.pressed(driver.EventPress)
 			}
 		}},
@@ -408,5 +409,5 @@ func controllerPreferredFocus(self objc.ID, cmd objc.SEL) objc.ID {
 // back in s, rather than leaving the app: a screen is above another or a
 // modal is open (ItemHistory), or the focus is in a modal or capture overlay.
 func (s *surface) menuGoesBack(presses objc.ID) bool {
-	return onTV() && hasPress(presses, pressMenu) && tvMenuGoesBack(s.history, s.topModal() != nil, s.topmostCapture() != nil)
+	return onTV() && hasPress(presses, pressMenu) && tvMenuGoesBack(s.history, s.topModal() != nil, s.topmostCapture() != nil, s.shownContextMenu != nil)
 }

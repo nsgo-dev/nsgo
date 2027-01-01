@@ -2328,8 +2328,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemQuit, driver.ItemPopupMenu:
-			// iOS has no toasts, apps do not quit themselves, and the core
-			// shows phones no native menus.
+			// Apps do not quit themselves, and UIKit opens no menu at a point: a view's own is ItemViewMenu.
 			continue
 		case driver.ItemImageInfo:
 			if handle, ok := imageSizes.Get(); ok {
@@ -2813,12 +2812,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 				v.input.editCommand(driver.EditAction(it.Count))
 			}
 		case driver.ItemViewMenu:
-			if !onTV() {
-				if it.On {
-					v.setContextMenu(it.Menu())
-				} else {
-					v.setMenu(it.Menu())
-				}
+			if !it.On {
+				v.setMenu(it.Menu())
+			} else if !onTV() {
+				v.setContextMenu(it.Menu())
 			}
 		case driver.ItemCommitComposition:
 			if v.input != nil {
