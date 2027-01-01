@@ -752,7 +752,7 @@ func (a *App) hoverAt(selector string, local *driver.Point) {
 	btn := a.heldMouseButton()
 	for _, h := range next {
 		ev := a.pressEvent(h, at)
-		ev.Kind, ev.Count, ev.Button, ev.Pointer = driver.EventMouseMove, 0, btn, driver.PointerUnknown
+		ev.Kind, ev.Count, ev.Button, ev.Modifiers, ev.Pointer = driver.EventMouseMove, 0, btn, a.heldModifiers(), driver.PointerUnknown
 		a.send(h, ev)
 	}
 	a.done()
