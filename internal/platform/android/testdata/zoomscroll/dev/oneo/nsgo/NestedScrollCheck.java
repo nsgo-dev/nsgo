@@ -84,11 +84,27 @@ public final class NestedScrollCheck {
             if (view instanceof ViewGroup && (n == null || n.pointerEvents != Protocol.POINTER_EVENTS_BOX_ONLY)) {
                 ViewGroup group = (ViewGroup) view;
                 if (inside || !group.getClipChildren()) {
+                    // A child whose own bounds hold the point wins over one reached only by its hit slop.
                     for (int i = group.getChildCount() - 1; i >= 0; i--) {
                         View child = group.getChildAt(i);
                         float[] p = intoChild(group, child, x, y);
                         if (p == null) continue;
-                        Node hit = touchHit(child, p[0], p[1]);
+                        float cx = p[0], cy = p[1];
+                        if (!(cx >= 0 && cy >= 0 && cx < child.getWidth() && cy < child.getHeight())) continue;
+                        Node hit = touchHit(child, cx, cy);
+                        if (hit != null) return hit;
+                    }
+                    for (int i = group.getChildCount() - 1; i >= 0; i--) {
+                        View child = group.getChildAt(i);
+                        float[] p = intoChild(group, child, x, y);
+                        if (p == null) continue;
+                        float cx = p[0], cy = p[1];
+                        if (cx >= 0 && cy >= 0 && cx < child.getWidth() && cy < child.getHeight()) continue;
+                        Node c = byView.get(child);
+                        if (c == null || c.slop == null) continue;
+                        if (cx < -c.slop[3] * density || cy < -c.slop[0] * density
+                                || cx >= child.getWidth() + c.slop[1] * density || cy >= child.getHeight() + c.slop[2] * density) continue;
+                        Node hit = touchHit(child, cx, cy);
                         if (hit != null) return hit;
                     }
                 }
@@ -294,11 +310,11 @@ public final class NestedScrollCheck {
         check(h.innerScrolls(panRoot, 250, 140, -24, 0), "BOX_NONE covering sibling empty area must pass through to HScroll");
         check(!h.innerScrolls(panRoot, 60, 140, -24, 0), "BOX_NONE covering sibling child must block HScroll");
 
-        // Hit slop on a front sibling overlapping HScroll steals the hit -> must not deadlock pan.
+        // A front sibling's hit slop over HScroll yields to HScroll's own bounds; below the slop HScroll still takes it.
         coverNode.pointerEvents = 0;
         cover.setFrame(20, 20, 300, 70); // sits above scrollFrame (y 20..90)
         coverNode.slop = new float[] {0, 0, 30, 0}; // bottom slop reaches y 90..120 over scrollFrame
-        check(!h.innerScrolls(panRoot, 250, 110, -24, 0), "front sibling hit slop over HScroll must not yield");
+        check(h.innerScrolls(panRoot, 250, 110, -24, 0), "front sibling hit slop over HScroll must yield to its bounds");
         check(h.innerScrolls(panRoot, 250, 150, -24, 0), "below front sibling slop must still hit HScroll");
         panRoot.removeView(cover);
 

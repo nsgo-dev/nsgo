@@ -96,7 +96,7 @@ func TestReachTransformedChildrenOutsideTheLayoutBounds(t *testing.T) {
 		{"untransformed-area", PointerEventsAuto, false, Bounds{Origin: Point{Y: -100}, Size: Size{Width: 40, Height: 140}}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			self, children := ReachView(Size{Width: 40, Height: 40}, &ViewProps{PointerEvents: tc.mode}, tc.area, tc.transformed, nil, Point{X: 10, Y: -90})
+			self, children, _ := ReachView(Size{Width: 40, Height: 40}, &ViewProps{PointerEvents: tc.mode}, tc.area, tc.transformed, nil, Point{X: 10, Y: -90})
 			if self || children != tc.want {
 				t.Fatalf("reach outside bounds = (%v, %v), want (false, %v)", self, children, tc.want)
 			}

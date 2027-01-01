@@ -5747,33 +5747,54 @@ func (t *Tree) pressHit(p Point) (NodeID, Point) {
 // hitWith returns the innermost view at p in n's parent that ok accepts,
 // and p in it.
 func hitWith(n *node, p Point, ok func(*node) bool) (NodeID, Point) {
+	id, at, _ := hitWithBounds(n, p, ok)
+	return id, at
+}
+
+// hitWithBounds returns what hitWith does and whether the hit lies in a
+// view's own bounds rather than only in its hit slop, so among siblings one
+// whose own bounds hold the point wins over one reached only by its slop.
+func hitWithBounds(n *node, p Point, ok func(*node) bool) (NodeID, Point, bool) {
 	local, mapped := driver.IntoView(n.frame, n.pointerMatrix(), p)
 	if !mapped {
-		return 0, Point{}
+		return 0, Point{}, false
 	}
-	self, inside := driver.ReachView(n.frame.Size, n.props, n.sent.overflow, n.sent.transformed, n.sent.viewStyle.ClipPath(), local)
+	self, children, inside := driver.ReachView(n.frame.Size, n.props, n.sent.overflow, n.sent.transformed, n.sent.viewStyle.ClipPath(), local)
 	if n.style.Display == DisplayNone || n.style.Visibility == VisibilityHidden || n.hidden ||
 		(n.kind != driver.KindModal && n.sent.viewStyle != nil && n.sent.viewStyle.Opacity <= 0) ||
-		!self && !inside || (n.attach != nil && n.attach.cut) {
-		return 0, Point{}
+		!self && !children || (n.attach != nil && n.attach.cut) {
+		return 0, Point{}, false
 	}
 	at := local
 	if n.scroll != nil {
 		local.X += n.scroll.Offset.X
 		local.Y += n.scroll.Offset.Y
 	}
-	if inside {
+	if children {
 		kids := n.nativeChildren()
+		var slopID NodeID
+		var slopAt Point
+		haveSlop := false
 		for _, kid := range slices.Backward(kids) {
-			if id, in := hitWith(kid, local, ok); id != 0 {
-				return id, in
+			id, in, bounds := hitWithBounds(kid, local, ok)
+			if id == 0 {
+				continue
 			}
+			if bounds {
+				return id, in, true
+			}
+			if !haveSlop {
+				slopID, slopAt, haveSlop = id, in, true
+			}
+		}
+		if haveSlop {
+			return slopID, slopAt, inside
 		}
 	}
 	if self && ok(n) {
-		return n.id, at
+		return n.id, at, inside
 	}
-	return 0, Point{}
+	return 0, Point{}, false
 }
 
 // command queues a command item for n after the next commit's changes.

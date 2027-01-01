@@ -170,7 +170,7 @@ func (w *window) nativeAt(widget uintptr) bool {
 	return w.controlAt(widget) != nil
 }
 
-// entryCovered reports whether widget, which GTK picks at surface point at, is in a field while the topmost view there is another one that takes presses, as where that view's HitSlop reaches over the field.
+// entryCovered reports whether widget, which GTK picks at surface point at, is in a field while the topmost view there is another one that takes presses, as where a view's child overflows over the field.
 func (w *window) entryCovered(widget uintptr, at driver.Point) bool {
 	for p := widget; p != 0 && p != w.surface; p = gtkWidgetGetParent(p) {
 		field, ok := w.entries[p]

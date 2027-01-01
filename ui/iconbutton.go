@@ -120,7 +120,7 @@ func (b IconButton) own(cx *core.Scope) core.Node {
 	if tint := b.Tint; tint != nil {
 		icon.StyleFunc = func() core.Style { return core.Style{Color: tint()} }
 	}
-	return base.Button{OnPress: press, Label: b.Label, LabelFunc: b.LabelFunc, KeyShortcuts: keyShortcuts(b.Shortcut),
+	return base.Button{OnPress: press, Label: b.Label, LabelFunc: b.LabelFunc, KeyShortcuts: keyShortcuts(b.Shortcut), HitSlop: core.All(max(0, (44-size)/2)),
 		Selected: b.Selected, Disabled: b.Disabled, OnFocusIn: b.OnFocusIn, OnFocusOut: b.OnFocusOut, TestID: b.TestID, TestIDFunc: b.TestIDFunc, Tooltip: b.tooltip(cx), Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 		Style: style, StyleFunc: b.styled(styleFunc), Children: []core.Node{icon}}
 }

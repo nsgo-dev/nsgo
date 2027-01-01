@@ -360,7 +360,7 @@ func (s *touchScene) reaches(n *touchNode, page driver.Point) bool {
 	if st.Hidden || (n.kind != driver.KindModal && st.Opacity <= 0) {
 		return false
 	}
-	self, _ := driver.ReachView(n.frame.Size, n.viewProps(), driver.Bounds{}, false, st.ClipPath(), at)
+	self, _, _ := driver.ReachView(n.frame.Size, n.viewProps(), driver.Bounds{}, false, st.ClipPath(), at)
 	return self
 }
 
@@ -375,7 +375,7 @@ func (s *touchScene) reachTo(n *touchNode, p driver.Point) (driver.Point, bool) 
 		if pst.Hidden || (pNode.kind != driver.KindModal && pst.Opacity <= 0) {
 			return driver.Point{}, false
 		}
-		if _, children := driver.ReachView(pNode.frame.Size, pNode.viewProps(), driver.Bounds{}, !pst.Clip && pNode.kind != driver.KindScroll, pst.ClipPath(), p); !children {
+		if _, children, _ := driver.ReachView(pNode.frame.Size, pNode.viewProps(), driver.Bounds{}, !pst.Clip && pNode.kind != driver.KindScroll, pst.ClipPath(), p); !children {
 			return driver.Point{}, false
 		}
 		if pNode.kind == driver.KindScroll {
@@ -410,17 +410,25 @@ func (s *touchScene) hasTransformedDescendant(n *touchNode) bool {
 }
 
 func (s *touchScene) hit(n *touchNode, p driver.Point) *touchNode {
+	h, _ := s.hitBounds(n, p)
+	return h
+}
+
+// hitBounds returns what hit does and whether the hit lies in a view's own
+// bounds rather than only in its hit slop, so among siblings one whose own
+// bounds hold the point wins over one reached only by its slop.
+func (s *touchScene) hitBounds(n *touchNode, p driver.Point) (*touchNode, bool) {
 	if n == nil || n.deleted {
-		return nil
+		return nil, false
 	}
 	st := s.shownStyle(n)
 	if st.Hidden || (n.kind != driver.KindModal && st.Opacity <= 0) {
-		return nil
+		return nil, false
 	}
 	f := n.shownFrame()
 	local, ok := driver.IntoView(f, s.pointerMatrix(n), p)
 	if !ok {
-		return nil
+		return nil, false
 	}
 	area, transformed := n.overflow, n.transformedKids
 	if st.Clip || n.kind == driver.KindScroll {
@@ -428,7 +436,7 @@ func (s *touchScene) hit(n *touchNode, p driver.Point) *touchNode {
 	} else if !transformed {
 		transformed = s.hasTransformedDescendant(n)
 	}
-	self, children := driver.ReachView(f.Size, n.viewProps(), area, transformed, st.ClipPath(), local)
+	self, children, inside := driver.ReachView(f.Size, n.viewProps(), area, transformed, st.ClipPath(), local)
 	if children {
 		childPoint := local
 		if n.kind == driver.KindScroll {
@@ -439,23 +447,34 @@ func (s *touchScene) hit(n *touchNode, p driver.Point) *touchNode {
 				childPoint.Y /= driver.Points(n.zoom)
 			}
 		}
+		var slopHit *touchNode
 		for _, v := range slices.Backward(n.children) {
-			if h := s.hit(v, childPoint); h != nil {
-				return h
+			h, bounds := s.hitBounds(v, childPoint)
+			if h == nil {
+				continue
 			}
+			if bounds {
+				return h, true
+			}
+			if slopHit == nil {
+				slopHit = h
+			}
+		}
+		if slopHit != nil {
+			return slopHit, inside
 		}
 	}
 	if self {
-		return n
+		return n, inside
 	}
-	return nil
+	return nil, false
 }
 
 // captureTouches snapshots native hit targets and local touch positions under the current static and bound presentation transforms before dispatching e.
 func (s *touchScene) captureTouches(e *driver.Event) {
 	s.tracker.Capture(e, func(p driver.Point) driver.NodeID {
 		if root := s.nodes[s.root]; root != nil {
-			if h := s.hit(root, p); h != nil {
+			if h, _ := s.hitBounds(root, p); h != nil {
 				return h.id
 			}
 		}

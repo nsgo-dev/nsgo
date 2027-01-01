@@ -683,22 +683,22 @@ func (v *view) ScrollbarContains(local driver.Point) bool {
 	return v.kind == driver.KindScroll && !v.scrollConfig().HideIndicator && !v.scrollConfig().Behavior.NoScroll && v.bar().Contains(local)
 }
 
-func (v *view) PointerReach(p driver.Point) (local driver.Point, self, children bool) {
+func (v *view) PointerReach(p driver.Point) (local driver.Point, self, children, inside bool) {
 	local = v.local(p)
 	if math.IsInf(float64(local.X), 0) || math.IsInf(float64(local.Y), 0) {
-		return local, false, false
+		return local, false, false, false
 	}
 	size := frameOf(v).Size
-	self, children = driver.ReachView(size, v.viewProps(), v.overflow, v.transformedKids, v.shownStyle().ClipPath(), local)
+	self, children, inside = driver.ReachView(size, v.viewProps(), v.overflow, v.transformedKids, v.shownStyle().ClipPath(), local)
 	if self && v.imageConfig().HitTestAlpha > 0 && v.window.pointerMode == driver.WindowPointerPainted {
 		self = v.window.imageHit(v, size, local)
 	}
-	return local, self, children
+	return local, self, children, inside
 }
 
 // reach reports which parts of v the point reaches, in its parent's content coordinates.
 func (v *view) reach(p driver.Point) (self, children bool) {
-	_, self, children = v.PointerReach(p)
+	_, self, children, _ = v.PointerReach(p)
 	return self, children
 }
 

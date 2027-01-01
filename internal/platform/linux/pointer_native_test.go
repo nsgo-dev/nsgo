@@ -173,7 +173,7 @@ func TestAFileDragEndsWithTheButtonUp(t *testing.T) {
 	log.expect(t, "files dragged out", "down", "up", "drag ended")
 }
 
-func TestHitSlopReachesOverAField(t *testing.T) {
+func TestHitSlopYieldsToAFieldInItsBounds(t *testing.T) {
 	var log heard
 	_, m := startPointerWindow(t, func(*core.Scope) core.Node {
 		return page(
@@ -184,7 +184,10 @@ func TestHitSlopReachesOverAField(t *testing.T) {
 	})
 	m.move(212, 70)
 	m.click(1)
-	log.expect(t, "a press in the slop over the field", "down", "up", "clear")
+	log.expect(t, "a press in the field's bounds over the button's slop", "focus")
+	m.move(251, 70)
+	m.click(1)
+	log.expect(t, "a press in the slop beside the field", "down", "up", "clear")
 	m.move(230, 70)
 	m.click(1)
 	log.expect(t, "a press on the button", "down", "up", "clear")

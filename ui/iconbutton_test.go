@@ -333,6 +333,44 @@ func TestIconButtonStateTransitions(t *testing.T) {
 	})
 }
 
+// TestIconButtonGhostTakesATouchTargetAndYieldsSlopToNeighborBounds checks that a 28-point ghost button takes
+// touches in a 44-point square on a touch screen, keeps its 28-point layout, and that taps inside a neighbor's
+// own bounds press the neighbor even where the first button's hit slop overlaps them.
+func TestIconButtonGhostTakesATouchTargetAndYieldsSlopToNeighborBounds(t *testing.T) {
+	var first, second atomic.Int32
+	app, _ := start(t, phoneEnv, func(cx *core.Scope) core.Node {
+		return core.View{TestID: "row", Style: core.Style{Direction: core.Row}, Children: []core.Node{
+			IconButton{Icon: lucide.Plus, Label: "First", TestID: "first", OnPress: func() { first.Add(1) }},
+			IconButton{Icon: lucide.X, Label: "Second", TestID: "second", OnPress: func() { second.Add(1) }},
+		}}
+	})
+	if got := app.Find("id:first").Frame.Size; got.Width != 28 || got.Height != 28 {
+		t.Fatalf("ghost button layout = %v, want 28 x 28", got)
+	}
+	if got := app.Find("id:second").Frame.Origin.X - app.Find("id:first").Frame.Origin.X; got != 28 {
+		t.Fatalf("ghost buttons are %v apart, want adjacent", got)
+	}
+
+	tap := func(at core.Point, wantFirst, wantSecond int32, what string) {
+		t.Helper()
+		finger := app.Touch("id:row", at)
+		finger.Lift()
+		app.Settle()
+		if first.Load() != wantFirst || second.Load() != wantSecond {
+			t.Fatalf("tap at %v (%s): first pressed %d times, second %d; want %d and %d", at, what, first.Load(), second.Load(), wantFirst, wantSecond)
+		}
+	}
+
+	// 4 points above the first button is outside its 28-point bounds and inside its 8-point slop.
+	tap(core.Point{X: 14, Y: -4}, 1, 0, "in the ghost hit slop")
+	// 10 points above is beyond the 44-point target.
+	tap(core.Point{X: 14, Y: -10}, 1, 0, "past the ghost hit slop")
+	// The last 3 points of the first button are inside the second button's slop, but its own bounds win.
+	tap(core.Point{X: 26, Y: 14}, 2, 0, "in the first button's bounds over the second's slop")
+	// 4 points into the second button are inside the first button's slop, but the second button's own bounds win.
+	tap(core.Point{X: 32, Y: 14}, 2, 1, "in the second button's bounds over the first's slop")
+}
+
 // TestIconButtonStyleWinsOverItsLook restyles every look, a selected one's states and the transition included.
 func TestIconButtonStyleWinsOverItsLook(t *testing.T) {
 	red, green := core.RGB(0xcc2200), core.RGB(0x118833)

@@ -44,11 +44,11 @@ func TestClipPathContainsFollowsItsCorners(t *testing.T) {
 func TestReachViewMissesOutsideTheClipPath(t *testing.T) {
 	clip := &ClipPath{Fractions: Edges{Left: 0.5}}
 	size := Size{Width: 100, Height: 40}
-	if self, kids := ReachView(size, nil, Bounds{Size: size}, true, clip, Point{X: 20, Y: 20}); self || kids {
-		t.Errorf("a point the clip path cuts away reached self=%v children=%v", self, kids)
+	if self, kids, inside := ReachView(size, nil, Bounds{Size: size}, true, clip, Point{X: 20, Y: 20}); self || kids || inside {
+		t.Errorf("a point the clip path cuts away reached self=%v children=%v inside=%v", self, kids, inside)
 	}
-	if self, kids := ReachView(size, nil, Bounds{Size: size}, false, clip, Point{X: 70, Y: 20}); !self || !kids {
-		t.Errorf("a point inside the clip path reached self=%v children=%v", self, kids)
+	if self, kids, inside := ReachView(size, nil, Bounds{Size: size}, false, clip, Point{X: 70, Y: 20}); !self || !kids || !inside {
+		t.Errorf("a point inside the clip path reached self=%v children=%v inside=%v", self, kids, inside)
 	}
 }
 

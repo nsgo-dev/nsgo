@@ -565,36 +565,48 @@ func (t *tree) hit(p driver.Point, match func(*view) bool) *view {
 		inner := match
 		match = func(v *view) bool { return within(v, top) && inner(v) }
 	}
-	var visit func(*view, driver.Point) *view
-	visit = func(v *view, p driver.Point) *view {
+	var visit func(*view, driver.Point) (*view, bool)
+	visit = func(v *view, p driver.Point) (*view, bool) {
 		if !visible(v) {
-			return nil
+			return nil, false
 		}
 		st := t.styleOf(v)
 		if st.Opacity < .03 {
-			return nil
+			return nil, false
 		}
 		local, ok := driver.IntoView(v.frame, st.Matrix(v.frame.Size), p)
 		if !ok {
-			return nil
+			return nil, false
 		}
-		self, children := driver.ReachView(v.frame.Size, v.viewProps(), v.overflow, v.transformed, st.ClipPath(), local)
+		self, children, inside := driver.ReachView(v.frame.Size, v.viewProps(), v.overflow, v.transformed, st.ClipPath(), local)
 		if (st.Clip || v.kind == driver.KindScroll) && !(driver.Bounds{Size: v.frame.Size}).Contains(local) {
-			children = false
+			children, inside = false, false
 		}
 		if children {
+			var slopHit *view
 			for _, child := range slices.Backward(v.children) {
-				if got := visit(child, driver.Point{X: local.X + v.offset.X, Y: local.Y + v.offset.Y}); got != nil {
-					return got
+				got, bounds := visit(child, driver.Point{X: local.X + v.offset.X, Y: local.Y + v.offset.Y})
+				if got == nil {
+					continue
 				}
+				if bounds {
+					return got, true
+				}
+				if slopHit == nil {
+					slopHit = got
+				}
+			}
+			if slopHit != nil {
+				return slopHit, inside
 			}
 		}
 		if self && match(v) {
-			return v
+			return v, inside
 		}
-		return nil
+		return nil, false
 	}
-	return visit(t.views[t.root], p)
+	v, _ := visit(t.views[t.root], p)
+	return v
 }
 
 // clip is where a view clips its children: box, its padding box (driver.ViewStyle.ClipBox), in the view's coordinates, which matrix maps to the screen's.

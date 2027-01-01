@@ -441,17 +441,25 @@ func (m *mounter) hasTransformedDescendantAt(v *view, now time.Duration) bool {
 }
 
 func (m *mounter) hitView(v *view, p driver.Point) *view {
+	h, _ := m.hitViewBounds(v, p)
+	return h
+}
+
+// hitViewBounds returns what hitView does and whether the hit lies in a view's
+// own bounds rather than only in its hit slop, so among siblings one whose own
+// bounds hold the point wins over one reached only by its slop.
+func (m *mounter) hitViewBounds(v *view, p driver.Point) (*view, bool) {
 	if v == nil {
-		return nil
+		return nil, false
 	}
 	st := m.shownStyle(v)
 	if st.Hidden || (v.kind != driver.KindModal && st.Opacity <= 0) {
-		return nil
+		return nil, false
 	}
 	f := m.shownFrame(v)
 	local, ok := driver.IntoView(f, m.pointerMatrix(v), p)
 	if !ok {
-		return nil
+		return nil, false
 	}
 	area, transformed := v.overflow, v.transformedKids
 	if st.Clip || v.kind == driver.KindScroll {
@@ -459,26 +467,37 @@ func (m *mounter) hitView(v *view, p driver.Point) *view {
 	} else if !transformed {
 		transformed = m.hasTransformedDescendant(v)
 	}
-	self, children := driver.ReachView(f.Size, v.viewProps(), area, transformed, st.ClipPath(), local)
+	self, children, inside := driver.ReachView(f.Size, v.viewProps(), area, transformed, st.ClipPath(), local)
 	if children {
 		childPoint := local
 		if v.kind == driver.KindScroll {
 			childPoint.X += v.offset.X
 			childPoint.Y += v.offset.Y
 		}
+		var slopHit *view
 		for _, c := range slices.Backward(v.children) {
 			if c.kind == driver.KindModal {
 				continue
 			}
-			if h := m.hitView(c, childPoint); h != nil {
-				return h
+			h, bounds := m.hitViewBounds(c, childPoint)
+			if h == nil {
+				continue
 			}
+			if bounds {
+				return h, true
+			}
+			if slopHit == nil {
+				slopHit = h
+			}
+		}
+		if slopHit != nil {
+			return slopHit, inside
 		}
 	}
 	if self {
-		return v
+		return v, inside
 	}
-	return nil
+	return nil, false
 }
 
 func (m *mounter) hitAt(p driver.Point) *view {

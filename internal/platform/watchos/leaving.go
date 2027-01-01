@@ -913,40 +913,58 @@ func (t *watchTree) flushNodeLooks(now time.Time) {
 // siblings and front to back. Leaving ghosts are detached from children and
 // marked deleted, so hitNode ignores them.
 func (t *watchTree) hitNode(n *watchNode, p driver.Point, now time.Time, match func(*watchNode) bool) *watchNode {
+	h, _ := t.hitNodeBounds(n, p, now, match)
+	return h
+}
+
+// hitNodeBounds returns what hitNode does and whether the hit lies in a view's
+// own bounds rather than only in its hit slop, so among siblings one whose own
+// bounds hold the point wins over one reached only by its slop.
+func (t *watchTree) hitNodeBounds(n *watchNode, p driver.Point, now time.Time, match func(*watchNode) bool) (*watchNode, bool) {
 	if n == nil || n.viewStyle().Hidden || n.deleted {
-		return nil
+		return nil, false
 	}
 	shown := n.shownStyle()
 	if n.kind != driver.KindModal && shown.Opacity <= 0 {
-		return nil
+		return nil, false
 	}
 	f := t.placedFrame(n)
 	local, mapped := driver.IntoView(f, n.pointerMatrixAt(now), p)
 	if !mapped {
-		return nil
+		return nil, false
 	}
 	area, transformed := n.overflow, n.transformedKids
 	if shown.Clip || n.kind == driver.KindScroll {
 		area, transformed = driver.Bounds{}, false
 	}
-	self, children := driver.ReachView(f.Size, n.viewProps(), area, transformed, shown.ClipPath(), local)
+	self, children, inside := driver.ReachView(f.Size, n.viewProps(), area, transformed, shown.ClipPath(), local)
 	if children {
 		local.X += n.offset.X
 		local.Y += n.offset.Y
-		var found *watchNode
+		var found, slopHit *watchNode
 		hitChildOrder(n.children, func(c *watchNode) bool { return t.sticky.isSticky(c.id) }, func(c *watchNode) bool {
-			if h := t.hitNode(c, local, now, match); h != nil {
+			h, bounds := t.hitNodeBounds(c, local, now, match)
+			if h == nil {
+				return false
+			}
+			if bounds {
 				found = h
 				return true
+			}
+			if slopHit == nil {
+				slopHit = h
 			}
 			return false
 		})
 		if found != nil {
-			return found
+			return found, true
+		}
+		if slopHit != nil {
+			return slopHit, inside
 		}
 	}
 	if self && match(n) {
-		return n
+		return n, inside
 	}
-	return nil
+	return nil, false
 }

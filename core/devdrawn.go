@@ -719,48 +719,67 @@ func transformBounds(m driver.Matrix3D, r Bounds) Bounds {
 
 // hitDrawnWith returns the innermost view at p (in n's parent's content
 // coordinates) that ok accepts, using each view's current drawn frame, sticky
-// offset, and transforms.
+// offset, and transforms. Among siblings, one whose own bounds hold the point
+// wins over one reached only by its hit slop.
 func (t *Tree) hitDrawnWith(n *node, p Point, ok func(*node) bool) (NodeID, Point) {
-	frame := t.drawnFrame(n)
-	local, mapped := driver.IntoView(frame, t.drawnPointerMatrix(n, frame), p)
-	if !mapped {
-		return 0, Point{}
-	}
-	clipX, clipY := n.clips()
-	shown := t.drawnStyle(n)
-	clip := shown.ClipPath() // as a transition shows it
-	self, inside := driver.ReachView(frame.Size, n.props, n.sent.overflow, true, clip, local)
-	if inside {
-		if clipX && (local.X < 0 || local.X >= frame.Size.Width) {
-			inside = false
+	var hit func(*node, Point) (NodeID, Point, bool)
+	hit = func(n *node, p Point) (NodeID, Point, bool) {
+		frame := t.drawnFrame(n)
+		local, mapped := driver.IntoView(frame, t.drawnPointerMatrix(n, frame), p)
+		if !mapped {
+			return 0, Point{}, false
 		}
-		if clipY && (local.Y < 0 || local.Y >= frame.Size.Height) {
-			inside = false
-		}
-	}
-	if n.style.Display == DisplayNone || n.style.Visibility == VisibilityHidden || n.hidden || !self && !inside ||
-		(n.attach != nil && n.attach.cut) {
-		return 0, Point{}
-	}
-	at := local
-	if n.scroll != nil {
-		local.X += n.scroll.Offset.X
-		local.Y += n.scroll.Offset.Y
-		if z := n.scroll.zoom; z > 0 && z != 1 {
-			local.X /= Points(z)
-			local.Y /= Points(z)
-		}
-	}
-	if inside {
-		kids := n.nativeChildren()
-		for _, kid := range slices.Backward(kids) {
-			if id, in := t.hitDrawnWith(kid, local, ok); id != 0 {
-				return id, in
+		clipX, clipY := n.clips()
+		shown := t.drawnStyle(n)
+		clip := shown.ClipPath() // as a transition shows it
+		self, children, inside := driver.ReachView(frame.Size, n.props, n.sent.overflow, true, clip, local)
+		if children {
+			if clipX && (local.X < 0 || local.X >= frame.Size.Width) {
+				children, inside = false, false
+			}
+			if clipY && (local.Y < 0 || local.Y >= frame.Size.Height) {
+				children, inside = false, false
 			}
 		}
+		if n.style.Display == DisplayNone || n.style.Visibility == VisibilityHidden || n.hidden || !self && !children ||
+			(n.attach != nil && n.attach.cut) {
+			return 0, Point{}, false
+		}
+		at := local
+		if n.scroll != nil {
+			local.X += n.scroll.Offset.X
+			local.Y += n.scroll.Offset.Y
+			if z := n.scroll.zoom; z > 0 && z != 1 {
+				local.X /= Points(z)
+				local.Y /= Points(z)
+			}
+		}
+		if children {
+			kids := n.nativeChildren()
+			var slopID NodeID
+			var slopAt Point
+			haveSlop := false
+			for _, kid := range slices.Backward(kids) {
+				id, in, bounds := hit(kid, local)
+				if id == 0 {
+					continue
+				}
+				if bounds {
+					return id, in, true
+				}
+				if !haveSlop {
+					slopID, slopAt, haveSlop = id, in, true
+				}
+			}
+			if haveSlop {
+				return slopID, slopAt, inside
+			}
+		}
+		if self && ok(n) {
+			return n.id, at, inside
+		}
+		return 0, Point{}, false
 	}
-	if self && ok(n) {
-		return n.id, at
-	}
-	return 0, Point{}
+	id, at, _ := hit(n, p)
+	return id, at
 }

@@ -9,10 +9,12 @@ import (
 
 type testNode struct {
 	origin, offset driver.Point
+	size           driver.Size
 	hidden         bool
 	transparent    bool
 	modal          bool
 	events         driver.PointerEvents
+	slop           driver.Edges
 	bar            driver.Bounds
 	children       []*testNode
 }
@@ -20,11 +22,14 @@ type testNode struct {
 func (v *testNode) PointerVisibility() (bool, bool) { return v.hidden, v.transparent }
 func (v *testNode) PointerModal() bool              { return v.modal }
 
-func (v *testNode) PointerReach(p driver.Point) (driver.Point, bool, bool) {
+func (v *testNode) PointerReach(p driver.Point) (driver.Point, bool, bool, bool) {
 	local := driver.Point{X: p.X - v.origin.X, Y: p.Y - v.origin.Y}
-	size := driver.Size{Width: 100, Height: 100}
-	self, children := driver.ReachView(size, &driver.ViewProps{PointerEvents: v.events}, driver.Bounds{}, false, nil, local)
-	return local, self, children
+	size := v.size
+	if size == (driver.Size{}) {
+		size = driver.Size{Width: 100, Height: 100}
+	}
+	self, children, inside := driver.ReachView(size, &driver.ViewProps{PointerEvents: v.events, HitSlop: v.slop}, driver.Bounds{}, false, nil, local)
+	return local, self, children, inside
 }
 
 func (v *testNode) PointerChildren(local driver.Point) (driver.Point, []*testNode) {
@@ -152,6 +157,33 @@ func TestBarAtUsesLocalCoordinatesAndRespectsOcclusion(t *testing.T) {
 	front.events = driver.PointerEventsNone
 	if got, at := BarAt(root, p); got != back || at != local {
 		t.Fatalf("inner scrollbar hit = (%p, %v), want back at %v", got, at, local)
+	}
+}
+
+func TestHitPrefersSiblingOwnBoundsOverSlop(t *testing.T) {
+	back := &testNode{size: driver.Size{Width: 20, Height: 20}}
+	front := &testNode{origin: driver.Point{X: 20}, size: driver.Size{Width: 20, Height: 20}, slop: driver.All(10)}
+	root := &testNode{size: driver.Size{Width: 100, Height: 100}, children: []*testNode{back, front}}
+	always := func(*testNode) bool { return true }
+
+	// Inside back's bounds and front's slop: back's own bounds win.
+	if got := Hit(root, driver.Point{X: 16, Y: 10}, always); got != back {
+		t.Fatalf("Hit in back bounds over front slop = %p, want back %p", got, back)
+	}
+	// Only front's bounds hold this point.
+	if got := Hit(root, driver.Point{X: 25, Y: 10}, always); got != front {
+		t.Fatalf("Hit in front bounds = %p, want front %p", got, front)
+	}
+	// Outside both bounds, front's slop still reaches.
+	if got := Hit(root, driver.Point{X: 36, Y: 10}, always); got != front {
+		t.Fatalf("Hit in front slop = %p, want front %p", got, front)
+	}
+	if got := ViewAt(root, driver.Point{X: 16, Y: 10}, always); got != back {
+		t.Fatalf("ViewAt in back bounds over front slop = %p, want back %p", got, back)
+	}
+	out, took := ViewsAt(root, driver.Point{X: 16, Y: 10}, always, nil)
+	if !took || len(out) != 2 || out[0] != root || out[1] != back {
+		t.Fatalf("ViewsAt in back bounds over front slop = %v, took %v; want [root back] true", out, took)
 	}
 }
 

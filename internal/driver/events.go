@@ -770,29 +770,31 @@ const (
 // Reach reports what a point p, in the coordinates of a view's parent's
 // content, may reach of a view at frame with props: the view itself, by
 // its bounds and HitSlop, and its children, by its bounds and area, the
-// one ItemOverflow gave it. Platforms that hit-test their own views ask
-// it on the way down.
-func Reach(frame Bounds, props *ViewProps, area Bounds, p Point) (self, children bool) {
+// one ItemOverflow gave it. Inside reports whether p lies in the view's
+// own bounds rather than only in its hit slop; among siblings one whose
+// own bounds hold the point wins over one that reaches it only by slop.
+// Platforms that hit-test their own views ask it on the way down.
+func Reach(frame Bounds, props *ViewProps, area Bounds, p Point) (self, children, inside bool) {
 	pe, slop := PointerEventsAuto, Edges{}
 	if props != nil {
 		pe, slop = props.PointerEvents, props.HitSlop
 	}
 	if pe == PointerEventsNone {
-		return false, false
+		return false, false, false
 	}
-	in := frame.Contains(p)
+	inside = frame.Contains(p)
 	if pe != PointerEventsBoxNone {
-		self = in || slop != (Edges{}) && Bounds{
+		self = inside || slop != (Edges{}) && Bounds{
 			Origin: Point{X: frame.Origin.X - slop.Left, Y: frame.Origin.Y - slop.Top},
 			Size:   Size{Width: frame.Size.Width + slop.Horizontal(), Height: frame.Size.Height + slop.Vertical()},
 		}.Contains(p)
 	}
 	if pe != PointerEventsBoxOnly {
-		children = in || area.Size.Width > 0 && area.Size.Height > 0 && Bounds{
+		children = inside || area.Size.Width > 0 && area.Size.Height > 0 && Bounds{
 			Origin: Point{X: frame.Origin.X + area.Origin.X, Y: frame.Origin.Y + area.Origin.Y}, Size: area.Size,
 		}.Contains(p)
 	}
-	return self, children
+	return self, children, inside
 }
 
 // ViewDragExit in EventViewDrag.Index marks a GestureChanged outside the source surface. A later change inside resumes the same session.

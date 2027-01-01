@@ -453,47 +453,63 @@ func (a *App) viewAtFrom(root *View, p driver.Point, ok func(*View) bool) *View 
 	if root == nil {
 		return nil
 	}
-	var visit func(*View, driver.Point) *View
-	visit = func(v *View, at driver.Point) *View {
+	var visit func(*View, driver.Point) (*View, bool)
+	visit = func(v *View, at driver.Point) (*View, bool) {
 		s := v.Animated.Apply(v.Style)
 		if s.Hidden || v.covered || (v.Kind != KindModal && s.Opacity <= 0) || v.Node != nil {
-			return nil
+			return nil, false
 		}
 		if v.placedIn() == nil {
 			at = p
 		}
 		local, mapped := driver.IntoView(v.placed(), v.pointerMatrix(), at)
 		if !mapped {
-			return nil
+			return nil, false
 		}
 		props := v.Props.driverProps()
 		var clip *driver.ClipPath
 		if s.Effects != nil {
 			clip = s.Effects.ClipPath
 		}
-		self, children := driver.ReachView(v.Frame.Size, &props, driver.Bounds{}, !s.Clip && v.Kind != KindScroll, clip, local)
+		self, children, inside := driver.ReachView(v.Frame.Size, &props, driver.Bounds{}, !s.Clip && v.Kind != KindScroll, clip, local)
 		if children {
+			var slopHit *View
+			haveSlop := false
 			// The system header lies over the screen's content.
 			for _, id := range v.headerViews() {
 				if r := a.views[id]; r != nil && r.barPlace != nil && r.barPlace.shown {
-					if hit := visit(r, p); hit != nil {
-						return hit
+					if hit, bounds := visit(r, p); hit != nil {
+						if bounds {
+							return hit, true
+						}
+						if !haveSlop {
+							slopHit, haveSlop = hit, true
+						}
 					}
 				}
 			}
 			inner := v.intoContent(local)
 			for _, v0 := range slices.Backward(v.Children) {
-				if hit := visit(v0, inner); hit != nil {
-					return hit
+				if hit, bounds := visit(v0, inner); hit != nil {
+					if bounds {
+						return hit, true
+					}
+					if !haveSlop {
+						slopHit, haveSlop = hit, true
+					}
 				}
+			}
+			if haveSlop {
+				return slopHit, inside
 			}
 		}
 		if self && ok(v) {
-			return v
+			return v, inside
 		}
-		return nil
+		return nil, false
 	}
-	return visit(root, p)
+	hit, _ := visit(root, p)
+	return hit
 }
 
 // PressDown starts a press on the view selector matches, or the pressable

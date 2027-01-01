@@ -366,7 +366,7 @@ func TestReachFollowsPointerEventsSlopAndArea(t *testing.T) {
 		{"box-none", driver.ViewProps{PointerEvents: PointerEventsBoxNone}, Point{X: 15, Y: 15}, false, true},
 		{"box-only", driver.ViewProps{PointerEvents: PointerEventsBoxOnly}, Point{X: 15, Y: 50}, false, false},
 	} {
-		self, in := driver.Reach(frame, &c.props, area, c.p)
+		self, in, _ := driver.Reach(frame, &c.props, area, c.p)
 		if self != c.self || in != c.in {
 			t.Errorf("%s: Reach = %v, %v; want %v, %v", c.name, self, in, c.self, c.in)
 		}

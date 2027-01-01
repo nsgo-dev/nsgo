@@ -245,37 +245,51 @@ func (t *Tree) hitDevWith(n *node, p Point, ok func(*node) bool) (NodeID, Point)
 		return t.hitDrawnWith(n, p, ok)
 	}
 	frame := t.devGeometryFrame()
-	var hit func(*node) (NodeID, Point)
-	hit = func(n *node) (NodeID, Point) {
+	var hit func(*node) (NodeID, Point, bool)
+	hit = func(n *node) (NodeID, Point, bool) {
 		m, mapped := frame.Matrices[n.id]
 		if !mapped {
-			return 0, Point{}
+			return 0, Point{}, false
 		}
 		local, mapped := m.Unproject(p)
 		if !mapped {
-			return 0, Point{}
+			return 0, Point{}, false
 		}
 		size := frame.Sizes[n.id]
-		self, inside := driver.ReachView(size, n.props, n.sent.overflow, true, n.sent.viewStyle.ClipPath(), local)
+		self, children, inside := driver.ReachView(size, n.props, n.sent.overflow, true, n.sent.viewStyle.ClipPath(), local)
 		x, y := n.clips()
 		if x && (local.X < 0 || local.X >= size.Width) || y && (local.Y < 0 || local.Y >= size.Height) {
-			inside = false
+			children, inside = false, false
 		}
-		if n.style.Display == DisplayNone || n.style.Visibility == VisibilityHidden || n.hidden || !self && !inside || n.attach != nil && n.attach.cut {
-			return 0, Point{}
+		if n.style.Display == DisplayNone || n.style.Visibility == VisibilityHidden || n.hidden || !self && !children || n.attach != nil && n.attach.cut {
+			return 0, Point{}, false
 		}
-		if inside {
+		if children {
 			kids := n.nativeChildren()
+			var slopID NodeID
+			var slopAt Point
+			haveSlop := false
 			for _, kid := range slices.Backward(kids) {
-				if id, at := hit(kid); id != 0 {
-					return id, at
+				id, at, bounds := hit(kid)
+				if id == 0 {
+					continue
 				}
+				if bounds {
+					return id, at, true
+				}
+				if !haveSlop {
+					slopID, slopAt, haveSlop = id, at, true
+				}
+			}
+			if haveSlop {
+				return slopID, slopAt, inside
 			}
 		}
 		if self && ok(n) {
-			return n.id, local
+			return n.id, local, inside
 		}
-		return 0, Point{}
+		return 0, Point{}, false
 	}
-	return hit(n)
+	id, at, _ := hit(n)
+	return id, at
 }
