@@ -16,6 +16,7 @@ import type { Permissions, PermissionRequestResult } from '@kit.AbilityKit';
 import { userAuth } from '@kit.UserAuthenticationKit';
 import MeasureText, { MeasureOptions } from '@ohos.measure';
 import { PopupMenuView } from './PopupMenu';
+import { OpenedFiles, openedName } from './OpenedFiles';
 import { SandboxFiles } from './SandboxFiles';
 import {
   FolderItem,
@@ -1180,6 +1181,8 @@ class Bridge {
     // The module is up, so what was measured before it started can be sent.
     if (this.host !== undefined) {
       this.host.readEnv();
+      this.host.running = true;
+      this.host.openFiles();
     }
   }
 
@@ -1504,10 +1507,55 @@ struct Index {
   // this; the watcher asks the engine to read its environment again.
   @StorageLink('nsgoLaunchVer') @Watch('onLaunchChange') launchVer: number = 0;
 
+  // running is set once the engine hears events.
+  running: boolean = false;
+  private openSerial: number = 0;
+  private openedFiles: OpenedFiles = new OpenedFiles((uri: string) => this.importFile(uri),
+    (path: string) => this.send('openedfiles', 0, 0, 0, JSON.stringify([path])),
+    (e: Error) => console.error('NSGO harmony: open file: ' + e));
+
   onLaunchChange(): void {
     this.readEnv();
+    this.openFiles();
   }
 
+  // openFiles imports the documents Wants opened since the last call.
+  openFiles(): void {
+    const uris = AppStorage.get<string[]>('nsgoFiles') ?? [];
+    if (!this.running || uris.length === 0) {
+      return;
+    }
+    AppStorage.setOrCreate<string[]>('nsgoFiles', []);
+    this.openedFiles.open(uris);
+  }
+
+  // importFile copies a document another app granted into a directory of its
+  // own among the app's temporary files, under its name, as iOS does.
+  private async importFile(uri: string): Promise<string> {
+    const ctx = this.hostCtx;
+    if (ctx === undefined) {
+      throw new Error('no ability');
+    }
+    const source = fs.openSync(uri, fs.OpenMode.READ_ONLY);
+    try {
+      if (!fs.statSync(source.fd).isFile()) {
+        throw new Error('not a regular file');
+      }
+      this.openSerial++;
+      const dir = ctx.tempDir + '/nsgo-open-file-' + Date.now() + '-' + this.openSerial;
+      fs.mkdirSync(dir, true);
+      try {
+        const path = dir + '/' + openedName(new fileUri.FileUri(uri).name);
+        await fs.copyFile(source.fd, path);
+        return path;
+      } catch (e) {
+        fs.rmdirSync(dir);
+        throw new Error('cannot copy the document: ' + e);
+      }
+    } finally {
+      fs.closeSync(source);
+    }
+  }
 
   // clipread answers ItemReadClipboard: the clipboard's text, or whether it
   // holds text at all without reading it.

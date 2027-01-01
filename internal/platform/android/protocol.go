@@ -1820,6 +1820,15 @@ func readDropped(data, cacheDir string) []string {
 	return uris
 }
 
+// readOpened reads the path of the copy Java made of a document another app
+// opened, none for one outside <cacheDir>/nsgo-files/open*.
+func readOpened(data, cacheDir string) []string {
+	if p, ok := copiedPath(cacheDir, "open", data); ok {
+		return []string{p}
+	}
+	return nil
+}
+
 // pickedCachePath verifies that p names a file directly inside Java's pick
 // cache (<cacheDir>/nsgo-files/pick*/*) and returns its cleaned POSIX path.
 func pickedCachePath(cacheDir, p string) (string, bool) {

@@ -18,7 +18,7 @@ apps:
 
 ## Jenis file
 
-`file_types` mendaftarkan dokumen yang dibuka aplikasi, di macOS, Windows, Linux, dan iOS:
+`file_types` mendaftarkan dokumen yang dibuka aplikasi, di macOS, Windows, Linux, iOS, Android, dan HarmonyOS:
 
 ```yaml
 file_types:
@@ -38,7 +38,8 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 ```
 
 - Di Windows dan Linux, path file di antara argumen peluncuran akan dibuka; `nsgo.LaunchFiles(parse)` memungkinkan aplikasi baris perintah menentukan argumen mana yang berupa file.
-- iOS menyalin dokumen ke file sementara; pindahkan ke `cx.DataDir()` untuk menyimpannya.
+- iOS, Android, dan HarmonyOS menyalin dokumen ke file sementara; pindahkan ke `cx.DataDir()` untuk menyimpannya.
+- Android memilih aplikasi menurut tipe media, bukan ekstensi: dengan ekstensi sendiri, aplikasi ditawarkan untuk setiap file bertipe tak dikenal. Cantumkan `platforms` tanpa `android` untuk menghindarinya.
 - `desktop.AddRecentFile` menambahkan ke Buka Terbaru dan Jump List.
 - `desktop.SetDockMenu` mengatur aksi pada ikon aplikasi di Dock atau taskbar.
 - `desktop.SetAppIcon` mengganti ikon aplikasi yang berjalan di Dock atau di tombol taskbar jendelanya, dan `nil` mengembalikan ikon paket; perubahan bertahan sampai aplikasi keluar, jadi atur lagi saat mulai, dan di Linux `desktop.CanSetAppIcon` bernilai false.

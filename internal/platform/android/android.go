@@ -803,6 +803,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			switch ev.Kind {
 			case driver.EventOpenLinks:
 				ev.Data, ev.Text = []string{ev.Text}, ""
+			case driver.EventOpenFiles:
+				ev.Data, ev.Text = readOpened(ev.Text, s.pickCacheDir()), ""
 			case driver.EventShared:
 				if items, ok := parseSharedItemsJSON(ev.Text); ok {
 					ev.Data = items

@@ -18,7 +18,7 @@ apps:
 
 ## 檔案型別
 
-`file_types` 註冊應用程式能開啟的文件，支援 macOS、Windows、Linux 和 iOS：
+`file_types` 註冊應用程式能開啟的文件，支援 macOS、Windows、Linux、iOS、Android 和 HarmonyOS：
 
 ```yaml
 file_types:
@@ -38,7 +38,8 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 ```
 
 - 在 Windows 和 Linux 上，啟動參數中的檔案路徑會被開啟；`nsgo.LaunchFiles(parse)` 讓命令列應用程式自己決定哪些參數是檔案。
-- iOS 會把文件複製成臨時檔案；要保留請移到 `cx.DataDir()`。
+- iOS、Android 和 HarmonyOS 會把文件複製成臨時檔案；要保留請移到 `cx.DataDir()`。
+- Android 依媒體類型而不是副檔名挑選應用程式：登記了自訂副檔名的應用程式，會出現在所有類型不明的檔案的開啟方式裡。若不想這樣，就在 `platforms` 裡不列 `android`。
 - `desktop.AddRecentFile` 加入"最近開啟"和跳轉清單。
 - `desktop.SetDockMenu` 設定程式塢或工作列圖示上的操作。
 - `desktop.SetAppIcon` 在執行時更換程式塢或視窗工作列按鈕上的 App 圖示，傳 `nil` 恢復打包的圖示；更換只維持到 App 結束，要保留就在啟動時再設一次，Linux 上 `desktop.CanSetAppIcon` 為 false。

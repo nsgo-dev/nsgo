@@ -104,8 +104,8 @@ type Config struct {
 	Cloud CloudConfig `yaml:"cloud"`
 	// ICloud is a top-level alias for Cloud for Apple iCloud entitlements.
 	ICloud CloudConfig `yaml:"icloud"`
-	// FileTypes are the kinds of documents the app opens, which desktop and full
-	// iOS packages register.
+	// FileTypes are the kinds of documents the app opens, which desktop, Android,
+	// HarmonyOS and full iOS packages register.
 	FileTypes []FileType `yaml:"file_types"`
 	// URLSchemes are the schemes of the app's own links, which its desktop, iOS
 	// and Android packages register.
@@ -575,8 +575,8 @@ type CloudConfig struct {
 	Containers []string `yaml:"containers"`
 }
 
-// FileType is a kind of document the app opens, registered by desktop and iOS
-// packages.
+// FileType is a kind of document the app opens, registered by desktop, iOS,
+// Android and HarmonyOS packages.
 type FileType struct {
 	// Name is what the Finder, Explorer and Linux file managers call such a file.
 	Name       string   `yaml:"name"`
@@ -596,12 +596,12 @@ type FileType struct {
 	// A folder entry needs no extensions.
 	Folders bool `yaml:"folders"`
 	// Platforms are the platforms whose packages register it, of macos, ios,
-	// windows and linux: all of them by default.
+	// windows, linux, android and harmonyos: all of them by default.
 	Platforms []string `yaml:"platforms"`
 }
 
 // FileTypePlatforms are the platforms whose packages register file types.
-var FileTypePlatforms = []string{"macos", "ios", "windows", "linux"}
+var FileTypePlatforms = []string{"macos", "ios", "windows", "linux", "android", "harmonyos"}
 
 // On reports whether platform's packages register f: platform is one of
 // FileTypePlatforms.

@@ -18,7 +18,7 @@ apps:
 
 ## Dosya türleri
 
-`file_types`, uygulamanın açtığı belgeleri macOS, Windows, Linux ve iOS'ta kaydeder:
+`file_types`, uygulamanın açtığı belgeleri macOS, Windows, Linux, iOS, Android ve HarmonyOS'ta kaydeder:
 
 ```yaml
 file_types:
@@ -38,7 +38,8 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 ```
 
 - Windows ve Linux'ta açılış argümanları arasındaki dosya yolları açılır; `nsgo.LaunchFiles(parse)` bir komut satırı uygulamasının hangi argümanların dosya olduğuna karar vermesini sağlar.
-- iOS belgeleri geçici dosyalara kopyalar; saklamak için onları `cx.DataDir()`'a taşıyın.
+- iOS, Android ve HarmonyOS belgeleri geçici dosyalara kopyalar; saklamak için onları `cx.DataDir()`'a taşıyın.
+- Android uygulamaları uzantıya göre değil medya türüne göre seçer: kendi uzantısını kaydeden uygulama, türü bilinmeyen her dosya için önerilir. Bunu önlemek için `platforms` listesini `android` olmadan yazın.
 - `desktop.AddRecentFile`, Son Kullanılanlar'a ve Jump List'e ekler.
 - `desktop.SetDockMenu`, uygulamanın Dock veya görev çubuğu simgesinde eylemler ayarlar.
 - `desktop.SetAppIcon`, çalışan uygulamanın Dock'taki veya pencerelerinin görev çubuğu düğmelerindeki simgesini değiştirir, `nil` paketteki simgeyi geri getirir; değişiklik uygulama kapanana kadar sürer, bu yüzden açılışta yeniden ayarlayın; Linux'ta `desktop.CanSetAppIcon` false'tur.

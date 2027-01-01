@@ -232,6 +232,7 @@ final class Services {
             Uri uri = path.startsWith("content://") ? contentURI(path) : FileProvider.uri(context, new File(path), name, mime);
             if (mime.isEmpty()) mime = contentType(context, uri);
             intent.setDataAndType(uri, mime);
+            if (!path.startsWith("content://")) OpenedFiles.offer(uri);
         } catch (IOException e) {
             error[0] = e.getMessage();
             return false;
@@ -993,9 +994,7 @@ final class Services {
             try {
                 if (!IncomingShare.granted(context, uri)) continue;
                 if (dir == null) dir = filesDir(context, "drop");
-                String mime = resolver.getType(uri);
-                String name = Protocol.fileName(rawName(resolver, uri),
-                        mime == null ? null : android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime));
+                String name = typedName(resolver, uri);
                 to = new File(dir, name);
                 for (int n = 2; to.exists(); n++) to = new File(dir, n + " " + name);
                 copy(resolver, uri, to);
@@ -1007,6 +1006,27 @@ final class Services {
         }
         if (dir != null && paths.isEmpty()) remove(dir);
         return paths;
+    }
+
+    /** Copies a document another app opened into a directory of its own in the cache, under its name. */
+    static File copyOpened(Context context, Uri uri) throws IOException {
+        ContentResolver resolver = context.getContentResolver();
+        File dir = filesDir(context, "open");
+        try {
+            File to = new File(dir, typedName(resolver, uri));
+            copy(resolver, uri, to);
+            return to;
+        } catch (IOException | RuntimeException e) {
+            remove(dir);
+            throw e;
+        }
+    }
+
+    /** A document's name, safe as a file name, with the extension of its type where it has none. */
+    private static String typedName(ContentResolver resolver, Uri uri) {
+        String mime = resolver.getType(uri);
+        return Protocol.fileName(rawName(resolver, uri),
+                mime == null ? null : android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime));
     }
 
     /** Deletes what copyDropped copied. */

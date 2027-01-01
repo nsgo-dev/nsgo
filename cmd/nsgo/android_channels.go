@@ -277,6 +277,7 @@ func androidBaseManifest(p *project, libraries []string, hostConfig string) (apk
 		VersionName:             p.Version,
 		URLSchemes:              p.URLSchemes,
 		AppLinks:                p.AppLinks,
+		FileTypes:               p.androidFileTypes(),
 		Shortcuts:               shortcuts,
 		ShareTypes:              p.Android.ShareTypes,
 		VersionCode:             p.VersionCode(),

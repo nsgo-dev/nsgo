@@ -435,6 +435,16 @@ func (s *surface) pickedFiles(count uint32, data string) {
 	s.dispatch(driver.Event{Kind: driver.EventFiles, Count: count, Data: files})
 }
 
+// openedFiles reports the host's copies of documents another app opened, a
+// JSON list of their paths.
+func (s *surface) openedFiles(data string) {
+	var paths []string
+	if err := json.Unmarshal([]byte(data), &paths); err != nil || len(paths) == 0 {
+		return
+	}
+	s.dispatch(driver.Event{Kind: driver.EventOpenFiles, Data: paths})
+}
+
 // event handles what the host reports: its name, the view's ID, and what it
 // carries — a point, or the text a field or a scroll holds.
 func (s *surface) event(args []js.Value) {
@@ -627,6 +637,8 @@ func (s *surface) event(args []js.Value) {
 		s.picked(uint32(id), str(4))
 	case "pickedfiles":
 		s.pickedFiles(uint32(id), str(4))
+	case "openedfiles":
+		s.openedFiles(str(4))
 	case "pickeddirectories":
 		s.pickedFolders(uint32(id), str(4))
 	case "saved":

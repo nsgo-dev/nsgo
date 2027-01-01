@@ -18,7 +18,7 @@ apps:
 
 ## Loại tệp
 
-`file_types` đăng ký các tài liệu mà ứng dụng mở, trên macOS, Windows, Linux và iOS:
+`file_types` đăng ký các tài liệu mà ứng dụng mở, trên macOS, Windows, Linux, iOS, Android và HarmonyOS:
 
 ```yaml
 file_types:
@@ -38,7 +38,8 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 ```
 
 - Trên Windows và Linux, đường dẫn tệp trong đối số khởi động sẽ được mở; `nsgo.LaunchFiles(parse)` cho ứng dụng dòng lệnh quyết định đối số nào là tệp.
-- iOS sao chép tài liệu vào tệp tạm; chuyển chúng vào `cx.DataDir()` để giữ lại.
+- iOS, Android và HarmonyOS sao chép tài liệu vào tệp tạm; chuyển chúng vào `cx.DataDir()` để giữ lại.
+- Android chọn ứng dụng theo loại nội dung, không theo phần mở rộng: với phần mở rộng riêng, ứng dụng được gợi ý cho mọi tệp không rõ loại. Hãy ghi `platforms` không có `android` để tránh điều này.
 - `desktop.AddRecentFile` thêm vào Mở gần đây và Jump List.
 - `desktop.SetDockMenu` đặt hành động trên icon ứng dụng ở Dock hoặc thanh tác vụ.
 - `desktop.SetAppIcon` đổi icon của ứng dụng đang chạy trên Dock hoặc trên nút thanh tác vụ của các cửa sổ, và `nil` khôi phục icon trong gói; thay đổi chỉ kéo dài đến khi ứng dụng thoát, nên hãy đặt lại khi khởi động, và trên Linux `desktop.CanSetAppIcon` là false.

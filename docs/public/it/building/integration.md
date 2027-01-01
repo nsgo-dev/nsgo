@@ -18,7 +18,7 @@ apps:
 
 ## Tipi di file
 
-`file_types` registra i documenti che l'app apre, su macOS, Windows, Linux e iOS:
+`file_types` registra i documenti che l'app apre, su macOS, Windows, Linux, iOS, Android e HarmonyOS:
 
 ```yaml
 file_types:
@@ -38,7 +38,8 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 ```
 
 - Su Windows e Linux si aprono i percorsi di file tra gli argomenti di avvio; `nsgo.LaunchFiles(parse)` lascia a un'app da riga di comando decidere quali argomenti sono file.
-- iOS copia i documenti in file temporanei; spostali in `cx.DataDir()` per conservarli.
+- iOS, Android e HarmonyOS copiano i documenti in file temporanei; spostali in `cx.DataDir()` per conservarli.
+- Android sceglie le app per tipo di contenuto, non per estensione: con un'estensione propria, l'app viene proposta per ogni file di tipo sconosciuto. Indica `platforms` senza `android` per evitarlo.
 - `desktop.AddRecentFile` aggiunge a Apri recenti e alla Jump List.
 - `desktop.SetDockMenu` imposta azioni sull'icona dell'app nel Dock o nella barra delle applicazioni.
 - `desktop.SetAppIcon` cambia l'icona dell'app in esecuzione nel Dock o sui pulsanti della barra delle applicazioni delle sue finestre, e `nil` ripristina quella del pacchetto; dura fino alla chiusura, quindi reimpostala all'avvio, e su Linux `desktop.CanSetAppIcon` è false.

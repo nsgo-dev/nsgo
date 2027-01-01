@@ -29,6 +29,8 @@ type Manifest struct {
 	URLSchemes []string
 	// AppLinks are HTTPS hosts registered for Android's verified App Links, each alone or with a path it takes, which a * at its end makes a prefix.
 	AppLinks []string
+	// FileTypes are the MIME types of the documents the launcher activity opens from other apps' content URIs.
+	FileTypes []string
 	// Shortcuts are static launcher shortcuts written to res/xml/shortcuts.xml.
 	Shortcuts []Shortcut
 	// ShareTypes are the MIME types registered for incoming text and files.
@@ -511,10 +513,10 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 	} else if m.ScreenOrientation != "" {
 		return nil, errors.New("manifest: no NsgoActivity for the screen orientation")
 	}
-	if len(m.URLSchemes) > 0 || len(m.AppLinks) > 0 || len(m.ShareTypes) > 0 || len(m.Shortcuts) > 0 {
+	if len(m.URLSchemes) > 0 || len(m.AppLinks) > 0 || len(m.FileTypes) > 0 || len(m.ShareTypes) > 0 || len(m.Shortcuts) > 0 {
 		activity := child(app, "activity")
 		if activity == nil || !slices.Contains(activity.attrs, launcher) {
-			return nil, errors.New("manifest: no NsgoActivity for URL schemes, App Links, shortcuts or incoming shares")
+			return nil, errors.New("manifest: no NsgoActivity for URL schemes, App Links, file types, shortcuts or incoming shares")
 		}
 		for _, scheme := range m.URLSchemes {
 			activity.kids = append(activity.kids, openLinkFilter(scheme))
@@ -531,6 +533,9 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 				setAttr(data, androidNS, "path", "/"+path)
 			}
 			activity.kids = append(activity.kids, filter)
+		}
+		if len(m.FileTypes) > 0 {
+			activity.kids = append(activity.kids, openFileFilter(m.FileTypes))
 		}
 		if len(m.ShareTypes) > 0 {
 			activity.kids = append(activity.kids, shareFilter(m.ShareTypes))
@@ -722,15 +727,28 @@ func openLinkFilter(scheme string) *node {
 }
 
 func shareFilter(types []string) *node {
+	return typeFilter([]string{"android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE"}, "", types)
+}
+
+// openFileFilter takes documents by content URI alone: a file: URI names a path the sender has no way to grant. Links cannot open it, as it is not BROWSABLE.
+func openFileFilter(types []string) *node {
+	return typeFilter([]string{"android.intent.action.VIEW"}, "content", types)
+}
+
+func typeFilter(actions []string, scheme string, types []string) *node {
 	filter := &node{name: xml.Name{Local: "intent-filter"}}
 	add := func(tag, attr, value string) {
 		kid := &node{name: xml.Name{Local: tag}}
 		setAttr(kid, androidNS, attr, value)
 		filter.kids = append(filter.kids, kid)
 	}
-	add("action", "name", "android.intent.action.SEND")
-	add("action", "name", "android.intent.action.SEND_MULTIPLE")
+	for _, action := range actions {
+		add("action", "name", action)
+	}
 	add("category", "name", "android.intent.category.DEFAULT")
+	if scheme != "" {
+		add("data", "scheme", scheme)
+	}
 	for _, media := range types {
 		add("data", "mimeType", media)
 	}

@@ -73,7 +73,7 @@ var unsupportedEvents = map[string]string{
 	"overlays, navigation and windows": `EventRequestClose EventModalSize
 		EventScreenHeader EventScreenSearch EventOverlayArea EventOverlayPlaced
 		EventBackStarted EventBackProgress EventBackCancelled EventForward EventSwipeNav EventWindowClose
-		EventWindowHidden EventReopen EventOpenFiles
+		EventWindowHidden EventReopen
 		EventFullScreenError EventOrientationError`,
 	"notifications and input modality": `EventNotificationPress EventInputModality
 		EventWindowEnded`,

@@ -1190,6 +1190,7 @@ final class Protocol {
     static final int EVENT_PICK = 80;
     static final int EVENT_MENU_CLOSED = 81;
     static final int EVENT_FILES = 82;
+    static final int EVENT_OPEN_FILES = 86;
     static final int EVENT_SPEECH = 90;
     static final int EVENT_INPUT_MODALITY = 92;
     static final int EVENT_NOTIFICATION = 93;

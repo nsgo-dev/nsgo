@@ -118,6 +118,7 @@ engine.destroy();
 - For Google Play update checks, add `com.google.android.play:app-update:2.1.0` and keep its classes ([rules](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)).
 - For `mobile.asset_packs`, include each module the build writes in `asset-packs/` in Gradle's settings, list them in the app's `assetPacks`, and add `com.google.android.play:asset-delivery` so `fast-follow` packs read once Play downloads them ([store asset packs](building/stores.md#store-asset-packs)).
 - For sign-in sessions, declare the callback scheme on the activity and forward its links to `view.openLink`.
+- The AAR registers no `file_types`: declare your own `VIEW` filter on the activity and open the documents in the host.
 - The app's `widgets` come in the AAR, which the host's build merges: it writes no provider. A tap on a widget opens the host's launcher activity with the entry's link as the intent's data; pass it to `view.openLink` in `onCreate` and `onNewIntent`. To open another activity, name it, fully qualified, in the application's `<meta-data android:name="dev.oneo.nsgo.widget.activity" android:value="…" />`; a tap brings it to the top of its task, closing the activities above it. An NSGo whose bundled Android runtime predates widgets in embedded hosts leaves them out of the AAR with a warning.
 
 ## Desktop

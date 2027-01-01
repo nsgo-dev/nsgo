@@ -5465,6 +5465,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             linksEarly.clear();
             for (String share : sharesEarly) receiveShare(share);
             sharesEarly.clear();
+            for (String file : filesEarly) openFile(file);
+            filesEarly.clear();
         }
         Node typing = focusedInput;
         blurredInput = false;
@@ -8515,6 +8517,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private String openedURL = "";
     private final ArrayList<String> linksEarly = new ArrayList<>();
     private final ArrayList<String> sharesEarly = new ArrayList<>();
+    private final ArrayList<String> filesEarly = new ArrayList<>();
 
     /** Reports a URL the host accepted from Android, an embedded host's forwarded links included: the active authentication callback takes it first, else it holds its open event until the first batch while starting. */
     public void openLink(String link) {
@@ -8543,6 +8546,15 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             return;
         }
         event(Protocol.EVENT_SHARED, 0, 0, 0, 0, items);
+    }
+
+    /** Gives the engine the copy of a document another app opened, after it has started. */
+    void openFile(String path) {
+        if (!mounted) {
+            filesEarly.add(path);
+            return;
+        }
+        event(Protocol.EVENT_OPEN_FILES, 0, 0, 0, 0, path);
     }
 
     /** The input modality last reported (modality). */

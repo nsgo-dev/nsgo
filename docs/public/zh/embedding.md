@@ -117,6 +117,7 @@ engine.destroy();
 - 要检查 Google Play 更新，添加 `com.google.android.play:app-update:2.1.0` 并保留它的类（[规则](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)）。
 - 使用 `mobile.asset_packs` 时，在 Gradle 的 settings 里 include 构建写在 `asset-packs/` 下的每个模块，把它们列进应用的 `assetPacks`，并添加 `com.google.android.play:asset-delivery`，Play 下载完 `fast-follow` 包后即可读取（[商店资源包](building/stores.md#商店资源包)）。
 - 要使用登录会话，在 Activity 上声明回调 scheme，并把它的链接转发给 `view.openLink`。
+- AAR 不注册 `file_types`：请在 Activity 上声明自己的 `VIEW` 过滤器，并由宿主打开文档。
 - 应用的 `widgets` 随 AAR 一起提供，由宿主的构建合并，宿主无需编写 provider。点按小组件会打开宿主的启动 Activity，条目的链接作为 intent 的数据；在 `onCreate` 和 `onNewIntent` 中把它传给 `view.openLink`。要打开其他 Activity，在 application 的 `<meta-data android:name="dev.oneo.nsgo.widget.activity" android:value="…" />` 中写明它的完整类名；点按会把它带到所在任务的最上层，并关闭其上的 Activity。内置 Android 运行时早于嵌入宿主小组件支持的 NSGo 会发出警告，并把小组件排除在 AAR 之外。
 
 ## 桌面

@@ -18,7 +18,7 @@ apps:
 
 ## 파일 형식
 
-`file_types`는 macOS, Windows, Linux, iOS에서 앱이 여는 문서를 등록합니다.
+`file_types`는 macOS, Windows, Linux, iOS, Android, HarmonyOS에서 앱이 여는 문서를 등록합니다.
 
 ```yaml
 file_types:
@@ -38,7 +38,8 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 ```
 
 - Windows와 Linux에서는 실행 인자의 파일 경로가 열립니다. `nsgo.LaunchFiles(parse)`로 명령줄 앱은 어떤 인자가 파일인지 직접 정합니다.
-- iOS는 문서를 임시 파일로 복사합니다. 남기려면 `cx.DataDir()`로 옮기세요.
+- iOS, Android, HarmonyOS는 문서를 임시 파일로 복사합니다. 남기려면 `cx.DataDir()`로 옮기세요.
+- Android는 확장자가 아니라 미디어 유형으로 앱을 고르므로, 자체 확장자를 등록한 앱은 유형을 알 수 없는 모든 파일에 후보로 표시됩니다. 이를 피하려면 `platforms`를 `android` 없이 지정하세요.
 - `desktop.AddRecentFile`은 최근 항목과 점프 목록에 더합니다.
 - `desktop.SetDockMenu`는 Dock이나 작업 표시줄 아이콘에 동작을 둡니다.
 - `desktop.SetAppIcon`은 실행 중인 앱의 아이콘을 Dock이나 창의 작업 표시줄 버튼에서 바꾸고, `nil`은 패키지의 아이콘으로 되돌립니다. 앱이 끝날 때까지만 유지되니 실행할 때 다시 설정하세요. Linux에서는 `desktop.CanSetAppIcon`이 false입니다.

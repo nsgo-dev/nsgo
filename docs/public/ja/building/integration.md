@@ -18,7 +18,7 @@ apps:
 
 ## ファイルの種類
 
-`file_types` は、macOS、Windows、Linux、iOS でアプリが開ける書類を登録します。
+`file_types` は、macOS、Windows、Linux、iOS、Android、HarmonyOS でアプリが開ける書類を登録します。
 
 ```yaml
 file_types:
@@ -38,7 +38,8 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 ```
 
 - Windows と Linux では、起動引数のファイルパスが開かれます。`nsgo.LaunchFiles(parse)` で、コマンドラインアプリはどの引数がファイルかを自分で決められます。
-- iOS は書類を一時ファイルにコピーします。残すには `cx.DataDir()` に移してください。
+- iOS、Android、HarmonyOS は書類を一時ファイルにコピーします。残すには `cx.DataDir()` に移してください。
+- Android は拡張子ではなくメディアタイプでアプリを選ぶため、独自の拡張子を登録したアプリは、種類が不明なすべてのファイルで候補に表示されます。避けるには `platforms` を `android` なしで指定してください。
 - `desktop.AddRecentFile` は「最近使った項目」とジャンプリストに加えます。
 - `desktop.SetDockMenu` は Dock かタスクバーのアイコンに操作を設定します。
 - `desktop.SetAppIcon` は実行中のアプリのアイコンを Dock やウィンドウのタスクバーボタンで差し替え、`nil` でパッケージのアイコンに戻します。アプリの終了までしか続かないので起動時に設定し直してください。Linux では `desktop.CanSetAppIcon` が false です。
