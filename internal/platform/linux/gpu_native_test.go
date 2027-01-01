@@ -525,15 +525,7 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
 			t.Skip("OpenGL 3.3 / ES 3.0 unavailable in this Linux environment")
 		}
 
-		// BGRA in waitPixels: red center triangle, green clear corner.
-		waitPixels(t, w, "red 4x MSAA triangle center on green background", func(p pixels) bool {
-			center := p.at(100, 100)
-			corner := p.at(10, 10)
-			return center[2] > 0xe0 && center[1] < 0x20 &&
-				corner[1] > 0xe0 && corner[2] < 0x20
-		})
-
-		deadline := time.Now().Add(3 * time.Second)
+		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) && (!offscreenOK.Load() || !surfaceOK.Load()) && !readFailed.Load() {
 			time.Sleep(20 * time.Millisecond)
 		}
@@ -541,8 +533,16 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
 			t.Errorf("expected MSAA4x == true")
 		}
 		if readFailed.Load() || !offscreenOK.Load() || !surfaceOK.Load() {
-			t.Errorf("MSAA readbacks failed: offscreenOK=%v surfaceOK=%v failed=%v", offscreenOK.Load(), surfaceOK.Load(), readFailed.Load())
+			t.Fatalf("MSAA readbacks failed: offscreenOK=%v surfaceOK=%v failed=%v", offscreenOK.Load(), surfaceOK.Load(), readFailed.Load())
 		}
+
+		// BGRA in waitPixels: red center triangle, green clear corner.
+		waitPixels(t, w, "red 4x MSAA triangle center on green background", func(p pixels) bool {
+			center := p.at(100, 100)
+			corner := p.at(10, 10)
+			return center[2] > 0xe0 && center[1] < 0x20 &&
+				corner[1] > 0xe0 && corner[2] < 0x20
+		})
 	})
 
 	t.Run("remount_and_ops_only_preserves_present", func(t *testing.T) {
