@@ -688,6 +688,7 @@ func (w *window) updateEnvironment() {
 	if redock {
 		w.placeDockedPanel()
 	}
+	w.updateSDRWhite()
 }
 
 func (w *window) reportFrameWindow() {

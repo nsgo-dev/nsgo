@@ -194,6 +194,7 @@ img, err := nsgotest.Render(app.Find("id:score").Drawing, core.Size{Width: 600, 
   ```go
   nsgotest.EditGPUFeatures(func(f *nsgotest.GPUFeatures) { f.ExtendedFormats = false })
   ```
+- `nsgotest.GPUSDRWhiteScale(2.5)` 让使用 `gpu.ColorSpaceExtendedLinearSRGB` 的 GPU 视图如同处于 SDR 白为该值的显示器上，`app.SetGPUSDRWhiteScale(selector, 6)` 则像 SDR 亮度滑块一样改变其中一个（[显示器](windows.md#显示器)）。
 - `nsgotest.TranslateShader` 检查着色器能为每个后端编译。
 
 ## 小组件与实时活动

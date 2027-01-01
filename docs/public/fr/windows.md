@@ -158,3 +158,15 @@ Aucun des deux ne fonctionne sur la plupart des compositeurs Wayland, les télé
 ## Écrans
 
 `cx.Env().Display()` décrit l'écran de la fenêtre et `cx.Env().Displays()` les liste tous, avec leur fréquence de rafraîchissement et leur prise en charge HDR.
+
+Une vue GPU peut demander une surface HDR avec `gpu.ViewProps.ColorSpace`. Dans `gpu.ColorSpaceExtendedLinearSRGB`, 1.0 est le blanc SDR sur les plateformes Apple, mais 80 nits sur un écran Windows en mode HDR. Multipliez donc par `SurfaceSDRWhiteScale` les couleurs linéaires dont le 1.0 est le blanc SDR, comme celles d'une interface :
+
+```go
+OnFrame: func(f *gpu.Frame) {
+	// The fragment shader multiplies its linear output by this uniform.
+	uniforms.SDRWhite = f.Device().SurfaceSDRWhiteScale()
+	draw(f, uniforms)
+},
+```
+
+La valeur suit le réglage de luminosité SDR, l'activation du HDR et le passage de la fenêtre d'un écran à l'autre. Une vue avec `OnDemand` dessine alors une image ; une vue qui dessine sans `OnFrame` redessine dans `OnSDRWhiteScaleChange`. Elle vaut 1 dans tout autre espace colorimétrique, y compris le sRGB utilisé quand le HDR est indisponible (`Device.SurfaceColorSpace`).

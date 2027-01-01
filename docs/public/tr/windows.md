@@ -158,3 +158,15 @@ warning := core.Text{ContentFunc: func() string {
 ## Ekranlar
 
 `cx.Env().Display()` pencerenin ekranını tanımlar ve `cx.Env().Displays()` hepsini yenileme hızları ve HDR desteğiyle listeler.
+
+Bir GPU görünümü `gpu.ViewProps.ColorSpace` ile HDR yüzeyi isteyebilir. `gpu.ColorSpaceExtendedLinearSRGB` içinde 1.0, Apple platformlarında SDR beyazıdır, HDR modundaki bir Windows ekranında ise 80 nittir. Bu yüzden arayüz renkleri gibi 1.0 değeri SDR beyazı olan doğrusal renkleri `SurfaceSDRWhiteScale` ile çarpın:
+
+```go
+OnFrame: func(f *gpu.Frame) {
+	// The fragment shader multiplies its linear output by this uniform.
+	uniforms.SDRWhite = f.Device().SurfaceSDRWhiteScale()
+	draw(f, uniforms)
+},
+```
+
+Değer, SDR parlaklık ayarını, HDR'nin açılıp kapanmasını ve pencerenin başka ekrana taşınmasını izler. `OnDemand` kullanan görünüm o zaman bir kare çizer; `OnFrame` olmadan çizen görünüm `OnSDRWhiteScaleChange` içinde yeniden çizer. Diğer tüm renk uzaylarında 1'dir; HDR yokken kullanılan sRGB de buna dahildir (`Device.SurfaceColorSpace`).

@@ -583,7 +583,9 @@ type window struct {
 	gpuViews map[driver.NodeID]*view
 	// gpuPresent is the present mode the window's swap chain presents with, the least synchronized one its GPU views' latest presenting frames ask for (updateGPUPresent).
 	gpuPresent driver.GPUPresentMode
-	root       driver.NodeID
+	// watchingSDRWhite is whether sdrWhiteTimer runs (watchSDRWhite).
+	watchingSDRWhite bool
+	root             driver.NodeID
 	// effects are the views with an effect, a transition or a navigation
 	// shader (effect.go).
 	effects         map[*view]bool
@@ -3918,6 +3920,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		}
 		w.updateEnvironment()
 	case wmDisplayChange:
+		w.checkSDRWhite()
 		w.displayChanged()
 		resetDisplayModes()
 		invalidateRenderingParams()
@@ -4350,6 +4353,8 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.onAnimDeadline()
 		case swapRetryTimer:
 			w.onSwapRetryTimer()
+		case sdrWhiteTimer:
+			w.checkSDRWhite()
 		default:
 			w.richEditTimer(wParam)
 		}

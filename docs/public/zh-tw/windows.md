@@ -158,3 +158,15 @@ warning := core.Text{ContentFunc: func() string {
 ## 顯示器
 
 `cx.Env().Display()` 描述視窗所在的顯示器，`cx.Env().Displays()` 列出所有顯示器，包括重新整理率和 HDR 支援。
+
+GPU 視圖可以用 `gpu.ViewProps.ColorSpace` 要求 HDR 表面。在 `gpu.ColorSpaceExtendedLinearSRGB` 中，1.0 在 Apple 平台上是 SDR 白，在處於 HDR 模式的 Windows 顯示器上卻是 80 尼特，所以請把以 1.0 為 SDR 白的線性色彩（例如介面的色彩）乘以 `SurfaceSDRWhiteScale`：
+
+```go
+OnFrame: func(f *gpu.Frame) {
+	// The fragment shader multiplies its linear output by this uniform.
+	uniforms.SDRWhite = f.Device().SurfaceSDRWhiteScale()
+	draw(f, uniforms)
+},
+```
+
+這個值會跟隨 SDR 亮度設定、HDR 開關和視窗所在的顯示器變化。此時設定了 `OnDemand` 的視圖會繪製一幀；不用 `OnFrame` 繪製的視圖請在 `OnSDRWhiteScaleChange` 中重新繪製。在其他色彩空間中它都是 1，包括 HDR 無法使用時視圖退回的 sRGB（`Device.SurfaceColorSpace`）。

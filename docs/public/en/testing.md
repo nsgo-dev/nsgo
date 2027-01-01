@@ -218,6 +218,7 @@ img, err := nsgotest.Render(app.Find("id:score").Drawing, core.Size{Width: 600, 
   ```go
   nsgotest.EditGPUFeatures(func(f *nsgotest.GPUFeatures) { f.ExtendedFormats = false })
   ```
+- `nsgotest.GPUSDRWhiteScale(2.5)` starts the GPU views in `gpu.ColorSpaceExtendedLinearSRGB` as on a display whose SDR white has that value, and `app.SetGPUSDRWhiteScale(selector, 6)` changes one as the SDR brightness slider does ([displays](windows.md#displays)).
 - `nsgotest.TranslateShader` checks a shader compiles for every backend.
 
 `gpu.NewHardwareRenderer` draws on the GPU without a window. For compute passes and ray queries alone, `gpu.NewComputeRenderer` picks the API that computes best: Metal on macOS and iOS, and Vulkan on Windows, Linux and Android. Its device may not draw: `Device.SupportsRenderPasses()` is then false, and `CreatePipeline` returns a `gpu.ErrUnsupported` error.

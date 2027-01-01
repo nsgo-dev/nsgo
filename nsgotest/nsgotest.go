@@ -881,6 +881,8 @@ type App struct {
 	// gpuFeatures and gpuLimits are the GPU views' (resolveGPU).
 	gpuFeatures driver.GPUFeatures
 	gpuLimits   driver.GPULimits
+	// gpuSDRWhite is the SDR white scale of the GPU views' display (GPUSDRWhiteScale).
+	gpuSDRWhite float32
 	gpuViews    map[driver.NodeID]*gpuViewState
 	gpuFrames   []GPUFrameRecord
 	// presenting holds modals currently playing their entrance animation before EventModalShown is dispatched.

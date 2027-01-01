@@ -99,6 +99,8 @@ type Device struct { /* opaque handle + owning surface */ }
 func (d *Device) Limits() Limits
 func (d *Device) Features() Features
 func (d *Device) SurfaceFormat() TextureFormat
+func (d *Device) SurfaceColorSpace() ColorSpace
+func (d *Device) SurfaceSDRWhiteScale() float32
 func (d *Device) SurfaceSampleCount() int
 func (d *Device) SurfaceSize() (width, height int)
 
@@ -367,7 +369,24 @@ return gpu.View{
 
 - **macOS & iOS (`internal/platform/apple`)**: `CAMetalLayer` configures `kCGColorSpaceExtendedLinearSRGB`, `kCGColorSpaceITUR_2100_PQ`, `kCGColorSpaceITUR_2100_HLG` or `kCGColorSpaceDisplayP3` with `RGBA16Float` or `RGB10A2Unorm` and enables `wantsExtendedDynamicRangeContent` on macOS.
 - **Windows (`internal/platform/windows`)**: HDR views create a DirectComposition flip-model swap chain (`IDXGIFactory2::CreateSwapChainForComposition`) configured via `IDXGISwapChain3::SetColorSpace1` (`DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709` for `RGBA16Float` scRGB, `DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020` for `RGB10A2Unorm`/`RGBA16Float` HDR10 PQ) and compose it as a DirectComposition portal so HUD children render above it.
-- **Linux (`internal/platform/linux`)**: on Wayland compositors advertising `wp_color_management_v1`, `gpu.View` attaches a `wp_color_management_surface_v1` image description to its `wl_surface` and renders into an internal `RGBA16F` or `RGB10A2` framebuffer when HDR is negotiated.
+- **Linux (`internal/platform/linux`)**: on Wayland compositors advertising `wp_color_manager_v1`, `gpu.View` attaches a `wp_color_management_surface_v1` image description to the window's `wl_surface` and renders into an internal `RGBA16F` or `RGB10A2` framebuffer when HDR is negotiated. The description covers the whole window, so the ordinary views around the GPU view, which GTK draws in sRGB, are decoded in it too and show in wrong colors, and `GtkGLArea`'s buffer has 8 bits a channel, so values above 1.0 clip. With `GDK_DEBUG=color-mgmt` GTK has the one such object the protocol allows a surface, and views stay SDR sRGB.
+
+#### SDR white in extended linear sRGB
+
+What 1.0 shows in a `ColorSpaceExtendedLinearSRGB` swapchain is the platform's own ([#5459](https://github.com/nsgo-dev/nsgo/issues/5459)). `Device.SurfaceSDRWhiteScale()` returns the value SDR white has there, so an app multiplies colors whose 1.0 is SDR white by it on every platform alike:
+
+| Swapchain | 1.0 shows | `SurfaceSDRWhiteScale()` |
+| --- | --- | --- |
+| Apple EDR | SDR white | 1 |
+| Windows scRGB, display in HDR mode | 80 nits | `DisplayInfo.SDRWhiteLevel / 80`; 1 when Windows does not tell the level, which `SDRWhiteLevel` then gives as 80 |
+| Windows scRGB, any other display | The display's white, as DWM takes scRGB relative to it | 1 |
+| Wayland, parametric `ext_linear` | The reference white, as the protocol's default maximum and reference white are both 80 cd/m² | 1 |
+| Wayland, Windows-scRGB | 80 cd/m² | 2.5375, as the protocol has compositors assume a reference white of 203 cd/m² |
+
+- **Other color spaces** return 1, as does the SDR fallback of a refused request. SDR white is 1.0 in sRGB and Display P3. PQ and HLG encode luminance, so no factor applies to their values: a PQ swapchain shows SDR white at the code of `DisplayInfo.SDRWhiteLevel` on a Windows display in HDR mode, and of 203 cd/m² on Wayland.
+- **Wayland** prefers the parametric description, which defines its reference white where Windows-scRGB leaves it unknown. The compositor anchors either one's reference white to the SDR white it shows, so neither scale follows the output's `SDRWhiteLevel`.
+- **Changes** reach the app as `GPUEventSDRWhiteScale`: the device keeps the value, so reading it each frame makes no system call, `ViewProps.OnSDRWhiteScaleChange` runs, and an `OnDemand` view draws a frame. Windows sends a message when HDR is switched or a window changes displays, but none that a Win32 window gets for the SDR brightness slider, so a window that shows an scRGB swapchain reads the displays' HDR states and levels again every second: a new level reaches the app within that second.
+- **Why no scaling in the backends**: making 1.0 SDR white everywhere would add a full-screen pass to each frame on Windows and take the absolute luminance scRGB carries away from apps that want it.
 
 ### Present modes
 
@@ -508,7 +527,7 @@ Testing follows NSGo's two-tier model ([testing](testing.md)):
 
 1. **Headless command recorder (`go tool nsgo test`)**:
    - `nsgotest` implements the `driver` GPU surface purely in Go with zero native GPU dependencies.
-   - `nsgotest.NoGPU` reports `SupportsGPU` false, to test the fallback UI. `nsgotest.NoGPUCompute` gives views `driver.BaselineGLES3GPUFeatures` and `BaselineGLES3GPULimits`, what WebGL 2 and OpenGL ES 3.0 both have without extensions, which tests in `internal/platform/webgl`, `glgpu` and `android` hold to those backends, and `nsgotest.EditGPUFeatures` changes single features. `gpu.Device` refuses what they lack; the software device itself refuses what only the frame shows (`GPUSoftwareDevice.Restrict`): sampling a format that is not filterable, and an indirect draw's first instance.
+   - `nsgotest.NoGPU` reports `SupportsGPU` false, to test the fallback UI. `nsgotest.NoGPUCompute` gives views `driver.BaselineGLES3GPUFeatures` and `BaselineGLES3GPULimits`, what WebGL 2 and OpenGL ES 3.0 both have without extensions, which tests in `internal/platform/webgl`, `glgpu` and `android` hold to those backends, and `nsgotest.EditGPUFeatures` changes single features. `nsgotest.GPUSDRWhiteScale` and `App.SetGPUSDRWhiteScale` stand in for the display's SDR white. `gpu.Device` refuses what they lack; the software device itself refuses what only the frame shows (`GPUSoftwareDevice.Restrict`): sampling a format that is not filterable, and an indirect draw's first instance.
    - Every `Create*`, `Write*`, `BeginRenderPass`, `Set*`, `Draw*`, `Copy*`, and `Submit` call runs the exact descriptor and binding validation rules (vertex stride/format bounds, bind group layout compatibility, attachment format match against pipeline `Targets`/`DepthStencil`, index buffer bounds) as on a device; a pipeline `SetPipeline` refuses reaches `ViewProps.OnError` and leaves a debug marker in the recorded frame.
    - Tests inspect recorded frames via `app.GPU(testID)` (`Frames()`, `Passes()`, `Draws()`, `Buffers()`, `Textures()`, `Pipelines()`, `ReadBuffer(id)`), inject simulated resets via `app.TriggerGPUDeviceLost(testID, reason)` and `app.RestoreGPUDevice(testID)`, and satisfy `ReadTexture` with either deterministic mock buffers or a tiny optional software clear/triangle path so readback wiring is testable without hardware.
    - The software device is bit-exact only within one `GOARCH` (and `GOAMD64` level) and Go toolchain. The compiler fuses `x*y + z` on arm64, amd64 `v3`+ and other FMA targets; only the rasterizer's edge functions round each product with an explicit `float32` conversion, so vertex transforms, interpolation, depth, blending and shader arithmetic can round differently and move a few edge pixels by one level. Cross-architecture goldens need a per-channel tolerance ([#3085](https://github.com/nsgo-dev/nsgo/issues/3085)).

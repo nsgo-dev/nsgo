@@ -158,3 +158,15 @@ warning := core.Text{ContentFunc: func() string {
 ## Дисплеи
 
 `cx.Env().Display()` описывает дисплей окна, а `cx.Env().Displays()` перечисляет все, с частотой обновления и поддержкой HDR.
+
+GPU-представление может запросить поверхность HDR через `gpu.ViewProps.ColorSpace`. В `gpu.ColorSpaceExtendedLinearSRGB` значение 1.0 на платформах Apple — это белый SDR, а на дисплее Windows в режиме HDR — 80 нит. Поэтому линейные цвета, у которых 1.0 — белый SDR, например цвета интерфейса, умножайте на `SurfaceSDRWhiteScale`:
+
+```go
+OnFrame: func(f *gpu.Frame) {
+	// The fragment shader multiplies its linear output by this uniform.
+	uniforms.SDRWhite = f.Device().SurfaceSDRWhiteScale()
+	draw(f, uniforms)
+},
+```
+
+Значение следует за настройкой яркости SDR, переключением HDR и переносом окна на другой дисплей. Представление с `OnDemand` тогда рисует кадр, а рисующее без `OnFrame` перерисовывается в `OnSDRWhiteScaleChange`. В любом другом цветовом пространстве оно равно 1, в том числе в sRGB, который используется, когда HDR недоступен (`Device.SurfaceColorSpace`).

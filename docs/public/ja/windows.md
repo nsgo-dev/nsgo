@@ -158,3 +158,15 @@ warning := core.Text{ContentFunc: func() string {
 ## ディスプレイ
 
 `cx.Env().Display()` はウィンドウのあるディスプレイを、`cx.Env().Displays()` はすべてのディスプレイを、リフレッシュレートと HDR 対応とともに返します。
+
+GPU ビューは `gpu.ViewProps.ColorSpace` で HDR サーフェスを要求できます。`gpu.ColorSpaceExtendedLinearSRGB` の 1.0 は、Apple プラットフォームでは SDR の白ですが、HDR モードの Windows ディスプレイでは 80 ニトです。そのため、UI の色のように 1.0 を SDR の白とするリニア色には `SurfaceSDRWhiteScale` を掛けます。
+
+```go
+OnFrame: func(f *gpu.Frame) {
+	// The fragment shader multiplies its linear output by this uniform.
+	uniforms.SDRWhite = f.Device().SurfaceSDRWhiteScale()
+	draw(f, uniforms)
+},
+```
+
+この値は SDR の明るさ設定、HDR の切り替え、ディスプレイ間のウィンドウ移動に追従します。そのとき `OnDemand` のビューは 1 フレームを描画します。`OnFrame` を使わずに描画するビューは `OnSDRWhiteScaleChange` で描き直します。ほかの色空間では常に 1 で、HDR が使えないときに戻る sRGB も同じです（`Device.SurfaceColorSpace`）。

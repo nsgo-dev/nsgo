@@ -158,3 +158,15 @@ Keduanya tidak berfungsi di sebagian besar compositor Wayland, ponsel, atau web.
 ## Layar
 
 `cx.Env().Display()` menjelaskan layar jendela dan `cx.Env().Displays()` mendaftar semuanya, dengan refresh rate dan dukungan HDR.
+
+View GPU dapat meminta permukaan HDR dengan `gpu.ViewProps.ColorSpace`. Dalam `gpu.ColorSpaceExtendedLinearSRGB`, 1.0 adalah putih SDR di platform Apple, tetapi 80 nit di layar Windows dalam mode HDR. Karena itu, kalikan warna linear yang 1.0-nya putih SDR, seperti warna antarmuka, dengan `SurfaceSDRWhiteScale`:
+
+```go
+OnFrame: func(f *gpu.Frame) {
+	// The fragment shader multiplies its linear output by this uniform.
+	uniforms.SDRWhite = f.Device().SurfaceSDRWhiteScale()
+	draw(f, uniforms)
+},
+```
+
+Nilainya mengikuti pengaturan kecerahan SDR, pengaktifan HDR, dan perpindahan jendela antarlayar. View dengan `OnDemand` lalu menggambar satu frame; view yang menggambar tanpa `OnFrame` menggambar ulang di `OnSDRWhiteScaleChange`. Nilainya 1 di semua ruang warna lain, termasuk sRGB yang dipakai saat HDR tidak tersedia (`Device.SurfaceColorSpace`).
