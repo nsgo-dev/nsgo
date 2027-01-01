@@ -575,9 +575,14 @@ final class TestAgent {
                 if (!(focused instanceof InputField)) throw new IllegalStateException("no text field has the keyboard focus");
                 InputField field = (InputField) focused;
                 EditorInfo info = new EditorInfo();
-                InputConnection connection = field.onCreateInputConnection(info);
-                if (connection == null || !connection.setSelection(op.getInt("start"), op.getInt("end"))) {
-                    throw new IllegalStateException("the focused field refused its native selection");
+                view.inputGate.enterScripted();
+                try {
+                    InputConnection connection = field.onCreateInputConnection(info);
+                    if (connection == null || !connection.setSelection(op.getInt("start"), op.getInt("end"))) {
+                        throw new IllegalStateException("the focused field refused its native selection");
+                    }
+                } finally {
+                    view.inputGate.leaveScripted();
                 }
                 view.testReply(id, "", new JSONObject().put("Start", field.getSelectionStart()).put("End", field.getSelectionEnd()).toString());
                 return;
@@ -675,10 +680,10 @@ final class TestAgent {
             case "editor-action": {
                 View focused = activity().getCurrentFocus();
                 EditorInfo info = new EditorInfo();
-                InputConnection connection = focused == null ? null : focused.onCreateInputConnection(info);
-                if (connection == null) throw new IllegalStateException("no focused input connection");
                 view.inputGate.enterScripted();
                 try {
+                    InputConnection connection = focused == null ? null : focused.onCreateInputConnection(info);
+                    if (connection == null) throw new IllegalStateException("no focused input connection");
                     if (op.optBoolean("hardware")) {
                         // Enter delivered to the field by an IME, after the root's hardware-key stage.
                         long now = SystemClock.uptimeMillis();
@@ -1529,10 +1534,10 @@ final class TestAgent {
      */
     private void compose(String text, boolean commit, JSONArray selection, JSONArray highlight) throws JSONException {
         View f = activity().getCurrentFocus();
-        InputConnection ic = f == null ? null : f.onCreateInputConnection(new EditorInfo());
-        if (ic == null) throw new IllegalStateException("no field has the keyboard");
         view.inputGate.enterScripted();
         try {
+            InputConnection ic = f == null ? null : f.onCreateInputConnection(new EditorInfo());
+            if (ic == null) throw new IllegalStateException("no field has the keyboard");
             ic.beginBatchEdit();
             if (commit) {
                 ic.commitText(text, 1);

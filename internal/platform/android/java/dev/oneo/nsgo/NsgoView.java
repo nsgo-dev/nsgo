@@ -9859,6 +9859,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 return n.field != null && n.field.hasFocus() && dispatchHardwareKey(event);
             }
 
+            @Override public boolean takesInput() {
+                return inputGate.allowInput();
+            }
+
             @Override public void send(int kind, long count, int index, String text, boolean finished) {
                 // Text changes always go: the engine keeps the text.
                 if (kind != Protocol.EVENT_CHANGE_TEXT && !n.has(kind)) return;

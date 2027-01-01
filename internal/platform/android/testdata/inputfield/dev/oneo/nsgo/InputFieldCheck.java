@@ -40,6 +40,7 @@ public final class InputFieldCheck {
         boolean appMenu;
         boolean ancestorHearsKeys;
         boolean consumePassedKeys;
+        boolean isolated;
 
         Fixture(boolean notifyWatcherOnClear) {
             field = new InputField(new Context(), new InputField.Listener() {
@@ -93,6 +94,7 @@ public final class InputFieldCheck {
                     events.add("pass:" + name + ":" + (event.getAction() == KeyEvent.ACTION_UP ? "up" : "down") + ":" + mods);
                     return consumePassedKeys;
                 }
+                @Override public boolean takesInput() { return !isolated; }
                 @Override public void caret(float x, float y, float w, float h) {}
                 @Override public void paste(String text, String data) {}
                 @Override public void scroll(float x, float y, float maxY) {}
@@ -172,6 +174,20 @@ public final class InputFieldCheck {
             f.field.flushPosted();
             expect("blur-notify=" + notify, f.events, "focus", "comp:ni", "change:ni", "comp:end", "blur");
             expectText("blur-notify=" + notify, f.field, "ni");
+        }
+
+        // 1a. In a test the device's keyboard leaves the composition the test makes alone, whether it ends one, types or connects anew.
+        {
+            Fixture f = new Fixture(false);
+            f.isolated = true;
+            InputConnection keyboard = f.field.onCreateInputConnection(new EditorInfo());
+            f.ic.setComposingText("ni", 1);
+            keyboard.finishComposingText();
+            keyboard.commitText("x", 1);
+            keyboard.closeConnection();
+            expect("isolated-composing", f.events, "focus", "comp:ni", "change:ni");
+            f.ic.commitText("you", 1);
+            expectText("isolated-committed", f.field, "you");
         }
 
         // 1b. The selection and the clauses of a composition come with it for an engine that reads them, and again as

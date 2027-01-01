@@ -75,6 +75,9 @@ final class InputField extends EditText {
          */
         default boolean passKey(KeyEvent event) { return false; }
 
+        /** Whether the device's keyboard may edit the field, which it may not in a test (TestInputGate). */
+        default boolean takesInput() { return true; }
+
         /** The caret is at (x, y), w by h, in points in the field's parent. */
         void caret(float x, float y, float w, float h);
 
@@ -302,6 +305,8 @@ final class InputField extends EditText {
         // TextView hides the action key of multiline inputs; one that submits
         // shows it, as React Native does.
         if (multiline && submit != NEWLINE) info.imeOptions &= ~EditorInfo.IME_FLAG_NO_ENTER_ACTION;
+        // The keyboard shows as ever, but edits a text of its own. It would end a composition it did not make, when it hears of it or connects anew, in the middle of a test's.
+        if (connection != null && !listener.takesInput()) return new BaseInputConnection(this, true);
         return connection == null ? null : new KeyConnection(connection);
     }
 

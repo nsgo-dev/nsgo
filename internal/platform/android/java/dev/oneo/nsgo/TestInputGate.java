@@ -4,7 +4,8 @@ package dev.oneo.nsgo;
  * Isolates Android test hosts ({@code nsgo test -target android}) from physical
  * user input: ordinary apps and live automation leave isolation off and accept
  * all input; isolated test hosts ignore physical touch, key, hover, scroll,
- * trackball and back input outside a scripted {@link TestAgent} step.
+ * trackball and back input, and the software keyboard's edits, outside a
+ * scripted {@link TestAgent} step.
  * Accessed only on the UI thread.
  */
 final class TestInputGate {
