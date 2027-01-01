@@ -55,7 +55,7 @@ updates:
   # mirrors: [https://mirror.example/]  # tried before the feed on Linux, Windows, macOS and Android
   # automatic: false                  # check only when asked; true by default
   # automatic_downloads: true          # download updates on their own; false by default
-  # interval: 6h                      # how long automatic checks leave between them, an hour at least; a day by default
+  # interval: 6h                      # how long automatic checks leave between them, 5m at least; a day by default
   # legacy_appcasts: false            # stop writing the appcasts apps built with NSGo 0.6 update through; true by default
 ```
 

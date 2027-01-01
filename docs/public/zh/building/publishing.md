@@ -55,7 +55,7 @@ updates:
   # mirrors: [https://mirror.example/]  # 在 Linux、Windows、macOS 和 Android 上先于更新源尝试
   # automatic: false                  # 只在要求时检查；默认为 true
   # automatic_downloads: true          # 自动下载更新；默认为 false
-  # interval: 6h                      # 自动检查的间隔，至少一小时；默认为一天
+  # interval: 6h                      # 自动检查的间隔，至少 5 分钟；默认为一天
   # legacy_appcasts: false            # 不再写出 NSGo 0.6 构建的应用更新所用的 appcast；默认为 true
 ```
 

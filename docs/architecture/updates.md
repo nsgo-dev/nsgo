@@ -52,7 +52,7 @@ Linux, Windows and macOS find out where the copy came from once at launch, befor
 
 ## Schedule
 
-`nsgo.Run` calls `updater.CheckDaily` as the app starts and whenever it becomes active again, since a phone's app stays in memory for days, on Linux, direct Windows, macOS and Android, and Apple App Store builds. The persisted runtime preference, defaulting to `updates.automatic`, decides whether it checks. It checks in the background unless one ran within the day, or `updates.interval` (`core.UpdaterState.CheckInterval`, an hour at least), so *Later* lasts that long across restarts, and tries a failed check again an hour later. The time lives in a storage partition of its own (`nsgo.updater`), which the app's `Storage` neither lists nor clears.
+`nsgo.Run` calls `updater.CheckDaily` as the app starts and whenever it becomes active again, since a phone's app stays in memory for days, on Linux, direct Windows, macOS and Android, and Apple App Store builds. The persisted runtime preference, defaulting to `updates.automatic`, decides whether it checks. It checks in the background unless one ran within the day, or `updates.interval` (`core.UpdaterState.CheckInterval`, five minutes at least), so *Later* lasts that long across restarts, and tries a failed check again an hour later, or after that interval when it is shorter. The time lives in a storage partition of its own (`nsgo.updater`), which the app's `Storage` neither lists nor clears.
 
 ## Release channels and phased rollouts
 

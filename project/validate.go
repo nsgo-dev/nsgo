@@ -1681,7 +1681,7 @@ func (c *Config) validateUpdates() error {
 	if u.Interval != "" {
 		d, err := time.ParseDuration(u.Interval)
 		if err != nil || d < MinUpdatesInterval {
-			return fmt.Errorf("updates: interval %q is not a duration of at least an hour, such as 6h", u.Interval)
+			return fmt.Errorf("updates: interval %q is not a duration of at least 5m, such as 6h", u.Interval)
 		}
 	}
 	for _, m := range u.Mirrors {
