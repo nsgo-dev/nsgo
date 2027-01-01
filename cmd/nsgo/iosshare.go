@@ -158,7 +158,7 @@ func addIOSShare(ctx context.Context, p *project, app string, env []string, simu
 		return err
 	}
 	defer os.Remove(path)
-	return run(ctx, "codesign", "--force", "--sign", "-", "--entitlements", path, appex)
+	return runCodesign(ctx, "--force", "--sign", "-", "--entitlements", path, appex)
 }
 
 func signIOSShare(ctx context.Context, p *project, app, identity string) error {
@@ -204,7 +204,7 @@ func signIOSShare(ctx context.Context, p *project, app, identity string) error {
 		return err
 	}
 	defer os.Remove(ents)
-	return run(ctx, "codesign", "--force", "--sign", identity, "--entitlements", ents, "--generate-entitlement-der", appex)
+	return runCodesign(ctx, "--force", "--sign", identity, "--entitlements", ents, "--generate-entitlement-der", appex)
 }
 
 // iosSigningExtension describes an already-built extension Xcode signs and embeds as a separate target when running an app on a physical device.

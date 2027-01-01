@@ -230,7 +230,7 @@ func signIOSClip(ctx context.Context, p *project, app, identity string) error {
 	if err := signFrameworks(ctx, clip, identity); err != nil {
 		return err
 	}
-	return run(ctx, "codesign", "--force", "--sign", identity, "--entitlements", ents, "--generate-entitlement-der", clip)
+	return runCodesign(ctx, "--force", "--sign", identity, "--entitlements", ents, "--generate-entitlement-der", clip)
 }
 
 // startIOSClip installs the App Clip of the app built at app on the

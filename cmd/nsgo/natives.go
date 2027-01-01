@@ -3,13 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
-	"debug/macho"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
@@ -86,7 +84,7 @@ func addMacLibraries(ctx context.Context, p *project, app, arch string) error {
 		return err
 	}
 	for _, lib := range libs {
-		if err := run(ctx, "codesign", "--force", "--sign", "-", lib); err != nil {
+		if err := runCodesign(ctx, "--force", "--sign", "-", lib); err != nil {
 			return err
 		}
 	}
@@ -140,7 +138,7 @@ func addIOSFrameworks(ctx context.Context, p *project, sys *appleOS, app string,
 		return err
 	}
 	if simulator {
-		return run(ctx, "codesign", "--force", "--sign", "-", fw)
+		return runCodesign(ctx, "--force", "--sign", "-", fw)
 	}
 	return nil
 }
@@ -150,7 +148,7 @@ func addIOSFrameworks(ctx context.Context, p *project, sys *appleOS, app string,
 func signFrameworks(ctx context.Context, app, identity string) error {
 	fws, _ := filepath.Glob(filepath.Join(app, "Frameworks", "*.framework"))
 	for _, fw := range fws {
-		if err := run(ctx, "codesign", "--force", "--sign", identity, fw); err != nil {
+		if err := runCodesign(ctx, "--force", "--sign", identity, fw); err != nil {
 			return err
 		}
 	}
@@ -192,7 +190,7 @@ func addDesktopLibraries(ctx context.Context, p *project, dir, system, arch stri
 	return p.addNativeLibraries(ctx, target, dir)
 }
 
-// addTUILibraries puts the libraries the packages of a terminal target's build declare for its desktop beside the executable, as a console program has no bundle. On a Mac it signs macOS's ad hoc, as addMacLibraries does; elsewhere, with no codesign, they ship as published, and an arm64 one must be signed already, as Apple silicon loads no unsigned code.
+// addTUILibraries puts the libraries the packages of a terminal target's build declare for its desktop beside the executable, as a console program has no bundle. It signs macOS's ad hoc, as addMacLibraries does, since Apple silicon loads no unsigned code.
 func addTUILibraries(ctx context.Context, p *project, dir, target string) error {
 	native := nativeTarget(target)
 	if err := p.addNativeLibraries(ctx, native, dir); err != nil {
@@ -208,43 +206,11 @@ func addTUILibraries(ctx context.Context, p *project, dir, target string) error 
 		}
 		signed[library.Name] = true
 		path := filepath.Join(dir, library.Name)
-		if macHost {
-			if err := run(ctx, "codesign", "--force", "--sign", "-", path); err != nil {
-				return err
-			}
-		} else if native == "macos_arm64" && !armSigned(path) {
-			return fmt.Errorf("native library %s from %s has no code signature, which Apple silicon requires: build %s on a Mac, which signs it ad hoc", library.Name, library.owner, target)
+		if err := runCodesign(ctx, "--force", "--sign", "-", path); err != nil {
+			return err
 		}
 	}
 	return nil
-}
-
-// armSigned reports whether every arm64 slice of the Mach-O file at path carries a code signature.
-func armSigned(path string) bool {
-	var files []*macho.File
-	if fat, err := macho.OpenFat(path); err == nil {
-		defer fat.Close()
-		for _, arch := range fat.Arches {
-			files = append(files, arch.File)
-		}
-	} else if thin, err := macho.Open(path); err == nil {
-		defer thin.Close()
-		files = append(files, thin)
-	}
-	arm := false
-	for _, f := range files {
-		if f.Cpu != macho.CpuArm64 {
-			continue
-		}
-		arm = true
-		if !slices.ContainsFunc(f.Loads, func(load macho.Load) bool {
-			raw := load.Raw()
-			return len(raw) >= 8 && f.ByteOrder.Uint32(raw) == machoCodeSignature
-		}) {
-			return false
-		}
-	}
-	return arm
 }
 
 // addIOSEmbeddedLibraries supplies an iOS host with a companion GhosttyVT.xcframework whenever its app links the terminal.
@@ -298,7 +264,7 @@ func addAppleEmbeddedLibraries(ctx context.Context, p *project, sys *appleOS, di
 		if err := run(ctx, "install_name_tool", "-id", install, binary); err != nil {
 			return err
 		}
-		if err := run(ctx, "codesign", "--force", "--sign", "-", fw); err != nil {
+		if err := runCodesign(ctx, "--force", "--sign", "-", fw); err != nil {
 			return err
 		}
 		args = append(args, "-framework", fw)

@@ -417,7 +417,7 @@ func signIOSSimulatorBundle(ctx context.Context, p *project, sys *appleOS, app s
 		ents = p.groupEntitlements()
 	}
 	if len(ents) == 0 {
-		return run(ctx, "codesign", "--force", "--sign", "-", app)
+		return runCodesign(ctx, "--force", "--sign", "-", app)
 	}
 	// The simulator grants the app group, and ties an app to its clip,
 	// from an ad hoc signature's entitlements.
@@ -426,7 +426,7 @@ func signIOSSimulatorBundle(ctx context.Context, p *project, sys *appleOS, app s
 		return err
 	}
 	defer os.Remove(path)
-	return run(ctx, "codesign", "--force", "--sign", "-", "--entitlements", path, app)
+	return runCodesign(ctx, "--force", "--sign", "-", "--entitlements", path, app)
 }
 
 // The SDK requires the scene life cycle; platform/ios registers

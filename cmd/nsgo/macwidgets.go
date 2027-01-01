@@ -50,5 +50,5 @@ func signMacStoreWidgets(ctx context.Context, p *project, app, team string) erro
 	if err := os.WriteFile(filepath.Join(appex, "Contents", "embedded.provisionprofile"), data, 0o644); err != nil {
 		return err
 	}
-	return run(ctx, "codesign", "--force", "--sign", identity, "--entitlements", ents, "--generate-entitlement-der", appex)
+	return runCodesign(ctx, "--force", "--sign", identity, "--entitlements", ents, "--generate-entitlement-der", appex)
 }

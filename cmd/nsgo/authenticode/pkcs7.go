@@ -34,6 +34,7 @@ var (
 	oidSpcIndividual    = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 311, 2, 1, 21}
 	oidSHA256           = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 2, 1}
 	oidRSA              = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 1}
+	oidData             = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 7, 1}
 	oidSignedData       = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 7, 2}
 	oidContentType      = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 3}
 	oidMessageDigest    = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 4}
@@ -41,12 +42,12 @@ var (
 	oidTimestampToken   = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 16, 2, 14}
 )
 
-// Key is the identity a Windows file is signed with.
+// Key is the identity a file is signed with.
 type Key struct {
 	Private *rsa.PrivateKey
 	Cert    *x509.Certificate
 	// Chain holds the certificates above Cert that the signature carries,
-	// so that Windows need not fetch them.
+	// so that whoever checks it need not fetch them.
 	Chain []*x509.Certificate
 }
 
@@ -97,8 +98,24 @@ func signedData(sum [sha256.Size]byte, key *Key, stamp Stamper) ([]byte, error) 
 
 // signedContent signs a format's SpcIndirectDataContent with the same CMS attributes and timestamp flow.
 func signedContent(content []byte, key *Key, stamp Stamper) ([]byte, error) {
+	return signAttributes(signatureAttributes(content, time.Now()), sequence(oid(oidSpcIndirectData), explicit(0, content)), key, stamp)
+}
+
+// Detached is a CMS SignedData over content, which it leaves out, as Apple's code signatures hold one. extra are attributes, each DER encoded, that it covers beside the content's type and digest and the time of signing.
+func Detached(content []byte, extra [][]byte, key *Key, stamp Stamper) ([]byte, error) {
+	sum := sha256.Sum256(content)
+	attrs := append([][]byte{
+		sequence(oid(oidContentType), set(oid(oidData))),
+		sequence(oid(oidSigningTime), set(utcTime(time.Now()))),
+		sequence(oid(oidMessageDigest), set(octetString(sum[:]))),
+	}, extra...)
+	return signAttributes(attrs, sequence(oid(oidData)), key, stamp)
+}
+
+// signAttributes is a SignedData holding contentInfo, whose signer signs attrs.
+func signAttributes(attrs [][]byte, contentInfo []byte, key *Key, stamp Stamper) ([]byte, error) {
 	if key == nil || key.Private == nil || key.Cert == nil {
-		return nil, errors.New("a Windows signature needs a certificate and its key")
+		return nil, errors.New("a signature needs a certificate and its key")
 	}
 	public, ok := key.Cert.PublicKey.(*rsa.PublicKey)
 	if !ok || !public.Equal(&key.Private.PublicKey) {
@@ -106,7 +123,7 @@ func signedContent(content []byte, key *Key, stamp Stamper) ([]byte, error) {
 	}
 	// The attributes the signature covers, in the order a SET OF holds
 	// them, since the signature covers their encoding.
-	attrs := setAttributes(signatureAttributes(content, time.Now()))
+	attrs = setAttributes(attrs)
 	hash := sha256.Sum256(der(0x31, attrs...))
 	signature, err := rsa.SignPKCS1v15(rand.Reader, key.Private, crypto.SHA256, hash[:])
 	if err != nil {
@@ -144,7 +161,7 @@ func signedContent(content []byte, key *Key, stamp Stamper) ([]byte, error) {
 	sd := sequence(
 		smallInt(1),
 		set(algorithmIdentifier(oidSHA256)),
-		sequence(oid(oidSpcIndirectData), explicit(0, content)),
+		contentInfo,
 		implicit(0, certificates),
 		set(sequence(signer...)),
 	)

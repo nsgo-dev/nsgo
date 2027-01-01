@@ -171,7 +171,7 @@ func addIOSKeyboard(ctx context.Context, p *project, app string, env []string, s
 	if !simulator {
 		return nil
 	}
-	return run(ctx, "codesign", "--force", "--sign", "-", appex)
+	return runCodesign(ctx, "--force", "--sign", "-", appex)
 }
 
 func keyboardPackageDir(ctx context.Context, p *project, env []string) (string, error) {
@@ -255,5 +255,5 @@ func signIOSKeyboard(ctx context.Context, p *project, app, identity string) erro
 		return err
 	}
 	defer os.Remove(ents)
-	return run(ctx, "codesign", "--force", "--sign", identity, "--entitlements", ents, "--generate-entitlement-der", appex)
+	return runCodesign(ctx, "--force", "--sign", identity, "--entitlements", ents, "--generate-entitlement-der", appex)
 }

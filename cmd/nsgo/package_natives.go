@@ -25,6 +25,8 @@ import (
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/apk"
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/harmony"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/codesign"
 )
 
 const nativeManifestName = "nsgo-natives.yaml"
@@ -33,7 +35,7 @@ const maxNativeLibrary = 1 << 30
 // nativeTransport carries the downloads of native libraries; tests replace it to reach TLS servers of their own.
 var nativeTransport = http.DefaultTransport
 
-// macHost reports whether nsgo runs on a Mac, which has the lipo and codesign that macOS libraries are thinned and signed with; tests replace it.
+// macHost reports whether nsgo runs on a Mac, which has Apple's own codesign; tests replace it.
 var macHost = runtime.GOOS == "darwin"
 
 // desktopNativeTargets are version 1's targets, which versions 2 and 3 keep; appleNativeTargets are the iOS and tvOS framework targets version 2 adds; watchNativeTargets, androidNativeTargets and harmonyNativeTargets are the targets version 3 adds. linuxNativeTargets are the keys of linux (versions 2 and 3), which the terminal targets for Linux read too.
@@ -611,8 +613,7 @@ func (p *project) addNativeLibraries(ctx context.Context, target, dir string) er
 		if err := copyNativeLibrary(source, dst, library.SHA256); err != nil {
 			return err
 		}
-		// Off a Mac, where only terminal targets build for macOS, a universal file ships whole and the loader picks its slice.
-		if strings.HasPrefix(target, "macos_") && macHost {
+		if strings.HasPrefix(target, "macos_") {
 			if fat, err := macho.OpenFat(dst); err == nil {
 				multiple := len(fat.Arches) > 1
 				fat.Close()
@@ -621,7 +622,7 @@ func (p *project) addNativeLibraries(ctx context.Context, target, dir string) er
 					if target == "macos_x64" {
 						arch = "x86_64"
 					}
-					if err := run(ctx, "lipo", "-thin", arch, dst, "-output", dst); err != nil {
+					if err := codesign.Thin(dst, dst, arch); err != nil {
 						return err
 					}
 				}

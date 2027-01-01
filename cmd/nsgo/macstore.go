@@ -171,11 +171,11 @@ func signMacStoreApp(ctx context.Context, p *project, app string) (string, error
 	stage(ctx, "signing for the Mac App Store")
 	libs, _ := filepath.Glob(filepath.Join(app, "Contents", "Frameworks", "*.dylib"))
 	for _, lib := range libs {
-		if err := run(ctx, "codesign", "--force", "--sign", identity, lib); err != nil {
+		if err := runCodesign(ctx, "--force", "--sign", identity, lib); err != nil {
 			return "", err
 		}
 	}
-	if err := run(ctx, "codesign", "--force", "--sign", identity, "--entitlements", path, app); err != nil {
+	if err := runCodesign(ctx, "--force", "--sign", identity, "--entitlements", path, app); err != nil {
 		return "", err
 	}
 	return team, nil
