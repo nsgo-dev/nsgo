@@ -550,9 +550,13 @@ func videoDrawWork(key uintptr) int32 {
 	}
 	p := value.(*gstVideo)
 	p.framePending.Store(false)
+	// A paused video has only its preroll frame, which pulling a sample drops even when it finds none.
+	preroll := videoGST.pullPreroll(p.sink, 0)
 	sample := videoGST.pullSample(p.sink, 0)
 	if sample == 0 {
-		sample = videoGST.pullPreroll(p.sink, 0)
+		sample = preroll
+	} else if preroll != 0 {
+		videoGST.miniUnref(preroll)
 	}
 	if sample != 0 {
 		p.setFrame(sample)
