@@ -641,22 +641,20 @@ func gtkSaveFilter(f driver.SaveFilter) uintptr {
 	return filter
 }
 
-// showSaveFile shows GtkFileDialog's save dialog suggesting r's name, then
-// writes the file where the user chose off the main thread.
-func (w *window) showSaveFile(r driver.SaveRequest, id uint32) {
-	w.withFileChooser(func(why string) {
-		w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: why})
-	}, func() { w.showSaveDialog(r, id) }, func() { w.portalSaveFile(r, id) })
+// showSaveFile shows GtkFileDialog's save dialog for s, suggesting its
+// name, then writes the file where the user chose off the main thread.
+func (w *window) showSaveFile(s *oneShotSave) {
+	w.withFileChooser(func(why string) { w.answerSave(s, why) },
+		func() { w.showSaveDialog(s) }, func() { w.portalSaveFile(s) })
 }
 
-func (w *window) showSaveDialog(r driver.SaveRequest, id uint32) {
-	ev := driver.Event{Kind: driver.EventFiles, Count: id}
+func (w *window) showSaveDialog(s *oneShotSave) {
 	dialog := gtkFileDialogNew()
 	if dialog == 0 {
-		ev.Text = "no file dialog"
-		w.engine.Dispatch(ev)
+		w.answerSave(s, "no file dialog")
 		return
 	}
+	r := s.shown
 	gtkFileDialogSetModal(dialog, 1)
 	configureFileDialog(dialog, r.Title, r.Button, r.Start)
 	if filters := r.SaveFilters(); len(filters) > 0 {
@@ -678,20 +676,20 @@ func (w *window) showSaveDialog(r driver.SaveRequest, id uint32) {
 		file := gtkFileDialogSaveFinish(source, result, uintptr(unsafe.Pointer(&gerr)))
 		gObjectUnref(dialog)
 		if file == 0 {
+			why := ""
 			if err := dialogError(gerr); err != nil {
-				ev.Text = err.Error()
+				why = err.Error()
 			}
-			w.engine.Dispatch(ev)
+			w.answerSave(s, why)
 			return
 		}
 		path := filePath(file)
 		gObjectUnref(file)
 		if path == "" {
-			ev.Text = "the chosen file has no path"
-			w.engine.Dispatch(ev)
+			w.answerSave(s, "the chosen file has no path")
 			return
 		}
-		go w.saves.Save(r, id, path, w.engine.Dispatch)
+		w.chosenSave(s, path)
 	}))
 }
 
