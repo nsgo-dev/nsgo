@@ -845,10 +845,14 @@ func (cx *Scope) RequestReview() {
 
 // PickOptions say how PickImages picks and prepares images.
 type PickOptions struct {
-	// Multiple lets the user pick several images, at most Limit (0: up
-	// to MaxPicked).
+	// Multiple lets the user pick several images, at most Limit (0:
+	// MaxPicked). Each is held in memory, so a Limit above MaxPicked is the
+	// app's to judge; PickMedia and PickFiles hold none. The system's photo
+	// picker may allow fewer.
 	Multiple bool
 	Limit    int
+	// OnOverLimit, when set, hears how many images the user chose when that is more than the limit, just before done gets the first of them. The system's dialogs on desktops, the web and iOS's and Android's for files have no limit to hold the user to; phones' photo pickers stop the user there.
+	OnOverLimit func(chosen int)
 	// MaxDimension scales images whose longer side has more pixels down
 	// to it, encoding them again; 0 keeps their size.
 	MaxDimension int
@@ -863,20 +867,28 @@ type PickOptions struct {
 
 // request is o as the platform carries it out.
 func (o PickOptions) request() driver.PickRequest {
-	return driver.PickRequest{Limit: pickLimit(o.Multiple, o.Limit), MaxDimension: max(o.MaxDimension, 0),
+	limit := pickLimit(o.Multiple, o.Limit)
+	if limit == 0 {
+		limit = driver.MaxPicked
+	}
+	return driver.PickRequest{Limit: limit, MaxDimension: max(o.MaxDimension, 0),
 		Quality: min(max(o.Quality, 0), 1), Format: o.Format}
 }
 
 // pickLimit is the most a pick answers with: 1 for a single pick, else
-// limit, up to MaxPicked (0: MaxPicked).
+// limit, 0 for no limit.
 func pickLimit(multiple bool, limit int) int {
-	switch {
-	case !multiple:
+	if !multiple {
 		return 1
-	case limit > 0:
-		return min(limit, driver.MaxPicked)
 	}
-	return driver.MaxPicked
+	return max(limit, 0)
+}
+
+// tellOverLimit calls fn, when set, with how many the user chose in the pick ev answers with got of them, when that is more than limit.
+func tellOverLimit(fn func(chosen int), ev driver.Event, got, limit int) {
+	if chosen := max(ev.Index, got); fn != nil && limit > 0 && chosen > limit {
+		fn(chosen)
+	}
 }
 
 // PickImages shows the system's photo picker and calls done with the
@@ -893,6 +905,7 @@ func (cx *Scope) PickImages(o PickOptions, done func(files []PickedFile)) {
 	enableService(t, driver.FilePickerEnabler.EnableFilePickers)
 	t.request(cx, driver.MountItem{Kind: driver.ItemPickImages, Payload: &r}, func(ev driver.Event) {
 		files, _ := ev.Data.([]driver.PickedFile)
+		tellOverLimit(o.OnOverLimit, ev, len(files), r.Limit)
 		if done != nil {
 			done(driver.FinishPick(r, files, nil))
 		}
@@ -954,10 +967,12 @@ func (cx *Scope) TakePhoto(o PhotoOptions, done func(photo *PickedFile, err erro
 
 // PickFilesOptions say which files PickFiles offers.
 type PickFilesOptions struct {
-	// Multiple lets the user pick several files, at most Limit (0: up to
-	// MaxPicked).
+	// Multiple lets the user pick several files, at most Limit (0: as many
+	// as they choose).
 	Multiple bool
 	Limit    int
+	// OnOverLimit, when set, hears how many files the user chose when that is more than Limit, just before done gets the first of them. The system's dialogs on desktops, the web and iOS's and Android's for files have no limit to hold the user to.
+	OnOverLimit func(chosen int)
 	// Types are the files offered: media types (application/pdf), families (image/*) and extensions (.zip); none offers every file, but no packages. On macOS an extension offers packages too (.app), whose Path is a folder.
 	Types []string
 	// TypesName names Types in the type menu of the pickers that have one, Windows' and Linux's; "" shows the English "Files", or on Windows "All files" where every file is offered.
@@ -1019,6 +1034,7 @@ func (cx *Scope) PickFiles(o PickFilesOptions, done func(files []File, err error
 			return
 		}
 		files, _ := ev.Data.([]driver.File)
+		tellOverLimit(o.OnOverLimit, ev, len(files), r.Limit)
 		done(driver.FinishFiles(r, files), nil)
 	})
 }
@@ -1037,10 +1053,12 @@ const (
 
 // PickMediaOptions say which media items PickMedia offers.
 type PickMediaOptions struct {
-	// Multiple lets the user pick several items, at most Limit (0: up to
-	// MaxPicked).
+	// Multiple lets the user pick several items, at most Limit (0: as many
+	// as they choose, or as the system's photo picker allows).
 	Multiple bool
 	Limit    int
+	// OnOverLimit, when set, hears how many items the user chose when that is more than Limit, just before done gets the first of them. The system's dialogs on desktops, the web and iOS's and Android's for files have no limit to hold the user to; iOS's photo picker stops the user there.
+	OnOverLimit func(chosen int)
 	// Kind selects whether images, videos, or both (the zero value, MediaAll)
 	// are offered.
 	Kind MediaKind
@@ -1086,6 +1104,7 @@ func (cx *Scope) PickMedia(o PickMediaOptions, done func(files []File, err error
 			return
 		}
 		files, _ := ev.Data.([]driver.File)
+		tellOverLimit(o.OnOverLimit, ev, len(files), r.Limit)
 		done(driver.FinishFiles(r.FilesRequest(), files), nil)
 	})
 }
@@ -1112,10 +1131,12 @@ var ErrNoMediaURI = driver.ErrNoMediaURI
 
 // PickDirectoriesOptions say how PickDirectories picks folders.
 type PickDirectoriesOptions struct {
-	// Multiple lets the user pick several folders, at most Limit (0: up
-	// to MaxPicked).
+	// Multiple lets the user pick several folders, at most Limit (0: as
+	// many as they choose).
 	Multiple bool
 	Limit    int
+	// OnOverLimit, when set, hears how many folders the user chose when that is more than Limit, just before done gets the first of them. The system's dialogs on desktops, the web and iOS's and Android's for files have no limit to hold the user to.
+	OnOverLimit func(chosen int)
 	// Title, Button and Start are hints as in PickFilesOptions.
 	Title  string
 	Button string
@@ -1143,6 +1164,7 @@ func (cx *Scope) PickDirectories(o PickDirectoriesOptions, done func(dirs []Dire
 			return
 		}
 		dirs, _ := ev.Data.([]driver.Directory)
+		tellOverLimit(o.OnOverLimit, ev, len(dirs), r.Limit)
 		done(driver.FinishDirectories(r, dirs), nil)
 	})
 }

@@ -757,29 +757,13 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 	case driver.ItemOpenURL:
 		m.s.bridge.Call("openurl", int(it.Count), it.Value)
 	case driver.ItemPickImages:
-		limit := 1
-		if it.Pick() != nil && it.Pick().Limit > 0 {
-			limit = it.Pick().Limit
-		}
-		m.s.bridge.Call("pickimages", int(it.Count), limit)
+		m.s.bridge.Call("pickimages", int(it.Count), pickerLimit(it.Pick().Limit))
 	case driver.ItemPickFiles:
-		limit := 1
-		if it.Files() != nil && it.Files().Limit > 0 {
-			limit = it.Files().Limit
-		}
-		m.s.bridge.Call("pickfiles", int(it.Count), limit)
+		m.s.bridge.Call("pickfiles", int(it.Count), pickerLimit(it.Files().Limit))
 	case driver.ItemPickMedia:
-		limit := 1
-		if it.Media() != nil && it.Media().Limit > 0 {
-			limit = it.Media().Limit
-		}
-		m.s.bridge.Call("pickfiles", int(it.Count), limit)
+		m.s.bridge.Call("pickfiles", int(it.Count), pickerLimit(it.Media().Limit))
 	case driver.ItemPickDirectories:
-		limit := 1
-		if it.Directories() != nil && it.Directories().Limit > 0 {
-			limit = it.Directories().Limit
-		}
-		m.s.bridge.Call("pickdirectories", int(it.Count), limit)
+		m.s.bridge.Call("pickdirectories", int(it.Count), pickerLimit(it.Directories().Limit))
 	case driver.ItemOpenDirectory, driver.ItemReleaseDirectory:
 		m.s.dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDirectoryPersistence})
 	case driver.ItemSaveFile:
@@ -1781,4 +1765,15 @@ func (m *mounter) webCookies(it *driver.MountItem) {
 		m.cookieFilters[it.Count] = it.Cookies().Filter
 	}
 	m.s.bridge.Call("webcookies", int(it.Count), raw)
+}
+
+// maxPickerLimit is the most files HarmonyOS's pickers let the user choose, and the largest maxSelectNumber they take.
+const maxPickerLimit = 500
+
+// pickerLimit is the maxSelectNumber for a pick of at most limit, 0 for no limit.
+func pickerLimit(limit int) int {
+	if limit <= 0 {
+		return maxPickerLimit
+	}
+	return min(limit, maxPickerLimit)
 }

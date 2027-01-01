@@ -353,7 +353,7 @@ func portalVersion(iface string) uint32 {
 // portalPickDirectories asks the FileChooser portal for folders.
 func (w *window) portalPickDirectories(r driver.DirectoriesRequest, id uint32) {
 	extra := []string{"'directory': <true>"}
-	if r.Limit > 1 {
+	if driver.PicksSeveral(r.Limit) {
 		extra = append(extra, "'multiple': <true>")
 	}
 	w.choosePortalFiles("OpenFile", r.Title, func(token string) string {

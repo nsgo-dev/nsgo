@@ -219,3 +219,32 @@ func TestSetClipboardReportsWriteResult(t *testing.T) {
 		t.Fatalf("m.clipboard = %q, want plain text %q", m.clipboard, "Rich")
 	}
 }
+
+// TestPickersTakeTheHostsLimit feeds the picks through the mounter: no limit, and one past what HarmonyOS's pickers take, ask for their 500.
+func TestPickersTakeTheHostsLimit(t *testing.T) {
+	asked := map[string]int{}
+	bridge := js.Global().Get("Object").New()
+	for _, name := range []string{"pickimages", "pickfiles", "pickdirectories"} {
+		fn := js.FuncOf(func(_ js.Value, args []js.Value) any { asked[name] = args[1].Int(); return nil })
+		defer fn.Release()
+		bridge.Set(name, fn)
+	}
+	m := &mounter{s: &surface{bridge: bridge}, views: map[driver.NodeID]*view{}}
+	for limit, want := range map[int]int{0: 500, 1: 1, 150: 150, 900: 500} {
+		for _, pick := range []struct {
+			bridge string
+			item   driver.MountItem
+		}{
+			{"pickimages", driver.MountItem{Kind: driver.ItemPickImages, Payload: &driver.PickRequest{Limit: limit}}},
+			{"pickfiles", driver.MountItem{Kind: driver.ItemPickFiles, Payload: &driver.FilesRequest{Limit: limit}}},
+			{"pickfiles", driver.MountItem{Kind: driver.ItemPickMedia, Payload: &driver.MediaRequest{Limit: limit}}},
+			{"pickdirectories", driver.MountItem{Kind: driver.ItemPickDirectories, Payload: &driver.DirectoriesRequest{Limit: limit}}},
+		} {
+			clear(asked)
+			m.item(&driver.MountBatch{}, &pick.item)
+			if asked[pick.bridge] != want {
+				t.Errorf("%v with a limit of %d asked for %v, want %d", pick.item.Kind, limit, asked, want)
+			}
+		}
+	}
+}

@@ -2942,7 +2942,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         Context context = getContext().getApplicationContext();
         boolean inline = engine.remote();
         // Reading and encoding photos takes a while: off the UI thread.
-        new Thread(() -> answerPick(p, Services.prepare(context, uris, p, inline), "", uris.size()), "nsgo-pick").start();
+        int chosen = result == Activity.RESULT_OK ? Services.chosen(data) : 0;
+        new Thread(() -> answerPick(p, Services.prepare(context, uris, p, inline), "", chosen), "nsgo-pick").start();
     }
 
     private void answerPick(Services.Pick p, String files) {
@@ -2953,8 +2954,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         answerPick(p, files, error, 0);
     }
 
-    private void answerPick(Services.Pick p, String files, String error, int maxCount) {
-        event(Protocol.EVENT_PICK, 0, p.count, 0, 0, error, 0, 0, maxCount, 0, 0, 0, 0, null, 0, 0, false, files, false);
+    private void answerPick(Services.Pick p, String files, String error, int chosen) {
+        event(Protocol.EVENT_PICK, 0, p.count, 0, 0, error, 0, 0, chosen, 0, 0, 0, 0, null, 0, 0, false, files, false);
     }
 
     /**
@@ -3105,7 +3106,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
         new Thread(() -> {
             try {
-                if (d.from == null) answerDocuments(d, Services.copyPicked(context, uris), "", false, uris.size());
+                if (d.from == null) answerDocuments(d, Services.copyPicked(context, uris), "", false, Services.chosen(data));
                 else {
                     Services.save(context, d.from, created);
                     answerDocuments(d, "", "", true);
@@ -3121,8 +3122,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         answerDocuments(d, files, error, saved, 0);
     }
 
-    private void answerDocuments(Services.Documents d, String files, String error, boolean saved, int maxCount) {
-        event(Protocol.EVENT_FILES, 0, d.count, 0, 0, error, 0, 0, maxCount, 0, 0, 0, 0, null, 0, 0, false, files, saved);
+    private void answerDocuments(Services.Documents d, String files, String error, boolean saved, int chosen) {
+        event(Protocol.EVENT_FILES, 0, d.count, 0, 0, error, 0, 0, chosen, 0, 0, 0, 0, null, 0, 0, false, files, saved);
     }
 
     private void checkSaveDestination(Services.Documents d, android.net.Uri tree) {

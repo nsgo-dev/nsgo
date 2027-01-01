@@ -445,7 +445,7 @@ func (w *window) trashFile(f driver.SharedFile, id uint32) {
 func (w *window) pickImages(r driver.PickRequest, id uint32) {
 	if t := w.opts.test; t != nil && t.options.PickImages != nil {
 		t.options.PickImages(r, func(files []driver.PickedFile) {
-			w.engine.Dispatch(driver.Event{Kind: driver.EventPick, Count: id, Data: driver.FinishPick(r, files, nil)})
+			w.engine.Dispatch(driver.ImagesResult(id, r, files, len(files)))
 		})
 		return
 	}
@@ -470,7 +470,7 @@ func (w *window) showPickImages(r driver.PickRequest, id uint32) {
 	w.openDialog(dialog, r.Limit > 1, false, func(paths []string, _ error) {
 		go func() {
 			files := picked.ReadFiles(r, paths)
-			w.engine.Dispatch(driver.Event{Kind: driver.EventPick, Count: id, Data: files})
+			w.engine.Dispatch(driver.Event{Kind: driver.EventPick, Count: id, Data: files, Index: len(paths)})
 		}()
 	})
 }
@@ -512,7 +512,7 @@ func (w *window) showPickFiles(r driver.FilesRequest, id uint32) {
 		gtkFileDialogSetDefaultFilter(dialog, filter)
 		gObjectUnref(filter)
 	}
-	w.openDialog(dialog, r.Limit > 1, false, func(paths []string, err error) {
+	w.openDialog(dialog, driver.PicksSeveral(r.Limit), false, func(paths []string, err error) {
 		ev := driver.Event{Kind: driver.EventFiles, Count: id}
 		if err != nil {
 			ev.Text = err.Error()
@@ -547,7 +547,7 @@ func (w *window) showPickDirectories(r driver.DirectoriesRequest, id uint32) {
 		return
 	}
 	configureFileDialog(dialog, r.Title, r.Button, r.Start)
-	w.openDialog(dialog, r.Limit > 1, true, func(paths []string, err error) {
+	w.openDialog(dialog, driver.PicksSeveral(r.Limit), true, func(paths []string, err error) {
 		ev := driver.Event{Kind: driver.EventFiles, Count: id}
 		if err != nil {
 			ev.Text = err.Error()

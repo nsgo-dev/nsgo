@@ -487,6 +487,13 @@ final class Services {
         return uris;
     }
 
+    /** How many documents a picker's result names, past any limit, which Go tells the app of. */
+    static int chosen(Intent result) {
+        if (result == null) return 0;
+        ClipData clip = result.getClipData();
+        return clip != null ? clip.getItemCount() : result.getData() != null ? 1 : 0;
+    }
+
     /** A file or folder pick or a save the documents UI answers: Go's request number and what it asked for. */
     static final class Documents {
         final long count;

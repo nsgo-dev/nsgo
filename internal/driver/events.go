@@ -243,7 +243,7 @@ const (
 	// EventOpenURL answers ItemOpenURL Count with whether the URL opened
 	// (Finished).
 	EventOpenURL
-	// EventPick answers ItemPickImages or ItemTakePhoto Count with the files picked or the photo taken (Data, a []PickedFile), none when the user cancelled, and ItemScanCode Count with the code read (Data, a *ScannedCode), none when the user closed the scanner; a photo or a scan that failed says why in Text.
+	// EventPick answers ItemPickImages or ItemTakePhoto Count with the files picked or the photo taken (Data, a []PickedFile), none when the user cancelled, and ItemScanCode Count with the code read (Data, a *ScannedCode), none when the user closed the scanner; a photo or a scan that failed says why in Text. Index is how many images the user chose where the platform left some out of Data for the request's limit.
 	EventPick
 	// EventMenuClosed answers ItemPopupMenu Count once its menu closed,
 	// or view ID's ItemViewMenu (with Count == 0), after the EventMenu of an item chosen.
@@ -260,7 +260,7 @@ const (
 	// installed the package or Android opened the installer,
 	// ItemCanInstallPackages Count with whether the
 	// app may install packages and ItemInstallSettings Count with whether
-	// the setting opened (all Finished). ItemCapture returns the PNG in Data ([]byte), and ItemRenderDrawing returns the rendered *image.RGBA in Data; Text is what failed.
+	// the setting opened (all Finished). ItemCapture returns the PNG in Data ([]byte), and ItemRenderDrawing returns the rendered *image.RGBA in Data; Text is what failed. For a pick, Index is how many the user chose where the platform left some out of Data for the request's limit.
 	EventFiles
 	// EventWindowClose reports that the user asked to close the surface's
 	// window; the core closes it unless the app keeps it. Surface and app

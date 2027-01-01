@@ -819,7 +819,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			case driver.EventFileDrop:
 				ev.URIs, ev.Text = readDropped(ev.Text, s.pickCacheDir()), ""
 			case driver.EventPick:
-				ev.Data, ev.Index = readPicked(data, s.pickCacheDir(), ev.Index), 0
+				ev.Data = readPicked(data, s.pickCacheDir(), ev.Index)
 			case driver.EventSpeak:
 				if fn, ok := andSpeaks.Get(); ok {
 					ev.Data, ev.Text, ev.Index = fn(ev, data), "", 0
@@ -836,7 +836,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 				} else if strings.HasPrefix(data, "content://") {
 					ev.Data = data
 				} else {
-					ev.Data, ev.Index = readFiles(data, s.pickCacheDir(), ev.Index), 0
+					ev.Data = readFiles(data, s.pickCacheDir(), ev.Index)
 				}
 				s.unstage(answerKey(from, ev.Count))
 			case driver.EventDownload:
@@ -3405,7 +3405,7 @@ func encodeBatchWithCanvasTextLanguage(w *writer, b *driver.MountBatch, first, s
 			// a pick's JPEGs) and whether the stored format stays.
 			r := it.Pick()
 			w.u32(it.Count)
-			w.u32(uint32(r.Limit))
+			w.u32(pickerLimit(r.Limit))
 			w.u32(uint32(r.MaxDimension))
 			w.float(r.Quality)
 			w.flags(r.Format == driver.PickCurrent)
@@ -3413,7 +3413,7 @@ func encodeBatchWithCanvasTextLanguage(w *writer, b *driver.MountBatch, first, s
 			// The limit and the media types offered, each followed by its extensions, which FileTypes.java looks up in the device's own table; none for every file.
 			types, _ := it.Files().MIMETypesWithExtensions()
 			w.u32(it.Count)
-			w.u32(uint32(it.Files().Limit))
+			w.u32(pickerLimit(it.Files().Limit))
 			w.u32(uint32(len(types)))
 			for _, t := range types {
 				w.str(t)
@@ -3422,14 +3422,14 @@ func encodeBatchWithCanvasTextLanguage(w *writer, b *driver.MountBatch, first, s
 			f := it.Media().FilesRequest()
 			types, _ := f.MIMETypesWithExtensions()
 			w.u32(it.Count)
-			w.u32(uint32(f.Limit))
+			w.u32(pickerLimit(f.Limit))
 			w.u32(uint32(len(types)))
 			for _, t := range types {
 				w.str(t)
 			}
 		case driver.ItemPickDirectories:
 			w.u32(it.Count)
-			flags := uint32(it.Directories().Limit)
+			flags := uint32(1) // the documents UI picks one folder, whatever the limit
 			if it.Directories().Persist {
 				flags |= pickDirPersist
 			}
