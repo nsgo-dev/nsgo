@@ -1858,6 +1858,12 @@ type TextEngine interface {
 	Prepare(text *AttributedText) PreparedText
 }
 
+// SurfaceTextEngine is an optional TextEngine interface for backends whose surfaces each keep the text prepared for them, as Android's Java runtime does: a layout another surface's engine made does not show in it. The tree of an opened surface prepares its text with its own from when the engine attaches it. Backends that share text across the process leave it out.
+type SurfaceTextEngine interface {
+	TextEngine
+	PreparesForSurface()
+}
+
 // FontRegistrar is a TextEngine that registers fonts as the app runs, as a TSX module's imports do: RegisterFont makes the families of the font file data (TrueType, OpenType, a collection, WOFF 1.0 or WOFF2) available to the text it prepares from then on. A platform that loads a font later tells the engine (FontsChanged), which prepares its text and records its canvases again.
 type FontRegistrar interface {
 	RegisterFont(data []byte) error

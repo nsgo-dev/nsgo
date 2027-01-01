@@ -90,3 +90,49 @@ func TestRefusedOverlayEnds(t *testing.T) {
 		t.Fatalf("OnEnd ran again with %v", <-ends)
 	}
 }
+
+// TestOverlayPreparesItsOwnText mounts text in an overlay: Java keeps prepared text and layouts by surface, so a layout of the first surface's does not show in the overlay's view.
+func TestOverlayPreparesItsOwnText(t *testing.T) {
+	s := newTestAndroidSurface(newFakeJavaTextRuntime(), true)
+	defer s.textRPC.close()
+	var scope *core.Scope
+	env := driver.Environment{OS: driver.OSAndroid, PixelRatio: 2}
+	eng := engine.Start(s, func(cx *core.Scope) core.Node {
+		scope = cx
+		return core.View{}
+	}, engine.Options{Size: driver.Size{Width: 360, Height: 640}, Environment: env})
+	s.engine = eng
+	t.Cleanup(eng.Close)
+	if err := eng.WaitApplied(t.Context(), 0); err != nil {
+		t.Fatal(err)
+	}
+	scope.Post(func() {
+		scope.OpenOverlay(core.OverlayOptions{Width: 200, Height: 100}, func(*core.Scope) core.Node {
+			return core.Text{Content: "overlay text"}
+		})
+	})
+	wait := func(what string, done func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); !done(); time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal(what)
+			}
+		}
+	}
+	var o *overlay
+	wait("the overlay never reached the platform", func() bool {
+		s.omu.Lock()
+		defer s.omu.Unlock()
+		for _, v := range s.overlays {
+			o = v
+		}
+		return o != nil
+	})
+	o.attach().ResizeWithEnvironment(driver.Size{Width: 200, Height: 100}, driver.Geometry{}, env)
+	wait("the overlay's surface never prepared its text", func() bool {
+		s.textCache.mu.Lock()
+		defer s.textCache.mu.Unlock()
+		own := s.textCache.surfaces[o.view.id]
+		return own != nil && len(own.entries) > 0
+	})
+}

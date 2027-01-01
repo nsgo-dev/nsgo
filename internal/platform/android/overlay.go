@@ -100,6 +100,9 @@ func (o *overlay) Prepare(t *driver.AttributedText) driver.PreparedText {
 	return o.s.prepare(o.view.id, t)
 }
 
+// PreparesForSurface implements driver.SurfaceTextEngine: Java keeps prepared text and layouts by surface, and the overlay's view finds only its own.
+func (o *overlay) PreparesForSurface() {}
+
 // RequestFrame asks the runtime to answer from the overlay's clock.
 func (o *overlay) RequestFrame() {
 	o.frameWanted.Store(true)
