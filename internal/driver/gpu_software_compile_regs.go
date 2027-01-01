@@ -14,6 +14,16 @@ func (c *softCompiler) finish() {
 	c.compact()
 	c.place()
 	c.out.frames = int(c.frames)
+	for i := range c.out.texs {
+		t := &c.out.texs[i]
+		pair := softTexPair{t.tex, t.samp}
+		k := slices.Index(c.out.pairs, pair)
+		if k < 0 {
+			k = len(c.out.pairs)
+			c.out.pairs = append(c.out.pairs, pair)
+		}
+		t.pair = int32(k)
+	}
 }
 
 // label2index puts the pads' moves in the code and names the labels' new places.

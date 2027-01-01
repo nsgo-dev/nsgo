@@ -241,6 +241,8 @@ type softLoopTest struct {
 type softTexAccess struct {
 	fn        shaderir.BuiltinFunc
 	tex, samp int32
+	// pair is the place of tex and samp in the stage's pairs.
+	pair      int32
 	coord     [3]int32
 	coordKind shaderir.BasicType
 	// args are the first components of the arguments after the coordinates: an array's layer, a level, bias or reference depth.
@@ -312,6 +314,11 @@ type softBuf struct {
 	workgroup bool
 }
 
+// softTexPair is a texture and the sampler it is read through, as bindings. samp is negative where there is none.
+type softTexPair struct {
+	tex, samp int32
+}
+
 // softStage is a compiled shader stage. It is read-only once made, so any number of softExecs run it at once.
 type softStage struct {
 	lanes  int
@@ -331,8 +338,10 @@ type softStage struct {
 	addrs         []softAddr
 	tests         []softLoopTest
 	texs          []softTexAccess
-	atomics       []softAtomic
-	lists         [][]int32
+	// pairs are the different textures and samplers of texs, which a draw looks up once each.
+	pairs   []softTexPair
+	atomics []softAtomic
+	lists   [][]int32
 
 	pool sync.Pool
 }

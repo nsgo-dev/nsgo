@@ -6694,7 +6694,7 @@ func (vm *irVM) lookupTexture(bindIdx int) *softTexture {
 	if bindIdx < 0 || bindIdx >= len(vm.ctx.prog.Bindings) {
 		return nil
 	}
-	b := vm.ctx.prog.Bindings[bindIdx]
+	b := &vm.ctx.prog.Bindings[bindIdx]
 	bound := vm.ctx.bindGroups[b.Group]
 	if bound.bg == nil {
 		return nil
@@ -6715,7 +6715,7 @@ func (vm *irVM) lookupSampler(bindIdx int) *softSampler {
 	if bindIdx < 0 || bindIdx >= len(vm.ctx.prog.Bindings) {
 		return nil
 	}
-	b := vm.ctx.prog.Bindings[bindIdx]
+	b := &vm.ctx.prog.Bindings[bindIdx]
 	bound := vm.ctx.bindGroups[b.Group]
 	if bound.bg == nil {
 		return nil

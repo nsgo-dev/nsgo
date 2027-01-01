@@ -28,16 +28,16 @@ type softExec struct {
 	gone   uint64
 	frames []softFrame
 
-	// What the draw or dispatch bound, by the program's buffer slots and texture accesses.
-	bufs [][]byte
-	texs []softTexBound
-	ctx  *softDrawCtx
+	// What the draw or dispatch bound, by the program's buffer slots and pairs.
+	bufs  [][]byte
+	pairs []softTexBound
+	ctx   *softDrawCtx
 	// quads reports that lanes come in 2x2 quads, whose neighbours derivatives compare.
 	quads bool
 	bound bool
 }
 
-// softTexBound is the texture and sampler bound for a texture access.
+// softTexBound is the texture and sampler bound for a softTexPair.
 type softTexBound struct {
 	tex     *softTexture
 	desc    GPUSamplerDesc
@@ -58,7 +58,7 @@ func (p *softStage) acquire() *softExec {
 		u:      make([]uint32, p.uints*p.lanes),
 		frames: make([]softFrame, p.frames+1),
 		bufs:   make([][]byte, len(p.bufs)),
-		texs:   make([]softTexBound, len(p.texs)),
+		pairs:  make([]softTexBound, len(p.pairs)),
 	}
 	for _, k := range p.consts {
 		if k.file == 'f' {
@@ -76,7 +76,7 @@ func (p *softStage) acquire() *softExec {
 // release drops what the exec refers to and gives it back to its stage.
 func (e *softExec) release() {
 	clear(e.bufs)
-	clear(e.texs)
+	clear(e.pairs)
 	e.ctx, e.bound = nil, false
 	e.p.pool.Put(e)
 }
@@ -96,9 +96,8 @@ func (e *softExec) bind(c *softDrawCtx) {
 		e.bufs[i] = c.boundBytes(b.binding)
 	}
 	vm := irVM{ctx: c}
-	for i := range p.texs {
-		t := &p.texs[i]
-		b := &e.texs[i]
+	for i, t := range p.pairs {
+		b := &e.pairs[i]
 		*b = softTexBound{tex: vm.lookupTexture(int(t.tex))}
 		if t.samp >= 0 {
 			if s := vm.lookupSampler(int(t.samp)); s != nil {
@@ -711,13 +710,17 @@ func (e *softExec) run(code []softIns, n int) {
 				e.ctx.wgBarrier.wait()
 			}
 		case opSample:
-			e.sample(&e.p.texs[i.x], &e.texs[i.x])
+			t := &e.p.texs[i.x]
+			e.sample(t, &e.pairs[t.pair])
 		case opTexLoad:
-			e.texLoad(&e.p.texs[i.x], &e.texs[i.x])
+			t := &e.p.texs[i.x]
+			e.texLoad(t, &e.pairs[t.pair])
 		case opTexSize:
-			e.texSize(&e.p.texs[i.x], &e.texs[i.x])
+			t := &e.p.texs[i.x]
+			e.texSize(t, &e.pairs[t.pair])
 		case opTexStore:
-			e.texStore(&e.p.texs[i.x], &e.texs[i.x])
+			t := &e.p.texs[i.x]
+			e.texStore(t, &e.pairs[t.pair])
 		case opDeriv:
 			e.derive(i)
 
