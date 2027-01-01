@@ -131,6 +131,9 @@ func pixelsOf(data []byte) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		if len(rows) > 768<<10 {
+			return nil, errors.New("a chunk CoreUI does not read to its end")
+		}
 		out, data = append(out, rows...), data[20+n:]
 	}
 	return out, nil

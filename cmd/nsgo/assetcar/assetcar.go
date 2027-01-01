@@ -383,8 +383,8 @@ func (s csi) encode() []byte {
 	return append(append(out, properties...), data...)
 }
 
-// chunkBytes is the most of an image's pixels one chunk holds.
-const chunkBytes = 1 << 20
+// chunkBytes is the most of an image's pixels one chunk holds. CoreUI leaves the end of a chunk of 1 MiB in one LZVN block black.
+const chunkBytes = 1 << 18
 
 // encodeImage is the pixels of m, compressed in chunks of rows.
 func encodeImage(m image.Image) []byte {
