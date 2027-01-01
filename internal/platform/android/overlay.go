@@ -51,6 +51,8 @@ func (s *surface) openOverlays(b *driver.MountBatch) *driver.MountBatch {
 			s.omu.Lock()
 			s.overlays[id] = &overlay{s: s, treeID: id, view: treeView{id: id, images: map[driver.NodeID]*imageView{}}}
 			s.omu.Unlock()
+			// Its one view stays for its life and names no generation: open to its events until it ends.
+			s.fence.attach(id, 0)
 		case driver.SurfaceScene:
 			hasClientScene = true
 			s.omu.Lock()

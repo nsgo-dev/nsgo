@@ -11,7 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/engine"
 )
 
-// TestRefusedOverlayEnds opens overlays Java refuses before their windows report anything, as without the permission: each ends once with its reason, and the app may open the next.
+// TestRefusedOverlayEnds opens overlays Java refuses before their windows report anything, as without the permission: each hears events until it ends, once and with its reason, and the app may open the next.
 func TestRefusedOverlayEnds(t *testing.T) {
 	rt := newFakeJavaTextRuntime()
 	s := newTestAndroidSurface(rt, true)
@@ -55,6 +55,10 @@ func TestRefusedOverlayEnds(t *testing.T) {
 		w.u32(id)
 		w.byte(surfaceEnded)
 		w.byte(byte(reason))
+		// Its events reach its tree until it ends: its view names no generation, which only an attached view has.
+		if !s.fence.permits(id, 7, 0) {
+			t.Fatal("the open overlay's events are dropped")
+		}
 		// Java's second report of an overlay that ended says nothing new.
 		for range 2 {
 			s.surfaceReport(&reader{buf: w.buf})
@@ -66,6 +70,9 @@ func TestRefusedOverlayEnds(t *testing.T) {
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatalf("OnEnd never heard %v", reason)
+		}
+		if s.fence.permits(id, 7, 0) {
+			t.Fatal("the overlay that ended still hears events")
 		}
 		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
 			s.omu.Lock()
