@@ -5,6 +5,8 @@ package linux
 import (
 	"image"
 	"image/color"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -164,7 +166,7 @@ func TestAnimatedCursorPlaysInItsView(t *testing.T) {
 	})
 }
 
-// TestScaledCursorTakesItsSizeInPoints asks a cursor of Image3x for its texture as GTK does on Wayland, at each display scale.
+// TestScaledCursorTakesItsSizeInPoints asks a cursor of 3 pixels a point for its texture as GTK does on Wayland, at each display scale.
 func TestScaledCursorTakesItsSizeInPoints(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
@@ -207,4 +209,81 @@ func TestScaledCursorTakesItsSizeInPoints(t *testing.T) {
 			t.Errorf("%d images kept after their cursor", len(scaledCursors))
 		}
 	})
+}
+
+// TestDenseCursorsShowInPointsOnWayland makes each kind of cursor as on Wayland, where GTK shows a texture a point for each pixel: an image of more than one pixel a point takes its size in points, with GTK's callback and, as before GTK 4.16, without, and one of a pixel a point stays a texture.
+func TestDenseCursorsShowInPointsOnWayland(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	w := startTestWindow(t, func(*core.Scope) core.Node { return core.View{} }, Options{Title: "nsgo-native-" + t.Name(), Width: 100, Height: 100})
+	pixels := func(side int) driver.ImageSource {
+		return driver.ImageSource{Pixels: image.NewRGBA(image.Rect(0, 0, side, side))}
+	}
+	dir := t.TempDir()
+	file := func(name string, side int) driver.ImageSource {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, cursortest.Animation(side, side, 0, 4), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return driver.ImageSource{URI: path}
+	}
+	svg := driver.ImageSource{Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16"/></svg>`)}
+	hot := driver.Point{X: 3, Y: 20} // clamps to the last row
+	for _, c := range []struct {
+		name   string
+		cursor driver.CustomCursor
+		ratio  float32
+		scaled bool
+	}{
+		{"1x", driver.CustomCursor{Image: pixels(16)}, 1, false},
+		{"1x on a 2x display", driver.CustomCursor{Image: pixels(16)}, 2, false},
+		{"2x", driver.CustomCursor{Image: pixels(16), Image2x: pixels(32)}, 2, true},
+		{"2x alone on a 1x display", driver.CustomCursor{Image2x: pixels(32)}, 1, true},
+		{"3x", driver.CustomCursor{Image2x: pixels(32), Image3x: pixels(48)}, 3, true},
+		{"an @2x file", driver.CustomCursor{Image: file("a@2x.gif", 32)}, 1, true},
+		{"an animated 2x", driver.CustomCursor{Image2x: driver.ImageSource{Data: cursortest.Animation(32, 32, 0, 4, 4)}}, 2, true},
+		{"an SVG on a 2x display", driver.CustomCursor{Image: svg}, 2, true},
+		{"a 2x SVG on a 1x display", driver.CustomCursor{Image2x: svg}, 1, false},
+	} {
+		c.cursor.Hotspot = hot
+		for _, old := range []bool{false, true} {
+			w.onLoop(t, func() {
+				gtk := newCursorWidget()
+				var hotX, hotY func(uintptr) int32
+				purego.RegisterLibFunc(&hotX, gtkLib, "gdk_cursor_get_hotspot_x")
+				purego.RegisterLibFunc(&hotY, gtkLib, "gdk_cursor_get_hotspot_y")
+				cursorDisplayServer = func() string { return "wayland" }
+				defer func() { cursorDisplayServer = displayServer }()
+				bindScaledCursor()
+				if old {
+					callback := gdkCursorNewFromCallback
+					gdkCursorNewFromCallback = nil
+					defer func() { gdkCursorNewFromCallback = callback }()
+				}
+				ratio := w.env.PixelRatio
+				w.env.PixelRatio = c.ratio
+				defer func() { w.env.PixelRatio = ratio }()
+				cursor, _ := w.customGdkCursor(&c.cursor, driver.CursorAuto)
+				defer func() { w.closeCustomCursors() }()
+				if cursor == 0 {
+					t.Errorf("%s: no cursor", c.name)
+					return
+				}
+				texture := gtk.texture(cursor)
+				if c.scaled && gdkCursorNewFromCallback != nil {
+					s := scaledCursors[nextScaledCursor]
+					if texture != 0 || s == nil {
+						t.Errorf("%s: GTK shows a texture, a point for each pixel", c.name)
+					} else if got := [4]int{s.w, s.h, s.hotX, s.hotY}; got != [4]int{16, 16, 3, 15} {
+						t.Errorf("%s: the size and hotspot are %v, want 16×16 and (3, 15)", c.name, got)
+					}
+					return
+				}
+				if texture == 0 || gtk.width(texture) != 16 || hotX(cursor) != 3 || hotY(cursor) != 15 {
+					t.Errorf("%s, GTK before 4.16 %v: the cursor is no texture 16 wide with the hotspot (3, 15)", c.name, old)
+				}
+			})
+		}
+	}
 }

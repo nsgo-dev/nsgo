@@ -15,7 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 )
 
-// On Wayland GTK shows a texture cursor a point for each pixel, which would make Image3x three times its size. From GTK 4.16 a cursor made by a callback gives the texture for the scale GTK shows it at instead; before, a cursor of Image3x takes its size in points. X11 shows any cursor a pixel for a pixel.
+// On Wayland GTK shows a texture cursor a point for each pixel, which would make one of 2 pixels a point twice its size. From GTK 4.16 a cursor made by a callback gives the texture for the scale GTK shows it at instead; before, the image is scaled down to its size in points. X11 shows any cursor a pixel for a pixel.
 
 // scaledCursor is the image a cursor's callback draws from.
 type scaledCursor struct {
@@ -37,8 +37,8 @@ var (
 	bindScaledCursorOnce     sync.Once
 )
 
-// scaledGdkCursor is createGdkCursor for a bitmap of density pixels a point that must show at its size in points.
-func scaledGdkCursor(img *imagedecode.Image, hotspot driver.Point, density float32, fallback uintptr) uintptr {
+// bindScaledCursor loads GTK's callback cursors, where it has them.
+func bindScaledCursor() {
 	bindScaledCursorOnce.Do(func() {
 		if sym, err := purego.Dlsym(gtkLib, "gdk_cursor_new_from_callback"); err == nil {
 			purego.RegisterFunc(&gdkCursorNewFromCallback, sym)
@@ -46,6 +46,11 @@ func scaledGdkCursor(img *imagedecode.Image, hotspot driver.Point, density float
 			cbScaledCursorFree = newCallback(scaledCursorFree)
 		}
 	})
+}
+
+// scaledGdkCursor is createGdkCursor for a bitmap of density pixels a point that must show at its size in points.
+func scaledGdkCursor(img *imagedecode.Image, hotspot driver.Point, density float32, fallback uintptr) uintptr {
+	bindScaledCursor()
 	points := func(pixels int) int { return max(1, int(math.Round(float64(pixels)/float64(density)))) }
 	c := &scaledCursor{w: points(img.Width), h: points(img.Height),
 		img: &image.RGBA{Pix: img.Frames[0].Pix, Stride: img.Width * 4, Rect: image.Rect(0, 0, img.Width, img.Height)}}

@@ -112,7 +112,7 @@ func (w *window) customGdkCursor(cc *driver.CustomCursor, named driver.Cursor) (
 						if w.closing.Load() || w.surface == 0 {
 							return
 						}
-						cache.Put(key, makeGdkCursor(img, frames, hotspot, density, images == 3, fb))
+						cache.Put(key, makeGdkCursor(img, frames, hotspot, density, fb))
 						// Invalidate surface cursor tracking so the newly loaded cursor applies.
 						w.surfaceCursorSet = false
 						w.updatePointerCursor()
@@ -122,7 +122,7 @@ func (w *window) customGdkCursor(cc *driver.CustomCursor, named driver.Cursor) (
 			return 0, ""
 		}
 		img, frames := loadLinuxCursor(src, scale, true)
-		cursor = makeGdkCursor(img, frames, hotspot, density, images == 3, fb)
+		cursor = makeGdkCursor(img, frames, hotspot, density, fb)
 		cache.Put(key, cursor)
 	}
 	shown, began := cache.Show(cursor, w.playsCursors())
@@ -163,20 +163,23 @@ func loadLinuxCursor(src driver.ImageSource, scale float32, animated bool) (*ima
 	return img, nil
 }
 
-func makeGdkCursor(img *imagedecode.Image, frames *customcursor.Frames, hotspot driver.Point, density float32, image3x bool, fallback driver.Cursor) *customcursor.Cursor[uintptr] {
+func makeGdkCursor(img *imagedecode.Image, frames *customcursor.Frames, hotspot driver.Point, density float32, fallback driver.Cursor) *customcursor.Cursor[uintptr] {
 	if frames == nil {
-		return customcursor.Still(createGdkCursor(img, hotspot, density, image3x, fallback))
+		return customcursor.Still(createGdkCursor(img, hotspot, density, fallback))
 	}
 	return customcursor.Animated(frames, func(pix []byte) uintptr {
 		frame := &image.RGBA{Pix: pix, Stride: frames.Width * 4, Rect: image.Rect(0, 0, frames.Width, frames.Height)}
-		return createGdkCursor(imagedecode.FromPixels(frame, imagedecode.BGRA), hotspot, density, image3x, fallback)
+		return createGdkCursor(imagedecode.FromPixels(frame, imagedecode.BGRA), hotspot, density, fallback)
 	})
 }
 
+// cursorDisplayServer is displayServer, which tests replace.
+var cursorDisplayServer = displayServer
+
 // createGdkCursor builds a GdkCursor with a clamped hotspot from img, of
-// density pixels a point. Image3x shows at its size in points on Wayland too
+// density pixels a point, which on Wayland too shows at its size in points
 // (scaledGdkCursor).
-func createGdkCursor(img *imagedecode.Image, hotspot driver.Point, density float32, image3x bool, fallback driver.Cursor) uintptr {
+func createGdkCursor(img *imagedecode.Image, hotspot driver.Point, density float32, fallback driver.Cursor) uintptr {
 	if img == nil || len(img.Frames) == 0 || img.Width <= 0 || img.Height <= 0 {
 		return 0
 	}
@@ -191,8 +194,14 @@ func createGdkCursor(img *imagedecode.Image, hotspot driver.Point, density float
 			defer gObjectUnref(fb)
 		}
 	}
-	if image3x && displayServer() == "wayland" {
-		return scaledGdkCursor(img, hotspot, density, fb)
+	if cursorDisplayServer() == "wayland" {
+		if img.Format == imagedecode.SVG && img.Size.Width > 0 {
+			// An SVG is drawn for the display's scale, whichever image it is.
+			density = float32(img.Width) / float32(img.Size.Width)
+		}
+		if density > 1 {
+			return scaledGdkCursor(img, hotspot, density, fb)
+		}
 	}
 	tex := memoryTexture(pix, img.Width, img.Height)
 	if tex == 0 {
