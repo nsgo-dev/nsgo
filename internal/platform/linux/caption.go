@@ -108,7 +108,8 @@ func (w *window) captionPlacement() caption.Placement {
 }
 
 // captionPalette resolves the caption buttons' colors from GTK's active theme
-// for w.win, falling back to Adwaita light/dark colors when unavailable.
+// for w.win where they read on the appearance the app shows, else Adwaita's
+// light or dark colors.
 func (w *window) captionPalette() captionPalette {
 	bindCaptionTheme()
 	var lookup func(string) (driver.Color, bool)
