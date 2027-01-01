@@ -198,8 +198,15 @@ func TestAndroidCatalogBar(t *testing.T) {
 		t.Skip("requires Android navigation")
 	}
 	a := nsgotest.Start(t, Root, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, Locale: "en-US"}))
-	bar := a.Find("id:tab-bar")
-	if got := bar.NativeProps["background"]; got != float64(core.DefaultTheme().Light.Surface) {
+	// The headless host mounts native bars without assigning a platform height.
+	bars := a.QueryMounted("id:tab-bar")
+	if len(bars) != 1 {
+		t.Fatalf("mounted %d tab bars, want one", len(bars))
+	}
+	if nsgotest.Target() == "android" {
+		a.Find("id:tab-bar")
+	}
+	if got := bars[0].NativeProps["background"]; got != float64(core.DefaultTheme().Light.Surface) {
 		t.Fatalf("unexpected tab bar background %v", got)
 	}
 }
