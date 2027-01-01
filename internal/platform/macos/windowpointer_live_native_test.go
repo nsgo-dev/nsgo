@@ -110,10 +110,11 @@ func livePointerModes(ready <-chan *core.Scope, shown <-chan struct{}, lowerTitl
 		apple.OnMain(func() { defer close(ran); fn() })
 		<-ran
 	}
+	state := func() string { return "" }
 	wait := func(what string, ok func() bool) {
 		for deadline := time.Now().Add(5 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
 			if time.Now().After(deadline) {
-				fail("timed out waiting for %s: lower %v; upper %v", what, lower, upper)
+				fail("timed out waiting for %s: lower %v; upper %v; %s", what, lower, upper, state())
 			}
 		}
 	}
@@ -171,6 +172,10 @@ func livePointerModes(ready <-chan *core.Scope, shown <-chan struct{}, lowerTitl
 		top.window.Send(sel("setLevel:"), floating)
 	})
 	native := top.window
+	state = func() (said string) {
+		main(func() { said = fmt.Sprintf("ignoring %v, %d views hovered", top.pointer.ignoring, len(top.inside)) })
+		return said
+	}
 	screen := func(x, y float64) (p apple.CGPoint) {
 		main(func() {
 			p = windowPointOnScreen(top.window, objc.Send[apple.CGPoint](top.native, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: y}, objc.ID(0)))

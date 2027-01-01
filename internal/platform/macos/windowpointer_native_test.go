@@ -136,6 +136,27 @@ func TestWindowPointerEventsFollowTheMode(t *testing.T) {
 					err = errors.New("a painted window let the pointer through an opaque or default image")
 					return
 				}
+				// What the pointer was over leaves as the window lets it go, as AppKit no longer says so.
+				for _, letGo := range []struct {
+					name string
+					do   func()
+				}{
+					{"moving beside it", func() { s.passUnpaintedAt(beside) }},
+					{"taking no pointer", func() { s.setPointerEvents(driver.WindowPointerNone) }},
+				} {
+					s.setPointerEvents(driver.WindowPointerPainted)
+					s.passUnpaintedAt(onPet)
+					s.pickHit(pet.native, s.native.Send(selSuperview), onPet, false, false)
+					if !pet.over {
+						err = errors.New("the pet does not hover")
+						return
+					}
+					letGo.do()
+					if pet.over {
+						err = fmt.Errorf("the pet still hovers after %s", letGo.name)
+						return
+					}
+				}
 				s.setPointerEvents(driver.WindowPointerAuto)
 				if s.hitAt(transparent) != alpha.native {
 					err = errors.New("an ordinary window filtered the image's alpha")
@@ -161,7 +182,7 @@ func TestWindowPointerEventsFollowTheMode(t *testing.T) {
 				alpha := picture
 				alpha.TestID, alpha.HitTestAlpha = "alpha", 0.75
 				return core.View{Style: core.Style{Width: core.Pt(600), Height: core.Pt(400)}, Children: []core.Node{
-					core.View{TestID: "pet", Style: core.Style{Width: core.Pt(200), Height: core.Pt(200), Background: core.RGB(0xcc6600)}},
+					core.View{TestID: "pet", OnMouseEnter: func(core.MouseEvent) {}, Style: core.Style{Width: core.Pt(200), Height: core.Pt(200), Background: core.RGB(0xcc6600)}},
 					alpha, picture,
 				}}
 			})
