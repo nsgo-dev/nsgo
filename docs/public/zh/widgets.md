@@ -129,4 +129,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 ## Android
 
-启动器根据小组件的大小选择尺寸。链接通过 `url_schemes` 中的 scheme 打开应用。未来的条目在后台可能延迟。图片请用 `Image`，因为只绘制常见符号。`-embed` 的 AAR 也带上小组件，Gradle 宿主因此能和 Play Billing 一起使用（[嵌入](embedding.md#android)）。应用没有运行时，点按按钮会在后台启动它，不显示视图。处理函数返回后 Android 可能很快结束应用，因此请把它改动的内容存到文件里，例如 `core.AppDirs(id).Data` 下。用户限制应用的电池用量时，点按可能延迟送达；强行停止后，打开应用之前按钮不起作用。
+启动器根据小组件的大小选择尺寸。链接通过 `url_schemes` 中的 scheme 打开应用。未来的条目在后台可能延迟。`Timer` 保留字体的字重、设计和斜体；但 Android 没有圆体设计，Android 12 之前字重 200、600 和 800 显示为系统字体中最接近的一种。图片请用 `Image`，因为只绘制常见符号。`-embed` 的 AAR 也带上小组件，Gradle 宿主因此能和 Play Billing 一起使用（[嵌入](embedding.md#android)）。应用没有运行时，点按按钮会在后台启动它，不显示视图。处理函数返回后 Android 可能很快结束应用，因此请把它改动的内容存到文件里，例如 `core.AppDirs(id).Data` 下。用户限制应用的电池用量时，点按可能延迟送达；强行停止后，打开应用之前按钮不起作用。

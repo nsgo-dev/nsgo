@@ -40,7 +40,7 @@ final class WidgetRenderer {
         Link(RectF bounds, String url, String action, String label) { this.bounds = bounds; this.url = url; this.action = action; this.label = label; }
     }
     static final class Timer {
-        RectF bounds; long date; float size; int color, gravity;
+        RectF bounds; long date; float size; int color, gravity; String layout, features;
     }
     static final class Result {
         Bitmap bitmap;
@@ -252,17 +252,18 @@ final class WidgetRenderer {
     }
     private static int channel(double value) { return (int) Math.round(Math.max(0, Math.min(1, value)) * 255); }
 
+    private static String design(JSONObject font) { return font == null ? "" : font.optString("design", ""); }
+    private static int weight(JSONObject font) { return font == null ? 400 : font.optInt("weight", "headline".equals(font.optString("style")) ? 600 : 400); }
+    private static boolean italic(JSONObject font) { return font != null && font.optBoolean("italic"); }
+
     private TextPaint textPaint(JSONObject n, int color) {
         JSONObject font = n.optJSONObject("font");
         TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
         float size = 17;
-        String design = "", style = "";
-        int weight = 400; boolean italic = false;
         if (font != null) {
-            style = font.optString("style", ""); design = font.optString("design", ""); weight = font.optInt("weight", 400); italic = font.optBoolean("italic");
-            switch (style) {
+            switch (font.optString("style", "")) {
                 case "largeTitle": size = 34; break; case "title": size = 28; break; case "title2": size = 22; break;
-                case "title3": size = 20; break; case "headline": weight = font.optInt("weight", 600); break;
+                case "title3": size = 20; break;
                 case "subheadline": size = 15; break; case "callout": size = 16; break; case "footnote": size = 13; break;
                 case "caption": size = 12; break; case "caption2": size = 11; break;
             }
@@ -271,8 +272,7 @@ final class WidgetRenderer {
             if (font.optBoolean("smallCaps")) features += features.isEmpty() ? "smcp" : ",smcp";
             if (!features.isEmpty()) paint.setFontFeatureSettings(features);
         } else size *= fontScale;
-        String family = "serif".equals(design) ? "serif" : "monospaced".equals(design) ? "monospace" : "rounded".equals(design) ? "sans-serif-rounded" : "sans-serif";
-        paint.setTypeface(Typeface.create(Typeface.create(family, Typeface.NORMAL), Math.max(100, Math.min(weight, 900)), italic));
+        paint.setTypeface(Typeface.create(Typeface.create(WidgetFont.family(design(font)), Typeface.NORMAL), Math.max(100, Math.min(weight(font), 900)), italic(font)));
         paint.setTextSize(Math.max(1, Math.min(size, 512))); paint.setColor(color);
         return paint;
     }
@@ -297,6 +297,9 @@ final class WidgetRenderer {
         if ("date".equals(n.optString("t")) && "timer".equals(n.optString("dateStyle")) && result.timers.size() < 16) {
             Timer timer = new Timer(); timer.bounds = new RectF(x, y, x + width, y + height); timer.date = (long) (n.optDouble("date", 0) * 1000);
             timer.size = paint.getTextSize(); timer.color = color;
+            JSONObject font = n.optJSONObject("font");
+            timer.layout = WidgetFont.timerLayout(design(font), weight(font), italic(font));
+            timer.features = paint.getFontFeatureSettings();
             timer.gravity = "end".equals(n.optString("textAlign")) ? Gravity.END : "center".equals(n.optString("textAlign")) ? Gravity.CENTER_HORIZONTAL : Gravity.START;
             result.timers.add(timer);
             return;

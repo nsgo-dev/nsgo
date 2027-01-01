@@ -24,7 +24,6 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 import android.util.TypedValue;
-import android.view.Gravity;
 import android.widget.RemoteViews;
 
 import org.json.JSONArray;
@@ -407,14 +406,17 @@ public class AppWidgets extends AppWidgetProvider {
             add(remote, overlay, ++overlays);
         }
         for (WidgetRenderer.Timer timer : rendered.timers) {
-            int timerLayout = context.getResources().getIdentifier("nsgo_widget_timer", "layout", context.getPackageName());
+            // The launcher keeps a timer of the same font and inflates one of another, as their layouts differ, and every update sets the rest below, so none shows an earlier style.
+            int timerLayout = context.getResources().getIdentifier(timer.layout, "layout", context.getPackageName());
             RemoteViews overlay = new RemoteViews(context.getPackageName(), timerLayout);
             RectF r = timer.bounds;
             overlay.setViewPadding(android.R.id.content, Math.round(r.left * density), Math.round(r.top * density),
                     Math.max(0, Math.round((width - r.right) * density)), 0);
             overlay.setTextViewTextSize(android.R.id.text1, TypedValue.COMPLEX_UNIT_PX, timer.size * density);
             overlay.setTextColor(android.R.id.text1, timer.color);
-            overlay.setInt(android.R.id.text1, "setGravity", timer.gravity | Gravity.CENTER_VERTICAL);
+            overlay.setString(android.R.id.text1, "setFontFeatureSettings", timer.features == null ? "" : timer.features);
+            // The container places the text: before Android 12 a launcher rejects the whole widget for a TextView's setGravity.
+            overlay.setInt(android.R.id.content, "setGravity", timer.gravity);
             long base = SystemClock.elapsedRealtime() + timer.date - System.currentTimeMillis();
             overlay.setChronometer(android.R.id.text1, base, null, true);
             overlay.setChronometerCountDown(android.R.id.text1, timer.date > System.currentTimeMillis());

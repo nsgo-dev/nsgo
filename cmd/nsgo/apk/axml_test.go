@@ -500,6 +500,9 @@ func TestEncodeManifestOverlay(t *testing.T) {
 func TestFrameworkAttributeIDs(t *testing.T) {
 	want := map[string]uint32{
 		"includeFontPadding":          0x0101015f,
+		"fontFamily":                  0x010103ac,
+		"textFontWeight":              0x01010585,
+		"textStyle":                   0x01010097,
 		"appComponentFactory":         0x0101057a,
 		"description":                 0x01010020,
 		"id":                          0x010100d0,

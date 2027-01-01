@@ -161,6 +161,9 @@ type attrSpec struct {
 // fails the build instead of being dropped.
 var androidAttrs = map[string]attrSpec{
 	"includeFontPadding":  {16843103, typeBool, parseBool},
+	"fontFamily":          {0x010103ac, typeString, nil},
+	"textFontWeight":      {0x01010585, typeInt, parseInt},
+	"textStyle":           {0x01010097, typeInt, parseInt},
 	"appComponentFactory": {16844154, typeString, nil},
 	"description":         {16842784, typeReference, parseResourceID},
 	"id":                  {16842960, typeReference, parseResourceID},
