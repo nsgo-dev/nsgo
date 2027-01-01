@@ -203,23 +203,25 @@ func TestCursorsKeepTheMostRecent(t *testing.T) {
 
 // TestCursorsBoundTheirFrames puts animations whose frames together are more than a process may hold handles of: the older go, the one playing among them stopped.
 func TestCursorsBoundTheirFrames(t *testing.T) {
-	s := newStage()
-	delays := make([]int, 400)
-	for i := range delays {
-		delays[i] = 5
-	}
-	first := s.animated(t, 0, delays...)
-	s.Put("first", first)
-	s.Show(first, true)
-	s.Put("still", Still(-1))
-	s.Put("second", s.animated(t, 0, delays...))
-	s.Put("third", s.animated(t, 0, delays...))
-	if _, ok := s.Get("first"); ok || !slices.Equal(s.freed, []int{1}) || !s.idle() {
-		t.Errorf("first kept %v, freed %v, idle %v; want it gone", ok, s.freed, s.idle())
-	}
-	if _, ok := s.Get("still"); !ok {
-		t.Error("a still cursor went for an animation's frames")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		s := newStage()
+		delays := make([]int, 400)
+		for i := range delays {
+			delays[i] = 5
+		}
+		first := s.animated(t, 0, delays...)
+		s.Put("first", first)
+		s.Show(first, true)
+		s.Put("still", Still(-1))
+		s.Put("second", s.animated(t, 0, delays...))
+		s.Put("third", s.animated(t, 0, delays...))
+		if _, ok := s.Get("first"); ok || !slices.Equal(s.freed, []int{1}) || !s.idle() {
+			t.Errorf("first kept %v, freed %v, idle %v; want it gone", ok, s.freed, s.idle())
+		}
+		if _, ok := s.Get("still"); !ok {
+			t.Error("a still cursor went for an animation's frames")
+		}
+	})
 }
 
 // TestStepKeepsTime steps late: the lateness does not add up, and a stall skips no frame.
