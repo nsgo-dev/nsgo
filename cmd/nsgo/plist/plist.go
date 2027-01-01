@@ -1,4 +1,4 @@
-// Package plist reads and writes XML property lists, the format of Apple bundles' Info.plist, entitlements and resource seals.
+// Package plist reads property lists, XML and binary, and writes XML ones, the format of Apple bundles' Info.plist, entitlements and resource seals.
 package plist
 
 import (
@@ -14,9 +14,13 @@ import (
 	"strings"
 )
 
-// Decode reads an XML property list into Go values: maps, slices,
-// strings, bools, int64s, float64s and []byte for data.
+// Decode reads an XML or binary property list into Go values: maps,
+// slices, strings, dates' included, bools, int64s, float64s and []byte
+// for data.
 func Decode(data []byte) (any, error) {
+	if bytes.HasPrefix(data, []byte(binaryMagic)) {
+		return decodeBinary(data)
+	}
 	d := xml.NewDecoder(bytes.NewReader(data))
 	d.Strict = false
 	var value func(start xml.StartElement) (any, error)

@@ -70,22 +70,42 @@ func runCodesign(ctx context.Context, args ...string) error {
 	return codesign.Sign(file, o)
 }
 
-// appleSigningKey is the certificate and key that identity names where there is no keychain: NSGO_APPLE_CERTIFICATE's, which must be the one meant, by its SHA-1 or by its name or a part of it, as codesign matches them.
+// appleSigningKey is the certificate and key that identity names where there is no keychain: NSGO_APPLE_CERTIFICATE's.
 func appleSigningKey(identity string) (*authenticode.Key, error) {
-	source := os.Getenv(appleCertEnv)
+	return applePKCS12Key(identity, appleCertEnv, appleCertPasswordEnv)
+}
+
+// applePKCS12Key reads the .p12 the variable env names, whose certificate must be the one identity means, by its SHA-1 or by its name or a part of it, as codesign matches them.
+func applePKCS12Key(identity, env, passwordEnv string) (*authenticode.Key, error) {
+	source := os.Getenv(env)
 	if source == "" {
-		return nil, fmt.Errorf("signing with %q off a Mac needs its certificate: set %s to the .p12 and %s to its password", identity, appleCertEnv, appleCertPasswordEnv)
+		return nil, fmt.Errorf("signing with %q off a Mac needs its certificate: set %s to the .p12 and %s to its password", identity, env, passwordEnv)
 	}
-	key, err := loadApplePKCS12(source, os.Getenv(appleCertPasswordEnv))
+	key, err := loadApplePKCS12(source, os.Getenv(passwordEnv))
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", appleCertEnv, err)
+		return nil, fmt.Errorf("%s: %w", env, err)
 	}
 	name := key.Cert.Subject.CommonName
 	if identity == "" || !strings.EqualFold(identity, certSHA1Hex(key.Cert.Raw)) && !strings.Contains(name, identity) {
-		return nil, fmt.Errorf("%s holds the certificate %q, not %q", appleCertEnv, name, identity)
+		return nil, fmt.Errorf("%s holds the certificate %q, not %q", env, name, identity)
 	}
-	chain := codesign.Chain(key.Cert)
-	return &authenticode.Key{Private: key.Private, Cert: key.Cert, Chain: chain}, nil
+	return &authenticode.Key{Private: key.Private, Cert: key.Cert, Chain: codesign.Chain(key.Cert)}, nil
+}
+
+// installerCertificate is the SHA-1 of NSGO_APPLE_INSTALLER_CERTIFICATE's certificate, which must be an installer one of team.
+func installerCertificate(team string) (string, error) {
+	source := os.Getenv(appleInstallerCertEnv)
+	if source == "" {
+		return "", fmt.Errorf("the store's package needs team %s's Mac Installer Distribution certificate: set %s to the .p12 and %s to its password", team, appleInstallerCertEnv, appleInstallerCertPasswordEnv)
+	}
+	key, err := loadApplePKCS12(source, os.Getenv(appleInstallerCertPasswordEnv))
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", appleInstallerCertEnv, err)
+	}
+	if name := key.Cert.Subject.CommonName; !strings.Contains(name, "Installer") || !strings.Contains(name, "("+team+")") {
+		return "", fmt.Errorf("%s holds %q, not a Mac Installer Distribution certificate of team %s", appleInstallerCertEnv, name, team)
+	}
+	return certSHA1Hex(key.Cert.Raw), nil
 }
 
 // certificateIdentity picks the identity for a provisioning profile where there is no keychain: NSGO_APPLE_CERTIFICATE's SHA-1, which must be among the SHA-1s the profile allows.

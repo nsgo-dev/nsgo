@@ -8,14 +8,17 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/authenticode"
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/macpkg"
 )
 
 // A store build of a macOS target is the Mac App Store's package,
 // <slug>-<version>-macos-<arch>.pkg: the app in the App Sandbox, with
 // sign.macos_profile embedded and its entitlements, signed with the
 // profile's Apple Distribution identity, in an installer package
-// productbuild, which ships with macOS, signs with the team's Mac
-// Installer Distribution identity. Without a profile the app is signed ad
+// that productbuild, which ships with macOS, or package macpkg elsewhere
+// signs with the team's Mac Installer Distribution identity. Without a profile the app is signed ad
 // hoc and the package unsigned, which runs sandboxed here but uploads
 // nowhere.
 
@@ -66,6 +69,16 @@ func buildMacStorePackage(ctx context.Context, p *project, app, dir, arch string
 	}
 	stage(ctx, "packaging for the Mac App Store")
 	pkg := filepath.Join(dir, p.releaseName("macos_"+arch, ".pkg"))
+	if !macHost && !hasCustomRunner(ctx) {
+		var o macpkg.Options
+		if installer != "" {
+			if o.Identity, err = applePKCS12Key(installer, appleInstallerCertEnv, appleInstallerCertPasswordEnv); err != nil {
+				return "", err
+			}
+			o.Stamp = &authenticode.Timestamp{URL: appleTimestampServer}
+		}
+		return pkg, macpkg.Write(pkg, app, o)
+	}
 	args := []string{"--component", app, "/Applications"}
 	if installer != "" {
 		args = append(args, "--sign", installer)
@@ -183,10 +196,14 @@ func signMacStoreApp(ctx context.Context, p *project, app string) (string, error
 
 // installerIdentity is the identity that signs the store's installer
 // package: sign.installer, else the keychain's Mac Installer
-// Distribution identity of team.
+// Distribution identity of team, or off a Mac the certificate in
+// NSGO_APPLE_INSTALLER_CERTIFICATE.
 func (p *project) installerIdentity(ctx context.Context, team string) (string, error) {
 	if p.Sign.Installer != "" {
 		return p.Sign.Installer, nil
+	}
+	if !macHost && !hasCustomRunner(ctx) {
+		return installerCertificate(team)
 	}
 	out, err := output(ctx, "security", "find-identity", "-v", "-p", "basic")
 	if err != nil {
