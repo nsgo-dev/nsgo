@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/appstartup"
 )
 
 func TestBootSimulatorWaitsForReady(t *testing.T) {
@@ -494,6 +496,35 @@ func TestSignInWithAppleEntitlement(t *testing.T) {
 	}
 	if v, _ := signed[signInWithAppleEntitlement].([]any); len(v) != 1 || v[0] != "Default" {
 		t.Errorf("signed with %v", signed)
+	}
+}
+
+// apple.push gives the app, and not its App Clip, the entitlement and the Info.plist entry the backend connects Apple's push service by.
+func TestPushEntitlement(t *testing.T) {
+	p := &project{ID: "dev.example.hello", AppClip: &appClip{Name: "Clip", ID: "dev.example.hello.Clip"}}
+	for _, push := range []bool{false, true} {
+		p.Apple.Push = push
+		for _, tc := range []struct {
+			name string
+			p    *project
+			want bool
+		}{{"app", p, push}, {"App Clip", p.clipProject(), false}} {
+			for where, ents := range map[string]map[string]any{"Xcode's": tc.p.xcodeEntitlements(false, false), "simulated": tc.p.simulatedEntitlements(iOS)} {
+				if got := ents[pushEntitlement] == "development"; got != tc.want {
+					t.Errorf("apple.push %v, %s: %s entitlements %v", push, tc.name, where, ents)
+				}
+			}
+			info, err := tc.p.RefreshInfoPlist()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := info[appstartup.PushKey] == true; got != tc.want {
+				t.Errorf("apple.push %v, %s: Info.plist %v", push, tc.name, info)
+			}
+		}
+	}
+	if info, err := p.InfoPlist(); err != nil || info[appstartup.PushKey] != nil {
+		t.Errorf("macOS's Info.plist: %v, %v", info, err)
 	}
 }
 

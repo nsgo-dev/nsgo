@@ -642,6 +642,55 @@ func TestSignForStoreDropsWildcardKeychainAccessGroupsAndMatchesXcode(t *testing
 	}
 }
 
+// A store build of an app with apple.push takes the push environment from its profile, and a profile without one refuses it.
+func TestSignForStoreNeedsPush(t *testing.T) {
+	for _, tc := range []struct{ environment, want string }{{"production", ""}, {"", "Push Notifications capability"}} {
+		dir := t.TempDir()
+		p := &project{Dir: dir, Name: "Hello", ID: "dev.example.hello", Version: "1.0.0"}
+		p.Apple.Push = true
+		p.Sign.Identity = "Apple Distribution: Example (TEAM)"
+		p.Sign.Profile = filepath.Join(dir, "AppStore.mobileprovision")
+		granted := map[string]any{"application-identifier": "TEAM.dev.example.hello", keychainAccessGroupsEntitlement: []any{"TEAM.*"}}
+		if tc.environment != "" {
+			granted[pushEntitlement] = tc.environment
+		}
+		if err := os.WriteFile(p.Sign.Profile, encodePlist(map[string]any{"Name": "AppStore", "Entitlements": granted}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		app := filepath.Join(dir, "Hello.app")
+		if err := os.MkdirAll(app, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		var signed any
+		ctx := withProcessRunner(t, func(_ context.Context, cmd processCommand) ([]byte, error) {
+			if i := slices.Index(cmd.args, "--entitlements"); i >= 0 {
+				data, err := os.ReadFile(cmd.args[i+1])
+				if err != nil {
+					t.Fatal(err)
+				}
+				signed, err = decodePlist(data)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			return nil, nil
+		})
+		err := signForStore(ctx, p, iOS, app)
+		if tc.want != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("profile without push: %v", err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ents, _ := signed.(map[string]any); ents[pushEntitlement] != tc.environment {
+			t.Errorf("signed with %v", signed)
+		}
+	}
+}
+
 func TestIOSExtensionsDropWildcardKeychainAccessGroups(t *testing.T) {
 	const (
 		team     = "LXCL4Z68GU"

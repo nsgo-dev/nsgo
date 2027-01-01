@@ -498,6 +498,10 @@ type AppleConfig struct {
 	// AppAttest claims com.apple.developer.devicecheck.appattest-environment
 	// ("development" or "production") for iOS, tvOS and Mac App Store packages.
 	AppAttest string `yaml:"app_attest"`
+	// Push has an iOS app receive push messages through Apple's service
+	// (mobile.PushDistributorAPNs), which needs the aps-environment entitlement
+	// and so an App ID with the Push Notifications capability.
+	Push bool `yaml:"push"`
 	// ServicesID is the Apple Developer Portal Services ID used for Sign in with
 	// Apple on the web and non-Apple platforms (e.g. com.example.app.web).
 	ServicesID string `yaml:"services_id"`

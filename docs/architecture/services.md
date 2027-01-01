@@ -4,7 +4,7 @@ Services are what the platform does for the app outside its views: alerts, the c
 
 Audio playback is the `audio` package, whose engine part `core` carries as a service through the batch ([audio playback](audio.md)). macOS, iOS, Windows, Linux and the web play it so far; elsewhere an app plays sound only through a `Video`.
 
-Remote push through APNs and FCM is designed separately in [Remote push](remote-push.md); neither the local notification service described below nor Android's [push messages](#push-messages) through UnifiedPush implements it.
+[Push messages](#push-messages) come from the app's server; what is decided about them and not built yet is in [Remote push](remote-push.md).
 
 Location and motion are scoped fixes and bounded streams on Apple and Android, under the system's [permissions](#permissions); [location and motion](location-motion.md) defines caching, units, lifecycle, background declarations and unavailable targets.
 
@@ -477,7 +477,7 @@ Two processes of an Android app never share its data: a view that starts while a
 
 ## Push messages
 
-`mobile.OnPush` sets the handler for messages from the app's server, which Android receives through a [UnifiedPush](https://unifiedpush.org/developers/spec/android/) distributor the user installs. Like a background refresh's it is process-wide, set in `main`, and runs outside the engine, one run at a time (`driver.RunPush`); its `PushRun` is a `BackgroundRefresh` with the run's events. `RegisterPush`, `UnregisterPush` and `PushDistributors` reach the host the backend connected (`driver.ConnectPush`), which only Android's does, and report `ErrPushUnavailable` without one.
+`mobile.OnPush` sets the handler for messages from the app's server, which Android receives through a [UnifiedPush](https://unifiedpush.org/developers/spec/android/) distributor the user installs and iOS through [Apple's service](#apples-push-service). Like a background refresh's it is process-wide, set in `main`, and runs outside the engine, one run at a time (`driver.RunPush`); its `PushRun` is a `BackgroundRefresh` with the run's events. `RegisterPush`, `UnregisterPush` and `PushDistributors` reach the host the backend connected (`driver.ConnectPush`), which only Android's and iOS's do, and report `ErrPushUnavailable` without one.
 
 - `Push.java` keeps each registration in the app's shared preferences: its instance, a random token, its distributor and whether it has an endpoint. A message that starts the app so finds its instance. The token of a refused registration is not used again, as the specification asks.
 - `PushReceiver` is exported, as distributors are other apps, and drops what carries no registration's token. It queues the event as work of a job (`PUSH_JOB_ID` `0x6e736775`) in `BackgroundRefreshService`, and acknowledges it to the distributor once the system took it.
@@ -485,6 +485,17 @@ Two processes of an Android app never share its data: a view that starts while a
 - A distributor binds to `PushRaiseService` as it sends a message, which raises the app to the foreground so that it may use the network while the device is idle.
 - `android.push: unifiedpush` declares these and the query that finds distributors, in packages and `-embed` libraries; the runtime tells the process through `NSGO_PUSH`.
 - `android.fcm` adds GMS as a distributor without a Firebase library. `GmsPush` registers one Web Push channel (`wp:<channel>`) per instance against `android.fcm.vapid` through GMS `Messenger` IPC (`GmsRequest`), and makes the endpoint from `android.fcm.endpoint` and the channel's token. `GmsPushReceiver`, exported behind `com.google.android.c2dm.permission.SEND`, queues `rawData` payloads whose `subtype` (`wp:<channel>`) names a GMS registration, acknowledges delivered messages back through GMS IPC, and updates a channel's endpoint on `REGISTRATION` refreshes.
+
+### Apple's push service
+
+`internal/platform/ios/push.go` is the host on iOS, whose one distributor is `mobile.PushDistributorAPNs`, decided by the user on 2027-01-01 over an API of its own ([remote push](remote-push.md#decisions)).
+
+- `apple.push` claims `aps-environment` and puts `NSGoPush` (`appstartup.PushKey`) into the Info.plist, without which the backend connects no host and its app delegate lacks the two methods the service answers through. A store build takes the environment from its profile and is refused without one; `-team` and simulator builds claim `development`.
+- The instances and their endpoints are in the user defaults (`NSGoPushInstances`), as the service gives one token to the app. An answer reaches the instances that asked since the last one and those whose endpoint it changes (`pushInstances`).
+- The endpoint is the whole URL for the token, so it also says which environment the token is for: the sandbox in the simulator and where `embedded.mobileprovision` grants `development`.
+- The system shows the notifications, and the delegate for local ones hears their presses, by the request's identifier, which is the server's `apns-collapse-id`.
+- A run keeps the app alive with a UIKit background task.
+- tvOS, which shows no notifications, App Clips and embedded views connect no host.
 
 `nsgotest.Push` connects a model host (`driver.ConnectPushTest`) that keeps the registrations and whose `DeliverPush` runs the handler on the test's goroutine.
 

@@ -638,14 +638,13 @@ func loadUIKit() {
 		append(append(scrollMethods(), behaviorMethods()...), objc.MethodDef{Cmd: sel("scrollViewDidScroll:"), Fn: scrolled}))
 	register("NsgoAppDelegate", apple.Class("UIResponder"),
 		[]*objc.Protocol{objc.GetProtocol("UIApplicationDelegate")},
-		[]objc.MethodDef{{Cmd: sel("application:didFinishLaunchingWithOptions:"),
+		append(pushMethods(), []objc.MethodDef{{Cmd: sel("application:didFinishLaunchingWithOptions:"),
 			Fn: func(self objc.ID, _ objc.SEL, application, options objc.ID) bool {
 				// Before it returns, so a press that launched the app is
 				// heard.
 				apple.WatchNotifications()
 				configureDownloads()
-				// BGTaskScheduler registers tasks only until launching ends.
-				apple.StartBackgroundRefresh(apple.BackgroundRefreshStorage{
+				storage := apple.BackgroundRefreshStorage{
 					DataDir: func() string {
 						var id, hostData string
 						if runner != nil {
@@ -668,7 +667,13 @@ func loadUIKit() {
 						}
 						return engine.OpenFileStorage(data)
 					},
-				})
+				}
+				// BGTaskScheduler registers tasks only until launching ends.
+				apple.StartBackgroundRefresh(storage)
+				// tvOS shows no notifications.
+				if declaresPush() && !onTV() {
+					connectPush(storage)
+				}
 				if !onTV() {
 					apple.StartSearchIndex()
 					startAppShortcuts()
@@ -704,7 +709,7 @@ func loadUIKit() {
 				}
 			}},
 			{Cmd: sel("buildMenuWithBuilder:"), Fn: buildKeyMenus},
-		})
+		}...))
 	// The SDK requires the scene life cycle; Info.plist names this class.
 	register("NsgoSceneDelegate", apple.Class("UIResponder"),
 		[]*objc.Protocol{objc.GetProtocol("UIWindowSceneDelegate")},

@@ -303,7 +303,7 @@ func (p *project) appleSigningSpecs(targets []string, cacheDir string) []applePr
 				main.requireCloudKV = cloud.KVStore
 				main.requireCloudContainers = slices.Clone(cloud.Containers)
 			}
-			if a := p.LiveActivities; a.Enabled && (a.Push == nil || *a.Push) {
+			if a := p.LiveActivities; p.Apple.Push || a.Enabled && (a.Push == nil || *a.Push) {
 				addCap(&main.capabilities, "PUSH_NOTIFICATIONS")
 				main.requirePush = true
 			}
