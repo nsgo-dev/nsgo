@@ -93,6 +93,7 @@ if err := core.CheckLinkURL(url); err == nil {
 }
 ```
 
+- An address of the app's own `app_links` opens in the browser, so `OnOpenLinks` can pass on a page the app does not have.
 - `cx.OpenFile` opens a file in its default app.
 - `cx.Share` shows the share sheet for files or text:
 

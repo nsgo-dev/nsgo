@@ -73,7 +73,7 @@ Android's clipboard holds images only as content URIs, which the runtime's `File
 
 ## Opening URLs
 
-`OpenURL` refuses what `CheckURL` refuses, as NSH's `check_url` does: a URL without a scheme, over 16 KiB, with spaces, a web address without a host, and `javascript:`, `data:`, `blob:`, `file:`, `about:` and `asset:`. An embedding host's handler (`Host.HandleOpenURL`, [embedding](embedding.md#the-host-channel)) takes a URL before the platform.
+`OpenURL` refuses what `CheckURL` refuses, as NSH's `check_url` does: a URL without a scheme, over 16 KiB, with spaces, a web address without a host, and `javascript:`, `data:`, `blob:`, `file:`, `about:` and `asset:`. An embedding host's handler (`Host.HandleOpenURL`, [embedding](embedding.md#the-host-channel)) takes a URL before the platform. A web address of the app's own links (`app_links`) opens in the browser: iOS does so itself, and on Android `Services.openURL` selects an app that opens any web address when this one resolves to the app's own package, which a plain `ACTION_VIEW` would open again.
 
 | Target | Opens with | Answers false when |
 | --- | --- | --- |

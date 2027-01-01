@@ -201,9 +201,17 @@ final class Services {
         Clipboard.forgetText();
     }
 
-    /** Opens url in the app that handles it; false when none does. */
+    /** Opens url in the app that handles it, or a web address of the app's own links (app_links) in the browser, as iOS does; false when none does. */
     static boolean openURL(Context context, String url) {
         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+        String scheme = intent.getData().getScheme();
+        if ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme)) {
+            ComponentName handler = intent.resolveActivity(context.getPackageManager());
+            if (handler != null && handler.getPackageName().equals(context.getPackageName())) {
+                // The selector picks the app, one that opens any web address: an app link's filter names a host, so it does not match a scheme alone. Some browsers lack CATEGORY_APP_BROWSER. The browser still gets the whole address.
+                intent.setSelector(new Intent(Intent.ACTION_VIEW, Uri.fromParts(scheme, "", null)).addCategory(Intent.CATEGORY_BROWSABLE));
+            }
+        }
         if (!(context instanceof Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             context.startActivity(intent);
