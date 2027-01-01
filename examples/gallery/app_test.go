@@ -2545,3 +2545,46 @@ func pageBounds(v *nsgotest.View) core.Bounds {
 	}
 	return b
 }
+
+// TestPhoneSettingsLanguage keeps the same tab and controls available after switching languages.
+func TestPhoneSettingsLanguage(t *testing.T) {
+	headless(t)
+	app := nsgotest.Start(t, Root, nsgotest.Size(320, 640), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Locale: "zh-CN"}))
+	openTab(app, settingsTab())
+	app.Find("id:settings-general-language >> text:跟随系统")
+	app.Press("id:language")
+	app.Press("text:English")
+	app.Find("id:settings-general-language >> text:English")
+	app.Press("id:language")
+	app.Press("text:Follow system")
+	app.Find("id:settings-general-language >> text:跟随系统")
+}
+
+// TestPhonePreferences checks the touch targets and privacy setting on a phone.
+func TestPhonePreferences(t *testing.T) {
+	iosNavigation(t)
+	app := startPhone(t)
+	openTab(app, settingsTab())
+	app.Settle()
+	app.Screenshot("Preferences")
+	for _, id := range []string{"language", "theme", "color-theme"} {
+		if size := app.Find("id:" + id).Frame.Size; size.Width < 260 || size.Height < 44 {
+			t.Errorf("%s: expected a full preference row, got %v", id, size)
+		}
+	}
+	app.Press("id:usage-statistics")
+	if value, _ := app.Storage().GetItem(statsKey); value != "off" {
+		t.Errorf("usage statistics preference = %q, want off", value)
+	}
+	app.Press("id:usage-statistics")
+	if _, ok := app.Storage().GetItem(statsKey); ok {
+		t.Error("usage statistics did not return to the default")
+	}
+	app.Press("id:theme")
+	app.Press("id:theme-2")
+	app.Settle()
+	app.Screenshot("PreferencesDark")
+	if got := app.Find("id:settings-page").Style.Background; got != core.DefaultTheme().Dark.Background {
+		t.Errorf("settings background = %x, want dark", got)
+	}
+}

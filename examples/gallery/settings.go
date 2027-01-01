@@ -67,7 +67,7 @@ func appInfoControl(cx *core.Scope) core.Node {
 func statsSwitch(cx *core.Scope) core.Node {
 	on := core.NewSignal(cx, statsOn(cx))
 	return ui.Switch{Checked: on.Get, OnChange: func(v bool) { on.Set(v); setStatsOn(cx, v) },
-		Label: locales.SettingsStatsSend(cx)}
+		Label: locales.SettingsStatsSend(cx), TestID: "usage-statistics"}
 }
 
 // settingsDialog is the gallery's settings in a dialog over the desktop
@@ -84,11 +84,68 @@ func (g *gallery) settingsDialog(cx *core.Scope) core.Node {
 		}}
 }
 
-// settingsPage is the settings as the narrow layout's tab, under its
-// header: its rows alone.
+// settingsPage keeps each phone preference and its current value in one touch target. The desktop dialog keeps its searchable descriptions.
 func (g *gallery) settingsPage(cx *core.Scope) core.Node {
-	return ui.Settings{Categories: g.settingsCategories(cx), Narrow: func() bool { return true }, TestID: "settings-surface",
-		HideHeading: true, HideSearch: true, HideSidebar: true, EmptyText: locales.SettingsEmpty(cx)}
+	language := g.languageSelect(cx)
+	language.Face = preferenceRow(language.Label, lucide.Languages, core.RGB(0x1478dc), preferenceValue(func() string {
+		return languageName(cx, g.language.Get())
+	}))
+	language.LabelFunc = func() string { return locales.Language(cx) + ", " + languageName(cx, g.language.Get()) }
+	divider := func() core.Node {
+		return core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: 58}, Background: ui.ColorLine}}
+	}
+	group := core.Style{CornerRadius: 18, BorderCurve: core.BorderCurveContinuous, Overflow: core.Hidden, Background: core.ColorSurface, BorderWidth: 1, BorderColor: ui.ColorLine}
+	general := core.VStack(group,
+		core.View{TestID: "settings-general-language", Children: []core.Node{language}},
+		divider(), preferenceMenu(themeSelect(cx), lucide.SunMoon, core.RGB(0xd47712)),
+		divider(), preferenceMenu(g.colorThemeSelect(cx), lucide.Palette, core.RGB(0x008678)))
+	stats := core.VStack(core.Style{Gap: 9, Margin: core.Edges{Top: 8}},
+		core.VStack(group, preferenceRow(locales.SettingsStatsSend(cx), lucide.ChartNoAxesColumn, core.RGB(0x3673c4), statsSwitch(cx))),
+		core.Text{Content: locales.SettingsStatsDetail(cx), Style: core.Style{Margin: core.Symmetric(0, 14), FontSize: 13, LineHeight: 19, Color: catalogSecondary}})
+	info := core.App()
+	version := info.Version
+	if info.Build != "" && info.Build != info.Version {
+		version += " (" + info.Build + ")"
+	}
+	footer := core.VStack(core.Style{AlignItems: core.AlignCenter, Gap: 5, Margin: core.Edges{Top: 22}},
+		core.Image{Source: core.ImageSource{Data: logoPNG}, ElementsHidden: true, Style: core.Style{Width: core.Pt(44), Height: core.Pt(44), Margin: core.Edges{Bottom: 4}}},
+		core.Text{Content: "NSGo Gallery", Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
+		core.Text{Content: version, Style: core.Style{FontSize: 13, Color: catalogSecondary}})
+	return catalogScroll(cx, "settings-surface", []core.Node{general, stats, footer})
+}
+
+func preferenceRow(label string, icon func() *core.SVG, tint core.Color, control core.Node) core.Node {
+	return core.HStack(core.Style{AlignItems: core.AlignCenter, MinHeight: core.Pt(58), Gap: 12, Padding: core.Symmetric(12, 14), Active: &core.Style{Background: core.ColorSurfacePressed}},
+		core.VStack(core.Style{Width: core.Pt(32), Height: core.Pt(32), CornerRadius: 10, BorderCurve: core.BorderCurveContinuous, Background: tint, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+			core.Icon{SVGFunc: icon, Style: core.Style{Width: core.Pt(19), Height: core.Pt(19), Color: ui.White(1)}}),
+		core.Text{Content: label, Style: core.Style{FontSize: 16, FontWeight: core.FontWeightMedium, Color: core.ColorText, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
+		control)
+}
+
+func preferenceValue(current func() string) core.Node {
+	return core.HStack(core.Style{Gap: 5, AlignItems: core.AlignCenter, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+		core.Text{ContentFunc: current, MaxLines: 1, Style: core.Style{FontSize: 15, Color: catalogSecondary, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
+		core.Icon{SVGFunc: lucide.ChevronsUpDown, Style: core.Style{Width: core.Pt(15), Height: core.Pt(15), Color: catalogSecondary}})
+}
+
+// The phone and desktop share the choices, persistence and option identifiers.
+func preferenceMenu[T comparable](field ui.Select[T], icon func() *core.SVG, tint core.Color) core.Node {
+	current := func() string {
+		value := field.Value()
+		for _, option := range field.Options {
+			if value == option.Value {
+				return option.Label
+			}
+		}
+		return ""
+	}
+	menu := ui.Menu{TestID: field.TestID, Align: core.AlignEnd, LabelFunc: func() string { return field.Label + ", " + current() },
+		Face: preferenceRow(field.Label, icon, tint, preferenceValue(current))}
+	for i, option := range field.Options {
+		menu.Children = append(menu.Children, ui.MenuItem{TestID: field.TestID + "-" + strconv.Itoa(i), Text: option.Label,
+			Checked: func() bool { return field.Value() == option.Value }, OnSelect: func() { field.OnChange(option.Value) }})
+	}
+	return menu
 }
 
 // themeKey keeps the appearance chosen in the settings or the sidebar's
@@ -120,7 +177,7 @@ func setAppearance(cx *core.Scope, a core.Appearance) {
 }
 
 // themeSelect chooses the appearance: the system's, light or dark.
-func themeSelect(cx *core.Scope) core.Node {
+func themeSelect(cx *core.Scope) ui.Select[core.Appearance] {
 	return ui.Select[core.Appearance]{Options: []ui.Option[core.Appearance]{
 		{Value: core.AppearanceSystem, Label: locales.ThemeSystem(cx)},
 		{Value: core.AppearanceLight, Label: locales.ThemeLight(cx)},
@@ -159,7 +216,7 @@ func rememberTheme(cx *core.Scope) {
 }
 
 // colorThemeSelect chooses the built-in theme.
-func (g *gallery) colorThemeSelect(cx *core.Scope) core.Node {
+func (g *gallery) colorThemeSelect(cx *core.Scope) ui.Select[string] {
 	name, _ := cx.Storage().GetItem(colorThemeKey)
 	value := core.NewSignal(cx, name)
 	return ui.Select[string]{Options: []ui.Option[string]{
