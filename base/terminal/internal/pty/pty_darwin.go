@@ -17,10 +17,14 @@ const (
 )
 
 func openMaster() (*os.File, string, error) {
-	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY|syscall.O_CLOEXEC, 0)
+	// On macOS 14, os.OpenFile can leave the PTY returning EAGAIN on
+	// idle reads after trying to register it with kqueue. Open it in
+	// blocking mode from the start so a quiet shell stays connected.
+	fd, err := syscall.Open("/dev/ptmx", syscall.O_RDWR|syscall.O_NOCTTY|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, "", fmt.Errorf("pty: %w", err)
 	}
+	master := os.NewFile(uintptr(fd), "/dev/ptmx")
 	var name [128]byte
 	for _, step := range []struct {
 		req uintptr
