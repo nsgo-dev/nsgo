@@ -339,6 +339,8 @@ type WebConfig struct {
 	SchemeHandlers map[string]WebSchemeHandler
 	NoScroll       bool
 	NoJavaScript   bool
+	// NoKeyboardToolbar leaves out the bar that iOS puts over the keyboard of a page's fields. The platform reads it when the native view is first made.
+	NoKeyboardToolbar bool
 	// Muted silences web audio or suspends playback, where supported.
 	Muted bool
 	// PinchZoom enables the platform web view's pinch magnification where it has a setting for it. Platforms without one keep their native behavior.
