@@ -68,14 +68,33 @@ type Notification struct {
 	Channel NotificationChannel
 }
 
-// NotificationConversation describes a chat and the group its notification belongs to.
-type NotificationConversation = driver.NotificationConversation
+// NotificationConversation gives an immediate notification Android's messaging style.
+type NotificationConversation struct {
+	// User is the local user's display name. Title names a group chat; leave it empty for a direct message.
+	User, Title string
+	// GroupID groups separate notifications and identifies their summary on press. GroupTitle labels it.
+	GroupID, GroupTitle string
+	// Messages are new messages in timeline order. An empty slice replaces history with the plain notification.
+	Messages []NotificationMessage
+}
 
-// NotificationMessage is a message in NotificationConversation.Messages.
-type NotificationMessage = driver.NotificationMessage
+// NotificationMessage is one message from Sender, identified by SenderID. ID identifies the message across updates.
+type NotificationMessage struct {
+	ID, SenderID, Sender, Text string
+	// UnixMilli is when it was sent, or 0 for now.
+	UnixMilli int64
+}
 
 // NotificationChannel selects an Android notification channel (Notification.Channel).
-type NotificationChannel = driver.NotificationChannel
+type NotificationChannel struct {
+	// ID names the channel under nsgo's namespace ("nsgo.ch.<ID>").
+	// Empty uses the default notification channel.
+	ID string
+	// Name is the user-visible channel label in Android settings.
+	Name string
+	// High requests IMPORTANCE_HIGH with vibration when creating the channel.
+	High bool
+}
 
 // NotificationAction is a button of a notification (Notification.Actions).
 type NotificationAction struct {
@@ -233,13 +252,15 @@ func (n Notification) driverNotification(now time.Time) (driver.Notification, er
 	}
 	dn := driver.Notification{ID: n.ID, Title: n.Title, Body: n.Body, Icon: notificationImage(n.Icon), Image: notificationImage(n.Image), Silent: n.Silent, Repeat: driver.NotificationRepeat(n.Repeat)}
 	if n.Conversation != nil && n.Repeat == NotificationOnce && !n.At.After(now) {
-		conversation := *n.Conversation
-		conversation.Messages = slices.Clone(conversation.Messages)
-		dn.Conversation = &conversation
+		c := n.Conversation
+		dn.Conversation = &driver.NotificationConversation{User: c.User, Title: c.Title, GroupID: c.GroupID, GroupTitle: c.GroupTitle}
+		for _, m := range c.Messages {
+			dn.Conversation.Messages = append(dn.Conversation.Messages, driver.NotificationMessage(m))
+		}
 	}
 	if !n.Silent {
 		dn.Sound = driver.NotificationSound(n.Sound)
-		dn.Channel = n.Channel
+		dn.Channel = driver.NotificationChannel(n.Channel)
 	}
 	if len(actions) > 0 {
 		dn.Actions = actions
