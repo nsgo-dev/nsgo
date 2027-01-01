@@ -1,8 +1,8 @@
 name: Cache
 
-# Saves on main the caches every pull request and merge group restores (.github/actions): Go's modules and build cache for Linux, Windows, macOS and the Linux containers, a shared Linux Go module cache for bare self-hosted jobs, and the release archives nsgo build packages. A run can read only the caches its own branch or main saved, so no pull request saves one: before this workflow, every pull request saved its own on Windows and macOS, which main had none of, and those filled the repository's 10 GB and evicted each other. check.yml's secondary and tagsets vets save theirs themselves, on main and on the same schedule.
+# Saves on main the caches every pull request and merge group restores (.github/actions): Go's modules and build cache for Linux, Windows, macOS and the Linux containers, a shared Linux Go module cache for bare self-hosted jobs, and the release archives nsgo build packages. A run can read only the caches its own branch or main saved, so no pull request saves one: before this workflow, every pull request saved its own on Windows and macOS, which main had none of, and those filled the repository's 10 GB and evicted each other. check.yml's secondary and tagsets vets save theirs themselves, on main and as often.
 #
-# It runs every three hours, so the build caches follow main's code, on main's pushes that change what a cache is keyed on, and by hand. A change to core makes most of a build cache useless, and main takes several of those a day: with one run a day, a pull request compiled for minutes what main had long compiled. Each job then deletes main's older caches of its kind, which no run restores once a newer one exists.
+# renew-caches.yml starts it at most every three hours, as main moves, so the build caches follow main's code; it also runs on main's pushes that change what a cache is keyed on, and by hand. A change to core makes most of a build cache useless, and main takes several of those a day: with one run a day, a pull request compiled for minutes what main had long compiled. Each job then deletes main's older caches of its kind, which no run restores once a newer one exists.
 # The jobs on Blacksmith's machines save to Blacksmith's own cache, which the GitHub API does not list: it drops the least recently used entries itself.
 
 on:
@@ -16,8 +16,6 @@ on:
       - cmd/nsgo/appimage.go
       - .github/actions/**
       - .github/workflows/cache.yml
-  schedule:
-    - cron: "17 */3 * * *"
   workflow_dispatch:
 
 concurrency:
