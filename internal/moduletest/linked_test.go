@@ -512,7 +512,7 @@ func TestAutomationAppLinks(t *testing.T) {
 	}
 }
 
-// TestServiceAppLinks checks that each backend links a service's handling when an app calls it, and not otherwise: an app showing one text links none, and, built as nsgo build builds an app of the none channel (nsgo_noupdates), nothing that restarts it.
+// TestServiceAppLinks checks that each backend links a service's handling when an app calls it, and not otherwise: an app showing one text links none, and, built as nsgo build builds an app of the none channel (nsgo_noupdates), nothing that restarts it or shows an update.
 func TestServiceAppLinks(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("needs the go command")
@@ -528,7 +528,8 @@ func TestServiceAppLinks(t *testing.T) {
 				}
 			}
 			minTags := ""
-			if len(restartSymbols[target[0]]) > 0 {
+			// The update window draws images too, the app's icon (updater's iconImage).
+			if len(restartSymbols[target[0]]) > 0 || target[0] == "windows" {
 				minTags = "nsgo_noupdates"
 			}
 			_, syms = linkedPackagesAndSymbolsOf(t, moduleRoot+"/testdata/minimal", target[0], target[1], minTags)

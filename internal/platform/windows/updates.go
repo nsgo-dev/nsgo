@@ -56,6 +56,7 @@ func setupLocation(id string) string {
 
 func prepareUpdates(c updates.Config, _ uintptr) {
 	winUpdateConfig, winLegacyPreferences = c, nil
+	driver.PackagedIcon = func() []byte { return moduleIcon(0) }
 	if !c.ReadsManifest() {
 		return
 	}
