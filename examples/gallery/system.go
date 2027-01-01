@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -1093,7 +1092,7 @@ func signInWithAppleCard(cx *core.Scope) core.Node {
 		return tr.SystemSignInFailed()
 	}
 	signIn := func() {
-		cx.SignInWithApple(core.AppleSignInOptions{FullName: true, Email: true, Nonce: rand.Text()}, func(c core.AppleCredential, err error) {
+		cx.SignInWithApple(core.AppleSignInOptions{FullName: true, Email: true, Nonce: signInNonce()}, func(c core.AppleCredential, err error) {
 			if err != nil {
 				result.Set(failure(err))
 				return

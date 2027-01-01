@@ -3,12 +3,13 @@ package driver
 import (
 	"bytes"
 	"compress/zlib"
-	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
 	"io"
+
+	"github.com/nsgo-dev/nsgo/internal/sysdigest"
 )
 
 // CompressedFormat identifies the block-compressed layout of a CompressedImage.
@@ -192,7 +193,7 @@ func (c *CompressedImage) Key() string {
 	if c == nil || !c.Format.Valid() || c.Width == 0 || c.Height == 0 || c.LevelCount() == 0 {
 		return ""
 	}
-	h := sha256.New()
+	h := sysdigest.New()
 	var hdr [14]byte
 	hdr[0] = byte(c.Format)
 	if c.Premultiplied {

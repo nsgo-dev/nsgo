@@ -44,7 +44,7 @@ var layers = []struct {
 	// Widgets take core's colors, edges and fonts, and reach WidgetKit
 	// through the files and the library the tool's extension shares, and
 	// Android's runtime through the driver's Live Updates.
-	{"widget", []string{"core", "internal/driver"}},
+	{"widget", []string{"core", "internal/driver", "internal/sysdigest"}},
 	// Server-side Game Center and Play Games identity proof verification uses the standard library alone so servers can import it without UI or platform packages.
 	{"gameservices/verify", nil},
 	// Platform game services reach GameKit through purego and objcblock on Apple platforms, Android's runtime through the driver's game services channel, and nsgotest's per-app fake through core.
@@ -93,7 +93,8 @@ var layers = []struct {
 	{"internal/cldr", nil},
 	// The ICU MessageFormat parser and placeholder validator shared by the nsgo tool and i18n is the standard library's alone.
 	{"internal/icumsg", nil},
-	{"internal/driver", []string{"internal/brotli", "internal/colorspace", "internal/exif", "internal/geometry", "internal/keystroke", "internal/mimeinfo", "internal/shaderir"}},
+	{"internal/driver", []string{"internal/brotli", "internal/colorspace", "internal/exif", "internal/geometry", "internal/keystroke", "internal/mimeinfo", "internal/shaderir", "internal/sysdigest"}},
+	{"internal/sysdigest", nil},
 	{"internal/dev/locales", []string{"core", "i18n"}},
 	// DevTools hand the automation's agent each surface's batches and events.
 	{"internal/devtools", []string{"internal/driver"}},
@@ -116,7 +117,7 @@ var layers = []struct {
 	{"internal/platform/android/runtime", nil},
 	{"internal/platform/applelog", nil},
 	{"internal/platform/authscheme", []string{"internal/driver"}},
-	{"internal/platform/apple", append([]string{"internal/driver"}, platformShared...)},
+	{"internal/platform/apple", append([]string{"internal/driver", "internal/sysdigest"}, platformShared...)},
 	{"internal/platform/caption", []string{"internal/driver"}},
 	{"internal/platform/canvas2d", []string{"internal/driver", "internal/platform/canvaslang", "internal/platform/canvasmesh", "internal/platform/wasmhost", "internal/platform/webstyle"}},
 	{"internal/platform/canvasdither", []string{"internal/driver"}},
@@ -196,6 +197,7 @@ var layers = []struct {
 	{"internal/purego/", []string{"internal/purego/"}},
 	// Android arm64's terminal binding reaches bionic through internal/purego until upstream purego ships cgo-free Android support.
 	{"base/terminal/internal/vt", []string{"base/", "internal/exif", "internal/purego"}},
+	{"base/terminal/internal/library", []string{"internal/sysdigest"}},
 	// The terminal reads core's shortcut names with the runtime's stroke splitter.
 	{"base/terminal", []string{"core", "base/", "i18n", "internal/colorspace", "internal/keystroke"}},
 	{"base/", []string{"core", "base/", "i18n", "internal/colorspace", "internal/mdlist"}},

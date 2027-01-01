@@ -1,7 +1,6 @@
 package widget
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/sysdigest"
 )
 
 // The widget extension (cmd/nsgo/widgets/Widgets.swift) reads a kind's
@@ -208,7 +208,7 @@ func (e *encoder) image(data []byte, file string) (string, error) {
 			return "", err
 		}
 	}
-	sum := sha256.Sum256(data)
+	sum := sysdigest.Sum256(data)
 	name := imagePrefix + hex.EncodeToString(sum[:16])
 	if e.images == nil {
 		e.images = map[string][]byte{}

@@ -1319,3 +1319,23 @@ func TestReleaseBuildsExcludeDevReloadHandoff(t *testing.T) {
 		})
 	}
 }
+
+// TestIOSGalleryCrypto checks the device dependency graph without linking a simulator binary or requiring an Apple SDK.
+func TestIOSGalleryCrypto(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("needs the go command")
+	}
+	cmd := exec.Command("go", "list", "-deps", "-tags=nsgo_noupdates", "-f", "{{.ImportPath}}", modulePath+"/examples/gallery")
+	cmd.Dir = moduleRoot
+	cmd.Env = append(os.Environ(), "GOOS=ios", "GOARCH=arm64", "CGO_ENABLED=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list: %v\n%s", err, out)
+	}
+	deps := strings.Fields(string(out))
+	for _, pkg := range []string{"crypto/internal/fips140/aes", "crypto/aes", "crypto/tls", "crypto/rand", "crypto/sha256"} {
+		if slices.Contains(deps, pkg) {
+			t.Errorf("iOS Gallery imports %s", pkg)
+		}
+	}
+}
