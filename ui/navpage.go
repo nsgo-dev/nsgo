@@ -48,7 +48,7 @@ func NavPage(cx *core.Scope, p base.NavPage, header NavHeader) base.NavPage {
 	return p
 }
 
-// systemNavPage shows header in the system's header. On iOS and Android it is transparent over p, with a bar under it that blurs the page's scroll view as far as the header reaches, the blur's tail included.
+// systemNavPage shows header in the system's header. On iOS and Android it is transparent over p, with a bar under it that blurs the page's scroll view as far as the header reaches, the blur's tail included. A search field stands in the header's last points, where the tail would leave the content sharp behind its words, so the tail starts below it.
 func systemNavPage(cx *core.Scope, p base.NavPage, header NavHeader) base.NavPage {
 	p.Header = nil
 	transparent := transparentHeader(cx)
@@ -85,10 +85,14 @@ func systemNavPage(cx *core.Scope, p base.NavPage, header NavHeader) base.NavPag
 	if scroll == nil {
 		scroll = func() *core.Ref { return header.Scroll }
 	}
+	tail := navEdgeTail
+	if p.Search != nil {
+		tail = 0
+	}
 	bar := core.Dynamic(func(cx *core.Scope) core.Node {
 		return core.View{EdgeBar: core.EdgeBar{Scroll: scroll(), Side: core.SideTop}, PointerEvents: core.PointerEventsNone,
 			Style:     core.Style{Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Left: core.Pt(0)},
-			StyleFunc: func() core.Style { return core.Style{Height: core.Pt(max(0, core.Insets(cx).Top-navEdgeTail))} }}
+			StyleFunc: func() core.Style { return core.Style{Height: core.Pt(max(0, core.Insets(cx).Top-tail))} }}
 	})
 	p.Children = append(slices.Clip(p.Children), bar)
 	return p
