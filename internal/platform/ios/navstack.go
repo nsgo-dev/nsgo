@@ -148,6 +148,13 @@ func registerNavStack() {
 			}
 			return apple.SendSuper[objc.ID](self, cmd, to, animated)
 		}},
+		// Before iOS 26 a split that collapses pushes the navigation controller of its next column over the screens of the stack in its sidebar. The split's compact column shows that column instead (split.go).
+		{Cmd: sel("pushViewController:animated:"), Fn: func(self objc.ID, cmd objc.SEL, c objc.ID, animated bool) {
+			if st := navStacks[self]; st != nil && !st.syncing && !hasGlass() && objc.Send[bool](c, sel("isKindOfClass:"), apple.Class("UINavigationController")) {
+				return
+			}
+			apple.SendSuper[objc.ID](self, cmd, c, animated)
+		}},
 		{Cmd: sel("viewDidLayoutSubviews"), Fn: func(self objc.ID, cmd objc.SEL) {
 			apple.Super(self, cmd)
 			if st := navStacks[self]; st != nil && !st.moving {
