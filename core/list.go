@@ -868,7 +868,9 @@ func (ln *listNode) spareSpan(c *listCell) {
 		c.scope.rt.park(c.scope.park)
 		c.scope.park.spare.Set(true)
 	})
-	c.scope.tree().anim.suspend(c.scope)
+	t := c.scope.tree()
+	t.anim.suspend(c.scope)
+	t.blurSpared(ln, c)
 	ln.freeSpans = append(ln.freeSpans, c)
 }
 

@@ -1101,3 +1101,31 @@ func TestStickySpansAlignWithListAlignEndShortContent(t *testing.T) {
 		t.Fatalf("avatar y=%v, want row 0 y=%v (bottom-aligned)", av.WindowFrame().Origin.Y, r0.WindowFrame().Origin.Y)
 	}
 }
+
+func TestStickySpansLetGoBlurTheirFocus(t *testing.T) {
+	a := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.List{
+			TestID:        "list",
+			Style:         core.Style{Height: core.Pt(400)},
+			EstimatedSize: 50,
+			Count:         func() int { return 200 },
+			Key:           func(i int) any { return i },
+			Row:           rows(fixed(50)),
+			StickySpans:   func() []core.ListSpan { return []core.ListSpan{{Start: 0, End: 1}, {Start: 150, End: 151}} },
+			StickyAccessory: func(_ *core.Scope, r core.ListRow) core.Node {
+				return core.Input{TestID: "field", Style: core.Style{Width: core.Pt(36), Height: core.Pt(36)}}
+			},
+		}
+	}, nsgotest.Size(300, 400))
+	a.Focus("id:field")
+	if !a.Find("id:field").Focused {
+		t.Fatal("the accessory's field took no focus")
+	}
+	a.ScrollTo("id:list", core.Point{Y: 7400})
+	a.Settle()
+	for _, f := range a.Query("id:field") {
+		if f.Focused {
+			t.Fatal("the field of a span out of view kept the focus")
+		}
+	}
+}
