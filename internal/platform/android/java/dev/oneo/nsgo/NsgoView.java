@@ -9860,7 +9860,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             }
 
             @Override public boolean takesInput() {
-                return inputGate.allowInput();
+                return inputGate.allowConnection();
             }
 
             @Override public void send(int kind, long count, int index, String text, boolean finished) {

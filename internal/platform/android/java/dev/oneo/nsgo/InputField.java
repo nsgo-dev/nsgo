@@ -75,7 +75,7 @@ final class InputField extends EditText {
          */
         default boolean passKey(KeyEvent event) { return false; }
 
-        /** Whether the device's keyboard may edit the field, which it may not in a test (TestInputGate). */
+        /** Whether the input connection being made edits the field's text, which the one the device's keyboard gets in a test does not (TestInputGate). */
         default boolean takesInput() { return true; }
 
         /** The caret is at (x, y), w by h, in points in the field's parent. */
