@@ -70,7 +70,7 @@ func iosCatalog() map[string]string {
 }
 
 func TestCompileIOS(t *testing.T) {
-	got, err := Compile(writeCatalog(t, iosCatalog()), options(IOS, Phone, Pad))
+	got, err := Compile([]string{writeCatalog(t, iosCatalog())}, options(IOS, Phone, Pad))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestCompileIOS(t *testing.T) {
 	if !strings.Contains(got.Info, "<key>CFBundleIcons~ipad</key>") || !strings.Contains(got.Info, "<key>CFBundleIconName</key><string>AppIcon</string>") {
 		t.Errorf("Info.plist entries:\n%s", got.Info)
 	}
-	again, err := Compile(writeCatalog(t, iosCatalog()), options(IOS, Phone, Pad))
+	again, err := Compile([]string{writeCatalog(t, iosCatalog())}, options(IOS, Phone, Pad))
 	if err != nil || !bytes.Equal(again.Files["Assets.car"], got.Files["Assets.car"]) {
 		t.Errorf("the same catalog compiles to other bytes: %v", err)
 	}
@@ -108,7 +108,7 @@ func tvCatalog() map[string]string {
 }
 
 func TestCompileTVOS(t *testing.T) {
-	got, err := Compile(writeCatalog(t, tvCatalog()), options(TVOS, TV))
+	got, err := Compile([]string{writeCatalog(t, tvCatalog())}, options(TVOS, TV))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,18 +139,18 @@ func TestCompileRefuses(t *testing.T) {
 	} {
 		files := iosCatalog()
 		files[c.file] = c.data
-		if _, err := Compile(writeCatalog(t, files), options(IOS, Phone)); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := Compile([]string{writeCatalog(t, files)}, options(IOS, Phone)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}
 	}
 	files := tvCatalog()
 	files["AppIcon.brandassets/Home.imagestack/Front.imagestacklayer/Content.imageset/l.png"] = testPNG(401, 240)
-	if _, err := Compile(writeCatalog(t, files), options(TVOS, TV)); err == nil || !strings.Contains(err.Error(), "401x240") {
+	if _, err := Compile([]string{writeCatalog(t, files)}, options(TVOS, TV)); err == nil || !strings.Contains(err.Error(), "401x240") {
 		t.Errorf("a layer of another size: %v", err)
 	}
 	o := options(IOS, Phone)
 	o.Icon = "Other"
-	if _, err := Compile(writeCatalog(t, map[string]string{"Back.colorset/Contents.json": iosCatalog()["Back.colorset/Contents.json"]}), o); err == nil || !strings.Contains(err.Error(), "Other") {
+	if _, err := Compile([]string{writeCatalog(t, map[string]string{"Back.colorset/Contents.json": iosCatalog()["Back.colorset/Contents.json"]})}, o); err == nil || !strings.Contains(err.Error(), "Other") {
 		t.Errorf("a missing icon: %v", err)
 	}
 }

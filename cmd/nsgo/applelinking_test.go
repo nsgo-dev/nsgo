@@ -43,7 +43,7 @@ func TestChecksBuildsWithoutXcode(t *testing.T) {
 	}
 }
 
-// Without a Mac the PNG stands in for an Icon Composer icon, and the tool's own compiler for actool.
+// Without a Mac the tool's own compiler stands in for actool, and the PNG for an Icon Composer icon it cannot compile.
 func TestWriteIOSAssetsWithoutXcode(t *testing.T) {
 	setMacHost(t, false)
 	p := composerIconProject(t)
@@ -133,6 +133,47 @@ func TestLinkWithoutXcode(t *testing.T) {
 			if lib != "/usr/lib/libSystem.B.dylib" && lib != "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation" && lib != "/System/Library/Frameworks/Security.framework/Security" && lib != "/usr/lib/libresolv.9.dylib" {
 				t.Errorf("links %s", lib)
 			}
+		}
+	}
+}
+
+// Without a Mac the tool compiles Icon Composer icons itself.
+func TestComposerIconWithoutXcode(t *testing.T) {
+	setMacHost(t, false)
+	p := composerIconProject(t)
+	files := map[string][]byte{
+		"icon.json":    []byte(`{"fill": "automatic", "groups": [{"layers": [{"image-name": "a.svg"}]}]}`),
+		"Assets/a.svg": []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="16"/></svg>`),
+	}
+	for name, data := range files {
+		path := filepath.Join(p.Icon.Apple, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.LaunchScreen = &projectcfg.LaunchScreen{Background: "#102030"}
+	app := t.TempDir()
+	plist, err := writeIOSAssets(t.Context(), p, iOS, app, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(plist, "<key>CFBundleIconName</key><string>Brand</string>") {
+		t.Errorf("iOS's Info.plist entries: %s", plist)
+	}
+	resources := t.TempDir()
+	plist, err = writeMacIcon(t.Context(), p, resources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(plist, "<key>CFBundleIconFile</key><string>Brand</string>") {
+		t.Errorf("macOS's Info.plist entries: %s", plist)
+	}
+	for _, path := range []string{filepath.Join(app, "Brand60x60@2x.png"), filepath.Join(app, "Assets.car"), filepath.Join(resources, "Brand.icns"), filepath.Join(resources, "Assets.car")} {
+		if _, err := os.Stat(path); err != nil {
+			t.Error(err)
 		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"maps"
 	"math"
 	"slices"
 
@@ -35,6 +36,8 @@ type Platform string
 const (
 	IOS  Platform = "ios"
 	TVOS Platform = "atv"
+	// MacOS catalogs hold only Icon Composer icons.
+	MacOS Platform = "macosx"
 )
 
 // An Image is one scale and appearance of an image set.
@@ -68,6 +71,7 @@ type Catalog struct {
 	facets     []facet
 	renditions []rendition
 	dark       bool
+	composer   bool // whether it holds an Icon Composer icon
 }
 
 // New returns an empty catalog for the systems of platform from minimum on.
@@ -100,15 +104,22 @@ const (
 	partColor     = 217
 	partIconSizes = 218
 	partIcon      = 220
+	partIconStack = 245
+	partIconGroup = 246
+	partGradient  = 247
 )
 
 // The layouts of a rendition's data.
 const (
-	layoutWhole   = 0
-	layoutOnePart = 12
-	layoutLayered = 1002
-	layoutColor   = 1009
-	layoutSizes   = 1010
+	layoutWhole     = 0
+	layoutVector    = 9
+	layoutOnePart   = 12
+	layoutLayered   = 1002
+	layoutIconStack = 1019
+	layoutIconGroup = 1020
+	layoutGradient  = 1021
+	layoutColor     = 1009
+	layoutSizes     = 1010
 )
 
 // facet is a set's name and the attributes it stands for.
@@ -152,18 +163,43 @@ func appearance(dark bool) uint16 {
 
 // AddIcon adds the app icon name for the devices of idioms, from which the system scales every size.
 func (c *Catalog) AddIcon(name, file string, icon image.Image, idioms ...Idiom) {
-	id := c.add(name, partIconSizes)
-	size := icon.Bounds().Dx()
-	data := csi{name: file, width: size, height: size, scale: 1, layout: layoutOnePart, image: icon}.encode()
+	c.addIcon(c.add(name, partIconSizes), name, idioms, iconImage{Image: Image{Image: icon, File: file, Scale: 1}})
+}
+
+// iconImage is an app icon at one size and in one appearance.
+type iconImage struct {
+	Image
+	appearance uint16
+}
+
+// addIcon adds the images of an app icon, each size's together, for the devices of idioms.
+func (c *Catalog) addIcon(id uint16, name string, idioms []Idiom, images ...iconImage) {
+	var points []int
+	for _, m := range images {
+		if size := m.Bounds().Dx() / m.Scale; !slices.Contains(points, size) {
+			points = append(points, size)
+		}
+	}
 	sizes := []byte("SISM")
-	for _, v := range []uint32{1, 1, uint32(size), uint32(size), 1} {
-		sizes = le.AppendUint32(sizes, v)
+	for _, v := range []int{1, len(points)} {
+		sizes = le.AppendUint32(sizes, uint32(v))
+	}
+	for i, size := range points {
+		for _, v := range []int{size, size, i + 1} {
+			sizes = le.AppendUint32(sizes, uint32(v))
+		}
 	}
 	index := csi{name: name, layout: layoutSizes, data: sizes}.encode()
 	for _, idiom := range idioms {
-		key := map[uint16]uint16{attrScale: 1, attrIdiom: uint16(idiom), attrID: id, attrElement: elementSet}
-		c.put(key, partIconSizes, 0, index)
-		c.put(key, partIcon, 1, data)
+		c.put(map[uint16]uint16{attrScale: 1, attrIdiom: uint16(idiom), attrID: id, attrElement: elementSet}, partIconSizes, 0, index)
+	}
+	for _, m := range images {
+		size := m.Bounds().Dx()
+		data := csi{name: m.File, width: size, height: size, scale: m.Scale, layout: layoutOnePart, image: m.Image}.encode()
+		for _, idiom := range idioms {
+			key := map[uint16]uint16{attrAppearance: m.appearance, attrScale: uint16(m.Scale), attrIdiom: uint16(idiom), attrID: id, attrElement: elementSet}
+			c.put(key, partIcon, uint16(slices.Index(points, size/m.Scale)+1), data)
+		}
 	}
 }
 
@@ -215,33 +251,11 @@ func (c *Catalog) AddLayeredIcon(name string, idiom Idiom, layers ...Layer) erro
 	id := c.add(name, partImage)
 
 	// The stack itself names its layers by their keys.
-	count := uint32(len(layers))
-	stack := le.AppendUint32(nil, count)
-	stack = le.AppendUint32(stack, 0)
+	var stack []stackLayer
 	for _, l := range layers {
 		c.AddImages(l.Name, l.Images...)
-		for _, v := range []uint32{0, 0, 0, uint32(size.X), uint32(size.Y), 0, math.Float32bits(1), 16} { // its place, opacity and its key's length
-			stack = le.AppendUint32(stack, v)
-		}
-		for _, v := range []uint16{attrElement, elementSet, attrPart, partImage, attrID, c.add(l.Name, partImage), 0, 0} {
-			stack = le.AppendUint16(stack, v)
-		}
+		stack = append(stack, stackLayer{rect: image.Rectangle{Max: size}, opacity: 1, part: partImage, id: c.add(l.Name, partImage)})
 	}
-	var properties []byte
-	property := func(tag uint32, value []byte) {
-		properties = le.AppendUint32(properties, tag)
-		properties = le.AppendUint32(properties, uint32(len(value)))
-		properties = append(properties, value...)
-	}
-	perLayer := func(layer []byte) []byte { // what each layer has beside its place, all of it as usual
-		return append(le.AppendUint32(nil, count), append(make([]byte, 4), bytes.Repeat(layer, len(layers))...)...)
-	}
-	property(1012, stack)
-	visible := make([]byte, 13)
-	visible[8] = 1
-	property(1020, perLayer(visible))
-	property(1021, perLayer(make([]byte, 20)))
-	property(1022, perLayer(make([]byte, 12)))
 	stackIdiom := idiom
 	if idiom == TV {
 		stackIdiom = Universal
@@ -249,8 +263,7 @@ func (c *Catalog) AddLayeredIcon(name string, idiom Idiom, layers ...Layer) erro
 	key := func(idiom Idiom, scale int) map[uint16]uint16 {
 		return map[uint16]uint16{attrScale: uint16(scale), attrIdiom: uint16(idiom), attrID: id, attrElement: elementSet}
 	}
-	data := append([]byte("DWAR"), make([]byte, 8)...)
-	c.put(key(stackIdiom, 1), partImage, 0, csi{name: "Contents.json", width: size.X, height: size.Y, scale: 1, layout: layoutLayered, format: "ATAD", kind: "public.layeredimage", properties: properties, data: data}.encode())
+	c.put(key(stackIdiom, 1), partImage, 0, csi{name: "Contents.json", width: size.X, height: size.Y, scale: 1, layout: layoutLayered, format: "ATAD", kind: "public.layeredimage", properties: stackProperties(stack), data: rawData(nil)}.encode())
 
 	// Beside it is the icon in one piece, and the glow it casts.
 	for scale, whole := range flattened {
@@ -259,6 +272,69 @@ func (c *Catalog) AddLayeredIcon(name string, idiom Idiom, layers ...Layer) erro
 		c.put(key(idiom, scale), partRadiosity, 0, csi{name: fmt.Sprintf("ZZZZRadiosityImage-%d.0.0", scale), width: glow.Rect.Dx(), height: glow.Rect.Dy(), scale: scale, layout: layoutWhole, image: glow}.encode())
 	}
 	return nil
+}
+
+// stackLayer is a layer of a stack, and how the system draws it over those below.
+type stackLayer struct {
+	rect    image.Rectangle
+	blend   uint32
+	opacity float32
+	part    uint16
+	id      uint16
+
+	// The rest is an Icon Composer icon's.
+	flags         uint32  // lit, or lit layer by layer
+	blur          float32 // of what is behind it
+	fill          string  // the color or gradient it is drawn in
+	specular      uint32
+	translucency  float32
+	shadow        uint32
+	shadowOpacity float32
+	refraction    float32
+	depth         float32
+}
+
+// stackProperties are the properties of a stack of layers, from back to front.
+func stackProperties(layers []stackLayer) []byte {
+	head := le.AppendUint32(nil, uint32(len(layers)))
+	head = append(head, 0, 0, 0, 0)
+	places, looks, lights, lenses := slices.Clone(head), slices.Clone(head), slices.Clone(head), slices.Clone(head)
+	words := func(b []byte, values ...any) []byte {
+		for _, v := range values {
+			switch v := v.(type) {
+			case int:
+				b = le.AppendUint32(b, uint32(int32(v)))
+			case uint32:
+				b = le.AppendUint32(b, v)
+			case float32:
+				b = le.AppendUint32(b, math.Float32bits(v))
+			}
+		}
+		return b
+	}
+	for _, l := range layers {
+		places = words(places, 0, l.rect.Min.X, l.rect.Min.Y, l.rect.Dx(), l.rect.Dy(), l.blend, l.opacity, 16) // 16 is its key's length
+		for _, v := range []uint16{attrElement, elementSet, attrPart, l.part, attrID, l.id, 0, 0} {
+			places = le.AppendUint16(places, v)
+		}
+		looks = words(looks, l.flags, l.blur, len(l.fill)+1)
+		looks = append(append(looks, l.fill...), 0)
+		lights = words(lights, l.specular, l.translucency, l.shadow, l.shadowOpacity, 0)
+		lenses = words(lenses, l.refraction, l.depth, 0)
+	}
+	var out []byte
+	for i, value := range [][]byte{places, looks, lights, lenses} {
+		out = le.AppendUint32(out, []uint32{1012, 1020, 1021, 1022}[i])
+		out = le.AppendUint32(out, uint32(len(value)))
+		out = append(out, value...)
+	}
+	return out
+}
+
+// rawData is data kept as it is.
+func rawData(data []byte) []byte {
+	out := append([]byte("DWAR"), 0, 0, 0, 0)
+	return append(le.AppendUint32(out, uint32(len(data))), data...)
 }
 
 // radiosity is m blurred within a margin around it.
@@ -302,16 +378,22 @@ func radiosity(m *image.RGBA, margin int) *image.RGBA {
 func (c *Catalog) AddColors(name string, colors ...Color) {
 	id := c.add(name, partColor)
 	for _, v := range colors {
-		data := []byte("RLOC")
-		for _, n := range []uint32{1, 1, 4} { // one color, in sRGB, of four components
-			data = le.AppendUint32(data, n)
-		}
-		for _, n := range []uint8{v.R, v.G, v.B, v.A} {
-			data = le.AppendUint64(data, math.Float64bits(float64(n)/255))
-		}
+		data := encodeColor(1, float64(v.R)/255, float64(v.G)/255, float64(v.B)/255, float64(v.A)/255)
 		c.put(map[uint16]uint16{attrAppearance: appearance(v.Dark), attrScale: 1, attrID: id, attrElement: elementSet}, partColor, 0, csi{name: name, layout: layoutColor, data: data}.encode())
 		c.dark = c.dark || v.Dark
 	}
+}
+
+// encodeColor is a color in space, 1 being sRGB.
+func encodeColor(space uint32, components ...float64) []byte {
+	data := []byte("RLOC")
+	for _, n := range []uint32{1, space, uint32(len(components))} {
+		data = le.AppendUint32(data, n)
+	}
+	for _, n := range components {
+		data = le.AppendUint64(data, math.Float64bits(n))
+	}
+	return data
 }
 
 // templateAutomatic leaves it to where an image is shown whether its shape alone counts.
@@ -470,9 +552,19 @@ func (c *Catalog) Bytes() ([]byte, error) {
 	}
 	s.Name("FACETKEYS", s.Tree(4096, names))
 
-	appearances := []bom.Entry{{Key: s.Add([]byte("UIAppearanceAny")), Value: s.Add([]byte{0, 0})}}
-	if c.dark {
-		appearances = append(appearances, bom.Entry{Key: s.Add([]byte("UIAppearanceDark")), Value: s.Add([]byte{1, 0})})
+	known := map[string]byte{"UIAppearanceAny": 0}
+	if c.dark || c.composer {
+		known["UIAppearanceDark"] = iconDark
+	}
+	if c.composer {
+		known["ISAppearanceTintable"], known["UIAppearanceLight"] = iconTinted, iconLight
+	}
+	if c.platform == MacOS {
+		known = map[string]byte{"NSAppearanceNameSystem": 0, "NSAppearanceNameDarkAqua": iconDark, "NSAppearanceNameAqua": iconLightMac, "ISAppearanceTintable": iconTinted}
+	}
+	var appearances []bom.Entry
+	for _, name := range slices.Sorted(maps.Keys(known)) {
+		appearances = append(appearances, bom.Entry{Key: s.Add([]byte(name)), Value: s.Add([]byte{known[name], 0})})
 	}
 	s.Name("APPEARANCEKEYS", s.Tree(4096, appearances))
 

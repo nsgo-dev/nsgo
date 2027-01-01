@@ -28,6 +28,8 @@ type Options struct {
 	Idioms []Idiom
 	// PNG scales an image to size pixels a side.
 	PNG func(img image.Image, size int) []byte
+	// ICNS makes an image a macOS icon file.
+	ICNS func(img image.Image) []byte
 }
 
 // Compiled is what actool writes of a catalog.
@@ -78,12 +80,32 @@ func readContents(dir string) (contents, error) {
 	return c, nil
 }
 
-// Compile compiles the asset catalog dir, of app icons, brand assets and sets of images and colors.
-func Compile(dir string, o Options) (*Compiled, error) {
+// Compile compiles asset catalogs of app icons, brand assets and sets of images and colors, and Icon Composer's .icon directories.
+func Compile(inputs []string, o Options) (*Compiled, error) {
 	p := &compiler{Options: o, catalog: New(o.Platform, o.Minimum), out: &Compiled{Files: map[string][]byte{}}}
+	var err error
+	for _, input := range inputs {
+		if filepath.Ext(input) == ".icon" {
+			err = p.composerIcon(input)
+		} else {
+			err = p.sets(input)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	if o.Icon != "" && p.out.Info == "" {
+		return nil, fmt.Errorf("no icon is named %s", o.Icon)
+	}
+	p.out.Files["Assets.car"], err = p.catalog.Bytes()
+	return p.out, err
+}
+
+// sets compiles the asset catalog dir.
+func (p *compiler) sets(dir string) error {
 	sets, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, d := range sets {
 		if !d.IsDir() {
@@ -97,22 +119,37 @@ func Compile(dir string, o Options) (*Compiled, error) {
 			err = p.images(path, name)
 		case ext == ".colorset":
 			err = p.colors(path, name)
-		case ext == ".appiconset" && name == o.Icon:
+		case ext == ".appiconset" && name == p.Icon:
 			err = p.icon(path, name)
-		case ext == ".brandassets" && name == o.Icon:
+		case ext == ".brandassets" && name == p.Icon:
 			err = p.brand(path)
 		default:
 			err = errors.New("only Xcode compiles this kind of asset")
 		}
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", d.Name(), err)
+			return fmt.Errorf("%s: %w", d.Name(), err)
 		}
 	}
-	if o.Icon != "" && p.out.Info == "" {
-		return nil, fmt.Errorf("%s has no icon named %s", filepath.Base(dir), o.Icon)
+	return nil
+}
+
+// composerIcon compiles an Icon Composer icon, which its name has to make the app's.
+func (p *compiler) composerIcon(dir string) error {
+	name := strings.TrimSuffix(filepath.Base(dir), ".icon")
+	if name != p.Icon {
+		return fmt.Errorf("%s is not the app's icon %s", filepath.Base(dir), p.Icon)
 	}
-	p.out.Files["Assets.car"], err = p.catalog.Bytes()
-	return p.out, err
+	flat, err := p.catalog.addComposerIcon(dir, name, p.Idioms)
+	if err != nil {
+		return fmt.Errorf("%s: %w", filepath.Base(dir), err)
+	}
+	if p.Platform == MacOS {
+		p.out.Files[name+".icns"] = p.ICNS(flat)
+		p.out.Info = fmt.Sprintf("\t<key>CFBundleIconFile</key><string>%[1]s</string>\n\t<key>CFBundleIconName</key><string>%[1]s</string>\n", html.EscapeString(name))
+		return nil
+	}
+	p.homeScreen(name, flat)
+	return nil
 }
 
 type compiler struct {
@@ -240,7 +277,7 @@ func component(s string) (uint8, error) {
 	return uint8(v), err
 }
 
-// icon compiles an app icon of one image, from which iOS scales each size. Its home screen's sizes lie beside the catalog too, for what reads the Info.plist's files.
+// icon compiles an app icon of one image, from which iOS scales each size.
 func (p *compiler) icon(dir, name string) error {
 	c, err := readContents(dir)
 	if err != nil {
@@ -258,6 +295,12 @@ func (p *compiler) icon(dir, name string) error {
 		return fmt.Errorf("%s is %dx%d, not 1024x1024", file, size.X, size.Y)
 	}
 	p.catalog.AddIcon(name, file, img, p.Idioms...)
+	p.homeScreen(name, img)
+	return nil
+}
+
+// homeScreen lays the home screen's sizes of an icon beside the catalog, for what reads the files the Info.plist names.
+func (p *compiler) homeScreen(name string, img image.Image) {
 	var info strings.Builder
 	entry := func(key string, files ...string) {
 		fmt.Fprintf(&info, "\t<key>%s</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array>", key)
@@ -276,7 +319,6 @@ func (p *compiler) icon(dir, name string) error {
 		entry("CFBundleIcons~ipad", phone, pad)
 	}
 	p.out.Info = info.String()
-	return nil
 }
 
 // brand compiles an Apple TV's brand assets: its icon's layers, for its home screen and the App Store, and the images of its top shelf.

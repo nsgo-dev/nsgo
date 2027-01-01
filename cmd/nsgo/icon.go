@@ -276,7 +276,8 @@ func scaledTo(img image.Image, w, h int) *image.NRGBA {
 // writeMacIcon puts the app's icon into a macOS bundle's Resources and
 // returns the Info.plist entries naming it. An Icon Composer .icon
 // compiles with actool on Xcode 26 or later; without it, on older Xcode or
-// when actool itself crashes, a sibling .icns or the PNG or SVG is used. An
+// when actool itself crashes, or for what the tool's own compiler does not
+// know off a Mac, a sibling .icns or the PNG or SVG is used. An
 // .icns is copied, and a PNG or SVG becomes an .icns.
 func writeMacIcon(ctx context.Context, p *project, resources string) (string, error) {
 	minimum, err := p.appleMinimum(nil)
@@ -285,6 +286,13 @@ func writeMacIcon(ctx context.Context, p *project, resources string) (string, er
 	}
 	switch filepath.Ext(p.Icon.Apple) {
 	case ".icon":
+		if !macHost && !hasCustomRunner(ctx) {
+			plist, err := compileIcon(ctx, p.Icon.Apple, resources, "macosx", minimum, nil)
+			if err != nil {
+				return fallbackMacIcon(ctx, p, resources, err.Error(), err)
+			}
+			return plist, nil
+		}
 		version, err := actoolVersion(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -320,8 +328,8 @@ func writeMacIcon(ctx context.Context, p *project, resources string) (string, er
 }
 
 // fallbackMacIcon puts a sibling .icns or the app's PNG or SVG into the
-// bundle when actool cannot compile the Icon Composer icon; why says what
-// actool lacked. Without any of them it returns failed, actool's own error,
+// bundle when the Icon Composer icon does not compile; why says what was
+// lacking. Without any of them it returns failed, the compiler's own error,
 // or when that is nil asks for a newer Xcode.
 func fallbackMacIcon(ctx context.Context, p *project, resources, why string, failed error) (string, error) {
 	fallback := strings.TrimSuffix(p.Icon.Apple, ".icon") + ".icns"
@@ -337,6 +345,9 @@ func fallbackMacIcon(ctx context.Context, p *project, resources, why string, fai
 	}
 	if img == nil {
 		if failed != nil {
+			if !macHost && !hasCustomRunner(ctx) {
+				return "", fmt.Errorf("provide %s or a PNG/SVG icon, or build on a Mac with Xcode 26 or later: %w", rel(fallback), failed)
+			}
 			return "", fmt.Errorf("actool crashed on the Icon Composer app icon; provide %s or a PNG/SVG icon, or build on a Mac whose Xcode compiles it: %w", rel(fallback), failed)
 		}
 		return "", fmt.Errorf("the Icon Composer app icon needs Xcode 26 or later; provide %s or a PNG/SVG icon", rel(fallback))
@@ -386,14 +397,29 @@ func writeIOSAssets(ctx context.Context, p *project, sys *appleOS, app string, s
 	if sys == tvOS {
 		return writeTVOSIcon(ctx, p, app, sdk)
 	}
-	_, idioms := p.appleDevices(sys)
-	var inputs []string
-	var name string
-	var img image.Image
 	composer, err := p.compilesComposerIcon(ctx)
 	if err != nil {
 		return "", err
 	}
+	plist, err := writeIOSCatalog(ctx, p, sys, app, sdk, minimum, composer)
+	if err == nil || !composer || macHost || hasCustomRunner(ctx) {
+		return plist, err
+	}
+	// The tool's own compiler does not know all of Icon Composer.
+	if p.defaultIconPath() == "" {
+		return "", fmt.Errorf("provide a PNG/SVG icon, or build on a Mac with Xcode 26 or later: %w", err)
+	}
+	warnIn(ctx, "%v; using %s instead of %s", err, rel(p.defaultIconPath()), rel(p.Icon.Apple))
+	return writeIOSCatalog(ctx, p, sys, app, sdk, minimum, false)
+}
+
+// writeIOSCatalog compiles the launch screen and the Icon Composer icon, or the PNG or SVG in its place.
+func writeIOSCatalog(ctx context.Context, p *project, sys *appleOS, app, sdk, minimum string, composer bool) (string, error) {
+	var err error
+	_, idioms := p.appleDevices(sys)
+	var inputs []string
+	var name string
+	var img image.Image
 	if composer {
 		inputs = append(inputs, p.Icon.Apple)
 		name = iconAssetName(p.Icon.Apple)
@@ -442,11 +468,7 @@ func (p *project) compilesComposerIcon(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	if !macHost && !hasCustomRunner(ctx) {
-		if p.defaultIconPath() == "" {
-			return false, fmt.Errorf("the Icon Composer app icon %s needs a Mac with Xcode 26 or later; build there or provide a PNG/SVG icon", rel(p.Icon.Apple))
-		}
-		warnIn(ctx, "Icon Composer icons compile only on a Mac with Xcode; using %s instead of %s", rel(p.defaultIconPath()), rel(p.Icon.Apple))
-		return false, nil
+		return true, nil
 	}
 	version, err := actoolVersion(ctx)
 	if err != nil {
@@ -951,12 +973,14 @@ func compileAssetsWith(ctx context.Context, version string, inputs []string, nam
 
 // compileAssetsWithoutXcode is compileAssets where there is no actool.
 func compileAssetsWithoutXcode(inputs []string, name, out, platform, minimum string, idioms []string) (string, error) {
-	o := assetcar.Options{Minimum: minimum, Icon: name, PNG: scaledPNG}
+	o := assetcar.Options{Minimum: minimum, Icon: name, PNG: scaledPNG, ICNS: icns}
 	switch platform {
 	case iOS.sdk:
 		o.Platform = assetcar.IOS
 	case tvOS.sdk:
 		o.Platform = assetcar.TVOS
+	case "macosx":
+		o.Platform = assetcar.MacOS
 	default:
 		return "", fmt.Errorf("assets for %s compile only on a Mac with Xcode", platform)
 	}
@@ -972,12 +996,9 @@ func compileAssetsWithoutXcode(inputs []string, name, out, platform, minimum str
 			return "", fmt.Errorf("assets for the device %s compile only on a Mac with Xcode", idiom)
 		}
 	}
-	if len(inputs) != 1 || filepath.Ext(inputs[0]) != ".xcassets" {
-		return "", fmt.Errorf("%s compiles only on a Mac with Xcode", rel(inputs[0]))
-	}
-	compiled, err := assetcar.Compile(inputs[0], o)
+	compiled, err := assetcar.Compile(inputs, o)
 	if err != nil {
-		return "", fmt.Errorf("compiling the asset catalog: %w", err)
+		return "", fmt.Errorf("compiling the app's icon and assets: %w", err)
 	}
 	return compiled.Info, writeDir(out, compiled.Files)
 }

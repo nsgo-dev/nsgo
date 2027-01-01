@@ -386,6 +386,7 @@ On a Mac, builds keep Apple's tools. Elsewhere (`macHost` false) Go does their w
 - **Signing** takes its certificate from `NSGO_APPLE_CERTIFICATE`, as there is no keychain.
 - **Linking** uses Go's internal linker, which already writes iOS programs but is refused them. `applelink` rebuilds `cmd/go` and `cmd/link` from the user's own Go installation with a few lines overlaid, cached by version and patch, and purego's `fakecgo` takes `runtime/cgo`'s place. Each patch must match its source exactly, so a Go that changed it fails `TestPatchesApply` rather than an app. `LC_BUILD_VERSION` gives the minimum system as its SDK and `Info.plist` has no `DT…` keys: a package never claims tools it was not built with.
 - **Asset catalogs** hold images in chunks of 256 KiB of pixels, each one LZVN block: Apple's decoders refuse a stream of several such blocks, and CoreUI leaves the end of a 1 MiB one black, neither of which `assetutil` reports. Check a change by reading the catalog with CoreUI and comparing pixels. What `assetcar` does not know, such as a display gamut, it refuses.
+- **Icon Composer icons** become a stack of groups of layers for each appearance, as actool writes them: the same records for the same `icon.json`, though named in another order. actool also renders the icon flat, glass and all, for systems before 26; `composerflat.go` draws it without the light.
 - `checkBuildsWithoutXcode` refuses what only Xcode builds, all at once, before anything compiles.
 
 ## itch.io uploads
