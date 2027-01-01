@@ -6,6 +6,7 @@ import (
 	"debug/pe"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -13,8 +14,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
 func testIcon(size int) image.Image {
@@ -198,6 +202,64 @@ func TestWriteMacIconLegacyActoolNeedsFallback(t *testing.T) {
 	if _, err := writeMacIcon(ctx, p, t.TempDir()); err == nil || !strings.Contains(err.Error(), "Xcode 26") {
 		t.Errorf("error = %v, want an Xcode 26 requirement", err)
 	}
+}
+
+// An Xcode before 26 finds no icon in an Icon Composer .icon and fails the build, so iOS gives it the PNG.
+func TestWriteIOSAssetsLegacyActool(t *testing.T) {
+	for _, launch := range []bool{false, true} {
+		t.Run(fmt.Sprintf("launch screen %v", launch), func(t *testing.T) {
+			isolateIconCache(t)
+			p := composerIconProject(t)
+			p.Icon.PNG = filepath.Join(p.Dir, "Icon.png")
+			writeTestIconPNG(t, p.Icon.PNG)
+			if launch {
+				p.LaunchScreen = &projectcfg.LaunchScreen{Background: "#102030"}
+			}
+			compiled := 0
+			ctx := fakeXcodeVersion(t, "16.4", func(args []string) {
+				compiled++
+				if slices.Contains(args, p.Icon.Apple) {
+					t.Errorf("actool 16.4 was given the .icon: %q", args)
+				}
+				if name := actoolArg(args, "--app-icon"); name != "AppIcon" {
+					t.Errorf("app icon = %q, want AppIcon", name)
+				}
+				got, err := os.ReadFile(filepath.Join(args[len(args)-1], "AppIcon.appiconset", "Icon.png"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if want := scaledPNG(fullBleedIcon(testIcon(64)), 1024); !bytes.Equal(got, want) {
+					t.Error("the catalog's icon is not the PNG icon")
+				}
+			})
+			if _, err := writeIOSAssets(ctx, p, iOS, t.TempDir(), false); err != nil {
+				t.Fatal(err)
+			}
+			if compiled != 1 {
+				t.Errorf("actool compiled %d times, want 1", compiled)
+			}
+		})
+	}
+}
+
+func TestWriteIOSAssetsLegacyActoolNeedsFallback(t *testing.T) {
+	isolateIconCache(t)
+	p := composerIconProject(t)
+	ctx := fakeXcodeVersion(t, "16.4", func(args []string) { t.Errorf("actool ran: %q", args) })
+	if _, err := writeIOSAssets(ctx, p, iOS, t.TempDir(), false); err == nil || !strings.Contains(err.Error(), "needs Xcode 26") {
+		t.Errorf("error = %v, want an Xcode 26 requirement", err)
+	}
+}
+
+// composerIconProject is an app whose only icon is an Icon Composer one.
+func composerIconProject(t *testing.T) *project {
+	t.Helper()
+	p := iosDevicesProject(t, "")
+	p.Icon.Apple = filepath.Join(p.Dir, "Brand.icon")
+	if err := os.Mkdir(p.Icon.Apple, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 func actoolArg(args []string, flag string) string {
