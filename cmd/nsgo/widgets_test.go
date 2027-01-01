@@ -362,6 +362,12 @@ func TestAndroidLibraryWidgets(t *testing.T) {
 	if !strings.Contains(m, `android:name="dev.oneo.nsgo.widgets.K`) || strings.Contains(m, "appComponentFactory") {
 		t.Fatalf("the library's manifest:\n%s", m)
 	}
+	// Presses of the widgets' buttons run in the background refresh service.
+	for _, want := range []string{`android:name="dev.oneo.nsgo.BackgroundRefreshService"`, `android:name="dev.oneo.nsgo.background.widgets" android:value="true"`} {
+		if !strings.Contains(m, want) {
+			t.Errorf("the library's manifest lacks %s:\n%s", want, m)
+		}
+	}
 	if none, err := (&project{}).androidLibraryWidgets(nil); err != nil || none.Receivers != "" {
 		t.Fatalf("an app without widgets gave %+v, %v", none, err)
 	}

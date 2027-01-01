@@ -539,7 +539,7 @@ func writeIOSFrameworkHeaders(root, module, header string) error {
 	return nil
 }
 
-// aarManifest is the library's manifest, which a host's build merges into its own: the runtime starts the app from the native library directory, so native libraries must be extracted, the provider of the files the app hands other apps is named after the host's package, the receiver of scheduled notifications' alarms hears the boot to set them again, and the device's libraries the app uses (androidLibraries) are declared without being required. An app that shows overlays over other apps (androidOverlay), background motion, dataSync, media playback or background refresh declares those services with their permissions, which no other library does, and an app with widgets their receivers (apk.AARWidgets).
+// aarManifest is the library's manifest, which a host's build merges into its own: the runtime starts the app from the native library directory, so native libraries must be extracted, the provider of the files the app hands other apps is named after the host's package, the receiver of scheduled notifications' alarms hears the boot to set them again, and the device's libraries the app uses (androidLibraries) are declared without being required. An app that shows overlays over other apps (androidOverlay), background motion, dataSync, media playback or background refresh declares those services with their permissions, which no other library does, and an app with widgets their receivers (apk.AARWidgets) and the background refresh service, which runs their buttons' presses.
 func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, mediaPlayback, backgroundRefresh, backgroundProcessing, push bool, fcm apk.FCM, widgetReceivers string) string {
 	perms, services, queries := "", "", ""
 	hasFGS := false
@@ -636,7 +636,7 @@ func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, m
         <meta-data android:name="` + apk.FCMVAPIDMeta + `" android:value="` + html.EscapeString(fcm.VAPID) + `" />
         <meta-data android:name="` + apk.FCMEndpointMeta + `" android:value="` + html.EscapeString(fcm.Endpoint) + `" />`
 	}
-	if backgroundRefresh || backgroundProcessing || push {
+	if backgroundRefresh || backgroundProcessing || push || widgetReceivers != "" {
 		var meta strings.Builder
 		if backgroundRefresh {
 			meta.WriteString(`
@@ -649,6 +649,10 @@ func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, m
 		if push {
 			meta.WriteString(`
             <meta-data android:name="dev.oneo.nsgo.background.push" android:value="true" />`)
+		}
+		if widgetReceivers != "" {
+			meta.WriteString(`
+            <meta-data android:name="dev.oneo.nsgo.background.widgets" android:value="true" />`)
 		}
 		services += `
         <service android:name="` + apk.BackgroundRefreshService + `" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE">` + meta.String() + `

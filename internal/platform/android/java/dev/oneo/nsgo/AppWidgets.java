@@ -51,6 +51,8 @@ public class AppWidgets extends AppWidgetProvider {
     /** What the user picked for each widget, by "config." and its ID, as JSON objects of option IDs by parameter. */
     private static final String CONFIGURATIONS = "nsgo_widgets";
     private static final String HOST_ACTIVITY = "dev.oneo.nsgo.widget.activity";
+    /** The extra of the broadcast a press of a widget.Button sends LiveUpdateReceiver: the button's Action. */
+    static final String EXTRA_ACTION = "dev.oneo.nsgo.widget.action";
     private static final String ADVANCE = "dev.oneo.nsgo.widget.ADVANCE";
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
     private static final Map<String, FileObserver> observers = new LinkedHashMap<>();
@@ -304,6 +306,14 @@ public class AppWidgets extends AppWidgetProvider {
         if (when > 0) alarm.set(AlarmManager.RTC, Math.max(when, System.currentTimeMillis() + 1000), pending);
     }
 
+    /** What a press of a widget.Button sends. The action is in the data too, as intents that differ by extras alone share one PendingIntent; the same action in two widgets is the same press. */
+    private static PendingIntent press(Context context, String action) {
+        Intent intent = new Intent(context, LiveUpdateReceiver.class).putExtra(EXTRA_ACTION, action)
+                .setData(new Uri.Builder().scheme("nsgo-widget-action").authority("press").appendPath(action).build())
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
+        return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
     private static PendingIntent open(Context context, int widgetID, String url, int index) {
         Intent launch = new Intent(context, NsgoActivity.class);
         // Intent.resolveActivity returns an explicit component unchecked; PackageManager.resolveActivity checks that it is declared.
@@ -356,7 +366,7 @@ public class AppWidgets extends AppWidgetProvider {
             overlay.setViewPadding(android.R.id.content, Math.round(r.left * density), Math.round(r.top * density),
                     Math.max(0, Math.round((width - r.right) * density)), Math.max(0, Math.round((height - r.bottom) * density)));
             overlay.setContentDescription(android.R.id.icon, link.label);
-            overlay.setOnClickPendingIntent(android.R.id.icon, open(context, id, link.url, index++));
+            overlay.setOnClickPendingIntent(android.R.id.icon, link.action.isEmpty() ? open(context, id, link.url, index++) : press(context, link.action));
             remote.addView(android.R.id.empty, overlay);
         }
         for (WidgetRenderer.Timer timer : rendered.timers) {

@@ -34,9 +34,10 @@ import java.util.Locale;
 
 /** Lays out the same JSON nodes WidgetKit reads, then draws a bounded bitmap for RemoteViews. */
 final class WidgetRenderer {
+    /** What a tap inside bounds does: open url, or run a widget.Button's action when it has one. */
     static final class Link {
-        final RectF bounds; final String url, label;
-        Link(RectF bounds, String url, String label) { this.bounds = bounds; this.url = url; this.label = label; }
+        final RectF bounds; final String url, action, label;
+        Link(RectF bounds, String url, String action, String label) { this.bounds = bounds; this.url = url; this.action = action; this.label = label; }
     }
     static final class Timer {
         RectF bounds; long date; float size; int color, gravity;
@@ -53,7 +54,8 @@ final class WidgetRenderer {
         final ArrayList<Box> children = new ArrayList<>();
         float width, height;
         Box(JSONObject node) { this.node = node; }
-        String type() { return node.optString("t", ""); }
+        /** The node's type; a button lays out its children as a column does. */
+        String type() { String t = node.optString("t", ""); return "button".equals(t) ? "column" : t; }
         boolean flexible(boolean horizontal) {
             return "spacer".equals(type()) || node.optDouble(horizontal ? "width" : "height", 0) <= 0 && node.optBoolean(horizontal ? "fillW" : "fillH");
         }
@@ -138,7 +140,7 @@ final class WidgetRenderer {
             case "progress": w = Math.min(120, availableW); h = 4; break;
             case "gauge": w = h = Math.min(44, Math.min(availableW, availableH)); break;
             case "divider": w = availableW; h = 1; break;
-            case "row": case "column": case "stack": case "button": {
+            case "row": case "column": case "stack": {
                 boolean row = "row".equals(box.type()), column = "column".equals(box.type());
                 float gap = (float) node.optDouble("gap", 0);
                 for (Box child : box.children) {
@@ -163,11 +165,9 @@ final class WidgetRenderer {
         float radius = Math.max(0, (float) n.optDouble("radius", 0));
         canvas.save();
         RectF bounds = new RectF(x, y, x + width, y + height);
-        String link = n.optString("link", "");
-        if (!link.isEmpty() && result.links.size() < 64) {
-            RectF visible = new RectF(bounds);
-            if (visible.intersect(0, 0, maximumWidth, maximumHeight)) result.links.add(new Link(visible, link, collectText(n).isEmpty() ? link : collectText(n)));
-        }
+        // Later regions lie over earlier ones, so the innermost takes the tap, and a button's press goes before a link of its own.
+        addLink(n, bounds, n.optString("link", ""), "");
+        addLink(n, bounds, "", n.optString("action", ""));
         if (radius > 0) { Path clip = new Path(); clip.addRoundRect(bounds, radius, radius, Path.Direction.CW); canvas.clipPath(clip); }
         if (n.optJSONObject("bg") != null) { Paint fill = paint(color(n.optJSONObject("bg"), Color.TRANSPARENT)); canvas.drawRoundRect(bounds, radius, radius, fill); }
         float[] p = padding(n);
@@ -193,6 +193,14 @@ final class WidgetRenderer {
             default: drawChildren(box, left, top, w, h, color);
         }
         canvas.restore();
+    }
+
+    private void addLink(JSONObject n, RectF bounds, String url, String action) {
+        if (url.isEmpty() && action.isEmpty() || result.links.size() >= 64) return;
+        RectF visible = new RectF(bounds);
+        if (!visible.intersect(0, 0, maximumWidth, maximumHeight)) return;
+        String label = collectText(n);
+        result.links.add(new Link(visible, url, action, !label.isEmpty() ? label : url.isEmpty() ? action : url));
     }
 
     private void drawChildren(Box parent, float x, float y, float width, float height, int color) {

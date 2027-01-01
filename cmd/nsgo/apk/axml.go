@@ -81,7 +81,7 @@ type Manifest struct {
 	MediaPlayback bool
 	// Motion declares the finite shortService for explicit background motion.
 	Motion bool
-	// BackgroundRefresh declares the runtime's BackgroundRefreshService, the JobService core.OnBackgroundRefresh's handler runs in, with RECEIVE_BOOT_COMPLETED, which keeps its job across restarts of the device.
+	// BackgroundRefresh declares the runtime's BackgroundRefreshService, the JobService core.OnBackgroundRefresh's handler runs in, as do presses of Widgets' buttons, with RECEIVE_BOOT_COMPLETED, which keeps its job across restarts of the device.
 	BackgroundRefresh bool
 	// BackgroundProcessing declares the runtime's BackgroundRefreshService for long constrained processing jobs (core.OnBackgroundProcessing) with RECEIVE_BOOT_COMPLETED.
 	BackgroundProcessing bool
@@ -636,7 +636,7 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 			app.kids = append(app.kids, n)
 		}
 	}
-	if m.BackgroundRefresh || m.BackgroundProcessing || m.UnifiedPush {
+	if m.BackgroundRefresh || m.BackgroundProcessing || m.UnifiedPush || len(m.Widgets) > 0 {
 		job := &node{name: xml.Name{Local: "service"}}
 		setAttr(job, androidNS, "name", BackgroundRefreshService)
 		setAttr(job, androidNS, "exported", "false")
@@ -656,6 +656,12 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 		if m.UnifiedPush {
 			meta := &node{name: xml.Name{Local: "meta-data"}}
 			setAttr(meta, androidNS, "name", "dev.oneo.nsgo.background.push")
+			setAttr(meta, androidNS, "value", "true")
+			job.kids = append(job.kids, meta)
+		}
+		if len(m.Widgets) > 0 {
+			meta := &node{name: xml.Name{Local: "meta-data"}}
+			setAttr(meta, androidNS, "name", "dev.oneo.nsgo.background.widgets")
 			setAttr(meta, androidNS, "value", "true")
 			job.kids = append(job.kids, meta)
 		}

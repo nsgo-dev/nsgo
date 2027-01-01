@@ -47,8 +47,12 @@ func TestWidgetProvidersAndResources(t *testing.T) {
 			// The kind with parameters names them for the configuration activity, which the launcher can start.
 			var params string
 			configures := 0
+			pressJob := false
 			for _, n := range app.kids {
 				switch n.name.Local {
+				case "service":
+					// Presses of the widgets' buttons run in the background refresh service.
+					pressJob = pressJob || attr(n, "name") == BackgroundRefreshService && len(n.kids) == 1 && attr(n.kids[0], "name") == "dev.oneo.nsgo.background.widgets"
 				case "receiver":
 					for _, k := range n.kids {
 						if attr(k, "name") == "dev.oneo.nsgo.widget.parameters" {
@@ -63,6 +67,9 @@ func TestWidgetProvidersAndResources(t *testing.T) {
 						}
 					}
 				}
+			}
+			if !pressJob {
+				t.Error("no service runs the presses of the widgets' buttons")
 			}
 			if params != `[{"name":"city","title":{"":"City","zh":"城市"}}]` || configures != 1 {
 				t.Errorf("parameters %q, %d configuration activities", params, configures)
