@@ -2558,6 +2558,36 @@ func TestPhoneSettingsLanguage(t *testing.T) {
 	app.Find("id:settings-general-language >> text:跟随系统")
 }
 
+func TestPhoneLocalHistory(t *testing.T) {
+	if runtime.GOOS != "ios" {
+		t.Skip("iOS Gallery uses local history instead of analytics")
+	}
+	app := startPhone(t)
+	openPhone(app, "System")
+	app.ScrollIntoView("role:button log.Printf")
+	app.Settle()
+	app.Screenshot("LocalSystem")
+	if app.Exists("role:button http.Get") {
+		t.Error("the iOS system demo still uses Go HTTP")
+	}
+	app.Back()
+	openTab(app, settingsTab())
+	app.Settle()
+	app.Screenshot("LocalHistory")
+	if app.Exists("id:usage-statistics") || statsBuild {
+		t.Error("unexpected usage reporting on iOS")
+	}
+	if names, _ := app.Storage().GetItem(recentKey); !strings.Contains(names, "System") {
+		t.Fatal("the visited demo was not saved")
+	}
+	app.Press("id:settings-clear-recent")
+	if _, ok := app.Storage().GetItem(recentKey); ok {
+		t.Error("cleared history still stored")
+	}
+	app.Press("id:settings-recent")
+	app.Find("id:recent-empty")
+}
+
 // TestPhonePreferences checks the touch targets and privacy setting on a phone.
 func TestPhonePreferences(t *testing.T) {
 	if nsgotest.Target() != "android" {
@@ -2588,13 +2618,19 @@ func TestPhonePreferences(t *testing.T) {
 	app.Press("id:settings-recent")
 	app.Find("id:recent-page")
 	openTab(app, settingsTab())
-	app.Press("id:usage-statistics")
-	if value, _ := app.Storage().GetItem(statsKey); value != "off" {
-		t.Errorf("usage statistics preference = %q, want off", value)
-	}
-	app.Press("id:usage-statistics")
-	if _, ok := app.Storage().GetItem(statsKey); ok {
-		t.Error("usage statistics did not return to the default")
+	if runtime.GOOS == "ios" {
+		if app.Exists("id:usage-statistics") {
+			t.Error("unexpected usage control")
+		}
+	} else {
+		app.Press("id:usage-statistics")
+		if value, _ := app.Storage().GetItem(statsKey); value != "off" {
+			t.Errorf("usage statistics preference = %q, want off", value)
+		}
+		app.Press("id:usage-statistics")
+		if _, ok := app.Storage().GetItem(statsKey); ok {
+			t.Error("usage statistics did not return to the default")
+		}
 	}
 	app.Press("id:theme-2")
 	app.Settle()

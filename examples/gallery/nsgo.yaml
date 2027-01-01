@@ -1,7 +1,7 @@
 name: NSGoGallery
 id: dev.nsgo.gallery
 version: 1.0.0
-build_number: 4
+build_number: 5
 
 dev:
   target: native

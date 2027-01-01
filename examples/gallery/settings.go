@@ -1,6 +1,7 @@
 package main
 
 import (
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -51,6 +52,9 @@ func (g *gallery) settingsCategories(cx *core.Scope) []ui.SettingsCategory {
 			Keywords: []string{"color", "palette", locales.ColorThemeDefault(cx), locales.ColorThemeWarmDusk(cx)},
 			Control:  g.colorThemeSelect(cx),
 		}}}}}}
+	if runtime.GOOS == "ios" {
+		return categories
+	}
 	return append(categories, ui.SettingsCategory{ID: "help", Title: locales.SettingsHelp(cx), Icon: lucide.CircleQuestionMark,
 		Groups: []ui.SettingsGroup{{ID: "stats", Title: locales.SettingsStats(cx), Items: []ui.SettingsItem{{
 			ID: "send", Title: locales.SettingsStatsSend(cx), Description: locales.SettingsStatsDetail(cx),
@@ -109,9 +113,20 @@ func (g *gallery) settingsPage(cx *core.Scope) core.Node {
 				return "0"
 			}, Style: core.Style{FontSize: 15, Color: catalogSecondary}},
 			core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: catalogSecondary}}))}}
-	stats := core.VStack(core.Style{Gap: 8},
-		core.VStack(group, recent, divider(), preferenceRow(tr.SettingsStatsSend(), lucide.ChartNoAxesColumn, core.RGB(0x3673c4), statsSwitch(cx))),
-		core.Text{Content: tr.SettingsStatsDetail(), Style: core.Style{Margin: core.Symmetric(0, 14), FontSize: 13, LineHeight: 18, Color: catalogSecondary}})
+	var activity core.Node
+	if runtime.GOOS == "ios" {
+		clear := core.Dynamic(func(*core.Scope) core.Node {
+			if g.recent.Get() == "" {
+				return core.Group{}
+			}
+			return core.VStack(core.Style{}, divider(), core.View{TestID: "settings-clear-recent", Role: core.RoleButton, Label: tr.MenusClearRecent(), OnPress: func(core.PressEvent) { g.clearRecent() }, Children: []core.Node{preferenceRow(tr.MenusClearRecent(), lucide.Trash, core.RGB(0xc54936), core.Group{})}})
+		})
+		activity = core.VStack(group, recent, clear)
+	} else {
+		activity = core.VStack(core.Style{Gap: 8},
+			core.VStack(group, recent, divider(), preferenceRow(tr.SettingsStatsSend(), lucide.ChartNoAxesColumn, core.RGB(0x3673c4), statsSwitch(cx))),
+			core.Text{Content: tr.SettingsStatsDetail(), Style: core.Style{Margin: core.Symmetric(0, 14), FontSize: 13, LineHeight: 18, Color: catalogSecondary}})
+	}
 	link := func(id, label, url string, icon func() *core.SVG, color core.Color) core.Node {
 		return core.View{TestID: id, Role: core.RoleLink, Label: label, OnPress: func(core.PressEvent) { cx.OpenURL(url, nil) },
 			Children: []core.Node{preferenceRow(label, icon, color, core.Icon{SVGFunc: lucide.ExternalLink, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: catalogSecondary}})}}
@@ -127,7 +142,7 @@ func (g *gallery) settingsPage(cx *core.Scope) core.Node {
 	footer := core.HStack(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 7, Margin: core.Edges{Top: 4}},
 		core.Image{Source: core.ImageSource{Data: logoPNG}, ElementsHidden: true, Style: core.Style{Width: core.Pt(20), Height: core.Pt(20)}},
 		core.Text{Content: strings.TrimSpace("NSGo Gallery " + version), Style: core.Style{FontSize: 13, Color: catalogSecondary}})
-	return catalogScroll(cx, "settings-surface", []core.Node{appearancePreviews(cx), general, stats, links, footer})
+	return catalogScroll(cx, "settings-surface", []core.Node{appearancePreviews(cx), general, activity, links, footer})
 }
 
 // Previews use both palettes of the current theme. System splits the sample down the middle.

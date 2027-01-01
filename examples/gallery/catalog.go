@@ -29,6 +29,11 @@ func (g *gallery) rememberRecent(name string) {
 	g.root.Storage().SetItem(recentKey, value)
 }
 
+func (g *gallery) clearRecent() {
+	g.root.Storage().RemoveItem(recentKey)
+	g.recent.Set("")
+}
+
 func (g *gallery) recentPage(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	body := core.Dynamic(func(cx *core.Scope) core.Node {
@@ -45,10 +50,7 @@ func (g *gallery) recentPage(cx *core.Scope) core.Node {
 			}}
 		}
 		return core.VStack(core.Style{Gap: 14}, g.catalogRows(tr, demos, "recent-"),
-			ui.Button{Text: tr.MenusClearRecent(), Variant: ui.ButtonSecondary, TestID: "clear-recent", OnPress: func() {
-				g.root.Storage().RemoveItem(recentKey)
-				g.recent.Set("")
-			}})
+			ui.Button{Text: tr.MenusClearRecent(), Variant: ui.ButtonSecondary, TestID: "clear-recent", OnPress: g.clearRecent})
 	})
 	return catalogScroll(cx, "recent-scroll", []core.Node{g.catalogSearch(tr, "recent"), body})
 }
