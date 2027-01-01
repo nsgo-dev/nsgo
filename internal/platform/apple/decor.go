@@ -72,6 +72,8 @@ type decor struct {
 	// filtered says the layer has Core Animation filters on iOS
 	// (layoutFilters), which a style without them takes off.
 	filtered bool
+	// faded says a filter scaled the layer's opacity on iOS (layoutFilters), which a style without that filter gives back.
+	faded bool
 	// keyframes is the animation the layer runs, made for a box of
 	// keyframedAt and base opacity keyframedOpacity, begun at keyframedSince on Core Animation's clock.
 	keyframes        driver.KeyframeAnimation
@@ -993,9 +995,9 @@ func (d *decor) layoutFilters(layer objc.ID, filters []driver.Filter) {
 	if runtime.GOOS == "ios" {
 		// A color matrix that only scales alpha is the layer's opacity,
 		// which needs no offscreen pass.
-		if color && scalesAlphaOnly(m) {
-			layer.Send(selSetOpacity, float32(d.vs.Opacity*m[18]))
-			color = false
+		if faded := color && scalesAlphaOnly(m); faded || d.faded {
+			layer.Send(selSetOpacity, LayerOpacity(&d.vs))
+			color, d.faded = color && !faded, faded
 		}
 		if !color && blur == 0 && !d.filtered {
 			return
