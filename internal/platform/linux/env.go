@@ -787,16 +787,22 @@ func activityCallback(object, pspec, data uintptr) {
 				w.selectingActive = true
 			}
 			if w.kind == driver.SurfacePanel && w.hideOnBlur && w.visible && w.focused && !active {
-				w.visible = false
-				gtkWidgetSetVisible(w.win, 0)
-				if w.engine != nil {
-					w.engine.Dispatch(driver.Event{Kind: driver.EventWindowHidden})
-				}
+				w.hideBlurredPanel()
 			}
 			w.updateEnvironment()
 		}
 		return true
 	})
+}
+
+// hideBlurredPanel hides a HideOnBlur panel that lost the focus and tells the app.
+func (w *window) hideBlurredPanel() {
+	w.cancelPanelFrame()
+	w.visible = false
+	gtkWidgetSetVisible(w.win, 0)
+	if w.engine != nil {
+		w.engine.Dispatch(driver.Event{Kind: driver.EventWindowHidden})
+	}
 }
 
 // updateEnvironment reads the environment again and reports it when it

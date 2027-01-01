@@ -1047,6 +1047,10 @@ func (w *window) setFrame(f driver.WindowFrame) {
 		w.frameState.resize = &frameResize{position: position, size: driver.Size{Width: driver.Points(wantWidth), Height: driver.Points(wantHeight)}}
 	}
 	gtkWindowSetDefaultSize(w.win, width, height)
+	if w.fitWidth > 0 && w.fitHeight > 0 {
+		// The size a fitted panel reports and next shows at.
+		w.fitWidth, w.fitHeight = width, height
+	}
 	if f.Move {
 		if w.kind == driver.SurfacePanel {
 			w.panelFramed = true
@@ -1095,6 +1099,7 @@ func (w *window) setConstraints(c driver.WindowConstraints) {
 	if w.win == 0 {
 		return
 	}
+	w.finishPanelSize()
 	size := c.Clamp(w.restoredContent())
 	w.chrome.constraints = c
 	w.updateWindowLimits()

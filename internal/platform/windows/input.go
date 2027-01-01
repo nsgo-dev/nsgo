@@ -1430,6 +1430,24 @@ func revealAxis(offset, length, from, size driver.Points) driver.Points {
 	return offset
 }
 
+// hideBlurredPanel hides a HideOnBlur panel that lost the focus, marks the tray icon that showed it and tells the app.
+func (w *window) hideBlurredPanel() {
+	w.cancelPanelFrame()
+	w.visible = false
+	showWindow.Call(w.hwnd, swHide)
+	tray := w.blurTray
+	if tray == 0 {
+		tray = w.anchor
+	}
+	w.blurTray = 0
+	if w.hostWindow != nil && tray != 0 {
+		w.hostWindow.panelBlurred(tray)
+	}
+	if w.engine != nil {
+		w.engine.Dispatch(driver.Event{Kind: driver.EventWindowHidden})
+	}
+}
+
 // windowFocus follows the window getting or losing the keyboard: the focused field keeps the focus, without a caret while the window is inactive, and the keys held come up, as their ups go elsewhere now (including into a page's WebView2, which takes the native focus from the window).
 func (w *window) windowFocus(focused bool) {
 	w.inactive = !focused
@@ -1442,20 +1460,7 @@ func (w *window) windowFocus(focused bool) {
 	if focused {
 		w.focused = true
 	} else if w.kind == driver.SurfacePanel && w.hideOnBlur && w.visible && w.focused {
-		w.cancelPanelFrame()
-		w.visible = false
-		showWindow.Call(w.hwnd, swHide)
-		tray := w.blurTray
-		if tray == 0 {
-			tray = w.anchor
-		}
-		w.blurTray = 0
-		if w.hostWindow != nil && tray != 0 {
-			w.hostWindow.panelBlurred(tray)
-		}
-		if w.engine != nil {
-			w.engine.Dispatch(driver.Event{Kind: driver.EventWindowHidden})
-		}
+		w.hideBlurredPanel()
 	}
 	if focused {
 		if !w.updateIME() && w.imeState.enabled {

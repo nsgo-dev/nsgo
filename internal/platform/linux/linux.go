@@ -203,6 +203,7 @@ type window struct {
 	anchorBounds            driver.Bounds
 	panelSide               driver.WindowPlacement
 	panelFramed             bool
+	panelMotion             panelMotion
 	panelOrigin             driver.Point
 	panelAlign              driver.WindowAlign
 	// level is the level SetWindowLevel last asked for, which X11 asks the window manager for again as the window maps once levelWatched.
@@ -3024,12 +3025,17 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 		}
 	case driver.WindowHide:
 		w.endFloatingDrag()
+		w.cancelPanelFrame()
 		w.visible = false
 		gtkWidgetSetVisible(w.win, 0)
 		w.releaseServerDecorations()
 		// GTK may leave the hidden window's is-active set, so its focus loss is not notified: read every window's focus again now.
 		activityCallback(0, 0, 0)
 	case driver.WindowSetFrame:
+		if w.kind == driver.SurfacePanel {
+			w.framePanel(c.Frame, false)
+			break
+		}
 		w.setFrame(c.Frame)
 	case driver.WindowOrderFront:
 		w.focused = false
@@ -3043,13 +3049,14 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 		}
 	case driver.WindowFitSize:
 		if w.kind == driver.SurfacePanel {
-			w.fitPanel(c.Frame.Width, c.Frame.Height)
+			w.framePanel(c.Frame, true)
 		}
 	case driver.WindowSetAnchor:
 		if w.kind == driver.SurfacePanel {
 			w.anchorBounds, w.panelSide, w.panelAlign = c.AnchorBounds, c.Placement, c.Align
 			if c.Placement != driver.WindowPlaceDefault {
 				w.panelFramed = false
+				w.finishPanelSize()
 			}
 			if w.visible && w.panelSide != driver.WindowPlaceDefault && !w.placePanel() {
 				w.placementFailed()

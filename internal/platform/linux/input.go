@@ -1624,6 +1624,7 @@ func (w *window) beginWindowDrag(button uint32, device uintptr, at driver.Point)
 
 // moveWindow hands the pointer to the window manager, which moves the window from where the press went down.
 func (w *window) moveWindow() {
+	w.cancelPanelFrame()
 	m := w.windowMove
 	w.windowMove = nil
 	if w.kind == driver.SurfacePanel && w.floating {

@@ -482,8 +482,8 @@ type WindowFrame struct {
 	X, Y          Points
 	Move          bool
 	Width, Height Points
-	// Animated eases frames of visible panels on macOS and Windows, unless
-	// reduced motion is on. Other macOS windows use AppKit's resize animation.
+	// Animated eases frames of visible desktop panels, unless reduced motion is
+	// on; a Wayland toplevel eases its size alone. Other macOS windows use AppKit's resize animation.
 	Animated bool
 }
 

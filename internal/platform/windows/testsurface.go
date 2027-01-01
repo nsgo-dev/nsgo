@@ -307,7 +307,7 @@ func (t *testSurface) mouseButtonStep(at driver.Point, button driver.MouseButton
 	return nil
 }
 
-// BlurWindow implements testhost.BlurWindowSurface, releasing held keys and mouse buttons as WM_KILLFOCUS does.
+// BlurWindow implements testhost.BlurWindowSurface, releasing held keys and mouse buttons and hiding a HideOnBlur panel as WM_KILLFOCUS does.
 func (t *testSurface) BlurWindow() error {
 	t.onMain(func() {
 		t.w.releaseKeys()
@@ -315,6 +315,10 @@ func (t *testSurface) BlurWindow() error {
 			t.heldButtons = 0
 			t.w.held &^= winAllMouseButtonBits
 			t.w.releaseMouseButtons()
+		}
+		// Whether or not the desktop gave the panel the focus, as a test in the background never has it.
+		if t.w.opts.test != nil && t.w.kind == driver.SurfacePanel && t.w.hideOnBlur && !t.w.noActivate && t.w.visible {
+			t.w.hideBlurredPanel()
 		}
 	})
 	return nil
