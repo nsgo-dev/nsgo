@@ -2443,6 +2443,27 @@ func TestSystemBattery(t *testing.T) {
 	app.Screenshot("system-battery")
 }
 
+func TestAppleGalleryPermissions(t *testing.T) {
+	if runtime.GOOS != "ios" && runtime.GOOS != "darwin" {
+		t.Skip("Apple permission prompts require a usage description")
+	}
+	var app *nsgotest.App
+	if runtime.GOOS == "ios" {
+		app = startPhone(t)
+		openPhone(app, "System")
+	} else {
+		app = startDesktop(t)
+		open(app, "System")
+	}
+	app.ScrollIntoView("id:permission-location")
+	app.Settle()
+	app.Screenshot("GalleryPermissions")
+	if app.Exists("id:request-tracking") || app.Exists("id:permission-tracking") {
+		t.Error("Gallery must not offer tracking authorization")
+	}
+	app.Find("id:request-location")
+}
+
 func TestSystemPermissions(t *testing.T) {
 	headless(t)
 	app := startDesktop(t)

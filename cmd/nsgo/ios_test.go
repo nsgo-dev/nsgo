@@ -257,6 +257,9 @@ func TestGalleryStoreIdentity(t *testing.T) {
 	if p.Name != "NSGoGallery" {
 		t.Errorf("Gallery bundle name = %q, want NSGoGallery", p.Name)
 	}
+	if _, ok := p.Apple.Info["NSUserTrackingUsageDescription"]; ok {
+		t.Error("Gallery does not track users and must not declare a tracking purpose")
+	}
 	names, err := p.appNames()
 	if err != nil {
 		t.Fatal(err)
