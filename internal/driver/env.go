@@ -145,7 +145,7 @@ type Environment struct {
 	CanQuickLook bool
 	// CanDockPanels says the backend can attach panels to a display's usable edge.
 	CanDockPanels bool
-	// PopupMaterials says a view with a backdrop blur and a BackdropMaterial in a popup shown past its window draws the system's material of what is behind the popup: macOS, Windows 11 or later, and Linux compositors that blur behind popups.
+	// PopupMaterials says a view with a backdrop blur and a BackdropMaterial in a popup shown past its window draws the system's material of what is behind the popup: macOS, Windows 11 or later while it draws transparency effects, and Linux compositors that blur behind popups.
 	PopupMaterials bool
 	// WindowCapabilities describes what desktop windows and panels the app opens can do on this platform and session, known from startup even in the app's own hidden surface or a tray icon's.
 	WindowCapabilities WindowCapabilities

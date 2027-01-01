@@ -3929,6 +3929,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		w.displayChanged()
 		resetDisplayModes()
 		invalidateRenderingParams()
+		fastEffects.known = false
 		for _, other := range windows {
 			if other.engine != nil {
 				other.updateEnvironment()

@@ -295,7 +295,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		WindowFrame:           w.windowFrame(),
 		NativeWindow:          w.nativeWindow(),
 		CanDockPanels:         !w.embedded,
-		PopupMaterials:        hostBackdrops(),
+		PopupMaterials:        popupMaterials(w),
 		WindowCapabilities:    w.windowCapabilities(),
 		Lifecycle:             w.lifecycle(),
 		LowPowerMode:          lowPowerMode(),
@@ -666,6 +666,10 @@ func (w *window) updateEnvironment() {
 	redock := w.dock.Edge != driver.WindowPlaceDefault && w.visible && !slices.Equal(env.Displays, w.env.Displays)
 	wasReduced := w.motionReduced()
 	lifecycleChanged := env.Lifecycle != w.env.Lifecycle
+	if env.PopupMaterials != w.env.PopupMaterials && len(w.overlayPopups) > 0 {
+		// The popups take or drop the system's blur.
+		w.redrawAll()
+	}
 	w.env = env
 	if lifecycleChanged {
 		w.followCursorPlay()
