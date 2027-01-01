@@ -33,6 +33,7 @@ func TestDockedKeyboardKeepsEndFrameAndRestoresAccessoryOnDismiss(t *testing.T) 
 	insetKeys := keyboardRect{0, 178, 874, 204}
 	safeArea := keyboardRect{0, 382, 874, 20}
 	full := keyboardRect{0, 130, 874, 272}
+	insetGuide := keyboardRect{0, 182, 874, 220}
 
 	check := func(name string, frame keyboardRect, dur time.Duration, guide keyboardRect, want driver.Points, wantOK bool) {
 		t.Helper()
@@ -45,6 +46,8 @@ func TestDockedKeyboardKeepsEndFrameAndRestoresAccessoryOnDismiss(t *testing.T) 
 	check("animated with full guide keeps target", keys, 250*time.Millisecond, full, 224, true)
 	check("zero-duration restores accessory height", keys, 0, full, 272, true)
 	check("zero-duration inset keys restores accessory", insetKeys, 0, full, 272, true)
+	// UIKit posts this one right after a turn to landscape on iOS 26.
+	check("zero-duration above the docked guide", keys, 0, insetGuide, 220, true)
 	check("zero-duration with safeArea guide keeps frame", keys, 0, safeArea, 224, true)
 	check("off-window frame", keyboardRect{874, 178, 874, 224}, 0, full, 0, false)
 }

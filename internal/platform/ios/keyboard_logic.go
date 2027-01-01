@@ -88,10 +88,11 @@ func keyboardInset(window, bounds, frame keyboardRect, duration time.Duration, g
 		return 0, false
 	}
 	height := bottomOverlap(bounds, frame)
-	// After a modal dismisses, a zero-duration frame can omit the accessory
-	// still covered by the docked guide. Animated frames describe the target.
+	// A keyboard that is there already, as after a turn or as a modal dismisses, comes with a zero-duration frame, which can omit its accessory or, on iOS 26, reach 4 points above it. It settles at the docked guide's height (keyboardState.settle), so that is its height from the start. Animated frames describe the target.
 	if height > 0 && duration == 0 {
-		return max(height, dockedGuideInset(bounds, guide, safeBottom)), true
+		if docked := dockedGuideInset(bounds, guide, safeBottom); docked > 0 {
+			return docked, true
+		}
 	}
 	return height, true
 }
