@@ -1170,6 +1170,8 @@ final class Protocol {
     static final int VIEW_DRAG_FORBIDDEN = 1;
     static final int VIEW_DRAG_ACCEPT = 2;
     static final int EVENT_WEB_FULL_SCREEN = 56;
+    /** A page's new-window request: its URL as the text, and whether the user's press made it as finished. */
+    static final int EVENT_WEB_OPEN_WINDOW = 31;
 
     // Non-mask event kinds (>= 64), as in internal/driver/events.go.
     static final int EVENT_BACK = 64;

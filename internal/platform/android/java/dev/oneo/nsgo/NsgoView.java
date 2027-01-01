@@ -9737,6 +9737,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                         webFiles.choose(activity(), params, answer);
                     }
 
+                    @Override public void openWindow(String url, boolean userInitiated) {
+                        event(Protocol.EVENT_WEB_OPEN_WINDOW, n.id, 0, 0, 0, url, 0, 0, 0, 0, 0, 0, 0, null,
+                                0, 0, false, "", userInitiated);
+                    }
+
                     @Override public void fullScreen(boolean active) {
                         webFullScreen(n, active);
                     }
@@ -10400,6 +10405,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      */
     private void events(Node n, long mask) {
         n.events = mask;
+        if (n.web != null) n.web.opensWindows(n.has(Protocol.EVENT_WEB_OPEN_WINDOW));
         View view = n.view;
         boolean press = n.has(Protocol.EVENT_PRESS);
         boolean longPress = n.has(Protocol.EVENT_LONG_PRESS);

@@ -849,6 +849,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 						ev.Data = request
 					}
 				}
+			case driver.EventWebOpenWindow:
+				ev.Data, ev.Text, ev.Finished = driver.WebWindowRequest{URL: ev.Text, UserInitiated: ev.Finished}, "", false
 			case driver.EventMessage:
 				// WebNode takes only the top frame's, with the URL of its page.
 				ev.Origin, ev.URL, ev.MainFrame = driver.WebOrigin(data), data, true

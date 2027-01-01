@@ -90,12 +90,9 @@ type WebView struct {
 	// state as it starts loading, finishes and navigates.
 	OnLoadStart func(WebNavigation)
 	OnLoad      func(WebNavigation)
-	// OnNavigationStateChange also reports same-document history and title changes on macOS, iOS and Linux.
+	// OnNavigationStateChange also reports same-document history and title changes, everywhere but on the web.
 	OnNavigationStateChange func(WebNavigation)
-	// OnOpenWindow receives a page's new-window request on macOS, iOS,
-	// Windows and Linux. It may load the URL in this view or open it
-	// elsewhere. The platform creates no window, even without a callback, so
-	// window.open returns null to the page whatever the app does.
+	// OnOpenWindow receives a page's new-window request, everywhere but on the web. It may load the URL in this view or open it elsewhere. The platform creates no window, even without a callback, so window.open returns null to the page whatever the app does. On Android the page gets a window that closes at once, and without a callback a link to a new window opens in this view.
 	OnOpenWindow func(WebWindowRequest)
 	// OnFullScreenChange hears that a page put an element in full screen (Element.requestFullscreen, such as a video player's button), and that it left, by document.exitFullscreen, Escape or the system. The element covers the screen in a window of the engine's own on macOS and iOS. On Windows and Linux the app's window goes full screen while the element fills only the view, so make the view fill the window from true to false. On the web the browser shows it. On Android the element covers the activity's window with the system bars hidden, or the overlay the view is in, until the page, Back or Escape ends it, or the view hides, leaves or loses its process. HarmonyOS fills the view with the element and reports nothing.
 	OnFullScreenChange func(full bool)
