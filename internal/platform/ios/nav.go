@@ -1721,6 +1721,11 @@ func (s *surface) isControllerTransitionActive(c objc.ID) bool {
 	return false
 }
 
+// sheetPresenter is the controller that shows sheet controller ctrl over itself, or 0 when it does not show.
+func (s *surface) sheetPresenter(ctrl objc.ID) objc.ID {
+	return presenterOf(s.uiWindow().Send(sel("rootViewController")), ctrl, func(c objc.ID) objc.ID { return c.Send(sel("presentedViewController")) })
+}
+
 // requeueOrphanedSheets re-presents any still-open sheet whose underlying
 // presenting sheet was dismissed beneath it.
 func (s *surface) requeueOrphanedSheets() {
@@ -1738,7 +1743,7 @@ func (s *surface) requeueOrphanedSheets() {
 		if s.sheets.hasPendingPresent(ctrl) || s.sheets.hasPendingDismiss(ctrl) {
 			continue
 		}
-		if ctrl.Send(sel("presentingViewController")) != 0 || objc.Send[bool](ctrl, sel("isBeingPresented")) {
+		if s.sheetPresenter(ctrl) != 0 || objc.Send[bool](ctrl, sel("isBeingPresented")) {
 			continue
 		}
 		delete(sheets, ctrl)
@@ -1792,12 +1797,7 @@ func (s *surface) stepSheets() {
 				func(c objc.ID) objc.ID { return c.Send(sel("transitionCoordinator")) },
 			)
 		},
-		presentingOf: func(ctrl objc.ID) objc.ID {
-			if ctrl == 0 {
-				return 0
-			}
-			return ctrl.Send(sel("presentingViewController"))
-		},
+		presentingOf: s.sheetPresenter,
 		controllerBusy: func(ctrl objc.ID) (bool, objc.ID) {
 			if ctrl == 0 {
 				return false, 0
