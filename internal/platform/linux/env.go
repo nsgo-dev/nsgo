@@ -953,6 +953,7 @@ func windowStateCallback(window, pspec, data uintptr) {
 		w.chrome.fullScreenRequest = nil
 		w.syncMenuBar()
 	}
+	w.placePending()
 	if w.win != 0 && gtkWidgetGetVisible(w.win) == 0 {
 		if w.visible && w.parentVisible() {
 			w.visible = false

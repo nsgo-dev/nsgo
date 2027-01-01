@@ -728,8 +728,11 @@ func start(app engine.App, opts Options) (*window, error) {
 	}
 	startUIFont()
 	w := newWindow(opts, false)
+	var frame driver.WindowFrame
 	if !opts.Hidden {
-		w.devFrame.restore(&opts)
+		if frame = w.devFrame.restore(frame); frame.Width > 0 && frame.Height > 0 {
+			opts.Width, opts.Height = frame.Width, frame.Height
+		}
 	}
 	w.primary, w.app, w.opts = true, app, opts
 	w.createWindow(opts)
@@ -740,6 +743,9 @@ func start(app engine.App, opts Options) (*window, error) {
 		if opts.Maximized {
 			w.setMaximized(true)
 		}
+	}
+	if frame.Width > 0 && frame.Height > 0 {
+		w.setFrame(w.reachableFrame(frame))
 	}
 	w.devFrame.start(w)
 	w.env = w.environmentLazy()
@@ -830,6 +836,12 @@ func (w *window) startEngine(app engine.App, opts Options, size driver.Size) {
 // openSurface creates a window on GTK's existing main loop and attaches its tree to the root engine. Panels use a borderless GTK window and can hide on blur; one that never takes the focus is an unmanaged X11 window on X11 (panel.go), and tray anchoring remains separate work.
 func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	opts := w.opts
+	var devFrame devWindowFrame
+	if cfg.Main {
+		if cfg.Frame = devFrame.restore(cfg.Frame); cfg.Frame.Width > 0 && cfg.Frame.Height > 0 {
+			cfg.Width, cfg.Height = cfg.Frame.Width, cfg.Frame.Height
+		}
+	}
 	if cfg.Title != "" {
 		opts.Title = cfg.Title
 	}
@@ -858,7 +870,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 		opts.Hidden = true
 	}
 	child := newWindow(opts, false)
-	child.surfaceID = cfg.ID
+	child.surfaceID, child.devFrame = cfg.ID, devFrame
 	// The engine pins the environment of every surface it attaches, so a window reads its reduced motion as the app does: a test's pin, not the machine's setting.
 	child.envPin = w.envPin
 	if cfg.ParentMain {
@@ -912,8 +924,12 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 		}
 	}
 	if cfg.Frame.Move || cfg.Frame.Width > 0 || cfg.Frame.Height > 0 {
+		if normalWindow {
+			cfg.Frame = child.reachableFrame(cfg.Frame)
+		}
 		child.setFrame(cfg.Frame)
 	}
+	child.devFrame.start(child)
 	child.setPointerEvents(cfg.PointerEvents)
 	child.env = child.environmentLazy()
 	child.refreshMaterial()
@@ -1586,6 +1602,7 @@ func (w *window) shutdown(forced bool) {
 		return
 	}
 	w.closePopups()
+	w.devFrame.close()
 	w.closing.Store(true)
 	w.cancelPinchTimeout()
 	w.stopCaretBlink()

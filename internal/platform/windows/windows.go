@@ -1051,10 +1051,7 @@ func startRun(app engine.App, opts Options) (w *window, end func()) {
 		w.placeAt(frameToPlace)
 	}
 	if fullScreen {
-		w.toggleFullScreen()
-		// The restored full-screen window is still hidden. Its saved
-		// regular style is the one it takes after showing.
-		w.chrome.savedStyle |= wsVisible
+		w.enterFullScreenHidden()
 	}
 	// A hidden root is no window the app shows: the main window the app opens takes it.
 	w.maximizeFirst = opts.Maximized && !opts.Hidden && !fullScreen && !opts.Constraints.NoMaximize
@@ -1245,6 +1242,12 @@ func (w *window) placeNew(width, height driver.Points, fit bool) {
 	setWindowPos.Call(w.hwnd, 0, uintptr(x), uintptr(y), uintptr(cx), uintptr(cy), swpNoZOrder|swpNoActivate)
 }
 
+// enterFullScreenHidden has a window that has yet to show open in full screen. The regular style it saves is the one it takes as it leaves, shown by then.
+func (w *window) enterFullScreenHidden() {
+	w.toggleFullScreen()
+	w.chrome.savedStyle |= wsVisible
+}
+
 // placeAt moves the new window to frame f, kept on the monitor nearest it.
 // That monitor's scale may be another one than the window started with.
 func (w *window) placeAt(f driver.WindowFrame) {
@@ -1415,6 +1418,12 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	if cfg.Height > 0 {
 		opts.Height = cfg.Height
 	}
+	var devFrame devWindowFrame
+	var fullScreen bool
+	if cfg.Main {
+		cfg.Frame, fullScreen = devFrame.restore(cfg.Frame)
+		fullScreen = fullScreen && !cfg.Hidden
+	}
 	opts.Frame, opts.Material, opts.Constraints, opts.Hidden = cfg.Frame, cfg.Material, cfg.Constraints, cfg.Hidden
 	// A window or a panel is transparent of its own choice, a panel drawing its own corners and shadow (applyBare), and only a window is off the taskbar of its own, as a panel never shows there.
 	opts.Transparent, opts.NoShadow, opts.SkipTaskbar = cfg.Transparent && (cfg.Kind == driver.SurfaceWindow || cfg.Kind == driver.SurfacePanel), cfg.NoShadow,
@@ -1429,7 +1438,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 		opts.Hidden = true
 	}
 	child := newWindow(opts)
-	child.surfaceID = cfg.ID
+	child.surfaceID, child.devFrame = cfg.ID, devFrame
 	// The engine pins the environment of every surface it attaches, so a window reads its reduced motion as the app does: a test's pin, not the machine's setting.
 	child.envPin = w.envPin
 	if cfg.ParentMain {
@@ -1499,6 +1508,9 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 		if opts.Frame.Move {
 			child.placeAt(opts.Frame)
 		}
+		if fullScreen {
+			child.enterFullScreenHidden()
+		}
 	} else if cfg.Kind == driver.SurfacePanel && opts.Frame.Move && cfg.Dock.Edge == driver.WindowPlaceDefault {
 		if dpi, _, _ := getDpiForWindow.Call(hwnd); dpi != 0 {
 			child.scale = float64(dpi) / 96
@@ -1523,7 +1535,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	if cfg.ExcludeFromCapture && child.canExcludeFromCapture() {
 		child.setExcludedFromCapture(true)
 	}
-	child.maximizeFirst = opts.Maximized && !opts.Constraints.NoMaximize
+	child.maximizeFirst = opts.Maximized && !fullScreen && !opts.Constraints.NoMaximize
 	hearTaskbarButton(hwnd)
 	child.updateIME()
 	child.configureGestures()
@@ -1560,6 +1572,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	child.engine.Resize(driver.Size{Width: size.X, Height: size.Y}, driver.Geometry{})
 	child.engine.SetEnvironment(child.env)
 	child.reportFrameWindow()
+	child.devFrame.start(child)
 	// Shown with its first batch (presentFirst), as on macOS, and only while its owner shows.
 	child.showFirst.arm(opts.Hidden || !child.parentVisible())
 	if opts.TitleBar == driver.TitleBarHidden {
@@ -4575,6 +4588,7 @@ func (w *window) onDestroy(hwnd uintptr) {
 	}
 	w.destroyed = true
 	w.destroying = true
+	w.devFrame.close()
 	w.imeSettled()
 	w.followRawKeys()
 	w.clearEmojiPending()

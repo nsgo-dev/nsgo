@@ -2154,7 +2154,7 @@ func (s *surface) requestRefresh() {
 }
 
 func (s *surface) reportFrameWindow(env driver.Environment) {
-	s.devFrame.record(env)
+	s.devFrame.record(s, env)
 	window := s.window != 0 && s.kind != driver.SurfaceTrayIcon
 	s.engine.SetFrameWindow(window && env.Lifecycle != driver.LifecycleBackground,
 		window && (objc.Send[bool](s.window, sel("isKeyWindow")) || overlayPanelKey(s) || s.opensKey()))
