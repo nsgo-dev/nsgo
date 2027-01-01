@@ -283,7 +283,11 @@ func TestColorThemeChosen(t *testing.T) {
 		t.Fatalf("page = %x, want the default background", got)
 	}
 	app.Press("id:color-theme")
-	app.Press("id:color-theme-1")
+	if len(app.PopupMenu) != 0 {
+		app.ChoosePopup("Warm Dusk")
+	} else {
+		app.Press("id:color-theme-1")
+	}
 	if got, _ := app.Storage().GetItem(colorThemeKey); got != warmDusk {
 		t.Fatalf("kept %q, want %q", got, warmDusk)
 	}
@@ -2551,10 +2555,16 @@ func TestPhoneSettingsLanguage(t *testing.T) {
 	openTab(app, settingsTab())
 	app.Find("id:settings-general-language >> text:跟随系统")
 	app.Press("id:language")
-	app.Press("text:English")
+	if len(app.PopupMenu) == 0 || !app.PopupMenu[0].Checked {
+		t.Fatal("expected a system language menu with Follow system checked")
+	}
+	app.ChoosePopup("English")
 	app.Find("id:settings-general-language >> text:English")
 	app.Press("id:language")
-	app.Press("text:Follow system")
+	if !slices.ContainsFunc(app.PopupMenu, func(item nsgotest.MenuItem) bool { return item.Label == "English" && item.Checked }) {
+		t.Fatal("the language menu lost its selection")
+	}
+	app.ChoosePopup("Follow system")
 	app.Find("id:settings-general-language >> text:跟随系统")
 }
 
@@ -2586,6 +2596,33 @@ func TestPhoneLocalHistory(t *testing.T) {
 	}
 	app.Press("id:settings-recent")
 	app.Find("id:recent-empty")
+}
+
+// TestPhoneControlSurfaces checks the phone playground and its native settings menu.
+func TestPhoneControlSurfaces(t *testing.T) {
+	iosNavigation(t)
+	app := startPhone(t)
+	openPhone(app, "Button")
+	app.Settle()
+	app.Screenshot("PhoneButton")
+	if height := app.Find("id:control-Icon").Frame.Size.Height; height < 44 {
+		t.Errorf("Icon control row is only %v points tall", height)
+	}
+	if v := app.FindMounted("id:control-Icon >> label:Icon"); v.Component != driver.SwitchComponent {
+		t.Errorf("Icon must be a system switch, got %q", v.Component)
+	}
+	app.Back()
+	openPhone(app, "Text")
+	app.Settle()
+	app.Screenshot("PhoneText")
+	app.Back()
+	openTab(app, settingsTab())
+	app.Press("id:color-theme")
+	app.Settle()
+	app.Screenshot("PhoneColorMenu")
+	if len(app.PopupMenu) != 2 || !app.PopupMenu[0].Checked {
+		t.Fatalf("expected a native menu with the default theme checked, got %v", app.PopupMenu)
+	}
 }
 
 // TestPhonePreferences checks the touch targets and privacy setting on a phone.
