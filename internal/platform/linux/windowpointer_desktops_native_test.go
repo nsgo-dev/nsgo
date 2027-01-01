@@ -43,7 +43,7 @@ export GDK_BACKEND=wayland WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPU
 sway -c "$HOME/sway"
 exit $(cat "$HOME/code")`},
 		{"wayland-gnome", []string{"gnome-shell", "gdbus"}, map[string]string{
-			// Only an extension can turn on the mode whose Eval method moves the pointer.
+			// Only an extension can turn on the mode whose Eval method moves the pointer. The pointer starts in the hot corner, which would open the overview over the windows.
 			".local/share/gnome-shell/extensions/pointer@nsgo.test/metadata.json": `{"uuid": "pointer@nsgo.test", "name": "pointer", "description": "pointer", "shell-version": ["45", "46", "47", "48", "49", "50", "51", "52"]}`,
 			".local/share/gnome-shell/extensions/pointer@nsgo.test/extension.js": `
 export default class { enable() { global.context.unsafe_mode = true; } disable() {} }`,
@@ -52,6 +52,9 @@ export default class { enable() { global.context.unsafe_mode = true; } disable()
 enabled-extensions=['pointer@nsgo.test']
 disable-extension-version-validation=true
 welcome-dialog-last-shown-version='999'
+
+[org/gnome/desktop/interface]
+enable-hot-corners=false
 `}, `
 export GDK_BACKEND=wayland GSETTINGS_BACKEND=keyfile WAYLAND_DISPLAY=nsgo-pointer
 gnome-shell --headless --no-x11 --wayland-display $WAYLAND_DISPLAY --virtual-monitor 1280x800 & shell=$!
@@ -77,7 +80,11 @@ exit $code`},
 				t.Fatal(err)
 			}
 			// Never into what the desktop may have mounted there.
-			t.Cleanup(func() { exec.Command("rm", "-rf", "--one-file-system", runtimeDir).Run() })
+			t.Cleanup(func() {
+				// The desktop's document portal leaves its mount behind.
+				exec.Command("fusermount3", "-u", filepath.Join(runtimeDir, "doc")).Run()
+				exec.Command("rm", "-rf", "--one-file-system", runtimeDir).Run()
+			})
 			for name, content := range d.files {
 				path := filepath.Join(home, name)
 				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
