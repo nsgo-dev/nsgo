@@ -32,15 +32,12 @@ jobs:
     name: Changes
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     uses: ./.github/workflows/changes.yml
-    # Detect shares the test job's Cirun project.
-    with:
-      runner: ${{ vars.NSGO_TEST_RUNNER }}
 
   # The required check test: the whole suite and the native GTK, WebKit, GStreamer, Wayland and D-Bus tests, one runner for all of them.
   test:
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
-    # NSGO_TEST_RUNNER=cirun-linux moves this job to a GCP Spot VM defined in nsgo-dev/.cirun, outside the organization's 20 shared runners; the run ID suffix ties each VM to its job. A value without the cirun- prefix, such as labic-linux, is the whole label: runners.nsgo.dev starts one VM per job by itself. The same holds for the other NSGO_*_RUNNER variables.
-    runs-on: ${{ vars.NSGO_TEST_RUNNER && format(startsWith(vars.NSGO_TEST_RUNNER, 'cirun-') && '{0}--{1}' || '{0}', vars.NSGO_TEST_RUNNER, github.run_id) || 'ubuntu-24.04' }}
+    # Blacksmith's 8 vCPU machine, outside the organization's 20 shared runners; fork pull requests run on it too.
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     container:
       image: ghcr.io/nsgo-dev/ci-linux@sha256:f461a4acd39f3c291efff32b3cd01818e38cd38e83c205a4596d0c78350bbc12
       # SYS_ADMIN + NET_ADMIN + unconfined seccomp/apparmor lets WebKitGTK's bubblewrap create namespaces and configure loopback; SYS_PTRACE lets gdb capture C frames under NSGO_GTK_GDB=1; 2g /dev/shm avoids IPC exhaustion.
@@ -353,8 +350,7 @@ jobs:
     needs: changes
     # It runs when the changes job fails, and skips a docs-only change.
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.code != 'false' }}
-    # NSGO_GALLERY_RUNNER, or else NSGO_TEST_RUNNER, moves this job to a GCP Spot VM defined in nsgo-dev/.cirun (cirun-linux-hz bills a third account's credit); fork pull requests get no repository variables and keep the hosted runner.
-    runs-on: ${{ (vars.NSGO_GALLERY_RUNNER || vars.NSGO_TEST_RUNNER) && format(startsWith(vars.NSGO_GALLERY_RUNNER || vars.NSGO_TEST_RUNNER, 'cirun-') && '{0}--{1}' || '{0}', vars.NSGO_GALLERY_RUNNER || vars.NSGO_TEST_RUNNER, github.run_id) || 'ubuntu-24.04' }}
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     container:
       image: ghcr.io/nsgo-dev/ci-web@sha256:c35d8af58c5989fe70a19bd2201df0cb0e2273960e7b5693e0698556ee128b3a
       # Headless Chromium crashes tabs on Docker's 64 MB /dev/shm default.
@@ -369,11 +365,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # On a Cirun VM it skips the Go cache: restoring its 3.4 GB took three minutes there and saved as much of the gallery's run, which is mostly the tests in Chromium (pull request #4497).
       - name: Set up Go
         uses: ./.github/actions/setup-go
-        with:
-          go-cache: ${{ runner.environment == 'github-hosted' }}
       - name: Build nsgo CLI
         # One binary serves every step below without re-running go tool to resolve and hash ./cmd/nsgo for each step.
         run: |
