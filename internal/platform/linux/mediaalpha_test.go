@@ -81,7 +81,7 @@ func TestPaintedWindowPictureAlpha(t *testing.T) {
 		}
 		var ready bool
 		w.onLoop(t, func() {
-			ready = gtkWidgetGetMapped(w.surface) != 0 && w.input.mode == driver.WindowPointerPainted && named("image") != nil && named("image").source.pic != nil
+			ready = gtkWidgetGetMapped(w.surface) != 0 && w.input.mode == driver.WindowPointerPainted && w.input.set && !w.input.stale && named("image") != nil && named("image").source.pic != nil
 			if withVideo {
 				v := named("video")
 				shown := v != nil && v.video != nil && v.video.firstFrameReady
