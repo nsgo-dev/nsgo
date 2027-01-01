@@ -16,6 +16,7 @@ import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.RectF;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.FileObserver;
 import android.os.Handler;
@@ -359,7 +360,7 @@ public class AppWidgets extends AppWidgetProvider {
         String url = entry == null ? "" : entry.optString("url", "");
         remote.setOnClickPendingIntent(android.R.id.content, open(context, id, url, 0));
         float density = context.getResources().getDisplayMetrics().density;
-        int index = 1;
+        int index = 1, overlays = 0;
         for (WidgetRenderer.Link link : rendered.links) {
             RemoteViews overlay = new RemoteViews(context.getPackageName(), layout);
             RectF r = link.bounds;
@@ -367,7 +368,7 @@ public class AppWidgets extends AppWidgetProvider {
                     Math.max(0, Math.round((width - r.right) * density)), Math.max(0, Math.round((height - r.bottom) * density)));
             overlay.setContentDescription(android.R.id.icon, link.label);
             overlay.setOnClickPendingIntent(android.R.id.icon, link.action.isEmpty() ? open(context, id, link.url, index++) : press(context, link.action));
-            remote.addView(android.R.id.empty, overlay);
+            add(remote, overlay, ++overlays);
         }
         for (WidgetRenderer.Timer timer : rendered.timers) {
             int timerLayout = context.getResources().getIdentifier("nsgo_widget_timer", "layout", context.getPackageName());
@@ -381,8 +382,16 @@ public class AppWidgets extends AppWidgetProvider {
             long base = SystemClock.elapsedRealtime() + timer.date - System.currentTimeMillis();
             overlay.setChronometer(android.R.id.text1, base, null, true);
             overlay.setChronometerCountDown(android.R.id.text1, timer.date > System.currentTimeMillis());
-            remote.addView(android.R.id.empty, overlay);
+            add(remote, overlay, ++overlays);
         }
         return remote;
+    }
+
+    /**
+     * Adds an overlay the launcher keeps, with its bounds, when an update has one at the same place. A new one has none until the launcher's next layout: a tap before it, such as a quick second press of a button whose handler updates the widget, falls through to the background and opens the app, as it still may before Android 12.
+     */
+    private static void add(RemoteViews remote, RemoteViews overlay, int id) {
+        if (Build.VERSION.SDK_INT >= 31) remote.addStableView(android.R.id.empty, overlay, id);
+        else remote.addView(android.R.id.empty, overlay);
     }
 }

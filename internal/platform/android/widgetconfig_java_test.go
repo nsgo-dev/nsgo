@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 // TestWidgetConfigurationsJava runs the runtime's naming of configured widgets' timelines on a JVM against the values package widget's TestConfigurationDir pins, and its moving of configurations to restored widgets' new IDs.
@@ -130,4 +132,19 @@ public final class VerifyWidgetFamilies {
 }
 `
 	runJava(t, "VerifyWidgetFamilies", harness, "WidgetFamilies.java")
+}
+
+// TestWidgetOverlaysStay holds the overlays of a widget's links and buttons to one place that adds them as stable views: as new ones of each update they had no bounds until the launcher's next layout, and a quick second press of a button opened the app. Only a launcher shows the race itself.
+func TestWidgetOverlaysStay(t *testing.T) {
+	testhost.RequireSource(t)
+	src, err := os.ReadFile("java/dev/oneo/nsgo/AppWidgets.java")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(src), ".addView("); n != 1 {
+		t.Errorf("AppWidgets.java calls addView %d times, want once, for systems before addStableView", n)
+	}
+	if !strings.Contains(string(src), "if (Build.VERSION.SDK_INT >= 31) remote.addStableView(") {
+		t.Error("AppWidgets.java adds no stable views")
+	}
 }
