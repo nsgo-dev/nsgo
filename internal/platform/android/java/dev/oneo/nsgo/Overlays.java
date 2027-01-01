@@ -438,10 +438,10 @@ final class Overlays {
         if (!o.hidden && !Settings.canDrawOverlays(first.getContext())) close(o, Protocol.OVERLAY_END_REVOKED);
     }
 
-    /** Starts the service for view's overlay, still open, retrying once a moment later where the system refuses it as its window shows, and ends the overlay if it refuses again. */
+    /** Starts the service for view's overlay, still open, retrying once a moment later where the system refuses it as its window shows, and ends the overlay if it refuses again. One hidden meanwhile waits for its window to show again (visibility), as Android 15 would refuse the service and end an overlay the app only hid. */
     private void start(NsgoView view, boolean retry) {
         Overlay o = open.get(view.surfaceId());
-        if (o == null || o.view != view || serviceStarted || startService()) return;
+        if (o == null || o.view != view || o.hidden || !view.shows() || serviceStarted || startService()) return;
         if (retry) view.postDelayed(() -> start(view, false), 250);
         else close(o, Protocol.OVERLAY_END_FAILED);
     }
