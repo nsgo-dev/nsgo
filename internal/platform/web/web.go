@@ -320,6 +320,7 @@ type surface struct {
 	components driver.NativeComponents
 	unknown    map[string]bool // component names warned about
 	drag       *view           // the view files are dragged over
+	fileDrag   *fileDrag       // the files dragged out of a view, nil for none
 	// shading are the shader views to draw once the batch or the frame
 	// is applied.
 	shading []*view
@@ -3671,10 +3672,11 @@ func (v *view) pressable() bool {
 }
 
 func (s *surface) setEvents(v *view, m driver.EventMask) {
-	if m.Has(driver.EventViewDrag) != v.events.Has(driver.EventViewDrag) {
-		v.el.Set("draggable", m.Has(driver.EventViewDrag))
-	}
+	dragged := v.draggable()
 	v.events = m
+	if v.draggable() != dragged {
+		v.el.Set("draggable", !dragged)
+	}
 	if v.input != nil {
 		v.input.fs.Events = m
 	}
