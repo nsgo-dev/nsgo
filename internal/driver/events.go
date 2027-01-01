@@ -246,7 +246,7 @@ const (
 	// EventPick answers ItemPickImages or ItemTakePhoto Count with the files picked or the photo taken (Data, a []PickedFile), none when the user cancelled, and ItemScanCode Count with the code read (Data, a *ScannedCode), none when the user closed the scanner; a photo or a scan that failed says why in Text.
 	EventPick
 	// EventMenuClosed answers ItemPopupMenu Count once its menu closed,
-	// after the EventMenu of an item chosen.
+	// or view ID's ItemViewMenu (with Count == 0), after the EventMenu of an item chosen.
 	EventMenuClosed
 	// EventFiles answers ItemPickFiles Count with the files picked (Data,
 	// a []File), ItemPickDirectories Count with the folders picked (a
@@ -797,6 +797,20 @@ func Reach(frame Bounds, props *ViewProps, area Bounds, p Point) (self, children
 
 // ViewDragExit in EventViewDrag.Index marks a GestureChanged outside the source surface. A later change inside resumes the same session.
 const ViewDragExit = 1
+
+// ViewDragProposal is what the tree proposes for a native view drag at its
+// current point, answered by engine.Engine.DispatchViewDrag and
+// DispatchViewDragAsync.
+type ViewDragProposal uint8
+
+const (
+	// ViewDragCancel proposes cancelling the drop because no target under the pointer takes the value.
+	ViewDragCancel ViewDragProposal = iota
+	// ViewDragForbidden proposes forbidding the drop because a target under the pointer refused the value.
+	ViewDragForbidden
+	// ViewDragAccept proposes accepting the drop because a target under the pointer takes the value.
+	ViewDragAccept
+)
 
 // GesturePhase is where a gesture is in its course.
 type GesturePhase uint8

@@ -188,7 +188,7 @@ func TestGridMeasuresTextAtItsContentWidth(t *testing.T) {
 	}
 }
 
-// TestGridBaselineRowsOfWrappingTexts is a history list's case (#280): rows of a title, a smaller status and a message in a baseline-aligned grid. Texts report no baseline of their own, so a row aligns its texts' one-line boxes by their bottoms; a text that wraps at its min-content width must not push its row's other cells down by its wrapped height.
+// TestGridBaselineRowsOfWrappingTexts is a history list's case (#280): rows of a title, a smaller status and a message in a baseline-aligned grid. A row aligns its texts by their first baselines; a text that wraps at its min-content width must not push its row's other cells down by its wrapped height.
 func TestGridBaselineRowsOfWrappingTexts(t *testing.T) {
 	for name, rows := range map[string][][3]string{
 		"latin":    {{"Optimize app data", "skipped", "Safari is running"}, {"Flush DNS cache", "done", "Flushed"}, {"Reset QuickLook", "done", "Reset"}},
@@ -210,7 +210,8 @@ func TestGridBaselineRowsOfWrappingTexts(t *testing.T) {
 				return View{Style: Style{Display: DisplayGrid, GridTemplateColumns: "max-content max-content 1fr",
 					ColumnGap: 12, RowGap: 8, AlignItems: AlignBaseline}, Children: cells}
 			})
-			h.commit()
+			drawn := drawnBaselines{}
+			drawn.take(h.commit())
 			var prevBottom Points
 			for r := range rows {
 				top, bottom := Points(math.MaxFloat32), Points(0)
@@ -218,8 +219,8 @@ func TestGridBaselineRowsOfWrappingTexts(t *testing.T) {
 					f := h.find(fmt.Sprintf("r%dc%d", r, c)).frame
 					top, bottom = min(top, f.Origin.Y), max(bottom, f.Origin.Y+f.Size.Height)
 					if c > 0 {
-						if prev := h.find(fmt.Sprintf("r%dc0", r)).frame; f.Origin.Y+f.Size.Height != prev.Origin.Y+prev.Size.Height {
-							t.Errorf("row %d: cell %d = %v, cell 0 = %v: their bottoms differ", r, c, f, prev)
+						if a, b := drawn.of(h, fmt.Sprintf("r%dc0", r)), drawn.of(h, fmt.Sprintf("r%dc%d", r, c)); math.Abs(float64(a-b)) > 1.01 {
+							t.Errorf("row %d: the baseline of cell %d is at %v, that of cell 0 at %v", r, c, b, a)
 						}
 					}
 				}

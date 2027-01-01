@@ -164,6 +164,10 @@ type surface struct {
 	extentTop        js.Value // 0x0 text-top marker in extentProbe
 	extentBottom     js.Value // 0x0 text-bottom marker in extentProbe
 	fontExtents      map[driver.FontKey]driver.FontExtent
+	tabProbe         js.Value // hidden inline probe measuring eight spaces for tab-size
+	tabCSS           *cssBox  // tabProbe's style
+	tabLang          string   // tabProbe's lang attribute
+	tabSpaces        map[driver.FontKey]driver.Points
 	widths           textWidths // texts measured on a canvas
 	paragraphs       map[paragraphKey]*paragraphStyle
 	classes          classSheet
@@ -188,19 +192,25 @@ type surface struct {
 	audioAllowedSent bool
 	views            []*view // index is NodeID
 	// treeOrders are the children's ids in the tree's order of the views whose children stack in another (driver.ItemTreeOrder), kept off view, which most never need.
-	treeOrders   map[*view][]driver.NodeID
-	dirtyOrder   []*view
-	stackedCount int
-	stackCSS     bool
-	pointerLock  webPointerLock
-	press        press
-	touch        fingers
-	covers       covers  // the modals and what they cover (focus.go)
-	refocus      refocus // what gets the focus back in an embedded page (focus.go)
-	retab        bool    // a batch disabled or enabled a view, or moved one into or out of a disabled one
-	history      history
-	pageHead     pageHeadState
-	screen       browserScreen
+	treeOrders    map[*view][]driver.NodeID
+	dirtyOrder    []*view
+	stackedCount  int
+	stackCSS      bool
+	pointerLock   webPointerLock
+	press         press
+	touch         fingers
+	covers        covers   // the modals and what they cover (focus.go)
+	refocus       refocus  // what gets the focus back in an embedded page (focus.go)
+	retab         bool     // a batch disabled or enabled a view, or moved one into or out of a disabled one
+	nativeFocus   *view    // the native view whose component holds the focus (nativefocus.go)
+	nativeHanded  bool     // DOM focus is in a descendant of nativeFocus.el
+	nativeHanding *view    // the native view whose Focus is running now
+	tabbing       uint8    // 1 for Tab, 2 for Shift+Tab, cleared after the event turn
+	tabTimer      js.Value // clears tabbing on the next turn
+	tabClear      js.Func  // tabTimer callback
+	history       history
+	pageHead      pageHeadState
+	screen        browserScreen
 	// whole is set when the app fills the page; an app in an element of
 	// it takes the page's keys only after a press in it, pressedIn, or
 	// while the focus is in it, as another app on the page has them
@@ -235,9 +245,10 @@ type surface struct {
 	// svgImages caches browser-rendered SVG documents drawn through core.SVG
 	// separately from canvasImages.
 	svgImages boundedImageCache[*canvasImage]
-	// canvasGL is the WebGL context canvas ops that shade share.
-	canvasGL   *canvasGL
-	meshCanvas js.Value
+	// canvasGL is the WebGL context canvas ops that shade or dither share.
+	canvasGL     *canvasGL
+	meshCanvas   js.Value
+	ditherCanvas js.Value
 	// placed are the views a batch gave a frame or their parent a border, whose reach it checks at its end (reaches).
 	placed []*view
 	// slicedCanvases are the canvases past the bitmap budget whose visible part is drawn and updated as scrolling or panning moves them.
@@ -1317,10 +1328,12 @@ type paragraphKey struct {
 	shadow    driver.TextShadow
 	maxLines  int
 	ellipsize driver.EllipsizeMode
+	tabs      bool
 }
 
 func (s *surface) paragraphStyle(t *driver.AttributedText) *paragraphStyle {
-	key := paragraphKey{driver.TextStyleKeyOf(t.Style), t.Shadow, t.MaxLines, t.Ellipsize}
+	hasTabs := strings.IndexByte(t.Text, '\t') >= 0
+	key := paragraphKey{driver.TextStyleKeyOf(t.Style), t.Shadow, t.MaxLines, t.Ellipsize, hasTabs}
 	if ps, ok := s.paragraphs[key]; ok {
 		return ps
 	}
@@ -1330,6 +1343,11 @@ func (s *surface) paragraphStyle(t *driver.AttributedText) *paragraphStyle {
 	style["display"], style["-webkit-box-orient"], style["-webkit-line-clamp"], style["overflow"] =
 		"block", "", "", "visible"
 	style["text-shadow"] = webstyle.TextShadow(t.Shadow)
+	if hasTabs {
+		style["tab-size"] = s.tabSizeCSS(t.Style)
+	} else {
+		style["tab-size"] = "8"
+	}
 	var drawn map[string]string
 	if t.MaxLines > 0 {
 		style["display"], style["-webkit-box-orient"], style["-webkit-line-clamp"], style["overflow"] =
@@ -1507,6 +1525,49 @@ func (s *surface) fontExtent(st driver.TextStyle) driver.FontExtent {
 	}
 	s.fontExtents[key] = ext
 	return ext
+}
+
+// tabSizeCSS returns a CSS tab-size length equal to eight shaped spaces of st's
+// font plus letter spacing, or "8" when DOM metrics are unavailable. Blink's
+// default tab-size: 8 multiplies the font's raw untracked space advance, which
+// diverges from shaped spaces on tracked system fonts such as SF Pro on macOS.
+func (s *surface) tabSizeCSS(st driver.TextStyle) string {
+	return tabStopCSS(s.eightSpacesWidth(st.Font), st.LetterSpacing)
+}
+
+func (s *surface) eightSpacesWidth(f driver.Font) driver.Points {
+	key := driver.FontKeyOf(f)
+	if w, ok := s.tabSpaces[key]; ok {
+		return w
+	}
+	if !s.doc.Truthy() || !s.measureRoot.Truthy() || !s.measureRoot.Get("isConnected").Bool() {
+		return 0
+	}
+	if !s.tabProbe.Truthy() {
+		probe := s.doc.Call("createElement", "div")
+		setStyle(probe, map[string]string{
+			"position": "absolute", "left": "0", "top": "0",
+			"white-space": "pre", "width": "max-content",
+		})
+		probe.Set("textContent", "        ")
+		s.tabCSS = newCSSBox(probe)
+		s.measureRoot.Call("appendChild", probe)
+		s.tabProbe = probe
+	}
+	s.tabCSS.set(fontStyleBase(driver.TextStyle{Font: f}))
+	if s.tabLang != f.Language {
+		s.tabLang = f.Language
+		setAttr(s.tabProbe, "lang", f.Language)
+	}
+	w := driver.Points(s.tabProbe.Call("getBoundingClientRect").Get("width").Float())
+	if !(w > 0) {
+		return 0
+	}
+	if s.tabSpaces == nil || len(s.tabSpaces) >= maxWebFontExtents {
+		s.tabSpaces = map[driver.FontKey]driver.Points{}
+	}
+	s.tabSpaces[key] = w
+	return w
 }
 
 // verticalAligns are the CSS keywords of the vertical aligns that correspond
@@ -2428,6 +2489,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 				s.freeClasses(v)
 			}
 			if v.component != nil {
+				s.nativeGone(v)
 				v.component.Close()
 			}
 			if v.layout != nil {
@@ -2699,9 +2761,13 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.flushOrder()
 			s.dom.flush()
 			s.coverViews()
+			s.tabbing = 0
 			if v.kind == driver.KindInput {
 				s.focus(v.inner)
 			} else if v.viewProps().FocusStop(v.events) {
+				if v.kind == driver.KindNative && s.nativeFocus == v && s.nativeContains(v, s.doc.Get("activeElement")) {
+					break
+				}
 				s.focus(v.el)
 			}
 		case driver.ItemBlur:
@@ -2711,11 +2777,18 @@ func (s *surface) mount(b *driver.MountBatch) {
 			el := v.el
 			if v.kind == driver.KindInput {
 				el = v.inner
+			} else if v.kind == driver.KindNative {
+				if active := s.doc.Get("activeElement"); s.nativeContains(v, active) {
+					el = active
+				}
 			}
-			if s.refocus.el.Equal(el) {
+			if s.refocus.el.Equal(el) || (v.kind == driver.KindNative && s.nativeContains(v, s.refocus.el)) {
 				s.refocus.el = js.Undefined()
 			}
 			el.Call("blur")
+			if v.kind == driver.KindNative && s.nativeFocus == v {
+				s.nativeFocusLeft()
+			}
 		}
 	}
 	detached.Flush(compact)
@@ -3535,8 +3608,13 @@ func (v *view) setTabIndex() {
 	}
 	setAttr(v.el, "tabindex", tabIndex)
 	// A focused view that stops being a stop lets the focus go.
-	if tabIndex == "" && v.el.Equal(v.el.Get("ownerDocument").Get("activeElement")) {
-		v.el.Call("blur")
+	if tabIndex == "" {
+		active := v.el.Get("ownerDocument").Get("activeElement")
+		if v.el.Equal(active) {
+			v.el.Call("blur")
+		} else if v.kind == driver.KindNative && v.component != nil && active.Truthy() && v.el.Call("contains", active).Bool() {
+			active.Call("blur")
+		}
 	}
 }
 
@@ -4086,6 +4164,7 @@ func (s *surface) closeResources() {
 	}
 	s.sharedBackdrop = js.Undefined()
 	s.closePresses()
+	s.closeNativeFocus()
 	if s.scrollTimer.Truthy() && js.Global().Get("clearTimeout").Type() == js.TypeFunction {
 		js.Global().Call("clearTimeout", s.scrollTimer)
 		s.scrollTimer = js.Undefined()
@@ -4180,6 +4259,11 @@ func (s *surface) closeResources() {
 		s.canvasGL.release()
 		s.canvasGL = nil
 	}
+	if s.ditherCanvas.Truthy() {
+		s.ditherCanvas.Set("width", 0)
+		s.ditherCanvas.Set("height", 0)
+		s.ditherCanvas = js.Undefined()
+	}
 	s.canvasImages.clear()
 	s.svgImages.clear()
 	s.offscreen = nil
@@ -4197,6 +4281,11 @@ func (s *surface) closeResources() {
 	s.extentBottom = js.Undefined()
 	s.extentCSS = nil
 	s.fontExtents = nil
+	s.tabProbe = js.Undefined()
+	s.tabCSS = nil
+	s.tabLang = ""
+	s.tabSpaces = nil
+	s.paragraphs = nil
 	if s.measureRoot.Truthy() && s.measureRoot.Get("remove").Type() == js.TypeFunction {
 		s.measureRoot.Call("remove")
 	}
@@ -4259,6 +4348,7 @@ func (s *surface) releaseView(v *view) {
 	s.endEffect(v)
 	s.freeClasses(v)
 	if v.component != nil {
+		s.nativeGone(v)
 		v.component.Close()
 		v.component = nil
 	}

@@ -89,6 +89,12 @@ type View struct {
 	Component      string
 	NativeProps    map[string]any
 	NativeCommands []NativeCommand
+	// table is the rows of a system list (core.SystemList), and row the row a view the model made for one shows, in rowTable.
+	table    *tableModel
+	row      *driver.TableRow
+	rowTable *View
+	// systemSize is the size a system control last asked for (sizeSystemControl).
+	systemSize driver.Size
 	// Animated are the values of the animated properties bound to the
 	// view, which the model's animator steps with the clock.
 	Animated AnimatedValues
@@ -107,7 +113,7 @@ type View struct {
 	// has HeaderHeight; Modal a modal's config.
 	Screen    ScreenConfig
 	hasScreen bool
-	// barPlace is where the platform's bar has a header view, nil headless.
+	// barPlace is where the platform has a header view or a sheet, nil headless.
 	barPlace     *barPlace
 	screenInsets *driver.Edges
 	// Synthetic views exposing a native header search field (Screen.Search) to headless selectors and steps.
@@ -169,7 +175,7 @@ func (v *View) clamp(p driver.Point) driver.Point {
 	return p
 }
 
-// barPlace is where a target's system bar has a header view: the surface point of its top left while shown. err is why the platform could not say.
+// barPlace is where a target's system bar has a header view, or the system a sheet: the surface point of its top left while shown. err is why the platform could not say.
 type barPlace struct {
 	at    driver.Point
 	shown bool
@@ -189,7 +195,7 @@ func (v *View) headerViews() []driver.NodeID {
 
 // placed is v's frame where it shows: its layout frame, moved by its sticky
 // shift (2D when Pinned) while it is a sticky cell pinned there, as the
-// platforms move it, or where the platform's bar has it.
+// platforms move it, or where the platform's bar or sheet has it.
 func (v *View) placed() driver.Bounds {
 	b := v.Frame
 	if v.barPlace != nil && v.barPlace.shown {
@@ -205,6 +211,14 @@ func (v *View) placed() driver.Bounds {
 		}
 	}
 	return b
+}
+
+// placedIn is the view whose content v's placed frame is in, nil for the surface itself, where the platform's bar or sheet has v.
+func (v *View) placedIn() *View {
+	if v.barPlace != nil && v.barPlace.shown {
+		return nil
+	}
+	return v.Parent
 }
 
 // StickyShift is how far the sticky cell id of scroll view v moves from
@@ -631,7 +645,13 @@ func (a *App) dispatchOn(tree *core.Tree, ev driver.Event) {
 // before what it causes, as platforms do.
 func (a *App) inputBy(m uint32) {
 	a.takeKeyboard()
-	if a.target != nil || a.modality == m {
+	if a.target != nil {
+		return
+	}
+	if a.tree.TakeOwnModality() {
+		a.modality = 0 // as the engine does
+	}
+	if a.modality == m {
 		return
 	}
 	a.modality = m
@@ -854,7 +874,11 @@ func (a *App) apply(b *driver.MountBatch) {
 		}
 		switch it.Kind {
 		case driver.ItemCreate:
-			a.views[it.ID] = &View{ID: it.ID, Kind: viewKind(it.View), Style: viewStyle(driver.DefaultViewStyle), anim: a.anim}
+			v = &View{ID: it.ID, Kind: viewKind(it.View), Style: viewStyle(driver.DefaultViewStyle), anim: a.anim}
+			if it.Value == driver.TableComponent {
+				v.Component, v.table = it.Value, &tableModel{dirty: true}
+			}
+			a.views[it.ID] = v
 		case driver.ItemDelete:
 			if v != nil {
 				v.releaseDrawing()
@@ -896,6 +920,11 @@ func (a *App) apply(b *driver.MountBatch) {
 			p := a.views[it.Parent]
 			if p == nil {
 				a.t.Fatalf("nsgotest: ItemInsert for view %d names unknown parent %d", it.ID, it.Parent)
+			}
+			if p.table != nil {
+				// A row takes it.
+				v.Parent, p.table.dirty = p, true
+				break
 			}
 			at := len(p.Children)
 			for i, c := range p.Children {
@@ -943,6 +972,7 @@ func (a *App) apply(b *driver.MountBatch) {
 				v.ShownFrame = it.Frame
 			}
 			v.framed = true
+			v.touchTable()
 			resized = append(resized, v)
 			screensChanged = true
 		case driver.ItemMatch:
@@ -1141,6 +1171,9 @@ func (a *App) apply(b *driver.MountBatch) {
 			v.Seeks = append(v.Seeks, it.Time)
 		case driver.ItemNative:
 			v.Component = it.Native().Component
+			if t, ok := it.Native().Props["table"].(*driver.Table); ok && v.table != nil {
+				v.table.table, v.table.dirty = t, true
+			}
 			if v.NativeProps == nil {
 				v.NativeProps = map[string]any{}
 			}
@@ -1154,8 +1187,14 @@ func (a *App) apply(b *driver.MountBatch) {
 			if it.Native().Bind {
 				a.anim.BindNative(it.ID, it.Native().Bindings)
 			}
+			if a.target == nil {
+				a.sizeSystemControl(v)
+			}
 		case driver.ItemNativeCommand:
 			v.NativeCommands = append(v.NativeCommands, NativeCommand{it.Value, it.Data()})
+			if to, ok := it.Data().(driver.TableReveal); ok {
+				a.revealTableRow(v, to)
+			}
 		case driver.ItemHotKeys:
 			// As the desktop platforms do, a combination the app registered already is taken.
 			held := map[string]bool{}
@@ -1645,9 +1684,11 @@ func (a *App) apply(b *driver.MountBatch) {
 			// One context menu shows at a time, whichever surface asks.
 			if a.popupID != 0 {
 				a.postTo(a.popupTree, driver.Event{Kind: driver.EventMenuClosed, Count: a.popupID})
+			} else if a.popupView != 0 {
+				a.postTo(a.popupTree, driver.Event{Kind: driver.EventMenuClosed, ID: a.popupView})
 			}
 			a.popupMenu, a.PopupMenu = it.Menu(), menuItems(it.Menu())
-			a.PopupAt, a.popupID, a.popupTree = it.Point, it.Count, a.responseTree
+			a.PopupAt, a.popupID, a.popupView, a.popupTree = it.Point, it.Count, 0, a.responseTree
 			if a.target != nil {
 				a.target.popup = a.target.applying
 			}
@@ -1678,9 +1719,11 @@ func (a *App) apply(b *driver.MountBatch) {
 		case driver.ItemTrayMenu:
 			if a.popupID != 0 {
 				a.postTo(a.popupTree, driver.Event{Kind: driver.EventMenuClosed, Count: a.popupID})
+			} else if a.popupView != 0 {
+				a.postTo(a.popupTree, driver.Event{Kind: driver.EventMenuClosed, ID: a.popupView})
 			}
 			a.popupMenu, a.PopupMenu = it.Menu(), menuItems(it.Menu())
-			a.PopupAt, a.popupID, a.popupTree = core.Point{}, it.Count, a.responseTree
+			a.PopupAt, a.popupID, a.popupView, a.popupTree = core.Point{}, it.Count, 0, a.responseTree
 			if a.target != nil {
 				a.target.popup = a.target.applying
 			}
@@ -1839,6 +1882,7 @@ func (a *App) apply(b *driver.MountBatch) {
 		a.giveFocusBack(modalsClosed)
 	}
 	a.syncGPUViews(gpuConfigured, resized)
+	a.settleTables()
 	// When content shrinks or the viewport grows, pull an offset past the new end back after the batch's scroll commands keep the visible content in place.
 	for _, v := range resized {
 		if a.views[v.ID] != v {
@@ -2943,7 +2987,7 @@ func (v *View) pagePoint(p driver.Point) driver.Point {
 }
 
 func (v *View) localPoint(p driver.Point) driver.Point {
-	if parent := v.Parent; parent != nil {
+	if parent := v.placedIn(); parent != nil {
 		p = parent.localPoint(p)
 		p = parent.intoContent(p)
 	}
@@ -3002,7 +3046,7 @@ func (v *View) TabBadge(index int) core.TabBadge {
 	return badges.Items[index]
 }
 
-// Bounds is v's layout frame in surface points, as its ancestors and their scroll offsets place it, before transforms: what Ref.Bounds reports.
+// Bounds is v's layout frame in surface points, as its ancestors and their scroll offsets place it, before transforms: what Ref.Bounds reports, which leaves out where the system has a sheet.
 func (v *View) Bounds() core.Bounds { return v.surfaceFrame() }
 
 // WindowFrame returns v's bounding frame in window points, accounting for
@@ -3047,9 +3091,15 @@ func (v *View) localBoundsIn(ancestor *View) driver.Bounds {
 // surfaceFrame is v's frame in surface points, as its ancestors and their
 // scroll offsets place it; a modal's views are placed over the window.
 func (v *View) surfaceFrame() driver.Bounds {
-	b := v.placed()
+	laid := func(v *View) driver.Bounds {
+		if v.Kind == KindModal {
+			return v.Frame // the engine does not know where the system has a sheet
+		}
+		return v.placed()
+	}
+	b := laid(v)
 	for p := v.Parent; p != nil; p = p.Parent {
-		o := p.placed().Origin
+		o := laid(p).Origin
 		b.Origin.X += o.X - p.Offset.X
 		b.Origin.Y += o.Y - p.Offset.Y
 	}
@@ -3122,7 +3172,7 @@ func (v *View) showsDrawn(at driver.Point) bool {
 func (v *View) pageMatrix() driver.Matrix3D {
 	o := v.placed().Origin
 	m := driver.Translate3D(float64(o.X), float64(o.Y), 0).Mul(v.pointerMatrix())
-	if parent := v.Parent; parent != nil {
+	if parent := v.placedIn(); parent != nil {
 		m = parent.pageMatrix().Mul(parent.contentMatrix()).Mul(m)
 	}
 	return m

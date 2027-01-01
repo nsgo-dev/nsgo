@@ -139,10 +139,7 @@ func (s Sheet) Render(cx *core.Scope) core.Node {
 		}
 		focusPending = false
 		cx.Post(func() {
-			if !core.Untracked(cx, st.open) || panelRef.HoldsFocus() || panelRef.FocusAsked() {
-				return
-			}
-			if core.MoveFocusWithin(cx, panelRef, core.FocusDirNext, false) {
+			if core.Untracked(cx, st.open) && panelRef.FocusOpened() {
 				panelFocused.Set(true)
 			}
 		})

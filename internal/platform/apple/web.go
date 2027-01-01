@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unsafe"
 
@@ -676,6 +677,20 @@ func (w *Web) ephemeral() bool {
 	return w.config.Incognito || (w.config.DataStore == "" && w.config.Proxy.URL != "")
 }
 
+// bareKeyboardWeb is a WKWebView without the bar over the keyboard, which WebKit asks the web view itself for.
+var bareKeyboardWeb = sync.OnceValue(func() objc.Class {
+	return RegisterClass("NsgoBareKeyboardWebView", Class("WKWebView"), nil, []objc.MethodDef{
+		{Cmd: sel("inputAccessoryView"), Fn: func(objc.ID, objc.SEL) objc.ID { return 0 }},
+	})
+})
+
+func webViewClass(bareKeyboard bool) objc.Class {
+	if bareKeyboard && runtime.GOOS == "ios" {
+		return bareKeyboardWeb()
+	}
+	return Class("WKWebView")
+}
+
 func (w *Web) make() {
 	loadWebKit()
 	config := objc.ID(Class("WKWebViewConfiguration")).Send(sel("new"))
@@ -723,7 +738,7 @@ func (w *Web) make() {
 		config.Send(sel("setURLSchemeHandler:forURLScheme:"), w.handler, NSString(name))
 	}
 	bounds := objc.Send[CGRect](w.holder, sel("bounds"))
-	w.web = objc.ID(Class("WKWebView")).Send(sel("alloc")).Send(sel("initWithFrame:configuration:"), bounds, config)
+	w.web = objc.ID(webViewClass(w.config.NoKeyboardToolbar)).Send(sel("alloc")).Send(sel("initWithFrame:configuration:"), bounds, config)
 	config.Send(sel("release"))
 	w.web.Send(sel("setNavigationDelegate:"), w.handler)
 	w.web.Send(sel("setUIDelegate:"), w.handler)

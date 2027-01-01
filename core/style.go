@@ -1114,6 +1114,12 @@ const (
 // ariaBusyState is the first aria-* state's slot in StateStyles.slots.
 const ariaBusyState = 8
 
+// hoverState and activeState are the slots of Hover and Active in stateSet.slots.
+const (
+	hoverState  = 4
+	activeState = 7
+)
+
 // shownStates are the states a node, or its group, is in, in the order
 // of StateStyles.slots, and the data-* attributes it shows.
 type shownStates struct {

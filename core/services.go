@@ -958,7 +958,7 @@ type PickFilesOptions struct {
 	// MaxPicked).
 	Multiple bool
 	Limit    int
-	// Types are the files offered: media types (application/pdf), families (image/*) and extensions (.zip); none offers every file.
+	// Types are the files offered: media types (application/pdf), families (image/*) and extensions (.zip); none offers every file, but no packages. On macOS an extension offers packages too (.app), whose Path is a folder.
 	Types []string
 	// TypesName names Types in the type menu of the pickers that have one, Windows' and Linux's; "" shows the English "Files", or on Windows "All files" where every file is offered.
 	TypesName string

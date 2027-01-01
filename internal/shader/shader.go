@@ -104,7 +104,9 @@ type block struct {
 	// loop is true when the block is the scope of a for-statement.
 	loop bool
 
-	ir *shaderir.Block
+	// drafts are the statements parseBlock finished into ir, from which parseFor reads a loop's exact start.
+	drafts []draftStmt
+	ir     *shaderir.Block
 }
 
 // inLoop reports whether the block or one of its enclosing blocks belongs to a for-statement.
@@ -394,7 +396,7 @@ func (cs *compileState) parse(f *ast.File) {
 			if !ok {
 				return
 			}
-			cs.global.ir.Stmts = append(cs.global.ir.Stmts, ss...)
+			cs.global.ir.Stmts = append(cs.global.ir.Stmts, irStmts(ss)...)
 		}
 	}
 
@@ -533,7 +535,7 @@ func (cs *compileState) parse(f *ast.File) {
 			if !ok {
 				return
 			}
-			cs.global.ir.Stmts = append(cs.global.ir.Stmts, ss...)
+			cs.global.ir.Stmts = append(cs.global.ir.Stmts, irStmts(ss)...)
 		}
 	}
 
@@ -633,8 +635,8 @@ func calledFunctionIndices(b *shaderir.Block) []int {
 	return indices
 }
 
-func (cs *compileState) parseDecl(b *block, fname string, d ast.Decl) ([]shaderir.Stmt, bool) {
-	var stmts []shaderir.Stmt
+func (cs *compileState) parseDecl(b *block, fname string, d ast.Decl) ([]draftStmt, bool) {
+	var stmts []draftStmt
 
 	switch d := d.(type) {
 	case *ast.GenDecl:
@@ -689,9 +691,9 @@ func (cs *compileState) parseDecl(b *block, fname string, d ast.Decl) ([]shaderi
 
 				if len(inits) > 0 {
 					for i := range vs {
-						stmts = append(stmts, shaderir.Stmt{
+						stmts = append(stmts, draftStmt{
 							Type: shaderir.Assign,
-							Exprs: []shaderir.Expr{
+							Exprs: []draftExpr{
 								{
 									Type:  shaderir.LocalVariable,
 									Index: base + i,
@@ -768,7 +770,7 @@ func (cs *compileState) functionReturnTypes(block *block, expr ast.Expr) ([]shad
 	return nil, false
 }
 
-func (s *compileState) parseVariable(block *block, fname string, vs *ast.ValueSpec) ([]variable, []shaderir.Expr, []shaderir.Stmt, bool) {
+func (s *compileState) parseVariable(block *block, fname string, vs *ast.ValueSpec) ([]variable, []draftExpr, []draftStmt, bool) {
 	if len(vs.Names) != len(vs.Values) && len(vs.Values) != 1 && len(vs.Values) != 0 {
 		s.addError(vs.Pos(), "the numbers of lhs and rhs don't match")
 		return nil, nil, nil, false
@@ -785,13 +787,13 @@ func (s *compileState) parseVariable(block *block, fname string, vs *ast.ValueSp
 
 	var (
 		vars  []variable
-		inits []shaderir.Expr
-		stmts []shaderir.Stmt
+		inits []draftExpr
+		stmts []draftStmt
 	)
 
 	// These variables are used only in multiple-value context.
 	var inittypes []shaderir.Type
-	var initexprs []shaderir.Expr
+	var initexprs []draftExpr
 
 	for i, n := range vs.Names {
 		t := declt
@@ -859,7 +861,7 @@ func (s *compileState) parseVariable(block *block, fname string, vs *ast.ValueSp
 			if i == 0 {
 				init := vs.Values[0]
 
-				var ss []shaderir.Stmt
+				var ss []draftStmt
 				var ok bool
 				initexprs, inittypes, ss, ok = s.parseExpr(block, fname, init, true)
 				if !ok {
@@ -1242,10 +1244,12 @@ func (cs *compileState) parseBlock(outer *block, fname string, stmts []ast.Stmt,
 		if !ok {
 			return nil, false
 		}
-		if !cs.typeConsts(stmt.Pos(), block, ss, returnType) {
+		finished, ok := cs.finish(stmt.Pos(), block, ss, returnType)
+		if !ok {
 			return nil, false
 		}
-		block.ir.Stmts = append(block.ir.Stmts, ss...)
+		block.drafts = append(block.drafts, ss...)
+		block.ir.Stmts = append(block.ir.Stmts, finished...)
 	}
 
 	if checkLocalVariableUsage && len(block.unusedVars) > 0 {

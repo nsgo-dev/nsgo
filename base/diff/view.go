@@ -191,14 +191,7 @@ type DiffView struct {
 	// signals it reads change: the line at the top of the view stays there,
 	// and expanded gaps, selected lines and annotations stay.
 	SoftWrapFunc func() bool
-	// FitContent sizes the view to its rows, the annotations under them,
-	// their wrapping and the gaps expanded included, and leaves scrolling
-	// to the scroll views around it, so several views stack in one
-	// scroll: it has no vertical scroll view of its own, and every row is
-	// made, as it cannot see which of them the scroll view around it
-	// shows. GoToHunk, NextHunk, PreviousHunk, ScrollToFile and
-	// SetScrollOffset then reveal their row in those scroll views instead,
-	// through Ref.RevealBox.
+	// FitContent sizes the view to its rows, the annotations under them, their wrapping and the gaps expanded included, and leaves scrolling to the scroll views around it, so several views stack in one scroll: it has no vertical scroll view of its own. It is as tall as all its rows, and makes and highlights those that the nearest vertical scroll view around it shows and half a viewport each way, as without FitContent, so none while it is far out of view; rows a text selection holds stay made. Without a scroll view around it, every row is made. GoToHunk, NextHunk, PreviousHunk, ScrollToFile and SetScrollOffset reveal their row in the scroll views around it, through Ref.RevealBox.
 	FitContent bool
 	// Selectable lets the user select and copy each column's text, its
 	// numbers and separators left out.
@@ -363,8 +356,9 @@ type segment struct {
 	newStripped      []string
 }
 
-func (s *segment) chunked(fitContent bool) bool {
-	return !fitContent && (s.oldLen > hlChunkLines || s.newLen > hlChunkLines)
+// chunked reports whether the segment is highlighted a chunk of lines at a time as they come near the view, unless every row is made (everyRow) or all of it was scheduled already.
+func (s *segment) chunked(everyRow bool) bool {
+	return !everyRow && s.hlState == hlIdle && (s.oldLen > hlChunkLines || s.newLen > hlChunkLines)
 }
 
 type dv struct {
@@ -1492,7 +1486,7 @@ func (v *dv) followHighlight() {
 		v.rev.Get()
 		v.geo.Get()
 		v.viewport.Get()
-		v.scrollY.Get()
+		v.shown()
 		v.cx.Untrack(func() {
 			v.scheduleHighlight(false)
 		})
@@ -1532,28 +1526,44 @@ func stripTrailingNewlines(lines []string) []string {
 	return out
 }
 
-// highlightRowWindow returns the visible row range [visFirst, visLast) and the
-// overscan range [winFirst, winLast) around the viewport.
-func (v *dv) highlightRowWindow() (visFirst, visLast, winFirst, winLast int) {
+// highlightRowWindow returns the visible row range [visFirst, visLast) and the overscan range [winFirst, winLast) around the viewport, and whether every row counts as shown.
+func (v *dv) highlightRowWindow() (visFirst, visLast, winFirst, winLast int, every bool) {
 	n := len(v.rows)
-	if n == 0 {
-		return 0, 0, 0, 0
+	if n == 0 || v.viewport.GetUntracked().Width <= 0 {
+		return 0, 0, 0, 0, false
 	}
-	if v.p.FitContent {
-		return 0, n, 0, n
+	var y, h float32
+	v.cx.Untrack(func() { y, h, every = v.shown() })
+	if every {
+		return 0, n, 0, n, true
 	}
-	vp := v.viewport.GetUntracked()
-	if vp.Height <= 0 {
-		return 0, 0, 0, 0
+	if h <= 0 {
+		return 0, 0, 0, 0, false
 	}
-	y := float32(v.scrollY.GetUntracked())
-	h := float32(vp.Height)
-	visFirst = v.rowAt(y)
-	visLast = min(v.rowAt(y+h)+1, n)
+	visFirst, visLast = v.rowsBetween(y, y+h)
 	overscan := max(h, float32(hlMinOverscanRows)*v.lh)
-	winFirst = v.rowAt(max(y-overscan, 0))
-	winLast = min(v.rowAt(y+h+overscan)+1, n)
-	return visFirst, visLast, winFirst, winLast
+	winFirst, winLast = v.rowsBetween(y-overscan, y+h+overscan)
+	return visFirst, visLast, winFirst, winLast, false
+}
+
+// shown is the part of the rows in view (tracked): from y, h tall. A fitted view's is what the scroll view around it shows, which may lie past its rows, and every says there is none, so every row counts as shown.
+func (v *dv) shown() (y, h float32, every bool) {
+	if v.p.FitContent {
+		top, height, ok := v.vs.ParentViewport()
+		return float32(top), float32(height), !ok
+	}
+	return float32(v.scrollY.Get()), float32(v.viewport.Get().Height), false
+}
+
+// rowsBetween is the rows [first, last) from y0 down to y1, those partly there included, none past either end of the rows.
+func (v *dv) rowsBetween(y0, y1 float32) (first, last int) {
+	switch {
+	case y1 <= 0:
+		return 0, 0
+	case y0 >= v.height():
+		return len(v.rows), len(v.rows)
+	}
+	return v.rowAt(max(y0, 0)), min(v.rowAt(y1)+1, len(v.rows))
 }
 
 // scheduleHighlight lexes expanded segments (or line chunks for large
@@ -1565,7 +1575,7 @@ func (v *dv) scheduleHighlight(bumpIfEmpty bool) {
 	if v.noHighlight {
 		return
 	}
-	visFirst, visLast, winFirst, winLast := v.highlightRowWindow()
+	visFirst, visLast, winFirst, winLast, every := v.highlightRowWindow()
 	if winFirst >= winLast {
 		if bumpIfEmpty {
 			v.hlRev.Update(func(n int) int { return n + 1 })
@@ -1587,7 +1597,7 @@ func (v *dv) scheduleHighlight(bumpIfEmpty bool) {
 		if s.file.Collapsed || (s.lexer == nil && s.app == nil) || (s.oldLen == 0 && s.newLen == 0) {
 			continue
 		}
-		if !s.chunked(v.p.FitContent) {
+		if !s.chunked(every) {
 			if s.hlState != hlIdle {
 				continue
 			}
@@ -1872,9 +1882,14 @@ func (v *dv) measureWindow() [2]int {
 		return [2]int{}
 	}
 	if v.p.FitContent {
-		// The scroll view around the view shows rows it cannot see, so
-		// every row is made.
-		return [2]int{0, n}
+		y, h, every := v.shown()
+		if every {
+			return [2]int{0, n}
+		}
+		// In points, as few of its rows or none may be in view.
+		reach := max(h/2, 8*v.lh)
+		first, last := v.rowsBetween(y-reach, y+h+reach)
+		return [2]int{first, last}
 	}
 	if vp.Height <= 0 {
 		return [2]int{}
@@ -2135,13 +2150,13 @@ func (v *dv) scheduleGeoBump() {
 func (v *dv) box() core.Node {
 	sides := core.Show{
 		When: v.unifiedSig.Get,
-		Then: func(*core.Scope) core.Node {
+		Then: func(cx *core.Scope) core.Node {
 			v.hs = nil
-			return v.side(-1)
+			return v.side(cx, -1)
 		},
-		Else: func(*core.Scope) core.Node {
+		Else: func(cx *core.Scope) core.Node {
 			v.hs = nil
-			return core.Group{v.side(int(Old)), v.side(int(New))}
+			return core.Group{v.side(cx, int(Old)), v.side(cx, int(New))}
 		},
 	}
 	return core.View{
@@ -2158,13 +2173,26 @@ func (v *dv) box() core.Node {
 // barWidth is an indicator bar's width.
 const barWidth = 4
 
-// rowsOf is the rows in the window, made by piece in a column of a side.
-func (v *dv) rowsOf(piece func(cx *core.Scope, i int, r row) core.Node) core.Node {
+// rowsOf is the rows in the window, and those held returns, made by piece in a column of a side.
+func (v *dv) rowsOf(held func() []int, piece func(cx *core.Scope, i int, r row) core.Node) core.Node {
 	return core.Each(func() []int {
 		s, e := v.windowRows()
 		out := make([]int, e-s)
 		for i := range out {
 			out[i] = s + i
+		}
+		if held == nil {
+			return out
+		}
+		v.rev.Get()
+		for _, i := range held() {
+			if i >= 0 && i < len(v.rows) && (i < s || i >= e) {
+				out = append(out, i)
+			}
+		}
+		if len(out) > e-s {
+			slices.Sort(out)
+			out = slices.Compact(out)
 		}
 		return out
 	}, func(i int) int { return i }, func(cx *core.Scope, i func() int, _ func() int) core.Node {
@@ -2187,7 +2215,7 @@ func (v *dv) place(i int, r row) core.Style {
 
 // side is a side's column: its gutter beside its text, the text scrolling
 // sideways on its own (side -1: unified's one column).
-func (v *dv) side(side int) core.Node {
+func (v *dv) side(cx *core.Scope, side int) core.Node {
 	desktop := core.Untracked(v.cx, v.cx.Env().Desktop)
 	gutter := core.View{
 		Class: v.p.Classes.Gutter,
@@ -2195,7 +2223,7 @@ func (v *dv) side(side int) core.Node {
 			v.rev.Get()
 			return merge(core.Style{Width: core.Pt(core.Points(v.gutterWidth())), FlexShrink: core.NoShrink}, v.styles().Gutter)
 		},
-		Children: []core.Node{v.rowsOf(func(_ *core.Scope, i int, r row) core.Node { return v.gutterPiece(i, r, side) })},
+		Children: []core.Node{v.rowsOf(nil, func(_ *core.Scope, i int, r row) core.Node { return v.gutterPiece(i, r, side) })},
 	}
 	if desktop {
 		// A drag over the numbers selects the lines it goes over. The touch
@@ -2207,6 +2235,25 @@ func (v *dv) side(side int) core.Node {
 				{OnMove: true, Ask: v.dragsNumbers}},
 			OnMove: func(ev core.ResponderEvent) { v.dragLines(float32(ev.Position.Y)) }}
 	}
+	// The user scrolls a fitted view's rows with everything around them, so those a text selection or the keyboard's focus is on stay made past the window: a selection ends with the texts it starts and ends in.
+	var held func() []int
+	var hold func(core.TextSelection)
+	if v.p.FitContent && (v.selectable() || v.p.OnLinePress != nil) {
+		sel := core.NewSignal(cx, [2]int{})
+		held = func() []int {
+			var out []int
+			for i, s := sel.Get()[0], sel.Get()[1]; i < s; i++ {
+				out = append(out, i)
+			}
+			if v.p.OnLinePress != nil {
+				out = append(out, v.lineStop(side).row.Get())
+			}
+			return out
+		}
+		if v.selectable() {
+			hold = func(s core.TextSelection) { sel.Set(v.rowsIn(s.Bounds)) }
+		}
+	}
 	rows := core.View{
 		TestID:     "diff-rows",
 		Selectable: v.selectable(),
@@ -2214,10 +2261,16 @@ func (v *dv) side(side int) core.Node {
 			v.geo.Get()
 			return core.Style{Width: core.Pt(core.Points(v.textWidth())), Height: core.Pt(core.Points(v.height()))}
 		},
-		Children: []core.Node{v.rowsOf(func(cx *core.Scope, i int, r row) core.Node { return v.textPiece(cx, i, r, side) })},
+		Children: []core.Node{v.rowsOf(held, func(cx *core.Scope, i int, r row) core.Node { return v.textPiece(cx, i, r, side) })},
 	}
+	rows.OnTextSelection = hold
 	if v.p.RenderRegionActions != nil {
-		rows.OnTextSelection = v.textSelected
+		rows.OnTextSelection = func(s core.TextSelection) {
+			if hold != nil {
+				hold(s)
+			}
+			v.textSelected(s)
+		}
 	}
 	var text core.Node
 	if v.p.SoftWrap && v.p.SoftWrapFunc == nil {

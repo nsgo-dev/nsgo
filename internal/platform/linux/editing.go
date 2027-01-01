@@ -55,6 +55,7 @@ var (
 	gtkEventControllerKeyGetIM      func(uintptr) uintptr
 	gtkIMContextReset               func(uintptr)
 	gtkIMContextGetPreeditString    func(im uintptr, text, attrs *uintptr, cursor *int32)
+	gtkIMContextSetCursorLocation   func(im uintptr, area *gdkRectangle)
 	pangoAttrListGetIterator        func(uintptr) uintptr
 	pangoAttrIteratorRange          func(iter uintptr, start, end *int32)
 	pangoAttrIteratorNext           func(uintptr) int32
@@ -140,6 +141,7 @@ func bindEditing() {
 		{&gtkEventControllerKeyGetIM, "gtk_event_controller_key_get_im_context"},
 		{&gtkIMContextReset, "gtk_im_context_reset"},
 		{&gtkIMContextGetPreeditString, "gtk_im_context_get_preedit_string"},
+		{&gtkIMContextSetCursorLocation, "gtk_im_context_set_cursor_location"},
 		{&gtkTextBufferSetText, "gtk_text_buffer_set_text"},
 		{&gtkTextBufferGetText, "gtk_text_buffer_get_text"},
 		{&gtkTextBufferGetBounds, "gtk_text_buffer_get_bounds"},
@@ -408,11 +410,15 @@ func (w *window) configure(v *view, in *driver.InputConfig) {
 		w.focus = nil
 		w.keyMatcher.Reset()
 		w.stopCaretBlink()
+		w.resetIMCursor()
 		if v.events.Has(driver.EventBlur) {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventBlur, ID: v.id})
 		}
 	}
 	w.styleEntry(v)
+	if w.focus == v {
+		w.scheduleIMCursor(true)
+	}
 }
 
 // GtkWrapMode: at words, and at words, then characters.
@@ -592,6 +598,7 @@ func (w *window) dropEditor(v *view) {
 	untrackAccessText(v)
 	if w.focus == v {
 		w.focus = nil
+		w.resetIMCursor()
 	}
 	if w.caret.v == v {
 		w.stopCaretBlink()
@@ -886,6 +893,9 @@ func (w *window) setText(v *view, text string) {
 	v.setting = false
 	v.fs.SetSelection(driver.TextRange{Start: u, End: u})
 	w.updateHint(v)
+	if w.focus == v {
+		w.scheduleIMCursor(true)
+	}
 }
 
 // updateHint shows a text view's placeholder while its text and IME preedit are empty.
@@ -961,6 +971,9 @@ func (w *window) selectRange(v *view, r driver.TextRange) {
 	v.setting = false
 	v.fs.SetSelection(driver.TextRange{Start: unitsOf(text, start), End: unitsOf(text, end)})
 	w.revealInputCaret(v)
+	if w.focus == v {
+		w.scheduleIMCursor(true)
+	}
 }
 
 // revealInputCaret lets GTK validate layout before minimally scrolling to the
@@ -1122,6 +1135,9 @@ func (w *window) reportSelection(v *view) {
 	}
 	if !v.setting {
 		w.caretMoved(v)
+		if w.focus == v {
+			w.scheduleIMCursor(true)
+		}
 	}
 	if v.setting || v.entry == 0 || !v.fs.Events.Has(driver.EventSelectionChange) {
 		return
@@ -1360,13 +1376,22 @@ func preeditCallback(widget uintptr, preedit uintptr, data uintptr) {
 			w.setText(v, value)
 		}
 		w.updateHint(v)
+		if w.focus == v {
+			w.scheduleIMCursor(true)
+		}
 	case preeditEnd:
 		w.endComposition(v)
+		if w.focus == v {
+			w.scheduleIMCursor(true)
+		}
 	case preeditAwait:
 		// Posted tasks run below the priority of the input method's messages, so the commit that follows the cleared preedit is reported first.
 		w.post(func() {
 			if !v.deleted && v.preedit.EndAwaited() {
 				w.endComposition(v)
+				if w.focus == v {
+					w.scheduleIMCursor(true)
+				}
 			}
 		})
 	}
@@ -1489,6 +1514,7 @@ func entryFocusEnterCallback(controller, data uintptr) {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventFocus, ID: v.id})
 	}
 	w.caretMoved(v)
+	w.scheduleIMCursor(true)
 }
 
 // entryFocusLeaveCallback reports an editor losing keyboard focus, after
@@ -1502,6 +1528,7 @@ func entryFocusLeaveCallback(controller, data uintptr) {
 	w.focus = nil
 	w.keyMatcher.Reset()
 	w.stopCaretBlink()
+	w.resetIMCursor()
 	w.endDeletion(v)
 	w.finishPreedit(v)
 	if v.events.Has(driver.EventBlur) {
@@ -1586,6 +1613,9 @@ func (w *window) wheelInput(v *view, dy float64, notches bool) bool {
 func inputScrollCallback(adj uintptr, data uintptr) {
 	if w, v := editorOf(adj, data); v != nil {
 		w.reportInputScroll(v, false)
+		if w.focus == v {
+			w.scheduleIMCursor(true)
+		}
 	}
 }
 

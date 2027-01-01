@@ -486,7 +486,8 @@ func (s Settings) formRow(cx *core.Scope, item SettingsItem, testID string) core
 		return FormRow{Title: title, TitleFunc: titleFunc, Detail: detail, DetailFunc: detailFunc, Control: item.Control, TestID: testID}
 	}
 	row := s.row(cx, item, item.Stacked, testID).(core.View)
-	row.Style.MinHeight, row.Style.Padding = core.Pt(formRowHeightFor(cx)), core.Symmetric(8, formRowPad)
+	m := formMeasuresOf(cx)
+	row.Style.MinHeight, row.Style.Padding = core.Pt(m.height), core.Symmetric(8, m.pad)
 	row.Style.JustifyContent = core.JustifyCenter
 	return row
 }

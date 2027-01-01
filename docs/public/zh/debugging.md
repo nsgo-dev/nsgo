@@ -103,7 +103,7 @@ nsgo dev -target web -preview ./components
 
 构建失败或渲染时 panic 会显示在应用上方，带复制和重新构建按钮。Command+R（其他平台是 Control+R）随时重新构建。`log.Print` 的输出显示在终端中。
 
-`nsgo check` 检查应用；`-target all` 在 Mac 上检查所有平台。
+`nsgo check` 检查应用、校验语言目录、对未知静态 Tailwind 类发出警告，并在代码未加保护就使用 `nsgo.yaml` 声明（或通过 `-target` 指定）的目标上标记为不支持或部分支持的 NSGo API 时发出警告；如有意使用，请通过 Go 构建标签、运行时检查（如 `cx.Env().HasWebView()`、`desktop.IsAvailable(cx)`、`cx.Env().OS()`、`runtime.GOOS` 或 `core.Show`）或 `// nsgo:allow-capability` 注释进行保护。在标志前传入多个路径（各自为目录或 `dir/...` 目录树）时，同属一个模块的会合并检查，否则依次检查。`-target all` 在 Mac 上检查所有平台，`-format json` 会将所有错误和警告作为单个 JSON 文档输出到 stdout（`version`、`ok`、`root`、`errors`、`warnings`、`diagnostics`），同时将进度行保留在 stderr。
 
 ### Apple 应用包的日志
 

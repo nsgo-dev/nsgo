@@ -809,6 +809,9 @@ type Scroll struct {
 	// indicator, which PullValue animates.
 	OnRefresh  func()
 	Refreshing func() bool
+	// OnLoadMore runs as the end of the content comes within a viewport of what shows, for the next page: once for each length of the content until it scrolls away from the end, and not while LoadingMore returns true.
+	OnLoadMore  func()
+	LoadingMore func() bool
 	// PullValue follows how far the content is pulled past its top on
 	// the platform's main thread: 0 at rest, the indicator's room while
 	// it refreshes. Draw an indicator of the app's own over the top of
@@ -1093,15 +1096,9 @@ func (t *Tree) effectiveFocus() *node {
 	return cur
 }
 
-// FocusAsked reports whether the app's latest focus request (Ref.Focus,
-// an input's or Button's AutoFocus) is on the element or a view inside it
-// and can take the focus; it is not tracked.
-func (r *Ref) FocusAsked() bool {
-	if !r.placed() {
-		return false
-	}
-	n := r.t.focusAsked
-	return n != nil && !n.deleted && r.n.holds(n) && takesAskedFocus(n)
+// FocusOpened gives the element, which the app opened, the keyboard focus at its first enabled Tab stop, as a Modal takes it, unless it holds the focus or the app asked for one inside it (Ref.Focus, an input's or Button's AutoFocus), and reports whether it did. As with Ref.Focus, the focus shows only when the user last pressed a key. It is the core's part of base.Sheet.
+func (r *Ref) FocusOpened() bool {
+	return r.placed() && r.t.mayMoveFocus(r.n.owner) && r.t.focusReaches(r.n) && r.t.focusOpened(r.n)
 }
 
 // HoldsFocus reports whether the keyboard focus is on the element or
@@ -1352,11 +1349,7 @@ func (r *Ref) ScrollToIndex(index int, animated bool) {
 	r.ScrollToIndexAt(index, 0, 0, animated)
 }
 
-// ScrollToIndexAt scrolls the element, a List, so row index is at
-// viewPosition of its viewport (0 its start, 0.5 its middle, 1 its end),
-// viewOffset before it. Sizes of rows never shown are estimates, so the
-// list keeps following the row as the rows around it are measured, until
-// the user scrolls away or the rows change.
+// ScrollToIndexAt scrolls the element, a List, so row index is at viewPosition of its viewport (0 its start, 0.5 its middle, 1 its end), viewOffset before it. What the software keyboard covers of a list around the focused input is no part of the viewport. Sizes of rows never shown are estimates, so the list keeps following the row as the rows around it are measured, until the user scrolls away or the rows change.
 func (r *Ref) ScrollToIndexAt(index int, viewPosition float32, viewOffset Points, animated bool) {
 	if !r.placed() || r.n.list == nil {
 		return

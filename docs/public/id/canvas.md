@@ -48,8 +48,8 @@ Secara bawaan nonaktif. Yang di-dither bergantung pada platform; sisanya digamba
 | --- | --- | --- | --- |
 | Linux | Ya | Ya | Ya |
 | Platform Apple | Ya | Sudah dilakukan sistem | Ya |
-| Windows | Tidak | Tidak | Ya |
-| Web | Tidak | Tergantung browser | Ya |
+| Windows | Ya | Ya | Ya |
+| Web | Ya | Tembus pandang (buram tergantung browser) | Ya |
 | Android, HarmonyOS, mini program | Tidak | Tidak | Tidak |
 
 - Warna solid tetap tepat. Warna tembus pandang yang dijaga tetap oleh gradien atau shader bisa berselang-seling di antara dua tingkat terdekatnya.

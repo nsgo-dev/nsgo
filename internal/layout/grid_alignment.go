@@ -78,7 +78,7 @@ func gridAlignTracks(contentBoxSize float32, padding, border Line[float32], trac
 // position and its height.
 func gridAlignAndPositionItem(node Node, order uint32, gridArea Rect[float32], containingBlockSize Size[float32],
 	containerAlignItems Align, containerJustifyItems Align, baselineShim float32, direction Direction,
-	containerBorderBoxWidth float32, containerBorder Rect[float32], containerIsScrollContainer bool,
+	containerBorderBoxWidth float32, containerBorder Rect[float32], containerIsScrollContainer, baseline bool,
 	bubbled *[]oofCandidate) (Rect[float32], float32, float32) {
 	style := node.Style()
 	overflow := style.Overflow
@@ -273,7 +273,7 @@ func gridAlignAndPositionItem(node Node, order uint32, gridArea Rect[float32], c
 		size = sizeSome(measureChildSizeBoth(node, s, cbOpts, spacesDefinite(areaMinusMargins), inherentSize))
 	}
 
-	out := performChildLayout(node, size, cbOpts, spacesDefinite(areaMinusMargins), inherentSize)
+	out := performChildLayout(node, size, cbOpts, spacesDefinite(areaMinusMargins), inherentSize, baseline)
 
 	// The final size.
 	final := sizeClamp(optsUnwrapOr(size, out.size), minSize, maxSize)

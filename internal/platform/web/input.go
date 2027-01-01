@@ -670,6 +670,9 @@ func (s *surface) setInput(v *view, c *driver.InputConfig) {
 		setAttr(el, "lang", in.lang)
 	}
 	css := fontStyle(c.Style)
+	if c.Multiline && !inputShowsNothing(c) {
+		css["tab-size"] = s.tabSizeCSS(c.Style)
+	}
 	if c.Multiline && c.Padding != (driver.Edges{}) {
 		pad := webstyle.Px(c.Padding.Top) + " " + webstyle.Px(c.Padding.Right) + " " + webstyle.Px(c.Padding.Bottom) + " " + webstyle.Px(c.Padding.Left)
 		css["padding"] = pad

@@ -263,7 +263,7 @@ func New(opts Options) (*Terminal, error) {
 	}
 	t := &Terminal{opts: opts, done: make(chan struct{}), size: gridSize{80, 24, 8, 16}}
 	var err error
-	t.term, err = vt.NewTerminal(80, 24, vt.Effects{
+	effects := vt.Effects{
 		WritePTY: func(p []byte) {
 			if t.in.pushKind(bytes.Clone(p), inputNormal) == pushRefused {
 				t.events.bells++
@@ -300,7 +300,11 @@ func New(opts Options) (*Terminal, error) {
 		},
 		SemanticPrompt: t.handleSemanticPrompt,
 		MoveRows:       t.moveRows,
-	})
+	}
+	if runtime.GOOS == "windows" {
+		effects.AllowFile = func(path string) bool { return localOnWindows(filepath.Clean(path)) }
+	}
+	t.term, err = vt.NewTerminal(80, 24, effects)
 	if err != nil {
 		return nil, err
 	}

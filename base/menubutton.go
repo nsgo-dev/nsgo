@@ -6,7 +6,7 @@ import "github.com/nsgo-dev/nsgo/core"
 type MenuButton struct {
 	// Items are the menu's, in order: OnSelect runs once one is chosen. Read when the menu opens, and on iOS tracked, so the menu follows what they read.
 	Items func() []core.MenuItem
-	// OnClose runs once the menu closes, after the OnSelect of an item chosen, on Android, the desktops and the web; iOS does not report it.
+	// OnClose runs once the menu closes, after the OnSelect of an item chosen.
 	OnClose func()
 	// Disabled stops presses and is reported to assistive technology.
 	Disabled func() bool
@@ -50,6 +50,6 @@ func (m MenuButton) Render(cx *core.Scope) core.Node {
 		Ref: ref, Class: m.Class, Style: m.Style, StyleFunc: m.StyleFunc,
 		OnPress: open, Disabled: m.Disabled,
 		Label: m.Label, LabelFunc: m.LabelFunc, Hint: m.Hint, HintFunc: m.HintFunc, TestID: m.TestID, OnFocusIn: m.OnFocusIn, OnFocusOut: m.OnFocusOut,
-		Children: m.Children, iosMenu: items,
+		Children: m.Children, iosMenu: items, iosMenuClose: m.OnClose,
 	}.Render(cx)
 }

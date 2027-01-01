@@ -17,6 +17,11 @@ type Node interface {
 	// calls it only for nodes without children; a node with no content
 	// returns a zero size, or the known dimensions.
 	Measure(known Size[Opt], available Size[AvailableSpace]) Size[float32]
+	// FirstBaseline returns how far the first baseline of a leaf's content is
+	// below the top of its content box, laid out in one of size content, or
+	// none, which has its bottom edge stand in for it. Layout calls it only
+	// where something aligns by it.
+	FirstBaseline(content Size[float32]) Opt
 	// LayoutState returns the storage layout keeps for the node. It must
 	// return the same State every time.
 	LayoutState() *State
@@ -138,6 +143,8 @@ type leafOutput struct {
 	size                      Size[float32]
 	overflowRight             float32
 	overflowBottom            float32
+	baseline                  float32 // where hasBaseline: an Opt would pad the answer
+	hasBaseline               bool
 	marginsCanCollapseThrough bool
 }
 
@@ -171,6 +178,7 @@ const (
 	ansKnownWDef   uint32 = 1 << 19
 	ansKnownHDef   uint32 = 1 << 20
 	ansIgnoreConst uint32 = 1 << 21
+	ansBaseline    uint32 = 1 << 22
 )
 
 func packAnswerIn(in *layoutInput) answerIn {
@@ -217,6 +225,9 @@ func packAnswerIn(in *layoutInput) answerIn {
 	}
 	if in.ignoreSizeConstraints {
 		flags |= ansIgnoreConst
+	}
+	if in.baseline {
+		flags |= ansBaseline
 	}
 	return answerIn{
 		knownW:    in.knownDimensions.Width.Value,
@@ -268,6 +279,7 @@ func (a answerIn) unpack() layoutInput {
 		sizingMode:            sizingMode((f >> ansSizingModeShift) & 1),
 		axis:                  requestedAxis((f >> ansAxisShift) & 3),
 		ignoreSizeConstraints: f&ansIgnoreConst != 0,
+		baseline:              f&ansBaseline != 0,
 	}
 }
 
@@ -327,6 +339,8 @@ func (s *State) ask(in *layoutInput, out *layoutOutput) {
 			size:                      out.size,
 			overflowRight:             out.scrollableOverflow.Right,
 			overflowBottom:            out.scrollableOverflow.Bottom,
+			baseline:                  out.baselines.first.Value,
+			hasBaseline:               out.baselines.first.Valid,
 			marginsCanCollapseThrough: out.marginsCanCollapseThrough,
 		},
 	})
@@ -443,6 +457,10 @@ type layoutInput struct {
 	// ignoreSizeConstraints measures content ignoring its min and max sizes:
 	// an intrinsic size measurement, or a flex item's flex base size.
 	ignoreSizeConstraints bool
+	// baseline asks a performLayout run for the first baseline of the node's
+	// content too, which costs a text's lines being laid out: without it a
+	// leaf reports none and a container's comes from its leaves' bottom edges.
+	baseline bool
 }
 
 var hiddenInput = layoutInput{

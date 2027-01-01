@@ -15,7 +15,7 @@
 //	                                                      plugin's entry with the steps of standard input,
 //	                                                      headless or on a platform
 //	nsgo check [-target T] [-jobs N] [-format human|json] [dir | dir/... ...]
-//	                                                      vet the app or package trees, warn on unknown classes and run their plugins' checks
+//	                                                      vet the app or package trees, warn on unknown classes and platform capability gaps, and run their plugins' checks
 //	nsgo i18n  [-source L] [dir]                         check catalogs and write their Go code
 //	nsgo licenses [-target T] [-o FILE] [-overlay DIR] [dir]
 //	                                                     write the app's third-party license notices, with -o FILE (or standard output)

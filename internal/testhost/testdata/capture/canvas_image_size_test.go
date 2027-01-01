@@ -49,8 +49,9 @@ func checkCanvasImageSize(t *testing.T, paint core.ShaderPaint) {
 				},
 			})
 		}
-		return core.View{Style: core.Style{Background: core.RGB(0xffffff), Width: core.Pct(100), Height: core.Pct(100)}, Children: canvases}
-	}, nsgotest.Size(canvastest.ImageSizeWidth, 4*canvastest.ImageSizeHeight))
+		// Two to a row, which fits the 640 by 480 desktop of a virtual machine with no display device.
+		return core.View{Style: core.Style{Background: core.RGB(0xffffff), Width: core.Pct(100), Height: core.Pct(100), Direction: core.Row, Wrap: core.Wrap, AlignContent: core.AlignStart}, Children: canvases}
+	}, nsgotest.Size(2*canvastest.ImageSizeWidth, 2*canvastest.ImageSizeHeight))
 
 	var scale float32
 	app.Post(func() { scale = scope.Env().PixelRatio() })

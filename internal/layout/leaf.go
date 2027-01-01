@@ -148,8 +148,17 @@ func computeLeafLayout(in layoutInput, style *Style, n Node) layoutOutput {
 		overflow.Bottom += padding.Bottom
 	}
 
+	var first baselines
+	if in.baseline {
+		content := sizeMax(sizeSub(size, rectSumAxes(contentBoxInset)), Size[float32]{})
+		if b := n.FirstBaseline(content); b.Valid {
+			first.first = Some(paddingBorder.Top + b.Value)
+		}
+	}
+
 	return layoutOutput{
 		size:                      size,
+		baselines:                 first,
 		scrollableOverflow:        overflow,
 		marginsCanCollapseThrough: !preventsCollapseThrough && size.Height == 0 && measured.Height == 0,
 	}

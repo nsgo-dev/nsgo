@@ -48,6 +48,8 @@ ui.ContextMenu{Trigger: fileRow, Children: []core.Node{
 }}
 ```
 
+[`ui.SetAdapt`](../ui.md#适配设备和窗口) 设了 `System` 时，iOS 显示系统自己的右键菜单：触发器按菜单的 `Style.CornerRadius` 圆角浮起，菜单项（包括子菜单）列在旁边。系统不报告菜单的打开和关闭，所以设了 `Open`、`OnOpenChange`、`OnCancel` 或 `NoLongPress`，或者含有 iOS 画不出的菜单项时，保持 ui 的外观。
+
 在 Windows、Linux 和网页上可按菜单键或 Shift+F10，在终端里可按 Shift+F10，在 macOS 15 及以上可按 Control+Return 打开菜单，前提是没有别处用到该按键；视图设有 `OnPress` 时，Control+Return 会按下它。菜单取自有焦点的视图或其外层最近一个设有菜单的视图，在该视图旁（列表、树和表格则在选中行旁）打开，并聚焦第一项。屏幕阅读器的菜单命令以同样的方式在它读到的元素上打开菜单（[无障碍](../accessibility.md#操作)）。
 
 触发器中的文本框会打开这些菜单项来替代系统的编辑菜单（[文本框](input.md)）。
@@ -63,6 +65,14 @@ base.MenuButton{Label: "排序", Children: []core.Node{sortLabel}, Items: func()
 		{Label: "日期", Checked: sort.Get() == "date", OnSelect: func() { sort.Set("date") }},
 	}
 }}
+```
+
+在 iOS 上，任何视图都可以有系统的右键菜单，长按或辅助点击打开：`core.View` 的 `IOS.ContextMenu` 返回菜单项，菜单随它们读取的内容更新。`base.ContextMenu` 也接受同样的 `IOS`，在其他平台上打开自己的 `Children`：
+
+```go
+base.ContextMenu{Trigger: photo, Children: menuItems, IOS: core.IOSViewProps{ContextMenu: func() []core.MenuItem {
+	return []core.MenuItem{{Label: "分享", Symbol: "square.and.arrow.up", OnSelect: share}}
+}}}
 ```
 
 ## 键盘

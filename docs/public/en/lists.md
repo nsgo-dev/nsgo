@@ -19,8 +19,9 @@ Put padding on the content, not around the scroll view, so the scroll bar stays 
 
 - `Behavior` sets paging, snapping, bouncing and when the keyboard hides.
 - `OnRefresh` and `Refreshing` add pull to refresh.
+- `OnLoadMore` runs as the end comes near, for the next page, and not while `LoadingMore` returns true.
 - `MinZoomScale` and `MaxZoomScale` allow pinch zoom.
-- `OnScroll` reports the offset; `Ref` scrolls from code with `ScrollTo`, `ScrollToEnd` and `ScrollBy`.
+- `OnScroll` reports the offset; `Ref` scrolls from code with `ScrollTo`, `ScrollToEnd` and `ScrollBy`, and to the row of a `core.Each` with `RevealKey`.
 
 ```go
 page := core.Scroll{
@@ -95,6 +96,10 @@ ui.Masonry{
 - It scrolls up and down, and lays the cards out again as its width or a card's height changes.
 - `Key` keeps each card as the cards change, moving it to its new place.
 - It builds every card: for many rows of one height, use a list.
+
+## Grouped lists
+
+`ui.FormList` shows rows on cards, in sections with titles, such as settings or items by day, and on iOS as the system's own table when `ui.Adapt.System` is on: [a page of rows](forms.md#a-page-of-rows).
 
 ## Tables
 

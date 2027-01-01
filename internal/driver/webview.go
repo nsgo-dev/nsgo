@@ -2,7 +2,6 @@ package driver
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -15,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/sysdigest"
 )
 
 // WebSource is what a web view shows: the page at Src, or HTML, whose relative links resolve against BaseURL, instead when it is set. With neither Src nor HTML it loads about:blank, with the usual load events (ResolveWebSource).
@@ -339,6 +340,8 @@ type WebConfig struct {
 	SchemeHandlers map[string]WebSchemeHandler
 	NoScroll       bool
 	NoJavaScript   bool
+	// NoKeyboardToolbar leaves out the bar that iOS puts over the keyboard of a page's fields. The platform reads it when the native view is first made.
+	NoKeyboardToolbar bool
 	// Muted silences web audio or suspends playback, where supported.
 	Muted bool
 	// PinchZoom enables the platform web view's pinch magnification where it has a setting for it. Platforms without one keep their native behavior.
@@ -501,13 +504,13 @@ func ParseWebProxy(p WebProxy) (ParsedWebProxy, error) {
 
 // WebDataStoreKey returns a deterministic, filesystem- and profile-safe ASCII key for a named web view data store.
 func WebDataStoreKey(name string) string {
-	sum := sha256.Sum256([]byte("nsgo-web-datastore:" + name))
+	sum := sysdigest.Sum256([]byte("nsgo-web-datastore:" + name))
 	return "nsgo-" + hex.EncodeToString(sum[:16])
 }
 
 // WebDataStoreUUID returns a deterministic RFC 9562 UUIDv8 string for a named web view data store, used by Apple's WKWebsiteDataStore(forIdentifier:).
 func WebDataStoreUUID(name string) string {
-	sum := sha256.Sum256([]byte("nsgo-web-datastore-uuid:" + name))
+	sum := sysdigest.Sum256([]byte("nsgo-web-datastore-uuid:" + name))
 	var b [16]byte
 	copy(b[:], sum[:16])
 	b[6] = (b[6] & 0x0f) | 0x80 // version 8
@@ -517,7 +520,7 @@ func WebDataStoreUUID(name string) string {
 
 // WebProxyKey returns a deterministic ASCII key identifying p, used to isolate per-proxy WebView2 environments on Windows.
 func WebProxyKey(p ParsedWebProxy) string {
-	h := sha256.New()
+	h := sysdigest.New()
 	h.Write([]byte("nsgo-web-proxy:"))
 	h.Write([]byte(p.URI()))
 	for _, b := range p.Bypass {
@@ -601,6 +604,33 @@ func (p *WebSubresources) ContentRules() string {
 	}
 	data, _ := json.Marshal(rules)
 	return string(data)
+}
+
+// TopLevelRules is where Hosts lets a restricted view's top level go as a WebKit content rule list, as ContentRules is for subresources: block the top frame's http and https documents, then let those of the allowed hosts through.
+func (c *WebConfig) TopLevelRules() string {
+	rule := func(filter, action string) string {
+		data, _ := json.Marshal(filter)
+		return `{"trigger":{"url-filter":` + string(data) + `,"resource-type":["document"],"load-context":["top-frame"]},"action":{"type":"` + action + `"}}`
+	}
+	rules := []string{rule("^https?://", "block")}
+	for host := range strings.FieldsSeq(c.Hosts) {
+		host = strings.ToLower(strings.TrimSuffix(host, "."))
+		var re string
+		switch suffix, sub := strings.CutPrefix(host, "*."); {
+		case host == "*":
+			rules = append(rules, rule("^https?://", "ignore-previous-rules"))
+			continue
+		case sub:
+			re = `([^./:@]+\.)+` + regexp.QuoteMeta(suffix)
+		case strings.Contains(host, ":"):
+			re = `\[` + regexp.QuoteMeta(strings.Trim(host, "[]")) + `\]`
+		default:
+			re = regexp.QuoteMeta(host)
+		}
+		// The port ends at the path, so that a user name such as "allowed.example:1@" is not taken for the host.
+		rules = append(rules, rule(`^https?://([^/@]*@)?`+re+`\.?(:[0-9]*)?/`, "ignore-previous-rules"))
+	}
+	return "[" + strings.Join(rules, ",") + "]"
 }
 
 // ContentSecurityPolicy is p as a Content-Security-Policy for a document the platform writes itself: every fetch directive allows only p's sources, while the page's inline scripts and styles, which are no subresources, keep running.

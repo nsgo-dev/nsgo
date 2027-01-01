@@ -257,12 +257,17 @@ type Tree struct {
 	menuActions  map[uint32]menuAction
 	// viewMenuActions are the items of the views' own menus (IOSViewProps.Menu), by ID.
 	viewMenuActions map[uint32]menuAction
-	menu            []driver.MenuEntry // the application menu set, nil for the platform's default (menuHasKey)
-	menuShown       []driver.MenuEntry // the application menu last sent to the platform, which keeps its IDs (keepShownMenu)
-	popup           popupMenu
-	menuID          uint32
-	menuGen         uint32
-	rtl             bool // the layout direction the nodes were mapped for
+	// tableRows are the rows of the SystemLists, by ID, and tableIDs the last ID one took.
+	tableRows map[NodeID]*tablePart
+	tableIDs  NodeID
+	// eachRows find the rows of the Eaches by their keys, by region (Ref.RevealKey).
+	eachRows  map[*node]func(key any) *node
+	menu      []driver.MenuEntry // the application menu set, nil for the platform's default (menuHasKey)
+	menuShown []driver.MenuEntry // the application menu last sent to the platform, which keeps its IDs (keepShownMenu)
+	popup     popupMenu
+	menuID    uint32
+	menuGen   uint32
+	rtl       bool // the layout direction the nodes were mapped for
 	// directionSent records that the platform has the direction and
 	// language, the language it was told last and whether the app forced it.
 	directionSent bool
@@ -313,6 +318,8 @@ type Tree struct {
 	webClose           func(*Tree, *node)
 	updateListsFn      func() bool
 	flushListsFn       func()
+	viewportReaders    []*node     // the views with a parentViewport
+	updateViewportsFn  func() bool // set as one is first read
 	listContentChanged []*node
 	nav                *navHooks
 	// edgeBars are the views that are bars over a scroll view's side, and
@@ -383,6 +390,7 @@ type Tree struct {
 	// focusParts the nodes whose part shows the focus (PartStates.Focused),
 	// restyled as it starts or stops showing (updateFocusVisible).
 	modality       uint32
+	modalityOwn    bool // TakeOwnModality
 	focusVisible   bool
 	focusVisibleOn *node
 	focusParts     []*node
@@ -396,7 +404,7 @@ type Tree struct {
 	focusByKeyboard bool
 	focusHint       *node
 	focusNoReveal   *node
-	// focusAsked is the view the app last asked to focus, by a Ref's Focus or an input's AutoFocus, and modalFocus the one an opening modal gave the focus until the platform reports a focus or the user gives input (focusModal).
+	// focusAsked is the view the app last asked to focus, by a Ref's Focus or an input's AutoFocus, and modalFocus the one what opened gave the focus until the platform reports a focus or the user gives input (focusFirst).
 	focusAsked, modalFocus *node
 	// modalBacks are the views the open modals give the focus to as they close (focusUnderModal).
 	modalBacks []modalFocusBack
@@ -511,6 +519,8 @@ type nodeExtra struct {
 	contentBox *Signal[Bounds]
 	// pointerLocked is allocated only when a Ref observes its pointer lock.
 	pointerLocked *Signal[bool]
+	// parentViewport is allocated only when a Ref reads the viewport around it.
+	parentViewport *parentViewport
 
 	responder    *Responder // a view's part in the touch responder
 	drop         *viewDrop
@@ -559,6 +569,8 @@ type nodeExtra struct {
 	web          *webNode
 	video        *videoNode
 	native       *nativeNode
+	table        *tableNode // a SystemList's, whose scroll view is n.scroll
+	tablePart    *tablePart // a region's that is a section or a row of a SystemList
 	// accessory is an InputAccessoryView's: a layout root as wide as the
 	// surface that no view holds.
 	accessory *accessoryNode
@@ -651,6 +663,14 @@ type node struct {
 	childrenDirty              bool
 	dirty, dirtyKids           bool
 	unresolved, resolveKids    bool
+}
+
+// styleStates is n's interaction states as its style sees them, a focused part's focus included.
+func (n *node) styleStates() uint8 {
+	if n.part.Focused {
+		return n.states | stateFocused
+	}
+	return n.states
 }
 
 func (n *node) ownExtra() *nodeExtra {
@@ -1269,6 +1289,66 @@ func (tn *textNode) size(width Points) Size {
 	return tn.measures.SizeWith(tn.hash, width, tn.ensurePrepared)
 }
 
+// shares reports whether equal texts can show one layout.
+func (tn *textNode) shares() bool {
+	return tn.attachments == 0 && len(tn.text.Attachments) == 0 && !tn.fit && (tn.fitState == nil || tn.fitState.fitted == nil)
+}
+
+// firstBaseline returns how far the first baseline is below the top of a content box of size, placed and fitted in it as Tree.layoutText does. It is the laid-out text's own, as only that knows the fonts its first line fell back to, and costs that layout, which the text then shows where layouts are shared.
+func (tn *textNode) firstBaseline(size Size) (Points, bool) {
+	if !tn.resolved || tn.text.Text == "" {
+		return 0, false
+	}
+	var top Points
+	if f := tn.alignV.fraction(); f > 0 {
+		if h := tn.size(size.Width).Height; h < size.Height {
+			top, size.Height = f*(size.Height-h), h
+		}
+	}
+	if tn.fit {
+		if fitted, ok := fitText(tn.engine, &tn.text, size, tn.minScale, nil); ok {
+			p := tn.engine.Prepare(&fitted)
+			defer p.Release()
+			b := layoutBaseline(p, size)
+			return top + b.Y, b.OK
+		}
+	}
+	if tn.noWrap {
+		size.Width = max(size.Width, ceil(tn.size(Auto).Width, tn.ratio))
+	}
+	if tn.measures == nil {
+		b := layoutBaseline(tn.ensurePrepared(), size)
+		return top + b.Y, b.OK
+	}
+	b := tn.measures.Baseline(tn.hash, size.Width, func() coretext.Baseline {
+		shares := tn.shares()
+		if shares {
+			if l := tn.measures.LaidOut(tn.hash, size, &tn.text, tn.hasCacheFlag(tfColorAtDraw)); l != nil {
+				defer l.Release()
+				return baselineOf(l)
+			}
+		}
+		l := tn.ensurePrepared().Layout(size)
+		defer l.Release()
+		if sl, ok := l.(driver.SharedTextLayout); ok && shares {
+			tn.measures.PutLaid(tn.hash, size, &tn.text, sl)
+		}
+		return baselineOf(l)
+	})
+	return top + b.Y, b.OK
+}
+
+func layoutBaseline(p driver.PreparedText, size Size) coretext.Baseline {
+	l := p.Layout(size)
+	defer l.Release()
+	return baselineOf(l)
+}
+
+func baselineOf(l driver.TextLayout) coretext.Baseline {
+	y, ok := firstLineBaseline(l)
+	return coretext.Baseline{Y: y, OK: ok}
+}
+
 // attachmentSpace is the space its attachments are laid out in, as CSS
 // lays out an inline-block in its containing block: the text's content
 // width, which their percentages are of and which they shrink to fit, and
@@ -1767,6 +1847,9 @@ type scrollNode struct {
 	programmatic bool
 	on           scrollSpec
 	resend       bool // EventRefresh came: send the config again
+	// loadingMore is Scroll.LoadingMore, and loadedAt the content's length OnLoadMore last ran for (scrollNearsEnd).
+	loadingMore bool
+	loadedAt    Points
 	// by is the ItemScrollBy the lists ask for in this commit, sent with
 	// the content size; to the ItemScrollTo their parent-viewport lists
 	// ask for.
@@ -1781,7 +1864,7 @@ type scrollNode struct {
 	// reported is when OnScroll last ran, latest the offset it runs with
 	// next, waiting whether a timer waits for the throttle to pass, and
 	// waitStop cancels that timer when a subscribed phase boundary flushes
-	// early.
+	// early or the view goes.
 	reported      time.Time
 	latest        Point
 	waiting       bool
@@ -2562,6 +2645,7 @@ func (t *Tree) discard(n *node) {
 	t.setPaletteSub(n, nil, false, false)
 	if n.kind == 0 {
 		delete(t.regions, n)
+		delete(t.eachRows, n)
 	}
 	if n.kind == driver.KindModal {
 		// What it covered comes back to the keymap (keyActive).
@@ -2642,6 +2726,9 @@ func (t *Tree) discard(n *node) {
 	}
 	if n.text != nil {
 		n.text.release()
+	}
+	if n.scroll != nil {
+		n.scroll.stopWaiting()
 	}
 	if n.web != nil {
 		t.endEvals(n, ErrWebViewClosed)
@@ -3040,6 +3127,9 @@ func (t *Tree) restyle(n *node) bool {
 }
 
 func (t *Tree) finishRestyle(n *node, z int, sticky bool, lines int, overflow EllipsizeMode, pointer PointerEvents, visibility Visibility, display Display) bool {
+	if n.table != nil && n.padTable() {
+		t.touch(n)
+	}
 	if n.style.NumberOfLines != lines || n.style.TextOverflow != overflow {
 		if n.text != nil {
 			n.text.stale = true
@@ -3194,11 +3284,11 @@ func (t *Tree) focusReported(n *node, focused bool) {
 		t.focusByKeyboard = n != nil && t.keyboardMovesFocus()
 		if t.focusByKeyboard && !noReveal {
 			// A stop the keyboard reaches scrolls into view.
-			t.reveals = append(t.reveals, reveal{n: n, opts: RevealOptions{Vertical: ScrollAlignNearest, Horizontal: ScrollAlignNearest}})
+			t.reveals = append(t.reveals, reveal{n: n, opts: RevealOptions{Vertical: ScrollAlignNearest, Horizontal: ScrollAlignNearest}, focused: true})
 		}
 		if n != nil {
 			if n == t.modalFocus {
-				// What a dialog focuses as it opens shows no tooltip, which would cover the dialog and take the first Escape.
+				// What a dialog or a sheet focuses as it opens shows no tooltip, which would cover it and take the first Escape.
 				t.focusByKeyboard = false
 			}
 			t.modalFocus = nil
@@ -3238,6 +3328,21 @@ func (t *Tree) inputModality(m uint32) {
 		t.focusVisible = true
 		t.focusMoved, t.changed = true, true
 	}
+}
+
+// actAsKeyboard has what the app does for the user, such as MoveFocus for a gamepad's D-pad, count as the keyboard's until the next input.
+func (t *Tree) actAsKeyboard() {
+	if t.modality != driver.ModalityKeyboard {
+		t.modalityOwn = true
+	}
+	t.inputModality(driver.ModalityKeyboard)
+}
+
+// TakeOwnModality reports whether the tree took the keyboard for the last input by itself since the last call (actAsKeyboard). What reports the input modality as it changes knows nothing of that, so it then reports the next input even when it is as the last it reported: a press would count as the keyboard's otherwise.
+func (t *Tree) TakeOwnModality() bool {
+	own := t.modalityOwn
+	t.modalityOwn = false
+	return own
 }
 
 // focusShows reports whether the focus coming to n shows (focus-visible:),
@@ -3689,7 +3794,7 @@ func (t *Tree) mountView(cx *Scope, parent *node, v *View) {
 		t.mountTooltip(cx, n, v.Tooltip)
 	}
 	if menu := v.IOS.Menu; menu != nil {
-		t.bindViewMenu(cx, n, menu)
+		t.bindViewMenu(cx, n, menu, v.IOS.OnMenuClose)
 	}
 	if menu := v.IOS.ContextMenu; menu != nil {
 		t.bindViewContextMenu(cx, n, menu)
@@ -4274,7 +4379,7 @@ func (t *Tree) mountScroll(cx *Scope, parent *node, v Scroll) {
 		refreshing: v.Refreshing, onRefresh: v.OnRefresh, onScroll: v.OnScroll, throttle: v.ScrollEventThrottle,
 		onDragStart: v.OnScrollDragStart, onDragEnd: v.OnScrollDragEnd,
 		onMomentum: v.OnMomentumStart, onMomentumEnd: v.OnMomentumEnd, onScrollEnd: v.OnScrollEnd,
-		virtualRange: v.VirtualRange, onVirtualScroll: v.OnVirtualScroll,
+		onLoadMore: v.OnLoadMore, loadingMore: v.LoadingMore, virtualRange: v.VirtualRange, onVirtualScroll: v.OnVirtualScroll,
 		minZoom: v.MinZoomScale, maxZoom: v.MaxZoomScale, zoom: v.ZoomScale, zoomFunc: v.ZoomScaleFunc,
 		noBouncesZoom: v.NoBouncesZoom, noPinch: v.NoPinchZoom, centerContent: v.CenterContent})
 	t.rebind(n, boundValues{scroll: v.OffsetValues, pull: v.PullValue})
@@ -4568,7 +4673,11 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		t.answerSavePreflight(ev)
 		return
 	case driver.EventMenuClosed:
-		t.popupClosed(ev.Count, true)
+		if ev.Count != 0 {
+			t.popupClosed(ev.Count, true)
+		} else if ev.ID != 0 {
+			t.viewMenuClosed(ev.ID)
+		}
 		return
 	case driver.EventSensor:
 		t.sensorEvent(ev)
@@ -4637,6 +4746,10 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		return
 	}
 	if n.native != nil && t.dispatchNative(n, ev) {
+		return
+	}
+	if n.table != nil && ev.Kind == driver.EventNative {
+		t.dispatchTable(n, ev)
 		return
 	}
 	if n.shader != nil && t.dispatchShader(n, ev) {
@@ -5103,6 +5216,10 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		}
 		if n.scroll != nil {
 			t.invalidatePageOrigins()
+			if n.scroll.on.onLoadMore != nil {
+				// The commit looks at how near the end it came.
+				t.mark(n)
+			}
 			if ev.Value > 0 {
 				n.scroll.zoom = ev.Value
 			}
@@ -5372,6 +5489,18 @@ func (t *Tree) Wheel(ev driver.Event) bool {
 	return t.wheel(n, ev)
 }
 
+// ViewDrag dispatches EventViewDrag ev as Dispatch does and reports the tree's
+// drop proposal at the drag's point, for a platform that must answer its native
+// drag interaction (engine.Engine.DispatchViewDrag).
+func (t *Tree) ViewDrag(ev driver.Event) driver.ViewDragProposal {
+	if devtools.Available {
+		if f := t.follower; f != nil {
+			f.Event(ev)
+		}
+	}
+	return t.nativeViewDrag(ev)
+}
+
 // wheel runs n's OnWheel for EventWheel ev and reports whether it used it.
 func (t *Tree) wheel(n *node, ev driver.Event) bool {
 	fn := n.h.wheel
@@ -5397,7 +5526,7 @@ func (t *Tree) dispatchContextMenu(n *node, ev driver.Event) {
 	}
 	if ev.Keyboard {
 		// The menu's focus shows, whatever gave n its own.
-		t.inputModality(driver.ModalityKeyboard)
+		t.actAsKeyboard()
 		if n.input == nil {
 			n, ev.Page, anchor = t.keyContextMenu(n, ev.Bounds)
 			ev.Point, ev.Index = n.surfacePoint(ev.Page), -1
@@ -5982,6 +6111,9 @@ func (n *node) events() driver.EventMask {
 		bit(driver.EventNative, n.native.event != nil)
 		bit(driver.EventNativeSize, true)
 		bit(driver.EventError, n.native.onError != nil)
+	}
+	if n.table != nil {
+		bit(driver.EventNative, true)
 	}
 	if n.shader != nil {
 		bit(driver.EventError, n.shader.onError != nil)

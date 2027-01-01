@@ -101,6 +101,8 @@ type Env struct {
 	pointer        *Signal[Pointer]
 	lifecycle      *Signal[Lifecycle]
 	windowFocused  *Signal[bool]
+	// keyboardRoom is driver.Environment.KeyboardScrollRoom.
+	keyboardRoom bool
 	// focusReported is set once the platform reports which window has the keyboard (Tree.SetWindowFocused); before, and where none does, windowFocused follows lifecycle.
 	focusReported  bool
 	systemWakes    *Signal[int]
@@ -385,6 +387,7 @@ func (e *Env) set(v Environment) {
 	e.keyboard.Set(v.KeyboardHeight)
 	e.keyCodeNames.Set(maps.Clone(v.KeyCodeNames))
 	e.keyboardDuration.Set(v.KeyboardDuration)
+	e.keyboardRoom = v.KeyboardScrollRoom
 	e.systemDark = v.Dark
 	e.dark.Set(e.shownDark())
 	e.accent.Set(v.AccentColor)

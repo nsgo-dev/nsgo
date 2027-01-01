@@ -19,8 +19,6 @@ package hlsl
 
 import (
 	"fmt"
-	"go/constant"
-	"go/token"
 	"math"
 	"strconv"
 	"strings"
@@ -349,16 +347,16 @@ func writeUint(b *strings.Builder, n uint64) {
 	b.Write(strconv.AppendUint(buf[:0], n, 10))
 }
 
-func writeNumberLiteral(b *strings.Builder, v constant.Value, unsigned bool) {
+func writeNumberLiteral(b *strings.Builder, v shaderir.Const, unsigned bool) {
 	switch v.Kind() {
-	case constant.Bool:
-		if constant.BoolVal(v) {
+	case shaderir.ConstBool:
+		if v.Bool() {
 			b.WriteString("true")
 		} else {
 			b.WriteString("false")
 		}
-	case constant.Int:
-		x, _ := constant.Int64Val(v)
+	case shaderir.ConstInt:
+		x, _ := v.Int64()
 		var buf [24]byte
 		if unsigned {
 			b.Write(strconv.AppendUint(buf[:0], uint64(uint32(x)), 10))
@@ -366,8 +364,8 @@ func writeNumberLiteral(b *strings.Builder, v constant.Value, unsigned bool) {
 		} else {
 			b.Write(strconv.AppendInt(buf[:0], x, 10))
 		}
-	case constant.Float:
-		x, _ := constant.Float64Val(v)
+	case shaderir.ConstFloat:
+		x := v.Float64()
 		var buf [48]byte
 		if i := math.Floor(x); i == x && math.Abs(x) < 1<<63 {
 			b.Write(strconv.AppendInt(buf[:0], int64(i), 10))
@@ -1050,7 +1048,7 @@ func (c *compileContext) writeBlock(b *strings.Builder, p *shaderir.Program, top
 				writeNumberLiteral(b, s.ForEnd, false)
 			}
 			b.WriteString("; ")
-			switch val, _ := constant.Float64Val(s.ForDelta); val {
+			switch val := s.ForDelta.Float64(); val {
 			case 0:
 				fmt.Fprintf(b, "?(unexpected delta: %v)", s.ForDelta)
 			case 1:
@@ -1065,7 +1063,7 @@ func (c *compileContext) writeBlock(b *strings.Builder, p *shaderir.Program, top
 				if val > 0 {
 					b.WriteString(" += ")
 				} else {
-					d = constant.UnaryOp(token.SUB, d, 0)
+					d = d.Neg()
 					b.WriteString(" -= ")
 				}
 				writeNumberLiteral(b, d, s.ForVarType.Scalar() == shaderir.Uint)
@@ -1450,26 +1448,26 @@ func blockEndsWithReturn(b *shaderir.Block, discardReturns bool) bool {
 	}
 }
 
-func constantToNumberLiteral(v constant.Value) string {
+func constantToNumberLiteral(v shaderir.Const) string {
 	return numberLiteral(v, false)
 }
 
 // numberLiteral writes v, as an unsigned integer for unsigned (1u).
-func numberLiteral(v constant.Value, unsigned bool) string {
+func numberLiteral(v shaderir.Const, unsigned bool) string {
 	switch v.Kind() {
-	case constant.Bool:
-		if constant.BoolVal(v) {
+	case shaderir.ConstBool:
+		if v.Bool() {
 			return "true"
 		}
 		return "false"
-	case constant.Int:
-		x, _ := constant.Int64Val(v)
+	case shaderir.ConstInt:
+		x, _ := v.Int64()
 		if unsigned {
 			return strconv.FormatUint(uint64(uint32(x)), 10) + "u"
 		}
 		return strconv.FormatInt(x, 10)
-	case constant.Float:
-		x, _ := constant.Float64Val(v)
+	case shaderir.ConstFloat:
+		x := v.Float64()
 		if i := math.Floor(x); i == x && math.Abs(x) < 1<<63 {
 			return strconv.FormatInt(int64(i), 10) + ".0"
 		}
@@ -1759,7 +1757,7 @@ func (c *compileContext) block(p *shaderir.Program, topBlock, block *shaderir.Bl
 			}
 			v := c.localVariableName(p, topBlock, s.ForVarIndex)
 			var delta string
-			switch val, _ := constant.Float64Val(s.ForDelta); val {
+			switch val := s.ForDelta.Float64(); val {
 			case 0:
 				delta = fmt.Sprintf("?(unexpected delta: %v)", s.ForDelta)
 			case 1:
@@ -1771,7 +1769,7 @@ func (c *compileContext) block(p *shaderir.Program, topBlock, block *shaderir.Bl
 				if val > 0 {
 					delta = v + " += " + numberLiteral(d, s.ForVarType.Scalar() == shaderir.Uint)
 				} else {
-					d = constant.UnaryOp(token.SUB, d, 0)
+					d = d.Neg()
 					delta = v + " -= " + numberLiteral(d, s.ForVarType.Scalar() == shaderir.Uint)
 				}
 			}

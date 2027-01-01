@@ -67,7 +67,7 @@ func (p DataTable) Render(cx *core.Scope) core.Node {
 	font := t.font()
 	root := core.Style{Overflow: core.Hidden, FontSize: font.Size, FontFamily: font.Family}.Merge(p.Style)
 	return core.View{
-		Ref: t.focusRef, Role: core.RoleGrid, MultiSelectable: p.MultiSelect && !p.NoRowSelect, Label: p.Label, LabelFunc: p.LabelFunc, Focusable: func() bool { return true },
+		Ref: t.focusRef, Role: t.role(), MultiSelectable: p.MultiSelect && !p.NoRowSelect, Label: p.Label, LabelFunc: p.LabelFunc, Focusable: func() bool { return true },
 		OnFocus: func() { t.focused.Set(true) }, OnBlur: func() { t.focused.Set(false) },
 		TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip, Class: parts.JoinClasses(p.Classes.Root, p.Class), Style: root, StyleFunc: p.StyleFunc,
 		Children: []core.Node{core.View{
@@ -116,6 +116,17 @@ func mergeNonZero(base, over core.Style) core.Style {
 	return base.Merge(over)
 }
 
+// styled reports whether a column's style is set to more than nothing.
+func styled(s *core.Style) bool { return s != nil && !s.IsZero() }
+
+// mergeColumn merges a column's style over base, when it has one.
+func mergeColumn(base core.Style, over *core.Style) core.Style {
+	if !styled(over) {
+		return base
+	}
+	return base.Merge(*over)
+}
+
 // contentWidth is the scaled horizontal scroll bar's width, whole columns included.
 func (t *dataTable) contentWidth() float32 {
 	g := t.sizes.Get()
@@ -147,7 +158,11 @@ func (t *dataTable) hitLayer() core.Node {
 			t.focused.Set(true)
 			return
 		}
-		t.press(t.hitAt(e.Position), e.Clicks, e.Modifiers)
+		h := t.hitAt(e.Position)
+		if c := t.disclosureAt(h, e.PagePosition); c != nil && t.pressDisclosure(c) {
+			return
+		}
+		t.press(h, e.Clicks, e.Modifiers)
 	}
 	box := core.View{
 		// The hit layer handles pointer presses but is neither an accessibility element nor a Tab stop; keyboard focus belongs to the named grid.
@@ -341,6 +356,10 @@ type tableWindows struct {
 	// each way, whose cells show their texts; the other cells made keep
 	// what they showed, hidden.
 	shownCols *core.Signal[[2]int]
+	// colsRev is the defsRev the columns made are of: once the app's columns changed, the effect that says which are made is yet to run, and a title it still makes would go and come back, without the keyboard focus it had.
+	colsRev *core.Signal[int]
+	// sortStop is the key of the column whose title is a Tab stop (sortStop), nil in the body and where nothing sorts.
+	sortStop *core.Memo[string]
 }
 
 func (t *dataTable) windows(cx *core.Scope) tableWindows {
@@ -353,8 +372,9 @@ func (t *dataTable) windows(cx *core.Scope) tableWindows {
 	rows := core.NewSignal(cx, [2]int{})
 	cols := core.NewSignalFunc(cx, []int(nil), slices.Equal)
 	rowOrigin, colOrigin := core.NewSignal(cx, 0), core.NewSignal(cx, 0)
-	w.shownCols = core.NewSignal(cx, [2]int{})
+	w.shownCols, w.colsRev = core.NewSignal(cx, [2]int{}), core.NewSignal(cx, 0)
 	cx.Effect(func() {
+		w.colsRev.Set(t.defsRev.Get())
 		g := t.geo()
 		rowTotal := t.rowCount()
 		rh := float64(g.rowHeight)
@@ -713,7 +733,7 @@ func (t *dataTable) region(which tableRegion, w tableWindows) core.Node {
 				},
 				Children: []core.Node{core.Each(w.rowSlots.list, func(slot int) int { return slot },
 					func(cx *core.Scope, slot func() int, _ func() int) core.Node {
-						return t.bodyRow(cx, w.rowSlots.item(cx, core.Untracked(cx, slot)), which, w)
+						return t.bodyRow(cx, t.treeRow(cx, w.rowSlots.item(cx, core.Untracked(cx, slot))), which, w)
 					})},
 			}},
 		}
@@ -845,7 +865,7 @@ func (t *dataTable) bodyRow(cx *core.Scope, row *core.Memo[int], which tableRegi
 				return t.cell(cx, row, def, which, w)
 			})}
 	}
-	return core.View{
+	return t.inTree(cx, row, core.View{
 		ClassFunc: classes,
 		StyleFunc: func() core.Style {
 			r := row.Get()
@@ -885,7 +905,7 @@ func (t *dataTable) bodyRow(cx *core.Scope, row *core.Memo[int], which tableRegi
 			}
 		},
 		Children: children,
-	}
+	})
 }
 
 // rowNumber is a row's number, in the row numbers' column.
@@ -993,6 +1013,9 @@ func (t *dataTable) cell(cx *core.Scope, row, def *core.Memo[int], which tableRe
 		}).Get
 	}
 	if t.p.RenderCell != nil {
+		if t.p.RowTree != nil {
+			treeCellKey.Provide(cx, &treeCell{t: t, row: row, def: def})
+		}
 		content = core.View{Style: core.Style{FlexGrow: 1, MinWidth: px(0)}, Children: []core.Node{t.p.RenderCell(cx, func() Cell {
 			r, d := row.Get(), def.Get()
 			t.dataRev.Get()
@@ -1074,12 +1097,12 @@ func (t *dataTable) cell(cx *core.Scope, row, def *core.Memo[int], which tableRe
 			if f.active {
 				st = mergeNonZero(st, ts.CellActive)
 			}
-			st = mergeNonZero(st, col.CellStyle)
+			st = mergeColumn(st, col.CellStyle)
 			switch sign.Get() {
 			case 1:
-				st = mergeNonZero(st, col.PositiveStyle)
+				st = mergeColumn(st, col.PositiveStyle)
 			case -1:
-				st = mergeNonZero(st, col.NegativeStyle)
+				st = mergeColumn(st, col.NegativeStyle)
 			}
 			return st
 		},
@@ -1147,6 +1170,7 @@ func (t *dataTable) groupCells(scroll bool, window []int, origin int) []groupCel
 func (t *dataTable) header() core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
 		w := t.windows(cx)
+		w.sortStop = t.sortStop(cx, w)
 		z := core.Pt(0)
 		return core.View{
 			Class:        t.p.Classes.Header,
@@ -1185,7 +1209,15 @@ func (t *dataTable) headerRegion(which tableRegion, w tableWindows) core.Node {
 			return t.groupCells(which == regionScroll, w.scrollCols.Get(), w.colOrigin.Get())
 		}, slices.Equal)
 		list := w.regionCols(which)
-		titles := core.NewMemoFunc(cx, func() []titleColumn { return t.titleColumns(list.Get()) }, slices.Equal)
+		var last []titleColumn
+		titles := core.NewMemoFunc(cx, func() []titleColumn {
+			if defs := list.Get(); w.colsRev.Get() == t.defsRev.Get() {
+				last = t.titleColumns(defs)
+			} else {
+				last = t.keptTitles(last)
+			}
+			return last
+		}, slices.Equal)
 		z := core.Pt(0)
 		return core.View{
 			StyleFunc: func() core.Style {
@@ -1229,6 +1261,20 @@ func (t *dataTable) headerRegion(which tableRegion, w tableWindows) core.Node {
 			}},
 		}
 	}}
+}
+
+// keptTitles are the titles of was whose columns there are still, at their defs now.
+func (t *dataTable) keptTitles(was []titleColumn) []titleColumn {
+	var out []titleColumn
+	for _, c := range was {
+		if c.key != "" {
+			c.def = t.defOf(c.key)
+		}
+		if t.st.columns.hasDef(c.def) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func (t *dataTable) groupCell(cell func() groupCell, which tableRegion, w tableWindows) core.Node {
@@ -1436,7 +1482,7 @@ func (t *dataTable) titleCell(cx *core.Scope, col *core.Memo[int], which tableRe
 			t.resizeEnd(by)
 		}
 	}
-	return core.View{
+	return t.sortTitle(cx, col, w.sortStop, core.View{
 		Role:                     core.RoleColumnHeader,
 		Selected:                 selected.Get,
 		NoFocus:                  true,
@@ -1478,7 +1524,7 @@ func (t *dataTable) titleCell(cx *core.Scope, col *core.Memo[int], which tableRe
 			if dragging.Get() {
 				st = merge(st, ts.HeaderCellDragging)
 			}
-			return merge(st, t.column(def).HeaderStyle)
+			return mergeColumn(st, t.column(def).HeaderStyle)
 		},
 		OnPress: func(e core.PressEvent) {
 			// A drag that moved the column is not a press.
@@ -1493,7 +1539,7 @@ func (t *dataTable) titleCell(cx *core.Scope, col *core.Memo[int], which tableRe
 		},
 		Responder: responder,
 		Children:  children,
-	}
+	})
 }
 
 // titleCellTrailingPadding is the trailing padding the column's title cell
@@ -1511,7 +1557,7 @@ func (t *dataTable) titleCellTrailingPadding(col Column, sorted, selected, dragg
 	if dragging {
 		st = st.Merge(ts.HeaderCellDragging)
 	}
-	st = merge(st, col.HeaderStyle)
+	st = mergeColumn(st, col.HeaderStyle)
 	if rtl {
 		if st.PhysicalEdges.Padding&core.SideLeft != 0 {
 			return st.Padding.Left

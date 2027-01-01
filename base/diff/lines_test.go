@@ -291,20 +291,37 @@ func TestVisibleRangeOfAPatchNamesItsFiles(t *testing.T) {
 	}
 }
 
-// A fitted view shows every line it has, and a line under a note the view
-// scrolled past is not in view.
+// A fitted view shows the lines the scroll view around it does, every line without one, and a line under a note the view scrolled past is not in view.
 func TestVisibleRangeFittedAndUnderAnAnnotation(t *testing.T) {
-	ref := &Ref{}
-	var reports []VisibleRange
-	app := nsgotest.Start(t, func(*core.Scope) core.Node {
-		return core.Scroll{Style: core.Style{Height: core.Pt(100)}, Children: []core.Node{
-			DiffView{Ref: ref, FitContent: true, OldValue: func() string { return oldGo }, NewValue: func() string { return newGo },
-				OnVisibleRangeChange: func(r VisibleRange) { reports = append(reports, r) }}}}
-	}, nsgotest.Size(600, 100))
-	app.Settle()
-	want := []LineRange{{Side: New, Start: 2, End: 9}}
-	if got := ref.VisibleRange().New; len(reports) != 1 || !reflect.DeepEqual(got, want) {
-		t.Fatalf("a fitted view reports %+v, shows %+v", reports, got)
+	for _, scrolls := range []bool{false, true} {
+		ref := &Ref{}
+		var reports []VisibleRange
+		app := nsgotest.Start(t, func(*core.Scope) core.Node {
+			view := DiffView{Ref: ref, FitContent: true, OldValue: func() string { return oldGo }, NewValue: func() string { return newGo },
+				OnVisibleRangeChange: func(r VisibleRange) { reports = append(reports, r) }}
+			if !scrolls {
+				return view
+			}
+			return core.Scroll{TestID: "page", Style: core.Style{Height: core.Pt(100)}, Children: []core.Node{view}}
+		}, nsgotest.Size(600, 100))
+		app.Settle()
+		check := func(start, end int) {
+			t.Helper()
+			want := []LineRange{{Side: New, Start: start, End: end}}
+			if got := ref.VisibleRange().New; len(reports) != 1 || !reflect.DeepEqual(got, want) || !reflect.DeepEqual(reports[0].New, want) {
+				t.Fatalf("a fitted view reports %+v, shows %+v, want %+v", reports, got, want)
+			}
+			reports = nil
+		}
+		if !scrolls {
+			check(2, 9)
+			continue
+		}
+		// The gap's separator, then four lines of the five rows in view.
+		check(2, 5)
+		app.ScrollTo("id:page", core.Point{Y: 40})
+		app.Settle()
+		check(3, 7)
 	}
 
 	app2, ref2 := startLong(t, DiffView{ExpandAll: true,

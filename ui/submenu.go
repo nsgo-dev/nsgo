@@ -16,7 +16,9 @@ type Submenu struct {
 	// Key, when set, makes it the same submenu each time it renders, so that one whose row renders again stays open.
 	Key  string
 	Icon func() *core.SVG
-	Back string
+	// Symbol is a MenuItem's.
+	Symbol string
+	Back   string
 	// BackFunc, when set, is the label for returning in place of Back and follows it, without rendering the submenu again.
 	BackFunc func() string
 	Children []core.Node
@@ -50,5 +52,5 @@ func (s Submenu) Render(cx *core.Scope) core.Node {
 		Back: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 			Children: []core.Node{core.Icon{SVGFunc: lucide.ChevronLeft, Style: core.Style{Width: core.Pt(chevron), Height: core.Pt(chevron), Color: core.ColorTextMuted}},
 				core.Text{Content: back, ContentFunc: s.BackFunc, MaxLines: 1, Style: submenuBackLabelStyle}}},
-		BackStyle: style, Children: s.Children, Key: s.Key, Label: text, LabelFunc: s.TextFunc, TestID: s.TestID}
+		BackStyle: style, Children: checkColumn(s.Children), Key: s.Key, Label: text, LabelFunc: s.TextFunc, TestID: s.TestID}
 }

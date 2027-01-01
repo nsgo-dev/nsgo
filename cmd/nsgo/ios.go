@@ -348,6 +348,9 @@ func buildIOSApp(ctx context.Context, p *project, sys *appleOS, dir string, simu
 	if err := addPackageFrameworks(ctx, p, sys, app, simulator); err != nil {
 		return "", err
 	}
+	if err := p.checkBuiltIOSCgoDeps(target, app); err != nil {
+		return "", err
+	}
 	if !simulator {
 		return app, nil
 	}

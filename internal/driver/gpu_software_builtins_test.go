@@ -1,7 +1,6 @@
 package driver
 
 import (
-	"go/constant"
 	"math"
 	"testing"
 
@@ -14,7 +13,7 @@ func callExpr(f shaderir.BuiltinFunc, args ...shaderir.Expr) shaderir.Expr {
 }
 
 func numberExpr(v float64) shaderir.Expr {
-	return shaderir.Expr{Type: shaderir.NumberExpr, Const: constant.MakeFloat64(v)}
+	return shaderir.Expr{Type: shaderir.NumberExpr, Const: shaderir.MakeFloat64(v)}
 }
 
 func closeEnough(got, want float32) bool {
@@ -122,8 +121,8 @@ func TestUnsupportedBuiltinIsReported(t *testing.T) {
 // Converting a runtime bool to u32, i32, f32, or a numeric vector produces 1 for true and 0 for false (#6785).
 func TestSoftwareDeviceConvertsBoolToNumericScalarsAndVectors(t *testing.T) {
 	vm := &irVM{}
-	boolTrue := shaderir.Expr{Type: shaderir.NumberExpr, Const: constant.MakeBool(true)}
-	boolFalse := shaderir.Expr{Type: shaderir.NumberExpr, Const: constant.MakeBool(false)}
+	boolTrue := shaderir.Expr{Type: shaderir.NumberExpr, Const: shaderir.MakeBool(true)}
+	boolFalse := shaderir.Expr{Type: shaderir.NumberExpr, Const: shaderir.MakeBool(false)}
 
 	if got := vm.evalExpr(callExpr(shaderir.UintF, boolTrue)); got.u[0] != 1 {
 		t.Errorf("u32(true) = %d, want 1", got.u[0])

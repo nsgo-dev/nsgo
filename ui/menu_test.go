@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 )
 
 // TestMenu chooses items of a menu and its submenu: in a popup on
@@ -165,4 +166,41 @@ func TestPopupSurfaceOpaqueElsewhereAndMenuGlassOnMacOS(t *testing.T) {
 			check("popover", "role:dialog")
 		})
 	}
+}
+
+// TestMenuCheckColumn lines up the texts of a menu's items when one of them can be checked, in a popup and on a sheet, and leaves no room for a check in a menu or submenu without one.
+func TestMenuCheckColumn(t *testing.T) {
+	each(t, func(t *testing.T, e core.Environment) {
+		var checkable *core.Signal[bool]
+		app, _ := start(t, e, func(cx *core.Scope) core.Node {
+			checkable = core.NewSignal(cx, false)
+			return core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{
+				Menu{TestID: "menu", Trigger: Button{Text: "View"}, Children: []core.Node{
+					MenuItem{Text: "Copy", Icon: lucide.Copy},
+					MenuItem{Text: "Paste"},
+					core.Show{When: checkable.Get, Then: func(*core.Scope) core.Node {
+						return MenuItem{Text: "Wrap", Checked: func() bool { return false }}
+					}},
+					Submenu{Text: "More", Back: "Back", Children: []core.Node{MenuItem{Text: "Email"}}},
+				}},
+			}}
+		})
+		x := func(text string) core.Points { return app.Find("text:" + text).WindowFrame().Origin.X }
+		app.Press("menu")
+		paste, copied, more := x("Paste"), x("Copy"), x("More")
+		if paste != more || copied <= paste {
+			t.Fatalf("without a check, Paste starts at %v, More at %v and Copy, after its icon, at %v", paste, more, copied)
+		}
+		checkable.Set(true)
+		app.Settle()
+		wrap := x("Wrap")
+		if wrap <= paste || x("Paste") != wrap || x("More") != wrap || x("Copy")-copied != wrap-paste {
+			t.Fatalf("with a check, Wrap starts at %v, Paste at %v, More at %v and Copy at %v", wrap, x("Paste"), x("More"), x("Copy"))
+		}
+		app.Press("role:menuitem More")
+		email := app.Find("text:Email")
+		if in := email.WindowFrame().Origin.X - email.Parent.WindowFrame().Origin.X; in > 20 {
+			t.Fatalf("the submenu, which has no check, starts its text %v into the row", in)
+		}
+	})
 }

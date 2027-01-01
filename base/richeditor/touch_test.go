@@ -549,6 +549,40 @@ func TestTouchEditMenuFollowsTheKeyboard(t *testing.T) {
 	}
 }
 
+// Making the text read-only drops its keyboard, which leaves after the menu took the new state: the menu stays with what read-only text offers and follows the text.
+func TestTouchEditMenuStaysAsReadOnlyDropsTheKeyboard(t *testing.T) {
+	s := session(t, "alpha beta\n")
+	env := core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, KeyboardHeight: 120}
+	richeditor.NeedsPhone(t)
+	editor := view(s)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{Children: []core.Node{
+			core.View{StyleFunc: func() core.Style { return core.Style{Height: core.Pt(300 - cx.Env().KeyboardHeight())} }},
+			editor(cx)}}
+	}, nsgotest.Environment(env))
+	app.Settle()
+	app.LongPressAt("id:rich-editor-content", contentPoint(t, app, s, 2))
+	if app.EditMenu == nil {
+		t.Fatal("no edit menu after a long press")
+	}
+	before, at := app.EditMenu.Bounds, app.Find("id:rich-editor-content").Bounds()
+	app.Post(func() { s.SetEditable(false) })
+	app.Settle()
+	env.KeyboardHeight = 0
+	app.SetEnvironment(env)
+	app.Settle()
+	if app.EditMenu == nil {
+		t.Fatal("the keyboard leaving a read-only text closed the edit menu")
+	}
+	if got, want := app.EditMenu.Actions, core.EditCopy|core.EditSelectAll; got != want {
+		t.Fatalf("the menu offers %d, want %d", got, want)
+	}
+	moved := app.Find("id:rich-editor-content").Bounds().Origin.Y - at.Origin.Y
+	if got := app.EditMenu.Bounds.Origin.Y - before.Origin.Y; moved == 0 || got != moved {
+		t.Fatalf("the text moved by %v and the menu by %v", moved, got)
+	}
+}
+
 func TestTouchLongPressKeepsItsWordWhileTheContentMovesUnderIt(t *testing.T) {
 	s := session(t, "alpha\n\nbravo\n\ncharlie\n\ndelta\n\necho\n\nfoxtrot\n")
 	var page core.Ref

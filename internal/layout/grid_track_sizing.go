@@ -353,8 +353,8 @@ func resolveItemBaselines(axis AbstractAxis, items []gridItem, innerNodeSize Siz
 			if !it.participatesInBaselineAlignment() {
 				continue
 			}
-			// Measured at max-content width, where Taffy measures at min-content: leaves report no baseline, so a text's baseline falls back to its height, and a text that wraps at min-content width would take its wrapped height for its baseline and push the row's other items down (#280). At max-content width it is one line, as tall as its first line is in any column.
-			out := performChildLayout(it.node, noneSize, innerNodeSize, maxContentSpaces, inherentSize)
+			// Measured at max-content width, where Taffy measures at min-content: the height of a leaf that reports no baseline stands in for it, and one that wraps at min-content width would take its wrapped height for its baseline and push the row's other items down (#280). At max-content width it is one line, as tall as its first line is in any column.
+			out := performChildLayout(it.node, noneSize, innerNodeSize, maxContentSpaces, inherentSize, true)
 			height := out.size.Height
 			// A scroll container's baseline comes from its content as if
 			// scrolled to the start, clamped to its border box

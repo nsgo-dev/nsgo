@@ -29,15 +29,11 @@ type Switch struct {
 
 // Render implements core.Node.
 func (s Switch) Render(cx *core.Scope) core.Node {
-	if systemControls(cx) {
-		return core.Show{When: func() bool { return core.SystemSwitchAvailable(cx) }, Else: s.own,
-			Then: func(*core.Scope) core.Node {
-				return core.SystemSwitch{Checked: s.Checked, OnChange: s.OnChange, Label: s.Label, LabelFunc: s.LabelFunc, TestID: s.TestID,
-					Ref: s.Ref, LabelledBy: s.LabelledBy, Disabled: s.Disabled, Invalid: s.Invalid,
-					Size: sized(s.Size, "", "small", "large")}
-			}}
-	}
-	return s.own(cx)
+	return systemForm(cx, core.SystemSwitchAvailable, s.own, func(*core.Scope) core.Node {
+		return core.SystemSwitch{Checked: s.Checked, OnChange: s.OnChange, Label: s.Label, LabelFunc: s.LabelFunc, TestID: s.TestID,
+			Ref: s.Ref, LabelledBy: s.LabelledBy, Disabled: s.Disabled, Invalid: s.Invalid,
+			Size: sized(s.Size, "", "small", "large")}
+	})
 }
 
 // switchPressPad is the room the switch takes to press around its track,

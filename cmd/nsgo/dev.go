@@ -700,10 +700,10 @@ func startDevServer(host string, port int, strict bool) (*devServer, error) {
 	}
 	var ln *net.TCPListener
 	if strict {
-		ln, err = listenFixed(addr)
+		ln, err = listenPort(addr)
 	} else {
 		for ; addr.Port <= min(port+100, 65535); addr.Port++ {
-			if ln, err = net.ListenTCP("tcp", addr); err == nil || port == 0 {
+			if ln, err = listenPort(addr); err == nil || port == 0 {
 				break
 			}
 		}

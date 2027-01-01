@@ -317,7 +317,7 @@ func (s *surface) pickFiles(r driver.FilesRequest, id uint32) {
 	panel.Send(sel("setCanChooseFiles:"), true)
 	panel.Send(sel("setCanChooseDirectories:"), false)
 	panel.Send(sel("setAllowsMultipleSelection:"), r.Limit > 1)
-	panel.Send(sel("setAllowedContentTypes:"), apple.ContentTypes(r))
+	panel.Send(sel("setAllowedContentTypes:"), apple.ContentTypes(r, true))
 	configureFilePanel(panel, r.Title, r.Button, r.Start)
 	panel.Send(sel("retain"))
 	s.beginFilePanel(panel, func(response int) {

@@ -72,8 +72,9 @@ type Button struct {
 	Desktop  core.DesktopViewProps
 	Children []core.Node
 
-	// iosMenu is MenuButton's menu, its view's IOS.Menu.
-	iosMenu func() []core.MenuItem
+	// iosMenu and iosMenuClose are MenuButton's menu and dismissal callback, its view's IOS.Menu and IOS.OnMenuClose.
+	iosMenu      func() []core.MenuItem
+	iosMenuClose func()
 }
 
 // Render implements core.Node.
@@ -122,7 +123,7 @@ func (b Button) Render(cx *core.Scope) core.Node {
 		NoFocus:                     b.NoFocus,
 		AccessibilityElementsHidden: b.AccessibilityElementsHidden,
 		TestID:                      b.TestID, TestIDFunc: b.TestIDFunc, OnLayout: b.OnLayout, OnFocusIn: b.OnFocusIn, OnFocusOut: b.OnFocusOut,
-		IOS: core.IOSViewProps{Menu: b.iosMenu},
+		IOS: core.IOSViewProps{Menu: b.iosMenu, OnMenuClose: b.iosMenuClose},
 	}, nil)
 	if b.AutoFocus && !b.NoFocus && ref != nil {
 		disabled := view.Disabled

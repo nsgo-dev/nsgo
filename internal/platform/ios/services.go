@@ -516,7 +516,7 @@ func (s *surface) presentDocuments(picker objc.ID, req documentRequest) {
 // directory; picking needs no permission.
 func (s *surface) pickFiles(r driver.FilesRequest, id uint32) {
 	picker := objc.ID(apple.Class("UIDocumentPickerViewController")).Send(selAlloc).
-		Send(sel("initForOpeningContentTypes:asCopy:"), apple.ContentTypes(r), true)
+		Send(sel("initForOpeningContentTypes:asCopy:"), apple.ContentTypes(r, false), true)
 	picker.Send(sel("setAllowsMultipleSelection:"), r.Limit > 1)
 	setDocumentStart(picker, r.Start)
 	s.presentDocuments(picker, documentRequest{id: id, limit: r.Limit})

@@ -3842,9 +3842,7 @@ func (d *Device) preparePipelineDesc(desc PipelineDesc) (driver.GPUPipelineDesc,
 	}
 	key := computePipelineCacheKey(desc, dd)
 	dd.CacheKey = key
-	if d.cache != nil {
-		dd.BlobCache = d.cache
-	}
+	dd.BlobCache = d.cache.driverBlobs()
 	return dd, key, nil
 }
 
@@ -4497,9 +4495,7 @@ func (d *Device) prepareComputePipelineDesc(desc ComputePipelineDesc) (driver.GP
 		PreciseMath: desc.PreciseMath,
 	}
 	dd.CacheKey = computeComputePipelineCacheKey(desc, dd)
-	if d.cache != nil {
-		dd.BlobCache = d.cache
-	}
+	dd.BlobCache = d.cache.driverBlobs()
 	return dd, nil
 }
 

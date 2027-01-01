@@ -250,6 +250,8 @@ const (
 	extSystemProxy = 33
 	// extRemovableStorage starts or stops watching removable storage volumes and USB mass-storage devices (RemovableStorage.java), answered by msgRemovableStorage (removablestorage.go).
 	extRemovableStorage = 34
+	// extViewDragReply answers an EventViewDrag carrying a nonzero request Count with the tree's drop proposal: surface, request and proposal byte (viewdrag.go, ViewDrag.java).
+	extViewDragReply = 35
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -847,6 +849,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 						ev.Data = request
 					}
 				}
+			case driver.EventWebOpenWindow:
+				ev.Data, ev.Text, ev.Finished = driver.WebWindowRequest{URL: ev.Text, UserInitiated: ev.Finished}, "", false
 			case driver.EventMessage:
 				// WebNode takes only the top frame's, with the URL of its page.
 				ev.Origin, ev.URL, ev.MainFrame = driver.WebOrigin(data), data, true
@@ -858,7 +862,9 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 				// A pan's start and end carry its bound values as the size.
 				ev.Values, ev.Size = driver.Point{X: ev.Size.Width, Y: ev.Size.Height}, driver.Size{}
 			}
-			if ev.Kind == driver.EventScroll && s.awaitingFrame(from) {
+			if ev.Kind == driver.EventViewDrag && ev.Count != 0 {
+				s.answerViewDrag(target, from, ev.Count, ev)
+			} else if ev.Kind == driver.EventScroll && s.awaitingFrame(from) {
 				// The runtime reports the offsets the app's commits set as
 				// it applies them: while the app waits for a frame, the
 				// report rides with it, where it cost a pass of its own

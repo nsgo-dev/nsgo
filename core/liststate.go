@@ -99,6 +99,8 @@ type listState struct {
 	// trailing content insets.
 	offset, viewport Points
 	inset            [2]Points
+	// keyboard is the room the platform adds to the end of the scroll view the list scrolls in, for the software keyboard.
+	keyboard Points
 	// anchoredEnd is contentLen - viewport when the offset was last
 	// anchored to the end (inverted lists and followEnd); NaN before.
 	anchoredEnd  Points
@@ -127,6 +129,8 @@ type listState struct {
 	parent     bool
 	outerStart Points
 	limits     [2]Points
+	// laid is the content length the last update gave the layout, which limits is for.
+	laid Points
 }
 
 // listExtra is a header, footer or empty cell's presence and size.
@@ -172,7 +176,7 @@ var nan = Points(math.NaN())
 func isNaN(p Points) bool { return p != p }
 
 func newListState() listState {
-	return listState{estimated: 50, columns: 1, followEnd: -1, anchoredEnd: nan, outerStart: nan}
+	return listState{estimated: 50, columns: 1, followEnd: -1, anchoredEnd: nan, outerStart: nan, laid: nan}
 }
 
 // --- Geometry ---
@@ -267,19 +271,20 @@ func (s *listState) blocks() listBlocks {
 	return b
 }
 
-// contentLen is the content's length along the main axis; an inverted
-// list fills what the content insets leave of its viewport so short content
-// sits between them, and an end-aligned list fills its viewport.
+// room is what the content insets, a transparent header's included, leave of
+// the viewport.
+func (s *listState) room() Points { return max(s.viewport-s.inset[0]-s.inset[1], 0) }
+
+// contentLen is the content's length along the main axis; an inverted or
+// end-aligned list fills the room so short content sits between the insets
+// and does not scroll.
 func (s *listState) contentLen() Points {
 	return s.contentLenWith(s.blocks().total)
 }
 
 func (s *listState) contentLenWith(total Points) Points {
-	if s.endAligned {
-		return max(total, s.viewport)
-	}
-	if (s.inverted || s.chat()) && !s.parent {
-		return max(total, max(s.viewport-s.inset[0]-s.inset[1], 0))
+	if s.endAligned || (s.inverted || s.chat()) && !s.parent {
+		return max(total, s.room())
 	}
 	return total
 }
@@ -288,23 +293,36 @@ func (s *listState) contentLenWith(total Points) Points {
 // end plus the trailing inset at the viewport's end, clamped at the negative
 // leading inset for content too short to scroll.
 func (s *listState) ownEnd() Points {
-	return max(s.contentLen()+s.inset[1]-s.viewport, -s.inset[0])
+	return max(s.contentLen()+s.trail()-s.viewport, -s.inset[0])
 }
 
-// lead is the room before the content of an end-aligned list shorter
-// than its viewport.
+// trail is what the offsets run past the content's end: the trailing inset and the keyboard's room. The list lays short content out between the insets alone.
+func (s *listState) trail() Points { return s.inset[1] + s.keyboard }
+
+// setKeyboard gives the list the keyboard's room, which moves its end but not the list: the platform scrolls the focused input clear by itself.
+func (s *listState) setKeyboard(room Points) {
+	if room == s.keyboard {
+		return
+	}
+	was := s.ownEnd()
+	s.keyboard = room
+	s.anchoredEnd += s.ownEnd() - was
+}
+
+// leadRoom is the empty space before the content of an end-aligned list
+// shorter than its room.
 func (s *listState) leadRoom() Points {
 	if !s.endAligned {
 		return 0
 	}
-	return max(s.viewport-s.blocks().total, 0)
+	return max(s.room()-s.blocks().total, 0)
 }
 
 func (s *listState) leadRoomWith(total Points) Points {
 	if !s.endAligned {
 		return 0
 	}
-	return max(s.viewport-total, 0)
+	return max(s.room()-total, 0)
 }
 
 // toContent is the content coordinate of a span at natural position at.
@@ -339,12 +357,12 @@ func (s *listState) chat() bool { return s.inverted != s.mirrored }
 // naturalOffset is the viewport's start in natural coordinates. For an
 // inverted list that has been anchored, s.offset is relative to
 // s.anchoredEnd until anchorEnd reconciles contentLen changes, so
-// anchoredEnd - inset[1] - offset stays invariant across uncommitted content
-// changes and equals -inset[1] at rest.
+// anchoredEnd - trail() - offset stays invariant across uncommitted content
+// changes and equals -trail() at rest.
 func (s *listState) naturalOffset() Points {
 	if s.inverted {
 		if !isNaN(s.anchoredEnd) {
-			return s.anchoredEnd - s.inset[1] - s.offset - s.leadRoom()
+			return s.anchoredEnd - s.trail() - s.offset - s.leadRoom()
 		}
 		return s.contentLen() - s.offset - s.viewport - s.leadRoom()
 	}
@@ -539,7 +557,7 @@ func (s *listState) spliceKept(at, removed, inserted int, kept keptIndex) {
 		if s.inverted {
 			// anchorEnd brings the natural offset back to what it was;
 			// the visible rows need it moved as far as they did.
-			d := max(s.itemAt(moved)-fromTop, -s.inset[1]) - naturalBefore
+			d := max(s.itemAt(moved)-fromTop, -s.trail()) - naturalBefore
 			s.offset -= d
 			s.spliceAnchor -= d
 		} else {
@@ -587,7 +605,7 @@ func (s *listState) beforeViewportChanged(keep bool, d, natural Points) Points {
 	case !keep:
 		return 0
 	case s.inverted:
-		return -max(d, -(natural + s.inset[1]))
+		return -max(d, -(natural + s.trail()))
 	}
 	return d
 }
@@ -909,7 +927,8 @@ func (s *listState) anchorEndStep(commit int, beforeAnchor Points, allowAnimate 
 			s.followCommitBy = 0
 			s.followCommitStart = was
 			s.followCommitOffset = s.offset
-			s.followCommitActive = was-s.offset <= s.followEnd
+			// A list at its end stays with it as the keyboard comes up over it.
+			s.followCommitActive = was-s.keyboard-s.offset <= s.followEnd
 		}
 		if !s.followCommitActive {
 			return 0, 0, false, false
@@ -936,7 +955,7 @@ func (s *listState) anchorEndStep(commit int, beforeAnchor Points, allowAnimate 
 		}
 		s.offset = end
 		s.followCommitBy += d
-		return d, 0, false, false
+		return s.endStep(d)
 	}
 	var d Points
 	if isNaN(s.anchoredEnd) {
@@ -955,6 +974,14 @@ func (s *listState) anchorEndStep(commit int, beforeAnchor Points, allowAnimate 
 	}
 	s.anchoredEnd = end
 	s.offset += d
+	return s.endStep(d)
+}
+
+// endStep is the step of anchorEndStep that moved the list by d, to s.offset. A move to the list's start says where it goes, as the platform keeps a view resting at its start there when the leading inset changes, and a distance would move it twice.
+func (s *listState) endStep(d Points) (by, to Points, hasTo, animated bool) {
+	if d != 0 && !s.parent && s.offset == -s.inset[0] {
+		return 0, s.offset, true, false
+	}
 	return d, 0, false, false
 }
 
@@ -986,7 +1013,12 @@ func (s *listState) jump(offset Points) {
 // its parent's viewport its view's, in the list's coordinates.
 func (s *listState) offsetLimits() (Points, Points) {
 	if s.parent {
-		return s.limits[0], s.limits[1]
+		end := s.limits[1]
+		if !isNaN(s.laid) {
+			// The view's content grows, or shrinks, by what this update's measurements add to the list's.
+			end += s.contentLen() - s.laid
+		}
+		return s.limits[0], max(end, s.limits[0])
 	}
 	return -s.inset[0], s.ownEnd()
 }
@@ -996,13 +1028,15 @@ func (s *listState) clamped(offset Points) Points {
 	return min(max(offset, lo), hi)
 }
 
-// offsetForIndex is the offset that shows item index at viewPosition (0
-// the viewport's start, 1 its end), shifted by viewOffset.
+// shown is how much of the viewport the keyboard leaves in view.
+func (s *listState) shown() Points { return max(s.viewport-s.keyboard, 0) }
+
+// offsetForIndex is the offset that shows item index at viewPosition (0 the viewport's start, 1 its end above the keyboard), shifted by viewOffset.
 func (s *listState) offsetForIndex(index int, viewPosition float32, viewOffset Points) Points {
 	index = min(index, max(s.count-1, 0))
 	size := s.rowSize(s.rowOf(index))
 	at := s.toContent(s.itemAt(index), size)
-	free := s.viewport - size
+	free := s.shown() - size
 	var offset Points
 	if s.inverted {
 		offset = at - Points(1-viewPosition)*free + viewOffset
@@ -1017,7 +1051,7 @@ func (s *listState) endOffset() Points {
 	case s.inverted:
 		return -s.inset[0]
 	case s.parent:
-		return min(max(s.contentLen()-s.viewport, s.limits[0]), s.limits[1])
+		return s.clamped(s.contentLen() + s.keyboard - s.viewport)
 	}
 	return s.ownEnd()
 }
@@ -1032,13 +1066,10 @@ func (s *listState) targetOffset(p *listPin) Points {
 	return s.offsetForIndex(p.index, p.viewPosition, p.viewOffset)
 }
 
-// nearestOffset is the offset nearest the list's that shows item index
-// whole, as Reveal's ScrollAlignNearest: the list's own while it does,
-// and the one showing the item's start when it is longer than the
-// viewport.
+// nearestOffset is the offset nearest the list's that shows item index whole, as Reveal's ScrollAlignNearest: the list's own while it does, and the one showing the item's start when it is longer than what shows of the viewport.
 func (s *listState) nearestOffset(index int) Points {
 	start, end := s.offsetForIndex(index, 0, 0), s.offsetForIndex(index, 1, 0)
-	if s.rowSize(s.rowOf(min(index, max(s.count-1, 0)))) > s.viewport {
+	if s.rowSize(s.rowOf(min(index, max(s.count-1, 0)))) > s.shown() {
 		return start
 	}
 	return min(max(s.offset, min(start, end)), max(start, end))

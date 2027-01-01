@@ -175,6 +175,26 @@ func TestAssetFileCancelAndCloseEndARead(t *testing.T) {
 	}
 }
 
+// closingContext closes the file as its error is read, as a Close from another goroutine can.
+type closingContext struct {
+	context.Context
+	close func() error
+}
+
+func (c closingContext) Err() error {
+	c.close()
+	return context.Canceled
+}
+
+// A Close that comes while a read looks at its context is still a Close.
+func TestAssetFileCloseBeforeTheContextIsRead(t *testing.T) {
+	f := &AssetFile{src: driver.AssetBytes(make([]byte, 10)), cancel: func() {}}
+	f.ctx = closingContext{t.Context(), f.Close}
+	if _, err := f.Read(make([]byte, 10)); !errors.Is(err, fs.ErrClosed) {
+		t.Errorf("Read = %v, want ErrClosed", err)
+	}
+}
+
 // Close races reads of a real file without harm.
 func TestAssetFileCloseDuringDiskReads(t *testing.T) {
 	if goruntime.GOOS == "js" {

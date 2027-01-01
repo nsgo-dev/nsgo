@@ -858,7 +858,10 @@ window.nsgo.postMessage('ready');
 // onMain runs fn on the window's thread and waits for it.
 func onMain(t *testing.T, hwnd uintptr, fn func(w *window)) {
 	t.Helper()
-	w := windows[hwnd]
+	w := lookupTestWindow(hwnd)
+	if w == nil {
+		w = windows[hwnd]
+	}
 	if w == nil {
 		t.Fatal("no such window")
 	}
@@ -1160,48 +1163,33 @@ func startAppWith(t *testing.T, app engine.App, opts Options) uintptr {
 	return hwnd
 }
 
-// openApp is startAppWith without the wait for the first batch, for tests of what comes before it.
+// openApp is startAppWith without the wait for the first batch, for tests of
+// what comes before it. Every test app runs on testThread so concurrent
+// windows share the backend's single UI thread, window registry and Direct2D
+// devices rather than drawing from separate threads (#6857).
 func openApp(t *testing.T, app engine.App, opts Options) uintptr {
 	t.Helper()
-	done := make(chan struct{})
-	started := make(chan struct{}, 1)
-	// The app waits until its window is found by the title, which it can change at once.
-	found := make(chan struct{})
-	defer close(found)
-	go func() {
-		runtime.LockOSThread()
-		defer close(done)
-		Run(func(cx *core.Scope) core.Node {
-			select {
-			case started <- struct{}{}:
-			default:
-			}
-			<-found
-			return app(cx)
-		}, opts)
-	}()
-	// FindWindow can see the HWND before Run registers it. The engine's root starts after registration, before native-thread work is posted.
-	select {
-	case <-started:
-	case <-done:
+	w, done := startTestApp(app, opts)
+	if w == nil {
 		t.Skip("no desktop could start the test app")
-	case <-time.After(5 * time.Second):
-		t.Fatal("the test app's engine did not start")
 	}
-	hwnd := rootWindow(t, waitForWindow(t, opts.Title, done))
+	hwnd := w.hwnd
+	if hwnd == 0 {
+		closeTestApp(w, done)
+		t.Skip("no desktop could start the test app")
+	}
 	t.Cleanup(func() {
+		select {
+		case <-done:
+			return
+		default:
+		}
 		if opts.test != nil {
 			// A test host's window ignores quit requests (finishQuit), so WM_CLOSE cannot end it: destroy it as the test host does (closeTestApp).
-			onMain(t, hwnd, func(w *window) {
-				if !w.destroyed {
-					w.destroying = true
-					destroyWindowFn(hwnd)
-					w.onDestroy(hwnd)
-				}
-			})
-		} else {
-			postMessageW.Call(hwnd, wmClose, 0, 0)
+			closeTestApp(w, done)
+			return
 		}
+		postMessageW.Call(hwnd, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):

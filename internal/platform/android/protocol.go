@@ -1223,6 +1223,7 @@ func readEnvironmentCapabilities(r *reader) (driver.Environment, byte, byte) {
 		DoubleClickInterval: 300 * time.Millisecond,
 		SafeArea:            driver.Edges{Top: r.points(), Right: r.points(), Bottom: r.points(), Left: r.points()},
 		KeyboardHeight:      r.points(),
+		KeyboardScrollRoom:  true,
 		FontScale:           r.float(),
 		PixelRatio:          r.float(),
 

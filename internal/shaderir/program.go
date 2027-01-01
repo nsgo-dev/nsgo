@@ -22,7 +22,6 @@ import (
 	"bytes"
 	"encoding/base32"
 	"fmt"
-	"go/constant"
 	"go/token"
 	"hash/fnv"
 	"slices"
@@ -149,7 +148,7 @@ type Block struct {
 // Stmt is a statement. A For loop's counter starts from ForInit and runs
 // while it compares with ForEnd as ForOp says, ForDelta at a time; where
 // the compiler made it, Exprs holds the start and the end as expressions,
-// which need not be constants (MyGo's), and ForInit and ForEnd are nil
+// which need not be constants (MyGo's), and ForInit and ForEnd are none
 // for those that are not.
 type Stmt struct {
 	Type        StmtType
@@ -157,10 +156,10 @@ type Stmt struct {
 	Blocks      []*Block
 	ForVarType  Type
 	ForVarIndex int
-	ForInit     constant.Value
-	ForEnd      constant.Value
+	ForInit     Const
+	ForEnd      Const
 	ForOp       Op
-	ForDelta    constant.Value
+	ForDelta    Const
 	InitIndex   int
 }
 
@@ -185,11 +184,8 @@ func (s *Stmt) IsForeverLoop() bool {
 	return !blockUsesLocal(s.Blocks[0], s.ForVarIndex)
 }
 
-func constIntEquals(v constant.Value, want int64) bool {
-	if v == nil || v.Kind() != constant.Int {
-		return false
-	}
-	n, ok := constant.Int64Val(v)
+func constIntEquals(v Const, want int64) bool {
+	n, ok := v.Int64()
 	return ok && n == want
 }
 
@@ -249,7 +245,7 @@ const (
 type Expr struct {
 	Type        ExprType
 	Exprs       []Expr
-	Const       constant.Value
+	Const       Const
 	BuiltinFunc BuiltinFunc
 	// Swizzling is spelled in the xyzw set regardless of [Expr.SwizzlingSet].
 	Swizzling    string

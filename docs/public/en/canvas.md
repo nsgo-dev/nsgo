@@ -48,8 +48,8 @@ It is off by default. What it dithers depends on the platform; the rest is drawn
 | --- | --- | --- | --- |
 | Linux | Yes | Yes | Yes |
 | Apple platforms | Yes | The system does already | Yes |
-| Windows | No | No | Yes |
-| Web | No | Up to the browser | Yes |
+| Windows | Yes | Yes | Yes |
+| Web | Yes | Translucent ones (opaque up to the browser) | Yes |
 | Android, HarmonyOS, mini programs | No | No | No |
 
 - Solid colors stay exact. A translucent color that a gradient or shader keeps constant may alternate between its two nearest levels.

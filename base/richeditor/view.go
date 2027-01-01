@@ -591,11 +591,11 @@ func (p View) Render(cx *core.Scope) core.Node {
 		}
 		rises := kb > lastKB
 		lastKB = kb
-		if !rises {
+		if !rises && core.Untracked(cx, v.s.Editable) {
 			cx.Untrack(v.closeEditMenu)
 			return
 		}
-		// The keyboard arrives after the long press that brought it up opened the menu, and moves the page: the menu follows the text to its new place.
+		// The keyboard arrives after the long press that brought it up opened the menu, or leaves as the text becomes read-only, and moves the page: the menu follows the text to its new place.
 		v.content.Measure(func(_, _ core.Bounds, ok bool) {
 			if ok && v.touch.menu.kind != menuClosed {
 				v.openEditMenu()

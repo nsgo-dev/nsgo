@@ -222,6 +222,51 @@ func TestScrollEventsFollowTheThrottle(t *testing.T) {
 	}
 }
 
+// A throttled report still waiting when its scroll view goes is dropped, wherever its timer is by then.
+func TestThrottledScrollReportEndsWithItsView(t *testing.T) {
+	for _, when := range []string{"timer pending", "timer fired", "timer too late to stop"} {
+		t.Run(when, func(t *testing.T) {
+			var got []Points
+			var show *Signal[bool]
+			h := newHost(t, Size{Width: 300, Height: 200}, func(cx *Scope) Node {
+				show = NewSignal(cx, true)
+				return Show{When: show.Get, Then: func(*Scope) Node {
+					return Scroll{TestID: "scroll", ScrollEventThrottle: 100 * time.Millisecond,
+						OnScroll: func(e ScrollEvent) { got = append(got, e.Offset.Y) },
+						Children: []Node{View{Style: Style{Height: Pt(2000)}}}}
+				}}
+			})
+			h.commit()
+			n := h.find("scroll")
+			sc := n.scroll
+			for _, y := range []Points{10, 20} {
+				h.tree.Dispatch(driver.Event{Kind: driver.EventScroll, ID: n.id, Point: Point{Y: y}})
+			}
+			if !sc.waiting {
+				t.Fatal("the second offset does not wait for the throttle")
+			}
+			if when == "timer fired" {
+				h.clock.Advance(100 * time.Millisecond)
+			}
+			stop, stopped := sc.waitStop, false
+			sc.waitStop = func() bool {
+				stopped = true
+				return when != "timer too late to stop" && stop()
+			}
+			show.Set(false)
+			h.commit()
+			if !stopped {
+				t.Error("nothing stopped the timer of a view that went")
+			}
+			h.clock.Advance(300 * time.Millisecond)
+			h.drain()
+			if !slices.Equal(got, []Points{10}) {
+				t.Errorf("reported %v, want [10]", got)
+			}
+		})
+	}
+}
+
 // A report from before the platform applied the scrolls the app asked for
 // is stale; one after them is not.
 func TestScrollEventsMarkStaleReports(t *testing.T) {

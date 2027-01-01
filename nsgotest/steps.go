@@ -2,6 +2,7 @@ package nsgotest
 
 import (
 	"math"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -35,13 +36,13 @@ func focusable(v *View) bool {
 	return v.Kind == KindInput || v.Props.FocusStop(v.Events)
 }
 
-// systemSwitch returns the system switch (core.SystemSwitch) selector matches headless, where it shows with no size as the platform sizes it, or nil.
-func (a *App) systemSwitch(selector string) *View {
+// systemControl returns the system control, such as core.SystemSwitch, selector matches headless, where it shows with no size as the platform sizes it, or nil.
+func (a *App) systemControl(selector string) *View {
 	sel, err := parseSelector(selector)
 	if a.target != nil || err != nil {
 		return nil
 	}
-	if m := a.resolveWith(sel, true); len(m) == 1 && m[0].Kind == KindNative && m[0].Component == driver.SwitchComponent {
+	if m := a.resolveWith(sel, true); len(m) == 1 && m[0].Kind == KindNative && driver.IsSystemControl(m[0].Component) {
 		return m[0]
 	}
 	return nil
@@ -57,7 +58,7 @@ func (a *App) pressTarget(selector string) (v *View, at driver.Point, index int)
 	if m := a.Query(selector); a.target != nil && len(m) == 1 && m[0].Kind == KindNative {
 		return m[0], a.target.reveal(m[0]), 0
 	}
-	if v := a.systemSwitch(selector); v != nil {
+	if v := a.systemControl(selector); v != nil {
 		_, at = v.center()
 		return v, at, 0
 	}
@@ -235,6 +236,9 @@ func (a *App) pressAt(v *View, at driver.Point, index int, mods driver.Modifiers
 			a.target.prepareKeyboard()
 		}
 		a.target.press(at, 0, mods)
+		if runtime.GOOS == "ios" || a.env != nil && a.env.OS == core.OSIOS {
+			a.recordViewMenu(v)
+		}
 		return
 	}
 	if v.searchScreenID != 0 {
@@ -260,6 +264,12 @@ func (a *App) pressAt(v *View, at driver.Point, index int, mods driver.Modifiers
 		}
 		return
 	}
+	if v.row != nil {
+		a.pressOutside(v, at)
+		a.keyboardAwayOnTap(v)
+		a.tableEvent(v)
+		return
+	}
 	if v.Kind == KindNative && v.Component == driver.SwitchComponent {
 		// The system switch takes the press itself, as on a target, and reports the value it flips to.
 		if v.NativeProps["disabled"] == true || v.disabled(nil) {
@@ -269,7 +279,16 @@ func (a *App) pressAt(v *View, at driver.Point, index int, mods driver.Modifiers
 		a.dispatch(driver.Event{Kind: driver.EventNative, ID: v.ID, Text: "change", Data: !checked})
 		return
 	}
+	if v.Kind == KindNative && v.Component == driver.ButtonComponent && (v.NativeProps["disabled"] == true || v.disabled(nil)) {
+		a.failWithDumpf("nsgotest: the system button is disabled: a pressable view that takes no input")
+	}
 	if a.openViewMenu(v) {
+		return
+	}
+	if v.Kind == KindNative && v.Component == driver.ButtonComponent {
+		if v.NativeProps["busy"] != true {
+			a.dispatch(driver.Event{Kind: driver.EventNative, ID: v.ID, Text: "press"})
+		}
 		return
 	}
 	a.countClick(v, at)
@@ -278,9 +297,9 @@ func (a *App) pressAt(v *View, at driver.Point, index int, mods driver.Modifiers
 	a.touchAt(driver.GestureBegan, at, 0)
 	a.pressOutside(v, at)
 	a.keyboardAwayOnTap(v)
-	// A pointer's press takes the keyboard focus off pressable views and moves it into an editable field it hits.
+	// A pointer's press takes the keyboard focus off pressable views, but not off one around the NoFocus view it hits, and moves it into an editable field it hits.
 	for _, o := range a.views {
-		if o.Focused && (o.Kind != KindInput && a.tabs() || field && o != v) {
+		if o.Focused && (o.Kind != KindInput && a.tabs() && !(v.Props.NoFocus && v.upTo(func(p *View) bool { return p == o }) != nil) || field && o != v) {
 			a.setFocus(o, false)
 			a.Settle()
 		}
@@ -440,6 +459,9 @@ func (a *App) viewAtFrom(root *View, p driver.Point, ok func(*View) bool) *View 
 		if s.Hidden || v.covered || (v.Kind != KindModal && s.Opacity <= 0) || v.Node != nil {
 			return nil
 		}
+		if v.placedIn() == nil {
+			at = p
+		}
 		local, mapped := driver.IntoView(v.placed(), v.pointerMatrix(), at)
 		if !mapped {
 			return nil
@@ -581,15 +603,7 @@ func (a *App) LongPress(selector string) {
 	if v == match && v.Kind == KindText && len(v.Spans) > 0 {
 		index, _ = a.charsAt(selector, v)
 	}
-	entries := spanContextMenuAt(v, index)
-	if len(entries) == 0 {
-		for p := v; p != nil; p = p.Parent {
-			if len(p.contextMenu) > 0 {
-				entries = p.contextMenu
-				break
-			}
-		}
-	}
+	entries := nativeContextMenu(v, match, index)
 	if a.target != nil {
 		if v == match {
 			at = a.target.revealNamed(v, selector)
@@ -676,15 +690,7 @@ func (a *App) LongPressAt(selector string, at driver.Point) {
 	if v.Kind == KindText && len(v.Spans) > 0 {
 		index = v.textIndexAt(page)
 	}
-	entries := spanContextMenuAt(v, index)
-	if len(entries) == 0 {
-		for p := v; p != nil; p = p.Parent {
-			if len(p.contextMenu) > 0 {
-				entries = p.contextMenu
-				break
-			}
-		}
-	}
+	entries := nativeContextMenu(v, m, index)
 	hold := v.Props.DelayLongPress
 	if hold <= 0 {
 		hold = defaultLongPress
@@ -1225,9 +1231,7 @@ func (a *App) Select(selector string, start, end int) {
 	a.done()
 }
 
-// SelectTab chooses the zero-based index in the mounted mobile.TabBar
-// selector names. It uses the native tab bar on iOS and Android targets
-// and delivers the same change event headless.
+// SelectTab chooses the zero-based index in the mounted mobile.TabBar, or the system's segmented control (core.SystemSegmented), selector names. It uses the native tab bar on iOS and Android targets and delivers the same change event headless.
 func (a *App) SelectTab(selector string, index int) {
 	a.t.Helper()
 	a.step("selectTab(%s, %d)", selector, index)
@@ -1240,6 +1244,22 @@ func (a *App) SelectTab(selector string, index int) {
 		}
 	}
 	v := a.FindMounted(selector)
+	if v.Kind == KindNative && v.Component == driver.SegmentedComponent {
+		items, _ := v.NativeProps["items"].([]driver.SegmentItem)
+		if index < 0 || index >= len(items) {
+			a.failf("nsgotest: %s: index %d is outside the control's %d segments", a.stepName, index, len(items))
+		}
+		if items[index].Disabled || v.NativeProps["disabled"] == true || v.disabled(nil) || v.upTo((*View).hidden) != nil {
+			a.failf("nsgotest: %s: %q is hidden or disabled there", a.stepName, selector)
+		}
+		if native != nil {
+			a.target.check(native.SelectTab(v.ID, index))
+		} else if v.NativeProps["selectedIndex"] != index {
+			a.dispatch(driver.Event{Kind: driver.EventNative, ID: v.ID, Text: "change", Data: index})
+		}
+		a.done()
+		return
+	}
 	if v.Component != driver.TabBarComponent || v.Kind != KindNative {
 		a.failf("nsgotest: %s: %q is not a mobile.TabBar", a.stepName, selector)
 	}
@@ -1474,7 +1494,19 @@ func (a *App) Key(key string) {
 	a.t.Helper()
 	a.step("key(%s)", key)
 	if a.target != nil {
+		var menuTarget *View
+		if runtime.GOOS == "ios" || a.env != nil && a.env.OS == core.OSIOS {
+			_, keyName := driver.SplitKeyStroke(driver.NormalizeKey(key))
+			if keyName == "enter" || keyName == "space" {
+				if v := a.focusedView(); v != nil && v.Kind != KindInput && !v.disabled(nil) && len(v.menu) > 0 && !v.Events.Has(driver.EventKeyDown) {
+					menuTarget = v
+				}
+			}
+		}
 		a.target.keys(nil, key)
+		if menuTarget != nil {
+			a.recordViewMenu(menuTarget)
+		}
 		a.done()
 		return
 	}
@@ -1641,7 +1673,10 @@ func (a *App) press(key, code string) {
 		if (keyName == "enter" || keyName == "space") && !(mods.Alt && a.env.OS == driver.OSWindows) {
 			// Return or Space press the pressable the keyboard focus is on, sending the down, up and press events it handles and taking the key even when it handles only a long press, as the platforms do.
 			for _, v := range a.shown() {
-				if v.Focused && v.Kind != KindInput && a.canFocus(v) && v.Events.Pressable() {
+				if v.Focused && v.Kind != KindInput && a.canFocus(v) && (v.Events.Pressable() || len(v.menu) > 0) {
+					if a.openViewMenu(v) {
+						return
+					}
 					for _, kind := range []driver.EventKind{driver.EventPressDown, driver.EventPressUp, driver.EventPress} {
 						a.send(v, driver.Event{Kind: kind, Modifiers: mods})
 					}

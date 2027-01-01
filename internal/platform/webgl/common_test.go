@@ -3,7 +3,6 @@ package webgl
 import (
 	"bytes"
 	"encoding/binary"
-	"go/constant"
 	"math"
 	"reflect"
 	"slices"
@@ -175,7 +174,7 @@ func samplePipelineIR() *shaderir.Program {
 										Exprs: []shaderir.Expr{
 											{Type: shaderir.BuiltinFuncExpr, BuiltinFunc: shaderir.Vec4F},
 											{Type: shaderir.LocalVariable, Index: 0},
-											{Type: shaderir.NumberExpr, Const: constant.MakeFloat64(1.0)},
+											{Type: shaderir.NumberExpr, Const: shaderir.MakeFloat64(1.0)},
 										},
 									},
 								},

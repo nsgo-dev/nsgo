@@ -50,6 +50,7 @@ type canvasGL struct {
 	textures boundedImageCache[glTexture]
 	pixels   map[*goimage.RGBA]*shadePixels
 	pass     uint64
+	dither   ditherGL
 }
 
 type shadePixels struct {
@@ -350,6 +351,7 @@ func (g *canvasGL) release() {
 		delete(g.pixels, px)
 	}
 	g.textures.clear()
+	g.dither.release(g.gl)
 	if lose := g.gl.Call("getExtension", "WEBGL_lose_context"); lose.Truthy() {
 		lose.Call("loseContext")
 	}

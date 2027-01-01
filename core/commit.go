@@ -21,7 +21,7 @@ func sameWebConfig(a, b driver.WebConfig) bool {
 		a.InjectedJavaScriptBeforeContent == b.InjectedJavaScriptBeforeContent &&
 		a.UserAgent == b.UserAgent && a.UserAgentSuffix == b.UserAgentSuffix && maps.Equal(a.Headers, b.Headers) && a.Incognito == b.Incognito &&
 		a.DataStore == b.DataStore && a.Proxy.Equal(b.Proxy) &&
-		a.NoScroll == b.NoScroll && a.NoJavaScript == b.NoJavaScript && a.PinchZoom == b.PinchZoom &&
+		a.NoScroll == b.NoScroll && a.NoJavaScript == b.NoJavaScript && a.NoKeyboardToolbar == b.NoKeyboardToolbar && a.PinchZoom == b.PinchZoom &&
 		a.BackForwardGestures == b.BackForwardGestures && a.Mobile == b.Mobile && a.RunInBackground == b.RunInBackground && a.DownloadDir == b.DownloadDir && a.DownloadStart == b.DownloadStart &&
 		a.Restricted == b.Restricted && a.Hosts == b.Hosts && a.Schemes == b.Schemes && a.Media == b.Media && a.Muted == b.Muted &&
 		a.Subresources.Equal(b.Subresources) && a.PreserveState == b.PreserveState
@@ -704,7 +704,7 @@ func (t *Tree) commitRound(last bool) {
 		len(t.scrollAnchors) == 0 && len(t.labels) == 0 && len(t.tooltips) == 0 &&
 		len(t.scrollTargets) == 0 && len(t.reveals) == 0 &&
 		len(t.view.hosted) == 0 && len(t.frames) == 0 && !t.keysChanged &&
-		!t.topBgDirty && !t.hasAttachments && !t.hasGroups && t.updateListsFn == nil &&
+		!t.topBgDirty && !t.hasAttachments && !t.hasGroups && t.updateListsFn == nil && len(t.viewportReaders) == 0 &&
 		t.nav == nil && len(t.backs) == 0 && !t.historyAgain &&
 		(t.rt.address == nil || t.rt.address.pending == nil) &&
 		t.syncDevDrawnFn == nil && t.bumpAudit == nil && len(t.reports) == 0 &&
@@ -768,9 +768,9 @@ func (t *Tree) commitRound(last bool) {
 	t.timeLayout()
 	t.layoutContainers(lang)
 	t.lap(phaseLayout)
-	// Lists fill their windows from the layout, which may need another.
+	// Lists, and views that read the viewport around them, fill their windows from the layout, which may need another.
 	for range 4 {
-		if t.updateListsFn == nil || !t.updateListsFn() {
+		if !t.updateWindows() {
 			t.lap(phaseLists)
 			break
 		}
@@ -802,7 +802,7 @@ func (t *Tree) commitRound(last bool) {
 		t.layoutContainers(lang)
 		t.lap(phaseLayout)
 	}
-	if t.updateListsFn != nil && t.updateLabels() {
+	if (t.updateListsFn != nil || len(t.viewportReaders) > 0) && t.updateLabels() {
 		t.tooltipsDirty = true
 		t.resolve(t.view, textFields{Language: lang}, false)
 		t.flushPrepareQueue()
@@ -963,7 +963,7 @@ func (t *Tree) commitRound(last bool) {
 	// In-round resolve/setFrame marks set t.changed before emit consumes them;
 	// clear it when all round work has drained so the commit loop skips a
 	// redundant empty round unless a post-emit callback below dirties the tree.
-	if t.changed && !t.checking && t.updateListsFn == nil && !t.full &&
+	if t.changed && !t.checking && t.updateListsFn == nil && len(t.viewportReaders) == 0 && !t.full &&
 		!t.view.dirty && !t.view.dirtyKids &&
 		!t.view.unresolved && !t.view.resolveKids &&
 		!t.view.layoutDirty && len(t.boundaries) == 0 &&
@@ -2113,7 +2113,7 @@ func (t *Tree) emitParts(n *node) bool {
 					return false
 				}
 			case driver.KindScroll:
-				if sc := n.scroll; sc != nil && t.nav == nil &&
+				if sc := n.scroll; sc != nil && t.nav == nil && n.table == nil && sc.on.onLoadMore == nil &&
 					!(devtools.Available && t.devDrawn != nil && n.bound != nil) &&
 					!sc.resend && !sc.flexContent && sc.sent.HeaderInset == 0 &&
 					sc.by == (Point{}) && sc.asked == (Point{}) && sc.to == nil &&
@@ -2127,7 +2127,11 @@ func (t *Tree) emitParts(n *node) bool {
 	first := !n.created
 	styled := false
 	if first {
-		t.items = append(t.items, driver.MountItem{Kind: driver.ItemCreate, ID: n.id, View: n.kind})
+		create := driver.MountItem{Kind: driver.ItemCreate, ID: n.id, View: n.kind}
+		if n.table != nil {
+			create.Value = driver.TableComponent
+		}
+		t.items = append(t.items, create)
 		if n.match != "" {
 			t.matchNew = append(t.matchNew, n)
 		}
@@ -2449,7 +2453,7 @@ func (t *Tree) emitParts(n *node) bool {
 		}
 		t.limitAnchor(n, &c)
 		t.emitScrollBy(n, true)
-		if fitted := n.fittedContent(&c); first || sc.content != sc.sentContent || fitted != sc.sentFitted {
+		if fitted := n.fittedContent(&c); n.table == nil && (first || sc.content != sc.sentContent || fitted != sc.sentFitted) {
 			sc.sentContent, sc.sentFitted = sc.content, fitted
 			t.items = append(t.items, driver.MountItem{Kind: driver.ItemScrollContent, ID: n.id, Size: fitted})
 		}
@@ -2472,6 +2476,10 @@ func (t *Tree) emitParts(n *node) bool {
 			}
 		}
 		t.emitScrollTo(n)
+		if n.table != nil {
+			t.emitTable(n, first)
+		}
+		t.scrollNearsEnd(n)
 	}
 	if sc := n.screen; sc != nil && (sc.native || sc.searchActive) && t.nav != nil {
 		t.nav.emitScreen(t, n)

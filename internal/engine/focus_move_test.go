@@ -80,3 +80,43 @@ func TestBlurAloneReachesTheApp(t *testing.T) {
 		t.Fatalf("OnFocusOut ran %d times", n)
 	}
 }
+
+// A surface reports a press after another when the app moved the focus as the keyboard does between them (core.MoveFocus), or the press would count as the keyboard's.
+func TestPressAfterMoveFocusIsReported(t *testing.T) {
+	var scope *core.Scope
+	var byKey []bool
+	p := &recorder{mounted: make(chan struct{}, 1)}
+	e := Start(p, func(cx *core.Scope) core.Node {
+		scope = cx
+		return core.View{TestID: "stop", OnPress: func(ev core.PressEvent) { byKey = append(byKey, ev.Keyboard) }}
+	}, Options{Size: driver.Size{Width: 100, Height: 100}})
+	defer e.Close()
+	e.SetEnvironment(driver.Environment{OS: driver.OSLinux, Idiom: driver.IdiomDesktop})
+	e.Sync()
+	var stop driver.NodeID
+	p.mu.Lock()
+	for _, b := range p.batches {
+		for _, it := range b.Items {
+			if it.Kind == driver.ItemViewProps && it.ViewProps.TestID == "stop" {
+				stop = it.ID
+			}
+		}
+	}
+	p.mu.Unlock()
+	press := func() {
+		e.InputModality(driver.ModalityPointer)
+		e.Dispatch(driver.Event{Kind: driver.EventPress, ID: stop})
+		e.Sync()
+	}
+	press()
+	scope.Post(func() {
+		if !core.MoveFocus(scope, core.FocusDirNext, true) {
+			t.Error("MoveFocus moved nothing")
+		}
+	})
+	e.Sync()
+	press()
+	if len(byKey) != 2 || byKey[0] || byKey[1] {
+		t.Fatalf("the presses were the keyboard's: %v, want two false", byKey)
+	}
+}

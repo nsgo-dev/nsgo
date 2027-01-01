@@ -342,8 +342,11 @@ func (t *Tree) paintsFill(n *node) bool {
 	return false
 }
 
-// restingFill reports whether n's style without its states' paints a background or glass.
+// restingFill reports whether n's style without its states' paints a background or glass, or n is one of the system's buttons that does.
 func (n *node) restingFill() bool {
+	if n.native != nil && n.native.paintsButton() {
+		return true
+	}
 	var background Color
 	var gradients, clipped, glass bool
 	add := func(s *Style) {

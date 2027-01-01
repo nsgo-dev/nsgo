@@ -33,8 +33,7 @@ type Environment struct {
 	// SafeArea is the part of each edge that system bars, notches and
 	// rounded corners cover.
 	SafeArea Edges
-	// TitleBar is what a hidden desktop title bar still covers: its
-	// height on top, its buttons on the left or right.
+	// TitleBar is what a hidden desktop title bar still covers: its height on top, its buttons on the left or right. In a window on an iPad it is only the width of the window's controls.
 	TitleBar Edges
 	// MenuButton is the frame of the menu and close buttons a mini game's host keeps over the screen (WeChat's and Douyin's capsule), in the surface's points; the zero Bounds where the host draws none, as on every other target. SafeArea leaves it out.
 	MenuButton Bounds
@@ -63,7 +62,9 @@ type Environment struct {
 	// covers; KeyboardDuration is how long it takes to move.
 	KeyboardHeight   Points
 	KeyboardDuration time.Duration
-	Dark             bool
+	// KeyboardScrollRoom says the platform adds what the keyboard covers to the end of the innermost vertical scroll view around the focused input, so the content behind the keyboard can be scrolled above it.
+	KeyboardScrollRoom bool
+	Dark               bool
 	// AccentColor is the system's accent color, or 0 where the platform reports none (core.Env.AccentColor).
 	AccentColor Color
 	// DynamicColors is the system's color scheme taken from the wallpaper, nil where the device has none (core.Env.DynamicColors).
@@ -723,6 +724,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.PortalParent == other.PortalParent &&
 		e.KeyboardHeight == other.KeyboardHeight &&
 		e.KeyboardDuration == other.KeyboardDuration &&
+		e.KeyboardScrollRoom == other.KeyboardScrollRoom &&
 		e.Dark == other.Dark &&
 		e.AccentColor == other.AccentColor &&
 		sameDynamicColors(e.DynamicColors, other.DynamicColors) &&

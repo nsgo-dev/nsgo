@@ -65,6 +65,10 @@ func contextMenuForLocation(_ objc.ID, _ objc.SEL, interaction objc.ID, location
 	if len(entries) == 0 {
 		return 0
 	}
+	// A text input in v keeps its long press and its own edit menu.
+	if onInput(v.native.Send(sel("hitTest:withEvent:"), location, objc.ID(0)), v.native) {
+		return 0
+	}
 	copied := slices.Clone(entries)
 	s := v.surface
 	provider := objcblock.New(func(_ objc.Block, _ objc.ID) objc.ID {
@@ -101,12 +105,15 @@ func contextMenuItemPreview(_ objc.ID, _ objc.SEL, _, config, _ objc.ID) objc.ID
 }
 
 // contextMenuTargetedPreview lifts a detached snapshot of the link's characters
-// rather than the live text view so the surrounding text stays visible in place;
-// 0 has UIKit lift the view.
+// rather than the live text view so the surrounding text stays visible in place,
+// or the view cut to its rounded corners; 0 has UIKit lift the whole view.
 func contextMenuTargetedPreview(config objc.ID) objc.ID {
 	st, ok := contextMenuConfigs[config]
-	if !ok || st.view == nil || st.view.native == 0 || objc.Send[uintptr](st.view.native, sel("window")) == 0 || st.end <= st.start {
+	if !ok || st.view == nil || st.view.native == 0 || objc.Send[uintptr](st.view.native, sel("window")) == 0 {
 		return 0
+	}
+	if st.end <= st.start {
+		return st.view.roundedPreview()
 	}
 	rawRects := st.view.rangeRects(st.start, st.end)
 	rects := make([]contextMenuPreviewRect, len(rawRects))
@@ -195,15 +202,35 @@ func contextMenuTargetedPreview(config objc.ID) objc.ID {
 	return preview.Send(sel("autorelease"))
 }
 
+// roundedPreview is v cut to its rounded corners, which UIKit would lift on a square of its background, or 0 when v has none.
+func (v *view) roundedPreview() objc.ID {
+	bounds := objc.Send[apple.CGRect](v.native, selBounds)
+	radius := min(float64(v.viewStyle().CornerRadius), bounds.Size.Width/2, bounds.Size.Height/2)
+	if radius <= 0 {
+		return 0
+	}
+	params := objc.ID(apple.Class("UIPreviewParameters")).Send(selNew)
+	params.Send(sel("setVisiblePath:"), objc.ID(apple.Class("UIBezierPath")).Send(sel("bezierPathWithRoundedRect:cornerRadius:"), bounds, radius))
+	preview := objc.ID(apple.Class("UITargetedPreview")).Send(selAlloc).Send(sel("initWithView:parameters:"), v.native, params)
+	params.Send(selRelease)
+	if preview == 0 {
+		return 0
+	}
+	return preview.Send(sel("autorelease"))
+}
+
 func contextMenuWillDisplay(_ objc.ID, _ objc.SEL, interaction, config, _ objc.ID) {
 	st, ok := contextMenuConfigs[config]
 	if !ok || st.view == nil || st.view.surface == nil {
 		return
 	}
 	v := st.view
-	if v.pressing.Swap(false) {
-		v.pressed(driver.EventPressUp)
-		v.pressAt = nil
+	// The menu takes the finger from the view it pressed, v or one in it.
+	for _, p := range v.surface.views {
+		if p != nil && p.pressing.Load() && objc.Send[bool](p.native, selIsDescendant, v.native) && p.pressing.Swap(false) {
+			p.pressed(driver.EventPressUp)
+			p.pressAt = nil
+		}
 	}
 	if sl := v.surface.selecting; sl != nil {
 		sl.hideMenu()

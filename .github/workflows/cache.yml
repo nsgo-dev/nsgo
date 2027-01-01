@@ -151,12 +151,12 @@ jobs:
             fi
           done
 
-  # The shared Go cache for Linux container jobs (test.yml's test and Gallery (web), check.yml's vets, quality.yml, go-versions.yml). Inside the container, GOROOT (/usr/local/go), GITHUB_WORKSPACE (/__w/nsgo/nsgo), and GOMODCACHE/GOCACHE (under $RUNNER_WORKSPACE) are identical on both GitHub-hosted runners and Cirun VMs, so one go-container- cache serves both. It builds what check.yml's primary job vets and the test binaries test runs, which most of those jobs' compiling is; the gallery's js/wasm packages come with the web target's vet.
+  # The shared Go cache for Linux container jobs (test.yml's test and Gallery (web), check.yml's vets, quality.yml, go-versions.yml). Inside the container, GOROOT (/usr/local/go), GITHUB_WORKSPACE (/__w/nsgo/nsgo), and GOMODCACHE/GOCACHE (under $RUNNER_WORKSPACE) are the same on every runner, so one go-container- cache serves them all. It runs on Blacksmith as those jobs do, whose cache actions save to Blacksmith's own cache, which GitHub's runners do not read. It builds what check.yml's primary job vets and the test binaries test runs, which most of those jobs' compiling is; the gallery's js/wasm packages come with the web target's vet.
   # The container has curl and jq (no gh), so the steps call the REST API directly.
-  cirun:
+  container:
     name: Go (Linux container)
     if: github.ref == 'refs/heads/main'
-    runs-on: ${{ vars.NSGO_TEST_RUNNER && format(startsWith(vars.NSGO_TEST_RUNNER, 'cirun-') && '{0}--{1}' || '{0}', vars.NSGO_TEST_RUNNER, github.run_id) || 'ubuntu-24.04' }}
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     container:
       image: ghcr.io/nsgo-dev/ci-base@sha256:e1fec1ebc1cb88ed6551407d7a8e959e55580de95eaa074f97b70166109b5814
     defaults:

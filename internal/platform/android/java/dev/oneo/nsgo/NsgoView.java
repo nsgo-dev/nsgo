@@ -922,6 +922,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             updateAccessory();
             reportAllScreenInsets();
         }
+        // The insets of a rotation come before its size, so the scroll they asked for was measured in the old layout.
+        if (keyboardScroll != null && !laidOut()) keyboardScroll.d.dropClear();
         updateGestureRects();
         if (primary != null) {
             // An overlay's size goes with its environment.
@@ -1187,6 +1189,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         hardwareKeys.cancel();
         cancelViewDragLift();
         activeViewDrag = null;
+        viewDrag.cancel();
         if (!audioInBackground()) pauseAudio();
         hapticPatterns.stop();
         getViewTreeObserver().removeOnPreDrawListener(drawEffects);
@@ -1985,6 +1988,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (nowPlaying != null) { nowPlaying.release(); nowPlaying = null; }
         AuthSession.dispose(this);
         hardwareKeys.cancel();
+        viewDrag.cancel();
         measuring = false;
         if (perfPanel != null) {
             getOverlay().remove(perfPanel);
@@ -2308,6 +2312,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                         view.hardwareKeys.reply(request, consumed);
                     }
                 });
+                break;
+            }
+
+            case Protocol.EXT_VIEW_DRAG_REPLY: {
+                int from = message.readInt(), request = message.readInt(), proposal = message.readUnsignedByte();
+                NsgoView view = from == surface ? this : overlays == null ? null : overlays.view(from);
+                if (view != null) view.viewDrag.onReply(request, proposal);
                 break;
             }
 
@@ -3737,6 +3748,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             reportAllScreenInsets();
             if (!environmentHeld && !startHeld) environment();
         }
+        // A view around the scroll view may have moved it without laying it out.
+        followKeyboardRoom();
+        if (rootResized || keyboardRoomChanged) {
+            removeCallbacks(clearMoved);
+            post(clearMoved);
+        }
         // onSizeChanged has sent a new size with the folds already.
         if (!foldsPending) return;
         foldsPending = false;
@@ -5155,6 +5172,16 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     // Keep the Go value on its surface. The drag carries only this activity's node as local state, with a transparent shadow underneath the core's preview.
     private Node pendingViewDrag, activeViewDrag;
     private float viewDragX, viewDragY;
+    private final ViewDrag viewDrag = new ViewDrag(new ViewDrag.Host() {
+        @Override public void send(int sourceId, int request, float x, float y, int index, int phase) {
+            event(Protocol.EVENT_VIEW_DRAG, sourceId, request & 0xffffffffL, x / density, y / density, "", 0, 0, index, phase, 0, 0, 0, null);
+        }
+
+        @Override public boolean supportsReply() {
+            NsgoEngine e = primary == null ? engine : primary.engine;
+            return e != null && e.hasFeature(Protocol.FEAT_VIEW_DRAG_REPLY);
+        }
+    });
     private final Runnable liftViewDrag = () -> {
         Node source = pendingViewDrag;
         pendingViewDrag = null;
@@ -5168,8 +5195,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             @Override public void onDrawShadow(android.graphics.Canvas canvas) {}
         };
         activeViewDrag = source;
+        viewDrag.begin(source.id);
         if (!source.view.startDragAndDrop(ClipData.newPlainText("", ""), shadow, source, 0)) {
             activeViewDrag = null;
+            viewDrag.cancel();
         }
     };
 
@@ -5182,22 +5211,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     @Override public boolean dispatchDragEvent(android.view.DragEvent e) {
         if (activeViewDrag == null || e.getLocalState() != activeViewDrag) return super.dispatchDragEvent(e);
-        int phase;
-        switch (e.getAction()) {
-            case android.view.DragEvent.ACTION_DRAG_STARTED: phase = 1; break;
-            case android.view.DragEvent.ACTION_DRAG_EXITED:
-                event(Protocol.EVENT_VIEW_DRAG, activeViewDrag.id, 0, 0, 0, "", 0, 0, Protocol.VIEW_DRAG_EXIT, 2, 0, 0, 0, null);
-                return true;
-            case android.view.DragEvent.ACTION_DRAG_LOCATION: phase = 2; break;
-            case android.view.DragEvent.ACTION_DROP: phase = 3; break;
-            case android.view.DragEvent.ACTION_DRAG_ENDED: phase = 4; break;
-            default: return true;
+        boolean handled = viewDrag.onDrag(e.getAction(), e.getX(), e.getY(), viewDragX, viewDragY);
+        if (e.getAction() == android.view.DragEvent.ACTION_DROP
+                || e.getAction() == android.view.DragEvent.ACTION_DRAG_ENDED) {
+            activeViewDrag = null;
         }
-        float x = phase == 1 ? viewDragX : e.getX();
-        float y = phase == 1 ? viewDragY : e.getY();
-        event(Protocol.EVENT_VIEW_DRAG, activeViewDrag.id, 0, x / density, y / density, "", 0, 0, 0, phase, 0, 0, 0, null);
-        if (phase >= 3) activeViewDrag = null;
-        return true;
+        return handled;
     }
 
     /** Files dragged in from other apps, over what in the surface takes no drag itself. */
@@ -5826,9 +5845,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 if (n.modal >= 0) event(Protocol.EVENT_MODAL_DISMISSED, n.id, 0, 0, 0, "");
                 break;
             }
-            case Protocol.ITEM_FRAME:
-                setFrame(n, new float[] {in.readFloat(), in.readFloat(), in.readFloat(), in.readFloat()}, motion(in));
+            case Protocol.ITEM_FRAME: {
+                float[] f = {in.readFloat(), in.readFloat(), in.readFloat(), in.readFloat()};
+                if (n.id == rootID && n.frame != null && (n.frame[2] != f[2] || n.frame[3] != f[3])) rootResized = true;
+                setFrame(n, f, motion(in));
                 break;
+            }
             case Protocol.ITEM_MATCH: {
                 Node old = nodes.get(in.readInt());
                 if (itemMotion()) match(n, old, motion(in));
@@ -6809,8 +6831,14 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
     }
 
+    private ShaderNode newShaderNode(Node node) {
+        ShaderNode shader = new ShaderNode(getContext(), canvasImages);
+        shader.errorReporter = message -> report(node, Protocol.EVENT_ERROR, 0, 0, message);
+        return shader;
+    }
+
     private void setShader(Node node, DataInputStream in) throws IOException {
-        if (node.shader == null) node.shader = new ShaderNode(getContext(), canvasImages);
+        if (node.shader == null) node.shader = newShaderNode(node);
         ShaderNode shader = node.shader;
         shader.set(in);
         animator.bindCanvas(node.id, shader.boundNodes);
@@ -6831,7 +6859,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     private ShaderEffect shaderEffect(Node node) {
         if (node.effect == null) {
-            if (node.shader == null) node.shader = new ShaderNode(getContext(), canvasImages);
+            if (node.shader == null) node.shader = newShaderNode(node);
             node.effect = new ShaderEffect(node.view, node.shader, () -> rootView, this);
             if (effects.isEmpty() && isAttachedToWindow()) getViewTreeObserver().addOnPreDrawListener(drawEffects);
             effects.add(node.effect);
@@ -7506,12 +7534,45 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     /** The scroll view keeping the focused field clear of the keyboard. */
     private Scrolling.VScroll keyboardScroll;
+    /** Whether the core laid out for a new size that the views have yet to take, after which clearMoved keeps the focused field clear. */
+    private boolean rootResized;
+    /** Whether a layout changed the room the keyboard takes of keyboardScroll, after which clearMoved keeps the focused field clear. */
+    private boolean keyboardRoomChanged;
+    private final Runnable clearMoved = () -> {
+        if (!rootResized && !keyboardRoomChanged || !laidOut() || focusedMoves()) return;
+        boolean resized = rootResized;
+        rootResized = false;
+        keyboardRoomChanged = false;
+        keepFocusedClear(resized);
+    };
+
+    /** Whether the core's layout is for the size the view has, which its root view fills: not between a new size and the batch that answers it. */
+    private boolean laidOut() {
+        Node root = nodes.get(rootID);
+        if (root == null || root.frame == null) return true;
+        float[] f = root.motion != null ? root.motion.target : root.frame;
+        return px(f[2]) == getWidth() && px(f[3]) == getHeight();
+    }
+
+    /** Whether a layout animation moves the focused field or a view around it. */
+    private boolean focusedMoves() {
+        for (Node p = focusedInput; p != null; p = p.up) {
+            if (p.motion != null) return true;
+        }
+        return false;
+    }
+
+    private void keepFocusedClear() {
+        // Measured now, the field would be where the old size put it: clearMoved follows the layout for the new one.
+        if (!rootResized && laidOut()) keepFocusedClear(false);
+    }
 
     /**
      * Keeps the focused field clear of the keyboard and the accessory bar
-     * above it, through the innermost vertical scroll view around it.
+     * above it, through the innermost vertical scroll view around it, and
+     * after a new size also below the scroll view's top.
      */
-    private void keepFocusedClear() {
+    private void keepFocusedClear(boolean resized) {
         View field = focusedInput != null && keyboard > 0 ? focusedInput.fieldHost() : null;
         Scrolling.VScroll scroll = null;
         for (android.view.ViewParent p = field != null ? field.getParent() : null; p != null; p = p.getParent()) {
@@ -7520,13 +7581,23 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 break;
             }
         }
-        if (keyboardScroll != null && keyboardScroll != scroll) keyboardScroll.d.keepClear(null, 0);
+        if (keyboardScroll != null && keyboardScroll != scroll) keyboardScroll.d.keepClear(null, 0, false);
         keyboardScroll = scroll;
-        if (scroll == null) return;
+        if (scroll != null) scroll.d.keepClear(field, keyboardTop(), resized);
+    }
+
+    /** Where the keyboard, or the accessory bar above it, starts in the window, in pixels. */
+    private int keyboardTop() {
         int[] at = new int[2];
         getLocationInWindow(at);
         int bar = accessoryShown != null && accessoryShown.frame != null ? px(accessoryShown.frame[3]) : 0;
-        scroll.d.keepClear(field, at[1] + getHeight() - keyboard - bar);
+        return at[1] + getHeight() - keyboard - bar;
+    }
+
+    /** Gives the scroll view around the focused field the room the keyboard takes of it now. keepFocusedClear measures it as the keyboard comes up, before the app has laid out for the keyboard: a scroll view that ends above it since needs none. */
+    private void followKeyboardRoom() {
+        if (keyboardScroll == null || keyboard <= 0 || rootResized || !laidOut()) return;
+        if (keyboardScroll.d.measureKeyboard(keyboardTop())) keyboardRoomChanged = true;
     }
 
     /** Places the accessory bar on the keyboard: its top keyboard pixels plus its height above the bottom. */
@@ -9666,6 +9737,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                         webFiles.choose(activity(), params, answer);
                     }
 
+                    @Override public void openWindow(String url, boolean userInitiated) {
+                        event(Protocol.EVENT_WEB_OPEN_WINDOW, n.id, 0, 0, 0, url, 0, 0, 0, 0, 0, 0, 0, null,
+                                0, 0, false, "", userInitiated);
+                    }
+
                     @Override public void fullScreen(boolean active) {
                         webFullScreen(n, active);
                     }
@@ -9714,7 +9790,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             case Protocol.KIND_SHADER:
                 // A TextureView draws no background, so the shader fills the
                 // node's view, which draws its style.
-                n.shader = new ShaderNode(context, canvasImages);
+                n.shader = newShaderNode(n);
                 n.children = (ViewGroup) view;
                 n.children.addView(n.shader, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
                 break;
@@ -9786,6 +9862,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
             @Override public boolean passKey(KeyEvent event) {
                 return n.field != null && n.field.hasFocus() && dispatchHardwareKey(event);
+            }
+
+            @Override public boolean takesInput() {
+                return inputGate.allowConnection();
             }
 
             @Override public void send(int kind, long count, int index, String text, boolean finished) {
@@ -10325,6 +10405,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      */
     private void events(Node n, long mask) {
         n.events = mask;
+        if (n.web != null) n.web.opensWindows(n.has(Protocol.EVENT_WEB_OPEN_WINDOW));
         View view = n.view;
         boolean press = n.has(Protocol.EVENT_PRESS);
         boolean longPress = n.has(Protocol.EVENT_LONG_PRESS);
@@ -12482,6 +12563,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             public int scrollTargetHeight() {
                 float[] target = n.motion != null ? n.motion.target : n.frame;
                 return target == null ? Integer.MAX_VALUE : px(target[1] + target[3]) - px(target[1]);
+            }
+
+            @Override
+            public void layingOut() {
+                if (keyboardScroll != null && keyboardScroll == n.scroller) followKeyboardRoom();
             }
 
             @Override

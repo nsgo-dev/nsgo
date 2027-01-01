@@ -44,7 +44,7 @@ var layers = []struct {
 	// Widgets take core's colors, edges and fonts, and reach WidgetKit
 	// through the files and the library the tool's extension shares, and
 	// Android's runtime through the driver's Live Updates.
-	{"widget", []string{"core", "internal/driver"}},
+	{"widget", []string{"core", "internal/driver", "internal/sysdigest"}},
 	// Server-side Game Center and Play Games identity proof verification uses the standard library alone so servers can import it without UI or platform packages.
 	{"gameservices/verify", nil},
 	// Platform game services reach GameKit through purego and objcblock on Apple platforms, Android's runtime through the driver's game services channel, and nsgotest's per-app fake through core.
@@ -93,7 +93,8 @@ var layers = []struct {
 	{"internal/cldr", nil},
 	// The ICU MessageFormat parser and placeholder validator shared by the nsgo tool and i18n is the standard library's alone.
 	{"internal/icumsg", nil},
-	{"internal/driver", []string{"internal/brotli", "internal/colorspace", "internal/exif", "internal/geometry", "internal/keystroke", "internal/mimeinfo", "internal/shaderir"}},
+	{"internal/driver", []string{"internal/brotli", "internal/colorspace", "internal/exif", "internal/geometry", "internal/keystroke", "internal/mimeinfo", "internal/shaderir", "internal/sysdigest"}},
+	{"internal/sysdigest", nil},
 	{"internal/dev/locales", []string{"core", "i18n"}},
 	// DevTools hand the automation's agent each surface's batches and events.
 	{"internal/devtools", []string{"internal/driver"}},
@@ -116,7 +117,7 @@ var layers = []struct {
 	{"internal/platform/android/runtime", nil},
 	{"internal/platform/applelog", nil},
 	{"internal/platform/authscheme", []string{"internal/driver"}},
-	{"internal/platform/apple", append([]string{"internal/driver"}, platformShared...)},
+	{"internal/platform/apple", append([]string{"internal/driver", "internal/sysdigest"}, platformShared...)},
 	{"internal/platform/caption", []string{"internal/driver"}},
 	{"internal/platform/canvas2d", []string{"internal/driver", "internal/platform/canvaslang", "internal/platform/canvasmesh", "internal/platform/wasmhost", "internal/platform/webstyle"}},
 	{"internal/platform/canvasdither", []string{"internal/driver"}},
@@ -157,7 +158,7 @@ var layers = []struct {
 	{"internal/platform/speechd", []string{"internal/driver"}},
 	{"internal/platform/textselect", []string{"internal/driver", "internal/platform/icu"}},
 	{"internal/platform/unixinstance", []string{"internal/driver", "internal/engine"}},
-	{"internal/platform/updates", []string{"internal/appcast", "internal/driver", "internal/platform/imageload"}},
+	{"internal/platform/updates", []string{"internal/appcast", "internal/driver", "internal/platform/imageload", "internal/sysdigest"}},
 	{"internal/platform/updatedownload", []string{"internal/driver", "internal/filelock", "internal/platform/imageload", "internal/updatepatch"}},
 	// Linux's and Android's reader of the release manifest, a package of its own so other targets link neither the manifest's parser nor its keys.
 	{"internal/platform/updatefeed", []string{"internal/driver", "internal/platform/imageload", "internal/platform/updatedownload", "internal/platform/updates", "internal/updatemanifest", "updater/updatekey"}},
@@ -196,6 +197,7 @@ var layers = []struct {
 	{"internal/purego/", []string{"internal/purego/"}},
 	// Android arm64's terminal binding reaches bionic through internal/purego until upstream purego ships cgo-free Android support.
 	{"base/terminal/internal/vt", []string{"base/", "internal/exif", "internal/purego"}},
+	{"base/terminal/internal/library", []string{"internal/sysdigest"}},
 	// The terminal reads core's shortcut names with the runtime's stroke splitter.
 	{"base/terminal", []string{"core", "base/", "i18n", "internal/colorspace", "internal/keystroke"}},
 	{"base/", []string{"core", "base/", "i18n", "internal/colorspace", "internal/mdlist"}},
@@ -225,9 +227,10 @@ var layers = []struct {
 	{"internal/updatemanifest", []string{"internal/appcast", "updater/updatekey"}},
 	// Update patches are the standard library's alone, as every app that updates links them.
 	{"internal/updatepatch", nil},
-	// An app that hands the updater its own HTTP client links net/http through this alone.
-	{"updater/updatehttp", []string{"core"}},
-	{"updater", []string{"core", "i18n", "updater/locales"}},
+	// An app that hands the updater its own HTTP client links net/http through this alone, and a process without a UI that updates a component (updater/component) links no core for it.
+	{"updater/updatehttp", []string{"internal/driver"}},
+	// The update window uses base's unstyled desktop controls, base/textview's Markdown renderer and desktop windows, not ui, so a minimal app linking the updater links no canvas or native element.
+	{"updater", []string{"base/", "core", "desktop", "i18n", "updater/locales"}},
 	{"icons/", []string{"core"}},
 	{"image/svg", []string{"internal/platform/svgdecode"}},
 	{"ui/chat/locales", []string{"core", "i18n"}},

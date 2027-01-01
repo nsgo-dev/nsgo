@@ -7,6 +7,7 @@ import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.DrawableWrapper;
 import android.os.Build;
 import android.text.Editable;
 import android.text.InputFilter;
@@ -74,6 +75,9 @@ final class InputField extends EditText {
          */
         default boolean passKey(KeyEvent event) { return false; }
 
+        /** Whether the input connection being made edits the field's text, which the one the device's keyboard gets in a test does not (TestInputGate). */
+        default boolean takesInput() { return true; }
+
         /** The caret is at (x, y), w by h, in points in the field's parent. */
         void caret(float x, float y, float w, float h);
 
@@ -125,6 +129,8 @@ final class InputField extends EditText {
     private final ColorStateList themeHint;
     private final int themeHighlight;
     private Drawable themeCursor;
+    /** What draws the caret from Android 10 on, in the look it has now: the editor keeps the first drawable it drew the caret with, whatever setTextCursorDrawable gives it later. */
+    private DrawableWrapper caret;
     private Drawable[] themeHandles;
     private int caretTint;
     private boolean inComposition;
@@ -299,6 +305,8 @@ final class InputField extends EditText {
         // TextView hides the action key of multiline inputs; one that submits
         // shows it, as React Native does.
         if (multiline && submit != NEWLINE) info.imeOptions &= ~EditorInfo.IME_FLAG_NO_ENTER_ACTION;
+        // The keyboard shows as ever, but edits a text of its own. It would end a composition it did not make, when it hears of it or connects anew, in the middle of a test's.
+        if (connection != null && !listener.takesInput()) return new BaseInputConnection(this, true);
         return connection == null ? null : new KeyConnection(connection);
     }
 
@@ -823,16 +831,7 @@ final class InputField extends EditText {
         if (placeholderColor != 0) setHintTextColor(Text.argb(placeholderColor));
         else setHintTextColor(themeHint);
         setCursorVisible(!hideCaret);
-        if (caretColor != caretTint && Build.VERSION.SDK_INT >= 29) {
-            if (caretTint == 0) themeCursor = getTextCursorDrawable();
-            caretTint = caretColor;
-            setTextCursorDrawable(caretColor == 0 ? themeCursor : new ColorDrawable(Text.argb(caretColor)) {
-                @Override
-                public int getIntrinsicWidth() {
-                    return Math.round(2 * density);
-                }
-            });
-        }
+        if (Build.VERSION.SDK_INT >= 29) tintCaret(caretColor, density);
         if (highlight != 0) {
             int c = Text.argb(highlight);
             setHighlightColor(c);
@@ -859,6 +858,33 @@ final class InputField extends EditText {
             InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
             if (imm != null) imm.restartInput(this);
         }
+    }
+
+    /** Draws the caret in color, 0 for the theme's own. */
+    private void tintCaret(int color, float density) {
+        if (caret == null) {
+            themeCursor = getTextCursorDrawable();
+            // Without a cursor drawable in the theme, the editor draws the caret in the text's color.
+            if (themeCursor == null && color == 0) return;
+            caret = new DrawableWrapper(themeCursor) {};
+            setTextCursorDrawable(caret);
+        }
+        if (color == caretTint) return;
+        caretTint = color;
+        Rect was = new Rect(), pad = new Rect(), at = caret.copyBounds();
+        caret.getPadding(was);
+        caret.setDrawable(color == 0 && themeCursor != null ? themeCursor : new ColorDrawable(color != 0 ? Text.argb(color) : getCurrentTextColor()) {
+            @Override
+            public int getIntrinsicWidth() {
+                return Math.round(2 * density);
+            }
+        });
+        if (at.isEmpty()) return;
+        // The editor places the caret only as it moves: the new look stands where the old one did, around it by its own padding.
+        caret.getPadding(pad);
+        int left = at.left + was.left - pad.left;
+        caret.setBounds(left, at.top + was.top - pad.top, left + caret.getIntrinsicWidth(), at.bottom - was.bottom + pad.bottom);
+        invalidate();
     }
 
     /** Tints the selection handles argb (SelectionColors.handle), 0 for the theme's own, where Android lets an app set them. */

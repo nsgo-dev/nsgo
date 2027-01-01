@@ -98,3 +98,34 @@ func ActiveLinkContextMenuPreviewForTest() (info ContextMenuPreviewInfo) {
 	})
 	return
 }
+
+// ViewContextMenuPreviewForTest reports whether the open context menu of a view lifts that view itself, and whether it is cut to rounded corners: its corner left out, and the middle of its top edge kept.
+func ViewContextMenuPreviewForTest() (live, rounded bool) {
+	onMainSync(func() {
+		if runner == nil || runner.shownContextMenu == nil {
+			return
+		}
+		cfg := runner.shownContextMenu.config
+		st, ok := contextMenuConfigs[cfg]
+		if !ok || st.view == nil || st.view.native == 0 {
+			return
+		}
+		apple.WithPool(func() {
+			preview := contextMenuTargetedPreview(cfg)
+			if preview == 0 {
+				return
+			}
+			live = preview.Send(selView) == st.view.native
+			path := preview.Send(sel("parameters")).Send(sel("visiblePath"))
+			if path == 0 {
+				return
+			}
+			contains := func(x, y float64) bool {
+				return objc.Send[bool](path, sel("containsPoint:"), apple.CGPoint{X: x, Y: y})
+			}
+			width := float64(objc.Send[apple.CGRect](st.view.native, selBounds).Size.Width)
+			rounded = !contains(1, 1) && !contains(width-1, 1) && contains(width/2, 1)
+		})
+	})
+	return
+}

@@ -40,7 +40,10 @@ var (
 
 // Tabs picks one of Options: a tab list whose content the app shows beside
 // it, or a segmented control. One indicator marks the selected tab and
-// slides to the next, resizing to it.
+// slides to the next, resizing to it. As Adapt.System says, on iOS a
+// TabsSegmented one is the system's segmented control (core.SystemSegmented),
+// which shows an option's label, or its Icon when it has none, unless it sets
+// TabStyle or IndicatorStyle or an option in Options has Content.
 type Tabs[T comparable] struct {
 	Variant TabsVariant
 	Options []Option[T]
@@ -71,6 +74,14 @@ type Tabs[T comparable] struct {
 
 // Render implements core.Node.
 func (t Tabs[T]) Render(cx *core.Scope) core.Node {
+	if t.Variant != TabsSegmented || !t.TabStyle.IsZero() || !t.IndicatorStyle.IsZero() || slices.ContainsFunc(t.Options, func(o Option[T]) bool { return o.Content != nil }) {
+		return t.own(cx)
+	}
+	return systemForm(cx, core.SystemSegmentedAvailable, t.own, t.system)
+}
+
+// own is the tab list in ui's look.
+func (t Tabs[T]) own(cx *core.Scope) core.Node {
 	underline := t.Variant == TabsUnderline
 	staticOpts, optsFn := t.Options, t.OptionsFunc
 	options := func() []Option[T] {

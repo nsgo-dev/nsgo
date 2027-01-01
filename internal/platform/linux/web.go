@@ -231,6 +231,7 @@ func bindWebKit(webkit, jsc, soup uintptr) {
 	reg(&webkitFilterStoreSaveFinish, "webkit_user_content_filter_store_save_finish")
 	reg(&webkitFilterStoreRemove, "webkit_user_content_filter_store_remove")
 	reg(&webkitContentAddFilter, "webkit_user_content_manager_add_filter")
+	reg(&webkitContentRemoveFilter, "webkit_user_content_manager_remove_filter")
 	reg(&webkitFilterUnref, "webkit_user_content_filter_unref")
 	reg(&webkitWebViewGetSettings, "webkit_web_view_get_settings")
 	reg(&webkitWebViewSetBackgroundColor, "webkit_web_view_set_background_color")
@@ -372,6 +373,9 @@ type web struct {
 	scroll        uintptr                      // capture scroll controller for NoScroll pages
 	ruling        bool                         // WebKit compiles WebConfig.Subresources' filter, which loads wait for
 	refusedCert   []byte                       // the certificate WebKit refused, until load-failed reports it
+	topFilter     uintptr                      // the filter holding the top level to the config's hosts (restrictTopLevel), or 0
+	topFilters    int                          // counts restrictTopLevel's calls, so that only the last one's filter is added
+	topRuling     bool                         // WebKit compiles topFilter, which loads wait for
 	proxyErr      error                        // non-nil when WebConfig.Proxy is invalid; loadWeb reports OnError instead of connecting directly
 	recovery      driver.WebRecovery           // whether the page loads again when the web process ends
 	finds         []uint32                     // the searches WebKit has not answered yet (findWeb), oldest first
@@ -473,6 +477,9 @@ func (w *window) configureWeb(v *view, c *driver.WebConfig) {
 		if wv.scroll != 0 {
 			gtkEventControllerScrollSetFlags(wv.scroll, scrollFlags)
 		}
+	}
+	if first && c.Restricted || !first && (c.Restricted != old.Restricted || c.Hosts != old.Hosts) {
+		w.restrictTopLevel(v)
 	}
 	settings := webkitWebViewGetSettings(wv.widget)
 	// Markup's scripts only: injected ones still run, as WebKit's
@@ -1052,7 +1059,7 @@ func (w *window) loadWeb(v *view) {
 		})
 		return
 	}
-	if gtkWidgetGetMapped(wv.widget) == 0 || wv.ruling {
+	if gtkWidgetGetMapped(wv.widget) == 0 || wv.ruling || wv.topRuling {
 		wv.pending = true
 		if !w.applying { // or once the batch is applied, when v is in the tree and has its style
 			w.loadHiddenPages()
@@ -1144,7 +1151,7 @@ func (w *window) loadedHidden(v *view) {
 // loadHiddenPages starts the loads that wait in hidden pages.
 func (w *window) loadHiddenPages() {
 	for _, page := range webPages {
-		if v := page.view; page.window == w && !v.deleted && v.web != nil && v.web.pending && !v.web.ruling {
+		if v := page.view; page.window == w && !v.deleted && v.web != nil && v.web.pending && !v.web.ruling && !v.web.topRuling {
 			w.loadHidden(v)
 		}
 	}
@@ -1270,6 +1277,10 @@ func (w *window) closeWeb(v *view) {
 	for item := range wv.ownHistory {
 		gObjectUnref(item)
 	}
+	if wv.topFilter != 0 {
+		webkitFilterUnref(wv.topFilter)
+	}
+	wv.topFilter, wv.topRuling = 0, false
 	v.web = nil
 	w.keyframeChanged(v)
 	cancelDownloads(v)
@@ -1673,7 +1684,10 @@ func webLoadFailedCallback(page uintptr, event uint32, uri, gerr uintptr, data u
 		cancelled := e.domain == webkitNetworkErrorQuark() && e.code == webkitNetworkCancelled ||
 			e.domain == webkitPolicyErrorQuark() && e.code == webkitPolicyInterrupt
 		v.web.stopped = cancelled
-		if !cancelled {
+		if url := goString(uri); !cancelled && !pageScheme(url) && !v.web.config.Navigable(url) {
+			// restrictTopLevel's filter blocked it before its resource started.
+			w.refuse(v, url)
+		} else if !cancelled {
 			domain := ""
 			if name := gQuarkToString(e.domain); name != 0 {
 				domain = goString(name)

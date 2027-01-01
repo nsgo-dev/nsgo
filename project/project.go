@@ -999,8 +999,8 @@ type UpdatesConfig struct {
 	LegacyAppcasts *bool `yaml:"legacy_appcasts"`
 }
 
-// MinUpdatesInterval is the shortest updates.interval, so automatic checks do not ask the feed more than hourly.
-const MinUpdatesInterval = time.Hour
+// MinUpdatesInterval is the shortest updates.interval, so that a mistyped one does not have every installation ask the feed all the time.
+const MinUpdatesInterval = 5 * time.Minute
 
 // SteamConfig is nsgo.yaml's steam section.
 type SteamConfig struct {
