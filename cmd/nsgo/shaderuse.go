@@ -25,7 +25,7 @@ func shaderUse(ctx context.Context, p *project, env []string, extra ...string) (
 		return "", err
 	}
 	args := append([]string{"list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}\t{{.Dir}}\t{{join .GoFiles \"\\t\"}}{{end}}"}, tagsArgs(tags)...)
-	cmd := exec.CommandContext(ctx, "go", append(args, ".")...)
+	cmd := exec.CommandContext(ctx, goCommand(env), append(args, ".")...)
 	cmd.Dir = p.Dir
 	cmd.Env = append(os.Environ(), env...)
 	var stderr bytes.Buffer

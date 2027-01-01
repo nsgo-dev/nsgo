@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"text/template"
+
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/applelink"
 )
 
 // appleOS is iOS, tvOS or watchOS: what their builds, bundles,
@@ -164,6 +166,10 @@ func appleBuildInfo(ctx context.Context, sys *appleOS, simulator bool) (map[stri
 	if simulator {
 		return nil, nil
 	}
+	if !macHost && !hasCustomRunner(ctx) {
+		// No SDK or Xcode took part, so the bundle names none.
+		return map[string]any{"UIRequiredDeviceCapabilities": []any{"arm64"}}, nil
+	}
 	sdk := sys.sdkName(false)
 	version, err := output(ctx, "xcrun", "--sdk", sdk, "--show-sdk-version")
 	if err != nil {
@@ -241,6 +247,13 @@ func buildIOSApp(ctx context.Context, p *project, sys *appleOS, dir string, simu
 	link, done, err := appleLinkFlags(p, sys, simulator, "-Wl,-w")
 	if err != nil {
 		return "", err
+	}
+	if goCommand(env) != "go" {
+		minimum, err := p.appleMinimum(sys)
+		if err != nil {
+			return "", err
+		}
+		link = applelink.Ldflags(appleLinkPlatform(sys), minimum)
 	}
 	defer done()
 	if err := goBuildWith(ctx, p, filepath.Join(app, p.Name), env, buildExtra{target: target}, link); err != nil {
