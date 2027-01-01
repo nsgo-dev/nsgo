@@ -142,8 +142,9 @@ func (c *softCompiler) each(a, b softVal, fn func(x, y int32) int32) softVal {
 	if len(b.r) > n {
 		out.t, n = b.t, len(b.r)
 	}
+	out.r = make([]int32, n)
 	for k := range n {
-		out.r = append(out.r, fn(a.at(k), b.at(k)))
+		out.r[k] = fn(a.at(k), b.at(k))
 	}
 	return out
 }

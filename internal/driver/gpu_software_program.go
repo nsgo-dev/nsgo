@@ -314,7 +314,6 @@ type softBuf struct {
 
 // softStage is a compiled shader stage. It is read-only once made, so any number of softExecs run it at once.
 type softStage struct {
-	prog   *shaderir.Program
 	lanes  int
 	consts []softConst
 	// uniform runs once a draw or dispatch, on one lane, and splats are the registers of its results that code reads, which are then copied to every lane.

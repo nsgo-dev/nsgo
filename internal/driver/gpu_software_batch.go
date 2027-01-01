@@ -62,32 +62,6 @@ func lerp2Near(a, b, t float32) float32 { return a*(1-t) + float32(b*t) }
 
 func lerp3(a, b, c, wa, wb, wc float32) float32 { return float32(a*wa) + b*wb + c*wc }
 
-// softStages are a pipeline's or compute pipeline's compiled stages, each nil where the tree walker runs it. They are made when it first draws or dispatches, so one that never does costs nothing.
-type softStages struct {
-	made                  bool
-	vert, frag, comp      *softStage
-	whyVert, whyFrag, why string
-}
-
-func (s *softStages) render(p *shaderir.Program, sp *softProgram) *softStages {
-	if !s.made {
-		s.made = true
-		s.vert, s.whyVert = compileSoftStage(p, sp, softVertex)
-		if p.FragmentFunc.Block != nil {
-			s.frag, s.whyFrag = compileSoftStage(p, sp, softFragment)
-		}
-	}
-	return s
-}
-
-func (s *softStages) compute(p *shaderir.Program, sp *softProgram) *softStage {
-	if !s.made {
-		s.made = true
-		s.comp, s.why = compileSoftStage(p, sp, softCompute)
-	}
-	return s.comp
-}
-
 // attrsFit reports whether each attribute's buffer format has the type the shader declares. Where it does not, the tree walker computes with the format's.
 func attrsFit(p *shaderir.Program, attrs []softAttrBinding) bool {
 	if p == nil {
@@ -107,11 +81,12 @@ func (c *softDrawCtx) useStages(tree bool) {
 	if tree {
 		return
 	}
-	s := c.sp.stages.render(c.prog, c.sp)
 	if c.pipe.attrsFit {
-		c.vertStage = s.vert
+		c.vertStage, _ = c.sp.stage(c.prog, softVertex)
 	}
-	c.fragStage = s.frag
+	if c.prog.FragmentFunc.Block != nil {
+		c.fragStage, _ = c.sp.stage(c.prog, softFragment)
+	}
 }
 
 // softNeedsLOD reports whether an implicit level of detail matters: the texture has mipmaps, or the sampler filters minified and magnified texels differently.

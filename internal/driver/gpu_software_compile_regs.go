@@ -19,7 +19,11 @@ func (c *softCompiler) finish() {
 // label2index puts the pads' moves in the code and names the labels' new places.
 func (c *softCompiler) label2index() {
 	at := make([]int32, len(c.code)+1)
-	var code []softIns
+	n := len(c.code)
+	for _, p := range c.pads {
+		n += len(p)
+	}
+	code := make([]softIns, 0, n)
 	for i := range c.code {
 		at[i] = int32(len(code))
 		if c.code[i].op != opNone {
@@ -58,16 +62,30 @@ func jumps(i *softIns, fn func(*int32)) {
 // sweep drops instructions whose results nothing reads, and ifs left without any.
 func (c *softCompiler) sweep() {
 	n := len(c.pre)
-	all := append(slices.Clone(c.pre), c.code...)
-	defs := make([][]int32, len(c.regs))
+	all := slices.Concat(c.pre, c.code)
+	// Register r's writers are writers[first[r]:first[r+1]].
+	first := make([]int32, len(c.regs)+1)
 	for i := range all {
-		c.defs(&all[i], func(r *int32) { defs[*r] = append(defs[*r], int32(i)) })
+		c.defs(&all[i], func(r *int32) { first[*r]++ })
 	}
-	var kept []bool
+	sum := int32(0)
+	for r, k := range first {
+		sum += k
+		first[r] = sum
+	}
+	writers := make([]int32, sum)
+	for i := len(all) - 1; i >= 0; i-- {
+		c.defs(&all[i], func(r *int32) {
+			first[*r]--
+			writers[first[*r]] = int32(i)
+		})
+	}
+	kept := make([]bool, len(all))
+	read := make([]bool, len(c.regs))
+	var work []int32
 	for {
-		kept = make([]bool, len(all))
-		read := make([]bool, len(c.regs))
-		var work []int32
+		clear(kept)
+		clear(read)
 		need := func(r int32) {
 			if r >= 0 && !read[r] {
 				read[r] = true
@@ -91,7 +109,7 @@ func (c *softCompiler) sweep() {
 		for len(work) > 0 {
 			r := work[len(work)-1]
 			work = work[:len(work)-1]
-			for _, i := range defs[r] {
+			for _, i := range writers[first[r]:first[r+1]] {
 				keep(i)
 			}
 		}
@@ -152,10 +170,6 @@ func (c *softCompiler) compact() {
 		}
 	}
 	at[len(c.code)] = n
-	dropped := func(i softIns) bool { return i.op == opNone }
-	was := c.code
-	c.code = slices.DeleteFunc(slices.Clone(c.code), dropped)
-	c.pre = slices.DeleteFunc(c.pre, dropped)
 	for i := range c.code {
 		op := c.code[i].op
 		jumps(&c.code[i], func(x *int32) {
@@ -164,12 +178,15 @@ func (c *softCompiler) compact() {
 				refuse("a jump to nowhere")
 			}
 			*x = at[to]
-			if op == opIf && to < int32(len(was)) && was[to].op == opElse {
+			if op == opIf && to < int32(len(c.code)) && c.code[to].op == opElse {
 				// Lanes that all take the else branch start it past the instruction that ends the then branch.
 				*x++
 			}
 		})
 	}
+	dropped := func(i softIns) bool { return i.op == opNone }
+	c.code = slices.DeleteFunc(c.code, dropped)
+	c.pre = slices.DeleteFunc(c.pre, dropped)
 }
 
 // softLife is how long a register holds a value that is still read, in half instructions: an instruction reads its operands at twice its index and writes its result right after.
@@ -185,7 +202,7 @@ const softUnused = -2
 func (c *softCompiler) place() {
 	st := c.out
 	n := len(c.pre)
-	all := append(slices.Clone(c.pre), c.code...)
+	all := slices.Concat(c.pre, c.code)
 	life := make([]softLife, len(c.regs))
 	for r := range life {
 		life[r] = softLife{reg: int32(r), start: softUnused}
@@ -247,7 +264,7 @@ func (c *softCompiler) place() {
 			}
 		}
 	}
-	var order []softLife
+	order := make([]softLife, 0, len(life))
 	for r, l := range life {
 		if l.start == softUnused {
 			continue
@@ -260,22 +277,21 @@ func (c *softCompiler) place() {
 		order = append(order, l)
 	}
 	slices.SortStableFunc(order, func(a, b softLife) int { return a.start - b.start })
+	// What ends first gives its place back first.
+	ending := slices.Clone(order)
+	slices.SortStableFunc(ending, func(a, b softLife) int { return a.end - b.end })
 	files := map[byte]*struct {
 		free []int32
 		n    int32
-		used []softLife
 	}{'f': {}, 'u': {}}
 	to := make([]int32, len(c.regs))
 	for _, l := range order {
-		v := c.regs[l.reg]
-		f := files[v.file]
-		f.used = slices.DeleteFunc(f.used, func(o softLife) bool {
-			if o.end < l.start {
-				f.free = append(f.free, to[o.reg])
-				return true
-			}
-			return false
-		})
+		// Whatever ended by now started before l, so it has its place.
+		for ; ending[0].end < l.start; ending = ending[1:] {
+			o := files[c.regs[ending[0].reg].file]
+			o.free = append(o.free, to[ending[0].reg])
+		}
+		f := files[c.regs[l.reg].file]
 		if k := len(f.free) - 1; k >= 0 {
 			to[l.reg] = f.free[k]
 			f.free = f.free[:k]
@@ -283,7 +299,6 @@ func (c *softCompiler) place() {
 			to[l.reg] = f.n
 			f.n++
 		}
-		f.used = append(f.used, l)
 	}
 	lanes := int32(st.lanes)
 	st.floats, st.uints = int(files['f'].n), int(files['u'].n)

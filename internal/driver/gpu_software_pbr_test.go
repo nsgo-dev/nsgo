@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
@@ -330,8 +331,10 @@ func TestCompiledShadersDrawTheSame(t *testing.T) {
 		if _, err := dev.Submit(frame); err != nil {
 			t.Fatal(err)
 		}
-		if s := &dev.pipelines[14].prog.stages; !tree && (s.vert == nil || s.frag == nil) {
-			t.Fatalf("left to the tree walker: %q, %q", s.whyVert, s.whyFrag)
+		for _, kind := range []softStageKind{softVertex, softFragment} {
+			if st, why := dev.pipelines[14].prog.stage(dev.pipelines[14].combined, kind); !tree && st == nil {
+				t.Fatalf("left to the tree walker: %q", why)
+			}
 		}
 		return dev
 	}
@@ -384,15 +387,46 @@ func TestCompiledShadersAllocateNothing(t *testing.T) {
 	}
 }
 
-// BenchmarkGPUSoftwareCompile lowers the shaders of softPBRScene's lit pass, as its first draw does.
+// BenchmarkGPUSoftwareCompile lowers softPBRWGSL's stages, as its first draw does, with more and more lights written out one by one. Its time per instruction shows whether the compiler keeps pace with large shaders.
 func BenchmarkGPUSoftwareCompile(b *testing.B) {
-	dev, _ := softPBRScene(b, 16, 16)
-	p := dev.pipelines[14]
-	b.ReportAllocs()
-	for b.Loop() {
-		var s softStages
-		if s.render(p.combined, p.prog); s.vert == nil || s.frag == nil {
-			b.Fatalf("left to the tree walker: %q, %q", s.whyVert, s.whyFrag)
-		}
+	for _, lights := range []int{0, 16, 64, 256} {
+		b.Run(fmt.Sprintf("lights=%d", lights), func(b *testing.B) {
+			p := softPBRProgram(b, lights)
+			sp := newSoftProgram(p)
+			size := 0
+			b.ReportAllocs()
+			for b.Loop() {
+				vert, whyVert := compileSoftStage(p, sp, softVertex)
+				frag, whyFrag := compileSoftStage(p, sp, softFragment)
+				if vert == nil || frag == nil {
+					b.Fatalf("left to the tree walker: %q, %q", whyVert, whyFrag)
+				}
+				size = len(vert.code) + len(frag.code)
+			}
+			b.ReportMetric(float64(size), "instructions")
+			b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N)/float64(size), "ns/instruction")
+		})
 	}
+}
+
+// softPBRProgram returns softPBRWGSL with lights more in its source.
+func softPBRProgram(tb testing.TB, lights int) *shaderir.Program {
+	tb.Helper()
+	var more strings.Builder
+	for i := range lights {
+		fmt.Fprintf(&more, "\tcolor += shade(s, normalize(lights[%d].pos.xyz - in.world), lights[%d].color.rgb);\n", i, i)
+	}
+	const before = "\tlet sky = "
+	if strings.Count(softPBRWGSL, before) != 1 {
+		tb.Fatal("found no place for the lights")
+	}
+	p, err := wgsl.CompilePipeline(strings.Replace(softPBRWGSL, before, more.String()+before, 1))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	ir, err := p.SelectEntries("vs_main", "fs_main", "")
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return ir
 }

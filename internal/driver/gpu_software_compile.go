@@ -59,7 +59,7 @@ func compileSoftStage(p *shaderir.Program, sp *softProgram, kind softStageKind) 
 		addrs:  map[softAddr]int32{},
 		lists:  map[string]int32{},
 		live:   true,
-		out:    &softStage{prog: p, lanes: softLanes},
+		out:    &softStage{lanes: softLanes},
 		fold:   softExec{f: make([]float32, 8), u: make([]uint32, 8)},
 	}
 	if kind == softCompute {
@@ -175,7 +175,10 @@ type softCompiler struct {
 	labels []int32
 
 	// env holds the register of each scalar of each variable in scope.
-	env      []int32
+	env []int32
+	// spare are copies of env that nothing needs any more, for copyEnv, and leaves is room for the scalars of a type.
+	spare    [][]int32
+	leaves   []softLeaf
 	privates []softRef
 	scope    *softScope
 	flows    []*softFlow
@@ -234,11 +237,23 @@ func (c *softCompiler) op(op softOp, args ...int32) int32 {
 func (c *softCompiler) emit(i softIns) int32 {
 	info := &softOps[i.op]
 	known, uniform := len(info.src) > 0, true
-	c.uses(&i, func(r *int32) {
-		v := &c.regs[*r]
-		known = known && v.known
-		uniform = uniform && v.uniform
-	})
+	look := func(regs []int32) {
+		for _, r := range regs {
+			if r >= 0 {
+				v := &c.regs[r]
+				known = known && v.known
+				uniform = uniform && v.uniform
+			}
+		}
+	}
+	// What uses would give, without moving i to the heap.
+	switch fields := [6]int32{i.a, i.b, i.c, i.e, i.x, i.y}; i.op {
+	case opPickF, opPickU, opDet:
+		look(fields[:1])
+		look(c.out.lists[i.x])
+	default:
+		look(fields[:len(info.src)])
+	}
 	switch i.op {
 	case opSelF, opSelU:
 		if i.b == i.c {
@@ -495,8 +510,10 @@ func softScalars(t shaderir.Type) int {
 
 func (c *softCompiler) zero(t shaderir.Type) softVal {
 	v := softVal{t: t}
-	for _, l := range softLeaves(t, 0, nil) {
-		v.r = append(v.r, c.konst(fileOf(l.main), 0))
+	c.leaves = softLeaves(t, 0, c.leaves[:0])
+	v.r = make([]int32, len(c.leaves))
+	for k, l := range c.leaves {
+		v.r[k] = c.konst(fileOf(l.main), 0)
 	}
 	return v
 }
@@ -783,7 +800,8 @@ func (c *softCompiler) pick(regs []int32, idx int32) int32 {
 
 // load reads place r.
 func (c *softCompiler) load(r softRef) softVal {
-	leaves := softLeaves(r.t, 0, nil)
+	c.leaves = softLeaves(r.t, 0, c.leaves[:0])
+	leaves := c.leaves
 	t := r.t
 	if t.IsAtomic() {
 		t = scalarType(t.AtomicScalar())
@@ -866,9 +884,9 @@ func (c *softCompiler) store(r softRef, v softVal) {
 		if !r.writable {
 			return
 		}
-		leaves := softLeaves(r.t, 0, nil)
+		c.leaves = softLeaves(r.t, 0, c.leaves[:0])
 		for k, reg := range v.r {
-			l := leaves[comp(k)]
+			l := c.leaves[comp(k)]
 			i := blankIns(opStoreU)
 			if l.main == shaderir.Float {
 				i.op = opStoreF
@@ -909,12 +927,24 @@ func (c *softCompiler) variable(v softVal) softRef {
 	return r
 }
 
+// copyEnv returns a copy of env, which dropEnv may take back.
+func (c *softCompiler) copyEnv(env []int32) []int32 {
+	var to []int32
+	if k := len(c.spare) - 1; k >= 0 {
+		to, c.spare = c.spare[k], c.spare[:k]
+	}
+	return append(to[:0], env...)
+}
+
+// dropEnv takes environments that nothing else holds, for copyEnv to write over.
+func (c *softCompiler) dropEnv(envs ...[]int32) { c.spare = append(c.spare, envs...) }
+
 // ---- Control flow ----
 
 // region lowers what body does, which jumps to flow f leave early, and merges what they leave: the environment and, for a function, a result of type ret.
 func (c *softCompiler) region(ret shaderir.Type, body func(f *softFlow)) []int32 {
 	f := &softFlow{label: c.label(), envLen: len(c.env), depth: c.depth, looped: c.looped, logMin: math.MaxInt}
-	entry := slices.Clone(c.env)
+	entry := c.copyEnv(c.env)
 	f.frame = c.enter()
 	begin := blankIns(opFunc)
 	begin.y = f.frame
@@ -926,6 +956,7 @@ func (c *softCompiler) region(ret shaderir.Type, body func(f *softFlow)) []int32
 	c.flows = c.flows[:len(c.flows)-1]
 	c.escape = outer
 	c.frame--
+	defer c.dropEnv(entry)
 
 	zero := func() []int32 {
 		if ret.Main == shaderir.None {
@@ -944,12 +975,13 @@ func (c *softCompiler) region(ret shaderir.Type, body func(f *softFlow)) []int32
 		c.code[start] = blankIns(opNone)
 		c.code[exits[0].at] = blankIns(opNone)
 		c.labels[f.label] = aliasLabel(outer)
-		c.env = slices.Clone(exits[0].env)
+		c.dropEnv(c.env)
+		c.env = exits[0].env
 		c.live = true
 		return exits[0].ret
 	}
 	if c.live {
-		exits = append(exits, softExit{pad: c.pad(), at: -1, looped: f.looped, env: slices.Clone(c.env[:f.envLen]), ret: zero()})
+		exits = append(exits, softExit{pad: c.pad(), at: -1, looped: f.looped, env: c.copyEnv(c.env[:f.envLen]), ret: zero()})
 	}
 	merge := func(entry int32, of func(x *softExit) int32) int32 {
 		v := of(&exits[0])
@@ -969,7 +1001,7 @@ func (c *softCompiler) region(ret shaderir.Type, body func(f *softFlow)) []int32
 		}
 		return p
 	}
-	env := make([]int32, f.envLen)
+	env := c.copyEnv(entry[:f.envLen])
 	for k := range env {
 		env[k] = merge(entry[k], func(x *softExit) int32 { return x.env[k] })
 	}
@@ -977,6 +1009,10 @@ func (c *softCompiler) region(ret shaderir.Type, body func(f *softFlow)) []int32
 	for k := range exits[0].ret {
 		out = append(out, merge(-1, func(x *softExit) int32 { return x.ret[k] }))
 	}
+	for i := range exits {
+		c.dropEnv(exits[i].env)
+	}
+	c.dropEnv(c.env)
 	c.env = env
 	end := blankIns(opFuncEnd)
 	end.x, end.y = c.escape, f.frame
@@ -988,7 +1024,7 @@ func (c *softCompiler) region(ret shaderir.Type, body func(f *softFlow)) []int32
 
 // leave jumps out of f, or, for a loop's next pass, to its end.
 func (c *softCompiler) leave(f *softFlow, op softOp, ret []int32) {
-	x := softExit{pad: c.pad(), depth: c.depth, looped: c.looped, env: slices.Clone(c.env[:f.envLen]), ret: ret}
+	x := softExit{pad: c.pad(), depth: c.depth, looped: c.looped, env: c.copyEnv(c.env[:f.envLen]), ret: ret}
 	i := blankIns(op)
 	i.x, i.y = c.escape, f.frame
 	x.at = c.push(i)
@@ -1026,7 +1062,8 @@ func (c *softCompiler) branch(cond int32, then, els func()) {
 		}
 		return
 	}
-	before := slices.Clone(c.env)
+	before := c.copyEnv(c.env)
+	defer c.dropEnv(before)
 	log := len(c.log)
 	endL, elseL := c.label(), int32(-1)
 	padB := c.pad()
@@ -1045,7 +1082,7 @@ func (c *softCompiler) branch(cond int32, then, els func()) {
 	liveT, envT := c.live, c.env
 	padT := c.pad()
 	c.undo(log)
-	c.live, c.env = true, slices.Clone(before)
+	c.live, c.env = true, c.copyEnv(before)
 	c.escape = endL
 	elseAt, padE := -1, -1
 	if els != nil {
@@ -1085,6 +1122,7 @@ func (c *softCompiler) branch(cond int32, then, els func()) {
 					c.env[k] = c.op(sel, cond, envT[k], envE[k])
 				}
 			}
+			c.dropEnv(envT)
 			return
 		}
 	}
@@ -1109,10 +1147,12 @@ func (c *softCompiler) branch(cond int32, then, els func()) {
 			}
 			c.env[k] = p
 		}
+		c.dropEnv(envT)
 	case liveT:
 		c.env = envT
-	case !liveE:
-		c.live = false
+		c.dropEnv(envE)
+	default:
+		c.dropEnv(envT)
 	}
 	c.live = liveT || liveE
 	i = blankIns(opEndIf)
@@ -1139,17 +1179,19 @@ type softMark struct {
 }
 
 func (c *softCompiler) mark() softMark {
-	m := softMark{code: len(c.code), pads: len(c.pads), log: len(c.log), texs: len(c.out.texs), labels: len(c.labels), env: slices.Clone(c.env), live: c.live, frame: c.frame, escape: c.escape, depth: c.depth, looped: c.looped}
+	m := softMark{code: len(c.code), pads: len(c.pads), log: len(c.log), texs: len(c.out.texs), labels: len(c.labels), env: c.copyEnv(c.env), live: c.live, frame: c.frame, escape: c.escape, depth: c.depth, looped: c.looped}
 	for _, f := range c.flows {
 		m.flows = append(m.flows, *f)
 	}
 	return m
 }
 
+// reset goes back to m, which ends with it.
 func (c *softCompiler) reset(m softMark) {
 	c.undo(m.log)
+	c.dropEnv(c.env)
 	c.code, c.pads, c.out.texs, c.labels = c.code[:m.code], c.pads[:m.pads], c.out.texs[:m.texs], c.labels[:m.labels]
-	c.env, c.live, c.frame, c.escape, c.depth, c.looped = slices.Clone(m.env), m.live, m.frame, m.escape, m.depth, m.looped
+	c.env, c.live, c.frame, c.escape, c.depth, c.looped = m.env, m.live, m.frame, m.escape, m.depth, m.looped
 	c.flows = c.flows[:len(m.flows)]
 	for i := range m.flows {
 		*c.flows[i] = m.flows[i]
@@ -1217,6 +1259,7 @@ func (c *softCompiler) loop(s *shaderir.Stmt) {
 	if n.known || n.forever {
 		m := c.mark()
 		if c.unroll(s, &n) {
+			c.dropEnv(m.env)
 			return
 		}
 		c.reset(m)
@@ -1228,6 +1271,7 @@ func (c *softCompiler) loop(s *shaderir.Stmt) {
 	for {
 		m := c.mark()
 		if c.repeat(s, &n, homes) {
+			c.dropEnv(m.env)
 			return
 		}
 		c.reset(m)
@@ -1317,7 +1361,7 @@ func (c *softCompiler) repeat(s *shaderir.Stmt, n *softCounter, homes map[int]in
 		c.env[k] = homes[k]
 		isHome[homes[k]] = true
 	}
-	head := slices.Clone(c.env)
+	head := c.copyEnv(c.env)
 	f := &softFlow{label: c.label(), envLen: len(c.env), depth: c.depth, looped: c.looped, logMin: math.MaxInt}
 	f.frame = c.enter()
 	outer := c.escape
@@ -1392,6 +1436,10 @@ func (c *softCompiler) repeat(s *shaderir.Stmt, n *softCounter, homes map[int]in
 	end := blankIns(opLoopEnd)
 	end.x, end.b, end.c, end.y = first, outer, int32(passes), f.frame
 	c.labels[f.label] = int32(c.push(end))
+	for _, x := range slices.Concat(f.exits, f.nexts) {
+		c.dropEnv(x.env)
+	}
+	c.dropEnv(c.env)
 	c.env = head
 	c.live = true
 	c.undo(log)
@@ -1488,7 +1536,7 @@ func (c *softCompiler) call(e *shaderir.Expr) softVal {
 		refuse("a call with out parameters")
 	}
 	base := len(c.env)
-	in := &softScope{ret: fn.Return}
+	in := &softScope{ret: fn.Return, vars: make([]softRef, 0, len(fn.InParams)+len(fn.Block.LocalVars))}
 	args := make([]softVal, len(fn.InParams))
 	for i, t := range fn.InParams {
 		if t.IsPtr() {
@@ -1521,13 +1569,14 @@ func (c *softCompiler) call(e *shaderir.Expr) softVal {
 
 // regionBelow is region for code whose variables from base on end with it.
 func (c *softCompiler) regionBelow(base int, ret shaderir.Type, body func(f *softFlow)) []int32 {
-	own := slices.Clone(c.env[base:])
+	own := c.copyEnv(c.env[base:])
 	c.env = c.env[:base]
 	out := c.region(ret, func(f *softFlow) {
 		c.env = append(c.env, own...)
 		body(f)
 		c.env = c.env[:min(len(c.env), base)]
 	})
+	c.dropEnv(own)
 	return out
 }
 

@@ -154,7 +154,9 @@ type softProgram struct {
 	fragCost float64
 	// sampled reports, for each binding, whether the program may read it through a sampler.
 	sampled []bool
-	stages  softStages
+	// stages are the compiled stages, by softStageKind, and ahead reports that compileAhead has started them, under the device's lock.
+	stages [3]softShared
+	ahead  bool
 }
 
 func newSoftProgram(p *shaderir.Program) *softProgram {
@@ -377,6 +379,8 @@ type GPUSoftwareDevice struct {
 	shadeEveryCorner bool
 	// walkTree has the tree walker run every shader, which defines what compiled ones compute. Tests set it to compare the two.
 	walkTree bool
+	// compiling counts the goroutines of compileAhead.
+	compiling sync.WaitGroup
 	// vertexInvocations counts the vertex shader runs of the device's draws, for tests to check vertex reuse.
 	vertexInvocations uint64
 }
@@ -843,6 +847,7 @@ func (d *GPUSoftwareDevice) execFrame(frame GPUFrame, pipelined bool) ([]GPUSoft
 		}
 	}
 	if err == nil {
+		d.compileAhead(frame.Passes)
 		for passIdx, pass := range frame.Passes {
 			d.applyEncoderDebugOps(frame.DebugOps, &debugCursor, passIdx)
 			if err = runPendingBeforePass(passIdx); err != nil {
@@ -879,6 +884,7 @@ func (d *GPUSoftwareDevice) execFrame(frame GPUFrame, pipelined bool) ([]GPUSoft
 			d.applyEncoderDebugOps(frame.DebugOps, &debugCursor, len(frame.Passes)+1)
 		}
 	}
+	d.compiling.Wait()
 	publishTimings := frame.Present || frame.FenceID != 0 || len(frame.Passes) > 0 || len(frame.Copies) > 0 || len(frame.AccelOps) > 0
 	var onPassTimings func([]GPUPassTiming)
 	if publishTimings {
@@ -2724,7 +2730,7 @@ func (d *GPUSoftwareDevice) execComputePass(pass GPUPass) error {
 		var atomicMu sync.Mutex
 		var comp *softStage
 		if !d.walkTree {
-			comp = pipe.prog.stages.compute(prog, pipe.prog)
+			comp, _ = pipe.prog.stage(prog, softCompute)
 		}
 		var exec *softExec
 		if comp != nil && !concurrent {
