@@ -970,6 +970,14 @@ jobs:
           go tool nsgo test -target ios_simulator -timeout 1m ./testdata/devtools-geometry
           go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/audiooutput
           go tool nsgo test -target ios_simulator -timeout 2m ./internal/testhost/testdata/shaderpixels
+      - name: Test the iOS backend on iOS 18
+        # UIKit before iOS 26 lays out bars, sheets and split views in its own way, and the steps above run on the newest iOS alone (#7651). A step of this job, with the tests it has built already, costs less than a job of its own.
+        if: ${{ !cancelled() && inputs.all-jobs }}
+        run: |
+          iphone=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | test("\\.iOS-18-[0-9-]+$"))] | sort_by(.key | split("-") | .[1:] | map(tonumber)) | reverse | map(.value[] | select(.deviceTypeIdentifier | contains("iPhone"))) | first | .udid')
+          # One simulator at a time, as the iPad job.
+          xcrun simctl shutdown all
+          go tool nsgo test -target ios_simulator -device "$iphone" -timeout 25m ./internal/platform/ios
 
   apple-simulator-ipad-watch:
     name: Apple simulator (iPad & watchOS)
