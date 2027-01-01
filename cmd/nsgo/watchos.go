@@ -16,7 +16,6 @@ import (
 	"path/filepath"
 	"strings"
 	"text/template"
-
 )
 
 // An Apple Watch app is a SwiftUI app: watchOS has no public UIKit, so

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/asn1"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"maps"
 	"math/big"
@@ -224,40 +225,53 @@ type signature struct {
 	requirement []byte // the designated requirement's blob, or nil
 }
 
-func readSignature(data []byte) (*signature, error) {
+// signatureBlobs lists the blobs of an indexed blob, as a signature and a requirement set are.
+func signatureBlobs(data []byte) ([]typedBlob, error) {
 	be := binary.BigEndian
-	damaged := fmt.Errorf("a damaged code signature")
-	if len(data) < 12 || be.Uint32(data) != magicSuperBlob {
+	damaged := errors.New("a damaged code signature")
+	if len(data) < 12 {
 		return nil, damaged
 	}
-	at := func(data []byte, off uint32) []byte {
-		if uint64(off)+8 > uint64(len(data)) {
-			return nil
-		}
-		n := be.Uint32(data[off+4:])
-		if n < 8 || uint64(off)+uint64(n) > uint64(len(data)) {
-			return nil
-		}
-		return data[off : off+n]
+	count := uint64(be.Uint32(data[8:]))
+	if 12+8*count > uint64(len(data)) {
+		return nil, damaged
 	}
-	find := func(data []byte, slot uint32) []byte {
-		if len(data) < 12 {
-			return nil
+	out := make([]typedBlob, 0, count)
+	for i := range count {
+		slot, offset := be.Uint32(data[12+8*i:]), uint64(be.Uint32(data[16+8*i:]))
+		if offset+8 > uint64(len(data)) {
+			return nil, damaged
 		}
-		for i := range uint64(be.Uint32(data[8:])) {
-			p := 12 + 8*i
-			if p+8 > uint64(len(data)) {
-				return nil
-			}
-			if be.Uint32(data[p:]) == slot {
-				return at(data, be.Uint32(data[p+4:]))
-			}
+		size := uint64(be.Uint32(data[offset+4:]))
+		if size < 8 || offset+size > uint64(len(data)) {
+			return nil, damaged
 		}
-		return nil
+		out = append(out, typedBlob{slot, data[offset : offset+size]})
 	}
-	cd := find(data, slotDirectory)
+	return out, nil
+}
+
+func findBlob(blobs []typedBlob, slot uint32) []byte {
+	for _, b := range blobs {
+		if b.slot == slot {
+			return b.data
+		}
+	}
+	return nil
+}
+
+func readSignature(data []byte) (*signature, error) {
+	be := binary.BigEndian
+	if len(data) < 12 || be.Uint32(data) != magicSuperBlob {
+		return nil, errors.New("a damaged code signature")
+	}
+	blobs, err := signatureBlobs(data)
+	if err != nil {
+		return nil, err
+	}
+	cd := findBlob(blobs, slotDirectory)
 	// An older signature has SHA-1 first and the SHA-256 directory, which newer systems choose, as an alternate.
-	if alternate := find(data, 0x1000); alternate != nil {
+	if alternate := findBlob(blobs, 0x1000); alternate != nil {
 		cd = alternate
 	}
 	if len(cd) < 44 || cd[37] != 2 {
@@ -265,6 +279,12 @@ func readSignature(data []byte) (*signature, error) {
 	}
 	sum := sha256.Sum256(cd)
 	s := &signature{cdhash: sum[:20], adhoc: be.Uint32(cd[12:])&flagAdhoc != 0}
-	s.requirement = bytes.Clone(find(find(data, slotRequirements), requirementDesignated))
+	if set := findBlob(blobs, slotRequirements); set != nil {
+		requirements, err := signatureBlobs(set)
+		if err != nil {
+			return nil, err
+		}
+		s.requirement = bytes.Clone(findBlob(requirements, requirementDesignated))
+	}
 	return s, nil
 }

@@ -350,6 +350,59 @@ func TestSignDiskImage(t *testing.T) {
 	}
 }
 
+// A ticket joins a disk image's signature and a bundle's contents without changing what either signature covers, and a second one replaces it.
+func TestStaple(t *testing.T) {
+	app := fixtureApp(t)
+	signFixture(t, app, func(file string, o Options) {
+		if err := Sign(file, o); err != nil {
+			t.Fatal(err)
+		}
+	})
+	image := filepath.Join(t.TempDir(), "image.dmg")
+	if err := os.WriteFile(image, append([]byte("image"), append([]byte("koly"), make([]byte, trailerSize-4)...)...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Staple(image, []byte("ticket")); err == nil {
+		t.Error("stapled an unsigned disk image")
+	}
+	if err := Sign(image, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{app, image} {
+		before, err := CDHash(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, ticket := range []string{"old", "ticket"} {
+			if err := Staple(file, []byte(ticket)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if after, err := CDHash(file); err != nil || !bytes.Equal(before, after) {
+			t.Errorf("stapling changed the signature of %s: %v", file, err)
+		}
+	}
+	if got, err := os.ReadFile(filepath.Join(app, "Contents/CodeResources")); err != nil || string(got) != "ticket" {
+		t.Errorf("the app holds the ticket %q, %v", got, err)
+	}
+	data, err := os.ReadFile(image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trailer, _ := diskImageTrailer(data)
+	_, signature, err := diskImageSignature(data, trailer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blobs, err := signatureBlobs(signature)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findBlob(blobs, slotTicket); len(blobs) != 4 || string(got[8:]) != "ticket" {
+		t.Errorf("the image's signature has %d parts and the ticket %q", len(blobs), got)
+	}
+}
+
 func TestThin(t *testing.T) {
 	dir := t.TempDir()
 	arm, intel, both := filepath.Join(dir, "arm"), filepath.Join(dir, "intel"), filepath.Join(dir, "both")

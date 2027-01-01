@@ -10,6 +10,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/codesign"
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/notary"
 )
 
 // The notary service checks a Developer ID build for malware and issues a
@@ -58,6 +62,9 @@ func (p *project) checkNotarizing(targets []string) error {
 	if p.Sign.Identity == "" || p.Sign.Identity == "-" {
 		return errors.New("notarizing needs sign.identity, a Developer ID Application identity")
 	}
+	if !macHost && os.Getenv(notaryKeyEnv[0]) == "" {
+		return fmt.Errorf("sign.notarize names a keychain profile, which only a Mac has: set %s, %s and %s to an App Store Connect API key", notaryKeyEnv[0], notaryKeyEnv[1], notaryKeyEnv[2])
+	}
 	return nil
 }
 
@@ -79,10 +86,18 @@ func notarizeMac(ctx context.Context, p *project, app, dmg string) error {
 		}
 		zip.Close()
 		defer os.Remove(zip.Name())
-		if err := run(ctx, "ditto", "-c", "-k", "--keepParent", app, zip.Name()); err != nil {
+		if macHost || hasCustomRunner(ctx) {
+			err = run(ctx, "ditto", "-c", "-k", "--keepParent", app, zip.Name())
+		} else {
+			err = writeZip(app, zip.Name(), filepath.Base(app))
+		}
+		if err != nil {
 			return err
 		}
 		file = zip.Name()
+	}
+	if !macHost && !hasCustomRunner(ctx) {
+		return notarizeWithAPI(ctx, file, app, dmg)
 	}
 	if err := notarize(ctx, p, file); err != nil {
 		return err
@@ -97,6 +112,43 @@ func notarizeMac(ctx context.Context, p *project, app, dmg string) error {
 		}
 	}
 	return validateNotarizedMac(ctx, app, dmg)
+}
+
+// notarizeWithAPI notarizes file without Apple's tools and staples the tickets of app and, when there is one, dmg. Gatekeeper's own check needs a Mac; what it reads, the signature and the ticket issued for it, is checked by the service.
+func notarizeWithAPI(ctx context.Context, file, app, dmg string) error {
+	id, issuer := os.Getenv(notaryKeyEnv[1]), os.Getenv(notaryKeyEnv[2])
+	if id == "" || issuer == "" {
+		return fmt.Errorf("%s needs %s and %s", notaryKeyEnv[0], notaryKeyEnv[1], notaryKeyEnv[2])
+	}
+	key, err := loadECDSAPrivateKey(os.Getenv(notaryKeyEnv[0]))
+	if err != nil {
+		return fmt.Errorf("%s: %w", notaryKeyEnv[0], err)
+	}
+	client := notary.Client{Token: func(context.Context) (string, error) {
+		return signAppStoreJWT(key, id, issuer, time.Now())
+	}}
+	stage(ctx, "notarizing %s (usually a few minutes)", filepath.Base(file))
+	if err := client.Submit(ctx, file); err != nil {
+		return fmt.Errorf("notarization of %s failed: %w", filepath.Base(file), err)
+	}
+	stage(ctx, "stapling the ticket")
+	for _, signed := range []string{app, dmg} {
+		if signed == "" {
+			continue
+		}
+		hash, err := codesign.CDHash(signed)
+		if err != nil {
+			return err
+		}
+		ticket, err := client.Ticket(ctx, hash)
+		if err != nil {
+			return err
+		}
+		if err := codesign.Staple(signed, ticket); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // validateNotarizedMac verifies the distributed macOS artifact after
