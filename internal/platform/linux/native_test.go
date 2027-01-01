@@ -365,6 +365,7 @@ type pixels struct {
 	stride int
 	width  int
 	height int
+	drawn  bool // whether GTK had a frame of the surface to draw
 }
 
 // at returns the BGRA bytes of the pixel at x, y.
@@ -375,12 +376,16 @@ func (p pixels) at(x, y int) []byte {
 	return p.data[y*p.stride+x*4 : y*p.stride+x*4+4]
 }
 
-// surfacePixels draws the surface, natives included, into an image.
+// surfacePixels draws the surface, natives included, into an image. GTK has nothing to draw between a change and its next frame, and a view that changes every frame, such as a GPU view, leaves that gap in every one of them: three frames at 60 Hz last as long as waitPixels's 50 ms, so readings that began in the gap stayed in it. It therefore reads again until there is a frame, as Screenshot does, and gives a surface that draws nothing at all up after two seconds.
 func (w *window) surfacePixels(t testing.TB) pixels {
 	t.Helper()
-	var p pixels
-	w.onLoop(t, func() { p = w.drawnPixels() })
-	return p
+	for start := time.Now(); ; time.Sleep(5 * time.Millisecond) {
+		var p pixels
+		w.onLoop(t, func() { p = w.drawnPixels() })
+		if p.drawn || p.width == 0 || time.Since(start) >= 2*time.Second {
+			return p
+		}
+	}
 }
 
 // drawnPixels draws the surface into an image on the loop, from the state the window holds at that moment; it is empty while the surface has no size.
@@ -391,11 +396,11 @@ func (w *window) drawnPixels() pixels {
 	}
 	surface := cairoImageSurfaceCreate(0, int32(width), int32(height))
 	cr := cairoCreate(surface)
-	w.paint(cr)
+	drawn := w.paint(cr)
 	cairoSurfaceFlush(surface)
 	stride := int(cairoImageSurfaceGetStride(surface))
 	data := (*[1 << 30]byte)(cPointer(cairoImageSurfaceGetData(surface)))[: stride*height : stride*height]
-	p := pixels{data: append([]byte(nil), data...), stride: stride, width: width, height: height}
+	p := pixels{data: append([]byte(nil), data...), stride: stride, width: width, height: height, drawn: drawn}
 	cairoDestroy(cr)
 	cairoSurfaceDestroy(surface)
 	return p
