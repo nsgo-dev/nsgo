@@ -1286,6 +1286,9 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 	}
 	imageFramesNeedles := [][]byte{
 		[]byte("DecodeImageFrames"),
+		// An animated cursor decodes its frames the same way.
+		[]byte("CursorImage"),
+		[]byte("CustomCursor"),
 	}
 	downloadNeedles := [][]byte{
 		[]byte(".Download"),

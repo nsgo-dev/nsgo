@@ -109,7 +109,7 @@ func (w *window) customHCURSOR(cc *driver.CustomCursor) uintptr {
 		if isRemoteCursorURI(src.URI) {
 			if !cache.Loading(key) {
 				go func() {
-					img, frames := loadWindowsCursor(src, scale, true)
+					img, frames := loadWindowsCursor(src, scale)
 					w.post(func() {
 						if w.destroying {
 							return
@@ -121,7 +121,7 @@ func (w *window) customHCURSOR(cc *driver.CustomCursor) uintptr {
 			}
 			return 0
 		}
-		img, frames := loadWindowsCursor(src, scale, true)
+		img, frames := loadWindowsCursor(src, scale)
 		cursor = makeWindowsCursor(img, frames, hotspot, density)
 		cache.Put(key, cursor)
 	}
@@ -129,14 +129,29 @@ func (w *window) customHCURSOR(cc *driver.CustomCursor) uintptr {
 	return h
 }
 
-// decodeWindowsCursorSource decodes src, an animation's first frame.
+// decodeWindowsCursorSource decodes src, an animation's first frame. What is no cursor, such as a drag's image, uses it, which links no reader of animations.
 func decodeWindowsCursorSource(src driver.ImageSource, scale float32) *imagedecode.Image {
-	img, _ := loadWindowsCursor(src, scale, false)
-	return img
+	img, data := readWindowsCursorSource(src)
+	if data == nil {
+		return img
+	}
+	return decodeWindowsCursorData(data, scale)
 }
 
-// loadWindowsCursor loads src: an animation's frames, not decoded yet, where it may be animated, or a still image.
-func loadWindowsCursor(src driver.ImageSource, scale float32, animated bool) (*imagedecode.Image, *customcursor.Frames) {
+// loadWindowsCursor loads src: an animation's frames, not decoded yet, or a still image.
+func loadWindowsCursor(src driver.ImageSource, scale float32) (*imagedecode.Image, *customcursor.Frames) {
+	img, data := readWindowsCursorSource(src)
+	if data == nil {
+		return img, nil
+	}
+	if frames := customcursor.Open(data); frames != nil {
+		return nil, frames
+	}
+	return decodeWindowsCursorData(data, scale), nil
+}
+
+// readWindowsCursorSource returns src's pixels as an image, or its file's data.
+func readWindowsCursorSource(src driver.ImageSource) (*imagedecode.Image, []byte) {
 	if src.Empty() {
 		return nil, nil
 	}
@@ -147,16 +162,15 @@ func loadWindowsCursor(src driver.ImageSource, scale float32, animated bool) (*i
 	if err != nil || len(data) == 0 {
 		return nil, nil
 	}
-	if animated {
-		if frames := customcursor.Open(data); frames != nil {
-			return nil, frames
-		}
-	}
+	return nil, data
+}
+
+func decodeWindowsCursorData(data []byte, scale float32) *imagedecode.Image {
 	img, err := imagedecode.Decode(data, imagedecode.Options{Layout: imagedecode.BGRA, Scale: scale, Still: true})
 	if err != nil || img == nil || len(img.Frames) == 0 || img.Width <= 0 || img.Height <= 0 {
-		return nil, nil
+		return nil
 	}
-	return img, nil
+	return img
 }
 
 func makeWindowsCursor(img *imagedecode.Image, frames *customcursor.Frames, hotspot driver.Point, density float32) *customcursor.Cursor[uintptr] {

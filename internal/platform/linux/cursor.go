@@ -107,7 +107,7 @@ func (w *window) customGdkCursor(cc *driver.CustomCursor, named driver.Cursor) (
 		if isRemoteCursorURI(src.URI) {
 			if !cache.Loading(key) {
 				go func() {
-					img, frames := loadLinuxCursor(src, scale, true)
+					img, frames := loadLinuxCursor(src, scale)
 					w.post(func() {
 						if w.closing.Load() || w.surface == 0 {
 							return
@@ -121,7 +121,7 @@ func (w *window) customGdkCursor(cc *driver.CustomCursor, named driver.Cursor) (
 			}
 			return 0, ""
 		}
-		img, frames := loadLinuxCursor(src, scale, true)
+		img, frames := loadLinuxCursor(src, scale)
 		cursor = makeGdkCursor(img, frames, hotspot, density, fb)
 		cache.Put(key, cursor)
 	}
@@ -133,14 +133,29 @@ func (w *window) customGdkCursor(cc *driver.CustomCursor, named driver.Cursor) (
 	return shown, key
 }
 
-// decodeLinuxCursorSource decodes src, an animation's first frame.
+// decodeLinuxCursorSource decodes src, an animation's first frame. What is no cursor, such as a drag's image, uses it, which links no reader of animations.
 func decodeLinuxCursorSource(src driver.ImageSource, scale float32) *imagedecode.Image {
-	img, _ := loadLinuxCursor(src, scale, false)
-	return img
+	img, data := readLinuxCursorSource(src)
+	if data == nil {
+		return img
+	}
+	return decodeLinuxCursorData(data, scale)
 }
 
-// loadLinuxCursor loads src: an animation's frames, not decoded yet, where it may be animated, or a still image.
-func loadLinuxCursor(src driver.ImageSource, scale float32, animated bool) (*imagedecode.Image, *customcursor.Frames) {
+// loadLinuxCursor loads src: an animation's frames, not decoded yet, or a still image.
+func loadLinuxCursor(src driver.ImageSource, scale float32) (*imagedecode.Image, *customcursor.Frames) {
+	img, data := readLinuxCursorSource(src)
+	if data == nil {
+		return img, nil
+	}
+	if frames := customcursor.Open(data); frames != nil {
+		return nil, frames
+	}
+	return decodeLinuxCursorData(data, scale), nil
+}
+
+// readLinuxCursorSource returns src's pixels as an image, or its file's data.
+func readLinuxCursorSource(src driver.ImageSource) (*imagedecode.Image, []byte) {
 	if src.Empty() {
 		return nil, nil
 	}
@@ -151,16 +166,15 @@ func loadLinuxCursor(src driver.ImageSource, scale float32, animated bool) (*ima
 	if err != nil || len(data) == 0 {
 		return nil, nil
 	}
-	if animated {
-		if frames := customcursor.Open(data); frames != nil {
-			return nil, frames
-		}
-	}
+	return nil, data
+}
+
+func decodeLinuxCursorData(data []byte, scale float32) *imagedecode.Image {
 	img, err := imagedecode.Decode(data, imagedecode.Options{Layout: imagedecode.BGRA, Scale: scale, Still: true})
 	if err != nil || img == nil || len(img.Frames) == 0 || img.Width <= 0 || img.Height <= 0 {
-		return nil, nil
+		return nil
 	}
-	return img, nil
+	return img
 }
 
 func makeGdkCursor(img *imagedecode.Image, frames *customcursor.Frames, hotspot driver.Point, density float32, fallback driver.Cursor) *customcursor.Cursor[uintptr] {
