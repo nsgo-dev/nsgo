@@ -107,9 +107,12 @@ func shortcut(file, target string, remove bool) error {
 	}
 	return nil
 }
+
+// shellFolder returns where the user's folder id belongs, whether or not it exists: an installation creates it with the shortcut, and an uninstall finds no shortcut there. Verifying the path instead, as SHGetFolderPath does by default, fails both on a profile that lost the folder.
 func shellFolder(id uintptr) (string, error) {
 	var value [260]uint16
-	hr, _, _ := shell32.NewProc("SHGetFolderPathW").Call(0, id, 0, 0, ptr(&value[0]))
+	const dontVerify = 0x4000 // CSIDL_FLAG_DONT_VERIFY
+	hr, _, _ := shell32.NewProc("SHGetFolderPathW").Call(0, id|dontVerify, 0, 0, ptr(&value[0]))
 	if err := hresult(hr); err != nil {
 		return "", err
 	}
