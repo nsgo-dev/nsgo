@@ -1,3 +1,3 @@
 ### Changed
 
-- Change Gallery preferences by tapping the full row on phones. (#7638 by @houko)
+- Preview light and dark themes and open recent examples and documentation from Gallery settings on phones. (#7638 by @houko)

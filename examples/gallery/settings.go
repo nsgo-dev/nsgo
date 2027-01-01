@@ -2,6 +2,7 @@ package main
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -97,21 +98,78 @@ func (g *gallery) settingsPage(cx *core.Scope) core.Node {
 	group := core.Style{CornerRadius: 18, BorderCurve: core.BorderCurveContinuous, Overflow: core.Hidden, Background: core.ColorSurface, BorderWidth: 1, BorderColor: ui.ColorLine}
 	general := core.VStack(group,
 		core.View{TestID: "settings-general-language", Children: []core.Node{language}},
-		divider(), preferenceMenu(themeSelect(cx), lucide.SunMoon, core.RGB(0xd47712)),
 		divider(), preferenceMenu(g.colorThemeSelect(cx), lucide.Palette, core.RGB(0x008678)))
-	stats := core.VStack(core.Style{Gap: 9, Margin: core.Edges{Top: 8}},
-		core.VStack(group, preferenceRow(locales.SettingsStatsSend(cx), lucide.ChartNoAxesColumn, core.RGB(0x3673c4), statsSwitch(cx))),
-		core.Text{Content: locales.SettingsStatsDetail(cx), Style: core.Style{Margin: core.Symmetric(0, 14), FontSize: 13, LineHeight: 19, Color: catalogSecondary}})
+	tr := locales.For(cx)
+	recent := core.View{TestID: "settings-recent", Role: core.RoleButton, Label: tr.ListsRecent(), OnPress: func(core.PressEvent) { g.tab.Set(recentTab()) },
+		Children: []core.Node{preferenceRow(tr.ListsRecent(), lucide.Clock3, core.RGB(0xbf6309), core.HStack(core.Style{Gap: 7, AlignItems: core.AlignCenter},
+			core.Text{ContentFunc: func() string {
+				if names := g.recent.Get(); names != "" {
+					return strconv.Itoa(strings.Count(names, "\n") + 1)
+				}
+				return "0"
+			}, Style: core.Style{FontSize: 15, Color: catalogSecondary}},
+			core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: catalogSecondary}}))}}
+	stats := core.VStack(core.Style{Gap: 8},
+		core.VStack(group, recent, divider(), preferenceRow(tr.SettingsStatsSend(), lucide.ChartNoAxesColumn, core.RGB(0x3673c4), statsSwitch(cx))),
+		core.Text{Content: tr.SettingsStatsDetail(), Style: core.Style{Margin: core.Symmetric(0, 14), FontSize: 13, LineHeight: 18, Color: catalogSecondary}})
+	link := func(id, label, url string, icon func() *core.SVG, color core.Color) core.Node {
+		return core.View{TestID: id, Role: core.RoleLink, Label: label, OnPress: func(core.PressEvent) { cx.OpenURL(url, nil) },
+			Children: []core.Node{preferenceRow(label, icon, color, core.Icon{SVGFunc: lucide.ExternalLink, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: catalogSecondary}})}}
+	}
+	links := core.VStack(group,
+		link("settings-docs", tr.LibReadDocs(), docsHome(cx), lucide.BookOpen, core.RGB(0x008678)),
+		divider(), link("settings-source", "GitHub", sourceURL, lucide.CodeXml, core.RGB(0x414b58)))
 	info := core.App()
 	version := info.Version
 	if info.Build != "" && info.Build != info.Version {
 		version += " (" + info.Build + ")"
 	}
-	footer := core.VStack(core.Style{AlignItems: core.AlignCenter, Gap: 5, Margin: core.Edges{Top: 22}},
-		core.Image{Source: core.ImageSource{Data: logoPNG}, ElementsHidden: true, Style: core.Style{Width: core.Pt(44), Height: core.Pt(44), Margin: core.Edges{Bottom: 4}}},
-		core.Text{Content: "NSGo Gallery", Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
-		core.Text{Content: version, Style: core.Style{FontSize: 13, Color: catalogSecondary}})
-	return catalogScroll(cx, "settings-surface", []core.Node{general, stats, footer})
+	footer := core.HStack(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 7, Margin: core.Edges{Top: 4}},
+		core.Image{Source: core.ImageSource{Data: logoPNG}, ElementsHidden: true, Style: core.Style{Width: core.Pt(20), Height: core.Pt(20)}},
+		core.Text{Content: strings.TrimSpace("NSGo Gallery " + version), Style: core.Style{FontSize: 13, Color: catalogSecondary}})
+	return catalogScroll(cx, "settings-surface", []core.Node{appearancePreviews(cx), general, stats, links, footer})
+}
+
+// Previews use both palettes of the current theme. System splits the sample down the middle.
+func appearancePreviews(cx *core.Scope) core.Node {
+	field := themeSelect(cx)
+	group := base.RadioGroup{TestID: field.TestID, Label: field.Label, Style: core.Style{Direction: core.Row, Gap: 10}}
+	for i, option := range field.Options {
+		checked := func() bool { return field.Value() == option.Value }
+		preview := core.Dynamic(func(cx *core.Scope) core.Node {
+			theme := cx.Theme()
+			left, right := theme.Light, theme.Dark
+			switch option.Value {
+			case core.AppearanceLight:
+				right = left
+			case core.AppearanceDark:
+				left = right
+			}
+			split := func(a, b core.Color, at float32) []core.Gradient {
+				g := core.LinearGradient(90, a, a, b, b)
+				g.Stops[1].At, g.Stops[2].At = core.Pct(at), core.Pct(at)
+				return []core.Gradient{g}
+			}
+			line := func(width float32, h core.Points, a, b core.Color) core.Node {
+				return core.View{Style: core.Style{Width: core.Pct(width), Height: core.Pt(h), CornerRadius: 4, Gradients: split(a, b, min(50*100/width, 100))}}
+			}
+			border, ink := core.ColorBorder, core.ColorText
+			var mark core.Node
+			if checked() {
+				border, ink = core.ColorAccent, core.ColorAccent
+				mark = core.VStack(core.Style{Position: core.Absolute, Top: core.Pt(6), Right: core.Pt(6), Width: core.Pt(19), Height: core.Pt(19), CornerRadius: 10, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: core.ColorAccent},
+					core.Icon{SVGFunc: lucide.Check, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorAccentText}})
+			}
+			return core.VStack(core.Style{Gap: 7},
+				core.VStack(core.Style{Gap: 7, Padding: core.Symmetric(13, 11), BorderWidth: 2, BorderColor: border, CornerRadius: 15, BorderCurve: core.BorderCurveContinuous, Gradients: split(left.Surface, right.Surface, 50)},
+					line(43, 8, left.Text, left.Text), line(100, 5, left.Text.Faded(0.37), right.Text.Faded(0.37)),
+					line(76, 5, left.Text.Faded(0.37), right.Text.Faded(0.37)), line(100, 10, left.Accent, right.Accent), mark),
+				core.Text{Content: option.Label, Style: core.Style{TextAlign: core.TextAlignCenter, FontSize: 14, FontWeight: core.FontWeightMedium, Color: ink}})
+		})
+		group.Children = append(group.Children, base.Radio{TestID: "theme-" + strconv.Itoa(i), Label: option.Label, Checked: checked, OnChange: func(bool) { field.OnChange(option.Value) },
+			Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{preview}})
+	}
+	return group
 }
 
 func preferenceRow(label string, icon func() *core.SVG, tint core.Color, control core.Node) core.Node {
@@ -129,7 +187,7 @@ func preferenceValue(current func() string) core.Node {
 }
 
 // The phone and desktop share the choices, persistence and option identifiers.
-func preferenceMenu[T comparable](field ui.Select[T], icon func() *core.SVG, tint core.Color) core.Node {
+func preferenceMenu(field ui.Select[string], icon func() *core.SVG, tint core.Color) core.Node {
 	current := func() string {
 		value := field.Value()
 		for _, option := range field.Options {

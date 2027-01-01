@@ -256,7 +256,6 @@ func TestPhoneTabs(t *testing.T) {
 	openTab(app, settingsTab())
 	app.Find("id:settings-page")
 	app.Find("id:settings-general-language")
-	app.Press("id:theme")
 	app.Press("id:theme-2")
 	if got, _ := app.Storage().GetItem(themeKey); got != "dark" {
 		t.Fatalf("kept %q, want dark", got)
@@ -1586,7 +1585,6 @@ func TestPhoneAppearanceRestylesInPlace(t *testing.T) {
 		before := viewIDs(rootOf(app.Find(shown)))
 		if demo == "" {
 			openTab(app, settingsTab())
-			app.Press("id:theme")
 			app.Press("id:theme-2")
 			openTab(app, 0)
 		} else {
@@ -2569,11 +2567,27 @@ func TestPhonePreferences(t *testing.T) {
 	openTab(app, settingsTab())
 	app.Settle()
 	app.Screenshot("Preferences")
-	for _, id := range []string{"language", "theme", "color-theme"} {
+	for _, id := range []string{"language", "color-theme", "settings-recent", "settings-docs", "settings-source"} {
 		if size := app.Find("id:" + id).Frame.Size; size.Width < 260 || size.Height < 44 {
 			t.Errorf("%s: expected a full preference row, got %v", id, size)
 		}
 	}
+	for _, id := range []string{"theme-0", "theme-1", "theme-2"} {
+		if size := app.Find("id:" + id).Frame.Size; size.Width < 44 || size.Height < 44 {
+			t.Errorf("%s: preview too small: %v", id, size)
+		}
+	}
+	app.Press("id:theme-1")
+	if value, _ := app.Storage().GetItem(themeKey); value != "light" {
+		t.Error("light preview did not change the appearance")
+	}
+	app.Press("id:theme-0")
+	if _, ok := app.Storage().GetItem(themeKey); ok {
+		t.Error("following the system kept an appearance override")
+	}
+	app.Press("id:settings-recent")
+	app.Find("id:recent-page")
+	openTab(app, settingsTab())
 	app.Press("id:usage-statistics")
 	if value, _ := app.Storage().GetItem(statsKey); value != "off" {
 		t.Errorf("usage statistics preference = %q, want off", value)
@@ -2582,7 +2596,6 @@ func TestPhonePreferences(t *testing.T) {
 	if _, ok := app.Storage().GetItem(statsKey); ok {
 		t.Error("usage statistics did not return to the default")
 	}
-	app.Press("id:theme")
 	app.Press("id:theme-2")
 	app.Settle()
 	app.Screenshot("PreferencesDark")
