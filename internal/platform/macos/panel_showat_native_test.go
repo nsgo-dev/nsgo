@@ -115,13 +115,25 @@ func TestPanelShowAtAlignAndReportedFrameNative(t *testing.T) {
 		}
 		check("end aligned", icon, core.AlignEnd, wantEnd)
 
-		// Icon extending past the right edge clamps to the visible frame's right edge.
-		clampedIcon := driver.Bounds{
-			Origin: driver.Point{X: vis.Origin.X + vis.Size.Width - 10, Y: vis.Origin.Y},
-			Size:   driver.Size{Width: 24, Height: 24},
+		// Extend 8pt past the edge, keeping the icon's center on this display
+		// even when another display starts at its right edge.
+		right := vis.Origin.X + vis.Size.Width
+		clamped := icon
+		clamped.Origin.X = right - 16
+		check("end aligned clamped", clamped, core.AlignEnd, driver.Point{X: right - 340, Y: wantEnd.Y})
+
+		// Once the center crosses onto a neighboring display, that display's
+		// visible frame constrains the very same alignment.
+		across := icon
+		across.Origin.X = all[0].Frame.Origin.X + all[0].Frame.Size.Width - 10
+		center := driver.Point{X: across.Origin.X + across.Size.Width/2, Y: across.Origin.Y + across.Size.Height/2}
+		for _, d := range all[1:] {
+			if d.Frame.Contains(center) {
+				want, _ := driver.PlaceWindow(across, driver.Size{Width: 340, Height: 200}, d.VisibleFrame, driver.WindowPlaceBottom, driver.WindowAlignEnd)
+				check("end aligned on adjacent display", across, core.AlignEnd, want)
+				break
+			}
 		}
-		wantClamped, _ := driver.PlaceWindow(clampedIcon, driver.Size{Width: 340, Height: 200}, vis, driver.WindowPlaceBottom, driver.WindowAlignEnd)
-		check("end aligned clamped", clampedIcon, core.AlignEnd, wantClamped)
 
 		// Start alignment near the left edge aligns left edges.
 		leftIcon := driver.Bounds{

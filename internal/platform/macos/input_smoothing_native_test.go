@@ -25,6 +25,9 @@ func TestInputsFollowFontSmoothing(t *testing.T) {
 		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
 			apple.Rect(200, 400, width, height), uint(0), uint(2), false)
 		window.Send(sel("setReleasedWhenClosed:"), false)
+		// Compare glyphs in a fixed color space. With the display's profile,
+		// compositing a redrawn field can shift its edge pixels by two levels.
+		window.Send(sel("setColorSpace:"), objc.ID(apple.Class("NSColorSpace")).Send(sel("sRGBColorSpace")))
 		defer func() {
 			window.Send(sel("close"))
 			window.Send(selRelease)
