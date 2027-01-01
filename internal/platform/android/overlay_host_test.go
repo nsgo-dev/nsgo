@@ -1,0 +1,85 @@
+//go:build android || nsgoandroidhost
+
+package android
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/engine"
+)
+
+// TestRefusedOverlayEnds opens overlays Java refuses before their windows report anything, as without the permission: each ends once with its reason, and the app may open the next.
+func TestRefusedOverlayEnds(t *testing.T) {
+	rt := newFakeJavaTextRuntime()
+	s := newTestAndroidSurface(rt, true)
+	defer s.textRPC.close()
+	var scope *core.Scope
+	eng := engine.Start(s, func(cx *core.Scope) core.Node {
+		scope = cx
+		return core.View{}
+	}, engine.Options{
+		Size:        driver.Size{Width: 360, Height: 640},
+		Environment: driver.Environment{OS: driver.OSAndroid, PixelRatio: 2},
+	})
+	s.engine = eng
+	t.Cleanup(eng.Close)
+	if err := eng.WaitApplied(t.Context(), 0); err != nil {
+		t.Fatal(err)
+	}
+
+	ends := make(chan core.OverlayEnd, 4)
+	for _, reason := range []core.OverlayEnd{core.OverlayEndDenied, core.OverlayEndFailed} {
+		opened := make(chan *core.Window, 1)
+		scope.Post(func() {
+			opened <- scope.OpenOverlay(core.OverlayOptions{OnEnd: func(e core.OverlayEnd) { ends <- e }},
+				func(*core.Scope) core.Node { return core.View{} })
+		})
+		if <-opened == nil {
+			t.Fatalf("the overlay to end with %v does not open", reason)
+		}
+		var id uint32
+		for deadline := time.Now().Add(5 * time.Second); id == 0; time.Sleep(time.Millisecond) {
+			s.omu.Lock()
+			for k := range s.overlays {
+				id = k
+			}
+			s.omu.Unlock()
+			if time.Now().After(deadline) {
+				t.Fatal("the overlay never reached the platform")
+			}
+		}
+		var w writer
+		w.u32(id)
+		w.byte(surfaceEnded)
+		w.byte(byte(reason))
+		// Java's second report of an overlay that ended says nothing new.
+		for range 2 {
+			s.surfaceReport(&reader{buf: w.buf})
+		}
+		select {
+		case got := <-ends:
+			if got != reason {
+				t.Fatalf("ended with %v, want %v", got, reason)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("OnEnd never heard %v", reason)
+		}
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+			s.omu.Lock()
+			left := len(s.overlays)
+			s.omu.Unlock()
+			if left == 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("Go keeps the overlay that ended")
+			}
+		}
+	}
+	if len(ends) != 0 {
+		t.Fatalf("OnEnd ran again with %v", <-ends)
+	}
+}

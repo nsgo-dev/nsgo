@@ -403,6 +403,10 @@ func (s *surface) surfaceReport(r *reader) {
 	}
 	if op == surfaceEnded {
 		reason := int(r.byte())
+		if !isClient {
+			// An overlay refused before its window reported is attached only to be ended, so its owner hears why and may open another.
+			o.attach()
+		}
 		s.omu.Lock()
 		o.ended = true
 		delete(s.pendingScenes, id)
