@@ -70,6 +70,9 @@ public final class NsgoEngine {
         /** The app ended by itself, not through destroy, and draws no more, with why when that is known. Its process may still run; before onProcessEnded once that ends. */
         default void onAppStopped(String reason) {}
 
+        /** networkFlags changed; called on the system's connectivity thread. */
+        default void onNetworkChanged() {}
+
         void onLog(String line);
 
         /** A recording's sender has sent its reports. */
@@ -131,6 +134,8 @@ public final class NsgoEngine {
     private String stopReason;
     /** Tells the process of the device's time zone changes while it runs. */
     private BroadcastReceiver zones;
+    /** Tells the process of the default network's DNS servers, and the views of its state, while it runs. */
+    private volatile NetworkWatch network;
     /** Forwards ComponentCallbacks2 memory warnings while the process runs. */
     private ComponentCallbacks2 memoryCallbacks;
     /** The app's data directory, which its process was started with. */
@@ -362,6 +367,7 @@ public final class NsgoEngine {
         sendHandshake();
         watchTimeZone();
         watchMemory();
+        watchNetwork();
         flushPendingPurchaseUpdates();
         liveActions.put(liveActionToken, this);
     }
@@ -381,6 +387,7 @@ public final class NsgoEngine {
         sendHandshake();
         watchTimeZone();
         watchMemory();
+        watchNetwork();
         flushPendingPurchaseUpdates();
     }
 
@@ -423,6 +430,37 @@ public final class NsgoEngine {
         if (zones == null) return;
         application.unregisterReceiver(zones);
         zones = null;
+    }
+
+    private void watchNetwork() {
+        network = NetworkWatch.start(application, () -> {
+            for (Listener l : snapshotListeners()) l.onNetworkChanged();
+        }, this::dns);
+    }
+
+    /** The environment's bits for the default network, 0 while they are not known. */
+    int networkFlags() {
+        NetworkWatch watch = network;
+        return watch == null ? 0 : watch.flags();
+    }
+
+    private void dns(List<String> servers) {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream d = new DataOutputStream(bytes);
+        try {
+            d.writeInt(servers.size());
+            for (String server : servers) Protocol.writeString(d, server);
+        } catch (IOException impossible) {
+            throw new AssertionError(impossible);
+        }
+        write(Protocol.DNS, bytes.toByteArray());
+    }
+
+    /** Stops following the network, as the process ends; it is safe to call twice. */
+    private synchronized void unwatchNetwork() {
+        if (network == null) return;
+        network.stop();
+        network = null;
     }
 
     private void watchMemory() {
@@ -736,6 +774,7 @@ public final class NsgoEngine {
                 if (process != null) process.destroy();
                 unwatchTimeZone();
                 unwatchMemory();
+                unwatchNetwork();
                 // Without a reader, nothing else tells the views or process handler.
                 if (!readerStarted) {
                     idle = snapshotListeners();
@@ -883,45 +922,7 @@ public final class NsgoEngine {
                     pendingPixels.add(message.payload);
                     continue;
                 }
-                if (message.kind == Protocol.BATCH) {
-                    int targetId = Protocol.surfaceIdOfMessage(Protocol.BATCH, message.payload);
-                    Listener target = targetId >= 0 ? surfaceListener(targetId) : anyAttachedListener();
-                    if (target != null) {
-                        for (int i = 0; i < pendingPixels.size(); i++) {
-                            target.onMessage(Protocol.PIXEL_FRAME, pendingPixels.get(i));
-                        }
-                        target.onMessage(message.kind, message.payload);
-                    } else if (targetId == 0 && Protocol.isControlBatch(message.payload)) {
-                        // Detach and reattach exchange the primary under this lock; never send its holds to another attached surface or replay pixels.
-                        synchronized (this) {
-                            target = surfaces.get(0);
-                            if (target == null) target = detachedPrimaryListener();
-                        }
-                        if (target != null) target.onMessage(message.kind, message.payload);
-                    }
-                    pendingPixels.clear();
-                    continue;
-                }
-                int targetId = Protocol.surfaceIdOfMessage(message.kind, message.payload);
-                if (targetId >= 0) {
-                    Listener target = surfaceListener(targetId);
-                    if (target != null) {
-                        target.onMessage(message.kind, message.payload);
-                    } else {
-                        handleUnroutedMessage(message.kind, message.payload, true);
-                    }
-                    continue;
-                }
-                ProcessHandler handler = processHandler;
-                if (handler != null && handler.onProcessMessage(message.kind, message.payload)) {
-                    continue;
-                }
-                Listener fallback = anyListener();
-                if (fallback != null) {
-                    fallback.onMessage(message.kind, message.payload);
-                } else {
-                    handleUnroutedMessage(message.kind, message.payload, false);
-                }
+                route(message, pendingPixels);
             }
             bulk.end();
         } catch (IOException e) {
@@ -957,6 +958,7 @@ public final class NsgoEngine {
             liveActions.remove(liveActionToken, this);
             unwatchTimeZone();
             unwatchMemory();
+            unwatchNetwork();
         }
         if (detachedBridge != null) detachedBridge.setTransactionUpdateListener(null);
         if (handler != null) handler.onEngineClosed();
@@ -971,6 +973,51 @@ public final class NsgoEngine {
         for (Listener l : attached) {
             if (!destroyed) l.onAppStopped(failure != null ? failure.getMessage() : null);
             l.onProcessEnded(failure);
+        }
+    }
+
+    /**
+     * Hands a message to the view of its surface, the process handler or any view. It is a method of its own so that the reader, which waits for the next message for as long as the app is idle, holds no view in its frame: Android keeps what a frame's variables last held, whether they are used again or not.
+     */
+    private void route(Protocol.Message message, ArrayList<byte[]> pendingPixels) throws IOException {
+        if (message.kind == Protocol.BATCH) {
+            int targetId = Protocol.surfaceIdOfMessage(Protocol.BATCH, message.payload);
+            Listener target = targetId >= 0 ? surfaceListener(targetId) : anyAttachedListener();
+            if (target != null) {
+                for (int i = 0; i < pendingPixels.size(); i++) {
+                    target.onMessage(Protocol.PIXEL_FRAME, pendingPixels.get(i));
+                }
+                target.onMessage(message.kind, message.payload);
+            } else if (targetId == 0 && Protocol.isControlBatch(message.payload)) {
+                // Detach and reattach exchange the primary under this lock; never send its holds to another attached surface or replay pixels.
+                synchronized (this) {
+                    target = surfaces.get(0);
+                    if (target == null) target = detachedPrimaryListener();
+                }
+                if (target != null) target.onMessage(message.kind, message.payload);
+            }
+            pendingPixels.clear();
+            return;
+        }
+        int targetId = Protocol.surfaceIdOfMessage(message.kind, message.payload);
+        if (targetId >= 0) {
+            Listener target = surfaceListener(targetId);
+            if (target != null) {
+                target.onMessage(message.kind, message.payload);
+            } else {
+                handleUnroutedMessage(message.kind, message.payload, true);
+            }
+            return;
+        }
+        ProcessHandler handler = processHandler;
+        if (handler != null && handler.onProcessMessage(message.kind, message.payload)) {
+            return;
+        }
+        Listener fallback = anyListener();
+        if (fallback != null) {
+            fallback.onMessage(message.kind, message.payload);
+        } else {
+            handleUnroutedMessage(message.kind, message.payload, false);
         }
     }
 

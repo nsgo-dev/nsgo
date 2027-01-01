@@ -40,11 +40,7 @@ import android.hardware.display.DisplayManager;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
-import android.net.ConnectivityManager;
-import android.net.NetworkCapabilities;
-import android.net.LinkProperties;
 import android.net.LocalSocket;
-import android.net.Network;
 import android.net.Uri;
 import android.os.Build;
 import android.os.StatFs;
@@ -111,7 +107,6 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -387,8 +382,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             return true;
         }
     };
-    private ConnectivityManager.NetworkCallback network;
-    private int networkFlags;
     /**
      * The predictive back gesture, on the UI thread: whether one runs, its
      * progress, the screen following it and the one it uncovers, their
@@ -742,7 +735,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         accessibility = context.getSystemService(AccessibilityManager.class);
         captioning = context.getSystemService(CaptioningManager.class);
         uiMode = context.getSystemService(UiModeManager.class);
-        power = context.getSystemService(PowerManager.class);
+        // The application's, as the system holds what listens to it past its removal (ThermalListener).
+        power = context.getApplicationContext().getSystemService(PowerManager.class);
         hapticPatterns = new HapticPatterns(context);
         gestures = new Gestures(context);
         setOnApplyWindowInsetsListener((v, insets) -> {
@@ -1307,6 +1301,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         long detachGen = engine.detachSurface(id, this);
         attachment.detach(detachGen);
         updateGestureRects();
+        unwatchMicDevices();
         pauseAudio();
         unregisterBack();
         write(Protocol.SURFACE, java.nio.ByteBuffer.allocate(6).putInt(id)
@@ -1329,6 +1324,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         updateGestureRects();
         if (!keepAudio) pauseAudio();
         unregisterBack();
+        unwatchMicDevices();
         write(Protocol.SURFACE, java.nio.ByteBuffer.allocate(13).putInt(surface)
                 .put((byte) Protocol.SURFACE_DETACH).putLong(detachGen).array());
         clearNativeTree();
@@ -1366,6 +1362,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         updateGestureRects();
         if (Build.VERSION.SDK_INT >= 33 && isAttachedToWindow() && backCallback == null) registerBack();
         host.start();
+        watchMicDevices();
         if (attachment.waiting()) {
             if (surface != 0 || engine.hasFeature(Protocol.FEAT_MULTI_SURFACE)) {
                 sendSurfaceAttach(generation);
@@ -1620,15 +1617,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (!engine.hasProcessHandler()) {
             engine.setProcessHandler(createProcessHandler(engine));
         }
-        // The first environment already carries the default network.
-        watchNetwork();
         // The host's handlers and tokens come before the app starts.
         attachRunningEngine(false);
         write(Protocol.LIVE_REPORT, LiveUpdates.state(getContext()));
         if (livePressEarly != null) write(Protocol.LIVE_REPORT, livePressEarly);
         livePressEarly = null;
         recordingState();
-        watchMicDevices();
         RecordingService.connected(engine);
         dataSyncState();
     }
@@ -1938,6 +1932,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     @Override
+    public void onNetworkChanged() {
+        ui.post(this::environment);
+    }
+
+    @Override
     public void onRecordingEnded() {
         ui.post(this::keeperEnded);
     }
@@ -1981,7 +1980,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     /**
-     * Lets go of what serves the app's process once it ends or the view stops, on the UI thread: the network callback, the decoders, back and the native components, as an ended app sends no deletes. It runs again harmlessly.
+     * Lets go of what serves the app's process once it ends or the view stops, on the UI thread: the decoders, back and the native components, as an ended app sends no deletes. It runs again harmlessly.
      */
     private void release() {
         if (audio != null) { audio.close(); audio = null; }
@@ -2001,10 +2000,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (audioOutputs != null) audioOutputs.closeAll();
         unwatchMicDevices();
         if (cameraStreams != null) cameraStreams.closeAll();
-        if (network != null) {
-            getContext().getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network);
-            network = null;
-        }
         canvasImages.close();
         decoder.shutdownNow();
         files.shutdownNow();
@@ -2486,7 +2481,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     public void onProcessEnded(IOException error) {
         pendingPixels = null;
         if (error != null) Log.i(TAG, "app process ended: " + error);
-        // Leave back to the system from now on; the app's components, network callback and decoders go with it. The reader has passed on its last message, so nothing decodes after this.
+        // Leave back to the system from now on; the app's components and decoders go with it. The reader has passed on its last message, so nothing decodes after this.
         ui.post(this::release);
     }
 
@@ -2629,7 +2624,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     | (inactive ? 16 : 0) | (background ? 32 : 0) | (Services.hasCamera(getContext()) ? 64 : 0));
             // The first byte's eight bits are taken: what else the device can do follows in a second.
             d.writeByte((Speaker.available(getContext()) ? 1 : 0) | (Scanner.available(getContext()) ? 2 : 0)
-                    | (Services.canRequestReview(activity()) ? 4 : 0) | first.networkFlags
+                    | (Services.canRequestReview(activity()) ? 4 : 0) | engine.networkFlags()
                     | (GameServices.isSdkPresent() ? 64 : 0)
                     | (CloudStorage.signedIn ? 128 : 0));
             int idiom = config.smallestScreenWidthDp >= 600 ? Protocol.IDIOM_TABLET : Protocol.IDIOM_PHONE;
@@ -2786,13 +2781,25 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 && config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO;
     }
 
+    /** Hears of the thermal status for a view, on the UI thread. PowerManager wraps it in a binder that lives on after its removal until the system's process collects its end, which may take minutes, so it lets go of the view, and with it the activity, as it is removed. */
+    private static final class ThermalListener implements PowerManager.OnThermalStatusChangedListener {
+        private NsgoView view;
+
+        ThermalListener(NsgoView view) { this.view = view; }
+
+        @Override
+        public void onThermalStatusChanged(int status) {
+            if (view != null) view.environment();
+        }
+    }
+
     private void listenPower() {
         if (power == null) return;
         // This receiver subscribes only to a system broadcast.
         getContext().registerReceiver(powerMode, new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED));
         if (Build.VERSION.SDK_INT >= 29) {
-            PowerManager.OnThermalStatusChangedListener listener = state -> environment();
-            power.addThermalStatusListener(getContext().getMainExecutor(), listener);
+            ThermalListener listener = new ThermalListener(this);
+            power.addThermalStatusListener(getContext().getApplicationContext().getMainExecutor(), listener);
             thermalListener = listener;
         }
         environment();
@@ -2802,7 +2809,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (power == null) return;
         getContext().unregisterReceiver(powerMode);
         if (Build.VERSION.SDK_INT >= 29 && thermalListener != null) {
-            power.removeThermalStatusListener((PowerManager.OnThermalStatusChangedListener) thermalListener);
+            ThermalListener listener = (ThermalListener) thermalListener;
+            power.removeThermalStatusListener(listener);
+            listener.view = null;
             thermalListener = null;
         }
     }
@@ -3242,69 +3251,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         safeLeft = left;
         keyboard = kb;
         return true;
-    }
-
-    /**
-     * Follows the default route's connectivity and DNS servers. Go outside
-     * the runtime has no system resolver to ask. Both reports need
-     * ACCESS_NETWORK_STATE.
-     */
-    private void watchNetwork() {
-        ConnectivityManager connectivity = getContext().getSystemService(ConnectivityManager.class);
-        if (connectivity == null) return;
-        network = new ConnectivityManager.NetworkCallback() {
-            @Override
-            public void onCapabilitiesChanged(Network n, NetworkCapabilities caps) {
-                changed(networkFlags(caps));
-            }
-
-            @Override
-            public void onLost(Network n) {
-                changed(networkFlags(null));
-            }
-
-            private void changed(int flags) {
-                ui.post(() -> {
-                    if (network != this || networkFlags == flags) return;
-                    networkFlags = flags;
-                    environment();
-                });
-            }
-
-            @Override
-            public void onLinkPropertiesChanged(Network n, LinkProperties properties) {
-                dns(properties.getDnsServers());
-            }
-        };
-        try {
-            connectivity.registerDefaultNetworkCallback(network);
-        } catch (SecurityException e) {
-            Log.w(TAG, "the app cannot read its network state or DNS without ACCESS_NETWORK_STATE", e);
-            network = null;
-            return;
-        }
-        Network n = connectivity.getActiveNetwork();
-        networkFlags = networkFlags(n == null ? null : connectivity.getNetworkCapabilities(n));
-    }
-
-    /** The known, online and expensive bits of the second environment flag byte. */
-    private static int networkFlags(NetworkCapabilities caps) {
-        boolean online = caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
-        return 8 | (online ? 16 : 0)
-                | (online && !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ? 32 : 0);
-    }
-
-    private void dns(List<InetAddress> servers) {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        DataOutputStream d = new DataOutputStream(bytes);
-        try {
-            d.writeInt(servers.size());
-            for (InetAddress server : servers) Protocol.writeString(d, server.getHostAddress());
-        } catch (IOException impossible) {
-            throw new AssertionError(impossible);
-        }
-        write(Protocol.DNS, bytes.toByteArray());
     }
 
     /**
@@ -8428,7 +8374,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
     }
 
-    /** Watches input audio device hot-plug so microphone.WatchDevices hears changes. */
+    /** Watches input audio device hot-plug while attached, so microphone.WatchDevices hears changes: the system keeps the callback, and with it this view. */
     private void watchMicDevices() {
         if (micDeviceCallback != null) return;
         AudioManager am = getContext().getSystemService(AudioManager.class);
@@ -8462,6 +8408,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         AudioManager am = getContext().getSystemService(AudioManager.class);
         if (am != null) am.unregisterAudioDeviceCallback(micDeviceCallback);
         micDeviceCallback = null;
+        // Another view may report a change before this one attaches again.
+        recordingSent = null;
     }
 
     /** Tells the app its recording service support, permission state, and available input devices when changed. */
