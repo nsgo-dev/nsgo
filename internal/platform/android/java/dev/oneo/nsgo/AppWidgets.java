@@ -32,6 +32,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -92,6 +93,32 @@ public class AppWidgets extends AppWidgetProvider {
         builder.environment().put("NSGO_WIDGETS_DIR", root.getAbsolutePath());
         builder.environment().put("NSGO_WIDGET_KINDS", String.join(",", ready));
         builder.environment().put("NSGO_WIDGET_PARAMETERS", String.join(";", parameters));
+        if (writePlacements(app)) builder.environment().put("NSGO_WIDGET_PLACEMENTS", placements(app).getAbsolutePath());
+    }
+
+    /** The list of placed widgets, which no kind's directory can be named as: kinds start with a letter or digit. */
+    private static File placements(Context context) { return new File(new File(context.getFilesDir(), "NSGoWidgets"), ".placements.json"); }
+
+    /** Lists the app's placed widgets, each its kind and what the user picked, for package widget's Placements: before Go starts and as the user adds, configures or removes one. False when the system does not say, which leaves no list rather than an old one. */
+    private static synchronized boolean writePlacements(Context context) {
+        File file = placements(context);
+        try {
+            JSONArray list = new JSONArray();
+            AppWidgetManager manager = AppWidgetManager.getInstance(context);
+            for (Map.Entry<String, ComponentName> item : providers(context).entrySet()) {
+                for (int id : manager.getAppWidgetIds(item.getValue())) {
+                    list.put(new JSONObject().put("kind", item.getKey()).put("configuration", configuration(context, id)));
+                }
+            }
+            File next = new File(file.getPath() + ".tmp");
+            Files.write(next.toPath(), list.toString().getBytes(StandardCharsets.UTF_8));
+            Files.move(next.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            return true;
+        } catch (Exception error) {
+            Log.w(TAG, "widgets: list the placed widgets", error);
+            file.delete();
+            return false;
+        }
     }
 
     /** The names of a kind's parameters, as its receiver's PARAMETERS lists them. */
@@ -150,7 +177,10 @@ public class AppWidgets extends AppWidgetProvider {
         Context app = context.getApplicationContext();
         app.getSharedPreferences(CONFIGURATIONS, Context.MODE_PRIVATE).edit().putString("config." + id, configuration.toString()).commit();
         AppWidgetProviderInfo info = AppWidgetManager.getInstance(app).getAppWidgetInfo(id);
-        if (info != null) worker.execute(() -> refresh(app, info.provider));
+        worker.execute(() -> {
+            writePlacements(app);
+            if (info != null) refresh(app, info.provider);
+        });
     }
 
     /** The directory of a configuration's timeline in its kind's, "" for none (WidgetConfigurations). */
@@ -192,7 +222,13 @@ public class AppWidgets extends AppWidgetProvider {
             edit.commit();
         }
         PendingResult result = goAsync();
-        worker.execute(() -> { try { refresh(app, component); } finally { result.finish(); } });
+        worker.execute(() -> {
+            try {
+                // An advance changes no widget, and a provider that runs before the app ever did has no directory to list in.
+                if (!ADVANCE.equals(action) && placements(app).getParentFile().isDirectory()) writePlacements(app);
+                refresh(app, component);
+            } finally { result.finish(); }
+        });
     }
 
     /** Reads a complete atomic timeline, renders all current instances, and keeps one future alarm per kind. */

@@ -96,16 +96,27 @@ func TestKindsSwiftParameters(t *testing.T) {
 		`StaticConfiguration(kind: "cluster:static", provider: NSGoProvider(kind: "cluster"))`,
 		`.supportedFamilies(legacyFamilies(["small"]))`,
 		`AppIntentConfiguration(kind: "cluster", intent: NSGoIntent1.self, provider: NSGoIntentProvider<NSGoIntent1>(kind: "cluster"))`,
-		`@Parameter(title: "Which cluster") var p0: NSGoOption1_0?`,
-		`@Parameter(title: "view") var p1: NSGoOption1_1?`,
-		`if let p0 { values["cluster"] = p0.id }`,
-		`widgetOptions(kind: "cluster", parameter: "view")`,
-		`static var title: LocalizedStringResource = "Cluster"`,
 		"        NSGoWidget0()\n        NSGoWidget1()\n        if #available(iOS 17.0, macOS 14.0, *) {\n            NSGoConfiguredWidget1()\n        }\n        if #available(iOS 16.1, *) {",
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("Kinds.swift lacks %s:\n%s", want, src)
 		}
+	}
+	src = kindIntentsSwift(p, true)
+	for _, want := range []string{
+		`@Parameter(title: "Which cluster") var p0: NSGoOption1_0?`,
+		`@Parameter(title: "view") var p1: NSGoOption1_1?`,
+		`if let p0 { values["cluster"] = p0.id }`,
+		`widgetOptions(kind: "cluster", parameter: "view")`,
+		`static var title: LocalizedStringResource = "Cluster"`,
+		`case "cluster": return info.widgetConfigurationIntent(of: NSGoIntent1.self)`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("KindIntents.swift lacks %s:\n%s", want, src)
+		}
+	}
+	if strings.Contains(src, `"summary"`) {
+		t.Errorf("KindIntents.swift reads a kind without parameters:\n%s", src)
 	}
 	p.Name = "app"
 	p.Widgets = make([]widgetKind, maxWidgets-2)
@@ -226,8 +237,8 @@ func TestWidgetsCompile(t *testing.T) {
 		activities bool
 		symbols    []string
 	}{
-		{macWidgetTarget(runtime.GOARCH), false, []string{"_nsgo_widgets_reload", "_nsgo_activity_listen"}},
-		{iosWidgetTarget(true), false, []string{"_nsgo_widgets_reload", "_nsgo_activity_listen"}},
+		{macWidgetTarget(runtime.GOARCH), false, []string{"_nsgo_widgets_reload", "_nsgo_widgets_placed", "_nsgo_activity_listen"}},
+		{iosWidgetTarget(true), false, []string{"_nsgo_widgets_reload", "_nsgo_widgets_placed", "_nsgo_activity_listen"}},
 		{iosWidgetTarget(true), true, []string{"_nsgo_widgets_reload", "_nsgo_activity_start", "_nsgo_activity_listen"}},
 	} {
 		p.LiveActivities.Enabled = c.activities
@@ -256,9 +267,11 @@ func TestWidgetsCompile(t *testing.T) {
 				t.Error("macOS widget actions have no app-process protocol")
 			}
 		}
-		// The configuration intent and its entities are the extension's.
-		if data, err := os.ReadFile(filepath.Join(w.exeIntents, "extract.actionsdata")); err != nil || !strings.Contains(string(data), `"NSGoIntent1"`) || !strings.Contains(string(data), "NSGoOption1_1") {
-			t.Errorf("%s lacks the configuration intent and its options: %v", w.exeIntents, err)
+		// The extension configures widgets with the intent and its entities, and the library reads placed widgets' as the same types.
+		for _, f := range []string{w.exeIntents, w.libIntents} {
+			if data, err := os.ReadFile(filepath.Join(f, "extract.actionsdata")); err != nil || !strings.Contains(string(data), `"NSGoIntent1"`) || !strings.Contains(string(data), "NSGoOption1_1") {
+				t.Errorf("%s lacks the configuration intent and its options: %v", f, err)
+			}
 		}
 		if !c.target.ios {
 			continue

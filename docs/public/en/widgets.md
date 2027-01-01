@@ -74,6 +74,27 @@ err := widget.SetOptions("account", "account", options...)
 - Before Android 12 a placed widget cannot be reconfigured: when no parameter has options yet, the widget is not added and the app opens, so set options at launch.
 - On iOS 15-16 and macOS 11-13 a kind with parameters registers under another name. Adding `parameters` to a kind that is already shipping removes the widgets users placed there, and widgets placed there must be added again after the upgrade to iOS 17 or macOS 14.
 
+With many options, publish only the configurations in use. `widget.Placements` asks the system for the widgets the user has placed, each with its kind and configuration:
+
+```go
+go func() {
+	placed, err := widget.Placements(ctx)
+	if err != nil {
+		return // no widgets here, or the system did not answer
+	}
+	for _, p := range placed {
+		if p.Kind == "account" && p.Configuration != nil {
+			widget.UpdateConfigured(p.Kind, p.Configuration, entryForID(p.Configuration["account"]))
+		}
+	}
+}()
+```
+
+- It waits for the system, so call it from a goroutine of its own, as the app starts and as it comes back to the foreground: nothing tells the app when the user places or edits a widget.
+- On Apple platforms a new widget has the first option, and reports it. Keep that option's timeline published too, for widgets added before the app asks again.
+- After an edit, Apple platforms also list the widget's earlier configuration for a while, up to a minute or more.
+- Elsewhere than macOS, iOS and Android it reports `widget.ErrUnsupported`.
+
 ## Views
 
 Widget views lay out as SwiftUI does: `Text`, `Symbol`, `Image`, `Column`, `Row`, `Stack`, `Spacer`, `Divider`, `Rectangle`, `Progress`, `Gauge` and `Date`, whose `Timer` and `Relative` formats count by themselves:

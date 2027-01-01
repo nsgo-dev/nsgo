@@ -74,6 +74,27 @@ err := widget.SetOptions("account", "account", options...)
 - Android 12 之前已放置的小组件不能重新配置：还没有任何参数设置了选项时，小组件不会被添加，而是打开应用，所以应在启动时设置选项。
 - 在 iOS 15-16 和 macOS 11-13 上，带参数的种类以另一个名字注册。给已经发布的种类加上 `parameters` 会移除用户在这些系统上放置的小组件，而在这些系统上放置的小组件在升级到 iOS 17 或 macOS 14 后需要重新添加。
 
+选项很多时，只发布正在使用的配置。`widget.Placements` 向系统查询用户放置的小组件，每个都带有种类和配置：
+
+```go
+go func() {
+	placed, err := widget.Placements(ctx)
+	if err != nil {
+		return // 这里没有小组件，或系统没有回答
+	}
+	for _, p := range placed {
+		if p.Kind == "account" && p.Configuration != nil {
+			widget.UpdateConfigured(p.Kind, p.Configuration, entryForID(p.Configuration["account"]))
+		}
+	}
+}()
+```
+
+- 它会等待系统回答，所以应在单独的 goroutine 中调用，并在应用启动和回到前台时查询：用户放置或编辑小组件时，应用不会收到通知。
+- 在 Apple 平台上，新添加的小组件使用第一个选项，也会如此报告。请始终发布该选项的时间线，供应用下次查询之前添加的小组件使用。
+- 用户编辑小组件后，Apple 平台还会在一段时间内（可能超过一分钟）列出它之前的配置。
+- 在 macOS、iOS 和 Android 以外的平台上，它报告 `widget.ErrUnsupported`。
+
 ## 视图
 
 小组件的视图按 SwiftUI 的方式布局：`Text`、`Symbol`、`Image`、`Column`、`Row`、`Stack`、`Spacer`、`Divider`、`Rectangle`、`Progress`、`Gauge` 和 `Date`，`Date` 的 `Timer` 和 `Relative` 格式会自己计时：

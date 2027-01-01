@@ -2,6 +2,7 @@ package nsgotest_test
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -120,6 +121,41 @@ func TestConfiguredWidgets(t *testing.T) {
 	}
 	if err := widget.UpdateConfigured("cluster", widget.Configuration{"bad-name": "x"}, widget.Entry{}); err == nil {
 		t.Error("UpdateConfigured took a parameter named with a dash")
+	}
+}
+
+func TestPlacedWidgets(t *testing.T) {
+	prod := widget.Placement{Kind: "cluster", Configuration: widget.Configuration{"cluster": "prod", "view": ""}}
+	app := nsgotest.Start(t, func(*core.Scope) core.Node { return core.View{} }, nsgotest.PlacedWidgets(prod))
+	prod.Configuration["cluster"] = "changed"
+	placed := func() []widget.Placement {
+		t.Helper()
+		got, err := widget.Placements(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	picked := widget.Placement{Kind: "cluster", Configuration: widget.Configuration{"cluster": "prod"}}
+	got := placed()
+	if want := []widget.Placement{picked}; !reflect.DeepEqual(got, want) {
+		t.Errorf("at the start: %v, want %v", got, want)
+	}
+	got[0].Configuration["cluster"] = "changed"
+	app.SetPlacedWidgets(picked, picked, widget.Placement{Kind: "counter"})
+	if got, want := placed(), []widget.Placement{picked, picked, {Kind: "counter"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("after adding widgets: %v, want %v", got, want)
+	}
+	app.SetPlacedWidgets()
+	if got := placed(); len(got) != 0 {
+		t.Errorf("after removing every widget: %v", got)
+	}
+}
+
+func TestPlacedWidgetsUnavailable(t *testing.T) {
+	nsgotest.Start(t, func(*core.Scope) core.Node { return core.View{} }, nsgotest.Widgets(false))
+	if got, err := widget.Placements(t.Context()); got != nil || !errors.Is(err, widget.ErrNoWidgets) {
+		t.Errorf("Placements = %v, %v, want ErrNoWidgets", got, err)
 	}
 }
 

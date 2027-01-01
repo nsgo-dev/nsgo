@@ -262,7 +262,7 @@ On a standalone `gpu.SoftwareRenderer`, readbacks and decoded texture sources ar
 
 ## Widgets and Live Activities
 
-`nsgotest.Widgets(true)` records what the app publishes; `app.Widgets()` reads the timelines, `app.WidgetTimeline(kind, config)` what a configured widget shows and `app.WidgetOptions(kind, parameter)` the options it offers. `nsgotest.LiveActivities(true)` records Live Activities; `app.LiveActivities()` reads them. Passing `false` tests the unavailable case.
+`nsgotest.Widgets(true)` records what the app publishes; `app.Widgets()` reads the timelines, `app.WidgetTimeline(kind, config)` what a configured widget shows and `app.WidgetOptions(kind, parameter)` the options it offers. `nsgotest.PlacedWidgets(...)` sets the widgets `widget.Placements` reports as the app starts, and `app.SetPlacedWidgets(...)` while it runs. `nsgotest.LiveActivities(true)` records Live Activities; `app.LiveActivities()` reads them. Passing `false` tests the unavailable case.
 
 ## Media reports
 
