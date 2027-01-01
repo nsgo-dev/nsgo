@@ -71,7 +71,7 @@ nsgo.Run(App, nsgo.WindowTitleBar(core.TitleBarHidden, 40))
 desktop.OpenPanel(cx, desktop.PanelOptions{Width: 600, Height: 400, PointerEvents: desktop.WindowPointerPainted}, Pet)
 ```
 
-`Image.HitTestAlpha` deja pasar el puntero por los píxeles transparentes de una imagen en macOS y Windows. Una ventana que no acepta el puntero necesita otra forma de volver, como un atajo o un icono de bandeja.
+`HitTestAlpha` de una `Image` o un `Video` sin controles deja pasar el puntero por sus píxeles transparentes y por el espacio alrededor de la imagen ajustada en macOS, Windows y Linux. Una ventana que no acepta el puntero necesita otra forma de volver, como un atajo o un icono de bandeja.
 
 ## Fuera de las capturas de pantalla
 

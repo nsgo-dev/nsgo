@@ -71,7 +71,7 @@ nsgo.Run(App, nsgo.WindowTitleBar(core.TitleBarHidden, 40))
 desktop.OpenPanel(cx, desktop.PanelOptions{Width: 600, Height: 400, PointerEvents: desktop.WindowPointerPainted}, Pet)
 ```
 
-`Image.HitTestAlpha` meneruskan penunjuk melalui piksel transparan gambar di macOS dan Windows. Jendela yang tidak menerima penunjuk butuh jalan kembali lain, seperti pintasan atau ikon tray.
+`HitTestAlpha` pada `Image` atau `Video` tanpa kontrol meneruskan penunjuk melalui piksel transparan dan ruang di sekitar gambar yang disesuaikan di macOS, Windows, dan Linux. Jendela yang tidak menerima penunjuk butuh jalan kembali lain, seperti pintasan atau ikon tray.
 
 ## Menjauh dari tangkapan layar
 

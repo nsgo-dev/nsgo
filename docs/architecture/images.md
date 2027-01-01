@@ -17,7 +17,7 @@
 
 ## Painted window hit tests
 
-On macOS and Windows, `Image.HitTestAlpha` travels with `ImageConfig`. In a painted window, a positive threshold tests the decoded alpha at the pointer after undoing the view transform and fitting the active picture or placeholder. Transparent pixels pass the hit to the rest of the view tree, including when the image listens for a press; its background and borders still count under the normal painted rule. macOS keeps one alpha byte per decoded pixel and follows Core Animation's displayed contents. With an unblurred pixel buffer it reads the core's immutable RGBA copy directly. Windows reads an alpha byte from the current BGRA frame. The hit test samples the bitmap before compositing it with the rest of the view.
+`Image.HitTestAlpha` travels with `ImageConfig` on macOS, Windows and Linux. In a painted window, a positive threshold tests the decoded alpha at the pointer after undoing the view transform and fitting the active picture or placeholder. Transparent pixels pass the hit to the rest of the view tree, including when the image listens for a press; its background and borders still count under the normal painted rule. macOS keeps one alpha byte per decoded pixel and follows Core Animation's displayed contents. With an unblurred pixel buffer it reads the core's immutable RGBA copy directly. Windows reads an alpha byte from the current BGRA frame. Linux samples the decoded frame into the surface's [input region](services.md#desktop-windows) and its hit test reads the same bytes. The hit test samples the bitmap before compositing it with the rest of the view.
 
 ## Pixel buffers
 

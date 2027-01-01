@@ -74,7 +74,7 @@ nsgo.Run(App, nsgo.WindowTitleBar(core.TitleBarHidden, 40))
 desktop.OpenPanel(cx, desktop.PanelOptions{Width: 600, Height: 400, PointerEvents: desktop.WindowPointerPainted}, Pet)
 ```
 
-`Image.HitTestAlpha` 在 macOS 和 Windows 上让指针穿过图片的透明像素。不接收指针的窗口需要别的返回方式，比如快捷键或托盘图标。
+`Image` 和不带控制条的 `Video` 设置 `HitTestAlpha` 后，在 macOS、Windows 和 Linux 上让指针穿过画面的透明像素和画面四周的空白。不接收指针的窗口需要别的返回方式，比如快捷键或托盘图标。
 
 ## 不出现在屏幕录制中
 

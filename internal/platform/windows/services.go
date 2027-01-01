@@ -693,6 +693,9 @@ func (v *view) PointerReach(p driver.Point) (local driver.Point, self, children 
 	if self && v.imageConfig().HitTestAlpha > 0 && v.window.pointerMode == driver.WindowPointerPainted {
 		self = v.window.imageHit(v, size, local)
 	}
+	if self && v.video != nil && v.video.config.HitTestAlpha > 0 && v.window.pointerMode == driver.WindowPointerPainted {
+		self = v.video.pictureHit(v.shownStyle(), size, local)
+	}
 	return local, self, children
 }
 

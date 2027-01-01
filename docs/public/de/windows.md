@@ -71,7 +71,7 @@ nsgo.Run(App, nsgo.WindowTitleBar(core.TitleBarHidden, 40))
 desktop.OpenPanel(cx, desktop.PanelOptions{Width: 600, Height: 400, PointerEvents: desktop.WindowPointerPainted}, Pet)
 ```
 
-`Image.HitTestAlpha` lässt den Zeiger auf macOS und Windows durch transparente Pixel eines Bildes. Ein Fenster, das keinen Zeiger annimmt, braucht einen anderen Rückweg, etwa ein Kürzel oder ein Tray-Icon.
+`HitTestAlpha` eines `Image` oder eines `Video` ohne Bedienelemente lässt den Zeiger auf macOS, Windows und Linux durch transparente Pixel und den Raum um das eingepasste Bild. Ein Fenster, das keinen Zeiger annimmt, braucht einen anderen Rückweg, etwa ein Kürzel oder ein Tray-Icon.
 
 ## Aus Bildschirmaufnahmen heraushalten
 

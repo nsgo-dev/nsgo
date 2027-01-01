@@ -71,7 +71,7 @@ nsgo.Run(App, nsgo.WindowTitleBar(core.TitleBarHidden, 40))
 desktop.OpenPanel(cx, desktop.PanelOptions{Width: 600, Height: 400, PointerEvents: desktop.WindowPointerPainted}, Pet)
 ```
 
-`Image.HitTestAlpha` пропускает указатель сквозь прозрачные пиксели изображения на macOS и Windows. Окну, не принимающему указатель, нужен другой путь назад, например сочетание клавиш или значок в трее.
+`HitTestAlpha` у `Image` или `Video` без элементов управления пропускает указатель сквозь прозрачные пиксели и пустое место вокруг вписанного изображения на macOS, Windows и Linux. Окну, не принимающему указатель, нужен другой путь назад, например сочетание клавиш или значок в трее.
 
 ## Скрытие от снимков экрана
 

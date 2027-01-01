@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 
@@ -37,6 +38,11 @@ var videoGST struct {
 	miniUnref                           func(uintptr)
 	pullSample, pullPreroll             func(uintptr, uint64) uintptr
 	sampleCaps, sampleBuffer, videoMeta func(uintptr) uintptr
+	capsFeatures                        func(uintptr, uint32) uintptr
+	hasFeature                          func(uintptr, *byte) int32
+	structureString                     func(uintptr, *byte) uintptr
+	mapBuffer                           func(uintptr, *gstMapInfo, int32) int32
+	unmap                               func(uintptr, *gstMapInfo)
 	capsStructure                       func(uintptr, uint32) uintptr
 	structureInt                        func(uintptr, *byte, *int32) int32
 	extract                             func(uintptr, uintptr, uintptr, *uintptr, *uintptr)
@@ -100,7 +106,10 @@ func bindVideoGST() bool {
 					"gst_mini_object_unref": &videoGST.miniUnref,
 					"gst_sample_get_caps":   &videoGST.sampleCaps, "gst_sample_get_buffer": &videoGST.sampleBuffer,
 					"gst_caps_get_structure": &videoGST.capsStructure, "gst_structure_get_int": &videoGST.structureInt,
-					"gst_buffer_extract_dup":   &videoGST.extract,
+					"gst_buffer_extract_dup": &videoGST.extract,
+					"gst_caps_get_features":  &videoGST.capsFeatures, "gst_caps_features_contains": &videoGST.hasFeature,
+					"gst_structure_get_string": &videoGST.structureString,
+					"gst_buffer_map":           &videoGST.mapBuffer, "gst_buffer_unmap": &videoGST.unmap,
 					"gst_bin_iterate_elements": &videoGST.children,
 					"gst_iterator_next":        &videoGST.nextChild, "gst_iterator_free": &videoGST.freeChildren,
 				}},
@@ -226,6 +235,9 @@ type gstVideo struct {
 	audio                              gstPlayAudio
 	appSink                            bool
 	framePending                       atomic.Bool
+	// pixels are the appsink's frame, in image's memory, and alpha the other sink's.
+	pixels alphaPixels
+	alpha  gstAlphaFrame
 	// Monotonic preroll progress markers; each forward step resets the load stall timer.
 	prerollState  int32
 	prerollBuffer int32
@@ -338,6 +350,8 @@ func (p *gstVideo) prepareAppSink() {
 
 func (p *gstVideo) close() {
 	delete(gstVideos, p.stream)
+	p.alpha.release()
+	p.pixels = alphaPixels{}
 	if p.headerKey != 0 {
 		videoHTTPRequests.Delete(p.headerKey)
 		p.headerKey = 0
@@ -609,6 +623,7 @@ func (p *gstVideo) setFrame(sample uintptr) {
 		gObjectUnref(p.image)
 	}
 	p.image = texture
+	p.pixels = alphaPixels{width: int(width), height: int(height), pix: unsafe.Slice((*byte)(cPointer(pixels)), size), at: 3, step: 4, row: int(stride)}
 	if sizeChanged {
 		videoGST.invalidateSize(p.stream)
 	}

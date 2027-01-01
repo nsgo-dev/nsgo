@@ -71,7 +71,7 @@ nsgo.Run(App, nsgo.WindowTitleBar(core.TitleBarHidden, 40))
 desktop.OpenPanel(cx, desktop.PanelOptions{Width: 600, Height: 400, PointerEvents: desktop.WindowPointerPainted}, Pet)
 ```
 
-`Image.HitTestAlpha` は macOS と Windows で画像の透明なピクセルにポインタを通します。ポインタを受け取らないウィンドウには、ショートカットやトレイアイコンなど戻る手段を用意してください。
+`Image` とコントロールのない `Video` の `HitTestAlpha` は、macOS、Windows、Linux で透明なピクセルと、収めた画像の周りの余白にポインタを通します。ポインタを受け取らないウィンドウには、ショートカットやトレイアイコンなど戻る手段を用意してください。
 
 ## 画面収録から外す
 

@@ -80,7 +80,7 @@ On iPadOS 26 and later, a window that does not fill the screen has its close, mi
 desktop.OpenPanel(cx, desktop.PanelOptions{Width: 600, Height: 400, PointerEvents: desktop.WindowPointerPainted}, Pet)
 ```
 
-`Image.HitTestAlpha` lets the pointer through transparent pixels of an image on macOS and Windows. A window that takes no pointer needs another way back, such as a shortcut or tray icon.
+`HitTestAlpha` of an `Image` or a `Video` without controls lets the pointer through its transparent pixels and the space around its fitted picture on macOS, Windows and Linux. A window that takes no pointer needs another way back, such as a shortcut or tray icon.
 
 ## Keeping out of screen captures
 

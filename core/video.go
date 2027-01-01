@@ -36,8 +36,9 @@ type Video struct {
 	ResizeModeFunc func() ResizeMode
 	Controls       bool
 	// HitTestAlpha is the minimum video opacity, from 0 to 1, at which a
-	// painted macOS window takes the pointer. It applies to videos
-	// without Controls or an asset track transform once a frame is decoded.
+	// painted window takes the pointer on macOS, Windows and Linux. It
+	// applies to videos without Controls once a frame is decoded. Windows
+	// plays no transparent videos, so there the whole picture counts.
 	// Zero counts the whole video view.
 	HitTestAlpha float32
 	// PictureInPicture enables video Picture in Picture on iOS, tvOS, macOS, Android and supporting web browsers: Ref.StartPictureInPicture and StopPictureInPicture start and stop it, and on iOS and tvOS the video holds the playback audio session from then on, paused or not. Other targets report Supported false through OnPictureInPicture. What the PiP window plays and pauses is reported by OnPlay and OnPause.

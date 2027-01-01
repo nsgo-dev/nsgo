@@ -71,7 +71,7 @@ nsgo.Run(App, nsgo.WindowTitleBar(core.TitleBarHidden, 40))
 desktop.OpenPanel(cx, desktop.PanelOptions{Width: 600, Height: 400, PointerEvents: desktop.WindowPointerPainted}, Pet)
 ```
 
-`Image.HitTestAlpha`, macOS ve Windows'ta bir görselin saydam piksellerinden işaretçiyi geçirir. İşaretçi almayan bir pencere, kısayol veya tepsi simgesi gibi başka bir geri dönüş yoluna ihtiyaç duyar.
+Bir `Image` veya denetimsiz `Video` için `HitTestAlpha`, macOS, Windows ve Linux'ta işaretçiyi saydam piksellerden ve sığdırılan görüntünün çevresindeki boşluktan geçirir. İşaretçi almayan bir pencere, kısayol veya tepsi simgesi gibi başka bir geri dönüş yoluna ihtiyaç duyar.
 
 ## Ekran yakalamalarının dışında kalmak
 

@@ -71,7 +71,7 @@ nsgo.Run(App, nsgo.WindowTitleBar(core.TitleBarHidden, 40))
 desktop.OpenPanel(cx, desktop.PanelOptions{Width: 600, Height: 400, PointerEvents: desktop.WindowPointerPainted}, Pet)
 ```
 
-`Image.HitTestAlpha` lascia passare il puntatore attraverso i pixel trasparenti di un'immagine su macOS e Windows. Una finestra che non riceve il puntatore ha bisogno di un'altra via di ritorno, come una scorciatoia o un'icona nella barra di sistema.
+`HitTestAlpha` di una `Image` o di un `Video` senza controlli lascia passare il puntatore attraverso i pixel trasparenti e lo spazio attorno all'immagine adattata su macOS, Windows e Linux. Una finestra che non riceve il puntatore ha bisogno di un'altra via di ritorno, come una scorciatoia o un'icona nella barra di sistema.
 
 ## Restare fuori dalle catture dello schermo
 

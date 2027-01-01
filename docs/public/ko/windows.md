@@ -71,7 +71,7 @@ nsgo.Run(App, nsgo.WindowTitleBar(core.TitleBarHidden, 40))
 desktop.OpenPanel(cx, desktop.PanelOptions{Width: 600, Height: 400, PointerEvents: desktop.WindowPointerPainted}, Pet)
 ```
 
-`Image.HitTestAlpha`는 macOS와 Windows에서 이미지의 투명한 픽셀로 포인터를 통과시킵니다. 포인터를 받지 않는 창에는 단축키나 트레이 아이콘 같은 돌아갈 방법을 두세요.
+`Image`와 컨트롤 없는 `Video`의 `HitTestAlpha`는 macOS, Windows, Linux에서 투명한 픽셀과 맞춰진 그림 주변의 빈 공간으로 포인터를 통과시킵니다. 포인터를 받지 않는 창에는 단축키나 트레이 아이콘 같은 돌아갈 방법을 두세요.
 
 ## 화면 녹화에서 제외
 

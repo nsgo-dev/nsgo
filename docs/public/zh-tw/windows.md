@@ -71,7 +71,7 @@ nsgo.Run(App, nsgo.WindowTitleBar(core.TitleBarHidden, 40))
 desktop.OpenPanel(cx, desktop.PanelOptions{Width: 600, Height: 400, PointerEvents: desktop.WindowPointerPainted}, Pet)
 ```
 
-`Image.HitTestAlpha` 在 macOS 和 Windows 上讓指標穿過圖片的透明畫素。不接收指標的視窗需要別的返回方式，比如快捷鍵或托盤圖示。
+`Image` 和不帶控制列的 `Video` 設定 `HitTestAlpha` 後，在 macOS、Windows 和 Linux 上讓指標穿過畫面的透明畫素和畫面四周的空白。不接收指標的視窗需要別的返回方式，比如快捷鍵或托盤圖示。
 
 ## 不出現在螢幕錄製中
 
