@@ -287,3 +287,53 @@ func TestDenseCursorsShowInPointsOnWayland(t *testing.T) {
 		}
 	}
 }
+
+// TestCursorsScaleToDisplayOnX11 verifies that outside Wayland, custom cursors
+// (bitmaps, animations, and SVGs) are resampled to their size in points times
+// the display scale with matching hotspots, and that changing scale uses a new cache key.
+func TestCursorsScaleToDisplayOnX11(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	w := startTestWindow(t, func(*core.Scope) core.Node { return core.View{} }, Options{Title: "nsgo-native-" + t.Name(), Width: 100, Height: 100})
+	pixels := func(side int) driver.ImageSource {
+		return driver.ImageSource{Pixels: image.NewRGBA(image.Rect(0, 0, side, side))}
+	}
+	svg := driver.ImageSource{Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16"/></svg>`)}
+	hot := driver.Point{X: 8, Y: 8}
+	for _, tc := range []struct {
+		name     string
+		cursor   driver.CustomCursor
+		ratio    float32
+		wantSide int32
+		wantHot  int32
+	}{
+		{"1x at 1", driver.CustomCursor{Image: pixels(16), Hotspot: hot}, 1, 16, 8},
+		{"1x alone at 2", driver.CustomCursor{Image: pixels(16), Hotspot: hot}, 2, 32, 16},
+		{"2x alone at 1", driver.CustomCursor{Image2x: pixels(32), Hotspot: hot}, 1, 16, 8},
+		{"animated 2x at 1", driver.CustomCursor{Image2x: driver.ImageSource{Data: cursortest.Animation(32, 32, 0, 4, 4)}, Hotspot: hot}, 1, 16, 8},
+		{"svg 1x at 2", driver.CustomCursor{Image: svg, Hotspot: hot}, 2, 32, 16},
+	} {
+		w.onLoop(t, func() {
+			gtk := newCursorWidget()
+			var hotX, hotY func(uintptr) int32
+			purego.RegisterLibFunc(&hotX, gtkLib, "gdk_cursor_get_hotspot_x")
+			purego.RegisterLibFunc(&hotY, gtkLib, "gdk_cursor_get_hotspot_y")
+			cursorDisplayServer = func() string { return "x11" }
+			defer func() { cursorDisplayServer = displayServer }()
+			ratio := w.env.PixelRatio
+			w.env.PixelRatio = tc.ratio
+			defer func() { w.env.PixelRatio = ratio }()
+			cursor, _ := w.customGdkCursor(&tc.cursor, driver.CursorAuto)
+			defer func() { w.closeCustomCursors() }()
+			if cursor == 0 {
+				t.Errorf("%s: no cursor", tc.name)
+				return
+			}
+			tex := gtk.texture(cursor)
+			if tex == 0 || gtk.width(tex) != tc.wantSide || hotX(cursor) != tc.wantHot || hotY(cursor) != tc.wantHot {
+				t.Errorf("%s: width=%d hot=(%d,%d), want %d and (%d,%d)", tc.name, gtk.width(tex), hotX(cursor), hotY(cursor), tc.wantSide, tc.wantHot, tc.wantHot)
+			}
+		})
+	}
+}

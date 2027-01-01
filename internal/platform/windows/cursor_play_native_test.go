@@ -54,8 +54,8 @@ func TestCustomCursorTakesTheClosestDensity(t *testing.T) {
 			width int
 			hot   point
 		}{
-			{cc, 1, 16, point{3, 15}}, {cc, 1.25, 16, point{3, 15}}, {cc, 1.5, 32, point{6, 31}}, {cc, 2, 32, point{6, 31}},
-			{cc, 2.5, 48, point{9, 47}}, {cc, 3, 48, point{9, 47}}, {&two, 3, 32, point{6, 31}},
+			{cc, 1, 16, point{3, 15}}, {cc, 1.25, 20, point{4, 19}}, {cc, 1.5, 24, point{5, 23}}, {cc, 2, 32, point{6, 31}},
+			{cc, 2.5, 40, point{8, 39}}, {cc, 3, 48, point{9, 47}}, {&two, 3, 48, point{9, 47}},
 		} {
 			w := testWindow()
 			w.scale = c.scale
