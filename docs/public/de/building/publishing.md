@@ -168,7 +168,7 @@ Der Kanal entscheidet, wer die App aktualisiert. `-channel` überschreibt `updat
 | `steam` | Steam | Steam ([Depots](stores.md#steam-depots)) |
 | `none` | Linux-Distributionen und Neupaketierer | Nichts |
 
-Lade nie einen Direkt-Build in einen Store hoch. Direkt-Releases schreiben auch einen Homebrew-Cask und ein winget-Manifest nach `dist/releases`. Eine App, die ein Store, Flatpak, Nix oder TestFlight installiert hat, überlässt ihm die Updates.
+Lade nie einen Direkt-Build in einen Store hoch. Direkt-Releases schreiben auch einen Homebrew-Cask und ein winget-Manifest nach `dist/releases`. Eine App, die ein Store, Flatpak, Nix, Scoop oder TestFlight installiert hat, überlässt ihm die Updates.
 
 ### Linux-Kopien
 
@@ -200,11 +200,12 @@ Unter Windows führt eine Kopie im Ordner, in den das Setup sie installiert hat,
 
 | Kopie | Standardmäßig |
 | --- | --- |
-| Vom Setup installiert | Führt das nächste Setup aus |
+| Vom Setup installiert, das der Nutzer oder winget ausgeführt hat | Führt das nächste Setup aus |
 | Die portable ausführbare Datei in einem beschreibbaren Ordner | Ersetzt sich selbst und behält die alte bis zum nächsten Start als `<name>.exe.old` |
 | Beide in einem Ordner, den der Nutzer nicht beschreiben kann | Bietet die Seite des Releases an |
+| Von Scoop oder einem MSIX-Paket installiert, oder von winget als portables Paket | Überlässt ihnen die Updates |
 
-Die portable ausführbare Datei trägt ihre Lizenzhinweise in sich, daher darf ihr Paket nichts anderes enthalten: keine Ressourcen, Bibliotheken, Befehle und kein `windows.command_line`. `updater.Origin` meldet das Setup als `Manager: "setup"` und eine portable Kopie als `OriginPortable`, und dieselbe `Policy` entscheidet.
+Die portable ausführbare Datei trägt ihre Lizenzhinweise in sich, daher darf ihr Paket nichts anderes enthalten: keine Ressourcen, Bibliotheken, Befehle und kein `windows.command_line`. `updater.Origin` meldet das Setup als `Manager: "setup"` und eine portable Kopie als `OriginPortable`, und dieselbe `Policy` entscheidet. `Manager` ist `"winget"`, wenn das von NSGo geschriebene Manifest das Setup ausgeführt oder winget ein portables Paket installiert hat, und `"Scoop"` oder `"MSIX"` bei deren Kopien. Unter macOS ist die von einem Homebrew-Cask installierte App ein `OriginBundle` mit `Manager: "Homebrew"`, das sich wie jedes andere selbst ersetzt, da der Cask `auto_updates true` angibt.
 
 ### Aus der App prüfen
 

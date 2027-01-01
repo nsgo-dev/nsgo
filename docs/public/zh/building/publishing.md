@@ -169,7 +169,7 @@ Linux、Windows、macOS 和 Android 先通过 `updates.mirrors` 读取 `nsgo-upd
 | `steam` | Steam | 由 Steam 更新（[depot](stores.md#steam-depot)） |
 | `none` | Linux 发行版和重新打包者 | 不检查更新 |
 
-不要把直接分发的构建上传到商店。直接发布还会在 `dist/releases` 中写出 Homebrew cask 和 winget 清单。由商店、Flatpak、Nix 或 TestFlight 安装的应用会把更新交给它们。
+不要把直接分发的构建上传到商店。直接发布还会在 `dist/releases` 中写出 Homebrew cask 和 winget 清单。由商店、Flatpak、Nix、Scoop 或 TestFlight 安装的应用会把更新交给它们。
 
 ### Linux 上的副本
 
@@ -201,11 +201,12 @@ updater.Configure(updater.Config{Policy: func(o updater.Origin) updater.Action {
 
 | 副本 | 默认 |
 | --- | --- |
-| 由安装程序安装 | 运行下一版本的安装程序 |
+| 由安装程序安装，不论是用户还是 winget 运行它 | 运行下一版本的安装程序 |
 | 位于用户可写目录中的便携可执行文件 | 替换自身，旧文件保留为 `<name>.exe.old`，下次启动时删除 |
 | 二者位于用户不可写的目录中 | 提供版本页面 |
+| 由 Scoop 或 MSIX 包安装，或由 winget 作为便携包安装 | 交给它们更新 |
 
-便携可执行文件把许可声明放在自身内部，因此它的包里不能有其他文件：不能有资源、库、命令，也不能设置 `windows.command_line`。`updater.Origin` 把安装程序报告为 `Manager: "setup"`，把便携副本报告为 `OriginPortable`，由同一个 `Policy` 决定。
+便携可执行文件把许可声明放在自身内部，因此它的包里不能有其他文件：不能有资源、库、命令，也不能设置 `windows.command_line`。`updater.Origin` 把安装程序报告为 `Manager: "setup"`，把便携副本报告为 `OriginPortable`，由同一个 `Policy` 决定。由 NSGo 写出的清单运行安装程序，或由 winget 安装便携包时，`Manager` 为 `"winget"`；Scoop 和 MSIX 的副本则为 `"Scoop"` 和 `"MSIX"`。在 macOS 上，Homebrew cask 安装的应用是 `OriginBundle`，`Manager` 为 `"Homebrew"`，并像其他应用包一样替换自身，因为 cask 声明了 `auto_updates true`。
 
 ### 在应用中检查
 

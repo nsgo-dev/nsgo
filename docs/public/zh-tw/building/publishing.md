@@ -169,7 +169,7 @@ Linux、Windows、macOS 和 Android 先透過 `updates.mirrors` 讀取 `nsgo-upd
 | `steam` | Steam | 由 Steam 更新（[depot](stores.md#steam-depot)） |
 | `none` | Linux 發行版和重新打包者 | 不檢查更新 |
 
-不要把直接分發的建置上傳到商店。直接發佈還會在 `dist/releases` 中寫出 Homebrew cask 和 winget 清單。由商店、Flatpak、Nix 或 TestFlight 安裝的應用程式會把更新交給它們。
+不要把直接分發的建置上傳到商店。直接發佈還會在 `dist/releases` 中寫出 Homebrew cask 和 winget 清單。由商店、Flatpak、Nix、Scoop 或 TestFlight 安裝的應用程式會把更新交給它們。
 
 ### Linux 上的副本
 
@@ -201,11 +201,12 @@ updater.Configure(updater.Config{Policy: func(o updater.Origin) updater.Action {
 
 | 副本 | 預設 |
 | --- | --- |
-| 由安裝程式安裝 | 執行下一版本的安裝程式 |
+| 由安裝程式安裝，不論是使用者還是 winget 執行它 | 執行下一版本的安裝程式 |
 | 位於使用者可寫入資料夾中的可攜執行檔 | 取代自身，舊檔保留為 `<name>.exe.old`，下次啟動時刪除 |
 | 二者位於使用者無法寫入的資料夾中 | 提供版本頁面 |
+| 由 Scoop 或 MSIX 套件安裝，或由 winget 作為可攜套件安裝 | 交給它們更新 |
 
-可攜執行檔把授權聲明放在自身內部，因此它的套件裡不能有其他檔案：不能有資源、程式庫、指令，也不能設定 `windows.command_line`。`updater.Origin` 把安裝程式回報為 `Manager: "setup"`，把可攜副本回報為 `OriginPortable`，由同一個 `Policy` 決定。
+可攜執行檔把授權聲明放在自身內部，因此它的套件裡不能有其他檔案：不能有資源、程式庫、指令，也不能設定 `windows.command_line`。`updater.Origin` 把安裝程式回報為 `Manager: "setup"`，把可攜副本回報為 `OriginPortable`，由同一個 `Policy` 決定。由 NSGo 寫出的清單執行安裝程式，或由 winget 安裝可攜套件時，`Manager` 為 `"winget"`；Scoop 和 MSIX 的副本則為 `"Scoop"` 和 `"MSIX"`。在 macOS 上，Homebrew cask 安裝的應用程式是 `OriginBundle`，`Manager` 為 `"Homebrew"`，並像其他應用程式套件一樣取代自身，因為 cask 宣告了 `auto_updates true`。
 
 ### 在應用程式中檢查
 

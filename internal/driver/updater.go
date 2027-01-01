@@ -62,7 +62,7 @@ const (
 	UpdateOriginBinary
 	// UpdateOriginPackage is a copy that Manager owns.
 	UpdateOriginPackage
-	// UpdateOriginPortable is a Windows executable no setup installed, run where the user put it.
+	// UpdateOriginPortable is a Windows executable no setup or package manager installed, run where the user put it.
 	UpdateOriginPortable
 	// UpdateOriginBundle is a macOS app bundle.
 	UpdateOriginBundle

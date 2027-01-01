@@ -168,7 +168,7 @@ El canal decide quién actualiza la app. `-channel` sustituye a `updates.channel
 | `steam` | Steam | Steam ([depots](stores.md#depots-de-steam)) |
 | `none` | Distribuciones de Linux y reempaquetadores | Nada |
 
-Nunca subas una compilación directa a una tienda. Las versiones directas también escriben un cask de Homebrew y un manifiesto de winget en `dist/releases`. Una app instalada por una tienda, Flatpak, Nix o TestFlight deja las actualizaciones en sus manos.
+Nunca subas una compilación directa a una tienda. Las versiones directas también escriben un cask de Homebrew y un manifiesto de winget en `dist/releases`. Una app instalada por una tienda, Flatpak, Nix, Scoop o TestFlight deja las actualizaciones en sus manos.
 
 ### Copias en Linux
 
@@ -200,11 +200,12 @@ En Windows, una copia en la carpeta donde la instaló el instalador ejecuta el i
 
 | Copia | Por defecto |
 | --- | --- |
-| Instalada por el instalador | Ejecuta el siguiente instalador |
+| Instalada por el instalador, lo ejecute el usuario o winget | Ejecuta el siguiente instalador |
 | El ejecutable portátil, en una carpeta donde el usuario puede escribir | Se reemplaza a sí mismo y guarda el anterior como `<name>.exe.old` hasta el próximo inicio |
 | Cualquiera de las dos, en una carpeta donde el usuario no puede escribir | Ofrece la página de la versión |
+| Instalada por Scoop o un paquete MSIX, o por winget como paquete portátil | Deja las actualizaciones en sus manos |
 
-El ejecutable portátil lleva dentro sus avisos de licencia, así que su paquete no debe contener nada más: ni recursos, ni bibliotecas, ni comandos, ni `windows.command_line`. `updater.Origin` informa del instalador como `Manager: "setup"` y de una copia portátil como `OriginPortable`, y decide la misma `Policy`.
+El ejecutable portátil lleva dentro sus avisos de licencia, así que su paquete no debe contener nada más: ni recursos, ni bibliotecas, ni comandos, ni `windows.command_line`. `updater.Origin` informa del instalador como `Manager: "setup"` y de una copia portátil como `OriginPortable`, y decide la misma `Policy`. `Manager` es `"winget"` cuando el manifiesto que escribe NSGo ejecutó el instalador o winget instaló un paquete portátil, y `"Scoop"` o `"MSIX"` en sus copias. En macOS, la app que instaló un cask de Homebrew es un `OriginBundle` con `Manager: "Homebrew"`, que se reemplaza a sí mismo como cualquier otro, ya que el cask indica `auto_updates true`.
 
 ### Comprobar desde la app
 
