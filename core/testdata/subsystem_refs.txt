@@ -1132,6 +1132,7 @@ TabBar.native Native.OnEvent
 TabBar.native Native.PropsFunc
 TabBar.native Native.Style
 TabBar.native Native.TestID
+TabBar.native Native.chosen
 Tray.showMenu Tree.menuEntries
 Tray.showMenu Tree.popupClosed
 Tray.showMenu menuAction
