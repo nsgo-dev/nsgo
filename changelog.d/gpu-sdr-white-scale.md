@@ -5,5 +5,5 @@
 
 ### Fixed
 
-- Give GPU views on Wayland the HDR color space they ask for instead of another one. (#5459 by @oneo-me)
+- Keep GPU views on Wayland in sRGB, as an HDR color space recolored the whole window. (#5459, #7663 by @oneo-me)
 - Stop reporting sRGB Wayland displays as HDR. (#5459 by @oneo-me)

@@ -369,7 +369,7 @@ return gpu.View{
 
 - **macOS & iOS (`internal/platform/apple`)**: `CAMetalLayer` configures `kCGColorSpaceExtendedLinearSRGB`, `kCGColorSpaceITUR_2100_PQ`, `kCGColorSpaceITUR_2100_HLG` or `kCGColorSpaceDisplayP3` with `RGBA16Float` or `RGB10A2Unorm` and enables `wantsExtendedDynamicRangeContent` on macOS.
 - **Windows (`internal/platform/windows`)**: HDR views create a DirectComposition flip-model swap chain (`IDXGIFactory2::CreateSwapChainForComposition`) configured via `IDXGISwapChain3::SetColorSpace1` (`DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709` for `RGBA16Float` scRGB, `DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020` for `RGB10A2Unorm`/`RGBA16Float` HDR10 PQ) and compose it as a DirectComposition portal so HUD children render above it.
-- **Linux (`internal/platform/linux`)**: on Wayland compositors advertising `wp_color_manager_v1`, `gpu.View` attaches a `wp_color_management_surface_v1` image description to the window's `wl_surface` and renders into an internal `RGBA16F` or `RGB10A2` framebuffer when HDR is negotiated. The description covers the whole window, so the ordinary views around the GPU view, which GTK draws in sRGB, are decoded in it too and show in wrong colors, and `GtkGLArea`'s buffer has 8 bits a channel, so values above 1.0 clip. With `GDK_DEBUG=color-mgmt` GTK has the one such object the protocol allows a surface, and views stay SDR sRGB.
+- **Linux (`internal/platform/linux`)**: every view is sRGB, whatever it asks for. A Wayland color description covers a whole `wl_surface`, and a `GtkGLArea` shares its window's, so one for the GPU view recolors the ordinary views around it, and its buffer has 8 bits a channel, so values above 1.0 clip. HDR output needs a surface of the view's own ([#7663](https://github.com/nsgo-dev/nsgo/issues/7663)). An explicit `RGBA16Float` or `RGB10A2Unorm` still renders into an internal framebuffer of that format.
 
 #### SDR white in extended linear sRGB
 
@@ -380,12 +380,9 @@ What 1.0 shows in a `ColorSpaceExtendedLinearSRGB` swapchain is the platform's o
 | Apple EDR | SDR white | 1 |
 | Windows scRGB, display in HDR mode | 80 nits | `DisplayInfo.SDRWhiteLevel / 80`; 1 when Windows does not tell the level, which `SDRWhiteLevel` then gives as 80 |
 | Windows scRGB, any other display | The display's white, as DWM takes scRGB relative to it | 1 |
-| Wayland, parametric `ext_linear` | The reference white, as the protocol's default maximum and reference white are both 80 cd/m² | 1 |
-| Wayland, Windows-scRGB | 80 cd/m² | 2.5375, as the protocol has compositors assume a reference white of 203 cd/m² |
 
-- **Other color spaces** return 1, as does the SDR fallback of a refused request. SDR white is 1.0 in sRGB and Display P3. PQ and HLG encode luminance, so no factor applies to their values: a PQ swapchain shows SDR white at the code of `DisplayInfo.SDRWhiteLevel` on a Windows display in HDR mode, and of 203 cd/m² on Wayland.
-- **Wayland** prefers the parametric description, which defines its reference white where Windows-scRGB leaves it unknown. The compositor anchors either one's reference white to the SDR white it shows, so neither scale follows the output's `SDRWhiteLevel`.
-- **Changes** reach the app as `GPUEventSDRWhiteScale`: the device keeps the value, so reading it each frame makes no system call, `ViewProps.OnSDRWhiteScaleChange` runs, and an `OnDemand` view draws a frame. Windows sends a message when HDR is switched or a window changes displays, but none that a Win32 window gets for the SDR brightness slider, so a window that shows an scRGB swapchain reads the displays' HDR states and levels again every second: a new level reaches the app within that second.
+- **Other color spaces** return 1, as does the SDR fallback of a refused request. SDR white is 1.0 in sRGB and Display P3. PQ and HLG encode luminance, so no factor applies to their values: a PQ swapchain shows SDR white at the code of `DisplayInfo.SDRWhiteLevel` on a Windows display in HDR mode.
+- **Changes** reach the app as `GPUEventSDRWhiteScale`: the device keeps the value, so reading it each frame makes no system call, `ViewProps.OnSDRWhiteScaleChange` runs, and an `OnDemand` view draws a frame. Windows sends a message when HDR is switched or a window changes displays, but none that a Win32 window gets for the SDR brightness slider, so a window that shows an scRGB swapchain reads the displays' HDR states and levels again every second, off the main thread, as the query sometimes takes many milliseconds: a new level reaches the app within about a second.
 - **Why no scaling in the backends**: making 1.0 SDR white everywhere would add a full-screen pass to each frame on Windows and take the absolute luminance scRGB carries away from apps that want it.
 
 ### Present modes

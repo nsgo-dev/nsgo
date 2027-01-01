@@ -1103,11 +1103,11 @@ func (d *Device) SurfaceSampleCount() int { return max(d.surfaceSamples, 1) }
 // SurfaceColorSpace returns the swapchain's negotiated color space.
 func (d *Device) SurfaceColorSpace() ColorSpace { return d.surfaceColorSpace }
 
-// SurfaceSDRWhiteScale returns the value SDR white, such as the white of the views around the surface, has in a ColorSpaceExtendedLinearSRGB swapchain: linear colors whose 1.0 is SDR white, multiplied by it, show at the brightness of the rest of the window on every platform. It is 1 on Apple's EDR, the display's SDRWhiteLevel / 80 on Windows while the display is in HDR mode (1 when the level is unknown) and 1 while it is not, and what the compositor's color description defines on Wayland.
+// SurfaceSDRWhiteScale returns the value SDR white, such as the white of the views around the surface, has in a ColorSpaceExtendedLinearSRGB swapchain: linear colors whose 1.0 is SDR white, multiplied by it, show at the brightness of the rest of the window on every platform. It is 1 on Apple's EDR, the display's SDRWhiteLevel / 80 on Windows while the display is in HDR mode (1 when the level is unknown) and 1 while it is not.
 //
 // Every other color space returns 1, the SDR fallback of a refused request among them. In ColorSpaceSRGB and ColorSpaceDisplayP3 that is SDR white; ColorSpaceHDR10PQ and ColorSpaceHDR10HLG encode luminance, so nothing is to be multiplied there.
 //
-// The value is kept up to date, so reading it each frame costs nothing. It changes, within a second, as the user sets the SDR brightness, turns HDR on or off or moves the window to another display; ViewProps.OnSDRWhiteScaleChange then runs, and a view with OnDemand draws a frame.
+// The value is kept up to date, so reading it each frame costs nothing. It changes, within about a second, as the user sets the SDR brightness, turns HDR on or off or moves the window to another display; ViewProps.OnSDRWhiteScaleChange then runs, and a view with OnDemand draws a frame.
 func (d *Device) SurfaceSDRWhiteScale() float32 { return d.sdrWhiteScale }
 
 // setSDRWhiteScale takes the scale a backend reports, 0 meaning 1, and reports whether the surface's changed.

@@ -269,7 +269,7 @@ const (
 	FormatRGBA32F  TextureFormat = FormatRGBA32Float
 )
 
-// ColorSpace identifies the color primaries and transfer function of a gpu.View swapchain.
+// ColorSpace identifies the color primaries and transfer function of a gpu.View swapchain. A view asks for one, and Device.SurfaceColorSpace tells which it got: sRGB where the platform or the display cannot show it, and always on Linux, Android and the web.
 type ColorSpace uint8
 
 const (
