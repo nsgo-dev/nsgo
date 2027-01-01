@@ -4946,7 +4946,7 @@ var keyOfText = [numTexts]string{
 
 // textsEn are the messages without arguments in en, one a line.
 var textsEn = i18n.NewTextLines(`
-Gallery
+NSGo Gallery
 History
 Activated
 English
@@ -7206,7 +7206,7 @@ Program clipboard writes
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
 var textsZhHans = i18n.NewTextLines(`
-画廊
+NSGo 画廊
 历史
 已激活
 简体中文
@@ -10277,7 +10277,7 @@ func (msgs Messages) arg(s string) string {
 	return s
 }
 
-// AppName says "Gallery"
+// AppName says "NSGo Gallery"
 // in the language the app shows under cx.
 //
 // The app's name, which its packages list it under in each language.

@@ -254,6 +254,21 @@ func TestGalleryStoreIdentity(t *testing.T) {
 	if p.ID != "dev.nsgo.gallery" {
 		t.Fatalf("Gallery ID = %q, want dev.nsgo.gallery", p.ID)
 	}
+	if p.Name != "NSGoGallery" {
+		t.Errorf("Gallery bundle name = %q, want NSGoGallery", p.Name)
+	}
+	names, err := p.appNames()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names == nil {
+		t.Fatal("Gallery must provide localized store names")
+	}
+	for lang, want := range map[string]string{"en": "NSGo Gallery", "zh-Hans": "NSGo 画廊"} {
+		if got := names.names[lang]; got != want {
+			t.Errorf("Gallery appName[%s] = %q, want %q", lang, got, want)
+		}
+	}
 }
 
 func TestIOSProject(t *testing.T) {
