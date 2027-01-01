@@ -590,6 +590,10 @@ func (s *surface) event(args []js.Value) {
 		// The host's alert answered: Count is the alert's ID and Index the
 		// button, or -1 for a cancelled one.
 		s.dispatch(driver.Event{Kind: driver.EventAlert, Count: uint32(id), Index: int(num(2))})
+	case "menu":
+		s.dispatch(driver.Event{Kind: driver.EventMenu, Count: uint32(id)})
+	case "menuclosed":
+		s.m.popupClosed(uint32(id))
 	case "clip":
 		// A clipboard read or write answered: flag 0 carries read text, 1 whether
 		// the pasteboard holds text at all, and 2 whether setData took a text write.

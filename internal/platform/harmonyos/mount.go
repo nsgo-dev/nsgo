@@ -69,6 +69,10 @@ type mounter struct {
 	// language is the app's language from driver.ItemDirection, used for any
 	// fallback dismissal action if an empty AlertConfig bypasses core.ShowAlert.
 	language string
+	// rtl says the app lays out right to left, from driver.ItemDirection.
+	rtl bool
+	// popup is the ItemPopupMenu Count of the menu the host shows, 0 without one.
+	popup uint32
 	// locale is the system's, which ArkUI shapes text in (hostFamily).
 	locale string
 	// cookieFilters tracks the filter of each in-flight WebCookiesList request so the host's reply can be filtered and ordered in Go.
@@ -679,8 +683,10 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 		m.o.op("ss", it.ID).num(float64(it.Size.Width)).num(float64(it.Size.Height))
 	case driver.ItemDirection:
 		// The core mirrors the frames for a right-to-left app, so the
-		// imperative tree has no global direction to set; keep the language
-		// for fallback alert labels and spoken accessibility states.
+		// imperative tree has no global direction to set; keep the direction
+		// for popup menus, and the language for fallback alert labels and
+		// spoken accessibility states.
+		m.rtl = it.RTL
 		prevLang := m.language
 		m.language = it.Language
 		if it.Language != prevLang {
@@ -724,8 +730,7 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 	case driver.ItemDiskSpace:
 		m.s.engine.Dispatch(driver.Event{Kind: driver.EventDiskSpace, Count: it.Count, Data: driver.DiskSpaceResult{Err: driver.ErrDiskSpaceUnavailable}})
 	case driver.ItemPopupMenu:
-		// HarmonyOS reads as Android, whose popup menu the core now asks for, but no menu backs it here: it closes at once, so base.MenuButton's OnClose and desktop.PopupMenu's closed still run.
-		m.s.dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: it.Count})
+		m.popupMenu(it)
 	case driver.ItemReadClipboard:
 		m.s.bridge.Call("clipread", int(it.Clipboard), int(it.Count))
 	case driver.ItemSetClipboard:
@@ -1115,6 +1120,30 @@ func (m *mounter) alert(a *driver.AlertConfig) {
 		return
 	}
 	m.s.bridge.Call("alert", string(data))
+}
+
+// popupMenu has the host show it's menu as ArkUI's own, in place of the one before, and answer with "menu" for the item chosen and then "menuclosed". A menu with nothing to show closes at once, as the callbacks of desktop.PopupMenu and base.MenuButton wait for it.
+func (m *mounter) popupMenu(it *driver.MountItem) {
+	menu := marshalPopupMenu(it, m.rtl)
+	if m.s.hasBridge("popupmenu") {
+		m.s.bridge.Call("popupmenu", menu)
+	} else {
+		menu = ""
+	}
+	if menu == "" {
+		m.popup = 0
+		m.s.dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: it.Count})
+		return
+	}
+	m.popup = it.Count
+}
+
+// popupClosed reports menu id closed, which the host says once for each it was given, the replaced ones included.
+func (m *mounter) popupClosed(id uint32) {
+	if m.popup == id {
+		m.popup = 0
+	}
+	m.s.dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: id})
 }
 
 // saveFile hands a save to the host, which shows the system's save dialog

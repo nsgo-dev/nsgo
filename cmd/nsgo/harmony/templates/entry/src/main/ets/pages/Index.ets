@@ -15,6 +15,7 @@ import { common, ConfigurationConstant, abilityAccessCtrl, bundleManager } from 
 import type { Permissions, PermissionRequestResult } from '@kit.AbilityKit';
 import { userAuth } from '@kit.UserAuthenticationKit';
 import MeasureText, { MeasureOptions } from '@ohos.measure';
+import { PopupMenuView } from './PopupMenu';
 import { SandboxFiles } from './SandboxFiles';
 import {
   FolderItem,
@@ -1260,6 +1261,12 @@ class Bridge {
     }
   }
 
+  popupmenu(json: string): void {
+    if (this.host !== undefined) {
+      this.host.popupMenu = json;
+    }
+  }
+
   clipread(kind: number, id: number): void {
     if (this.host !== undefined) {
       this.host.clipread(kind, id);
@@ -1488,6 +1495,8 @@ struct Index {
   private dark: boolean = false;
   // The performance monitor's readings, shown when --nsgo-fps asks.
   @State private perfText: string = '';
+  // popupMenu is the menu PopupMenuView shows, as marshalPopupMenu wrote it, empty to close the one showing.
+  @State popupMenu: string = '';
   // picking is set while a system picker shows: its back closes it rather
   // than the app's back gesture, which would leave the app.
   private picking: boolean = false;
@@ -2797,7 +2806,7 @@ struct Index {
         .javaScriptProxy({
           object: this.bridge,
           name: 'nsgoHarmony',
-          methodList: ['ready', 'submit', 'tick', 'idle', 'device', 'measure', 'perf', 'snapshot', 'scrollBy', 'typeInput', 'launch', 'sandbox', 'alert', 'backunhandled', 'clipread', 'clipset', 'clipimage', 'dismisskeyboard', 'announce', 'title', 'updatewidget', 'listdir', 'readfile', 'pickdirectories', 'imageinfo', 'openurl', 'pickimages', 'pickfiles', 'savefile', 'saved', 'openfile', 'takephoto', 'keepawake', 'releaseawake', 'bioavail', 'bioauth', 'permission', 'webcookies'],
+          methodList: ['ready', 'submit', 'tick', 'idle', 'device', 'measure', 'perf', 'snapshot', 'scrollBy', 'typeInput', 'launch', 'sandbox', 'alert', 'popupmenu', 'backunhandled', 'clipread', 'clipset', 'clipimage', 'dismisskeyboard', 'announce', 'title', 'updatewidget', 'listdir', 'readfile', 'pickdirectories', 'imageinfo', 'openurl', 'pickimages', 'pickfiles', 'savefile', 'saved', 'openfile', 'takephoto', 'keepawake', 'releaseawake', 'bioavail', 'bioauth', 'permission', 'webcookies'],
           controller: this.controller
         })
         .onInterceptRequest((event) => {
@@ -2810,6 +2819,12 @@ struct Index {
         .width(1)
         .height(1)
         .position({ x: 0, y: 0 })
+
+      PopupMenuView({
+        json: this.popupMenu,
+        chosen: (id: number): void => { this.send('menu', id, 0, 0, ''); },
+        closed: (id: number): void => { this.send('menuclosed', id, 0, 0, ''); }
+      })
 
       if (this.perfText !== '') {
         Text(this.perfText)

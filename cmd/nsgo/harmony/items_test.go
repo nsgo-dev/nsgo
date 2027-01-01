@@ -72,7 +72,6 @@ var unsupportedEvents = map[string]string{
 		EventAnimation EventBuffer EventVideoPause EventVideoPlay`,
 	"overlays, navigation and windows": `EventRequestClose EventModalSize
 		EventScreenHeader EventScreenSearch EventOverlayArea EventOverlayPlaced
-		EventMenu
 		EventBackStarted EventBackProgress EventBackCancelled EventForward EventSwipeNav EventWindowClose
 		EventWindowHidden EventReopen EventOpenFiles
 		EventFullScreenError EventOrientationError`,
