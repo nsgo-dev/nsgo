@@ -3,6 +3,7 @@ package wgsl
 import (
 	"go/constant"
 	"go/token"
+	"math"
 	"slices"
 	"strings"
 
@@ -1668,16 +1669,13 @@ func (c *checker) canonicalFor(s *forStmt, out *[]shaderir.Stmt) bool {
 	default:
 		return false
 	}
-	var delta constant.Value
+	step, stepPos, down := value{t: ty{k: kAbsInt}, c: constant.MakeInt64(1)}, s.update.at(), false
 	switch u := s.update.(type) {
 	case *incStmt:
 		if x, ok := u.lhs.(*identExpr); !ok || x.name != d.name {
 			return false
 		}
-		delta = constant.MakeInt64(1)
-		if u.op == "--" {
-			delta = constant.MakeInt64(-1)
-		}
+		down = u.op == "--"
 	case *assignStmt:
 		if x, ok := u.lhs.(*identExpr); !ok || x.name != d.name || u.op != "+=" && u.op != "-=" {
 			return false
@@ -1686,10 +1684,7 @@ func (c *checker) canonicalFor(s *forStmt, out *[]shaderir.Stmt) bool {
 		if !ok || v.c == nil || (v.c.Kind() != constant.Int && v.c.Kind() != constant.Float) || constant.Sign(v.c) == 0 {
 			return false
 		}
-		delta = v.c
-		if u.op == "-=" {
-			delta = constant.UnaryOp(token.SUB, delta, 0)
-		}
+		step, stepPos, down = v, u.rhs.at(), u.op == "-="
 	default:
 		return false
 	}
@@ -1711,12 +1706,11 @@ func (c *checker) canonicalFor(s *forStmt, out *[]shaderir.Stmt) bool {
 	if !t.isScalar() || !isNumeric(t.k) {
 		return false
 	}
-	if isInt(t.k) {
-		if delta.Kind() != constant.Int {
-			return false
-		}
-		// Written in general, the loop reports a step this large.
-		if _, exact := constant.Int64Val(delta); !exact {
+	delta := c.convert(step, t, stepPos).c
+	if down {
+		delta = constant.UnaryOp(token.SUB, delta, 0)
+		if t.k == kI32 && constant.Compare(delta, token.GTR, constant.MakeInt64(math.MaxInt32)) {
+			// No i32 holds the least one's negative, so the loop is written in general.
 			return false
 		}
 	}

@@ -21,6 +21,7 @@ import (
 	"go/ast"
 	gconstant "go/constant"
 	"go/token"
+	"math"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
@@ -1116,10 +1117,22 @@ func (cs *compileState) parseFor(block *block, fname string, stmt *ast.ForStmt, 
 		return nil, false
 	}
 	delta := postSs[0].Exprs[1].Exprs[1].Const
+	// The step is checked as written, as its sign is the operator's from here on.
+	checkRange := cs.checkIntConstRange
+	if vartype.Main == shaderir.Uint {
+		checkRange = cs.checkUintConstRange
+	}
+	if !checkRange(stmt.Post.Pos(), delta) {
+		return nil, false
+	}
 	switch postSs[0].Exprs[1].Op {
 	case shaderir.Add:
 	case shaderir.Sub:
 		delta = gconstant.UnaryOp(token.SUB, delta, 0)
+		if vartype.Main == shaderir.Int && gconstant.Compare(delta, token.GTR, gconstant.MakeInt64(math.MaxInt32)) {
+			// The least int's negative wraps to itself.
+			delta = gconstant.MakeInt64(math.MinInt32)
+		}
 	default:
 		cs.addError(stmt.Post.Pos(), "for-statement's post statement must have one of these operators: +=, -=, ++, --")
 		return nil, false

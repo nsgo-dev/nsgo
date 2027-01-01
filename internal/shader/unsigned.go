@@ -88,22 +88,13 @@ func (cs *compileState) finish(pos token.Pos, b *block, drafts []draftStmt, retu
 			check(&s.Exprs[j], &stmts[i].Exprs[j])
 		}
 		if s.Type == shaderir.For {
-			// A uint counter starts and ends at uints, and steps up or down
-			// by a uint.
+			// parseFor checks the step, whose sign here is its operator's too.
+			checkRange := cs.checkIntConstRange
 			if s.ForVarType.Main == shaderir.Uint {
-				delta := s.ForDelta
-				if delta != nil && gconstant.Sign(delta) < 0 {
-					delta = gconstant.UnaryOp(token.SUB, delta, 0)
-				}
-				for _, v := range []gconstant.Value{s.ForInit, s.ForEnd, delta} {
-					if !cs.checkUintConstRange(pos, v) {
-						ok = false
-					}
-				}
-				continue
+				checkRange = cs.checkUintConstRange
 			}
-			for _, v := range []gconstant.Value{s.ForInit, s.ForEnd, s.ForDelta} {
-				if !cs.checkIntConstRange(pos, v) {
+			for _, v := range []gconstant.Value{s.ForInit, s.ForEnd} {
+				if !checkRange(pos, v) {
 					ok = false
 				}
 			}

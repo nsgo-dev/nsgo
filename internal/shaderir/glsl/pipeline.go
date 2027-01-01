@@ -1412,8 +1412,9 @@ func writeGLSLConstLit(out *strings.Builder, c shaderir.Const, unsigned bool) {
 	case shaderir.ConstInt:
 		var buf [24]byte
 		if unsigned {
+			// A loop steps a uint down by a negative constant, which wraps.
 			v, _ := c.Uint64()
-			out.Write(strconv.AppendUint(buf[:0], v, 10))
+			out.Write(strconv.AppendUint(buf[:0], uint64(uint32(v)), 10))
 			out.WriteByte('u')
 		} else {
 			v, _ := c.Int64()

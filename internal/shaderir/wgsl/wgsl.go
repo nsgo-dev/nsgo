@@ -4,6 +4,7 @@ package wgsl
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -164,11 +165,17 @@ func writeConstLit(sb *strings.Builder, c shaderir.Const, unsigned bool) {
 	case shaderir.ConstInt:
 		var buf [24]byte
 		if unsigned {
+			// A loop steps a uint down by a negative constant, which wraps.
 			v, _ := c.Uint64()
-			sb.Write(strconv.AppendUint(buf[:0], v, 10))
+			sb.Write(strconv.AppendUint(buf[:0], uint64(uint32(v)), 10))
 			sb.WriteByte('u')
 		} else {
 			v, _ := c.Int64()
+			if v == math.MinInt32 {
+				// An i suffix needs digits an i32 holds without their sign.
+				sb.WriteString("i32(-2147483648)")
+				break
+			}
 			sb.Write(strconv.AppendInt(buf[:0], v, 10))
 			sb.WriteByte('i')
 		}
