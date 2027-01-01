@@ -9,6 +9,7 @@ import (
 	"fmt"
 	buildtargets "github.com/nsgo-dev/nsgo/targets"
 	"html"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -773,7 +774,25 @@ func goBuildWith(ctx context.Context, p *project, out string, env []string, extr
 		}
 		return fmt.Errorf("go %s failed\n%s", cmd.Args[1], msg)
 	}
+	// Of a package that is not main, go build writes the compiled archive and succeeds.
+	if !slices.Contains(extra.flags, "-buildmode=c-archive") && isArchive(out) {
+		os.Remove(out)
+		return fmt.Errorf("%s is not an app: its Go files must be in package main", p.Dir)
+	}
 	return nil
+}
+
+// isArchive reports whether path holds a Go or C archive, rather than a program.
+func isArchive(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	const magic = "!<arch>\n"
+	head := make([]byte, len(magic))
+	_, err = io.ReadFull(f, head)
+	return err == nil && string(head) == magic
 }
 
 // goBuildCommand is the go command goBuildWith runs, and done removes the files it needs no longer than that.
