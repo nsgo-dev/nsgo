@@ -1413,6 +1413,10 @@ type InputConfig struct {
 	AccessoryID string
 	// Multiline takes several lines in a multi-line control.
 	Multiline bool
+	// ReportHistory routes native undo and redo to the document through
+	// EventEditAction even when HistoryActions currently offers neither.
+	ReportHistory  bool
+	HistoryActions EditAction
 	// MaxLength caps what the user enters, in UTF-16 units; 0 sets none.
 	MaxLength int
 	// SubmitBehavior is as set; platforms read Submit.
@@ -1438,10 +1442,6 @@ type InputConfig struct {
 	HideIndicator bool
 	// PasteBehavior says whether a paste inserts its text.
 	PasteBehavior PasteBehavior
-	// ReportHistory routes native undo and redo to the document through
-	// EventEditAction even when HistoryActions currently offers neither.
-	ReportHistory  bool
-	HistoryActions EditAction
 	// ReportTextCommands asks the backend to forward platform text-editing
 	// commands (such as macOS Cocoa doCommandBySelector: actions) via
 	// EventTextCommand rather than applying them to the native field's own buffer.
