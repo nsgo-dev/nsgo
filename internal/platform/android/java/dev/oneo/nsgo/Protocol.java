@@ -203,6 +203,8 @@ final class Protocol {
                 return true;
             case EXT_VIEW_DRAG_REPLY:
                 return true;
+            case EXT_DRAG_FILE_REPLY:
+                return true;
             default:
                 return false;
         }
@@ -350,6 +352,8 @@ final class Protocol {
     static final int REMOVABLE_STORAGE_WATCH = 1;
     /** Answers an EVENT_VIEW_DRAG that carried a nonzero request count: surface, request and drop proposal (ViewDrag, viewdrag.go). */
     static final int EXT_VIEW_DRAG_REPLY = 35;
+    /** Answers DRAG_FILE's load: its request, then what failed, "" once the file is there (FileDrag, filedrag.go). */
+    static final int EXT_DRAG_FILE_REPLY = 36;
 
     // Engine protocol version handshake constants (kept in sync with handshake.go).
     static final int PROTOCOL_VERSION = 2;
@@ -441,6 +445,8 @@ final class Protocol {
     static final long FEAT_IMAGE_SIZE = 1L << 42;
     /** Reads EXT_VIEW_DRAG_REPLY so DragEvent.ACTION_DROP reports whether an accepting target took the view drag (ViewDrag, viewdrag.go; featViewDragReply in handshake.go). */
     static final long FEAT_VIEW_DRAG_REPLY = 1L << 45;
+    /** Reads the files a drag on a view carries out of the app at the end of the view props, and EXT_DRAG_FILE_REPLY (NsgoView.props, FileDrag; featDragFiles in handshake.go). */
+    static final long FEAT_DRAG_FILES = 1L << 46;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
             | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS
@@ -451,7 +457,7 @@ final class Protocol {
             | FEAT_AUDIO_MICROS | FEAT_TEXT_LOUPE | FEAT_COMPOSITION_DETAIL | FEAT_POPUP_ANCHOR
             | FEAT_LINE_BREAK | FEAT_LAYOUT_CONTINUE | FEAT_ITEM_MOTION | FEAT_MENU_ICONS | FEAT_SELECTION_DETAIL
             | FEAT_SELECTION_ACTIONS | FEAT_REMOVABLE_STORAGE | FEAT_SHOWN_TEXT | FEAT_SECURE_ALERT_INPUT | FEAT_IMAGE_SIZE
-            | FEAT_VIEW_DRAG_REPLY;
+            | FEAT_VIEW_DRAG_REPLY | FEAT_DRAG_FILES;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {
@@ -752,6 +758,12 @@ final class Protocol {
     static final int SYSTEM_PROXY_REPLY = 60;
     /** Reports attached removable storage volumes and USB mass-storage devices after EXT_REMOVABLE_STORAGE starts watching (RemovableStorage, removablestorage.go). */
     static final int REMOVABLE_STORAGE = 61;
+    /** Names a drag of files out of the app as it begins, and asks for a file of one that another app opens: one of DRAG_FILE_* and its fields (FileDrag, filedrag.go). */
+    static final int DRAG_FILE = 62;
+    static final int DRAG_FILE_BEGIN = 0;
+    static final int DRAG_FILE_LOAD = 1;
+    static final int DRAG_FILE_CANCEL = 2;
+    static final int DRAG_FILE_FORGET = 3;
 
     // MemoryPressure levels, matching driver.MemoryPressure.
     static final int MEMORY_PRESSURE_WARNING = 1;
@@ -1144,6 +1156,7 @@ final class Protocol {
     static final int EVENT_FILE_DRAG_ENTER = 32;
     static final int EVENT_FILE_DRAG_LEAVE = 33;
     static final int EVENT_FILE_DROP = 34;
+    static final int EVENT_DRAG_FILES_END = 35;
     static final int EVENT_NATIVE = 36;
     static final int EVENT_NATIVE_SIZE = 37;
     static final int EVENT_SCROLL_DRAG_START = 38;
@@ -1165,6 +1178,9 @@ final class Protocol {
     static final int EVENT_FIRST_FRAME = 53;
     static final int EVENT_VIEW_DRAG = 54;
     static final int VIEW_DRAG_EXIT = 1;
+    /** EVENT_DRAG_FILES_END's index, kept in sync with driver.DragOperationNone and DragOperationCopy: another app always copies. */
+    static final int DRAG_OPERATION_NONE = 0;
+    static final int DRAG_OPERATION_COPY = 1;
     /** EXT_VIEW_DRAG_REPLY proposal values, kept in sync with driver.ViewDragProposal. */
     static final int VIEW_DRAG_CANCEL = 0;
     static final int VIEW_DRAG_FORBIDDEN = 1;

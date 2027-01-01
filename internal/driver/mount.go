@@ -1668,10 +1668,10 @@ type ViewProps struct {
 	// Ripple is Android's press ripple, nil for none. It is shared and
 	// never changed, as Actions is.
 	Ripple *Ripple
-	// DragFiles are the absolute paths of the local files a drag on the view carries out of the app, on the desktops and iOS (core.DesktopViewProps.DragFiles), nil for none; the view's events then hold EventDragFilesEnd. The list is shared and never changed, as Actions is; read it with DragFileList. DragFilesMove lets the destination move them rather than copy them.
+	// DragFiles are the absolute paths of the local files a drag on the view carries out of the app (core.DesktopViewProps.DragFiles), URLs on the web, nil for none; the view's events then hold EventDragFilesEnd. The list is shared and never changed, as Actions is; read it with DragFileList. DragFilesMove lets the destination move them rather than copy them.
 	DragFiles     *[]string
 	DragFilesMove bool
-	// LoadDragFile writes one of DragFiles once the destination asks for it (core.IOSViewProps.LoadDragFile), nil for files that are there. iOS calls it on a goroutine of its own.
+	// LoadDragFile writes one of DragFiles once the destination asks for it (core.DesktopViewProps.LoadDragFile), nil for files that are there. iOS and Android call it on a goroutine of its own.
 	LoadDragFile *func(ctx context.Context, path string) error
 	// AcceptsValueDrop reports whether the view accepts desktop value drops (core.DesktopViewProps.OnValueDrop != nil). DropValueTypes, when non-nil and non-empty, restricts accepted payload Type names; read it with DropValueTypeList. DropValueActions, when non-zero, restricts accepted DragActions.
 	AcceptsValueDrop bool

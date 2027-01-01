@@ -3876,7 +3876,7 @@ func (t *Tree) setViewParts(n *node, v *View) {
 		dropValueTypes = &types
 	}
 	var loadDragFile *func(context.Context, string) error
-	if load := v.IOS.LoadDragFile; load != nil {
+	if load := v.Desktop.LoadDragFile; load != nil {
 		loadDragFile = &load
 	}
 	n.setProps(driver.ViewProps{Role: v.Role, Label: v.Label, Hint: v.Hint, Description: v.AccessibilityDescription,

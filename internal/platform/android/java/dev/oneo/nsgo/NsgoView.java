@@ -1183,6 +1183,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         hardwareKeys.cancel();
         cancelViewDragLift();
         activeViewDrag = null;
+        draggingFiles = false;
+        fileDrag = null;
         viewDrag.cancel();
         if (!audioInBackground()) pauseAudio();
         hapticPatterns.stop();
@@ -1707,6 +1709,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                                     SystemProxy.handle(id, Protocol.readString(message), reply -> engine.write(Protocol.SYSTEM_PROXY_REPLY, reply));
                                     return true;
                                 }
+                                case Protocol.EXT_DRAG_FILE_REPLY:
+                                    FileDrag.reply(message);
+                                    return true;
                                 case Protocol.EXT_REMOVABLE_STORAGE:
                                     RemovableStorage.handle(appContext, message, engine::write);
                                     return true;
@@ -5031,6 +5036,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             touching = listensTouches();
             touchViews.clear();
         }
+        if (action == MotionEvent.ACTION_DOWN && offersDragFiles()) {
+            Node n = touchHit(this, e.getX(), e.getY());
+            while (n != null && !n.dragsFiles() && !n.has(Protocol.EVENT_VIEW_DRAG)) n = n.up;
+            if (n != null && n.dragsFiles()) holdViewDrag(n, e);
+        }
         if (!touching) return;
         int phase;
         int changed = -1; // every finger for a move
@@ -5088,10 +5098,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                         hold(n, leaf);
                     }
                     if (action == MotionEvent.ACTION_DOWN && pendingViewDrag == null && n.has(Protocol.EVENT_VIEW_DRAG)) {
-                        pendingViewDrag = n;
-                        viewDragX = e.getX();
-                        viewDragY = e.getY();
-                        postDelayed(liftViewDrag, ViewConfiguration.getLongPressTimeout());
+                        holdViewDrag(n, e);
                     }
                 }
             }
@@ -5107,8 +5114,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     /** A scroll view took the touches: the nodes hear them cancelled. */
     private void touchesTaken() {
         if (heldGlass != null) releaseGlass(true);
-        if (!touching || blockingNative) return;
+        if (blockingNative) return;
         cancelViewDragLift();
+        if (!touching) return;
         cancelHolds();
         touching = false;
         event(Protocol.EVENT_TOUCH, 0, 0, 0, 0, "", 0, 0, 0, 4, 0, 0, 0, null, android.os.SystemClock.uptimeMillis(), 0,
@@ -5116,8 +5124,27 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         touchViews.clear();
     }
 
-    // Keep the Go value on its surface. The drag carries only this activity's node as local state, with a transparent shadow underneath the core's preview.
+    /** Whether any view offers files to drag out. */
+    private boolean offersDragFiles() {
+        for (int i = 0; i < nodes.size(); i++) {
+            if (nodes.valueAt(i).dragsFiles()) return true;
+        }
+        return false;
+    }
+
+    /** Lifts n into a drag once the press e stayed on it. */
+    private void holdViewDrag(Node n, MotionEvent e) {
+        pendingViewDrag = n;
+        viewDragX = e.getX();
+        viewDragY = e.getY();
+        postDelayed(liftViewDrag, ViewConfiguration.getLongPressTimeout());
+    }
+
+    // Keep the Go value on its surface. The drag of a value carries only this activity's node as local state, with a transparent shadow underneath the core's preview. One of files carries their URIs to any app, under the view's own look.
     private Node pendingViewDrag, activeViewDrag;
+    /** Whether the active drag carries files, and what the app writes of them, null where they are there. */
+    private boolean draggingFiles;
+    private FileDrag fileDrag;
     private float viewDragX, viewDragY;
     private final ViewDrag viewDrag = new ViewDrag(new ViewDrag.Host() {
         @Override public void send(int sourceId, int request, float x, float y, int index, int phase) {
@@ -5132,9 +5159,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private final Runnable liftViewDrag = () -> {
         Node source = pendingViewDrag;
         pendingViewDrag = null;
-        if (source == null || !source.view.isAttachedToWindow() || !source.has(Protocol.EVENT_VIEW_DRAG)
-                || Build.VERSION.SDK_INT < 24) return;
-        View.DragShadowBuilder shadow = new View.DragShadowBuilder() {
+        if (source == null || !source.view.isAttachedToWindow() || Build.VERSION.SDK_INT < 24) return;
+        boolean value = source.has(Protocol.EVENT_VIEW_DRAG);
+        ClipData files = source.dragsFiles() ? dragClip(source) : null;
+        if (!value && files == null) return;
+        View.DragShadowBuilder shadow = !value ? new View.DragShadowBuilder(source.view) : new View.DragShadowBuilder() {
             @Override public void onProvideShadowMetrics(android.graphics.Point size, android.graphics.Point anchor) {
                 size.set(1, 1);
                 anchor.set(0, 0);
@@ -5142,12 +5171,66 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             @Override public void onDrawShadow(android.graphics.Canvas canvas) {}
         };
         activeViewDrag = source;
-        viewDrag.begin(source.id);
-        if (!source.view.startDragAndDrop(ClipData.newPlainText("", ""), shadow, source, 0)) {
+        draggingFiles = files != null;
+        if (value) viewDrag.begin(source.id);
+        boolean started = false;
+        try {
+            started = source.view.startDragAndDrop(files != null ? files : ClipData.newPlainText("", ""), shadow, source,
+                    files != null ? View.DRAG_FLAG_GLOBAL | View.DRAG_FLAG_GLOBAL_URI_READ : 0);
+        } catch (RuntimeException e) {
+            // More files than a binder transaction holds, or a window going away.
+            Log.w("NsgoFileDrag", "cannot start a drag", e);
+        }
+        if (!started) {
             activeViewDrag = null;
             viewDrag.cancel();
+            endFileDrag(source, false);
         }
     };
+
+    /** The URIs of the files source drags out, null when it has none another app could read, such as a folder or a file outside the app's storage. */
+    private ClipData dragClip(Node source) {
+        NsgoEngine e = primary == null ? engine : primary.engine;
+        String[] paths = new String[source.dragFiles.length];
+        for (int i = 0; i < paths.length; i++) paths[i] = source.dragFiles[i][0];
+        FileDrag drag = source.loadsDragFiles && e != null
+                ? new FileDrag(e, payload -> e.write(Protocol.DRAG_FILE, payload), surface, source.id, paths) : null;
+        ClipData clip = null;
+        java.util.LinkedHashSet<String> types = new java.util.LinkedHashSet<>();
+        List<ClipData.Item> items = new ArrayList<>();
+        for (int i = 0; i < paths.length; i++) {
+            java.io.File file = new java.io.File(paths[i]);
+            String name = source.dragFiles[i][1], type = source.dragFiles[i][2];
+            try {
+                if (file.isDirectory()) throw new IOException(file + " is a folder, which no URI gives another app");
+                items.add(new ClipData.Item(FileProvider.dragged(getContext(), file, name, type, drag == null ? null : drag.key(i))));
+                types.add(type);
+            } catch (IOException | RuntimeException failure) {
+                Log.w("NsgoFileDrag", "cannot drag a file out", failure);
+            }
+        }
+        if (items.isEmpty()) {
+            if (drag != null) drag.forget();
+            return null;
+        }
+        types.add(android.content.ClipDescription.MIMETYPE_TEXT_URILIST);
+        clip = new ClipData(source.dragFiles[0][1], types.toArray(new String[0]), items.get(0));
+        for (int i = 1; i < items.size(); i++) clip.addItem(items.get(i));
+        fileDrag = drag;
+        return clip;
+    }
+
+    /** Tells source whether another app copied the files it dragged; one that reads them later still finds them. */
+    private void endFileDrag(Node source, boolean taken) {
+        if (!draggingFiles) return;
+        draggingFiles = false;
+        if (fileDrag != null && !taken) fileDrag.forget();
+        fileDrag = null;
+        if (nodes.get(source.id) == source && source.has(Protocol.EVENT_DRAG_FILES_END)) {
+            event(Protocol.EVENT_DRAG_FILES_END, source.id, 0, 0, 0, "", 0, 0,
+                    taken ? Protocol.DRAG_OPERATION_COPY : Protocol.DRAG_OPERATION_NONE);
+        }
+    }
 
     private void cancelViewDragLift() {
         if (pendingViewDrag != null) {
@@ -5158,11 +5241,19 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     @Override public boolean dispatchDragEvent(android.view.DragEvent e) {
         if (activeViewDrag == null || e.getLocalState() != activeViewDrag) return super.dispatchDragEvent(e);
-        boolean handled = viewDrag.onDrag(e.getAction(), e.getX(), e.getY(), viewDragX, viewDragY);
-        if (e.getAction() == android.view.DragEvent.ACTION_DROP
-                || e.getAction() == android.view.DragEvent.ACTION_DRAG_ENDED) {
+        Node source = activeViewDrag;
+        int action = e.getAction();
+        boolean handled;
+        if (source.has(Protocol.EVENT_VIEW_DRAG)) {
+            handled = viewDrag.onDrag(action, e.getX(), e.getY(), viewDragX, viewDragY);
+        } else {
+            // The app's own views take the files as another app's. The drag's end comes only to who takes its start.
+            handled = super.dispatchDragEvent(e) || action == android.view.DragEvent.ACTION_DRAG_STARTED;
+        }
+        if (action == android.view.DragEvent.ACTION_DRAG_ENDED || action == android.view.DragEvent.ACTION_DROP && !draggingFiles) {
             activeViewDrag = null;
         }
+        if (action == android.view.DragEvent.ACTION_DRAG_ENDED) endFileDrag(source, e.getResult());
         return handled;
     }
 
@@ -5195,8 +5286,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             return activity == null ? null : activity.requestDragAndDropPermissions(e);
         }
 
-        @Override public List<String> copy(List<android.net.Uri> uris) {
-            return Services.copyDropped(getContext().getApplicationContext(), uris);
+        @Override public boolean own(android.view.DragEvent e) {
+            return draggingFiles && activeViewDrag != null && e.getLocalState() == activeViewDrag;
+        }
+
+        @Override public List<String> copy(List<android.net.Uri> uris, boolean own) {
+            return Services.copyDropped(getContext().getApplicationContext(), uris, own);
         }
 
         @Override public void discard(List<String> copies) {
@@ -10558,6 +10653,14 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             n.selectionActions = now;
             if (changed && selection != null && selection.area == n.view) selection.actionsChanged();
         }
+        if (engine != null && engine.hasFeature(Protocol.FEAT_DRAG_FILES)) {
+            int files = in.readInt();
+            n.dragFiles = files == 0 ? null : new String[files][];
+            for (int i = 0; i < files; i++) {
+                n.dragFiles[i] = new String[] {Protocol.readString(in), Protocol.readString(in), Protocol.readString(in)};
+            }
+            n.loadsDragFiles = files != 0 && in.readUnsignedByte() != 0;
+        }
         if (n.activeDescendant != prevActiveDescendant && n.activeDescendant != 0) {
             batchActiveChanged.add(n);
         }
@@ -13054,6 +13157,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         boolean selectionArea;
         /** The names and labels of the actions it offers for what is selected in it (driver.ViewProps.SelectionActions). */
         String[][] selectionActions = NO_SELECTION_ACTIONS;
+        /** The path, name and type of each file a drag carries out of the app, null for none, and whether the app writes them once they are read (driver.ViewProps.DragFiles, LoadDragFile). */
+        String[][] dragFiles;
+        boolean loadsDragFiles;
         /** Whether the node claims touches as a touch responder (driver.ViewProps.TouchResponder). */
         boolean touchResponder;
         /** The ripple's flags, color and radius, as ripple() takes them. */
@@ -13162,6 +13268,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
         boolean has(int kind) {
             return kind > 0 && kind < 64 && (events & (1L << kind)) != 0;
+        }
+
+        /** Whether a drag on the node carries files out of the app now (driver.DragsFiles). */
+        boolean dragsFiles() {
+            return dragFiles != null && !disabled && has(Protocol.EVENT_DRAG_FILES_END);
         }
 
         /** Whether the node offers the accessibility action name. */

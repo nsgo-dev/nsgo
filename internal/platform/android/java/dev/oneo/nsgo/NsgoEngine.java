@@ -747,6 +747,7 @@ public final class NsgoEngine {
         VoiceSession.ownerEnded(this);
         BackgroundDownloadService.ownerEnded(this);
         DataSyncService.ownerEnded(this);
+        FileDrag.ownerEnded(this);
         MediaPlaybackService.ownerEnded(this);
         BackgroundRefreshService.ownerEnded(this);
         Process ending;
@@ -936,6 +937,7 @@ public final class NsgoEngine {
         VoiceSession.ownerEnded(this);
         BackgroundDownloadService.ownerEnded(this);
         DataSyncService.ownerEnded(this);
+        FileDrag.ownerEnded(this);
         MediaPlaybackService.ownerEnded(this);
         BackgroundRefreshService.ownerEnded(this);
         List<Listener> attached;

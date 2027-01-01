@@ -990,16 +990,17 @@ final class Services {
 
     /**
      * Copies what another app dropped into a directory of its own in the cache, on a worker thread while the drop's
-     * permissions last, and returns the copies' paths. What cannot be read, such as a folder, is left out.
+     * permissions last, and returns the copies' paths. What cannot be read, such as a folder, is left out. Only for
+     * a drag of the app's own (own) are the URIs of its own provider read.
      */
-    static List<String> copyDropped(Context context, List<Uri> uris) {
+    static List<String> copyDropped(Context context, List<Uri> uris, boolean own) {
         List<String> paths = new ArrayList<>();
         ContentResolver resolver = context.getContentResolver();
         File dir = null;
         for (Uri uri : uris) {
             File to = null;
             try {
-                if (!IncomingShare.granted(context, uri)) continue;
+                if (!own && !IncomingShare.granted(context, uri)) continue;
                 if (dir == null) dir = filesDir(context, "drop");
                 String name = typedName(resolver, uri);
                 to = new File(dir, name);

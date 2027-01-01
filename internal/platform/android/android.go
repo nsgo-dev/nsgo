@@ -186,6 +186,8 @@ const (
 	msgSystemProxyReply = 60
 	// msgRemovableStorage reports attached removable storage volumes and USB mass-storage devices after extRemovableStorage starts watching (removablestorage.go, RemovableStorage.java).
 	msgRemovableStorage = 61
+	// msgDragFile names a drag of files out of the app as it begins, and asks for a file of one that another app opens, answered by extDragFileReply (filedrag.go, FileDrag.java).
+	msgDragFile = 62
 )
 
 // Extended Go-to-Java message kinds, the sub-kind byte of a msgExtended message, kept in sync with Protocol.java's EXT_* constants (TestJavaExtendedKindsMatchGo). Each is extName = n, with n from 1 up: 0 is never a kind, so a msgExtended message whose sub-kind was left out is refused rather than read as one.
@@ -252,6 +254,8 @@ const (
 	extRemovableStorage = 34
 	// extViewDragReply answers an EventViewDrag carrying a nonzero request Count with the tree's drop proposal: surface, request and proposal byte (viewdrag.go, ViewDrag.java).
 	extViewDragReply = 35
+	// extDragFileReply answers msgDragFile's load: its request, then what failed, "" once the file is there (filedrag.go, FileDrag.java).
+	extDragFileReply = 36
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -302,6 +306,8 @@ type surface struct {
 	fence *surfaceFence
 	// shown is what the runtime's fields showed as they last told.
 	shown shownTexts
+	// fileDrags are the files the app writes once another app reads them.
+	fileDrags fileDrags
 	// Handshake state negotiated from msgEngineHandshake (or degraded v1).
 	handshakeMu         sync.Mutex
 	engineID            string
@@ -1048,6 +1054,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			deliverSystemProxy(payload)
 		case msgRemovableStorage:
 			deliverRemovableStorage(payload)
+		case msgDragFile:
+			s.fileDrags.receive(&r, s.sendDragFileReply)
 		case msgAssetPacks:
 			playPacks.report(payload)
 		case msgGPUEvent:
@@ -2207,6 +2215,14 @@ func (s *surface) MountCommit(seq uint64, b *driver.MountBatch) {
 	}
 }
 
+// sendDragFileReply writes extDragFileReply, for FileDrag.reply.
+func (s *surface) sendDragFileReply(request uint32, failure string) {
+	_ = s.sendExtended(extDragFileReply, func(w *writer) {
+		w.u32(request)
+		w.str(failure)
+	})
+}
+
 // mount sends the batch of v's tree to Java, which names its surface, and loads the image sources it changed.
 func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 	if v.detached.Load() {
@@ -2407,6 +2423,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 			s.shown.forget(v.id, b.Items[i].ID)
 		}
 	}
+	s.fileDrags.track(v.id, b)
 	first := !v.defaultsSent
 	v.defaultsSent = true
 	var sendErr error
@@ -2425,6 +2442,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 			w.layoutContinue = feats&featLayoutContinue != 0
 			w.itemMotion = feats&featItemMotion != 0
 			w.selectionActions = feats&featSelectionActions != 0
+			w.dragFiles = feats&featDragFiles != 0
 			if feats&featMenuIcons != 0 {
 				w.menuIcon = s.menuIcon
 			}
@@ -2987,8 +3005,8 @@ func readMessageInto(r *bufio.Reader, scratch *[]byte) (byte, []byte, error) {
 }
 
 var (
-	defaultsOnce [4096]sync.Once
-	defaultsVal  [4096][]byte
+	defaultsOnce [8192]sync.Once
+	defaultsVal  [8192][]byte
 )
 
 // defaults are a new view's style and props as writeViewStyle and
@@ -3012,10 +3030,10 @@ func defaultsWithAllFeatures(sendScrollTarget, sendPanScrollHandoff, sendActiveD
 }
 
 func defaultsWithClipPath(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendKeyframeFrameRate, sendWheelActivation, sendMaskImage, sendKeyframeFill, sendStyleShadow, sendClipPath bool) []byte {
-	return defaultsWithCurrent(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendKeyframeFrameRate, sendWheelActivation, sendMaskImage, sendKeyframeFill, sendStyleShadow, sendClipPath, false, false)
+	return defaultsWithCurrent(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendKeyframeFrameRate, sendWheelActivation, sendMaskImage, sendKeyframeFill, sendStyleShadow, sendClipPath, false, false, false)
 }
 
-func defaultsWithCurrent(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendKeyframeFrameRate, sendWheelActivation, sendMaskImage, sendKeyframeFill, sendStyleShadow, sendClipPath, sendAccessibilityCurrent, sendSelectionActions bool) []byte {
+func defaultsWithCurrent(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendKeyframeFrameRate, sendWheelActivation, sendMaskImage, sendKeyframeFill, sendStyleShadow, sendClipPath, sendAccessibilityCurrent, sendSelectionActions, sendDragFiles bool) []byte {
 	idx := 0
 	if sendScrollTarget {
 		idx |= 1
@@ -3053,10 +3071,13 @@ func defaultsWithCurrent(sendScrollTarget, sendPanScrollHandoff, sendActiveDesce
 	if sendSelectionActions {
 		idx |= 2048
 	}
+	if sendDragFiles {
+		idx |= 4096
+	}
 	defaultsOnce[idx].Do(func() {
 		style, props := driver.DefaultViewStyle, driver.ViewProps{}
 		var sw writer
-		pw := writer{selectionActions: sendSelectionActions}
+		pw := writer{selectionActions: sendSelectionActions, dragFiles: sendDragFiles}
 		writeViewStyleWithClipPath(&sw, &style, sendKeyframeFrameRate, sendMaskImage, sendKeyframeFill, sendStyleShadow, sendClipPath)
 		writeViewPropsWithCurrent(&pw, &props, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendWheelActivation, sendAccessibilityCurrent)
 		var w writer
@@ -3115,7 +3136,7 @@ func encodeBatchWithCanvasTextLanguage(w *writer, b *driver.MountBatch, first, s
 	}
 	w.flags(first)
 	if first {
-		w.buf = append(w.buf, defaultsWithCurrent(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendKeyframeFrameRate, sendWheelActivation, sendMaskImage, sendKeyframeFill, sendStyleShadow, sendClipPath, sendAccessibilityCurrent, w.selectionActions)...)
+		w.buf = append(w.buf, defaultsWithCurrent(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendKeyframeFrameRate, sendWheelActivation, sendMaskImage, sendKeyframeFill, sendStyleShadow, sendClipPath, sendAccessibilityCurrent, w.selectionActions, w.dragFiles)...)
 	}
 	w.u32(uint32(len(b.Items)))
 	for i := range b.Items {
