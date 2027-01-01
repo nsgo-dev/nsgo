@@ -36,10 +36,17 @@ func init() {
 	}
 }
 
+// appIsActive reports whether the app's cursors show; tests replace it, as their process is not the active app.
+var appIsActive = func() bool { return objc.Send[bool](nsApp(), sel("isActive")) }
+
+// currentCursor is the cursor the app set last.
+func currentCursor() objc.ID {
+	return objc.ID(apple.Msg(objc.ID(apple.Class("NSCursor")), selCurrentCursor))
+}
+
 // showsCursor reports whether the pointer is over the surface's content and shows c.
 func (s *surface) showsCursor(c objc.ID) bool {
-	if s.closed || s.window == 0 || !objc.Send[bool](nsApp(), sel("isActive")) ||
-		objc.ID(apple.Msg(objc.ID(apple.Class("NSCursor")), selCurrentCursor)) != c {
+	if s.closed || s.window == 0 || !appIsActive() || currentCursor() != c {
 		return false
 	}
 	loc := s.windowMouseLocation()
@@ -51,7 +58,7 @@ func (s *surface) followCursorPlay() {
 	load, ok := customCursors.Get()
 	switch {
 	case !ok || s.closed:
-	case lockedPointer.owner == nil && objc.Send[bool](nsApp(), sel("isActive")):
+	case lockedPointer.owner == nil && appIsActive():
 		s.pickHere()
 	default:
 		load(s, nil)

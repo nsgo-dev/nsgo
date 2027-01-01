@@ -5467,19 +5467,18 @@ func tracks(v *view, loc apple.CGPoint) bool {
 
 // updateCursor shows the cursor over hit, as Windows answers WM_SETCURSOR, while the app is active: macOS shows a background app's window with the active app's cursor, and the cursor area sets it as the app becomes active. A move sets it always, as the pointer may come from another app or the window's edge; otherwise it is set only when the app shows another, as -[NSCursor set] costs milliseconds with a customized pointer, and not while a button is down: a drag keeps the cursor it began with.
 func (s *surface) updateCursor(hit, up objc.ID, loc apple.CGPoint, always bool) {
-	app := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
 	load, _ := customCursors.Get()
 	if load == nil {
 		load = func(*surface, *driver.CustomCursor) objc.ID { return 0 }
 	}
-	if !objc.Send[bool](app, sel("isActive")) {
+	if !appIsActive() {
 		load(s, nil)
 		return
 	}
 	if s.thumb != nil {
 		load(s, nil)
 		c := nsCursor(driver.CursorDefault)
-		if always || objc.ID(apple.Msg(objc.ID(apple.Class("NSCursor")), selCurrentCursor)) != c {
+		if always || currentCursor() != c {
 			apple.Msg(c, selSetCursor)
 		}
 		return
@@ -5509,7 +5508,7 @@ func (s *surface) updateCursor(hit, up objc.ID, loc apple.CGPoint, always bool) 
 		if shouldShowGrabbingCursor(pressedHasGrabbing, pressedTargetCursor, panActive, panViewCursor, dragActive, hitCursor) {
 			load(s, nil)
 			c := nsCursor(driver.CursorGrabbing)
-			if objc.ID(apple.Msg(objc.ID(apple.Class("NSCursor")), selCurrentCursor)) != c {
+			if currentCursor() != c {
 				apple.Msg(c, selSetCursor)
 			}
 		}
@@ -5528,7 +5527,7 @@ func (s *surface) updateCursor(hit, up objc.ID, loc apple.CGPoint, always bool) 
 			c = nsCursor(cursor)
 		}
 	}
-	if always || objc.ID(apple.Msg(objc.ID(apple.Class("NSCursor")), selCurrentCursor)) != c {
+	if always || currentCursor() != c {
 		apple.Msg(c, selSetCursor)
 	}
 }
