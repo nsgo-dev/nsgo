@@ -2459,13 +2459,14 @@ func TestAppleGalleryPermissions(t *testing.T) {
 		app = startDesktop(t)
 		open(app, "System")
 	}
-	app.ScrollIntoView("id:permission-location")
+	// Every Apple device has contacts, while location is missing where its services are off, as on CI's Macs.
+	app.ScrollIntoView("id:permission-contacts")
 	app.Settle()
 	app.Screenshot("GalleryPermissions")
 	if app.Exists("id:request-tracking") || app.Exists("id:permission-tracking") {
 		t.Error("Gallery must not offer tracking authorization")
 	}
-	app.Find("id:request-location")
+	app.Find("id:request-contacts")
 }
 
 func TestSystemPermissions(t *testing.T) {
