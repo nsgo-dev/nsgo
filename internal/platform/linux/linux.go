@@ -173,6 +173,8 @@ type window struct {
 	opener          *window
 	memPressureStop func()
 	session         *sessionMonitor
+	sessionClient   *sessionClient
+	shutdownWatch   *shutdownWatch
 	login           *portalLogin
 	kind            driver.SurfaceKind
 	hideOnBlur      bool
@@ -647,6 +649,7 @@ func Run(app engine.App, opts Options) {
 		panic("nsgo: " + err.Error())
 	}
 	w.watchSession()
+	defer watchTermination(terminateGrace, func() { w.post(func() { w.shutdown(true) }) })()
 	if instance != nil {
 		instance.SetDelivery(func(args engine.Launch) { w.post(func() { w.launched(args) }) })
 	}
@@ -1603,6 +1606,7 @@ func (w *window) shutdown(forced bool) {
 		engine.SyncStorage()
 	}
 	w.unwatchSession()
+	w.unwatchSessionEnd()
 	w.login.close()
 	if w.opener != nil && w.opener.login != nil {
 		w.opener.login.ownerClosed(w)

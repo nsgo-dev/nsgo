@@ -20,7 +20,9 @@ func onPrivateBus(t *testing.T, env ...string) bool {
 	t.Helper()
 	const child = "NSGO_TEST_PRIVATE_BUS"
 	if os.Getenv(child) != "" {
-		os.Setenv("DBUS_SYSTEM_BUS_ADDRESS", os.Getenv("DBUS_SESSION_BUS_ADDRESS"))
+		if session := os.Getenv("DBUS_SESSION_BUS_ADDRESS"); session == "" || os.Getenv("DBUS_SYSTEM_BUS_ADDRESS") != session {
+			t.Fatal("the test would reach the machine's own system bus")
+		}
 		return true
 	}
 	if _, err := exec.LookPath("dbus-run-session"); err != nil {
@@ -46,7 +48,10 @@ func onPrivateBus(t *testing.T, env ...string) bool {
 	if err := os.WriteFile(busConf, []byte(confXML), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(ctx, "dbus-run-session", "--config-file="+busConf, "--", os.Args[0], "-test.run=^"+t.Name()+"$", "-test.timeout=35s", "-test.v")
+	cmd := exec.CommandContext(ctx, "dbus-run-session", "--config-file="+busConf, "--",
+		// GDBus reads the C environment, which os.Setenv would not change.
+		"sh", "-c", `DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS exec "$0" "$@"`,
+		os.Args[0], "-test.run=^"+t.Name()+"$", "-test.timeout=35s", "-test.v")
 	cmd.Env = append(append(os.Environ(), env...), child+"=1")
 	// Services activated on the test bus can outlive dbus-run-session.
 	// Write to a file so an inherited descriptor cannot hold up Wait.
