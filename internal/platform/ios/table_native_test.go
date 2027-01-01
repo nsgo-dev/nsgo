@@ -440,6 +440,36 @@ func TestFormListHoldsViews(t *testing.T) {
 	}
 }
 
+// TestFormListRowsFitLongTexts checks that a row with a control is as tall as all lines of its title and the text below it, when it first shows and after its control grew.
+func TestFormListRowsFitLongTexts(t *testing.T) {
+	var wide *core.Signal[bool]
+	const first = "packsmith-0.2.0-windows-x64-setup.exe"
+	app := startTable(t, titledPage("Build", func(cx *core.Scope, scroll *core.Ref) core.Node {
+		wide = core.NewSignal(cx, false)
+		var rows []core.Node
+		for i := range 12 {
+			rows = append(rows, ui.FormRow{Icon: lucide.Package, Symbol: "shippingbox", IconVariant: ui.FormRowIconPlain, Title: first + strings.Repeat("x", i), TestID: fmt.Sprintf("row-%d", i), Detail: "20.8 MB",
+				Control: core.Show{When: func() bool { return true }, Then: func(*core.Scope) core.Node {
+					return ui.Button{TextFunc: func() string {
+						if wide.Get() {
+							return "Download"
+						}
+						return "Open"
+					}, Variant: ui.ButtonTinted, Size: ui.SizeSmall}
+				}}})
+		}
+		return ui.FormList{Ref: scroll, TestID: "list", Children: []core.Node{ui.FormSection{Title: "Packages", Children: rows}}}
+	}))
+	whole := func(t ios.Table) bool {
+		return len(t.Cells) > 3 && !slices.ContainsFunc(t.Cells, func(c ios.TableCell) bool { return c.TextCut })
+	}
+	app.wait("a row cuts its texts", whole)
+	app.Screenshot("long-texts")
+	app.do(func() { wide.Set(true) })
+	app.wait("a row cuts its texts beside a wider control", whole)
+	app.Screenshot("long-texts-wider")
+}
+
 // TestFormListIsFreed checks that UIKit frees a list, its data source and its cells once the page leaves, whatever its blocks and delegates keep.
 func TestFormListIsFreed(t *testing.T) {
 	var shows *core.Signal[bool]

@@ -438,9 +438,10 @@ func (t *tableView) refreshCells() bool {
 			c.row.TableRow = nil
 			continue
 		}
-		was := c.row
+		was, accessory := c.row, c.accessory
 		t.show(cell, now)
-		resized = resized || was.ContentSize.Height != now.ContentSize.Height || was.ContentInset != now.ContentInset ||
+		// UIKit does not size a cell again for a view at its end that took another width, which leaves its texts less or more room.
+		resized = resized || accessory.controlSize != c.accessory.controlSize || accessory.value != c.accessory.value || was.ContentSize.Height != now.ContentSize.Height || was.ContentInset != now.ContentInset ||
 			// Before iOS 16 a cell does not size itself again.
 			!sizes && (was.Title != now.Title || was.Subtitle != now.Subtitle || was.Value != now.Value || was.TitleLines != now.TitleLines || was.SubtitleLines != now.SubtitleLines)
 	}

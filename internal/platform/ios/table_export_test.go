@@ -33,6 +33,8 @@ type TableCell struct {
 	// TitleX is where the title starts, and TitleRight says it is on the right.
 	TitleX     float64
 	TitleRight bool
+	// TextCut says the title or the text below it shows less than all of its lines.
+	TextCut bool
 
 	ID, Label, Value                   string
 	Element, Button, Selected, Enabled bool
@@ -159,6 +161,18 @@ func cellForTest(t *tableView, cell objc.ID, c *tableCell) TableCell {
 			out.FontSize = objc.Send[float64](label.Send(sel("font")), sel("pointSize"))
 			out.TitleX = r.Origin.X
 			out.TitleRight = r.Origin.X+r.Size.Width/2 > f.Size.Width/2
+		}
+		for _, text := range []string{out.Title, out.Secondary} {
+			if text == "" {
+				continue
+			}
+			label := labelForTest(cell, text)
+			if label == 0 {
+				out.TextCut = true
+				continue
+			}
+			size := objc.Send[apple.CGRect](label, selBounds).Size
+			out.TextCut = out.TextCut || objc.Send[apple.CGSize](label, sel("sizeThatFits:"), apple.CGSize{Width: size.Width, Height: 10000}).Height > size.Height+1
 		}
 	}
 	return out
