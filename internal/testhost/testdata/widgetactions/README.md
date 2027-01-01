@@ -14,5 +14,5 @@ Install the app, open it once, add its widget from the system's own gallery and 
 
 ## Results
 
-- iOS 27.3 simulator (iPhone 17, 2027-01-01): passed. With the app not running, a tap started it in the background and logged `press action=row/1?#é activity=false`; the second row's tap logged its own action. The system drops taps made while an action runs: `perform()` ran ten times for ten logged presses. Not run on an iPhone.
+- iOS 27.3 simulator (iPhone 17, small widget on the home screen, 2027-01-02): single taps passed, each reaching `OnAction` once with `activity=false`, both with the app not running, which started it in the background, and with it in the background. Of 19 more taps, 0.5 to 3.5 seconds apart, 8 arrived: the system called `perform()` exactly ten times for the ten presses logged in all, so the rest never reached the app. Not run with the app in front, nor on an iPhone.
 - macOS 27.3, signed ad hoc (2027-01-02): **not passed**. A tap started the app in the background with no window on screen, but `perform()` never ran: `linkd` logs `Failed to generate bundleIdentity` and `Rejecting invalid client due to requiresValidatedBundle`, and `chronod` gives up after 30 seconds. A plain AppKit app in the same bundle failed alike, so Go is not the cause; the ad hoc signature probably is. Repeat with a Developer ID or development certificate.
