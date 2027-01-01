@@ -3281,9 +3281,10 @@ func (s *surface) showAlert(a *driver.AlertConfig, reply func(index int, text st
 				answer(0)
 				return
 			}
-			activateApp()
 			placeCaret()
+			stop := s.activateForAlert()
 			response := objc.Send[int](alert, sel("runModal"))
+			stop()
 			alert.Send(selWindow).Send(sel("orderOut:"), objc.ID(0))
 			if finished {
 				// This modal loop consumed finish's stop: and wake event.

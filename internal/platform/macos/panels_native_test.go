@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"testing"
 	"time"
 
@@ -68,6 +69,10 @@ func TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative(t *testing.T) {
 			testNativePanel(t, "hidden", kind, true)
 		}
 		testQueuedNativeAlerts(t)
+		testAlertActivation(t)
+		if panelTestInApp {
+			testAlertStaysBehind(t)
+		}
 	})
 }
 
@@ -295,4 +300,124 @@ func testQueuedNativeAlerts(t *testing.T) {
 	if stuck != 0 || len(order) != 2 || order[0] != 1 || order[1] != 2 || len(events) != 2 {
 		t.Fatalf("modal order %v, responses %d, alert %d shown again or not closed by its click", order, len(events), windows[stuck])
 	}
+}
+
+// testAlertActivation counts what standalone alerts ask of a stand-in for activateApp, with each alert clicked at the first work its modal loop runs: one request an alert, while it is modal and before its answer. macOS ignores a request made before the loop (testNativePanel shows that only as panelTestInApp).
+func testAlertActivation(t *testing.T) {
+	if panelTestInApp {
+		panelTestLeaveForeground(t, false)
+	}
+	if objc.Send[bool](nsApp(), sel("isActive")) {
+		t.Fatal("the test needs its app behind another one")
+	}
+	activate := activateApp
+	defer func() { activateApp = activate }()
+	for _, c := range []struct {
+		name   string
+		test   *testWindow
+		alerts int
+		cancel int // the alert whose surface closes: 1 before it shows, 2 while 1 is up
+		want   []string
+	}{
+		{name: "alone", alerts: 1, want: []string{"activate 1", "click 1"}},
+		{name: "queued", alerts: 2, want: []string{"activate 1", "click 1", "activate 2", "click 2"}},
+		{name: "canceled before it shows", alerts: 1, cancel: 1},
+		{name: "canceled in the queue", alerts: 2, cancel: 2, want: []string{"activate 1", "click 1"}},
+		{name: "test host", test: &testWindow{}, alerts: 1, want: []string{"click 1"}},
+		{name: "test host with -activate", test: &testWindow{activate: true}, alerts: 1, want: []string{"activate 1", "click 1"}},
+	} {
+		func() {
+			var did []string
+			windows := map[objc.ID]int{}
+			surfaces := map[int]*surface{}
+			activateApp = func() {
+				did = append(did, fmt.Sprintf("activate %d", windows[nsApp().Send(sel("modalWindow"))]))
+			}
+			for i := 1; i <= c.alerts; i++ {
+				s, _, cleanup := panelTestOwner(t, "hidden")
+				defer cleanup()
+				s.test = c.test
+				defer func() { s.test = nil }()
+				s.alert(&driver.AlertConfig{ID: 1, Title: fmt.Sprintf("NSGo 5661 %d", i), Actions: []driver.AlertAction{{Label: "Close"}}})
+				windows[s.alerts[1].alert.Send(selWindow)] = i
+				surfaces[i] = s
+			}
+			if c.cancel == 1 {
+				surfaces[1].close()
+			}
+			clicked := map[int]bool{}
+			finished := false
+			var inspect func()
+			inspect = func() {
+				if finished {
+					return
+				}
+				if i := windows[nsApp().Send(sel("modalWindow"))]; i != 0 && !clicked[i] {
+					clicked[i] = true
+					if c.cancel == 2 {
+						surfaces[2].close()
+					}
+					did = append(did, fmt.Sprintf("click %d", i))
+					surfaces[i].alerts[1].alert.Send(sel("buttons")).Send(sel("objectAtIndex:"), uint(0)).Send(sel("performClick:"), objc.ID(0))
+				}
+				time.AfterFunc(time.Millisecond, func() { apple.OnMain(inspect) })
+			}
+			apple.OnMain(inspect)
+			if !panelTestPump(func() bool { return !standaloneAlerts.running }, 10*time.Second) {
+				t.Fatalf("%s: alerts did not drain: %q", c.name, did)
+			}
+			// A request left over would come with a later loop.
+			panelTestPump(func() bool { return false }, 50*time.Millisecond)
+			finished = true
+			if !slices.Equal(did, c.want) {
+				t.Errorf("%s: did %q, want %q", c.name, did, c.want)
+			}
+		}()
+	}
+}
+
+// testAlertStaysBehind switches to the Finder while an alert that came to the front is up: the app stays behind until the alert is answered, and after.
+func testAlertStaysBehind(t *testing.T) {
+	s, _, cleanup := panelTestOwner(t, "hidden")
+	defer cleanup()
+	panelTestLeaveForeground(t, false)
+	s.alert(&driver.AlertConfig{ID: 1, Title: "NSGo 5661 left", Actions: []driver.AlertAction{{Label: "Close"}}})
+	shown := s.alerts[1].alert
+	var step int // 0 until the app is in front, 1 until the Finder is, 2 while it must stay there, 3 answered
+	var back bool
+	var inspect func()
+	began := time.Now()
+	deadline := began.Add(8 * time.Second)
+	inspect = func() {
+		front := panelTestForeground()
+		switch {
+		case step == 0 && front && nsApp().Send(sel("modalWindow")) == shown.Send(selWindow):
+			step = 1
+			finders := objc.ID(apple.Class("NSRunningApplication")).Send(sel("runningApplicationsWithBundleIdentifier:"), apple.NSString("com.apple.finder"))
+			finders.Send(sel("firstObject")).Send(sel("activateWithOptions:"), uint(0))
+		case step == 1 && !front:
+			step, began = 2, time.Now()
+		case step == 2 && front:
+			back = true
+		}
+		if step == 2 && time.Since(began) > 2*time.Second || step < 2 && time.Now().After(deadline) {
+			if step == 2 {
+				step = 3
+			}
+			shown.Send(sel("buttons")).Send(sel("objectAtIndex:"), uint(0)).Send(sel("performClick:"), objc.ID(0))
+			return
+		}
+		time.AfterFunc(10*time.Millisecond, func() { apple.OnMain(inspect) })
+	}
+	apple.OnMain(inspect)
+	if !panelTestPump(func() bool { return len(s.alerts) == 0 && !standaloneAlerts.running }, 15*time.Second) {
+		t.Fatal("the alert did not close")
+	}
+	if step != 3 {
+		t.Fatalf("the Finder did not take over from the alert: step %d", step)
+	}
+	if back || panelTestPump(panelTestForeground, time.Second) {
+		t.Fatalf("the app came back in front of the Finder: while the alert was up %v", back)
+	}
+	t.Log("left alert: stayed behind")
 }
