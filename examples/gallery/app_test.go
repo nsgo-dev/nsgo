@@ -2605,10 +2605,10 @@ func TestPhoneControlSurfaces(t *testing.T) {
 	openPhone(app, "Button")
 	app.Settle()
 	app.Screenshot("PhoneButton")
-	if height := app.Find("id:control-Icon").Frame.Size.Height; height < 44 {
+	if height := app.Find("id:controls-Button >> id:control-Icon").Frame.Size.Height; height < 44 {
 		t.Errorf("Icon control row is only %v points tall", height)
 	}
-	if v := app.FindMounted("id:control-Icon >> label:Icon"); v.Component != driver.SwitchComponent {
+	if v := app.FindMounted("id:controls-Button >> id:switch-Icon"); v.Component != driver.SwitchComponent {
 		t.Errorf("Icon must be a system switch, got %q", v.Component)
 	}
 	app.Back()

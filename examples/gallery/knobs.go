@@ -50,7 +50,7 @@ func (k Knob) Render(cx *core.Scope) core.Node {
 
 // boolKnob sets a boolean prop.
 func boolKnob(name string, s *core.Signal[bool]) core.Node {
-	return Knob{Name: name, Tight: true, Control: ui.Switch{Checked: s.Get, OnChange: s.Set, Label: name, Size: ui.SizeSmall}}
+	return Knob{Name: name, Tight: true, Control: ui.Switch{Checked: s.Get, OnChange: s.Set, Label: name, TestID: "switch-" + name, Size: ui.SizeSmall}}
 }
 
 // choiceKnob sets a prop to one of options: small tabs at the row's end
@@ -237,7 +237,7 @@ func (p Playground) Render(cx *core.Scope) core.Node {
 	knobs := slices.Clone(p.BaseKnobs)
 	card := Card{Title: p.Title, Description: p.Note, UIOnly: p.UIOnly, Actions: actions, Flush: true, Children: stages}
 	if phone && len(knobs)+len(p.Knobs) > 0 {
-		return core.VStack(core.Style{Gap: 10}, card, ui.FormSection{Children: append(knobs, p.Knobs...)})
+		return core.VStack(core.Style{Gap: 10}, card, ui.FormSection{TestID: "controls-" + p.Title, Children: append(knobs, p.Knobs...)})
 	}
 	if len(knobs) > 0 && len(p.Knobs) > 0 {
 		knobs = append(knobs, core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Symmetric(4, 0), Background: ui.ColorLine}})
