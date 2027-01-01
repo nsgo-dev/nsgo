@@ -292,7 +292,7 @@ var iosLinked = []string{"UIKit", "Foundation", "CoreFoundation", "Security"}
 // buildAppleFramework writes <dir>/<module>.xcframework for sys (iOS: devices,
 // simulator and Mac Catalyst; tvOS: devices and simulator) with NSGo.h, and
 // <dir>/<name>Resources, the app's resources, which the host adds to its bundle
-// as a folder. Each platform is a static library, or with -dynamic a dynamic
+// as a folder; for iOS also the app's widgets (addEmbeddedWidgets). Each platform is a static library, or with -dynamic a dynamic
 // framework the host embeds: Apple mobile platforms forbid Go's c-shared, so
 // the static library is linked into one, which exports only NSGoStart.
 func buildAppleFramework(ctx context.Context, p *project, sys *appleOS, dir string) error {
@@ -423,6 +423,11 @@ func buildAppleFramework(ctx context.Context, p *project, sys *appleOS, dir stri
 	}
 	if err := copyResources(p, resources); err != nil {
 		return err
+	}
+	if sys == iOS {
+		if err := addEmbeddedWidgets(ctx, p, selected, dir, tmp); err != nil {
+			return err
+		}
 	}
 	return addAppleEmbeddedLibraries(ctx, p, sys, dir, tmp, minimum)
 }

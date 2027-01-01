@@ -21,7 +21,7 @@ widgets:
 # apple: { app_group: group.dev.example.hello }  # the shared App Group, group.<id> by default
 ```
 
-`build` компилирует расширение виджетов Apple компилятором Swift из Xcode; Android рисует то же содержимое как App Widgets. `name` и `description` могут быть ключами каталога, чтобы их переводить.
+`build` компилирует расширение виджетов Apple компилятором Swift из Xcode; Android рисует то же содержимое как App Widgets. `name` и `description` могут быть ключами каталога, чтобы их переводить. В сборке iOS с `-embed` расширение подписывает проект Xcode хоста ([встраивание](embedding.md#ios-и-tvos)).
 
 Сборке для Mac App Store нужны `apple.app_group` и профили `sign.macos_profile` и `sign.widgets_profile` ([магазины](building/stores.md)).
 

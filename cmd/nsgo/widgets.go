@@ -31,7 +31,7 @@ import (
 //
 // Live Activities (live_activities) are iOS's alone: the extension draws them with widgets/ActivityViews.swift, and the library starts, updates and ends them with widgets/Activities.swift, both sharing widgets/Activity.swift for their attributes. Widget and activity buttons share widgets/Actions.swift, whose intent runs in the app. App Intents finds intents by the metadata Xcode extracts as it builds (appintentsmetadataprocessor), which the tool extracts as Xcode does, into the extension and the app.
 
-//go:embed widgets/Widgets.swift widgets/Reload.swift widgets/Actions.swift widgets/Activity.swift widgets/Activities.swift widgets/ActivityViews.swift widgets/Intents.swift
+//go:embed widgets/Widgets.swift widgets/Reload.swift widgets/Actions.swift widgets/Activity.swift widgets/Activities.swift widgets/ActivityViews.swift widgets/Intents.swift widgets/Package.swift
 var widgetSources embed.FS
 
 const (
@@ -420,6 +420,8 @@ func swiftString(s string) string {
 type widgetTarget struct {
 	sdk, triple string
 	ios         bool
+	// module makes the library one that a host's Swift imports (-embed).
+	module bool
 }
 
 func macWidgetTarget(arch string) widgetTarget {
@@ -440,6 +442,8 @@ type compiledWidgets struct {
 	// extension and of the app, which runs the library's intents; "" for
 	// none.
 	exeIntents, libIntents string
+	// swiftInterface is the library's Swift interface, of a target with module.
+	swiftInterface string
 }
 
 // compileWidgets compiles the widget extension's executable and the
@@ -472,6 +476,9 @@ func compileWidgets(ctx context.Context, p *project, t widgetTarget) (compiledWi
 			lib["Intents.swift"], lib["AppIntents.swift"] = read("Intents.swift"), intents
 		}
 	}
+	if t.module {
+		lib["Package.swift"] = read("Package.swift")
+	}
 	version, err := output(ctx, "xcrun", "--sdk", t.sdk, "swiftc", "--version")
 	if err != nil {
 		return compiledWidgets{}, fmt.Errorf("widgets need Xcode's swiftc: %w", err)
@@ -502,6 +509,9 @@ func compileWidgets(ctx context.Context, p *project, t widgetTarget) (compiledWi
 	out := compiledWidgets{exe: filepath.Join(dir, widgetsExec), lib: filepath.Join(dir, widgetKit)}
 	out.exeIntents = filepath.Join(dir, "extension", appIntentsMetadata)
 	out.libIntents = filepath.Join(dir, "app", appIntentsMetadata)
+	if t.module {
+		out.swiftInterface = filepath.Join(dir, widgetKit+".swiftinterface")
+	}
 	if _, err := os.Stat(out.lib); err == nil {
 		return out, nil
 	}
@@ -574,6 +584,10 @@ func compileWidgets(ctx context.Context, p *project, t widgetTarget) (compiledWi
 		}
 	}
 	libArgs := []string{"-emit-library", "-Xlinker", "-install_name", "-Xlinker", installName, "-DNSGO_APP"}
+	if t.module {
+		libArgs = append(libArgs, "-enable-library-evolution", "-emit-module", "-emit-module-path", filepath.Join(tmp, widgetKit+".swiftmodule"),
+			"-emit-module-interface-path", filepath.Join(tmp, "out", widgetKit+".swiftinterface"))
+	}
 	if err := swiftc(widgetKit, widgetKit, libFiles, libArgs...); err != nil {
 		return compiledWidgets{}, err
 	}

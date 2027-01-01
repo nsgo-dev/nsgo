@@ -21,7 +21,7 @@ widgets:
 # apple: { app_group: group.dev.example.hello }  # l’App Group partagé, group.<id> par défaut
 ```
 
-`build` compile l'extension de widget Apple avec le compilateur Swift de Xcode ; Android dessine le même contenu en App Widgets. `name` et `description` peuvent être des clés de catalogue, pour les traduire.
+`build` compile l'extension de widget Apple avec le compilateur Swift de Xcode ; Android dessine le même contenu en App Widgets. `name` et `description` peuvent être des clés de catalogue, pour les traduire. Avec un build iOS `-embed`, le projet Xcode de l'hôte signe l'extension ([intégration](embedding.md#ios-et-tvos)).
 
 Une compilation Mac App Store demande `apple.app_group` et les profils `sign.macos_profile` et `sign.widgets_profile` ([stores](building/stores.md)).
 

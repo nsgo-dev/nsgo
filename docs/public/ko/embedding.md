@@ -56,6 +56,43 @@ view.register(component: "host.badge") { context in Badge(context) }
 - 호스트의 개인정보 매니페스트에 NSGo가 쓰는 API `CA92.1`, `C617.1`, `35F9.1`을 선언합니다(`-dynamic` 프레임워크는 자체적으로 가짐).
 - `base/terminal`을 쓰는 앱에는 `GhosttyVT.xcframework`도 **Embed & Sign**으로 필요합니다.
 
+### 위젯
+
+앱에 `widgets`나 실시간 현황이 있으면 iOS 빌드는 `<Name>Widgets`도 만듭니다. 그 안의 확장은 여러분의 타깃이 여러분의 번들 ID, 팀, App Group으로 서명합니다.
+
+1. **Widget Extension** 타깃을 추가하고 Xcode가 넣은 파일을 지웁니다.
+2. **Run Script** 단계를 하나만 둡니다: `"$SRCROOT/EmbeddedWidgets/copy-extension.sh"`.
+3. 다음 빌드 설정을 넣습니다.
+
+   ```
+   // The project
+   NSGO_APP_GROUP = group.com.example.host
+
+   // The widget extension target
+   INFOPLIST_FILE = EmbeddedWidgets/Widgets-Info.plist
+   CODE_SIGN_ENTITLEMENTS = EmbeddedWidgets/Widgets.entitlements
+   ENTITLEMENTS_DESTINATION = Signature
+   CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=iphonesimulator*] = NO
+   ENABLE_USER_SCRIPT_SANDBOXING = NO
+   ```
+
+4. 앱 타깃에도 같은 App Group을 주고, `App-Info.plist`의 항목을 앱의 Info.plist에 넣습니다.
+5. `NSGoWidgetKit.xcframework`를 앱 타깃에 **Embed & Sign**으로 추가합니다.
+6. 위젯과 실시간 현황에 버튼이 있으면 그 인텐트를 앱에 포함합니다. 이미 `AppIntentsPackage`가 있으면 거기에 추가합니다.
+
+   ```swift
+   import AppIntents
+   import NSGoWidgetKit
+
+   @available(iOS 17.0, *)
+   struct HostIntents: AppIntentsPackage {
+   	static var includedPackages: [any AppIntentsPackage.Type] { [NSGoWidgetIntents.self] }
+   }
+   ```
+
+- 위젯을 탭하면 항목의 링크로 앱이 열립니다. 링크에는 여러분의 URL 스킴을 쓰고 `view.send`로 뷰에 넘기세요.
+- Mac Catalyst에는 위젯이 없습니다. 타깃과 프레임워크를 iOS로 제한하세요.
+
 ## Android
 
 AAR를 추가하고 네이티브 라이브러리를 풀린 채로 둡니다.

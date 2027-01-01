@@ -56,6 +56,43 @@ view.register(component: "host.badge") { context in Badge(context) }
 - Le manifeste de confidentialité de l'hôte déclare les API qu'utilise NSGo : `CA92.1`, `C617.1` et `35F9.1` (un framework `-dynamic` porte le sien).
 - Une application qui utilise `base/terminal` demande aussi `GhosttyVT.xcframework`, avec **Embed & Sign**.
 
+### Widgets
+
+Pour une application avec des `widgets` ou des activités en direct, un build iOS écrit aussi `<Name>Widgets`. Une cible à vous signe l'extension qu'il contient, avec votre bundle ID, votre équipe et votre App Group :
+
+1. Ajoutez une cible **Widget Extension** et supprimez les fichiers que Xcode y met.
+2. Donnez-lui une seule phase **Run Script**, `"$SRCROOT/EmbeddedWidgets/copy-extension.sh"`.
+3. Définissez ces réglages de build :
+
+   ```
+   // The project
+   NSGO_APP_GROUP = group.com.example.host
+
+   // The widget extension target
+   INFOPLIST_FILE = EmbeddedWidgets/Widgets-Info.plist
+   CODE_SIGN_ENTITLEMENTS = EmbeddedWidgets/Widgets.entitlements
+   ENTITLEMENTS_DESTINATION = Signature
+   CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=iphonesimulator*] = NO
+   ENABLE_USER_SCRIPT_SANDBOXING = NO
+   ```
+
+4. Donnez aussi l'App Group à la cible de l'application, et à son Info.plist les entrées de `App-Info.plist`.
+5. Ajoutez `NSGoWidgetKit.xcframework` à la cible de l'application, avec **Embed & Sign**.
+6. Pour les boutons des widgets et des activités en direct, incluez leurs intents dans l'application ; si elle a déjà un `AppIntentsPackage`, ajoutez-les-y :
+
+   ```swift
+   import AppIntents
+   import NSGoWidgetKit
+
+   @available(iOS 17.0, *)
+   struct HostIntents: AppIntentsPackage {
+   	static var includedPackages: [any AppIntentsPackage.Type] { [NSGoWidgetIntents.self] }
+   }
+   ```
+
+- Un toucher ouvre votre application avec le lien de l'entrée, dans un schéma d'URL à vous ; transmettez-le avec `view.send`.
+- Mac Catalyst n'a pas de widgets : limitez la cible et le framework à iOS.
+
 ## Android
 
 Ajoutez l'AAR et gardez les bibliothèques natives extraites :

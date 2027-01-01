@@ -21,7 +21,7 @@ widgets:
 # apple: { app_group: group.dev.example.hello }  # the shared App Group, group.<id> by default
 ```
 
-`build` mengompilasi ekstensi widget Apple dengan compiler Swift dari Xcode; Android menggambar konten yang sama sebagai App Widget. `name` dan `description` bisa berupa kunci katalog, untuk diterjemahkan.
+`build` mengompilasi ekstensi widget Apple dengan compiler Swift dari Xcode; Android menggambar konten yang sama sebagai App Widget. `name` dan `description` bisa berupa kunci katalog, untuk diterjemahkan. Pada build `-embed` iOS, proyek Xcode host menandatangani ekstensi ([penyematan](embedding.md#ios-dan-tvos)).
 
 Build Mac App Store butuh `apple.app_group` dan profil `sign.macos_profile` dan `sign.widgets_profile` ([toko](building/stores.md)).
 

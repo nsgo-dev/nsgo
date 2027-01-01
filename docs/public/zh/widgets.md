@@ -21,7 +21,7 @@ widgets:
 # apple: { app_group: group.dev.example.hello }  # 共享 App Group，默认为 group.<id>
 ```
 
-`build` 用 Xcode 的 Swift 编译器编译 Apple 小组件扩展；Android 以应用小部件显示同样的内容。`name` 和 `description` 可以是文案键，用于翻译。
+`build` 用 Xcode 的 Swift 编译器编译 Apple 小组件扩展；Android 以应用小部件显示同样的内容。`name` 和 `description` 可以是文案键，用于翻译。iOS 的 `-embed` 构建把扩展交给宿主的 Xcode 工程签名（[嵌入](embedding.md#ios-与-tvos)）。
 
 Mac App Store 构建需要 `apple.app_group`，以及 `sign.macos_profile` 和 `sign.widgets_profile` 描述文件（[应用商店](building/stores.md)）。
 

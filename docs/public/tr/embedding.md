@@ -56,6 +56,43 @@ view.register(component: "host.badge") { context in Badge(context) }
 - Ana makinenin gizlilik manifesti NSGo'nun kullandığı API'leri bildirir: `CA92.1`, `C617.1` ve `35F9.1` (bir `-dynamic` framework kendisininkini taşır).
 - `base/terminal` kullanan bir uygulama ayrıca **Embed & Sign** ile `GhosttyVT.xcframework` gerektirir.
 
+### Widget'lar
+
+`widgets` ya da Canlı Etkinlikleri olan bir uygulama için iOS derlemesi `<Name>Widgets` klasörünü de yazar. İçindeki uzantıyı sizin bir hedefiniz, sizin paket kimliğiniz, ekibiniz ve App Group'unuzla imzalar:
+
+1. Bir **Widget Extension** hedefi ekleyin ve Xcode'un içine koyduğu dosyaları silin.
+2. Ona tek bir **Run Script** aşaması verin: `"$SRCROOT/EmbeddedWidgets/copy-extension.sh"`.
+3. Şu derleme ayarlarını yapın:
+
+   ```
+   // The project
+   NSGO_APP_GROUP = group.com.example.host
+
+   // The widget extension target
+   INFOPLIST_FILE = EmbeddedWidgets/Widgets-Info.plist
+   CODE_SIGN_ENTITLEMENTS = EmbeddedWidgets/Widgets.entitlements
+   ENTITLEMENTS_DESTINATION = Signature
+   CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=iphonesimulator*] = NO
+   ENABLE_USER_SCRIPT_SANDBOXING = NO
+   ```
+
+4. App Group'u uygulama hedefine de verin ve `App-Info.plist` girdilerini onun Info.plist'ine ekleyin.
+5. `NSGoWidgetKit.xcframework`'ü uygulama hedefine **Embed & Sign** ile ekleyin.
+6. Widget'lardaki ve Canlı Etkinliklerdeki düğmeler için intent'lerini uygulamaya katın; uygulamanın zaten bir `AppIntentsPackage`'i varsa oraya ekleyin:
+
+   ```swift
+   import AppIntents
+   import NSGoWidgetKit
+
+   @available(iOS 17.0, *)
+   struct HostIntents: AppIntentsPackage {
+   	static var includedPackages: [any AppIntentsPackage.Type] { [NSGoWidgetIntents.self] }
+   }
+   ```
+
+- Dokunma, uygulamanızı girdinin bağlantısıyla, sizin bir URL şemanızla açar; onu `view.send` ile iletin.
+- Mac Catalyst'te widget yoktur: hedefi ve framework'ü iOS ile sınırlayın.
+
 ## Android
 
 AAR'ı ekleyin ve yerel kitaplıkları açılmış halde tutun:

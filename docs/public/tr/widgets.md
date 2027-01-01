@@ -21,7 +21,7 @@ widgets:
 # apple: { app_group: group.dev.example.hello }  # the shared App Group, group.<id> by default
 ```
 
-`build`, Apple widget uzantısını Xcode'un Swift derleyicisiyle derler; Android aynı içeriği App Widget olarak çizer. `name` ve `description`, çevrilmeleri için katalog anahtarı olabilir.
+`build`, Apple widget uzantısını Xcode'un Swift derleyicisiyle derler; Android aynı içeriği App Widget olarak çizer. `name` ve `description`, çevrilmeleri için katalog anahtarı olabilir. iOS `-embed` derlemesinde uzantıyı ana makinenin Xcode projesi imzalar ([gömme](embedding.md#ios-ve-tvos)).
 
 Bir Mac App Store derlemesi `apple.app_group` ile `sign.macos_profile` ve `sign.widgets_profile` profillerini gerektirir ([mağazalar](building/stores.md)).
 

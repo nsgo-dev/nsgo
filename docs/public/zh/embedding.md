@@ -59,6 +59,43 @@ view.register(component: "host.badge") { context in Badge(context) }
 - 一个进程只能有一份 Go 运行时。宿主如果已经链接了一个 Go 静态库，改为在应用的 main 包里引入那个库的导出包，让 `NSGoStart` 和宿主自己的导出都来自这一个 framework。
 - 使用 `base/terminal` 的应用还需要 `GhosttyVT.xcframework`，选择 **Embed & Sign**。
 
+### 小组件
+
+应用有 `widgets` 或实时活动时，iOS 构建还会写出 `<Name>Widgets`。其中的扩展由你自己的 target 签名，用你的 Bundle ID、团队和 App Group：
+
+1. 添加一个 **Widget Extension** target，删掉 Xcode 在其中生成的文件。
+2. 只给它一个 **Run Script** 阶段：`"$SRCROOT/EmbeddedWidgets/copy-extension.sh"`。
+3. 设置这些构建设置：
+
+   ```
+   // The project
+   NSGO_APP_GROUP = group.com.example.host
+
+   // The widget extension target
+   INFOPLIST_FILE = EmbeddedWidgets/Widgets-Info.plist
+   CODE_SIGN_ENTITLEMENTS = EmbeddedWidgets/Widgets.entitlements
+   ENTITLEMENTS_DESTINATION = Signature
+   CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=iphonesimulator*] = NO
+   ENABLE_USER_SCRIPT_SANDBOXING = NO
+   ```
+
+4. 给应用 target 也加上该 App Group，并把 `App-Info.plist` 的条目放进它的 Info.plist。
+5. 把 `NSGoWidgetKit.xcframework` 添加到应用 target，选择 **Embed & Sign**。
+6. 小组件和实时活动里有按钮时，把它们的 intent 包含进应用；应用已有 `AppIntentsPackage` 就加到其中：
+
+   ```swift
+   import AppIntents
+   import NSGoWidgetKit
+
+   @available(iOS 17.0, *)
+   struct HostIntents: AppIntentsPackage {
+   	static var includedPackages: [any AppIntentsPackage.Type] { [NSGoWidgetIntents.self] }
+   }
+   ```
+
+- 点按小组件会用条目的链接打开你的应用，链接要用你自己的 URL scheme；用 `view.send` 转给视图。
+- Mac Catalyst 没有小组件：把这个 target 和 framework 限制为 iOS。
+
 ## Android
 
 添加 AAR，并保持原生库解压：

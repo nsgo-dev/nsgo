@@ -56,6 +56,43 @@ view.register(component: "host.badge") { context in Badge(context) }
 - Манифест конфиденциальности хоста объявляет API, которые использует NSGo: `CA92.1`, `C617.1` и `35F9.1` (framework с `-dynamic` несёт свой).
 - Приложению с `base/terminal` также нужен `GhosttyVT.xcframework` с **Embed & Sign**.
 
+### Виджеты
+
+Для приложения с `widgets` или Live Activities сборка iOS пишет ещё и `<Name>Widgets`. Расширение из неё подписывает ваша цель, с вашими bundle ID, командой и App Group:
+
+1. Добавьте цель **Widget Extension** и удалите файлы, которые Xcode в неё положил.
+2. Дайте ей одну фазу **Run Script**: `"$SRCROOT/EmbeddedWidgets/copy-extension.sh"`.
+3. Задайте эти настройки сборки:
+
+   ```
+   // The project
+   NSGO_APP_GROUP = group.com.example.host
+
+   // The widget extension target
+   INFOPLIST_FILE = EmbeddedWidgets/Widgets-Info.plist
+   CODE_SIGN_ENTITLEMENTS = EmbeddedWidgets/Widgets.entitlements
+   ENTITLEMENTS_DESTINATION = Signature
+   CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=iphonesimulator*] = NO
+   ENABLE_USER_SCRIPT_SANDBOXING = NO
+   ```
+
+4. Дайте App Group и цели приложения, а в её Info.plist внесите записи из `App-Info.plist`.
+5. Добавьте `NSGoWidgetKit.xcframework` в цель приложения с **Embed & Sign**.
+6. Для кнопок в виджетах и Live Activities включите их интенты в приложение; если в нём уже есть `AppIntentsPackage`, добавьте их туда:
+
+   ```swift
+   import AppIntents
+   import NSGoWidgetKit
+
+   @available(iOS 17.0, *)
+   struct HostIntents: AppIntentsPackage {
+   	static var includedPackages: [any AppIntentsPackage.Type] { [NSGoWidgetIntents.self] }
+   }
+   ```
+
+- Нажатие открывает ваше приложение по ссылке записи, в вашей схеме URL; передайте её через `view.send`.
+- На Mac Catalyst виджетов нет: ограничьте цель и фреймворк платформой iOS.
+
 ## Android
 
 Добавьте AAR и оставьте нативные библиотеки распакованными:

@@ -56,6 +56,43 @@ view.register(component: "host.badge") { context in Badge(context) }
 - Manifest quyền riêng tư của host khai báo các API mà NSGo dùng: `CA92.1`, `C617.1` và `35F9.1` (framework `-dynamic` mang manifest riêng).
 - Ứng dụng dùng `base/terminal` cũng cần `GhosttyVT.xcframework`, với **Embed & Sign**.
 
+### Widget
+
+Với ứng dụng có `widgets` hoặc Hoạt động trực tiếp, bản build iOS còn ghi ra `<Name>Widgets`. Một target của bạn ký phần mở rộng trong đó, bằng bundle ID, đội và App Group của bạn:
+
+1. Thêm một target **Widget Extension** và xóa các tệp Xcode đặt trong đó.
+2. Cho nó đúng một giai đoạn **Run Script**, `"$SRCROOT/EmbeddedWidgets/copy-extension.sh"`.
+3. Đặt các thiết lập build này:
+
+   ```
+   // The project
+   NSGO_APP_GROUP = group.com.example.host
+
+   // The widget extension target
+   INFOPLIST_FILE = EmbeddedWidgets/Widgets-Info.plist
+   CODE_SIGN_ENTITLEMENTS = EmbeddedWidgets/Widgets.entitlements
+   ENTITLEMENTS_DESTINATION = Signature
+   CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=iphonesimulator*] = NO
+   ENABLE_USER_SCRIPT_SANDBOXING = NO
+   ```
+
+4. Cho target ứng dụng cùng App Group đó, và đưa các mục của `App-Info.plist` vào Info.plist của nó.
+5. Thêm `NSGoWidgetKit.xcframework` vào target ứng dụng, với **Embed & Sign**.
+6. Với nút trong widget và Hoạt động trực tiếp, đưa intent của chúng vào ứng dụng; nếu đã có `AppIntentsPackage` thì thêm vào đó:
+
+   ```swift
+   import AppIntents
+   import NSGoWidgetKit
+
+   @available(iOS 17.0, *)
+   struct HostIntents: AppIntentsPackage {
+   	static var includedPackages: [any AppIntentsPackage.Type] { [NSGoWidgetIntents.self] }
+   }
+   ```
+
+- Chạm vào widget mở ứng dụng của bạn bằng liên kết của mục, theo một URL scheme của bạn; chuyển nó đi bằng `view.send`.
+- Mac Catalyst không có widget: giới hạn target và framework ở iOS.
+
 ## Android
 
 Thêm AAR và giữ thư viện native ở dạng giải nén:

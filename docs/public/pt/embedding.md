@@ -56,6 +56,43 @@ view.register(component: "host.badge") { context in Badge(context) }
 - O manifesto de privacidade do host declara as APIs que o NSGo usa: `CA92.1`, `C617.1` e `35F9.1` (um framework `-dynamic` leva o seu).
 - Um app que usa `base/terminal` também precisa de `GhosttyVT.xcframework`, com **Embed & Sign**.
 
+### Widgets
+
+Para um app com `widgets` ou Atividades ao Vivo, um build de iOS também grava `<Name>Widgets`. Um target seu assina a extensão que está nele, com o seu bundle ID, a sua equipe e o seu App Group:
+
+1. Adicione um target **Widget Extension** e apague os arquivos que o Xcode põe nele.
+2. Dê a ele uma única fase **Run Script**, `"$SRCROOT/EmbeddedWidgets/copy-extension.sh"`.
+3. Defina estas configurações de build:
+
+   ```
+   // The project
+   NSGO_APP_GROUP = group.com.example.host
+
+   // The widget extension target
+   INFOPLIST_FILE = EmbeddedWidgets/Widgets-Info.plist
+   CODE_SIGN_ENTITLEMENTS = EmbeddedWidgets/Widgets.entitlements
+   ENTITLEMENTS_DESTINATION = Signature
+   CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=iphonesimulator*] = NO
+   ENABLE_USER_SCRIPT_SANDBOXING = NO
+   ```
+
+4. Dê o App Group também ao target do app, e ao Info.plist dele as entradas de `App-Info.plist`.
+5. Adicione `NSGoWidgetKit.xcframework` ao target do app, com **Embed & Sign**.
+6. Para botões em widgets e Atividades ao Vivo, inclua os intents deles no app; se ele já tem um `AppIntentsPackage`, acrescente-os ali:
+
+   ```swift
+   import AppIntents
+   import NSGoWidgetKit
+
+   @available(iOS 17.0, *)
+   struct HostIntents: AppIntentsPackage {
+   	static var includedPackages: [any AppIntentsPackage.Type] { [NSGoWidgetIntents.self] }
+   }
+   ```
+
+- Um toque abre o seu app com o link da entrada, em um esquema de URL seu; repasse-o com `view.send`.
+- O Mac Catalyst não tem widgets: limite o target e o framework ao iOS.
+
 ## Android
 
 Adicione o AAR e mantenha as bibliotecas nativas extraídas:

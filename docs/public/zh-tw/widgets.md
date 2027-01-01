@@ -21,7 +21,7 @@ widgets:
 # apple: { app_group: group.dev.example.hello }  # 共享 App Group，預設為 group.<id>
 ```
 
-`build` 用 Xcode 的 Swift 編譯器編譯 Apple 小工具擴充；Android 以應用程式小部分顯示同樣的內容。`name` 和 `description` 可以是文字鍵，用於翻譯。
+`build` 用 Xcode 的 Swift 編譯器編譯 Apple 小工具擴充；Android 以應用程式小部分顯示同樣的內容。`name` 和 `description` 可以是文字鍵，用於翻譯。iOS 的 `-embed` 建置把擴充功能交給宿主的 Xcode 專案簽署（[嵌入](embedding.md#ios-與-tvos)）。
 
 Mac App Store 建置需要 `apple.app_group`，以及 `sign.macos_profile` 和 `sign.widgets_profile` 描述檔案（[應用程式商店](building/stores.md)）。
 

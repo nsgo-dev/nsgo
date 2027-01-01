@@ -56,6 +56,43 @@ view.register(component: "host.badge") { context in Badge(context) }
 - Manifest privasi host mendeklarasikan API yang dipakai NSGo: `CA92.1`, `C617.1`, dan `35F9.1` (framework `-dynamic` membawa miliknya sendiri).
 - Aplikasi yang memakai `base/terminal` juga butuh `GhosttyVT.xcframework`, dengan **Embed & Sign**.
 
+### Widget
+
+Untuk aplikasi dengan `widgets` atau Aktivitas Langsung, build iOS juga menulis `<Name>Widgets`. Target milik Anda menandatangani ekstensi di dalamnya, dengan bundle ID, tim, dan App Group Anda:
+
+1. Tambahkan target **Widget Extension** dan hapus berkas yang ditaruh Xcode di dalamnya.
+2. Beri satu fase **Run Script** saja, `"$SRCROOT/EmbeddedWidgets/copy-extension.sh"`.
+3. Atur build setting ini:
+
+   ```
+   // The project
+   NSGO_APP_GROUP = group.com.example.host
+
+   // The widget extension target
+   INFOPLIST_FILE = EmbeddedWidgets/Widgets-Info.plist
+   CODE_SIGN_ENTITLEMENTS = EmbeddedWidgets/Widgets.entitlements
+   ENTITLEMENTS_DESTINATION = Signature
+   CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=iphonesimulator*] = NO
+   ENABLE_USER_SCRIPT_SANDBOXING = NO
+   ```
+
+4. Beri App Group itu juga pada target aplikasi, dan masukkan entri `App-Info.plist` ke Info.plist-nya.
+5. Tambahkan `NSGoWidgetKit.xcframework` ke target aplikasi, dengan **Embed & Sign**.
+6. Untuk tombol di widget dan Aktivitas Langsung, sertakan intent-nya dalam aplikasi; jika sudah ada `AppIntentsPackage`, tambahkan di sana:
+
+   ```swift
+   import AppIntents
+   import NSGoWidgetKit
+
+   @available(iOS 17.0, *)
+   struct HostIntents: AppIntentsPackage {
+   	static var includedPackages: [any AppIntentsPackage.Type] { [NSGoWidgetIntents.self] }
+   }
+   ```
+
+- Ketukan membuka aplikasi Anda dengan tautan entri, dalam skema URL milik Anda; teruskan dengan `view.send`.
+- Mac Catalyst tidak mendapat widget: batasi target dan framework ke iOS.
+
 ## Android
 
 Tambahkan AAR dan biarkan pustaka native tetap terekstrak:

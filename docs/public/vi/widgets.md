@@ -21,7 +21,7 @@ widgets:
 # apple: { app_group: group.dev.example.hello }  # the shared App Group, group.<id> by default
 ```
 
-`build` biên dịch phần mở rộng widget của Apple bằng trình biên dịch Swift của Xcode; Android vẽ cùng nội dung dưới dạng App Widget. `name` và `description` có thể là khóa catalog, để dịch chúng.
+`build` biên dịch phần mở rộng widget của Apple bằng trình biên dịch Swift của Xcode; Android vẽ cùng nội dung dưới dạng App Widget. `name` và `description` có thể là khóa catalog, để dịch chúng. Với bản build `-embed` cho iOS, dự án Xcode của host ký phần mở rộng ([nhúng](embedding.md#ios-và-tvos)).
 
 Bản build cho Mac App Store cần `apple.app_group` và các profile `sign.macos_profile` và `sign.widgets_profile` ([cửa hàng](building/stores.md)).
 

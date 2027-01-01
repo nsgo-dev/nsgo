@@ -79,6 +79,23 @@ The host's theme overrides are `core.Tokens`: CSS colors by role name, `Values` 
 - purego returns no floats from methods, so the text size is a setter, `setFontScale:`.
 - Catalyst is GOOS=darwin built with the `ios` tag, as gomobile builds it, so the iOS backend serves it. AppKit's threads drop the signal stack Go's preemption signal needs, so its slices link with `asyncpreemptoff=1`.
 
+### Widgets
+
+An app with widgets or Live Activities also gets `<name>Widgets` from `embed_widgets.go`, whose extension the host signs as its own. Xcode registers, provisions and re-signs for the App Store only what a target makes, so the host adds an extension target and the directory holds what fills it in, as the tool's own signing project does for devices ([tool](tool.md#widgets)). Nothing in it names the app's ID or group: each value of the host's is a build setting, its bundle ID, name and versions Xcode's own, the app group `NSGO_APP_GROUP`.
+
+| Part | What the host does with it |
+| --- | --- |
+| `iphoneos/Widgets.appex`, `iphonesimulator/Widgets.appex` | `copy-extension.sh` copies the platform's into the target's product; they have no Info.plist, and the simulator's joins arm64 and x86_64 |
+| `copy-extension.sh` | The target's only build phase; it stops the build on a missing platform, `NSGO_APP_GROUP` or simulator signing setting |
+| `Widgets-Info.plist`, `Widgets.entitlements` | The target's `INFOPLIST_FILE` and `CODE_SIGN_ENTITLEMENTS` |
+| `App-Info.plist` | The entries package `widget` reads in the host app's Info.plist (`widgetPlist`) |
+| `NSGoWidgetKit.xcframework` | The library of Swift, embedded in the app, with its Swift interface and its intents' metadata |
+
+- For the simulator Xcode puts entitlements into the executable as it links, and signs without them. The target links nothing, so `ENTITLEMENTS_DESTINATION = Signature` has Xcode sign with them, and `CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO` keeps its `application-identifier` out, which macOS refuses in an ad hoc signature: the extension would never start. The script cannot sign instead, as Xcode writes the Info.plist after it.
+- A button's intent runs in the app only when the app's own App Intents metadata names it, and Xcode writes that itself, removing what the host copies in. So the library is a module here (`widgetTarget.module`) whose `NSGoWidgetIntents` the host includes in an `AppIntentsPackage`, beside intents of its own. With the metadata in the framework alone, a press on iOS 27 reached nothing.
+- The app's own `intents` are left out: Siri and Shortcuts would name them as the host's.
+- `-slices` chooses the platforms here too. Mac Catalyst has no extension.
+
 ## Android
 
 `nsgo build -embed -target android_arm64` (or `android_x64`) writes `<name>.aar`: the Java runtime as `classes.jar`, which `runtime/build.sh` builds beside `classes.dex`, the app's executable as `jni/<abi>/libnsgo.so`, its resources as assets and a library manifest asking for extracted native libraries and naming the clipboard's provider after the host's `applicationId`. An app's widgets add the receivers, component names and resources an APK gives them, as `res/` sources the host's aapt2 compiles and R.txt lists, and a class per kind in `classes.jar` extending the runtime's `AppWidgets`, which the tool writes as a class file of one constructor: an APK's `NsgoComponents` factory would conflict with the host's own, such as AndroidX's. A kind keeps its component name in both packages, so placed widgets survive a move between them. The runtime finds the widget layouts by name, so `res/raw/nsgo_widgets_keep.xml` keeps them from the host's resource shrinker. A widget's tap opens the activity the host names in the application's `dev.oneo.nsgo.widget.activity` meta-data, or else its launcher activity, as the host declares no `NsgoActivity`; with neither, the runtime logs a warning. A bundled runtime whose `AppWidgets` is final, as every runtime before embedded widgets is, makes the tool warn and leave the widgets out, so such builds work as they did before.

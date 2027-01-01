@@ -56,6 +56,43 @@ view.register(component: "host.badge") { context in Badge(context) }
 - ホストのプライバシーマニフェストに NSGo が使う API `CA92.1`、`C617.1`、`35F9.1` を宣言します（`-dynamic` のフレームワークは自分で持ちます）。
 - `base/terminal` を使うアプリには `GhosttyVT.xcframework` も **Embed & Sign** で必要です。
 
+### ウィジェット
+
+アプリに `widgets` かライブアクティビティがあると、iOS のビルドは `<Name>Widgets` も書き出します。中の拡張は、あなたのターゲットがあなたのバンドル ID、チーム、App Group で署名します。
+
+1. **Widget Extension** ターゲットを加え、Xcode が入れたファイルを削除します。
+2. **Run Script** フェーズを一つだけ加えます：`"$SRCROOT/EmbeddedWidgets/copy-extension.sh"`。
+3. 次のビルド設定を入れます。
+
+   ```
+   // The project
+   NSGO_APP_GROUP = group.com.example.host
+
+   // The widget extension target
+   INFOPLIST_FILE = EmbeddedWidgets/Widgets-Info.plist
+   CODE_SIGN_ENTITLEMENTS = EmbeddedWidgets/Widgets.entitlements
+   ENTITLEMENTS_DESTINATION = Signature
+   CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=iphonesimulator*] = NO
+   ENABLE_USER_SCRIPT_SANDBOXING = NO
+   ```
+
+4. アプリのターゲットにも同じ App Group を加え、`App-Info.plist` の項目をその Info.plist に入れます。
+5. `NSGoWidgetKit.xcframework` をアプリのターゲットに **Embed & Sign** で加えます。
+6. ウィジェットやライブアクティビティにボタンがある場合は、そのインテントをアプリに含めます。`AppIntentsPackage` がすでにあれば、そこに加えます。
+
+   ```swift
+   import AppIntents
+   import NSGoWidgetKit
+
+   @available(iOS 17.0, *)
+   struct HostIntents: AppIntentsPackage {
+   	static var includedPackages: [any AppIntentsPackage.Type] { [NSGoWidgetIntents.self] }
+   }
+   ```
+
+- タップすると、エントリーのリンクでアプリが開きます。リンクにはあなたの URL スキームを使い、`view.send` でビューに渡します。
+- Mac Catalyst にウィジェットはありません。ターゲットとフレームワークを iOS に限ってください。
+
 ## Android
 
 AAR を加え、ネイティブライブラリを展開したままにします。

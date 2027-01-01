@@ -21,7 +21,7 @@ widgets:
 # apple: { app_group: group.dev.example.hello }  # the shared App Group, group.<id> by default
 ```
 
-`build`는 Apple 위젯 확장을 Xcode의 Swift 컴파일러로 컴파일하고, Android는 같은 내용을 앱 위젯으로 보여 줍니다. `name`과 `description`은 번역을 위해 카탈로그 키로 쓸 수 있습니다.
+`build`는 Apple 위젯 확장을 Xcode의 Swift 컴파일러로 컴파일하고, Android는 같은 내용을 앱 위젯으로 보여 줍니다. `name`과 `description`은 번역을 위해 카탈로그 키로 쓸 수 있습니다. iOS `-embed` 빌드의 확장은 호스트의 Xcode 프로젝트가 서명합니다 ([임베드](embedding.md#ios와-tvos)).
 
 Mac App Store 빌드에는 `apple.app_group`과 `sign.macos_profile`, `sign.widgets_profile` 프로필이 필요합니다([스토어](building/stores.md)).
 

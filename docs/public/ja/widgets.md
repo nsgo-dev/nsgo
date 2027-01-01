@@ -21,7 +21,7 @@ widgets:
 # apple: { app_group: group.dev.example.hello }  # 共有 App Group（デフォルトは group.<id>）
 ```
 
-`build` は Apple のウィジェット拡張を Xcode の Swift コンパイラでコンパイルし、Android は同じ内容をアプリウィジェットとして表示します。`name` と `description` は翻訳のためにカタログのキーにできます。
+`build` は Apple のウィジェット拡張を Xcode の Swift コンパイラでコンパイルし、Android は同じ内容をアプリウィジェットとして表示します。`name` と `description` は翻訳のためにカタログのキーにできます。iOS の `-embed` ビルドでは、拡張の署名はホストの Xcode プロジェクトが行います（[埋め込み](embedding.md#ios-と-tvos)）。
 
 Mac App Store のビルドには `apple.app_group` と、`sign.macos_profile` と `sign.widgets_profile` のプロファイルが必要です（[ストア](building/stores.md)）。
 
