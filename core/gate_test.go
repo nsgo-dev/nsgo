@@ -127,6 +127,8 @@ var gated = map[string]service{
 	"CanReadFrontmostApp":           serviceFrontmostApp,
 	"IdleTime":                      serviceIdleTime,
 	"CanReadIdleTime":               serviceIdleTime,
+	"WatchIdle":                     serviceIdleTime,
+	"CanWatchIdle":                  serviceIdleTime,
 	"CursorPoint":                   serviceCursorPoint,
 	"WatchPointer":                  serviceWatchPointer,
 	"CanWatchPointer":               serviceWatchPointer,

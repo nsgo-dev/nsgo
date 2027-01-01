@@ -856,6 +856,7 @@ func ContractDeterministicFallbacks(t *testing.T, opts ...Option) {
 		_ = envSnap.CanRecognizeSpeech()
 		_ = envSnap.CanLockPointer()
 		_ = cx.CanWatchPointer()
+		_ = cx.CanWatchIdle()
 		_ = envSnap.CanLookUp()
 		_ = envSnap.CanQuickLook()
 		_ = envSnap.CanRequestReview()

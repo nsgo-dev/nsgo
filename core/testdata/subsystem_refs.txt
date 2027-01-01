@@ -1159,6 +1159,7 @@ Tree.surfaceEvent NotificationResponse.NotificationID
 Tree.surfaceEvent NotificationResponse.Text
 Tree.surfaceEvent Scope.setAddressValue
 Tree.surfaceEvent Tree.answer
+Tree.surfaceEvent Tree.idleCrossed
 Tree.surfaceEvent Tree.pageAddressChanged
 Tree.surfaceEvent pointerEventFromDriver
 Tree.surfaceEvent runtime.dragSessionEnd

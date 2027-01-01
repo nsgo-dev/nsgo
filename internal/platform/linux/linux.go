@@ -1641,6 +1641,7 @@ func (w *window) shutdown(forced bool) {
 	}
 	w.closeHotKeys()
 	w.stopPointerWatch()
+	w.stopIdleWatches()
 
 	if fn, ok := linuxFilePickerClose.Get(); ok {
 		fn(w)
@@ -2070,6 +2071,9 @@ func (w *window) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemIdleTime:
 			w.idleTimeItem(it.Count)
+			continue
+		case driver.ItemWatchIdle:
+			w.setIdleWatch(it.Count, it.On, it.Time)
 			continue
 		case driver.ItemWatchPointer:
 			w.setPointerWatch(it.On)

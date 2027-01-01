@@ -119,10 +119,11 @@ type Env struct {
 	dynamic *Signal[*DynamicColors]
 
 	launchedAtLogin *Signal[bool]
-	// frontmost is the application in front, and canReadFrontmost says the platform follows it, which only Scope.FrontmostApp and Scope.CanReadFrontmostApp read, as Access holds them; canReadIdleTime says the platform answers the user's idle time, which only Scope.IdleTime and Scope.CanReadIdleTime read; canWatchPointer says the platform observes global pointer events, which only Scope.WatchPointer and Scope.CanWatchPointer read.
+	// frontmost is the application in front, and canReadFrontmost says the platform follows it, which only Scope.FrontmostApp and Scope.CanReadFrontmostApp read, as Access holds them; canReadIdleTime says the platform answers the user's idle time, which only Scope.IdleTime and Scope.CanReadIdleTime read; canWatchIdle says the platform says itself when the user goes idle, which only Scope.WatchIdle and Scope.CanWatchIdle read; canWatchPointer says the platform observes global pointer events, which only Scope.WatchPointer and Scope.CanWatchPointer read.
 	frontmost         *Signal[FrontmostAppInfo]
 	canReadFrontmost  *Signal[bool]
 	canReadIdleTime   *Signal[bool]
+	canWatchIdle      *Signal[bool]
 	canWatchPointer   *Signal[bool]
 	canStartDrag      *Signal[bool]
 	customCursor      *Signal[bool]
@@ -275,6 +276,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		frontmost:                 NewSignal(cx, FrontmostAppInfo{}),
 		canReadFrontmost:          f(),
 		canReadIdleTime:           f(),
+		canWatchIdle:              f(),
 		canWatchPointer:           f(),
 		canStartDrag:              f(),
 		customCursor:              f(),
@@ -476,6 +478,7 @@ func (e *Env) set(v Environment) {
 	e.launchedAtLogin.Set(v.LaunchedAtLogin)
 	e.canReadFrontmost.Set(v.CanReadFrontmostApp)
 	e.canReadIdleTime.Set(v.CanReadIdleTime && !v.Simulated)
+	e.canWatchIdle.Set(v.CanWatchIdle && !v.Simulated)
 	e.canWatchPointer.Set(v.CanWatchPointer && !v.Simulated)
 	e.canStartDrag.Set(supportsDragSession(v))
 	e.customCursor.Set(supportsCustomCursor(v))

@@ -1647,6 +1647,8 @@ func (a *App) apply(b *driver.MountBatch) {
 		case driver.ItemIdleTime:
 			d, ok := a.idleTime()
 			a.post(driver.Event{Kind: driver.EventIdleTime, Count: it.Count, Duration: d, Finished: ok})
+		case driver.ItemWatchIdle:
+			a.watchIdle(it.Count, it.On, it.Time)
 		case driver.ItemSetLaunchAtLogin:
 			// Nothing answers it: the app asks afterwards.
 			a.answerer(it.Count)

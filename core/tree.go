@@ -181,6 +181,8 @@ type Tree struct {
 	alerts map[uint32]alertWait
 	waits  map[uint32]wait
 	auths  map[uint32]*authSession // the auth sessions waiting for the platform
+	// idleWatches hears each idle watch the platform keeps for the app (Scope.WatchIdle).
+	idleWatches map[uint32]func(idle bool)
 	// backgroundTime ends each background time hold the app keeps as the system takes it back (backgroundtime.go).
 	backgroundTime map[uint32]func()
 	imageInfos     map[uint32]imageInfoWait

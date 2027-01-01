@@ -249,6 +249,7 @@ var itemSpecs = [256]itemSpec{
 	ItemPointerLock:        {DomainInput, payloadNone},
 	ItemIdleTime:           {DomainInput, payloadNone},
 	ItemWatchPointer:       {DomainInput, payloadNone},
+	ItemWatchIdle:          {DomainInput, payloadNone},
 	ItemStartDrag:          {DomainInput, payloadDragSessionConfig},
 	ItemCancelDrag:         {DomainInput, payloadDragSessionConfig},
 	ItemEditCommand:        {DomainInput, payloadNone},

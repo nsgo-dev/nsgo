@@ -523,6 +523,8 @@ const (
 	ItemFocusStart
 	// ItemSaveVideo is ItemSaveFile targeting the video library on Android's pipe.
 	ItemSaveVideo
+	// ItemWatchIdle has the platform say with EventIdleWatch Count when the user has made no input in any app for Time and when they make one again (On), or ends watch Count. Sent only where Environment.CanWatchIdle is set.
+	ItemWatchIdle
 )
 
 // EditAction is an editing action of an input's edit menus (ItemEditMenu, EventEditAction, ItemEditCommand), and a bitmask of them, such as the actions an input's EventContextMenu reports it can take.
@@ -743,7 +745,7 @@ type MountItem struct {
 	Point       Point         // ItemScrollTo
 	Selection   TextRange     // ItemSelection
 	Events      EventMask     // ItemEvents
-	Time        time.Duration // ItemVideoSeek
+	Time        time.Duration // ItemVideoSeek, ItemWatchIdle
 	OffscreenID uint64        // ItemReleaseOffscreen
 	Bytes       int64         // ItemImageCacheLimit
 	ID          NodeID

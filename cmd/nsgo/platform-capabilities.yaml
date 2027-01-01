@@ -283,6 +283,7 @@ domains:
       - ItemStartDrag
       - ItemCancelDrag
       - ItemIdleTime
+      - ItemWatchIdle
       - ItemHaptic
       - ItemHapticPattern
     targets:
@@ -307,8 +308,8 @@ domains:
         notes: Full mouse, touch, touchpad scroll, pinch, keymaps, global hotkeys, pointer lock/watch, cursor point, and idle time; haptics are absent on desktop hardware and degrade to no-ops.
       linux:
         status: partial
-        notes: Full GTK 4 mouse, touch, keymaps, and pointer lock; global pointer watch and cursor point are X11-only (Wayland protocols forbid global pointer snooping), idle time depends on GNOME/KDE/XScreenSaver, and haptics are absent.
-        fallback: Env.CanWatchPointer, Env.CanReadIdleTime, and Env.CanLockPointer accurately reflect session capabilities; unsupported requests answer cleanly without blocking.
+        notes: Full GTK 4 mouse, touch, keymaps, and pointer lock; global pointer watch and cursor point are X11-only (Wayland protocols forbid global pointer snooping), idle time depends on GNOME/KDE/XScreenSaver (other Wayland compositors may only say when the user goes idle and returns), and haptics are absent.
+        fallback: Env.CanWatchPointer, Env.CanReadIdleTime, Env.CanWatchIdle, and Env.CanLockPointer accurately reflect session capabilities; unsupported requests answer cleanly without blocking.
       web:
         status: partial
         notes: Full DOM pointer/touch/wheel/keyboard events, Pointer Lock API, and basic vibration where browsers allow it; global desktop hotkeys, cross-app cursor point, global pointer watch, and OS idle time are unavailable in browser sandboxes.
@@ -2342,8 +2343,8 @@ symbols:
     symbol: WatchIdle
     kind: func
     domain: gestures_and_input
-    item: ItemIdleTime
-    guards: [desktop.CanReadIdleTime, Scope.CanReadIdleTime]
+    item: ItemWatchIdle
+    guards: [desktop.CanWatchIdle, Scope.CanWatchIdle, desktop.CanReadIdleTime, Scope.CanReadIdleTime]
     targets:
       ios: unsupported
       tvos: unsupported
@@ -2362,6 +2363,24 @@ symbols:
     domain: gestures_and_input
     item: ItemIdleTime
     guards: [desktop.CanReadIdleTime, Scope.CanReadIdleTime]
+    targets:
+      ios: unsupported
+      tvos: unsupported
+      watchos: unsupported
+      android: unsupported
+      linux: partial
+      web: unsupported
+      tui: unsupported
+      miniprogram: unsupported
+      minigame: unsupported
+      harmonyos: unsupported
+  - package: core
+    symbol: Scope
+    member: WatchIdle
+    kind: method
+    domain: gestures_and_input
+    item: ItemWatchIdle
+    guards: [desktop.CanWatchIdle, Scope.CanWatchIdle]
     targets:
       ios: unsupported
       tvos: unsupported

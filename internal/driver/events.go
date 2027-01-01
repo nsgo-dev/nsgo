@@ -456,6 +456,8 @@ const (
 	// normalized progress in [0, 1] (>= 1.0 armed), and Finished is true on
 	// GestureEnded when committed. It names no view and has no EventMask bit.
 	EventSwipeNav
+	// EventIdleWatch reports for ItemWatchIdle Count that the user went idle (Finished) or made an input again. It names no view and has no EventMask bit.
+	EventIdleWatch
 )
 
 // KeyMoveKind describes how a scroll key moves along a scroll view's axis

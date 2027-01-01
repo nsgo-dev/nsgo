@@ -860,6 +860,8 @@ type App struct {
 	// lastInput is when the user last made an input, which SetIdleTime sets; idleTimeSet says it did.
 	lastInput   time.Time
 	idleTimeSet bool
+	// idleWatches are the idle watches the app keeps under an environment whose CanWatchIdle a test set.
+	idleWatches map[uint32]*idleWatch
 	// watchingPointer is whether the app currently has ItemWatchPointer active.
 	watchingPointer bool
 	// textEngine measures text; core.ApproxTextEngine when nil.

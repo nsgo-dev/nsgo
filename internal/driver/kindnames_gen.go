@@ -162,6 +162,7 @@ var itemKindNames = map[ItemKind]string{
 	ItemTextLoupe:               "ItemTextLoupe",
 	ItemFocusStart:              "ItemFocusStart",
 	ItemSaveVideo:               "ItemSaveVideo",
+	ItemWatchIdle:               "ItemWatchIdle",
 }
 
 // String returns the kind's name, as a log or an event prints it.
@@ -318,6 +319,7 @@ var eventKindNames = map[EventKind]string{
 	EventBackgroundTimeExpired: "EventBackgroundTimeExpired",
 	EventForward:               "EventForward",
 	EventSwipeNav:              "EventSwipeNav",
+	EventIdleWatch:             "EventIdleWatch",
 }
 
 // String returns the kind's name, as a log or an event prints it.

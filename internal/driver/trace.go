@@ -153,6 +153,7 @@ var itemNames = map[ItemKind]string{
 	ItemIdleTime:          "idle-time",
 	ItemAgeRange:          "age-range",
 	ItemWatchPointer:      "watch-pointer",
+	ItemWatchIdle:         "watch-idle",
 	ItemEditMenu:          "edit-menu",
 	ItemTextLoupe:         "text-loupe",
 	ItemFocusStart:        "focus-start",

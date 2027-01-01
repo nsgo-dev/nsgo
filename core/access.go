@@ -105,7 +105,7 @@ const (
 	AccessServiceDiscovery = "serviceDiscovery"
 	// AccessCursorPoint is the pointer position outside the app's windows (desktop.CursorPoint).
 	AccessCursorPoint = "cursorPoint"
-	// AccessIdleTime is the time since the user's last input in any app (desktop.IdleTime, desktop.CanReadIdleTime and desktop.WatchIdle), as it says whether the user is at the computer.
+	// AccessIdleTime is the time since the user's last input in any app (desktop.IdleTime, desktop.CanReadIdleTime, desktop.WatchIdle and desktop.CanWatchIdle), as it says whether the user is at the computer.
 	AccessIdleTime = "idleTime"
 	// AccessWatchPointer is observing pointer events across other apps (desktop.WatchPointer and desktop.CanWatchPointer).
 	AccessWatchPointer = "watchPointer"
