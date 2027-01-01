@@ -700,6 +700,14 @@ func runCoveredHoverTargetProcess(t *testing.T) {
 				leftOver, rightOver, rightEnter.Load())}
 			return
 		}
+		// A login session switched to the background calls every window occluded, so the partial cover below cannot be told from a full one.
+		if !waitUntil(3*time.Second, func() bool {
+			_, _, _, _, occ := readState()
+			return occ&windowOcclusionVisible != 0
+		}) {
+			done <- outcome{skip: "WindowServer calls the uncovered window occluded, as in a session switched to the background"}
+			return
+		}
 
 		// Stage 2: Activate Process B covering ONLY Window A's left half; pointer over right half stays uncovered.
 		// Unfocused window visible region must STILL hover and must NOT steal focus.
