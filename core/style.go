@@ -169,7 +169,7 @@ type Style struct {
 	// TintColor recolors an image's opaque pixels.
 	TintColor Color
 	// Cursor is the pointer's look over the view; Auto inherits the
-	// nearest ancestor's, and a pressable view's is a pointer on the web.
+	// nearest ancestor's.
 	Cursor Cursor
 	// CursorImage sets an image-based custom cursor over the view on
 	// desktops and the web (Env.SupportsCustomCursor). When set, it takes

@@ -172,6 +172,7 @@ type surface struct {
 	paragraphs       map[paragraphKey]*paragraphStyle
 	classes          classSheet
 	cursorURLs       map[string]string
+	cursorPlay       cursorPlay    // the animated cursor under the pointer
 	css              cssText       // the buffer CSS for a class is built in
 	dom              dom           // frames and texts applied in bulk (dom.go)
 	parked           js.Value      // a hidden, inert element removed views wait in
@@ -3109,6 +3110,9 @@ func (s *surface) setFeel(v *view) {
 	c := v.feelCSSWith(s.css[:0], s)
 	s.setClass(v.el, &v.feel, c)
 	s.css = c
+	if follow, ok := webCursorFollows.Get(); ok {
+		follow(s, v)
+	}
 }
 
 // feelCSS appends to c what v's events and props make of the pointer: its cursor only from Style.Cursor or Style.CursorImage, so pressable views keep the arrow as on the desktops; the browser's touch scrolling and zooming kept out of its gestures and raw touches; pressable views, views with gestures and views that follow raw touches keep the page's own text selection and callout out, pressable views its tap highlight too, and a selection area selects text, also when it hears touches, which tooltips and observers such as ContextMenu's ask for without claiming them.
@@ -3119,13 +3123,11 @@ func (v *view) feelCSS(c cssText) cssText {
 func (v *view) feelCSSWith(c cssText, s *surface) cssText {
 	vs := v.viewStyle()
 	if vs.CursorImage != nil {
-		var dpr float32 = 1
-		if s != nil && s.env.PixelRatio > 0 {
-			dpr = s.env.PixelRatio
+		var urls [3]string
+		for i, src := range driver.CursorImages(vs.CursorImage) {
+			urls[i] = s.cursorURL(*src)
 		}
-		url1x := s.cursorURL(vs.CursorImage.Image)
-		url2x := s.cursorURL(vs.CursorImage.Image2x)
-		for _, decl := range webstyle.CustomCursorDeclarations(vs.Cursor, vs.CursorImage, url1x, url2x, dpr) {
+		for _, decl := range webstyle.CustomCursorDeclarations(vs.Cursor, vs.CursorImage, urls) {
 			c.add("cursor", decl)
 		}
 	} else if vs.Cursor != driver.CursorAuto {
@@ -4185,6 +4187,9 @@ func (s *surface) closeResources() {
 		s.hostObserverFn = js.Func{}
 	}
 	s.watchClose()
+	if fn, ok := webCursorClose.Get(); ok {
+		fn(s)
+	}
 	s.listeners.release()
 	s.closeUpdates()
 	if fn, ok := webAudioClose.Get(); ok {

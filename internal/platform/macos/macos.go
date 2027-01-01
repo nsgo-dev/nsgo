@@ -1401,6 +1401,9 @@ func (s *surface) close() {
 		s.scanner.finish(nil, "")
 	}
 	s.releasePointerIfLocked(false)
+	if stop, ok := customCursors.Get(); ok {
+		stop(s, nil)
+	}
 	s.stopPointerWatch()
 	if clear, ok := nowPlayingClears.Get(); ok {
 		clear(s)
@@ -2090,6 +2093,9 @@ func (s *surface) refresh() {
 			s.reviseKeyframes()
 		}
 		s.engine.SetEnvironment(env)
+		if lifecycleChanged || rescale {
+			s.followCursorPlay()
+		}
 		if lifecycleChanged && env.Lifecycle == driver.LifecycleActive && s.tracksAppActivation() {
 			s.menuPress = 0
 			// Overlays shown in the background waited for their panels.
@@ -5462,10 +5468,16 @@ func tracks(v *view, loc apple.CGPoint) bool {
 // updateCursor shows the cursor over hit, as Windows answers WM_SETCURSOR, while the app is active: macOS shows a background app's window with the active app's cursor, and the cursor area sets it as the app becomes active. A move sets it always, as the pointer may come from another app or the window's edge; otherwise it is set only when the app shows another, as -[NSCursor set] costs milliseconds with a customized pointer, and not while a button is down: a drag keeps the cursor it began with.
 func (s *surface) updateCursor(hit, up objc.ID, loc apple.CGPoint, always bool) {
 	app := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
+	load, _ := customCursors.Get()
+	if load == nil {
+		load = func(*surface, *driver.CustomCursor) objc.ID { return 0 }
+	}
 	if !objc.Send[bool](app, sel("isActive")) {
+		load(s, nil)
 		return
 	}
 	if s.thumb != nil {
+		load(s, nil)
 		c := nsCursor(driver.CursorDefault)
 		if always || objc.ID(apple.Msg(objc.ID(apple.Class("NSCursor")), selCurrentCursor)) != c {
 			apple.Msg(c, selSetCursor)
@@ -5495,6 +5507,7 @@ func (s *surface) updateCursor(hit, up objc.ID, loc apple.CGPoint, always bool) 
 			hitCursor, _, _ = cursorAt(hit, up, loc)
 		}
 		if shouldShowGrabbingCursor(pressedHasGrabbing, pressedTargetCursor, panActive, panViewCursor, dragActive, hitCursor) {
+			load(s, nil)
 			c := nsCursor(driver.CursorGrabbing)
 			if objc.ID(apple.Msg(objc.ID(apple.Class("NSCursor")), selCurrentCursor)) != c {
 				apple.Msg(c, selSetCursor)
@@ -5504,14 +5517,10 @@ func (s *surface) updateCursor(hit, up objc.ID, loc apple.CGPoint, always bool) 
 	}
 	cursor, custom, own := cursorAt(hit, up, loc)
 	if !own {
+		load(s, nil)
 		return
 	}
-	var c objc.ID
-	if custom != nil {
-		if load, ok := customCursors.Get(); ok {
-			c = load(s, custom)
-		}
-	}
+	c := load(s, custom)
 	if c == 0 {
 		if custom != nil {
 			c = nsCursor(custom.EffectiveFallback(cursor))

@@ -557,7 +557,7 @@ type nodeExtra struct {
 	input        *inputNode
 	scroll       *scrollNode
 	image        *imageNode
-	cursorPixels *[2]pixelFrame
+	cursorPixels *[3]pixelFrame
 	hoist        *hoistNode // an overlay's or a modal's
 	hosted       []*node    // the overlays and modals this root view, modal or frame hosts
 	attach       *attachNode
@@ -973,13 +973,18 @@ func (n *node) usesOwnPaletteWithCheck(checking bool) bool {
 }
 
 func cloneCursorHeaders(ci *CustomCursor) *CustomCursor {
-	if ci == nil || (len(ci.Image.Headers) == 0 && len(ci.Image2x.Headers) == 0) {
+	if !cursorHasHeaders(ci) {
 		return ci
 	}
 	cp := *ci
-	cp.Image = cloneImageSource(cp.Image)
-	cp.Image2x = cloneImageSource(cp.Image2x)
+	for _, image := range driver.CursorImages(&cp) {
+		*image = cloneImageSource(*image)
+	}
 	return &cp
+}
+
+func cursorHasHeaders(ci *CustomCursor) bool {
+	return ci != nil && (len(ci.Image.Headers) > 0 || len(ci.Image2x.Headers) > 0 || len(ci.Image3x.Headers) > 0)
 }
 
 func (n *node) setBase(t *Tree, s *Style) {

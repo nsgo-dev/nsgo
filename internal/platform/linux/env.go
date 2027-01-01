@@ -815,8 +815,12 @@ func (w *window) updateEnvironment() {
 	selectionLookChanged := env.AccentColor != w.env.AccentColor || env.Dark != w.env.Dark
 	darkChanged := env.Dark != w.env.Dark
 	pixelRatioChanged := env.PixelRatio != w.env.PixelRatio
+	lifecycleChanged := env.Lifecycle != w.env.Lifecycle
 	wasReduced := w.motionReduced()
 	w.env = env
+	if lifecycleChanged {
+		w.followCursorPlay()
+	}
 	if pixelRatioChanged {
 		w.invalidateBlurCacheForScale()
 	}

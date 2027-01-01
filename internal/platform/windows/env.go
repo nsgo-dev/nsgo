@@ -665,7 +665,11 @@ func (w *window) updateEnvironment() {
 	accentChanged := env.AccentColor != w.env.AccentColor
 	redock := w.dock.Edge != driver.WindowPlaceDefault && w.visible && !slices.Equal(env.Displays, w.env.Displays)
 	wasReduced := w.motionReduced()
+	lifecycleChanged := env.Lifecycle != w.env.Lifecycle
 	w.env = env
+	if lifecycleChanged {
+		w.followCursorPlay()
+	}
 	if w.motionReduced() != wasReduced {
 		w.reviseKeyframes()
 	}

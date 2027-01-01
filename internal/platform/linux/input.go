@@ -529,6 +529,7 @@ func leaveCallback(controller uintptr, data uintptr) {
 	}
 	w.endFloatingDrag()
 	w.pointerIn = false
+	w.leaveCustomCursor()
 	w.letWheelGo()
 	w.wheelLast = time.Time{}
 	if w.wheelMotion == nil {

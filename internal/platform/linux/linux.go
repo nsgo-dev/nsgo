@@ -41,6 +41,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/appimage"
 	"github.com/nsgo-dev/nsgo/internal/platform/caption"
+	"github.com/nsgo-dev/nsgo/internal/platform/customcursor"
 	"github.com/nsgo-dev/nsgo/internal/platform/finger"
 	"github.com/nsgo-dev/nsgo/internal/platform/hover"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
@@ -437,7 +438,7 @@ type window struct {
 	// made it targetable). GTK4's update_cursor stops walking parents at the
 	// grabbed widget, so w.surface's cursor is mirrored onto it while held.
 	grabCursorWidget uintptr
-	customCursors    *customCursorCache
+	customCursors    *customcursor.Cursors[uintptr]
 
 	lastPointer  driver.Point
 	cursorText   *view         // the text whose span's or selection cursor the surface shows

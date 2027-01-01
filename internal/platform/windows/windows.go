@@ -38,6 +38,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/customcursor"
 	"github.com/nsgo-dev/nsgo/internal/platform/finger"
 	"github.com/nsgo-dev/nsgo/internal/platform/hover"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
@@ -588,14 +589,16 @@ type window struct {
 	root             driver.NodeID
 	// effects are the views with an effect, a transition or a navigation
 	// shader (effect.go).
-	effects         map[*view]bool
-	customCursors   *customCursorCache
-	colorPicker     *winColorPicker
-	memPressureStop func()
-	env             driver.Environment // the last reported
-	envPin          func(driver.Environment) driver.Environment
-	alerts          []driver.AlertConfig
-	alerting        bool
+	effects       map[*view]bool
+	customCursors *customcursor.Cursors[uintptr]
+	// shownCustomCursor is the custom cursor set last, while the pointer shows it.
+	shownCustomCursor uintptr
+	colorPicker       *winColorPicker
+	memPressureStop   func()
+	env               driver.Environment // the last reported
+	envPin            func(driver.Environment) driver.Environment
+	alerts            []driver.AlertConfig
+	alerting          bool
 	// alertShown is the alert showing, for a test host to answer; alert
 	// is how it is drawn, and alertRestore the field it took the focus
 	// from (alert.go).
@@ -3800,14 +3803,16 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	case wmSetCursor:
 		if lParam&0xffff == htClientArea && w.fullscreenVideo == nil && !w.captionButtonUnderCursor() {
 			if w.barDrag != nil {
+				w.leaveCustomCursor()
 				arrow, _, _ := loadCursorW.Call(0, idcArrow)
 				setCursor.Call(arrow)
 				return 1
 			}
-			if w.hostedCursor() || w.fieldCursor() || w.viewCursor() {
+			if w.contentCursor() {
 				return 1
 			}
 		}
+		w.leaveCustomCursor()
 	case wmImeSetContext, wmImeStartComposition, wmImeComposition, wmImeEndComposition, wmImeChar, wmImeNotify, wmImeRequest:
 		if r, ok := w.ime(message, wParam, lParam); ok {
 			return r

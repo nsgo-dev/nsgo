@@ -544,6 +544,7 @@ func (w *window) updatePointerCursor() {
 	root := w.view(w.root)
 	if name := w.overrideCursor(root); name != "" {
 		w.cursorText = nil
+		w.leaveCustomCursor()
 		w.setSurfaceCursorName("override:"+name, name)
 		return
 	}
@@ -609,14 +610,14 @@ func (w *window) updatePointerCursor() {
 			cursor = custom.EffectiveFallback(cursor)
 		}
 	}
+	if customCur == 0 {
+		w.leaveCustomCursor()
+	}
 	switch {
 	case w.surfaceCursorSet && customKey != "" && customKey == w.surfaceCursorKey:
 		// Already showing this custom cursor.
 	case customCur != 0:
-		gtkWidgetSetCursor(w.surface, customCur)
-		if w.grabCursorWidget != 0 {
-			gtkWidgetSetCursor(w.grabCursorWidget, customCur)
-		}
+		w.setSurfaceCursor(customCur)
 		w.surfaceCursor, w.surfaceCursorKey, w.surfaceCursorSet = cursor, customKey, true
 	case w.surfaceCursorSet && w.surfaceCursorKey == "" && cursor == w.surfaceCursor:
 		// GTK makes a new cursor for every name it is given.

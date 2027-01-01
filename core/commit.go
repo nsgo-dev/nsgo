@@ -2885,20 +2885,15 @@ func (n *node) viewStyle() driver.ViewStyle {
 				enableService(t, driver.CustomCursorEnabler.EnableCustomCursors)
 			}
 		}
-		if len(vs.CursorImage.Image.Headers) > 0 || len(vs.CursorImage.Image2x.Headers) > 0 {
-			ci := *vs.CursorImage
-			ci.Image = cloneImageSource(ci.Image)
-			ci.Image2x = cloneImageSource(ci.Image2x)
-			vs.CursorImage = &ci
-		}
+		vs.CursorImage = cloneCursorHeaders(vs.CursorImage)
 		if n.owner != nil && n.owner.rt.restricted {
 			if t := n.owner.tree(); t != nil {
 				ci := *vs.CursorImage
-				ci.Image = t.pickScale(ci.Image)
-				ci.Image2x = t.pickScale(ci.Image2x)
-				t.refuseImageOwner(n.owner, &ci.Image)
-				t.refuseImageOwner(n.owner, &ci.Image2x)
-				if ci.Image.Empty() && ci.Image2x.Empty() {
+				for _, image := range driver.CursorImages(&ci) {
+					*image = t.pickScale(*image)
+					t.refuseImageOwner(n.owner, image)
+				}
+				if ci.Empty() {
 					vs.CursorImage = nil
 				} else {
 					vs.CursorImage = &ci
@@ -2907,13 +2902,14 @@ func (n *node) viewStyle() driver.ViewStyle {
 		}
 	}
 	if vs.CursorImage != nil {
-		if vs.CursorImage.Image.Pixels != nil || vs.CursorImage.Image2x.Pixels != nil {
+		if vs.CursorImage.Image.Pixels != nil || vs.CursorImage.Image2x.Pixels != nil || vs.CursorImage.Image3x.Pixels != nil {
 			if n.cursorPixels == nil {
-				n.ownExtra().cursorPixels = new([2]pixelFrame)
+				n.ownExtra().cursorPixels = new([3]pixelFrame)
 			}
 			ci := *vs.CursorImage
-			ci.Image.Pixels = n.cursorPixels[0].of(ci.Image)
-			ci.Image2x.Pixels = n.cursorPixels[1].of(ci.Image2x)
+			for i, image := range driver.CursorImages(&ci) {
+				image.Pixels = n.cursorPixels[i].of(*image)
+			}
 			vs.CursorImage = &ci
 		} else if n.cursorPixels != nil {
 			n.nodeExtra.cursorPixels = nil
