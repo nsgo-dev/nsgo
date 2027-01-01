@@ -991,6 +991,9 @@ func (s *surface) expandedBar(v *view) driver.Points {
 	}
 	if st := v.bar.stack; st != nil {
 		h += st.drop
+		if v.bar.config.LargeTitle {
+			h += st.taller
+		}
 	}
 	return h
 }
@@ -1030,6 +1033,9 @@ func (s *surface) shownBar(v *view) driver.Points {
 	}
 	if b.stack != nil {
 		h += b.stack.drop
+		if b.config.LargeTitle {
+			h += b.stack.taller
+		}
 	}
 	return h
 }

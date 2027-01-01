@@ -367,7 +367,8 @@ func TestFormListReusesCells(t *testing.T) {
 		t.Errorf("a jump to the end stopped at %v of %v", end.OffsetY, end.ContentHeight+end.InsetBottom-end.Height)
 	}
 	app.do(func() { ref.ScrollTo(core.Point{Y: -1000}, false) })
-	if top := app.table(); top.OffsetY != -top.InsetTop {
+	// The inset is a third of a point under a bar that ends at one, as before iOS 26, which a float32 rounds.
+	if top := app.table(); math.Abs(top.OffsetY+top.InsetTop) > 0.01 {
 		t.Errorf("a jump to the top stopped at %v below %v", top.OffsetY, top.InsetTop)
 	}
 	if nsgotest.Target() == "ios_simulator" {
