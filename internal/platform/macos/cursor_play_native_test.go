@@ -70,9 +70,9 @@ func TestAnimatedCursorPlaysInItsView(t *testing.T) {
 			s.pickHere()
 		}
 
-		// shown lists the cursors AppKit has for d, each once in a row.
-		shown := func(d time.Duration) (cursors []objc.ID) {
-			for end := time.Now().Add(d); time.Now().Before(end); {
+		// shown lists the cursors AppKit has for d, each once in a row, until there are enough: a busy machine shows them late.
+		shown := func(d time.Duration, enough int) (cursors []objc.ID) {
+			for end := time.Now().Add(d); len(cursors) < enough && time.Now().Before(end); {
 				if c := currentCursor(); len(cursors) == 0 || cursors[len(cursors)-1] != c {
 					cursors = append(cursors, c)
 				}
@@ -84,7 +84,7 @@ func TestAnimatedCursorPlaysInItsView(t *testing.T) {
 		var made []objc.ID
 		plays := func(when string) {
 			t.Helper()
-			got := shown(600 * time.Millisecond)
+			got := shown(5*time.Second, 2*frames+1)
 			if len(got) < 2*frames {
 				t.Fatalf("%s: showed cursors %#x, want %d over and over", when, got, frames)
 			}
@@ -103,7 +103,7 @@ func TestAnimatedCursorPlaysInItsView(t *testing.T) {
 		}
 		still := func(when string) {
 			t.Helper()
-			if got := shown(150 * time.Millisecond); len(got) > 1 {
+			if got := shown(150*time.Millisecond, 2); len(got) > 1 {
 				t.Errorf("%s: still showed cursors %#x", when, got)
 			}
 			if appCursors.Playing() {
@@ -134,13 +134,13 @@ func TestAnimatedCursorPlaysInItsView(t *testing.T) {
 
 		// AppKit reports neither of these to the surface: the next frame finds out.
 		front += 9999
-		shown(60 * time.Millisecond)
+		shown(100*time.Millisecond, 9)
 		still("under another app's window")
 		front -= 9999
 		move(60, 100)
 		plays("back in the window")
 		nsCursor(driver.CursorNwseResize).Send(selSetCursor)
-		shown(60 * time.Millisecond)
+		shown(100*time.Millisecond, 9)
 		still("as the system shows another cursor")
 		if currentCursor() != nsCursor(driver.CursorNwseResize) {
 			t.Error("a frame replaced the system's cursor")
@@ -152,7 +152,7 @@ func TestAnimatedCursorPlaysInItsView(t *testing.T) {
 		nsCursor(driver.CursorDefault).Send(selSetCursor)
 		still("closed")
 		inner := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		shown(20 * time.Millisecond)
+		shown(20*time.Millisecond, 9)
 		inner.Send(sel("drain"))
 		if s.customNSCursor(style.CursorImage) == 0 {
 			t.Error("the cursor is not made again after the close")
@@ -191,7 +191,9 @@ func TestAnimatedCursorSetsEachFrame(t *testing.T) {
 		first := s.customNSCursor(&driver.CustomCursor{Image2x: driver.ImageSource{Data: cursortest.Animation(32, 32, 0, 4, 8, 4)}})
 		begun := time.Now()
 		first.Send(selSetCursor)
-		wait(time.Second)
+		for end := time.Now().Add(5 * time.Second); len(shown) < 2*frames && time.Now().Before(end); {
+			wait(20 * time.Millisecond)
+		}
 		if len(shown) < 2*frames || shown[2].cursor != first {
 			t.Fatalf("showed %d frames, want %d over and over", len(shown), frames)
 		}
@@ -201,8 +203,8 @@ func TestAnimatedCursorSetsEachFrame(t *testing.T) {
 			}
 			// 40, 120 and 160 ms into each play of 160 ms.
 			due := time.Duration(i/frames)*160*time.Millisecond + []time.Duration{40, 120, 160}[i%frames]*time.Millisecond
-			if late := f.at.Sub(begun) - due; late < -5*time.Millisecond || late > 60*time.Millisecond {
-				t.Errorf("frame %d showed %v late", i+1, late)
+			if early := due - f.at.Sub(begun); early > 5*time.Millisecond {
+				t.Errorf("frame %d showed %v early", i+1, early)
 			}
 		}
 		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)

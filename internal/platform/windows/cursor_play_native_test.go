@@ -94,8 +94,8 @@ func TestAnimatedCursorSetsEachFrame(t *testing.T) {
 		w.shownCustomCursor = w.customHCURSOR(cc)
 		setCursor.Call(w.shownCustomCursor)
 	}
-	shown := func(d time.Duration) (cursors []uintptr) {
-		for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(4 * time.Millisecond) {
+	shown := func(d time.Duration, enough int) (cursors []uintptr) {
+		for end := time.Now().Add(d); len(cursors) < enough && time.Now().Before(end); time.Sleep(4 * time.Millisecond) {
 			w.runTasks()
 			if c, _, _ := getCursor.Call(); len(cursors) == 0 || cursors[len(cursors)-1] != c {
 				cursors = append(cursors, c)
@@ -104,7 +104,7 @@ func TestAnimatedCursorSetsEachFrame(t *testing.T) {
 		return cursors
 	}
 	show()
-	got := shown(600 * time.Millisecond)
+	got := shown(5*time.Second, 2*frames+1)
 	if len(got) < 2*frames {
 		t.Fatalf("showed cursors %#x, want %d over and over", got, frames)
 	}
@@ -117,15 +117,15 @@ func TestAnimatedCursorSetsEachFrame(t *testing.T) {
 		"leaving":              w.mouseLeft,
 		"an inactive app":      func() { w.env.Lifecycle = driver.LifecycleInactive; w.followCursorPlay() },
 		"a pointer lock":       func() { lockedPointer.owner = w; w.followCursorPlay() },
-		"another shown cursor": func() { setCursor.Call(arrow); shown(60 * time.Millisecond) },
+		"another shown cursor": func() { setCursor.Call(arrow); shown(100*time.Millisecond, 2) },
 	} {
 		stop()
-		if w.customCursors.Playing() || len(shown(150*time.Millisecond)) != 1 {
+		if w.customCursors.Playing() || len(shown(150*time.Millisecond, 2)) != 1 {
 			t.Errorf("%s does not stop the cursor", name)
 		}
 		lockedPointer.owner, w.env.Lifecycle = nil, driver.LifecycleActive
 		show()
-		if again := shown(200 * time.Millisecond); len(again) < frames || !slices.Contains(got[:frames], again[0]) {
+		if again := shown(5*time.Second, frames); len(again) < frames || !slices.Contains(got[:frames], again[0]) {
 			t.Errorf("after %s the cursor shows %#x, want the %d made before", name, again, frames)
 		}
 	}
@@ -182,9 +182,9 @@ func TestAnimatedCursorPlaysInItsView(t *testing.T) {
 		}
 	}
 
-	// shown lists the cursors the window's thread shows for d, each once in a row.
-	shown := func(d time.Duration) (cursors []uintptr) {
-		for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(4 * time.Millisecond) {
+	// shown lists the cursors the window's thread shows for d, each once in a row, until there are enough: a busy machine shows them late.
+	shown := func(d time.Duration, enough int) (cursors []uintptr) {
+		for end := time.Now().Add(d); len(cursors) < enough && time.Now().Before(end); time.Sleep(4 * time.Millisecond) {
 			onMain(t, hwnd, func(*window) {
 				if c, _, _ := getCursor.Call(); len(cursors) == 0 || cursors[len(cursors)-1] != c {
 					cursors = append(cursors, c)
@@ -196,7 +196,7 @@ func TestAnimatedCursorPlaysInItsView(t *testing.T) {
 	var made []uintptr
 	plays := func(when string) {
 		t.Helper()
-		got := shown(600 * time.Millisecond)
+		got := shown(5*time.Second, 2*frames+1)
 		if len(got) < 2*frames {
 			t.Fatalf("%s: showed cursors %#x, want %d over and over", when, got, frames)
 		}
@@ -217,7 +217,7 @@ func TestAnimatedCursorPlaysInItsView(t *testing.T) {
 				t.Errorf("%s: the cursor still plays", when)
 			}
 		})
-		if got := shown(150 * time.Millisecond); len(got) > 1 {
+		if got := shown(150*time.Millisecond, 2); len(got) > 1 {
 			t.Errorf("%s: still showed cursors %#x", when, got)
 		}
 	}

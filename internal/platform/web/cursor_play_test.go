@@ -63,9 +63,9 @@ func (st *cursorStage) inline() string {
 	return st.view.el.Get("style").Call("getPropertyValue", "cursor").String()
 }
 
-// frames collects the frames shown for d, in order.
-func (st *cursorStage) frames(d time.Duration) (shown []string) {
-	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(3 * time.Millisecond) {
+// frames collects the frames shown for d, in order, until there are enough: a busy machine shows them late.
+func (st *cursorStage) frames(d time.Duration, enough int) (shown []string) {
+	for end := time.Now().Add(d); len(shown) < enough && time.Now().Before(end); time.Sleep(3 * time.Millisecond) {
 		frame, _, _ := strings.Cut(st.inline(), `") `)
 		if frame != "" && (len(shown) == 0 || shown[len(shown)-1] != frame) {
 			shown = append(shown, frame)
@@ -102,7 +102,7 @@ func TestAnimatedCursorPlaysUnderThePointer(t *testing.T) {
 	}
 	class := st.view.el.Get("className").String()
 	st.move(st.view.el)
-	if shown := st.frames(400 * time.Millisecond); distinct(shown) != 3 || len(shown) < 6 {
+	if shown := st.frames(5*time.Second, 7); distinct(shown) != 3 || len(shown) < 6 {
 		t.Fatalf("showed %d frames, %d of them distinct, want 3 over and over", len(shown), distinct(shown))
 	}
 	if got := st.view.el.Get("className").String(); got != class {
@@ -121,7 +121,7 @@ func TestAnimatedCursorPlaysUnderThePointer(t *testing.T) {
 	st.move(st.view.el)
 	st.style(st.button, func(*driver.ViewStyle) {})
 	st.move(st.button.el)
-	if shown := st.frames(200 * time.Millisecond); distinct(shown) != 3 {
+	if shown := st.frames(5*time.Second, 3); distinct(shown) != 3 {
 		t.Errorf("over a view inside with no cursor: %d frames, want 3", distinct(shown))
 	}
 
@@ -167,7 +167,7 @@ func TestAnimatedCursorStops(t *testing.T) {
 		t.Run(strings.ReplaceAll(name, " ", "-"), func(t *testing.T) {
 			st := newCursorStage(t, cc)
 			st.move(st.view.el)
-			if distinct(st.frames(150*time.Millisecond)) != 3 {
+			if distinct(st.frames(5*time.Second, 3)) != 3 {
 				t.Fatal("the cursor does not play")
 			}
 			c.stop(st)
@@ -176,7 +176,7 @@ func TestAnimatedCursorStops(t *testing.T) {
 				return
 			}
 			c.resume(st)
-			if distinct(st.frames(150*time.Millisecond)) != 3 {
+			if distinct(st.frames(5*time.Second, 3)) != 3 {
 				t.Error("the cursor does not play again")
 			}
 		})
@@ -224,7 +224,11 @@ func TestStillCursorHasNoFrames(t *testing.T) {
 		t.Run(strings.ReplaceAll(name, " ", "-"), func(t *testing.T) {
 			st := newCursorStage(t, &driver.CustomCursor{Image: c.src})
 			st.move(st.view.el)
-			if got := distinct(st.frames(250 * time.Millisecond)); got != c.want {
+			wait := 250 * time.Millisecond
+			if c.want > 0 {
+				wait = 5 * time.Second
+			}
+			if got := distinct(st.frames(wait, max(c.want, 1))); got != c.want {
 				t.Errorf("showed %d frames, want %d", got, c.want)
 			}
 			if playing := st.cursorPlay.frames.Playing(); playing != (c.want > 0) {

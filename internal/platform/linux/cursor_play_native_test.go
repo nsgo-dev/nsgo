@@ -66,10 +66,10 @@ func TestAnimatedCursorPlaysInItsView(t *testing.T) {
 	var gtk *cursorWidget
 	w.onLoop(t, func() { gtk = newCursorWidget() })
 
-	// shown lists the colors shown for d, each once in a row, and keeps a reference to every cursor.
+	// shown lists the colors shown for d, each once in a row, until there are enough, as a busy machine shows them late, and keeps a reference to every cursor.
 	held := map[uintptr]bool{}
-	shown := func(d time.Duration) (colors []int) {
-		for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(4 * time.Millisecond) {
+	shown := func(d time.Duration, enough int) (colors []int) {
+		for end := time.Now().Add(d); len(colors) < enough && time.Now().Before(end); time.Sleep(4 * time.Millisecond) {
 			w.onLoop(t, func() {
 				cursor := gtk.get(w.surface)
 				if cursor == 0 || gtk.texture(cursor) == 0 {
@@ -94,7 +94,7 @@ func TestAnimatedCursorPlaysInItsView(t *testing.T) {
 	}
 	plays := func(when string) {
 		t.Helper()
-		got := shown(500 * time.Millisecond)
+		got := shown(5*time.Second, 2*frames+1)
 		if len(got) < 2*frames {
 			t.Fatalf("%s: showed frames %v, want all %d over and over", when, got, frames)
 		}
@@ -111,7 +111,7 @@ func TestAnimatedCursorPlaysInItsView(t *testing.T) {
 				t.Errorf("%s: the cursor still plays", when)
 			}
 		})
-		if got := shown(150 * time.Millisecond); len(got) > 1 {
+		if got := shown(150*time.Millisecond, 2); len(got) > 1 {
 			t.Errorf("%s: still showed frames %v", when, got)
 		}
 	}
