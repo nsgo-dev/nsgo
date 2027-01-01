@@ -17,6 +17,23 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 )
 
+// panelTestInApp says the test runs as an app Launch Services started, which alone can hide itself and take the foreground: a test binary run from a shell cannot count on either. Then the app-hidden cases run as well, and every standalone dialog must bring the app, left behind another one, to the front. In a signed-in desktop session on a Mac, with nobody using it:
+//
+//	go test -c -tags nsgotest -o macos.test ./internal/platform/macos
+//	mkdir -p Panels.app/Contents/MacOS && cp macos.test Panels.app/Contents/MacOS/Panels
+//	plutil -create xml1 Panels.app/Contents/Info.plist
+//	plutil -insert CFBundleIdentifier -string dev.nsgo.test.panels Panels.app/Contents/Info.plist
+//	plutil -insert CFBundleExecutable -string Panels Panels.app/Contents/Info.plist
+//	plutil -insert CFBundlePackageType -string APPL Panels.app/Contents/Info.plist
+//	codesign --force --sign - Panels.app
+//	lsregister -f Panels.app
+//	T=TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative
+//	open -n -W --stdout "$PWD/panels.log" --stderr "$PWD/panels.log" --env NSGO_TEST_PANELS_PROCESS=$T --env NSGO_TEST_PANELS_APP_HIDDEN=1 Panels.app --args -test.run "^$T\$" -test.v
+//	lsregister -u Panels.app
+//
+// lsregister is in LaunchServices.framework's Support directory, within CoreServices.framework. open tells nothing of the result, which panels.log ends with.
+var panelTestInApp = os.Getenv("NSGO_TEST_PANELS_APP_HIDDEN") == "1"
+
 func TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative(t *testing.T) {
 	if os.Getenv("NSGO_TEST_PANELS_PROCESS") != t.Name() {
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
@@ -35,11 +52,10 @@ func TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative(t *testing.T) {
 		nsApp().Send(sel("setActivationPolicy:"), policyRegular)
 		nsApp().Send(sel("finishLaunching"))
 		states := []string{"visible", "hidden", "minimized", "offscreen", "windowless"}
-		// A raw test binary launched over SSH cannot necessarily activate or hide itself. Exercise application hiding in the registered .app fixture; every window visibility state runs in ordinary tests too.
-		if os.Getenv("NSGO_TEST_PANELS_APP_HIDDEN") == "1" {
+		if panelTestInApp {
 			states = append(states, "app-hidden")
 		} else {
-			t.Log("application-hide cases require the registered Launch Services fixture")
+			t.Log("hiding the app and taking the foreground need the app of panelTestInApp")
 		}
 		for _, state := range states {
 			for _, kind := range []string{"open", "save", "alert"} {
@@ -59,6 +75,13 @@ func panelTestPump(until func() bool, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for !until() && time.Now().Before(deadline) {
 		date := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
+		if panelTestInApp {
+			// AppKit follows the app's activation from its event queue.
+			if event := nsApp().Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint(0), date, apple.NSString("kCFRunLoopDefaultMode"), true); event != 0 {
+				nsApp().Send(sel("sendEvent:"), event)
+			}
+			continue
+		}
 		objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runMode:beforeDate:"), apple.NSString("kCFRunLoopDefaultMode"), date)
 	}
 	return until()
@@ -106,11 +129,37 @@ func panelTestOwner(t *testing.T, state string) (*surface, <-chan driver.Event, 
 	return s, events, cleanup
 }
 
+// panelTestForeground reports whether the app is the one in front, to itself and to the desktop.
+func panelTestForeground() bool {
+	front := objc.ID(apple.Class("NSWorkspace")).Send(sel("sharedWorkspace")).Send(sel("frontmostApplication"))
+	return objc.Send[bool](nsApp(), sel("isActive")) && front != 0 && objc.Send[int32](front, sel("processIdentifier")) == int32(os.Getpid())
+}
+
+// panelTestLeaveForeground puts the app behind another one, hidden still when hidden.
+func panelTestLeaveForeground(t *testing.T, hidden bool) {
+	t.Helper()
+	nsApp().Send(sel("hide:"), objc.ID(0))
+	if !panelTestPump(func() bool { return objc.Send[bool](nsApp(), sel("isHidden")) && !panelTestForeground() }, 3*time.Second) {
+		t.Fatal("fixture did not leave the foreground")
+	}
+	if hidden {
+		return
+	}
+	nsApp().Send(sel("unhideWithoutActivation"))
+	if !panelTestPump(func() bool { return !objc.Send[bool](nsApp(), sel("isHidden")) }, 3*time.Second) || panelTestForeground() {
+		t.Fatal("fixture did not show again behind the app in front")
+	}
+}
+
 func testNativePanel(t *testing.T, state, kind string, closeOwner bool) {
 	t.Helper()
 	s, events, cleanup := panelTestOwner(t, state)
 	defer cleanup()
 	wantSheet := state == "visible"
+	wantFront := panelTestInApp && !wantSheet
+	if wantFront {
+		panelTestLeaveForeground(t, state == "app-hidden")
+	}
 	if got := s.panelWindow() != 0; got != wantSheet {
 		t.Fatalf("%s: sheet eligibility %v, want %v", state, got, wantSheet)
 	}
@@ -132,8 +181,11 @@ func testNativePanel(t *testing.T, state, kind string, closeOwner bool) {
 				window = 0
 			}
 		}
-		if window != 0 && objc.Send[bool](window, sel("isVisible")) {
+		if window != 0 && objc.Send[bool](window, sel("isVisible")) && (!wantFront || panelTestForeground()) {
 			observed = true
+			if wantFront {
+				t.Logf("%s/%s: visible, app in front", state, kind)
+			}
 			if got := window.Send(sel("sheetParent")); (got != 0) != wantSheet || wantSheet && got != s.window {
 				failure = fmt.Errorf("%s/%s: sheet parent %x, owner %x, want sheet %v", state, kind, got, s.window, wantSheet)
 			}
@@ -147,7 +199,8 @@ func testNativePanel(t *testing.T, state, kind string, closeOwner bool) {
 			return
 		}
 		if time.Now().After(deadline) {
-			failure = fmt.Errorf("%s/%s never became visible", state, kind)
+			shown := window != 0 && objc.Send[bool](window, sel("isVisible"))
+			failure = fmt.Errorf("%s/%s never became visible in front: visible %v, app in front %v", state, kind, shown, panelTestForeground())
 			s.closeDialogs()
 			finished = true
 			return
@@ -193,34 +246,53 @@ func testNativePanel(t *testing.T, state, kind string, closeOwner bool) {
 	}
 }
 
+// testQueuedNativeAlerts answers two standalone alerts, which show one after the other. An alert's modal loop ends some time after the click that answers it, longer on a busy machine, so the inspector finds an answered alert still modal and must click it only once: an alert that shows again stays unanswered, and fails the test.
 func testQueuedNativeAlerts(t *testing.T) {
 	s, events, cleanup := panelTestOwner(t, "hidden")
 	defer cleanup()
+	windows := map[objc.ID]uint32{}
+	buttons := map[uint32]objc.ID{}
 	for _, id := range []uint32{1, 2} {
 		s.alert(&driver.AlertConfig{ID: id, Title: fmt.Sprintf("NSGo 1395 queued %d", id), Actions: []driver.AlertAction{{Label: "Close"}}})
+		// Retained past its answer, so a window that shows again is known.
+		alert := s.alerts[id].alert.Send(sel("retain"))
+		defer alert.Send(selRelease)
+		windows[alert.Send(selWindow)] = id
+		buttons[id] = alert.Send(sel("buttons")).Send(sel("objectAtIndex:"), uint(0))
 	}
+	const answerWait = 10 * time.Second
 	var finished bool
 	var inspect func()
 	var order []uint32
+	var last, stuck objc.ID // the modal window the inspector saw last, and one its click did not close
+	deadline := time.Now().Add(answerWait)
 	inspect = func() {
 		if finished {
 			return
 		}
 		modal := nsApp().Send(sel("modalWindow"))
-		for id, shown := range s.alerts {
-			if modal != 0 && shown.alert.Send(selWindow) == modal {
-				order = append(order, id)
-				shown.alert.Send(sel("buttons")).Send(sel("objectAtIndex:"), uint(0)).Send(sel("performClick:"), objc.ID(0))
+		if id, ok := windows[modal]; ok && modal != last {
+			order = append(order, id)
+			if button := buttons[id]; button != 0 {
+				delete(buttons, id)
+				deadline = time.Now().Add(answerWait)
+				button.Send(sel("performClick:"), objc.ID(0))
 			}
+		}
+		last = modal
+		if modal != 0 && time.Now().After(deadline) {
+			// Its modal loop runs inside the pump below, which cannot time out meanwhile.
+			stuck = modal
+			nsApp().Send(sel("abortModal"))
 		}
 		time.AfterFunc(10*time.Millisecond, func() { apple.OnMain(inspect) })
 	}
 	apple.OnMain(inspect)
-	if !panelTestPump(func() bool { return len(s.alerts) == 0 }, 10*time.Second) {
-		t.Fatal("standalone alerts did not drain in order")
+	if !panelTestPump(func() bool { return len(s.alerts) == 0 && !standaloneAlerts.running }, 2*answerWait) {
+		t.Fatalf("standalone alerts did not drain: modal order %v", order)
 	}
 	finished = true
-	if len(order) != 2 || order[0] != 1 || order[1] != 2 || len(events) != 2 {
-		t.Fatalf("modal order %v, responses %d", order, len(events))
+	if stuck != 0 || len(order) != 2 || order[0] != 1 || order[1] != 2 || len(events) != 2 {
+		t.Fatalf("modal order %v, responses %d, alert %d shown again or not closed by its click", order, len(events), windows[stuck])
 	}
 }
