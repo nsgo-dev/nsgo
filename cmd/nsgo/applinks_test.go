@@ -82,17 +82,27 @@ func TestAppLinksAppleEntitlements(t *testing.T) {
 	if groups, _ := ents["com.apple.security.application-groups"].([]any); !slices.Equal(groups, []any{p.appGroup()}) {
 		t.Fatalf("Xcode lost widget groups=%v", groups)
 	}
-	for _, grant := range [][]any{nil, {"*"}, {"applinks:example.com"}, want} {
-		profile := map[string]any{associatedDomainsEntitlement: grant}
+	for _, tc := range []struct {
+		grant   any
+		allowed bool
+	}{
+		{nil, false},
+		{"", false},
+		{"applinks:example.com", false},
+		{[]any{"applinks:example.com"}, false},
+		{"*", true},
+		{[]any{"*"}, true},
+		{want, true},
+	} {
+		profile := map[string]any{associatedDomainsEntitlement: tc.grant}
 		claims := map[string]any{}
 		err := p.claimAppLinks(claims, profile)
-		allowed := slices.Contains(grant, any("*")) || slices.Equal(grant, want)
-		if allowed {
+		if tc.allowed {
 			if got, _ := claims[associatedDomainsEntitlement].([]any); err != nil || !slices.Equal(got, want) {
 				t.Fatalf("claims=%v error=%v", claims, err)
 			}
 		} else if err == nil {
-			t.Fatalf("insufficient profile grant accepted: %v", grant)
+			t.Fatalf("insufficient profile grant accepted: %v", tc.grant)
 		}
 	}
 	// Store signing reads and narrows the same map; capture the grant before replacing its wildcard with the declared domains.

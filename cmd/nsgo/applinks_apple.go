@@ -38,9 +38,11 @@ func (p *project) claimAppLinks(entitlements, granted map[string]any) error {
 	if len(domains) == 0 {
 		return nil
 	}
+	// App Store profiles grant every domain as the string "*".
+	all := granted[associatedDomainsEntitlement] == any("*")
 	allowed, _ := granted[associatedDomainsEntitlement].([]any)
 	for _, domain := range domains {
-		if !slices.Contains(allowed, any("*")) && !slices.Contains(allowed, domain) {
+		if !all && !slices.Contains(allowed, any("*")) && !slices.Contains(allowed, domain) {
 			return fmt.Errorf("the provisioning profile does not grant Associated Domains for %s; enable the capability for %s and renew the profile", domain, p.ID)
 		}
 	}
