@@ -70,6 +70,7 @@ func TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative(t *testing.T) {
 		}
 		testQueuedNativeAlerts(t)
 		testAlertActivation(t)
+		testScannerOwner(t)
 		if panelTestInApp {
 			testAlertStaysBehind(t)
 		}
@@ -140,11 +141,20 @@ func panelTestForeground() bool {
 	return objc.Send[bool](nsApp(), sel("isActive")) && front != 0 && objc.Send[int32](front, sel("processIdentifier")) == int32(os.Getpid())
 }
 
-// panelTestLeaveForeground puts the app behind another one, hidden still when hidden.
+// panelTestLeaveForeground puts the app behind another one, hidden still when hidden. AppKit has the app active for a moment after it hides.
 func panelTestLeaveForeground(t *testing.T, hidden bool) {
 	t.Helper()
-	nsApp().Send(sel("hide:"), objc.ID(0))
-	if !panelTestPump(func() bool { return objc.Send[bool](nsApp(), sel("isHidden")) && !panelTestForeground() }, 3*time.Second) {
+	left := func() bool {
+		return objc.Send[bool](nsApp(), sel("isHidden")) && !objc.Send[bool](nsApp(), sel("isActive"))
+	}
+	for range 5 {
+		// An activation still on its way undoes a hide, so ask again.
+		nsApp().Send(sel("hide:"), objc.ID(0))
+		if panelTestPump(left, time.Second) {
+			break
+		}
+	}
+	if !left() {
 		t.Fatal("fixture did not leave the foreground")
 	}
 	if hidden {
@@ -371,6 +381,44 @@ func testAlertActivation(t *testing.T) {
 			finished = true
 			if !slices.Equal(did, c.want) {
 				t.Errorf("%s: did %q, want %q", c.name, did, c.want)
+			}
+		}()
+	}
+}
+
+// testScannerOwner shows the camera's window, without a camera, as a sheet of an owner on screen only, and else on its own in front.
+func testScannerOwner(t *testing.T) {
+	scannerOnce.Do(registerScanner)
+	states := []string{"visible", "hidden", "minimized", "offscreen", "windowless"}
+	if panelTestInApp {
+		states = append(states, "app-hidden")
+	}
+	for _, state := range states {
+		func() {
+			s, _, cleanup := panelTestOwner(t, state)
+			defer cleanup()
+			wantSheet := state == "visible"
+			if panelTestInApp && !wantSheet {
+				panelTestLeaveForeground(t, state == "app-hidden")
+			}
+			// A stop of its own keeps start from running a session.
+			sc := &scanner{s: s, stop: func() {}}
+			sc.delegate = objc.ID(scannerDelegate).Send(selNew)
+			defer sc.delegate.Send(selRelease)
+			sc.showWindow()
+			defer func() {
+				if sc.parent != 0 {
+					sc.parent.Send(sel("endSheet:"), sc.window)
+				}
+				sc.window.Send(selSetDelegate, objc.ID(0))
+				sc.window.Send(sel("close"))
+				sc.window.Send(selRelease)
+			}()
+			if got := sc.parent != 0; got != wantSheet {
+				t.Errorf("%s: the camera's window is a sheet %v, want %v", state, got, wantSheet)
+			}
+			if panelTestInApp && !wantSheet && !panelTestPump(panelTestForeground, 3*time.Second) {
+				t.Errorf("%s: the camera's window did not bring the app to the front", state)
 			}
 		}()
 	}
