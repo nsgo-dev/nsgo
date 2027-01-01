@@ -1694,6 +1694,14 @@ func (t *testSurface) SelectTab(id driver.NodeID, index int) error {
 	return err
 }
 
+// placedIn is the view whose coordinates say where UIKit puts the app's views: the window, as iOS 18 shrinks the app's own root view behind a page sheet, or an embedded surface's view.
+func (t *testSurface) placedIn() objc.ID {
+	if t.s.embedded {
+		return t.s.native
+	}
+	return t.s.window
+}
+
 // PlacedViews implements testhost.PlacedViewsSurface: the header views, where the screen's UINavigationBar put them. A view shows while a window holds it and no view around it is hidden or transparent.
 func (t *testSurface) PlacedViews(ids []driver.NodeID) (map[driver.NodeID]driver.Point, error) {
 	places := map[driver.NodeID]driver.Point{}
@@ -1711,7 +1719,7 @@ func (t *testSurface) PlacedViews(ids []driver.NodeID) (map[driver.NodeID]driver
 				shown = !objc.Send[bool](n, sel("isHidden")) && objc.Send[float64](n, sel("alpha")) > 0.01
 			}
 			if shown {
-				p := objc.Send[apple.CGPoint](native, sel("convertPoint:toView:"), apple.CGPoint{}, t.s.native)
+				p := objc.Send[apple.CGPoint](native, sel("convertPoint:toView:"), apple.CGPoint{}, t.placedIn())
 				places[id] = driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}
 			}
 		}
@@ -1737,7 +1745,7 @@ func (t *testSurface) HeaderButton(id driver.NodeID) (at driver.Point, ok bool) 
 				if p := pressableAt(right.native, &i); p == nil || p.id != id || !objc.Send[bool](item, sel("respondsToSelector:"), sel("frameInView:")) {
 					continue
 				}
-				f := objc.Send[apple.CGRect](item, sel("frameInView:"), t.s.native)
+				f := objc.Send[apple.CGRect](item, sel("frameInView:"), t.placedIn())
 				if f.Size.Width > 0 && f.Size.Height > 0 {
 					at, ok = driver.Point{X: driver.Points(f.Origin.X + f.Size.Width/2), Y: driver.Points(f.Origin.Y + f.Size.Height/2)}, true
 				}
@@ -1804,7 +1812,7 @@ func (t *testSurface) TableButton(table driver.NodeID, label string) (at driver.
 		}
 		if b := find(tb.v.native); b != 0 {
 			r := objc.Send[apple.CGRect](b, selBounds)
-			p := objc.Send[apple.CGPoint](b, sel("convertPoint:toView:"), apple.CGPoint{X: r.Size.Width / 2, Y: r.Size.Height / 2}, t.s.native)
+			p := objc.Send[apple.CGPoint](b, sel("convertPoint:toView:"), apple.CGPoint{X: r.Size.Width / 2, Y: r.Size.Height / 2}, t.placedIn())
 			at, shown = driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}, true
 		}
 	})
