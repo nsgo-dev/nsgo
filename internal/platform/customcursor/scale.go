@@ -5,22 +5,16 @@ import (
 	"math"
 
 	xdraw "golang.org/x/image/draw"
-
-	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 )
 
-// ScaleForDisplay resamples img, whose pixels are at density pixels per point,
-// to its size in points times the display's scale, and returns the resulting
-// bitmap along with the pixel density for hotspot conversion.
-//
-// An SVG is already rasterized at the display's scale by imagedecode, so it is
-// returned unchanged with its rendered pixel density (img.Width / img.Size.Width)
-// so hotspots scale with the rendered pixels rather than the source slot's density.
-// When density equals scale (or resampling yields the same dimensions), img is
-// returned unchanged without copying or resampling.
-func ScaleForDisplay(img *imagedecode.Image, density, scale float32) (*imagedecode.Image, float32) {
-	if img == nil || len(img.Frames) == 0 || img.Width <= 0 || img.Height <= 0 {
-		return img, density
+// ScalePixels resamples premultiplied 32-bit pixels (RGBA or BGRA) of size w×h
+// at density pixels per point to their size in points times the display's scale,
+// returning the resulting pixels, dimensions, and effective pixel density for
+// hotspot conversion. When density equals scale (or resampling yields the same
+// dimensions), pix is returned unchanged without copying or resampling.
+func ScalePixels(pix []byte, w, h int, density, scale float32) ([]byte, int, int, float32) {
+	if w <= 0 || h <= 0 || len(pix) < w*h*4 {
+		return pix, w, h, density
 	}
 	if density <= 0 {
 		density = 1
@@ -28,32 +22,16 @@ func ScaleForDisplay(img *imagedecode.Image, density, scale float32) (*imagedeco
 	if scale <= 0 {
 		scale = 1
 	}
-	if img.Format == imagedecode.SVG {
-		if img.Size.Width > 0 {
-			if eff := float32(img.Width) / float32(img.Size.Width); eff > 0 {
-				return img, eff
-			}
-		}
-		return img, scale
-	}
 	if density == scale {
-		return img, density
+		return pix, w, h, density
 	}
-	targetW := max(1, int(math.Round(float64(img.Width)*float64(scale)/float64(density))))
-	targetH := max(1, int(math.Round(float64(img.Height)*float64(scale)/float64(density))))
-	if targetW == img.Width && targetH == img.Height {
-		return img, scale
+	targetW := max(1, int(math.Round(float64(w)*float64(scale)/float64(density))))
+	targetH := max(1, int(math.Round(float64(h)*float64(scale)/float64(density))))
+	if targetW == w && targetH == h {
+		return pix, w, h, scale
 	}
-	srcPix := img.Frames[0].Pix
-	if len(srcPix) < img.Width*img.Height*4 {
-		return img, density
-	}
-	src := &image.RGBA{Pix: srcPix, Stride: img.Width * 4, Rect: image.Rect(0, 0, img.Width, img.Height)}
+	src := &image.RGBA{Pix: pix, Stride: w * 4, Rect: image.Rect(0, 0, w, h)}
 	dst := image.NewRGBA(image.Rect(0, 0, targetW, targetH))
 	xdraw.CatmullRom.Scale(dst, dst.Rect, src, src.Rect, xdraw.Src, nil)
-	out := *img
-	out.Width = targetW
-	out.Height = targetH
-	out.Frames = []imagedecode.Frame{{Pix: dst.Pix, Delay: img.Frames[0].Delay}}
-	return &out, scale
+	return dst.Pix, targetW, targetH, scale
 }

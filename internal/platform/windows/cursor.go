@@ -189,11 +189,21 @@ func createWindowsCursor(img *imagedecode.Image, hotspot driver.Point, density, 
 	if img == nil || len(img.Frames) == 0 || img.Width <= 0 || img.Height <= 0 {
 		return 0
 	}
-	img, density = customcursor.ScaleForDisplay(img, density, scale)
 	w, h := img.Width, img.Height
 	srcPix := img.Frames[0].Pix
 	if len(srcPix) < w*h*4 {
 		return 0
+	}
+	if img.Format == imagedecode.SVG {
+		if img.Size.Width > 0 {
+			if eff := float32(w) / float32(img.Size.Width); eff > 0 {
+				density = eff
+			}
+		} else if scale > 0 {
+			density = scale
+		}
+	} else {
+		srcPix, w, h, density = customcursor.ScalePixels(srcPix, w, h, density, scale)
 	}
 	bi := bitmapInfo{
 		Width:    int32(w),

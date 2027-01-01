@@ -216,15 +216,26 @@ func createGdkCursor(img *imagedecode.Image, hotspot driver.Point, density, scal
 		if density > 1 {
 			return scaledGdkCursor(img, hotspot, density, fb)
 		}
-	} else {
-		img, density = customcursor.ScaleForDisplay(img, density, scale)
-		pix = img.Frames[0].Pix
 	}
-	tex := memoryTexture(pix, img.Width, img.Height)
+	w, h := img.Width, img.Height
+	if cursorDisplayServer() != "wayland" {
+		if img.Format == imagedecode.SVG {
+			if img.Size.Width > 0 {
+				if eff := float32(w) / float32(img.Size.Width); eff > 0 {
+					density = eff
+				}
+			} else if scale > 0 {
+				density = scale
+			}
+		} else {
+			pix, w, h, density = customcursor.ScalePixels(pix, w, h, density, scale)
+		}
+	}
+	tex := memoryTexture(pix, w, h)
 	if tex == 0 {
 		return 0
 	}
 	defer gObjectUnref(tex)
-	hx, hy := driver.ClampHotspotPixels(hotspot, img.Width, img.Height, density)
+	hx, hy := driver.ClampHotspotPixels(hotspot, w, h, density)
 	return gdkCursorNewFromTexture(tex, int32(hx), int32(hy), fb)
 }
