@@ -1087,9 +1087,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 		case msgPurchaseReply:
 			s.receivePurchaseReply(payload)
 		case msgMemoryPressure:
-			if level, ok := readMemoryPressure(&r); ok {
-				s.dispatchTo(0, driver.Event{Kind: driver.EventMemoryPressure, Index: int(level)})
-			}
+			s.receiveMemoryPressure(&r)
 		case msgDNS:
 			servers := make([]string, r.u32())
 			for i := range servers {
@@ -2526,6 +2524,19 @@ func (s *surface) dispatchTo(id uint32, ev driver.Event) {
 	<-s.started
 	if e := s.target(id); e != nil {
 		e.Dispatch(ev)
+	}
+}
+
+// receiveMemoryPressure reports memory pressure to the first surface's engine, on the reader goroutine. An engine started for a background run has none yet: waiting for it here would keep the reader from the message that starts it, and from every run, so the pressure is dropped.
+func (s *surface) receiveMemoryPressure(r *reader) {
+	level, ok := readMemoryPressure(r)
+	if !ok {
+		return
+	}
+	select {
+	case <-s.started:
+		s.dispatchTo(0, driver.Event{Kind: driver.EventMemoryPressure, Index: int(level)})
+	default:
 	}
 }
 
