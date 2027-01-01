@@ -15,9 +15,10 @@ import java.util.Map;
 
 /**
  * Shows the app EngineService keeps running. The system may destroy and
- * recreate this activity, as it does on a rotation: the new one's view shows
- * the same app where it was. A second view, here or in another instance of
- * the activity, shows the app's shared state in a tree of its own.
+ * recreate this activity, as it does on a rotation: the new one's views show
+ * the same app where they were, each the surface of the one before it. A
+ * second view, here or in another instance of the activity, shows the app's
+ * shared state in a tree of its own.
  */
 public class SharedEngineActivity extends Activity {
     private NsgoEngine engine;
@@ -44,12 +45,15 @@ public class SharedEngineActivity extends Activity {
         }));
         column.addView(bar);
         engine = EngineService.start(this);
-        app = show();
+        // Surfaces are the engine's own: another engine, as after the app's process died, has none of those saved.
+        boolean same = state != null && engine.engineId().equals(state.getString("engine"));
+        app = show(same ? state.getInt("app") : 0);
+        if (state != null && state.containsKey("second")) second = show(same ? state.getInt("second") : 0);
         setContentView(column);
     }
 
-    /** Adds a view of the shared engine: the app's first surface where no other view shows it, else one of its own. */
-    private NsgoView show() {
+    /** Adds a view of the shared engine: the surface an earlier view of this activity showed or, for 0, the app's first where no other view shows it, else a new one. */
+    private NsgoView show(int surface) {
         NsgoView view = new NsgoView(this);
         // A launch parameter: only the view that starts the app's process sets it.
         view.setParams(Map.of("user", "Ada"));
@@ -64,14 +68,15 @@ public class SharedEngineActivity extends Activity {
             EngineService.stop(this);
         });
         view.registerComponent("host.badge", MainActivity.Badge::new);
-        view.attachToEngine(engine);
+        if (surface != 0) view.attachToEngine(engine, surface);
+        else view.attachToEngine(engine);
         column.addView(view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         return view;
     }
 
     private void toggleSecond() {
         if (second == null) {
-            second = show();
+            second = show(0);
             return;
         }
         second.destroySurface();
@@ -91,6 +96,9 @@ public class SharedEngineActivity extends Activity {
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putInt("sent", sent);
+        state.putString("engine", engine.engineId());
+        state.putInt("app", app.surfaceId());
+        if (second != null) state.putInt("second", second.surfaceId());
     }
 
     @Override
@@ -102,9 +110,14 @@ public class SharedEngineActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        // A further surface ends with its view; the first is only detached, for the next activity's view to take over.
-        if (second != null) second.destroySurface();
-        app.destroySurface();
+        end(app);
+        if (second != null) end(second);
         super.onDestroy();
+    }
+
+    /** Ends a view's surface with this activity, or keeps it for the activity the system makes in this one's place. The app's first surface is kept either way. */
+    private void end(NsgoView view) {
+        if (isFinishing()) view.destroySurface();
+        else view.detachFromEngine();
     }
 }

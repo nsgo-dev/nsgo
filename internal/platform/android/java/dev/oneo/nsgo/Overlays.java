@@ -336,7 +336,7 @@ final class Overlays {
      * What an overlay's view reports of its surface (SURFACE_STATE): its size and its window's place in points, then env, its environment as ENVIRONMENT's; null once it closed.
      */
     byte[] state(NsgoView view, byte[] env) {
-        Overlay o = open.get(view.surface());
+        Overlay o = open.get(view.surfaceId());
         if (o == null || o.view != view) return null;
         float density = view.density();
         int width = view.getWidth() > 0 ? view.getWidth() : o.params.width;
@@ -361,7 +361,7 @@ final class Overlays {
      * Applies an overlay's ITEM_WINDOW: a frame in points, moving it when move and resizing it when resize, kept on the usable area; showing, hiding, bringing it up with the focus where it takes it, or closing it for good.
      */
     void command(NsgoView view, int op, float x, float y, float width, float height, boolean move, boolean resize) {
-        Overlay o = open.get(view.surface());
+        Overlay o = open.get(view.surfaceId());
         if (o == null || o.view != view) return;
         switch (op) {
             case Protocol.WINDOW_FRAME: {
@@ -404,7 +404,7 @@ final class Overlays {
      * Keeps overlay view's window wholly on the usable area again as the display rotates or changes, or its system bars or cutout do, at the size the app asked for where it fits, before the view reports its frame: the window would otherwise stay where the old area put it, off screen or moved by the system to a place Go does not know.
      */
     void fit(NsgoView view) {
-        Overlay o = open.get(view.surface());
+        Overlay o = open.get(view.surfaceId());
         if (o == null || o.view != view) return;
         WindowManager.LayoutParams p = o.params;
         int x = p.x, y = p.y, width = p.width, height = p.height;
@@ -421,7 +421,7 @@ final class Overlays {
      * Hears an overlay's window's visibility: showing starts the service once the window's first frame is on screen, as the system counts the overlay visible from then; the system hiding one the app did not hide reads the grant again, where a revoked grant has not ended it yet (watch).
      */
     void visibility(NsgoView view, int visibility) {
-        Overlay o = open.get(view.surface());
+        Overlay o = open.get(view.surfaceId());
         if (o == null || o.view != view) return;
         if (visibility == View.VISIBLE) {
             if (serviceStarted) return;
@@ -440,7 +440,7 @@ final class Overlays {
 
     /** Starts the service for view's overlay, still open, retrying once a moment later where the system refuses it as its window shows, and ends the overlay if it refuses again. */
     private void start(NsgoView view, boolean retry) {
-        Overlay o = open.get(view.surface());
+        Overlay o = open.get(view.surfaceId());
         if (o == null || o.view != view || serviceStarted || startService()) return;
         if (retry) view.postDelayed(() -> start(view, false), 250);
         else close(o, Protocol.OVERLAY_END_FAILED);

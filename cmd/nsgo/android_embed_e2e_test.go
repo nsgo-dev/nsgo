@@ -62,13 +62,19 @@ func testAndroidSharedEngine(t *testing.T) {
 	pid := h.appProcess()
 
 	// The system destroys the activity and creates another, whose new view takes the app over.
-	created := h.activityEvents("wm_on_create_called")
-	mode := "yes"
-	if night == "yes" {
-		mode = "no"
+	dark := night == "yes"
+	recreate := func() {
+		t.Helper()
+		dark = !dark
+		mode := "no"
+		if dark {
+			mode = "yes"
+		}
+		created := h.activityEvents("wm_on_create_called")
+		h.run("shell", "cmd", "uimode", "night", mode)
+		h.waitFor("a recreated activity", func() bool { return h.activityEvents("wm_on_create_called") > created })
 	}
-	h.run("shell", "cmd", "uimode", "night", mode)
-	h.waitFor("a recreated activity", func() bool { return h.activityEvents("wm_on_create_called") > created })
+	recreate()
 	h.waitFor("the signals in the recreated activity", h.shows(1, "2 messages · Message 2", "Badge 1"))
 	h.press("Send")
 	h.waitFor("a message to the recreated activity's view", h.shows(1, "3 messages · Message 3"))
@@ -80,14 +86,26 @@ func testAndroidSharedEngine(t *testing.T) {
 	h.waitFor("two views", h.shows(2, "3 messages · Message 3", "Badge 1"))
 	h.press("Send")
 	h.waitFor("the message in both views", h.shows(2, "4 messages · Message 4"))
-	h.press("Open order 42")
-	h.waitFor("the opened link in one view", h.shows(1, "opened: true"))
-	if !h.shows(2, "4 messages · Message 4")() {
-		t.Fatal("the second view left as one view changed")
-	}
+	h.pressAt("Open order 42", 1)
+	h.waitFor("the opened link in the second view alone", h.opened(2, 1))
+	h.press("Star")
+	h.waitFor("the value one view stored in both", h.shows(2, "Starred", "4 messages · Message 4"))
 	h.sameProcess(pid)
+
+	// Recreated, the activity shows both surfaces again, each with its own state.
+	recreate()
+	h.waitFor("the second view's own state in the recreated activity", h.opened(2, 1))
+	h.waitFor("what the views share in the recreated activity", h.shows(2, "4 messages · Message 4", "Badge 1", "Starred"))
+	h.pressAt("Starred", 1)
+	h.waitFor("the value the second view stored in both", h.shows(2, "Star"))
+	h.sameProcess(pid)
+	h.holds(1)
 	h.press("Second view")
-	h.waitFor("one view after destroySurface", h.shows(1, "4 messages · Message 4", "Badge 1"))
+	h.waitFor("the first view after destroySurface", func() bool {
+		return h.shows(1, "4 messages · Message 4", "Badge 1")() && len(namedNodes(h.ui, "opened: true")) == 0
+	})
+	h.press("Open order 42")
+	h.waitFor("the opened link in the first view", h.shows(1, "opened: true"))
 	h.press("Send")
 	h.waitFor("a message to the view left", h.shows(1, "5 messages · Message 5"))
 
@@ -98,6 +116,10 @@ func testAndroidSharedEngine(t *testing.T) {
 	})
 	h.press("Send")
 	h.waitFor("a message from the second activity", h.shows(1, "6 messages · Message 1"))
+	h.press("Open order 42")
+	h.waitFor("the opened link in the second activity", h.shows(1, "opened: true"))
+	recreate()
+	h.waitFor("the second activity's own surface after its recreation", h.shows(1, "6 messages · Message 1", "opened: true"))
 	h.sameProcess(pid)
 	h.run("shell", "input", "keyevent", "BACK")
 	h.waitFor("the first activity's own tree", h.shows(1, "6 messages · Message 1", "opened: true"))
@@ -114,6 +136,8 @@ func testAndroidSharedEngine(t *testing.T) {
 	h.waitFor("the signals in a new activity", h.shows(1, "6 messages · Message 1", "Badge 1", "opened: true"))
 	h.press("Send")
 	h.waitFor("a message to the new activity's view", h.shows(1, "7 messages · Message 1"))
+	h.press("Star")
+	h.waitFor("the stored value", h.shows(1, "Starred"))
 	h.sameProcess(pid)
 
 	// Ending the service destroys the engine, once.
@@ -127,7 +151,7 @@ func testAndroidSharedEngine(t *testing.T) {
 		t.Fatalf("the engine was destroyed %d times, want once and no failure:\n%s", n, logs)
 	}
 	h.run("shell", "am", "start", "-W", "-n", embedHostActivity)
-	h.waitFor("a new app", h.shows(1, "0 messages · No message from the host yet."))
+	h.waitFor("a new app with what the last one stored", h.shows(1, "0 messages · No message from the host yet.", "Starred"))
 	if next := h.appProcess(); next == pid {
 		t.Fatalf("the app still runs in process %s after destroy", pid)
 	}
@@ -202,6 +226,15 @@ type uiNode struct {
 	Nodes  []uiNode `xml:"node"`
 }
 
+// top is the view's upper edge in pixels, -1 when its bounds do not parse.
+func (n uiNode) top() int {
+	var x, y int
+	if _, err := fmt.Sscanf(n.Bounds, "[%d,%d]", &x, &y); err != nil {
+		return -1
+	}
+	return y
+}
+
 // named returns the views on screen whose text or label is name, outermost first.
 func (h *embedHost) named(name string) []uiNode {
 	ctx := h.t.Context()
@@ -258,17 +291,36 @@ func (h *embedHost) shows(count int, texts ...string) func() bool {
 	}
 }
 
+// opened reports whether of count views only the one at index, from the top, opened its link.
+func (h *embedHost) opened(count, index int) func() bool {
+	return func() bool {
+		texts, opens := h.named("opened: true"), namedNodes(h.ui, "Open order 42")
+		if len(texts) != 1 || len(opens) != count {
+			return false
+		}
+		y := texts[0].top()
+		// A view's text is under its own button and above the next view's.
+		return y > opens[index].top() && (index+1 == count || y < opens[index+1].top())
+	}
+}
+
 // press taps the first view named name.
 func (h *embedHost) press(name string) {
+	h.t.Helper()
+	h.pressAt(name, 0)
+}
+
+// pressAt taps the view named name at index, from the top.
+func (h *embedHost) pressAt(name string, index int) {
 	h.t.Helper()
 	var at []string
 	h.waitFor("the button "+name, func() bool {
 		nodes := h.named(name)
-		if len(nodes) == 0 {
+		if len(nodes) <= index {
 			return false
 		}
 		var x0, y0, x1, y1 int
-		if n, _ := fmt.Sscanf(nodes[0].Bounds, "[%d,%d][%d,%d]", &x0, &y0, &x1, &y1); n != 4 || x1 <= x0 || y1 <= y0 {
+		if n, _ := fmt.Sscanf(nodes[index].Bounds, "[%d,%d][%d,%d]", &x0, &y0, &x1, &y1); n != 4 || x1 <= x0 || y1 <= y0 {
 			return false
 		}
 		at = []string{strconv.Itoa((x0 + x1) / 2), strconv.Itoa((y0 + y1) / 2)}

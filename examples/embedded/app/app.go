@@ -60,6 +60,8 @@ func newState(cx *core.Scope) *state {
 func (s *state) view(cx *core.Scope) core.Node {
 	env := cx.Env()
 	opened := core.NewSignal(cx, "") // This view's alone.
+	// Every view's, as the storage is the app's, and kept after the app ends.
+	starred := core.NewPersisted(cx, "starred", false, core.PersistOptions{})
 	user, _ := cx.HostParams()["user"].(string)
 	if user == "" {
 		user = "there"
@@ -76,10 +78,10 @@ func (s *state) view(cx *core.Scope) core.Node {
 		return core.Text{ContentFunc: content, TestID: id,
 			Style: core.Style{FontSize: size, Color: tone}}
 	}
-	button := func(label, id string, press func()) core.Node {
-		return base.Button{Label: label, TestID: id, OnPress: func(core.PressEvent) { press() },
+	button := func(label func() string, id string, press func()) core.Node {
+		return base.Button{LabelFunc: label, TestID: id, OnPress: func(core.PressEvent) { press() },
 			Style:    core.Style{Padding: core.Symmetric(8, 14), CornerRadius: 8, Background: core.ColorAccent, AlignSelf: core.AlignStart},
-			Children: []core.Node{core.Text{Content: label, Style: core.Style{Color: core.RGB(0xffffff), FontSize: 14}}}}
+			Children: []core.Node{core.Text{ContentFunc: label, Style: core.Style{Color: core.RGB(0xffffff), FontSize: 14}}}}
 	}
 
 	return core.VStack(
@@ -89,7 +91,7 @@ func (s *state) view(cx *core.Scope) core.Node {
 			return fmt.Sprintf("Locale %q, text size %.2fx", env.Locale(), env.FontScale())
 		}, 13, core.ColorTextMuted, "environment"),
 		text(core.Format("%d messages · %s", s.messages, s.last), 15, core.ColorText, "messages"),
-		button("Ask the host the time", "ask", func() {
+		button(named("Ask the host the time"), "ask", func() {
 			cx.CallHost("time", nil, func(result any, err error) {
 				if err != nil {
 					s.answer.Set("The host failed: " + err.Error())
@@ -101,7 +103,7 @@ func (s *state) view(cx *core.Scope) core.Node {
 		core.Show{When: func() bool { return s.answer.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 			return text(s.answer.Get, 14, core.ColorTextMuted, "answer")
 		}},
-		button("Tell the host", "tell", func() {
+		button(named("Tell the host"), "tell", func() {
 			s.taps.Set(s.taps.Get() + 1)
 			cx.PostHost("tapped", map[string]any{"count": s.taps.Get()})
 		}),
@@ -113,9 +115,22 @@ func (s *state) view(cx *core.Scope) core.Node {
 				}
 			},
 			Style: core.Style{AlignSelf: core.AlignStart, MinWidth: core.Pt(120), MinHeight: core.Pt(28)}},
-		button("Open order 42", "open", func() {
-			cx.OpenURL(OrderURL, func(ok bool) { opened.Set(fmt.Sprintf("opened: %v", ok)) })
-		}),
+		core.HStack(core.Style{Gap: 12},
+			button(named("Open order 42"), "open", func() {
+				cx.OpenURL(OrderURL, func(ok bool) { opened.Set(fmt.Sprintf("opened: %v", ok)) })
+			}),
+			button(func() string {
+				if starred.Get() {
+					return "Starred"
+				}
+				return "Star"
+			}, "star", func() {
+				if err := starred.Update(func(on bool) bool { return !on }); err != nil {
+					opened.Set("not saved: " + err.Error())
+				}
+			})),
 		text(opened.Get, 13, core.ColorTextMuted, "opened"),
 	)
 }
+
+func named(label string) func() string { return func() string { return label } }

@@ -70,10 +70,15 @@ it:
 - Each new activity makes new `NsgoView`s and calls `attachToEngine(engine)`. The first takes the
   app over where the last activity's left it; one attached while another shows it opens a surface of
   its own, with the app's shared state and a tree of its own.
-- `onDestroy` calls `destroySurface()` on each view: it ends a further surface and only detaches the
-  first. The engine then holds neither the view nor its activity, and the app runs on.
+- `onSaveInstanceState` keeps each view's `surfaceId()` and the engine's `engineId()`. A recreated
+  activity's views call `attachToEngine(engine, surfaceId)` and take over the surfaces as they were,
+  second view included. IDs from another engine mean nothing, so the engine's are compared first.
+- `onDestroy` calls `detachFromEngine()` on each view while the system recreates the activity, and
+  `destroySurface()` once it finishes, which ends a further surface and only detaches the first. The
+  engine then holds neither the view nor its activity, and the app runs on.
 - The app keeps what its views share in its own scope: `app.App` makes its signals once and sets the
-  view each surface builds with `nsgo.SetMainView`.
+  view each surface builds with `nsgo.SetMainView`. Its storage is shared as well: a star set in one
+  view shows in the others, and outlasts the engine.
 
 A foreground service makes it less likely that Android ends the app, not impossible. The app runs in
 a process beside the host's, which ends with it, so what it kept in signals alone is lost: save what

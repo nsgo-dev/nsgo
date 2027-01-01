@@ -1274,6 +1274,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     /**
+     * The surface of the engine this view shows, from attachToEngine on: 0 for the app's first. Save it with the engine's engineId and give both back to attachToEngine(engine, surfaceId) to have a recreated Activity's view take over a detached surface with its state, as another engine's surfaces are others. It stays after detachFromEngine.
+     */
+    public int surfaceId() {
+        return surface;
+    }
+
+    /**
      * Releases this view's native children, checkpoints any opted-in WebView/Video state into
      * the engine, drops the engine's strong reference to this view (allowing its Activity to be
      * garbage-collected), and keeps the Go graph and process services running. Reattaching this
@@ -2086,11 +2093,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         cancelScrollPress(false);
         for (int i = 0, count = headerNodes.size(); i < count; i++) headerNodes.get(i).header.detach();
         headerNodes.clear();
-    }
-
-    /** The surface this view shows. */
-    int surface() {
-        return surface;
     }
 
     /** Destroys players and native components still mounted, on the UI thread. */
