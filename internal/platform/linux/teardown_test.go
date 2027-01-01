@@ -252,11 +252,15 @@ func TestGSTVideoCloseDisconnectsAdapterSignalsBeforeRetiringPlay(t *testing.T) 
 	origDisconnect := gSignalHandlerDisconnect
 	origUnref := gObjectUnref
 	origElementState := gstElementGetState
+	origSetState := gstElementSetState
+	origDispatcher := pangoDispatcher
 	orig := videoGST
 	t.Cleanup(func() {
 		gSignalHandlerDisconnect = origDisconnect
 		gObjectUnref = origUnref
 		gstElementGetState = origElementState
+		gstElementSetState = origSetState
+		pangoDispatcher = origDispatcher
 		videoGST = orig
 	})
 
@@ -280,15 +284,18 @@ func TestGSTVideoCloseDisconnectsAdapterSignalsBeforeRetiringPlay(t *testing.T) 
 		image    uintptr = 0x5500
 		source   uintptr = 0x5600
 		pipeline uintptr = 0x5700
+		context  uintptr = 0x5800
 	)
 	closed, retired := make(chan struct{}), make(chan struct{})
 	gSignalHandlerDisconnect = func(obj uintptr, id uint64) { record("disconnect", obj, id) }
-	gObjectUnref = func(obj uintptr) {
-		record("unref", obj, 0)
-		if obj == adapter {
-			close(retired)
-		}
-	}
+	gObjectUnref = func(obj uintptr) { record("unref", obj, 0) }
+	pangoDispatcher = newTextDispatcher(func() bool { return false }, func() { close(retired) })
+	videoGST.newContext = func() uintptr { return context }
+	videoGST.unrefContext = func(uintptr) {}
+	videoGST.pushContext = func(c uintptr) { record("push", c, 0) }
+	videoGST.popContext = func(c uintptr) { record("pop", c, 0) }
+	videoGST.lockState = func(obj uintptr, locked int32) int32 { record("lock", obj, uint64(locked)); return 1 }
+	gstElementSetState = func(obj uintptr, state int32) int32 { record("state", obj, uint64(state)); return 1 }
 	videoGST.stop = func(play uintptr) { record("stop", play, 0) }
 	videoGST.findSource = func(_, data uintptr) uintptr {
 		if data != adapter {
@@ -360,6 +367,20 @@ func TestGSTVideoCloseDisconnectsAdapterSignalsBeforeRetiringPlay(t *testing.T) 
 	destroyed, disposed, released := index("destroy source", source), index("dispose", play), index("unref", adapter)
 	if destroyed < lastDisconnect || disposed < destroyed || released < disposed {
 		t.Fatalf("want adapter signals disconnected, then its source destroyed, then the player disposed, then the adapter released; log %+v", log)
+	}
+	// The sink stops under a main context of its own before the player's thread can stop it.
+	steps := []int{index("push", context), index("lock", sink), index("state", sink), index("pop", context), disposed}
+	if slices.Contains(steps, -1) || !slices.IsSorted(steps) {
+		t.Fatalf("want the sink stopped under a context of its own before the player is disposed; log %+v", log)
+	}
+	if i := index("unref", sink); i != -1 {
+		t.Fatalf("the sink was released off the GTK thread; log %+v", log)
+	}
+	mu.Unlock()
+	pangoDispatcher.drain(true) // as the GTK thread does
+	mu.Lock()
+	if i := index("unref", sink); i == -1 {
+		t.Fatalf("the GTK thread did not release the sink; log %+v", log)
 	}
 	if i := index("unref", play); i != -1 {
 		t.Fatalf("the disposed player was unreferenced; log %+v", log)

@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -63,6 +64,11 @@ var videoGST struct {
 	runDispose    func(uintptr)
 	findSource    func(uintptr, uintptr) uintptr
 	destroySource func(uintptr)
+	lockState     func(uintptr, int32) int32
+	newContext    func() uintptr
+	unrefContext  func(uintptr)
+	pushContext   func(uintptr)
+	popContext    func(uintptr)
 
 	sourceAdded  uintptr
 	children     func(uintptr) uintptr
@@ -110,8 +116,9 @@ func bindVideoGST() bool {
 					"gst_caps_get_features":  &videoGST.capsFeatures, "gst_caps_features_contains": &videoGST.hasFeature,
 					"gst_structure_get_string": &videoGST.structureString,
 					"gst_buffer_map":           &videoGST.mapBuffer, "gst_buffer_unmap": &videoGST.unmap,
-					"gst_bin_iterate_elements": &videoGST.children,
-					"gst_iterator_next":        &videoGST.nextChild, "gst_iterator_free": &videoGST.freeChildren,
+					"gst_element_set_locked_state": &videoGST.lockState,
+					"gst_bin_iterate_elements":     &videoGST.children,
+					"gst_iterator_next":            &videoGST.nextChild, "gst_iterator_free": &videoGST.freeChildren,
 				}},
 				{"libgstapp-1.0.so.0", map[string]any{
 					"gst_app_sink_set_caps": &videoGST.setCaps, "gst_app_sink_try_pull_sample": &videoGST.pullSample,
@@ -151,6 +158,10 @@ func bindVideoGST() bool {
 			purego.RegisterLibFunc(&videoGST.runDispose, gobjectLib, "g_object_run_dispose")
 			purego.RegisterLibFunc(&videoGST.findSource, glibLib, "g_main_context_find_source_by_user_data")
 			purego.RegisterLibFunc(&videoGST.destroySource, glibLib, "g_source_destroy")
+			purego.RegisterLibFunc(&videoGST.newContext, glibLib, "g_main_context_new")
+			purego.RegisterLibFunc(&videoGST.unrefContext, glibLib, "g_main_context_unref")
+			purego.RegisterLibFunc(&videoGST.pushContext, glibLib, "g_main_context_push_thread_default")
+			purego.RegisterLibFunc(&videoGST.popContext, glibLib, "g_main_context_pop_thread_default")
 			purego.RegisterLibFunc(&videoGST.valueObject, gobjectLib, "g_value_get_object")
 			purego.RegisterLibFunc(&videoGST.unsetValue, gobjectLib, "g_value_unset")
 			purego.RegisterLibFunc(&videoGST.typeName, gobjectLib, "g_type_name_from_instance")
@@ -375,12 +386,13 @@ func (p *gstVideo) close() {
 		}
 	}
 	if p.play != 0 {
-		retireGSTPlay(p.play, p.adapter, p.audio.wait)
-		p.play, p.adapter = 0, 0
-	}
-	if p.sink != 0 {
-		gObjectUnref(p.sink)
-		p.sink = 0
+		paintableSink := p.sink
+		if p.appSink {
+			paintableSink = 0
+			gObjectUnref(p.sink)
+		}
+		retireGSTPlay(p.play, p.adapter, paintableSink, p.audio.wait)
+		p.play, p.adapter, p.sink = 0, 0, 0
 	}
 	if p.image != 0 {
 		gObjectUnref(p.image)
@@ -393,7 +405,9 @@ func (p *gstVideo) close() {
 // Disposing a GstPlay joins its thread, which tears the pipeline down, and that can block for good. Besides an output that hangs as it opens, GStreamer before 1.24.11 deadlocks when a source is torn down while it is still being typefound (urisourcebin takes its state lock from the typefind thread, gstreamer#4075), as it is when a source changes right after it opened. Nor may the last reference drop on whichever thread holds one last: the player's own thread, and the streaming threads that read its properties from playbin's notify handlers, take passing references too, and GStreamer before upstream's "play: solve crash during dispose" either finalizes the player on its own thread without joining it, which then runs on freed memory, or joins it from a streaming thread the teardown waits for.
 //
 // So the adapter stops dispatching on the GTK thread first, while it is not dispatching, and the goroutine waits for the pipeline to settle, disposes the player itself, joining its thread there, and then lets the adapter go. The disposed player is never unreferenced: its dispose does not expect to run twice and would log a critical warning on the second run, and what it still holds after the first is a few strings and tags.
-func retireGSTPlay(play, adapter uintptr, applied func()) {
+//
+// paintableSink, 0 for an appsink, is a reference to the gtk4paintablesink, which the goroutine stops before the player's thread gets to it (stopPaintableSink) and lets go last, on the GTK thread: the sink's last reference drops its paintable.
+func retireGSTPlay(play, adapter, paintableSink uintptr, applied func()) {
 	if source := videoGST.findSource(0, adapter); source != 0 {
 		videoGST.destroySource(source)
 	}
@@ -402,10 +416,30 @@ func retireGSTPlay(play, adapter uintptr, applied func()) {
 		applied()
 		awaitGSTPlayStart(pipeline)
 	}, 5*time.Second, func() {
+		if paintableSink != 0 {
+			stopPaintableSink(paintableSink)
+		}
 		gObjectUnref(pipeline)
 		videoGST.runDispose(play)
 		gObjectUnref(adapter)
+		if paintableSink != 0 {
+			pangoDispatcher.deferRelease(func() { gObjectUnref(paintableSink) })
+		}
 	})
+}
+
+// stopPaintableSink takes a closed player's gtk4paintablesink to NULL on the calling goroutine, out of the pipeline's hands, leaving the sink's own work to the GTK thread without waiting for it.
+//
+// The sink flushes its paintable through g_main_context_invoke, which calls back at once on a thread whose default main context is GLib's global one while no thread owns that, as between two iterations of the GTK loop and after its end. GstPlay's thread is such a thread once its own loop has quit, where it stops the pipeline, and glib-rs aborts the process for using the paintable there (nsgo#7763). With another default context the work is always queued for the GTK thread. The GTK thread cannot stop the sink itself, as a pipeline still changing state holds the sink's lock.
+func stopPaintableSink(sink uintptr) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	context := videoGST.newContext()
+	defer videoGST.unrefContext(context)
+	videoGST.pushContext(context)
+	defer videoGST.popContext(context)
+	videoGST.lockState(sink, 1)
+	gstElementSetState(sink, gstStateNull)
 }
 
 // awaitGSTPlayStart waits, for a second at most, for a player closed right after it opened to start pausing: only then can retireGSTPipeline wait for its source to be typefound, which is where GStreamer before 1.24.11 deadlocks.
