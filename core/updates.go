@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"slices"
 	"strings"
@@ -94,7 +93,7 @@ func updateReleasesOf(releases []driver.UpdateRelease) []UpdateRelease {
 // notesTimeout bounds reading a release's notes file from its sources, which share it as a manifest's share a check's deadline.
 var notesTimeout = 30 * time.Second
 
-// LoadUpdateNotes is the core's part of updater.LoadNotes: done hears n's Markdown on the app's graph goroutine. Notes the manifest carries answer at once; a file is read from its sources in turn off the graph, through the platform's HTTP client or the app's (SetUpdaterHTTP), within notesTimeout, checked against the size and SHA-256 the manifest pins, and kept: in the updater's state, whose releases then carry its text (UpdaterStatus), and for later loads.
+// LoadUpdateNotes is the core's part of updater.LoadNotes: done hears n's Markdown on the app's graph goroutine. Notes the manifest carries answer at once; a file is read from its sources in turn off the graph, through the platform's HTTP client or the app's (updatehttp.Use), within notesTimeout, checked against the size and SHA-256 the manifest pins, and kept: in the updater's state, whose releases then carry its text (UpdaterStatus), and for later loads.
 func LoadUpdateNotes(cx *Scope, n UpdateNotes, done func(text string, err error)) {
 	rt := cx.rt
 	if n.Text != "" || n.URL == "" {
@@ -555,9 +554,4 @@ func (rt *runtime) countUpdateChecks(n int) {
 	state := rt.updater.GetUntracked()
 	state.Checking = rt.updateChecks > 0
 	rt.updater.Set(state)
-}
-
-// SetUpdaterHTTP is the core's part of updater/updatehttp's Use: get carries every request for update manifests and packages in place of the platform's HTTP client, nil restoring the platform's. get sends header with one GET of url, follows no redirect, writes the body of a 200 or 206 answer to body while reporting progress, and returns the status and the answer's headers, a redirect's Location among them.
-func SetUpdaterHTTP(get func(ctx context.Context, url string, header map[string][]string, body io.Writer, progress func(loaded, total int64)) (status int, respHeader map[string][]string, err error)) {
-	driver.SetUpdateHTTP(get)
 }

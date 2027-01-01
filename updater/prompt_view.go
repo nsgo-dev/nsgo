@@ -126,13 +126,14 @@ func offerView(cx *core.Scope, msgs locales.Messages, u Update, notes string) pr
 
 // showAutomaticDownloads reports whether the offered update shows the
 // automatic downloads checkbox: only a package this copy installs itself,
-// whose preference SetAutomaticDownloads saves, shows it.
+// whose preference SetAutomaticDownloads saves, shows it, and only while it
+// checks in the background, as only such a check downloads by itself.
 func showAutomaticDownloads(cx *core.Scope, u Update) bool {
 	if u.Size <= 0 {
 		return false
 	}
 	s := core.UpdaterStatus(cx)
-	return s.Managed == core.UpdaterSelf && !s.NativePreferences && installs(cx)
+	return s.Managed == core.UpdaterSelf && s.AutomaticChecks && !s.NativePreferences && installs(cx)
 }
 
 // render builds the update window's content once; layout follows the

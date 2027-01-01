@@ -225,8 +225,8 @@ var layers = []struct {
 	{"internal/updatemanifest", []string{"internal/appcast", "updater/updatekey"}},
 	// Update patches are the standard library's alone, as every app that updates links them.
 	{"internal/updatepatch", nil},
-	// An app that hands the updater its own HTTP client links net/http through this alone.
-	{"updater/updatehttp", []string{"core"}},
+	// An app that hands the updater its own HTTP client links net/http through this alone, and a process without a UI that updates a component (updater/component) links no core for it.
+	{"updater/updatehttp", []string{"internal/driver"}},
 	// The update window uses base's unstyled desktop controls, base/textview's Markdown renderer and desktop windows, not ui, so a minimal app linking the updater links no canvas or native element.
 	{"updater", []string{"base/", "core", "desktop", "i18n", "updater/locales"}},
 	{"icons/", []string{"core"}},

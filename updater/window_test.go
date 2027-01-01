@@ -101,6 +101,24 @@ func TestUpdateWindowOffersInstallWithNotes(t *testing.T) {
 	}
 }
 
+// Only a background check downloads by itself, so an app that checks only when asked offers no automatic downloads (#7617).
+func TestUpdateWindowOffersAutomaticDownloadsOnlyWithAutomaticChecks(t *testing.T) {
+	for _, checks := range []bool{true, false} {
+		state := windowManifest()
+		state.AutomaticChecks = checks
+		app, root := startWindowApp(t, core.OSLinux, state)
+		app.Update = func(bool) core.UpdateCheck { return windowOffer() }
+		checkForUpdates(app, root)
+		win := app.Surface("title:" + windowTitle)
+		if !win.Exists("id:updater.button.install") {
+			t.Fatal("the window offers no update")
+		}
+		if got := win.Exists("id:updater.automatic"); got != checks {
+			t.Errorf("automatic checks %v: automatic downloads checkbox shown %v", checks, got)
+		}
+	}
+}
+
 func TestUpdateWindowNotesRenderMarkdownAndOpenLinks(t *testing.T) {
 	app, root := startWindowApp(t, core.OSLinux, windowManifest())
 	offer := windowOffer()
