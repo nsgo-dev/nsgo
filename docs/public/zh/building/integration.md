@@ -74,6 +74,8 @@ desktop.OnOpenLinks(cx, func(links []string) { show(links[0]) })
 app_links: [example.com, shop.example.com]
 ```
 
+带路径的条目只认领该路径，末尾加 `*` 则认领以它开头的所有路径：`example.com/invite`、`example.com/orders/*`。在 iOS 上由主机的 `apple-app-site-association` 文件决定路径。
+
 每个主机需要提供 `/.well-known/assetlinks.json`，写明应用 ID 和证书指纹（[Android 的指南](https://developer.android.com/training/app-links/verify-applinks)）。
 
 ## 接收 Android 分享

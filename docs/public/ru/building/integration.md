@@ -70,6 +70,8 @@ desktop.OnOpenLinks(cx, func(links []string) { show(links[0]) })
 app_links: [example.com, shop.example.com]
 ```
 
+Запись с путём принимает только этот путь, а с `*` в конце — все пути, начинающиеся так: `example.com/invite`, `example.com/orders/*`. На iOS пути выбирает файл `apple-app-site-association` хоста.
+
 Каждый хост отдаёт `/.well-known/assetlinks.json` с ID приложения и отпечатком сертификата ([руководство Android](https://developer.android.com/training/app-links/verify-applinks)).
 
 ## Приём данных на Android

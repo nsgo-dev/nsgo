@@ -70,6 +70,8 @@ Dasselbe `app_links` öffnet HTTPS-Links in der Android-App:
 app_links: [example.com, shop.example.com]
 ```
 
+Ein Eintrag mit Pfad übernimmt nur diesen Pfad, mit `*` am Ende jeden Pfad, der so beginnt: `example.com/invite`, `example.com/orders/*`. Unter iOS bestimmt die Datei `apple-app-site-association` des Hosts die Pfade.
+
 Jeder Host liefert `/.well-known/assetlinks.json` mit der ID der App und dem Fingerabdruck des Zertifikats aus ([Anleitung von Android](https://developer.android.com/training/app-links/verify-applinks)).
 
 ## Eingehende Freigaben unter Android

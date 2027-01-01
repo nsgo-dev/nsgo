@@ -70,6 +70,8 @@ Aynı `app_links`, HTTPS bağlantılarını Android uygulamasında açar:
 app_links: [example.com, shop.example.com]
 ```
 
+Yolu olan bir girdi yalnızca o yolu, sonunda `*` varsa öyle başlayan her yolu alır: `example.com/invite`, `example.com/orders/*`. iOS'ta yolları ana makinenin `apple-app-site-association` dosyası belirler.
+
 Her ana makine, uygulamanın kimliği ve sertifika parmak iziyle `/.well-known/assetlinks.json` sunar ([Android'in kılavuzu](https://developer.android.com/training/app-links/verify-applinks)).
 
 ## Android'de gelen paylaşımlar

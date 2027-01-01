@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
 
 const associatedDomainsEntitlement = "com.apple.developer.associated-domains"
@@ -13,8 +14,20 @@ func (p *project) appLinkDomains() []any {
 		return nil
 	}
 	var domains []any
-	for _, host := range p.AppLinks {
-		domains = append(domains, "applinks:"+host)
+	for _, domain := range p.associatedDomains() {
+		domains = append(domains, domain)
+	}
+	return domains
+}
+
+// associatedDomains are app_links' hosts as Apple's entitlement names them, each once: it has no paths, which the host's association file chooses.
+func (p *project) associatedDomains() []string {
+	var domains []string
+	for _, link := range p.AppLinks {
+		host, _, _ := strings.Cut(link, "/")
+		if domain := "applinks:" + host; !slices.Contains(domains, domain) {
+			domains = append(domains, domain)
+		}
 	}
 	return domains
 }

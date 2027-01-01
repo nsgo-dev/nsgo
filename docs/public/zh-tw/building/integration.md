@@ -70,6 +70,8 @@ desktop.OnOpenLinks(cx, func(links []string) { show(links[0]) })
 app_links: [example.com, shop.example.com]
 ```
 
+帶路徑的項目只認領該路徑，結尾加 `*` 則認領以它開頭的所有路徑：`example.com/invite`、`example.com/orders/*`。在 iOS 上由主機的 `apple-app-site-association` 檔案決定路徑。
+
 每個主機需要提供 `/.well-known/assetlinks.json`，寫明應用程式 ID 和證書指紋（[Android 的指南](https://developer.android.com/training/app-links/verify-applinks)）。
 
 ## 接收 Android 分享

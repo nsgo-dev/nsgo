@@ -70,6 +70,8 @@ Cùng `app_links` đó mở liên kết HTTPS trong ứng dụng Android:
 app_links: [example.com, shop.example.com]
 ```
 
+Mục có đường dẫn chỉ nhận đường dẫn đó, hoặc với `*` ở cuối thì nhận mọi đường dẫn bắt đầu như vậy: `example.com/invite`, `example.com/orders/*`. Trên iOS, tệp `apple-app-site-association` của host quyết định các đường dẫn.
+
 Mỗi host phục vụ `/.well-known/assetlinks.json` với ID ứng dụng và vân tay chứng chỉ ([hướng dẫn của Android](https://developer.android.com/training/app-links/verify-applinks)).
 
 ## Nhận nội dung chia sẻ trên Android

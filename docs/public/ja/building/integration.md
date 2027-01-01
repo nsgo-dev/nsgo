@@ -70,6 +70,8 @@ desktop.OnOpenLinks(cx, func(links []string) { show(links[0]) })
 app_links: [example.com, shop.example.com]
 ```
 
+パスを付けた項目はそのパスだけを、末尾に `*` を付けるとそれで始まるすべてのパスを受け取ります：`example.com/invite`、`example.com/orders/*`。iOS ではホストの `apple-app-site-association` ファイルがパスを決めます。
+
 各ホストは、アプリの ID と証明書のフィンガープリントを書いた `/.well-known/assetlinks.json` を配信します（[Android のガイド](https://developer.android.com/training/app-links/verify-applinks)）。
 
 ## Android での共有の受け取り

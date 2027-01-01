@@ -70,6 +70,8 @@ desktop.OnOpenLinks(cx, func(links []string) { show(links[0]) })
 app_links: [example.com, shop.example.com]
 ```
 
+경로가 있는 항목은 그 경로만, 끝에 `*`를 붙이면 그것으로 시작하는 모든 경로를 받습니다: `example.com/invite`, `example.com/orders/*`. iOS에서는 호스트의 `apple-app-site-association` 파일이 경로를 정합니다.
+
 각 호스트는 앱 ID와 인증서 지문이 담긴 `/.well-known/assetlinks.json`을 제공합니다([Android 안내](https://developer.android.com/training/app-links/verify-applinks)).
 
 ## Android에서 공유 받기

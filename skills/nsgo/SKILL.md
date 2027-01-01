@@ -256,7 +256,7 @@ An App Clip can request its full app's StoreKit recommendation from an explicit 
 - Load downloaded or partial ICU MessageFormat packs into one running window with `locales.Catalog.Merge(cx, lang, messages)` (validating every key and placeholder atomically without affecting other windows or remounting views); use `locales.Catalog.LanguagesFor(cx)` for a reactive language picker and `locales.For(cx).In(lang)` for per-surface lookups in another language.
 - Write configuration people edit by hand in YAML, not JSON: `nsgo.yaml`, catalogs and themes.
 
-Declare `url_schemes` for private app URLs and `app_links` for explicit HTTPS DNS hosts (no scheme, path, port, IP or wildcard). On iOS, `mobile.OpenedURL(cx)` tracks cold and warm scheme/universal invocations; schemes still reach `mobile.OnOpenLinks`. Full-app signing claims `applinks:` domains, while App Clips keep their own `appclips:` list. The server must publish AASA and the profile must authorize Associated Domains; simulator injection does not prove association. [Links](https://nsgo.dev/docs/building/integration.md#links)
+Declare `url_schemes` for private app URLs and `app_links` for explicit HTTPS DNS hosts (no scheme, port, IP or wildcard), each alone or with a path that Android takes, `example.com/invite` or `example.com/orders/*`; on iOS the host's AASA chooses the paths. On iOS, `mobile.OpenedURL(cx)` tracks cold and warm scheme/universal invocations; schemes still reach `mobile.OnOpenLinks`. Full-app signing claims `applinks:` domains, while App Clips keep their own `appclips:` list. The server must publish AASA and the profile must authorize Associated Domains; simulator injection does not prove association. [Links](https://nsgo.dev/docs/building/integration.md#links)
 
 ## Terminal
 

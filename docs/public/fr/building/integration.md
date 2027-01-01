@@ -70,6 +70,8 @@ Le même `app_links` ouvre les liens HTTPS dans l'application Android :
 app_links: [example.com, shop.example.com]
 ```
 
+Une entrée avec un chemin ne prend que ce chemin ou, avec `*` à la fin, tous ceux qui commencent ainsi : `example.com/invite`, `example.com/orders/*`. Sur iOS, le fichier `apple-app-site-association` de l'hôte choisit les chemins.
+
 Chaque hôte sert `/.well-known/assetlinks.json` avec l'ID de l'application et l'empreinte du certificat ([guide d'Android](https://developer.android.com/training/app-links/verify-applinks)).
 
 ## Partages entrants sur Android

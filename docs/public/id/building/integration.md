@@ -70,6 +70,8 @@ desktop.OnOpenLinks(cx, func(links []string) { show(links[0]) })
 app_links: [example.com, shop.example.com]
 ```
 
+Entri dengan path hanya mengambil path itu, atau dengan `*` di akhir semua path yang diawali demikian: `example.com/invite`, `example.com/orders/*`. Di iOS, file `apple-app-site-association` milik host yang menentukan path.
+
 Setiap host menyajikan `/.well-known/assetlinks.json` dengan ID aplikasi dan sidik jari sertifikat ([panduan Android](https://developer.android.com/training/app-links/verify-applinks)).
 
 ## Berbagi masuk di Android
