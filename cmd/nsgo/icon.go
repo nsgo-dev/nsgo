@@ -274,9 +274,9 @@ func scaledTo(img image.Image, w, h int) *image.NRGBA {
 
 // writeMacIcon puts the app's icon into a macOS bundle's Resources and
 // returns the Info.plist entries naming it. An Icon Composer .icon
-// compiles with actool on Xcode 26 or later; without it or on older Xcode,
-// a sibling .icns or the PNG or SVG is used. An .icns is copied, and a PNG
-// or SVG becomes an .icns.
+// compiles with actool on Xcode 26 or later; without it, on older Xcode or
+// when actool itself crashes, a sibling .icns or the PNG or SVG is used. An
+// .icns is copied, and a PNG or SVG becomes an .icns.
 func writeMacIcon(ctx context.Context, p *project, resources string) (string, error) {
 	minimum, err := p.appleMinimum(nil)
 	if err != nil {
@@ -290,16 +290,20 @@ func writeMacIcon(ctx context.Context, p *project, resources string) (string, er
 				return "", err
 			}
 			// A Mac without Xcode has no actool, so the bundle uses its other icon.
-			return fallbackMacIcon(ctx, p, resources, "Xcode's actool is unavailable")
+			return fallbackMacIcon(ctx, p, resources, "Xcode's actool is unavailable", nil)
 		}
 		supported, err := actoolSupportsIconComposer(version)
 		if err != nil {
 			return "", err
 		}
-		if supported {
-			return compileAssetsWith(ctx, version, []string{p.Icon.Apple}, iconAssetName(p.Icon.Apple), resources, "macosx", minimum, nil)
+		if !supported {
+			return fallbackMacIcon(ctx, p, resources, "Xcode's actool does not support Icon Composer icons", nil)
 		}
-		return fallbackMacIcon(ctx, p, resources, "Xcode's actool does not support Icon Composer icons")
+		plist, err := compileAssetsWith(ctx, version, []string{p.Icon.Apple}, iconAssetName(p.Icon.Apple), resources, "macosx", minimum, nil)
+		if reason := actoolCrash(err); reason != "" && ctx.Err() == nil {
+			return fallbackMacIcon(ctx, p, resources, "Xcode's actool crashed on the Icon Composer icon: "+reason, err)
+		}
+		return plist, err
 	case ".icns":
 		data, err := os.ReadFile(p.Icon.Apple)
 		if err != nil {
@@ -316,8 +320,9 @@ func writeMacIcon(ctx context.Context, p *project, resources string) (string, er
 
 // fallbackMacIcon puts a sibling .icns or the app's PNG or SVG into the
 // bundle when actool cannot compile the Icon Composer icon; why says what
-// actool lacked.
-func fallbackMacIcon(ctx context.Context, p *project, resources, why string) (string, error) {
+// actool lacked. Without any of them it returns failed, actool's own error,
+// or when that is nil asks for a newer Xcode.
+func fallbackMacIcon(ctx context.Context, p *project, resources, why string, failed error) (string, error) {
 	fallback := strings.TrimSuffix(p.Icon.Apple, ".icon") + ".icns"
 	if data, err := os.ReadFile(fallback); err == nil {
 		warnIn(ctx, "%s; using %s instead of %s", why, rel(fallback), rel(p.Icon.Apple))
@@ -330,6 +335,9 @@ func fallbackMacIcon(ctx context.Context, p *project, resources, why string) (st
 		return "", err
 	}
 	if img == nil {
+		if failed != nil {
+			return "", fmt.Errorf("actool crashed on the Icon Composer app icon; provide %s or a PNG/SVG icon, or build on a Mac whose Xcode compiles it: %w", rel(fallback), failed)
+		}
 		return "", fmt.Errorf("the Icon Composer app icon needs Xcode 26 or later; provide %s or a PNG/SVG icon", rel(fallback))
 	}
 	warnIn(ctx, "%s; using %s instead of %s", why, rel(p.defaultIconPath()), rel(p.Icon.Apple))
@@ -770,6 +778,19 @@ func actoolSupportsIconComposer(version string) (bool, error) {
 		return false, fmt.Errorf("read actool version: invalid short-bundle-version %q", short)
 	}
 	return parsed[0] >= 26, nil
+}
+
+// actoolCrash returns why actool itself crashed while compiling, from the exception in the output err carries, or "" when err is nil or reports a problem with the icon. On macOS 15, Xcode 26.0 to 26.3 do so on nearly every attempt to compile an icon for macOS, as the helper process that draws it aborts, though 26.3 compiles the same icon for iOS there. An icon actool cannot read raises no such exception.
+func actoolCrash(err error) string {
+	if err == nil {
+		return ""
+	}
+	_, reason, found := strings.Cut(err.Error(), "uncaught exception 'IBPlatformToolFailureException', reason: '")
+	if !found {
+		return ""
+	}
+	reason, _, _ = strings.Cut(reason, "\n")
+	return strings.TrimRight(strings.TrimSpace(reason), "'")
 }
 
 var actoolVersionCache sync.Map // string -> string
