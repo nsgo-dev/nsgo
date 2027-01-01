@@ -1449,11 +1449,14 @@ func (w *window) hideBlurredPanel() {
 }
 
 // windowFocus follows the window getting or losing the keyboard: the focused field keeps the focus, without a caret while the window is inactive, and the keys held come up, as their ups go elsewhere now (including into a page's WebView2, which takes the native focus from the window).
-func (w *window) windowFocus(focused bool) {
+func (w *window) windowFocus(focused bool) { w.focusChanged(focused, false) }
+
+// focusChanged is windowFocus, leaving the mouse buttons held down with keepButtons.
+func (w *window) focusChanged(focused, keepButtons bool) {
 	w.inactive = !focused
 	if !focused {
 		w.releaseKeys()
-		if !hasActiveWinValueDrag() {
+		if !keepButtons && !hasActiveWinValueDrag() {
 			w.releaseMouseButtons()
 		}
 	}

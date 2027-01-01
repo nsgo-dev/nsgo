@@ -426,8 +426,8 @@ type surface struct {
 	keysHeld map[uint16]heldKey
 	// mouseHeld are the mouse buttons whose down was reported, by button: the view the down went to (nil/0 for none).
 	mouseHeld map[driver.MouseButton]heldMouseButton
-	// dragReleasedLeft is set when a file drag took the left button's release and reported it, so a mouse-up the window also delivers for the same press is not reported twice.
-	dragReleasedLeft bool
+	// releasedEarly are the mouse buttons reported up before the window heard them come up, as it stops being key or a file drag takes the left one's release: a mouse-up it also delivers for that press is not a second release.
+	releasedEarly driver.EarlyReleases
 	// aux follows the presses of buttons other than the left one toward an aux click; auxControl marks a left press made with Control, AppKit's secondary click, which clicks as the right button.
 	aux        driver.AuxClicks
 	auxControl bool
@@ -2759,9 +2759,7 @@ func (s *surface) mouseButtonDownAt(btn driver.MouseButton, loc apple.CGPoint, m
 	if btn == driver.MouseButtonNone || s.engine == nil {
 		return false
 	}
-	if btn == driver.MouseButtonLeft {
-		s.dragReleasedLeft = false
-	}
+	s.releasedEarly.Forget(btn)
 	v := s.mouseViewAt(loc)
 	if v == nil && (!s.heldMouse || !s.inSurfaceAt(loc)) {
 		return false
@@ -2840,9 +2838,7 @@ func (s *surface) mouseButtonUpAt(btn driver.MouseButton, loc apple.CGPoint, mod
 		})
 		return
 	}
-	// A file drag took the left button's release and already reported it; a mouse-up the window also delivers for that press is not a second release.
-	if btn == driver.MouseButtonLeft && s.dragReleasedLeft {
-		s.dragReleasedLeft = false
+	if s.releasedEarly.Take(btn) {
 		return
 	}
 	if v := s.mouseViewAt(loc); v != nil {
@@ -2955,7 +2951,7 @@ func (s *surface) releaseMouseButtonAfterDrag(loc apple.CGPoint, mods driver.Mod
 	if clicks == 0 {
 		clicks = 1
 	}
-	s.dragReleasedLeft = true
+	s.releasedEarly.Add(driver.MouseButtonLeft)
 	s.mouseButtonUpAt(driver.MouseButtonLeft, loc, mods, clicks)
 }
 
@@ -2967,6 +2963,7 @@ func (s *surface) releaseMouseButtons() {
 	for b := driver.MouseButtonLeft; b <= driver.MouseButtonForward; b++ {
 		if h, ok := s.mouseHeld[b]; ok {
 			delete(s.mouseHeld, b)
+			s.releasedEarly.Add(b)
 			s.engine.Dispatch(driver.Event{Kind: driver.EventMouseUp, ID: h.id, Button: b})
 		}
 	}

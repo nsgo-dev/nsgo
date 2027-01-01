@@ -288,6 +288,7 @@ func (t *testSurface) mouseButtonStep(at driver.Point, button driver.MouseButton
 	}
 	t.scripted(func() {
 		t.heldButtons, _ = updateWinHeldButtons(t.heldButtons, button, down)
+		t.w.inputGate.holdsButton = t.heldButtons != 0
 		wParam := winMouseWParam(t.heldButtons, mods.Shift || t.holds(vkShift), mods.Control || t.holds(vkControl), hiWord)
 		var saved [256]byte
 		hostGetKeyboardState.Call(uintptr(unsafe.Pointer(&saved)))
@@ -313,6 +314,7 @@ func (t *testSurface) BlurWindow() error {
 		t.w.releaseKeys()
 		if !hasActiveWinValueDrag() {
 			t.heldButtons = 0
+			t.w.inputGate.holdsButton = false
 			t.w.held &^= winAllMouseButtonBits
 			t.w.releaseMouseButtons()
 		}

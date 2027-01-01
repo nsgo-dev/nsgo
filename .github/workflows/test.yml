@@ -1263,7 +1263,7 @@ jobs:
         run: |
           "$NSGO" test -run '^TestDevWindowFrameRestoresPlacementAndFullScreen$' ./internal/platform/windows -- -tags=nsgodev
           "$NSGO" test ./internal/platform/windows -- -tags=nsgoautomation -run '^TestLiveSurfaceTracking$'
-          "$NSGO" test -run '^(TestLayoutCodeNamesFollowTheLayout|TestTestHostKeyPositionsHoldTheirOwnSide|TestTestHostClosesTheAppAsTheTestEnds|TestTestHostRunsTwoAppsOnOneThread|TestTestHostChoosesNativeMenus|TestTestHostPreciseScroll)$' ./internal/platform/windows -- -count=1 -tags=nsgotest
+          "$NSGO" test -run '^(TestLayoutCodeNamesFollowTheLayout|TestTestHostKeyPositionsHoldTheirOwnSide|TestTestHostHoldsAButtonAsAnotherProgramComesForward|TestTestHostClosesTheAppAsTheTestEnds|TestTestHostRunsTwoAppsOnOneThread|TestTestHostChoosesNativeMenus|TestTestHostPreciseScroll)$' ./internal/platform/windows -- -count=1 -tags=nsgotest
       - name: Test native Windows web views
         if: matrix.share == 'web-tool'
         shell: bash

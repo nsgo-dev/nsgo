@@ -241,6 +241,7 @@ func (w *window) mouseButtonDownWith(btn driver.MouseButton, at driver.Point, cl
 	if btn == driver.MouseButtonNone || w.engine == nil {
 		return false
 	}
+	w.releasedEarly.Forget(btn)
 	v := w.mouseViewAt(at)
 	if v == nil && !w.heldMouse {
 		return false
@@ -309,6 +310,9 @@ func (w *window) mouseButtonUpWith(btn driver.MouseButton, at driver.Point, wPar
 		w.engine.Dispatch(ev)
 		return
 	}
+	if w.releasedEarly.Take(btn) {
+		return
+	}
 	if v := w.mouseViewAt(at); v != nil {
 		w.engine.Dispatch(driver.Event{
 			Kind:         driver.EventMouseUp,
@@ -331,6 +335,7 @@ func (w *window) releaseMouseButtons() {
 	for b := driver.MouseButtonLeft; b <= driver.MouseButtonForward; b++ {
 		if h, ok := w.mouseHeld[b]; ok {
 			delete(w.mouseHeld, b)
+			w.releasedEarly.Add(b)
 			w.engine.Dispatch(driver.Event{Kind: driver.EventMouseUp, ID: h.id, Button: b})
 		}
 	}

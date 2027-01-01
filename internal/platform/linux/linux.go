@@ -368,6 +368,7 @@ type window struct {
 	typing            driver.NodeID                       // the text field that takes typed text while nothing has the focus (driver.MountItem.Field)
 	heldMouse         bool                                // the app follows every mouse button going down and up (driver.MountItem.HeldMouseButtons)
 	mouseHeld         map[driver.MouseButton]heldMouseBtn // mouse buttons reported going down and not yet up
+	releasedEarly     driver.EarlyReleases                // mouse buttons reported up before they came up: a later up of theirs is not a second release
 	aux               driver.AuxClicks                    // presses of buttons other than the left one toward an aux click
 	mouseClicks       map[driver.MouseButton]buttonClicks
 	lastPointerDevice uintptr                // last GdkDevice seen on pointer press/motion (for gdk_drag_begin)

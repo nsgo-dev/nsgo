@@ -337,6 +337,8 @@ type surface struct {
 	keyCodeNames map[string]string
 	heldMouse    bool
 	mouseHeld    map[driver.MouseButton]heldMouseBtn
+	// releasedEarly are the mouse buttons reported up before they came up: a later up of theirs is not a second release.
+	releasedEarly driver.EarlyReleases
 	// aux follows the presses of buttons other than the left one toward an aux click.
 	aux driver.AuxClicks
 }
@@ -3883,6 +3885,7 @@ func (s *surface) mouseButtonDown(e js.Value) {
 		return
 	}
 	s.engine.InputModality(driver.ModalityPointer)
+	s.releasedEarly.Forget(btn)
 	v := s.mouseViewFor(e.Get("target"))
 	if v == nil && !s.heldMouse {
 		return
@@ -3958,6 +3961,9 @@ func (s *surface) mouseButtonUp(e js.Value) {
 		})
 		return
 	}
+	if s.releasedEarly.Take(btn) {
+		return
+	}
 	if v := s.mouseViewFor(e.Get("target")); v != nil && !s.pressing.finger {
 		ev := s.pointerAt(v, driver.EventMouseUp, x, y, e)
 		ev.ID, ev.Button, ev.Count = v.id, btn, clicks
@@ -3973,6 +3979,7 @@ func (s *surface) releaseMouseButtons() {
 	for b := driver.MouseButtonLeft; b <= driver.MouseButtonForward; b++ {
 		if h, ok := s.mouseHeld[b]; ok {
 			delete(s.mouseHeld, b)
+			s.releasedEarly.Add(b)
 			s.engine.Dispatch(driver.Event{Kind: driver.EventMouseUp, ID: h.id, Button: b})
 		}
 	}

@@ -3944,3 +3944,31 @@ func TestFieldAtSkipsPointerEventsNoneInput(t *testing.T) {
 		t.Fatalf("focusView on PointerEventsNone sink gave w.focus = %v, want sink.field", w.focus)
 	}
 }
+
+// TestAReleaseAfterAFocusLossIsNotHeardAgain holds a button as the window loses the focus, which reports it up: the release that comes later is not a second one, and the next press is heard whole (#7751).
+func TestAReleaseAfterAFocusLossIsNotHeardAgain(t *testing.T) {
+	var heard []driver.EventKind
+	eng := engine.Start(noopPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
+		Event: func(_ uint32, ev driver.Event) {
+			if ev.Kind == driver.EventMouseDown || ev.Kind == driver.EventMouseUp {
+				heard = append(heard, ev.Kind)
+			}
+		},
+	})
+	t.Cleanup(eng.Close)
+	root := &view{id: 1, kind: driver.KindView, style: &driver.ViewStyle{Opacity: 1}, events: 1 << driver.EventMouseDown,
+		frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 200}}}
+	w := &window{engine: eng, root: root.id, views: []*view{nil, root}, animator: driver.NewAnimator(func(driver.Event) {}), ticking: true}
+	at := driver.Point{X: 60, Y: 50}
+	for _, b := range []driver.MouseButton{driver.MouseButtonLeft, driver.MouseButtonMiddle, driver.MouseButtonForward} {
+		heard = nil
+		w.mouseButtonDown(b, at, 1)
+		w.releaseMouseButtons()
+		w.mouseButtonUp(b, at)
+		w.mouseButtonDown(b, at, 1)
+		w.mouseButtonUp(b, at)
+		if want := []driver.EventKind{driver.EventMouseDown, driver.EventMouseUp, driver.EventMouseDown, driver.EventMouseUp}; !slices.Equal(heard, want) {
+			t.Errorf("%s across a focus loss: heard %v, want %v", b, heard, want)
+		}
+	}
+}

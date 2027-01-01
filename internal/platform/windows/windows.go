@@ -845,6 +845,8 @@ type window struct {
 	// heldMouse is ItemKeymap's ask for every mouse button's down and up (driver.MountItem.HeldMouseButtons); mouseHeld the buttons reported going down and not yet up.
 	heldMouse bool
 	mouseHeld map[driver.MouseButton]heldMouseButton
+	// releasedEarly are the mouse buttons reported up before they came up: a later up of theirs is not a second release.
+	releasedEarly driver.EarlyReleases
 	// aux follows the presses of buttons other than the left one toward an aux click.
 	aux         driver.AuxClicks
 	mouseClicks map[driver.MouseButton]buttonClicks
@@ -4230,7 +4232,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		}
 		return 0
 	case wmCaptureChanged:
-		if w.droppingCapture {
+		if w.droppingCapture || w.inputGate.keepsButton(w.opts.test != nil, lParam) {
 			return 0
 		}
 		if lParam != hwnd && clientCaptionButton(w.chrome.pressed) {
@@ -4414,7 +4416,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 				fn(w, true)
 			}
 		}
-		w.windowFocus(message == wmSetFocus)
+		w.focusChanged(message == wmSetFocus, message == wmKillFocus && w.inputGate.keepsButton(w.opts.test != nil, wParam))
 		w.followRawKeys()
 	case wmSysKeyDown:
 		if !repeated(lParam) {
