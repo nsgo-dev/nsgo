@@ -161,7 +161,6 @@ func TestTouchRoutingMenuLeavesScreenReaderStops(t *testing.T) {
 				cx.Post(func() { shown.Set(at) })
 				s.Sync()
 			}
-			time.Sleep(100 * time.Millisecond)
 			reply, err := s.ask(map[string]any{"op": "access-stops", "testID": "page"})
 			var got []stop
 			if err != nil || json.Unmarshal([]byte(reply), &got) != nil {

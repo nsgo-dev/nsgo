@@ -85,8 +85,8 @@ final class TestAgent {
         }
     }
 
-    /** The steps that reach the views under a point. */
-    private static final List<String> POINTER_STEPS = Arrays.asList("press", "drag", "swipe", "hold-scroll", "scroll", "wheel", "pinch", "motion", "fingers");
+    /** The steps that reach the views under a point or read their order, which Android takes from where they are. */
+    private static final List<String> PLACED_STEPS = Arrays.asList("press", "drag", "swipe", "hold-scroll", "scroll", "wheel", "pinch", "motion", "fingers", "access-stops");
 
     private final NsgoView view;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -123,7 +123,7 @@ final class TestAgent {
         ui.post(() -> {
             try {
                 JSONObject step = new JSONObject(op);
-                if (POINTER_STEPS.contains(step.getString("op"))) whenLaidOut(id, () -> runOrFail(id, step));
+                if (PLACED_STEPS.contains(step.getString("op"))) whenLaidOut(id, () -> runOrFail(id, step));
                 else runOrFail(id, step);
             } catch (Exception e) {
                 view.testReply(id, e.toString(), "");
@@ -140,7 +140,7 @@ final class TestAgent {
     }
 
     /**
-     * Runs step once the window has laid out the views mounted before it: a batch adds views with no size, which they get in the window's next traversal, and until then a finger or a pointer falls through them. A user only reaches what a traversal has put on screen. Fails the step id when no traversal comes.
+     * Runs step once the window has laid out the views mounted before it: a batch adds views with no size, which they get in the window's next traversal, and until then a finger or a pointer falls through them and a screen reader gets them in no order. A user only reaches what a traversal has put on screen. Fails the step id when no traversal comes.
      */
     private void whenLaidOut(int id, Runnable step) {
         View root = activity().getWindow().getDecorView();
