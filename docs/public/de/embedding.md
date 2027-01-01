@@ -143,6 +143,7 @@ app.attachToEngine(engine);
 engine.destroy();
 ```
 
+- Damit die App weiterläuft, während ihre Activity neu erstellt wird, halte die Engine in einem Vordergrunddienst. Eine neue View macht dort weiter, wo die alte getrennt wurde; eine neben einer anderen angehängte öffnet eine eigene Oberfläche, die `destroySurface()` beendet. Die Views teilen die Signale, die die Funktion der App vor `nsgo.SetMainView` anlegt ([Beispiel](https://github.com/nsgo-dev/nsgo/tree/main/examples/embed-android)).
 - `setBackgroundVideoPlaybackEnabled(true)` lässt `core.Video` im Hintergrund weiterspielen, mit deinem eigenen `mediaPlayback`-Dienst.
 - Für Update-Prüfungen von Google Play füge `com.google.android.play:app-update:2.1.0` hinzu und behalte seine Klassen ([Regeln](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)).
 - Für `mobile.asset_packs` binde jedes Modul, das der Build in `asset-packs/` schreibt, in Gradles Settings ein, liste die Module in den `assetPacks` der App auf und füge `com.google.android.play:asset-delivery` hinzu, damit sich `fast-follow`-Packs lesen lassen, sobald Play sie heruntergeladen hat ([Store-Asset-Packs](building/stores.md#store-asset-packs)).
