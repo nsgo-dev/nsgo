@@ -53,6 +53,8 @@ type tabBar struct {
 	selected int
 	// labelsHidden hides visible tab titles while keeping accessibility labels.
 	labelsHidden bool
+	// stacked says that the bar overrides its horizontal size class with compact, which puts the titles under the icons.
+	stacked bool
 }
 
 var (
@@ -224,6 +226,43 @@ func (t *tabBar) View() any {
 	return t.bar
 }
 
+// stackTitles puts the titles under the icons while the bar is too narrow for both side by side, whatever the size class of its window, and gives the bar the class of the window again once it is wide enough.
+func (t *tabBar) stackTitles() {
+	if t.bar == 0 || t.container == 0 || !objc.Send[bool](t.bar, sel("respondsToSelector:"), sel("traitOverrides")) {
+		return
+	}
+	width := objc.Send[apple.CGRect](t.container, selBounds).Size.Width
+	if width <= 0 {
+		return
+	}
+	var titles []float64
+	if !t.labelsHidden {
+		titles = tabBarTitleWidths(t.specs)
+	}
+	stacked := !tabBarInlineFits(width, titles)
+	if stacked == t.stacked {
+		return
+	}
+	t.stacked = stacked
+	overrides := t.bar.Send(sel("traitOverrides"))
+	if stacked {
+		overrides.Send(sel("setHorizontalSizeClass:"), sizeClassCompact)
+	} else {
+		overrides.Send(sel("removeTrait:"), apple.Class("UITraitHorizontalSizeClass"))
+	}
+}
+
+// tabBarTitleWidths measures the titles in the size that a bar draws them beside their icons, which does not follow the text size of the system.
+func tabBarTitleWidths(specs []tabBarItemSpec) []float64 {
+	font := objc.ID(apple.Class("UIFont")).Send(sel("systemFontOfSize:"), 13.0)
+	attributes := objc.ID(apple.Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"), font, apple.NSString("NSFont"))
+	widths := make([]float64, len(specs))
+	for i, spec := range specs {
+		widths[i] = objc.Send[apple.CGSize](apple.NSString(spec.title), sel("sizeWithAttributes:"), attributes).Width
+	}
+	return widths
+}
+
 func (t *tabBar) layoutSubviews() {
 	if t.container == 0 {
 		return
@@ -233,6 +272,7 @@ func (t *tabBar) layoutSubviews() {
 	if t.bar != 0 {
 		t.bar.Send(selSetHidden, vertical)
 		if !vertical && bounds.Size.Width > 0 && bounds.Size.Height > 0 {
+			t.stackTitles()
 			t.bar.Send(selSetFrame, bounds)
 		}
 	}
@@ -621,6 +661,7 @@ func (t *tabBar) placeItemImages() {
 }
 
 func (t *tabBar) applyLabelVisibility() {
+	t.stackTitles()
 	for i, item := range t.items {
 		title := ""
 		if i < len(t.specs) {
@@ -653,6 +694,7 @@ func (t *tabBar) setItems(list []any) {
 			}
 		}
 		t.specs = specs
+		t.stackTitles()
 		t.placeItemImages()
 		if len(t.buttons) > 0 {
 			t.styleRailButtons()
@@ -661,6 +703,7 @@ func (t *tabBar) setItems(list []any) {
 	}
 	t.specs = specs
 	t.scale = scale
+	t.stackTitles()
 	array := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
 	t.items = t.items[:0]
 	for i, spec := range specs {

@@ -2,6 +2,7 @@ package ios
 
 import (
 	"math"
+	"slices"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -55,4 +56,18 @@ func (s *tabBarSizing) update(fitHeight float64) (driver.Points, bool) {
 	s.reported = h
 	s.hasReported = true
 	return h, true
+}
+
+// What a bar in the regular size class keeps around its items, and an item around its title, the 24 points of its icon included. UIKit names neither.
+const (
+	tabBarSideMargins     = 42.0
+	tabBarInlineItemExtra = 56.0
+)
+
+// tabBarInlineFits reports whether a bar of width holds its items with each title beside its icon, as UIKit lays them out in the regular horizontal size class. UIKit gives every item the same share and goes by the class of the window, not by the width of the bar: in a column of a wide window the items cover each other.
+func tabBarInlineFits(width float64, titles []float64) bool {
+	if len(titles) == 0 {
+		return true
+	}
+	return float64(len(titles))*(slices.Max(titles)+tabBarInlineItemExtra)+tabBarSideMargins <= width
 }
