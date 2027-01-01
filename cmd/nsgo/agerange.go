@@ -101,7 +101,7 @@ func addIOSAgeRange(ctx context.Context, p *project, sys *appleOS, app string, s
 	if err != nil || !simulator {
 		return err
 	}
-	return run(ctx, "codesign", "--force", "--sign", "-", fw)
+	return runCodesign(ctx, "--force", "--sign", "-", fw)
 }
 
 // claimDeclaredAgeRange puts com.apple.developer.declared-age-range into ents when ios.declared_age_range asks for it and granted (a provisioning profile's entitlements) allows it, and removes it otherwise so a profile granting it claims it only for an app that asks.

@@ -4,21 +4,18 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha1"
-	"encoding/base64"
 	"encoding/hex"
-	"encoding/xml"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/apk"
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/plist"
 )
 
 // signFlags are nsgo build's flags that replace nsgo.yaml's sign values.
@@ -120,7 +117,7 @@ func signMacApp(ctx context.Context, p *project, app string) error {
 	stage(ctx, "signing")
 	libs, _ := filepath.Glob(filepath.Join(app, "Contents", "Frameworks", "*.dylib"))
 	for _, lib := range libs {
-		if err := run(ctx, "codesign", p.macSignArgs(lib)...); err != nil {
+		if err := runCodesign(ctx, p.macSignArgs(lib)...); err != nil {
 			return err
 		}
 	}
@@ -147,7 +144,7 @@ func signMacApp(ctx context.Context, p *project, app string) error {
 		defer os.Remove(path)
 		args = append(args[:len(args)-1], "--entitlements", path, app)
 	}
-	return run(ctx, "codesign", args...)
+	return runCodesign(ctx, args...)
 }
 
 // writeUnsignedMacEntitlements writes entitlements plists beside an unsigned
@@ -195,7 +192,7 @@ func (p *project) signMacAppBundleAdHoc(ctx context.Context, app string) error {
 		defer os.Remove(path)
 		args = append(args[:len(args)-1], "--entitlements", path, app)
 	}
-	return run(ctx, "codesign", args...)
+	return runCodesign(ctx, args...)
 }
 
 // warnMacNonStoreFeatures warns about top-level Apple features that macOS only
@@ -581,7 +578,7 @@ func signForStore(ctx context.Context, p *project, sys *appleOS, app string) err
 	if err := signIOSAssetDownloader(ctx, p, app, identity); err != nil {
 		return err
 	}
-	return run(ctx, "codesign", "--force", "--sign", identity, "--entitlements", ents, "--generate-entitlement-der", app)
+	return runCodesign(ctx, "--force", "--sign", identity, "--entitlements", ents, "--generate-entitlement-der", app)
 }
 
 // signInWithAppleEntitlement is the entitlement Sign in with Apple needs, and its one value.
@@ -837,6 +834,9 @@ func profileSharedIdentity(ctx context.Context, profiles ...map[string]any) (str
 	if len(profiles) > 1 && len(want) == 0 {
 		return "", errors.New("the provisioning profiles share no signing certificate: use profiles signed for the same certificate, or pass -sign")
 	}
+	if !macHost && !hasCustomRunner(ctx) {
+		return certificateIdentity(want)
+	}
 	out, err := output(ctx, "security", "find-identity", "-v", "-p", "codesigning")
 	if err != nil {
 		return "", err
@@ -892,168 +892,11 @@ func signedAppID(appID, id string) string {
 	return appID
 }
 
-// decodePlist reads an XML property list into Go values: maps, slices,
-// strings, bools, int64s, float64s and []byte for data.
-func decodePlist(data []byte) (any, error) {
-	d := xml.NewDecoder(bytes.NewReader(data))
-	d.Strict = false
-	var value func(start xml.StartElement) (any, error)
-	text := func() (string, error) {
-		var b strings.Builder
-		for {
-			t, err := d.Token()
-			if err != nil {
-				return "", err
-			}
-			switch t := t.(type) {
-			case xml.CharData:
-				b.Write(t)
-			case xml.EndElement:
-				return b.String(), nil
-			}
-		}
-	}
-	next := func() (xml.StartElement, bool, error) {
-		for {
-			t, err := d.Token()
-			if err != nil {
-				return xml.StartElement{}, false, err
-			}
-			switch t := t.(type) {
-			case xml.StartElement:
-				return t, true, nil
-			case xml.EndElement:
-				return xml.StartElement{}, false, nil
-			}
-		}
-	}
-	value = func(start xml.StartElement) (any, error) {
-		switch start.Name.Local {
-		case "dict":
-			m := map[string]any{}
-			for {
-				_, ok, err := next()
-				if err != nil || !ok {
-					return m, err
-				}
-				key, err := text()
-				if err != nil {
-					return nil, err
-				}
-				v, _, err := next()
-				if err != nil {
-					return nil, err
-				}
-				if m[key], err = value(v); err != nil {
-					return nil, err
-				}
-			}
-		case "array":
-			var a []any
-			for {
-				e, ok, err := next()
-				if err != nil || !ok {
-					return a, err
-				}
-				v, err := value(e)
-				if err != nil {
-					return nil, err
-				}
-				a = append(a, v)
-			}
-		case "true", "false":
-			_, err := text()
-			return start.Name.Local == "true", err
-		case "integer":
-			s, err := text()
-			if err != nil {
-				return nil, err
-			}
-			return strconv.ParseInt(strings.TrimSpace(s), 10, 64)
-		case "real":
-			s, err := text()
-			if err != nil {
-				return nil, err
-			}
-			return strconv.ParseFloat(strings.TrimSpace(s), 64)
-		case "data":
-			s, err := text()
-			if err != nil {
-				return nil, err
-			}
-			return base64.StdEncoding.DecodeString(strings.Join(strings.Fields(s), ""))
-		default: // string, date
-			return text()
-		}
-	}
-	for {
-		start, ok, err := next()
-		if err != nil {
-			if err == io.EOF {
-				return nil, errors.New("an empty property list")
-			}
-			return nil, err
-		}
-		if ok && start.Name.Local != "plist" {
-			return value(start)
-		}
-	}
-}
+// decodePlist reads an XML property list into Go values, as plist.Decode does.
+func decodePlist(data []byte) (any, error) { return plist.Decode(data) }
 
-// encodePlist writes v, as decodePlist reads it, as an XML property list.
-func encodePlist(v any) []byte {
-	var b bytes.Buffer
-	b.WriteString(xml.Header + `<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">` + "\n<plist version=\"1.0\">\n")
-	esc := func(s string) string {
-		var e bytes.Buffer
-		xml.EscapeText(&e, []byte(s))
-		return e.String()
-	}
-	var write func(v any, indent string)
-	write = func(v any, indent string) {
-		switch v := v.(type) {
-		case map[string]any:
-			keys := slices.Sorted(maps.Keys(v))
-			b.WriteString(indent + "<dict>\n")
-			for _, k := range keys {
-				b.WriteString(indent + "\t<key>" + esc(k) + "</key>\n")
-				write(v[k], indent+"\t")
-			}
-			b.WriteString(indent + "</dict>\n")
-		case []any:
-			b.WriteString(indent + "<array>\n")
-			for _, e := range v {
-				write(e, indent+"\t")
-			}
-			b.WriteString(indent + "</array>\n")
-		case []string:
-			b.WriteString(indent + "<array>\n")
-			for _, e := range v {
-				write(e, indent+"\t")
-			}
-			b.WriteString(indent + "</array>\n")
-		case bool:
-			if v {
-				b.WriteString(indent + "<true/>\n")
-			} else {
-				b.WriteString(indent + "<false/>\n")
-			}
-		case int:
-			fmt.Fprintf(&b, "%s<integer>%d</integer>\n", indent, v)
-		case int64:
-			fmt.Fprintf(&b, "%s<integer>%d</integer>\n", indent, v)
-		case float64:
-			fmt.Fprintf(&b, "%s<real>%v</real>\n", indent, v)
-		case []byte:
-			fmt.Fprintf(&b, "%s<data>%s</data>\n", indent, base64.StdEncoding.EncodeToString(v))
-		case string:
-			b.WriteString(indent + "<string>" + esc(v) + "</string>\n")
-		}
-	}
-	write(v, "")
-	b.WriteString("</plist>\n")
-	return b.Bytes()
-}
+// encodePlist writes v as an XML property list, as plist.Encode does.
+func encodePlist(v any) []byte { return plist.Encode(v) }
 
 // appleInfoDescribes reports whether apple.info gives any of keys a nonempty string, as a usage description is.
 func (p *project) appleInfoDescribes(keys ...string) bool {

@@ -243,13 +243,18 @@ func simulatorCounts(sims map[string]int) string {
 
 // build says whether this machine builds target's package.
 func (m *machine) build(target string) verdict {
-	if _, _, ok := appleOSOf(target); ok && m.goos != "darwin" {
+	sys, sim, apple := appleOSOf(target)
+	device := apple && !sim && (sys == iOS || sys == tvOS) // which Go links itself off a Mac
+	if apple && m.goos != "darwin" && !device {
 		return elsewhere("needs a Mac with Xcode")
 	}
 	if !m.goBuilds() {
 		return no("needs Go " + strings.TrimPrefix(minGo, "go"))
 	}
-	if sys, sim, ok := appleOSOf(target); ok {
+	if apple && m.goos != "darwin" {
+		return yes().with("widgets, in-app purchases and the App Store need a Mac with Xcode")
+	}
+	if apple {
 		switch {
 		case m.xcode == "":
 			return no("needs Xcode")

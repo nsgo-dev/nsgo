@@ -305,7 +305,7 @@ func (p *project) listLicenseSources(ctx context.Context, target string, env, ta
 	if p.testBinary {
 		listFlags = append(listFlags, "-test")
 	}
-	pkgs, err := listLicensePackages(ctx, "go", p.Dir, append(os.Environ(), env...), tags, listFlags, overlay, []string{"."})
+	pkgs, err := listLicensePackages(ctx, goCommand(env), p.Dir, append(os.Environ(), env...), tags, listFlags, overlay, []string{"."})
 	if err != nil {
 		return false, err
 	}

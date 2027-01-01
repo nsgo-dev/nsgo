@@ -8,13 +8,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/macpkg"
 )
 
 // appleUpload identifies the main bundle from the actual store package.
@@ -68,9 +67,6 @@ func publishAppleResult(ctx context.Context, target string, args []string) (out 
 	}
 	if file := flags.Arg(0); !strings.EqualFold(filepath.Ext(file), ext) {
 		return nil, jsonOutput, false, usageError(fmt.Errorf("%s: give the signed %s file from a store build", flags.Name(), ext))
-	}
-	if (!o.dryRun || target == "macos") && runtime.GOOS != "darwin" {
-		return nil, jsonOutput, false, fmt.Errorf("%s runs on macOS with Xcode", flags.Name())
 	}
 	file, err := filepath.Abs(flags.Arg(0))
 	if err != nil {
@@ -142,7 +138,7 @@ func publishAppleResult(ctx context.Context, target string, args []string) (out 
 	}, jsonOutput, false, nil
 }
 
-func readAppleIPA(ctx context.Context, file string) (appleUpload, error) {
+func readAppleIPA(_ context.Context, file string) (appleUpload, error) {
 	z, err := zip.OpenReader(file)
 	if err != nil {
 		return appleUpload{}, err
@@ -167,48 +163,18 @@ func readAppleIPA(ctx context.Context, file string) (appleUpload, error) {
 		return appleUpload{}, err
 	}
 	defer r.Close()
-	return readAppleUploadPlist(ctx, r, "IOS")
+	return readAppleUploadPlist(r, "IOS")
 }
 
-func readApplePkg(ctx context.Context, file string) (appleUpload, error) {
-	dir, err := os.MkdirTemp("", "nsgo-app-store-*")
+func readApplePkg(_ context.Context, file string) (appleUpload, error) {
+	info, err := macpkg.AppInfo(file)
 	if err != nil {
 		return appleUpload{}, err
 	}
-	defer os.RemoveAll(dir)
-	dst := filepath.Join(dir, "package")
-	if err := run(ctx, "pkgutil", "--expand-full", file, dst); err != nil {
-		return appleUpload{}, err
-	}
-	var info string
-	err = filepath.WalkDir(dst, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if !d.IsDir() || !strings.HasSuffix(d.Name(), ".app") {
-			return nil
-		}
-		if info != "" {
-			return errors.New("PKG contains multiple app bundles")
-		}
-		info = filepath.Join(path, "Contents", "Info.plist")
-		return filepath.SkipDir
-	})
-	if err != nil {
-		return appleUpload{}, err
-	}
-	if info == "" {
-		return appleUpload{}, errors.New("PKG contains no macOS app bundle")
-	}
-	r, err := os.OpenInRoot(dst, strings.TrimPrefix(info, dst+string(filepath.Separator)))
-	if err != nil {
-		return appleUpload{}, err
-	}
-	defer r.Close()
-	return readAppleUploadPlist(ctx, r, "MAC_OS")
+	return readAppleUploadPlist(bytes.NewReader(info), "MAC_OS")
 }
 
-func readAppleUploadPlist(ctx context.Context, r io.Reader, platform string) (appleUpload, error) {
+func readAppleUploadPlist(r io.Reader, platform string) (appleUpload, error) {
 	const maxPlist = 1 << 20
 	data, err := io.ReadAll(io.LimitReader(r, maxPlist+1))
 	if err != nil {
@@ -216,14 +182,6 @@ func readAppleUploadPlist(ctx context.Context, r io.Reader, platform string) (ap
 	}
 	if len(data) > maxPlist {
 		return appleUpload{}, errors.New("app Info.plist exceeds 1 MiB")
-	}
-	if bytes.HasPrefix(data, []byte("bplist00")) {
-		cmd := exec.CommandContext(ctx, "plutil", "-convert", "xml1", "-o", "-", "-")
-		cmd.Stdin = bytes.NewReader(data)
-		data, err = cmd.Output()
-		if err != nil {
-			return appleUpload{}, fmt.Errorf("convert binary Info.plist: %w", err)
-		}
 	}
 	v, err := decodePlist(data)
 	if err != nil {

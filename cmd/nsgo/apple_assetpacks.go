@@ -138,7 +138,7 @@ func signAssetDownloader(ctx context.Context, appex, identity string, entitlemen
 		return err
 	}
 	defer os.Remove(path)
-	return run(ctx, "codesign", "--force", "--sign", identity, "--entitlements", path, "--generate-entitlement-der", appex)
+	return runCodesign(ctx, "--force", "--sign", identity, "--entitlements", path, "--generate-entitlement-der", appex)
 }
 
 func packageIOSAssetPacks(ctx context.Context, p *project, dir string) error {

@@ -16,7 +16,7 @@ Every current departure from `CGO_ENABLED=0` pure Go is explicitly scoped, docum
 
 | Exception | Location | Why required | Build & release containment |
 | --- | --- | --- | --- |
-| iOS & tvOS cgo linking | `cmd/nsgo` (`GOOS=ios`, `CGO_ENABLED=1`) | Go's `ios` target requires Xcode's external linker to link Apple mobile frameworks. | Uses Xcode already assumed on macOS; repository packages still contain zero cgo files. |
+| iOS & tvOS cgo linking | `cmd/nsgo` (`GOOS=ios`, `CGO_ENABLED=1`) | Go's `ios` target requires Xcode's external linker to link Apple mobile frameworks. | Uses Xcode already assumed on macOS; elsewhere Go links them itself with `CGO_ENABLED=0` ([tool](tool.md#apple-targets-without-a-mac)). Repository packages still contain zero cgo files. |
 | Android x86_64 emulator cgo linking | `cmd/nsgo` (`android/amd64`) | Go's `android/amd64` build requires NDK external linking for the x86_64 emulator. | Scoped strictly to `android_x64`; `android_arm64` builds with `CGO_ENABLED=0`. |
 | Generated iOS/tvOS embed export (`NSGoStart`) | Generated overlay in `cmd/nsgo` ([embedding](embedding.md)) | `-buildmode=c-archive` static/dynamic XCFrameworks need one cgo-exported C symbol (`NSGoStart`) to initialize the Go runtime on a background thread. | Generated only during `nsgo build -embed`; no cgo files are committed in the repository. |
 | Swift bridges (`widgets`, `watch`, `storekit`) | `cmd/nsgo/widgets`, `cmd/nsgo/watch`, `cmd/nsgo/storekit` | WidgetKit/ActivityKit, watchOS SwiftUI (no public UIKit), and StoreKit 2 have Swift-only Apple APIs with no C or Objective-C interface. | Compiled with Xcode's `swiftc` only for apps using those features; apps never write Swift. |

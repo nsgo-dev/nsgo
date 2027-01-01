@@ -73,7 +73,7 @@ func (p *project) validatePlistMinimum(t *template.Template) error {
 	return err
 }
 
-// iosProjectEnv gives this app's link step its declared deployment target; shared runtime helpers and check-only environments retain their own floors.
+// iosProjectEnv gives this app's link step its declared deployment target; shared runtime helpers and check-only environments retain their own floors. Without Xcode, Go links the app itself.
 func iosProjectEnv(ctx context.Context, p *project, sys *appleOS, simulator bool) ([]string, error) {
 	minimum, err := p.appleMinimum(sys)
 	if err != nil {
@@ -81,6 +81,12 @@ func iosProjectEnv(ctx context.Context, p *project, sys *appleOS, simulator bool
 	}
 	configured := *sys
 	configured.minimum = minimum
+	if !macHost && !hasCustomRunner(ctx) {
+		if err := checkBuildsWithoutXcode(p, sys, simulator); err != nil {
+			return nil, err
+		}
+		return appleLinkEnv(ctx, p.Dir, sys)
+	}
 	return iosEnv(ctx, &configured, simulator)
 }
 

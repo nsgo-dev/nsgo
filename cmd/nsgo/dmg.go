@@ -31,7 +31,7 @@ func buildDMG(ctx context.Context, p *project, app, dir, arch string) (string, e
 	}
 	if p.Sign.Identity != "" && p.Sign.Identity != "-" {
 		stage(ctx, "signing the disk image")
-		if err := run(ctx, "codesign", "--force", "--timestamp", "--sign", p.Sign.Identity, dmg); err != nil {
+		if err := runCodesign(ctx, "--force", "--timestamp", "--sign", p.Sign.Identity, dmg); err != nil {
 			return "", err
 		}
 	}

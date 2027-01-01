@@ -745,7 +745,7 @@ func addMacWidgets(ctx context.Context, p *project, app, arch string) error {
 	if p.Release {
 		return nil
 	}
-	if err := run(ctx, "codesign", "--force", "--sign", "-", dylib); err != nil {
+	if err := runCodesign(ctx, "--force", "--sign", "-", dylib); err != nil {
 		return err
 	}
 	return signMacWidgets(ctx, p, appex, "-")
@@ -777,7 +777,7 @@ func signMacWidgets(ctx context.Context, p *project, appex, identity string) err
 	if identity != "-" && p.notarizing() {
 		args = append(args, "--options", "runtime", "--timestamp")
 	}
-	return run(ctx, "codesign", append(args, appex)...)
+	return runCodesign(ctx, append(args, appex)...)
 }
 
 // addIOSWidgets puts the widget extension and the framework of Swift
@@ -840,7 +840,7 @@ func addIOSWidgets(ctx context.Context, p *project, app string, simulator bool) 
 		return err
 	}
 	defer os.Remove(ents)
-	return run(ctx, "codesign", "--force", "--sign", "-", "--entitlements", ents, appex)
+	return runCodesign(ctx, "--force", "--sign", "-", "--entitlements", ents, appex)
 }
 
 // iosBundlePlatform is the platform and the SDK an iOS bundle's Info.plist names.
@@ -878,7 +878,7 @@ func addIOSWidgetKit(ctx context.Context, p *project, w compiledWidgets, app str
 	if err != nil || !simulator {
 		return err
 	}
-	return run(ctx, "codesign", "--force", "--sign", "-", fw)
+	return runCodesign(ctx, "--force", "--sign", "-", fw)
 }
 
 // iosWidgetsAppex is the widget extension of an iOS bundle.
@@ -936,7 +936,7 @@ func signIOSWidgets(ctx context.Context, p *project, app, identity string) error
 		return err
 	}
 	defer os.Remove(ents)
-	return run(ctx, "codesign", "--force", "--sign", identity, "--entitlements", ents, "--generate-entitlement-der", appex)
+	return runCodesign(ctx, "--force", "--sign", identity, "--entitlements", ents, "--generate-entitlement-der", appex)
 }
 
 // writeEntitlements writes a property list of entitlements to a temporary

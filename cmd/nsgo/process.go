@@ -75,7 +75,7 @@ func output(ctx context.Context, name string, args ...string) (string, error) {
 // goTool runs go with args in dir, its output shown only on a failure.
 func goTool(ctx context.Context, dir string, env []string, args ...string) error {
 	c := processCommand{
-		name: "go", args: args, dir: dir, env: append(os.Environ(), env...), output: captureCombined,
+		name: goCommand(env), args: args, dir: dir, env: append(os.Environ(), env...), output: captureCombined,
 	}
 	if out, err := execute(ctx, c); err != nil {
 		msg := strings.TrimSpace(string(out))

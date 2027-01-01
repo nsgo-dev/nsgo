@@ -103,7 +103,7 @@ func buildWatchApp(ctx context.Context, p *project, dir string, simulator bool) 
 		return app, nil
 	}
 	stage(ctx, "signing")
-	return app, run(ctx, "codesign", "--force", "--sign", "-", app)
+	return app, runCodesign(ctx, "--force", "--sign", "-", app)
 }
 
 // compileWatchHost compiles the host into an object kept in the user's cache by
@@ -573,10 +573,10 @@ func signWatchStore(ctx context.Context, p *project, stubApp, watchApp string) e
 	if err := signFrameworks(ctx, watchApp, identity); err != nil {
 		return err
 	}
-	if err := run(ctx, "codesign", "--force", "--sign", identity, "--entitlements", watchEntsPath, "--generate-entitlement-der", watchApp); err != nil {
+	if err := runCodesign(ctx, "--force", "--sign", identity, "--entitlements", watchEntsPath, "--generate-entitlement-der", watchApp); err != nil {
 		return err
 	}
-	return run(ctx, "codesign", "--force", "--sign", identity, "--entitlements", stubEntsPath, "--generate-entitlement-der", stubApp)
+	return runCodesign(ctx, "--force", "--sign", identity, "--entitlements", stubEntsPath, "--generate-entitlement-der", stubApp)
 }
 
 // watchKitSupportWK returns Xcode's WatchKitSupport2/WK binary path when

@@ -173,5 +173,5 @@ func signMacKeyboard(ctx context.Context, p *project, app, identity string) erro
 	if identity != "-" && p.notarizing() {
 		args = append(args, "--options", "runtime", "--timestamp")
 	}
-	return run(ctx, "codesign", append(args, imApp)...)
+	return runCodesign(ctx, append(args, imApp)...)
 }

@@ -16,7 +16,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -458,11 +457,6 @@ func runPublishRelease(ctx context.Context, o releasePublishOptions, path string
 
 	if o.plan {
 		return emitReleasePlan(o.out, plan, o.jsonOut)
-	}
-
-	// Refuse applying an Apple package upload on non-macOS before writing anything to either store.
-	if appleCtx != nil && appleCtx.plan.Steps[appleCtx.uploadStepIndex].Action == actionUpload && o.appleUploadFunc == nil && runtime.GOOS != "darwin" {
-		return errors.New("publish release: uploading an Apple store package runs on macOS with Xcode")
 	}
 
 	if !plan.HasChanges {

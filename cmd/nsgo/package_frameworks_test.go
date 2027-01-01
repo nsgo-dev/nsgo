@@ -323,20 +323,7 @@ func setMacHost(t *testing.T, mac bool) {
 	t.Cleanup(func() { macHost = previous })
 }
 
-// signedMachO gives a thin Mach-O file an LC_CODE_SIGNATURE after its other load commands, as codesign does.
-func signedMachO(data []byte) []byte {
-	order := binary.LittleEndian
-	end := 32 + order.Uint32(data[20:])
-	signature := make([]byte, 16)
-	order.PutUint32(signature, machoCodeSignature)
-	order.PutUint32(signature[4:], 16)
-	signed := slices.Concat(data[:end], signature, data[end:])
-	order.PutUint32(signed[16:], order.Uint32(data[16:])+1)
-	order.PutUint32(signed[20:], order.Uint32(data[20:])+16)
-	return signed
-}
-
-// The terminal targets read their desktop's entries, and a terminal build puts the libraries beside its executable: on a Mac signed ad hoc, and elsewhere, with no codesign or lipo, as published, an arm64 one only when it is signed already.
+// The terminal targets read their desktop's entries, and a terminal build puts the libraries beside its executable: thinned to the target's architecture and signed ad hoc, by codesign on a Mac and by the tool itself elsewhere.
 func TestPackageNativesTerminalTargets(t *testing.T) {
 	fullmatrix.Needs(t, "darwin/amd64", "darwin/arm64")
 	for target, want := range map[string]string{
@@ -379,34 +366,23 @@ func TestPackageNativesTerminalTargets(t *testing.T) {
 	})
 	t.Run("elsewhere", func(t *testing.T) {
 		setMacHost(t, false)
-		ctx := withProcessRunner(t, func(ctx context.Context, cmd processCommand) ([]byte, error) {
-			if cmd.name == "codesign" || cmd.name == "lipo" {
-				t.Errorf("ran %s off a Mac", cmd.name)
-				return nil, nil
-			}
-			return passThrough(ctx, cmd)
-		})
-		for target, data := range map[string][]byte{
-			"tui_macos_arm64": fatMachO(nativeMachO(false), signedMachO(nativeMachO(true))),
-			"tui_macos_x64":   fatMachO(nativeMachO(false), signedMachO(nativeMachO(true))),
-		} {
-			p := nativeFixture(t, nativeTarget(target), "libfixture.dylib", data)
+		for _, target := range []string{"tui_macos_arm64", "tui_macos_x64"} {
+			p := nativeFixture(t, nativeTarget(target), "libfixture.dylib", fatMachO(nativeMachO(false), nativeMachO(true)))
 			dir := t.TempDir()
-			if err := buildTUI(ctx, p, dir, target); err != nil {
+			if err := buildTUI(t.Context(), p, dir, target); err != nil {
 				t.Fatalf("%s: %v", target, err)
 			}
-			if got, err := os.ReadFile(filepath.Join(dir, "libfixture.dylib")); err != nil || !bytes.Equal(got, data) {
-				t.Fatalf("%s did not ship its universal library as published: %v", target, err)
+			f, err := macho.Open(filepath.Join(dir, "libfixture.dylib"))
+			if err != nil {
+				t.Fatalf("%s did not thin its universal library: %v", target, err)
 			}
-		}
-		p := nativeFixture(t, "macos_x64", "libfixture.dylib", nativeMachO(false))
-		if err := buildTUI(ctx, p, t.TempDir(), "tui_macos_x64"); err != nil {
-			t.Fatalf("an unsigned Intel library: %v", err)
-		}
-		for _, data := range [][]byte{nativeMachO(true), fatMachO(nativeMachO(false), nativeMachO(true))} {
-			p = nativeFixture(t, "macos_arm64", "libfixture.dylib", data)
-			if err := buildTUI(ctx, p, t.TempDir(), "tui_macos_arm64"); err == nil || !strings.Contains(err.Error(), "native library libfixture.dylib from example.com/native has no code signature, which Apple silicon requires: build tui_macos_arm64 on a Mac") {
-				t.Fatalf("an unsigned arm64 library: %v", err)
+			defer f.Close()
+			if want := map[string]macho.Cpu{"tui_macos_arm64": macho.CpuArm64, "tui_macos_x64": macho.CpuAmd64}[target]; f.Cpu != want {
+				t.Errorf("%s ships a library for %v", target, f.Cpu)
+			}
+			const codeSignature = 0x1d
+			if !slices.ContainsFunc(f.Loads, func(l macho.Load) bool { return f.ByteOrder.Uint32(l.Raw()) == codeSignature }) {
+				t.Errorf("%s ships an unsigned library", target)
 			}
 		}
 	})
@@ -420,7 +396,7 @@ func TestTUIDevRebuildsLibraries(t *testing.T) {
 	var data []byte
 	switch runtime.GOOS {
 	case "darwin":
-		name, data = "libfixture.dylib", signedMachO(nativeMachO(arm))
+		name, data = "libfixture.dylib", nativeMachO(arm)
 	case "linux":
 		name, data = "libfixture.so", nativeELF(arm)
 	default:
