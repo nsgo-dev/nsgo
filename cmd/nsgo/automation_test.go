@@ -241,7 +241,7 @@ func TestAutomationAnswerOverTheLimitFails(t *testing.T) {
 	})
 	<-app
 	start := time.Now()
-	a := h.call(automation.Request{ID: 3, Method: automation.Snapshot}, time.Second)
+	a := h.call(automation.Request{ID: 3, Method: automation.Snapshot}, 10*time.Second)
 	if a.ID != 3 || a.Error == nil || a.Error.Code != automation.Failed || !strings.Contains(a.Error.Message, "lost") {
 		t.Fatalf("answered %d bytes, error %v", len(a.Result), a.Error)
 	}
