@@ -61,7 +61,7 @@ widget.Entry{
 
 ## Nút
 
-`widget.Button` chạy `widget.OnAction` mà không mở ứng dụng, trên iOS 17 và macOS 14 trở lên. Đăng ký trình xử lý trong `main`, trước `nsgo.Run`, và gọi `widget.Update` trước khi nó trả về:
+`widget.Button` chạy `widget.OnAction` mà không mở ứng dụng, trên Android và trên iOS 17, macOS 14 trở lên. Đăng ký trình xử lý trong `main`, trước `nsgo.Run`, và gọi `widget.Update` trước khi nó trả về:
 
 ```go
 widget.Button{Action: "refresh", Children: []widget.View{
@@ -71,4 +71,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 ## Android
 
-Launcher chọn họ theo kích thước widget. Liên kết mở ứng dụng qua một scheme trong `url_schemes`. Các mục tương lai có thể đến trễ khi ở nền. Dùng `Image` cho hình minh họa, vì chỉ các ký hiệu thông dụng được vẽ. AAR của `-embed` cũng mang theo widget, nên host Gradle có chúng cùng Play Billing ([nhúng](embedding.md#android)).
+Launcher chọn họ theo kích thước widget. Liên kết mở ứng dụng qua một scheme trong `url_schemes`. Các mục tương lai có thể đến trễ khi ở nền. Dùng `Image` cho hình minh họa, vì chỉ các ký hiệu thông dụng được vẽ. AAR của `-embed` cũng mang theo widget, nên host Gradle có chúng cùng Play Billing ([nhúng](embedding.md#android)). Khi ứng dụng không chạy, nhấn nút sẽ khởi động nó ở nền, không có giao diện. Android có thể kết thúc ứng dụng ngay sau khi trình xử lý trả về, nên hãy lưu những gì nó thay đổi vào tệp, chẳng hạn trong `core.AppDirs(id).Data`. Lượt nhấn có thể đến trễ nếu người dùng hạn chế mức dùng pin của ứng dụng, và sau khi buộc dừng, các nút không hoạt động cho đến khi mở ứng dụng.

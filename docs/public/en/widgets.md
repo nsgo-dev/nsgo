@@ -98,7 +98,7 @@ To fill a bar or ring as time passes, give `Progress` or `Gauge` a `Start` and a
 
 ## Buttons
 
-`widget.Button` runs `widget.OnAction` without opening the app, on iOS 17 and macOS 14 and later. Register the handler in `main`, before `nsgo.Run`, and call `widget.Update` before it returns:
+`widget.Button` runs `widget.OnAction` without opening the app, on Android and on iOS 17 and macOS 14 and later. Register the handler in `main`, before `nsgo.Run`, and call `widget.Update` before it returns:
 
 ```go
 widget.Button{Action: "refresh", Children: []widget.View{
@@ -108,4 +108,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 ## Android
 
-The launcher picks a family from the widget's size. Links open the app through a scheme in `url_schemes`. Future entries may arrive late in the background. Use `Image` for artwork, as only common symbols are drawn. An `-embed` AAR carries the widgets too, so a Gradle host gets them with Play Billing ([embedding](embedding.md#android)).
+The launcher picks a family from the widget's size. Links open the app through a scheme in `url_schemes`. Future entries may arrive late in the background. Use `Image` for artwork, as only common symbols are drawn. An `-embed` AAR carries the widgets too, so a Gradle host gets them with Play Billing ([embedding](embedding.md#android)). A button's press starts the app in the background, without its views, when it does not run. Android may end it soon after the handler returns, so keep what the handler changes in a file, such as under `core.AppDirs(id).Data`. Presses can arrive late while the user restricts the app's battery use, and after a force stop buttons do nothing until the app is opened.

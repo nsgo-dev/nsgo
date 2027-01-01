@@ -61,7 +61,7 @@ widget.Entry{
 
 ## Botones
 
-`widget.Button` ejecuta `widget.OnAction` sin abrir la app, en iOS 17 y macOS 14 o posteriores. Registra el manejador en `main`, antes de `nsgo.Run`, y llama a `widget.Update` antes de que termine:
+`widget.Button` ejecuta `widget.OnAction` sin abrir la app, en Android y en iOS 17 y macOS 14 o posteriores. Registra el manejador en `main`, antes de `nsgo.Run`, y llama a `widget.Update` antes de que termine:
 
 ```go
 widget.Button{Action: "refresh", Children: []widget.View{
@@ -71,4 +71,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 ## Android
 
-El lanzador elige un tamaño a partir de las dimensiones del widget. Los enlaces abren la app mediante un esquema de `url_schemes`. Las entradas futuras pueden llegar tarde en segundo plano. Usa `Image` para las ilustraciones, ya que solo se dibujan los símbolos habituales. Un AAR de `-embed` también lleva los widgets, así que un anfitrión de Gradle los tiene junto a Play Billing ([integración](embedding.md#android)).
+El lanzador elige un tamaño a partir de las dimensiones del widget. Los enlaces abren la app mediante un esquema de `url_schemes`. Las entradas futuras pueden llegar tarde en segundo plano. Usa `Image` para las ilustraciones, ya que solo se dibujan los símbolos habituales. Un AAR de `-embed` también lleva los widgets, así que un anfitrión de Gradle los tiene junto a Play Billing ([integración](embedding.md#android)). Si la app no está en ejecución, pulsar un botón la inicia en segundo plano, sin sus vistas. Android puede cerrarla poco después de que termine el manejador, así que guarda en un archivo lo que cambie, por ejemplo en `core.AppDirs(id).Data`. Las pulsaciones pueden llegar tarde si el usuario restringe el uso de batería de la app y, tras forzar su detención, los botones no hacen nada hasta que se abra la app.

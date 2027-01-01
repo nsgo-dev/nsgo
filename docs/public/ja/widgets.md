@@ -61,7 +61,7 @@ widget.Entry{
 
 ## ボタン
 
-`widget.Button` は iOS 17 と macOS 14 以降で、アプリを開かずに `widget.OnAction` を実行します。`main` の中、`nsgo.Run` の前にハンドラを登録し、戻る前に `widget.Update` を呼んでください。
+`widget.Button` は Android と、iOS 17、macOS 14 以降で、アプリを開かずに `widget.OnAction` を実行します。`main` の中、`nsgo.Run` の前にハンドラを登録し、戻る前に `widget.Update` を呼んでください。
 
 ```go
 widget.Button{Action: "refresh", Children: []widget.View{
@@ -71,4 +71,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 ## Android
 
-ランチャーはウィジェットの大きさからサイズを選びます。リンクは `url_schemes` のスキームでアプリを開きます。未来のエントリーはバックグラウンドでは遅れることがあります。描かれるのは一般的な記号だけなので、画像には `Image` を使ってください。`-embed` の AAR にもウィジェットが入るので、Gradle のホストは Play Billing と一緒に使えます（[埋め込み](embedding.md#android)）。
+ランチャーはウィジェットの大きさからサイズを選びます。リンクは `url_schemes` のスキームでアプリを開きます。未来のエントリーはバックグラウンドでは遅れることがあります。描かれるのは一般的な記号だけなので、画像には `Image` を使ってください。`-embed` の AAR にもウィジェットが入るので、Gradle のホストは Play Billing と一緒に使えます（[埋め込み](embedding.md#android)）。アプリが動いていないときにボタンを押すと、ビューを表示せずにバックグラウンドで起動します。ハンドラが戻るとすぐに Android がアプリを終了することがあるので、ハンドラが変えた内容は `core.AppDirs(id).Data` の下などのファイルに保存してください。ユーザーがアプリのバッテリー使用を制限していると押下が遅れて届くことがあり、強制停止の後はアプリを開くまでボタンは何もしません。

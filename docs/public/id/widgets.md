@@ -61,7 +61,7 @@ widget.Entry{
 
 ## Tombol
 
-`widget.Button` menjalankan `widget.OnAction` tanpa membuka aplikasi, di iOS 17 dan macOS 14 atau lebih baru. Daftarkan handler di `main`, sebelum `nsgo.Run`, dan panggil `widget.Update` sebelum handler kembali:
+`widget.Button` menjalankan `widget.OnAction` tanpa membuka aplikasi, di Android serta di iOS 17 dan macOS 14 atau lebih baru. Daftarkan handler di `main`, sebelum `nsgo.Run`, dan panggil `widget.Update` sebelum handler kembali:
 
 ```go
 widget.Button{Action: "refresh", Children: []widget.View{
@@ -71,4 +71,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 ## Android
 
-Launcher memilih family dari ukuran widget. Tautan membuka aplikasi lewat skema di `url_schemes`. Entri mendatang bisa tiba terlambat di latar belakang. Gunakan `Image` untuk ilustrasi, karena hanya simbol umum yang digambar. AAR `-embed` juga membawa widget, jadi host Gradle mendapatkannya bersama Play Billing ([penyematan](embedding.md#android)).
+Launcher memilih family dari ukuran widget. Tautan membuka aplikasi lewat skema di `url_schemes`. Entri mendatang bisa tiba terlambat di latar belakang. Gunakan `Image` untuk ilustrasi, karena hanya simbol umum yang digambar. AAR `-embed` juga membawa widget, jadi host Gradle mendapatkannya bersama Play Billing ([penyematan](embedding.md#android)). Jika aplikasi tidak berjalan, menekan tombol memulainya di latar belakang, tanpa tampilannya. Android dapat mengakhirinya segera setelah handler kembali, jadi simpan perubahan handler di berkas, misalnya di bawah `core.AppDirs(id).Data`. Penekanan bisa tiba terlambat jika pengguna membatasi pemakaian baterai aplikasi, dan setelah dihentikan paksa tombol tidak berfungsi sampai aplikasi dibuka.

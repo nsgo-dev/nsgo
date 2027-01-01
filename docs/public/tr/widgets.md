@@ -61,7 +61,7 @@ widget.Entry{
 
 ## Düğmeler
 
-`widget.Button`, iOS 17 ve macOS 14 ve sonrasında uygulamayı açmadan `widget.OnAction`'ı çalıştırır. İşleyiciyi `main` içinde, `nsgo.Run`'dan önce kaydedin ve dönmeden önce `widget.Update`'i çağırın:
+`widget.Button`, Android'de ve iOS 17 ile macOS 14 ve sonrasında uygulamayı açmadan `widget.OnAction`'ı çalıştırır. İşleyiciyi `main` içinde, `nsgo.Run`'dan önce kaydedin ve dönmeden önce `widget.Update`'i çağırın:
 
 ```go
 widget.Button{Action: "refresh", Children: []widget.View{
@@ -71,4 +71,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 ## Android
 
-Başlatıcı, widget'ın boyutuna göre bir aile seçer. Bağlantılar uygulamayı `url_schemes` içindeki bir şemayla açar. Gelecek girdiler arka planda gecikebilir. Yalnızca yaygın simgeler çizildiği için görseller için `Image` kullanın. `-embed` AAR'ı widget'ları da taşır; böylece bir Gradle ana makinesi onları Play Billing ile birlikte alır ([gömme](embedding.md#android)).
+Başlatıcı, widget'ın boyutuna göre bir aile seçer. Bağlantılar uygulamayı `url_schemes` içindeki bir şemayla açar. Gelecek girdiler arka planda gecikebilir. Yalnızca yaygın simgeler çizildiği için görseller için `Image` kullanın. `-embed` AAR'ı widget'ları da taşır; böylece bir Gradle ana makinesi onları Play Billing ile birlikte alır ([gömme](embedding.md#android)). Uygulama çalışmıyorsa bir düğmeye basmak onu arka planda, görünümleri olmadan başlatır. Android, işleyici döndükten kısa süre sonra uygulamayı sonlandırabilir; bu yüzden değiştirdiklerini bir dosyada, örneğin `core.AppDirs(id).Data` altında saklayın. Kullanıcı uygulamanın pil kullanımını kısıtlarsa basışlar geç ulaşabilir; zorla durdurmadan sonra uygulama açılana kadar düğmeler çalışmaz.

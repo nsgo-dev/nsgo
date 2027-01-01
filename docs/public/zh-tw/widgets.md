@@ -61,7 +61,7 @@ widget.Entry{
 
 ## 按鈕
 
-`widget.Button` 在 iOS 17、macOS 14 及以上執行 `widget.OnAction`，不開啟應用程式。請在 `main` 中、`nsgo.Run` 之前註冊處理函式，並在返回前呼叫 `widget.Update`：
+`widget.Button` 在 Android 以及 iOS 17、macOS 14 及以上執行 `widget.OnAction`，不開啟應用程式。請在 `main` 中、`nsgo.Run` 之前註冊處理函式，並在返回前呼叫 `widget.Update`：
 
 ```go
 widget.Button{Action: "refresh", Children: []widget.View{
@@ -71,4 +71,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 ## Android
 
-啟動器根據小工具的大小選擇尺寸。連結透過 `url_schemes` 中的 scheme 開啟應用程式。未來的條目在後臺可能延遲。圖片請用 `Image`，因為只繪製常見符號。`-embed` 的 AAR 也帶上小工具，Gradle 宿主因此能和 Play Billing 一起使用（[嵌入](embedding.md#android)）。
+啟動器根據小工具的大小選擇尺寸。連結透過 `url_schemes` 中的 scheme 開啟應用程式。未來的條目在後臺可能延遲。圖片請用 `Image`，因為只繪製常見符號。`-embed` 的 AAR 也帶上小工具，Gradle 宿主因此能和 Play Billing 一起使用（[嵌入](embedding.md#android)）。應用程式沒有執行時，點按按鈕會在背景啟動它，不顯示檢視。處理函式返回後 Android 可能很快結束應用程式，因此請把它改動的內容存到檔案裡，例如 `core.AppDirs(id).Data` 下。使用者限制應用程式的電池用量時，點按可能延遲送達；強制停止後，開啟應用程式之前按鈕不起作用。

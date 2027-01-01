@@ -61,7 +61,7 @@ widget.Entry{
 
 ## Pulsanti
 
-`widget.Button` esegue `widget.OnAction` senza aprire l'app, su iOS 17 e macOS 14 e successivi. Registra il gestore in `main`, prima di `nsgo.Run`, e chiama `widget.Update` prima che ritorni:
+`widget.Button` esegue `widget.OnAction` senza aprire l'app, su Android e su iOS 17 e macOS 14 e successivi. Registra il gestore in `main`, prima di `nsgo.Run`, e chiama `widget.Update` prima che ritorni:
 
 ```go
 widget.Button{Action: "refresh", Children: []widget.View{
@@ -71,4 +71,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 ## Android
 
-Il launcher sceglie una famiglia in base alla dimensione del widget. I link aprono l'app tramite uno schema in `url_schemes`. Le voci future possono arrivare in ritardo in background. Usa `Image` per le illustrazioni, perché vengono disegnati solo i simboli comuni. Un AAR `-embed` porta anche i widget, così un host Gradle li ha insieme a Play Billing ([incorporamento](embedding.md#android)).
+Il launcher sceglie una famiglia in base alla dimensione del widget. I link aprono l'app tramite uno schema in `url_schemes`. Le voci future possono arrivare in ritardo in background. Usa `Image` per le illustrazioni, perché vengono disegnati solo i simboli comuni. Un AAR `-embed` porta anche i widget, così un host Gradle li ha insieme a Play Billing ([incorporamento](embedding.md#android)). Se l'app non è in esecuzione, la pressione di un pulsante la avvia in background, senza le sue viste. Android può chiuderla poco dopo il ritorno del gestore, quindi salva ciò che modifica in un file, per esempio in `core.AppDirs(id).Data`. Le pressioni possono arrivare in ritardo se l'utente limita l'uso della batteria dell'app e, dopo un arresto forzato, i pulsanti non fanno nulla finché l'app non viene aperta.

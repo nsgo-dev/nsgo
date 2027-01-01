@@ -61,7 +61,7 @@ widget.Entry{
 
 ## Boutons
 
-`widget.Button` exécute `widget.OnAction` sans ouvrir l'application, sur iOS 17 et macOS 14 et plus récents. Enregistrez le gestionnaire dans `main`, avant `nsgo.Run`, et appelez `widget.Update` avant qu'il ne rende la main :
+`widget.Button` exécute `widget.OnAction` sans ouvrir l'application, sur Android ainsi que sur iOS 17 et macOS 14 et plus récents. Enregistrez le gestionnaire dans `main`, avant `nsgo.Run`, et appelez `widget.Update` avant qu'il ne rende la main :
 
 ```go
 widget.Button{Action: "refresh", Children: []widget.View{
@@ -71,4 +71,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 ## Android
 
-Le lanceur choisit une famille selon la taille du widget. Les liens ouvrent l'application via un schéma de `url_schemes`. Les entrées futures peuvent arriver en retard en arrière-plan. Utilisez `Image` pour les illustrations, car seuls les symboles courants sont dessinés. Un AAR `-embed` emporte aussi les widgets : un hôte Gradle les a donc avec Play Billing ([intégration](embedding.md#android)).
+Le lanceur choisit une famille selon la taille du widget. Les liens ouvrent l'application via un schéma de `url_schemes`. Les entrées futures peuvent arriver en retard en arrière-plan. Utilisez `Image` pour les illustrations, car seuls les symboles courants sont dessinés. Un AAR `-embed` emporte aussi les widgets : un hôte Gradle les a donc avec Play Billing ([intégration](embedding.md#android)). Si l'application ne tourne pas, un appui sur un bouton la démarre en arrière-plan, sans ses vues. Android peut la fermer peu après le retour du gestionnaire : enregistrez donc ce qu'il modifie dans un fichier, par exemple sous `core.AppDirs(id).Data`. Les appuis peuvent arriver en retard si l'utilisateur restreint l'usage de la batterie et, après un arrêt forcé, les boutons ne font rien tant que l'application n'est pas ouverte.
