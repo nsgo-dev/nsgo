@@ -3,6 +3,7 @@
 package windows
 
 import (
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -76,6 +77,66 @@ func TestCustomCursorTakesTheClosestDensity(t *testing.T) {
 	// Other tests' windows may still be letting go of theirs, never the other way.
 	if g, u := handles(); g > gdi+10 || u > user+10 {
 		t.Errorf("from %d GDI and %d user handles to %d and %d over 140 cursors", gdi, user, g, u)
+	}
+}
+
+// TestAnimatedCursorSetsEachFrame plays a cursor on a thread without a window, whose own cursor each frame sets in turn, until what should stop it does.
+func TestAnimatedCursorSetsEachFrame(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	const frames = 3
+	cc := &driver.CustomCursor{Image: driver.ImageSource{Data: cursortest.Animation(16, 16, 0, 4, 4, 4)}}
+	w := testWindow()
+	w.env.Lifecycle = driver.LifecycleActive
+	arrow, _, _ := loadCursorW.Call(0, idcArrow)
+	defer setCursor.Call(arrow)
+	show := func() {
+		w.shownCustomCursor = w.customHCURSOR(cc)
+		setCursor.Call(w.shownCustomCursor)
+	}
+	shown := func(d time.Duration) (cursors []uintptr) {
+		for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(4 * time.Millisecond) {
+			w.runTasks()
+			if c, _, _ := getCursor.Call(); len(cursors) == 0 || cursors[len(cursors)-1] != c {
+				cursors = append(cursors, c)
+			}
+		}
+		return cursors
+	}
+	show()
+	got := shown(600 * time.Millisecond)
+	if len(got) < 2*frames {
+		t.Fatalf("showed cursors %#x, want %d over and over", got, frames)
+	}
+	for i, c := range got {
+		if c != got[i%frames] || i > 0 && c == got[i-1] {
+			t.Fatalf("showed cursors %#x, want the first %d in order", got, frames)
+		}
+	}
+	for name, stop := range map[string]func(){
+		"leaving":              w.mouseLeft,
+		"an inactive app":      func() { w.env.Lifecycle = driver.LifecycleInactive; w.followCursorPlay() },
+		"a pointer lock":       func() { lockedPointer.owner = w; w.followCursorPlay() },
+		"another shown cursor": func() { setCursor.Call(arrow); shown(60 * time.Millisecond) },
+	} {
+		stop()
+		if w.customCursors.Playing() || len(shown(150*time.Millisecond)) != 1 {
+			t.Errorf("%s does not stop the cursor", name)
+		}
+		lockedPointer.owner, w.env.Lifecycle = nil, driver.LifecycleActive
+		show()
+		if again := shown(200 * time.Millisecond); len(again) < frames || !slices.Contains(got[:frames], again[0]) {
+			t.Errorf("after %s the cursor shows %#x, want the %d made before", name, again, frames)
+		}
+	}
+	w.closeCustomCursors()
+	if c, _, _ := getCursor.Call(); c != arrow {
+		t.Errorf("the close leaves cursor %#x, want the arrow", c)
+	}
+	for i, c := range got[:frames] {
+		if nativeTrayIconAlive(c) {
+			t.Errorf("the cursor of frame %d outlives the close", i)
+		}
 	}
 }
 

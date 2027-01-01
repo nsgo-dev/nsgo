@@ -163,6 +163,66 @@ func TestAnimatedCursorPlaysInItsView(t *testing.T) {
 	})
 }
 
+// TestAnimatedCursorSetsEachFrame plays a cursor without a window, each frame in turn by its delay, and keeps none after the cache closes.
+func TestAnimatedCursorSetsEachFrame(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		defer appCursors.Close()
+		const frames = 3
+		type frame struct {
+			cursor objc.ID
+			at     time.Time
+		}
+		var shown []frame
+		step := appCursors.Step
+		defer func() { appCursors.Step = step }()
+		appCursors.Step = func(c, _ objc.ID) bool {
+			c.Send(selSetCursor)
+			shown = append(shown, frame{currentCursor(), time.Now()})
+			return true
+		}
+		wait := func(d time.Duration) {
+			for end := time.Now().Add(d); time.Now().Before(end); {
+				objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"),
+					objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.004))
+			}
+		}
+		s := &surface{env: driver.Environment{PixelRatio: 2}}
+		first := s.customNSCursor(&driver.CustomCursor{Image2x: driver.ImageSource{Data: cursortest.Animation(32, 32, 0, 4, 8, 4)}})
+		begun := time.Now()
+		first.Send(selSetCursor)
+		wait(time.Second)
+		if len(shown) < 2*frames || shown[2].cursor != first {
+			t.Fatalf("showed %d frames, want %d over and over", len(shown), frames)
+		}
+		for i, f := range shown {
+			if f.cursor != shown[i%frames].cursor || i > 0 && f.cursor == shown[i-1].cursor {
+				t.Fatalf("showed cursors %v, want the same %d in order", shown, frames)
+			}
+			// 40, 120 and 160 ms into each play of 160 ms.
+			due := time.Duration(i/frames)*160*time.Millisecond + []time.Duration{40, 120, 160}[i%frames]*time.Millisecond
+			if late := f.at.Sub(begun) - due; late < -5*time.Millisecond || late > 60*time.Millisecond {
+				t.Errorf("frame %d showed %v late", i+1, late)
+			}
+		}
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		s.customNSCursor(nil) // the pointer leaves
+		n := len(shown)
+		wait(100 * time.Millisecond)
+		if len(shown) != n || appCursors.Playing() {
+			t.Error("the cursor still plays as the pointer left")
+		}
+		freed, free := 0, appCursors.Free
+		appCursors.Free = func(c objc.ID) { freed++; free(c) }
+		appCursors.Close()
+		appCursors.Free = free
+		pool.Send(sel("drain"))
+		if freed != frames {
+			t.Errorf("the close frees %d cursors, want %d", freed, frames)
+		}
+	})
+}
+
 // TestCustomCursorHas3xImages gives one NSImage an image for each density, and an animated cursor the frames of the density closest to the display's.
 func TestCustomCursorHas3xImages(t *testing.T) {
 	onMain(func() {
