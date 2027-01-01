@@ -1106,11 +1106,11 @@ func TestSystemPurchases(t *testing.T) {
 	env := desktopEnv
 	env.Purchases = true
 	app.SetEnvironment(env)
-	app.Products = []core.Product{{ID: "dev.oneo.nsgo.gallery.coins", Type: core.ProductConsumable, Title: "Coins", DisplayPrice: "$0.99"}}
+	app.Products = []core.Product{{ID: "dev.nsgo.gallery.coins", Type: core.ProductConsumable, Title: "Coins", DisplayPrice: "$0.99"}}
 	app.Press("id:purchase-products")
 	app.Find("text:Coins $0.99")
 	app.Press("id:purchase-buy")
-	if got := app.Find("id:purchase-result").Text; got != "Bought dev.oneo.nsgo.gallery.coins" || len(app.Unfinished) != 0 || len(app.Finished) != 1 {
+	if got := app.Find("id:purchase-result").Text; got != "Bought dev.nsgo.gallery.coins" || len(app.Unfinished) != 0 || len(app.Finished) != 1 {
 		t.Fatalf("result %q, unfinished %v, finished %v", got, app.Unfinished, app.Finished)
 	}
 	app.PurchaseAnswer = func(nsgotest.PurchaseRequest) (core.Transaction, error) {
@@ -1120,8 +1120,8 @@ func TestSystemPurchases(t *testing.T) {
 	if got := app.Find("id:purchase-result").Text; got != "Waiting for approval" {
 		t.Fatalf("result %q", got)
 	}
-	app.UpdatePurchase(core.Transaction{ProductID: "dev.oneo.nsgo.gallery.coins"})
-	if got := app.Find("id:purchase-result").Text; got != "Updated dev.oneo.nsgo.gallery.coins" || len(app.Unfinished) != 0 {
+	app.UpdatePurchase(core.Transaction{ProductID: "dev.nsgo.gallery.coins"})
+	if got := app.Find("id:purchase-result").Text; got != "Updated dev.nsgo.gallery.coins" || len(app.Unfinished) != 0 {
 		t.Fatalf("result %q, unfinished %v", got, app.Unfinished)
 	}
 	app.Press("id:purchase-restore")

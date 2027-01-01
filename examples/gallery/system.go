@@ -1305,7 +1305,7 @@ func purchasesCard(cx *core.Scope) core.Node {
 }
 
 // galleryProduct prefixes the IDs of the gallery's products in the store.
-const galleryProduct = "dev.oneo.nsgo.gallery"
+const galleryProduct = "dev.nsgo.gallery"
 
 // secretsCard keeps, reads and deletes a value in the platform's secure store, off the engine's goroutine, as the system may ask the user first.
 func secretsCard(cx *core.Scope) core.Node {
