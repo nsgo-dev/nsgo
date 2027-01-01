@@ -627,8 +627,7 @@ func (st *navStack) fit(v *view) {
 	}
 }
 
-// measureDrop follows how far under the safe area's top UIKit laid the bar
-// out.
+// measureDrop follows how far under the safe area's top UIKit laid the bar out.
 func (st *navStack) measureDrop() {
 	v := st.live()
 	if v == nil || v.bar.config.HeaderHidden || st.holder.Send(sel("window")) == 0 || objc.Send[bool](st.nav, sel("isNavigationBarHidden")) {
@@ -639,7 +638,8 @@ func (st *navStack) measureDrop() {
 	if !onTV() {
 		drop = max(drop, 0)
 	}
-	if drop := driver.Points(drop); drop != st.drop {
+	// A nested stack can join the window before UIKit supplies its safe area. Once it does, let placeBar give back any top inset that the stack no longer needs.
+	if drop := driver.Points(drop); drop != st.drop || (st.extraTop > 0 && in.Top > float64(st.s.barTop(v))) {
 		st.drop = drop
 		st.s.layoutBar(v)
 	}

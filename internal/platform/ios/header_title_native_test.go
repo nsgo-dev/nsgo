@@ -116,3 +116,53 @@ func TestLargeTitleKeepsItsPlaceUnderAPage(t *testing.T) {
 		t.Fatalf("the title went from %+v to %+v", was, now)
 	}
 }
+
+// The first section is mounted before its enclosing navigation stack has settled its safe area. Its large title must stay above the first control, just like a section mounted later.
+func TestInitialLargeTitleAboveFirstRow(t *testing.T) {
+	var selected *core.Signal[int]
+	app := startTable(t, func(cx *core.Scope) core.Node {
+		selected = core.NewSignal(cx, 0)
+		fill := core.Style{FlexGrow: 1}
+		tab := func(name string) ui.ShellTab {
+			return ui.ShellTab{Text: name, SystemIcon: "star", Content: func(*core.Scope) core.Node {
+				return core.Stack{Style: fill, Children: []core.Node{base.NavPage{Title: name, HeaderLargeTitle: true, Children: []core.Node{
+					core.Scroll{Style: fill, Children: []core.Node{
+						core.View{TestID: "first-" + name, Style: core.Style{Height: core.Pt(44), Padding: core.All(12), Background: core.ColorSurfaceHover}, Children: []core.Node{core.Text{Content: "Search", Style: core.Style{Color: core.ColorText, FontSize: 16}}}},
+						core.View{Style: core.Style{Height: core.Pt(1800)}},
+					}},
+				}}}}
+			}}
+		}
+		return base.NewNav(cx, "Root").Stack(fill, func(*core.Scope, string, func() int) base.NavPage {
+			return base.NavPage{HeaderHidden: true, Children: []core.Node{
+				ui.TabShell{Selected: selected.Get, OnChange: selected.Set, Tabs: []ui.ShellTab{tab("Components"), tab("Basics")}},
+			}}
+		})
+	})
+	if !ios.TitleScrolls() {
+		t.Skip("UIKit keeps the large title in the bar before iOS 26")
+	}
+	for index, name := range []string{"Components", "Basics", "Components"} {
+		if index != 0 {
+			app.do(func() { selected.Set(index % 2) })
+		}
+		app.Settle()
+		var titles []ios.DrawnTitle
+		var row core.Bounds
+		clear := func() bool {
+			var found bool
+			row, found = ios.ViewBoundsForTest("first-" + name)
+			titles = ios.DrawnTitles(name)
+			return found && len(titles) == 1 && titles[0].Height > 30 && titles[0].Y+titles[0].Height <= float64(row.Origin.Y)+1
+		}
+		for deadline := time.Now().Add(3 * time.Second); !clear() && time.Now().Before(deadline); {
+			time.Sleep(40 * time.Millisecond)
+		}
+		if index == 0 {
+			app.Screenshot("FirstSection")
+		}
+		if !clear() {
+			t.Errorf("section %d %s: title %v must be above first row %v", index, name, titles, row)
+		}
+	}
+}
