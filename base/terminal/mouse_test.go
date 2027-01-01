@@ -271,6 +271,9 @@ func TestMouseShiftCapturePolicies(t *testing.T) {
 		{"always", MouseShiftCaptureAlways, true, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if nsgotest.Target() == "web" && tc.policy != MouseShiftCaptureOff {
+				t.Skip("a page shows one app")
+			}
 			conn := newRecordingConn()
 			term := newTerminal(t, Options{Conn: conn})
 			ref := &Ref{}

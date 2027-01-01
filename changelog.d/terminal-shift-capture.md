@@ -5,4 +5,4 @@
 ### Fixed
 
 - Report the pointer's moves with Shift held to terminal programs while no button is down. (#5589 by @oneo-me)
-- Carry keys held with `KeyDown` in headless `HoverAt` and `Hover` moves. (#5589 by @oneo-me)
+- Carry keys held with `KeyDown` in `nsgotest` hovers, headless and in browsers. (#5589 by @oneo-me)
