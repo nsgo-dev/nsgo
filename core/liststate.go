@@ -571,10 +571,11 @@ func (s *listState) spliceKept(at, removed, inserted int, kept keptIndex) {
 
 // anchorsHere reports whether a change to the rows may keep the visible
 // ones in place where the list is scrolled: not for a list resting at its
-// start, unless it is a chat or loads what comes before its rows, which
-// would otherwise show there as they arrive and have it ask for more.
+// start, unless it is a chat, rests at its end or loads what comes before
+// its rows, which would otherwise show there as they arrive and have it ask
+// for more.
 func (s *listState) anchorsHere() bool {
-	return s.chat() || s.loadsAtStart || s.naturalOffset()+s.startInset() > pinSlack
+	return s.chat() || s.endAligned || s.loadsAtStart || s.naturalOffset()+s.startInset() > pinSlack
 }
 
 // keepsVisibleRows reports whether changes before the viewport keep the
