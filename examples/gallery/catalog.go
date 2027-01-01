@@ -16,7 +16,7 @@ var catalogSecondary = core.ThemeColor("catalogSecondary")
 // Only stable demo names go into history. Never save input or search text.
 func (g *gallery) rememberRecent(name string) {
 	names := []string{name}
-	for _, prev := range strings.Split(g.recent.GetUntracked(), "\n") {
+	for prev := range strings.SplitSeq(g.recent.GetUntracked(), "\n") {
 		if prev != "" && prev != name {
 			names = append(names, prev)
 		}
@@ -33,7 +33,7 @@ func (g *gallery) recentPage(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	body := core.Dynamic(func(cx *core.Scope) core.Node {
 		var demos []demo
-		for _, name := range strings.Split(g.recent.Get(), "\n") {
+		for name := range strings.SplitSeq(g.recent.Get(), "\n") {
 			if d, ok := findDemo(name); ok {
 				demos = append(demos, d)
 			}
