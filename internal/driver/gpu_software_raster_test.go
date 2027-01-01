@@ -734,6 +734,8 @@ fn fs_main(in: Stage) -> @location(0) vec4<f32> {
 
 	dev, frame := setup(4)
 	defer dev.Close()
+	// Compiled shaders keep no map of locals.
+	dev.walkTree = true
 	for _, workers := range []int{4, 2, 4, 1, 4} {
 		dev.rasterWorkers = workers
 		if _, err := dev.Submit(frame); err != nil {
