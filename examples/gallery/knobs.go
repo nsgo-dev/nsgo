@@ -59,7 +59,7 @@ func choiceKnob[T comparable](name string, s *core.Signal[T], options ...ui.Opti
 	if len(options) > 4 {
 		return Knob{Name: name, Control: ui.Select[T]{Label: name, TestID: "knob-" + name, Options: options, Value: s.Get, OnChange: s.Set, Style: core.Style{Width: core.Pct(100)}}}
 	}
-	return Knob{Name: name, Tight: true, Control: ui.Tabs[T]{Size: ui.SizeSmall, Label: name, Options: options, Value: s.Get, OnChange: s.Set,
+	return Knob{Name: name, Tight: true, Control: ui.Tabs[T]{Size: ui.SizeSmall, Label: name, TestID: "knob-" + name, Options: options, Value: s.Get, OnChange: s.Set,
 		Style: core.Style{AlignSelf: core.AlignEnd}}}
 }
 
