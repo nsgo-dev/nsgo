@@ -125,7 +125,6 @@ const (
 	textScanCode
 	textTakePhoto
 	textGuideDragHint
-	textGuidePickerDrag
 	textPermissionAccessibility
 	textPermissionDeviceControl
 	textPermissionSystemAndAppProtectionOverride
@@ -228,7 +227,6 @@ var keyOfText = [numTexts]string{
 	"scanCode",
 	"takePhoto",
 	"guideDragHint",
-	"guidePickerDrag",
 	"permissionAccessibility",
 	"permissionDeviceControl",
 	"permissionSystemAndAppProtectionOverride",
@@ -329,7 +327,6 @@ OK
 Scan Code
 Take Photo
 Drag
-Or drag it into the chooser
 Accessibility
 Device Control and Data Access
 System & App Protection Override
@@ -430,7 +427,6 @@ OK
 コードをスキャン
 写真を撮る
 ドラッグ
-または選択画面にドラッグ
 アクセシビリティ
 デバイスコントロールとデータアクセス
 システムとアプリの保護の上書き
@@ -531,7 +527,6 @@ var textsZhHans = i18n.NewTextLines(`
 扫码
 拍照
 拖移
-或拖到选取窗口中
 辅助功能
 设备控制和数据访问
 系统与App保护覆盖
@@ -632,7 +627,6 @@ var textsZhHant = i18n.NewTextLines(`
 掃描條碼
 拍照
 拖移
-或拖到選擇視窗中
 輔助使用
 裝置控制與資料取用
 覆蓋系統與App防護
@@ -1730,15 +1724,6 @@ func (msgs Messages) GuidePickerOpen(permission string) string {
 		}
 	}
 }
-
-// GuidePickerDrag says "Or drag it into the chooser"
-// in the language the app shows under cx.
-//
-// The hint on the card with the app's icon in the macOS guide's panel on macOS 27.3 and later, which the user can drag into the file chooser that + opened instead of looking for the app there.
-func GuidePickerDrag(cx *core.Scope) string { return textFor(cx, textGuidePickerDrag) }
-
-// GuidePickerDrag is the package's GuidePickerDrag in the language of msgs.
-func (msgs Messages) GuidePickerDrag() string { return msgs.text(textGuidePickerDrag) }
 
 // PermissionAccessibility says "Accessibility"
 // in the language the app shows under cx.

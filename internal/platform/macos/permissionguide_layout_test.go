@@ -235,3 +235,32 @@ func TestScreenOfAndSettingsWindow(t *testing.T) {
 		t.Error("a window without any")
 	}
 }
+
+// TestGuideFollow checks the panel stays through the moment System Settings' window is missing as it changes panes, and goes once the window is closed, minimized or in another space, or another app is in front.
+func TestGuideFollow(t *testing.T) {
+	at, moved := guideRect{386, 33, 740, 949}, guideRect{100, 33, 740, 949}
+	var f guideFollow
+	step := func(name string, frame guideRect, ok, front, show, changed bool) {
+		t.Helper()
+		if s, c := f.next(frame, ok, front); s != show || c != changed {
+			t.Errorf("%s: show %v, changed %v; want %v, %v", name, s, c, show, changed)
+		}
+	}
+	step("no window yet", guideRect{}, false, true, false, false)
+	step("opened", at, true, true, true, true)
+	step("still", at, true, true, true, false)
+	step("moved", moved, true, true, true, true)
+	for range guideMisses - 1 {
+		step("missing for a moment", guideRect{}, false, true, true, false)
+	}
+	step("back", moved, true, true, true, false)
+	for range guideMisses - 1 {
+		step("missing again", guideRect{}, false, true, true, false)
+	}
+	step("gone", guideRect{}, false, true, false, true)
+	step("still gone", guideRect{}, false, true, false, false)
+	step("shown again where it was", moved, true, true, true, true)
+	step("another space's app in front", guideRect{}, false, false, false, true)
+	step("another app in front of it", at, true, false, false, true)
+	step("in front again", at, true, true, true, true)
+}

@@ -203,3 +203,25 @@ func mainSettingsWindow(windows []settingsWindow) (guideRect, bool) {
 	}
 	return best, found
 }
+
+// guideFollow is what the tracker last had the panel do.
+type guideFollow struct {
+	at    guideRect
+	shown bool
+	// gone is how many ticks in a row System Settings had no window on screen.
+	gone int
+}
+
+// next says whether the panel shows with System Settings' window at frame, ok false when none is on screen, and whether that changes anything. The window is missing for a moment as it changes panes; missing for guideMisses ticks, it is closed, minimized or in another space, where the panel, which joins all of them, must not stay behind.
+func (f *guideFollow) next(frame guideRect, ok, front bool) (show, changed bool) {
+	if ok {
+		f.gone = 0
+	} else {
+		frame = f.at
+		f.gone++
+	}
+	show = front && (ok || f.shown && f.gone < guideMisses)
+	changed = show != f.shown || ok && frame != f.at
+	f.at, f.shown = frame, show
+	return show, changed
+}
