@@ -613,7 +613,9 @@ type window struct {
 	dialogThread uint32
 	// folderPick is the folder dialog showing, which wmFolderChange
 	// corrects (system.go).
-	folderPick    *comObject
+	folderPick *comObject
+	// fileDragImage shows the files being dragged out, while SHDoDragDrop runs.
+	fileDragImage *fileDragImage
 	popups        []popupRequest
 	popupTracking bool
 	popupEnding   bool
@@ -3653,6 +3655,9 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	if message == taskbarCreated && taskbarCreated != 0 {
 		w.readdTrays()
 		return 0
+	}
+	if message == shellGetDragImage && shellGetDragImage != 0 && w.answerDragImage(lParam) {
+		return 1
 	}
 	if message == taskbarButtonCreated && taskbarButtonCreated != 0 {
 		w.taskbarButtonReady()
