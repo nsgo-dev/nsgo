@@ -130,11 +130,13 @@ func TestAnimatedCursorPlaysInItsView(t *testing.T) {
 	x.move(150, 50)
 	plays("back over the view")
 
-	// Another window takes the keyboard, and gives it back.
-	x.setFocus(x.dpy, x.root(x.dpy), 2, 0)
+	// The window loses the keyboard, and gets it back. Were the root to have it, a window under the pointer would count as active.
+	x.setFocus(x.dpy, 0, 2, 0)
+	x.settle()
 	active(driver.LifecycleInactive)
 	still("in the inactive app")
 	w.onLoop(t, func() { x.setFocus(x.dpy, x.gdkX11SurfaceXID(gtkNativeGetSurface(w.win)), 2, 0) })
+	x.settle()
 	active(driver.LifecycleActive)
 	plays("in the active app again")
 
