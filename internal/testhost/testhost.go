@@ -287,6 +287,8 @@ type TableSurface interface {
 	TableRows(table driver.NodeID) (rows map[driver.NodeID]driver.Bounds, content driver.Size, shown bool)
 	// TableButton returns the surface point of the middle of the button that a swipe on a row of the list revealed for its action label.
 	TableButton(table driver.NodeID, label string) (driver.Point, bool)
+	// RunTableAction runs the swipe action label of a row of the list without a swipe, where the platform takes none from a test, as a physical iPhone does not. It returns false where a swipe opens the row.
+	RunTableAction(table, row driver.NodeID, label string) bool
 }
 
 // SplitSurface is a surface whose platform shows the app's split views itself, a collapsed one a column at a time, which the engine does not know: a UISplitViewController's.

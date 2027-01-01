@@ -147,7 +147,7 @@ func TestFormListIsUIKitsTable(t *testing.T) {
 	if c := cell(got, "wifi"); c.Title != "Wi-Fi" || c.Secondary != "Home" || !c.Image || c.Accessory != 1 || !c.Element || !c.Button || c.Label != "Wi-Fi" || c.Value != "Home" || c.Height < 44 {
 		t.Errorf("Wi-Fi: %+v", c)
 	}
-	if c := cell(got, "build"); c.Secondary != "main · 3 minutes ago" || !c.AccessoryView || c.Height <= cell(got, "wifi").Height {
+	if c := cell(got, "build"); c.Secondary != "main · 3 minutes ago" || !c.AccessoryView || c.Height < cell(got, "wifi").Height {
 		t.Errorf("build: %+v", c)
 	}
 	if on, off := cell(got, "Automatic"), cell(got, "Dark"); on.Accessory != 3 || on.Tint != purple || !on.Selected || off.Accessory != 0 || off.Selected {
@@ -370,7 +370,12 @@ func TestFormListReusesCells(t *testing.T) {
 	if top := app.table(); top.OffsetY != -top.InsetTop {
 		t.Errorf("a jump to the top stopped at %v below %v", top.OffsetY, top.InsetTop)
 	}
-	app.Drag("id:list", core.Point{Y: 150}, core.Point{Y: 350})
+	if nsgotest.Target() == "ios_simulator" {
+		app.Drag("id:list", core.Point{Y: 150}, core.Point{Y: 350})
+	} else {
+		// A physical iPhone's scripted touches do not pull a list past its edge.
+		ios.PullTableForTest("list")
+	}
 	app.wait("the refresh control does not spin", func(t ios.Table) bool { return t.Refreshing })
 	app.do(func() { refreshing.Set(false) })
 	app.wait("the refresh control spins on", func(t ios.Table) bool { return !t.Refreshing })

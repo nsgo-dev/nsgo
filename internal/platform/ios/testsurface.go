@@ -1810,6 +1810,46 @@ func (t *testSurface) TableButton(table driver.NodeID, label string) (at driver.
 	return at, shown
 }
 
+// RunTableAction implements testhost.TableSurface: a physical device has no touches that swipe a row open, so VoiceOver's action for the swipe runs there.
+func (t *testSurface) RunTableAction(table, row driver.NodeID, label string) (done bool) {
+	if t.useSimulatorHID() {
+		return false
+	}
+	scriptedMainSync(func() {
+		tb := t.tableOf(table)
+		for cell, c := range tableCells {
+			if tb != nil && c.t == tb && c.displayed && c.row.TableRow != nil && c.row.ID == row {
+				done = runRowAction(cell, label)
+				return
+			}
+		}
+	})
+	return done
+}
+
+// rowActions are the actions VoiceOver offers for cell, UIKit's own for its swipes included, which it has while assistive technology runs.
+func rowActions(cell objc.ID) objc.ID {
+	if all := sel("_accessibilityCustomActions"); objc.Send[bool](cell, sel("respondsToSelector:"), all) {
+		return cell.Send(all)
+	}
+	return cell.Send(sel("accessibilityCustomActions"))
+}
+
+// runRowAction runs cell's action name as VoiceOver does, and reports whether UIKit took it.
+func runRowAction(cell objc.ID, name string) (done bool) {
+	apple.ForEach(rowActions(cell), func(a objc.ID) {
+		if apple.GoString(a.Send(sel("name"))) != name {
+			return
+		}
+		if handler := a.Send(sel("actionHandler")); handler != 0 {
+			done = apple.CallBlock(handler, uintptr(a)) != 0
+		} else if target := a.Send(sel("target")); target != 0 {
+			done = objc.Send[bool](target, objc.Send[objc.SEL](a, sel("selector")), a)
+		}
+	})
+	return done
+}
+
 // AnswerInput implements testhost.AlertInputSurface: it puts text in the alert's field, as typing would, then answers it.
 func (t *testSurface) AnswerInput(id uint32, index int, text string) error {
 	var err error

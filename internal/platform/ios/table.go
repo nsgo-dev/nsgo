@@ -376,10 +376,14 @@ func (t *tableView) estimate(table *driver.Table) {
 		}
 	}
 	height := 52.0
-	if tall*2 > total {
+	switch {
+	case !hasGlass():
+		// Before iOS 26 a detail fits in the height of a row without one.
+		height = 44.5
+	case tall*2 > total:
 		height = 64
 	}
-	height = math.Round(t.scaled(height))
+	height = math.Round(t.scaled(height)*2) / 2
 	if objc.Send[float64](t.v.native, sel("estimatedRowHeight")) != height {
 		t.v.native.Send(sel("setEstimatedRowHeight:"), height)
 	}
@@ -1361,7 +1365,8 @@ func (t *tableView) land(to apple.CGPoint, end bool) apple.CGPoint {
 			_, last := scrollLimits(native)
 			to.Y = last.Y
 		}
-		if objc.Send[apple.CGPoint](native, selContentOffset) == to {
+		// UIKit keeps whole pixels.
+		if math.Abs(objc.Send[apple.CGPoint](native, selContentOffset).Y-to.Y) < 1 {
 			break
 		}
 		native.Send(sel("setContentOffset:animated:"), to, false)

@@ -125,6 +125,18 @@ func LiveTablesForTest() (tables, cells int) {
 	return
 }
 
+// PullTableForTest refreshes the system list testID names as its refresh control does once a finger pulled it far enough.
+func PullTableForTest(testID string) {
+	onMainSync(func() {
+		const valueChanged = 1 << 12
+		if t := tableForTest(testID); t != nil {
+			r := t.v.native.Send(sel("refreshControl"))
+			r.Send(sel("beginRefreshing"))
+			r.Send(sel("sendActionsForControlEvents:"), valueChanged)
+		}
+	})
+}
+
 func tableForTest(testID string) *tableView {
 	for _, v := range runner.views {
 		if v != nil && v.table != nil && v.viewProps().TestID == testID {
@@ -164,14 +176,6 @@ func cellForTest(t *tableView, cell objc.ID, c *tableCell) TableCell {
 	return out
 }
 
-// rowActions are the actions VoiceOver offers for cell, UIKit's own for its swipes included, which it has while assistive technology runs.
-func rowActions(cell objc.ID) objc.ID {
-	if all := sel("_accessibilityCustomActions"); objc.Send[bool](cell, sel("respondsToSelector:"), all) {
-		return cell.Send(all)
-	}
-	return cell.Send(sel("accessibilityCustomActions"))
-}
-
 // labelForTest is the UILabel in view that shows text, or 0.
 func labelForTest(view objc.ID, text string) objc.ID {
 	if objc.Send[bool](view, sel("isKindOfClass:"), apple.Class("UILabel")) && strings.TrimSpace(apple.GoString(view.Send(sel("text")))) == text {
@@ -197,16 +201,7 @@ func ActivateTableRowForTest(testID, id, action string) (done bool) {
 				done = objc.Send[bool](cell, sel("accessibilityActivate"))
 				return
 			}
-			apple.ForEach(rowActions(cell), func(a objc.ID) {
-				if apple.GoString(a.Send(sel("name"))) != action {
-					return
-				}
-				if handler := a.Send(sel("actionHandler")); handler != 0 {
-					done = apple.CallBlock(handler, uintptr(a)) != 0
-				} else if target := a.Send(sel("target")); target != 0 {
-					done = objc.Send[bool](target, objc.Send[objc.SEL](a, sel("selector")), a)
-				}
-			})
+			done = runRowAction(cell, action)
 			return
 		}
 	})

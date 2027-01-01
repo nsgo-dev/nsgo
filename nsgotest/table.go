@@ -302,6 +302,10 @@ func (a *App) swipeRow(v *View, act *driver.TableAction, leading bool) {
 		a.t.Fatalf("nsgotest: this target cannot swipe a system list's rows")
 	}
 	from := a.target.reveal(v)
+	if s.RunTableAction(v.rowTable.ID, v.ID, act.Label) {
+		a.done()
+		return
+	}
 	by := -v.Frame.Size.Width / 3
 	if leading != (a.env != nil && a.env.RTL) {
 		by = -by
