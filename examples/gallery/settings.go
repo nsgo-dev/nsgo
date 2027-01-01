@@ -136,36 +136,53 @@ func appearancePreviews(cx *core.Scope) core.Node {
 	group := base.RadioGroup{TestID: field.TestID, Label: field.Label, Style: core.Style{Direction: core.Row, Gap: 10}}
 	for i, option := range field.Options {
 		checked := func() bool { return field.Value() == option.Value }
-		preview := core.Dynamic(func(cx *core.Scope) core.Node {
+		// Update paint in place so the focused radio and its contents survive appearance changes.
+		paint := func(width float32, color func(core.Palette) core.Color) []core.Gradient {
 			theme := cx.Theme()
-			left, right := theme.Light, theme.Dark
+			a, b := color(theme.Light), color(theme.Dark)
 			switch option.Value {
 			case core.AppearanceLight:
-				right = left
+				b = a
 			case core.AppearanceDark:
-				left = right
+				a = b
 			}
-			split := func(a, b core.Color, at float32) []core.Gradient {
-				g := core.LinearGradient(90, a, a, b, b)
-				g.Stops[1].At, g.Stops[2].At = core.Pct(at), core.Pct(at)
-				return []core.Gradient{g}
-			}
-			line := func(width float32, h core.Points, a, b core.Color) core.Node {
-				return core.View{Style: core.Style{Width: core.Pct(width), Height: core.Pt(h), CornerRadius: 4, Gradients: split(a, b, min(50*100/width, 100))}}
-			}
-			border, ink := core.ColorBorder, core.ColorText
-			var mark core.Node
+			g := core.LinearGradient(90, a, a, b, b)
+			mid := core.Pct(min(50*100/width, 100))
+			g.Stops[1].At, g.Stops[2].At = mid, mid
+			return []core.Gradient{g}
+		}
+		line := func(width float32, h core.Points, color func(core.Palette) core.Color) core.Node {
+			return core.View{Style: core.Style{Width: core.Pct(width), Height: core.Pt(h), CornerRadius: 4},
+				StyleFunc: func() core.Style { return core.Style{Gradients: paint(width, color)} }}
+		}
+		muted := func(p core.Palette) core.Color { return p.Text.Faded(0.37) }
+		mark := core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(6), Right: core.Pt(6), Width: core.Pt(19), Height: core.Pt(19), CornerRadius: 10, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: core.ColorAccent},
+			StyleFunc: func() core.Style {
+				if checked() {
+					return core.Style{}
+				}
+				return core.Style{Opacity: core.Alpha(0)}
+			},
+			Children: []core.Node{core.Icon{SVGFunc: lucide.Check, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorAccentText}}}}
+		sample := core.View{Style: core.Style{Gap: 7, Padding: core.Symmetric(13, 11), BorderWidth: 2, CornerRadius: 15, BorderCurve: core.BorderCurveContinuous},
+			StyleFunc: func() core.Style {
+				border := core.ColorBorder
+				if checked() {
+					border = core.ColorAccent
+				}
+				return core.Style{BorderColor: border, Gradients: paint(100, func(p core.Palette) core.Color { return p.Surface })}
+			},
+			Children: []core.Node{
+				line(43, 8, func(p core.Palette) core.Color { return p.Text }), line(100, 5, muted),
+				line(76, 5, muted), line(100, 10, func(p core.Palette) core.Color { return p.Accent }), mark,
+			}}
+		label := core.Text{Content: option.Label, Style: core.Style{TextAlign: core.TextAlignCenter, FontSize: 14, FontWeight: core.FontWeightMedium}, StyleFunc: func() core.Style {
 			if checked() {
-				border, ink = core.ColorAccent, core.ColorAccent
-				mark = core.VStack(core.Style{Position: core.Absolute, Top: core.Pt(6), Right: core.Pt(6), Width: core.Pt(19), Height: core.Pt(19), CornerRadius: 10, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: core.ColorAccent},
-					core.Icon{SVGFunc: lucide.Check, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorAccentText}})
+				return core.Style{Color: core.ColorAccent}
 			}
-			return core.VStack(core.Style{Gap: 7},
-				core.VStack(core.Style{Gap: 7, Padding: core.Symmetric(13, 11), BorderWidth: 2, BorderColor: border, CornerRadius: 15, BorderCurve: core.BorderCurveContinuous, Gradients: split(left.Surface, right.Surface, 50)},
-					line(43, 8, left.Text, left.Text), line(100, 5, left.Text.Faded(0.37), right.Text.Faded(0.37)),
-					line(76, 5, left.Text.Faded(0.37), right.Text.Faded(0.37)), line(100, 10, left.Accent, right.Accent), mark),
-				core.Text{Content: option.Label, Style: core.Style{TextAlign: core.TextAlignCenter, FontSize: 14, FontWeight: core.FontWeightMedium, Color: ink}})
-		})
+			return core.Style{Color: core.ColorText}
+		}}
+		preview := core.VStack(core.Style{Gap: 7}, sample, label)
 		group.Children = append(group.Children, base.Radio{TestID: "theme-" + strconv.Itoa(i), Label: option.Label, Checked: checked, OnChange: func(bool) { field.OnChange(option.Value) },
 			Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{preview}})
 	}
