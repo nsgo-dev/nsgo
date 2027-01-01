@@ -80,7 +80,7 @@ var remoteSelect = sync.OnceValue(func() (presses objc.ID) {
 
 // The remote has no UIKey. Exercise the mounted view's native press responders separately from the keyboard HID regression, including its long-press timer.
 func TestTVRemoteSelectKeepsItsPressLifecycle(t *testing.T) {
-	if !onTV() {
+	if !OnTVForTest() {
 		t.Skip("Apple TV remote")
 	}
 	var ref core.Ref
@@ -125,9 +125,9 @@ func TestTVRemoteSelectKeepsItsPressLifecycle(t *testing.T) {
 	}
 }
 
-// TestTVRemoteSelectOpensTheMenuButtonsMenu checks that the remote's select button on a focused base.MenuButton opens its UIMenu, with the view, not the button over it, as the focus engine's item, that a choice reports before OnClose and a dismissal reports OnClose once, and that the view has its focus back and no press left each time.
+// TestTVRemoteSelectOpensTheMenuButtonsMenu checks that the remote's select button on a focused base.MenuButton opens its UIMenu, with the view, not the button over it, as the focus engine's item, that a choice made with a hardware keyboard reports before OnClose and a dismissal reports OnClose once, and that the view has its focus back and no press left each time.
 func TestTVRemoteSelectOpensTheMenuButtonsMenu(t *testing.T) {
-	if !onTV() {
+	if !OnTVForTest() {
 		t.Skip("Apple TV remote")
 	}
 	var (
@@ -191,12 +191,27 @@ func TestTVRemoteSelectOpensTheMenuButtonsMenu(t *testing.T) {
 	if !logged() {
 		t.Fatalf("with the menu open, log = %q, want empty", log)
 	}
-	app.ChoosePopup("Date")
+	// UIKit gives the menu the focus, which the arrow moves from Name to Date for Return to choose.
+	var window objc.ID
+	onMainSync(func() { window = runner.window })
+	for _, key := range []string{"down", "enter"} {
+		time.Sleep(time.Second) // for the menu's animation, during which UIKit takes no keys
+		hidKey(window, usages[key], true)
+		hidKey(window, usages[key], false)
+	}
 	app.WaitUntil(10*time.Second, func() bool { return logged("Date", "closed") })
 	rests()
 
 	open()
 	app.ClosePopup()
 	app.WaitUntil(10*time.Second, func() bool { return logged("Date", "closed", "closed") })
+	rests()
+
+	// A hardware keyboard's Return opens it too.
+	hidKey(window, usages["enter"], true)
+	hidKey(window, usages["enter"], false)
+	app.WaitUntil(10*time.Second, shown)
+	app.ClosePopup()
+	app.WaitUntil(10*time.Second, func() bool { return logged("Date", "closed", "closed", "closed") })
 	rests()
 }
