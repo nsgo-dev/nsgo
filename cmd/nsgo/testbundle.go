@@ -17,7 +17,7 @@ import (
 )
 
 // macLSRegisterPath is macOS's Launch Services registration utility, used to
-// unregister a temporary test host bundle before deleting its directory.
+// unregister a temporary test host bundle.
 const macLSRegisterPath = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
 // macTestSuppressedInfoKeys are Info.plist keys from apple.info that claim
@@ -105,8 +105,8 @@ func testBundleID(id string) string {
 	return "dev.nsgo.test." + hex.EncodeToString(sum[:8])
 }
 
-// unregisterMacTestBundle removes app from macOS Launch Services before its
-// temporary directory is deleted, scoped strictly to that bundle path so no
+// unregisterMacTestBundle removes app from macOS Launch Services, including
+// after the run directory is gone, scoped strictly to that bundle path so no
 // installed copy of the app is affected. Best-effort: a missing tool or a
 // bundle that Launch Services never registered does not fail the test run.
 var unregisterMacTestBundle = func(app string) {

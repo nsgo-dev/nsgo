@@ -129,7 +129,7 @@ apple:
 	}
 }
 
-func TestMacTestRunnerUnregistersBundleBeforeRemoval(t *testing.T) {
+func TestMacTestRunnerUnregistersBundleBeforeAndAfterRemoval(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("builds a macOS test host bundle")
 	}
@@ -143,19 +143,27 @@ func TestPass(t *testing.T) {}
 `,
 		"nsgo.yaml": "name: UnregFixture\nid: dev.nsgo.test.unreg4691\nversion: 1.0.0\n",
 	})
-	p, err := load(dir)
+	// Once the host is gone its path through a symlink no longer resolves.
+	alias := filepath.Join(t.TempDir(), "project")
+	if err := os.Symlink(dir, alias); err != nil {
+		t.Fatal(err)
+	}
+	p, err := load(alias)
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.testBinary = true
 
-	var unregistered string
-	var existedAtUnregister bool
+	var before, after string
 	prev := unregisterMacTestBundle
 	unregisterMacTestBundle = func(app string) {
-		unregistered = app
-		_, statErr := os.Stat(app)
-		existedAtUnregister = statErr == nil
+		if _, err := os.Stat(app); err == nil {
+			before = app
+		} else if os.IsNotExist(err) {
+			after = app
+		} else {
+			t.Fatal(err)
+		}
 	}
 	t.Cleanup(func() { unregisterMacTestBundle = prev })
 
@@ -165,14 +173,18 @@ func TestPass(t *testing.T) {}
 	}
 	runner.close()
 
-	if unregistered == "" || filepath.Base(unregistered) != "UnregFixture Test.app" {
-		t.Fatalf("unregistered = %q, want .../UnregFixture Test.app", unregistered)
+	base, err := filepath.EvalSymlinks(filepath.Join(dir, ".nsgo", "test", "macos"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !existedAtUnregister {
-		t.Fatalf("bundle %q was already removed before unregister ran", unregistered)
+	if filepath.Base(before) != "UnregFixture Test.app" || filepath.Dir(filepath.Dir(before)) != base {
+		t.Fatalf("unregistered before removal = %q, want the test bundle under %q", before, base)
 	}
-	if _, err := os.Stat(filepath.Dir(unregistered)); !os.IsNotExist(err) {
-		t.Fatalf("run directory %q still exists after close: %v", filepath.Dir(unregistered), err)
+	if after != before {
+		t.Errorf("unregistered after removal = %q, want the same test bundle %q", after, before)
+	}
+	if _, err := os.Stat(filepath.Dir(before)); !os.IsNotExist(err) {
+		t.Fatalf("run directory %q still exists after close: %v", filepath.Dir(before), err)
 	}
 }
 
@@ -387,6 +399,28 @@ func TestNativeHostIsIsolated(t *testing.T) {
 	checkHandler("before test", "file", sampleFile)
 	checkHandler("before test", "url", scheme+"://probe")
 
+	// Reproduce a registration reaching Launch Services after the runner
+	// unregisters its host but before it removes the bundle. Keep the
+	// fallback cleanup after the dump below, even on a test failure.
+	unregister := unregisterMacTestBundle
+	var late string
+	t.Cleanup(func() {
+		unregisterMacTestBundle = unregister
+		if late != "" {
+			unregister(late)
+		}
+	})
+	unregisterMacTestBundle = func(app string) {
+		unregister(app)
+		if late != "" || filepath.Base(app) != "IsoFixture Test.app" {
+			return
+		}
+		late = app
+		if out, err := exec.CommandContext(t.Context(), macLSRegisterPath, "-f", app).CombinedOutput(); err != nil {
+			t.Errorf("register exiting test host: %v\n%s", err, out)
+		}
+	}
+
 	// Run the fixture's native macOS test through nsgo test -target macos -offscreen.
 	testProj, err := loadForTest(dir, nil)
 	if err != nil {
@@ -394,6 +428,9 @@ func TestNativeHostIsIsolated(t *testing.T) {
 	}
 	if err := runTests(t.Context(), testProj, testOptions{target: "macos", offscreen: true}); err != nil {
 		t.Fatalf("runTests -target macos -offscreen: %v", err)
+	}
+	if late == "" {
+		t.Fatal("the test host never reached the late registration")
 	}
 
 	// Production process must still be alive and untouched.

@@ -40,6 +40,8 @@ const offscreenHostHint = "test: -offscreen requires a TestMain that calls nsgot
 type targetRunner struct {
 	run   func(ctx context.Context, args, env []string, out io.Writer) (int, error)
 	close func()
+	// afterRemove, when set, runs once the runner's build directory is gone.
+	afterRemove func()
 	// timesFromStart reports that run holds the test to -timeout itself, from the moment the test host starts, so the context it gets carries no deadline.
 	timesFromStart bool
 	// fetch, when set, copies a file a test host wrote on the target, named relative to its container root, as a screenshot it saved to a file rather than printing it (screenshotFileDirEnv).
@@ -985,7 +987,7 @@ func targetFor(ctx context.Context, p *project, opts testOptions) (targetRunner,
 		os.RemoveAll(dir)
 		return targetRunner{}, err
 	}
-	run, stop := runner.run, runner.close
+	run, stop, afterRemove := runner.run, runner.close, runner.afterRemove
 	runner.run = func(ctx context.Context, args, env []string, out io.Writer) (int, error) {
 		// A live run's directory stays fresh, so another run's sweep never takes it.
 		now := time.Now()
@@ -994,7 +996,9 @@ func targetFor(ctx context.Context, p *project, opts testOptions) (targetRunner,
 	}
 	runner.close = func() {
 		stop()
-		os.RemoveAll(dir)
+		if err := os.RemoveAll(dir); err == nil && afterRemove != nil {
+			afterRemove()
+		}
 	}
 	return runner, nil
 }
@@ -1148,9 +1152,16 @@ func buildTargetRunner(ctx context.Context, p *project, dir string, opts testOpt
 		_, skippedProfile, skippedAdHoc := test.macEntitlements("-")
 		warnSkippedMacEntitlements(ctx, skippedProfile, skippedAdHoc)
 		runner := local(filepath.Join(app, "Contents", "MacOS", test.Name))
+		// A registration can arrive after the first unregister while the
+		// bundle still exists. Keep its real path for a final, path-scoped
+		// unregister once the run directory can no longer be scanned.
+		if resolved, err := filepath.EvalSymlinks(app); err == nil {
+			app = resolved
+		}
 		runner.close = func() {
 			unregisterMacTestBundle(app)
 		}
+		runner.afterRemove = runner.close
 		return runner, nil
 	case "windows":
 		if runtime.GOOS != "windows" {
