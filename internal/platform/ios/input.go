@@ -372,6 +372,8 @@ func (v *view) setEditor(multiline bool) {
 		tv := objc.ID(classTextView).Send(selNew)
 		tv.Send(sel("setBackgroundColor:"), objc.ID(apple.Class("UIColor")).Send(sel("clearColor")))
 		tv.Send(sel("setTextContainerInset:"), edgeInsets{})
+		// As a scroll view's (newScroll): UIKit would add the safe area a field reaches into, such as the status bar's, as empty room above or below its text, and scroll offsets count from there.
+		tv.Send(sel("setContentInsetAdjustmentBehavior:"), 2) // never
 		tv.Send(sel("textContainer")).Send(sel("setLineFragmentPadding:"), 0.0)
 		tv.Send(selSetDeleg, v.native)
 		if d := textDropDelegate(); d != 0 && objc.Send[bool](tv, sel("respondsToSelector:"), sel("setTextDropDelegate:")) {
