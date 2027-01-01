@@ -1,10 +1,10 @@
 # Android engine and view lifetime
 
-This document is the design for issue #12. It is a dependency for Android recording, floating windows and push delivery. `NsgoEngine` owns the Go process, pipes, startup protocol handshake, per-surface text caches, opt-in native state checkpoint store, and releasable surface registry without retaining any detached `NsgoView` or `Activity`. Multiple independent `NsgoView` surfaces can attach to one running engine via `SurfaceAttach`, and a recreated Activity's fresh `NsgoView` can take over a detached surface with a monotonically increasing 64-bit generation fence. Remaining follow-up work ([#5561](https://github.com/nsgo-dev/nsgo/issues/5561)) includes a dedicated standalone multi-Activity embedding example app, physical-device foreground-service verification, and empirical IPC vs optional JNI/in-process transport benchmarks.
+This document is the design for issue #12. It is a dependency for Android recording, floating windows and push delivery. `NsgoEngine` owns the Go process, pipes, startup protocol handshake, per-surface text caches, opt-in native state checkpoint store, and releasable surface registry without retaining any detached `NsgoView` or `Activity`. Multiple independent `NsgoView` surfaces can attach to one running engine via `SurfaceAttach`, and a recreated Activity's fresh `NsgoView` can take over a detached surface with a monotonically increasing 64-bit generation fence. The remaining work is in the process-wide services that still need a view ([#7754](https://github.com/nsgo-dev/nsgo/issues/7754)) and in telling a host which surface a recreated view may take over ([#7755](https://github.com/nsgo-dev/nsgo/issues/7755)).
 
 ## Ownership
 
-The completed design will give the Android face two independent owners:
+The Android face has two independent owners:
 
 ```text
 Application or foreground service
@@ -34,7 +34,7 @@ New ──start──▶ Running ──last detach──▶ Background
                  └────process exit──────▶ Failed
 ```
 
-`Background` means that no surface is attached. It does not promise that Android will keep the process alive. A host that needs work while no Activity is visible must own a foreground service, declare the matching service type and keep its `NsgoEngine` there. The engine does not silently create a service. Detaching removes all strong references to the detached `NsgoView` and its `Activity` (including from the stderr logger thread) so destroyed Activities are garbage-collected while the engine continues running.
+`Background` means that no surface is attached. It does not promise that Android will keep the process alive. A host that needs work while no Activity is visible must own a foreground service, declare the matching service type and keep its `NsgoEngine` there. The engine does not silently create a service. Detaching removes all strong references to the detached `NsgoView` and its `Activity` (including from the reader and stderr logger threads) so destroyed Activities are garbage-collected while the engine continues running. What the system keeps a callback for, and through it all the callback reaches, belongs to the engine with the application context when the app needs it without a view, as the default network's state and DNS servers (`NetworkWatch`), the time zone and memory warnings do; a view registers only what ends as it detaches.
 
 Each view has an attach token and these transitions:
 
@@ -98,15 +98,52 @@ An embedding host that retains its engine and view for media playback can opt in
 
 The host can also enable `NsgoView.setBackgroundAudioPlaybackEnabled(true)` for `audio.Player`. The same surface keeps receiving player commands and events while the view is out of its window, so an end callback can start a new source. Turning off the opt-in while hidden pauses those players. Explicit `detachFromEngine` still pauses them, and destroying the engine releases them. The embedding host supplies the media playback foreground service and retains the view and engine.
 
-The planned runtime will let two Activities attach different surface IDs to the same engine. Their trees share Go signals and storage but have independent size, focus, insets, navigation and embedded native children. If an app needs two Activities to show one logical tree, it chooses one surface and hands the other Activity a new view attached to that surface; the engine never guesses which Activity is current.
+Two Activities may attach different surface IDs to the same engine. Their trees share Go signals and storage but have independent size, focus, insets, navigation and embedded native children. If an app needs two Activities to show one logical tree, it chooses one surface and hands the other Activity a new view attached to that surface; the engine never guesses which Activity is current.
 
 ## Delivery stages
 
 1. Move process, pipe and text cache ownership into `NsgoEngine`, add attach and detach for one view, and keep the old single-view API working. Implemented.
 2. Add protocol version/feature handshake (`ENGINE_HANDSHAKE` / `EXT_ENGINE_HANDSHAKE`), surface IDs, `SURFACE_ATTACH` / `SURFACE_DETACH` / `SURFACE_RESYNC` / `EXT_SURFACE_RESET`, 64-bit generation fencing, decoupled releasable surface registry (zero retained Activity/View references on detach), process-wide handler separation, multi-surface routing, and opt-in WebView/Video checkpoint/restore (`PreserveState`). Implemented and covered by Go race tests and JVM lifecycle/GC/checkpoint checks.
-3. Add a standalone Android embedding example with a recreated Activity and foreground service, and run physical-device/emulator multi-Activity verification.
-4. Benchmark pipe IPC vs an optional JNI/in-process backend (CPU, RSS, latency, build/packaging complexity) before making any transport decision, and complete remaining process-level service migrations.
+3. Add an embedding example whose recreated Activity and foreground service share one engine, and verify it with several Activities on an emulator. Implemented: `SharedEngineActivity` and `EngineService` in `examples/embed-android`.
+4. Measure the pipe against an in-process transport. Measured below; the pipe stays until a decision says otherwise.
 
-The acceptance gate for this design is a test that destroys and recreates an Activity without losing a signal, a second test that attaches two surfaces to one process, and a service test that calls `destroy` exactly once. Device verification must also show that a detached view releases its native children while the Go process remains alive.
+`TestAndroidNativePackagedView/shared_engine` drives the example on CI's emulator. It recreates the Activity through a configuration change and expects the same Go process, the signals as they were, and the destroyed Activity gone from the heap; shows two views in one Activity and then two Activities, each view with a tree of its own over shared signals; finishes every Activity and expects the process to run on with no Activity or view in the heap; and ends the service, which calls `destroy` once. No physical device has run it.
 
-The native regression `TestDetachedViewReleasesWidgetsAndResyncsItsLiveGraph` runs in Android CI. On a Pixel, the original runtime retained five widgets after detach; the revised runtime released all widgets, restored current input, focus, drawings and wake requests through three cycles, and kept one root render and the same Go PID. This does not satisfy the Activity recreation or two-surface gates above.
+The native regression `TestDetachedViewReleasesWidgetsAndResyncsItsLiveGraph` covers one view's widgets, input, focus, drawings and wake requests through three cycles of detaching.
+
+## Transport
+
+`benchmark/android-ipc` compares the pipe with a prototype that loads the same Go server into the Java process and passes each message through JNI ([how to run it](../../benchmark/README.md#android-transport)). The prototype is no part of the runtime, and no change of transport follows from these numbers.
+
+Medians of seven rounds, a fresh process each, on CI's x86_64 emulator (Android 15, 2 cores) on 2027-01-01. An emulator shares its cores with the host's other work and has no efficiency cores, so a phone's numbers will differ; none has been measured.
+
+| Case | Metric | Pipe | In process | Change |
+| --- | --- | ---: | ---: | ---: |
+| Start until the first answer | ms | 6.5 | 5.6 | -14% |
+| Added memory | PSS, MiB | 9.8 | 9.7 | -1% |
+| | RSS, MiB | 15.0 | 12.5 | -17% |
+| Echo, 16 B | p50, µs | 64 | 81 | +25% |
+| | p95, µs | 145 | 115 | -20% |
+| Echo, 16 KiB | p50, µs | 49 | 62 | +26% |
+| | p95, µs | 261 | 272 | +4% |
+| Echo, 256 KiB | p50, µs | 325 | 323 | -1% |
+| | p95, µs | 1,501 | 1,397 | -7% |
+| Echo, 4 MiB | p50, µs | 10,123 | 5,430 | -46% |
+| | p95, µs | 14,981 | 9,462 | -37% |
+| Call from Go answered by Java, 256 B | p50, µs | 71 | 79 | +12% |
+| | p95, µs | 161 | 118 | -27% |
+| 16 KiB frames at 60 Hz | CPU, % of a core | 2.6 | 1.9 | -27% |
+| 16 KiB frames at 120 Hz | CPU, % of a core | 3.7 | 2.7 | -27% |
+| 1 MiB messages without a pause | MiB/s | 844 | 1,156 | +37% |
+
+Rounds vary most in the pipe's small messages, whose p50 ran from 14 to 79 µs, likely as the scheduler woke the two processes on one core or on two.
+
+What the two cost to build and run:
+
+| | Pipe | In process |
+| --- | --- | --- |
+| Toolchain for arm64 | Go alone | The NDK's linker, for a cgo shared library |
+| Toolchain for x86_64 | The NDK | The NDK |
+| Go's crash or `os.Exit` | Ends the app's process, which the host hears of | Ends the host's process |
+| `destroy` | Ends the process and frees its memory | Cannot unload Go's runtime: its threads and heap stay until the host's process ends |
+| Engines in one host | A process each | One Go runtime, which engines would have to share |
