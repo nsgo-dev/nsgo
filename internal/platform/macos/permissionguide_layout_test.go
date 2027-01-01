@@ -144,47 +144,31 @@ func TestPaneTitlesByMacOSVersion(t *testing.T) {
 	}
 }
 
-// TestPickerGuideMessages checks each pane that shows picker guidance on macOS 27.3 has its own words, with the app named by guideAppMarker.
-func TestPickerGuideMessages(t *testing.T) {
+// TestPickerGuideSteps checks each pane that shows picker guidance on macOS 27.3 has its own words, with the app named by guideAppMarker, and that Full Disk Access, whose link stops a page early, names both clicks in order.
+func TestPickerGuideSteps(t *testing.T) {
 	msgs := locales.In("en")
-	want := map[string]string{
-		driver.PermissionAccessibility:   "Click + in System & App Protection Override. Select " + guideAppMarker + " under Recently Requested or click Choose App…",
-		driver.PermissionAppManagement:   "Turn on " + guideAppMarker + " in App Management. If it’s missing, click + to add it.",
-		driver.PermissionBluetooth:       "Turn on " + guideAppMarker + " in Bluetooth. If it’s missing, click + to add it.",
-		driver.PermissionDeveloperTools:  "Turn on " + guideAppMarker + " in Developer Tools. If it’s missing, click + to add it.",
-		driver.PermissionFullDiskAccess:  "Open Full Disk Access if needed. Select " + guideAppMarker + " or click + to add it.",
-		driver.PermissionInputMonitoring: "Turn on " + guideAppMarker + " in Input Monitoring. If it’s missing, click + to add it.",
-		driver.PermissionMediaLibrary:    "Turn on " + guideAppMarker + " in Media & Apple Music. If it’s missing, click + to add it.",
-		driver.PermissionScreenRecording: "For screen recording, turn on " + guideAppMarker + " in the upper list. Use the upper + to add it.",
+	want := map[string][]string{
+		driver.PermissionAccessibility:   {"Click + in System & App Protection Override. Select " + guideAppMarker + " under Recently Requested or click Choose App…"},
+		driver.PermissionAppManagement:   {"Turn on " + guideAppMarker + " in App Management. If it’s missing, click + to add it."},
+		driver.PermissionBluetooth:       {"Turn on " + guideAppMarker + " in Bluetooth. If it’s missing, click + to add it."},
+		driver.PermissionDeveloperTools:  {"Turn on " + guideAppMarker + " in Developer Tools. If it’s missing, click + to add it."},
+		driver.PermissionFullDiskAccess:  {"Click " + guidePermissionMarker + ".", "Click + and choose " + guideAppMarker + "."},
+		driver.PermissionInputMonitoring: {"Turn on " + guideAppMarker + " in Input Monitoring. If it’s missing, click + to add it."},
+		driver.PermissionMediaLibrary:    {"Turn on " + guideAppMarker + " in Media & Apple Music. If it’s missing, click + to add it."},
+		driver.PermissionScreenRecording: {"For screen recording, turn on " + guideAppMarker + " in the upper list. Use the upper + to add it."},
 	}
-	for name, text := range want {
-		if got := pickerGuideMessage(msgs, name); got != text {
-			t.Errorf("picker guide for %s = %q, want %q", name, got, text)
+	for name, steps := range want {
+		if got := pickerGuideSteps(msgs, name); !slices.Equal(got, steps) {
+			t.Errorf("picker guide for %s = %q, want %q", name, got, steps)
 		}
-		if runs := splitRuns(text, runMarker{guideAppMarker, "MyApp"}); len(runs) != 3 || !runs[1].bold || runs[1].text != "MyApp" {
+		if runs := splitRuns(steps[len(steps)-1], runMarker{guideAppMarker, "MyApp"}); len(runs) != 3 || !runs[1].bold || runs[1].text != "MyApp" {
 			t.Errorf("picker guide runs for %s = %+v", name, runs)
 		}
 	}
 	for _, name := range []string{driver.PermissionCamera, driver.PermissionMicrophone, driver.PermissionPhotos} {
-		if got := pickerGuideMessage(msgs, name); got != "" {
+		if got := pickerGuideSteps(msgs, name); got != nil {
 			t.Errorf("picker guide for %s = %q, want none", name, got)
 		}
-	}
-}
-
-// TestPickerHintBeside checks the hint sits beside the copy button when the row fits and would stack only when it does not.
-func TestPickerHintBeside(t *testing.T) {
-	if !pickerHintBeside(90, 180, 412) {
-		t.Error("a 180 pt hint beside a 90 pt button should fit a 412 pt column")
-	}
-	if pickerHintBeside(90, 330, 412) {
-		t.Error("a 330 pt hint beside a 90 pt button should not fit a 412 pt column")
-	}
-	if !pickerHintBeside(90, 314, 412) {
-		t.Error("a hint exactly filling the row should sit beside the button")
-	}
-	if pickerHintBeside(90, 315, 412) {
-		t.Error("a hint past the row should stack")
 	}
 }
 

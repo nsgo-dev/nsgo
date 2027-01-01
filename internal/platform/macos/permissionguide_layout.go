@@ -51,11 +51,6 @@ func privacySettingsURL(name string) string {
 	return "x-apple.systempreferences:com.apple.preference.security?" + anchor
 }
 
-// pickerHintBeside says whether a picker guide's hint fits on the copy button's row, in the text column of width textW. PermissionFlow lays them side by side when they fit and stacks them otherwise.
-func pickerHintBeside(buttonW, hintW, textW float64) bool {
-	return buttonW+guidePickerGap+hintW <= textW
-}
-
 // takesDrag says the list of the permission's pane takes an app dragged into it; the others list only the apps that asked with the system's prompt. macOS 27.3 stopped taking a drag in these panes' lists, so guideStyleFor guides them through the app picker from that version on.
 func takesDrag(name string) bool {
 	switch name {
