@@ -1075,7 +1075,7 @@ func typeLatin() {
 	}
 }
 
-// verbatimTraits are the setters of the keyboard's traits that have it change what is typed, each with the value that turns it off: UITextAutocapitalizationTypeNone, and the No of UITextAutocorrectionType, UITextSmartQuotesType, UITextSmartDashesType and UITextInlinePredictionType.
+// verbatimTraits are the setters of the keyboard's traits that have it change what is typed, each with the value that turns it off: UITextAutocapitalizationTypeNone, and the No of UITextAutocorrectionType, UITextSmartQuotesType, UITextSmartDashesType, UITextInlinePredictionType and UITextShortcutConversionType, which is the user's text replacements, such as omw, and stays on without autocorrection.
 var verbatimTraits = []struct {
 	set objc.SEL
 	off int
@@ -1085,6 +1085,7 @@ var verbatimTraits = []struct {
 	{sel("setSmartQuotesType:"), 1},
 	{sel("setSmartDashesType:"), 1},
 	{sel("setInlinePredictionType:"), 1},
+	{sel("setShortcutConversionType:"), 1},
 }
 
 // typeVerbatim has kb type the keys a test presses as they are. They come with no place on the keyboard, so its autocorrection took most words for misses and put another in their place at the next space. Only the keyboard's own copy of the traits changes, which it takes from a field anew as the field takes the focus: the app's field keeps its traits, and the simulator the user's keyboard settings, which TIPreferencesController would change for good and too late for the first word.
