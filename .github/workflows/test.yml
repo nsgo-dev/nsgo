@@ -1085,11 +1085,14 @@ jobs:
           downloads: 'true'
       - name: Make sure the desktop shell runs
         if: ${{ vars.NSGO_WINDOWS_RUNNER != '' }}
-        # WebView2 cannot make a web view in a session without explorer.exe (HRESULT 0x80070490), and on the Cirun VM explorer.exe sometimes crashes (0xc0000409) as the runner's autologon starts it and nothing starts it again (#4219).
+        # WebView2 cannot make a web view in a session without explorer.exe (HRESULT 0x80070490), and on the Cirun VM explorer.exe sometimes crashes (0xc0000409) as the runner's autologon starts it and nothing starts it again (#4219). There the first logon left the package MicrosoftWindows.Client.Core unregistered for the user, without which every explorer.exe crashes, so this registers the three packages Microsoft names for it (https://support.microsoft.com/help/5072911) before starting one.
         shell: pwsh
         run: |
           if (Get-Process explorer -ErrorAction SilentlyContinue) { exit 0 }
           Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000 } -MaxEvents 20 -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'explorer\.exe' } | ForEach-Object { "explorer.exe crashed at $($_.TimeCreated.ToString('o')): $(($_.Message -split "`n" | Where-Object { $_ -match 'Exception code' }) -join '')" }
+          foreach ($package in 'MicrosoftWindows.Client.CBS_cw5n1h2txyewy', 'Microsoft.UI.Xaml.CBS_8wekyb3d8bbwe', 'MicrosoftWindows.Client.Core_cw5n1h2txyewy') {
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Add-AppxPackage -Register -Path 'C:\Windows\SystemApps\$package\appxmanifest.xml' -DisableDevelopmentMode"
+          }
           for ($attempt = 1; $attempt -le 3; $attempt++) {
             Start-Process explorer.exe
             Start-Sleep -Seconds 15
