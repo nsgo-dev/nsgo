@@ -204,6 +204,7 @@ type window struct {
 	panelFramed             bool
 	panelOrigin             driver.Point
 	panelAlign              driver.WindowAlign
+	panelGap                driver.Points
 	// level is the level SetWindowLevel last asked for, which X11 asks the window manager for again as the window maps once levelWatched.
 	level        driver.WindowLevel
 	levelWatched bool
@@ -2823,7 +2824,7 @@ func (w *window) presentFirst() {
 		return
 	}
 	if w.kind == driver.SurfacePanel {
-		w.showPanel(w.anchorBounds, w.panelSide, w.panelAlign)
+		w.showPanel(w.anchorBounds, w.panelSide, w.panelAlign, w.panelGap)
 		return
 	}
 	w.visible = true
@@ -3014,7 +3015,7 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 	case driver.WindowShow:
 		w.focused = false
 		if w.kind == driver.SurfacePanel {
-			w.showPanel(c.AnchorBounds, c.Placement, c.Align)
+			w.showPanel(c.AnchorBounds, c.Placement, c.Align, c.PanelGap())
 			break
 		}
 		w.visible = true
@@ -3033,7 +3034,7 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 	case driver.WindowOrderFront:
 		w.focused = false
 		if w.kind == driver.SurfacePanel {
-			w.showPanel(w.anchorBounds, w.panelSide, w.panelAlign)
+			w.showPanel(w.anchorBounds, w.panelSide, w.panelAlign, w.panelGap)
 			break
 		}
 		w.visible = true
@@ -3046,7 +3047,7 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 		}
 	case driver.WindowSetAnchor:
 		if w.kind == driver.SurfacePanel {
-			w.anchorBounds, w.panelSide, w.panelAlign = c.AnchorBounds, c.Placement, c.Align
+			w.anchorBounds, w.panelSide, w.panelAlign, w.panelGap = c.AnchorBounds, c.Placement, c.Align, c.PanelGap()
 			if c.Placement != driver.WindowPlaceDefault {
 				w.panelFramed = false
 			}

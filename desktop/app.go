@@ -19,6 +19,8 @@ type (
 	PanelOptions = core.PanelOptions
 	// PanelDock keeps a panel centered along a display's usable edge.
 	PanelDock = core.PanelDock
+	// PanelPlaceOptions controls alignment and gap for Window.ShowAtWith and Window.MoveToWith.
+	PanelPlaceOptions = core.PanelPlaceOptions
 	// WindowClosing is a close the user asked for, which
 	// Window.OnClosing may cancel.
 	WindowClosing = core.WindowClosing
@@ -67,6 +69,8 @@ const (
 	ShutdownOnLastWindowClose = core.ShutdownOnLastWindowClose
 	ShutdownOnMainWindowClose = core.ShutdownOnMainWindowClose
 	ShutdownOnExplicit        = core.ShutdownOnExplicit
+	// DefaultPanelGap is the default gap in points between a panel and its anchor rectangle in Window.ShowAt and Window.MoveTo.
+	DefaultPanelGap = core.DefaultPanelGap
 )
 
 // OpenWindow opens a window showing content, which belongs to cx and closes
@@ -180,7 +184,7 @@ func OnOpenLinks(cx *core.Scope, fn func(links []string)) { cx.OnOpenLinks(fn) }
 // OnLaunchData runs fn with each app-defined launch payload produced by nsgo.LaunchData, both on first launch and when a second desktop launch hands off to the running instance on macOS, Windows and Linux. Payloads that arrive before any handler wait for the first one registered. On a second launch carrying a non-empty payload, OnLaunchData runs before OnOpenFiles and OnOpenLinks and suppresses the default OnReopen so the app owns the requested action (such as opening a tab or window without an extra blank window). Other targets ignore it.
 func OnLaunchData(cx *core.Scope, fn func(data []byte)) { cx.OnLaunchData(fn) }
 
-// NewTray adds a tray icon, which cx keeps: an image, or a view that draws it and may change, a panel its primary click shows under it, and a menu its secondary click shows. Title shows beside either image or view on macOS. Read Tray.ClickBounds in OnClick or Menu to place a custom panel with Window.ShowAt where bounds are available. Read Tray.Visible to show another indicator while the menu bar of macOS 26 or earlier has no room for the icon, as behind a MacBook's notch.
+// NewTray adds a tray icon, which cx keeps: an image, or a view that draws it and may change, a panel its primary click shows under it, and a menu its secondary click shows. Title shows beside either image or view on macOS. Use TrayOptions.OnClickAt or read Tray.ClickBounds in OnClick or Menu to place a custom panel with Window.ShowAt or Window.ShowAtWith where bounds are available. Read Tray.Visible to show another indicator while the menu bar of macOS 26 or earlier has no room for the icon, as behind a MacBook's notch.
 func NewTray(cx *core.Scope, opts TrayOptions) *Tray { return cx.NewTray(opts) }
 
 const (

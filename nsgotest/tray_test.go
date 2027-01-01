@@ -59,6 +59,29 @@ func TestClickTrayReportsUnavailableBoundsByDefault(t *testing.T) {
 	}
 }
 
+func TestClickTrayOnClickAtWithAndWithoutBounds(t *testing.T) {
+	if Target() != "" {
+		t.Skip("checks the headless model")
+	}
+	var got []core.Bounds
+	app := StartApp(t, func(cx *core.Scope) {
+		desktop.NewTray(cx, desktop.TrayOptions{
+			Title: "status",
+			OnClickAt: func(b core.Bounds) {
+				got = append(got, b)
+			},
+		})
+		cx.SetMainView(func(*core.Scope) core.Node { return core.Text{Content: "main"} })
+	}, Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+
+	want := core.Bounds{Origin: core.Point{X: 1280, Y: 0}, Size: core.Size{Width: 28, Height: 22}}
+	app.ClickTray("title:status", core.MouseButtonLeft, want)
+	app.ClickTray("title:status", core.MouseButtonLeft)
+	if len(got) != 2 || got[0] != want || got[1] != (core.Bounds{}) {
+		t.Fatalf("OnClickAt received %+v, want [%+v %+v]", got, want, core.Bounds{})
+	}
+}
+
 func TestSetTrayVisibleDrivesTheAppsFallback(t *testing.T) {
 	if Target() != "" {
 		t.Skip("checks the headless model")

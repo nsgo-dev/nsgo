@@ -475,3 +475,108 @@ func TestSetMainWindowMaximized(t *testing.T) {
 		})
 	}
 }
+
+func TestTrayOnClickAtAndPanelShowAtWith(t *testing.T) {
+	if desktop.DefaultPanelGap != 6 {
+		t.Fatalf("desktop.DefaultPanelGap = %v, want 6", desktop.DefaultPanelGap)
+	}
+	var (
+		panel     *desktop.Window
+		panelW    *core.Signal[core.Points]
+		clickedAt []core.Bounds
+		trayIcon  = core.Bounds{Origin: core.Point{X: 1380, Y: 0}, Size: core.Size{Width: 24, Height: 24}}
+	)
+	app := nsgotest.StartApp(t, func(cx *core.Scope) {
+		cx.SetMainView(func(*core.Scope) core.Node { return core.View{} })
+		panelW = core.NewSignal(cx, core.Points(300))
+		panel = desktop.OpenPanel(cx, desktop.PanelOptions{Width: 300, Height: 200, FitContent: true, HideOnBlur: true}, func(p *core.Scope) core.Node {
+			return core.View{
+				StyleFunc: func() core.Style { return core.Style{Width: core.Pt(panelW.Get()), Height: core.Pt(200)} },
+				Children: []core.Node{
+					core.Text{TestID: "frame", ContentFunc: func() string {
+						f := desktop.Frame(p)
+						return fmt.Sprintf("%.0f,%.0f,%.0f,%.0f", f.X, f.Y, f.Width, f.Height)
+					}},
+				},
+			}
+		})
+		desktop.NewTray(cx, desktop.TrayOptions{
+			Title: "utility",
+			OnClickAt: func(b core.Bounds) {
+				clickedAt = append(clickedAt, b)
+				if b.Size.Width > 0 && b.Size.Height > 0 {
+					if err := panel.ShowAtWith(b, core.PlaceBottom, desktop.PanelPlaceOptions{Align: core.AlignEnd}); err != nil {
+						t.Errorf("ShowAtWith: %v", err)
+					}
+				}
+			},
+		})
+	}, nsgotest.Environment(core.Environment{
+		OS:    core.OSMacOS,
+		Idiom: core.IdiomDesktop,
+		Displays: []core.DisplayInfo{{
+			ID:           "main",
+			Frame:        core.Bounds{Size: core.Size{Width: 1440, Height: 900}},
+			VisibleFrame: core.Bounds{Origin: core.Point{X: 0, Y: 25}, Size: core.Size{Width: 1440, Height: 875}},
+			Scale:        2,
+			Main:         true,
+		}},
+	}))
+
+	// Tray click passes bounds to OnClickAt and ShowAtWith places flush (gap 0, clamped to VisibleFrame Y=25).
+	app.ClickTray("title:utility", core.MouseButtonLeft, trayIcon)
+	if len(clickedAt) != 1 || clickedAt[0] != trayIcon {
+		t.Fatalf("OnClickAt received %+v, want [%+v]", clickedAt, trayIcon)
+	}
+	wantFlush := core.WindowFrame{X: 1104, Y: 25, Move: true, Width: 300, Height: 200}
+	var got core.WindowFrame
+	app.Post(func() { got = panel.Frame() })
+	app.Settle()
+	if got != wantFlush {
+		t.Fatalf("flush panel.Frame() = %+v, want %+v", got, wantFlush)
+	}
+
+	// Exact coordinates (x, y) via zero-size anchor + PlaceBottom + AlignStart + zero gap (no 6pt offset).
+	exact := core.Bounds{Origin: core.Point{X: 120, Y: 80}}
+	app.Post(func() {
+		if err := panel.ShowAtWith(exact, core.PlaceBottom, desktop.PanelPlaceOptions{Align: core.AlignStart}); err != nil {
+			t.Errorf("ShowAtWith exact: %v", err)
+		}
+	})
+	app.Settle()
+	wantExact := core.WindowFrame{X: 120, Y: 80, Move: true, Width: 300, Height: 200}
+	app.Post(func() { got = panel.Frame() })
+	app.Settle()
+	if got != wantExact {
+		t.Fatalf("exact panel.Frame() = %+v, want %+v", got, wantExact)
+	}
+
+	// Bottom-right corner above taskbar via MoveToWith with custom 12pt gap, preserved across FitContent resize.
+	corner := core.Bounds{Origin: core.Point{X: 1440, Y: 900}}
+	app.Post(func() {
+		if err := panel.MoveToWith(corner, core.PlaceTop, desktop.PanelPlaceOptions{Align: core.AlignEnd, Gap: 12}); err != nil {
+			t.Errorf("MoveToWith corner: %v", err)
+		}
+	})
+	app.Settle()
+	wantCorner := core.WindowFrame{X: 1140, Y: 688, Move: true, Width: 300, Height: 200}
+	app.Post(func() { got = panel.Frame() })
+	app.Settle()
+	if got != wantCorner {
+		t.Fatalf("corner panel.Frame() = %+v, want %+v", got, wantCorner)
+	}
+	app.Post(func() { panelW.Set(220) })
+	app.Settle()
+	wantResized := core.WindowFrame{X: 1220, Y: 688, Move: true, Width: 220, Height: 200}
+	app.Post(func() { got = panel.Frame() })
+	app.Settle()
+	if got != wantResized {
+		t.Fatalf("resized corner panel.Frame() = %+v, want %+v", got, wantResized)
+	}
+
+	// Clicking without bounds passes zero core.Bounds to OnClickAt.
+	app.ClickTray("title:utility", core.MouseButtonLeft)
+	if len(clickedAt) != 2 || clickedAt[1] != (core.Bounds{}) {
+		t.Fatalf("unavailable click OnClickAt = %+v, want zero Bounds", clickedAt)
+	}
+}

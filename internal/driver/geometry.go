@@ -1,5 +1,7 @@
 package driver
 
+import "math"
+
 // WindowPlacement is the side of an anchor rectangle a panel goes on (core.Window.ShowAt), kept apart from core.Placement so that the platforms do not depend on core.
 type WindowPlacement uint8
 
@@ -24,11 +26,25 @@ const (
 	WindowAlignEnd
 )
 
-// panelGap is the space between a panel and the rectangle it is placed beside.
-const panelGap Points = 6
+// DefaultPanelGap is the default space in points between a panel and the rectangle it is placed beside.
+const DefaultPanelGap Points = 6
 
-// PlaceWindow returns the top-left corner of a panel of size placed beside anchor in area, a display's visible frame, and the side it took: side, below for WindowPlaceDefault, unless the panel overflows area there and fits on the opposite side. Along the side it is aligned to anchor by align (centered for WindowAlignCenter), and either way it is kept inside area, at its top-left corner when it is larger.
+// SanitizePanelGap clamps negative or nonfinite gaps to zero.
+func SanitizePanelGap(gap Points) Points {
+	if gap < 0 || math.IsNaN(float64(gap)) || math.IsInf(float64(gap), 0) {
+		return 0
+	}
+	return gap
+}
+
+// PlaceWindow returns the top-left corner of a panel of size placed beside anchor in area, a display's visible frame, and the side it took, using DefaultPanelGap (6 pt): side, below for WindowPlaceDefault, unless the panel overflows area there and fits on the opposite side. Along the side it is aligned to anchor by align (centered for WindowAlignCenter), and either way it is kept inside area, at its top-left corner when it is larger.
 func PlaceWindow(anchor Bounds, size Size, area Bounds, side WindowPlacement, align WindowAlign) (Point, WindowPlacement) {
+	return PlaceWindowGap(anchor, size, area, side, align, DefaultPanelGap)
+}
+
+// PlaceWindowGap is PlaceWindow with an explicit gap in points between the panel and anchor (negative or nonfinite values become zero).
+func PlaceWindowGap(anchor Bounds, size Size, area Bounds, side WindowPlacement, align WindowAlign, gap Points) (Point, WindowPlacement) {
+	gap = SanitizePanelGap(gap)
 	along := func(origin, anchorLen, panelLen Points) Points {
 		switch align {
 		case WindowAlignStart:
@@ -42,13 +58,13 @@ func PlaceWindow(anchor Bounds, size Size, area Bounds, side WindowPlacement, al
 	at := func(p WindowPlacement) Point {
 		switch p {
 		case WindowPlaceTop:
-			return Point{X: along(anchor.Origin.X, anchor.Size.Width, size.Width), Y: anchor.Origin.Y - size.Height - panelGap}
+			return Point{X: along(anchor.Origin.X, anchor.Size.Width, size.Width), Y: anchor.Origin.Y - size.Height - gap}
 		case WindowPlaceLeft:
-			return Point{X: anchor.Origin.X - size.Width - panelGap, Y: along(anchor.Origin.Y, anchor.Size.Height, size.Height)}
+			return Point{X: anchor.Origin.X - size.Width - gap, Y: along(anchor.Origin.Y, anchor.Size.Height, size.Height)}
 		case WindowPlaceRight:
-			return Point{X: anchor.Origin.X + anchor.Size.Width + panelGap, Y: along(anchor.Origin.Y, anchor.Size.Height, size.Height)}
+			return Point{X: anchor.Origin.X + anchor.Size.Width + gap, Y: along(anchor.Origin.Y, anchor.Size.Height, size.Height)}
 		default:
-			return Point{X: along(anchor.Origin.X, anchor.Size.Width, size.Width), Y: anchor.Origin.Y + anchor.Size.Height + panelGap}
+			return Point{X: along(anchor.Origin.X, anchor.Size.Width, size.Width), Y: anchor.Origin.Y + anchor.Size.Height + gap}
 		}
 	}
 	// fits says whether the panel at p stays in area across the side it is on; along the side it is clamped anyway.

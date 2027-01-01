@@ -200,3 +200,82 @@ func TestTrayClickMarksPanelsForBlurGuard(t *testing.T) {
 	w.commit()
 	checkCmd("outside Focus", togglePanel, driver.WindowOrderFront, 0, 0)
 }
+
+func TestTrayOnClickAtReportsBoundsAndMarksBlurGuard(t *testing.T) {
+	var (
+		panel                          *Window
+		tray, fallbackTray, menuOnly   *Tray
+		atBounds                       []Bounds
+		clickBoundsAtCallback          Bounds
+		clickBoundsAvailableAtCallback bool
+		onClickCalls                   int
+		menuCalls                      int
+	)
+	w := newWindows(t, func(cx *Scope) {
+		panel = cx.OpenPanel(PanelOptions{HideOnBlur: true}, func(*Scope) Node { return Text{Content: "popup"} })
+		tray = cx.NewTray(TrayOptions{
+			OnClick: func() { onClickCalls++ },
+			OnClickAt: func(b Bounds) {
+				atBounds = append(atBounds, b)
+				clickBoundsAtCallback, clickBoundsAvailableAtCallback = tray.ClickBounds()
+				if b.Size.Width > 0 && b.Size.Height > 0 {
+					if err := panel.ShowAtWith(b, PlaceBottom, PanelPlaceOptions{Align: AlignEnd}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			},
+			Menu: func() []MenuItem {
+				menuCalls++
+				return nil
+			},
+		})
+		fallbackTray = cx.NewTray(TrayOptions{
+			OnClickAt: func(b Bounds) {
+				atBounds = append(atBounds, b)
+			},
+		})
+		menuOnly = cx.NewTray(TrayOptions{
+			Menu: func() []MenuItem {
+				menuCalls++
+				return nil
+			},
+		})
+	})
+
+	want := Bounds{Origin: Point{X: 1380, Y: 0}, Size: Size{Width: 24, Height: 22}}
+	w.dispatch(0, driver.Event{Kind: driver.EventTray, Count: tray.cfg.ID, Data: want})
+	if onClickCalls != 0 {
+		t.Fatalf("OnClick ran %d times when OnClickAt was set, want 0", onClickCalls)
+	}
+	if len(atBounds) != 1 || atBounds[0] != want {
+		t.Fatalf("OnClickAt received %+v, want [%+v]", atBounds, want)
+	}
+	if !clickBoundsAvailableAtCallback || clickBoundsAtCallback != want {
+		t.Fatalf("tray.ClickBounds() inside OnClickAt = %+v, %v; want %+v, true",
+			clickBoundsAtCallback, clickBoundsAvailableAtCallback, want)
+	}
+	if cmds := w.take(panel.t.id, driver.ItemWindow); len(cmds) != 1 ||
+		cmds[0].Window().AnchorBounds != want || cmds[0].Window().Placement != driver.WindowPlaceBottom ||
+		cmds[0].Window().Align != driver.WindowAlignEnd || !cmds[0].Window().AnchorGapSet ||
+		cmds[0].Window().AnchorGap != 0 || cmds[0].Window().BlurTray != tray.cfg.ID {
+		t.Fatalf("ShowAtWith from OnClickAt sent %+v", cmds)
+	}
+
+	// Primary click with unavailable bounds passes zero Bounds and keeps BlurTray active.
+	w.dispatch(0, driver.Event{Kind: driver.EventTray, Count: fallbackTray.cfg.ID})
+	if len(atBounds) != 2 || atBounds[1] != (Bounds{}) {
+		t.Fatalf("unavailable OnClickAt received %+v, want zero Bounds", atBounds)
+	}
+
+	// Secondary click invokes Menu rather than OnClickAt.
+	w.dispatch(0, driver.Event{Kind: driver.EventTray, Count: tray.cfg.ID, Index: 1, Data: want})
+	if len(atBounds) != 2 || menuCalls != 1 {
+		t.Fatalf("secondary click: atBounds=%d menuCalls=%d, want 2 and 1", len(atBounds), menuCalls)
+	}
+
+	// Primary click without Panel, OnClickAt or OnClick still falls through to Menu.
+	w.dispatch(0, driver.Event{Kind: driver.EventTray, Count: menuOnly.cfg.ID})
+	if menuCalls != 2 {
+		t.Fatalf("menu-only primary click: menuCalls=%d, want 2", menuCalls)
+	}
+}

@@ -215,7 +215,7 @@ func (s *surface) applyWindowCommand(c *driver.WindowCommand) {
 	case driver.WindowOrderFront:
 		if s.kind == driver.SurfacePanel {
 			s.blurTray = c.BlurTray
-			s.showPanel(s.anchor, s.anchorBounds, s.placement, s.align)
+			s.showPanelWithGap(s.anchor, s.anchorBounds, s.placement, s.align, s.anchorGap)
 		} else {
 			s.fullScreenTransition.hide = false
 			s.orderFront()
@@ -223,7 +223,7 @@ func (s *surface) applyWindowCommand(c *driver.WindowCommand) {
 	case driver.WindowShow:
 		if s.kind == driver.SurfacePanel {
 			s.blurTray = c.BlurTray
-			s.showPanel(c.Anchor, c.AnchorBounds, c.Placement, c.Align)
+			s.showPanelWithGap(c.Anchor, c.AnchorBounds, c.Placement, c.Align, c.PanelGap())
 		} else {
 			s.fullScreenTransition.hide = false
 			s.show(c.Anchor)
@@ -282,14 +282,14 @@ func (s *surface) applyWindowCommand(c *driver.WindowCommand) {
 		if s.kind != driver.SurfacePanel {
 			break
 		}
-		s.anchor, s.anchorBounds, s.placement, s.align = 0, c.AnchorBounds, c.Placement, c.Align
+		s.anchor, s.anchorBounds, s.placement, s.align, s.anchorGap = 0, c.AnchorBounds, c.Placement, c.Align, c.PanelGap()
 		if c.Placement != driver.WindowPlaceDefault {
 			s.panelFramed = false
 		}
 		// Moving a panel that shows leaves the key window as it is.
 		if c.Placement != driver.WindowPlaceDefault && objc.Send[bool](s.window, sel("isVisible")) {
 			frame := s.endPanelMotion()
-			frame.Origin = placePanel(c.AnchorBounds, frame.Size, c.Placement, c.Align)
+			frame.Origin = placePanelGap(c.AnchorBounds, frame.Size, c.Placement, c.Align, s.anchorGap)
 			s.applyPanelFrame(frame)
 		}
 	}

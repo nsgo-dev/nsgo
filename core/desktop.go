@@ -194,7 +194,7 @@ func (cx *Scope) SetWindowFrame(f WindowFrame) {
 		cx.window(driver.WindowCommand{Action: driver.WindowFitSize, Frame: WindowFrame{Width: f.Width, Height: f.Height, Animated: f.Animated}})
 		return
 	} else if w != nil && w.kind == driver.SurfacePanel && f.Move {
-		w.anchorBounds, w.placement = Bounds{}, driver.WindowPlaceDefault
+		w.anchorBounds, w.placement, w.align, w.anchorGap, w.anchorGapSet = Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter, 0, false
 	}
 	cx.window(driver.WindowCommand{Action: driver.WindowSetFrame, Frame: f})
 }

@@ -595,7 +595,7 @@ func (s *surface) setWindowFrame(f driver.WindowFrame) {
 	if s.kind == driver.SurfacePanel {
 		if f.Move {
 			s.panelFramed = true
-			s.anchor, s.anchorBounds, s.placement, s.align = 0, driver.Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter
+			s.anchor, s.anchorBounds, s.placement, s.align, s.anchorGap = 0, driver.Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter, driver.DefaultPanelGap
 		}
 		s.setPanelFrame(frame, f.Animated, time.Now())
 		return

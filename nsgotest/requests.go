@@ -60,9 +60,12 @@ type WindowRequest struct {
 	// Anchor is the tray icon below which the panel opens, if set.
 	Anchor uint32
 	// AnchorBounds, Placement and Align locate the panel beside a rectangle in screen points.
+	// AnchorGap is the explicit gap set by ShowAtWith or MoveToWith when AnchorGapSet is true; zero with AnchorGapSet false uses DefaultPanelGap.
 	AnchorBounds  core.Bounds
 	Placement     core.WindowPlacement
 	Align         core.Align
+	AnchorGap     core.Points
+	AnchorGapSet  bool
 	Workspaces    core.WindowWorkspaces
 	PointerEvents core.WindowPointerEvents
 	// On enables transparency, the window shadow, skipping the taskbar, entering full screen, maximizing, or exclusion from capture, according to Action.
@@ -126,6 +129,8 @@ func windowRequest(c *driver.WindowCommand) WindowRequest {
 		AnchorBounds:  c.AnchorBounds,
 		Placement:     c.Placement,
 		Align:         align,
+		AnchorGap:     c.AnchorGap,
+		AnchorGapSet:  c.AnchorGapSet,
 		Workspaces:    c.Workspaces,
 		PointerEvents: c.PointerEvents,
 		On:            c.On,

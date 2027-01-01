@@ -362,18 +362,23 @@ func (s *surface) show(anchor uint32) {
 	}
 }
 
-// showPanel shows a panel and gives it the keyboard, unless it never takes it: beside at on side aligned by align when side is set (core.Window.ShowAt), else under tray icon anchor, else at its explicit frame when placed by PanelOptions.Frame or SetWindowFrame, else in the upper middle of the screen with the mouse, as Spotlight shows.
+// showPanel shows a panel with DefaultPanelGap.
 func (s *surface) showPanel(anchor uint32, at driver.Bounds, side driver.WindowPlacement, align driver.WindowAlign) {
-	s.anchor, s.anchorBounds, s.placement, s.align = anchor, at, side, align
+	s.showPanelWithGap(anchor, at, side, align, driver.DefaultPanelGap)
+}
+
+// showPanelWithGap shows a panel and gives it the keyboard, unless it never takes it: beside at on side aligned by align with gap when side is set (core.Window.ShowAt / ShowAtWith), else under tray icon anchor, else at its explicit frame when placed by PanelOptions.Frame or SetWindowFrame, else in the upper middle of the screen with the mouse, as Spotlight shows.
+func (s *surface) showPanelWithGap(anchor uint32, at driver.Bounds, side driver.WindowPlacement, align driver.WindowAlign, gap driver.Points) {
+	s.anchor, s.anchorBounds, s.placement, s.align, s.anchorGap = anchor, at, side, align, gap
 	if s.dock.Edge != driver.WindowPlaceDefault {
 		if !s.placeDockedPanel() {
 			return
 		}
 	} else if anchor != 0 || side != driver.WindowPlaceDefault {
 		s.panelFramed = false
-		s.movePanel(anchor, at, side, align)
+		s.movePanel(anchor, at, side, align, gap)
 	} else if !s.panelFramed {
-		s.movePanel(anchor, at, side, align)
+		s.movePanel(anchor, at, side, align, gap)
 	}
 	s.orderPanelFront()
 	if !s.closed {
@@ -382,16 +387,16 @@ func (s *surface) showPanel(anchor uint32, at driver.Bounds, side driver.WindowP
 }
 
 // movePanel moves a panel where showPanel shows it, without showing it.
-func (s *surface) movePanel(anchor uint32, at driver.Bounds, side driver.WindowPlacement, align driver.WindowAlign) {
+func (s *surface) movePanel(anchor uint32, at driver.Bounds, side driver.WindowPlacement, align driver.WindowAlign, gap driver.Points) {
 	frame := s.endPanelMotion()
-	frame.Origin = panelOrigin(anchor, at, side, align, frame.Size)
+	frame.Origin = panelOrigin(anchor, at, side, align, gap, frame.Size)
 	s.applyPanelFrame(frame)
 }
 
 // panelOrigin returns the AppKit origin of a panel's frame of size where showPanel shows it.
-func panelOrigin(anchor uint32, at driver.Bounds, side driver.WindowPlacement, align driver.WindowAlign, size apple.CGSize) apple.CGPoint {
+func panelOrigin(anchor uint32, at driver.Bounds, side driver.WindowPlacement, align driver.WindowAlign, gap driver.Points, size apple.CGSize) apple.CGPoint {
 	if side != driver.WindowPlaceDefault {
-		return placePanel(at, size, side, align)
+		return placePanelGap(at, size, side, align, gap)
 	}
 	frame := apple.CGRect{Size: size}
 	var screen objc.ID
@@ -452,7 +457,7 @@ func (s *surface) fitPanel(f driver.WindowFrame) {
 			}
 			frame.Origin = origin
 		} else if tr := trays[s.anchor]; s.placement != driver.WindowPlaceDefault || tr != nil && tr.item != 0 {
-			frame.Origin = panelOrigin(s.anchor, s.anchorBounds, s.placement, s.align, frame.Size)
+			frame.Origin = panelOrigin(s.anchor, s.anchorBounds, s.placement, s.align, s.anchorGap, frame.Size)
 		}
 	}
 	s.setPanelFrame(frame, f.Animated, time.Now())
@@ -505,8 +510,13 @@ func (s *surface) stopOutsideClicks() {
 	s.outsideClicks = 0
 }
 
-// placePanel returns the AppKit origin of a panel of size beside at, a rectangle in the coordinates of displays, on side aligned by align: inside the visible frame of the display that holds at's center, else of the primary display.
+// placePanel returns the AppKit origin of a panel of size beside at with DefaultPanelGap.
 func placePanel(at driver.Bounds, size apple.CGSize, side driver.WindowPlacement, align driver.WindowAlign) apple.CGPoint {
+	return placePanelGap(at, size, side, align, driver.DefaultPanelGap)
+}
+
+// placePanelGap returns the AppKit origin of a panel of size beside at, a rectangle in the coordinates of displays, on side aligned by align with gap: inside the visible frame of the display that holds at's center, else of the primary display.
+func placePanelGap(at driver.Bounds, size apple.CGSize, side driver.WindowPlacement, align driver.WindowAlign, gap driver.Points) apple.CGPoint {
 	infos := displays()
 	if len(infos) == 0 {
 		return apple.CGPoint{X: float64(at.Origin.X), Y: float64(at.Origin.Y)}
@@ -519,7 +529,7 @@ func placePanel(at driver.Bounds, size apple.CGSize, side driver.WindowPlacement
 			break
 		}
 	}
-	p, _ := driver.PlaceWindow(at, driver.Size{Width: driver.Points(size.Width), Height: driver.Points(size.Height)}, area, side, align)
+	p, _ := driver.PlaceWindowGap(at, driver.Size{Width: driver.Points(size.Width), Height: driver.Points(size.Height)}, area, side, align, gap)
 	// displays measures from the primary screen's top left, y down; AppKit from its bottom left, y up.
 	primary := screenFrames("frame")[0]
 	return apple.CGPoint{X: primary.Origin.X + float64(p.X), Y: primary.Origin.Y + primary.Size.Height - float64(p.Y) - size.Height}

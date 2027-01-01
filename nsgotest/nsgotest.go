@@ -2092,6 +2092,7 @@ type panelModel struct {
 	anchorBounds driver.Bounds
 	placement    driver.WindowPlacement
 	align        driver.WindowAlign
+	anchorGap    driver.Points
 	frame        driver.WindowFrame
 	hasFrame     bool
 }
@@ -2126,7 +2127,7 @@ func (a *App) placePanel(t *core.Tree, b *driver.MountBatch) {
 				area = chosen.Frame
 			}
 		}
-		origin, _ := driver.PlaceWindow(p.anchorBounds, p.size, area, p.placement, p.align)
+		origin, _ := driver.PlaceWindowGap(p.anchorBounds, p.size, area, p.placement, p.align, p.anchorGap)
 		next := driver.WindowFrame{X: origin.X, Y: origin.Y, Move: true, Width: p.size.Width, Height: p.size.Height}
 		if !p.hasFrame || p.frame != next {
 			p.frame = next
@@ -2143,10 +2144,10 @@ func (a *App) placePanel(t *core.Tree, b *driver.MountBatch) {
 		case driver.WindowShow:
 			p.visible = true
 			if c.Placement != driver.WindowPlaceDefault {
-				p.anchorBounds, p.placement, p.align = c.AnchorBounds, c.Placement, c.Align
+				p.anchorBounds, p.placement, p.align, p.anchorGap = c.AnchorBounds, c.Placement, c.Align, c.PanelGap()
 				place()
 			} else if c.Anchor != 0 {
-				p.anchorBounds, p.placement, p.align = driver.Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter
+				p.anchorBounds, p.placement, p.align, p.anchorGap = driver.Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter, driver.DefaultPanelGap
 			}
 		case driver.WindowOrderFront:
 			p.visible = true
@@ -2156,7 +2157,7 @@ func (a *App) placePanel(t *core.Tree, b *driver.MountBatch) {
 		case driver.WindowHide:
 			p.visible = false
 		case driver.WindowSetAnchor:
-			p.anchorBounds, p.placement, p.align = c.AnchorBounds, c.Placement, c.Align
+			p.anchorBounds, p.placement, p.align, p.anchorGap = c.AnchorBounds, c.Placement, c.Align, c.PanelGap()
 			if p.visible && p.placement != driver.WindowPlaceDefault {
 				place()
 			}

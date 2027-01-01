@@ -1639,7 +1639,7 @@ func (w *window) setWindowFrame(f driver.WindowFrame) {
 		w.panelFrameSerial++
 		if f.Move {
 			w.panelFramed = true
-			w.anchor, w.anchorBounds, w.placement, w.align = 0, driver.Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter
+			w.anchor, w.anchorBounds, w.placement, w.align, w.anchorGap = 0, driver.Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter, driver.DefaultPanelGap
 		}
 	}
 	serial := w.panelFrameSerial
@@ -1724,7 +1724,7 @@ func (w *window) placeShownPanel() {
 		w.placePanelInPlace()
 		return
 	}
-	w.placePanel(w.anchor, w.anchorBounds, w.placement, w.align)
+	w.placePanel(w.anchor, w.anchorBounds, w.placement, w.align, w.anchorGap)
 }
 
 // placePanelInPlace sets a panel with a system backdrop to the rectangle it has, in the window's own pixels so no rounding moves or sizes it. DWM can leave a popup's backdrop at its opaque fallback color as it shows or takes the focus back until SetWindowPos gives it a position and a size (#6504). A drag by hand and a frame in motion place the panel themselves, and go on.
@@ -1738,10 +1738,10 @@ func (w *window) placePanelInPlace() {
 	}
 }
 
-// placePanel moves a panel beside the rectangle beside on side aligned by align when side is set (core.Window.ShowAt), inside the work area of the monitor that holds its center, else beside tray icon anchor, else, with no anchor or none the shell places, to the upper middle of the monitor with the pointer, as macOS shows it.
-func (w *window) placePanel(anchor uint32, beside driver.Bounds, side driver.WindowPlacement, align driver.WindowAlign) {
+// placePanel moves a panel beside the rectangle beside on side aligned by align with gap when side is set (core.Window.ShowAt / ShowAtWith), inside the work area of the monitor that holds its center, else beside tray icon anchor, else, with no anchor or none the shell places, to the upper middle of the monitor with the pointer, as macOS shows it.
+func (w *window) placePanel(anchor uint32, beside driver.Bounds, side driver.WindowPlacement, align driver.WindowAlign, gap driver.Points) {
 	w.panelFrameSerial++
-	if side != driver.WindowPlaceDefault && w.placeBeside(beside, side, align) {
+	if side != driver.WindowPlaceDefault && w.placeBeside(beside, side, align, gap) {
 		return
 	}
 	if anchor != 0 && w.placeAtTray(anchor) {
@@ -1793,7 +1793,7 @@ func (w *window) fitPanel(f driver.WindowFrame) {
 			}
 			return
 		case w.placement != driver.WindowPlaceDefault:
-			if placed, ok := w.besidePanelFrame(w.anchorBounds, w.placement, w.align, f.Width, f.Height); ok {
+			if placed, ok := w.besidePanelFrame(w.anchorBounds, w.placement, w.align, w.anchorGap, f.Width, f.Height); ok {
 				w.setPanelFrame(current, placed, false)
 				return
 			}
@@ -1886,10 +1886,10 @@ func (w *window) placeAtTray(id uint32) bool {
 	return true
 }
 
-// besidePanelFrame puts the requested size beside at on side aligned by align, on the monitor
+// besidePanelFrame puts the requested size beside at on side aligned by align with gap, on the monitor
 // that holds at's center at that monitor's scale. Without a new size it uses
 // the panel's current size in points, as on show.
-func (w *window) besidePanelFrame(at driver.Bounds, side driver.WindowPlacement, align driver.WindowAlign, width, height driver.Points) (rect, bool) {
+func (w *window) besidePanelFrame(at driver.Bounds, side driver.WindowPlacement, align driver.WindowAlign, gap driver.Points, width, height driver.Points) (rect, bool) {
 	monitors := monitorLayout()
 	if len(monitors) == 0 {
 		return rect{}, false
@@ -1916,14 +1916,14 @@ func (w *window) besidePanelFrame(at driver.Bounds, side driver.WindowPlacement,
 		return rect{}, false
 	}
 	size := driver.Size{Width: driver.Points(float64(cx) / on.scale), Height: driver.Points(float64(cy) / on.scale)}
-	p, _ := driver.PlaceWindow(at, size, on.display.VisibleFrame, side, align)
+	p, _ := driver.PlaceWindowGap(at, size, on.display.VisibleFrame, side, align, gap)
 	x, y := on.pixel(p.X, p.Y)
 	return rect{x, y, x + cx, y + cy}, true
 }
 
-// placeBeside moves a panel beside at, a rectangle in Env.Displays' points, on side aligned by align, sized at the scale of the monitor it goes on; false where there is no monitor or the panel has no size yet.
-func (w *window) placeBeside(at driver.Bounds, side driver.WindowPlacement, align driver.WindowAlign) bool {
-	r, ok := w.besidePanelFrame(at, side, align, 0, 0)
+// placeBeside moves a panel beside at, a rectangle in Env.Displays' points, on side aligned by align with gap, sized at the scale of the monitor it goes on; false where there is no monitor or the panel has no size yet.
+func (w *window) placeBeside(at driver.Bounds, side driver.WindowPlacement, align driver.WindowAlign, gap driver.Points) bool {
+	r, ok := w.besidePanelFrame(at, side, align, gap, 0, 0)
 	if !ok {
 		return false
 	}

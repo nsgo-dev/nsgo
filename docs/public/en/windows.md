@@ -111,12 +111,18 @@ desktop.OpenPanel(cx, desktop.PanelOptions{Width: 320, Height: 64, Transparent: 
 })
 ```
 
-- `Window.ShowAt` and `Window.MoveTo` place a panel beside a screen rectangle such as `Tray.ClickBounds()`, passing an optional `core.AlignStart`, `core.AlignCenter` or `core.AlignEnd` to align along the anchor's side before clamping into the display. `Window.Frame()` and `desktop.Frame(cx)` track where the panel ended up, so its content can position a caret after clamping:
+- `Window.ShowAt` and `Window.MoveTo` place a panel beside a screen rectangle such as `Tray.ClickBounds()` or the rectangle passed to `TrayOptions.OnClickAt`, separated by `desktop.DefaultPanelGap` (6 pt), passing an optional `core.AlignStart`, `core.AlignCenter` or `core.AlignEnd` to align along the anchor's side before clamping into the display. Use `Window.ShowAtWith` and `Window.MoveToWith` with `desktop.PanelPlaceOptions` for a zero or custom gap — for example, exact `(x, y)` placement or a flush corner panel. `Window.Frame()` and `desktop.Frame(cx)` track where the panel ended up, so its content can position a caret after clamping:
 
 ```go
-if anchor, ok := tray.ClickBounds(); ok {
-	_ = panel.ShowAt(anchor, core.PlaceBottom, core.AlignEnd)
-}
+desktop.NewTray(app, desktop.TrayOptions{
+	OnClickAt: func(anchor core.Bounds) {
+		if anchor.Size.Width > 0 {
+			_ = panel.ShowAt(anchor, core.PlaceBottom, core.AlignEnd)
+		} else {
+			_ = panel.ShowAtWith(core.Bounds{Origin: core.Point{X: x, Y: y}}, core.PlaceBottom, desktop.PanelPlaceOptions{Align: core.AlignStart})
+		}
+	},
+})
 // Inside the panel or an effect:
 frame := panel.Frame()
 ```
@@ -136,7 +142,7 @@ A window, panel or tray belongs to the scope you pass, so passing the app's scop
 
 ## Tray icons
 
-`desktop.NewTray` adds a menu bar or notification area icon with a `Menu`, an `OnClick` or a `Panel`. `TrayOptions.View` draws a live icon whose `cx.Dark()` and `dark:` classes follow the bar it sits in (menu bar, taskbar or top bar); `Title` shows text beside it on macOS.
+`desktop.NewTray` adds a menu bar or notification area icon with a `Menu`, an `OnClick` or `OnClickAt`, or a `Panel`. `OnClickAt` receives the icon's screen `core.Bounds` on primary clicks (zero where the platform reports no icon rectangle, as on Linux's StatusNotifierItem). `TrayOptions.View` draws a live icon whose `cx.Dark()` and `dark:` classes follow the bar it sits in (menu bar, taskbar or top bar); `Title` shows text beside it on macOS.
 
 macOS 26 and earlier hide icons they have no room for; macOS 27 collapses them behind the menu bar's arrow, where they still count as visible. `tray.Visible()` says whether the user can reach the icon, so an app can show its own control instead:
 

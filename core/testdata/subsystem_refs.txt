@@ -695,6 +695,7 @@ runtime.takeCauses devState.takeRan
 lifecycle -> layout
 Env hostColors
 Holder.show dropLayoutStyles
+PanelPlaceOptions Align
 Style.envUses GroupStyle.Active
 Style.envUses GroupStyle.Checked
 Style.envUses GroupStyle.Disabled
@@ -994,9 +995,11 @@ Window.Mount Tree.newRegion
 Window.Mount Tree.view
 Window.Mount Tree.within
 Window.MoveTo Placement
+Window.MoveToWith Placement
 Window.NativeHandle Tree.root
 Window.PortalParent Tree.root
 Window.ShowAt Placement
+Window.ShowAtWith Placement
 Window.command Tree.changed
 Window.command Tree.commands
 Window.command Tree.rt

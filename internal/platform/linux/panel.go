@@ -189,8 +189,8 @@ func (w *window) panelSize() (int32, int32) {
 	return width, height
 }
 
-// showPanel shows a panel beside at on side aligned by align when side is set (core.Window.ShowAt), presenting it for the keyboard unless it never takes it. Where the panel cannot be placed it stays hidden and the app hears why. An unmanaged panel goes where it is placed before it maps, so it never shows elsewhere first, and to the upper middle of the primary display when unplaced, where no window manager places it.
-func (w *window) showPanel(at driver.Bounds, side driver.WindowPlacement, align driver.WindowAlign) {
+// showPanel shows a panel beside at on side aligned by align with gap when side is set (core.Window.ShowAt / ShowAtWith), presenting it for the keyboard unless it never takes it. Where the panel cannot be placed it stays hidden and the app hears why. An unmanaged panel goes where it is placed before it maps, so it never shows elsewhere first, and to the upper middle of the primary display when unplaced, where no window manager places it.
+func (w *window) showPanel(at driver.Bounds, side driver.WindowPlacement, align driver.WindowAlign, gap driver.Points) {
 	if w.dock.Edge != driver.WindowPlaceDefault {
 		w.showDockedPanel()
 		return
@@ -199,7 +199,7 @@ func (w *window) showPanel(at driver.Bounds, side driver.WindowPlacement, align 
 		w.showFloatingLayer()
 		return
 	}
-	w.anchorBounds, w.panelSide, w.panelAlign = at, side, align
+	w.anchorBounds, w.panelSide, w.panelAlign, w.panelGap = at, side, align, gap
 	if side != driver.WindowPlaceDefault {
 		w.panelFramed = false
 	}
@@ -254,7 +254,7 @@ func (w *window) placePanel() bool {
 					break
 				}
 			}
-			p, _ = driver.PlaceWindow(at, size, area, w.panelSide, w.panelAlign)
+			p, _ = driver.PlaceWindowGap(at, size, area, w.panelSide, w.panelAlign, w.panelGap)
 		}
 	}
 	// GDK's displays and sizes are in its logical pixels, X's in the device pixels of GDK's whole scale.

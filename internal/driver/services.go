@@ -424,10 +424,12 @@ type WindowCommand struct {
 	Anchor uint32
 	// BlurTray is the tray icon whose click showed a panel (WindowShow or WindowOrderFront), so a HideOnBlur panel that hides when that icon is clicked does not let the same click show it again; zero falls back to Anchor.
 	BlurTray uint32
-	// AnchorBounds is the rectangle, in the screen coordinates of DisplayInfo, that WindowShow and WindowSetAnchor place a panel beside, on Placement's side aligned by Align; WindowPlaceDefault places none.
+	// AnchorBounds is the rectangle, in the screen coordinates of DisplayInfo, that WindowShow and WindowSetAnchor place a panel beside, on Placement's side aligned by Align with AnchorGap (defaulting to DefaultPanelGap when AnchorGapSet is false); WindowPlaceDefault places none.
 	AnchorBounds Bounds
 	Placement    WindowPlacement
 	Align        WindowAlign
+	AnchorGap    Points
+	AnchorGapSet bool
 	// Workspaces are what WindowSetWorkspaces sets.
 	Workspaces WindowWorkspaces
 	// PointerEvents is what WindowSetPointerEvents sets.
@@ -438,6 +440,15 @@ type WindowCommand struct {
 	On bool
 	// Color is what WindowSetBackground sets.
 	Color Color
+}
+
+// PanelGap returns the gap in points between a panel and AnchorBounds:
+// AnchorGap (clamped to >= 0) when AnchorGapSet is true, else DefaultPanelGap.
+func (c WindowCommand) PanelGap() Points {
+	if !c.AnchorGapSet {
+		return DefaultPanelGap
+	}
+	return SanitizePanelGap(c.AnchorGap)
 }
 
 // WindowControlsStyle chooses the appearance of caption buttons a desktop backend draws in a hidden title bar.

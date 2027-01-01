@@ -325,6 +325,7 @@ type surface struct {
 	anchorBounds      driver.Bounds
 	placement         driver.WindowPlacement
 	align             driver.WindowAlign
+	anchorGap         driver.Points
 	hideOnBlur        bool
 	noActivate        bool
 	floating          bool

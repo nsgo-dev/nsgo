@@ -391,4 +391,43 @@ func TestPanelShowAtAlignAndFrame(t *testing.T) {
 	if got != wantResized {
 		t.Fatalf("resized panel.Frame() = %+v, want %+v", got, wantResized)
 	}
+
+	// ShowAtWith places with zero gap and records AnchorGap/AnchorGapSet on WindowRequest.
+	exact := core.Bounds{Origin: core.Point{X: 200, Y: 100}}
+	app.Post(func() {
+		if err := panel.ShowAtWith(exact, core.PlaceBottom, desktop.PanelPlaceOptions{Align: core.AlignStart}); err != nil {
+			t.Errorf("ShowAtWith: %v", err)
+		}
+	})
+	app.Settle()
+	wantExact := core.WindowFrame{X: 200, Y: 100, Move: true, Width: 240, Height: 220}
+	app.Post(func() { got = panel.Frame() })
+	app.Settle()
+	if got != wantExact {
+		t.Fatalf("zero-gap ShowAtWith panel.Frame() = %+v, want %+v", got, wantExact)
+	}
+	if !slices.ContainsFunc(panelSurf.model.Window, func(r WindowRequest) bool {
+		return r.Action == WindowShow && r.AnchorBounds == exact && r.Align == core.AlignStart && r.AnchorGapSet && r.AnchorGap == 0
+	}) {
+		t.Fatalf("window requests %+v did not record zero-gap ShowAtWith", panelSurf.model.Window)
+	}
+
+	// MoveToWith with a custom gap updates Frame and survives Show.
+	app.Post(func() {
+		if err := panel.MoveToWith(exact, core.PlaceBottom, desktop.PanelPlaceOptions{Align: core.AlignStart, Gap: 10}); err != nil {
+			t.Errorf("MoveToWith: %v", err)
+		}
+	})
+	app.Settle()
+	wantCustom := core.WindowFrame{X: 200, Y: 110, Move: true, Width: 240, Height: 220}
+	app.Post(func() { got = panel.Frame() })
+	app.Settle()
+	if got != wantCustom {
+		t.Fatalf("custom-gap MoveToWith panel.Frame() = %+v, want %+v", got, wantCustom)
+	}
+	if !slices.ContainsFunc(panelSurf.model.Window, func(r WindowRequest) bool {
+		return r.Action == WindowSetAnchor && r.AnchorBounds == exact && r.Align == core.AlignStart && r.AnchorGapSet && r.AnchorGap == 10
+	}) {
+		t.Fatalf("window requests %+v did not record custom-gap MoveToWith", panelSurf.model.Window)
+	}
 }

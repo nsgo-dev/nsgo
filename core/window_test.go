@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"maps"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -858,6 +859,113 @@ func TestPanelShowAtAlignAndFrame(t *testing.T) {
 	owner.Batch(func() {})
 	if got := panel.Frame(); got != (WindowFrame{}) {
 		t.Fatalf("closed Window.Frame() = %+v, want zero", got)
+	}
+}
+
+func TestPanelShowAtWithAndMoveToWith(t *testing.T) {
+	var panel, settings, docked *Window
+	w := newWindows(t, func(cx *Scope) {
+		panel = cx.OpenPanel(PanelOptions{Width: 300, Height: 200}, func(*Scope) Node { return Text{Content: "panel"} })
+		settings = cx.OpenWindow(WindowOptions{Title: "Settings"}, func(*Scope) Node { return Text{Content: "settings"} })
+		docked = cx.OpenPanel(PanelOptions{Dock: PanelDock{Edge: PlaceBottom}}, func(*Scope) Node { return Text{Content: "docked"} })
+		cx.NewTray(TrayOptions{Icon: []byte{1}, Panel: panel})
+	})
+	last := func(want driver.WindowAction) driver.WindowCommand {
+		t.Helper()
+		w.commit()
+		cmds := w.take(panel.t.id, driver.ItemWindow)
+		if len(cmds) != 1 || cmds[0].Window().Action != want {
+			t.Fatalf("commands %+v, want one of action %d", cmds, want)
+		}
+		return *cmds[0].Window()
+	}
+
+	pt := Bounds{Origin: Point{X: 120, Y: 80}}
+	// Zero-gap ShowAtWith sets AnchorGap=0 and AnchorGapSet=true.
+	if err := panel.ShowAtWith(pt, PlaceBottom, PanelPlaceOptions{Align: AlignStart}); err != nil {
+		t.Fatal(err)
+	}
+	if c := last(driver.WindowShow); c.AnchorBounds != pt || c.Placement != driver.WindowPlaceBottom ||
+		c.Align != driver.WindowAlignStart || !c.AnchorGapSet || c.AnchorGap != 0 {
+		t.Fatalf("ShowAtWith zero gap sent %+v", c)
+	}
+	// Hide + Show keeps the explicit gap.
+	panel.Hide()
+	last(driver.WindowHide)
+	panel.Show()
+	if c := last(driver.WindowShow); c.AnchorBounds != pt || c.Placement != driver.WindowPlaceBottom ||
+		c.Align != driver.WindowAlignStart || !c.AnchorGapSet || c.AnchorGap != 0 {
+		t.Fatalf("Show after ShowAtWith sent %+v", c)
+	}
+	// MoveToWith sets a custom gap and does not mark the panel visible if hidden.
+	panel.Hide()
+	last(driver.WindowHide)
+	if err := panel.MoveToWith(pt, PlaceTop, PanelPlaceOptions{Align: AlignEnd, Gap: 12}); err != nil {
+		t.Fatal(err)
+	}
+	if c := last(driver.WindowSetAnchor); c.Placement != driver.WindowPlaceTop ||
+		c.Align != driver.WindowAlignEnd || !c.AnchorGapSet || c.AnchorGap != 12 || panel.Visible() {
+		t.Fatalf("MoveToWith custom gap sent %+v, visible=%v", c, panel.Visible())
+	}
+	panel.Show()
+	if c := last(driver.WindowShow); !c.AnchorGapSet || c.AnchorGap != 12 || !panel.Visible() {
+		t.Fatalf("Show after MoveToWith sent %+v", c)
+	}
+	// Negative / nonfinite gaps sanitize to zero.
+	for _, bad := range []Points{-4, Points(math.NaN()), Points(math.Inf(1))} {
+		if err := panel.MoveToWith(pt, PlaceBottom, PanelPlaceOptions{Gap: bad}); err != nil {
+			t.Fatal(err)
+		}
+		if c := last(driver.WindowSetAnchor); !c.AnchorGapSet || c.AnchorGap != 0 {
+			t.Fatalf("MoveToWith bad gap %v sent %+v", bad, c)
+		}
+	}
+	// Plain ShowAt resets back to default gap (AnchorGapSet=false).
+	if err := panel.ShowAt(pt, PlaceBottom, AlignEnd); err != nil {
+		t.Fatal(err)
+	}
+	if c := last(driver.WindowShow); c.AnchorGapSet || c.AnchorGap != 0 || c.PanelGap() != DefaultPanelGap {
+		t.Fatalf("ShowAt after ShowAtWith sent %+v", c)
+	}
+	// Tray click forgets custom gap.
+	if err := panel.ShowAtWith(pt, PlaceBottom, PanelPlaceOptions{Gap: 10}); err != nil {
+		t.Fatal(err)
+	}
+	last(driver.WindowShow)
+	panel.Hide()
+	last(driver.WindowHide)
+	w.dispatch(0, driver.Event{Kind: driver.EventTray, Count: 1})
+	if c := last(driver.WindowShow); c.Anchor != 1 || c.AnchorGapSet || c.AnchorGap != 0 {
+		t.Fatalf("tray click sent %+v", c)
+	}
+	// SetFrame(Move: true) clears custom gap.
+	if err := panel.ShowAtWith(pt, PlaceBottom, PanelPlaceOptions{Gap: 10}); err != nil {
+		t.Fatal(err)
+	}
+	last(driver.WindowShow)
+	panel.SetFrame(WindowFrame{X: 10, Y: 20, Width: 300, Height: 200, Move: true})
+	last(driver.WindowSetFrame)
+	panel.Show()
+	if c := last(driver.WindowShow); c.Placement != driver.WindowPlaceDefault || c.AnchorGapSet || c.AnchorGap != 0 {
+		t.Fatalf("Show after SetFrame(Move: true) sent %+v", c)
+	}
+	// Non-panel, docked and nil windows match ShowAt/MoveTo rules.
+	for _, err := range []error{
+		settings.ShowAtWith(pt, PlaceBottom, PanelPlaceOptions{}),
+		settings.MoveToWith(pt, PlaceBottom, PanelPlaceOptions{}),
+		docked.ShowAtWith(pt, PlaceBottom, PanelPlaceOptions{}),
+		docked.MoveToWith(pt, PlaceBottom, PanelPlaceOptions{}),
+	} {
+		if ErrorCode(err) != CodeUnavailable {
+			t.Errorf("invalid ShowAtWith/MoveToWith answered %v, want CodeUnavailable", err)
+		}
+	}
+	var none *Window
+	if err := none.ShowAtWith(pt, PlaceBottom, PanelPlaceOptions{}); err != nil {
+		t.Errorf("nil ShowAtWith = %v", err)
+	}
+	if err := none.MoveToWith(pt, PlaceBottom, PanelPlaceOptions{}); err != nil {
+		t.Errorf("nil MoveToWith = %v", err)
 	}
 }
 

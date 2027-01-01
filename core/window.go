@@ -79,6 +79,25 @@ type WindowOptions struct {
 	NativeInactiveAppearance bool
 }
 
+// DefaultPanelGap is the default gap in points between a panel and its anchor
+// rectangle in Window.ShowAt and Window.MoveTo: the core's part of
+// desktop.DefaultPanelGap, which apps use.
+const DefaultPanelGap = driver.DefaultPanelGap
+
+// PanelPlaceOptions controls how Window.ShowAtWith and Window.MoveToWith place
+// a panel beside an anchor rectangle: the core's part of
+// desktop.PanelPlaceOptions, which apps use.
+type PanelPlaceOptions struct {
+	// Align aligns the panel along the anchor's side: AlignStart (left for
+	// top/bottom, top for left/right), AlignCenter (the default) or AlignEnd.
+	Align Align
+	// Gap is the distance in points between the panel and the anchor's edge.
+	// Its zero value places the panel flush against the anchor (zero gap),
+	// unlike ShowAt and MoveTo which use DefaultPanelGap (6 pt). Negative or
+	// nonfinite values become zero.
+	Gap Points
+}
+
 // PanelDock is the core's part of desktop.PanelDock, which apps use to keep a panel centered along a display's usable edge. Its zero value is undocked.
 type PanelDock struct {
 	// Edge is PlaceTop, PlaceBottom, PlaceLeft or PlaceRight; PlaceDefault disables docking.
@@ -154,10 +173,12 @@ type Window struct {
 	// independently of app-level work the root function owns.
 	contentOpen *Signal[bool]
 	contentView *Signal[func(*Scope) Node]
-	// anchorBounds, placement and align are where ShowAt or MoveTo last asked a panel to go, placement WindowPlaceDefault for none: every later show, focus and toggle keeps them.
+	// anchorBounds, placement, align, anchorGap and anchorGapSet are where ShowAt, ShowAtWith, MoveTo or MoveToWith last asked a panel to go, placement WindowPlaceDefault for none: every later show, focus and toggle keeps them.
 	anchorBounds    Bounds
 	placement       driver.WindowPlacement
 	align           driver.WindowAlign
+	anchorGap       Points
+	anchorGapSet    bool
 	closed          bool
 	closePending    bool
 	closing         []*closingHandler
@@ -480,13 +501,13 @@ func (w *Window) command(c driver.WindowCommand) {
 	t.changed = true
 }
 
-// Show shows the window: a window without taking the focus from another app; a panel where PanelOptions.Dock, ShowAt, MoveTo, PanelOptions.Frame or desktop.SetWindowFrame last placed it, else at its platform's default spot, taking the keyboard, without activating the app where the platform can, unless PanelOptions.NoActivate keeps it from the keyboard.
+// Show shows the window: a window without taking the focus from another app; a panel where PanelOptions.Dock, ShowAt, ShowAtWith, MoveTo, MoveToWith, PanelOptions.Frame or desktop.SetWindowFrame last placed it, else at its platform's default spot, taking the keyboard, without activating the app where the platform can, unless PanelOptions.NoActivate keeps it from the keyboard.
 func (w *Window) Show() {
 	if w == nil || w.closed {
 		return
 	}
 	w.visible.Set(true)
-	w.command(driver.WindowCommand{Action: driver.WindowShow, AnchorBounds: w.anchorBounds, Placement: w.placement, Align: w.align})
+	w.command(driver.WindowCommand{Action: driver.WindowShow, AnchorBounds: w.anchorBounds, Placement: w.placement, Align: w.align, AnchorGap: w.anchorGap, AnchorGapSet: w.anchorGapSet})
 }
 
 // showAt shows a panel under tray icon id, forgetting where ShowAt placed it.
@@ -500,11 +521,11 @@ func (w *Window) showAt(tray uint32) {
 		return
 	}
 	w.visible.Set(true)
-	w.anchorBounds, w.placement, w.align = Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter
+	w.anchorBounds, w.placement, w.align, w.anchorGap, w.anchorGapSet = Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter, 0, false
 	w.command(driver.WindowCommand{Action: driver.WindowShow, Anchor: tray, BlurTray: tray})
 }
 
-// ShowAt shows a panel beside anchor, a rectangle in the desktop's screen coordinates (those of Env.Displays and SetWindowFrame) such as a tray icon's or a text caret's, on placement's side of it, below for PlaceDefault: it flips to the opposite side when only that one fits on the display that holds anchor's center, and is clamped into that display's visible frame when neither does. An optional align aligns the panel along anchor's side: AlignStart (left for top/bottom, top for left/right), AlignCenter (the default) or AlignEnd (right for top/bottom, bottom for left/right). A zero-sized anchor is a point, such as the pointer's. Show, Focus and Toggle keep the placement until a tray icon shows the panel under itself, and Frame reports where the panel ended up. It returns an unavailable error for a window that is not a panel; a platform that cannot place it, Linux on Wayland, reports so to OnPlacementError and leaves it hidden.
+// ShowAt shows a panel beside anchor, a rectangle in the desktop's screen coordinates (those of Env.Displays and SetWindowFrame) such as a tray icon's or a text caret's, on placement's side of it, below for PlaceDefault, separated by DefaultPanelGap (6 pt): it flips to the opposite side when only that one fits on the display that holds anchor's center, and is clamped into that display's visible frame when neither does. An optional align aligns the panel along anchor's side: AlignStart (left for top/bottom, top for left/right), AlignCenter (the default) or AlignEnd (right for top/bottom, bottom for left/right). A zero-sized anchor is a point, such as the pointer's. Show, Focus and Toggle keep the placement until a tray icon shows the panel under itself, and Frame reports where the panel ended up. Use ShowAtWith for a zero or custom gap. It returns an unavailable error for a window that is not a panel; a platform that cannot place it, Linux on Wayland, reports so to OnPlacementError and leaves it hidden.
 func (w *Window) ShowAt(anchor Bounds, placement Placement, align ...Align) error {
 	if w == nil || w.closed {
 		return nil
@@ -519,13 +540,31 @@ func (w *Window) ShowAt(anchor Bounds, placement Placement, align ...Align) erro
 	if len(align) > 0 {
 		a = align[0]
 	}
-	w.anchorBounds, w.placement, w.align = anchor, windowPlacement(placement), windowAlign(a)
+	w.anchorBounds, w.placement, w.align, w.anchorGap, w.anchorGapSet = anchor, windowPlacement(placement), windowAlign(a), 0, false
 	w.visible.Set(true)
 	w.command(driver.WindowCommand{Action: driver.WindowShow, AnchorBounds: w.anchorBounds, Placement: w.placement, Align: w.align})
 	return nil
 }
 
-// MoveTo places a panel beside anchor as ShowAt does, with an optional alignment along anchor's side, without showing, hiding or focusing it: a panel that shows moves there at once, as one following a caret does, and a hidden one goes there when it next shows. It returns an unavailable error for a window that is not a panel.
+// ShowAtWith is ShowAt with explicit placement options, including a custom or zero gap between the panel and anchor (PanelPlaceOptions.Gap, zero by default for flush or exact placement).
+func (w *Window) ShowAtWith(anchor Bounds, placement Placement, opts PanelPlaceOptions) error {
+	if w == nil || w.closed {
+		return nil
+	}
+	if w.kind != driver.SurfacePanel {
+		return Unavailable("only a panel can be placed beside a screen rectangle")
+	}
+	if w.edgeDocked {
+		return Unavailable("an edge-docked panel cannot be placed beside a screen rectangle")
+	}
+	gap := driver.SanitizePanelGap(opts.Gap)
+	w.anchorBounds, w.placement, w.align, w.anchorGap, w.anchorGapSet = anchor, windowPlacement(placement), windowAlign(opts.Align), gap, true
+	w.visible.Set(true)
+	w.command(driver.WindowCommand{Action: driver.WindowShow, AnchorBounds: w.anchorBounds, Placement: w.placement, Align: w.align, AnchorGap: gap, AnchorGapSet: true})
+	return nil
+}
+
+// MoveTo places a panel beside anchor as ShowAt does, with an optional alignment along anchor's side and DefaultPanelGap (6 pt), without showing, hiding or focusing it: a panel that shows moves there at once, as one following a caret does, and a hidden one goes there when it next shows. Use MoveToWith for a zero or custom gap. It returns an unavailable error for a window that is not a panel.
 func (w *Window) MoveTo(anchor Bounds, placement Placement, align ...Align) error {
 	if w == nil || w.closed {
 		return nil
@@ -540,8 +579,25 @@ func (w *Window) MoveTo(anchor Bounds, placement Placement, align ...Align) erro
 	if len(align) > 0 {
 		a = align[0]
 	}
-	w.anchorBounds, w.placement, w.align = anchor, windowPlacement(placement), windowAlign(a)
+	w.anchorBounds, w.placement, w.align, w.anchorGap, w.anchorGapSet = anchor, windowPlacement(placement), windowAlign(a), 0, false
 	w.command(driver.WindowCommand{Action: driver.WindowSetAnchor, AnchorBounds: w.anchorBounds, Placement: w.placement, Align: w.align})
+	return nil
+}
+
+// MoveToWith is MoveTo with explicit placement options, including a custom or zero gap between the panel and anchor (PanelPlaceOptions.Gap, zero by default for flush or exact placement).
+func (w *Window) MoveToWith(anchor Bounds, placement Placement, opts PanelPlaceOptions) error {
+	if w == nil || w.closed {
+		return nil
+	}
+	if w.kind != driver.SurfacePanel {
+		return Unavailable("only a panel can be placed beside a screen rectangle")
+	}
+	if w.edgeDocked {
+		return Unavailable("an edge-docked panel cannot be placed beside a screen rectangle")
+	}
+	gap := driver.SanitizePanelGap(opts.Gap)
+	w.anchorBounds, w.placement, w.align, w.anchorGap, w.anchorGapSet = anchor, windowPlacement(placement), windowAlign(opts.Align), gap, true
+	w.command(driver.WindowCommand{Action: driver.WindowSetAnchor, AnchorBounds: w.anchorBounds, Placement: w.placement, Align: w.align, AnchorGap: gap, AnchorGapSet: true})
 	return nil
 }
 
@@ -950,8 +1006,14 @@ type TrayOptions struct {
 	Panel *Window
 	// OnClick runs on a primary click without a Panel.
 	OnClick func()
+	// OnClickAt runs on a primary click without a Panel, receiving the
+	// icon's screen rectangle in the coordinates of Env.Displays and
+	// Window.ShowAt when the platform reports one (zero otherwise, as on
+	// Linux's StatusNotifierItem). Takes precedence over OnClick when both
+	// are set.
+	OnClickAt func(Bounds)
 	// Menu returns the menu a secondary click shows, and a primary click
-	// without a Panel or OnClick.
+	// without a Panel, OnClick or OnClickAt.
 	Menu func() []MenuItem
 }
 
@@ -1086,6 +1148,9 @@ func (tr *Tray) clicked(ev driver.Event) {
 		} else {
 			o.Panel.showAt(tr.cfg.ID)
 		}
+	case button == 0 && o.OnClickAt != nil:
+		b, _ := tr.ClickBounds()
+		tr.rt.tree.within(tr.owner, func() { o.OnClickAt(b) })
 	case button == 0 && o.OnClick != nil:
 		tr.rt.tree.within(tr.owner, o.OnClick)
 	case o.Menu != nil:

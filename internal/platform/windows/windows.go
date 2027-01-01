@@ -509,6 +509,7 @@ type window struct {
 	floating     bool
 	panelFramed  bool
 	align        driver.WindowAlign
+	anchorGap    driver.Points
 	// level is where the window stacks among the others (setLevel). A panel
 	// starts at the floating level, above the ordinary windows, which it keeps
 	// when it shows or fronts; SetWindowLevel(WindowLevelNormal) moves it back
