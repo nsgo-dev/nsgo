@@ -47,7 +47,7 @@ Every public library package in [`api-stability.yaml`](../../api-stability.yaml)
 | `editors_and_workspace_views` | **Tier 2** | Non-blocking | `stable` | `extraction-candidate` | `base/editor`, `ui/editor`, `base/diff`, `ui/diff`, `base/richeditor`, `ui/richeditor`, `base/terminal`, `base/terminal/locales`, `ui/terminal`, `base/camera`, `base/flow`, `ui/flow`, `base/commitgraph`, `ui/commitgraph` |
 | `media_and_input_devices` | **Tier 2** | Non-blocking | `stable` | `core-repo` | `audio`, `audio/sequence`, `audio/stream`, `microphone`, `gamepad` (+ video PiP, Now Playing, camera/code scan) |
 | `platform_services_and_updates` | **Tier 2** | Non-blocking | `stable` | `extraction-candidate` | `cloud`, `gameservices`, `gameservices/verify`, `systemproxy`, `attest`, `attest/appattest`, `updater`, `updater/locales`, `updater/updatekey` |
-| `apple_extensions_and_monetization` | **Tier 2** | Non-blocking | `stable` | `core-repo` | `widget` (+ `cmd/nsgo/{widgets,watch,storekit}`, App Clips) |
+| `apple_extensions_and_monetization` | **Tier 2** | Non-blocking | `stable` | `core-repo` | `widget`, `widget/locales` (+ `cmd/nsgo/{widgets,watch,storekit}`, App Clips) |
 | `store_publishing_and_distribution` | **Tier 2** | Non-blocking | `stable` | `extraction-candidate` | CLI only (`cmd/nsgo` `publish`, store listings, asset packs) |
 | `gpu_and_3d_surfaces` | **Experimental** | Non-blocking | `experimental` | `core-repo` | `gpu`, `gpu/headless` |
 | `native_extensions` | **Experimental** | Non-blocking | `experimental` | `extraction-candidate` | `nativeext` |

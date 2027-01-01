@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
+	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
 // embedWidgetsProject has every kind of thing an extension carries: a kind with localized texts and parameters, and Live Activities.
@@ -69,6 +70,9 @@ func fakeWidgetTools(t *testing.T, calls *[]string) context.Context {
 // TestEmbedWidgets checks what -embed gives an iOS host of the app's widgets: each platform's extension, and nothing that names the app in place of the host.
 func TestEmbedWidgets(t *testing.T) {
 	p := embedWidgetsProject(t)
+	// The host has neither, as Siri would name them as its own.
+	p.Intents = []projectcfg.Intent{{ID: "count", Title: "Count"}}
+	p.Shortcuts = []projectcfg.Shortcut{{ID: "new", Title: "New", Link: "counter://new"}}
 	var calls []string
 	ctx := fakeWidgetTools(t, &calls)
 	dir := t.TempDir()
@@ -101,6 +105,11 @@ func TestEmbedWidgets(t *testing.T) {
 	for _, triple := range []string{"arm64-apple-ios15.0 ", "arm64-apple-ios15.0-simulator ", "x86_64-apple-ios15.0-simulator "} {
 		if !strings.Contains(all, "swiftc -target "+triple) {
 			t.Errorf("compiled nothing for %s", triple)
+		}
+	}
+	for _, file := range []string{"Intents.swift", "AppIntents.swift", "Shortcuts.swift"} {
+		if strings.Contains(all, "/"+file) {
+			t.Errorf("compiled the app's %s for the host", file)
 		}
 	}
 	if strings.Contains(all, "macabi") {

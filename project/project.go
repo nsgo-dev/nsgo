@@ -633,7 +633,7 @@ type Shortcut struct {
 	Link string `yaml:"link"`
 }
 
-// Intent is one of nsgo.yaml's intents entries: what Siri, the Shortcuts app, Spotlight and the Action button can ask of the app on iOS 16 and later (App Intents). It opens Link, or widget.OnIntent answers it without opening the app.
+// Intent is one of nsgo.yaml's intents entries: what Siri, the Shortcuts app, Spotlight and the Action button can ask of the app on iOS 16 and macOS 13 and later (App Intents). It opens Link, or widget.OnIntent answers it without opening the app.
 type Intent struct {
 	// ID names the intent in widget.Intent. Shortcuts that users made keep it, so it stays once published.
 	ID string `yaml:"id"`

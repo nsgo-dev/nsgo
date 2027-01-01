@@ -43,6 +43,13 @@ func TestIntentsValidation(t *testing.T) {
 	for i := range maxAppShortcuts + 1 {
 		fmt.Fprintf(&many, "- {id: a%d, title: A, phrases: [\"Go %d in {app}\"]}\n", i, i)
 	}
+	most := strings.Join(strings.SplitAfter(many.String(), "\n")[:maxAppShortcuts], "")
+	if err := load("\n" + most); err != nil {
+		t.Error(err)
+	}
+	if err := load("\n" + most + "shortcuts: [{title: A, link: \"example://a\"}]"); err == nil {
+		t.Errorf("takes %d App Shortcuts beside that of shortcuts", maxAppShortcuts)
+	}
 	if err := load(many.String()); err == nil {
 		t.Errorf("takes %d App Shortcuts", maxAppShortcuts+1)
 	}

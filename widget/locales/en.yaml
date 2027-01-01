@@ -1,0 +1,12 @@
+quickAction:
+  message: Quick Action
+  description: What the Shortcuts app calls an entry of the app's shortcuts, which its home-screen icon and the Dock list too.
+openQuickAction:
+  message: Open Quick Action
+  description: The title of the action in the Shortcuts app that opens one of the app's shortcuts.
+openShortcut:
+  message: "Open {shortcut}"
+  description: The action in the Shortcuts app with its value filled in; {shortcut} is the shortcut's title.
+shortcutPhrase:
+  message: "{shortcut} in {app}"
+  description: What users say to Siri to open a shortcut; {shortcut} is its title, such as New Note, and {app} the app's name, each once.

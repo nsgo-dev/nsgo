@@ -13,7 +13,8 @@ import (
 // a home-screen quick action on iOS (UIApplicationShortcutItem), a dynamic
 // launcher shortcut on Android (ShortcutManager), a Dock menu shortcut on
 // macOS, a Jump List task on Windows, or a Unity launcher quicklist item on
-// Linux. Opening a shortcut delivers Link through Scope.OnOpenLinks (and sets
+// Linux. On iOS and macOS, an app with shortcuts in nsgo.yaml has these in
+// Siri, the Shortcuts app and Spotlight too. Opening a shortcut delivers Link through Scope.OnOpenLinks (and sets
 // mobile.OpenedURL on mobile targets).
 type Shortcut struct {
 	// ID uniquely identifies the shortcut within the app.

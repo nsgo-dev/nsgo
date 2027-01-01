@@ -56,6 +56,7 @@ func setMacAppShortcuts(shortcuts []driver.AppShortcut) error {
 	dockMenu.dynamic = slices.Clone(shortcuts)
 	dockMenu.dirty = true
 	dockMenu.mu.Unlock()
+	apple.SetIntentShortcuts(shortcuts)
 
 	if apple.IsMainThread() {
 		syncDockMenu()
@@ -164,6 +165,11 @@ func dockShortcutChosen(_ objc.ID, _ objc.SEL, item objc.ID) {
 	if dockShortcutHook != nil {
 		dockShortcutHook(link)
 	}
+	openShortcutLink(link)
+}
+
+// openShortcutLink delivers the link of a shortcut, from the Dock's menu or of an App Intent, to core.Scope.OnOpenLinks.
+func openShortcutLink(link string) {
 	if finished {
 		return
 	}

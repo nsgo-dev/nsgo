@@ -60,9 +60,9 @@ func addEmbeddedWidgets(ctx context.Context, p *project, selected []appleEmbedSl
 	if !p.iosExtension() || len(selected) == 0 {
 		return nil
 	}
-	// The app's own App Intents are its bundle's, which is the host's here.
+	// The app's own App Intents, those of its shortcuts included, are its bundle's, which is the host's here.
 	app := *p
-	app.Intents = nil
+	app.Intents, app.Shortcuts = nil, nil
 	p = &app
 	kit := []string{"-create-xcframework"}
 	for _, sl := range selected {

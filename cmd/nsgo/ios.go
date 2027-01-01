@@ -296,6 +296,9 @@ func buildIOSApp(ctx context.Context, p *project, sys *appleOS, dir string, simu
 	if shortcuts := p.iosShortcutsPlist(sys); shortcuts != "" {
 		extra += "\n" + shortcuts
 	}
+	if sys == iOS {
+		extra += "\n" + p.intentsPlist()
+	}
 	if documents := p.iosFileTypesPlist(sys); documents != "" {
 		extra += "\n" + documents
 	}
@@ -314,7 +317,7 @@ func buildIOSApp(ctx context.Context, p *project, sys *appleOS, dir string, simu
 	if err := addIOSAgeRange(ctx, p, sys, app, simulator); err != nil {
 		return "", err
 	}
-	if widgets || sys == iOS && len(p.Intents) > 0 {
+	if widgets || sys == iOS && p.hasIntents() {
 		if err := addIOSWidgets(ctx, p, app, simulator); err != nil {
 			return "", err
 		}

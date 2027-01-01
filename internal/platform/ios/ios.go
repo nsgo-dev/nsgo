@@ -796,6 +796,10 @@ func newSurface(root engine.App, opts Options) *surface {
 func runUIKit(opts Options) {
 	loadUIKit()
 	apple.RegisterFonts(opts.Fonts)
+	apple.StartIntents(func(link string) {
+		recordOpenedURL(link)
+		deliverLink(link)
+	})
 	argv := []*byte{&[]byte("nsgo\x00")[0], nil}
 	uiApplicationMain(1, unsafe.Pointer(&argv[0]), 0, apple.CFString("NsgoAppDelegate"))
 }

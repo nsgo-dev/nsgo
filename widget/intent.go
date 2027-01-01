@@ -24,7 +24,7 @@ var intents struct {
 	answer func(context.Context, Intent) (string, error)
 }
 
-// OnIntent runs fn for each intent and gives its text back to the system, which shows it, says it and hands it to the shortcut's next action; an error shows as what went wrong. Set it in main, before nsgo.Run: iOS starts the app in the background for an intent, without its views. fn runs on a goroutine of its own, and ctx ends when the system stops waiting. Only iOS 16 and later runs intents; elsewhere fn is never called.
+// OnIntent runs fn for each intent and gives its text back to the system, which shows it, says it and hands it to the shortcut's next action; an error shows as what went wrong. Set it in main, before nsgo.Run: the system may start the app for an intent, on iOS in the background without its views. fn runs on a goroutine of its own, and ctx ends when the system stops waiting. Only iOS 16 and macOS 13 and later run intents; elsewhere fn is never called.
 func OnIntent(fn func(ctx context.Context, in Intent) (string, error)) {
 	intents.Lock()
 	intents.answer = fn

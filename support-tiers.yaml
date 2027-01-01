@@ -562,6 +562,7 @@ features:
     module_boundary: core-repo
     packages:
       - widget
+      - widget/locales
     ci_workflows:
       - .github/workflows/check.yml
       - .github/workflows/test.yml

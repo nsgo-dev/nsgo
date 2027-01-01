@@ -277,7 +277,11 @@ func GoString(ns objc.ID) string {
 	if ns == 0 {
 		return ""
 	}
-	raw := Msg(ns, selUTF8String)
+	return cString(uintptr(Msg(ns, selUTF8String)))
+}
+
+// cString returns the Go string of a C string, "" for nil.
+func cString(raw uintptr) string {
 	if raw == 0 {
 		return ""
 	}

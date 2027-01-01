@@ -2,11 +2,10 @@
 
 import AppIntents
 import Foundation
-import UIKit
 
 public typealias IntentCallback = @convention(c) (Int64, UnsafePointer<CChar>, UnsafePointer<CChar>, UnsafePointer<CChar>) -> Void
 
-@available(iOS 16.0, *)
+@available(iOS 16.0, macOS 13.0, *)
 struct NSGoIntentError: Error, CustomLocalizedStringResourceConvertible {
     let message: String
     var localizedStringResource: LocalizedStringResource { "\(message)" }
@@ -59,23 +58,34 @@ public func nsgoIntentAnswer(_ run: Int64, _ text: UnsafePointer<CChar>, _ faile
     IntentRuns.lock.withLock { IntentRuns.answers.removeValue(forKey: run) }?.resume(returning: (text, failed != 0))
 }
 
-@available(iOS 16.0, *)
+@available(iOS 16.0, macOS 13.0, *)
 func answerIntent(_ id: String, _ values: [String: String]) async throws -> String {
     let answer = await IntentRuns.answer(id, values)
     if answer.failed { throw NSGoIntentError(message: answer.text) }
     return answer.text
 }
 
-/// openIntentLink opens the app's own link, whose {name} are its parameters' values.
-@available(iOS 16.0, *)
+public typealias IntentLinkCallback = @convention(c) (UnsafePointer<CChar>) -> Void
+
+/// intentLinks takes the links of intents to the app, which the backend sets before its loop runs, and so before an intent does.
+@MainActor var intentLinks: IntentLinkCallback?
+
+@_cdecl("nsgo_intent_links")
+public func nsgoIntentLinks(_ cb: @escaping IntentLinkCallback) {
+    MainActor.assumeIsolated { intentLinks = cb }
+}
+
+/// openIntentLink hands the app a link, whose {name} are its parameters' values: not through the system, which opens an https link in the browser and a scheme in whichever copy of the app it knows.
+@available(iOS 16.0, macOS 13.0, *)
 @MainActor
-func openIntentLink(_ link: String, _ values: [String: String]) async throws {
+func openIntentLink(_ link: String, _ values: [String: String]) throws {
     let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
     var link = link
     for (name, value) in values {
         link = link.replacingOccurrences(of: "{\(name)}", with: value.addingPercentEncoding(withAllowedCharacters: plain) ?? "")
     }
-    guard let url = URL(string: link), await UIApplication.shared.open(url) else {
+    guard let open = intentLinks else {
         throw NSGoIntentError(message: "The app could not open the link.")
     }
+    link.withCString { open($0) }
 }

@@ -53,6 +53,7 @@ func TestCatalogsShippedLanguages(t *testing.T) {
 		"mobile/locales",
 		"ui/chat/locales",
 		"updater/locales",
+		"widget/locales",
 	}
 	var gotRel []string
 	for _, dir := range dirs {

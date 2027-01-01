@@ -1,0 +1,21 @@
+name: NSGoIntents
+id: dev.nsgo.appintents
+version: 0.1.0
+url_schemes: [nsgointents]
+build:
+  targets: [macos_arm64, ios_simulator]
+
+intents:
+  - id: add
+    title: Add a Note
+    icon: square.and.pencil
+    phrases: ["Add a note in {app}"]
+    parameters: [{name: text, title: "What should it say?"}]
+    link: nsgointents://add?text={text}
+  - id: count
+    title: Count Arrivals
+    icon: number
+    phrases: ["Count arrivals in {app}"]
+
+shortcuts:
+  - {id: new, title: New Note, icon: plus.circle, link: "https://example.com/new"}

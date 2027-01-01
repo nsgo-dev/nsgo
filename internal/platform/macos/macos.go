@@ -1279,6 +1279,7 @@ func startApp(opts Options, ready func(login bool)) objc.ID {
 	})
 	apple.StartSearchIndex()
 	startDockShortcuts(opts.Shortcuts)
+	apple.StartIntents(openShortcutLink)
 	setAppearance(opts.Appearance)
 	return nsApp
 }

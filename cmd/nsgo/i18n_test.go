@@ -287,6 +287,7 @@ func TestCatalogsUpToDate(t *testing.T) {
 		"../../mobile/locales",
 		"../../ui/chat/locales",
 		"../../updater/locales",
+		"../../widget/locales",
 	}
 	for _, dir := range dirs {
 		source, app, ok := generatedCatalog(dir)
@@ -344,6 +345,7 @@ func TestNSGoCatalogsShippedLanguagesZeroWarnings(t *testing.T) {
 		{importPath: nsgoModule + "/mobile/locales", dir: "../../mobile/locales"},
 		{importPath: nsgoModule + "/ui/chat/locales", dir: "../../ui/chat/locales"},
 		{importPath: nsgoModule + "/updater/locales", dir: "../../updater/locales"},
+		{importPath: nsgoModule + "/widget/locales", dir: "../../widget/locales"},
 	}
 	var err error
 	out := captureStderr(t, func() { _, err = p.writeCatalogs(ctx, pkgs, false) })

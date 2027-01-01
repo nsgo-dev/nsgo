@@ -1,0 +1,4 @@
+quickAction: クイックアクション
+openQuickAction: クイックアクションを開く
+openShortcut: "{shortcut}を開く"
+shortcutPhrase: "{app}で{shortcut}"

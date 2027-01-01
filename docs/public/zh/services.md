@@ -223,3 +223,57 @@ if cx.Env().CanIndexItems() {
 ```
 
 静态快捷方式可在 `nsgo.yaml` 的 `shortcuts:` 中声明（`id`、`title`、`subtitle`、`icon`、`link`），编译进 iOS `UIApplicationShortcutItems`、Android `res/xml/shortcuts.xml`、macOS 程序坞菜单、Windows 跳转列表（Jump Lists）以及 Linux `.desktop` 的 `Actions=`；动态快捷方式可在运行时调用 `core.SetShortcuts`（覆盖 iOS 主屏幕快捷操作、Android `ShortcutManager`、macOS 程序坞菜单、Windows 跳转列表，以及配置了应用 ID 且具备会话 D-Bus 时的 Linux Unity 启动器快捷菜单，由 `cx.Env().CanSetShortcuts()` 报告支持情况，并与 `desktop.SetDockMenu` 及 `desktop.AddRecentFile` 共存）。不传参调用 `core.SetShortcuts()` 会清空动态快捷方式并保留静态快捷方式；打开任一快捷方式都会通过 `cx.OnOpenLinks` 送达其 `Link`。不支持的目标（Web、tvOS、watchOS、HarmonyOS、小程序、TUI、嵌入视图，以及没有应用 ID 或会话 D-Bus 的 Linux 会话）通过 `Env` 返回 false 并返回 `core.ErrSearchIndexUnavailable` 或 `core.ErrShortcutsUnavailable`；无头测试可使用 `nsgotest.SearchIndex()` 与 `nsgotest.AppShortcuts(...)`。
+
+## Siri 与快捷指令
+
+在 `nsgo.yaml` 的 `intents:` 中声明 Siri、快捷指令 App、Spotlight 和操作按钮可以向应用请求什么，需要 iOS 16 或 macOS 13 及以上：
+
+```yaml
+url_schemes: [myapp]
+intents:
+  - id: add
+    title: Add a note
+    icon: square.and.pencil
+    phrases: ["Add a note in {app}"]
+    parameters:
+      - {name: text, title: What should it say?}
+    link: myapp://notes/new?text={text}
+  - id: count
+    title: Count my notes
+    phrases: ["How many notes are in {app}"]
+```
+
+带 `link` 的意图会打开应用，并通过 `cx.OnOpenLinks` 送达链接，其中每个 `{name}` 换成该参数的文字（经百分号编码）；链接须使用应用的某个 `url_schemes`。不带 `link` 的意图不显示应用就能回答：在 `main` 中、`nsgo.Run` 之前注册 `widget.OnIntent`，因为系统可能为它启动应用（在 iOS 上不带界面，在 macOS 上位于其他窗口之后）：
+
+```go
+widget.OnIntent(func(ctx context.Context, in widget.Intent) (string, error) {
+	n, err := countNotes(ctx)
+	return fmt.Sprintf("You have %d notes.", n), err
+})
+```
+
+系统会显示并念出这段文字，并交给快捷指令的下一个操作。系统大约等待半分钟，`ctx` 会在此之前结束。
+
+- 带 `phrases` 的意图无需用户自建快捷指令即可使用，最多十个。每个短语用 `{app}` 提到应用一次，参数由 Siri 询问。
+- `title`、`description`、`phrases` 和参数的 `title` 可以是文字，也可以是应用[语言目录](localization.md)的键；短语的消息带参数 `{app}`。
+- 意图发布后，保持其 `id` 和参数名不变：用户创建的快捷指令会引用它们。
+- 意图运行前不会询问用户，设备锁定时也一样。答案不宜让他人看到的意图请设 `unlocked: true`；需要用户确认的事留在应用里做。
+
+应用在 `shortcuts:` 中至少声明一项时，`shortcuts:` 与 `core.SetShortcuts` 的条目也会出现在这里。它们是同一个操作“打开快捷操作”的可选值，对 Siri 说出条目标题和应用名即可打开，例如 “New Note in MyApp”。应用运行过一次后系统才会列出它们；应用关闭期间，系统保留 `core.SetShortcuts` 上次设置的条目；它们合计占用十个带 `phrases` 的意图中的一个。打开后与主屏幕和程序坞一样，通过 `cx.OnOpenLinks` 送达 `Link`。
+
+这个操作的文字和短语来自 `github.com/nsgo-dev/nsgo/widget/locales`，已有英语、日语、简体中文和繁体中文。应用的目录文件可以补充语言或替换文字：
+
+```yaml
+# locales/de.yaml
+github.com/nsgo-dev/nsgo/widget/locales:
+  quickAction: Schnellaktion
+  openQuickAction: Schnellaktion öffnen
+  openShortcut: "{shortcut} öffnen"
+  shortcutPhrase: "{shortcut} in {app} öffnen"
+```
+
+`shortcutPhrase` 中 `{shortcut}` 和 `{app}` 各出现一次。在任何语言中，Siri 也接受条目标题加应用名，前后顺序不限，因此没有译文的语言仍可使用。
+
+macOS 只运行由开发团队签名的应用的意图：临时签名（ad hoc）的应用，例如 `nsgo dev` 和 `-sign -` 构建的，快捷指令 App 会列出其操作但无法运行。iOS 模拟器不需要团队签名，可以先在那里试用。
+
+构建意图需要 Xcode。没有 Xcode 时，构建会给出警告，并且不把 `shortcuts:` 的条目加入 Siri 与快捷指令；带 `intents:` 的应用则构建失败。

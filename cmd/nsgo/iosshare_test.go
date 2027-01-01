@@ -356,8 +356,8 @@ func TestIOSShareStringsFollowTheAppsCatalogs(t *testing.T) {
 		"en.yaml":      "appName: Clips\n",
 		"zh-Hans.yaml": "appName: 剪辑\n",
 		"zh-Hant.yaml": "appName: 剪輯\n",
-		"ja.yaml":      "appName: クリップ\n" + shareCatalog + ":\n  shareSaved: \"保存しました。{app}を開いて続けます。\"\n  shareDone: 完了\n",
-		"ko.yaml":      "appName: 클립\n" + shareCatalog + ":\n  shareDone: 완료\n",
+		"ja.yaml":      "appName: クリップ\n" + shareCatalog.importPath + ":\n  shareSaved: \"保存しました。{app}を開いて続けます。\"\n  shareDone: 完了\n",
+		"ko.yaml":      "appName: 클립\n" + shareCatalog.importPath + ":\n  shareDone: 완료\n",
 	})
 	p := &project{ID: "dev.example.clips", Name: "Clips"}
 	p.I18n.Dir, p.I18n.Source = dir, "en"
@@ -401,7 +401,7 @@ func TestIOSShareStringsFollowTheAppsCatalogs(t *testing.T) {
 	}
 
 	// A supplied message may use only {app}.
-	writeFiles(t, dir, map[string]string{"ja.yaml": "appName: クリップ\n" + shareCatalog + ":\n  shareSaved: \"{count, plural, other {#}} {app}\"\n"})
+	writeFiles(t, dir, map[string]string{"ja.yaml": "appName: クリップ\n" + shareCatalog.importPath + ":\n  shareSaved: \"{count, plural, other {#}} {app}\"\n"})
 	p.I18n.Dir = dir
 	if _, err := writeShareStrings(p, t.TempDir()); err == nil {
 		t.Fatal("a supplied message with a plural was written")
@@ -409,28 +409,30 @@ func TestIOSShareStringsFollowTheAppsCatalogs(t *testing.T) {
 }
 
 func TestIOSShareStringsMatchMobileLocales(t *testing.T) {
-	dir := filepath.Join("..", "..", "mobile", "locales")
-	c, ds := loadCatalog(dir, "en")
+	testNativeCatalog(t, shareCatalog, shareStrings)
+}
+
+// testNativeCatalog checks a mirror's languages and the messages of keys against the YAML of its package.
+func testNativeCatalog(t *testing.T, n *nativeCatalog, keys []string) {
+	t.Helper()
+	c, ds := loadCatalog(filepath.Join("..", "..", filepath.FromSlash(strings.TrimPrefix(n.importPath, nsgoModule+"/"))), n.languages[0])
 	if err := ds.err(); err != nil {
-		t.Fatalf("load mobile/locales: %v", err)
+		t.Fatal(err)
 	}
-	if c.source != shareCatalogSource {
-		t.Fatalf("source = %q, want %q", shareCatalogSource, c.source)
+	if langs := c.languages(); !slices.Equal(n.languages, langs) {
+		t.Fatalf("%s has the languages %v, want %v", n.importPath, n.languages, langs)
 	}
-	wantLangs := c.languages()
-	if !slices.Equal(shareDefaultLanguages, wantLangs) {
-		t.Fatalf("shareDefaultLanguages = %v, want %v", shareDefaultLanguages, wantLangs)
-	}
-	for _, lang := range wantLangs {
-		f := c.files[lang]
-		for _, key := range shareStrings[1:] {
-			m := f.msgs[key]
+	for _, lang := range n.languages {
+		if len(n.messages[lang]) != len(keys) {
+			t.Errorf("the mirror of %s has %d messages in %s, want %d", n.importPath, len(n.messages[lang]), lang, len(keys))
+		}
+		for _, key := range keys {
 			want := ""
-			if m != nil {
+			if m := c.files[lang].msgs[key]; m != nil {
 				want = m.text
 			}
-			if got := shareDefaultMessages[lang][key]; got != want {
-				t.Errorf("shareDefaultMessages[%q][%q] = %q, want %q", lang, key, got, want)
+			if got := n.messages[lang][key]; got != want || got == "" {
+				t.Errorf("%s in %s is %q in the mirror of %s, want %q", key, lang, got, n.importPath, want)
 			}
 		}
 	}

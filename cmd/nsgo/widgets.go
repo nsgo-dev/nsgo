@@ -33,7 +33,7 @@ import (
 //
 // Live Activities (live_activities) are iOS's alone: the extension draws them with widgets/ActivityViews.swift, and the library starts, updates and ends them with widgets/Activities.swift, both sharing widgets/Activity.swift for their attributes. Widget and activity buttons share widgets/Actions.swift, whose intent runs in the app. App Intents finds intents by the metadata Xcode extracts as it builds (appintentsmetadataprocessor), which the tool extracts as Xcode does, into the extension and the app.
 
-//go:embed widgets/Widgets.swift widgets/Configurations.swift widgets/Reload.swift widgets/Actions.swift widgets/Activity.swift widgets/Activities.swift widgets/ActivityViews.swift widgets/Intents.swift widgets/Package.swift
+//go:embed widgets/Widgets.swift widgets/Configurations.swift widgets/Reload.swift widgets/Actions.swift widgets/Activity.swift widgets/Activities.swift widgets/ActivityViews.swift widgets/Intents.swift widgets/Shortcuts.swift widgets/Package.swift
 var widgetSources embed.FS
 
 const (
@@ -487,8 +487,11 @@ func compileWidgets(ctx context.Context, p *project, t widgetTarget) (compiledWi
 	if err != nil {
 		return compiledWidgets{}, err
 	}
-	// An iOS app with intents alone has the library alone.
-	extension := !t.ios || p.iosExtension()
+	// An app with intents alone has the library alone.
+	extension := len(p.WidgetsOn("macos")) > 0
+	if t.ios {
+		extension = p.iosExtension()
+	}
 	ext := map[string]string{"Widgets.swift": read("Widgets.swift"), "Kinds.swift": kinds, "Actions.swift": read("Actions.swift")}
 	lib := map[string]string{"Reload.swift": read("Reload.swift"), "Actions.swift": read("Actions.swift")}
 	for _, files := range []map[string]string{ext, lib} {
@@ -499,12 +502,15 @@ func compileWidgets(ctx context.Context, p *project, t widgetTarget) (compiledWi
 		// Live Activities.
 		ext["Activity.swift"], ext["ActivityViews.swift"] = read("Activity.swift"), read("ActivityViews.swift")
 		lib["Activity.swift"], lib["Activities.swift"] = read("Activity.swift"), read("Activities.swift")
-		if len(p.Intents) > 0 {
-			intents, err := intentsSwift(p)
-			if err != nil {
-				return compiledWidgets{}, err
-			}
-			lib["Intents.swift"], lib["AppIntents.swift"] = read("Intents.swift"), intents
+	}
+	if p.buildsIntents(ctx) {
+		intents, err := intentsSwift(p)
+		if err != nil {
+			return compiledWidgets{}, err
+		}
+		lib["Intents.swift"], lib["AppIntents.swift"] = read("Intents.swift"), intents
+		if len(p.Shortcuts) > 0 {
+			lib["Shortcuts.swift"] = read("Shortcuts.swift")
 		}
 	}
 	if t.module {
@@ -742,21 +748,23 @@ func widgetsInfo(p *project, platform map[string]any) ([]byte, error) {
 
 // addMacWidgets puts the widget extension and the reload library into a
 // macOS bundle built for arch, signed ad hoc as the app is; signMacApp
-// signs them again with an identity.
+// signs them again with an identity. An app with intents alone gets the library alone.
 func addMacWidgets(ctx context.Context, p *project, app, arch string) error {
-	if len(p.WidgetsOn("macos")) == 0 {
+	extension := len(p.WidgetsOn("macos")) > 0
+	if !extension && !p.buildsIntents(ctx) {
 		return nil
 	}
 	w, err := compileWidgets(ctx, p, macWidgetTarget(arch))
 	if err != nil {
 		return err
 	}
+	if err := addMacWidgetKit(ctx, p, w, app); err != nil || !extension {
+		return err
+	}
 	appex := macWidgetsAppex(app)
 	contents := filepath.Join(appex, "Contents")
-	for _, m := range []struct{ from, to string }{{w.exeIntents, filepath.Join(contents, "Resources")}, {w.libIntents, filepath.Join(app, "Contents", "Resources")}} {
-		if err := copyDir(m.from, filepath.Join(m.to, appIntentsMetadata)); err != nil {
-			return err
-		}
+	if err := copyDir(w.exeIntents, filepath.Join(contents, "Resources", appIntentsMetadata)); err != nil {
+		return err
 	}
 	if err := copyLibrary(w.exe, filepath.Join(contents, "MacOS", widgetsExec)); err != nil {
 		return err
@@ -783,17 +791,22 @@ func addMacWidgets(ctx context.Context, p *project, app, arch string) error {
 	if err := p.writeWidgetLocalizations(filepath.Join(contents, "Resources")); err != nil {
 		return err
 	}
-	dylib := filepath.Join(app, "Contents", "Frameworks", widgetKitDylib)
-	if err := copyLibrary(w.lib, dylib); err != nil {
-		return err
-	}
 	if p.Release {
 		return nil
 	}
-	if err := run(ctx, "codesign", "--force", "--sign", "-", dylib); err != nil {
+	return signMacWidgets(ctx, p, appex, "-")
+}
+
+// addMacWidgetKit puts the library of Swift into a macOS bundle, and the metadata of its intents, which run in the app.
+func addMacWidgetKit(ctx context.Context, p *project, w compiledWidgets, app string) error {
+	if err := copyDir(w.libIntents, filepath.Join(app, "Contents", "Resources", appIntentsMetadata)); err != nil {
 		return err
 	}
-	return signMacWidgets(ctx, p, appex, "-")
+	dylib := filepath.Join(app, "Contents", "Frameworks", widgetKitDylib)
+	if err := copyLibrary(w.lib, dylib); err != nil || p.Release {
+		return err
+	}
+	return run(ctx, "codesign", "--force", "--sign", "-", dylib)
 }
 
 // macWidgetsAppex is the widget extension of a macOS bundle.
@@ -831,7 +844,7 @@ func signMacWidgets(ctx context.Context, p *project, appex, identity string) err
 // simulator grants from the entitlements of ad hoc signatures; device
 // builds sign them with the app (signIOSWidgets). An app with intents alone gets the framework alone.
 func addIOSWidgets(ctx context.Context, p *project, app string, simulator bool) error {
-	if !p.iosExtension() && len(p.Intents) == 0 {
+	if !p.iosExtension() && !p.buildsIntents(ctx) {
 		return nil
 	}
 	w, err := compileWidgets(ctx, p, iosWidgetTarget(simulator))

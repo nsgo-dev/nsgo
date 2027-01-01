@@ -60,6 +60,7 @@ func macTestProject(p *project, offscreen bool) *project {
 	t.FileTypes = nil
 	t.URLSchemes = nil
 	t.Widgets = nil
+	t.Intents = nil
 	t.QuickLook = nil
 	t.QuickLookThumbnail = nil
 	t.Keyboard = nil

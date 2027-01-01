@@ -282,7 +282,7 @@ Calling `core.SetShortcuts()` with no arguments clears dynamic shortcuts while k
 
 ## Siri and the Shortcuts app
 
-Declare what Siri, the Shortcuts app, Spotlight and the Action button can ask of the app in `nsgo.yaml` under `intents:`, on iOS 16 and later:
+Declare what Siri, the Shortcuts app, Spotlight and the Action button can ask of the app in `nsgo.yaml` under `intents:`, on iOS 16 and macOS 13 and later:
 
 ```yaml
 url_schemes: [myapp]
@@ -299,7 +299,7 @@ intents:
     phrases: ["How many notes are in {app}"]
 ```
 
-An intent with a `link` opens the app and delivers the link through `cx.OnOpenLinks`, with each `{name}` replaced by that parameter's text, percent-encoded. The link uses one of the app's `url_schemes`. An intent without one is answered in the background: register `widget.OnIntent` in `main`, before `nsgo.Run`, as the system may start the app for it without its views:
+An intent with a `link` opens the app and delivers the link through `cx.OnOpenLinks`, with each `{name}` replaced by that parameter's text, percent-encoded. The link uses one of the app's `url_schemes`. An intent without one is answered without showing the app: register `widget.OnIntent` in `main`, before `nsgo.Run`, as the system may start the app for it, on iOS without its views and on macOS behind the other windows:
 
 ```go
 widget.OnIntent(func(ctx context.Context, in widget.Intent) (string, error) {
@@ -314,3 +314,22 @@ The system shows and says the text, and hands it to the shortcut's next action. 
 - `title`, `description`, `phrases` and the parameters' `title` are text or keys of the app's [catalogs](localization.md). A phrase's message takes the argument `{app}`.
 - Keep an intent's `id` and its parameters' names once it is published: shortcuts that users made refer to them.
 - An intent runs without asking the user first, on a locked device too. Set `unlocked: true` for one whose answer is not for everyone, and leave out what the user should confirm in the app.
+
+The entries of `shortcuts:` and `core.SetShortcuts` are there too, in an app that declares at least one in `shortcuts:`. They are the values of one action, Open Quick Action, and Siri opens one by its title and the app's name, such as "New Note in MyApp". The system lists them once the app has run, keeps what `core.SetShortcuts` set while the app is closed, and counts them as one of the ten intents with `phrases`. Opening one delivers its `Link` through `cx.OnOpenLinks`, as from the home screen and the Dock.
+
+The action's words and the phrase come from `github.com/nsgo-dev/nsgo/widget/locales`, in English, Japanese and Simplified and Traditional Chinese. An app's catalogs can add a language or replace a word:
+
+```yaml
+# locales/de.yaml
+github.com/nsgo-dev/nsgo/widget/locales:
+  quickAction: Schnellaktion
+  openQuickAction: Schnellaktion öffnen
+  openShortcut: "{shortcut} öffnen"
+  shortcutPhrase: "{shortcut} in {app} öffnen"
+```
+
+`shortcutPhrase` names `{shortcut}` and `{app}` once each. In every language Siri also takes the title and the app's name alone, in either order, so a language without the phrase still works.
+
+macOS runs the intents only of an app signed by a development team: of one signed ad hoc, as by `nsgo dev` and `-sign -`, the Shortcuts app lists the actions but cannot run them. The iOS simulator runs them without a team, so try them there first.
+
+Building intents needs Xcode. Without it a build leaves the entries of `shortcuts:` out of Siri and the Shortcuts app, with a warning, and fails for an app with `intents:`.

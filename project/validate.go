@@ -1097,13 +1097,18 @@ func (c *Config) validateIntents() error {
 		if err := validateShortcutLink(link); err != nil {
 			return fmt.Errorf("%s.link: %w", key, err)
 		}
-		// The app opens the link itself, which reaches it by a scheme of its own alone.
+		// The link is the app's own, as url_schemes has the system open it from elsewhere.
 		if scheme, _, _ := strings.Cut(link, ":"); !slices.ContainsFunc(c.URLSchemes, func(s string) bool { return strings.EqualFold(s, scheme) }) {
 			return fmt.Errorf("%s.link: %s is not one of url_schemes", key, scheme)
 		}
 	}
-	if shortcuts > maxAppShortcuts {
-		return fmt.Errorf("intents lists %d intents with phrases, more than the %d the system takes", shortcuts, maxAppShortcuts)
+	most := maxAppShortcuts
+	if len(c.Shortcuts) > 0 {
+		// The entries of shortcuts are one App Shortcut together.
+		most--
+	}
+	if shortcuts > most {
+		return fmt.Errorf("intents lists %d intents with phrases, more than the %d the system takes beside shortcuts", shortcuts, most)
 	}
 	return nil
 }

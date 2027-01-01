@@ -93,7 +93,7 @@ An app with widgets or Live Activities also gets `<name>Widgets` from `embed_wid
 
 - For the simulator Xcode puts entitlements into the executable as it links, and signs without them. The target links nothing, so `ENTITLEMENTS_DESTINATION = Signature` has Xcode sign with them, and `CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO` keeps its `application-identifier` out, which macOS refuses in an ad hoc signature: the extension would never start. The script cannot sign instead, as Xcode writes the Info.plist after it.
 - A button's intent runs in the app only when the app's own App Intents metadata names it, and Xcode writes that itself, removing what the host copies in. So the library is a module here (`widgetTarget.module`) whose `NSGoWidgetIntents` the host includes in an `AppIntentsPackage`, beside intents of its own. With the metadata in the framework alone, a press on iOS 27 reached nothing.
-- The app's own `intents` are left out: Siri and Shortcuts would name them as the host's.
+- The app's own `intents` and the one of its `shortcuts` are left out: Siri and Shortcuts would name them as the host's.
 - `-slices` chooses the platforms here too. Mac Catalyst has no extension.
 
 ## Android

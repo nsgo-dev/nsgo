@@ -32,6 +32,7 @@ func startAppShortcuts() {
 }
 
 func setIOSAppShortcuts(shortcuts []driver.AppShortcut) error {
+	apple.SetIntentShortcuts(shortcuts)
 	var err error
 	apple.OnMainSync(func() {
 		apple.WithPool(func() {

@@ -1761,7 +1761,7 @@ func buildMacApp(ctx context.Context, p *project, dir, arch string) (string, err
 	if err := p.writeFileTypeIcons(resources); err != nil {
 		return "", err
 	}
-	extra := icon + "\n" + names + "\n" + p.fileTypesPlist() + "\n" + p.urlSchemesPlist() + "\n" + p.widgetPlist(false) + "\n" + p.sparkleKeyPlist()
+	extra := icon + "\n" + names + "\n" + p.fileTypesPlist() + "\n" + p.urlSchemesPlist() + "\n" + p.widgetPlist(false) + "\n" + p.intentsPlist() + "\n" + p.sparkleKeyPlist()
 	if game := p.gamePlist(true, false); game != "" {
 		extra += "\n" + game
 	}
@@ -1772,6 +1772,9 @@ func buildMacApp(ctx context.Context, p *project, dir, arch string) (string, err
 		return "", err
 	}
 	if err := addMacWidgets(ctx, p, app, arch); err != nil {
+		return "", err
+	}
+	if err := addMacIntents(ctx, p, app); err != nil {
 		return "", err
 	}
 	if err := addMacQuickLook(ctx, p, app, arch); err != nil {

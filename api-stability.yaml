@@ -77,3 +77,4 @@ packages:
   updater/updatekey: stable
   web: stable
   widget: stable
+  widget/locales: stable

@@ -1,0 +1,4 @@
+quickAction: 快速動作
+openQuickAction: 開啟快速動作
+openShortcut: "開啟{shortcut}"
+shortcutPhrase: "在{app}中{shortcut}"

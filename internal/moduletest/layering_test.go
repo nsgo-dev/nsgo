@@ -44,6 +44,7 @@ var layers = []struct {
 	// Widgets take core's colors, edges and fonts, and reach WidgetKit
 	// through the files and the library the tool's extension shares, and
 	// Android's runtime through the driver's Live Updates.
+	{"widget/locales", []string{"core", "i18n"}},
 	{"widget", []string{"core", "internal/driver", "internal/sysdigest"}},
 	// Server-side Game Center and Play Games identity proof verification uses the standard library alone so servers can import it without UI or platform packages.
 	{"gameservices/verify", nil},
