@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 )
 
 const (
@@ -233,10 +234,10 @@ func (d *directory) special() [][]byte {
 		slots = slots[:len(slots)-1]
 	}
 	out := make([][]byte, 0, len(slots))
-	for i := len(slots) - 1; i >= 0; i-- {
+	for _, slot := range slices.Backward(slots) {
 		sum := make([]byte, sha256.Size)
-		if slots[i] != nil {
-			h := sha256.Sum256(slots[i])
+		if slot != nil {
+			h := sha256.Sum256(slot)
 			copy(sum, h[:])
 		}
 		out = append(out, sum)

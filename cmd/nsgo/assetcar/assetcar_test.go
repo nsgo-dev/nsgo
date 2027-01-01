@@ -168,7 +168,7 @@ func TestCatalog(t *testing.T) {
 	c := New(IOS, "15.0")
 	c.AddIcon("AppIcon", "Icon.png", m, Phone, Pad)
 	c.AddImages("Launch", Image{Image: m, File: "a@2x.png", Scale: 2}, Image{Image: m, File: "b.png", Scale: 1, Dark: true})
-	c.AddColors("Background", Color{NRGBA: color.NRGBA{R: 255, A: 255}})
+	c.AddColors("Background", Color{R: 255, A: 255})
 	data, err := c.Bytes()
 	if err != nil {
 		t.Fatal(err)

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"html"
 	"image"
-	"image/color"
 	_ "image/jpeg" // layers of an Apple TV's icon may be JPEGs
 	_ "image/png"
 	"math"
@@ -255,7 +254,7 @@ func (p *compiler) colors(dir, name string) error {
 				return fmt.Errorf("%s: %w", part, err)
 			}
 		}
-		colors = append(colors, Color{NRGBA: color.NRGBA{R: v[0], G: v[1], B: v[2], A: v[3]}, Dark: dark})
+		colors = append(colors, Color{R: v[0], G: v[1], B: v[2], A: v[3], Dark: dark})
 	}
 	if len(colors) == 0 {
 		return errors.New("no colors")
@@ -369,17 +368,18 @@ func (p *compiler) brand(dir string) error {
 			return fmt.Errorf("%s: %w", e.Filename, err)
 		}
 	}
-	info := fmt.Sprintf("\t<key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><string>%s</string></dict>\n", html.EscapeString(home))
+	var info strings.Builder
+	fmt.Fprintf(&info, "\t<key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><string>%s</string></dict>\n", html.EscapeString(home))
 	if len(shelf) > 0 {
-		info += "\t<key>TVTopShelfImage</key><dict>"
+		info.WriteString("\t<key>TVTopShelfImage</key><dict>")
 		for _, key := range []string{"TVTopShelfPrimaryImage", "TVTopShelfPrimaryImageWide"} {
 			if shelf[key] != "" {
-				info += fmt.Sprintf("<key>%s</key><string>%s</string>", key, html.EscapeString(shelf[key]))
+				fmt.Fprintf(&info, "<key>%s</key><string>%s</string>", key, html.EscapeString(shelf[key]))
 			}
 		}
-		info += "</dict>\n"
+		info.WriteString("</dict>\n")
 	}
-	p.out.Info = info
+	p.out.Info = info.String()
 	return nil
 }
 

@@ -205,9 +205,7 @@ func (c *Catalog) addIcon(id uint16, name string, idioms []Idiom, images ...icon
 
 func (c *Catalog) put(key map[uint16]uint16, part, dimension uint16, data []byte) {
 	k := map[uint16]uint16{attrPart: part, attrDimension2: dimension}
-	for a, v := range key {
-		k[a] = v
-	}
+	maps.Copy(k, key)
 	c.renditions = append(c.renditions, rendition{k, data})
 }
 
