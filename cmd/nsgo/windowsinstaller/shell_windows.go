@@ -242,8 +242,10 @@ func temporaryUninstaller(self, dir string, silent bool, language uint16) error 
 }
 
 // All shell text is fixed ASCII. Paths go through the child environment, so Unicode, percent signs, exclamation marks and ampersands never become shell source or depend on a console code page. Only exact files and empty folders go. Separate commands avoid nested, mutually exclusive IF groups in cmd: a false inner group can swallow the following branch inside a FOR body.
-const uninstallTemporaryCleanupCommand = `for /L %n in (1,1,30) do @(del /f /q "%NSGO_UNINSTALL_COPY%" >nul 2>&1 & if not exist "%NSGO_UNINSTALL_COPY%" (rmdir "%NSGO_UNINSTALL_TEMP%" >nul 2>&1 & if not exist "%NSGO_UNINSTALL_TEMP%" exit /b) & ping -n 2 127.0.0.1 >nul)`
-const uninstallCleanupCommand = `for /L %n in (1,1,30) do @(del /f /q "%NSGO_UNINSTALL_COPY%" >nul 2>&1 & del /f /q "%NSGO_UNINSTALL_ORIGINAL%" >nul 2>&1 & if not exist "%NSGO_UNINSTALL_COPY%" if not exist "%NSGO_UNINSTALL_ORIGINAL%" (rmdir "%NSGO_UNINSTALL_ROOT%" >nul 2>&1 & rmdir "%NSGO_UNINSTALL_TEMP%" >nul 2>&1 & if not exist "%NSGO_UNINSTALL_TEMP%" exit /b) & ping -n 2 127.0.0.1 >nul)`
+// uninstallCleanupPause waits about a second between two tries. ping fails at once where the machine does not let it reach the loopback address, and timeout refuses a standard input that is no console, so waitfor then waits for a signal nobody sends.
+const uninstallCleanupPause = `(ping -n 2 127.0.0.1 >nul || waitfor /t 1 NSGoCleanup >nul 2>&1)`
+const uninstallTemporaryCleanupCommand = `for /L %n in (1,1,30) do @(del /f /q "%NSGO_UNINSTALL_COPY%" >nul 2>&1 & if not exist "%NSGO_UNINSTALL_COPY%" (rmdir "%NSGO_UNINSTALL_TEMP%" >nul 2>&1 & if not exist "%NSGO_UNINSTALL_TEMP%" exit /b) & ` + uninstallCleanupPause + `)`
+const uninstallCleanupCommand = `for /L %n in (1,1,30) do @(del /f /q "%NSGO_UNINSTALL_COPY%" >nul 2>&1 & del /f /q "%NSGO_UNINSTALL_ORIGINAL%" >nul 2>&1 & if not exist "%NSGO_UNINSTALL_COPY%" if not exist "%NSGO_UNINSTALL_ORIGINAL%" (rmdir "%NSGO_UNINSTALL_ROOT%" >nul 2>&1 & rmdir "%NSGO_UNINSTALL_TEMP%" >nul 2>&1 & if not exist "%NSGO_UNINSTALL_TEMP%" exit /b) & ` + uninstallCleanupPause + `)`
 
 func cleanupMarker(id string) string {
 	sum := sha256.Sum256([]byte(id))

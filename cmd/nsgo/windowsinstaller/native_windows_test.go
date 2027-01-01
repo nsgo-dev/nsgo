@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -377,6 +378,29 @@ func TestUninstallerCleanup(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestUninstallerCleanupPausesWithoutPing waits between the cleanup's tries where ping fails at once, which this binary does under that name for ping's arguments.
+func TestUninstallerCleanupPausesWithoutPing(t *testing.T) {
+	program, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ping.exe"), program, 0700); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command("cmd.exe")
+	command.Dir = dir
+	command.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000, CmdLine: `cmd.exe /D /V:OFF /C for /L %n in (1,1,3) do @` + uninstallCleanupPause}
+	start := time.Now()
+	out, err := command.CombinedOutput()
+	if _, ended := errors.AsType[*exec.ExitError](err); err != nil && !ended {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took < 2*time.Second {
+		t.Fatalf("three pauses took %v\n%s", took, out)
 	}
 }
 
