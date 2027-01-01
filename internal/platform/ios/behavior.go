@@ -739,10 +739,13 @@ const uikitLongPress = 0.5
 
 func dismissKeyboardTap(self objc.ID, _ objc.SEL, _ objc.ID) {
 	// A finger held for a long press makes no tap: the press may just have focused a field.
-	if v := scrollView(self); v == nil || webUptime()-v.sc.tapAt >= uikitLongPress {
+	v := scrollView(self)
+	if v == nil || webUptime()-v.sc.tapAt >= uikitLongPress {
 		return
 	}
 	if w := self.Send(sel("window")); w != 0 {
+		// UIKit tells its recognizers of a tap before the view under it hears the finger lift. The field ends first, so a value it commits as it does is there for the press, and the page stays where it is until the press is over.
+		v.surface.holdKeyboard()
 		w.Send(sel("endEditing:"), true)
 	}
 }

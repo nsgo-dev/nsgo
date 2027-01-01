@@ -337,8 +337,11 @@ type surface struct {
 	// keyboardPlace is where the surface was on the screen as keyboardState was last read.
 	keyboardPlace apple.CGRect
 	// keyboardTurn is the turn the surface is in, and keyboardTurns counts them.
-	keyboardTurn     keyboardTurn
-	keyboardTurns    int
+	keyboardTurn  keyboardTurn
+	keyboardTurns int
+	// keyboardHeld says a tap that puts the keyboard away is being delivered, and keyboardNotes what the keyboard reported meanwhile (holdKeyboard).
+	keyboardHeld     bool
+	keyboardNotes    []keyboardNote
 	turned           turnedScroll
 	keyboardDuration time.Duration
 	// keyboardStart is when the keyboard last started to move, on clock.

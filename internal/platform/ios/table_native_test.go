@@ -389,9 +389,11 @@ func TestFormListHoldsViews(t *testing.T) {
 	var text, note *core.Signal[string]
 	var lines *core.Signal[int]
 	var more *core.Signal[bool]
+	var ref *core.Ref
 	pressed, blurs := 0, 0
 	app := startTable(t, titledPage("Start a build", func(cx *core.Scope, scroll *core.Ref) core.Node {
 		text, note, lines, more = core.NewSignal(cx, ""), core.NewSignal(cx, "none"), core.NewSignal(cx, 3), core.NewSignal(cx, false)
+		ref = scroll
 		return ui.FormList{Ref: scroll, TestID: "list", Children: []core.Node{
 			ui.FormSection{Title: "Log", Children: []core.Node{
 				core.Func(func(cx *core.Scope) core.Node {
@@ -436,6 +438,8 @@ func TestFormListHoldsViews(t *testing.T) {
 	}
 	app.wait("the value did not follow the field", func(t ios.Table) bool { return cell(t, "note").Secondary == typed })
 	app.Screenshot("form-typed")
+	// The software keyboard covers the button on a phone as tall as an iPhone 16, where the press would type a letter.
+	app.do(func() { ref.ScrollToEnd(false) })
 	app.Press("id:start")
 	if pressed != 1 {
 		t.Errorf("the button on the page's background ran %d times", pressed)
