@@ -245,7 +245,7 @@ var handlers struct {
 	tokens  []PushToken
 }
 
-// OnAction runs fn with each press of a widget's button or an activity's action or button. Set it in main, before nsgo.Run, so it is ready if the system starts the app for a press. On iOS that launch runs in the background without its views. fn runs independently of the views: reach them through a core.Scope's Post. An Apple press holds the widget or activity until fn returns, so publish its update there.
+// OnAction runs fn with each press of a widget's button or an activity's action or button. Set it in main, before nsgo.Run, so it is ready if the system starts the app for a press. That launch runs in the background without its views on iOS, and on Android, where a widget's button starts one, for as long as fn runs. fn runs independently of the views: reach them through a core.Scope's Post. An Apple press holds the widget or activity until fn returns, and Android may end an app without views soon after, so publish its update there.
 func OnAction(fn func(ActivityPress)) {
 	handlers.Lock()
 	handlers.press = fn
