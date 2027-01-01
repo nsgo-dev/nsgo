@@ -2562,7 +2562,9 @@ func TestPhoneSettingsLanguage(t *testing.T) {
 
 // TestPhonePreferences checks the touch targets and privacy setting on a phone.
 func TestPhonePreferences(t *testing.T) {
-	iosNavigation(t)
+	if nsgotest.Target() != "android" {
+		iosNavigation(t)
+	}
 	app := startPhone(t)
 	openTab(app, settingsTab())
 	app.Settle()
