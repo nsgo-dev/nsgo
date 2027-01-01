@@ -1263,7 +1263,12 @@ jobs:
         run: |
           "$NSGO" test -run '^TestDevWindowFrameRestoresPlacementAndFullScreen$' ./internal/platform/windows -- -tags=nsgodev
           "$NSGO" test ./internal/platform/windows -- -tags=nsgoautomation -run '^TestLiveSurfaceTracking$'
-          "$NSGO" test -run '^(TestLayoutCodeNamesFollowTheLayout|TestTestHostKeyPositionsHoldTheirOwnSide|TestTestHostHoldsAButtonAsAnotherProgramComesForward|TestTestHostClosesTheAppAsTheTestEnds|TestTestHostRunsTwoAppsOnOneThread|TestTestHostChoosesNativeMenus|TestTestHostPreciseScroll)$' ./internal/platform/windows -- -count=1 -tags=nsgotest
+          "$NSGO" test -run '^(TestLayoutCodeNamesFollowTheLayout|TestTestHostKeyPositionsHoldTheirOwnSide|TestTestHostHoldsAButtonAsAnotherProgramComesForward|TestTestHostClosesTheAppAsTheTestEnds|TestTestHostRunsTwoAppsOnOneThread|TestTestHostChoosesNativeMenus|TestTestHostPreciseScroll|TestAlertFieldComposes)$' ./internal/platform/windows -- -count=1 -tags=nsgotest
+      - name: Test native Windows editing keys
+        if: matrix.share == 'input'
+        shell: bash
+        run: |
+          "$NSGO" test -target windows ./internal/testhost/testdata/keys
       - name: Test native Windows web views
         if: matrix.share == 'web-tool'
         shell: bash
@@ -1290,11 +1295,6 @@ jobs:
           NSGO_TEST_UPGRADE: '1'
         run: |
           "$NSGO" test -run '^TestUpgradeFromV060$' ./cmd/nsgo -- -count=1
-      - name: Test native Windows editing keys
-        if: matrix.share == 'backend'
-        shell: bash
-        run: |
-          "$NSGO" test -target windows ./internal/testhost/testdata/keys
       - name: Test native Windows rendering, discovery, DevTools and window state
         if: matrix.share == 'backend'
         shell: bash
@@ -1304,70 +1304,19 @@ jobs:
           "$NSGO" test -target windows -timeout 1m ./testdata/devtools-geometry
           "$NSGO" test -target windows -run '^(TestWindowStateReadsNativeVisibility|TestWindowOpensMaximized|TestWindowOpensWithHiddenTitleBar|TestAppScopeCleanup(MainWindow|PanelOnly))$' ./internal/testhost/testdata/windowstate
           "$NSGO" test -target windows ./internal/testhost/testdata/shaderpixels
-      - name: Test the Windows backend's logic and headless checks
+      - name: Test the Windows backend
         if: matrix.share == 'backend'
-        # The package's window-driving tests run one per process below so single-threaded Direct2D and STA state stay isolated; the logic tests (logic_test.go and *_logic_test.go) and main-thread headless checks need no native window.
+        # Every test of the package but those behind a build tag, which the input share runs.
         shell: bash
         run: |
-          tests=$(grep -ho '^func Test[A-Za-z0-9_]*' internal/platform/windows/logic_test.go internal/platform/windows/*_logic_test.go | sed 's/^func //' | paste -sd '|')
-          "$NSGO" test -run "^($tests)\$" ./internal/platform/windows -- -count=1
-          "$NSGO" test -run '^(TestD3D11HeadlessHardwareAdapter|TestStartupTaskRejectsUnpackaged|TestCanvasImageCacheByteBudgetAndReconfiguration|TestShaderViewsKeepOnlyTheirImages|TestShaderTextureCacheBoundsLRUPinsAndRelease|TestReadLegacyPreferences|TestCanvasImage(Size|Tint)|TestCanvasCompositeInClip|TestPartialRedrawOverGlassMatchesWholeFrame|TestCanvasAtlas(AsOne|DrawsLikeImages)|TestPointerLockKeepsRawMouseRegistration|TestNetworkMonitorReadsNetworkListManager)$' ./internal/platform/windows -- -count=1
-          "$NSGO" test -run '^(TestWICWebPDecode|TestWICWebPAnimationBlendingAndDisposal)$' ./internal/platform/windows
-          "$NSGO" test -run '^TestD3D' ./internal/platform/windows -- -count=1
+          .github/scripts/windows-backend.sh
           "$NSGO" test -trace -run '^TestWindowsAudio' ./internal/platform/windows
-          "$NSGO" test -run '^TestToast' ./internal/platform/windows
-          "$NSGO" test -run '^(TestWICDecoderRegistration|TestWICDecoderMIMETypes)$' ./internal/platform/windows
-          "$NSGO" test -run '^TestInstance' ./internal/platform/windows
       - name: Test nsgotest widgets and windowless canvas shaders
         if: matrix.share == 'backend'
         shell: bash
         run: |
           "$NSGO" test -run '^(TestWidgetTimelines|TestLiveActivityRecords|TestUnavailableWidgetServices)$' ./nsgotest
           "$NSGO" test -run '^TestWindowless(Shader|ConcurrentShader)' ./nsgotest -- -count=1
-      - name: Test Windows native windows, menus, focus and media
-        if: matrix.share == 'backend'
-        # Each command runs in its own process because startApp spawns a fresh UI thread while Direct2D device state is single-threaded per process.
-        shell: bash
-        run: |
-          "$NSGO" test -run '^TestEmbeddedSystemKeysReachTheApp$' ./internal/platform/windows
-          "$NSGO" test -run '^TestVideoControlsReportAndHoldPlayback$' ./internal/platform/windows
-          "$NSGO" test -run '^(TestRefFocusUsesNativeKeyboardStops|TestNativeLabeledByProvider)$' ./internal/platform/windows
-          "$NSGO" test -run '^TestRichEditResumesTypingAfterReadonly$' ./internal/platform/windows
-          "$NSGO" test -run '^TestScrolledEditorDrawsUnderItsPadding$' ./internal/platform/windows -- -count=1
-          "$NSGO" test -run '^TestRichEditTextAlphaAndColorEmoji$' ./internal/platform/windows
-          "$NSGO" test -run '^(TestFirstClickInAFieldKeepsItsScroll|TestClickInASelectionReportsTheCaret|TestPageKeysMoveThroughAMultilineField|TestFocusingAnInputClearsTheTextSelection|TestWheelReachesTheLastEmptyLine|TestClipboardLinesAreWindowsLines|TestInputMenuKeyOpensInTheField|TestInputTextFollowsTheWindowsScale)$' ./internal/platform/windows
-          "$NSGO" test -run '^(TestNativeClipboardItems|TestNativeClipboardFiles)$' ./internal/platform/windows
-          "$NSGO" test -run '^TestOwnedWindowsFollowVisibility$' ./internal/platform/windows -- -count=1
-          "$NSGO" test -run '^(TestMenuAttachesAndFreesHBITMAPs|TestDialogFiltersHandleNUL|TestSelectionAreaSelectsAcrossTexts|TestScreenPixelsUncoverTheWindow|TestClosingAWindowReleasesItsViews|TestRichEditScrollToAndScrollbar|TestDrawnFieldEditsSelectsAndIsCovered|TestHoverFollowsThePointerOverDragAreas)$' ./internal/platform/windows -- -count=1
-          "$NSGO" test -run '^TestWindowsPublishesAndClearsNowPlaying$' ./internal/platform/windows
-          "$NSGO" test -run '^TestConsumedAltChordKeepsMenusClosed$' ./internal/platform/windows
-          "$NSGO" test -run '^(TestSetForcedUILanguageUpdatesThreadPreferred|TestWindowsBiometricAuthenticateFlow|TestTransparentPanelClippedGlassLive|TestRichEditNativeEditingUndoMaskingScrollAndDraw|TestRichEditFirstLineMatchesTextBaseline|TestLinkTextSelects|TestPrimaryQuitTearsDownSecondaryWindowsPanelTrayAndMainGfx|TestTSFCompositionReachesField)$' ./internal/platform/windows -- -count=1
-          "$NSGO" test -run '^(TestExplicitFullScreenRestoresWindowFrame|TestMoveReportsTheStateOfItsFrame)$' ./internal/platform/windows
-          "$NSGO" test -run '^(TestRegisteredTextPreviewHandler|TestPreviewFrameCOM|TestNativePreviewSelectionAndClose)$' ./internal/platform/windows -- -count=1 -timeout=90s
-          "$NSGO" test -run '^TestCaptionButtonsAndMaterialFollowTheApp$' ./internal/platform/windows
-          "$NSGO" test -run '^TestUIAPropertyChangedEvents$' ./internal/platform/windows
-          "$NSGO" test -run '^TestUIAAlert(Queue)?$' ./internal/platform/windows
-          "$NSGO" test -run '^TestSaveDialogStartsInFolder$' ./internal/platform/windows
-          "$NSGO" test -run '^(TestPixelFramesShowEachFrame|TestAnimatedGIFAndSVGImagesDraw)$' ./internal/platform/windows
-          "$NSGO" test -run '^(TestImageRefitPreservesAnimationPlayback)$' ./internal/platform/windows
-          "$NSGO" test -run '^TestWindows(LastWindowAsksBeforeQuitting|SessionEndForcesQuit)$' ./internal/platform/windows
-          "$NSGO" test -run '^TestDirectionMirrorsNativeControls$' ./internal/platform/windows
-          "$NSGO" test -run '^(TestEmojiAtlasPixelParity)$' ./internal/platform/windows
-          "$NSGO" test -run '^TestWindowSwapChainAllowsTearing$' ./internal/platform/windows
-          "$NSGO" test -run '^TestWindowPresentsUnsyncedPastRefresh$' ./internal/platform/windows
-          "$NSGO" test -run '^TestGPUViewImmediateUncapsOnFrame$' ./internal/platform/windows
-          "$NSGO" test -run '^(TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize|TestHiddenTitleBarCaptionHitTestAndClientButtons)$' ./internal/platform/windows -- -count=1
-      - name: Test Windows native WebView2 and menu yield
-        if: matrix.share == 'backend'
-        shell: bash
-        run: |
-          "$NSGO" test -run '^TestMenuYieldFollowsNativeFocus$' ./internal/platform/windows
-          "$NSGO" test -run '^(TestWebOwnPagesReloadAndReturn|TestWebNavigationStateTracksPageEdits|TestWebProcessGoneReloads)$' ./internal/platform/windows
-          "$NSGO" test -run '^TestWebSchemeRequestAnswers$' ./internal/platform/windows
-          "$NSGO" test -run '^TestWebView2WindowRequests$' ./internal/platform/windows
-          "$NSGO" test -run '^TestMenuYieldReachesTheBindingTheMenuLeaves$' ./internal/platform/windows
-          "$NSGO" test -run '^TestFocusedPageKeysReachShortcutsFirst$' ./internal/platform/windows
-          "$NSGO" test -run '^(TestEditMenuEditsTheFocusedPage|TestWebEditCommandsCoverTheEditingRoles|TestEditingRolesFallBackToOnSelect)$' ./internal/platform/windows
       - name: Run the many-sprite and mesh canvas scenarios
         # A performance scenario: the merge queue, a manual run and a release run it, a pull request does not.
         if: matrix.share == 'backend' && github.event_name != 'pull_request'

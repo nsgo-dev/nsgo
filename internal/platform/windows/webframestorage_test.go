@@ -65,7 +65,7 @@ for (const src of ['`+other.URL+`/frame', '`+strings.Replace(server.URL, "127.0.
 }
 Promise.all(got).then(c => window.nsgo.postMessage(c.join(', ')));</script>`)
 
-	dir := t.TempDir()
+	dir := profileDir(t)
 	for _, loads := range []string{"1/1", "2/2"} {
 		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
 		cmd.Env = append(os.Environ(), "NSGO_TEST_WEBVIEW2_PROCESS="+t.Name(), "NSGO_TEST_SERVER="+server.URL, "APPDATA="+dir, "LOCALAPPDATA="+dir)

@@ -28,7 +28,7 @@ func TestWebPagesCaptureWhatMediaAllows(t *testing.T) {
 	}
 	if os.Getenv("NSGO_TEST_WEBVIEW2_PROCESS") != t.Name() {
 		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
-		dir := t.TempDir()
+		dir := profileDir(t)
 		cmd.Env = append(os.Environ(), "NSGO_TEST_WEBVIEW2_PROCESS="+t.Name(), "APPDATA="+dir, "LOCALAPPDATA="+dir,
 			"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--use-fake-device-for-media-stream")
 		out, err := cmd.CombinedOutput()
@@ -93,6 +93,9 @@ func TestWebPagesCaptureWhatMediaAllows(t *testing.T) {
 	want := title + "|1,NotAllowedError|NotAllowedError,NotAllowedError"
 	deadline := time.Now().Add(30 * time.Second)
 	for got := windowText(hwnd); got != want; got = windowText(hwnd) {
+		if strings.HasPrefix(got, title+"|NotFoundError,") {
+			t.Skip("WebView2 finds no microphone here, not even the fake one")
+		}
 		if time.Now().After(deadline) {
 			t.Fatalf("window title = %q, want %q", got, want)
 		}

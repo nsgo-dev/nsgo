@@ -31,6 +31,16 @@ var (
 	mapWindowPoints = user32.NewProc("MapWindowPoints")
 )
 
+// allowMotion lets the window animate where Windows has its animations off, as Windows Server does by default.
+func allowMotion(t *testing.T, hwnd uintptr) {
+	t.Helper()
+	onMain(t, hwnd, func(w *window) {
+		w.envPin = func(e driver.Environment) driver.Environment { e.ReduceMotion = false; return e }
+		w.env.ReduceMotion = false
+		w.engine.SetEnvironment(w.env)
+	})
+}
+
 // startWith runs app in a window with opts and returns it, closed when
 // the test ends.
 func startWith(t *testing.T, app engine.App, opts Options) uintptr {
@@ -498,6 +508,7 @@ func TestLayoutAnimationMovesFadesAndRemoves(t *testing.T) {
 			}}
 	}
 	hwnd := startWith(t, app, Options{Title: title + "|false", Width: 300, Height: 200})
+	allowMotion(t, hwnd)
 	// The rows: the button 0-30, the moving box 40-80, the swapped box
 	// 90-130.
 	rowMove, rowSwap := px(60), px(110)

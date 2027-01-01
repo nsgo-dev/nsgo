@@ -904,12 +904,13 @@ type guiThreadInfo struct {
 	CaretRect                                   [4]int32
 }
 
-// answerFileDialog types path into the dialog hwnd shows and presses OK.
+// answerFileDialog types path over the name in the dialog hwnd shows and presses OK. WM_SETTEXT only looks the same: the edit does not report it as it reports typing, and the save dialog answers with the name it had.
 func answerFileDialog(t *testing.T, hwnd uintptr, path string) {
 	t.Helper()
-	const wmSetText, idOK = 0x000C, 1
+	const idOK = 1
 	dlg, field := fileDialog(t, hwnd)
-	sendMessage.Call(field, wmSetText, 0, uintptr(unsafe.Pointer(wide(path))))
+	sendMessage.Call(field, uintptr(emSetSel), 0, ^uintptr(0))
+	sendMessage.Call(field, uintptr(emReplaceSel), 0, uintptr(unsafe.Pointer(wide(path))))
 	postMessageW.Call(dlg, wmCommand, idOK, 0)
 }
 

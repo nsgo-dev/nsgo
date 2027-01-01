@@ -8,6 +8,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -585,4 +586,24 @@ func TestWebDownloadStartDeferral(t *testing.T) {
 				args.cancelled, def.completed, op.refs, args.refs, def.refs, len(wv.downloads))
 		}
 	})
+}
+
+// profileDir is a directory for WebView2's profile, removed after the test. Unlike with t.TempDir, one that stays does not fail the test: WebView2's processes may hold its files a while after the test's process ends.
+func profileDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "nsgo-webview2-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+			if err := os.RemoveAll(dir); err == nil {
+				return
+			} else if time.Now().After(deadline) {
+				t.Logf("WebView2 profile cleanup: %v", err)
+				return
+			}
+		}
+	})
+	return dir
 }

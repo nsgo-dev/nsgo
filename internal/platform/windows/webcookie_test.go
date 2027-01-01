@@ -41,7 +41,7 @@ func TestSetWebCookiesReachesThePagesLoadedAfter(t *testing.T) {
 		w.Write([]byte(`<!doctype html><script>window.nsgo.postMessage('script sees ' + document.cookie);</script>`))
 	}))
 	defer server.Close()
-	dir, value := t.TempDir(), rand.Text()
+	dir, value := profileDir(t), rand.Text()
 	run := func(phase string) string {
 		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
 		cmd.Env = append(os.Environ(), "NSGO_TEST_WEBVIEW2_PROCESS="+t.Name()+":"+phase, "NSGO_TEST_SERVER="+server.URL,
@@ -217,7 +217,7 @@ open.onsuccess = () => { open.result.close(); `
 		w.Write([]byte(`<!doctype html><script>` + script + `</script>`))
 	}))
 	defer server.Close()
-	dir := t.TempDir()
+	dir := profileDir(t)
 	// Both runs set and look for the same expiry.
 	expires := strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)
 	run := func(phase string) string {
