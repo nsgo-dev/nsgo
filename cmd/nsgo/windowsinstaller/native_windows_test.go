@@ -121,11 +121,11 @@ func TestWindowsInstallerNative(t *testing.T) {
 			time.Sleep(100 * time.Millisecond)
 		}
 	}
-	install := func(version string, override bool) {
+	install := func(version string, override bool, switches ...string) {
 		t.Helper()
 		setup := filepath.Join(root, "setup-"+version+".exe")
 		command := exec.CommandContext(t.Context(), setup)
-		line := `"` + setup + `" /S`
+		line := strings.Join(append([]string{`"` + setup + `" /S`}, switches...), " ")
 		if override {
 			line += " /D=" + installed
 		}
@@ -141,7 +141,7 @@ func TestWindowsInstallerNative(t *testing.T) {
 	must(writeString(`Software\Classes\.`+meta.Extension, "", "Other.App"))
 	must(writeString(`Software\Classes\.`+meta.Extension+`\OpenWithProgids`, "Other.App", ""))
 	must(writeString(`Software\Classes\.`+meta.OldExtension, "", "Other.Old"))
-	install("v1", true)
+	install("v1", true, "/WINGET=Example.NSGoSetup")
 	if got := readString(uninstallKey, "InstallLocation"); got != installed {
 		t.Fatalf("custom directory changed: %q", got)
 	}
@@ -204,6 +204,9 @@ func TestWindowsInstallerNative(t *testing.T) {
 	if readString(uninstallKey, "InstallLocation") != installed {
 		t.Fatal("upgrade moved custom install")
 	}
+	if got := readString(uninstallKey, wingetPackageValue); got != "Example.NSGoSetup" {
+		t.Fatalf("an update of winget's installation records winget package %q", got)
+	}
 	if exists(`Software\Classes\` + meta.OldScheme) {
 		t.Fatal("upgrade kept dropped scheme")
 	}
@@ -258,6 +261,9 @@ func TestWindowsInstallerNative(t *testing.T) {
 	install("v2", true)
 	if readString(uninstallKey, pathOwnedValue) != "" {
 		t.Fatal("installer claimed preexisting PATH")
+	}
+	if got := readString(uninstallKey, wingetPackageValue); got != "" {
+		t.Fatalf("a setup the user ran records winget package %q", got)
 	}
 	uninstall()
 	after, afterKind, err := readValue("Environment", "Path")

@@ -11,6 +11,7 @@ type options struct {
 	silent, relaunch         bool
 	directory, uninstallFrom string
 	language                 uint16
+	winget                   string // the identifier of the winget package whose manifest ran the setup
 }
 
 func arguments(args []string, raw string) (options, error) {
@@ -21,6 +22,10 @@ func arguments(args []string, raw string) (options, error) {
 			o.silent = true
 		case strings.EqualFold(arg, "/RELAUNCH"):
 			o.relaunch = true
+		case strings.HasPrefix(strings.ToUpper(arg), "/WINGET="):
+			if o.winget = arg[len("/WINGET="):]; o.winget == "" {
+				return o, errors.New("/WINGET needs the winget package's identifier")
+			}
 		case strings.HasPrefix(strings.ToUpper(arg), "/LANG="):
 			value := arg[len("/LANG="):]
 			base := 10

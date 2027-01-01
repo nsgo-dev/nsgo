@@ -58,7 +58,7 @@ func Run(m Manifest) int {
 			return err
 		}
 		if m.Uninstall && o.uninstallFrom == "" {
-			if o.directory != "" || o.relaunch {
+			if o.directory != "" || o.relaunch || o.winget != "" {
 				return errors.New("the uninstaller does not take installation options")
 			}
 			err := temporaryUninstaller(self, filepath.Dir(self), o.silent, o.language)
@@ -214,7 +214,12 @@ func Run(m Manifest) int {
 					owned = dir
 				}
 			}
-			return registerUninstall(m, dir, owned)
+			// An update over winget's installation, by the app or by the user, leaves it winget's.
+			winget := o.winget
+			if winget == "" && sameDirectory(previousLocation, dir) {
+				winget = readString(m.UninstallKey(), wingetPackageValue)
+			}
+			return registerUninstall(m, dir, owned, winget)
 		}
 		if o.silent {
 			err = operation(nil)
