@@ -3,7 +3,6 @@ package terminal
 import (
 	"fmt"
 	"math"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -324,8 +323,8 @@ func TestMouseShiftCapturePolicies(t *testing.T) {
 }
 
 func TestTerminalNativeMouseAndTouchpad(t *testing.T) {
-	if os.Getenv("NSGO_TEST_TARGET") != "macos" {
-		t.Skip("actual AppKit mouse and touchpad acceptance")
+	if target := nsgotest.Target(); target != "macos" && target != "windows" && target != "linux" {
+		t.Skip("checks the desktops' native mouse and touchpad")
 	}
 	app, term, conn, ref := mouseApp(t, nil)
 	mouseMode(app, term, "\x1b[?1000h\x1b[?1006h", true)

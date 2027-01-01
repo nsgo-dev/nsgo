@@ -97,7 +97,7 @@ nsgo
 │   │   ├── glgpu, vkgpu, webgl, cuda    Shared OpenGL, Vulkan compute, WebGL 2 and CUDA texture-interop GPU backends
 │   │   ├── videoplay                    App and platform ownership of video playback
 │   │   ├── queue, perfhud               Shared batches and readings
-│   │   └── canvastest, gputest, imageloadtest, cursortest    Shared test drawings, GPU scenes, HTTP client checks and animated cursors
+│   │   └── canvastest, gputest, imageloadtest, cursortest, terminaltest    Shared test drawings, GPU scenes, HTTP client checks, animated cursors and terminal mouse checks
 │   └── internal/audiosession            iOS's one audio session, shared with microphone and audio
 │
 ├── Engine

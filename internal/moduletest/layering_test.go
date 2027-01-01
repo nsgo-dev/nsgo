@@ -132,6 +132,7 @@ var layers = []struct {
 	{"internal/platform/finger", []string{"internal/driver"}},
 	{"internal/platform/fontfile", []string{"internal/driver"}},
 	{"internal/platform/gputest", []string{"core", "gpu", "internal/colorspace"}},
+	{"internal/platform/terminaltest", []string{"base/terminal", "core"}},
 	{"internal/platform/hover", []string{"internal/driver"}},
 	{"internal/platform/icu", []string{"internal/driver"}},
 	// Animated images decode a frame at a time for core and, sharing the compositing, for imagedecode's players. It has no init, so an app that decodes no frames links none of it.
