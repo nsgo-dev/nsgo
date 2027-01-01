@@ -3,6 +3,7 @@ package moduletest
 import (
 	"bufio"
 	"bytes"
+	"fmt"
 	"go/build"
 	"os"
 	"os/exec"
@@ -420,17 +421,14 @@ func TestReleasesImportNoPNG(t *testing.T) {
 	for _, target := range [][3]string{{"ios", "arm64", "1"}, {"js", "wasm", "0"}} {
 		t.Run(target[0]+"_"+target[1], func(t *testing.T) {
 			t.Parallel()
-			cmd := exec.Command("go", "list", "-deps", "-tags=nsgo_noimageframes", "-f", "{{$p := .ImportPath}}{{range .Imports}}{{if eq . \"image/png\"}}{{$p}}\n{{end}}{{end}}", "./testdata/shaderir")
-			cmd.Dir = moduleRoot
-			cmd.Env = append(os.Environ(), "GOOS="+target[0], "GOARCH="+target[1], "CGO_ENABLED="+target[2])
-			var stderr bytes.Buffer
-			cmd.Stderr = &stderr
-			out, err := cmd.Output()
+			packages, err := fullmatrix.Inputs(moduleRoot, append(os.Environ(), "GOOS="+target[0], "GOARCH="+target[1], "CGO_ENABLED="+target[2]), "-tags=nsgo_noimageframes", "./testdata/shaderir")
 			if err != nil {
-				t.Fatalf("go list: %v\n%s", err, stderr.Bytes())
+				t.Fatal(err)
 			}
-			for pkg := range strings.FieldsSeq(string(out)) {
-				t.Errorf("%s imports image/png", pkg)
+			for _, p := range packages {
+				if slices.Contains(p.Imports, "image/png") {
+					t.Errorf("%s imports image/png", p.ImportPath)
+				}
 			}
 		})
 	}
@@ -617,18 +615,13 @@ func TestPrecompiledShaderWebLinksNoParser(t *testing.T) {
 	})
 	t.Run("deps_nsgo_nokage", func(t *testing.T) {
 		t.Parallel()
-		cmd := exec.Command("go", "list", "-deps", "-tags=nsgo_nokage", "-f", "{{.ImportPath}}", "./testdata/shaderir", modulePath+"/core", modulePath+"/gpu")
-		cmd.Dir = moduleRoot
-		cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0")
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		out, err := cmd.Output()
+		packages, err := fullmatrix.Inputs(moduleRoot, append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0"), "-tags=nsgo_nokage", "./testdata/shaderir", modulePath+"/core", modulePath+"/gpu")
 		if err != nil {
-			t.Fatalf("go list: %v\n%s", err, stderr.Bytes())
+			t.Fatal(err)
 		}
 		deps := map[string]bool{}
-		for pkg := range strings.FieldsSeq(string(out)) {
-			deps[pkg] = true
+		for _, p := range packages {
+			deps[p.ImportPath] = true
 		}
 		for _, pkg := range []string{"go/parser", "go/ast", "go/scanner", "github.com/nsgo-dev/nsgo/internal/shader"} {
 			if deps[pkg] {
@@ -657,16 +650,11 @@ func TestCoreImportsNoNet(t *testing.T) {
 	for _, target := range linkTargets {
 		t.Run(target[0]+"_"+target[1], func(t *testing.T) {
 			t.Parallel()
-			cmd := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}", modulePath+"/core")
-			cmd.Dir = moduleRoot
-			cmd.Env = append(os.Environ(), "GOOS="+target[0], "GOARCH="+target[1], "CGO_ENABLED=0")
-			var stderr bytes.Buffer
-			cmd.Stderr = &stderr
-			out, err := cmd.Output()
+			packages, err := fullmatrix.Inputs(moduleRoot, append(os.Environ(), "GOOS="+target[0], "GOARCH="+target[1], "CGO_ENABLED=0"), modulePath+"/core")
 			if err != nil {
-				t.Fatalf("go list: %v\n%s", err, stderr.Bytes())
+				t.Fatal(err)
 			}
-			if slices.Contains(strings.Fields(string(out)), "net") {
+			if slices.ContainsFunc(packages, func(p fullmatrix.Package) bool { return p.ImportPath == "net" }) {
 				t.Errorf("core imports net on %s/%s", target[0], target[1])
 			}
 		})
@@ -803,7 +791,6 @@ type linkedBuildResult struct {
 	linked  map[string]bool
 	symbols map[string]bool
 	err     error
-	output  string
 }
 
 var (
@@ -839,11 +826,13 @@ func linkedPackagesAndSymbolsOf(t *testing.T, dir, goos, goarch, tags string) (m
 		// -s -w skips DWARF and symbol table emission on the discarded output binary while keeping -dumpdep identical.
 		cmd := exec.Command("go", "build", "-p=2", "-buildvcs=false", "-tags="+tags, "-ldflags=-s -w -dumpdep", "-o", os.DevNull, dir)
 		cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0")
+		if _, entry.err = fullmatrix.Inputs(cmd.Dir, cmd.Env, "-tags="+tags, dir); entry.err != nil {
+			return
+		}
 		var dump bytes.Buffer
 		cmd.Stderr = &dump
 		if err := cmd.Run(); err != nil {
-			entry.err = err
-			entry.output = dump.String()
+			entry.err = fmt.Errorf("go build: %v\n%s", err, dump.Bytes())
 			return
 		}
 		linked := map[string]bool{}
@@ -868,7 +857,7 @@ func linkedPackagesAndSymbolsOf(t *testing.T, dir, goos, goarch, tags string) (m
 		entry.symbols = symbols
 	})
 	if entry.err != nil {
-		t.Fatalf("go build: %v\n%s", entry.err, entry.output)
+		t.Fatal(entry.err)
 	}
 	return entry.linked, entry.symbols
 }
@@ -1219,6 +1208,9 @@ func TestSoftwareGPUNeedsNoLinkedTranslator(t *testing.T) {
 	cmd.Dir = moduleRoot
 	// An empty -tags after the caller's GOFLAGS drops their tags, nsgotest's among them, and keeps the rest, such as -trimpath.
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" -tags="))
+	if _, err := fullmatrix.Inputs(cmd.Dir, cmd.Env, "./testdata/softgpucache"); err != nil {
+		t.Fatal(err)
+	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go run ./testdata/softgpucache: %v\n%s", err, out)
 	}
@@ -1330,9 +1322,12 @@ func TestReleaseBuildsExcludeDevReloadHandoff(t *testing.T) {
 				t.Skipf("this run does not build %s/%s; %s names what it builds", target[0], target[1], fullmatrix.Env)
 			}
 			outBin := filepath.Join(t.TempDir(), "minimal")
-			linkedBuildSem <- struct{}{}
 			cmd := exec.Command("go", "build", "-p=2", "-buildvcs=false", "-ldflags=-s -w", "-o", outBin, moduleRoot+"/testdata/minimal")
 			cmd.Env = append(os.Environ(), "GOOS="+target[0], "GOARCH="+target[1], "CGO_ENABLED=0")
+			if _, err := fullmatrix.Inputs(cmd.Dir, cmd.Env, moduleRoot+"/testdata/minimal"); err != nil {
+				t.Fatal(err)
+			}
+			linkedBuildSem <- struct{}{}
 			out, err := cmd.CombinedOutput()
 			<-linkedBuildSem
 			if err != nil {

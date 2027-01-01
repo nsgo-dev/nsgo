@@ -344,6 +344,7 @@ var _ = func() { _, _ = gpu.CompileShader(gpu.ShaderDesc{}) }
 }
 
 func TestShaderIRFixtureCoreFeatures(t *testing.T) {
+	keyOnNSGo(t, "js/wasm", "testdata/shaderir")
 	dir, err := filepath.Abs(filepath.Join("..", "..", "testdata", "shaderir"))
 	if err != nil {
 		t.Fatal(err)
@@ -358,6 +359,7 @@ func TestShaderIRFixtureCoreFeatures(t *testing.T) {
 	}
 }
 func TestExamplesHelloCoreFeatures(t *testing.T) {
+	keyOnNSGo(t, "")
 	helloDir, err := filepath.Abs(filepath.Join("..", "..", "examples", "hello"))
 	if err != nil {
 		t.Fatal(err)

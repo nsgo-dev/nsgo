@@ -43,6 +43,7 @@ func TestDevToolsRecordMaskedTyping(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs the recorded test")
 	}
+	keyOnNSGo(t, "")
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)

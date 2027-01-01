@@ -791,6 +791,7 @@ func TestWindowsAutomationCrossBuilds(t *testing.T) {
 		t.Skip("cross-builds a Windows automation binary")
 	}
 	t.Parallel()
+	keyOnNSGo(t, "windows/arm64", "testdata/automation")
 	p, err := load(filepath.Join("..", "..", "testdata", "automation"))
 	if err != nil {
 		t.Fatal(err)

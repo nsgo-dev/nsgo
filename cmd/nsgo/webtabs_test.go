@@ -24,6 +24,7 @@ func TestWebStorageFollowsOtherTabs(t *testing.T) {
 	if _, err := findBrowser(); err != nil {
 		t.Skip(err)
 	}
+	keyOnNSGo(t, "js/wasm")
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)

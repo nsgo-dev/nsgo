@@ -1352,6 +1352,7 @@ func TestMiniProgramBuildStopsAtAPluginRefusal(t *testing.T) {
 func TestMiniProgramBuildTagUnsupportedChecks(t *testing.T) {
 	fullmatrix.Needs(t, "js/wasm", fullmatrix.Tags)
 	t.Parallel()
+	keyOnNSGo(t, "js/wasm")
 	repoRoot, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)

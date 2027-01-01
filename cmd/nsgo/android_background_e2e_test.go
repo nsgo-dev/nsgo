@@ -36,6 +36,7 @@ func TestAndroidBackgroundRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	keyOnNSGo(t, "android/arm64", "testdata/androidbackground")
 	p, err := load(filepath.Join("..", "..", "testdata", "androidbackground"))
 	if err != nil {
 		t.Fatal(err)

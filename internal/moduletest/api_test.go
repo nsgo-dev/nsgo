@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 var cachedPublicPackages = sync.OnceValues(func() ([]string, error) {
@@ -68,7 +70,7 @@ var exportImporter = sync.OnceValues(func() (exportTypes, error) {
 	if err != nil {
 		return exportTypes{}, err
 	}
-	args := []string{"list", "-e", "-export", "-deps", "-f", "{{if .Export}}{{.ImportPath}}={{.Export}}{{end}}"}
+	args := []string{"-e"}
 	if exportBuildTags != "" {
 		args = append(args, "-tags", exportBuildTags)
 	}
@@ -80,7 +82,10 @@ var exportImporter = sync.OnceValues(func() (exportTypes, error) {
 		}
 	}
 	args = append(args, "./base/...")
-	cmd := exec.Command("go", args...)
+	if _, err := fullmatrix.Inputs(moduleRoot, nil, args...); err != nil {
+		return exportTypes{}, err
+	}
+	cmd := exec.Command("go", append([]string{"list", "-export", "-deps", "-f", "{{if .Export}}{{.ImportPath}}={{.Export}}{{end}}"}, args...)...)
 	cmd.Dir = moduleRoot
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
