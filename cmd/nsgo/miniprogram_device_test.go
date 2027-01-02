@@ -52,3 +52,42 @@ return module.exports.device(api).deviceModel;
 		}
 	}
 }
+
+func TestMiniProgramDisplaySnapshot(t *testing.T) {
+	vm := jsvm.New()
+	vm.Set("module", vm.NewObject())
+	vm.Set("require", func(string) jsvm.Value { return vm.NewObject() })
+	src, err := miniprogramRuntime.ReadFile("miniprogram/common/nsgo/runtime.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.RunString(string(src)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := vm.RunString(`(() => {
+const a = module.exports.device({
+  getWindowInfo: () => ({ windowWidth: 390, windowHeight: 756, screenWidth: 390, screenHeight: 844, pixelRatio: 3, refreshRate: 120 }),
+  getAppBaseInfo: () => ({ theme: 'light', language: 'en_US' }),
+  getDeviceInfo: () => ({ platform: 'ios', system: 'iOS 18.0', maxRefreshRate: 120 }),
+});
+const b = module.exports.device({
+  getWindowInfo: () => ({ windowWidth: 360, windowHeight: 700, screenWidth: 360, screenHeight: 780, pixelRatio: 2 }),
+  getAppBaseInfo: () => ({ theme: 'dark', language: 'zh_CN' }),
+  getDeviceInfo: () => ({ platform: 'android', system: 'Android 14', screenRefreshRate: 90 }),
+});
+const c = module.exports.device({
+  getSystemInfoSync: () => ({ windowWidth: 375, windowHeight: 667, pixelRatio: 2, platform: 'ios', system: 'iOS 17' }),
+});
+return [
+  a.screenWidth, a.screenHeight, a.refreshRate, a.maxRefreshRate,
+  b.screenWidth, b.screenHeight, b.refreshRate, b.maxRefreshRate || 0,
+  c.screenWidth, c.screenHeight, c.refreshRate || 0,
+].join(',');
+})()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "390,844,120,120,360,780,90,0,375,667,0"; got.String() != want {
+		t.Fatalf("device display snapshot = %q, want %q", got.String(), want)
+	}
+}

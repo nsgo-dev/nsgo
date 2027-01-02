@@ -125,3 +125,60 @@ func TestBuildEnvironmentHasNoAccent(t *testing.T) {
 		t.Fatalf("AccentColor = %#x, want 0", uint32(env.AccentColor))
 	}
 }
+
+func TestBuildEnvironmentDisplayAndRefreshRate(t *testing.T) {
+	// Mini program with full screen vs visible window area and no exposed refresh rate.
+	env := buildEnvironment(driver.Environment{}, deviceInfo{
+		OS:           "ios",
+		Width:        390,
+		Height:       756,
+		ScreenWidth:  390,
+		ScreenHeight: 844,
+		PixelRatio:   3,
+	})
+	want := driver.DisplayInfo{
+		ID:           "0",
+		Frame:        driver.Bounds{Size: driver.Size{Width: 390, Height: 844}},
+		VisibleFrame: driver.Bounds{Size: driver.Size{Width: 390, Height: 756}},
+		Scale:        3,
+		Main:         true,
+	}
+	if env.DisplayID != "0" || len(env.Displays) != 1 || env.Displays[0] != want {
+		t.Fatalf("display = %+v (id %q), want [%+v] (id %q)", env.Displays, env.DisplayID, want, "0")
+	}
+
+	// Host reporting explicit refresh rate and panel maximum.
+	env = buildEnvironment(driver.Environment{}, deviceInfo{
+		OS:             "android",
+		Width:          412,
+		Height:         915,
+		PixelRatio:     2.625,
+		RefreshRate:    90,
+		MaxRefreshRate: 120,
+	})
+	if len(env.Displays) != 1 || env.Displays[0].RefreshRate != 90 || env.Displays[0].MaxRefreshRate != 120 || env.Displays[0].RefreshRateEstimated {
+		t.Fatalf("explicit rates = %+v", env.Displays)
+	}
+	if env.Displays[0].Frame != (driver.Bounds{Size: driver.Size{Width: 412, Height: 915}}) {
+		t.Fatalf("fallback frame = %+v", env.Displays[0].Frame)
+	}
+
+	// Mini game with frame-callback estimated rate marks RefreshRateEstimated and keeps MaxRefreshRate 0.
+	env = buildEnvironment(driver.Environment{}, deviceInfo{
+		OS:                   "ios",
+		Width:                390,
+		Height:               844,
+		PixelRatio:           3,
+		RefreshRate:          60,
+		RefreshRateEstimated: true,
+	})
+	if len(env.Displays) != 1 || env.Displays[0].RefreshRate != 60 || !env.Displays[0].RefreshRateEstimated || env.Displays[0].MaxRefreshRate != 0 {
+		t.Fatalf("estimated rate = %+v", env.Displays)
+	}
+
+	// Missing screen dimensions report no display.
+	env = buildEnvironment(driver.Environment{}, deviceInfo{OS: "ios", PixelRatio: 2})
+	if len(env.Displays) != 0 || env.DisplayID != "" {
+		t.Fatalf("zero-size display = %+v (id %q), want empty", env.Displays, env.DisplayID)
+	}
+}

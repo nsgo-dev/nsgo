@@ -20,6 +20,10 @@ const (
 	MinVersionExtIdleNotifier           = uint32(1)
 	ProtoWPColorManager                 = "wp_color_manager_v1"
 	MinVersionWPColorManager            = uint32(1)
+	ProtoWlrOutputManager               = "zwlr_output_manager_v1"
+	MinVersionWlrOutputManager          = uint32(1)
+	ProtoKDEOutputDeviceV2              = "kde_output_device_v2"
+	MinVersionKDEOutputDeviceV2         = uint32(2) // Connector name was introduced in v2.
 	ProtoExtBackgroundEffect            = "ext_background_effect_manager_v1"
 	MinVersionExtBackgroundEffect       = uint32(1)
 	ProtoKDEKWinBlurManager             = "org_kde_kwin_blur_manager"

@@ -1,6 +1,7 @@
 package miniprogram
 
 import (
+	"math"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -8,7 +9,12 @@ import (
 
 // deviceInfo is the plain-Go snapshot read from the mini program runtime's device bridge and API surface.
 type deviceInfo struct {
-	SafeArea driver.Edges
+	Width, Height             driver.Points
+	ScreenWidth, ScreenHeight driver.Points
+	RefreshRate               float64
+	MaxRefreshRate            float64
+	RefreshRateEstimated      bool
+	SafeArea                  driver.Edges
 	// MenuButton is the frame of the host's menu and close buttons over a mini game's screen, zero where the runtime reports none (a mini program's, or a host without getMenuButtonBoundingClientRect).
 	MenuButton   driver.Bounds
 	Dark         bool
@@ -44,6 +50,7 @@ func buildEnvironment(env driver.Environment, d deviceInfo) driver.Environment {
 	env.MenuButton = d.MenuButton
 	env.Dark = d.Dark
 	env.PixelRatio = d.PixelRatio
+	env.Displays, env.DisplayID = buildDisplay(d)
 	env.FontScale = d.FontScale
 	env.Locale = strings.ReplaceAll(d.Language, "_", "-")
 	deviceOS(&env, d.OS)
@@ -73,6 +80,46 @@ func buildEnvironment(env driver.Environment, d deviceInfo) driver.Environment {
 		env.Pointer = driver.PointerCoarse
 	}
 	return env
+}
+
+// buildDisplay describes the host's single screen in logical points. Frame is
+// the full screen (falling back to the window size) and VisibleFrame is the
+// window size when positive.
+func buildDisplay(d deviceInfo) ([]driver.DisplayInfo, string) {
+	frameW, frameH := d.ScreenWidth, d.ScreenHeight
+	if frameW <= 0 || frameH <= 0 {
+		frameW, frameH = d.Width, d.Height
+	}
+	if frameW <= 0 || frameH <= 0 {
+		return nil, ""
+	}
+	frame := driver.Bounds{Size: driver.Size{Width: frameW, Height: frameH}}
+	visible := frame
+	if d.Width > 0 && d.Height > 0 {
+		visible = driver.Bounds{Size: driver.Size{Width: d.Width, Height: d.Height}}
+	}
+	rate := d.RefreshRate
+	if rate < 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
+		rate = 0
+	}
+	maximum := d.MaxRefreshRate
+	if maximum < 0 || math.IsNaN(maximum) || math.IsInf(maximum, 0) {
+		maximum = 0
+	}
+	if maximum > 0 && maximum < rate {
+		maximum = rate
+	}
+	const id = "0"
+	return []driver.DisplayInfo{{
+		ID:                   id,
+		Frame:                frame,
+		VisibleFrame:         visible,
+		Scale:                d.PixelRatio,
+		Main:                 true,
+		RefreshRate:          rate,
+		MaxRefreshRate:       maximum,
+		RefreshRateEstimated: d.RefreshRateEstimated && rate > 0 && maximum == 0,
+	}}, id
 }
 
 // osVersion reads "17.4.1" as 17.4.

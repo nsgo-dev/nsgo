@@ -94,7 +94,8 @@ type DisplayInfo struct {
 	RefreshRate float64
 	// MaxRefreshRate is the panel's maximum when the platform reports it.
 	MaxRefreshRate float64
-	// RefreshRateEstimated marks a rate measured from browser frame callbacks.
+	// RefreshRateEstimated marks a rate measured from frame callbacks rather
+	// than reported directly by the platform.
 	RefreshRateEstimated bool
 	// HDR reports whether the display is currently accepting HDR output
 	// (extended dynamic range / HDR mode active).

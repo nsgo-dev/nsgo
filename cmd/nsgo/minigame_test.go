@@ -508,3 +508,15 @@ check(!('menuButton' in minigame.gameDevice(api())), 'a host without getMenuButt
 check(!('menuButton' in minigame.gameDevice(api({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }))), 'an empty frame was reported as a capsule')
 check(!('menuButton' in minigame.gameDevice(api(null))), 'a null frame was reported as a capsule')`)
 }
+
+func TestMiniGameDeviceReportsDisplayAndRefreshRate(t *testing.T) {
+	vm := runRandomModule(t)
+	loadMiniGameRuntime(t, vm)
+	runJS(t, vm, `var info = { windowWidth: 812, windowHeight: 375, screenWidth: 844, screenHeight: 390, pixelRatio: 3, refreshRate: 120, maxRefreshRate: 120 }
+var d = minigame.gameDevice({ getWindowInfo: () => info, getAppBaseInfo: () => info, getDeviceInfo: () => info })
+check(d.screenWidth === 844 && d.screenHeight === 390, 'screen size ' + d.screenWidth + 'x' + d.screenHeight)
+check(d.refreshRate === 120 && d.maxRefreshRate === 120, 'rates ' + d.refreshRate + '/' + d.maxRefreshRate)
+var plain = minigame.gameDevice({ getSystemInfoSync: () => ({ windowWidth: 667, windowHeight: 375, pixelRatio: 2 }) })
+check(plain.screenWidth === 667 && plain.screenHeight === 375, 'fallback screen ' + plain.screenWidth + 'x' + plain.screenHeight)
+check(!('refreshRate' in plain) && !('maxRefreshRate' in plain), 'unexpected rates ' + JSON.stringify(plain))`)
+}

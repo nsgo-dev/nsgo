@@ -81,18 +81,21 @@ type surface struct {
 	perms          watchPermissions
 	backgroundTime watchBackgroundTime
 
-	opts        Options
-	test        *testOpen
-	inputGate   testInputGate
-	app         engine.App
-	engine      *engine.Engine
-	batches     queue.Batches
-	devGeometry driver.GeometryObserver
-	env         driver.Environment
-	envPin      func(driver.Environment) driver.Environment
-	started     bool
-	size        driver.Size
-	language    string
+	opts             Options
+	test             *testOpen
+	inputGate        testInputGate
+	app              engine.App
+	engine           *engine.Engine
+	batches          queue.Batches
+	devGeometry      driver.GeometryObserver
+	env              driver.Environment
+	envPin           func(driver.Environment) driver.Environment
+	started          bool
+	size             driver.Size
+	refreshRate      float64
+	refreshEstimated bool
+	rateSampler      driver.RefreshRateSampler
+	language         string
 
 	animator *driver.Animator
 	// frameWanted is set while the app waits for a display frame, by the
@@ -207,7 +210,7 @@ func runHost() {
 
 func hostSize(w, h, scale, top, left, bottom, right float64, flags uint32) {
 	size := driver.Size{Width: driver.Points(w), Height: driver.Points(h)}
-	env := s.environment(scale, driver.Edges{Top: driver.Points(top), Left: driver.Points(left),
+	env := s.environment(size, scale, driver.Edges{Top: driver.Points(top), Left: driver.Points(left),
 		Bottom: driver.Points(bottom), Right: driver.Points(right)}, flags)
 	if !s.started {
 		s.size, s.env = size, env
@@ -224,6 +227,7 @@ func hostSize(w, h, scale, top, left, bottom, right float64, flags uint32) {
 	if size != s.size {
 		s.size = size
 		s.engine.Resize(size, driver.Geometry{})
+		s.startDisplayRateSample()
 	}
 	if !env.Equal(s.env) {
 		s.env = env
@@ -258,13 +262,14 @@ func (s *surface) start(test *testOpen) {
 	s.engine = engine.Start(s, s.app, opts)
 	e := s.engine
 	apple.SetNotificationPress(e.Dispatch)
+	s.startDisplayRateSample()
 }
 
 // environment is what the host told of the surface, with the system's.
-func (s *surface) environment(scale float64, safe driver.Edges, flags uint32) driver.Environment {
+func (s *surface) environment(size driver.Size, scale float64, safe driver.Edges, flags uint32) driver.Environment {
 	locale, rtl := apple.Locale()
 	thermal, lowPower := apple.ProcessPower()
-	env := buildEnvironment(scale, safe, flags, locale, rtl, apple.LocaleSettings(), osVersion(), s.env.Lifecycle)
+	env := buildEnvironment(size, scale, safe, flags, locale, rtl, apple.LocaleSettings(), osVersion(), s.env.Lifecycle, s.refreshRate, s.refreshEstimated)
 	env.DeviceModel = apple.ModelIdentifier()
 	env.HardwareConcurrency = runtime.NumCPU()
 	env.DeviceMemoryGB = apple.PhysicalMemoryGB()
@@ -303,6 +308,11 @@ func hostLifecycle(state uint8) {
 		return
 	}
 	s.env.Lifecycle = l
+	if l == driver.LifecycleActive {
+		s.startDisplayRateSample()
+	} else {
+		s.stopDisplayRateSample()
+	}
 	if s.engine != nil {
 		s.engine.SetEnvironment(s.env)
 		// watchOS suspends an app in the background and ends it unheard,
@@ -395,6 +405,26 @@ func (s *surface) tick(on bool) {
 	purego.SyscallN(tickFn, v)
 }
 
+// startDisplayRateSample measures a short run of TimelineView(.animation)
+// frames while the app is active so idle watches do not keep ticking.
+func (s *surface) startDisplayRateSample() {
+	if s.engine == nil || s.env.Lifecycle != driver.LifecycleActive || s.rateSampler.Active() {
+		return
+	}
+	s.rateSampler.Start()
+	s.tick(true)
+}
+
+func (s *surface) stopDisplayRateSample() {
+	if !s.rateSampler.Active() {
+		return
+	}
+	s.rateSampler.Stop()
+	if !s.frameWanted.Load() && !s.animator.Running() && len(s.motions) == 0 {
+		s.tick(false)
+	}
+}
+
 // hostFrame steps a frame of the host's TimelineView, whose date, when the frame shows, is shown seconds since 2001 on the wall clock.
 func hostFrame(shown float64) {
 	defer s.reportGeometry()
@@ -402,12 +432,24 @@ func hostFrame(shown float64) {
 	s.animator.Step(now)
 	s.applyAnimated()
 	s.stepMotions()
+	if s.rateSampler.Active() {
+		if rate, done := s.rateSampler.Sample(time.Duration(shown * float64(time.Second))); done && rate > 0 {
+			if rate != s.refreshRate || !s.refreshEstimated {
+				s.refreshRate = rate
+				s.refreshEstimated = true
+				s.env.Displays, s.env.DisplayID = buildDisplay(s.size, float64(s.env.PixelRatio), s.refreshRate, s.refreshEstimated)
+				if s.engine != nil {
+					s.engine.SetEnvironment(s.env)
+				}
+			}
+		}
+	}
 	if s.frameWanted.Swap(false) {
 		s.engine.FrameAt(driver.DisplayTime(time.Duration(shown*float64(time.Second)), time.Since(referenceDate)))
 	}
 	s.flush()
 	apple.YieldFrame()
-	if !s.frameWanted.Load() && !s.animator.Running() && len(s.motions) == 0 {
+	if !s.frameWanted.Load() && !s.animator.Running() && len(s.motions) == 0 && !s.rateSampler.Active() {
 		s.tick(false)
 		// The app asked for a frame as the frames stopped, seeing them
 		// still running.

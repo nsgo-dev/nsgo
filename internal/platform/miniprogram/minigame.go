@@ -31,7 +31,9 @@ type game struct {
 	// speaker plays the app's sounds, players and PCM outputs (minigame_audio.go).
 	speaker *gameAudio
 	// gl draws shader views, GPU views, effects and canvas shaders through the screen's WebGL 2 context, the views' 2D drawing going on a canvas of its own, in a game built with shaders where the host has WebGL 2 (minigame_gl.go); nil otherwise, and the screen is a 2D canvas.
-	gl *screenWebGL
+	gl          *screenWebGL
+	visible     bool
+	rateSampler driver.RefreshRateSampler
 }
 
 // Run runs app in the mini game. Call it from main; it does not return.
@@ -41,7 +43,7 @@ func Run(app engine.App, opts Options) {
 	s.ensureFiles()
 	s.images.onEvict = func(im *canvasImage) { im.release() }
 	s.text = NewTextEngine(measurer{s.bridge})
-	gm := &game{surface: s, screen: bridge.Get("screen")}
+	gm := &game{surface: s, screen: bridge.Get("screen"), visible: true}
 	s.m = newMounter(gm)
 	s.m.emitOps = false
 	s.m.frame = func() { s.engine.Frame() }
@@ -92,8 +94,32 @@ func Run(app engine.App, opts Options) {
 	bridge.Call("ready")
 	s.mu.Lock()
 	gm.invalidate()
+	gm.startDisplayRateSample()
 	s.unlock()
 	select {}
+}
+
+// startDisplayRateSample measures a short run of native requestAnimationFrame
+// callbacks when the host did not report a refresh rate directly. Hosts that
+// fall back to setTimeout leave nativeFrame false and stay unmeasured.
+func (gm *game) startDisplayRateSample() {
+	if !gm.visible || !gm.bridge.Get("nativeFrame").Truthy() || gm.hostReportedRefreshRate() || gm.rateSampler.Active() {
+		return
+	}
+	gm.rateSampler.Start()
+	gm.m.startTicking()
+}
+
+func (gm *game) updateEnv() {
+	env := gm.environment()
+	if !env.Equal(gm.env) {
+		gm.env = env
+		gm.m.reduce = env.ReduceMotion
+		gm.m.apple = env.AppleKeyboard
+		if gm.engine != nil {
+			gm.engine.SetEnvironment(env)
+		}
+	}
 }
 
 // BarrierCapabilities implements engine.BarrierReporter: mini games paint
@@ -156,6 +182,16 @@ func (gm *game) event(args []js.Value) {
 		gm.mu.Lock()
 		defer gm.unlock()
 		now := time.Since(gm.started)
+		if gm.rateSampler.Active() {
+			if rate, done := gm.rateSampler.Sample(now); done {
+				if rate > 0 && rate != gm.estimatedRate {
+					gm.estimatedRate = rate
+					gm.updateEnv()
+				}
+			} else {
+				gm.m.startTicking()
+			}
+		}
 		gm.m.tick(now)
 		if gm.input.step(now) {
 			gm.invalidate()
@@ -185,12 +221,22 @@ func (gm *game) event(args []js.Value) {
 			gm.mu.Lock()
 			if name == "lifecycle" {
 				active := arg(2).Truthy()
+				gm.visible = active
+				if active {
+					gm.startDisplayRateSample()
+				} else {
+					gm.rateSampler.Stop()
+				}
 				if gm.speaker != nil {
 					gm.speaker.lifecycle(active)
 				}
 				if !active {
 					gm.m.releaseKeys(driver.Modifiers{}, true)
 				}
+			} else if gm.hostReportedRefreshRate() {
+				gm.rateSampler.Stop()
+			} else if gm.visible {
+				gm.startDisplayRateSample()
 			}
 			gm.invalidate()
 			gm.unlock()

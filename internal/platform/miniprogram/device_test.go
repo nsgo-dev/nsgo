@@ -85,3 +85,60 @@ func TestMenuButtonReachesEnvironment(t *testing.T) {
 		}
 	}
 }
+
+func TestDisplayAndRefreshRateReachEnvironment(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		device    map[string]any
+		estimated float64
+		want      driver.DisplayInfo
+	}{
+		{
+			name: "explicit host rate overrides estimated",
+			device: map[string]any{
+				"width": 390, "height": 756, "screenWidth": 390, "screenHeight": 844,
+				"pixelRatio": 3, "fontScale": 1, "language": "zh_CN", "os": "ios", "osVersion": "17.4",
+				"refreshRate": 120, "maxRefreshRate": 120,
+			},
+			estimated: 60,
+			want: driver.DisplayInfo{
+				ID: "0", Frame: driver.Bounds{Size: driver.Size{Width: 390, Height: 844}},
+				VisibleFrame: driver.Bounds{Size: driver.Size{Width: 390, Height: 756}},
+				Scale:        3, Main: true, RefreshRate: 120, MaxRefreshRate: 120,
+			},
+		},
+		{
+			name: "estimated rate used when host omits refreshRate",
+			device: map[string]any{
+				"width": 390, "height": 844, "screenWidth": 390, "screenHeight": 844,
+				"pixelRatio": 3, "fontScale": 1, "language": "zh_CN", "os": "ios", "osVersion": "17.4",
+			},
+			estimated: 60,
+			want: driver.DisplayInfo{
+				ID: "0", Frame: driver.Bounds{Size: driver.Size{Width: 390, Height: 844}},
+				VisibleFrame: driver.Bounds{Size: driver.Size{Width: 390, Height: 844}},
+				Scale:        3, Main: true, RefreshRate: 60, RefreshRateEstimated: true,
+			},
+		},
+		{
+			name: "no host rate and no estimate leaves refresh rate zero",
+			device: map[string]any{
+				"width": 360, "height": 700, "screenWidth": 360, "screenHeight": 780,
+				"pixelRatio": 2, "fontScale": 1, "language": "en_US", "os": "android", "osVersion": "14",
+			},
+			want: driver.DisplayInfo{
+				ID: "0", Frame: driver.Bounds{Size: driver.Size{Width: 360, Height: 780}},
+				VisibleFrame: driver.Bounds{Size: driver.Size{Width: 360, Height: 700}},
+				Scale:        2, Main: true,
+			},
+		},
+	} {
+		read := js.FuncOf(func(js.Value, []js.Value) any { return tc.device })
+		s := surface{bridge: js.ValueOf(map[string]any{"device": read}), api: js.ValueOf(map[string]any{}), estimatedRate: tc.estimated}
+		got := s.environment()
+		read.Release()
+		if got.DisplayID != "0" || len(got.Displays) != 1 || got.Displays[0] != tc.want {
+			t.Errorf("%s: displays = %+v (id %q), want [%+v] (id %q)", tc.name, got.Displays, got.DisplayID, tc.want, "0")
+		}
+	}
+}
