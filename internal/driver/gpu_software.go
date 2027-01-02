@@ -1852,7 +1852,12 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 			targetH:        targetH,
 			vpX:            vpX, vpY: vpY, vpW: vpW, vpH: vpH,
 			vpMinD: vpMinD, vpMaxD: vpMaxD,
+			minD: min(vpMinD, vpMaxD), maxD: max(vpMinD, vpMaxD),
 			scX: int(scX), scY: int(scY), scW: int(scW), scH: int(scH),
+			clipMinX:     max(0, max(int(math.Floor(float64(vpX))), int(scX))),
+			clipMinY:     max(0, max(int(math.Floor(float64(vpY))), int(scY))),
+			clipMaxX:     min(targetW, min(int(math.Ceil(float64(vpX+vpW))), int(scX)+int(scW))),
+			clipMaxY:     min(targetH, min(int(math.Ceil(float64(vpY+vpH))), int(scY)+int(scH))),
 			blendConst:   blendConst,
 			stencilRef:   stencilRef,
 			sp:           pipe.prog,
@@ -2104,6 +2109,7 @@ func (d *GPUSoftwareDevice) beginRasterDraw(ctx *softDrawCtx, nb, nv, fLocalN in
 	pool := d.ensureRasterPool()
 	pool.ensureWorkers(workers)
 	pool.batch.nv = nv
+	pool.batch.bands = workers
 	pool.batch.reset()
 	pool.bindingsReady = false
 	ctx.batch = &pool.batch
@@ -2298,11 +2304,7 @@ func (p *rasterPool) workerLoop(w *rasterWorker) {
 		} else if v := w.vertex; v.vc != nil {
 			v.vc.shade(&v.w.ctx, v.w.attrs, v.lo, v.hi)
 		} else {
-			b := &p.batch
-			for i := range b.tris {
-				b.raster(&w.ctx, i)
-			}
-			w.ctx.shadeBatch()
+			p.batch.rasterBand(&w.ctx)
 		}
 		p.wg.Done()
 	}
@@ -2342,18 +2344,30 @@ func (p *rasterPool) flush(ctx *softDrawCtx, workers int) {
 		}
 		p.bindingsReady = true
 	}
+	mask := p.batch.activeMask
+	woken := 0
 	if workers > 1 {
-		p.wg.Add(workers - 1)
-		for k := 1; k < workers; k++ {
-			p.workers[k].wake <- true
+		if workers <= 64 {
+			other := mask &^ 1
+			woken = bits.OnesCount64(other)
+			if woken > 0 {
+				p.wg.Add(woken)
+				for m := other; m != 0; m &= m - 1 {
+					p.workers[bits.TrailingZeros64(m)].wake <- true
+				}
+			}
+		} else {
+			woken = workers - 1
+			p.wg.Add(woken)
+			for k := 1; k < workers; k++ {
+				p.workers[k].wake <- true
+			}
 		}
 	}
-	w0 := p.workers[0]
-	for i := range p.batch.tris {
-		p.batch.raster(&w0.ctx, i)
+	if workers > 64 || mask&1 != 0 {
+		p.batch.rasterBand(&p.workers[0].ctx)
 	}
-	w0.ctx.shadeBatch()
-	if workers > 1 {
+	if woken > 0 {
 		p.wg.Wait()
 	}
 	p.batch.reset()
@@ -2952,8 +2966,13 @@ type softDrawCtx struct {
 	vpW, vpH       float32
 	vpMinD         float32
 	vpMaxD         float32
+	minD, maxD     float32
 	scX, scY       int
 	scW, scH       int
+	clipMinX       int
+	clipMinY       int
+	clipMaxX       int
+	clipMaxY       int
 	blendConst     [4]float32
 	stencilRef     uint8
 
@@ -3035,49 +3054,125 @@ func (c *softDrawCtx) fragmentWork() float64 {
 	return min(area, max(float64(c.vpW)*float64(c.vpH), 0)) * c.sp.fragCost
 }
 
-// rasterBatch is a draw's clipped triangles waiting for the raster workers, which run each over all of them in order, each on its own rows, so that every pixel sees the triangles in submission order and the result matches a serial raster.
-type rasterBatch struct {
-	tris [][3][4]float32
-	// refs holds, for each triangle, the index of the batched triangle it interpolates from: itself, or its clipped polygon's largest piece (rasterTriangle).
-	refs     []int32
-	varyings []softVarying
-	nv       int
+const (
+	triFrontFacing uint8 = 1 << iota
+	triBorrowed
+	triHasDepthBias
+	triTL0
+	triTL1
+	triTL2
+)
+
+// rasterTri holds a triangle's pre-computed screen-space setup so raster workers do not repeat projection, culling, bounds clipping, depth bias, or edge orientation for every worker.
+type rasterTri struct {
+	x0, y0, x1, y1, x2, y2       float32
+	ix0, iy0, ix1, iy1, ix2, iy2 float32
+	z0, z1, z2                   float32
+	invW0, invW1, invW2          float32
+	invArea, iInvArea            float32
+	orient                       float32
+	depthBias                    float32
+	minX, maxX, minY, maxY       int32
+	varBase                      int32
+	flags                        uint8
 }
 
-// add copies a triangle into the batch, which interpolates from batched triangle ref. Its varyings slices are set only when the batch is drained, in triangle, as appending may move their backing array.
-func (b *rasterBatch) add(v0, v1, v2 shadedVertex, ref int32) {
-	b.varyings = append(b.varyings, v0.varyings[:b.nv]...)
-	b.varyings = append(b.varyings, v1.varyings[:b.nv]...)
-	b.varyings = append(b.varyings, v2.varyings[:b.nv]...)
-	b.tris = append(b.tris, [3][4]float32{v0.pos, v1.pos, v2.pos})
-	b.refs = append(b.refs, ref)
+// rasterBandSpan is the cyclic range of worker bands [lo, lo+span] (mod bands) a triangle's rows reach.
+type rasterBandSpan struct {
+	lo   int32
+	span int32
+}
+
+// rasterBatch is a draw's pre-setup triangles waiting for the raster workers, which run over those reaching their bands in submission order so every pixel matches a serial raster bit for bit.
+type rasterBatch struct {
+	// spans sits beside tris in a compact slice so workers skip triangles outside their bands without loading rasterTri.
+	spans      []rasterBandSpan
+	tris       []rasterTri
+	varyings   []softVarying
+	nv         int
+	bands      int
+	activeMask uint64
+}
+
+// appendVaryings copies three vertices' varyings into the batch and returns their starting index.
+func (b *rasterBatch) appendVaryings(v0, v1, v2 []softVarying) int32 {
+	base := int32(len(b.varyings))
+	b.varyings = append(b.varyings, v0[:b.nv]...)
+	b.varyings = append(b.varyings, v1[:b.nv]...)
+	b.varyings = append(b.varyings, v2[:b.nv]...)
+	return base
+}
+
+// addWithVaryings appends a pre-setup triangle whose interpolation varyings already sit at varBase in b.varyings.
+func (b *rasterBatch) addWithVaryings(t rasterTri, varBase int32) {
+	t.varBase = varBase
+	firstBand := int(t.minY) / rasterBandRows
+	lastBand := int(t.maxY) / rasterBandRows
+	lo := firstBand % b.bands
+	span := min(lastBand-firstBand, b.bands-1)
+	b.spans = append(b.spans, rasterBandSpan{lo: int32(lo), span: int32(span)})
+	b.tris = append(b.tris, t)
+	if b.bands <= 64 {
+		var m uint64
+		if span+1 >= b.bands {
+			if b.bands == 64 {
+				m = ^uint64(0)
+			} else {
+				m = (uint64(1) << b.bands) - 1
+			}
+		} else if lo+span+1 <= b.bands {
+			m = ((uint64(1) << (span + 1)) - 1) << lo
+		} else {
+			high := ((uint64(1) << (b.bands - lo)) - 1) << lo
+			low := (uint64(1) << (lo + span + 1 - b.bands)) - 1
+			m = high | low
+		}
+		b.activeMask |= m
+	} else {
+		b.activeMask = ^uint64(0)
+	}
+}
+
+// add copies a triangle's varyings into the batch and appends its pre-setup state.
+func (b *rasterBatch) add(t rasterTri, v0, v1, v2 []softVarying) {
+	b.addWithVaryings(t, b.appendVaryings(v0, v1, v2))
 }
 
 func (b *rasterBatch) reset() {
 	clear(b.varyings)
+	b.spans = b.spans[:0]
 	b.tris = b.tris[:0]
-	b.refs = b.refs[:0]
 	b.varyings = b.varyings[:0]
+	b.activeMask = 0
 }
 
-// vertices returns batched triangle i's corners with their varyings.
-func (b *rasterBatch) vertices(i int) (v0, v1, v2 shadedVertex) {
-	p := b.tris[i]
-	base := i * 3 * b.nv
-	v0 = shadedVertex{pos: p[0], varyings: b.varyings[base : base+b.nv : base+b.nv]}
-	v1 = shadedVertex{pos: p[1], varyings: b.varyings[base+b.nv : base+2*b.nv : base+2*b.nv]}
-	v2 = shadedVertex{pos: p[2], varyings: b.varyings[base+2*b.nv : base+3*b.nv : base+3*b.nv]}
-	return v0, v1, v2
-}
-
-// raster rasterizes batched triangle i on c, interpolating from its reference triangle.
-func (b *rasterBatch) raster(c *softDrawCtx, i int) {
-	v0, v1, v2 := b.vertices(i)
-	r0, r1, r2 := v0, v1, v2
-	if ref := int(b.refs[i]); ref != i {
-		r0, r1, r2 = b.vertices(ref)
+// rasterBand rasterizes every batched triangle that reaches c's band, in submission order, and flushes any remaining batched fragments.
+func (b *rasterBatch) rasterBand(c *softDrawCtx) {
+	band, bands := int32(c.band), int32(c.bands)
+	spans := b.spans
+	for i := range spans {
+		s := spans[i]
+		d := band - s.lo
+		if d < 0 {
+			d += bands
+		}
+		if d > s.span {
+			continue
+		}
+		b.raster(c, i, int(d))
 	}
-	c.rasterClippedTriangle(v0, v1, v2, r0, r1, r2)
+	c.shadeBatch()
+}
+
+// raster rasterizes batched triangle i on c, starting at bandOffset bands past its first band.
+func (b *rasterBatch) raster(c *softDrawCtx, i, bandOffset int) {
+	t := &b.tris[i]
+	base := int(t.varBase)
+	nv := b.nv
+	r0 := b.varyings[base : base+nv : base+nv]
+	r1 := b.varyings[base+nv : base+2*nv : base+2*nv]
+	r2 := b.varyings[base+2*nv : base+3*nv : base+3*nv]
+	c.rasterSetupTriangle(t, r0, r1, r2, bandOffset)
 }
 
 type shadedVertex struct {
@@ -3427,15 +3522,26 @@ func (c *softDrawCtx) rasterTriangle(v0, v1, v2 shadedVertex) {
 			best, ref = a, k
 		}
 	}
+	r0, r1, r2 := curBuf[0], curBuf[ref], curBuf[ref+1]
 	if c.batch != nil {
-		first := int32(len(c.batch.tris)) + int32(ref) - 1
+		// Copy the reference piece's varyings once if any surviving piece needs them; culled or out-of-bounds pieces (including the reference piece itself if outside the scissor) are dropped before batching.
+		varBase := int32(-1)
 		for k := 1; k+1 < n; k++ {
-			c.batch.add(curBuf[0], curBuf[k], curBuf[k+1], first)
+			t, ok := c.setupTriangle(curBuf[0], curBuf[k], curBuf[k+1], r0, r1, r2)
+			if !ok {
+				continue
+			}
+			if varBase < 0 {
+				varBase = c.batch.appendVaryings(r0.varyings, r1.varyings, r2.varyings)
+			}
+			c.batch.addWithVaryings(t, varBase)
 		}
 		return
 	}
 	for k := 1; k+1 < n; k++ {
-		c.rasterClippedTriangle(curBuf[0], curBuf[k], curBuf[k+1], curBuf[0], curBuf[ref], curBuf[ref+1])
+		if t, ok := c.setupTriangle(curBuf[0], curBuf[k], curBuf[k+1], r0, r1, r2); ok {
+			c.rasterSetupTriangle(&t, r0.varyings, r1.varyings, r2.varyings, 0)
+		}
 	}
 }
 
@@ -3545,48 +3651,44 @@ func (c *softDrawCtx) rasterPoint(v shadedVertex) {
 	c.emitTriangle(p00, p11, p01)
 }
 
-// emitTriangle rasterizes a clipped triangle now, or batches it for the raster workers when the draw has them.
+// emitTriangle sets up a clipped triangle once and either batches it for the raster workers or rasterizes it immediately.
 func (c *softDrawCtx) emitTriangle(v0, v1, v2 shadedVertex) {
-	if c.batch != nil {
-		c.batch.add(v0, v1, v2, int32(len(c.batch.tris)))
+	t, ok := c.setupTriangle(v0, v1, v2, v0, v1, v2)
+	if !ok {
 		return
 	}
-	c.rasterClippedTriangle(v0, v1, v2, v0, v1, v2)
+	if c.batch != nil {
+		c.batch.add(t, v0.varyings, v1.varyings, v2.varyings)
+		return
+	}
+	c.rasterSetupTriangle(&t, v0.varyings, v1.varyings, v2.varyings, 0)
 }
 
-// rasterClippedTriangle rasterizes the triangle v0, v1, v2, interpolating its varyings and depth from the triangle r0, r1, r2 in the same plane: itself, or the largest piece of the clipped polygon it is a piece of.
-func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2, r0, r1, r2 shadedVertex) {
+// setupTriangle projects the triangle v0, v1, v2 and its interpolation triangle r0, r1, r2 into screen space, applies face culling and viewport/scissor/target clipping, and pre-computes areas, depth bias, and edge orientation. It returns false when the triangle is degenerate, culled, or outside the clipped bounds.
+func (c *softDrawCtx) setupTriangle(v0, v1, v2, r0, r1, r2 shadedVertex) (rasterTri, bool) {
 	if v0.pos[3] <= 0 || v1.pos[3] <= 0 || v2.pos[3] <= 0 || r0.pos[3] <= 0 || r1.pos[3] <= 0 || r2.pos[3] <= 0 {
-		return
+		return rasterTri{}, false
 	}
 	// borrowed reports whether the triangle interpolates from another piece, whose barycentrics are negative across this one.
 	borrowed := r0.pos != v0.pos || r1.pos != v1.pos || r2.pos != v2.pos
-	invW0, invW1, invW2 := 1.0/r0.pos[3], 1.0/r1.pos[3], 1.0/r2.pos[3]
 
 	// Canonical WebGPU NDC: X in [-1, 1], Y in [-1, 1] (+Y up), Z in [0, 1].
 	// Screen coordinates: X right, Y down.
-	minD, maxD := min(c.vpMinD, c.vpMaxD), max(c.vpMinD, c.vpMaxD)
-	toScreen := func(p [4]float32) (sx, sy, sz float32) {
+	toScreenXY := func(p [4]float32) (sx, sy float32) {
 		nx, ny := p[0]/p[3], p[1]/p[3]
-		nz := clamp01(p[2] / p[3])
 		sx = c.vpX + (nx*0.5+0.5)*c.vpW
 		sy = c.vpY + (0.5-ny*0.5)*c.vpH
-		sz = clampRange(c.vpMinD+nz*(c.vpMaxD-c.vpMinD), minD, maxD)
 		return
 	}
-	x0, y0, _ := toScreen(v0.pos)
-	x1, y1, _ := toScreen(v1.pos)
-	x2, y2, _ := toScreen(v2.pos)
-	// The interpolation triangle's corners.
-	ix0, iy0, z0 := toScreen(r0.pos)
-	ix1, iy1, z1 := toScreen(r1.pos)
-	ix2, iy2, z2 := toScreen(r2.pos)
+	x0, y0 := toScreenXY(v0.pos)
+	x1, y1 := toScreenXY(v1.pos)
+	x2, y2 := toScreenXY(v2.pos)
 
 	// Signed screen-space area. Because screen Y goes DOWN while NDC Y goes UP,
 	// a CCW triangle in NDC has NEGATIVE signed area in screen coordinates.
 	area := (x1-x0)*(y2-y0) - (y1-y0)*(x2-x0)
 	if math.Abs(float64(area)) < 1e-6 {
-		return
+		return rasterTri{}, false
 	}
 	// The triangles a line or a point is drawn as are always front-facing and never culled.
 	isTriangle := c.pipe.desc.Primitive.Topology == GPUTopologyTriangleList || c.pipe.desc.Primitive.Topology == GPUTopologyTriangleStrip
@@ -3600,43 +3702,48 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2, r0, r1, r2 shadedVertex)
 		switch c.pipe.desc.Primitive.CullMode {
 		case GPUCullBack:
 			if !frontFacing {
-				return
+				return rasterTri{}, false
 			}
 		case GPUCullFront:
 			if frontFacing {
-				return
+				return rasterTri{}, false
 			}
 		}
 	}
 
-	minX := int(math.Floor(float64(min(x0, min(x1, x2)))))
-	maxX := int(math.Ceil(float64(max(x0, max(x1, x2)))))
-	minY := int(math.Floor(float64(min(y0, min(y1, y2)))))
-	maxY := int(math.Ceil(float64(max(y0, max(y1, y2)))))
-
-	// Clip to viewport, scissor, and target bounds.
-	clipMinX := max(0, max(int(math.Floor(float64(c.vpX))), c.scX))
-	clipMinY := max(0, max(int(math.Floor(float64(c.vpY))), c.scY))
-	clipMaxX := min(c.targetW, min(int(math.Ceil(float64(c.vpX+c.vpW))), c.scX+c.scW))
-	clipMaxY := min(c.targetH, min(int(math.Ceil(float64(c.vpY+c.vpH))), c.scY+c.scH))
-	minX = max(minX, clipMinX)
-	minY = max(minY, clipMinY)
-	maxX = min(maxX, clipMaxX-1)
-	maxY = min(maxY, clipMaxY-1)
+	minX := max(int(math.Floor(float64(min(x0, min(x1, x2))))), c.clipMinX)
+	minY := max(int(math.Floor(float64(min(y0, min(y1, y2))))), c.clipMinY)
+	maxX := min(int(math.Ceil(float64(max(x0, max(x1, x2))))), c.clipMaxX-1)
+	maxY := min(int(math.Ceil(float64(max(y0, max(y1, y2))))), c.clipMaxY-1)
 	if minX > maxX || minY > maxY {
-		return
+		return rasterTri{}, false
 	}
 
-	iArea := (ix1-ix0)*(iy2-iy0) - (iy1-iy0)*(ix2-ix0)
-	if math.Abs(float64(iArea)) < 1e-6 {
-		return
+	minD, maxD := c.minD, c.maxD
+	toScreenZ := func(p [4]float32) float32 {
+		nz := clamp01(p[2] / p[3])
+		return clampRange(c.vpMinD+nz*(c.vpMaxD-c.vpMinD), minD, maxD)
 	}
+	ix0, iy0, ix1, iy1, ix2, iy2 := x0, y0, x1, y1, x2, y2
+	iArea := area
+	if borrowed {
+		ix0, iy0 = toScreenXY(r0.pos)
+		ix1, iy1 = toScreenXY(r1.pos)
+		ix2, iy2 = toScreenXY(r2.pos)
+		iArea = (ix1-ix0)*(iy2-iy0) - (iy1-iy0)*(ix2-ix0)
+		if math.Abs(float64(iArea)) < 1e-6 {
+			return rasterTri{}, false
+		}
+	}
+	z0, z1, z2 := toScreenZ(r0.pos), toScreenZ(r1.pos), toScreenZ(r2.pos)
+	invW0, invW1, invW2 := 1.0/r0.pos[3], 1.0/r1.pos[3], 1.0/r2.pos[3]
 	invArea := 1.0 / area
-	iInvArea := 1.0 / iArea
-	nv := len(c.prog.Varyings)
-	interpVaryings := c.interpVaryings
-	ds := c.pipe.desc.DepthStencil
+	iInvArea := invArea
+	if borrowed {
+		iInvArea = 1.0 / iArea
+	}
 
+	ds := c.pipe.desc.DepthStencil
 	// Per-triangle depth bias (constant + slope-scaled, clamped), which WebGPU applies to triangles only.
 	var depthBias float32
 	hasDepthBias := isTriangle && ds != nil && (ds.DepthBias != 0 || ds.DepthBiasSlopeScale != 0)
@@ -3656,6 +3763,70 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2, r0, r1, r2 shadedVertex)
 			depthBias = ds.DepthBiasClamp
 		}
 	}
+
+	// Coverage uses the top-left fill rule, so a sample on an edge shared by two triangles (an adjacent mesh triangle, or a neighbour in the fan a clipped polygon splits into) is covered by exactly one of them.
+	orient := float32(1)
+	if area < 0 {
+		orient = -1
+	}
+	// An edge a->b is top-left when the interior lies on its +x side, or on its +y side (below it on screen) when it is horizontal.
+	topLeft := func(ax, ay, bx, by float32) bool {
+		gx, gy := orient*(ay-by), orient*(bx-ax)
+		return gx > 0 || (gx == 0 && gy > 0)
+	}
+	var flags uint8
+	if frontFacing {
+		flags |= triFrontFacing
+	}
+	if borrowed {
+		flags |= triBorrowed
+	}
+	if hasDepthBias {
+		flags |= triHasDepthBias
+	}
+	if topLeft(x1, y1, x2, y2) {
+		flags |= triTL0
+	}
+	if topLeft(x2, y2, x0, y0) {
+		flags |= triTL1
+	}
+	if topLeft(x0, y0, x1, y1) {
+		flags |= triTL2
+	}
+
+	return rasterTri{
+		x0: x0, y0: y0, x1: x1, y1: y1, x2: x2, y2: y2,
+		ix0: ix0, iy0: iy0, ix1: ix1, iy1: iy1, ix2: ix2, iy2: iy2,
+		z0: z0, z1: z1, z2: z2,
+		invW0: invW0, invW1: invW1, invW2: invW2,
+		invArea: invArea, iInvArea: iInvArea,
+		orient:    orient,
+		depthBias: depthBias,
+		minX:      int32(minX), maxX: int32(maxX), minY: int32(minY), maxY: int32(maxY),
+		flags: flags,
+	}, true
+}
+
+// rasterSetupTriangle rasterizes a pre-setup triangle, interpolating its varyings from r0, r1, r2 (where r0 also carries the provoking vertex's flat varyings). When c.bands > 1, bandOffset is the distance in bands from t.minY's band to the first band c owns.
+func (c *softDrawCtx) rasterSetupTriangle(t *rasterTri, r0, r1, r2 []softVarying, bandOffset int) {
+	x0, y0, x1, y1, x2, y2 := t.x0, t.y0, t.x1, t.y1, t.x2, t.y2
+	ix0, iy0, ix1, iy1, ix2, iy2 := t.ix0, t.iy0, t.ix1, t.iy1, t.ix2, t.iy2
+	z0, z1, z2 := t.z0, t.z1, t.z2
+	invW0, invW1, invW2 := t.invW0, t.invW1, t.invW2
+	invArea, iInvArea := t.invArea, t.iInvArea
+	orient := t.orient
+	depthBias := t.depthBias
+	minX, maxX, minY, maxY := int(t.minX), int(t.maxX), int(t.minY), int(t.maxY)
+	frontFacing := t.flags&triFrontFacing != 0
+	borrowed := t.flags&triBorrowed != 0
+	hasDepthBias := t.flags&triHasDepthBias != 0
+	tl0 := t.flags&triTL0 != 0
+	tl1 := t.flags&triTL1 != 0
+	tl2 := t.flags&triTL2 != 0
+	minD, maxD := c.minD, c.maxD
+	nv := len(c.prog.Varyings)
+	interpVaryings := c.interpVaryings
+	ds := c.pipe.desc.DepthStencil
 
 	sampleCount := max(c.sampleCount, 1)
 	var sampleOffsets [][2]float32
@@ -3682,20 +3853,10 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2, r0, r1, r2 shadedVertex)
 		return
 	}
 
-	// Coverage uses the top-left fill rule, so a sample on an edge shared by two triangles (an adjacent mesh triangle, or a neighbour in the fan a clipped polygon splits into) is covered by exactly one of them. Each edge function is rounded per product (the float32 conversions forbid fused multiply-add), so the same edge walked in opposite directions by the two triangles gives exactly negated values and an exact zero in both.
-	orient := float32(1)
-	if area < 0 {
-		orient = -1
-	}
+	// Each edge function is rounded per product (the float32 conversions forbid fused multiply-add), so the same edge walked in opposite directions by two adjacent triangles gives exactly negated values and an exact zero in both.
 	edgeFn := func(ax, ay, bx, by, fx, fy float32) float32 {
 		return orient * (float32((ax-fx)*(by-fy)) - float32((ay-fy)*(bx-fx)))
 	}
-	// An edge a->b is top-left when the interior lies on its +x side, or on its +y side (below it on screen) when it is horizontal.
-	topLeft := func(ax, ay, bx, by float32) bool {
-		gx, gy := orient*(ay-by), orient*(bx-ax)
-		return gx > 0 || (gx == 0 && gy > 0)
-	}
-	tl0, tl1, tl2 := topLeft(x1, y1, x2, y2), topLeft(x2, y2, x0, y0), topLeft(x0, y0, x1, y1)
 	edgeIn := func(e float32, tl bool) bool {
 		return e > 0 || (e == 0 && tl)
 	}
@@ -3815,7 +3976,7 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2, r0, r1, r2 shadedVertex)
 			t := c.prog.Varyings[vi]
 			interp := varyingInterp(c.prog, vi)
 			if interp == shaderir.InterpFlat {
-				varyings[vi] = unpackVarying(&v0.varyings[vi], t)
+				varyings[vi] = unpackVarying(&r0[vi], t)
 				continue
 			}
 			weights := &w.persp
@@ -3825,7 +3986,7 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2, r0, r1, r2 shadedVertex)
 			out := irVal{typ: t}
 			if s := t.Scalar(); s != shaderir.Int && s != shaderir.Uint {
 				for k := range 4 {
-					out.f[k] = lerp3(r0.varyings[vi][k], r1.varyings[vi][k], r2.varyings[vi][k], weights[0], weights[1], weights[2])
+					out.f[k] = lerp3(r0[vi][k], r1[vi][k], r2[vi][k], weights[0], weights[1], weights[2])
 				}
 			}
 			varyings[vi] = out
@@ -3837,75 +3998,90 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2, r0, r1, r2 shadedVertex)
 		// The early depth test may read depths older than the batched fragments' (fragBatch).
 		early := b.size == 1 || !hasDepthTest || ds.DepthCompare != GPUCompareNotEqual
 		if c.shadeQuads {
-			for qy := minY &^ 1; qy <= maxY; qy += 2 {
-				if c.bands > 1 && (qy/rasterBandRows)%c.bands != c.band {
-					continue
-				}
-				for qx := minX &^ 1; qx <= maxX; qx += 2 {
-					anyLive := false
-					var coveredCount [4]int
-					var centX, centY [4]float32
-					lanes := b.lanes[b.n:][:4]
-					for i := range lanes {
-						lane := &lanes[i]
-						px, py := qx+(i&1), qy+(i>>1)
-						lane.helper = true
-						if px < minX || px > maxX || py < minY || py > maxY {
+			qMinY := minY &^ 1
+			bandY, bandRows, bandStep := qMinY, maxY-qMinY+1, maxY-qMinY+1
+			if c.bands > 1 {
+				bandY = (minY/rasterBandRows + bandOffset) * rasterBandRows
+				bandRows = rasterBandRows
+				bandStep = c.bands * rasterBandRows
+			}
+			for ; bandY <= maxY; bandY += bandStep {
+				y0 := max(qMinY, bandY)
+				y1 := min(maxY, bandY+bandRows-1)
+				for qy := y0; qy <= y1; qy += 2 {
+					for qx := minX &^ 1; qx <= maxX; qx += 2 {
+						anyLive := false
+						var coveredCount [4]int
+						var centX, centY [4]float32
+						lanes := b.lanes[b.n:][:4]
+						for i := range lanes {
+							lane := &lanes[i]
+							px, py := qx+(i&1), qy+(i>>1)
+							lane.helper = true
+							if px < minX || px > maxX || py < minY || py > maxY {
+								continue
+							}
+							lane.pix = py*c.targetW + px
+							coveredCount[i], centX[i], centY[i] = cover(px, py, &lane.covered, &lane.depth)
+							if coveredCount[i] == 0 || early && depthRejects(lane.pix, &lane.covered, &lane.depth) {
+								continue
+							}
+							lane.helper = false
+							anyLive = true
+						}
+						if !anyLive {
 							continue
 						}
-						lane.pix = py*c.targetW + px
-						coveredCount[i], centX[i], centY[i] = cover(px, py, &lane.covered, &lane.depth)
-						if coveredCount[i] == 0 || early && depthRejects(lane.pix, &lane.covered, &lane.depth) {
-							continue
+						for i := range lanes {
+							lane := &lanes[i]
+							px, py := qx+(i&1), qy+(i>>1)
+							var fx, fy, w0, w1, w2, depth float32
+							if !lane.helper {
+								fx, fy, w0, w1, w2, depth = shadeAt(px, py, coveredCount[i], centX[i], centY[i])
+							} else {
+								fx, fy = float32(px)+0.5, float32(py)+0.5
+								w0, w1, w2 = baryAt(fx, fy)
+								depth = clampRange(z0+w1*(z1-z0)+w2*(z2-z0), minD, maxD)
+							}
+							w := weigh(w0, w1, w2, lane.helper)
+							lane.front = frontFacing
+							b.load(b.n+i, [4]float32{fx, fy, depth, w.invSum}, frontFacing, &w, r0, r0, r1, r2)
 						}
-						lane.helper = false
-						anyLive = true
-					}
-					if !anyLive {
-						continue
-					}
-					for i := range lanes {
-						lane := &lanes[i]
-						px, py := qx+(i&1), qy+(i>>1)
-						var fx, fy, w0, w1, w2, depth float32
-						if !lane.helper {
-							fx, fy, w0, w1, w2, depth = shadeAt(px, py, coveredCount[i], centX[i], centY[i])
-						} else {
-							fx, fy = float32(px)+0.5, float32(py)+0.5
-							w0, w1, w2 = baryAt(fx, fy)
-							depth = clampRange(z0+w1*(z1-z0)+w2*(z2-z0), minD, maxD)
+						if b.n += 4; b.n >= b.size {
+							c.shadeBatch()
 						}
-						w := weigh(w0, w1, w2, lane.helper)
-						lane.front = frontFacing
-						b.load(b.n+i, [4]float32{fx, fy, depth, w.invSum}, frontFacing, &w, v0.varyings, r0.varyings, r1.varyings, r2.varyings)
-					}
-					if b.n += 4; b.n >= b.size {
-						c.shadeBatch()
 					}
 				}
 			}
 			return
 		}
-		for py := minY; py <= maxY; py++ {
-			if c.bands > 1 && (py/rasterBandRows)%c.bands != c.band {
-				continue
-			}
-			for px := minX; px <= maxX; px++ {
-				lane := &b.lanes[b.n]
-				coveredCount, centX, centY := cover(px, py, &lane.covered, &lane.depth)
-				if coveredCount == 0 {
-					continue
-				}
-				lane.pix = py*c.targetW + px
-				if early && depthRejects(lane.pix, &lane.covered, &lane.depth) {
-					continue
-				}
-				fx, fy, w0, w1, w2, depth := shadeAt(px, py, coveredCount, centX, centY)
-				w := weigh(w0, w1, w2, false)
-				lane.helper, lane.front = false, frontFacing
-				b.load(b.n, [4]float32{fx, fy, depth, w.invSum}, frontFacing, &w, v0.varyings, r0.varyings, r1.varyings, r2.varyings)
-				if b.n++; b.n >= b.size {
-					c.shadeBatch()
+		bandY, bandRows, bandStep := minY, maxY-minY+1, maxY-minY+1
+		if c.bands > 1 {
+			bandY = (minY/rasterBandRows + bandOffset) * rasterBandRows
+			bandRows = rasterBandRows
+			bandStep = c.bands * rasterBandRows
+		}
+		for ; bandY <= maxY; bandY += bandStep {
+			y0 := max(minY, bandY)
+			y1 := min(maxY, bandY+bandRows-1)
+			for py := y0; py <= y1; py++ {
+				for px := minX; px <= maxX; px++ {
+					lane := &b.lanes[b.n]
+					coveredCount, centX, centY := cover(px, py, &lane.covered, &lane.depth)
+					if coveredCount == 0 {
+						continue
+					}
+					lane.pix = py*c.targetW + px
+					if early && depthRejects(lane.pix, &lane.covered, &lane.depth) {
+						continue
+					}
+					fx, fy, w0, w1, w2, depth := shadeAt(px, py, coveredCount, centX, centY)
+					w := weigh(w0, w1, w2, false)
+					lane.helper, lane.front = false, frontFacing
+					b.load(b.n, [4]float32{fx, fy, depth, w.invSum}, frontFacing, &w, r0, r0, r1, r2)
+					if b.n++; b.n >= b.size {
+						c.shadeBatch()
+					}
 				}
 			}
 		}
@@ -3922,52 +4098,60 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2, r0, r1, r2 shadedVertex)
 			coveredCount  [4]int
 			centX, centY  [4]float32
 		)
-		for qy := minY &^ 1; qy <= maxY; qy += 2 {
-			if c.bands > 1 && (qy/rasterBandRows)%c.bands != c.band {
-				continue
-			}
-			for qx := minX &^ 1; qx <= maxX; qx += 2 {
-				anyLive := false
-				for i := range live {
-					px, py := qx+(i&1), qy+(i>>1)
-					live[i] = false
-					if px < minX || px > maxX || py < minY || py > maxY {
-						continue
-					}
-					coveredCount[i], centX[i], centY[i] = cover(px, py, &sampleCovered[i], &sampleDepth[i])
-					if coveredCount[i] == 0 || depthRejects(py*c.targetW+px, &sampleCovered[i], &sampleDepth[i]) {
-						continue
-					}
-					live[i] = true
-					anyLive = true
-				}
-				if !anyLive {
-					continue
-				}
-				for i := range live {
-					l := &q.lanes[i]
-					px, py := qx+(i&1), qy+(i>>1)
-					var fx, fy, w0, w1, w2, depth float32
-					if live[i] {
-						fx, fy, w0, w1, w2, depth = shadeAt(px, py, coveredCount[i], centX[i], centY[i])
-					} else {
-						fx, fy = float32(px)+0.5, float32(py)+0.5
-						w0, w1, w2 = baryAt(fx, fy)
-						depth = clampRange(z0+w1*(z1-z0)+w2*(z2-z0), minD, maxD)
-					}
-					w := weigh(w0, w1, w2, !live[i])
-					interpolate(l.ctx.interpVaryings, &w)
-					l.fragCoord = [4]float32{fx, fy, depth, w.invSum}
-					l.frontFacing = frontFacing
-					l.ctx.helper = !live[i]
-				}
-				q.shade()
-				for i := range live {
-					if l := &q.lanes[i]; live[i] && !l.discarded {
-						if writesDepth {
-							setDepth(&sampleCovered[i], &sampleDepth[i], l.depth)
+		qMinY := minY &^ 1
+		bandY, bandRows, bandStep := qMinY, maxY-qMinY+1, maxY-qMinY+1
+		if c.bands > 1 {
+			bandY = (minY/rasterBandRows + bandOffset) * rasterBandRows
+			bandRows = rasterBandRows
+			bandStep = c.bands * rasterBandRows
+		}
+		for ; bandY <= maxY; bandY += bandStep {
+			y0 := max(qMinY, bandY)
+			y1 := min(maxY, bandY+bandRows-1)
+			for qy := y0; qy <= y1; qy += 2 {
+				for qx := minX &^ 1; qx <= maxX; qx += 2 {
+					anyLive := false
+					for i := range live {
+						px, py := qx+(i&1), qy+(i>>1)
+						live[i] = false
+						if px < minX || px > maxX || py < minY || py > maxY {
+							continue
 						}
-						c.writeFragment((qy+(i>>1))*c.targetW+qx+(i&1), &sampleCovered[i], &sampleDepth[i], &l.outs, frontFacing)
+						coveredCount[i], centX[i], centY[i] = cover(px, py, &sampleCovered[i], &sampleDepth[i])
+						if coveredCount[i] == 0 || depthRejects(py*c.targetW+px, &sampleCovered[i], &sampleDepth[i]) {
+							continue
+						}
+						live[i] = true
+						anyLive = true
+					}
+					if !anyLive {
+						continue
+					}
+					for i := range live {
+						l := &q.lanes[i]
+						px, py := qx+(i&1), qy+(i>>1)
+						var fx, fy, w0, w1, w2, depth float32
+						if live[i] {
+							fx, fy, w0, w1, w2, depth = shadeAt(px, py, coveredCount[i], centX[i], centY[i])
+						} else {
+							fx, fy = float32(px)+0.5, float32(py)+0.5
+							w0, w1, w2 = baryAt(fx, fy)
+							depth = clampRange(z0+w1*(z1-z0)+w2*(z2-z0), minD, maxD)
+						}
+						w := weigh(w0, w1, w2, !live[i])
+						interpolate(l.ctx.interpVaryings, &w)
+						l.fragCoord = [4]float32{fx, fy, depth, w.invSum}
+						l.frontFacing = frontFacing
+						l.ctx.helper = !live[i]
+					}
+					q.shade()
+					for i := range live {
+						if l := &q.lanes[i]; live[i] && !l.discarded {
+							if writesDepth {
+								setDepth(&sampleCovered[i], &sampleDepth[i], l.depth)
+							}
+							c.writeFragment((qy+(i>>1))*c.targetW+qx+(i&1), &sampleCovered[i], &sampleDepth[i], &l.outs, frontFacing)
+						}
 					}
 				}
 			}
@@ -3977,34 +4161,41 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2, r0, r1, r2 shadedVertex)
 
 	var sampleCovered [4]bool
 	var sampleDepth [4]float32
-	for py := minY; py <= maxY; py++ {
-		if c.bands > 1 && (py/rasterBandRows)%c.bands != c.band {
-			continue
-		}
-		for px := minX; px <= maxX; px++ {
-			coveredCount, centX, centY := cover(px, py, &sampleCovered, &sampleDepth)
-			if coveredCount == 0 {
-				continue
-			}
-			pixIdx := py*c.targetW + px
-			if depthRejects(pixIdx, &sampleCovered, &sampleDepth) {
-				continue
-			}
-			var fragOuts [maxSoftColorAttachments][4]float32
-			if !skipFragment {
-				fx, fy, w0, w1, w2, depth := shadeAt(px, py, coveredCount, centX, centY)
-				w := weigh(w0, w1, w2, false)
-				interpolate(interpVaryings, &w)
-				outs, fragDepth, discarded := c.runFragment([4]float32{fx, fy, depth, w.invSum}, interpVaryings, frontFacing)
-				if discarded {
+	bandY, bandRows, bandStep := minY, maxY-minY+1, maxY-minY+1
+	if c.bands > 1 {
+		bandY = (minY/rasterBandRows + bandOffset) * rasterBandRows
+		bandRows = rasterBandRows
+		bandStep = c.bands * rasterBandRows
+	}
+	for ; bandY <= maxY; bandY += bandStep {
+		y0 := max(minY, bandY)
+		y1 := min(maxY, bandY+bandRows-1)
+		for py := y0; py <= y1; py++ {
+			for px := minX; px <= maxX; px++ {
+				coveredCount, centX, centY := cover(px, py, &sampleCovered, &sampleDepth)
+				if coveredCount == 0 {
 					continue
 				}
-				fragOuts = outs
-				if writesDepth {
-					setDepth(&sampleCovered, &sampleDepth, fragDepth)
+				pixIdx := py*c.targetW + px
+				if depthRejects(pixIdx, &sampleCovered, &sampleDepth) {
+					continue
 				}
+				var fragOuts [maxSoftColorAttachments][4]float32
+				if !skipFragment {
+					fx, fy, w0, w1, w2, depth := shadeAt(px, py, coveredCount, centX, centY)
+					w := weigh(w0, w1, w2, false)
+					interpolate(interpVaryings, &w)
+					outs, fragDepth, discarded := c.runFragment([4]float32{fx, fy, depth, w.invSum}, interpVaryings, frontFacing)
+					if discarded {
+						continue
+					}
+					fragOuts = outs
+					if writesDepth {
+						setDepth(&sampleCovered, &sampleDepth, fragDepth)
+					}
+				}
+				c.writeFragment(pixIdx, &sampleCovered, &sampleDepth, &fragOuts, frontFacing)
 			}
-			c.writeFragment(pixIdx, &sampleCovered, &sampleDepth, &fragOuts, frontFacing)
 		}
 	}
 }
