@@ -1707,7 +1707,17 @@ func TestFilesErrorNoFileChooser(t *testing.T) {
 	if !errors.Is(err, ErrNoFileChooser) || !errors.Is(err, errors.ErrUnsupported) {
 		t.Fatalf("filesError(NoFileChooser) = %v, want ErrNoFileChooser wrapping ErrUnsupported", err)
 	}
-	if other := filesError("disk full"); errors.Is(other, ErrNoFileChooser) || other.Error() != "disk full" {
+	for _, msg := range []string{
+		driver.NoFilePicker, driver.NoMediaPicker, driver.NoDirectoryPicker,
+		driver.NoSaveDialog, driver.NoFileOpener, driver.NoFileRevealer,
+		driver.NoShareSheet, driver.NoDirectoryPersistence,
+	} {
+		err := filesError(msg)
+		if ErrorCode(err) != CodeUnavailable || !errors.Is(err, errors.ErrUnsupported) || err.Error() != msg {
+			t.Errorf("filesError(%q) = %v (code=%q), want CodeUnavailable wrapping ErrUnsupported", msg, err, ErrorCode(err))
+		}
+	}
+	if other := filesError("disk full"); errors.Is(other, ErrNoFileChooser) || errors.Is(other, errors.ErrUnsupported) || other.Error() != "disk full" {
 		t.Fatalf("filesError(other) = %v, want plain error", other)
 	}
 }

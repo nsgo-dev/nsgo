@@ -121,8 +121,8 @@ domains:
         fallback: Mobile-only status bar, orientation, and App Clip items are safe no-ops; tvOS focus engine drives navigation.
       watchos:
         status: partial
-        notes: SwiftUI host mounts views, text, images, modals, and frame-clock animations within a screen-sized visibility window; native UIKit/AppKit host views (KindNative), status bar, orientation, and web head items are absent.
-        fallback: KindNative and desktop/web-only chrome items are ignored cleanly without panicking; out-of-viewport scroll children are materialized lazily on demand.
+        notes: SwiftUI host mounts views, text, images, modals, SF Symbol native views, and frame-clock animations within a screen-sized visibility window; custom UIKit/AppKit host views (non-symbol KindNative), status bar, orientation, and web head items are absent.
+        fallback: Non-symbol KindNative items report CodeUnavailable wrapping errors.ErrUnsupported, and desktop/web-only chrome items are ignored cleanly without panicking; out-of-viewport scroll children are materialized lazily on demand.
       android:
         status: supported
         notes: Full Android View mounting over the runtime pipe, predictive back preview, status bar, orientation, animations, and native Android View hosting; Apple-only and web-only chrome items are intentional no-ops.
@@ -580,7 +580,7 @@ domains:
       watchos:
         status: unsupported
         notes: watchOS SwiftUI host renders via Core Graphics and exposes no Metal swapchain or shader view.
-        fallback: Env.SupportsGPU is false; KindShader and KindGPU items are ignored cleanly or report GPU unavailable without crashing.
+        fallback: Env.SupportsGPU is false; ItemShader reports CodeUnavailable wrapping errors.ErrUnsupported, while shader transition/input and KindGPU items are clean no-ops.
       android:
         status: supported
         notes: OpenGL ES 3.x (GLSL) powers KindShader and KindGPU (with compute/storage gated by device GLES version).
@@ -642,7 +642,7 @@ domains:
       watchos:
         status: partial
         notes: Supports speech synthesis (AVSpeechSynthesizer, Env.CanSpeak); video views, audio playback engine, PiP, Now Playing, and speech recognition are unavailable.
-        fallback: Env.CanPlayAudio, Env.CanRecognizeSpeech, and Env.CanShowNowPlaying are false; unsupported media items report errors or act as safe no-ops.
+        fallback: Env.CanPlayAudio, Env.CanRecognizeSpeech, and Env.CanShowNowPlaying are false; KindVideo reports *core.MediaError (MediaErrorNoPlayer) wrapping errors.ErrUnsupported, and StartSpeech ends with SpeechUnavailable wrapping errors.ErrUnsupported.
       android:
         status: supported
         notes: Android VideoNode, MediaSession Now Playing, audio playback, speech recognition, and TextToSpeech; Picture in Picture and separate video audio tracks remain partial (tracked in GitHub issues).
@@ -724,7 +724,7 @@ domains:
       watchos:
         status: unsupported
         notes: watchOS provides no system clipboard, file/photo pickers, camera, code scanner, or share sheet.
-        fallback: Env capability flags stay false; file/clipboard requests complete cleanly with unavailable errors.
+        fallback: Env capability flags stay false; file, picker, share, camera, scanner, and error-returning clipboard requests report errors.ErrUnsupported (SetClipboard reports ClipboardFailed, and error-free reads/image picks answer empty).
       android:
         status: partial
         notes: Supports text/image clipboard, SAF file/directory pickers and persisted grants, save preflight, photo and video saving (including content:// SourceURI streaming), camera, code scan, files dropped from other apps (copied to the app's cache) and dragged out to them, and share intents; desktop Quick Look, Reveal/Trash, and screen color picker are absent.

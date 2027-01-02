@@ -559,6 +559,8 @@ type ShareRequest struct {
 
 // Reasons a platform gives when a file service is unavailable.
 const (
+	NoFilePicker   = "this platform has no file picker"
+	NoMediaPicker  = "this platform has no media picker"
 	NoFileOpener   = "this platform opens no files in other apps"
 	NoShareSheet   = "this platform has no share sheet"
 	NoFileRevealer = "this platform has no file manager"

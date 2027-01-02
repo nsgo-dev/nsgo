@@ -277,7 +277,8 @@ func (t *Tree) dispatchVideo(n *node, ev driver.Event) bool {
 		}
 	case driver.EventError:
 		if vn.loadError != nil {
-			call(func() { vn.loadError(&MediaError{Message: ev.Text, Reason: MediaErrorReason(ev.Index)}) })
+			errVal, _ := ev.Data.(error)
+			call(func() { vn.loadError(&MediaError{Message: ev.Text, Reason: MediaErrorReason(ev.Index), Err: errVal}) })
 		}
 	default:
 		return false
@@ -310,9 +311,13 @@ func (vn *videoNode) events() driver.EventMask {
 type MediaError struct {
 	Message string
 	Reason  MediaErrorReason
+	// Err is the underlying error when one applies, such as errors.ErrUnsupported on targets without a video player.
+	Err error
 }
 
 func (e *MediaError) Error() string { return e.Message }
+
+func (e *MediaError) Unwrap() error { return e.Err }
 
 // MediaErrorReason says why a video failed (MediaError.Reason).
 type MediaErrorReason uint8

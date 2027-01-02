@@ -350,6 +350,14 @@ func (cx *Scope) ReadClipboardImage(done func(img ClipboardImage, ok bool, err e
 		enableService(t, driver.ClipboardImageEnabler.EnableClipboardImages)
 	}
 	cx.readClipboard(driver.ClipboardReadImage, func(ev driver.Event) {
+		if res, ok := ev.Data.(driver.ClipboardResult); ok && res.Err != nil {
+			if errors.Is(res.Err, errors.ErrUnsupported) {
+				done(ClipboardImage{}, false, Unavailable(res.Err.Error()))
+				return
+			}
+			done(ClipboardImage{}, false, res.Err)
+			return
+		}
 		img, _ := ev.Data.(*driver.ClipboardImage)
 		switch {
 		case img == nil:
@@ -922,8 +930,8 @@ type PhotoOptions struct {
 	Quality float32
 }
 
-// ErrNoCamera is TakePhoto's failure where Env.CanTakePhoto is false.
-var ErrNoCamera = errors.New("core: no camera to take a photo with")
+// ErrNoCamera is TakePhoto's failure where Env.CanTakePhoto is false. It carries CodeUnavailable and wraps errors.ErrUnsupported.
+var ErrNoCamera error = Unavailable("core: no camera to take a photo with")
 
 // TakePhoto shows the system's camera for the user to take one photo
 // and calls done with it, a JPEG turned upright and prepared as o says,
@@ -1392,9 +1400,9 @@ func (cx *Scope) saveFile(o SaveOptions, done func(saved bool, path string, err 
 		idiom := cx.Env().idiom.GetUntracked()
 		if (host != OSIOS && host != OSAndroid) || idiom == IdiomWatch || idiom == IdiomTV {
 			if video {
-				answer(false, "", errors.New("video library saving is available on iOS and Android"))
+				answer(false, "", Unavailable("video library saving is available on iOS and Android"))
 			} else {
-				answer(false, "", errors.New("photo library saving is available on iOS and Android"))
+				answer(false, "", Unavailable("photo library saving is available on iOS and Android"))
 			}
 			return
 		}
@@ -1684,15 +1692,15 @@ func (cx *Scope) OpenFile(f SharedFile, done func(opened bool, err error)) {
 	enableService(t, driver.FilePickerEnabler.EnableFilePickers)
 	t.request(cx, driver.MountItem{Kind: driver.ItemOpenFile, Payload: &r}, func(ev driver.Event) {
 		if ev.Text != "" {
-			answer(false, errors.New(ev.Text))
+			answer(false, filesError(ev.Text))
 			return
 		}
 		answer(ev.Finished, nil)
 	})
 }
 
-// ErrNoTrash is what TrashFile answers when the item's volume has no Trash or Recycle Bin, or its Recycle Bin would not keep the item, such as a file larger than the bin on Windows, which leaves the item where it was.
-var ErrNoTrash = errors.New("core: the volume has no trash")
+// ErrNoTrash is what TrashFile answers when the item's volume has no Trash or Recycle Bin, or its Recycle Bin would not keep the item, such as a file larger than the bin on Windows, which leaves the item where it was. It carries CodeUnavailable and wraps errors.ErrUnsupported.
+var ErrNoTrash error = Unavailable("core: the volume has no trash")
 
 // RevealFile is the core's part of desktop.RevealFile, which apps use: it opens the file manager with the file or folder at path selected, and answers an error when the path is missing or the platform has no file manager. Code held to an Access reveals what it allows with AccessOpen.
 func (cx *Scope) RevealFile(path string, done func(error)) {
@@ -1722,11 +1730,11 @@ func (cx *Scope) RevealFile(path string, done func(error)) {
 	enableService(t, driver.FilePickerEnabler.EnableFilePickers)
 	t.request(cx, driver.MountItem{Kind: driver.ItemRevealFile, Payload: &f}, func(ev driver.Event) {
 		if ev.Text != "" {
-			answer(errors.New(ev.Text))
+			answer(filesError(ev.Text))
 			return
 		}
 		if !ev.Finished {
-			answer(errors.New(driver.NoFileRevealer))
+			answer(Unavailable(driver.NoFileRevealer))
 			return
 		}
 		answer(nil)
@@ -2046,10 +2054,16 @@ func StartAgain(args []string) error {
 // ErrNoFileChooser is what PickFiles, PickDirectories, SaveFile and ChooseSaveDestination fail with on a Linux session where GTK's GSettings schemas are not installed, so GTK cannot show its file chooser, and no desktop portal shows one either. Wrapping the app so it finds the schemas, as NixOS's wrapGAppsHook does, or running a portal fixes it.
 var ErrNoFileChooser = &Error{Code: CodeUnavailable, Message: driver.NoFileChooser, Err: errors.ErrUnsupported}
 
-// filesError is the error a file picker or save dialog answered with.
+// filesError is the error a file picker, file action or save dialog answered with.
 func filesError(text string) error {
-	if text == driver.NoFileChooser {
+	switch text {
+	case driver.NoFileChooser:
 		return ErrNoFileChooser
+	case driver.NoFilePicker, driver.NoMediaPicker, driver.NoDirectoryPicker,
+		driver.NoSaveDialog, driver.NoFileOpener, driver.NoFileRevealer,
+		driver.NoShareSheet, driver.NoDirectoryPersistence:
+		return Unavailable(text)
+	default:
+		return errors.New(text)
 	}
-	return errors.New(text)
 }
