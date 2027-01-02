@@ -7,8 +7,9 @@ import UIKit
 public typealias IntentCallback = @convention(c) (Int64, UnsafePointer<CChar>, UnsafePointer<CChar>, UnsafePointer<CChar>) -> Void
 
 @available(iOS 16.0, *)
-struct NSGoIntentError: Error, CustomLocalizedStringResourceConvertible {
+struct NSGoIntentError: Error, LocalizedError, CustomLocalizedStringResourceConvertible {
     let message: String
+    var errorDescription: String? { message }
     var localizedStringResource: LocalizedStringResource { "\(message)" }
 }
 
@@ -19,8 +20,11 @@ enum IntentRuns {
     static var early: [() -> Void] = []
     static var last: Int64 = 0
     static var answers: [Int64: CheckedContinuation<(text: String, failed: Bool), Never>] = [:]
+    // Retain the @_cdecl entry points when NSGoIntents is statically linked with dead-code stripping.
+    private static let exports: (Any, Any) = (nsgoIntentListen, nsgoIntentAnswer)
 
     static func answer(_ id: String, _ values: [String: String]) async -> (text: String, failed: Bool) {
+        _ = exports
         let json = (try? JSONEncoder().encode(values)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         let language = Bundle.main.preferredLocalizations.first ?? ""
         return await withCheckedContinuation { continuation in

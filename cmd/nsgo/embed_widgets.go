@@ -75,7 +75,7 @@ func addEmbeddedWidgets(ctx context.Context, p *project, selected []appleEmbedSl
 	if !p.iosExtension() || len(selected) == 0 {
 		return nil
 	}
-	// The app's own App Intents are its bundle's, which is the host's here.
+	// The app's own App Intents travel in <name>Intents (addEmbeddedIntents) so a host that embeds only widgets does not receive them.
 	app := *p
 	app.Intents = nil
 	p = &app

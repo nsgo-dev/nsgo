@@ -99,6 +99,41 @@ view.register(component: "host.badge") { context in Badge(context) }
 - 点按小组件会用条目的链接打开你的应用，链接要用你自己的 URL scheme；用 `view.send` 转给视图。
 - 用于 Mac Catalyst 时，在应用和小组件扩展 target 上开启 **Mac Catalyst** 与 **App Sandbox**（`ENABLE_APP_SANDBOX = YES`），并将 `NSGO_APP_GROUP[sdk=macosx*]` 设为带团队前缀的 App Group，例如 `$(DEVELOPMENT_TEAM).com.example.host`（不要使用 `$(TeamIdentifierPrefix)`，Xcode 不会在 `Info.plist` 中展开它）。实时活动仅支持 iOS。
 
+### App Intents
+
+应用在 `nsgo.yaml` 中声明了 `intents` 时，iOS 的 `-embed` 构建还会写出 `<Name>Intents`，这是一个本地 Swift Package，导出 `NSGoIntents` 模块及其 `NSGoAppIntents`（`AppIntentsPackage`）。由于 Siri 和快捷指令会以宿主应用的名义展示这些 intent，且一个 iOS 应用只能声明一个 `AppShortcutsProvider`，因此由宿主自行决定包含哪些 intent 以及暴露哪些语音短语：
+
+1. 如果只需要其中的一部分，构建时传入 `-intents`（如 `-intents count,add`），或传入 `-intents none` 省略 `<Name>Intents`。
+2. 在 Xcode 工程中将 `<Name>Intents` 添加为本地 Swift Package，并将 `NSGoIntents` 链接到应用 target。
+3. 在宿主的 `AppIntentsPackage` 中包含 `NSGoAppIntents.self`（若同时嵌入了小组件，则与 `NSGoWidgetIntents.self` 并列），并在宿主自己的 `AppShortcutsProvider` 中为需要 Siri 或聚焦搜索匹配的 intent 指定短语：
+
+   ```swift
+   import AppIntents
+   import NSGoIntents
+
+   @available(iOS 17.0, *)
+   struct HostIntents: AppIntentsPackage {
+   	static var includedPackages: [any AppIntentsPackage.Type] { [NSGoAppIntents.self] }
+   }
+
+   @available(iOS 17.0, *)
+   struct HostShortcuts: AppShortcutsProvider {
+   	static var appShortcuts: [AppShortcut] {
+   		AppShortcut(
+   			intent: NSGoAppIntent_count(),
+   			phrases: ["How many notes are in \(.applicationName)"],
+   			shortTitle: "Count notes",
+   			systemImageName: "number"
+   		)
+   	}
+   }
+   ```
+
+- 请在 `application(_:didFinishLaunchingWithOptions:)` 中调用 `NSGoStart()`，以便后台 intent 启动时在 scene 连接之前注册 `widget.OnIntent`。
+- 每个 intent 的 Swift 类型名为 `NSGoAppIntent_<id>`（其中 `_` 转义为 `__`，`.` 转义为 `_d`，`-` 转义为 `_h`）。
+- 带 `link` 的 intent 会通过该 URL scheme 打开宿主应用；请在宿主的 Info.plist 中声明该 scheme 并通过 `view.send` 转发。
+- 本地化标题和说明打包在独立字符串表 `NSGoIntents.strings` 中，并带有源语言默认值，不会与宿主应用的 `Localizable.strings` 冲突。
+
 ## Android
 
 添加 AAR，并保持原生库解压：

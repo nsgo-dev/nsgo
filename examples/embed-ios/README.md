@@ -38,7 +38,10 @@ any thread. Values cross as JSON: dictionaries, arrays, strings, numbers, boolea
 `preferredStatusBarStyle` and `prefersStatusBarHidden`.
 
 An app with `widgets` also gets `<Name>Widgets`, whose extension a target of the host signs:
-[Embedding](../../docs/public/en/embedding.md#widgets) has the steps.
+[Embedding](../../docs/public/en/embedding.md#widgets) has the steps. An app with `intents`
+gets `<Name>Intents`, a local Swift package exporting `NSGoAppIntents` (`AppIntentsPackage`)
+without an `AppShortcutsProvider` so the host chooses which intents (`-intents`) and phrases
+to expose ([App Intents](../../docs/public/en/embedding.md#app-intents)).
 
 To try it without an Xcode project, compile `main.swift` for the simulator against the
 framework's slice and bundle it with `Info.plist`:

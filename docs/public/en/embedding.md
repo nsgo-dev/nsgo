@@ -99,6 +99,41 @@ For an app with `widgets` or Live Activities, an iOS build also writes `<Name>Wi
 - A tap opens your app with the entry's link, in a URL scheme of yours; pass it on with `view.send`.
 - For Mac Catalyst, enable **Mac Catalyst** and **App Sandbox** (`ENABLE_APP_SANDBOX = YES`) on the app and widget extension targets, and set `NSGO_APP_GROUP[sdk=macosx*]` to a team-prefixed App Group such as `$(DEVELOPMENT_TEAM).com.example.host` (do not use `$(TeamIdentifierPrefix)`, which Xcode leaves empty in `Info.plist`). Live Activities are iOS-only.
 
+### App Intents
+
+For an app with `intents` in `nsgo.yaml`, an iOS `-embed` build writes `<Name>Intents`, a local Swift package exporting `NSGoIntents` and its `NSGoAppIntents` `AppIntentsPackage`. Because Siri and Shortcuts present exposed intents under your app's name, and an iOS app may declare only one `AppShortcutsProvider`, you choose both which intents to include and which Siri phrases to offer:
+
+1. Narrow the exported intents at build time with `-intents` if you want only a subset (`-intents count,add`), or `-intents none` to omit `<Name>Intents` altogether.
+2. Add `<Name>Intents` to your Xcode project as a local Swift package and link the `NSGoIntents` product to your app target.
+3. Include `NSGoAppIntents.self` in your app's `AppIntentsPackage` (beside `NSGoWidgetIntents.self` if you also embed widgets), and add any intents you want Siri or Spotlight to match to your own `AppShortcutsProvider`:
+
+   ```swift
+   import AppIntents
+   import NSGoIntents
+
+   @available(iOS 17.0, *)
+   struct HostIntents: AppIntentsPackage {
+   	static var includedPackages: [any AppIntentsPackage.Type] { [NSGoAppIntents.self] }
+   }
+
+   @available(iOS 17.0, *)
+   struct HostShortcuts: AppShortcutsProvider {
+   	static var appShortcuts: [AppShortcut] {
+   		AppShortcut(
+   			intent: NSGoAppIntent_count(),
+   			phrases: ["How many notes are in \(.applicationName)"],
+   			shortTitle: "Count notes",
+   			systemImageName: "number"
+   		)
+   	}
+   }
+   ```
+
+- Call `NSGoStart()` in `application(_:didFinishLaunchingWithOptions:)` so background intent launches register `widget.OnIntent` before a scene connects.
+- Each intent's Swift type is `NSGoAppIntent_<id>` (with `_` escaped as `__`, `.` as `_d`, and `-` as `_h`).
+- An intent with a `link` opens your app with that URL scheme; register the scheme in your host's Info.plist and forward it to `view.send`.
+- Localized intent titles and descriptions are bundled in the package's `NSGoIntents.strings` table with source-language defaults so they never collide with your app's `Localizable.strings`.
+
 ## Android
 
 Add the AAR and keep native libraries extracted:

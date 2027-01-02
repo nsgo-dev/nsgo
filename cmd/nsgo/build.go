@@ -46,6 +46,9 @@ func buildAll(ctx context.Context, p *project) error {
 	if len(p.buildSlices) > 0 && !p.buildEmbed {
 		return errors.New("-slices needs -embed")
 	}
+	if len(p.buildIntents) > 0 && !p.buildEmbed {
+		return errors.New("-intents needs -embed")
+	}
 	if p.buildEmbed {
 		if p.androidChannel != "" {
 			return errors.New("-android-channel cannot be used with -embed")
@@ -55,6 +58,9 @@ func buildAll(ctx context.Context, p *project) error {
 		}
 		if len(p.buildSlices) > 0 && !slices.Contains(buildTargets, "ios") && !slices.Contains(buildTargets, "tvos") {
 			return errors.New("-slices needs an ios or tvos target")
+		}
+		if len(p.buildIntents) > 0 && !slices.Contains(buildTargets, "ios") {
+			return errors.New("-intents needs an ios target")
 		}
 	} else if p.channel() == channelStore {
 		buildTargets = universalStoreTargetsFor(buildTargets, p.androidChannel == "")

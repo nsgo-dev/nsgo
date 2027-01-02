@@ -1,0 +1,10 @@
+name: IntentDemo
+id: dev.nsgo.test.embedintents
+version: 1.0.0
+intents:
+  - id: greet
+    title: Greet someone
+    parameters:
+      - {name: name, title: "Who?"}
+  - id: skipped
+    title: Skipped intent

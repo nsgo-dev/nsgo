@@ -95,7 +95,9 @@ type project struct {
 	buildAll     bool
 	buildDynamic bool
 	// buildSlices are the Apple slices -embed builds (-slices), empty for all.
-	buildSlices            []string
+	buildSlices []string
+	// buildIntents are the nsgo.yaml intent IDs -embed emits (-intents), empty for all.
+	buildIntents           []string
 	buildDevice, buildTeam string
 	// androidChannel is build's -android-channel flag ("all", a single name, or comma-separated names).
 	androidChannel string
