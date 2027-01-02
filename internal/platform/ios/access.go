@@ -351,15 +351,16 @@ func (v *view) announceActiveDescendant(prevActive driver.NodeID) {
 	}
 }
 
-// keepVoiceOver has VoiceOver keep to a dialog while it shows, unless something shows above the newest modal, which VoiceOver would then not reach: coverAccessibility hides what that modal covers.
+// keepVoiceOver confines VoiceOver to a dialog or a modal overlay unless
+// something shows above the newest modal. Then coverAccessibility hides
+// the page and leaves what is above the modal within reach.
 func (v *view) keepVoiceOver() {
-	p, s := v.viewProps(), v.surface
-	modal := p.Role == driver.RoleDialog || p.Role == driver.RoleAlertDialog
-	if s != nil {
-		if modal && !slices.Contains(s.axDialogs, v) {
-			s.axDialogs = append(s.axDialogs, v)
+	modal := v.viewProps().VoiceOverModal()
+	if s := v.surface; s != nil {
+		if modal && !slices.Contains(s.axModals, v) {
+			s.axModals = append(s.axModals, v)
 		}
-		modal = modal && !s.axTopped
+		modal = modal && !s.axTopped && !v.axHidden
 	}
 	if modal == v.axModal {
 		return
@@ -374,6 +375,8 @@ func (v *view) keepVoiceOver() {
 
 // coverAccessibility hides the views the newest modal shown covers, and all in them, from VoiceOver, and shows those no modal covers any longer. What is above the modal, such as a sheet the page opened over it, stays.
 func (s *surface) coverAccessibility() {
+	// An overlay can come and go without a single presented modal.
+	s.axModals = slices.DeleteFunc(s.axModals, func(v *view) bool { return s.views[v.id] != v })
 	if len(s.modals) == 0 && len(s.axCovers) == 0 && !s.axTopped {
 		return
 	}
@@ -415,9 +418,8 @@ func (s *surface) coverAccessibility() {
 			v.updateAccessibility()
 		}
 	}
-	s.axDialogs = slices.DeleteFunc(s.axDialogs, func(v *view) bool { return s.views[v.id] != v })
 	if s.axTopped != topped {
-		for _, v := range s.axDialogs {
+		for _, v := range s.axModals {
 			v.keepVoiceOver()
 		}
 	}

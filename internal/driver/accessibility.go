@@ -213,6 +213,12 @@ func (c AccessibilityCurrent) String() string {
 	return ""
 }
 
+// VoiceOverModal reports whether VoiceOver should keep to this view while
+// it is on top. An option sheet has no dialog role.
+func (p *ViewProps) VoiceOverModal() bool {
+	return p.AccessModal || p.Role == RoleDialog || p.Role == RoleAlertDialog
+}
+
 // HasAction reports whether p offers the action named name.
 func (p *ViewProps) HasAction(name string) bool {
 	for _, a := range p.ActionList() {

@@ -33,6 +33,9 @@ func TestAPageSheetOverADialogStaysWithVoiceOver(t *testing.T) {
 		}
 	}
 	check("dialog", accessHidden, accessModal, accessModal)
+	if got := accessCoverOf(root).flags(page, accessModal); got != accessHidden {
+		t.Errorf("sheet under a dialog has flags %b, want hidden only", got)
+	}
 	sheet.ownStyle().Hidden = false
 	check("sheet over it", accessHidden, 0, 0)
 	dialog.ownStyle().Hidden = true

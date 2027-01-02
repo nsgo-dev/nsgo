@@ -77,6 +77,14 @@ func TestSheetContentsAreAccessibilityElements(t *testing.T) {
 				checkVoiceOverReaches(t, inside, app.Find(inside))
 			}
 			if tt.role == core.RoleNone {
+				// The overlay beside the page, not the panel inside it, confines VoiceOver.
+				layer := app.Find(tt.inside[0])
+				for layer.Parent != nil && layer.Parent.Parent != nil {
+					layer = layer.Parent
+				}
+				if !layer.Props.AccessModal || layer.Props.Role != core.RoleNone {
+					t.Errorf("option sheet has modal %v and role %v, want modal without a role", layer.Props.AccessModal, layer.Props.Role)
+				}
 				return
 			}
 			// A panel with a role still announces it.

@@ -343,6 +343,9 @@ type Layer struct {
 	LaidOut func()
 	// Layer styles the overlay holding the backdrop and the panel.
 	Layer parts.Part
+	// AccessibilityModal keeps VoiceOver in the whole layer. Only the
+	// overlay is a sibling of the page the backdrop covers.
+	AccessibilityModal bool
 	// Bounds, when set, confines the layer overlay (both backdrop and panel)
 	// to the returned frame in its overlay host, clipping the sliding panel
 	// to that frame and adjusting bottom keyboard lift for its bottom offset.
@@ -568,6 +571,7 @@ func (l Layer) Node() core.Node {
 			}
 		}
 		return core.Overlay{Class: l.Layer.Class, Style: layerStyle, StyleFunc: layerStyleFn,
-			PointerEvents: core.PointerEventsBoxNone, OnCancel: l.Cancel, Closing: m.closing.Get, Children: []core.Node{backdrop, panel}}
+			AccessibilityModal: l.AccessibilityModal,
+			PointerEvents:      core.PointerEventsBoxNone, OnCancel: l.Cancel, Closing: m.closing.Get, Children: []core.Node{backdrop, panel}}
 	}}
 }

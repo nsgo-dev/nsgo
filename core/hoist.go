@@ -518,7 +518,8 @@ func (t *Tree) mountOverlay(cx *Scope, parent *node, o Overlay) {
 			}
 		})
 	}
-	n.setProps(driver.ViewProps{Role: o.Role, Label: o.Label, Description: o.AccessibilityDescription, TestID: o.TestID, PointerEvents: o.PointerEvents})
+	n.setProps(driver.ViewProps{Role: o.Role, Label: o.Label, Description: o.AccessibilityDescription,
+		AccessModal: o.AccessibilityModal, TestID: o.TestID, PointerEvents: o.PointerEvents})
 	t.setDescribedBy(n, o.DescribedBy)
 	t.bindAccessibility(cx, n, a11y{labelFunc: o.LabelFunc, descriptionFunc: o.AccessibilityDescriptionFunc, hidden: o.AccessibilityElementsHidden})
 	if focusable := o.Focusable; focusable != nil {

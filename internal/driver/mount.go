@@ -1609,7 +1609,9 @@ type ViewProps struct {
 	// ElementsHidden hides the view and its subtree from assistive
 	// technology.
 	ElementsHidden bool
-	LiveRegion     LiveRegion
+	// AccessModal keeps VoiceOver in an overlay independently of its role.
+	AccessModal bool
+	LiveRegion  LiveRegion
 	// Orientation is the axis the element runs along, as a slider's.
 	Orientation AccessibilityOrientation
 	// Actions are the actions offered to assistive technology, reported

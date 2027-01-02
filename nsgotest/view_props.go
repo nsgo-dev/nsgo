@@ -77,7 +77,9 @@ type ViewProps struct {
 	// ElementsHidden hides the view and its subtree from assistive
 	// technology.
 	ElementsHidden bool
-	LiveRegion     core.LiveRegion
+	// AccessModal records core.Overlay.AccessibilityModal.
+	AccessModal bool
+	LiveRegion  core.LiveRegion
 	// Orientation is the axis the element runs along, as a slider's.
 	Orientation core.AccessibilityOrientation
 	// Actions are the actions offered to assistive technology, reported
@@ -227,6 +229,7 @@ func viewProps(p driver.ViewProps) ViewProps {
 		Document:         document,
 		Accessible:       p.Accessible,
 		ElementsHidden:   p.ElementsHidden,
+		AccessModal:      p.AccessModal,
 		LiveRegion:       p.LiveRegion,
 		Orientation:      p.Orientation,
 		Actions:          actions,
@@ -292,6 +295,7 @@ func (p ViewProps) driverProps() driver.ViewProps {
 		Document:         p.Document,
 		Accessible:       p.Accessible,
 		ElementsHidden:   p.ElementsHidden,
+		AccessModal:      p.AccessModal,
 		LiveRegion:       p.LiveRegion,
 		Orientation:      p.Orientation,
 		Actions:          p.Actions,

@@ -432,7 +432,7 @@ func (d dropdown) node(cx *core.Scope) core.Node {
 			}
 			return s
 		}
-		return sheet.Layer{Motion: m, Side: core.PlaceBottom, Backdrop: d.frame.backdrop,
+		return sheet.Layer{Motion: m, Side: core.PlaceBottom, Backdrop: d.frame.backdrop, AccessibilityModal: true,
 			BackdropPress: func() { d.dismiss(ReasonBackdropPress) }, Cancel: func() { d.dismiss(ReasonCancel) },
 			Panel: parts.Part{Class: panel.Class, Fn: place}, PanelRef: d.panel, Content: d.lazyContent(true)}.Node()
 	}

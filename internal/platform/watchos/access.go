@@ -53,7 +53,7 @@ func watchAccessOfIn(kind driver.ViewKind, p *driver.ViewProps, events driver.Ev
 	if p.Disabled || inputDisabled {
 		a.flags |= accessDisabled
 	}
-	if p.Role == driver.RoleDialog || p.Role == driver.RoleAlertDialog {
+	if p.VoiceOverModal() {
 		a.flags |= accessModal
 	}
 	a.label = p.Label

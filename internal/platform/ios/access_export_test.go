@@ -26,11 +26,8 @@ func ViewAccessibilityForTest(testID string) (label string, exposed, ok bool) {
 					(p != v.native && objc.Send[bool](p, sel("isAccessibilityElement"))) {
 					return
 				}
-				beside := p.Send(selSuperview).Send(sel("subviews"))
-				for i := range objc.Send[uint](beside, sel("count")) {
-					if b := beside.Send(sel("objectAtIndex:"), i); b != p && objc.Send[bool](b, sel("accessibilityViewIsModal")) {
-						return
-					}
+				if hasModalSibling(p) {
+					return
 				}
 			}
 			exposed = true
@@ -38,6 +35,16 @@ func ViewAccessibilityForTest(testID string) (label string, exposed, ok bool) {
 		}
 	})
 	return
+}
+
+func hasModalSibling(view objc.ID) bool {
+	beside := view.Send(selSuperview).Send(sel("subviews"))
+	for i := range objc.Send[uint](beside, sel("count")) {
+		if b := beside.Send(sel("objectAtIndex:"), i); b != view && objc.Send[bool](b, sel("accessibilityViewIsModal")) {
+			return true
+		}
+	}
+	return false
 }
 
 // DocumentAccessForTest reads a custom editor's field, as VoiceOver does, by its input's testID: its value, its selection, the boxes of the document's units from to to through the field's text input responder, and the frame of the view with textID, all in the field's coordinates.
@@ -126,7 +133,7 @@ func walkAccessibility(obj objc.ID, visit func(objc.ID) bool) bool {
 		return true
 	}
 	isView := objc.Send[bool](obj, sel("isKindOfClass:"), objc.ID(apple.Class("UIView")))
-	if isView && (objc.Send[bool](obj, sel("isHidden")) || objc.Send[bool](obj, sel("accessibilityElementsHidden"))) {
+	if isView && (objc.Send[bool](obj, sel("isHidden")) || objc.Send[bool](obj, sel("accessibilityElementsHidden")) || hasModalSibling(obj)) {
 		return true
 	}
 	if objc.Send[bool](obj, sel("isAccessibilityElement")) {

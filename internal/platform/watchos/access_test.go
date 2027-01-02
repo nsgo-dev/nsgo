@@ -148,10 +148,12 @@ func TestWatchAccessUpdatesHiddenAndNonAccessible(t *testing.T) {
 		t.Fatalf("plain text access = %+v", plain)
 	}
 
-	// Dialog container keeps children accessible (element=false) and sets modal.
-	dlg := watchAccessOf(driver.KindView, &driver.ViewProps{Role: driver.RoleDialog, Label: "Confirm"}, 0, "", false)
-	if dlg.flags&accessElement != 0 || dlg.flags&accessModal == 0 {
-		t.Fatalf("dialog flags = %#x, want modal and non-element", dlg.flags)
+	// Modal containers leave their children accessible, with or without a dialog role.
+	for _, p := range []driver.ViewProps{{Role: driver.RoleDialog, Label: "Confirm"}, {Role: driver.RoleAlertDialog}, {AccessModal: true}} {
+		a := watchAccessOf(driver.KindView, &p, 0, "", false)
+		if a.flags&accessElement != 0 || a.flags&accessModal == 0 {
+			t.Errorf("role %v: flags = %#x, want modal and non-element", p.Role, a.flags)
+		}
 	}
 }
 

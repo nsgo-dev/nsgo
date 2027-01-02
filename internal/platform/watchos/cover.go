@@ -44,12 +44,13 @@ func accessCoverOf(root *watchNode) accessCover {
 	return c
 }
 
-// flags returns n's access flags under c: hidden when the modal covers it, and, while something shows above the modal, no dialog VoiceOver keeps to, as it would not reach that.
+// A covered sheet must not keep VoiceOver from the dialog above it.
+// While something shows above the dialog, leave both within reach.
 func (c accessCover) flags(n *watchNode, flags uint8) uint8 {
 	if c.covered[n] {
 		flags |= accessHidden
 	}
-	if c.topped {
+	if c.topped || flags&accessHidden != 0 {
 		flags &^= accessModal
 	}
 	return flags

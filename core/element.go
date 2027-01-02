@@ -1561,7 +1561,11 @@ type Overlay struct {
 	AccessibilityDescription     string
 	AccessibilityDescriptionFunc func() string
 	AccessibilityElementsHidden  func() bool
-	TestID                       string
+	// AccessibilityModal keeps VoiceOver within the overlay on iOS, tvOS
+	// and watchOS without giving it a dialog role. This is the core's part
+	// of base's option sheets.
+	AccessibilityModal bool
+	TestID             string
 }
 
 // Render implements Node.

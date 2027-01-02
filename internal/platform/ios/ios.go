@@ -391,9 +391,9 @@ type surface struct {
 	// modals are those shown, oldest first; topmostCaptures are input-capturing Topmost overlays shown, oldest first; focusScope is the active capture overlay or modal (on an Apple TV); focused is the explicitly focused view, or tvOS focus engine's, and focusBack the one to give it back to as a scope goes.
 	modals, topmostCaptures        []*view
 	focusScope, focused, focusBack *view
-	// axCovers are the outermost views the newest modal covers, axDialogs those with a dialog's role, and axTopped whether something shows above that modal (coverAccessibility).
-	axCovers, axDialogs []*view
-	axTopped            bool
+	// axCovers are the outermost views the newest modal covers, axModals the dialogs and overlays that keep VoiceOver inside, and axTopped whether something shows above that modal (coverAccessibility).
+	axCovers, axModals []*view
+	axTopped           bool
 	// treeOrders are the children's ids in the tree's order of the views whose children stack in another (driver.ItemTreeOrder), kept off view, which most never need.
 	treeOrders map[*view][]driver.NodeID
 	// nativeFocus is the native view whose component holds the keyboard focus, in its view or, nativeHanded, in a view of its own; nativeHanding is the one whose component moves the focus in now (nativefocus.go).

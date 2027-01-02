@@ -99,6 +99,71 @@ func TestVoiceOverReachesAPageSheetOverADialog(t *testing.T) {
 	}
 }
 
+// An option sheet keeps VoiceOver off the page until it closes, including when the page opens it over a dialog (#7003).
+func TestVoiceOverStaysInAnOptionSheet(t *testing.T) {
+	const wait = 5 * time.Second
+	var open *core.Signal[string]
+	var dialog *core.Signal[bool]
+	box := core.Style{Width: core.Pt(160), Height: core.Pt(44)}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		open = core.NewSignal(cx, "")
+		dialog = core.NewSignal(cx, false)
+		items := func() []base.SelectItem { return []base.SelectItem{{Value: "red", Title: "Red"}} }
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+			base.Button{TestID: "page", Label: "Page", Style: box},
+			base.Dialog{Open: dialog.Get, Children: []core.Node{base.Button{TestID: "inside", Label: "Inside", Style: box}}},
+			base.Select{Open: func() bool { return open.Get() == "select" }, Presentation: base.PresentSheet,
+				Items: items, ItemStyle: box, Trigger: core.Text{Content: "Color"}},
+			base.Combobox{Open: func() bool { return open.Get() == "combobox" }, Presentation: base.PresentSheet,
+				Items: items, ItemStyle: box},
+			base.DatePicker{Open: func() bool { return open.Get() == "date" }, Presentation: base.PresentSheet,
+				Presets: []base.DatePreset{{Label: "Today"}}, PresetStyle: box, Trigger: core.Text{Content: "Date"}},
+		}}
+	})
+	waitFor := func(label string, want bool) {
+		t.Helper()
+		app.WaitUntil(wait, func() bool { return slices.Contains(ios.AccessibilityLabelsForTest(), label) == want })
+	}
+	checkPage := func(when string) {
+		t.Helper()
+		if _, exposed, ok := ios.ViewAccessibilityForTest("page"); !ok || exposed {
+			t.Errorf("%s: page button mounted %v, exposed %v, want mounted but hidden", when, ok, exposed)
+		}
+	}
+	waitFor("Page", true)
+	for _, tc := range []struct{ name, option string }{{"select", "Red"}, {"combobox", "Red"}, {"date", "Today"}} {
+		app.Post(func() { open.Set(tc.name) })
+		waitFor(tc.option, true)
+		checkPage(tc.name)
+		app.Post(func() { open.Set("") })
+		waitFor(tc.option, false)
+		waitFor("Page", true)
+	}
+
+	app.Post(func() { dialog.Set(true) })
+	waitFor("Inside", true)
+	checkPage("dialog")
+	app.Post(func() { open.Set("select") })
+	waitFor("Red", true)
+	checkPage("sheet over dialog")
+	app.Post(func() { open.Set("") })
+	waitFor("Red", false)
+	waitFor("Inside", true)
+	checkPage("sheet closed")
+	app.Post(func() { dialog.Set(false) })
+	waitFor("Page", true)
+
+	// If a dialog opens last, a covered sheet must not hide it.
+	app.Post(func() { open.Set("select") })
+	waitFor("Red", true)
+	app.Post(func() { dialog.Set(true) })
+	waitFor("Inside", true)
+	waitFor("Red", false)
+	app.Post(func() { dialog.Set(false) })
+	waitFor("Red", true)
+	checkPage("dialog closed")
+}
+
 // VoiceOver finds the options of a select that shows as a sheet, and activating one selects it; a sheet with a role and a label is a container of what it holds that keeps its label (#6882).
 func TestVoiceOverReachesWhatASheetHolds(t *testing.T) {
 	const wait = 5 * time.Second
