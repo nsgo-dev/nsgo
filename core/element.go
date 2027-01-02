@@ -201,6 +201,13 @@ type View struct {
 	// goes on past that moves the pan. Other platforms leave the drag to the
 	// scroll view.
 	PanScrollHandoff bool
+	// PanScrollHandoffUp, with PanScrollHandoff, also hands upward vertical
+	// drags directly to the pan instead of scrolling the inner scroll view,
+	// so a collapsed sheet can expand 1:1 with the finger before handing
+	// upward drags to the list once expanded. PanScrollHandoffUpFunc updates
+	// it reactively without remounting the view or its children.
+	PanScrollHandoffUp     bool
+	PanScrollHandoffUpFunc func() bool
 	// OnPinch follows a two-finger pinch (a trackpad's on desktops);
 	// OnRotation a two-finger rotation.
 	OnPinch    func(GestureEvent)

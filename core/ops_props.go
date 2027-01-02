@@ -84,6 +84,7 @@ const (
 	epResponder
 	epPanActivation
 	epPanScrollHandoff
+	epPanScrollHandoffUp
 	epPanValues
 	epPinchValue
 	epRotationValue
@@ -359,6 +360,9 @@ func PropPanActivation(pa PanActivation) ElementProp {
 }
 func PropPanScrollHandoff(v bool) ElementProp {
 	return ElementProp{kind: epPanScrollHandoff, num: boolNum(v)}
+}
+func PropPanScrollHandoffUp(v bool) ElementProp {
+	return ElementProp{kind: epPanScrollHandoffUp, num: boolNum(v)}
 }
 func PropPanValues(xy AnimatedXY) ElementProp { return ElementProp{kind: epPanValues, val: xy} }
 func PropPinchValue(v *AnimatedValue) ElementProp {
@@ -1492,6 +1496,13 @@ func (t *Tree) applyElementProp(cx *Scope, n *node, prop ElementProp) elemDirty 
 			return 0
 		}
 		n.ownProps().PanScrollHandoff = v
+		return edTouch
+	case epPanScrollHandoffUp:
+		v := prop.num != 0
+		if n.props.PanScrollHandoffUp == v {
+			return 0
+		}
+		n.ownProps().PanScrollHandoffUp = v
 		return edTouch
 	case epPanValues:
 		xy, _ := prop.val.(AnimatedXY)
