@@ -1330,23 +1330,28 @@ func TestBulkDetachPreservesOrderAndModals(t *testing.T) {
 	}
 }
 
-// A spring says how long it runs by its Response, with no Duration, and moves a frame over the time it takes to settle.
+// A spring says how long it runs by its Response, with no Duration, and moves a frame by physics on the frame clock rather than a CSS transition.
 func TestLayoutSpringWithoutDurationMovesFrame(t *testing.T) {
 	spring := &driver.LayoutTransition{Curve: driver.LayoutSpring, Response: 250 * time.Millisecond, DampingRatio: 0.4}
-	want, _ := json.Marshal([]any{2, layoutTransitionCSS(spring)})
 	m, h := mounted()
 	h.batches = nil
 	moved := frame(2, 50, 0, 10, 10)
 	moved.Payload = spring
 	m.mount(&driver.MountBatch{Items: []driver.MountItem{moved}})
-	if tr := h.ops("tr"); len(tr) != 1 || tr[0] != string(want) {
-		t.Fatalf("tr = %v, want %s", tr, want)
+	if tr := h.ops("tr"); len(tr) != 0 {
+		t.Fatalf("tr = %v, want no CSS transition for LayoutSpring", tr)
 	}
-	// The next plain frame ends it.
+	if len(m.layoutMotions) != 1 || !m.ticking {
+		t.Fatalf("layoutMotions = %d, ticking = %v; want active spring on frame clock", len(m.layoutMotions), m.ticking)
+	}
+	// The next plain frame ends it and snaps directly to the target frame.
 	h.batches = nil
 	m.mount(&driver.MountBatch{Items: []driver.MountItem{frame(2, 0, 0, 10, 10)}})
-	if tr := h.ops("tr"); len(tr) != 1 || tr[0] != `[2,""]` {
-		t.Fatalf("tr after a plain frame = %v", tr)
+	if len(m.layoutMotions) != 0 {
+		t.Fatalf("layoutMotions after a plain frame = %d, want 0", len(m.layoutMotions))
+	}
+	if f := h.ops("f"); len(f) != 1 || f[0] != "[2,0,0,10,10]" {
+		t.Fatalf("f after a plain frame = %v, want [2,0,0,10,10]", f)
 	}
 }
 
@@ -1435,9 +1440,12 @@ func TestFrameContinuesLayoutTransition(t *testing.T) {
 	spring := &driver.LayoutTransition{Curve: driver.LayoutSpring, Response: 250 * time.Millisecond, DampingRatio: 0.4}
 	moving.Frame.Origin.X, moving.Payload = 300, spring
 	apply(moving)
-	now = now.Add(100 * time.Millisecond)
-	want, _ := json.Marshal([]any{1, layoutTransitionCSS(&driver.LayoutTransition{Curve: driver.LayoutEaseOut, Duration: spring.End() - 100*time.Millisecond})})
-	if op := apply(goesOn(320)); op != string(want) {
-		t.Errorf("a continued spring's transition = %s, want the time left, %s", op, want)
+	m.tick(16 * time.Millisecond)
+	m.tick(64 * time.Millisecond)
+	if op := apply(goesOn(320)); op != "" {
+		t.Errorf("a continued spring emitted CSS transition %s, want physics redirect with no CSS tr", op)
+	}
+	if len(m.layoutMotions) != 1 || m.view(1).layoutMotion.Target().Origin.X != 320 {
+		t.Fatalf("continued spring motion = %+v, want active redirect toward x=320", m.view(1).layoutMotion)
 	}
 }
