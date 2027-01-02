@@ -167,6 +167,7 @@ var itemNames = map[ItemKind]string{
 	ItemCancelDrag:        "cancel-drag",
 	ItemEditCommand:       "edit-command",
 	ItemAppIcon:           "app-icon",
+	ItemReadAppIcon:       "read-app-icon",
 	ItemCommitComposition: "commit-composition",
 	ItemTreeOrder:         "tree-order",
 	ItemPickMedia:         "pick-media",
@@ -219,7 +220,7 @@ func (it *MountItem) TraceLine() string {
 		}
 		fmt.Fprintf(&b, " %q", text)
 	case ItemTitle, ItemAnnounce, ItemAccessibilityLabel,
-		ItemOpenURL, ItemInputSource, ItemKeepImage, ItemReleaseImage:
+		ItemOpenURL, ItemInputSource, ItemKeepImage, ItemReleaseImage, ItemReadAppIcon:
 		fmt.Fprintf(&b, " %q", it.Value)
 	case ItemViewProps:
 		if p := it.ViewProps; p.TestID != "" || p.Label != "" {

@@ -68,6 +68,7 @@ var (
 	linuxBiometricClose    driver.Service[func(*window)]
 	linuxAppIcon           driver.Service[func([]byte) bool]
 	linuxAppIconApply      driver.Service[func(*window)]
+	linuxAppIconReads      driver.Service[func(*window, string, uint32)]
 
 	linuxNotifyCBOnce    sync.Once
 	linuxQuickLookCBOnce sync.Once
@@ -301,4 +302,9 @@ func (*window) EnableBiometric() {
 func (*window) EnableAppIcon() {
 	linuxAppIcon.Enable(setAppIcon)
 	linuxAppIconApply.Enable((*window).applyRunningAppIcon)
+}
+
+// EnableAppIconRead implements driver.AppIconReadEnabler.
+func (*window) EnableAppIconRead() {
+	linuxAppIconReads.Enable((*window).readAppIcon)
 }

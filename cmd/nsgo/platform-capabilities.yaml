@@ -774,6 +774,7 @@ domains:
       - ItemTrayMenu
       - ItemDock
       - ItemAppIcon
+      - ItemReadAppIcon
       - ItemDockMenu
       - ItemSetLaunchAtLogin
       - ItemLaunchAtLogin

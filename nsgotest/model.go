@@ -1651,6 +1651,15 @@ func (a *App) apply(b *driver.MountBatch) {
 			a.post(driver.Event{Kind: driver.EventIdleTime, Count: it.Count, Duration: d, Finished: ok})
 		case driver.ItemWatchIdle:
 			a.watchIdle(it.Count, it.On, it.Time)
+		case driver.ItemReadAppIcon:
+			owner := a
+			if owner.owner != nil {
+				owner = owner.owner
+			}
+			owner.AppIconRequests = append(owner.AppIconRequests, it.Value)
+			if a.target == nil {
+				a.post(owner.readAppIcon(it.Count, it.Value))
+			}
 		case driver.ItemSetLaunchAtLogin:
 			// Nothing answers it: the app asks afterwards.
 			a.answerer(it.Count)

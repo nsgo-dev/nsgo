@@ -527,6 +527,22 @@ const (
 	ItemWatchIdle
 	// ItemSignInWithGoogle requests a Google ID token via Credential Manager (GoogleSignIn); the platform answers with EventSignInWithGoogle carrying Count and Data a *GoogleSignInAnswer. Sent only where the environment says SignInWithGoogle.
 	ItemSignInWithGoogle
+	// ItemReadAppIcon asks the desktop platform to extract the icon of the
+	// application identified by Value (as FrontmostAppInfo.ID reports it) as PNG
+	// bytes; the platform answers with EventAppIcon carrying Count. Core sends
+	// it only on macOS, Windows and Linux (non-simulated).
+	ItemReadAppIcon
+)
+
+// DefaultAppIconSize is the target edge length in pixels for extracted
+// application icons (ItemReadAppIcon).
+const DefaultAppIconSize = 128
+
+// AppIconNotFound and AppIconUnsupported are stable codes carried in
+// EventAppIcon.Text when an application icon cannot be extracted.
+const (
+	AppIconNotFound    = "not_found"
+	AppIconUnsupported = "unsupported"
 )
 
 // EditAction is an editing action of an input's edit menus (ItemEditMenu, EventEditAction, ItemEditCommand), and a bitmask of them, such as the actions an input's EventContextMenu reports it can take.

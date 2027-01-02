@@ -95,6 +95,7 @@ var (
 	trayMenus           driver.Service[func(*surface, uint32, []driver.MenuEntry, uint32)]
 	trayRemoves         driver.Service[func()]
 	trayShows           driver.Service[func(*tray, *surface)]
+	appIconReads        driver.Service[func(*surface, string, uint32)]
 )
 
 // EnableImageSizes implements driver.ImageSizeEnabler.
@@ -378,6 +379,9 @@ func (*surface) EnableOffscreen() {
 
 // EnableAlerts implements driver.AlertEnabler.
 func (*surface) EnableAlerts() { alerts.Enable((*surface).alert) }
+
+// EnableAppIconRead implements driver.AppIconReadEnabler.
+func (*surface) EnableAppIconRead() { appIconReads.Enable((*surface).readAppIcon) }
 
 func (s *surface) releasePointerIfLocked(report bool) {
 	if release, ok := pointerLockReleases.Get(); ok {

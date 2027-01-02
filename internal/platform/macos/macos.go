@@ -3888,6 +3888,13 @@ func (s *surface) apply(b *driver.MountBatch) {
 			data, _ := it.Data().([]byte)
 			setAppIcon(data)
 			continue
+		case driver.ItemReadAppIcon:
+			if fn, ok := appIconReads.Get(); ok {
+				fn(s, it.Value, it.Count)
+			} else {
+				s.engine.Dispatch(driver.Event{Kind: driver.EventAppIcon, Count: it.Count, Text: driver.AppIconUnsupported})
+			}
+			continue
 		case driver.ItemSetLaunchAtLogin:
 			setLaunchAtLogin(it.On)
 			continue

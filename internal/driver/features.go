@@ -178,6 +178,12 @@ type ImageSizeEnabler interface {
 	EnableImageSizes()
 }
 
+// AppIconReadEnabler is implemented by backends whose application icon lookup
+// (ItemReadAppIcon) links on demand.
+type AppIconReadEnabler interface {
+	EnableAppIconRead()
+}
+
 // MenuIconEnabler is implemented by backends whose menu items' icons (MenuEntry.Icon) decode through code that links on demand.
 type MenuIconEnabler interface {
 	EnableMenuIcons()

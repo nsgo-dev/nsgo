@@ -126,6 +126,7 @@ var gated = map[string]service{
 	"DeleteWebsiteDataStore":        serviceWebCookies,
 	"FrontmostApp":                  serviceFrontmostApp,
 	"CanReadFrontmostApp":           serviceFrontmostApp,
+	"AppIcon":                       serviceFrontmostApp,
 	"IdleTime":                      serviceIdleTime,
 	"CanReadIdleTime":               serviceIdleTime,
 	"WatchIdle":                     serviceIdleTime,

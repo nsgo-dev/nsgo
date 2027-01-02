@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"image/png"
+	"io/fs"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -48,6 +49,111 @@ func TestSetAppIcon(t *testing.T) {
 	}
 	if err := driver.ValidateItem(items[0]); err != nil {
 		t.Error(err)
+	}
+}
+
+type appIconEnablerText struct {
+	ApproxTextEngine
+	enabled int
+}
+
+func (e *appIconEnablerText) EnableAppIconRead() { e.enabled++ }
+
+func TestReadAppIcon(t *testing.T) {
+	enabler := &appIconEnablerText{}
+	root := NewRoot(RootOptions{Post: func(fn func()) { fn() }})
+	defer root.Dispose()
+	tree := NewTree(root, enabler)
+	var cx *Scope
+	tree.Mount(func(c *Scope) Node {
+		cx = c
+		return View{}
+	})
+	tree.SetEnvironment(Environment{OS: OSMacOS, Idiom: IdiomDesktop})
+	tree.Commit()
+
+	// Empty app ID fails locally without emitting an item.
+	var emptyErr error
+	cx.AppIcon("   ", func(data []byte, err error) {
+		if len(data) != 0 {
+			t.Errorf("empty appID returned %d bytes", len(data))
+		}
+		emptyErr = err
+	})
+	if emptyErr == nil {
+		t.Fatal("empty appID returned nil error")
+	}
+	if b := tree.Commit(); b != nil {
+		for _, it := range b.Items {
+			if it.Kind == driver.ItemReadAppIcon {
+				t.Fatal("empty appID emitted ItemReadAppIcon")
+			}
+		}
+	}
+
+	// Success round-trip enables the service and returns PNG bytes.
+	wantPNG := testPNG(t, 8, 8)
+	var gotPNG []byte
+	var gotErr error
+	cx.AppIcon("com.apple.finder", func(data []byte, err error) {
+		gotPNG, gotErr = data, err
+	})
+	if enabler.enabled != 1 {
+		t.Fatalf("EnableAppIconRead called %d times, want 1", enabler.enabled)
+	}
+	b := tree.Commit()
+	if b == nil {
+		t.Fatal("no batch emitted for ItemReadAppIcon")
+	}
+	var reqID uint32
+	for _, it := range b.Items {
+		if it.Kind == driver.ItemReadAppIcon {
+			if err := driver.ValidateItem(it); err != nil {
+				t.Errorf("ValidateItem: %v", err)
+			}
+			if it.Value != "com.apple.finder" {
+				t.Errorf("item.Value = %q, want com.apple.finder", it.Value)
+			}
+			reqID = it.Count
+		}
+	}
+	if reqID == 0 {
+		t.Fatal("batch missing ItemReadAppIcon")
+	}
+	tree.Dispatch(driver.Event{Kind: driver.EventAppIcon, Count: reqID, Data: wantPNG})
+	if gotErr != nil || !bytes.Equal(gotPNG, wantPNG) {
+		t.Fatalf("AppIcon answer = (%d bytes, %v), want (%d bytes, nil)", len(gotPNG), gotErr, len(wantPNG))
+	}
+
+	// Not found maps to fs.ErrNotExist / CodeNotFound.
+	cx.AppIcon("com.example.missing", func(data []byte, err error) {
+		gotPNG, gotErr = data, err
+	})
+	b = tree.Commit()
+	reqID = 0
+	for _, it := range b.Items {
+		if it.Kind == driver.ItemReadAppIcon {
+			reqID = it.Count
+		}
+	}
+	tree.Dispatch(driver.Event{Kind: driver.EventAppIcon, Count: reqID, Text: driver.AppIconNotFound})
+	if !errors.Is(gotErr, fs.ErrNotExist) || ErrorCode(gotErr) != CodeNotFound || len(gotPNG) != 0 {
+		t.Fatalf("not found = (%d bytes, %v, code=%q), want fs.ErrNotExist/CodeNotFound", len(gotPNG), gotErr, ErrorCode(gotErr))
+	}
+
+	// Unsupported platform (iOS or simulated desktop) fails locally with ErrUnsupported.
+	for _, env := range []Environment{
+		{OS: OSIOS, Idiom: IdiomPhone},
+		{OS: OSWeb, Idiom: IdiomDesktop},
+		{OS: OSMacOS, Idiom: IdiomDesktop, Simulated: true},
+	} {
+		tree.SetEnvironment(env)
+		tree.Commit()
+		var err error
+		cx.AppIcon("com.apple.finder", func(_ []byte, e error) { err = e })
+		if !errors.Is(err, errors.ErrUnsupported) || ErrorCode(err) != CodeUnavailable {
+			t.Errorf("env %+v: err = %v (code=%q), want ErrUnsupported/CodeUnavailable", env, err, ErrorCode(err))
+		}
 	}
 }
 

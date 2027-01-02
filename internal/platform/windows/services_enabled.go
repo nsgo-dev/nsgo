@@ -63,6 +63,7 @@ var (
 	winCustomCursorClose   driver.Service[func(*window)]
 	winMenuIcons           driver.Service[func(w *window, icon driver.MenuIcon, dark bool) uintptr]
 	winAlerts              driver.Service[func(*window)]
+	winAppIconReads        driver.Service[func(*window, string, uint32)]
 )
 
 // EnableImages implements driver.ImageEnabler.
@@ -277,4 +278,9 @@ func (*window) EnableTrays() {
 	winTrayApply.Enable((*window).applyTray)
 	winTrayMenu.Enable((*window).trayMenu)
 	winTrayRemoveAll.Enable((*window).removeTrays)
+}
+
+// EnableAppIconRead implements driver.AppIconReadEnabler.
+func (*window) EnableAppIconRead() {
+	winAppIconReads.Enable((*window).readAppIcon)
 }

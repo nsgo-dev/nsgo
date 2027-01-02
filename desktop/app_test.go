@@ -1,7 +1,10 @@
 package desktop_test
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"testing"
 
@@ -471,6 +474,105 @@ func TestSetMainWindowMaximized(t *testing.T) {
 			nonDesktop.Find("text:max=false")
 			if len(nonDesktop.Opened) != 0 {
 				t.Fatalf("non-desktop opened %d surfaces, want 0", len(nonDesktop.Opened))
+			}
+		})
+	}
+}
+
+func TestAppIcon(t *testing.T) {
+	wantPNG := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3}
+	var cx *core.Scope
+	app := nsgotest.StartApp(t, func(c *core.Scope) {
+		cx = c
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+
+	// Default headless hook answers fs.ErrNotExist.
+	var gotData []byte
+	var gotErr error
+	cx.Post(func() {
+		desktop.AppIcon(cx, "com.apple.finder", func(png []byte, err error) {
+			gotData, gotErr = png, err
+		})
+	})
+	app.Settle()
+	if !errors.Is(gotErr, fs.ErrNotExist) || core.ErrorCode(gotErr) != core.CodeNotFound || len(gotData) != 0 {
+		t.Fatalf("default headless AppIcon = (%d bytes, %v), want fs.ErrNotExist", len(gotData), gotErr)
+	}
+
+	// Custom test hook returns PNG bytes and records requested app IDs.
+	app.AppIcon = func(appID string) ([]byte, error) {
+		if appID == "com.apple.finder" {
+			return wantPNG, nil
+		}
+		return nil, fs.ErrNotExist
+	}
+	cx.Post(func() {
+		desktop.AppIcon(cx, "com.apple.finder", func(png []byte, err error) {
+			gotData, gotErr = png, err
+		})
+	})
+	app.Settle()
+	if gotErr != nil || !bytes.Equal(gotData, wantPNG) {
+		t.Fatalf("AppIcon(finder) = (%x, %v), want (%x, nil)", gotData, gotErr, wantPNG)
+	}
+	if wantReqs := []string{"com.apple.finder", "com.apple.finder"}; !slices.Equal(app.AppIconRequests, wantReqs) {
+		t.Fatalf("AppIconRequests = %v, want %v", app.AppIconRequests, wantReqs)
+	}
+
+	// Unsupported targets report ErrUnsupported without issuing a request.
+	for _, env := range []core.Environment{
+		{OS: core.OSIOS, Idiom: core.IdiomPhone},
+		{OS: core.OSWeb, Idiom: core.IdiomDesktop},
+		{OS: core.OSWindows, Idiom: core.IdiomDesktop, Simulated: true},
+	} {
+		app.SetEnvironment(env)
+		cx.Post(func() {
+			desktop.AppIcon(cx, "com.apple.finder", func(png []byte, err error) {
+				gotData, gotErr = png, err
+			})
+		})
+		app.Settle()
+		if !errors.Is(gotErr, errors.ErrUnsupported) || core.ErrorCode(gotErr) != core.CodeUnavailable {
+			t.Errorf("env %+v: AppIcon err = %v (code=%q), want ErrUnsupported/CodeUnavailable", env, gotErr, core.ErrorCode(gotErr))
+		}
+	}
+}
+
+func TestAppIconIsHeldToAccess(t *testing.T) {
+	wantPNG := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}
+	for _, tc := range []struct {
+		name     string
+		access   core.Access
+		wantCode string
+	}{
+		{"refused", refuseAll{}, core.CodeAccessDenied},
+		{"granted", onlyFrontmost{}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotData []byte
+			var gotErr error
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				cx.ProvideAccess(tc.access)
+				desktop.AppIcon(cx, "com.example.editor", func(png []byte, err error) {
+					gotData, gotErr = png, err
+				})
+				return core.View{}
+			}, nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop}))
+			app.AppIcon = func(string) ([]byte, error) { return wantPNG, nil }
+			// Re-run after configuring hook when granted, or verify refusal directly.
+			if tc.wantCode == core.CodeAccessDenied {
+				if core.ErrorCode(gotErr) != core.CodeAccessDenied || len(gotData) != 0 {
+					t.Fatalf("refused AppIcon = (%d bytes, %v, code=%q), want CodeAccessDenied", len(gotData), gotErr, core.ErrorCode(gotErr))
+				}
+				if len(app.AppIconRequests) != 0 {
+					t.Fatalf("refused AppIcon recorded requests %v", app.AppIconRequests)
+				}
+				return
+			}
+			// Initial call ran before app.AppIcon was set so it returned fs.ErrNotExist;
+			// confirm the request was allowed through Access and reached the backend.
+			if len(app.AppIconRequests) != 1 || app.AppIconRequests[0] != "com.example.editor" {
+				t.Fatalf("granted AppIconRequests = %v, want [com.example.editor]", app.AppIconRequests)
 			}
 		})
 	}

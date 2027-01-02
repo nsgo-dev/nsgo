@@ -35,7 +35,7 @@ var unsupportedItems = map[string]string{
 		ItemShaderTransition ItemGPU`,
 	"accessibility":            `ItemAccessibilityFocus ItemTreeOrder ItemFocusStart`,
 	"notifications and badges": `ItemBadge ItemCloseNotification ItemHaptic`,
-	"desktop only": `ItemAppIcon ItemDock ItemMenu ItemLaunchAtLogin
+	"desktop only": `ItemAppIcon ItemReadAppIcon ItemDock ItemMenu ItemLaunchAtLogin
 		ItemSetLaunchAtLogin ItemOpenSurface ItemQuit ItemTray ItemTrayMenu
 		ItemWindow ItemHotKeys ItemQuitResponse ItemDockMenu ItemRecentFile
 		ItemQuickLook ItemCursorPoint ItemIdleTime ItemWatchIdle ItemPointerLock ItemWatchPointer
@@ -78,7 +78,7 @@ var unsupportedEvents = map[string]string{
 	"notifications and input modality": `EventNotificationPress EventInputModality
 		EventWindowEnded`,
 	"system and desktop": `EventTray EventTrayVisible EventHotKey EventLaunchAtLogin EventSpeech
-		EventQuitRequest EventDockMenu EventHotKeyState EventWindowPlacementFailed EventCursorPoint EventIdleTime EventIdleWatch EventPointerWatch EventSystemWake EventLaunchData EventKeyScroll`,
+		EventQuitRequest EventDockMenu EventHotKeyState EventWindowPlacementFailed EventCursorPoint EventIdleTime EventIdleWatch EventPointerWatch EventSystemWake EventLaunchData EventKeyScroll EventAppIcon`,
 	"Apple only":         `EventSignInWithApple EventOpenScene`,
 	"mini programs only": `EventMiniProgramSignIn`,
 	// Services main added after this target, which no HarmonyOS kit answers here yet.

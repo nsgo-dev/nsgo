@@ -164,6 +164,7 @@ var itemKindNames = map[ItemKind]string{
 	ItemSaveVideo:               "ItemSaveVideo",
 	ItemWatchIdle:               "ItemWatchIdle",
 	ItemSignInWithGoogle:        "ItemSignInWithGoogle",
+	ItemReadAppIcon:             "ItemReadAppIcon",
 }
 
 // String returns the kind's name, as a log or an event prints it.
@@ -322,6 +323,7 @@ var eventKindNames = map[EventKind]string{
 	EventSwipeNav:              "EventSwipeNav",
 	EventIdleWatch:             "EventIdleWatch",
 	EventSignInWithGoogle:      "EventSignInWithGoogle",
+	EventAppIcon:               "EventAppIcon",
 }
 
 // String returns the kind's name, as a log or an event prints it.

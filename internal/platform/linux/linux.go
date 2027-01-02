@@ -2132,6 +2132,13 @@ func (w *window) apply(b *driver.MountBatch) {
 		case driver.ItemWatchIdle:
 			w.setIdleWatch(it.Count, it.On, it.Time)
 			continue
+		case driver.ItemReadAppIcon:
+			if fn, ok := linuxAppIconReads.Get(); ok {
+				fn(w, it.Value, it.Count)
+			} else {
+				w.engine.Dispatch(driver.Event{Kind: driver.EventAppIcon, Count: it.Count, Text: driver.AppIconUnsupported})
+			}
+			continue
 		case driver.ItemWatchPointer:
 			w.setPointerWatch(it.On)
 			continue

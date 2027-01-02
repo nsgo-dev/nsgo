@@ -143,8 +143,8 @@ func offscreenRefusal(it *driver.MountItem) string {
 	case driver.ItemTrimMemory:
 		// The runtime sends this when the system is short of memory, not the app, and it only drops caches that are rebuilt on demand.
 		return ""
-	case driver.ItemIdleTime:
-		// Reads how long ago the user's last input was and answers with an event.
+	case driver.ItemIdleTime, driver.ItemReadAppIcon:
+		// Read-only desktop queries that open no system UI and answer with an event.
 		return ""
 	case driver.ItemAnnounce:
 		// Mount leaves an offscreen test's announcement unsaid, so a running screen reader does not speak it.

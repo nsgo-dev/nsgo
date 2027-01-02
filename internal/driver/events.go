@@ -460,6 +460,10 @@ const (
 	EventIdleWatch
 	// EventSignInWithGoogle answers ItemSignInWithGoogle Count with Data, a *GoogleSignInAnswer. It has no EventMask bit.
 	EventSignInWithGoogle
+	// EventAppIcon answers ItemReadAppIcon Count with PNG bytes in Data ([]byte),
+	// or Text holding AppIconNotFound, AppIconUnsupported, or an error detail.
+	// It has no EventMask bit.
+	EventAppIcon
 )
 
 // KeyMoveKind describes how a scroll key moves along a scroll view's axis

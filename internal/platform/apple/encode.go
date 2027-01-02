@@ -150,6 +150,7 @@ func PNG(data []byte) ([]byte, driver.Size, error) {
 
 // ImageSize is a CGImage's width and height in pixels.
 func ImageSize(image uintptr) (width, height int) {
+	ensureImageIO()
 	return cgImageGetWidth(image), cgImageGetHeight(image)
 }
 

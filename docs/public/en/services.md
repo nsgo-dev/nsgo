@@ -157,7 +157,7 @@ cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 - `desktop.OnQuitRequest` can cancel or delay a quit, such as to ask about unsaved changes. `Forced()` is true at logout, when Linux ends the app with SIGTERM and when a Windows setup or uninstaller closes the app, when it cannot wait. `Restart()` is true when the app restarts afterwards, as `desktop.RequestRestart` and an update do.
 - `cx.OnKey` binds a keyboard shortcut; `core.KeyOptions` sets where it works.
 - `cx.OnOpenFiles` receives documents opened with the app.
-- `desktop.FrontmostApp` says which app is in front, for desktop pets and time trackers.
+- `desktop.FrontmostApp` says which app is in front, for desktop pets, clipboard managers and time trackers, and `desktop.AppIcon` asynchronously extracts an application's icon as PNG bytes from its `FrontmostAppInfo.ID` on macOS, Windows and Linux (configure headless test answers with `nsgotest.App.AppIcon`).
 - `cx.Env().DeviceName()` and `DeviceModel()` identify the device.
 - `cx.Env().DisplayServer()` reports `"x11"` or `"wayland"` from GDK's display on Linux, and is empty elsewhere.
 - `core.NativeRuntime()` reports the text and shaping engine, UI and generic font matches (plus fontconfig and HarfBuzz versions on Linux), and image decoders with their supported formats or why a decoder is off, for an app's diagnostics across macOS, iOS, tvOS, watchOS (CoreText and ImageIO), Windows (DirectWrite and WIC), Linux (Pango and glycin), Android (`Typeface` and `ImageDecoder`), and the web (browser text and codecs); other targets report nothing yet.

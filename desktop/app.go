@@ -304,3 +304,17 @@ func FrontmostApp(cx *core.Scope) FrontmostAppInfo { return cx.FrontmostApp() }
 
 // CanReadFrontmostApp reports whether FrontmostApp follows the application in front, tracked: on macOS, Windows, X11 and Wayland compositors exposing version 2 or later of wlr foreign-toplevel management. Wayland provides application IDs but no PID. Other compositors, phones, the web and mini programs report false, as does code whose Access refuses core.AccessFrontmostApp.
 func CanReadFrontmostApp(cx *core.Scope) bool { return cx.CanReadFrontmostApp() }
+
+// AppIcon asynchronously extracts the icon of the application identified by appID (as FrontmostAppInfo.ID reports it: a bundle identifier or executable path on macOS, an executable path or AUMID on Windows, or a desktop entry ID / WM_CLASS on Linux) and calls done on the engine goroutine with PNG bytes suitable for core.ImageSource{Data: png}.
+//
+//	front := desktop.FrontmostApp(cx)
+//	desktop.AppIcon(cx, front.ID, func(png []byte, err error) {
+//		if err == nil {
+//			icon.Set(core.ImageSource{Data: png})
+//		}
+//	})
+//
+// On unsupported targets (phones, the web, mini programs and simulated desktop builds), done receives an error wrapping errors.ErrUnsupported with core.CodeUnavailable. Code whose Access refuses core.AccessFrontmostApp receives a core.CodeAccessDenied error. When no application or icon matches appID, done receives an error wrapping fs.ErrNotExist (core.CodeNotFound). Tests configure responses with nsgotest.App.AppIcon.
+func AppIcon(cx *core.Scope, appID string, done func(png []byte, err error)) {
+	cx.AppIcon(appID, done)
+}

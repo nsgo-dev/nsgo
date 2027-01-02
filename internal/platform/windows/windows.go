@@ -2197,6 +2197,13 @@ func (w *window) apply(b *driver.MountBatch) {
 			data, _ := it.Data().([]byte)
 			setAppIcon(data)
 			continue
+		case driver.ItemReadAppIcon:
+			if fn, ok := winAppIconReads.Get(); ok {
+				fn(w, it.Value, it.Count)
+			} else {
+				w.engine.Dispatch(driver.Event{Kind: driver.EventAppIcon, Count: it.Count, Text: driver.AppIconUnsupported})
+			}
+			continue
 		case driver.ItemRequestReview:
 			// Windows has no in-app store review prompt.
 			continue
