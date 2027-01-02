@@ -50,7 +50,8 @@ Standardmäßig ist es aus. Was gerastert wird, hängt von der Plattform ab; der
 | Apple-Plattformen | Ja | Macht das System bereits | Ja |
 | Windows | Ja | Ja | Ja |
 | Web | Ja | Durchscheinende (deckende entscheidet der Browser) | Ja |
-| Android, HarmonyOS, Miniprogramme | Nein | Nein | Nein |
+| Android | Ja | Ja | Nein |
+| HarmonyOS, Miniprogramme | Nein | Nein | Nein |
 
 - Volltonfarben bleiben exakt. Eine durchscheinende Farbe, die ein Verlauf oder Shader konstant hält, kann zwischen ihren zwei nächsten Stufen wechseln.
 - Auf Apple-Plattformen wird ein Schatten nur unter der Standard-Kompositionsoperation source-over gerastert.

@@ -482,6 +482,8 @@ final class Protocol {
     static final long FEAT_VERTICAL_TEXT = 1L << 49;
     /** Reads bit 1 of ITEM_NATIVE's flags byte for Go NativeFocuser components, reports focus and blur in NATIVE_FOCUS, and reads EXT_NATIVE_FOCUS for replies, FocusNext and FocusPrevious (NsgoView, nativefocus.go; featNativeFocus in handshake.go). */
     static final long FEAT_NATIVE_FOCUS = 1L << 50;
+    /** Reads DRAW_DITHER ops emitted before painting ops whose DrawOp.Dither flag changed (CanvasNode, CanvasSplit, CanvasDamage; featCanvasDither in handshake.go). */
+    static final long FEAT_CANVAS_DITHER = 1L << 51;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
             | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS
@@ -493,7 +495,7 @@ final class Protocol {
             | FEAT_LINE_BREAK | FEAT_LAYOUT_CONTINUE | FEAT_ITEM_MOTION | FEAT_MENU_ICONS | FEAT_SELECTION_DETAIL
             | FEAT_SELECTION_ACTIONS | FEAT_REMOVABLE_STORAGE | FEAT_SHOWN_TEXT | FEAT_SECURE_ALERT_INPUT | FEAT_IMAGE_SIZE
             | FEAT_VIEW_DRAG_REPLY | FEAT_DRAG_FILES | FEAT_PROCESS_SERVICES | FEAT_PROCESS_REQUESTS
-            | FEAT_VERTICAL_TEXT | FEAT_NATIVE_FOCUS;
+            | FEAT_VERTICAL_TEXT | FEAT_NATIVE_FOCUS | FEAT_CANVAS_DITHER;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {
@@ -1522,6 +1524,8 @@ final class Protocol {
     static final int DRAW_IMAGE = 37;
     static final int DRAW_VERTICES = 40;
     static final int DRAW_ATLAS = 41;
+    /** Android wire-only op setting State.dither before painting ops when FEAT_CANVAS_DITHER is negotiated (drawDither in drawing.go). */
+    static final int DRAW_DITHER = 127;
     /** The flags of DRAW_IMAGE, DRAW_VERTICES and DRAW_ATLAS; with DRAW_IMAGE_SIZED the image's size in points follows them (writeDrawImageFlags in drawing.go). */
     static final int DRAW_IMAGE_NEAREST = 1;
     static final int DRAW_IMAGE_TINTED = 2;

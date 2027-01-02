@@ -44,6 +44,27 @@ public class Matrix {
         preConcat(s);
     }
 
+    public void setScale(float sx, float sy) {
+        m[0] = sx; m[1] = 0; m[2] = 0;
+        m[3] = 0; m[4] = sy; m[5] = 0;
+        m[6] = 0; m[7] = 0; m[8] = 1;
+    }
+
+    public void postTranslate(float dx, float dy) {
+        m[2] += dx;
+        m[5] += dy;
+    }
+
+    public void postConcat(Matrix o) {
+        float[] n = new float[9];
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 3; c++) {
+                n[r * 3 + c] = o.m[r * 3] * m[c] + o.m[r * 3 + 1] * m[3 + c] + o.m[r * 3 + 2] * m[6 + c];
+            }
+        }
+        System.arraycopy(n, 0, m, 0, 9);
+    }
+
     public void preRotate(float degrees) {
         double rad = Math.toRadians(degrees);
         float c = (float) Math.cos(rad), s = (float) Math.sin(rad);

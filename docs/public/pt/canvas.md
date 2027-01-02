@@ -50,7 +50,8 @@ Vem desativado por padrão. O que ele pontilha depende da plataforma; o resto é
 | Plataformas da Apple | Sim | O sistema já faz | Sim |
 | Windows | Sim | Sim | Sim |
 | Web | Sim | Translúcidos (opacos dependem do navegador) | Sim |
-| Android, HarmonyOS, miniprogramas | Não | Não | Não |
+| Android | Sim | Sim | Não |
+| HarmonyOS, miniprogramas | Não | Não | Não |
 
 - Cores sólidas continuam exatas. Uma cor translúcida que um gradiente ou shader mantém constante pode alternar entre seus dois níveis mais próximos.
 - Nas plataformas da Apple, uma sombra só é pontilhada na operação de composição padrão, source-over.

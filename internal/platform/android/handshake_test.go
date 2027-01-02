@@ -133,6 +133,8 @@ func TestJavaHandshakeConstantsMatchGo(t *testing.T) {
 	checkInt("NATIVE_FOCUS_PROGRAMMATIC", uint32(driver.NativeFocusProgrammatic))
 	checkInt("NATIVE_FOCUS_FORWARD", uint32(driver.NativeFocusForward))
 	checkInt("NATIVE_FOCUS_BACKWARD", uint32(driver.NativeFocusBackward))
+	checkBit("FEAT_CANVAS_DITHER", featCanvasDither)
+	checkInt("DRAW_DITHER", uint32(drawDither))
 	checkInt("NOTIFICATION_PERMISSION", uint32(notificationPermission))
 	checkInt("NOTIFICATION_ASK", uint32(notificationAsk))
 	checkInt("NOTIFICATION_CLOSE", uint32(notificationClose))

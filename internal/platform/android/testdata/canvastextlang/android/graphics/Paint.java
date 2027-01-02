@@ -53,6 +53,7 @@ public class Paint {
     private Join strokeJoin = Join.MITER;
     private float strokeMiter = 10f;
     private Shader shader;
+    private boolean dither;
 
     public Paint() {}
     public Paint(int flags) { this.flags = flags; }
@@ -77,6 +78,7 @@ public class Paint {
         this.strokeJoin = p.strokeJoin;
         this.strokeMiter = p.strokeMiter;
         this.shader = p.shader;
+        this.dither = p.dither;
     }
 
     /** Restores the user's locale list too, as Android's does since API 24. */
@@ -97,6 +99,7 @@ public class Paint {
         strokeJoin = Join.MITER;
         strokeMiter = 10f;
         shader = null;
+        dither = false;
     }
 
     public static String pickCJKFamily(Locale loc) {
@@ -139,6 +142,8 @@ public class Paint {
     }
 
     public void setAntiAlias(boolean aa) {}
+    public void setDither(boolean dither) { this.dither = dither; }
+    public boolean isDither() { return dither; }
     public void setFilterBitmap(boolean filter) {}
     public void setAlpha(int a) { color = (color & 0x00ffffff) | ((a & 0xff) << 24); }
     public void setTextSize(float s) { textSize = s; }

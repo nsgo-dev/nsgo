@@ -928,6 +928,15 @@ class CanvasNode extends View {
             shader.setLocalMatrix(local);
             return shader;
         }
+
+        /** Whether every stop and global alpha are fully opaque. */
+        boolean isOpaque(float alpha) {
+            if (alpha < 1f) return false;
+            for (int c : colors) {
+                if (Color.alpha(c) != 255) return false;
+            }
+            return true;
+        }
     }
 
     /** The settings Save keeps and Restore brings back, besides the canvas's clip. */
@@ -943,6 +952,7 @@ class CanvasNode extends View {
         int composite;
         int shadowColor;
         float shadowX, shadowY, shadowBlur;
+        boolean dither;
 
         State copy() {
             State s = new State();
@@ -963,6 +973,7 @@ class CanvasNode extends View {
             s.shadowX = shadowX;
             s.shadowY = shadowY;
             s.shadowBlur = shadowBlur;
+            s.dither = dither;
             return s;
         }
     }
@@ -1042,6 +1053,29 @@ class CanvasNode extends View {
         private final Path maskPath = new Path();
         private final Rect maskSource = new Rect(), maskTarget = new Rect();
         private final int[] slicesX = new int[12], slicesY = new int[12];
+
+        // Dithered shadow and translucent gradient scratch state (#5737).
+        private final CanvasDither.Scratch ditherScratch = new CanvasDither.Scratch();
+        private final Paint ditherShadowPaint = new Paint();
+        private final Rect tmpClip = new Rect();
+        private final RectF tmpBounds = new RectF();
+        private final float[] tmpCtm = new float[9];
+
+        private interface DrawCall {
+            void draw(Canvas target);
+        }
+
+        private static final class DitherShadow {
+            static final DitherShadow EMPTY = new DitherShadow(null, 0, 0);
+            final Bitmap bitmap;
+            final int x, y;
+
+            DitherShadow(Bitmap bitmap, int x, int y) {
+                this.bitmap = bitmap;
+                this.x = x;
+                this.y = y;
+            }
+        }
 
         Player(CanvasShadows shadows) {
             this.shadows = shadows;
@@ -1313,6 +1347,9 @@ class CanvasNode extends View {
                     case Protocol.DRAW_COMPOSITE:
                         state.composite = b.get();
                         break;
+                    case Protocol.DRAW_DITHER:
+                        state.dither = b.get() != 0;
+                        break;
                     case Protocol.DRAW_SHADOW:
                         state.shadowColor = Text.argb(b.getInt());
                         state.shadowX = b.getFloat();
@@ -1507,10 +1544,20 @@ class CanvasNode extends View {
         }
 
         /** Sets the paint to the color, or the gradient over it in to's space, under the global alpha. */
-        private boolean paintWith(int color, Gradient g, Matrix to) {
+        private boolean paintWith(int color, Gradient g, Matrix to, boolean inTransform, RectF boundsPt) {
             paint.reset();
             paint.setAntiAlias(true);
+            paint.setDither(state.dither);
             if (g != null) {
+                if (state.dither && (!g.isOpaque(state.alpha) || g.kind == 2)) {
+                    int applied = applyDitheredGradient(g, inTransform, boundsPt);
+                    if (applied == 1) return true;
+                    if (applied == 0) {
+                        paint.setColor(Color.TRANSPARENT);
+                        paint.setShader(null);
+                        return true;
+                    }
+                }
                 Shader s = g.shader(to);
                 if (s == null) return false;
                 // A shader takes only the paint's alpha.
@@ -1523,13 +1570,213 @@ class CanvasNode extends View {
         }
 
         /**
-         * Draws with the paint as draw does, in the shadow when there is
-         * one: its offset and blur in the canvas's points, whatever the
-         * transform inTransform says the drawing is under. An operator
-         * that clears outside the shape draws into a layer of the whole
-         * canvas, which it mixes by.
+         * Evaluates a dithered gradient into a pixel-aligned BitmapShader on {@link #paint}.
+         * Returns 1 when applied, 0 when the gradient cannot reach the clip (empty), or -1
+         * to fall back to Skia's native gradient shader.
          */
-        private void draw(Runnable draw, boolean inTransform) {
+        private int applyDitheredGradient(Gradient g, boolean inTransform, RectF boundsPt) {
+            state.ctm.getValues(tmpCtm);
+            double a = scaleX * tmpCtm[Matrix.MSCALE_X];
+            double b = scaleY * tmpCtm[Matrix.MSKEW_Y];
+            double c = scaleX * tmpCtm[Matrix.MSKEW_X];
+            double d = scaleY * tmpCtm[Matrix.MSCALE_Y];
+            double e = scaleX * tmpCtm[Matrix.MTRANS_X];
+            double f = scaleY * tmpCtm[Matrix.MTRANS_Y];
+            double det = a * d - b * c;
+            if (det == 0.0 || Double.isNaN(det) || Double.isInfinite(det)) return -1;
+            double[] pxToUser = {
+                d / det, -b / det, -c / det, a / det,
+                (c * f - d * e) / det, (b * e - a * f) / det
+            };
+            CanvasDither.Gradient dg = CanvasDither.Gradient.create(
+                    g.kind, g.x1, g.y1, g.r1, g.x2, g.y2, g.r2, g.angle, g.m, g.spread,
+                    g.offsets, g.colors, pxToUser, state.alpha);
+            if (dg == null) return -1;
+            if (!clipPixels(tmpClip)) return 0;
+            int minX = tmpClip.left, minY = tmpClip.top, maxX = tmpClip.right, maxY = tmpClip.bottom;
+            if (shadowed()) {
+                // A shape partly outside the clip can still cast a shadow into it.
+                double sigma = state.shadowBlur / 2.0 * Math.sqrt((double) scaleX * scaleY);
+                int reach = CanvasDither.reach(sigma);
+                int ox = (int) Math.floor(state.shadowX * scaleX);
+                int oy = (int) Math.floor(state.shadowY * scaleY);
+                minX = Math.min(minX, tmpClip.left - reach - ox - 2);
+                minY = Math.min(minY, tmpClip.top - reach - oy - 2);
+                maxX = Math.max(maxX, tmpClip.right + reach - ox + 2);
+                maxY = Math.max(maxY, tmpClip.bottom + reach - oy + 2);
+            }
+            if (boundsPt != null) {
+                int bL = (int) Math.floor(boundsPt.left * scaleX) - 1;
+                int bT = (int) Math.floor(boundsPt.top * scaleY) - 1;
+                int bR = (int) Math.ceil(boundsPt.right * scaleX) + 1;
+                int bB = (int) Math.ceil(boundsPt.bottom * scaleY) + 1;
+                minX = Math.max(minX, bL);
+                minY = Math.max(minY, bT);
+                maxX = Math.min(maxX, bR);
+                maxY = Math.min(maxY, bB);
+            }
+            if (minX >= maxX || minY >= maxY) return 0;
+            int w = maxX - minX, h = maxY - minY;
+            if ((long) w * h > CanvasDither.MAX_PIXELS) return -1;
+            Matrix invCtm = null;
+            if (inTransform) {
+                invCtm = new Matrix();
+                if (!state.ctm.invert(invCtm)) return -1;
+            }
+            byte[] rgba = new byte[w * h * 4];
+            dg.draw(rgba, minX, minY, w, h);
+            Bitmap bm;
+            try {
+                bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                bm.setDensity(Bitmap.DENSITY_NONE);
+                bm.copyPixelsFromBuffer(ByteBuffer.wrap(rgba));
+            } catch (OutOfMemoryError | IllegalArgumentException ex) {
+                return -1;
+            }
+            BitmapShader shader = new BitmapShader(bm, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            Matrix local = new Matrix();
+            local.setScale(1f / scaleX, 1f / scaleY);
+            local.postTranslate(minX / scaleX, minY / scaleY);
+            if (invCtm != null) local.postConcat(invCtm);
+            shader.setLocalMatrix(local);
+            paint.setColor(Color.BLACK);
+            paint.setFilterBitmap(false);
+            paint.setDither(false);
+            paint.setShader(shader);
+            return 1;
+        }
+
+        /** Writes the canvas's active clip in canvas pixels into out; returns false when empty. */
+        private boolean clipPixels(Rect out) {
+            int cw = Math.max(1, (int) Math.ceil(width * scaleX - 1e-6));
+            int ch = Math.max(1, (int) Math.ceil(height * scaleY - 1e-6));
+            if (!canvas.getClipBounds(out)) return false;
+            int l = Math.max(0, (int) Math.floor(out.left * scaleX));
+            int t = Math.max(0, (int) Math.floor(out.top * scaleY));
+            int r = Math.min(cw, (int) Math.ceil(out.right * scaleX));
+            int b = Math.min(ch, (int) Math.ceil(out.bottom * scaleY));
+            if (l >= r || t >= b) return false;
+            out.set(l, t, r, b);
+            return true;
+        }
+
+        /** Runs call on canvas, concatenating state.ctm when inTransform is set. */
+        private void runCall(DrawCall call, boolean inTransform) {
+            if (inTransform) {
+                canvas.save();
+                canvas.concat(state.ctm);
+                call.draw(canvas);
+                canvas.restore();
+            } else {
+                call.draw(canvas);
+            }
+        }
+
+        /** Sets the composite operator c on target paint. */
+        private static void applyComposite(Paint target, int c) {
+            if (c == SOURCE_OVER) return;
+            if (Build.VERSION.SDK_INT >= 29) {
+                target.setBlendMode(blendMode(c));
+            } else if (c < PORTER_DUFF.length) {
+                target.setXfermode(new PorterDuffXfermode(PORTER_DUFF[c]));
+            }
+        }
+
+        /**
+         * Rasterizes call's alpha coverage over what can reach the clip, blurs it in 16 bits
+         * and dithers it on the canvas's pixel grid. Returns null to fall back to setShadowLayer,
+         * or {@link DitherShadow#EMPTY} when nothing reaches the clip.
+         */
+        private DitherShadow computeDitheredShadow(DrawCall call, boolean inTransform, RectF boundsPt) {
+            if (!clipPixels(tmpClip)) return DitherShadow.EMPTY;
+            int clipL = tmpClip.left, clipT = tmpClip.top, clipR = tmpClip.right, clipB = tmpClip.bottom;
+            double sigma = state.shadowBlur / 2.0 * Math.sqrt((double) scaleX * scaleY);
+            int reach = CanvasDither.reach(sigma);
+            float ox = state.shadowX * scaleX, oy = state.shadowY * scaleY;
+            int areaL = clipL - reach, areaT = clipT - reach, areaR = clipR + reach, areaB = clipB + reach;
+            if (boundsPt != null) {
+                int bL = (int) Math.floor((boundsPt.left + state.shadowX) * scaleX) - 2;
+                int bT = (int) Math.floor((boundsPt.top + state.shadowY) * scaleY) - 2;
+                int bR = (int) Math.ceil((boundsPt.right + state.shadowX) * scaleX) + 2;
+                int bB = (int) Math.ceil((boundsPt.bottom + state.shadowY) * scaleY) + 2;
+                areaL = Math.max(areaL, bL);
+                areaT = Math.max(areaT, bT);
+                areaR = Math.min(areaR, bR);
+                areaB = Math.min(areaB, bB);
+            }
+            if (areaL >= areaR || areaT >= areaB) return DitherShadow.EMPTY;
+            int areaW = areaR - areaL, areaH = areaB - areaT;
+            if ((long) areaW * areaH > CanvasDither.MAX_PIXELS) return null;
+            Bitmap maskBm;
+            try {
+                maskBm = Bitmap.createBitmap(areaW, areaH, Bitmap.Config.ARGB_8888);
+                maskBm.setDensity(Bitmap.DENSITY_NONE);
+            } catch (OutOfMemoryError | IllegalArgumentException e) {
+                return null;
+            }
+            try {
+                Canvas maskCanvas = new Canvas(maskBm);
+                maskCanvas.translate(ox - areaL, oy - areaT);
+                maskCanvas.scale(scaleX, scaleY);
+                if (inTransform) maskCanvas.concat(state.ctm);
+                call.draw(maskCanvas);
+                byte[] rgba = new byte[areaW * areaH * 4];
+                maskBm.copyPixelsToBuffer(ByteBuffer.wrap(rgba));
+                byte[] alpha = new byte[areaW * areaH];
+                for (int i = 0, n = alpha.length; i < n; i++) {
+                    alpha[i] = rgba[4 * i + 3];
+                }
+                CanvasDither.ShadowResult res = CanvasDither.shadow(
+                        alpha, areaW, areaH, areaL, areaT, sigma, state.shadowColor,
+                        clipL, clipT, clipR, clipB, ditherScratch);
+                if (res == null) return DitherShadow.EMPTY;
+                Bitmap shadowBm = Bitmap.createBitmap(res.width, res.height, Bitmap.Config.ARGB_8888);
+                shadowBm.setDensity(Bitmap.DENSITY_NONE);
+                shadowBm.copyPixelsFromBuffer(ByteBuffer.wrap(res.rgba));
+                return new DitherShadow(shadowBm, res.x, res.y);
+            } catch (OutOfMemoryError | IllegalArgumentException e) {
+                return null;
+            } finally {
+                maskBm.recycle();
+            }
+        }
+
+        private void drawDitheredShadowBitmap(Bitmap shadowBm, int x, int y, int composite) {
+            Paint p = ditherShadowPaint;
+            p.reset();
+            p.setFilterBitmap(false);
+            applyComposite(p, composite);
+            canvas.save();
+            canvas.scale(1f / scaleX, 1f / scaleY);
+            canvas.drawBitmap(shadowBm, x, y, p);
+            canvas.restore();
+        }
+
+        /**
+         * Draws with the paint as call does (with this.canvas in view space), in the
+         * shadow when there is one: its offset and blur in the canvas's points, whatever
+         * the transform inTransform says the drawing is under. An operator that clears
+         * outside the shape draws into a layer of the whole canvas, which it mixes by.
+         */
+        private void draw(DrawCall call, boolean inTransform, boolean allowDitherShadow, RectF boundsPt) {
+            int c = state.composite;
+            if (allowDitherShadow && state.dither && shadowed()
+                    && (c == SOURCE_OVER || c == LIGHTER || unbounded(c))) {
+                DitherShadow ds = computeDitheredShadow(call, inTransform, boundsPt);
+                if (ds != null) {
+                    if (unbounded(c)) {
+                        int layer = canvas.saveLayer(null, mix(c));
+                        if (ds.bitmap != null) drawDitheredShadowBitmap(ds.bitmap, ds.x, ds.y, SOURCE_OVER);
+                        runCall(call, inTransform);
+                        canvas.restoreToCount(layer);
+                        return;
+                    }
+                    if (ds.bitmap != null) drawDitheredShadowBitmap(ds.bitmap, ds.x, ds.y, c);
+                    applyComposite(paint, c);
+                    runCall(call, inTransform);
+                    return;
+                }
+            }
             if (Color.alpha(state.shadowColor) != 0 && (state.shadowX != 0 || state.shadowY != 0 || state.shadowBlur != 0)) {
                 float dx = state.shadowX, dy = state.shadowY, blur = state.shadowBlur;
                 if (inTransform) {
@@ -1547,23 +1794,18 @@ class CanvasNode extends View {
                 float radius = Math.max((blur / 2 - 0.5f) / 0.57735f, 0.01f);
                 paint.setShadowLayer(radius, dx, dy, state.shadowColor);
             }
-            int c = state.composite;
             if (c == SOURCE_OVER) {
-                draw.run();
+                runCall(call, inTransform);
                 return;
             }
             if (unbounded(c)) {
                 int layer = canvas.saveLayer(null, mix(c));
-                draw.run();
+                runCall(call, inTransform);
                 canvas.restoreToCount(layer);
                 return;
             }
-            if (Build.VERSION.SDK_INT >= 29) {
-                paint.setBlendMode(blendMode(c));
-            } else if (c < PORTER_DUFF.length) {
-                paint.setXfermode(new PorterDuffXfermode(PORTER_DUFF[c]));
-            }
-            draw.run();
+            applyComposite(paint, c);
+            runCall(call, inTransform);
         }
 
         /** Whether operator c clears the canvas around what is drawn. */
@@ -1641,10 +1883,15 @@ class CanvasNode extends View {
         /** Fills the path, built in the canvas's points, in which the gradient is mapped by the transform. */
         private void fill() {
             if (unseen(state.fill, state.fillGradient)) return;
-            if (!paintWith(state.fill, state.fillGradient, state.ctm)) return;
+            RectF boundsPt = null;
+            if (state.dither && !path.isEmpty()) {
+                path.computeBounds(tmpBounds, true);
+                boundsPt = tmpBounds;
+            }
+            if (!paintWith(state.fill, state.fillGradient, state.ctm, false, boundsPt)) return;
             paint.setStyle(Paint.Style.FILL);
             Path p = stable(path, null);
-            if (shadowed() && maskShadow(p, pathShape)) {
+            if (shadowed() && !state.dither && maskShadow(p, pathShape)) {
                 if (state.composite == LIGHTER) {
                     if (Build.VERSION.SDK_INT >= 29) paint.setBlendMode(BlendMode.PLUS);
                     else paint.setXfermode(ADD);
@@ -1652,7 +1899,7 @@ class CanvasNode extends View {
                 canvas.drawPath(p, paint);
                 return;
             }
-            draw(() -> canvas.drawPath(p, paint), false);
+            draw(target -> target.drawPath(p, paint), false, true, boundsPt);
         }
 
         /**
@@ -1768,18 +2015,25 @@ class CanvasNode extends View {
         private void stroke() {
             if (unseen(state.stroke, state.strokeGradient)) return;
             if (!state.ctm.invert(inverse)) return;
-            if (!paintWith(state.stroke, state.strokeGradient, IDENTITY)) return;
+            RectF boundsPt = null;
+            if (state.dither && !path.isEmpty()) {
+                path.computeBounds(tmpBounds, true);
+                state.ctm.getValues(tmpCtm);
+                float sx = (float) Math.hypot(tmpCtm[Matrix.MSCALE_X], tmpCtm[Matrix.MSKEW_Y]);
+                float sy = (float) Math.hypot(tmpCtm[Matrix.MSKEW_X], tmpCtm[Matrix.MSCALE_Y]);
+                float reach = state.lineWidth / 2f * Math.max(sx, sy) * Math.max(state.miter, (float) Math.sqrt(2.0));
+                tmpBounds.inset(-reach, -reach);
+                boundsPt = tmpBounds;
+            }
+            if (!paintWith(state.stroke, state.strokeGradient, IDENTITY, true, boundsPt)) return;
             strokeStyle();
             Path local = stable(path, state.ctm);
             if (local == path) {
                 local = strokeLocal;
                 path.transform(inverse, local);
             }
-            canvas.save();
-            canvas.concat(state.ctm);
             final Path drawnPath = local;
-            draw(() -> canvas.drawPath(drawnPath, paint), true);
-            canvas.restore();
+            draw(target -> target.drawPath(drawnPath, paint), true, true, boundsPt);
         }
 
         private void strokeStyle() {
@@ -1813,10 +2067,10 @@ class CanvasNode extends View {
                 return;
             }
             if (stroke) {
-                if (!paintWith(state.stroke, state.strokeGradient, new Matrix())) return;
+                if (!paintWith(state.stroke, state.strokeGradient, new Matrix(), true, null)) return;
                 strokeStyle();
             } else {
-                if (!paintWith(state.fill, state.fillGradient, new Matrix())) return;
+                if (!paintWith(state.fill, state.fillGradient, new Matrix(), true, null)) return;
                 paint.setStyle(Paint.Style.FILL);
             }
             Locale locale = Text.textLocale(language);
@@ -1827,8 +2081,6 @@ class CanvasNode extends View {
             paint.setFlags(paint.getFlags() | Paint.LINEAR_TEXT_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
             paint.setFontFeatureSettings(features);
             if (Build.VERSION.SDK_INT >= 26) paint.setFontVariationSettings(variations);
-            canvas.save();
-            canvas.concat(state.ctm);
             if (geometric) {
                 // Skia places glyphs at quarter pixels across, while their
                 // unhinted outlines, filled or stroked, go where they are
@@ -1839,19 +2091,18 @@ class CanvasNode extends View {
                 int[] emoji = emojiRuns(text);
                 ArrayList<GlyphRun> glyphs = emoji.length > 0 ? glyphRuns(text, emoji, x) : new ArrayList<>();
                 for (GlyphRun run : glyphs) dropOutline(outline, text, run, y);
-                draw(() -> {
-                    canvas.drawPath(outline, paint);
+                draw(target -> {
+                    target.drawPath(outline, paint);
                     for (GlyphRun run : glyphs) {
-                        canvas.save();
-                        shearText(run.x + run.advance / 2f);
-                        canvas.drawTextRun(text, run.start, run.end, 0, text.length(), run.x, y, run.rtl, paint);
-                        canvas.restore();
+                        target.save();
+                        shearText(target, run.x + run.advance / 2f);
+                        target.drawTextRun(text, run.start, run.end, 0, text.length(), run.x, y, run.rtl, paint);
+                        target.restore();
                     }
-                }, true);
+                }, true, true, null);
             } else {
-                draw(() -> canvas.drawText(text, x, y, paint), true);
+                draw(target -> target.drawText(text, x, y, paint), true, true, null);
             }
-            canvas.restore();
         }
 
         /** Part of a text, in one direction, that draws as glyphs beside the others' outlines. */
@@ -2001,15 +2252,15 @@ class CanvasNode extends View {
          * glyphs under a transform it counts axis-aligned, skewed under
          * 1/4096, even with subpixel text, as the web backend's shearText says.
          */
-        private void shearText(float mid) {
+        private void shearText(Canvas target, float mid) {
             float[] v = new float[9];
-            canvas.getMatrix().getValues(v);
+            target.getMatrix().getValues(v);
             float scale = (float) Math.sqrt(Math.abs(v[Matrix.MSCALE_X] * v[Matrix.MSCALE_Y] - v[Matrix.MSKEW_X] * v[Matrix.MSKEW_Y]));
             if (!(scale > 0f)) return;
             float e = TEXT_SHEAR / scale;
             Matrix shear = new Matrix();
             shear.setValues(new float[] {1f, 0f, 0f, e, 1f, -e * mid, 0f, 0f, 1f});
-            canvas.concat(shear);
+            target.concat(shear);
         }
 
         private void image(ByteBuffer b) {
@@ -2048,8 +2299,8 @@ class CanvasNode extends View {
                 paint.reset();
                 paint.setAntiAlias(true);
                 paint.setFilterBitmap(!nearest);
-                draw(() -> CompressedCanvasBlitter.drawImage(canvas, scaleX, scaleY, width, height, state.ctm, p, imageScaleX, imageScaleY,
-                        x, y, fw, fh, sx, sy, sw, sh, state.alpha, nearest, tinted, tint, paint), false);
+                draw(target -> CompressedCanvasBlitter.drawImage(target, scaleX, scaleY, width, height, state.ctm, p, imageScaleX, imageScaleY,
+                        x, y, fw, fh, sx, sy, sw, sh, state.alpha, nearest, tinted, tint, paint), false, false, null);
                 return;
             }
             if (w == 0 && h == 0) {
@@ -2069,10 +2320,12 @@ class CanvasNode extends View {
                 paint.setColorFilter(new ColorMatrixColorFilter(matrix));
             }
             RectF dst = new RectF(x, y, x + w, y + h);
-            canvas.save();
-            canvas.concat(state.ctm);
-            draw(() -> canvas.drawBitmap(p.bitmap, from, dst, paint), true);
-            canvas.restore();
+            RectF boundsPt = null;
+            if (state.dither && shadowed()) {
+                state.ctm.mapRect(tmpBounds, dst);
+                boundsPt = tmpBounds;
+            }
+            draw(target -> target.drawBitmap(p.bitmap, from, dst, paint), true, true, boundsPt);
         }
 
         private void vertices(ByteBuffer b) {
@@ -2102,8 +2355,8 @@ class CanvasNode extends View {
             if (picture.compressed != null) {
                 paint.reset();
                 paint.setFilterBitmap(!nearest);
-                draw(() -> CompressedCanvasBlitter.drawVertices(canvas, scaleX, scaleY, width, height, state.ctm,
-                        picture, imageScaleX, imageScaleY, b, count, state.alpha, nearest, paint), false);
+                draw(target -> CompressedCanvasBlitter.drawVertices(target, scaleX, scaleY, width, height, state.ctm,
+                        picture, imageScaleX, imageScaleY, b, count, state.alpha, nearest, paint), false, false, null);
                 return;
             }
             float[] verts = new float[count * 2], tex = new float[count * 2];
@@ -2120,11 +2373,8 @@ class CanvasNode extends View {
             paint.setFilterBitmap(!nearest);
             paint.setAlpha(Math.round(255 * state.alpha));
             paint.setShader(new BitmapShader(picture.bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
-            canvas.save();
-            canvas.concat(state.ctm);
-            draw(() -> canvas.drawVertices(Canvas.VertexMode.TRIANGLES, verts.length, verts, 0,
-                    tex, 0, colors, 0, null, 0, 0, paint), true);
-            canvas.restore();
+            draw(target -> target.drawVertices(Canvas.VertexMode.TRIANGLES, verts.length, verts, 0,
+                    tex, 0, colors, 0, null, 0, 0, paint), true, true, null);
         }
 
         private void atlas(ByteBuffer ops) {
@@ -2166,16 +2416,18 @@ class CanvasNode extends View {
                 paint.reset();
                 paint.setAntiAlias(true);
                 paint.setFilterBitmap(!nearest);
-                draw(() -> CompressedCanvasBlitter.drawAtlas(canvas, scaleX, scaleY, width, height, state.ctm, p, imageScaleX, imageScaleY,
-                        sprites, count, state.alpha, nearest, paint), false);
+                draw(target -> CompressedCanvasBlitter.drawAtlas(target, scaleX, scaleY, width, height, state.ctm, p, imageScaleX, imageScaleY,
+                        sprites, count, state.alpha, nearest, paint), false, false, null);
                 return;
             }
-            canvas.save();
-            canvas.concat(state.ctm);
             boolean simple = state.composite == SOURCE_OVER && Color.alpha(state.shadowColor) == 0;
-            if (simple && AtlasMesh.draw(canvas, p, imageScaleX, imageScaleY, sprites, count, state.alpha, nearest)) {
-                canvas.restore();
-                return;
+            if (simple) {
+                canvas.save();
+                canvas.concat(state.ctm);
+                if (AtlasMesh.draw(canvas, p, imageScaleX, imageScaleY, sprites, count, state.alpha, nearest)) {
+                    canvas.restore();
+                    return;
+                }
             }
             Rect from = new Rect();
             RectF to = new RectF();
@@ -2212,23 +2464,37 @@ class CanvasNode extends View {
                     if (simple) {
                         canvas.drawBitmap(p.bitmap, from, to, paint);
                     } else {
-                        draw(() -> canvas.drawBitmap(p.bitmap, from, to, paint), true);
+                        RectF boundsPt = null;
+                        if (state.dither && shadowed()) {
+                            state.ctm.mapRect(tmpBounds, to);
+                            boundsPt = tmpBounds;
+                        }
+                        draw(target -> target.drawBitmap(p.bitmap, from, to, paint), true, true, boundsPt);
                     }
                     continue;
                 }
                 to.set(0, 0, w, h);
                 Matrix local = new Matrix();
                 local.setValues(new float[]{a, c, tx, b, d, ty, 0, 0, 1});
-                canvas.save();
-                canvas.concat(local);
-                Matrix original = new Matrix(state.ctm);
-                state.ctm.preConcat(local);
-                draw(() -> canvas.drawBitmap(p.bitmap, from, to, paint), true);
-                state.ctm.set(original);
-                canvas.restore();
+                if (simple) {
+                    canvas.save();
+                    canvas.concat(local);
+                    canvas.drawBitmap(p.bitmap, from, to, paint);
+                    canvas.restore();
+                } else {
+                    Matrix original = new Matrix(state.ctm);
+                    state.ctm.preConcat(local);
+                    RectF boundsPt = null;
+                    if (state.dither && shadowed()) {
+                        state.ctm.mapRect(tmpBounds, to);
+                        boundsPt = tmpBounds;
+                    }
+                    draw(target -> target.drawBitmap(p.bitmap, from, to, paint), true, true, boundsPt);
+                    state.ctm.set(original);
+                }
             }
             paint.setColorFilter(null);
-            canvas.restore();
+            if (simple) canvas.restore();
         }
 
         /** The color with the global alpha applied. */

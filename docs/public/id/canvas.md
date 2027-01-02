@@ -50,7 +50,8 @@ Secara bawaan nonaktif. Yang di-dither bergantung pada platform; sisanya digamba
 | Platform Apple | Ya | Sudah dilakukan sistem | Ya |
 | Windows | Ya | Ya | Ya |
 | Web | Ya | Tembus pandang (buram tergantung browser) | Ya |
-| Android, HarmonyOS, mini program | Tidak | Tidak | Tidak |
+| Android | Ya | Ya | Tidak |
+| HarmonyOS, mini program | Tidak | Tidak | Tidak |
 
 - Warna solid tetap tepat. Warna tembus pandang yang dijaga tetap oleh gradien atau shader bisa berselang-seling di antara dua tingkat terdekatnya.
 - Di platform Apple, bayangan hanya di-dither pada operasi komposisi bawaan, source-over.

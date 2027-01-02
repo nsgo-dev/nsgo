@@ -34,6 +34,10 @@ func writeDrawing(w *writer, d *driver.Drawing, sendLanguage bool) {
 	var i int
 	// geometric is whether a text op places its glyphs with geometric precision.
 	var geometric bool
+	// dither tracks CanvasNode's current State.dither across Save/Restore so
+	// drawDither ops are written only when a painting op's Dither flag changes.
+	var dither bool
+	var ditherStack []bool
 	// arg writes an argument, noting where it is when a node drives it.
 	arg := func(a driver.DrawArg, v float32) {
 		if n, ok := bound[[2]int{i, int(a)}]; ok {
@@ -59,6 +63,23 @@ func writeDrawing(w *writer, d *driver.Drawing, sendLanguage bool) {
 		if op.Kind == driver.DrawVertices {
 			if draw, ok := d.ImageRect(op); ok {
 				op = &draw
+			}
+		}
+		if w.canvasDither {
+			switch op.Kind {
+			case driver.DrawSave:
+				ditherStack = append(ditherStack, dither)
+			case driver.DrawRestore:
+				if n := len(ditherStack); n > 0 {
+					dither = ditherStack[n-1]
+					ditherStack = ditherStack[:n-1]
+				}
+			default:
+				if op.Kind.Paints() && op.Dither() != dither {
+					dither = op.Dither()
+					w.byte(drawDither)
+					w.flags(dither)
+				}
 			}
 		}
 		w.byte(byte(op.Kind))
@@ -240,6 +261,12 @@ func writeDrawing(w *writer, d *driver.Drawing, sendLanguage bool) {
 	w.float(float32(d.ResolutionScale()))
 	w.flags(!d.Smooth(), geometric)
 }
+
+// drawDither is the Android wire-only op emitted before a painting op whose
+// Dither state differs from the player's current state (Protocol.DRAW_DITHER),
+// gated on featCanvasDither. Kept well above driver.DrawKind's 1..42 and within
+// Java's positive signed byte range (1..127).
+const drawDither byte = 127
 
 // The flags of the ops that draw images, as CanvasNode reads them.
 const (

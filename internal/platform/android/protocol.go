@@ -739,6 +739,8 @@ type writer struct {
 	selectionCount bool
 	// imageSize is set for a runtime that negotiated featImageSize (writeDrawImageFlags).
 	imageSize bool
+	// canvasDither is set for a runtime that negotiated featCanvasDither (writeDrawing).
+	canvasDither bool
 }
 
 func (w *writer) byte(b byte)            { w.buf = append(w.buf, b) }
