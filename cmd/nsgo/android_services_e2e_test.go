@@ -49,7 +49,8 @@ func testAndroidProcessServices(t *testing.T) {
 			}
 		}
 		for _, line := range want {
-			if !strings.Contains("\n"+got, "\n"+line) {
+			// The device's output comes without its last newline.
+			if !strings.Contains("\n"+got+"\n", "\n"+line) {
 				t.Errorf("%s without a view: no line %q", step, line)
 			}
 		}
