@@ -807,9 +807,10 @@ func loadAppKit() {
 		// takes them, as a text view would, rather than beep.
 		objc.MethodDef{Cmd: sel("keyDown:"), Fn: func(self objc.ID, _ objc.SEL, event objc.ID) {
 			// The content view is outside AppKit's key view loop; enter through the app's root instead.
-			const tab, shift = 48, 1 << 17
-			if v := views[self]; v != nil && objc.Send[uint16](event, sel("keyCode")) == tab {
-				v.surface.tabFromSurface(objc.Send[uint](event, sel("modifierFlags"))&shift != 0)
+			const tab = 48
+			flags := apple.Modifiers(objc.Send[uint](event, sel("modifierFlags")))
+			if v := views[self]; v != nil && objc.Send[uint16](event, sel("keyCode")) == tab && !flags.Platform && !flags.Control && !flags.Alt {
+				v.surface.tabFromSurface(flags.Shift)
 			}
 		}},
 		objc.MethodDef{Cmd: sel("nsgoSelectionAction:"), Fn: surfaceSelectionAction},
@@ -2444,8 +2445,8 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 	case typeKeyDown:
 		s.keyRepeats = objc.Send[bool](event, sel("isARepeat"))
 		if !s.hasKeys() {
-			// A panel whose focused view left keeps the keys, with nothing in it focused.
-			if s.focusWindow() != s.window && s.tabFromFocusStart(event) {
+			// A panel whose focused view left (or blurred on Return) keeps the keys, with nothing in it focused.
+			if s.focusWindow() != s.window && s.tabWhenUnfocused(event) {
 				return 0
 			}
 			break
@@ -2490,10 +2491,11 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		if s.keyScroll(event) {
 			return 0
 		}
-		if s.tabFromFocusStart(event) {
+		if s.tabWhenUnfocused(event) {
 			return 0
 		}
 	case typeLeftDown:
+		s.focusStart, s.focusStartIn = 0, 0
 		s.panelDrag = nil
 		s.pressedHit = 0
 		s.pressedViews = nil
@@ -4641,6 +4643,9 @@ func trackingArea(view objc.ID, moves bool) objc.ID {
 }
 
 func (v *view) dispatch(kind driver.EventKind) {
+	if kind == driver.EventFocus && v.surface != nil {
+		v.surface.focusStart, v.surface.focusStartIn = 0, 0
+	}
 	v.report(driver.Event{Kind: kind})
 }
 

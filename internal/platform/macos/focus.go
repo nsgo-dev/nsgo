@@ -480,14 +480,38 @@ func (s *surface) tabInKeyLoop(from, start objc.ID, backward bool) bool {
 	return false
 }
 
-// tabFromFocusStart has Tab and Shift+Tab go on from where the view with the focus was as it left the tree (driver.ItemFocusStart), while nothing has the focus and AppKit would start at the window's first key view. It reports whether it moved the focus.
-func (s *surface) tabFromFocusStart(event objc.ID) bool {
+// tabWhenUnfocused handles Tab and Shift+Tab while nothing in the surface holds
+// keyboard focus (firstResponder is nil, the window, or the content surface).
+// Leaving Tab to AppKit while firstResponder is the window causes AppKit to
+// select NsgoSurface (its initialFirstResponder) first, swallowing the first
+// Tab press. When a focus starting point is active (from a removed view or a
+// field blurred by Return), Tab continues from it; otherwise Tab enters the
+// surface's key view loop directly.
+func (s *surface) tabWhenUnfocused(event objc.ID) bool {
 	const tab = 48
 	flags := apple.Modifiers(objc.Send[uint](event, sel("modifierFlags")))
-	if s.focusStart == 0 || objc.Send[uint16](event, sel("keyCode")) != tab || flags.Platform || flags.Control || flags.Alt {
+	if objc.Send[uint16](event, sel("keyCode")) != tab || flags.Platform || flags.Control || flags.Alt {
 		return false
 	}
 	if first := s.firstResponder(); first != 0 && first != s.native && first != s.focusWindow() {
+		return false
+	}
+	if s.tabFromFocusStart(flags.Shift) {
+		return true
+	}
+	if s.focusWindow() != s.window {
+		return false
+	}
+	s.tabFromSurface(flags.Shift)
+	return true
+}
+
+// tabFromFocusStart has Tab and Shift+Tab go on from where the view with the
+// focus was (driver.ItemFocusStart), while nothing has the focus and AppKit
+// would start at the window's first key view. It reports whether it moved the
+// focus.
+func (s *surface) tabFromFocusStart(backward bool) bool {
+	if s.focusStart == 0 {
 		return false
 	}
 	var start, in *view
@@ -497,10 +521,13 @@ func (s *surface) tabFromFocusStart(event objc.ID) bool {
 	if start == nil || start.native == 0 || in == nil {
 		return false
 	}
-	if s.tabInFocusScope(in, start, flags.Shift) {
+	if modal := s.newestModal(); modal != nil && !in.isLogicalDescendantOf(modal) && !in.above(modal) {
+		return false
+	}
+	if s.tabInFocusScope(in, start, backward) {
 		return true
 	}
-	if flags.Shift && start.isTabStop() {
+	if backward && start.isTabStop() {
 		start.tabTo()
 		return true
 	}
@@ -508,7 +535,14 @@ func (s *surface) tabFromFocusStart(event objc.ID) bool {
 	if start.input != nil && start.input.field != 0 {
 		from = start.input.field
 	}
-	return s.tabInKeyLoop(from, from, flags.Shift)
+	if s.tabInKeyLoop(from, from, backward) {
+		return true
+	}
+	if start.isTabStop() {
+		start.tabTo()
+		return true
+	}
+	return false
 }
 
 // tabFromSurface enters the key view loop from the app's root. The content view
@@ -526,7 +560,15 @@ func (s *surface) tabFromSurface(backward bool) {
 	if s.tab(root.native, backward) {
 		return
 	}
-	// Fallback when no overlays or stops matched through s.tab.
+	if backward && root.focusable() {
+		root.focus()
+		return
+	}
+	if !s.embedded || s.newestModal() != nil {
+		return
+	}
+	// Fallback for an embedded surface with no focusable views of its own so
+	// Tab can move into the host window's controls.
 	s.window.Send(sel("recalculateKeyViewLoop"))
 	action := "selectKeyViewFollowingView:"
 	if backward {

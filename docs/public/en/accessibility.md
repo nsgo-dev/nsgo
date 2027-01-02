@@ -130,7 +130,7 @@ On desktops, the web and Apple TV, views that take presses and text fields, read
 - `NoFocus` removes a stop; `Focusable` adds one.
 - While a modal shows, screen readers reach only it and what shows above it, such as a menu it opened or a sheet the page opens over it.
 - `View.FocusScope` confines Tab, Shift+Tab, `core.MoveFocus` and `gamepad.EnableFocusNavigation` to that view's subtree while focus is inside it without blocking pointer input outside; modals still take precedence, and `core.MoveFocusWithin` navigates within a specific `Ref`.
-- When the focused view leaves the tree, as a button a progress row replaces, nothing takes the focus, but Tab, `core.MoveFocus` and `gamepad.EnableFocusNavigation` go on from its place until something else is focused or pressed. To put the focus somewhere at once, call `Ref.Focus`.
+- When the focused view leaves the tree, as a button a progress row replaces, or when Return blurs a text field, nothing takes the focus, but Tab, `core.MoveFocus` and `gamepad.EnableFocusNavigation` go on from its place until something else is focused or pressed. To put the focus somewhere at once, call `Ref.Focus`.
 - `Style.FocusVisible` draws a focus ring only for keyboard focus.
 - A code editor keeps Tab for indenting until Ctrl+M, or Ctrl+Shift+M on Apple platforms, gives it to the focus ([Code editing](text.md#code-editing)).
 - `Ref.Focus()` moves focus; `core.FocusedRef(cx)` and `Ref.HoldsFocus()` reflect pending focus changes within the same step so you can inspect or restore focus immediately.

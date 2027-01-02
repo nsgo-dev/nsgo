@@ -383,10 +383,11 @@ type Tree struct {
 	blurredHidden *node
 	focusChain    []*node
 	focusMoved    bool
-	// focusStart is where the focus was as its view left the tree, until something takes it, and focusStartSent the views last sent for it (ItemFocusStart).
+	// focusStart is where the focus was as its view left the tree (or after Return blurred a field), until something takes it, and focusStartSent the views last sent for it (ItemFocusStart).
 	focusStart     focusStart
 	focusStartSent [2]NodeID
-	focusStarted   bool // TakeFocusStarted
+	focusStarted   bool  // TakeFocusStarted
+	submittedBlur  *node // field that just submitted with SubmitBehaviorBlurAndSubmit, awaiting its EventBlur
 	// modality is what the user last gave the surface input with
 	// (driver.EventInputModality), 0 before any. focusVisible is whether
 	// the focus shows (focusShows), decided as it moves and again as a key
@@ -2622,6 +2623,9 @@ func (t *Tree) discard(n *node) {
 	if (t.focus != nil || t.focusStart.parent != nil) && (n.parent == nil || !n.parent.deleted) {
 		t.leaves(n)
 	}
+	if t.submittedBlur == n {
+		t.submittedBlur = nil
+	}
 	t.invalidatePageOrigins()
 	t.invalidateBackPlacesFor(n)
 	if n.hasFlag(flagElement) {
@@ -3308,6 +3312,7 @@ func (t *Tree) focusReported(n *node, focused bool) {
 				t.focusByKeyboard = false
 			}
 			t.modalFocus = nil
+			t.submittedBlur = nil
 			t.dropFocusStart()
 		}
 		t.focus, t.blurredHidden, t.focusMoved = n, nil, true
@@ -3338,6 +3343,7 @@ func (t *Tree) focusReported(n *node, focused bool) {
 func (t *Tree) inputModality(m uint32) {
 	t.modality, t.modalFocus = m, nil
 	if m == driver.ModalityPointer {
+		t.submittedBlur = nil
 		t.dropFocusStart()
 	}
 	if m == driver.ModalityKeyboard && t.focus != nil && !t.focusVisible {
@@ -4900,7 +4906,14 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		call(h.focus)
 	case driver.EventBlur:
 		t.setState(n, stateFocused, false)
+		submitBlur := t.submittedBlur == n
+		if submitBlur {
+			t.submittedBlur = nil
+		}
 		t.focusReported(n, false)
+		if submitBlur && t.focus == nil {
+			t.blurredAt(n)
+		}
 		if in := n.input; in != nil && in.suggest != nil {
 			s := in.suggest
 			t.within(n.owner, func() { s.focus(false) })
@@ -4944,6 +4957,9 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		}
 		t.markResolve(n)
 	case driver.EventSubmitEditing:
+		if in := n.input; in != nil && in.config.Submit() == driver.SubmitBehaviorBlurAndSubmit && t.focus == n {
+			t.submittedBlur = n
+		}
 		if h.submit != nil {
 			text := ev.Text
 			if in := n.input; in != nil && in.valueFn != nil {
@@ -6110,7 +6126,7 @@ func (n *node) events() driver.EventMask {
 	bit(driver.EventBlur, h.blur != nil || focusStyled || focusable)
 	// One bit says the view hears keys, going down and up: EventKeyUp has none.
 	bit(driver.EventKeyDown, h.keyDown != nil || h.keyUp != nil)
-	bit(driver.EventSubmitEditing, h.submit != nil)
+	bit(driver.EventSubmitEditing, h.submit != nil || (n.input != nil && n.input.config.Submit() == driver.SubmitBehaviorBlurAndSubmit))
 	bit(driver.EventScroll, h.scroll != nil)
 	bit(driver.EventPressOutside, h.pressOutside != nil && (n.hoist == nil || !n.hoist.closing))
 	bit(driver.EventContextMenu, h.contextMenu != nil || n.text.hasSpanContextMenu())

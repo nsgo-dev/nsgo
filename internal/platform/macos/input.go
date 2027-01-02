@@ -1543,7 +1543,7 @@ func (in *input) command(tv objc.ID, cmd objc.SEL) bool {
 				return false
 			}
 			if blur {
-				in.unfocus()
+				in.unfocusFromReturn()
 			}
 			return true
 		case selInsertNLIgnore, selInsertLineBreak:
@@ -1574,7 +1574,7 @@ func (in *input) command(tv objc.ID, cmd objc.SEL) bool {
 			return false
 		}
 		if blur {
-			in.unfocus()
+			in.unfocusFromReturn()
 		}
 		return true
 	case selInsertNLIgnore, selInsertLineBreak:
@@ -1619,6 +1619,16 @@ func (in *input) command(tv objc.ID, cmd objc.SEL) bool {
 		}
 	}
 	return false
+}
+
+// unfocusFromReturn keeps the field as the local focus starting point before
+// blurring so an immediate Tab continues past it without waiting for the
+// engine's ItemFocusStart round-trip.
+func (in *input) unfocusFromReturn() {
+	if v := views[in.field]; v != nil && v.surface != nil && v.up != nil {
+		v.surface.focusStart, v.surface.focusStartIn = v.id, v.up.id
+	}
+	in.unfocus()
 }
 
 func (in *input) unfocus() {
