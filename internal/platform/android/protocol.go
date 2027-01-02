@@ -349,6 +349,15 @@ func writeGradient(w *writer, g *driver.CanvasGradient) {
 	}
 }
 
+// What msgNativeFocus and extNativeFocus carry, as Protocol.java's NATIVE_FOCUS_*.
+const (
+	nativeFocusFocus    = 1
+	nativeFocusBlur     = 2
+	nativeFocusReply    = 0
+	nativeFocusNext     = 1
+	nativeFocusPrevious = 2
+)
+
 // What a msgSurface reports, after the surface's ID, as Protocol.java's SURFACE_*.
 const (
 	// surfaceState is the window's size and place in points, then the environment as msgEnvironment's; the first attaches the tree.
@@ -2007,12 +2016,15 @@ func writeTextPrepare(w *writer, t *driver.AttributedText, surface uint32) {
 		sp := &t.Spans[i]
 		w.flags(sp.Hidden, sp.LinkOnly())
 	}
-	// A first-line indent and then where lines break follow them only when the text has either, so a runtime that predates them reads every other text unchanged.
-	if t.Style.Indent > 0 || t.Style.LineBreak != 0 {
+	// A first-line indent, where lines break, and writing mode follow only when needed, so a runtime that predates them reads every other text unchanged.
+	if t.Style.Indent > 0 || t.Style.LineBreak != 0 || t.Style.WritingMode != 0 {
 		w.points(max(t.Style.Indent, 0))
 	}
-	if t.Style.LineBreak != 0 {
+	if t.Style.LineBreak != 0 || t.Style.WritingMode != 0 {
 		w.byte(byte(t.Style.LineBreak))
+	}
+	if t.Style.WritingMode != 0 {
+		w.byte(byte(t.Style.WritingMode))
 	}
 	// The surface ID comes after everything else, which a runtime that predates it never reads; the base style's flag says it is there.
 	w.u32(surface)

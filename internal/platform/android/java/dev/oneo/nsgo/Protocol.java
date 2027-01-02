@@ -210,6 +210,8 @@ final class Protocol {
                 return true;
             case EXT_GOOGLE_SIGN_IN:
                 return true;
+            case EXT_NATIVE_FOCUS:
+                return true;
             default:
                 return false;
         }
@@ -369,6 +371,16 @@ final class Protocol {
     static final int EXT_SERVICE_ITEM = 38;
     /** Carries a Google ID sign-in request as JSON to Credential Manager or an embedded host's NsgoGoogleSignInBridge (googlesignin.go, GoogleSignIn), answered by GOOGLE_SIGN_IN_REPLY. */
     static final int EXT_GOOGLE_SIGN_IN = 39;
+    /** Answers NATIVE_FOCUS's focus request and carries NativeContext.FocusNext and FocusPrevious: surface, node ID, op (NATIVE_FOCUS_REPLY, NATIVE_FOCUS_NEXT or NATIVE_FOCUS_PREVIOUS), then request and moved flag for a reply (nativefocus.go, NsgoView). */
+    static final int EXT_NATIVE_FOCUS = 40;
+    static final int NATIVE_FOCUS_FOCUS = 1;
+    static final int NATIVE_FOCUS_BLUR = 2;
+    static final int NATIVE_FOCUS_REPLY = 0;
+    static final int NATIVE_FOCUS_NEXT = 1;
+    static final int NATIVE_FOCUS_PREVIOUS = 2;
+    static final int NATIVE_FOCUS_PROGRAMMATIC = 0;
+    static final int NATIVE_FOCUS_FORWARD = 1;
+    static final int NATIVE_FOCUS_BACKWARD = 2;
 
     // Engine protocol version handshake constants (kept in sync with handshake.go).
     static final int PROTOCOL_VERSION = 2;
@@ -466,6 +478,10 @@ final class Protocol {
     static final long FEAT_PROCESS_SERVICES = 1L << 47;
     /** A runtime that handles EXT_SERVICE_ITEM (audio, sensors, speech, speaking, permissions, biometrics, pickers, saving, sharing, opening URLs/files, installs, overlay permission and auth sessions) and EXT_DISCOVERY in ProcessServices without an attached view. */
     static final long FEAT_PROCESS_REQUESTS = 1L << 48;
+    /** A runtime that reads WritingMode at the end of TEXT_PREPARE and lays out vertical-rl text (VerticalText; featVerticalText in handshake.go). */
+    static final long FEAT_VERTICAL_TEXT = 1L << 49;
+    /** Reads bit 1 of ITEM_NATIVE's flags byte for Go NativeFocuser components, reports focus and blur in NATIVE_FOCUS, and reads EXT_NATIVE_FOCUS for replies, FocusNext and FocusPrevious (NsgoView, nativefocus.go; featNativeFocus in handshake.go). */
+    static final long FEAT_NATIVE_FOCUS = 1L << 50;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
             | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS
@@ -476,7 +492,8 @@ final class Protocol {
             | FEAT_AUDIO_MICROS | FEAT_TEXT_LOUPE | FEAT_COMPOSITION_DETAIL | FEAT_POPUP_ANCHOR
             | FEAT_LINE_BREAK | FEAT_LAYOUT_CONTINUE | FEAT_ITEM_MOTION | FEAT_MENU_ICONS | FEAT_SELECTION_DETAIL
             | FEAT_SELECTION_ACTIONS | FEAT_REMOVABLE_STORAGE | FEAT_SHOWN_TEXT | FEAT_SECURE_ALERT_INPUT | FEAT_IMAGE_SIZE
-            | FEAT_VIEW_DRAG_REPLY | FEAT_DRAG_FILES | FEAT_PROCESS_SERVICES | FEAT_PROCESS_REQUESTS;
+            | FEAT_VIEW_DRAG_REPLY | FEAT_DRAG_FILES | FEAT_PROCESS_SERVICES | FEAT_PROCESS_REQUESTS
+            | FEAT_VERTICAL_TEXT | FEAT_NATIVE_FOCUS;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {
@@ -554,6 +571,7 @@ final class Protocol {
                     case EXT_GEOMETRY:
                     case EXT_KEY_REPLY:
                     case EXT_VIEW_DRAG_REPLY:
+                    case EXT_NATIVE_FOCUS:
                     case EXT_PLAY_UPDATE:
                     case EXT_GPU_FRAME:
                         return readIntAt(payload, 1);
@@ -786,6 +804,8 @@ final class Protocol {
     static final int NETWORK = 63;
     /** Answers EXT_GOOGLE_SIGN_IN with JSON carrying a Google ID credential or error (GoogleSignIn, googlesignin.go). */
     static final int GOOGLE_SIGN_IN_REPLY = 64;
+    /** Reports focus and blur of a Go NativeFocuser component's view: surface, node ID, op (NATIVE_FOCUS_FOCUS or NATIVE_FOCUS_BLUR), request and direction for focus, and attachment generation (NsgoView, nativefocus.go). */
+    static final int NATIVE_FOCUS = 65;
     static final int DRAG_FILE_BEGIN = 0;
     static final int DRAG_FILE_LOAD = 1;
     static final int DRAG_FILE_CANCEL = 2;
@@ -1546,6 +1566,10 @@ final class Protocol {
     /** Where a text's lines break when not where Android breaks them (driver.LineBreak). */
     static final int LINE_BREAK_SPACES = 2;
     static final int LINE_BREAK_ANYWHERE = 3;
+
+    /** How lines run and stack (driver.WritingMode). */
+    static final int WRITING_MODE_HORIZONTAL = 0;
+    static final int WRITING_MODE_VERTICAL_RL = 1;
 
     // Decoration styles, as in core/style.go; 0 and Solid are solid.
     static final int DECORATION_SOLID = 1;

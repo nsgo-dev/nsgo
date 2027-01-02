@@ -61,7 +61,8 @@ core.View{
 
 - Aplikasi lain menyalin file; `DragFilesMove` memungkinkannya memindahkan file.
 - `OnDragFilesEnd` melaporkan `core.DragCopied`, `DragMoved`, `DragLinked`, atau `DragCancelled`.
-- Di iOS dan Android penyeretan dimulai setelah view ditahan dan aplikasi lain selalu menyalin; `Desktop.LoadDragFile` baru menulis file ketika aplikasi itu memintanya.
+- Di iOS dan Android penyeretan dimulai setelah view ditahan dan aplikasi lain selalu menyalin.
+- Di macOS, Windows, Linux, iOS, dan Android, `Desktop.LoadDragFile` baru menulis file ketika aplikasi lain memintanya (di Linux saat `text/uri-list` dibaca; pengelola file yang memuat awal URI saat hover dapat memanggilnya sebelum dilepas).
 - Di Android, folder dan file di luar penyimpanan aplikasi sendiri dilewatkan.
 - Di web, `DragFiles` mengembalikan URL; hanya browser Chromium di Windows dan macOS yang menyimpan file yang dilepas di luar halaman, dan hanya yang pertama.
 

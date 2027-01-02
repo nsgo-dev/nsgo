@@ -5,6 +5,7 @@ package miniprogram
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"strings"
 	"syscall/js"
@@ -218,11 +219,11 @@ func hapticType(h driver.Haptic) string {
 // one, which its own cancel button is.
 func (s *surface) alert(c *driver.AlertConfig) {
 	// A host may answer within showModal or showActionSheet, called with mu held: the answer takes mu on a goroutine of its own.
-	answer := func(index int) {
+	answer := func(index int, text string, shown bool) {
 		go func() {
 			s.mu.Lock()
 			defer s.unlock()
-			s.m.answerAlert(c.ID, index)
+			s.m.answerAlert(c.ID, index, text, shown)
 		}()
 	}
 	cancel := -1
@@ -250,11 +251,11 @@ func (s *surface) alert(c *driver.AlertConfig) {
 		}
 		s.call("showActionSheet", opts, func(res js.Value, ok bool) {
 			if !ok {
-				answer(cancel)
+				answer(cancel, "", false)
 				return
 			}
 			if i := res.Get("tapIndex").Int(); i >= 0 && i < len(index) {
-				answer(index[i])
+				answer(index[i], "", false)
 			}
 		})
 		return
@@ -266,24 +267,41 @@ func (s *surface) alert(c *driver.AlertConfig) {
 			confirm, other = 0, 1
 		}
 	}
-	opts := map[string]any{"title": c.Title, "content": c.Message, "showCancel": other >= 0,
-		"confirmText": actions[confirm].Label}
-	if actions[confirm].Role == driver.AlertDestructive {
-		opts["confirmColor"] = "#FA5151"
+	opts, editable := modalAlertOptions(c, actions, confirm, other)
+	var show func()
+	show = func() {
+		s.call("showModal", maps.Clone(opts), func(res js.Value, ok bool) {
+			var chosen int
+			switch {
+			case ok && res.Get("confirm").Bool():
+				chosen = confirm
+			case ok && other >= 0:
+				chosen = other
+			default:
+				chosen = cancel
+			}
+			var text string
+			var shown bool
+			if editable && ok && res.Type() == js.TypeObject && !res.IsNull() {
+				if v := res.Get("content"); v.Type() == js.TypeString {
+					text = v.String()
+					shown = true
+				}
+			}
+			if shown && driver.AlertDisabled(c, chosen, text) {
+				go func() {
+					s.mu.Lock()
+					defer s.unlock()
+					if _, pending := s.m.alerts[c.ID]; pending {
+						show()
+					}
+				}()
+				return
+			}
+			answer(chosen, text, shown)
+		})
 	}
-	if other >= 0 {
-		opts["cancelText"] = actions[other].Label
-	}
-	s.call("showModal", opts, func(res js.Value, ok bool) {
-		switch {
-		case ok && res.Get("confirm").Bool():
-			answer(confirm)
-		case ok && other >= 0:
-			answer(other)
-		default:
-			answer(cancel)
-		}
-	})
+	show()
 }
 
 func (s *surface) writeClipboard(it *driver.MountItem, dispatch func(driver.Event)) {

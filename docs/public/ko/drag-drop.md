@@ -61,7 +61,8 @@ core.View{
 
 - 상대 앱이 파일을 복사하며, `DragFilesMove`로 이동도 허용합니다.
 - `OnDragFilesEnd`는 `core.DragCopied`, `DragMoved`, `DragLinked`, `DragCancelled`를 보고합니다.
-- iOS와 Android에서는 뷰를 길게 누르면 드래그가 시작되고 상대 앱은 항상 복사하며, `Desktop.LoadDragFile`은 상대 앱이 파일을 요청할 때 비로소 파일을 씁니다.
+- iOS와 Android에서는 뷰를 길게 누르면 드래그가 시작되고 상대 앱은 항상 복사합니다.
+- macOS, Windows, Linux, iOS, Android에서는 `Desktop.LoadDragFile`이 상대 앱이 파일을 요청할 때 비로소 파일을 씁니다(Linux에서는 `text/uri-list` 요청 시 실행되므로 호버 중에 URI를 미리 읽는 파일 관리자는 드롭 전에 호출할 수 있습니다).
 - Android에서는 폴더와 앱 자체 저장소 밖의 파일이 제외됩니다.
 - 웹에서는 `DragFiles`가 URL을 반환하며, 페이지 밖에 놓은 파일은 Windows와 macOS의 Chromium 브라우저만, 첫 번째 파일만 저장합니다.
 

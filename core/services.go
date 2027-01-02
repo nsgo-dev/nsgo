@@ -681,7 +681,7 @@ func (t *Tree) fontsChangedFor(families []string) {
 			switch {
 			case n.text != nil:
 				n.text.stale = true
-				n.text.fontStale = true
+				n.text.setFlag(tfFontStale, true)
 				t.markResolve(n)
 				t.markLayout(n)
 			case n.input != nil:
@@ -723,7 +723,7 @@ func (t *Tree) FontsChanged() {
 		switch {
 		case n.text != nil:
 			n.text.stale = true
-			n.text.fontStale = false
+			n.text.setFlag(tfFontStale, false)
 			t.markLayout(n)
 		case n.input != nil:
 			n.input.lineH = 0

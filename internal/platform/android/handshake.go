@@ -113,6 +113,10 @@ const (
 	featProcessServices uint64 = 1 << 47
 	// featProcessRequests marks a runtime that reads extServiceItem for audio, sensors, speech, speaking, permissions, biometrics, pickers, saving, sharing, opening URLs/files, installs, overlay permission and auth sessions, and routes extDiscovery through ProcessServices without an attached view.
 	featProcessRequests uint64 = 1 << 48
+	// featVerticalText marks a runtime that reads WritingMode at the end of textPrepare (TextCache.prepare) and lays out vertical-rl text (VerticalText.java); without it vertical text falls back to horizontal.
+	featVerticalText uint64 = 1 << 49
+	// featNativeFocus marks a runtime that reads bit 1 of ItemNative's flags byte for Go NativeFocuser components, reports focus and blur in msgNativeFocus, and reads extNativeFocus for focus replies, FocusNext and FocusPrevious (nativefocus.go, NsgoView.java).
+	featNativeFocus uint64 = 1 << 50
 
 	supportedProtocolFeatures uint64 = featExtendedMessages |
 		featBulkTransfer |
@@ -162,7 +166,9 @@ const (
 		featViewDragReply |
 		featDragFiles |
 		featProcessServices |
-		featProcessRequests
+		featProcessRequests |
+		featVerticalText |
+		featNativeFocus
 )
 
 // errIncompatibleProtocol wraps protocol version negotiation failures so callers
@@ -290,7 +296,7 @@ func negotiateHandshake(localVersion, localMinVersion uint32, localFeatures uint
 	features := localFeatures & req.Features
 	if negotiated < 2 {
 		// Legacy v1 protocol does not negotiate v2 extensions.
-		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation | featMaskImage | featModalBackPreview | featStyleShadow | featKeyframeFill | featSoundRegion | featGPUFrameDone | featClipPath | featGPUBindGroupSubresource | featSystemProxy | featAudioMicros | featTextLoupe | featCompositionDetail | featPopupAnchor | featLineBreak | featLayoutContinue | featItemMotion | featMenuIcons | featSelectionDetail | featSelectionActions | featRemovableStorage | featShownText | featSecureAlertInput | featImageSize | featViewDragReply | featDragFiles | featProcessServices | featProcessRequests
+		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation | featMaskImage | featModalBackPreview | featStyleShadow | featKeyframeFill | featSoundRegion | featGPUFrameDone | featClipPath | featGPUBindGroupSubresource | featSystemProxy | featAudioMicros | featTextLoupe | featCompositionDetail | featPopupAnchor | featLineBreak | featLayoutContinue | featItemMotion | featMenuIcons | featSelectionDetail | featSelectionActions | featRemovableStorage | featShownText | featSecureAlertInput | featImageSize | featViewDragReply | featDragFiles | featProcessServices | featProcessRequests | featVerticalText | featNativeFocus
 	}
 	reply.Status = handshakeAccepted
 	reply.NegotiatedVersion = negotiated

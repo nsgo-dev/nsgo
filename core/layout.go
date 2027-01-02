@@ -120,27 +120,42 @@ func (n *node) Measure(known layout.Size[layout.Opt], available layout.Size[layo
 	var m Size
 	switch {
 	case n.text != nil:
-		// available is the content box: a known width is the border box,
+		// available is the content box: a known size is the border box,
 		// so measuring at it would ignore the text's own padding.
-		// Unwrapped lines are as wide as they are, whatever the space.
-		width := Auto
-		switch {
-		case n.text.noWrap:
-		case available.Width.Kind == layout.SpaceDefinite:
-			width = Points(available.Width.Value)
-			if available.Width.Fit && !known.Width.Valid {
-				width = n.text.fitContent(width, available.Width.Max)
+		// Unwrapped lines extend as far as they need, whatever the space.
+		limit := Auto
+		if n.text.writingMode.IsVertical() {
+			switch {
+			case n.text.noWrap:
+			case available.Height.Kind == layout.SpaceDefinite:
+				limit = Points(available.Height.Value)
+				if available.Height.Fit && !known.Height.Valid {
+					limit = n.text.fitContent(limit, available.Height.Max)
+				}
+			case known.Height.Valid:
+				limit = Points(known.Height.Value)
+			case available.Height.Kind == layout.SpaceMinContent:
+				limit = n.text.minContent()
 			}
-		case known.Width.Valid:
-			width = Points(known.Width.Value)
-		case available.Width.Kind == layout.SpaceMinContent:
-			width = n.text.minContent()
+		} else {
+			switch {
+			case n.text.noWrap:
+			case available.Width.Kind == layout.SpaceDefinite:
+				limit = Points(available.Width.Value)
+				if available.Width.Fit && !known.Width.Valid {
+					limit = n.text.fitContent(limit, available.Width.Max)
+				}
+			case known.Width.Valid:
+				limit = Points(known.Width.Value)
+			case available.Width.Kind == layout.SpaceMinContent:
+				limit = n.text.minContent()
+			}
 		}
-		if !width.IsAuto() {
-			width = max(width, 0)
+		if !limit.IsAuto() {
+			limit = max(limit, 0)
 		}
 		if n.text.resolved {
-			m = n.text.size(width)
+			m = n.text.size(limit)
 		}
 		m = Size{Width: ceil(m.Width, n.text.ratio), Height: ceil(m.Height, n.text.ratio)}
 	case n.input != nil:

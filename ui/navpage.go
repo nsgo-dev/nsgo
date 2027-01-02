@@ -9,7 +9,9 @@ import (
 
 // NavPage returns p, a page of a base.Nav, on the page's background under header, a NavHeader whose title and ends default to p's, unless p has a Header of its own. On iOS and Android a page's own Header becomes the system header's title view, filling the room between its ends when its views grow or take a percentage width and taking its content's size otherwise; it takes precedence over HeaderTitle and keeps p's left and right views, and only header's Scroll is used. Otherwise header supplies the title and ends. The system's back button pops the page, and the transparent header lies over the page, which scrolls under it with a progressive blur. A Select among the header's views takes p's HeaderStyle.TintColor, as header's Symbols do. Elsewhere the page's own Header, or NavHeader, is drawn above the page.
 func NavPage(cx *core.Scope, p base.NavPage, header NavHeader) base.NavPage {
-	p.Style = core.Style{Background: core.ColorBackground}.Merge(p.Style)
+	if !glassSidebarKey.Use(cx) {
+		p.Style = core.Style{Background: core.ColorBackground}.Merge(p.Style)
+	}
 	search := p.Search
 	if search == nil {
 		search = header.Search

@@ -81,12 +81,14 @@ type webView struct {
 	v      *view
 	portal *portal // nil once closed, or when the window cannot compose
 
-	env        *comObject // ICoreWebView2Environment
-	comp       *comObject // ICoreWebView2CompositionController
-	controller *comObject // ICoreWebView2Controller
-	web        *comObject // ICoreWebView2
-	settings   *comObject // ICoreWebView2Settings
-	executed   *comHandler
+	env         *comObject // ICoreWebView2Environment
+	comp        *comObject // ICoreWebView2CompositionController
+	controller  *comObject // ICoreWebView2Controller
+	web         *comObject // ICoreWebView2
+	settings    *comObject // ICoreWebView2Settings
+	uiaProvider *comObject // IRawElementProviderSimple from ICoreWebView2CompositionController2::get_AutomationProvider
+	uiaHWND     uintptr    // host HWND behind uiaProvider (Chrome_WidgetWin_0)
+	executed    *comHandler
 	// spoken answers speakSelection's scripts, and speech is the Start Speaking whose read is pending, 0 for none.
 	spoken *comHandler
 	speech uint64
@@ -159,6 +161,7 @@ type webView struct {
 	snapshotBusy  bool
 	snapshotQueue []*webSnapshotRequest
 	downloads     []*webDownload
+	start         *webStartTrace
 	dispatch      func(driver.Event) // test override for wv.w.engine.Dispatch
 }
 
@@ -195,7 +198,7 @@ type webCommand struct {
 
 // newWeb makes v's portal and starts making its controller for config c, which the controller's creation reads (Incognito, DataStore, Proxy): an environment already made calls back before configure.
 func (w *window) newWeb(v *view, c *driver.WebConfig) *webView {
-	wv := &webView{w: w, v: v, config: *c}
+	wv := &webView{w: w, v: v, config: *c, start: newWebStartTrace(w, v.id)}
 	w.webs[wv] = true
 	folder, args, inPrivate, err := webViewEnvironmentSpec(w.profileFolder(), c)
 	if err != nil {
@@ -210,7 +213,7 @@ func (w *window) newWeb(v *view, c *driver.WebConfig) *webView {
 		return wv
 	}
 	wv.portal = p
-	withWebEnvironment(w, folder, slices.Sorted(maps.Keys(c.SchemeHandlers)), args, wv.environmentReady)
+	withWebEnvironmentTrace(w, folder, slices.Sorted(maps.Keys(c.SchemeHandlers)), args, wv.start, wv.environmentReady)
 	return wv
 }
 
@@ -301,6 +304,7 @@ func (wv *webView) environmentReady(env *comObject, err error) {
 		}
 		return env10.call(env10CreateCompositionWithOpts, wv.w.hwnd, uintptr(unsafe.Pointer(options)), h.ptr())
 	}
+	wv.start.noteControllerStart()
 	if hr := create(); failed(hr) {
 		h.release()
 		wv.startFailed(hresultError("WebView2 could not make the web view", hr))
@@ -309,6 +313,7 @@ func (wv *webView) environmentReady(env *comObject, err error) {
 
 // startFailed shows the placeholder for a web view WebView2 could not make, logging why and reporting it to the app as the source's failure, so neither waits for a page that never comes.
 func (wv *webView) startFailed(err error) {
+	wv.start.noteStartFailed(err)
 	logging.Warnf("nsgo: the web view cannot show its page: %v", err)
 	wv.failed = true
 	if wv.portal != nil {
@@ -361,8 +366,10 @@ func (wv *webView) attachController() error {
 
 // controllerReady sets the controller up and applies what waited for it.
 func (wv *webView) controllerReady(comp *comObject) {
+	wv.start.noteControllerReady()
 	wv.comp = comp
 	if err := wv.attachController(); err != nil {
+		wv.start.noteControllerErr(err)
 		if wv.controller != nil {
 			wv.controller.call(controllerClose)
 		}
@@ -381,6 +388,7 @@ func (wv *webView) controllerReady(comp *comObject) {
 	wv.executed = newHandler(&iidExecuteScriptCompleted, nil)
 	wv.spoken = newHandler(&iidExecuteScriptCompleted, wv.selectionRead)
 	wv.ready = true
+	wv.initAutomation()
 	wv.paintBackground()
 	wv.shown = false
 	wv.place()
@@ -715,6 +723,7 @@ func (wv *webView) listen() {
 			wv.ownStarted = 0
 		}
 		wv.navigated(nav, driver.EventLoadStart, driver.EventNavigationStateChange)
+		wv.start.noteNavStarting()
 	}))
 	wv.listenCertificates(web)
 	web.subscribe(webAddNavigationCompleted, newHandler(&iidNavigationCompleted, func(_ uintptr, args unsafe.Pointer) {
@@ -729,7 +738,9 @@ func (wv *webView) listen() {
 		if id != wv.started {
 			return
 		}
-		if a.getBool(navigationGetIsSuccess) {
+		ok := a.getBool(navigationGetIsSuccess)
+		wv.start.noteNavCompleted(ok, status)
+		if ok {
 			if id == wv.ownStarted {
 				source, nav := wv.ownSource, wv.navigation(false)
 				wv.readHistory(true, func(history *webHistorySnapshot) {
@@ -926,6 +937,7 @@ func (wv *webView) navigation(loading bool) driver.WebNavigation {
 func (wv *webView) finishNavigation(nav driver.WebNavigation) {
 	wv.loading = false
 	wv.recovery.Loaded()
+	wv.start.noteFirstLoad()
 	wv.navigated(nav, driver.EventLoad, driver.EventNavigationStateChange)
 	wv.navigationChanged()
 }
@@ -1042,6 +1054,7 @@ func (wv *webView) remake(overrideSource *driver.WebSource) {
 	if wv.controller != nil {
 		wv.controller.call(controllerClose)
 	}
+	wv.releaseAutomation()
 	releaseAll(&wv.settings, &wv.web, &wv.controller, &wv.comp, &wv.env)
 	for _, h := range []**comHandler{&wv.executed, &wv.spoken} {
 		if *h != nil {
@@ -1387,6 +1400,7 @@ func (wv *webView) setScrolls(enabled bool) {
 }
 
 func (wv *webView) navigate() {
+	wv.start.noteNavigate()
 	// The navigation this one replaces may still be loading.
 	wv.cut = wv.started
 	src := wv.source
@@ -2015,6 +2029,7 @@ func (wv *webView) close() {
 	}
 	wv.setFullScreen(false)
 	wv.closed = true
+	wv.start.unregister(wv.w)
 	wv.terminated = false
 	wv.needsRemake = false
 	wv.processGen++
@@ -2031,6 +2046,7 @@ func (wv *webView) close() {
 	if wv.controller != nil {
 		wv.controller.call(controllerClose)
 	}
+	wv.releaseAutomation()
 	releaseAll(&wv.settings, &wv.web, &wv.controller, &wv.comp, &wv.env)
 	if wv.executed != nil {
 		wv.executed.release()

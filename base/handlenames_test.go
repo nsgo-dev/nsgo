@@ -26,7 +26,7 @@ func TestHandlesHaveAName(t *testing.T) {
 				core.View{Style: size, Children: []core.Node{base.ResizeHandle{TestID: "labeled", Label: "Width", Edge: base.HandleTrailing}}},
 				core.View{Style: size, Children: []core.Node{base.ResizeHandle{TestID: "followed", LabelFunc: func() string { return "Height" }, Edge: base.HandleTrailing}}},
 			}}
-		}, nsgotest.Size(600, 600), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: locale}))
+		}, nsgotest.Size(600, 600), nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop, Locale: locale}))
 		for id, want := range map[string]string{"split-handle-0": word, "split-center-handle-0": word, "group-handle-0": word, "edge": word,
 			"named-handle-0": "Resize the log", "labeled": "Width",
 			"followed": "Height",

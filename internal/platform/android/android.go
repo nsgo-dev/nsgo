@@ -192,6 +192,8 @@ const (
 	msgNetwork = 63
 	// msgGoogleSignInReply answers extGoogleSignIn with JSON carrying a Google ID credential or error (GoogleSignIn.java, googlesignin.go).
 	msgGoogleSignInReply = 64
+	// msgNativeFocus reports focus and blur of a Go NativeFocuser component's view, where the runtime negotiated featNativeFocus (nativefocus.go, NsgoView.java).
+	msgNativeFocus = 65
 )
 
 // Extended Go-to-Java message kinds, the sub-kind byte of a msgExtended message, kept in sync with Protocol.java's EXT_* constants (TestJavaExtendedKindsMatchGo). Each is extName = n, with n from 1 up: 0 is never a kind, so a msgExtended message whose sub-kind was left out is refused rather than read as one.
@@ -266,6 +268,8 @@ const (
 	extServiceItem = 38
 	// extGoogleSignIn sends a Google ID sign-in request as JSON to Credential Manager or an embedded host's NsgoGoogleSignInBridge (googlesignin.go, GoogleSignIn.java), answered by msgGoogleSignInReply.
 	extGoogleSignIn = 39
+	// extNativeFocus answers msgNativeFocus's focus request and carries NativeContext.FocusNext and FocusPrevious, where the runtime negotiated featNativeFocus (nativefocus.go, NsgoView.java).
+	extNativeFocus = 40
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -891,6 +895,11 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 				// A pan's start and end carry its bound values as the size.
 				ev.Values, ev.Size = driver.Point{X: ev.Size.Width, Y: ev.Size.Height}, driver.Size{}
 			}
+			if ev.Kind == driver.EventFocus {
+				if nh := natives.Load(); nh != nil && nh.nativeFocused != nil {
+					nh.nativeFocused(s, from, ev.ID)
+				}
+			}
 			if ev.Kind == driver.EventViewDrag && ev.Count != 0 {
 				s.answerViewDrag(target, from, ev.Count, ev)
 			} else if ev.Kind == driver.EventScroll && s.awaitingFrame(from) {
@@ -1082,6 +1091,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.fileDrags.receive(&r, s.sendDragFileReply)
 		case msgNetwork:
 			s.networkChanged(r.byte())
+		case msgNativeFocus:
+			s.handleNativeFocus(&r)
 		case msgAssetPacks:
 			playPacks.report(payload)
 		case msgGPUEvent:
@@ -1534,8 +1545,12 @@ func (s *surface) prepare(owner uint32, t *driver.AttributedText) preparedText {
 		p.text.Style.LineBreak = 0
 		t = &p.text
 	}
-	// StaticLayout ellipsizes a head or a middle on one line only.
-	p.cut = (t.Ellipsize == driver.EllipsizeHead || t.Ellipsize == driver.EllipsizeMiddle) && t.MaxLines > 1
+	if t.Style.WritingMode != 0 && s.protocolFeatures.Load()&featVerticalText == 0 {
+		p.text.Style.WritingMode = 0
+		t = &p.text
+	}
+	// StaticLayout ellipsizes a head or a middle on one line only; VerticalText handles all modes natively.
+	p.cut = !t.Style.WritingMode.IsVertical() && (t.Ellipsize == driver.EllipsizeHead || t.Ellipsize == driver.EllipsizeMiddle) && t.MaxLines > 1
 	for _, a := range t.Attachments {
 		p.attachments = append(p.attachments, a.Size)
 	}
@@ -1562,7 +1577,7 @@ func (s *surface) prepare(owner uint32, t *driver.AttributedText) preparedText {
 	}
 
 	p.id = s.ids.Add(1)
-	noJustify := t.Style.Align != driver.TextAlignJustify
+	noJustify := t.Style.Align != driver.TextAlignJustify && !t.Style.WritingMode.IsVertical()
 
 	// When the runtime supports TEXT_BATCH, defer TEXT_PREPARE so the first
 	// Measure or Layout fuses Prepare+Measure or Prepare+Layout into one round-trip.
@@ -1883,21 +1898,25 @@ func (p preparedText) Layout(size driver.Size) driver.TextLayout {
 		return l
 	}
 	l.id = p.s.ids.Add(1)
+	layoutExtent := size.Width
+	if p.text.Style.WritingMode.IsVertical() {
+		layoutExtent = size.Height
+	}
 	if p.entry != nil && p.s.textCache != nil && p.entryNeedsPrepare() {
-		p.prepareAndLayoutBatch(l, size.Width)
+		p.prepareAndLayoutBatch(l, layoutExtent)
 		return l
 	}
 	id := p.entryID()
 	reply, err := p.s.requestTextReplyErr(textLayoutOp, func(w *writer) {
 		w.u32(id)
 		w.u32(l.id)
-		w.points(size.Width)
+		w.points(layoutExtent)
 		w.u32(p.owner)
 	})
 	if isUnknownPreparedTextError(err) && p.entry != nil && p.s.textCache != nil {
 		newID := p.resetStaleEntryForReprepare()
 		if p.s.textBatchCap.Load() {
-			p.prepareAndLayoutBatch(l, size.Width)
+			p.prepareAndLayoutBatch(l, layoutExtent)
 			return l
 		}
 		e := p.entry
@@ -1917,7 +1936,7 @@ func (p preparedText) Layout(size driver.Size) driver.TextLayout {
 		reply, err = p.s.requestTextReplyErr(textLayoutOp, func(w *writer) {
 			w.u32(newID)
 			w.u32(l.id)
-			w.points(size.Width)
+			w.points(layoutExtent)
 			w.u32(p.owner)
 		})
 	}

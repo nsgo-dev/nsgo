@@ -18,6 +18,7 @@ core.Text{Content: "Hello from NSGo", Style: core.Style{
 ```
 
 - `Content` is fixed; `ContentFunc` follows signals.
+- `WritingMode` sets `core.WritingModeVerticalRL` for vertical Chinese and Japanese text (default `core.WritingModeHorizontal`). It applies only to that `core.Text` and is not inherited by child views. Lines run top to bottom and columns stack right to left; CJK characters and vertical punctuation stay upright with vertical glyph forms (`vert`), while Latin runs rotate 90° clockwise. A fixed height wraps into columns to the left, and `MaxLines` and `EllipsizeMode` apply per column. Supported on macOS, iOS, tvOS, watchOS, Windows, Linux, Android and the web (display text only; inputs remain horizontal).
 - `MaxLines` limits lines, and `EllipsizeMode` places the "…".
 - `Style.LineBreak` chooses where lines break. `core.LineBreakSpaces` breaks at white space only, so a command such as `git status --short` never leaves `--` at a line's end, and inside a word only when the word alone is wider than the line. `core.LineBreakAnywhere` breaks between any two characters, for hashes and long tokens. By default lines break as the platform breaks them in the text's language, and `core.LineBreakAuto` goes back to that under a view that sets another. It applies to a whole text, so spans that set it are ignored, as it is in inputs. Copies and screen readers get the text unchanged.
 - `AdjustsFontSizeToFit` shrinks text to fit, down to `MinimumFontScale`.

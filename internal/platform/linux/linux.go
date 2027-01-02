@@ -482,6 +482,7 @@ type window struct {
 	textGate        textWaitGate
 	fontExtents     fontExtentCache
 	measureMap      [2]uintptr                    // Pango contexts (LTR and RTL), on GTK's main thread (windowed) or under headlessPangoMu (windowless)
+	measureVertical uintptr                       // Pango context for vertical-rl text (PANGO_GRAVITY_EAST)
 	extents         map[fontKey]driver.FontExtent // cached font metrics
 	capHeights      map[fontKey]driver.Points     // and capital heights
 	lineMetrics     map[fontKey]lineMetrics       // and decoration lines

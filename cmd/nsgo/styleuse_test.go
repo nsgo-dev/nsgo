@@ -102,6 +102,7 @@ var _ = NewToaster`, false, true},
 		{"glass panel", imports + `var _ = chat.GlassPanel{}`, false, true},
 		{"floating conversation", imports + `var _ = chat.FloatingConversation{}`, false, true},
 		{"scroll view", imports + `var _ = ui.ScrollView{}`, false, true},
+		{"split view", imports + `var _ = ui.SplitView{}`, false, true},
 		{"toast", imports + `var _ = ui.ToastError`, false, true},
 		{"file that does not parse", imports + `var _ = core.View{Class: Glass`, true, true},
 	} {
@@ -172,7 +173,7 @@ func TestStyleUseNamesTracked(t *testing.T) {
 	if want := []string{"ui/formsection.go"}; !slices.Equal(classes, want) {
 		t.Errorf("framework files with classes of their own = %v, want %v; name a new component in tailwindComponents", classes, want)
 	}
-	if want := []string{"ui/chat/conversation.go"}; !slices.Equal(glass, want) {
+	if want := []string{"ui/chat/conversation.go", "ui/splitview.go"}; !slices.Equal(glass, want) {
 		t.Errorf("framework files with glass of their own = %v, want %v; name a new component in glassWords", glass, want)
 	}
 	for name, want := range map[string]bool{

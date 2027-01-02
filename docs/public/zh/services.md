@@ -24,7 +24,7 @@ cx.ShowAlert(core.AlertConfig{
 })
 ```
 
-`Input` 给提醒框加一个文本框，操作表不能加：macOS、iOS、tvOS、Android、Windows、Linux、Web 和终端显示文本框并让它获得焦点，其他平台显示不带文本框的提醒框。`done` 运行前，`Input.Value` 是用户留在框里的文字；没有显示文本框时，它保持初始文字。`SelectAll` 选中初始文字，`Required` 在文本框为空时禁用取消以外的所有操作。要输入密码时设置 `Secure`：文本框只显示圆点，文字不能复制或剪切，屏幕阅读器也不会读出它；如果应用的 Android 运行时无法隐藏文字，提醒框就不显示文本框。测试用 `App.AnswerInput` 往里输入：
+`Input` 给提醒框加一个文本框，操作表不能加：macOS、iOS、tvOS、watchOS、Android、Windows、Linux、Web、终端和小程序支持显示文本框，HarmonyOS 显示不带文本框的提醒框。`done` 运行前，`Input.Value` 是用户留在框里的文字；没有显示文本框时，它保持初始文字。`SelectAll` 在支持的平台上选中初始文字，`Required` 在文本框为空时禁用取消以外的所有操作（小程序会重新弹出提示）。要输入密码时设置 `Secure`：文本框只显示圆点，文字不能复制或剪切，屏幕阅读器也不会读出它；小程序弹窗不支持密码掩码（且超过两个操作时会打开操作表），旧版 Android 运行时若无法隐藏文字，提醒框都不显示文本框。测试用 `App.AnswerInput` 往里输入：
 
 ```go
 name := &core.AlertInput{Value: "旅行", SelectAll: true, Required: true}

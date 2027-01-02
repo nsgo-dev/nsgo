@@ -3,6 +3,8 @@
 package windows
 
 import (
+	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -15,6 +17,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 // writeDragFixtures writes a red 200 by 100 picture, which the shell makes a thumbnail of, and a text file, which has only its icon.
@@ -221,5 +224,135 @@ func TestFileDragOutLive(t *testing.T) {
 	}
 	if presses != 1 {
 		t.Errorf("the drags pressed the view: %d presses", presses)
+	}
+}
+
+// TestPromisedFileDropOntoAppView drops a promisedFileDataObject onto an
+// OnFileDrop view through IDropTarget and verifies that Drop returns on the UI
+// thread without waiting for LoadDragFile, that LoadDragFile runs on demand
+// only after Drop, that valid files arrive in order while errors are omitted,
+// and that EndOperation reports DragCopied.
+func TestPromisedFileDropOntoAppView(t *testing.T) {
+	dir := t.TempDir()
+	note := filepath.Join(dir, "notes.txt")
+	there := filepath.Join(dir, "there.png")
+	gone := filepath.Join(dir, "gone.pdf")
+	if err := os.WriteFile(there, []byte("a picture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	gate := make(chan struct{})
+	dropped := make(chan []string, 2)
+	ended := make(chan int, 2)
+	var mu sync.Mutex
+	var asked []string
+
+	hwnd := startApp(t, "nsgo-promised-drop", func(*core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{Width: core.Pt(200), Height: core.Pt(200)},
+			OnFileDrop: func(uris []string) {
+				dropped <- uris
+			},
+		}
+	}, 200, 200)
+	waitForDropTarget(t, hwnd)
+
+	load := func(ctx context.Context, path string) error {
+		mu.Lock()
+		asked = append(asked, filepath.Base(path))
+		mu.Unlock()
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		switch filepath.Base(path) {
+		case "there.png":
+			return nil
+		case "gone.pdf":
+			return errors.New("offline")
+		default:
+			return os.WriteFile(path, []byte("written for "+filepath.Base(path)), 0o600)
+		}
+	}
+
+	var dataObj *promisedFileDataObject
+	onMain(t, hwnd, func(w *window) {
+		if !w.ensureOLE() {
+			t.Fatal("ensureOLE failed")
+		}
+		dataObj = newPromisedFileDataObject([]string{note, there, gone}, load, func(op int) {
+			ended <- op
+		})
+		comData := (*comObject)(unsafe.Pointer(dataObj))
+		pt := point{X: 50, Y: 50}
+		clientToScreen.Call(w.hwnd, uintptr(unsafe.Pointer(&pt)))
+
+		effect := uint32(dropEffectCopy)
+		w.drop.enter(comData, pt, &effect)
+		if effect != dropEffectCopy {
+			t.Fatalf("DragEnter effect = %d, want dropEffectCopy", effect)
+		}
+		mu.Lock()
+		if len(asked) != 0 {
+			t.Fatalf("LoadDragFile called during DragEnter: %v", asked)
+		}
+		mu.Unlock()
+
+		effect = uint32(dropEffectCopy)
+		w.drop.drop(comData, pt, &effect)
+		if effect != dropEffectCopy {
+			t.Fatalf("Drop effect = %d, want dropEffectCopy", effect)
+		}
+		// Mimic SHDoDragDrop returning right after async Drop.
+		dataObj.finishDrag(dragdropSDrop, effect)
+		dataObj.release()
+	})
+
+	// Drop returned on the UI thread even though gate is still closed.
+	select {
+	case op := <-ended:
+		t.Fatalf("onEnd fired with %d while async LoadDragFile was still gated", op)
+	default:
+	}
+
+	close(gate)
+
+	select {
+	case uris := <-dropped:
+		if len(uris) != 2 {
+			t.Fatalf("dropped %d files (%v), want 2", len(uris), uris)
+		}
+		want := []struct{ name, body string }{
+			{"notes.txt", "written for notes.txt"},
+			{"there.png", "a picture"},
+		}
+		for i, w := range want {
+			f, err := core.FileFromURL(uris[i])
+			if err != nil {
+				t.Fatalf("FileFromURL(%q): %v", uris[i], err)
+			}
+			if f.Name != w.name {
+				t.Errorf("file %d name = %q, want %q", i, f.Name, w.name)
+			}
+			got, err := os.ReadFile(f.Path)
+			if err != nil {
+				t.Fatalf("ReadFile(%q): %v", f.Path, err)
+			}
+			if string(got) != w.body {
+				t.Errorf("file %d body = %q, want %q", i, string(got), w.body)
+			}
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for virtual file drop")
+	}
+
+	select {
+	case op := <-ended:
+		if op != driver.DragOperationCopy {
+			t.Fatalf("onEnd op = %d, want DragOperationCopy (%d)", op, driver.DragOperationCopy)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for EndOperation")
 	}
 }

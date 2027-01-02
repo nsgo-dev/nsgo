@@ -2121,3 +2121,29 @@ func (t *testSurface) EndWebProcess(id driver.NodeID) error {
 	})
 	return err
 }
+
+// CoveredColumns implements testhost.SplitSurface: collapsed NSSplitViewItems
+// and inactive compact columns are hidden from the user.
+func (t *testSurface) CoveredColumns() []driver.NodeID {
+	t.follow()
+	var ids []driver.NodeID
+	onMainSync(func() {
+		if !t.s.closed {
+			ids = t.s.coveredSplitColumns()
+		}
+	})
+	return ids
+}
+
+// BackColumn implements testhost.SplitSurface: in compact mode, steps back to
+// the previous column.
+func (t *testSurface) BackColumn() bool {
+	t.follow()
+	went := false
+	onMainSync(func() {
+		if !t.s.closed {
+			went = t.s.backSplitColumn()
+		}
+	})
+	return went
+}

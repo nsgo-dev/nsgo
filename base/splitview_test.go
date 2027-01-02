@@ -19,15 +19,21 @@ func splitStack(nav *base.Nav[string]) core.Node {
 }
 
 // resizableSplit skips a test of the resizable columns where SplitView is
-// iOS's own.
-func resizableSplit(t *testing.T) {
-	if strings.HasPrefix(nsgotest.Target(), "ios") {
-		t.Skip("SplitView is a UISplitViewController on iOS")
+// the platform's own (UISplitViewController on iOS, NSSplitViewController on
+// macOS), and returns headless environment options so host runs on macOS still
+// test the ResizablePanelGroup fallback.
+func resizableSplit(t *testing.T) []nsgotest.Option {
+	if target := nsgotest.Target(); target == "macos" || strings.HasPrefix(target, "ios") {
+		t.Skipf("SplitView is the system split view on %s", target)
 	}
+	if nsgotest.Target() == "" {
+		return []nsgotest.Option{nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop})}
+	}
+	return nil
 }
 
 func TestSplitViewColumnsStandSideBySideAndFollowTheirVisibility(t *testing.T) {
-	resizableSplit(t)
+	opts := append(resizableSplit(t), nsgotest.Size(1000, 600))
 	var visibility *core.Signal[base.ColumnVisibility]
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		visibility = core.NewSignal(cx, base.AllColumns)
@@ -35,7 +41,7 @@ func TestSplitViewColumnsStandSideBySideAndFollowTheirVisibility(t *testing.T) {
 			Sidebar: splitStack(base.NewNav(cx, "folders")),
 			Content: splitStack(base.NewNav(cx, "messages")),
 			Detail:  splitStack(base.NewNav(cx, "message"))}
-	}, nsgotest.Size(1000, 600))
+	}, opts...)
 	width := func(id string) core.Points { return app.FindMounted("id:split-" + id).Frame.Size.Width }
 	check := func(name string, sidebar, content, detail core.Points) {
 		t.Helper()
@@ -77,7 +83,7 @@ func TestSplitViewColumnsStandSideBySideAndFollowTheirVisibility(t *testing.T) {
 }
 
 func TestSplitViewShowsOneColumnBelowItsCompactWidthKeepingEachStack(t *testing.T) {
-	resizableSplit(t)
+	opts := append(resizableSplit(t), nsgotest.Size(1000, 600))
 	var visibility *core.Signal[base.ColumnVisibility]
 	var detail *base.Nav[string]
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
@@ -87,7 +93,7 @@ func TestSplitViewShowsOneColumnBelowItsCompactWidthKeepingEachStack(t *testing.
 			Sidebar: splitStack(base.NewNav(cx, "folders")),
 			Content: splitStack(base.NewNav(cx, "messages")),
 			Detail:  splitStack(detail)}
-	}, nsgotest.Size(1000, 600))
+	}, opts...)
 	app.Post(func() { detail.Push("reply") })
 	app.Settle()
 	if !app.Exists("id:reply") {
@@ -135,14 +141,14 @@ func TestSplitViewShowsOneColumnBelowItsCompactWidthKeepingEachStack(t *testing.
 }
 
 func TestSplitViewWithTwoColumnsTreatsDoubleColumnAsAll(t *testing.T) {
-	resizableSplit(t)
+	opts := append(resizableSplit(t), nsgotest.Size(800, 600))
 	var visibility *core.Signal[base.ColumnVisibility]
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		visibility = core.NewSignal(cx, base.DoubleColumn)
 		return base.SplitView{TestID: "split", Visibility: visibility.Get, CompactWidth: 600,
 			Sidebar: splitStack(base.NewNav(cx, "folders")),
 			Detail:  splitStack(base.NewNav(cx, "message"))}
-	}, nsgotest.Size(800, 600))
+	}, opts...)
 	if len(app.QueryMounted("id:split-content")) > 0 {
 		t.Error("a content column without Content")
 	}
@@ -161,7 +167,7 @@ func TestSplitViewWithTwoColumnsTreatsDoubleColumnAsAll(t *testing.T) {
 }
 
 func TestSplitViewColumnsKeepTheirWidthBounds(t *testing.T) {
-	resizableSplit(t)
+	opts := append(resizableSplit(t), nsgotest.Size(1000, 600))
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return base.SplitView{TestID: "split",
 			SidebarWidth: base.SplitColumnWidth{Min: 150, Ideal: 250, Max: 300},
@@ -169,7 +175,7 @@ func TestSplitViewColumnsKeepTheirWidthBounds(t *testing.T) {
 			Sidebar:      splitStack(base.NewNav(cx, "folders")),
 			Content:      splitStack(base.NewNav(cx, "messages")),
 			Detail:       splitStack(base.NewNav(cx, "message"))}
-	}, nsgotest.Size(1000, 600))
+	}, opts...)
 	width := func(id string) core.Points { return app.Find("id:split-" + id).Frame.Size.Width }
 	if s, c := width("sidebar"), width("content"); s != 250 || c != 72 {
 		t.Fatalf("sidebar %v and content %v, want their ideals 250 and 72", s, c)
@@ -293,5 +299,63 @@ func TestSplitViewOnIOSKeepsWhatTheUserShowsWithoutVisibility(t *testing.T) {
 	}
 	if !slices.Equal(*reported, []base.ColumnVisibility{base.DoubleColumn}) {
 		t.Errorf("reported %v", *reported)
+	}
+}
+
+func TestSplitViewOnMacOSIsTheSystemSplitOfTheColumnsBoxes(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("checks the headless model of macOS's split")
+	}
+	var reported []base.ColumnVisibility
+	var visibility *core.Signal[base.ColumnVisibility]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		visibility = core.NewSignal(cx, base.AllColumns)
+		return base.SplitView{TestID: "split", Visibility: visibility.Get, CompactWidth: 600,
+			OnVisibilityChange: func(v base.ColumnVisibility) { reported = append(reported, v) },
+			SidebarWidth:       base.SplitColumnWidth{Min: 180, Ideal: 240, Max: 320},
+			ContentWidth:       base.SplitColumnWidth{Min: 220, Ideal: 300, Max: 420},
+			Sidebar:            splitStack(base.NewNav(cx, "folders")),
+			Content:            splitStack(base.NewNav(cx, "messages")),
+			Detail:             splitStack(base.NewNav(cx, "message"))}
+	}, nsgotest.Size(1000, 600), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+
+	split := app.FindMounted("id:split-split")
+	if split.Component != core.SplitViewComponent {
+		t.Fatalf("the split is %q, want %q", split.Component, core.SplitViewComponent)
+	}
+	if app.Exists("role:adjustable") {
+		t.Error("a ResizablePanelGroup handle shows beside AppKit's split")
+	}
+	props := split.NativeProps
+	if w, _ := props["sidebarWidth"].([]float64); !slices.Equal(w, []float64{180, 240, 320}) {
+		t.Errorf("sidebarWidth = %v", w)
+	}
+	if w, _ := props["contentWidth"].([]float64); !slices.Equal(w, []float64{220, 300, 420}) {
+		t.Errorf("contentWidth = %v", w)
+	}
+	app.Emit("id:split-split", "layout", map[string][]float64{
+		"sidebar": {0, 0, 240, 600}, "content": {240, 0, 300, 600}, "detail": {541, 0, 459, 600}})
+	if f := app.FindMounted("id:split-detail").Frame; f != (core.Bounds{Origin: core.Point{X: 541}, Size: core.Size{Width: 459, Height: 600}}) {
+		t.Errorf("detail frame = %v", f)
+	}
+	app.Emit("id:split-split", "visibility", "doubleColumn")
+	if !slices.Equal(reported, []base.ColumnVisibility{base.DoubleColumn}) {
+		t.Errorf("reported = %v", reported)
+	}
+	if rev := app.FindMounted("id:split-split").NativeProps["revision"]; rev != 1 {
+		t.Errorf("revision = %v, want 1 after controlled visibility kept AllColumns", rev)
+	}
+	app.Post(func() { visibility.Set(base.DetailOnly) })
+	app.Settle()
+	if got := app.FindMounted("id:split-split").NativeProps["visibility"]; got != "detailOnly" {
+		t.Errorf("visibility prop = %v, want detailOnly", got)
+	}
+
+	// Simulated macOS (web preview) falls back to ResizablePanelGroup.
+	sim := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return base.SplitView{TestID: "split", Sidebar: splitStack(base.NewNav(cx, "folders")), Detail: splitStack(base.NewNav(cx, "message"))}
+	}, nsgotest.Size(1000, 600), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Simulated: true}))
+	if len(sim.QueryMounted("id:split-split")) > 0 || !sim.Exists("id:split-handle-0") {
+		t.Error("simulated macOS should not use SplitViewComponent")
 	}
 }

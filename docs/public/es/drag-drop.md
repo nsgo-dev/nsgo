@@ -61,7 +61,8 @@ core.View{
 
 - La otra app copia los archivos; `DragFilesMove` le permite moverlos.
 - `OnDragFilesEnd` informa de `core.DragCopied`, `DragMoved`, `DragLinked` o `DragCancelled`.
-- En iOS y Android el arrastre empieza al mantener la vista pulsada y la otra app siempre copia; `Desktop.LoadDragFile` escribe un archivo solo cuando ella lo pide.
+- En iOS y Android el arrastre empieza al mantener la vista pulsada y la otra app siempre copia.
+- En macOS, Windows, Linux, iOS y Android, `Desktop.LoadDragFile` escribe un archivo solo cuando la otra app lo pide (en Linux se ejecuta al solicitar `text/uri-list`; los gestores de archivos que precargan las URI al pasar el cursor pueden activarlo antes de soltar).
 - En Android se omiten las carpetas y los archivos fuera del almacenamiento propio de la app.
 - En la web, `DragFiles` devuelve URL; solo los navegadores Chromium en Windows y macOS guardan un archivo soltado fuera de la página, y solo el primero.
 

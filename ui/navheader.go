@@ -79,15 +79,24 @@ func (h NavHeader) Render(cx *core.Scope) core.Node {
 	barRow := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
 		MinHeight: core.Pt(44), Padding: core.Symmetric(0, 12), PaddingEnv: core.EnvEdges{Left: core.EnvSafeArea, Right: core.EnvSafeArea}},
 		Children: children}
+	inGlass := glassSidebarKey.Use(cx)
 	if scopeRow == nil {
-		return core.View{TestID: h.TestID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
-			MinHeight: core.Pt(44), Padding: core.Symmetric(0, 12), PaddingEnv: core.EnvEdges{Left: core.EnvSafeArea, Right: core.EnvSafeArea},
-			Borders: core.Edges{Bottom: 1}, Background: core.ColorSurface, BorderColors: core.EdgeColors{Bottom: ColorLine}},
-			Children: children}
+		st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
+			MinHeight: core.Pt(44), Padding: core.Symmetric(0, 12), PaddingEnv: core.EnvEdges{Left: core.EnvSafeArea, Right: core.EnvSafeArea}}
+		if !inGlass {
+			st.Borders = core.Edges{Bottom: 1}
+			st.Background = core.ColorSurface
+			st.BorderColors = core.EdgeColors{Bottom: ColorLine}
+		}
+		return core.View{TestID: h.TestID, Style: st, Children: children}
 	}
-	return core.View{TestID: h.TestID, Style: core.Style{Direction: core.Column, Borders: core.Edges{Bottom: 1},
-		Background: core.ColorSurface, BorderColors: core.EdgeColors{Bottom: ColorLine}},
-		Children: []core.Node{barRow, scopeRow}}
+	st := core.Style{Direction: core.Column}
+	if !inGlass {
+		st.Borders = core.Edges{Bottom: 1}
+		st.Background = core.ColorSurface
+		st.BorderColors = core.EdgeColors{Bottom: ColorLine}
+	}
+	return core.View{TestID: h.TestID, Style: st, Children: []core.Node{barRow, scopeRow}}
 }
 
 func renderNavHeaderSearch(cx *core.Scope, hs core.HeaderSearch) (core.Node, core.Node) {

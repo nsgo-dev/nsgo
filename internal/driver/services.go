@@ -111,7 +111,7 @@ type AlertConfig struct {
 	// Cancelable lets Escape, back and a press outside close it without
 	// an action, answered with -1.
 	Cancelable bool
-	// Input is a text field in an alert, never an action sheet, focused as it shows: the platform's own, whose EventAlert carries its text in Text, with Finished. Mini programs, HarmonyOS and watchOS show the alert without it, answered without Finished, and Value stays as it was.
+	// Input is a text field in an alert, never an action sheet, focused as it shows: the platform's own, whose EventAlert carries its text in Text, with Finished. Mini programs omit the field for Secure inputs and action sheets of more than two actions, and HarmonyOS shows the alert without it, answering without Finished so Value stays as it was.
 	Input *AlertInput
 	// ID numbers the alert; the engine sets it.
 	ID uint32

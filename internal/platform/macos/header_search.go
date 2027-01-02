@@ -13,23 +13,26 @@ import (
 )
 
 const (
-	toolbarIdentifier      = "nsgo.window.toolbar"
-	toolbarSearchItemID    = "nsgo.header.search"
-	toolbarScopesItemID    = "nsgo.header.search.scopes"
-	toolbarFlexSpaceItemID = "NSToolbarFlexibleSpaceItem"
+	toolbarIdentifier          = "nsgo.window.toolbar"
+	toolbarToggleSidebarItemID = "NSToolbarToggleSidebarItem"
+	toolbarSearchItemID        = "nsgo.header.search"
+	toolbarScopesItemID        = "nsgo.header.search.scopes"
+	toolbarFlexSpaceItemID     = "NSToolbarFlexibleSpaceItem"
 )
 
 type windowToolbarSearch struct {
-	toolbar      objc.ID // NSToolbar
-	delegate     objc.ID // NsgoToolbarSearchDelegate
-	searchItem   objc.ID // NSSearchToolbarItem
-	searchField  objc.ID // NSSearchField
-	scopeItem    objc.ID // NSToolbarItem
-	scopeControl objc.ID // NSSegmentedControl
-	hasScopeItem bool
-	activeID     driver.NodeID
-	applied      *driver.ScreenSearchConfig
-	syncing      bool
+	toolbar          objc.ID // NSToolbar
+	delegate         objc.ID // NsgoToolbarSearchDelegate
+	searchItem       objc.ID // NSSearchToolbarItem
+	searchField      objc.ID // NSSearchField
+	scopeItem        objc.ID // NSToolbarItem
+	scopeControl     objc.ID // NSSegmentedControl
+	hasSidebarToggle bool
+	hasSearchItem    bool
+	hasScopeItem     bool
+	activeID         driver.NodeID
+	applied          *driver.ScreenSearchConfig
+	syncing          bool
 }
 
 var (
@@ -145,11 +148,16 @@ func ensureToolbarSearchClass() {
 
 func toolbarIdentifiers(s *surface) objc.ID {
 	arr := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
-	arr.Send(sel("addObject:"), apple.NSString(toolbarFlexSpaceItemID))
-	if s != nil && s.toolbarSearch != nil && s.toolbarSearch.hasScopeItem {
-		arr.Send(sel("addObject:"), apple.NSString(toolbarScopesItemID))
+	if s != nil && s.toolbarSearch != nil && s.toolbarSearch.hasSidebarToggle {
+		arr.Send(sel("addObject:"), apple.NSString(toolbarToggleSidebarItemID))
 	}
-	arr.Send(sel("addObject:"), apple.NSString(toolbarSearchItemID))
+	arr.Send(sel("addObject:"), apple.NSString(toolbarFlexSpaceItemID))
+	if s != nil && s.toolbarSearch != nil && s.toolbarSearch.hasSearchItem {
+		if s.toolbarSearch.hasScopeItem {
+			arr.Send(sel("addObject:"), apple.NSString(toolbarScopesItemID))
+		}
+		arr.Send(sel("addObject:"), apple.NSString(toolbarSearchItemID))
+	}
 	arr.Send(sel("autorelease"))
 	return arr
 }
@@ -215,35 +223,38 @@ func (s *surface) canHostToolbarSearch() bool {
 }
 
 // syncWindowSearch attaches, updates, or detaches the window's NSToolbar
-// hosting NSSearchToolbarItem for the currently active visible screen.
+// hosting NSSearchToolbarItem (for the active visible screen) and
+// NSToolbarToggleSidebarItem (for a full-window base.SplitView).
 func (s *surface) syncWindowSearch() {
 	if !s.canHostToolbarSearch() {
 		return
 	}
 	id, cfg := activeScreenSearch(s.views)
-	if id == 0 || cfg == nil {
+	split := s.activeToolbarSplit()
+	wantSearch := id != 0 && cfg != nil
+	wantToggle := split != nil
+	if !wantSearch && !wantToggle {
 		s.clearWindowSearch()
 		return
 	}
+	wantScopes := wantSearch && len(cfg.Scopes) > 0
 	ts := s.toolbarSearch
 	if ts == nil {
-		ts = s.createWindowToolbarSearch(len(cfg.Scopes) > 0)
+		ts = s.createWindowToolbarSearch(wantToggle, wantSearch, wantScopes)
 		if ts == nil {
 			return
 		}
 		s.toolbarSearch = ts
+	} else {
+		s.syncToolbarItems(ts, wantToggle, wantSearch, wantScopes)
+	}
+	s.updateToolbarSidebarLabel()
+	if !wantSearch {
+		ts.activeID = 0
+		ts.applied = nil
+		return
 	}
 	ts.activeID = id
-	wantScopes := len(cfg.Scopes) > 0
-	if wantScopes != ts.hasScopeItem {
-		ts.hasScopeItem = wantScopes
-		if wantScopes {
-			// Insert scope control right before the search item (index 1, after flexible space).
-			ts.toolbar.Send(sel("insertItemWithItemIdentifier:atIndex:"), apple.NSString(toolbarScopesItemID), 1)
-		} else {
-			ts.toolbar.Send(sel("removeItemAtIndex:"), 1)
-		}
-	}
 	field := ts.searchField
 	if ts.applied == nil || ts.applied.Placeholder != cfg.Placeholder {
 		field.Send(sel("setPlaceholderString:"), apple.NSString(cfg.Placeholder))
@@ -276,18 +287,91 @@ func (s *surface) syncWindowSearch() {
 	ts.applied = cloneScreenSearch(cfg)
 }
 
-func (s *surface) createWindowToolbarSearch(withScopes bool) *windowToolbarSearch {
+func (s *surface) syncToolbarItems(ts *windowToolbarSearch, wantToggle, wantSearch, wantScopes bool) {
+	if wantToggle != ts.hasSidebarToggle {
+		ts.hasSidebarToggle = wantToggle
+		if wantToggle {
+			ts.toolbar.Send(sel("insertItemWithItemIdentifier:atIndex:"), apple.NSString(toolbarToggleSidebarItemID), 0)
+		} else {
+			ts.toolbar.Send(sel("removeItemAtIndex:"), 0)
+		}
+	}
+	// Index right after optional toggle + flexible space.
+	afterFlex := 1
+	if ts.hasSidebarToggle {
+		afterFlex = 2
+	}
+	if wantSearch != ts.hasSearchItem {
+		if wantSearch {
+			if wantScopes {
+				ts.toolbar.Send(sel("insertItemWithItemIdentifier:atIndex:"), apple.NSString(toolbarScopesItemID), afterFlex)
+				ts.toolbar.Send(sel("insertItemWithItemIdentifier:atIndex:"), apple.NSString(toolbarSearchItemID), afterFlex+1)
+			} else {
+				ts.toolbar.Send(sel("insertItemWithItemIdentifier:atIndex:"), apple.NSString(toolbarSearchItemID), afterFlex)
+			}
+			ts.hasSearchItem = true
+			ts.hasScopeItem = wantScopes
+		} else {
+			if ts.hasScopeItem {
+				ts.toolbar.Send(sel("removeItemAtIndex:"), afterFlex)
+			}
+			ts.toolbar.Send(sel("removeItemAtIndex:"), afterFlex)
+			ts.hasSearchItem = false
+			ts.hasScopeItem = false
+		}
+		return
+	}
+	if wantSearch && wantScopes != ts.hasScopeItem {
+		ts.hasScopeItem = wantScopes
+		if wantScopes {
+			ts.toolbar.Send(sel("insertItemWithItemIdentifier:atIndex:"), apple.NSString(toolbarScopesItemID), afterFlex)
+		} else {
+			ts.toolbar.Send(sel("removeItemAtIndex:"), afterFlex)
+		}
+	}
+}
+
+func (s *surface) updateToolbarSidebarLabel() {
+	ts := s.toolbarSearch
+	if ts == nil || !ts.hasSidebarToggle || ts.toolbar == 0 {
+		return
+	}
+	sp := s.activeToolbarSplit()
+	if sp == nil {
+		return
+	}
+	label := sp.sidebarToggleLabel()
+	if label == "" {
+		return
+	}
+	items := ts.toolbar.Send(sel("items"))
+	n := objc.Send[uint](items, sel("count"))
+	for i := range n {
+		item := items.Send(sel("objectAtIndex:"), i)
+		if apple.GoString(item.Send(sel("itemIdentifier"))) == toolbarToggleSidebarItemID {
+			nsLabel := apple.NSString(label)
+			item.Send(sel("setLabel:"), nsLabel)
+			item.Send(sel("setToolTip:"), nsLabel)
+			return
+		}
+	}
+}
+
+func (s *surface) createWindowToolbarSearch(withToggle, withSearch, withScopes bool) *windowToolbarSearch {
 	searchClass := apple.Class("NSSearchToolbarItem")
-	if searchClass == 0 {
+	if withSearch && searchClass == 0 {
 		return nil
 	}
 	ensureToolbarSearchClass()
 	deleg := objc.ID(classToolbarSearchDeleg).Send(selNew)
-	searchItem := objc.ID(searchClass).Send(selAlloc).Send(sel("initWithItemIdentifier:"), apple.NSString(toolbarSearchItemID))
-	field := searchItem.Send(sel("searchField"))
-	field.Send(sel("setDelegate:"), deleg)
-	field.Send(sel("setSendsSearchStringImmediately:"), true)
-	field.Send(sel("setSendsWholeSearchString:"), false)
+	var searchItem, field objc.ID
+	if searchClass != 0 {
+		searchItem = objc.ID(searchClass).Send(selAlloc).Send(sel("initWithItemIdentifier:"), apple.NSString(toolbarSearchItemID))
+		field = searchItem.Send(sel("searchField"))
+		field.Send(sel("setDelegate:"), deleg)
+		field.Send(sel("setSendsSearchStringImmediately:"), true)
+		field.Send(sel("setSendsWholeSearchString:"), false)
+	}
 
 	seg := objc.ID(apple.Class("NSSegmentedControl")).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 120, 24))
 	const selectOne = 0
@@ -298,16 +382,20 @@ func (s *surface) createWindowToolbarSearch(withScopes bool) *windowToolbarSearc
 	scopeItem.Send(sel("setView:"), seg)
 
 	ts := &windowToolbarSearch{
-		delegate:     deleg,
-		searchItem:   searchItem,
-		searchField:  field,
-		scopeItem:    scopeItem,
-		scopeControl: seg,
-		hasScopeItem: withScopes,
+		delegate:         deleg,
+		searchItem:       searchItem,
+		searchField:      field,
+		scopeItem:        scopeItem,
+		scopeControl:     seg,
+		hasSidebarToggle: withToggle,
+		hasSearchItem:    withSearch,
+		hasScopeItem:     withScopes,
 	}
 	s.toolbarSearch = ts
 	toolbarSearchByDelegate[deleg] = s
-	toolbarSearchByField[field] = s
+	if field != 0 {
+		toolbarSearchByField[field] = s
+	}
 
 	tb := objc.ID(apple.Class("NSToolbar")).Send(selAlloc).Send(sel("initWithIdentifier:"), apple.NSString(toolbarIdentifier))
 	const displayModeIconOnly = 2
@@ -317,10 +405,16 @@ func (s *surface) createWindowToolbarSearch(withScopes bool) *windowToolbarSearc
 	tb.Send(sel("setDelegate:"), deleg)
 	ts.toolbar = tb
 
+	prevSize := objc.Send[apple.CGRect](s.native, selBounds).Size
 	s.window.Send(sel("setToolbar:"), tb)
 	if apple.MsgBool(s.window, sel("respondsToSelector:"), uintptr(sel("setToolbarStyle:"))) {
 		const toolbarStyleUnified = 3
 		s.window.Send(sel("setToolbarStyle:"), toolbarStyleUnified)
+	}
+	if prevSize.Width > 0 && prevSize.Height > 0 {
+		if cur := objc.Send[apple.CGRect](s.native, selBounds).Size; cur != prevSize {
+			s.window.Send(sel("setContentSize:"), prevSize)
+		}
 	}
 	return ts
 }
@@ -333,7 +427,13 @@ func (s *surface) clearWindowSearch() {
 	}
 	s.toolbarSearch = nil
 	if s.window != 0 {
+		prevSize := objc.Send[apple.CGRect](s.native, selBounds).Size
 		s.window.Send(sel("setToolbar:"), objc.ID(0))
+		if prevSize.Width > 0 && prevSize.Height > 0 {
+			if cur := objc.Send[apple.CGRect](s.native, selBounds).Size; cur != prevSize {
+				s.window.Send(sel("setContentSize:"), prevSize)
+			}
+		}
 	}
 	if ts.searchField != 0 {
 		delete(toolbarSearchByField, ts.searchField)

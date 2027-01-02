@@ -1266,6 +1266,7 @@ Tree.batchMeasureTexts textNode.ensurePrepared
 Tree.batchMeasureTexts textNode.hash
 Tree.batchMeasureTexts textNode.noWrap
 Tree.batchMeasureTexts textNode.resolved
+Tree.batchMeasureTexts textNode.writingMode
 Tree.batchTextBox Tree
 Tree.batchTextBox Tree.measures
 Tree.batchTextBox Tree.ratio
@@ -1325,6 +1326,7 @@ Tree.fitAttachmentTexts textNode.shownBox
 Tree.fitAttachmentTexts textNode.size
 Tree.fitAttachmentTexts textNode.spans
 Tree.fitAttachmentTexts textNode.text
+Tree.fitAttachmentTexts textNode.writingMode
 Tree.formatTextSelection Tree
 Tree.formatTextSelection Tree.node
 Tree.formatTextSelection node
@@ -2258,6 +2260,7 @@ node.Measure textNode.noWrap
 node.Measure textNode.ratio
 node.Measure textNode.resolved
 node.Measure textNode.size
+node.Measure textNode.writingMode
 node.Style node
 node.Style node.lstyle
 node.Style node.owner

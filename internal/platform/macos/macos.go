@@ -216,6 +216,8 @@ type view struct {
 	selActions       []driver.SelectionAction
 	// screen is an ItemScreen's header state, nil for every other view.
 	screen *screenState
+	// split is the base.SplitView adopting this column box view (split.go).
+	split *splitView
 
 	// Compact flags and small enums, packed together to avoid alignment padding.
 	bound     uint16
@@ -422,6 +424,8 @@ type surface struct {
 	excludedFromCapture bool
 	toolbarSearch       *windowToolbarSearch
 	searchDirty         bool
+	// splits are the surface's base.SplitView splits (split.go).
+	splits map[*splitView]bool
 	// keysHeld are the keys whose down was reported, by AppKit key code: the view the down went to, 0 for none, and the name it reported, which the key's up reports wherever the focus has gone since.
 	keysHeld map[uint16]heldKey
 	// mouseHeld are the mouse buttons whose down was reported, by button: the view the down went to (nil/0 for none).
@@ -691,10 +695,33 @@ func loadAppKit() {
 		// AppKit disables a nil-targeted Close item and its Cmd+W in a window without a close button: in a transparent one they reach performClose: above.
 		Cmd: sel("validateMenuItem:"),
 		Fn: func(self objc.ID, cmd objc.SEL, item objc.ID) bool {
-			if s := windowSurface(self); s != nil && s.transparent && s.id != 0 && objc.Send[objc.SEL](item, sel("action")) == sel("performClose:") {
-				return true
+			if s := windowSurface(self); s != nil {
+				act := objc.Send[objc.SEL](item, sel("action"))
+				if s.transparent && s.id != 0 && act == sel("performClose:") {
+					return true
+				}
+				if act == sel("toggleSidebar:") {
+					return s.activeSplit() != nil
+				}
 			}
 			return apple.SendSuper[bool](self, cmd, item)
+		},
+	}, {
+		Cmd: sel("validateUserInterfaceItem:"),
+		Fn: func(self objc.ID, cmd objc.SEL, item objc.ID) bool {
+			if s := windowSurface(self); s != nil && objc.Send[objc.SEL](item, sel("action")) == sel("toggleSidebar:") {
+				return s.activeSplit() != nil
+			}
+			return apple.SendSuper[bool](self, cmd, item)
+		},
+	}, {
+		Cmd: sel("toggleSidebar:"),
+		Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
+			if s := windowSurface(self); s != nil {
+				if sp := s.activeSplit(); sp != nil {
+					sp.toggleSidebar()
+				}
+			}
 		},
 	}, {
 		Cmd: sel("sendEvent:"),
@@ -3536,6 +3563,11 @@ func (s *surface) apply(b *driver.MountBatch) {
 	s.inBatch = true
 	clear(s.batchAnnounced)
 	defer func() {
+		if len(s.splits) > 0 {
+			s.settleSplits()
+		}
+	}()
+	defer func() {
 		s.inBatch = false
 		clear(s.batchAnnounced)
 	}()
@@ -3991,6 +4023,14 @@ func (s *surface) apply(b *driver.MountBatch) {
 			apple.Msg(v.native, selRemoveFromSuperview)
 		case driver.ItemInsert:
 			parentView := s.views[it.Parent]
+			if v.split != nil {
+				// A split's column box shows in the split, wherever the core puts it.
+				v.up = parentView
+				v.split.placeBox(v)
+				s.repick = true
+				s.appear(v, it.Transition())
+				break
+			}
 			parent := parentView.childHost()
 			// When a subtree holding inputs moves to another visible parent in
 			// the same NSWindow, addSubview: transfers it in place so focus,
@@ -4535,6 +4575,9 @@ func (s *surface) delete(v *view, kept bool) {
 		if nh := natives.Load(); nh != nil {
 			nh.close(v)
 		}
+	}
+	if v.split != nil {
+		v.split.forgetBox(v)
 	}
 	layer := objc.ID(apple.Msg(v.native, selLayer))
 	apple.ForgetTransform(layer)
