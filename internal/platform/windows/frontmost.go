@@ -3,8 +3,9 @@
 package windows
 
 import (
-	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 
@@ -44,26 +45,90 @@ var (
 	frontmostWatching bool
 	// frontmostEvent is the hooks' callback, made with the first hook.
 	frontmostEvent uintptr
-	// appNames are the display names of the executables seen in front, by path.
-	appNames = map[string]string{}
+	// frontmostNames bounds executable and packaged AUMID display name caches
+	// and deduplicates off-UI-thread lookups.
+	frontmostNames = newFrontmostNameLookup(frontmostNameCacheLimit)
+	// frontmostGen invalidates in-flight async lookups across unwatchFrontmost.
+	frontmostGen atomic.Uint64
+	// frontmostPost posts async name refinements back to the Win32 UI thread.
+	frontmostPostMu sync.Mutex
+	frontmostPost   func(func())
 )
 
 // frontmostApp returns the application in front, following it from the first call on.
 func frontmostApp() driver.FrontmostAppInfo {
+	return startFrontmostWatch(false)
+}
+
+func startFrontmostWatch(asyncLookup bool) driver.FrontmostAppInfo {
 	if !frontmostWatching {
 		frontmostWatching = true
+		registerFrontmostPoster(nil)
 		if frontmostEvent == 0 {
 			frontmostEvent = syscall.NewCallback(frontmostChanged)
 		}
 		frontmostFront, _, _ = setWinEventHook.Call(eventSystemForeground, eventSystemForeground, 0, frontmostEvent, 0, 0, winEventOutOfContext)
-		frontmost, frontmostHwnd = readFrontmost(driver.FrontmostAppInfo{})
+		if asyncLookup {
+			hwnd, _, _ := getForegroundWindow.Call()
+			app, packagedID, path, needLookup := readWindowFrontmostFast(hwnd, driver.FrontmostAppInfo{})
+			frontmost, frontmostHwnd = app, hwnd
+			if needLookup {
+				scheduleFrontmostNameLookup(app.PID, app.ID, packagedID, path)
+			}
+		} else {
+			frontmost, frontmostHwnd = readFrontmost(driver.FrontmostAppInfo{})
+		}
 		hookFrontmostMoves(int(windowProcessID(frontmostHwnd)))
 	}
 	return frontmost
 }
 
+// ensureFrontmostWatch installs the WinEvent hooks on the Win32 UI thread once
+// the app first reads FrontmostApp (EnvLazyFrontmost) and publishes the live
+// value to every open window.
+func ensureFrontmostWatch(w *window) {
+	if w == nil || w.destroying || w.destroyed || w.hwnd == 0 || len(windows) == 0 {
+		return
+	}
+	registerFrontmostPoster(w)
+	app := startFrontmostWatch(true)
+	broadcastFrontmostToWindows(app)
+}
+
+func registerFrontmostPoster(w *window) {
+	frontmostPostMu.Lock()
+	defer frontmostPostMu.Unlock()
+	if w != nil && w.hwnd != 0 && !w.destroying && !w.destroyed {
+		frontmostPost = w.post
+		return
+	}
+	if frontmostPost != nil {
+		return
+	}
+	for _, candidate := range windows {
+		if candidate != nil && candidate.hwnd != 0 && !candidate.destroying && !candidate.destroyed {
+			frontmostPost = candidate.post
+			return
+		}
+	}
+}
+
+func postFrontmostTask(fn func()) {
+	frontmostPostMu.Lock()
+	post := frontmostPost
+	frontmostPostMu.Unlock()
+	if post != nil {
+		post(fn)
+	}
+}
+
 // unwatchFrontmost removes the hooks as the main thread's loop ends. Windows delivers their events through whatever message processing the thread still does, and a thread whose goroutine has ended, as a test's window thread does as it exits, would run frontmostChanged with no goroutine and crash; a later Run sets them again on its own thread.
 func unwatchFrontmost() {
+	frontmostGen.Add(1)
+	frontmostPostMu.Lock()
+	frontmostPost = nil
+	frontmostPostMu.Unlock()
+	winProbed.And(^uint32(driver.EnvLazyFrontmost))
 	if !frontmostWatching {
 		return
 	}
@@ -84,22 +149,62 @@ func frontmostChanged(_, event, hwnd, object, _, _, _ uintptr) uintptr {
 	return 0
 }
 
-// updateFrontmost reads the application in front again, and reports it to every window when it changed.
+// updateFrontmost reads the application in front again without blocking the
+// Win32 UI thread on version-resource or COM shell lookups, and reports only
+// FrontmostApp incrementally to every window when it changed.
 func updateFrontmost() {
-	app, hwnd := readFrontmost(frontmost)
+	hwnd, _, _ := getForegroundWindow.Call()
+	app, packagedID, path, needLookup := readWindowFrontmostFast(hwnd, frontmost)
 	frontmostHwnd = hwnd
 	if owner := int(windowProcessID(hwnd)); owner != frontmostMovesPID {
 		hookFrontmostMoves(owner)
 	}
-	if app == frontmost {
-		return
+	if app != frontmost {
+		frontmost = app
+		broadcastFrontmostToWindows(frontmost)
 	}
-	frontmost = app
+	if needLookup {
+		scheduleFrontmostNameLookup(app.PID, app.ID, packagedID, path)
+	}
+}
+
+func broadcastFrontmostToWindows(app driver.FrontmostAppInfo) {
 	for _, w := range windows {
 		if w.engine != nil && w.hwnd != 0 && !w.destroying {
-			w.updateEnvironment()
+			if patchFrontmostEnv(&w.env, app) {
+				w.engine.SetEnvironment(w.env)
+			}
 		}
 	}
+}
+
+func scheduleFrontmostNameLookup(targetPID int, targetID, packagedID, path string) {
+	gen := frontmostGen.Load()
+	frontmostNames.startAsync(gen, packagedID, path,
+		func(id string) string {
+			var name string
+			withCOMProbe(func() {
+				name = lookupPackagedApplicationName(id)
+			})
+			return name
+		},
+		fileDescription,
+		func(doneGen uint64, resolved string) {
+			if resolved == "" || frontmostGen.Load() != doneGen {
+				return
+			}
+			postFrontmostTask(func() {
+				if !frontmostWatching || frontmostGen.Load() != doneGen {
+					return
+				}
+				if frontmost.PID != targetPID || frontmost.ID != targetID || frontmost.Name == resolved {
+					return
+				}
+				frontmost.Name = resolved
+				broadcastFrontmostToWindows(frontmost)
+			})
+		},
+	)
 }
 
 // hookFrontmostMoves hears the location changes of process pid's windows alone, in place of the last process's.
@@ -125,8 +230,23 @@ func readFrontmost(last driver.FrontmostAppInfo) (driver.FrontmostAppInfo, uintp
 }
 
 func readWindowFrontmost(hwnd uintptr, last driver.FrontmostAppInfo) driver.FrontmostAppInfo {
+	app, packagedID, path, needLookup := readWindowFrontmostFast(hwnd, last)
+	if !needLookup {
+		return app
+	}
+	if name := frontmostNames.resolveSync(packagedID, path, lookupPackagedApplicationName, fileDescription); name != "" {
+		app.Name = name
+	}
+	return app
+}
+
+// readWindowFrontmostFast reads the active window's identity and full-screen
+// state using only in-memory bounded caches for display names. On a cache miss,
+// it populates a zero-I/O fallback name and reports needLookup so the Win32 UI
+// thread can offload GetFileVersionInfoW / SHCreateItemFromParsingName work.
+func readWindowFrontmostFast(hwnd uintptr, last driver.FrontmostAppInfo) (app driver.FrontmostAppInfo, packagedID, path string, needLookup bool) {
 	if hwnd == 0 {
-		return driver.FrontmostAppInfo{}
+		return driver.FrontmostAppInfo{}, "", "", false
 	}
 	pid := windowProcessID(hwnd)
 	var id string
@@ -139,26 +259,33 @@ func readWindowFrontmost(hwnd uintptr, last driver.FrontmostAppInfo) driver.Fron
 	} else {
 		id = processApplicationID(pid)
 	}
-	app := driver.FrontmostAppInfo{PID: int(pid), ID: id, FullScreen: coversMonitor(hwnd)}
+	app = driver.FrontmostAppInfo{PID: int(pid), ID: id, FullScreen: coversMonitor(hwnd)}
 	if app.PID != 0 && app.PID == last.PID && (id == "" || id == last.ID) {
 		app.ID, app.Name = last.ID, last.Name
-		return app
+		return app, "", "", false
 	}
-	if id != "" {
-		app.Name = packagedApplicationName(id)
+	path = processPath(pid)
+	if app.ID == "" && path != "" {
+		app.ID = path
 	}
-	if path := processPath(pid); path != "" {
-		if app.ID == "" {
-			app.ID = path
+	if name, ok := frontmostNames.cached(id, path); ok {
+		if name != "" {
+			app.Name = name
+		} else if path != "" {
+			app.Name = exeFallbackName(path)
 		}
 		if app.Name == "" {
-			app.Name = appName(path)
+			app.Name = app.ID
 		}
+		return app, "", "", false
+	}
+	if path != "" {
+		app.Name = exeFallbackName(path)
 	}
 	if app.Name == "" {
-		app.Name = id
+		app.Name = app.ID
 	}
-	return app
+	return app, id, path, id != "" || path != ""
 }
 
 // processPath is the full path of process pid's executable, "" where Windows refuses it.
@@ -181,15 +308,7 @@ func processPath(pid uint32) string {
 
 // appName is the display name of the executable at path: its version resource's file description, else its file name without the extension.
 func appName(path string) string {
-	if name, ok := appNames[path]; ok {
-		return name
-	}
-	name := fileDescription(path)
-	if name == "" {
-		name = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-	}
-	appNames[path] = name
-	return name
+	return frontmostNames.resolveSync("", path, nil, fileDescription)
 }
 
 // fileDescription reads the FileDescription of the executable's version resource, in its first language, "" without one.

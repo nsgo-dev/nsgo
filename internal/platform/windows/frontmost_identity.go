@@ -14,7 +14,6 @@ var (
 	shGetPropertyStoreForWindow = shell32.NewProc("SHGetPropertyStoreForWindow")
 	propVariantClear            = ole32.NewProc("PropVariantClear")
 	frameChildCallback          = syscall.NewCallback(frontmostFrameChild)
-	packagedAppNames            = map[string]string{}
 )
 
 func windowProcessID(hwnd uintptr) uint32 {
@@ -121,9 +120,15 @@ func frontmostFrameChild(hwnd uintptr, data *frontmostFrameQuery) uintptr {
 
 // The AppsFolder supplies the localized display name for a registered packaged AUMID. Missing registration falls back to the actual executable.
 func packagedApplicationName(id string) string {
-	if name, ok := packagedAppNames[id]; ok {
+	if name, ok := frontmostNames.packaged.get(id); ok {
 		return name
 	}
+	name := lookupPackagedApplicationName(id)
+	frontmostNames.packaged.put(id, name)
+	return name
+}
+
+func lookupPackagedApplicationName(id string) string {
 	var item *comObject
 	hr, _, _ := shCreateItemFromParsingName.Call(uintptr(unsafe.Pointer(wide(`shell:AppsFolder\`+id))), 0,
 		uintptr(unsafe.Pointer(&iidShellItem)), uintptr(unsafe.Pointer(&item)))
@@ -135,9 +140,6 @@ func packagedApplicationName(id string) string {
 			name = takeString(display)
 		}
 		item.release()
-	}
-	if name != "" {
-		packagedAppNames[id] = name
 	}
 	return name
 }

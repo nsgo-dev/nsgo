@@ -111,6 +111,9 @@ func (w *window) displayColorChanged(now map[string]displayHDRInfo) {
 	if !w.watchingSDRWhite {
 		return
 	}
+	// The display snapshot cache may still contain the old HDR and SDR white
+	// values. Invalidate it before refreshing any window environment.
+	invalidateDisplayCache()
 	displayColorSeen = now
 	w.updateSDRWhite()
 	for _, other := range windows {

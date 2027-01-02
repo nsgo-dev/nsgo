@@ -100,9 +100,13 @@ func (w *window) powerChanged(kind, data uintptr) bool {
 }
 
 func (w *window) refreshPowerSurfaces() {
+	lowPower := lowPowerMode()
+	bat := battery()
 	for _, surface := range windows {
-		if surface.engine != nil && (surface == w || surface.hostWindow == w) {
-			surface.updateEnvironment()
+		if surface.engine != nil && surface.hwnd != 0 && !surface.destroying && (surface == w || surface.hostWindow == w) {
+			if patchPowerEnv(&surface.env, lowPower, bat) {
+				surface.engine.SetEnvironment(surface.env)
+			}
 		}
 	}
 }

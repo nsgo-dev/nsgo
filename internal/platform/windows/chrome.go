@@ -312,7 +312,7 @@ func (w *window) openTitleBarHeld(placeBySize, fit bool) {
 // menu bar, the area reported to the app and the drawing.
 func (w *window) chromeChanged() {
 	w.showMenuBar()
-	w.updateEnvironment()
+	w.updateWindowStateEnvironment()
 	w.redrawAll()
 }
 
@@ -597,7 +597,7 @@ func (w *window) toggleMaximize() {
 	if w.maximizeFirst {
 		// Not shown yet, and reported maximized: it shows at its size instead.
 		w.maximizeFirst = false
-		w.updateEnvironment()
+		w.updateWindowStateEnvironment()
 		return
 	}
 	if w.zoomed() {
@@ -621,7 +621,7 @@ func (w *window) setMaximized(on bool) {
 	}
 	if shown, _, _ := isWindowVisible.Call(w.hwnd); shown == 0 && !w.zoomed() {
 		w.maximizeFirst = on && !w.chrome.constraints.NoMaximize
-		w.updateEnvironment()
+		w.updateWindowStateEnvironment()
 		return
 	}
 	if w.zoomed() != on {

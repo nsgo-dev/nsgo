@@ -30,11 +30,17 @@ func withCOMProbe(fn func()) {
 }
 
 var (
-	winProbed       atomic.Uint32
-	winCamMu        sync.Mutex
-	winCamKnown     bool
-	winCamAvailable bool
+	winProbed              atomic.Uint32
+	winCamMu               sync.Mutex
+	winCamKnown            bool
+	winCamAvailable        bool
+	winDisplayCache        displaySnapshotCache
+	queryDisplaySnapshotFn = queryDisplaySnapshot
 )
+
+func invalidateDisplayCache() {
+	winDisplayCache.invalidate()
+}
 
 func cachedCameraAvailable() bool {
 	winCamMu.Lock()
@@ -52,9 +58,11 @@ func cachedCameraAvailable() bool {
 	return v
 }
 
-type winEnvProbe struct{}
+type winEnvProbe struct {
+	w *window
+}
 
-func (winEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Environment) {
+func (p winEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Environment) {
 	if group&driver.EnvLazyCamera != 0 {
 		cam := cachedCameraAvailable()
 		env.Camera = cam
@@ -93,6 +101,17 @@ func (winEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Environm
 		env.HardwareConcurrency = runtime.NumCPU()
 		env.DeviceMemoryGB = physicalMemoryGB()
 		winProbed.Or(uint32(driver.EnvLazyDevice))
+	}
+	if group&driver.EnvLazyFrontmost != 0 {
+		withCOMProbe(func() {
+			app, _ := readFrontmost(driver.FrontmostAppInfo{})
+			env.FrontmostApp = app
+		})
+		winProbed.Or(uint32(driver.EnvLazyFrontmost))
+		if p.w != nil {
+			w := p.w
+			w.post(func() { ensureFrontmostWatch(w) })
+		}
 	}
 }
 
@@ -170,7 +189,7 @@ func (w *window) environmentLazy() driver.Environment {
 func (w *window) buildEnvironment(lazy bool) driver.Environment {
 	readWheelSettings()
 	locale := syslocale.System()
-	displays, displayID := w.displays()
+	displays, displayID := w.displaysCached(!lazy)
 	probed := driver.EnvLazy(winProbed.Load())
 	var lazyMask driver.EnvLazy
 
@@ -242,6 +261,13 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		dnsOK = dnsAvailable()
 	}
 
+	var frontmostInfo driver.FrontmostAppInfo
+	if lazy && probed&driver.EnvLazyFrontmost == 0 {
+		lazyMask |= driver.EnvLazyFrontmost
+	} else {
+		frontmostInfo = frontmostApp()
+	}
+
 	return driver.Environment{
 		LaunchedAtLogin:         w.opts.LaunchedAtLogin,
 		TreeOrder:               true,
@@ -308,7 +334,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		Audio:                 audioOK,
 		AudioPlaybackControls: audioOK,
 		NowPlaying:            nowPlayingOK,
-		FrontmostApp:          frontmostApp(),
+		FrontmostApp:          frontmostInfo,
 		GPU:                   gpuOK,
 		CanvasShaders:         canvasShadersOK,
 		DiscoverServices:      dnsOK,
@@ -413,11 +439,21 @@ func highContrastEnabled() bool {
 
 // displays reads the monitors in the virtual desktop, in the points monitorLayout lays them out in, as WindowFrame uses.
 func (w *window) displays() ([]driver.DisplayInfo, string) {
+	return w.displaysCached(false)
+}
+
+func (w *window) displaysCached(forceRefresh bool) ([]driver.DisplayInfo, string) {
+	current := w.currentMonitor()
+	if forceRefresh {
+		return winDisplayCache.refreshAndGet(current, queryDisplaySnapshotFn)
+	}
+	return winDisplayCache.get(current, queryDisplaySnapshotFn)
+}
+
+func queryDisplaySnapshot() []cachedDisplayEntry {
 	placements := monitorLayout()
 	hdrByDevice := queryDisplayHDR()
-	out := make([]driver.DisplayInfo, 0, len(placements))
-	current := w.currentMonitor()
-	currentID := ""
+	entries := make([]cachedDisplayEntry, 0, len(placements))
 	for _, placement := range placements {
 		display := placement.display
 		display.RefreshRate, display.MaxRefreshRate = displayRates(placement.info.Device)
@@ -428,12 +464,12 @@ func (w *window) displays() ([]driver.DisplayInfo, string) {
 			display.SDRWhiteLevel = info.sdrWhiteLevel
 			display.MaxLuminance = info.maxLuminance
 		}
-		if placement.monitor == current {
-			currentID = display.ID
-		}
-		out = append(out, display)
+		entries = append(entries, cachedDisplayEntry{
+			monitor: placement.monitor,
+			display: display,
+		})
 	}
-	return out, currentID
+	return entries
 }
 
 // currentMonitor follows the surface's top-level window, including a host's.
@@ -612,10 +648,11 @@ func (w *window) lifecycle() driver.Lifecycle {
 	return l
 }
 
-// updateAppSurface reads the environment of the app's own surface again after one of the windows it opened changed or went, as its lifecycle follows theirs.
+// updateAppSurface updates the aggregate lifecycle of the app's own hidden
+// surface after one of the windows it opened changed lifecycle or closed.
 func (w *window) updateAppSurface() {
 	if h := w.hostWindow; h != nil && h != w && h.primary && h.opts.Hidden && h.engine != nil && h.hwnd != 0 && !h.destroying && !h.destroyed {
-		h.updateEnvironment()
+		h.updateLifecycleEnvironment(false)
 	}
 }
 
@@ -655,6 +692,10 @@ func (w *window) windowLifecycle() driver.Lifecycle {
 func (w *window) maximized() bool { return w.zoomed() || w.maximizeFirst && !w.chrome.fullScreen }
 
 func (w *window) updateEnvironment() {
+	w.updateEnvironmentWithHost(true)
+}
+
+func (w *window) updateEnvironmentWithHost(updateHost bool) {
 	env := w.environmentLazy()
 	w.reportFrameWindow()
 	if env.Equal(w.env) {
@@ -663,9 +704,9 @@ func (w *window) updateEnvironment() {
 	w.devFrame.changed(w)
 	dark := w.shownDark()
 	accentChanged := env.AccentColor != w.env.AccentColor
+	lifecycleChanged := env.Lifecycle != w.env.Lifecycle
 	redock := w.dock.Edge != driver.WindowPlaceDefault && w.visible && !slices.Equal(env.Displays, w.env.Displays)
 	wasReduced := w.motionReduced()
-	lifecycleChanged := env.Lifecycle != w.env.Lifecycle
 	if env.PopupMaterials != w.env.PopupMaterials && len(w.overlayPopups) > 0 {
 		// The popups take or drop the system's blur.
 		w.redrawAll()
@@ -695,11 +736,100 @@ func (w *window) updateEnvironment() {
 		}
 	}
 	w.engine.SetEnvironment(env)
-	w.updateAppSurface()
+	if shouldUpdateAppSurface(updateHost, lifecycleChanged) {
+		w.updateAppSurface()
+	}
 	if redock {
 		w.placeDockedPanel()
 	}
 	w.updateSDRWhite()
+}
+
+func refreshAllWindowsEnvironment() {
+	for _, other := range windows {
+		if other.engine != nil && other.hwnd != 0 && !other.destroying {
+			other.updateEnvironmentWithHost(false)
+		}
+	}
+}
+
+func (w *window) updateLifecycleEnvironment(updateHost bool) {
+	w.reportFrameWindow()
+	if w.engine == nil || w.hwnd == 0 || w.destroying {
+		return
+	}
+	if !patchLifecycleEnv(&w.env, w.lifecycle()) {
+		return
+	}
+	w.engine.SetEnvironment(w.env)
+	if shouldUpdateAppSurface(updateHost, true) {
+		w.updateAppSurface()
+	}
+}
+
+// refreshActivationEnvironment handles WM_ACTIVATEAPP incrementally, updating
+// only Lifecycle without rebuilding full OS/display environments or duplicating
+// hidden primary root refreshes.
+func refreshActivationEnvironment(w *window, active bool) {
+	prev := *appActive()
+	*appActive() = active
+	if active == prev && (w.engine == nil || w.env.Lifecycle == w.lifecycle()) {
+		w.reportFrameWindow()
+		return
+	}
+	for _, other := range windows {
+		if other.engine != nil && other.hwnd != 0 && !other.destroying {
+			other.updateLifecycleEnvironment(false)
+		}
+	}
+}
+
+// updateWindowStateEnvironment refreshes per-window state (geometry, show/hide,
+// maximize/fullscreen, lifecycle, and cached display membership) without
+// re-querying system settings or DXGI/DisplayConfig metadata.
+func (w *window) updateWindowStateEnvironment() {
+	w.reportFrameWindow()
+	if w.engine == nil || w.hwnd == 0 || w.destroying {
+		return
+	}
+	displays, displayID := w.displaysCached(false)
+	snap := windowStateSnapshot{
+		pixelRatio:  float32(w.scale),
+		titleBar:    w.titleBarArea(),
+		maximized:   w.maximized(),
+		fullScreen:  w.chrome.fullScreen,
+		minimized:   w.minimized(),
+		windowFrame: w.windowFrame(),
+		lifecycle:   w.lifecycle(),
+		displays:    displays,
+		displayID:   displayID,
+		wideColor:   displayWideColor(displays, displayID),
+	}
+	changed, lifecycleChanged, displaysChanged, _ := patchWindowStateEnv(&w.env, snap)
+	if !changed {
+		return
+	}
+	w.devFrame.changed(w)
+	redock := w.dock.Edge != driver.WindowPlaceDefault && w.visible && displaysChanged
+	w.engine.SetEnvironment(w.env)
+	if shouldUpdateAppSurface(true, lifecycleChanged) {
+		w.updateAppSurface()
+	}
+	if redock {
+		w.placeDockedPanel()
+	}
+}
+
+func settingChangeSection(lParam uintptr) string {
+	if lParam == 0 {
+		return ""
+	}
+	n, _, _ := lstrlenW.Call(lParam)
+	if n == 0 || n > 64 {
+		return ""
+	}
+	p := *(**uint16)(unsafe.Pointer(&lParam))
+	return syscall.UTF16ToString(unsafe.Slice(p, int(n)))
 }
 
 func (w *window) reportFrameWindow() {

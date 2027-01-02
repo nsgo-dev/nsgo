@@ -1763,7 +1763,7 @@ func (w *window) movePanel(x, y, width, height int32) {
 		if w.engine != nil {
 			size := w.point(width, height)
 			w.engine.Resize(driver.Size{Width: size.X, Height: size.Y}, driver.Geometry{})
-			w.updateEnvironment()
+			w.updateWindowStateEnvironment()
 		}
 		return
 	}

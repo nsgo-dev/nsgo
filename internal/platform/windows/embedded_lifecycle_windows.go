@@ -175,7 +175,7 @@ func (w *window) embeddedRootChanged(_ uintptr, _ embeddedRootState) {
 		w.env = w.environmentLazy()
 		return
 	}
-	w.updateEnvironment()
+	w.updateWindowStateEnvironment()
 }
 
 func (w *window) embeddedRootDestroyed(root uintptr) {
@@ -189,5 +189,5 @@ func (w *window) embeddedRootDestroyed(root uintptr) {
 		w.env = w.environmentLazy()
 		return
 	}
-	w.updateEnvironment()
+	w.updateWindowStateEnvironment()
 }
