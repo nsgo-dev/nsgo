@@ -342,6 +342,10 @@ type surface struct {
 	releasedEarly driver.EarlyReleases
 	// aux follows the presses of buttons other than the left one toward an aux click.
 	aux driver.AuxClicks
+	// scrollTargets are mounted views with ViewProps.ScrollTarget != 0 whose
+	// touch-action tracks their target scroll views' axes.
+	scrollTargets      []*view
+	scrollTargetsDirty bool
 }
 
 // view is the element of one NodeID.
@@ -2509,6 +2513,9 @@ func (s *surface) mount(b *driver.MountBatch) {
 				s.covers.modals = append(s.covers.modals, v)
 			}
 			s.covers.stale = true
+			if len(s.scrollTargets) > 0 {
+				s.scrollTargetsDirty = true
+			}
 			s.appear(v, it.Transition())
 			if v.framed && v.el.Get("isConnected").Bool() {
 				// Kept content can move between scroll views without a new drawing, and a new subtree's canvases drew before it reached the page. A subtree still being assembled waits for its root's insert, so each canvas is checked once.
@@ -2531,6 +2538,9 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.markGlassDirty()
 		case driver.ItemRemove:
 			s.covers.stale = true
+			if len(s.scrollTargets) > 0 {
+				s.scrollTargetsDirty = true
+			}
 			if old := v.parent; old != nil && (old.stacked || len(s.treeOrders[old]) > 0) {
 				s.markOrder(old)
 			}
@@ -2591,6 +2601,11 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.endEffect(v)
 			if s.drag == v {
 				s.drag = nil
+			}
+			s.untrackScrollTarget(v)
+			s.dropHandScroll(v)
+			if len(s.scrollTargets) > 0 {
+				s.scrollTargetsDirty = true
 			}
 			if v.sc != nil {
 				s.dropEase(v)
@@ -2692,6 +2707,9 @@ func (s *surface) mount(b *driver.MountBatch) {
 			prev := *v.viewStyle()
 			v.style = it.ViewStyle
 			s.covers.stale = s.covers.stale || prev.Hidden != it.ViewStyle.Hidden
+			if prev.Hidden != it.ViewStyle.Hidden && len(s.scrollTargets) > 0 {
+				s.scrollTargetsDirty = true
+			}
 			s.updateStyleTransition(v, prev)
 			v.styled = true
 			s.setViewStyle(v, it.ViewStyle)
@@ -2838,7 +2856,17 @@ func (s *surface) mount(b *driver.MountBatch) {
 			}
 			v.disabled = it.ViewProps.Disabled
 			passive := v.viewProps().TouchPassive
+			prevTarget := v.viewProps().ScrollTarget
 			v.props = it.ViewProps
+			if prevTarget != it.ViewProps.ScrollTarget {
+				if it.ViewProps.ScrollTarget != 0 {
+					s.trackScrollTarget(v)
+				} else {
+					s.untrackScrollTarget(v)
+				}
+				s.scrollTargetsDirty = true
+				s.setFeel(v)
+			}
 			if passive != it.ViewProps.TouchPassive {
 				s.setFeel(v)
 			}
@@ -2862,6 +2890,9 @@ func (s *surface) mount(b *driver.MountBatch) {
 			if v.kind == driver.KindScroll {
 				s.configureScroll(v, it.Scroll())
 				s.slopsMoved = s.slopsMoved || len(s.slops) > 0
+				if len(s.scrollTargets) > 0 {
+					s.scrollTargetsDirty = true
+				}
 			}
 		case driver.ItemScrollContent:
 			v.scroll = it.Size
@@ -2908,6 +2939,9 @@ func (s *surface) mount(b *driver.MountBatch) {
 	detached.Flush(compact)
 	s.flushOrder()
 	s.dom.flush()
+	if s.scrollTargetsDirty {
+		s.syncScrollTargetFeel()
+	}
 	s.placeSlops()
 	if s.selectedArea != nil {
 		s.selectionChanged()
@@ -2916,7 +2950,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 		if sc.v.kind == driver.KindInput {
 			s.scrollInputTo(sc.v, sc.to, sc.animated)
 		} else if sc.relative {
-			sc.v.scrollBy(sc.to)
+			s.scrollBy(sc.v, sc.to)
 		} else {
 			s.scrollTo(sc.v, sc.to, sc.animated)
 		}
@@ -3247,7 +3281,7 @@ func (v *view) feelCSSWith(c cssText, s *surface) cssText {
 		c.add("cursor", vs.Cursor.Name())
 	}
 	if v.kind != driver.KindInput {
-		c.add("touch-action", v.touchAction())
+		c.add("touch-action", v.touchActionWith(s))
 		switch {
 		case v.touchResponder || v.pressable() || v.hasGestures() || !v.area && v.events.Has(driver.EventTouch):
 			c.add("user-select", "none")
@@ -4437,6 +4471,8 @@ func (s *surface) releaseView(v *view) {
 	v.children = nil
 	v.stacked = false
 	s.removeGlassView(v)
+	s.untrackScrollTarget(v)
+	s.dropHandScroll(v)
 	if v.sc != nil {
 		v.sc.stopRaster()
 		v.sc.stopZoom()

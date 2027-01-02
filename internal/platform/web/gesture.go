@@ -84,12 +84,14 @@ type wheelPinch struct {
 }
 
 type gestures struct {
-	pointers []*pointer
-	two      *twoFinger
-	wheel    *wheelPinch
-	wheelEnd js.Func
-	scroll   *wheelLock  // a wheel scroll's view
-	answer   *wheelLatch // the answer a touchpad's scroll follows
+	pointers  []*pointer
+	two       *twoFinger
+	wheel     *wheelPinch
+	wheelEnd  js.Func
+	scroll    *wheelLock  // a wheel scroll's view
+	answer    *wheelLatch // the answer a touchpad's scroll follows
+	handDrag  *handDrag   // a View.ScrollTarget touch drag
+	handGlide *handGlide  // a View.ScrollTarget post-release glide
 }
 
 // listenGestures follows the pointers that go down on the host for gestures. Wheel and
@@ -110,7 +112,7 @@ func (s *surface) listenGestures(ls *listeners) {
 		s.wheelScroll(e)
 	})
 	listen(s.host, "touchmove", func(e js.Value) {
-		if s.gestures.two != nil || s.panning() {
+		if s.gestures.two != nil || s.panning() || s.handScrolling() {
 			e.Call("preventDefault")
 		}
 	})
@@ -137,6 +139,7 @@ func (s *surface) closeGestures() {
 	g.pointers = nil
 	g.two = nil
 	g.scroll = nil
+	s.dropHandScroll(nil)
 	if !g.wheelEnd.IsUndefined() {
 		g.wheelEnd.Release()
 		g.wheelEnd = js.Func{}
@@ -155,12 +158,19 @@ func (s *surface) gestureView(el js.Value, kinds ...driver.EventKind) *view {
 	return nil
 }
 
-// innerScrolls returns scroll views strictly between el and ancestor host.
+// innerScrolls returns scroll views strictly between el and ancestor host,
+// including scroll views reached through View.ScrollTarget on views inside host.
 func (s *surface) innerScrolls(el js.Value, host *view) []*view {
 	var out []*view
 	for ; el.Truthy() && !el.Equal(s.host) && !el.Equal(host.el); el = el.Get("parentElement") {
-		if v := s.viewOf(el); v != nil && v.kind == driver.KindScroll {
+		v := s.viewOf(el)
+		if v == nil {
+			continue
+		}
+		if v.kind == driver.KindScroll {
 			out = append(out, v)
+		} else if target := s.liveScrollTarget(v); target != nil {
+			out = append(out, s.scrollTargetScrolls(v)...)
 		}
 	}
 	return out
@@ -253,6 +263,7 @@ func (s *surface) gestureDown(e js.Value) {
 	}
 	p.pinch = s.gestureView(target, driver.EventPinch, driver.EventRotation)
 	g.pointers = append(g.pointers, p)
+	s.handDown(e, p)
 	if len(g.pointers) == 2 && g.two == nil {
 		s.startTwoFinger()
 	}
@@ -274,6 +285,7 @@ func (s *surface) gestureMove(e js.Value) {
 	}
 	v := p.pan
 	if v == nil || p.panState < 0 || s.view(v.id) != v {
+		s.handMove(e, p)
 		return
 	}
 	if s.touch.blocked != 0 && v.id != s.touch.blocked {
@@ -282,6 +294,7 @@ func (s *surface) gestureMove(e js.Value) {
 		}
 		p.pan = nil
 		p.panState = -1
+		s.handMove(e, p)
 		return
 	}
 	d := driver.Point{X: driver.Points(p.x - p.startX), Y: driver.Points(p.y - p.startY)}
@@ -291,6 +304,7 @@ func (s *surface) gestureMove(e js.Value) {
 			p.panState = -1
 		}
 		if p.panState <= 0 {
+			s.handMove(e, p)
 			return
 		}
 		// The pan takes the pointer from presses and the page.
@@ -310,6 +324,7 @@ func (s *surface) setBlockNative(id driver.NodeID) {
 	if id == 0 {
 		return
 	}
+	s.cancelHandScroll()
 	for _, p := range s.gestures.pointers {
 		if p.pan != nil && p.pan.id != id {
 			v := p.pan
@@ -328,6 +343,7 @@ func (s *surface) setBlockNative(id driver.NodeID) {
 // keep stale drag state or block future pans when focus returns.
 func (s *surface) cancelPan() {
 	s.holdPointer(false)
+	s.cancelHandScroll()
 	g := &s.gestures
 	ps := g.pointers
 	g.pointers = nil
@@ -359,6 +375,7 @@ func (s *surface) gestureUp(e js.Value, cancelled bool) {
 		return
 	}
 	g.pointers = removePointer(g.pointers, p)
+	s.handUp(e, p, cancelled)
 	if t := g.two; t != nil && (t.a == p || t.b == p) {
 		g.two = nil
 		phase := driver.GestureEnded

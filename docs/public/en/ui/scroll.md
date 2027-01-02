@@ -66,7 +66,7 @@ A control the app draws to scroll the view, such as its own scroll bar, brackets
 
 For virtualized views whose content exceeds safe 32-bit float or browser DOM heights, set `VirtualRange` to map the scroll bar across `[0, Total]` from `Origin + Offset` while keeping the scroll view's own scrolling 1:1 over a bounded sliding window, and handle scroll bar drags in `OnVirtualScroll`. Supported on macOS, Windows, Linux, the web and custom `ScrollbarMaker` bars.
 
-To let scrolls that start over a floating sibling view (such as an overlay bar with buttons) scroll a `core.Scroll` or `core.List` behind it while keeping presses on the overlay working, set `ScrollTarget` on the `core.View` to return the scroll view's `*core.Ref`. Supported on macOS, Windows, Linux and Android, and for vertical touch drags on iOS. Read the current target from a signal if the overlay serves multiple lists.
+To let scrolls that start over a floating sibling view (such as an overlay bar with buttons) scroll a `core.Scroll` or `core.List` behind it while keeping presses on the overlay working, set `ScrollTarget` on the `core.View` to return the scroll view's `*core.Ref`. Supported on macOS, Windows, Linux, Android and the web, and for vertical touch drags on iOS. Read the current target from a signal if the overlay serves multiple lists.
 
 ## Edges
 
