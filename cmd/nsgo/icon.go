@@ -389,7 +389,7 @@ func writeIOSAssets(ctx context.Context, p *project, sys *appleOS, app string, s
 	var inputs []string
 	var name string
 	var img image.Image
-	composer, err := p.compilesComposerIcon(ctx)
+	composer, version, err := p.compilesComposerIcon(ctx, p.Icon.Apple)
 	if err != nil {
 		return "", err
 	}
@@ -409,7 +409,7 @@ func writeIOSAssets(ctx context.Context, p *project, sys *appleOS, app string, s
 		if len(inputs) == 0 {
 			return "", nil
 		}
-		return compileIcon(ctx, inputs[0], app, sdk, minimum, idioms)
+		return compileAssetsWith(ctx, version, inputs, name, app, sdk, minimum, idioms)
 	}
 	tmp, err := os.MkdirTemp("", "nsgo-assets-")
 	if err != nil {
@@ -432,27 +432,33 @@ func writeIOSAssets(ctx context.Context, p *project, sys *appleOS, app string, s
 		}
 	}
 	inputs = append(inputs, catalog)
+	if version != "" {
+		return compileAssetsWith(ctx, version, inputs, name, app, sdk, minimum, idioms)
+	}
 	return compileAssets(ctx, inputs, name, app, sdk, minimum, idioms)
 }
 
-// compilesComposerIcon reports whether an iOS build compiles the app's Icon Composer .icon: false without one, and with a warning on an Xcode before 26, whose actool finds no icon in it, when a PNG or SVG can stand in.
-func (p *project) compilesComposerIcon(ctx context.Context) (bool, error) {
-	if filepath.Ext(p.Icon.Apple) != ".icon" {
-		return false, nil
+// compilesComposerIcon reports whether actool compiles the Icon Composer .icon
+// at icon: false when icon is not a .icon, and with a warning on an Xcode
+// before 26, whose actool finds no icon in it, when a PNG or SVG can stand in.
+// It returns actool's version when queried so callers avoid a second lookup.
+func (p *project) compilesComposerIcon(ctx context.Context, icon string) (bool, string, error) {
+	if filepath.Ext(icon) != ".icon" {
+		return false, "", nil
 	}
 	version, err := actoolVersion(ctx)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	supported, err := actoolSupportsIconComposer(version)
 	if supported || err != nil {
-		return supported, err
+		return supported, version, err
 	}
 	if p.defaultIconPath() == "" {
-		return false, fmt.Errorf("the Icon Composer app icon %s needs Xcode 26 or later; select one or provide a PNG/SVG icon", rel(p.Icon.Apple))
+		return false, version, fmt.Errorf("the Icon Composer app icon %s needs Xcode 26 or later; select one or provide a PNG/SVG icon", rel(icon))
 	}
-	warnIn(ctx, "Xcode's actool does not support Icon Composer icons; using %s instead of %s", rel(p.defaultIconPath()), rel(p.Icon.Apple))
-	return false, nil
+	warnIn(ctx, "Xcode's actool does not support Icon Composer icons; using %s instead of %s", rel(p.defaultIconPath()), rel(icon))
+	return false, version, nil
 }
 
 // fullBleedIcon is img as iOS wants an app icon: opaque and filling its square. iOS rounds an icon itself and draws transparent pixels black, so the shared PNG, often a desktop tile inset on transparent corners as macOS's grid draws it, would show inside a black frame. A tile is cropped to fill the square, and its rounded corners take the color along its edge, which iOS's own mask then cuts away; artwork on a transparent background, with no tile, is laid on white. An opaque image is returned as it is.

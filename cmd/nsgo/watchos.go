@@ -173,8 +173,9 @@ func compileWatchHost(ctx context.Context, simulator bool) (string, error) {
 
 // writeWatchIcon compiles the app's icon into a watch bundle: Icon.WatchOS
 // when the project has one, else the Icon Composer .icon macOS and iOS
-// use, else the PNG through an asset catalog, which watchOS masks to a
-// circle.
+// use, else the PNG or SVG through an asset catalog, which watchOS masks to a
+// circle. An Icon Composer .icon gives way to the PNG or SVG on an Xcode
+// before 26, as on macOS and iOS.
 func writeWatchIcon(ctx context.Context, p *project, app string, simulator bool) (string, error) {
 	minimum, err := p.appleMinimum(watchOS)
 	if err != nil {
@@ -190,11 +191,20 @@ func writeWatchIcon(ctx context.Context, p *project, app string, simulator bool)
 			icon = p.defaultIconPath()
 		}
 	}
-	switch filepath.Ext(icon) {
-	case "":
+	var version string
+	if filepath.Ext(icon) == ".icon" {
+		var composer bool
+		composer, version, err = p.compilesComposerIcon(ctx, icon)
+		if err != nil {
+			return "", err
+		}
+		if composer {
+			return compileAssetsWith(ctx, version, []string{icon}, iconAssetName(icon), app, sdk, minimum, sys.idioms)
+		}
+		icon = p.defaultIconPath()
+	}
+	if icon == "" {
 		return "", nil
-	case ".icon":
-		return compileIcon(ctx, icon, app, sdk, minimum, sys.idioms)
 	}
 	img, err := readSquareIcon(icon)
 	if err != nil {
@@ -211,6 +221,9 @@ func writeWatchIcon(ctx context.Context, p *project, app string, simulator bool)
 		"Contents.json": []byte(`{"images":[{"filename":"Icon.png","idiom":"universal","platform":"watchos","size":"1024x1024"}],` + catalogInfo + `}`),
 	}); err != nil {
 		return "", err
+	}
+	if version != "" {
+		return compileAssetsWith(ctx, version, []string{catalog}, "AppIcon", app, sdk, minimum, sys.idioms)
 	}
 	return compileIcon(ctx, catalog, app, sdk, minimum, sys.idioms)
 }

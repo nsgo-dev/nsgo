@@ -213,7 +213,9 @@ func TestWriteIOSAssetsLegacyActool(t *testing.T) {
 			p.Icon.PNG = filepath.Join(p.Dir, "Icon.png")
 			writeTestIconPNG(t, p.Icon.PNG)
 			if launch {
-				p.LaunchScreen = &projectcfg.LaunchScreen{Background: "#102030"}
+				launchImg := filepath.Join(p.Dir, "Launch.png")
+				writeTestIconPNG(t, launchImg)
+				p.LaunchScreen = &projectcfg.LaunchScreen{Background: "#102030", Image: launchImg}
 			}
 			compiled := 0
 			ctx := fakeXcodeVersion(t, "16.4", func(args []string) {
@@ -224,16 +226,96 @@ func TestWriteIOSAssetsLegacyActool(t *testing.T) {
 				if name := actoolArg(args, "--app-icon"); name != "AppIcon" {
 					t.Errorf("app icon = %q, want AppIcon", name)
 				}
-				got, err := os.ReadFile(filepath.Join(args[len(args)-1], "AppIcon.appiconset", "Icon.png"))
+				catalog := args[len(args)-1]
+				got, err := os.ReadFile(filepath.Join(catalog, "AppIcon.appiconset", "Icon.png"))
 				if err != nil {
 					t.Fatal(err)
 				}
 				if want := scaledPNG(fullBleedIcon(testIcon(64)), 1024); !bytes.Equal(got, want) {
 					t.Error("the catalog's icon is not the PNG icon")
 				}
+				if launch {
+					for _, relPath := range []string{
+						filepath.Join("NSGoLaunchBackground.colorset", "Contents.json"),
+						filepath.Join("NSGoLaunchImage.imageset", "Contents.json"),
+					} {
+						if _, err := os.Stat(filepath.Join(catalog, relPath)); err != nil {
+							t.Errorf("launch screen catalog missing %s: %v", relPath, err)
+						}
+					}
+				}
 			})
+			warnings := beginWarningCapture()
 			if _, err := writeIOSAssets(ctx, p, iOS, t.TempDir(), false); err != nil {
 				t.Fatal(err)
+			}
+			warns := warnings()
+			if compiled != 1 {
+				t.Errorf("actool compiled %d times, want 1", compiled)
+			}
+			if len(warns) != 1 || !strings.Contains(warns[0], "Icon.png") || !strings.Contains(warns[0], "Brand.icon") {
+				t.Errorf("warnings = %q, want one naming Icon.png and Brand.icon", warns)
+			}
+		})
+	}
+}
+
+func TestWriteIOSAssetsModernActool(t *testing.T) {
+	for _, launch := range []bool{false, true} {
+		t.Run(fmt.Sprintf("launch screen %v", launch), func(t *testing.T) {
+			isolateIconCache(t)
+			p := composerIconProject(t)
+			p.Icon.PNG = filepath.Join(p.Dir, "Icon.png")
+			writeTestIconPNG(t, p.Icon.PNG)
+			if launch {
+				launchImg := filepath.Join(p.Dir, "Launch.png")
+				writeTestIconPNG(t, launchImg)
+				p.LaunchScreen = &projectcfg.LaunchScreen{Background: "#102030", Image: launchImg}
+			}
+			versions, compiled := 0, 0
+			ctx := withProcessRunner(t, func(_ context.Context, cmd processCommand) ([]byte, error) {
+				if strings.Join(cmd.args, " ") == "actool --version" {
+					versions++
+					return actoolVersionPlist("26.0"), nil
+				}
+				if len(cmd.args) < 2 || cmd.args[0] != "actool" || cmd.args[1] != "--compile" {
+					t.Fatalf("unexpected xcrun args: %q", cmd.args)
+				}
+				compiled++
+				if !slices.Contains(cmd.args, p.Icon.Apple) {
+					t.Errorf("actool 26.0 was not given the .icon: %q", cmd.args)
+				}
+				if name := actoolArg(cmd.args, "--app-icon"); name != "Brand" {
+					t.Errorf("app icon = %q, want Brand", name)
+				}
+				if launch {
+					catalog := cmd.args[len(cmd.args)-1]
+					if _, err := os.Stat(filepath.Join(catalog, "AppIcon.appiconset")); !os.IsNotExist(err) {
+						t.Errorf("modern actool launch catalog unexpectedly wrote AppIcon.appiconset: %v", err)
+					}
+					for _, relPath := range []string{
+						filepath.Join("NSGoLaunchBackground.colorset", "Contents.json"),
+						filepath.Join("NSGoLaunchImage.imageset", "Contents.json"),
+					} {
+						if _, err := os.Stat(filepath.Join(catalog, relPath)); err != nil {
+							t.Errorf("launch screen catalog missing %s: %v", relPath, err)
+						}
+					}
+				}
+				if err := os.WriteFile(filepath.Join(actoolArg(cmd.args, "--compile"), "Assets.car"), []byte("car"), 0o644); err != nil {
+					return nil, err
+				}
+				return nil, os.WriteFile(actoolArg(cmd.args, "--output-partial-info-plist"), encodePlist(map[string]any{"CFBundleIcons": map[string]any{}}), 0o644)
+			})
+			warnings := beginWarningCapture()
+			if _, err := writeIOSAssets(ctx, p, iOS, t.TempDir(), false); err != nil {
+				t.Fatal(err)
+			}
+			if warns := warnings(); len(warns) != 0 {
+				t.Errorf("unexpected warnings on Xcode 26: %q", warns)
+			}
+			if versions != 1 {
+				t.Errorf("actool --version ran %d times, want 1", versions)
 			}
 			if compiled != 1 {
 				t.Errorf("actool compiled %d times, want 1", compiled)
@@ -248,6 +330,189 @@ func TestWriteIOSAssetsLegacyActoolNeedsFallback(t *testing.T) {
 	ctx := fakeXcodeVersion(t, "16.4", func(args []string) { t.Errorf("actool ran: %q", args) })
 	if _, err := writeIOSAssets(ctx, p, iOS, t.TempDir(), false); err == nil || !strings.Contains(err.Error(), "needs Xcode 26") {
 		t.Errorf("error = %v, want an Xcode 26 requirement", err)
+	}
+}
+
+// An Xcode before 26 finds no icon in an Icon Composer .icon and fails the build,
+// so watchOS gives it the PNG or SVG for both watch-specific and inherited .icon bundles.
+func TestWriteWatchIconLegacyActool(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		watchOwn bool
+		useSVG   bool
+		wantIcon string
+		wantWarn string
+	}{
+		{"watchos icon", true, false, "AppIconWatch.icon", "Icon.png"},
+		{"inherited apple icon", false, false, "Brand.icon", "Icon.png"},
+		{"inherited apple icon with svg fallback", false, true, "Brand.icon", "Icon.svg"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateIconCache(t)
+			p := composerIconProject(t)
+			if tc.watchOwn {
+				p.Icon.WatchOS = filepath.Join(p.Dir, "AppIconWatch.icon")
+				if err := os.Mkdir(p.Icon.WatchOS, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var wantPNG []byte
+			if tc.useSVG {
+				p.Icon.SVG = filepath.Join(p.Dir, "Icon.svg")
+				const squareSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#102030"/></svg>`
+				if err := os.WriteFile(p.Icon.SVG, []byte(squareSVG), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				img, err := readSquareIcon(p.Icon.SVG)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantPNG = scaledPNG(img, 1024)
+			} else {
+				p.Icon.PNG = filepath.Join(p.Dir, "Icon.png")
+				writeTestIconPNG(t, p.Icon.PNG)
+				wantPNG = scaledPNG(testIcon(64), 1024)
+			}
+			versions, compiled := 0, 0
+			ctx := withProcessRunner(t, func(_ context.Context, cmd processCommand) ([]byte, error) {
+				if strings.Join(cmd.args, " ") == "actool --version" {
+					versions++
+					return actoolVersionPlist("16.4"), nil
+				}
+				if len(cmd.args) < 2 || cmd.args[0] != "actool" || cmd.args[1] != "--compile" {
+					t.Fatalf("unexpected xcrun args: %q", cmd.args)
+				}
+				compiled++
+				if slices.Contains(cmd.args, p.Icon.Apple) || (p.Icon.WatchOS != "" && slices.Contains(cmd.args, p.Icon.WatchOS)) {
+					t.Errorf("actool 16.4 was given the .icon: %q", cmd.args)
+				}
+				if name := actoolArg(cmd.args, "--app-icon"); name != "AppIcon" {
+					t.Errorf("app icon = %q, want AppIcon", name)
+				}
+				if dev := actoolArg(cmd.args, "--target-device"); dev != "watch" {
+					t.Errorf("target device = %q, want watch", dev)
+				}
+				if plat := actoolArg(cmd.args, "--platform"); plat != "watchos" {
+					t.Errorf("platform = %q, want watchos", plat)
+				}
+				catalog := cmd.args[len(cmd.args)-1]
+				got, err := os.ReadFile(filepath.Join(catalog, "AppIcon.appiconset", "Icon.png"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(got, wantPNG) {
+					t.Error("the watchOS catalog's icon is not the fallback image")
+				}
+				contents, err := os.ReadFile(filepath.Join(catalog, "AppIcon.appiconset", "Contents.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(string(contents), `"platform":"watchos"`) {
+					t.Errorf("Contents.json missing watchos platform: %s", contents)
+				}
+				return nil, os.WriteFile(actoolArg(cmd.args, "--output-partial-info-plist"), encodePlist(map[string]any{"CFBundleIcons": map[string]any{}}), 0o644)
+			})
+			warnings := beginWarningCapture()
+			if _, err := writeWatchIcon(ctx, p, t.TempDir(), false); err != nil {
+				t.Fatal(err)
+			}
+			warns := warnings()
+			if versions != 1 {
+				t.Errorf("actool --version ran %d times, want 1", versions)
+			}
+			if compiled != 1 {
+				t.Errorf("actool compiled %d times, want 1", compiled)
+			}
+			if len(warns) != 1 || !strings.Contains(warns[0], tc.wantWarn) || !strings.Contains(warns[0], tc.wantIcon) {
+				t.Errorf("warnings = %q, want one naming %s and %s", warns, tc.wantWarn, tc.wantIcon)
+			}
+		})
+	}
+}
+
+func TestWriteWatchIconLegacyActoolNeedsFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		watchOwn bool
+		wantIcon string
+	}{
+		{"watchos icon", true, "AppIconWatch.icon"},
+		{"inherited apple icon", false, "Brand.icon"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateIconCache(t)
+			p := composerIconProject(t)
+			if tc.watchOwn {
+				p.Icon.WatchOS = filepath.Join(p.Dir, "AppIconWatch.icon")
+				if err := os.Mkdir(p.Icon.WatchOS, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctx := fakeXcodeVersion(t, "16.4", func(args []string) { t.Errorf("actool ran: %q", args) })
+			if _, err := writeWatchIcon(ctx, p, t.TempDir(), false); err == nil || !strings.Contains(err.Error(), "needs Xcode 26") || !strings.Contains(err.Error(), tc.wantIcon) {
+				t.Errorf("error = %v, want an Xcode 26 requirement naming %s", err, tc.wantIcon)
+			}
+		})
+	}
+}
+
+func TestWriteWatchIconModernActool(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		watchOwn bool
+		wantApp  string
+	}{
+		{"watchos icon", true, "AppIconWatch"},
+		{"inherited apple icon", false, "Brand"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateIconCache(t)
+			p := composerIconProject(t)
+			p.Icon.PNG = filepath.Join(p.Dir, "Icon.png")
+			writeTestIconPNG(t, p.Icon.PNG)
+			wantInput := p.Icon.Apple
+			if tc.watchOwn {
+				p.Icon.WatchOS = filepath.Join(p.Dir, "AppIconWatch.icon")
+				if err := os.Mkdir(p.Icon.WatchOS, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				wantInput = p.Icon.WatchOS
+			}
+			versions, compiled := 0, 0
+			ctx := withProcessRunner(t, func(_ context.Context, cmd processCommand) ([]byte, error) {
+				if strings.Join(cmd.args, " ") == "actool --version" {
+					versions++
+					return actoolVersionPlist("26.0"), nil
+				}
+				if len(cmd.args) < 2 || cmd.args[0] != "actool" || cmd.args[1] != "--compile" {
+					t.Fatalf("unexpected xcrun args: %q", cmd.args)
+				}
+				compiled++
+				if !slices.Contains(cmd.args, wantInput) {
+					t.Errorf("actool 26.0 was not given %s: %q", wantInput, cmd.args)
+				}
+				if name := actoolArg(cmd.args, "--app-icon"); name != tc.wantApp {
+					t.Errorf("app icon = %q, want %s", name, tc.wantApp)
+				}
+				if dev := actoolArg(cmd.args, "--target-device"); dev != "watch" {
+					t.Errorf("target device = %q, want watch", dev)
+				}
+				return nil, os.WriteFile(actoolArg(cmd.args, "--output-partial-info-plist"), encodePlist(map[string]any{"CFBundleIcons": map[string]any{}}), 0o644)
+			})
+			warnings := beginWarningCapture()
+			if _, err := writeWatchIcon(ctx, p, t.TempDir(), true); err != nil {
+				t.Fatal(err)
+			}
+			if warns := warnings(); len(warns) != 0 {
+				t.Errorf("unexpected warnings on Xcode 26: %q", warns)
+			}
+			if versions != 1 {
+				t.Errorf("actool --version ran %d times, want 1", versions)
+			}
+			if compiled != 1 {
+				t.Errorf("actool compiled %d times, want 1", compiled)
+			}
+		})
 	}
 }
 
