@@ -85,16 +85,16 @@ An app with widgets or Live Activities also gets `<name>Widgets` from `embed_wid
 
 | Part | What the host does with it |
 | --- | --- |
-| `iphoneos/Widgets.appex`, `iphonesimulator/Widgets.appex` | `copy-extension.sh` copies the platform's into the target's product; they have no Info.plist, and the simulator's joins arm64 and x86_64 |
+| `iphoneos/Widgets.appex`, `iphonesimulator/Widgets.appex`, `maccatalyst/Widgets.appex` | `copy-extension.sh` copies the platform's into the target's product (`Contents/MacOS` and `Contents/Resources` for Mac Catalyst); they have no Info.plist, and the simulator's and Mac Catalyst's join arm64 and x86_64 |
 | `copy-extension.sh` | The target's only build phase; it stops the build on a missing platform, `NSGO_APP_GROUP` or simulator signing setting |
 | `Widgets-Info.plist`, `Widgets.entitlements` | The target's `INFOPLIST_FILE` and `CODE_SIGN_ENTITLEMENTS` |
 | `App-Info.plist` | The entries package `widget` reads in the host app's Info.plist (`widgetPlist`) |
-| `NSGoWidgetKit.xcframework` | The library of Swift, embedded in the app, with its Swift interface and its intents' metadata |
+| `NSGoWidgetKit.xcframework` | The library of Swift, embedded in the app, with its Swift interface and its intents' metadata; Mac Catalyst's slice uses macOS's versioned framework layout |
 
 - For the simulator Xcode puts entitlements into the executable as it links, and signs without them. The target links nothing, so `ENTITLEMENTS_DESTINATION = Signature` has Xcode sign with them, and `CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO` keeps its `application-identifier` out, which macOS refuses in an ad hoc signature: the extension would never start. The script cannot sign instead, as Xcode writes the Info.plist after it.
 - A button's intent runs in the app only when the app's own App Intents metadata names it, and Xcode writes that itself, removing what the host copies in. So the library is a module here (`widgetTarget.module`) whose `NSGoWidgetIntents` the host includes in an `AppIntentsPackage`, beside intents of its own. With the metadata in the framework alone, a press on iOS 27 reached nothing.
 - The app's own `intents` are left out: Siri and Shortcuts would name them as the host's.
-- `-slices` chooses the platforms here too. Mac Catalyst has no extension.
+- `-slices` chooses the platforms here too. Mac Catalyst shares its App Group container (`~/Library/Group Containers/<group>`) through the same `NSGO_APP_GROUP`, which macOS expects prefixed with the team (`NSGO_APP_GROUP[sdk=macosx*] = $(DEVELOPMENT_TEAM).com.example.host`; avoid `$(TeamIdentifierPrefix)`, which Xcode does not expand in `Info.plist`), with `ENABLE_APP_SANDBOX = YES` on Mac Catalyst targets. Live Activities are omitted on Mac Catalyst, so an app with Live Activities alone carries only the `NSGoWidgetKit` Catalyst slice.
 
 ## Android
 

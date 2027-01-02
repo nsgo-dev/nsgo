@@ -279,6 +279,10 @@ func xmlText(s string) string {
 //
 // A kind with parameters is configured with App Intents, from iOS 17 and macOS 14: an AppIntentConfiguration of a WidgetConfigurationIntent whose parameters are entities of the options the app wrote (widget.SetOptions). A WidgetBundle can choose a widget by the system only with if #available, which has no else, so before them the kind's StaticConfiguration draws its widgets under a kind of its own, <kind>:static, and has no families after; the configurable forms share one if #available, so they take one place of the bundle's ten.
 func kindsSwift(p *project, ios bool) (string, error) {
+	return kindsSwiftWith(p, ios, ios && p.LiveActivities.Enabled)
+}
+
+func kindsSwiftWith(p *project, ios, activities bool) (string, error) {
 	localizations, err := p.widgetLocalizations()
 	if err != nil {
 		return "", err
@@ -343,7 +347,7 @@ struct NSGoConfiguredWidget%[1]d: Widget {
 		}
 		b.WriteString("        }\n")
 	}
-	if ios && p.LiveActivities.Enabled {
+	if activities {
 		b.WriteString("        if #available(iOS 16.1, *) {\n            NSGoActivityWidget()\n        }\n")
 	}
 	b.WriteString("    }\n}\n")
@@ -456,6 +460,7 @@ func swiftString(s string) string {
 type widgetTarget struct {
 	sdk, triple string
 	ios         bool
+	catalyst    bool
 	// module makes the library one that a host's Swift imports (-embed).
 	module bool
 }
@@ -491,29 +496,30 @@ func compileWidgets(ctx context.Context, p *project, t widgetTarget) (compiledWi
 		data, _ := widgetSources.ReadFile("widgets/" + name)
 		return string(data)
 	}
-	kinds, err := kindsSwift(p, t.ios)
+	activities := t.ios && !t.catalyst && p.LiveActivities.Enabled
+	kinds, err := kindsSwiftWith(p, t.ios, activities)
 	if err != nil {
 		return compiledWidgets{}, err
 	}
-	// An iOS app with intents alone has the library alone.
-	extension := !t.ios || p.iosExtension()
+	// An iOS app with intents alone, or Live Activities alone on Mac Catalyst, has the library alone.
+	extension := !t.ios || len(p.WidgetsOn("ios")) > 0 || activities
 	ext := map[string]string{"Widgets.swift": read("Widgets.swift"), "Kinds.swift": kinds, "Actions.swift": read("Actions.swift")}
 	lib := map[string]string{"Reload.swift": read("Reload.swift"), "Actions.swift": read("Actions.swift")}
 	for _, files := range []map[string]string{ext, lib} {
 		files["Configurations.swift"], files["KindIntents.swift"] = read("Configurations.swift"), kindIntentsSwift(p, t.ios)
 	}
-	if t.ios {
+	if t.ios && !t.catalyst {
 		// The extension's buttons name the intent on iOS, with or without
 		// Live Activities.
 		ext["Activity.swift"], ext["ActivityViews.swift"] = read("Activity.swift"), read("ActivityViews.swift")
 		lib["Activity.swift"], lib["Activities.swift"] = read("Activity.swift"), read("Activities.swift")
-		if len(p.Intents) > 0 {
-			intents, err := intentsSwift(p)
-			if err != nil {
-				return compiledWidgets{}, err
-			}
-			lib["Intents.swift"], lib["AppIntents.swift"] = read("Intents.swift"), intents
+	}
+	if t.ios && len(p.Intents) > 0 {
+		intents, err := intentsSwift(p)
+		if err != nil {
+			return compiledWidgets{}, err
 		}
+		lib["Intents.swift"], lib["AppIntents.swift"] = read("Intents.swift"), intents
 	}
 	if t.module {
 		lib["Package.swift"] = read("Package.swift")
@@ -545,9 +551,11 @@ func compileWidgets(ctx context.Context, p *project, t widgetTarget) (compiledWi
 		return compiledWidgets{}, err
 	}
 	dir := filepath.Join(cache, "nsgo", "widgets", hex.EncodeToString(sum.Sum(nil)[:16]))
-	out := compiledWidgets{exe: filepath.Join(dir, widgetsExec), lib: filepath.Join(dir, widgetKit)}
-	out.exeIntents = filepath.Join(dir, "extension", appIntentsMetadata)
-	out.libIntents = filepath.Join(dir, "app", appIntentsMetadata)
+	out := compiledWidgets{lib: filepath.Join(dir, widgetKit), libIntents: filepath.Join(dir, "app", appIntentsMetadata)}
+	if extension {
+		out.exe = filepath.Join(dir, widgetsExec)
+		out.exeIntents = filepath.Join(dir, "extension", appIntentsMetadata)
+	}
 	if t.module {
 		out.swiftInterface = filepath.Join(dir, widgetKit+".swiftinterface")
 	}
@@ -586,7 +594,9 @@ func compileWidgets(ctx context.Context, p *project, t widgetTarget) (compiledWi
 		return compiledWidgets{}, err
 	}
 	installName := "@rpath/" + widgetKitDylib
-	if t.ios {
+	if t.catalyst {
+		installName = "@rpath/" + widgetKit + ".framework/Versions/A/" + widgetKit
+	} else if t.ios {
 		installName = "@rpath/" + widgetKit + ".framework/" + widgetKit
 	}
 	if err := os.Mkdir(filepath.Join(tmp, "out"), 0o755); err != nil {
@@ -602,7 +612,12 @@ func compileWidgets(ctx context.Context, p *project, t widgetTarget) (compiledWi
 		if module == "NSGoWidgets" {
 			args = append(args, "-application-extension")
 		}
-		if t.ios {
+		if t.catalyst {
+			support := filepath.Join(sdk, "System/iOSSupport")
+			args = append(args, "-F", filepath.Join(support, "System/Library/Frameworks"),
+				"-L", filepath.Join(support, "usr/lib"))
+		}
+		if t.ios && !t.catalyst {
 			// ActivityKit and App Intents are younger than the extension's
 			// iOS 15; App Intents reads the intents' constant values.
 			args = append(args, "-Xlinker", "-weak_framework", "-Xlinker", "ActivityKit")
@@ -703,10 +718,13 @@ func extractIntents(ctx context.Context, t widgetTarget, sdk, tmp, module string
 		return err
 	}
 	platform, suffix := "macOS", "-apple-macos"
-	if t.ios {
+	if t.ios && !t.catalyst {
 		platform, suffix = "iOS", "-apple-ios"
 	}
-	_, deployment, _ := strings.Cut(strings.TrimSuffix(t.triple, "-simulator"), suffix)
+	deployment := macOSRuntimeMinimum
+	if !t.catalyst {
+		_, deployment, _ = strings.Cut(strings.TrimSuffix(t.triple, "-simulator"), suffix)
+	}
 	err = run(ctx, "xcrun", "appintentsmetadataprocessor",
 		"--toolchain-dir", filepath.Dir(filepath.Dir(filepath.Dir(swiftc))),
 		"--module-name", module, "--sdk-root", sdk, "--xcode-version", build,

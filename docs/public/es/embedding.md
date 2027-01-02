@@ -67,10 +67,12 @@ Para una app con `widgets` o Actividades en Vivo, una compilación de iOS tambi�
    ```
    // The project
    NSGO_APP_GROUP = group.com.example.host
+   NSGO_APP_GROUP[sdk=macosx*] = $(DEVELOPMENT_TEAM).com.example.host  // Mac Catalyst
 
    // The widget extension target
    INFOPLIST_FILE = EmbeddedWidgets/Widgets-Info.plist
    CODE_SIGN_ENTITLEMENTS = EmbeddedWidgets/Widgets.entitlements
+   ENABLE_APP_SANDBOX = YES
    ENTITLEMENTS_DESTINATION = Signature
    CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=iphonesimulator*] = NO
    ENABLE_USER_SCRIPT_SANDBOXING = NO
@@ -91,7 +93,7 @@ Para una app con `widgets` o Actividades en Vivo, una compilación de iOS tambi�
    ```
 
 - Un toque abre tu app con el enlace de la entrada, en un esquema de URL tuyo; pásalo con `view.send`.
-- Mac Catalyst no tiene widgets: limita el target y el framework a iOS.
+- Para Mac Catalyst, activa **Mac Catalyst** y **App Sandbox** (`ENABLE_APP_SANDBOX = YES`) en los targets de la app y la extensión de widgets, y define `NSGO_APP_GROUP[sdk=macosx*]` con un App Group prefijado con el equipo como `$(DEVELOPMENT_TEAM).com.example.host` (no uses `$(TeamIdentifierPrefix)`, que Xcode deja vacío en `Info.plist`). Las Actividades en Vivo son solo para iOS.
 
 ## Android
 

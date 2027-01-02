@@ -70,10 +70,12 @@ view.register(component: "host.badge") { context in Badge(context) }
    ```
    // The project
    NSGO_APP_GROUP = group.com.example.host
+   NSGO_APP_GROUP[sdk=macosx*] = $(DEVELOPMENT_TEAM).com.example.host  // Mac Catalyst
 
    // The widget extension target
    INFOPLIST_FILE = EmbeddedWidgets/Widgets-Info.plist
    CODE_SIGN_ENTITLEMENTS = EmbeddedWidgets/Widgets.entitlements
+   ENABLE_APP_SANDBOX = YES
    ENTITLEMENTS_DESTINATION = Signature
    CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=iphonesimulator*] = NO
    ENABLE_USER_SCRIPT_SANDBOXING = NO
@@ -94,7 +96,7 @@ view.register(component: "host.badge") { context in Badge(context) }
    ```
 
 - 点按小组件会用条目的链接打开你的应用，链接要用你自己的 URL scheme；用 `view.send` 转给视图。
-- Mac Catalyst 没有小组件：把这个 target 和 framework 限制为 iOS。
+- 用于 Mac Catalyst 时，在应用和小组件扩展 target 上开启 **Mac Catalyst** 与 **App Sandbox**（`ENABLE_APP_SANDBOX = YES`），并将 `NSGO_APP_GROUP[sdk=macosx*]` 设为带团队前缀的 App Group，例如 `$(DEVELOPMENT_TEAM).com.example.host`（不要使用 `$(TeamIdentifierPrefix)`，Xcode 不会在 `Info.plist` 中展开它）。实时活动仅支持 iOS。
 
 ## Android
 

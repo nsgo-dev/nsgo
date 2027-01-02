@@ -67,10 +67,12 @@ Với ứng dụng có `widgets` hoặc Hoạt động trực tiếp, bản buil
    ```
    // The project
    NSGO_APP_GROUP = group.com.example.host
+   NSGO_APP_GROUP[sdk=macosx*] = $(DEVELOPMENT_TEAM).com.example.host  // Mac Catalyst
 
    // The widget extension target
    INFOPLIST_FILE = EmbeddedWidgets/Widgets-Info.plist
    CODE_SIGN_ENTITLEMENTS = EmbeddedWidgets/Widgets.entitlements
+   ENABLE_APP_SANDBOX = YES
    ENTITLEMENTS_DESTINATION = Signature
    CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=iphonesimulator*] = NO
    ENABLE_USER_SCRIPT_SANDBOXING = NO
@@ -91,7 +93,7 @@ Với ứng dụng có `widgets` hoặc Hoạt động trực tiếp, bản buil
    ```
 
 - Chạm vào widget mở ứng dụng của bạn bằng liên kết của mục, theo một URL scheme của bạn; chuyển nó đi bằng `view.send`.
-- Mac Catalyst không có widget: giới hạn target và framework ở iOS.
+- Với Mac Catalyst, bật **Mac Catalyst** và **App Sandbox** (`ENABLE_APP_SANDBOX = YES`) trên target ứng dụng và tiện ích widget, đồng thời đặt `NSGO_APP_GROUP[sdk=macosx*]` thành một App Group có tiền tố nhóm như `$(DEVELOPMENT_TEAM).com.example.host` (không dùng `$(TeamIdentifierPrefix)` vì Xcode để trống nó trong `Info.plist`). Live Activities chỉ có trên iOS.
 
 ## Android
 

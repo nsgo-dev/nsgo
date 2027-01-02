@@ -67,10 +67,12 @@ Per un'app con `widgets` o Attività in tempo reale, una build iOS scrive anche 
    ```
    // The project
    NSGO_APP_GROUP = group.com.example.host
+   NSGO_APP_GROUP[sdk=macosx*] = $(DEVELOPMENT_TEAM).com.example.host  // Mac Catalyst
 
    // The widget extension target
    INFOPLIST_FILE = EmbeddedWidgets/Widgets-Info.plist
    CODE_SIGN_ENTITLEMENTS = EmbeddedWidgets/Widgets.entitlements
+   ENABLE_APP_SANDBOX = YES
    ENTITLEMENTS_DESTINATION = Signature
    CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=iphonesimulator*] = NO
    ENABLE_USER_SCRIPT_SANDBOXING = NO
@@ -91,7 +93,7 @@ Per un'app con `widgets` o Attività in tempo reale, una build iOS scrive anche 
    ```
 
 - Un tocco apre la tua app con il link della voce, in uno schema URL tuo; passalo con `view.send`.
-- Mac Catalyst non ha widget: limita il target e il framework a iOS.
+- Per Mac Catalyst, abilita **Mac Catalyst** e **App Sandbox** (`ENABLE_APP_SANDBOX = YES`) nei target dell'app e dell'estensione widget, e imposta `NSGO_APP_GROUP[sdk=macosx*]` su un App Group con prefisso del team come `$(DEVELOPMENT_TEAM).com.example.host` (non usare `$(TeamIdentifierPrefix)`, che Xcode lascia vuoto in `Info.plist`). Le Attività in tempo reale sono solo per iOS.
 
 ## Android
 

@@ -240,6 +240,7 @@ func TestWidgetsCompile(t *testing.T) {
 		{macWidgetTarget(runtime.GOARCH), false, []string{"_nsgo_widgets_reload", "_nsgo_widgets_placed", "_nsgo_activity_listen"}},
 		{iosWidgetTarget(true), false, []string{"_nsgo_widgets_reload", "_nsgo_widgets_placed", "_nsgo_activity_listen"}},
 		{iosWidgetTarget(true), true, []string{"_nsgo_widgets_reload", "_nsgo_activity_start", "_nsgo_activity_listen"}},
+		{widgetTarget{sdk: "macosx", triple: clangArch(runtime.GOARCH) + "-apple-ios" + macCatalystRuntimeMinimum + "-macabi", ios: true, catalyst: true, module: true}, true, []string{"_nsgo_widgets_reload", "_nsgo_widgets_placed", "_nsgo_activity_listen"}},
 	} {
 		p.LiveActivities.Enabled = c.activities
 		w, err := compileWidgets(t.Context(), p, c.target)
@@ -263,7 +264,7 @@ func TestWidgetsCompile(t *testing.T) {
 			if err != nil || !strings.Contains(string(data), `"NSGoActionIntent"`) {
 				t.Errorf("%s lacks NSGoActionIntent: %v", f, err)
 			}
-			if !c.target.ios && f == w.libIntents && !strings.Contains(string(data), "com.apple.link.systemProtocol.ForegroundContinuable") {
+			if (!c.target.ios || c.target.catalyst) && f == w.libIntents && !strings.Contains(string(data), "com.apple.link.systemProtocol.ForegroundContinuable") {
 				t.Error("macOS widget actions have no app-process protocol")
 			}
 		}

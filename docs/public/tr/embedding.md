@@ -67,10 +67,12 @@ view.register(component: "host.badge") { context in Badge(context) }
    ```
    // The project
    NSGO_APP_GROUP = group.com.example.host
+   NSGO_APP_GROUP[sdk=macosx*] = $(DEVELOPMENT_TEAM).com.example.host  // Mac Catalyst
 
    // The widget extension target
    INFOPLIST_FILE = EmbeddedWidgets/Widgets-Info.plist
    CODE_SIGN_ENTITLEMENTS = EmbeddedWidgets/Widgets.entitlements
+   ENABLE_APP_SANDBOX = YES
    ENTITLEMENTS_DESTINATION = Signature
    CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=iphonesimulator*] = NO
    ENABLE_USER_SCRIPT_SANDBOXING = NO
@@ -91,7 +93,7 @@ view.register(component: "host.badge") { context in Badge(context) }
    ```
 
 - Dokunma, uygulamanızı girdinin bağlantısıyla, sizin bir URL şemanızla açar; onu `view.send` ile iletin.
-- Mac Catalyst'te widget yoktur: hedefi ve framework'ü iOS ile sınırlayın.
+- Mac Catalyst için uygulama ve widget uzantısı hedeflerinde **Mac Catalyst** ve **App Sandbox** (`ENABLE_APP_SANDBOX = YES`) seçeneklerini etkinleştirin ve `NSGO_APP_GROUP[sdk=macosx*]` ayarını `$(DEVELOPMENT_TEAM).com.example.host` gibi ekip önekli bir App Group olarak belirleyin (`Info.plist` içinde Xcode tarafından genişletilmediği için `$(TeamIdentifierPrefix)` kullanmayın). Canlı Etkinlikler yalnızca iOS içindir.
 
 ## Android
 

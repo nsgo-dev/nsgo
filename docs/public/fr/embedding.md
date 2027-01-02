@@ -67,10 +67,12 @@ Pour une application avec des `widgets` ou des activités en direct, un build iO
    ```
    // The project
    NSGO_APP_GROUP = group.com.example.host
+   NSGO_APP_GROUP[sdk=macosx*] = $(DEVELOPMENT_TEAM).com.example.host  // Mac Catalyst
 
    // The widget extension target
    INFOPLIST_FILE = EmbeddedWidgets/Widgets-Info.plist
    CODE_SIGN_ENTITLEMENTS = EmbeddedWidgets/Widgets.entitlements
+   ENABLE_APP_SANDBOX = YES
    ENTITLEMENTS_DESTINATION = Signature
    CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=iphonesimulator*] = NO
    ENABLE_USER_SCRIPT_SANDBOXING = NO
@@ -91,7 +93,7 @@ Pour une application avec des `widgets` ou des activités en direct, un build iO
    ```
 
 - Un toucher ouvre votre application avec le lien de l'entrée, dans un schéma d'URL à vous ; transmettez-le avec `view.send`.
-- Mac Catalyst n'a pas de widgets : limitez la cible et le framework à iOS.
+- Pour Mac Catalyst, activez **Mac Catalyst** et **App Sandbox** (`ENABLE_APP_SANDBOX = YES`) sur les cibles de l'application et de l'extension de widgets, et définissez `NSGO_APP_GROUP[sdk=macosx*]` sur un App Group préfixé par l'équipe tel que `$(DEVELOPMENT_TEAM).com.example.host` (n'utilisez pas `$(TeamIdentifierPrefix)`, que Xcode laisse vide dans `Info.plist`). Les Activités en direct sont réservées à iOS.
 
 ## Android
 

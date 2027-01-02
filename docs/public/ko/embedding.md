@@ -67,10 +67,12 @@ view.register(component: "host.badge") { context in Badge(context) }
    ```
    // The project
    NSGO_APP_GROUP = group.com.example.host
+   NSGO_APP_GROUP[sdk=macosx*] = $(DEVELOPMENT_TEAM).com.example.host  // Mac Catalyst
 
    // The widget extension target
    INFOPLIST_FILE = EmbeddedWidgets/Widgets-Info.plist
    CODE_SIGN_ENTITLEMENTS = EmbeddedWidgets/Widgets.entitlements
+   ENABLE_APP_SANDBOX = YES
    ENTITLEMENTS_DESTINATION = Signature
    CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=iphonesimulator*] = NO
    ENABLE_USER_SCRIPT_SANDBOXING = NO
@@ -91,7 +93,7 @@ view.register(component: "host.badge") { context in Badge(context) }
    ```
 
 - 위젯을 탭하면 항목의 링크로 앱이 열립니다. 링크에는 여러분의 URL 스킴을 쓰고 `view.send`로 뷰에 넘기세요.
-- Mac Catalyst에는 위젯이 없습니다. 타깃과 프레임워크를 iOS로 제한하세요.
+- Mac Catalyst에서는 앱과 위젯 확장 타깃에서 **Mac Catalyst**와 **App Sandbox**(`ENABLE_APP_SANDBOX = YES`)를 켜고, `NSGO_APP_GROUP[sdk=macosx*]`를 `$(DEVELOPMENT_TEAM).com.example.host` 같은 팀 접두사 App Group으로 설정합니다(`$(TeamIdentifierPrefix)`는 Xcode가 `Info.plist`에서 확장하지 않으므로 사용하지 마세요). 실시간 현황은 iOS 전용입니다.
 
 ## Android
 

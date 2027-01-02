@@ -67,10 +67,12 @@ view.register(component: "host.badge") { context in Badge(context) }
    ```
    // The project
    NSGO_APP_GROUP = group.com.example.host
+   NSGO_APP_GROUP[sdk=macosx*] = $(DEVELOPMENT_TEAM).com.example.host  // Mac Catalyst
 
    // The widget extension target
    INFOPLIST_FILE = EmbeddedWidgets/Widgets-Info.plist
    CODE_SIGN_ENTITLEMENTS = EmbeddedWidgets/Widgets.entitlements
+   ENABLE_APP_SANDBOX = YES
    ENTITLEMENTS_DESTINATION = Signature
    CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=iphonesimulator*] = NO
    ENABLE_USER_SCRIPT_SANDBOXING = NO
@@ -91,7 +93,7 @@ view.register(component: "host.badge") { context in Badge(context) }
    ```
 
 - タップすると、エントリーのリンクでアプリが開きます。リンクにはあなたの URL スキームを使い、`view.send` でビューに渡します。
-- Mac Catalyst にウィジェットはありません。ターゲットとフレームワークを iOS に限ってください。
+- Mac Catalyst では、アプリとウィジェット拡張ターゲットで **Mac Catalyst** と **App Sandbox**（`ENABLE_APP_SANDBOX = YES`）を有効にし、`NSGO_APP_GROUP[sdk=macosx*]` に `$(DEVELOPMENT_TEAM).com.example.host` のようなチームプレフィックス付きの App Group を設定します（`$(TeamIdentifierPrefix)` は Xcode が `Info.plist` で展開しないため使わないでください）。ライブアクティビティは iOS 専用です。
 
 ## Android
 

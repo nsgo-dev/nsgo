@@ -67,10 +67,12 @@ Untuk aplikasi dengan `widgets` atau Aktivitas Langsung, build iOS juga menulis 
    ```
    // The project
    NSGO_APP_GROUP = group.com.example.host
+   NSGO_APP_GROUP[sdk=macosx*] = $(DEVELOPMENT_TEAM).com.example.host  // Mac Catalyst
 
    // The widget extension target
    INFOPLIST_FILE = EmbeddedWidgets/Widgets-Info.plist
    CODE_SIGN_ENTITLEMENTS = EmbeddedWidgets/Widgets.entitlements
+   ENABLE_APP_SANDBOX = YES
    ENTITLEMENTS_DESTINATION = Signature
    CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=iphonesimulator*] = NO
    ENABLE_USER_SCRIPT_SANDBOXING = NO
@@ -91,7 +93,7 @@ Untuk aplikasi dengan `widgets` atau Aktivitas Langsung, build iOS juga menulis 
    ```
 
 - Ketukan membuka aplikasi Anda dengan tautan entri, dalam skema URL milik Anda; teruskan dengan `view.send`.
-- Mac Catalyst tidak mendapat widget: batasi target dan framework ke iOS.
+- Untuk Mac Catalyst, aktifkan **Mac Catalyst** dan **App Sandbox** (`ENABLE_APP_SANDBOX = YES`) pada target aplikasi dan ekstensi widget, lalu atur `NSGO_APP_GROUP[sdk=macosx*]` ke App Group berawalan tim seperti `$(DEVELOPMENT_TEAM).com.example.host` (jangan gunakan `$(TeamIdentifierPrefix)`, karena Xcode membiarkannya kosong di `Info.plist`). Live Activities hanya untuk iOS.
 
 ## Android
 
