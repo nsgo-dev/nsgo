@@ -37,7 +37,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 
 ## 音频定时
 
-`audio.Now(cx)` 是音频时钟。在 `audio.CanSchedule(cx)` 为 true 的平台（Apple 平台、Linux、Web）上，`Voice.StartAt` 在精确的时间开始播放。`audio.OutputLatency` 报告输出延迟。
+`audio.Now(cx)` 是音频时钟。在 `audio.CanSchedule(cx)` 为 true 的平台（Apple 平台、Windows、Linux、Web）上，`Voice.StartAt` 在精确的时间开始播放。`audio.OutputLatency` 报告输出延迟。
 
 ## 音效限制
 

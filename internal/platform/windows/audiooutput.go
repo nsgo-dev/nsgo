@@ -3,6 +3,7 @@
 package windows
 
 import (
+	"encoding/binary"
 	"errors"
 	"runtime"
 	"sync"
@@ -70,6 +71,8 @@ const (
 	acGetBufferSize     = 4
 	acGetStreamLatency  = 5
 	acGetCurrentPadding = 6
+	acGetMixFormat      = 8
+	acGetDevicePeriod   = 9
 	acStart             = 10
 	acStop              = 11
 	acReset             = 12
@@ -472,12 +475,82 @@ func (o *wasapiOutput) openDevice() error {
 
 //go:uintptrescapes
 func initializeAudioClient(client *comObject, shareMode, flags uintptr, hnsBuffer uint64, format *waveFormatExtensible) uintptr {
+	return initializeAudioClientRaw(client, shareMode, flags, hnsBuffer, unsafe.Pointer(format))
+}
+
+//go:uintptrescapes
+func initializeAudioClientRaw(client *comObject, shareMode, flags uintptr, hnsBuffer uint64, format unsafe.Pointer) uintptr {
 	buf := u64Args(hnsBuffer)
 	per := u64Args(0)
 	if len(buf) == 1 {
-		return client.call(acInitialize, shareMode, flags, buf[0], per[0], uintptr(unsafe.Pointer(format)), 0)
+		return client.call(acInitialize, shareMode, flags, buf[0], per[0], uintptr(format), 0)
 	}
-	return client.call(acInitialize, shareMode, flags, buf[0], buf[1], per[0], per[1], uintptr(unsafe.Pointer(format)), 0)
+	return client.call(acInitialize, shareMode, flags, buf[0], buf[1], per[0], per[1], uintptr(format), 0)
+}
+
+// readWASAPIOutputLatency queries the default WASAPI render endpoint for its
+// shared-mode buffer size, sample rate, stream latency and default engine
+// period without starting playback or opening XAudio2. All values are zero when
+// no default render endpoint exists.
+func readWASAPIOutputLatency() (bufferFrames uint32, mixRate int, streamLatencyHns, defaultPeriodHns int64) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	hr, _, _ := coInitializeEx.Call(0, coinitMultithreaded)
+	comInit := hr == sOK || hr == sFalse
+	if !comInit && uint32(hr) != rpcEChangedMode {
+		return 0, 0, 0, 0
+	}
+	if comInit {
+		defer wasapiCoUninitialize.Call()
+	}
+
+	var enum *comObject
+	hr, _, _ = coCreateInstance.Call(
+		uintptr(unsafe.Pointer(&clsidMMDeviceEnumerator)),
+		0,
+		clsctxAll,
+		uintptr(unsafe.Pointer(&iidMMDeviceEnumerator)),
+		uintptr(unsafe.Pointer(&enum)),
+	)
+	if failed(hr) || enum == nil {
+		return 0, 0, 0, 0
+	}
+	defer enum.release()
+
+	var dev *comObject
+	if hr := enum.call(mmEnumGetDefaultAudioEndpoint, mmFlowRender, mmRoleConsole, uintptr(unsafe.Pointer(&dev))); failed(hr) || dev == nil {
+		return 0, 0, 0, 0
+	}
+	defer dev.release()
+
+	var client *comObject
+	if hr := dev.call(mmDeviceActivate, uintptr(unsafe.Pointer(&iidAudioClient)), clsctxAll, 0, uintptr(unsafe.Pointer(&client))); failed(hr) || client == nil {
+		return 0, 0, 0, 0
+	}
+	defer client.release()
+
+	var minPeriodHns int64
+	client.call(acGetDevicePeriod, uintptr(unsafe.Pointer(&defaultPeriodHns)), uintptr(unsafe.Pointer(&minPeriodHns)))
+
+	var format unsafe.Pointer
+	if hr := client.call(acGetMixFormat, uintptr(unsafe.Pointer(&format))); failed(hr) || format == nil {
+		return 0, 0, 0, defaultPeriodHns
+	}
+	defer coTaskMemFree.Call(uintptr(format))
+
+	header := unsafe.Slice((*byte)(format), 18)
+	mixRate = int(binary.LittleEndian.Uint32(header[4:]))
+	if mixRate <= 0 {
+		return 0, 0, 0, defaultPeriodHns
+	}
+
+	if hr := initializeAudioClientRaw(client, audclntShareModeShared, 0, 0, format); failed(hr) {
+		return 0, mixRate, 0, defaultPeriodHns
+	}
+	client.call(acGetBufferSize, uintptr(unsafe.Pointer(&bufferFrames)))
+	client.call(acGetStreamLatency, uintptr(unsafe.Pointer(&streamLatencyHns)))
+	return bufferFrames, mixRate, streamLatencyHns, defaultPeriodHns
 }
 
 func (o *wasapiOutput) closeDevice() {
