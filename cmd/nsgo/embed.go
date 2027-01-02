@@ -49,8 +49,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Starts the app's Go code. Call it once on the main thread, as the app
 /// launches (inside application:didFinishLaunchingWithOptions:) and before the
-/// first NSGoView: it returns once the app is ready and registers any
-/// BGTaskScheduler tasks permitted by the host's Info.plist.
+/// first NSGoView: it returns once the app is ready, reconnects any pending
+/// background downloads, and registers any BGTaskScheduler tasks permitted by
+/// the host's Info.plist.
 void NSGoStart(void);
 
 /// A view of the host's own that the app shows with a Native element of
@@ -148,6 +149,13 @@ __attribute__((objc_runtime_visible))
 - (void)registerComponent:(NSString *)name
                   factory:(id<NSGoComponent> (^)(NSGoComponentContext *context))factory
     NS_SWIFT_NAME(register(component:factory:));
+/// Forwards UIKit's application:handleEventsForBackgroundURLSession:completionHandler:
+/// to NSGo's background download host. Call on the main thread after NSGoStart().
+/// Returns YES when identifier belongs to NSGo, retaining completionHandler until
+/// session events and file publications finish; returns NO without invoking
+/// completionHandler for other sessions or when background downloads are not linked.
++ (BOOL)handleEventsForBackgroundURLSession:(NSString *)identifier
+                          completionHandler:(void (^)(void))completionHandler;
 /// Stops the app now.
 - (void)stop;
 @end

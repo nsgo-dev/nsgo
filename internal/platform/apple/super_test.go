@@ -66,3 +66,27 @@ func TestRegisterClassRejectsAnswerTheSuperclassLacks(t *testing.T) {
 	})
 	t.Error("a class answering a selector its superclass lacks registered")
 }
+
+// TestAddClassMethod checks that AddClassMethod attaches an Objective-C class
+// method on the class's metaclass that responds to selectors and returns BOOL.
+func TestAddClassMethod(t *testing.T) {
+	class := RegisterClass("NsgoTestClassMethod", Class("NSObject"), nil, nil)
+	cmd := objc.RegisterName("nsgoHandle:block:")
+	var got string
+	AddClassMethod(class, cmd, func(_ objc.ID, _ objc.SEL, arg, _ objc.ID) bool {
+		got = GoString(arg)
+		return got == "match"
+	}, "B@:@@")
+	if !objc.Send[bool](objc.ID(class), objc.RegisterName("respondsToSelector:"), cmd) {
+		t.Fatal("class does not respond to added class method")
+	}
+	if !objc.Send[bool](objc.ID(class), cmd, NSString("match"), objc.ID(0)) {
+		t.Fatal("class method returned NO for matching argument, want YES")
+	}
+	if objc.Send[bool](objc.ID(class), cmd, NSString("other"), objc.ID(0)) {
+		t.Fatal("class method returned YES for non-matching argument, want NO")
+	}
+	if got != "other" {
+		t.Fatalf("last argument = %q, want %q", got, "other")
+	}
+}

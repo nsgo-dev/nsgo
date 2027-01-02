@@ -1401,6 +1401,20 @@ func (s *surface) start(app engine.App, opts Options) {
 		Secrets: apple.Keychain{}}
 	eopts.SetDirs(engine.AppDirs(opts.ID))
 	eopts.UserDir = engine.SystemUserDir(nil)
+	downloadDir := eopts.DataDir
+	if opts.Host.DataDir != "" {
+		downloadDir = opts.Host.DataDir
+	}
+	if macDownloadDir == "" && macDownloadID == "" {
+		downloadID := opts.ID
+		if downloadID == "" {
+			downloadID = apple.MainBundleIdentifier()
+		}
+		if downloadID == "" {
+			downloadID = "dev.nsgo.embedded"
+		}
+		macDownloadDir, macDownloadID = downloadDir, downloadID
+	}
 	macCacheDir = eopts.CacheDir
 	s.engine = engine.Start(s, app, eopts)
 	s.reportFrameWindow(s.env)

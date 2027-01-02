@@ -55,6 +55,7 @@ view.register(component: "host.badge") { context in Badge(context) }
 
 - `params`、`dataDirectory` 等启动参数要在视图加入窗口前设置。
 - `backgroundAudioPlaybackEnabled = true` 让 `audio.Player` 在后台继续播放并触发回调，前提是宿主的 `Info.plist` 在 `UIBackgroundModes` 中声明了 `audio` 且播放器持有支持后台播放的 `AudioSession`（例如 `core.AudioSessionPlayback`）。在后台关闭该选项会立即暂停播放器；`stop()` 和释放视图仍会停止播放。
+- 应用使用 `core.Scope.Download` 时，在 `application(_:didFinishLaunchingWithOptions:)` 中调用 `NSGoStart()`，并将 `application(_:handleEventsForBackgroundURLSession:completionHandler:)` 转发给 `NSGoView.handleEvents(forBackgroundURLSession: identifier, completionHandler: completionHandler)`；会话属于 NSGo 时返回 `true` 并在事件与文件发布完成后调用 `completionHandler`，其他会话返回 `false` 且不调用该回调。
 - 宿主的隐私清单需要声明 NSGo 使用的 API：`CA92.1`、`C617.1` 和 `35F9.1`（`-dynamic` framework 自带声明）。
 - Go 代码要链接 C 库时，照 cgo 的方式传：`CGO_LDFLAGS="-L<目录> -l<库>"`。`-slices` 只构建该库具备的切片：`device`、`simulator` 或 `catalyst`，可以带架构（`-slices device,simulator/arm64`）。
 - 一个进程只能有一份 Go 运行时。宿主如果已经链接了一个 Go 静态库，改为在应用的 main 包里引入那个库的导出包，让 `NSGoStart` 和宿主自己的导出都来自这一个 framework。

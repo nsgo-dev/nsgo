@@ -3,7 +3,12 @@
 package ios
 
 import (
+	"bytes"
 	"encoding/binary"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -341,4 +346,222 @@ func TestEmbeddedViewBackgroundAudioPlayback(t *testing.T) {
 		st, reason := playerState(&second)
 		return st == audio.PlayerPaused && reason == audio.PauseSystem
 	})
+}
+
+// TestEmbeddedViewBackgroundDownloads verifies that embedded NSGoView hosts:
+//  1. expose +[NSGoView handleEventsForBackgroundURLSession:completionHandler:],
+//  2. return NO safely before NSGoStart / for foreign session identifiers (and on tvOS),
+//  3. handle background URLSession events after launch even before any NSGoView mounts,
+//  4. share one process-wide transfer host across multiple NSGoViews without
+//     replacing active sessions, and complete real core.Scope.Download requests.
+func TestEmbeddedViewBackgroundDownloads(t *testing.T) {
+	selHandleBG := sel("handleEventsForBackgroundURLSession:completionHandler:")
+
+	if onTV() {
+		var responds, handled bool
+		var calls atomic.Int32
+		done := objcblock.New(func(_ objc.Block) { calls.Add(1) })
+		defer onMainSync(done.Release)
+		onMainSync(func() {
+			if classView == 0 {
+				loadUIKit()
+			}
+			embedClasses()
+			cls := objc.ID(apple.Class("NSGoView"))
+			responds = objc.Send[bool](cls, sel("respondsToSelector:"), selHandleBG)
+			handled = objc.Send[bool](cls, selHandleBG, apple.NSString("com.example.host.nsgo.downloads.system"), objc.ID(done))
+		})
+		if !responds {
+			t.Fatal("NSGoView does not respond to +handleEventsForBackgroundURLSession:completionHandler: on tvOS")
+		}
+		if handled || calls.Load() != 0 {
+			t.Fatalf("tvOS handled=%v calls=%d, want false, 0", handled, calls.Load())
+		}
+		return
+	}
+
+	payload := []byte("embedded background download payload")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write(payload)
+	}))
+	defer server.Close()
+
+	savedApp, savedOpts := embedApp, embedOpts
+	var restoreDownloads func()
+	var view1, view2, window objc.ID
+	t.Cleanup(func() {
+		onMainSync(func() {
+			pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+			for _, v := range []*objc.ID{&view1, &view2} {
+				if *v != 0 {
+					v.Send(sel("stop"))
+					v.Send(sel("removeFromSuperview"))
+					v.Send(selRelease)
+					*v = 0
+				}
+			}
+			if window != 0 {
+				window.Send(selRelease)
+				window = 0
+			}
+			pool.Send(sel("drain"))
+			if restoreDownloads != nil {
+				restoreDownloads()
+			}
+			embedApp, embedOpts = savedApp, savedOpts
+		})
+	})
+
+	var beforeStartCalls, foreignCalls, nsgoCalls atomic.Int32
+	beforeStartDone := objcblock.New(func(_ objc.Block) { beforeStartCalls.Add(1) })
+	defer onMainSync(beforeStartDone.Release)
+	foreignDone := objcblock.New(func(_ objc.Block) { foreignCalls.Add(1) })
+	defer onMainSync(foreignDone.Release)
+	nsgoDone := objcblock.New(func(_ objc.Block) { nsgoCalls.Add(1) })
+	defer onMainSync(nsgoDone.Release)
+
+	var (
+		cx1Ready = make(chan *core.Scope, 1)
+		cx2Ready = make(chan *core.Scope, 1)
+		viewNum  atomic.Int32
+	)
+	app := func(scope *core.Scope) core.Node {
+		if viewNum.Add(1) == 1 {
+			cx1Ready <- scope
+		} else {
+			cx2Ready <- scope
+		}
+		return core.View{}
+	}
+
+	var dirBeforeViews, idBeforeViews string
+	onMainSync(func() {
+		if classView == 0 {
+			loadUIKit()
+		}
+		embedClasses()
+		restoreDownloads = apple.SnapshotDownloadsForTest()
+		embedApp, embedOpts = nil, Options{}
+
+		cls := objc.ID(apple.Class("NSGoView"))
+		if !objc.Send[bool](cls, sel("respondsToSelector:"), selHandleBG) {
+			t.Fatal("NSGoView does not respond to +handleEventsForBackgroundURLSession:completionHandler:")
+		}
+
+		// Before NSGoStart (embedApp == nil): safely returns NO without calling completion.
+		if objc.Send[bool](cls, selHandleBG, apple.NSString("dev.nsgo.embeddl.nsgo.downloads.system"), objc.ID(beforeStartDone)) {
+			t.Error("handled background session before NSGoStart")
+		}
+		if beforeStartCalls.Load() != 0 {
+			t.Error("invoked completion before NSGoStart")
+		}
+
+		// Simulate NSGoStart() launch configuration BEFORE any NSGoView is created or mounted.
+		embedApp, embedOpts = app, Options{ID: "dev.nsgo.embeddl"}
+		configureEmbeddedDownloads(t.TempDir())
+		var bg bool
+		dirBeforeViews, idBeforeViews, bg = apple.DownloadConfigForTest()
+		if dirBeforeViews == "" || idBeforeViews == "" || !bg {
+			t.Fatalf("DownloadConfigForTest = (%q, %q, %v), want non-empty background config", dirBeforeViews, idBeforeViews, bg)
+		}
+
+		// Foreign session identifier returns NO without calling completion.
+		if objc.Send[bool](cls, selHandleBG, apple.NSString("com.other.host.session"), objc.ID(foreignDone)) {
+			t.Error("handled foreign background session identifier")
+		}
+		if foreignCalls.Load() != 0 {
+			t.Error("invoked completion for foreign session identifier")
+		}
+
+		// NSGo's session identifier is handled even before any NSGoView exists or mounts.
+		sessionID := idBeforeViews + ".system"
+		if !objc.Send[bool](cls, selHandleBG, apple.NSString(sessionID), objc.ID(nsgoDone)) {
+			t.Fatalf("did not handle NSGo session identifier %q before NSGoView mount", sessionID)
+		}
+		if nsgoCalls.Load() != 0 {
+			t.Error("invoked completion prematurely before URLSessionDidFinishEventsForBackgroundURLSession")
+		}
+		apple.FinishDownloadEventsForTest("system")
+		if nsgoCalls.Load() != 1 {
+			t.Fatalf("nsgo completion called %d times, want 1", nsgoCalls.Load())
+		}
+
+		// Mount two NSGoViews; neither replaces the configured transfer host.
+		window = objc.ID(apple.Class("UIWindow")).Send(selAlloc).Send(selInitWithFrame, apple.Rect(0, 0, 390, 844))
+		view1 = objc.ID(apple.Class("NSGoView")).Send(selAlloc).Send(selInitWithFrame, apple.Rect(0, 0, 390, 422))
+		view2 = objc.ID(apple.Class("NSGoView")).Send(selAlloc).Send(selInitWithFrame, apple.Rect(0, 422, 390, 422))
+		window.Send(selAddSubview, view1)
+		window.Send(selAddSubview, view2)
+	})
+
+	var cx1, cx2 *core.Scope
+	select {
+	case cx1 = <-cx1Ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first embedded NSGoView did not start")
+	}
+	select {
+	case cx2 = <-cx2Ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("second embedded NSGoView did not start")
+	}
+
+	onMainSync(func() {
+		dirAfter, idAfter, _ := apple.DownloadConfigForTest()
+		if dirAfter != dirBeforeViews || idAfter != idBeforeViews {
+			t.Fatalf("mounting multiple NSGoViews changed transfer host from (%q, %q) to (%q, %q)", dirBeforeViews, idBeforeViews, dirAfter, idAfter)
+		}
+	})
+
+	// Start a real download from view1 and observe completion in both view1 and view2.
+	dest := filepath.Join(t.TempDir(), "downloaded.bin")
+	view1Done := make(chan core.DownloadProgress, 16)
+	view2Done := make(chan core.DownloadProgress, 16)
+	errCh := make(chan error, 1)
+
+	cx2.Post(func() {
+		cx2.OnDownloadUpdate(func(p core.DownloadProgress) {
+			if p.State == core.DownloadCompleted || p.State == core.DownloadFailed {
+				view2Done <- p
+			}
+		})
+	})
+	cx1.Post(func() {
+		task, err := cx1.Download(core.DownloadRequest{URL: server.URL + "/file"}, dest, core.DownloadOptions{})
+		if err != nil {
+			errCh <- err
+			return
+		}
+		task.OnUpdate(cx1, func(p core.DownloadProgress) {
+			if p.State == core.DownloadCompleted || p.State == core.DownloadFailed {
+				view1Done <- p
+			}
+		})
+		errCh <- nil
+	})
+
+	if err := <-errCh; err != nil {
+		t.Fatalf("cx1.Download: %v", err)
+	}
+	select {
+	case p := <-view1Done:
+		if p.State != core.DownloadCompleted {
+			t.Fatalf("view1 download ended in %q: %s", p.State, p.Error)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("timed out waiting for embedded download completion on view1")
+	}
+	select {
+	case p := <-view2Done:
+		if p.State != core.DownloadCompleted {
+			t.Fatalf("view2 download ended in %q: %s", p.State, p.Error)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for embedded download completion on view2")
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("downloaded file = %q, %v; want %q", got, err, payload)
+	}
 }

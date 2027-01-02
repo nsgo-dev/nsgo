@@ -53,6 +53,10 @@ func StartEmbedded(resources string) {
 	}
 	loadUIKit()
 	apple.RegisterFonts(embedOpts.Fonts)
+	// Reconnect pending background URLSessions before UIKit delivers
+	// application:handleEventsForBackgroundURLSession:completionHandler:,
+	// including background relaunches that never create an NSGoView.
+	configureEmbeddedDownloads("")
 	// When the host calls NSGoStart() from application:didFinishLaunchingWithOptions:,
 	// register any BGTaskScheduler refresh/processing tasks permitted by its Info.plist.
 	apple.StartBackgroundRefresh(apple.BackgroundRefreshStorage{
@@ -90,7 +94,13 @@ func registerEmbedClasses() {
 	})
 	// Not a subclass of NsgoSurface: apple.Super finds the superclass from
 	// the nearest of NSGo's classes, so one may not inherit another's.
-	register("NSGoView", apple.Class("UIView"), nil, append(slices.Clone(surfaceMethods), embedMethods()...))
+	embedViewClass := register("NSGoView", apple.Class("UIView"), nil, append(slices.Clone(surfaceMethods), embedMethods()...))
+	apple.AddClassMethod(embedViewClass, sel("handleEventsForBackgroundURLSession:completionHandler:"),
+		func(_ objc.ID, _ objc.SEL, identifier, completion objc.ID) bool {
+			return handleEmbeddedDownloadEvents(identifier, completion)
+		},
+		"B@:@@",
+	)
 }
 
 // embedState is what an NSGoView holds of the host's settings: the
@@ -394,6 +404,7 @@ func embedMoved(self objc.ID, cmd objc.SEL) {
 		return
 	}
 	if s.engine == nil {
+		configureEmbeddedDownloads(s.host.DataDir)
 		s.watch()
 		s.env = s.environmentLazy()
 		s.envSet = true

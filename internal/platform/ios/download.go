@@ -17,6 +17,32 @@ func configureDownloads() {
 	apple.ConfigureDownloads(data, runner.id, true)
 }
 
+// configureEmbeddedDownloads connects the process-wide background transfer host
+// for embedded Apple hosts (NSGoView). It is idempotent so mounting additional
+// views or forwarding background-session events never replaces an active
+// session or resets in-flight download subscriptions.
+func configureEmbeddedDownloads(hostData string) {
+	if apple.DownloadsConfigured() {
+		return
+	}
+	data, _, _ := appDirs(embedOpts.ID, hostData)
+	if data == "" {
+		return
+	}
+	id := embeddedDownloadIdentifier(apple.MainBundleIdentifier(), embedOpts.ID)
+	apple.ConfigureDownloads(data, id, true)
+}
+
 func handleDownloadEvents(identifier, completion objc.ID) bool {
 	return apple.HandleDownloadEvents(apple.GoString(identifier), completion)
+}
+
+func handleEmbeddedDownloadEvents(identifier, completion objc.ID) bool {
+	if identifier == 0 {
+		return false
+	}
+	if embedApp != nil {
+		configureEmbeddedDownloads("")
+	}
+	return handleDownloadEvents(identifier, completion)
 }
