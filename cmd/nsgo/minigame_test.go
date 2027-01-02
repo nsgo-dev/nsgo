@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -236,6 +238,7 @@ function require(name) {
       g.Go = function () { this.importObject = {}; this.run = function (instance) {
         // Go's run starts with this check.
         if (!(instance instanceof WebAssembly.Instance)) return Promise.reject(new Error('Go.run: WebAssembly.Instance expected'))
+        window.goEnv = Object.assign({}, this.env)
         log.push('run'); g.nsgoMP.ready(); window.g = g; return new Promise(function () {})
       } }
     }; break
@@ -507,4 +510,71 @@ check(d.safeTop === 0 && d.safeRight === 44 && d.safeLeft === 44 && d.safeBottom
 check(!('menuButton' in minigame.gameDevice(api())), 'a host without getMenuButtonBoundingClientRect reported a capsule')
 check(!('menuButton' in minigame.gameDevice(api({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }))), 'an empty frame was reported as a capsule')
 check(!('menuButton' in minigame.gameDevice(api(null))), 'a null frame was reported as a capsule')`)
+}
+
+func TestMiniGameDevEnv(t *testing.T) {
+	srv := &devServer{addr: &net.TCPAddr{IP: net.IPv4(192, 168, 1, 42), Port: 8081}, token: "tok"}
+	rawEnv := map[string]string{
+		"SERVER_URL": "http://localhost:8080/api",
+		"MODE":       "dev",
+		"NSGO_WASM":  "forged",
+	}
+	srv.setAppEnv(devServiceEnv(rawEnv))
+
+	for _, mg := range miniGamePlatforms {
+		t.Run("dev_"+mg.name, func(t *testing.T) {
+			p := &project{Dir: t.TempDir(), Name: "Game", ID: "dev.game", Version: "1.0.0"}
+			p.Dev.Target = "minigame_" + mg.name
+			p.Dev.Env = maps.Clone(rawEnv)
+			opts := devOptions{server: srv, services: true}
+			p.prepareDev(opts)
+			configureMiniProgramDev(p, opts)
+
+			dir := t.TempDir()
+			if _, err := writeMiniGame(p, mg, dir, []byte("module"), false); err != nil {
+				t.Fatal(err)
+			}
+			got := readMiniConfigEnv(t, dir)
+			want := map[string]string{
+				"SERVER_URL": "http://192.168.1.42:8080/api",
+				"MODE":       "dev",
+			}
+			if !maps.Equal(got, want) {
+				t.Fatalf("%s dev config.env = %v, want %v", mg.name, got, want)
+			}
+		})
+
+		t.Run("release_"+mg.name, func(t *testing.T) {
+			p := &project{Dir: t.TempDir(), Name: "Game", ID: "dev.game", Version: "1.0.0", Release: true}
+			p.Dev.Env = maps.Clone(rawEnv)
+			p.devEnvMap = map[string]string{"SERVER_URL": "http://192.168.1.42:8080/api"}
+			dir := t.TempDir()
+			if _, err := writeMiniGame(p, mg, dir, []byte("module"), false); err != nil {
+				t.Fatal(err)
+			}
+			if got := readMiniConfigEnv(t, dir); len(got) != 0 {
+				t.Fatalf("%s release config.env = %v, want empty", mg.name, got)
+			}
+		})
+	}
+
+	t.Run("runtime_forwards_config_env_to_go_env", func(t *testing.T) {
+		vm := runRandomModule(t)
+		runJS(t, vm, `var testConfig = { env: { SERVER_URL: 'http://192.168.1.42:8080/api', MODE: 'dev', NSGO_WASM: 'forged' } }`)
+		loadMiniGameRuntime(t, vm)
+		runJS(t, vm, `var host = {
+  api: {}, screen: { width: 0, height: 0, getContext() { return { save() {}, restore() {}, fillRect() {} } } },
+  loadSubpackage() { return Promise.resolve() },
+  instantiate() { return Promise.resolve({ instance: {} }) },
+  device() { return { width: 375, height: 812, pixelRatio: 2 } },
+  measure() { return 0 }, measureMetrics() { return null },
+  random: random.hostSource({ getRandomValues(o) { o.success({ randomValues: new Uint8Array(o.length).fill(1).buffer }) } }),
+  setTimeout() { return 1 }, clearTimeout() {}, requestFrame() { return 1 }, cancelFrame() {}, on() {},
+}
+var failed = null
+minigame.start(host).then(null, function (e) { failed = e })`)
+		runJS(t, vm, `if (failed) throw failed
+check(window.goEnv && window.goEnv.SERVER_URL === 'http://192.168.1.42:8080/api', 'SERVER_URL = ' + JSON.stringify(window.goEnv))
+check(window.goEnv.MODE === 'dev' && window.goEnv.NSGO_WASM === 'nsgoWasm', 'env = ' + JSON.stringify(window.goEnv))`)
+	})
 }

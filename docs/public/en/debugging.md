@@ -51,7 +51,7 @@ dev:
 - `ready` is told apart by its form: a command line has a space (run each second for up to 10 seconds, output dropped), a URL `://`, and a host:port neither.
 - `watch` restarts a service when its files change.
 - Saving `nsgo.yaml` with changed `dev.services` restarts them before the next build, and updated `dev.env` reaches the rebuilt app.
-- `dev.env` is added to the app's environment on this machine, and built into dev builds for phones, the Android emulator and the web (loopback URLs use `adb reverse` on Android or the dev server host on Apple devices; mini programs get none; keep secrets out of `dev.env`).
+- `dev.env` is added to the app's environment on this machine, built into dev builds for phones, the Android emulator and the web, and written into `nsgo/config.js` for mini-program and mini-game dev builds (loopback URLs use `adb reverse` on Android, the dev server host on Apple devices, or `-host` / the dev server's LAN address on mini programs and mini games; keep secrets out of `dev.env`).
 - `-services=false` skips them.
 
 ## Go debugger

@@ -326,7 +326,7 @@ func writeMiniGameSubpackageEntry(root string) error {
 // writeMiniGameConfig writes nsgo/config.js, what the runtime starts the game with, after the module and the resources are laid out, as it holds their sizes.
 func writeMiniGameConfig(p *project, mg miniGamePlatform, dir string, layout resourceLayout, wasmChunks *miniWasmChunks, gl bool) error {
 	cfg := minigameConfig{Platform: mg.name, Wasm: miniprogramSubpackage + "/app.wasm.br", WasmChunks: wasmChunks, Subpackage: miniprogramSubpackage,
-		ModuleBytes: dirSize(filepath.Join(dir, miniprogramSubpackage)), Subpackages: layout.subpackages, Assets: layout.assets, Env: map[string]string{}, WebGL: gl}
+		ModuleBytes: dirSize(filepath.Join(dir, miniprogramSubpackage)), Subpackages: layout.subpackages, Assets: layout.assets, Env: miniProgramEnv(p), WebGL: gl}
 	if cfg.Subpackages == nil {
 		cfg.Subpackages = []resourceSubpackage{}
 	}
@@ -338,9 +338,6 @@ func writeMiniGameConfig(p *project, mg miniGamePlatform, dir string, layout res
 	}
 	if p.MiniGame.FriendRanking {
 		cfg.OpenData = miniGameOpenData
-	}
-	if p.Updates.Channel != "" {
-		cfg.Env["NSGO_UPDATE_CHANNEL"] = p.Updates.Channel
 	}
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {

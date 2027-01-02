@@ -369,20 +369,47 @@ func (w *prefixWriter) flush() {
 	}
 }
 
+// rewriteDevEnvValue replaces a loopback URL host in value with host when host is non-empty, leaving non-URLs and non-loopback URLs unchanged.
+func rewriteDevEnvValue(value, host string) string {
+	if host == "" {
+		return value
+	}
+	u, err := neturl.Parse(value)
+	if err != nil || u.Host == "" || !isLoopbackHost(u.Hostname()) {
+		return value
+	}
+	if port := u.Port(); port != "" {
+		u.Host = net.JoinHostPort(host, port)
+	} else if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
+		u.Host = "[" + host + "]"
+	} else {
+		u.Host = host
+	}
+	return u.String()
+}
+
+// devEnvValues returns env (NAME=value entries) as a map, rewriting loopback URL hosts to host when host is non-empty.
+func devEnvValues(env []string, host string) map[string]string {
+	if len(env) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(env))
+	for _, e := range env {
+		name, value, ok := strings.Cut(e, "=")
+		if !ok || name == "" {
+			continue
+		}
+		out[name] = rewriteDevEnvValue(value, host)
+	}
+	return out
+}
+
 // devEnvQuery is env, NAME=value entries, as the URL query internal/dev's devEnv takes, built into the apps nsgo dev starts without an environment. With host, the URLs among the values that name this machine's loopback name host instead, the address a phone reaches this machine at.
 func devEnvQuery(env []string, host string) string {
 	values := neturl.Values{}
 	for _, e := range env {
 		name, value, _ := strings.Cut(e, "=")
-		if u, err := neturl.Parse(value); host != "" && err == nil && u.Host != "" && isLoopbackHost(u.Hostname()) {
-			if port := u.Port(); port != "" {
-				u.Host = net.JoinHostPort(host, port)
-			} else {
-				u.Host = host
-			}
-			value = u.String()
-		}
-		values.Set(name, value)
+		values.Set(name, rewriteDevEnvValue(value, host))
 	}
 	return values.Encode()
 }
