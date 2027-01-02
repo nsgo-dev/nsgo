@@ -30,6 +30,13 @@ type effect struct {
 	// marks that a shared capture of what is behind the host now is on its way to pics[1].
 	stale          bool
 	backdropQueued bool
+	// dirtyGen increments when setEffect or redrawEffect asks for a fresh
+	// picture; capturedGen advances once the async GSK picture render finishes,
+	// and renderedGen advances once the GtkGLArea draws that picture.
+	dirtyGen       uint64
+	capturedGen    uint64
+	renderedGen    uint64
+	pendingRenders int
 }
 
 // glPicture is a picture's pixels, RGBA premultiplied, and their texture
@@ -118,6 +125,7 @@ func (w *window) setEffect(v *view, sh *driver.Shader) {
 		w.natives[g.area] = v
 		fx.signal = append(fx.signal, gSignalConnect(g.area, "render", cbShaderRender, w.handle),
 			gSignalConnect(g.area, "unrealize", cbShaderUnrealize, w.handle))
+		g.pictures = [4]*glPicture{&fx.pics[0], &fx.pics[1], &fx.pics[2], &fx.pics[3]}
 		fx.gl = g
 	}
 	was := fx.shader
@@ -204,6 +212,7 @@ func (w *window) effectOn(host *view) *view {
 func (w *window) redrawEffect(v *view) {
 	if fx := v.fx; fx != nil {
 		fx.stale, fx.backdropQueued = true, false
+		fx.dirtyGen++
 	}
 	if fx := v.fx; fx != nil && fx.host != nil {
 		gtkWidgetQueueDraw(fx.host.widget)
@@ -219,6 +228,74 @@ func (w *window) staleEffects() {
 		w.attachEffect(v)
 		w.redrawEffect(v)
 	}
+}
+
+// staleEffectsFor marks only the effects whose captured content or backdrop
+// could be affected by changed (views whose style/layout animated) or
+// shaderChanged (views whose shader uniforms animated). An effect whose own
+// shader uniform animated does not invalidate its own children or backdrop.
+func (w *window) staleEffectsFor(changed, shaderChanged []*view) {
+	for e := range w.effects {
+		w.attachEffect(e)
+		fx := e.fx
+		if fx == nil || fx.shader == nil {
+			continue
+		}
+		host := w.effectHost(e)
+		if host == nil {
+			continue
+		}
+		wantsBackdrop := fx.shader.Pictures&driver.PictureBackdrop != 0
+		need := false
+		for _, u := range changed {
+			if wantsBackdrop || isViewAncestorOrSame(host, u) {
+				need = true
+				break
+			}
+		}
+		if !need {
+			for _, u := range shaderChanged {
+				if u == e {
+					continue
+				}
+				if wantsBackdrop || isViewAncestorOrSame(host, u) {
+					need = true
+					break
+				}
+			}
+		}
+		if need {
+			w.redrawEffect(e)
+		}
+	}
+}
+
+// effectPicturesPending reports whether any visible showing effect is still
+// waiting to capture its latest picture and draw it through its GtkGLArea.
+func (w *window) effectPicturesPending() bool {
+	for v := range w.effects {
+		fx := v.fx
+		if fx == nil || !fx.shows() || fx.host == nil || fx.host.deleted || fx.host.widget == 0 {
+			continue
+		}
+		if gtkGLAreaGetError != nil && gtkGLAreaGetError(fx.gl.area) != 0 {
+			continue
+		}
+		if !w.viewVisible(fx.host.id) {
+			continue
+		}
+		if gtkWidgetGetMapped != nil && gtkWidgetGetMapped(fx.gl.area) == 0 {
+			continue
+		}
+		size := fx.host.shownFrame().Size
+		if size.Width <= 0 || size.Height <= 0 {
+			continue
+		}
+		if fx.stale || fx.pendingRenders > 0 || fx.renderedGen < fx.dirtyGen {
+			return true
+		}
+	}
+	return false
 }
 
 // startTransition pictures what v's transition starts from, before the
@@ -238,7 +315,11 @@ func (w *window) startTransition(v *view) {
 	if fx.shader != nil {
 		ov = fx.shader.Overflow
 	}
-	fx.hasBefore = w.picture(&fx.before, host, ov, 0)
+	var skip uintptr
+	if !fx.shows() {
+		skip = host.fxArea
+	}
+	fx.hasBefore = w.picture(&fx.before, host, ov, skip)
 }
 
 // picture renders host's children into pic, the box and ov points around
@@ -266,9 +347,17 @@ func (w *window) childrenNode(host *view, ov float64, skip uintptr) (node uintpt
 	gtkSnapshotScale(snap, float32(scale), float32(scale))
 	gtkSnapshotTranslate(snap, &graphenePoint{float32(ov), float32(ov)})
 	for c := gtkWidgetGetFirstChild(host.widget); c != 0; c = gtkWidgetGetNextSibling(c) {
-		if c != skip {
-			gtkWidgetSnapshotChild(host.widget, c, snap)
+		if c == skip {
+			continue
 		}
+		if r, ok := lookupWidget(c); ok && r.v != nil && !r.scrollContent {
+			if !w.trayWalk && !r.v.allocated &&
+				r.v.frame.Size.Width >= 1 && r.v.frame.Size.Height >= 1 &&
+				gtkWidgetGetWidth(c) == 0 && gtkWidgetGetHeight(c) == 0 {
+				continue
+			}
+		}
+		gtkWidgetSnapshotChild(host.widget, c, snap)
 	}
 	return gtkSnapshotFreeToNode(snap), pw, ph
 }
@@ -845,8 +934,11 @@ func (w *window) shareEffectBackdrops() {
 			if node == 0 {
 				return
 			}
-			for _, r := range kept {
+			gens := make([]uint64, len(kept))
+			for i, r := range kept {
 				r.fx.backdropQueued = true
+				r.fx.pendingRenders++
+				gens[i] = r.fx.dirtyGen
 				// Cleared as the capture is taken, not once it is rendered, so what changes in between is captured again.
 				if sh := r.fx.shader; !sh.Role.Transitions() && sh.Pictures == driver.PictureBackdrop {
 					r.fx.stale = false
@@ -855,8 +947,12 @@ func (w *window) shareEffectBackdrops() {
 			if !w.post(func() {
 				defer gskRenderNodeUnref(node)
 				defer func() {
-					for _, r := range kept {
+					for i, r := range kept {
 						r.fx.backdropQueued = false
+						r.fx.pendingRenders--
+						if r.fx.pendingRenders == 0 && r.fx.capturedGen < gens[i] {
+							r.fx.capturedGen = gens[i]
+						}
 					}
 				}()
 				var renderHost *view
@@ -886,6 +982,7 @@ func (w *window) shareEffectBackdrops() {
 				gskRenderNodeUnref(node)
 				for _, r := range kept {
 					r.fx.backdropQueued = false
+					r.fx.pendingRenders--
 				}
 			}
 		}
@@ -930,6 +1027,8 @@ func (w *window) snapshotEffect(e, host *view, snap uintptr) bool {
 	if !wantsBackdrop {
 		fx.pics[1].w, fx.pics[1].h = 0, 0
 	}
+	gen := fx.dirtyGen
+	wasStale := fx.stale
 	var contentNode, backdropNode uintptr
 	var cw, ch, bw, bh int
 	if (live >= 0 || wantsBackdrop) && (fx.stale || sh.Role.Transitions()) {
@@ -950,6 +1049,7 @@ func (w *window) snapshotEffect(e, host *view, snap uintptr) bool {
 	}
 	if contentNode != 0 || backdropNode != 0 {
 		liveSlot := live
+		fx.pendingRenders++
 		if !w.post(func() {
 			if contentNode != 0 {
 				defer gskRenderNodeUnref(contentNode)
@@ -957,6 +1057,7 @@ func (w *window) snapshotEffect(e, host *view, snap uintptr) bool {
 			if backdropNode != 0 {
 				defer gskRenderNodeUnref(backdropNode)
 			}
+			fx.pendingRenders--
 			if e.fx == fx && fx.host == host && !host.deleted {
 				if contentNode != 0 {
 					w.render(&fx.pics[liveSlot], host, contentNode, cw, ch)
@@ -966,9 +1067,13 @@ func (w *window) snapshotEffect(e, host *view, snap uintptr) bool {
 						w.backdropRenderCount++
 					}
 				}
+				if fx.pendingRenders == 0 && fx.capturedGen < gen {
+					fx.capturedGen = gen
+				}
 				gtkGLAreaQueueRender(fx.gl.area)
 			}
 		}) {
+			fx.pendingRenders--
 			if contentNode != 0 {
 				gskRenderNodeUnref(contentNode)
 			}
@@ -976,9 +1081,10 @@ func (w *window) snapshotEffect(e, host *view, snap uintptr) bool {
 				gskRenderNodeUnref(backdropNode)
 			}
 		}
+	} else if wasStale && fx.pendingRenders == 0 && !fx.backdropQueued && fx.capturedGen < gen {
+		fx.capturedGen = gen
 	}
 	fx.gl.pictures = [4]*glPicture{&fx.pics[0], &fx.pics[1], &fx.pics[2], &fx.pics[3]}
-	gtkGLAreaQueueRender(fx.gl.area)
 	gtkWidgetSnapshotChild(host.widget, fx.gl.area, snap)
 	return true
 }

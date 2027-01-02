@@ -18,32 +18,30 @@ var captureNeedsFrame = errors.New("linux: the surface has no rendered frame")
 
 func (w *window) capture(id driver.NodeID, count uint32) {
 	dispatch := w.engine.Dispatch
-	var take func(bool)
-	take = func(retry bool) {
-		img, err := w.capturePixels(id)
-		if errors.Is(err, captureNeedsFrame) && retry {
-			// A batch that changes an image can invalidate the widget's
-			// render node until GTK has painted its next frame.
-			time.AfterFunc(50*time.Millisecond, func() { w.post(func() { take(false) }) })
-			return
-		}
-		if err != nil {
-			dispatch(driver.CaptureResult(count, nil, err))
-			return
-		}
-		// Swizzle BGRA to RGBA and encode PNG off the GTK loop so capture
-		// never blocks frames.
-		go func() {
-			// GDK's download uses Cairo's native-endian premultiplied ARGB.
-			for i := 0; i < len(img.Pix); i += 4 {
-				img.Pix[i], img.Pix[i+2] = img.Pix[i+2], img.Pix[i]
+	w.post(func() {
+		w.whenPainted(2*time.Second, func(afterPaint, timedOut bool) bool {
+			img, err := w.capturePixels(id)
+			if errors.Is(err, captureNeedsFrame) && !timedOut {
+				return false
 			}
-			var data bytes.Buffer
-			err := png.Encode(&data, img)
-			dispatch(driver.CaptureResult(count, data.Bytes(), err))
-		}()
-	}
-	w.post(func() { take(true) })
+			if err != nil {
+				dispatch(driver.CaptureResult(count, nil, err))
+				return true
+			}
+			// Swizzle BGRA to RGBA and encode PNG off the GTK loop so capture
+			// never blocks frames.
+			go func() {
+				// GDK's download uses Cairo's native-endian premultiplied ARGB.
+				for i := 0; i < len(img.Pix); i += 4 {
+					img.Pix[i], img.Pix[i+2] = img.Pix[i+2], img.Pix[i]
+				}
+				var data bytes.Buffer
+				err := png.Encode(&data, img)
+				dispatch(driver.CaptureResult(count, data.Bytes(), err))
+			}()
+			return true
+		})
+	})
 }
 
 // capturePixels snapshots the GTK surface, including its native children,
@@ -74,6 +72,9 @@ func (w *window) captureTexture(id driver.NodeID) (uintptr, error) {
 	}
 	bindEffects()
 	width, height := float64(gtkWidgetGetWidth(w.surface)), float64(gtkWidgetGetHeight(w.surface))
+	if id == 0 && (width <= 0 || height <= 0) {
+		return 0, captureNeedsFrame
+	}
 	region := grapheneRect{0, 0, float32(width), float32(height)}
 	if id != 0 {
 		v := w.view(id)

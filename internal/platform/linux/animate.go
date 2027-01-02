@@ -498,11 +498,13 @@ func (w *window) animations(ops []driver.AnimationOp) {
 
 // showAnimated draws the views whose bound values changed with them.
 func (w *window) showAnimated() {
+	var changed []*view
 	w.animator.Changed(func(id driver.NodeID, vals driver.AnimatedValues) {
 		v := w.view(id)
 		if v == nil {
 			return
 		}
+		changed = append(changed, v)
 		var prev driver.AnimatedValues
 		if v.animated != nil {
 			prev = *v.animated
@@ -525,19 +527,23 @@ func (w *window) showAnimated() {
 	if w.pickCoversStale {
 		w.syncPickCovers()
 	}
+	var canvasChanged, nativeChanged bool
 	if ch := canvases.Load(); ch != nil {
-		ch.changedCanvases(w)
+		canvasChanged = ch.changedCanvases(w)
 	}
 	if nh := natives.Load(); nh != nil {
-		nh.changedNatives(w)
+		nativeChanged = nh.changedNatives(w)
 	}
+	var shaderChanged []*view
 	if sh := shaders.Load(); sh != nil {
-		sh.changedShaders(w)
+		shaderChanged = sh.changedShaders(w)
 	}
 	w.repinBound()
-	if w.animatorWantsFrames() {
-		if sh := shaders.Load(); sh != nil {
+	if sh := shaders.Load(); sh != nil && len(w.effects) > 0 {
+		if canvasChanged || nativeChanged {
 			sh.staleEffects(w)
+		} else if len(changed) > 0 || len(shaderChanged) > 0 {
+			sh.staleEffectsFor(w, changed, shaderChanged)
 		}
 	}
 }

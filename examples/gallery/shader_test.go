@@ -23,20 +23,90 @@ func TestShaderEffects(t *testing.T) {
 		t.Fatalf("the wave is %+v", fx)
 	}
 	app.Screenshot("shader-effect-before")
+	if nsgotest.Target() == "linux" {
+		assertCapturedShaderRegion(t, app, "id:wave-effect", true, true)
+		assertCapturedShaderRegion(t, app, "id:image-shader", true, true)
+	}
 	app.Press("id:wave-button")
 	app.WaitFor("text:Start pressed 1 time", time.Second)
 	app.Screenshot("shader-effect")
+	if nsgotest.Target() == "linux" {
+		assertCapturedShaderRegion(t, app, "id:wave-effect", true, true)
+	}
 	app.Press("id:dissolve-next")
 	app.Find("text:Second panel")
 	if tr := app.Find("id:dissolve"); tr.ShaderStarts != 1 {
 		t.Errorf("the dissolve started %d times", tr.ShaderStarts)
 	}
 	app.Screenshot("shader-transition")
+	if nsgotest.Target() == "linux" {
+		assertCapturedShaderRegion(t, app, "id:dissolve", true, true)
+	}
 	app.Press("id:page-home")
 	app.WaitFor("id:page-page", time.Second)
 	app.Screenshot("shader-page")
+	if nsgotest.Target() == "linux" {
+		assertCapturedShaderRegion(t, app, "id:page-page", false, false)
+	}
 	app.Press("id:page-page")
 	app.WaitFor("id:page-home", time.Second)
+}
+
+// assertCapturedShaderRegion captures the window and verifies that the capture
+// is non-blank and that selector's rendered region contains opaque pixels (and,
+// when requested, chromatic fill and light foreground pixels).
+func assertCapturedShaderRegion(t *testing.T, app *nsgotest.App, selector string, wantChromatic, wantLight bool) {
+	t.Helper()
+	img := app.Capture()
+	b := img.Bounds()
+	if b.Empty() {
+		t.Fatalf("%s: empty capture", selector)
+	}
+	view := app.Find(selector)
+	root := view
+	for root.Parent != nil {
+		root = root.Parent
+	}
+	if root.Frame.Size.Width <= 0 || root.Frame.Size.Height <= 0 {
+		t.Fatalf("%s: empty root frame %v", selector, root.Frame)
+	}
+	wf := view.WindowFrame()
+	scaleX := float64(b.Dx()) / float64(root.Frame.Size.Width)
+	scaleY := float64(b.Dy()) / float64(root.Frame.Size.Height)
+	x0 := max(b.Min.X+int(float64(wf.Origin.X)*scaleX), b.Min.X)
+	y0 := max(b.Min.Y+int(float64(wf.Origin.Y)*scaleY), b.Min.Y)
+	x1 := min(b.Min.X+int(float64(wf.Origin.X+wf.Size.Width)*scaleX), b.Max.X)
+	y1 := min(b.Min.Y+int(float64(wf.Origin.Y+wf.Size.Height)*scaleY), b.Max.Y)
+	if x1 <= x0 || y1 <= y0 {
+		t.Fatalf("%s: window frame %v maps outside capture %v", selector, wf, b)
+	}
+	var opaque, chromatic, light int
+	for y := y0; y < y1; y += 2 {
+		for x := x0; x < x1; x += 2 {
+			c := color.RGBAModel.Convert(img.At(x, y)).(color.RGBA)
+			if c.A < 200 {
+				continue
+			}
+			opaque++
+			hi := max(c.R, max(c.G, c.B))
+			lo := min(c.R, min(c.G, c.B))
+			if hi-lo >= 40 {
+				chromatic++
+			}
+			if c.R >= 200 && c.G >= 200 && c.B >= 200 {
+				light++
+			}
+		}
+	}
+	if opaque < 20 {
+		t.Fatalf("%s: capture region (%d,%d)-(%d,%d) is blank (%d opaque samples)", selector, x0, y0, x1, y1, opaque)
+	}
+	if wantChromatic && chromatic < 20 {
+		t.Fatalf("%s: capture region (%d,%d)-(%d,%d) has only %d chromatic samples (opaque=%d)", selector, x0, y0, x1, y1, chromatic, opaque)
+	}
+	if wantLight && light < 10 {
+		t.Fatalf("%s: capture region (%d,%d)-(%d,%d) has only %d light foreground samples (opaque=%d)", selector, x0, y0, x1, y1, light, opaque)
+	}
 }
 
 // TestShaderEffectsPhone does the same on a phone, where the page slides
@@ -66,7 +136,7 @@ func TestShaderEffectsPhone(t *testing.T) {
 // colors distinguish the presented shader frame from either unprocessed view.
 func TestShaderPictures(t *testing.T) {
 	switch nsgotest.Target() {
-	case "android":
+	case "android", "linux":
 	default:
 		t.Skip("requires a native shader renderer")
 	}
