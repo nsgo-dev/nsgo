@@ -238,6 +238,276 @@ func TestGPUSoftwareRasterWorkersMatchSerialWithDerivatives(t *testing.T) {
 	}
 }
 
+// TestGPUSoftwareRasterPresetupMatchesSerial checks that parallel rasterization with 1, 2, 4, 8, and 24 workers produces byte-for-byte identical output to serial rendering for one draw combining blended overlapping triangles, back-face culled triangles, near-plane and frustum-clipped polygons, tiny sub-pixel and single-band triangles, depth bias, and a scissor-clipped polygon whose reference piece lies outside the scissor (#7949).
+func TestGPUSoftwareRasterPresetupMatchesSerial(t *testing.T) {
+	const plainSrc = `
+struct VOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) color: vec4<f32>,
+	@location(1) @interpolate(flat) tag: vec4<f32>,
+	@location(2) @interpolate(linear) lin: vec2<f32>,
+}
+
+@vertex
+fn vs_main(@location(0) pos: vec4<f32>, @location(1) color: vec4<f32>, @location(2) tag: vec4<f32>) -> VOut {
+	var o: VOut;
+	o.pos = pos;
+	o.color = color;
+	o.tag = tag;
+	o.lin = pos.xy / max(abs(pos.w), 0.25);
+	return o;
+}
+
+@fragment
+fn fs_main(in: VOut) -> @location(0) vec4<f32> {
+	let l = clamp(abs(in.lin.x) * 0.15 + abs(in.lin.y) * 0.15, 0.0, 0.25);
+	return vec4<f32>(in.color.rgb * (0.75 + l) + in.tag.rgb * 0.15, in.color.a);
+}
+`
+	derivSrc := strings.Replace(plainSrc,
+		"return vec4<f32>(in.color.rgb * (0.75 + l) + in.tag.rgb * 0.15, in.color.a);",
+		"let d = clamp(length(fwidth(in.color.rgb)) * 2.0, 0.0, 0.2);\n\treturn vec4<f32>(in.color.rgb * (0.75 + l) + in.tag.rgb * 0.15 + vec3<f32>(d, 0.0, d), in.color.a);",
+		1)
+	plainProg, err := wgsl.CompilePipeline(plainSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	derivProg, err := wgsl.CompilePipeline(derivSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 128x113 has 29 four-row bands (> 24), so all 24 workers run and bands 24..28 wrap back to workers 0..4.
+	const w, h = 128, 113
+	var verts []float32
+	pushVert := func(p, col, tag [4]float32) {
+		verts = append(verts,
+			p[0], p[1], p[2], p[3],
+			col[0], col[1], col[2], col[3],
+			tag[0], tag[1], tag[2], tag[3],
+		)
+	}
+	pushTri := func(p0, p1, p2, c0, c1, c2, tag [4]float32) {
+		pushVert(p0, c0, tag)
+		pushVert(p1, c1, tag)
+		pushVert(p2, c2, tag)
+	}
+	// 1. Overlapping blended triangles in submission order across the whole target, plus sloped pairs testing depth bias.
+	for k := range 8 {
+		z := float32(0.55) - 0.01*float32(k%3)
+		ox := float32(k-4) * 0.08
+		oy := float32(k%4-2) * 0.12
+		c := [4]float32{0.2 + 0.1*float32(k%7), 0.8 - 0.08*float32(k), 0.3 + 0.07*float32(k%5), 0.45}
+		tag := [4]float32{float32(k%3) * 0.3, float32((k+1)%3) * 0.3, 0.2, 1}
+		// Front-facing (CCW in NDC).
+		pushTri(
+			[4]float32{-0.85 + ox, -0.8 + oy, z, 1},
+			[4]float32{0.85 + ox, -0.6 + oy, z + 0.04, 1},
+			[4]float32{0.1 + ox, 0.9 + oy, z - 0.02, 1},
+			c, [4]float32{c[2], c[0], c[1], c[3]}, [4]float32{c[1], c[2], c[0], c[3]}, tag,
+		)
+		// Interleaved back-facing (CW in NDC) that must be culled cleanly.
+		pushTri(
+			[4]float32{-0.85 + ox, -0.8 + oy, 0.05, 1},
+			[4]float32{0.1 + ox, 0.9 + oy, 0.05, 1},
+			[4]float32{0.85 + ox, -0.6 + oy, 0.05, 1},
+			[4]float32{1, 0, 0, 1}, [4]float32{1, 0, 0, 1}, [4]float32{1, 0, 0, 1}, [4]float32{1, 0, 0, 1},
+		)
+	}
+	// 2. Near-plane and frustum-clipped polygons (split into 2..5 fan pieces with borrowed reference interpolation).
+	// Vertex 0 behind the eye (w < 0, z < 0) and other two in front (CCW when projected).
+	pushTri(
+		[4]float32{-0.3, -1.6, -0.8, -0.6},
+		[4]float32{1.8, 0.9, 0.8, 1.6},
+		[4]float32{-1.6, 1.3, 0.6, 1.4},
+		[4]float32{0.9, 0.2, 0.1, 0.55},
+		[4]float32{0.1, 0.9, 0.3, 0.55},
+		[4]float32{0.2, 0.3, 0.95, 0.55},
+		[4]float32{0.8, 0.4, 0.1, 1},
+	)
+	// Triangle crossing near, left, and top planes into a multi-piece polygon.
+	pushTri(
+		[4]float32{-2.2, 2.2, -0.4, -0.3},
+		[4]float32{-0.4, -0.9, 0.5, 1.2},
+		[4]float32{1.5, 0.8, 0.7, 1.3},
+		[4]float32{0.3, 0.85, 0.9, 0.5},
+		[4]float32{0.95, 0.7, 0.1, 0.5},
+		[4]float32{0.7, 0.2, 0.85, 0.5},
+		[4]float32{0.2, 0.7, 0.9, 1},
+	)
+	// Back-facing clipped polygon (must be culled cleanly after clipping).
+	pushTri(
+		[4]float32{-0.3, -1.6, -0.8, -0.6},
+		[4]float32{-1.6, 1.3, 0.6, 1.4},
+		[4]float32{1.8, 0.9, 0.8, 1.6},
+		[4]float32{1, 1, 0, 1}, [4]float32{1, 1, 0, 1}, [4]float32{1, 1, 0, 1}, [4]float32{1, 1, 0, 1},
+	)
+	// 3. Over 600 small triangles spanning every band (forces > rasterBatchTris=512 flushes): single-band, band-straddling, sub-pixel, degenerate, off-screen, and back-face culled.
+	pxToNDCX := func(px float32) float32 { return (px/float32(w))*2 - 1 }
+	pxToNDCY := func(py float32) float32 { return 1 - (py/float32(h))*2 }
+	for i := range 640 {
+		band := i % ((h + rasterBandRows - 1) / rasterBandRows)
+		xBase := float32((i * 7) % (w - 4))
+		yBase := float32(band * rasterBandRows)
+		tag := [4]float32{float32(i%5) * 0.2, float32((i/5)%5) * 0.2, 0.5, 1}
+		c := [4]float32{0.2 + 0.7*float32(i%11)/10, 0.3 + 0.6*float32(i%7)/6, 0.9 - 0.5*float32(i%9)/8, 0.5}
+		switch i % 6 {
+		case 0: // Single-band tiny triangle (~2x2 px inside one band).
+			p0 := [4]float32{pxToNDCX(xBase + 0.2), pxToNDCY(yBase + 2.8), 0.35, 1}
+			p1 := [4]float32{pxToNDCX(xBase + 2.8), pxToNDCY(yBase + 2.6), 0.36, 1}
+			p2 := [4]float32{pxToNDCX(xBase + 1.4), pxToNDCY(yBase + 0.4), 0.34, 1}
+			pushTri(p0, p1, p2, c, c, c, tag)
+		case 1: // Straddles two adjacent bands (including wrapping 23 -> 24).
+			p0 := [4]float32{pxToNDCX(xBase + 0.2), pxToNDCY(yBase + 5.6), 0.33, 1}
+			p1 := [4]float32{pxToNDCX(xBase + 3.4), pxToNDCY(yBase + 5.2), 0.34, 1}
+			p2 := [4]float32{pxToNDCX(xBase + 1.7), pxToNDCY(yBase + 2.2), 0.32, 1}
+			pushTri(p0, p1, p2, c, c, c, tag)
+		case 2: // Sub-pixel triangle between pixel centers (covers 0 pixels).
+			p0 := [4]float32{pxToNDCX(xBase + 0.1), pxToNDCY(yBase + 0.4), 0.2, 1}
+			p1 := [4]float32{pxToNDCX(xBase + 0.4), pxToNDCY(yBase + 0.4), 0.2, 1}
+			p2 := [4]float32{pxToNDCX(xBase + 0.25), pxToNDCY(yBase + 0.1), 0.2, 1}
+			pushTri(p0, p1, p2, c, c, c, tag)
+		case 3: // Back-face culled tiny triangle (CW in NDC).
+			p0 := [4]float32{pxToNDCX(xBase + 0.2), pxToNDCY(yBase + 2.8), 0.1, 1}
+			p1 := [4]float32{pxToNDCX(xBase + 1.4), pxToNDCY(yBase + 0.4), 0.1, 1}
+			p2 := [4]float32{pxToNDCX(xBase + 2.8), pxToNDCY(yBase + 2.6), 0.1, 1}
+			pushTri(p0, p1, p2, [4]float32{1, 0, 1, 1}, [4]float32{1, 0, 1, 1}, [4]float32{1, 0, 1, 1}, tag)
+		case 4: // Degenerate zero-area or off-screen triangle.
+			if i%12 == 4 {
+				pushTri([4]float32{0.1, 0.1, 0.2, 1}, [4]float32{0.1, 0.1, 0.2, 1}, [4]float32{0.3, 0.3, 0.2, 1}, c, c, c, tag)
+			} else {
+				pushTri([4]float32{2.0, 2.0, 0.2, 1}, [4]float32{2.5, 2.0, 0.2, 1}, [4]float32{2.2, 2.5, 0.2, 1}, c, c, c, tag)
+			}
+		case 5: // Overlapping blended pair on the same tiny region to test submission order across workers.
+			p0 := [4]float32{pxToNDCX(xBase + 0.3), pxToNDCY(yBase + 3.2), 0.30, 1}
+			p1 := [4]float32{pxToNDCX(xBase + 3.6), pxToNDCY(yBase + 3.1), 0.30, 1}
+			p2 := [4]float32{pxToNDCX(xBase + 1.8), pxToNDCY(yBase + 0.2), 0.30, 1}
+			pushTri(p0, p1, p2, c, c, c, tag)
+			pushTri(p0, p1, p2, [4]float32{c[2], c[0], c[1], 0.4}, [4]float32{c[2], c[0], c[1], 0.4}, [4]float32{c[2], c[0], c[1], 0.4}, tag)
+		}
+	}
+
+	vbData := packF32s(verts...)
+	layout := []GPUVertexBufferLayout{{Stride: 48, Attributes: []GPUVertexAttribute{
+		{Format: GPUVertexFloat32x4, Offset: 0, Location: 0},
+		{Format: GPUVertexFloat32x4, Offset: 16, Location: 1},
+		{Format: GPUVertexFloat32x4, Offset: 32, Location: 2},
+	}}}
+	alpha := &GPUBlendState{
+		Color: GPUBlendComponent{SrcFactor: GPUBlendSrcAlpha, DstFactor: GPUBlendOneMinusSrcAlpha, Operation: GPUBlendAdd},
+		Alpha: GPUBlendComponent{SrcFactor: GPUBlendOne, DstFactor: GPUBlendOneMinusSrcAlpha, Operation: GPUBlendAdd},
+	}
+	ds := &GPUDepthStencilState{
+		Format:              GPUFormatDepth24Plus,
+		DepthWrite:          true,
+		DepthCompare:        GPUCompareLessEqual,
+		DepthBias:           200,
+		DepthBiasSlopeScale: 1.5,
+		DepthBiasClamp:      0.05,
+	}
+
+	render := func(ir *shaderir.Program, workers int, walkTree bool, scissor *[4]int32, data []byte) []byte {
+		dev := NewGPUSoftwareDevice(w, h, GPUViewConfig{ColorFormat: GPUFormatRGBA8Unorm, DepthFormat: GPUFormatDepth24Plus})
+		defer dev.Close()
+		dev.rasterWorkers = workers
+		dev.walkTree = walkTree
+		cmds := []GPUCommand{{Kind: GPUCmdSetPipeline, ID: 2}}
+		if scissor != nil {
+			cmds = append(cmds, GPUCommand{Kind: GPUCmdSetScissor, I0: scissor[0], I1: scissor[1], I2: scissor[2], I3: scissor[3]})
+		}
+		cmds = append(cmds,
+			GPUCommand{Kind: GPUCmdSetVertexBuffer, Slot: 0, ID: 1},
+			GPUCommand{Kind: GPUCmdDraw, U0: uint32(len(data) / 48)},
+		)
+		if _, err := dev.Submit(GPUFrame{
+			Ops: []GPUResourceOp{
+				{Kind: GPUOpCreateBuffer, ID: 1, Buffer: &GPUBufferDesc{Size: uint64(len(data)), Usage: GPUBufferVertex, Data: data}},
+				{Kind: GPUOpCreatePipeline, ID: 2, Pipeline: &GPUPipelineDesc{
+					Vertex:        GPUShaderStage{IR: ir, EntryPoint: "vs_main"},
+					Fragment:      GPUShaderStage{IR: ir, EntryPoint: "fs_main"},
+					VertexBuffers: layout,
+					Primitive:     GPUPrimitiveState{Topology: GPUTopologyTriangleList, FrontFace: GPUFrontCCW, CullMode: GPUCullBack},
+					DepthStencil:  ds,
+					Targets:       []GPUColorTargetState{{Format: GPUFormatRGBA8Unorm, Blend: alpha, WriteMask: GPUColorWriteAll}},
+				}},
+			},
+			Passes: []GPUPass{{
+				ColorAttachments: []GPUColorAttachment{{LoadOp: GPULoadClear, StoreOp: GPUStoreStore, ClearColor: RGB(0x10141c)}},
+				DepthStencil:     &GPUDepthStencilAttachment{DepthLoadOp: GPULoadClear, DepthStoreOp: GPUStoreStore, ClearDepth: 1},
+				Commands:         cmds,
+			}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return dev.SurfaceImage().Pix
+	}
+
+	workerCounts := []int{1, 2, 4, 8, 24}
+	for _, tc := range []struct {
+		name     string
+		ir       *shaderir.Program
+		walkTree bool
+	}{
+		{"compiled", plainProg.IR, false},
+		{"compiled_quads", derivProg.IR, false},
+		{"tree", plainProg.IR, true},
+		{"tree_quads", derivProg.IR, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			serial := render(tc.ir, 1, tc.walkTree, nil, vbData)
+			lit := 0
+			for i := 0; i+3 < len(serial); i += 4 {
+				if serial[i] != 0x10 || serial[i+1] != 0x14 || serial[i+2] != 0x1c {
+					lit++
+				}
+			}
+			if lit < w*h/3 {
+				t.Fatalf("only %d of %d pixels drawn; test scene under-covered", lit, w*h)
+			}
+			for _, workers := range workerCounts {
+				t.Run(fmt.Sprintf("workers=%d", workers), func(t *testing.T) {
+					if got := render(tc.ir, workers, tc.walkTree, nil, vbData); !bytes.Equal(got, serial) {
+						t.Fatalf("%s with %d workers differs from serial render", tc.name, workers)
+					}
+				})
+			}
+		})
+	}
+
+	// Specifically verify a clipped polygon whose largest piece (reference triangle) lies completely outside the scissor rect while a smaller piece lies inside and interpolates from it.
+	t.Run("clipped_ref_outside_scissor", func(t *testing.T) {
+		var clipVerts []float32
+		addV := func(p, col, tag [4]float32) {
+			clipVerts = append(clipVerts,
+				p[0], p[1], p[2], p[3],
+				col[0], col[1], col[2], col[3],
+				tag[0], tag[1], tag[2], tag[3],
+			)
+		}
+		// Clipped by z=0 into a quad: large right piece in x > 0 and smaller left piece in x < 0.
+		addV([4]float32{-1.2, -1.2, -0.5, -0.5}, [4]float32{0.9, 0.2, 0.1, 0.8}, [4]float32{0.4, 0.8, 0.2, 1})
+		addV([4]float32{1.0, -0.8, 0.6, 1.2}, [4]float32{0.1, 0.9, 0.3, 0.8}, [4]float32{0.1, 0.1, 0.1, 1})
+		addV([4]float32{-0.8, 1.0, 0.4, 1.1}, [4]float32{0.2, 0.3, 0.95, 0.8}, [4]float32{0.1, 0.1, 0.1, 1})
+		clipData := packF32s(clipVerts...)
+		scissor := [4]int32{0, 0, 28, h}
+		serial := render(plainProg.IR, 1, false, &scissor, clipData)
+		lit := 0
+		for i := 0; i+3 < len(serial); i += 4 {
+			if serial[i] != 0x10 || serial[i+1] != 0x14 || serial[i+2] != 0x1c {
+				lit++
+			}
+		}
+		if lit == 0 {
+			t.Fatal("expected visible pixels in scissor from clipped polygon piece")
+		}
+		for _, workers := range workerCounts {
+			if got := render(plainProg.IR, workers, false, &scissor, clipData); !bytes.Equal(got, serial) {
+				t.Fatalf("clipped_ref_outside_scissor with %d workers differs from serial render", workers)
+			}
+		}
+	})
+}
+
 // A goroutine locked to its thread, as the engine's is, may draw in parallel with derivatives: each worker ends its quad's coroutines on its own goroutine, as the runtime throws when a locked goroutine switches to a coroutine another goroutine made.
 func TestGPUSoftwareRasterWorkersWithDerivativesOnLockedThread(t *testing.T) {
 	ir, err := cachedRasterLitDerivProg()
@@ -1301,5 +1571,119 @@ func BenchmarkGPUSoftwareSmallFrameManyDraws(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// BenchmarkGPUSoftwareManySmallTriangles draws an indexed torus of 145,800 small triangles with back-face culling and depth testing onto a 640x480 target, matching the workload in #7949 where repeated per-worker triangle setup dominates as worker count grows.
+func BenchmarkGPUSoftwareManySmallTriangles(b *testing.B) {
+	const src = `
+struct VOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) normal: vec3<f32>,
+}
+
+@vertex
+fn vs_main(@location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>) -> VOut {
+	var o: VOut;
+	o.pos = vec4<f32>(pos, 1.0);
+	o.normal = normal;
+	return o;
+}
+
+@fragment
+fn fs_main(in: VOut) -> @location(0) vec4<f32> {
+	let n = normalize(in.normal);
+	let l = max(dot(n, vec3<f32>(0.4, 0.7, 0.5916)), 0.0);
+	let c = 0.15 + 0.85 * l;
+	return vec4<f32>(c, c * 0.85, c * 0.7, 1.0);
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		b.Fatal(err)
+	}
+	const segs = 270 // 270*270*2 = 145,800 triangles
+	const R, r = 0.55, 0.25
+	cosTilt, sinTilt := math.Cos(0.75), math.Sin(0.75)
+	verts := make([]float32, 0, segs*segs*6)
+	for j := range segs {
+		v := 2 * math.Pi * float64(j) / segs
+		cv, sv := math.Cos(v), math.Sin(v)
+		for i := range segs {
+			u := 2 * math.Pi * float64(i) / segs
+			cu, su := math.Cos(u), math.Sin(u)
+			x := (R + r*cv) * cu
+			y := (R + r*cv) * su
+			z := r * sv
+			nx, ny, nz := cv*cu, cv*su, sv
+			// Tilt around X so both front and back faces overlap in screen space.
+			ty := y*cosTilt - z*sinTilt
+			tz := y*sinTilt + z*cosTilt
+			tny := ny*cosTilt - nz*sinTilt
+			tnz := ny*sinTilt + nz*cosTilt
+			verts = append(verts, float32(x), float32(ty), float32(0.5-0.4*tz), float32(nx), float32(tny), float32(tnz))
+		}
+	}
+	indices := make([]uint32, 0, segs*segs*6)
+	for j := range segs {
+		j1 := (j + 1) % segs
+		for i := range segs {
+			i1 := (i + 1) % segs
+			a := uint32(j*segs + i)
+			b0 := uint32(j*segs + i1)
+			c := uint32(j1*segs + i1)
+			d := uint32(j1*segs + i)
+			indices = append(indices, a, b0, c, a, c, d)
+		}
+	}
+	vbData := packF32s(verts...)
+	ibData := make([]byte, len(indices)*4)
+	for i, idx := range indices {
+		binary.LittleEndian.PutUint32(ibData[i*4:], idx)
+	}
+	layout := []GPUVertexBufferLayout{{Stride: 24, Attributes: []GPUVertexAttribute{
+		{Format: GPUVertexFloat32x3, Offset: 0, Location: 0},
+		{Format: GPUVertexFloat32x3, Offset: 12, Location: 1},
+	}}}
+
+	dev := NewGPUSoftwareDevice(640, 480, GPUViewConfig{ColorFormat: GPUFormatRGBA8Unorm, DepthFormat: GPUFormatDepth24Plus})
+	defer dev.Close()
+	if _, err := dev.Submit(GPUFrame{
+		Ops: []GPUResourceOp{
+			{Kind: GPUOpCreateBuffer, ID: 1, Buffer: &GPUBufferDesc{Size: uint64(len(vbData)), Usage: GPUBufferVertex, Data: vbData}},
+			{Kind: GPUOpCreateBuffer, ID: 2, Buffer: &GPUBufferDesc{Size: uint64(len(ibData)), Usage: GPUBufferIndex, Data: ibData}},
+			{Kind: GPUOpCreatePipeline, ID: 3, Pipeline: &GPUPipelineDesc{
+				Vertex:        GPUShaderStage{IR: prog.IR, EntryPoint: "vs_main"},
+				Fragment:      GPUShaderStage{IR: prog.IR, EntryPoint: "fs_main"},
+				VertexBuffers: layout,
+				Primitive:     GPUPrimitiveState{Topology: GPUTopologyTriangleList, FrontFace: GPUFrontCCW, CullMode: GPUCullBack},
+				DepthStencil:  &GPUDepthStencilState{Format: GPUFormatDepth24Plus, DepthWrite: true, DepthCompare: GPUCompareLess},
+				Targets:       []GPUColorTargetState{{Format: GPUFormatRGBA8Unorm, WriteMask: GPUColorWriteAll}},
+			}},
+		},
+	}); err != nil {
+		b.Fatal(err)
+	}
+	frame := GPUFrame{
+		Passes: []GPUPass{{
+			ColorAttachments: []GPUColorAttachment{{LoadOp: GPULoadClear, StoreOp: GPUStoreStore, ClearColor: RGB(0x10141c)}},
+			DepthStencil:     &GPUDepthStencilAttachment{DepthLoadOp: GPULoadClear, DepthStoreOp: GPUStoreStore, ClearDepth: 1},
+			Commands: []GPUCommand{
+				{Kind: GPUCmdSetPipeline, ID: 3},
+				{Kind: GPUCmdSetVertexBuffer, Slot: 0, ID: 1},
+				{Kind: GPUCmdSetIndexBuffer, ID: 2, IndexFormat: GPUIndexUint32},
+				{Kind: GPUCmdDrawIndexed, U0: uint32(len(indices))},
+			},
+		}},
+	}
+	if _, err := dev.Submit(frame); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		if _, err := dev.Submit(frame); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
