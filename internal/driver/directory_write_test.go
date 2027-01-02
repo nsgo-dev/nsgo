@@ -50,6 +50,9 @@ func writeThrough(t *testing.T, d Directory) {
 	}
 	io.WriteString(w, "short")
 	w.Close()
+	if info, err := d.Stat("incoming/old"); err != nil || info.Size() != int64(len("short")) {
+		t.Fatalf("Stat after truncate = %v, %v; want size %d", info, err, len("short"))
+	}
 	if got, err := fs.ReadFile(d, "incoming/old"); err != nil || string(got) != "short" {
 		t.Fatalf("a truncated file reads %q, %v", got, err)
 	}

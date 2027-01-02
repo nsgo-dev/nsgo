@@ -145,7 +145,7 @@ type DirectoriesRequest struct {
 	Start string
 	// Persist asks the platform to persist access across app restarts where supported, populating Directory.Token.
 	Persist bool
-	// Write asks for write access too: Android's tree grant is persisted for writing, and macOS's bookmark is made without its read-only scope.
+	// Write asks for write access too: Android's tree grant is persisted for writing, the web opens showDirectoryPicker in readwrite mode, and macOS's bookmark is made without its read-only scope.
 	Write bool
 }
 
@@ -225,7 +225,7 @@ func (d Directory) MediaURI(name string) (string, error) {
 	return "", &fs.PathError{Op: "mediauri", Path: name, Err: fs.ErrNotExist}
 }
 
-// FolderWriter is a Directory's FS that writes into its folder without a Path, as Android's document trees do. Names are slash-separated inside the folder, as Directory's methods take them.
+// FolderWriter is a Directory's FS that writes into its folder without a Path, as Android's document trees and the web's File System Access handles do. Names are slash-separated inside the folder, as Directory's methods take them.
 type FolderWriter interface {
 	Create(name string) (io.WriteCloser, error)
 	Mkdir(name string) error
@@ -234,7 +234,7 @@ type FolderWriter interface {
 }
 
 var (
-	// errWriteUnsupported is what writing into a folder fails with where the platform cannot write into one it picked, such as the web.
+	// errWriteUnsupported is what writing into a folder fails with where the platform or browser picker cannot write into one it picked, such as the web's webkitdirectory fallback or HarmonyOS.
 	errWriteUnsupported = fmt.Errorf("this platform cannot write into a picked folder: %w", errors.ErrUnsupported)
 	// errNotWritable is what writing into a folder fails with when it was picked or reopened without PickDirectoriesOptions.Write, or its grant does not write.
 	errNotWritable = fmt.Errorf("the folder was not picked for writing (PickDirectoriesOptions.Write): %w", fs.ErrPermission)
@@ -258,7 +258,7 @@ func (d Directory) Mkdir(name string) error {
 	return w.Mkdir(name)
 }
 
-// Rename moves the file or folder at oldname inside d to newname, replacing a file there. A folder without a Path, as on Android, renames only within one folder.
+// Rename moves the file or folder at oldname inside d to newname, replacing a file there. A folder without a Path, as on Android and the web, renames only within one folder.
 func (d Directory) Rename(oldname, newname string) error {
 	if _, err := d.writer("rename", newname); err != nil {
 		return err

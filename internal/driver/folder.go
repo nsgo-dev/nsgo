@@ -46,7 +46,7 @@ type FolderMediaSource interface {
 	MediaURI(name string, e FolderEntry) (string, error)
 }
 
-// FolderWriteSource is implemented by a FolderSource that also writes into its folder, as Android's document trees do. Each call names the entries FolderFS found; FolderFS checks what exists and the names the platform gave.
+// FolderWriteSource is implemented by a FolderSource that also writes into its folder, as Android's document trees and the web's File System Access handles do. Each call names the entries FolderFS found; FolderFS checks what exists and the names the platform gave.
 type FolderWriteSource interface {
 	// Create makes an empty file named name in the folder dir.
 	Create(dir FolderEntry, name string) (FolderEntry, error)
@@ -283,7 +283,18 @@ func (f *writableFolderFS) Create(name string) (io.WriteCloser, error) {
 	if err != nil {
 		return nil, &fs.PathError{Op: "create", Path: name, Err: err}
 	}
-	return w, nil
+	return &forgetWriter{WriteCloser: w, forget: func() { f.forget(dir) }}, nil
+}
+
+type forgetWriter struct {
+	io.WriteCloser
+	forget func()
+}
+
+func (w *forgetWriter) Close() error {
+	err := w.WriteCloser.Close()
+	w.forget()
+	return err
 }
 
 func (f *writableFolderFS) Mkdir(name string) error {
