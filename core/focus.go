@@ -129,7 +129,7 @@ func ActivateFocused(cx *Scope) bool {
 		return false
 	}
 	n := t.effectiveFocus()
-	if n == nil || n.deleted {
+	if n == nil || n.deleted || n.hasFlag(flagInertSubtree) {
 		return false
 	}
 	t.actAsKeyboard()
@@ -171,7 +171,7 @@ func AdjustFocused(cx *Scope, dir FocusDirection) bool {
 		return false
 	}
 	n := t.effectiveFocus()
-	if n == nil || n.deleted {
+	if n == nil || n.deleted || n.hasFlag(flagInertSubtree) {
 		return false
 	}
 	p := n.labelProps()
@@ -282,7 +282,7 @@ func (t *Tree) overlaysAbove() []*node {
 }
 
 func nodeHiddenForFocus(n *node) bool {
-	return n == nil || n.deleted || n.hidden || n.style.Display == DisplayNone || n.style.Visibility == VisibilityHidden ||
+	return n == nil || n.deleted || n.hidden || n.hasFlag(flagInert|flagInertSubtree) || n.style.Display == DisplayNone || n.style.Visibility == VisibilityHidden ||
 		(n.hoist != nil && n.hoist.dismissed) || (n.screen != nil && (n.screen.under || n.screen.leaving || n.screen.popped))
 }
 

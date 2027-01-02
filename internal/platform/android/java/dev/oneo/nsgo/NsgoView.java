@@ -7706,7 +7706,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     private void applyFocus(Node n) {
         if (n == null || nodes.get(n.id) != n || coveredByModal(n.view)) return;
-        if (n.field != null && n.field.requestFocus()) {
+        if (n.field != null && !n.noFocus && n.field.requestFocus()) {
             EditText field = n.field;
             field.post(() -> ime.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT));
         } else if (focusStop(n) && inFocusScope(n.view)) {
@@ -8646,7 +8646,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     /** Whether n may hold the keyboard focus whatever modal shows. */
     private boolean keyboardStop(Node n) {
-        return nodes.get(n.id) == n && n.view.isShown() && (n.field != null ? n.field.isEnabled() : focusStop(n));
+        return nodes.get(n.id) == n && n.view.isShown() && !n.noFocus && (n.field != null ? n.field.isEnabled() : focusStop(n));
     }
 
     /**
@@ -8689,7 +8689,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     /** Native focus is reported independently of presses; touching a control still focuses no view. */
     private void focusable(Node n) {
-        if (n.field != null) return;
+        if (n.field != null) {
+            boolean allow = !n.noFocus;
+            if (!allow && n.field.hasFocus()) requestFocus();
+            n.field.setFocusable(allow);
+            n.field.setFocusableInTouchMode(allow);
+            return;
+        }
         boolean stop = focusStop(n);
         if (!stop && (n.view.isFocused() || (n.embedded != null || n.goFocuser) && n.view.hasFocus())) requestFocus();
         n.view.setFocusable(stop);

@@ -312,7 +312,7 @@ func (s *surface) tabStops(root js.Value, rootView *view, ancestorDisabled bool,
 				stops = append(stops, v.el)
 			} else if !dis {
 				if v.kind == driver.KindInput {
-					if v.inner.Truthy() && (v.input == nil || v.input.config == nil || !v.input.config.Disabled) {
+					if v.inner.Truthy() && !p.NoFocus && (v.input == nil || v.input.config == nil || !v.input.config.Disabled) {
 						stops = append(stops, v.inner)
 					}
 				} else if !p.ElementsHidden && (p.FocusStop(v.events) || (v.events.Has(driver.EventAccessibilityAction) && v.hasKeyAction())) {

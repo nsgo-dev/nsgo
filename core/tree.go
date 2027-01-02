@@ -520,6 +520,8 @@ const (
 	flagDefaultVS         // n.style.isDefaultViewStyle() is true
 	flagStyleUsesPalette  // n.style.usesPalette() is true
 	flagStyleInheritsText // n.style.hasInheritedFields() is true
+	flagInert             // this region (a leaving Presence branch) makes its subtree inert
+	flagInertSubtree      // inside an inert region: no pointer, focus, keys or assistive tech
 )
 
 // nodeExtra holds rare per-node element payloads and feature state, allocated
@@ -2394,7 +2396,12 @@ func (t *Tree) newNode(kind driver.ViewKind, parent *node, owner *Scope) *node {
 		childrenDirty: true,
 		rtl:           t.rtl,
 	}
-	t.pointersMoved = t.pointerStyled
+	if parent != nil && parent.hasFlag(flagInert|flagInertSubtree) {
+		n.flags |= flagInertSubtree
+		t.pointerStyled, t.pointersMoved = true, true
+	} else {
+		t.pointersMoved = t.pointerStyled
+	}
 	if kind != 0 {
 		t.nodesCreated++
 		if k := len(t.free); k > 0 {
@@ -2602,6 +2609,11 @@ func (t *Tree) markTextResolve(n *node) {
 // carry marks the chains above n again after n moved to another parent,
 // for the marks inside it.
 func (t *Tree) carry(n *node) {
+	inert := n.parent != nil && n.parent.hasFlag(flagInert|flagInertSubtree)
+	if n.hasFlag(flagInertSubtree) != inert {
+		t.syncInertSubtree(n, inert)
+		t.pointerStyled, t.pointersMoved = true, true
+	}
 	if n.unresolved || n.resolveKids {
 		for p := n.parent; p != nil && !p.resolveKids; p = p.parent {
 			p.resolveKids = true
@@ -3617,6 +3629,71 @@ func (t *Tree) focusCrossed(n *node, fn func()) {
 	}
 }
 
+// setInert marks region root as inert (or restores it), propagating
+// flagInertSubtree to its descendants while preserving any nested inert
+// region, touching native views so updated props commit, and scheduling
+// pointer-event and keymap updates.
+func (t *Tree) setInert(root *node, on bool) {
+	if root == nil || root.deleted || root.hasFlag(flagInert) == on {
+		return
+	}
+	if on {
+		root.flags |= flagInert
+	} else {
+		root.flags &^= flagInert
+	}
+	effective := on || root.hasFlag(flagInertSubtree)
+	for _, c := range root.children {
+		t.syncInertSubtree(c, effective)
+	}
+	t.pointerStyled, t.pointersMoved = true, true
+	t.keysChanged, t.changed = true, true
+}
+
+func (t *Tree) syncInertSubtree(n *node, inert bool) {
+	if n == nil || n.deleted {
+		return
+	}
+	if n.hasFlag(flagInertSubtree) != inert {
+		if inert {
+			n.flags |= flagInertSubtree
+			if n.states&(stateHovered|statePressed) != 0 {
+				t.setState(n, stateHovered|statePressed, false)
+			}
+			if t.focusAsked == n {
+				t.focusAsked = nil
+			}
+			if t.modalFocus == n {
+				t.modalFocus = nil
+			}
+			if t.focusNoReveal == n {
+				t.focusNoReveal = nil
+			}
+			if t.pointerLock != nil && t.pointerLock.node == n {
+				t.releasePointer(t.pointerLock, false)
+			}
+			if drag := t.drag; drag != nil {
+				delete(drag.checked, n)
+				if drag.source == n {
+					t.finishViewDrag(false)
+				} else if drag.target == n {
+					drag.target = nil
+				}
+			}
+			t.discardTouch(n)
+		} else {
+			n.flags &^= flagInertSubtree
+		}
+		if n.kind != 0 {
+			t.touch(n)
+		}
+	}
+	childInert := inert || n.hasFlag(flagInert)
+	for _, c := range n.children {
+		t.syncInertSubtree(c, childInert)
+	}
+}
+
 // updatePointerEvents works out what each node mounts of the pointer
 // events of the styles around it, as CSS's none inherits: a node that is
 // none by its own value or the nearest above mounts box-none when a node
@@ -3629,7 +3706,7 @@ func (t *Tree) updatePointerEvents() {
 	}
 	var mark func(n *node, none bool) bool
 	mark = func(n *node, none bool) bool {
-		if n.hoist != nil && n.hoist.closing || n.screen != nil && (n.screen.under || n.screen.leaving) {
+		if n.hasFlag(flagInert) || n.hoist != nil && n.hoist.closing || n.screen != nil && (n.screen.under || n.screen.leaving) {
 			n.pointerNone, n.pointerTarget = true, false
 			return false
 		}
@@ -3652,8 +3729,33 @@ func (t *Tree) updatePointerEvents() {
 		n.pointerTarget = target
 		return target
 	}
-	var apply func(n *node, covered bool)
-	apply = func(n *node, covered bool) {
+	var apply func(n *node, covered, inert bool)
+	apply = func(n *node, covered, inert bool) {
+		if n.hasFlag(flagInert) {
+			inert = true
+		}
+		if inert {
+			// Hoisted overlays/modals and header views mount under another native
+			// parent, so an enclosing native view's PointerEventsNone does not cover them.
+			if n.hoist != nil || n.headerView {
+				covered = false
+			}
+			if n.kind != 0 {
+				v := PointerEventsNone
+				if covered {
+					v = PointerEventsAuto
+				}
+				if n.props.PointerEvents != v {
+					n.ownProps().PointerEvents = v
+					t.touch(n)
+				}
+				covered = true
+			}
+			for _, k := range n.children {
+				apply(k, covered, true)
+			}
+			return
+		}
 		if n.hoist != nil && n.hoist.closing || n.screen != nil && (n.screen.under || n.screen.leaving) {
 			if n.props.PointerEvents != PointerEventsNone {
 				n.ownProps().PointerEvents = PointerEventsNone
@@ -3683,11 +3785,11 @@ func (t *Tree) updatePointerEvents() {
 			t.touch(n)
 		}
 		for _, k := range n.children {
-			apply(k, covered)
+			apply(k, covered, false)
 		}
 	}
 	mark(t.view, false)
-	apply(t.view, false)
+	apply(t.view, false, false)
 }
 
 // restyleGroup restyles the nodes inside group n that follow its states.
@@ -4796,7 +4898,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 	if n == nil || t.inDiscardedScreen(n) {
 		return
 	}
-	if t.inInactiveScreen(n) && ev.Kind != driver.EventBlur &&
+	if (t.inInactiveScreen(n) || n.hasFlag(flagInertSubtree)) && ev.Kind != driver.EventBlur &&
 		ev.Kind != driver.EventLoadStart && ev.Kind != driver.EventProgress &&
 		ev.Kind != driver.EventLoad && ev.Kind != driver.EventLoadEnd && ev.Kind != driver.EventError {
 		return
@@ -5577,7 +5679,7 @@ func (t *Tree) Wheel(ev driver.Event) bool {
 		}
 	}
 	n := t.node(ev.ID)
-	if n == nil || t.inInactiveScreen(n) {
+	if n == nil || t.inInactiveScreen(n) || n.hasFlag(flagInertSubtree) {
 		return false
 	}
 	return t.wheel(n, ev)
@@ -5680,7 +5782,7 @@ func (t *Tree) keyDown(ev driver.Event) bool {
 	}
 	t.observeKeyCode(ev.KeyCode, ev.Text)
 	n := t.node(ev.ID)
-	if n != nil && t.inInactiveScreen(n) {
+	if n != nil && (t.inInactiveScreen(n) || n.hasFlag(flagInertSubtree)) {
 		return false
 	}
 	if n != nil && n.kind == driver.KindInput {
@@ -5740,7 +5842,7 @@ func (t *Tree) passKeyUp(ev driver.Event) {
 func (t *Tree) keyUp(ev driver.Event) {
 	t.holdKey(ev.Text, ev.KeyCode, -1)
 	n := t.node(ev.ID)
-	if n != nil && t.inInactiveScreen(n) {
+	if n != nil && (t.inInactiveScreen(n) || n.hasFlag(flagInertSubtree)) {
 		return
 	}
 	if n != nil && n.kind == driver.KindInput {
@@ -5792,7 +5894,7 @@ func (t *Tree) valueDropEvent(ev driver.Event, includePayload bool) ValueDropEve
 func (t *Tree) mouseButton(ev driver.Event, down bool) {
 	t.holdMouseButton(ev.Button, down)
 	n := t.node(ev.ID)
-	if n == nil || t.inInactiveScreen(n) {
+	if n == nil || t.inInactiveScreen(n) || n.hasFlag(flagInertSubtree) {
 		return
 	}
 	t.activated = n.owner
@@ -6176,7 +6278,7 @@ func (n *node) events() driver.EventMask {
 	bit(driver.EventKeyDown, h.keyDown != nil || h.keyUp != nil)
 	bit(driver.EventSubmitEditing, h.submit != nil || (n.input != nil && n.input.config.Submit() == driver.SubmitBehaviorBlurAndSubmit))
 	bit(driver.EventScroll, h.scroll != nil)
-	bit(driver.EventPressOutside, h.pressOutside != nil && (n.hoist == nil || !n.hoist.closing))
+	bit(driver.EventPressOutside, h.pressOutside != nil && (n.hoist == nil || !n.hoist.closing) && !n.hasFlag(flagInertSubtree))
 	bit(driver.EventContextMenu, h.contextMenu != nil || n.text.hasSpanContextMenu())
 	bit(driver.EventLoadStart, h.loadStart != nil)
 	bit(driver.EventProgress, h.progress != nil)

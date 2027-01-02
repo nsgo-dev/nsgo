@@ -3689,7 +3689,7 @@ func (s *surface) syncTabIndexes() {
 	}
 	s.retab = false
 	for _, v := range s.views {
-		if v == nil || v.tabOff == v.inDisabledView() {
+		if v == nil || v.tabOff == (v.inDisabledView() || v.kind == driver.KindInput && v.viewProps().NoFocus) {
 			continue
 		}
 		v.setTabIndex()
@@ -3700,7 +3700,7 @@ func (s *surface) syncTabIndexes() {
 // Tab stops, and a view the screen reader was moved to focusable.
 func (v *view) setTabIndex() {
 	if v.kind == driver.KindInput {
-		off := v.inDisabledView()
+		off := v.inDisabledView() || v.viewProps().NoFocus
 		if off == v.tabOff {
 			return
 		}

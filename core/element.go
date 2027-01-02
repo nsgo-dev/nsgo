@@ -1070,7 +1070,7 @@ func (r *Ref) TransitionTime() time.Duration {
 
 // Focus moves keyboard focus to a text field, on macOS, Windows and Linux to the page of a web view, or, on desktops, the web, Android and iOS/tvOS, to an enabled pressable or Focusable view. Plain, hidden and NoFocus views and views below a modal do not take focus. Under a confined owner it does only as Scope.Confine allows. It does nothing in unplaced Holder content, with no focus deferred until it is placed again.
 func (r *Ref) Focus() {
-	if r.placed() && r.t.mayMoveFocus(r.n.owner) {
+	if r.placed() && !r.n.hasFlag(flagInertSubtree) && r.t.mayMoveFocus(r.n.owner) {
 		r.t.focusNoReveal = r.n
 		r.t.command(driver.ItemFocus, r.n)
 	}

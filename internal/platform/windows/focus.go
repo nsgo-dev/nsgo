@@ -25,10 +25,10 @@ func (w *window) focusableIn(v, scope *view) bool {
 		return false
 	}
 	if v.field != nil {
-		return v.field.focusable()
+		return !v.viewProps().NoFocus && v.field.focusable()
 	}
 	if v.web != nil {
-		return v.web.focusable()
+		return !v.viewProps().NoFocus && v.web.focusable()
 	}
 	return v.viewProps().FocusStop(v.events)
 }

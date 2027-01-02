@@ -2444,7 +2444,7 @@ IOSSpanProps MenuItem
 IOSViewProps MenuItem
 Image.mountIn Tree.mountImage
 Modal TransitionShader
-Motion.Exit Scope.OnExit
+Motion.Exit Scope.OnExitWith
 NewElementOf enableService
 NewElementOf imageNode
 Ref.LockPointer enableService

@@ -1078,7 +1078,7 @@ func (t *Tree) keyPlacesWanted(wants func(*Scope) bool) *keyPlaces {
 	// walk reports whether n shows.
 	var walk func(n *node, above bool) bool
 	walk = func(n *node, above bool) bool {
-		if n.deleted || n.style.Display == DisplayNone || n.hoist != nil && n.hoist.dismissed ||
+		if n.deleted || n.style.Display == DisplayNone || n.hasFlag(flagInert|flagInertSubtree) || n.hoist != nil && n.hoist.dismissed ||
 			n.screen != nil && (n.screen.under || n.screen.leaving || n.screen.popped) {
 			return false
 		}

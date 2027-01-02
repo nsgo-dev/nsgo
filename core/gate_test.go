@@ -152,7 +152,7 @@ var exempt = map[string][]string{
 	"app-wide downloads are held to unrestricted owners":                                               {"Download", "OnDownloadUpdate"},
 	"the graph, its scopes and what they read": {"Child", "Dispose", "Spare", "Abort", "Disposed", "HasTree", "Cleanup", "Context", "Post", "AfterFunc",
 		"ObserveWork", "BeginWork", "Untrack", "PauseTracking", "Batch", "Effect", "RenderEffect", "Run", "Carry", "FlushStats", "Env", "Theme", "Dark", "Palette", "ResolveColor", "Now", "ResolveImage",
-		"WallTime", "KeyLabel", "Present", "OnExit", "CurrentWindow", "MainWindow", "Quitting", "Hiding", "LaunchAtLogin", "OnNetworkChange", "OnBatteryChange", "OnMemoryPressure"},
+		"WallTime", "KeyLabel", "Present", "OnExit", "OnExitWith", "CurrentWindow", "MainWindow", "Quitting", "Hiding", "LaunchAtLogin", "OnNetworkChange", "OnBatteryChange", "OnMemoryPressure"},
 	"Access itself, Confine, and what ProvideHost, ProvideStorage and ProvideSecrets scope to the owner": {"ProvideAccess", "CheckAccess",
 		"ProvideHost", "HasHost", "HostParams", "OnHostEvent", "ProvideStorage", "Storage", "ProvideSecrets", "Confine"},
 	"the view the code shows and the user's input to it, which no capability holds": {"StartAnimation",

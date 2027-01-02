@@ -95,7 +95,7 @@ motion.Exit(core.FadeOut.Spec())
 core.View{Style: core.Style{Animated: motion.Style()}, Children: content}
 ```
 
-Inside a `core.Presence`, a view plays its exit before it leaves. `core.MotionPresets()` lists them all.
+Inside a `core.Presence` or `core.PresenceOf`, a view plays its exit before it leaves. While a branch leaves it is inert: its views take no pointer events or keyboard focus, any focused field inside it resigns focus, and screen readers skip it. If `When` (or `PresenceOf`'s `Key`) changes back before the exit finishes, that branch returns in place with its state, `cx.Present()` turns true again, `Motion.Exit` moves back to rest from where it currently shows, and late `done` calls from the cancelled exit are ignored. For custom exits that need to animate back on return, register them with `cx.OnExitWith`, which returns a cancel callback run when the branch comes back (`cx.OnExit` also cancels animations and timers started inside it on return). `core.MotionPresets()` lists all presets.
 
 ## Keyframes
 

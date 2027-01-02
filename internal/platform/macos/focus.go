@@ -224,7 +224,7 @@ func (v *view) isDisabledInTree() bool {
 
 func (v *view) isTabStop() bool {
 	if v.input != nil {
-		return !v.input.fs.Config.Disabled && !v.isDisabledInTree() && v.inFocusScope()
+		return !v.viewProps().NoFocus && !v.input.fs.Config.Disabled && !v.isDisabledInTree() && v.inFocusScope()
 	}
 	return v.focusable()
 }
@@ -604,13 +604,13 @@ func (v *view) focus() {
 		return
 	}
 	if v.input != nil {
-		if !v.input.fs.Config.Disabled && !v.isDisabledInTree() {
+		if !v.viewProps().NoFocus && !v.input.fs.Config.Disabled && !v.isDisabledInTree() {
 			v.input.focus()
 		}
 		return
 	}
 	if v.web != nil {
-		if !v.isDisabledInTree() {
+		if !v.viewProps().NoFocus && !v.isDisabledInTree() {
 			v.surface.makeFirstResponder(v.web.View())
 		}
 		return

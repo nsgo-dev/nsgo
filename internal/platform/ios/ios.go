@@ -2865,8 +2865,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 			v.zoomTo(it.Zoom(), it.Animated)
 		case driver.ItemFocus:
 			if v.input != nil {
-				s.clearSelection()
-				v.input.field.Send(selBecomeFirst)
+				if !v.viewProps().NoFocus {
+					s.clearSelection()
+					v.input.field.Send(selBecomeFirst)
+				}
 			} else if v.canTakeTVFocus() {
 				s.focusView(v)
 			}

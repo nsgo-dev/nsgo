@@ -219,7 +219,7 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	t.emitKeyEdgeScrolls()
 	// The user's input let its owner move the focus until what it caused was committed.
 	t.activated = nil
-	if n := t.blurredHidden; n != nil && (t.focus != n || n.deleted || !n.hidden && t.coveredPage(n) == nil) {
+	if n := t.blurredHidden; n != nil && (t.focus != n || n.deleted || !n.hidden && t.coveredPage(n) == nil && !n.hasFlag(flagInertSubtree)) {
 		t.blurredHidden = nil
 	}
 	// Resign the old editor before the platform hides it or focuses its replacement, and any view on a page another covers.
@@ -240,7 +240,7 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 				// The platform gave it the focus late, as from a modal that closed after the push.
 				page.screen.focus = n
 			}
-			if page != nil || n.input != nil && n.hidden {
+			if page != nil || n.hasFlag(flagInertSubtree) || n.input != nil && n.hidden {
 				t.blurredHidden = n
 				t.items = slices.Insert(t.items, 0, driver.MountItem{Kind: driver.ItemBlur, ID: n.id})
 			}
@@ -622,11 +622,16 @@ func (t *Tree) checkCommit(needLayout bool) {
 // shown in the same commit as Scope.SetFontScale takes the new size.
 func (t *Tree) flushCommands() {
 	for _, c := range t.commands {
+		if (c.Kind == driver.ItemFocus || c.Kind == driver.ItemAccessibilityFocus) && c.ID != 0 {
+			if n := t.nodes[c.ID]; n != nil && n.hasFlag(flagInertSubtree) {
+				continue
+			}
+		}
 		if a, ok := c.Payload.(*driver.AlertConfig); ok && c.Kind == driver.ItemAlert {
 			a.FontScale = t.fontScale
 		}
+		t.items = append(t.items, c)
 	}
-	t.items = append(t.items, t.commands...)
 	clear(t.commands)
 	t.commands = t.commands[:0]
 }
@@ -2237,7 +2242,7 @@ func (t *Tree) emitParts(n *node) bool {
 			}
 		}
 	}
-	simpleProps := !t.checking && len(t.tooltips) == 0 &&
+	simpleProps := !t.checking && len(t.tooltips) == 0 && !n.hasFlag(flagInertSubtree) &&
 		(n.nodeExtra == &zeroExtra || n.appearance == 0 && n.hoist == nil && n.input == nil && n.native == nil && n.responder == nil && n.tip == nil && n.labels == nil && n.tooltipDescription == "" && !n.yielded &&
 			(n.screen == nil || !n.screen.under && !n.screen.leaving)) &&
 		n.props.Appearance == 0 &&

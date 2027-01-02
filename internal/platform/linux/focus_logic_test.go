@@ -72,6 +72,7 @@ func TestViewCanFocusStop(t *testing.T) {
 		{"no-focus explicit", driver.KindView, driver.ViewProps{NoFocus: true, Focusable: true}, 0, false, false},
 		{"label-only press", driver.KindText, driver.ViewProps{LabelPress: true, NoFocus: true}, press, false, false},
 		{"enabled input", driver.KindInput, driver.ViewProps{}, 0, false, true},
+		{"no-focus input", driver.KindInput, driver.ViewProps{NoFocus: true}, 0, false, false},
 		{"input disabled by view props", driver.KindInput, driver.ViewProps{Disabled: true}, 0, false, false},
 		{"input disabled by config", driver.KindInput, driver.ViewProps{}, 0, true, false},
 	}

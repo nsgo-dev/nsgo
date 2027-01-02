@@ -1771,7 +1771,7 @@ func (t *Tree) peek(stack, below *node) {
 
 func topModal(host *node) *node {
 	for _, n := range slices.Backward(host.hosted) {
-		if !n.deleted && n.kind == driver.KindModal && !n.hoist.dismissed && !hiddenIn(n) {
+		if !n.deleted && n.kind == driver.KindModal && !n.hoist.dismissed && !hiddenIn(n) && !n.hasFlag(flagInertSubtree) {
 			return n
 		}
 	}
@@ -1824,13 +1824,13 @@ func (t *Tree) shownIn(n *node) *node {
 // listensForCancel reports whether overlay n hears back: it is shown, not
 // closing, and listens, and the focus is within its owner if Confine confined it.
 func (t *Tree) listensForCancel(n *node) bool {
-	return !n.deleted && n.h.cancel != nil && !hiddenIn(n) && (n.hoist == nil || !n.hoist.closing) && t.focusWithin(confinement(n.owner))
+	return !n.deleted && n.h.cancel != nil && !hiddenIn(n) && !n.hasFlag(flagInertSubtree) && (n.hoist == nil || !n.hoist.closing) && t.focusWithin(confinement(n.owner))
 }
 
 // pressOutside reports a press outside overlay n unless it is closing, the press goes on the double click that opened it, or the
 // press landed on its anchor or on what takes presses in a non-closing overlay above it.
 func (t *Tree) pressOutside(n *node, at Point) {
-	if n.h.pressOutside == nil || hiddenIn(n) || n.hoist.closing || t.pressCarried(n) {
+	if n.h.pressOutside == nil || hiddenIn(n) || n.hasFlag(flagInertSubtree) || n.hoist.closing || t.pressCarried(n) {
 		return
 	}
 	// Its anchor's whole box, what a press on it reaches.
@@ -1845,7 +1845,7 @@ func (t *Tree) pressOutside(n *node, at Point) {
 				above = true
 				continue
 			}
-			if above && !o.deleted && !o.hidden && !o.hoist.closing && t.takes(o, at) {
+			if above && !o.deleted && !o.hidden && !o.hasFlag(flagInertSubtree) && !o.hoist.closing && t.takes(o, at) {
 				return
 			}
 		}

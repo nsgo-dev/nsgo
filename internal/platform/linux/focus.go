@@ -438,7 +438,7 @@ func (w *window) tabFrom(cur *view, back bool, dir driver.NativeFocusDirection) 
 			stops = append(stops, tabStop{view: v})
 		}
 		// Canvas parts have GTK widgets but are not children in the view tree.
-		if len(v.parts) > 0 && w.reachableIn(v, modalScope) {
+		if len(v.parts) > 0 && w.reachableIn(v, modalScope) && !v.viewProps().ElementsHidden && !v.viewProps().NoFocus {
 			for i := range v.parts {
 				if v.parts[i].node.EffectiveActions() != 0 {
 					stops = append(stops, tabStop{v, &v.parts[i]})

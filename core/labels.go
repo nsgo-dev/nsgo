@@ -155,7 +155,7 @@ func (t *Tree) labelMounted(n *node) bool {
 
 func labelVisible(n *node) bool {
 	for p := n; p != nil; p = p.parent {
-		if p.deleted || p.style.Display == DisplayNone || p.style.Visibility == VisibilityHidden || p.props.ElementsHidden || p.hoist != nil && p.hoist.dismissed {
+		if p.deleted || p.style.Display == DisplayNone || p.style.Visibility == VisibilityHidden || p.props.ElementsHidden || p.hasFlag(flagInert|flagInertSubtree) || p.hoist != nil && p.hoist.dismissed {
 			return false
 		}
 	}

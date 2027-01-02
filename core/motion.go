@@ -377,10 +377,122 @@ func (m *Motion) Play(spec MotionSpec, done func(finished bool)) *AnimationRun {
 }
 
 // Exit plays spec as the motion's view leaves the Presence branch it is
-// in (Scope.OnExit), which keeps the view until spec ends: a sheet or a
-// toast built with an exit leaves with it, whatever removes it.
+// in (Scope.OnExitWith), which keeps the view until spec ends: a sheet or a
+// toast built with an exit leaves with it, whatever removes it. If the
+// branch comes back before spec ends, the exit stops and each track moves
+// back to its resting value from where it currently shows.
 func (m *Motion) Exit(spec MotionSpec) {
-	m.cx.OnExit(func(done func()) { m.Play(spec, func(bool) { done() }) })
+	m.cx.OnExitWith(func(done func()) func() {
+		run := m.playExit(spec, func(bool) { done() })
+		return func() {
+			run.Stop()
+			m.playReturn(spec)
+		}
+	})
+}
+
+// exitIteration is iteration starting from v's current value instead of
+// jumping to the 0-offset stop, so an exit begun mid-enter or mid-return
+// moves smoothly from where the view shows.
+func exitIteration(v *AnimatedValue, stops []resolvedStop, t KeyframeTiming, backwards bool) *Animation {
+	if t.Delay > 0 || (t.Iterations != 0 && t.Iterations != 1) || len(stops) < 2 {
+		return ValueKeyframes(v, t, stopsToKeyframes(stops)...)
+	}
+	d := t.Duration
+	if d <= 0 {
+		d = 300 * time.Millisecond
+	}
+	type oriented struct {
+		offset, value float64
+		easing        Easing
+	}
+	var frames []oriented
+	if backwards {
+		for i, stop := range slices.Backward(stops) {
+			e := t.Easing
+			if i > 0 {
+				e = easingOr(stops[i-1].easing, t.Easing).Reversed()
+			}
+			frames = append(frames, oriented{1 - stop.offset, stop.value, e})
+		}
+	} else {
+		for _, s := range stops {
+			frames = append(frames, oriented{s.offset, s.value, easingOr(s.easing, t.Easing)})
+		}
+	}
+	if len(frames) < 2 || frames[0].offset != 0 {
+		return iteration(v, stops, KeyframeTiming{Duration: d, Delay: t.Delay, Easing: t.Easing, Iterations: t.Iterations, Direction: t.Direction}, backwards)
+	}
+	timing := func(to float64, fraction float64, e Easing) *Animation {
+		return &Animation{Kind: AnimationTiming, Value: v.id, To: to,
+			Timing: TimingConfig{Duration: time.Duration(fraction * float64(d)), Easing: e}}
+	}
+	steps := make([]*Animation, 0, len(frames))
+	for i := 1; i < len(frames); i++ {
+		steps = append(steps, timing(frames[i].value, frames[i].offset-frames[i-1].offset, frames[i-1].easing))
+	}
+	if last := frames[len(frames)-1].offset; last < 1 {
+		steps = append(steps, Delay(time.Duration((1-last)*float64(d))))
+	}
+	if len(steps) == 1 {
+		return steps[0]
+	}
+	return Sequence(steps...)
+}
+
+func stopsToKeyframes(stops []resolvedStop) []KeyframeStop {
+	out := make([]KeyframeStop, len(stops))
+	for i, s := range stops {
+		out[i] = KeyframeStop{Value: s.value, offset: s.offset, placed: true, easing: s.easing}
+	}
+	return out
+}
+
+func (m *Motion) playExit(spec MotionSpec, done func(finished bool)) *AnimationRun {
+	reduced := m.cx.Env().reduce.GetUntracked()
+	if reduced {
+		return m.cx.StartAnimation(m.Animation(spec, true), done)
+	}
+	var steps []*Animation
+	backwards := spec.Timing.Direction.reversed(0)
+	for _, tr := range spec.Tracks {
+		if tr.Channel >= motionChannels {
+			continue
+		}
+		v := m.values[tr.Channel]
+		if spec.Timing.Delay > 0 || (spec.Timing.Iterations != 0 && spec.Timing.Iterations != 1) || len(tr.Stops) < 2 {
+			steps = append(steps, ValueKeyframes(v, spec.Timing, tr.Stops...))
+			continue
+		}
+		steps = append(steps, exitIteration(v, resolveStops(tr.Stops), spec.Timing, backwards))
+	}
+	return m.cx.StartAnimation(Parallel(steps...), done)
+}
+
+func (m *Motion) playReturn(spec MotionSpec) *AnimationRun {
+	reduced := m.cx.Env().reduce.GetUntracked()
+	d := spec.Timing.Duration
+	if d <= 0 {
+		d = 300 * time.Millisecond
+	}
+	e := spec.Timing.Easing.Reversed()
+	var steps []*Animation
+	for _, tr := range spec.Tracks {
+		if tr.Channel >= motionChannels {
+			continue
+		}
+		v := m.values[tr.Channel]
+		rest := tr.Channel.identity()
+		if start, _, ok := keyframeEnds(tr.Stops, spec.Timing); ok {
+			rest = start
+		}
+		if reduced {
+			steps = append(steps, jump(v, rest))
+		} else {
+			steps = append(steps, Timing(v, rest, TimingConfig{Duration: d, Easing: e}))
+		}
+	}
+	return m.cx.StartAnimation(Parallel(steps...), nil)
 }
 
 // MotionKind is what a preset is for.

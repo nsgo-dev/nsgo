@@ -81,7 +81,7 @@ func activeFocusScope[N focusTreeNode[N]](root N) N {
 // focus scope is a keyboard Tab stop.
 func viewCanFocusStop(kind driver.ViewKind, props *driver.ViewProps, events driver.EventMask, inputDisabled bool) bool {
 	if kind == driver.KindInput {
-		return !props.Disabled && !inputDisabled
+		return !props.Disabled && !props.NoFocus && !inputDisabled
 	}
 	return props.FocusStop(events)
 }
