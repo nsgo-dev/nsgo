@@ -208,6 +208,9 @@ func (t *Tree) dispatchNative(n *node, ev driver.Event) bool {
 	nn := n.native
 	switch ev.Kind {
 	case driver.EventNative:
+		if nn.component == driver.ButtonComponent && ev.Text == "press" {
+			t.activated = n.owner
+		}
 		if nn.event != nil {
 			t.within(n.owner, func() { nn.event(ev.Text, ev.Data) })
 		}

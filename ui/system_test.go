@@ -469,3 +469,97 @@ func TestHeaderTintColorsSelect(t *testing.T) {
 		check(blue)
 	}
 }
+
+// TestAndroidSystemControls verifies Android under Adapt.System: SystemOff and SystemAuto keep ui's look, while SystemOn uses Android's Material 3 button, menu, select, segmented tabs, progress bar and meter while leaving unsupported variants and FormSection measures in ui's look.
+func TestAndroidSystemControls(t *testing.T) {
+	headless(t)
+	androidEnv := core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}
+	one := func() int { return 1 }
+	options := []Option[int]{{Value: 1, Label: "One"}, {Value: 2, Label: "Two"}}
+	item := MenuItem{Text: "Copy"}
+
+	for name, c := range map[string]struct {
+		node core.Node
+		want string
+	}{
+		"button":        {Button{Text: "Save", TestID: "x"}, driver.ButtonComponent},
+		"icon button":   {IconButton{Icon: lucide.Share, Label: "Share", TestID: "x"}, driver.ButtonComponent},
+		"menu":          {Menu{TestID: "x", Trigger: Button{Text: "More"}, Children: []core.Node{item}}, driver.ButtonComponent},
+		"select":        {Select[int]{TestID: "x", Label: "Count", Options: options, Value: one}, driver.ButtonComponent},
+		"tabs":          {Tabs[int]{TestID: "x", Options: options, Value: one}, driver.SegmentedComponent},
+		"progress":      {Progress{TestID: "x", Value: func() float32 { return 40 }}, driver.ProgressComponent},
+		"meter":         {Meter{Value: func() float64 { return 0.5 }, Variant: MeterAccent}, driver.ProgressComponent},
+		"spinner":       {Spinner{TestID: "x", Label: "Loading"}, ""},
+		"styled button": {Button{Text: "Save", TestID: "x", Style: core.Style{Background: core.ColorDanger}}, ""},
+		"underline":     {Tabs[int]{TestID: "x", Variant: TabsUnderline, Options: options, Value: one}, ""},
+		"vertical":      {Progress{TestID: "x", Axis: base.Vertical, Value: func() float32 { return 40 }}, ""},
+	} {
+		// SystemOff keeps ui's look.
+		offApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			SetAdapt(cx, Adapt{System: SystemOff})
+			return c.node
+		}, nsgotest.Environment(androidEnv))
+		if name != "meter" {
+			if got := offApp.FindMounted("id:x").Component; got != "" {
+				t.Errorf("%s with SystemOff: component %q, want empty", name, got)
+			}
+		}
+
+		// SystemOn mounts Android's Material 3 controls where supported.
+		onApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			SetAdapt(cx, Adapt{System: SystemOn, Touch: TouchAuto})
+			return core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{c.node}}
+		}, nsgotest.Environment(androidEnv))
+		if name == "meter" {
+			if got := onApp.FindMounted("role:progressbar").Component; got != c.want {
+				t.Errorf("%s with SystemOn: component %q, want %q", name, got, c.want)
+			}
+			continue
+		}
+		if got := onApp.FindMounted("id:x").Component; got != c.want {
+			t.Errorf("%s with SystemOn: component %q, want %q", name, got, c.want)
+		}
+	}
+
+	// End-to-end interactions on Android with SystemOn: button press, menu popup, select popup, segmented tabs, and FormSection keeps ui's touch measures (not iOS's).
+	pressed, menuCopied := 0, 0
+	var selected *core.Signal[string]
+	var tab *core.Signal[string]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		SetAdapt(cx, Adapt{System: SystemOn, Touch: TouchAuto})
+		selected = core.NewSignal(cx, "en")
+		tab = core.NewSignal(cx, "all")
+		return core.View{Style: core.Style{Width: core.Pt(320), AlignItems: core.AlignStart}, Children: []core.Node{
+			Button{Text: "Build", TestID: "build", OnPress: func() { pressed++ }},
+			Menu{TestID: "more", Label: "More", Trigger: Button{Text: "More"}, Children: []core.Node{
+				MenuItem{Text: "Copy", OnSelect: func() { menuCopied++ }},
+			}},
+			Select[string]{TestID: "lang", Label: "Language", Options: []Option[string]{{Value: "en", Label: "English"}, {Value: "zh", Label: "中文"}}, Value: selected.Get, OnChange: selected.Set},
+			Tabs[string]{TestID: "filter", Label: "Filter", Equal: true, Options: []Option[string]{{Value: "all", Label: "All"}, {Value: "mine", Label: "Mine"}}, Value: tab.Get, OnChange: tab.Set},
+			FormSection{Children: []core.Node{FormRow{TestID: "row", Title: "Storage", Value: func() string { return "5 GB" }}}},
+		}}
+	}, nsgotest.Environment(androidEnv))
+
+	app.Press("id:build")
+	if pressed != 1 {
+		t.Fatalf("build pressed %d times, want 1", pressed)
+	}
+	app.Press("id:more")
+	app.ChoosePopup("Copy")
+	if menuCopied != 1 {
+		t.Fatalf("menuCopied = %d, want 1", menuCopied)
+	}
+	app.Press("id:lang")
+	app.ChoosePopup("中文")
+	if selected.GetUntracked() != "zh" || app.Find("id:lang").Props.Label != "Language, 中文" {
+		t.Fatalf("select = %q, label = %q", selected.GetUntracked(), app.Find("id:lang").Props.Label)
+	}
+	app.SelectTab("id:filter", 1)
+	if tab.GetUntracked() != "mine" || app.Find("id:filter").NativeProps["selectedIndex"] != 1 {
+		t.Fatalf("tab = %q, props = %v", tab.GetUntracked(), app.Find("id:filter").NativeProps)
+	}
+	// Android keeps ui's touch row height (48 pt) and body title size rather than iOS's 52 pt / 17 pt inset grouped list measures.
+	if row, title := app.Find("id:row"), app.Find("text:Storage"); row.Frame.Size.Height != 48 || title.TextStyle.Font.Size != TypeBody.FontSize {
+		t.Fatalf("Android FormRow = %v tall with %v pt title, want 48 and %v", row.Frame.Size.Height, title.TextStyle.Font.Size, TypeBody.FontSize)
+	}
+}

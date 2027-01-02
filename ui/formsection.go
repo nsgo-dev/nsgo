@@ -179,7 +179,7 @@ var (
 // formMeasuresOf are the measures of the sections in cx: ui's, taller in the touch form (SetAdapt), or iOS's under Adapt.System.
 func formMeasuresOf(cx *core.Scope) *formMeasures {
 	switch {
-	case systemControls(cx) && core.Untracked(cx, func() bool { return core.SystemButtonAvailable(cx) }):
+	case systemControls(cx) && core.Untracked(cx, func() bool { return core.SystemListAvailable(cx) }):
 		if v := core.Untracked(cx, cx.Env().OSVersion); v.Major != 0 && v.Major < 26 {
 			return &formIOS18
 		}

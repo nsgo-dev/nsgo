@@ -28,10 +28,12 @@ func schemePalette(p *Palette, s ColorScheme, dark bool) {
 		"inset": s.SurfaceContainer, "raised": raised, "field": field, "fieldBorder": s.Outline,
 		"line": text.Faded(0.12), "faint": text.Faded(0.38), "accentFill": s.Primary, "accentContainer": s.PrimaryContainer,
 		"light": text, "onLight": s.Surface, "track": text.Faded(track), "code": text,
-		// The system's tab bar and switch, as Material 3 colors them.
+		// The system's tab bar, switch and Material 3 controls, as Material 3 colors them.
 		"tabBarBackground": s.SurfaceContainer, "tabBarIdle": s.OnSurfaceVariant,
 		"tabBarSelected": s.OnSecondaryContainer, "tabBarIndicator": s.SecondaryContainer,
 		"switchTrackOff": s.SurfaceContainerHighest, "switchThumbOff": s.Outline,
+		"systemContainer": s.SecondaryContainer, "systemOnContainer": s.OnSecondaryContainer,
+		"systemOutline": s.Outline,
 		// shadcn/ui's tokens.
 		"foreground": text, "card": s.SurfaceContainerLow, "card-foreground": text,
 		"popover": s.SurfaceContainer, "popover-foreground": text,

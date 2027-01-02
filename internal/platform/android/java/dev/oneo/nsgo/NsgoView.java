@@ -3577,14 +3577,21 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         engine.write(Protocol.FOLDER_REPLY, bytes.toByteArray());
     }
 
-    /** Selects a tab through the same click listener as a tap. */
+    /** Selects a tab or segment through the same click listener as a tap. */
     void selectTestTab(int id, int index) {
         Node n = nodes.get(id);
-        if (n == null || n.embedded == null || !(n.embedded.view instanceof TabBar bar)) {
+        if (n == null || n.embedded == null) {
             throw new IllegalArgumentException("view " + id + " has no native tab bar");
         }
-        View item = bar.getChildAt(index);
-        if (item == null || !item.performClick()) {
+        View item;
+        if (n.embedded.view instanceof TabBar bar) {
+            item = bar.getChildAt(index);
+        } else if (n.embedded.view instanceof SegmentedButton seg) {
+            item = seg.segmentAt(index);
+        } else {
+            throw new IllegalArgumentException("view " + id + " has no native tab bar or segmented control");
+        }
+        if (item == null || !item.isEnabled() || !item.performClick()) {
             throw new IllegalArgumentException("view " + id + " has no selectable tab at index " + index);
         }
     }
@@ -7666,6 +7673,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             }
             if (n.embedded != null) {
                 n.children.addView(n.embedded.view, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+                if (n.embedded.view instanceof SystemControl) {
+                    adoptSystemControlAccessibility(n);
+                }
             }
         }
         for (int i = 0, count = in.readInt(); i < count; i++) {
@@ -9602,6 +9612,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             default:
                 n.children = (ViewGroup) view;
         }
+        installAccessibilityDelegate(n);
+        nodes.put(id, n);
+        return n;
+    }
+
+    private void installAccessibilityDelegate(Node n) {
         n.accessible().setAccessibilityDelegate(new View.AccessibilityDelegate() {
             @Override
             public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
@@ -9633,8 +9649,21 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 return super.performAccessibilityAction(host, action, args);
             }
         });
-        nodes.put(id, n);
-        return n;
+    }
+
+    /** Moves accessibility metadata from a native node's wrapper view onto its embedded SystemControl. */
+    private void adoptSystemControlAccessibility(Node n) {
+        n.view.setAccessibilityDelegate(null);
+        n.view.setContentDescription(null);
+        n.view.setTag(null);
+        n.view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        View control = n.accessible();
+        installAccessibilityDelegate(n);
+        control.setTag(n.testID.isEmpty() ? null : n.testID);
+        ((SystemControl) control).setHostDisabled(n.disabled);
+        n.described = null;
+        describe(n);
+        importance(n);
     }
 
     private InputField field(Node n) {
@@ -10417,14 +10446,18 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             tn.continuesText = continuesText;
         }
         View view = n.accessible();
-        // A text field's ItemInput enables it.
+        // A text field's ItemInput enables it, and SystemControl combines its own disabled prop with host disabled.
         if (n.field == null) {
             if (n.disabled && n.touching) endPress(n);
             if (n.disabled && n == scrollPressTarget) {
                 lastPressID = 0;
                 cancelScrollPress(true);
             }
-            view.setEnabled(!n.disabled);
+            if (view instanceof SystemControl) {
+                ((SystemControl) view).setHostDisabled(n.disabled);
+            } else {
+                view.setEnabled(!n.disabled);
+            }
         }
         // Nothing in a disabled view takes the keyboard focus, as core drops its presses.
         if (n.view instanceof ViewGroup) {
@@ -13168,9 +13201,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             return has(Protocol.EVENT_PAN) || has(Protocol.EVENT_PINCH) || has(Protocol.EVENT_ROTATION);
         }
 
-        /** The view assistive technology sees: an input's text field, else the view. */
+        /** The view assistive technology sees: an input's text field, a system control, else the view. */
         View accessible() {
-            return field != null ? field : view;
+            if (field != null) return field;
+            if (embedded != null && embedded.view instanceof SystemControl) return embedded.view;
+            return view;
         }
     }
 }

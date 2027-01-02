@@ -117,11 +117,19 @@ func (s *surface) configureNative(key nativeKey, c *driver.NativeConfig) nativeI
 		v = &nativeView{}
 		s.natives[key] = v
 		factory := s.components[c.Component]
-		if factory == nil && c.Component == driver.TabBarComponent {
-			factory = s.newTabBar
-		}
-		if factory == nil && c.Component == driver.SwitchComponent {
-			factory = newSystemSwitch
+		if factory == nil {
+			switch c.Component {
+			case driver.TabBarComponent:
+				factory = s.newTabBar
+			case driver.SwitchComponent:
+				factory = newSystemSwitch
+			case driver.ButtonComponent:
+				factory = s.newSystemButton
+			case driver.SegmentedComponent:
+				factory = s.newSystemSegmented
+			case driver.ProgressComponent:
+				factory = newSystemProgress
+			}
 		}
 		if factory == nil {
 			// The host's, if Java has one of the name.

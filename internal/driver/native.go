@@ -263,16 +263,16 @@ const TabBarComponent = "nsgo/tab-bar"
 // SplitViewComponent is the native component iOS and macOS register for base.SplitView: a UISplitViewController on iOS or an NSSplitViewController on macOS whose columns are the views its props "sidebar", "content" (0 for two columns) and "detail" name (NodeIDs, from core's *Ref props), each laid out where the split's last "layout" event put it. Its other props are "visibility" ("all", "doubleColumn" or "detailOnly"), "revision", a number bumped to show "visibility" again over what the user showed, "compact", whether the split collapses into one column, "showSidebarLabel" and "hideSidebarLabel", what its sidebar toggle says, and "sidebarWidth" and "contentWidth", each nil or []float64{min, ideal, max} with 0 for an unset bound. It emits "layout" with a map of "sidebar", "content" and "detail" to []float64{x, y, width, height} in the view's points, "visibility" with the name of what the user or the system showed, and "compactColumn" with the index of the column the user went back to in the collapsed split (0 the sidebar).
 const SplitViewComponent = "nsgo/split-view"
 
-// SwitchComponent is the native component macOS and iOS register for
-// core.SystemSwitch: NSSwitch or UISwitch. Its props are "checked",
-// "disabled" and "size" ("small" or "large", which only macOS has); it
-// emits "change" with the value the user chose.
+// SwitchComponent is the native component macOS, iOS and Android register for
+// core.SystemSwitch: NSSwitch, UISwitch or Material 3's framework switch. Its
+// props are "checked", "disabled" and "size" ("small" or "large"), plus
+// Android's palette colors; it emits "change" with the value the user chose.
 const SwitchComponent = "nsgo/switch"
 
-// ButtonComponent is the native component iOS registers for core.SystemButton: a UIButton. Its props are "title", "icon" (a MenuIcon), "variant" ("glass", "prominent" or "plain"), "tint" and, for a prominent one, "onTint" (Colors), "size" ("small" or "large"), "disabled", "busy", "popUp", "alignStart" and "fontScale", whose change has it measured again; ItemViewMenu gives it its menu. It emits "press".
+// ButtonComponent is the native component iOS and Android register for core.SystemButton: a UIButton on iOS or a Material 3 button on Android. Its props are "title", "icon" (a MenuIcon), "symbol", "variant" ("glass", "prominent" or "plain"), "tint" and, for a prominent one, "onTint" (Colors), "size" ("small" or "large"), "disabled", "busy", "popUp", "alignStart", "flushEnd", "semibold" and "fontScale", whose change has it measured again, plus Android's appearance and tonal container colors; ItemViewMenu gives iOS's its menu, and Android opens a popup menu on press. It emits "press".
 const ButtonComponent = "nsgo/button"
 
-// SegmentedComponent is the native component iOS registers for core.SystemSegmented: a UISegmentedControl. Its props are "items" ([]SegmentItem), "selectedIndex" (negative for none), "disabled" and "fontScale", as ButtonComponent's; it emits "change" with the index the user chose, an int.
+// SegmentedComponent is the native component iOS and Android register for core.SystemSegmented: a UISegmentedControl on iOS or a Material 3 segmented button on Android. Its props are "items" ([]SegmentItem), "selectedIndex" (negative for none), "disabled" and "fontScale", as ButtonComponent's, plus Android's appearance and palette colors; it emits "change" with the index the user chose, an int.
 const SegmentedComponent = "nsgo/segmented"
 
 // SegmentItem is a choice of a SegmentedComponent: its Title, or without one its Icon.
@@ -282,7 +282,7 @@ type SegmentItem struct {
 	Disabled bool
 }
 
-// ProgressComponent is the native component iOS registers for core.SystemProgress: a UIProgressView. Its props are "value", from 0 to 1, and "tint", a Color.
+// ProgressComponent is the native component iOS and Android register for core.SystemProgress: a UIProgressView on iOS or a Material 3 linear progress indicator on Android. Its props are "value", from 0 to 1, and "tint", a Color, plus Android's appearance and track color.
 const ProgressComponent = "nsgo/progress"
 
 // SpinnerComponent is the native component iOS registers for core.SystemSpinner: a UIActivityIndicatorView. Its props are "size" ("large", else the regular one) and "tint", a Color, the system's gray when 0.

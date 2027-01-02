@@ -11,11 +11,12 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.CompoundButton;
 
 /** Material 3 switch drawn with framework primitives, in the colors of the app's palette that core.SystemSwitch sends, else Material 3's baseline. */
-public final class Switch extends CompoundButton {
+public final class Switch extends CompoundButton implements SystemControl {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float density;
     private final RectF track = new RectF();
     private boolean updating, toggling;
+    private boolean propDisabled, hostDisabled;
     private String size = "";
     /** The app's colors as ARGB, 0 for the baseline's. */
     private int trackColor, thumbColor, offTrackColor, offThumbColor;
@@ -64,7 +65,14 @@ public final class Switch extends CompoundButton {
     }
 
     public void setDisabled(boolean disabled) {
-        setEnabled(!disabled);
+        propDisabled = disabled;
+        setEnabled(!(propDisabled || hostDisabled));
+    }
+
+    @Override
+    public void setHostDisabled(boolean disabled) {
+        hostDisabled = disabled;
+        setEnabled(!(propDisabled || hostDisabled));
     }
 
     public void setTrack(long argb) { trackColor = (int) argb; invalidate(); }

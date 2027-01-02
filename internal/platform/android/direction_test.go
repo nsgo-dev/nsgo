@@ -27,6 +27,7 @@ func TestSwitchMirrorsInRTLJava(t *testing.T) {
 		filepath.Join(stubs, "android", "view", "View.java"),
 		filepath.Join(stubs, "android", "view", "accessibility", "AccessibilityNodeInfo.java"),
 		filepath.Join(stubs, "android", "widget", "CompoundButton.java"),
+		filepath.Join("java", "dev", "oneo", "nsgo", "SystemControl.java"),
 		filepath.Join("java", "dev", "oneo", "nsgo", "Switch.java"),
 		filepath.Join(stubs, "dev", "oneo", "nsgo", "SwitchDirectionCheck.java"),
 	}
