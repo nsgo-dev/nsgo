@@ -136,6 +136,8 @@ func TestJavaHandshakeConstantsMatchGo(t *testing.T) {
 	checkBit("FEAT_CANVAS_DITHER", featCanvasDither)
 	checkInt("DRAW_DITHER", uint32(drawDither))
 	checkBit("FEAT_ACCESSIBILITY_POSITION", featAccessibilityPosition)
+	checkBit("FEAT_BATCH_ACK", featBatchAck)
+	checkInt("BATCH_APPLIED", 66)
 	checkInt("NOTIFICATION_PERMISSION", uint32(notificationPermission))
 	checkInt("NOTIFICATION_ASK", uint32(notificationAsk))
 	checkInt("NOTIFICATION_CLOSE", uint32(notificationClose))
@@ -475,16 +477,33 @@ func TestAndroidHandshakeAndMultiSurfaceLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MultiSurfaceLifecycleCheck: %v\n%s", err, out)
 	}
-	// Protocol.notificationAnswer, as Go reads it.
-	_, line, _ := strings.Cut(string(out), "answer ")
-	answer, err := hex.DecodeString(strings.TrimSpace(line))
-	if err != nil {
-		t.Fatalf("%v in %q", err, out)
+	// Protocol.notificationAnswer and Protocol.encodeBatchApplied, as Go reads them.
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if hexStr, ok := strings.CutPrefix(line, "answer "); ok {
+			answer, err := hex.DecodeString(strings.TrimSpace(hexStr))
+			if err != nil {
+				t.Fatalf("%v in %q", err, out)
+			}
+			r := reader{buf: answer}
+			surface, ev, _, generation := readEvent(&r, nil)
+			if surface != 7 || ev.Kind != driver.EventNotification || ev.ID != 0 || ev.Count != 8 || ev.Index != 2 || !ev.Finished || generation != 0 || len(r.buf) != 0 {
+				t.Errorf("a notification's answer reads as surface %d, generation %d, %+v with %d bytes left", surface, generation, ev, len(r.buf))
+			}
+		}
+		if hexStr, ok := strings.CutPrefix(line, "batch-ack "); ok {
+			raw, err := hex.DecodeString(strings.TrimSpace(hexStr))
+			if err != nil {
+				t.Fatalf("%v in %q", err, out)
+			}
+			r := reader{buf: raw}
+			surface, seq := r.u32(), r.u64()
+			if surface != surfaceClientBase+3 || seq != 0x0102030405060708 || len(r.buf) != 0 {
+				t.Errorf("encodeBatchApplied reads as surface %#x seq %#x with %d bytes left", surface, seq, len(r.buf))
+			}
+		}
 	}
-	r := reader{buf: answer}
-	surface, ev, _, generation := readEvent(&r, nil)
-	if surface != 7 || ev.Kind != driver.EventNotification || ev.ID != 0 || ev.Count != 8 || ev.Index != 2 || !ev.Finished || generation != 0 || len(r.buf) != 0 {
-		t.Errorf("a notification's answer reads as surface %d, generation %d, %+v with %d bytes left", surface, generation, ev, len(r.buf))
+	if !strings.Contains(string(out), "answer ") || !strings.Contains(string(out), "batch-ack ") {
+		t.Fatalf("MultiSurfaceLifecycleCheck output missing wire probes: %q", out)
 	}
 }
 

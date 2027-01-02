@@ -231,6 +231,7 @@ func (s *surface) forget(o *overlay) {
 	}
 	s.omu.Unlock()
 	s.fence.end(o.view.id)
+	o.view.clearUnapplied()
 	s.shown.forgetSurface(o.view.id)
 	s.dropTextSurface(o.view.id)
 	for id, v := range o.view.images {
@@ -280,6 +281,7 @@ func (s *surface) resetTreeView(v *treeView, id uint32, generation uint64) {
 	v.canvasPixels, v.shaderPixels, v.webs = nil, nil, nil
 	v.defaultsSent = false
 	v.detached.Store(false)
+	v.collectUnapplied()
 	if id == 0 {
 		s.frameWanted.Store(false)
 	}

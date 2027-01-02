@@ -49,12 +49,15 @@ public final class MultiSurfaceLifecycleCheck {
         unroutedRequestsAnswerWithErrorWhenNoRecipient();
         multiSurfaceRoutingIsolationAndReplacement();
         replacementViewGenerationFencing();
+        batchAckAcrossRecreation();
         servicesAnswerWithoutASurface();
         oneTimeRequestsAndDiscoveryWithoutASurface();
         promptsAnswerOnceWhateverTheViewsDo();
         servicesEndWithTheEngine();
-        // For TestAndroidHandshakeAndMultiSurfaceLifecycle, which reads it as Go does.
+        // For TestAndroidHandshakeAndMultiSurfaceLifecycle, which reads them as Go does.
         System.out.println("answer " + java.util.HexFormat.of().formatHex(Protocol.notificationAnswer(7, 8, 2, true)));
+        System.out.println("batch-ack " + java.util.HexFormat.of().formatHex(
+                Protocol.encodeBatchApplied(Protocol.SURFACE_CLIENT_BASE + 3, 0x0102030405060708L)));
     }
 
     /** Matching v2 handshake exchanges engineID, negotiates v2, intersects features, and enables bulk. */
@@ -700,6 +703,119 @@ public final class MultiSurfaceLifecycleCheck {
         check(!newView.reset(g1) && !newView.reset(g2), "stale reset unlocked replacement view");
         check(newView.reset(g3) && newView.permits(g3), "matching reset did not unlock replacement view");
         check(!newView.permits(g1) && !newView.permits(g2), "stale generations permitted after reset");
+    }
+
+    /**
+     * Issue #7788: verifies that a mixed batch dropped by ViewAttachment across
+     * Activity recreation does not emit BATCH_APPLIED, while the remounted batch
+     * after EXT_SURFACE_RESET emits BATCH_APPLIED with the surface ID and sequence.
+     */
+    private static void batchAckAcrossRecreation() throws Exception {
+        PipedOutputStream toEngine = new PipedOutputStream();
+        PipedInputStream engineIn = new PipedInputStream(toEngine, 64 * 1024);
+        PipedOutputStream engineOutRaw = new PipedOutputStream();
+        PipedInputStream fromEngine = new PipedInputStream(engineOutRaw, 64 * 1024);
+
+        NsgoEngine engine = new NsgoEngine(new Context());
+        attachFakeRunningProcess(engine, engineIn, engineOutRaw, new ByteArrayInputStream(new byte[0]));
+
+        ViewAttachment attachment = new ViewAttachment();
+        List<Runnable> uiQueue = Collections.synchronizedList(new ArrayList<>());
+        CountDownLatch queuedFirst = new CountDownLatch(1);
+        CountDownLatch queuedSecond = new CountDownLatch(1);
+
+        NsgoEngine.Listener view = new NsgoEngine.Listener() {
+            public void onMessage(int kind, byte[] payload) {
+                try {
+                    DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload));
+                    if (kind == Protocol.EXTENDED && in.readUnsignedByte() == Protocol.EXT_SURFACE_RESET) {
+                        int to = in.readInt();
+                        long gen = in.readLong();
+                        if (to == 0) attachment.reset(gen);
+                        return;
+                    }
+                    if (kind == Protocol.BATCH) {
+                        int to = in.readInt();
+                        boolean control = in.readInt() == 0;
+                        long token = attachment.token();
+                        uiQueue.add(() -> {
+                            if (!control && !attachment.permits(token)) return;
+                            try {
+                                DataInputStream bin = new DataInputStream(new ByteArrayInputStream(payload));
+                                bin.readInt(); // surface
+                                bin.readInt(); // root
+                                bin.readUnsignedByte(); // layout animation flag
+                                bin.readUnsignedByte(); // defaults flag
+                                check(bin.readInt() == 0, "expected 0 items in probe batch");
+                                bin.readLong(); // geometry version
+                                check(bin.readInt() == 0, "expected 0 text copies");
+                                check(bin.readInt() == 0, "expected 0 backdrops");
+                                long ackSeq = bin.available() >= 8 ? bin.readLong() : 0;
+                                if (ackSeq != 0) {
+                                    engine.write(Protocol.BATCH_APPLIED, Protocol.encodeBatchApplied(to, ackSeq));
+                                }
+                            } catch (IOException e) {
+                                throw new AssertionError(e);
+                            }
+                        });
+                        if (queuedFirst.getCount() > 0) queuedFirst.countDown();
+                        else queuedSecond.countDown();
+                    }
+                } catch (IOException e) {
+                    throw new AssertionError(e);
+                }
+            }
+            public void onProcessEnded(IOException error) {}
+            public void onLog(String line) {}
+        };
+
+        long g1 = engine.attachSurface(0, view);
+        attachment.attach(g1, false);
+
+        DataOutputStream wireOut = new DataOutputStream(toEngine);
+        DataInputStream wireIn = new DataInputStream(fromEngine);
+        writeHandshakeReply(wireOut, Protocol.HANDSHAKE_ACCEPTED, 2, 1, 2, engine.engineId(), Protocol.SUPPORTED_FEATURES, "");
+
+        // Queue a mixed batch (root 1, ack sequence 11) before recreation.
+        byte[] mixed1 = ByteBuffer.allocate(38)
+                .putInt(0).putInt(1).put((byte) 0).put((byte) 0).putInt(0)
+                .putLong(0L).putInt(0).putInt(0).putLong(11L).array();
+        writeFrame(wireOut, Protocol.BATCH, mixed1);
+        wireOut.flush();
+        check(queuedFirst.await(5, TimeUnit.SECONDS), "mixed batch was not queued");
+
+        // Activity recreates before the posted UI runnable executes.
+        long g2 = engine.detachSurface(0, view);
+        attachment.detach(g2);
+        long g3 = engine.attachSurface(0, view);
+        attachment.attach(g3, false);
+
+        // Drain the pre-recreation UI runnable: attachment.permits(g1) fails so no BATCH_APPLIED is written.
+        uiQueue.remove(0).run();
+        check(fromEngine.available() == 0, "dropped mixed batch unexpectedly wrote BATCH_APPLIED");
+
+        // Go sends EXT_SURFACE_RESET(0, g3) and the remounted batch (root 1, ack sequence 12).
+        ByteArrayOutputStream reset = new ByteArrayOutputStream();
+        DataOutputStream rd = new DataOutputStream(reset);
+        rd.writeByte(Protocol.EXT_SURFACE_RESET);
+        rd.writeInt(0);
+        rd.writeLong(g3);
+        writeFrame(wireOut, Protocol.EXTENDED, reset.toByteArray());
+        byte[] remount = ByteBuffer.allocate(38)
+                .putInt(0).putInt(1).put((byte) 0).put((byte) 0).putInt(0)
+                .putLong(0L).putInt(0).putInt(0).putLong(12L).array();
+        writeFrame(wireOut, Protocol.BATCH, remount);
+        wireOut.flush();
+        check(queuedSecond.await(5, TimeUnit.SECONDS), "remount batch was not queued");
+
+        uiQueue.remove(0).run();
+        check(wireIn.readUnsignedByte() == Protocol.BATCH_APPLIED, "expected BATCH_APPLIED frame");
+        check(wireIn.readInt() == 12, "expected 12-byte BATCH_APPLIED payload");
+        check(wireIn.readInt() == 0, "expected surface 0 in BATCH_APPLIED");
+        check(wireIn.readLong() == 12L, "expected ack sequence 12 in BATCH_APPLIED");
+
+        toEngine.close();
+        engine.destroy();
     }
 
     /** An engine on pipes, the requests it reads and the answers it writes. */

@@ -137,6 +137,9 @@ func (s *surface) stageAudio(from uint32, b *driver.MountBatch) {
 				if files.open == nil {
 					files.open = map[audioKey]*audioFile{}
 				}
+				if old := files.open[key]; old != nil {
+					files.remove(key, old)
+				}
 				files.open[key] = file
 				go s.stageAudioFile(key, file, r.Source, r.MaxBytes)
 			}

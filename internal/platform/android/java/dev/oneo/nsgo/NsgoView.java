@@ -5449,6 +5449,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
         Node typing = focusedInput;
         blurredInput = false;
+        long appliedBatch = 0;
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(batch));
         try {
             in.readInt();
@@ -5511,8 +5512,15 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     if (n != null) setBackdrop(n, spec);
                 }
             }
+            // Then the batch sequence Go waits for before forgetting a mixed batch's one-time items (FEAT_BATCH_ACK).
+            if (in.available() >= 8) {
+                appliedBatch = in.readLong();
+            }
         } catch (IOException e) {
             Log.e(TAG, "bad batch", e);
+        }
+        if (appliedBatch != 0) {
+            write(Protocol.BATCH_APPLIED, Protocol.encodeBatchApplied(surface, appliedBatch));
         }
         for (int i = 0; i < batchScrolls.size(); i++) {
             batchScrolls.get(i).run();

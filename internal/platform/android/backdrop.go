@@ -2,10 +2,15 @@ package android
 
 import "github.com/nsgo-dev/nsgo/internal/driver"
 
-// writeBatchFooter ends a batch with what follows its items, which earlier runtimes stop reading where their footer ends: the geometry version, the texts' copies, then the restyled views' backdrop filters.
+// writeBatchFooter ends a batch with what follows its items, which earlier runtimes stop reading where their footer ends: the geometry version, the texts' copies, the restyled views' backdrop filters, and when batchAckSeq is nonzero, the batch sequence Java acknowledges via msgBatchApplied.
 func writeBatchFooter(w *writer, b *driver.MountBatch) {
-	writeTextCopyFooter(w, b, hasViewStyles(b))
-	writeBackdropFooter(w, b)
+	hasBackdrop := hasViewStyles(b)
+	hasAck := w.batchAckSeq != 0
+	writeTextCopyFooter(w, b, hasBackdrop || hasAck)
+	writeBackdropFooterWith(w, b, hasAck)
+	if hasAck {
+		w.u64(w.batchAckSeq)
+	}
 }
 
 // hasViewStyles reports whether the batch restyles any view, so its footer carries their backdrop filters.
@@ -18,9 +23,13 @@ func hasViewStyles(b *driver.MountBatch) bool {
 	return false
 }
 
-// writeBackdropFooter follows the text copies with the backdrop filters of every view the batch restyles, none included, as NsgoView reads them after the items: a count, then each view's ID and writeBackdrop's filters. It is the footer's last section, which runtimes from before backdrop filters stop short of, as ItemViewStyle itself is not framed and cannot grow.
+// writeBackdropFooter follows the text copies with the backdrop filters of every view the batch restyles, none included, as NsgoView reads them after the items: a count, then each view's ID and writeBackdrop's filters. It is the footer's last section before an optional batch acknowledgement sequence; runtimes from before backdrop filters stop short of it, as ItemViewStyle itself is not framed and cannot grow.
 func writeBackdropFooter(w *writer, b *driver.MountBatch) {
-	if !hasViewStyles(b) {
+	writeBackdropFooterWith(w, b, false)
+}
+
+func writeBackdropFooterWith(w *writer, b *driver.MountBatch, more bool) {
+	if !hasViewStyles(b) && !more {
 		return
 	}
 	count := 0

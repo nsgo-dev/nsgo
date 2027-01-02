@@ -60,7 +60,7 @@ The pipe protocol (v2, with backward-compatible v1 degradation) implements:
 
 Other targets retain their native trees while hidden and do not need this Android teardown; the core remount path is available to a backend that loses its native views while keeping its process resources.
 
-Messages from Java are serialized by the engine writer. A surface callback never writes to the process directly while holding an Android view lock. Go serializes commits by surface. Changing the attach token drops queued widget updates. While the primary view is detached but still alive, it receives its own control-only batches (root zero) through a weak reference, so display holds and releases take effect on reattach without rebuilding widgets or keeping the screen on while detached.
+Messages from Java are serialized by the engine writer. A surface callback never writes to the process directly while holding an Android view lock. Go serializes commits by surface. Changing the attach token drops queued widget updates. With `FEAT_BATCH_ACK`, Go appends a 64-bit sequence to the footer of any non-control batch carrying one-time requests or surface-level controls that `Remount` does not re-emit, retains those items until `NsgoView.mount` confirms application with `BATCH_APPLIED`, and replays any unacknowledged items in the remount batch after reattach so mixed batches queued across Activity recreation lose no requests and run none twice ([#7788](https://github.com/nsgo-dev/nsgo/issues/7788)). While the primary view is detached but still alive, it receives its own control-only batches (root zero) through a weak reference, so display holds and releases take effect on reattach without rebuilding widgets or keeping the screen on while detached.
 
 ### Services without a view
 

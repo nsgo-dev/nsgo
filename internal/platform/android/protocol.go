@@ -749,6 +749,8 @@ type writer struct {
 	imageSize bool
 	// canvasDither is set for a runtime that negotiated featCanvasDither (writeDrawing).
 	canvasDither bool
+	// batchAckSeq, when nonzero, is written at the end of the batch footer so a runtime that negotiated featBatchAck replies with msgBatchApplied once the UI thread mounts the batch.
+	batchAckSeq uint64
 }
 
 func (w *writer) byte(b byte)            { w.buf = append(w.buf, b) }

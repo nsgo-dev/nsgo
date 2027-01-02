@@ -194,6 +194,8 @@ const (
 	msgGoogleSignInReply = 64
 	// msgNativeFocus reports focus and blur of a Go NativeFocuser component's view, where the runtime negotiated featNativeFocus (nativefocus.go, NsgoView.java).
 	msgNativeFocus = 65
+	// msgBatchApplied reports that the UI thread mounted the batch numbered by the trailing footer sequence: surface ID (u32) and batch sequence (u64), where the runtime negotiated featBatchAck.
+	msgBatchApplied = 66
 )
 
 // Extended Go-to-Java message kinds, the sub-kind byte of a msgExtended message, kept in sync with Protocol.java's EXT_* constants (TestJavaExtendedKindsMatchGo). Each is extName = n, with n from 1 up: 0 is never a kind, so a msgExtended message whose sub-kind was left out is refused rather than read as one.
@@ -1089,6 +1091,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.networkChanged(r.byte())
 		case msgNativeFocus:
 			s.handleNativeFocus(&r)
+		case msgBatchApplied:
+			s.batchApplied(r.u32(), r.u64())
 		case msgAssetPacks:
 			playPacks.report(payload)
 		case msgGPUEvent:
@@ -2506,6 +2510,43 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 		}
 	}
 	s.fileDrags.track(v.id, b)
+	// Replay one-time and surface-level items from pre-recreation batches that
+	// Java never acknowledged, ahead of any newer replayable items in this batch
+	// and after all remounted views exist (#7788).
+	if b.Root != 0 && len(v.pendingReplay) > 0 {
+		replayed := v.pendingReplay
+		v.pendingReplay = nil
+		insertAt := len(b.Items)
+		for i := range b.Items {
+			if isReplayableItem(&b.Items[i]) {
+				insertAt = i
+				break
+			}
+		}
+		merged := *b
+		merged.Items = make([]driver.MountItem, 0, len(b.Items)+len(replayed))
+		merged.Items = append(merged.Items, b.Items[:insertAt]...)
+		merged.Items = append(merged.Items, replayed...)
+		merged.Items = append(merged.Items, b.Items[insertAt:]...)
+		b = &merged
+		if len(canvasesMap) > 0 && insertAt < len(b.Items)-len(replayed) {
+			shifted := make(map[int][]string, len(canvasesMap))
+			for idx, keys := range canvasesMap {
+				if idx >= insertAt {
+					idx += len(replayed)
+				}
+				shifted[idx] = keys
+			}
+			canvasesMap = shifted
+		}
+	}
+	b = withoutAlertInputs(b, s.alertInputCap.Load(), s.protocolFeatures.Load()&featSecureAlertInput != 0)
+	var ackSeq uint64
+	if b.Root != 0 && (v.id == 0 || v.id >= surfaceClientBase) && s.protocolFeatures.Load()&featBatchAck != 0 {
+		if replayable := replayableBatchItems(b.Items); len(replayable) > 0 {
+			ackSeq = v.trackBatch(replayable)
+		}
+	}
 	first := !v.defaultsSent
 	v.defaultsSent = true
 	var sendErr error
@@ -2515,7 +2556,6 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 		if sh := shaders.Load(); sh != nil {
 			shaderItems, pending = sh.track(s, v, batch)
 		}
-		sent := withoutAlertInputs(batch, s.alertInputCap.Load(), s.protocolFeatures.Load()&featSecureAlertInput != 0)
 		err := s.sendBatch(frames, func(w *writer) {
 			w.u32(v.id)
 			feats := s.protocolFeatures.Load()
@@ -2532,7 +2572,8 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 			w.selectionCount = feats&featShownText != 0
 			w.imageSize = feats&featImageSize != 0
 			w.canvasDither = feats&featCanvasDither != 0
-			encodeBatchWithCanvasTextLanguage(w, sent, first, s.scrollTargetCap.Load(), s.panScrollHandoffCap.Load(), s.activeDescendantCap.Load(), s.documentCap.Load(), s.scrollFadingAndPinCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), feats&featSelectionHighlight != 0, feats&featKeyframeFrameRate != 0, feats&featWheelActivation != 0, feats&featMaskImage != 0, feats&featModalBackPreview != 0, feats&featKeyframeFill != 0, feats&featSoundRegion != 0, feats&featStyleShadow != 0, feats&featClipPath != 0, s.accessibilityCurrentCap.Load(), s.canvasTextLanguageCap.Load(), s.eventIDs.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
+			w.batchAckSeq = ackSeq
+			encodeBatchWithCanvasTextLanguage(w, batch, first, s.scrollTargetCap.Load(), s.panScrollHandoffCap.Load(), s.activeDescendantCap.Load(), s.documentCap.Load(), s.scrollFadingAndPinCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), feats&featSelectionHighlight != 0, feats&featKeyframeFrameRate != 0, feats&featWheelActivation != 0, feats&featMaskImage != 0, feats&featModalBackPreview != 0, feats&featKeyframeFill != 0, feats&featSoundRegion != 0, feats&featStyleShadow != 0, feats&featClipPath != 0, s.accessibilityCurrentCap.Load(), s.canvasTextLanguageCap.Load(), s.eventIDs.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
 		})
 		if err != nil {
 			sendErr = err
@@ -2549,7 +2590,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 		// A fresh budget can send at least one deferred copy per batch.
 		// Keep these batches ahead of the next commit to this tree.
 		batch = &driver.MountBatch{Root: b.Root, Items: pending}
-		first, requests, nativeItems, frames, canvasesMap = false, nil, nil, nil, nil
+		first, ackSeq, requests, nativeItems, frames, canvasesMap = false, 0, nil, nil, nil, nil
 	}
 	for i := range clipboardAfter {
 		s.sendClipboardItem(v.id, clipboardAfter[i])
@@ -2606,6 +2647,147 @@ type treeView struct {
 	shaders map[driver.NodeID]*glProgram
 	// webs are the web views' configs, which filterWebHosts holds their loads to.
 	webs map[driver.NodeID]*driver.WebConfig
+	// unapplied tracks one-time and surface-level items from Root != 0 batches
+	// until Java confirms the UI thread applied them via msgBatchApplied.
+	unappliedMu   sync.Mutex
+	nextBatchSeq  uint64
+	unapplied     []unappliedBatch
+	pendingReplay []driver.MountItem
+}
+
+type unappliedBatch struct {
+	seq   uint64
+	items []driver.MountItem
+}
+
+func (v *treeView) trackBatch(items []driver.MountItem) uint64 {
+	v.unappliedMu.Lock()
+	defer v.unappliedMu.Unlock()
+	v.nextBatchSeq++
+	seq := v.nextBatchSeq
+	v.unapplied = append(v.unapplied, unappliedBatch{seq: seq, items: items})
+	return seq
+}
+
+func (v *treeView) ackBatch(seq uint64) {
+	v.unappliedMu.Lock()
+	defer v.unappliedMu.Unlock()
+	for i := range v.unapplied {
+		if v.unapplied[i].seq == seq {
+			v.unapplied = slices.Delete(v.unapplied, i, i+1)
+			return
+		}
+	}
+}
+
+func (v *treeView) collectUnapplied() {
+	v.unappliedMu.Lock()
+	if len(v.unapplied) > 0 {
+		for _, b := range v.unapplied {
+			v.pendingReplay = append(v.pendingReplay, b.items...)
+		}
+		v.unapplied = nil
+	}
+	v.unappliedMu.Unlock()
+}
+
+func (v *treeView) clearUnapplied() {
+	v.unappliedMu.Lock()
+	v.unapplied = nil
+	v.unappliedMu.Unlock()
+	v.pendingReplay = nil
+}
+
+// batchApplied handles msgBatchApplied on the reader goroutine, releasing the
+// tracked one-time items of batch seq on surface id so a later recreation will
+// not replay them.
+func (s *surface) batchApplied(id uint32, seq uint64) {
+	if seq == 0 {
+		return
+	}
+	var v *treeView
+	if id == 0 {
+		v = &s.main
+	} else {
+		s.omu.Lock()
+		if o := s.overlays[id]; o != nil && !o.ended {
+			v = &o.view
+		}
+		s.omu.Unlock()
+	}
+	if v != nil {
+		v.ackBatch(seq)
+	}
+}
+
+// isReplayableItem reports whether it is a one-time request or surface-level
+// control that core.Tree.Remount does not re-emit and that must survive a
+// dropped mixed batch across Activity recreation (#7788).
+func isReplayableItem(it *driver.MountItem) bool {
+	switch it.Kind {
+	case driver.ItemAlert,
+		driver.ItemOpenURL,
+		driver.ItemPermission,
+		driver.ItemOverlayPermission,
+		driver.ItemReadClipboard,
+		driver.ItemSetClipboard,
+		driver.ItemSetClipboardImage,
+		driver.ItemPickImages,
+		driver.ItemTakePhoto,
+		driver.ItemPickFiles,
+		driver.ItemPickMedia,
+		driver.ItemPickDirectories,
+		driver.ItemSavePreflightAnswer,
+		driver.ItemOpenFile,
+		driver.ItemInstallPackage,
+		driver.ItemCanInstallPackages,
+		driver.ItemInstallSettings,
+		driver.ItemShare,
+		driver.ItemBiometricAvailability,
+		driver.ItemBiometricAuthenticate,
+		driver.ItemAuthSession,
+		driver.ItemSpeech,
+		driver.ItemSpeak,
+		driver.ItemAudio,
+		driver.ItemSensor,
+		driver.ItemPopupMenu,
+		driver.ItemCapture,
+		driver.ItemNotificationPermission,
+		driver.ItemShowNotification,
+		driver.ItemCloseNotification,
+		driver.ItemBadge,
+		driver.ItemKeepAwake,
+		driver.ItemReleaseAwake,
+		driver.ItemHaptic,
+		driver.ItemHapticPattern,
+		driver.ItemRequestReview,
+		driver.ItemAnnounce,
+		driver.ItemQuit,
+		driver.ItemBackUnhandled,
+		driver.ItemAppearance,
+		driver.ItemStatusBar,
+		driver.ItemTitle,
+		driver.ItemOrientation,
+		driver.ItemKeymap,
+		driver.ItemHistory,
+		driver.ItemSystemGestures:
+		return true
+	case driver.ItemSaveFile:
+		r := it.Save()
+		return r != nil && (r.Path != "" || r.SourceURI != "")
+	default:
+		return false
+	}
+}
+
+func replayableBatchItems(items []driver.MountItem) []driver.MountItem {
+	var out []driver.MountItem
+	for i := range items {
+		if isReplayableItem(&items[i]) {
+			out = append(out, items[i])
+		}
+	}
+	return out
 }
 
 // target is the Engine of surface id, for the reader goroutine: the first's, else an attached overlay's that has not ended, else nil.
