@@ -64,6 +64,8 @@ type project struct {
 	devURL, devToken string
 	// devEnv is dev.env as a URL query, built into the dev builds of the targets nsgo dev starts without an environment (devEnvQuery).
 	devEnv string
+	// devEnvMap holds dev.env entries rewritten for targets whose runtime takes its process environment from a generated config (mini programs and mini games); only populated by nsgo dev, never by nsgo build or nsgo dev -release.
+	devEnvMap map[string]string
 	// devDebug retains DWARF and disables optimization for Delve.
 	devDebug bool
 	// devClient builds the dev client in, which connects to nsgo dev's server:

@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -371,7 +373,7 @@ func writeMiniProgramBundle(p *project, mp miniProgramPlatform, dir string, bund
 	}
 	cfg := miniprogramConfig{Platform: mp.name, Wasm: "/" + miniprogramSubpackage + "/app.wasm.br", WasmChunks: wasmChunks, Subpackage: miniprogramSubpackage,
 		Subpackages: layout.subpackages, Assets: layout.assets,
-		CustomNavigation: p.MiniProgram.CustomNavigation, Env: map[string]string{}}
+		CustomNavigation: p.MiniProgram.CustomNavigation, Env: miniProgramEnv(p)}
 	if cfg.Subpackages == nil {
 		cfg.Subpackages = []resourceSubpackage{}
 	}
@@ -380,9 +382,6 @@ func writeMiniProgramBundle(p *project, mp miniProgramPlatform, dir string, bund
 	}
 	if mp.name == "wechat" && strings.TrimSpace(p.MiniProgram.WeChatSpeechPlugin) != "" {
 		cfg.SpeechPlugin = wechatSpeechPluginName
-	}
-	if p.Updates.Channel != "" {
-		cfg.Env["NSGO_UPDATE_CHANNEL"] = p.Updates.Channel
 	}
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
@@ -547,13 +546,54 @@ func writeFile(path string, data []byte) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
-// configureMiniProgramDev sets p's dev server address and run token for a mini program dev build, or clears them for -release builds so they match nsgo build.
+// miniProgramDevHost picks the host that loopback URLs in dev.env are rewritten to for mini program and mini game dev builds: an explicit non-loopback -host hostname (such as a dev domain or mDNS name), else the dev server's first LAN IP so both the developer tool simulator and a previewing phone on the same network can reach host services, else the dev server's own host (127.0.0.1 when -host 127.0.0.1 or offline).
+func miniProgramDevHost(opts devOptions) string {
+	if h := strings.TrimSpace(opts.host); h != "" {
+		bare := strings.Trim(h, "[]")
+		if !isLoopbackHost(bare) && net.ParseIP(bare) == nil {
+			return bare
+		}
+	}
+	if opts.server == nil {
+		return ""
+	}
+	if lan := opts.server.lanURLs(); len(lan) > 0 {
+		if u, err := neturl.Parse(lan[0]); err == nil && u.Hostname() != "" {
+			return u.Hostname()
+		}
+	}
+	if u, err := neturl.Parse(opts.server.url()); err == nil {
+		return u.Hostname()
+	}
+	return ""
+}
+
+// miniProgramEnv returns the process environment written to nsgo/config.js for a mini program or mini game. Dev builds include nsgo.yaml's dev.env (prepared in p.devEnvMap by configureMiniProgramDev); release builds omit dev.env completely so development values never leak into nsgo build or nsgo dev -release packages.
+func miniProgramEnv(p *project) map[string]string {
+	env := map[string]string{}
+	if p.devClient && !p.Release {
+		for name, value := range p.devEnvMap {
+			if name == "" || name == "NSGO_WASM" {
+				continue
+			}
+			env[name] = value
+		}
+	}
+	if p.Updates.Channel != "" {
+		env["NSGO_UPDATE_CHANNEL"] = p.Updates.Channel
+	}
+	return env
+}
+
+// configureMiniProgramDev sets p's dev server address, run token and rewritten dev.env for a mini program or mini game dev build, or clears them for -release builds so they match nsgo build.
 func configureMiniProgramDev(p *project, opts devOptions) {
 	if opts.server != nil && !opts.release {
 		p.devURL, p.devToken = opts.server.url(), opts.server.token
+		p.devEnvMap = devEnvValues(opts.server.appEnvironment(), miniProgramDevHost(opts))
 	} else {
-		p.devURL, p.devToken = "", ""
+		p.devURL, p.devToken, p.devEnvMap = "", "", nil
 	}
+	p.devEnv = ""
 	if opts.release {
 		p.devClient = false
 	}

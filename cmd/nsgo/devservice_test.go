@@ -318,6 +318,51 @@ func TestDevEnvLoopbackPorts(t *testing.T) {
 	}
 }
 
+func TestDevEnvValues(t *testing.T) {
+	env := []string{
+		"SERVER_URL=http://localhost:8080/api?a=1&b=2",
+		"UPPER=http://LOCALHOST:8080",
+		"IPV4=https://127.0.0.1:8443/v1",
+		"IPV6=ws://[::1]:8080/ws",
+		"NOPORT=http://localhost/health",
+		"AUTH=http://user:pass@127.0.0.1:9000/db",
+		"EQUALS=a=b=c",
+		"EMPTY=",
+		"PLAIN=localhost",
+		"OTHER=https://api.example.com/v1",
+	}
+	got := devEnvValues(env, "192.168.1.42")
+	for name, want := range map[string]string{
+		"SERVER_URL": "http://192.168.1.42:8080/api?a=1&b=2",
+		"UPPER":      "http://192.168.1.42:8080",
+		"IPV4":       "https://192.168.1.42:8443/v1",
+		"IPV6":       "ws://192.168.1.42:8080/ws",
+		"NOPORT":     "http://192.168.1.42/health",
+		"AUTH":       "http://user:pass@192.168.1.42:9000/db",
+		"EQUALS":     "a=b=c",
+		"EMPTY":      "",
+		"PLAIN":      "localhost",
+		"OTHER":      "https://api.example.com/v1",
+	} {
+		val, ok := got[name]
+		if !ok || val != want {
+			t.Errorf("%s = (%q, %v), want (%q, true)", name, val, ok, want)
+		}
+	}
+	if v6 := devEnvValues([]string{"NOPORT=http://localhost/x", "PORT=http://localhost:8080/x"}, "::1"); v6["NOPORT"] != "http://[::1]/x" || v6["PORT"] != "http://[::1]:8080/x" {
+		t.Errorf("IPv6 rewrite = %v", v6)
+	}
+	if domain := devEnvValues([]string{"SERVER_URL=http://localhost:8080/api"}, "dev.example.com"); domain["SERVER_URL"] != "http://dev.example.com:8080/api" {
+		t.Errorf("domain rewrite = %v", domain)
+	}
+	if same := devEnvValues(env, ""); same["SERVER_URL"] != "http://localhost:8080/api?a=1&b=2" {
+		t.Errorf("SERVER_URL = %q without a host", same["SERVER_URL"])
+	}
+	if devEnvValues(nil, "192.168.1.42") != nil {
+		t.Errorf("empty env returned non-nil map")
+	}
+}
+
 func TestDevEnvLdflag(t *testing.T) {
 	p := &project{devClient: true, devEnv: devEnvQuery([]string{"SERVER_URL=http://localhost:8080"}, "")}
 	p.Name, p.ID, p.Version = "App", "com.example.app", "1.0.0"

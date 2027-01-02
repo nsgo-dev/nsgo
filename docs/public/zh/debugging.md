@@ -48,8 +48,10 @@ dev:
     SERVER_URL: http://localhost:8080
 ```
 
+- `ready` 按形式区分：含空格的是命令行（每秒运行一次，最多 10 秒，丢弃输出），含 `://` 的是 URL，两者皆无的是 `host:port`。
 - `watch` 在文件变化时重启服务。
-- `dev.env` 加入本机上应用的环境变量。
+- 保存改动了 `dev.services` 的 `nsgo.yaml` 会在下次构建前重启服务，更新后的 `dev.env` 会传给重新构建的应用。
+- `dev.env` 会加入本机上应用的环境变量，打包进手机、Android 模拟器和 Web 的开发构建，并在小程序与小游戏开发构建中写入 `nsgo/config.js`（回环地址在 Android 上走 `adb reverse`，在 Apple 设备上改写为开发服务器主机，在小程序与小游戏上改写为 `-host` 或开发服务器的局域网地址；不要把机密放进 `dev.env`）。
 - `-services=false` 跳过它们。
 
 ## Go 调试器
