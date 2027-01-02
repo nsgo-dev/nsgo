@@ -3,15 +3,18 @@
 package ios
 
 import (
+	"encoding/binary"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
 
+	"github.com/nsgo-dev/nsgo/audio"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
@@ -130,4 +133,212 @@ func TestEmbeddedViewHearsTheAppStop(t *testing.T) {
 			}
 		})
 	}
+}
+
+func silentEmbeddedWAV(duration time.Duration) []byte {
+	const rate = 8000
+	samples := int(duration * rate / time.Second)
+	byteCount := uint32(samples * 2)
+	data := make([]byte, 44+byteCount)
+	copy(data[0:], "RIFF")
+	binary.LittleEndian.PutUint32(data[4:], 36+byteCount)
+	copy(data[8:], "WAVEfmt ")
+	binary.LittleEndian.PutUint32(data[16:], 16)
+	binary.LittleEndian.PutUint16(data[20:], 1)
+	binary.LittleEndian.PutUint16(data[22:], 1)
+	binary.LittleEndian.PutUint32(data[24:], rate)
+	binary.LittleEndian.PutUint32(data[28:], rate*2)
+	binary.LittleEndian.PutUint16(data[32:], 2)
+	binary.LittleEndian.PutUint16(data[34:], 16)
+	copy(data[36:], "data")
+	binary.LittleEndian.PutUint32(data[40:], byteCount)
+	return data
+}
+
+// TestEmbeddedViewBackgroundAudioPlayback checks NSGoView's
+// backgroundAudioPlaybackEnabled opt-in: default views and hosts missing
+// UIBackgroundModes "audio" pause players on backgrounding, opted-in hosts with
+// the mode keep playing and running OnProgress/OnEnd callbacks in the
+// background (and while detached from a window), and disabling the opt-in while
+// in the background pauses active players immediately.
+func TestEmbeddedViewBackgroundAudioPlayback(t *testing.T) {
+	if onTV() {
+		t.Skip("tvOS has no audio playback")
+	}
+
+	var cx *core.Scope
+	ready := make(chan struct{}, 1)
+	app := func(scope *core.Scope) core.Node {
+		cx = scope
+		select {
+		case ready <- struct{}{}:
+		default:
+		}
+		return core.View{}
+	}
+
+	var view, window objc.ID
+	var declared atomic.Bool
+	declared.Store(true)
+
+	savedApp, savedOpts := embedApp, embedOpts
+	savedDeclared := backgroundAudioDeclared
+	backgroundAudioDeclared = declared.Load
+	t.Cleanup(func() {
+		backgroundAudioDeclared = savedDeclared
+		EnterForegroundForTest()
+		onMainSync(func() {
+			pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+			if view != 0 {
+				view.Send(sel("stop"))
+				view.Send(sel("removeFromSuperview"))
+				view.Send(selRelease)
+				view = 0
+			}
+			if window != 0 {
+				window.Send(selRelease)
+				window = 0
+			}
+			pool.Send(sel("drain"))
+			embedApp, embedOpts = savedApp, savedOpts
+		})
+	})
+
+	onMainSync(func() {
+		if classView == 0 {
+			loadUIKit()
+		}
+		embedClasses()
+		embedApp, embedOpts = app, Options{ID: "dev.nsgo.embedaudio"}
+		window = objc.ID(apple.Class("UIWindow")).Send(selAlloc).Send(selInitWithFrame, apple.Rect(0, 0, 390, 844))
+		view = objc.ID(apple.Class("NSGoView")).Send(selAlloc).Send(selInitWithFrame, apple.Rect(0, 0, 390, 844))
+		if objc.Send[bool](view, sel("backgroundAudioPlaybackEnabled")) {
+			t.Error("default backgroundAudioPlaybackEnabled = true, want false")
+		}
+		window.Send(selAddSubview, view)
+	})
+
+	select {
+	case <-ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("embedded NSGoView did not start")
+	}
+
+	var first, second *audio.Player
+	var firstProgress, secondProgress atomic.Int64
+	var playbackErr atomic.Pointer[string]
+	reportErr := func(err error) {
+		if err != nil {
+			msg := err.Error()
+			playbackErr.Store(&msg)
+		}
+	}
+	start := func(progress *atomic.Int64, onEnd func()) *audio.Player {
+		p := audio.NewPlayer(cx, audio.Source{Data: silentEmbeddedWAV(20 * time.Second)}, audio.PlayerOptions{
+			AudioSession:     core.AudioSessionPlayback,
+			ProgressInterval: 50 * time.Millisecond,
+			OnProgress:       func(pos, _ time.Duration) { progress.Store(int64(pos)) },
+			OnEnd:            onEnd,
+			OnError:          reportErr,
+		})
+		p.Play(reportErr)
+		return p
+	}
+	wait := func(reason string, done func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(6 * time.Second); !done(); time.Sleep(15 * time.Millisecond) {
+			if msg := playbackErr.Load(); msg != nil {
+				t.Fatalf("%s: playback error: %s", reason, *msg)
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: timed out (first=%s second=%s)", reason, time.Duration(firstProgress.Load()), time.Duration(secondProgress.Load()))
+			}
+		}
+	}
+	playerState := func(p **audio.Player) (audio.PlayerState, audio.PauseReason) {
+		type snap struct {
+			state  audio.PlayerState
+			reason audio.PauseReason
+		}
+		ch := make(chan snap, 1)
+		cx.Post(func() {
+			if *p == nil {
+				ch <- snap{}
+				return
+			}
+			ch <- snap{state: (*p).State(), reason: (*p).PauseReason()}
+		})
+		select {
+		case s := <-ch:
+			return s.state, s.reason
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out reading player state")
+			return 0, 0
+		}
+	}
+	setBackgroundAudio := func(enabled bool) {
+		onMainSync(func() {
+			view.Send(sel("setBackgroundAudioPlaybackEnabled:"), enabled)
+			if got := objc.Send[bool](view, sel("backgroundAudioPlaybackEnabled")); got != enabled {
+				t.Errorf("backgroundAudioPlaybackEnabled = %v, want %v", got, enabled)
+			}
+		})
+	}
+
+	cx.Post(func() {
+		first = start(&firstProgress, func() {
+			first.Close()
+			second = start(&secondProgress, nil)
+		})
+	})
+	wait("first track starts", func() bool { return firstProgress.Load() > 0 })
+
+	// Default (not opted in): entering background pauses players with PauseSystem.
+	EnterBackgroundForTest()
+	wait("default embedded view pauses on background", func() bool {
+		st, reason := playerState(&first)
+		return st == audio.PlayerPaused && reason == audio.PauseSystem
+	})
+
+	// Opted in WITHOUT UIBackgroundModes "audio": entering background still pauses.
+	EnterForegroundForTest()
+	declared.Store(false)
+	setBackgroundAudio(true)
+	cx.Post(func() { first.Play(reportErr) })
+	wait("first track resumes", func() bool {
+		st, _ := playerState(&first)
+		return st == audio.PlayerPlaying
+	})
+	EnterBackgroundForTest()
+	wait("missing UIBackgroundModes audio still pauses on background", func() bool {
+		st, reason := playerState(&first)
+		return st == audio.PlayerPaused && reason == audio.PauseSystem
+	})
+
+	// Opted in WITH UIBackgroundModes "audio": stays playing in the background
+	// and runs OnProgress/OnEnd to launch the second track.
+	EnterForegroundForTest()
+	declared.Store(true)
+	cx.Post(func() { first.Play(reportErr) })
+	wait("first track plays again", func() bool {
+		st, _ := playerState(&first)
+		return st == audio.PlayerPlaying
+	})
+	EnterBackgroundForTest()
+	before := firstProgress.Load()
+	wait("opted-in view keeps advancing in the background", func() bool {
+		return firstProgress.Load()-before >= int64(150*time.Millisecond)
+	})
+	onMainSync(func() { view.Send(sel("removeFromSuperview")) })
+	cx.Post(func() { first.Seek(19700 * time.Millisecond) })
+	wait("second track starts from background OnEnd while detached from window", func() bool {
+		return secondProgress.Load() > 0
+	})
+
+	// Disabling the opt-in while already in the background pauses immediately.
+	setBackgroundAudio(false)
+	wait("disabling background audio while backgrounded pauses player", func() bool {
+		st, reason := playerState(&second)
+		return st == audio.PlayerPaused && reason == audio.PauseSystem
+	})
 }

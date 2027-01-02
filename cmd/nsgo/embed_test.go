@@ -171,6 +171,25 @@ func TestWriteTVOSFrameworkBundle(t *testing.T) {
 	}
 }
 
+func TestEmbedHeaderDeclaresBackgroundAudioProperty(t *testing.T) {
+	header := strings.NewReplacer("{{name}}", "Sample", "{{platform}}", "an iOS").Replace(embedHeader)
+	dir := t.TempDir()
+	if err := writeIOSHeaders(dir, header, "module Sample {}\n"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "NSGo.h"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(got)
+	iface := strings.Index(text, "@interface NSGoView : UIView")
+	prop := strings.Index(text, "@property (nonatomic) BOOL backgroundAudioPlaybackEnabled;")
+	tvGuard := strings.Index(text, "#if !TARGET_OS_TV")
+	if iface < 0 || prop < 0 || prop < iface || (tvGuard >= 0 && prop > tvGuard) {
+		t.Fatalf("NSGo.h missing backgroundAudioPlaybackEnabled property on NSGoView:\n%s", text)
+	}
+}
+
 func TestEmbedTVOSMinimumValidation(t *testing.T) {
 	p := &project{Name: "SampleTV", ID: "dev.nsgo.sampletv", Version: "1.0.0"}
 	p.buildEmbed = true
@@ -193,12 +212,12 @@ func TestEmbedHeaderCompilesForAppleTargets(t *testing.T) {
 		{
 			sdk:    "appletvos",
 			target: "arm64-apple-tvos17.0",
-			source: "#import \"NSGo.h\"\nvoid f(NSGoView *v) { NSGoStart(); [v stop]; }\n",
+			source: "#import \"NSGo.h\"\nBOOL f(NSGoView *v) { NSGoStart(); v.backgroundAudioPlaybackEnabled = YES; [v stop]; return v.backgroundAudioPlaybackEnabled; }\n",
 		},
 		{
 			sdk:    "appletvsimulator",
 			target: "arm64-apple-tvos17.0-simulator",
-			source: "#import \"NSGo.h\"\nvoid f(NSGoView *v) { NSGoStart(); [v stop]; }\n",
+			source: "#import \"NSGo.h\"\nBOOL f(NSGoView *v) { NSGoStart(); [v setBackgroundAudioPlaybackEnabled:YES]; [v stop]; return [v backgroundAudioPlaybackEnabled]; }\n",
 		},
 		{
 			sdk:    "appletvsimulator",
@@ -208,7 +227,7 @@ func TestEmbedHeaderCompilesForAppleTargets(t *testing.T) {
 		{
 			sdk:    "iphoneos",
 			target: "arm64-apple-ios15.0",
-			source: "#import \"NSGo.h\"\nUIStatusBarStyle f(NSGoView *v) { return v.preferredStatusBarStyle; }\n",
+			source: "#import \"NSGo.h\"\nUIStatusBarStyle f(NSGoView *v) { v.backgroundAudioPlaybackEnabled = YES; return v.backgroundAudioPlaybackEnabled ? v.preferredStatusBarStyle : UIStatusBarStyleDefault; }\n",
 		},
 	} {
 		t.Run(tc.sdk+"/"+tc.target, func(t *testing.T) {

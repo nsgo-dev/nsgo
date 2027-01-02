@@ -1632,8 +1632,9 @@ func (s *surface) observe() {
 				s.endLoupe(nil)
 				s.stopHapticPattern()
 			}
-			// Players pause as the app leaves the foreground, as NSH's do.
-			if state == driver.LifecycleBackground && s.audio != nil {
+			// Players pause as the app leaves the foreground, as NSH's do,
+			// unless an embedded host opted in to background audio playback.
+			if state == driver.LifecycleBackground && s.audio != nil && s.shouldPauseAudioOnBackground() {
 				s.audio.PausePlayers()
 			}
 			if state == driver.LifecycleBackground {

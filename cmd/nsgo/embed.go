@@ -115,6 +115,13 @@ __attribute__((objc_runtime_visible))
 @property (nonatomic, copy, nullable) void (^onStopped)(NSString *_Nullable reason);
 /// Sees the URLs the app opens before the system: YES takes one.
 @property (nonatomic, copy, nullable) BOOL (^onOpenURL)(NSURL *url);
+/// Allows long audio players (audio.Player) to keep playing and run their
+/// callbacks while the app is in the background. Requires the host app's
+/// Info.plist to include "audio" in UIBackgroundModes and players to hold a
+/// background-capable AudioSession such as AudioSessionPlayback. Turning it
+/// off while the app is in the background pauses those players; stop and
+/// deallocation still stop them. Defaults to NO.
+@property (nonatomic) BOOL backgroundAudioPlaybackEnabled;
 #if !TARGET_OS_TV
 /// The status bar the app asks for, for the host's view controller to
 /// return from its own.

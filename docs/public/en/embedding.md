@@ -54,6 +54,7 @@ view.register(component: "host.badge") { context in Badge(context) }
 ```
 
 - Set launch values, such as `params` and `dataDirectory`, before the view is in a window.
+- `backgroundAudioPlaybackEnabled = true` lets `audio.Player` keep playing and run its callbacks in the background when the host's `Info.plist` includes `audio` in `UIBackgroundModes` and players hold a background-capable `AudioSession` (such as `core.AudioSessionPlayback`). Turning it off while backgrounded pauses those players; `stop()` and deallocation still stop them.
 - The host's privacy manifest declares the APIs NSGo uses: `CA92.1`, `C617.1` and `35F9.1` (a `-dynamic` framework carries its own).
 - An app whose Go code links a C library passes it as cgo does, `CGO_LDFLAGS="-L<dir> -l<library>"`. `-slices` builds only the slices that library has: `device`, `simulator` or `catalyst`, optionally with an architecture (`-slices device,simulator/arm64`).
 - A process holds one Go runtime. A host that already links a Go archive imports that archive's exporting package from the app's main package instead, so `NSGoStart` and its own exports come from this one framework.

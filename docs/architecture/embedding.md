@@ -77,6 +77,7 @@ The host's theme overrides are `core.Tokens`: CSS colors by role name, `Values` 
 - Foundation's JSON objects cross through `NSJSONSerialization`; the host's blocks are called through their function pointer (`apple.CallBlock`), since purego invokes only blocks it made, and copied while kept.
 - The display link holds its view, so a view leaving its window lets the link go. It asks for the screen's top rate, which an iPhone grants only when the host's `Info.plist` sets `CADisableMinimumFrameDurationOnPhone`.
 - purego returns no floats from methods, so the text size is a setter, `setFontScale:`.
+- `NSGoView.backgroundAudioPlaybackEnabled` lets an embedded host whose `Info.plist` includes `audio` in `UIBackgroundModes` (always permitted on Mac Catalyst) keep `audio.Player` instances and their callbacks running when the app enters the background; turning it off while backgrounded pauses them immediately, and `stop` or deallocation still closes them.
 - Catalyst is GOOS=darwin built with the `ios` tag, as gomobile builds it, so the iOS backend serves it. AppKit's threads drop the signal stack Go's preemption signal needs, so its slices link with `asyncpreemptoff=1`.
 
 ### Widgets
