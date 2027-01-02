@@ -258,16 +258,17 @@ func (s *surface) tick() {
 	defer s.reportGeometry()
 	if s.perf != nil {
 		s.perf.Vsync(time.Now(), time.Duration(apple.MsgFloat64(s.link, selDuration)*float64(time.Second)))
-		defer s.measuring(s.animatorWantsFrames() || len(s.motions) > 0 || len(s.transitions) > 0 || len(s.ghosts) > 0 || s.frameWanted.Load())()
+		defer s.measuring(s.animatorWantsFrames() || len(s.motions) > 0 || len(s.transitions) > 0 || len(s.ghosts) > 0 || s.backPreview.settling.Active || s.frameWanted.Load())()
 	}
 	now := s.clock()
-	contentAnimated := s.animatorWantsFrames() || len(s.motions) > 0 || len(s.transitions) > 0
+	contentAnimated := s.animatorWantsFrames() || len(s.motions) > 0 || len(s.transitions) > 0 || s.backPreview.settling.Active
 	if s.animator.Running() {
 		s.animator.StepFrame(now)
 	}
 	apple.WithoutAnimation(func() {
 		s.stepMotions(now, true)
 		s.stepTransitions(now, true)
+		s.stepBackPreview(now)
 		s.pullBackResizedScrolls()
 		s.applyAnimated()
 	})
@@ -304,7 +305,7 @@ func (s *surface) tick() {
 	}
 	apple.YieldFrame()
 	// A monitor closes a frame at every refresh.
-	if !s.pipFramePending && !s.animatorWantsFrames() && len(s.motions) == 0 && len(s.transitions) == 0 && len(s.ghosts) == 0 && !s.frameWanted.Load() && s.perf == nil && !s.geometryAnimating() {
+	if !s.pipFramePending && !s.animatorWantsFrames() && len(s.motions) == 0 && len(s.transitions) == 0 && len(s.ghosts) == 0 && !s.backPreview.settling.Active && !s.frameWanted.Load() && s.perf == nil && !s.geometryAnimating() {
 		s.stopTicking()
 		s.syncDeadline()
 		// The app asked for a frame as the clock stopped, seeing it still
@@ -536,6 +537,9 @@ func (v *view) styleLayer(vs *driver.ViewStyle, bound uint16) {
 	}
 	if !wasBlocked && v.transformBlocksClip() {
 		v.unclipSubtree()
+	}
+	if v.surface != nil {
+		v.surface.backPreviewViewRestyled(v)
 	}
 }
 

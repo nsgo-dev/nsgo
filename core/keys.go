@@ -685,16 +685,16 @@ type BackProgress struct {
 
 // BackOptions are how a back handler of OnBackPressWith takes back.
 type BackOptions struct {
-	// Preview, when set, names what a predictive back gesture (Android 14
-	// and later) moves while the handler is the one back goes to: the view
-	// that slides off to the right as the gesture goes on, the one it
-	// uncovers, which slides back from where it lies to its place, and an
-	// optional scrim over the uncovered one, which fades out with it. They
-	// follow the gesture on the platform's thread; a cancelled gesture puts
-	// them back, and a finished one leaves the moving view off the screen
-	// and the uncovered one in place, and runs Previewed in place of the
-	// handler. A nil view, or one not shown, leaves the gesture without a
-	// preview, as a handler without Preview does.
+	// Preview, when set, names what an interactive back gesture (Android 14
+	// and later predictive back, and iOS leading-edge swipes) moves while the
+	// handler is the one back goes to: the view that slides off as the gesture
+	// goes on, the one it uncovers, which slides back from where it lies to
+	// its place, and an optional scrim over the uncovered one, which fades out
+	// with it. They follow the gesture on the platform's thread; a cancelled
+	// gesture puts them back, and a finished one leaves the moving view off
+	// the screen and the uncovered one in place, and runs Previewed in place
+	// of the handler. A nil view, or one not shown, leaves the gesture without
+	// a preview, as a handler without Preview does.
 	Preview func() (moving, uncovered, scrim *Ref)
 	// Previewed takes the view Preview named as moving away at once, as a
 	// gesture finished moving it off the screen: animating it again would

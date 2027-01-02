@@ -838,22 +838,30 @@ func (t *Tree) invalidateBackPlacesFor(n *node) {
 	}
 }
 
-// backTaken reports whether something besides the stacks' screens and the
-// modals takes back now: an overlay hearing cancel, or a back handler shown
-// whose BackOptions.Takes does not say no. It runs on every commit at the
-// root, so it caches the back handlers' keyPlaces until a relevant scope,
-// modal, hoist, Holder, or DisplayNone changes.
+// backTaken reports whether something besides the stacks' screens and modals
+// takes back now.
 func (t *Tree) backTaken() bool {
-	if t.topmostCancel(t.view) != nil || t.topOverlay(t.view) != nil || t.framedCancel(t.view) != nil {
-		return true
+	taken, _ := t.backState()
+	return taken
+}
+
+// backState reports whether something besides the stacks' screens and the
+// modals takes back now (taken), and whether the active back handler that
+// currently owns back provides BackOptions.Preview (preview). It runs on every
+// commit at the root, so it caches the back handlers' keyPlaces until a
+// relevant scope, modal, hoist, Holder, or DisplayNone changes.
+func (t *Tree) backState() (taken, preview bool) {
+	host, blocked := t.backHost()
+	if blocked {
+		return true, false
+	}
+	if len(t.backs) == 0 {
+		return false, false
 	}
 	if t.keysChanged {
 		t.backPlaces = nil
 	}
-	for _, b := range t.backs {
-		if b.owner.Disposed() || !t.focusWithin(b.within) || !t.backTakes(b) {
-			continue
-		}
+	ensurePlaces := func() *keyPlaces {
 		if t.backPlaces == nil {
 			round, mark := t.markKeyPlaces()
 			for _, h := range t.backs {
@@ -867,11 +875,22 @@ func (t *Tree) backTaken() bool {
 			t.backPlaces = t.keyPlacesOf(round)
 			t.backPlacesRound = round
 		}
-		if t.backPlaces.shows(b.owner, true) {
-			return true
+		return t.backPlaces
+	}
+	overModals := host.kind != driver.KindModal
+	for _, b := range slices.Backward(t.backs) {
+		if b.owner.Disposed() || !t.focusWithin(b.within) || !t.backTakes(b) {
+			continue
+		}
+		places := ensurePlaces()
+		if places.shows(b.owner, overModals) {
+			return true, b.preview != nil
+		}
+		if !overModals && places.shows(b.owner, true) {
+			taken = true
 		}
 	}
-	return false
+	return taken, false
 }
 
 // backTakes reports whether back handler b takes back now, as its
@@ -888,14 +907,15 @@ func (t *Tree) backTakes(b *backHandler) bool {
 // emitHistory commits navigation depth and the application address together.
 func (t *Tree) emitHistory() {
 	depth := t.historyDepth()
-	taken := depth > 0 || t.backTaken()
+	backTaken, backPreview := t.backState()
+	taken := depth > 0 || backTaken
 	a := t.rt.address
 	addressed := a != nil && a.tree == t && a.page != ""
-	if depth == t.history && taken == t.historyTaken && !t.historyAgain && (!addressed || a.pending == nil) {
+	if depth == t.history && taken == t.historyTaken && backPreview == t.historyPreview && !t.historyAgain && (!addressed || a.pending == nil) {
 		return
 	}
-	t.history, t.historyTaken, t.historyAgain = depth, taken, false
-	item := driver.MountItem{Kind: driver.ItemHistory, Count: uint32(depth), BackTaken: taken}
+	t.history, t.historyTaken, t.historyPreview, t.historyAgain = depth, taken, backPreview, false
+	item := driver.MountItem{Kind: driver.ItemHistory, Count: uint32(depth), BackTaken: taken, BackPreview: backPreview}
 	if addressed {
 		item.Payload = a.pending
 		if item.Address() == nil {

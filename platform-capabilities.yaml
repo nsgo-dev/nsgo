@@ -114,7 +114,7 @@ domains:
         notes: Full view mounting, Core Animation transitions/matches, modals, images, and native NSView hosting; mobile-only chrome items (status bar, orientation, App Clip overlay) and ItemPageHead are intentional no-ops.
       ios:
         status: supported
-        notes: Full UIKit view mounting, system navigation headers, status bar, orientation, App Clip overlay, and native UIView hosting; web-only ItemPageHead is an intentional no-op.
+        notes: Full UIKit view mounting, system navigation headers, interactive back-gesture previews, status bar, orientation, App Clip overlay, and native UIView hosting; web-only ItemPageHead is an intentional no-op.
       tvos:
         status: partial
         notes: Shares the iOS UIKit backend without status bar, orientation lock, interactive back preview, or App Clip overlays.

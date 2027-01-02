@@ -1081,7 +1081,7 @@ func (st *navStack) answer(gen int) {
 // canSwipe reports whether a swipe from the edge may start back.
 func (st *navStack) canSwipe() bool {
 	v := st.live()
-	if v == nil || st.moving || st.fading || objc.Send[uint](st.nav.Send(sel("viewControllers")), sel("count")) < 2 {
+	if v == nil || st.moving || st.fading || st.s.backPreview.isBusy() || objc.Send[uint](st.nav.Send(sel("viewControllers")), sel("count")) < 2 {
 		return false
 	}
 	c := &v.bar.config

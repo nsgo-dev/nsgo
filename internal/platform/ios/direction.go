@@ -35,6 +35,7 @@ func (s *surface) applyDirection() {
 		objc.ID(apple.Class("UIView")).Send(sel("appearance")).Send(selSetSemantic, s.semantic())
 	}
 	s.directTree(s.native)
+	s.syncBackPreviewDirection()
 	for _, v := range s.views {
 		if v != nil && v.table != nil {
 			v.table.redirect()
