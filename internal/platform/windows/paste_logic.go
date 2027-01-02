@@ -45,3 +45,26 @@ func selectPasteFiles(paths []string, readImage func() []driver.PastedFile) ([]s
 	}
 	return kept, image
 }
+
+// pasteImageFormats are the registered Windows clipboard formats read verbatim
+// for EventPaste, in priority order. GIF comes before PNG because apps may
+// place a static first-frame PNG alongside an animated GIF.
+var pasteImageFormats = []struct{ format, mime string }{
+	{"GIF", "image/gif"},
+	{"image/gif", "image/gif"},
+	{"PNG", "image/png"},
+}
+
+// selectClipboardPasteImage selects the pasted image from the open Windows
+// clipboard, preferring registered GIF and PNG formats over a BMP-wrapped DIB.
+func selectClipboardPasteImage(readFormat func(name string) []byte, readBMP func() []byte) []driver.PastedFile {
+	for _, f := range pasteImageFormats {
+		if b := readFormat(f.format); len(b) > 0 {
+			return []driver.PastedFile{{MIME: f.mime, Data: b}}
+		}
+	}
+	if bmp := readBMP(); len(bmp) > 0 {
+		return []driver.PastedFile{{MIME: "image/bmp", Data: bmp}}
+	}
+	return nil
+}

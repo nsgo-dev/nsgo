@@ -89,6 +89,22 @@ func setClipboardImage(data []byte) {
 
 var uiImagePNG func(image objc.ID) objc.ID
 
+func pasteboardUIImagePNG(pb objc.ID) []byte {
+	if pb == 0 {
+		return nil
+	}
+	if uiImagePNG == nil {
+		lib, err := purego.Dlopen(uikitPath, purego.RTLD_NOW)
+		if err == nil {
+			purego.RegisterLibFunc(&uiImagePNG, lib, "UIImagePNGRepresentation")
+		}
+	}
+	if img := pb.Send(sel("image")); img != 0 && uiImagePNG != nil {
+		return apple.Bytes(uiImagePNG(img))
+	}
+	return nil
+}
+
 // readClipboard answers an ItemReadClipboard. Asking whether the
 // pasteboard holds text or images reads nothing, so iOS shows no paste
 // notice for it.
@@ -124,15 +140,7 @@ func (s *surface) readClipboard(it *driver.MountItem) {
 			}
 		}
 		if data == nil {
-			if uiImagePNG == nil {
-				lib, err := purego.Dlopen(uikitPath, purego.RTLD_NOW)
-				if err == nil {
-					purego.RegisterLibFunc(&uiImagePNG, lib, "UIImagePNGRepresentation")
-				}
-			}
-			if img := pb.Send(sel("image")); img != 0 && uiImagePNG != nil {
-				data = apple.Bytes(uiImagePNG(img))
-			}
+			data = pasteboardUIImagePNG(pb)
 		}
 		id := it.Count
 		go func() {

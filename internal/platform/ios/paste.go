@@ -4,7 +4,6 @@ package ios
 
 import (
 	"net/url"
-	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
 
@@ -167,12 +166,14 @@ func (in *input) closeEditMenu() {
 var readonlyRefuses = map[objc.SEL]bool{sel("cut:"): true, sel("paste:"): true, sel("pasteAndMatchStyle:"): true,
 	sel("delete:"): true, sel("replace:"): true, sel("_promptForReplace:"): true, sel("captureTextFromCamera:"): true}
 
-// pasteEvent reports a paste from pb into in when listened, returning any already-read text and whether the editor should insert text.
-func (in *input) pasteEvent(pb objc.ID) (text string, hasText, insert bool) {
-	if !in.fs.Events.Has(driver.EventPaste) {
-		return "", false, in.fs.Config.PasteBehavior == driver.PasteInsert
+// pasteFrom reads pb as a PasteEvent, preserving original GIF bytes before
+// static PNG, JPEG, HEIC, TIFF or UIImage representations, matching macOS's pasteFrom.
+func pasteFrom(pb objc.ID) *driver.PasteEvent {
+	p := &driver.PasteEvent{}
+	if pb == 0 {
+		return p
 	}
-	p := &driver.PasteEvent{Text: apple.GoString(pb.Send(sel("string")))}
+	p.Text = apple.GoString(pb.Send(sel("string")))
 	if d := pb.Send(sel("dataForPasteboardType:"), apple.NSString("public.html")); d != 0 {
 		p.HTML = string(apple.Bytes(d))
 	}
@@ -181,17 +182,35 @@ func (in *input) pasteEvent(pb objc.ID) (text string, hasText, insert bool) {
 			p.URIs = append(p.URIs, (&url.URL{Scheme: "file", Path: apple.GoString(u.Send(sel("path")))}).String())
 		}
 	})
-	for _, t := range []struct{ uti, mime string }{{"public.png", "image/png"}, {"public.jpeg", "image/jpeg"}} {
-		if d := pb.Send(sel("dataForPasteboardType:"), apple.NSString(t.uti)); d != 0 {
-			n := objc.Send[uint](d, sel("length"))
-			b := make([]byte, n)
-			if n > 0 {
-				copy(b, unsafe.Slice(objc.Send[*byte](d, sel("bytes")), n))
-			}
-			p.Files = append(p.Files, driver.PastedFile{MIME: t.mime, Data: b})
-			break
-		}
+	if len(p.URIs) > 0 {
+		return p // a file's icon is no image of the user's
 	}
+	if file, ok := readPasteImage(
+		func(uti string) []byte {
+			return apple.Bytes(pb.Send(sel("dataForPasteboardType:"), apple.NSString(uti)))
+		},
+		func(data []byte) ([]byte, error) {
+			png, _, err := apple.PNG(data)
+			return png, err
+		},
+		func() []byte {
+			if !objc.Send[bool](pb, sel("hasImages")) {
+				return nil
+			}
+			return pasteboardUIImagePNG(pb)
+		},
+	); ok {
+		p.Files = []driver.PastedFile{file}
+	}
+	return p
+}
+
+// pasteEvent reports a paste from pb into in when listened, returning any already-read text and whether the editor should insert text.
+func (in *input) pasteEvent(pb objc.ID) (text string, hasText, insert bool) {
+	if !in.fs.Events.Has(driver.EventPaste) {
+		return "", false, in.fs.Config.PasteBehavior == driver.PasteInsert
+	}
+	p := pasteFrom(pb)
 	in.fs.Dispatch(driver.Event{Kind: driver.EventPaste, ID: in.fs.ID, Data: p})
 	return p.Text, true, p.Text != "" && len(p.URIs) == 0 && in.fs.Config.PasteBehavior == driver.PasteInsert
 }

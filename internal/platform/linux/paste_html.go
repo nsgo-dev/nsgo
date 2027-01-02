@@ -5,9 +5,11 @@ import (
 	"encoding/binary"
 	"slices"
 	"unicode/utf16"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// This file builds on every system, so unit tests check Linux's pasted HTML MIME matching, chunk capping and UTF-8/UTF-16 decoding on any host.
+// This file builds on every system, so unit tests check Linux's pasted HTML and GIF MIME matching, chunk capping and UTF-8/UTF-16 decoding on any host.
 
 const (
 	pasteHTMLChunk = 64 << 10 // 64 KiB per asynchronous GIO read
@@ -17,9 +19,28 @@ const (
 // pasteHTMLMIMETypes are the MIME types requested from GDK when pasting HTML.
 var pasteHTMLMIMETypes = []string{"text/html", "text/html;charset=utf-8"}
 
+// pasteGIFMIMETypes are the MIME types requested from GDK when pasting a GIF
+// so animated frames are preserved instead of flattened through GdkTexture.
+var pasteGIFMIMETypes = []string{"image/gif"}
+
 // hasPasteHTMLFormat reports whether the clipboard offers any HTML MIME type.
 func hasPasteHTMLFormat(contains func(mime string) bool) bool {
 	return slices.ContainsFunc(pasteHTMLMIMETypes, contains)
+}
+
+// hasPasteGIFFormat reports whether the clipboard offers an image/gif MIME type.
+func hasPasteGIFFormat(contains func(mime string) bool) bool {
+	return slices.ContainsFunc(pasteGIFMIMETypes, contains)
+}
+
+// appendPasteGIF appends chunk to dst up to driver.MaxClipboardImage bytes.
+// overflow is true when adding chunk would exceed the cap so callers drop an
+// oversized GIF instead of delivering truncated bytes.
+func appendPasteGIF(dst, chunk []byte) ([]byte, bool) {
+	if len(dst) > driver.MaxClipboardImage || len(chunk) > driver.MaxClipboardImage-len(dst) {
+		return nil, true
+	}
+	return append(dst, chunk...), false
 }
 
 // appendPasteHTML appends chunk to dst up to pasteHTMLMax bytes and reports whether the cap has been reached.

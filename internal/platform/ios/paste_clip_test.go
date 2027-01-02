@@ -1,6 +1,12 @@
 package ios
 
 import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/gif"
+	"image/jpeg"
+	"image/png"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -182,4 +188,120 @@ func TestPreparePasteText(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestReadPasteImagePreservesGIF(t *testing.T) {
+	palette := color.Palette{color.Black, color.White}
+	first := image.NewPaletted(image.Rect(0, 0, 2, 2), palette)
+	second := image.NewPaletted(first.Bounds(), palette)
+	second.SetColorIndex(0, 0, 1)
+	var animated, stillPNG, stillJPEG bytes.Buffer
+	if err := gif.EncodeAll(&animated, &gif.GIF{Image: []*image.Paletted{first, second}, Delay: []int{10, 10}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(&stillPNG, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := jpeg.Encode(&stillJPEG, first, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("prefers GIF over PNG and JPEG", func(t *testing.T) {
+		types := map[string][]byte{
+			"com.compuserve.gif": animated.Bytes(),
+			"public.png":         stillPNG.Bytes(),
+			"public.jpeg":        stillJPEG.Bytes(),
+		}
+		got, ok := readPasteImage(
+			func(uti string) []byte { return types[uti] },
+			func([]byte) ([]byte, error) { t.Fatal("toPNG must not run when GIF is present"); return nil, nil },
+			func() []byte { t.Fatal("fallbackPNG must not run when GIF is present"); return nil },
+		)
+		if !ok || got.MIME != "image/gif" || !bytes.Equal(got.Data, animated.Bytes()) {
+			t.Fatalf("got (%+v, %v), want image/gif with exact animated bytes", got, ok)
+		}
+		decoded, err := gif.DecodeAll(bytes.NewReader(got.Data))
+		if err != nil || len(decoded.Image) != 2 {
+			t.Fatalf("decoded GIF frames = %d, err = %v, want 2 frames", len(decoded.Image), err)
+		}
+	})
+
+	t.Run("reads GIF alone", func(t *testing.T) {
+		got, ok := readPasteImage(
+			func(uti string) []byte {
+				if uti == "com.compuserve.gif" {
+					return animated.Bytes()
+				}
+				return nil
+			},
+			nil,
+			nil,
+		)
+		if !ok || got.MIME != "image/gif" || !bytes.Equal(got.Data, animated.Bytes()) {
+			t.Fatalf("got (%+v, %v), want image/gif", got, ok)
+		}
+	})
+
+	t.Run("keeps PNG and JPEG unchanged without GIF", func(t *testing.T) {
+		gotPNG, ok := readPasteImage(
+			func(uti string) []byte {
+				if uti == "public.png" {
+					return stillPNG.Bytes()
+				}
+				return nil
+			},
+			nil,
+			nil,
+		)
+		if !ok || gotPNG.MIME != "image/png" || !bytes.Equal(gotPNG.Data, stillPNG.Bytes()) {
+			t.Fatalf("PNG got (%+v, %v), want image/png", gotPNG, ok)
+		}
+		gotJPEG, ok := readPasteImage(
+			func(uti string) []byte {
+				if uti == "public.jpeg" {
+					return stillJPEG.Bytes()
+				}
+				return nil
+			},
+			nil,
+			nil,
+		)
+		if !ok || gotJPEG.MIME != "image/jpeg" || !bytes.Equal(gotJPEG.Data, stillJPEG.Bytes()) {
+			t.Fatalf("JPEG got (%+v, %v), want image/jpeg", gotJPEG, ok)
+		}
+	})
+
+	t.Run("converts HEIC/TIFF and falls back to UIImage PNG", func(t *testing.T) {
+		gotHEIC, ok := readPasteImage(
+			func(uti string) []byte {
+				if uti == "public.heic" {
+					return []byte("heic-raw")
+				}
+				return nil
+			},
+			func(b []byte) ([]byte, error) {
+				if string(b) != "heic-raw" {
+					t.Fatalf("unexpected toPNG input %q", b)
+				}
+				return stillPNG.Bytes(), nil
+			},
+			func() []byte { t.Fatal("fallbackPNG must not run when HEIC converts"); return nil },
+		)
+		if !ok || gotHEIC.MIME != "image/png" || !bytes.Equal(gotHEIC.Data, stillPNG.Bytes()) {
+			t.Fatalf("HEIC got (%+v, %v), want converted image/png", gotHEIC, ok)
+		}
+
+		gotFallback, ok := readPasteImage(
+			func(string) []byte { return nil },
+			nil,
+			func() []byte { return stillPNG.Bytes() },
+		)
+		if !ok || gotFallback.MIME != "image/png" || !bytes.Equal(gotFallback.Data, stillPNG.Bytes()) {
+			t.Fatalf("fallback got (%+v, %v), want image/png", gotFallback, ok)
+		}
+
+		if _, ok := readPasteImage(func(string) []byte { return nil }, nil, func() []byte { return nil }); ok {
+			t.Fatal("empty pasteboard unexpectedly produced an image")
+		}
+	})
 }

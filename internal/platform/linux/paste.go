@@ -17,13 +17,15 @@ type gdkRectangle struct{ x, y, w, h int32 }
 
 // pasting is a paste whose clipboard is being read, or done and waiting for those before it.
 type pasting struct {
-	done    bool
-	v       *view
-	clip    uintptr
-	ev      *driver.PasteEvent
-	hasHTML bool
-	noText  bool
-	html    []byte
+	done       bool
+	v          *view
+	clip       uintptr
+	ev         *driver.PasteEvent
+	hasHTML    bool
+	hasTexture bool
+	noText     bool
+	html       []byte
+	gif        []byte
 }
 
 var (
@@ -175,10 +177,13 @@ func (w *window) reportPaste(v *view, clip uintptr, noText bool) {
 		return
 	}
 	formats := gdkClipboardGetFormats(clip)
-	hasHTML := formats != 0 && hasPasteHTMLFormat(func(mime string) bool {
+	hasMIME := func(mime string) bool {
 		return gdkContentFormatsContainMimeType(formats, cstr(mime)) != 0
-	})
-	p := &pasting{v: v, clip: clip, ev: &driver.PasteEvent{}, hasHTML: hasHTML, noText: noText}
+	}
+	hasHTML := formats != 0 && hasPasteHTMLFormat(hasMIME)
+	hasGIF := formats != 0 && hasPasteGIFFormat(hasMIME)
+	hasTexture := formats != 0 && gdkContentFormatsContainGtype(formats, gdkTextureGetType())
+	p := &pasting{v: v, clip: clip, ev: &driver.PasteEvent{}, hasHTML: hasHTML, hasTexture: hasTexture, noText: noText}
 	w.pastes = append(w.pastes, p)
 	switch {
 	case formats != 0 && gdkContentFormatsContainGtype(formats, gdkFileListGetType()):
@@ -192,25 +197,108 @@ func (w *window) reportPaste(v *view, clip uintptr, noText bool) {
 			}
 			w.pasteHTMLOrText(p)
 		}))
-	case formats != 0 && gdkContentFormatsContainGtype(formats, gdkTextureGetType()):
-		gdkClipboardReadTextureAsync(clip, 0, cbAsync, async(func(source, result uintptr) {
-			texture := gdkClipboardReadTextureFinish(source, result, 0)
-			if texture != 0 {
-				defer gObjectUnref(texture)
-			}
-			if w.closing.Load() {
-				return
-			}
-			if texture != 0 {
-				if b := texturePNG(texture); len(b) > 0 {
-					p.ev.Files = []driver.PastedFile{{MIME: "image/png", Data: b}}
-				}
-			}
-			w.pasteHTMLOrText(p)
-		}))
+	case hasGIF:
+		w.pasteGIF(p)
+	case hasTexture:
+		w.pasteTexture(p)
 	default:
 		w.pasteHTMLOrText(p)
 	}
+}
+
+// pasteGIF reads image/gif bytes verbatim before falling back to GdkTexture so
+// animated GIFs keep all frames instead of being flattened to a static PNG.
+func (w *window) pasteGIF(p *pasting) {
+	if w.closing.Load() {
+		return
+	}
+	mimes := stringArray(pasteGIFMIMETypes)
+	gdkClipboardReadAsync(p.clip, mimes.array(), 0, 0, cbAsync, async(func(source, result uintptr) {
+		stream := gdkClipboardReadFinish(source, result, 0, 0)
+		if stream == 0 {
+			if p.hasTexture {
+				w.pasteTexture(p)
+				return
+			}
+			w.pasteHTMLOrText(p)
+			return
+		}
+		if w.closing.Load() {
+			closePasteStream(stream)
+			return
+		}
+		w.readPasteGIFChunk(p, stream)
+	}))
+	runtime.KeepAlive(mimes)
+}
+
+func (w *window) readPasteGIFChunk(p *pasting, stream uintptr) {
+	gInputStreamReadBytesAsync(stream, pasteHTMLChunk, 0, 0, cbAsync, async(func(source, result uintptr) {
+		b := gInputStreamReadBytesFinish(source, result, 0)
+		if b == 0 {
+			closePasteStream(stream)
+			if p.hasTexture {
+				w.pasteTexture(p)
+				return
+			}
+			w.pasteHTMLOrText(p)
+			return
+		}
+		var n uintptr
+		ptr := gBytesGetData(b, &n)
+		if w.closing.Load() {
+			gBytesUnref(b)
+			closePasteStream(stream)
+			return
+		}
+		if n == 0 {
+			gBytesUnref(b)
+			closePasteStream(stream)
+			if len(p.gif) > 0 {
+				p.ev.Files = []driver.PastedFile{{MIME: "image/gif", Data: p.gif}}
+				w.pasteHTMLOrText(p)
+				return
+			}
+			if p.hasTexture {
+				w.pasteTexture(p)
+				return
+			}
+			w.pasteHTMLOrText(p)
+			return
+		}
+		var overflow bool
+		if ptr != 0 {
+			p.gif, overflow = appendPasteGIF(p.gif, unsafe.Slice((*byte)(cPointer(ptr)), n))
+		}
+		gBytesUnref(b)
+		if overflow {
+			closePasteStream(stream)
+			w.pasteHTMLOrText(p)
+			return
+		}
+		w.readPasteGIFChunk(p, stream)
+	}))
+}
+
+func (w *window) pasteTexture(p *pasting) {
+	if w.closing.Load() {
+		return
+	}
+	gdkClipboardReadTextureAsync(p.clip, 0, cbAsync, async(func(source, result uintptr) {
+		texture := gdkClipboardReadTextureFinish(source, result, 0)
+		if texture != 0 {
+			defer gObjectUnref(texture)
+		}
+		if w.closing.Load() {
+			return
+		}
+		if texture != 0 {
+			if b := texturePNG(texture); len(b) > 0 {
+				p.ev.Files = []driver.PastedFile{{MIME: "image/png", Data: b}}
+			}
+		}
+		w.pasteHTMLOrText(p)
+	}))
 }
 
 // pasteHTMLOrText reads text/html asynchronously when offered, then reads plain text and dispatches EventPaste.

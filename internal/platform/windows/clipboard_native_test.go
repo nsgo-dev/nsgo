@@ -6,6 +6,10 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"image"
+	"image/color"
+	"image/gif"
+	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -358,4 +362,83 @@ func TestClipboardWaitsForAnotherHolder(t *testing.T) {
 			t.Errorf("read items %v: %v", items, err)
 		}
 	})
+}
+
+// TestNativeClipboardPastePreservesGIF verifies on a private Windows clipboard
+// that EventPaste preserves original animated GIF bytes from "GIF" or "image/gif"
+// ahead of a static "PNG" representation, while PNG-only pastes remain unchanged.
+func TestNativeClipboardPastePreservesGIF(t *testing.T) {
+	const child = "NSGO_TEST_PRIVATE_CLIPBOARD"
+	if os.Getenv(child) != "1" {
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestNativeClipboardPastePreservesGIF$", "-test.v")
+		cmd.Env = append(os.Environ(), child+"=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("private clipboard test: %v\n%s", err, out)
+		}
+		if bytes.Contains(out, []byte("--- SKIP:")) {
+			t.Skipf("private clipboard test:\n%s", out)
+		}
+		t.Logf("private clipboard test:\n%s", out)
+		return
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	w := &window{hwnd: privateClipboardWindow(t)}
+	defer destroyWindow.Call(w.hwnd)
+
+	palette := color.Palette{color.Black, color.White}
+	first := image.NewPaletted(image.Rect(0, 0, 2, 2), palette)
+	second := image.NewPaletted(first.Bounds(), palette)
+	second.SetColorIndex(0, 0, 1)
+	var animated, still bytes.Buffer
+	if err := gif.EncodeAll(&animated, &gif.GIF{Image: []*image.Paletted{first, second}, Delay: []int{10, 10}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(&still, first); err != nil {
+		t.Fatal(err)
+	}
+
+	check := func(name string, reps []driver.ClipboardRepresentation, wantMIME string, wantData []byte) {
+		t.Helper()
+		if err := w.writeClipboardItems([]driver.ClipboardItem{{Representations: reps}}); err != nil {
+			t.Fatalf("%s: writeClipboardItems: %v", name, err)
+		}
+		if !clipboardHasPasteImage() {
+			t.Fatalf("%s: clipboardHasPasteImage() = false, want true", name)
+		}
+		if err := w.openClipboard(); err != nil {
+			t.Fatalf("%s: openClipboard: %v", name, err)
+		}
+		uris, files := clipboardPasteFiles()
+		closeClipboard.Call()
+		if len(uris) != 0 || len(files) != 1 || files[0].MIME != wantMIME || !bytes.Equal(files[0].Data, wantData) {
+			t.Fatalf("%s: clipboardPasteFiles() = (uris=%v, files=%d mime=%q len=%d), want 1 %s (%d bytes)",
+				name, uris, len(files), func() string {
+					if len(files) > 0 {
+						return files[0].MIME
+					}
+					return ""
+				}(), func() int {
+					if len(files) > 0 {
+						return len(files[0].Data)
+					}
+					return 0
+				}(), wantMIME, len(wantData))
+		}
+	}
+
+	check("GIF+PNG", []driver.ClipboardRepresentation{
+		{Type: "PNG", Data: still.Bytes()},
+		{Type: "GIF", Data: animated.Bytes()},
+	}, "image/gif", animated.Bytes())
+
+	check("image/gif+PNG", []driver.ClipboardRepresentation{
+		{Type: "PNG", Data: still.Bytes()},
+		{Type: "image/gif", Data: animated.Bytes()},
+	}, "image/gif", animated.Bytes())
+
+	check("PNG only", []driver.ClipboardRepresentation{
+		{Type: "PNG", Data: still.Bytes()},
+	}, "image/png", still.Bytes())
 }

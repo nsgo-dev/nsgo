@@ -67,16 +67,39 @@ func clipboardHTML() string {
 	return ""
 }
 
-// clipboardImage returns the open clipboard's image: its PNG, else its
-// device-independent bitmap as a BMP file.
-func clipboardImage() []driver.PastedFile {
-	name, _ := syscall.UTF16PtrFromString("PNG")
-	if png, _, _ := registerClipboardFormatW.Call(uintptr(unsafe.Pointer(name))); png != 0 {
-		if h, _, _ := getClipboardData.Call(png); h != 0 {
-			if b := globalBytes(h); len(b) > 0 {
-				return []driver.PastedFile{{MIME: "image/png", Data: b}}
-			}
+func registeredClipboardFormat(name string) uintptr {
+	p, err := syscall.UTF16PtrFromString(name)
+	if err != nil {
+		return 0
+	}
+	id, _, _ := registerClipboardFormatW.Call(uintptr(unsafe.Pointer(p)))
+	return id
+}
+
+func clipboardFormatBytes(name string) []byte {
+	if id := registeredClipboardFormat(name); id != 0 {
+		if h, _, _ := getClipboardData.Call(id); h != 0 {
+			return globalBytes(h)
 		}
+	}
+	return nil
+}
+
+// clipboardPasteImage returns the open clipboard's image for EventPaste:
+// original GIF bytes when offered ("GIF" or "image/gif"), else its PNG, else
+// its device-independent bitmap as a BMP file.
+func clipboardPasteImage() []driver.PastedFile {
+	return selectClipboardPasteImage(clipboardFormatBytes, func() []byte {
+		h, _, _ := getClipboardData.Call(cfDIB)
+		return bmpOfDIB(globalBytes(h))
+	})
+}
+
+// clipboardImage returns the open clipboard's still image for ReadClipboardImage:
+// its PNG, else its device-independent bitmap as a BMP file.
+func clipboardImage() []driver.PastedFile {
+	if b := clipboardFormatBytes("PNG"); len(b) > 0 {
+		return []driver.PastedFile{{MIME: "image/png", Data: b}}
 	}
 	h, _, _ := getClipboardData.Call(cfDIB)
 	if bmp := bmpOfDIB(globalBytes(h)); bmp != nil {
@@ -180,9 +203,15 @@ func globalBytes(h uintptr) []byte {
 	return b
 }
 
-// clipboardHasImage reports whether the clipboard currently offers an image format.
-func clipboardHasImage() bool {
-	return formatAvailable(pngFormat()) || formatAvailable(cfDIB)
+// clipboardHasPasteImage reports whether the clipboard currently offers any
+// image format that EventPaste can read.
+func clipboardHasPasteImage() bool {
+	for _, f := range pasteImageFormats {
+		if formatAvailable(registeredClipboardFormat(f.format)) {
+			return true
+		}
+	}
+	return formatAvailable(cfDIB)
 }
 
 // clipboardPasteFiles reads file URIs and an optional fallback image from the
@@ -195,8 +224,8 @@ func clipboardPasteFiles() ([]string, []driver.PastedFile) {
 		paths = hdropPaths(h)
 	}
 	var files []driver.PastedFile
-	if len(paths) == 0 || clipboardHasImage() {
-		paths, files = selectPasteFiles(paths, clipboardImage)
+	if len(paths) == 0 || clipboardHasPasteImage() {
+		paths, files = selectPasteFiles(paths, clipboardPasteImage)
 	}
 	return fileURLs(paths), files
 }

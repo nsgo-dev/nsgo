@@ -2941,12 +2941,15 @@ func (w *window) fieldEdits(in *textInput) driver.EditAction {
 	if clip == 0 && in.fs.Events.Has(driver.EventPaste) {
 		// A field that hears pastes takes HTML, images and files too.
 		hdrop, _, _ := isClipboardFormatAvailable.Call(cfHDrop)
-		dib, _, _ := isClipboardFormatAvailable.Call(cfDIB)
+		var img uintptr
+		if clipboardHasPasteImage() {
+			img = 1
+		}
 		var html uintptr
 		if cf := cfHTMLFormat(); cf != 0 {
 			html, _, _ = isClipboardFormatAvailable.Call(cf)
 		}
-		clip = hdrop | dib | html
+		clip = hdrop | img | html
 	}
 	var acts driver.EditAction
 	set := func(a driver.EditAction, on bool) {
