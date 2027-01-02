@@ -207,7 +207,7 @@ func (v *view) placeContent() {
 		setStyle(sc.spinner, map[string]string{"top": webstyle.Px((driver.RefreshSpace-22)/2 - b.Top)})
 	}
 	v.snapMarkers()
-	v.updateFadingEdge()
+	v.updateEdges()
 }
 
 // snapMarkers marks the view's snap points for CSS scroll snapping.
@@ -303,6 +303,9 @@ func (s *surface) scrollTo(v *view, p driver.Point, animated bool) {
 	from := v.scrolledTo()
 	v.el.Call("scrollTo", map[string]any{"left": to[0], "top": to[1], "behavior": behavior})
 	v.quietScroll()
+	if behavior == "auto" {
+		v.updateEdges()
+	}
 	if behavior == "auto" && v.scrolledTo() == from {
 		// There already, as at an end asked past: the browser says nothing, and the core would take it to be where it asked.
 		s.scrollSoon(v)
@@ -341,6 +344,7 @@ func (s *surface) scrollBy(v *view, d driver.Point) {
 	v.el.Set("scrollLeft", v.el.Get("scrollLeft").Float()+float64(d.X))
 	v.el.Set("scrollTop", v.el.Get("scrollTop").Float()+float64(d.Y))
 	v.quietScroll()
+	v.updateEdges()
 }
 
 // clipOverflow is overflow: clip where the browser has it, which clips
@@ -390,7 +394,7 @@ func (s *surface) scrolled(v *view) {
 		s.applyAnimated()
 	}
 	s.requestGlassPaint()
-	v.updateFadingEdge()
+	v.updateEdges()
 	// The user's moves show the bar; the core's and its smooth scrolls only
 	// move it.
 	quiet := sc.smooth != nil || sc.ease != nil || sc.quiet != nil && sc.quiet[0] == v.el.Get("scrollLeft").Float() && sc.quiet[1] == v.el.Get("scrollTop").Float()

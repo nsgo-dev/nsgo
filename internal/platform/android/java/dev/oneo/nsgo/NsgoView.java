@@ -5926,7 +5926,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 n.headerInset = c.horizontal ? 0 : c.headerInset;
                 ((Scrolling.Scroller) n.scroller).configure(c);
                 if (n.view instanceof ScrollEdges) ((ScrollEdges) n.view).setEdges(c.edges);
-                n.scrollFading = c.hasFadingEdge();
+                n.scrollFading = c.hasFadingContent();
                 if (n.sticky != null) pinSticky(n);
                 if (n.scroller != null) n.scroller.invalidate();
                 break;
@@ -5946,6 +5946,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 } else {
                     n.children.setLayoutParams(new LayoutParams(w, h, Gravity.LEFT | Gravity.TOP));
                 }
+                if (n.scrollFading && n.scroller != null) n.scroller.invalidate();
+                if (n.view instanceof ScrollEdges && ((ScrollEdges) n.view).hasEdges()) n.view.invalidate();
                 break;
             }
             case Protocol.ITEM_FOCUS:
@@ -12449,6 +12451,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             @Override
             public void zoomChanged(float zoom) {
                 followZoomScale(n, zoom);
+            }
+
+            @Override
+            public void layoutChanged() {
+                if (n.scrollFading && n.scroller != null) n.scroller.invalidate();
+                if (n.view instanceof ScrollEdges && ((ScrollEdges) n.view).hasEdges()) n.view.invalidate();
             }
 
             @Override

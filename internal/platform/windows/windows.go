@@ -2511,7 +2511,8 @@ func (w *window) apply(b *driver.MountBatch) {
 				v.barAlpha = 0
 				w.redrawView(v)
 			} else if v.scrollConfig().VirtualTotal != oldCfg.VirtualTotal || v.scrollConfig().VirtualOrigin != oldCfg.VirtualOrigin ||
-				v.scrollConfig().Behavior.FadingEdge != oldCfg.Behavior.FadingEdge {
+				v.scrollConfig().Behavior.FadingEdge != oldCfg.Behavior.FadingEdge ||
+				!slices.EqualFunc(v.scrollConfig().Edges[:], oldCfg.Edges[:], func(a, b driver.ScrollEdge) bool { return a.Equal(&b) }) {
 				w.redrawView(v)
 			}
 			w.configureScrollZoom(v, oldCfg)
@@ -2523,7 +2524,10 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.refreshChanged(v)
 			rescroll = append(rescroll, v) // insets change the offsets
 		case driver.ItemScrollContent:
-			v.size = it.Size
+			if v.size != it.Size {
+				v.size = it.Size
+				w.redrawView(v)
+			}
 			rescroll = append(rescroll, v)
 		case driver.ItemFocus, driver.ItemBlur:
 			focus = append(focus, focusChange{v, it.Kind == driver.ItemFocus})
