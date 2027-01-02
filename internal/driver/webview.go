@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -879,10 +880,49 @@ const (
 	WebFindText
 )
 
-// WebSnapshot is what a WebSnapshot command renders: a PNG of the page's whole document when FullPage is set, else of its viewport, either at the surface's pixel scale. PDF asks for a PDF of the whole document instead, one page as large as the document, whose text stays text.
+// WebSnapshot is what a WebSnapshot command renders: a PNG of the page's whole document when FullPage is set, else of its viewport, either at the surface's pixel scale. Width, when positive and narrower than the page, renders the picture that many points wide at the surface's pixel scale with its height in proportion; 0, negative or wider than the page keeps the page's own width. PDF asks for a PDF of the whole document instead, one page as large as the document, whose text stays text.
 type WebSnapshot struct {
 	FullPage bool
 	PDF      bool
+	Width    Points
+}
+
+// WebSnapshotWidthValid reports whether width requests a positive finite snapshot width.
+func WebSnapshotWidthValid(width Points) bool {
+	w := float64(width)
+	return w > 0 && !math.IsNaN(w) && !math.IsInf(w, 0)
+}
+
+// WebSnapshotScale returns the shrink factor in (0, 1] for a page of pageWidth points when width points is requested: 1 when width is non-positive, non-finite or at least pageWidth, else float64(width)/pageWidth.
+func WebSnapshotScale(pageWidth float64, width Points) float64 {
+	if pageWidth <= 0 || !WebSnapshotWidthValid(width) {
+		return 1
+	}
+	w := float64(width)
+	if w >= pageWidth {
+		return 1
+	}
+	return w / pageWidth
+}
+
+// WebSnapshotSize returns the target pixel dimensions for an image of srcW by srcH pixels rendered at scale pixels per point when width points is requested. It returns (srcW, srcH, false) when no shrinking applies.
+func WebSnapshotSize(srcW, srcH int, scale float64, width Points) (dstW, dstH int, scaled bool) {
+	if srcW <= 0 || srcH <= 0 || !WebSnapshotWidthValid(width) {
+		return srcW, srcH, false
+	}
+	if scale <= 0 || math.IsNaN(scale) || math.IsInf(scale, 0) {
+		scale = 1
+	}
+	targetW := float64(width) * scale
+	if targetW >= float64(srcW) {
+		return srcW, srcH, false
+	}
+	dstW = max(1, int(math.Round(targetW)))
+	if dstW >= srcW {
+		return srcW, srcH, false
+	}
+	dstH = max(1, int(math.Round(float64(srcH)*targetW/float64(srcW))))
+	return dstW, dstH, true
 }
 
 // NoWebSnapshot is how a platform that cannot render a web view's page reports it.

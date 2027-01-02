@@ -157,10 +157,12 @@ type webView struct {
 	processGen   uint64            // incremented on process exit, remake and close to drop queued callbacks
 	remakeSource *driver.WebSource // source to load after remake when overriding config.Source
 
-	lastFind  driver.WebFind // the search asked last
-	downloads []*webDownload
-	start     *webStartTrace
-	dispatch  func(driver.Event) // test override for wv.w.engine.Dispatch
+	lastFind      driver.WebFind // the search asked last
+	snapshotBusy  bool
+	snapshotQueue []*webSnapshotRequest
+	downloads     []*webDownload
+	start         *webStartTrace
+	dispatch      func(driver.Event) // test override for wv.w.engine.Dispatch
 }
 
 type webDownload struct {
@@ -961,6 +963,7 @@ func (wv *webView) processFailed(args *comObject) {
 	wv.terminated = true
 	wv.setFullScreen(false)
 	wv.processGen++
+	wv.failQueuedSnapshots()
 	wv.loading = false
 	wv.cut = wv.started
 	wv.aborted = 0
@@ -1031,6 +1034,7 @@ func (wv *webView) reload() {
 func (wv *webView) remake(overrideSource *driver.WebSource) {
 	wv.needsRemake = false
 	wv.processGen++
+	wv.failQueuedSnapshots()
 	if overrideSource != nil && *overrideSource != (driver.WebSource{}) {
 		src := *overrideSource
 		wv.remakeSource = &src
@@ -2029,6 +2033,8 @@ func (wv *webView) close() {
 	wv.terminated = false
 	wv.needsRemake = false
 	wv.processGen++
+	wv.snapshotBusy = false
+	wv.snapshotQueue = nil
 	wv.loading = false
 	wv.aborted = 0
 	wv.speech = 0

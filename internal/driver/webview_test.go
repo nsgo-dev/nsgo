@@ -2,6 +2,7 @@ package driver
 
 import (
 	"errors"
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -368,5 +369,41 @@ func TestHostCoversRefusesEmptySubdomainLabels(t *testing.T) {
 	rules := (&WebSubresources{Hosts: []string{"*.shop.example"}}).ContentRules()
 	if !strings.Contains(rules, `([^./:@]+\\.)+shop\\.example`) {
 		t.Errorf("ContentRules wildcard pattern should require non-empty labels, got %s", rules)
+	}
+}
+
+func TestWebSnapshotWidthHelpers(t *testing.T) {
+	nan := Points(math.NaN())
+	inf := Points(math.Inf(1))
+	for _, w := range []Points{0, -1, -100, nan, inf, Points(math.Inf(-1))} {
+		if WebSnapshotWidthValid(w) {
+			t.Errorf("WebSnapshotWidthValid(%v) = true, want false", w)
+		}
+		if got := WebSnapshotScale(200, w); got != 1 {
+			t.Errorf("WebSnapshotScale(200, %v) = %g, want 1", w, got)
+		}
+		if dstW, dstH, scaled := WebSnapshotSize(400, 300, 2, w); dstW != 400 || dstH != 300 || scaled {
+			t.Errorf("WebSnapshotSize(400, 300, 2, %v) = (%d, %d, %v), want (400, 300, false)", w, dstW, dstH, scaled)
+		}
+	}
+	for _, w := range []Points{200, 250, 500} {
+		if !WebSnapshotWidthValid(w) {
+			t.Errorf("WebSnapshotWidthValid(%v) = false, want true", w)
+		}
+		if got := WebSnapshotScale(200, w); got != 1 {
+			t.Errorf("WebSnapshotScale(200, %v) = %g, want 1 (never enlarge)", w, got)
+		}
+		if dstW, dstH, scaled := WebSnapshotSize(400, 300, 2, w); dstW != 400 || dstH != 300 || scaled {
+			t.Errorf("WebSnapshotSize(400, 300, 2, %v) = (%d, %d, %v), want (400, 300, false)", w, dstW, dstH, scaled)
+		}
+	}
+	if got := WebSnapshotScale(200, 100); got != 0.5 {
+		t.Errorf("WebSnapshotScale(200, 100) = %g, want 0.5", got)
+	}
+	if dstW, dstH, scaled := WebSnapshotSize(2400, 1520, 2, 248); dstW != 496 || dstH != 314 || !scaled {
+		t.Errorf("WebSnapshotSize(2400, 1520, 2, 248) = (%d, %d, %v), want (496, 314, true)", dstW, dstH, scaled)
+	}
+	if dstW, dstH, scaled := WebSnapshotSize(400, 300, 2, 0.01); dstW != 1 || dstH != 1 || !scaled {
+		t.Errorf("WebSnapshotSize(400, 300, 2, 0.01) = (%d, %d, %v), want (1, 1, true)", dstW, dstH, scaled)
 	}
 }

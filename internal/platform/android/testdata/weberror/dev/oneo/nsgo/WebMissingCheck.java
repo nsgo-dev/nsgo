@@ -105,7 +105,7 @@ public final class WebMissingCheck {
         node.appearance(false, false);
         check(node.checkpoint(true) == null, "a placeholder has a checkpoint");
         String[] error = {null};
-        node.snapshot(false, (png, e) -> error[0] = e);
+        node.snapshot(false, 0f, 1f, (png, e) -> error[0] = e);
         check(error[0] != null && !error[0].isEmpty(), "a placeholder's snapshot did not fail");
     }
 

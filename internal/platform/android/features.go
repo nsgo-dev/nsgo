@@ -185,9 +185,14 @@ func writeWebCommand(w *writer, it *driver.MountItem) {
 	}
 	if it.WebCommand == driver.WebSnapshotPage {
 		// The request and its flags follow the value, which only a runtime that sets capWebSnapshot reads.
+		// Bit 1 and the width in points follow only for a runtime that sets capWebSnapshotWidth, so an older runtime still answers with the full size.
 		opts, _ := it.Data().(*driver.WebSnapshot)
 		w.u32(it.Count)
-		w.flags(opts != nil && opts.FullPage)
+		hasWidth := w.webSnapshotWidth && opts != nil && driver.WebSnapshotWidthValid(opts.Width)
+		w.flags(opts != nil && opts.FullPage, hasWidth)
+		if hasWidth {
+			w.points(opts.Width)
+		}
 	}
 }
 

@@ -24,7 +24,9 @@ func TestHeadlessWebSnapshot(t *testing.T) {
 	}
 
 	var seen []string
+	var seenWidth core.Points
 	app.SnapshotWeb = func(v *View, opts core.WebSnapshot) ([]byte, error) {
+		seenWidth = opts.Width
 		if opts.FullPage {
 			seen = append(seen, v.Props.TestID+" full")
 		} else {
@@ -34,11 +36,11 @@ func TestHeadlessWebSnapshot(t *testing.T) {
 	}
 	var got []byte
 	app.Post(func() {
-		page.Snapshot(core.WebSnapshot{FullPage: true}, func(data []byte, err error) { got, gotErr = data, err })
+		page.Snapshot(core.WebSnapshot{FullPage: true, Width: 248}, func(data []byte, err error) { got, gotErr = data, err })
 	})
 	app.Settle()
-	if gotErr != nil || !bytes.Equal(got, []byte("png")) || len(seen) != 1 || seen[0] != "page full" {
-		t.Fatalf("snapshot = %q, %v; SnapshotWeb saw %q", got, gotErr, seen)
+	if gotErr != nil || !bytes.Equal(got, []byte("png")) || len(seen) != 1 || seen[0] != "page full" || seenWidth != 248 {
+		t.Fatalf("snapshot = %q, %v; SnapshotWeb saw %q width %v", got, gotErr, seen, seenWidth)
 	}
 	commands := app.Find("id:page").WebCommands
 	if n := len(commands); n == 0 || commands[n-1].Command != WebSnapshot {
