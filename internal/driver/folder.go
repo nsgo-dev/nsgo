@@ -60,6 +60,15 @@ type FolderWriteSource interface {
 	Remove(e FolderEntry) error
 }
 
+// FolderMoveSource is optionally implemented by a FolderWriteSource that can
+// move an entry into another folder inside the picked directory or replace an
+// existing file directly.
+type FolderMoveSource interface {
+	// Move moves e into the folder dir under the name name, replacing an
+	// existing file there.
+	Move(e FolderEntry, dir FolderEntry, name string) (FolderEntry, error)
+}
+
 // FolderFS reads the folder root through src. It remembers each listing
 // to find what a name opens, and lists a folder afresh whenever it is
 // read. When src is a FolderWriteSource, the FS is a FolderWriter too.
@@ -283,7 +292,21 @@ func (f *writableFolderFS) Create(name string) (io.WriteCloser, error) {
 	if err != nil {
 		return nil, &fs.PathError{Op: "create", Path: name, Err: err}
 	}
-	return w, nil
+	return &folderWriteCloser{WriteCloser: w, onClose: func() { f.forget(dir) }}, nil
+}
+
+// folderWriteCloser invalidates a folder's cached listing once a write stream
+// closes so subsequent Stat and ReadDir calls observe the updated size and time.
+type folderWriteCloser struct {
+	io.WriteCloser
+	once    sync.Once
+	onClose func()
+}
+
+func (w *folderWriteCloser) Close() error {
+	err := w.WriteCloser.Close()
+	w.once.Do(w.onClose)
+	return err
 }
 
 func (f *writableFolderFS) Mkdir(name string) error {
@@ -308,35 +331,56 @@ func (f *writableFolderFS) Rename(oldname, newname string) error {
 	dir, oldbase := path.Split(oldname)
 	dir = path.Clean(dir)
 	newdir, newbase := path.Split(newname)
-	if path.Clean(newdir) != dir {
+	newdir = path.Clean(newdir)
+	mover, canMove := f.w.(FolderMoveSource)
+	if newdir != dir && !canMove {
 		return &fs.PathError{Op: "rename", Path: oldname, Err: errAcrossFolders}
 	}
-	_, e, found, err := f.child("rename", dir, oldbase)
+	oldParent, e, found, err := f.child("rename", dir, oldbase)
 	if err != nil {
 		return err
 	}
 	if !found {
 		return &fs.PathError{Op: "rename", Path: oldname, Err: fs.ErrNotExist}
 	}
-	if oldbase == newbase {
+	if newdir == dir && oldbase == newbase {
 		return nil
 	}
-	_, target, found, err := f.child("rename", dir, newbase)
+	if e.Dir && (newdir == oldname || strings.HasPrefix(newdir, oldname+"/")) {
+		return &fs.PathError{Op: "rename", Path: oldname, Err: fs.ErrInvalid}
+	}
+	newParent, target, found, err := f.child("rename", newdir, newbase)
 	if err != nil {
 		return err
 	}
+	if found && (target.Dir || e.Dir) {
+		return &fs.PathError{Op: "rename", Path: newname, Err: fs.ErrExist}
+	}
+	var ne FolderEntry
+	if canMove {
+		ne, err = mover.Move(e, newParent, newbase)
+		f.forget(dir)
+		if newdir != dir {
+			f.forget(newdir)
+		}
+		if e.Dir {
+			f.forget(oldname)
+			f.forget(newname)
+		}
+		if err != nil {
+			return &fs.PathError{Op: "rename", Path: oldname, Err: err}
+		}
+		return renamed("rename", newname, newbase, ne, func(ne FolderEntry) { mover.Move(ne, oldParent, oldbase) })
+	}
 	if found {
 		// A document provider never replaces: it would name the document "name (1)". Remove the file in the way first, as os.Rename replaces it.
-		if target.Dir || e.Dir {
-			return &fs.PathError{Op: "rename", Path: newname, Err: fs.ErrExist}
-		}
 		err := f.w.Remove(target)
 		f.forget(dir)
 		if err != nil {
 			return &fs.PathError{Op: "rename", Path: newname, Err: err}
 		}
 	}
-	ne, err := f.w.Rename(e, newbase)
+	ne, err = f.w.Rename(e, newbase)
 	f.forget(dir)
 	if e.Dir {
 		f.forget(oldname)
