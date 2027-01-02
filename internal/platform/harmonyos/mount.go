@@ -1404,6 +1404,11 @@ func (m *mounter) speak(id driver.NodeID, label string) {
 	if v.text == nil || label != "" {
 		return
 	}
+	if _, ok := v.text.Layout.(*tabLayout); ok {
+		m.o.op("al", id).str(drawnText(v.text.Text))
+		v.spoken = true
+		return
+	}
 	if l, ok := v.text.Layout.(*layout); ok && len(l.edits) > 0 {
 		m.o.op("al", id).str(drawnText(v.text.Text))
 		v.spoken = true
@@ -1422,8 +1427,11 @@ func (m *mounter) text(id driver.NodeID, t *driver.TextContent) {
 		}
 		m.speak(id, label)
 	}
+	var tabs *tabLayout
 	if t != nil {
-		if l, ok := t.Layout.(*layout); ok {
+		if tl, ok := t.Layout.(*tabLayout); ok {
+			tabs = tl
+		} else if l, ok := t.Layout.(*layout); ok {
 			t = brokenContent(t, l.edits)
 		}
 	}
@@ -1456,13 +1464,22 @@ func (m *mounter) text(id driver.NodeID, t *driver.TextContent) {
 		}
 		decColor = webstyle.Color(dc)
 	}
-	m.o.op("t", id).str(drawnText(t.Text)).num(float64(f.Size)).num(float64(f.Weight)).
+	plain := drawnText(t.Text)
+	if tabs != nil {
+		plain = ""
+	}
+	m.o.op("t", id).str(plain).num(float64(f.Size)).num(float64(f.Weight)).
 		boolean(f.Italic).str(family).str(webstyle.Color(st.Color)).
 		num(float64(st.LineHeight)).num(float64(align)).num(float64(t.MaxLines)).
 		num(float64(max(st.Indent, 0))).
 		num(float64(decLines)).num(float64(st.DecorationStyle)).str(decColor).
 		num(float64(max(st.DecorationThickness, 0))).boolean(ownForms)
-	runs := textRunsJSON(t, m.locale)
+	var runs string
+	if tabs != nil {
+		runs = tabRunsJSON(t, tabs, m.locale)
+	} else {
+		runs = textRunsJSON(t, m.locale)
+	}
 	v := m.views[id]
 	if runs == "" && v != nil && v.runs {
 		// The host keeps drawing the runs a text had, so one that lost its spans is a single run.

@@ -29,7 +29,7 @@ import {
 import {
   SpanBackgroundPaint, SpanRectangle,
   DEC_STYLE_DOUBLE, DEC_STYLE_DOTTED, DEC_STYLE_DASHED, DEC_STYLE_WAVY, DEC_STYLE_ZIGZAG,
-  backgroundBand, spanLineRange, joinSpanBoxes,
+  backgroundBand, spanLineRange, joinSpanBoxes, positionedRunMetrics,
   decorationThickness, underlineTopOffset, zigzagPoints, wavySegments, decorationDashes
 } from './SpanBackground';
 import {
@@ -270,6 +270,11 @@ interface TextRun {
   dt?: number;
   uo?: number;
   b?: SpanBackgroundPaint;
+  x?: number;
+  y?: number;
+  rw?: number;
+  rh?: number;
+  ls?: number;
 }
 
 // TintedImage is a canvas image's copy multiplied by a tint, with the paint that last drew it.
@@ -4496,6 +4501,10 @@ struct SpanTextView {
     return this.runs.some((r: TextRun) => r.b !== undefined);
   }
 
+  private hasPositionedRuns(): boolean {
+    return this.runs.some((r: TextRun) => r.x !== undefined);
+  }
+
   private runDrawsCanvasDecoration(r: TextRun): boolean {
     const lines = r.d ?? 0;
     if (lines === 0) {
@@ -4610,12 +4619,98 @@ struct SpanTextView {
     ctx.fillRect(x0, top, x1 - x0, thick);
   }
 
+  private fillBand(left: number, top: number, right: number, bottom: number, bg: SpanBackgroundPaint): void {
+    const band = backgroundBand(left, top, right, bottom, bg);
+    if (band === undefined) {
+      return;
+    }
+    const x = band.x;
+    const y = band.y;
+    const w = band.width;
+    const h = band.height;
+    const r = band.radius;
+    this.bgCtx.beginPath();
+    this.bgCtx.moveTo(x + r, y);
+    this.bgCtx.lineTo(x + w - r, y);
+    this.bgCtx.quadraticCurveTo(x + w, y, x + w, y + r);
+    this.bgCtx.lineTo(x + w, y + h - r);
+    this.bgCtx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    this.bgCtx.lineTo(x + r, y + h);
+    this.bgCtx.quadraticCurveTo(x, y + h, x, y + h - r);
+    this.bgCtx.lineTo(x, y + r);
+    this.bgCtx.quadraticCurveTo(x, y, x + r, y);
+    this.bgCtx.closePath();
+    this.bgCtx.fillStyle = band.color;
+    this.bgCtx.fill();
+  }
+
+  private paintPositioned(): void {
+    if (this.bgReady) {
+      const grouped: Map<string, SpanRectangle[]> = new Map();
+      const paints: Map<string, SpanBackgroundPaint> = new Map();
+      for (let i = 0; i < this.runs.length; i++) {
+        const run = this.runs[i];
+        if (run.b === undefined || run.x === undefined) {
+          continue;
+        }
+        const m = positionedRunMetrics(run.x, run.y ?? 0, run.rw ?? 0, run.rh ?? 0, run.s ?? 16);
+        if (m.right <= m.left || m.bottom <= m.top) {
+          continue;
+        }
+        const key = JSON.stringify(run.b);
+        let list = grouped.get(key);
+        if (list === undefined) {
+          list = [];
+          grouped.set(key, list);
+          paints.set(key, run.b);
+        }
+        list.push({ left: m.left, top: m.top, right: m.right, bottom: m.bottom });
+      }
+      grouped.forEach((rects: SpanRectangle[], key: string) => {
+        const bg = paints.get(key);
+        if (bg === undefined) {
+          return;
+        }
+        joinSpanBoxes(rects).forEach((rect: SpanRectangle) => {
+          this.fillBand(rect.left, rect.top, rect.right, rect.bottom, bg);
+        });
+      });
+    }
+    if (this.fgReady) {
+      for (let i = 0; i < this.runs.length; i++) {
+        const run = this.runs[i];
+        if (run.x === undefined || run.t === '' || !this.runDrawsCanvasDecoration(run)) {
+          continue;
+        }
+        const fs = run.s ?? 16;
+        const style = run.ds ?? 0;
+        const lines = run.d ?? 0;
+        const thick = decorationThickness(run.dt ?? 0, fs);
+        const decColor = (run.dc !== undefined && run.dc !== '') ? run.dc : (run.c ?? '#000000');
+        const m = positionedRunMetrics(run.x, run.y ?? 0, run.rw ?? 0, run.rh ?? 0, fs);
+        if (style === DEC_STYLE_ZIGZAG && (lines & 1) !== 0) {
+          const uTop = m.baseline + underlineTopOffset(fs, thick, m.descent, style, run.uo);
+          this.paintDecorationLine(this.fgCtx, m.left, m.right, uTop, thick, decColor, style);
+        }
+        if ((lines & 2) !== 0 && (style === DEC_STYLE_ZIGZAG || (lines & 1) !== 0)) {
+          const defaultThick = Math.max(fs / 14, 1);
+          const sTop = m.baseline - fs * 0.3 + defaultThick / 2 - thick / 2;
+          this.paintDecorationLine(this.fgCtx, m.left, m.right, sTop, thick, decColor, style);
+        }
+      }
+    }
+  }
+
   private paint(): void {
     if (this.bgReady) {
       this.bgCtx.clearRect(0, 0, this.bgCtx.width, this.bgCtx.height);
     }
     if (this.fgReady) {
       this.fgCtx.clearRect(0, 0, this.fgCtx.width, this.fgCtx.height);
+    }
+    if (this.hasPositionedRuns()) {
+      this.paintPositioned();
+      return;
     }
     const layout = this.controller.getLayoutManager();
     if (layout === undefined) {
@@ -4655,27 +4750,7 @@ struct SpanTextView {
             const right = ui.px2vp(rect.right);
             const bottom = ui.px2vp(rect.bottom);
             if (bg !== undefined) {
-              const band = backgroundBand(left, top, right, bottom, bg);
-              if (band !== undefined) {
-                const x = band.x;
-                const y = band.y;
-                const w = band.width;
-                const h = band.height;
-                const r = band.radius;
-                this.bgCtx.beginPath();
-                this.bgCtx.moveTo(x + r, y);
-                this.bgCtx.lineTo(x + w - r, y);
-                this.bgCtx.quadraticCurveTo(x + w, y, x + w, y + r);
-                this.bgCtx.lineTo(x + w, y + h - r);
-                this.bgCtx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-                this.bgCtx.lineTo(x + r, y + h);
-                this.bgCtx.quadraticCurveTo(x, y + h, x, y + h - r);
-                this.bgCtx.lineTo(x, y + r);
-                this.bgCtx.quadraticCurveTo(x, y, x + r, y);
-                this.bgCtx.closePath();
-                this.bgCtx.fillStyle = band.color;
-                this.bgCtx.fill();
-              }
+              this.fillBand(left, top, right, bottom, bg);
             }
             if (drawDec) {
               const descent = Math.max(bottom - baselineVp, lineDescentVp, 0);
@@ -4710,31 +4785,56 @@ struct SpanTextView {
           .onAreaChange(() => { this.schedulePaint(); })
           .onDisAppear(() => { this.bgReady = false; })
       }
-      Text(undefined, { controller: this.controller }) {
-        // Key by paint too so same-size text and background/decoration changes rebuild.
+      if (this.hasPositionedRuns()) {
         ForEach(this.runs, (r: TextRun) => {
-          Span(r.t)
-            .fontSize(r.s ?? 16)
-            .fontWeight(r.w ?? 400)
-            .fontColor(r.c ?? '#000000')
-            .fontFamily(r.f ?? '')
-            .fontStyle(r.i === true ? FontStyle.Italic : FontStyle.Normal)
-            .decoration(textDecorationOf(r.d ?? 0, r.ds ?? 0,
-              (r.dc !== undefined && r.dc !== '') ? r.dc : (r.c ?? '#000000'),
-              r.dt ?? 0, r.s ?? 16))
+          if (r.t !== '') {
+            Text(r.t)
+              .position({ x: r.x ?? 0, y: r.y ?? 0 })
+              .fontSize(r.s ?? 16)
+              .fontWeight(r.w ?? 400)
+              .fontColor(r.c ?? '#000000')
+              .fontFamily(r.f ?? '')
+              .fontStyle(r.i === true ? FontStyle.Italic : FontStyle.Normal)
+              .fontFeature(fontFeatureOf(r.l === true))
+              .letterSpacing(r.ls ?? 0)
+              .lineHeight(r.rh ?? 0)
+              .decoration(textDecorationOf(r.d ?? 0, r.ds ?? 0,
+                (r.dc !== undefined && r.dc !== '') ? r.dc : (r.c ?? '#000000'),
+                r.dt ?? 0, r.s ?? 16))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.None })
+              .copyOption(this.selectable ? CopyOptions.LocalDevice : CopyOptions.None)
+              .caretColor(this.selHandle !== '' ? this.selHandle : $r('sys.color.brand'))
+              .selectedBackgroundColor(this.selBg !== '' ? this.selBg : $r('sys.color.ohos_id_color_text_highlight_bg'))
+          }
         }, (r: TextRun, i: number) => i + ':' + JSON.stringify(r))
+      } else {
+        Text(undefined, { controller: this.controller }) {
+          // Key by paint too so same-size text and background/decoration changes rebuild.
+          ForEach(this.runs, (r: TextRun) => {
+            Span(r.t)
+              .fontSize(r.s ?? 16)
+              .fontWeight(r.w ?? 400)
+              .fontColor(r.c ?? '#000000')
+              .fontFamily(r.f ?? '')
+              .fontStyle(r.i === true ? FontStyle.Italic : FontStyle.Normal)
+              .decoration(textDecorationOf(r.d ?? 0, r.ds ?? 0,
+                (r.dc !== undefined && r.dc !== '') ? r.dc : (r.c ?? '#000000'),
+                r.dt ?? 0, r.s ?? 16))
+          }, (r: TextRun, i: number) => i + ':' + JSON.stringify(r))
+        }
+        .fontFeature(fontFeatureOf(this.runs.some((r: TextRun) => r.l === true)))
+        .textAlign(this.textAlignment === 1 ? TextAlign.Center :
+          (this.textAlignment === 2 ? TextAlign.End : TextAlign.Start))
+        .textIndent(this.indent)
+        .maxLines(this.maxLines > 0 ? this.maxLines : Infinity)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .copyOption(this.selectable ? CopyOptions.LocalDevice : CopyOptions.None)
+        .caretColor(this.selHandle !== '' ? this.selHandle : $r('sys.color.brand'))
+        .selectedBackgroundColor(this.selBg !== '' ? this.selBg : $r('sys.color.ohos_id_color_text_highlight_bg'))
+        .width('100%')
+        .onAreaChange(() => { this.schedulePaint(); })
       }
-      .fontFeature(fontFeatureOf(this.runs.some((r: TextRun) => r.l === true)))
-      .textAlign(this.textAlignment === 1 ? TextAlign.Center :
-        (this.textAlignment === 2 ? TextAlign.End : TextAlign.Start))
-      .textIndent(this.indent)
-      .maxLines(this.maxLines > 0 ? this.maxLines : Infinity)
-      .textOverflow({ overflow: TextOverflow.Ellipsis })
-      .copyOption(this.selectable ? CopyOptions.LocalDevice : CopyOptions.None)
-      .caretColor(this.selHandle !== '' ? this.selHandle : $r('sys.color.brand'))
-      .selectedBackgroundColor(this.selBg !== '' ? this.selBg : $r('sys.color.ohos_id_color_text_highlight_bg'))
-      .width('100%')
-      .onAreaChange(() => { this.schedulePaint(); })
       if (this.hasDecorationCanvas()) {
         Canvas(this.fgCtx)
           .position({ x: 0, y: 0 })
