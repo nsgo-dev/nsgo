@@ -4,7 +4,7 @@
 // -embed makes. The nsgo tool downloads those, so packaging needs neither a JDK
 // nor the Android SDK, or takes what build.sh wrote here from the same Java.
 //
-// The Java runtime cannot be built with Go, so classes.dex and classes.jar are committed too. Pull requests change only ../java or the runtime's build inputs: CI builds them with build.sh for its tests, and a release commits the rebuilt files to main in its changelog pull request (go run ./tools/changelog release X.Y.Z builds them with android-runtime.yml when the Java changed), as maintainers otherwise do in a bot/android-runtime pull request. Run build.sh to try a change on a device, without committing what it writes.
+// The Java runtime cannot be built with Go, so prebuilt.txt pins a build that a GitHub prerelease holds, and Git ignores what build.sh writes. Pull requests change only ../java or the runtime's build inputs: CI tests a runtime built from them, and a release publishes and pins a new build in its changelog pull request (go run ./tools/changelog release X.Y.Z, with android-runtime.yml). Between releases a maintainer can do the same in a bot/android-runtime pull request (build.sh says how). Run build.sh to try a change on a device.
 package runtime
 
 import _ "embed"

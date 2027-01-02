@@ -24,3 +24,12 @@ func TestParse(t *testing.T) {
 		}
 	}
 }
+
+func TestVersion(t *testing.T) {
+	if v, err := Version("# c\nversion 12-2\nurl x\n"); err != nil || v != "12-2" {
+		t.Errorf("%q, %v", v, err)
+	}
+	if _, err := Version("url x\n"); err == nil {
+		t.Error("found a version where there is none")
+	}
+}

@@ -45,8 +45,7 @@ func checkAndroidRuntimeDriftWith(ctx context.Context, projectDir string, classe
 		return androidruntime.Drift{}, false, nil
 	}
 	javaDir := filepath.Join(modDir, "internal", "platform", "android", "java")
-	runtimeDir := filepath.Join(modDir, "internal", "platform", "android", "runtime")
-	drift, err := androidruntime.CheckDrift(javaDir, runtimeDir, classesJar, classesDex)
+	drift, err := androidruntime.CheckDrift(javaDir, classesJar, classesDex)
 	if err != nil {
 		return androidruntime.Drift{}, true, err
 	}

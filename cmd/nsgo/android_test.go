@@ -480,7 +480,7 @@ func TestAndroidAutomationStartArgs(t *testing.T) {
 	}
 }
 
-// TestAndroidRuntimeIncludesAutomationExtra verifies classes.dex and classes.jar were rebuilt after adding automation support.
+// TestAndroidRuntimeIncludesAutomationExtra verifies that the pinned classes.dex and classes.jar were built after adding automation support.
 func TestAndroidRuntimeIncludesAutomationExtra(t *testing.T) {
 	rt, err := loadAndroidRuntime(t.Context(), ".")
 	if err != nil {

@@ -146,14 +146,14 @@ runs:
         path: ${{ steps.paths.outputs.mod }}
         key: ${{ steps.paths.outputs.key }}
         restore-keys: ${{ steps.paths.outputs.prefix }}
-    # The release archives nsgo build packages, such as AppImage's runtime, which nsgo fetch lists. nsgo keeps them in NSGO_DOWNLOADS_DIR and verifies each against its pinned checksum, so a cache for older pins only adds the files that changed. They are the same files on every system, so one cache serves all three. They live in the checkout's ignored .nsgo/ because actions/cache rejects paths with '..', and an absolute path would be a different string, and so a different cache version, on each system.
+    # The files nsgo downloads to build and test, such as AppImage's runtime, libghostty-vt and the Android runtime, which nsgo fetch lists. nsgo keeps them in NSGO_DOWNLOADS_DIR and verifies each against its pinned checksum, so a cache for older pins only adds the files that changed. They are the same files on every system, so one cache serves all three. They live in the checkout's ignored .nsgo/ because actions/cache rejects paths with '..', and an absolute path would be a different string, and so a different cache version, on each system.
     - name: Restore the pinned downloads
       id: downloads-cache
       if: inputs.downloads == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .nsgo/ci-downloads
-        key: nsgo-downloads-${{ hashFiles('cmd/nsgo/updates.go', 'cmd/nsgo/appimage.go') }}
+        key: nsgo-downloads-${{ hashFiles('cmd/nsgo/updates.go', 'cmd/nsgo/appimage.go', 'internal/prebuilt/ghostty.txt', 'internal/platform/android/runtime/prebuilt.txt') }}
         restore-keys: nsgo-downloads-
         enableCrossOsArchive: true
     - name: Point nsgo at the pinned downloads

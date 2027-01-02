@@ -249,7 +249,7 @@ var layers = []struct {
 	// The nsgo tool links no component or runtime, so changing them does not build it again; its plugins, such as nsgo-tsx's, do what needs them.
 	{"cmd/nsgo/shareextension", []string{"internal/platform/objcblock", "internal/platform/shareinbox"}},
 	{"cmd/", []string{"cmd/", "image/svg", "internal/brotli", "internal/cldr", "internal/icumsg", "project", "targets", "toolplugin", "internal/automation", "internal/appcast", "internal/appstartup", "internal/colorspace", "internal/filelock", "internal/fullmatrix", "internal/keystroke", "internal/mimeinfo", "internal/platform/android/runtime", "internal/prebuilt", "internal/shader", "internal/shader/wgsl", "internal/shaderir", "internal/tailwind", "internal/updatemanifest", "internal/updatepatch", "updater/updatekey"}},
-	{"tools/", []string{"core"}},
+	{"tools/", []string{"core", "internal/prebuilt", "internal/platform/android/runtime", "tools/internal/"}},
 }
 
 // diagnostics is what every library package may import besides its layer's: internal/logging, which imports nothing of NSGo's, so each package writes NSGo's diagnostics at their level, which NSGO_LOG and a platform's sink see (#4003).

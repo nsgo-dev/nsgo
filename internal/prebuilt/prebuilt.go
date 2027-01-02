@@ -5,6 +5,7 @@ package prebuilt
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -54,6 +55,16 @@ func Parse(manifest string) ([]File, error) {
 		}
 	}
 	return files, nil
+}
+
+// Version returns the version manifest names.
+func Version(manifest string) (string, error) {
+	for line := range strings.Lines(manifest) {
+		if f := strings.Fields(line); len(f) == 2 && f[0] == "version" {
+			return f[1], nil
+		}
+	}
+	return "", errors.New("prebuilt files: no version")
 }
 
 // Find returns the file manifest pins under key.

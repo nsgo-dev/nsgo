@@ -163,15 +163,6 @@ func TestPrebuiltGhosttyPins(t *testing.T) {
 			}
 		}
 	}
-	for key, f := range pins {
-		data, err := os.ReadFile(filepath.Join(ghosttyDir, "lib", key, ghosttyName(key)))
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil || int64(len(data)) != f.Size || !prebuiltPin(f).matches(data) {
-			t.Errorf("lib/%s is not the build the manifest pins: %v", key, err)
-		}
-	}
 }
 
 func TestLoadAndroidRuntime(t *testing.T) {

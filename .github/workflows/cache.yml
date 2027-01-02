@@ -1,6 +1,6 @@
 name: Cache
 
-# Saves on main the caches every pull request and merge group restores (.github/actions): Go's modules and build cache for Linux, Windows, macOS and the Linux containers, a shared Linux Go module cache for bare self-hosted jobs, and the release archives nsgo build packages. A run can read only the caches its own branch or main saved, so no pull request saves one: before this workflow, every pull request saved its own on Windows and macOS, which main had none of, and those filled the repository's 10 GB and evicted each other. check.yml's secondary and tagsets vets save theirs themselves, on main and as often.
+# Saves on main the caches every pull request and merge group restores (.github/actions): Go's modules and build cache for Linux, Windows, macOS and the Linux containers, a shared Linux Go module cache for bare self-hosted jobs, and the pinned files nsgo downloads to build and test. A run can read only the caches its own branch or main saved, so no pull request saves one: before this workflow, every pull request saved its own on Windows and macOS, which main had none of, and those filled the repository's 10 GB and evicted each other. check.yml's secondary and tagsets vets save theirs themselves, on main and as often.
 #
 # renew-caches.yml starts it at most every three hours, as main moves, so the build caches follow main's code; it also runs on main's pushes that change what a cache is keyed on, and by hand. A change to core makes most of a build cache useless, and main takes several of those a day: with one run a day, a pull request compiled for minutes what main had long compiled. Each job then deletes main's older caches of its kind, which no run restores once a newer one exists.
 # The jobs on Blacksmith's machines save to Blacksmith's own cache, which the GitHub API does not list: it drops the least recently used entries itself.
@@ -14,6 +14,8 @@ on:
       - go.sum
       - cmd/nsgo/updates.go
       - cmd/nsgo/appimage.go
+      - internal/prebuilt/ghostty.txt
+      - internal/platform/android/runtime/prebuilt.txt
       - .github/actions/**
       - .github/workflows/cache.yml
   workflow_dispatch:
@@ -181,6 +183,7 @@ jobs:
         id: go
         uses: ./.github/actions/setup-go
         with:
+          downloads: 'true'
           renew: 'true'
       - name: Check whether today's Go cache already exists
         id: check-cache
@@ -254,7 +257,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          KEY: nsgo-downloads-${{ hashFiles('cmd/nsgo/updates.go', 'cmd/nsgo/appimage.go') }}
+          KEY: nsgo-downloads-${{ hashFiles('cmd/nsgo/updates.go', 'cmd/nsgo/appimage.go', 'internal/prebuilt/ghostty.txt', 'internal/platform/android/runtime/prebuilt.txt') }}
         run: |
           set -euo pipefail
           hit=false
@@ -273,30 +276,26 @@ jobs:
         uses: ./.github/actions/setup-go
         with:
           downloads: 'true'
-      - name: Download the pinned release archives
+      - name: Download the pinned files
         if: steps.check-cache.outputs.hit != 'true'
+        # nsgo checks each file, those the older cache held included, against its pinned checksum.
         run: |
           set -euo pipefail
-          mkdir -p "$NSGO_DOWNLOADS_DIR"
-          go tool nsgo fetch -target linux,macos,windows | while IFS=$'\t' read -r name url sum; do
-            if ! echo "$sum  $NSGO_DOWNLOADS_DIR/$name" | sha256sum -c --status - 2>/dev/null; then
-              curl -fsSL --retry 3 -o "$NSGO_DOWNLOADS_DIR/$name" "$url"
-              echo "$sum  $NSGO_DOWNLOADS_DIR/$name" | sha256sum -c -
-            fi
-          done
+          go tool nsgo fetch -target all -download
+          go tool nsgo fetch -target ios,tvos -embed -download
       - name: Save the pinned downloads
         if: steps.check-cache.outputs.hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .nsgo/ci-downloads
-          key: nsgo-downloads-${{ hashFiles('cmd/nsgo/updates.go', 'cmd/nsgo/appimage.go') }}
+          key: nsgo-downloads-${{ hashFiles('cmd/nsgo/updates.go', 'cmd/nsgo/appimage.go', 'internal/prebuilt/ghostty.txt', 'internal/platform/android/runtime/prebuilt.txt') }}
           enableCrossOsArchive: true
       - name: Delete main's older download, legacy apt and unused CodeQL overlay caches
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           HIT: ${{ steps.check-cache.outputs.hit }}
-          KEEP: nsgo-downloads-${{ hashFiles('cmd/nsgo/updates.go', 'cmd/nsgo/appimage.go') }}
+          KEEP: nsgo-downloads-${{ hashFiles('cmd/nsgo/updates.go', 'cmd/nsgo/appimage.go', 'internal/prebuilt/ghostty.txt', 'internal/platform/android/runtime/prebuilt.txt') }}
         run: |
           set -euo pipefail
           if [ "$HIT" != true ]; then
