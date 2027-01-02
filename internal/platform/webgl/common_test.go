@@ -681,3 +681,44 @@ func TestNorm16FormatsNeedTheExtension(t *testing.T) {
 		}
 	}
 }
+
+func TestControllerResolutionScale(t *testing.T) {
+	c := NewController(1)
+	c.Configure(driver.GPUViewConfig{ResolutionScale: 0.5})
+	w, h, changed, ev := c.Resize(80, 60, 2)
+	if w != 80 || h != 60 || !changed || ev != nil {
+		t.Fatalf("initial Resize(80,60,2) @ 0.5 = (%d,%d,%v,%v), want (80,60,true,nil)", w, h, changed, ev)
+	}
+	ready := c.MarkReady(BackendWebGPU, driver.GPUFormatRGBA8Unorm, driver.DefaultGPULimits(), driver.GPUFeatures{}, driver.GPUAdapterInfo{})
+	if ready.Width != 80 || ready.Height != 60 {
+		t.Fatalf("ready size = %dx%d, want 80x60", ready.Width, ready.Height)
+	}
+
+	// Dynamic scale change to 0.25 emits GPUEventResize without bumping generation.
+	c.Configure(driver.GPUViewConfig{ResolutionScale: 0.25})
+	w, h, changed, ev = c.Resize(80, 60, 2)
+	if w != 40 || h != 30 || !changed || ev == nil || ev.Kind != driver.GPUEventResize || ev.Generation != ready.Generation || ev.Width != 40 || ev.Height != 30 {
+		t.Fatalf("dynamic 0.25 = (%d,%d,%v,%+v), want 40x30 resize gen %d", w, h, changed, ev, ready.Generation)
+	}
+
+	// Tiny positive scale clamps to minimum 1x1.
+	c.Configure(driver.GPUViewConfig{ResolutionScale: 0.001})
+	w, h, changed, ev = c.Resize(80, 60, 2)
+	if w != 1 || h != 1 || !changed || ev == nil || ev.Width != 1 || ev.Height != 1 {
+		t.Fatalf("tiny 0.001 = (%d,%d,%v,%+v), want 1x1 resize", w, h, changed, ev)
+	}
+
+	// Zero and out-of-range values draw at full physical pixels (160x120).
+	c.Configure(driver.GPUViewConfig{ResolutionScale: 0})
+	w, h, changed, ev = c.Resize(80, 60, 2)
+	if w != 160 || h != 120 || !changed || ev == nil || ev.Width != 160 || ev.Height != 120 {
+		t.Fatalf("scale 0 = (%d,%d,%v,%+v), want 160x120 resize", w, h, changed, ev)
+	}
+	for _, invalid := range []float32{1, 2, -0.5, float32(math.NaN())} {
+		c.Configure(driver.GPUViewConfig{ResolutionScale: invalid})
+		w, h, changed, ev = c.Resize(80, 60, 2)
+		if w != 160 || h != 120 || changed || ev != nil {
+			t.Fatalf("invalid scale %v = (%d,%d,%v,%+v), want unchanged 160x120", invalid, w, h, changed, ev)
+		}
+	}
+}

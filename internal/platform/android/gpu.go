@@ -32,6 +32,9 @@ func writeGPUViewConfig(w *writer, c *driver.GPUViewConfig) {
 	w.byte(byte(cfg.ColorFormat))
 	w.byte(byte(cfg.DepthFormat))
 	w.u32(uint32(max(cfg.SampleCount, 1)))
+	if w.gpuResolutionScale {
+		w.float(driver.GPUResolutionScale(cfg.ResolutionScale))
+	}
 }
 
 // glslCompilePipeline wraps glsl.CompilePipeline so unit tests can count IR translations and assert zero calls on warm CachedArtifacts hits.

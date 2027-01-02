@@ -791,7 +791,8 @@ func (c *Controller) Resize(cssW, cssH driver.Points, pixelRatio float32) (w, h 
 	if pixelRatio > 0 {
 		c.pixelRatio = pixelRatio
 	}
-	nw, nh := gpuPixelDimensions(cssW, cssH, c.pixelRatio)
+	physW, physH := gpuPixelDimensions(cssW, cssH, c.pixelRatio)
+	nw, nh := c.Config.DrawableSize(physW, physH)
 	if nw == c.Width && nh == c.Height {
 		return nw, nh, false, nil
 	}

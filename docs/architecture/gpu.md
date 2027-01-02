@@ -64,6 +64,9 @@ type View struct {
 	DepthFormat TextureFormat
 	// SampleCount is 1 (default) or 4 for swapchain MSAA. Any other value, or 4 where the view cannot have it, gives 1. Device.SurfaceSampleCount reports the result, which pipelines drawing into the swapchain must use as their SampleCount.
 	SampleCount int
+	// ResolutionScale multiplies the swapchain drawable's pixels per side against the view's physical pixels, matching core.Canvas.ResolutionScale; zero and values outside (0, 1) draw at full physical resolution. ResolutionScaleFunc resizes the drawable dynamically without losing GPU resources.
+	ResolutionScale     float32
+	ResolutionScaleFunc func() float32
 
 	// OnReady runs on the engine goroutine when the GPU device and surface
 	// are ready, and again after recovery from device loss.
@@ -402,6 +405,10 @@ The mode also paces `ViewProps.OnFrame`: under `PresentVSync` the loop follows `
 | Web | VSync | The canvas presents at `requestAnimationFrame`, as WebGPU and WebGL 2 offer no present mode |
 
 Vulkan runs headless compute only and Direct3D 12 is not a backend, so neither has a swapchain to configure. `nsgotest`'s software views report VSync alone: an unsynchronized loop there would post frames without end while `Settle` drains.
+
+### Resolution scaling
+
+`gpu.ViewProps.ResolutionScale` and `ResolutionScaleFunc` scale a `gpu.View`'s swapchain drawable against its physical pixels, matching `core.Canvas.ResolutionScale`: values in `(0, 1)` multiply each physical side (`driver.GPUViewConfig.DrawableSize`, rounded with `CanvasPixels` and clamped to at least `1×1`), while `0` and values outside `(0, 1)` draw at full physical resolution. Changing `ResolutionScaleFunc` emits `ItemGPU` and resizes only the swapchain targets (emitting `GPUEventResize` and updating `Device.SurfaceSize`) without recreating the device or losing retained resources. Every backend stretches the smaller drawable smoothly across the view's full bounds: Apple `CAMetalLayer` sets `drawableSize` independently of `bounds`; Windows stretches WGL/D3D11 bitmaps through Direct2D (`d2dInterpolationLinear`) and HDR DirectComposition portals via `IDCompositionVisual`'s transform matrix; Linux `GtkGLArea` and Android `GpuView` draw into a scaled offscreen framebuffer (with its own depth/stencil attachment or 4× MSAA renderbuffers) and linearly blit to the host surface on present; Web (WebGPU and WebGL 2) and mini games size the `<canvas>` or target texture lower while filling 100% of the view box; headless `nsgotest` exposes `View.ResolutionScale` and stretches `GPUReadPixels` to the view's physical bounds while `Device.ReadSurface` reads the scaled drawable.
 
 ## Web backend: WebGPU with WebGL 2 fallback (Decision 2)
 

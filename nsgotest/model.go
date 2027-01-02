@@ -138,10 +138,10 @@ type View struct {
 	Drawing *driver.Drawing
 	Ops     []driver.DrawOp
 	drawing *driver.Drawing // retained source for comparing buffers on the next mount
-	// ResolutionScale is what a canvas's Canvas.ResolutionScale
-	// multiplies the pixels per point it is drawn at by, within (0, 1],
-	// and CanvasSampling how its pixels stretch to its box; CanvasScale
-	// returns the pixels per point.
+	// ResolutionScale is what a canvas's Canvas.ResolutionScale or a GPU
+	// view's ViewProps.ResolutionScale multiplies the pixels per side it is
+	// drawn at by, within (0, 1]; CanvasSampling is how a canvas's pixels
+	// stretch to its box, and CanvasScale returns a canvas's pixels per point.
 	ResolutionScale float32
 	CanvasSampling  core.ImageSampling
 	// Shader is what the view's shader draws, a shader view's fill or a
@@ -1235,6 +1235,7 @@ func (a *App) apply(b *driver.MountBatch) {
 			v.ShaderInputs++
 		case driver.ItemGPU:
 			if it.GPU() != nil {
+				v.ResolutionScale = float32(it.GPU().EffectiveResolutionScale())
 				a.configureGPUView(v, *it.GPU())
 				gpuConfigured = append(gpuConfigured, v)
 			}

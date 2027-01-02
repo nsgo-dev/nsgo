@@ -109,6 +109,8 @@ core.Canvas{
 }
 ```
 
+For 3D scenes, `gpu.ViewProps.ResolutionScale` and `ResolutionScaleFunc` work the same way against the view's physical pixels (`0` or values outside `(0, 1)` draw at full resolution), stretching the smaller drawable to fill the view on every backend and resizing dynamically without recreating the GPU device or its resources.
+
 ## Offscreen images
 
 `cx.NewOffscreenImage` draws once into an image that later frames reuse, until `Invalidate()`:

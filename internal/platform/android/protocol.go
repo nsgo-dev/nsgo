@@ -733,6 +733,8 @@ type writer struct {
 	selectionActions bool
 	// dragFiles is set for a runtime that negotiated featDragFiles (ViewProps).
 	dragFiles bool
+	// gpuResolutionScale is set for a runtime that negotiated featGPUResolutionScale (writeGPUViewConfig).
+	gpuResolutionScale bool
 	// menuIcon encodes a menu entry's icon for a runtime that negotiated featMenuIcons, else nil (writeMenuEntries).
 	menuIcon func(driver.MenuIcon) []byte
 	// selectionCount is set for a runtime that negotiated featShownText (ItemSelection).

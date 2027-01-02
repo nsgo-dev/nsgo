@@ -2436,9 +2436,13 @@ func (w *window) gpuPixelSize(v *view) (uint32, uint32) {
 	if scale <= 0 {
 		scale = 1
 	}
-	pw := uint32(math.Ceil(float64(f.Width) * scale))
-	ph := uint32(math.Ceil(float64(f.Height) * scale))
-	return max(pw, 1), max(ph, 1)
+	pw := int(math.Ceil(float64(f.Width) * scale))
+	ph := int(math.Ceil(float64(f.Height) * scale))
+	if v.gpuView != nil {
+		dw, dh := v.gpuView.wglCfg.DrawableSize(pw, ph)
+		return uint32(dw), uint32(dh)
+	}
+	return uint32(max(pw, 1)), uint32(max(ph, 1))
 }
 
 func (w *window) configureGPU(v *view, cfg driver.GPUViewConfig) {

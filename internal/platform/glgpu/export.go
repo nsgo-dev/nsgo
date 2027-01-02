@@ -13,6 +13,7 @@ const (
 	GLTextureMinFit = gpuGLTextureMinFilter
 	GLTextureMagFit = gpuGLTextureMagFilter
 	GLNearest       = gpuGLNearest
+	GLLinear        = gpuGLLinear
 
 	GLRGBA               = gpuGLRGBA
 	GLRGB10A2            = gpuGLRGB10A2

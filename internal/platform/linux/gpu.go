@@ -33,9 +33,13 @@ type glGPUView struct {
 	width         int
 	height        int
 	surfaceFormat driver.GPUTextureFormat
+	es            bool
 	resetStatus   func() uint32
 	hdrFBO        uint32
 	hdrTex        uint32
+	hdrDepth      uint32
+	hdrFmt        driver.GPUTextureFormat
+	hdrDepthFmt   driver.GPUTextureFormat
 	hdrW, hdrH    int
 	msaa          glgpu.SwapchainMSAA
 	single        bool // whether the device's surface has 1 sample a pixel, whatever cfg asks for
@@ -916,8 +920,30 @@ func (w *window) setGPU(v *view, cfg driver.GPUViewConfig) {
 	v.gpu.cfg = cfg
 	gtkGLAreaSetHasDepthBuffer(v.gpu.area, boolInt(cfg.DepthFormat != driver.GPUFormatUndefined))
 	gtkGLAreaSetHasStencilBuffer(v.gpu.area, boolInt(cfg.DepthFormat == driver.GPUFormatDepth24PlusStencil8))
-	if prevCfg.SampleCount != cfg.SampleCount || prevCfg.DepthFormat != cfg.DepthFormat || prevCfg.ColorFormat != cfg.ColorFormat {
-		v.gpu.hasRendered = false
+	scaleChanged := prevCfg.ResolutionScale != cfg.ResolutionScale
+	if prevCfg.SampleCount != cfg.SampleCount || prevCfg.DepthFormat != cfg.DepthFormat || prevCfg.ColorFormat != cfg.ColorFormat || scaleChanged {
+		if scaleChanged && v.gpu.realized {
+			physW, physH := gpuPhysicalSize(v, v.gpu.area)
+			dw, dh := cfg.DrawableSize(physW, physH)
+			if dw != v.gpu.width || dh != v.gpu.height {
+				v.gpu.width, v.gpu.height = dw, dh
+				v.gpu.hasRendered = false
+				if w.engine != nil && !w.closing.Load() {
+					w.engine.Dispatch(driver.Event{
+						Kind: driver.EventGPU,
+						ID:   v.id,
+						Data: &driver.GPUEvent{
+							Kind:       driver.GPUEventResize,
+							Generation: v.gpu.generation,
+							Width:      dw,
+							Height:     dh,
+						},
+					})
+				}
+			}
+		} else {
+			v.gpu.hasRendered = false
+		}
 		gtkGLAreaQueueRender(v.gpu.area)
 	}
 }
@@ -1217,18 +1243,20 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 	}
 	surfFmt, surfCS := resolveLinuxGPUSurface(g.cfg)
 	g.surfaceFormat = surfFmt
+	g.es = es
 	g.ctx.SetSurfaceFormat(surfFmt)
 	g.resetStatus = probeGLGraphicsResetStatus(api, es)
 
 	g.realized = true
 	g.hasRendered = false
-	pw, ph := gpuPhysicalSize(v, g.area)
-	g.width, g.height = pw, ph
+	physW, physH := gpuPhysicalSize(v, g.area)
+	dw, dh := g.cfg.DrawableSize(physW, physH)
+	g.width, g.height = dw, dh
 	// Making the 4x framebuffer now tells the app how many samples it has before it makes a pipeline.
 	g.single = true
 	if g.cfg.SampleCount == 4 && feat.MSAA4x {
 		bound := uint32(api.GetIntegerv(glgpu.GLFramebufferBinding))
-		g.single = !g.msaa.Ensure(g.ctx, int32(pw), int32(ph), 4, surfFmt, g.cfg.DepthFormat)
+		g.single = !g.msaa.Ensure(g.ctx, int32(dw), int32(dh), 4, surfFmt, g.cfg.DepthFormat)
 		api.BindFramebuffer(glgpu.GLFramebuffer, bound)
 	}
 	samples := 4
@@ -1248,8 +1276,8 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 			Data: &driver.GPUEvent{
 				Kind:              driver.GPUEventDeviceReady,
 				Generation:        g.generation,
-				Width:             pw,
-				Height:            ph,
+				Width:             dw,
+				Height:            dh,
 				SurfaceFormat:     surfFmt,
 				SurfaceColorSpace: surfCS,
 				SDRWhiteScale:     1,
@@ -1341,7 +1369,8 @@ func glAdapterInfo(es bool) driver.GPUAdapterInfo {
 
 func (g *glGPUView) releaseHDRTarget() {
 	if g.ctx == nil {
-		g.hdrFBO, g.hdrTex, g.hdrW, g.hdrH = 0, 0, 0, 0
+		g.hdrFBO, g.hdrTex, g.hdrDepth, g.hdrW, g.hdrH = 0, 0, 0, 0, 0
+		g.hdrFmt, g.hdrDepthFmt = driver.GPUFormatUndefined, driver.GPUFormatUndefined
 		return
 	}
 	if g.hdrFBO != 0 {
@@ -1352,14 +1381,26 @@ func (g *glGPUView) releaseHDRTarget() {
 		g.ctx.GL().DeleteTexture(g.hdrTex)
 		g.hdrTex = 0
 	}
+	if g.hdrDepth != 0 {
+		g.ctx.GL().DeleteTexture(g.hdrDepth)
+		g.hdrDepth = 0
+	}
 	g.hdrW, g.hdrH = 0, 0
+	g.hdrFmt, g.hdrDepthFmt = driver.GPUFormatUndefined, driver.GPUFormatUndefined
 }
 
-func (g *glGPUView) ensureHDRTarget(pw, ph int) uint32 {
-	if g.surfaceFormat == driver.GPUFormatRGBA8Unorm || g.ctx == nil {
+func (g *glGPUView) ensureSwapTarget(dw, dh int, needOffscreen bool) uint32 {
+	if !needOffscreen || g.ctx == nil {
+		if g.hdrFBO != 0 {
+			g.releaseHDRTarget()
+		}
 		return 0
 	}
-	if g.hdrFBO != 0 && g.hdrW == pw && g.hdrH == ph {
+	depthFmt := g.cfg.DepthFormat
+	if !depthFmt.IsDepth() {
+		depthFmt = driver.GPUFormatUndefined
+	}
+	if g.hdrFBO != 0 && g.hdrW == dw && g.hdrH == dh && g.hdrFmt == g.surfaceFormat && g.hdrDepthFmt == depthFmt {
 		return g.hdrFBO
 	}
 	g.releaseHDRTarget()
@@ -1370,27 +1411,58 @@ func (g *glGPUView) ensureHDRTarget(pw, ph int) uint32 {
 	gl := g.ctx.GL()
 	tex := gl.GenTexture()
 	gl.BindTexture(glgpu.GLTexture2D, tex)
-	gl.TexImage2D(glgpu.GLTexture2D, 0, internalFmt, int32(pw), int32(ph), 0, pixelFmt, pixelType, nil)
-	gl.TexParameteri(glgpu.GLTexture2D, glgpu.GLTextureMinFit, glgpu.GLNearest)
-	gl.TexParameteri(glgpu.GLTexture2D, glgpu.GLTextureMagFit, glgpu.GLNearest)
+	gl.TexImage2D(glgpu.GLTexture2D, 0, internalFmt, int32(dw), int32(dh), 0, pixelFmt, pixelType, nil)
+	gl.TexParameteri(glgpu.GLTexture2D, glgpu.GLTextureMinFit, glgpu.GLLinear)
+	gl.TexParameteri(glgpu.GLTexture2D, glgpu.GLTextureMagFit, glgpu.GLLinear)
 	gl.BindTexture(glgpu.GLTexture2D, 0)
 	if g.ctx.RanOutOfMemory() {
 		gl.DeleteTexture(tex)
 		return 0
 	}
 
+	var depthTex uint32
+	if depthFmt != driver.GPUFormatUndefined {
+		dInternal, dPixel, dType, _, dok := glgpu.TextureFormatInfo(depthFmt)
+		if dok {
+			depthTex = gl.GenTexture()
+			gl.BindTexture(glgpu.GLTexture2D, depthTex)
+			gl.TexImage2D(glgpu.GLTexture2D, 0, dInternal, int32(dw), int32(dh), 0, dPixel, dType, nil)
+			gl.TexParameteri(glgpu.GLTexture2D, glgpu.GLTextureMinFit, glgpu.GLNearest)
+			gl.TexParameteri(glgpu.GLTexture2D, glgpu.GLTextureMagFit, glgpu.GLNearest)
+			gl.BindTexture(glgpu.GLTexture2D, 0)
+			if g.ctx.RanOutOfMemory() {
+				gl.DeleteTexture(depthTex)
+				gl.DeleteTexture(tex)
+				return 0
+			}
+		}
+	}
+
 	fbo := gl.GenFramebuffer()
 	gl.BindFramebuffer(glgpu.GLFramebuffer, fbo)
 	gl.FramebufferTexture2D(glgpu.GLFramebuffer, glgpu.GLColorAttachment0, glgpu.GLTexture2D, tex, 0)
+	if depthTex != 0 {
+		attach := uint32(glgpu.GLDepthAttachment)
+		if depthFmt == driver.GPUFormatDepth24PlusStencil8 {
+			attach = glgpu.GLDepthStencilAttach
+		}
+		gl.FramebufferTexture2D(glgpu.GLFramebuffer, attach, glgpu.GLTexture2D, depthTex, 0)
+	}
 	if gl.CheckFramebufferStatus(glgpu.GLFramebuffer) != glgpu.GLFramebufferComplete {
 		gl.BindFramebuffer(glgpu.GLFramebuffer, 0)
 		gl.DeleteFramebuffer(fbo)
+		if depthTex != 0 {
+			gl.DeleteTexture(depthTex)
+		}
 		gl.DeleteTexture(tex)
 		return 0
 	}
 	g.hdrFBO = fbo
 	g.hdrTex = tex
-	g.hdrW, g.hdrH = pw, ph
+	g.hdrDepth = depthTex
+	g.hdrFmt = g.surfaceFormat
+	g.hdrDepthFmt = depthFmt
+	g.hdrW, g.hdrH = dw, dh
 	return fbo
 }
 
@@ -1411,15 +1483,16 @@ func gpuResizeCallback(area uintptr, width, height int32, data uintptr) {
 		return
 	}
 	g := v.gpu
-	pw, ph := max(int(width), 1), max(int(height), 1)
+	physW, physH := max(int(width), 1), max(int(height), 1)
+	dw, dh := g.cfg.DrawableSize(physW, physH)
 	if !g.realized {
-		g.width, g.height = pw, ph
+		g.width, g.height = dw, dh
 		return
 	}
-	if pw == g.width && ph == g.height {
+	if dw == g.width && dh == g.height {
 		return
 	}
-	g.width, g.height = pw, ph
+	g.width, g.height = dw, dh
 	g.hasRendered = false
 	if w.engine != nil && !w.closing.Load() {
 		w.engine.Dispatch(driver.Event{
@@ -1428,8 +1501,8 @@ func gpuResizeCallback(area uintptr, width, height int32, data uintptr) {
 			Data: &driver.GPUEvent{
 				Kind:       driver.GPUEventResize,
 				Generation: g.generation,
-				Width:      pw,
-				Height:     ph,
+				Width:      dw,
+				Height:     dh,
 			},
 		})
 	}
@@ -1448,7 +1521,8 @@ func (w *window) loseGPU(v *view, g *glGPUView, reason driver.GPUDeviceLostReaso
 	g.frames = nil
 	completeGPUFrames(frames)
 	g.hasRendered = false
-	g.hdrFBO, g.hdrTex, g.hdrW, g.hdrH = 0, 0, 0, 0
+	g.hdrFBO, g.hdrTex, g.hdrDepth, g.hdrW, g.hdrH = 0, 0, 0, 0, 0
+	g.hdrFmt, g.hdrDepthFmt = driver.GPUFormatUndefined, driver.GPUFormatUndefined
 	g.msaa.Reset()
 	g.resetStatus = nil
 	if g.realized {
@@ -1508,9 +1582,10 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 
 	// GtkGLArea binds its own internal framebuffer before emitting "render".
 	defaultFBO := uint32(g.ctx.GL().GetIntegerv(glgpu.GLFramebufferBinding))
-	pw, ph := gpuPhysicalSize(v, area)
-	if pw != g.width || ph != g.height {
-		g.width, g.height = pw, ph
+	physW, physH := gpuPhysicalSize(v, area)
+	dw, dh := g.cfg.DrawableSize(physW, physH)
+	if dw != g.width || dh != g.height {
+		g.width, g.height = dw, dh
 		g.hasRendered = false
 		if w.engine != nil && !w.closing.Load() {
 			w.engine.Dispatch(driver.Event{
@@ -1519,21 +1594,22 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 				Data: &driver.GPUEvent{
 					Kind:       driver.GPUEventResize,
 					Generation: g.generation,
-					Width:      pw,
-					Height:     ph,
+					Width:      dw,
+					Height:     dh,
 				},
 			})
 		}
 	}
 
+	scaled := dw != physW || dh != physH
 	singleFBO := defaultFBO
-	if hdrFBO := g.ensureHDRTarget(pw, ph); hdrFBO != 0 {
-		singleFBO = hdrFBO
+	if targetFBO := g.ensureSwapTarget(dw, dh, scaled || g.surfaceFormat != driver.GPUFormatRGBA8Unorm); targetFBO != 0 {
+		singleFBO = targetFBO
 	}
 	if g.cfg.SampleCount == 4 && !g.single {
 		had := g.msaa.FBO() != 0
-		if !g.msaa.Ensure(g.ctx, int32(pw), int32(ph), 4, g.surfaceFormat, g.cfg.DepthFormat) && had {
-			w.dispatchGPUError(v.id, g.generation, driver.GPUErrorOutOfMemory, driver.GPUSamplesLost(pw, ph))
+		if !g.msaa.Ensure(g.ctx, int32(dw), int32(dh), 4, g.surfaceFormat, g.cfg.DepthFormat) && had {
+			w.dispatchGPUError(v.id, g.generation, driver.GPUErrorOutOfMemory, driver.GPUSamplesLost(dw, dh))
 		}
 	} else if g.msaa.FBO() != 0 {
 		g.msaa.Release(g.ctx.GL())
@@ -1548,10 +1624,10 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 			continue
 		}
 		if g.msaa.FBO() != 0 && g.hasRendered && !wroteSwapchain && !resolvedMSAA && glgpu.FrameHasSurfaceReadback(fr) && !glgpu.FrameHasSwapchainPass(fr) {
-			g.msaa.ResolveTo(g.ctx, singleFBO, int32(pw), int32(ph))
+			g.msaa.ResolveTo(g.ctx, singleFBO, int32(dw), int32(dh))
 			resolvedMSAA = true
 		}
-		readbacks, errs := g.ctx.ExecuteFrameResolved(fr, &g.msaa, singleFBO, int32(pw), int32(ph))
+		readbacks, errs := g.ctx.ExecuteFrameResolved(fr, &g.msaa, singleFBO, int32(dw), int32(dh))
 		if glgpu.FrameHasSwapchainPass(fr) {
 			g.hasRendered = true
 			wroteSwapchain = true
@@ -1594,14 +1670,18 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 	}
 	if g.hasRendered {
 		if g.msaa.FBO() != 0 && !wroteSwapchain && !resolvedMSAA {
-			g.msaa.ResolveTo(g.ctx, singleFBO, int32(pw), int32(ph))
+			g.msaa.ResolveTo(g.ctx, singleFBO, int32(dw), int32(dh))
 		}
 		if singleFBO != defaultFBO {
+			filter := uint32(glgpu.GLNearest)
+			if scaled && (!g.surfaceFormat.IsFloat() || !g.es) {
+				filter = glgpu.GLLinear
+			}
 			g.ctx.GL().Disable(glgpu.GLScissorTest)
 			g.ctx.GL().BindFramebuffer(glgpu.GLReadFramebuffer, singleFBO)
 			g.ctx.GL().ReadBuffer(glgpu.GLColorAttachment0)
 			g.ctx.GL().BindFramebuffer(glgpu.GLDrawFramebuffer, defaultFBO)
-			g.ctx.GL().BlitFramebuffer(0, 0, int32(pw), int32(ph), 0, 0, int32(pw), int32(ph), glgpu.GLColorBufferBit, glgpu.GLNearest)
+			g.ctx.GL().BlitFramebuffer(0, 0, int32(dw), int32(dh), 0, 0, int32(physW), int32(physH), glgpu.GLColorBufferBit, filter)
 			g.ctx.GL().BindFramebuffer(glgpu.GLFramebuffer, defaultFBO)
 		}
 	}
@@ -1609,7 +1689,7 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 		g.ctx.GL().BindFramebuffer(glgpu.GLFramebuffer, defaultFBO)
 		g.ctx.GL().Disable(glgpu.GLScissorTest)
 		g.ctx.GL().ColorMask(true, true, true, true)
-		g.ctx.GL().Viewport(0, 0, int32(pw), int32(ph))
+		g.ctx.GL().Viewport(0, 0, int32(physW), int32(physH))
 		g.ctx.GL().ClearColor(0, 0, 0, 0)
 		g.ctx.GL().Clear(glgpu.GLColorBufferBit)
 	}

@@ -132,7 +132,7 @@ func (s *surface) configureGPU(v *view, cfg driver.GPUViewConfig) {
 		return
 	}
 	g.ctrl.Configure(cfg)
-	g.syncSize(false)
+	g.syncSize(g.ctrl.State == webgl.StateReady)
 	if g.ctrl.State == webgl.StateUninitialized {
 		g.needsInit = true
 		s.gpuInitDue = append(s.gpuInitDue, v)

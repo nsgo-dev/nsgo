@@ -787,13 +787,43 @@ func NormalizeFramesInFlight(n int) int {
 	return min(n, GPUMaxFramesInFlight)
 }
 
+// GPUResolutionScale normalizes a gpu.View ResolutionScale value: r within (0, 1),
+// or 0 for any other value (including NaN and values >= 1), matching core.Canvas.ResolutionScale.
+func GPUResolutionScale(r float32) float32 {
+	if r > 0 && r < 1 {
+		return r
+	}
+	return 0
+}
+
 // GPUViewConfig is the mount configuration for a KindGPU view (ItemGPU).
 type GPUViewConfig struct {
-	ColorFormat    GPUTextureFormat
-	ColorSpace     GPUColorSpace
-	DepthFormat    GPUTextureFormat
-	SampleCount    int
-	FramesInFlight int
+	ColorFormat     GPUTextureFormat
+	ColorSpace      GPUColorSpace
+	DepthFormat     GPUTextureFormat
+	SampleCount     int
+	FramesInFlight  int
+	ResolutionScale float32
+}
+
+// EffectiveResolutionScale returns c's drawable scale in (0, 1]: c.ResolutionScale
+// when it is within (0, 1), or 1 otherwise.
+func (c GPUViewConfig) EffectiveResolutionScale() float64 {
+	if c.ResolutionScale > 0 && c.ResolutionScale < 1 {
+		return float64(c.ResolutionScale)
+	}
+	return 1
+}
+
+// DrawableSize scales physical pixel dimensions (physW, physH) by c's
+// EffectiveResolutionScale using CanvasPixels rounding, clamped to at least 1x1.
+func (c GPUViewConfig) DrawableSize(physW, physH int) (int, int) {
+	pw, ph := max(physW, 1), max(physH, 1)
+	s := c.EffectiveResolutionScale()
+	if s >= 1 {
+		return pw, ph
+	}
+	return max(CanvasPixels(Points(pw), s), 1), max(CanvasPixels(Points(ph), s), 1)
 }
 
 // GPULimits reports device capability limits.

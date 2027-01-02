@@ -468,11 +468,21 @@ func (p *painter) placeGPU(gv *gpuView, world matrix, width, height, radius floa
 	sc := float32(s)
 	clip := rectF{max(c.left*sc, 0), max(c.top*sc, 0), min(c.right*sc, 1e7), min(c.bottom*sc, 1e7)}
 	w, h := int32(math.Round(float64(width)*s)), int32(math.Round(float64(height)*s))
-	if w <= 0 || h <= 0 || mapBounds(m, rectF{0, 0, float32(w), float32(h)}).intersect(clip).empty() {
+	if w <= 0 || h <= 0 {
+		return
+	}
+	r := radius * sc
+	if gv.ctrl != nil && gv.ctrl.pw > 0 && gv.ctrl.ph > 0 && (int32(gv.ctrl.pw) != w || int32(gv.ctrl.ph) != h) {
+		sx, sy := float64(w)/float64(gv.ctrl.pw), float64(h)/float64(gv.ctrl.ph)
+		m = scaling(sx, sy).then(m)
+		w, h = int32(gv.ctrl.pw), int32(gv.ctrl.ph)
+		r = float32(float64(r) / max(sx, sy))
+	}
+	if mapBounds(m, rectF{0, 0, float32(w), float32(h)}).intersect(clip).empty() {
 		return
 	}
 	p.composed = append(p.composed, composed{gpu: gv, at: placement{m: m, width: w, height: h, clip: clip,
-		radius: radius * sc, alpha: p.alpha}})
+		radius: r, alpha: p.alpha}})
 	if p.split != nil {
 		p.split.pending = true
 	}

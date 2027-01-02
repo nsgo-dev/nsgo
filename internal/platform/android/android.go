@@ -2525,6 +2525,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 			w.itemMotion = feats&featItemMotion != 0
 			w.selectionActions = feats&featSelectionActions != 0
 			w.dragFiles = feats&featDragFiles != 0
+			w.gpuResolutionScale = feats&featGPUResolutionScale != 0
 			if feats&featMenuIcons != 0 {
 				w.menuIcon = s.menuIcon
 			}
@@ -3581,6 +3582,9 @@ func encodeBatchWithCanvasTextLanguage(w *writer, b *driver.MountBatch, first, s
 				w.byte(0)
 				w.byte(0)
 				w.u32(1)
+				if w.gpuResolutionScale {
+					w.float(0)
+				}
 			}
 		case driver.ItemSetClipboard, driver.ItemAnnounce, driver.ItemTitle, driver.ItemAccessibilityLabel,
 			driver.ItemAccessibilityFocus, driver.ItemKeepImage, driver.ItemReleaseImage:

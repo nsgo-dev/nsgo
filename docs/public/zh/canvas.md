@@ -107,6 +107,8 @@ core.Canvas{
 }
 ```
 
+对于 3D 场景，`gpu.ViewProps.ResolutionScale` 与 `ResolutionScaleFunc` 以相同方式按视图物理像素缩放绘制目标（`0` 或 `(0, 1)` 以外的值使用完整物理分辨率），在所有后端上将较小的绘制目标拉伸铺满视图，并在运行时动态调整尺寸而不重建 GPU 设备或丢失资源。
+
 ## 离屏图像
 
 `cx.NewOffscreenImage` 绘制一次图像，之后的帧直接复用，直到 `Invalidate()`：

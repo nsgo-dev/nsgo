@@ -71,7 +71,9 @@ var (
 type GPULayer struct {
 	Layer         objc.ID
 	render        *gpuRender
-	width, height int // the drawable's pixel size, on the main thread
+	cfg           driver.GPUViewConfig
+	scale         float64 // last contentsScale sent on the main thread
+	width, height int     // the drawable's pixel size, on the main thread
 	ready         bool
 }
 
@@ -360,7 +362,7 @@ func NewGPULayer(cfg driver.GPUViewConfig, emit func(*driver.GPUEvent)) *GPULaye
 	r := newGPURender(dev, devGen, layer, queue, cfg, format, colorSpace, emit)
 	r.unsyncable = objc.Send[bool](layer, sel("respondsToSelector:"), sel("setDisplaySyncEnabled:"))
 	go r.loop()
-	return &GPULayer{Layer: layer, render: r}
+	return &GPULayer{Layer: layer, render: r, cfg: cfg}
 }
 
 // newGPURender makes the render of a device drawing on queue, which it owns (along with the retained dev), and presenting to layer, or to nothing when layer is 0.
@@ -441,15 +443,28 @@ func resolveAppleGPUSurface(cfg driver.GPUViewConfig) (driver.GPUTextureFormat, 
 	return format, driver.GPUColorSpaceSRGB, srgb, false
 }
 
+// Configure updates mutable view configuration (such as ResolutionScale) on the main thread without recreating the Metal device or losing resources.
+func (l *GPULayer) Configure(cfg driver.GPUViewConfig) {
+	l.cfg.ResolutionScale = driver.GPUResolutionScale(cfg.ResolutionScale)
+}
+
 // Resize sizes the layer's drawable for w by h points at scale, on the main thread. The first nonzero size makes the view's device ready; later ones report a resize.
 func (l *GPULayer) Resize(w, h, scale float64) {
+	physW, physH := int(math.Round(w*scale)), int(math.Round(h*scale))
+	if physW <= 0 || physH <= 0 {
+		return
+	}
+	width, height := l.cfg.DrawableSize(physW, physH)
+	if l.ready && width == l.width && height == l.height && scale == l.scale {
+		return
+	}
+	l.scale = scale
 	l.Layer.Send(sel("setContentsScale:"), scale)
-	width, height := int(math.Round(w*scale)), int(math.Round(h*scale))
-	if width <= 0 || height <= 0 || l.ready && width == l.width && height == l.height {
+	l.Layer.Send(sel("setDrawableSize:"), CGSize{Width: float64(width), Height: float64(height)})
+	if l.ready && width == l.width && height == l.height {
 		return
 	}
 	l.width, l.height = width, height
-	l.Layer.Send(sel("setDrawableSize:"), CGSize{Width: float64(width), Height: float64(height)})
 	r := l.render
 	r.mu.Lock()
 	r.width, r.height = width, height

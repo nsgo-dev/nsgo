@@ -30,6 +30,9 @@ type ViewProps struct {
 	// slots (2 or 3). Zero defaults to DefaultFramesInFlight (2); values outside
 	// [MinFramesInFlight, MaxFramesInFlight] are clamped cleanly to [2, 3].
 	FramesInFlight int
+	// ResolutionScale multiplies the swapchain drawable's pixels per side against the view's physical pixels: 0.5 draws half the pixels per side and stretches them to fill the view, matching core.Canvas.ResolutionScale. Zero and values outside (0, 1) draw at full physical resolution. ResolutionScaleFunc follows what it reads, resizing the drawable at runtime without recreating the device or losing GPU resources.
+	ResolutionScale     float32
+	ResolutionScaleFunc func() float32
 
 	// OnReady runs on the engine goroutine when the GPU device and surface are
 	// ready, and again after recovery from device loss.
@@ -255,21 +258,23 @@ func View(cx *core.Scope, props ViewProps) core.Node {
 	})
 
 	return core.GPUView{
-		ColorFormat:    uint8(props.ColorFormat),
-		ColorSpace:     uint8(props.ColorSpace),
-		DepthFormat:    uint8(props.DepthFormat),
-		SampleCount:    props.SampleCount,
-		FramesInFlight: driver.NormalizeFramesInFlight(props.FramesInFlight),
-		Class:          props.Class,
-		Style:          props.Style,
-		StyleFunc:      props.StyleFunc,
-		Children:       props.Children,
-		OnPress:        props.OnPress,
-		OnLayout:       props.OnLayout,
-		Ref:            props.Ref,
-		Label:          props.Label,
-		LabelFunc:      props.LabelFunc,
-		TestID:         props.TestID,
+		ColorFormat:         uint8(props.ColorFormat),
+		ColorSpace:          uint8(props.ColorSpace),
+		DepthFormat:         uint8(props.DepthFormat),
+		SampleCount:         props.SampleCount,
+		FramesInFlight:      driver.NormalizeFramesInFlight(props.FramesInFlight),
+		ResolutionScale:     props.ResolutionScale,
+		ResolutionScaleFunc: props.ResolutionScaleFunc,
+		Class:               props.Class,
+		Style:               props.Style,
+		StyleFunc:           props.StyleFunc,
+		Children:            props.Children,
+		OnPress:             props.OnPress,
+		OnLayout:            props.OnLayout,
+		Ref:                 props.Ref,
+		Label:               props.Label,
+		LabelFunc:           props.LabelFunc,
+		TestID:              props.TestID,
 		OnMount: func(s *core.GPUSurface) {
 			surf = s
 		},

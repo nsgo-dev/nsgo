@@ -6175,7 +6175,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 int colorFormat = in.readUnsignedByte();
                 int depthFormat = in.readUnsignedByte();
                 int sampleCount = in.readInt();
-                if (n != null && n.gpu != null) n.gpu.configure(colorFormat, depthFormat, sampleCount);
+                float resolutionScale = engine != null && engine.hasFeature(Protocol.FEAT_GPU_RESOLUTION_SCALE)
+                        ? in.readFloat() : 0f;
+                if (n != null && n.gpu != null) n.gpu.configure(colorFormat, depthFormat, sampleCount, resolutionScale);
                 break;
             }
             case Protocol.ITEM_SET_CLIPBOARD:

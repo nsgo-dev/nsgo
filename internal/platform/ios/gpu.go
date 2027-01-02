@@ -9,9 +9,13 @@ import (
 
 // A gpu.View draws with Metal into a layer of its own below its sublayers, as a shader view does (shader.go), from the frames its device submits off the view tree's commits (apple/gpu.go).
 
-// newGPU gives a GPU view its Metal layer, or reports that the device has no Metal.
+// newGPU gives a GPU view its Metal layer, or updates its mutable configuration if already mounted.
 func (v *view) newGPU(cfg driver.GPUViewConfig) {
 	if v.gpu != nil {
+		v.gpu.Configure(cfg)
+		if v.framed {
+			v.sizeGPU()
+		}
 		return
 	}
 	id, engine := v.id, v.surface.engine

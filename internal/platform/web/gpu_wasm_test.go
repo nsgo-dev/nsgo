@@ -353,3 +353,110 @@ func checkClearAndRelease(t *testing.T, g *testGPU) {
 		t.Fatalf("leaked after release: %d listeners, backend %v", len(v.listeners), v.backend)
 	}
 }
+
+func TestWebGPUResolutionScale(t *testing.T) {
+	requireDocument(t)
+	backends := []struct {
+		name string
+		kind webgl.BackendKind
+	}{
+		{"webgl2", webgl.BackendWebGL2},
+		{"webgpu", webgl.BackendWebGPU},
+	}
+	for _, tc := range backends {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.kind == webgl.BackendWebGPU && !hasNavigatorGPU() {
+				t.Skip("WebGPU unavailable in this browser")
+			}
+			if tc.kind == webgl.BackendWebGL2 && !probeWebGL2(js.Global()) {
+				t.Skip("WebGL 2 unavailable in this browser")
+			}
+			s := &surface{doc: js.Global().Get("document")}
+			s.env.PixelRatio = 2
+			cfg := driver.GPUViewConfig{
+				ColorFormat:     driver.GPUFormatRGBA8Unorm,
+				DepthFormat:     driver.GPUFormatDepth24Plus,
+				SampleCount:     1,
+				ResolutionScale: 0.5,
+			}
+			g, err := openTestGPU(s, 7, tc.kind, cfg, 64, 48)
+			if err != nil {
+				if tc.kind == webgl.BackendWebGPU {
+					t.Skipf("WebGPU unavailable: %v", err)
+				}
+				t.Fatal(err)
+			}
+			t.Cleanup(g.close)
+
+			// 64x48 CSS @ DPR 2 = 128x96 physical; scale 0.5 -> 64x48 drawable, CSS still fills 100%.
+			if g.ready.Width != 64 || g.ready.Height != 48 {
+				t.Fatalf("ready size = %dx%d, want 64x48", g.ready.Width, g.ready.Height)
+			}
+			if cw, ch := g.v.gpu.canvas.Get("width").Int(), g.v.gpu.canvas.Get("height").Int(); cw != 64 || ch != 48 {
+				t.Fatalf("canvas backing = %dx%d, want 64x48", cw, ch)
+			}
+			if sw := g.v.gpu.canvas.Get("style").Get("width").String(); sw != "100%" {
+				t.Fatalf("canvas style.width = %q, want 100%%", sw)
+			}
+
+			// Clear swapchain and read back scaled drawable.
+			g.submit(driver.GPUFrame{
+				Present: true,
+				Ops: []driver.GPUResourceOp{
+					{Kind: driver.GPUOpReadTexture, ReadbackID: 301, ReadbackSurface: true},
+				},
+				Passes: []driver.GPUPass{{
+					ColorAttachments: []driver.GPUColorAttachment{{
+						LoadOp: driver.GPULoadClear, StoreOp: driver.GPUStoreStore, ClearColor: driver.RGBA(0x2080e0, 1),
+					}},
+					DepthStencil: &driver.GPUDepthStencilAttachment{
+						DepthLoadOp: driver.GPULoadClear, DepthStoreOp: driver.GPUStoreDiscard, ClearDepth: 1,
+					},
+				}},
+			})
+			rb := g.next(t, driver.GPUEventReadback)
+			if rb.Message != "" || len(rb.Pixels) != 64*48*4 {
+				t.Fatalf("readback at 0.5: bytes=%d msg=%q, want %d", len(rb.Pixels), rb.Message, 64*48*4)
+			}
+
+			// Dynamic scale change to 0.25 -> 32x24 drawable with GPUEventResize and same generation.
+			cfg.ResolutionScale = 0.25
+			s.configureGPU(g.v, cfg)
+			rs := g.next(t, driver.GPUEventResize)
+			if rs.Generation != g.ready.Generation || rs.Width != 32 || rs.Height != 24 {
+				t.Fatalf("resize to 0.25 = gen %d %dx%d, want gen %d 32x24", rs.Generation, rs.Width, rs.Height, g.ready.Generation)
+			}
+			if cw, ch := g.v.gpu.canvas.Get("width").Int(), g.v.gpu.canvas.Get("height").Int(); cw != 32 || ch != 24 {
+				t.Fatalf("canvas backing after 0.25 = %dx%d, want 32x24", cw, ch)
+			}
+
+			// Render and read back at 32x24.
+			g.submit(driver.GPUFrame{
+				Present: true,
+				Ops: []driver.GPUResourceOp{
+					{Kind: driver.GPUOpReadTexture, ReadbackID: 302, ReadbackSurface: true},
+				},
+				Passes: []driver.GPUPass{{
+					ColorAttachments: []driver.GPUColorAttachment{{
+						LoadOp: driver.GPULoadClear, StoreOp: driver.GPUStoreStore, ClearColor: driver.RGBA(0xe04020, 1),
+					}},
+					DepthStencil: &driver.GPUDepthStencilAttachment{
+						DepthLoadOp: driver.GPULoadClear, DepthStoreOp: driver.GPUStoreDiscard, ClearDepth: 1,
+					},
+				}},
+			})
+			rb = g.next(t, driver.GPUEventReadback)
+			if rb.Message != "" || len(rb.Pixels) != 32*24*4 {
+				t.Fatalf("readback at 0.25: bytes=%d msg=%q, want %d", len(rb.Pixels), rb.Message, 32*24*4)
+			}
+
+			// Restore full physical resolution (0 -> 128x96).
+			cfg.ResolutionScale = 0
+			s.configureGPU(g.v, cfg)
+			rs = g.next(t, driver.GPUEventResize)
+			if rs.Generation != g.ready.Generation || rs.Width != 128 || rs.Height != 96 {
+				t.Fatalf("resize to full = gen %d %dx%d, want gen %d 128x96", rs.Generation, rs.Width, rs.Height, g.ready.Generation)
+			}
+		})
+	}
+}

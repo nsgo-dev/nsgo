@@ -77,11 +77,13 @@ func (s *GPUSurface) Submit(frame any) {
 // GPUView is core's host element for package gpu's View (docs/architecture/gpu.md).
 // Apps construct views via package gpu rather than using GPUView directly.
 type GPUView struct {
-	ColorFormat    uint8
-	ColorSpace     uint8
-	DepthFormat    uint8
-	SampleCount    int
-	FramesInFlight int
+	ColorFormat         uint8
+	ColorSpace          uint8
+	DepthFormat         uint8
+	SampleCount         int
+	FramesInFlight      int
+	ResolutionScale     float32
+	ResolutionScaleFunc func() float32
 
 	// OnMount runs on the engine goroutine once the KindGPU node is allocated.
 	OnMount func(surf *GPUSurface)
@@ -133,17 +135,27 @@ func (t *Tree) mountGPU(cx *Scope, parent *node, v GPUView) {
 	surf := &GPUSurface{tree: t, node: n}
 	gn := &gpuNode{
 		cfg: driver.GPUViewConfig{
-			ColorFormat:    driver.GPUTextureFormat(v.ColorFormat),
-			ColorSpace:     driver.GPUColorSpace(v.ColorSpace),
-			DepthFormat:    driver.GPUTextureFormat(v.DepthFormat),
-			SampleCount:    samples,
-			FramesInFlight: driver.NormalizeFramesInFlight(v.FramesInFlight),
+			ColorFormat:     driver.GPUTextureFormat(v.ColorFormat),
+			ColorSpace:      driver.GPUColorSpace(v.ColorSpace),
+			DepthFormat:     driver.GPUTextureFormat(v.DepthFormat),
+			SampleCount:     samples,
+			FramesInFlight:  driver.NormalizeFramesInFlight(v.FramesInFlight),
+			ResolutionScale: driver.GPUResolutionScale(v.ResolutionScale),
 		},
 		fresh:   true,
 		surf:    surf,
 		onEvent: v.OnEvent,
 	}
 	n.ownExtra().gpu = gn
+	if v.ResolutionScaleFunc != nil {
+		cx.renderEffect(func() {
+			if r := driver.GPUResolutionScale(v.ResolutionScaleFunc()); r != gn.cfg.ResolutionScale {
+				gn.cfg.ResolutionScale = r
+				gn.fresh = true
+				t.touch(n)
+			}
+		})
+	}
 	cx.Cleanup(func() {
 		surf.disposed = true
 		gn.onEvent = nil

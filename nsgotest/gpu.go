@@ -165,7 +165,7 @@ func (a *App) ensureGPUState(id driver.NodeID) *gpuViewState {
 	return st
 }
 
-func (a *App) gpuPixelSize(v *View) (int, int) {
+func (a *App) gpuPhysicalPixelSize(v *View) (int, int) {
 	ratio := float32(1)
 	if a.env != nil && a.env.PixelRatio > 0 {
 		ratio = a.env.PixelRatio
@@ -179,6 +179,14 @@ func (a *App) gpuPixelSize(v *View) (int, int) {
 		h = 1
 	}
 	return w, h
+}
+
+func (a *App) gpuPixelSize(v *View) (int, int) {
+	pw, ph := a.gpuPhysicalPixelSize(v)
+	if st := a.gpuViews[v.ID]; st != nil {
+		return st.cfg.DrawableSize(pw, ph)
+	}
+	return pw, ph
 }
 
 func (a *App) configureGPUView(v *View, cfg driver.GPUViewConfig) {
@@ -203,7 +211,23 @@ func (a *App) syncGPUViews(configured []*View, resized []*View) {
 		if st.soft == nil {
 			st.soft = a.newGPUDevice(w, h, st.cfg)
 		} else {
-			st.soft.Resize(w, h)
+			ow, oh := st.soft.Size()
+			if ow != w || oh != h {
+				st.soft.Resize(w, h)
+				if st.ready && !st.lost {
+					gen := st.generation
+					a.post(driver.Event{
+						Kind: driver.EventGPU,
+						ID:   v.ID,
+						Data: &driver.GPUEvent{
+							Kind:       driver.GPUEventResize,
+							Generation: gen,
+							Width:      w,
+							Height:     h,
+						},
+					})
+				}
+			}
 		}
 		if !st.ready && !st.lost {
 			st.ready = true
@@ -421,7 +445,52 @@ func (a *App) GPUReadPixels(selector string) (*image.RGBA, error) {
 	if st == nil || st.soft == nil {
 		return nil, fmt.Errorf("nsgotest: gpu view %q has no active software surface", selector)
 	}
-	return st.soft.SurfaceImage(), nil
+	img := st.soft.SurfaceImage()
+	pw, ph := a.gpuPhysicalPixelSize(v)
+	if st.overrideW > 0 && st.overrideH > 0 {
+		pw, ph = st.overrideW, st.overrideH
+	}
+	if img != nil && st.cfg.EffectiveResolutionScale() < 1 && (img.Bounds().Dx() != pw || img.Bounds().Dy() != ph) {
+		return stretchGPUImage(img, pw, ph), nil
+	}
+	return img, nil
+}
+
+// stretchGPUImage bilinearly stretches src to dstW x dstH physical pixels,
+// matching native GPU backend upscaling when ResolutionScale is below 1.
+func stretchGPUImage(src *image.RGBA, dstW, dstH int) *image.RGBA {
+	sb := src.Bounds()
+	sw, sh := sb.Dx(), sb.Dy()
+	dst := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+	if sw <= 0 || sh <= 0 || dstW <= 0 || dstH <= 0 {
+		return dst
+	}
+	for y := range dstH {
+		sy := (float64(y)+0.5)*float64(sh)/float64(dstH) - 0.5
+		sy = math.Max(0, math.Min(float64(sh-1), sy))
+		y0 := int(math.Floor(sy))
+		y1 := min(y0+1, sh-1)
+		fy := sy - float64(y0)
+		for x := range dstW {
+			sx := (float64(x)+0.5)*float64(sw)/float64(dstW) - 0.5
+			sx = math.Max(0, math.Min(float64(sw-1), sx))
+			x0 := int(math.Floor(sx))
+			x1 := min(x0+1, sw-1)
+			fx := sx - float64(x0)
+
+			o00 := src.PixOffset(sb.Min.X+x0, sb.Min.Y+y0)
+			o10 := src.PixOffset(sb.Min.X+x1, sb.Min.Y+y0)
+			o01 := src.PixOffset(sb.Min.X+x0, sb.Min.Y+y1)
+			o11 := src.PixOffset(sb.Min.X+x1, sb.Min.Y+y1)
+			do := dst.PixOffset(x, y)
+			for c := range 4 {
+				top := float64(src.Pix[o00+c])*(1-fx) + float64(src.Pix[o10+c])*fx
+				bot := float64(src.Pix[o01+c])*(1-fx) + float64(src.Pix[o11+c])*fx
+				dst.Pix[do+c] = uint8(math.Round(top*(1-fy) + bot*fy))
+			}
+		}
+	}
+	return dst
 }
 
 // capturedGPUPixels crops a capture of v's window to v's frame, scaled from the window's points to the capture's pixels.
@@ -491,7 +560,7 @@ func (a *App) RestoreGPUDevice(selector string) {
 	}
 	w, h := a.gpuPixelSize(v)
 	if st.overrideW > 0 && st.overrideH > 0 {
-		w, h = st.overrideW, st.overrideH
+		w, h = st.cfg.DrawableSize(st.overrideW, st.overrideH)
 	}
 	st.lost = false
 	st.ready = true
@@ -576,9 +645,9 @@ func (a *App) TriggerGPUSurfaceRotation(selector string, width, height int) {
 	if st == nil {
 		a.t.Fatalf("nsgotest: view %q is not an active GPU view", selector)
 	}
-	curW, curH := owner.gpuPixelSize(v)
-	if st.soft != nil {
-		curW, curH = st.soft.Size()
+	curW, curH := owner.gpuPhysicalPixelSize(v)
+	if st.overrideW > 0 && st.overrideH > 0 {
+		curW, curH = st.overrideW, st.overrideH
 	}
 	if width <= 0 || height <= 0 {
 		width, height = curH, curW

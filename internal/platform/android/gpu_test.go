@@ -914,22 +914,50 @@ func TestReadEnvironmentGPUFlag(t *testing.T) {
 }
 
 func TestWriteGPUViewConfig(t *testing.T) {
+	// Legacy runtime without featGPUResolutionScale omits the trailing float32.
 	var w writer
 	writeGPUViewConfig(&w, &driver.GPUViewConfig{
-		ColorFormat: driver.GPUFormatRGBA8Unorm,
-		DepthFormat: driver.GPUFormatDepth24Plus,
-		SampleCount: 4,
+		ColorFormat:     driver.GPUFormatRGBA8Unorm,
+		DepthFormat:     driver.GPUFormatDepth24Plus,
+		SampleCount:     4,
+		ResolutionScale: 0.5,
 	})
 	r := reader{buf: w.buf}
 	if cf, df, sc := r.byte(), r.byte(), r.u32(); cf != byte(driver.GPUFormatRGBA8Unorm) || df != byte(driver.GPUFormatDepth24Plus) || sc != 4 || len(r.buf) != 0 {
-		t.Fatalf("config: cf=%d df=%d sc=%d left=%d", cf, df, sc, len(r.buf))
+		t.Fatalf("legacy config: cf=%d df=%d sc=%d left=%d", cf, df, sc, len(r.buf))
 	}
 
 	w = writer{}
 	writeGPUViewConfig(&w, nil)
 	r = reader{buf: w.buf}
 	if cf, df, sc := r.byte(), r.byte(), r.u32(); cf != 0 || df != 0 || sc != 1 || len(r.buf) != 0 {
-		t.Fatalf("nil config: cf=%d df=%d sc=%d left=%d", cf, df, sc, len(r.buf))
+		t.Fatalf("nil legacy config: cf=%d df=%d sc=%d left=%d", cf, df, sc, len(r.buf))
+	}
+
+	// Runtime with featGPUResolutionScale receives normalized ResolutionScale.
+	for _, tc := range []struct {
+		in, want float32
+	}{
+		{0.5, 0.5},
+		{0.25, 0.25},
+		{0, 0},
+		{1, 0},
+		{2, 0},
+		{-0.5, 0},
+		{float32(math.NaN()), 0},
+	} {
+		w = writer{gpuResolutionScale: true}
+		writeGPUViewConfig(&w, &driver.GPUViewConfig{
+			ColorFormat:     driver.GPUFormatRGBA8Unorm,
+			DepthFormat:     driver.GPUFormatDepth24Plus,
+			SampleCount:     1,
+			ResolutionScale: tc.in,
+		})
+		r = reader{buf: w.buf}
+		cf, df, sc, rs := r.byte(), r.byte(), r.u32(), r.float()
+		if cf != byte(driver.GPUFormatRGBA8Unorm) || df != byte(driver.GPUFormatDepth24Plus) || sc != 1 || rs != tc.want || len(r.buf) != 0 {
+			t.Fatalf("config(%v): cf=%d df=%d sc=%d rs=%v (want %v) left=%d", tc.in, cf, df, sc, rs, tc.want, len(r.buf))
+		}
 	}
 }
 

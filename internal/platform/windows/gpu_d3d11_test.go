@@ -2045,3 +2045,58 @@ func TestD3D11ControllerReportsTheSamplesItGot(t *testing.T) {
 		t.Errorf("a view with room again got %+v and asked for %d", got, ops.swapAsked)
 	}
 }
+
+func TestD3D11ControllerResolutionScalePreservesResources(t *testing.T) {
+	ops := &fakeD3D11Ops{}
+	var events []*driver.GPUEvent
+	ctrl := newD3DGPUController(ops, func(ev *driver.GPUEvent) { events = append(events, ev) })
+	cfg := driver.GPUViewConfig{ColorFormat: driver.GPUFormatBGRA8Unorm, DepthFormat: driver.GPUFormatDepth24Plus, SampleCount: 1, ResolutionScale: 0.5}
+	ctrl.Configure(cfg)
+	dw, dh := cfg.DrawableSize(160, 120)
+	if !ctrl.MountOrResize(uint32(dw), uint32(dh)) {
+		t.Fatal("initial MountOrResize failed")
+	}
+	if len(events) != 1 || events[0].Kind != driver.GPUEventDeviceReady || events[0].Width != 80 || events[0].Height != 60 {
+		t.Fatalf("ready event = %+v, want 80x60", events)
+	}
+	readyGen := events[0].Generation
+	events = nil
+
+	// Create a persistent buffer and confirm scale-driven resize preserves it.
+	ctrl.Submit(driver.GPUFrame{
+		Generation: readyGen,
+		Ops: []driver.GPUResourceOp{{
+			Kind:   driver.GPUOpCreateBuffer,
+			ID:     1,
+			Buffer: &driver.GPUBufferDesc{Size: 16, Usage: driver.GPUBufferVertex},
+		}},
+	})
+	if len(ctrl.buffers) != 1 {
+		t.Fatalf("buffers = %d, want 1", len(ctrl.buffers))
+	}
+
+	// Scale change with identical rounded pixel size does not mark cfgDirty or recreate swap targets.
+	createdBefore := ops.created
+	cfg.ResolutionScale = 0.5001
+	ctrl.Configure(cfg)
+	if ctrl.cfgDirty {
+		t.Fatal("ResolutionScale-only Configure must not set cfgDirty")
+	}
+	if !ctrl.MountOrResize(80, 60) || ops.created != createdBefore || len(events) != 0 {
+		t.Fatalf("same-size scale change recreated swapchain: created=%d (was %d) events=%+v", ops.created, createdBefore, events)
+	}
+
+	// Scale change to 0.25 resizes swapchain to 40x30 without bumping generation or losing buffers.
+	cfg.ResolutionScale = 0.25
+	ctrl.Configure(cfg)
+	dw, dh = cfg.DrawableSize(160, 120)
+	if !ctrl.MountOrResize(uint32(dw), uint32(dh)) {
+		t.Fatal("resize MountOrResize failed")
+	}
+	if len(events) != 1 || events[0].Kind != driver.GPUEventResize || events[0].Generation != readyGen || events[0].Width != 40 || events[0].Height != 30 {
+		t.Fatalf("resize event = %+v, want gen %d 40x30", events, readyGen)
+	}
+	if len(ctrl.buffers) != 1 {
+		t.Fatalf("buffers lost on ResolutionScale resize: got %d, want 1", len(ctrl.buffers))
+	}
+}

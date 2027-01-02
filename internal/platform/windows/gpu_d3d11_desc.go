@@ -1937,7 +1937,7 @@ func (c *d3dGPUController) Configure(cfg driver.GPUViewConfig) {
 	if cfg.SampleCount <= 0 {
 		cfg.SampleCount = 1
 	}
-	if c.ready && cfg != c.cfg {
+	if c.ready && (cfg.ColorFormat != c.cfg.ColorFormat || cfg.ColorSpace != c.cfg.ColorSpace || cfg.DepthFormat != c.cfg.DepthFormat || cfg.SampleCount != c.cfg.SampleCount) {
 		c.cfgDirty = true
 	}
 	c.cfg = cfg

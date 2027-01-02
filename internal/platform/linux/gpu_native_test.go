@@ -673,3 +673,281 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
 		}
 	})
 }
+
+// TestLinuxGPUViewResolutionScale opens a real GTK 4 window with a GtkGLArea
+// gpu.View, verifies that ResolutionScale shrinks the drawable (with depth
+// testing intact) and stretches it cleanly to fill the full view bounds, and
+// verifies dynamic ResolutionScaleFunc updates resize without losing GPU
+// resources or recreating the device.
+func TestLinuxGPUViewResolutionScale(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	const splitWGSL = `
+struct VertexIn {
+	@location(0) pos: vec3<f32>,
+	@location(1) color: vec4<f32>,
+}
+struct VertexOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) color: vec4<f32>,
+}
+@vertex
+fn vs_main(in: VertexIn) -> VertexOut {
+	var out: VertexOut;
+	out.pos = vec4<f32>(in.pos, 1.0);
+	out.color = in.color;
+	return out;
+}
+@fragment
+fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+	return in.color;
+}
+`
+	mod := gpu.MustCompileWGSL(splitWGSL)
+	// Near red left half (z=0.2) drawn before far blue fullscreen quad (z=0.8)
+	// so depth testing keeps left red and right blue.
+	verts := packF32(
+		-1.0, -1.0, 0.2, 1, 0, 0, 1,
+		0.0, -1.0, 0.2, 1, 0, 0, 1,
+		0.0, 1.0, 0.2, 1, 0, 0, 1,
+		-1.0, -1.0, 0.2, 1, 0, 0, 1,
+		0.0, 1.0, 0.2, 1, 0, 0, 1,
+		-1.0, 1.0, 0.2, 1, 0, 0, 1,
+
+		-1.0, -1.0, 0.8, 0, 0, 1, 1,
+		1.0, -1.0, 0.8, 0, 0, 1, 1,
+		1.0, 1.0, 0.8, 0, 0, 1, 1,
+		-1.0, -1.0, 0.8, 0, 0, 1, 1,
+		1.0, 1.0, 0.8, 0, 0, 1, 1,
+		-1.0, 1.0, 0.8, 0, 0, 1, 1,
+	)
+
+	var (
+		gpuSupported = make(chan bool, 1)
+		readySizeCh  = make(chan [2]int, 4)
+		resizeCh     = make(chan [2]int, 8)
+		readCh       = make(chan []byte, 8)
+		readyCount   atomic.Int32
+		initGen      atomic.Uint32
+		curGen       atomic.Uint32
+		pixelRatio   atomic.Int32
+		setScale     func(float32)
+	)
+
+	title := "nsgo-native-" + t.Name()
+	app := func(cx *core.Scope) core.Node {
+		cx.SetTitle(title)
+		supported := cx.Env().SupportsGPU()
+		select {
+		case gpuSupported <- supported:
+		default:
+		}
+		if !supported {
+			return core.View{Style: core.Style{Width: driver.Pt(200), Height: driver.Pt(160)}}
+		}
+		scaleSig := core.NewSignal(cx, float32(0.5))
+		setScale = func(r float32) { cx.Post(func() { scaleSig.Set(r) }) }
+
+		var (
+			vb   *gpu.Buffer
+			pipe *gpu.Pipeline
+		)
+
+		return core.View{
+			Style: core.Style{Width: driver.Pt(200), Height: driver.Pt(160), Background: driver.RGB(0x00ff00)},
+			Children: []core.Node{
+				gpu.View(cx, gpu.ViewProps{
+					Style:               core.Style{Width: driver.Pt(200), Height: driver.Pt(160)},
+					DepthFormat:         gpu.FormatDepth24Plus,
+					OnDemand:            true,
+					ResolutionScaleFunc: scaleSig.Get,
+					OnError:             func(err gpu.Error) { t.Errorf("gpu.View OnError: %v", err) },
+					OnReady: func(dev *gpu.Device) {
+						readyCount.Add(1)
+						curGen.Store(dev.Generation())
+						initGen.CompareAndSwap(0, dev.Generation())
+						pixelRatio.Store(int32(max(int(math.Round(float64(cx.Env().PixelRatio()))), 1)))
+						var err error
+						vb, err = dev.CreateBuffer(cx, gpu.BufferDesc{Usage: gpu.UsageVertex, Data: verts})
+						if err != nil {
+							t.Errorf("CreateBuffer: %v", err)
+							return
+						}
+						pipe, err = dev.CreatePipeline(cx, gpu.PipelineDesc{
+							Vertex:   gpu.ShaderStage{Module: mod, EntryPoint: "vs_main"},
+							Fragment: gpu.ShaderStage{Module: mod, EntryPoint: "fs_main"},
+							VertexBuffers: []gpu.VertexBufferLayout{{
+								Stride: 7 * 4,
+								Attributes: []gpu.VertexAttribute{
+									{Format: gpu.VertexFloat32x3, Offset: 0, Location: 0},
+									{Format: gpu.VertexFloat32x4, Offset: 12, Location: 1},
+								},
+							}},
+							DepthStencil: &gpu.DepthStencilState{
+								Format:       gpu.FormatDepth24Plus,
+								DepthWrite:   true,
+								DepthCompare: gpu.CompareLess,
+							},
+							Targets: []gpu.ColorTargetState{{Format: dev.SurfaceFormat()}},
+						})
+						if err != nil {
+							t.Errorf("CreatePipeline: %v", err)
+							return
+						}
+						sw, sh := dev.SurfaceSize()
+						select {
+						case readySizeCh <- [2]int{sw, sh}:
+						default:
+						}
+					},
+					OnFrame: func(frame *gpu.Frame) {
+						if vb == nil || pipe == nil {
+							return
+						}
+						pass := frame.BeginRenderPass(gpu.RenderPassDesc{
+							ColorAttachments: []gpu.ColorAttachment{{
+								LoadOp:     gpu.LoadClear,
+								StoreOp:    gpu.StoreStore,
+								ClearColor: core.RGB(0x000000),
+							}},
+							DepthStencil: &gpu.DepthStencilAttachment{
+								DepthLoadOp:  gpu.LoadClear,
+								DepthStoreOp: gpu.StoreDiscard,
+								ClearDepth:   1.0,
+							},
+						})
+						pass.SetPipeline(pipe)
+						pass.SetVertexBuffer(0, vb, 0)
+						pass.Draw(12, 0)
+						pass.End()
+						frame.Submit()
+						frame.Device().ReadSurface(func(pix []byte, err error) {
+							if err != nil {
+								t.Errorf("ReadSurface: %v", err)
+								return
+							}
+							cp := make([]byte, len(pix))
+							copy(cp, pix)
+							select {
+							case readCh <- cp:
+							default:
+							}
+						})
+					},
+					OnResize: func(rw, rh int) {
+						select {
+						case resizeCh <- [2]int{rw, rh}:
+						default:
+						}
+					},
+				}),
+			},
+		}
+	}
+
+	w := startTestWindow(t, app, Options{Title: title, Width: 200, Height: 160})
+	waitForTitle(t, w, title)
+	if !<-gpuSupported {
+		t.Skip("OpenGL 3.3 / ES 3.0 unavailable in this Linux environment")
+	}
+
+	var initSize [2]int
+	select {
+	case initSize = <-readySizeCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for gpu.View OnReady")
+	}
+
+	// Verify initial scaled drawable is half physical pixels (ratio >= 1, so 200*scale*0.5 x 160*scale*0.5).
+	scaleFactor := max(int(pixelRatio.Load()), 1)
+	wantHalfW, wantHalfH := 100*scaleFactor, 80*scaleFactor
+	if initSize != [2]int{wantHalfW, wantHalfH} {
+		t.Fatalf("initial drawable size at 0.5 = %v, want [%d %d]", initSize, wantHalfW, wantHalfH)
+	}
+
+	select {
+	case pix := <-readCh:
+		if len(pix) != wantHalfW*wantHalfH*4 {
+			t.Fatalf("ReadSurface at 0.5: got %d bytes, want %d", len(pix), wantHalfW*wantHalfH*4)
+		}
+		lOff := ((wantHalfH/2)*wantHalfW + wantHalfW/4) * 4
+		rOff := ((wantHalfH/2)*wantHalfW + wantHalfW*3/4) * 4
+		if pix[lOff] < 240 || pix[lOff+2] > 15 {
+			t.Fatalf("ReadSurface left at 0.5 = %v, want red (depth test)", pix[lOff:lOff+4])
+		}
+		if pix[rOff+2] < 240 || pix[rOff] > 15 {
+			t.Fatalf("ReadSurface right at 0.5 = %v, want blue", pix[rOff:rOff+4])
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for ReadSurface at 0.5")
+	}
+
+	// Verify the smaller drawable stretches cleanly across the full 200x160 window bounds (left edge red, right edge blue, no green background showing).
+	waitPixels(t, w, "scaled 0.5 stretched red/blue across full 200x160 view", func(p pixels) bool {
+		left := p.at(20, 80)
+		right := p.at(180, 80)
+		return left[2] > 0xe0 && left[0] < 0x20 && left[1] < 0x20 &&
+			right[0] > 0xe0 && right[2] < 0x20 && right[1] < 0x20
+	})
+
+	// Dynamically change ResolutionScale to 0.25 -> 50*scale x 40*scale without recreating device.
+	setScale(0.25)
+	wantQuarterW, wantQuarterH := 50*scaleFactor, 40*scaleFactor
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case sz := <-resizeCh:
+			if sz == [2]int{wantQuarterW, wantQuarterH} {
+				goto gotQuarter
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for OnResize(%d, %d) after dynamic 0.25", wantQuarterW, wantQuarterH)
+		}
+	}
+gotQuarter:
+	if readyCount.Load() != 1 || curGen.Load() != initGen.Load() {
+		t.Fatalf("dynamic 0.25 recreated device: readyCount=%d gen=%d (init %d)", readyCount.Load(), curGen.Load(), initGen.Load())
+	}
+	select {
+	case pix := <-readCh:
+		if len(pix) != wantQuarterW*wantQuarterH*4 {
+			t.Fatalf("ReadSurface at 0.25: got %d bytes, want %d", len(pix), wantQuarterW*wantQuarterH*4)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for ReadSurface at 0.25")
+	}
+	waitPixels(t, w, "scaled 0.25 stretched red/blue across full 200x160 view", func(p pixels) bool {
+		left := p.at(20, 80)
+		right := p.at(180, 80)
+		return left[2] > 0xe0 && left[0] < 0x20 && left[1] < 0x20 &&
+			right[0] > 0xe0 && right[2] < 0x20 && right[1] < 0x20
+	})
+
+	// Dynamically restore to 1.0 -> full physical 200*scale x 160*scale.
+	setScale(1.0)
+	wantFullW, wantFullH := 200*scaleFactor, 160*scaleFactor
+	deadline = time.After(5 * time.Second)
+	for {
+		select {
+		case sz := <-resizeCh:
+			if sz == [2]int{wantFullW, wantFullH} {
+				goto gotFull
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for OnResize(%d, %d) after dynamic 1.0", wantFullW, wantFullH)
+		}
+	}
+gotFull:
+	if readyCount.Load() != 1 || curGen.Load() != initGen.Load() {
+		t.Fatalf("dynamic 1.0 recreated device: readyCount=%d gen=%d (init %d)", readyCount.Load(), curGen.Load(), initGen.Load())
+	}
+	select {
+	case pix := <-readCh:
+		if len(pix) != wantFullW*wantFullH*4 {
+			t.Fatalf("ReadSurface at 1.0: got %d bytes, want %d", len(pix), wantFullW*wantFullH*4)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for ReadSurface at 1.0")
+	}
+}
