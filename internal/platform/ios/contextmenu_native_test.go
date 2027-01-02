@@ -20,6 +20,9 @@ import (
 // text view rather than lifting the live text view itself (which would hide the
 // surrounding lines while the menu is open).
 func TestLinkContextMenuUsesDetachedSnapshotPreview(t *testing.T) {
+	if ios.OnTVForTest() {
+		t.Skip("tvOS has no link context menus")
+	}
 	md := "First line of surrounding prose before the link appears on a lower line. " +
 		"Reload [http://192.168.1.191:4322/](http://192.168.1.191:4322/) on your phone " +
 		"and verify the surrounding paragraph text stays visible while the menu is open.\n\n" +
