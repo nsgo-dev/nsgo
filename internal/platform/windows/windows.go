@@ -595,6 +595,7 @@ type window struct {
 	shownCustomCursor uintptr
 	colorPicker       *winColorPicker
 	memPressureStop   func()
+	screenReaderStop  func()
 	env               driver.Environment // the last reported
 	envPin            func(driver.Environment) driver.Environment
 	alerts            []driver.AlertConfig
@@ -1394,6 +1395,7 @@ func (w *window) startEngine(app engine.App, opts Options, size driver.Size) {
 	w.reportFrameWindow()
 	w.watchPower()
 	w.watchMemoryPressure()
+	w.watchScreenReader()
 }
 
 // panelExStyle is the extended style a SurfacePanel opens with: it floats
@@ -4631,6 +4633,7 @@ func (w *window) onDestroy(hwnd uintptr) {
 	}
 	w.stopPower()
 	w.stopMemoryPressure()
+	w.stopScreenReader()
 	w.stopPerf()
 	w.ticking = false
 	w.fullRate.Store(false)

@@ -286,6 +286,7 @@ func (w *window) getObject(wParam, lParam uintptr) (uintptr, bool) {
 	if int32(lParam) != uiaRootObjectID || uiaReturnRawElementProvider.Find() != nil {
 		return 0, false
 	}
+	w.checkScreenReaderOnObject()
 	root := w.element(0, 0)
 	r, _, _ := uiaReturnRawElementProvider.Call(w.hwnd, wParam, lParam, uintptr(unsafe.Pointer(&root.simple)))
 	runtime.KeepAlive(root)

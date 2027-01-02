@@ -255,7 +255,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		FontScale:               float32(regDWORD(`Software\Microsoft\Accessibility`, "TextScaleFactor", 100)) / 100,
 		ReduceMotion:            !systemFlag(spiGetClientAreaAnimation, true),
 		IncreaseContrast:        highContrastEnabled(),
-		ScreenReader:            systemFlag(spiGetScreenReader, false),
+		ScreenReader:            screenReaderRunning(),
 		KeyboardCues:            keyboardCuesSetting(systemFlag(spiGetKeyboardCues, false)),
 		DoubleClickInterval:     doubleClickInterval(),
 		MonoAudio:               regDWORD(`Software\Microsoft\Multimedia\Audio`, "AccessibilityMonoMixState", 0) != 0,
@@ -671,6 +671,9 @@ func (w *window) updateEnvironment() {
 		w.redrawAll()
 	}
 	w.env = env
+	if env.ScreenReader && w.surfaceID == 0 && w.screenReaderStop == nil {
+		w.watchScreenReader()
+	}
 	if lifecycleChanged {
 		w.followCursorPlay()
 	}
