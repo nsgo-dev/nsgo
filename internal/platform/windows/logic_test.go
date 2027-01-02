@@ -1377,6 +1377,72 @@ func TestTabFocusScope(t *testing.T) {
 	}
 }
 
+func TestTabHonorsTabAfter(t *testing.T) {
+	w := &window{root: 1}
+	visible := driver.ViewStyle{Opacity: 1}
+	mk := func(id driver.NodeID, kind driver.ViewKind, parent *view, props driver.ViewProps) *view {
+		v := &view{id: id, kind: kind, style: new(visible), parent: parent, props: &props}
+		if kind == driver.KindInput {
+			v.field = newTextInput(w, v)
+		}
+		if parent != nil {
+			parent.children = append(parent.children, v)
+		}
+		for len(w.views) <= int(id) {
+			w.views = append(w.views, nil)
+		}
+		w.views[id] = v
+		return v
+	}
+	root := mk(1, driver.KindView, nil, driver.ViewProps{})
+	before := mk(2, driver.KindInput, root, driver.ViewProps{})
+	trigger := mk(3, driver.KindInput, root, driver.ViewProps{})
+	// Non-focusable child inside trigger, as core emits TabAfter for a button's label.
+	triggerLabel := mk(4, driver.KindText, trigger, driver.ViewProps{})
+	after := mk(5, driver.KindInput, root, driver.ViewProps{})
+
+	pop := mk(6, driver.KindView, root, driver.ViewProps{Role: driver.RoleDialog, TabAfter: triggerLabel.id})
+	pop1 := mk(7, driver.KindInput, pop, driver.ViewProps{})
+	pop2 := mk(8, driver.KindInput, pop, driver.ViewProps{})
+
+	nested := mk(9, driver.KindView, root, driver.ViewProps{Role: driver.RoleDialog, TabAfter: pop1.id})
+	nested1 := mk(10, driver.KindInput, nested, driver.ViewProps{})
+
+	// Forward Tab order: before -> trigger -> pop1 -> nested1 -> pop2 -> after -> before.
+	want := []*view{before, trigger, pop1, nested1, pop2, after}
+	for i, v := range want {
+		if !w.tab(false) || w.focus != v.field {
+			t.Fatalf("Tab step %d: got %v, want view %d", i, w.focusedView(), v.id)
+		}
+	}
+	if !w.tab(false) || w.focus != before.field {
+		t.Fatalf("Tab wrap: got %v, want before (%d)", w.focusedView(), before.id)
+	}
+	// Backward Shift+Tab order: before -> after -> pop2 -> nested1 -> pop1 -> trigger -> before.
+	for i, v := range slices.Backward(want) {
+		if !w.tab(true) || w.focus != v.field {
+			t.Fatalf("Shift+Tab step %d: got %v, want view %d", i, w.focusedView(), v.id)
+		}
+	}
+
+	// Hidden overlay with TabAfter is skipped.
+	nested.ownStyle().Hidden = true
+	w.setFocus(pop1.field)
+	if !w.tab(false) || w.focus != pop2.field {
+		t.Fatalf("Tab past hidden nested overlay: got %v, want pop2", w.focusedView())
+	}
+	if !w.tab(true) || w.focus != pop1.field {
+		t.Fatalf("Shift+Tab past hidden nested overlay: got %v, want pop1", w.focusedView())
+	}
+
+	// focusStart after triggerLabel continues into the spliced popover.
+	w.setFocus(nil)
+	w.focusStart, w.focusStartIn = triggerLabel.id, root.id
+	if !w.tab(false) || w.focus != pop1.field {
+		t.Fatalf("Tab from focusStart at triggerLabel: got %v, want pop1", w.focusedView())
+	}
+}
+
 // TestFileURLsEscapeAndKeepHosts checks the URLs of dropped files.
 func TestFileURLsEscapeAndKeepHosts(t *testing.T) {
 	for path, want := range map[string]string{

@@ -37,6 +37,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/field"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
+	"github.com/nsgo-dev/nsgo/internal/platform/viewtree"
 )
 
 var (
@@ -1305,19 +1306,13 @@ func (w *window) tabFrom(cur *view, back bool, dir driver.NativeFocusDirection) 
 			scope = found
 		}
 	}
-	var stops []*view
-	from := -1 // the stops before start's place
+	var raw []*view
 	var collect func(v *view)
 	collect = func(v *view) {
 		if v.viewStyle().Hidden || (v != scope && v.kind == driver.KindModal) {
 			return
 		}
-		if w.focusableIn(v, modalScope) {
-			stops = append(stops, v)
-		}
-		if v == start {
-			from = len(stops)
-		}
+		raw = append(raw, v)
 		for _, c := range v.treeChildren() {
 			collect(c)
 		}
@@ -1329,6 +1324,21 @@ func (w *window) tabFrom(cur *view, back bool, dir driver.NativeFocusDirection) 
 			if above(c, modalScope) {
 				collect(c)
 			}
+		}
+	}
+	ordered := viewtree.TabOrder(raw,
+		func(v *view) driver.NodeID { return v.id },
+		func(v *view) *view { return v.parent },
+		func(v *view) driver.NodeID { return v.viewProps().TabAfter },
+	)
+	var stops []*view
+	from := -1 // the stops before start's place
+	for _, v := range ordered {
+		if w.focusableIn(v, modalScope) {
+			stops = append(stops, v)
+		}
+		if v == start {
+			from = len(stops)
 		}
 	}
 	if len(stops) == 0 {

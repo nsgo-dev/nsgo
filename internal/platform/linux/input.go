@@ -2379,7 +2379,7 @@ func (w *window) menuEdit(role driver.MenuRole, fallback bool) bool {
 	}
 	if !fallback {
 		if id, ok := w.editBinding(role); ok {
-			if id != 0 {
+			if id != 0 && w.engine != nil {
 				w.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
 			}
 			return true

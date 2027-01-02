@@ -3895,3 +3895,82 @@ func TestAReleaseAfterAFocusLossIsNotHeardAgain(t *testing.T) {
 		}
 	}
 }
+
+// TestMenuEditRoutesToFocusedControlBindings verifies that Linux menuEdit routes
+// Undo/Redo (mod+shift+z and ctrl+y) and Cut/Copy/Paste/Select All to a focused
+// non-input view's key bindings when no text input or web view handles them,
+// while honoring FocusKeyUse and MenuItem.OnSelect fallback (#5484).
+func TestMenuEditRoutesToFocusedControlBindings(t *testing.T) {
+	var events []driver.Event
+	eng := engine.Start(noopPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
+		Event: func(_ uint32, ev driver.Event) {
+			if ev.Kind == driver.EventKey || ev.Kind == driver.EventMenu {
+				events = append(events, ev)
+			}
+		},
+	})
+	t.Cleanup(eng.Close)
+
+	canvas := &view{id: 2, kind: driver.KindView, style: &driver.ViewStyle{Opacity: 1}, props: &driver.ViewProps{}}
+	w := &window{
+		engine:       eng,
+		controlFocus: canvas,
+		keys: []driver.KeyBinding{
+			{ID: 11, Key: "mod+z"},
+			{ID: 12, Key: "mod+shift+z"},
+			{ID: 13, Key: "mod+x"},
+			{ID: 14, Key: "mod+c"},
+			{ID: 15, Key: "mod+v"},
+			{ID: 16, Key: "mod+a"},
+		},
+	}
+
+	for _, tc := range []struct {
+		role   driver.MenuRole
+		wantID uint32
+	}{
+		{driver.MenuUndo, 11},
+		{driver.MenuRedo, 12},
+		{driver.MenuCut, 13},
+		{driver.MenuCopy, 14},
+		{driver.MenuPaste, 15},
+		{driver.MenuSelectAll, 16},
+	} {
+		events = nil
+		if !w.menuChosen(menuRef{role: tc.role}) {
+			t.Fatalf("menuChosen(%v) = false, want true", tc.role)
+		}
+		if len(events) != 1 || events[0].Kind != driver.EventKey || events[0].Count != tc.wantID {
+			t.Errorf("menuChosen(%v): events = %+v, want EventKey Count=%d", tc.role, events, tc.wantID)
+		}
+	}
+
+	// ctrl+y also matches MenuRedo.
+	w.keys = []driver.KeyBinding{{ID: 22, Key: "ctrl+y"}}
+	events = nil
+	if !w.menuChosen(menuRef{role: driver.MenuRedo}) {
+		t.Fatal("menuChosen(MenuRedo) with ctrl+y = false, want true")
+	}
+	if len(events) != 1 || events[0].Kind != driver.EventKey || events[0].Count != 22 {
+		t.Errorf("menuChosen(MenuRedo) with ctrl+y: events = %+v, want EventKey Count=22", events)
+	}
+
+	// A binding that yields to the focused control's KeyUse does not fire.
+	w.controlFocus = &view{id: 3, kind: driver.KindView, style: &driver.ViewStyle{Opacity: 1}, events: 1 << driver.EventPress, props: &driver.ViewProps{Role: driver.RoleButton}}
+	w.keys = []driver.KeyBinding{{ID: 31, Key: "mod+z", Yields: driver.KeyUsePress}}
+	events = nil
+	if w.menuEdit(driver.MenuUndo, false) {
+		t.Errorf("menuEdit(MenuUndo) fired binding yielding to focused button: events=%+v", events)
+	}
+
+	// An item with OnSelect (id != 0) runs its own handler instead of the key binding.
+	w.controlFocus = canvas
+	w.keys = []driver.KeyBinding{{ID: 11, Key: "mod+z"}}
+	events = nil
+	if !w.menuChosen(menuRef{id: 99, role: driver.MenuUndo}) {
+		t.Fatal("menuChosen(MenuUndo with OnSelect) = false, want true")
+	}
+	if len(events) != 1 || events[0].Kind != driver.EventMenu || events[0].Count != 99 {
+		t.Errorf("menuChosen(MenuUndo with OnSelect): events = %+v, want EventMenu Count=99", events)
+	}
+}
