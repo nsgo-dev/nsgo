@@ -4,6 +4,7 @@ package macos
 
 import (
 	"math"
+	"time"
 
 	"github.com/ebitengine/purego/objc"
 
@@ -16,8 +17,8 @@ import (
 // scales the content and hit tests it where it shows; a new zoom commits
 // at once, while offsets alone move as other scroll views' do. The view
 // moves along both axes: trackpads rubber-band past the edges unless
-// NoBounces and the system's momentum follows, without the resampling of
-// one axis. Trackpad pinches zoom around the pointer, past the limits by a
+// NoBounces, and the view glides on by itself as the system's momentum
+// starts. Trackpad pinches zoom around the pointer, past the limits by a
 // rubber band unless NoBouncesZoom, and spring back.
 
 // zoomEase is a zooming view's easing: the content point (unzoomed) at
@@ -165,22 +166,34 @@ func (v *view) zoomCanScroll(dx, dy driver.Points) bool {
 }
 
 // zoomWheelBy is wheelBy's for a zooming view.
-func (v *view) zoomWheelBy(dx, dy driver.Points) {
+func (v *view) zoomWheelBy(dx, dy driver.Points, at time.Duration) {
 	s := v.sc
 	p := &s.phase
 	to := v.zoomWheelTo(dx, dy)
 	if p.gesture {
 		// Trackpads stretch past the edges, as macOS's do.
 		p.rawAt.X, p.rawAt.Y = p.rawAt.X+dx, p.rawAt.Y+dy
+		p.speed.add(dx, dy, at)
 		bounces := !s.config.Behavior.NoBounces
 		xlo, xhi := v.axisLimits(true, s.zoom)
 		ylo, yhi := v.axisLimits(false, s.zoom)
-		to = driver.Point{X: scrollbar.Dragged(p.rawAt.X, xlo, xhi, v.frame.Size.Width, bounces),
-			Y: scrollbar.Dragged(p.rawAt.Y, ylo, yhi, v.frame.Size.Height, bounces)}
+		to = driver.Point{X: stretched(p.rawAt.X, xlo, xhi, bounces), Y: stretched(p.rawAt.Y, ylo, yhi, bounces)}
 	}
 	p.last = mediaTime()
 	v.moveZoom(to, s.zoom)
 	v.tickOn()
+}
+
+// zoomStretch is how much of what the fingers move past an edge a zooming view goes, about NSScrollView's.
+const zoomStretch = 0.08
+
+// stretched is where a gesture that moved to raw shows an axis with limits lo and hi.
+func stretched(raw, lo, hi driver.Points, bounces bool) driver.Points {
+	in := min(max(raw, lo), hi)
+	if !bounces {
+		return in
+	}
+	return in + (raw-in)*zoomStretch
 }
 
 // zoomWheelTo is where wheel deltas (dx, dy) move a zooming view: past an
@@ -193,16 +206,237 @@ func (v *view) zoomWheelTo(dx, dy driver.Points) driver.Point {
 		Y: min(max(at.Y+dy, min(ylo, at.Y)), max(yhi, at.Y))}
 }
 
-// zoomWheelEnd is wheelEnd's for a zooming view: it springs back, or
-// waits for the system's momentum after a gesture.
-func (v *view) zoomWheelEnd(gesture bool) {
+// zoomWheelEnd is wheelEnd's for a zooming view: it waits for the system's
+// momentum after a gesture, an axis past its edge springing back meanwhile,
+// or springs back along both.
+func (v *view) zoomWheelEnd(gesture bool, speed zoomSpeed) {
 	s := v.sc
-	if gesture && v.clampAt(s.at, s.zoom) == s.at {
-		s.phase = scrollPhase{kind: awaitingMomentum, last: mediaTime()}
+	in := v.clampAt(s.at, s.zoom)
+	over := driver.Point{X: s.at.X - in.X, Y: s.at.Y - in.Y}
+	if gesture && (over.X == 0 || over.Y == 0) {
+		now := mediaTime()
+		s.phase = scrollPhase{kind: awaitingMomentum, last: now}
+		s.phase.glide.speed = [2]float64{speed.x, speed.y}
+		if over.X != 0 {
+			s.phase.springs[0] = zoomSpring{from: over.X, start: now}
+		}
+		if over.Y != 0 {
+			s.phase.springs[1] = zoomSpring{from: over.Y, start: now}
+		}
 		v.tickOn()
 		return
 	}
 	v.settleZoom(v.center())
+}
+
+// A glide that hits an edge goes past it as scrollbar.Bounce has it, from zoomBounce of its speed however fast that is, as measured on NSScrollView.
+const (
+	zoomBounce     = 0.306
+	zoomBounceTime = 80 * time.Millisecond
+)
+
+// zoomSpring brings one axis back to its edge: from where a gesture let it go past it, or out and back where the momentum hit it at velocity, in points per millisecond.
+type zoomSpring struct {
+	from     driver.Points
+	velocity float32
+	start    time.Duration
+}
+
+// past is how far past the edge the axis is at t, and whether it is back.
+func (z zoomSpring) past(t time.Duration) (driver.Points, bool) {
+	if z.velocity != 0 {
+		k := max(float64(t-z.start)/float64(zoomBounceTime), 0)
+		past := zoomBounce * float64(z.velocity) * k * math.Exp(-k) * float64(zoomBounceTime/time.Millisecond)
+		return driver.Points(past), k > 1 && math.Abs(past) < 0.5
+	}
+	k := min(max(float64(t-z.start)/float64(scrollbar.Animation), 0), 1)
+	return z.from * driver.Points(1-scrollbar.EaseOut(k)), k >= 1
+}
+
+// springBack moves the axes with a spring to where it has them at t.
+func (v *view) springBack(t time.Duration) {
+	s := v.sc
+	springs := &s.phase.springs
+	if *springs == [2]zoomSpring{} {
+		return
+	}
+	in, to := v.clampAt(s.at, s.zoom), s.at
+	for i, axis := range []struct{ to, edge *driver.Points }{{&to.X, &in.X}, {&to.Y, &in.Y}} {
+		if springs[i] == (zoomSpring{}) {
+			continue
+		}
+		past, back := springs[i].past(t)
+		*axis.to = *axis.edge + past
+		if back {
+			*axis.to, springs[i] = *axis.edge, zoomSpring{}
+		}
+	}
+	v.moveZoom(to, s.zoom)
+}
+
+// zoomSpeed follows how fast a gesture moves, in points per millisecond.
+type zoomSpeed struct {
+	x, y float64
+	at   time.Duration
+}
+
+// add takes an event at at that moved by dx and dy: the newest counts for most, as measured on NSScrollView.
+func (z *zoomSpeed) add(dx, dy driver.Points, at time.Duration) {
+	const newest = 0.8
+	if z.at > 0 {
+		ms := max(float64(at-z.at)/float64(time.Millisecond), 1)
+		z.x += (float64(dx)/ms - z.x) * newest
+		z.y += (float64(dy)/ms - z.y) * newest
+	}
+	z.at = at
+}
+
+// A zooming view glides as NSScrollView does, by a curve of its own, where the deltas of the system's momentum go on for longer: a speed v falls by glideDrag*v^glidePower each millisecond, in points per millisecond.
+const (
+	glideDrag  = 0.00485
+	glidePower = 0.7
+	// glideCurve is the power of the time left by which the way left shrinks.
+	glideCurve = (2 - glidePower) / (1 - glidePower)
+)
+
+// glideFar is how far a glide at speed goes, in points.
+func glideFar(speed float64) float64 {
+	return math.Copysign(math.Pow(math.Abs(speed), 2-glidePower)/(glideDrag*(2-glidePower)), speed)
+}
+
+// glideTime is how long a glide that goes far takes, in milliseconds.
+func glideTime(far float64) float64 {
+	return math.Pow(far*glideDrag*(2-glidePower), 1/glideCurve) / (glideDrag * (1 - glidePower))
+}
+
+// zoomGlide is a glide from from since start, at speed: each axis goes as far as its own speed takes it, both in time milliseconds.
+type zoomGlide struct {
+	start time.Duration
+	from  driver.Point
+	speed [2]float64
+	far   [2]float64
+	time  float64
+	// stopped are the axes that reached their edge.
+	stopped [2]bool
+	// steered says the system's momentum told which axes it goes along.
+	steered bool
+}
+
+// at returns how far the glide is along axis i at t and its speed there.
+func (g *zoomGlide) at(i int, t time.Duration) (far, speed float64) {
+	left := min(max(1-float64(t-g.start)/float64(time.Millisecond)/g.time, 0), 1)
+	return g.far[i] * (1 - math.Pow(left, glideCurve)), g.far[i] * glideCurve / g.time * math.Pow(left, glideCurve-1)
+}
+
+// over reports whether the glide is over at t.
+func (g *zoomGlide) over(t time.Duration) bool {
+	done := func(i int) bool { return g.stopped[i] || g.far[i] == 0 }
+	return done(0) && done(1) || float64(t-g.start)/float64(time.Millisecond) >= g.time
+}
+
+// steer keeps the glide to the axes the system's momentum takes, as its first event moves by dx and dy: macOS drops a flick's drift.
+func (g *zoomGlide) steer(dx, dy driver.Points) {
+	if g.steered || dx == 0 && dy == 0 {
+		return
+	}
+	g.steered = true
+	if dx == 0 {
+		g.far[0] = 0
+	}
+	if dy == 0 {
+		g.far[1] = 0
+	}
+}
+
+// glideZoom starts the glide of the gesture that ended. The axis it goes along most bounces at its edge; the other ends on its own, as NSScrollView does in a corner.
+func (v *view) glideZoom() {
+	s := v.sc
+	g := &s.phase.glide
+	g.start, g.from = mediaTime(), s.at
+	most := v.glideAxis(g.speed[0], g.speed[1])
+	for i, from := range []driver.Points{g.from.X, g.from.Y} {
+		lo, hi := v.axisLimits(i == 0, s.zoom)
+		if g.stopped[i] = s.phase.springs[i] != (zoomSpring{}) || hi <= lo; g.stopped[i] {
+			continue
+		}
+		g.far[i] = glideFar(g.speed[i])
+		if i != most {
+			g.far[i] = float64(min(max(from+driver.Points(g.far[i]), lo), hi) - from)
+		}
+	}
+	g.time = glideTime(math.Hypot(g.far[0], g.far[1]))
+	v.tickOn()
+}
+
+// glideAxis is the axis that a glide at x and y goes along most, 0 for x, of those that scroll.
+func (v *view) glideAxis(x, y float64) int {
+	xlo, xhi := v.axisLimits(true, v.sc.zoom)
+	ylo, yhi := v.axisLimits(false, v.sc.zoom)
+	if xhi > xlo && (math.Abs(x) > math.Abs(y) || yhi <= ylo) {
+		return 0
+	}
+	return 1
+}
+
+// glideBy moves the view to where its glide is at t.
+func (v *view) glideBy(t time.Duration) {
+	s := v.sc
+	p := &s.phase
+	if p.kind != inMomentum {
+		return
+	}
+	g := &p.glide
+	to := s.at
+	for i, axis := range []struct {
+		at   *driver.Points
+		from driver.Points
+	}{{&to.X, g.from.X}, {&to.Y, g.from.Y}} {
+		if g.stopped[i] || g.far[i] == 0 {
+			continue
+		}
+		lo, hi := v.axisLimits(i == 0, s.zoom)
+		far, hit := g.at(i, t)
+		next := axis.from + driver.Points(far)
+		*axis.at = min(max(next, lo), hi)
+		past := float64(next - *axis.at)
+		if math.Abs(past) < 0.01 {
+			continue
+		}
+		g.stopped[i] = true
+		if !s.config.Behavior.NoBounces && math.Abs(hit) > 0.01 {
+			// It reached the edge a little before this frame.
+			ago := min(time.Duration(past/hit*float64(time.Millisecond)), t-g.start)
+			p.springs[i] = zoomSpring{velocity: float32(hit), start: t - ago}
+			back, _ := p.springs[i].past(t)
+			*axis.at += back
+		}
+	}
+	v.moveZoom(to, s.zoom)
+	if g.over(t) {
+		v.endZoomMomentum(p.springs, true)
+	}
+}
+
+// endZoomMomentum rests a zooming view as its momentum ends, or as none came after a gesture, once its springs are back.
+func (v *view) endZoomMomentum(springs [2]zoomSpring, momentum bool) {
+	s := v.sc
+	if springs != [2]zoomSpring{} {
+		s.phase = scrollPhase{kind: bouncing, springs: springs}
+		if !momentum {
+			v.emit(driver.EventMomentumStart)
+		}
+		v.tickOn()
+		return
+	}
+	s.phase = scrollPhase{}
+	if momentum {
+		v.emit(driver.EventMomentumEnd)
+	}
+	if v.clampAt(s.at, s.zoom) != s.at {
+		v.settleZoom(v.center())
+		return
+	}
+	v.scrollEnded()
 }
 
 // pinchZoomView returns the zooming scroll view a trackpad pinch over

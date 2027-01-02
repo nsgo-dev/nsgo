@@ -89,6 +89,11 @@ type scrollPhase struct {
 	rawAt   driver.Point
 	rawZoom float64
 	zoom    zoomEase
+	// speed is how fast a gesture moves a zooming view, glide what it
+	// starts, and springs bring the axes past their edges back (zoom.go).
+	speed   zoomSpeed
+	glide   zoomGlide
+	springs [2]zoomSpring
 }
 
 // scrollState is a scroll view's offset and what moves it.
@@ -632,6 +637,10 @@ func (v *view) tickScroll(t time.Duration) bool {
 			s.resampled.Reset()
 		}
 	}
+	if v.zooms() && (p.kind == awaitingMomentum || p.kind == inMomentum || p.kind == bouncing) {
+		v.springBack(t)
+		v.glideBy(t)
+	}
 	_, hi := v.limits()
 	switch p = s.phase; {
 	case p.kind == easing:
@@ -666,6 +675,12 @@ func (v *view) tickScroll(t time.Duration) bool {
 		} else {
 			v.scrollEnded()
 		}
+	case p.kind == bouncing && v.zooms():
+		if p.springs == [2]zoomSpring{} {
+			s.phase = scrollPhase{}
+			v.emit(driver.EventMomentumEnd)
+			v.scrollEnded()
+		}
 	case p.kind == bouncing:
 		over, back := scrollbar.Bounce(p.velocity, t-p.start)
 		if back {
@@ -682,7 +697,11 @@ func (v *view) tickScroll(t time.Duration) bool {
 		if v.surface != nil && v.surface.wheels.momentum == v {
 			v.surface.wheels.momentum = nil
 		}
-		v.scrollEnded()
+		if v.zooms() {
+			v.endZoomMomentum(p.springs, false)
+		} else {
+			v.scrollEnded()
+		}
 	case p.kind == atRest && !s.follow.active() && v.zooms():
 		v.clampZoom()
 	case p.kind == atRest && !s.follow.active() && v.pos() > hi+0.5:
@@ -690,7 +709,7 @@ func (v *view) tickScroll(t time.Duration) bool {
 	}
 	v.reportScroll()
 	k := s.phase.kind
-	busy := s.resampled.Active() ||
+	busy := s.resampled.Active() || v.zooms() && k == inMomentum || s.phase.springs != [2]zoomSpring{} ||
 		!(k == atRest || k == onThumb || k == inMomentum || k == wheeling && s.phase.gesture)
 	overlays := false
 	if k == onThumb {
@@ -1489,7 +1508,7 @@ func (v *view) wheelBy(dx, dy driver.Points, at time.Duration) {
 	}
 	p := &s.phase
 	if v.zooms() {
-		v.zoomWheelBy(dx, dy)
+		v.zoomWheelBy(dx, dy, at)
 		return
 	}
 	lo, hi := v.limits()
@@ -1530,7 +1549,7 @@ func (v *view) wheelEnd(vx, vy float32) {
 		v.pulledToRefresh()
 	}
 	if v.zooms() {
-		v.zoomWheelEnd(p.gesture)
+		v.zoomWheelEnd(p.gesture, p.speed)
 		return
 	}
 	// After the refresh: refreshing lowers the top limit.
@@ -1557,7 +1576,11 @@ func (v *view) momentumBegin() bool {
 	if v.sc.phase.kind != awaitingMomentum {
 		return false
 	}
-	v.sc.phase = scrollPhase{kind: inMomentum, velocity: v.sc.phase.velocity}
+	p := v.sc.phase
+	v.sc.phase = scrollPhase{kind: inMomentum, velocity: p.velocity, glide: p.glide, springs: p.springs}
+	if v.zooms() {
+		v.glideZoom()
+	}
 	v.emit(driver.EventMomentumStart)
 	return true
 }
@@ -1572,7 +1595,7 @@ func (v *view) momentumBy(dx, dy driver.Points, at time.Duration) {
 		return
 	}
 	if v.zooms() {
-		v.moveZoom(v.zoomWheelTo(dx, dy), v.sc.zoom)
+		p.glide.steer(dx, dy)
 		return
 	}
 	lo, hi := v.limits()
@@ -1593,6 +1616,10 @@ func (v *view) momentumBy(dx, dy driver.Points, at time.Duration) {
 // momentumEnd ends the system's momentum.
 func (v *view) momentumEnd() {
 	if v.sc.phase.kind != inMomentum {
+		return
+	}
+	if v.zooms() {
+		v.endZoomMomentum(v.sc.phase.springs, true)
 		return
 	}
 	v.sc.phase = scrollPhase{}
