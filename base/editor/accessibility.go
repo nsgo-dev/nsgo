@@ -32,11 +32,9 @@ func (e *ed) accessibleDocument() core.AccessibilityDocument {
 			a.starts = make([]int, r.lines())
 		}
 		units := 0
-		for i, chunk := range r.chunks {
-			for j, line := range chunk {
-				a.starts[r.starts[i]+j] = units
-				units += utf16Len(line) + 1
-			}
+		for i := range a.starts {
+			a.starts[i] = units
+			units += utf16Len(r.line(i)) + 1
 		}
 	}
 	at := func(line, col int) int {
