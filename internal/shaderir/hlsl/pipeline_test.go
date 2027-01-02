@@ -216,8 +216,9 @@ struct P { s: f32, d: vec3<f32> }
 		t.Fatalf("hlsl.CompilePipeline: %v", err)
 	}
 	for _, want := range []string{
-		"struct S0 {\n\tfloat M0;\n\tuint __pad0;\n\tuint __pad1;\n\tuint __pad2;\n\tfloat3 M1;",
-		"cbuffer CB0 : register(b0)",
+		"cbuffer CB0 : register(b0) {\n\tuint4 B0[2];\n};",
+		"asfloat(B0[0].x)",
+		"asfloat(B0[1].xyz)",
 		"ByteAddressBuffer B1 : register(t0)",
 		"asfloat(B1.Load(32u))",
 		"asfloat(B1.Load3(48u))",
@@ -225,6 +226,9 @@ struct P { s: f32, d: vec3<f32> }
 		if !strings.Contains(out.VertexSource, want) {
 			t.Errorf("HLSL missing %q:\n%s", want, out.VertexSource)
 		}
+	}
+	if strings.Contains(out.VertexSource, "__pad") {
+		t.Errorf("HLSL should unpack cbuffer uint4[] directly without struct padding:\n%s", out.VertexSource)
 	}
 }
 
@@ -366,8 +370,11 @@ struct U {
 		t.Fatalf("hlsl.CompilePipeline: %v", err)
 	}
 	for _, want := range []string{
-		"float3x3 M0;\n\tuint __pad0;\n\tfloat M1;",
-		"float3x4 M2;\n\tuint __pad4;\n\tfloat M3;",
+		"cbuffer CB0 : register(b0) {\n\tuint4 B0[9];\n};",
+		"asfloat(B0[3].x)",
+		"asfloat(B0[8].x)",
+		"transpose(float4x3(asfloat(B0[4].xyz), asfloat(B0[5].xyz), asfloat(B0[6].xyz), asfloat(B0[7].xyz)))",
+		"transpose(float3x3(asfloat(B0[0].xyz), asfloat(B0[1].xyz), asfloat(B0[2].xyz)))",
 		"uint __ci = uint(",
 		"(l1)[0][__ci] = __col.x;",
 		"(l1)[1][__ci] = __col.y;",
@@ -378,6 +385,314 @@ struct U {
 			t.Errorf("HLSL VS missing %q:\n%s", want, out.VertexSource)
 		}
 	}
+	if strings.Contains(out.VertexSource, "__pad") {
+		t.Errorf("HLSL VS should not emit padded cbuffer structs:\n%s", out.VertexSource)
+	}
+}
+
+func TestHLSLUniformCbufferLayoutExactWGSLOffsets(t *testing.T) {
+	t.Run("nested_structs_vec3_vec2_arrays_and_matrices", func(t *testing.T) {
+		const src = `
+struct Inner1 {
+	x: f32,
+}
+
+struct Inner2 {
+	a: f32,
+	b: f32,
+}
+
+struct Inner5 {
+	a: f32,
+	b: f32,
+	c: f32,
+	d: f32,
+	e: f32,
+}
+
+struct Elem {
+	p: vec3<f32>,
+	s: f32,
+}
+
+struct Uniforms {
+	head: vec4<f32>,      // 0..15
+	in1: Inner1,          // 16..19 (rounded to 32 before next member)
+	after1: vec4<f32>,    // 32..47
+	in2: Inner2,          // 48..55 (rounded to 64 before next member)
+	after2: vec4<f32>,    // 64..79
+	in5: Inner5,          // 80..99 (rounded to 112 before next member)
+	after5: vec4<f32>,    // 112..127
+	v3: vec3<f32>,        // 128..139
+	sAfterV3: f32,        // 140..143
+	padScalar: f32,       // 144..147
+	v2Aligned: vec2<f32>, // 152..159
+	v2A: vec2<f32>,       // 160..167
+	sMid: f32,            // 168..171
+	v2B: vec2<f32>,       // 176..183
+	si: i32,              // 184..187
+	su: u32,              // 188..191
+	arr3: array<vec3<f32>, 3>, // 192..239
+	afterArr3: f32,       // 240..243
+	elems: array<Elem, 2>, // 256..287
+	afterElems: vec4<f32>, // 288..303
+	m23: mat2x3<f32>,     // 304..335
+	afterM23: f32,        // 336..339
+	m44: mat4x4<f32>,     // 352..415
+}
+
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@group(0) @binding(1) var<uniform> small: Inner2;
+
+fn sumInner2(v: Inner2) -> f32 {
+	return v.a + v.b;
+}
+
+@vertex fn vs_main(@builtin(vertex_index) idx: u32) -> @builtin(position) vec4<f32> {
+	let e = u.elems[idx];
+	let arrCopy = u.arr3;
+	let mv = u.m44 * (u.head + u.after1 + u.after2 + u.after5 + u.afterElems);
+	let m23v = u.m23 * u.v2Aligned;
+	let s = u.in1.x + sumInner2(u.in2) + sumInner2(small) + u.in5.e +
+		u.sAfterV3 + u.padScalar + u.v2A.x + u.sMid + u.v2B.y +
+		f32(u.si) + f32(u.su) + u.afterArr3 + u.afterM23 +
+		arrCopy[2].x + e.s + u.elems[idx].s + u.m23[1].z;
+	return vec4<f32>(mv.xyz + u.v3 + m23v, mv.w + s);
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		typ := prog.IR.Bindings[0].Type
+		wantOffsets := []int{
+			0, 16, 32, 48, 64, 80, 112,
+			128, 140, 144, 152, 160, 168, 176, 184, 188,
+			192, 240, 256, 288, 304, 336, 352,
+		}
+		for i, want := range wantOffsets {
+			if got := typ.StorageStructFieldOffset(i); got != want {
+				t.Fatalf("WGSL field %d offset = %d, want %d", i, got, want)
+			}
+		}
+		if got := typ.StorageSizeBytes(); got != 416 {
+			t.Fatalf("WGSL struct size = %d, want 416", got)
+		}
+
+		out, err := hlsl.CompilePipeline(prog.IR)
+		if err != nil {
+			t.Fatalf("hlsl.CompilePipeline: %v", err)
+		}
+		for _, want := range []string{
+			"cbuffer CB0 : register(b0) {\n\tuint4 B0[26];\n};",
+			"cbuffer CB1 : register(b1) {\n\tuint4 B1[1];\n};",
+			"asfloat(B0[0])",      // head @ 0
+			"asfloat(B0[1].x)",    // in1.x @ 16
+			"asfloat(B0[2])",      // after1 @ 32
+			"asfloat(B0[4])",      // after2 @ 64
+			"asfloat(B0[6].x)",    // in5.e @ 96
+			"asfloat(B0[7])",      // after5 @ 112
+			"asfloat(B0[8].xyz)",  // v3 @ 128
+			"asfloat(B0[8].w)",    // sAfterV3 @ 140
+			"asfloat(B0[9].x)",    // padScalar @ 144
+			"asfloat(B0[9].zw)",   // v2Aligned @ 152
+			"asfloat(B0[10].xy)",  // v2A @ 160
+			"asfloat(B0[10].z)",   // sMid @ 168
+			"asfloat(B0[11].xy)",  // v2B @ 176
+			"asint(B0[11].z)",     // si @ 184
+			"B0[11].w",            // su @ 188
+			"asfloat(B0[15].x)",   // afterArr3 @ 240 (not 236!)
+			"asfloat(B0[18])",     // afterElems @ 288
+			"asfloat(B0[20].xyz)", // m23[1] @ 320
+			"asfloat(B0[21].x)",   // afterM23 @ 336 (not 332!)
+			"uint __cb_load1_B0(uint at)",
+			"uint __cb_load1_B1(uint at)",
+			"B0[(uint(min((__in.__vertex_id + __base_vertex), 1u)) * 16u + 268u) >> 4u].w",
+		} {
+			if !strings.Contains(out.VertexSource, want) {
+				t.Errorf("HLSL VS missing %q:\n%s", want, out.VertexSource)
+			}
+		}
+		if strings.Contains(out.VertexSource, "__pad") {
+			t.Errorf("HLSL VS emitted legacy __pad fields:\n%s", out.VertexSource)
+		}
+		// Declaration order: cbuffer -> __cb_load1_B0 -> __load_B0_* -> helper F0 -> entry vs_main.
+		cbIdx := strings.Index(out.VertexSource, "cbuffer CB0")
+		cbLoadIdx := strings.Index(out.VertexSource, "uint __cb_load1_B0(")
+		loadIdx := strings.Index(out.VertexSource, "__load_B0_")
+		fnIdx := strings.Index(out.VertexSource, "float F0(")
+		entryIdx := strings.Index(out.VertexSource, "StageOut vs_main(")
+		if cbIdx < 0 || cbLoadIdx <= cbIdx || loadIdx <= cbLoadIdx || fnIdx <= loadIdx || entryIdx <= fnIdx {
+			t.Errorf("invalid HLSL declaration order: cb=%d cbLoad=%d load=%d fn=%d entry=%d\n%s",
+				cbIdx, cbLoadIdx, loadIdx, fnIdx, entryIdx, out.VertexSource)
+		}
+	})
+
+	t.Run("matCx2_and_sub16_nested_struct_direct_ir", func(t *testing.T) {
+		inner := shaderir.Type{
+			Main: shaderir.Struct,
+			Sub:  []shaderir.Type{{Main: shaderir.Float}, {Main: shaderir.Float}},
+		}
+		uType := shaderir.Type{
+			Main: shaderir.Struct,
+			Sub: []shaderir.Type{
+				{Main: shaderir.Mat2},   // 0..15 (align 8, stride 8)
+				{Main: shaderir.Float},  // 16..19
+				{Main: shaderir.Mat3x2}, // 24..47 (align 8, stride 8)
+				{Main: shaderir.Float},  // 48..51
+				{Main: shaderir.Mat4x2}, // 56..87 (align 8, stride 8)
+				{Main: shaderir.Float},  // 88..91
+				inner,                   // 92..99 (align 4, size 8)
+				{Main: shaderir.Float},  // 100..103
+			},
+		}
+		if got := uType.StorageSizeBytes(); got != 104 {
+			t.Fatalf("uType.StorageSizeBytes() = %d, want 104", got)
+		}
+		uVar := shaderir.Expr{Type: shaderir.BindingVariable, Index: 0}
+		field := func(idx int) shaderir.Expr {
+			return shaderir.Expr{
+				Type: shaderir.FieldSelector,
+				Exprs: []shaderir.Expr{
+					uVar,
+					{Type: shaderir.StructMember, Index: idx},
+				},
+			}
+		}
+		num := func(n int64) shaderir.Expr {
+			return shaderir.Expr{Type: shaderir.NumberExpr, Const: shaderir.MakeInt64(n)}
+		}
+		dynIdx := shaderir.Expr{Type: shaderir.BuiltinInput, Index: int(shaderir.BuiltinVertexIndex)}
+		p := &shaderir.Program{
+			VertexEntry: "vs_main",
+			Bindings: []shaderir.Binding{
+				{Group: 0, Binding: 0, Name: "u", Kind: shaderir.BindingUniformBuffer, Type: uType},
+			},
+			VertexFunc: shaderir.VertexFunc{
+				Block: &shaderir.Block{
+					LocalVars: []shaderir.Type{
+						{Main: shaderir.Vec2},
+						{Main: shaderir.Vec2},
+						{Main: shaderir.Vec2},
+						{Main: shaderir.Vec2},
+						inner,
+					},
+					Stmts: []shaderir.Stmt{
+						// l1 = u.m22 * u.m22[1]
+						{
+							Type: shaderir.Assign,
+							Exprs: []shaderir.Expr{
+								{Type: shaderir.LocalVariable, Index: 1},
+								{
+									Type: shaderir.Binary,
+									Op:   shaderir.MatrixMul,
+									Exprs: []shaderir.Expr{
+										field(0),
+										{Type: shaderir.Index, Exprs: []shaderir.Expr{field(0), num(1)}},
+									},
+								},
+							},
+						},
+						// l2 = u.m32[2] + u.m42[3]
+						{
+							Type: shaderir.Assign,
+							Exprs: []shaderir.Expr{
+								{Type: shaderir.LocalVariable, Index: 2},
+								{
+									Type: shaderir.Binary,
+									Op:   shaderir.Add,
+									Exprs: []shaderir.Expr{
+										{Type: shaderir.Index, Exprs: []shaderir.Expr{field(2), num(2)}},
+										{Type: shaderir.Index, Exprs: []shaderir.Expr{field(4), num(3)}},
+									},
+								},
+							},
+						},
+						// l3 = u.m22[vertex_index]
+						{
+							Type: shaderir.Assign,
+							Exprs: []shaderir.Expr{
+								{Type: shaderir.LocalVariable, Index: 3},
+								{Type: shaderir.Index, Exprs: []shaderir.Expr{field(0), dynIdx}},
+							},
+						},
+						// l4 = u.m32 * vec3(u.s1, u.s2, u.s3)
+						{
+							Type: shaderir.Assign,
+							Exprs: []shaderir.Expr{
+								{Type: shaderir.LocalVariable, Index: 4},
+								{
+									Type: shaderir.Binary,
+									Op:   shaderir.MatrixMul,
+									Exprs: []shaderir.Expr{
+										field(2),
+										{
+											Type: shaderir.Call,
+											Exprs: []shaderir.Expr{
+												{Type: shaderir.BuiltinFuncExpr, BuiltinFunc: shaderir.Vec3F},
+												field(1),
+												field(3),
+												field(5),
+											},
+										},
+									},
+								},
+							},
+						},
+						// l5 = u.inner (whole struct load at offset 92)
+						{
+							Type: shaderir.Assign,
+							Exprs: []shaderir.Expr{
+								{Type: shaderir.LocalVariable, Index: 5},
+								field(6),
+							},
+						},
+						// position = vec4(l1 + l2 + l3 + l4, l5.y + u.s4)
+						{
+							Type: shaderir.Assign,
+							Exprs: []shaderir.Expr{
+								{Type: shaderir.LocalVariable, Index: 0},
+								{
+									Type: shaderir.Call,
+									Exprs: []shaderir.Expr{
+										{Type: shaderir.BuiltinFuncExpr, BuiltinFunc: shaderir.Vec4F},
+										{Type: shaderir.LocalVariable, Index: 1},
+										{Type: shaderir.FieldSelector, Exprs: []shaderir.Expr{{Type: shaderir.LocalVariable, Index: 5}, {Type: shaderir.StructMember, Index: 1}}},
+										field(7),
+									},
+								},
+							},
+						},
+						{Type: shaderir.Return},
+					},
+				},
+			},
+		}
+		out, err := hlsl.CompilePipeline(p)
+		if err != nil {
+			t.Fatalf("hlsl.CompilePipeline: %v", err)
+		}
+		for _, want := range []string{
+			"cbuffer CB0 : register(b0) {\n\tuint4 B0[7];\n};",
+			"uint __cb_load1_B0(uint at)",
+			"uint2 __cb_load2_B0(uint at)",
+			"asfloat(B0[0].zw)", // m22[1] @ 8
+			"asfloat(B0[1].x)",  // s1 @ 16
+			"asfloat(B0[2].zw)", // m32[2] @ 40
+			"asfloat(B0[3].x)",  // s2 @ 48
+			"asfloat(B0[5].xy)", // m42[3] @ 80
+			"asfloat(B0[5].z)",  // s3 @ 88
+			"asfloat(B0[6].y)",  // s4 @ 100
+			"__load_B0_0(92u)",  // inner @ 92
+			"asfloat(__cb_load2_B0(uint((__in.__vertex_id + __base_vertex)) * 8u))",
+			"transpose(float2x2(asfloat(B0[0].xy), asfloat(B0[0].zw)))",
+			"transpose(float3x2(asfloat(B0[1].zw), asfloat(B0[2].xy), asfloat(B0[2].zw)))",
+		} {
+			if !strings.Contains(out.VertexSource, want) {
+				t.Errorf("HLSL VS missing %q:\n%s", want, out.VertexSource)
+			}
+		}
+	})
 }
 
 func TestCompilePipelineHLSLComputeArrayLengthAndRawStorage(t *testing.T) {

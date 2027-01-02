@@ -1162,8 +1162,8 @@ func TestCompileTexture2DArrayAndMipEmitters(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Texture2DArray B1 : register(t0);",
-		"B1.Sample(B2, float3((l2).M1, float((B0).M0)))",
-		"B1.SampleLevel(B2, float3((l2).M1, float((B0).M0)), (B0).M1)",
+		"B1.Sample(B2, float3((l2).M1, float(asint(B0[0].x))))",
+		"B1.SampleLevel(B2, float3((l2).M1, float(asint(B0[0].x))), asfloat(B0[0].y))",
 		"B1.Load(int4(",
 	} {
 		if !strings.Contains(hlslOut.PixelSource, want) {
@@ -1293,7 +1293,7 @@ func TestCompileTexture3DEmitters(t *testing.T) {
 		"Texture3D B1 : register(t0);",
 		"uint3 __dim3(Texture3D t, uint lod)",
 		"B1.Sample(B2, (l2).M1)",
-		"B1.SampleLevel(B2, (l2).M1, (B0).M0)",
+		"B1.SampleLevel(B2, (l2).M1, asfloat(B0[0].x))",
 		"B1.SampleGrad(B2, (l2).M1,",
 		"B1.Load(int4(",
 		"__dim3(B1, uint(0))",
