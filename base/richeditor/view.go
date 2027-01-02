@@ -2005,17 +2005,6 @@ func (v *rv) contentBox() core.Node {
 			}
 			box.OnMouseLeave = func(core.MouseEvent) { v.link.leave() }
 		}
-		// A right click opens the edit menu where the platform shows context menus of its own; the browser keeps its own.
-		env := v.cx.Env()
-		native := !env.Simulated()
-		switch core.Untracked(v.cx, env.OS) {
-		case core.OSMacOS, core.OSWindows, core.OSLinux:
-		default:
-			native = false
-		}
-		if app := core.InputContextMenu(v.cx); app != nil || native {
-			box.OnContextMenu = v.contextMenu(app)
-		}
 		// Only a press of the content drags: claiming one of a control in it,
 		// a fold's marker, a checkbox or a node view's button, would cancel it
 		// for a pointer that moves a little. The touch starts before its press
@@ -2038,6 +2027,12 @@ func (v *rv) contentBox() core.Node {
 			OnRelease:   func(core.ResponderEvent) { v.endSweep() },
 			OnTerminate: func(core.ResponderEvent) { v.endSweep() },
 		}
+	}
+	// A secondary click opens the edit menu on desktops, the web (in-app
+	// popup menu) and iOS/iPadOS pointers (UIEditMenuInteraction), or an
+	// enclosing app's ContextMenu wherever one wraps the editor.
+	if app := core.InputContextMenu(v.cx); app != nil || v.popupMenus() || v.iosEditMenu() {
+		box.OnContextMenu = v.contextMenu(app)
 	}
 	box.Children = []core.Node{v.selectionLayer(), v.kidViews(v.root), v.placeholder(), v.caret(), v.gapCursor(), v.dropCursor(), v.tableControls(), v.handles(), v.blockHandle()}
 	return box

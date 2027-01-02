@@ -117,6 +117,9 @@ func (v *rv) sinkView() core.Node {
 				Overflow:      core.Hidden,
 				Color:         clear, Background: clear, SelectionColor: clear, CaretColor: caret, Padding: core.Edges{}, BorderWidth: 0}
 		}}
+	if v.popupMenus() {
+		field.OnContextMenu = v.sinkContextMenu(core.InputContextMenu(v.cx))
+	}
 	if v.access != nil {
 		field.AccessibilityDocument = v.accessibleDocument
 		if field.Label == "" {

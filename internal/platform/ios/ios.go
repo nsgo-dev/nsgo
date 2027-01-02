@@ -3391,6 +3391,8 @@ func touchesBegan(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 		if menuTakesClick(v, touch) {
 			return // UIKit opens it.
 		}
+		apple.Super(self, cmd, touches, event)
+		return
 	}
 	if v == nil || !v.pressable() {
 		apple.Super(self, cmd, touches, event)
