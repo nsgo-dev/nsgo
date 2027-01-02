@@ -225,6 +225,11 @@ func (s *surface) BarrierCapabilities() engine.BarrierCapabilities {
 // Mount returns, as the engine and the host share one thread.
 func (s *surface) MountsAtOnce() {}
 
+// EnableMenuIcons implements driver.MenuIconEnabler.
+func (*surface) EnableMenuIcons() {
+	harmonyMenuIcons.Enable(encodePopupMenuIcon)
+}
+
 // Mount implements engine.Platform.
 func (s *surface) Mount(b *driver.MountBatch) {
 	s.MountCommit(0, b)
