@@ -15,6 +15,8 @@ import (
 // settingsKey opens the settings.
 const settingsKey = "mod+,"
 
+const privacyURL = sourceURL + "/blob/main/examples/gallery/PRIVACY.md"
+
 // settingsButton opens the gallery's settings, at the start of the
 // sidebar's footer.
 func (g *gallery) settingsButton(cx *core.Scope) core.Node {
@@ -52,7 +54,12 @@ func (g *gallery) settingsCategories(cx *core.Scope) []ui.SettingsCategory {
 			Keywords: []string{"color", "palette", locales.ColorThemeDefault(cx), locales.ColorThemeWarmDusk(cx)},
 			Control:  g.colorThemeSelect(cx),
 		}}}}}}
-	if runtime.GOOS == "ios" {
+	if runtime.GOOS == "ios" || runtime.GOOS == "android" {
+		general := &categories[0].Groups[0]
+		general.Items = append(general.Items, ui.SettingsItem{
+			ID: "privacy", Title: locales.TextPrivacyPolicy(cx),
+			Control: ui.IconButton{Icon: lucide.ExternalLink, Label: locales.TextPrivacyPolicy(cx), TestID: "settings-privacy", OnPress: func() { cx.OpenURL(privacyURL, nil) }},
+		})
 		return categories
 	}
 	return append(categories, ui.SettingsCategory{ID: "help", Title: locales.SettingsHelp(cx), Icon: lucide.CircleQuestionMark,
@@ -114,7 +121,7 @@ func (g *gallery) settingsPage(cx *core.Scope) core.Node {
 			}, Style: core.Style{FontSize: 15, Color: catalogSecondary}},
 			core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: catalogSecondary}}))}}
 	var activity core.Node
-	if runtime.GOOS == "ios" {
+	if runtime.GOOS == "ios" || runtime.GOOS == "android" {
 		clear := core.Dynamic(func(*core.Scope) core.Node {
 			if g.recent.Get() == "" {
 				return core.Group{}
@@ -133,6 +140,7 @@ func (g *gallery) settingsPage(cx *core.Scope) core.Node {
 	}
 	links := core.VStack(group,
 		link("settings-docs", tr.LibReadDocs(), docsHome(cx), lucide.BookOpen, core.RGB(0x008678)),
+		divider(), link("settings-privacy", tr.TextPrivacyPolicy(), privacyURL, lucide.ShieldCheck, core.RGB(0x2867b0)),
 		divider(), link("settings-source", "GitHub", sourceURL, lucide.CodeXml, core.RGB(0x414b58)))
 	info := core.App()
 	version := info.Version
