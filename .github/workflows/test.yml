@@ -814,8 +814,8 @@ jobs:
   apple-window:
     needs: changes
     if: ${{ !cancelled() && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false')) }}
-    # Moved back from getmac-sequoia while its image ships an Actions runner GitHub has retired.
-    runs-on: macos-15
+    # GitHub's own macOS machines are so short that on 2027-01-02 the daily run waited a quarter of an hour for one and was cancelled. getmac-sequoia's image ships an Actions runner GitHub has retired.
+    runs-on: blacksmith-6vcpu-macos-15
     # At most 5 minutes over 18 runs (pull requests, manual and daily runs and releases, 2026-11-16 to 12-20).
     timeout-minutes: 15
     steps:
