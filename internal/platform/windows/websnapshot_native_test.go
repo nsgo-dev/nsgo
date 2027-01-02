@@ -22,7 +22,7 @@ func TestWebSnapshotWidth(t *testing.T) {
 	if _, err := findWebView2(); err != nil {
 		t.Skip(err)
 	}
-	const page = `<!doctype html><body style="margin:0"><div style="height:2000px;background:#f00"></div><div style="height:2000px;background:#00f"></div></body>`
+	const page = `<!doctype html><html style="scrollbar-width:none"><body style="margin:0"><div style="height:2000px;background:#f00"></div><div style="height:2000px;background:#00f"></div></body></html>`
 	type shot struct {
 		name string
 		opts core.WebSnapshot
