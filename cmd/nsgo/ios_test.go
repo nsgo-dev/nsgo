@@ -259,6 +259,9 @@ func TestGalleryStoreIdentity(t *testing.T) {
 	if p.Name != "NSGoGallery" {
 		t.Errorf("Gallery bundle name = %q, want NSGoGallery", p.Name)
 	}
+	if value, ok := p.Apple.Info["ITSAppUsesNonExemptEncryption"].(bool); !ok || value {
+		t.Error("Gallery must include its system-only encryption declaration as a boolean")
+	}
 	if _, ok := p.Apple.Info["NSUserTrackingUsageDescription"]; ok {
 		t.Error("Gallery does not track users and must not declare a tracking purpose")
 	}
