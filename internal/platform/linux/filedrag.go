@@ -8,7 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// fileDragOut is a drag of files out of the window: a press on a view offering DragFiles that moves as far as the view's PanActivation asks, where a pan would begin, starts a GdkDrag carrying a GdkFileList (Copy, Link, and Move when DragFilesMove) under the files' thumbnails (filedragicon.go). Once the drag ends, the view receives EventDragFilesEnd with the operation the destination took. It is kept in activeFileDrags rather than on the window, which may close while the drag runs.
+// fileDragOut is a drag of files out of the window: a press on a view offering DragFiles that moves as far as the view's PanActivation asks, where a pan would begin, starts a GdkDrag carrying a GdkFileList (or an on-demand text/uri-list GdkContentProvider when LoadDragFile is set) under the files' thumbnails (filedragicon.go). Once the drag ends, the view receives EventDragFilesEnd with the operation the destination took. It is kept in activeFileDrags rather than on the window, which may close while the drag runs.
 type fileDragOut struct {
 	w    *window // nil once the window closed
 	v    *view
@@ -27,8 +27,12 @@ func (v *view) dragsFiles() bool { return driver.DragsFiles(v.events, v.viewProp
 
 // fileDragActions are the GDK actions a drag of v's files offers.
 func (v *view) fileDragActions() uint32 {
-	actions := uint32(gdkActionCopy | gdkActionLink)
-	if v.viewProps().DragFilesMove {
+	props := v.viewProps()
+	actions := uint32(gdkActionCopy)
+	if props.LoadDragFile == nil {
+		actions |= gdkActionLink
+	}
+	if props.DragFilesMove {
 		actions |= gdkActionMove
 	}
 	return actions
@@ -68,7 +72,12 @@ func (w *window) dragFilesOut(v *view, gesture uintptr, from, at driver.Point) {
 	}
 	var drag uintptr
 	if device != 0 {
-		content := fileListContent(paths)
+		var content uintptr
+		if load := v.viewProps().LoadDragFile; load != nil {
+			content = newFileDragProvider(paths, *load)
+		} else {
+			content = fileListContent(paths)
+		}
 		drag = gdkDragBegin(surface, device, content, v.fileDragActions(), float64(from.X-at.X), float64(from.Y-at.Y))
 		gObjectUnref(content)
 	}
@@ -163,6 +172,7 @@ func bindFileDrag() {
 	gtk(&gdkDragGetSelectedAction, "gdk_drag_get_selected_action")
 	bindSyscall(&gdkContentProviderNewForValue, gtkLib, "gdk_content_provider_new_for_value")
 	bindFileDragIcon()
+	bindFileDragPromise()
 	cbFileDragDropped = newCallback(fileDragDroppedCallback)
 	cbFileDragFinished = newCallback(fileDragFinishedCallback)
 	cbFileDragCancel = newCallback(fileDragCancelCallback)

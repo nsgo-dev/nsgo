@@ -3,12 +3,18 @@
 package linux
 
 import (
+	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
+	"time"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 
@@ -184,5 +190,179 @@ func TestFileDragActionsFollowDragFilesMove(t *testing.T) {
 	v.props = &driver.ViewProps{DragFilesMove: true}
 	if got := v.fileDragActions(); got != gdkActionCopy|gdkActionLink|gdkActionMove {
 		t.Errorf("actions %b with DragFilesMove", got)
+	}
+	load := func(context.Context, string) error { return nil }
+	v.props = &driver.ViewProps{LoadDragFile: &load}
+	if got := v.fileDragActions(); got != gdkActionCopy {
+		t.Errorf("actions %b with LoadDragFile", got)
+	}
+	v.props = &driver.ViewProps{DragFilesMove: true, LoadDragFile: &load}
+	if got := v.fileDragActions(); got != gdkActionCopy|gdkActionMove {
+		t.Errorf("actions %b with LoadDragFile and DragFilesMove", got)
+	}
+}
+
+// TestFileDragLoadOnDemand defers LoadDragFile until a destination actually
+// reads text/uri-list, delivers valid files to OnFileDrop while omitting errors,
+// and reports the drag's outcome via OnDragFilesEnd.
+func TestFileDragLoadOnDemand(t *testing.T) {
+	dir := t.TempDir()
+	notes := filepath.Join(dir, "notes.txt")
+	there := filepath.Join(dir, "there.png")
+	gone := filepath.Join(dir, "gone.pdf")
+	if err := os.WriteFile(there, []byte("a picture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var (
+		mu    sync.Mutex
+		asked []string
+		log   heard
+	)
+	w, m := startPointerWindow(t, func(*core.Scope) core.Node {
+		return page(
+			core.View{
+				Style:         abs(20, 20, 120, 120, core.RGB(0x3366cc)),
+				PanActivation: core.PanActivation{ActiveOffsetX: 20},
+				Desktop: core.DesktopViewProps{
+					DragFiles: func() []string { return []string{notes, there, gone} },
+					LoadDragFile: func(_ context.Context, path string) error {
+						mu.Lock()
+						asked = append(asked, filepath.Base(path))
+						mu.Unlock()
+						switch filepath.Base(path) {
+						case "there.png":
+							return nil
+						case "gone.pdf":
+							return errors.New("offline")
+						default:
+							return os.WriteFile(path, []byte("written for "+filepath.Base(path)), 0o600)
+						}
+					},
+					OnDragFilesEnd: func(op core.DragOperation) { log.add(op.String()) },
+				},
+			},
+			core.View{
+				Style: abs(240, 20, 140, 120, core.RGB(0x66cc33)),
+				OnFileDrop: func(urls []string) {
+					for _, u := range urls {
+						f, err := core.FileFromURL(u)
+						if err != nil {
+							t.Error(err)
+							continue
+						}
+						data, err := os.ReadFile(f.Path)
+						if err != nil {
+							t.Error(err)
+							continue
+						}
+						log.add(f.Name + ":" + string(data))
+					}
+				},
+			},
+		)
+	})
+	_ = w
+
+	// Dropping where nothing accepts the drag must not invoke LoadDragFile.
+	m.drag(40, 80, 180)
+	m.move(190, 220)
+	m.button(1, false)
+	log.expect(t, "cancelled drag", "cancelled")
+	if _, err := os.Stat(notes); err == nil {
+		t.Fatal("LoadDragFile wrote notes.txt on a cancelled drag")
+	}
+	mu.Lock()
+	if len(asked) != 0 {
+		t.Fatalf("LoadDragFile called on cancelled drag: %v", asked)
+	}
+	mu.Unlock()
+
+	// Dropping onto an OnFileDrop view runs LoadDragFile on demand and omits gone.pdf.
+	m.drag(40, 80, 95)
+	m.move(200, 80)
+	m.move(300, 80)
+	m.move(310, 90)
+	m.button(1, false)
+	log.expect(t, "promised drop", "notes.txt:written for notes.txt", "there.png:a picture", "copied")
+
+	mu.Lock()
+	gotAsked := slices.Clone(asked)
+	mu.Unlock()
+	for _, wantName := range []string{"notes.txt", "there.png", "gone.pdf"} {
+		if !slices.Contains(gotAsked, wantName) {
+			t.Errorf("LoadDragFile was not called for %q (asked=%v)", wantName, gotAsked)
+		}
+	}
+}
+
+// TestFileDragProviderCancelsContext checks that cancelling GCancellable on
+// write_mime_type_async cancels the context passed to LoadDragFile.
+func TestFileDragProviderCancelsContext(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs GTK")
+	}
+	w := startTestWindow(t, func(*core.Scope) core.Node { return core.View{} }, Options{Title: t.Name(), Width: 100, Height: 100})
+
+	var (
+		writeAsync        func(provider uintptr, mime *byte, stream uintptr, prio int32, cancellable, cb, data uintptr)
+		writeFinish       func(provider, result, errPtr uintptr) int32
+		newMemOutStream   func() uintptr
+		newCancellable    func() uintptr
+		cancelCancellable func(uintptr)
+	)
+	purego.RegisterLibFunc(&writeAsync, gtkLib, "gdk_content_provider_write_mime_type_async")
+	purego.RegisterLibFunc(&writeFinish, gtkLib, "gdk_content_provider_write_mime_type_finish")
+	purego.RegisterLibFunc(&newMemOutStream, gioLib, "g_memory_output_stream_new_resizable")
+	purego.RegisterLibFunc(&newCancellable, gioLib, "g_cancellable_new")
+	purego.RegisterLibFunc(&cancelCancellable, gioLib, "g_cancellable_cancel")
+
+	started := make(chan struct{})
+	cancelled := make(chan struct{})
+	finished := make(chan int32, 1)
+	cbDone := newCallback(func(source, result, _ uintptr) {
+		var gerr uintptr
+		ok := writeFinish(source, result, uintptr(unsafe.Pointer(&gerr)))
+		if gerr != 0 {
+			gErrorFree(gerr)
+		}
+		finished <- ok
+	})
+
+	var provider, stream, canc uintptr
+	w.onLoop(t, func() {
+		provider = newFileDragProvider([]string{filepath.Join(t.TempDir(), "slow.bin")}, func(ctx context.Context, _ string) error {
+			close(started)
+			<-ctx.Done()
+			close(cancelled)
+			return ctx.Err()
+		})
+		stream = newMemOutStream()
+		canc = newCancellable()
+		writeAsync(provider, cstr("text/uri-list"), stream, 0, canc, cbDone, 0)
+	})
+	defer w.onLoop(t, func() {
+		gObjectUnref(canc)
+		gObjectUnref(stream)
+		gObjectUnref(provider)
+	})
+
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("LoadDragFile did not start")
+	}
+	cancelCancellable(canc)
+	select {
+	case <-cancelled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("GCancellable cancellation did not cancel LoadDragFile ctx")
+	}
+	select {
+	case ok := <-finished:
+		if ok != 0 {
+			t.Fatalf("write_mime_type_finish returned %d after cancel, want 0", ok)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("write_mime_type_async callback did not run")
 	}
 }

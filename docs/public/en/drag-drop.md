@@ -89,7 +89,7 @@ core.View{
 - On Android, folders and files outside the app's own storage are left out.
 - On the web, `DragFiles` returns URLs: absolute, `asset:` or the `blob:` URLs `OnFileDrop` gives. Only Chromium browsers on Windows and macOS save a file dropped outside the page, and only the first.
 
-On iOS and Android the files need not be on the device yet: `Desktop.LoadDragFile` writes one when the other app asks for it.
+On macOS, Windows, Linux, iOS and Android the files need not be on the device yet: `Desktop.LoadDragFile` writes one when the other app asks for it.
 
 ```go
 core.View{
@@ -100,7 +100,7 @@ core.View{
 }
 ```
 
-It runs on its own goroutine, may outlive the view, and an error leaves the file out.
+It runs on its own goroutine, may outlive the view, and an error leaves the file out. On Linux, there is no portable X11/Wayland file-promise protocol (`XdndDirectSave0` is X11-only and single-file, and the file transfer portal takes pre-opened file descriptors), so `LoadDragFile` runs when a destination requests `text/uri-list`; file managers that preload URIs while hovering (such as GNOME Files) may call it before the drop.
 
 Test it with `app.DragFilesOut("id:recording", core.DragCopied)`.
 

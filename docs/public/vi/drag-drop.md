@@ -61,7 +61,8 @@ core.View{
 
 - Ứng dụng kia sao chép tệp; `DragFilesMove` cho phép nó di chuyển tệp.
 - `OnDragFilesEnd` báo `core.DragCopied`, `DragMoved`, `DragLinked` hoặc `DragCancelled`.
-- Trên iOS và Android, thao tác kéo bắt đầu khi giữ view và ứng dụng kia luôn sao chép; `Desktop.LoadDragFile` chỉ ghi tệp khi ứng dụng đó yêu cầu.
+- Trên iOS và Android, thao tác kéo bắt đầu khi giữ view và ứng dụng kia luôn sao chép.
+- Trên macOS, Windows, Linux, iOS và Android, `Desktop.LoadDragFile` chỉ ghi tệp khi ứng dụng kia yêu cầu (trên Linux khi đọc `text/uri-list`; trình quản lý tệp tải trước URI khi di chuột qua có thể gọi trước khi thả).
 - Trên Android, thư mục và tệp nằm ngoài bộ nhớ riêng của ứng dụng bị bỏ qua.
 - Trên web, `DragFiles` trả về URL; chỉ trình duyệt Chromium trên Windows và macOS lưu tệp được thả ra ngoài trang, và chỉ tệp đầu tiên.
 

@@ -61,7 +61,8 @@ core.View{
 
 - L'autre application copie les fichiers ; `DragFilesMove` lui permet de les déplacer.
 - `OnDragFilesEnd` rapporte `core.DragCopied`, `DragMoved`, `DragLinked` ou `DragCancelled`.
-- Sur iOS et Android, le glissement commence quand la vue est maintenue et l'autre application copie toujours ; `Desktop.LoadDragFile` n'écrit un fichier que lorsqu'elle le demande.
+- Sur iOS et Android, le glissement commence quand la vue est maintenue et l'autre application copie toujours.
+- Sur macOS, Windows, Linux, iOS et Android, `Desktop.LoadDragFile` n'écrit un fichier que lorsque l'autre application le demande (sous Linux, lors de la lecture de `text/uri-list` ; les gestionnaires de fichiers qui préchargent les URI au survol peuvent l'appeler avant le dépôt).
 - Sur Android, les dossiers et les fichiers hors du stockage de l'application sont laissés de côté.
 - Sur le web, `DragFiles` renvoie des URL ; seuls les navigateurs Chromium sous Windows et macOS enregistrent un fichier déposé hors de la page, et seulement le premier.
 
