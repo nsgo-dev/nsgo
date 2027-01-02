@@ -42,7 +42,7 @@ cx.WriteClipboardFiles([]string{exported}, func(err error) {
 })
 ```
 
-- macOS と Windows では、`ReadClipboardItems` と `WriteClipboardItems` がクリップボードのすべての形式を保存・復元し、`ClipboardChangeCount` で新しいコピーを検出します。
+- macOS、Windows、Linux では、`ReadClipboardItems` と `WriteClipboardItems` がクリップボードのすべての形式を保存・復元し、`ClipboardChangeCount` で新しいコピーを検出します。
 
 ## リンクとファイルを開く
 

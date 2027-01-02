@@ -13,7 +13,8 @@ const arkStub = `
 const names = (o) => new Proxy(o, { get: (t, k) => k in t ? t[k] : String(k) });
 const HitTestMode = names({}), Color = names({}), Visibility = names({}), Alignment = names({}), TextAlign = names({}),
   TextOverflow = names({}), InputType = names({}), FontStyle = names({}), ScrollDirection = names({}), BarState = names({}), Curve = names({}),
-  TextDecorationType = names({}), TextDecorationStyle = names({}), CopyOptions = names({});
+  TextDecorationType = names({}), TextDecorationStyle = names({}), CopyOptions = names({}), ScrollSnapAlign = names({});
+const curves = { springMotion: (response, dampingFraction) => ({ kind: 'springMotion', response, dampingFraction }) };
 const $r = (s) => '$r(' + s + ')';
 const KIND_TEXT = 2, KIND_INPUT = 3, KIND_SCROLL = 4, KIND_IMAGE = 5, KIND_MODAL = 6, KIND_CANVAS = 7, KIND_WEB = 8, KIND_VIDEO = 9, KIND_NATIVE = 10;
 const vp2px = (n) => n, fontFeatureOf = (own) => own ? 'own' : 'system', clipPathCommands = (c) => c.join(','), setViewPixels = () => {}, viewPixels = new Map();
@@ -79,7 +80,11 @@ renderer.host = host;
 host.renderer = renderer;
 const rootNode = new FakeNode('Stack');
 rootNode.commonAttribute.width(400).height(800);
-renderer.attach({ getFocusController: () => ({ requestFocus() {}, clearFocus() {} }) }, rootNode);
+const animateCalls = [];
+renderer.attach({
+  getFocusController: () => ({ requestFocus() {}, clearFocus() {} }),
+  animateTo: (param, fn) => { animateCalls.push(param); fn(); }
+}, rootNode);
 const batch = (...ops) => { renderer.apply(JSON.stringify(ops)); };
 const errors = [];
 // view is the ops of a view at a frame under parent, pressable when press.
@@ -146,12 +151,29 @@ func TestRendererAppliesOps(t *testing.T) {
 		{"a changed placeholder is shown", `const ph = (s) => ['in',2,s,16,400,'','',false,false,0,0,400,40,false,false,0,0,0,0,0,'',false,0,0]; batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,40,false,3), ph('one'), ['iv',2,'']); batch(ph('two')); const n = renderer.nodes.get(2); '' + n.inits[n.inits.length-1][0].placeholder`, "two"},
 		{"a plain text that gains spans shows them", `renderer.leaf = (v) => { renderer.leaves.set(v.id, { update() {}, dispose() {} }); return new FakeNode('Leaf'); };
 			batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,40,false,2), ...view(3,1,0,0,400,40), ['t',2,'ab',16,400,false,'','#000',0,0,0,0]); batch(['t',2,'new',16,400,false,'','#000',0,0,0,0], ['tr',2,'[{"t":"new"}]']); renderer.nodes.get(1).kids.map((n) => n.type).join(',')`, "Leaf,Stack"},
+		{"a tabbed text sends positioned runs to its leaf", `let seen = ''; renderer.leaf = (v) => { renderer.leaves.set(v.id, { update(nv) { seen = nv.runs.map((r) => r.t + '@' + r.x).join(','); }, dispose() {} }); return new FakeNode('Leaf'); };
+			batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,40,false,2), ['t',2,'',10,400,false,'','#000',0,0,0,0], ['tr',2,'[{"t":"a","x":0,"y":0,"rw":5,"rh":12},{"t":"b","x":40,"y":0,"rw":5,"rh":12}]']); seen`, "a@0,b@40"},
 		{"an image that turns from a URL to bytes shows them", `batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,40,40,false,5), ['im',2,'https://a/b.png','cover','',false]); let made = 0; renderer.leaf = () => { made++; return new FakeNode('Stack'); }; batch(['im',2,'','cover','AAAA',false]); '' + (made > 0 || renderer.leaves.has(2))`, "true"},
 		{"a pinch takes the front scroll view", `batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,800,false,4), ...view(3,1,0,0,400,800,false,6), ...view(4,3,0,0,400,400,false,4)); '' + host.tree.scrollNodeAt(1,100,100,0) + ',' + host.tree.scrollNodeAt(1,100,500,0)`, "4,0"},
 		{"a plain text takes its family, slant and line height", `batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,40,false,2), ['t',2,'ab',16,400,true,'Serif','#000',24,0,0,0]); const a = renderer.nodes.get(2).attrs; [a.fontFamily, a.fontStyle, a.lineHeight, a.maxLines].join(',')`, "Serif,Italic,24,Infinity"},
 		{"a text and an input draw their font's own Han forms until they no longer do", `batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,40,false,2), ...view(3,1,0,40,400,40,false,3), ['t',2,'ab',16,400,false,'JP','#000',0,0,0,0,0,0,'',0,true], ['in',3,'ph',16,400,'#000','',false,false,0,0,400,40,false,false,0,0,0,0,false,'JP',true,0,0,0,0,true]); const f = () => [2,3].map((id) => renderer.nodes.get(id).attrs.fontFeature).join(); const own = f(), ph = renderer.nodes.get(3).attrs.placeholderFont; batch(['t',2,'ab',16,400,false,'JP','#000',0,0,0,0,0,0,'',0,false], ['in',3,'ph',16,400,'#000','',false,false,0,0,400,40,false,false,0,0,0,0,false,'JP',true,0,0,0,0,false]); [own, ph.family, ph.style, f()].join()`, "own,own,JP,Italic,system,system"},
 		{"a plain text forwards decoration style, color, thickness and clear", `batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,40,false,2), ['t',2,'ab',14,400,false,'','#111',0,0,0,0,1,5,'rgba(255,0,0,1)',2]); const d1 = JSON.stringify(renderer.nodes.get(2).attrs.decoration); batch(['t',2,'ab',14,400,false,'','#111',0,0,0,0,2,2,'',0]); const d2 = JSON.stringify(renderer.nodes.get(2).attrs.decoration); batch(['t',2,'ab',14,400,false,'','#111',0,0,0,0,0,0,'',0]); d1 + '|' + d2 + '|' + renderer.nodes.get(2).attrs.decoration.type`, `{"type":"Underline","color":"rgba(255,0,0,1)","style":"WAVY","thicknessScale":2}|{"type":"LineThrough","color":"#111","style":"DOUBLE","thicknessScale":1}|None`},
 		{"a scroll view takes its behavior", `batch(...view(1,0,0,0,400,800,false,4), ['sc',1,false,false,false,false,64,1,1,1,true,true,true], ['so',1,0,50,true]); const n = renderer.nodes.get(1); [n.attrs.enableScrollInteraction, n.attrs.enablePaging, renderer.scrollers.get(1).calls[0].animation].join(',')`, "false,true,true"},
+		{"a scroll view applies friction, scrollSnap and ContentInset and resets cleanly", `
+			let scrolled = [];
+			host.scrolled = (id, x, y) => scrolled.push([id, x, y]);
+			batch(...view(1,0,0,0,400,600,false,4), ['ss',1,400,1000], ['sc',1,false,false,false,false,64,1,1,1,true,false,false,3.76,20,10,30,5,'[20,170,320]'], ['so',1,0,100,true]);
+			const n = renderer.nodes.get(1), sp = renderer.spacers.get(1), c = renderer.contents.get(1), sc = renderer.scrollers.get(1);
+			const s1 = JSON.stringify([n.attrs.friction, n.attrs.enablePaging, n.attrs.scrollSnap, sp.attrs.width, sp.attrs.height, c.attrs.position, sc.calls[0]]);
+			sc.x = 5; sc.y = 120;
+			n.handlers.onDidScroll(0, 10, 1);
+			const s2 = JSON.stringify(scrolled[0]);
+			// Changing top inset while scrolled preserves visible content offset.
+			batch(['sc',1,false,false,false,false,64,1,1,1,true,false,true,0,40,10,30,5,'']);
+			const s3 = JSON.stringify([n.attrs.friction, n.attrs.enablePaging, n.attrs.scrollSnap, sc.y]);
+			[s1, s2, s3].join('|')`,
+			`[3.76,false,{"snapAlign":"START","snapPagination":[20,170,320],"enableSnapToStart":true,"enableSnapToEnd":true},415,1050,{"x":5,"y":20},{"xOffset":5,"yOffset":120,"animation":true}]|[1,0,100]|[0,true,{"snapAlign":"NONE"},140]`},
+		{"a sticky cell pins in UIKit contentOffset space with ContentInset", `renderer.safeTop = 0; batch(...view(1,0,0,0,400,800), ...view(2,1,0,100,400,600,false,4), ['ss',2,400,2000], ['sc',2,false,false,false,false,64,1,1,1,true,false,false,0,20,0,0,0,''], ...view(3,2,0,0,400,40)); batch(['sticky',2,'[{"c":3,"s":0,"e":1000}]']); renderer.scrollers.get(2).y = 120; renderer.pinSticky(2); '' + renderer.nodes.get(3).attrs.position.y`, "100"},
 		{"an input applies caret and selection highlight colors and resets to defaults", `const inp = (caret, sel) => ['in',2,'ph',16,400,'#000','',false,false,0,0,400,40,false,false,0,0,0,0,false,'',false,0,0,0,0,false,caret,sel];
 			batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,40,false,3), inp('rgba(255,0,0,1)','rgba(37,99,235,0.2)'), ['vp',2,'field',0,'','',false,'auto',false,false,0,false,'','']);
 			const a = renderer.nodes.get(2).attrs;
@@ -216,6 +238,17 @@ func TestRendererAppliesOps(t *testing.T) {
 			batch(st(2,[4,8,12,0],[1,2,3,4],['#1','#2','#3','#5']));
 			const oneColor = rWrites + ',' + bWrites;
 			[same, oneCorner, oneColor].join('|')`, `0,0|1,0|1,1`},
+		{"LayoutSpring maps to curves.springMotion with response and dampingFraction instead of Curve.Friction", `
+			batch(...view(1,0,0,0,400,800), ...view(2,1,10,20,100,50));
+			animateCalls.length = 0;
+			batch(['la',0,400,4,0.35,0.65], ['c',3,1], ['f',3,200,300,150,80], ['i',3,1,0], ['match',3,2], ['d',2]);
+			const springAnim = JSON.stringify(animateCalls[0]);
+			animateCalls.length = 0;
+			batch(['la',0,250,2], ['c',4,1], ['f',4,50,60,120,40], ['i',4,1,0], ['match',4,3], ['d',3]);
+			const easeAnim = JSON.stringify(animateCalls[0]);
+			const defSpring = JSON.stringify(layoutCurve(4));
+			[springAnim, easeAnim, defSpring].join('|')`,
+			`{"curve":{"kind":"springMotion","response":0.35,"dampingFraction":0.65}}|{"duration":250,"curve":"EaseOut"}|{"kind":"springMotion","response":0.5,"dampingFraction":1}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			vm := arkRenderer(t)

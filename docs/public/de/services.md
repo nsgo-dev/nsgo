@@ -42,7 +42,7 @@ cx.WriteClipboardFiles([]string{exported}, func(err error) {
 })
 ```
 
-- Auf macOS und Windows sichern und stellen `ReadClipboardItems` und `WriteClipboardItems` jedes Format der Zwischenablage wieder her; `ClipboardChangeCount` erkennt eine neue Kopie.
+- Auf macOS, Windows und Linux sichern und stellen `ReadClipboardItems` und `WriteClipboardItems` jedes Format der Zwischenablage wieder her; `ClipboardChangeCount` erkennt eine neue Kopie.
 
 ## Links und Dateien öffnen
 

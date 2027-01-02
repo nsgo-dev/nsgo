@@ -311,16 +311,18 @@ func pressable(m driver.EventMask) bool {
 	return m.Has(driver.EventPress) || m.Has(driver.EventLongPress)
 }
 
-// prepareRoles finds the roles of the views b creates, from its props and
-// events, before they are made.
+// prepareRoles finds the roles of the views b creates, from its props,
+// labels and events, before they are made.
 func (w *window) prepareRoles(b *driver.MountBatch) {
 	if len(w.roles) > 0 {
 		clear(w.roles)
 	}
 	type draft struct {
-		kind   driver.ViewKind
-		props  *driver.ViewProps
-		events driver.EventMask
+		kind     driver.ViewKind
+		props    *driver.ViewProps
+		events   driver.EventMask
+		label    string
+		labelSet bool
 	}
 	var drafts map[driver.NodeID]*draft
 	for i := range b.Items {
@@ -335,6 +337,13 @@ func (w *window) prepareRoles(b *driver.MountBatch) {
 			if drafts != nil {
 				if d := drafts[it.ID]; d != nil {
 					d.props = it.ViewProps
+					d.label, d.labelSet = "", false
+				}
+			}
+		case driver.ItemAccessibilityLabel:
+			if drafts != nil {
+				if d := drafts[it.ID]; d != nil {
+					d.label, d.labelSet = it.Value, true
 				}
 			}
 		case driver.ItemEvents:
@@ -357,18 +366,23 @@ func (w *window) prepareRoles(b *driver.MountBatch) {
 		if p == nil {
 			p = &none
 		}
+		if d.labelSet && p.Label != d.label {
+			cp := *p
+			cp.Label = d.label
+			p = &cp
+		}
 		if nick := roleNick(d.kind, p, pressable(d.events)); nick != "generic" {
 			w.roles[id] = enumValue("role", nick)
 		}
 	}
 }
 
-// syncRoles gives the views b changed new widgets where their role changed, and returns them by ID. Editors and hosted content keep theirs, which cannot change parents undisturbed.
+// syncRoles gives the views b changed new widgets where their role changed, and returns them by ID. Editors and stateful hosted content (WebView, Video, Native, GPUView) keep theirs, which cannot change parents undisturbed; KindShader's declarative GtkGLArea re-links cleanly on re-realize.
 func (w *window) syncRoles(b *driver.MountBatch) map[driver.NodeID]bool {
 	var replaced map[driver.NodeID]bool
 	for i := range b.Items {
 		it := &b.Items[i]
-		if it.Kind != driver.ItemViewProps && it.Kind != driver.ItemEvents {
+		if it.Kind != driver.ItemViewProps && it.Kind != driver.ItemEvents && it.Kind != driver.ItemAccessibilityLabel {
 			continue
 		}
 		v := w.view(it.ID)
@@ -376,7 +390,7 @@ func (w *window) syncRoles(b *driver.MountBatch) map[driver.NodeID]bool {
 			continue
 		}
 		switch v.kind {
-		case driver.KindView, driver.KindText, driver.KindScroll, driver.KindImage, driver.KindCanvas, driver.KindModal:
+		case driver.KindView, driver.KindText, driver.KindScroll, driver.KindImage, driver.KindCanvas, driver.KindShader, driver.KindModal:
 		default:
 			continue
 		}

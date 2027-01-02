@@ -397,6 +397,7 @@ func TestDeriveCompositorCapabilitiesMatrix(t *testing.T) {
 					ProtoRelativePointerManager:    1,
 					ProtoPointerConstraints:        1,
 					ProtoXdgExporterV2:             1,
+					ProtoXdgToplevelIconManager:    1,
 				},
 				DBusScreenSaverIdle: true,
 				DBusGlobalShortcuts: true,
@@ -429,6 +430,9 @@ func TestDeriveCompositorCapabilitiesMatrix(t *testing.T) {
 				}
 				if caps.Tray.State != CapabilitySupported {
 					t.Errorf("Tray = %+v, want supported", caps.Tray)
+				}
+				if caps.AppIcon.State != CapabilitySupported || caps.AppIcon.Protocol != ProtoXdgToplevelIconManager {
+					t.Errorf("AppIcon = %+v, want supported via xdg_toplevel_icon_manager_v1", caps.AppIcon)
 				}
 			},
 		},
@@ -552,6 +556,7 @@ func TestDeriveCompositorCapabilitiesMatrix(t *testing.T) {
 				X11ScreenSaverExt:  true,
 				X11Input2Ext:       true,
 				X11GrabKeyReady:    true,
+				X11AppIconReady:    true,
 				DBusStatusNotifier: true,
 			},
 			wantBackend:    DisplayBackendX11,
@@ -569,7 +574,7 @@ func TestDeriveCompositorCapabilitiesMatrix(t *testing.T) {
 				if !caps.WindowPosition.Supported() || !caps.WindowLevel.Supported() || !caps.WindowWorkspaces.Supported() ||
 					!caps.SkipTaskbar.Supported() || !caps.PanelDock.Supported() || !caps.TransparentWindow.Supported() ||
 					!caps.GlobalShortcuts.Supported() || !caps.PointerLock.Supported() || !caps.GlobalPointer.Supported() ||
-					!caps.PortalParent.Supported() || !caps.MaxWindowSize.Supported() {
+					!caps.PortalParent.Supported() || !caps.MaxWindowSize.Supported() || !caps.AppIcon.Supported() {
 					t.Errorf("expected X11 capabilities supported, got %+v", caps)
 				}
 				if caps.HDR.Available() || caps.BackdropBlur.Available() {
@@ -628,6 +633,7 @@ func TestDeriveCompositorCapabilitiesMatrix(t *testing.T) {
 				X11ScreenSaverExt:   true, // Xwayland only sees X input -> must be ignored!
 				X11Input2Ext:        true, // Xwayland cannot watch native Wayland pointer -> must be ignored!
 				X11GrabKeyReady:     true, // Xwayland cannot grab native Wayland keys -> must be ignored!
+				X11AppIconReady:     true,
 				DBusGlobalShortcuts: false,
 			},
 			wantBackend:    DisplayBackendXWayland,
@@ -648,9 +654,9 @@ func TestDeriveCompositorCapabilitiesMatrix(t *testing.T) {
 				if caps.IdleNotify.State != CapabilityUnsupported {
 					t.Errorf("XWayland IdleNotify = %+v, want unsupported", caps.IdleNotify)
 				}
-				if !caps.WindowPosition.Supported() || !caps.WindowLevel.Supported() || !caps.PortalParent.Supported() {
-					t.Errorf("XWayland own-window X11 controls should remain supported: pos=%+v level=%+v parent=%+v",
-						caps.WindowPosition, caps.WindowLevel, caps.PortalParent)
+				if !caps.WindowPosition.Supported() || !caps.WindowLevel.Supported() || !caps.PortalParent.Supported() || !caps.AppIcon.Supported() {
+					t.Errorf("XWayland own-window X11 controls should remain supported: pos=%+v level=%+v parent=%+v appIcon=%+v",
+						caps.WindowPosition, caps.WindowLevel, caps.PortalParent, caps.AppIcon)
 				}
 			},
 		},

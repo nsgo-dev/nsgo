@@ -22,6 +22,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/apk"
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/harmony"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -34,12 +36,27 @@ var nativeTransport = http.DefaultTransport
 // macHost reports whether nsgo runs on a Mac, which has the lipo and codesign that macOS libraries are thinned and signed with; tests replace it.
 var macHost = runtime.GOOS == "darwin"
 
-// desktopNativeTargets are version 1's targets, which version 2 keeps; appleNativeTargets are the ones version 2 adds, whose entries are frameworks. Another target means another version. linuxNativeTargets are the keys of version 2's linux, which the terminal targets for Linux read too.
+// desktopNativeTargets are version 1's targets, which versions 2 and 3 keep; appleNativeTargets are the iOS and tvOS framework targets version 2 adds; watchNativeTargets, androidNativeTargets and harmonyNativeTargets are the targets version 3 adds. linuxNativeTargets are the keys of linux (versions 2 and 3), which the terminal targets for Linux read too.
 var (
 	desktopNativeTargets = []string{"macos_arm64", "macos_x64", "windows_arm64", "windows_x64", "linux_arm64", "linux_x64"}
 	appleNativeTargets   = []string{"ios", "ios_simulator", "tvos", "tvos_simulator"}
+	watchNativeTargets   = []string{"watchos", "watchos_simulator"}
+	androidNativeTargets = []string{"android_arm64", "android_x64"}
+	harmonyNativeTargets = []string{"harmonyos_arm64", "harmonyos_x64"}
 	linuxNativeTargets   = []string{"linux_arm64", "linux_x64"}
 )
+
+// isFrameworkTarget reports whether target's nsgo-natives.yaml entries are Apple frameworks.
+func isFrameworkTarget(target string) bool {
+	return slices.Contains(appleNativeTargets, target) || slices.Contains(watchNativeTargets, target)
+}
+
+// isExcludedNativeTarget reports whether target is a web, mini-program or mini-game target, which never packages native libraries.
+func isExcludedNativeTarget(target string) bool {
+	return target == "web" ||
+		target == miniProgramGroup || strings.HasPrefix(target, "miniprogram_") ||
+		target == "minigame" || strings.HasPrefix(target, "minigame_")
+}
 
 // nativeVersionTargets are the targets a version of nsgo-natives.yaml takes, none for a version this nsgo cannot read.
 func nativeVersionTargets(version int) []string {
@@ -48,6 +65,8 @@ func nativeVersionTargets(version int) []string {
 		return desktopNativeTargets
 	case 2:
 		return slices.Concat(desktopNativeTargets, appleNativeTargets)
+	case 3:
+		return slices.Concat(desktopNativeTargets, appleNativeTargets, watchNativeTargets, androidNativeTargets, harmonyNativeTargets)
 	}
 	return nil
 }
@@ -77,13 +96,24 @@ type nativeLibrary struct {
 	version int
 }
 
-// nativeTarget names the target of nsgo-natives.yaml that a build for NSGo's target packages from: a desktop architecture, iOS or tvOS its own, a terminal target its desktop's (tui_macos_arm64 takes macos_arm64), and any other none.
+// nativeTarget names the single target of nsgo-natives.yaml that a build for NSGo's target packages from: a desktop architecture, iOS, tvOS, watchOS, Android or a HarmonyOS ABI its own, a terminal target its desktop's (tui_macos_arm64 takes macos_arm64), and any other none.
 func nativeTarget(target string) string {
 	target = strings.TrimPrefix(target, "tui_")
-	if slices.Contains(desktopNativeTargets, target) || slices.Contains(appleNativeTargets, target) {
+	if slices.Contains(nativeVersionTargets(3), target) {
 		return target
 	}
 	return ""
+}
+
+// nativeTargets returns the nsgo-natives.yaml target keys that a build for NSGo's target packages from: harmonyos packages both harmonyos_arm64 and harmonyos_x64 into one HAP, and every other supported target packages its own key.
+func nativeTargets(target string) []string {
+	if target == "harmonyos" {
+		return harmonyNativeTargets
+	}
+	if nt := nativeTarget(target); nt != "" {
+		return []string{nt}
+	}
+	return nil
 }
 
 func readNativeManifest(dir string) (*nativeManifest, error) {
@@ -133,9 +163,9 @@ func readNativeManifest(dir string) (*nativeManifest, error) {
 	targets := nativeVersionTargets(manifest.Version)
 	switch {
 	case manifest.Version == 0:
-		return nil, fmt.Errorf("version: 1 or version: 2 is required")
+		return nil, fmt.Errorf("version: 1, version: 2 or version: 3 is required")
 	case targets == nil:
-		return nil, fmt.Errorf("version is %d; this nsgo reads versions 1 and 2", manifest.Version)
+		return nil, fmt.Errorf("version is %d; this nsgo reads versions 1, 2 and 3", manifest.Version)
 	case len(manifest.Libraries) == 0:
 		return nil, fmt.Errorf("a nonempty libraries target map is required")
 	case keys.Linux.Kind != 0 && manifest.Version < 2:
@@ -144,8 +174,14 @@ func readNativeManifest(dir string) (*nativeManifest, error) {
 	for _, target := range slices.Sorted(maps.Keys(manifest.Libraries)) {
 		libraries := manifest.Libraries[target]
 		if !slices.Contains(targets, target) {
+			if isExcludedNativeTarget(target) {
+				return nil, fmt.Errorf("native-library target %q is not supported: web and mini-program builds cannot package native libraries", target)
+			}
 			if slices.Contains(nativeVersionTargets(2), target) {
 				return nil, fmt.Errorf("native-library target %s needs version: 2", target)
+			}
+			if slices.Contains(nativeVersionTargets(3), target) {
+				return nil, fmt.Errorf("native-library target %s needs version: 3", target)
 			}
 			return nil, fmt.Errorf("unsupported native-library target %q; version %d takes %s", target, manifest.Version, strings.Join(targets, ", "))
 		}
@@ -172,12 +208,12 @@ func readNativeManifest(dir string) (*nativeManifest, error) {
 
 func (library nativeLibrary) validate(target string) error {
 	name := library.Name
-	if slices.Contains(appleNativeTargets, target) {
+	if isFrameworkTarget(target) {
 		// The name becomes a directory, the executable inside it and the last part of a bundle ID, so it is checked before it reaches any of them.
 		if !frameworkName(name) {
 			return fmt.Errorf("name %q must be <Name>.framework, Name of ASCII letters, digits, . and -, beginning and ending with a letter or digit", name)
 		}
-	} else if err := desktopLibraryName(name, target); err != nil {
+	} else if err := sharedLibraryName(name, target); err != nil {
 		return err
 	}
 	if (library.URL == "") == (library.Path == "") {
@@ -209,8 +245,8 @@ func (library nativeLibrary) validate(target string) error {
 	return nil
 }
 
-// desktopLibraryName refuses a name that is not a shared library's for the desktop target, or that one of the desktops' file systems would not take.
-func desktopLibraryName(name, target string) error {
+// sharedLibraryName refuses a name that is not a shared library's for target, or that a host or target file system would not take.
+func sharedLibraryName(name, target string) error {
 	if name == "" || name == "." || name == ".." || strings.TrimSpace(name) != name ||
 		strings.ContainsAny(name, "/\\:*?\"<>|\x00\r\n") || strings.HasSuffix(name, ".") {
 		return fmt.Errorf("name %q must be a portable file name", name)
@@ -221,14 +257,32 @@ func desktopLibraryName(name, target string) error {
 		}
 	}
 	system, _, _ := strings.Cut(target, "_")
-	valid := system == "macos" && strings.HasSuffix(name, ".dylib") ||
-		system == "windows" && strings.HasSuffix(strings.ToLower(name), ".dll") ||
-		system == "linux" && (strings.HasSuffix(name, ".so") || strings.Contains(name, ".so."))
-	base, _, _ := strings.Cut(strings.ToUpper(name), ".")
-	if system == "windows" && (slices.Contains([]string{"CON", "PRN", "AUX", "NUL"}, base) || len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) && base[3] >= '1' && base[3] <= '9') {
-		return fmt.Errorf("%q is a reserved Windows file name", name)
-	}
-	if !valid {
+	switch system {
+	case "macos":
+		if !strings.HasSuffix(name, ".dylib") || name == ".dylib" {
+			return fmt.Errorf("%q is not a shared-library name for %s", name, target)
+		}
+	case "windows":
+		base, _, _ := strings.Cut(strings.ToUpper(name), ".")
+		if slices.Contains([]string{"CON", "PRN", "AUX", "NUL"}, base) || len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) && base[3] >= '1' && base[3] <= '9' {
+			return fmt.Errorf("%q is a reserved Windows file name", name)
+		}
+		if !strings.HasSuffix(strings.ToLower(name), ".dll") || strings.EqualFold(name, ".dll") {
+			return fmt.Errorf("%q is not a shared-library name for %s", name, target)
+		}
+	case "linux", "harmonyos":
+		stem, _, ok := strings.Cut(name, ".so")
+		if !ok || stem == "" || !(strings.HasSuffix(name, ".so") || strings.Contains(name, ".so.")) {
+			return fmt.Errorf("%q is not a shared-library name for %s", name, target)
+		}
+	case "android":
+		if name == "libnsgo.so" {
+			return fmt.Errorf("%q is reserved for the Android app executable", name)
+		}
+		if !strings.HasPrefix(name, "lib") || !strings.HasSuffix(name, ".so") || len(name) <= len("lib.so") {
+			return fmt.Errorf("%q is not an Android shared-library name (must be lib<name>.so)", name)
+		}
+	default:
 		return fmt.Errorf("%q is not a shared-library name for %s", name, target)
 	}
 	return nil
@@ -273,6 +327,25 @@ func packageNativePath(root, name string) (string, error) {
 	return path, nil
 }
 
+// addPackageNativesForTarget records the native declarations pkg carries for an NSGo build target. Web, mini-program and mini-game builds still validate any manifest on disk so unsupported target declarations fail cleanly, while packaging nothing from valid manifests.
+func (p *project) addPackageNativesForTarget(pkg licensePackage, target string, sources map[string]*licenseSource) error {
+	if target == "" || pkg.Dir == "" {
+		return nil
+	}
+	if isExcludedNativeTarget(target) {
+		if _, err := readNativeManifest(pkg.Dir); err != nil {
+			return fmt.Errorf("%s/%s: %w", pkg.ImportPath, nativeManifestName, err)
+		}
+		return nil
+	}
+	for _, nt := range nativeTargets(target) {
+		if err := p.addPackageNatives(pkg, nt, sources); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // addPackageNatives runs for precisely the packages go list selected, with the same target, tags and overlay as the executable. License policy stays per module.
 func (p *project) addPackageNatives(pkg licensePackage, target string, sources map[string]*licenseSource) error {
 	if target == "" || pkg.Dir == "" {
@@ -282,7 +355,7 @@ func (p *project) addPackageNatives(pkg licensePackage, target string, sources m
 	if err != nil {
 		return fmt.Errorf("%s/%s: %w", pkg.ImportPath, nativeManifestName, err)
 	}
-	// A file packages nothing for a target its version does not take, such as iOS from version 1.
+	// A file packages nothing for a target its version does not take, such as iOS from version 1 or Android from version 2.
 	if manifest == nil || !slices.Contains(nativeVersionTargets(manifest.Version), target) {
 		return nil
 	}
@@ -292,10 +365,6 @@ func (p *project) addPackageNatives(pkg licensePackage, target string, sources m
 	}
 	if deps, ok := manifest.Linux[target]; ok {
 		p.nativeLinuxDeps[target] = append(p.nativeLinuxDeps[target], deps)
-	}
-	// An XCFramework for a host app has nowhere to carry a package's frameworks yet.
-	if p.buildEmbed && slices.Contains(appleNativeTargets, target) && len(libraries) > 0 {
-		return fmt.Errorf("-embed cannot carry the %s frameworks that %s declares in %s", target, pkg.ImportPath, nativeManifestName)
 	}
 	for _, library := range libraries {
 		library.packageDir, library.owner = pkg.Dir, pkg.ImportPath
@@ -489,7 +558,7 @@ func validateNativeBinary(path, target string) error {
 				return nil
 			}
 		}
-	case "linux", "android":
+	case "linux", "android", "harmonyos":
 		machine := elf.EM_X86_64
 		if arch == "arm64" {
 			machine = elf.EM_AARCH64
@@ -593,6 +662,133 @@ func copyNativeLibrary(src, dst, expected string) error {
 		return err
 	}
 	return os.Rename(out.Name(), dst)
+}
+
+// readVerifiedNativeLibrary reads src up to maxNativeLibrary bytes and checks that its SHA-256 matches expected before returning the bytes.
+func readVerifiedNativeLibrary(src, expected string) ([]byte, error) {
+	f, err := os.Open(src)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxNativeLibrary {
+		return nil, fmt.Errorf("native library must be a regular file of at most 1 GiB")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxNativeLibrary+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxNativeLibrary {
+		return nil, fmt.Errorf("native library exceeds 1 GiB")
+	}
+	sum := sha256.Sum256(data)
+	if hex.EncodeToString(sum[:]) != expected {
+		return nil, fmt.Errorf("native library SHA-256 mismatch")
+	}
+	return data, nil
+}
+
+// androidNativeLibraries reads, verifies and validates the third-party shared libraries linked packages declared for target (android_arm64 or android_x64), returning apk.File entries under lib/<abi>/<name>.
+func (p *project) androidNativeLibraries(ctx context.Context, target, abi string, existing ...apk.File) ([]apk.File, error) {
+	libraries := p.nativeLibraries[target]
+	if len(libraries) == 0 {
+		return nil, nil
+	}
+	packaged := map[string]string{}
+	for _, f := range existing {
+		if f.Name == "" || len(f.Data) == 0 {
+			continue
+		}
+		sum := sha256.Sum256(f.Data)
+		packaged[f.Name] = hex.EncodeToString(sum[:])
+	}
+	done := map[string]string{}
+	var out []apk.File
+	for _, library := range libraries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if library.Name == "libnsgo.so" {
+			return nil, fmt.Errorf("native library %s from %s collides with the Android app executable", library.Name, library.owner)
+		}
+		if previous := done[library.Name]; previous != "" {
+			if previous != library.SHA256 {
+				return nil, fmt.Errorf("conflicting native library %s", library.Name)
+			}
+			continue
+		}
+		done[library.Name] = library.SHA256
+		source, err := library.source(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", library.owner, err)
+		}
+		if err := verifyNativeChecksum(source, library.SHA256); err != nil {
+			return nil, fmt.Errorf("%s/%s: %w", library.owner, library.Name, err)
+		}
+		if err := validateNativeBinary(source, target); err != nil {
+			return nil, fmt.Errorf("native library %s from %s: %w", library.Name, library.owner, err)
+		}
+		entry := "lib/" + abi + "/" + library.Name
+		if prevSum, ok := packaged[entry]; ok {
+			if prevSum != library.SHA256 {
+				return nil, fmt.Errorf("native library %s from %s collides with another packaged file", library.Name, library.owner)
+			}
+			continue
+		}
+		data, err := readVerifiedNativeLibrary(source, library.SHA256)
+		if err != nil {
+			return nil, fmt.Errorf("%s/%s: %w", library.owner, library.Name, err)
+		}
+		packaged[entry] = library.SHA256
+		out = append(out, apk.File{Name: entry, Data: data})
+	}
+	return out, nil
+}
+
+// harmonyNativeLibraries reads, verifies and validates the third-party shared libraries linked packages declared for harmonyos_arm64 and harmonyos_x64, returning entries under libs/<abi>/<name>.
+func (p *project) harmonyNativeLibraries(ctx context.Context) ([]harmony.NativeFile, error) {
+	var out []harmony.NativeFile
+	for _, spec := range []struct {
+		target string
+		abi    string
+	}{
+		{target: "harmonyos_arm64", abi: "arm64-v8a"},
+		{target: "harmonyos_x64", abi: "x86_64"},
+	} {
+		done := map[string]string{}
+		for _, library := range p.nativeLibraries[spec.target] {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if previous := done[library.Name]; previous != "" {
+				if previous != library.SHA256 {
+					return nil, fmt.Errorf("conflicting native library %s for %s", library.Name, spec.target)
+				}
+				continue
+			}
+			done[library.Name] = library.SHA256
+			source, err := library.source(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", library.owner, err)
+			}
+			if err := verifyNativeChecksum(source, library.SHA256); err != nil {
+				return nil, fmt.Errorf("%s/%s: %w", library.owner, library.Name, err)
+			}
+			if err := validateNativeBinary(source, spec.target); err != nil {
+				return nil, fmt.Errorf("native library %s from %s: %w", library.Name, library.owner, err)
+			}
+			data, err := readVerifiedNativeLibrary(source, library.SHA256)
+			if err != nil {
+				return nil, fmt.Errorf("%s/%s: %w", library.owner, library.Name, err)
+			}
+			out = append(out, harmony.NativeFile{ABI: spec.abi, Name: library.Name, Data: data})
+		}
+	}
+	return out, nil
 }
 
 // matchMacLibraries prevents a universal package from retaining an arm-only library or silently dropping one supplied only for Intel.

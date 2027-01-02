@@ -2,7 +2,6 @@ package glsl
 
 import (
 	"fmt"
-	"go/constant"
 	"maps"
 	"slices"
 	"strconv"
@@ -99,6 +98,7 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 	if (p.ComputeFunc.Block != nil || len(p.Workgroups) > 0) && !supportsCompute {
 		return PipelineSource{}, fmt.Errorf("glsl: compute shaders require GLSL 4.30 or GLSL ES 3.10 (unsupported on GLSL 3.30 / ES 3.00 / WebGL 2)")
 	}
+	p = p.WithoutDeadCode()
 	w := &pipeWriter{
 		p:                 p,
 		version:           version,
@@ -299,6 +299,7 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 			slot := w.bindingSlot[i]
 			switch b.Kind {
 			case shaderir.BindingUniformBuffer:
+				vec4Count := max((b.Type.StorageSizeBytes()+15)/16, 1)
 				if supportsCompute {
 					out.WriteString("layout(std140, binding = ")
 					writeInt(&out, int(slot))
@@ -307,9 +308,11 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 					out.WriteString("layout(std140) uniform UB")
 				}
 				writeInt(&out, i)
-				out.WriteString(" {\n\t")
-				w.writeDeclVarPrefix(&out, b.Type, "B", i)
-				out.WriteString(";\n};\n")
+				out.WriteString(" {\n\tuvec4 B")
+				writeInt(&out, i)
+				out.WriteByte('[')
+				writeInt(&out, vec4Count)
+				out.WriteString("];\n};\n")
 			case shaderir.BindingStorageBufferRead:
 				out.WriteString("layout(std430, binding = ")
 				writeInt(&out, int(slot))
@@ -460,6 +463,10 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 			}
 		}
 		out.WriteByte('\n')
+		w.writeUniformPrimHelpers(&out)
+		if w.uniformFuncsBuf.Len() > 0 {
+			out.WriteString(w.uniformFuncsBuf.String())
+		}
 		out.WriteString(helpers.String())
 		out.WriteString(body.String())
 		return strings.TrimSpace(out.String()) + "\n"
@@ -513,19 +520,23 @@ func (w *pipeWriter) storageCoordType(texIdx int) string {
 }
 
 type pipeWriter struct {
-	p                 *shaderir.Program
-	version           GLSLVersion
-	precise           bool
-	computeIntImmZero bool
-	usesDrawBase      bool
-	structNames       map[string]string
-	structTypes       []shaderir.Type
-	bindingSlot       []uint32
-	uniformBlocks     []UniformBlockSlot
-	storageBuffers    []StorageBufferSlot
-	storageImages     []StorageImageSlot
-	samplerPairs      []SamplerPair
-	pairByKey         map[[2]int]string
+	p                  *shaderir.Program
+	version            GLSLVersion
+	precise            bool
+	computeIntImmZero  bool
+	usesDrawBase       bool
+	structNames        map[string]string
+	structTypes        []shaderir.Type
+	bindingSlot        []uint32
+	uniformBlocks      []UniformBlockSlot
+	storageBuffers     []StorageBufferSlot
+	storageImages      []StorageImageSlot
+	samplerPairs       []SamplerPair
+	pairByKey          map[[2]int]string
+	uniformWordHelpers map[int]bool
+	uniformVec2Helpers map[int]bool
+	uniformLoadHelpers map[uniformHelperKey]string
+	uniformFuncsBuf    strings.Builder
 
 	funcsByIndex map[int]*shaderir.Func
 	defs         []fnSpec
@@ -1402,26 +1413,27 @@ func (w *pipeWriter) emitCopyTarget(indent, dst, src string, t shaderir.Type, de
 	}
 }
 
-func writeGLSLConstLit(out *strings.Builder, c constant.Value, unsigned bool) {
+func writeGLSLConstLit(out *strings.Builder, c shaderir.Const, unsigned bool) {
 	switch c.Kind() {
-	case constant.Bool:
-		if constant.BoolVal(c) {
+	case shaderir.ConstBool:
+		if c.Bool() {
 			out.WriteString("true")
 		} else {
 			out.WriteString("false")
 		}
-	case constant.Int:
+	case shaderir.ConstInt:
 		var buf [24]byte
 		if unsigned {
-			v, _ := constant.Uint64Val(c)
-			out.Write(strconv.AppendUint(buf[:0], v, 10))
+			// A loop steps a uint down by a negative constant, which wraps.
+			v, _ := c.Uint64()
+			out.Write(strconv.AppendUint(buf[:0], uint64(uint32(v)), 10))
 			out.WriteByte('u')
 		} else {
-			v, _ := constant.Int64Val(c)
+			v, _ := c.Int64()
 			out.Write(strconv.AppendInt(buf[:0], v, 10))
 		}
-	case constant.Float:
-		f, _ := constant.Float64Val(c)
+	case shaderir.ConstFloat:
+		f := c.Float64()
 		var buf [48]byte
 		b := strconv.AppendFloat(buf[:0], f, 'g', -1, 64)
 		out.Write(b)
@@ -1732,6 +1744,12 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 }
 
 func (w *pipeWriter) writeExpr(out *strings.Builder, e *shaderir.Expr, stage string) {
+	if e.Type == shaderir.BindingVariable || e.Type == shaderir.FieldSelector || e.Type == shaderir.Index {
+		if r, ok := w.uniformRef(e, stage); ok {
+			w.writeUniformLoad(out, r)
+			return
+		}
+	}
 	switch e.Type {
 	case shaderir.NumberExpr:
 		writeGLSLConstLit(out, e.Const, e.Unsigned)
@@ -1795,8 +1813,8 @@ func (w *pipeWriter) writeExpr(out *strings.Builder, e *shaderir.Expr, stage str
 	case shaderir.Binary:
 		if w.computeIntImmZero && (e.Op == shaderir.Add || e.Op == shaderir.Sub) {
 			lhs, rhs := &e.Exprs[0], &e.Exprs[1]
-			lhsInt := lhs.Type == shaderir.NumberExpr && lhs.Const.Kind() == constant.Int
-			rhsInt := rhs.Type == shaderir.NumberExpr && rhs.Const.Kind() == constant.Int
+			lhsInt := lhs.Type == shaderir.NumberExpr && lhs.Const.Kind() == shaderir.ConstInt
+			rhsInt := rhs.Type == shaderir.NumberExpr && rhs.Const.Kind() == shaderir.ConstInt
 			if lhsInt != rhsInt {
 				if rhsInt {
 					z := "int(nsgo_zu)"
@@ -2313,22 +2331,22 @@ func (w *pipeWriter) storageExprType(e shaderir.Expr) shaderir.Type {
 	return shaderir.Type{}
 }
 
-func glslConstLit(c constant.Value, unsigned bool) string {
+func glslConstLit(c shaderir.Const, unsigned bool) string {
 	switch c.Kind() {
-	case constant.Bool:
-		if constant.BoolVal(c) {
+	case shaderir.ConstBool:
+		if c.Bool() {
 			return "true"
 		}
 		return "false"
-	case constant.Int:
+	case shaderir.ConstInt:
 		if unsigned {
-			v, _ := constant.Uint64Val(c)
+			v, _ := c.Uint64()
 			return strconv.FormatUint(v, 10) + "u"
 		}
-		v, _ := constant.Int64Val(c)
+		v, _ := c.Int64()
 		return strconv.FormatInt(v, 10)
-	case constant.Float:
-		f, _ := constant.Float64Val(c)
+	case shaderir.ConstFloat:
+		f := c.Float64()
 		s := strconv.FormatFloat(f, 'g', -1, 64)
 		if !strings.ContainsAny(s, ".eE") {
 			s += ".0"

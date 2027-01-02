@@ -115,11 +115,12 @@ func buildMiniGame(ctx context.Context, p *project, mg miniGamePlatform, dir str
 			return err
 		}
 	}
+	target := "minigame_" + mg.name
 	lazySpecs, lazySubs := wasmLazySpecs(ctx, p, env, tags)
 	var bundle miniProgramBundle
 	if shouldSplitMiniProgram(p, lazySpecs) {
 		stage(ctx, "compiling and splitting WebAssembly module")
-		raw, err := buildMiniProgramRaw(ctx, p, wasm, env, tags, nil, true)
+		raw, err := buildMiniProgramRaw(ctx, p, target, wasm, env, tags, nil, true)
 		if err != nil {
 			return err
 		}
@@ -131,7 +132,7 @@ func buildMiniGame(ctx context.Context, p *project, mg miniGamePlatform, dir str
 			return err
 		}
 	} else {
-		module, err := buildMiniProgramModule(ctx, p, wasm, env, tags, nil)
+		module, err := buildMiniProgramModule(ctx, p, target, wasm, env, tags, nil)
 		if err != nil {
 			return err
 		}
@@ -152,7 +153,7 @@ func buildMiniGame(ctx context.Context, p *project, mg miniGamePlatform, dir str
 	}
 	if bundle.Split == nil && mg.checkSizes(measurePackages(dir)) != nil {
 		stage(ctx, "compiling Go without inlining")
-		module, err := buildMiniProgramModule(ctx, p, wasm, env, tags, []string{"-gcflags=all=-l"})
+		module, err := buildMiniProgramModule(ctx, p, target, wasm, env, tags, []string{"-gcflags=all=-l"})
 		if err != nil {
 			return err
 		}

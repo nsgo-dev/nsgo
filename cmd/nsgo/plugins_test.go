@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -142,7 +143,7 @@ func TestPluginBuildAddsFilesTagsAndLinkerFlags(t *testing.T) {
 	}
 	overlay := cmd.Args[slices.Index(cmd.Args, "-overlay")+1]
 	data, err := os.ReadFile(overlay)
-	if err != nil || !strings.Contains(string(data), "zz_nsgo_fake_bundle.go") {
+	if err != nil || !regexp.MustCompile(`zz_nsgo_fake-[0-9a-f]{16}_bundle\.go`).Match(data) {
 		t.Fatalf("the overlay %s, %v", data, err)
 	}
 	if len(*requests) != 1 {
@@ -161,6 +162,7 @@ func TestPluginBuildAddsFilesTagsAndLinkerFlags(t *testing.T) {
 		want    string
 	}{
 		{toolplugin.Response{Files: []toolplugin.File{{Name: "../main.go"}}}, "", `"../main.go" is not a Go file's name`},
+		{toolplugin.Response{Files: []toolplugin.File{{Name: "a.go", Content: "package main\n"}, {Name: "a.go", Content: "package main\n\n"}}}, "", "plugin fake: gave a.go twice"},
 		{toolplugin.Response{}, "no entry App.fake", "plugin fake: no entry App.fake"},
 	} {
 		ctx, _ := fakePlugins(t, func(toolplugin.Request) (toolplugin.Response, string) { return c.resp, c.failure })
@@ -169,6 +171,30 @@ func TestPluginBuildAddsFilesTagsAndLinkerFlags(t *testing.T) {
 			t.Errorf("goBuildCommand = %v, want %q", err, c.want)
 		}
 	}
+}
+
+// A plugin's files for two targets may differ in their imports alone, with one size and modification time.
+func TestPluginFilesStayApart(t *testing.T) {
+	imports := []string{"io", "os"}
+	var calls int
+	ctx, _ := fakePlugins(t, func(toolplugin.Request) (toolplugin.Response, string) {
+		file := toolplugin.File{Name: "bundle.go", Content: "package main\n\nimport _ \"" + imports[calls] + "\"\n"}
+		calls++
+		return toolplugin.Response{Files: []toolplugin.File{file}}, ""
+	})
+	p, err := load(pluginApp(t, "", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var overlays []map[string]string
+	for range imports {
+		files, _, _, err := p.pluginBuild(ctx, nil, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		overlays = append(overlays, files)
+	}
+	checkOverlayImports(t, p, overlays, []string{"[io]", "[os]"})
 }
 
 func TestPluginTestsRunAnEntry(t *testing.T) {
@@ -185,7 +211,7 @@ func TestPluginTestsRunAnEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	files, tests, err := p.pluginTests(ctx)
-	if err != nil || !slices.Equal(tests, []string{"TestSteps"}) || files["zz_nsgo_fake_steps_test.go"] == "" {
+	if err != nil || !slices.Equal(tests, []string{"TestSteps"}) || len(files) != 1 {
 		t.Fatalf("pluginTests = %v, %q, %v", files, tests, err)
 	}
 	if got := testsPattern(tests); got != "^(TestSteps)$" {

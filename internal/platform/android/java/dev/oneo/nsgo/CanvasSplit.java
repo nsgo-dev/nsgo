@@ -194,6 +194,7 @@ final class CanvasSplit {
                         break;
                     case Protocol.DRAW_LINE_CAP:
                     case Protocol.DRAW_LINE_JOIN:
+                    case Protocol.DRAW_DITHER:
                         skip(b, 1);
                         break;
                     case Protocol.DRAW_LINE_DASH: {

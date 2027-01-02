@@ -5,6 +5,7 @@ package ios
 import (
 	"errors"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -100,6 +101,7 @@ type embedState struct {
 	onError, onOpenURL      objc.ID
 	onStopped               objc.ID
 	fontScale               float64
+	backgroundAudio         embeddedBackgroundAudio
 	// hostStyle is the overrideUserInterfaceStyle the host set, which an
 	// appearance the app forces hides; handlers are the host's blocks,
 	// factories its components'.
@@ -116,6 +118,30 @@ func embedded(self objc.ID) *surface {
 		return v.surface
 	}
 	return nil
+}
+
+// backgroundAudioDeclared reports whether the host bundle declares
+// UIBackgroundModes containing "audio" on iOS; Mac Catalyst runs on macOS
+// where apps are not suspended in the background and declare no
+// UIBackgroundModes. A variable so native tests can cover both cases.
+var backgroundAudioDeclared = defaultBackgroundAudioDeclared
+
+func defaultBackgroundAudioDeclared() bool {
+	if runtime.GOOS != "ios" {
+		return true
+	}
+	modes := objc.ID(apple.Class("NSBundle")).Send(sel("mainBundle")).Send(sel("objectForInfoDictionaryKey:"), apple.NSString("UIBackgroundModes"))
+	return modes != 0 && objc.Send[bool](modes, sel("isKindOfClass:"), apple.Class("NSArray")) &&
+		objc.Send[bool](modes, sel("containsObject:"), apple.NSString("audio"))
+}
+
+// shouldPauseAudioOnBackground reports whether entering the background pauses
+// long audio players on s.
+func (s *surface) shouldPauseAudioOnBackground() bool {
+	if !s.embedded || s.embed == nil || !s.embed.backgroundAudio.enabled {
+		return true
+	}
+	return shouldPauseAudioOnBackground(true, true, backgroundAudioDeclared())
 }
 
 // keep replaces *slot with a copy of o, retained, releasing the old one.
@@ -237,6 +263,29 @@ func embedMethods() []objc.MethodDef {
 		{Cmd: sel("setOnStopped:"), Fn: setter(func(e *embedState) *objc.ID { return &e.onStopped }, nil)},
 		{Cmd: sel("onOpenURL"), Fn: getter(func(e *embedState) objc.ID { return e.onOpenURL })},
 		{Cmd: sel("setOnOpenURL:"), Fn: setter(func(e *embedState) *objc.ID { return &e.onOpenURL }, (*surface).routeURLs)},
+		{Cmd: sel("backgroundAudioPlaybackEnabled"), Fn: func(self objc.ID, _ objc.SEL) bool {
+			if s := embedded(self); s != nil {
+				return s.embed.backgroundAudio.enabled
+			}
+			return false
+		}},
+		{Cmd: sel("setBackgroundAudioPlaybackEnabled:"), Fn: func(self objc.ID, _ objc.SEL, enabled bool) {
+			s := embedded(self)
+			if s == nil {
+				return
+			}
+			declared := true
+			if enabled {
+				declared = backgroundAudioDeclared()
+			}
+			pauseNow, warnMissingMode := s.embed.backgroundAudio.set(enabled, declared, appLifecycle())
+			if warnMissingMode {
+				logging.Warnf("nsgo: NSGoView backgroundAudioPlaybackEnabled requires UIBackgroundModes to include audio")
+			}
+			if pauseNow && s.audio != nil {
+				s.audio.PausePlayers()
+			}
+		}},
 		{Cmd: sel("preferredScreenEdgesDeferringSystemGestures"), Fn: func(self objc.ID, _ objc.SEL) uint {
 			if s := embedded(self); s != nil {
 				return uint(s.gestureEdges)

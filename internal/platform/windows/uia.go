@@ -25,13 +25,17 @@ import (
 // UseComThreading they are called on the window's thread.
 //
 // Which views are elements: texts, labelled images, fields, views that
-// take presses, labelled views and every view with a Role; other views
-// are flattened, their elements becoming children of the nearest element
-// above. ElementsHidden and hidden views hide a subtree, Accessible No
-// only the view. Buttons, links, checkboxes and other controls, and
-// Accessible Yes views, group their content as iOS and Android do: texts
-// and images inside them name them and are no elements of their own. A
-// canvas's named parts are its children.
+// take presses, labelled views, every view with a Role and live web views;
+// other views are flattened, their elements becoming children of the
+// nearest element above. ElementsHidden and hidden views hide a subtree,
+// Accessible No only the view. Buttons, links, checkboxes and other
+// controls, and Accessible Yes views, group their content as iOS and
+// Android do: texts and images inside them name them and are no elements
+// of their own. A canvas's named parts are its children. A web view's
+// WebView2 host window (found through ICoreWebView2CompositionController2's
+// AutomationProvider) is reparented at its view through
+// IRawElementProviderHwndOverride so assistive technology traverses into
+// and out of the page in tree order.
 //
 // While an alert or the camera's card shows, which the window draws rather than a view, the root holds only that: a dialog with its message, an alert's text field and its buttons (uiadialog.go).
 //
@@ -55,6 +59,7 @@ var (
 	iidRawElementProviderSimple2           = parseGUID("a0a839a9-8da1-4a82-806a-8e0d44e79f56")
 	iidRawElementProviderFragment          = parseGUID("f7063da8-8359-439c-9297-bbc5299a7d87")
 	iidRawElementProviderFragRoot          = parseGUID("620ce2a5-ab8f-40a9-86cb-de3c75599b58")
+	iidRawElementProviderHwndOverride      = parseGUID("1d5df27c-8947-4425-b8d9-79787bb460b8")
 	iidInvokeProvider                      = parseGUID("54fcb24b-e18e-47a2-b4d3-eccbe77599a2")
 	iidToggleProvider                      = parseGUID("56d00bd0-c4f4-433c-a836-1a52a57e0892")
 	iidRangeValueProvider                  = parseGUID("36dc7aef-33e6-4691-afe1-2be7274b3d33")
@@ -72,6 +77,7 @@ const (
 	uiaElementGone      = 0x80040201 // UIA_E_ELEMENTNOTAVAILABLE
 	uiaInvalidOperation = 0x80131509 // UIA_E_INVALIDOPERATION
 	providerServer      = 0x2        // ProviderOptions_ServerSideProvider
+	providerOverride    = 0x8        // ProviderOptions_OverrideProvider
 	providerComThread   = 0x20       // ProviderOptions_UseComThreading
 
 	vtEmpty   = 0
@@ -113,6 +119,7 @@ const (
 	propOrientation           = 30023
 	propItemStatus            = 30026
 	propIsPassword            = 30019
+	propNativeWindowHandle    = 30020
 	propLabeledBy             = 30018
 	propLiveSetting           = 30135
 	propPositionInSet         = 30152
@@ -160,6 +167,7 @@ const (
 	ctPane        = 50033
 
 	eventFocusChanged     = 20005
+	eventElementSelected  = 20012
 	eventLiveRegionChange = 20024
 	structureInvalidated  = 2 // StructureChangeType_ChildrenInvalidated
 	uiaAppendRuntimeID    = 3
@@ -203,7 +211,7 @@ type uiaIface struct {
 // uiaElement is one provider: the window and the view, or a canvas's
 // part of it (part 1 is the first), a dialog the window draws or a part of it, or the root (no view and no dialog).
 type uiaElement struct {
-	simple, simple2, fragment, root, invoke, toggle, rangeValue, expand, selection, selectionProvider, value, text uiaIface
+	simple, simple2, fragment, root, hwndOverride, invoke, toggle, rangeValue, expand, selection, selectionProvider, value, text uiaIface
 
 	refs         atomic.Int32
 	disconnected atomic.Bool
@@ -274,7 +282,7 @@ func (e *uiaElement) setVtbls() {
 	for _, f := range []struct {
 		i    *uiaIface
 		vtbl *[16]uintptr
-	}{{&e.simple, &uiaSimpleVtbl}, {&e.simple2, &uiaSimple2Vtbl}, {&e.fragment, &uiaFragmentVtbl}, {&e.root, &uiaRootVtbl},
+	}{{&e.simple, &uiaSimpleVtbl}, {&e.simple2, &uiaSimple2Vtbl}, {&e.fragment, &uiaFragmentVtbl}, {&e.root, &uiaRootVtbl}, {&e.hwndOverride, &uiaHwndOverrideVtbl},
 		{&e.invoke, &uiaInvokeVtbl}, {&e.toggle, &uiaToggleVtbl}, {&e.rangeValue, &uiaRangeVtbl},
 		{&e.expand, &uiaExpandVtbl}, {&e.selection, &uiaSelectionVtbl}, {&e.selectionProvider, &uiaSelectionProviderVtbl}, {&e.value, &uiaValueVtbl}, {&e.text, &uiaTextVtbl}} {
 		f.i.vtbl, f.i.el = f.vtbl, e
@@ -286,6 +294,7 @@ func (w *window) getObject(wParam, lParam uintptr) (uintptr, bool) {
 	if int32(lParam) != uiaRootObjectID || uiaReturnRawElementProvider.Find() != nil {
 		return 0, false
 	}
+	w.checkScreenReaderOnObject()
 	root := w.element(0, 0)
 	r, _, _ := uiaReturnRawElementProvider.Call(w.hwnd, wParam, lParam, uintptr(unsafe.Pointer(&root.simple)))
 	runtime.KeepAlive(root)
@@ -337,6 +346,10 @@ func uiaQueryInterface(i *uiaIface, iid *guid, out *unsafe.Pointer) uintptr {
 	case iidRawElementProviderFragRoot:
 		if e.isRoot() {
 			to = &e.root
+		}
+	case iidRawElementProviderHwndOverride:
+		if e.isRoot() {
+			to = &e.hwndOverride
 		}
 	default:
 		if p := e.pattern(*iid); p != nil {
@@ -522,8 +535,20 @@ func isElement(v *view) bool {
 		return v.plain != ""
 	case v.kind == driver.KindCanvas:
 		return len(v.canvasNodes()) > 0
+	case v.kind == driver.KindWeb:
+		return webUIAHWND(v) != 0
 	}
 	return false
+}
+
+func webUIAHWND(v *view) uintptr {
+	if v == nil || v.kind != driver.KindWeb {
+		return 0
+	}
+	if wh := webViews.Load(); wh != nil && wh.uiaHWND != nil {
+		return wh.uiaHWND(v)
+	}
+	return 0
 }
 
 // hidesSubtree reports whether v and what is inside are no elements.
@@ -610,6 +635,8 @@ func (e *uiaElement) spec(v *view) uiaSpec {
 		s.control = ctImage
 	case v.kind == driver.KindCanvas:
 		s.control = ctImage
+	case v.kind == driver.KindWeb:
+		s.control = ctPane
 	default:
 		s.control = ctGroup
 	}
@@ -650,7 +677,12 @@ func (e *uiaElement) spec(v *view) uiaSpec {
 	s.selectable = p.SelectionItem || p.Role == driver.RoleTab || p.Role == driver.RoleRadio || p.Role == driver.RoleOption || p.Selected
 	s.selected = p.Selected || p.Role == driver.RoleRadio && p.Checked
 	if e.w != nil {
-		s.focusable, s.focused = e.w.focusableView(v), e.w.focusedView() == v
+		if active := e.w.activeRowFocus(); active != nil {
+			s.focusable = e.w.focusableView(v) || v == active
+			s.focused = v == active
+		} else {
+			s.focusable, s.focused = e.w.focusableView(v), e.w.focusedView() == v
+		}
 	}
 	if in := v.field; in != nil {
 		s.focusable, s.focused, s.password = true, in.focused, in.masked()
@@ -840,7 +872,11 @@ func (w *window) screenRect(b driver.Bounds) uiaRect {
 // IRawElementProviderSimple.
 
 func uiaProviderOptions(i *uiaIface, out *int32) uintptr {
-	*out = providerServer | providerComThread
+	opts := int32(providerServer | providerComThread)
+	if v, ok := i.el.alive(); ok && v != nil && i.el.part == 0 && webUIAHWND(v) != 0 {
+		opts |= providerOverride
+	}
+	*out = opts
 	return sOK
 }
 
@@ -864,6 +900,17 @@ func uiaGetPropertyValue(i *uiaIface, id uintptr, out *variant) uintptr {
 	}
 	if e.isRoot() {
 		return sOK // the root's are the host provider's: the window's
+	}
+	if v != nil && e.part == 0 && webUIAHWND(v) != 0 && !e.w.uiaViewExposed(v) {
+		// Keep a hidden or modal-covered WebView2 host window out of the control
+		// and content trees so UIA does not fall back to listing it raw under the window.
+		switch id {
+		case propIsControlElement, propIsContentElement:
+			out.setBool(false)
+		case propIsOffscreen:
+			out.setBool(true)
+		}
+		return sOK
 	}
 	s := e.spec(v)
 	switch id {
@@ -978,11 +1025,63 @@ func uiaGetPropertyValue(i *uiaIface, id uintptr, out *variant) uintptr {
 
 func uiaHostProvider(i *uiaIface, out *uintptr) uintptr {
 	*out = 0
-	if !i.el.isRoot() {
+	if i.el.isRoot() {
+		r, _, _ := uiaHostProviderFromHwnd.Call(i.el.w.hwnd, uintptr(unsafe.Pointer(out)))
+		return r
+	}
+	if v, ok := i.el.alive(); ok && v != nil && i.el.part == 0 {
+		if hwnd := webUIAHWND(v); hwnd != 0 {
+			r, _, _ := uiaHostProviderFromHwnd.Call(hwnd, uintptr(unsafe.Pointer(out)))
+			return r
+		}
+	}
+	return sOK
+}
+
+// IRawElementProviderHwndOverride.
+
+// uiaGetOverrideProviderForHwnd reparents a WebView2 host window under the view's
+// position in the UI Automation tree so assistive technology traverses into and
+// out of the web page in document order. When the view is hidden or covered by a
+// modal or drawn dialog, it still returns the view's provider detached from the
+// tree so UIA does not fall back to exposing the raw child HWND directly under
+// the window.
+func uiaGetOverrideProviderForHwnd(i *uiaIface, hwnd uintptr, out *unsafe.Pointer) uintptr {
+	*out = nil
+	e := i.el
+	if !e.isRoot() || hwnd == 0 {
 		return sOK
 	}
-	r, _, _ := uiaHostProviderFromHwnd.Call(i.el.w.hwnd, uintptr(unsafe.Pointer(out)))
-	return r
+	if _, ok := e.alive(); !ok {
+		return uiaElementGone
+	}
+	wh := webViews.Load()
+	if wh == nil || wh.uiaForHWND == nil {
+		return sOK
+	}
+	v := wh.uiaForHWND(e.w, hwnd)
+	if v == nil {
+		return sOK
+	}
+	el := e.w.element(v.id, 0)
+	el.addRef()
+	*out = unsafe.Pointer(&el.simple)
+	return sOK
+}
+
+// uiaViewExposed reports whether v is currently part of the window's UIA tree
+// (not hidden, not under a drawn dialog, and not covered by a modal).
+func (w *window) uiaViewExposed(v *view) bool {
+	if v == nil || v.deleted || w.drawnDialog() != nil || !isElement(v) {
+		return false
+	}
+	covered := w.modalCovers()
+	for p := v; p != nil; p = p.parent {
+		if hidesSubtree(p) || covered[p] {
+			return false
+		}
+	}
+	return true
 }
 
 // IRawElementProviderSimple2.
@@ -1097,6 +1196,9 @@ func uiaRuntimeID(i *uiaIface, out *uintptr) uintptr {
 	e := i.el
 	if e.isRoot() {
 		return sOK // the host provider's
+	}
+	if v, ok := e.alive(); ok && v != nil && e.part == 0 && webUIAHWND(v) != 0 {
+		return sOK // the reparented WebView2 host provider's
 	}
 	ids := []int32{uiaAppendRuntimeID, int32(e.id), int32(e.part)}
 	if e.dialog != nil {
@@ -1236,6 +1338,12 @@ func uiaGetFocus(i *uiaIface, out *unsafe.Pointer) uintptr {
 			return sOK
 		}
 		w.clearCanvasFocus()
+	}
+	if active := w.activeRowFocus(); active != nil {
+		e := w.element(active.id, 0)
+		e.addRef()
+		*out = unsafe.Pointer(&e.fragment)
+		return sOK
 	}
 	if v := w.focusedView(); v != nil {
 		e := w.element(v.id, 0)
@@ -1652,6 +1760,9 @@ func (w *window) uiaChanged(held []uiaShown) {
 			a.setBool(was.selected)
 			b.setBool(now.selected)
 			h.e.raise(propSelectionItemSelected, &a, &b)
+			if h.e.part > 0 && now.selectable && now.selected {
+				w.uiaElementSelected(h.e)
+			}
 		}
 		if was.level != now.level {
 			var a, b variant
@@ -1801,23 +1912,89 @@ func (v *view) HidesAccess() bool {
 	return hidesSubtree(v) || v.window != nil && v.window.modalCovers()[v]
 }
 
-// uiaFocusChanged tells clients field v took the keyboard focus. Under a dialog the window draws, whose buttons have the keys, they hear of it as the dialog closes (dialogFocusReturned).
-func (w *window) uiaFocusChanged(v *view) {
-	if v == nil || w.drawnDialog() != nil || !uiaListening() {
+// activeRowFocus returns the live active descendant of the focused view when
+// keyboard focus rests on a row-holding container (RoleListbox, RoleTree, etc.)
+// so UIA focus and Narrator follow the active row while keys stay on the container.
+func (w *window) activeRowFocus() *view {
+	v := w.focusedView()
+	if v == nil || v.deleted || v.field != nil || !v.viewProps().Role.HoldsRows() {
+		return nil
+	}
+	if id := v.viewProps().ActiveDescendant; id != 0 {
+		if target := w.view(id); target != nil && !target.deleted && !hidesSubtree(target) {
+			return target
+		}
+	}
+	return nil
+}
+
+// uiaFocusHook and uiaSelectedHook, when set by tests, intercept UIA focus and selection events.
+var (
+	uiaFocusHook    func(provider *uiaElement)
+	uiaSelectedHook func(provider *uiaElement)
+)
+
+func (w *window) uiaRaiseFocus(e *uiaElement) {
+	if e == nil || w.drawnDialog() != nil {
 		return
 	}
-	e := w.element(v.id, 0)
+	if uiaFocusHook != nil {
+		uiaFocusHook(e)
+		return
+	}
+	if !uiaListening() {
+		return
+	}
 	uiaRaiseAutomationEvent.Call(uintptr(unsafe.Pointer(&e.simple)), eventFocusChanged)
+}
+
+func (w *window) uiaElementSelected(e *uiaElement) {
+	if e == nil || w.drawnDialog() != nil {
+		return
+	}
+	if uiaSelectedHook != nil {
+		uiaSelectedHook(e)
+		return
+	}
+	if !uiaListening() {
+		return
+	}
+	uiaRaiseAutomationEvent.Call(uintptr(unsafe.Pointer(&e.simple)), eventElementSelected)
+}
+
+// uiaFocusChanged tells clients field v took the keyboard focus. Under a dialog the window draws, whose buttons have the keys, they hear of it as the dialog closes (dialogFocusReturned).
+func (w *window) uiaFocusChanged(v *view) {
+	if v == nil || w.drawnDialog() != nil {
+		return
+	}
+	target := v
+	if active := w.activeRowFocus(); active != nil && v == w.focusedView() {
+		target = active
+	}
+	w.uiaRaiseFocus(w.element(target.id, 0))
 }
 
 // uiaNotifyHook, when set by tests, intercepts active-descendant UIA notification events.
 var uiaNotifyHook func(provider *uiaElement, text, activity string)
 
-// uiaAnnounceActiveDescendant announces a newly active option from its own UIA
-// provider with NotificationProcessing_MostRecent so rapid arrowing speaks the
-// latest option without moving keyboard focus or changing committed selection.
+// uiaAnnounceActiveDescendant updates UIA clients when ViewProps.ActiveDescendant changes.
+// A focused row-holding container (RoleListbox, RoleTree, etc.) moves UIA focus to the
+// active row (or back to the container when cleared) so Narrator follows it while keyboard
+// input stays on the container; other controls announce the newly active option from its
+// provider with NotificationProcessing_MostRecent without moving focus.
 func (w *window) uiaAnnounceActiveDescendant(v *view, batchAnnounced map[string]bool) {
-	if v == nil || v.deleted || v.viewProps().ActiveDescendant == 0 {
+	if v == nil || v.deleted {
+		return
+	}
+	if v == w.focusedView() && v.field == nil && v.viewProps().Role.HoldsRows() {
+		if active := w.activeRowFocus(); active != nil {
+			w.uiaRaiseFocus(w.element(active.id, 0))
+		} else {
+			w.uiaRaiseFocus(w.element(v.id, 0))
+		}
+		return
+	}
+	if v.viewProps().ActiveDescendant == 0 {
 		return
 	}
 	target := w.view(v.viewProps().ActiveDescendant)

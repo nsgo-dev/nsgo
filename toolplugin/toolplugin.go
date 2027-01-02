@@ -73,7 +73,7 @@ type Request struct {
 
 // Response is what a plugin answers a hook with; each hook reads the fields its comment names.
 type Response struct {
-	// Files are Go files added to the package through go's -overlay: the main package's for Build, the package under test's for Test. A name is a file's base name, which nsgo prefixes with zz_nsgo_ and the plugin's name so it replaces none of the package's own.
+	// Files are Go files added to the package through go's -overlay: the main package's for Build, the package under test's for Test. A name is a file's base name, which nsgo prefixes with zz_nsgo_, the plugin's name and a hash of the content, so it replaces none of the package's own and no other build's file passes for it in go's package index.
 	Files []File `json:"files,omitempty"`
 	// Tags and LDFlags are added to the build's.
 	Tags    []string `json:"tags,omitempty"`

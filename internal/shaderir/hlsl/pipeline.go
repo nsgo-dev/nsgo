@@ -2,7 +2,6 @@ package hlsl
 
 import (
 	"fmt"
-	"go/constant"
 	"slices"
 	"strconv"
 	"strings"
@@ -91,23 +90,32 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		// DXR 1.1's RayQuery needs Direct3D 12; Direct3D 11's HLSL has none.
 		return PipelineSource{}, fmt.Errorf("hlsl: ray queries are not supported on Direct3D 11")
 	}
-	// Every storage buffer uses a raw byte-address view (ByteAddressBuffer / RWByteAddressBuffer)
-	// so one D3D11 buffer can be bound as storage, vertex, index, and indirect-argument buffer
-	// across shaders with different WGSL element types and exact WGSL byte offsets.
+	p = p.WithoutDeadCode()
+	// Storage buffers use raw byte-address views (ByteAddressBuffer / RWByteAddressBuffer)
+	// and uniform buffers use uint4 arrays in cbuffers so every buffer read follows exact
+	// WGSL byte offsets without HLSL cbuffer/StructuredBuffer packing divergence.
 	rawBindings := make([]bool, len(p.Bindings))
+	uniformBindings := make([]bool, len(p.Bindings))
 	hasRawBindings := false
+	hasAddrBindings := false
 	for i, b := range p.Bindings {
 		switch b.Kind {
+		case shaderir.BindingUniformBuffer:
+			uniformBindings[i] = true
+			hasAddrBindings = true
 		case shaderir.BindingStorageBufferRead, shaderir.BindingStorageBufferReadWrite:
 			rawBindings[i] = true
 			hasRawBindings = true
+			hasAddrBindings = true
 		}
 	}
 	w := &pipeWriter{
-		p:              p,
-		bindingReg:     make([]uint32, len(p.Bindings)),
-		rawBindings:    rawBindings,
-		hasRawBindings: hasRawBindings,
+		p:               p,
+		bindingReg:      make([]uint32, len(p.Bindings)),
+		rawBindings:     rawBindings,
+		uniformBindings: uniformBindings,
+		hasRawBindings:  hasRawBindings,
+		hasAddrBindings: hasAddrBindings,
 	}
 	if len(p.Funcs) > 0 {
 		w.funcsByIndex = make(map[int]*shaderir.Func, len(p.Funcs))
@@ -119,7 +127,6 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 	for i, b := range p.Bindings {
 		switch b.Kind {
 		case shaderir.BindingUniformBuffer:
-			w.typeStr(b.Type)
 			w.bindingReg[i] = bReg
 			w.regs = append(w.regs, RegisterBinding{Group: b.Group, Binding: b.Binding, Kind: b.Kind, Register: bReg})
 			bReg++
@@ -235,7 +242,11 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		typesBuf.WriteString("struct ")
 		typesBuf.WriteString(name)
 		typesBuf.WriteString(" {\n")
-		w.writePaddedStructFields(&typesBuf, st)
+		for j, field := range st.Sub {
+			typesBuf.WriteByte('\t')
+			w.writeDeclVarPrefix(&typesBuf, field, "M", j)
+			typesBuf.WriteString(";\n")
+		}
 		typesBuf.WriteString("};\n\n")
 		if w.needStructCtor[name] {
 			typesBuf.WriteString(name)
@@ -319,6 +330,16 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 				continue
 			}
 			fmt.Fprintf(&headerBuf, "uint __len_B%d(uint base, uint stride) { uint size; B%d.GetDimensions(size); return (max(size, base) - base) / stride; }\n", i, i)
+		}
+	}
+	if len(w.cbLoad1Helpers) > 0 || len(w.cbLoad2Helpers) > 0 {
+		for i := range p.Bindings {
+			if w.cbLoad1Helpers[i] {
+				fmt.Fprintf(&headerBuf, "uint __cb_load1_B%d(uint at) { uint4 v = B%d[at >> 4u]; uint c = (at >> 2u) & 3u; return c == 0u ? v.x : (c == 1u ? v.y : (c == 2u ? v.z : v.w)); }\n", i, i)
+			}
+			if w.cbLoad2Helpers[i] {
+				fmt.Fprintf(&headerBuf, "uint2 __cb_load2_B%d(uint at) { uint4 v = B%d[at >> 4u]; return ((at & 8u) != 0u) ? v.zw : v.xy; }\n", i, i)
+			}
 		}
 	}
 	if w.storageFuncsBuf.Len() > 0 {
@@ -432,13 +453,16 @@ func (w *pipeWriter) writeDeclareBindings(out *strings.Builder, regs []uint32) {
 		reg := regs[i]
 		switch b.Kind {
 		case shaderir.BindingUniformBuffer:
+			regs16 := max((hlslUniformByteSize(b.Type)+15)/16, 1)
 			out.WriteString("cbuffer CB")
 			writeInt(out, i)
 			out.WriteString(" : register(b")
 			writeUint(out, uint64(reg))
-			out.WriteString(") {\n\t")
-			w.writeDeclVarPrefix(out, b.Type, "B", i)
-			out.WriteString(";\n};\n")
+			out.WriteString(") {\n\tuint4 B")
+			writeInt(out, i)
+			out.WriteByte('[')
+			writeInt(out, regs16)
+			out.WriteString("];\n};\n")
 		case shaderir.BindingStorageBufferRead:
 			out.WriteString("ByteAddressBuffer B")
 			writeInt(out, i)
@@ -484,44 +508,12 @@ func (w *pipeWriter) writeDeclareBindings(out *strings.Builder, regs []uint32) {
 	}
 }
 
-// writePaddedStructFields writes HLSL struct fields with the offsets and stride
-// used by WGSL storage and uniform buffers directly to out.
-func (w *pipeWriter) writePaddedStructFields(out *strings.Builder, t shaderir.Type) {
-	cursor := 0
-	pad := 0
-	for i, field := range t.Sub {
-		offset := t.StorageStructFieldOffset(i)
-		for cursor < offset {
-			out.WriteString("\tuint __pad")
-			writeInt(out, pad)
-			out.WriteString(";\n")
-			pad++
-			cursor += 4
-		}
-		out.WriteByte('\t')
-		w.writeDeclVarPrefix(out, field, "M", i)
-		out.WriteString(";\n")
-		cursor = offset + hlslCbufferFieldSizeBytes(field)
+func hlslUniformByteSize(t shaderir.Type) int {
+	if t.Main == shaderir.Array {
+		// Reject malformed array types lacking an element type rather than silently sizing to 16 bytes.
+		_ = t.Sub[0]
 	}
-	totalSize := t.StorageSizeBytes()
-	for cursor < totalSize {
-		out.WriteString("\tuint __pad")
-		writeInt(out, pad)
-		out.WriteString(";\n")
-		pad++
-		cursor += 4
-	}
-}
-
-func hlslCbufferFieldSizeBytes(t shaderir.Type) int {
-	switch t.Main {
-	case shaderir.Mat2x3, shaderir.Mat3, shaderir.Mat4x3:
-		// In HLSL column_major cbuffer packing, each float3 column starts on a 16-byte boundary
-		// except the final column only occupies 12 bytes, leaving 4 bytes in its register.
-		return t.StorageSizeBytes() - 4
-	default:
-		return t.StorageSizeBytes()
-	}
+	return t.StorageSizeBytes()
 }
 
 type pipeWriter struct {
@@ -543,8 +535,12 @@ type pipeWriter struct {
 	usesDimStorage       map[string]bool
 	usesDimStorage3D     map[string]bool
 	lenHelpers           map[int]bool
+	cbLoad1Helpers       map[int]bool
+	cbLoad2Helpers       map[int]bool
 	rawBindings          []bool
+	uniformBindings      []bool
 	hasRawBindings       bool
+	hasAddrBindings      bool
 	storageHelpers       map[storageHelperKey]string
 	storageFuncsBuf      strings.Builder
 	storageErr           error
@@ -747,6 +743,20 @@ func (w *pipeWriter) markLenHelper(binding int) {
 		w.lenHelpers = map[int]bool{}
 	}
 	w.lenHelpers[binding] = true
+}
+
+func (w *pipeWriter) markCBLoad1(binding int) {
+	if w.cbLoad1Helpers == nil {
+		w.cbLoad1Helpers = map[int]bool{}
+	}
+	w.cbLoad1Helpers[binding] = true
+}
+
+func (w *pipeWriter) markCBLoad2(binding int) {
+	if w.cbLoad2Helpers == nil {
+		w.cbLoad2Helpers = map[int]bool{}
+	}
+	w.cbLoad2Helpers[binding] = true
 }
 
 func (w *pipeWriter) markDimStorage(elem string, is3D bool) {
@@ -1454,26 +1464,27 @@ func (w *pipeWriter) emitMatrixAssignExpr(indent string, lhs shaderir.Expr, rhsE
 	return nil, false
 }
 
-func writeHLSLConstLit(out *strings.Builder, c constant.Value, unsigned bool) {
+func writeHLSLConstLit(out *strings.Builder, c shaderir.Const, unsigned bool) {
 	switch c.Kind() {
-	case constant.Bool:
-		if constant.BoolVal(c) {
+	case shaderir.ConstBool:
+		if c.Bool() {
 			out.WriteString("true")
 		} else {
 			out.WriteString("false")
 		}
-	case constant.Int:
+	case shaderir.ConstInt:
 		var buf [24]byte
 		if unsigned {
-			v, _ := constant.Uint64Val(c)
-			out.Write(strconv.AppendUint(buf[:0], v, 10))
+			// A loop steps a uint down by a negative constant, which wraps.
+			v, _ := c.Uint64()
+			out.Write(strconv.AppendUint(buf[:0], uint64(uint32(v)), 10))
 			out.WriteByte('u')
 		} else {
-			v, _ := constant.Int64Val(c)
+			v, _ := c.Int64()
 			out.Write(strconv.AppendInt(buf[:0], v, 10))
 		}
-	case constant.Float:
-		f, _ := constant.Float64Val(c)
+	case shaderir.ConstFloat:
+		f := c.Float64()
 		var buf [48]byte
 		b := strconv.AppendFloat(buf[:0], f, 'g', -1, 64)
 		out.Write(b)
@@ -1725,7 +1736,7 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
 }
 
 func (w *pipeWriter) writeExpr(out *strings.Builder, e *shaderir.Expr, env *blockEnv) {
-	if w.hasRawBindings && (e.Type == shaderir.BindingVariable || e.Type == shaderir.FieldSelector || e.Type == shaderir.Index) {
+	if w.hasAddrBindings && (e.Type == shaderir.BindingVariable || e.Type == shaderir.FieldSelector || e.Type == shaderir.Index) {
 		if ref, ok := w.storageRef(*e, env); ok {
 			w.writeStorageLoad(out, ref)
 			return
@@ -1887,7 +1898,7 @@ func (w *pipeWriter) writeExpr(out *strings.Builder, e *shaderir.Expr, env *bloc
 		callee := &e.Exprs[0]
 		if callee.BuiltinFunc == shaderir.ArrayLength && len(e.Exprs) > 1 {
 			array := e.Exprs[1]
-			if ref, ok := w.storageRef(array, env); ok && ref.typ.Main == shaderir.Array && len(ref.typ.Sub) > 0 {
+			if ref, ok := w.storageRef(array, env); ok && !ref.uniform && ref.typ.Main == shaderir.Array && len(ref.typ.Sub) > 0 {
 				w.markLenHelper(ref.binding)
 				out.WriteString("__len_B")
 				writeInt(out, ref.binding)
@@ -2374,7 +2385,7 @@ func (w *pipeWriter) emitAtomicToRawStorage(indent string, lhsExpr, call shaderi
 }
 
 func (w *pipeWriter) emitAtomicStmt(indent, lhs string, call shaderir.Expr, env *blockEnv) []string {
-	if ref, ok := w.storageRef(call.Exprs[1], env); ok {
+	if ref, ok := w.storageRef(call.Exprs[1], env); ok && !ref.uniform {
 		return w.emitRawAtomicStmt(indent, lhs, ref, call, env)
 	}
 	fn := call.Exprs[0].BuiltinFunc
@@ -2610,22 +2621,22 @@ func (w *pipeWriter) texType(e shaderir.Expr) shaderir.BasicType {
 	return shaderir.Texture2D
 }
 
-func hlslConstLit(c constant.Value, unsigned bool) string {
+func hlslConstLit(c shaderir.Const, unsigned bool) string {
 	switch c.Kind() {
-	case constant.Bool:
-		if constant.BoolVal(c) {
+	case shaderir.ConstBool:
+		if c.Bool() {
 			return "true"
 		}
 		return "false"
-	case constant.Int:
+	case shaderir.ConstInt:
 		if unsigned {
-			v, _ := constant.Uint64Val(c)
+			v, _ := c.Uint64()
 			return strconv.FormatUint(v, 10) + "u"
 		}
-		v, _ := constant.Int64Val(c)
+		v, _ := c.Int64()
 		return strconv.FormatInt(v, 10)
-	case constant.Float:
-		f, _ := constant.Float64Val(c)
+	case shaderir.ConstFloat:
+		f := c.Float64()
 		s := strconv.FormatFloat(f, 'g', -1, 64)
 		if !strings.ContainsAny(s, ".eE") {
 			s += ".0"

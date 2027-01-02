@@ -54,7 +54,7 @@ func Check(cx *core.Scope) {
 // newer version, as the platforms' scheduled checks do.
 func CheckInBackground(cx *core.Scope) { check(cx, true, nil) }
 
-// CheckDaily's schedule: day is how long it leaves between its checks unless nsgo.yaml's updates.interval says otherwise, and retry how long after a check that failed.
+// CheckDaily's schedule: day is how long it leaves between its checks unless nsgo.yaml's updates.interval says otherwise, and retry how long after a check that failed, unless that interval is shorter.
 const (
 	day   = 24 * time.Hour
 	retry = time.Hour
@@ -64,7 +64,7 @@ const (
 // a partition of the app's storage, which the app's own Storage neither
 // lists nor clears.
 
-// CheckDaily checks in the background, as CheckInBackground does, unless it has within the last day, or nsgo.yaml's updates.interval, so a newer version is offered once a day rather than at every start. On Linux, direct Windows, macOS and Android, and Apple App Store builds nsgo.Run calls CheckDaily as the app starts and as the user comes back to it when nsgo.yaml's updates.automatic is on. A check that failed, as one offline does, is tried again an hour later.
+// CheckDaily checks in the background, as CheckInBackground does, unless it has within the last day, or nsgo.yaml's updates.interval, so a newer version is offered once a day rather than at every start. On Linux, direct Windows, macOS and Android, and Apple App Store builds nsgo.Run calls CheckDaily as the app starts and as the user comes back to it when nsgo.yaml's updates.automatic is on. A check that failed, as one offline does, is tried again an hour later, or after the interval when that is shorter.
 func CheckDaily(cx *core.Scope) {
 	if !Status(cx).AutomaticChecks {
 		return
@@ -106,8 +106,8 @@ func CheckDaily(cx *core.Scope) {
 	}
 	check(cx, true, func(u Update) {
 		if u.Err != nil {
-			// Due again after retry rather than a day.
-			keep(now.Add(retry - interval))
+			// Due again after retry rather than a day. A time ahead of now would count as a clock set back, and be due at once.
+			keep(now.Add(min(retry, interval) - interval))
 		}
 	})
 }

@@ -1,7 +1,6 @@
-//go:build !nsgodev
+//go:build !nsgodev && !ios && !android
 
 package main
 
-// statsBuild is whether this build reports the gallery's use: not one of
-// nsgo dev's.
+// Usage reporting is excluded from Android, iOS and development builds.
 const statsBuild = true

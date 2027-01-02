@@ -42,7 +42,7 @@ cx.WriteClipboardFiles([]string{exported}, func(err error) {
 })
 ```
 
-- En macOS y Windows, `ReadClipboardItems` y `WriteClipboardItems` guardan y restauran todos los formatos del portapapeles; `ClipboardChangeCount` detecta una copia nueva.
+- En macOS, Windows y Linux, `ReadClipboardItems` y `WriteClipboardItems` guardan y restauran todos los formatos del portapapeles; `ClipboardChangeCount` detecta una copia nueva.
 
 ## Abrir enlaces y archivos
 

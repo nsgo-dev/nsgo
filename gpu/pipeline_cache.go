@@ -25,7 +25,7 @@ const (
 	// pipelineCacheTranslatorVersion is bumped whenever a shader translator changes
 	// its emitted backend source or metadata so persisted caches never serve stale
 	// pre-fix artifacts across upgrades.
-	pipelineCacheTranslatorVersion = 9
+	pipelineCacheTranslatorVersion = 11
 )
 
 var (
@@ -209,6 +209,14 @@ func (c *PipelineCache) Clear() error {
 		}
 	}
 	return nil
+}
+
+// driverBlobs is where a backend keeps its compiled pipelines, nil without a folder. A cache in memory ends with the process, which has those pipelines already, and making a blob is not free: macOS starts a program for each Metal binary archive and leaves a folder behind.
+func (c *PipelineCache) driverBlobs() driver.GPUPipelineBlobCache {
+	if c == nil || c.Dir() == "" {
+		return nil
+	}
+	return c
 }
 
 // PutBackendBlob persists an opaque backend-native compiled pipeline cache blob (for example a Metal binary archive, Vulkan VkPipelineCache, or D3D11/12 PSO library) associated with key and backend name (e.g. "metal", "vulkan", "d3d11").

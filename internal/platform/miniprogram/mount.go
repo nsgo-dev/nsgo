@@ -158,6 +158,8 @@ type view struct {
 	// transition is what the page last heard moves the frame, and transitionEnd when that is over; nil when the frame moves at once.
 	transition    *driver.LayoutTransition
 	transitionEnd time.Time
+	// layoutMotion is an in-flight physics LayoutSpring moving v's frame on the frame clock; nil while v's frame is at rest or driven by a timed CSS transition.
+	layoutMotion *driver.LayoutMotion
 	// style, props and scroll are the batch's, shared rather than copied;
 	// nil stands for the zero value (viewStyle, viewProps, scrollConfig),
 	// and ownProps copies them before a change in place.
@@ -216,6 +218,15 @@ type view struct {
 	appearScale            bool
 }
 
+// displayFrame returns the frame v currently shows: its live physics spring
+// frame when moving under LayoutSpring, else its committed layout frame.
+func (v *view) displayFrame() driver.Bounds {
+	if v.layoutMotion != nil {
+		return v.layoutMotion.Shown()
+	}
+	return v.frame
+}
+
 // border returns the width of each side of v's border.
 func (v *view) border() driver.Edges {
 	if v.viewStyle().Borders != (driver.Edges{}) {
@@ -254,6 +265,8 @@ type mounter struct {
 	keys    keyState
 	// repaint are canvases whose drawing waits for an image.
 	repaint map[driver.NodeID]bool
+	// layoutMotions holds views currently animating their frames under physics LayoutSpring on the frame clock.
+	layoutMotions map[*view]struct{}
 	// presenting holds modals currently playing their entrance keyframe animation until tick reaches their end and reports EventModalShown.
 	presenting  map[driver.NodeID]modalPresent
 	now         time.Duration
@@ -281,6 +294,20 @@ type mounter struct {
 	wallNow func() time.Time
 	// gl, when set, takes the shader and GPU items a mini game draws through WebGL, and is told of each view deleted; it reports whether it took the item (minigame_gl.go).
 	gl func(v *view, it *driver.MountItem) bool
+	// persistTaps counts mounted scroll views whose KeyboardShouldPersistTaps
+	// is Always or Handled, so text inputs set hold-keyboard in the render layer.
+	persistTaps int
+	// snapping tracks scroll views currently animating to a Go-chosen snap target
+	// so their settling scrollend does not trigger a second snap pass.
+	snapping map[driver.NodeID]bool
+	// tapDismiss tracks a single-finger tap on mini-program pages while a text
+	// input is focused so KeyboardShouldPersistTaps can dismiss or preserve it.
+	tapDismissActive bool
+	tapDismissFinger int
+	tapDismissTarget *view
+	tapDismissStart  driver.Point
+	tapDismissMoved  bool
+	tapDismissLonged bool
 }
 
 type modalPresent struct {
@@ -303,12 +330,16 @@ func newMounter(h host) *mounter {
 }
 
 // answerAlert dispatches an alert's answer once, forgetting the alert so a later native dismissal or duplicate call cannot answer it twice.
-func (m *mounter) answerAlert(id uint32, index int) bool {
-	if _, ok := m.alerts[id]; !ok {
+func (m *mounter) answerAlert(id uint32, index int, text string, shown bool) bool {
+	c, ok := m.alerts[id]
+	if !ok {
 		return false
 	}
 	delete(m.alerts, id)
-	m.h.dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: index})
+	if !shown || c.Input == nil {
+		text, shown = "", false
+	}
+	m.h.dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: index, Text: text, Finished: shown})
 	return true
 }
 
@@ -365,7 +396,7 @@ func (m *mounter) mount(b *driver.MountBatch) {
 		m.flushVideos()
 	}
 	m.flush()
-	if m.animator.Running() {
+	if m.animator.Running() || len(m.layoutMotions) > 0 {
 		m.startTicking()
 	}
 }
@@ -534,14 +565,29 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, detached *dri
 			m.blocking = nil
 		}
 		m.hearOutside(v, false)
+		if v.kind == driver.KindScroll && v.scroll != nil && v.scroll.Behavior.KeyboardShouldPersistTaps != driver.KeyboardTapsNever {
+			m.updatePersistTaps(-1)
+		}
+		delete(m.snapping, v.id)
+		if m.tapDismissTarget == v {
+			m.tapDismissActive, m.tapDismissTarget = false, nil
+		}
 		if m.focused == v {
+			wasInput := v.kind == driver.KindInput
 			m.focused = nil
+			if wasInput {
+				m.refreshFocusTouch()
+			}
 		}
 		if m.selArea == v {
 			m.selArea = nil
 		}
 		if m.gl != nil {
 			m.gl(v, it)
+		}
+		if v.layoutMotion != nil {
+			v.layoutMotion = nil
+			delete(m.layoutMotions, v)
 		}
 		m.animator.Forget(v.id)
 		delete(m.repaint, v.id)
@@ -555,45 +601,67 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, detached *dri
 			m.h.dispatch(driver.Event{Kind: driver.EventModalDismissed, ID: v.id})
 		}
 	case driver.ItemFrame:
-		resized := v.frame.Size != it.Frame.Size
+		prevShown := v.displayFrame()
+		wasFramed := v.framed
 		v.frame, v.framed = it.Frame, true
-		if m.emitOps {
-			tr := it.Transition()
-			switch {
-			case tr.End() > 0:
-				v.transition, v.transitionEnd = tr, m.wallNow().Add(tr.End())
-				m.o.op("tr", v.id).str(layoutTransitionCSS(tr))
-			case v.transition != nil && it.Continues() && m.wallNow().Before(v.transitionEnd):
-				// CSS starts a transition over from where the view shows, so it gets the time that is left: on time, though on an easing begun anew.
-				rest := driver.LayoutTransition{Curve: v.transition.Curve, Bezier: v.transition.Bezier, Duration: v.transitionEnd.Sub(m.wallNow())}
-				if rest.Curve == driver.LayoutSpring {
-					// A spring's time comes from its parameters, not Duration; an ease-out has the same curve here (layoutTransitionCSS).
-					rest.Curve = driver.LayoutEaseOut
-				}
-				m.o.op("tr", v.id).str(layoutTransitionCSS(&rest))
-			case v.transition != nil:
+		tr := it.Transition()
+		switch {
+		case tr != nil && tr.Curve == driver.LayoutSpring && !m.reduce && wasFramed:
+			if v.transition != nil {
 				v.transition = nil
-				m.o.op("tr", v.id).str("")
+				if m.emitOps {
+					m.o.op("tr", v.id).str("")
+				}
+			}
+			stamp, _ := m.startTime()
+			if v.layoutMotion != nil {
+				if it.Frame != v.layoutMotion.Target() || *tr != v.layoutMotion.Transition() {
+					v.layoutMotion.Retarget(it.Frame, *tr, stamp)
+				}
+			} else if prevShown != it.Frame {
+				lm := driver.StartLayoutMotion(prevShown, it.Frame, *tr, stamp)
+				v.layoutMotion = &lm
+			}
+			if v.layoutMotion != nil {
+				if v.layoutMotion.Done() {
+					v.layoutMotion = nil
+					delete(m.layoutMotions, v)
+				} else {
+					if m.layoutMotions == nil {
+						m.layoutMotions = map[*view]struct{}{}
+					}
+					m.layoutMotions[v] = struct{}{}
+				}
+			}
+		case tr == nil && it.Continues() && v.layoutMotion != nil:
+			v.layoutMotion.Redirect(it.Frame)
+			if v.layoutMotion.Done() {
+				v.layoutMotion = nil
+				delete(m.layoutMotions, v)
+			}
+		default:
+			if v.layoutMotion != nil {
+				v.layoutMotion = nil
+				delete(m.layoutMotions, v)
+			}
+			if m.emitOps {
+				switch {
+				case tr != nil && tr.Curve != driver.LayoutSpring && tr.End() > 0 && !m.reduce:
+					v.transition, v.transitionEnd = tr, m.wallNow().Add(tr.End())
+					m.o.op("tr", v.id).str(layoutTransitionCSS(tr))
+				case v.transition != nil && it.Continues() && m.wallNow().Before(v.transitionEnd):
+					// CSS starts a transition over from where the view shows, so it gets the time that is left: on time, though on an easing begun anew.
+					rest := driver.LayoutTransition{Curve: v.transition.Curve, Bezier: v.transition.Bezier, Duration: v.transitionEnd.Sub(m.wallNow())}
+					m.o.op("tr", v.id).str(layoutTransitionCSS(&rest))
+				case v.transition != nil:
+					v.transition = nil
+					m.o.op("tr", v.id).str("")
+				}
 			}
 		}
 		m.sendFrame(v)
-		if resized && v.kind == driver.KindScroll && m.scrollChanged != nil {
-			m.scrollChanged(v)
-		}
-		if resized {
-			// Gradients are resolved against the box.
-			if e := v.viewStyle().Effects; e != nil && (len(e.Gradients) > 0 || e.Mask != nil) {
-				m.sendStyle(v)
-			}
-			if v.kind == driver.KindCanvas {
-				m.paint(v)
-			}
-			if v.pixelImage != nil {
-				m.placePixelImage(v)
-			}
-			if v.image != nil && v.viewStyle().TintColor != 0 {
-				m.sendImage(v)
-			}
+		if v.displayFrame().Size != prevShown.Size {
+			m.frameResized(v)
 		}
 	case driver.ItemViewStyle:
 		old := v.border()
@@ -683,7 +751,9 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, detached *dri
 		}
 	case driver.ItemFocus:
 		prev := m.focused
+		wasInput := prev != nil && prev.kind == driver.KindInput
 		m.focused = v
+		nowInput := v.kind == driver.KindInput
 		if m.focusChanged != nil {
 			if prev != nil && prev != v {
 				if prev.kind == driver.KindInput {
@@ -703,11 +773,15 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, detached *dri
 		if m.emitOps {
 			m.o.op("fo", v.id).boolean(true)
 			v.sentFocus = true
+			if wasInput != nowInput {
+				m.refreshFocusTouch()
+			}
 		} else {
 			m.dirty = true
 		}
 	case driver.ItemBlur:
 		wasFocused := m.focused == v
+		wasInput := wasFocused && v.kind == driver.KindInput
 		if wasFocused {
 			m.focused = nil
 		}
@@ -724,6 +798,9 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, detached *dri
 		if m.emitOps {
 			m.o.op("fo", v.id).boolean(false)
 			v.sentFocus = false
+			if wasInput {
+				m.refreshFocusTouch()
+			}
 		} else {
 			m.dirty = true
 		}
@@ -734,19 +811,62 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, detached *dri
 			m.dirty = true
 		}
 	case driver.ItemScrollConfig:
+		oldIn := v.scrollConfig().Behavior.ContentInset
+		oldPersist := v.scroll != nil && v.scroll.Behavior.KeyboardShouldPersistTaps != driver.KeyboardTapsNever
 		v.horizontal = it.Scroll().Horizontal
 		v.scroll = it.Scroll()
+		b := &it.Scroll().Behavior
+		newPersist := b.KeyboardShouldPersistTaps != driver.KeyboardTapsNever
+		if newPersist != oldPersist {
+			if newPersist {
+				m.updatePersistTaps(1)
+			} else {
+				m.updatePersistTaps(-1)
+			}
+		}
 		refreshing := v.refreshing
 		v.refreshable, v.refreshing = it.Scroll().Refreshable, it.Scroll().Refreshing
-		if m.scrollChanged != nil && refreshing != v.refreshing {
+		newIn := b.ContentInset
+		insetChanged := newIn != oldIn
+		if insetChanged {
+			room := driver.Points(0)
+			if !m.emitOps && v.refreshing && !v.horizontal {
+				room = refreshHold
+			}
+			restX := v.offset.X <= -oldIn.Left+0.5
+			restY := v.offset.Y <= -oldIn.Top-room+0.5
+			if restX {
+				v.offset.X = -newIn.Left
+			}
+			if restY {
+				v.offset.Y = -newIn.Top - room
+			}
+			m.stick(v)
+			if m.emitOps && ((!restX && newIn.Left != oldIn.Left) || (!restY && newIn.Top != oldIn.Top)) {
+				m.o.op("so", v.id).pt(max(v.offset.X+newIn.Left, 0)).pt(max(v.offset.Y+newIn.Top, 0)).boolean(false)
+			}
+		}
+		if m.scrollChanged != nil && (refreshing != v.refreshing || insetChanged) {
 			m.scrollChanged(v)
 		}
 		if m.emitOps {
+			customSnap := b.SnapToInterval > 0 || len(b.SnapToOffsets) > 0
+			paging := b.Paging && !customSnap
+			fast := b.Deceleration() <= (driver.DecelerationFast+driver.DecelerationNormal)/2
 			var cfg object
 			cfg.boolean("h", it.Scroll().Horizontal).boolean("hide", it.Scroll().HideIndicator).
 				boolean("rf", it.Scroll().Refreshable).boolean("rt", it.Scroll().Refreshing).
-				boolean("off", it.Scroll().Behavior.NoScroll).boolean("bounce", !it.Scroll().Behavior.NoBounces).
-				boolean("paging", it.Scroll().Behavior.Paging)
+				boolean("off", b.NoScroll).boolean("bounce", !b.NoBounces).
+				boolean("paging", paging)
+			if fast {
+				cfg.boolean("fast", true)
+			}
+			if b.Snaps() {
+				cfg.boolean("snap", true)
+			}
+			if newIn != (driver.Edges{}) {
+				cfg.raw("in", insetJSON(newIn))
+			}
 			m.o.op("sc", v.id).raw(cfg.bytes())
 		} else {
 			m.dirty = true
@@ -759,6 +879,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, detached *dri
 		m.sendContentSize(v)
 	case driver.ItemScrollTo:
 		v.applied++
+		delete(m.snapping, v.id)
 		if m.scrollTo != nil {
 			m.scrollTo(v, it.Point, it.Animated)
 			if !m.emitOps {
@@ -767,12 +888,14 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, detached *dri
 			break
 		}
 		if m.emitOps {
-			m.o.op("so", v.id).pt(it.Point.X).pt(it.Point.Y).boolean(it.Animated)
+			in := v.scrollConfig().Behavior.ContentInset
+			m.o.op("so", v.id).pt(max(it.Point.X+in.Left, 0)).pt(max(it.Point.Y+in.Top, 0)).boolean(it.Animated)
 		} else {
 			m.dirty = true
 		}
 	case driver.ItemScrollBy:
 		v.applied++
+		delete(m.snapping, v.id)
 		if m.scrollBy != nil {
 			m.scrollBy(v, it.Point)
 			if !m.emitOps {
@@ -781,8 +904,9 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, detached *dri
 			break
 		}
 		if m.emitOps {
+			in := v.scrollConfig().Behavior.ContentInset
 			to := driver.Point{X: v.offset.X + it.Point.X, Y: v.offset.Y + it.Point.Y}
-			m.o.op("so", v.id).pt(to.X).pt(to.Y).boolean(false)
+			m.o.op("so", v.id).pt(max(to.X+in.Left, 0)).pt(max(to.Y+in.Top, 0)).boolean(false)
 		} else {
 			m.dirty = true
 		}
@@ -1013,8 +1137,9 @@ func (m *mounter) placePixelImage(v *view) {
 		natural = driver.Size{Width: driver.Points(b.Dx()), Height: driver.Points(b.Dy())}
 	}
 	border := v.border()
-	box := driver.Size{Width: max(0, v.frame.Size.Width-border.Left-border.Right),
-		Height: max(0, v.frame.Size.Height-border.Top-border.Bottom)}
+	size := v.displayFrame().Size
+	box := driver.Size{Width: max(0, size.Width-border.Left-border.Right),
+		Height: max(0, size.Height-border.Top-border.Bottom)}
 	fit := c.ResizeMode.Fit(natural, box, c.Position)
 	css := "left:" + webstyle.Px(fit.Origin.X) + ";top:" + webstyle.Px(fit.Origin.Y) +
 		";width:" + webstyle.Px(fit.Size.Width) + ";height:" + webstyle.Px(fit.Size.Height)
@@ -1065,13 +1190,65 @@ func (m *mounter) sendFrame(v *view) {
 		m.dirty = true
 		return
 	}
-	f := v.frame
+	f := v.displayFrame()
 	if p := v.parent; p != nil && v.kind != driver.KindModal {
 		b := p.border()
 		f.Origin.X -= b.Left
 		f.Origin.Y -= b.Top
 	}
 	m.o.op("f", v.id).pt(f.Origin.X).pt(f.Origin.Y).pt(f.Size.Width).pt(f.Size.Height)
+}
+
+// frameResized updates size-dependent view properties when v's displayed box
+// size changes (from a direct frame commit or a physics spring tick).
+func (m *mounter) frameResized(v *view) {
+	if v.kind == driver.KindScroll && m.scrollChanged != nil {
+		m.scrollChanged(v)
+	}
+	// Gradients are resolved against the box.
+	if e := v.viewStyle().Effects; e != nil && (len(e.Gradients) > 0 || e.Mask != nil) {
+		m.sendStyle(v)
+	}
+	if v.kind == driver.KindCanvas {
+		m.paint(v)
+	}
+	if v.pixelImage != nil {
+		m.placePixelImage(v)
+	}
+	if v.image != nil && v.viewStyle().TintColor != 0 {
+		m.sendImage(v)
+	}
+}
+
+// stepLayoutMotions advances all active physics LayoutSpring frame motions to
+// now, emitting updated frame operations and retiring settled motions.
+func (m *mounter) stepLayoutMotions(now time.Duration) {
+	if len(m.layoutMotions) == 0 {
+		return
+	}
+	views := make([]*view, 0, len(m.layoutMotions))
+	for v := range m.layoutMotions {
+		views = append(views, v)
+	}
+	slices.SortFunc(views, func(a, b *view) int { return cmp.Compare(a.id, b.id) })
+	for _, v := range views {
+		if v.layoutMotion == nil {
+			delete(m.layoutMotions, v)
+			continue
+		}
+		prev := v.layoutMotion.Shown()
+		shown, done := v.layoutMotion.StepFrame(now)
+		if done {
+			v.layoutMotion = nil
+			delete(m.layoutMotions, v)
+		}
+		if shown != prev || done {
+			m.sendFrame(v)
+			if shown.Size != prev.Size {
+				m.frameResized(v)
+			}
+		}
+	}
 }
 
 // sendContentSize sends the size of what scroll view v scrolls over. The core's counts the border, inside which CSS scrolls.
@@ -1190,7 +1367,7 @@ func (m *mounter) pressOutside(hit *view, at driver.Point) {
 		if hit.within(v) || !m.shown(v) {
 			continue
 		}
-		if p, ok := m.surfacePoint(v, at); ok && (driver.Bounds{Size: v.frame.Size}).Contains(p) {
+		if p, ok := m.surfacePoint(v, at); ok && (driver.Bounds{Size: v.displayFrame().Size}).Contains(p) {
 			continue
 		}
 		out = append(out, v)
@@ -1359,7 +1536,7 @@ func (m *mounter) sendEvents(v *view) {
 	if m.selecting != nil && v.id == m.root {
 		bits |= touchFollow
 	}
-	if len(m.outside) > 0 && (v.id == m.root || v.kind == driver.KindModal) {
+	if (len(m.outside) > 0 || (m.focused != nil && m.focused.kind == driver.KindInput)) && (v.id == m.root || v.kind == driver.KindModal) {
 		bits |= touchFollow
 	}
 	m.o.op("e", v.id).num(float64(bits))
@@ -1514,6 +1691,9 @@ func (m *mounter) sendInput(v *view, c *driver.InputConfig) {
 	if c.Style.Font.Language != "" {
 		j.str("lang", c.Style.Font.Language)
 	}
+	if m.persistTaps > 0 {
+		j.boolean("hk", true)
+	}
 	m.o.op("fd", v.id).raw(j.bytes())
 }
 
@@ -1653,7 +1833,8 @@ func (m *mounter) paint(v *view) {
 		return
 	}
 	b := v.border()
-	size := driver.Size{Width: max(v.frame.Size.Width-b.Left-b.Right, 0), Height: max(v.frame.Size.Height-b.Top-b.Bottom, 0)}
+	fsize := v.displayFrame().Size
+	size := driver.Size{Width: max(fsize.Width-b.Left-b.Right, 0), Height: max(fsize.Height-b.Top-b.Bottom, 0)}
 	if size.Width <= 0 || size.Height <= 0 {
 		return
 	}
@@ -1799,6 +1980,11 @@ func (m *mounter) tick(now time.Duration) {
 	m.now, m.hasNow = now, true
 	m.animator.Step(now)
 	m.applyAnimated()
+	m.stepLayoutMotions(now)
+	if m.selecting != nil {
+		m.listSelection(m.selecting)
+		m.sendHandles()
+	}
 	m.flush()
 	for id, p := range m.presenting {
 		if !p.started {
@@ -1819,7 +2005,7 @@ func (m *mounter) tick(now time.Duration) {
 			m.frame()
 		}
 	}
-	if m.animator.Running() || m.frameWanted || len(m.presenting) > 0 {
+	if m.animator.Running() || m.frameWanted || len(m.presenting) > 0 || len(m.layoutMotions) > 0 {
 		m.startTicking()
 	}
 }
@@ -1829,14 +2015,15 @@ func (m *mounter) tick(now time.Duration) {
 func (m *mounter) origin(v *view) driver.Point {
 	var p driver.Point
 	for c := v; c != nil; c = c.parent {
-		p.X += c.frame.Origin.X + c.shift.X
-		p.Y += c.frame.Origin.Y + c.shift.Y
+		o := c.displayFrame().Origin
+		p.X += o.X + c.shift.X
+		p.Y += o.Y + c.shift.Y
+		if c.kind == driver.KindModal {
+			break
+		}
 		if c.parent != nil && c.parent.kind == driver.KindScroll {
 			p.X -= c.parent.offset.X
 			p.Y -= c.parent.offset.Y
-		}
-		if c.kind == driver.KindModal {
-			break
 		}
 	}
 	return p
@@ -1871,6 +2058,9 @@ func (m *mounter) send(v *view, ev driver.Event) {
 // press reports a tap, a long press or a press going down or up on view
 // id at page point page.
 func (m *mounter) press(id driver.NodeID, kind driver.EventKind, page driver.Point) {
+	if kind == driver.EventLongPress {
+		m.tapDismissLonged = true
+	}
 	v := m.view(id)
 	if v == nil || v.viewProps().Disabled && kind == driver.EventPress {
 		return
@@ -1947,6 +2137,184 @@ func (m *mounter) cancelOtherPans(owner *view) {
 	}
 }
 
+// insetJSON encodes a ContentInset as [top, right, bottom, left].
+func insetJSON(in driver.Edges) []byte {
+	b := []byte{'['}
+	for i, x := range []driver.Points{in.Top, in.Right, in.Bottom, in.Left} {
+		if i > 0 {
+			b = append(b, ',')
+		}
+		b = appendNum(b, float64(x))
+	}
+	return append(b, ']')
+}
+
+// updatePersistTaps adjusts the count of mounted scroll views needing
+// hold-keyboard and updates mounted inputs when it crosses zero.
+func (m *mounter) updatePersistTaps(delta int) {
+	was := m.persistTaps
+	m.persistTaps = max(m.persistTaps+delta, 0)
+	if !m.emitOps || (was > 0) == (m.persistTaps > 0) {
+		return
+	}
+	for _, v := range m.views {
+		if v != nil && v.kind == driver.KindInput && v.inputConfig != nil {
+			m.sendInput(v, v.inputConfig)
+		}
+	}
+}
+
+// refreshFocusTouch updates touchFollow on the root and modals so mini-program
+// pages observe taps for KeyboardShouldPersistTaps while an input is focused.
+func (m *mounter) refreshFocusTouch() {
+	if !m.emitOps {
+		return
+	}
+	if root := m.view(m.root); root != nil {
+		m.sendEvents(root)
+	}
+	for _, modal := range m.modals {
+		m.sendEvents(modal)
+	}
+}
+
+// dismissKeyboard hides the host software keyboard and clears the focused input's
+// focus flag on mini-program pages.
+func (m *mounter) dismissKeyboard() {
+	if m.focused == nil || m.focused.kind != driver.KindInput {
+		return
+	}
+	if m.emitOps {
+		if m.focused.sentFocus {
+			m.focused.sentFocus = false
+			m.o.op("fo", m.focused.id).boolean(false)
+			m.flush()
+		}
+		m.h.service(&driver.MountItem{Kind: driver.ItemDismissKeyboard})
+	}
+}
+
+// shouldDismissKeyboardOnTap reports whether a tap on target should dismiss
+// the focused input's software keyboard on a mini-program page.
+func (m *mounter) shouldDismissKeyboardOnTap(target *view) bool {
+	if m.focused == nil || m.focused.kind != driver.KindInput {
+		return false
+	}
+	if target == nil {
+		return m.persistTaps > 0
+	}
+	var scroll *view
+	for v := target; v != nil; v = v.parent {
+		if v.kind == driver.KindScroll {
+			scroll = v
+			break
+		}
+		if v.kind == driver.KindModal {
+			break
+		}
+	}
+	if scroll == nil {
+		for v := target; v != nil && v.kind != driver.KindModal; v = v.parent {
+			if v.kind == driver.KindInput {
+				return false
+			}
+		}
+		// Taps outside any scroll view still dismiss when hold-keyboard kept the
+		// host from collapsing the keyboard automatically.
+		return m.persistTaps > 0
+	}
+	handled := false
+	for v := target; v != nil && v != scroll && v.kind != driver.KindModal; v = v.parent {
+		if v.kind == driver.KindInput {
+			return false
+		}
+		if v.events.Has(driver.EventPress) || v.events.Has(driver.EventLongPress) ||
+			v.events.Has(driver.EventPressDown) || v.events.Has(driver.EventPan) ||
+			v.viewProps().TouchResponder {
+			handled = true
+		}
+	}
+	switch scroll.scrollConfig().Behavior.KeyboardShouldPersistTaps {
+	case driver.KeyboardTapsAlways:
+		return false
+	case driver.KeyboardTapsHandled:
+		return !handled
+	}
+	return true
+}
+
+// snapTarget computes the clamped UIKit contentOffset a snapping scroll view
+// settles to using ScrollBehavior.SnapTarget, given release velocity in points
+// per millisecond (positive = offset grows).
+func (m *mounter) snapTarget(v *view, vel driver.Point) (driver.Point, bool) {
+	b := &v.scrollConfig().Behavior
+	if !b.Snaps() {
+		return driver.Point{}, false
+	}
+	in := b.ContentInset
+	var pos, speed, viewport, content driver.Points
+	if v.horizontal {
+		pos, speed, viewport, content = v.offset.X, vel.X, v.frame.Size.Width, v.contentSize.Width+in.Right
+	} else {
+		pos, speed, viewport, content = v.offset.Y, vel.Y, v.frame.Size.Height, v.contentSize.Height+in.Bottom
+	}
+	if viewport <= 0 {
+		return driver.Point{}, false
+	}
+	target, ok := b.SnapTarget(pos, driver.Projected(pos, float32(speed), b.Deceleration()), float32(speed), viewport, content)
+	if !ok {
+		return driver.Point{}, false
+	}
+	to := v.offset
+	if v.horizontal {
+		hi := max(v.contentSize.Width+in.Right-v.frame.Size.Width, -in.Left)
+		to.X = min(max(target, -in.Left), hi)
+	} else {
+		hi := max(v.contentSize.Height+in.Bottom-v.frame.Size.Height, -in.Top)
+		to.Y = min(max(target, -in.Top), hi)
+	}
+	return to, true
+}
+
+// nativeScrolled translates a mini-program scroll-view's native scrollLeft/scrollTop
+// (0 at the start of the leading ContentInset) into UIKit contentOffset.
+func (m *mounter) nativeScrolled(id driver.NodeID, raw driver.Point) {
+	v := m.view(id)
+	if v == nil {
+		return
+	}
+	in := v.scrollConfig().Behavior.ContentInset
+	m.scrolled(id, driver.Point{X: raw.X - in.Left, Y: raw.Y - in.Top})
+}
+
+// scrollDragEnd reports a drag ending on scroll view id, and on mini-program
+// pages animates custom-snapping scroll views to ScrollBehavior.SnapTarget.
+func (m *mounter) scrollDragEnd(id driver.NodeID, vel driver.Point) {
+	m.scrollPhase(id, driver.EventScrollDragEnd)
+	if !m.emitOps {
+		return
+	}
+	v := m.view(id)
+	if v == nil {
+		return
+	}
+	b := &v.scrollConfig().Behavior
+	if b.SnapToInterval <= 0 && len(b.SnapToOffsets) == 0 {
+		return
+	}
+	to, ok := m.snapTarget(v, vel)
+	if !ok {
+		return
+	}
+	if m.snapping == nil {
+		m.snapping = map[driver.NodeID]bool{}
+	}
+	m.snapping[id] = true
+	in := b.ContentInset
+	m.o.op("so", v.id).pt(max(to.X+in.Left, 0)).pt(max(to.Y+in.Top, 0)).boolean(!m.reduce)
+	m.flush()
+}
+
 // scrolled reports that scroll view id scrolled to offset.
 func (m *mounter) scrolled(id driver.NodeID, offset driver.Point) {
 	v := m.view(id)
@@ -1961,6 +2329,10 @@ func (m *mounter) scrolled(id driver.NodeID, offset driver.Point) {
 		}
 	}
 	m.stick(v)
+	if m.selecting != nil {
+		m.listSelection(m.selecting)
+		m.sendHandles()
+	}
 	m.flush()
 	m.send(v, driver.Event{Kind: driver.EventScroll, Point: offset, Count: v.applied})
 }
@@ -1969,8 +2341,38 @@ func (m *mounter) scrolled(id driver.NodeID, offset driver.Point) {
 // its scrolling coming to rest.
 func (m *mounter) scrollPhase(id driver.NodeID, kind driver.EventKind) {
 	if v := m.view(id); v != nil {
-		if kind == driver.EventScrollEnd {
+		switch kind {
+		case driver.EventScrollDragStart:
+			m.tapDismissActive = false
+			delete(m.snapping, id)
+			if m.emitOps && v.scrollConfig().Behavior.KeyboardDismissMode != 0 {
+				m.dismissKeyboard()
+			}
+		case driver.EventScrollEnd:
 			m.animator.Settle(v.id)
+			wasSnapping := m.snapping[id]
+			delete(m.snapping, id)
+			if m.emitOps && !wasSnapping && v.scrollConfig().Behavior.Snaps() {
+				if to, ok := m.snapTarget(v, driver.Point{}); ok {
+					dx := to.X - v.offset.X
+					if dx < 0 {
+						dx = -dx
+					}
+					dy := to.Y - v.offset.Y
+					if dy < 0 {
+						dy = -dy
+					}
+					if (v.horizontal && dx > 0.5) || (!v.horizontal && dy > 0.5) {
+						if m.snapping == nil {
+							m.snapping = map[driver.NodeID]bool{}
+						}
+						m.snapping[id] = true
+						in := v.scrollConfig().Behavior.ContentInset
+						m.o.op("so", v.id).pt(max(to.X+in.Left, 0)).pt(max(to.Y+in.Top, 0)).boolean(!m.reduce)
+						m.flush()
+					}
+				}
+			}
 		}
 		m.send(v, driver.Event{Kind: kind, Point: v.offset, Count: v.applied})
 	}
@@ -1979,6 +2381,13 @@ func (m *mounter) scrollPhase(id driver.NodeID, kind driver.EventKind) {
 // edited reports the user changing text field id's text.
 func (m *mounter) edited(id driver.NodeID, text string) {
 	if v := m.view(id); v != nil {
+		if v.inputDisabled || v.inputReadonly {
+			if m.emitOps {
+				m.o.op("iv", v.id).str(v.value)
+				m.flush()
+			}
+			return
+		}
 		v.edits++
 		v.value = text
 		m.send(v, driver.Event{Kind: driver.EventChangeText, Text: text, Count: v.edits})
@@ -1997,16 +2406,37 @@ func (m *mounter) field(id driver.NodeID, kind driver.EventKind, text string) {
 	if v := m.view(id); v != nil {
 		switch kind {
 		case driver.EventFocus:
+			wasInput := m.focused != nil && m.focused.kind == driver.KindInput
 			m.focused = v
+			if !wasInput && v.kind == driver.KindInput {
+				m.refreshFocusTouch()
+				m.flush()
+			}
 		case driver.EventBlur:
+			wasInput := m.focused == v && v.kind == driver.KindInput
 			if m.focused == v {
 				m.focused = nil
 			}
+			flushed := false
 			if v.sentFocus && m.emitOps {
 				// The render layer focuses a field when its focus turns true, so it must turn false for the app to focus the field again.
 				v.sentFocus = false
 				m.o.op("fo", v.id).boolean(false)
+				flushed = true
+			}
+			if wasInput {
+				m.refreshFocusTouch()
+				flushed = true
+			}
+			if flushed {
 				m.flush()
+			}
+		case driver.EventSubmitEditing:
+			if v.inputDisabled {
+				return
+			}
+			if v.inputReadonly {
+				text = v.value
 			}
 		}
 		m.send(v, driver.Event{Kind: kind, Text: text})

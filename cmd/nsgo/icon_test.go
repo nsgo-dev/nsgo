@@ -304,6 +304,79 @@ func TestWriteMacIconModernActoolDoesNotFallback(t *testing.T) {
 	}
 }
 
+// crashedActool is the end of what Xcode 26.3's actool prints on macOS 15, where its helper process aborts.
+const crashedActool = `dyld[1468]: symbol '_kFigVideoQueueNotification_DecodeError' missing from root that overrides /System/Library/Frameworks/MediaToolbox.framework/Versions/A/MediaToolbox.
+*** Terminating app due to uncaught exception 'IBPlatformToolFailureException', reason: 'The tool closed the connection (AssetCatalogAgent-AssetRuntime)
+
+Last command:
+_ON_QUEUE_sendMessage:toChannelReturningError:during:
+`
+
+func TestWriteMacIconCrashedActool(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		icns, png bool
+		used      string
+	}{
+		{"icns", true, true, "AppIcon.icns"},
+		{"png", false, true, "Icon.png"},
+		{"none", false, false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateIconCache(t)
+			ctx := withProcessRunner(t, func(_ context.Context, cmd processCommand) ([]byte, error) {
+				if strings.Join(cmd.args, " ") == "actool --version" {
+					return actoolVersionPlist("26.3"), nil
+				}
+				return []byte(crashedActool), errors.New("exit status 255")
+			})
+			dir := t.TempDir()
+			p := &project{}
+			p.Icon.Apple = filepath.Join(dir, "AppIcon.icon")
+			if err := os.Mkdir(p.Icon.Apple, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			want := icns(testIcon(64))
+			if tc.png {
+				p.Icon.PNG = filepath.Join(dir, "Icon.png")
+				writeTestIconPNG(t, p.Icon.PNG)
+			}
+			if tc.icns {
+				want = []byte("sibling icon")
+				if err := os.WriteFile(filepath.Join(dir, "AppIcon.icns"), want, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			resources := t.TempDir()
+			warnings := beginWarningCapture()
+			plist, err := writeMacIcon(ctx, p, resources)
+			warns := warnings()
+			if tc.used == "" {
+				if err == nil || !strings.Contains(err.Error(), "PNG/SVG icon") || !strings.Contains(err.Error(), "exit status 255") {
+					t.Errorf("error = %v, want actool's failure and the icons that can stand in", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if plist != iconFilePlist {
+				t.Errorf("plist = %q, want %q", plist, iconFilePlist)
+			}
+			data, err := os.ReadFile(filepath.Join(resources, "AppIcon.icns"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(data, want) {
+				t.Errorf("the bundle's icon is not %s", tc.used)
+			}
+			if len(warns) != 1 || !strings.Contains(warns[0], "crashed on the Icon Composer icon: The tool closed the connection (AssetCatalogAgent-AssetRuntime); using ") || !strings.Contains(warns[0], tc.used) {
+				t.Errorf("warnings = %q, want one with actool's reason and %s", warns, tc.used)
+			}
+		})
+	}
+}
+
 func TestWriteMacIconModernActoolCompilesIcon(t *testing.T) {
 	isolateIconCache(t)
 	want := []byte("compiled icon")

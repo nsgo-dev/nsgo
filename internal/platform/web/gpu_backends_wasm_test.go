@@ -175,7 +175,7 @@ func (h *headlessView) Ready() *driver.GPUEvent { return h.ready }
 
 func (h *headlessView) Submit(f driver.GPUFrame) {
 	for _, op := range f.Ops {
-		if op.Kind == driver.GPUOpReadTexture {
+		if op.Kind == driver.GPUOpReadTexture || op.Kind == driver.GPUOpReadBuffer {
 			h.reads++
 		}
 	}

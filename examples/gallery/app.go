@@ -417,7 +417,7 @@ func Root(cx *core.Scope) core.Node {
 	rememberDemo(cx, g)
 	rememberLanguage(cx, g)
 	rememberAppearance(cx)
-	reportUsage(cx, g)
+	configureUsage(cx, g)
 	cx.Effect(func() { desktop.SetApplicationMenu(cx, g.menu(locales.For(cx))) })
 	// The application menu's Settings… takes the key where there is a
 	// menu bar.
@@ -746,7 +746,7 @@ func (g *gallery) sidebar(tr locales.Messages) []core.Node {
 				}
 				return core.Style{}
 			},
-			Children: []core.Node{ui.Sidebar{TestID: "sidebar", Sections: sections, Selected: g.selected.Get, OnSelect: g.selectDemo}},
+			Children: []core.Node{ui.Sidebar{TestID: "sidebar", Label: t.title(tr), Sections: sections, Selected: g.selected.Get, OnSelect: g.selectDemo}},
 		})
 	}
 	return []core.Node{core.VStack(ui.FillRest, lists...)}

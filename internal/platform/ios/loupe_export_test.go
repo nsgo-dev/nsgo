@@ -19,6 +19,8 @@ type NativeLoupeTrace struct {
 	Moved        int
 	Ended        int
 	VisibleViews []string
+	LastPoint    driver.Point
+	LastCaret    driver.Bounds
 }
 
 // NativeLoupeAvailableForTest reports whether UITextLoupeSession is available
@@ -45,6 +47,17 @@ func NativeLoupeActiveForTest() (active bool) {
 func RecordNativeLoupeForTest() func() NativeLoupeTrace {
 	var trace NativeLoupeTrace
 	onMainSync(func() {
+		loupeTestMoveHook = func(inView objc.ID, point driver.Point, caret driver.Bounds) {
+			if runner == nil || runner.native == 0 || inView == 0 {
+				return
+			}
+			pt := objc.Send[apple.CGPoint](runner.native, selConvertPointFrom, cgPoint(point), inView)
+			trace.LastPoint = driverPoint(pt)
+			if caret.Size.Width > 0 || caret.Size.Height > 0 {
+				r := objc.Send[apple.CGRect](runner.native, selConvertRectFrom, apple.BoundsRect(caret), inView)
+				trace.LastCaret = boundsFromRect(r)
+			}
+		}
 		loupeTestHook = func(phase string) {
 			switch phase {
 			case "begin":
@@ -64,6 +77,7 @@ func RecordNativeLoupeForTest() func() NativeLoupeTrace {
 	return func() (out NativeLoupeTrace) {
 		onMainSync(func() {
 			loupeTestHook = nil
+			loupeTestMoveHook = nil
 			out = trace
 		})
 		return
@@ -109,6 +123,88 @@ func NativeSelectionHandleBoundsForTest(end bool) (b driver.Bounds, ok bool) {
 			Size:   driver.Size{Width: driver.Points(r.Size.Width), Height: driver.Points(r.Size.Height)},
 		}
 		ok = true
+	})
+	return
+}
+
+// NativeSelectionMenuRectForTest returns the active SelectionArea's edit menu
+// target rectangle converted into surface coordinates.
+func NativeSelectionMenuRectForTest() (b driver.Bounds, ok bool) {
+	onMainSync(func() {
+		if runner == nil || runner.selecting == nil || runner.selecting.area == nil {
+			return
+		}
+		r, valid := runner.selecting.selectionRect()
+		if !valid {
+			return
+		}
+		sr := objc.Send[apple.CGRect](runner.native, selConvertRectFrom, r, runner.selecting.area.native)
+		b = boundsFromRect(sr)
+		ok = true
+	})
+	return
+}
+
+// NativeTextPointInSurfaceForTest converts a point in text view id's content
+// box (relative to its box origin) into surface coordinates as drawn.
+func NativeTextPointInSurfaceForTest(id driver.NodeID, local driver.Point) (p driver.Point, ok bool) {
+	onMainSync(func() {
+		if runner == nil || int(id) >= len(runner.views) {
+			return
+		}
+		v := runner.views[id]
+		if v == nil || v.native == 0 {
+			return
+		}
+		pt := apple.CGPoint{X: float64(v.box.Origin.X + local.X), Y: float64(v.box.Origin.Y + local.Y)}
+		p = driverPoint(objc.Send[apple.CGPoint](runner.native, selConvertPointFrom, pt, v.native))
+		ok = true
+	})
+	return
+}
+
+// NativeTextWordBoundsInSurfaceForTest returns the drawn surface bounding box
+// of UTF-16 range [start, end) in text view id, plus its start and end caret
+// midpoints in surface coordinates.
+func NativeTextWordBoundsInSurfaceForTest(id driver.NodeID, start, end int) (box driver.Bounds, startMid, endMid driver.Point, ok bool) {
+	onMainSync(func() {
+		if runner == nil || int(id) >= len(runner.views) {
+			return
+		}
+		v := runner.views[id]
+		if v == nil || v.native == 0 || v.layout == nil {
+			return
+		}
+		var rects []driver.Bounds
+		for _, r := range v.rangeRects(start, end) {
+			sr := objc.Send[apple.CGRect](runner.native, selConvertRectFrom, r, v.native)
+			rects = append(rects, boundsFromRect(sr))
+		}
+		u, valid := unionSelectionRects(rects)
+		if !valid {
+			return
+		}
+		caretMid := func(offset int, aff driver.Affinity) (driver.Point, bool) {
+			cr, found := v.layout.CaretRect(driver.Caret{Offset: offset, Affinity: aff})
+			if !found {
+				return driver.Point{}, false
+			}
+			p0 := apple.CGPoint{X: float64(v.box.Origin.X + cr.Origin.X), Y: float64(v.box.Origin.Y + cr.Origin.Y)}
+			p1 := apple.CGPoint{X: p0.X, Y: p0.Y + float64(cr.Size.Height)}
+			q0 := driverPoint(objc.Send[apple.CGPoint](runner.native, selConvertPointFrom, p0, v.native))
+			q1 := driverPoint(objc.Send[apple.CGPoint](runner.native, selConvertPointFrom, p1, v.native))
+			c, cOK := newSelectionCaret(q0, q1)
+			if !cOK {
+				return driver.Point{}, false
+			}
+			return c.mid(), true
+		}
+		sm, ok0 := caretMid(start, driver.Downstream)
+		em, ok1 := caretMid(end, driver.Upstream)
+		if !ok0 || !ok1 {
+			return
+		}
+		box, startMid, endMid, ok = u, sm, em, true
 	})
 	return
 }

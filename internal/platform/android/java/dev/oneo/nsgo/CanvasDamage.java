@@ -545,6 +545,12 @@ final class CanvasDamage {
                     cur1.composed |= changed;
                     return true;
                 }
+                case Protocol.DRAW_DITHER: {
+                    boolean changed = a.get() != b.get();
+                    cur0.painted |= changed;
+                    cur1.painted |= changed;
+                    return true;
+                }
                 case Protocol.DRAW_FILL: {
                     byte ea = a.get(), eb = b.get();
                     boolean changed = ea != eb;

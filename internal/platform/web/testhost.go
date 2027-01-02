@@ -8,6 +8,7 @@ import (
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
@@ -16,7 +17,10 @@ import (
 // for trusted input through the nsgoTest binding, which a script of the
 // tool answers with nsgoTestReply.
 
-func init() { testhost.Register(host{}) }
+func init() {
+	driver.RuntimeReporter = RuntimeInfo
+	testhost.Register(host{})
+}
 
 type host struct{}
 

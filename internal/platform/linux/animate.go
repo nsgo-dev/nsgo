@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"math"
 	"runtime"
 	"slices"
 	"time"
@@ -14,8 +15,27 @@ import (
 const (
 	// stallMillis is how often a running clock checks that the frame clock ticks, and how long it goes without a tick before the check ticks in its place.
 	stallMillis = 100
+	// maxPacedDelay bounds one-shot timer delays so uint32 millisecond casts never overflow.
+	maxPacedDelay = 24 * time.Hour
 
 	allProperties = driver.TransitionDrawn
+)
+
+type clockMode uint8
+
+const (
+	clockStopped clockMode = iota
+	clockDisplay
+	clockPaced
+)
+
+type clockCaller uint8
+
+const (
+	clockExternal clockCaller = iota
+	clockFrame
+	clockWatch
+	clockPacedTick
 )
 
 // transition is a view's style animating from one ViewStyle to the next.
@@ -133,6 +153,7 @@ func (w *window) reviseKeyframes() {
 			w.changed(v)
 		}
 	}
+	w.updateClock(time.Now())
 }
 
 func (w *window) keyframePacer(v *view) *driver.KeyframePacer {
@@ -184,18 +205,23 @@ func (w *window) scrollAnimated(v *view, offset driver.Point) {
 	w.animate(v)
 }
 
-// animate ticks v's animations each frame until they end.
+// animate ticks v's animations until they end, pacing the clock when only
+// capped animations remain.
 func (w *window) animate(v *view) {
-	if slices.Contains(w.animating, v) {
-		return
+	if !slices.Contains(w.animating, v) {
+		w.animating = append(w.animating, v)
 	}
-	w.animating = append(w.animating, v)
-	w.startClock()
+	w.updateClock(time.Now())
 }
 
 // startClock ticks every frame until nothing animates: no transition or scroll, no animator run, no layout animation, no animated image and no frame the app waits for. It ticks from the surface's GdkFrameClock, at the display's rate, and while that clock stands still, as it does for a window not shown, a timer checking it every stallMillis ticks in its place, so animations still end and the app's frames still come.
 func (w *window) startClock() {
-	if !w.ticking && !w.closing.Load() {
+	if w.closing.Load() {
+		return
+	}
+	w.stopPaced()
+	w.stopDeadline()
+	if !w.ticking {
 		w.tickID = gtkWidgetAddTickCallback(w.surface, cbTick, w.handle, 0)
 		w.watchID = gTimeoutAdd(stallMillis, cbTickWatch, w.handle)
 		w.ticked = time.Now()
@@ -205,16 +231,164 @@ func (w *window) startClock() {
 	}
 }
 
-// stopClock removes the frame clock's callback and the timer watching it but the one running now, which ends by returning 0.
-func (w *window) stopClock(fromFrameClock bool) {
-	if fromFrameClock {
-		gSourceRemove(w.watchID)
-	} else {
+// stopClock removes the frame clock's callback and the timer watching it,
+// skipping whichever callback is currently returning 0 to GLib.
+func (w *window) stopClock(caller clockCaller) {
+	if !w.ticking {
+		return
+	}
+	if caller != clockFrame && w.tickID != 0 {
 		gtkWidgetRemoveTickCallback(w.surface, w.tickID)
+	}
+	if caller != clockWatch && w.watchID != 0 {
+		gSourceRemove(w.watchID)
 	}
 	w.tickID, w.watchID = 0, 0
 	w.ticking = false
 	stopYielding()
+}
+
+func (w *window) stopPaced() {
+	if w.pacedID != 0 {
+		gSourceRemove(w.pacedID)
+		w.pacedID = 0
+		w.pacedAt = time.Time{}
+	}
+}
+
+func (w *window) refreshRate() float64 {
+	for _, d := range w.env.Displays {
+		if d.ID == w.env.DisplayID && d.RefreshRate > 0 {
+			return d.RefreshRate
+		}
+	}
+	return 60.0
+}
+
+func (w *window) captionActive() bool {
+	for _, f := range w.caption.fades {
+		if f.active {
+			return true
+		}
+	}
+	return false
+}
+
+// clockDemand returns whether the window needs the full display clock, a
+// one-shot paced timer for capped animations only, or no clock at all.
+func (w *window) clockDemand(now time.Time) (clockMode, time.Duration) {
+	if w.frameWanted.Load() || w.panelMotion.Active() ||
+		len(w.layouts) > 0 || len(w.playing) > 0 || len(w.fading) > 0 ||
+		w.captionActive() || (w.selectionAutoScroll != nil && w.selectionAutoScroll.ticking) {
+		return clockDisplay, 0
+	}
+	var (
+		maxRate   float64
+		minDelay  time.Duration
+		hasCapped bool
+		reduced   = w.motionReduced()
+	)
+	note := func(rate float64, delay time.Duration) {
+		if !hasCapped || delay < minDelay {
+			minDelay = delay
+		}
+		if rate > maxRate {
+			maxRate = rate
+		}
+		hasCapped = true
+	}
+	for _, v := range w.animating {
+		if v == nil || v.deleted {
+			continue
+		}
+		if v.barTicking || v.transition != nil || v.glide != nil || v.scrolling != nil || v.zooming != nil ||
+			(w.wheelGesture && w.wheeled == v) || v.wheel.Turning() {
+			return clockDisplay, 0
+		}
+		a := v.viewStyle().Animation
+		if !a.Active() || reduced {
+			return clockDisplay, 0
+		}
+		kfRate := driver.KeyframeRate(a)
+		if kfRate == 0 {
+			return clockDisplay, 0
+		}
+		var p *driver.KeyframePacer
+		if w.keyframePacers != nil {
+			p = w.keyframePacers[v]
+		}
+		note(kfRate, p.NextStep(a, now.Sub(v.keyframeStart)))
+	}
+	if w.animator != nil && w.animatorWantsFrames() {
+		animRate := w.animator.FrameRate()
+		if !(animRate > 0) || math.IsInf(animRate, 0) {
+			return clockDisplay, 0
+		}
+		rem, ok := w.animator.NextStep(w.monotonic(now))
+		if !ok {
+			return clockDisplay, 0
+		}
+		note(animRate, rem)
+	}
+	if !hasCapped {
+		return clockStopped, 0
+	}
+	if w.hud != nil || maxRate >= w.refreshRate() {
+		return clockDisplay, 0
+	}
+	return clockPaced, minDelay
+}
+
+func (w *window) schedulePaced(now time.Time, delay time.Duration) {
+	if delay < 0 {
+		delay = 0
+	}
+	if delay > maxPacedDelay {
+		delay = maxPacedDelay
+	}
+	at := now.Add(delay)
+	if w.pacedID != 0 && !at.Before(w.pacedAt) && at.Sub(w.pacedAt) < 2*time.Millisecond {
+		return
+	}
+	w.stopPaced()
+	var ms uint32
+	if delay > 0 {
+		ms = uint32(max((int64(delay)+int64(time.Millisecond)-1)/int64(time.Millisecond), 1))
+	}
+	w.pacedID = gTimeoutAdd(ms, cbPacedTick, w.handle)
+	w.pacedAt = at
+}
+
+func (w *window) updateClock(now time.Time) {
+	w.updateClockFrom(now, clockExternal)
+}
+
+func (w *window) updateClockFrom(now time.Time, caller clockCaller) {
+	if w.closing.Load() {
+		return
+	}
+	mode, delay := w.clockDemand(now)
+	if mode == clockDisplay {
+		w.startClock()
+		return
+	}
+	if w.ticking {
+		// A frame the engine asks for as the clock leaves display rate either
+		// finds clockOn false and posts startClock, or keeps display rate here.
+		w.clockOn.Store(false)
+		if w.frameWanted.Load() {
+			w.clockOn.Store(true)
+			return
+		}
+		w.stopClock(caller)
+	}
+	if mode == clockPaced {
+		w.stopDeadline()
+		w.schedulePaced(now, delay)
+		return
+	}
+	w.stopPaced()
+	w.syncDeadline()
 }
 
 // reportScroll reports a scroll view's offset. While the app waits for a
@@ -282,7 +456,7 @@ func (w *window) stopDeadline() {
 }
 
 func (w *window) syncDeadline() {
-	if w.closing.Load() || w.ticking || !w.animator.Running() || w.animatorWantsFrames() {
+	if w.closing.Load() || w.ticking || w.pacedID != 0 || !w.animator.Running() || w.animatorWantsFrames() {
 		w.stopDeadline()
 		return
 	}
@@ -312,20 +486,14 @@ func deadlineCallback(data uintptr) int32 {
 		w.animator.Step(w.monotonic(time.Now()))
 		w.showAnimated()
 	}
-	if w.animatorWantsFrames() {
-		w.startClock()
-	}
-	w.syncDeadline()
+	w.updateClock(time.Now())
 	return 0
 }
 
 // animations applies a batch's changes to the animation graph.
 func (w *window) animations(ops []driver.AnimationOp) {
 	w.animator.Apply(ops)
-	if w.animatorWantsFrames() {
-		w.startClock()
-	}
-	w.syncDeadline()
+	w.updateClock(time.Now())
 }
 
 // showAnimated draws the views whose bound values changed with them.
@@ -386,10 +554,10 @@ func tickCallback(widget, clock, data uintptr) int32 {
 	w.ticked = time.Now()
 	loopWork.checkLate(w.ticked)
 	done := w.measuring(true)
-	w.tick(frameTime(clock), true)
+	w.tick(frameTime(clock), clockFrame)
 	done()
 	runtime.Gosched()
-	// The callback stays while something animates.
+	// The callback stays while something needs display frames.
 	return boolInt(w.ticking)
 }
 
@@ -401,11 +569,34 @@ func tickWatchCallback(data uintptr) int32 {
 	}
 	if time.Since(w.ticked) >= stallMillis*time.Millisecond {
 		done := w.measuring(true)
-		w.tick(time.Time{}, false)
+		w.tick(time.Time{}, clockWatch)
 		done()
 		runtime.Gosched()
 	}
 	return boolInt(w.ticking)
+}
+
+// pacedTickCallback advances capped-only animations on a one-shot timer while
+// the display frame clock is parked.
+func pacedTickCallback(data uintptr) int32 {
+	w := windowOf(data)
+	if w == nil || w.closing.Load() {
+		return 0
+	}
+	w.pacedID = 0
+	w.pacedAt = time.Time{}
+	if w.ticking {
+		return 0
+	}
+	if w.frameWanted.Load() {
+		w.startClock()
+		return 0
+	}
+	done := w.measuring(true)
+	w.tick(time.Time{}, clockPacedTick)
+	done()
+	runtime.Gosched()
+	return 0
 }
 
 // frameTime is the frame time of a GdkFrameClock, when its frame began on g_get_monotonic_time's clock in microseconds, on time.Now's base.
@@ -641,57 +832,39 @@ func (w *window) stepCaption(now time.Time) bool {
 	return running
 }
 
-// tick moves every animation to now and repaints, and runs the frame the app waits for at at, the zero time for the engine's clock; fromFrameClock says the frame clock's callback runs it, rather than the timer standing in for it.
-func (w *window) tick(at time.Time, fromFrameClock bool) {
+// tick moves every animation to now and repaints, and runs the frame the app waits for at at, the zero time for the engine's clock.
+func (w *window) tick(at time.Time, caller clockCaller) {
 	defer w.reportGeometry()
 	now := time.Now()
+	displayFrame := caller == clockFrame
 	live := w.animating[:0]
 	for _, v := range w.animating {
 		if v.deleted {
 			continue
 		}
 		was := v.shownOpacity()
-		if w.step(v, now, fromFrameClock) {
+		if w.step(v, now, displayFrame) {
 			live = append(live, v)
 		}
 		w.opacityChanged(v, was)
 	}
 	clear(w.animating[len(live):])
 	w.animating = live
-	running := false
 	if w.animator.Running() {
-		if fromFrameClock {
+		if displayFrame {
 			w.animator.StepFrame(w.monotonic(now))
 		} else {
 			w.animator.Step(w.monotonic(now))
 		}
-		running = w.animatorWantsFrames()
 	}
 	w.showAnimated()
-	if w.stepLayout(now, fromFrameClock) {
-		running = true
-	}
-	if w.stepImages(now) {
-		running = true
-	}
-	if w.stepCaption(now) {
-		running = true
-	}
-	if w.stepSelectionAutoScroll(now) {
-		running = true
-	}
-	if w.frameWanted.Swap(false) && w.engine != nil {
+	w.stepPanelFrame(now)
+	w.stepLayout(now, displayFrame)
+	w.stepImages(now)
+	w.stepCaption(now)
+	w.stepSelectionAutoScroll(now)
+	if caller != clockPacedTick && w.frameWanted.Swap(false) && w.engine != nil {
 		w.engine.FrameAt(at)
 	}
-	// A frame the engine asks for as the clock stops either finds it
-	// stopped and starts it, or keeps it going here.
-	if len(live) == 0 && !running {
-		w.clockOn.Store(false)
-		if w.frameWanted.Load() {
-			w.clockOn.Store(true)
-		} else {
-			w.stopClock(fromFrameClock)
-			w.syncDeadline()
-		}
-	}
+	w.updateClockFrom(time.Now(), caller)
 }

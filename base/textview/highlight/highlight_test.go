@@ -1,8 +1,11 @@
 package highlight
 
 import (
+	"iter"
 	"testing"
 	"time"
+
+	"github.com/alecthomas/chroma/v3"
 
 	"github.com/nsgo-dev/nsgo/base/internal/syntax"
 	"github.com/nsgo-dev/nsgo/base/textview"
@@ -132,5 +135,112 @@ func TestNewUsesThemeSyntaxColors(t *testing.T) {
 	wantDark := syntax.Dark[syntax.Keyword]
 	if kw.Color != wantDark.Color || kw.FontStyle != wantDark.FontStyle || kw.FontWeight != wantDark.FontWeight {
 		t.Fatalf("after clearing theme: keyword = %+v, want %+v", kw, wantDark)
+	}
+}
+
+func TestTokensPreservesCRLFOffsets(t *testing.T) {
+	code := "// hi\r\nfunc main() {}"
+	got := map[string]syntax.Kind{}
+	for _, tk := range tokens("go", code) {
+		got[code[tk.start:tk.end]] = tk.kind
+	}
+	if got["func"] != syntax.Keyword {
+		t.Errorf("func with CRLF = %d, want Keyword (all: %v)", got["func"], got)
+	}
+	if got["main"] != syntax.Title {
+		t.Errorf("main with CRLF = %d, want Title (all: %v)", got["main"], got)
+	}
+}
+
+func TestJungleAndJSONataTerminate(t *testing.T) {
+	cases := []struct {
+		lang  string
+		input string
+	}{
+		{"jungle", "???"},
+		{"jsonata", "@#$%^&"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.lang, func(t *testing.T) {
+			if coalescedLexer(tc.lang) == nil {
+				t.Fatalf("coalescedLexer(%q) = nil", tc.lang)
+			}
+			done := make(chan struct{})
+			go func() {
+				_ = lex(tc.lang, tc.input)
+				close(done)
+			}()
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatalf("lex(%q, %q) did not finish within 5s", tc.lang, tc.input)
+			}
+		})
+	}
+}
+
+type panickingLexer struct {
+	panicInTokenise bool
+}
+
+func (p panickingLexer) Config() *chroma.Config                         { return &chroma.Config{Name: "panic"} }
+func (p panickingLexer) SetRegistry(*chroma.LexerRegistry) chroma.Lexer { return p }
+func (p panickingLexer) SetAnalyser(func(string) float32) chroma.Lexer  { return p }
+func (p panickingLexer) AnalyseText(string) float32                     { return 0 }
+func (p panickingLexer) Tokenise(text string, options ...chroma.TokeniseOption) (iter.Seq[chroma.Token], error) {
+	if p.panicInTokenise {
+		panic("tokenise failed")
+	}
+	return func(yield func(chroma.Token) bool) {
+		if !yield(chroma.Token{Type: chroma.Keyword, Value: "func"}) {
+			return
+		}
+		panic("mid-stream lexer panic")
+	}, nil
+}
+
+func TestLexRecoversFromLexerPanic(t *testing.T) {
+	const code = "func main() {}"
+	if got := lexWith(panickingLexer{}, code); got != nil {
+		t.Fatalf("lexWith(mid-stream panic) = %+v, want nil (plain text)", got)
+	}
+	if got := lexWith(panickingLexer{panicInTokenise: true}, code); got != nil {
+		t.Fatalf("lexWith(Tokenise panic) = %+v, want nil (plain text)", got)
+	}
+
+	// End-to-end through New(cx): background lexing recovers and leaves the block plain.
+	const lang = "nsgo-test-panicking-lexer"
+	coalescedLexers.Store(lang, panickingLexer{})
+	t.Cleanup(func() {
+		coalescedLexers.Delete(lang)
+		speeds.Delete(lang)
+		cache.Lock()
+		delete(cache.entries, [2]string{lang, code})
+		cache.Unlock()
+	})
+
+	var last []textview.Highlight
+	calls := 0
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		h := New(cx)
+		return textview.TextView{
+			Markdown: "```" + lang + "\n" + code + "\n```",
+			Highlighter: func(c textview.CodeBlock) []textview.Highlight {
+				calls++
+				last = h(c)
+				return last
+			},
+		}
+	})
+	app.WaitUntil(5*time.Second, func() bool {
+		_, ok := cachedEntry(lang, code)
+		return ok
+	})
+	app.Settle()
+	if calls == 0 {
+		t.Fatal("highlighter was never called")
+	}
+	if len(last) != 0 {
+		t.Fatalf("highlights after panicking lexer = %+v, want empty (plain text)", last)
 	}
 }

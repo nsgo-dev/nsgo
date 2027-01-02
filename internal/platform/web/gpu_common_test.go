@@ -3,7 +3,6 @@ package web
 import (
 	"bytes"
 	"encoding/binary"
-	"go/constant"
 	"strings"
 	"testing"
 	"time"
@@ -173,8 +172,32 @@ func TestWebGPUDescriptorMappings(t *testing.T) {
 	if got := webgpuStoreOp(driver.GPUStoreDiscard); got != "discard" {
 		t.Errorf("webgpuStoreOp = %q", got)
 	}
-	if got := webgpuVisibility(0); got != (webgpuStageVertex | webgpuStageFragment) {
+	if got := webgpuVisibility(0); got != (webgpuStageVertex | webgpuStageFragment | webgpuStageCompute) {
 		t.Errorf("webgpuVisibility(0) = 0x%x", got)
+	}
+	if got := webgpuVisibility(driver.GPUStageCompute); got != webgpuStageCompute {
+		t.Errorf("webgpuVisibility(Compute) = 0x%x, want 0x%x", got, webgpuStageCompute)
+	}
+	if got := webgpuEntryVisibility(driver.GPUStageAll, driver.GPUBindingStorage, 0); got != (webgpuStageFragment | webgpuStageCompute) {
+		t.Errorf("webgpuEntryVisibility(All, Storage) = 0x%x, want 0x%x", got, webgpuStageFragment|webgpuStageCompute)
+	}
+	if got := webgpuEntryVisibility(driver.GPUStageVertex, driver.GPUBindingStorage, 0); got != (webgpuStageFragment | webgpuStageCompute) {
+		t.Errorf("webgpuEntryVisibility(Vertex, Storage) = 0x%x, want 0x%x", got, webgpuStageFragment|webgpuStageCompute)
+	}
+	if got := webgpuEntryVisibility(driver.GPUStageAll, driver.GPUBindingStorageTexture, shaderir.StorageAccessWrite); got != (webgpuStageFragment | webgpuStageCompute) {
+		t.Errorf("webgpuEntryVisibility(All, StorageTexture write) = 0x%x", got)
+	}
+	if got := webgpuEntryVisibility(driver.GPUStageAll, driver.GPUBindingStorageTexture, shaderir.StorageAccessRead); got != (webgpuStageVertex | webgpuStageFragment | webgpuStageCompute) {
+		t.Errorf("webgpuEntryVisibility(All, StorageTexture read) = 0x%x", got)
+	}
+	if u := webgpuTextureUsage(driver.GPUTextureStorage|driver.GPUTextureSampled, 1, false); u != (webgpuTexStorageBinding | webgpuTexBinding | webgpuTexCopyDst | webgpuTexCopySrc) {
+		t.Errorf("storage color texture usage = 0x%x", u)
+	}
+	if u := webgpuTextureUsage(driver.GPUTextureStorage|driver.GPUTextureRenderAttachment, 4, false); u != webgpuTexRenderAttachment {
+		t.Errorf("MSAA storage texture usage = 0x%x, want 0x%x", u, webgpuTexRenderAttachment)
+	}
+	if u := webgpuTextureUsage(driver.GPUTextureStorage|driver.GPUTextureRenderAttachment, 1, true); u != webgpuTexRenderAttachment {
+		t.Errorf("depth storage texture usage = 0x%x, want 0x%x", u, webgpuTexRenderAttachment)
 	}
 	if got := webgpuLostReason("destroyed"); got != driver.GPULostDestroyed {
 		t.Errorf("webgpuLostReason(destroyed) = %d", got)
@@ -260,7 +283,7 @@ func samplePipelineIR() *shaderir.Program {
 										Exprs: []shaderir.Expr{
 											{Type: shaderir.BuiltinFuncExpr, BuiltinFunc: shaderir.Vec4F},
 											{Type: shaderir.LocalVariable, Index: 0},
-											{Type: shaderir.NumberExpr, Const: constant.MakeFloat64(1.0)},
+											{Type: shaderir.NumberExpr, Const: shaderir.MakeFloat64(1.0)},
 										},
 									},
 								},
@@ -538,5 +561,159 @@ func TestCompileWebGPUShadersCachedArtifactsFastPath(t *testing.T) {
 	}
 	if compileCalls != 0 || warmDepth.FragmentWGSL != "" || warmDepth.VertexWGSL != cold.VertexWGSL {
 		t.Fatalf("warm depth unexpected result: calls=%d got=%+v", compileCalls, warmDepth)
+	}
+}
+
+func sampleComputeIR() *shaderir.Program {
+	return &shaderir.Program{
+		ComputeEntry: "step_main",
+		Bindings: []shaderir.Binding{
+			{Group: 0, Binding: 0, Kind: shaderir.BindingUniformBuffer, Type: shaderir.Type{Main: shaderir.Vec4}},
+			{Group: 0, Binding: 1, Kind: shaderir.BindingStorageBufferRead, Type: shaderir.Type{Main: shaderir.Array, Sub: []shaderir.Type{{Main: shaderir.Uint}}}},
+			{Group: 0, Binding: 2, Kind: shaderir.BindingStorageBufferReadWrite, Type: shaderir.Type{Main: shaderir.Array, Sub: []shaderir.Type{{Main: shaderir.Uint}}}},
+			{Group: 0, Binding: 3, Kind: shaderir.BindingStorageTexture, Type: shaderir.Type{Main: shaderir.TextureStorage2D}, StorageFormat: shaderir.StorageFormatRGBA8Unorm, StorageAccess: shaderir.StorageAccessWrite},
+			{Group: 0, Binding: 4, Kind: shaderir.BindingStorageTexture, Type: shaderir.Type{Main: shaderir.TextureStorage3D}, StorageFormat: shaderir.StorageFormatRGBA16Float, StorageAccess: shaderir.StorageAccessRead},
+		},
+		ComputeFunc: shaderir.ComputeFunc{
+			WorkgroupSize: [3]uint32{64, 1, 1},
+			Block:         &shaderir.Block{},
+		},
+	}
+}
+
+func TestWebGPUComputeHelpers(t *testing.T) {
+	// Compute shader compilation.
+	ir := sampleComputeIR()
+	compiled, err := compileWebGPUComputeShader(driver.GPUShaderStage{IR: ir, EntryPoint: "step_main"})
+	if err != nil {
+		t.Fatalf("compileWebGPUComputeShader: %v", err)
+	}
+	if compiled.Entry != "step_main" {
+		t.Fatalf("compiled.Entry = %q, want step_main", compiled.Entry)
+	}
+	for _, want := range []string{
+		"@compute @workgroup_size(64, 1, 1)",
+		"fn step_main(",
+		"@group(0) @binding(1) var<storage, read> B1: array<u32>;",
+		"@group(0) @binding(2) var<storage, read_write> B2: array<u32>;",
+		"@group(0) @binding(3) var B3: texture_storage_2d<rgba8unorm, write>;",
+		"@group(0) @binding(4) var B4: texture_storage_3d<rgba16float, read>;",
+	} {
+		if !strings.Contains(compiled.WGSL, want) {
+			t.Errorf("compute WGSL missing %q:\n%s", want, compiled.WGSL)
+		}
+	}
+	if _, err := compileWebGPUComputeShader(driver.GPUShaderStage{}); err == nil {
+		t.Error("expected error for nil compute IR")
+	}
+
+	// Default entry name when IR omits ComputeEntry.
+	defaultIR := sampleComputeIR()
+	defaultIR.ComputeEntry = ""
+	defCompiled, err := compileWebGPUComputeShader(driver.GPUShaderStage{IR: defaultIR})
+	if err != nil {
+		t.Fatalf("compileWebGPUComputeShader default entry: %v", err)
+	}
+	if defCompiled.Entry != "cs_main" || !strings.Contains(defCompiled.WGSL, "fn cs_main(") {
+		t.Errorf("default compute entry = %q, WGSL:\n%s", defCompiled.Entry, defCompiled.WGSL)
+	}
+
+	// Bind group layout specialization for compute bindings (storage buffers + 2D/3D storage textures).
+	layoutDesc := driver.GPUBindGroupLayoutDesc{
+		Entries: []driver.GPUBindGroupLayoutEntry{
+			{Binding: 0, Visibility: driver.GPUStageCompute, Type: driver.GPUBindingUniform, HasDynamicOffset: true},
+			{Binding: 1, Visibility: driver.GPUStageCompute, Type: driver.GPUBindingStorageRead},
+			{Binding: 2, Visibility: driver.GPUStageAll, Type: driver.GPUBindingStorage},
+			{Binding: 3, Visibility: driver.GPUStageAll, Type: driver.GPUBindingStorageTexture},
+			{Binding: 4, Visibility: driver.GPUStageAll, Type: driver.GPUBindingStorageTexture},
+		},
+	}
+	if !webgpuBindGroupLayoutHasStorageTexture(layoutDesc) {
+		t.Fatal("expected webgpuBindGroupLayoutHasStorageTexture = true")
+	}
+	info := collectWebGPUShaderBindingInfo(ir)
+	entries, needSpec := webgpuSpecializedBindGroupLayoutEntries(0, layoutDesc, info)
+	if !needSpec || len(entries) != 5 {
+		t.Fatalf("webgpuSpecializedBindGroupLayoutEntries needSpec=%v len=%d, want true, 5", needSpec, len(entries))
+	}
+	e2 := entries[2].(map[string]any)
+	if buf := e2["buffer"].(map[string]any); buf["type"] != "storage" {
+		t.Errorf("binding 2 buffer type = %v, want storage", buf["type"])
+	}
+	if vis := e2["visibility"].(int); vis != int(webgpuStageFragment|webgpuStageCompute) {
+		t.Errorf("binding 2 visibility = 0x%x, want fragment|compute", vis)
+	}
+	e3 := entries[3].(map[string]any)
+	if st := e3["storageTexture"].(map[string]any); st["access"] != "write-only" || st["format"] != "rgba8unorm" || st["viewDimension"] != "2d" {
+		t.Errorf("binding 3 storageTexture = %v", st)
+	}
+	if vis := e3["visibility"].(int); vis != int(webgpuStageFragment|webgpuStageCompute) {
+		t.Errorf("binding 3 visibility = 0x%x, want fragment|compute", vis)
+	}
+	e4 := entries[4].(map[string]any)
+	if st := e4["storageTexture"].(map[string]any); st["access"] != "read-only" || st["format"] != "rgba16float" || st["viewDimension"] != "3d" {
+		t.Errorf("binding 4 storageTexture = %v", st)
+	}
+	if vis := e4["visibility"].(int); vis != int(webgpuStageVertex|webgpuStageFragment|webgpuStageCompute) {
+		t.Errorf("binding 4 visibility = 0x%x, want vertex|fragment|compute", vis)
+	}
+
+	// Default layout entries (no storage textures) should not need specialization.
+	bufOnly := driver.GPUBindGroupLayoutDesc{
+		Entries: []driver.GPUBindGroupLayoutEntry{
+			{Binding: 0, Visibility: driver.GPUStageCompute, Type: driver.GPUBindingStorageRead},
+			{Binding: 1, Visibility: driver.GPUStageCompute, Type: driver.GPUBindingStorage},
+		},
+	}
+	if webgpuBindGroupLayoutHasStorageTexture(bufOnly) {
+		t.Error("expected webgpuBindGroupLayoutHasStorageTexture = false for buffer-only layout")
+	}
+	if _, spec := webgpuSpecializedBindGroupLayoutEntries(0, bufOnly, info); spec {
+		t.Error("buffer-only layout should not require specialization")
+	}
+	defEntries := webgpuDefaultBindGroupLayoutEntries(bufOnly)
+	if len(defEntries) != 2 || defEntries[1].(map[string]any)["buffer"].(map[string]any)["type"] != "storage" {
+		t.Errorf("unexpected default layout entries: %+v", defEntries)
+	}
+
+	// Buffer readback 4-byte alignment helper.
+	for _, tc := range []struct {
+		off, size                   uint64
+		wantOff, wantSize, wantSkip uint64
+	}{
+		{0, 16, 0, 16, 0},
+		{0, 18, 0, 20, 0},
+		{1, 6, 0, 8, 1},
+		{3, 1, 0, 4, 3},
+		{5, 13, 4, 16, 1},
+		{17, 1, 16, 4, 1},
+		{2, 16, 0, 20, 2},
+	} {
+		gotOff, gotSize, gotSkip := webgpuBufferReadbackRange(tc.off, tc.size)
+		if gotOff != tc.wantOff || gotSize != tc.wantSize || gotSkip != tc.wantSkip {
+			t.Errorf("webgpuBufferReadbackRange(%d, %d) = (%d, %d, %d), want (%d, %d, %d)",
+				tc.off, tc.size, gotOff, gotSize, gotSkip, tc.wantOff, tc.wantSize, tc.wantSkip)
+		}
+	}
+
+	// Compute limits clamping fills zeros and preserves device values.
+	clamped := clampWebGPULimits(driver.GPULimits{
+		MaxComputeWorkgroupSizeX:    512,
+		MaxStorageBufferBindingSize: 256 << 20,
+		MaxComputeWorkgroupsPerDim:  65535,
+	})
+	if clamped.MaxComputeWorkgroupSizeX != 512 || clamped.MaxStorageBufferBindingSize != 256<<20 {
+		t.Errorf("clampWebGPULimits overwrote device values: %+v", clamped)
+	}
+	if clamped.MaxComputeWorkgroupSizeY == 0 || clamped.MaxComputeWorkgroupSizeZ == 0 || clamped.MaxComputeInvocationsPerGroup == 0 || clamped.MaxTextureArrayLayers == 0 {
+		t.Errorf("clampWebGPULimits left zero compute limits: %+v", clamped)
+	}
+
+	// Pipeline group count.
+	if got := webgpuPipelineGroupCount(2, ir); got != 2 {
+		t.Errorf("webgpuPipelineGroupCount(2, ir) = %d, want 2", got)
+	}
+	if got := webgpuPipelineGroupCount(0, ir); got != 1 {
+		t.Errorf("webgpuPipelineGroupCount(0, ir) = %d, want 1", got)
 	}
 }

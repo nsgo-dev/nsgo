@@ -22,7 +22,8 @@ type webgpuTexture struct {
 	gpuView js.Value // every level and layer, as shaders sample them
 	desc    driver.GPUTextureDesc
 
-	attachments map[webgpuSubresource]js.Value // attachmentView's
+	attachments     map[webgpuSubresource]js.Value // attachmentView / storageView
+	sampledPrefixes map[uint32]js.Value            // sampledMipPrefixView: mipLevelCount -> GPUTextureView
 }
 
 // webgpuSubresource names one mip level of one array layer or cube face.
@@ -58,6 +59,28 @@ func (t *webgpuTexture) attachmentView(mip, layer uint32) js.Value {
 	return v
 }
 
+// storageView returns the single-mip, single-layer view required by a WebGPU storage texture binding (2d for 2D/2DArray/Cube, 3d for 3D).
+func (t *webgpuTexture) storageView(mip, layer uint32) js.Value {
+	return t.attachmentView(mip, layer)
+}
+
+// sampledMipPrefixView returns a sampled texture view covering mip levels [0, mipCount), used when the same texture is also bound as a storage texture at mipCount or higher in the same bind group.
+func (t *webgpuTexture) sampledMipPrefixView(mipCount uint32) js.Value {
+	if v, ok := t.sampledPrefixes[mipCount]; ok {
+		return v
+	}
+	v := t.gpuTex.Call("createView", map[string]any{
+		"dimension":     webgpuTextureViewDimension(t.desc.Dimension),
+		"baseMipLevel":  0,
+		"mipLevelCount": int(mipCount),
+	})
+	if t.sampledPrefixes == nil {
+		t.sampledPrefixes = map[uint32]js.Value{}
+	}
+	t.sampledPrefixes[mipCount] = v
+	return v
+}
+
 type webgpuSampler struct {
 	gpuSampler js.Value
 	desc       driver.GPUSamplerDesc
@@ -68,10 +91,16 @@ type webgpuBindGroupLayout struct {
 	desc      driver.GPUBindGroupLayoutDesc
 }
 
+type webgpuBindGroupKey struct {
+	pipeID  driver.GPUID
+	slot    uint32
+	compute bool
+}
+
 type webgpuBindGroup struct {
 	gpuBG   js.Value
 	desc    driver.GPUBindGroupDesc
-	autoBGs map[uint64]js.Value // (pipeID<<16 | slot) -> GPUBindGroup for auto-layout pipelines
+	autoBGs map[webgpuBindGroupKey]js.Value // (pipeID, slot, compute) -> GPUBindGroup for auto/specialized pipelines
 }
 
 type webgpuPipeline struct {
@@ -79,6 +108,14 @@ type webgpuPipeline struct {
 	gpuPipe       js.Value
 	desc          driver.GPUPipelineDesc
 	hasAutoLayout bool
+}
+
+type webgpuComputePipeline struct {
+	id            driver.GPUID
+	gpuPipe       js.Value
+	desc          driver.GPUComputePipelineDesc
+	hasAutoLayout bool
+	groupCount    int
 }
 
 type webgpuBackend struct {
@@ -102,15 +139,16 @@ type webgpuBackend struct {
 	lastSurfaceTex js.Value
 	hasPresented   bool
 
-	buffers       map[driver.GPUID]*webgpuBuffer
-	textures      map[driver.GPUID]*webgpuTexture
-	samplers      map[driver.GPUID]*webgpuSampler
-	layouts       map[driver.GPUID]*webgpuBindGroupLayout
-	bindGroups    map[driver.GPUID]*webgpuBindGroup
-	pipelines     map[driver.GPUID]*webgpuPipeline
-	mipmapShader  js.Value
-	mipmapSampler js.Value
-	mipmapPipes   map[driver.GPUTextureFormat]js.Value
+	buffers          map[driver.GPUID]*webgpuBuffer
+	textures         map[driver.GPUID]*webgpuTexture
+	samplers         map[driver.GPUID]*webgpuSampler
+	layouts          map[driver.GPUID]*webgpuBindGroupLayout
+	bindGroups       map[driver.GPUID]*webgpuBindGroup
+	pipelines        map[driver.GPUID]*webgpuPipeline
+	computePipelines map[driver.GPUID]*webgpuComputePipeline
+	mipmapShader     js.Value
+	mipmapSampler    js.Value
+	mipmapPipes      map[driver.GPUTextureFormat]js.Value
 
 	devListeners     listeners
 	timestampQueries bool
@@ -261,6 +299,7 @@ func (g *gpuView) finishWebGPUInit(navGPU, adapter, device, ctx js.Value) {
 		layouts:          map[driver.GPUID]*webgpuBindGroupLayout{},
 		bindGroups:       map[driver.GPUID]*webgpuBindGroup{},
 		pipelines:        map[driver.GPUID]*webgpuPipeline{},
+		computePipelines: map[driver.GPUID]*webgpuComputePipeline{},
 	}
 	b.recreateSwapchainAttachments()
 
@@ -317,14 +356,16 @@ func (g *gpuView) finishWebGPUInit(navGPU, adapter, device, ctx js.Value) {
 	g.backend = b
 	limits := readWebGPULimits(device)
 	features := driver.GPUFeatures{
-		StorageBuffers:   true,
-		Compute:          false,
-		MSAA4x:           true,
-		Depth32Float:     true,
-		Anisotropy:       true,
-		TimestampQueries: b.timestampQueries,
-		Texture3D:        true,
-		FormatUsages:     b.formatUsages,
+		StorageBuffers:      true,
+		StorageTextures:     true,
+		StorageSubresources: true,
+		Compute:             true,
+		MSAA4x:              true,
+		Depth32Float:        true,
+		Anisotropy:          true,
+		TimestampQueries:    b.timestampQueries,
+		Texture3D:           true,
+		FormatUsages:        b.formatUsages,
 	}
 	if df := device.Get("features"); df.Truthy() {
 		features.TextureCompressionBC = df.Call("has", "texture-compression-bc").Bool()
@@ -414,11 +455,17 @@ func readWebGPULimits(device js.Value) driver.GPULimits {
 		if v := lim.Get("maxTextureDimension3D"); v.Type() == js.TypeNumber {
 			l.MaxTextureDimension3D = uint32(v.Int())
 		}
+		if v := lim.Get("maxTextureArrayLayers"); v.Type() == js.TypeNumber {
+			l.MaxTextureArrayLayers = uint32(v.Int())
+		}
 		if v := lim.Get("maxBufferSize"); v.Type() == js.TypeNumber {
 			l.MaxBufferSize = uint64(v.Float())
 		}
 		if v := lim.Get("maxUniformBufferBindingSize"); v.Type() == js.TypeNumber {
 			l.MaxUniformBufferSize = uint64(v.Float())
+		}
+		if v := lim.Get("maxStorageBufferBindingSize"); v.Type() == js.TypeNumber {
+			l.MaxStorageBufferBindingSize = uint64(v.Float())
 		}
 		if v := lim.Get("maxBindGroups"); v.Type() == js.TypeNumber {
 			l.MaxBindGroups = uint32(v.Int())
@@ -435,8 +482,23 @@ func readWebGPULimits(device js.Value) driver.GPULimits {
 		if v := lim.Get("minUniformBufferOffsetAlignment"); v.Type() == js.TypeNumber {
 			l.MinUniformBufferAlignment = uint32(v.Int())
 		}
+		if v := lim.Get("maxComputeWorkgroupSizeX"); v.Type() == js.TypeNumber {
+			l.MaxComputeWorkgroupSizeX = uint32(v.Int())
+		}
+		if v := lim.Get("maxComputeWorkgroupSizeY"); v.Type() == js.TypeNumber {
+			l.MaxComputeWorkgroupSizeY = uint32(v.Int())
+		}
+		if v := lim.Get("maxComputeWorkgroupSizeZ"); v.Type() == js.TypeNumber {
+			l.MaxComputeWorkgroupSizeZ = uint32(v.Int())
+		}
+		if v := lim.Get("maxComputeInvocationsPerWorkgroup"); v.Type() == js.TypeNumber {
+			l.MaxComputeInvocationsPerGroup = uint32(v.Int())
+		}
+		if v := lim.Get("maxComputeWorkgroupsPerDimension"); v.Type() == js.TypeNumber {
+			l.MaxComputeWorkgroupsPerDim = uint32(v.Int())
+		}
 	}
-	return webgl.ClampLimits(l)
+	return clampWebGPULimits(l)
 }
 
 func (b *webgpuBackend) destroySwapchainAttachments() {
@@ -519,7 +581,7 @@ func (b *webgpuBackend) submit(frame driver.GPUFrame) {
 	}
 	var readbacks []driver.GPUResourceOp
 	for _, op := range frame.Ops {
-		if op.Kind == driver.GPUOpReadTexture {
+		if op.Kind == driver.GPUOpReadTexture || op.Kind == driver.GPUOpReadBuffer {
 			readbacks = append(readbacks, op)
 			continue
 		}
@@ -579,7 +641,9 @@ func (b *webgpuBackend) submit(frame driver.GPUFrame) {
 					queryID:   pass.TimestampQueryID,
 				})
 			}
-			if b.execPass(enc, pass, &swapTex, tsWrites) && swapTex.Truthy() {
+			if pass.IsCompute {
+				b.execComputePass(enc, pass, tsWrites)
+			} else if b.execPass(enc, pass, &swapTex, tsWrites) && swapTex.Truthy() {
 				// swapTex holds the frame's swapchain texture for copy-out below.
 			}
 		}
@@ -612,7 +676,11 @@ func (b *webgpuBackend) submit(frame driver.GPUFrame) {
 	}
 
 	for _, rb := range readbacks {
-		b.execReadTexture(rb)
+		if rb.Kind == driver.GPUOpReadBuffer {
+			b.execReadBuffer(rb)
+		} else {
+			b.execReadTexture(rb)
+		}
 	}
 }
 
@@ -657,6 +725,9 @@ func (b *webgpuBackend) execOp(op driver.GPUResourceOp) {
 			delete(b.buffers, op.ID)
 		}
 		desc := *op.Buffer
+		if desc.Size == 0 {
+			desc.Size = uint64(len(desc.Data))
+		}
 		alignedSize := alignUp(desc.Size, 4)
 		if alignedSize == 0 {
 			alignedSize = 4
@@ -894,44 +965,14 @@ func (b *webgpuBackend) execOp(op driver.GPUResourceOp) {
 			return
 		}
 		desc := *op.BindGroupLayout
-		entries := make([]any, 0, len(desc.Entries))
-		for _, e := range desc.Entries {
-			entry := map[string]any{
-				"binding":    int(e.Binding),
-				"visibility": int(webgpuVisibility(e.Visibility)),
+		var gpuLayout js.Value
+		if !webgpuBindGroupLayoutHasStorageTexture(desc) {
+			bglDesc := map[string]any{"entries": webgpuDefaultBindGroupLayoutEntries(desc)}
+			if desc.Label != "" {
+				bglDesc["label"] = desc.Label
 			}
-			switch e.Type {
-			case driver.GPUBindingUniform:
-				entry["buffer"] = map[string]any{
-					"type":             "uniform",
-					"hasDynamicOffset": e.HasDynamicOffset,
-				}
-			case driver.GPUBindingStorageRead:
-				entry["buffer"] = map[string]any{
-					"type":             "read-only-storage",
-					"hasDynamicOffset": e.HasDynamicOffset,
-				}
-			case driver.GPUBindingTexture:
-				entry["texture"] = map[string]any{
-					"sampleType":    "float",
-					"viewDimension": "2d",
-				}
-			case driver.GPUBindingSampler:
-				entry["sampler"] = map[string]any{
-					"type": "filtering",
-				}
-			case driver.GPUBindingComparisonSampler:
-				entry["sampler"] = map[string]any{
-					"type": "comparison",
-				}
-			}
-			entries = append(entries, entry)
+			gpuLayout = b.device.Call("createBindGroupLayout", bglDesc)
 		}
-		bglDesc := map[string]any{"entries": entries}
-		if desc.Label != "" {
-			bglDesc["label"] = desc.Label
-		}
-		gpuLayout := b.device.Call("createBindGroupLayout", bglDesc)
 		b.layouts[op.ID] = &webgpuBindGroupLayout{gpuLayout: gpuLayout, desc: desc}
 
 	case driver.GPUOpDestroyBindGroupLayout:
@@ -958,7 +999,23 @@ func (b *webgpuBackend) execOp(op driver.GPUResourceOp) {
 		delete(b.pipelines, op.ID)
 		for _, bg := range b.bindGroups {
 			for k := range bg.autoBGs {
-				if driver.GPUID(k>>16) == op.ID {
+				if !k.compute && k.pipeID == op.ID {
+					delete(bg.autoBGs, k)
+				}
+			}
+		}
+
+	case driver.GPUOpCreateComputePipeline:
+		if op.ComputePipeline == nil {
+			return
+		}
+		b.createComputePipeline(op.ID, *op.ComputePipeline)
+
+	case driver.GPUOpDestroyComputePipeline:
+		delete(b.computePipelines, op.ID)
+		for _, bg := range b.bindGroups {
+			for k := range bg.autoBGs {
+				if k.compute && k.pipeID == op.ID {
 					delete(bg.autoBGs, k)
 				}
 			}
@@ -972,25 +1029,26 @@ func (b *webgpuBackend) buildBindGroup(bg *webgpuBindGroup) {
 	}
 	bg.gpuBG = js.Undefined()
 	clear(bg.autoBGs)
-	deferToPipeline := false
-	for _, e := range bg.desc.Entries {
-		if e.Texture != 0 {
-			tex, ok := b.textures[e.Texture]
-			if !ok {
-				// Referenced texture has not finished creating yet (e.g. async
-				// CreateTextureFromSource); rebuildBindGroupsForTexture will build bg once ready.
-				return
-			}
-			if tex.desc.Dimension != driver.GPUDim2D || tex.desc.Format.IsDepth() || tex.desc.SampleCount > 1 || b.unfilterable(tex.desc.Format) {
-				deferToPipeline = true
-				break
+	l, hasLayout := b.layouts[bg.desc.Layout]
+	deferToPipeline := !hasLayout || !l.gpuLayout.Truthy()
+	if !deferToPipeline {
+		for _, e := range bg.desc.Entries {
+			if e.Texture != 0 {
+				tex, ok := b.textures[e.Texture]
+				if !ok {
+					// Referenced texture has not finished creating yet (e.g. async
+					// CreateTextureFromSource); rebuildBindGroupsForTexture will build bg once ready.
+					return
+				}
+				if tex.desc.Dimension != driver.GPUDim2D || tex.desc.Format.IsDepth() || tex.desc.SampleCount > 1 || b.unfilterable(tex.desc.Format) || e.MipLevel != 0 || e.ArrayLayer != 0 {
+					deferToPipeline = true
+					break
+				}
 			}
 		}
 	}
 	if !deferToPipeline {
-		if l, ok := b.layouts[bg.desc.Layout]; ok {
-			bg.gpuBG = b.createBindGroupWithLayout(l.gpuLayout, bg.desc)
-		}
+		bg.gpuBG = b.createBindGroupWithLayout(l.gpuLayout, bg.desc, 0)
 	}
 }
 
@@ -1016,7 +1074,43 @@ func (b *webgpuBackend) rebuildBindGroupsForBuffer(bufID driver.GPUID) {
 	}
 }
 
-func (b *webgpuBackend) createBindGroupWithLayout(gpuLayout js.Value, desc driver.GPUBindGroupDesc) js.Value {
+func (b *webgpuBackend) isStorageTextureEntry(layoutID driver.GPUID, slot, binding uint32, programs ...*shaderir.Program) bool {
+	if l, ok := b.layouts[layoutID]; ok {
+		for _, le := range l.desc.Entries {
+			if le.Binding == binding {
+				return le.Type == driver.GPUBindingStorageTexture
+			}
+		}
+	}
+	for _, ir := range programs {
+		if ir == nil {
+			continue
+		}
+		for _, bd := range ir.Bindings {
+			if bd.Group == slot && bd.Binding == binding {
+				return bd.Kind == shaderir.BindingStorageTexture
+			}
+		}
+	}
+	return false
+}
+
+func (b *webgpuBackend) createBindGroupWithLayout(gpuLayout js.Value, desc driver.GPUBindGroupDesc, slot uint32, programs ...*shaderir.Program) js.Value {
+	var minStorageMip map[driver.GPUID]uint32
+	for _, e := range desc.Entries {
+		if e.Texture == 0 {
+			continue
+		}
+		if b.isStorageTextureEntry(desc.Layout, slot, e.Binding, programs...) {
+			if minStorageMip == nil {
+				minStorageMip = map[driver.GPUID]uint32{}
+			}
+			if cur, ok := minStorageMip[e.Texture]; !ok || e.MipLevel < cur {
+				minStorageMip[e.Texture] = e.MipLevel
+			}
+		}
+	}
+
 	entries := make([]any, 0, len(desc.Entries))
 	for _, e := range desc.Entries {
 		var res any
@@ -1039,7 +1133,13 @@ func (b *webgpuBackend) createBindGroupWithLayout(gpuLayout js.Value, desc drive
 			if !ok {
 				return js.Undefined()
 			}
-			res = tex.gpuView
+			if b.isStorageTextureEntry(desc.Layout, slot, e.Binding, programs...) {
+				res = tex.storageView(e.MipLevel, e.ArrayLayer)
+			} else if minMip, ok := minStorageMip[e.Texture]; ok && minMip > 0 {
+				res = tex.sampledMipPrefixView(minMip)
+			} else {
+				res = tex.gpuView
+			}
 		case e.Sampler != 0:
 			samp, ok := b.samplers[e.Sampler]
 			if !ok {
@@ -1064,43 +1164,94 @@ func (b *webgpuBackend) createBindGroupWithLayout(gpuLayout js.Value, desc drive
 	return b.device.Call("createBindGroup", bgDesc)
 }
 
-func (b *webgpuBackend) resolveBindGroup(bg *webgpuBindGroup, pipe *webgpuPipeline, slot uint32) js.Value {
-	if pipe != nil && pipe.hasAutoLayout {
-		key := (uint64(pipe.id) << 16) | uint64(slot)
-		if cached, ok := bg.autoBGs[key]; ok && cached.Truthy() {
-			return cached
-		}
-		autoLayout := pipe.gpuPipe.Call("getBindGroupLayout", int(slot))
-		gpuBG := b.createBindGroupWithLayout(autoLayout, bg.desc)
-		if !gpuBG.Truthy() {
-			return js.Undefined()
-		}
-		if bg.autoBGs == nil {
-			bg.autoBGs = map[uint64]js.Value{}
-		}
-		bg.autoBGs[key] = gpuBG
-		return gpuBG
-	}
-	if bg.gpuBG.Truthy() {
+func (b *webgpuBackend) resolvePipeBindGroup(bg *webgpuBindGroup, pipeID driver.GPUID, gpuPipe js.Value, hasAutoLayout, isCompute bool, slot uint32, programs ...*shaderir.Program) js.Value {
+	if !hasAutoLayout && bg.gpuBG.Truthy() {
 		return bg.gpuBG
 	}
-	if pipe != nil {
-		key := (uint64(pipe.id) << 16) | uint64(slot)
-		if cached, ok := bg.autoBGs[key]; ok && cached.Truthy() {
-			return cached
-		}
-		pipeLayout := pipe.gpuPipe.Call("getBindGroupLayout", int(slot))
-		gpuBG := b.createBindGroupWithLayout(pipeLayout, bg.desc)
-		if !gpuBG.Truthy() {
-			return js.Undefined()
-		}
-		if bg.autoBGs == nil {
-			bg.autoBGs = map[uint64]js.Value{}
-		}
-		bg.autoBGs[key] = gpuBG
-		return gpuBG
+	if !gpuPipe.Truthy() {
+		return js.Undefined()
 	}
-	return js.Undefined()
+	key := webgpuBindGroupKey{pipeID: pipeID, slot: slot, compute: isCompute}
+	if cached, ok := bg.autoBGs[key]; ok && cached.Truthy() {
+		return cached
+	}
+	pipeLayout := gpuPipe.Call("getBindGroupLayout", int(slot))
+	gpuBG := b.createBindGroupWithLayout(pipeLayout, bg.desc, slot, programs...)
+	if !gpuBG.Truthy() {
+		return js.Undefined()
+	}
+	if bg.autoBGs == nil {
+		bg.autoBGs = map[webgpuBindGroupKey]js.Value{}
+	}
+	bg.autoBGs[key] = gpuBG
+	return gpuBG
+}
+
+func (b *webgpuBackend) resolveBindGroup(bg *webgpuBindGroup, pipe *webgpuPipeline, slot uint32) js.Value {
+	if pipe == nil {
+		if bg.gpuBG.Truthy() {
+			return bg.gpuBG
+		}
+		return js.Undefined()
+	}
+	return b.resolvePipeBindGroup(bg, pipe.id, pipe.gpuPipe, pipe.hasAutoLayout, false, slot, pipe.desc.Vertex.IR, pipe.desc.Fragment.IR)
+}
+
+func (b *webgpuBackend) buildPipelineLayout(layoutIDs []driver.GPUID, programs ...*shaderir.Program) (any, bool) {
+	if len(layoutIDs) == 0 {
+		return "auto", true
+	}
+	info := collectWebGPUShaderBindingInfo(programs...)
+	specialized := false
+	bgls := make([]any, 0, len(layoutIDs))
+	for groupIdx, lid := range layoutIDs {
+		l, ok := b.layouts[lid]
+		if !ok {
+			continue
+		}
+		entries, needSpec := webgpuSpecializedBindGroupLayoutEntries(uint32(groupIdx), l.desc, info)
+		if !needSpec && l.gpuLayout.Truthy() {
+			bgls = append(bgls, l.gpuLayout)
+			continue
+		}
+		specialized = true
+		if entries == nil {
+			entries = webgpuDefaultBindGroupLayoutEntries(l.desc)
+		}
+		bgls = append(bgls, b.device.Call("createBindGroupLayout", map[string]any{"entries": entries}))
+	}
+	pipeLayout := b.device.Call("createPipelineLayout", map[string]any{
+		"bindGroupLayouts": bgls,
+	})
+	return pipeLayout, specialized
+}
+
+func (b *webgpuBackend) createComputePipeline(id driver.GPUID, desc driver.GPUComputePipelineDesc) {
+	compiled, err := compileWebGPUComputeShader(desc.Compute)
+	if err != nil {
+		b.g.emitEvent(b.g.ctrl.MakeError(driver.GPUErrorShaderCompile, err.Error()))
+		return
+	}
+	csMod := b.device.Call("createShaderModule", map[string]any{"code": compiled.WGSL})
+	pipeLayout, hasAutoLayout := b.buildPipelineLayout(desc.Layouts, desc.Compute.IR)
+	pipeDesc := map[string]any{
+		"layout": pipeLayout,
+		"compute": map[string]any{
+			"module":     csMod,
+			"entryPoint": compiled.Entry,
+		},
+	}
+	if desc.Label != "" {
+		pipeDesc["label"] = desc.Label
+	}
+	gpuPipe := b.device.Call("createComputePipeline", pipeDesc)
+	b.computePipelines[id] = &webgpuComputePipeline{
+		id:            id,
+		gpuPipe:       gpuPipe,
+		desc:          desc,
+		hasAutoLayout: hasAutoLayout,
+		groupCount:    webgpuPipelineGroupCount(len(desc.Layouts), desc.Compute.IR),
+	}
 }
 
 func (b *webgpuBackend) createPipeline(id driver.GPUID, desc driver.GPUPipelineDesc) {
@@ -1117,112 +1268,7 @@ func (b *webgpuBackend) createPipeline(id driver.GPUID, desc driver.GPUPipelineD
 		fsMod = b.device.Call("createShaderModule", map[string]any{"code": compiled.FragmentWGSL})
 	}
 
-	var pipeLayout any = "auto"
-	hasAutoLayout := true
-	if len(desc.Layouts) > 0 {
-		texTypes := map[[2]uint32]shaderir.BasicType{}
-		sampled := map[[2]uint32]bool{}
-		nonFilteringSamplers := map[[2]uint32]bool{}
-		for _, ir := range []*shaderir.Program{desc.Vertex.IR, desc.Fragment.IR} {
-			if ir == nil {
-				continue
-			}
-			throughSampler := ir.SampledTextures()
-			depthSamplers := ir.DepthSamplers()
-			for i, bd := range ir.Bindings {
-				switch bd.Kind {
-				case shaderir.BindingTexture:
-					if throughSampler[i] {
-						sampled[[2]uint32{bd.Group, bd.Binding}] = true
-					}
-					texTypes[[2]uint32{bd.Group, bd.Binding}] = bd.Type.Main
-				case shaderir.BindingSampler:
-					if depthSamplers[i] {
-						nonFilteringSamplers[[2]uint32{bd.Group, bd.Binding}] = true
-					}
-				}
-			}
-		}
-		specialized := false
-		bgls := make([]any, 0, len(desc.Layouts))
-		for groupIdx, lid := range desc.Layouts {
-			l, ok := b.layouts[lid]
-			if !ok {
-				continue
-			}
-			needSpec := false
-			for _, e := range l.desc.Entries {
-				at := [2]uint32{uint32(groupIdx), e.Binding}
-				switch e.Type {
-				case driver.GPUBindingTexture:
-					if bt, ok := texTypes[at]; ok && (bt != shaderir.Texture2D && bt != shaderir.Texture || !sampled[at]) {
-						needSpec = true
-					}
-				case driver.GPUBindingSampler:
-					if nonFilteringSamplers[at] {
-						needSpec = true
-					}
-				}
-			}
-			if !needSpec {
-				bgls = append(bgls, l.gpuLayout)
-				continue
-			}
-			specialized = true
-			entries := make([]any, 0, len(l.desc.Entries))
-			for _, e := range l.desc.Entries {
-				entry := map[string]any{
-					"binding":    int(e.Binding),
-					"visibility": int(webgpuVisibility(e.Visibility)),
-				}
-				switch e.Type {
-				case driver.GPUBindingUniform:
-					entry["buffer"] = map[string]any{"type": "uniform", "hasDynamicOffset": e.HasDynamicOffset}
-				case driver.GPUBindingStorageRead:
-					entry["buffer"] = map[string]any{"type": "read-only-storage", "hasDynamicOffset": e.HasDynamicOffset}
-				case driver.GPUBindingTexture:
-					viewDim, sampleType := "2d", "float"
-					// A texture only textureLoad reads may then be of any float format, filterable or not.
-					if at := [2]uint32{uint32(groupIdx), e.Binding}; texTypes[at] != 0 && !sampled[at] {
-						sampleType = "unfilterable-float"
-					}
-					multisampled := false
-					switch texTypes[[2]uint32{uint32(groupIdx), e.Binding}] {
-					case shaderir.Texture3D:
-						viewDim = "3d"
-					case shaderir.TextureCube:
-						viewDim = "cube"
-					case shaderir.Texture2DArray:
-						viewDim = "2d-array"
-					case shaderir.TextureDepth2D:
-						sampleType = "depth"
-					case shaderir.TextureMultisampled2D:
-						sampleType = "unfilterable-float"
-						multisampled = true
-					}
-					texEntry := map[string]any{"sampleType": sampleType, "viewDimension": viewDim}
-					if multisampled {
-						texEntry["multisampled"] = true
-					}
-					entry["texture"] = texEntry
-				case driver.GPUBindingSampler:
-					samplerType := "filtering"
-					if nonFilteringSamplers[[2]uint32{uint32(groupIdx), e.Binding}] {
-						samplerType = "non-filtering"
-					}
-					entry["sampler"] = map[string]any{"type": samplerType}
-				case driver.GPUBindingComparisonSampler:
-					entry["sampler"] = map[string]any{"type": "comparison"}
-				}
-				entries = append(entries, entry)
-			}
-			bgls = append(bgls, b.device.Call("createBindGroupLayout", map[string]any{"entries": entries}))
-		}
-		hasAutoLayout = specialized
-		pipeLayout = b.device.Call("createPipelineLayout", map[string]any{
-			"bindGroupLayouts": bgls,
-		})
-	}
+	pipeLayout, hasAutoLayout := b.buildPipelineLayout(desc.Layouts, desc.Vertex.IR, desc.Fragment.IR)
 
 	vbLayouts := make([]any, 0, len(desc.VertexBuffers))
 	for _, vb := range desc.VertexBuffers {
@@ -1389,6 +1435,193 @@ func (b *webgpuBackend) readbackTimestamps(querySet, resolveBuf, readBuf js.Valu
 		}
 	}, func(js.Value) {
 		cleanup()
+	})
+}
+
+func (b *webgpuBackend) execComputePass(enc js.Value, pass driver.GPUPass, tsWrites map[string]any) {
+	var cp js.Value
+	if tsWrites != nil || pass.Label != "" {
+		cpDesc := map[string]any{}
+		if pass.Label != "" {
+			cpDesc["label"] = pass.Label
+		}
+		if tsWrites != nil {
+			cpDesc["timestampWrites"] = tsWrites
+		}
+		cp = enc.Call("beginComputePass", cpDesc)
+	} else {
+		cp = enc.Call("beginComputePass")
+	}
+	type boundGroup struct {
+		id      driver.GPUID
+		offsets []uint32
+	}
+	var (
+		activePipe *webgpuComputePipeline
+		groups     map[uint32]boundGroup
+		dirty      bool
+	)
+	applyGroups := func() bool {
+		if activePipe == nil {
+			return false
+		}
+		if !dirty {
+			return true
+		}
+		for slot, bgCmd := range groups {
+			if int(slot) >= activePipe.groupCount {
+				continue
+			}
+			bg, ok := b.bindGroups[bgCmd.id]
+			if !ok {
+				return false
+			}
+			gpuBG := b.resolvePipeBindGroup(bg, activePipe.id, activePipe.gpuPipe, activePipe.hasAutoLayout, true, slot, activePipe.desc.Compute.IR)
+			if !gpuBG.Truthy() {
+				return false
+			}
+			if len(bgCmd.offsets) > 0 {
+				offs := make([]any, len(bgCmd.offsets))
+				for i, o := range bgCmd.offsets {
+					offs[i] = int(o)
+				}
+				cp.Call("setBindGroup", int(slot), gpuBG, offs)
+			} else {
+				cp.Call("setBindGroup", int(slot), gpuBG)
+			}
+		}
+		dirty = false
+		return true
+	}
+	for _, c := range pass.Commands {
+		switch c.Kind {
+		case driver.GPUCmdPushDebugGroup:
+			if fn := cp.Get("pushDebugGroup"); fn.Type() == js.TypeFunction {
+				cp.Call("pushDebugGroup", c.Label)
+			}
+		case driver.GPUCmdPopDebugGroup:
+			if fn := cp.Get("popDebugGroup"); fn.Type() == js.TypeFunction {
+				cp.Call("popDebugGroup")
+			}
+		case driver.GPUCmdInsertDebugMarker:
+			if fn := cp.Get("insertDebugMarker"); fn.Type() == js.TypeFunction {
+				cp.Call("insertDebugMarker", c.Label)
+			}
+		case driver.GPUCmdSetComputePipeline:
+			if p, ok := b.computePipelines[c.ID]; ok {
+				if activePipe != p {
+					activePipe = p
+					cp.Call("setPipeline", p.gpuPipe)
+					if len(groups) > 0 {
+						dirty = true
+					}
+				}
+			} else {
+				activePipe = nil
+			}
+		case driver.GPUCmdSetBindGroup:
+			if groups == nil {
+				groups = map[uint32]boundGroup{}
+			}
+			groups[c.Slot] = boundGroup{id: c.ID, offsets: c.DynamicOffsets}
+			dirty = true
+		case driver.GPUCmdDispatch:
+			if c.U0 > 0 && c.U1 > 0 && c.U2 > 0 && applyGroups() {
+				cp.Call("dispatchWorkgroups", int(c.U0), int(c.U1), int(c.U2))
+			}
+		case driver.GPUCmdDispatchIndirect:
+			if applyGroups() {
+				if buf, ok := b.buffers[c.ID]; ok {
+					cp.Call("dispatchWorkgroupsIndirect", buf.gpuBuf, int(c.Offset))
+				}
+			}
+		}
+	}
+	cp.Call("end")
+}
+
+func (b *webgpuBackend) execReadBuffer(op driver.GPUResourceOp) {
+	readbackG := b.g.ctrl.Generation
+	buf, ok := b.buffers[op.ID]
+	if !ok {
+		b.g.emitEvent(&driver.GPUEvent{
+			Kind:       driver.GPUEventReadback,
+			Generation: readbackG,
+			ReadbackID: op.ReadbackID,
+			Message:    fmt.Sprintf("webgpu: readback buffer %d not found", op.ID),
+		})
+		return
+	}
+	logicalSize := buf.desc.Size
+	if logicalSize == 0 {
+		logicalSize = uint64(len(buf.desc.Data))
+	}
+	n := op.ReadbackSize
+	if n == 0 && op.Offset <= logicalSize {
+		n = logicalSize - op.Offset
+	}
+	if op.Offset > logicalSize || n > logicalSize-op.Offset {
+		b.g.emitEvent(&driver.GPUEvent{
+			Kind:       driver.GPUEventReadback,
+			Generation: readbackG,
+			ReadbackID: op.ReadbackID,
+			Message:    fmt.Sprintf("webgpu: readback range [%d, %d) exceeds buffer %d size %d", op.Offset, op.Offset+n, op.ID, logicalSize),
+		})
+		return
+	}
+	if n == 0 {
+		b.g.emitEvent(&driver.GPUEvent{
+			Kind:       driver.GPUEventReadback,
+			Generation: readbackG,
+			ReadbackID: op.ReadbackID,
+		})
+		return
+	}
+
+	alignedOffset, alignedSize, skip := webgpuBufferReadbackRange(op.Offset, n)
+	staging := b.device.Call("createBuffer", map[string]any{
+		"size":  int(alignedSize),
+		"usage": int(webgpuBufCopyDst | webgpuBufMapRead),
+	})
+
+	enc := b.device.Call("createCommandEncoder")
+	enc.Call("copyBufferToBuffer", buf.gpuBuf, int(alignedOffset), staging, 0, int(alignedSize))
+	b.queue.Call("submit", []any{enc.Call("finish")})
+
+	mapPromise := staging.Call("mapAsync", int(webgpuMapRead))
+	b.g.promiseThen(mapPromise, func(js.Value) {
+		if b.destroyed || b.g.ctrl.State == webgl.StateDestroyed {
+			staging.Call("destroy")
+			return
+		}
+		mapped := js.Global().Get("Uint8Array").New(staging.Call("getMappedRange"))
+		raw := make([]byte, int(alignedSize))
+		js.CopyBytesToGo(raw, mapped)
+		staging.Call("unmap")
+		staging.Call("destroy")
+		data := raw[skip : skip+n]
+		if skip > 0 || uint64(len(raw)) > n {
+			exact := make([]byte, int(n))
+			copy(exact, data)
+			data = exact
+		}
+		b.g.emitEvent(&driver.GPUEvent{
+			Kind:       driver.GPUEventReadback,
+			Generation: readbackG,
+			ReadbackID: op.ReadbackID,
+			Pixels:     data,
+		})
+	}, func(errVal js.Value) {
+		staging.Call("destroy")
+		if b.destroyed || b.g.ctrl.State == webgl.StateDestroyed {
+			return
+		}
+		b.g.emitEvent(&driver.GPUEvent{
+			Kind:       driver.GPUEventReadback,
+			Generation: readbackG,
+			ReadbackID: op.ReadbackID,
+			Message:    jsErrorMessage(errVal),
+		})
 	})
 }
 
@@ -1691,6 +1924,7 @@ func (b *webgpuBackend) cleanupResources(destroyDevice bool) {
 	clear(b.layouts)
 	clear(b.bindGroups)
 	clear(b.pipelines)
+	clear(b.computePipelines)
 	clear(b.mipmapPipes)
 	b.mipmapShader = js.Undefined()
 	b.mipmapSampler = js.Undefined()

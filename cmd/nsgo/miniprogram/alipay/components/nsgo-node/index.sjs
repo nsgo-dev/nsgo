@@ -16,16 +16,38 @@ export default {
     var i = n.fd
     return 'left:' + i.x + 'px;top:' + i.y + 'px;width:' + i.w + 'px;height:' + i.h + 'px;' + i.css
   },
+  fieldValue: function (n, roVal) {
+    if (n && n.fd && n.fd.ro && roVal != null) return roVal
+    return n && n.v != null ? n.v : ''
+  },
   selRect: function (hl, r) {
     return 'left:' + r[0] + 'px;top:' + r[1] + 'px;width:' + r[2] + 'px;height:' + r[3] + 'px;background-color:' + hl.c + ';'
   },
   selHandle: function (h) {
-    return 'left:' + (h[0] - 14) + 'px;top:' + (h[1] - 14) + 'px;width:28px;height:' + (h[2] + 28) + 'px;'
+    return 'left:' + (h[0] - 14) + 'px;top:' + (h[1] - 14) + 'px;width:28px;height:' + (h[2] + 28) + 'px;' +
+      (h.length > 3 && h[3] ? 'transform:rotate(' + h[3] + 'deg);' : '')
   },
   selBar: function (sh, h) {
     return 'height:' + h[2] + 'px;background-color:' + sh.c + ';'
   },
   selKnob: function (sh) {
     return 'background-color:' + sh.c + ';'
+  },
+  scrollContent: function (n) {
+    var w = n.cs ? n.cs[0] : n.f[2]
+    var h = n.cs ? n.cs[1] : n.f[3]
+    var i = n.sc && n.sc.in
+    if (i) {
+      w += i[1] + i[3]
+      h += i[0] + i[2]
+    }
+    return 'width:' + (w > 0 ? w : 0) + 'px;height:' + (h > 0 ? h : 0) + 'px;'
+  },
+  scrollInner: function (n) {
+    var w = n.cs ? n.cs[0] : n.f[2]
+    var h = n.cs ? n.cs[1] : n.f[3]
+    var i = n.sc && n.sc.in
+    return 'position:relative;' + (i ? 'left:' + i[3] + 'px;top:' + i[0] + 'px;' : '') +
+      'width:' + w + 'px;height:' + h + 'px;'
   },
 }

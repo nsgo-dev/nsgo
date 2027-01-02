@@ -42,7 +42,7 @@ cx.WriteClipboardFiles([]string{exported}, func(err error) {
 })
 ```
 
-- На macOS и Windows `ReadClipboardItems` и `WriteClipboardItems` сохраняют и восстанавливают все форматы буфера; `ClipboardChangeCount` замечает новое копирование.
+- На macOS, Windows и Linux `ReadClipboardItems` и `WriteClipboardItems` сохраняют и восстанавливают все форматы буфера; `ClipboardChangeCount` замечает новое копирование.
 
 ## Открытие ссылок и файлов
 

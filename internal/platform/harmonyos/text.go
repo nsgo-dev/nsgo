@@ -34,6 +34,9 @@ type prepared struct {
 
 // Measure returns the text's size wrapped at maxWidth, which Auto leaves unwrapped: the size of the text drawn, without its attachments' characters, with MaxLines applied.
 func (p *prepared) Measure(maxWidth driver.Points) driver.Size {
+	if hasTab(p.text.Text) {
+		return layoutTabbedText(p.text, maxWidth, driver.Auto, p.engine.measure).size
+	}
 	text := brokenText(p.text.Text, p.lineEdits(maxWidth))
 	return measureLimited(drawnText(text), p.text.Style, p.text.MaxLines, p.text.Ellipsize, maxWidth, p.engine.measure)
 }
@@ -44,8 +47,12 @@ func (p *prepared) lineEdits(width driver.Points) []lineEdit {
 
 // Layout returns the text as it will be drawn: the render layer lays it out
 // with ArkUI, at the frame the engine measured for it, its lines ended where
-// its style asks.
+// its style asks. Texts containing tabs are laid out into explicit positioned
+// runs so tab stops every eight spaces agree between measurement and drawing.
 func (p *prepared) Layout(size driver.Size) driver.TextLayout {
+	if hasTab(p.text.Text) {
+		return layoutTabbedText(p.text, size.Width+0.01, size.Width, p.engine.measure)
+	}
 	return &layout{size: size, edits: p.lineEdits(size.Width)}
 }
 

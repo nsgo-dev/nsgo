@@ -60,7 +60,7 @@ ui.Dialog{
 
 ## 菜单
 
-`ui.Menu` 从按钮打开菜单项。`ui.ContextMenu` 在右键或长按时打开。`ui.Popover`、`ui.HoverCard` 和 `ui.Tooltip` 在控件旁显示其他内容。
+`ui.Menu` 从按钮打开菜单项。`ui.ContextMenu` 在右键或长按时打开。`ui.Popover`、`ui.HoverCard` 和 `ui.Tooltip` 在控件旁显示其他内容。在 `ui.Popover` 和 `base.Popover` 上，`Label`/`LabelFunc` 为触发器命名，`PopupLabel`/`PopupLabelFunc` 为屏幕阅读器命名弹层对话框。
 
 ```go
 ui.Menu{Trigger: ui.Button{Text: "操作", Variant: ui.ButtonSecondary}, Children: []core.Node{
@@ -85,7 +85,7 @@ ui.Popover{Trigger: ui.Button{Text: "发布", Disabled: nothingToShip}, OnPress:
 
 `base.SplitView` 并排显示侧栏、可选的内容栏和详情栏，每栏各有自己的导航栈。用户可在你设定的范围内通过分隔条拖动调整栏宽；屏幕阅读器默认称其为“调整大小”，除非由 `HandleLabel` 命名。`Visibility` 决定显示哪些栏：`base.AllColumns`、`base.DoubleColumn`（不含侧栏）或 `base.DetailOnly`。窗口窄于 `CompactWidth` 时，只有它显示的第一栏铺满视图，各栏的导航栈都保留页面。`Visibility` 留空时由分栏自己保存，`OnVisibilityChange` 告诉你用户显示了哪些栏。`ui.SplitView` 用同样的字段，带 NSGo 的外观。
 
-在 iOS 上，分栏就是系统的 `UISplitViewController`：Liquid Glass 浮动侧栏，带系统的侧栏按钮和边缘轻扫；窄于 `CompactWidth` 时收拢成一个导航栈，在某栏的第一页返回会显示上一栏。那里请让侧栏页面背景透明，以显出玻璃效果。
+在 iOS 上，分栏就是系统的 `UISplitViewController`：Liquid Glass 浮动侧栏，带系统的侧栏按钮和边缘轻扫；窄于 `CompactWidth` 时收拢成一个导航栈，在某栏的第一页返回会显示上一栏。在 macOS 上，分栏是 AppKit 的 `NSSplitViewController`，在 macOS 26+ 上带有浮动液态玻璃侧栏、原生收起动画、分隔条以及标准窗口中的工具栏切换按钮。在 Windows、Linux 和 Web 上，`ui.SplitView` 会以一致的圆角浮动玻璃面板仿制该侧栏，侧栏内的 `ui.NavPage` 与 `ui.NavHeader` 会自动保持背景透明以透出玻璃质感。
 
 ```go
 return base.SplitView{
@@ -101,7 +101,7 @@ return base.SplitView{
 ## 标签
 
 - `ui.Tabs` 是分段控件或标签列表。
-- `ui.Sidebar` 放桌面侧栏的分区。`SidebarItem` 支持紧凑双行项（`Subtitle`/`SubtitleFunc`、与 `Icon` 对齐的 `SubtitleIcon`、`Trailing`、`SubtitleTrailing` 和 `Dimmed`），且 `SectionsFunc` 按 `ID` 保留行视图，重排时原地移动而不重建。`RowStyle` 调整行的样式：选中行的底色和字重写在它的 `Selected` 里；同时设了 `Hover` 时写在 `AriaSelected` 里，指针移上去也不会变。
+- `ui.Sidebar` 放桌面侧栏的分区，可通过 `Label`/`LabelFunc` 为屏幕阅读器命名。`SidebarItem` 支持紧凑双行项（`Subtitle`/`SubtitleFunc`、与 `Icon` 对齐的 `SubtitleIcon`、`Trailing`、`SubtitleTrailing` 和 `Dimmed`），且 `SectionsFunc` 按 `ID` 保留行视图，重排时原地移动而不重建。`RowStyle` 调整行的样式：选中行的底色和字重写在它的 `Selected` 里；同时设了 `Hover` 时写在 `AriaSelected` 里，指针移上去也不会变。
 - `ui.TabShell` 把应用的顶层分区放在标签栏旁边。当所有标签都是带 `SystemIcon` 或 `Icon` 的分区时，在 iOS 和 Android 上用系统标签栏，其他平台自己绘制。`BarHidden` 在详情页隐藏它。
   - `ShellTab.TestID` 命名绘制栏里的标签或操作按钮（以及系统栏项的标识符），方便测试按 ID 点击和断言选中态；需要命名分区容器视图时用 `ShellTab.SectionTestID`。
   - 设置 `ShellTab.OnPress`（可搭配 `Variant: ui.ShellTabAccent`，纯图标操作搭配 `Label`/`LabelFunc`）可在栏里放一个操作按钮（例如打开面板的 `+`）：点击时只执行回调、不改变 `Selected`，无障碍角色为按钮而非标签。包含操作项的 `TabShell` 在所有平台都会回退到绘制栏。

@@ -98,7 +98,7 @@ func TestGuideGrantedByANewProcess(t *testing.T) {
 	}
 }
 
-// TestPickerGuideLayout builds the Full Disk Access guide of macOS 27.3 at the panel's usual and least widths, in the shortest and a long language: the steps stand in order over the card, and nothing overlaps or leaves the panel.
+// TestPickerGuideLayout builds the Full Disk Access guide of macOS 27.3 at the panel's usual and least widths, in the shortest and a long language: the steps stand in order inside the panel, which has nothing to drag, since the pane's list refuses it.
 func TestPickerGuideLayout(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
@@ -114,18 +114,17 @@ func TestPickerGuideLayout(t *testing.T) {
 					t.Fatalf("%s: %d steps, want 2", lang, len(g.views.steps))
 				}
 				frame := func(view objc.ID) guideRect { return fromCG(objc.Send[apple.CGRect](view, sel("frame"))) }
-				first, second, card := frame(g.views.steps[0].label), frame(g.views.steps[1].label), frame(g.views.card)
-				if first.Y < second.maxY() || second.Y < card.maxY() || first.maxY() > h || card.Y < 0 {
-					t.Errorf("%s at %v: steps %+v, %+v and card %+v in %v points", lang, w, first, second, card, h)
+				first, second := frame(g.views.steps[0].label), frame(g.views.steps[1].label)
+				if first.Y < second.maxY() || first.maxY() > h || second.Y < 0 {
+					t.Errorf("%s at %v: steps %+v, %+v in %v points", lang, w, first, second, h)
+				}
+				if g.views.card != 0 || g.views.cardBox != 0 {
+					t.Errorf("%s at %v: a card to drag", lang, w)
 				}
 				for i, step := range g.views.steps {
-					if badge := frame(step.badge); step.badge != 0 && (badge.maxX() > first.X || badge.intersects(card)) {
+					if badge := frame(step.badge); step.badge != 0 && (badge.maxX() > first.X || badge.Y < 0) {
 						t.Errorf("%s at %v: badge %d at %+v", lang, w, i+1, badge)
 					}
-				}
-				name, hand, hint := frame(g.views.name), frame(g.views.hand), frame(g.views.hint)
-				if name.maxX() > hand.X || hand.maxX() > hint.X || hint.maxX() > card.maxX() {
-					t.Errorf("%s at %v: name %+v, hand %+v, hint %+v in card %+v", lang, w, name, hand, hint, card)
 				}
 				g.destroy()
 			}

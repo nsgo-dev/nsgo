@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alecthomas/chroma/v2"
-	"github.com/alecthomas/chroma/v2/lexers"
+	"github.com/alecthomas/chroma/v3"
+	"github.com/alecthomas/chroma/v3/lexers"
 
 	"github.com/nsgo-dev/nsgo/base/internal/syntax"
 	"github.com/nsgo-dev/nsgo/base/textview"
@@ -218,17 +218,25 @@ func tokensEntry(language, code string) *cacheEntry {
 }
 
 func lex(language, code string) []token {
-	lexer := coalescedLexer(language)
+	return lexWith(coalescedLexer(language), code)
+}
+
+func lexWith(lexer chroma.Lexer, code string) (toks []token) {
 	if lexer == nil {
 		return nil
 	}
-	it, err := lexer.Tokenise(&chroma.TokeniseOptions{State: "root"}, code)
+	defer func() {
+		if recover() != nil {
+			toks = nil
+		}
+	}()
+	it, err := lexer.Tokenise(code, chroma.WithState("root"), chroma.WithEnsureLF(false))
 	if err != nil {
 		return nil
 	}
 	out := make([]token, 0, max(len(code)/16, 8))
 	at := 0
-	for t := it(); t != chroma.EOF; t = it() {
+	for t := range it {
 		end := at + len(t.Value)
 		if k := syntax.KindOf(t.Type); k != syntax.Plain && end <= len(code) {
 			if n := len(out); n > 0 && out[n-1].kind == k && out[n-1].end == at {

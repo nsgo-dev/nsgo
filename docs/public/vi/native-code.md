@@ -14,7 +14,8 @@ Trước khi viết mã nền tảng, hãy xem [dịch vụ nền tảng](servic
 | Linux | purego | `.so` trong `nsgo-natives.yaml` | `GtkWidget` |
 | Android | Qua một lớp Java | Java trong [`android.classes`](building/configuration.md#lớp-native-của-android) | Lớp `View` |
 | Web | `syscall/js`; module host của trang | JavaScript mà module host import | Phần tử DOM |
-| HarmonyOS, watchOS, mini program, terminal | Chỉ Go thuần | — | — |
+| Terminal | Go thuần | — | Một `core.TerminalRenderer` |
+| HarmonyOS, watchOS, mini program | Chỉ Go thuần | — | — |
 
 Với những gì không cách nào ở trên làm được, như một mục manifest bất thường, hãy đặt ứng dụng vào một [dự án native của riêng bạn](#dự-án-native-bao-quanh-ứng-dụng).
 
@@ -38,7 +39,7 @@ core.Native{
 }
 ```
 
-Một component có các control riêng nhận tiêu điểm bàn phím, như ô nhập văn bản, triển khai `core.NativeFocuser`. Khi đặt `Focusable`, Tab đến được phần tử, và `Focus` nhận `core.NativeFocusForward`, `NativeFocusBackward` hoặc `NativeFocusProgrammatic` rồi báo liệu nó đã đặt tiêu điểm vào control của mình chưa. Phần tử giữ `OnFocus` cho đến khi tiêu điểm rời các view của component, lúc đó `Blur` chạy; control đầu và cuối chuyển tiêu điểm đi bằng `NativeContext.FocusNext` và `FocusPrevious`. Hiện macOS, Windows, Linux, iOS, Android và web hỗ trợ.
+Một component có các control riêng nhận tiêu điểm bàn phím, như ô nhập văn bản, triển khai `core.NativeFocuser`. Khi đặt `Focusable`, Tab đến được phần tử, và `Focus` nhận `core.NativeFocusForward`, `NativeFocusBackward` hoặc `NativeFocusProgrammatic` rồi báo liệu nó đã đặt tiêu điểm vào control của mình chưa. Phần tử giữ `OnFocus` cho đến khi tiêu điểm rời các view của component, lúc đó `Blur` chạy; control đầu và cuối chuyển tiêu điểm đi bằng `NativeContext.FocusNext` và `FocusPrevious`. macOS, Windows, Linux, iOS, Android, web và terminal đều định tuyến cơ chế này. tvOS giao việc di chuyển tiêu điểm cho bộ máy tiêu điểm điều khiển từ xa của UIKit (`UIFocusSystem`) thay vì thứ tự Tab, nên `NativeFocuser` và `FocusNext`/`FocusPrevious` không chạy ở đó: đặt `Focusable` để điều khiển từ xa lấy tiêu điểm vào chính phần tử, hoặc bỏ qua nếu các subview UIKit riêng của component cần nhận tiêu điểm trực tiếp. HarmonyOS, watchOS và mini program không lưu trữ thành phần native tùy chỉnh và không định tuyến `NativeFocuser`.
 
 ### Handle của cửa sổ
 
@@ -152,7 +153,7 @@ func (castView) Close()              {}
 - Một prop gọi setter tương ứng: `renderer` gọi `setRenderer`.
 - `ref.Command("search", []any{5.0})` gọi `search`.
 - Mỗi `setOn…Listener` chuyển callback của nó tới `OnEvent`.
-- Khi đặt `Focusable`, view có các điều khiển riêng nhận tiêu điểm bàn phím sẽ triển khai `dev.oneo.nsgo.NsgoFocusable` thay cho `NativeFocuser`: `focus(int)` nhận `View.FOCUS_FORWARD`, `FOCUS_BACKWARD` hoặc 0 và trả về việc một điều khiển của nó có nhận tiêu điểm hay không, `blur()` chạy khi tiêu điểm rời các view của nó, còn điều khiển đầu và cuối chuyển tiêu điểm đi bằng `NsgoView.focusPrevious(this)` và `NsgoView.focusNext(this)`.
+- Khi đặt `Focusable`, thành phần Go có thể triển khai `core.NativeFocuser` và gọi `NativeContext.FocusNext` / `FocusPrevious`, hoặc chính view Java có thể triển khai `dev.oneo.nsgo.NsgoFocusable`: `focus(int)` nhận `View.FOCUS_FORWARD`, `FOCUS_BACKWARD` hoặc 0 và trả về việc một điều khiển của nó có nhận tiêu điểm hay không, `blur()` chạy khi tiêu điểm rời các view của nó, còn điều khiển đầu và cuối chuyển tiêu điểm đi bằng `NsgoView.focusPrevious(this)` và `NsgoView.focusNext(this)`.
 
 Biên dịch lớp thành `.dex` hoặc JAR DEX bằng D8 và liệt kê nó trong `nsgo.yaml`:
 
@@ -173,9 +174,13 @@ Xem [ví dụ native cho Android](https://github.com/nsgo-dev/nsgo/tree/main/exa
 el := js.Global().Get("document").Call("createElement", "input")
 ```
 
-### HarmonyOS, watchOS, mini program và terminal
+### Terminal
 
-Chỉ Go thuần: các target này không nhận thành phần hay thư viện native.
+Đăng ký một thành phần terminal bằng `nsgo.Component` dưới thẻ build `nsgotui`. Triển khai `core.TerminalRenderer` trên thành phần (hoặc trả về từ `View`) để vẽ ô vào `*core.TerminalGrid` bằng `Set` và `Write`; các tên dưới `nsgo/` được dành riêng. Triển khai `core.NativeFocuser` và đặt `Focusable` để tham gia tiêu điểm Tab và chuyển tiêu điểm bằng `NativeContext.FocusNext` và `FocusPrevious`.
+
+### HarmonyOS, watchOS và mini program
+
+Chỉ Go thuần: các target này không nhận thành phần native tùy chỉnh hay thư viện, nên `core.NativeFocuser` và `NativeContext.FocusNext`/`FocusPrevious` không áp dụng (mini program báo `errors.ErrUnsupported` qua `Native.OnError`, còn host ArkTS dựng sẵn của HarmonyOS chỉ vẽ `core.TabBar` tích hợp sẵn).
 
 ## Dự án native bao quanh ứng dụng
 

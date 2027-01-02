@@ -1,6 +1,6 @@
 ### Changed
 
-- Follow two numbered steps in the Full Disk Access guide on macOS 27.3, with the app ready to drag in. (#7605 by @houko)
+- Follow two numbered steps in the Full Disk Access guide on macOS 27.3. (#7605, #7664 by @houko)
 
 ### Fixed
 

@@ -59,9 +59,10 @@ type navStack struct {
 	// extraTop is what nav adds to its safe area's top to place the bar
 	// where the core has it.
 	extraTop float64
-	// drop is what UIKit leaves above the bar, as from iOS 26 in a sheet; an
-	// Apple TV's bar reaches up into the safe area instead.
-	drop   driver.Points
+	// drop is what UIKit leaves above the bar, as from iOS 26 in a sheet; an Apple TV's bar reaches up into the safe area instead, as one under a Dynamic Island does before iOS 26.
+	drop driver.Points
+	// taller is how much taller the bar is than headerHeights says, as before iOS 26 in a sheet, for a screen with a large title, whose bar navBar.fit does not measure.
+	taller driver.Points
 	closed bool
 	// rehoming: the stack is on its way to another controller (rehome).
 	rehoming bool
@@ -147,6 +148,13 @@ func registerNavStack() {
 				return 0
 			}
 			return apple.SendSuper[objc.ID](self, cmd, to, animated)
+		}},
+		// Before iOS 26 a split that collapses pushes the navigation controller of its next column over the screens of the stack in its sidebar. The split's compact column shows that column instead (split.go).
+		{Cmd: sel("pushViewController:animated:"), Fn: func(self objc.ID, cmd objc.SEL, c objc.ID, animated bool) {
+			if st := navStacks[self]; st != nil && !st.syncing && !hasGlass() && objc.Send[bool](c, sel("isKindOfClass:"), apple.Class("UINavigationController")) {
+				return
+			}
+			apple.SendSuper[objc.ID](self, cmd, c, animated)
 		}},
 		{Cmd: sel("viewDidLayoutSubviews"), Fn: func(self objc.ID, cmd objc.SEL) {
 			apple.Super(self, cmd)
@@ -627,7 +635,13 @@ func (st *navStack) fit(v *view) {
 	}
 }
 
-// measureDrop follows how far under the safe area's top UIKit laid the bar out.
+// Before iOS 26 UIKit puts a bar under the status bar, which ends 5 1/3 points above the safe area on an iPhone with a Dynamic Island, and makes a page sheet's 12 points taller than a window's. maxIslandOverlap and maxTallerBar tell those from a bar that UIKit has yet to lay out.
+const (
+	maxIslandOverlap = 6
+	maxTallerBar     = 16
+)
+
+// measureDrop follows how far under the safe area's top UIKit laid the bar out, and how tall.
 func (st *navStack) measureDrop() {
 	v := st.live()
 	if v == nil || v.bar.config.HeaderHidden || st.holder.Send(sel("window")) == 0 || objc.Send[bool](st.nav, sel("isNavigationBarHidden")) {
@@ -635,12 +649,23 @@ func (st *navStack) measureDrop() {
 	}
 	in := objc.Send[edgeInsets](st.nav.Send(sel("view")), sel("safeAreaInsets"))
 	drop := objc.Send[apple.CGRect](st.bar, sel("frame")).Origin.Y - in.Top
-	if !onTV() {
+	switch {
+	case onTV():
+	case hasGlass():
 		drop = max(drop, 0)
+	default:
+		drop = max(drop, -maxIslandOverlap)
+	}
+	taller := st.taller
+	if !hasGlass() && v.bar.config.LargeTitle {
+		// A title or search field that is collapsing makes a far larger difference.
+		if by := driver.Points(objc.Send[apple.CGRect](st.bar, selBounds).Size.Height) - (st.s.shownBar(v) - st.drop - st.taller); by >= 0 && by <= maxTallerBar {
+			taller = by
+		}
 	}
 	// A nested stack can join the window before UIKit supplies its safe area. Once it does, let placeBar give back any top inset that the stack no longer needs.
-	if drop := driver.Points(drop); drop != st.drop || (st.extraTop > 0 && in.Top > float64(st.s.barTop(v))) {
-		st.drop = drop
+	if drop := driver.Points(drop); drop != st.drop || taller != st.taller || (st.extraTop > 0 && in.Top > float64(st.s.barTop(v))) {
+		st.drop, st.taller = drop, taller
 		st.s.layoutBar(v)
 	}
 }
@@ -666,7 +691,8 @@ func (st *navStack) placeBar(v *view, top, height float64) {
 		return
 	}
 	in := objc.Send[edgeInsets](st.nav.Send(sel("view")), sel("safeAreaInsets"))
-	if extra := max(top-(in.Top-st.extraTop), 0); extra != st.extraTop {
+	// A bar that reaches up into the safe area is as far above top, also until the core knows.
+	if extra := max(top+min(float64(st.drop), 0)-(in.Top-st.extraTop), 0); extra != st.extraTop {
 		st.extraTop = extra
 		set(st.nav, extra)
 	}

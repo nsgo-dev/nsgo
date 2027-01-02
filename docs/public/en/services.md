@@ -24,7 +24,7 @@ cx.ShowAlert(core.AlertConfig{
 })
 ```
 
-`Input` adds a text field to an alert, never an action sheet: it shows focused on macOS, iOS, tvOS, Android, Windows, Linux, the web and in the terminal, and elsewhere the alert shows without it. Before `done` runs, `Input.Value` holds the text the user left there, or the text it started with where no field showed. `SelectAll` selects the starting text, and `Required` disables every action but the cancel ones while the field is empty. Set `Secure` to ask for a password: the field shows bullets, its text cannot be copied or cut, and screen readers do not read it. An app whose Android runtime cannot hide the text shows the alert without the field. A test types into it with `App.AnswerInput`:
+`Input` adds a text field to an alert, never an action sheet: it shows on macOS, iOS, tvOS, watchOS, Android, Windows, Linux, the web, the terminal and mini programs, and elsewhere (HarmonyOS) the alert shows without it. Before `done` runs, `Input.Value` holds the text the user left there, or the text it started with where no field showed. `SelectAll` selects the starting text where supported, and `Required` disables every action but the cancel ones while the field is empty (re-prompting on mini programs). Set `Secure` to ask for a password: the field shows bullets, its text cannot be copied or cut, and screen readers do not read it. Mini programs (whose modals have no password masking, and whose alerts of more than two actions open an action sheet) and an Android runtime that cannot hide the text show the alert without the field. A test types into it with `App.AnswerInput`:
 
 ```go
 name := &core.AlertInput{Value: "Trip", SelectAll: true, Required: true}
@@ -76,7 +76,7 @@ cx.WriteClipboardFiles([]string{exported}, func(err error) {
 })
 ```
 
-- On macOS and Windows, `ReadClipboardItems` and `WriteClipboardItems` save and restore every format on the clipboard; `ClipboardChangeCount` detects a new copy.
+- On macOS, Windows and Linux, `ReadClipboardItems` and `WriteClipboardItems` save and restore every format on the clipboard; `ClipboardChangeCount` detects a new copy.
 - On Linux, `SetPrimarySelection` and `ReadPrimarySelection` read and write the X11/Wayland primary selection's text without touching the regular clipboard. Check `cx.Env().PrimarySelection()` before using it; on other platforms it is false, writes are no-ops and reads answer `""`. `cx.Env().PrimaryPaste()` reports the desktop's middle-click primary-paste preference (GtkSettings' `gtk-enable-primary-paste`, which GNOME turns off by default and NSGo follows live). In headless tests, opt in with `nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop, PrimarySelection: true, PrimaryPaste: true})` and inspect `App.PrimarySelection`.
 
 ## Opening links and files
@@ -93,6 +93,7 @@ if err := core.CheckLinkURL(url); err == nil {
 }
 ```
 
+- An address of the app's own `app_links` opens in the browser, so `OnOpenLinks` can pass on a page the app does not have.
 - `cx.OpenFile` opens a file in its default app.
 - `cx.Share` shows the share sheet for files or text:
 
@@ -105,7 +106,7 @@ cx.Share(core.ShareOptions{
 
 - `mobile.OnShared` receives what other apps share to yours, including `SharedItem.Subject` alongside shared text when provided ([incoming shares](building/integration.md#incoming-shares-on-ios)).
 - On desktops, `desktop.RevealFile` shows a file in Finder or Explorer, and `desktop.TrashFile` moves it to the Trash.
-- `desktop.QuickLook` previews files on macOS, Windows and GNOME:
+- `desktop.QuickLook` previews files on macOS, Windows and Linux (GNOME Sushi or KDE D-Bus previewers):
 
 ```go
 if desktop.CanQuickLook(cx) {
@@ -127,7 +128,7 @@ if desktop.CanLookUp(cx) {
 
 ## Native menu icons
 
-`desktop.MenuItem.Icon` shows an icon in application, Dock, tray and popup menus, and in the menus phones open from a view, such as `base.MenuButton`'s, on iOS and Android 10 and later. A one-color SVG follows the menu's text color. `desktop.MenuItem.Symbol` names an SF Symbol on macOS and iOS (falling back to `Icon` if the symbol name is unavailable or on other targets).
+`desktop.MenuItem.Icon` shows an icon in application, Dock, tray and popup menus, and in the menus phones open from a view, such as `base.MenuButton`'s, on iOS, tvOS and Android 10 and later. A one-color SVG follows the menu's text color. `desktop.MenuItem.Symbol` names an SF Symbol on macOS and iOS (falling back to `Icon` if the symbol name is unavailable or on other targets).
 
 ```go
 desktop.SetApplicationMenu(cx, []desktop.MenuItem{{
@@ -153,13 +154,13 @@ On Windows and Linux each window shows only the menu set in it, but a shortcut i
 cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 ```
 
-- `desktop.OnQuitRequest` can cancel or delay a quit, such as to ask about unsaved changes. `Forced()` is true at logout and when a Windows setup or uninstaller closes the app, when it cannot wait. `Restart()` is true when the app restarts afterwards, as `desktop.RequestRestart` and an update do.
+- `desktop.OnQuitRequest` can cancel or delay a quit, such as to ask about unsaved changes. `Forced()` is true at logout, when Linux ends the app with SIGTERM and when a Windows setup or uninstaller closes the app, when it cannot wait. `Restart()` is true when the app restarts afterwards, as `desktop.RequestRestart` and an update do.
 - `cx.OnKey` binds a keyboard shortcut; `core.KeyOptions` sets where it works.
 - `cx.OnOpenFiles` receives documents opened with the app.
 - `desktop.FrontmostApp` says which app is in front, for desktop pets and time trackers.
 - `cx.Env().DeviceName()` and `DeviceModel()` identify the device.
 - `cx.Env().DisplayServer()` reports `"x11"` or `"wayland"` from GDK's display on Linux, and is empty elsewhere.
-- `core.NativeRuntime()` reports the UI font, generic font matches, fontconfig and HarfBuzz versions, and image decoders such as glycin's formats or why it is off, for an app's diagnostics. Windows reports the WIC decoders installed, macOS and iOS the formats ImageIO reads and Android those `ImageDecoder` reads, and none of them reports fonts; other targets report nothing yet.
+- `core.NativeRuntime()` reports the text and shaping engine, UI and generic font matches (plus fontconfig and HarfBuzz versions on Linux), and image decoders with their supported formats or why a decoder is off, for an app's diagnostics across macOS, iOS, tvOS, watchOS (CoreText and ImageIO), Windows (DirectWrite and WIC), Linux (Pango and glycin), Android (`Typeface` and `ImageDecoder`), and the web (browser text and codecs); other targets report nothing yet.
 - `cx.Env().HardwareConcurrency()` and `DeviceMemoryGB()` report logical CPU cores and approximate RAM in GiB (from `navigator` on the web, 0 when absent, and native equivalents elsewhere).
 - `cx.Env().ThermalState()` and `LowPowerMode()` help an app ease its work.
 - `cx.OnMemoryPressure` runs on the engine goroutine when the system warns that memory is short (`core.MemoryPressureWarning` or `core.MemoryPressureCritical`), until the scope ends. After all handlers return, NSGo drops its own rebuildable caches (unkept image caches and idle decoded sounds) and returns unused heap memory with `runtime/debug.FreeOSMemory`:
@@ -261,7 +262,7 @@ if cx.Env().CanIndexItems() {
 }
 ```
 
-Opening an indexed item from Spotlight on macOS or iOS delivers its `Link` through `cx.OnOpenLinks` (and updates `mobile.OpenedURL` on iOS). Targets without system search indexing report `Env.CanIndexItems()` false and return `core.ErrSearchIndexUnavailable` (wrapping `errors.ErrUnsupported`).
+Opening an indexed item from Spotlight on macOS or iOS delivers its `Link` through `cx.OnOpenLinks` (and updates `mobile.OpenedURL` on iOS). Targets without system search indexing report `Env.CanIndexItems()` false and return `core.ErrSearchIndexUnavailable` (wrapping `errors.ErrUnsupported`). Android is one of them: its AppSearch can store an app's items, but the system does not promise to show them in any search screen or to open them.
 
 Declare static home-screen and desktop launcher shortcuts in `nsgo.yaml` under `shortcuts:` (`id`, `title`, `subtitle`, `icon`, `link`) — emitted into iOS `UIApplicationShortcutItems`, Android `res/xml/shortcuts.xml`, macOS Dock menus, Windows Jump Lists, and Linux `.desktop` `Actions=` — and update dynamic shortcuts at runtime with `core.SetShortcuts` where `cx.Env().CanSetShortcuts()` is true (iOS home-screen quick actions, Android `ShortcutManager`, macOS Dock menus, Windows Jump Lists, and Linux Unity launcher quicklists when an app ID and session D-Bus are present):
 

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -62,12 +64,22 @@ func permissionTitle(tr locales.Messages, p core.Permission) string {
 func permissionsCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	env := cx.Env()
+	permissions := core.Permissions()
+	// Gallery does not track users, so its Apple bundles have no purpose string for this prompt.
+	if runtime.GOOS == "ios" || runtime.GOOS == "darwin" {
+		permissions = slices.DeleteFunc(permissions, func(p core.Permission) bool { return p == core.PermissionTracking })
+	}
+	if runtime.GOOS == "android" {
+		permissions = slices.DeleteFunc(permissions, func(p core.Permission) bool {
+			return p == core.PermissionBackgroundLocation || p == core.PermissionCalendars || p == core.PermissionBluetooth || p == core.PermissionMediaLibrary
+		})
+	}
 	statuses := map[core.Permission]*core.Signal[core.PermissionStatus]{}
-	for _, p := range core.Permissions() {
+	for _, p := range permissions {
 		statuses[p] = core.NewSignal(cx, core.PermissionUnknown)
 	}
 	refresh := func() {
-		for _, p := range core.Permissions() {
+		for _, p := range permissions {
 			cx.PermissionStatus(p, statuses[p].Set)
 		}
 	}
@@ -117,12 +129,12 @@ func permissionsCard(cx *core.Scope) core.Node {
 		}}
 	}
 	children := []core.Node{}
-	for _, p := range core.Permissions() {
+	for _, p := range permissions {
 		children = append(children, row(p))
 	}
 	unavailable := func() string {
 		var titles []string
-		for _, p := range core.Permissions() {
+		for _, p := range permissions {
 			if statuses[p].Get() == core.PermissionUnavailable {
 				titles = append(titles, permissionTitle(tr, p))
 			}

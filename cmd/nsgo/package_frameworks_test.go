@@ -342,7 +342,11 @@ func TestPackageNativesTerminalTargets(t *testing.T) {
 	for target, want := range map[string]string{
 		"tui_macos_arm64": "macos_arm64", "tui_windows_x64": "windows_x64", "tui_linux_arm64": "linux_arm64",
 		"macos_x64": "macos_x64", "ios_simulator": "ios_simulator", "tvos": "tvos",
-		"macos_universal": "", "watchos": "", "android_arm64": "", "web": "", "tui": "", "": "",
+		"watchos": "watchos", "watchos_simulator": "watchos_simulator",
+		"android_arm64": "android_arm64", "android_x64": "android_x64",
+		"harmonyos_arm64": "harmonyos_arm64", "harmonyos_x64": "harmonyos_x64",
+		"harmonyos": "", "macos_universal": "", "android_universal": "",
+		"web": "", "miniprogram_wechat": "", "minigame_wechat": "", "tui": "", "": "",
 	} {
 		if got := nativeTarget(target); got != want {
 			t.Errorf("nativeTarget(%q) = %q, want %q", target, got, want)
@@ -462,42 +466,31 @@ func TestTUIDevRebuildsLibraries(t *testing.T) {
 	}
 }
 
-// -embed has nowhere to put a package's frameworks, so it stops at the first slice that links one, naming the package.
-func TestPackageFrameworksRefusedByEmbed(t *testing.T) {
-	p := frameworkFixture(t, "ios", frameworkMachO(2, "15.0", "@rpath/Fixture.framework/Fixture"), "ios_simulator")
+// -embed accepts a package's iOS and tvOS frameworks during overlay/listing so buildAppleFramework can emit companion XCFrameworks beside the app framework.
+func TestPackageFrameworksAcceptedByEmbed(t *testing.T) {
+	p := frameworkFixture(t, "ios", frameworkMachO(2, "15.0", "@rpath/Fixture.framework/Fixture"), "ios_simulator", "tvos", "tvos_simulator")
 	p.buildEmbed = true
 	p.packageLicenses = false
-	// The file -embed adds to the app imports NSGo, which go list then only has to find.
-	writeFiles(t, filepath.Dir(p.Dir), map[string]string{
-		"app/go.mod":   "module example.com/app\ngo 1.27.5\nrequire (\n\texample.com/native v0.0.0\n\tgithub.com/nsgo-dev/nsgo v0.0.0\n)\nreplace example.com/native => ../dep\nreplace github.com/nsgo-dev/nsgo => ../nsgo\n",
-		"nsgo/go.mod":  "module github.com/nsgo-dev/nsgo\ngo 1.27.5\n",
-		"nsgo/nsgo.go": "package nsgo\n\nfunc StartEmbedded(func()) {}\n",
-	})
-	ctx := withProcessRunner(t, func(ctx context.Context, cmd processCommand) ([]byte, error) {
-		switch cmd.name {
-		case "xcrun":
-			return []byte("/nonexistent/fixture\n"), nil
-		case "go":
-			return passThrough(ctx, cmd)
-		}
-		t.Fatalf("ran %s before refusing", cmd.name)
-		return nil, nil
-	})
-	err := buildTarget(ctx, p, "ios", t.TempDir())
-	if err == nil || !strings.Contains(err.Error(), "-embed cannot carry the ios frameworks that example.com/native declares") {
-		t.Fatalf("-embed with a package's frameworks: %v", err)
+	if _, _, err := p.buildOverlay(t.Context(), "ios", iosListEnv, nil, nil, nil); err != nil {
+		t.Fatalf("ios -embed buildOverlay: %v", err)
 	}
-	// A package whose frameworks are for tvOS only gives an iOS host nothing to carry,
-	// while a tvOS -embed refuses them.
+	if len(p.nativeLibraries["ios"]) != 1 || p.nativeLibraries["ios"][0].Name != "Fixture.framework" {
+		t.Fatalf("ios -embed nativeLibraries = %+v, want Fixture.framework", p.nativeLibraries)
+	}
 	p = frameworkFixture(t, "tvos", frameworkMachO(3, "17.0", "@rpath/Fixture.framework/Fixture"), "ios", "ios_simulator", "tvos_simulator")
 	p.buildEmbed = true
 	p.packageLicenses = false
 	if _, _, err := p.buildOverlay(t.Context(), "ios", iosListEnv, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := p.buildOverlay(t.Context(), "tvos", iosListEnv, nil, nil, nil); err == nil ||
-		!strings.Contains(err.Error(), "-embed cannot carry the tvos frameworks that example.com/native declares") {
-		t.Fatalf("tvos -embed with a package's frameworks: %v", err)
+	if len(p.nativeLibraries["ios"]) != 0 {
+		t.Fatalf("ios -embed nativeLibraries = %+v, want none", p.nativeLibraries)
+	}
+	if _, _, err := p.buildOverlay(t.Context(), "tvos", iosListEnv, nil, nil, nil); err != nil {
+		t.Fatalf("tvos -embed buildOverlay: %v", err)
+	}
+	if len(p.nativeLibraries["tvos"]) != 1 || p.nativeLibraries["tvos"][0].Name != "Fixture.framework" {
+		t.Fatalf("tvos -embed nativeLibraries = %+v, want Fixture.framework", p.nativeLibraries)
 	}
 }
 
@@ -590,11 +583,11 @@ func TestPackageFrameworksRejectInvalidManifests(t *testing.T) {
 	}
 	framework := "must be <Name>.framework"
 	for name, c := range map[string]struct{ manifest, reason string }{
-		"version 3":               {strings.ReplaceAll(good, "version: 2", "version: 3"), "this nsgo reads versions 1 and 2"},
-		"no version":              {strings.ReplaceAll(good, "version: 2\n", ""), "version: 1 or version: 2 is required"},
+		"version 4":               {strings.ReplaceAll(good, "version: 2", "version: 4"), "this nsgo reads versions 1, 2 and 3"},
+		"no version":              {strings.ReplaceAll(good, "version: 2\n", ""), "version: 1, version: 2 or version: 3 is required"},
 		"ios in version 1":        {strings.ReplaceAll(good, "version: 2", "version: 1"), "ios needs version: 2"},
-		"watchOS":                 {strings.ReplaceAll(good, "  ios:", "  watchos:"), `unsupported native-library target "watchos"`},
-		"Android":                 {strings.ReplaceAll(good, "  ios:", "  android_arm64:"), `unsupported native-library target "android_arm64"`},
+		"watchOS in version 2":    {strings.ReplaceAll(good, "  ios:", "  watchos:"), "native-library target watchos needs version: 3"},
+		"Android in version 2":    {strings.ReplaceAll(good, "  ios:", "  android_arm64:"), "native-library target android_arm64 needs version: 3"},
 		"not a framework":         {strings.ReplaceAll(good, "Fixture.framework", "libfixture.dylib"), framework},
 		"no name":                 {strings.ReplaceAll(good, "Fixture.framework", ".framework"), framework},
 		"path in the name":        {strings.ReplaceAll(good, "Fixture.framework", "../Fixture.framework"), framework},

@@ -347,7 +347,7 @@ func (t *Tree) reclaimable(n *node, pinned map[*node]bool) bool {
 
 // syncCulled looks at every scroll view's content: it promotes views that
 // came near a viewport and releases those that went far past it.
-func (t *Tree) syncCulled() {
+func (t *Tree) syncCulled(extra ...*node) {
 	defer t.flushPlaceholderAsks()
 	if t.views.off || !t.cull.dirty && len(t.cull.scrolled) == 0 {
 		return
@@ -385,8 +385,13 @@ func (t *Tree) syncCulled() {
 	if t.focus != nil {
 		pin(t.focus)
 	}
+	for _, n := range extra {
+		if n != nil {
+			pin(n)
+		}
+	}
 	walk := func(s *node) {
-		if !s.deleted && s.created && !s.hidden && !t.detached(s) && s.scroll != nil && !s.scroll.config.Zooms() {
+		if !s.deleted && s.created && !s.hidden && !t.detached(s) && s.scroll != nil && !s.scroll.config.Zooms() && s.list == nil {
 			t.cullWalk(s, s, pinned, Point{})
 		}
 	}
@@ -422,8 +427,14 @@ func (t *Tree) cullWalk(p, scope *node, pinned map[*node]bool, origin Point) boo
 				return false
 			}
 		}
-		// A hidden view keeps what it holds as it is until it shows again.
-		if !c.created || c.hidden || scope == nil && c.scroll == nil && c.cullStamp != t.cull.stamp {
+		// A hidden view keeps what it holds as it is until it shows again:
+		// while it holds no scroll view of its own, scrolling cannot make or
+		// release anything under it, so it does not keep its ancestors from
+		// short-circuiting on scroll-only walks (cullMade).
+		if c.hidden {
+			return c.cullStamp != t.cull.stamp
+		}
+		if !c.created || scope == nil && c.scroll == nil && c.cullStamp != t.cull.stamp {
 			return false
 		}
 		if scope != nil && c.cullMade && !t.cull.full && withinSight(c, cullReclaim) {
@@ -883,6 +894,7 @@ func (t *Tree) resetReleased(n *node) {
 	}
 	if sc := n.scroll; sc != nil {
 		sc.sticky = nil
+		t.stickyDirty = true
 		sc.Reset()
 		sc.deferredScroll = true
 		sc.deferredScrollAnim = false

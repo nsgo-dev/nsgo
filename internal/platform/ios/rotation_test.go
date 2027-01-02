@@ -139,7 +139,8 @@ func TestRotatingKeepsFocusedFieldInView(t *testing.T) {
 		app.WaitUntil(2*time.Second, func() bool { return time.Now().After(until) })
 		size, height := latest()
 		if height == 0 {
-			t.Skipf("%s: the simulator shows no software keyboard", when)
+			t.Log(when)
+			noSoftwareKeyboard(t)
 		}
 		field, scroll, room, ok := ios.FocusedFieldForTest()
 		if !ok {

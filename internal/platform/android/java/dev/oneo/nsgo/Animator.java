@@ -1089,6 +1089,42 @@ final class Animator {
     }
 
     /**
+     * Frames a second the running animations need, or 0 when one needs every
+     * display frame (or none run), for a backend to pace its frame clock.
+     */
+    double frameRate() {
+        if (!settling.isEmpty()) return 0;
+        double rate = 0;
+        for (Run r : runs.values()) {
+            if (!(r.rate > 0) || Double.isInfinite(r.rate)) return 0;
+            if (r.rate > rate) rate = r.rate;
+        }
+        return rate;
+    }
+
+    /**
+     * Remaining nanoseconds from nowNanos until the next capped run is due to
+     * step, 0 when one has not stepped yet or is already due, or -1 when
+     * nothing runs or any run needs every display frame.
+     */
+    long nextStep(long nowNanos) {
+        if (runs.isEmpty() || !settling.isEmpty()) return -1L;
+        double nowSec = seconds(nowNanos);
+        long best = Long.MAX_VALUE;
+        for (Run r : runs.values()) {
+            if (!(r.rate > 0) || Double.isInfinite(r.rate)) return -1L;
+            if (!r.moved) return 0L;
+            double remSec = r.last + 1.0 / r.rate - nowSec;
+            if (remSec <= 0) return 0L;
+            double remNs = Math.ceil(remSec * 1_000_000_000.0 - 1e-3);
+            if (remNs <= 0) return 0L;
+            long rem = remNs >= Long.MAX_VALUE ? Long.MAX_VALUE : (long) remNs;
+            if (rem < best) best = rem;
+        }
+        return best == Long.MAX_VALUE ? -1L : best;
+    }
+
+    /**
      * Advances running animations for a display frame at nanos, shifting the
      * start once when an animation's first display frame stalled past 50 ms.
      */

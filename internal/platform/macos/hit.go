@@ -193,6 +193,9 @@ func resolveHit(rootNative objc.ID, hit *view, local apple.CGPoint, raw bool) ob
 			if v.kind == driver.KindVideo && v.native != n {
 				return deepest // the player's controls
 			}
+			if v.kind == driver.KindNative && v.native != n {
+				return deepest // a hosted native component's controls (such as NSSplitDividerView)
+			}
 			if (v.pressable() || v.viewProps().TouchResponder || v.events.Has(driver.EventPan) || v.dragsFiles()) && v.native == n {
 				if v.glassInteractive && v.glassContent != 0 {
 					return v.glassContent

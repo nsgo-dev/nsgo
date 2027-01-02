@@ -24,7 +24,7 @@ cx.ShowAlert(core.AlertConfig{
 })
 ```
 
-`Input` 给提醒框加一个文本框，操作表不能加：macOS、iOS、tvOS、Android、Windows、Linux、Web 和终端显示文本框并让它获得焦点，其他平台显示不带文本框的提醒框。`done` 运行前，`Input.Value` 是用户留在框里的文字；没有显示文本框时，它保持初始文字。`SelectAll` 选中初始文字，`Required` 在文本框为空时禁用取消以外的所有操作。要输入密码时设置 `Secure`：文本框只显示圆点，文字不能复制或剪切，屏幕阅读器也不会读出它；如果应用的 Android 运行时无法隐藏文字，提醒框就不显示文本框。测试用 `App.AnswerInput` 往里输入：
+`Input` 给提醒框加一个文本框，操作表不能加：macOS、iOS、tvOS、watchOS、Android、Windows、Linux、Web、终端和小程序支持显示文本框，HarmonyOS 显示不带文本框的提醒框。`done` 运行前，`Input.Value` 是用户留在框里的文字；没有显示文本框时，它保持初始文字。`SelectAll` 在支持的平台上选中初始文字，`Required` 在文本框为空时禁用取消以外的所有操作（小程序会重新弹出提示）。要输入密码时设置 `Secure`：文本框只显示圆点，文字不能复制或剪切，屏幕阅读器也不会读出它；小程序弹窗不支持密码掩码（且超过两个操作时会打开操作表），旧版 Android 运行时若无法隐藏文字，提醒框都不显示文本框。测试用 `App.AnswerInput` 往里输入：
 
 ```go
 name := &core.AlertInput{Value: "旅行", SelectAll: true, Required: true}
@@ -76,7 +76,7 @@ cx.WriteClipboardFiles([]string{exported}, func(err error) {
 })
 ```
 
-- 在 macOS 和 Windows 上，`ReadClipboardItems` 和 `WriteClipboardItems` 保存和恢复剪贴板上的所有格式；`ClipboardChangeCount` 检测新的复制。
+- 在 macOS、Windows 和 Linux 上，`ReadClipboardItems` 和 `WriteClipboardItems` 保存和恢复剪贴板上的所有格式；`ClipboardChangeCount` 检测新的复制。
 
 ## 打开链接与文件
 
@@ -126,7 +126,7 @@ if desktop.CanLookUp(cx) {
 
 ## 原生菜单图标
 
-`desktop.MenuItem.Icon` 在应用菜单、程序坞菜单、托盘菜单和弹出菜单中显示图标，在 iOS 以及 Android 10 及以上，手机上从视图打开的菜单（如 `base.MenuButton` 的菜单）也会显示。单色 SVG 跟随菜单的文字颜色。`desktop.MenuItem.Symbol` 在 macOS 和 iOS 上显示指定的 SF Symbol（符号不可用或在其他平台上时回退到 `Icon`）。
+`desktop.MenuItem.Icon` 在应用菜单、程序坞菜单、托盘菜单和弹出菜单中显示图标，在 iOS、tvOS 以及 Android 10 及以上，从视图打开的菜单（如 `base.MenuButton` 的菜单）也会显示。单色 SVG 跟随菜单的文字颜色。`desktop.MenuItem.Symbol` 在 macOS 和 iOS 上显示指定的 SF Symbol（符号不可用或在其他平台上时回退到 `Icon`）。
 
 ```go
 desktop.SetApplicationMenu(cx, []desktop.MenuItem{{
@@ -151,13 +151,13 @@ desktop.SetApplicationMenu(cx, []desktop.MenuItem{{
 cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 ```
 
-- `desktop.OnQuitRequest` 可以取消或推迟退出，比如询问未保存的修改。注销时，以及 Windows 安装程序或卸载程序关闭应用时，`Forced()` 为 true，不能等待。应用随后会重启时 `Restart()` 为 true，例如 `desktop.RequestRestart` 和更新。
+- `desktop.OnQuitRequest` 可以取消或推迟退出，比如询问未保存的修改。注销时、Linux 用 SIGTERM 结束应用时，以及 Windows 安装程序或卸载程序关闭应用时，`Forced()` 为 true，不能等待。应用随后会重启时 `Restart()` 为 true，例如 `desktop.RequestRestart` 和更新。
 - `cx.OnKey` 绑定快捷键；`core.KeyOptions` 设置它在哪里生效。
 - `cx.OnOpenFiles` 接收用应用打开的文档。
 - `desktop.FrontmostApp` 说明哪个应用在最前面，用于桌面宠物和时间记录工具。
 - `cx.Env().DeviceName()` 和 `DeviceModel()` 识别设备。
 - `cx.Env().DisplayServer()` 在 Linux 上按 GDK 的显示返回 `"x11"` 或 `"wayland"`，其他平台为空。
-- `core.NativeRuntime()` 报告界面字体、通用字体匹配、fontconfig 和 HarfBuzz 版本，以及 glycin 等图像解码器的支持格式或关闭原因，供应用做诊断。Windows 报告已安装的 WIC 解码器，macOS 和 iOS 报告 ImageIO 能读的格式，Android 报告 `ImageDecoder` 能读的格式，它们都不报告字体；其它平台暂时没有报告。
+- `core.NativeRuntime()` 报告文本与排版引擎、界面字体和通用字体匹配（Linux 上还含 fontconfig 和 HarfBuzz 版本），以及图像解码器的支持格式或关闭原因，供应用在 macOS、iOS、tvOS、watchOS（CoreText 与 ImageIO）、Windows（DirectWrite 与 WIC）、Linux（Pango 与 glycin）、Android（`Typeface` 与 `ImageDecoder`）和 Web（浏览器文本与解码器）上做诊断；其它平台暂时没有报告。
 - `cx.Env().ThermalState()` 和 `LowPowerMode()` 帮助应用减轻负载。
 
 ## 电池
@@ -221,5 +221,7 @@ if cx.Env().CanIndexItems() {
 	})
 }
 ```
+
+其他平台的 `cx.Env().CanIndexItems()` 为假，调用会返回 `core.ErrSearchIndexUnavailable`。Android 也是如此：它的 AppSearch 可以存储应用的条目，但系统不保证会在任何搜索界面中显示或打开它们。
 
 静态快捷方式可在 `nsgo.yaml` 的 `shortcuts:` 中声明（`id`、`title`、`subtitle`、`icon`、`link`），编译进 iOS `UIApplicationShortcutItems`、Android `res/xml/shortcuts.xml`、macOS 程序坞菜单、Windows 跳转列表（Jump Lists）以及 Linux `.desktop` 的 `Actions=`；动态快捷方式可在运行时调用 `core.SetShortcuts`（覆盖 iOS 主屏幕快捷操作、Android `ShortcutManager`、macOS 程序坞菜单、Windows 跳转列表，以及配置了应用 ID 且具备会话 D-Bus 时的 Linux Unity 启动器快捷菜单，由 `cx.Env().CanSetShortcuts()` 报告支持情况，并与 `desktop.SetDockMenu` 及 `desktop.AddRecentFile` 共存）。不传参调用 `core.SetShortcuts()` 会清空动态快捷方式并保留静态快捷方式；打开任一快捷方式都会通过 `cx.OnOpenLinks` 送达其 `Link`。不支持的目标（Web、tvOS、watchOS、HarmonyOS、小程序、TUI、嵌入视图，以及没有应用 ID 或会话 D-Bus 的 Linux 会话）通过 `Env` 返回 false 并返回 `core.ErrSearchIndexUnavailable` 或 `core.ErrShortcutsUnavailable`；无头测试可使用 `nsgotest.SearchIndex()` 与 `nsgotest.AppShortcuts(...)`。

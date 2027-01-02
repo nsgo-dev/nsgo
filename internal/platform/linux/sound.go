@@ -596,11 +596,17 @@ func soundMixerTo(output string) *soundMixer {
 	return soundMixerToWithEnded(output, nil)
 }
 
-func soundMixerToWithEnded(output string, ended func(uint32, uint32)) *soundMixer {
-	desc := "audiotestsrc is-live=true wave=sine freq=0 samplesperbuffer=480 ! " + soundCaps +
-		" ! audiomixer name=mixer ignore-inactive-pads=true ! " + monoFilterDesc(false) + " ! " +
+// soundMixerDesc describes the mixer's pipeline, which plays the silence of source until voices join it.
+//
+// Do not set audiomixer's ignore-inactive-pads: with it a timeout before the source's first buffer, which a busy machine can bring, finds no pad it counts, so the mixer ends its stream and the app stays silent from its first sound on, with no error. force-live avoids that too but starts the timeouts before the latency is known, which puts gaps in the first silence. Without either, a pad that has no buffer yet is waited for until the block's deadline, as every pad of a live mixer is.
+func soundMixerDesc(source, output string) string {
+	return source + " ! " + soundCaps +
+		" ! audiomixer name=mixer ! " + monoFilterDesc(false) + " ! " +
 		soundCaps + " ! audioconvert ! audioresample ! " + output
-	pipeline, message := soundPipeline(desc)
+}
+
+func soundMixerToWithEnded(output string, ended func(uint32, uint32)) *soundMixer {
+	pipeline, message := soundPipeline(soundMixerDesc("audiotestsrc is-live=true wave=sine freq=0 samplesperbuffer=480", output))
 	if pipeline == 0 {
 		logging.Errorf("nsgo: sound output: %v", message)
 		return nil
@@ -633,6 +639,10 @@ func (m *soundMixer) run() {
 	m.busy.leave()
 	if !started {
 		m.fail("GStreamer could not start the audio output")
+		m.teardown()
+		return
+	}
+	if m.isClosed() {
 		m.teardown()
 		return
 	}
@@ -683,6 +693,9 @@ func (m *soundMixer) run() {
 }
 
 func (m *soundMixer) isClosed() bool {
+	if m == nil {
+		return true
+	}
 	m.mu.Lock()
 	closed := m.closed
 	m.mu.Unlock()
@@ -714,7 +727,7 @@ func (m *soundMixer) drainCommands() bool {
 
 		m.busy.enter()
 		fn()
-		m.updateSnapshotsOnThread(time.Now())
+		m.updateSnapshotsOnThread()
 		m.busy.leave()
 		m.queuedCount.Add(-1)
 		if m.broken.Load() {
@@ -826,7 +839,7 @@ func (m *soundMixer) hasWork() bool {
 	return m.activeCount.Load() > 0 || m.queuedCount.Load() > 0
 }
 
-func (m *soundMixer) updateSnapshotsOnThread(now time.Time) {
+func (m *soundMixer) updateSnapshotsOnThread() {
 	if !m.isPlaying.Load() && m.playingOnThread() {
 		m.isPlaying.Store(true)
 	}
@@ -838,9 +851,10 @@ func (m *soundMixer) updateSnapshotsOnThread(now time.Time) {
 			}
 		}
 		if running := gstElementRunningTime(m.pipeline); running != math.MaxUint64 {
+			at := time.Now()
 			m.clockMu.Lock()
 			m.clockRun = running
-			m.clockAt = now
+			m.clockAt = at
 			m.clockMu.Unlock()
 		}
 	}
@@ -862,7 +876,7 @@ func (m *soundMixer) tickOnThread(now time.Time) {
 	m.sweepOnThread(now, 0)
 	m.startPendingOnThread()
 	m.feedOnThread(now)
-	m.updateSnapshotsOnThread(now)
+	m.updateSnapshotsOnThread()
 }
 
 func (m *soundMixer) setEnded(fn func(uint32, uint32)) {

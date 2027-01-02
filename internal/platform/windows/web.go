@@ -17,8 +17,9 @@ package windows
 // through SendPointerInput. The page's cursor comes back through
 // CursorChanged. A press on the page gives it the keyboard focus
 // (MoveFocus: WebView2 then takes keys and the IME itself, and the focused
-// field blurs, as NSH's text_input::blur_all); a press elsewhere, Tab out of the page (MoveFocusRequested)
-// and hiding the page give it back to the window. The page is rasterized
+// field blurs, as NSH's text_input::blur_all); Tab enters the page with
+// MoveFocus(next/previous), and a press elsewhere, Tab out of the page
+// (MoveFocusRequested) and hiding the page give focus back to the window. The page is rasterized
 // at the window's scale; its bounds are where its view is in window
 // pixels, which WebView2 places pop-ups and the IME's candidates from.
 //
@@ -80,12 +81,14 @@ type webView struct {
 	v      *view
 	portal *portal // nil once closed, or when the window cannot compose
 
-	env        *comObject // ICoreWebView2Environment
-	comp       *comObject // ICoreWebView2CompositionController
-	controller *comObject // ICoreWebView2Controller
-	web        *comObject // ICoreWebView2
-	settings   *comObject // ICoreWebView2Settings
-	executed   *comHandler
+	env         *comObject // ICoreWebView2Environment
+	comp        *comObject // ICoreWebView2CompositionController
+	controller  *comObject // ICoreWebView2Controller
+	web         *comObject // ICoreWebView2
+	settings    *comObject // ICoreWebView2Settings
+	uiaProvider *comObject // IRawElementProviderSimple from ICoreWebView2CompositionController2::get_AutomationProvider
+	uiaHWND     uintptr    // host HWND behind uiaProvider (Chrome_WidgetWin_0)
+	executed    *comHandler
 	// spoken answers speakSelection's scripts, and speech is the Start Speaking whose read is pending, 0 for none.
 	spoken *comHandler
 	speech uint64
@@ -156,6 +159,7 @@ type webView struct {
 
 	lastFind  driver.WebFind // the search asked last
 	downloads []*webDownload
+	start     *webStartTrace
 	dispatch  func(driver.Event) // test override for wv.w.engine.Dispatch
 }
 
@@ -192,7 +196,7 @@ type webCommand struct {
 
 // newWeb makes v's portal and starts making its controller for config c, which the controller's creation reads (Incognito, DataStore, Proxy): an environment already made calls back before configure.
 func (w *window) newWeb(v *view, c *driver.WebConfig) *webView {
-	wv := &webView{w: w, v: v, config: *c}
+	wv := &webView{w: w, v: v, config: *c, start: newWebStartTrace(w, v.id)}
 	w.webs[wv] = true
 	folder, args, inPrivate, err := webViewEnvironmentSpec(w.profileFolder(), c)
 	if err != nil {
@@ -207,7 +211,7 @@ func (w *window) newWeb(v *view, c *driver.WebConfig) *webView {
 		return wv
 	}
 	wv.portal = p
-	withWebEnvironment(w, folder, slices.Sorted(maps.Keys(c.SchemeHandlers)), args, wv.environmentReady)
+	withWebEnvironmentTrace(w, folder, slices.Sorted(maps.Keys(c.SchemeHandlers)), args, wv.start, wv.environmentReady)
 	return wv
 }
 
@@ -298,6 +302,7 @@ func (wv *webView) environmentReady(env *comObject, err error) {
 		}
 		return env10.call(env10CreateCompositionWithOpts, wv.w.hwnd, uintptr(unsafe.Pointer(options)), h.ptr())
 	}
+	wv.start.noteControllerStart()
 	if hr := create(); failed(hr) {
 		h.release()
 		wv.startFailed(hresultError("WebView2 could not make the web view", hr))
@@ -306,6 +311,7 @@ func (wv *webView) environmentReady(env *comObject, err error) {
 
 // startFailed shows the placeholder for a web view WebView2 could not make, logging why and reporting it to the app as the source's failure, so neither waits for a page that never comes.
 func (wv *webView) startFailed(err error) {
+	wv.start.noteStartFailed(err)
 	logging.Warnf("nsgo: the web view cannot show its page: %v", err)
 	wv.failed = true
 	if wv.portal != nil {
@@ -358,8 +364,10 @@ func (wv *webView) attachController() error {
 
 // controllerReady sets the controller up and applies what waited for it.
 func (wv *webView) controllerReady(comp *comObject) {
+	wv.start.noteControllerReady()
 	wv.comp = comp
 	if err := wv.attachController(); err != nil {
+		wv.start.noteControllerErr(err)
 		if wv.controller != nil {
 			wv.controller.call(controllerClose)
 		}
@@ -378,6 +386,7 @@ func (wv *webView) controllerReady(comp *comObject) {
 	wv.executed = newHandler(&iidExecuteScriptCompleted, nil)
 	wv.spoken = newHandler(&iidExecuteScriptCompleted, wv.selectionRead)
 	wv.ready = true
+	wv.initAutomation()
 	wv.paintBackground()
 	wv.shown = false
 	wv.place()
@@ -712,6 +721,7 @@ func (wv *webView) listen() {
 			wv.ownStarted = 0
 		}
 		wv.navigated(nav, driver.EventLoadStart, driver.EventNavigationStateChange)
+		wv.start.noteNavStarting()
 	}))
 	wv.listenCertificates(web)
 	web.subscribe(webAddNavigationCompleted, newHandler(&iidNavigationCompleted, func(_ uintptr, args unsafe.Pointer) {
@@ -726,7 +736,9 @@ func (wv *webView) listen() {
 		if id != wv.started {
 			return
 		}
-		if a.getBool(navigationGetIsSuccess) {
+		ok := a.getBool(navigationGetIsSuccess)
+		wv.start.noteNavCompleted(ok, status)
+		if ok {
 			if id == wv.ownStarted {
 				source, nav := wv.ownSource, wv.navigation(false)
 				wv.readHistory(true, func(history *webHistorySnapshot) {
@@ -878,8 +890,7 @@ func (wv *webView) listenInput() {
 		if wv.closed || wv.controller != controller {
 			return
 		}
-		wv.focusWindow()
-		(*comObject)(args).call(moveFocusPutHandled, 1)
+		wv.moveFocusRequested((*comObject)(args))
 	}))
 	// WebView2 takes the keys in its own windows, which the window's message loop never sees. Its accelerator event, raised before the page gets a key with Control or Alt held or one that types no character, lets the keymap and the application menu take those as they take the window's own keys, by the page's focus.
 	controller.subscribe(controllerAddAcceleratorKeyPressed, newHandler(&iidAcceleratorKeyPressed, func(_ uintptr, args unsafe.Pointer) {
@@ -924,6 +935,7 @@ func (wv *webView) navigation(loading bool) driver.WebNavigation {
 func (wv *webView) finishNavigation(nav driver.WebNavigation) {
 	wv.loading = false
 	wv.recovery.Loaded()
+	wv.start.noteFirstLoad()
 	wv.navigated(nav, driver.EventLoad, driver.EventNavigationStateChange)
 	wv.navigationChanged()
 }
@@ -1038,6 +1050,7 @@ func (wv *webView) remake(overrideSource *driver.WebSource) {
 	if wv.controller != nil {
 		wv.controller.call(controllerClose)
 	}
+	wv.releaseAutomation()
 	releaseAll(&wv.settings, &wv.web, &wv.controller, &wv.comp, &wv.env)
 	for _, h := range []**comHandler{&wv.executed, &wv.spoken} {
 		if *h != nil {
@@ -1383,6 +1396,7 @@ func (wv *webView) setScrolls(enabled bool) {
 }
 
 func (wv *webView) navigate() {
+	wv.start.noteNavigate()
 	// The navigation this one replaces may still be loading.
 	wv.cut = wv.started
 	src := wv.source
@@ -1884,11 +1898,62 @@ func (wv *webView) moved() {
 	}
 }
 
-// takeFocus gives the page the keyboard focus.
-func (wv *webView) takeFocus() {
+// focusable reports whether wv can take keyboard focus into its page.
+func (wv *webView) focusable() bool {
+	return wv != nil && !wv.closed && !wv.failed && !wv.needsRemake && wv.controller != nil &&
+		(wv.v == nil || !wv.v.viewProps().NoFocus)
+}
+
+// webMoveFocusReason maps NSGo's focus entry direction to WebView2's COREWEBVIEW2_MOVE_FOCUS_REASON.
+func webMoveFocusReason(dir driver.NativeFocusDirection) uintptr {
+	switch dir {
+	case driver.NativeFocusForward:
+		return webMoveFocusNext
+	case driver.NativeFocusBackward:
+		return webMoveFocusPrevious
+	default:
+		return webMoveFocusProgrammatic
+	}
+}
+
+// takeFocus gives the page the keyboard focus programmatically.
+func (wv *webView) takeFocus() { wv.takeFocusWith(driver.NativeFocusProgrammatic) }
+
+// takeFocusWith gives the page the keyboard focus with dir (programmatic, Tab forward or Shift+Tab backward).
+func (wv *webView) takeFocusWith(dir driver.NativeFocusDirection) {
 	if wv.controller != nil {
-		const programmatic = 0
-		wv.controller.call(controllerMoveFocus, programmatic)
+		wv.controller.call(controllerMoveFocus, webMoveFocusReason(dir))
+	}
+}
+
+// moveFocusRequested handles WebView2's MoveFocusRequested when Tab or Shift+Tab leaves the page, returning focus to the window and advancing to the adjacent Tab stop.
+func (wv *webView) moveFocusRequested(args *comObject) {
+	if wv.closed || args == nil {
+		return
+	}
+	var reason int32
+	hasReason := !failed(args.call(moveFocusGetReason, uintptr(unsafe.Pointer(&reason))))
+	args.call(moveFocusPutHandled, 1)
+	if !hasReason || wv.w.alert != nil || wv.w.fullscreenVideo != nil || wv.w.scanner != nil {
+		wv.focusWindow()
+		return
+	}
+	var back bool
+	var dir driver.NativeFocusDirection
+	switch reason {
+	case webMoveFocusNext:
+		back, dir = false, driver.NativeFocusForward
+	case webMoveFocusPrevious:
+		back, dir = true, driver.NativeFocusBackward
+	default:
+		wv.focusWindow()
+		return
+	}
+	if wv.w.engine != nil {
+		wv.w.engine.InputModality(driver.ModalityKeyboard)
+	}
+	if !wv.w.tabFrom(wv.v, back, dir) && wv.focused {
+		wv.focusWindow()
 	}
 }
 
@@ -1960,6 +2025,7 @@ func (wv *webView) close() {
 	}
 	wv.setFullScreen(false)
 	wv.closed = true
+	wv.start.unregister(wv.w)
 	wv.terminated = false
 	wv.needsRemake = false
 	wv.processGen++
@@ -1974,6 +2040,7 @@ func (wv *webView) close() {
 	if wv.controller != nil {
 		wv.controller.call(controllerClose)
 	}
+	wv.releaseAutomation()
 	releaseAll(&wv.settings, &wv.web, &wv.controller, &wv.comp, &wv.env)
 	if wv.executed != nil {
 		wv.executed.release()

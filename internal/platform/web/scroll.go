@@ -60,6 +60,9 @@ type scrollState struct {
 	momentum                bool
 	released                float64
 	pulling                 bool
+	stoppedGlide            bool
+	snapType                string
+	snapSuspended           bool
 	// A two-finger pinch: its distance and zoom as it began, and the
 	// content point under its middle.
 	pinchDist, pinchZoom float64
@@ -242,7 +245,27 @@ func (v *view) snapMarkers() {
 			sc.markers = append(sc.markers, m)
 		}
 	}
-	v.css().set1("scroll-snap-type", snap)
+	sc.snapType = snap
+	if sc.snapSuspended && snap != "" {
+		v.css().set1("scroll-snap-type", "none")
+	} else {
+		v.css().set1("scroll-snap-type", snap)
+	}
+}
+
+func (v *view) setSnapSuspended(on bool) {
+	if v == nil || v.sc == nil || v.sc.snapSuspended == on {
+		return
+	}
+	v.sc.snapSuspended = on
+	if v.sc.snapType == "" {
+		return
+	}
+	if on {
+		v.css().set1("scroll-snap-type", "none")
+	} else {
+		v.css().set1("scroll-snap-type", v.sc.snapType)
+	}
 }
 
 // offset returns the view's offset as UIKit's contentOffset: past the
@@ -263,6 +286,7 @@ func (s *surface) scrollTo(v *view, p driver.Point, animated bool) {
 	v.sc.smooth = nil
 	s.dropEase(v)
 	s.stopGlide(v, to)
+	s.stopHandGlide(v, true)
 	behavior := "auto"
 	if animated && !s.motionReduced() {
 		if to = v.within(to); to == v.scrolledTo() {
@@ -295,14 +319,15 @@ func (v *view) quietScroll() {
 // place as rows above it change size. A smooth scroll of the core's in
 // flight moves with it, as on the native backends: setting the offset
 // would stop it.
-func (v *view) scrollBy(d driver.Point) {
+func (s *surface) scrollBy(v *view, d driver.Point) {
 	if sm := v.sc.smooth; sm != nil {
 		sm[0] += float64(d.X)
 		sm[1] += float64(d.Y)
 		v.el.Call("scrollTo", map[string]any{"left": sm[0], "top": sm[1], "behavior": "smooth"})
 		return
 	}
-	// So do an eased scroll and the wheel's glide: their next frame would put the offset back.
+	// So do an eased scroll, the wheel's glide and a ScrollTarget drag/glide:
+	// their next frame would put the offset back.
 	if e := v.sc.ease; e != nil {
 		for i, by := range [2]float64{float64(d.X), float64(d.Y)} {
 			e.from[i], e.to[i], e.at[i] = e.from[i]+by, e.to[i]+by, e.at[i]+by
@@ -312,6 +337,7 @@ func (v *view) scrollBy(d driver.Point) {
 		a.to[0], a.to[1] = a.to[0]+float64(d.X), a.to[1]+float64(d.Y)
 		a.at[0], a.at[1] = a.at[0]+float64(d.X), a.at[1]+float64(d.Y)
 	}
+	s.handScrollBy(v, d)
 	v.el.Set("scrollLeft", v.el.Get("scrollLeft").Float()+float64(d.X))
 	v.el.Set("scrollTop", v.el.Get("scrollTop").Float()+float64(d.Y))
 	v.quietScroll()
@@ -376,6 +402,7 @@ func (s *surface) scrolled(v *view) {
 	}
 	if sc.touching && !sc.dragging {
 		sc.dragging = true
+		sc.stoppedGlide = false
 		s.scrollEvent(v, driver.EventScrollDragStart)
 	}
 	// Still moving after the finger or the bar let go: a glide or a snap.
@@ -475,6 +502,7 @@ func (s *surface) scrollTouchStart(v *view, e js.Value) {
 	if touches != 1 || sc.config.Behavior.NoScroll {
 		return
 	}
+	sc.stoppedGlide = s.stopHandGlide(v, true)
 	s.interruptMomentum(v)
 	sc.touching = true
 	sc.touchY = e.Get("touches").Index(0).Get("clientY").Float()
@@ -540,6 +568,7 @@ func (s *surface) scrollTouchEnd(v *view, e js.Value) {
 		return
 	}
 	sc.touching = false
+	wasDragging, wasPulling := sc.dragging, sc.pulling
 	if sc.dragging {
 		sc.dragging = false
 		s.scrollEvent(v, driver.EventScrollDragEnd)
@@ -562,7 +591,13 @@ func (s *surface) scrollTouchEnd(v *view, e js.Value) {
 		}
 		// The page moved the content, so no scrollend of the browser's comes.
 		sc.released = 0
+		sc.stoppedGlide = false
 		s.scrollEvent(v, driver.EventScrollEnd)
+		return
+	}
+	if !wasDragging && !wasPulling && sc.stoppedGlide {
+		sc.stoppedGlide = false
+		s.ownEnd(v)
 	}
 }
 
@@ -591,7 +626,7 @@ func (s *surface) setRefreshing(v *view, on bool) {
 		sc.pull = room
 		v.placeContent()
 		if v.el.Get("scrollTop").Float() > 0.5 {
-			v.scrollBy(driver.Point{Y: driver.Points(by)})
+			s.scrollBy(v, driver.Point{Y: driver.Points(by)})
 		}
 	} else {
 		if sc.spinner.Truthy() {
@@ -600,7 +635,7 @@ func (s *surface) setRefreshing(v *view, on bool) {
 		}
 		if v.el.Get("scrollTop").Float() > 0.5 {
 			// Before the room goes, while the browser can still scroll as far.
-			v.scrollBy(driver.Point{Y: driver.Points(-sc.pull)})
+			s.scrollBy(v, driver.Point{Y: driver.Points(-sc.pull)})
 		}
 		sc.pull = 0
 		v.placeContent()

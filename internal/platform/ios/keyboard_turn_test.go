@@ -50,7 +50,7 @@ func TestTurningGoesStraightToTheNewKeyboardHeight(t *testing.T) {
 	first := rest(0)
 	height := first[len(first)-1]
 	if height == 0 {
-		t.Skip("the simulator shows no software keyboard")
+		noSoftwareKeyboard(t)
 	}
 	for _, to := range []core.Orientation{core.OrientationLandscapeLeft, core.OrientationPortrait, core.OrientationLandscapeRight, core.OrientationLandscapeLeft, core.OrientationPortrait} {
 		app.Post(func() { scope.RequestOrientation(to) })

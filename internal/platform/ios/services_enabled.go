@@ -78,7 +78,7 @@ var (
 	bgTimeReleaseAll    driver.Service[func(*surface)]
 	nowPlayings         driver.Service[func(*surface, uint32, *driver.NowPlayingUpdate)]
 	nowPlayingClears    driver.Service[func(*surface)]
-	menuBitmaps         driver.Service[func(driver.MenuIcon, float64, int) objc.ID]
+	menuBitmaps         driver.Service[func(driver.MenuIcon, float64, int, float64) objc.ID]
 	iosCacheDir         string
 )
 

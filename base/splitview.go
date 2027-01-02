@@ -126,6 +126,15 @@ func clampWidth(p, lo, hi core.Points) core.Points {
 // columns, the first Visibility shows on top: going back from a column's
 // first page, by the back button or a swipe from the edge, shows the
 // column before and reports it to OnVisibilityChange.
+//
+// On macOS the columns are an NSSplitViewController's, with a sidebar
+// item (sidebarWithViewController:) that draws AppKit's sidebar material
+// (the floating Liquid Glass sidebar on macOS 26+), native collapse
+// animation, dividers, and a window toolbar toggle when filling a
+// standard window. SidebarWidth and ContentWidth map to the items'
+// minimum, maximum and initial thickness, and Visibility and
+// OnVisibilityChange follow item collapse. Below CompactWidth one column
+// fills the view while keeping every column mounted.
 type SplitView struct {
 	// Sidebar is the first column, the app's sections or lists.
 	Sidebar core.Node
@@ -139,8 +148,8 @@ type SplitView struct {
 	// its own, all of them to start, which follows what the user shows.
 	Visibility func() ColumnVisibility
 	// OnVisibilityChange reports what the user or the system showed
-	// instead of Visibility, on iOS: set Visibility from it to follow;
-	// a Visibility that keeps another value shows that one again.
+	// instead of Visibility, on iOS and macOS: set Visibility from it to
+	// follow; a Visibility that keeps another value shows that one again.
 	OnVisibilityChange func(ColumnVisibility)
 	// CompactWidth is the window's width below which one column shows;
 	// at 0 the columns always stand side by side.
@@ -172,7 +181,7 @@ type SplitView struct {
 	StyleFunc func() core.Style
 	// TestID names the view; its columns are TestID-sidebar, -content and
 	// -detail, the sidebar's handle TestID-handle-0 and the content's
-	// TestID-center-handle-0, and on iOS the split TestID-split.
+	// TestID-center-handle-0, and on iOS and macOS the split TestID-split.
 	TestID string
 }
 
@@ -254,13 +263,23 @@ func (w SplitColumnWidth) native() []float64 {
 }
 
 // SplitViewNative reports whether a SplitView shows as the platform's own
-// split view: a UISplitViewController on iOS and iPadOS, not on a watch
-// or a TV, nor in a web build that runs as iOS. Its sidebar then floats
-// in the system's material, which a look leaves uncovered.
+// split view: a UISplitViewController on iOS and iPadOS (not on a watch or
+// a TV) or an NSSplitViewController on macOS, not in a web build that runs
+// as them. Its sidebar then floats in the system's material, which a look
+// leaves uncovered.
 func SplitViewNative(cx *core.Scope) bool {
 	env := cx.Env()
-	idiom := core.Untracked(cx, env.Idiom)
-	return core.Untracked(cx, env.OS) == core.OSIOS && !env.Simulated() && idiom != core.IdiomWatch && idiom != core.IdiomTV
+	if env.Simulated() {
+		return false
+	}
+	switch core.Untracked(cx, env.OS) {
+	case core.OSIOS:
+		idiom := core.Untracked(cx, env.Idiom)
+		return idiom != core.IdiomWatch && idiom != core.IdiomTV
+	case core.OSMacOS:
+		return true
+	}
+	return false
 }
 
 // Render implements core.Node.
@@ -330,9 +349,9 @@ func (s SplitView) Render(cx *core.Scope) core.Node {
 	return outer
 }
 
-// native is the view on iOS: a box per column, laid out where the split
-// last put the column, and the UISplitViewController that takes their
-// views into its columns, over them.
+// native is the view on iOS and macOS: a box per column, laid out where
+// the split last put the column, and the UISplitViewController or
+// NSSplitViewController that takes their views into its columns, over them.
 func (s SplitView) native(cx *core.Scope, triple bool, visibility func() ColumnVisibility, own *core.Signal[ColumnVisibility],
 	compact func() bool, testID func(string) string) core.Node {
 	// Bumped to show the app's visibility again over what the user showed.

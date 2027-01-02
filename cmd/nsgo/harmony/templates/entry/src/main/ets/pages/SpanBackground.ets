@@ -46,6 +46,26 @@ export interface SpanDashPattern {
   gap: number;
 }
 
+export interface PositionedRunMetrics {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  baseline: number;
+  descent: number;
+}
+
+// positionedRunMetrics returns the vp box, baseline and descent of an
+// explicitly positioned run (used for tabbed text runs in SpanTextView).
+export function positionedRunMetrics(x: number, y: number, w: number, h: number, fontSize: number): PositionedRunMetrics {
+  const fs = fontSize > 0 ? fontSize : 16;
+  const height = h > 0 ? h : fs * 1.2;
+  const width = Math.max(0, w);
+  const baseline = y + height / 2 + 0.3 * fs;
+  const descent = Math.max(y + height - baseline, 0.2 * fs);
+  return { left: x, top: y, right: x + width, bottom: y + height, baseline: baseline, descent: descent };
+}
+
 // internal/driver's TextDecorationStyle values.
 export const DEC_STYLE_SOLID: number = 1;
 export const DEC_STYLE_DOUBLE: number = 2;

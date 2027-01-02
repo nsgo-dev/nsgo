@@ -14,7 +14,8 @@ order: 58
 | Linux | purego | `.so` в `nsgo-natives.yaml` | `GtkWidget` |
 | Android | Через класс Java | Java в [`android.classes`](building/configuration.md#нативные-классы-android) | Класс `View` |
 | Web | `syscall/js`; хост-модуль страницы | JavaScript, который импортирует хост-модуль | Элемент DOM |
-| HarmonyOS, watchOS, мини-программы, терминал | Только чистый Go | — | — |
+| Терминал | Чистый Go | — | `core.TerminalRenderer` |
+| HarmonyOS, watchOS, мини-программы | Только чистый Go | — | — |
 
 Для того, что не умеет ничего из этого, например необычной записи в манифесте, поместите приложение в [свой нативный проект](#нативный-проект-вокруг-приложения).
 
@@ -38,7 +39,7 @@ core.Native{
 }
 ```
 
-Компонент, собственные элементы управления которого принимают фокус клавиатуры, например текстовое поле, реализует `core.NativeFocuser`. С `Focusable` Tab доходит до элемента, а `Focus` получает `core.NativeFocusForward`, `NativeFocusBackward` или `NativeFocusProgrammatic` и сообщает, передал ли он фокус своему элементу управления. Элемент сохраняет `OnFocus`, пока фокус не покинет представления компонента; тогда вызывается `Blur`. Первый и последний элементы управления передают фокус дальше через `NativeContext.FocusNext` и `FocusPrevious`. Пока это поддерживают macOS, Windows, Linux, iOS, Android и веб.
+Компонент, собственные элементы управления которого принимают фокус клавиатуры, например текстовое поле, реализует `core.NativeFocuser`. С `Focusable` Tab доходит до элемента, а `Focus` получает `core.NativeFocusForward`, `NativeFocusBackward` или `NativeFocusProgrammatic` и сообщает, передал ли он фокус своему элементу управления. Элемент сохраняет `OnFocus`, пока фокус не покинет представления компонента; тогда вызывается `Blur`. Первый и последний элементы управления передают фокус дальше через `NativeContext.FocusNext` и `FocusPrevious`. Это поддерживают macOS, Windows, Linux, iOS, Android, веб и терминалы. На tvOS перемещением фокуса управляет движок фокуса пульта UIKit (`UIFocusSystem`), а не порядок Tab, поэтому `NativeFocuser` и `FocusNext`/`FocusPrevious` там не выполняются: задайте `Focusable`, чтобы пульт фокусировал сам элемент, или не задавайте его, если фокус пульта должны напрямую получать собственные подпредставления UIKit компонента. HarmonyOS, watchOS и мини-программы не размещают пользовательские нативные компоненты и не маршрутизируют `NativeFocuser`.
 
 ### Дескриптор окна
 
@@ -152,7 +153,7 @@ func (castView) Close()              {}
 - Свойство вызывает соответствующий сеттер: `renderer` вызывает `setRenderer`.
 - `ref.Command("search", []any{5.0})` вызывает `search`.
 - Каждый `setOn…Listener` передаёт свои колбэки в `OnEvent`.
-- Если задан `Focusable`, view, чьи элементы управления принимают фокус клавиатуры, реализует `dev.oneo.nsgo.NsgoFocusable` вместо `NativeFocuser`: `focus(int)` получает `View.FOCUS_FORWARD`, `FOCUS_BACKWARD` или 0 и возвращает, взял ли фокус её собственный элемент, `blur()` вызывается, когда фокус покидает её view, а первый и последний элементы передают фокус через `NsgoView.focusPrevious(this)` и `NsgoView.focusNext(this)`.
+- Если задан `Focusable`, Go-компонент может реализовать `core.NativeFocuser` и вызывать `NativeContext.FocusNext` / `FocusPrevious`, либо сама Java-view может реализовать `dev.oneo.nsgo.NsgoFocusable`: `focus(int)` получает `View.FOCUS_FORWARD`, `FOCUS_BACKWARD` или 0 и возвращает, взял ли фокус её собственный элемент, `blur()` вызывается, когда фокус покидает её view, а первый и последний элементы передают фокус через `NsgoView.focusPrevious(this)` и `NsgoView.focusNext(this)`.
 
 Скомпилируйте класс в `.dex` или DEX JAR через D8 и укажите его в `nsgo.yaml`:
 
@@ -173,9 +174,13 @@ android:
 el := js.Global().Get("document").Call("createElement", "input")
 ```
 
-### HarmonyOS, watchOS, мини-программы и терминал
+### Терминал
 
-Только чистый Go: эти цели не принимают нативных компонентов и библиотек.
+Регистрируйте терминальный компонент через `nsgo.Component` под тегом сборки `nsgotui`. Реализуйте `core.TerminalRenderer` на компоненте (или верните его из `View`), чтобы рисовать ячейки в `*core.TerminalGrid` через `Set` и `Write`; имена под `nsgo/` зарезервированы. Реализуйте `core.NativeFocuser` и задайте `Focusable`, чтобы участвовать в обходе по Tab и передавать фокус через `NativeContext.FocusNext` и `FocusPrevious`.
+
+### HarmonyOS, watchOS и мини-программы
+
+Только чистый Go: эти цели не принимают пользовательских нативных компонентов и библиотек, поэтому `core.NativeFocuser` и `NativeContext.FocusNext`/`FocusPrevious` к ним не применяются (мини-программы возвращают `errors.ErrUnsupported` в `Native.OnError`, а предсобранный ArkTS-хост HarmonyOS рисует только встроенный `core.TabBar`).
 
 ## Нативный проект вокруг приложения
 

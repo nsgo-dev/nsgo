@@ -2,7 +2,6 @@ package msl
 
 import (
 	"fmt"
-	"go/constant"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,6 +36,7 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 	if p == nil {
 		return PipelineSource{}, fmt.Errorf("msl: nil program")
 	}
+	p = p.WithoutDeadCode()
 	w := &pipeWriter{
 		p:           p,
 		bindingSlot: make([]uint32, len(p.Bindings)),
@@ -1427,26 +1427,27 @@ func (w *pipeWriter) packedVec3Field(e shaderir.Expr, env *blockEnv) (packed, un
 	return packed, unpacked, true
 }
 
-func writeConstLit(out *strings.Builder, c constant.Value, unsigned bool) {
+func writeConstLit(out *strings.Builder, c shaderir.Const, unsigned bool) {
 	switch c.Kind() {
-	case constant.Bool:
-		if constant.BoolVal(c) {
+	case shaderir.ConstBool:
+		if c.Bool() {
 			out.WriteString("true")
 		} else {
 			out.WriteString("false")
 		}
-	case constant.Int:
+	case shaderir.ConstInt:
 		var buf [24]byte
 		if unsigned {
-			v, _ := constant.Uint64Val(c)
-			out.Write(strconv.AppendUint(buf[:0], v, 10))
+			// A loop steps a uint down by a negative constant, which wraps.
+			v, _ := c.Uint64()
+			out.Write(strconv.AppendUint(buf[:0], uint64(uint32(v)), 10))
 			out.WriteByte('u')
 		} else {
-			v, _ := constant.Int64Val(c)
+			v, _ := c.Int64()
 			out.Write(strconv.AppendInt(buf[:0], v, 10))
 		}
-	case constant.Float:
-		f, _ := constant.Float64Val(c)
+	case shaderir.ConstFloat:
+		f := c.Float64()
 		var buf [48]byte
 		b := strconv.AppendFloat(buf[:0], f, 'g', -1, 64)
 		out.Write(b)
@@ -2240,22 +2241,22 @@ func (w *pipeWriter) texType(e shaderir.Expr) shaderir.BasicType {
 	return shaderir.Texture2D
 }
 
-func constLit(c constant.Value, unsigned bool) string {
+func constLit(c shaderir.Const, unsigned bool) string {
 	switch c.Kind() {
-	case constant.Bool:
-		if constant.BoolVal(c) {
+	case shaderir.ConstBool:
+		if c.Bool() {
 			return "true"
 		}
 		return "false"
-	case constant.Int:
+	case shaderir.ConstInt:
 		if unsigned {
-			v, _ := constant.Uint64Val(c)
+			v, _ := c.Uint64()
 			return strconv.FormatUint(v, 10) + "u"
 		}
-		v, _ := constant.Int64Val(c)
+		v, _ := c.Int64()
 		return strconv.FormatInt(v, 10)
-	case constant.Float:
-		f, _ := constant.Float64Val(c)
+	case shaderir.ConstFloat:
+		f := c.Float64()
 		s := strconv.FormatFloat(f, 'g', -1, 64)
 		if !strings.ContainsAny(s, ".eE") {
 			s += ".0"

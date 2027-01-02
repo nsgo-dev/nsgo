@@ -122,8 +122,9 @@ func (p *project) checkBuiltAndroidCgoDeps(target string, app []byte, bundled []
 		return nil
 	}
 	check := cgoDepCheck{
-		target:  target,
-		bundled: bundled,
+		target:   target,
+		declared: p.declaredNativeNames(target),
+		bundled:  bundled,
 	}
 	return check.checkELFBytes("libnsgo.so", app)
 }
@@ -212,7 +213,7 @@ func (c cgoDepCheck) checkBinaryFile(bin string) error {
 			return fmt.Errorf("inspect %s dynamic dependencies: %w", filepath.Base(bin), err)
 		}
 		return c.checkELFLibs(filepath.Base(bin), libs)
-	case "macos", "ios", "tvos":
+	case "macos", "ios", "tvos", "watchos":
 		slicesDeps, err := machoImportedLibraries(bin)
 		if err != nil {
 			return fmt.Errorf("inspect %s dynamic dependencies: %w", filepath.Base(bin), err)
@@ -481,8 +482,8 @@ func (c cgoDepCheck) checkELFLibs(binName string, libs []string) error {
 			return fmt.Errorf("%s links non-system shared %s, which %s not in -from; link %s statically or place %s in -from",
 				binName, formatLibList(missing), isAre(len(missing)), itThem(len(missing)), itThem(len(missing)))
 		}
-		return fmt.Errorf("%s links non-system shared %s; link %s statically or package %s with nsgo package -from",
-			binName, formatLibList(missing), itThem(len(missing)), itThem(len(missing)))
+		return fmt.Errorf("%s links undeclared non-system shared %s; link %s statically, declare %s in %s, or package %s with nsgo package -from",
+			binName, formatLibList(missing), itThem(len(missing)), itThem(len(missing)), nativeManifestName, itThem(len(missing)))
 	}
 	return fmt.Errorf("%s links undeclared non-system shared %s; link %s statically or declare %s in %s (with Linux packages under linux)",
 		binName, formatLibList(missing), itThem(len(missing)), itThem(len(missing)), nativeManifestName)
@@ -536,7 +537,7 @@ func (c cgoDepCheck) checkMachOSlices(binName string, sliceDeps []machoSliceDeps
 		case c.fromPackage:
 			return fmt.Errorf("%s links non-system shared %s, which %s not bundled in Contents/Frameworks; link %s statically or bundle %s in Contents/Frameworks with an @rpath/ or @executable_path/ install name",
 				binName, formatLibList(missing), isAre(len(missing)), itThem(len(missing)), itThem(len(missing)))
-		case sys == "ios" || sys == "tvos":
+		case sys == "ios" || sys == "tvos" || sys == "watchos":
 			return fmt.Errorf("%s links undeclared non-system shared %s; link %s statically or declare a framework in %s",
 				binName, formatLibList(missing), itThem(len(missing)), nativeManifestName)
 		default:

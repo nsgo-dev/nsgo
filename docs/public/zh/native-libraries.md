@@ -12,7 +12,7 @@ macOS、Windows、Linux 和 Android arm64 的构建默认禁用 cgo。对仍禁�
 ## 声明库
 
 ```yaml
-version: 2
+version: 3
 libraries:
   macos_arm64:
     - name: libexample.dylib
@@ -40,12 +40,27 @@ libraries:
       licenses: [licenses/LICENSE, licenses/NOTICE]
   tvos: []
   tvos_simulator: []
+  watchos: []
+  watchos_simulator: []
+  android_arm64:
+    - name: libexample.so
+      path: lib/android-arm64/libexample.so
+      sha256: "<64 hexadecimal digits for this file>"
+      licenses: [licenses/LICENSE, licenses/NOTICE]
+  android_x64: []
+  harmonyos_arm64:
+    - name: libexample.so
+      path: lib/harmonyos-arm64/libexample.so
+      sha256: "<64 hexadecimal digits for this file>"
+      licenses: [licenses/LICENSE, licenses/NOTICE]
+  harmonyos_x64: []
 ```
 
 - 列出这个包能构建的每个目标；`[]` 表示该目标不需要库。
+- 版本 1 覆盖桌面目标；版本 2 新增 iOS/tvOS framework、`linux` 系统软件包声明和强制 HTTPS 下载；版本 3 新增 watchOS framework（`watchos`、`watchos_simulator`）、Android ABI 共享库（`android_arm64`、`android_x64`）以及鸿蒙 ABI 共享库（`harmonyos_arm64`、`harmonyos_x64`）。
 - 每个库有 `name`、包内的 `path` 或 https 的 `url`（二选一）、`sha256` 和 `licenses`，许可证会写入应用的声明文件。
-- `macos_universal` 用 `lipo` 合并两个 macOS 条目。
-- Android、鸿蒙、watchOS、Web 和小程序不会从这个文件打包任何内容。
+- `macos_universal` 用 `lipo` 合并两个 macOS 条目。`harmonyos` 会将 `harmonyos_arm64` 和 `harmonyos_x64` 同时打包进同一个 HAP。
+- Web、小程序与小游戏明确排除：`nsgo-natives.yaml` 拒绝声明这些目标键，对应构建也不会从此文件打包任何内容。
 
 ## 打包与加载
 
@@ -53,17 +68,28 @@ libraries:
 | --- | --- |
 | macOS | `<app>.app/Contents/Frameworks` |
 | Windows、Linux、终端 | 可执行文件旁边 |
-| iOS 和 tvOS | `<app>.app/Frameworks/<Name>.framework/<Name>` |
+| iOS、tvOS 与 watchOS | `<app>.app/Frameworks/<Name>.framework/<Name>` |
+| iOS 与 tvOS（`-embed`） | 与 `<Module>.xcframework` 并列的 `<Name>.xcframework` |
+| Android（APK / AAB） | `lib/<abi>/<name>`（`arm64-v8a` 或 `x86_64`） |
+| Android（`-embed` AAR） | `jni/<abi>/<name>`（`arm64-v8a` 或 `x86_64`） |
+| 鸿蒙（HAP） | `libs/<abi>/<name>`（`arm64-v8a` 或 `x86_64`） |
 
-从这个目录加载库，路径相对于可执行文件。它依赖的其他库也要一并声明。
+从这个目录加载库，路径相对于可执行文件（Android 与鸿蒙上从应用的原生库目录加载）。它依赖的其他库也要一并声明。
 
-## iOS 与 tvOS framework
+## Apple framework（iOS、tvOS 与 watchOS）
 
-framework 必须是对应平台的 arm64 动态库，最低系统版本不高于应用的，install name 为 `@rpath/<Name>.framework/<Name>`。NSGo 会写出它的 `Info.plist`，并与应用一起签名。`nsgo build -embed` 暂时不能携带 framework。
+framework 必须是对应平台（真机或模拟器）的 arm64 动态库，最低系统版本不高于应用的，install name 为 `@rpath/<Name>.framework/<Name>`。NSGo 会写出它的 `Info.plist`，并与应用一起签名（包含 watch-only App Store IPA 内嵌的 watchOS 包）。
+
+在 iOS 与 tvOS 上执行 `nsgo build -embed` 时，NSGo 会为每个第三方 framework 在 `<Module>.xcframework` 旁边写出配套的 `<Name>.xcframework`（布局和签名与 `GhosttyVT.xcframework` 一致），包含所选真机和模拟器切片（若模拟器提供 arm64 + x86_64 通用二进制则完整保留，或按 `-slices` 裁剪）。宿主应用以 **Embed & Sign** 添加每个配套 XCFramework。
+
+## Android 与鸿蒙共享库
+
+- Android 条目（`android_arm64` 对应 `arm64-v8a`，`android_x64` 对应 `x86_64`）必须命名为 `lib<name>.so`（不允许使用保留名 `libnsgo.so`），并校验为目标 CPU 的 64 位小端 ELF 共享库（无 `PT_INTERP` 的 `ET_DYN`）。APK 和 App Bundle 放入 `lib/<abi>/`，`-embed` AAR 放入 `jni/<abi>/`。
+- 鸿蒙条目（`harmonyos_arm64` 对应 `arm64-v8a`，`harmonyos_x64` 对应 `x86_64`）必须为目标 CPU 的 ELF 共享库（`.so` 或 `.so.<version>`），不压缩地存入 HAP 的 `libs/<abi>/`。
 
 ## Linux 软件包
 
-`linux` 指定应用的 `.deb` 和 Arch 包应依赖或推荐的系统软件包：
+`linux`（版本 2 与版本 3）指定应用的 `.deb` 和 Arch 包应依赖或推荐的系统软件包：
 
 ```yaml
 version: 2

@@ -2,22 +2,39 @@ package hlsl
 
 import (
 	"fmt"
-	"go/constant"
 	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
 
-// A storageRef is a typed byte address within a raw storage binding
-// (ByteAddressBuffer or RWByteAddressBuffer). Keep constant offsets separate
-// so, for example, b[1].field accesses only the field and folds the element
-// stride and member offset into one literal.
+// A storageRef is a typed byte address within a byte-addressed buffer binding:
+// either a uniform cbuffer uint4 array or a raw storage buffer
+// (ByteAddressBuffer / RWByteAddressBuffer). Keep constant offsets separate so,
+// for example, b[1].field accesses only the field and folds the element stride
+// and member offset into one literal.
 type storageRef struct {
-	binding int
-	typ     shaderir.Type
-	dynamic string
-	offset  int
+	binding        int
+	uniform        bool
+	typ            shaderir.Type
+	dynamic        string
+	dynamicAlign16 bool
+	offset         int
+}
+
+func (r storageRef) writeRegIndex(out *strings.Builder) {
+	if r.dynamic == "" {
+		writeInt(out, r.offset/16)
+		return
+	}
+	out.WriteByte('(')
+	out.WriteString(r.dynamic)
+	if r.offset != 0 {
+		out.WriteString(" + ")
+		writeInt(out, r.offset)
+		out.WriteByte('u')
+	}
+	out.WriteString(") >> 4u")
 }
 
 func (r storageRef) writeAddress(out *strings.Builder) {
@@ -51,13 +68,18 @@ func (r storageRef) address() string {
 }
 
 func (w *pipeWriter) storageRef(e shaderir.Expr, env *blockEnv) (storageRef, bool) {
-	if !w.hasRawBindings {
+	if !w.hasAddrBindings {
 		return storageRef{}, false
 	}
 	switch e.Type {
 	case shaderir.BindingVariable:
-		if e.Index >= 0 && e.Index < len(w.p.Bindings) && e.Index < len(w.rawBindings) && w.rawBindings[e.Index] {
-			return storageRef{binding: e.Index, typ: w.p.Bindings[e.Index].Type}, true
+		if e.Index >= 0 && e.Index < len(w.p.Bindings) {
+			if e.Index < len(w.rawBindings) && w.rawBindings[e.Index] {
+				return storageRef{binding: e.Index, typ: w.p.Bindings[e.Index].Type, dynamicAlign16: true}, true
+			}
+			if e.Index < len(w.uniformBindings) && w.uniformBindings[e.Index] {
+				return storageRef{binding: e.Index, uniform: true, typ: w.p.Bindings[e.Index].Type, dynamicAlign16: true}, true
+			}
 		}
 	case shaderir.FieldSelector:
 		if m := e.Exprs[1]; m.Type == shaderir.StructMember {
@@ -84,7 +106,7 @@ func (w *pipeWriter) storageRef(e shaderir.Expr, env *blockEnv) (storageRef, boo
 		stride := r.typ.StorageStride()
 		idx := e.Exprs[1]
 		if idx.Type == shaderir.NumberExpr {
-			if i, exact := constant.Int64Val(idx.Const); exact {
+			if i, exact := idx.Const.Int64(); exact {
 				r.offset += int(i) * stride
 				return r, true
 			}
@@ -101,6 +123,7 @@ func (w *pipeWriter) storageRef(e shaderir.Expr, env *blockEnv) (storageRef, boo
 		} else {
 			r.dynamic += " + " + term
 		}
+		r.dynamicAlign16 = r.dynamicAlign16 && stride%16 == 0
 		return r, true
 	}
 	return storageRef{}, false
@@ -110,10 +133,108 @@ func storageMatrixColumn(t shaderir.Type) shaderir.Type {
 	return shaderir.Type{Main: shaderir.VectorOf(shaderir.Float, t.MatrixRows())}
 }
 
+func writeCBSlice(out *strings.Builder, binding, reg, comp, n int) {
+	out.WriteByte('B')
+	writeInt(out, binding)
+	out.WriteByte('[')
+	writeInt(out, reg)
+	out.WriteByte(']')
+	if !(comp == 0 && n == 4) {
+		out.WriteByte('.')
+		out.WriteString("xyzw"[comp : comp+n])
+	}
+}
+
+func (w *pipeWriter) writeUniformBits(out *strings.Builder, r storageRef, n int) {
+	if r.dynamic == "" {
+		reg := r.offset / 16
+		comp := (r.offset % 16) / 4
+		if comp+n <= 4 {
+			writeCBSlice(out, r.binding, reg, comp, n)
+			return
+		}
+		first := 4 - comp
+		out.WriteString("uint")
+		writeInt(out, n)
+		out.WriteByte('(')
+		writeCBSlice(out, r.binding, reg, comp, first)
+		out.WriteString(", ")
+		writeCBSlice(out, r.binding, reg+1, 0, n-first)
+		out.WriteByte(')')
+		return
+	}
+	if r.dynamicAlign16 {
+		comp := (r.offset % 16) / 4
+		if comp+n <= 4 {
+			out.WriteByte('B')
+			writeInt(out, r.binding)
+			out.WriteByte('[')
+			r.writeRegIndex(out)
+			out.WriteByte(']')
+			if !(comp == 0 && n == 4) {
+				out.WriteByte('.')
+				out.WriteString("xyzw"[comp : comp+n])
+			}
+			return
+		}
+	}
+	switch n {
+	case 4:
+		out.WriteByte('B')
+		writeInt(out, r.binding)
+		out.WriteByte('[')
+		r.writeRegIndex(out)
+		out.WriteByte(']')
+	case 3:
+		out.WriteByte('B')
+		writeInt(out, r.binding)
+		out.WriteByte('[')
+		r.writeRegIndex(out)
+		out.WriteString("].xyz")
+	case 2:
+		w.markCBLoad2(r.binding)
+		out.WriteString("__cb_load2_B")
+		writeInt(out, r.binding)
+		out.WriteByte('(')
+		r.writeAddress(out)
+		out.WriteByte(')')
+	default:
+		w.markCBLoad1(r.binding)
+		out.WriteString("__cb_load1_B")
+		writeInt(out, r.binding)
+		out.WriteByte('(')
+		r.writeAddress(out)
+		out.WriteByte(')')
+	}
+}
+
 func (w *pipeWriter) writeStorageLoad(out *strings.Builder, r storageRef) {
 	t := r.typ
+	if r.uniform && t.IsMatrix() && r.dynamic == "" {
+		col := storageMatrixColumn(t)
+		colStride := col.StorageStride()
+		out.WriteString("transpose(float")
+		writeInt(out, t.MatrixCols())
+		out.WriteByte('x')
+		writeInt(out, t.MatrixRows())
+		out.WriteByte('(')
+		for i := range t.MatrixCols() {
+			if i > 0 {
+				out.WriteString(", ")
+			}
+			w.writeStorageLoad(out, storageRef{
+				binding:        r.binding,
+				uniform:        true,
+				typ:            col,
+				dynamicAlign16: true,
+				offset:         r.offset + i*colStride,
+			})
+		}
+		out.WriteString("))")
+		return
+	}
 	if t.Main == shaderir.Struct || t.Main == shaderir.Array || t.IsMatrix() {
-		helper := w.storageHelper(r.binding, t)
+		helper := w.storageHelper(r.binding, r.uniform, t)
 		if t.Main == shaderir.Array {
 			out.WriteByte('(')
 			out.WriteString(helper)
@@ -128,8 +249,13 @@ func (w *pipeWriter) writeStorageLoad(out *strings.Builder, r storageRef) {
 		out.WriteByte(')')
 		return
 	}
-	suffix := [...]string{"", "", "2", "3", "4"}[max(t.VectorElementCount(), 1)]
+	n := max(t.VectorElementCount(), 1)
+	suffix := [...]string{"", "", "2", "3", "4"}[n]
 	writeLoad := func() {
+		if r.uniform {
+			w.writeUniformBits(out, r, n)
+			return
+		}
 		out.WriteByte('B')
 		writeInt(out, r.binding)
 		out.WriteString(".Load")
@@ -154,7 +280,11 @@ func (w *pipeWriter) writeStorageLoad(out *strings.Builder, r storageRef) {
 		writeLoad()
 		out.WriteString(" != 0u)")
 	default:
-		w.storageErr = fmt.Errorf("hlsl: cannot load %s from a read-only storage buffer", t.String())
+		if r.uniform {
+			w.storageErr = fmt.Errorf("hlsl: cannot load %s from a uniform buffer", t.String())
+		} else {
+			w.storageErr = fmt.Errorf("hlsl: cannot load %s from a read-only storage buffer", t.String())
+		}
 	}
 }
 
@@ -173,7 +303,7 @@ type storageHelperKey struct {
 
 // Only whole aggregate values need helpers. The uint parameter evaluates the
 // address once; nested helpers are emitted before the callers that use them.
-func (w *pipeWriter) storageHelper(binding int, t shaderir.Type) string {
+func (w *pipeWriter) storageHelper(binding int, uniform bool, t shaderir.Type) string {
 	if t.Main == shaderir.Array && t.Length == 0 {
 		w.storageErr = fmt.Errorf("hlsl: cannot load a runtime-sized storage array as a value")
 		return ""
@@ -192,6 +322,7 @@ func (w *pipeWriter) storageHelper(binding int, t shaderir.Type) string {
 	if t.Main == shaderir.Array {
 		retTyp = w.arrayReturnStruct(t)
 	}
+	atAlign16 := t.StorageAlignBytes()%16 == 0
 	// Buffer this helper separately so nested helpers emit into w.storageFuncsBuf first.
 	var sb strings.Builder
 	sb.Grow(128)
@@ -207,7 +338,14 @@ func (w *pipeWriter) storageHelper(binding int, t shaderir.Type) string {
 		sb.WriteString(typ)
 		sb.WriteString(")0;\n")
 		for i, field := range t.Sub {
-			r := storageRef{binding: binding, typ: field, dynamic: "at", offset: t.StorageStructFieldOffset(i)}
+			r := storageRef{
+				binding:        binding,
+				uniform:        uniform,
+				typ:            field,
+				dynamic:        "at",
+				dynamicAlign16: atAlign16,
+				offset:         t.StorageStructFieldOffset(i),
+			}
 			sb.WriteString("\tvalue.M")
 			writeInt(&sb, i)
 			sb.WriteString(" = ")
@@ -217,7 +355,14 @@ func (w *pipeWriter) storageHelper(binding int, t shaderir.Type) string {
 		sb.WriteString("\treturn value;\n")
 	case t.Main == shaderir.Array:
 		elem := t.Sub[0]
-		r := storageRef{binding: binding, typ: elem, dynamic: "at + i * " + strconv.Itoa(elem.StorageStride()) + "u"}
+		stride := elem.StorageStride()
+		r := storageRef{
+			binding:        binding,
+			uniform:        uniform,
+			typ:            elem,
+			dynamic:        "at + i * " + strconv.Itoa(stride) + "u",
+			dynamicAlign16: atAlign16 && stride%16 == 0,
+		}
 		sb.WriteByte('\t')
 		sb.WriteString(retTyp)
 		sb.WriteString(" value = (")
@@ -238,7 +383,14 @@ func (w *pipeWriter) storageHelper(binding int, t shaderir.Type) string {
 			if i > 0 {
 				sb.WriteString(", ")
 			}
-			w.writeStorageLoad(&sb, storageRef{binding: binding, typ: col, dynamic: "at", offset: i * col.StorageStride()})
+			w.writeStorageLoad(&sb, storageRef{
+				binding:        binding,
+				uniform:        uniform,
+				typ:            col,
+				dynamic:        "at",
+				dynamicAlign16: atAlign16,
+				offset:         i * col.StorageStride(),
+			})
 		}
 		sb.WriteString("));\n")
 	}
@@ -248,16 +400,16 @@ func (w *pipeWriter) storageHelper(binding int, t shaderir.Type) string {
 }
 
 func (w *pipeWriter) isRawStorageLHS(lhs shaderir.Expr, env *blockEnv) bool {
-	if _, ok := w.storageRef(lhs, env); ok {
+	if r, ok := w.storageRef(lhs, env); ok && !r.uniform {
 		return true
 	}
 	if lhs.Type == shaderir.FieldSelector && len(lhs.Exprs) >= 2 && lhs.Exprs[1].Type == shaderir.SwizzlingExpr {
-		if r, ok := w.storageRef(lhs.Exprs[0], env); ok && r.typ.VectorElementCount() > 0 {
+		if r, ok := w.storageRef(lhs.Exprs[0], env); ok && !r.uniform && r.typ.VectorElementCount() > 0 {
 			return true
 		}
 	}
 	if lhs.Type == shaderir.Index && len(lhs.Exprs) >= 2 {
-		if r, ok := w.storageRef(lhs.Exprs[0], env); ok && r.typ.VectorElementCount() > 0 {
+		if r, ok := w.storageRef(lhs.Exprs[0], env); ok && !r.uniform && r.typ.VectorElementCount() > 0 {
 			return true
 		}
 	}
@@ -272,12 +424,12 @@ func (w *pipeWriter) emitStorageAssign(indent string, lhs, rhs shaderir.Expr, en
 }
 
 func (w *pipeWriter) emitStorageAssignExpr(indent string, lhs shaderir.Expr, rhsExpr string, env *blockEnv) ([]string, bool) {
-	if ref, ok := w.storageRef(lhs, env); ok {
+	if ref, ok := w.storageRef(lhs, env); ok && !ref.uniform {
 		return []string{fmt.Sprintf("%s%s;", indent, w.storageStoreExpr(ref, rhsExpr))}, true
 	}
 	if lhs.Type == shaderir.FieldSelector && len(lhs.Exprs) >= 2 && lhs.Exprs[1].Type == shaderir.SwizzlingExpr {
 		baseRef, ok := w.storageRef(lhs.Exprs[0], env)
-		if !ok || baseRef.typ.VectorElementCount() <= 0 {
+		if !ok || baseRef.uniform || baseRef.typ.VectorElementCount() <= 0 {
 			return nil, false
 		}
 		swiz := lhs.Exprs[1].Swizzling
@@ -316,14 +468,14 @@ func (w *pipeWriter) emitStorageAssignExpr(indent string, lhs shaderir.Expr, rhs
 	}
 	if lhs.Type == shaderir.Index && len(lhs.Exprs) >= 2 {
 		baseRef, ok := w.storageRef(lhs.Exprs[0], env)
-		if !ok || baseRef.typ.VectorElementCount() <= 0 {
+		if !ok || baseRef.uniform || baseRef.typ.VectorElementCount() <= 0 {
 			return nil, false
 		}
 		elemRef := baseRef
 		elemRef.typ = shaderir.Type{Main: baseRef.typ.Scalar()}
 		idx := lhs.Exprs[1]
 		if idx.Type == shaderir.NumberExpr {
-			if i, exact := constant.Int64Val(idx.Const); exact {
+			if i, exact := idx.Const.Int64(); exact {
 				elemRef.offset += int(i) * 4
 				return []string{fmt.Sprintf("%s%s;", indent, w.storageStoreExpr(elemRef, rhsExpr))}, true
 			}

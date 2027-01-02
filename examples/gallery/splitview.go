@@ -35,8 +35,8 @@ func splitViewPlayground(cx *core.Scope) core.Node {
 		}
 	}
 	// A page lists its rows in a scroll view, which the header lies over.
-	// In iOS's sidebar a styled page leaves its background clear, so the
-	// split's Liquid Glass shows.
+	// In a styled sidebar the page and scroll edge stay transparent so the
+	// floating Liquid Glass sidebar shows through on every platform.
 	page := func(styled, sidebar bool, title func() string, children ...core.Node) base.NavPage {
 		if !styled {
 			return base.NavPage{TitleFunc: title, Style: core.Style{Padding: core.All(8), Gap: 2}, Children: children}
@@ -44,7 +44,7 @@ func splitViewPlayground(cx *core.Scope) core.Node {
 		scroll := &core.Ref{}
 		body := ui.ScrollView{Ref: scroll, Style: core.Style{FlexGrow: 1}, ContentStyle: core.Style{Padding: core.All(8), Gap: 2}, Children: children}
 		p := base.NavPage{TitleFunc: title}
-		if sidebar && base.SplitViewNative(cx) {
+		if sidebar {
 			p.Style = core.Style{Background: core.Transparent}
 			body.EdgeColor = func() core.Color { return core.Transparent }
 		}

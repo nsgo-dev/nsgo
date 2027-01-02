@@ -15,6 +15,7 @@ type touchNode struct {
 	// stands for the zero value (viewStyle, viewProps).
 	style           *driver.ViewStyle
 	props           *driver.ViewProps
+	scroll          *driver.ScrollConfig
 	events          driver.EventMask
 	overflow        driver.Bounds
 	transformedKids bool
@@ -50,6 +51,20 @@ func (n *touchNode) viewProps() *driver.ViewProps {
 		return &driver.ZeroViewProps
 	}
 	return n.props
+}
+
+func (n *touchNode) contentInset() driver.Edges {
+	if n.scroll == nil {
+		return driver.Edges{}
+	}
+	return n.scroll.Behavior.ContentInset
+}
+
+func (n *touchNode) keyboardShouldPersistTaps() driver.KeyboardTaps {
+	if n.scroll == nil {
+		return driver.KeyboardTapsNever
+	}
+	return n.scroll.Behavior.KeyboardShouldPersistTaps
 }
 
 func (n *touchNode) shownFrame() driver.Bounds {
@@ -209,9 +224,19 @@ func (s *touchScene) applyItemBatched(root driver.NodeID, it *driver.MountItem, 
 		}
 	case driver.ItemScrollConfig:
 		if n := s.nodes[it.ID]; n != nil && it.Scroll() != nil {
+			oldIn := n.contentInset()
+			n.scroll = it.Scroll()
 			n.horizontal = it.Scroll().Horizontal
 			n.refreshable, n.refreshing = it.Scroll().Refreshable, it.Scroll().Refreshing
 			n.refreshAt = it.Scroll().Behavior.RefreshThreshold()
+			if newIn := n.contentInset(); newIn != oldIn {
+				if n.offset.X <= -oldIn.Left+0.5 {
+					n.offset.X = -newIn.Left
+				}
+				if n.offset.Y <= -oldIn.Top+0.5 {
+					n.offset.Y = -newIn.Top
+				}
+			}
 			zmin, zmax := it.Scroll().MinZoomScale, it.Scroll().MaxZoomScale
 			if zmin <= 0 {
 				zmin = 1
@@ -264,6 +289,12 @@ func (s *touchScene) applyItemBatched(root driver.NodeID, it *driver.MountItem, 
 		if n := s.nodes[it.ID]; n != nil {
 			s.setScrollOffset(it.ID, driver.Point{X: n.offset.X + it.Point.X, Y: n.offset.Y + it.Point.Y})
 		}
+	}
+}
+
+func (s *touchScene) setFrame(id driver.NodeID, frame driver.Bounds) {
+	if n := s.nodes[id]; n != nil {
+		n.frame = frame
 	}
 }
 

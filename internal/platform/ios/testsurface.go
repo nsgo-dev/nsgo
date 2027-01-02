@@ -522,7 +522,7 @@ func (t *testSurface) pressDevice(w objc.ID, at driver.Point, hold time.Duration
 				isControl:    isCtrl,
 				isAxElement:  objc.Send[bool](n, sel("isAccessibilityElement")),
 			}
-			if v := views[n]; v != nil && v.surface == t.s && v.id != 0 {
+			if v := views[n]; v != nil && v.native == n && v.surface == t.s && v.id != 0 {
 				if v.input != nil && v.input.field != 0 {
 					node.isTextEditor = true
 				}
@@ -762,7 +762,7 @@ func (t *testSurface) pinchDevice(w objc.ID, at driver.Point, scales []float32) 
 		var ids []*view
 		for n := hit; n != 0; n = n.Send(selSuperview) {
 			v := views[n]
-			if v == nil || v.surface != t.s || v.id == 0 {
+			if v == nil || v.native != n || v.surface != t.s || v.id == 0 {
 				continue
 			}
 			node := devicePinchNode{
@@ -845,7 +845,7 @@ func (t *testSurface) dragDevice(w objc.ID, path []driver.Point) error {
 		wp := apple.CGPoint{X: float64(steps[0].X), Y: float64(steps[0].Y)}
 		hit := w.Send(sel("hitTest:withEvent:"), wp, objc.ID(0))
 		for n := hit; n != 0; n = n.Send(selSuperview) {
-			if v := views[n]; v != nil && v.surface == t.s && v.id != 0 && v.events.Has(driver.EventPan) {
+			if v := views[n]; v != nil && v.native == n && v.surface == t.s && v.id != 0 && v.events.Has(driver.EventPan) {
 				panView = v
 				break
 			}
@@ -994,7 +994,7 @@ func (t *testSurface) scrollDevice(w objc.ID, at, delta driver.Point) error {
 		var firstScroll objc.ID
 		var firstTo driver.Point
 		for n := hit; n != 0; n = n.Send(selSuperview) {
-			if v := views[n]; firstScroll == 0 && v != nil && v.surface == t.s && v.id != 0 && v.events.Has(driver.EventWheel) {
+			if v := views[n]; firstScroll == 0 && v != nil && v.native == n && v.surface == t.s && v.id != 0 && v.events.Has(driver.EventWheel) {
 				local, page := t.viewPointAndPage(w, v, at)
 				// One OnWheel declines goes on to the views around it.
 				if t.s.engine.DispatchWheel(driver.Event{
@@ -1484,7 +1484,7 @@ func (t *testSurface) keyDevice(w objc.ID, key string) error {
 		if !consumed && onTV() && !t.s.editing() {
 			switch parsed {
 			case "escape":
-				if tvMenuGoesBack(t.s.history, t.s.topModal() != nil, t.s.topmostCapture() != nil) {
+				if tvMenuGoesBack(t.s.history, t.s.topModal() != nil, t.s.topmostCapture() != nil, t.s.shownContextMenu != nil) {
 					t.s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
 				}
 			}
@@ -1694,6 +1694,14 @@ func (t *testSurface) SelectTab(id driver.NodeID, index int) error {
 	return err
 }
 
+// placedIn is the view whose coordinates say where UIKit puts the app's views: the window, as iOS 18 shrinks the app's own root view behind a page sheet, or an embedded surface's view.
+func (t *testSurface) placedIn() objc.ID {
+	if t.s.embedded {
+		return t.s.native
+	}
+	return t.s.window
+}
+
 // PlacedViews implements testhost.PlacedViewsSurface: the header views, where the screen's UINavigationBar put them. A view shows while a window holds it and no view around it is hidden or transparent.
 func (t *testSurface) PlacedViews(ids []driver.NodeID) (map[driver.NodeID]driver.Point, error) {
 	places := map[driver.NodeID]driver.Point{}
@@ -1711,7 +1719,7 @@ func (t *testSurface) PlacedViews(ids []driver.NodeID) (map[driver.NodeID]driver
 				shown = !objc.Send[bool](n, sel("isHidden")) && objc.Send[float64](n, sel("alpha")) > 0.01
 			}
 			if shown {
-				p := objc.Send[apple.CGPoint](native, sel("convertPoint:toView:"), apple.CGPoint{}, t.s.native)
+				p := objc.Send[apple.CGPoint](native, sel("convertPoint:toView:"), apple.CGPoint{}, t.placedIn())
 				places[id] = driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}
 			}
 		}
@@ -1737,7 +1745,7 @@ func (t *testSurface) HeaderButton(id driver.NodeID) (at driver.Point, ok bool) 
 				if p := pressableAt(right.native, &i); p == nil || p.id != id || !objc.Send[bool](item, sel("respondsToSelector:"), sel("frameInView:")) {
 					continue
 				}
-				f := objc.Send[apple.CGRect](item, sel("frameInView:"), t.s.native)
+				f := objc.Send[apple.CGRect](item, sel("frameInView:"), t.placedIn())
 				if f.Size.Width > 0 && f.Size.Height > 0 {
 					at, ok = driver.Point{X: driver.Points(f.Origin.X + f.Size.Width/2), Y: driver.Points(f.Origin.Y + f.Size.Height/2)}, true
 				}
@@ -1780,7 +1788,7 @@ func (t *testSurface) tableOf(id driver.NodeID) *tableView {
 	return nil
 }
 
-// TableButton implements testhost.TableSurface: UIKit shows a swipe's actions beside the row, each a view of its own that holds the action's title and, on iOS 26, its button above it.
+// TableButton implements testhost.TableSurface: UIKit shows a swipe's actions beside the row, each a view of its own that holds the action's title and, on iOS 26, its button above it. Before iOS 26 a row too short for an icon and a title shows the icon alone and hides the title.
 func (t *testSurface) TableButton(table driver.NodeID, label string) (at driver.Point, shown bool) {
 	onMainSync(func() {
 		tb := t.tableOf(table)
@@ -1789,11 +1797,11 @@ func (t *testSurface) TableButton(table driver.NodeID, label string) (at driver.
 		}
 		var find func(view objc.ID) objc.ID
 		find = func(view objc.ID) objc.ID {
-			if tableCells[view] != nil || objc.Send[bool](view, sel("isHidden")) {
-				return 0
-			}
 			if objc.Send[bool](view, sel("isKindOfClass:"), apple.Class("UILabel")) && apple.GoString(view.Send(sel("text"))) == label {
 				return view.Send(selSuperview)
+			}
+			if tableCells[view] != nil || objc.Send[bool](view, sel("isHidden")) {
+				return 0
 			}
 			for _, sub := range subviews(view) {
 				if b := find(sub); b != 0 {
@@ -1804,7 +1812,7 @@ func (t *testSurface) TableButton(table driver.NodeID, label string) (at driver.
 		}
 		if b := find(tb.v.native); b != 0 {
 			r := objc.Send[apple.CGRect](b, selBounds)
-			p := objc.Send[apple.CGPoint](b, sel("convertPoint:toView:"), apple.CGPoint{X: r.Size.Width / 2, Y: r.Size.Height / 2}, t.s.native)
+			p := objc.Send[apple.CGPoint](b, sel("convertPoint:toView:"), apple.CGPoint{X: r.Size.Width / 2, Y: r.Size.Height / 2}, t.placedIn())
 			at, shown = driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}, true
 		}
 	})
@@ -2104,6 +2112,55 @@ func (t *testSurface) ReceiveShare(items []driver.SharedItem) {
 // ChooseDockMenu implements testhost.Surface: iOS has no app icon menu.
 func (t *testSurface) ChooseDockMenu(uint32) error { return testhost.ErrNoMenu }
 
+// A symbol's UIBarButtonItem presents the menu itself, so the system button it represents never gets menuWillShow. Ask the live bar at the item's center which interaction is active.
+func (t *testSurface) headerMenu() (*shownContextMenu, bool) {
+	pending := false
+	for v := range t.s.symbolScreens {
+		if v.bar == nil || v.bar.stack == nil || t.s.viewOf(v.id) != v || v.native.Send(sel("window")) == 0 {
+			continue
+		}
+		right := t.s.viewOf(v.bar.config.Right)
+		if right == nil {
+			continue
+		}
+		bar := v.bar.stack.bar
+		for i, item := range v.bar.symbolButtons {
+			if item.Send(sel("menu")) == 0 || !objc.Send[bool](item, selRespondsTo, sel("frameInView:")) {
+				continue
+			}
+			p := pressableAt(right.native, &i)
+			if p == nil {
+				continue
+			}
+			button, ok := p.component.(*uiButton)
+			if !ok || !button.opensMenu() {
+				continue
+			}
+			if interaction := barMenuInteraction(bar, item); interaction != 0 {
+				return &shownContextMenu{interaction: interaction, entries: button.entries}, false
+			}
+			pending = true
+		}
+	}
+	return nil, pending
+}
+
+// UIKit knows the menu appearance only while the interaction is active.
+func barMenuInteraction(bar, item objc.ID) objc.ID {
+	f := objc.Send[apple.CGRect](item, sel("frameInView:"), bar)
+	at := apple.CGPoint{X: f.Origin.X + f.Size.Width/2, Y: f.Origin.Y + f.Size.Height/2}
+	for n := bar.Send(sel("hitTest:withEvent:"), at, objc.ID(0)); n != 0 && n != bar; n = n.Send(selSuperview) {
+		interactions := n.Send(sel("interactions"))
+		for j := range objc.Send[int](interactions, sel("count")) {
+			interaction := interactions.Send(sel("objectAtIndex:"), j)
+			if objc.Send[bool](interaction, selRespondsTo, sel("menuAppearance")) && objc.Send[int](interaction, sel("menuAppearance")) != 0 {
+				return interaction
+			}
+		}
+	}
+	return 0
+}
+
 // ChoosePopup implements testhost.Surface: it chooses item id of the UIMenu a long press or a menu button's tap shows, or dismisses it for 0.
 func (t *testSurface) ChoosePopup(id uint32) error {
 	// UIKit asks for a menu before it shows it.
@@ -2112,6 +2169,11 @@ func (t *testSurface) ChoosePopup(id uint32) error {
 		var pending bool
 		onMainSync(func() {
 			if t.s == nil || t.s.shownContextMenu != nil {
+				return
+			}
+			var header *shownContextMenu
+			header, pending = t.headerMenu()
+			if header != nil {
 				return
 			}
 			for _, st := range contextMenuConfigs {
@@ -2133,6 +2195,9 @@ func (t *testSurface) ChoosePopup(id uint32) error {
 			return
 		}
 		shown := t.s.shownContextMenu
+		if shown == nil {
+			shown, _ = t.headerMenu()
+		}
 		if shown == nil {
 			if id != 0 {
 				err = testhost.ErrNoMenu

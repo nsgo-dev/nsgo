@@ -42,7 +42,7 @@ cx.WriteClipboardFiles([]string{exported}, func(err error) {
 })
 ```
 
-- Sur macOS et Windows, `ReadClipboardItems` et `WriteClipboardItems` enregistrent et restaurent tous les formats du presse-papiers ; `ClipboardChangeCount` détecte une nouvelle copie.
+- Sur macOS, Windows et Linux, `ReadClipboardItems` et `WriteClipboardItems` enregistrent et restaurent tous les formats du presse-papiers ; `ClipboardChangeCount` détecte une nouvelle copie.
 
 ## Ouvrir des liens et des fichiers
 

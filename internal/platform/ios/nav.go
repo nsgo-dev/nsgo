@@ -338,7 +338,7 @@ func navMethods() []objc.MethodDef {
 		{Cmd: selHeaderItem, Fn: headerItemPressed},
 		{Cmd: sel("safeAreaInsetsDidChange"), Fn: func(self objc.ID, cmd objc.SEL) {
 			apple.Super(self, cmd)
-			if v := views[self]; v != nil {
+			if v := views[self]; v != nil && v.container != self {
 				if v.bar != nil {
 					v.surface.reportScreenInsets(v)
 				}
@@ -991,6 +991,9 @@ func (s *surface) expandedBar(v *view) driver.Points {
 	}
 	if st := v.bar.stack; st != nil {
 		h += st.drop
+		if v.bar.config.LargeTitle {
+			h += st.taller
+		}
 	}
 	return h
 }
@@ -1030,6 +1033,9 @@ func (s *surface) shownBar(v *view) driver.Points {
 	}
 	if b.stack != nil {
 		h += b.stack.drop
+		if b.config.LargeTitle {
+			h += b.stack.taller
+		}
 	}
 	return h
 }
@@ -1418,7 +1424,7 @@ func (s *surface) setRunItems(v *view, animated bool) {
 			continue
 		}
 		s.headerMoved(h)
-		fill := it.Fill && !classicTabBar()
+		fill := it.Fill && !onTV() && !classicTabBar()
 		if n := len(want); n > 0 && !fill && !want[n-1].fill {
 			want[n-1].views = append(want[n-1].views, it.View)
 			continue
@@ -1721,6 +1727,11 @@ func (s *surface) isControllerTransitionActive(c objc.ID) bool {
 	return false
 }
 
+// sheetPresenter is the controller that shows sheet controller ctrl over itself, or 0 when it does not show.
+func (s *surface) sheetPresenter(ctrl objc.ID) objc.ID {
+	return presenterOf(s.uiWindow().Send(sel("rootViewController")), ctrl, func(c objc.ID) objc.ID { return c.Send(sel("presentedViewController")) })
+}
+
 // requeueOrphanedSheets re-presents any still-open sheet whose underlying
 // presenting sheet was dismissed beneath it.
 func (s *surface) requeueOrphanedSheets() {
@@ -1738,7 +1749,7 @@ func (s *surface) requeueOrphanedSheets() {
 		if s.sheets.hasPendingPresent(ctrl) || s.sheets.hasPendingDismiss(ctrl) {
 			continue
 		}
-		if ctrl.Send(sel("presentingViewController")) != 0 || objc.Send[bool](ctrl, sel("isBeingPresented")) {
+		if s.sheetPresenter(ctrl) != 0 || objc.Send[bool](ctrl, sel("isBeingPresented")) {
 			continue
 		}
 		delete(sheets, ctrl)
@@ -1792,12 +1803,7 @@ func (s *surface) stepSheets() {
 				func(c objc.ID) objc.ID { return c.Send(sel("transitionCoordinator")) },
 			)
 		},
-		presentingOf: func(ctrl objc.ID) objc.ID {
-			if ctrl == 0 {
-				return 0
-			}
-			return ctrl.Send(sel("presentingViewController"))
-		},
+		presentingOf: s.sheetPresenter,
 		controllerBusy: func(ctrl objc.ID) (bool, objc.ID) {
 			if ctrl == 0 {
 				return false, 0

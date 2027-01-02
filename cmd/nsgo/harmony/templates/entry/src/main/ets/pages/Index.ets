@@ -9,12 +9,14 @@ import { camera, cameraPicker } from '@kit.CameraKit';
 import { fileIo as fs, fileUri, picker } from '@kit.CoreFileKit';
 import { accessibility } from '@kit.AccessibilityKit';
 import { formProvider, formBindingData } from '@kit.FormKit';
-import { display, window, typeNode, BuilderNode, NodeController, FrameNode, UIContext, FrameCallback, componentSnapshot, LengthMetricsUnit, PathShape } from '@kit.ArkUI';
+import { display, window, typeNode, BuilderNode, NodeController, FrameNode, UIContext, FrameCallback, componentSnapshot, LengthMetricsUnit, PathShape, curves } from '@kit.ArkUI';
 import { displaySync, text } from '@kit.ArkGraphics2D';
 import { common, ConfigurationConstant, abilityAccessCtrl, bundleManager } from '@kit.AbilityKit';
 import type { Permissions, PermissionRequestResult } from '@kit.AbilityKit';
 import { userAuth } from '@kit.UserAuthenticationKit';
 import MeasureText, { MeasureOptions } from '@ohos.measure';
+import { PopupMenuView } from './PopupMenu';
+import { OpenedFiles, openedName } from './OpenedFiles';
 import { SandboxFiles } from './SandboxFiles';
 import {
   FolderItem,
@@ -27,7 +29,7 @@ import {
 import {
   SpanBackgroundPaint, SpanRectangle,
   DEC_STYLE_DOUBLE, DEC_STYLE_DOTTED, DEC_STYLE_DASHED, DEC_STYLE_WAVY, DEC_STYLE_ZIGZAG,
-  backgroundBand, spanLineRange, joinSpanBoxes,
+  backgroundBand, spanLineRange, joinSpanBoxes, positionedRunMetrics,
   decorationThickness, underlineTopOffset, zigzagPoints, wavySegments, decorationDashes
 } from './SpanBackground';
 import {
@@ -268,6 +270,11 @@ interface TextRun {
   dt?: number;
   uo?: number;
   b?: SpanBackgroundPaint;
+  x?: number;
+  y?: number;
+  rw?: number;
+  rh?: number;
+  ls?: number;
 }
 
 // TintedImage is a canvas image's copy multiplied by a tint, with the paint that last drew it.
@@ -574,6 +581,12 @@ class VNode {
   smooth: boolean = false;
   noScroll: boolean = false;
   paging: boolean = false;
+  friction: number = 0;
+  inT: number = 0;
+  inR: number = 0;
+  inB: number = 0;
+  inL: number = 0;
+  snapPoints: number[] = [];
   skey: string = '';
   // zmin, zmax and zoom are a zoomable scroll view's range and scale;
   // pinch says whether fingers zoom it, and zcx, zcy where an engine
@@ -649,10 +662,12 @@ class Tree {
   orientationSent: boolean = false;
   // appMode is the driver.Appearance the app shows in.
   appMode: number = 0;
-  // layoutMs and layoutCurve are this batch's layout animation, which a
-  // shared-element match runs over.
+  // layoutMs, layoutCurve, layoutResponse and layoutDamping are this batch's
+  // layout animation, which a shared-element match runs over.
   layoutMs: number = 300;
   layoutCurve: number = 3;
+  layoutResponse: number = 0.5;
+  layoutDamping: number = 1;
   // gone collects the ids this batch deletes, whose FrameNodes the
   // renderer drops before it draws, since the engine reuses ids.
   gone: number[] = [];
@@ -800,6 +815,8 @@ class Tree {
       } else if (code === 'la') {
         this.layoutMs = o[2] as number;
         this.layoutCurve = o[3] as number;
+        this.layoutResponse = o.length > 4 ? (o[4] as number) : 0.5;
+        this.layoutDamping = o.length > 5 ? (o[5] as number) : 1;
       } else if (code === 'ik') {
         canvasImageCache.keep(o[2] as string);
       } else if (code === 'ir') {
@@ -1039,6 +1056,34 @@ class Tree {
           v.pinch = o[10] as boolean;
           v.noScroll = o[11] as boolean;
           v.paging = o[12] as boolean;
+          v.friction = o.length > 13 ? (o[13] as number) : 0;
+          const inT = o.length > 14 ? (o[14] as number) : 0;
+          const inR = o.length > 15 ? (o[15] as number) : 0;
+          const inB = o.length > 16 ? (o[16] as number) : 0;
+          const inL = o.length > 17 ? (o[17] as number) : 0;
+          if (v.inT !== inT || v.inR !== inR || v.inB !== inB || v.inL !== inL) {
+            v.inT = inT;
+            v.inR = inR;
+            v.inB = inB;
+            v.inL = inL;
+            this.geometry = true;
+          }
+          const snapRaw = o.length > 18 ? (o[18] as string) : '';
+          v.snapPoints = [];
+          if (snapRaw !== '') {
+            try {
+              const parsed = JSON.parse(snapRaw) as number[];
+              if (Array.isArray(parsed)) {
+                for (let k = 0; k < parsed.length; k++) {
+                  if (Number.isFinite(parsed[k])) {
+                    v.snapPoints.push(parsed[k]);
+                  }
+                }
+              }
+            } catch (_) {
+              v.snapPoints = [];
+            }
+          }
         } else if (code === 'zoom') {
           v.zoom = o[2] as number;
           v.zcx = o[3] as number;
@@ -1156,8 +1201,10 @@ class Tree {
       v.selectable = nowSelectable;
       this.mark(v);
     }
+    const childX = v.kind === KIND_SCROLL ? v.ax + v.inL : v.ax;
+    const childY = v.kind === KIND_SCROLL ? v.ay + v.inT : v.ay;
     for (let i = 0; i < v.children.length; i++) {
-      this.walk(v.children[i], v.ax, v.ay, v.hit, nowInArea, nowBlocked);
+      this.walk(v.children[i], childX, childY, v.hit, nowInArea, nowBlocked);
     }
   }
 
@@ -1179,6 +1226,8 @@ class Bridge {
     // The module is up, so what was measured before it started can be sent.
     if (this.host !== undefined) {
       this.host.readEnv();
+      this.host.running = true;
+      this.host.openFiles();
     }
   }
 
@@ -1257,6 +1306,12 @@ class Bridge {
   alert(json: string): void {
     if (this.host !== undefined) {
       this.host.alert(json);
+    }
+  }
+
+  popupmenu(json: string): void {
+    if (this.host !== undefined) {
+      this.host.popupMenu = json;
     }
   }
 
@@ -1488,6 +1543,8 @@ struct Index {
   private dark: boolean = false;
   // The performance monitor's readings, shown when --nsgo-fps asks.
   @State private perfText: string = '';
+  // popupMenu is the menu PopupMenuView shows, as marshalPopupMenu wrote it, empty to close the one showing.
+  @State popupMenu: string = '';
   // picking is set while a system picker shows: its back closes it rather
   // than the app's back gesture, which would leave the app.
   private picking: boolean = false;
@@ -1495,10 +1552,55 @@ struct Index {
   // this; the watcher asks the engine to read its environment again.
   @StorageLink('nsgoLaunchVer') @Watch('onLaunchChange') launchVer: number = 0;
 
+  // running is set once the engine hears events.
+  running: boolean = false;
+  private openSerial: number = 0;
+  private openedFiles: OpenedFiles = new OpenedFiles((uri: string) => this.importFile(uri),
+    (path: string) => this.send('openedfiles', 0, 0, 0, JSON.stringify([path])),
+    (e: Error) => console.error('NSGO harmony: open file: ' + e));
+
   onLaunchChange(): void {
     this.readEnv();
+    this.openFiles();
   }
 
+  // openFiles imports the documents Wants opened since the last call.
+  openFiles(): void {
+    const uris = AppStorage.get<string[]>('nsgoFiles') ?? [];
+    if (!this.running || uris.length === 0) {
+      return;
+    }
+    AppStorage.setOrCreate<string[]>('nsgoFiles', []);
+    this.openedFiles.open(uris);
+  }
+
+  // importFile copies a document another app granted into a directory of its
+  // own among the app's temporary files, under its name, as iOS does.
+  private async importFile(uri: string): Promise<string> {
+    const ctx = this.hostCtx;
+    if (ctx === undefined) {
+      throw new Error('no ability');
+    }
+    const source = fs.openSync(uri, fs.OpenMode.READ_ONLY);
+    try {
+      if (!fs.statSync(source.fd).isFile()) {
+        throw new Error('not a regular file');
+      }
+      this.openSerial++;
+      const dir = ctx.tempDir + '/nsgo-open-file-' + Date.now() + '-' + this.openSerial;
+      fs.mkdirSync(dir, true);
+      try {
+        const path = dir + '/' + openedName(new fileUri.FileUri(uri).name);
+        await fs.copyFile(source.fd, path);
+        return path;
+      } catch (e) {
+        fs.rmdirSync(dir);
+        throw new Error('cannot copy the document: ' + e);
+      }
+    } finally {
+      fs.closeSync(source);
+    }
+  }
 
   // clipread answers ItemReadClipboard: the clipboard's text, or whether it
   // holds text at all without reading it.
@@ -2797,7 +2899,7 @@ struct Index {
         .javaScriptProxy({
           object: this.bridge,
           name: 'nsgoHarmony',
-          methodList: ['ready', 'submit', 'tick', 'idle', 'device', 'measure', 'perf', 'snapshot', 'scrollBy', 'typeInput', 'launch', 'sandbox', 'alert', 'backunhandled', 'clipread', 'clipset', 'clipimage', 'dismisskeyboard', 'announce', 'title', 'updatewidget', 'listdir', 'readfile', 'pickdirectories', 'imageinfo', 'openurl', 'pickimages', 'pickfiles', 'savefile', 'saved', 'openfile', 'takephoto', 'keepawake', 'releaseawake', 'bioavail', 'bioauth', 'permission', 'webcookies'],
+          methodList: ['ready', 'submit', 'tick', 'idle', 'device', 'measure', 'perf', 'snapshot', 'scrollBy', 'typeInput', 'launch', 'sandbox', 'alert', 'popupmenu', 'backunhandled', 'clipread', 'clipset', 'clipimage', 'dismisskeyboard', 'announce', 'title', 'updatewidget', 'listdir', 'readfile', 'pickdirectories', 'imageinfo', 'openurl', 'pickimages', 'pickfiles', 'savefile', 'saved', 'openfile', 'takephoto', 'keepawake', 'releaseawake', 'bioavail', 'bioauth', 'permission', 'webcookies'],
           controller: this.controller
         })
         .onInterceptRequest((event) => {
@@ -2810,6 +2912,12 @@ struct Index {
         .width(1)
         .height(1)
         .position({ x: 0, y: 0 })
+
+      PopupMenuView({
+        json: this.popupMenu,
+        chosen: (id: number): void => { this.send('menu', id, 0, 0, ''); },
+        closed: (id: number): void => { this.send('menuclosed', id, 0, 0, ''); }
+      })
 
       if (this.perfText !== '') {
         Text(this.perfText)
@@ -4429,6 +4537,10 @@ struct SpanTextView {
     return this.runs.some((r: TextRun) => r.b !== undefined);
   }
 
+  private hasPositionedRuns(): boolean {
+    return this.runs.some((r: TextRun) => r.x !== undefined);
+  }
+
   private runDrawsCanvasDecoration(r: TextRun): boolean {
     const lines = r.d ?? 0;
     if (lines === 0) {
@@ -4543,12 +4655,98 @@ struct SpanTextView {
     ctx.fillRect(x0, top, x1 - x0, thick);
   }
 
+  private fillBand(left: number, top: number, right: number, bottom: number, bg: SpanBackgroundPaint): void {
+    const band = backgroundBand(left, top, right, bottom, bg);
+    if (band === undefined) {
+      return;
+    }
+    const x = band.x;
+    const y = band.y;
+    const w = band.width;
+    const h = band.height;
+    const r = band.radius;
+    this.bgCtx.beginPath();
+    this.bgCtx.moveTo(x + r, y);
+    this.bgCtx.lineTo(x + w - r, y);
+    this.bgCtx.quadraticCurveTo(x + w, y, x + w, y + r);
+    this.bgCtx.lineTo(x + w, y + h - r);
+    this.bgCtx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    this.bgCtx.lineTo(x + r, y + h);
+    this.bgCtx.quadraticCurveTo(x, y + h, x, y + h - r);
+    this.bgCtx.lineTo(x, y + r);
+    this.bgCtx.quadraticCurveTo(x, y, x + r, y);
+    this.bgCtx.closePath();
+    this.bgCtx.fillStyle = band.color;
+    this.bgCtx.fill();
+  }
+
+  private paintPositioned(): void {
+    if (this.bgReady) {
+      const grouped: Map<string, SpanRectangle[]> = new Map();
+      const paints: Map<string, SpanBackgroundPaint> = new Map();
+      for (let i = 0; i < this.runs.length; i++) {
+        const run = this.runs[i];
+        if (run.b === undefined || run.x === undefined) {
+          continue;
+        }
+        const m = positionedRunMetrics(run.x, run.y ?? 0, run.rw ?? 0, run.rh ?? 0, run.s ?? 16);
+        if (m.right <= m.left || m.bottom <= m.top) {
+          continue;
+        }
+        const key = JSON.stringify(run.b);
+        let list = grouped.get(key);
+        if (list === undefined) {
+          list = [];
+          grouped.set(key, list);
+          paints.set(key, run.b);
+        }
+        list.push({ left: m.left, top: m.top, right: m.right, bottom: m.bottom });
+      }
+      grouped.forEach((rects: SpanRectangle[], key: string) => {
+        const bg = paints.get(key);
+        if (bg === undefined) {
+          return;
+        }
+        joinSpanBoxes(rects).forEach((rect: SpanRectangle) => {
+          this.fillBand(rect.left, rect.top, rect.right, rect.bottom, bg);
+        });
+      });
+    }
+    if (this.fgReady) {
+      for (let i = 0; i < this.runs.length; i++) {
+        const run = this.runs[i];
+        if (run.x === undefined || run.t === '' || !this.runDrawsCanvasDecoration(run)) {
+          continue;
+        }
+        const fs = run.s ?? 16;
+        const style = run.ds ?? 0;
+        const lines = run.d ?? 0;
+        const thick = decorationThickness(run.dt ?? 0, fs);
+        const decColor = (run.dc !== undefined && run.dc !== '') ? run.dc : (run.c ?? '#000000');
+        const m = positionedRunMetrics(run.x, run.y ?? 0, run.rw ?? 0, run.rh ?? 0, fs);
+        if (style === DEC_STYLE_ZIGZAG && (lines & 1) !== 0) {
+          const uTop = m.baseline + underlineTopOffset(fs, thick, m.descent, style, run.uo);
+          this.paintDecorationLine(this.fgCtx, m.left, m.right, uTop, thick, decColor, style);
+        }
+        if ((lines & 2) !== 0 && (style === DEC_STYLE_ZIGZAG || (lines & 1) !== 0)) {
+          const defaultThick = Math.max(fs / 14, 1);
+          const sTop = m.baseline - fs * 0.3 + defaultThick / 2 - thick / 2;
+          this.paintDecorationLine(this.fgCtx, m.left, m.right, sTop, thick, decColor, style);
+        }
+      }
+    }
+  }
+
   private paint(): void {
     if (this.bgReady) {
       this.bgCtx.clearRect(0, 0, this.bgCtx.width, this.bgCtx.height);
     }
     if (this.fgReady) {
       this.fgCtx.clearRect(0, 0, this.fgCtx.width, this.fgCtx.height);
+    }
+    if (this.hasPositionedRuns()) {
+      this.paintPositioned();
+      return;
     }
     const layout = this.controller.getLayoutManager();
     if (layout === undefined) {
@@ -4588,27 +4786,7 @@ struct SpanTextView {
             const right = ui.px2vp(rect.right);
             const bottom = ui.px2vp(rect.bottom);
             if (bg !== undefined) {
-              const band = backgroundBand(left, top, right, bottom, bg);
-              if (band !== undefined) {
-                const x = band.x;
-                const y = band.y;
-                const w = band.width;
-                const h = band.height;
-                const r = band.radius;
-                this.bgCtx.beginPath();
-                this.bgCtx.moveTo(x + r, y);
-                this.bgCtx.lineTo(x + w - r, y);
-                this.bgCtx.quadraticCurveTo(x + w, y, x + w, y + r);
-                this.bgCtx.lineTo(x + w, y + h - r);
-                this.bgCtx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-                this.bgCtx.lineTo(x + r, y + h);
-                this.bgCtx.quadraticCurveTo(x, y + h, x, y + h - r);
-                this.bgCtx.lineTo(x, y + r);
-                this.bgCtx.quadraticCurveTo(x, y, x + r, y);
-                this.bgCtx.closePath();
-                this.bgCtx.fillStyle = band.color;
-                this.bgCtx.fill();
-              }
+              this.fillBand(left, top, right, bottom, bg);
             }
             if (drawDec) {
               const descent = Math.max(bottom - baselineVp, lineDescentVp, 0);
@@ -4643,31 +4821,56 @@ struct SpanTextView {
           .onAreaChange(() => { this.schedulePaint(); })
           .onDisAppear(() => { this.bgReady = false; })
       }
-      Text(undefined, { controller: this.controller }) {
-        // Key by paint too so same-size text and background/decoration changes rebuild.
+      if (this.hasPositionedRuns()) {
         ForEach(this.runs, (r: TextRun) => {
-          Span(r.t)
-            .fontSize(r.s ?? 16)
-            .fontWeight(r.w ?? 400)
-            .fontColor(r.c ?? '#000000')
-            .fontFamily(r.f ?? '')
-            .fontStyle(r.i === true ? FontStyle.Italic : FontStyle.Normal)
-            .decoration(textDecorationOf(r.d ?? 0, r.ds ?? 0,
-              (r.dc !== undefined && r.dc !== '') ? r.dc : (r.c ?? '#000000'),
-              r.dt ?? 0, r.s ?? 16))
+          if (r.t !== '') {
+            Text(r.t)
+              .position({ x: r.x ?? 0, y: r.y ?? 0 })
+              .fontSize(r.s ?? 16)
+              .fontWeight(r.w ?? 400)
+              .fontColor(r.c ?? '#000000')
+              .fontFamily(r.f ?? '')
+              .fontStyle(r.i === true ? FontStyle.Italic : FontStyle.Normal)
+              .fontFeature(fontFeatureOf(r.l === true))
+              .letterSpacing(r.ls ?? 0)
+              .lineHeight(r.rh ?? 0)
+              .decoration(textDecorationOf(r.d ?? 0, r.ds ?? 0,
+                (r.dc !== undefined && r.dc !== '') ? r.dc : (r.c ?? '#000000'),
+                r.dt ?? 0, r.s ?? 16))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.None })
+              .copyOption(this.selectable ? CopyOptions.LocalDevice : CopyOptions.None)
+              .caretColor(this.selHandle !== '' ? this.selHandle : $r('sys.color.brand'))
+              .selectedBackgroundColor(this.selBg !== '' ? this.selBg : $r('sys.color.ohos_id_color_text_highlight_bg'))
+          }
         }, (r: TextRun, i: number) => i + ':' + JSON.stringify(r))
+      } else {
+        Text(undefined, { controller: this.controller }) {
+          // Key by paint too so same-size text and background/decoration changes rebuild.
+          ForEach(this.runs, (r: TextRun) => {
+            Span(r.t)
+              .fontSize(r.s ?? 16)
+              .fontWeight(r.w ?? 400)
+              .fontColor(r.c ?? '#000000')
+              .fontFamily(r.f ?? '')
+              .fontStyle(r.i === true ? FontStyle.Italic : FontStyle.Normal)
+              .decoration(textDecorationOf(r.d ?? 0, r.ds ?? 0,
+                (r.dc !== undefined && r.dc !== '') ? r.dc : (r.c ?? '#000000'),
+                r.dt ?? 0, r.s ?? 16))
+          }, (r: TextRun, i: number) => i + ':' + JSON.stringify(r))
+        }
+        .fontFeature(fontFeatureOf(this.runs.some((r: TextRun) => r.l === true)))
+        .textAlign(this.textAlignment === 1 ? TextAlign.Center :
+          (this.textAlignment === 2 ? TextAlign.End : TextAlign.Start))
+        .textIndent(this.indent)
+        .maxLines(this.maxLines > 0 ? this.maxLines : Infinity)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .copyOption(this.selectable ? CopyOptions.LocalDevice : CopyOptions.None)
+        .caretColor(this.selHandle !== '' ? this.selHandle : $r('sys.color.brand'))
+        .selectedBackgroundColor(this.selBg !== '' ? this.selBg : $r('sys.color.ohos_id_color_text_highlight_bg'))
+        .width('100%')
+        .onAreaChange(() => { this.schedulePaint(); })
       }
-      .fontFeature(fontFeatureOf(this.runs.some((r: TextRun) => r.l === true)))
-      .textAlign(this.textAlignment === 1 ? TextAlign.Center :
-        (this.textAlignment === 2 ? TextAlign.End : TextAlign.Start))
-      .textIndent(this.indent)
-      .maxLines(this.maxLines > 0 ? this.maxLines : Infinity)
-      .textOverflow({ overflow: TextOverflow.Ellipsis })
-      .copyOption(this.selectable ? CopyOptions.LocalDevice : CopyOptions.None)
-      .caretColor(this.selHandle !== '' ? this.selHandle : $r('sys.color.brand'))
-      .selectedBackgroundColor(this.selBg !== '' ? this.selBg : $r('sys.color.ohos_id_color_text_highlight_bg'))
-      .width('100%')
-      .onAreaChange(() => { this.schedulePaint(); })
       if (this.hasDecorationCanvas()) {
         Canvas(this.fgCtx)
           .position({ x: 0, y: 0 })
@@ -5226,10 +5429,11 @@ function density(): number {
   return DENSITY;
 }
 
-// layoutCurve maps a driver.LayoutCurve to ArkUI's, whose imperative
-// animation takes one of its curves rather than the driver's spring or
-// bezier.
-function layoutCurve(c: number): Curve {
+// layoutCurve maps a driver.LayoutCurve to ArkUI's: timed curves use built-in
+// Curves, while LayoutSpring (4) uses curves.springMotion(response,
+// dampingFraction) so physics parameters govern duration and mid-flight
+// retargets inherit velocity.
+function layoutCurve(c: number, response: number = 0.5, damping: number = 1): Curve | curves.ICurve {
   if (c === 0) {
     return Curve.Linear;
   }
@@ -5240,7 +5444,7 @@ function layoutCurve(c: number): Curve {
     return Curve.EaseOut;
   }
   if (c === 4) {
-    return Curve.Friction;
+    return curves.springMotion(response > 0 ? response : 0.5, damping > 0 ? damping : 1);
   }
   return Curve.EaseInOut;
 }
@@ -5286,8 +5490,10 @@ class Renderer {
   ui: UIContext | undefined = undefined;
   root: FrameNode | null = null;
   nodes: Map<number, FrameNode> = new Map();
+  spacers: Map<number, FrameNode> = new Map();
   contents: Map<number, FrameNode> = new Map();
   scrollers: Map<number, Scroller> = new Map();
+  insetsShown: Map<number, number[]> = new Map();
   leaves: Map<number, BuilderNode<[VNode]>> = new Map();
   // webStates are the web views' live states (controllers, applied settings, downloads, media permissions).
   webStates: Map<number, WebViewState> = new Map();
@@ -5421,8 +5627,10 @@ class Renderer {
   forget(id: number): void {
     this.nodes.delete(id);
     this.styled.delete(id);
+    this.spacers.delete(id);
     this.contents.delete(id);
     this.scrollers.delete(id);
+    this.insetsShown.delete(id);
     this.leaves.delete(id);
     this.webStates.get(id)?.close();
     this.webStates.delete(id);
@@ -5452,13 +5660,23 @@ class Renderer {
       const sc = new Scroller();
       s.initialize(sc);
       this.scrollers.set(v.id, sc);
+      const spacer = typeNode.createNode(ui, 'Stack');
+      const sa = typeNode.getAttribute(spacer, 'Stack');
+      if (sa !== undefined) {
+        sa.alignContent(Alignment.TopStart);
+      }
       const content = typeNode.createNode(ui, 'Stack');
       const ca = typeNode.getAttribute(content, 'Stack');
       if (ca !== undefined) {
         ca.alignContent(Alignment.TopStart);
       }
-      content.commonAttribute.width(v.cw > 0 ? v.cw : v.w).height(v.ch > 0 ? v.ch : v.h);
-      s.appendChild(content);
+      const cw = v.cw > 0 ? v.cw : v.w;
+      const ch = v.ch > 0 ? v.ch : v.h;
+      spacer.commonAttribute.width(Math.max(0, cw + v.inL + v.inR)).height(Math.max(0, ch + v.inT + v.inB));
+      content.commonAttribute.width(cw).height(ch).position({ x: v.inL, y: v.inT });
+      spacer.appendChild(content);
+      s.appendChild(spacer);
+      this.spacers.set(v.id, spacer);
       this.contents.set(v.id, content);
       return s;
     }
@@ -5579,7 +5797,11 @@ class Renderer {
         made.commonAttribute.position({ x: v.x + mf.x - v.ax, y: v.y + mf.y - v.ay }).width(mf.w).height(mf.h);
         const ui = this.ui;
         if (ui !== undefined) {
-          ui.animateTo({ duration: host.tree.layoutMs, curve: layoutCurve(host.tree.layoutCurve) }, () => {
+          const curve = layoutCurve(host.tree.layoutCurve, host.tree.layoutResponse, host.tree.layoutDamping);
+          const anim: AnimateParam = host.tree.layoutCurve === 4
+            ? { curve: curve }
+            : { duration: host.tree.layoutMs, curve: curve };
+          ui.animateTo(anim, () => {
             this.update(v, made, full);
           });
         } else {
@@ -5737,9 +5959,15 @@ class Renderer {
     } else if (v.kind === KIND_SCROLL) {
       this.scroll(v, node);
       const content = this.contents.get(v.id);
+      const spacer = this.spacers.get(v.id);
       if (content !== undefined) {
         const z = this.zoomShown.get(v.id) ?? 1;
-        content.commonAttribute.width((v.cw > 0 ? v.cw : v.w) * z).height((v.ch > 0 ? v.ch : v.h) * z);
+        const cw = (v.cw > 0 ? v.cw : v.w) * z;
+        const ch = (v.ch > 0 ? v.ch : v.h) * z;
+        if (spacer !== undefined) {
+          spacer.commonAttribute.width(Math.max(0, cw + v.inL + v.inR)).height(Math.max(0, ch + v.inT + v.inB));
+        }
+        content.commonAttribute.width(cw).height(ch).position({ x: v.inL, y: v.inT });
         this.syncChildren(v, content, full);
       }
     } else {
@@ -6134,22 +6362,47 @@ class Renderer {
       a.scrollable(v.horizontal ? ScrollDirection.Horizontal : ScrollDirection.Vertical)
         .scrollBar(v.hideBar ? BarState.Off : BarState.Auto)
         .enableScrollInteraction(!v.noScroll)
-        .enablePaging(v.paging)
-        .onDidScroll((dx: number, dy: number, state: ScrollState) => {
-          const sc = this.scrollers.get(v.id);
-          const host = this.host;
-          if (sc !== undefined && host !== undefined) {
-            const o = sc.currentOffset();
-            host.scrolled(v.id, o.xOffset, o.yOffset);
-          }
-          this.scrollPhase(v.id, state);
-          this.pinSticky(v.id);
+        .friction(v.friction)
+        .enablePaging(v.paging && v.snapPoints.length === 0);
+      if (v.snapPoints.length > 0) {
+        const pts: Dimension[] = [];
+        for (let i = 0; i < v.snapPoints.length; i++) {
+          pts.push(v.snapPoints[i]);
+        }
+        a.scrollSnap({
+          snapAlign: ScrollSnapAlign.START,
+          snapPagination: pts,
+          enableSnapToStart: true,
+          enableSnapToEnd: true
         });
+      } else {
+        a.scrollSnap({ snapAlign: ScrollSnapAlign.NONE });
+      }
+      a.onDidScroll((dx: number, dy: number, state: ScrollState) => {
+        const sc = this.scrollers.get(v.id);
+        const host = this.host;
+        if (sc !== undefined && host !== undefined) {
+          const o = sc.currentOffset();
+          host.scrolled(v.id, o.xOffset - v.inL, o.yOffset - v.inT);
+        }
+        this.scrollPhase(v.id, state);
+        this.pinSticky(v.id);
+      });
     }
     const sc = this.scrollers.get(v.id);
+    const prevIn = this.insetsShown.get(v.id);
+    this.insetsShown.set(v.id, [v.inL, v.inT]);
+    if (sc !== undefined && prevIn !== undefined && (prevIn[0] !== v.inL || prevIn[1] !== v.inT)) {
+      const cur = sc.currentOffset();
+      if (cur.xOffset > 0.5 || cur.yOffset > 0.5) {
+        const nx = cur.xOffset > 0.5 ? Math.max(0, cur.xOffset + v.inL - prevIn[0]) : 0;
+        const ny = cur.yOffset > 0.5 ? Math.max(0, cur.yOffset + v.inT - prevIn[1]) : 0;
+        sc.scrollTo({ xOffset: nx, yOffset: ny, animation: false });
+      }
+    }
     if (sc !== undefined && v.skey !== '' && this.applied.get(v.id) !== v.skey) {
       this.applied.set(v.id, v.skey);
-      sc.scrollTo({ xOffset: v.sx, yOffset: v.sy, animation: v.smooth });
+      sc.scrollTo({ xOffset: Math.max(0, v.sx + v.inL), yOffset: Math.max(0, v.sy + v.inT), animation: v.smooth });
     }
     this.applyZoom(v);
     this.pinSticky(v.id);
@@ -6172,21 +6425,25 @@ class Renderer {
     }
     const cw = v.cw > 0 ? v.cw : v.w;
     const ch = v.ch > 0 ? v.ch : v.h;
-    content.commonAttribute.width(cw * z).height(ch * z).scale({ x: z, y: z, centerX: 0, centerY: 0 });
+    const spacer = this.spacers.get(v.id);
+    if (spacer !== undefined) {
+      spacer.commonAttribute.width(Math.max(0, cw * z + v.inL + v.inR)).height(Math.max(0, ch * z + v.inT + v.inB));
+    }
+    content.commonAttribute.width(cw * z).height(ch * z).position({ x: v.inL, y: v.inT }).scale({ x: z, y: z, centerX: 0, centerY: 0 });
     let ox = 0;
     let oy = 0;
     const sc = this.scrollers.get(v.id);
     if (sc !== undefined) {
       const cur = sc.currentOffset();
       const k = prev === undefined || prev === 0 ? 1 : z / prev;
-      ox = Math.max(0, (cur.xOffset + v.zcx) * k - v.zcx);
-      oy = Math.max(0, (cur.yOffset + v.zcy) * k - v.zcy);
+      ox = Math.max(0, (cur.xOffset - v.inL + v.zcx) * k - v.zcx + v.inL);
+      oy = Math.max(0, (cur.yOffset - v.inT + v.zcy) * k - v.zcy + v.inT);
       sc.scrollTo({ xOffset: ox, yOffset: oy });
     }
     this.zoomShown.set(v.id, z);
     const host = this.host;
     if (host !== undefined) {
-      host.zoomed(v.id, z, ox, oy);
+      host.zoomed(v.id, z, ox - v.inL, oy - v.inT);
     }
   }
 
@@ -6251,7 +6508,7 @@ class Renderer {
       return;
     }
     const o = sc.currentOffset();
-    const at = v.horizontal ? o.xOffset : o.yOffset;
+    const at = v.horizontal ? o.xOffset - v.inL : o.yOffset - v.inT;
     for (let i = 0; i < cells.length; i++) {
       const c = cells[i];
       const travel = c.e - c.s;

@@ -72,6 +72,9 @@ func windowMappedCallback(widget, data uintptr) {
 				w.refuseInput(display, xid)
 			}
 		}
+		if fn, ok := linuxAppIconApply.Get(); ok {
+			fn(w)
+		}
 		w.exportWaylandParent()
 	}
 }

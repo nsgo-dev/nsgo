@@ -25,48 +25,49 @@ const (
 	vkAPI12 uint32 = (1 << 22) | (2 << 12)
 
 	// VkStructureType values.
-	vkStructAppInfo                                = 0
-	vkStructInstanceCreateInfo                     = 1
-	vkStructDeviceQueueCreateInfo                  = 2
-	vkStructDeviceCreateInfo                       = 3
-	vkStructSubmitInfo                             = 4
-	vkStructMemoryAllocateInfo                     = 5
-	vkStructFenceCreateInfo                        = 8
-	vkStructBufferCreateInfo                       = 12
-	vkStructImageCreateInfo                        = 14
-	vkStructImageViewCreateInfo                    = 15
-	vkStructShaderModuleCreateInfo                 = 16
-	vkStructPipelineCacheCreateInfo                = 17
-	vkStructPipelineShaderStageCreateInfo          = 18
-	vkStructComputePipelineCreateInfo              = 29
-	vkStructPipelineLayoutCreateInfo               = 30
-	vkStructSamplerCreateInfo                      = 31
-	vkStructDescriptorSetLayoutCreateInfo          = 32
-	vkStructDescriptorPoolCreateInfo               = 33
-	vkStructDescriptorSetAllocateInfo              = 34
-	vkStructWriteDescriptorSet                     = 35
-	vkStructCommandPoolCreateInfo                  = 39
-	vkStructCommandBufferAllocateInfo              = 40
-	vkStructCommandBufferBeginInfo                 = 42
-	vkStructImageMemoryBarrier                     = 45
-	vkStructMemoryBarrier                          = 46
-	vkStructPhysicalDeviceFeatures2                = 1000059000
-	vkStructPhysicalDeviceProperties2              = 1000059001
-	vkStructMemoryAllocateFlagsInfo                = 1000060000
-	vkStructAccelBuildGeometryInfoKHR              = 1000150000
-	vkStructAccelDeviceAddressInfoKHR              = 1000150002
-	vkStructAccelGeometryInstancesDataKHR          = 1000150004
-	vkStructAccelGeometryTrianglesDataKHR          = 1000150005
-	vkStructAccelGeometryKHR                       = 1000150006
-	vkStructWriteDescriptorSetAccelKHR             = 1000150007
-	vkStructPhysicalDeviceAccelFeaturesKHR         = 1000150013
-	vkStructPhysicalDeviceAccelPropertiesKHR       = 1000150014
-	vkStructAccelCreateInfoKHR                     = 1000150017
-	vkStructAccelBuildSizesInfoKHR                 = 1000150020
-	vkStructPhysicalDeviceFloatControlsProperties  = 1000197000
-	vkStructBufferDeviceAddressInfo                = 1000244001
-	vkStructPhysicalDeviceBufferDeviceAddressFeats = 1000257000
-	vkStructPhysicalDeviceRayQueryFeaturesKHR      = 1000348013
+	vkStructAppInfo                                       = 0
+	vkStructInstanceCreateInfo                            = 1
+	vkStructDeviceQueueCreateInfo                         = 2
+	vkStructDeviceCreateInfo                              = 3
+	vkStructSubmitInfo                                    = 4
+	vkStructMemoryAllocateInfo                            = 5
+	vkStructFenceCreateInfo                               = 8
+	vkStructBufferCreateInfo                              = 12
+	vkStructImageCreateInfo                               = 14
+	vkStructImageViewCreateInfo                           = 15
+	vkStructShaderModuleCreateInfo                        = 16
+	vkStructPipelineCacheCreateInfo                       = 17
+	vkStructPipelineShaderStageCreateInfo                 = 18
+	vkStructComputePipelineCreateInfo                     = 29
+	vkStructPipelineLayoutCreateInfo                      = 30
+	vkStructSamplerCreateInfo                             = 31
+	vkStructDescriptorSetLayoutCreateInfo                 = 32
+	vkStructDescriptorPoolCreateInfo                      = 33
+	vkStructDescriptorSetAllocateInfo                     = 34
+	vkStructWriteDescriptorSet                            = 35
+	vkStructCommandPoolCreateInfo                         = 39
+	vkStructCommandBufferAllocateInfo                     = 40
+	vkStructCommandBufferBeginInfo                        = 42
+	vkStructImageMemoryBarrier                            = 45
+	vkStructMemoryBarrier                                 = 46
+	vkStructPhysicalDeviceFeatures2                       = 1000059000
+	vkStructPhysicalDeviceProperties2                     = 1000059001
+	vkStructMemoryAllocateFlagsInfo                       = 1000060000
+	vkStructAccelBuildGeometryInfoKHR                     = 1000150000
+	vkStructAccelDeviceAddressInfoKHR                     = 1000150002
+	vkStructAccelGeometryInstancesDataKHR                 = 1000150004
+	vkStructAccelGeometryTrianglesDataKHR                 = 1000150005
+	vkStructAccelGeometryKHR                              = 1000150006
+	vkStructWriteDescriptorSetAccelKHR                    = 1000150007
+	vkStructPhysicalDeviceAccelFeaturesKHR                = 1000150013
+	vkStructPhysicalDeviceAccelPropertiesKHR              = 1000150014
+	vkStructAccelCreateInfoKHR                            = 1000150017
+	vkStructAccelBuildSizesInfoKHR                        = 1000150020
+	vkStructPhysicalDeviceFloatControlsProperties         = 1000197000
+	vkStructBufferDeviceAddressInfo                       = 1000244001
+	vkStructPhysicalDeviceUniformBufferStandardLayoutFeat = 1000253000
+	vkStructPhysicalDeviceBufferDeviceAddressFeats        = 1000257000
+	vkStructPhysicalDeviceRayQueryFeaturesKHR             = 1000348013
 
 	// VkPhysicalDeviceType values.
 	vkPhysDevOther         = 0
@@ -437,6 +438,14 @@ type vkPhysicalDeviceFeatures2 struct {
 	pNext    uintptr
 	features vkPhysicalDeviceFeatures
 	_        uint32
+}
+
+type vkUniformBufferStdLayoutFeats struct {
+	sType                       uint32
+	_                           uint32
+	pNext                       uintptr
+	uniformBufferStandardLayout uint32
+	_                           uint32
 }
 
 // vkPhysicalDeviceFloatControlsProps is VkPhysicalDeviceFloatControlsProperties, core in Vulkan 1.2 and VK_KHR_shader_float_controls' before.

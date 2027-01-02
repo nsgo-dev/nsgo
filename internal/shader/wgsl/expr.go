@@ -50,18 +50,22 @@ type value struct {
 	fb bool
 }
 
+// number is c as a literal of kind k.
 func number(c constant.Value, k kind) shaderir.Expr {
 	switch k {
 	case kBool:
-		return shaderir.Expr{Type: shaderir.NumberExpr, Const: c}
+		return boolConst(constant.BoolVal(c))
 	case kF32, kAbsFloat:
-		return shaderir.Expr{Type: shaderir.NumberExpr, Const: constant.ToFloat(c)}
+		x, _ := constant.Float64Val(constant.ToFloat(c))
+		return floatNumber(x)
 	}
-	return shaderir.Expr{Type: shaderir.NumberExpr, Const: constant.ToInt(c), Unsigned: k == kU32}
+	// The checker refuses an integer no int64 holds.
+	x, _ := constant.Int64Val(constant.ToInt(c))
+	return shaderir.Expr{Type: shaderir.NumberExpr, Const: shaderir.MakeInt64(x), Unsigned: k == kU32}
 }
 
 func floatNumber(x float64) shaderir.Expr {
-	return shaderir.Expr{Type: shaderir.NumberExpr, Const: constant.MakeFloat64(x)}
+	return shaderir.Expr{Type: shaderir.NumberExpr, Const: shaderir.MakeFloat64(x)}
 }
 
 // vecFunc is the IR's constructor of vectors of t's shape.
@@ -756,8 +760,22 @@ func (c *checker) binary(x *binaryExpr, out *[]shaderir.Stmt) value {
 			return value{t: tBool, c: constant.MakeBool(constant.BoolVal(a.c) || constant.BoolVal(b.c))}
 		}
 		if len(pre) > 0 {
+			left := c.ir(a)
+			v, ok, calls := left.Decided()
+			decided := ok && !calls
+			if decided && v == (x.op == "&&") {
+				*out = append(*out, pre...)
+				return value{t: tBool, e: c.ir(b)}
+			}
 			tmp := c.newLocal(tBool)
-			*out = append(*out, assign(local(tmp, tBool), c.ir(a)))
+			if decided {
+				// The right side never runs, but what it names still counts as used.
+				dead := c.newBlock()
+				dead.Stmts = append(pre, assign(local(tmp, tBool), c.ir(b)))
+				*out = append(*out, shaderir.Stmt{Type: shaderir.If, Exprs: []shaderir.Expr{boolConst(false)}, Blocks: []*shaderir.Block{dead}})
+				return value{t: tBool, e: boolConst(v)}
+			}
+			*out = append(*out, assign(local(tmp, tBool), left))
 			cond := local(tmp, tBool)
 			if x.op == "||" {
 				cond = not(cond)

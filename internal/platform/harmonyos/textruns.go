@@ -11,7 +11,7 @@ import (
 )
 
 // textRun is one styled run of a text with spans, as the host draws a Span
-// for it.
+// for it, or an explicitly positioned run when X and Y are set (tabbed text).
 type textRun struct {
 	T string  `json:"t"`
 	C string  `json:"c,omitempty"`
@@ -27,6 +27,11 @@ type textRun struct {
 	DT float32         `json:"dt,omitempty"`
 	UO *float32        `json:"uo,omitempty"`
 	B  *textBackground `json:"b,omitempty"`
+	X  *float32        `json:"x,omitempty"`
+	Y  *float32        `json:"y,omitempty"`
+	RW *float32        `json:"rw,omitempty"`
+	RH *float32        `json:"rh,omitempty"`
+	LS float32         `json:"ls,omitempty"`
 }
 
 // textBackground keeps inset units until ArkUI supplies each line's font box.
@@ -111,20 +116,61 @@ func makeTextRun(text string, st driver.TextStyle, fallbackColor driver.Color, b
 			}
 		}
 		if bg.Color != 0 {
-			run.B = &textBackground{C: webstyle.Color(bg.Color), R: float32(max(0, bg.Radius))}
-			if n, ok := bg.Top.Percent(); ok {
-				run.B.T, run.B.TP = n, true
-			} else if n, ok := bg.Top.Points(); ok {
-				run.B.T = float32(n)
-			}
-			if n, ok := bg.Bottom.Percent(); ok {
-				run.B.B, run.B.BP = n, true
-			} else if n, ok := bg.Bottom.Points(); ok {
-				run.B.B = float32(n)
-			}
+			run.B = makeTextBackground(bg)
 		}
 	}
 	return run
+}
+
+func makeTextBackground(bg driver.TextBackground) *textBackground {
+	out := &textBackground{C: webstyle.Color(bg.Color), R: float32(max(0, bg.Radius))}
+	if n, ok := bg.Top.Percent(); ok {
+		out.T, out.TP = n, true
+	} else if n, ok := bg.Top.Points(); ok {
+		out.T = float32(n)
+	}
+	if n, ok := bg.Bottom.Percent(); ok {
+		out.B, out.BP = n, true
+	} else if n, ok := bg.Bottom.Points(); ok {
+		out.B = float32(n)
+	}
+	return out
+}
+
+// tabRunsJSON serializes a tabbed text's explicitly positioned runs so
+// SpanTextView places each post-tab run at its measured coordinates without
+// emitting raw '\t' characters to ArkUI.
+func tabRunsJSON(t *driver.TextContent, tl *tabLayout, locale string) string {
+	if t == nil || tl == nil {
+		return ""
+	}
+	base := baseFont(t)
+	if len(tl.runs) == 0 {
+		zero := float32(0)
+		b, err := json.Marshal([]textRun{{T: "", X: &zero, Y: &zero, RW: &zero, RH: &zero}})
+		if err != nil {
+			return ""
+		}
+		return string(b)
+	}
+	out := make([]textRun, 0, len(tl.runs))
+	for _, r := range tl.runs {
+		tr := makeTextRun(r.text, r.style, t.Style.Color, base, r.hidden, r.background, locale)
+		if !r.hidden && r.background.Color != 0 && tr.B == nil {
+			tr.B = makeTextBackground(r.background)
+		}
+		x, y, rw, rh := float32(r.x), float32(r.y), float32(r.w), float32(r.h)
+		tr.X, tr.Y, tr.RW, tr.RH = &x, &y, &rw, &rh
+		if r.style.LetterSpacing != 0 {
+			tr.LS = float32(r.style.LetterSpacing)
+		}
+		out = append(out, tr)
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 // textRunsJSON draws a text's spans as one run each, taking the text's own

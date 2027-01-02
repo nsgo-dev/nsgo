@@ -50,7 +50,8 @@ It is off by default. What it dithers depends on the platform; the rest is drawn
 | Apple platforms | Yes | The system does already | Yes |
 | Windows | Yes | Yes | Yes |
 | Web | Yes | Translucent ones (opaque up to the browser) | Yes |
-| Android, HarmonyOS, mini programs | No | No | No |
+| Android | Yes | Yes | No |
+| HarmonyOS, mini programs | No | No | No |
 
 - Solid colors stay exact. A translucent color that a gradient or shader keeps constant may alternate between its two nearest levels.
 - On Apple platforms, a shadow is dithered only under the default composite operation, source-over.

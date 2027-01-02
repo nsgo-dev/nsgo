@@ -29,6 +29,10 @@ var (
 // ("begin", "move", "end") on the main thread.
 var loupeTestHook func(phase string)
 
+// loupeTestMoveHook, when non-nil in iOS tests, observes the view, point and
+// caret rect passed to UITextLoupeSession on each move.
+var loupeTestMoveHook func(inView objc.ID, point driver.Point, caret driver.Bounds)
+
 // showLoupe starts or updates the surface's UITextLoupeSession in inView's
 // coordinate space for owner. Passing a zero-height caret tracks point
 // directly; otherwise UIKit tracks caret. Safe no-op on tvOS and iOS < 17.
@@ -58,6 +62,9 @@ func (s *surface) showLoupe(owner *view, inView, widget objc.ID, point driver.Po
 		}
 	}
 	s.loupe.session.Send(selMoveLoupe, pt, rect, u.trackingCaret)
+	if loupeTestMoveHook != nil {
+		loupeTestMoveHook(inView, point, caret)
+	}
 	if loupeTestHook != nil {
 		loupeTestHook("move")
 	}

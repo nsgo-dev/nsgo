@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"runtime"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -32,6 +33,10 @@ func sensorsCard(cx *core.Scope) core.Node {
 			NotificationTitle: tr.SystemSensorsTitle(), NotificationBody: tr.SystemSensorsTracking()}, fix, fail)
 		fail(err)
 	}
+	var background core.Node = core.Group{}
+	if runtime.GOOS != "android" {
+		background = button(tr.SystemSensorsBackground(), "sensor-background", func() { startLocation(true) })
+	}
 	return Card{Title: tr.SystemSensorsTitle(), Description: tr.SystemSensorsSummary(), Children: []core.Node{
 		ui.Wrap{Children: []core.Node{
 			button(tr.SystemSensorsLocate(), "sensor-locate", func() {
@@ -45,7 +50,7 @@ func sensorsCard(cx *core.Scope) core.Node {
 				fail(err)
 			}),
 			button(tr.SystemSensorsTrack(), "sensor-track", func() { startLocation(false) }),
-			button(tr.SystemSensorsBackground(), "sensor-background", func() { startLocation(true) }),
+			background,
 			button(tr.SystemSensorsStop(), "sensor-stop", func() { tracking.Stop(); moving.Stop() }),
 		}},
 		core.Text{ContentFunc: location.Get, TestID: "sensor-location", Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},

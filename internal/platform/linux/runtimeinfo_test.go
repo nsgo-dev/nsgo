@@ -13,6 +13,16 @@ func TestFontconfigVersion(t *testing.T) {
 	}
 }
 
+func TestRuntimeInfoReportsPangoEngineAndFallback(t *testing.T) {
+	got := RuntimeInfo()
+	if got.Fonts.Engine != "pango" || got.Fonts.UI == "" {
+		t.Fatalf("Fonts = %+v, want pango engine and non-empty UI font", got.Fonts)
+	}
+	if len(got.Images) != 2 || got.Images[0].Name != "glycin" || got.Images[1].Name != "imagedecode" {
+		t.Fatalf("Images = %+v, want glycin then imagedecode", got.Images)
+	}
+}
+
 func TestRuntimeInfoReportsGlycinAndItsFallback(t *testing.T) {
 	needGlycin(t)
 	got := RuntimeInfo()
@@ -22,8 +32,8 @@ func TestRuntimeInfoReportsGlycinAndItsFallback(t *testing.T) {
 	if !slices.Contains(got.Images[0].MIMETypes, "image/png") || got.Images[0].Off != "" {
 		t.Fatalf("glycin = %+v, want it on and reading PNG", got.Images[0])
 	}
-	if got.Fonts.Fontconfig == "" || got.Fonts.HarfBuzz == "" || got.Fonts.SansSerif == "" {
-		t.Fatalf("Fonts = %+v, want fontconfig and HarfBuzz versions and a sans-serif family", got.Fonts)
+	if got.Fonts.Engine != "pango" || got.Fonts.Fontconfig == "" || got.Fonts.HarfBuzz == "" || got.Fonts.SansSerif == "" {
+		t.Fatalf("Fonts = %+v, want pango engine, fontconfig and HarfBuzz versions, and a sans-serif family", got.Fonts)
 	}
 }
 

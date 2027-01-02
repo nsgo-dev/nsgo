@@ -8,9 +8,11 @@ import (
 	"os"
 	"time"
 
+	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
@@ -19,7 +21,10 @@ import (
 // app, launched in a simulator, and drives it through testSurface
 // (testsurface.go).
 
-func init() { testhost.Register(host{}) }
+func init() {
+	driver.RuntimeReporter = apple.RuntimeInfo
+	testhost.Register(host{})
+}
 
 type host struct{}
 
@@ -116,6 +121,9 @@ func (host) Open(root func(cx *core.Scope) core.Node, o testhost.Options) (testh
 	if onTV() {
 		return surface, nil
 	}
+	if err := detachHardwareKeyboard(); err != nil {
+		return nil, err
+	}
 	return &touchTestSurface{surface}, nil
 }
 
@@ -142,3 +150,22 @@ func awaitActive() error {
 
 // Several implements testhost.Host: it shows one app at a time.
 func (host) Several() bool { return false }
+
+// detachHardwareKeyboard tells the system no hardware keyboard is connected, as a newly booted simulator has none, so that a focused field shows the software keyboard in every test, whatever the ones before it pressed. The keys a test presses on a simulator are IOHID keyboard events, and once UIKit takes one it counts a hardware keyboard as connected for as long as the simulator runs, in every app launched after it too, so focus shows no software keyboard and leaves the inset at 0. On a physical device it does nothing: a real keyboard is the user's.
+func detachHardwareKeyboard() error {
+	if !runningOnSimulator() {
+		return nil
+	}
+	gs, err := purego.Dlopen("/System/Library/PrivateFrameworks/GraphicsServices.framework/GraphicsServices", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	if err != nil {
+		return err
+	}
+	sym, err := purego.Dlsym(gs, "GSEventSetHardwareKeyboardAttached")
+	if err != nil {
+		return err
+	}
+	var setAttached func(attached bool, layout uint32)
+	purego.RegisterFunc(&setAttached, sym)
+	onMainSync(func() { setAttached(false, 0) })
+	return nil
+}

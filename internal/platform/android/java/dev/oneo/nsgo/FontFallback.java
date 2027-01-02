@@ -151,6 +151,18 @@ final class FontFallback {
         }
     }
 
+    /** Picks the first installed candidate family for a CSS generic family, preserving its original casing, or returns generic. */
+    static String resolveGenericFamily(String generic, java.util.Map<String, String> availableByLower) {
+        if (generic == null || generic.isEmpty()) return SANS_SERIF;
+        if (availableByLower != null) {
+            for (String candidate : genericCandidates(generic)) {
+                String found = availableByLower.get(candidate.toLowerCase(Locale.ROOT));
+                if (found != null && !found.isEmpty()) return found;
+            }
+        }
+        return generic;
+    }
+
     /**
      * Plans a fallback chain for Typeface.CustomFallbackBuilder: resolves app and system families in preference order, skips unknown families, inserts mid-chain generic families when resolved families follow them, caps at maxCustom, and picks the terminal system fallback.
      */

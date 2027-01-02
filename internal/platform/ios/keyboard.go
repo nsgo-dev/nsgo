@@ -107,9 +107,63 @@ func (s *surface) dockedGuideInset() driver.Points {
 	return dockedGuideInset(bounds, s.keyboardLayoutGuideFrame(), safeBottom)
 }
 
+// keyboardNote is a notification of the keyboard's, as keyboardChanged takes it.
+type keyboardNote struct {
+	note              objc.ID
+	completed, hiding bool
+}
+
+// holdKeyboard keeps the page where it is while a tap that puts the keyboard away is delivered: the keyboard's room leaves the scroll view and the app hears the new height right after it, or a view near the end of the page would move from under the finger and its press end outside it.
+func (s *surface) holdKeyboard() {
+	if s.keyboardHeld {
+		return
+	}
+	s.keyboardHeld = true
+	apple.OnMain(func() {
+		notes := s.keyboardNotes
+		s.keyboardHeld, s.keyboardNotes = false, nil
+		live := !s.closed && s.native != 0
+		for _, n := range notes {
+			if live && n.completed {
+				s.keyboardChanged(n.note, true, n.hiding)
+			} else if live {
+				alongKeyboard(n.note, func() { s.keyboardChanged(n.note, false, n.hiding) })
+			}
+			n.note.Send(selRelease)
+		}
+		if live && len(notes) == 0 {
+			s.keepFocusedClear()
+		}
+	})
+}
+
+// alongKeyboard runs change in the animation of the keyboard that note tells of, as UIKit posts note.
+func alongKeyboard(note objc.ID, change func()) {
+	const (
+		curveLinear = 3 // UIViewAnimationCurveLinear
+		curveShift  = 16
+	)
+	seconds, curve := 0.0, curveLinear
+	if info := note.Send(sel("userInfo")); info != 0 {
+		if n := info.Send(sel("objectForKey:"), apple.Global(uikitPath, "UIKeyboardAnimationDurationUserInfoKey")); n != 0 {
+			seconds = objc.Send[float64](n, sel("doubleValue"))
+		}
+		if n := info.Send(sel("objectForKey:"), apple.Global(uikitPath, "UIKeyboardAnimationCurveUserInfoKey")); n != 0 {
+			curve = objc.Send[int](n, sel("integerValue"))
+		}
+	}
+	animations := objcblock.New(func(objc.Block) { change() })
+	objc.ID(apple.Class("UIView")).Send(sel("animateWithDuration:delay:options:animations:completion:"), seconds, 0.0, uint(curve)<<curveShift, animations, objc.ID(0))
+	animations.Release()
+}
+
 // keyboardChanged follows the software keyboard's frame, animation, and
 // UIKeyboardLayoutGuide reconciliation in the window receiving input.
 func (s *surface) keyboardChanged(note objc.ID, completed, hiding bool) {
+	if s.keyboardHeld {
+		s.keyboardNotes = append(s.keyboardNotes, keyboardNote{note.Send(sel("retain")), completed, hiding})
+		return
+	}
 	if completed && s.keyboardState.phase == keyboardHidden {
 		return
 	}
@@ -339,7 +393,7 @@ func (s *surface) focusedInput() *view {
 
 // keepFocusedClear follows the keyboard and the focus. From the keyboard's frame for a new size to the batch laid out for that size, the input is where the old size put it: clearResized measures it then.
 func (s *surface) keepFocusedClear() {
-	if s.keyboardAhead || s.rootResized || !s.laidOut() {
+	if s.keyboardHeld || s.keyboardAhead || s.rootResized || !s.laidOut() {
 		return
 	}
 	var field *view

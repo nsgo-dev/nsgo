@@ -9,6 +9,7 @@ import (
 	"image"
 	"io"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -37,6 +38,9 @@ type mounter struct {
 	// styling are the views whose style transitions run, which each frame
 	// writes again.
 	styling map[driver.NodeID]struct{}
+	// layoutMotions holds views whose frames animate under physics LayoutSpring
+	// on displaySync.
+	layoutMotions map[driver.NodeID]*view
 	// dropped records once the kinds this mounter has no case for, so the
 	// missing view is said out loud instead of vanishing in a switch.
 	dropped map[driver.ItemKind]bool
@@ -69,10 +73,16 @@ type mounter struct {
 	// language is the app's language from driver.ItemDirection, used for any
 	// fallback dismissal action if an empty AlertConfig bypasses core.ShowAlert.
 	language string
+	// rtl says the app lays out right to left, from driver.ItemDirection.
+	rtl bool
+	// popup is the ItemPopupMenu Count of the menu the host shows, 0 without one.
+	popup uint32
 	// locale is the system's, which ArkUI shapes text in (hostFamily).
 	locale string
 	// cookieFilters tracks the filter of each in-flight WebCookiesList request so the host's reply can be filtered and ordered in Go.
 	cookieFilters map[uint32]driver.WebCookieFilter
+	// dismissFn overrides bridge.dismisskeyboard in unit tests.
+	dismissFn func()
 }
 
 // view is what the render layer keeps for a view.
@@ -82,6 +92,8 @@ type view struct {
 	// parent and frame place the view on the page.
 	parent        driver.NodeID
 	frame         driver.Bounds
+	framed        bool
+	layoutMotion  *driver.LayoutMotion
 	disabled      bool
 	readonly      bool
 	masked        bool
@@ -165,7 +177,79 @@ func newMounter(s *surface) *mounter {
 	}
 	m.scene.style = m.drawnStyle
 	m.presses = newTouchInput(m.scene, func(ev driver.Event) { m.s.dispatch(ev) }, m.refresh)
+	m.presses.dismissKeyboard = m.dismissKeyboard
 	return m
+}
+
+// focusedInput reports whether a text input currently holds focus.
+func (m *mounter) focusedInput() bool {
+	for _, id := range []driver.NodeID{m.nativeFocused, m.focused} {
+		if id != 0 {
+			if v := m.views[id]; v != nil && v.kind == driver.KindInput {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// dismissKeyboard closes the software keyboard when a text input is focused.
+func (m *mounter) dismissKeyboard() {
+	if !m.focusedInput() {
+		return
+	}
+	if m.dismissFn != nil {
+		m.dismissFn()
+		return
+	}
+	if m.s.hasBridge("dismisskeyboard") {
+		m.s.bridge.Call("dismisskeyboard")
+	}
+}
+
+// dragStarted handles ArkUI starting a drag on scroll view id, dismissing the
+// keyboard when KeyboardDismissMode asks for it.
+func (m *mounter) dragStarted(id driver.NodeID) {
+	if m.presses != nil {
+		m.presses.dragged(id)
+	}
+	if v := m.views[id]; v != nil && v.scroll != nil && v.scroll.Behavior.KeyboardDismissMode != 0 {
+		m.dismissKeyboard()
+	}
+	m.scrollPhase(id, driver.EventScrollDragStart)
+}
+
+// emitScrollConfig writes op "sc" for scroll view id with its current viewport
+// and content size so ArkUI receives snapping points, friction and insets.
+func (m *mounter) emitScrollConfig(id driver.NodeID, v *view, c *driver.ScrollConfig) {
+	horizontal, hide, refreshable, refreshing := false, false, false, false
+	var threshold, friction float64
+	zmin, zmax, zoom, pinch := float64(1), float64(1), float64(1), true
+	noScroll, paging := false, false
+	var in driver.Edges
+	snapJSON := ""
+	if c != nil {
+		horizontal, hide = c.Horizontal, c.HideIndicator
+		refreshable, refreshing = c.Refreshable, c.Refreshing
+		threshold = float64(c.Behavior.RefreshThreshold())
+		zmin, zmax, zoom = float64(c.MinZoomScale), float64(c.MaxZoomScale), float64(c.ZoomScale)
+		pinch = !c.NoPinchZoom
+		noScroll, paging = c.Behavior.NoScroll, harmonyPaging(c)
+		friction = harmonyFriction(&c.Behavior)
+		in = c.Behavior.ContentInset
+		if zmin <= 0 {
+			zmin = 1
+		}
+		zmax = max(zmax, zmin)
+		if v != nil {
+			snapJSON = harmonySnapPointsJSON(c, v.frame.Size, v.content)
+		}
+	}
+	m.o.op("sc", id).boolean(horizontal).boolean(hide).
+		boolean(refreshable).boolean(refreshing).num(threshold).
+		num(zmin).num(zmax).num(zoom).boolean(pinch).boolean(noScroll).boolean(paging).
+		num(friction).num(float64(in.Top)).num(float64(in.Right)).num(float64(in.Bottom)).num(float64(in.Left)).
+		str(snapJSON)
 }
 
 // touch handles the fingers the page reports, in ev.
@@ -176,6 +260,15 @@ func (m *mounter) touch(ev driver.Event) {
 	m.scene.anim = m.anim
 	m.scene.style = m.drawnStyle
 	m.presses.touch(ev)
+}
+
+// displayFrame returns the frame v currently shows: its live physics spring
+// frame while moving under LayoutSpring, else its committed layout frame.
+func (v *view) displayFrame() driver.Bounds {
+	if v.layoutMotion != nil {
+		return v.layoutMotion.Shown()
+	}
+	return v.frame
 }
 
 // viewStyle is v's style, read-only.
@@ -245,10 +338,10 @@ func (m *mounter) mount(b *driver.MountBatch) {
 	}
 }
 
-// animating reports whether the animator or a style transition runs,
-// which the next frame moves.
+// animating reports whether the animator, a style transition or a physics
+// LayoutSpring runs, which the next frame moves.
 func (m *mounter) animating() bool {
-	return m.anim != nil && m.anim.Running() || len(m.styling) > 0
+	return m.anim != nil && m.anim.Running() || len(m.styling) > 0 || len(m.layoutMotions) > 0
 }
 
 // now is the time style transitions step on.
@@ -472,14 +565,78 @@ func (m *mounter) tabSelected(id driver.NodeID, index int) {
 	}
 }
 
-// applyAnimated writes what the animator moved this frame: each view's
-// style with its animated values, and each canvas's drawing with its slots.
-// It reports whether it wrote anything, which is a frame the screen shows.
-func (m *mounter) applyAnimated() bool {
-	if m.anim == nil && len(m.styling) == 0 {
+// emitFrame writes op "f" for v at f and keeps touchScene in sync with the
+// live displayed geometry.
+func (m *mounter) emitFrame(v *view, f driver.Bounds) {
+	m.o.op("f", v.id).num(float64(f.Origin.X)).num(float64(f.Origin.Y)).
+		num(float64(f.Size.Width)).num(float64(f.Size.Height))
+	if m.scene != nil {
+		m.scene.setFrame(v.id, f)
+	}
+}
+
+// stepLayoutMotions advances all active physics LayoutSpring frame motions to
+// now, emitting updated frame ops and retiring settled motions.
+func (m *mounter) stepLayoutMotions(now time.Duration, displayFrame bool) bool {
+	if len(m.layoutMotions) == 0 {
 		return false
 	}
+	ids := make([]driver.NodeID, 0, len(m.layoutMotions))
+	for id := range m.layoutMotions {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
 	changed := false
+	for _, id := range ids {
+		v := m.layoutMotions[id]
+		if v == nil || v.layoutMotion == nil {
+			delete(m.layoutMotions, id)
+			continue
+		}
+		prev := v.layoutMotion.Shown()
+		var shown driver.Bounds
+		var done bool
+		if displayFrame {
+			shown, done = v.layoutMotion.StepFrame(now)
+		} else {
+			shown, done = v.layoutMotion.Step(now)
+		}
+		if done {
+			v.layoutMotion = nil
+			delete(m.layoutMotions, id)
+		}
+		if shown != prev || done {
+			m.emitFrame(v, shown)
+			if shown.Size != prev.Size {
+				st := m.shownStyle(v)
+				if st.ClipPath() != nil || v.viewStyle().ClipPath() != nil {
+					m.style(v.id, v.viewStyle())
+				}
+			}
+			changed = true
+		}
+	}
+	return changed
+}
+
+// applyAnimated writes what the animator, style transitions and physics layout
+// springs moved in real time (commits and direct tests). It reports whether it
+// wrote anything, which is a frame the screen shows.
+func (m *mounter) applyAnimated() bool {
+	return m.applyAnimatedStep(false)
+}
+
+// applyAnimatedFrame writes what moved on a display frame, applying first-frame
+// stall protection to physics layout springs.
+func (m *mounter) applyAnimatedFrame() bool {
+	return m.applyAnimatedStep(true)
+}
+
+func (m *mounter) applyAnimatedStep(displayFrame bool) bool {
+	if m.anim == nil && len(m.styling) == 0 && len(m.layoutMotions) == 0 {
+		return false
+	}
+	changed := m.stepLayoutMotions(m.now(), displayFrame)
 	for id := range m.styling {
 		if v := m.views[id]; v != nil {
 			m.style(id, v.viewStyle())
@@ -552,6 +709,7 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 			m.anim.Forget(it.ID)
 		}
 		delete(m.styling, it.ID)
+		delete(m.layoutMotions, it.ID)
 		delete(m.views, it.ID)
 		if m.presses != nil {
 			m.presses.forget(it.ID)
@@ -565,18 +723,62 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 			m.anim.Apply(it.Animation())
 		}
 	case driver.ItemFrame:
-		resized := false
-		if v := m.views[it.ID]; v != nil {
-			resized = v.frame.Size != it.Frame.Size
-			v.frame = it.Frame
+		v := m.views[it.ID]
+		if v == nil {
+			m.o.op("f", it.ID).num(float64(it.Frame.Origin.X)).num(float64(it.Frame.Origin.Y)).
+				num(float64(it.Frame.Size.Width)).num(float64(it.Frame.Size.Height))
+			break
 		}
-		m.o.op("f", it.ID).num(float64(it.Frame.Origin.X)).num(float64(it.Frame.Origin.Y)).
-			num(float64(it.Frame.Size.Width)).num(float64(it.Frame.Size.Height))
-		// A clip path's rectangle is resolved against the view's size.
-		if v := m.views[it.ID]; v != nil && resized {
+		prevShown := v.displayFrame()
+		wasFramed := v.framed
+		v.frame, v.framed = it.Frame, true
+		tr := it.Transition()
+		reduce := m.s != nil && m.s.env.ReduceMotion
+		switch {
+		case tr != nil && tr.Curve == driver.LayoutSpring && !reduce && wasFramed:
+			now := m.now()
+			if v.layoutMotion != nil {
+				if it.Frame != v.layoutMotion.Target() || *tr != v.layoutMotion.Transition() {
+					v.layoutMotion.Retarget(it.Frame, *tr, now)
+				}
+			} else if prevShown != it.Frame {
+				lm := driver.StartLayoutMotion(prevShown, it.Frame, *tr, now)
+				v.layoutMotion = &lm
+			}
+			if v.layoutMotion != nil {
+				if v.layoutMotion.Done() {
+					v.layoutMotion = nil
+					delete(m.layoutMotions, v.id)
+				} else {
+					if m.layoutMotions == nil {
+						m.layoutMotions = map[driver.NodeID]*view{}
+					}
+					m.layoutMotions[v.id] = v
+				}
+			}
+		case tr == nil && it.Continues() && v.layoutMotion != nil:
+			v.layoutMotion.Redirect(it.Frame)
+			if v.layoutMotion.Done() {
+				v.layoutMotion = nil
+				delete(m.layoutMotions, v.id)
+			}
+		default:
+			if v.layoutMotion != nil {
+				v.layoutMotion = nil
+				delete(m.layoutMotions, v.id)
+			}
+		}
+		shown := v.displayFrame()
+		m.emitFrame(v, shown)
+		// A clip path's rectangle is resolved against the view's size, and a
+		// custom-snapping scroll view's SnapPoints depend on its viewport size.
+		if shown.Size != prevShown.Size {
 			st := m.shownStyle(v)
 			if st.ClipPath() != nil || v.viewStyle().ClipPath() != nil {
 				m.style(it.ID, v.viewStyle())
+			}
+			if v.kind == driver.KindScroll && harmonyCustomSnaps(v.scroll) {
+				m.emitScrollConfig(it.ID, v, v.scroll)
 			}
 		}
 	case driver.ItemViewStyle:
@@ -642,28 +844,26 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 		}
 		m.o.op("iv", it.ID).str(it.Value)
 	case driver.ItemScrollConfig:
-		horizontal, hide, refreshable, refreshing := false, false, false, false
-		var threshold float64
-		zmin, zmax, zoom, pinch := float64(1), float64(1), float64(1), true
-		noScroll, paging := false, false
-		if it.Scroll() != nil {
-			horizontal, hide = it.Scroll().Horizontal, it.Scroll().HideIndicator
-			refreshable, refreshing = it.Scroll().Refreshable, it.Scroll().Refreshing
-			threshold = float64(it.Scroll().Behavior.RefreshThreshold())
-			zmin, zmax, zoom = float64(it.Scroll().MinZoomScale), float64(it.Scroll().MaxZoomScale), float64(it.Scroll().ZoomScale)
-			pinch = !it.Scroll().NoPinchZoom
-			noScroll, paging = it.Scroll().Behavior.NoScroll, it.Scroll().Behavior.Paging
-			if zmin <= 0 {
-				zmin = 1
+		v := m.views[it.ID]
+		if it.Scroll() != nil && v != nil {
+			var oldIn driver.Edges
+			if v.scroll != nil {
+				oldIn = v.scroll.Behavior.ContentInset
 			}
-			zmax = max(zmax, zmin)
-			if v := m.views[it.ID]; v != nil {
-				v.scroll = it.Scroll()
+			v.scroll = it.Scroll()
+			if newIn := it.Scroll().Behavior.ContentInset; newIn != oldIn {
+				if v.offset.X <= -oldIn.Left+0.5 {
+					v.offset.X = -newIn.Left
+				}
+				if v.offset.Y <= -oldIn.Top+0.5 {
+					v.offset.Y = -newIn.Top
+				}
+				if m.scene != nil {
+					m.scene.setScrollOffset(it.ID, v.offset)
+				}
 			}
 		}
-		m.o.op("sc", it.ID).boolean(horizontal).boolean(hide).
-			boolean(refreshable).boolean(refreshing).num(threshold).
-			num(zmin).num(zmax).num(zoom).boolean(pinch).boolean(noScroll).boolean(paging)
+		m.emitScrollConfig(it.ID, v, it.Scroll())
 	case driver.ItemZoomTo:
 		if it.Zoom() != nil {
 			cx, cy := float64(0), float64(0)
@@ -673,14 +873,20 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 			m.o.op("zoom", it.ID).num(float64(it.Zoom().Scale)).num(cx).num(cy).boolean(it.Animated)
 		}
 	case driver.ItemScrollContent:
-		if v := m.views[it.ID]; v != nil {
+		v := m.views[it.ID]
+		if v != nil {
 			v.content = it.Size
 		}
 		m.o.op("ss", it.ID).num(float64(it.Size.Width)).num(float64(it.Size.Height))
+		if v != nil && v.kind == driver.KindScroll && harmonyCustomSnaps(v.scroll) {
+			m.emitScrollConfig(it.ID, v, v.scroll)
+		}
 	case driver.ItemDirection:
 		// The core mirrors the frames for a right-to-left app, so the
-		// imperative tree has no global direction to set; keep the language
-		// for fallback alert labels and spoken accessibility states.
+		// imperative tree has no global direction to set; keep the direction
+		// for popup menus, and the language for fallback alert labels and
+		// spoken accessibility states.
+		m.rtl = it.RTL
 		prevLang := m.language
 		m.language = it.Language
 		if it.Language != prevLang {
@@ -724,8 +930,7 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 	case driver.ItemDiskSpace:
 		m.s.engine.Dispatch(driver.Event{Kind: driver.EventDiskSpace, Count: it.Count, Data: driver.DiskSpaceResult{Err: driver.ErrDiskSpaceUnavailable}})
 	case driver.ItemPopupMenu:
-		// HarmonyOS reads as Android, whose popup menu the core now asks for, but no menu backs it here: it closes at once, so base.MenuButton's OnClose and desktop.PopupMenu's closed still run.
-		m.s.dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: it.Count})
+		m.popupMenu(it)
 	case driver.ItemReadClipboard:
 		m.s.bridge.Call("clipread", int(it.Clipboard), int(it.Count))
 	case driver.ItemSetClipboard:
@@ -752,29 +957,13 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 	case driver.ItemOpenURL:
 		m.s.bridge.Call("openurl", int(it.Count), it.Value)
 	case driver.ItemPickImages:
-		limit := 1
-		if it.Pick() != nil && it.Pick().Limit > 0 {
-			limit = it.Pick().Limit
-		}
-		m.s.bridge.Call("pickimages", int(it.Count), limit)
+		m.s.bridge.Call("pickimages", int(it.Count), pickerLimit(it.Pick().Limit))
 	case driver.ItemPickFiles:
-		limit := 1
-		if it.Files() != nil && it.Files().Limit > 0 {
-			limit = it.Files().Limit
-		}
-		m.s.bridge.Call("pickfiles", int(it.Count), limit)
+		m.s.bridge.Call("pickfiles", int(it.Count), pickerLimit(it.Files().Limit))
 	case driver.ItemPickMedia:
-		limit := 1
-		if it.Media() != nil && it.Media().Limit > 0 {
-			limit = it.Media().Limit
-		}
-		m.s.bridge.Call("pickfiles", int(it.Count), limit)
+		m.s.bridge.Call("pickfiles", int(it.Count), pickerLimit(it.Media().Limit))
 	case driver.ItemPickDirectories:
-		limit := 1
-		if it.Directories() != nil && it.Directories().Limit > 0 {
-			limit = it.Directories().Limit
-		}
-		m.s.bridge.Call("pickdirectories", int(it.Count), limit)
+		m.s.bridge.Call("pickdirectories", int(it.Count), pickerLimit(it.Directories().Limit))
 	case driver.ItemOpenDirectory, driver.ItemReleaseDirectory:
 		m.s.dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDirectoryPersistence})
 	case driver.ItemSaveFile:
@@ -925,11 +1114,45 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 		}
 	case driver.ItemMatch:
 		// The created view shares the element the deleted view Before
-		// showed: the render layer starts it at Before's frame and moves
-		// it to its own over the "la" before it, which holds for the whole
-		// batch, or puts it there at once without a match.
+		// showed: a LayoutSpring runs by physics on the frame clock so
+		// mid-flight retargets preserve velocity, while timed curves use
+		// ArkUI's animateTo over the "la" op before "match".
 		tr := it.Transition()
 		if tr == nil {
+			break
+		}
+		reduce := m.s != nil && m.s.env.ReduceMotion
+		if tr.Curve == driver.LayoutSpring && !reduce {
+			v, before := m.views[it.ID], m.views[it.Before]
+			if v != nil && before != nil && v.framed {
+				was, _ := m.surfaceBounds(before)
+				cur, _ := m.surfaceBounds(v)
+				fromBounds := driver.Bounds{
+					Origin: driver.Point{
+						X: v.frame.Origin.X + (was.Origin.X - cur.Origin.X),
+						Y: v.frame.Origin.Y + (was.Origin.Y - cur.Origin.Y),
+					},
+					Size: was.Size,
+				}
+				if fromBounds != v.frame {
+					lm := driver.StartLayoutMotion(fromBounds, v.frame, *tr, m.now())
+					if !lm.Done() {
+						prevSize := v.displayFrame().Size
+						v.layoutMotion = &lm
+						if m.layoutMotions == nil {
+							m.layoutMotions = map[driver.NodeID]*view{}
+						}
+						m.layoutMotions[v.id] = v
+						m.emitFrame(v, fromBounds)
+						if fromBounds.Size != prevSize {
+							st := m.shownStyle(v)
+							if st.ClipPath() != nil || v.viewStyle().ClipPath() != nil {
+								m.style(v.id, v.viewStyle())
+							}
+						}
+					}
+				}
+			}
 			break
 		}
 		m.o.op("la", 0).num(float64((tr.End() - tr.Delay).Milliseconds())).num(float64(tr.Curve))
@@ -1117,6 +1340,30 @@ func (m *mounter) alert(a *driver.AlertConfig) {
 	m.s.bridge.Call("alert", string(data))
 }
 
+// popupMenu has the host show it's menu as ArkUI's own, in place of the one before, and answer with "menu" for the item chosen and then "menuclosed". A menu with nothing to show closes at once, as the callbacks of desktop.PopupMenu and base.MenuButton wait for it.
+func (m *mounter) popupMenu(it *driver.MountItem) {
+	menu := marshalPopupMenu(it, m.rtl)
+	if m.s.hasBridge("popupmenu") {
+		m.s.bridge.Call("popupmenu", menu)
+	} else {
+		menu = ""
+	}
+	if menu == "" {
+		m.popup = 0
+		m.s.dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: it.Count})
+		return
+	}
+	m.popup = it.Count
+}
+
+// popupClosed reports menu id closed, which the host says once for each it was given, the replaced ones included.
+func (m *mounter) popupClosed(id uint32) {
+	if m.popup == id {
+		m.popup = 0
+	}
+	m.s.dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: id})
+}
+
 // saveFile hands a save to the host, which shows the system's save dialog
 // where the user chose, and answers EventFiles.
 func (m *mounter) saveFile(r *driver.SaveRequest, count uint32) {
@@ -1170,7 +1417,7 @@ func (m *mounter) style(id driver.NodeID, s *driver.ViewStyle) {
 		} else {
 			v.drawn = nil
 		}
-		size = v.frame.Size
+		size = v.displayFrame().Size
 	}
 	if animated {
 		vs = anim.Apply(vs)
@@ -1237,6 +1484,11 @@ func (m *mounter) speak(id driver.NodeID, label string) {
 	if v.text == nil || label != "" {
 		return
 	}
+	if _, ok := v.text.Layout.(*tabLayout); ok {
+		m.o.op("al", id).str(drawnText(v.text.Text))
+		v.spoken = true
+		return
+	}
 	if l, ok := v.text.Layout.(*layout); ok && len(l.edits) > 0 {
 		m.o.op("al", id).str(drawnText(v.text.Text))
 		v.spoken = true
@@ -1255,8 +1507,11 @@ func (m *mounter) text(id driver.NodeID, t *driver.TextContent) {
 		}
 		m.speak(id, label)
 	}
+	var tabs *tabLayout
 	if t != nil {
-		if l, ok := t.Layout.(*layout); ok {
+		if tl, ok := t.Layout.(*tabLayout); ok {
+			tabs = tl
+		} else if l, ok := t.Layout.(*layout); ok {
 			t = brokenContent(t, l.edits)
 		}
 	}
@@ -1289,13 +1544,22 @@ func (m *mounter) text(id driver.NodeID, t *driver.TextContent) {
 		}
 		decColor = webstyle.Color(dc)
 	}
-	m.o.op("t", id).str(drawnText(t.Text)).num(float64(f.Size)).num(float64(f.Weight)).
+	plain := drawnText(t.Text)
+	if tabs != nil {
+		plain = ""
+	}
+	m.o.op("t", id).str(plain).num(float64(f.Size)).num(float64(f.Weight)).
 		boolean(f.Italic).str(family).str(webstyle.Color(st.Color)).
 		num(float64(st.LineHeight)).num(float64(align)).num(float64(t.MaxLines)).
 		num(float64(max(st.Indent, 0))).
 		num(float64(decLines)).num(float64(st.DecorationStyle)).str(decColor).
 		num(float64(max(st.DecorationThickness, 0))).boolean(ownForms)
-	runs := textRunsJSON(t, m.locale)
+	var runs string
+	if tabs != nil {
+		runs = tabRunsJSON(t, tabs, m.locale)
+	} else {
+		runs = textRunsJSON(t, m.locale)
+	}
 	v := m.views[id]
 	if runs == "" && v != nil && v.runs {
 		// The host keeps drawing the runs a text had, so one that lost its spans is a single run.
@@ -1530,13 +1794,14 @@ func (m *mounter) selectionChanged(id driver.NodeID, selection driver.TextRange)
 // surfaceBounds returns v's frame on the page and how deep it is: its
 // parents' frames added, with each scroll view's offset taken off.
 func (m *mounter) surfaceBounds(v *view) (driver.Bounds, int) {
-	b := v.frame
+	b := v.displayFrame()
 	depth := 0
 	seen := map[driver.NodeID]bool{v.id: true}
 	for p := m.views[v.parent]; p != nil && !seen[p.id]; p = m.views[p.parent] {
 		seen[p.id] = true
-		b.Origin.X += p.frame.Origin.X
-		b.Origin.Y += p.frame.Origin.Y
+		pf := p.displayFrame()
+		b.Origin.X += pf.Origin.X
+		b.Origin.Y += pf.Origin.Y
 		if p.kind == driver.KindScroll {
 			b.Origin.X -= p.offset.X
 			b.Origin.Y -= p.offset.Y
@@ -1752,4 +2017,15 @@ func (m *mounter) webCookies(it *driver.MountItem) {
 		m.cookieFilters[it.Count] = it.Cookies().Filter
 	}
 	m.s.bridge.Call("webcookies", int(it.Count), raw)
+}
+
+// maxPickerLimit is the most files HarmonyOS's pickers let the user choose, and the largest maxSelectNumber they take.
+const maxPickerLimit = 500
+
+// pickerLimit is the maxSelectNumber for a pick of at most limit, 0 for no limit.
+func pickerLimit(limit int) int {
+	if limit <= 0 {
+		return maxPickerLimit
+	}
+	return min(limit, maxPickerLimit)
 }

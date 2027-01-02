@@ -95,9 +95,6 @@ guidePickerOpen:
   description: The first step of the macOS guide's panel on macOS 27.3 and later for a pane System Settings does not open by itself; permission is the title of the row to click, shown in bold.
   placeholders:
     permission: { type: String }
-guidePickerDrag:
-  message: "Or drag it into the chooser"
-  description: The hint on the card with the app's icon in the macOS guide's panel on macOS 27.3 and later, which the user can drag into the file chooser that + opened instead of looking for the app there.
 permissionAccessibility:
   message: "Accessibility"
   description: The title of macOS's privacy pane before macOS 27, as System Settings shows it.

@@ -46,7 +46,7 @@ func (p *prepared) measureCharacters() {
 		from = i + utf8.RuneLen(r)
 		if attached {
 			p.advances[i] = p.t.Attachments[k].Size.Width
-		} else if r != '\n' && r != '\r' {
+		} else if r != '\n' && r != '\r' && r != '\t' {
 			p.advances[i] = p.e.width(&p.styles[p.styleAt(i)], text[i:from])
 		}
 	}
@@ -61,7 +61,7 @@ func (p *prepared) brokenLines(maxWidth driver.Points) []line {
 	}
 	var out []line
 	para := 0
-	for _, w := range driver.WrapText(p.t.Style.LineBreak, text, p.advances[:len(text)], maxWidth, indent, 0, 0) {
+	for _, w := range driver.WrapText(p.t.Style.LineBreak, text, p.advances[:len(text)], maxWidth, indent, p.tabStop, 0) {
 		for para+1 < len(p.starts) && p.starts[para+1] <= w.Start {
 			para++
 		}
@@ -74,12 +74,22 @@ func (p *prepared) brokenLines(maxWidth driver.Points) []line {
 		}
 		for i, r := range text[ln.start:ln.end] {
 			at, n := ln.start+i, utf8.RuneLen(r)
-			style, width := p.styleAt(at), p.advances[at]
+			style := p.styleAt(at)
+			if r == '\t' {
+				width := p.tabWidth(ln.lead + ln.width)
+				ln.segments = append(ln.segments, segment{start: at, end: at + n, style: style, width: width, attachment: -1, tab: true})
+				ln.width += width
+				if at < w.Content {
+					ln.trimmed = ln.width
+				}
+				continue
+			}
+			width := p.advances[at]
 			attachment, ok := p.attachmentAt[at]
 			if !ok || r != driver.AttachmentRune {
 				attachment = -1
 			}
-			if last := len(ln.segments) - 1; last >= 0 && attachment < 0 && ln.segments[last].attachment < 0 && ln.segments[last].style == style {
+			if last := len(ln.segments) - 1; last >= 0 && attachment < 0 && ln.segments[last].attachment < 0 && !ln.segments[last].tab && ln.segments[last].style == style {
 				ln.segments[last].end = at + n
 				ln.segments[last].width += width
 			} else {

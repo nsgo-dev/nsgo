@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
+	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/hlsl"
 )
 
@@ -1437,6 +1438,499 @@ fn shade(uv: vec2f) -> vec4f {
 		frag := hlsl.Fragment(vprog.IR, "ViewFrag", 0, 0) + "\nfloat4 Main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET { return ViewFrag(pos, uv); }\n"
 		if _, diag := d3dCompileHLSLRaw(frag, "Main", "ps_5_0", d3dCompileFlagsDefault); diag != "" {
 			t.Errorf("view Fragment: %s\n%s", diag, frag)
+		}
+	})
+}
+
+func TestD3D11GPUUniformCbufferExactWGSLOffsets(t *testing.T) {
+	t.Run("compute_nested_structs_arrays_matrices_and_small_cbuffer", func(t *testing.T) {
+		const src = `
+struct Inner1 {
+	x: f32,
+}
+
+struct Inner2 {
+	a: f32,
+	b: f32,
+}
+
+struct Inner5 {
+	a: f32,
+	b: f32,
+	c: f32,
+	d: f32,
+	e: f32,
+}
+
+struct Elem {
+	p: vec3<f32>,
+	s: f32,
+}
+
+struct Uniforms {
+	head: vec4<f32>,           // 0
+	in1: Inner1,               // 16
+	after1: vec4<f32>,         // 32
+	in2: Inner2,               // 48
+	after2: vec4<f32>,         // 64
+	in5: Inner5,               // 80
+	after5: vec4<f32>,         // 112
+	v3: vec3<f32>,             // 128
+	sAfterV3: f32,             // 140
+	padScalar: f32,            // 144
+	v2Aligned: vec2<f32>,      // 152
+	v2A: vec2<f32>,            // 160
+	sMid: f32,                 // 168
+	v2B: vec2<f32>,            // 176
+	si: i32,                   // 184
+	su: u32,                   // 188
+	arr3: array<vec3<f32>, 3>, // 192..239
+	afterArr3: f32,            // 240
+	elems: array<Elem, 2>,     // 256..287
+	afterElems: vec4<f32>,     // 288
+	m23: mat2x3<f32>,          // 304..335
+	afterM23: f32,             // 336
+	m33: mat3x3<f32>,          // 352..399
+	afterM33: f32,             // 400
+	m44: mat4x4<f32>,          // 416..479
+}
+
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@group(0) @binding(1) var<uniform> small: Inner2;
+@group(0) @binding(2) var<storage, read_write> out: array<f32>;
+
+fn sumInner2(v: Inner2) -> f32 {
+	return v.a * 10.0 + v.b;
+}
+
+@compute @workgroup_size(2)
+fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
+	let idx = gid.x;
+	if (idx == 0u) {
+		let arrCopy = u.arr3;
+		let m23v = u.m23 * vec2<f32>(2.0, 3.0);
+		let m33v = u.m33 * vec3<f32>(1.0, 2.0, 3.0);
+		let m44v = u.m44 * vec4<f32>(1.0, 2.0, 3.0, 4.0);
+		out[0] = u.head.w;
+		out[1] = u.in1.x;
+		out[2] = u.after1.x;
+		out[3] = sumInner2(u.in2);
+		out[4] = u.after2.y;
+		out[5] = u.in5.e;
+		out[6] = u.after5.z;
+		out[7] = u.v3.y;
+		out[8] = u.sAfterV3;
+		out[9] = u.padScalar;
+		out[10] = u.v2Aligned.x + u.v2Aligned.y * 10.0;
+		out[11] = u.v2A.x + u.sMid * 10.0 + u.v2B.y * 100.0;
+		out[12] = f32(u.si) + f32(u.su) * 100.0;
+		out[13] = arrCopy[2].z;
+		out[14] = u.afterArr3;
+		out[15] = u.afterElems.w;
+		out[16] = m23v.x + m23v.y * 10.0 + m23v.z * 100.0;
+		out[17] = u.afterM23;
+		out[18] = m33v.x + m33v.y * 10.0 + m33v.z * 100.0;
+		out[19] = u.afterM33;
+		out[20] = m44v.x + m44v.y * 10.0 + m44v.z * 100.0 + m44v.w * 1000.0;
+		out[21] = sumInner2(small) + small.b * 100.0;
+	}
+	let e = u.elems[idx];
+	out[22u + idx] = e.p.x + e.p.z * 10.0 + u.elems[idx].s * 100.0;
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		uTyp := prog.IR.Bindings[0].Type
+		uSize := uTyp.StorageSizeBytes()
+		if uSize != 480 {
+			t.Fatalf("Uniforms size = %d, want 480", uSize)
+		}
+
+		// Fill every word with poison 999.0 so any misaligned or double-padded read fails.
+		buf := make([]byte, uSize)
+		poison := math.Float32bits(999.0)
+		for off := 0; off < uSize; off += 4 {
+			binary.LittleEndian.PutUint32(buf[off:], poison)
+		}
+		putF32 := func(off int, vals ...float32) {
+			for i, v := range vals {
+				binary.LittleEndian.PutUint32(buf[off+i*4:], math.Float32bits(v))
+			}
+		}
+		putI32 := func(off int, v int32) {
+			binary.LittleEndian.PutUint32(buf[off:], uint32(v))
+		}
+		putU32 := func(off int, v uint32) {
+			binary.LittleEndian.PutUint32(buf[off:], v)
+		}
+
+		putF32(0, 1, 2, 3, 4)          // head
+		putF32(16, 11)                 // in1.x
+		putF32(32, 12, 13, 14, 15)     // after1
+		putF32(48, 2, 5)               // in2
+		putF32(64, 21, 22, 23, 24)     // after2
+		putF32(80, 31, 32, 33, 34, 35) // in5
+		putF32(112, 41, 42, 43, 44)    // after5
+		putF32(128, 51, 52, 53)        // v3
+		putF32(140, 54)                // sAfterV3
+		putF32(144, 55)                // padScalar
+		putF32(152, 3, 6)              // v2Aligned
+		putF32(160, 1, 2)              // v2A
+		putF32(168, 4)                 // sMid
+		putF32(176, 5, 7)              // v2B
+		putI32(184, -3)                // si
+		putU32(188, 9)                 // su
+		putF32(192, 1, 2, 3)           // arr3[0]
+		putF32(208, 4, 5, 6)           // arr3[1]
+		putF32(224, 7, 8, 9)           // arr3[2]
+		putF32(240, 77)                // afterArr3
+		putF32(256, 1, 0, 2, 3)        // elems[0]
+		putF32(272, 4, 0, 5, 6)        // elems[1]
+		putF32(288, 81, 82, 83, 84)    // afterElems
+		putF32(304, 1, 2, 3)           // m23 col 0
+		putF32(320, 4, 5, 6)           // m23 col 1
+		putF32(336, 88)                // afterM23
+		putF32(352, 1, 0, 0)           // m33 col 0
+		putF32(368, 0, 2, 0)           // m33 col 1
+		putF32(384, 0, 0, 3)           // m33 col 2
+		putF32(400, 91)                // afterM33
+		putF32(416, 1, 0, 0, 0)        // m44 col 0
+		putF32(432, 0, 2, 0, 0)        // m44 col 1
+		putF32(448, 0, 0, 3, 0)        // m44 col 2
+		putF32(464, 0, 0, 0, 4)        // m44 col 3
+
+		// Exact 8-byte WGSL uniform slice (not a multiple of 16).
+		smallBuf := packF32(3, 7)
+
+		r := newD3DTestRunner(t, 4, 4)
+		uID, sID, outID, bglID, bgID, pipeID := r.id(), r.id(), r.id(), r.id(), r.id(), r.id()
+		r.submit(driver.GPUFrame{
+			Ops: []driver.GPUResourceOp{
+				{Kind: driver.GPUOpCreateBuffer, ID: uID, Buffer: &driver.GPUBufferDesc{Size: uint64(len(buf)), Usage: driver.GPUBufferUniform, Data: buf}},
+				{Kind: driver.GPUOpCreateBuffer, ID: sID, Buffer: &driver.GPUBufferDesc{Size: uint64(len(smallBuf)), Usage: driver.GPUBufferUniform, Data: smallBuf}},
+				{Kind: driver.GPUOpCreateBuffer, ID: outID, Buffer: &driver.GPUBufferDesc{Size: 24 * 4, Usage: driver.GPUBufferStorage | driver.GPUBufferCopySrc}},
+				{Kind: driver.GPUOpCreateBindGroupLayout, ID: bglID, BindGroupLayout: &driver.GPUBindGroupLayoutDesc{}},
+				{Kind: driver.GPUOpCreateBindGroup, ID: bgID, BindGroup: &driver.GPUBindGroupDesc{Layout: bglID, Entries: []driver.GPUBindGroupEntry{
+					{Binding: 0, Buffer: uID},
+					{Binding: 1, Buffer: sID},
+					{Binding: 2, Buffer: outID},
+				}}},
+				{Kind: driver.GPUOpCreateComputePipeline, ID: pipeID, ComputePipeline: &driver.GPUComputePipelineDesc{
+					Compute: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "cs_main"},
+					Layouts: []driver.GPUID{bglID},
+				}},
+			},
+			Passes: []driver.GPUPass{{
+				IsCompute: true,
+				Commands: []driver.GPUCommand{
+					{Kind: driver.GPUCmdSetComputePipeline, ID: pipeID},
+					{Kind: driver.GPUCmdSetBindGroup, Slot: 0, ID: bgID},
+					{Kind: driver.GPUCmdDispatch, U0: 1, U1: 1, U2: 1},
+				},
+			}},
+		})
+
+		raw := r.readBuffer(outID, 0, 24*4)
+		want := []float32{
+			4,     // head.w
+			11,    // in1.x
+			12,    // after1.x
+			25,    // sumInner2(in2) = 2*10 + 5
+			22,    // after2.y
+			35,    // in5.e
+			43,    // after5.z
+			52,    // v3.y
+			54,    // sAfterV3
+			55,    // padScalar
+			63,    // v2Aligned: 3 + 6*10
+			741,   // v2A.x(1) + sMid(4)*10 + v2B.y(7)*100
+			897,   // -3 + 9*100
+			9,     // arrCopy[2].z
+			77,    // afterArr3
+			84,    // afterElems.w
+			2604,  // m23*(2,3) = (14,19,24) -> 14 + 190 + 2400
+			88,    // afterM23
+			941,   // m33*(1,2,3) = (1,4,9) -> 1 + 40 + 900
+			91,    // afterM33
+			16941, // m44*(1,2,3,4) = (1,4,9,16) -> 1 + 40 + 900 + 16000
+			737,   // sumInner2(small)(37) + 7*100
+			321,   // elems[0]: 1 + 2*10 + 3*100
+			654,   // elems[1]: 4 + 5*10 + 6*100
+		}
+		for i, w := range want {
+			got := math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:]))
+			if got != w {
+				t.Errorf("out[%d] = %g, want %g", i, got, w)
+			}
+		}
+	})
+
+	t.Run("render_nested_struct_trailing_fields", func(t *testing.T) {
+		const src = `
+struct Inner { x: f32 }
+struct U {
+	a: vec4<f32>,
+	s: Inner,
+	color: vec3<f32>,
+	alpha: f32,
+}
+@group(0) @binding(0) var<uniform> u: U;
+
+@vertex fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+	if (i == 0u) { return vec4<f32>(-1.0, -1.0, 0.0, 1.0); }
+	if (i == 1u) { return vec4<f32>( 3.0, -1.0, 0.0, 1.0); }
+	return vec4<f32>(-1.0, 3.0, 0.0, 1.0);
+}
+@fragment fn fs_main() -> @location(0) vec4<f32> {
+	return vec4<f32>(u.color + vec3<f32>(u.s.x, 0.0, 0.0), u.alpha);
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		// a@0 (16B), s.x@16 (4B + 12B poison), color@32 (12B), alpha@44 (4B) -> 48 bytes.
+		uBytes := packF32(
+			0, 0, 0, 0,
+			0.25, 1, 1, 1,
+			0.25, 0.5, 0.75, 1.0,
+		)
+		r := newD3DTestRunner(t, 8, 8)
+		uID, bglID, bgID, pipeID := r.id(), r.id(), r.id(), r.id()
+		r.submit(driver.GPUFrame{
+			Ops: []driver.GPUResourceOp{
+				{Kind: driver.GPUOpCreateBuffer, ID: uID, Buffer: &driver.GPUBufferDesc{Size: uint64(len(uBytes)), Usage: driver.GPUBufferUniform, Data: uBytes}},
+				{Kind: driver.GPUOpCreateBindGroupLayout, ID: bglID, BindGroupLayout: &driver.GPUBindGroupLayoutDesc{}},
+				{Kind: driver.GPUOpCreateBindGroup, ID: bgID, BindGroup: &driver.GPUBindGroupDesc{Layout: bglID, Entries: []driver.GPUBindGroupEntry{
+					{Binding: 0, Buffer: uID},
+				}}},
+				{Kind: driver.GPUOpCreatePipeline, ID: pipeID, Pipeline: &driver.GPUPipelineDesc{
+					Vertex:    driver.GPUShaderStage{IR: prog.IR, EntryPoint: "vs_main"},
+					Fragment:  driver.GPUShaderStage{IR: prog.IR, EntryPoint: "fs_main"},
+					Layouts:   []driver.GPUID{bglID},
+					Primitive: driver.GPUPrimitiveState{Topology: driver.GPUTopologyTriangleList},
+					Targets:   []driver.GPUColorTargetState{{Format: driver.GPUFormatRGBA8Unorm}},
+				}},
+			},
+			Passes: []driver.GPUPass{{
+				ColorAttachments: []driver.GPUColorAttachment{{LoadOp: driver.GPULoadClear, StoreOp: driver.GPUStoreStore}},
+				Commands: []driver.GPUCommand{
+					{Kind: driver.GPUCmdSetPipeline, ID: pipeID},
+					{Kind: driver.GPUCmdSetBindGroup, Slot: 0, ID: bgID},
+					{Kind: driver.GPUCmdDraw, U0: 3},
+				},
+			}},
+		})
+		pixels := r.readTexture(0, true, 8, 8)
+		center := (4*8 + 4) * 4
+		if got, want := [4]byte(pixels[center:center+4]), [4]byte{128, 128, 191, 255}; got != want {
+			t.Errorf("center pixel = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("compute_matCx2_and_sub16_struct_direct_ir", func(t *testing.T) {
+		inner := shaderir.Type{
+			Main: shaderir.Struct,
+			Sub:  []shaderir.Type{{Main: shaderir.Float}, {Main: shaderir.Float}},
+		}
+		uType := shaderir.Type{
+			Main: shaderir.Struct,
+			Sub: []shaderir.Type{
+				{Main: shaderir.Mat2},   // 0..15
+				{Main: shaderir.Float},  // 16..19
+				{Main: shaderir.Mat3x2}, // 24..47
+				{Main: shaderir.Float},  // 48..51
+				{Main: shaderir.Mat4x2}, // 56..87
+				{Main: shaderir.Float},  // 88..91
+				inner,                   // 92..99
+				{Main: shaderir.Float},  // 100..103
+			},
+		}
+		uVar := shaderir.Expr{Type: shaderir.BindingVariable, Index: 0}
+		outVar := shaderir.Expr{Type: shaderir.BindingVariable, Index: 1}
+		field := func(idx int) shaderir.Expr {
+			return shaderir.Expr{
+				Type:  shaderir.FieldSelector,
+				Exprs: []shaderir.Expr{uVar, {Type: shaderir.StructMember, Index: idx}},
+			}
+		}
+		num := func(n int64) shaderir.Expr {
+			return shaderir.Expr{Type: shaderir.NumberExpr, Const: shaderir.MakeInt64(n)}
+		}
+		fnum := func(v float64) shaderir.Expr {
+			return shaderir.Expr{Type: shaderir.NumberExpr, Const: shaderir.MakeFloat64(v)}
+		}
+		storeOut := func(idx int64, val shaderir.Expr) shaderir.Stmt {
+			return shaderir.Stmt{
+				Type: shaderir.Assign,
+				Exprs: []shaderir.Expr{
+					{Type: shaderir.Index, Exprs: []shaderir.Expr{outVar, num(idx)}},
+					val,
+				},
+			}
+		}
+		gidX := shaderir.Expr{
+			Type: shaderir.FieldSelector,
+			Exprs: []shaderir.Expr{
+				{Type: shaderir.BuiltinInput, Index: int(shaderir.BuiltinGlobalInvocationID)},
+				{Type: shaderir.SwizzlingExpr, Swizzling: "x"},
+			},
+		}
+		prog := &shaderir.Program{
+			ComputeEntry: "cs_main",
+			Bindings: []shaderir.Binding{
+				{Group: 0, Binding: 0, Name: "u", Kind: shaderir.BindingUniformBuffer, Type: uType},
+				{Group: 0, Binding: 1, Name: "out", Kind: shaderir.BindingStorageBufferReadWrite, Type: shaderir.Type{Main: shaderir.Array, Sub: []shaderir.Type{{Main: shaderir.Float}}}},
+			},
+			ComputeFunc: shaderir.ComputeFunc{
+				WorkgroupSize: [3]uint32{1, 1, 1},
+				Block: &shaderir.Block{
+					LocalVars: []shaderir.Type{
+						{Main: shaderir.Vec2}, // l0 = m22 * (2, 3)
+						{Main: shaderir.Vec2}, // l1 = m32 * (1, 2, 3)
+						{Main: shaderir.Vec2}, // l2 = m42 * (1, 2, 3, 4)
+						inner,                 // l3 = u.inner
+						{Main: shaderir.Vec2}, // l4 = m22[gid.x + 1]
+					},
+					Stmts: []shaderir.Stmt{
+						{
+							Type: shaderir.Assign,
+							Exprs: []shaderir.Expr{
+								{Type: shaderir.LocalVariable, Index: 0},
+								{
+									Type: shaderir.Binary, Op: shaderir.MatrixMul,
+									Exprs: []shaderir.Expr{
+										field(0),
+										{Type: shaderir.Call, Exprs: []shaderir.Expr{{Type: shaderir.BuiltinFuncExpr, BuiltinFunc: shaderir.Vec2F}, fnum(2), fnum(3)}},
+									},
+								},
+							},
+						},
+						{
+							Type: shaderir.Assign,
+							Exprs: []shaderir.Expr{
+								{Type: shaderir.LocalVariable, Index: 1},
+								{
+									Type: shaderir.Binary, Op: shaderir.MatrixMul,
+									Exprs: []shaderir.Expr{
+										field(2),
+										{Type: shaderir.Call, Exprs: []shaderir.Expr{{Type: shaderir.BuiltinFuncExpr, BuiltinFunc: shaderir.Vec3F}, fnum(1), fnum(2), fnum(3)}},
+									},
+								},
+							},
+						},
+						{
+							Type: shaderir.Assign,
+							Exprs: []shaderir.Expr{
+								{Type: shaderir.LocalVariable, Index: 2},
+								{
+									Type: shaderir.Binary, Op: shaderir.MatrixMul,
+									Exprs: []shaderir.Expr{
+										field(4),
+										{Type: shaderir.Call, Exprs: []shaderir.Expr{{Type: shaderir.BuiltinFuncExpr, BuiltinFunc: shaderir.Vec4F}, fnum(1), fnum(2), fnum(3), fnum(4)}},
+									},
+								},
+							},
+						},
+						{
+							Type:  shaderir.Assign,
+							Exprs: []shaderir.Expr{{Type: shaderir.LocalVariable, Index: 3}, field(6)},
+						},
+						{
+							Type: shaderir.Assign,
+							Exprs: []shaderir.Expr{
+								{Type: shaderir.LocalVariable, Index: 4},
+								{Type: shaderir.Index, Exprs: []shaderir.Expr{field(0), {Type: shaderir.Binary, Op: shaderir.Add, Exprs: []shaderir.Expr{gidX, {Type: shaderir.NumberExpr, Const: shaderir.MakeUint64(1), Unsigned: true}}}}},
+							},
+						},
+						storeOut(0, shaderir.Expr{Type: shaderir.FieldSelector, Exprs: []shaderir.Expr{{Type: shaderir.LocalVariable, Index: 0}, {Type: shaderir.SwizzlingExpr, Swizzling: "x"}}}),
+						storeOut(1, shaderir.Expr{Type: shaderir.FieldSelector, Exprs: []shaderir.Expr{{Type: shaderir.LocalVariable, Index: 0}, {Type: shaderir.SwizzlingExpr, Swizzling: "y"}}}),
+						storeOut(2, field(1)),
+						storeOut(3, shaderir.Expr{Type: shaderir.FieldSelector, Exprs: []shaderir.Expr{{Type: shaderir.LocalVariable, Index: 1}, {Type: shaderir.SwizzlingExpr, Swizzling: "x"}}}),
+						storeOut(4, shaderir.Expr{Type: shaderir.FieldSelector, Exprs: []shaderir.Expr{{Type: shaderir.LocalVariable, Index: 1}, {Type: shaderir.SwizzlingExpr, Swizzling: "y"}}}),
+						storeOut(5, field(3)),
+						storeOut(6, shaderir.Expr{Type: shaderir.FieldSelector, Exprs: []shaderir.Expr{{Type: shaderir.LocalVariable, Index: 2}, {Type: shaderir.SwizzlingExpr, Swizzling: "x"}}}),
+						storeOut(7, shaderir.Expr{Type: shaderir.FieldSelector, Exprs: []shaderir.Expr{{Type: shaderir.LocalVariable, Index: 2}, {Type: shaderir.SwizzlingExpr, Swizzling: "y"}}}),
+						storeOut(8, field(5)),
+						storeOut(9, shaderir.Expr{Type: shaderir.FieldSelector, Exprs: []shaderir.Expr{{Type: shaderir.LocalVariable, Index: 3}, {Type: shaderir.StructMember, Index: 0}}}),
+						storeOut(10, shaderir.Expr{Type: shaderir.FieldSelector, Exprs: []shaderir.Expr{{Type: shaderir.LocalVariable, Index: 3}, {Type: shaderir.StructMember, Index: 1}}}),
+						storeOut(11, field(7)),
+						storeOut(12, shaderir.Expr{Type: shaderir.FieldSelector, Exprs: []shaderir.Expr{{Type: shaderir.LocalVariable, Index: 4}, {Type: shaderir.SwizzlingExpr, Swizzling: "x"}}}),
+						storeOut(13, shaderir.Expr{Type: shaderir.FieldSelector, Exprs: []shaderir.Expr{{Type: shaderir.LocalVariable, Index: 4}, {Type: shaderir.SwizzlingExpr, Swizzling: "y"}}}),
+					},
+				},
+			},
+		}
+
+		buf := make([]byte, 104)
+		poison := math.Float32bits(999.0)
+		for off := 0; off < len(buf); off += 4 {
+			binary.LittleEndian.PutUint32(buf[off:], poison)
+		}
+		putF32 := func(off int, vals ...float32) {
+			for i, v := range vals {
+				binary.LittleEndian.PutUint32(buf[off+i*4:], math.Float32bits(v))
+			}
+		}
+		putF32(0, 1, 2, 3, 4)              // m22: col0=(1,2), col1=(3,4)
+		putF32(16, 17)                     // s1
+		putF32(24, 1, 2, 3, 4, 5, 6)       // m32: col0=(1,2), col1=(3,4), col2=(5,6)
+		putF32(48, 29)                     // s2
+		putF32(56, 1, 2, 3, 4, 5, 6, 7, 8) // m42: col0..col3
+		putF32(88, 37)                     // s3
+		putF32(92, 41, 43)                 // inner
+		putF32(100, 47)                    // s4
+
+		r := newD3DTestRunner(t, 4, 4)
+		uID, outID, bglID, bgID, pipeID := r.id(), r.id(), r.id(), r.id(), r.id()
+		r.submit(driver.GPUFrame{
+			Ops: []driver.GPUResourceOp{
+				{Kind: driver.GPUOpCreateBuffer, ID: uID, Buffer: &driver.GPUBufferDesc{Size: uint64(len(buf)), Usage: driver.GPUBufferUniform, Data: buf}},
+				{Kind: driver.GPUOpCreateBuffer, ID: outID, Buffer: &driver.GPUBufferDesc{Size: 14 * 4, Usage: driver.GPUBufferStorage | driver.GPUBufferCopySrc}},
+				{Kind: driver.GPUOpCreateBindGroupLayout, ID: bglID, BindGroupLayout: &driver.GPUBindGroupLayoutDesc{}},
+				{Kind: driver.GPUOpCreateBindGroup, ID: bgID, BindGroup: &driver.GPUBindGroupDesc{Layout: bglID, Entries: []driver.GPUBindGroupEntry{
+					{Binding: 0, Buffer: uID},
+					{Binding: 1, Buffer: outID},
+				}}},
+				{Kind: driver.GPUOpCreateComputePipeline, ID: pipeID, ComputePipeline: &driver.GPUComputePipelineDesc{
+					Compute: driver.GPUShaderStage{IR: prog, EntryPoint: "cs_main"},
+					Layouts: []driver.GPUID{bglID},
+				}},
+			},
+			Passes: []driver.GPUPass{{
+				IsCompute: true,
+				Commands: []driver.GPUCommand{
+					{Kind: driver.GPUCmdSetComputePipeline, ID: pipeID},
+					{Kind: driver.GPUCmdSetBindGroup, Slot: 0, ID: bgID},
+					{Kind: driver.GPUCmdDispatch, U0: 1, U1: 1, U2: 1},
+				},
+			}},
+		})
+
+		raw := r.readBuffer(outID, 0, 14*4)
+		want := []float32{
+			11, // m22*(2,3).x = 1*2 + 3*3
+			16, // m22*(2,3).y = 2*2 + 4*3
+			17, // s1
+			22, // m32*(1,2,3).x = 1*1 + 3*2 + 5*3
+			28, // m32*(1,2,3).y = 2*1 + 4*2 + 6*3
+			29, // s2
+			50, // m42*(1,2,3,4).x = 1*1 + 3*2 + 5*3 + 7*4
+			60, // m42*(1,2,3,4).y = 2*1 + 4*2 + 6*3 + 8*4
+			37, // s3
+			41, // inner.a
+			43, // inner.b
+			47, // s4
+			3,  // m22[1].x
+			4,  // m22[1].y
+		}
+		for i, w := range want {
+			got := math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:]))
+			if got != w {
+				t.Errorf("out[%d] = %g, want %g", i, got, w)
+			}
 		}
 	})
 }

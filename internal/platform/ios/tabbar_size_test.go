@@ -125,3 +125,24 @@ func TestTabBarSizingAttachmentPlacementAndDeduplication(t *testing.T) {
 		t.Fatalf("reported heights = %v, want %v", reported, want)
 	}
 }
+
+func TestTabBarInlineFits(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		width  float64
+		titles []float64
+		want   bool
+	}{
+		{"a column of an iPad", 240, []float64{26, 26, 39, 26}, false},
+		{"a whole iPad", 834, []float64{26, 26, 39, 26}, true},
+		{"the widest title decides", 500, []float64{20, 20, 20, 120}, false},
+		{"fewer tabs", 240, []float64{26, 26}, true},
+		{"no titles", 40, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tabBarInlineFits(tc.width, tc.titles); got != tc.want {
+				t.Errorf("tabBarInlineFits(%v, %v) = %v, want %v", tc.width, tc.titles, got, tc.want)
+			}
+		})
+	}
+}

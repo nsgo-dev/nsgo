@@ -406,6 +406,7 @@ func (s *surface) barDown(v *view, e js.Value) {
 		sc.smooth = nil
 		s.dropEase(v)
 		s.dropGlide(v)
+		s.stopHandGlide(v, true)
 		s.interruptMomentum(v)
 		sc.bar = true
 		s.scrollEvent(v, driver.EventScrollDragStart)

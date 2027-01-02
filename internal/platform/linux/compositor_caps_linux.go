@@ -61,6 +61,7 @@ func ProbeCompositorCapabilities(appID string) CompositorCapabilities {
 		probe.X11Input2Ext = xPointerDisplay() != nil
 		bindX11HotKeys()
 		probe.X11GrabKeyReady = x11HotKeysReady
+		probe.X11AppIconReady = bindX11AppIcon()
 	}
 
 	probe.DBusMutterIdleMonitor = dbusHasMutterIdle()

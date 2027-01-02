@@ -18,6 +18,7 @@ func TestNativeRuntime(t *testing.T) {
 
 	want := NativeRuntimeInfo{
 		Fonts: FontRuntime{
+			Engine:     "pango",
 			UI:         "Inter",
 			SansSerif:  "Noto Sans",
 			Serif:      "Noto Serif",

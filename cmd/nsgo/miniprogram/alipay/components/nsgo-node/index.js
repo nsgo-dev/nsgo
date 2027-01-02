@@ -89,26 +89,30 @@ function frameStyle(f) {
 }
 
 Component({
-  data: { kaStyle: '' },
+  data: { kaStyle: '', roVal: null },
   props: { node: null, onNsgo: () => {} },
   didMount() {
     const n = this.props.node
+    this.syncReadonly(n)
     if (n && n.ka) this.keyframes(n.ka)
     if (n && n.px) this.bindPixels()
     if (n && n.vc) this.videoCommand(n.vc)
   },
   didUpdate() {
     const n = this.props.node
+    this.syncReadonly(n)
     this.keyframes(n ? n.ka : null)
     this.syncPixels(n)
     if (n && n.vc) this.videoCommand(n.vc)
   },
   didUnmount() {
     this.isDetached = true
+    this.roRevertSeq = (this.roRevertSeq || 0) + 1
     this.unbindPixels()
     this.stopKeyframes(false)
     this.touchDown = false
     this.dragOrigin = null
+    this.dragSamples = null
     this.dragging = false
     if (this.scrollTimer) {
       clearTimeout(this.scrollTimer)
@@ -276,15 +280,20 @@ Component({
         this.touchDown = true
         this.dragging = false
         this.dragOrigin = touchPoint(e)
+        this.dragSamples = this.dragOrigin ? [[Number(e && e.timeStamp) || 0, this.dragOrigin[0], this.dragOrigin[1]]] : []
       }
       this.onTouch(e)
     },
     onScrollTouchMove(e) {
       const n = this.props.node
+      const pt = touchPoint(e)
+      if (this.touchDown && pt && this.dragSamples) {
+        this.dragSamples.push([Number(e && e.timeStamp) || 0, pt[0], pt[1]])
+        if (this.dragSamples.length > 8) this.dragSamples.shift()
+      }
       if (this.dragging) {
         keep('scrollDrag', e)
       } else if (this.touchDown && !(n && n.sc && n.sc.off)) {
-        const pt = touchPoint(e)
         if (!this.dragOrigin) this.dragOrigin = pt
         if (pt && this.dragOrigin) {
           const dx = Math.abs(pt[0] - this.dragOrigin[0])
@@ -303,12 +312,35 @@ Component({
       const cancelled = String(e && e.type).toLowerCase() === 'touchcancel'
       const remaining = e && e.touches ? e.touches.length : 0
       if (cancelled || remaining === 0) {
+        const samples = this.dragSamples
         this.touchDown = false
         this.dragOrigin = null
+        this.dragSamples = null
         if (this.dragging) {
           this.dragging = false
           this.flushPendingScroll()
-          this.send('dragend', this.id())
+          const n = this.props.node
+          if (n && n.sc && n.sc.snap) {
+            let vx = 0
+            let vy = 0
+            if (samples && samples.length > 0) {
+              const endPt = touchPoint(e)
+              const endT = Number(e && e.timeStamp) || samples[samples.length - 1][0]
+              const last = endPt ? [endT, endPt[0], endPt[1]] : samples[samples.length - 1]
+              let first = last
+              for (let i = samples.length - 1; i >= 0 && last[0] - samples[i][0] <= 100; i--) {
+                first = samples[i]
+              }
+              const dt = last[0] - first[0]
+              if (dt >= 1) {
+                vx = -(last[1] - first[1]) / dt
+                vy = -(last[2] - first[2]) / dt
+              }
+            }
+            this.send('dragend', this.id(), vx, vy)
+          } else {
+            this.send('dragend', this.id())
+          }
         }
       }
       this.onTouch(e)
@@ -316,14 +348,55 @@ Component({
     onRefresh() {
       this.send('refresh', this.id())
     },
-    // The template disables a read-only field, as Alipay's onInput cannot put the value back and node is a prop the component does not own; should an input arrive anyway, Go does not hear it.
+    syncReadonly(n) {
+      const id = n ? n.id : null
+      const v = n && n.v != null ? n.v : ''
+      const ro = !!(n && n.fd && n.fd.ro)
+      const ml = !!(n && n.fd && n.fd.ml)
+      const prev = this.roState
+      this.roState = { id, v, ro, ml }
+      if (prev && (prev.id !== id || prev.v !== v || prev.ro !== ro || prev.ml !== ml)) {
+        this.clearReadonlyRevert()
+      }
+    },
+    clearReadonlyRevert() {
+      this.roRevertSeq = (this.roRevertSeq || 0) + 1
+      if (this.data && this.data.roVal != null) {
+        this.setData({ roVal: null })
+      }
+    },
+    // Alipay's onInput has no return value and node is a prop this component
+    // does not own. Read-only <input> and <textarea> stay enabled with
+    // controlled="{{!!node.fd.ro}}" and bind value through component-local
+    // roVal: setting roVal to the attempted value first avoids a blank flash
+    // and guarantees a diff, then clearing roVal in the setData callback
+    // restores node.v.
+    revertReadonly(e, held) {
+      const attempted = e && e.detail && typeof e.detail.value === 'string' ? e.detail.value : null
+      if (attempted === null || attempted === held) {
+        if (this.data && this.data.roVal != null) this.clearReadonlyRevert()
+        return
+      }
+      const seq = (this.roRevertSeq = (this.roRevertSeq || 0) + 1)
+      const id = this.id()
+      this.setData({ roVal: attempted }, () => {
+        if (this.isDetached || this.roRevertSeq !== seq) return
+        const cur = this.props.node
+        if (!cur || cur.id !== id) return
+        this.setData({ roVal: null })
+      })
+    },
     onInput(e) {
       const node = this.props.node
-      if (node && node.fd && node.fd.ro) return
+      if (node && node.fd && node.fd.ro) {
+        this.revertReadonly(e, node.v || '')
+        return
+      }
       this.send('input', this.id(), e.detail.value)
     },
     onConfirm(e) {
-      this.send('confirm', this.id(), e.detail.value)
+      const node = this.props.node
+      this.send('confirm', this.id(), node && node.fd && node.fd.ro ? node.v || '' : e.detail.value)
     },
     onFocus(e) {
       this.send('focus', this.id())
@@ -333,7 +406,9 @@ Component({
         this.send('keyboard', 0, d.height, d.duration || 0.25)
       }
     },
-    onBlur() {
+    onBlur(e) {
+      const node = this.props.node
+      if (node && node.fd && node.fd.ro) this.revertReadonly(e, node.v || '')
       this.send('blur', this.id())
       if (this.keyboardHeight > 0) {
         this.keyboardHeight = 0

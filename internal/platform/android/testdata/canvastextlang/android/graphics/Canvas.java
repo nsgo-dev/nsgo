@@ -27,6 +27,9 @@ public class Canvas {
         public final boolean gradient;
         public final boolean shadowed;
         public final boolean sheared;
+        public final boolean dithered;
+        public final Shader shader;
+        public final Bitmap bitmap;
         /** A path's outline; a text's left edge and direction. */
         public final Path path;
         public final float x;
@@ -34,11 +37,12 @@ public class Canvas {
 
         RecordedDraw(String kind, String text, String localeTag, boolean stroked,
                 boolean gradient, boolean shadowed, boolean sheared) {
-            this(kind, text, localeTag, stroked, gradient, shadowed, sheared, null, 0f, false);
+            this(kind, text, localeTag, stroked, gradient, shadowed, sheared, false, null, null, null, 0f, false);
         }
 
         RecordedDraw(String kind, String text, String localeTag, boolean stroked,
-                boolean gradient, boolean shadowed, boolean sheared, Path path, float x, boolean rtl) {
+                boolean gradient, boolean shadowed, boolean sheared, boolean dithered,
+                Shader shader, Bitmap bitmap, Path path, float x, boolean rtl) {
             this.path = path;
             this.x = x;
             this.rtl = rtl;
@@ -49,10 +53,14 @@ public class Canvas {
             this.gradient = gradient;
             this.shadowed = shadowed;
             this.sheared = sheared;
+            this.dithered = dithered;
+            this.shader = shader;
+            this.bitmap = bitmap;
         }
     }
 
     private final Graphics2D g2;
+    private final int bmpWidth, bmpHeight;
     private final ArrayDeque<Graphics2D> stack = new ArrayDeque<>();
     private final ArrayDeque<Matrix> matrices = new ArrayDeque<>();
     private Matrix currentMatrix = new Matrix();
@@ -60,6 +68,8 @@ public class Canvas {
 
     public Canvas() {
         this.g2 = null;
+        this.bmpWidth = 0;
+        this.bmpHeight = 0;
     }
 
     public Canvas(Bitmap bitmap) {
@@ -69,8 +79,12 @@ public class Canvas {
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
             this.g2 = g;
+            this.bmpWidth = bitmap.getWidth();
+            this.bmpHeight = bitmap.getHeight();
         } else {
             this.g2 = null;
+            this.bmpWidth = 0;
+            this.bmpHeight = 0;
         }
     }
 
@@ -106,6 +120,37 @@ public class Canvas {
         if (g != null) g.scale(sx, sy);
     }
 
+    public void translate(float dx, float dy) {
+        currentMatrix.preTranslate(dx, dy);
+        Graphics2D g = active();
+        if (g != null) g.translate(dx, dy);
+    }
+
+    public void rotate(float degrees) {
+        Graphics2D g = active();
+        if (g != null) g.rotate(Math.toRadians(degrees));
+    }
+
+    public void drawRoundRect(RectF rect, float rx, float ry, Paint paint) {}
+
+    public boolean getClipBounds(Rect bounds) {
+        Graphics2D g = active();
+        if (g != null) {
+            java.awt.Rectangle cb = g.getClipBounds();
+            if (cb != null) {
+                bounds.set(cb.x, cb.y, cb.x + cb.width, cb.y + cb.height);
+                return cb.width > 0 && cb.height > 0;
+            }
+            Matrix inv = new Matrix();
+            RectF dev = new RectF(0, 0, bmpWidth, bmpHeight);
+            if (currentMatrix.invert(inv)) inv.mapRect(dev, dev);
+            bounds.set((int) Math.floor(dev.left), (int) Math.floor(dev.top),
+                    (int) Math.ceil(dev.right), (int) Math.ceil(dev.bottom));
+            return bmpWidth > 0 && bmpHeight > 0;
+        }
+        bounds.set(0, 0, 1000, 1000);
+        return true;
+    }
     public void concat(Matrix matrix) {
         currentMatrix.preConcat(matrix);
         Graphics2D g = active();
@@ -167,6 +212,10 @@ public class Canvas {
     }
 
     private void record(String kind, String text, Paint paint, Path path, float x, boolean rtl) {
+        record(kind, text, paint, null, path, x, rtl);
+    }
+
+    private void record(String kind, String text, Paint paint, Bitmap bitmap, Path path, float x, boolean rtl) {
         Locale loc = paint.getTextLocale();
         String tag = loc == null ? "default" : loc.toLanguageTag();
         float[] v = new float[9];
@@ -180,6 +229,9 @@ public class Canvas {
                 paint.getShader() != null,
                 paint.hasShadow(),
                 sheared,
+                paint.isDither(),
+                paint.getShader(),
+                bitmap,
                 path,
                 x,
                 rtl));
@@ -228,7 +280,13 @@ public class Canvas {
         else g.fill(shape);
     }
 
-    public void drawBitmap(Bitmap bitmap, float left, float top, Paint paint) {}
+    public void drawBitmap(Bitmap bitmap, float left, float top, Paint paint) {
+        record("bitmap", "", paint, bitmap, null, left, false);
+        Graphics2D g = active();
+        if (g != null && bitmap != null && bitmap.image != null) {
+            g.drawImage(bitmap.image, Math.round(left), Math.round(top), null);
+        }
+    }
     public void drawBitmap(Bitmap bitmap, Rect src, Rect dst, Paint paint) {}
     public void drawBitmap(Bitmap bitmap, Rect src, RectF dst, Paint paint) {}
     public void drawVertices(VertexMode mode, int vertexCount, float[] verts, int vertOffset,

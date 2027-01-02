@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/web"
 )
@@ -32,5 +33,6 @@ func webOptions(o Options) web.Options {
 
 // run fills the page with app, or the element the page names in the app's environment (NSGO_MOUNT, a CSS selector), so a page shows several apps, each a Go program of its own; NSGO_HOST names the bridge to the page's host that nsgo.js, the loader, made.
 func run(root engine.App, app func(*core.Scope), o Options) {
+	driver.RuntimeReporter = web.RuntimeInfo
 	web.Run(rootOf(root, app), webOptions(o))
 }

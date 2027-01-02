@@ -20,7 +20,10 @@ import (
 // posts events to the application's queue, including its key and mouse
 // monitors. An offscreen host delivers pointer events to the view it hit.
 
-func init() { testhost.Register(&host{}) }
+func init() {
+	driver.RuntimeReporter = apple.RuntimeInfo
+	testhost.Register(&host{})
+}
 
 type host struct{ offscreen bool }
 

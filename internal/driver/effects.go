@@ -659,6 +659,38 @@ func (p *KeyframePacer) Step(a KeyframeAnimation, elapsed time.Duration) (due, r
 	return true, true
 }
 
+// NextStep returns the time remaining from elapsed until a's next capped
+// keyframe period or finite end, or 0 when an update is due now or a is not
+// rate-capped.
+func (p *KeyframePacer) NextStep(a KeyframeAnimation, elapsed time.Duration) time.Duration {
+	rate := KeyframeRate(a)
+	if rate == 0 || rate >= 1e6 || p == nil || !p.hasPeriod {
+		return 0
+	}
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	delay := max(a.Delay, 0)
+	var next time.Duration
+	if p.period < 0 {
+		next = delay
+	} else {
+		stepNs := math.Ceil(float64(p.period+1) / rate * float64(time.Second))
+		if stepNs >= float64(math.MaxInt64-delay) {
+			next = math.MaxInt64
+		} else {
+			next = delay + time.Duration(stepNs)
+		}
+	}
+	if total := a.TotalDuration(); total > 0 && total < next {
+		next = total
+	}
+	if next <= elapsed {
+		return 0
+	}
+	return next - elapsed
+}
+
 // At samples a at p's last paced step when a is rate-capped and p has
 // sampled a frame, or at time.Since(start) otherwise.
 func (p *KeyframePacer) At(a KeyframeAnimation, start time.Time) (Keyframe, bool) {

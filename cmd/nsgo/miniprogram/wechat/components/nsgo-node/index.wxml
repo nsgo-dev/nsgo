@@ -27,6 +27,7 @@
   show-scrollbar="{{node.sc ? !node.sc.hide : true}}"
   bounces="{{node.sc ? node.sc.bounce : true}}"
   paging-enabled="{{node.sc ? node.sc.paging : false}}"
+  fast-deceleration="{{node.sc ? !!node.sc.fast : false}}"
   refresher-enabled="{{node.sc ? node.sc.rf : false}}"
   refresher-triggered="{{node.sc ? node.sc.rt : false}}"
   bindrefresherrefresh="onRefresh"
@@ -39,8 +40,10 @@
   bindtouchend="{{node.tf ? 'onTouch' : ''}}"
   bindtouchcancel="{{node.tf ? 'onTouch' : ''}}"
 >
-  <view class="content" style="width:{{node.cs ? node.cs[0] : node.f[2]}}px;height:{{node.cs ? node.cs[1] : node.f[3]}}px">
-    <nsgo-node wx:for="{{node.c}}" wx:key="id" node="{{item}}" />
+  <view class="content" style="{{m.scrollContent(node)}}">
+    <view class="scroll-inner" style="{{m.scrollInner(node)}}">
+      <nsgo-node wx:for="{{node.c}}" wx:key="id" node="{{item}}" />
+    </view>
   </view>
 </scroll-view>
 <view
@@ -61,11 +64,11 @@
       class="field"
       lang="{{node.fd.lang || ''}}"
       style="{{m.field(node)}}"
-      value="{{node.v}}"
+      value="{{m.fieldValue(node, roVal)}}"
       placeholder="{{node.fd.ph}}"
       placeholder-style="{{node.fd.phs}}"
       maxlength="{{node.fd.max}}"
-      disabled="{{node.fd.off || node.fd.ro || (node.ax && node.ax.d)}}"
+      disabled="{{node.fd.off || (node.ax && node.ax.d)}}"
       focus="{{node.fo}}"
       aria-role="{{node.ax ? node.ax.r : ''}}"
       aria-label="{{node.ax ? node.ax.l : ''}}"
@@ -79,6 +82,7 @@
       selection-end="{{node.sel ? node.sel[1] : -1}}"
       confirm-type="{{node.fd.nl ? 'return' : node.fd.confirm}}"
       confirm-hold="{{node.fd.hold}}"
+      hold-keyboard="{{!!node.fd.hk}}"
       show-confirm-bar="{{false}}"
       disable-default-padding="{{true}}"
       adjust-position="{{false}}"
@@ -113,6 +117,7 @@
       selection-end="{{node.sel ? node.sel[1] : -1}}"
       confirm-type="{{node.fd.confirm}}"
       confirm-hold="{{node.fd.hold}}"
+      hold-keyboard="{{!!node.fd.hk}}"
       adjust-position="{{false}}"
       bindinput="onInput"
       bindconfirm="onConfirm"

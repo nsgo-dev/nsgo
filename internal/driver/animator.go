@@ -731,12 +731,50 @@ func (a *Animator) FrameRate() float64 {
 	}
 	rate := 0.0
 	for _, r := range a.runs {
-		if r.rate == 0 {
+		if !(r.rate > 0) || math.IsInf(r.rate, 0) {
 			return 0
 		}
 		rate = max(rate, r.rate)
 	}
 	return rate
+}
+
+// NextStep returns the time remaining from now until the next capped running
+// animation is due to step, 0 when one has not stepped yet or is already due,
+// and false when no animation runs or any needs every display frame.
+func (a *Animator) NextStep(now time.Duration) (time.Duration, bool) {
+	if len(a.runs) == 0 || len(a.settling) > 0 {
+		return 0, false
+	}
+	nowSec := now.Seconds()
+	var best time.Duration
+	has := false
+	for _, r := range a.runs {
+		if !(r.rate > 0) || math.IsInf(r.rate, 0) {
+			return 0, false
+		}
+		if !r.moved {
+			return 0, true
+		}
+		remSec := r.last + 1/r.rate - nowSec
+		if remSec <= 0 {
+			return 0, true
+		}
+		remNs := math.Ceil(remSec*float64(time.Second) - 1e-3)
+		if remNs <= 0 {
+			return 0, true
+		}
+		var rem time.Duration
+		if remNs >= math.MaxInt64 {
+			rem = math.MaxInt64
+		} else {
+			rem = time.Duration(remNs)
+		}
+		if !has || rem < best {
+			best, has = rem, true
+		}
+	}
+	return best, has
 }
 
 // StepFrame advances the running animations for a display frame at now: an

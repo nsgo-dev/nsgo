@@ -85,8 +85,8 @@ func addTargetSlicesFor(cgo projectcfg.BuildCgoConfig, target string) ([]addTarg
 		}, nil
 	case "android_universal":
 		return []addTargetSlice{
-			{env: []string{"GOOS=android", "GOARCH=arm64", cgoEnvValue(cgoEnabled("android_arm64"))}},
-			{env: []string{"GOOS=android", "GOARCH=amd64", cgoEnvValue(cgoEnabled("android_x64"))}},
+			{nativeTarget: "android_arm64", env: []string{"GOOS=android", "GOARCH=arm64", cgoEnvValue(cgoEnabled("android_arm64"))}},
+			{nativeTarget: "android_x64", env: []string{"GOOS=android", "GOARCH=amd64", cgoEnvValue(cgoEnabled("android_x64"))}},
 		}, nil
 	}
 	sys, arch, _ := strings.Cut(target, "_")
@@ -101,13 +101,18 @@ func addTargetSlicesFor(cgo projectcfg.BuildCgoConfig, target string) ([]addTarg
 		return []addTargetSlice{{nativeTarget: nativeTarget(target), env: []string{"GOOS=darwin", "GOARCH=" + goArch(arch), cgoEnvValue(cgoEnabled(target))}}}, nil
 	case "windows", "linux":
 		return []addTargetSlice{{nativeTarget: nativeTarget(target), env: []string{"GOOS=" + sys, "GOARCH=" + goArch(arch), cgoEnvValue(cgoEnabled(target))}}}, nil
-	case "web", "miniprogram", "minigame", "harmonyos":
-		return []addTargetSlice{{env: []string{"GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0"}, tags: targetTags(target)}}, nil
+	case "web", "miniprogram", "minigame":
+		return []addTargetSlice{{nativeTarget: target, env: []string{"GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0"}, tags: targetTags(target)}}, nil
+	case "harmonyos":
+		return []addTargetSlice{
+			{nativeTarget: "harmonyos_arm64", env: []string{"GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0"}, tags: targetTags(target)},
+			{nativeTarget: "harmonyos_x64", env: []string{"GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0"}, tags: targetTags(target)},
+		}, nil
 	case "ios", "tvos", "watchos":
 		goarch, _ := appleArch(runtime.GOARCH, arch == "simulator")
 		return []addTargetSlice{{nativeTarget: nativeTarget(target), env: []string{"GOOS=ios", "GOARCH=" + goarch, "CGO_ENABLED=1"}, tags: targetTags(target)}}, nil
 	case "android":
-		return []addTargetSlice{{env: []string{"GOOS=android", "GOARCH=" + goArch(arch), cgoEnvValue(cgoEnabled(target))}}}, nil
+		return []addTargetSlice{{nativeTarget: nativeTarget(target), env: []string{"GOOS=android", "GOARCH=" + goArch(arch), cgoEnvValue(cgoEnabled(target))}}}, nil
 	default:
 		// Fallback for a non-standard host OS when no nsgo.yaml exists.
 		if target == hostTarget() {
@@ -381,7 +386,7 @@ func (p *addPlan) inspectItem(ctx context.Context, overlay string, item *addItem
 					continue
 				}
 				addLicensePackageWith(moduleSources, pkg, false)
-				if err := scratch.addPackageNatives(pkg, sl.nativeTarget, targetSources); err != nil {
+				if err := scratch.addPackageNativesForTarget(pkg, sl.nativeTarget, targetSources); err != nil {
 					msg := err.Error()
 					if !seenErrors[msg] {
 						seenErrors[msg] = true

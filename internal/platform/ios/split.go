@@ -97,6 +97,9 @@ type splitView struct {
 	dirty, appeared, closed bool
 	// contained: the controller has its columns and is in a window, under the controller around it. The columns' stacks join their controllers only then: given columns that already have a navigation controller as a child, an iPad's split of three overflows the stack in -[UIViewController _popoverController], which calls itself for ever (#6741).
 	contained bool
+	// applying: NSGo changes what the split shows, not the user. displaced: the sidebar and content move the detail aside, as the split was displacedAt wide (fitColumns).
+	applying, displaced bool
+	displacedAt         float64
 }
 
 var (
@@ -583,7 +586,7 @@ func (sp *splitView) controllerForColumns() {
 	view.Send(selSetFrame, objc.Send[apple.CGRect](sp.holder, selBounds))
 	sp.holder.Send(selAddSubview, view)
 	sp.appliedOK, sp.appliedWidths, sp.shown, sp.compactSet, sp.appeared = false, [2][]float64{}, -1, true, false
-	sp.collapsed = false
+	sp.collapsed, sp.displaced = false, false
 	sp.restCompact()
 	for at := range sp.boxes {
 		sp.place(at)
@@ -726,6 +729,7 @@ func (sp *splitView) settle() {
 			sp.restCompact()
 		}
 		sp.applyVisibility()
+		sp.fitColumns()
 	}
 	sp.updateButton()
 	sp.report()
@@ -931,13 +935,33 @@ func (sp *splitView) applyVisibility() {
 	sp.applied, sp.appliedOK = request, true
 	c := sp.controller
 	visibility, triple := sp.requested, sp.triple
-	mode := splitDisplayMode(visibility, triple, objc.Send[int](c, sel("splitBehavior")))
+	behavior := objc.Send[int](c, sel("splitBehavior"))
+	restores := sp.displaced && visibility != splitAll
+	if restores {
+		behavior = splitBehaviorOverlay
+	}
+	mode := splitDisplayMode(visibility, triple, behavior)
 	sp.shown = visibility
-	apply := func() {
+	sp.animate(func() {
+		if restores {
+			sp.displace(false)
+		}
 		c.Send(sel("setPreferredDisplayMode:"), mode)
 		if !objc.Send[bool](c, sel("isCollapsed")) && splitVisibilityOf(objc.Send[int](c, sel("displayMode")), triple) != visibility {
 			showSplitColumns(c, visibility, triple)
 		}
+		sp.fitColumns()
+	})
+}
+
+// animate runs apply, which changes what the split shows, animated in a window.
+func (sp *splitView) animate(apply func()) {
+	c, change := sp.controller, apply
+	apply = func() {
+		was := sp.applying
+		sp.applying = true
+		change()
+		sp.applying = was
 	}
 	if c.Send(sel("viewIfLoaded")) == 0 || sp.holder.Send(sel("window")) == 0 || sp.s.motionReduced() {
 		apply()
@@ -946,6 +970,48 @@ func (sp *splitView) applyVisibility() {
 	block := objcblock.New(func(objc.Block) { apply() })
 	objc.ID(apple.Class("UIView")).Send(sel("animateWithDuration:animations:"), 0.3, block)
 	block.Release()
+}
+
+// needsDisplacing reports whether the split does not show the sidebar it was asked for because it has no room for it over the detail beside the content. Before iOS 26 UIKit shows the content alone there, unless the two move the detail aside.
+func (sp *splitView) needsDisplacing() bool {
+	return !hasGlass() && sp.triple && !sp.displaced && sp.displayed() != splitAll &&
+		!splitColumnsOverlay(objc.Send[apple.CGRect](sp.holder, selBounds).Size.Width, sp.widths)
+}
+
+// displaceDetail shows the sidebar and the content beside each other, the detail moved aside.
+func (sp *splitView) displaceDetail() {
+	sp.displace(true)
+	sp.controller.Send(sel("setPreferredDisplayMode:"), splitModeTwoDisplace)
+}
+
+// displace has the sidebar and content move the detail aside, or has UIKit choose how the columns show again.
+func (sp *splitView) displace(on bool) {
+	behavior := splitBehaviorAutomatic
+	if on {
+		behavior = splitBehaviorDisplace
+		sp.displacedAt = objc.Send[apple.CGRect](sp.holder, selBounds).Size.Width
+	}
+	sp.displaced = on
+	sp.controller.Send(sel("setPreferredSplitBehavior:"), behavior)
+}
+
+// fitColumns keeps the sidebar the split was asked for showing at any width (needsDisplacing). A split that gets another width has UIKit choose how again.
+func (sp *splitView) fitColumns() {
+	c := sp.controller
+	width := objc.Send[apple.CGRect](sp.holder, selBounds).Size.Width
+	if width <= 0 || sp.collapsed || sp.shown != splitAll || sp.holder.Send(sel("window")) == 0 || sp.displaced && width == sp.displacedAt {
+		return
+	}
+	was := sp.applying
+	sp.applying = true
+	defer func() { sp.applying = was }()
+	if sp.displaced {
+		sp.displace(false)
+		c.Send(sel("setPreferredDisplayMode:"), splitDisplayMode(splitAll, true, objc.Send[int](c, sel("splitBehavior"))))
+	}
+	if sp.needsDisplacing() {
+		sp.displaceDetail()
+	}
 }
 
 // showSplitColumns shows the columns visibility shows and hides the
@@ -968,14 +1034,42 @@ func showSplitColumns(c objc.ID, visibility int, triple bool) {
 // displayModeChanged reports what the expanded split is about to show,
 // unless it is the app's visibility.
 func (sp *splitView) displayModeChanged(mode int) {
-	// Collapsing changes the mode too, which is no column the user showed.
-	if sp.collapsed || objc.Send[bool](sp.controller, sel("isCollapsed")) || sp.compact || !sp.appeared {
-		return
-	}
 	shown := splitVisibilityOf(mode, sp.triple)
-	if shown < 0 || shown == sp.shown {
+	if shown < 0 || !sp.userMayShow(shown) {
 		return
 	}
+	if hasGlass() {
+		sp.userShows(shown)
+		return
+	}
+	if sp.applying {
+		return
+	}
+	// Before iOS 26 UIKit hides the sidebar as the window starts to turn, which is no column the user hid, and shows it again once it has turned.
+	width := sp.windowWidth()
+	apple.OnMain(func() {
+		if !sp.closed && sp.controller != 0 && sp.userMayShow(shown) && sp.windowWidth() == width {
+			sp.userShows(shown)
+		}
+	})
+}
+
+// userMayShow reports whether showing visibility shown can be the user's doing. Collapsing changes the mode too, which is no column the user showed.
+func (sp *splitView) userMayShow(shown int) bool {
+	return shown != sp.shown && !sp.collapsed && !objc.Send[bool](sp.controller, sel("isCollapsed")) && !sp.compact && sp.appeared
+}
+
+// windowWidth is the width of the window the split is in, 0 outside one.
+func (sp *splitView) windowWidth() float64 {
+	window := sp.holder.Send(sel("window"))
+	if window == 0 {
+		return 0
+	}
+	return objc.Send[apple.CGRect](window, selBounds).Size.Width
+}
+
+// userShows reports that the user or the system shows visibility shown.
+func (sp *splitView) userShows(shown int) {
 	sp.shown = shown
 	sp.updateButtonAfter()
 	if shown == sp.requested {
@@ -1113,7 +1207,7 @@ func (sp *splitView) updateButton() {
 		return
 	}
 	first := splitDetailOnly + 1
-	switch splitVisibilityOf(objc.Send[int](sp.controller, sel("displayMode")), sp.triple) {
+	switch sp.visibility() {
 	case splitAll:
 		first = 0
 	case splitDouble:
@@ -1165,7 +1259,23 @@ func (sp *splitView) buttonItem(v *view) objc.ID {
 
 // sidebarShown reports whether the expanded split shows its sidebar.
 func (sp *splitView) sidebarShown() bool {
-	return sp.controller != 0 && splitVisibilityOf(objc.Send[int](sp.controller, sel("displayMode")), sp.triple) == splitAll
+	return sp.controller != 0 && sp.visibility() == splitAll
+}
+
+// displayed is the visibility UIKit's display mode shows now.
+func (sp *splitView) displayed() int {
+	return splitVisibilityOf(objc.Send[int](sp.controller, sel("displayMode")), sp.triple)
+}
+
+// visibility is displayed, or before iOS 26 the visibility the split is on its way to: the display mode follows only as the columns rest there, which UIKit tells nobody.
+func (sp *splitView) visibility() int {
+	switch {
+	case hasGlass() || sp.shown < 0:
+		return sp.displayed()
+	case sp.shown == splitDouble && !sp.triple:
+		return splitAll
+	}
+	return sp.shown
 }
 
 // labelItem says what the sidebar button does now.
@@ -1186,10 +1296,21 @@ func (sp *splitView) toggleSidebar() {
 	if sp.controller == 0 {
 		return
 	}
-	if sp.sidebarShown() {
+	switch {
+	case sp.displaced:
+		sp.animate(func() {
+			sp.displace(false)
+			sp.controller.Send(sel("setPreferredDisplayMode:"), splitModeOneOver)
+		})
+		sp.userShows(splitDouble)
+	case sp.sidebarShown():
 		sp.controller.Send(sel("hideColumn:"), splitColumnPrimary)
-	} else {
+	default:
 		sp.controller.Send(sel("showColumn:"), splitColumnPrimary)
+		if sp.needsDisplacing() {
+			sp.animate(sp.displaceDetail)
+			sp.userShows(splitAll)
+		}
 	}
 	sp.updateButtonAfter()
 }

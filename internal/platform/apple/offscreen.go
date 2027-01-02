@@ -179,9 +179,20 @@ func offscreenDecoded(src driver.ImageSource, r request) decoded {
 // background, returning 0 when d has no operations or the size is invalid. The
 // caller must call Release on a non-zero result.
 func RasterizeDrawing(d *driver.Drawing, width, height, scale float64) uintptr {
+	return RasterizeDrawingAlpha(d, width, height, scale, 1)
+}
+
+// RasterizeDrawingAlpha is RasterizeDrawing with the whole drawing composited
+// at alpha in (0, 1], using a transparency layer when alpha < 1 so overlapping
+// shapes keep their relative opacity instead of bleeding through each other.
+func RasterizeDrawingAlpha(d *driver.Drawing, width, height, scale, alpha float64) uintptr {
 	if d == nil || len(d.Ops) == 0 || width <= 0 || height <= 0 ||
-		math.IsNaN(width) || math.IsNaN(height) || math.IsInf(width, 0) || math.IsInf(height, 0) {
+		math.IsNaN(width) || math.IsNaN(height) || math.IsInf(width, 0) || math.IsInf(height, 0) ||
+		alpha <= 0 || math.IsNaN(alpha) {
 		return 0
+	}
+	if alpha > 1 {
+		alpha = 1
 	}
 	// A menu's icon can be the first thing an app draws.
 	ensureCanvas()
@@ -207,8 +218,15 @@ func RasterizeDrawing(d *driver.Drawing, width, height, scale float64) uintptr {
 	// Top down in logical points; the bitmap context's base space points up.
 	cgContextTranslateCTM(ctx, 0, float64(ph))
 	cgContextScaleCTM(ctx, float64(pw)/width, -float64(ph)/height)
+	if alpha < 1 {
+		cgContextSetAlpha(ctx, alpha)
+		cgContextBeginTransparency(ctx, 0)
+	}
 	p := newPlayer(ctx, d, d.Ops, driver.CanvasSplit{}, CanvasHost{Ratio: scale, BaseUp: true, shadowScale: scale})
 	p.run()
+	if alpha < 1 {
+		cgContextEndTransparency(ctx)
+	}
 	img := cgBitmapContextCreateImage(ctx)
 	Release(ctx)
 	return img

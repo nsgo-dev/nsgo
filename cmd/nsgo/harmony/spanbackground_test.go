@@ -28,6 +28,7 @@ func TestSpanBackgroundGeometry(t *testing.T) {
 		{"zigzag mid-segment linear interpolation", `(() => { const pts = paint.zigzagPoints(0, 2, 10, 1); return pts.length === 3 && pts[1].x === 1 && pts[1].y === 9 && pts[2].x === 2 && pts[2].y === 10; })()`},
 		{"underline top offset and thickness", `paint.decorationThickness(0.75, 14) === 0.75 && paint.decorationThickness(0, 28) === 2 && paint.underlineTopOffset(14, 1, 3, paint.DEC_STYLE_ZIGZAG, undefined) === 5 && paint.underlineTopOffset(14, 1, 3, paint.DEC_STYLE_ZIGZAG, 2.5) === 2.5`},
 		{"wavy segments and dashes", `paint.wavySegments(0, 5, 10, 1).every((s) => s.cx <= 5 && s.x <= 5) && paint.decorationDashes(26, 2).dash === 6 && paint.decorationDashes(26, 2).gap > 0`},
+		{"positioned tab run metrics", `(() => { const m = paint.positionedRunMetrics(40, 12, 25, 20, 10); return m.left === 40 && m.top === 12 && m.right === 65 && m.bottom === 32 && m.baseline === 25 && m.descent === 7; })()`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			vm := jsvm.New()

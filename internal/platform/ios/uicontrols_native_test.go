@@ -1,4 +1,4 @@
-//go:build ios && nsgotest
+//go:build ios && !tvos && nsgotest
 
 package ios_test
 
@@ -16,6 +16,9 @@ import (
 
 // TestSystemButtonIsUIKits checks that a core.SystemButton is a UIButton that measures to its own size, follows its props and reports a tap, and that one with a menu opens UIKit's, whose choice comes back.
 func TestSystemButtonIsUIKits(t *testing.T) {
+	if ios.OnTVForTest() {
+		t.Skip("tvOS does not use iOS UIKit system controls")
+	}
 	var busy, off *core.Signal[bool]
 	var title *core.Signal[string]
 	presses, chosen := 0, ""
@@ -78,6 +81,9 @@ func TestSystemButtonIsUIKits(t *testing.T) {
 
 // TestSystemButtonDetails checks that UIKit's button shows the SF Symbol asked for and the icon in place of one the system does not know, that a large prominent one's title is semibold, and that a flush one ends where it does.
 func TestSystemButtonDetails(t *testing.T) {
+	if ios.OnTVForTest() {
+		t.Skip("tvOS does not use iOS UIKit system controls")
+	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		menu := func() []core.MenuItem { return []core.MenuItem{{Label: "main", OnSelect: func() {}}} }
 		return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(80), Gap: 20, AlignItems: core.AlignStart}, Children: []core.Node{
@@ -129,6 +135,9 @@ func TestSystemButtonDetails(t *testing.T) {
 
 // TestSystemSegmentedAndProgressAreUIKits checks that core.SystemSegmented and core.SystemProgress are UIKit's controls and follow what the app says.
 func TestSystemSegmentedAndProgressAreUIKits(t *testing.T) {
+	if ios.OnTVForTest() {
+		t.Skip("tvOS does not use iOS UIKit system controls")
+	}
 	var at *core.Signal[int]
 	var short *core.Signal[bool]
 	var done *core.Signal[float64]
@@ -166,8 +175,11 @@ func TestSystemSegmentedAndProgressAreUIKits(t *testing.T) {
 
 // TestHeaderSymbolsStandForSystemButtons checks that a header's symbols press the system's buttons they stand for, open their menus and are disabled with them.
 func TestHeaderSymbolsStandForSystemButtons(t *testing.T) {
+	if ios.OnTVForTest() {
+		t.Skip("tvOS does not use iOS UIKit system controls")
+	}
 	var wrap, off *core.Signal[bool]
-	shares := 0
+	shares, choices := 0, 0
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		wrap, off = core.NewSignal(cx, false), core.NewSignal(cx, false)
 		return core.Stack{Style: core.Style{FlexGrow: 1}, Children: []core.Node{core.Screen{Title: "Log", TestID: "log",
@@ -176,12 +188,12 @@ func TestHeaderSymbolsStandForSystemButtons(t *testing.T) {
 			}},
 			HeaderRight: core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
 				core.SystemButton{Text: "Share", TestID: "share", Disabled: off.Get, OnPress: func() { shares++ }},
-				core.SystemButton{Text: "More", Menu: func() []core.MenuItem {
+				core.SystemButton{Text: "More", TestID: "more", Menu: func() []core.MenuItem {
 					label := "Wrap"
 					if wrap.Get() {
 						label = "Unwrap"
 					}
-					return []core.MenuItem{{Label: label, OnSelect: func() {}}}
+					return []core.MenuItem{{Label: label, OnSelect: func() { choices++ }}}
 				}},
 			}}}}}
 	})
@@ -198,6 +210,19 @@ func TestHeaderSymbolsStandForSystemButtons(t *testing.T) {
 	// A test presses the system's button by the app's it stands for.
 	app.Press("id:share")
 	app.WaitUntil(5*time.Second, func() bool { return shares == 2 })
+	for want, choose := range []bool{false, true} {
+		app.Press("id:more")
+		app.WaitUntil(5*time.Second, func() bool { return slices.Contains(ios.ShownMenuLabelsForTest(), "Wrap") })
+		if choose {
+			app.ChoosePopup("Wrap")
+		} else {
+			app.ClosePopup()
+		}
+		app.WaitUntil(5*time.Second, func() bool { return len(ios.ShownMenuLabelsForTest()) == 0 })
+		if choices != want {
+			t.Fatalf("choosing = %v, got %d actions", choose, choices)
+		}
+	}
 	app.Post(func() { wrap.Set(true); off.Set(true) })
 	app.WaitUntil(5*time.Second, shows(false, "Unwrap"))
 }
@@ -209,6 +234,10 @@ func TestHeaderButtonsStandAtTheMargin(t *testing.T) { testHeaderButtons(t, fals
 func TestHeaderButtonsKeepTheirRoomInGlass(t *testing.T) { testHeaderButtons(t, true) }
 
 func testHeaderButtons(t *testing.T, glass bool) {
+	t.Helper()
+	if ios.OnTVForTest() {
+		t.Skip("tvOS does not use iOS UIKit system controls")
+	}
 	ios.SetBarGlassForTest(t, glass)
 	var before *core.Signal[bool]
 	na := startNav(t, func(cx *core.Scope, _ string, p *base.NavPage) {

@@ -4,7 +4,6 @@ package apple
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"math"
 	"math/bits"
@@ -22,6 +21,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/msl"
+	"github.com/nsgo-dev/nsgo/internal/sysdigest"
 )
 
 // Hot Metal render command encoder selectors cached once so draws and bind
@@ -405,6 +405,7 @@ func resolveAppleGPUSurface(cfg driver.GPUViewConfig) (driver.GPUTextureFormat, 
 	}
 	switch cfg.ColorSpace {
 	case driver.GPUColorSpaceExtendedLinearSRGB:
+		// 1.0 is always the display's SDR white here, as EDR values are relative to it (GPUEvent.SDRWhiteScale).
 		if cgExtendedLinearSRGB != 0 {
 			return driver.GPUFormatRGBA16Float, driver.GPUColorSpaceExtendedLinearSRGB, cgExtendedLinearSRGB, true
 		}
@@ -546,7 +547,7 @@ func (r *gpuRender) readyEvent(width, height int) *driver.GPUEvent {
 	if dev != 0 {
 		defer dev.Send(selRelease)
 	}
-	ev := &driver.GPUEvent{Kind: driver.GPUEventDeviceReady, Generation: gen, Width: width, Height: height, SurfaceFormat: r.format, SurfaceColorSpace: r.colorSpace}
+	ev := &driver.GPUEvent{Kind: driver.GPUEventDeviceReady, Generation: gen, Width: width, Height: height, SurfaceFormat: r.format, SurfaceColorSpace: r.colorSpace, SDRWhiteScale: 1}
 	ev.Limits = driver.DefaultGPULimits()
 	ev.Limits.MaxTextureDimension2D = 8192
 	ev.Limits.MaxTextureDimension3D = 2048
@@ -1563,7 +1564,7 @@ func gpuGetMetalLibrary(dev objc.ID, devGen uint64, source string, preciseMath b
 	if dev == 0 {
 		return 0, fmt.Errorf("no active Metal device")
 	}
-	key := mtlLibCacheKey{hash: sha256.Sum256([]byte(source)), preciseMath: preciseMath}
+	key := mtlLibCacheKey{hash: sysdigest.Sum256([]byte(source)), preciseMath: preciseMath}
 	mtlLibCacheMu.Lock()
 	if mtlLibCacheDev != dev || mtlLibCacheGen != devGen {
 		for k, lib := range mtlLibCache {
@@ -2044,7 +2045,7 @@ func (r *gpuRender) run(frame driver.GPUFrame) {
 			f.sampleBuf = r.acquireSampleBuffer(timedCount * mtlTimestampSamplesPerPass)
 		}
 	}
-	f.compilePipelines(frame.Ops)
+	f.compilePipelines(frame.Ops, frame.Passes)
 	for i := range frame.Ops {
 		r.op(f, &frame.Ops[i])
 	}

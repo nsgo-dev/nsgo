@@ -403,3 +403,45 @@ func TestTabBarIconColorUpdatesInPlace(t *testing.T) {
 		}
 	})
 }
+
+// TestTabBarStacksTitlesInNarrowColumn narrows and widens the bar in a window of the regular size class, as a column of an iPad does: titles stand under their icons only while they do not fit beside them.
+func TestTabBarStacksTitlesInNarrowColumn(t *testing.T) {
+	window := waitForKeyWindow(t)
+	onMainSync(func() {
+		if !objc.Send[bool](window, sel("respondsToSelector:"), sel("traitOverrides")) {
+			t.Skip("views override traits since iOS 17")
+		}
+		host := objc.ID(apple.Class("UIView")).Send(selNew)
+		defer host.Send(selRelease)
+		host.Send(sel("traitOverrides")).Send(sel("setHorizontalSizeClass:"), sizeClassRegular)
+		window.Send(selAddSubview, host)
+		defer host.Send(selRemoveFromSuperview)
+		bar := newTabBar(driver.NewNativeContext(func(string, any) {}, func(driver.Size) {})).(*tabBar)
+		defer bar.Close()
+		items := func(titles ...string) []any {
+			list := make([]any, len(titles))
+			for i, title := range titles {
+				list[i] = map[string]any{"title": title, "icon": "house"}
+			}
+			return list
+		}
+		bar.SetProp("items", items("Team", "Activity", "Workspaces", "Hosts"))
+		host.Send(selAddSubview, bar.container)
+		defer bar.container.Send(selRemoveFromSuperview)
+		check := func(step string, width float64, want int) {
+			t.Helper()
+			host.Send(selSetFrame, apple.Rect(0, 0, width, 83))
+			bar.container.Send(selSetFrame, apple.Rect(0, 0, width, 83))
+			window.Send(sel("layoutIfNeeded"))
+			if got := objc.Send[int](bar.bar.Send(sel("traitCollection")), sel("horizontalSizeClass")); got != want {
+				t.Errorf("%s: size class of a bar of %v points = %d, want %d", step, width, got, want)
+			}
+		}
+		check("wide", 834, sizeClassRegular)
+		check("narrowed", 240, sizeClassCompact)
+		check("widened", 834, sizeClassRegular)
+		check("narrowed again", 240, sizeClassCompact)
+		bar.SetProp("items", items("Team", "Hosts"))
+		check("fewer tabs", 240, sizeClassRegular)
+	})
+}

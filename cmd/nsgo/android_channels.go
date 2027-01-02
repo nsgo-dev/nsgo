@@ -96,7 +96,7 @@ func releaseAndroidChannels(ctx context.Context, p *project, dir, target, goarch
 }
 
 func buildAndroidChannelAPKs(ctx context.Context, p *project, dir, goarch string, channels []string) (map[string]string, error) {
-	files, err := androidRuntimeFiles(p)
+	files, err := androidRuntimeFiles(ctx, p)
 	if err != nil {
 		return nil, err
 	}
@@ -113,6 +113,10 @@ func buildAndroidChannelAPKs(ctx context.Context, p *project, dir, goarch string
 	if err != nil {
 		return nil, err
 	}
+	natives, err := p.androidNativeLibraries(ctx, "android_"+goArchName(goarch), abi, ghostty)
+	if err != nil {
+		return nil, err
+	}
 	libraries, err := androidLibraries(ctx, p, goarch, app)
 	if err != nil {
 		return nil, err
@@ -121,6 +125,7 @@ func buildAndroidChannelAPKs(ctx context.Context, p *project, dir, goarch string
 	if ghostty.Data != nil {
 		files = append(files, ghostty)
 	}
+	files = append(files, natives...)
 	return writeAndroidChannelAPKs(ctx, p, dir, files, libraries, channels)
 }
 
@@ -277,6 +282,7 @@ func androidBaseManifest(p *project, libraries []string, hostConfig string) (apk
 		VersionName:             p.Version,
 		URLSchemes:              p.URLSchemes,
 		AppLinks:                p.AppLinks,
+		FileTypes:               p.androidFileTypes(),
 		Shortcuts:               shortcuts,
 		ShareTypes:              p.Android.ShareTypes,
 		VersionCode:             p.VersionCode(),

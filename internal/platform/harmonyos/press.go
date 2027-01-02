@@ -27,6 +27,9 @@ type touchInput struct {
 	send  func(driver.Event)
 	// refresh reports a pull past scroll view id's top.
 	refresh func(id driver.NodeID)
+	// dismissKeyboard dismisses the software keyboard when a tap in a scroll
+	// view calls for it (KeyboardShouldPersistTaps).
+	dismissKeyboard func()
 	// now is the time of the module's clock, and after runs f once d passed, unless stopped first.
 	now   func() time.Duration
 	after func(d time.Duration, f func()) (stop func())
@@ -38,6 +41,14 @@ type touchInput struct {
 	clicks driver.PointerClickTracker
 	press  *pressing
 	pull   *pulling
+	// tap tracks a single finger down on any view (pressable or not) so taps
+	// inside scroll views can apply KeyboardShouldPersistTaps on release.
+	tapActive bool
+	tapFinger int
+	tapLeaf   *touchNode
+	tapStart  driver.Point
+	tapMoved  bool
+	tapLonged bool
 	// blocking is the view that keeps its touches while scroll views scroll, 0 for none: a responder (driver.ItemBlockNative), or one a finger held.
 	blocking driver.NodeID
 	// holds stop the waits for a finger, down at holdFrom, to rest on a view for its HoldDelay, which is blocking from then on.
@@ -110,6 +121,7 @@ func (in *touchInput) touch(ev driver.Event) {
 			in.cancelPress()
 			in.cancelHolds()
 			in.pull = nil
+			in.tapActive, in.tapLeaf = false, nil
 			return
 		}
 		if in.stopsGlide(in.down[0].leaf) {
@@ -194,7 +206,7 @@ func (in *touchInput) begin(f *fingerDown, ev driver.Event) {
 		if n.kind != driver.KindScroll || n.horizontal {
 			continue
 		}
-		if n.offset.Y > 1 {
+		if n.offset.Y > -n.contentInset().Top+1 {
 			break
 		}
 		if n.refreshable {
@@ -205,8 +217,15 @@ func (in *touchInput) begin(f *fingerDown, ev driver.Event) {
 	in.cancelPress()
 	count := uint32(in.clicks.Down(driver.MouseButtonLeft, at, ev.Time))
 	if in.stopsGlide(f.leaf) {
+		in.tapActive, in.tapLeaf = false, nil
 		return
 	}
+	in.tapActive = true
+	in.tapFinger = f.touch.ID
+	in.tapLeaf = f.leaf
+	in.tapStart = at
+	in.tapMoved = false
+	in.tapLonged = false
 	v := in.scene.pressable(f.leaf, at)
 	if v == nil {
 		return
@@ -229,6 +248,9 @@ func (in *touchInput) begin(f *fingerDown, ev driver.Event) {
 				return
 			}
 			p.longed = true
+			if in.tapActive && in.tapFinger == p.finger {
+				in.tapLonged = true
+			}
 			if v.viewProps().TouchResponder {
 				// A view that may claim the touch as it moves on, as a text's sweep does, has it from here: its claim comes from the engine after the move, by when a scroll view may have taken the finger.
 				in.blocking = v.id
@@ -260,8 +282,14 @@ func (in *touchInput) moved(t driver.Touch) {
 		dx, dy := t.PagePosition.X-u.from.X, t.PagePosition.Y-u.from.Y
 		if in.blocking == 0 && !u.view.deleted && !u.view.refreshing && dy >= u.view.refreshAt && dy > max(dx, -dx) {
 			in.pull = nil
+			in.tapActive, in.tapLeaf = false, nil
 			in.cancelPress()
 			in.refresh(u.view.id)
+		}
+	}
+	if in.tapActive && in.tapFinger == t.ID && !in.tapMoved {
+		if math.Hypot(float64(t.PagePosition.X-in.tapStart.X), float64(t.PagePosition.Y-in.tapStart.Y)) > moveSlop {
+			in.tapMoved = true
 		}
 	}
 	p := in.press
@@ -279,6 +307,17 @@ func (in *touchInput) moved(t driver.Touch) {
 }
 
 func (in *touchInput) end(t driver.Touch, phase driver.GesturePhase) {
+	wasTaken := false
+	if f := in.finger(t.ID); f != nil {
+		wasTaken = f.taken
+	}
+	var tapLeaf *touchNode
+	if in.tapActive && in.tapFinger == t.ID {
+		if phase == driver.GestureEnded && !in.tapMoved && !in.tapLonged && !wasTaken && in.tapLeaf != nil && !in.tapLeaf.deleted {
+			tapLeaf = in.tapLeaf
+		}
+		in.tapActive, in.tapLeaf = false, nil
+	}
 	in.down = slices.DeleteFunc(in.down, func(f *fingerDown) bool { return f.touch.ID == t.ID })
 	in.lifted, in.tapped = in.now(), true
 	in.cancelHolds()
@@ -290,11 +329,15 @@ func (in *touchInput) end(t driver.Touch, phase driver.GesturePhase) {
 		in.pull = nil
 	}
 	p := in.press
-	if p == nil || p.finger != t.ID {
-		return
+	if p != nil && p.finger == t.ID {
+		in.cancelPress()
+	} else {
+		p = nil
 	}
-	in.cancelPress()
-	if phase == driver.GestureCancelled || p.longed || p.view.deleted {
+	if tapLeaf != nil && shouldDismissKeyboardOnTap(tapLeaf) && in.dismissKeyboard != nil {
+		in.dismissKeyboard()
+	}
+	if p == nil || phase == driver.GestureCancelled || p.longed || p.view.deleted {
 		return
 	}
 	if in.scene.reaches(p.view, t.PagePosition) {
@@ -347,6 +390,9 @@ func (in *touchInput) take(its func(*fingerDown) bool) {
 		t.Changed = its(f)
 		if t.Changed && in.press != nil && in.press.finger == t.ID {
 			in.cancelPress()
+		}
+		if t.Changed && in.tapActive && in.tapFinger == t.ID {
+			in.tapActive, in.tapLeaf = false, nil
 		}
 		took = took || t.Changed
 		ev.Touches = append(ev.Touches, t)
@@ -448,8 +494,9 @@ func (n *touchNode) scrolls(horizontal bool) bool {
 		if n.kind != driver.KindScroll || n.zoom <= 1 && n.horizontal != horizontal {
 			continue
 		}
-		if n.zoom > 1 || horizontal && n.content.Width > n.frame.Size.Width ||
-			!horizontal && (n.refreshable || n.content.Height > n.frame.Size.Height) {
+		in := n.contentInset()
+		if n.zoom > 1 || horizontal && n.content.Width+in.Left+in.Right > n.frame.Size.Width ||
+			!horizontal && (n.refreshable || n.content.Height+in.Top+in.Bottom > n.frame.Size.Height) {
 			return true
 		}
 	}

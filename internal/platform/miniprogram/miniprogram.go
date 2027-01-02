@@ -293,11 +293,11 @@ func (s *surface) event(args []js.Value) {
 		m.touch(id, arg(2).Int(), phase, fingers(arg(4)), fingers(arg(5)),
 			time.Duration(arg(6).Float()*float64(time.Millisecond)))
 	case "scroll":
-		m.scrolled(id, pt(2))
+		m.nativeScrolled(id, pt(2))
 	case "dragstart":
 		m.scrollPhase(id, driver.EventScrollDragStart)
 	case "dragend":
-		m.scrollPhase(id, driver.EventScrollDragEnd)
+		m.scrollDragEnd(id, pt(2))
 	case "scrollend":
 		m.scrollPhase(id, driver.EventScrollEnd)
 	case "refresh":
@@ -362,7 +362,12 @@ func (s *surface) event(args []js.Value) {
 		}
 		s.engine.SetEnvironment(s.env)
 	case "alert":
-		s.m.answerAlert(uint32(arg(2).Int()), arg(3).Int())
+		var text string
+		var shown bool
+		if len(args) > 4 && arg(4).Type() == js.TypeString {
+			text, shown = arg(4).String(), true
+		}
+		s.m.answerAlert(uint32(arg(2).Int()), arg(3).Int(), text, shown)
 	}
 }
 

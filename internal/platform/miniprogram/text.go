@@ -377,12 +377,13 @@ func (e *TextEngine) width(st *runStyle, text string) driver.Points {
 	return w + st.letterSpacing*driver.Points(utf8.RuneCountInString(text))
 }
 
-// segment is a stretch of a piece in one style, or an attachment.
+// segment is a stretch of a piece in one style, a tab, or an attachment.
 type segment struct {
 	start, end int // bytes of the text
 	style      int
 	width      driver.Points
-	attachment int // its index, or -1
+	attachment int  // its index, or -1
+	tab        bool // a single '\t' whose width depends on its x on the line
 }
 
 // piece is what no line breaks inside: a word with its trailing spaces,
@@ -393,6 +394,8 @@ type piece struct {
 	// trimmed leaves the trailing spaces out: a line's end does not
 	// count them.
 	trimmed driver.Points
+	// blank reports whether the piece holds only white space (spaces or tabs).
+	blank bool
 }
 
 // prepared is a text shaped for measuring.
@@ -400,6 +403,10 @@ type prepared struct {
 	e      *TextEngine
 	t      driver.AttributedText
 	styles []runStyle
+	// tabStop is eight spaces of the text's own font (letter spacing
+	// included), matching CSS's default tab-size: 8. Zero when the text
+	// has no tabs or when its spaced width is non-positive.
+	tabStop driver.Points
 	// paragraphs are the text split at line breaks, each its pieces.
 	paragraphs [][]piece
 	// starts are the paragraphs' byte offsets.
@@ -412,12 +419,70 @@ type prepared struct {
 	attachmentAt map[int]int
 }
 
+// tabWidth returns how far a tab starting at x from the line's leading edge
+// advances to reach the next tab stop.
+func (p *prepared) tabWidth(x driver.Points) driver.Points {
+	if p.tabStop <= 0 {
+		return 0
+	}
+	stop := driver.Points((math.Floor(float64(x)/float64(p.tabStop)+1e-6) + 1) * float64(p.tabStop))
+	return stop - x
+}
+
+// finishPiece computes pc.width (for fixed-width segments), pc.trimmed and
+// pc.blank from pc.segments. Trailing whitespace across segments (including
+// tabs) is excluded from trimmed.
+func (p *prepared) finishPiece(pc *piece) {
+	pc.width = 0
+	pc.trimmed = 0
+	pc.blank = true
+	lastVisible := -1
+	for k := len(pc.segments) - 1; k >= 0; k-- {
+		sg := &pc.segments[k]
+		if sg.attachment >= 0 {
+			lastVisible = k
+			break
+		}
+		if sg.tab {
+			continue
+		}
+		if strings.TrimRightFunc(p.t.Text[sg.start:sg.end], unicode.IsSpace) != "" {
+			lastVisible = k
+			break
+		}
+	}
+	if lastVisible >= 0 {
+		pc.blank = false
+	}
+	for k := range pc.segments {
+		sg := &pc.segments[k]
+		if sg.attachment < 0 && !sg.tab && sg.width == 0 && sg.end > sg.start {
+			sg.width = p.e.width(&p.styles[sg.style], p.t.Text[sg.start:sg.end])
+		}
+		if k < lastVisible {
+			pc.trimmed += sg.width
+		} else if k == lastVisible {
+			if sg.attachment >= 0 {
+				pc.trimmed += sg.width
+			} else {
+				pc.trimmed += p.e.width(&p.styles[sg.style], strings.TrimRightFunc(p.t.Text[sg.start:sg.end], unicode.IsSpace))
+			}
+		}
+		pc.width += sg.width
+	}
+}
+
 // Prepare implements driver.TextEngine.
 func (e *TextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
 	p := &prepared{e: e, t: *t}
 	// The text's style, then the spans' that differ: spans of one look,
 	// as a link in the text's, share it and their runs join.
 	p.styles = append(p.styles, e.newRunStyle(t.Style))
+	if strings.IndexByte(t.Text, '\t') >= 0 {
+		if stop := e.width(&p.styles[0], "        "); stop > 0 {
+			p.tabStop = stop
+		}
+	}
 	spanStyle := make([]int, len(t.Spans))
 	for k, sp := range t.Spans {
 		st := e.newRunStyle(sp.Style)
@@ -460,25 +525,16 @@ func (e *TextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
 				if k, ok := attachmentAt[at]; ok && r == driver.AttachmentRune {
 					pc.segments = append(pc.segments, segment{start: at, end: at + n, style: st,
 						width: t.Attachments[k].Size.Width, attachment: k})
-				} else if last := len(pc.segments) - 1; last >= 0 && pc.segments[last].style == st && pc.segments[last].attachment < 0 {
+				} else if r == '\t' {
+					pc.segments = append(pc.segments, segment{start: at, end: at + n, style: st, attachment: -1, tab: true})
+				} else if last := len(pc.segments) - 1; last >= 0 && pc.segments[last].style == st && pc.segments[last].attachment < 0 && !pc.segments[last].tab {
 					pc.segments[last].end = at + n
 				} else {
 					pc.segments = append(pc.segments, segment{start: at, end: at + n, style: st, attachment: -1})
 				}
 				i += n
 			}
-			for k := range pc.segments {
-				sg := &pc.segments[k]
-				if sg.attachment < 0 {
-					sg.width = e.width(&p.styles[sg.style], t.Text[sg.start:sg.end])
-				}
-				w := sg.width
-				if k == len(pc.segments)-1 && sg.attachment < 0 {
-					w = e.width(&p.styles[sg.style], strings.TrimRightFunc(t.Text[sg.start:sg.end], unicode.IsSpace))
-				}
-				pc.trimmed = pc.width + w
-				pc.width += sg.width
-			}
+			p.finishPiece(&pc)
 			pieces = append(pieces, pc)
 		}
 		p.paragraphs = append(p.paragraphs, pieces)
@@ -562,11 +618,11 @@ func (p *prepared) lines(maxWidth driver.Points) []line {
 					if len(ln.segments) > 0 {
 						push()
 					}
-					ln.add(part)
+					ln.add(p, part)
 				}
 				continue
 			}
-			ln.add(pc)
+			ln.add(p, pc)
 		}
 		out = append(out, ln)
 	}
@@ -582,16 +638,23 @@ func (p *prepared) limitLines(out []line) []line {
 	return out
 }
 
-func (ln *line) add(pc piece) {
+func (ln *line) add(p *prepared, pc piece) {
 	if len(pc.segments) == 0 {
 		return
 	}
 	if len(ln.segments) == 0 {
 		ln.start = pc.segments[0].start
 	}
-	ln.segments = append(ln.segments, pc.segments...)
-	ln.trimmed = ln.width + pc.trimmed
-	ln.width += pc.width
+	if !pc.blank {
+		ln.trimmed = ln.width + pc.trimmed
+	}
+	for _, sg := range pc.segments {
+		if sg.tab {
+			sg.width = p.tabWidth(ln.lead + ln.width)
+		}
+		ln.segments = append(ln.segments, sg)
+		ln.width += sg.width
+	}
 	ln.end = pc.segments[len(pc.segments)-1].end
 }
 
@@ -606,14 +669,23 @@ func (p *prepared) split(pc piece, first, maxWidth driver.Points) []piece {
 		}
 		return maxWidth
 	}
+	flush := func() {
+		if len(cur.segments) > 0 {
+			p.finishPiece(&cur)
+			out, cur = append(out, cur), piece{}
+		}
+	}
 	for _, sg := range pc.segments {
 		if sg.attachment >= 0 {
 			if len(cur.segments) > 0 && cur.width+sg.width > room() {
-				out, cur = append(out, cur), piece{}
+				flush()
 			}
 			cur.segments = append(cur.segments, sg)
 			cur.width += sg.width
-			cur.trimmed = cur.width
+			continue
+		}
+		if sg.tab {
+			cur.segments = append(cur.segments, sg)
 			continue
 		}
 		st := &p.styles[sg.style]
@@ -621,22 +693,19 @@ func (p *prepared) split(pc piece, first, maxWidth driver.Points) []piece {
 			_, n := utf8.DecodeRuneInString(p.t.Text[i:])
 			w := p.e.width(st, p.t.Text[i:i+n])
 			if len(cur.segments) > 0 && cur.width+w > room()+0.01 {
-				out, cur = append(out, cur), piece{}
+				flush()
 			}
-			if last := len(cur.segments) - 1; last >= 0 && cur.segments[last].style == sg.style && cur.segments[last].attachment < 0 {
+			if last := len(cur.segments) - 1; last >= 0 && cur.segments[last].style == sg.style && cur.segments[last].attachment < 0 && !cur.segments[last].tab {
 				cur.segments[last].end = i + n
 				cur.segments[last].width += w
 			} else {
 				cur.segments = append(cur.segments, segment{start: i, end: i + n, style: sg.style, width: w, attachment: -1})
 			}
 			cur.width += w
-			cur.trimmed = cur.width
 			i += n
 		}
 	}
-	if len(cur.segments) > 0 {
-		out = append(out, cur)
-	}
+	flush()
 	return out
 }
 
@@ -768,6 +837,8 @@ func (p *prepared) Layout(size driver.Size) driver.TextLayout {
 		}
 		placed[i] = laid{x, h, base}
 		cx := x
+		lineRunStart := len(l.runs)
+		canMerge := false
 		for _, sg := range ln.segments {
 			st := &p.styles[sg.style]
 			if sg.attachment >= 0 {
@@ -775,27 +846,35 @@ func (p *prepared) Layout(size driver.Size) driver.TextLayout {
 				top := y + base - a.Ascent(p.extent(st))
 				l.boxes[sg.attachment] = attachmentBox{box: driver.Bounds{Origin: driver.Point{X: cx, Y: top}, Size: a.Size}, shown: true}
 				cx += sg.width
+				canMerge = false
 				continue
 			}
 			p.backgrounds(l, sg, st, i, cx, y+base, x+ln.trimmed)
-			if st.hidden {
+			if sg.tab || st.hidden {
 				cx += sg.width
+				canMerge = false
 				continue
 			}
 			text := ellipsis
 			if sg.start >= 0 {
 				text = p.t.Text[sg.start:sg.end]
 			}
-			if n := len(l.runs) - 1; n >= 0 && l.runs[n].style == sg.style && l.runs[n].y == y+base-st.above() &&
-				abs(l.runs[n].x+p.e.width(st, l.runs[n].text)-cx) < 0.5 {
-				l.runs[n].text += text
+			if canMerge && len(l.runs) > lineRunStart && l.runs[len(l.runs)-1].style == sg.style && l.runs[len(l.runs)-1].y == y+base-st.above() &&
+				abs(l.runs[len(l.runs)-1].x+p.e.width(st, l.runs[len(l.runs)-1].text)-cx) < 0.5 {
+				l.runs[len(l.runs)-1].text += text
 			} else {
 				l.runs = append(l.runs, run{text: text, x: cx, y: y + base - st.above(), height: st.lineHeight, style: sg.style})
 			}
+			canMerge = true
 			cx += sg.width
 		}
-		if n := len(l.runs) - 1; n >= 0 {
-			l.runs[n].text = strings.TrimRightFunc(l.runs[n].text, unicode.IsSpace)
+		for len(l.runs) > lineRunStart {
+			last := &l.runs[len(l.runs)-1]
+			last.text = strings.TrimRightFunc(last.text, unicode.IsSpace)
+			if last.text != "" {
+				break
+			}
+			l.runs = l.runs[:len(l.runs)-1]
 		}
 		baseStyle := p.styles[0]
 		l.lines = append(l.lines, driver.TextLine{Start: ln.start, End: ln.end,
@@ -818,6 +897,10 @@ func (p *prepared) backgrounds(l *TextLayout, sg segment, st *runStyle, line int
 		if sg.start < 0 {
 			// An ellipsis inherits the background at its cut in the text.
 			if sg.end <= sp.Start || sg.end > sp.End {
+				continue
+			}
+		} else if sg.tab {
+			if sg.start < sp.Start || sg.end > sp.End {
 				continue
 			}
 		} else {
@@ -908,7 +991,7 @@ func (p *prepared) truncateTail(ln *line, maxWidth driver.Points) {
 				if sg.end <= ln.start {
 					continue
 				}
-				if sg.start < ln.start && sg.attachment < 0 {
+				if sg.start < ln.start && sg.attachment < 0 && !sg.tab {
 					sg.start = ln.start
 					sg.width = p.e.width(&p.styles[sg.style], p.t.Text[sg.start:sg.end])
 				}
@@ -931,6 +1014,16 @@ func (p *prepared) truncateTail(ln *line, maxWidth driver.Points) {
 		}
 		st := &p.styles[sg.style]
 		ew := p.e.width(st, ellipsis)
+		if sg.tab {
+			w := p.tabWidth(ln.lead + x)
+			if limit && x+w+ew > maxWidth+0.01 {
+				break
+			}
+			sg.width = w
+			kept = append(kept, sg)
+			x += w
+			continue
+		}
 		if !limit || x+sg.width+ew <= maxWidth+0.01 {
 			kept = append(kept, sg)
 			x += sg.width
@@ -959,6 +1052,11 @@ func (p *prepared) truncateTail(ln *line, maxWidth driver.Points) {
 		sg := &kept[len(kept)-1]
 		if sg.attachment >= 0 {
 			break
+		}
+		if sg.tab {
+			x -= sg.width
+			kept = kept[:len(kept)-1]
+			continue
 		}
 		trimmed := strings.TrimRightFunc(p.t.Text[sg.start:sg.end], unicode.IsSpace)
 		if len(trimmed) == sg.end-sg.start {
@@ -1013,16 +1111,35 @@ func (p *prepared) carets(lines []line, boxes []driver.TextLine) driver.CaretLay
 				continue
 			}
 			st := &p.styles[sg.style]
+			if sg.attachment >= 0 || sg.tab {
+				r, _ := utf8.DecodeRuneInString(text[sg.start:sg.end])
+				u := units(sg.start)
+				cl.Clusters = append(cl.Clusters, driver.CaretCluster{Start: u, End: u + driver.UTF16Len(string(r)), Left: x, Right: x + sg.width})
+				x += sg.width
+				continue
+			}
+			segStart := x
+			var sum driver.Points
+			first := len(cl.Clusters)
 			for k, r := range text[sg.start:sg.end] {
 				at := sg.start + k
-				w := sg.width
-				if sg.attachment < 0 {
-					w = p.e.width(st, string(r))
-				}
+				w := p.e.width(st, string(r))
 				u := units(at)
 				cl.Clusters = append(cl.Clusters, driver.CaretCluster{Start: u, End: u + driver.UTF16Len(string(r)), Left: x, Right: x + w})
 				x += w
+				sum += w
 			}
+			if sum > 0 && abs(sum-sg.width) > 0.01 {
+				scale := sg.width / sum
+				cx := segStart
+				for j := first; j < len(cl.Clusters); j++ {
+					w := (cl.Clusters[j].Right - cl.Clusters[j].Left) * scale
+					cl.Clusters[j].Left = cx
+					cl.Clusters[j].Right = cx + w
+					cx += w
+				}
+			}
+			x = segStart + sg.width
 		}
 		out[i] = cl
 	}

@@ -21,7 +21,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
 )
 
-// The permission guide (desktop.GuidePermission) is an NSPanel that never takes the focus, so System Settings stays the active app while the user drags from it or follows the picker instructions. A goroutine follows System Settings through the window server (CGWindowListCopyWindowInfo), which needs no permission, 30 times a second, and has the main thread move the panel under its window as it moves, or hide it while another app is in front. On macOS 27.3 and later, where the panes' lists stopped taking a dragged app, the panel explains their + app picker and copies the app's path for it (jaywcjlove/PermissionFlow#14); before 27.3 the card holds the app out as the drag's source, whose item writes the app to the pasteboard as Finder does. Its look, its place and what it writes follow PermissionFlow through MyGo's port (NOTICE); its pointer stays the arrow.
+// The permission guide (desktop.GuidePermission) is an NSPanel that never takes the focus, so System Settings stays the active app while the user drags from it or follows the picker instructions. A goroutine follows System Settings through the window server (CGWindowListCopyWindowInfo), which needs no permission, 30 times a second, and has the main thread move the panel under its window as it moves, or hide it while another app is in front or the window does not show. On macOS 27.3 and later, where the panes' lists stopped taking a dragged app, the panel only says what to click to add the app with + (jaywcjlove/PermissionFlow#14): an icon to hold would be dragged onto the list, which refuses it; before 27.3 the card holds the app out as the drag's source, whose item writes the app to the pasteboard as Finder does. Its look, its place and what it writes follow PermissionFlow through MyGo's port (NOTICE); its pointer stays the arrow.
 
 const (
 	nsWindowStyleMaskNonactivatingPanel = 1 << 7
@@ -56,6 +56,7 @@ const (
 	guideBadgeSize    = 18
 	guideBadgeGap     = 8
 	guideStepGap      = 6
+	guideCardGap      = 8
 
 	// guideTick is how often the guide follows System Settings, and guideStatusTicks how many ticks pass between looks at the status, about 250 ms.
 	guideTick        = time.Second / 30
@@ -326,8 +327,7 @@ func (g *permissionGuide) track() {
 		started = time.Now()
 		seen    bool // System Settings showed
 		misses  int  // ticks in a row it did not
-		last    guideRect
-		front   bool
+		follow  guideFollow
 	)
 	for tick := 0; ; tick++ {
 		if tick%guideStatusTicks == 0 && guidePermissionAllowed(g.status()) {
@@ -351,9 +351,8 @@ func (g *permissionGuide) track() {
 		}
 		if g.style != guideNone && pid != 0 {
 			// While a drag is on, System Settings is in front before the window server says so.
-			show := frontmost || guideDragging.Load()
-			if frame, ok := settingsFrame(pid); ok && (frame != last || show != front) {
-				last, front = frame, show
+			frame, ok := settingsFrame(pid)
+			if show, changed := follow.next(frame, ok, frontmost || guideDragging.Load()); changed {
 				apple.OnMain(func() { g.place(frame, show) })
 			}
 		}
@@ -601,10 +600,8 @@ func (g *permissionGuide) build(w float64) {
 	v.border.Send(selRelease)
 
 	steps := []string{msgs.GuideDrag(guideAppMarker, guidePermissionMarker)}
-	dragHint, dragHintSize := msgs.GuideDragHint(), 9.0
 	if g.style == guidePicker {
 		steps = pickerGuideSteps(msgs, g.name)
-		dragHint, dragHintSize = msgs.GuidePickerDrag(), 11.0
 	}
 	for i, text := range steps {
 		var step guideStep
@@ -634,7 +631,15 @@ func (g *permissionGuide) build(w float64) {
 	closeButton.Send(selRelease)
 	v.close = closeButton
 
-	// The card: a box, the app's icon and name, the hint, and over them the view the drag starts from, which gets every click on the card.
+	if g.style == guideDrag {
+		g.buildCard(effect, msgs)
+	}
+	g.panel = panel
+}
+
+// buildCard adds the card to drag to the panel's content view: a box, the app's icon and name, the hint, and over them the view the drag starts from, which gets every click on the card.
+func (g *permissionGuide) buildCard(effect objc.ID, msgs locales.Messages) {
+	v := &g.views
 	// The plain color follows the appearance; colorWithAlphaComponent: would fix it to the one of the moment, a light card under a dark panel's white text.
 	v.cardBox = guideBox(systemColor("controlBackgroundColor"), 10)
 	effect.Send(sel("addSubview:"), v.cardBox)
@@ -649,13 +654,13 @@ func (g *permissionGuide) build(w float64) {
 	v.name.Send(sel("setLineBreakMode:"), uint(nsLineBreakByTruncatingTail))
 	effect.Send(sel("addSubview:"), v.name)
 
-	v.hint = objc.ID(apple.Class("NSTextField")).Send(sel("labelWithString:"), apple.NSString(dragHint))
-	v.hint.Send(sel("setFont:"), objc.ID(apple.Class("NSFont")).Send(sel("systemFontOfSize:"), dragHintSize))
+	v.hint = objc.ID(apple.Class("NSTextField")).Send(sel("labelWithString:"), apple.NSString(msgs.GuideDragHint()))
+	v.hint.Send(sel("setFont:"), objc.ID(apple.Class("NSFont")).Send(sel("systemFontOfSize:"), 9.0))
 	v.hint.Send(sel("setTextColor:"), systemColor("secondaryLabelColor"))
 	v.hint.Send(sel("setAlignment:"), nsAlignCenter)
 	effect.Send(sel("addSubview:"), v.hint)
 
-	if img := guideSymbol("hand.draw", dragHint); img != 0 {
+	if img := guideSymbol("hand.draw", msgs.GuideDragHint()); img != 0 {
 		v.hand = objc.ID(apple.Class("NSImageView")).Send(sel("imageViewWithImage:"), img)
 		v.hand.Send(sel("setContentTintColor:"), systemColor("secondaryLabelColor"))
 		effect.Send(sel("addSubview:"), v.hand)
@@ -664,7 +669,6 @@ func (g *permissionGuide) build(w float64) {
 	v.card = objc.ID(apple.Class("NsgoPermissionDragView")).Send(selAlloc).Send(sel("initWithFrame:"), apple.CGRect{})
 	effect.Send(sel("addSubview:"), v.card)
 	v.card.Send(selRelease)
-	g.panel = panel
 }
 
 // guideText is a wrapping label saying text, the app's name and the pane's title in bold in place of their markers.
@@ -757,8 +761,10 @@ func (g *permissionGuide) layout(w float64) float64 {
 			view.Send(sel("setFrame:"), cgRect(r))
 		}
 	}
-	h := guidePadding + stepsH + 8 + guideCardHeight + guidePadding
-	card := guideRect{guidePadding, guidePadding, w - 2*guidePadding, guideCardHeight}
+	h := guidePadding + stepsH + guidePadding
+	if g.style == guideDrag {
+		h += guideCardGap + guideCardHeight
+	}
 	set(v.border, guideRect{0, 0, w, h})
 	top := h - guidePadding
 	for i, step := range v.steps {
@@ -769,22 +775,15 @@ func (g *permissionGuide) layout(w float64) float64 {
 		top -= heights[i] + guideStepGap
 	}
 	set(v.close, guideRect{w - guidePadding - guideCloseSize, h - guidePadding - guideCloseSize + 2, guideCloseSize, guideCloseSize})
-	set(v.cardBox, card)
-	set(v.icon, guideRect{card.X + 8, card.Y + (guideCardHeight-guideIconSize)/2, guideIconSize, guideIconSize})
-	nameX := card.X + 8 + guideIconSize + 8
-	if g.style == guidePicker {
-		// The hint says where to drag the app, so it stands beside the hand and the name takes what is left.
-		hint := objc.Send[apple.CGSize](v.hint, sel("fittingSize"))
-		hintW, hintH := min(math.Ceil(hint.Width), card.W*0.6), math.Ceil(hint.Height)
-		set(v.hint, guideRect{card.maxX() - 10 - hintW, card.Y + (guideCardHeight-hintH)/2, hintW, hintH})
-		set(v.hand, guideRect{card.maxX() - 10 - hintW - 6 - 20, card.Y + (guideCardHeight-18)/2, 20, 18})
-		set(v.name, guideRect{nameX, card.Y + (guideCardHeight-20)/2, max(0, card.maxX()-10-hintW-6-20-8-nameX), 20})
-	} else {
-		set(v.name, guideRect{nameX, card.Y + (guideCardHeight-20)/2, card.W - guideIconSize - 70, 20})
+	if g.style == guideDrag {
+		card := guideRect{guidePadding, guidePadding, w - 2*guidePadding, guideCardHeight}
+		set(v.cardBox, card)
+		set(v.icon, guideRect{card.X + 8, card.Y + (guideCardHeight-guideIconSize)/2, guideIconSize, guideIconSize})
+		set(v.name, guideRect{card.X + 8 + guideIconSize + 8, card.Y + (guideCardHeight-20)/2, card.W - guideIconSize - 70, 20})
 		set(v.hand, guideRect{card.maxX() - 38, card.Y + 20, 24, 18})
 		set(v.hint, guideRect{card.maxX() - 44, card.Y + 6, 36, 12})
+		set(v.card, card)
 	}
-	set(v.card, card)
 	return h
 }
 

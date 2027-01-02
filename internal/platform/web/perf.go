@@ -97,9 +97,7 @@ func (s *surface) stopPerf() {
 		s.hud = nil
 	}
 	s.perf = nil
-	if !s.wantsTicking() {
-		s.stopTicking()
-	}
+	s.syncClock()
 }
 
 // perfWork starts timing main-thread work when a monitor is installed and

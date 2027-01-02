@@ -95,7 +95,7 @@ func TestKeyboardInsetFollowsViewportWithoutAnotherNotification(t *testing.T) {
 	app.Press("id:field")
 	for end := time.Now().Add(5 * time.Second); height() == 0; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
-			t.Skip("the simulator shows no software keyboard")
+			noSoftwareKeyboard(t)
 		}
 	}
 	// Past the keyboard's own animation, which holds its height.

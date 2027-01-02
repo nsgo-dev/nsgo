@@ -2,7 +2,6 @@ package spirv
 
 import (
 	"fmt"
-	"go/constant"
 	"math"
 	"strconv"
 	"strings"
@@ -412,14 +411,14 @@ func (b *builder) logicalType(t shaderir.Type) (uint32, error) {
 	return 0, fmt.Errorf("unsupported SPIR-V logical type %s", t)
 }
 
-func matrixMemberStride(t shaderir.Type, isUniform bool) (uint32, bool) {
+func matrixMemberStride(t shaderir.Type, _ bool) (uint32, bool) {
 	for t.Main == shaderir.Array && len(t.Sub) > 0 {
 		t = t.Sub[0]
 	}
 	if !t.IsMatrix() {
 		return 0, false
 	}
-	if t.MatrixRows() == 2 && !isUniform {
+	if t.MatrixRows() == 2 {
 		return 8, true
 	}
 	return 16, true
@@ -622,30 +621,29 @@ func (b *builder) constNull(typeID uint32) uint32 {
 	return id
 }
 
-func (b *builder) constFromValue(c constant.Value, unsigned bool) (uint32, shaderir.Type, error) {
-	if c == nil {
-		return b.constI32(0), shaderir.Type{Main: shaderir.Int}, nil
-	}
+func (b *builder) constFromValue(c shaderir.Const, unsigned bool) (uint32, shaderir.Type, error) {
 	switch c.Kind() {
-	case constant.Bool:
-		return b.constBool(constant.BoolVal(c)), shaderir.Type{Main: shaderir.Bool}, nil
-	case constant.Int:
+	case shaderir.ConstNone:
+		return b.constI32(0), shaderir.Type{Main: shaderir.Int}, nil
+	case shaderir.ConstBool:
+		return b.constBool(c.Bool()), shaderir.Type{Main: shaderir.Bool}, nil
+	case shaderir.ConstInt:
 		if unsigned {
-			v, ok := constant.Uint64Val(c)
+			v, ok := c.Uint64()
 			if !ok {
-				iv, _ := constant.Int64Val(c)
+				iv, _ := c.Int64()
 				v = uint64(uint32(iv))
 			}
 			return b.constU32(uint32(v)), shaderir.Type{Main: shaderir.Uint}, nil
 		}
-		v, ok := constant.Int64Val(c)
+		v, ok := c.Int64()
 		if !ok {
-			uv, _ := constant.Uint64Val(c)
+			uv, _ := c.Uint64()
 			v = int64(int32(uv))
 		}
 		return b.constI32(int32(v)), shaderir.Type{Main: shaderir.Int}, nil
-	case constant.Float:
-		f, _ := constant.Float64Val(c)
+	case shaderir.ConstFloat:
+		f := c.Float64()
 		return b.constF32(float32(f)), shaderir.Type{Main: shaderir.Float}, nil
 	default:
 		return 0, shaderir.Type{}, fmt.Errorf("spirv: unsupported constant kind %v", c.Kind())

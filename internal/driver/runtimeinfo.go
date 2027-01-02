@@ -8,7 +8,9 @@ type RuntimeInfo struct {
 
 // FontRuntime describes the fonts text takes and the libraries that find and shape them. Fields the platform does not report are empty.
 type FontRuntime struct {
-	// UI is the desktop's UI font family, which text with no family or a system family takes.
+	// Engine names the platform's text and shaping engine, such as "pango", "coretext", "directwrite", "android" or "browser".
+	Engine string
+	// UI is the system's UI font family, which text with no family or a system family takes.
 	UI string
 	// SansSerif, Serif and Monospace are the families the generic families resolve to.
 	SansSerif, Serif, Monospace string
@@ -18,7 +20,7 @@ type FontRuntime struct {
 
 // ImageDecoder is one decoder the backend reads images with, in the order it tries them.
 type ImageDecoder struct {
-	// Name names the decoder, such as "glycin", "wic", "imageio" or "imagedecode".
+	// Name names the decoder, such as "glycin", "wic", "imageio", "imagedecoder", "browser", "svgdecode" or "imagedecode".
 	Name string
 	// MIMETypes are the formats it reads, empty when it is off.
 	MIMETypes []string

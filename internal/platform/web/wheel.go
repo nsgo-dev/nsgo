@@ -17,7 +17,8 @@ import (
 // horizontal view when no vertical one can) and stays on it until events
 // stop, as Chromium's does: for wheelRestGap while the pointer rests, so
 // what a scroll brings under it does not take the scroll over, and for
-// wheelLockGap once it moved on. Notches glide.
+// wheelLockGap once it moved on. Notches move directly on Apple hosts
+// (macOS/iOS) and glide on hosts whose browsers ease them.
 //
 // A multiline input takes a scroll its text can move by as a scroll view
 // does, gliding alike, and a scrolling element of an app's native view as
@@ -39,6 +40,30 @@ const (
 	wheelNotch   = 40  // points a notch moves at least; a touchpad starts below it
 )
 
+// wheelNotchesDirect reports whether the host's browsers move discrete
+// mouse-wheel notches directly (macOS and Apple hosts) instead of gliding
+// them across frames.
+var wheelNotchesDirect = detectWheelNotchesDirect(js.Global().Get("navigator"))
+
+func detectWheelNotchesDirect(nav js.Value) bool {
+	if !nav.Truthy() {
+		return false
+	}
+	var uadPlatform, platform, agent string
+	if d := nav.Get("userAgentData"); d.Truthy() {
+		if p := d.Get("platform"); p.Type() == js.TypeString {
+			uadPlatform = p.String()
+		}
+	}
+	if p := nav.Get("platform"); p.Type() == js.TypeString {
+		platform = p.String()
+	}
+	if ua := nav.Get("userAgent"); ua.Type() == js.TypeString {
+		agent = ua.String()
+	}
+	return wheelNotchesDirectForHost(uadPlatform, platform, agent)
+}
+
 // wheelLock is what a wheel scroll goes to, and when and where its last
 // event came.
 type wheelLock struct {
@@ -47,6 +72,10 @@ type wheelLock struct {
 	x, y float64
 	// browser is set when the browser scrolls it (a touchpad's).
 	browser bool
+	// via is the View.ScrollTarget overlay that redirected this lock, and
+	// viaTarget its ScrollTarget NodeID when locked.
+	via       *view
+	viaTarget driver.NodeID
 }
 
 // holds reports whether an event at t and (x, y) belongs to l's scroll.
@@ -64,7 +93,9 @@ type scroller struct {
 	v          *view
 	el         js.Value
 	horizontal bool
+	zooms      bool
 	foreign    bool
+	redirected bool
 }
 
 // glide moves a scroll view to where the wheel sends it a part of the way
@@ -107,13 +138,20 @@ func (s *surface) wheelScroll(e js.Value) {
 	t, x, y := now(), e.Get("clientX").Float(), e.Get("clientY").Float()
 	g := &s.gestures
 	lock := g.scroll
-	if lock == nil || !lock.holds(t, x, y) || s.view(lock.v.id) != lock.v || !lock.el.Get("isConnected").Bool() {
+	if lock == nil || !lock.holds(t, x, y) || s.view(lock.v.id) != lock.v || !lock.el.Get("isConnected").Bool() ||
+		(lock.v.sc != nil && lock.v.sc.config.Behavior.NoScroll) ||
+		(s.root != nil && !s.inPage(lock.v)) ||
+		(lock.via != nil && (s.view(lock.via.id) != lock.via || lock.via.viewProps().ScrollTarget != lock.viaTarget)) {
 		g.scroll = nil
-		to, ok := s.wheelTarget(e, dx, dy)
-		if !ok || to.v.snaps() {
+		to, via, viaTarget, ok := s.wheelTarget(e, dx, dy)
+		if !ok || (!to.redirected && to.v.snaps()) {
 			return // the page around, or the browser's snapping
 		}
-		lock = &wheelLock{scroller: to, browser: to.foreign || *to.v.gliding() == nil && to.startsTouchpad(e, dx, dy)}
+		browser := !to.redirected && (to.foreign || *to.v.gliding() == nil && to.startsTouchpad(e, dx, dy))
+		lock = &wheelLock{scroller: to, browser: browser}
+		if to.redirected {
+			lock.via, lock.viaTarget = via, viaTarget
+		}
 		g.scroll = lock
 	}
 	lock.t, lock.x, lock.y = t, x, y
@@ -121,16 +159,21 @@ func (s *surface) wheelScroll(e js.Value) {
 		return
 	}
 	e.Call("preventDefault")
-	if lock.horizontal {
-		if dx == 0 {
-			dx = dy
-		}
-		dy = 0
-	} else {
-		dx = 0
+	if lock.v.sc != nil {
+		s.stopHandGlide(lock.v, true)
 	}
-	d := dx + dy
-	s.glide(lock.scroller, dx, dy, e.Get("deltaMode").Int() != 0 || math.Abs(d) >= wheelNotch)
+	if !lock.zooms {
+		if lock.horizontal {
+			if dx == 0 {
+				dx = dy
+			}
+			dy = 0
+		} else {
+			dx = 0
+		}
+	}
+	notch := e.Get("deltaMode").Int() != 0 || max(math.Abs(dx), math.Abs(dy)) >= wheelNotch
+	s.glide(lock.scroller, dx, dy, wheelShouldGlide(notch, wheelNotchesDirect, s.motionReduced()))
 }
 
 // startsTouchpad reports whether a scroll of (dx, dy) starting on sc is a
@@ -138,12 +181,22 @@ func (s *surface) wheelScroll(e js.Value) {
 // that send small deltas, as macOS's do, are the system's to scroll too.
 func (sc scroller) startsTouchpad(e js.Value, dx, dy float64) bool {
 	return e.Get("deltaMode").Int() == 0 && max(math.Abs(dx), math.Abs(dy)) < wheelNotch &&
-		sc.horizontal == (math.Abs(dx) > math.Abs(dy))
+		(sc.zooms || sc.horizontal == (math.Abs(dx) > math.Abs(dy)))
+}
+
+func scrollViewScroller(v *view, horizontal bool) scroller {
+	zooms := v.sc.config.Zooms()
+	h := v.sc.config.Horizontal
+	if zooms {
+		h = horizontal
+	}
+	return scroller{v: v, el: v.el, horizontal: h, zooms: zooms}
 }
 
 // wheelTarget is the scroller under event e that a scroll of (dx, dy)
-// moves, and whether there is one.
-func (s *surface) wheelTarget(e js.Value, dx, dy float64) (scroller, bool) {
+// moves, the View.ScrollTarget overlay that redirected it (when redirected),
+// and whether there is one.
+func (s *surface) wheelTarget(e js.Value, dx, dy float64) (scroller, *view, driver.NodeID, bool) {
 	horizontal := math.Abs(dx) > math.Abs(dy)
 	d := dy
 	if horizontal {
@@ -151,6 +204,19 @@ func (s *surface) wheelTarget(e js.Value, dx, dy float64) (scroller, bool) {
 	}
 	var chain []scroller
 	var plain []js.Value // elements inside the next view that are no views
+	var seen map[*view]bool
+	markSeen := func(v *view) bool {
+		if seen == nil {
+			seen = map[*view]bool{}
+		}
+		if seen[v] {
+			return false
+		}
+		seen[v] = true
+		return true
+	}
+	var via *view
+	var viaTarget driver.NodeID
 	path := e.Call("composedPath")
 	for i := range path.Length() {
 		el := path.Index(i)
@@ -162,6 +228,9 @@ func (s *surface) wheelTarget(e js.Value, dx, dy float64) (scroller, bool) {
 			plain = append(plain, el)
 			continue
 		}
+		if !markSeen(v) {
+			break
+		}
 		switch {
 		case v.component != nil:
 			for _, el := range plain {
@@ -172,23 +241,62 @@ func (s *surface) wheelTarget(e js.Value, dx, dy float64) (scroller, bool) {
 		case v.kind == driver.KindInput && v.editsLines():
 			chain = append(chain, scroller{v: v, el: v.inner})
 		case v.kind == driver.KindScroll && !v.sc.config.Behavior.NoScroll:
-			chain = append(chain, scroller{v: v, el: v.el, horizontal: v.sc.config.Horizontal})
+			chain = append(chain, scrollViewScroller(v, horizontal))
+		case v.kind != driver.KindScroll:
+			if target := s.liveScrollTarget(v); target != nil && !seen[target] {
+				via = v
+				viaTarget = target.id
+				s.appendScrollTargetWheelChain(target, horizontal, seen, &chain)
+				goto pick
+			}
 		}
 		plain = plain[:0]
 	}
+pick:
 	for _, sc := range chain {
-		if sc.horizontal == horizontal && sc.canScroll(d) {
-			return sc, true
+		if (sc.zooms || sc.horizontal == horizontal) && sc.canScroll(d) {
+			if !sc.redirected {
+				return sc, nil, 0, true
+			}
+			return sc, via, viaTarget, true
 		}
 	}
 	if !horizontal {
 		for _, sc := range chain {
 			if sc.horizontal && sc.canScroll(dy) {
-				return sc, true
+				if !sc.redirected {
+					return sc, nil, 0, true
+				}
+				return sc, via, viaTarget, true
 			}
 		}
 	}
-	return scroller{}, false
+	return scroller{}, nil, 0, false
+}
+
+func (s *surface) appendScrollTargetWheelChain(target *view, horizontal bool, seen map[*view]bool, chain *[]scroller) {
+	for cur := target; cur != nil; {
+		if seen[cur] {
+			break
+		}
+		seen[cur] = true
+		switch {
+		case cur.kind == driver.KindScroll:
+			if cur.sc != nil && !cur.sc.config.Behavior.NoScroll && (s.root == nil || s.inPage(cur)) {
+				sc := scrollViewScroller(cur, horizontal)
+				sc.redirected = true
+				*chain = append(*chain, sc)
+			}
+		case cur.kind == driver.KindInput && cur.editsLines():
+			*chain = append(*chain, scroller{v: cur, el: cur.inner, redirected: true})
+		default:
+			if next := s.liveScrollTarget(cur); next != nil && !seen[next] {
+				cur = next
+				continue
+			}
+		}
+		cur = s.parentViewOf(cur)
+	}
 }
 
 // editsLines reports whether input v shows a text of several lines the user scrolls, not the hidden one an editor types through.
@@ -245,10 +353,6 @@ func (s *surface) glide(to scroller, dx, dy float64, smooth bool) {
 		if v.sc != nil {
 			v.sc.driven++
 		}
-		a.step = js.FuncOf(func(_ js.Value, args []js.Value) any {
-			s.glideFrame(v, a, args[0].Float())
-			return nil
-		})
 		a.end = js.FuncOf(func(js.Value, []js.Value) any {
 			a.timer = js.Undefined()
 			s.settleGlide(v, a)
@@ -263,6 +367,12 @@ func (s *surface) glide(to scroller, dx, dy float64, smooth bool) {
 		el.Set("scrollLeft", a.to[0])
 		el.Set("scrollTop", a.to[1])
 	default:
+		if a.step.IsUndefined() {
+			a.step = js.FuncOf(func(_ js.Value, args []js.Value) any {
+				s.glideFrame(v, a, args[0].Float())
+				return nil
+			})
+		}
 		a.last = now()
 		// Where the glide is: browsers round the offsets they are given.
 		a.at = [2]float64{el.Get("scrollLeft").Float(), el.Get("scrollTop").Float()}
@@ -276,7 +386,7 @@ func (s *surface) glide(to scroller, dx, dy float64, smooth bool) {
 
 // glideFrame moves a glide a quarter of the way left each 60 Hz frame.
 func (s *surface) glideFrame(v *view, a *glide, t float64) {
-	k := 1 - math.Pow(0.75, (t-a.last)/16.7)
+	k := 1 - math.Pow(0.75, max(t-a.last, 0)/16.7)
 	a.last = t
 	x, y := a.at[0]+(a.to[0]-a.at[0])*k, a.at[1]+(a.to[1]-a.at[1])*k
 	done := math.Abs(a.to[0]-x) < 0.5 && math.Abs(a.to[1]-y) < 0.5
@@ -318,8 +428,12 @@ func (s *surface) dropGlide(v *view) {
 	if a.timer.Truthy() {
 		js.Global().Call("clearTimeout", a.timer)
 	}
-	a.step.Release()
-	a.end.Release()
+	if !a.step.IsUndefined() {
+		a.step.Release()
+	}
+	if !a.end.IsUndefined() {
+		a.end.Release()
+	}
 	*v.gliding() = nil
 	if v.sc != nil {
 		v.sc.driven--
@@ -364,6 +478,9 @@ func (s *surface) wheelTaken(e js.Value, dx, dy float64) bool {
 		}
 		if driver.TakesWheel(v.events, v.viewProps(), precise) {
 			under = append(under, v)
+		}
+		if s.liveScrollTarget(v) != nil {
+			break
 		}
 	}
 	var first *view

@@ -1177,8 +1177,8 @@ func (c *glGPUContext) createBuffer(id driver.GPUID, desc *driver.GPUBufferDesc)
 		size = len(desc.Data)
 	}
 	allocSize := size
-	// GLSL std140 rounds uniform block sizes up to a multiple of 16 bytes; pad uniform-only buffers so binding a smaller WGSL uniform struct never reads past the GL buffer.
-	if desc.Usage&driver.GPUBufferUniform != 0 && desc.Usage&driver.GPUBufferStorage == 0 && allocSize > 0 {
+	// GLSL std140 rounds uniform block sizes up to a multiple of 16 bytes; pad uniform buffers so binding an exact-size WGSL uniform struct never reads past the GL buffer.
+	if desc.Usage&driver.GPUBufferUniform != 0 && allocSize > 0 {
 		allocSize = max((allocSize+15)&^15, 16)
 	}
 	switch {

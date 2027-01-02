@@ -387,7 +387,7 @@ func TestWebGPUTextureSourceBindGroupRebuildAndNoLeak(t *testing.T) {
 		t.Fatal("expected initial bind group 4 to be created")
 	}
 	// Seed a cached autoBG entry to confirm it is invalidated when texture 1 is replaced.
-	bg4.autoBGs = map[uint64]js.Value{99: bg4.gpuBG}
+	bg4.autoBGs = map[webgpuBindGroupKey]js.Value{{pipeID: 99}: bg4.gpuBG}
 
 	// Now replace texture 1 via CreateTextureFromSource and also test deferred bind group
 	// creation for texture 10 (no placeholder GPUOpCreateTexture).

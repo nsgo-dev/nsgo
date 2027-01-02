@@ -37,6 +37,13 @@ const (
 	harmonyTargetSDK     = 26
 )
 
+// NativeFile is a prebuilt shared library packaged into a HAP under libs/<abi>/.
+type NativeFile struct {
+	ABI  string // "arm64-v8a" or "x86_64"
+	Name string // shared library filename (e.g. "libexample.so")
+	Data []byte
+}
+
 // Options are the app's nsgo.yaml settings that shape a HAP's metadata and
 // staged SDK project.
 type Options struct {
@@ -45,6 +52,35 @@ type Options struct {
 	MinSDK int
 	// Orientation sets EntryAbility's orientation from a cold launch; empty leaves it out.
 	Orientation string
+	// FileTypes are the documents EntryAbility opens from other apps.
+	FileTypes []FileType
+	// LaunchScreen configures EntryAbility's start window background color and icon in light and dark appearances.
+	LaunchScreen *LaunchScreen
+	// NativeLibraries are prebuilt ELF shared libraries packaged under libs/<abi>/.
+	NativeLibraries []NativeFile
+}
+
+var harmonyABIs = []string{"arm64-v8a", "x86_64"}
+
+func validateNativeFile(lib NativeFile) error {
+	if !slices.Contains(harmonyABIs, lib.ABI) {
+		return fmt.Errorf("harmonyos native library %q: unsupported ABI %q; use %s", lib.Name, lib.ABI, strings.Join(harmonyABIs, " or "))
+	}
+	name := lib.Name
+	if name == "" || name == "." || name == ".." || strings.TrimSpace(name) != name ||
+		strings.ContainsAny(name, "/\\:*?\"<>|\x00\r\n") || strings.HasSuffix(name, ".") {
+		return fmt.Errorf("harmonyos native library name %q must be a portable file name", name)
+	}
+	for _, c := range name {
+		if c < 32 || c == 127 {
+			return fmt.Errorf("harmonyos native library name %q contains a control character", name)
+		}
+	}
+	stem, _, ok := strings.Cut(name, ".so")
+	if !ok || stem == "" || !(strings.HasSuffix(name, ".so") || strings.Contains(name, ".so.")) {
+		return fmt.Errorf("harmonyos native library %q is not a shared-library name", name)
+	}
+	return nil
 }
 
 func validateOptions(opts Options) error {
@@ -56,6 +92,22 @@ func validateOptions(opts Options) error {
 	}
 	if opts.Orientation != "" && !slices.Contains(project.HarmonyOrientations, opts.Orientation) {
 		return fmt.Errorf("harmonyos.orientation: %q is not one of %s", opts.Orientation, strings.Join(project.HarmonyOrientations, ", "))
+	}
+	if opts.LaunchScreen != nil {
+		if err := opts.LaunchScreen.validate(); err != nil {
+			return err
+		}
+	}
+	seen := map[string]bool{}
+	for _, lib := range opts.NativeLibraries {
+		if err := validateNativeFile(lib); err != nil {
+			return err
+		}
+		entry := "libs/" + lib.ABI + "/" + lib.Name
+		if seen[entry] {
+			return fmt.Errorf("harmonyos: duplicate native library %s", entry)
+		}
+		seen[entry] = true
 	}
 	return nil
 }
@@ -178,7 +230,8 @@ func marshalJSONNoEscape(v any) ([]byte, error) {
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
-func setEntryAbilityOrientation(data []byte, orientation string) ([]byte, error) {
+// editEntryAbility has edit change EntryAbility's fields in a compiled module.json.
+func editEntryAbility(data []byte, edit func(ability map[string]json.RawMessage) error) ([]byte, error) {
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal(data, &root); err != nil {
 		return nil, fmt.Errorf("harmonyos: parse module.json: %w", err)
@@ -203,7 +256,9 @@ func setEntryAbilityOrientation(data []byte, orientation string) ([]byte, error)
 	for _, a := range abilities {
 		var name string
 		if rawName, ok := a["name"]; ok && json.Unmarshal(rawName, &name) == nil && name == "EntryAbility" {
-			a["orientation"] = json.RawMessage(jsonString(orientation))
+			if err := edit(a); err != nil {
+				return nil, err
+			}
 			found = true
 		}
 	}
@@ -220,6 +275,19 @@ func setEntryAbilityOrientation(data []byte, orientation string) ([]byte, error)
 	return marshalJSONNoEscape(root)
 }
 
+// moduleNameOf reads module.name from a compiled module.json, defaulting to "entry".
+func moduleNameOf(data []byte) string {
+	var parsed struct {
+		Module struct {
+			Name string `json:"name"`
+		} `json:"module"`
+	}
+	if json.Unmarshal(data, &parsed) == nil && parsed.Module.Name != "" {
+		return parsed.Module.Name
+	}
+	return "entry"
+}
+
 // packageFrom writes the HAP from a host tree and the web build in site.
 // When swap is set, the placeholder bundle is replaced by bundle in every
 // host file, the bytecode included; otherwise the host already carries the
@@ -229,9 +297,50 @@ func packageFrom(dir, site, name, bundle, version string, code int, hfs fs.FS, r
 	if err != nil {
 		return "", err
 	}
+	declared, err := typeDeclarations(opts.FileTypes, bundle)
+	if err != nil {
+		return "", err
+	}
 	siteNames, err := walk(os.DirFS(site), ".")
 	if err != nil {
 		return "", err
+	}
+
+	var (
+		launchResIndex     []byte
+		launchBgID         uint32
+		launchIconID       uint32
+		launchMediaEntries map[string][]byte
+	)
+	if opts.LaunchScreen != nil && !opts.LaunchScreen.isEmpty() {
+		rawIndex, err := fs.ReadFile(hfs, path.Join(root, "resources.index"))
+		if err != nil {
+			return "", fmt.Errorf("harmonyos: read resources.index: %w", err)
+		}
+		idx, err := parseResIndex(rawIndex)
+		if err != nil {
+			return "", err
+		}
+		modData, _ := fs.ReadFile(hfs, path.Join(root, "module.json"))
+		launchBgID, launchIconID = idx.applyLaunchScreen(*opts.LaunchScreen, moduleNameOf(modData))
+		launchResIndex, err = idx.marshal()
+		if err != nil {
+			return "", err
+		}
+		if len(opts.LaunchScreen.Light.Image) > 0 {
+			// Replace any pre-existing launch media entries cleanly without duplicates.
+			hostNames = slices.DeleteFunc(hostNames, func(n string) bool {
+				return n == launchBaseImageFile || n == launchDarkImageFile
+			})
+			launchMediaEntries = map[string][]byte{
+				launchBaseImageFile: opts.LaunchScreen.Light.Image,
+			}
+			hostNames = append(hostNames, launchBaseImageFile)
+			if len(opts.LaunchScreen.Dark.Image) > 0 {
+				launchMediaEntries[launchDarkImageFile] = opts.LaunchScreen.Dark.Image
+				hostNames = append(hostNames, launchDarkImageFile)
+			}
+		}
 	}
 	sortByEntry(hostNames)
 
@@ -241,7 +350,12 @@ func packageFrom(dir, site, name, bundle, version string, code int, hfs fs.FS, r
 		return "", err
 	}
 	zw := zip.NewWriter(f)
+	written := map[string]bool{}
 	add := func(name string, data []byte) error {
+		if written[name] {
+			return fmt.Errorf("harmonyos: duplicate archive entry %s", name)
+		}
+		written[name] = true
 		w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
 		if err != nil {
 			return err
@@ -253,15 +367,26 @@ func packageFrom(dir, site, name, bundle, version string, code int, hfs fs.FS, r
 		if n == "build.sh" {
 			continue
 		}
-		data, err := fs.ReadFile(hfs, path.Join(root, n))
-		if err != nil {
-			return "", err
+		if media, ok := launchMediaEntries[n]; ok {
+			if err := add(n, media); err != nil {
+				return "", err
+			}
+			continue
 		}
-		if swap {
-			// The placeholder appears in the compiled bytecode too, so swap
-			// it as bytes: both names are the same length, which keeps the
-			// bytecode's string lengths and offsets valid.
-			data = bytes.ReplaceAll(data, []byte(hostBundle), []byte(bundle))
+		var data []byte
+		if n == "resources.index" && launchResIndex != nil {
+			data = launchResIndex
+		} else {
+			data, err = fs.ReadFile(hfs, path.Join(root, n))
+			if err != nil {
+				return "", err
+			}
+			if swap {
+				// The placeholder appears in the compiled bytecode too, so swap
+				// it as bytes: both names are the same length, which keeps the
+				// bytecode's string lengths and offsets valid.
+				data = bytes.ReplaceAll(data, []byte(hostBundle), []byte(bundle))
+			}
 		}
 		switch n {
 		case "module.json":
@@ -280,7 +405,34 @@ func packageFrom(dir, site, name, bundle, version string, code int, hfs fs.FS, r
 			}
 			data = []byte(s)
 			if opts.Orientation != "" {
-				data, err = setEntryAbilityOrientation(data, opts.Orientation)
+				data, err = editEntryAbility(data, func(ability map[string]json.RawMessage) error {
+					ability["orientation"] = json.RawMessage(jsonString(opts.Orientation))
+					return nil
+				})
+				if err != nil {
+					return "", err
+				}
+			}
+			if len(opts.FileTypes) > 0 {
+				data, err = editEntryAbility(data, func(ability map[string]json.RawMessage) error {
+					return addFileSkill(ability, skillTypes(opts.FileTypes, bundle))
+				})
+				if err != nil {
+					return "", err
+				}
+			}
+			if launchBgID != 0 || launchIconID != 0 {
+				data, err = editEntryAbility(data, func(ability map[string]json.RawMessage) error {
+					if launchBgID != 0 {
+						ability["startWindowBackground"] = json.RawMessage(jsonString("$color:" + launchBackgroundName))
+						ability["startWindowBackgroundId"] = json.RawMessage(strconv.FormatUint(uint64(launchBgID), 10))
+					}
+					if launchIconID != 0 {
+						ability["startWindowIcon"] = json.RawMessage(jsonString("$media:" + launchIconName))
+						ability["startWindowIconId"] = json.RawMessage(strconv.FormatUint(uint64(launchIconID), 10))
+					}
+					return nil
+				})
 				if err != nil {
 					return "", err
 				}
@@ -302,12 +454,22 @@ func packageFrom(dir, site, name, bundle, version string, code int, hfs fs.FS, r
 			return "", err
 		}
 	}
+	if declared != nil {
+		if err := add("resources/rawfile/arkdata/utd/utd.json5", declared); err != nil {
+			return "", err
+		}
+	}
 	for _, n := range siteNames {
 		data, err := os.ReadFile(filepath.Join(site, filepath.FromSlash(n)))
 		if err != nil {
 			return "", err
 		}
 		if err := add("resources/rawfile/web/"+n, data); err != nil {
+			return "", err
+		}
+	}
+	for _, lib := range opts.NativeLibraries {
+		if err := add("libs/"+lib.ABI+"/"+lib.Name, lib.Data); err != nil {
 			return "", err
 		}
 	}

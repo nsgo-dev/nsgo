@@ -1162,8 +1162,8 @@ func TestCompileTexture2DArrayAndMipEmitters(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Texture2DArray B1 : register(t0);",
-		"B1.Sample(B2, float3((l2).M1, float((B0).M0)))",
-		"B1.SampleLevel(B2, float3((l2).M1, float((B0).M0)), (B0).M1)",
+		"B1.Sample(B2, float3((l2).M1, float(asint(B0[0].x))))",
+		"B1.SampleLevel(B2, float3((l2).M1, float(asint(B0[0].x))), asfloat(B0[0].y))",
 		"B1.Load(int4(",
 	} {
 		if !strings.Contains(hlslOut.PixelSource, want) {
@@ -1178,8 +1178,8 @@ func TestCompileTexture2DArrayAndMipEmitters(t *testing.T) {
 		}
 		wants := []string{
 			"uniform sampler2DArray S_t1_s2;",
-			"texture(S_t1_s2, vec3((l2).M1, float((B0).M0)))",
-			"textureLod(S_t1_s2, vec3((l2).M1, float((B0).M0)), (B0).M1)",
+			"texture(S_t1_s2, vec3((l2).M1, float(int(B0[0].x))))",
+			"textureLod(S_t1_s2, vec3((l2).M1, float(int(B0[0].x))), uintBitsToFloat(B0[0].y))",
 			"texelFetch(S_t1_raw, ivec3(",
 			"uvec2(textureSize(S_t1_raw, int(1)).xy)",
 		}
@@ -1293,7 +1293,7 @@ func TestCompileTexture3DEmitters(t *testing.T) {
 		"Texture3D B1 : register(t0);",
 		"uint3 __dim3(Texture3D t, uint lod)",
 		"B1.Sample(B2, (l2).M1)",
-		"B1.SampleLevel(B2, (l2).M1, (B0).M0)",
+		"B1.SampleLevel(B2, (l2).M1, asfloat(B0[0].x))",
 		"B1.SampleGrad(B2, (l2).M1,",
 		"B1.Load(int4(",
 		"__dim3(B1, uint(0))",
@@ -1311,7 +1311,7 @@ func TestCompileTexture3DEmitters(t *testing.T) {
 		wants := []string{
 			"uniform sampler3D S_t1_s2;",
 			"texture(S_t1_s2, (l2).M1)",
-			"textureLod(S_t1_s2, (l2).M1, (B0).M0)",
+			"textureLod(S_t1_s2, (l2).M1, uintBitsToFloat(B0[0].x))",
 			"textureGrad(S_t1_s2, (l2).M1,",
 			"texelFetch(S_t1_raw, ivec3(",
 			"uvec3(textureSize(S_t1_raw, int(0)))",
@@ -2845,11 +2845,13 @@ fn vs_main(@builtin(vertex_index) idx: u32) -> @builtin(position) vec4<f32> {
 	}
 }
 
-func TestUniformMatCx2RejectedAndStorageAccepted(t *testing.T) {
-	rejectCases := []struct {
-		name string
-		src  string
-		want string
+func TestUniformMatCx2AcceptedAcrossBackends(t *testing.T) {
+	acceptCases := []struct {
+		name      string
+		src       string
+		wantSize  int
+		glslWants []string
+		hlslWants []string
 	}{
 		{
 			name: "struct with mat2x2",
@@ -2858,16 +2860,20 @@ struct U { m: mat2x2<f32>, v: vec4<f32> }
 @group(0) @binding(0) var<uniform> u: U;
 @fragment fn fs() -> @location(0) vec4<f32> { return u.v + vec4<f32>(u.m * vec2<f32>(1.0, 2.0), 0.0, 1.0); }
 `,
-			want: "mat2x2<f32>",
+			wantSize:  32,
+			glslWants: []string{"uvec4 B0[2];", "mat2(uintBitsToFloat(B0[0].xy), uintBitsToFloat(B0[0].zw))", "uintBitsToFloat(B0[1])"},
+			hlslWants: []string{"uint4 B0[2];", "transpose(float2x2(asfloat(B0[0].xy), asfloat(B0[0].zw)))", "asfloat(B0[1])"},
 		},
 		{
-			name: "struct with mat3x2",
+			name: "struct with mat3x2 and trailing scalar",
 			src: `
-struct U { m: mat3x2<f32>, v: vec4<f32> }
+struct U { m: mat3x2<f32>, s: f32, v: vec4<f32> }
 @group(0) @binding(0) var<uniform> u: U;
-@fragment fn fs() -> @location(0) vec4<f32> { return u.v + vec4<f32>(u.m * vec3<f32>(1.0, 2.0, 3.0), 0.0, 1.0); }
+@fragment fn fs() -> @location(0) vec4<f32> { return u.v + vec4<f32>(u.m * vec3<f32>(1.0, 2.0, 3.0), u.s, 1.0); }
 `,
-			want: "mat3x2<f32>",
+			wantSize:  48,
+			glslWants: []string{"uvec4 B0[3];", "mat3x2(uintBitsToFloat(B0[0].xy), uintBitsToFloat(B0[0].zw), uintBitsToFloat(B0[1].xy))", "uintBitsToFloat(B0[1].z)", "uintBitsToFloat(B0[2])"},
+			hlslWants: []string{"uint4 B0[3];", "transpose(float3x2(asfloat(B0[0].xy), asfloat(B0[0].zw), asfloat(B0[1].xy)))", "asfloat(B0[1].z)", "asfloat(B0[2])"},
 		},
 		{
 			name: "struct with mat4x2",
@@ -2876,7 +2882,9 @@ struct U { m: mat4x2<f32>, v: vec4<f32> }
 @group(0) @binding(0) var<uniform> u: U;
 @fragment fn fs() -> @location(0) vec4<f32> { return u.v + vec4<f32>(u.m * vec4<f32>(1.0, 2.0, 3.0, 4.0), 0.0, 1.0); }
 `,
-			want: "mat4x2<f32>",
+			wantSize:  48,
+			glslWants: []string{"uvec4 B0[3];", "mat4x2(uintBitsToFloat(B0[0].xy), uintBitsToFloat(B0[0].zw), uintBitsToFloat(B0[1].xy), uintBitsToFloat(B0[1].zw))", "uintBitsToFloat(B0[2])"},
+			hlslWants: []string{"uint4 B0[3];", "transpose(float4x2(asfloat(B0[0].xy), asfloat(B0[0].zw), asfloat(B0[1].xy), asfloat(B0[1].zw)))", "asfloat(B0[2])"},
 		},
 		{
 			name: "top-level uniform mat2x2",
@@ -2884,21 +2892,90 @@ struct U { m: mat4x2<f32>, v: vec4<f32> }
 @group(0) @binding(0) var<uniform> m: mat2x2<f32>;
 @fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(m * vec2<f32>(1.0, 2.0), 0.0, 1.0); }
 `,
-			want: "mat2x2<f32>",
+			wantSize:  16,
+			glslWants: []string{"uvec4 B0[1];", "mat2(uintBitsToFloat(B0[0].xy), uintBitsToFloat(B0[0].zw))"},
+			hlslWants: []string{"uint4 B0[1];", "transpose(float2x2(asfloat(B0[0].xy), asfloat(B0[0].zw)))"},
+		},
+		{
+			name: "array of mat2x2",
+			src: `
+@group(0) @binding(0) var<uniform> mats: array<mat2x2<f32>, 2>;
+@fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(mats[1] * vec2<f32>(1.0, 2.0), 0.0, 1.0); }
+`,
+			wantSize:  32,
+			glslWants: []string{"uvec4 B0[2];", "mat2(uintBitsToFloat(B0[1].xy), uintBitsToFloat(B0[1].zw))"},
+			hlslWants: []string{"uint4 B0[2];", "transpose(float2x2(asfloat(B0[1].xy), asfloat(B0[1].zw)))"},
 		},
 	}
-	for _, tc := range rejectCases {
+	for _, tc := range acceptCases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := wgsl.CompilePipeline(tc.src)
-			if err == nil {
-				t.Fatalf("expected uniform matCx2 error containing %q, got nil", tc.want)
+			prog, err := wgsl.CompilePipeline(tc.src)
+			if err != nil {
+				t.Fatalf("CompilePipeline: %v", err)
 			}
-			for _, sub := range []string{tc.want, "std140", "cbuffer"} {
-				if !strings.Contains(err.Error(), sub) {
-					t.Errorf("error = %q, want substring %q", err.Error(), sub)
+			if got := prog.IR.Bindings[0].Type.StorageSizeBytes(); got != tc.wantSize {
+				t.Errorf("binding size = %d, want %d", got, tc.wantSize)
+			}
+			for _, ver := range []glsl.GLSLVersion{glsl.GLSLVersionDefault, glsl.GLSLVersionES300} {
+				out, err := glsl.CompilePipeline(prog.IR, ver)
+				if err != nil {
+					t.Fatalf("glsl.CompilePipeline(%v): %v", ver, err)
+				}
+				for _, want := range tc.glslWants {
+					if !strings.Contains(out.FragmentSource, want) {
+						t.Errorf("GLSL(%v) missing %q:\n%s", ver, want, out.FragmentSource)
+					}
 				}
 			}
+			hlslOut, err := hlsl.CompilePipeline(prog.IR)
+			if err != nil {
+				t.Fatalf("hlsl.CompilePipeline: %v", err)
+			}
+			for _, want := range tc.hlslWants {
+				if !strings.Contains(hlslOut.PixelSource, want) {
+					t.Errorf("HLSL missing %q:\n%s", want, hlslOut.PixelSource)
+				}
+			}
+			if _, err := msl.CompilePipeline(prog.IR); err != nil {
+				t.Fatalf("msl.CompilePipeline: %v", err)
+			}
+			wgslOut, err := irwgsl.CompilePipeline(prog.IR)
+			if err != nil {
+				t.Fatalf("irwgsl.CompilePipeline: %v", err)
+			}
+			if _, err := wgsl.CompilePipeline(wgslOut); err != nil {
+				t.Fatalf("WGSL round-trip failed: %v\n%s", err, wgslOut)
+			}
 		})
+	}
+
+	// array<mat3x2<f32>, 2> has 24-byte element stride (not a multiple of 16) so WGSL uniform rules still reject it.
+	const badMat3x2Array = `
+@group(0) @binding(0) var<uniform> mats: array<mat3x2<f32>, 2>;
+@fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(mats[0] * vec3<f32>(1.0, 2.0, 3.0), 0.0, 1.0); }
+`
+	if _, err := wgsl.CompilePipeline(badMat3x2Array); err == nil || !strings.Contains(err.Error(), "24 bytes apart") {
+		t.Fatalf("expected uniform array<mat3x2<f32>, 2> stride error, got %v", err)
+	}
+
+	// mat2x2/mat3x2/mat4x2 also compile in compute uniform buffers for SPIR-V.
+	const computeUniformMat2 = `
+struct U { m22: mat2x2<f32>, m32: mat3x2<f32>, s: f32 }
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var<storage, read_write> out: array<vec4<f32>>;
+@compute @workgroup_size(1)
+fn main() {
+	let a = u.m22 * vec2<f32>(1.0, 2.0);
+	let b = u.m32 * vec3<f32>(1.0, 2.0, 3.0);
+	out[0] = vec4<f32>(a + b, u.s, 1.0);
+}
+`
+	cProg, err := wgsl.CompilePipeline(computeUniformMat2)
+	if err != nil {
+		t.Fatalf("compute uniform matCx2 CompilePipeline: %v", err)
+	}
+	if _, err := spirv.CompileCompute(cProg.IR); err != nil {
+		t.Fatalf("spirv.CompileCompute uniform matCx2: %v", err)
 	}
 
 	// mat2x2/mat3x2/mat4x2 remain valid in storage buffers and locals.

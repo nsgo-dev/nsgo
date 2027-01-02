@@ -65,7 +65,7 @@ func TestListedPackagesCoreFeatures(t *testing.T) {
 		t.Fatalf("plain app features = %+v, want all false", got)
 	}
 
-	if err := os.WriteFile(filepath.Join(dir, "feats.go"), []byte("package main\nimport \"github.com/nsgo-dev/nsgo/core\"\nvar _ = core.View{Class: \"p-4\", Style: core.Style{CursorImage: &core.CustomCursor{}, Display: core.DisplayGrid, GlassEffect: core.GlassRegular}, SelectionBlock: &core.SelectionBlock{}}\nvar _ = core.CompileWGSL\nfunc f(cx *core.Scope) { cx.ScanCode(core.ScanOptions{}, nil); cx.CallHost(\"x\", nil, nil); cx.AuthSession(nil, core.AuthSessionOptions{}, nil); cx.AuthenticateUser(\"why\", core.UserAuthOptions{}, nil); cx.Speak(\"hi\", core.Voice{}, nil); cx.OnDownloadUpdate(nil) }\nvar _ = core.WebView{}\nvar _ = core.Image{}\nvar _ = struct{ Busy func() bool }{}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "feats.go"), []byte("package main\nimport \"github.com/nsgo-dev/nsgo/core\"\nvar _ = core.View{Class: \"p-4\", Style: core.Style{CursorImage: &core.CustomCursor{}, Display: core.DisplayGrid, GlassEffect: core.GlassRegular}, SelectionBlock: &core.SelectionBlock{}}\nvar _ = core.CompileWGSL\nfunc f(cx *core.Scope) { cx.ScanCode(core.ScanOptions{}, nil); cx.CallHost(\"x\", nil, nil); cx.AuthSession(nil, core.AuthSessionOptions{}, nil); cx.AuthenticateUser(\"why\", core.UserAuthOptions{}, nil); cx.Speak(\"hi\", core.Voice{}, nil); cx.OnDownloadUpdate(nil); core.DecodeImageFrames(nil, nil, core.DecodeImageOptions{}) }\nvar _ = core.WebView{}\nvar _ = core.Image{}\nvar _ = struct{ Busy func() bool }{}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	pkgs[0].GoFiles = append(pkgs[0].GoFiles, "feats.go")
@@ -84,11 +84,34 @@ func TestListedPackagesCoreFeatures(t *testing.T) {
 		webView:         true,
 		glass:           true,
 		imageDecode:     true,
+		imageFrames:     true,
 		downloads:       true,
 		userAuth:        true,
 	}
 	if got != want {
 		t.Fatalf("feature app = %+v, want %+v", got, want)
+	}
+}
+
+// TestListedPackagesCoreFeaturesAnimatedCursor keeps the decoders of animated images, which play its frames, in an app with a custom cursor that calls no DecodeImageFrames: without them (nsgo_noimageframes) an animated PNG cursor shows nothing. On the web the browser decodes them.
+func TestListedPackagesCoreFeaturesAnimatedCursor(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"main.go": "package main\nimport \"github.com/nsgo-dev/nsgo/core\"\nvar cursor core.CustomCursor\nvar _ = core.Style{CursorImage: &cursor}\n"})
+	pkgs := []licensePackage{{ImportPath: "example.com/app", Dir: dir, Imports: []string{nsgoModule + "/core"}, GoFiles: []string{"main.go"}}}
+	got := listedPackagesCoreFeatures(pkgs, nil)
+	if !got.customCursor {
+		t.Fatal("an app with a custom cursor omits custom cursors")
+	}
+	if !got.linksImageFrames([]string{"GOOS=linux", "GOARCH=amd64"}) {
+		t.Error("a Linux app with a custom cursor omits the decoders of its frames")
+	}
+	web := []string{"GOOS=js", "GOARCH=wasm"}
+	if got.linksImageFrames(web) {
+		t.Error("a web app with a custom cursor links decoders the browser has")
+	}
+	got.imageFrames = true
+	if !got.linksImageFrames(web) {
+		t.Error("a web app that calls DecodeImageFrames omits its decoders")
 	}
 }
 
@@ -343,6 +366,7 @@ var _ = func() { _, _ = gpu.CompileShader(gpu.ShaderDesc{}) }
 }
 
 func TestShaderIRFixtureCoreFeatures(t *testing.T) {
+	keyOnNSGo(t, "js/wasm", "testdata/shaderir")
 	dir, err := filepath.Abs(filepath.Join("..", "..", "testdata", "shaderir"))
 	if err != nil {
 		t.Fatal(err)
@@ -357,6 +381,7 @@ func TestShaderIRFixtureCoreFeatures(t *testing.T) {
 	}
 }
 func TestExamplesHelloCoreFeatures(t *testing.T) {
+	keyOnNSGo(t, "")
 	helloDir, err := filepath.Abs(filepath.Join("..", "..", "examples", "hello"))
 	if err != nil {
 		t.Fatal(err)

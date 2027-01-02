@@ -36,7 +36,6 @@ guidePickerInputMonitoring: "在「輸入監控」中開啟 {app} 旁的開關�
 guidePickerMediaLibrary: "在「媒體與Apple Music」中開啟 {app} 旁的開關。若列表中沒有此 App，請按一下「+」加入。"
 guidePickerScreenRecording: "在上方的螢幕錄製列表中開啟 {app} 旁的開關。若列表中沒有此 App，請按一下上方的「+」加入。"
 guidePickerOpen: "按一下「{permission}」。"
-guidePickerDrag: "或拖到選擇視窗中"
 permissionAccessibility: "輔助使用"
 permissionDeviceControl: "裝置控制與資料取用"
 permissionSystemAndAppProtectionOverride: "覆蓋系統與App防護"

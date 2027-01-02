@@ -1865,8 +1865,6 @@ func parseStageField(name string, t ty, attrs []attr, pos int, fieldIdx int, use
 // be bound as uniforms without changing their offsets or size.
 func uniformLayoutError(t shaderir.Type, prefix string) (member, reason string, ok bool) {
 	switch t.Main {
-	case shaderir.Mat2, shaderir.Mat3x2, shaderir.Mat4x2:
-		return prefix, fmt.Sprintf("has type mat%dx2<f32>, whose 8-byte columns diverge from 16-byte GLSL std140 and HLSL cbuffer layout; use mat%dx4<f32> or vec4<f32> fields in uniform buffers", t.MatrixCols(), t.MatrixCols()), true
 	case shaderir.Array:
 		if len(t.Sub) == 0 {
 			return "", "", false

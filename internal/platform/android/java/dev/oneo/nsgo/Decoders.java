@@ -53,8 +53,16 @@ final class Decoders {
                 decoders.clear();
                 error = failure.toString();
             }
-            reporter.report(reply(id, error, decoders, imageTypes(decoders)));
+            reporter.report(reply(id, error, decoders, imageTypes(decoders), fontFamilies()));
         });
+    }
+
+    /** Resolved UI and generic font family names for core.NativeRuntime. */
+    private static String[] fontFamilies() {
+        String sans = Text.resolvedGenericFamily(FontFallback.SANS_SERIF);
+        String serif = Text.resolvedGenericFamily(FontFallback.SERIF);
+        String mono = Text.resolvedGenericFamily(FontFallback.MONOSPACE);
+        return new String[] {sans, sans, serif, mono};
     }
 
     /**
@@ -84,9 +92,9 @@ final class Decoders {
 
     /**
      * DECODERS_REPLY's payload: ID, error ("" for none), then each decoder's name and the types it decodes, in
-     * MediaCodecList's order, then the types ImageDecoder reads.
+     * MediaCodecList's order, then the types ImageDecoder reads, then optional UI/sans-serif/serif/monospace families.
      */
-    private static byte[] reply(int id, String error, List<MediaCodecInfo> decoders, List<String> images) {
+    private static byte[] reply(int id, String error, List<MediaCodecInfo> decoders, List<String> images, String[] fonts) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(bytes);
         try {
@@ -101,6 +109,7 @@ final class Decoders {
             }
             out.writeInt(images.size());
             for (String type : images) Protocol.writeString(out, type);
+            for (String family : fonts) Protocol.writeString(out, family);
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }

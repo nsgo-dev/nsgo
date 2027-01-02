@@ -60,7 +60,7 @@ func TestScrollConfigSendsBehavior(t *testing.T) {
 	if err := json.Unmarshal(m.o.bytes(), &ops); err != nil {
 		t.Fatal(err)
 	}
-	if len(ops) != 1 || len(ops[0]) != 13 || ops[0][11] != true || ops[0][12] != true {
+	if len(ops) != 1 || len(ops[0]) != 19 || ops[0][11] != true || ops[0][12] != true {
 		t.Errorf("a scroll view that pages and does not scroll wrote %v", ops)
 	}
 }

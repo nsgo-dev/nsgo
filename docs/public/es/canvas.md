@@ -50,7 +50,8 @@ Está desactivado por defecto. Lo que trama depende de la plataforma; el resto s
 | Plataformas de Apple | Sí | Ya lo hace el sistema | Sí |
 | Windows | Sí | Sí | Sí |
 | Web | Sí | Translúcidos (los opacos dependen del navegador) | Sí |
-| Android, HarmonyOS, miniprogramas | No | No | No |
+| Android | Sí | Sí | No |
+| HarmonyOS, miniprogramas | No | No | No |
 
 - Los colores sólidos quedan exactos. Un color translúcido que un degradado o shader mantiene constante puede alternar entre sus dos niveles más cercanos.
 - En las plataformas de Apple, una sombra solo se trama con la operación de composición predeterminada, source-over.

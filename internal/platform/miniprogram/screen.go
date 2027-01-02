@@ -474,7 +474,7 @@ func (p *screenPainter) keyframe(v *view, st *driver.ViewStyle, w, h float64) fl
 
 // refreshIndicator draws a refreshable scroll view's indicator in the gap pulled open above its content w wide: an arc that grows as the pull nears refreshPull, turning while the app refreshes.
 func (p *screenPainter) refreshIndicator(v *view, w float64) {
-	gap := -float64(v.offset.Y)
+	gap := float64(-v.scrollConfig().Behavior.ContentInset.Top - v.offset.Y)
 	if !v.refreshable || v.horizontal || gap <= 0 {
 		return
 	}

@@ -169,6 +169,14 @@ final class Text {
         return Typeface.create(name, Typeface.NORMAL);
     }
 
+    /** Resolves a generic family name to an installed system family name for diagnostics (Decoders). */
+    static String resolvedGenericFamily(String generic) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            return Api29.resolvedGenericFamily(generic);
+        }
+        return (generic == null || generic.isEmpty()) ? FontFallback.SANS_SERIF : generic;
+    }
+
     private static Typeface legacyAppFace(String name, int weight, boolean italic, String variations) {
         List<Face> faces = fonts.get(name.toLowerCase(Locale.ROOT));
         if (faces == null || faces.isEmpty()) return null;
@@ -244,6 +252,45 @@ final class Text {
     /** Isolated API 29+ CustomFallbackBuilder and SystemFonts integration so API 28 never verifies these classes. */
     private static final class Api29 {
         private static volatile Map<String, FontFamily> systemIndex;
+        private static volatile Map<String, String> systemNames;
+
+        static String resolvedGenericFamily(String generic) {
+            return FontFallback.resolveGenericFamily(generic, systemFamilyNames());
+        }
+
+        private static List<String> readFontNames(Font font) {
+            List<String> names = Collections.emptyList();
+            if (Build.VERSION.SDK_INT >= 31) {
+                try {
+                    names = FontFallback.readFamilyNames(Api31.buffer(font), font.getTtcIndex());
+                } catch (RuntimeException ignored) {
+                    names = Collections.emptyList();
+                }
+            }
+            if (names.isEmpty() && font.getFile() != null) {
+                names = FontFallback.readFamilyNames(font.getFile(), font.getTtcIndex());
+            }
+            return names;
+        }
+
+        private static Map<String, String> systemFamilyNames() {
+            Map<String, String> existing = systemNames;
+            if (existing != null) return existing;
+            synchronized (Api29.class) {
+                if (systemNames != null) return systemNames;
+                Map<String, String> built = new HashMap<>();
+                Set<Font> available = SystemFonts.getAvailableFonts();
+                if (available != null) {
+                    for (Font font : available) {
+                        for (String name : readFontNames(font)) {
+                            built.putIfAbsent(name.toLowerCase(Locale.ROOT), name);
+                        }
+                    }
+                }
+                systemNames = built;
+                return built;
+            }
+        }
 
         static Object fontFromAsset(AssetManager assets, String path, int weight, boolean italic, String variations) {
             try {
@@ -372,17 +419,7 @@ final class Text {
                 Set<Font> available = SystemFonts.getAvailableFonts();
                 if (available != null) {
                     for (Font font : available) {
-                        List<String> names = Collections.emptyList();
-                        if (Build.VERSION.SDK_INT >= 31) {
-                            try {
-                                names = FontFallback.readFamilyNames(Api31.buffer(font), font.getTtcIndex());
-                            } catch (RuntimeException ignored) {
-                                names = Collections.emptyList();
-                            }
-                        }
-                        if (names.isEmpty() && font.getFile() != null) {
-                            names = FontFallback.readFamilyNames(font.getFile(), font.getTtcIndex());
-                        }
+                        List<String> names = readFontNames(font);
                         if (names.isEmpty()) continue;
                         FontStyle st = font.getStyle();
                         long styleKey = (((long) st.getWeight()) << 32) | (st.getSlant() & 0xffffffffL);
@@ -815,9 +852,20 @@ final class Text {
         private final boolean spaced;
         /** How far apart the tab stops are, in a text whose lines this breaks. */
         private final float tab;
+        /** Non-null when this text lays out vertically (writing-mode: vertical-rl). */
+        private final VerticalText vertical;
 
         Prepared(String text, Style style, int maxLines, int ellipsize, Shadow shadow, List<Span> spans,
                 List<Attachment> attachments, float indent, int lineBreak) {
+            this(text, style, maxLines, ellipsize, shadow, spans, attachments, indent, lineBreak,
+                    Protocol.WRITING_MODE_HORIZONTAL);
+        }
+
+        Prepared(String text, Style style, int maxLines, int ellipsize, Shadow shadow, List<Span> spans,
+                List<Attachment> attachments, float indent, int lineBreak, int writingMode) {
+            this.vertical = writingMode == Protocol.WRITING_MODE_VERTICAL_RL
+                    ? new VerticalText(text, style, maxLines, ellipsize, shadow, spans, indent)
+                    : null;
             this.paint = style.paint();
             boolean decorated = spans.isEmpty() && style.drawsDecoration();
             this.indent = indent > 0 ? Math.round(indent) : 0;
@@ -941,8 +989,16 @@ final class Text {
         private int cachedWidthPx = -1;
         private StaticLayout cachedLayout;
 
-        /** The size of the text wrapped at maxWidth, or unwrapped when it is NaN. */
+        /** Whether this text lays out vertically. */
+        boolean isVertical() {
+            return vertical != null;
+        }
+
+        /** The size of the text wrapped at maxWidth (or maxHeight for vertical text), or unwrapped when NaN. */
         float[] measure(float maxWidth) {
+            if (vertical != null) {
+                return vertical.measure(maxWidth);
+            }
             int px = widthPx(maxWidth);
             StaticLayout layout = cachedLayout != null && cachedWidthPx == px
                     ? cachedLayout : buildPx(px, new TextPaint(paint));
@@ -956,6 +1012,11 @@ final class Text {
             }
             if (text.length() == 0) width = 0;
             return new float[] {(float) Math.ceil(width), layout.getLineTop(lines)};
+        }
+
+        /** The final vertical layout at maxHeightPx, or null for horizontal text. */
+        VerticalText.Layout layoutVertical(float maxHeightPx) {
+            return vertical != null ? vertical.layout(maxHeightPx) : null;
         }
 
         /** The final layout at width, reusing measure's StaticLayout when the pixel width matches. */
