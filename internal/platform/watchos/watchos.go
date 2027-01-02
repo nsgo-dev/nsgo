@@ -1085,11 +1085,15 @@ func (s *surface) alert(a *driver.AlertConfig) {
 	s.alerts.show(&s.w, a)
 }
 
-func hostAlert(id uint32, index int32) {
+func hostAlert(id uint32, index int32, finished uint8, data *byte, n int) {
 	if s == nil || !s.inputGate.allowDirect(s.test != nil) {
 		return
 	}
-	s.alerts.answer(id, index, s.engine.Dispatch)
+	text := ""
+	if data != nil && n > 0 {
+		text = string(unsafe.Slice(data, n))
+	}
+	s.alerts.answer(id, index, text, finished != 0, s.engine.Dispatch)
 }
 
 // hostAuth copies the callback or failure while the host's UTF-8 is alive.

@@ -24,7 +24,7 @@ cx.ShowAlert(core.AlertConfig{
 })
 ```
 
-`Input` adds a text field to an alert, never an action sheet: it shows focused on macOS, iOS, tvOS, Android, Windows, Linux, the web and in the terminal, and elsewhere the alert shows without it. Before `done` runs, `Input.Value` holds the text the user left there, or the text it started with where no field showed. `SelectAll` selects the starting text, and `Required` disables every action but the cancel ones while the field is empty. Set `Secure` to ask for a password: the field shows bullets, its text cannot be copied or cut, and screen readers do not read it. An app whose Android runtime cannot hide the text shows the alert without the field. A test types into it with `App.AnswerInput`:
+`Input` adds a text field to an alert, never an action sheet: it shows on macOS, iOS, tvOS, watchOS, Android, Windows, Linux, the web, the terminal and mini programs, and elsewhere (HarmonyOS) the alert shows without it. Before `done` runs, `Input.Value` holds the text the user left there, or the text it started with where no field showed. `SelectAll` selects the starting text where supported, and `Required` disables every action but the cancel ones while the field is empty (re-prompting on mini programs). Set `Secure` to ask for a password: the field shows bullets, its text cannot be copied or cut, and screen readers do not read it. Mini programs (whose modals have no password masking, and whose alerts of more than two actions open an action sheet) and an Android runtime that cannot hide the text show the alert without the field. A test types into it with `App.AnswerInput`:
 
 ```go
 name := &core.AlertInput{Value: "Trip", SelectAll: true, Required: true}

@@ -303,12 +303,16 @@ func newMounter(h host) *mounter {
 }
 
 // answerAlert dispatches an alert's answer once, forgetting the alert so a later native dismissal or duplicate call cannot answer it twice.
-func (m *mounter) answerAlert(id uint32, index int) bool {
-	if _, ok := m.alerts[id]; !ok {
+func (m *mounter) answerAlert(id uint32, index int, text string, shown bool) bool {
+	c, ok := m.alerts[id]
+	if !ok {
 		return false
 	}
 	delete(m.alerts, id)
-	m.h.dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: index})
+	if !shown || c.Input == nil {
+		text, shown = "", false
+	}
+	m.h.dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: index, Text: text, Finished: shown})
 	return true
 }
 
