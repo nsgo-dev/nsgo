@@ -47,7 +47,7 @@ func (b Button) system(cx *core.Scope) core.SystemButton {
 			}
 		}
 		return textValue(b.Text, b.TextFunc)
-	}, Icon: b.Icon, Disabled: b.Disabled, Busy: b.Busy, OnPress: b.OnPress, Size: sized(b.Size, "", "small", "large"),
+	}, Icon: b.Icon, Symbol: b.Symbol, Disabled: b.Disabled, Busy: b.Busy, OnPress: b.OnPress, Size: sized(b.Size, "", "small", "large"),
 		TestID: b.TestID, TestIDFunc: b.TestIDFunc, Style: systemLayout(mergeStyle(style, b.Style))}
 	if b.Label != "" || b.LabelFunc != nil {
 		out.LabelFunc = func() string {
@@ -62,13 +62,15 @@ func (b Button) system(cx *core.Scope) core.SystemButton {
 	switch b.Variant {
 	case ButtonPrimary:
 		out.Variant = core.SystemButtonProminent
-	case ButtonGhost:
+	case ButtonGhost, ButtonGhostTinted, ButtonGhostDanger:
 		out.Variant = core.SystemButtonPlain
 	default:
-		if barKey.Use(cx) {
+		if barKey.Use(cx) != nil {
 			out.Variant = core.SystemButtonPlain
 		}
 	}
+	// An icon alone stays in the middle of its square.
+	out.FlushEnd = out.Variant == core.SystemButtonPlain && !alone && rowEndKey.Use(cx)
 	if b.Variant != ButtonPrimary {
 		fg := buttonLookFor(b.Variant).fg
 		out.Tint = func() core.Color { return fg }
@@ -88,7 +90,7 @@ func (b IconButton) system(cx *core.Scope) core.Node {
 			size = 44
 		}
 	}
-	out := core.SystemButton{Icon: b.Icon, Label: b.Label, LabelFunc: b.LabelFunc, Tint: b.Tint, Disabled: b.Disabled, OnPress: b.OnPress,
+	out := core.SystemButton{Icon: b.Icon, Symbol: b.Symbol, Label: b.Label, LabelFunc: b.LabelFunc, Tint: b.Tint, Disabled: b.Disabled, OnPress: b.OnPress,
 		TestID: b.TestID, TestIDFunc: b.TestIDFunc, Style: systemLayout(mergeStyle(core.Style{Width: core.Pt(size), Height: core.Pt(size)}, b.Style))}
 	switch b.Variant {
 	case IconButtonGhost:
@@ -97,7 +99,7 @@ func (b IconButton) system(cx *core.Scope) core.Node {
 		// Its Tint is the glyph's color, which the system picks for its fill.
 		out.Variant, out.Tint = core.SystemButtonProminent, nil
 	default:
-		if barKey.Use(cx) {
+		if barKey.Use(cx) != nil {
 			out.Variant = core.SystemButtonPlain
 		}
 	}
@@ -141,10 +143,10 @@ func systemMenuItems(children []core.Node) []core.MenuItem {
 		case MenuSeparator:
 			items = append(items, core.MenuItem{Separator: true})
 		case MenuItem:
-			items = append(items, core.MenuItem{Label: textValue(n.Text, n.TextFunc), Icon: systemMenuIcon(n.Icon), Destructive: n.Variant == MenuItemDanger,
+			items = append(items, core.MenuItem{Label: textValue(n.Text, n.TextFunc), Icon: systemMenuIcon(n.Icon), Symbol: n.Symbol, Destructive: n.Variant == MenuItemDanger,
 				Checkable: n.Checked != nil, Checked: is(n.Checked), Disabled: is(n.Disabled), OnSelect: selectOf(n.OnSelect)})
 		case Submenu:
-			it := core.MenuItem{Label: textValue(n.Text, n.TextFunc), Icon: systemMenuIcon(n.Icon)}
+			it := core.MenuItem{Label: textValue(n.Text, n.TextFunc), Icon: systemMenuIcon(n.Icon), Symbol: n.Symbol}
 			if is(n.Disabled) {
 				it.Disabled = true
 			} else {
@@ -173,10 +175,10 @@ func systemMenuIcon(icon func() *core.SVG) core.MenuIcon {
 	return core.MenuIcon{SVG: icon()}
 }
 
-// barKey tells a control it stands in the system's header, whose glass holds the system's buttons that have no fill of their own.
-var barKey = core.NewKey("ui.bar", false)
+// barKey tells a control it stands in the system's header, whose glass holds the system's buttons that have no fill of their own, and what the header's TintColor is; nil elsewhere.
+var barKey = core.NewKey[func() core.Color]("ui.bar", nil)
 
-// rowEndKey tells a control it stands at the end of a FormRow, where the system's pop-up button has no glass of its own.
+// rowEndKey tells a control it stands at the end of a FormRow, where the system's pop-up button has no glass of its own and ends where the row's values do.
 var rowEndKey = core.NewKey("ui.rowEnd", false)
 
 // system is the select as the platform's own pop-up button.
@@ -231,11 +233,11 @@ func (s Select[T]) system(cx *core.Scope) core.Node {
 			return name + ", " + value
 		}
 	}
-	if barKey.Use(cx) {
-		out.Variant = core.SystemButtonPlain
+	if tint := barKey.Use(cx); tint != nil {
+		out.Variant, out.Tint = core.SystemButtonPlain, tint
 	}
 	if rowEndKey.Use(cx) {
-		out.Variant, out.AlignStart = core.SystemButtonPlain, false
+		out.Variant, out.AlignStart, out.FlushEnd = core.SystemButtonPlain, false, true
 		out.Style.Width = core.Length{}
 		out.Tint = func() core.Color { return core.ColorTextMuted }
 	}

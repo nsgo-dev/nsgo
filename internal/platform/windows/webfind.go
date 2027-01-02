@@ -58,7 +58,7 @@ func (wv *webView) find(req *webFindRequest) {
 	}
 }
 
-// webFindScript searches for find after last. window.find goes on from the selection's end, so another text or case first goes back to its start: a search that grew by a letter then stays at its match.
+// webFindScript searches for find after last. window.find goes on from the selection's end, so another text or case first goes back to its start: a search that grew by a letter then stays at its match. Chromium selects a match in a box that scrolls by itself without scrolling to it, so the script does.
 func webFindScript(find, last driver.WebFind) string {
 	text, _ := json.Marshal(find.Text) // a string always encodes
 	from := ""
@@ -70,5 +70,5 @@ func webFindScript(find, last driver.WebFind) string {
 		from = "const s = getSelection(); if (s && s.rangeCount) s." + edge + "(); "
 	}
 	// window.find(text, matchCase, backward, wrapAround, wholeWord, searchInFrames)
-	return "(() => { " + from + "return window.find(" + string(text) + ", " + strconv.FormatBool(find.MatchCase) + ", " + strconv.FormatBool(find.Backward) + ", true, false, true); })()"
+	return "(() => { " + from + "if (!window.find(" + string(text) + ", " + strconv.FormatBool(find.MatchCase) + ", " + strconv.FormatBool(find.Backward) + ", true, false, true)) return false; try { " + driver.WebShowSelection + " } catch {} return true; })()"
 }

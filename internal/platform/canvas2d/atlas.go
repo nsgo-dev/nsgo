@@ -34,9 +34,16 @@ func atlasColorParts(c driver.Color) (rgbTint driver.Color, alpha float32) {
 	return c | 0xff, float32(a) / 255
 }
 
+func (p *Player) atlasSprites(op *driver.DrawOp) driver.AtlasSprites {
+	if p.atlasSlice != nil {
+		return p.atlasSlice
+	}
+	return p.Drawing.AtlasSprites(op)
+}
+
 func (p *Player) atlas(op *driver.DrawOp) {
 	imgSrc := p.Drawing.Image(op)
-	sprites := p.Drawing.AtlasSprites(op)
+	sprites := p.atlasSprites(op)
 	if imgSrc == nil || len(sprites) == 0 {
 		return
 	}
@@ -67,6 +74,7 @@ func (p *Player) sheetOf(op *driver.DrawOp, src driver.ImageSource, sprites []dr
 	src.ColorSpace = p.Drawing.ImageColorSpace(op)
 	img, density, ok := p.Image(src, hasTint)
 	if !ok {
+		p.blank()
 		return sheet{}, false
 	}
 	s := sheet{src: src, img: img, kx: density, ky: density}

@@ -1706,7 +1706,11 @@ func (d *Drawing) pathOp(o DrawOp) *Drawing {
 }
 
 // stateOp records a state-only op that never touches the current path, never
-// paints, and carries no colors, images, gradients, shaders, or text.
+// paints, and carries no colors, images, gradients, shaders, or text. It is
+// not inlined: a drawing calls such methods hundreds of times, and each call
+// would carry a copy of the append.
+//
+//go:noinline
 func (d *Drawing) stateOp(o DrawOp) *Drawing {
 	d.noBind = false
 	d.Ops = append(d.Ops, o)
@@ -1772,6 +1776,7 @@ func (d *Drawing) SetTransform(a, b, c, dd, e, f float32) *Drawing {
 // ResetTransform goes back to the canvas's own coordinates.
 func (d *Drawing) ResetTransform() *Drawing { return d.SetTransform(1, 0, 0, 1, 0, 0) }
 
+//go:noinline
 func (d *Drawing) BeginPath() *Drawing {
 	d.pathAside = false
 	d.noBind = false
@@ -2145,6 +2150,11 @@ func (d *Drawing) SetTextRendering(r TextRendering) *Drawing {
 // leaves gradients as the platform draws them. Save and Restore keep this
 // setting.
 func (d *Drawing) SetDither(on bool) *Drawing {
+	if on {
+		if h, ok := CanvasDitherHost.(CanvasDitherer); ok {
+			h.EnableCanvasDither()
+		}
+	}
 	d.dither = on
 	return d
 }

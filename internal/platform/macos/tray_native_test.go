@@ -344,16 +344,22 @@ func TestTrayViewKeepsItsLookForSnapshotsNative(t *testing.T) {
 		tr.show(view)
 
 		button := tr.item.Send(sel("button"))
+		turn := func() {
+			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.05)
+			objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), until)
+		}
+		// The menu bar gives a new item the look its background calls for a moment after the item shows.
+		for still, last := 0, view.env.Dark; still < 10; still++ {
+			if turn(); view.env.Dark != last {
+				still, last = 0, view.env.Dark
+			}
+		}
 		own, dark := button.Send(sel("appearance")), view.env.Dark
 		name := "NSAppearanceNameDarkAqua"
 		if dark {
 			name = "NSAppearanceNameAqua"
 		}
 		other := objc.ID(apple.Class("NSAppearance")).Send(sel("appearanceNamed:"), apple.NSString(name))
-		turn := func() {
-			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.05)
-			objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), until)
-		}
 		button.Send(sel("setAppearance:"), other)
 		if view.env.Dark != dark {
 			t.Error("the surface followed the appearance of a snapshot")

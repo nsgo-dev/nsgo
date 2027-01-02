@@ -9,7 +9,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     paths:
-      - ".github/containers/**"
+      - "tools/containers/**"
       - ".github/actions/apt/packages.txt"
       - ".github/workflows/containers.yml"
       - "go.mod"
@@ -17,7 +17,7 @@ on:
     branches:
       - main
     paths:
-      - ".github/containers/**"
+      - "tools/containers/**"
       - ".github/actions/apt/packages.txt"
       - ".github/workflows/containers.yml"
       - "go.mod"
@@ -89,7 +89,7 @@ jobs:
           if [ "$build" = false ]; then
             changed=$(git diff --name-only --no-renames "$range")
             gomod_diff=$(git diff -U0 "$range" -- go.mod)
-            if printf '%s\n' "$changed" | grep -Eq '^(\.github/containers/|\.github/actions/apt/packages\.txt$|\.github/workflows/containers\.yml$)'; then
+            if printf '%s\n' "$changed" | grep -Eq '^(tools/containers/|\.github/actions/apt/packages\.txt$|\.github/workflows/containers\.yml$)'; then
               echo "Container input files changed; building container images."
               build=true
             elif printf '%s\n' "$gomod_diff" | grep -Eq '^[+-]go[[:space:]]+'; then
@@ -121,8 +121,8 @@ jobs:
       - name: Build ci-base (no push)
         uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2
         with:
-          context: .github/containers/ci-base
-          file: .github/containers/ci-base/Dockerfile
+          context: tools/containers/ci-base
+          file: tools/containers/ci-base/Dockerfile
           platforms: linux/amd64
           push: false
           build-args: |
@@ -147,16 +147,16 @@ jobs:
       matrix:
         include:
           - image: ci-web
-            context: .github/containers/ci-web
-            file: .github/containers/ci-web/Dockerfile
+            context: tools/containers/ci-web
+            file: tools/containers/ci-web/Dockerfile
             extra_context: ""
           - image: ci-linux
-            context: .github/containers/ci-linux
-            file: .github/containers/ci-linux/Dockerfile
+            context: tools/containers/ci-linux
+            file: tools/containers/ci-linux/Dockerfile
             extra_context: apt=.github/actions/apt
           - image: ci-android-rt
-            context: .github/containers/ci-android-rt
-            file: .github/containers/ci-android-rt/Dockerfile
+            context: tools/containers/ci-android-rt
+            file: tools/containers/ci-android-rt/Dockerfile
             extra_context: ""
     steps:
       - name: Check out
@@ -213,8 +213,8 @@ jobs:
       - name: Build ci-linux-gstreamer128 (no push)
         uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2
         with:
-          context: .github/containers/ci-linux-gstreamer128
-          file: .github/containers/ci-linux-gstreamer128/Dockerfile
+          context: tools/containers/ci-linux-gstreamer128
+          file: tools/containers/ci-linux-gstreamer128/Dockerfile
           platforms: linux/amd64
           push: false
           build-args: |
@@ -256,8 +256,8 @@ jobs:
         id: build
         uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2
         with:
-          context: .github/containers/ci-base
-          file: .github/containers/ci-base/Dockerfile
+          context: tools/containers/ci-base
+          file: tools/containers/ci-base/Dockerfile
           platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
@@ -279,16 +279,16 @@ jobs:
       matrix:
         include:
           - image: ci-web
-            context: .github/containers/ci-web
-            file: .github/containers/ci-web/Dockerfile
+            context: tools/containers/ci-web
+            file: tools/containers/ci-web/Dockerfile
             extra_context: ""
           - image: ci-linux
-            context: .github/containers/ci-linux
-            file: .github/containers/ci-linux/Dockerfile
+            context: tools/containers/ci-linux
+            file: tools/containers/ci-linux/Dockerfile
             extra_context: apt=.github/actions/apt
           - image: ci-android-rt
-            context: .github/containers/ci-android-rt
-            file: .github/containers/ci-android-rt/Dockerfile
+            context: tools/containers/ci-android-rt
+            file: tools/containers/ci-android-rt/Dockerfile
             extra_context: ""
     steps:
       - name: Check out
@@ -357,8 +357,8 @@ jobs:
       - name: Build and push ci-linux-gstreamer128
         uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2
         with:
-          context: .github/containers/ci-linux-gstreamer128
-          file: .github/containers/ci-linux-gstreamer128/Dockerfile
+          context: tools/containers/ci-linux-gstreamer128
+          file: tools/containers/ci-linux-gstreamer128/Dockerfile
           platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}

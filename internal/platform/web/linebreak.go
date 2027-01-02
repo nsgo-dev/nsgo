@@ -168,12 +168,14 @@ func (p *preparedText) measureCharacters() {
 		tab.Call("remove")
 		return
 	}
-	// A tab that would be very narrow goes on to the next stop: narrower than half a zero by CSS, than half a space in Chrome.
+	// A tab that would be very narrow goes on to the next stop: narrower than half a zero by CSS, than half an untracked space in Chrome (which is default tab-size: 8 divided by 16, even when tab-size is a length).
 	setStyle(tab, map[string]string{"width": "0.5ch"})
 	zero := driver.Points(tab.Call("getBoundingClientRect").Get("width").Float())
-	setStyle(tab, map[string]string{"width": "auto"})
+	setStyle(tab, map[string]string{"width": "auto", "tab-size": "8"})
+	defaultTab := driver.Points(tab.Call("getBoundingClientRect").Get("width").Float())
+	setStyle(tab, map[string]string{"tab-size": ""})
 	p.leastTab = 0
-	for _, least := range []driver.Points{zero, p.tab / 16} {
+	for _, least := range []driver.Points{zero, defaultTab / 16, p.tab / 16} {
 		setStyle(tab, map[string]string{"text-indent": fmt.Sprintf("%gpx", p.tab-least*0.95)})
 		if driver.Points(tab.Call("getBoundingClientRect").Get("width").Float()) > p.tab*1.5 {
 			p.leastTab = least

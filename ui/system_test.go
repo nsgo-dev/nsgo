@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -124,6 +125,123 @@ func TestSystemMenu(t *testing.T) {
 	}
 }
 
+// TestSystemContextMenu holds a row of a list, whose menu is iOS's with its items' icons, states, sections and submenus, presses no row and follows what its items read.
+func TestSystemContextMenu(t *testing.T) {
+	headless(t)
+	var done *core.Signal[bool]
+	pressed, chosen := 0, ""
+	choose := func(name string) func() { return func() { chosen = name } }
+	app := startSystem(t, iosEnv, func(cx *core.Scope) core.Node {
+		done = core.NewSignal(cx, false)
+		return List{TestID: "builds", Label: "Builds", Count: func() int { return 30 }, Style: core.Style{Width: core.Pt(300), Height: core.Pt(400)},
+			Row: func(_ *core.Scope, r core.ListRow) core.Node {
+				name := fmt.Sprintf("Build %02d", r.Index())
+				return ContextMenu{TestID: name, Trigger: core.View{OnPress: func(core.PressEvent) { pressed++ }, Style: core.Style{Height: core.Pt(60)}, Children: []core.Node{core.Text{Content: name}}},
+					Children: []core.Node{
+						MenuItem{Text: "Share", Icon: lucide.Share, OnSelect: choose("share " + name)},
+						Submenu{Text: "Copy", Children: []core.Node{MenuItem{Text: "Commit", OnSelect: choose("commit " + name)}}},
+						MenuSeparator{},
+						MenuItem{Text: "Cancel", Variant: MenuItemDanger, Disabled: done.Get, OnSelect: choose("cancel " + name)},
+					}}
+			}}
+	})
+	hold := func(row string) []nsgotest.MenuItem {
+		t.Helper()
+		app.LongPress("text:" + row)
+		if len(app.PopupMenu) != 4 || app.Exists("role:menuitem") {
+			t.Fatalf("holding %s opened %+v, a menu of ui's: %v", row, app.PopupMenu, app.Exists("role:menuitem"))
+		}
+		return app.PopupMenu
+	}
+	menu := hold("Build 02")
+	if share, sub, cancel := menu[0], menu[1], menu[3]; share.Label != "Share" || share.Icon.Empty() || len(sub.Items) != 1 || sub.Items[0].Label != "Commit" ||
+		!menu[2].Separator || !cancel.Destructive || cancel.Disabled || share.Destructive {
+		t.Fatalf("menu = %+v", menu)
+	}
+	app.ChoosePopup("Copy", "Commit")
+	if chosen != "commit Build 02" || pressed != 0 || app.PopupMenu != nil {
+		t.Fatalf("chose %q with %d presses of the row, menu %+v", chosen, pressed, app.PopupMenu)
+	}
+	app.Press("text:Build 02")
+	if pressed != 1 || app.PopupMenu != nil {
+		t.Fatalf("a tap made %d presses and opened %+v", pressed, app.PopupMenu)
+	}
+	app.Post(func() { done.Set(true) })
+	app.Settle()
+	if menu := hold("Build 01"); !menu[3].Disabled {
+		t.Fatal("the menu did not follow its item")
+	}
+	app.ClosePopup()
+	app.RightClick("text:Build 03")
+	app.ChoosePopup("Share")
+	if chosen != "share Build 03" {
+		t.Fatalf("a secondary click chose %q", chosen)
+	}
+}
+
+// TestSystemContextMenuKeepsUIs keeps ui's menu without Adapt.System, on the other systems and a watch, in a confined scope, for what iOS's lacks and for a text input in the trigger.
+func TestSystemContextMenuKeepsUIs(t *testing.T) {
+	headless(t)
+	label := core.Text{Content: "report.pdf", TestID: "row"}
+	item := MenuItem{Text: "Rename"}
+	plain := ContextMenu{TestID: "x", Trigger: label, Children: []core.Node{item, core.Group{MenuSeparator{}, item}}}
+	with := func(set func(*ContextMenu)) ContextMenu { m := plain; set(&m); return m }
+	for name, c := range map[string]struct {
+		menu     ContextMenu
+		env      core.Environment
+		off      bool
+		confined bool
+		system   bool
+	}{
+		"iOS":           {menu: plain, env: iosEnv, system: true},
+		"no Adapt":      {menu: plain, env: iosEnv, off: true},
+		"confined":      {menu: plain, env: iosEnv, confined: true},
+		"Android":       {menu: plain, env: core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}},
+		"macOS":         {menu: plain, env: core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}},
+		"watch":         {menu: plain, env: core.Environment{OS: core.OSIOS, Idiom: core.IdiomWatch}},
+		"change heard":  {menu: with(func(m *ContextMenu) { m.OnOpenChange = func(bool, base.Reason) {} }), env: iosEnv},
+		"cancel heard":  {menu: with(func(m *ContextMenu) { m.OnCancel = func() {} }), env: iosEnv},
+		"trailing item": {menu: with(func(m *ContextMenu) { m.Children = []core.Node{MenuItem{Text: "Rename", Trailing: label}} }), env: iosEnv},
+	} {
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			if !c.off {
+				SetAdapt(cx, Adapt{System: SystemAuto})
+			}
+			if !c.confined {
+				return c.menu
+			}
+			return core.View{Children: []core.Node{core.Func(func(cx *core.Scope) core.Node { cx.Confine(); return c.menu })}}
+		}, nsgotest.Environment(c.env))
+		if got := len(app.FindMounted("id:x").ContextMenu) > 0; got != c.system {
+			t.Errorf("%s: iOS's menu %v, want %v", name, got, c.system)
+		}
+		app.RightClick("id:row")
+		if got := app.Exists("role:menuitem Rename"); got == c.system {
+			t.Errorf("%s: ui's menu %v, want %v", name, got, !c.system)
+		}
+	}
+	// The trigger hears its own long press.
+	app := startSystem(t, iosEnv, func(*core.Scope) core.Node { return with(func(m *ContextMenu) { m.NoLongPress = true }) })
+	if v := app.FindMounted("id:x"); len(v.ContextMenu) > 0 {
+		t.Error("NoLongPress has iOS's menu, which a finger opens")
+	}
+	if v := startSystem(t, iosEnv, func(*core.Scope) core.Node { return with(func(m *ContextMenu) { m.Disabled = true }) }).FindMounted("id:x"); len(v.ContextMenu) > 0 {
+		t.Error("a disabled one has iOS's menu")
+	}
+	ref := new(core.Ref)
+	app = startSystem(t, iosEnv, func(*core.Scope) core.Node {
+		return ContextMenu{TestID: "x", Trigger: core.View{Children: []core.Node{Input{TestID: "field", Ref: ref, Label: "Name"}, label}}, Children: []core.Node{item}}
+	})
+	app.LongPress("id:field")
+	if app.PopupMenu != nil {
+		t.Errorf("holding the field opened %+v", app.PopupMenu)
+	}
+	app.RightClick("id:field")
+	if app.PopupMenu != nil || !app.Exists("role:menuitem Rename") {
+		t.Errorf("the field opened iOS's menu %+v, ui's %v", app.PopupMenu, app.Exists("role:menuitem Rename"))
+	}
+}
+
 // TestSystemSelect picks from iOS's pop-up button, whose text is the choice: plain at the end of a FormRow, glass elsewhere.
 func TestSystemSelect(t *testing.T) {
 	headless(t)
@@ -211,5 +329,143 @@ func TestSystemHeaderButtons(t *testing.T) {
 		if got := app.Find("id:" + id).NativeProps["variant"]; got != want {
 			t.Errorf("%s is %v, want %s", id, got, want)
 		}
+	}
+}
+
+// TestSystemSymbols has iOS's buttons and menus show SF Symbols beside the SVG they fall back to, and ui's own look the SVG alone.
+func TestSystemSymbols(t *testing.T) {
+	headless(t)
+	build := func(*core.Scope) core.Node {
+		return core.Group{
+			Button{Text: "Share", Icon: lucide.Share, Symbol: "square.and.arrow.up", TestID: "share"},
+			IconButton{Label: "End", Icon: lucide.ArrowDown, Symbol: "arrow.down", TestID: "end"},
+			Menu{TestID: "more", Trigger: Button{Label: "More", Icon: lucide.Ellipsis, Symbol: "ellipsis"}, Children: []core.Node{
+				MenuItem{Text: "Delete", Icon: lucide.Trash, Symbol: "trash"},
+				Submenu{Text: "Copy", Icon: lucide.Copy, Symbol: "doc.on.doc", Children: []core.Node{MenuItem{Text: "All"}}},
+			}},
+		}
+	}
+	app := startSystem(t, iosEnv, build)
+	for id, want := range map[string]string{"share": "square.and.arrow.up", "end": "arrow.down", "more": "ellipsis"} {
+		if props := app.Find("id:" + id).NativeProps; props["symbol"] != want || props["icon"] == nil {
+			t.Errorf("%s shows the symbol %v beside the icon %v, want %s", id, props["symbol"], props["icon"], want)
+		}
+	}
+	app.Press("id:more")
+	if m := app.PopupMenu; len(m) != 2 || m[0].Symbol != "trash" || m[1].Symbol != "doc.on.doc" || m[0].Icon.SVG == nil || m[1].Icon.SVG == nil {
+		t.Errorf("the menu is %+v", m)
+	}
+	android := startSystem(t, core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}, build)
+	if v := android.Find("id:share"); v.Component != "" || len(v.Children[0].Children) != 2 || len(v.Children[0].Children[0].Ops) == 0 {
+		t.Errorf("Android shows the component %q with %d views, want ui's look with its icon", v.Component, len(v.Children[0].Children))
+	}
+}
+
+// TestButtonGhostVariants colors the text of the two ghosts by the accent and the danger color, with no fill at rest, in ui's look and in iOS's.
+func TestButtonGhostVariants(t *testing.T) {
+	headless(t)
+	build := func(*core.Scope) core.Node {
+		return core.Group{Button{Text: "Demo", Variant: ButtonGhostTinted, TestID: "demo"}, Button{Text: "Sign out", Variant: ButtonGhostDanger, TestID: "out"}}
+	}
+	palette := core.DefaultTheme().Light
+	for id, want := range map[string]struct {
+		text  string
+		color core.Color
+	}{"demo": {"Demo", palette.Accent}, "out": {"Sign out", palette.Danger}} {
+		if props := startSystem(t, iosEnv, build).Find("id:" + id).NativeProps; props["variant"] != "plain" || props["tint"] != want.color {
+			t.Errorf("%s is iOS's %v button in %v, want plain in %v", id, props["variant"], props["tint"], want.color)
+		}
+		app := startSystem(t, core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}, build)
+		if text := app.Find("text:" + want.text); text.TextStyle.Color != want.color || text.Parent.Style.Background != 0 {
+			t.Errorf("%s is %v on %v, want %v on nothing", id, text.TextStyle.Color, text.Parent.Style.Background, want.color)
+		}
+	}
+}
+
+// TestSystemButtonWeight makes the text of a large main button semibold, and no other's.
+func TestSystemButtonWeight(t *testing.T) {
+	headless(t)
+	app := startSystem(t, iosEnv, func(*core.Scope) core.Node {
+		return core.Group{Button{Text: "Build", Size: SizeLarge, TestID: "large"}, Button{Text: "Go", TestID: "default"},
+			Button{Text: "Later", Size: SizeLarge, Variant: ButtonSecondary, TestID: "secondary"}}
+	})
+	for id, want := range map[string]bool{"large": true, "default": false, "secondary": false} {
+		if got := app.Find("id:" + id).NativeProps["semibold"]; got != want {
+			t.Errorf("%s: semibold %v, want %v", id, got, want)
+		}
+	}
+}
+
+// TestSystemRowEnds ends a plain system control where the row's values end, without UIKit's room after its content, and leaves that room in one with a face or outside a row.
+func TestSystemRowEnds(t *testing.T) {
+	headless(t)
+	pick := Select[int]{TestID: "pick", Label: "Count", Options: []Option[int]{{Value: 1, Label: "One"}}, Value: func() int { return 1 }}
+	alone := pick
+	alone.TestID = "alone"
+	app := startSystem(t, iosEnv, func(*core.Scope) core.Node {
+		return core.Group{alone, FormSection{Style: core.Style{Width: core.Pt(320)}, Children: []core.Node{
+			FormRow{Title: "Branch", Value: func() string { return "main" }},
+			FormRow{Title: "Count", Control: pick},
+			FormRow{Title: "Phone", Control: Button{Text: "Sign out", Variant: ButtonGhostDanger, TestID: "out"}},
+			FormRow{Title: "Package", Control: Button{Text: "Open", Size: SizeSmall, Variant: ButtonSecondary, TestID: "open"}},
+			FormRow{Title: "Share", Control: IconButton{Label: "Share", Icon: lucide.Share, TestID: "share"}},
+		}}}
+	})
+	for id, want := range map[string]bool{"pick": true, "out": true, "open": false, "alone": false, "share": false} {
+		if got := app.Find("id:" + id).NativeProps["flushEnd"]; got != want {
+			t.Errorf("%s: flush %v, want %v", id, got, want)
+		}
+	}
+	end := func(v *nsgotest.View) core.Points { return v.Bounds().Origin.X + v.Bounds().Size.Width }
+	value := app.Find("text:main")
+	for id := range map[string]bool{"pick": true, "out": true} {
+		slot := app.Find("id:" + id).Parent
+		if got, want := end(slot), end(value); got != want {
+			t.Errorf("%s ends at %v of its row, the value of the one above at %v", id, got, want)
+		}
+	}
+}
+
+// TestHeaderTintColorsSelect gives a select in the system's header its TintColor, as UIKit does the symbols beside it, and follows it.
+func TestHeaderTintColorsSelect(t *testing.T) {
+	headless(t)
+	red, blue := core.RGB(0xff0000), core.RGB(0x0000ff)
+	android := iosEnv
+	android.OS = core.OSAndroid
+	for _, env := range []core.Environment{iosEnv, android} {
+		env.HeaderHeight = 44
+		var on *core.Signal[bool]
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			SetAdapt(cx, Adapt{System: SystemAuto})
+			on = core.NewSignal(cx, false)
+			pick := func(id string) core.Node {
+				return Select[int]{TestID: id, Label: id, Options: []Option[int]{{Value: 1, Label: "acme"}}, Value: func() int { return 1 }}
+			}
+			return base.NewNav(cx, "home").Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, _ string, _ func() int) base.NavPage {
+				return NavPage(cx, base.NavPage{Title: "Home", HeaderStyle: core.Style{TintColor: red}, HeaderStyleFunc: func() core.Style {
+					if on.Get() {
+						return core.Style{TintColor: blue}
+					}
+					return core.Style{}
+				}, Children: []core.Node{pick("page")}}, NavHeader{Leading: []core.Node{pick("start")}, Trailing: []core.Node{pick("end")}})
+			})
+		}, nsgotest.Environment(env))
+		color := func(id string) any {
+			if v := app.Find("id:" + id); v.Component != "" {
+				return v.NativeProps["tint"]
+			}
+			return app.Find("id:" + id + " >> text:acme").TextStyle.Color
+		}
+		text := core.DefaultTheme().Light.Text
+		check := func(want core.Color) {
+			t.Helper()
+			if start, end, page := color("start"), color("end"), color("page"); start != want || end != want || page != text {
+				t.Errorf("%s: selects are %v and %v in the header and %v in the page, want %v, %v and %v", env.OS, start, end, page, want, want, text)
+			}
+		}
+		check(red)
+		app.Post(func() { on.Set(true) })
+		app.Settle()
+		check(blue)
 	}
 }

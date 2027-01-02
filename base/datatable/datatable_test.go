@@ -3,11 +3,13 @@ package datatable_test
 import (
 	"fmt"
 	"math"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/datatable"
@@ -169,6 +171,34 @@ func TestDataTableMakesOnlyTheCellsInView(t *testing.T) {
 	}
 	if d := ref.Dump(0, 2); len(d.Rows) != 2 || d.Headers[0] != "Col 0" || d.Rows[1][1] != "R1C1" {
 		t.Errorf("dump %+v", d)
+	}
+}
+
+// TestDataTableOfVeryManyColumnsTakesLittleMemory mounts 100 000 columns
+// without styles, whose definitions stay small beside their texts.
+func TestDataTableOfVeryManyColumnsTakesLittleMemory(t *testing.T) {
+	if size := unsafe.Sizeof(datatable.Column{}); size >= 512 {
+		t.Errorf("a Column takes %d bytes", size)
+	}
+	heap := func() uint64 {
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return m.HeapAlloc
+	}
+	before := heap()
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cols := tableColumns(100_000)
+		return datatable.DataTable{
+			Columns:  func() []datatable.Column { return cols },
+			RowCount: func() int { return 2 },
+			Text:     func(row, col int) string { return fmt.Sprintf("R%dC%d", row, col) },
+			Style:    core.Style{Width: core.Pt(400), Height: core.Pt(332)},
+		}
+	}, nsgotest.Size(400, 400))
+	app.Find("text:R1C2")
+	if after := heap(); after > before && (after-before)>>20 >= 100 {
+		t.Errorf("a table of 100000 columns holds %d MB", (after-before)>>20)
 	}
 }
 
@@ -710,7 +740,7 @@ func TestDataTableReadsRowsAColumnAtATime(t *testing.T) {
 		return datatable.DataTable{
 			Columns: func() []datatable.Column {
 				return []datatable.Column{{Key: "name"}, {Key: "open"}, {Key: "missing"},
-					{Key: "change", PositiveStyle: core.Style{Color: rise}, NegativeStyle: core.Style{Color: fall}}}
+					{Key: "change", PositiveStyle: new(core.Style{Color: rise}), NegativeStyle: new(core.Style{Color: fall})}}
 			},
 			Data: func() *datatable.Rows { return rows }, DataStart: func() int { return 2 },
 			Style: core.Style{Width: core.Pt(600), Height: core.Pt(332)}}

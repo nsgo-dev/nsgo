@@ -49,6 +49,9 @@ func TestColorMathEmitsNoFusedMultiplyAdd(t *testing.T) {
 			build := exec.Command("go", "build", "-buildvcs=false", "-o", archive, "./"+c.pkg)
 			build.Dir = moduleRoot
 			build.Env = append(os.Environ(), "GOOS="+c.goos, "GOARCH=arm64", "CGO_ENABLED=0")
+			if _, err := fullmatrix.Inputs(build.Dir, build.Env, "./"+c.pkg); err != nil {
+				t.Fatal(err)
+			}
 			if out, err := build.CombinedOutput(); err != nil {
 				t.Fatalf("go build ./%s: %v\n%s", c.pkg, err, out)
 			}

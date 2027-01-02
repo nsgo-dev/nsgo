@@ -58,15 +58,13 @@ func (r *Ref) RevealLine(l Line, opts RevealOptions) {
 	v.revealLine(l, opts)
 }
 
-// VisibleRange returns the lines in view, the rows partly shown included,
-// none before the view is laid out. A fitted view, which cannot see what
-// the scroll views around it show, returns every line it shows.
+// VisibleRange returns the lines in view, the rows partly shown included, none before the view is laid out. A fitted view returns those in view of the nearest vertical scroll view around it, or without one every line.
 func (r *Ref) VisibleRange() VisibleRange {
 	v := r.v
 	if v == nil || v.viewport.GetUntracked() == (core.Size{}) {
 		return VisibleRange{}
 	}
-	return v.visibleLines(v.rowsInView(float32(v.scrollY.GetUntracked()), float32(v.viewport.GetUntracked().Height)))
+	return v.visibleLines(core.Untracked(v.cx, v.rowsInView))
 }
 
 // followReveal runs a RevealLine that waited for the first layout.
@@ -229,16 +227,16 @@ func (v *dv) showLine(side Side, at int) (expanded bool) {
 	return true
 }
 
-// rowsInView is the rows [first, last) whose lines a view height tall
-// shows scrolled to y, those partly shown included.
-func (v *dv) rowsInView(y, height float32) [2]int {
-	if v.p.FitContent {
+// rowsInView is the rows [first, last) whose lines show, those partly shown included (tracked).
+func (v *dv) rowsInView() [2]int {
+	y, height, every := v.shown()
+	if every {
 		return [2]int{0, len(v.rows)}
 	}
 	// A platform rounds offsets to its pixels: a row showing under half a
 	// point is not in view.
 	top, bottom := y+0.5, y+height-0.5
-	if len(v.rows) == 0 || height <= 0 || top >= v.height() {
+	if len(v.rows) == 0 || height <= 0 || top >= v.height() || bottom <= 0 {
 		return [2]int{}
 	}
 	first, last := v.rowAt(max(top, 0)), v.rowAt(bottom)
@@ -292,11 +290,10 @@ func (v *dv) reportVisibleRange() {
 	v.cx.Effect(func() {
 		made := v.rev.Get()
 		v.geo.Get()
-		y, size := v.scrollY.Get(), v.viewport.Get()
-		if size == (core.Size{}) {
+		if v.viewport.Get() == (core.Size{}) {
 			return
 		}
-		in := v.rowsInView(float32(y), float32(size.Height))
+		in := v.rowsInView()
 		// The same rows, unless made again, hold the same lines.
 		if made == rev && in == rows {
 			return

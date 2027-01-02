@@ -87,6 +87,7 @@ func (s *surface) offscreenCanvas(off *driver.OffscreenCanvas, v *view) (js.Valu
 		waited = waited || !ok || s.offscreenWaits(src)
 		return tex
 	}
+	s.attachCanvasDither(p)
 	if off.Drawing != nil {
 		for i := range off.Drawing.Ops {
 			p.Play(&off.Drawing.Ops[i])

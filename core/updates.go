@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"slices"
 	"strings"
@@ -94,7 +93,7 @@ func updateReleasesOf(releases []driver.UpdateRelease) []UpdateRelease {
 // notesTimeout bounds reading a release's notes file from its sources, which share it as a manifest's share a check's deadline.
 var notesTimeout = 30 * time.Second
 
-// LoadUpdateNotes is the core's part of updater.LoadNotes: done hears n's Markdown on the app's graph goroutine. Notes the manifest carries answer at once; a file is read from its sources in turn off the graph, through the platform's HTTP client or the app's (SetUpdaterHTTP), within notesTimeout, checked against the size and SHA-256 the manifest pins, and kept: in the updater's state, whose releases then carry its text (UpdaterStatus), and for later loads.
+// LoadUpdateNotes is the core's part of updater.LoadNotes: done hears n's Markdown on the app's graph goroutine. Notes the manifest carries answer at once; a file is read from its sources in turn off the graph, through the platform's HTTP client or the app's (updatehttp.Use), within notesTimeout, checked against the size and SHA-256 the manifest pins, and kept: in the updater's state, whose releases then carry its text (UpdaterStatus), and for later loads.
 func LoadUpdateNotes(cx *Scope, n UpdateNotes, done func(text string, err error)) {
 	rt := cx.rt
 	if n.Text != "" || n.URL == "" {
@@ -117,6 +116,23 @@ func LoadUpdateNotes(cx *Scope, n UpdateNotes, done func(text string, err error)
 				keepUpdateNotes(app, n.SHA256, text)
 			}
 			done(text, err)
+		})
+	}()
+}
+
+// LoadUpdaterIcon is part of package updater. It hands done the running app's packaged icon, nil for none, on the graph's goroutine: at once when it is known, as where the platform has none or it was read before, else after reading it on another goroutine.
+func LoadUpdaterIcon(cx *Scope, done func(png []byte)) {
+	rt := cx.rt
+	if driver.PackagedIcon == nil || rt.updateIconRead {
+		done(rt.updateIcon)
+		return
+	}
+	app := rt.root
+	go func() {
+		icon := driver.PackagedIcon()
+		app.Post(func() {
+			rt.updateIcon, rt.updateIconRead = icon, true
+			done(icon)
 		})
 	}()
 }
@@ -289,6 +305,33 @@ func TakeChosenUpdate(cx *Scope) func(app *Scope) {
 	return chosen
 }
 
+// UpdaterApp is part of package updater. It returns the app's root scope, which the update window belongs to: the window a check was asked from may close before the update ends.
+func UpdaterApp(cx *Scope) *Scope { return cx.rt.root }
+
+// UpdaterWindow is part of package updater. It returns what SetUpdaterWindow kept, nil at first.
+func UpdaterWindow(cx *Scope) any { return cx.rt.updateWindow }
+
+// SetUpdaterWindow is part of package updater. It keeps w, the window the app shows its updates in, in the runtime, so apps in one process, as in parallel tests, have one each.
+func SetUpdaterWindow(cx *Scope, w any) { cx.rt.updateWindow = w }
+
+// CancelUpdateDownload is part of package updater. It ends the download that runs, whose done hears context.Canceled, and does nothing without one.
+func CancelUpdateDownload(cx *Scope) {
+	if cancel := cx.rt.updateCancel; cancel != nil {
+		cancel()
+	}
+}
+
+// SetInstalledUpdate is part of package updater. It keeps u, which the update window installed, until the app restarts.
+func SetInstalledUpdate(cx *Scope, u UpdateCheck) { cx.rt.updateInstalled = &u }
+
+// InstalledUpdate is part of package updater. It returns what SetInstalledUpdate kept, if anything.
+func InstalledUpdate(cx *Scope) (UpdateCheck, bool) {
+	if u := cx.rt.updateInstalled; u != nil {
+		return *u, true
+	}
+	return UpdateCheck{}, false
+}
+
 // DownloadUpdateInBackground is the core's part of updater.Download: off the graph's goroutine it streams and verifies update's package into dir (DownloadUpdate, or what RootOptions.UpdateDownload answers), cancelling only if no bytes arrive for updateDownloadStallTimeout, reporting download progress to UpdaterStatus and SetTaskProgress, and stages it, replacing any staged before, for InstallStagedUpdate, with UpdaterStatus's Phase UpdateReady. An update the platform prepared itself (UpdateCheck.Restart) stages at once, with no package. The work belongs to the app's root scope rather than cx, so it finishes though the scope that asked is disposed meanwhile; done runs on the graph's goroutine under the root scope, which it is given, with the package's path and what failed.
 func DownloadUpdateInBackground(cx *Scope, update UpdateCheck, dir string, done func(app *Scope, path string, err error)) {
 	app := cx.rt.root
@@ -312,8 +355,9 @@ func DownloadUpdateInBackground(cx *Scope, update UpdateCheck, dir string, done 
 		}
 	}
 
+	ctx, cancel := context.WithCancelCause(context.Background())
+	rt.updateCancel = func() { cancel(context.Canceled) }
 	go func() {
-		ctx, cancel := context.WithCancelCause(context.Background())
 		var (
 			mu         sync.Mutex
 			latest     UpdateDownloadProgress
@@ -381,7 +425,7 @@ func DownloadUpdateInBackground(cx *Scope, update UpdateCheck, dir string, done 
 		cur := latest
 		mu.Unlock()
 
-		if err != nil && didStall {
+		if err != nil && (didStall || ctx.Err() != nil) {
 			if cause := context.Cause(ctx); cause != nil {
 				err = cause
 			}
@@ -390,6 +434,7 @@ func DownloadUpdateInBackground(cx *Scope, update UpdateCheck, dir string, done 
 
 		app.Post(func() {
 			rt.updateActive.Store(false)
+			rt.updateCancel = nil
 			app.SetTaskProgress(TaskProgress{State: TaskProgressNone})
 			if err != nil {
 				app.setUpdaterProgress(UpdateIdle, 0, 0)
@@ -526,9 +571,4 @@ func (rt *runtime) countUpdateChecks(n int) {
 	state := rt.updater.GetUntracked()
 	state.Checking = rt.updateChecks > 0
 	rt.updater.Set(state)
-}
-
-// SetUpdaterHTTP is the core's part of updater/updatehttp's Use: get carries every request for update manifests and packages in place of the platform's HTTP client, nil restoring the platform's. get sends header with one GET of url, follows no redirect, writes the body of a 200 or 206 answer to body while reporting progress, and returns the status and the answer's headers, a redirect's Location among them.
-func SetUpdaterHTTP(get func(ctx context.Context, url string, header map[string][]string, body io.Writer, progress func(loaded, total int64)) (status int, respHeader map[string][]string, err error)) {
-	driver.SetUpdateHTTP(get)
 }

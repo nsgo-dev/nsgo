@@ -30,11 +30,12 @@ type Capability struct {
 	Origin   Origin
 }
 
-// State is the updater's latest knowledge. Reading Status in a binding tracks changes. AutomaticChecks and AutomaticDownloads are the user's choices (SetAutomaticChecks, SetAutomaticDownloads), else the app's defaults (Config.Schedule, nsgo.yaml's updates). Channel is the release channel the user opted into (SetChannel), "" for the default stream. Available is the newer release the last check found, its Version "" for none, and Releases those since the running version, newest first, Available first, as Update has them, their notes in the language the app shows, and Markdown once LoadNotes read a file of them. Checking is true while a check runs, from the call of Check, CheckInBackground, CheckDaily or Find until its answer, for a button to show as busy. Phase, Loaded and Total follow an in-app update that downloads and installs on Linux, Windows, macOS and Android (Download, Install).
+// State is the updater's latest knowledge. Reading Status in a binding tracks changes. AutomaticChecks and AutomaticDownloads are the user's choices (SetAutomaticChecks, SetAutomaticDownloads), else the app's defaults (Config.Schedule, nsgo.yaml's updates). Channel is the release channel the user opted into (SetChannel), "" for the default stream. Skipped is the version the user chose in the update window not to be offered again, "" for none: checks in the background say nothing about it, and neither should an app that shows what they find itself. Available is the newer release the last check found, its Version "" for none, and Releases those since the running version, newest first, Available first, as Update has them, their notes in the language the app shows, and Markdown once LoadNotes read a file of them. Checking is true while a check runs, from the call of Check, CheckInBackground, CheckDaily or Find until its answer, for a button to show as busy. Phase, Loaded and Total follow an in-app update that downloads and installs on Linux, Windows, macOS and Android (Download, Install).
 type State struct {
 	Capability                          Capability
 	AutomaticChecks, AutomaticDownloads bool
 	Channel                             string
+	Skipped                             string
 	Available                           Release
 	Releases                            []Release
 	LastCheck                           time.Time
@@ -62,6 +63,7 @@ const lastCheckKey = "last-check"
 const channelKey = "channel"
 const rolloutKey = "rollout-id"
 const migratedKey = "migrated"
+const skippedKey = "skipped-version"
 
 // Status returns tracked state and preferences, without checking for updates.
 func Status(cx *core.Scope) State {
@@ -83,6 +85,7 @@ func Status(cx *core.Scope) State {
 		if releaseChannels(cx, s) {
 			result.Channel, _ = storage.GetItem(channelKey)
 		}
+		result.Skipped, _ = storage.GetItem(skippedKey)
 		if value, ok := storage.GetItem(lastCheckKey); ok {
 			if seconds, err := strconv.ParseInt(value, 10, 64); err == nil {
 				result.LastCheck = time.Unix(seconds, 0)
@@ -103,6 +106,17 @@ func Status(cx *core.Scope) State {
 		result.AutomaticDownloads = false
 	}
 	return result
+}
+
+// skipVersion remembers version as the one background checks skip, so they
+// keep quiet about it while a check the user asks for still offers it.
+func skipVersion(cx *core.Scope, version string) {
+	if version == "" {
+		return
+	}
+	if err := scheduleStorage(cx).SetItem(skippedKey, version); err != nil {
+		logging.Errorf("updater: %v", err)
+	}
 }
 
 // SetAutomaticChecks persists the user's choice in the updater's private partition, which the daily schedule reads; a browser or a mini program's host, which keeps its own preferences, takes it itself.

@@ -3,6 +3,7 @@ package wgsl
 import (
 	"go/constant"
 	"go/token"
+	"math"
 	"slices"
 	"strings"
 
@@ -1547,7 +1548,7 @@ func (c *checker) ifStmt(s *ifStmt, out *[]shaderir.Stmt) {
 }
 
 func boolConst(b bool) shaderir.Expr {
-	return shaderir.Expr{Type: shaderir.NumberExpr, Const: constant.MakeBool(b)}
+	return shaderir.Expr{Type: shaderir.NumberExpr, Const: shaderir.MakeBool(b)}
 }
 
 func not(e shaderir.Expr) shaderir.Expr {
@@ -1571,13 +1572,13 @@ func (c *checker) counted(body *shaderir.Block, op shaderir.Op, end int64) shade
 		Blocks:      []*shaderir.Block{body},
 		ForVarType:  shaderir.Type{Main: shaderir.Int},
 		ForVarIndex: idx,
-		ForInit:     constant.MakeInt64(0),
-		ForEnd:      constant.MakeInt64(end),
+		ForInit:     shaderir.MakeInt64(0),
+		ForEnd:      shaderir.MakeInt64(end),
 		ForOp:       op,
-		ForDelta:    constant.MakeInt64(1),
+		ForDelta:    shaderir.MakeInt64(1),
 		Exprs: []shaderir.Expr{
-			{Type: shaderir.NumberExpr, Const: constant.MakeInt64(0)},
-			{Type: shaderir.NumberExpr, Const: constant.MakeInt64(end)},
+			{Type: shaderir.NumberExpr, Const: shaderir.MakeInt64(0)},
+			{Type: shaderir.NumberExpr, Const: shaderir.MakeInt64(end)},
 		},
 	}
 }
@@ -1668,28 +1669,26 @@ func (c *checker) canonicalFor(s *forStmt, out *[]shaderir.Stmt) bool {
 	default:
 		return false
 	}
-	var delta constant.Value
+	step, stepPos, down := value{t: ty{k: kAbsInt}, c: constant.MakeInt64(1)}, s.update.at(), false
 	switch u := s.update.(type) {
 	case *incStmt:
 		if x, ok := u.lhs.(*identExpr); !ok || x.name != d.name {
 			return false
 		}
-		delta = constant.MakeInt64(1)
-		if u.op == "--" {
-			delta = constant.MakeInt64(-1)
-		}
+		down = u.op == "--"
 	case *assignStmt:
 		if x, ok := u.lhs.(*identExpr); !ok || x.name != d.name || u.op != "+=" && u.op != "-=" {
 			return false
 		}
+		// The counter hides a constant of its name from its own step, and is none.
+		c.push()
+		c.declare(d.name, d.pos, &symbol{kind: symLocal, t: ty{k: kI32}})
 		v, ok := c.tryConstant(u.rhs)
+		c.pop()
 		if !ok || v.c == nil || (v.c.Kind() != constant.Int && v.c.Kind() != constant.Float) || constant.Sign(v.c) == 0 {
 			return false
 		}
-		delta = v.c
-		if u.op == "-=" {
-			delta = constant.UnaryOp(token.SUB, delta, 0)
-		}
+		step, stepPos, down = v, u.rhs.at(), u.op == "-="
 	default:
 		return false
 	}
@@ -1711,12 +1710,13 @@ func (c *checker) canonicalFor(s *forStmt, out *[]shaderir.Stmt) bool {
 	if !t.isScalar() || !isNumeric(t.k) {
 		return false
 	}
-	if isInt(t.k) {
-		if delta.Kind() != constant.Int {
+	delta := c.convert(step, t, stepPos).c
+	if down {
+		delta = constant.UnaryOp(token.SUB, delta, 0)
+		if t.k == kI32 && constant.Compare(delta, token.GTR, constant.MakeInt64(math.MaxInt32)) {
+			// No i32 holds the least one's negative, so the loop is written in general.
 			return false
 		}
-	} else {
-		delta = constant.ToFloat(delta)
 	}
 	idx := c.newCounter()
 	c.declare(d.name, d.pos, &symbol{kind: symLocal, t: t, local: idx})
@@ -1739,7 +1739,7 @@ func (c *checker) canonicalFor(s *forStmt, out *[]shaderir.Stmt) bool {
 		ForVarType:  t.ir(),
 		ForVarIndex: idx,
 		ForOp:       op,
-		ForDelta:    delta,
+		ForDelta:    number(delta, t.k).Const,
 		Exprs:       []shaderir.Expr{c.ir(init), c.ir(end)},
 	})
 	return true

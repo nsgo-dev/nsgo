@@ -52,6 +52,46 @@ func TestContextMenuOpensFromTheKeyboard(t *testing.T) {
 	}
 }
 
+// A trigger with IOS.ContextMenu opens iOS's menu there, not its Children, which the other systems and a field in it open; Disabled takes both away.
+func TestContextMenuOpensIOSOwn(t *testing.T) {
+	ios := core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}
+	for name, c := range map[string]struct {
+		env           core.Environment
+		system, drawn bool
+	}{
+		"iOS":     {env: ios, system: true},
+		"watch":   {env: core.Environment{OS: core.OSIOS, Idiom: core.IdiomWatch}, drawn: true},
+		"Android": {env: core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}, drawn: true},
+		"macOS":   {env: core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}, drawn: true},
+	} {
+		chosen := false
+		menu := func(disabled bool) core.Node {
+			return base.ContextMenu{TestID: "row", Disabled: disabled, Trigger: core.View{Children: []core.Node{core.Text{Content: "photo", TestID: "photo"}, core.Input{TestID: "note", Label: "Note"}}},
+				IOS:      core.IOSViewProps{ContextMenu: func() []core.MenuItem { return []core.MenuItem{{Label: "Share", OnSelect: func() { chosen = true }}} }},
+				Children: []core.Node{base.MenuItem{TestID: "drawn", Children: []core.Node{core.Text{Content: "Share"}}}}}
+		}
+		if app := nsgotest.Start(t, func(*core.Scope) core.Node { return menu(true) }, nsgotest.Environment(c.env)); len(app.FindMounted("id:row").ContextMenu) > 0 {
+			t.Errorf("%s: a disabled one has iOS's menu", name)
+		}
+		app := nsgotest.Start(t, func(*core.Scope) core.Node { return menu(false) }, nsgotest.Environment(c.env))
+		app.RightClick("id:photo")
+		if system, drawn := len(app.PopupMenu) > 0, app.Exists("id:drawn"); system != c.system || drawn != c.drawn {
+			t.Errorf("%s: opened iOS's menu %v and its own %v, want %v and %v", name, system, drawn, c.system, c.drawn)
+		}
+		if !c.system {
+			continue
+		}
+		app.ChoosePopup("Share")
+		if !chosen {
+			t.Errorf("%s: the item did not run", name)
+		}
+		app.RightClick("id:note")
+		if app.PopupMenu != nil || !app.Exists("id:drawn") {
+			t.Errorf("%s: the field opened iOS's menu %v, its own %v", name, app.PopupMenu != nil, app.Exists("id:drawn"))
+		}
+	}
+}
+
 // A list's and a tree's keys select rows while the list keeps the focus: the key opens the selected row's own menu at it.
 func TestContextMenuKeyOpensTheSelectedRowsMenu(t *testing.T) {
 	names := []string{"a", "b", "c", "d"}

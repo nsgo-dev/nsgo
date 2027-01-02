@@ -611,6 +611,7 @@ func (g *agent) prepare(f *followed) {
 	f.app.target.surface = s
 	f.app.target.coverColumns()
 	f.app.target.placeHeaderViews()
+	f.app.target.placeTables()
 }
 
 // match checks selector before a step: it reads, and a view shown matches it.

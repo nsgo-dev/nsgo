@@ -366,3 +366,60 @@ func BenchmarkDecorationsEqual(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkFitContentInScroll shows a new file in a fitted view above 30 small ones in the page's scroll view, and scrolls the page through it.
+func BenchmarkFitContentInScroll(b *testing.B) {
+	_, small := makeBenchSingleFileGo(40)
+	none := func() string { return "" }
+	for _, lines := range []int{10_000, 50_000} {
+		_, text := makeBenchSingleFileGo(lines)
+		for _, wrap := range []bool{false, true} {
+			name := fmt.Sprintf("lines=%d/wrap=%v", lines, wrap)
+			start := func(b *testing.B) (*nsgotest.App, *core.Signal[bool]) {
+				var show *core.Signal[bool]
+				app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
+					show = core.NewSignal(cx, false)
+					return core.Show{When: show.Get, Then: func(*core.Scope) core.Node {
+						nodes := []core.Node{DiffView{OldValue: none, NewValue: func() string { return text }, Language: "go", FitContent: true, LineHeight: 20, SoftWrapFunc: func() bool { return wrap }, TestID: "big"}}
+						for range 30 {
+							nodes = append(nodes, DiffView{OldValue: none, NewValue: func() string { return small }, Language: "go", FitContent: true, LineHeight: 20})
+						}
+						return core.Scroll{TestID: "page", Style: core.Style{Height: core.Pct(100)}, Children: nodes}
+					}}
+				}, nsgotest.Size(800, 600))
+				return app, show
+			}
+			b.Run("mount/"+name, func(b *testing.B) {
+				app, show := start(b)
+				rows := 0
+				b.ReportAllocs()
+				for b.Loop() {
+					app.Post(func() { show.Set(true) })
+					app.Settle()
+					b.StopTimer()
+					rows = 0
+					for _, column := range app.Query("id:diff-rows") {
+						rows += len(column.Children)
+					}
+					app.Post(func() { show.Set(false) })
+					app.Settle()
+					b.StartTimer()
+				}
+				b.ReportMetric(float64(rows), "rows")
+			})
+			b.Run("scroll/"+name, func(b *testing.B) {
+				app, show := start(b)
+				app.Post(func() { show.Set(true) })
+				app.Settle()
+				y := core.Points(0)
+				b.ReportAllocs()
+				for b.Loop() {
+					if y += 120; y > core.Points(lines*15) {
+						y = 0
+					}
+					app.ScrollTo("id:page", core.Point{Y: y})
+				}
+			})
+		}
+	}
+}

@@ -66,6 +66,7 @@ var Parameters = map[string][]string{
 	"GuidePickerInputMonitoring": {"app"},
 	"GuidePickerMediaLibrary":    {"app"},
 	"GuidePickerScreenRecording": {"app"},
+	"GuidePickerOpen":            {"permission"},
 	"RoleHeadingLevel":           {"level"},
 	"StateLevel":                 {"level"},
 }
@@ -88,6 +89,7 @@ type Translation struct {
 	GuidePickerInputMonitoring func(app string) string
 	GuidePickerMediaLibrary    func(app string) string
 	GuidePickerScreenRecording func(app string) string
+	GuidePickerOpen            func(permission string) string
 	RoleHeadingLevel           func(level string) string
 	StateLevel                 func(level string) string
 }
@@ -123,10 +125,6 @@ const (
 	textScanCode
 	textTakePhoto
 	textGuideDragHint
-	textGuidePickerCopy
-	textGuidePickerCopied
-	textGuidePickerFailed
-	textGuidePickerPaste
 	textPermissionAccessibility
 	textPermissionDeviceControl
 	textPermissionSystemAndAppProtectionOverride
@@ -229,10 +227,6 @@ var keyOfText = [numTexts]string{
 	"scanCode",
 	"takePhoto",
 	"guideDragHint",
-	"guidePickerCopy",
-	"guidePickerCopied",
-	"guidePickerFailed",
-	"guidePickerPaste",
 	"permissionAccessibility",
 	"permissionDeviceControl",
 	"permissionSystemAndAppProtectionOverride",
@@ -333,10 +327,6 @@ OK
 Scan Code
 Take Photo
 Drag
-Copy App Path
-Copied
-Copy Failed
-In the chooser, press ⇧⌘G and paste.
 Accessibility
 Device Control and Data Access
 System & App Protection Override
@@ -437,10 +427,6 @@ OK
 コードをスキャン
 写真を撮る
 ドラッグ
-アプリのパスをコピー
-コピー済み
-コピー失敗
-ファイル選択画面で ⇧⌘G を押してパスをペーストします。
 アクセシビリティ
 デバイスコントロールとデータアクセス
 システムとアプリの保護の上書き
@@ -541,10 +527,6 @@ var textsZhHans = i18n.NewTextLines(`
 扫码
 拍照
 拖移
-拷贝 App 路径
-已拷贝
-拷贝失败
-在文件选取窗口中按 ⇧⌘G，粘贴路径。
 辅助功能
 设备控制和数据访问
 系统与App保护覆盖
@@ -645,10 +627,6 @@ var textsZhHant = i18n.NewTextLines(`
 掃描條碼
 拍照
 拖移
-拷貝 App 路徑
-已拷貝
-拷貝失敗
-在檔案選擇視窗中按 ⇧⌘G，貼上路徑。
 輔助使用
 裝置控制與資料取用
 覆蓋系統與App防護
@@ -808,6 +786,7 @@ func init() {
 		i18n.MessageSpec{Key: "guidePickerInputMonitoring", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "guidePickerMediaLibrary", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "guidePickerScreenRecording", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "guidePickerOpen", Params: []i18n.Param{{Name: "permission", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "roleHeadingLevel", Params: []i18n.Param{{Name: "level", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "stateLevel", Params: []i18n.Param{{Name: "level", Kind: i18n.ParamString}}},
 	)
@@ -878,6 +857,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.GuidePickerScreenRecording != nil {
 		s.GuidePickerScreenRecording = t.GuidePickerScreenRecording
+	}
+	if t.GuidePickerOpen != nil {
+		s.GuidePickerOpen = t.GuidePickerOpen
 	}
 	if t.RoleHeadingLevel != nil {
 		s.RoleHeadingLevel = t.RoleHeadingLevel
@@ -1488,10 +1470,10 @@ func (msgs Messages) GuidePickerDeveloperTools(app string) string {
 	}
 }
 
-// GuidePickerFullDiskAccess says "Open Full Disk Access if needed. Select {app} or click + to add it."
+// GuidePickerFullDiskAccess says "Click + and choose {app}."
 // in the language the app shows under cx.
 //
-// The macOS guide's panel on macOS 27.3 and later, which explains the app picker of the Full Disk Access privacy pane instead of a drag; app is the app's name, shown in bold.
+// The second step of the macOS guide's panel on macOS 27.3 and later for Full Disk Access, whose list holds only the apps added to it; app is the app's name, shown in bold.
 func GuidePickerFullDiskAccess(cx *core.Scope, app string) string {
 	return For(cx).GuidePickerFullDiskAccess(app)
 }
@@ -1528,13 +1510,13 @@ func (msgs Messages) GuidePickerFullDiskAccess(app string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "Open Full Disk Access if needed. Select " + msgs.arg(app) + " or click + to add it."
+			return "Click + and choose " + msgs.arg(app) + "."
 		case "ja":
-			return "必要に応じて「フルディスクアクセス」を開き、" + app + " を選ぶか「+」で追加します。"
+			return "「+」をクリックして " + app + " を選びます。"
 		case "zh-Hans":
-			return "如果还在“隐私与安全性”页面，请打开“完全磁盘访问权限”。选择 " + app + "，或点按“+”添加。"
+			return "点按“+”，然后选择 " + app + "。"
 		case "zh-Hant":
-			return "如有需要，請打開「完全取用磁碟」。選取 " + app + "，或按一下「+」加入。"
+			return "按一下「+」，然後選擇 " + app + "。"
 		}
 	}
 }
@@ -1692,41 +1674,56 @@ func (msgs Messages) GuidePickerScreenRecording(app string) string {
 	}
 }
 
-// GuidePickerCopy says "Copy App Path"
+// GuidePickerOpen says "Click {permission}."
 // in the language the app shows under cx.
 //
-// The macOS guide's button on macOS 27.3 and later that copies the app's path for the app chooser.
-func GuidePickerCopy(cx *core.Scope) string { return textFor(cx, textGuidePickerCopy) }
+// The first step of the macOS guide's panel on macOS 27.3 and later for a pane System Settings does not open by itself; permission is the title of the row to click, shown in bold.
+func GuidePickerOpen(cx *core.Scope, permission string) string {
+	return For(cx).GuidePickerOpen(permission)
+}
 
-// GuidePickerCopy is the package's GuidePickerCopy in the language of msgs.
-func (msgs Messages) GuidePickerCopy() string { return msgs.text(textGuidePickerCopy) }
-
-// GuidePickerCopied says "Copied"
-// in the language the app shows under cx.
-//
-// What the copy button of the macOS guide's picker instructions shows after copying the app's path.
-func GuidePickerCopied(cx *core.Scope) string { return textFor(cx, textGuidePickerCopied) }
-
-// GuidePickerCopied is the package's GuidePickerCopied in the language of msgs.
-func (msgs Messages) GuidePickerCopied() string { return msgs.text(textGuidePickerCopied) }
-
-// GuidePickerFailed says "Copy Failed"
-// in the language the app shows under cx.
-//
-// What the copy button of the macOS guide's picker instructions shows when the pasteboard refused the app's path.
-func GuidePickerFailed(cx *core.Scope) string { return textFor(cx, textGuidePickerFailed) }
-
-// GuidePickerFailed is the package's GuidePickerFailed in the language of msgs.
-func (msgs Messages) GuidePickerFailed() string { return msgs.text(textGuidePickerFailed) }
-
-// GuidePickerPaste says "In the chooser, press ⇧⌘G and paste."
-// in the language the app shows under cx.
-//
-// The hint under the copy button of the macOS guide's picker instructions on macOS 27.3 and later, telling the user how to use the copied path in the app chooser.
-func GuidePickerPaste(cx *core.Scope) string { return textFor(cx, textGuidePickerPaste) }
-
-// GuidePickerPaste is the package's GuidePickerPaste in the language of msgs.
-func (msgs Messages) GuidePickerPaste() string { return msgs.text(textGuidePickerPaste) }
+// GuidePickerOpen is the package's GuidePickerOpen in the language of msgs.
+func (msgs Messages) GuidePickerOpen(permission string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GuidePickerOpen(permission))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "guidePickerOpen", permission); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].GuidePickerOpen; f != nil {
+					return f(permission)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "guidePickerOpen", permission); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].GuidePickerOpen; f != nil {
+					return f(permission)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Click " + msgs.arg(permission) + "."
+		case "ja":
+			return "「" + permission + "」をクリックします。"
+		case "zh-Hans":
+			return "点按“" + permission + "”。"
+		case "zh-Hant":
+			return "按一下「" + permission + "」。"
+		}
+	}
+}
 
 // PermissionAccessibility says "Accessibility"
 // in the language the app shows under cx.

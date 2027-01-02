@@ -333,7 +333,7 @@ func dataTableDemo(cx *core.Scope) core.Node {
 		for i, c := range titled {
 			c.FitPadding = 16
 			if toned(c.Key) {
-				c.PositiveStyle, c.NegativeStyle = core.Style{Color: core.ColorSuccess}, core.Style{Color: ui.ColorDown}
+				c.PositiveStyle, c.NegativeStyle = new(core.Style{Color: core.ColorSuccess}), new(core.Style{Color: ui.ColorDown})
 			}
 			columns[i] = c
 		}
