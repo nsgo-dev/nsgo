@@ -4137,7 +4137,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			wasActive := v.viewProps().ActiveDescendant
 			v.setProps(it.ViewProps)
 			p := it.ViewProps
-			if p != nil && p.ActiveDescendant != wasActive && p.ActiveDescendant != 0 {
+			if p != nil && p.ActiveDescendant != wasActive && (p.ActiveDescendant != 0 || wasActive != 0 && v.axElement && p.Role.HoldsRows()) {
 				activeChanged = append(activeChanged, v)
 			}
 			if p.BeyondWindow != wasBeyond {

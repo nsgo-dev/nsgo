@@ -1926,7 +1926,7 @@ func (w *window) apply(b *driver.MountBatch) {
 		}
 	}()
 	w.batch++
-	var rescroll, loads, gpuConfigured, gpuResized, activeChanged, modals []*view
+	var rescroll, loads, gpuConfigured, gpuResized, activeChanged, selectedChanged, modals []*view
 	var batchAnnounced map[string]bool
 	structure := false  // views came or went, for UI Automation
 	recursor := false   // a text's span cursors changed
@@ -2469,24 +2469,32 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.dropEvents(v)
 		case driver.ItemViewProps:
 			if it.ViewProps != nil {
-				oldSel, oldArea := v.viewProps().Selectable, v.viewProps().SelectionArea
-				oldPE := v.viewProps().PointerEvents
-				oldActive := v.viewProps().ActiveDescendant
+				oldProps := v.viewProps()
+				oldSel, oldArea := oldProps.Selectable, oldProps.SelectionArea
+				oldPE := oldProps.PointerEvents
+				oldActive := oldProps.ActiveDescendant
+				oldSelected := oldProps.Selected || oldProps.Role == driver.RoleRadio && oldProps.Checked
 				held := w.uiaHeld(v)
-				oldDocument := v.viewProps().Document
+				oldDocument := oldProps.Document
 				v.props = it.ViewProps
-				if oldDocument != v.viewProps().Document {
+				p := v.viewProps()
+				if oldDocument != p.Document {
 					w.uiaDocumentChanged(v, oldDocument)
 				}
-				if v.viewProps().PointerEvents != oldPE {
+				if p.PointerEvents != oldPE {
 					hoverDirty = true
 					recursor = true
 				}
-				if v.viewProps().Selectable != oldSel || v.viewProps().SelectionArea != oldArea {
+				if p.Selectable != oldSel || p.SelectionArea != oldArea {
 					recursor = true
 				}
-				if v.viewProps().ActiveDescendant != oldActive && v.viewProps().ActiveDescendant != 0 {
+				if p.ActiveDescendant != oldActive && (p.ActiveDescendant != 0 || oldActive != 0 && v.field == nil && p.Role.HoldsRows()) {
 					activeChanged = append(activeChanged, v)
+				}
+				newSelected := p.Selected || p.Role == driver.RoleRadio && p.Checked
+				newSelectable := p.SelectionItem || p.Role == driver.RoleTab || p.Role == driver.RoleRadio || p.Role == driver.RoleOption || p.Selected
+				if v.born != w.batch && !oldSelected && newSelected && newSelectable {
+					selectedChanged = append(selectedChanged, v)
 				}
 				w.uiaChanged(held)
 				w.valueDropProps(v)
@@ -2665,6 +2673,7 @@ func (w *window) apply(b *driver.MountBatch) {
 		g.sync(w, gpuConfigured, gpuResized)
 	}
 	w.coverFocus()
+	var focusedInBatch *view
 	// Focus once the batch placed the fields.
 	for _, f := range focus {
 		switch {
@@ -2672,6 +2681,9 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.blurAll()
 		case f.v.deleted:
 		case f.focus:
+			if w.heldView() != f.v {
+				focusedInBatch = f.v
+			}
 			w.focusView(f.v)
 		case w.heldView() == f.v:
 			w.setFocus(nil)
@@ -2698,7 +2710,18 @@ func (w *window) apply(b *driver.MountBatch) {
 		w.structureChanged()
 	}
 	viewtree.AnnounceCanvasLive(live, w.view, w.canvasLiveChanged)
+	for _, v := range selectedChanged {
+		if !v.deleted && !hidesSubtree(v) {
+			el := w.element(v.id, 0)
+			if s := el.spec(v); s.selectable && s.selected {
+				w.uiaElementSelected(el)
+			}
+		}
+	}
 	for _, v := range activeChanged {
+		if v == focusedInBatch && v == w.focusedView() && v.field == nil && v.viewProps().Role.HoldsRows() {
+			continue
+		}
 		w.uiaAnnounceActiveDescendant(v, batchAnnounced)
 	}
 	w.endBatchRedraw()

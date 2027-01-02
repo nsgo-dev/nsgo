@@ -627,6 +627,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     /** The keyboard's last motion, from its WindowInsetsAnimation (API 30). */
     private final LayoutTransition.Keyboard keyboardMotion = new LayoutTransition.Keyboard();
     private final HashSet<String> batchAnnounced = new HashSet<>();
+    private final HashSet<Integer> batchFocused = new HashSet<>();
     private final ArrayList<Node> batchActiveChanged = new ArrayList<>();
     /** The canvases the batch being mounted draws, and the views it shows again to assistive technology (CanvasNode.reportParts). */
     private final ArrayList<Node> batchCanvases = new ArrayList<>();
@@ -5434,6 +5435,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 in.readFully(defaultProps);
             }
             batchAnnounced.clear();
+            batchFocused.clear();
             batchActiveChanged.clear();
             batchCanvases.clear();
             batchShown.clear();
@@ -5485,7 +5487,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         batchScrolls.clear();
         for (int i = 0; i < batchActiveChanged.size(); i++) {
             Node n = batchActiveChanged.get(i);
-            if (nodes.get(n.id) != n || n.activeDescendant == 0) continue;
+            if (nodes.get(n.id) != n || n.activeDescendant == 0 || batchFocused.contains(n.activeDescendant)) continue;
             Node target = nodes.get(n.activeDescendant);
             if (target == null) continue;
             String text = !target.label.isEmpty() ? target.label : target.text;
@@ -5494,6 +5496,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             }
         }
         batchActiveChanged.clear();
+        batchFocused.clear();
         batchAnnounced.clear();
         if (blurredInput || typing != null && nodes.get(typing.id) != typing) hideOrphanedKeyboard();
         checkFocus();
@@ -6522,6 +6525,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 if (!partID.isEmpty() && n.canvas != null) {
                     n.canvas.focusPart(partID);
                 } else {
+                    batchFocused.add(n.id);
                     View view = n.accessible();
                     view.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
                 }

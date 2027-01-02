@@ -339,6 +339,9 @@ func (v *view) announceActiveDescendant(prevActive driver.NodeID) {
 	if id == 0 || int(id) >= len(v.surface.views) {
 		return
 	}
+	if v.surface.batchFocused[id] {
+		return
+	}
 	target := v.surface.views[id]
 	if target == nil {
 		return

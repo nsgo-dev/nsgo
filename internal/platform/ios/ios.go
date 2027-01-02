@@ -249,6 +249,7 @@ type surface struct {
 	applying       bool
 	reapply        bool
 	batchAnnounced map[string]bool
+	batchFocused   map[driver.NodeID]bool
 	devGeometry    driver.GeometryObserver
 	// hinge is the latest a UIHingeInteraction reported (watchHinge).
 	hinge hingeReading
@@ -2041,9 +2042,11 @@ func (s *surface) apply(b *driver.MountBatch) {
 	defer func() { s.devGeometry.End(); s.reportGeometry() }()
 	s.inBatch = true
 	clear(s.batchAnnounced)
+	clear(s.batchFocused)
 	defer func() {
 		s.inBatch = false
 		clear(s.batchAnnounced)
+		clear(s.batchFocused)
 	}()
 	defer func() {
 		// The splits this batch makes too.
@@ -2784,6 +2787,12 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemAccessibilityLabel:
 			v.setLabel(it.Value)
 		case driver.ItemAccessibilityFocus:
+			if it.Value == "" {
+				if s.batchFocused == nil {
+					s.batchFocused = make(map[driver.NodeID]bool)
+				}
+				s.batchFocused[it.ID] = true
+			}
 			v.focusAccessibilityNode(it.Value)
 		case driver.ItemText:
 			v.layout.Release()

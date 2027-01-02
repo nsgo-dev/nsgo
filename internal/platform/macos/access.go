@@ -154,6 +154,29 @@ func accessMethods() []objc.MethodDef {
 		{Cmd: sel("isAccessibilitySelectorAllowed:"), Fn: accessibilityAllowed},
 		{Cmd: selCustomAction, Fn: accessibilityCustom},
 		{Cmd: sel("accessibilityLabel"), Fn: accessibilityLabel},
+		{Cmd: sel("accessibilityFocusedUIElement"), Fn: func(self objc.ID, cmd objc.SEL) objc.ID {
+			return accessOnMainID(func() objc.ID {
+				if v := views[self]; v != nil && v.axElement && v.viewProps().Role.HoldsRows() {
+					if el := v.activeDescendantElement(); el != 0 {
+						return el
+					}
+				}
+				return apple.SendSuper[objc.ID](self, cmd)
+			})
+		}},
+		{Cmd: sel("isAccessibilityFocused"), Fn: func(self objc.ID, cmd objc.SEL) bool {
+			return accessOnMain(func() bool {
+				if v := views[self]; v != nil && v.axElement {
+					if v.viewProps().Role.HoldsRows() && v.isFirstResponder() && v.activeDescendantElement() != 0 {
+						return false
+					}
+					if v.isActiveRowFocus() {
+						return true
+					}
+				}
+				return apple.SendSuper[bool](self, cmd)
+			})
+		}},
 		{Cmd: selAccessibilityChildren, Fn: accessibilityChildren},
 		{Cmd: selAccessibilityChildrenInNavigationOrder, Fn: accessibilityChildren},
 		{Cmd: sel("accessibilityAttributeNames"), Fn: func(self objc.ID, cmd objc.SEL) objc.ID {
@@ -503,8 +526,47 @@ func (v *view) activeDescendantElement() objc.ID {
 	return 0
 }
 
-// announceActiveDescendant speaks the newly active option through VoiceOver without moving keyboard focus.
+// isFirstResponder reports whether v.native is its window's first responder.
+func (v *view) isFirstResponder() bool {
+	if v == nil || v.native == 0 {
+		return false
+	}
+	w := v.native.Send(selWindow)
+	return w != 0 && w.Send(sel("firstResponder")) == v.native
+}
+
+// isActiveRowFocus reports whether v is the active descendant of its window's
+// focused row-holding container (RoleListbox, RoleTree, RoleGrid, etc.).
+func (v *view) isActiveRowFocus() bool {
+	if v == nil || v.surface == nil || !v.axElement || v.native == 0 {
+		return false
+	}
+	w := v.native.Send(selWindow)
+	if w == 0 {
+		return false
+	}
+	first := w.Send(sel("firstResponder"))
+	if first == 0 || first == v.native {
+		return false
+	}
+	holder := views[first]
+	return holder != nil && holder.axElement && holder.viewProps().Role.HoldsRows() && holder.activeDescendantView() == v
+}
+
+// announceActiveDescendant updates VoiceOver when ViewProps.ActiveDescendant changes.
+// A focused row-holding container (RoleListbox, RoleTree, etc.) delegates AXFocusedUIElement
+// to its active row and posts NSAccessibilityFocusedUIElementChangedNotification on that row;
+// other controls (such as a combobox input) keep VoiceOver focus on themselves and announce
+// the active option.
 func (v *view) announceActiveDescendant() {
+	if v.axElement && v.viewProps().Role.HoldsRows() && v.isFirstResponder() {
+		if el := v.activeDescendantElement(); el != 0 {
+			axPost()(el, apple.Global(appKitPath, "NSAccessibilityFocusedUIElementChangedNotification"), 0)
+		} else {
+			axPost()(v.native, apple.Global(appKitPath, "NSAccessibilityFocusedUIElementChangedNotification"), 0)
+		}
+		return
+	}
 	target := v.activeDescendantView()
 	if target == nil {
 		return
@@ -571,7 +633,7 @@ func (v *view) setProps(p *driver.ViewProps) {
 	if v.propsSet && p.Label != old.Label {
 		v.announceLive(p.Label)
 	}
-	if p.ActiveDescendant != old.ActiveDescendant && p.ActiveDescendant != 0 && (v.surface == nil || !v.surface.inBatch) {
+	if p.ActiveDescendant != old.ActiveDescendant && (p.ActiveDescendant != 0 || old.ActiveDescendant != 0 && v.axElement && p.Role.HoldsRows()) && (v.surface == nil || !v.surface.inBatch) {
 		v.announceActiveDescendant()
 	}
 	v.propsSet = true
