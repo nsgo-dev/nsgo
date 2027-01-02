@@ -66,6 +66,8 @@ var (
 	linuxAlerts            driver.Service[func(*window, *driver.AlertConfig)]
 	linuxBiometrics        driver.Service[func(*window, *driver.MountItem)]
 	linuxBiometricClose    driver.Service[func(*window)]
+	linuxAppIcon           driver.Service[func([]byte) bool]
+	linuxAppIconApply      driver.Service[func(*window)]
 
 	linuxNotifyCBOnce    sync.Once
 	linuxQuickLookCBOnce sync.Once
@@ -293,4 +295,10 @@ func (*window) EnableAlerts() { linuxAlerts.Enable((*window).showAlert) }
 func (*window) EnableBiometric() {
 	linuxBiometrics.Enable((*window).biometric)
 	linuxBiometricClose.Enable((*window).closeAuthentications)
+}
+
+// EnableAppIcon implements driver.AppIconEnabler.
+func (*window) EnableAppIcon() {
+	linuxAppIcon.Enable(setAppIcon)
+	linuxAppIconApply.Enable((*window).applyRunningAppIcon)
 }

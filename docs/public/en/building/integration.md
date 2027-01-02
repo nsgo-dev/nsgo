@@ -56,7 +56,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 - Android picks apps by media type, not extension: with an extension of its own, the app is offered for every file of an unknown type. List `platforms` without `android` to avoid that.
 - `desktop.AddRecentFile` adds to Open Recent and the Jump List. For project folders, declare an entry with `folders: true` so macOS records them in File › Open Recent and the Dock menu (`LSHandlerRank: Alternate` keeps Finder from claiming folders) Linux adds `inode/directory` to the desktop entry, and the Windows installer adds "Open with" the app to Explorer's menu of every folder, which upgrades and the uninstaller remove, so folders opened from the file manager or passed as launch arguments reach `desktop.OnOpenFiles`; Linux `GtkRecentManager` already records folders, while Windows Jump Lists show folders only for apps registered as folder handlers.
 - `desktop.SetDockMenu` sets actions on the app's Dock or taskbar icon.
-- `desktop.SetAppIcon` changes the running app's icon in the Dock or on its windows' taskbar buttons, and `nil` restores the packaged one; it lasts until the app quits, so set it again at launch, and `desktop.CanSetAppIcon` is false on Linux.
+- `desktop.SetAppIcon` changes the running app's icon in the Dock or on its windows' taskbar buttons, and `nil` restores the packaged one; it lasts until the app quits, so set it again at launch, and on Linux `desktop.CanSetAppIcon` is true on X11/XWayland and on Wayland compositors advertising `xdg-toplevel-icon-v1` under GTK 4.20+.
 
 ## Links
 

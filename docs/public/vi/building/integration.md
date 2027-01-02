@@ -51,7 +51,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 - Android chọn ứng dụng theo loại nội dung, không theo phần mở rộng: với phần mở rộng riêng, ứng dụng được gợi ý cho mọi tệp không rõ loại. Hãy ghi `platforms` không có `android` để tránh điều này.
 - `desktop.AddRecentFile` thêm vào Mở gần đây và Jump List.
 - `desktop.SetDockMenu` đặt hành động trên icon ứng dụng ở Dock hoặc thanh tác vụ.
-- `desktop.SetAppIcon` đổi icon của ứng dụng đang chạy trên Dock hoặc trên nút thanh tác vụ của các cửa sổ, và `nil` khôi phục icon trong gói; thay đổi chỉ kéo dài đến khi ứng dụng thoát, nên hãy đặt lại khi khởi động, và trên Linux `desktop.CanSetAppIcon` là false.
+- `desktop.SetAppIcon` đổi icon của ứng dụng đang chạy trên Dock hoặc trên nút thanh tác vụ của các cửa sổ, và `nil` khôi phục icon trong gói; thay đổi chỉ kéo dài đến khi ứng dụng thoát, nên hãy đặt lại khi khởi động, và trên Linux `desktop.CanSetAppIcon` là true trên X11/XWayland cũng như các compositor Wayland hỗ trợ `xdg-toplevel-icon-v1` với GTK 4.20+.
 
 ## Liên kết
 

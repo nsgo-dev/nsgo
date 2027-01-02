@@ -51,7 +51,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 - Android uygulamaları uzantıya göre değil medya türüne göre seçer: kendi uzantısını kaydeden uygulama, türü bilinmeyen her dosya için önerilir. Bunu önlemek için `platforms` listesini `android` olmadan yazın.
 - `desktop.AddRecentFile`, Son Kullanılanlar'a ve Jump List'e ekler.
 - `desktop.SetDockMenu`, uygulamanın Dock veya görev çubuğu simgesinde eylemler ayarlar.
-- `desktop.SetAppIcon`, çalışan uygulamanın Dock'taki veya pencerelerinin görev çubuğu düğmelerindeki simgesini değiştirir, `nil` paketteki simgeyi geri getirir; değişiklik uygulama kapanana kadar sürer, bu yüzden açılışta yeniden ayarlayın; Linux'ta `desktop.CanSetAppIcon` false'tur.
+- `desktop.SetAppIcon`, çalışan uygulamanın Dock'taki veya pencerelerinin görev çubuğu düğmelerindeki simgesini değiştirir, `nil` paketteki simgeyi geri getirir; değişiklik uygulama kapanana kadar sürer, bu yüzden açılışta yeniden ayarlayın; Linux'ta `desktop.CanSetAppIcon`, X11/XWayland üzerinde ve GTK 4.20+ ile `xdg-toplevel-icon-v1` sunan Wayland birleştiricilerinde true'dur.
 
 ## Bağlantılar
 

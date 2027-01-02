@@ -51,7 +51,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 - Android wählt Apps nach Medientyp statt nach Endung: Mit einer eigenen Endung wird die App für jede Datei unbekannten Typs angeboten. Nenne `platforms` ohne `android`, um das zu vermeiden.
 - `desktop.AddRecentFile` fügt zu Zuletzt geöffnet und der Jump List hinzu.
 - `desktop.SetDockMenu` setzt Aktionen auf dem Dock- oder Taskleisten-Icon der App.
-- `desktop.SetAppIcon` ändert das Icon der laufenden App im Dock oder auf den Taskleisten-Schaltflächen ihrer Fenster, `nil` stellt das mitgelieferte wieder her; es gilt bis zum Beenden, also beim Start erneut setzen, und unter Linux ist `desktop.CanSetAppIcon` false.
+- `desktop.SetAppIcon` ändert das Icon der laufenden App im Dock oder auf den Taskleisten-Schaltflächen ihrer Fenster, `nil` stellt das mitgelieferte wieder her; es gilt bis zum Beenden, also beim Start erneut setzen, und unter Linux ist `desktop.CanSetAppIcon` unter X11/XWayland sowie unter GTK 4.20+ auf Wayland-Compositors mit `xdg-toplevel-icon-v1` true.
 
 ## Links
 

@@ -196,7 +196,7 @@ type Environment struct {
 	// CanMakeWindowsTransparent says SurfaceConfig.Transparent and WindowSetTransparent show what is behind the surface's window wherever the app draws nothing, and CanSkipTaskbar that SurfaceConfig.SkipTaskbar and WindowSetSkipTaskbar keep it off the taskbar; both false without a desktop window of the surface's own (an embedded view, the app's own hidden surface, a panel, a tray icon), and where the platform or session has no way (see desktop.CanMakeWindowsTransparent and desktop.CanSkipTaskbar).
 	CanMakeWindowsTransparent bool
 	CanSkipTaskbar            bool
-	// CanSetAppIcon says ItemAppIcon changes the running app's icon: the Dock's on macOS, and every window's, its taskbar button's and Alt+Tab's on Windows; false in an embedded view, whose icon is its host's, and elsewhere (see desktop.CanSetAppIcon).
+	// CanSetAppIcon says ItemAppIcon changes the running app's icon: the Dock's on macOS, every window's on Windows, and every window's on Linux X11/XWayland (_NET_WM_ICON) or Wayland compositors advertising xdg_toplevel_icon_manager_v1 under GTK 4.20+; false in an embedded view, whose icon is its host's, and elsewhere (see desktop.CanSetAppIcon).
 	CanSetAppIcon bool
 	// TreeOrder says the platform takes ItemTreeOrder, as its Tab or its screen reader walks the native children, which a ZIndex or a list's reuse of its cells has in another order.
 	TreeOrder bool

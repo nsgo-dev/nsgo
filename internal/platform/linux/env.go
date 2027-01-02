@@ -345,6 +345,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 
 		CanMakeWindowsTransparent: w.ownWindow() && displayComposites(),
 		CanSkipTaskbar:            w.ownWindow() && skipTaskbarHint(),
+		CanSetAppIcon:             w.canSetAppIcon(),
 		FrontmostApp:              front,
 
 		// Frontmost app tracking requires EWMH _NET_ACTIVE_WINDOW on native X11 or zwlr_foreign_toplevel_manager_v1 v2+ on Wayland.

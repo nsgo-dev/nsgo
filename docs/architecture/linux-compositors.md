@@ -42,6 +42,7 @@ Status meanings match `CapabilityState` in `internal/platform/linux/compositor_c
 | `Tray` | **Unsupported** by default; **Supported** with AppIndicator extension (`org.kde.StatusNotifierWatcher`) | **Supported** (`org.kde.StatusNotifierWatcher`) | **Supported** when panel/bar owns `org.kde.StatusNotifierWatcher` (e.g. Waybar) | **Unsupported** | **Supported** if `StatusNotifierWatcher` owned | **Supported** if `StatusNotifierWatcher` owned |
 | `ScreenColor` | **Supported** (`org.freedesktop.portal.Screenshot` v2+) | **Supported** (`org.freedesktop.portal.Screenshot` v2+) | **Supported** (`org.freedesktop.portal.Screenshot` v2+) | **Unsupported** | **Supported** (`Screenshot` v2+) | **Supported** (`Screenshot` v2+) |
 | `MaxWindowSize` (non-fixed) | **Unsupported** (GTK 4 does not expose `xdg_toplevel.set_max_size`; fixed size still works) | **Unsupported** (fixed size still works) | **Unsupported** (fixed size still works) | **Unsupported** | **Supported** (`WM_NORMAL_HINTS`) | **Supported** (`WM_NORMAL_HINTS`) |
+| `AppIcon` (runtime) | **Unsupported** (no `xdg_toplevel_icon_manager_v1`) | **Supported** (`xdg_toplevel_icon_manager_v1` v1+ and GTK 4.20+) | **Supported** if compositor advertises `xdg_toplevel_icon_manager_v1` v1+ and GTK 4.20+ (e.g. labwc) | **Unsupported** | **Supported** (`_NET_WM_ICON` on app's X11 windows) | **Supported** (`_NET_WM_ICON`) |
 
 ## Protocol requirements and minimum versions
 
@@ -57,12 +58,14 @@ Status meanings match `CapabilityState` in `internal/platform/linux/compositor_c
 | `zwlr_layer_shell_v1` | `1` | `layershell.go` | Requires `libgtk4-layer-shell.so.0` to be loaded before `libwayland-client.so.0` for symbol interposition. |
 | `zwp_relative_pointer_manager_v1` + `zwp_pointer_constraints_v1` | `1` + `1` | `pointerlock_wayland.go` | Both globals are required together for `CanLockPointer`. |
 | `zxdg_exporter_v2` / `zxdg_exporter_v1` | `1` | `parent_wayland.go` | Used by GTK's `gdk_wayland_toplevel_export_handle` for `Window.PortalParent`. |
+| `xdg_toplevel_icon_manager_v1` | `1` | `appicon.go` | Runtime `desktop.SetAppIcon` on Wayland via GTK 4.20+'s `gdk_toplevel_set_icon_list` (GTK 4 does not expose `xdg_toplevel` publicly). |
 | `org.freedesktop.portal.Screenshot` | `2` | `eyedropper.go` | `PickColor` was introduced in portal interface version 2. |
 | `org.freedesktop.portal.GlobalShortcuts` | `1` | `hotkey.go` | Compositor-owned global shortcuts on Wayland and XWayland. |
 | `org.gnome.Mutter.IdleMonitor` | D-Bus | `idle.go` | First-priority `IdleTime` source on GNOME (both Wayland and Xorg). |
 | `org.freedesktop.ScreenSaver` | D-Bus | `idle.go` | `GetSessionIdleTime` (served by KDE Plasma; probed explicitly because GNOME's proxy refuses the call). |
 | EWMH `_NET_ACTIVE_WINDOW` | X11 | `frontmost.go` | Verified in `_NET_SUPPORTED` via `gdk_x11_screen_supports_net_wm_hint`; bare X11 servers without an EWMH WM report `FrontmostApp` unsupported. |
 | `_KDE_NET_WM_BLUR_BEHIND_REGION` | X11 | `popupblur.go` | Verified in `_NET_SUPPORTED` on composited RGBA X11/XWayland displays (`PopupBlur` / `Env.PopupMaterials`); sets `CARDINAL` `[x, y, w, h, ...]` physical-pixel rectangles on `GtkPopover` XIDs. |
+| `_NET_WM_ICON` | X11 | `appicon.go` | Sets format-32 `CARDINAL` multi-size square ARGB icons on app X11/XWayland windows (`desktop.SetAppIcon`) and deletes the property on reset. |
 | X11 `MIT-SCREEN-SAVER` (`libXss.so.1`) | X11 | `idle.go` | Used only in native X11 sessions; explicitly skipped under XWayland. |
 
 ## Unavailable semantics

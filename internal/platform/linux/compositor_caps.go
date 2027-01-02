@@ -34,6 +34,9 @@ const (
 	MinVersionXdgExporterV2             = uint32(1)
 	ProtoXdgExporterV1                  = "zxdg_exporter_v1"
 	MinVersionXdgExporterV1             = uint32(1)
+	ProtoXdgToplevelIconManager         = "xdg_toplevel_icon_manager_v1"
+	MinVersionXdgToplevelIconManager    = uint32(1)
+	minGTKMinorForToplevelIcon          = uint32(20)
 	minGTKMinorForBackdropFilter        = uint32(22)
 	minGTKMinorForBackdropEffect        = uint32(24)
 )
@@ -185,6 +188,7 @@ type CompositorProbe struct {
 	X11ScreenSaverExt      bool // MIT-SCREEN-SAVER (libXss) available
 	X11Input2Ext           bool // XInput2 extension available
 	X11GrabKeyReady        bool // libX11 XGrabKey bindings available
+	X11AppIconReady        bool // libX11 _NET_WM_ICON bindings available
 
 	// D-Bus session services & XDG Desktop Portals
 	DBusMutterIdleMonitor bool   // org.gnome.Mutter.IdleMonitor owned
@@ -220,6 +224,7 @@ type CompositorCapabilities struct {
 	Tray              CapabilityStatus
 	ScreenColor       CapabilityStatus
 	MaxWindowSize     CapabilityStatus
+	AppIcon           CapabilityStatus
 }
 
 // WaylandProtocolVersion returns the advertised version of iface in the
@@ -276,6 +281,7 @@ func (c CompositorCapabilities) Summary() map[string]CapabilityStatus {
 		"tray":               c.Tray,
 		"screen_color":       c.ScreenColor,
 		"max_window_size":    c.MaxWindowSize,
+		"app_icon":           c.AppIcon,
 	}
 }
 
@@ -365,6 +371,7 @@ func DeriveCompositorCapabilities(p CompositorProbe) CompositorCapabilities {
 		Tray:              deriveTrayCap(p, compositor),
 		ScreenColor:       deriveScreenColorCap(p),
 		MaxWindowSize:     deriveMaxWindowSizeCap(backend),
+		AppIcon:           deriveAppIconCap(p, backend),
 	}
 }
 
@@ -1041,6 +1048,62 @@ func deriveMaxWindowSizeCap(backend DisplayBackend) CapabilityStatus {
 		return CapabilityStatus{
 			State:  CapabilityUnsupported,
 			Reason: "GTK 4 does not expose xdg_toplevel.set_max_size on Wayland (fixed-size windows remain supported)",
+		}
+	default:
+		return CapabilityStatus{
+			State:  CapabilityUnsupported,
+			Reason: "no supported display server is active",
+		}
+	}
+}
+
+// supportsWaylandAppIcon reports whether GDK's Wayland backend can set a
+// toplevel's icon via xdg_toplevel_icon_manager_v1 (GTK 4.20+ forwards
+// gdk_toplevel_set_icon_list unless GDK_WAYLAND_DISABLE disables it).
+func supportsWaylandAppIcon(backend DisplayBackend, gtkMinor, iconVersion uint32, gdkWaylandDisable string) bool {
+	return backend == DisplayBackendWayland &&
+		gtkMinor >= minGTKMinorForToplevelIcon &&
+		iconVersion >= MinVersionXdgToplevelIconManager &&
+		!waylandProtocolDisabled(gdkWaylandDisable, ProtoXdgToplevelIconManager)
+}
+
+func deriveAppIconCap(p CompositorProbe, backend DisplayBackend) CapabilityStatus {
+	switch backend {
+	case DisplayBackendX11, DisplayBackendXWayland:
+		if p.X11AppIconReady {
+			return CapabilityStatus{
+				State:    CapabilitySupported,
+				Protocol: "x11:_NET_WM_ICON",
+			}
+		}
+		return CapabilityStatus{
+			State:  CapabilityUnsupported,
+			Reason: "X11 _NET_WM_ICON bindings are unavailable",
+		}
+	case DisplayBackendWayland:
+		if waylandProtocolDisabled(p.GDKWaylandDisable, ProtoXdgToplevelIconManager) {
+			return CapabilityStatus{
+				State:  CapabilityUnsupported,
+				Reason: fmt.Sprintf("GDK_WAYLAND_DISABLE disables %s", ProtoXdgToplevelIconManager),
+			}
+		}
+		v := p.WaylandGlobals[ProtoXdgToplevelIconManager]
+		if supportsWaylandAppIcon(backend, p.GTKMinorVersion, v, p.GDKWaylandDisable) {
+			return CapabilityStatus{
+				State:    CapabilitySupported,
+				Protocol: ProtoXdgToplevelIconManager,
+				Version:  v,
+			}
+		}
+		if v >= MinVersionXdgToplevelIconManager {
+			return CapabilityStatus{
+				State:  CapabilityUnsupported,
+				Reason: fmt.Sprintf("compositor advertises %s v%d, but GTK 4.%d+ is required because GTK 4 does not expose xdg_toplevel publicly", ProtoXdgToplevelIconManager, v, minGTKMinorForToplevelIcon),
+			}
+		}
+		return CapabilityStatus{
+			State:  CapabilityUnsupported,
+			Reason: "compositor does not advertise xdg_toplevel_icon_manager_v1",
 		}
 	default:
 		return CapabilityStatus{

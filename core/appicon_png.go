@@ -1,4 +1,4 @@
-//go:build (darwin && !ios) || windows || nsgotest || nsgocheck
+//go:build (darwin && !ios) || windows || (linux && !android) || nsgotest || nsgocheck
 
 package core
 

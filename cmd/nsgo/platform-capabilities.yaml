@@ -805,8 +805,8 @@ domains:
         notes: Full multi-window, panels, window/popup/tray menus, Jump List tasks and app shortcuts, notification-area tray icons, taskbar progress, the running app icon on every window, launch at login, and quit negotiation; Dock visibility is a macOS-only no-op and workspace assignment is unavailable on Windows.
       linux:
         status: partial
-        notes: Full GTK 4 multi-window, menus, StatusNotifier tray icons, LauncherEntry quicklists and app shortcuts, autostart launch at login, LauncherEntry task progress, and quit negotiation; the running app icon cannot change (Env.CanSetAppIcon is false), and Wayland disallows arbitrary window placement, stacking levels, workspaces, and capture exclusion.
-        fallback: Env.WindowCapabilities, Env.CanPlaceWindows, Env.CanSetWindowLevel, Env.CanSetWindowWorkspaces, and Env.CanExcludeFromCapture report exact X11/Wayland session support.
+        notes: Full GTK 4 multi-window, menus, StatusNotifier tray icons, LauncherEntry quicklists and app shortcuts, autostart launch at login, LauncherEntry task progress, runtime app icons (X11 _NET_WM_ICON and Wayland xdg-toplevel-icon-v1 on GTK 4.20+), and quit negotiation; Wayland disallows arbitrary window placement, stacking levels, workspaces, capture exclusion, and runtime icons without xdg_toplevel_icon_manager_v1 or GTK 4.20+.
+        fallback: Env.WindowCapabilities, Env.CanPlaceWindows, Env.CanSetWindowLevel, Env.CanSetWindowWorkspaces, Env.CanExcludeFromCapture, and Env.CanSetAppIcon report exact X11/Wayland session support.
       web:
         status: partial
         notes: Supports fullscreen toggling via Fullscreen API (Env.CanFullScreen) and in-page popup menus; OS multi-window management, tray icons, Dock, launch at login, and process quit are unavailable in browsers.
@@ -1497,7 +1497,7 @@ symbols:
       ios: unsupported
       tvos: unsupported
       android: unsupported
-      linux: unsupported
+      linux: partial
       web: unsupported
       tui: unsupported
       harmonyos: unsupported
@@ -1512,7 +1512,7 @@ symbols:
       ios: unsupported
       tvos: unsupported
       android: unsupported
-      linux: unsupported
+      linux: partial
       web: unsupported
       tui: unsupported
       harmonyos: unsupported

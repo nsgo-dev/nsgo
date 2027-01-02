@@ -51,7 +51,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 - Android memilih aplikasi menurut tipe media, bukan ekstensi: dengan ekstensi sendiri, aplikasi ditawarkan untuk setiap file bertipe tak dikenal. Cantumkan `platforms` tanpa `android` untuk menghindarinya.
 - `desktop.AddRecentFile` menambahkan ke Buka Terbaru dan Jump List.
 - `desktop.SetDockMenu` mengatur aksi pada ikon aplikasi di Dock atau taskbar.
-- `desktop.SetAppIcon` mengganti ikon aplikasi yang berjalan di Dock atau di tombol taskbar jendelanya, dan `nil` mengembalikan ikon paket; perubahan bertahan sampai aplikasi keluar, jadi atur lagi saat mulai, dan di Linux `desktop.CanSetAppIcon` bernilai false.
+- `desktop.SetAppIcon` mengganti ikon aplikasi yang berjalan di Dock atau di tombol taskbar jendelanya, dan `nil` mengembalikan ikon paket; perubahan bertahan sampai aplikasi keluar, jadi atur lagi saat mulai, dan di Linux `desktop.CanSetAppIcon` bernilai true di X11/XWayland serta kompositor Wayland dengan `xdg-toplevel-icon-v1` pada GTK 4.20+.
 
 ## Tautan
 

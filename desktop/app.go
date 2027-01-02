@@ -207,8 +207,9 @@ var ErrAppIconUnsupported = core.ErrAppIconUnsupported
 
 // SetAppIcon shows the PNG image as the running app's icon, and nil the
 // packaged icon again, without changing the app's files: the Dock's on
-// macOS, and every window's on Windows, which its taskbar button and
-// Alt+Tab show. The icon lasts until the app quits, so set it again at
+// macOS, and every window's on Windows and Linux (X11 _NET_WM_ICON, or
+// Wayland xdg-toplevel-icon-v1 on GTK 4.20+), which its taskbar button and
+// switcher show. The icon lasts until the app quits, so set it again at
 // launch to keep a choice. An image that does not decode returns an error
 // and leaves the icon as it was; where CanSetAppIcon is false it returns
 // ErrAppIconUnsupported.
@@ -218,7 +219,7 @@ var ErrAppIconUnsupported = core.ErrAppIconUnsupported
 //	}
 func SetAppIcon(cx *core.Scope, image []byte) error { return cx.SetAppIcon(image) }
 
-// CanSetAppIcon reports whether SetAppIcon changes the running app's icon, tracked: on macOS and Windows, but not in a view a host embeds, whose icon is the host's. Linux's docks show the icon its desktop entry names, which an app cannot change while it runs.
+// CanSetAppIcon reports whether SetAppIcon changes the running app's icon, tracked: on macOS, Windows, Linux X11/XWayland, and Linux Wayland compositors advertising xdg_toplevel_icon_manager_v1 under GTK 4.20+, but not in a view a host embeds, whose icon is the host's.
 func CanSetAppIcon(cx *core.Scope) bool { return cx.Env().CanSetAppIcon() }
 
 // AddRecentFile records path as a document the user opened, which the system offers again: in the Dock menu and File › Open Recent on macOS, for the types nsgo.yaml's file_types declares (add an entry with folders: true so macOS keeps folders), and in the Recent category of the Jump List on Windows, for the types the app is registered to open (Windows shows folders in the Jump List only for apps registered for them, which NSGo's installer does not register). Linux records both files and folders in the desktop's recently used files under the app's ID, respecting GTK's history setting. Choosing one reaches OnOpenFiles. Elsewhere it does nothing.

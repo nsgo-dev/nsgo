@@ -9,7 +9,7 @@ import (
 )
 
 // ErrAppIconUnsupported is SetAppIcon's error where the platform cannot change the running app's icon (Env.CanSetAppIcon).
-var ErrAppIconUnsupported = fmt.Errorf("nsgo: changing the app icon needs macOS or Windows: %w", errors.ErrUnsupported)
+var ErrAppIconUnsupported = fmt.Errorf("nsgo: changing the app icon is unsupported on this platform or display: %w", errors.ErrUnsupported)
 
 // SetAppIcon is the core's part of desktop.SetAppIcon, which apps use: it
 // shows the PNG image as the running app's icon, and an empty one the
@@ -25,6 +25,7 @@ func (cx *Scope) SetAppIcon(image []byte) error {
 		}
 		image = bytes.Clone(image)
 	}
+	enableService(cx.rt.tree, driver.AppIconEnabler.EnableAppIcon)
 	cx.rt.app(driver.NewAppIconItem(image))
 	return nil
 }

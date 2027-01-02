@@ -298,6 +298,11 @@ type PopupMenuEnabler interface {
 	EnablePopupMenus()
 }
 
+// AppIconEnabler is implemented by backends whose runtime app icon (ItemAppIcon) links on demand.
+type AppIconEnabler interface {
+	EnableAppIcon()
+}
+
 // GPUSubmitter is implemented by backends that run a GPU view's frames off the commit. Core connects it when an app mounts a GPU view, so the frame path links only then.
 type GPUSubmitter interface {
 	SubmitGPU(GPUFrame)

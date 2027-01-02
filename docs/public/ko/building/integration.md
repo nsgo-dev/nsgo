@@ -51,7 +51,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 - Android는 확장자가 아니라 미디어 유형으로 앱을 고르므로, 자체 확장자를 등록한 앱은 유형을 알 수 없는 모든 파일에 후보로 표시됩니다. 이를 피하려면 `platforms`를 `android` 없이 지정하세요.
 - `desktop.AddRecentFile`은 최근 항목과 점프 목록에 더합니다.
 - `desktop.SetDockMenu`는 Dock이나 작업 표시줄 아이콘에 동작을 둡니다.
-- `desktop.SetAppIcon`은 실행 중인 앱의 아이콘을 Dock이나 창의 작업 표시줄 버튼에서 바꾸고, `nil`은 패키지의 아이콘으로 되돌립니다. 앱이 끝날 때까지만 유지되니 실행할 때 다시 설정하세요. Linux에서는 `desktop.CanSetAppIcon`이 false입니다.
+- `desktop.SetAppIcon`은 실행 중인 앱의 아이콘을 Dock이나 창의 작업 표시줄 버튼에서 바꾸고, `nil`은 패키지의 아이콘으로 되돌립니다. 앱이 끝날 때까지만 유지되니 실행할 때 다시 설정하세요. Linux에서는 X11/XWayland 및 GTK 4.20+에서 컴포지터가 `xdg-toplevel-icon-v1`을 제공하는 Wayland 세션에서 `desktop.CanSetAppIcon`이 true입니다.
 
 ## 링크
 

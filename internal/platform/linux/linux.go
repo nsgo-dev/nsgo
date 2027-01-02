@@ -2083,6 +2083,12 @@ func (w *window) apply(b *driver.MountBatch) {
 		case driver.ItemDockMenu:
 			w.setDockMenu(it.Menu())
 			continue
+		case driver.ItemAppIcon:
+			if fn, ok := linuxAppIcon.Get(); ok {
+				data, _ := it.Payload.([]byte)
+				fn(data)
+			}
+			continue
 		case driver.ItemRecentFile:
 			w.recentFile(it.Value, it.On)
 			continue

@@ -51,7 +51,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 - Android は拡張子ではなくメディアタイプでアプリを選ぶため、独自の拡張子を登録したアプリは、種類が不明なすべてのファイルで候補に表示されます。避けるには `platforms` を `android` なしで指定してください。
 - `desktop.AddRecentFile` は「最近使った項目」とジャンプリストに加えます。
 - `desktop.SetDockMenu` は Dock かタスクバーのアイコンに操作を設定します。
-- `desktop.SetAppIcon` は実行中のアプリのアイコンを Dock やウィンドウのタスクバーボタンで差し替え、`nil` でパッケージのアイコンに戻します。アプリの終了までしか続かないので起動時に設定し直してください。Linux では `desktop.CanSetAppIcon` が false です。
+- `desktop.SetAppIcon` は実行中のアプリのアイコンを Dock やウィンドウのタスクバーボタンで差し替え、`nil` でパッケージのアイコンに戻します。アプリの終了までしか続かないので起動時に設定し直してください。Linux では X11/XWayland、または GTK 4.20+ でコンポジターが `xdg-toplevel-icon-v1` を公開する Wayland セッションで `desktop.CanSetAppIcon` が true です。
 
 ## リンク
 
