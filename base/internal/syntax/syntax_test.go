@@ -1,11 +1,13 @@
 package syntax_test
 
 import (
+	"context"
+	"iter"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/alecthomas/chroma/v2"
+	"github.com/alecthomas/chroma/v3"
 
 	"github.com/nsgo-dev/nsgo/base/diff"
 	"github.com/nsgo-dev/nsgo/base/editor"
@@ -252,4 +254,114 @@ func BenchmarkSyntaxLexer(b *testing.B) {
 			benchLexerSink = syntax.Lexer(n)
 		}
 	}
+}
+
+func TestLexLinesJungleAndJSONataTerminate(t *testing.T) {
+	cases := []struct {
+		name  string
+		input string
+	}{
+		{"a.jungle", "???"},
+		{"jungle", "???"},
+		{"a.jsonata", "@#$%^&"},
+		{"jsonata", "@#$%^&"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			l := syntax.Lexer(tc.name)
+			if l == nil {
+				t.Fatalf("Lexer(%q) = nil", tc.name)
+			}
+			type result struct {
+				toks [][]syntax.Tok
+				ok   bool
+			}
+			done := make(chan result, 1)
+			go func() {
+				toks, ok := syntax.LexLinesContext(context.Background(), l, []string{tc.input}, 0)
+				done <- result{toks: toks, ok: ok}
+			}()
+			select {
+			case res := <-done:
+				if !res.ok {
+					t.Fatalf("LexLinesContext(%q) returned ok=false", tc.name)
+				}
+				if len(res.toks) != 1 {
+					t.Fatalf("LexLinesContext(%q) len=%d, want 1", tc.name, len(res.toks))
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatalf("LexLinesContext(%q, %q) did not finish within 5s", tc.name, tc.input)
+			}
+		})
+	}
+}
+
+type panickingLexer struct {
+	panicInTokenise bool
+	cancelOnPanic   context.CancelFunc
+}
+
+func (p panickingLexer) Config() *chroma.Config                         { return &chroma.Config{Name: "panic"} }
+func (p panickingLexer) SetRegistry(*chroma.LexerRegistry) chroma.Lexer { return p }
+func (p panickingLexer) SetAnalyser(func(string) float32) chroma.Lexer  { return p }
+func (p panickingLexer) AnalyseText(string) float32                     { return 0 }
+func (p panickingLexer) Tokenise(text string, options ...chroma.TokeniseOption) (iter.Seq[chroma.Token], error) {
+	if p.panicInTokenise {
+		panic("tokenise failed")
+	}
+	return func(yield func(chroma.Token) bool) {
+		if !yield(chroma.Token{Type: chroma.Keyword, Value: "func"}) {
+			return
+		}
+		if !yield(chroma.Token{Type: chroma.Text, Value: " main()\n"}) {
+			return
+		}
+		if p.cancelOnPanic != nil {
+			p.cancelOnPanic()
+		}
+		panic("mid-stream lexer panic")
+	}, nil
+}
+
+func TestLexLinesRecoversFromLexerPanic(t *testing.T) {
+	lines := []string{"func main()", "return"}
+
+	t.Run("mid-stream", func(t *testing.T) {
+		toks, ok := syntax.LexLinesContext(context.Background(), panickingLexer{}, lines, 0)
+		if !ok {
+			t.Fatal("LexLinesContext returned ok=false after mid-stream panic, want ok=true")
+		}
+		if len(toks) != len(lines) {
+			t.Fatalf("len(toks) = %d, want %d", len(toks), len(lines))
+		}
+		for i, lineToks := range toks {
+			if len(lineToks) != 0 {
+				t.Errorf("line %d = %+v, want plain (no tokens) after panic", i, lineToks)
+			}
+		}
+
+		// LexLines (editor path) also recovers and returns plain lines.
+		edToks := syntax.LexLines(panickingLexer{}, lines)
+		if len(edToks) != len(lines) || len(edToks[0]) != 0 || len(edToks[1]) != 0 {
+			t.Fatalf("LexLines = %+v, want 2 plain lines", edToks)
+		}
+	})
+
+	t.Run("in-tokenise", func(t *testing.T) {
+		toks, ok := syntax.LexLinesContext(context.Background(), panickingLexer{panicInTokenise: true}, lines, 0)
+		if !ok {
+			t.Fatal("LexLinesContext returned ok=false after Tokenise panic, want ok=true")
+		}
+		if len(toks) != len(lines) || len(toks[0]) != 0 || len(toks[1]) != 0 {
+			t.Fatalf("LexLinesContext = %+v, want 2 plain lines", toks)
+		}
+	})
+
+	t.Run("cancelled", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		toks, ok := syntax.LexLinesContext(ctx, panickingLexer{cancelOnPanic: cancel}, lines, 0)
+		if ok || toks != nil {
+			t.Fatalf("LexLinesContext on cancelled panic = (%+v, %v), want (nil, false)", toks, ok)
+		}
+	})
 }

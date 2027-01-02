@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	cloud.google.com/go/compute/metadata v0.10.0
 	github.com/MoeForge/moejs v0.2.0-alpha.5
-	github.com/alecthomas/chroma/v2 v2.27.0
+	github.com/alecthomas/chroma/v3 v3.1.1
 	github.com/andybalholm/brotli v1.3.0
 	github.com/clipperhouse/displaywidth v0.11.0
 	github.com/clipperhouse/uax29/v2 v2.7.0

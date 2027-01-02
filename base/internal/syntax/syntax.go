@@ -12,8 +12,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/alecthomas/chroma/v2"
-	"github.com/alecthomas/chroma/v2/lexers"
+	"github.com/alecthomas/chroma/v3"
+	"github.com/alecthomas/chroma/v3/lexers"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -270,12 +270,14 @@ func LexLines(lexer chroma.Lexer, lines []string) [][]Tok {
 // LexLinesContext is LexLines with cancellation and an optional per-line byte
 // cap (maxLineBytes > 0 skips lexing lines longer than maxLineBytes, leaving
 // them plain). It returns ok == false when ctx is cancelled before completion.
-func LexLinesContext(ctx context.Context, lexer chroma.Lexer, lines []string, maxLineBytes int) ([][]Tok, bool) {
+// If the lexer panics partway through, LexLinesContext recovers and leaves the
+// lines plain.
+func LexLinesContext(ctx context.Context, lexer chroma.Lexer, lines []string, maxLineBytes int) (out [][]Tok, ok bool) {
 	if ctx.Err() != nil {
 		return nil, false
 	}
-	out := make([][]Tok, len(lines))
-	if len(lines) == 0 {
+	out = make([][]Tok, len(lines))
+	if lexer == nil || len(lines) == 0 {
 		return out, true
 	}
 	var text string
@@ -310,12 +312,21 @@ func LexLinesContext(ctx context.Context, lexer chroma.Lexer, lines []string, ma
 	if ctx.Err() != nil {
 		return nil, false
 	}
-	it, err := lexer.Tokenise(&chroma.TokeniseOptions{State: "root"}, text)
+	defer func() {
+		if recover() != nil {
+			if ctx.Err() != nil {
+				out, ok = nil, false
+				return
+			}
+			out, ok = make([][]Tok, len(lines)), true
+		}
+	}()
+	it, err := lexer.Tokenise(text, chroma.WithState("root"), chroma.WithEnsureLF(false))
 	if err != nil {
 		return out, true
 	}
 	line, col, steps := 0, 0, 0
-	for t := it(); t != chroma.EOF; t = it() {
+	for t := range it {
 		steps++
 		if steps&255 == 0 && ctx.Err() != nil {
 			return nil, false
