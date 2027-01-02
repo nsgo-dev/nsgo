@@ -3288,7 +3288,7 @@ func writeServiceItemPayload(w *writer, it *driver.MountItem, sendSoundRegion, s
 		f := it.Media().FilesRequest()
 		types, _ := f.MIMETypesWithExtensions()
 		w.u32(it.Count)
-		w.u32(pickerLimit(f.Limit))
+		w.u32(pickerLimit(f.Limit) | pickFilesMedia)
 		w.u32(uint32(len(types)))
 		for _, t := range types {
 			w.str(t)

@@ -17,7 +17,7 @@ cx.PickImages(core.PickOptions{Limit: 1, MaxDimension: 2048}, func(files []core.
 })
 ```
 
-- `cx.PickMedia` 打开基于磁盘文件的媒体选择器，支持选择图片、视频或两者混合（iOS 上使用 `PHPickerViewController`，桌面、Web 与 Android 使用按类型过滤的文件选择器），返回 `[]core.File` 句柄以避免将大视频读入内存，可直接传给 `core.Video` 播放。
+- `cx.PickMedia` 打开基于磁盘文件的媒体选择器，支持选择图片、视频或两者混合（iOS 上使用 `PHPickerViewController`，Android 上使用系统照片选择器，桌面与 Web 使用按类型过滤的文件选择器），返回 `[]core.File` 句柄以避免将大视频读入内存，可直接传给 `core.Video` 播放。
 - `cx.TakePhoto` 打开相机；`cx.Env().CanTakePhoto` 说明是否有相机。
 - `cx.ScanCode` 扫描二维码或条形码（`ScannedCode.Text`，在 Web 以外还可通过 `ScannedCode.Bytes` 取得二维码的字节模式原始数据）；请把扫到的内容当作不可信输入。需要 `NSCameraUsageDescription` 和 Android 的 `CAMERA` 权限。
 - `cx.PickFiles` 选择文件，`cx.PickDirectories` 选择文件夹，`cx.SaveFile` 显示保存对话框。`SaveOptions.SourceURI` 在 Android 上可直接从 `content://` URI（例如 `Directory.MediaURI` 返回的 URI）流式复制到目标位置而无需暂存缓存副本，在桌面端和 iOS 上也可解析本地 `file://` URL；`SaveOptions.Open` 在引擎 goroutine 之外按需打开 `io.ReadCloser` 并在写入结束后关闭。`SaveOptions.Accept` 可以在写入前拒绝某个位置，桌面端会让用户另选一个；`SaveOptions.Types` 和 `TypesName` 在 Windows 和 Linux 上设置保存对话框的文件类型筛选菜单（`Types` 为空时默认取 `Name` 的扩展名），在 macOS 上将 `Types` 中的具体 `UTType` 与 `Name` 的扩展名一同加入 `NSSavePanel` 允许的内容类型（仍允许其他文件类型，忽略 `TypesName`），在 iOS、Android 和 Web 上忽略这两个字段。`SaveOptions.Filters` 为该菜单提供多个选项，适用于可存为多种格式的文件；`Title` 和 `Button` 在 macOS、Windows 和 Linux 上设置对话框的标题和保存按钮的文字。
