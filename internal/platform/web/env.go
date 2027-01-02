@@ -226,6 +226,7 @@ func (s *surface) watchClose() {
 	}
 	s.stopDisplayRate()
 	s.stopBattery()
+	s.closeCameraWatch()
 	if w.probe.Truthy() && w.probe.Get("remove").Type() == js.TypeFunction {
 		w.probe.Call("remove")
 	}
@@ -496,9 +497,6 @@ func (s *surface) environment() driver.Environment {
 		NotificationIcon:       g.Get("Notification").Truthy(),
 		NotificationImage:      notificationImageAvailable(g),
 		NotificationActions:    notificationActionsAvailable(g, s.worker.url),
-		// Browsers on touch screens open the camera for an input's capture.
-		Camera:   w.pointerCoarse.Get("matches").Bool(),
-		ScanCode: scanCodeAvailable(),
 		SafeArea: driver.Edges{
 			Top: length("paddingTop"), Right: length("paddingRight"),
 			Bottom: length("paddingBottom"), Left: length("paddingLeft"),
@@ -538,6 +536,7 @@ func (s *surface) environment() driver.Environment {
 	}
 	env.Displays, env.DisplayID = s.displaySnapshot()
 	s.canvasShaders(&env)
+	s.cameraEnv(&env)
 	if w.desktop.Get("matches").Bool() {
 		env.Idiom = driver.IdiomDesktop
 	}

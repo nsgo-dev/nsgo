@@ -727,6 +727,8 @@ func (s *surface) configureNative(v *view, c *driver.NativeConfig) {
 				factory = newUIProgress
 			case driver.SpinnerComponent:
 				factory = newUISpinner
+			case driver.CameraPreviewComponent:
+				factory = newCameraPreview
 			}
 		}
 		if factory == nil {

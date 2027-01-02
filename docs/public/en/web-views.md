@@ -95,7 +95,7 @@ On Linux, video needs GStreamer's plug-ins, including `playbin3`, `scaletempo` f
 
 ## Camera preview
 
-`core.CameraPreview` shows the live camera inside your layout, on macOS.
+`core.CameraPreview` shows the live camera inside your layout, on macOS, iOS and the web.
 
 ```go
 core.CameraPreview{
@@ -106,7 +106,7 @@ core.CameraPreview{
 ```
 
 - `Device` picks one of `cx.Env().Cameras()`; empty means the default camera.
-- It asks for camera permission the first time, which needs `NSCameraUsageDescription` in `apple.info`. A refusal reaches `OnError` with `core.CodeDenied`.
+- It asks for camera permission the first time, which needs `NSCameraUsageDescription` in `apple.info` on Apple platforms. A refusal reaches `OnError` with `core.CodeDenied`.
 - `cx.Env().CanPreviewCamera()` says whether the platform supports it.
 
 ## Camera frame streaming

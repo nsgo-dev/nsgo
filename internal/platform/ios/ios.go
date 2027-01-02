@@ -1324,6 +1324,19 @@ func (iosEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Environm
 			}
 			iosProbed.Or(uint32(driver.EnvLazyAudio))
 		}
+		if group&driver.EnvLazyCamera != 0 {
+			if !tv {
+				hasCamera := cameraAvailable()
+				env.Camera = hasCamera
+				env.ScanCode = hasCamera
+				hasPreview := iosCamera.Available()
+				env.CameraPreview = hasPreview
+				if hasPreview {
+					env.Cameras = iosCamera.Devices()
+				}
+			}
+			iosProbed.Or(uint32(driver.EnvLazyCamera))
+		}
 	})
 }
 
@@ -1448,6 +1461,20 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		}
 	}
 
+	var hasCamera, hasCameraPreview bool
+	var cameras []driver.CameraDevice
+	if !isTV {
+		if lazy && probed&driver.EnvLazyCamera == 0 && !iosCamera.Started() {
+			lazyMask |= driver.EnvLazyCamera
+		} else {
+			hasCamera = cameraAvailable()
+			hasCameraPreview = iosCamera.Available()
+			if hasCameraPreview {
+				cameras = iosCamera.Devices()
+			}
+		}
+	}
+
 	env := driver.Environment{
 		DeviceName:          deviceName,
 		DeviceModel:         deviceModel,
@@ -1499,7 +1526,9 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		speech:           apple.SpeechAvailable(),
 		speak:            apple.SpeakAvailable(),
 		audio:            apple.AudioAvailable(),
-		camera:           cameraAvailable(),
+		camera:           hasCamera,
+		cameraPreview:    hasCameraPreview,
+		cameras:          cameras,
 		signInApple:      apple.AppleSignInAvailable(),
 		purchases:        purchasesOK,
 		ageRange:         ageRangeOK,
@@ -1676,6 +1705,9 @@ func (s *surface) observe() {
 	}
 	on(apple.Global(gameControllerPath, "GCKeyboardDidConnectNotification"), refresh)
 	on(apple.Global(gameControllerPath, "GCKeyboardDidDisconnectNotification"), refresh)
+	if !onTV() {
+		s.stops = append(s.stops, iosCamera.OnChange(s.refresh))
+	}
 }
 
 // uiWindow is the window the surface shows in, 0 while it is in none.

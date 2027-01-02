@@ -3332,6 +3332,44 @@ symbols:
       miniprogram: unsupported
       minigame: unsupported
       harmonyos: partial
+  - package: core
+    symbol: CameraPreview
+    kind: type
+    domain: mount_lifecycle
+    view_kind: KindNative
+    guards: [Env.CanPreviewCamera]
+    targets:
+      macos: supported
+      ios: supported
+      tvos: unsupported
+      watchos: unsupported
+      android: unsupported
+      windows: unsupported
+      linux: unsupported
+      web: supported
+      tui: unsupported
+      miniprogram: unsupported
+      minigame: unsupported
+      harmonyos: unsupported
+  - package: core
+    symbol: Env
+    member: Cameras
+    kind: method
+    domain: mount_lifecycle
+    guards: [Env.CanPreviewCamera]
+    targets:
+      macos: supported
+      ios: supported
+      tvos: unsupported
+      watchos: unsupported
+      android: unsupported
+      windows: unsupported
+      linux: unsupported
+      web: supported
+      tui: unsupported
+      miniprogram: unsupported
+      minigame: unsupported
+      harmonyos: unsupported
   - package: mobile
     symbol: ShowAppClipOverlay
     kind: func

@@ -113,6 +113,9 @@ func (p webEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Enviro
 	if group&driver.EnvLazyCanvasShaders != 0 {
 		env.CanvasShaders = !p.s.canvasContext().gl.IsNull()
 	}
+	if group&driver.EnvLazyCamera != 0 {
+		p.s.probeCameraEnv(env)
+	}
 }
 
 func (s *surface) canvasContext() *canvasGL {

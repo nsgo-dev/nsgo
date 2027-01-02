@@ -228,6 +228,7 @@ type surface struct {
 	alerts         []*alert
 	popup          *popup // the context menu that shows, if any
 	scanner        *codeScanner
+	cameraWatch    webCameraWatch
 	keys           []driver.KeyBinding // the keymap
 	keyMatcher     driver.KeyMatcher
 	keyLayout      driver.KeyLayout

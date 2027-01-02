@@ -727,6 +727,9 @@ func (s *surface) configureNative(v *view, c *driver.NativeConfig) {
 	if v.component == nil && !v.componentTried {
 		v.componentTried = true
 		factory := s.components[c.Component]
+		if factory == nil && c.Component == driver.CameraPreviewComponent {
+			factory = func(cx *driver.NativeContext) driver.NativeComponent { return s.newCameraPreview(cx) }
+		}
 		if factory == nil {
 			if !s.unknown[c.Component] {
 				s.unknown[c.Component] = true

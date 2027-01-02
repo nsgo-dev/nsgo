@@ -7,9 +7,9 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// CameraPreview shows a camera's live picture inside the app's own view, a native component macOS registers: an AVCaptureVideoPreviewLayer. It clips the picture to its box and corners, so a CornerRadius of half its size shows a round feed. Where Env.CanPreviewCamera is false it shows an empty box of its style.
+// CameraPreview shows a camera's live picture inside the app's own view, a native component macOS and iOS register (an AVCaptureVideoPreviewLayer) and the web hosts in a <video> via getUserMedia. It clips the picture to its box and corners, so a CornerRadius of half its size shows a round feed. Where Env.CanPreviewCamera is false it shows an empty box of its style.
 //
-// The first time it shows, it asks for PermissionCamera, which needs NSCameraUsageDescription in apple.info; refused, it shows nothing and reports OnError, an *Error whose Code is CodeDenied.
+// The first time it shows, it asks for PermissionCamera, which needs NSCameraUsageDescription in apple.info on Apple platforms; refused, it shows nothing and reports OnError, an *Error whose Code is CodeDenied.
 type CameraPreview struct {
 	// Device is the ID of one of Env.Cameras; "" shows the system's default camera. A device that is not connected shows nothing and reports OnError, an *Error whose Code is CodeNotFound.
 	Device     string

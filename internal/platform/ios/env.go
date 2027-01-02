@@ -10,6 +10,8 @@ type capabilities struct {
 	speak            bool
 	audio            bool
 	camera           bool
+	cameraPreview    bool
+	cameras          []driver.CameraDevice
 	signInApple      bool
 	purchases        bool
 	ageRange         bool
@@ -36,6 +38,12 @@ func applyCapabilities(env *driver.Environment, idiom driver.Idiom, c capabiliti
 	env.CanvasShaders = c.canvasShaders
 	env.Camera = !tv && c.camera
 	env.ScanCode = !tv && c.camera
+	env.CameraPreview = !tv && c.cameraPreview
+	if !tv && c.cameraPreview {
+		env.Cameras = c.cameras
+	} else {
+		env.Cameras = nil
+	}
 	// UIKit acts on the touches the system made alone: a web view's tap recognizer given one of an app's own ends, but its action never runs, and WebKit takes no typed text or key for a field the user did not tap. sendWebInput waits for a way in.
 	env.CanSendInput = false
 	env.HasWebView = !tv
