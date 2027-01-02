@@ -49,8 +49,11 @@ type screenPainter struct {
 	content screenContent
 	// ratio is the context's pixels per point.
 	ratio float64
-	// animating is set by paint when what it drew moves on by itself: a keyframe animation or a modal coming in.
+	// animating is set when the next frame must paint again.
 	animating bool
+	// paced holds the capped animations still moving on the last screen.
+	// They need frame ticks, but only a new sample needs a paint.
+	paced []*view
 	// waiting are the views paint left unfinished as an image they draw loads.
 	waiting []driver.NodeID
 	// mat is the context's transform as the painter has moved it, which shadows need to place what they draw.
@@ -116,7 +119,12 @@ func (muted) beginLayer(affine) bool { return false }
 func (p *screenPainter) paint(size driver.Size, background driver.Color) {
 	p.animating = false
 	p.waiting = p.waiting[:0]
-	p.now = p.m.currentTime()
+	if p.segment == 0 {
+		// All WebGL segments draw one screen at the same time.
+		p.now = p.m.currentTime()
+		clear(p.paced)
+		p.paced = p.paced[:0]
+	}
 	ratio := p.ratio
 	if ratio <= 0 {
 		ratio = 1
@@ -446,16 +454,63 @@ func (p *screenPainter) presented(v *view, w, h float64) float64 {
 	return driver.EaseOut.At(t)
 }
 
+type screenKeyframe struct {
+	pacer driver.KeyframePacer
+	pose  driver.Keyframe
+}
+
+// step updates the pose only when a new sample is due. Another view can
+// repaint the screen many times while this one holds the same pose.
+func (s *screenKeyframe) step(a driver.KeyframeAnimation, elapsed time.Duration) (due, running bool) {
+	due, running = s.pacer.Step(a, elapsed)
+	if due {
+		s.pose, _ = s.pacer.AtElapsed(a, elapsed)
+	}
+	return due, running
+}
+
+// keyframesDue checks only the capped views the last paint reached.
+func (p *screenPainter) keyframesDue(now time.Duration) bool {
+	for _, v := range p.paced {
+		if painted := p.m.painted[v]; painted != nil {
+			if due, _ := painted.step(v.viewStyle().Animation, now-v.animationStart); due {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// sampleKeyframe holds a mini game's pose for hit testing. An automation
+// screenshot of a page follows the host's render layer at its own rate.
+func (p *screenPainter) sampleKeyframe(v *view, a driver.KeyframeAnimation) driver.Keyframe {
+	elapsed := p.now - v.animationStart
+	painted := p.m.painted[v]
+	if !p.m.emitOps && painted == nil {
+		painted = &screenKeyframe{}
+		p.m.painted[v] = painted
+	}
+	if painted != nil && driver.KeyframeRate(a) > 0 {
+		_, running := painted.step(a, elapsed)
+		if running && !p.muted() {
+			p.paced = append(p.paced, v)
+		}
+		return painted.pose
+	}
+	k, running := a.At(elapsed)
+	p.animating = p.animating || running
+	if painted != nil {
+		painted.pose = k
+	}
+	return k
+}
+
 // keyframe moves v as its keyframe animation is now, and returns the opacity it multiplies.
 func (p *screenPainter) keyframe(v *view, st *driver.ViewStyle, w, h float64) float64 {
-	a := st.Animation
-	if d, _ := a.Cycle(); d <= 0 || p.m.reduce {
+	if !st.Animation.Active() || p.m.reduce {
 		return 1
 	}
-	k, running := a.At(p.now - v.animationStart)
-	if running {
-		p.animating = true
-	}
+	k := p.sampleKeyframe(v, st.Animation)
 	if k.TranslateX != 0 || k.TranslateY != 0 {
 		p.translate(float64(k.TranslateX)*w, float64(k.TranslateY)*h)
 	}

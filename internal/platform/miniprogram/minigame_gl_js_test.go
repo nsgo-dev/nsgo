@@ -224,6 +224,36 @@ func TestMiniGameDrawsGLOnlyFramesWithoutWalkingTheViews(t *testing.T) {
 	}
 }
 
+func TestMiniGameGLOnlyDrawKeepsTheNextKeyframe(t *testing.T) {
+	h := newGLHarness(t)
+	gm := h.gm
+	if !gm.openGL() {
+		t.Fatal("a working WebGL 2 was refused")
+	}
+	gm.input = newScreenInput(gm.m)
+	var now time.Duration
+	gm.m.clock = func() time.Duration { return now }
+	gm.m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+		frame(1, 0, 0, 100, 100),
+		{Kind: driver.ItemViewStyle, ID: 1, ViewStyle: &driver.ViewStyle{Opacity: 1,
+			Animation: driver.KeyframeAnimation{Keyframes: driver.KeyframesSpin, FrameRate: 10}}},
+	}})
+	draw := func() { gm.event([]js.Value{js.ValueOf("frame")}) }
+	draw()
+	now = 50 * time.Millisecond
+	gm.invalidateGL()
+	draw()
+	if count(h.calls(0), "texImage2D/6") != 1 || count(h.calls(0), "drawArrays") != 2 {
+		t.Fatal("a GL frame should reuse the held 2D drawing")
+	}
+	now = 100 * time.Millisecond
+	draw()
+	if count(h.calls(0), "texImage2D/6") != 2 {
+		t.Fatal("the next keyframe should replace the held 2D drawing")
+	}
+}
+
 func TestMiniGameKeepsTheTexturesItsPassReads(t *testing.T) {
 	h := newGLHarness(t)
 	if !h.gm.openGL() {

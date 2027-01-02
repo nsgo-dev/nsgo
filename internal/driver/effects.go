@@ -541,11 +541,12 @@ type KeyframeAnimation struct {
 	Delay      time.Duration
 	Easing     Curve
 	Iterations int
-	// FrameRate is how many times a second the animation updates its view at
-	// most; 0 runs at the display's rate. Android, Windows, Linux and watchOS
-	// hold it to that. On macOS, iOS and tvOS it is a preference, which Core
-	// Animation may ignore while anything uncapped moves beside it. It has no
-	// effect in browsers or mini programs.
+	// FrameRate caps how often the animation updates its view, in Hz.
+	// Zero runs at the display's rate. Android, Windows, Linux, watchOS
+	// and mini games honor the cap. On macOS, iOS and tvOS it is a
+	// preference Core Animation may ignore while uncapped motion runs
+	// beside it. Browsers and mini program render layers (animate or CSS
+	// transitions) run at their own rate.
 	FrameRate float64
 	Fill      KeyframeFill
 }

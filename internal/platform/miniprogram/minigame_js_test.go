@@ -68,6 +68,116 @@ func testGame(t *testing.T, api, bridge js.Value) (*game, chan driver.Event) {
 // newJS returns the value of a function body's return.
 func newJS(body string) js.Value { return js.Global().Get("Function").New(body).Invoke() }
 
+// keyframeGame records screen clears and the two views' translations. Only
+// the first view moves in X and only the second (when present) moves in Y.
+func keyframeGame(t *testing.T, mixed bool) (*game, *time.Duration) {
+	t.Helper()
+	screen := newJS(`return {
+	  width: 300, height: 300, paints: 0, tick() {}, getContext() { return this },
+	  clearRect() { this.paints++; this.x = this.y = 0 },
+	  translate(x, y) { this.x += x; this.y += y },
+	  setTransform() {}, fillRect() {}, save() {}, restore() {}
+	}`)
+	gm, _ := testGame(t, newJS(standInGameHost), screen)
+	gm.screen = screen
+	gm.input = newScreenInput(gm.m)
+	var now time.Duration
+	gm.m.clock = func() time.Duration { return now }
+	gm.m.viewport = driver.Size{Width: 300, Height: 300}
+	gm.m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+		{Kind: driver.ItemCreate, ID: 2, View: driver.KindView},
+		{Kind: driver.ItemInsert, ID: 2, Parent: 1},
+		frame(1, 0, 0, 300, 300), frame(2, 0, 0, 100, 100),
+		{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: &driver.ViewStyle{Opacity: 1, Animation: driver.KeyframeAnimation{
+			Keyframes: driver.CustomKeyframes(
+				driver.KeyframeStep{Offset: 0, TranslateX: 0.25},
+				driver.KeyframeStep{Offset: 1, TranslateX: 1.25}),
+			Duration: 950 * time.Millisecond, FrameRate: 10, Iterations: 1, Fill: driver.FillForwards,
+		}}},
+	}})
+	if mixed {
+		gm.m.mount(&driver.MountBatch{Items: []driver.MountItem{
+			{Kind: driver.ItemCreate, ID: 3, View: driver.KindView},
+			{Kind: driver.ItemInsert, ID: 3, Parent: 1},
+			frame(3, 0, 0, 10, 100),
+			{Kind: driver.ItemViewStyle, ID: 3, ViewStyle: &driver.ViewStyle{Opacity: 1, Animation: driver.KeyframeAnimation{
+				Keyframes: driver.CustomKeyframes(driver.KeyframeStep{Offset: 0}, driver.KeyframeStep{Offset: 1, TranslateY: 1}),
+				Duration:  time.Second,
+			}}},
+		}})
+	}
+	return gm, &now
+}
+
+func TestMiniGamePacesKeyframePaints(t *testing.T) {
+	gm, now := keyframeGame(t, false)
+	// At 60 Hz the last period starts at 900 ms. The settled frame
+	// must paint at 950 ms, without waiting for another period.
+	for i := 0; i <= 57; i++ {
+		*now = time.Duration(i) * time.Second / 60
+		if !gm.m.ticking {
+			t.Fatalf("no frame requested at %v", *now)
+		}
+		gm.event([]js.Value{js.ValueOf("frame")})
+		if i == 0 && gm.screen.Get("x").Float() != 25 {
+			t.Fatal("the first keyframe was not drawn")
+		}
+	}
+	if got := gm.screen.Get("paints").Int(); got != 11 {
+		t.Fatalf("10 Hz over 950 ms painted %d times, want 10 periods and the settled frame", got)
+	}
+	if x := gm.screen.Get("x").Float(); x != 125 || gm.m.ticking {
+		t.Fatalf("settled at x=%g, ticking=%v", x, gm.m.ticking)
+	}
+}
+
+func TestMiniGameHoldsPaintedKeyframeDuringOtherMotion(t *testing.T) {
+	gm, now := keyframeGame(t, true)
+	draw := func() { gm.event([]js.Value{js.ValueOf("frame")}) }
+	draw()
+	*now = 50 * time.Millisecond
+	if gm.m.hitAt(driver.Point{X: 26, Y: 10}) != gm.m.view(2) {
+		t.Error("hit testing moved ahead of the painted view")
+	}
+	draw()
+	if x, y := gm.screen.Get("x").Float(), gm.screen.Get("y").Float(); x != 25 || y < 4.99 || y > 5.01 {
+		t.Fatalf("at 50 ms drew (%g, %g), want (25, 5)", x, y)
+	}
+	*now = 100 * time.Millisecond
+	draw()
+	x := gm.screen.Get("x").Float()
+	if x < 35 || x > 36 || gm.m.hitAt(driver.Point{X: 26, Y: 10}) == gm.m.view(2) {
+		t.Fatalf("the next period did not move the view and its hit region together, x=%g", x)
+	}
+}
+
+func TestMiniGameKeyframeAllowsInputAndOtherPaints(t *testing.T) {
+	gm, now := keyframeGame(t, false)
+	gm.m.mount(&driver.MountBatch{Items: []driver.MountItem{
+		{Kind: driver.ItemEvents, ID: 2, Events: 1 << driver.EventPress},
+	}})
+	draw := func() { gm.event([]js.Value{js.ValueOf("frame")}) }
+	draw()
+	*now = 50 * time.Millisecond
+	called := false
+	gm.m.frame = func() { called = true }
+	gm.m.requestFrame()
+	draw()
+	if !called || gm.screen.Get("paints").Int() != 1 {
+		t.Fatal("an app frame should run without repainting the held view")
+	}
+	finger := js.ValueOf([]any{[]any{1, 26, 10}})
+	gm.event([]js.Value{js.ValueOf("gtouch"), js.Undefined(), js.ValueOf(0), finger, finger})
+	if gm.input.press == nil || gm.input.press.tap != gm.m.view(2) {
+		t.Fatal("the press missed the view on screen")
+	}
+	draw()
+	if gm.screen.Get("paints").Int() != 2 || gm.screen.Get("x").Float() != 25 {
+		t.Fatal("the touch should repaint the screen with the same keyframe")
+	}
+}
+
 // waitEvent returns the first event of kind the engine is handed within a few seconds.
 func waitEvent(t *testing.T, events chan driver.Event, kind driver.EventKind) driver.Event {
 	t.Helper()

@@ -369,7 +369,8 @@ func scaleAroundCenter(size driver.Size, s float64) driver.Matrix3D {
 		Mul(driver.Translate3D(-cx, -cy, 0))
 }
 
-// keyframeMatrix returns the active render-layer keyframe transform (op ka) for v at now, and false when none moves v.
+// keyframeMatrix uses the pose last painted on the screen, or the render
+// layer's keyframe transform (op ka) at now, and reports whether it moves v.
 func (m *mounter) keyframeMatrix(v *view, size driver.Size, now time.Duration) (driver.Matrix3D, bool) {
 	if m.reduce {
 		return driver.Matrix3D{}, false
@@ -397,7 +398,12 @@ func (m *mounter) keyframeMatrix(v *view, size driver.Size, now time.Duration) (
 	if !a.Active() {
 		return driver.Matrix3D{}, false
 	}
-	k, _ := a.At(now - v.animationStart)
+	var k driver.Keyframe
+	if painted := m.painted[v]; painted != nil {
+		k = painted.pose
+	} else {
+		k, _ = a.At(now - v.animationStart)
+	}
 	if k.Scale == 1 && k.Rotate == 0 && k.TranslateX == 0 && k.TranslateY == 0 {
 		return driver.Matrix3D{}, false
 	}

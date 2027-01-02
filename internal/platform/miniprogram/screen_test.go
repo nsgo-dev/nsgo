@@ -181,6 +181,40 @@ func TestScreenRunsKeyframesAndModalEntrances(t *testing.T) {
 	}
 }
 
+func TestScreenPacesOnlyPaintedKeyframesAndRestartsOnInsert(t *testing.T) {
+	for _, page := range []bool{false, true} {
+		m, _ := mounted()
+		m.emitOps = page
+		var now time.Duration
+		m.clock = func() time.Duration { return now }
+		m.mount(&driver.MountBatch{Items: []driver.MountItem{
+			{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: &driver.ViewStyle{Opacity: 1, Animation: driver.KeyframeAnimation{
+				Keyframes: driver.CustomKeyframes(driver.KeyframeStep{Offset: 0}, driver.KeyframeStep{Offset: 1, TranslateX: 1}),
+				Duration:  200 * time.Millisecond, FrameRate: 10,
+			}}},
+		}})
+		now = 50 * time.Millisecond
+		if _, r := painted(m); !r.has("translate(50 0)") {
+			t.Fatalf("page=%v: missing first sample", page)
+		}
+		now = 75 * time.Millisecond
+		// A page screenshot must leave the host's animation and its pointer
+		// coordinates moving. A game holds the sample until the next period.
+		_, r := painted(m)
+		hit := m.hitAt(driver.Point{X: 61, Y: 21}) == m.view(2)
+		if r.has("translate(75 0)") != page || hit == page {
+			t.Fatalf("page=%v: hit=%v, paint=%v", page, hit, r.log)
+		}
+		m.mount(&driver.MountBatch{Items: []driver.MountItem{
+			{Kind: driver.ItemRemove, ID: 2}, {Kind: driver.ItemInsert, ID: 2, Parent: 1},
+		}})
+		painted(m)
+		if m.hitAt(driver.Point{X: 11, Y: 21}) != m.view(2) {
+			t.Fatalf("page=%v: a reinserted view kept its previous sample", page)
+		}
+	}
+}
+
 func TestScreenSpreadShadowsPaintOnlyTheShadow(t *testing.T) {
 	for _, inset := range []bool{false, true} {
 		m, _ := mounted()

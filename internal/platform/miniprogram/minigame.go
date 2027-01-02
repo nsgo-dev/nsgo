@@ -156,14 +156,20 @@ func (gm *game) event(args []js.Value) {
 	case "frame":
 		gm.mu.Lock()
 		defer gm.unlock()
-		now := time.Since(gm.started)
+		now := gm.m.currentTime()
 		gm.m.tick(now)
 		if gm.input.step(now) {
 			gm.invalidate()
 		}
 		gm.stepGL()
+		if gm.drawn && gm.painter.keyframesDue(now) {
+			gm.dirty, gm.drawn = true, false
+		}
 		if gm.dirty {
 			gm.paintScreen()
+		}
+		if len(gm.painter.paced) > 0 {
+			gm.m.startTicking()
 		}
 	case "gtouch":
 		gm.mu.Lock()
