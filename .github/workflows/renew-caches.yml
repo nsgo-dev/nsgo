@@ -1,6 +1,6 @@
 name: Renew caches
 
-# Starts cache.yml, and the two vets of check.yml that save caches of their own, when a push to main finds their last run over three hours old, so that the caches follow main's code.
+# Starts cache.yml, and the two vets of check.yml that save caches of their own, when a push to main finds their last run over three hours old, so that the caches follow main's code. It starts apple.yml in the same way, which tests on a Mac what pull requests merged without.
 #
 # A schedule cannot: GitHub drops most of this repository's scheduled runs. In December 2026 one set for every half hour ran three to five times a day, and one set for every three hours never ran. Nor can each push renew the caches: main takes over a hundred a day, and Blacksmith keeps 25 GB for the repository, which two generations of them pass.
 
@@ -48,3 +48,4 @@ jobs:
           }
           renew cache.yml
           renew check.yml -f caches=true
+          renew apple.yml

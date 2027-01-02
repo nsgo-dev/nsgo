@@ -10,6 +10,9 @@ on:
       apple:
         description: "'false' when the change cannot affect Apple's targets, 'true' otherwise."
         value: ${{ jobs.detect.outputs.apple }}
+      apple_own:
+        description: "'false' when the change touches none of Apple's own code, 'true' otherwise. Shared code can affect Apple's targets all the same."
+        value: ${{ jobs.detect.outputs.apple_own }}
       windows:
         description: "'false' when the change cannot affect the Windows backend or what its tests build, 'true' otherwise."
         value: ${{ jobs.detect.outputs.windows }}
@@ -40,6 +43,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       apple: ${{ steps.detect.outputs.apple }}
+      apple_own: ${{ steps.detect.outputs.apple_own }}
       windows: ${{ steps.detect.outputs.windows }}
       windows_ime: ${{ steps.detect.outputs.windows_ime }}
       code: ${{ steps.detect.outputs.code }}

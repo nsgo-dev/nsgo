@@ -795,7 +795,7 @@ jobs:
               exit 1
             fi
           done
-  # Apple's vets and package tests and the macOS window tests, which apple.yml runs for a pull request once its auto-merge is on.
+  # Apple's vets and package tests and the macOS window tests, which apple.yml runs for a pull request that touches Apple's own code once its auto-merge is on, and for main as it moves.
   apple:
     name: Apple
     if: ${{ inputs.all-jobs || github.event_name == 'workflow_dispatch' }}

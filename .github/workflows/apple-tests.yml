@@ -1,6 +1,6 @@
 name: Apple tests
 
-# The two jobs of apple.yml, which a pull request runs before it merges and which test.yml runs for everything else.
+# The two jobs of apple.yml, which a pull request that touches Apple's own code runs before it merges and main at most every three hours, and which test.yml runs for everything else.
 on:
   workflow_call:
     inputs:
@@ -9,7 +9,7 @@ on:
         type: boolean
         required: true
       all-jobs:
-        description: "test.yml's all-jobs, whose callers run no check.yml, so that apple vets iOS, tvOS and watchOS as well."
+        description: "For a run without check.yml, such as test.yml's all-jobs, so that apple vets iOS, tvOS and watchOS as well."
         type: boolean
         default: false
 
