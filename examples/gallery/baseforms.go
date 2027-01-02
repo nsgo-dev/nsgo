@@ -471,7 +471,7 @@ func baseSheetForm(cx *core.Scope, side *core.Signal[core.Placement], swipe *cor
 func basePopoverForm(cx *core.Scope, placement *core.Signal[core.Placement], align *core.Signal[core.Align]) Form {
 	tr := locales.For(cx)
 	return Form{Name: "base.Popover", Stage: func() core.Node {
-		return base.Popover{Placement: placement.Get(), Align: align.Get(), Offset: 4, Margin: 8, Label: tr.OverlayPopover(), Style: bareBox, StyleFunc: bareInk(cx),
+		return base.Popover{Placement: placement.Get(), Align: align.Get(), Offset: 4, Margin: 8, Label: tr.OverlayShowThePopover(), PopupLabel: tr.OverlayPopover(), Style: bareBox, StyleFunc: bareInk(cx),
 			Trigger:    bareText(cx, tr.OverlayShowThePopover()),
 			PopupStyle: barePanel, PopupStyleFunc: barePopup(cx), Children: []core.Node{bareText(cx, tr.OverlayAPressOutsideEscapeOr())}}
 	}}
