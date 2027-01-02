@@ -270,6 +270,8 @@ const (
 	extGoogleSignIn = 39
 	// extNativeFocus answers msgNativeFocus's focus request and carries NativeContext.FocusNext and FocusPrevious, where the runtime negotiated featNativeFocus (nativefocus.go, NsgoView.java).
 	extNativeFocus = 40
+	// extImageCacheLimit sets ImageCache's decoded static-bitmap byte budget (int64 bytes, featImageCache in handshake.go).
+	extImageCacheLimit = 41
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -2530,7 +2532,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 			}
 			w.selectionCount = feats&featShownText != 0
 			w.imageSize = feats&featImageSize != 0
-			encodeBatchWithCanvasTextLanguage(w, sent, first, s.scrollTargetCap.Load(), s.panScrollHandoffCap.Load(), s.activeDescendantCap.Load(), s.documentCap.Load(), s.scrollFadingAndPinCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), feats&featSelectionHighlight != 0, feats&featKeyframeFrameRate != 0, feats&featWheelActivation != 0, feats&featMaskImage != 0, feats&featModalBackPreview != 0, feats&featKeyframeFill != 0, feats&featSoundRegion != 0, feats&featStyleShadow != 0, feats&featClipPath != 0, s.accessibilityCurrentCap.Load(), s.canvasTextLanguageCap.Load(), s.eventIDs.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
+			encodeBatchWithImageCache(w, sent, first, s.scrollTargetCap.Load(), s.panScrollHandoffCap.Load(), s.activeDescendantCap.Load(), s.documentCap.Load(), s.scrollFadingAndPinCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), feats&featSelectionHighlight != 0, feats&featKeyframeFrameRate != 0, feats&featWheelActivation != 0, feats&featMaskImage != 0, feats&featModalBackPreview != 0, feats&featKeyframeFill != 0, feats&featSoundRegion != 0, feats&featStyleShadow != 0, feats&featClipPath != 0, s.accessibilityCurrentCap.Load(), s.canvasTextLanguageCap.Load(), feats&featImageCache != 0, s.eventIDs.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
 		})
 		if err != nil {
 			sendErr = err
@@ -2571,6 +2573,12 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 		case driver.ItemImageCacheLimit:
 			if fn, ok := andImageCacheLimit.Get(); ok {
 				fn(it.Bytes)
+			}
+			if s.protocolFeatures.Load()&featImageCache != 0 {
+				limit := max(it.Bytes, 0)
+				_ = s.sendExtended(extImageCacheLimit, func(w *writer) {
+					w.u64(uint64(limit))
+				})
 			}
 		case driver.ItemKeepImage:
 			if fn, ok := andImageKeep.Get(); ok {
@@ -3375,6 +3383,10 @@ func (s *surface) sendServiceItem(surfaceID uint32, it *driver.MountItem) error 
 }
 
 func encodeBatchWithCanvasTextLanguage(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendScrollFadingAndPin, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, sendSelectionHighlight, sendKeyframeFrameRate, sendWheelActivation, sendMaskImage, sendModalBackPreview, sendKeyframeFill, sendSoundRegion, sendStyleShadow, sendClipPath, sendAccessibilityCurrent, sendCanvasTextLanguage bool, ids *eventIDs, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
+	encodeBatchWithImageCache(w, b, first, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendScrollFadingAndPin, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, sendSelectionHighlight, sendKeyframeFrameRate, sendWheelActivation, sendMaskImage, sendModalBackPreview, sendKeyframeFill, sendSoundRegion, sendStyleShadow, sendClipPath, sendAccessibilityCurrent, sendCanvasTextLanguage, false, ids, lang, requests, nativeItems, shaderItems, canvasesMap)
+}
+
+func encodeBatchWithImageCache(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendScrollFadingAndPin, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, sendSelectionHighlight, sendKeyframeFrameRate, sendWheelActivation, sendMaskImage, sendModalBackPreview, sendKeyframeFill, sendSoundRegion, sendStyleShadow, sendClipPath, sendAccessibilityCurrent, sendCanvasTextLanguage, sendImageCache bool, ids *eventIDs, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
 	w.u32(uint32(b.Root))
 	if w.itemMotion {
 		writeLayoutAnimation(w, nil)
@@ -3525,6 +3537,9 @@ func encodeBatchWithCanvasTextLanguage(w *writer, b *driver.MountBatch, first, s
 				at := a.Resolve(0)
 				w.float(float32(a.Resolve(1) - at))
 				w.points(at)
+			}
+			if sendImageCache {
+				w.str(imageCacheKey(c.Source))
 			}
 		case driver.ItemModal:
 			w.byte(byte(it.Modal().Animation))

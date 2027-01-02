@@ -122,6 +122,7 @@ func TestJavaHandshakeConstantsMatchGo(t *testing.T) {
 	checkBit("FEAT_PROCESS_REQUESTS", featProcessRequests)
 	checkInt("EXT_SERVICE_ITEM", 38)
 	checkBit("FEAT_VERTICAL_TEXT", featVerticalText)
+	checkBit("FEAT_IMAGE_CACHE", featImageCache)
 	checkInt("WRITING_MODE_VERTICAL_RL", uint32(driver.WritingModeVerticalRL))
 	checkBit("FEAT_NATIVE_FOCUS", featNativeFocus)
 	checkInt("EXT_NATIVE_FOCUS", 40)

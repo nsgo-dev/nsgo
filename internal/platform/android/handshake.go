@@ -117,6 +117,8 @@ const (
 	featVerticalText uint64 = 1 << 49
 	// featNativeFocus marks a runtime that reads bit 1 of ItemNative's flags byte for Go NativeFocuser components, reports focus and blur in msgNativeFocus, and reads extNativeFocus for focus replies, FocusNext and FocusPrevious (nativefocus.go, NsgoView.java).
 	featNativeFocus uint64 = 1 << 50
+	// featImageCache marks a runtime that reads a trailing cache key on ITEM_IMAGE, caches decoded static bitmaps in ImageCache, and reads extImageCacheLimit.
+	featImageCache uint64 = 1 << 51
 
 	supportedProtocolFeatures uint64 = featExtendedMessages |
 		featBulkTransfer |
@@ -168,7 +170,8 @@ const (
 		featProcessServices |
 		featProcessRequests |
 		featVerticalText |
-		featNativeFocus
+		featNativeFocus |
+		featImageCache
 )
 
 // errIncompatibleProtocol wraps protocol version negotiation failures so callers
@@ -296,7 +299,7 @@ func negotiateHandshake(localVersion, localMinVersion uint32, localFeatures uint
 	features := localFeatures & req.Features
 	if negotiated < 2 {
 		// Legacy v1 protocol does not negotiate v2 extensions.
-		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation | featMaskImage | featModalBackPreview | featStyleShadow | featKeyframeFill | featSoundRegion | featGPUFrameDone | featClipPath | featGPUBindGroupSubresource | featSystemProxy | featAudioMicros | featTextLoupe | featCompositionDetail | featPopupAnchor | featLineBreak | featLayoutContinue | featItemMotion | featMenuIcons | featSelectionDetail | featSelectionActions | featRemovableStorage | featShownText | featSecureAlertInput | featImageSize | featViewDragReply | featDragFiles | featProcessServices | featProcessRequests | featVerticalText | featNativeFocus
+		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation | featMaskImage | featModalBackPreview | featStyleShadow | featKeyframeFill | featSoundRegion | featGPUFrameDone | featClipPath | featGPUBindGroupSubresource | featSystemProxy | featAudioMicros | featTextLoupe | featCompositionDetail | featPopupAnchor | featLineBreak | featLayoutContinue | featItemMotion | featMenuIcons | featSelectionDetail | featSelectionActions | featRemovableStorage | featShownText | featSecureAlertInput | featImageSize | featViewDragReply | featDragFiles | featProcessServices | featProcessRequests | featVerticalText | featNativeFocus | featImageCache
 	}
 	reply.Status = handshakeAccepted
 	reply.NegotiatedVersion = negotiated

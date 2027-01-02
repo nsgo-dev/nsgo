@@ -199,6 +199,7 @@ final class Protocol {
             case EXT_IMAGE_DECODE:
                 return true;
             case EXT_DECODERS:
+            case EXT_IMAGE_CACHE_LIMIT:
                 return true;
             case EXT_SYSTEM_PROXY:
                 return true;
@@ -381,6 +382,8 @@ final class Protocol {
     static final int NATIVE_FOCUS_PROGRAMMATIC = 0;
     static final int NATIVE_FOCUS_FORWARD = 1;
     static final int NATIVE_FOCUS_BACKWARD = 2;
+    /** Sets ImageCache's decoded static-bitmap byte budget (long bytes, featImageCache in handshake.go). */
+    static final int EXT_IMAGE_CACHE_LIMIT = 41;
 
     // Engine protocol version handshake constants (kept in sync with handshake.go).
     static final int PROTOCOL_VERSION = 2;
@@ -482,6 +485,8 @@ final class Protocol {
     static final long FEAT_VERTICAL_TEXT = 1L << 49;
     /** Reads bit 1 of ITEM_NATIVE's flags byte for Go NativeFocuser components, reports focus and blur in NATIVE_FOCUS, and reads EXT_NATIVE_FOCUS for replies, FocusNext and FocusPrevious (NsgoView, nativefocus.go; featNativeFocus in handshake.go). */
     static final long FEAT_NATIVE_FOCUS = 1L << 50;
+    /** Reads a trailing cache key on ITEM_IMAGE, caches decoded static bitmaps in ImageCache, and reads EXT_IMAGE_CACHE_LIMIT (featImageCache in handshake.go). */
+    static final long FEAT_IMAGE_CACHE = 1L << 51;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
             | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS
@@ -493,7 +498,7 @@ final class Protocol {
             | FEAT_LINE_BREAK | FEAT_LAYOUT_CONTINUE | FEAT_ITEM_MOTION | FEAT_MENU_ICONS | FEAT_SELECTION_DETAIL
             | FEAT_SELECTION_ACTIONS | FEAT_REMOVABLE_STORAGE | FEAT_SHOWN_TEXT | FEAT_SECURE_ALERT_INPUT | FEAT_IMAGE_SIZE
             | FEAT_VIEW_DRAG_REPLY | FEAT_DRAG_FILES | FEAT_PROCESS_SERVICES | FEAT_PROCESS_REQUESTS
-            | FEAT_VERTICAL_TEXT | FEAT_NATIVE_FOCUS;
+            | FEAT_VERTICAL_TEXT | FEAT_NATIVE_FOCUS | FEAT_IMAGE_CACHE;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {
