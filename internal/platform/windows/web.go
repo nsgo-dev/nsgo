@@ -81,12 +81,14 @@ type webView struct {
 	v      *view
 	portal *portal // nil once closed, or when the window cannot compose
 
-	env        *comObject // ICoreWebView2Environment
-	comp       *comObject // ICoreWebView2CompositionController
-	controller *comObject // ICoreWebView2Controller
-	web        *comObject // ICoreWebView2
-	settings   *comObject // ICoreWebView2Settings
-	executed   *comHandler
+	env         *comObject // ICoreWebView2Environment
+	comp        *comObject // ICoreWebView2CompositionController
+	controller  *comObject // ICoreWebView2Controller
+	web         *comObject // ICoreWebView2
+	settings    *comObject // ICoreWebView2Settings
+	uiaProvider *comObject // IRawElementProviderSimple from ICoreWebView2CompositionController2::get_AutomationProvider
+	uiaHWND     uintptr    // host HWND behind uiaProvider (Chrome_WidgetWin_0)
+	executed    *comHandler
 	// spoken answers speakSelection's scripts, and speech is the Start Speaking whose read is pending, 0 for none.
 	spoken *comHandler
 	speech uint64
@@ -379,6 +381,7 @@ func (wv *webView) controllerReady(comp *comObject) {
 	wv.executed = newHandler(&iidExecuteScriptCompleted, nil)
 	wv.spoken = newHandler(&iidExecuteScriptCompleted, wv.selectionRead)
 	wv.ready = true
+	wv.initAutomation()
 	wv.paintBackground()
 	wv.shown = false
 	wv.place()
@@ -1038,6 +1041,7 @@ func (wv *webView) remake(overrideSource *driver.WebSource) {
 	if wv.controller != nil {
 		wv.controller.call(controllerClose)
 	}
+	wv.releaseAutomation()
 	releaseAll(&wv.settings, &wv.web, &wv.controller, &wv.comp, &wv.env)
 	for _, h := range []**comHandler{&wv.executed, &wv.spoken} {
 		if *h != nil {
@@ -2025,6 +2029,7 @@ func (wv *webView) close() {
 	if wv.controller != nil {
 		wv.controller.call(controllerClose)
 	}
+	wv.releaseAutomation()
 	releaseAll(&wv.settings, &wv.web, &wv.controller, &wv.comp, &wv.env)
 	if wv.executed != nil {
 		wv.executed.release()

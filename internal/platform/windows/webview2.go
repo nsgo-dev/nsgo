@@ -54,6 +54,7 @@ var (
 	iidController                     = parseGUID("4d00c0d1-9434-4eb6-8078-8697a560334f")
 	iidController2                    = parseGUID("c979903e-d4ca-4228-92eb-47ee3fa96eab")
 	iidController3                    = parseGUID("f9614724-5d2b-41dc-aef7-73d62b51543b")
+	iidCompositionController2         = parseGUID("0b6a3d24-49cb-4806-ba20-b5e0734a7b26")
 	iidSettings2                      = parseGUID("ee9a0f68-f46c-4e32-ac23-ef8cac224d2a")
 	iidSettings5                      = parseGUID("183e7052-1d03-43a0-ab99-98e043b66b39")
 	iidSettings6                      = parseGUID("11cb3acd-9bc8-43b8-83bf-f40753714f87")
@@ -105,12 +106,13 @@ const (
 	env10CreateControllerOptions   = 20
 	env10CreateCompositionWithOpts = 22
 
-	// ICoreWebView2CompositionController
-	compPutRootVisualTarget = 4
-	compSendMouseInput      = 5
-	compSendPointerInput    = 6
-	compGetCursor           = 7
-	compAddCursorChanged    = 9
+	// ICoreWebView2CompositionController, then ICoreWebView2CompositionController2
+	compPutRootVisualTarget    = 4
+	compSendMouseInput         = 5
+	compSendPointerInput       = 6
+	compGetCursor              = 7
+	compAddCursorChanged       = 9
+	comp2GetAutomationProvider = 11
 
 	// ICoreWebView2Controller, then ICoreWebView2Controller2 and 3
 	controllerPutIsVisible                       = 4
