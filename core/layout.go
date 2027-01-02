@@ -31,12 +31,19 @@ func ceil(p Points, ratio float32) Points {
 	return Points(up)
 }
 
-// floor rounds a width down to a device pixel of ratio pixels per point. One that is a whole pixel but for float32 stays that pixel, as in ceil.
-func floor(p Points, ratio float32) Points {
+// roundPixel rounds a width to a device pixel of ratio pixels per point using
+// layout.Round's half-up rule so a growing input at a whole-pixel position is
+// measured at its final rounded content width on the first layout pass.
+func roundPixel(p Points, ratio float32) Points {
 	if ratio <= 0 {
 		ratio = 1
 	}
-	return Points(float32(math.Floor(float64(float32(p)*ratio+1e-3))) / ratio)
+	r := float64(ratio)
+	px := float64(p) * r
+	if t := math.Trunc(px); t != px {
+		px = math.Floor(math.Round(px*64)*(1.0/64.0) + 0.5)
+	}
+	return Points(float32(px / r))
 }
 
 // borders returns the border widths layout uses.

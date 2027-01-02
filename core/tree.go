@@ -156,6 +156,7 @@ type Tree struct {
 	// fitted to their width in this commit (fitAttachments).
 	attachRefit       []*node
 	attachFitted      map[*node]struct{}
+	growingInputs     []*node
 	hasStacked        bool
 	hasGroups         bool
 	fastTexts         []*node
@@ -1792,11 +1793,25 @@ type inputNode struct {
 	// OnContentSizeChange.
 	measured, sized preparedInput
 	measuredDirty   bool // measured is deferred while layout is independent of the value
-	reported        Size // the content size last reported
-	reportedOK      bool
-	composing       bool // an input method composition is active
-	staleRange      bool
-	composedSize    bool // reported was measured while composing
+	inGrowing       bool // registered in Tree.growingInputs
+	// measureWidth is the unrounded content width measure last saw, measuredAt
+	// the rounded width it measured at, measuredH the height it returned, and
+	// measuredOK whether measure ran with the current prepared text.
+	measureWidth Points
+	measuredAt   Points
+	measuredH    Points
+	measuredOK   bool
+	// fitWidth is the rounded content width refitInputs pinned for unrounded
+	// width fitFor at fitRatio (when fitValid is true).
+	fitFor       Points
+	fitWidth     Points
+	fitRatio     float32
+	fitValid     bool
+	reported     Size // the content size last reported
+	reportedOK   bool
+	composing    bool // an input method composition is active
+	staleRange   bool
+	composedSize bool // reported was measured while composing
 	// continueLists is Input's, and at the selection as far as the engine knows.
 	continueLists bool
 	at            TextRange

@@ -349,10 +349,16 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 func (t *Tree) timeLayout() {
 	if !driver.TraceCauses {
 		t.layout()
+		if len(t.growingInputs) > 0 {
+			t.refitInputs()
+		}
 		return
 	}
 	began := time.Now()
 	t.layout()
+	if len(t.growingInputs) > 0 {
+		t.refitInputs()
+	}
 	t.rt.causes.layout += time.Since(began)
 }
 
