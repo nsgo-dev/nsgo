@@ -110,6 +110,8 @@ func (u appleUploader) uploadPackage(ctx context.Context, file string, build app
 	cmd := exec.CommandContext(ctx, "xcrun", "altool", "--upload-package", file, "--wait", "--show-progress",
 		"--api-key", u.keyID, "--api-issuer", u.issuer, "--p8-file-path", u.keyFile)
 	cmd.Stdout, cmd.Stderr = w, w
+	// altool follows the transfer with a log stream, which it may leave running.
+	defer endLeftovers(cmd)()
 	if err := cmd.Run(); err != nil {
 		wrapped := fmt.Errorf("App Store Connect upload or processing failed: %w", err)
 		if errors.Is(err, exec.ErrNotFound) {
