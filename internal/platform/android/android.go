@@ -192,6 +192,8 @@ const (
 	msgNetwork = 63
 	// msgGoogleSignInReply answers extGoogleSignIn with JSON carrying a Google ID credential or error (GoogleSignIn.java, googlesignin.go).
 	msgGoogleSignInReply = 64
+	// msgNativeFocus reports focus and blur of a Go NativeFocuser component's view, where the runtime negotiated featNativeFocus (nativefocus.go, NsgoView.java).
+	msgNativeFocus = 65
 )
 
 // Extended Go-to-Java message kinds, the sub-kind byte of a msgExtended message, kept in sync with Protocol.java's EXT_* constants (TestJavaExtendedKindsMatchGo). Each is extName = n, with n from 1 up: 0 is never a kind, so a msgExtended message whose sub-kind was left out is refused rather than read as one.
@@ -266,6 +268,8 @@ const (
 	extServiceItem = 38
 	// extGoogleSignIn sends a Google ID sign-in request as JSON to Credential Manager or an embedded host's NsgoGoogleSignInBridge (googlesignin.go, GoogleSignIn.java), answered by msgGoogleSignInReply.
 	extGoogleSignIn = 39
+	// extNativeFocus answers msgNativeFocus's focus request and carries NativeContext.FocusNext and FocusPrevious, where the runtime negotiated featNativeFocus (nativefocus.go, NsgoView.java).
+	extNativeFocus = 40
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -888,6 +892,11 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 				// A pan's start and end carry its bound values as the size.
 				ev.Values, ev.Size = driver.Point{X: ev.Size.Width, Y: ev.Size.Height}, driver.Size{}
 			}
+			if ev.Kind == driver.EventFocus {
+				if nh := natives.Load(); nh != nil && nh.nativeFocused != nil {
+					nh.nativeFocused(s, from, ev.ID)
+				}
+			}
 			if ev.Kind == driver.EventViewDrag && ev.Count != 0 {
 				s.answerViewDrag(target, from, ev.Count, ev)
 			} else if ev.Kind == driver.EventScroll && s.awaitingFrame(from) {
@@ -1078,6 +1087,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.fileDrags.receive(&r, s.sendDragFileReply)
 		case msgNetwork:
 			s.networkChanged(r.byte())
+		case msgNativeFocus:
+			s.handleNativeFocus(&r)
 		case msgAssetPacks:
 			playPacks.report(payload)
 		case msgGPUEvent:
