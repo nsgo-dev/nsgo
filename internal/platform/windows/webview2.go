@@ -18,6 +18,7 @@ import (
 	"slices"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -581,6 +582,9 @@ type webEnvironment struct {
 
 	// It starts once the batch that made its first web view is applied (startWebEnvironments), so that it registers the app schemes of all the batch's web views; w reports a failure to start.
 	started    bool
+	startedAt  time.Time
+	postedAt   time.Time
+	traces     []*webStartTrace
 	w          *window
 	folder     string
 	args       string   // AdditionalBrowserArguments (such as --proxy-server)
@@ -607,6 +611,10 @@ var getCurrentThreadID = kernel32.NewProc("GetCurrentThreadId")
 
 // withWebEnvironment calls fn on the calling UI thread once its environment of profile folder is made, or cannot be; w posts the failure to start. schemes are the app schemes the web view serves and args are optional AdditionalBrowserArguments.
 func withWebEnvironment(w *window, folder string, schemes []string, args string, fn func(*comObject, error)) {
+	withWebEnvironmentTrace(w, folder, schemes, args, nil, fn)
+}
+
+func withWebEnvironmentTrace(w *window, folder string, schemes []string, args string, trace *webStartTrace, fn func(*comObject, error)) {
 	thread, _, _ := getCurrentThreadID.Call()
 	key := webEnvironmentKey{thread, folder}
 	webEnvironmentsMu.Lock()
@@ -628,8 +636,16 @@ func withWebEnvironment(w *window, folder string, schemes []string, args string,
 		e.unregistered(schemes)
 	}
 	if e.done {
+		trace.noteEnvCached()
+		trace.noteEnvReady(e.startedAt, e.postedAt, e.err)
 		fn(e.env, e.err)
 		return
+	}
+	if trace != nil {
+		if e.started {
+			trace.noteEnvStart(e.startedAt, e.postedAt)
+		}
+		e.traces = append(e.traces, trace)
 	}
 	e.waiting = append(e.waiting, fn)
 }
@@ -697,7 +713,16 @@ func startWebEnvironments() {
 	for _, e := range start {
 		e.unregistered(e.schemes)
 		e.schemes = nil
-		if err := startWebEnvironment(e, e.folder, e.registered, e.args); err != nil {
+		e.startedAt = time.Now()
+		for _, tr := range e.traces {
+			tr.noteEnvStart(e.startedAt, time.Time{})
+		}
+		err := startWebEnvironment(e, e.folder, e.registered, e.args)
+		e.postedAt = time.Now()
+		for _, tr := range e.traces {
+			tr.noteEnvStart(e.startedAt, e.postedAt)
+		}
+		if err != nil {
 			// Reported from a message of its own, as the environment's callbacks come.
 			e.w.post(func() { e.finish(nil, err) })
 		}
@@ -718,6 +743,11 @@ func (e *webEnvironment) unregistered(schemes []string) {
 
 func (e *webEnvironment) finish(env *comObject, err error) {
 	e.env, e.err, e.done = env, err, true
+	traces := e.traces
+	e.traces = nil
+	for _, tr := range traces {
+		tr.noteEnvReady(e.startedAt, e.postedAt, err)
+	}
 	waiting := e.waiting
 	e.waiting = nil
 	for _, fn := range waiting {
