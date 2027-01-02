@@ -87,3 +87,73 @@ func TestStartAnimationStopsWithValueOwner(t *testing.T) {
 		t.Fatalf("done = %v after the other value's owner went, want none", done)
 	}
 }
+
+// An effect running again keeps the run it started before, as it does not own the value, but not that run's done.
+func TestStartAnimationEffectRunsAgain(t *testing.T) {
+	var restart *Signal[int]
+	var v *AnimatedValue
+	var done []int
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		restart = NewSignal(cx, 0)
+		v = NewAnimatedValue(cx, 0)
+		cx.Effect(func() {
+			n := restart.Get()
+			if n == 1 {
+				return
+			}
+			cx.StartAnimation(Timing(v, 100, TimingConfig{Duration: time.Second}), func(bool) { done = append(done, n) })
+		})
+		return View{}
+	})
+	anim := driver.NewAnimator(func(e driver.Event) { h.tree.Dispatch(e) })
+	commitAnimations(h, anim)
+	restart.Set(1)
+	commitAnimations(h, anim)
+	if !anim.Running() {
+		t.Fatal("the effect running again stopped the run")
+	}
+	restart.Set(2)
+	commitAnimations(h, anim)
+	anim.Step(0)
+	anim.Step(2 * time.Second)
+	if len(done) != 1 || done[0] != 2 {
+		t.Fatalf("done = %v, want only the last start's", done)
+	}
+}
+
+// An endless run whose starting view went still stops while the list cell that owns its value is spare.
+func TestListSpareCellsSuspendLoopWithoutItsStarter(t *testing.T) {
+	var items *Signal[int]
+	var shown *Signal[bool]
+	h := newHost(t, Size{Width: 200, Height: 300}, func(cx *Scope) Node {
+		items = NewSignal(cx, 2)
+		shown = NewSignal(cx, true)
+		return List{Count: items.Get, Style: Style{FlexGrow: 1}, Row: func(cx *Scope, row ListRow) Node {
+			if row.Index() == 0 {
+				return View{Style: Style{Height: Pt(30)}}
+			}
+			v := NewAnimatedValue(cx, 0)
+			return View{Style: Style{Height: Pt(30)}, Children: []Node{Show{When: shown.Get, Then: func(cx *Scope) Node {
+				cx.StartAnimation(Loop(Timing(v, 1, TimingConfig{Duration: time.Second}), 0), nil)
+				return View{}
+			}}}}
+		}}
+	})
+	anim := driver.NewAnimator(func(e driver.Event) { h.tree.Dispatch(e) })
+	commitAnimations(h, anim)
+	shown.Set(false)
+	commitAnimations(h, anim)
+	if !anim.Running() {
+		t.Fatal("the starting view going stopped the loop")
+	}
+	items.Set(1)
+	commitAnimations(h, anim)
+	if anim.Running() {
+		t.Fatal("the loop runs on in a spare cell")
+	}
+	items.Set(2)
+	commitAnimations(h, anim)
+	if !anim.Running() {
+		t.Fatal("the loop did not start over as the cell showed a row again")
+	}
+}

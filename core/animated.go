@@ -495,8 +495,8 @@ func (cx *Scope) startAnimation(a *Animation, done func(finished bool), endless 
 	forgotten := &atomic.Bool{}
 	r := &AnimationRun{t: t, noDone: done == nil, forgotten: forgotten}
 	reported := false
-	doneOwner := cx.current()
-	r.id = t.anim.waitLive(doneOwner, func(e driver.Event) {
+	starter := cx.current()
+	r.id = t.anim.waitLive(starter, func(e driver.Event) {
 		r.untrackLoop()
 		r.ended = true
 		r.clearCleanups()
@@ -504,7 +504,7 @@ func (cx *Scope) startAnimation(a *Animation, done func(finished bool), endless 
 			r.release()
 			r.release = nil
 		}
-		if done != nil && !reported && !doneOwner.Disposed() {
+		if done != nil && !reported {
 			reported = true
 			done(e.Finished)
 		}
@@ -514,7 +514,7 @@ func (cx *Scope) startAnimation(a *Animation, done func(finished bool), endless 
 	if endless || driver.Endless(a) {
 		for owner := cx.current(); owner != nil; owner = owner.parent {
 			if owner.park != nil {
-				r.anim, r.owner = a, cx.current()
+				r.anim, r.owner = a, starter
 				t.anim.trackLoop(r)
 				break
 			}
@@ -523,7 +523,22 @@ func (cx *Scope) startAnimation(a *Animation, done func(finished bool), endless 
 	r.gcCleanup = goruntime.AddCleanup(r, forgetAnimRun, animForget{t: t, id: r.id, done: forgotten})
 	owners := t.anim.valueOwners(a)
 	if len(owners) == 0 {
-		owners = []*Scope{cx.current()}
+		owners = []*Scope{starter}
+	}
+	if !slices.Contains(owners, starter) {
+		// The starting owner going, or running again, takes only done with it.
+		r.cleanups = append(r.cleanups, starter.addCleanup(func() {
+			done = nil
+			if r.suspended != nil {
+				// Its list cell went while spare, so nothing would resume the run.
+				r.ownerGone()
+				return
+			}
+			if r.owner != nil {
+				// A cell going spare finds its endless runs by a live owner.
+				r.owner = owners[0]
+			}
+		}))
 	}
 	for _, owner := range owners {
 		c := owner.addCleanup(r.ownerGone)
