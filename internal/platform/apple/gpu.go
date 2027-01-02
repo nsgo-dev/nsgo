@@ -1728,7 +1728,18 @@ func gpuNewPipeline(dev objc.ID, devGen uint64, p *driver.GPUPipelineDesc) (*gpu
 		return nil, err
 	}
 	defer vsLib.Send(selRelease)
+	fsLib := vsLib
+	if compiled.fragmentEntry != "" && !compiled.sharedSource {
+		fsLib, err = gpuGetMetalLibrary(dev, devGen, compiled.fragmentSource, p.PreciseMath)
+		if err != nil {
+			return nil, err
+		}
+		defer fsLib.Send(selRelease)
+	}
+	return gpuNewPipelineFromLibs(dev, p, compiled, vsLib, fsLib)
+}
 
+func gpuNewPipelineFromLibs(dev objc.ID, p *driver.GPUPipelineDesc, compiled compiledMetalPipeline, vsLib, fsLib objc.ID) (*gpuPipeline, error) {
 	gp := &gpuPipeline{
 		device:              dev,
 		desc:                p,
@@ -1741,17 +1752,7 @@ func gpuNewPipeline(dev objc.ID, devGen uint64, p *driver.GPUPipelineDesc) (*gpu
 	gp.vertex = vsLib.Send(sel("newFunctionWithName:"), NSString(compiled.vertexEntry))
 	hasFrag := compiled.fragmentEntry != ""
 	if hasFrag {
-		if compiled.sharedSource {
-			gp.fragment = vsLib.Send(sel("newFunctionWithName:"), NSString(compiled.fragmentEntry))
-		} else {
-			fsLib, err := gpuGetMetalLibrary(dev, devGen, compiled.fragmentSource, p.PreciseMath)
-			if err != nil {
-				gp.release()
-				return nil, err
-			}
-			defer fsLib.Send(selRelease)
-			gp.fragment = fsLib.Send(sel("newFunctionWithName:"), NSString(compiled.fragmentEntry))
-		}
+		gp.fragment = fsLib.Send(sel("newFunctionWithName:"), NSString(compiled.fragmentEntry))
 	}
 	if gp.vertex == 0 || hasFrag && gp.fragment == 0 {
 		gp.release()
@@ -1958,6 +1959,7 @@ type gpuReadback struct {
 type frameRun struct {
 	r             *gpuRender
 	compiled      map[*driver.GPUResourceOp]compiledPipeline // the pipelines of the frame's operations, compiled ahead of them
+	failedStates  map[pipelineDepth]bool                     // new pipeline states that already failed in compilePipelines; left for pass to report
 	cb, blit      objc.ID
 	accel         objc.ID // the MTLAccelerationStructureCommandEncoder open, if any
 	readbacks     []gpuReadback
@@ -2045,11 +2047,11 @@ func (r *gpuRender) run(frame driver.GPUFrame) {
 			f.sampleBuf = r.acquireSampleBuffer(timedCount * mtlTimestampSamplesPerPass)
 		}
 	}
-	f.compilePipelines(frame.Ops)
+	f.compilePipelines(frame.Ops, frame.Passes)
 	for i := range frame.Ops {
 		r.op(f, &frame.Ops[i])
 	}
-	r.compileStates(frame.Passes)
+	f.compileStates(frame.Passes)
 	copyIdx, accelIdx := 0, 0
 	// before encodes the copies and acceleration structure builds recorded before pass passIdx, or all that are left for -1, in the order the encoder recorded them.
 	before := func(passIdx int) {
