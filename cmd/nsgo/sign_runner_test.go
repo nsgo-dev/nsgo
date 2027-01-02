@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"go.yaml.in/yaml/v3"
+
+	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
 func TestSignMacAppSignsLibrariesBeforeBundle(t *testing.T) {
@@ -731,6 +733,8 @@ func TestIOSExtensionsDropWildcardKeychainAccessGroups(t *testing.T) {
 		"com.apple.developer.parent-application-identifiers": []any{team + "." + bundleID},
 	})
 	p.Sign.AssetPacksProfile = writeProf("assets", team+"."+bundleID+".assetdownloader", nil)
+	p.Keyboard = &projectcfg.Keyboard{ID: bundleID + ".keyboard"}
+	p.Sign.KeyboardProfile = writeProf("keyboard", team+"."+p.Keyboard.ID, nil)
 
 	app := filepath.Join(dir, "Kando.app")
 	for _, sub := range []string{
@@ -738,6 +742,7 @@ func TestIOSExtensionsDropWildcardKeychainAccessGroups(t *testing.T) {
 		iosSharePath(app),
 		iosClipApp(p, app),
 		assetDownloaderAppex(app),
+		iosKeyboardPath(app),
 	} {
 		if err := os.MkdirAll(sub, 0o755); err != nil {
 			t.Fatal(err)
@@ -774,10 +779,18 @@ func TestIOSExtensionsDropWildcardKeychainAccessGroups(t *testing.T) {
 		iosSharePath(app):         {team + "." + bundleID + ".share"},
 		iosClipApp(p, app):        {team + "." + p.AppClip.ID},
 		assetDownloaderAppex(app): {team + "." + bundleID + ".assetdownloader"},
+		iosKeyboardPath(app):      {team + "." + p.Keyboard.ID},
 	} {
 		if !reflect.DeepEqual(gotByTarget[target], want) {
 			t.Errorf("%s keychain-access-groups = %#v, want %#v", filepath.Base(target), gotByTarget[target], want)
 		}
+	}
+
+	// A group the keyboard's profile does not grant fails the build.
+	p.Apple.KeychainAccessGroups = []string{"$(AppIdentifierPrefix)shared"}
+	p.Sign.KeyboardProfile = writeProf("narrow", team+"."+p.Keyboard.ID, map[string]any{keychainAccessGroupsEntitlement: []any{team + "." + p.Keyboard.ID}})
+	if err := signIOSKeyboard(ctx, p, app, p.Sign.Identity); err == nil || !strings.Contains(err.Error(), "sign.keyboard_profile does not grant keychain access group "+team+".shared") {
+		t.Errorf("signIOSKeyboard = %v, want the group its profile lacks", err)
 	}
 }
 
