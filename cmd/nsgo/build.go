@@ -905,9 +905,11 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 	needsSmallJSON := p.Release && !strings.Contains(curExp, "jsonv2")
 	needsLicenses := p.packageLicenses && !p.testBinary
 	needsNatives := nativeTarget(extra.target) != ""
+	// The builds that may embed libghostty-vt beside the desktop targets': the browser's and the host of nsgo dev -android-host.
+	embedsGhostty := slices.Contains(env, "GOOS=js") && !slices.Contains(tags, "nsgominiprogram") && !slices.Contains(tags, "nsgoharmony") || slices.Contains(tags, "nsgoandroidhost")
 
 	var listed []licensePackage
-	if needsAndroidDNS || needsSmallJSON || needsLicenses || needsNatives {
+	if needsAndroidDNS || needsSmallJSON || needsLicenses || needsNatives || embedsGhostty {
 		listKey := buildListKey(p.Dir, env, tags, extra.flags, baseOverlay, p.testBinary)
 		if p.devListedPackages != nil && p.devListedKey == listKey {
 			listed = p.devListedPackages
@@ -990,6 +992,19 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 		// The tool stages libghostty-vt beside the executable, which the
 		// terminal finds first; embedding it too would carry it twice.
 		tags = append(tags, ghosttyFileTag)
+	} else if i := slices.IndexFunc(listed, func(pkg licensePackage) bool { return pkg.ImportPath == ghosttyPackage }); i >= 0 {
+		library, err := ghosttyOverlay(ctx, listed[i].Dir, listed[i].EmbedFiles)
+		if err != nil {
+			done()
+			return nil, nil, err
+		}
+		if len(library) > 0 {
+			maps.Copy(files, library)
+			if baseOverlay, err = p.overlay(files); err != nil {
+				done()
+				return nil, nil, err
+			}
+		}
 	}
 	tags = uniqueTags(tags)
 	args = append(args, tagsArgs(tags)...)

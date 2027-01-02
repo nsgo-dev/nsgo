@@ -96,7 +96,7 @@ func releaseAndroidChannels(ctx context.Context, p *project, dir, target, goarch
 }
 
 func buildAndroidChannelAPKs(ctx context.Context, p *project, dir, goarch string, channels []string) (map[string]string, error) {
-	files, err := androidRuntimeFiles(p)
+	files, err := androidRuntimeFiles(ctx, p)
 	if err != nil {
 		return nil, err
 	}

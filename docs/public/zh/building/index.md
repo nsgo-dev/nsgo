@@ -42,7 +42,9 @@ Web 构建包含预压缩的 `.wasm.br` 和 `.wasm.gz`；怎样提供它们见[�
 
 ## 固定的打包下载
 
-`nsgo fetch -target linux_x64,macos_arm64,windows_x64` 列出 `build` 打包时要下载的文件，以及它们的 URL 和校验和。离线 CI 中，把它们放进一个目录，并让 `NSGO_DOWNLOADS_DIR` 指向它。这不包括 Go 模块和[库的原生文件](../libraries.md#go-包中的原生库)。
+有些预构建文件（例如 AppImage 的运行时）会在构建首次用到时由工具下载，按 NSGo 固定的校验和验证，并保存在用户缓存中。
+
+`nsgo fetch -target linux_x64,macos_arm64,windows_x64` 列出这些目标可能用到的文件，以及它们的 URL 和校验和，其中包括终端的库和 Android 运行时，只有 NSGo 模块里没有它们时构建才会下载；加上 `-embed` 则列出 `build -embed` 所需的文件。离线 CI 中，把 `NSGO_DOWNLOADS_DIR` 设为一个目录并加上 `-download` 下载，构建时再设为同一目录。要从镜像下载，把 `NSGO_DOWNLOADS_URL` 设为镜像的 `https` 地址，镜像按列出的文件名提供各文件，校验和照样验证。这不包括 Go 模块和[库的原生文件](../libraries.md#go-包中的原生库)。
 
 在 GitHub Actions 中，给 [setup-nsgo](https://github.com/nsgo-dev/setup-nsgo) 设置 `fetch: linux_x64,macos_arm64,windows_x64`，它会把这些文件下载到 `NSGO_DOWNLOADS_DIR`，校验固定的校验和并缓存。
 

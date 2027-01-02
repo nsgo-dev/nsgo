@@ -13,7 +13,6 @@ import (
 	"unicode"
 
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/apk"
-	androidruntime "github.com/nsgo-dev/nsgo/internal/platform/android/runtime"
 )
 
 // nsgo build -embed packages the app for a host app of its own instead of
@@ -723,13 +722,17 @@ func buildAndroidAAR(ctx context.Context, p *project, dir, goarch string) error 
 	if err != nil {
 		return err
 	}
+	rt, err := loadAndroidRuntime(ctx, p.Dir)
+	if err != nil {
+		return err
+	}
 	stage(ctx, "packaging the AAR")
 	f, err := os.Create(filepath.Join(dir, p.outputStem()+".aar"))
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	if err := writeAndroidAAR(f, p, androidruntime.ClassesJar, libraries, abi, app, ghostty); err != nil {
+	if err := writeAndroidAAR(f, p, rt.jar, libraries, abi, app, ghostty); err != nil {
 		return err
 	}
 	return p.writeGradleAssetPacks(dir)

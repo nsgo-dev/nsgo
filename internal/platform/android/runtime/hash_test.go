@@ -276,13 +276,13 @@ func TestCheckDrift(t *testing.T) {
 		}
 	})
 
-	t.Run("embedded runtime against repository java", func(t *testing.T) {
-		d, err := CheckDrift(filepath.Join("..", "java"), ".", ClassesJar, ClassesDex)
+	t.Run("recorded hash against repository java", func(t *testing.T) {
+		d, err := CheckDrift(filepath.Join("..", "java"), ".", nil, nil)
 		if err != nil {
-			t.Fatalf("CheckDrift on embedded runtime: %v", err)
+			t.Fatalf("CheckDrift: %v", err)
 		}
-		if d.SourceHash == "" || d.DexHash == "" {
-			t.Fatalf("expected non-empty SourceHash and DexHash, got %+v", d)
+		if d.SourceHash == "" || d.FileHash == "" {
+			t.Fatalf("expected non-empty SourceHash and FileHash, got %+v", d)
 		}
 	})
 }

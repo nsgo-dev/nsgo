@@ -131,6 +131,7 @@ nsgo
 │   ├── internal/syswait                 Bounded waits for system services that can hang, and when the process's apps end
 │   ├── internal/webload                 Web loader startup timing marks, with no backend dependency
 │   ├── internal/mimeinfo                Fixed extension/MIME table shared by the tool and runtime
+│   ├── internal/prebuilt                Manifests of pinned release assets, and the download cache's place, shared by the tool and base/terminal
 │   ├── internal/brotli                  Decoder-only Brotli subset for WOFF2 fonts, with no net/http dependency
 │   ├── internal/keystroke               Shortcut stroke splitting shared by the tool, base/terminal and runtime
 │   ├── internal/tailwind                Static Tailwind class validation shared by the tool without linking core

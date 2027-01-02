@@ -95,6 +95,8 @@ var layers = []struct {
 	{"internal/icumsg", nil},
 	{"internal/driver", []string{"internal/brotli", "internal/colorspace", "internal/exif", "internal/geometry", "internal/keystroke", "internal/mimeinfo", "internal/shaderir", "internal/sysdigest"}},
 	{"internal/sysdigest", nil},
+	// The pins of the files NSGo cannot build with Go, which the terminal and the nsgo tool read.
+	{"internal/prebuilt", nil},
 	{"internal/dev/locales", []string{"core", "i18n"}},
 	// DevTools hand the automation's agent each surface's batches and events.
 	{"internal/devtools", []string{"internal/driver"}},
@@ -201,7 +203,7 @@ var layers = []struct {
 	{"internal/purego/", []string{"internal/purego/"}},
 	// Android arm64's terminal binding reaches bionic through internal/purego until upstream purego ships cgo-free Android support.
 	{"base/terminal/internal/vt", []string{"base/", "internal/exif", "internal/purego"}},
-	{"base/terminal/internal/library", []string{"internal/sysdigest"}},
+	{"base/terminal/internal/library", []string{"internal/prebuilt", "internal/sysdigest"}},
 	// The terminal reads core's shortcut names with the runtime's stroke splitter.
 	{"base/terminal", []string{"core", "base/", "i18n", "internal/colorspace", "internal/keystroke"}},
 	{"base/", []string{"core", "base/", "i18n", "internal/colorspace", "internal/mdlist"}},
@@ -246,7 +248,7 @@ var layers = []struct {
 	{"targets", nil},
 	// The nsgo tool links no component or runtime, so changing them does not build it again; its plugins, such as nsgo-tsx's, do what needs them.
 	{"cmd/nsgo/shareextension", []string{"internal/platform/objcblock", "internal/platform/shareinbox"}},
-	{"cmd/", []string{"cmd/", "image/svg", "internal/brotli", "internal/cldr", "internal/icumsg", "project", "targets", "toolplugin", "internal/automation", "internal/appcast", "internal/appstartup", "internal/colorspace", "internal/filelock", "internal/fullmatrix", "internal/keystroke", "internal/mimeinfo", "internal/platform/android/runtime", "internal/shader", "internal/shader/wgsl", "internal/shaderir", "internal/tailwind", "internal/updatemanifest", "internal/updatepatch", "updater/updatekey"}},
+	{"cmd/", []string{"cmd/", "image/svg", "internal/brotli", "internal/cldr", "internal/icumsg", "project", "targets", "toolplugin", "internal/automation", "internal/appcast", "internal/appstartup", "internal/colorspace", "internal/filelock", "internal/fullmatrix", "internal/keystroke", "internal/mimeinfo", "internal/platform/android/runtime", "internal/prebuilt", "internal/shader", "internal/shader/wgsl", "internal/shaderir", "internal/tailwind", "internal/updatemanifest", "internal/updatepatch", "updater/updatekey"}},
 	{"tools/", []string{"core"}},
 }
 

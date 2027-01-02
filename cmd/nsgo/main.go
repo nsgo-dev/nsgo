@@ -7,7 +7,7 @@
 //	nsgo mcp   [dev flags] [dir]                         serve MCP on standard input and output to drive the
 //	                                                      app nsgo dev -automation runs, started if none does
 //	nsgo build [-target all|T,...] [flags] [dir]         build packages for nsgo.yaml's targets or all platforms
-//	nsgo fetch -target T,...                            list pinned packaging downloads for the targets
+//	nsgo fetch -target T,... [-embed] [-download]       list, or download, the pinned files builds for the targets need
 //	nsgo serve [-addr host:port] [-header 'Name: value'] [-open] dir
 //	                                                      serve a web build on -addr alone, with these headers
 //	nsgo test  [-v] [-run R] [-bench R] [-failfast] [-race] [-count N] [-cover] [-junit F] [-trace] [-target T [-fps]] [packages... | dir | entry] [-- go test flags]
@@ -321,11 +321,13 @@ func runBuildCommand(ctx context.Context, args []string) error {
 
 func runFetchCommand(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("fetch", flag.ExitOnError)
-	target := fs.String("target", "", "list pinned packaging downloads for these comma-separated `targets`")
+	target := fs.String("target", "", "list the pinned files builds for these comma-separated `targets` download")
+	embed := fs.Bool("embed", false, "list those of build -embed's frameworks and libraries")
+	download := fs.Bool("download", false, "download them too, into $NSGO_DOWNLOADS_DIR or the user's cache")
 	if err := parseCommand(fs, args, 0); err != nil {
 		return err
 	}
-	return listPackagingPins(os.Stdout, *target)
+	return fetchPins(ctx, os.Stdout, *target, *embed, *download)
 }
 
 func runTestCommand(ctx context.Context, args []string) error {
@@ -609,7 +611,7 @@ func usage() {
   nsgo dev   [-target native|web|ios|ios_simulator|tvos|tvos_simulator|android] [-android-host] [-hot-reload=false] [-release] [-trace] [-profile cpu|heap|trace] [-automation] [-fps] [-lang L] [-device D] [-port N] [-open=false] [dir]
   nsgo mcp   [dev flags] [dir]
   nsgo build [-target all|macos_arm64,windows_x64,linux_x64,ios,web,...] [-output DIR] [-open] [-fps] [-run [-device D]] [dir]
-  nsgo fetch -target all|T,...
+  nsgo fetch -target all|T,... [-embed] [-download]
   nsgo serve [-addr host:port] [-header 'Name: value' ...] [-open] dir
   nsgo test  [-v] [-run REGEXP] [-bench REGEXP] [-failfast] [-race] [-count N] [-cover] [-junit FILE] [-trace] [-target macos|windows|linux|web|ios_simulator|tvos_simulator|android [-fps]] [packages... | dir | entry < steps] [-- go test flags]
   nsgo check [-target all|macos_arm64,windows_x64,linux_x64,ios,web,...] [dir | dir/... ...]

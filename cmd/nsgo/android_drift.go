@@ -12,15 +12,20 @@ import (
 	androidruntime "github.com/nsgo-dev/nsgo/internal/platform/android/runtime"
 )
 
-// warnAndroidRuntimeDrift warns when the prebuilt Android runtime embedded in
-// the nsgo tool diverges from internal/platform/android/java in the NSGo
+// warnAndroidRuntimeDrift warns when the prebuilt Android runtime the project's
+// Android packages take (loadAndroidRuntime) diverges from internal/platform/android/java in the NSGo
 // checkout or module that the project builds against. It never fails a build
 // so development on main between releases keeps working while surfacing drift.
 func warnAndroidRuntimeDrift(ctx context.Context, p *project) {
 	if p == nil {
 		return
 	}
-	warnAndroidRuntimeDriftWith(ctx, p.Dir, androidruntime.ClassesJar, androidruntime.ClassesDex)
+	rt, err := loadAndroidRuntime(ctx, p.Dir)
+	if err != nil {
+		// Packaging needs the runtime too and reports it.
+		return
+	}
+	warnAndroidRuntimeDriftWith(ctx, p.Dir, rt.jar, rt.dex)
 }
 
 func warnAndroidRuntimeDriftWith(ctx context.Context, projectDir string, classesJar, classesDex []byte) {
