@@ -43,7 +43,7 @@ On native targets, `stream.Open` from `github.com/nsgo-dev/nsgo/audio/stream` pr
 
 ## Audio timing
 
-`audio.Now(cx)` is the audio clock. Where `audio.CanSchedule(cx)` is true (Apple platforms, Linux, the web), `Voice.StartAt` starts a sound at an exact time. `audio.OutputLatency` reports the output's delay.
+`audio.Now(cx)` is the audio clock. Where `audio.CanSchedule(cx)` is true (Apple platforms, Windows, Linux, the web), `Voice.StartAt` starts a sound at an exact time. `audio.OutputLatency` reports the output's delay.
 
 ## Sound limits
 

@@ -785,7 +785,9 @@ func TestWindowsAudioOpensNoOutputUntilASoundPlays(t *testing.T) {
 		}
 		// Everything an app can do with audio short of loading media or playing it.
 		audio.Now(cx)
-		audio.CanSchedule(cx)
+		if !audio.CanSchedule(cx) {
+			t.Error("Windows did not advertise audio scheduling")
+		}
 		audio.OutputLatency(cx, func(time.Duration, bool) { latency <- struct{}{} })
 		p := audio.NewPlayer(cx, audio.Source{Data: audioTestWAV(time.Second)}, audio.PlayerOptions{})
 		p.SetVolume(0.5)
@@ -892,5 +894,159 @@ func TestWindowsAudioMatrixMonoAndPausedEviction(t *testing.T) {
 	voices[1].paused = true
 	if got := voiceToRetire(voices, false, 2); got != 0 {
 		t.Fatalf("voiceToRetire all paused = %d, want 0 (oldest paused)", got)
+	}
+}
+
+// TestWindowsAudioScheduledLifecycleAndCancel checks pending scheduled voice
+// state transitions (pause, resume, live parameter updates, cancel before
+// onset, eviction, and output teardown), XAudio2 GetPerformanceData COM calls,
+// and real clock-scheduled playback when an audio endpoint is available.
+func TestWindowsAudioScheduledLifecycleAndCancel(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	// Verify IXAudio2::GetPerformanceData succeeds against real xaudio2_9.dll
+	// even on hosts without a default render endpoint.
+	if xaCreateWithVersion.Find() == nil || xaCreate.Find() == nil {
+		const apartmentThreaded = 2
+		com, _, _ := coInitializeEx.Call(0, apartmentThreaded)
+		if !failed(com) {
+			defer coUninitialize.Call()
+		}
+		var engine *comObject
+		var hr uintptr
+		if xaCreateWithVersion.Find() == nil {
+			const ntddiWin10 = 0x0a000000
+			hr, _, _ = xaCreateWithVersion.Call(uintptr(unsafe.Pointer(&engine)), 0, 0, ntddiWin10)
+		} else {
+			hr, _, _ = xaCreate.Call(uintptr(unsafe.Pointer(&engine)), 0, 1)
+		}
+		if !failed(hr) && engine != nil {
+			probe := &soundOutput{engine: engine, sampleRate: 48000}
+			samples, rate := probe.performanceLatency()
+			engine.release()
+			if rate != 48000 {
+				t.Fatalf("performanceLatency rate = %d, want 48000", rate)
+			}
+			t.Logf("XAudio2 engine GetPerformanceData CurrentLatencyInSamples = %d", samples)
+		}
+	}
+
+	// Verify pending scheduled voice controls and cancel-before-start without
+	// requiring a hardware render endpoint.
+	var ended []uint32
+	out := &soundOutput{
+		sampleRate: 48000,
+		ended:      func(_, playback uint32) { ended = append(ended, playback) },
+	}
+	a := &windowAudio{output: out}
+	future := time.Now().Add(time.Minute)
+	clip := &winSound{format: soundFormat{channels: 1, rate: testAudioRate}, size: testAudioRate * 4}
+	out.voices = []soundVoice{
+		{
+			format:   clip.format,
+			sound:    1,
+			playback: 10,
+			pan:      0,
+			rate:     1,
+			pending:  true,
+			startAt:  future,
+			req:      driver.AudioRequest{Playback: 10, Volume: 1, Rate: 1, Pan: 0, StartAt: future},
+			clip:     clip,
+		},
+		{
+			format:   clip.format,
+			sound:    1,
+			playback: 11,
+			pan:      0,
+			rate:     1,
+			pending:  true,
+			startAt:  future.Add(500 * time.Millisecond),
+			req:      driver.AudioRequest{Playback: 11, Volume: 1, Rate: 1, Pan: 0, StartAt: future.Add(500 * time.Millisecond)},
+			clip:     clip,
+		},
+	}
+
+	// Reap must not retire pending voices.
+	out.reap()
+	if len(out.voices) != 2 || len(ended) != 0 {
+		t.Fatalf("reap retired pending voices: voices=%d ended=%v", len(out.voices), ended)
+	}
+
+	// SetVolume / SetRate / SetPan while pending updates stored parameters without arming.
+	a.controlPlayback(1, &driver.AudioRequest{Command: driver.AudioPlaybackSet, Playback: 10, Volume: 0.7, Rate: 1.5, Pan: -0.4})
+	if v := out.voices[0]; !v.pending || v.rate != 1.5 || v.pan != -0.4 || v.req.Volume != 0.7 || v.req.Rate != 1.5 {
+		t.Fatalf("pending set did not update voice: %+v", v)
+	}
+
+	// Pause and resume while pending preserves remainingDelay.
+	a.controlPlayback(1, &driver.AudioRequest{Command: driver.AudioPlaybackPause, Playback: 10})
+	if v := out.voices[0]; !v.paused || v.remainingDelay <= 30*time.Second {
+		t.Fatalf("pending pause state: paused=%v remainingDelay=%v", v.paused, v.remainingDelay)
+	}
+	a.controlPlayback(1, &driver.AudioRequest{Command: driver.AudioPlaybackResume, Playback: 10})
+	if v := out.voices[0]; v.paused || v.remainingDelay != 0 || !v.startAt.Equal(v.req.StartAt) || v.startAt.Before(time.Now().Add(30*time.Second)) {
+		t.Fatalf("pending resume state: paused=%v remainingDelay=%v startAt=%v", v.paused, v.remainingDelay, v.startAt)
+	}
+
+	// Cancel before StartAt retires immediately and reports AudioPlaybackEnded once.
+	a.controlPlayback(1, &driver.AudioRequest{Command: driver.AudioPlaybackStop, Playback: 10})
+	if len(out.voices) != 1 || !slices.Equal(ended, []uint32{10}) {
+		t.Fatalf("cancel before start: voices=%d ended=%v", len(out.voices), ended)
+	}
+
+	// Output teardown retires remaining pending voices cleanly without panicking.
+	a.closeOutput()
+	if !slices.Equal(ended, []uint32{10, 11}) {
+		t.Fatalf("closeOutput ended %v, want [10 11]", ended)
+	}
+
+	// When a real audio endpoint exists, verify clockVoice advances and a
+	// scheduled start completes only after StartAt + duration.
+	realOut, err := openSoundOutput()
+	if err != nil {
+		t.Logf("no default audio endpoint; verified offline lifecycle and GetPerformanceData: %v", err)
+		return
+	}
+	var realEnded []uint32
+	realOut.ended = func(_, playback uint32) { realEnded = append(realEnded, playback) }
+	ra := &windowAudio{sounds: map[uint32]*winSound{}, output: realOut}
+	const frames = testAudioRate / 20 // 50 ms
+	buf := coAlloc(frames * 4)
+	if buf == nil {
+		ra.closeOutput()
+		t.Fatal("cannot allocate audio fixture")
+	}
+	defer func() { ra.closeOutput(); coTaskMemFree.Call(uintptr(buf)) }()
+	clear(unsafe.Slice((*float32)(buf), frames))
+	ra.sounds[1] = &winSound{format: soundFormat{channels: 1, rate: testAudioRate}, data: buf, size: frames * 4}
+
+	// Wait for clockVoice to advance monotonically.
+	for deadline := time.Now().Add(2 * time.Second); realOut.clockSamples() == 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("XAudio2 clock voice did not advance")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// Schedule one voice far ahead and cancel it before onset; schedule another 250 ms ahead and let it finish.
+	ra.play(1, &driver.AudioRequest{Playback: 100, Volume: 0, Rate: 1, StartAt: time.Now().Add(time.Minute)})
+	startAt := time.Now().Add(250 * time.Millisecond)
+	ra.play(1, &driver.AudioRequest{Playback: 101, Volume: 0, Rate: 1, StartAt: startAt})
+	ra.controlPlayback(1, &driver.AudioRequest{Command: driver.AudioPlaybackStop, Playback: 100})
+	if !slices.Equal(realEnded, []uint32{100}) {
+		t.Fatalf("cancelled scheduled playback ended %v, want [100]", realEnded)
+	}
+	for deadline := time.Now().Add(3 * time.Second); !slices.Contains(realEnded, 101); time.Sleep(10 * time.Millisecond) {
+		realOut.reap()
+		if !realOut.armPending(time.Now()) {
+			t.Fatal("armPending failed on real XAudio2 output")
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("scheduled playback 101 did not finish")
+		}
+	}
+	if time.Now().Before(startAt) {
+		t.Fatal("scheduled playback 101 finished before its StartAt")
 	}
 }

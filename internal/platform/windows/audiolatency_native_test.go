@@ -16,8 +16,6 @@ import (
 
 // WASAPI vtable indexes and flags the loopback capture needs beyond those audiooutput.go declares, from audioclient.h. IAudioClient.Initialize takes two REFERENCE_TIME words, so this file builds only where an int64 is one argument word.
 const (
-	acGetMixFormat      = 8
-	acGetDevicePeriod   = 9
 	ccGetBuffer         = 3
 	ccReleaseBuffer     = 4
 	ccGetNextPacketSize = 5
@@ -279,4 +277,154 @@ func TestWindowsAudioLatencyThroughLoopback(t *testing.T) {
 	}
 	slices.Sort(warm)
 	t.Logf("Play to endpoint mix, warm output, %d runs: %v to %v, median %v", len(warm), warm[0], warm[len(warm)-1], warm[len(warm)/2])
+}
+
+// TestWindowsAudioScheduledStartsThroughLoopback schedules two short tones
+// 500 ms apart against XAudio2's sample clock, measures their onsets in WASAPI
+// loopback capture, and checks that reported Windows output latency is positive.
+func TestWindowsAudioScheduledStartsThroughLoopback(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	const apartmentThreaded = 2
+	if hr, _, _ := coInitializeEx.Call(0, apartmentThreaded); !failed(hr) {
+		defer coUninitialize.Call()
+	}
+	capture := openLoopbackCapture(t)
+	defer capture.close()
+
+	bufFrames, mixRate, streamLatHns, defaultPeriodHns := readWASAPIOutputLatency()
+	wasapiLat := windowsOutputLatency(bufFrames, mixRate, streamLatHns, defaultPeriodHns, 0, 0)
+	t.Logf("WASAPI latency probe: bufferFrames=%d mixRate=%d streamLat=%v defaultPeriod=%v => %v",
+		bufFrames, mixRate, time.Duration(streamLatHns)*100, time.Duration(defaultPeriodHns)*100, wasapiLat)
+	if wasapiLat <= 0 || wasapiLat > 500*time.Millisecond {
+		t.Fatalf("reported WASAPI output latency = %v, want positive <= 500ms", wasapiLat)
+	}
+
+	a := &windowAudio{sounds: map[uint32]*winSound{}}
+	const frames = testAudioRate / 25 // 40 ms burst
+	buf := coAlloc(frames * 4)
+	if buf == nil {
+		t.Fatal("cannot allocate audio fixture")
+	}
+	defer func() { a.closeOutput(); coTaskMemFree.Call(uintptr(buf)) }()
+	pcm := unsafe.Slice((*float32)(buf), frames)
+	for i := range pcm {
+		pcm[i] = float32(0.5 * math.Sin(float64(i)*2*math.Pi*880/testAudioRate))
+	}
+	a.sounds[1] = &winSound{format: soundFormat{channels: 1, rate: testAudioRate}, data: buf, size: frames * 4}
+
+	capture.drain(t, 150*time.Millisecond)
+	firstAt := time.Now().Add(350 * time.Millisecond)
+	secondAt := firstAt.Add(500 * time.Millisecond)
+
+	a.play(1, &driver.AudioRequest{Playback: 1, Volume: 1, Rate: 1, StartAt: firstAt})
+	if a.output == nil {
+		t.Skip("the default endpoint captures but XAudio2 cannot open it")
+	}
+	a.play(1, &driver.AudioRequest{Playback: 2, Volume: 1, Rate: 1, StartAt: secondAt})
+
+	// Drive armPending/reap on the OS thread while draining loopback packets.
+	var onsets []sound
+	captureBurst := func(deadline time.Time) (sound, bool) {
+		const threshold = 0.005
+		for time.Now().Before(deadline) {
+			if a.output != nil {
+				a.output.reap()
+				if !a.output.armPending(time.Now()) {
+					t.Fatal("armPending failed during scheduled playback")
+				}
+			}
+			var size uint32
+			if failed(capture.capture.call(ccGetNextPacketSize, uintptr(unsafe.Pointer(&size)))) {
+				return sound{}, false
+			}
+			if size == 0 {
+				time.Sleep(time.Millisecond)
+				continue
+			}
+			var data unsafe.Pointer
+			var nframes, flags uint32
+			var position, qpc uint64
+			if failed(capture.capture.call(ccGetBuffer, uintptr(unsafe.Pointer(&data)), uintptr(unsafe.Pointer(&nframes)), uintptr(unsafe.Pointer(&flags)), uintptr(unsafe.Pointer(&position)), uintptr(unsafe.Pointer(&qpc)))) {
+				return sound{}, false
+			}
+			found := -1
+			if flags&audclntBufferFlagsSilent == 0 && data != nil {
+				n := int(nframes) * capture.channels
+				if capture.float {
+					found = slices.IndexFunc(unsafe.Slice((*float32)(data), n), func(v float32) bool { return math.Abs(float64(v)) > threshold })
+				} else {
+					found = slices.IndexFunc(unsafe.Slice((*int16)(data), n), func(v int16) bool { return math.Abs(float64(v)/32768) > threshold })
+				}
+			}
+			capture.capture.call(ccReleaseBuffer, uintptr(nframes))
+			if found >= 0 {
+				return capture.packet(flags, position, qpc, found/capture.channels), true
+			}
+		}
+		return sound{}, false
+	}
+
+	s1, ok := captureBurst(firstAt.Add(time.Second))
+	if !ok {
+		t.Fatal("first scheduled sound never reached the default endpoint")
+	}
+	onsets = append(onsets, s1)
+	// Drain the remainder of the 40 ms first burst (quiet for 120 ms) while continuing to tick armPending for the second start.
+	quietStart := time.Now()
+	for time.Now().Sub(quietStart) < 120*time.Millisecond {
+		if a.output != nil {
+			a.output.reap()
+			if !a.output.armPending(time.Now()) {
+				t.Fatal("armPending failed between bursts")
+			}
+		}
+		var size uint32
+		if failed(capture.capture.call(ccGetNextPacketSize, uintptr(unsafe.Pointer(&size)))) {
+			break
+		}
+		if size == 0 {
+			time.Sleep(time.Millisecond)
+			continue
+		}
+		var data unsafe.Pointer
+		var nframes, flags uint32
+		var position, qpc uint64
+		if failed(capture.capture.call(ccGetBuffer, uintptr(unsafe.Pointer(&data)), uintptr(unsafe.Pointer(&nframes)), uintptr(unsafe.Pointer(&flags)), uintptr(unsafe.Pointer(&position)), uintptr(unsafe.Pointer(&qpc)))) {
+			break
+		}
+		loud := false
+		if flags&audclntBufferFlagsSilent == 0 && data != nil {
+			n := int(nframes) * capture.channels
+			if capture.float {
+				loud = slices.IndexFunc(unsafe.Slice((*float32)(data), n), func(v float32) bool { return math.Abs(float64(v)) > 0.005 }) >= 0
+			} else {
+				loud = slices.IndexFunc(unsafe.Slice((*int16)(data), n), func(v int16) bool { return math.Abs(float64(v)/32768) > 0.005 }) >= 0
+			}
+		}
+		capture.capture.call(ccReleaseBuffer, uintptr(nframes))
+		if loud {
+			quietStart = time.Now()
+		}
+	}
+
+	s2, ok := captureBurst(secondAt.Add(time.Second))
+	if !ok {
+		t.Fatal("second scheduled sound never reached the default endpoint")
+	}
+	onsets = append(onsets, s2)
+
+	xaSamples, masterRate := a.output.performanceLatency()
+	combinedLat := windowsOutputLatency(bufFrames, mixRate, streamLatHns, defaultPeriodHns, xaSamples, masterRate)
+	t.Logf("XAudio2 CurrentLatencyInSamples=%d @ %d Hz => combined output latency=%v", xaSamples, masterRate, combinedLat)
+
+	if !onsets[0].timed || !onsets[1].timed {
+		t.Skip("WASAPI flagged loopback packet timestamps invalid")
+	}
+	gap := time.Duration(onsets[1].at-onsets[0].at) * 100
+	t.Logf("measured gap between two scheduled starts 500 ms apart: %v", gap)
+	const want = 500 * time.Millisecond
+	if gap < want-20*time.Millisecond || gap > want+20*time.Millisecond {
+		t.Fatalf("scheduled start gap = %v, want %v ± 20ms", gap, want)
+	}
 }

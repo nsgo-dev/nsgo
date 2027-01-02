@@ -69,6 +69,7 @@ func (winEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Environm
 	if group&driver.EnvLazyAudio != 0 {
 		ok := audioAvailable()
 		env.Audio = ok
+		env.AudioSchedule = ok
 		env.AudioPlaybackControls = ok
 		winProbed.Or(uint32(driver.EnvLazyAudio))
 	}
@@ -306,6 +307,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		Camera:                camOK,
 		Gamepads:              true,
 		Audio:                 audioOK,
+		AudioSchedule:         audioOK,
 		AudioPlaybackControls: audioOK,
 		NowPlaying:            nowPlayingOK,
 		FrontmostApp:          frontmostApp(),

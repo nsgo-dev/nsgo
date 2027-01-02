@@ -66,7 +66,7 @@ func (w *window) audioCommand(id uint32, r *driver.AudioRequest) {
 	case driver.AudioPlaybackSet, driver.AudioPlaybackStop, driver.AudioPlaybackPause, driver.AudioPlaybackResume:
 		a.controlPlayback(id, r)
 	case driver.AudioReadLatency:
-		a.report(id, driver.AudioEvent{Phase: driver.AudioLatency})
+		a.readLatency(id)
 	case driver.AudioStop:
 		a.stop(id)
 	case driver.AudioUnload:
@@ -139,6 +139,9 @@ func (a *windowAudio) watchRoute() {
 	notifier := newWASAPIRouteNotifier(currentID, func(change driver.AudioRouteChange) {
 		a.w.post(func() {
 			if a.w.audio == a {
+				if a.output != nil && (change == driver.AudioRouteDeviceUnavailable || !a.output.hasActiveVoices()) {
+					a.closeOutput()
+				}
 				a.report(0, driver.AudioEvent{Phase: driver.AudioRouteChanged, RouteChange: change})
 			}
 		})
@@ -174,6 +177,25 @@ func (a *windowAudio) closeRouteWatch() {
 
 func (a *windowAudio) report(id uint32, ev driver.AudioEvent) {
 	a.w.engine.Dispatch(driver.Event{Kind: driver.EventAudio, Count: id, Data: &ev})
+}
+
+// readLatency reports the default audio endpoint's output latency by querying
+// WASAPI off the window thread and combining with XAudio2's active mastering
+// voice latency when open. It never opens XAudio2 on its own.
+func (a *windowAudio) readLatency(id uint32) {
+	if a.w == nil {
+		return
+	}
+	xaSamples, masterRate := a.output.performanceLatency()
+	go func() {
+		bufFrames, mixRate, streamLatHns, defaultPeriodHns := readWASAPIOutputLatency()
+		latency := windowsOutputLatency(bufFrames, mixRate, streamLatHns, defaultPeriodHns, xaSamples, masterRate)
+		a.w.post(func() {
+			if a.w.audio == a {
+				a.report(id, driver.AudioEvent{Phase: driver.AudioLatency, Latency: latency})
+			}
+		})
+	}()
 }
 
 func audioFailure(code, message string) driver.AudioEvent {

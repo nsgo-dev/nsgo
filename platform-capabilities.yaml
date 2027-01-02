@@ -648,7 +648,7 @@ domains:
         notes: Android VideoNode, MediaSession Now Playing, audio playback, speech recognition, and TextToSpeech; Picture in Picture and separate video audio tracks remain partial (tracked in GitHub issues).
       windows:
         status: partial
-        notes: Media Foundation video, WASAPI/Media Foundation audio, SMTC Now Playing, and SAPI speech synthesis; transparent video alpha and PiP are unavailable (tracked in GitHub issues).
+        notes: Media Foundation video, XAudio2/WASAPI/Media Foundation audio (including clock-scheduled sounds and output latency), SMTC Now Playing, and SAPI speech synthesis; transparent video alpha and PiP are unavailable (tracked in GitHub issues).
         fallback: Alpha videos return MediaErrorAlphaUnsupported; unsupported PiP items report unavailable cleanly.
       linux:
         status: partial
