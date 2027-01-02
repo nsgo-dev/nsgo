@@ -57,13 +57,18 @@ func testAndroidProcessServices(t *testing.T) {
 	}
 	report("ungranted",
 		"authorize: error: microphone: ", "capture: error: microphone: ", "frames: error: camera: ",
-		"ask notifications: default\n", "notification: shown false\n")
+		"ask notifications: default\n", "notification: shown false\n",
+		"camera permission: prompt\n", "ask camera: prompt\n", "motion permission: granted\n",
+		"biometric availability: kind ", "biometric auth: result 4\n",
+		"open url: opened false\n", "pick images: picked 0\n",
+		"pick files: error: ", "save file: error: ", "share: error: ")
 	for _, permission := range []string{"RECORD_AUDIO", "CAMERA", "POST_NOTIFICATIONS"} {
 		h.run("shell", "pm", "grant", embedHostID, "android.permission."+permission)
 	}
 	report("granted",
 		"video frame: ", "notification permission: granted\n", "notification: shown true\n", "picture: shown true\n", "scheduled: shown true\n",
 		"now playing: set\n", "authorize: authorized\n", "capture: captured\n", "cameras: listed\n", "audio output: played\n",
+		"audio player: played\n", "camera permission: granted\n", "voices: voices ",
 		"game services: error: ", "cloud: error: ", "network: online true\n")
 	if shown := h.output("shell", "dumpsys", "notification", "--noredact"); !strings.Contains(shown, "Plain Viewless") || !strings.Contains(shown, "Pictured Viewless") {
 		t.Error("the system does not show the notifications")

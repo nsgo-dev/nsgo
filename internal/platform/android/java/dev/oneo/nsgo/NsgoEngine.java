@@ -84,6 +84,15 @@ public final class NsgoEngine {
         /** A mediaPlayback foreground service session ended. */
         default void onMediaPlaybackEnded() {}
 
+        /** The last background sensor stream ended. */
+        default void onSensorBackgroundEnded() {}
+
+        /** Returns whether audio.Player playback is allowed on this attached surface right now. */
+        default boolean isAudioPlaybackAllowed() { return true; }
+
+        /** Handles an activity-scoped one-time request on the UI thread, returning false if this view cannot host it. */
+        default boolean handleViewRequest(int surfaceId, int itemKind, byte[] itemBody) { return false; }
+
         /** Returns the Activity currently hosting this surface, or null if none. */
         default Activity currentActivity() { return null; }
 
@@ -543,6 +552,24 @@ public final class NsgoEngine {
         for (Listener l : snapshotListeners()) l.onMediaPlaybackEnded();
     }
 
+    /** Tells attached views to check whether the last background sensor stream was their last keeper. */
+    void sensorBackgroundEnded() {
+        for (Listener l : snapshotListeners()) l.onSensorBackgroundEnded();
+    }
+
+    /** Whether audio.Player playback is allowed for surfaceId: true when no view is attached, else the attached view's policy. */
+    boolean isAudioPlaybackAllowed(int surfaceId) {
+        Listener target = surfaceListener(surfaceId);
+        return target == null || target.isAudioPlaybackAllowed();
+    }
+
+    /** Hands an activity-scoped one-time request to an attached view with a usable Activity on the UI thread; returns false when none is attached. */
+    boolean dispatchViewRequest(int surfaceId, int itemKind, byte[] itemBody) {
+        Listener target = surfaceListener(surfaceId);
+        if (target == null || !PermissionPrompts.usable(target.currentActivity())) return false;
+        return target.handleViewRequest(surfaceId, itemKind, itemBody);
+    }
+
     private List<Listener> snapshotListeners() {
         return new ArrayList<>(surfaces.values());
     }
@@ -605,6 +632,7 @@ public final class NsgoEngine {
             text.removeSurface(surfaceId);
         }
         stateStore.clearSurface(surfaceId);
+        services.closeSurface(surfaceId);
     }
 
     /** Reads the process's messages without a surface, as BackgroundRefreshService's engine does, whose app shows no view. */

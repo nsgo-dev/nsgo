@@ -144,6 +144,7 @@ final class Protocol {
             case EXT_KEY_REPLY:
             case EXT_PLAY_UPDATE:
             case EXT_NOTIFICATION_COMMAND:
+            case EXT_SERVICE_ITEM:
                 return true;
             case EXT_ASSET_READ:
                 return true;
@@ -362,6 +363,8 @@ final class Protocol {
     static final int NOTIFICATION_ASK = 1;
     static final int NOTIFICATION_CLOSE = 2;
     static final int NOTIFICATION_BADGE = 3;
+    /** A process-wide service or one-time request item (ProcessServices, android.go): surface ID, ITEM_* kind, then that item's payload without a node ID, gated on FEAT_PROCESS_REQUESTS. */
+    static final int EXT_SERVICE_ITEM = 38;
 
     // Engine protocol version handshake constants (kept in sync with handshake.go).
     static final int PROTOCOL_VERSION = 2;
@@ -457,6 +460,8 @@ final class Protocol {
     static final long FEAT_DRAG_FILES = 1L << 46;
     /** A runtime that reads EXT_NOTIFICATION_COMMAND and every notification in EXT_NOTIFICATION, and reports the network in NETWORK, with a view attached or without (ProcessServices). */
     static final long FEAT_PROCESS_SERVICES = 1L << 47;
+    /** A runtime that handles EXT_SERVICE_ITEM (audio, sensors, speech, speaking, permissions, biometrics, pickers, saving, sharing, opening URLs/files, installs, overlay permission and auth sessions) and EXT_DISCOVERY in ProcessServices without an attached view. */
+    static final long FEAT_PROCESS_REQUESTS = 1L << 48;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
             | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS
@@ -467,7 +472,7 @@ final class Protocol {
             | FEAT_AUDIO_MICROS | FEAT_TEXT_LOUPE | FEAT_COMPOSITION_DETAIL | FEAT_POPUP_ANCHOR
             | FEAT_LINE_BREAK | FEAT_LAYOUT_CONTINUE | FEAT_ITEM_MOTION | FEAT_MENU_ICONS | FEAT_SELECTION_DETAIL
             | FEAT_SELECTION_ACTIONS | FEAT_REMOVABLE_STORAGE | FEAT_SHOWN_TEXT | FEAT_SECURE_ALERT_INPUT | FEAT_IMAGE_SIZE
-            | FEAT_VIEW_DRAG_REPLY | FEAT_DRAG_FILES | FEAT_PROCESS_SERVICES;
+            | FEAT_VIEW_DRAG_REPLY | FEAT_DRAG_FILES | FEAT_PROCESS_SERVICES | FEAT_PROCESS_REQUESTS;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {
@@ -546,7 +551,6 @@ final class Protocol {
                     case EXT_KEY_REPLY:
                     case EXT_VIEW_DRAG_REPLY:
                     case EXT_PLAY_UPDATE:
-                    case EXT_DISCOVERY:
                     case EXT_GPU_FRAME:
                         return readIntAt(payload, 1);
                     default:
@@ -1564,21 +1568,28 @@ final class Protocol {
      * An EVENT with an EVENT_NOTIFICATION, in the layout of NsgoView.event, answering the request count of surface with the permission or whether the notification shows. It names no attachment, so it reaches the surface, or its app once the surface is detached, whichever view came or went since.
      */
     static byte[] notificationAnswer(int surface, int count, int permission, boolean shown) {
+        return serviceEvent(surface, EVENT_NOTIFICATION, count, "", permission, "", shown);
+    }
+
+    /**
+     * An untagged node-less EVENT (ID 0, no attachment generation) answering a process service or one-time request for surface, so surfaceFence delivers it whether a view is attached, detached or replaced.
+     */
+    static byte[] serviceEvent(int surface, int kind, long count, String text, int index, String data, boolean finished) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream(96);
         DataOutputStream d = new DataOutputStream(bytes);
         try {
             d.writeInt(surface);
-            d.writeByte(EVENT_NOTIFICATION);
+            d.writeByte(kind);
             d.writeInt(0); // no view
-            d.writeInt(count);
+            d.writeInt((int) count);
             d.write(new byte[8]); // x, y
-            writeString(d, "");
+            writeString(d, text == null ? "" : text);
             d.write(new byte[8]); // width, height
-            d.writeInt(permission);
+            d.writeInt(index);
             d.write(new byte[1 + 12 + 1]); // phase, velocity and value, no navigation
             d.write(new byte[16 + 1]); // time, duration, buffering
-            writeString(d, "");
-            d.writeBoolean(shown);
+            writeString(d, data == null ? "" : data);
+            d.writeBoolean(finished);
             d.write(new byte[16]); // the page's and the position's points
             d.writeByte(0);
             d.writeByte(MOUSE_BUTTON_NONE);

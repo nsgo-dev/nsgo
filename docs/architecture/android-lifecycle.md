@@ -64,11 +64,13 @@ Messages from Java are serialized by the engine writer. A surface callback never
 
 ### Services without a view
 
-`ProcessServices` holds the state of notifications, Now Playing, the microphone, cameras, PCM output, video frames and Play Games once per engine, with the application context, so a service a view started goes on without it ([#7754](https://github.com/nsgo-dev/nsgo/issues/7754)). It ends with the engine, not with a view.
+`ProcessServices` holds the state of notifications, Now Playing, the microphone, cameras, PCM output, audio players and sounds, local discovery, sensors, speech recognition, speaking, permissions, biometrics, video frames and Play Games once per engine, with the application context, so a service a view started goes on without it ([#7754](https://github.com/nsgo-dev/nsgo/issues/7754), [#7796](https://github.com/nsgo-dev/nsgo/issues/7796)). It ends with the engine, not with a view.
 
 - Each request is answered once. An answer that belongs to a surface names no attachment generation, which the fence lets through, so it reaches the surface whichever view came or went since; a surface that ended has no app left to hear it.
-- Notifications go in messages of their own (`EXT_NOTIFICATION`, `EXT_NOTIFICATION_COMMAND`) to a runtime with `FEAT_PROCESS_SERVICES`, as a batch without a view is lost. Recreating the activity cannot drop them with a batch either.
+- Notifications go in messages of their own (`EXT_NOTIFICATION`, `EXT_NOTIFICATION_COMMAND`) to a runtime with `FEAT_PROCESS_SERVICES`, and audio, sensors, speech recognition, speaking, permissions, biometrics, pickers, saving, sharing, opening URLs/files, package installs, overlay permission and auth sessions go in `EXT_SERVICE_ITEM` to a runtime with `FEAT_PROCESS_REQUESTS`, as a batch without a view is lost. Recreating the activity cannot drop them with a batch either.
+- `EXT_DISCOVERY`, `EXT_AUDIO_OBSERVE` and `EXT_AUDIO_FILE` route straight to `ProcessServices` without looking up a surface view.
 - `PermissionPrompts` asks from an attached activity, and fails at once without one. An activity recreated for a configuration change hears the answer in the old one's stead; one that goes for good settles its asks as unanswered, since Android then reports to none.
+- Activity-dependent one-time requests (biometric authentication, pickers, SAF file saving, sharing, opening a URL or file, package installation, auth sessions and permission settings) fail at once with an error when no usable activity is attached. Haptics (`PlayHaptic`, `PlayHapticPattern`) remain view-scoped and fire-and-forget by design.
 - Android starts a microphone service only from a visible app, so `microphone.RecordWAV` still needs a visible activity, while a live capture needs only the permission. Play Games' API takes an activity, so both of its packages answer `unavailable` without one.
 - The engine reports the network in `NETWORK`, which Go puts into every surface's environment. Views send it in theirs too, as one may have been written just before the change.
 

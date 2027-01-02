@@ -122,7 +122,7 @@ func TestVoiceJavaProtocolAndWiring(t *testing.T) {
 	view := read("NsgoView.java")
 	for _, want := range []string{
 		"VoiceSession.active(engine)",
-		"engine.services.permissionResult(request, permissions)",
+		"engine.services.permissionResult(request, permissions, results)",
 	} {
 		if !strings.Contains(view, want) {
 			t.Errorf("NsgoView.java missing %q", want)

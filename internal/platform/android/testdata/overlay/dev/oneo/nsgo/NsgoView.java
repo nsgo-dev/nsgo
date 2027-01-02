@@ -23,12 +23,13 @@ public class NsgoView extends ViewGroup {
 
     /** The app's process. */
     static final class Engine {
+        final Services services = new Services();
         boolean alive = true;
         boolean isAlive() { return alive; }
         void destroy() { alive = false; }
     }
-    static final class Sensors {
-        boolean hasBackground() { return false; }
+    static final class Services {
+        boolean hasBackgroundSensors() { return false; }
     }
     static final class InputGate {
         boolean allowInput() { return true; }
@@ -43,7 +44,6 @@ public class NsgoView extends ViewGroup {
     private final NsgoView primary;
     private final int surface;
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private final Sensors sensors = new Sensors();
     private boolean ownsEngine = true, keptOffScreen, quit;
     private Object pendingPixels;
     private byte[] environment;

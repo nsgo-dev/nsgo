@@ -129,8 +129,7 @@ final class Overlays {
     }
 
     /** Whether the app's manifest asks for SYSTEM_ALERT_WINDOW, without which the setting has no switch for it. */
-    private boolean declared() {
-        Context c = first.getContext();
+    private static boolean declared(Context c) {
         try {
             String[] asked = c.getPackageManager().getPackageInfo(c.getPackageName(), PackageManager.GET_PERMISSIONS)
                     .requestedPermissions;
@@ -141,9 +140,13 @@ final class Overlays {
     }
 
     /** The permission, an OVERLAY_* of Protocol's. */
+    static int permission(Context context) {
+        if (!declared(context)) return Protocol.OVERLAY_UNAVAILABLE;
+        return Settings.canDrawOverlays(context) ? Protocol.OVERLAY_GRANTED : Protocol.OVERLAY_DENIED;
+    }
+
     private int permission() {
-        if (!declared()) return Protocol.OVERLAY_UNAVAILABLE;
-        return Settings.canDrawOverlays(first.getContext()) ? Protocol.OVERLAY_GRANTED : Protocol.OVERLAY_DENIED;
+        return permission(first.getContext());
     }
 
     /**

@@ -50,6 +50,7 @@ public final class MultiSurfaceLifecycleCheck {
         multiSurfaceRoutingIsolationAndReplacement();
         replacementViewGenerationFencing();
         servicesAnswerWithoutASurface();
+        oneTimeRequestsAndDiscoveryWithoutASurface();
         promptsAnswerOnceWhateverTheViewsDo();
         servicesEndWithTheEngine();
         // For TestAndroidHandshakeAndMultiSurfaceLifecycle, which reads it as Go does.
@@ -745,6 +746,14 @@ public final class MultiSurfaceLifecycleCheck {
             });
         }
 
+        void serviceItem(int surface, int item, Protocol.Body body) throws IOException {
+            extended(Protocol.EXT_SERVICE_ITEM, d -> {
+                d.writeInt(surface);
+                d.writeByte(item);
+                body.write(d);
+            });
+        }
+
         /** Sends what the reader thread answers at once, after all it read before. */
         private void mark() throws IOException {
             extended(Protocol.EXT_VIDEO_FRAME, d -> d.writeInt(++marks));
@@ -775,19 +784,42 @@ public final class MultiSurfaceLifecycleCheck {
                         break;
                     case Protocol.EVENT: {
                         int surface = d.readInt();
-                        check(d.readUnsignedByte() == Protocol.EVENT_NOTIFICATION && d.readInt() == 0, "an answer is no notification's");
+                        int evKind = d.readUnsignedByte();
+                        check(d.readInt() == 0, "an answer names a node");
                         int count = d.readInt();
                         d.readFully(new byte[8]);
-                        Protocol.readString(d);
+                        String text = Protocol.readString(d);
                         d.readFully(new byte[8]);
-                        int permission = d.readInt();
+                        int index = d.readInt();
                         d.readFully(new byte[1 + 12 + 1 + 17]);
-                        Protocol.readString(d);
-                        answers.add("notification " + surface + ":" + count + " " + permission + " " + d.readBoolean());
+                        String data = Protocol.readString(d);
+                        boolean finished = d.readBoolean();
                         d.readFully(new byte[18]);
                         check(d.read() < 0, "an answer names an attachment, which a later one would fence out");
+                        if (evKind == Protocol.EVENT_NOTIFICATION) {
+                            answers.add("notification " + surface + ":" + count + " " + index + " " + finished);
+                        } else {
+                            answers.add("event " + evKind + " " + surface + ":" + count + " " + index + " " + finished
+                                    + (text.isEmpty() ? "" : " text=" + text)
+                                    + (data.isEmpty() ? "" : " data=" + data));
+                        }
                         break;
                     }
+                    case Protocol.DISCOVERY_REPLY: {
+                        int surface = d.readInt();
+                        int count = d.readInt();
+                        String err = Protocol.readString(d);
+                        boolean removed = err.isEmpty() && d.readBoolean();
+                        String name = err.isEmpty() ? Protocol.readString(d) : "";
+                        answers.add("discovery " + surface + ":" + count + " " + (err.isEmpty() ? name + ":" + removed : err));
+                        break;
+                    }
+                    case Protocol.AUDIO_REPORT:
+                        answers.add("audio " + new String(payload, "UTF-8"));
+                        break;
+                    case Protocol.SENSOR_REPORT:
+                        answers.add("sensor " + new String(payload, "UTF-8"));
+                        break;
                     case Protocol.RECORDING_REPORT:
                         answers.add(new String(payload, "UTF-8"));
                         break;
@@ -901,6 +933,248 @@ public final class MultiSurfaceLifecycleCheck {
         }
     }
 
+    /** #7796: local discovery, audio players, sensors, speech, speaking, permission status, biometric availability and activity-requiring one-time requests each answer once with no surface attached. */
+    private static void oneTimeRequestsAndDiscoveryWithoutASurface() throws Exception {
+        try (Wire w = new Wire()) {
+            w.context.pm.info.requestedPermissions = new String[] {Permissions.CAMERA, Speech.PERMISSION};
+            w.context.pm.canInstallPackages = true;
+            Biometrics.enrolledKind = Protocol.BIOMETRIC_FINGERPRINT;
+            Biometrics.credentialAvailable = true;
+            Overlays.state = Protocol.OVERLAY_GRANTED;
+
+            // Local discovery (EXT_DISCOVERY) works with no view attached.
+            w.extended(Protocol.EXT_DISCOVERY, d -> {
+                d.writeInt(5);
+                d.writeInt(1);
+                d.writeByte(Protocol.DISCOVERY_BROWSE);
+                Protocol.writeString(d, "_http._tcp.");
+            });
+            w.expect("discovery without a view", "discovery 5:1 svc:false");
+
+            // Audio players & observation (EXT_AUDIO_OBSERVE, ITEM_AUDIO via EXT_SERVICE_ITEM, EXT_AUDIO_FILE).
+            w.extended(Protocol.EXT_AUDIO_OBSERVE, d -> d.writeInt(5));
+            w.serviceItem(5, Protocol.ITEM_AUDIO, d -> {
+                d.writeInt(10); // id
+                d.writeByte(4); // OPEN
+                d.writeInt(0); // playback
+            });
+            w.extended(Protocol.EXT_AUDIO_FILE, d -> {
+                d.writeInt(5);
+                d.writeInt(10);
+                Protocol.writeString(d, "/cache/track.ogg");
+                Protocol.writeString(d, "");
+                Protocol.writeString(d, "");
+            });
+            w.expect("audio without a view",
+                    "audio observe 5",
+                    "audio cmd 5:10:4:true",
+                    "audio file 5:10:/cache/track.ogg");
+
+            // Sensors: READ works without a view; ASK settles immediately without an Activity.
+            w.serviceItem(0, Protocol.ITEM_SENSOR, d -> {
+                d.writeInt(20);
+                d.writeByte(0); // READ
+                d.writeByte(2); // MOTION
+            });
+            w.serviceItem(0, Protocol.ITEM_SENSOR, d -> {
+                d.writeInt(21);
+                d.writeByte(1); // ASK
+                d.writeByte(0); // LOCATION
+            });
+            w.expect("sensors without a view",
+                    "sensor sensor 20 cmd 0 kind 2",
+                    "sensor sensor 21 ask false");
+
+            // Speech: ungranted without an Activity fails immediately with not-allowed; granted starts without a view.
+            w.serviceItem(0, Protocol.ITEM_SPEECH, d -> {
+                d.writeInt(30);
+                d.writeByte(Speech.START);
+                Protocol.writeString(d, "en-US");
+                d.writeByte(0);
+            });
+            w.expect("speech ungranted without a view",
+                    "event " + Protocol.EVENT_SPEECH + " 0:30 " + Speech.ENDED + " false data=not-allowed");
+            w.context.granted.add(Speech.PERMISSION);
+            w.serviceItem(0, Protocol.ITEM_SPEECH, d -> {
+                d.writeInt(31);
+                d.writeByte(Speech.START);
+                Protocol.writeString(d, "en-US");
+                d.writeByte(0);
+            });
+            w.expect("speech granted without a view",
+                    "event " + Protocol.EVENT_SPEECH + " 0:31 " + Speech.STARTED + " false");
+
+            // Speaking (TTS): VOICES and START both work without a view.
+            w.serviceItem(0, Protocol.ITEM_SPEAK, d -> {
+                d.writeInt(40);
+                d.writeByte(Speaker.VOICES);
+                Protocol.writeString(d, "");
+                Protocol.writeString(d, "");
+                Protocol.writeString(d, "");
+                d.writeFloat(1);
+                d.writeFloat(1);
+            });
+            w.serviceItem(0, Protocol.ITEM_SPEAK, d -> {
+                d.writeInt(41);
+                d.writeByte(Speaker.START);
+                Protocol.writeString(d, "hello");
+                Protocol.writeString(d, "en-US");
+                Protocol.writeString(d, "");
+                d.writeFloat(1);
+                d.writeFloat(1);
+            });
+            w.expect("speaking without a view",
+                    "event " + Protocol.EVENT_SPEAK + " 0:40 0 false data=[]",
+                    "event " + Protocol.EVENT_SPEAK + " 0:41 0 false");
+
+            // Permission status, overlay permission check, install-package status, biometric & device-credential availability work without a view.
+            w.serviceItem(0, Protocol.ITEM_PERMISSION, d -> {
+                d.writeInt(50);
+                d.writeByte(Protocol.PERMISSION_CHECK);
+                Protocol.writeString(d, "camera");
+            });
+            w.serviceItem(0, Protocol.ITEM_PERMISSION, d -> {
+                d.writeInt(51);
+                d.writeByte(Protocol.PERMISSION_ASK);
+                Protocol.writeString(d, "camera");
+            });
+            w.serviceItem(0, Protocol.ITEM_PERMISSION, d -> {
+                d.writeInt(52);
+                d.writeByte(Protocol.PERMISSION_OPEN_SETTINGS);
+                Protocol.writeString(d, "camera");
+            });
+            w.serviceItem(0, Protocol.ITEM_OVERLAY_PERMISSION, d -> {
+                d.writeInt(53);
+                d.writeByte(0); // check
+            });
+            w.serviceItem(0, Protocol.ITEM_OVERLAY_PERMISSION, d -> {
+                d.writeInt(54);
+                d.writeByte(1); // ask without an Activity answers immediately
+            });
+            w.serviceItem(0, Protocol.ITEM_CAN_INSTALL_PACKAGES, d -> d.writeInt(55));
+            w.serviceItem(0, Protocol.ITEM_BIOMETRIC_AVAILABILITY, d -> {
+                d.writeInt(56);
+                d.writeByte(0);
+            });
+            w.serviceItem(0, Protocol.ITEM_BIOMETRIC_AVAILABILITY, d -> {
+                d.writeInt(57);
+                d.writeByte(1); // device credential
+            });
+            w.expect("permissions and biometric availability without a view",
+                    "event " + Protocol.EVENT_PERMISSION + " 0:50 " + Protocol.PERMISSION_NOT_ASKED + " false",
+                    "event " + Protocol.EVENT_PERMISSION + " 0:51 " + Protocol.PERMISSION_NOT_ASKED + " false",
+                    "event " + Protocol.EVENT_PERMISSION + " 0:52 0 false",
+                    "event " + Protocol.EVENT_OVERLAY_PERMISSION + " 0:53 " + Protocol.OVERLAY_GRANTED + " false",
+                    "event " + Protocol.EVENT_OVERLAY_PERMISSION + " 0:54 " + Protocol.OVERLAY_GRANTED + " false",
+                    "event " + Protocol.EVENT_FILES + " 0:55 0 true",
+                    "event " + Protocol.EVENT_BIOMETRIC + " 0:56 " + Protocol.BIOMETRIC_FINGERPRINT + " false",
+                    "event " + Protocol.EVENT_BIOMETRIC + " 0:57 1 false");
+
+            // Activity-requiring one-time requests fail at once with an error/answer when no view is attached.
+            w.serviceItem(0, Protocol.ITEM_BIOMETRIC_AUTHENTICATE, d -> {
+                d.writeInt(60);
+                Protocol.writeString(d, "Unlock");
+                d.writeByte(0);
+            });
+            w.serviceItem(0, Protocol.ITEM_PICK_IMAGES, d -> {
+                d.writeInt(61);
+                d.writeInt(1);
+                d.writeInt(0);
+                d.writeFloat(0);
+                d.writeByte(0);
+            });
+            w.serviceItem(0, Protocol.ITEM_TAKE_PHOTO, d -> {
+                d.writeInt(62);
+                d.writeInt(1);
+                d.writeInt(0);
+                d.writeFloat(0);
+                d.writeByte(0);
+            });
+            w.serviceItem(0, Protocol.ITEM_PICK_FILES, d -> {
+                d.writeInt(63);
+                d.writeInt(1);
+                d.writeInt(0);
+            });
+            w.serviceItem(0, Protocol.ITEM_PICK_DIRECTORIES, d -> {
+                d.writeInt(64);
+                d.writeInt(1);
+            });
+            w.serviceItem(0, Protocol.ITEM_SAVE_FILE, d -> {
+                d.writeInt(65);
+                Protocol.writeString(d, "/tmp/doc.txt");
+                Protocol.writeString(d, "doc.txt");
+                Protocol.writeString(d, "text/plain");
+            });
+            w.serviceItem(0, Protocol.ITEM_SAVE_FILE_PREFLIGHT, d -> {
+                d.writeInt(66);
+                Protocol.writeString(d, "/tmp/doc2.txt");
+                Protocol.writeString(d, "doc2.txt");
+                Protocol.writeString(d, "text/plain");
+            });
+            w.serviceItem(0, Protocol.ITEM_SHARE, d -> {
+                d.writeInt(67);
+                Protocol.writeString(d, "hello");
+                d.writeInt(0);
+            });
+            w.serviceItem(0, Protocol.ITEM_OPEN_URL, d -> {
+                d.writeInt(68);
+                Protocol.writeString(d, "https://example.com");
+            });
+            w.serviceItem(0, Protocol.ITEM_OPEN_FILE, d -> {
+                d.writeInt(69);
+                Protocol.writeString(d, "/tmp/a.pdf");
+                Protocol.writeString(d, "a.pdf");
+                Protocol.writeString(d, "application/pdf");
+            });
+            w.serviceItem(0, Protocol.ITEM_INSTALL_PACKAGE, d -> {
+                d.writeInt(70);
+                Protocol.writeString(d, "/tmp/a.apk");
+                Protocol.writeString(d, "a.apk");
+            });
+            w.serviceItem(0, Protocol.ITEM_INSTALL_SETTINGS, d -> d.writeInt(71));
+            w.serviceItem(0, Protocol.ITEM_AUTH_SESSION, d -> {
+                d.writeInt(72);
+                d.writeByte(Protocol.AUTH_START);
+                Protocol.writeString(d, "myapp");
+                Protocol.writeString(d, "");
+                Protocol.writeString(d, "/cb");
+                d.writeByte(0);
+                Protocol.writeString(d, "");
+            });
+            w.expect("activity-dependent requests fail at once without a view",
+                    "event " + Protocol.EVENT_BIOMETRIC + " 0:60 " + Protocol.BIOMETRIC_UNAVAILABLE + " false",
+                    "event " + Protocol.EVENT_PICK + " 0:61 0 false text=no activity shows the photo picker",
+                    "event " + Protocol.EVENT_PICK + " 0:62 0 false text=no activity shows the camera",
+                    "event " + Protocol.EVENT_FILES + " 0:63 0 false text=no activity shows documents",
+                    "event " + Protocol.EVENT_FILES + " 0:64 0 false text=no activity shows documents",
+                    "event " + Protocol.EVENT_FILES + " 0:65 0 false text=no activity shows documents",
+                    "event " + Protocol.EVENT_FILES + " 0:66 0 false text=no activity shows documents",
+                    "event " + Protocol.EVENT_FILES + " 0:67 0 false text=no activity shows the share sheet",
+                    "event " + Protocol.EVENT_OPEN_URL + " 0:68 0 false",
+                    "event " + Protocol.EVENT_FILES + " 0:69 0 false text=no activity opens files",
+                    "event " + Protocol.EVENT_FILES + " 0:70 0 false text=no activity installs packages",
+                    "event " + Protocol.EVENT_FILES + " 0:71 0 false",
+                    "event " + Protocol.EVENT_AUTH_SESSION + " 0:72 " + Protocol.AUTH_ENDED + " false text=unavailable data=authentication needs a live Activity");
+
+            // SavePhoto / SaveVideo on API 29+ save directly to MediaStore with no view attached.
+            android.os.Build.VERSION.SDK_INT = 34;
+            w.serviceItem(0, Protocol.ITEM_SAVE_PHOTO, d -> {
+                d.writeInt(73);
+                Protocol.writeString(d, "/tmp/pic.jpg");
+                Protocol.writeString(d, "pic.jpg");
+                Protocol.writeString(d, "image/jpeg");
+            });
+            // mediaIO posts back to UI thread asynchronously; wait until the answer arrives.
+            List<String> photoAnswers = new ArrayList<>();
+            for (int i = 0; i < 40 && photoAnswers.isEmpty(); i++) {
+                photoAnswers.addAll(w.answers());
+                if (photoAnswers.isEmpty()) Thread.sleep(25);
+            }
+            check(photoAnswers.equals(Arrays.asList("event " + Protocol.EVENT_FILES + " 0:73 0 true data=content://media/photos/pic.jpg")),
+                    "save photo without a view: " + photoAnswers);
+        }
+    }
+
     /** #7754: a prompt is answered once, though its view detaches, its activity is recreated or goes, or another view attaches meanwhile. */
     private static void promptsAnswerOnceWhateverTheViewsDo() throws Exception {
         Application application = new Application();
@@ -964,16 +1238,44 @@ public final class MultiSurfaceLifecycleCheck {
         w.extended(Protocol.EXT_NOW_PLAYING, d -> d.writeByte(1));
         w.extended(Protocol.EXT_AUDIO_OUTPUT, d -> d.writeByte(1));
         w.extended(Protocol.EXT_CAMERA, d -> d.writeByte(0));
+        w.extended(Protocol.EXT_DISCOVERY, d -> {
+            d.writeInt(0);
+            d.writeInt(1);
+            d.writeByte(Protocol.DISCOVERY_BROWSE);
+            Protocol.writeString(d, "_http._tcp.");
+        });
+        w.extended(Protocol.EXT_AUDIO_OBSERVE, d -> d.writeInt(0));
+        w.serviceItem(0, Protocol.ITEM_SENSOR, d -> {
+            d.writeInt(1);
+            d.writeByte(0);
+            d.writeByte(2);
+        });
+        w.serviceItem(0, Protocol.ITEM_SPEECH, d -> {
+            d.writeInt(1);
+            d.writeByte(Speech.STOP);
+            Protocol.writeString(d, "");
+            d.writeByte(0);
+        });
+        int speakerReleasedBefore = Speaker.released.get();
         w.answers();
-        check(NowPlaying.open.get() == 1 && AudioOutput.open.get() == 1 && w.context.audio.callback != null && application.callbacks != null, "the services did not start");
+        check(NowPlaying.open.get() == 1 && AudioOutput.open.get() == 1
+                && Discovery.open.get() == 1 && Audio.open.get() == 1
+                && Sensors.open.get() == 1 && Speech.open.get() == 1
+                && w.context.audio.callback != null && application.callbacks != null, "the services did not start");
         // A view that leaves takes none of them along.
         w.engine.detachSurface(0, view);
         w.answers();
-        check(NowPlaying.open.get() == 1 && AudioOutput.open.get() == 1, "a service ended with the view");
+        check(NowPlaying.open.get() == 1 && AudioOutput.open.get() == 1
+                && Discovery.open.get() == 1 && Audio.open.get() == 1
+                && Sensors.open.get() == 1 && Speech.open.get() == 1, "a service ended with the view");
         w.close();
         w.engine.services.close();
         Handler.run(() -> {});
-        check(NowPlaying.open.get() == 0 && AudioOutput.open.get() == 0 && w.context.audio.callback == null && application.callbacks == null, "a service outlived its engine");
+        check(NowPlaying.open.get() == 0 && AudioOutput.open.get() == 0
+                && Discovery.open.get() == 0 && Audio.open.get() == 0
+                && Sensors.open.get() == 0 && Speech.open.get() == 0
+                && Speaker.released.get() > speakerReleasedBefore
+                && w.context.audio.callback == null && application.callbacks == null, "a service outlived its engine");
         check(w.engine.services.message(Protocol.EXTENDED, new byte[] {Protocol.EXT_NOW_PLAYING, 1})
                 && w.engine.services.message(Protocol.EXTENDED, new byte[] {Protocol.EXT_AUDIO_OUTPUT, 1}), "a late message went elsewhere");
         w.answered(CameraStream.PERMISSION_REQUEST, Services.CAMERA_PERMISSION);

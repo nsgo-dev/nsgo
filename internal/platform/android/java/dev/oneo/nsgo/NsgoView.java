@@ -34,8 +34,6 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.text.LineBreakConfig;
-import android.hardware.biometrics.BiometricPrompt;
-import android.hardware.biometrics.BiometricManager;
 import android.hardware.display.DisplayManager;
 import android.media.AudioManager;
 import android.net.LocalSocket;
@@ -190,9 +188,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      * The first view, which the engine serves, for an overlay's view: null for the first view itself. The first view receives every message and hands an overlay's batches and images on to its view, whose events name its surface.
      */
     private final NsgoView primary;
-    // The first view owns the engine's sounds and players, including its overlays'.
-    private Audio audio;
-    // The first view owns the app's MediaSession for Now Playing.
     /** Billing bridge registered before this view creates or attaches to an NsgoEngine. */
     private NsgoBillingBridge pendingBillingBridge;
     /** The surface this view shows: 0 for the primary surface, 1..SURFACE_CLIENT_BASE-1 for Go overlays, or >= SURFACE_CLIENT_BASE for independent attached surfaces. */
@@ -300,9 +295,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private boolean startHeld;
     private final Runnable startUnheld = this::releaseStart;
     private static final long FOLDS_WAIT_MS = 300, FOLDS_WAIT_LONGEST_MS = 3000;
-    private final Discovery discovery;
-    private Sensors sensors;
-    private Permissions systemPermissions;
     private Gamepads gamepads;
     private boolean ownsEngine;
     /** Set by NsgoActivity for standalone apps so startup serializes against any prior engine on the same data directory. */
@@ -714,12 +706,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             host = new Host(this);
             downloads = new Downloads(this::write);
             overlays = new Overlays(this);
-            discovery = new Discovery(context.getApplicationContext(), ui, this::write);
         } else {
             host = first.host;
             downloads = first.downloads;
             overlays = null;
-            discovery = first.discovery;
             engine = first.engine;
         }
         density = context.getResources().getDisplayMetrics().density;
@@ -1092,8 +1082,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         } else {
             if (frameWanted || !moving.isEmpty() || !ghosts.isEmpty() || measuring) startTicking();
             environment();
-            Audio shared = (primary == null ? this : primary).audio;
-            if (shared != null) shared.refreshOtherAudio();
+            if (engine != null) engine.services.refreshOtherAudio();
         }
     }
 
@@ -1156,8 +1145,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     private void pauseAudio() {
-        Audio shared = (primary == null ? this : primary).audio;
-        if (shared != null) shared.pauseSurface(surface);
+        if (engine != null) engine.services.pauseAudio(surface);
     }
 
     /** Whether this view's audio players keep playing, and may start, while it is hidden or out of its window: the host allowed it, or the app publishes Now Playing through the runtime's mediaPlayback service. */
@@ -1897,7 +1885,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     /** Whether an overlay or a foreground service keeps the app's process running without an activity. */
     private boolean keeps() {
-        return (overlays != null && overlays.any()) || (sensors != null && sensors.hasBackground())
+        return (overlays != null && overlays.any()) || (engine != null && engine.services.hasBackgroundSensors())
                 || RecordingService.active(engine) || VoiceSession.active(engine) || DataSyncService.active(engine)
                 || MediaPlaybackService.publishes(engine);
     }
@@ -1952,6 +1940,32 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     @Override
+    public void onSensorBackgroundEnded() {
+        ui.post(this::keeperEnded);
+    }
+
+    @Override
+    public boolean isAudioPlaybackAllowed() {
+        boolean background = attached ? audioInBackground() : keptOffScreen && MediaPlaybackService.publishes(engine);
+        return isVisibleInWindow() || background;
+    }
+
+    @Override
+    public boolean handleViewRequest(int targetSurface, int itemKind, byte[] itemBody) {
+        if (hostStopped) return false;
+        NsgoView view = targetSurface == surface ? this : (overlays != null ? overlays.view(targetSurface) : null);
+        if (view == null) return false;
+        DataInputStream in = new DataInputStream(new ByteArrayInputStream(itemBody));
+        try {
+            view.applyViewRequest(itemKind, in);
+            return true;
+        } catch (IOException e) {
+            Log.w(TAG, "invalid view request " + itemKind + " from app", e);
+            return true;
+        }
+    }
+
+    @Override
     public Activity currentActivity() {
         return activity();
     }
@@ -1983,7 +1997,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      * Lets go of what serves the app's process once it ends or the view stops, on the UI thread: the decoders, back and the native components, as an ended app sends no deletes. It runs again harmlessly.
      */
     private void release() {
-        if (audio != null) { audio.close(); audio = null; }
         AuthSession.dispose(this);
         hardwareKeys.cancel();
         viewDrag.cancel();
@@ -1993,9 +2006,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             perfPanel = null;
         }
         clearDisplayHolds();
-        Speech.releaseView(this);
-        if (sensors != null) { sensors.close(); sensors = null; }
-        if (systemPermissions != null) systemPermissions.clear();
         canvasImages.close();
         decoder.shutdownNow();
         files.shutdownNow();
@@ -2010,7 +2020,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         unregisterBack();
         // Overlays are the system's windows, not the activity's: nothing else removes them as the process ends, and they would stay above every app, frozen, with the service's notification.
         if (overlays != null) overlays.closeAll();
-        discovery.closeSurface(surface);
         stopTicking();
         stopAnimatorDeadline();
         closeSharedBackdrops();
@@ -2028,7 +2037,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      * Lets go of an overlay's view as its window closes, on the UI thread: its decoders and every node's web view, video and native component, as a closed tree deletes none of its views.
      */
     void releaseOverlay() {
-        discovery.closeSurface(surface);
+        if (engine != null) engine.services.closeSurface(surface);
         removeCallbacks(hoverRefresh);
         hoverRefreshPending = false;
         mouse.reset();
@@ -2039,7 +2048,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         gestureRects = Collections.emptyList();
         updateGestureRects();
         clearDisplayHolds();
-        if (primary.audio != null) primary.audio.closeSurface(surface);
         canvasImages.close();
         decoder.shutdownNow();
         files.shutdownNow();
@@ -2303,20 +2311,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 }
                 break;
             }
-            case Protocol.EXT_DISCOVERY: {
-                int to = message.readInt();
-                ui.post(() -> {
-                    if (to == surface || (overlays != null && overlays.view(to) != null)) discovery.request(to, message);
-                });
-                break;
-            }
-            case Protocol.EXT_AUDIO_FILE: {
-                int from = message.readInt(), id = message.readInt();
-                String path = Protocol.readString(message);
-                String code = Protocol.readString(message), reason = Protocol.readString(message);
-                ui.post(() -> { if (audio != null) audio.file(from, id, path, code, reason); });
-                break;
-            }
             case Protocol.EXT_ASSET_READ: {
                 long id = message.readLong();
                 String path = Protocol.readString(message);
@@ -2379,15 +2373,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     trimIdleSharedBackdrops();
                 });
                 break;
-            case Protocol.EXT_AUDIO_OBSERVE: {
-                int from = message.readInt();
-                ui.post(() -> {
-                    if (hostStopped) return;
-                    if (audio == null) audio = new Audio(getContext(), this::write);
-                    audio.observe(from);
-                });
-                break;
-            }
             case Protocol.EXT_PURCHASE: {
                 byte[] copy = Arrays.copyOfRange(payload, 1, payload.length);
                 ui.post(() -> {
@@ -2930,22 +2915,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      * Hears the activity's permission prompts: the camera's, which a photo waits for, the notifications', the system permissions' and the microphone's, which a recording waits for. A host's activity passes its own here.
      */
     public void permissionResult(int request, String[] permissions, int[] results) {
-        if (engine != null && engine.services.permissionResult(request, permissions)) return;
-        if (request == Permissions.PERMISSION_REQUEST) {
-            if (systemPermissions != null) systemPermissions.permissionResult(permissions, results);
-            return;
-        }
+        if (engine != null && engine.services.permissionResult(request, permissions, results)) return;
         if (request == MEDIA_PERMISSION_REQUEST) {
             boolean allowed = results.length > 0;
             for (int r : results) allowed &= r == android.content.pm.PackageManager.PERMISSION_GRANTED;
             java.util.List<java.util.function.Consumer<Boolean>> answered = new java.util.ArrayList<>(mediaAsks);
             mediaAsks.clear();
             for (java.util.function.Consumer<Boolean> a : answered) a.accept(allowed);
-            return;
-        }
-        if (request == Sensors.PERMISSION_REQUEST) { if (sensors != null) sensors.permissionResult(); return; }
-        if (request == Speech.PERMISSION_REQUEST) {
-            Speech.permissionResult(this, results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
             return;
         }
         if (request == Scanner.PERMISSION_REQUEST) {
@@ -3305,24 +3281,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         decoder.execute(task);
     }
 
-    /** Answers ITEM_SPEAK count of this view's tree: an utterance's end, stopped or with error, one of driver's Speak errors, or the voices as JSON. */
-    void answerSpeak(long count, boolean stopped, String error, String voices) {
-        event(Protocol.EVENT_SPEAK, 0, count, 0, 0, error, 0, 0, stopped ? 1 : 0, 0, 0, 0, 0, null, 0, 0, false, voices, false);
-    }
-
-    /** Reports speech session count of this view's tree: its phase (Speech.STARTED, RESULT or ENDED), transcript text, finality and error. */
-    void answerSpeech(long count, int phase, String text, boolean finalResult, String error) {
-        event(Protocol.EVENT_SPEECH, 0, count, 0, 0, text, 0, 0, phase, 0, 0, 0, 0, null, 0, 0, false, error, finalResult);
-    }
-
     /** Answers ITEM_OVERLAY_PERMISSION count of this view's tree with permission, an OVERLAY_* of Protocol's. */
     void answerOverlayPermission(long count, int permission) {
         event(Protocol.EVENT_OVERLAY_PERMISSION, 0, count, 0, 0, "", 0, 0, permission);
-    }
-
-    /** Answers ITEM_PERMISSION count of this view's tree with status (PERMISSION_*) or whether settings opened. */
-    void answerSystemPermission(long count, int status, boolean opened) {
-        event(Protocol.EVENT_PERMISSION, 0, count, 0, 0, "", 0, 0, status, 0, 0, 0, 0, null, 0, 0, false, "", opened);
     }
 
     /** Draws the canvases and shaders again, as an image they draw arrived. */
@@ -6195,11 +6156,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             case Protocol.ITEM_HAPTIC_PATTERN:
                 hapticPatterns.apply(in, getWindowVisibility() == View.VISIBLE);
                 break;
-            case Protocol.ITEM_SENSOR: {
-                if (sensors == null) sensors = new Sensors(getContext(), this::activity, engine, this::keeperEnded);
-                sensors.handle(in);
+            case Protocol.ITEM_SENSOR:
+                engine.services.sensorCommand(in);
                 break;
-            }
             // Only a Go process without FEAT_PROCESS_SERVICES sends notifications in a batch.
             case Protocol.ITEM_NOTIFICATION_PERMISSION:
                 engine.services.notificationPermission(surface, in.readInt(), in.readUnsignedByte() != 0);
@@ -6216,8 +6175,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             case Protocol.ITEM_BIOMETRIC_AVAILABILITY: {
                 long count = in.readInt() & 0xffffffffL;
                 boolean deviceCredential = Protocol.flag(in.readUnsignedByte(), 0);
-                int result = deviceCredential ? (deviceCredentialAvailable() ? 1 : 0) : biometricAvailability();
-                event(Protocol.EVENT_BIOMETRIC, 0, count, 0, 0, "", 0, 0, result);
+                engine.services.biometricAvailability(surface, count, deviceCredential);
                 break;
             }
             case Protocol.ITEM_ORIENTATION:
@@ -6229,7 +6187,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 int command = in.readUnsignedByte();
                 String lang = Protocol.readString(in);
                 boolean interim = Protocol.flag(in.readUnsignedByte(), 0);
-                Speech.handle(this, count, command, lang, interim);
+                engine.services.speechCommand(surface, count, command, lang, interim);
                 break;
             }
             case Protocol.ITEM_SPEAK: {
@@ -6237,16 +6195,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 int command = in.readUnsignedByte();
                 String text = Protocol.readString(in), lang = Protocol.readString(in), voice = Protocol.readString(in);
                 float rate = in.readFloat(), pitch = in.readFloat();
-                Speaker.handle(this, count, command, text, lang, voice, rate, pitch);
+                engine.services.speakCommand(surface, count, command, text, lang, voice, rate, pitch);
                 break;
             }
             case Protocol.ITEM_AUDIO: {
-                NsgoView first = primary == null ? this : primary;
-                if (first.audio == null) first.audio = new Audio(first.getContext(), first::write);
-                // A view kept off screen plays only audio published through the mediaPlayback service.
-                boolean background = attached ? audioInBackground() : keptOffScreen && MediaPlaybackService.publishes(engine);
-                first.audio.command(surface, isVisibleInWindow() || background, engine != null && engine.hasFeature(Protocol.FEAT_SOUND_REGION),
-                        engine != null && engine.hasFeature(Protocol.FEAT_AUDIO_MICROS), in);
+                engine.services.audioCommand(surface, isAudioPlaybackAllowed(), in);
                 break;
             }
             case Protocol.ITEM_AUTH_SESSION: {
@@ -6257,7 +6210,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 long count = in.readInt() & 0xffffffffL;
                 String reason = Protocol.readString(in);
                 boolean allowDeviceCredential = Protocol.flag(in.readUnsignedByte(), 0);
-                authenticateBiometric(count, reason, allowDeviceCredential);
+                engine.services.biometricAuthenticate(surface, count, reason, allowDeviceCredential);
                 break;
             }
             case Protocol.ITEM_PICK_IMAGES: {
@@ -6569,8 +6522,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 long count = in.readInt() & 0xffffffffL;
                 int command = in.readUnsignedByte();
                 String name = Protocol.readString(in);
-                (primary != null ? primary : this).systemPermissions().handle(count, command, name,
-                        this::answerSystemPermission);
+                engine.services.permissionCommand(surface, count, command, name);
                 break;
             }
             case Protocol.ITEM_MENU:
@@ -7839,117 +7791,72 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         performHapticFeedback(feedback);
     }
 
-    /** Returns the enrolled biometric kind, without showing a prompt. */
-    private int biometricAvailability() {
-        if (Build.VERSION.SDK_INT < 28
-                || getContext().checkSelfPermission("android.permission.USE_BIOMETRIC") != PackageManager.PERMISSION_GRANTED) {
-            return Protocol.BIOMETRIC_NONE;
-        }
-        PackageManager pm = getContext().getPackageManager();
-        if (Build.VERSION.SDK_INT >= 29) {
-            BiometricManager manager = (BiometricManager) getContext().getSystemService(Context.BIOMETRIC_SERVICE);
-            if (manager == null) return Protocol.BIOMETRIC_NONE;
-            int state = Build.VERSION.SDK_INT >= 30
-                    ? manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-                    : manager.canAuthenticate();
-            if (state != BiometricManager.BIOMETRIC_SUCCESS) return Protocol.BIOMETRIC_NONE;
-            // canAuthenticate does not say which kind is enrolled and FEATURE_FACE only says the hardware is there, so an enrolled fingerprint answers first; face is the best guess for a device with face hardware and no fingerprint enrolled.
-            boolean fingerprint = pm.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT);
-            if (fingerprint && hasEnrolledFingerprints()) return Protocol.BIOMETRIC_FINGERPRINT;
-            if (pm.hasSystemFeature(PackageManager.FEATURE_FACE)) return Protocol.BIOMETRIC_FACE;
-            return fingerprint ? Protocol.BIOMETRIC_FINGERPRINT : Protocol.BIOMETRIC_NONE;
-        }
-        if (!pm.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)) return Protocol.BIOMETRIC_NONE;
-        return hasEnrolledFingerprints() ? Protocol.BIOMETRIC_FINGERPRINT : Protocol.BIOMETRIC_NONE;
-    }
-
-    /** Says whether the device has a fingerprint enrolled, which FingerprintManager answers for USE_BIOMETRIC too. */
-    private boolean hasEnrolledFingerprints() {
-        android.hardware.fingerprint.FingerprintManager manager =
-                (android.hardware.fingerprint.FingerprintManager) getContext().getSystemService(Context.FINGERPRINT_SERVICE);
-        try {
-            return manager != null && manager.isHardwareDetected() && manager.hasEnrolledFingerprints();
-        } catch (SecurityException e) {
-            return false;
-        }
-    }
-
-    /** Returns whether a device credential (PIN, pattern, or password) is configured and usable with BiometricPrompt. */
-    private boolean deviceCredentialAvailable() {
-        if (Build.VERSION.SDK_INT < 29
-                || getContext().checkSelfPermission("android.permission.USE_BIOMETRIC") != PackageManager.PERMISSION_GRANTED) {
-            return false;
-        }
-        android.app.KeyguardManager km =
-                (android.app.KeyguardManager) getContext().getSystemService(Context.KEYGUARD_SERVICE);
-        return km != null && km.isDeviceSecure();
-    }
-
-    /**
-     * Shows Android's biometric prompt and reports its result once: success, a cancel by the user, the
-     * system or the prompt's button, locked out after too many failed attempts, unavailable when the
-     * hardware or enrolment stops it, else a failure. When allowDeviceCredential is true on API 30+,
-     * BIOMETRIC_STRONG | DEVICE_CREDENTIAL is enabled (omitting the negative button as required by
-     * BiometricPrompt); on API 29, setDeviceCredentialAllowed(true) is used. The framework calls only
-     * the button's listener when the user presses it, not onAuthenticationError, so the listener
-     * answers too.
-     */
-    @SuppressWarnings("deprecation")
-    private void authenticateBiometric(long count, String reason, boolean allowDeviceCredential) {
-        Activity activity = activity();
-        boolean canUseCredential = allowDeviceCredential && deviceCredentialAvailable();
-        boolean canUseBiometric = biometricAvailability() != Protocol.BIOMETRIC_NONE;
-        if (activity == null || (!canUseBiometric && !canUseCredential)) {
-            event(Protocol.EVENT_BIOMETRIC, 0, count, 0, 0, "", 0, 0, Protocol.BIOMETRIC_UNAVAILABLE);
-            return;
-        }
-        java.util.concurrent.Executor main = getContext().getMainExecutor();
-        java.util.concurrent.atomic.AtomicBoolean answered = new java.util.concurrent.atomic.AtomicBoolean();
-        java.util.function.IntConsumer answer = result -> {
-            if (answered.compareAndSet(false, true)) {
-                event(Protocol.EVENT_BIOMETRIC, 0, count, 0, 0, "", 0, 0, result);
+    /** Handles an activity-scoped one-time request dispatched from ProcessServices on the UI thread. */
+    private void applyViewRequest(int kind, DataInputStream in) throws IOException {
+        switch (kind) {
+            case Protocol.ITEM_PICK_IMAGES: {
+                Services.Pick p = new Services.Pick(in.readInt() & 0xffffffffL, in.readInt(), in.readInt(), in.readFloat(),
+                        Protocol.flag(in.readUnsignedByte(), 0));
+                if (pick != null) answerPick(pick, "");
+                Activity activity = activity();
+                if (activity != null && Services.startPick(activity, p)) pick = p;
+                else answerPick(p, "");
+                break;
             }
-        };
-        BiometricPrompt.AuthenticationCallback callback = new BiometricPrompt.AuthenticationCallback() {
-            @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
-                answer.accept(Protocol.BIOMETRIC_SUCCESS);
+            case Protocol.ITEM_TAKE_PHOTO: {
+                long count = in.readInt() & 0xffffffffL;
+                int limit = in.readInt(), maxDimension = in.readInt();
+                float quality = in.readFloat();
+                in.readUnsignedByte();
+                takePhoto(new Services.Pick(count, limit, maxDimension, quality > 0 ? quality : 0.9f, false));
+                break;
             }
-            @Override public void onAuthenticationError(int errorCode, CharSequence message) {
-                switch (errorCode) {
-                    case BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED:
-                    case BiometricPrompt.BIOMETRIC_ERROR_CANCELED:
-                    case 13: // ERROR_NEGATIVE_BUTTON, as androidx numbers it
-                        answer.accept(Protocol.BIOMETRIC_CANCELLED);
-                        break;
-                    case BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT:
-                    case BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT_PERMANENT:
-                        answer.accept(Protocol.BIOMETRIC_LOCKED_OUT);
-                        break;
-                    case BiometricPrompt.BIOMETRIC_ERROR_HW_UNAVAILABLE:
-                    case BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS:
-                    case BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT:
-                    case BiometricPrompt.BIOMETRIC_ERROR_NO_DEVICE_CREDENTIAL:
-                        answer.accept(Protocol.BIOMETRIC_UNAVAILABLE);
-                        break;
-                    default:
-                        answer.accept(Protocol.BIOMETRIC_FAILURE);
+            case Protocol.ITEM_PICK_FILES: {
+                long count = in.readInt() & 0xffffffffL;
+                int limit = in.readInt();
+                String[] types = new String[in.readInt()];
+                for (int i = 0; i < types.length; i++) types[i] = Protocol.readString(in);
+                startDocuments(new Services.Documents(count, limit, null, false), a -> Services.startFiles(a, limit, types));
+                break;
+            }
+            case Protocol.ITEM_PICK_DIRECTORIES: {
+                long count = in.readInt() & 0xffffffffL;
+                int flags = in.readInt();
+                boolean persist = (flags & Protocol.PICK_DIR_PERSIST) != 0, write = (flags & Protocol.PICK_DIR_WRITE) != 0;
+                startDocuments(new Services.Documents(count, 1, null, true, persist, write), a -> Services.startFolder(a, persist, write));
+                break;
+            }
+            case Protocol.ITEM_SAVE_FILE:
+            case Protocol.ITEM_SAVE_FILE_PREFLIGHT: {
+                long count = in.readInt() & 0xffffffffL;
+                String from = Protocol.readString(in), name = Protocol.readString(in), mime = Protocol.readString(in);
+                if (!from.isEmpty()) {
+                    if (kind == Protocol.ITEM_SAVE_FILE_PREFLIGHT) {
+                        startDocuments(new Services.Documents(count, 1, from, false, name, mime), Services::startFolder);
+                    } else {
+                        startDocuments(new Services.Documents(count, 1, from, false), a -> Services.startSave(a, name, mime));
+                    }
                 }
+                break;
             }
-        };
-        BiometricPrompt.Builder builder = new BiometricPrompt.Builder(activity)
-                .setTitle(getContext().getApplicationInfo().loadLabel(getContext().getPackageManager()))
-                .setDescription(reason);
-        if (canUseCredential && Build.VERSION.SDK_INT >= 30) {
-            builder.setAllowedAuthenticators(
-                    BiometricManager.Authenticators.BIOMETRIC_STRONG
-                    | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
-        } else if (canUseCredential && Build.VERSION.SDK_INT >= 29) {
-            builder.setDeviceCredentialAllowed(true);
-        } else {
-            builder.setNegativeButton(getContext().getString(android.R.string.cancel), main,
-                    (dialog, which) -> answer.accept(Protocol.BIOMETRIC_CANCELLED));
+            case Protocol.ITEM_SAVE_PREFLIGHT_ANSWER: {
+                long count = in.readInt() & 0xffffffffL;
+                boolean approved = (in.readUnsignedByte() & 1) != 0;
+                answerSavePreflight(count, approved, Protocol.readString(in));
+                break;
+            }
+            case Protocol.ITEM_AUTH_SESSION:
+                AuthSession.read(this, in);
+                break;
+            case Protocol.ITEM_OVERLAY_PERMISSION: {
+                long count = in.readInt() & 0xffffffffL;
+                boolean ask = in.readUnsignedByte() != 0;
+                (primary != null ? primary : this).overlays.permission(this, count, ask);
+                break;
+            }
+            default:
+                Log.w(TAG, "unexpected view request " + kind);
         }
-        builder.build().authenticate(new CancellationSignal(), main, callback);
     }
 
     /** The web pages waiting for the microphone's and the camera's prompt, which one request answers. */
@@ -7977,74 +7884,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
         mediaAsks.add(answer);
         activity.requestPermissions(permissions, MEDIA_PERMISSION_REQUEST);
-    }
-
-    /** Lazily creates the primary view's system permission controller. */
-    private Permissions systemPermissions() {
-        if (systemPermissions == null) {
-            systemPermissions = new Permissions(new Permissions.Host() {
-                @Override public int sdkInt() {
-                    return Build.VERSION.SDK_INT;
-                }
-
-                @Override public boolean granted(String permission) {
-                    return getContext().checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
-                }
-
-                @Override public boolean declared(String permission) {
-                    try {
-                        String[] requested = getContext().getPackageManager()
-                                .getPackageInfo(getContext().getPackageName(), PackageManager.GET_PERMISSIONS)
-                                .requestedPermissions;
-                        return requested != null && java.util.Arrays.asList(requested).contains(permission);
-                    } catch (PackageManager.NameNotFoundException e) {
-                        return false;
-                    }
-                }
-
-                @Override public boolean asked(String key) {
-                    return getContext().getSharedPreferences(Permissions.PREFS, Context.MODE_PRIVATE)
-                            .getBoolean(key, false);
-                }
-
-                @Override public void markAsked(String key) {
-                    getContext().getSharedPreferences(Permissions.PREFS, Context.MODE_PRIVATE)
-                            .edit().putBoolean(key, true).apply();
-                }
-
-                @Override public boolean request(String[] permissions) {
-                    Activity activity = activity();
-                    if (activity == null) return false;
-                    try {
-                        activity.requestPermissions(permissions, Permissions.PERMISSION_REQUEST);
-                        return true;
-                    } catch (RuntimeException e) {
-                        Log.w(TAG, "requestPermissions failed", e);
-                        return false;
-                    }
-                }
-
-                @Override public boolean openSettings() {
-                    Activity activity = activity();
-                    Context context = activity != null ? activity : getContext();
-                    Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            android.net.Uri.fromParts("package", context.getPackageName(), null));
-                    if (activity == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    try {
-                        context.startActivity(intent);
-                        return true;
-                    } catch (RuntimeException e) {
-                        Log.w(TAG, "the permission's setting does not open", e);
-                        return false;
-                    }
-                }
-
-                @Override public void warn(String message) {
-                    Log.w(TAG, message);
-                }
-            });
-        }
-        return systemPermissions;
     }
 
     /**

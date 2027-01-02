@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
 	"fmt"
 	"image"
 	"os"
@@ -39,6 +40,40 @@ var steps = map[string][]step{
 			cx.RequestNotificationPermission(func(p core.NotificationPermission) { answer(p.String()) })
 		})},
 		{"notification", notification(core.Notification{ID: "refused", Title: "Refused"})},
+		{"camera permission", ui(func(cx *core.Scope, answer func(string)) {
+			cx.PermissionStatus(core.PermissionCamera, func(s core.PermissionStatus) { answer(s.String()) })
+		})},
+		{"ask camera", ui(func(cx *core.Scope, answer func(string)) {
+			cx.RequestPermission(core.PermissionCamera, func(s core.PermissionStatus) { answer(s.String()) })
+		})},
+		{"motion permission", ui(func(cx *core.Scope, answer func(string)) {
+			cx.PermissionStatus(core.PermissionMotion, func(s core.PermissionStatus) { answer(s.String()) })
+		})},
+		{"biometric availability", ui(func(cx *core.Scope, answer func(string)) {
+			cx.BiometricAvailability(func(k core.BiometricKind) { answer(fmt.Sprintf("kind %d", k)) })
+		})},
+		{"biometric auth", ui(func(cx *core.Scope, answer func(string)) {
+			cx.AuthenticateBiometric("Unlock", func(r core.BiometricResult) { answer(fmt.Sprintf("result %d", r)) })
+		})},
+		{"open url", ui(func(cx *core.Scope, answer func(string)) {
+			cx.OpenURL("https://example.com", func(opened bool) { answer(fmt.Sprintf("opened %v", opened)) })
+		})},
+		{"pick images", ui(func(cx *core.Scope, answer func(string)) {
+			cx.PickImages(core.PickOptions{}, func(files []core.PickedFile) { answer(fmt.Sprintf("picked %d", len(files))) })
+		})},
+		{"pick files", ui(func(cx *core.Scope, answer func(string)) {
+			cx.PickFiles(core.PickFilesOptions{}, func(_ []core.File, err error) { answer(result(err, "picked")) })
+		})},
+		{"save file", ui(func(cx *core.Scope, answer func(string)) {
+			cx.SaveFile(core.SaveOptions{Name: "a.txt", Data: []byte("hi")}, func(saved bool, _ string, err error) {
+				answer(result(err, fmt.Sprintf("saved %v", saved)))
+			})
+		})},
+		{"share", ui(func(cx *core.Scope, answer func(string)) {
+			cx.Share(core.ShareOptions{Text: "hi"}, func(shared bool, err error) {
+				answer(result(err, fmt.Sprintf("shared %v", shared)))
+			})
+		})},
 	},
 	"granted": {
 		{"video frame", func(cx *core.Scope, answer func(string)) {
@@ -61,6 +96,13 @@ var steps = map[string][]step{
 			camera.Devices(cx, func(_ []camera.Device, err error) { answer(result(err, "listed")) })
 		})},
 		{"audio output", output},
+		{"audio player", player},
+		{"camera permission", ui(func(cx *core.Scope, answer func(string)) {
+			cx.PermissionStatus(core.PermissionCamera, func(s core.PermissionStatus) { answer(s.String()) })
+		})},
+		{"voices", ui(func(cx *core.Scope, answer func(string)) {
+			cx.Voices("", func(v []core.VoiceInfo) { answer(fmt.Sprintf("voices %d", len(v))) })
+		})},
 		{"game services", ui(func(cx *core.Scope, answer func(string)) {
 			gameservices.Authenticate(cx, func(_ gameservices.Player, err error) { answer(result(err, "signed in")) })
 		})},
@@ -197,4 +239,61 @@ func output(cx *core.Scope, answer func(string)) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+}
+
+// player plays a short silent WAV through audio.Player without an attached view.
+func player(cx *core.Scope, answer func(string)) {
+	done := make(chan string, 1)
+	finish := func(s string) {
+		select {
+		case done <- s:
+		default:
+		}
+	}
+	var p *audio.Player
+	cx.Post(func() {
+		p = audio.NewPlayer(cx, audio.Source{Data: silentWAV(300 * time.Millisecond)}, audio.PlayerOptions{
+			ProgressInterval: 50 * time.Millisecond,
+			OnProgress: func(pos, _ time.Duration) {
+				if pos > 0 {
+					finish("played")
+				}
+			},
+			OnEnd:   func() { finish("played") },
+			OnError: func(err error) { finish(result(err, "played")) },
+		})
+		p.Play(func(err error) {
+			if err != nil {
+				finish(result(err, "played"))
+			}
+		})
+	})
+	res := <-done
+	cx.Post(func() {
+		if p != nil {
+			p.Close()
+		}
+	})
+	answer(res)
+}
+
+func silentWAV(d time.Duration) []byte {
+	const rate = 16000
+	samples := int(d * rate / time.Second)
+	dataSize := samples * 2
+	buf := make([]byte, 44+dataSize)
+	copy(buf[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(buf[4:8], uint32(36+dataSize))
+	copy(buf[8:12], "WAVE")
+	copy(buf[12:16], "fmt ")
+	binary.LittleEndian.PutUint32(buf[16:20], 16)
+	binary.LittleEndian.PutUint16(buf[20:22], 1)
+	binary.LittleEndian.PutUint16(buf[22:24], 1)
+	binary.LittleEndian.PutUint32(buf[24:28], rate)
+	binary.LittleEndian.PutUint32(buf[28:32], rate*2)
+	binary.LittleEndian.PutUint16(buf[32:34], 2)
+	binary.LittleEndian.PutUint16(buf[34:36], 16)
+	copy(buf[36:40], "data")
+	binary.LittleEndian.PutUint32(buf[40:44], uint32(dataSize))
+	return buf
 }

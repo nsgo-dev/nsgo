@@ -115,3 +115,81 @@ func TestNetworkChangeReachesEverySurface(t *testing.T) {
 		t.Error("an unknown network is known")
 	}
 }
+
+// TestMountSendsProcessRequestsWithoutAView routes audio, sensors, speech, speaking, permissions, biometrics, pickers, saving, sharing and opening a URL through extServiceItem when featProcessRequests is negotiated, and keeps them in the control batch for older runtimes (#7796).
+func TestMountSendsProcessRequestsWithoutAView(t *testing.T) {
+	items := []driver.MountItem{
+		{Kind: driver.ItemAudio, Count: 1, Payload: &driver.AudioRequest{Command: driver.AudioPause}},
+		{Kind: driver.ItemSensor, Count: 2, Payload: &driver.SensorRequest{Kind: driver.SensorMotion, Command: driver.SensorReadPermission}},
+		{Kind: driver.ItemSpeech, Count: 3, Payload: &driver.SpeechRequest{Command: driver.SpeechStart, Lang: "en-US"}},
+		{Kind: driver.ItemSpeak, Count: 4, Payload: &driver.SpeakRequest{Command: driver.SpeakVoices}},
+		{Kind: driver.ItemPermission, Count: 5, Payload: &driver.PermissionRequest{Command: driver.PermissionCheck, Name: driver.PermissionCamera}},
+		{Kind: driver.ItemBiometricAvailability, Count: 6},
+		{Kind: driver.ItemBiometricAuthenticate, Count: 7, Value: "Unlock"},
+		{Kind: driver.ItemOpenURL, Count: 8, Value: "https://example.com"},
+		{Kind: driver.ItemPickImages, Count: 9, Payload: &driver.PickRequest{Limit: 1}},
+		{Kind: driver.ItemPickFiles, Count: 10, Payload: &driver.FilesRequest{Limit: 1}},
+		{Kind: driver.ItemSaveFile, Count: 11, Payload: &driver.SaveRequest{Path: "/tmp/a.txt", Name: "a.txt", MIME: "text/plain"}},
+		{Kind: driver.ItemShare, Count: 12, Payload: &driver.ShareRequest{Text: "hi"}},
+	}
+	for _, negotiated := range []bool{true, false} {
+		pipe, err := os.Create(filepath.Join(t.TempDir(), "messages"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := surface{out: pipe, main: treeView{id: 7, defaultsSent: true}}
+		s.EnableSensors()
+		s.main.detached.Store(true)
+		s.extendedMessages.Store(true)
+		if negotiated {
+			s.protocolFeatures.Store(featProcessRequests)
+		}
+		if err := s.mount(&s.main, &driver.MountBatch{Root: 1, Items: items}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pipe.Seek(0, io.SeekStart); err != nil {
+			t.Fatal(err)
+		}
+		var got []driver.ItemKind
+		batchItems := 0
+		for wire := bufio.NewReader(pipe); ; {
+			kind, payload, err := readMessage(wire)
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := reader{buf: payload}
+			switch kind {
+			case msgExtended:
+				if r.byte() == extServiceItem {
+					if surf := r.u32(); surf != 7 {
+						t.Errorf("negotiated %t: extServiceItem surface = %d, want 7", negotiated, surf)
+					}
+					got = append(got, driver.ItemKind(r.byte()))
+				}
+			case msgBatch:
+				r.u32()
+				if root := r.u32(); root != 0 {
+					t.Errorf("negotiated %t: detached batch root = %d, want 0", negotiated, root)
+				}
+				r.byte()
+				r.byte()
+				batchItems += int(r.u32())
+			}
+		}
+		pipe.Close()
+		var want []driver.ItemKind
+		wantBatch := len(items)
+		if negotiated {
+			for _, it := range items {
+				want = append(want, wireServiceItemKind(&it))
+			}
+			wantBatch = 0
+		}
+		if !slices.Equal(got, want) || batchItems != wantBatch {
+			t.Errorf("negotiated %t: extServiceItem kinds %v and %d batch items, want %v and %d", negotiated, got, batchItems, want, wantBatch)
+		}
+	}
+}

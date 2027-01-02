@@ -119,6 +119,8 @@ func TestJavaHandshakeConstantsMatchGo(t *testing.T) {
 	checkBit("FEAT_VIEW_DRAG_REPLY", featViewDragReply)
 	checkBit("FEAT_DRAG_FILES", featDragFiles)
 	checkBit("FEAT_PROCESS_SERVICES", featProcessServices)
+	checkBit("FEAT_PROCESS_REQUESTS", featProcessRequests)
+	checkInt("EXT_SERVICE_ITEM", 38)
 	checkInt("NOTIFICATION_PERMISSION", uint32(notificationPermission))
 	checkInt("NOTIFICATION_ASK", uint32(notificationAsk))
 	checkInt("NOTIFICATION_CLOSE", uint32(notificationClose))
@@ -439,6 +441,7 @@ func TestAndroidHandshakeAndMultiSurfaceLifecycle(t *testing.T) {
 		"java/dev/oneo/nsgo/ViewAttachment.java",
 		"java/dev/oneo/nsgo/NativeStateStore.java",
 		"java/dev/oneo/nsgo/PermissionPrompts.java",
+		"java/dev/oneo/nsgo/Permissions.java",
 		"java/dev/oneo/nsgo/ProcessServices.java",
 	}
 	if err := filepath.WalkDir("testdata/pipe", func(path string, entry fs.DirEntry, err error) error {

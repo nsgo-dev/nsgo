@@ -57,6 +57,11 @@ final class PermissionPrompts {
         settle(request, true);
     }
 
+    /** Hears the prompt under request answered, reporting whether the user gave an answer (false when interrupted). */
+    void result(int request, boolean answered) {
+        settle(request, answered);
+    }
+
     /** Forgets every ask, whose process ended. */
     void close() {
         prompts.clear();
