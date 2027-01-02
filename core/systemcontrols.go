@@ -16,6 +16,7 @@ type SystemSegmented struct {
 	Segments func() []SystemSegment
 	// Selected is the chosen one's index, none when negative.
 	Selected func() int
+	// OnChange receives the index the user chose. When Selected stays another, the control goes back to it.
 	OnChange func(index int)
 	Disabled func() bool
 	// Label is what assistive technology reads for the control.
@@ -33,7 +34,7 @@ func (s SystemSegmented) Render(cx *Scope) Node { return systemOrNothing(cx, s.T
 
 func (s SystemSegmented) native(cx *Scope) Node {
 	env := cx.Env()
-	return Native{Component: driver.SegmentedComponent, Style: s.Style, Label: s.Label, LabelFunc: s.LabelFunc, TestID: s.TestID, Ref: s.Ref, role: RoleTabList, control: true,
+	return Native{Component: driver.SegmentedComponent, Style: s.Style, Label: s.Label, LabelFunc: s.LabelFunc, TestID: s.TestID, Ref: s.Ref, role: RoleTabList, control: true, chosen: "selectedIndex",
 		PropsFunc: func() map[string]any {
 			var items []driver.SegmentItem
 			if s.Segments != nil {
@@ -51,6 +52,37 @@ func (s SystemSegmented) native(cx *Scope) Node {
 			if i, ok := data.(int); ok && name == "change" && s.OnChange != nil {
 				s.OnChange(i)
 			}
+		}}
+}
+
+// SystemSpinner is the platform's own mark of work of unknown length: a UIActivityIndicatorView on iOS, a native component the backend registers; ui.Spinner shows it there under ui.Adapt.System. Elsewhere it shows nothing, and SystemSpinnerAvailable says whether it shows. Its size is the system's.
+type SystemSpinner struct {
+	Large bool
+	// Tint colors it, the system's gray when nil.
+	Tint      func() Color
+	Label     string
+	LabelFunc func() string
+	Style     Style
+	TestID    string
+}
+
+// SystemSpinnerAvailable reports whether the platform has a SystemSpinner: iOS, not a watch or a TV.
+func SystemSpinnerAvailable(cx *Scope) bool { return systemControlsOn(cx) }
+
+// Render implements Node.
+func (s SystemSpinner) Render(cx *Scope) Node { return systemOrNothing(cx, s.TestID, s.native) }
+
+func (s SystemSpinner) native(cx *Scope) Node {
+	return Native{Component: driver.SpinnerComponent, Style: s.Style, Label: s.Label, LabelFunc: s.LabelFunc, TestID: s.TestID, role: RoleProgressBar, control: true,
+		PropsFunc: func() map[string]any {
+			props := map[string]any{}
+			if s.Large {
+				props["size"] = "large"
+			}
+			if s.Tint != nil {
+				props["tint"] = cx.ResolveColor(s.Tint())
+			}
+			return props
 		}}
 }
 

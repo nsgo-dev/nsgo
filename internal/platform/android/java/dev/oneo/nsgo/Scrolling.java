@@ -292,6 +292,9 @@ final class Scrolling {
         /** The vertical viewport height the current layout is moving toward, in pixels. */
         default int scrollTargetHeight() { return Integer.MAX_VALUE; }
 
+        /** The vertical scroll view has its new place and size and is about to lay out its content. */
+        default void layingOut() {}
+
         /** Credits completed scroll commands before reporting their new offset. */
         default void scrollApplied(int count) {}
 
@@ -495,8 +498,14 @@ final class Scrolling {
 
         /** What the keyboard covers of the view, added to its bottom inset, in pixels. */
         private int keyboardPad;
+        /** The field a new size left in the view, at offset turnedFrom, until the user or the app scrolls it. The keyboard may take a few heights as a screen turns, and a scroll for one must not stay: each measures from here. */
+        private View turned;
+        private int turnedFrom;
+        /** The scroll keepClear asked for, until it begins. */
+        private Runnable clear;
 
         void configure(Config c) {
+            float x = offsetX(), y = offsetY();
             config = c;
             pad();
             view.setClipToPadding(false);
@@ -505,6 +514,8 @@ final class Scrolling {
             view.setHorizontalScrollBarEnabled(!c.hideIndicator && horizontal);
             setRefreshing(c.refreshing && !horizontal);
             placeSpinner();
+            // The view keeps its place as its leading inset changes, so the platform reports no scroll, but the offset counts from below the inset: a view at its start rests at minus it.
+            if (offsetX() != x || offsetY() != y) host.scrolled(offsetX(), offsetY(), 1);
         }
 
         void detach() {
@@ -584,29 +595,63 @@ final class Scrolling {
         /**
          * Keeps field clear of the keyboard whose top is at keyboardTop in
          * the window: what it covers of the view adds to the bottom inset,
-         * and the view scrolls the field above it. A null field gives the
-         * inset back.
+         * and the view scrolls the field above it. After a new size
+         * (resized) it also scrolls back a field above its top, as far as
+         * the keyboard lets it. A null field gives the inset back.
          */
-        void keepClear(View field, int keyboardTop) {
-            int[] at = new int[2];
-            int covered = 0;
-            if (field != null) {
-                view.getLocationInWindow(at);
-                covered = Math.max(0, at[1] + view.getHeight() - keyboardTop);
+        void keepClear(View field, int keyboardTop, boolean resized) {
+            dropClear();
+            if (resized) {
+                turned = field;
+                turnedFrom = pos();
+            } else if (field != null && field != turned) {
+                turned = null;
             }
-            if (covered != keyboardPad) {
-                keyboardPad = covered;
-                pad();
-            }
+            if (field == null) setKeyboardPad(0);
+            else measureKeyboard(keyboardTop);
             if (field == null || horizontal) return;
+            int[] at = new int[2];
+            view.getLocationInWindow(at);
+            int top = at[1] + view.getPaddingTop();
             field.getLocationInWindow(at);
             int margin = Math.round(8 * density);
-            int over = at[1] + field.getHeight() + margin - keyboardTop;
-            if (over > 0) {
-                stop();
-                // The new inset takes a layout pass to widen the range.
-                view.post(() -> ease(Math.min(pos() + over, range()), ANIMATION, false));
+            int over = at[1] + field.getHeight() + margin - keyboardTop, by;
+            if (turned == null) {
+                by = Math.max(over, 0);
+            } else {
+                int moved = pos() - turnedFrom;
+                over += moved;
+                by = (over < 0 ? Math.max(over, Math.min(at[1] + moved - top, 0)) : over) - moved;
             }
+            if (by == 0) return;
+            stop();
+            // The new inset takes a layout pass to widen the range.
+            clear = () -> {
+                clear = null;
+                ease(Math.max(0, Math.min(pos() + by, range())), ANIMATION, false);
+            };
+            view.post(clear);
+        }
+
+        /** Gives the view the room the keyboard whose top is at keyboardTop in the window takes of it where it is now, and reports whether that changed. */
+        boolean measureKeyboard(int keyboardTop) {
+            int[] at = new int[2];
+            view.getLocationInWindow(at);
+            return setKeyboardPad(Math.max(0, at[1] + view.getHeight() - keyboardTop));
+        }
+
+        private boolean setKeyboardPad(int covered) {
+            if (covered == keyboardPad) return false;
+            keyboardPad = covered;
+            pad();
+            return true;
+        }
+
+        /** Drops the scroll keepClear asked for, if it has not begun. */
+        void dropClear() {
+            if (clear == null) return;
+            view.removeCallbacks(clear);
+            clear = null;
         }
 
         void deferScrollBy(int delta) {
@@ -619,6 +664,7 @@ final class Scrolling {
         }
 
         void scrollTo(float x, float y, boolean animated) {
+            turned = null;
             stop();
             int target = Math.max(0, Math.round((horizontal ? x : y) * density + lead()));
             int end = range();
@@ -642,6 +688,8 @@ final class Scrolling {
                 int before = pos();
                 move(target);
                 if (pos() != before) event(Protocol.EVENT_SCROLL_END);
+                // There already, as at an end asked past: the view says nothing, and the core would take it to be where it asked.
+                else host.scrolled(offsetX(), offsetY(), 1);
             }
         }
 
@@ -704,6 +752,7 @@ final class Scrolling {
 
         /** ItemScrollBy: a motion in flight carries the shift along; a drag goes on from where it is. */
         void scrollBy(float dx, float dy) {
+            turned = null;
             int d = Math.round((horizontal ? dx : dy) * density);
             int absorbed = 0;
             if (d < 0 && layoutClamp < 0) {
@@ -736,7 +785,9 @@ final class Scrolling {
                 return;
             }
             if (motion != null) carry += d;
-            move(pos() + d);
+            int before = pos();
+            move(before + d);
+            if (pos() == before) host.scrolled(offsetX(), offsetY(), 1);
         }
 
         /** Moves the view as the pull takes or gives room above the content, which stays where it is; a motion in flight or a command goes along. */
@@ -995,6 +1046,7 @@ final class Scrolling {
         }
 
         private void dragStart() {
+            turned = null;
             dragging = true;
             braked = ending = false;
             event(Protocol.EVENT_SCROLL_DRAG_START);
@@ -1342,6 +1394,8 @@ final class Scrolling {
 
         @Override
         protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            // Before the platform clamps the offset, which the room is part of the range of.
+            d.host.layingOut();
             int before = getScrollY();
             super.onLayout(changed, l, t, r, b);
             d.recordLayoutClamp(getScrollY() - before);
@@ -1969,7 +2023,8 @@ final class Scrolling {
 
         @Override
         public void configure(Config c) {
-            float old = config.zoom;
+            float old = config.zoom, x = offsetX(), y = offsetY();
+            int atX = getScrollX(), atY = getScrollY();
             boolean first = !config.zooms();
             config = c;
             setVerticalScrollBarEnabled(!c.hideIndicator);
@@ -1982,6 +2037,8 @@ final class Scrolling {
             }
             place();
             moveTo(getScrollX(), getScrollY());
+            // As in Driver.configure.
+            if (getScrollX() == atX && getScrollY() == atY && (offsetX() != x || offsetY() != y)) host.scrolled(offsetX(), offsetY(), zoom);
         }
 
         @Override
@@ -2015,6 +2072,8 @@ final class Scrolling {
             moveTo(toX, toY);
             if (getScrollX() != fromX || getScrollY() != fromY) {
                 event(Protocol.EVENT_SCROLL_END);
+            } else {
+                host.scrolled(offsetX(), offsetY(), zoom);
             }
         }
 
@@ -2023,7 +2082,9 @@ final class Scrolling {
             host.scrollApplied(1);
             carryX += Math.round(dx * density);
             carryY += Math.round(dy * density);
-            moveTo(getScrollX() + Math.round(dx * density), getScrollY() + Math.round(dy * density));
+            int fromX = getScrollX(), fromY = getScrollY();
+            moveTo(fromX + Math.round(dx * density), fromY + Math.round(dy * density));
+            if (getScrollX() == fromX && getScrollY() == fromY) host.scrolled(offsetX(), offsetY(), zoom);
         }
 
         @Override

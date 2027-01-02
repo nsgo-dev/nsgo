@@ -1,5 +1,5 @@
 appName:
-  message: Gallery
+  message: NSGo Gallery
   description: The app's name, which its packages list it under in each language.
 commitGraphHistory:
   message: "History"

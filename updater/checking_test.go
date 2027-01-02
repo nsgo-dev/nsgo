@@ -72,7 +72,7 @@ func TestCheckingLastsUntilTheAnswer(t *testing.T) {
 
 // Each Find hears its own answer, and a Check meanwhile shows one alert.
 
-// The answer to a check goes with the window that asked, which must not leave the app checking for good.
+// The answer to Find goes with the window that asked, which must not leave the app checking for good; Check's goes to the update window, which outlives it.
 
 func TestCheckingEndsWithTheWindowThatAsked(t *testing.T) {
 	var app, window *core.Scope
@@ -88,7 +88,7 @@ func TestCheckingEndsWithTheWindowThatAsked(t *testing.T) {
 		return core.Text{Content: "app"}
 	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	a.HoldUpdates = true
-	updater.Check(window)
+	updater.Find(window, false, func(updater.Update) { t.Error("a closed window heard an answer") })
 	a.Settle()
 	if !seen.Checking {
 		t.Fatal("not checking")

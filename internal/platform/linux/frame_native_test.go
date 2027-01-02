@@ -81,9 +81,12 @@ func (c *frameXClient) outerPosition(window uintptr) driver.Point {
 	var child uintptr
 	c.translate(c.display, outer, c.root, 0, 0, &x, &y, &child)
 	position := driver.Point{X: driver.Points(x), Y: driver.Points(y)}
-	if shadow := c.property(window, "_GTK_FRAME_EXTENTS", desktopXACardinal); len(shadow) == 4 {
-		position.X += driver.Points(shadow[0])
-		position.Y += driver.Points(shadow[2])
+	// The invisible shadow is the window's own, or, under Mutter, its frame window's.
+	for _, shadowed := range slices.Compact([]uintptr{window, outer}) {
+		if shadow := c.property(shadowed, "_GTK_FRAME_EXTENTS", desktopXACardinal); len(shadow) == 4 {
+			position.X += driver.Points(shadow[0])
+			position.Y += driver.Points(shadow[2])
+		}
 	}
 	return position
 }

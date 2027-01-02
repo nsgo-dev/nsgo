@@ -238,7 +238,7 @@ func sightWithin(n *node, over float32) float32 {
 			if sc.config.Zooms() {
 				return float32(far)
 			}
-			off = sc.CullOffset()
+			off = p.cullOffset()
 			w, h := p.frame.Size.Width, p.frame.Size.Height
 			if w <= 0 || h <= 0 {
 				return float32(far)
@@ -275,7 +275,7 @@ func withinSight(n *node, over float32) bool {
 			if sc.config.Zooms() || w <= 0 || h <= 0 {
 				return true
 			}
-			off = sc.CullOffset()
+			off = p.cullOffset()
 			ox, oy := Points(over)*w, Points(over)*h
 			if r[0] < off.X-ox || r[1] < off.Y-oy || r[2] > off.X+w+ox || r[3] > off.Y+h+oy {
 				return false
@@ -386,7 +386,7 @@ func (t *Tree) syncCulled() {
 		pin(t.focus)
 	}
 	walk := func(s *node) {
-		if !s.deleted && s.created && !s.hidden && !t.detached(s) && s.scroll != nil && !s.scroll.config.Zooms() {
+		if !s.deleted && s.created && !s.hidden && !t.detached(s) && s.scroll != nil && !s.scroll.config.Zooms() && s.list == nil {
 			t.cullWalk(s, s, pinned, Point{})
 		}
 	}
@@ -422,8 +422,14 @@ func (t *Tree) cullWalk(p, scope *node, pinned map[*node]bool, origin Point) boo
 				return false
 			}
 		}
-		// A hidden view keeps what it holds as it is until it shows again.
-		if !c.created || c.hidden || scope == nil && c.scroll == nil && c.cullStamp != t.cull.stamp {
+		// A hidden view keeps what it holds as it is until it shows again:
+		// while it holds no scroll view of its own, scrolling cannot make or
+		// release anything under it, so it does not keep its ancestors from
+		// short-circuiting on scroll-only walks (cullMade).
+		if c.hidden {
+			return c.cullStamp != t.cull.stamp
+		}
+		if !c.created || scope == nil && c.scroll == nil && c.cullStamp != t.cull.stamp {
 			return false
 		}
 		if scope != nil && c.cullMade && !t.cull.full && withinSight(c, cullReclaim) {
@@ -660,8 +666,7 @@ func findCullColumn(t *Tree, cs *cullState, kids []*node, horiz bool) *cullColum
 // ranges returns the children to walk: those meeting scope's reclaim window
 // around origin, and the made ones outside it, each as [from, to).
 func (c *cullColumn) ranges(scope *node, origin Point) ([3][2]int, int) {
-	sc := scope.scroll
-	off := sc.CullOffset()
+	off := scope.cullOffset()
 	var off0, size0, org Points
 	if c.horiz {
 		off0, size0, org = off.X, scope.frame.Size.Width, origin.X
@@ -884,6 +889,7 @@ func (t *Tree) resetReleased(n *node) {
 	}
 	if sc := n.scroll; sc != nil {
 		sc.sticky = nil
+		t.stickyDirty = true
 		sc.Reset()
 		sc.deferredScroll = true
 		sc.deferredScrollAnim = false

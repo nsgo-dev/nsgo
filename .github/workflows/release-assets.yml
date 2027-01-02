@@ -27,6 +27,10 @@ concurrency:
 permissions:
   contents: read
 
+# On Blacksmith's Linux machines GOCACHEPROG serves Go's build cache from one every branch and pull request of the repository writes to, so the binaries a release attaches are compiled without it.
+env:
+  GOCACHEPROG: ""
+
 jobs:
   build:
     name: Build the release archives

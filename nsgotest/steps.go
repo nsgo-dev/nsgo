@@ -264,13 +264,19 @@ func (a *App) pressAt(v *View, at driver.Point, index int, mods driver.Modifiers
 		}
 		return
 	}
+	if v.row != nil {
+		a.pressOutside(v, at)
+		a.keyboardAwayOnTap(v)
+		a.tableEvent(v)
+		return
+	}
 	if v.Kind == KindNative && v.Component == driver.SwitchComponent {
 		// The system switch takes the press itself, as on a target, and reports the value it flips to.
 		if v.NativeProps["disabled"] == true || v.disabled(nil) {
 			a.failWithDumpf("nsgotest: the system switch is disabled: a pressable view that takes no input")
 		}
 		checked, _ := v.NativeProps["checked"].(bool)
-		a.dispatch(driver.Event{Kind: driver.EventNative, ID: v.ID, Text: "change", Data: !checked})
+		a.changeNative(v, !checked)
 		return
 	}
 	if v.Kind == KindNative && v.Component == driver.ButtonComponent && (v.NativeProps["disabled"] == true || v.disabled(nil)) {
@@ -453,6 +459,9 @@ func (a *App) viewAtFrom(root *View, p driver.Point, ok func(*View) bool) *View 
 		if s.Hidden || v.covered || (v.Kind != KindModal && s.Opacity <= 0) || v.Node != nil {
 			return nil
 		}
+		if v.placedIn() == nil {
+			at = p
+		}
 		local, mapped := driver.IntoView(v.placed(), v.pointerMatrix(), at)
 		if !mapped {
 			return nil
@@ -594,15 +603,7 @@ func (a *App) LongPress(selector string) {
 	if v == match && v.Kind == KindText && len(v.Spans) > 0 {
 		index, _ = a.charsAt(selector, v)
 	}
-	entries := spanContextMenuAt(v, index)
-	if len(entries) == 0 {
-		for p := v; p != nil; p = p.Parent {
-			if len(p.contextMenu) > 0 {
-				entries = p.contextMenu
-				break
-			}
-		}
-	}
+	entries := nativeContextMenu(v, match, index)
 	if a.target != nil {
 		if v == match {
 			at = a.target.revealNamed(v, selector)
@@ -689,15 +690,7 @@ func (a *App) LongPressAt(selector string, at driver.Point) {
 	if v.Kind == KindText && len(v.Spans) > 0 {
 		index = v.textIndexAt(page)
 	}
-	entries := spanContextMenuAt(v, index)
-	if len(entries) == 0 {
-		for p := v; p != nil; p = p.Parent {
-			if len(p.contextMenu) > 0 {
-				entries = p.contextMenu
-				break
-			}
-		}
-	}
+	entries := nativeContextMenu(v, m, index)
 	hold := v.Props.DelayLongPress
 	if hold <= 0 {
 		hold = defaultLongPress
@@ -1262,7 +1255,7 @@ func (a *App) SelectTab(selector string, index int) {
 		if native != nil {
 			a.target.check(native.SelectTab(v.ID, index))
 		} else if v.NativeProps["selectedIndex"] != index {
-			a.dispatch(driver.Event{Kind: driver.EventNative, ID: v.ID, Text: "change", Data: index})
+			a.changeNative(v, index)
 		}
 		a.done()
 		return
@@ -1280,7 +1273,7 @@ func (a *App) SelectTab(selector string, index int) {
 	if native != nil {
 		a.target.check(native.SelectTab(v.ID, index))
 	} else {
-		a.dispatch(driver.Event{Kind: driver.EventNative, ID: v.ID, Text: "change", Data: float64(index)})
+		a.changeNative(v, float64(index))
 	}
 	a.done()
 }
@@ -1501,7 +1494,19 @@ func (a *App) Key(key string) {
 	a.t.Helper()
 	a.step("key(%s)", key)
 	if a.target != nil {
+		var menuTarget *View
+		if runtime.GOOS == "ios" || a.env != nil && a.env.OS == core.OSIOS {
+			_, keyName := driver.SplitKeyStroke(driver.NormalizeKey(key))
+			if keyName == "enter" || keyName == "space" {
+				if v := a.focusedView(); v != nil && v.Kind != KindInput && !v.disabled(nil) && len(v.menu) > 0 && !v.Events.Has(driver.EventKeyDown) {
+					menuTarget = v
+				}
+			}
+		}
 		a.target.keys(nil, key)
+		if menuTarget != nil {
+			a.recordViewMenu(menuTarget)
+		}
 		a.done()
 		return
 	}
@@ -1668,7 +1673,10 @@ func (a *App) press(key, code string) {
 		if (keyName == "enter" || keyName == "space") && !(mods.Alt && a.env.OS == driver.OSWindows) {
 			// Return or Space press the pressable the keyboard focus is on, sending the down, up and press events it handles and taking the key even when it handles only a long press, as the platforms do.
 			for _, v := range a.shown() {
-				if v.Focused && v.Kind != KindInput && a.canFocus(v) && v.Events.Pressable() {
+				if v.Focused && v.Kind != KindInput && a.canFocus(v) && (v.Events.Pressable() || len(v.menu) > 0) {
+					if a.openViewMenu(v) {
+						return
+					}
 					for _, kind := range []driver.EventKind{driver.EventPressDown, driver.EventPressUp, driver.EventPress} {
 						a.send(v, driver.Event{Kind: kind, Modifiers: mods})
 					}

@@ -22,11 +22,13 @@ type SystemButton struct {
 	Text       string
 	TextFunc   func() string
 	// Icon leads the text, in the text's color when it has none of its own.
-	Icon    func() *SVG
+	Icon func() *SVG
+	// Symbol is the SF Symbol shown in Icon's place, such as "square.and.arrow.up", in the size and weight of the text. A name the system does not know shows Icon.
+	Symbol  string
 	Variant SystemButtonVariant
 	// Tint colors the text and icon, or a prominent button's fill, the theme's text and accent when nil.
 	Tint func() Color
-	// Size is the system's control size, "small" or "large", else the regular one.
+	// Size is the system's control size, "small" or "large", else the regular one. The text of a large prominent button is semibold.
 	Size string
 	// Disabled stops presses, and Busy too, with the system's activity indicator in the icon's place.
 	Disabled, Busy func() bool
@@ -37,6 +39,8 @@ type SystemButton struct {
 	PopUp bool
 	// AlignStart puts the content at the button's start rather than its middle.
 	AlignStart bool
+	// FlushEnd leaves out the room a plain button keeps after its content, so that the content ends where the button does, as at the end of a form's row.
+	FlushEnd bool
 	// Label is what assistive technology reads, Text when empty.
 	Label     string
 	LabelFunc func() string
@@ -86,11 +90,15 @@ func (b SystemButton) native(cx *Scope) Node {
 		Ref: b.Ref, LabelledBy: b.LabelledBy, Invalid: b.Invalid, role: RoleButton, control: true, menu: b.Menu,
 		PropsFunc: func() map[string]any {
 			props := map[string]any{"title": title(), "variant": systemButtonVariants[min(b.Variant, SystemButtonPlain)],
-				"disabled": b.Disabled != nil && b.Disabled(), "busy": b.Busy != nil && b.Busy(), "popUp": b.PopUp, "alignStart": b.AlignStart,
+				"disabled": b.Disabled != nil && b.Disabled(), "busy": b.Busy != nil && b.Busy(), "popUp": b.PopUp, "alignStart": b.AlignStart, "flushEnd": b.FlushEnd,
+				"semibold": b.Size == "large" && b.Variant == SystemButtonProminent,
 				// The system's type scales with the text size, so the button is measured again as it changes.
 				"fontScale": env.FontScale()}
 			if b.Size != "" {
 				props["size"] = b.Size
+			}
+			if b.Symbol != "" {
+				props["symbol"] = b.Symbol
 			}
 			if b.Icon != nil {
 				if svg := b.Icon(); svg != nil {

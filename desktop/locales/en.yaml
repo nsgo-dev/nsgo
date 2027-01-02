@@ -71,8 +71,8 @@ guidePickerDeveloperTools:
   placeholders:
     app: { type: String }
 guidePickerFullDiskAccess:
-  message: "Open Full Disk Access if needed. Select {app} or click + to add it."
-  description: The macOS guide's panel on macOS 27.3 and later, which explains the app picker of the Full Disk Access privacy pane instead of a drag; app is the app's name, shown in bold.
+  message: "Click + and choose {app}."
+  description: The second step of the macOS guide's panel on macOS 27.3 and later for Full Disk Access, whose list holds only the apps added to it; app is the app's name, shown in bold.
   placeholders:
     app: { type: String }
 guidePickerInputMonitoring:
@@ -90,18 +90,11 @@ guidePickerScreenRecording:
   description: The macOS guide's panel on macOS 27.3 and later, which explains the app picker of the Screen Recording privacy pane instead of a drag; app is the app's name, shown in bold.
   placeholders:
     app: { type: String }
-guidePickerCopy:
-  message: "Copy App Path"
-  description: The macOS guide's button on macOS 27.3 and later that copies the app's path for the app chooser.
-guidePickerCopied:
-  message: "Copied"
-  description: What the copy button of the macOS guide's picker instructions shows after copying the app's path.
-guidePickerFailed:
-  message: "Copy Failed"
-  description: What the copy button of the macOS guide's picker instructions shows when the pasteboard refused the app's path.
-guidePickerPaste:
-  message: "In the chooser, press ⇧⌘G and paste."
-  description: The hint under the copy button of the macOS guide's picker instructions on macOS 27.3 and later, telling the user how to use the copied path in the app chooser.
+guidePickerOpen:
+  message: "Click {permission}."
+  description: The first step of the macOS guide's panel on macOS 27.3 and later for a pane System Settings does not open by itself; permission is the title of the row to click, shown in bold.
+  placeholders:
+    permission: { type: String }
 permissionAccessibility:
   message: "Accessibility"
   description: The title of macOS's privacy pane before macOS 27, as System Settings shows it.

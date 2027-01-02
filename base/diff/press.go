@@ -7,10 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// Presses on the lines' text (OnLinePress). A press target per line would be
-// a Tab stop per line, so the lines of a column are one stop, as a list's
-// rows are: the line the focus was on last while its row is made, else the
-// first in view, and Up and Down move the focus between them.
+// Presses on the lines' text (OnLinePress). A press target per line would be a Tab stop per line, so the lines of a column are one stop, as a list's rows are: the line the focus was on last while its row is made, else the first in view, and Up and Down move the focus between them. A fitted view keeps the stop's row made, as the user reaches it from the views around it.
 
 // lineStop is the line of a column Tab reaches.
 type lineStop struct {
@@ -32,10 +29,22 @@ func (v *dv) newLineStop(col int) *lineStop {
 			side = -1
 		}
 		first, end := v.windowRows()
+		fit := v.p.FitContent
 		if at := l.at.Get(); at.Line >= 0 {
-			if i := v.rowOfLine(at.Side, at.Line); i >= first && i < end && v.hasText(i, side) {
+			if i := v.rowOfLine(at.Side, at.Line); i >= 0 && (fit || i >= first && i < end) && v.hasText(i, side) {
 				return i
 			}
+		}
+		if fit {
+			if len(v.rows) == 0 || v.viewport.Get().Width <= 0 {
+				return -1
+			}
+			y, _, _ := v.shown()
+			from := v.rowAt(max(y, 0))
+			if i := v.nextLine(from-1, 1, side); i >= 0 {
+				return i
+			}
+			return v.nextLine(from, -1, side)
 		}
 		if end == 0 {
 			return -1

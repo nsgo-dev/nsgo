@@ -1,8 +1,12 @@
 package ui
 
-import "github.com/nsgo-dev/nsgo/core"
+import (
+	"cmp"
 
-// FormSection is related rows on a rounded card, divided by hairlines from the start of the titles above them, as an inset grouped list of iOS Settings: Title above the card and Footer below it, in the muted color. Its rows are FormRow and FormField, or the app's own nodes, which pad themselves; the rows a core.Group, core.Each, core.Show, core.Dynamic, core.Catch, core.Presence, core.PresenceOf or core.Suspense among them renders each get a hairline of their own, and one that renders nothing gets none. As Adapt.System says, on iOS it has the measures and type of the system's inset grouped lists, on the theme's Surface where that differs from its Background.
+	"github.com/nsgo-dev/nsgo/core"
+)
+
+// FormSection is related rows on a rounded card, divided by hairlines from the start of the titles above them, as an inset grouped list of iOS Settings: Title above the card and Footer below it, in the muted color. Its rows are FormRow and FormField, or the app's own nodes, which pad themselves; the rows a core.Group, core.Each, core.Show, core.Dynamic, core.Catch, core.Presence, core.PresenceOf or core.Suspense among them renders each get a hairline of their own, and one that renders nothing gets none. As Adapt.System says, on iOS it has the measures and type of the system's inset grouped lists, on the theme's Surface where that differs from its Background, and in a FormList it is a section of the system's table, which draws its card, hairlines, Title and Footer and takes only the Background of CardStyle.
 type FormSection struct {
 	Title, Footer string
 	// TitleFunc and FooterFunc update the optional text around the card.
@@ -20,6 +24,27 @@ type FormSection struct {
 // Render implements core.Node.
 func (s FormSection) Render(cx *core.Scope) core.Node {
 	m := formMeasuresOf(cx)
+	if !m.system {
+		return s.own(cx, m)
+	}
+	out := core.SystemListSection{Children: s.Children, TestID: s.TestID, Else: func(cx *core.Scope) core.Node { return s.own(cx, m) },
+		Header: func() string { return textValue(s.Title, s.TitleFunc) }, Footer: func() string { return textValue(s.Footer, s.FooterFunc) }}
+	if s.CardStyle.Background != 0 || s.CardStyleFunc != nil {
+		out.Fill = func() core.Color {
+			if s.CardStyleFunc != nil {
+				if fill := s.CardStyleFunc().Background; fill != 0 {
+					return fill
+				}
+			}
+			return s.CardStyle.Background
+		}
+	}
+	return out
+}
+
+// own is the section in ui's look, with m's measures.
+func (s FormSection) own(cx *core.Scope, m *formMeasures) core.Node {
+	cardFillKey.Provide(cx, s.fill(cx, m))
 	rows := make([]core.Node, len(s.Children))
 	for i, child := range s.Children {
 		rows[i] = s.divided(child, m)
@@ -34,7 +59,7 @@ func (s FormSection) Render(cx *core.Scope) core.Node {
 		}})
 	}
 
-	card, cardFunc := core.Style{CornerRadius: m.radius, BorderCurve: core.BorderCurveContinuous, Overflow: core.Hidden, Background: Alpha(core.ColorText, 0.045)}.Merge(s.CardStyle), s.CardStyleFunc
+	card, cardFunc := core.Style{CornerRadius: m.radius, BorderCurve: core.BorderCurveContinuous, Overflow: core.Hidden, Background: Alpha(core.ColorText, formCardTint)}.Merge(s.CardStyle), s.CardStyleFunc
 	if m.system && s.CardStyle.Background == 0 {
 		// The system's cards are the theme's Surface on its Background, where a theme tells the two apart.
 		colors, own := ColorsOf(cx), cardFunc
@@ -59,6 +84,31 @@ func (s FormSection) Render(cx *core.Scope) core.Node {
 	}
 
 	return core.View{TestID: s.TestID, Style: core.Style{Gap: 6}.Merge(s.Style), Children: nodes}
+}
+
+// cardFillKey is the opaque color of the card around a row, which keeps the row's swipe actions hidden under it.
+var cardFillKey = core.NewKey[func() core.Color]("ui.formCardFill", nil)
+
+// formCardTint is how much of the text's color fills ui's card.
+const formCardTint = 0.045
+
+// fill is the card's color as it shows on the page's Background.
+func (s FormSection) fill(cx *core.Scope, m *formMeasures) func() core.Color {
+	colors := ColorsOf(cx)
+	return func() core.Color {
+		if s.CardStyleFunc != nil {
+			if fill := s.CardStyleFunc().Background; fill != 0 {
+				return fill
+			}
+		}
+		if s.CardStyle.Background != 0 {
+			return s.CardStyle.Background
+		}
+		if surface := colors.Surface(); m.system && surface != colors.Background() {
+			return surface
+		}
+		return Mix(core.ColorBackground, core.ColorText, formCardTint)
+	}
 }
 
 // divided is node with a hairline below each row it renders, so a row takes and keeps its own as it comes, goes and moves: each node of a core.Group, and each node a region (core.Each, core.Show, core.Dynamic, core.Catch, core.Presence, core.PresenceOf or core.Suspense) builds, divided again under the scope it was built in, so a branch or row that renders nothing leaves no hairline. The card's last view hides its hairline.
@@ -117,7 +167,7 @@ var (
 	formOwnTouch = func() formMeasures { m := formOwn; m.height = 48; return m }()
 	// formIOS are iOS 26's inset grouped lists, and formIOS18 those before it.
 	formIOS = formMeasures{system: true, height: 52, padY: 4, pad: 16, gap: 12, tile: 30, radius: 26, textPad: 6,
-		title: 17, titleLine: 22, detail: 15, detailLine: 20, value: 17, chevron: 16,
+		title: 17, titleLine: 22, detail: 15, detailLine: 20, value: 17, chevron: 14,
 		header: 17, headerWeight: Semibold, footer: 13, footerLine: 18}
 	formIOS18 = func() formMeasures {
 		m := formIOS
@@ -138,6 +188,12 @@ func formMeasuresOf(cx *core.Scope) *formMeasures {
 		return &formOwnTouch
 	}
 	return &formOwn
+}
+
+// FormRowMargin returns the room the rows of the FormSection around cx leave at their sides, for a row of the app's own to start and end where a FormRow's texts do: ui's, or in iOS's own list its cells', which differs by iPhone.
+func FormRowMargin(cx *core.Scope) func() core.Points {
+	pad, margin := formMeasuresOf(cx).pad, core.SystemListMargin(cx)
+	return func() core.Points { return cmp.Or(margin(), pad) }
 }
 
 // formRowLead is where the hairline below row starts, aligned with the

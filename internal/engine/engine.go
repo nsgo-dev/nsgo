@@ -296,6 +296,8 @@ type Options struct {
 	EnvProbe driver.EnvProbe
 	// Updater is known before the app runs, without a network request.
 	Updater driver.UpdaterState
+	// TestUpdater is a test host's whole updater snapshot, for what Updater has no fields for as no platform reports it when the app starts: a check, a download or an install that runs, or one that is ready. Nil outside a test.
+	TestUpdater *core.UpdaterState
 	// Clock runs the app's timers; the system's when nil.
 	Clock core.Clock
 	// TransitionEnds is a test host's (testhost.Options.TransitionEnds): it takes, as the app starts, whether a view of any of its surfaces waits for its style transition to end.
@@ -540,6 +542,7 @@ type message struct {
 	env       *driver.Environment
 	at        *driver.Event // a press to hit test
 	keyDown   *keyDownRequest
+	viewDrag  *viewDragRequest
 	tokens    *core.Tokens
 	fn        func()
 	// remount runs just before this surface's next complete native tree.
@@ -572,7 +575,7 @@ func isProgressEventMessage(m *message) bool {
 	if m.synced != nil || m.stepFrame != nil || m.frame || m.fn != nil || m.hidden != nil ||
 		m.tokens != nil || m.fonts || m.attach != nil || m.remount != nil || m.surfaceErr != nil ||
 		m.detach || m.frameWindow != frameWindowUnknown || m.resize != nil || m.env != nil ||
-		m.at != nil || m.keyDown != nil {
+		m.at != nil || m.keyDown != nil || m.viewDrag != nil {
 		return false
 	}
 	switch m.event.Kind {
@@ -602,6 +605,14 @@ type keyDownRequest struct {
 	done       chan bool
 	enqueuedAt time.Time
 	state      atomic.Uint32
+}
+
+// viewDragRequest is an EventViewDrag whose drop proposal a platform waits on
+// (DispatchViewDrag / DispatchViewDragAsync): done receives the tree's proposal
+// once, or ViewDragCancel if the surface or engine ends first.
+type viewDragRequest struct {
+	event driver.Event
+	done  chan driver.ViewDragProposal
 }
 
 // stepFrameRequest is a deterministic display frame step (StepFrame): done hears
@@ -969,25 +980,22 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 				})
 			}
 		},
-		Storage:           opts.Storage,
-		Secrets:           opts.Secrets,
-		ReadAsset:         opts.ReadAsset,
-		ReadAssetProgress: opts.ReadAssetProgress,
-		OpenAsset:         opts.OpenAsset,
-		DataDir:           opts.DataDir,
-		CacheDir:          opts.CacheDir,
-		LogsDir:           opts.LogsDir,
-		ConfigDir:         opts.ConfigDir,
-		UserDir:           opts.UserDir,
-		Host:              opts.Host.Channel,
-		Windows:           opts.Windows,
-		PlatformMain:      opts.PlatformMain,
-		HotKeys:           opts.HotKeys,
-		Tray:              opts.Tray,
-		Updater: core.UpdaterState{Managed: core.UpdaterManaged(opts.Updater.Managed), Store: opts.Updater.Store,
-			NativePreferences: opts.Updater.NativePreferences, ReadsManifest: opts.Updater.ReadsManifest, AutomaticChecks: opts.Updater.AutomaticChecks,
-			AutomaticDownloads: opts.Updater.AutomaticDownloads, Channel: opts.Updater.Channel, Releases: coreReleases(opts.Updater.Releases),
-			LastCheck: opts.Updater.LastCheck, CheckInterval: opts.Updater.CheckInterval, Origin: opts.Updater.Origin, Legacy: (*core.UpdaterPreferences)(opts.Updater.Legacy)},
+		Storage:                 opts.Storage,
+		Secrets:                 opts.Secrets,
+		ReadAsset:               opts.ReadAsset,
+		ReadAssetProgress:       opts.ReadAssetProgress,
+		OpenAsset:               opts.OpenAsset,
+		DataDir:                 opts.DataDir,
+		CacheDir:                opts.CacheDir,
+		LogsDir:                 opts.LogsDir,
+		ConfigDir:               opts.ConfigDir,
+		UserDir:                 opts.UserDir,
+		Host:                    opts.Host.Channel,
+		Windows:                 opts.Windows,
+		PlatformMain:            opts.PlatformMain,
+		HotKeys:                 opts.HotKeys,
+		Tray:                    opts.Tray,
+		Updater:                 opts.updaterState(),
 		UpdaterMirrors:          opts.Updater.Mirrors,
 		NetworkWatcher:          opts.NetworkWatcher,
 		RemovableStorageWatcher: opts.RemovableStorageWatcher,
@@ -1012,10 +1020,8 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 	attach := func(t *core.Tree, p Platform) *surface {
 		s := &surface{id: t.ID(), tree: t, p: p, commit: t.Commit}
 		t.SetPlatform(p)
-		if driver.DevToolsAvailable {
-			if source := platformGeometrySource(p); source != nil {
-				t.SetDevGeometrySource(source.ObserveGeometry)
-			}
+		if source := platformGeometrySource(p); source != nil {
+			t.SetDevGeometrySource(source.ObserveGeometry)
 		}
 		if _, ok := p.(SharedMounter); ok && opts.Observe == nil {
 			s.commit = t.CommitShared
@@ -1358,6 +1364,10 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 						req.done <- false
 					}
 				}
+				if m.viewDrag != nil {
+					m.viewDrag.done <- driver.ViewDragCancel
+					m.viewDrag = nil
+				}
 				continue
 			}
 			t := s.tree
@@ -1413,6 +1423,11 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 				m.keyDown = nil
 				e.recordKeyDownWait(time.Since(req.enqueuedAt))
 				req.done <- consumed
+			case m.viewDrag != nil:
+				req := m.viewDrag
+				m.viewDrag = nil
+				// The platform waits for the proposal, not for the commit.
+				req.done <- t.ViewDrag(req.event)
 			default:
 				t.Dispatch(m.event)
 			}
@@ -1474,6 +1489,12 @@ func discardMessage(m *message) {
 		m.keyDown.state.Store(keyDownAborted)
 		select {
 		case m.keyDown.done <- false:
+		default:
+		}
+	}
+	if m.viewDrag != nil {
+		select {
+		case m.viewDrag.done <- driver.ViewDragCancel:
 		default:
 		}
 	}
@@ -1881,6 +1902,71 @@ func (e *Engine) DispatchWheelContext(ctx context.Context, ev driver.Event) (boo
 // DispatchWheelAsync queues EventWheel ev and returns the buffered OnWheel answer, as DispatchKeyDownAsync does for a key down.
 func (e *Engine) DispatchWheelAsync(ev driver.Event) <-chan bool {
 	return e.DispatchKeyDownAsync(ev)
+}
+
+// DispatchViewDrag reports EventViewDrag ev and waits at most timeout for the
+// tree's drop proposal at the drag's point, returning the proposal and whether
+// the engine answered before timeout or shutdown. Even on timeout the event
+// stays queued so the drag's preview and target state still follow the pointer.
+// It must not be called from the engine goroutine.
+func (e *Engine) DispatchViewDrag(ev driver.Event, timeout time.Duration) (driver.ViewDragProposal, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return e.DispatchViewDragContext(ctx, ev)
+}
+
+// DispatchViewDragContext is DispatchViewDrag waiting until ctx ends or the
+// engine stops.
+func (e *Engine) DispatchViewDragContext(ctx context.Context, ev driver.Event) (driver.ViewDragProposal, bool) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	req := e.enqueueViewDrag(ev)
+	if req == nil {
+		return driver.ViewDragCancel, false
+	}
+	select {
+	case proposal := <-req.done:
+		return proposal, true
+	case <-ctx.Done():
+		select {
+		case proposal := <-req.done:
+			return proposal, true
+		default:
+			return driver.ViewDragCancel, false
+		}
+	case <-e.exited:
+		select {
+		case proposal := <-req.done:
+			return proposal, true
+		default:
+			return driver.ViewDragCancel, false
+		}
+	}
+}
+
+// DispatchViewDragAsync queues EventViewDrag ev before returning a buffered
+// channel that receives the tree's drop proposal once the engine has processed
+// it, or ViewDragCancel if the engine stops first.
+func (e *Engine) DispatchViewDragAsync(ev driver.Event) <-chan driver.ViewDragProposal {
+	req := e.enqueueViewDrag(ev)
+	if req == nil {
+		done := make(chan driver.ViewDragProposal, 1)
+		done <- driver.ViewDragCancel
+		return done
+	}
+	return req.done
+}
+
+func (e *Engine) enqueueViewDrag(ev driver.Event) *viewDragRequest {
+	if e.event != nil {
+		e.event(e.surface, ev)
+	}
+	req := &viewDragRequest{event: ev, done: make(chan driver.ViewDragProposal, 1)}
+	if !e.push(message{surface: e.surface, viewDrag: req, enqueuedAt: time.Now()}) {
+		return nil
+	}
+	return req
 }
 
 func (e *Engine) enqueueKeyDown(ev driver.Event) *keyDownRequest {
@@ -2376,4 +2462,16 @@ func driverReleases(releases []core.UpdateRelease) []driver.UpdateRelease {
 		out = append(out, driver.UpdateRelease(r))
 	}
 	return out
+}
+
+// updaterState is the updater's state the app starts with.
+func (o *Options) updaterState() core.UpdaterState {
+	s := core.UpdaterState{Managed: core.UpdaterManaged(o.Updater.Managed), Store: o.Updater.Store,
+		NativePreferences: o.Updater.NativePreferences, ReadsManifest: o.Updater.ReadsManifest, AutomaticChecks: o.Updater.AutomaticChecks,
+		AutomaticDownloads: o.Updater.AutomaticDownloads, Channel: o.Updater.Channel, Releases: coreReleases(o.Updater.Releases),
+		LastCheck: o.Updater.LastCheck, CheckInterval: o.Updater.CheckInterval, Origin: o.Updater.Origin, Legacy: (*core.UpdaterPreferences)(o.Updater.Legacy)}
+	if t := o.TestUpdater; t != nil {
+		s.Checking, s.Phase, s.Loaded, s.Total = t.Checking, t.Phase, t.Loaded, t.Total
+	}
+	return s
 }

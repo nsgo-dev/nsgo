@@ -285,10 +285,13 @@ type SegmentItem struct {
 // ProgressComponent is the native component iOS registers for core.SystemProgress: a UIProgressView. Its props are "value", from 0 to 1, and "tint", a Color.
 const ProgressComponent = "nsgo/progress"
 
+// SpinnerComponent is the native component iOS registers for core.SystemSpinner: a UIActivityIndicatorView. Its props are "size" ("large", else the regular one) and "tint", a Color, the system's gray when 0.
+const SpinnerComponent = "nsgo/spinner"
+
 // IsSystemControl reports whether component is one of the platform's own controls the backends register for core's System elements, which say themselves whether they are disabled ("disabled") and take a press of their own.
 func IsSystemControl(component string) bool {
 	switch component {
-	case SwitchComponent, ButtonComponent, SegmentedComponent, ProgressComponent:
+	case SwitchComponent, ButtonComponent, SegmentedComponent, ProgressComponent, SpinnerComponent:
 		return true
 	}
 	return false

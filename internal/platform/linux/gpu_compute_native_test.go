@@ -8,7 +8,6 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1159,8 +1158,7 @@ fn fill(@builtin(global_invocation_id) gid: vec3<u32>) {
 	var (
 		gpuSupported = make(chan bool, 1)
 		compReady    = make(chan bool, 1)
-		readOK       atomic.Bool
-		readFailed   atomic.Bool
+		readback     = make(chan bool, 1)
 	)
 	title := "nsgo-native-gpu-compute"
 	app := func(cx *core.Scope) core.Node {
@@ -1263,15 +1261,15 @@ fn fill(@builtin(global_invocation_id) gid: vec3<u32>) {
 							readSent = true
 							frame.Device().ReadBuffer(vb, 0, 48, func(data []byte, err error) {
 								if err != nil || len(data) != 48 {
-									readFailed.Store(true)
+									readback <- false
 									return
 								}
 								v1x := math.Float32frombits(binary.LittleEndian.Uint32(data[16:20]))
 								if math.Abs(float64(v1x-3.0)) > 1e-5 {
-									readFailed.Store(true)
+									readback <- false
 									return
 								}
-								readOK.Store(true)
+								readback <- true
 							})
 						}
 					},
@@ -1289,16 +1287,17 @@ fn fill(@builtin(global_invocation_id) gid: vec3<u32>) {
 		t.Skip("GtkGLArea context lacks OpenGL 4.3 / ES 3.1 compute")
 	}
 
+	select {
+	case ok := <-readback:
+		if !ok {
+			t.Fatal("GtkGLArea ReadBuffer did not return the computed vertex")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no first compute frame readback")
+	}
+
 	waitPixels(t, w, "green compute-generated fullscreen triangle in GtkGLArea", func(p pixels) bool {
 		c := p.at(60, 60)
 		return c[1] > 0xe0 && c[0] < 0x20 && c[2] < 0x20
 	})
-
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) && !readOK.Load() && !readFailed.Load() {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if readFailed.Load() || !readOK.Load() {
-		t.Fatalf("GtkGLArea ReadBuffer failed (ok=%v failed=%v)", readOK.Load(), readFailed.Load())
-	}
 }

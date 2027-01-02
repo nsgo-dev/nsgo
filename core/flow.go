@@ -544,6 +544,15 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 	}
 	rows := map[K]*eachRow[T, K]{}
 	var extra []*eachRow[T, K] // rows of duplicate keys, built again each run
+	if t.eachRows == nil {
+		t.eachRows = map[*node]func(any) *node{}
+	}
+	t.eachRows[region] = func(key any) *node {
+		if k, ok := key.(K); ok && rows[k] != nil {
+			return rows[k].node
+		}
+		return nil
+	}
 	var order []*node
 	var prevKeys, nextKeys []K
 	var prevRows, nextRows []*eachRow[T, K]

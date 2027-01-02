@@ -116,6 +116,17 @@ func mergeNonZero(base, over core.Style) core.Style {
 	return base.Merge(over)
 }
 
+// styled reports whether a column's style is set to more than nothing.
+func styled(s *core.Style) bool { return s != nil && !s.IsZero() }
+
+// mergeColumn merges a column's style over base, when it has one.
+func mergeColumn(base core.Style, over *core.Style) core.Style {
+	if !styled(over) {
+		return base
+	}
+	return base.Merge(*over)
+}
+
 // contentWidth is the scaled horizontal scroll bar's width, whole columns included.
 func (t *dataTable) contentWidth() float32 {
 	g := t.sizes.Get()
@@ -1086,12 +1097,12 @@ func (t *dataTable) cell(cx *core.Scope, row, def *core.Memo[int], which tableRe
 			if f.active {
 				st = mergeNonZero(st, ts.CellActive)
 			}
-			st = mergeNonZero(st, col.CellStyle)
+			st = mergeColumn(st, col.CellStyle)
 			switch sign.Get() {
 			case 1:
-				st = mergeNonZero(st, col.PositiveStyle)
+				st = mergeColumn(st, col.PositiveStyle)
 			case -1:
-				st = mergeNonZero(st, col.NegativeStyle)
+				st = mergeColumn(st, col.NegativeStyle)
 			}
 			return st
 		},
@@ -1513,7 +1524,7 @@ func (t *dataTable) titleCell(cx *core.Scope, col *core.Memo[int], which tableRe
 			if dragging.Get() {
 				st = merge(st, ts.HeaderCellDragging)
 			}
-			return merge(st, t.column(def).HeaderStyle)
+			return mergeColumn(st, t.column(def).HeaderStyle)
 		},
 		OnPress: func(e core.PressEvent) {
 			// A drag that moved the column is not a press.
@@ -1546,7 +1557,7 @@ func (t *dataTable) titleCellTrailingPadding(col Column, sorted, selected, dragg
 	if dragging {
 		st = st.Merge(ts.HeaderCellDragging)
 	}
-	st = merge(st, col.HeaderStyle)
+	st = mergeColumn(st, col.HeaderStyle)
 	if rtl {
 		if st.PhysicalEdges.Padding&core.SideLeft != 0 {
 			return st.Padding.Left
