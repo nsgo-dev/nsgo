@@ -34,8 +34,8 @@ func TestZoomFlickGlides(t *testing.T) {
 		v := newZoomFlickView(t)
 		start := flick(t, v, -0.2, 2.4)
 		from := v.sc.at
-		if from.X >= 0 {
-			t.Fatalf("the gesture left x at %v, want it past the edge", from.X)
+		if math.Abs(float64(from.X+0.64)) > 0.01 {
+			t.Fatalf("pulled 8 points past the edge, x is at %v, want -0.64", from.X)
 		}
 		v.momentumBy(0, 500, mediaTime())
 		for _, want := range []struct {
