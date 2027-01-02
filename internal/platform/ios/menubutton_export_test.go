@@ -3,7 +3,9 @@
 package ios
 
 import (
+	"bytes"
 	"cmp"
+	"image/png"
 	"slices"
 	"strings"
 	"time"
@@ -50,11 +52,95 @@ func MenuButtonForTest(testID string) (titles []string, primary, fixed, front, o
 	return
 }
 
-// MenuImage is an entry's image in a menu button's menu: its size in points and whether the menu tints it.
+// MenuImage is an entry's image in a menu button's or context menu's UIMenu:
+// its size in points, scale, backing pixel size, maximum pixel alpha, and
+// rendering/state flags.
 type MenuImage struct {
-	Title         string
-	Width, Height float64
-	Template      bool
+	Title                   string
+	Width, Height           float64
+	Scale                   float64
+	PixelWidth, PixelHeight int
+	MaxAlpha                uint8
+	Template                bool
+	Symbol                  bool
+	Disabled                bool
+	Checked                 bool
+	Submenu                 bool
+}
+
+func menuImagePixels(img objc.ID) (w, h int, maxAlpha uint8) {
+	if uiImagePNG == nil {
+		if lib, err := purego.Dlopen(uikitPath, purego.RTLD_NOW); err == nil {
+			purego.RegisterLibFunc(&uiImagePNG, lib, "UIImagePNGRepresentation")
+		}
+	}
+	if uiImagePNG == nil {
+		return 0, 0, 0
+	}
+	data := apple.Bytes(uiImagePNG(img))
+	if len(data) == 0 {
+		return 0, 0, 0
+	}
+	dec, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return 0, 0, 0
+	}
+	b := dec.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			_, _, _, a := dec.At(x, y).RGBA()
+			if a8 := uint8(a >> 8); a8 > maxAlpha {
+				maxAlpha = a8
+			}
+		}
+	}
+	return b.Dx(), b.Dy(), maxAlpha
+}
+
+func collectMenuImages(menu objc.ID) (images []MenuImage) {
+	if menu == 0 {
+		return nil
+	}
+	var walk func(menu objc.ID)
+	walk = func(menu objc.ID) {
+		apple.ForEach(menu.Send(sel("children")), func(el objc.ID) {
+			submenu := objc.Send[bool](el, sel("isKindOfClass:"), apple.Class("UIMenu"))
+			if !submenu || objc.Send[uint](el, sel("options"))&menuOptionsDisplayInline == 0 {
+				m := MenuImage{
+					Title:   apple.GoString(el.Send(sel("title"))),
+					Submenu: submenu,
+				}
+				if !submenu {
+					m.Disabled = objc.Send[uint](el, sel("attributes"))&menuElementAttributeDisabled != 0
+					m.Checked = objc.Send[int](el, sel("state")) == menuElementStateOn
+				}
+				if img := el.Send(sel("image")); img != 0 {
+					size := objc.Send[apple.CGSize](img, sel("size"))
+					m.Width, m.Height = size.Width, size.Height
+					m.Scale = objc.Send[float64](img, sel("scale"))
+					m.Template = objc.Send[int](img, sel("renderingMode")) == uiImageRenderingModeAlwaysTemplate
+					m.Symbol = objc.Send[bool](img, sel("isSymbolImage"))
+					m.PixelWidth, m.PixelHeight, m.MaxAlpha = menuImagePixels(img)
+				}
+				images = append(images, m)
+			}
+			if submenu {
+				walk(el)
+			}
+		})
+	}
+	walk(menu)
+	return images
+}
+
+// MenuScreenScaleForTest returns the main screen's scale factor (2 or 3 on Retina simulators).
+func MenuScreenScaleForTest() (scale float64) {
+	onMainSync(func() {
+		if screen := objc.ID(apple.Class("UIScreen")).Send(sel("mainScreen")); screen != 0 {
+			scale = objc.Send[float64](screen, sel("scale"))
+		}
+	})
+	return scale
 }
 
 // MenuButtonImagesForTest returns the images of the menu of the view testID names, submenus' included, in order, each entry without one with no size.
@@ -64,27 +150,25 @@ func MenuButtonImagesForTest(testID string) (images []MenuImage) {
 			if v == nil || v.menuButton == 0 || v.viewProps().TestID != testID {
 				continue
 			}
-			var walk func(menu objc.ID)
-			walk = func(menu objc.ID) {
-				apple.ForEach(menu.Send(sel("children")), func(el objc.ID) {
-					submenu := objc.Send[bool](el, sel("isKindOfClass:"), apple.Class("UIMenu"))
-					if !submenu || objc.Send[uint](el, sel("options"))&menuOptionsDisplayInline == 0 {
-						m := MenuImage{Title: apple.GoString(el.Send(sel("title")))}
-						if img := el.Send(sel("image")); img != 0 {
-							size := objc.Send[apple.CGSize](img, sel("size"))
-							m.Width, m.Height = size.Width, size.Height
-							m.Template = objc.Send[int](img, sel("renderingMode")) == uiImageRenderingModeAlwaysTemplate
-						}
-						images = append(images, m)
-					}
-					if submenu {
-						walk(el)
-					}
-				})
-			}
-			walk(v.menuButton.Send(sel("menu")))
+			images = collectMenuImages(v.menuButton.Send(sel("menu")))
 			return
 		}
+	})
+	return
+}
+
+// ContextMenuImagesForTest returns the images of the IOSViewProps.ContextMenu of the view testID names, submenus' included, in order.
+func ContextMenuImagesForTest(testID string) (images []MenuImage) {
+	onMainSync(func() {
+		v := viewForTest(testID)
+		if v == nil || v.surface == nil {
+			return
+		}
+		entries, _, _ := v.contextMenuAtPoint(apple.CGPoint{})
+		if len(entries) == 0 {
+			return
+		}
+		images = collectMenuImages(v.surface.menuOf(entries))
 	})
 	return
 }

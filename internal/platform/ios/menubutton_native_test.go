@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"math"
 	"slices"
 	"sync"
 	"testing"
@@ -58,38 +59,144 @@ func TestMenuButtonOpensTheSystemMenuInOrder(t *testing.T) {
 	}
 }
 
-// TestMenuButtonShowsItsIcons checks that a base.MenuButton's menu has its items' icons at one size, submenus' included, a vector or template tinted by the menu and any other in its own colors, and that a symbol iOS does not have falls back to the icon.
+// TestMenuButtonShowsItsIcons checks that a base.MenuButton's menu and an IOSViewProps.ContextMenu carry their items' icons at 22 pt at screen scale (2x/3x), submenus' included, a vector or template tinted by the menu (not double-dimmed when disabled) and any other in its own colors and faded when disabled, check marks beside icons, a known SF Symbol taking precedence over Icon, and an unknown Symbol falling back to Icon.
 func TestMenuButtonShowsItsIcons(t *testing.T) {
 	none := func() {}
-	img := image.NewNRGBA(image.Rect(0, 0, 200, 200))
-	draw.Draw(img, img.Rect, image.NewUniform(color.NRGBA{0xff, 0, 0, 0xff}), image.Point{}, draw.Src)
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		t.Fatal(err)
+	encodePNG := func(w, h int, c color.NRGBA) []byte {
+		img := image.NewNRGBA(image.Rect(0, 0, w, h))
+		draw.Draw(img, img.Rect, image.NewUniform(c), image.Point{}, draw.Src)
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
 	}
+	redPNG := encodePNG(200, 200, color.NRGBA{0xff, 0, 0, 0xff})
+	widePNG := encodePNG(120, 60, color.NRGBA{0x1e, 0x88, 0xe5, 0xff})
 	vector := core.MenuIcon{SVG: core.MustParseSVG([]byte(`<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" fill="currentColor"/></svg>`))}
-	nsgotest.Start(t, func(*core.Scope) core.Node {
-		return core.View{Style: core.Style{Padding: core.All(80)}, Children: []core.Node{base.MenuButton{
-			TestID: "icons", Style: core.Style{Width: core.Pt(120), Height: core.Pt(44)},
-			Items: func() []core.MenuItem {
-				return []core.MenuItem{
-					{Label: "Vector", Icon: vector, OnSelect: none},
-					{Label: "Colored", Icon: core.MenuIcon{Data: buf.Bytes()}, OnSelect: none},
-					{Label: "Template", Icon: core.MenuIcon{Data: buf.Bytes(), Template: true}, OnSelect: none},
-					{Label: "Fallback", Symbol: "no.such.symbol", Icon: vector, OnSelect: none},
-					{Label: "None", OnSelect: none},
-					{Label: "More", Icon: vector, Items: []core.MenuItem{{Label: "Inside", Icon: vector, OnSelect: none}}},
-				}
+	colorSVG := core.MenuIcon{SVG: core.MustParseSVG([]byte(`<svg viewBox="0 0 24 24"><rect x="2" y="2" width="12" height="12" fill="#e53935"/><rect x="10" y="10" width="12" height="12" fill="#1e88e5"/></svg>`))}
+	items := func() []core.MenuItem {
+		return []core.MenuItem{
+			{Label: "Known Symbol", Symbol: "star", Icon: core.MenuIcon{Data: redPNG}, OnSelect: none},
+			{Label: "Vector", Icon: vector, OnSelect: none},
+			{Label: "Vector Disabled", Icon: vector, Disabled: true, OnSelect: none},
+			{Label: "Colored", Icon: core.MenuIcon{Data: redPNG}, OnSelect: none},
+			{Label: "Colored Disabled", Icon: core.MenuIcon{Data: redPNG}, Disabled: true, OnSelect: none},
+			{Label: "Colored NoHandler", Icon: core.MenuIcon{Data: redPNG}},
+			{Label: "Colored SVG", Icon: colorSVG, OnSelect: none},
+			{Label: "Colored SVG Disabled", Icon: colorSVG, Disabled: true, OnSelect: none},
+			{Label: "Template", Icon: core.MenuIcon{Data: redPNG, Template: true}, OnSelect: none},
+			{Label: "Template Disabled", Icon: core.MenuIcon{Data: redPNG, Template: true}, Disabled: true, OnSelect: none},
+			{Label: "Checked Vector", Icon: vector, Checked: true, OnSelect: none},
+			{Label: "Checked Colored", Icon: core.MenuIcon{Data: redPNG}, Checked: true, OnSelect: none},
+			{Label: "Wide", Icon: core.MenuIcon{Data: widePNG}, OnSelect: none},
+			{Label: "Fallback", Symbol: "no.such.symbol", Icon: vector, OnSelect: none},
+			{Label: "None", OnSelect: none},
+			{
+				Label: "More",
+				Icon:  core.MenuIcon{Data: redPNG},
+				Items: []core.MenuItem{
+					{Label: "Inside Vector", Icon: vector, OnSelect: none},
+					{Label: "Inside Colored Disabled", Icon: core.MenuIcon{Data: redPNG}, Disabled: true, OnSelect: none},
+					{Label: "Inside Checked", Icon: vector, Checked: true, OnSelect: none},
+				},
 			},
-		}}}
-	})
-	const side = 22
-	want := []ios.MenuImage{
-		{"Vector", side, side, true}, {"Colored", side, side, false}, {"Template", side, side, true}, {"Fallback", side, side, true},
-		{Title: "None"}, {"More", side, side, true}, {"Inside", side, side, true},
+		}
 	}
-	if got := ios.MenuButtonImagesForTest("icons"); !slices.Equal(got, want) {
-		t.Errorf("the menu's images are\n%+v, want\n%+v", got, want)
+	nsgotest.Start(t, func(*core.Scope) core.Node {
+		return core.View{Style: core.Style{Padding: core.All(80), Gap: 16}, Children: []core.Node{
+			base.MenuButton{
+				TestID: "icons", Style: core.Style{Width: core.Pt(120), Height: core.Pt(44)},
+				Items: items,
+			},
+			core.View{
+				TestID: "ctx", Style: core.Style{Width: core.Pt(120), Height: core.Pt(44)},
+				IOS: core.IOSViewProps{ContextMenu: items},
+			},
+		}}
+	})
+
+	scale := ios.MenuScreenScaleForTest()
+	if scale <= 0 {
+		scale = 1
+	}
+	const side = 22
+	pix := int(math.Round(side * scale))
+	dimmedAlpha := uint8(math.Round(255 * 0.35))
+
+	type check struct {
+		title    string
+		symbol   bool
+		noIcon   bool
+		template bool
+		disabled bool
+		checked  bool
+		submenu  bool
+		dimmed   bool
+	}
+	want := []check{
+		{title: "Known Symbol", symbol: true},
+		{title: "Vector", template: true},
+		{title: "Vector Disabled", template: true, disabled: true},
+		{title: "Colored"},
+		{title: "Colored Disabled", disabled: true, dimmed: true},
+		{title: "Colored NoHandler", disabled: true, dimmed: true},
+		{title: "Colored SVG"},
+		{title: "Colored SVG Disabled", disabled: true, dimmed: true},
+		{title: "Template", template: true},
+		{title: "Template Disabled", template: true, disabled: true},
+		{title: "Checked Vector", template: true, checked: true},
+		{title: "Checked Colored", checked: true},
+		{title: "Wide"},
+		{title: "Fallback", template: true},
+		{title: "None", noIcon: true},
+		{title: "More", submenu: true},
+		{title: "Inside Vector", template: true},
+		{title: "Inside Colored Disabled", disabled: true, dimmed: true},
+		{title: "Inside Checked", template: true, checked: true},
+	}
+
+	verify := func(kind string, got []ios.MenuImage) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("%s: got %d items, want %d:\n%+v", kind, len(got), len(want), got)
+		}
+		for i, w := range want {
+			g := got[i]
+			if g.Title != w.title || g.Disabled != w.disabled || g.Checked != w.checked || g.Submenu != w.submenu {
+				t.Errorf("%s[%d] %q: state=%+v, want disabled=%v checked=%v submenu=%v", kind, i, g.Title, g, w.disabled, w.checked, w.submenu)
+			}
+			if w.noIcon {
+				if g.Width != 0 || g.Height != 0 || g.Scale != 0 || g.Symbol {
+					t.Errorf("%s[%d] %q: want no image, got %+v", kind, i, g.Title, g)
+				}
+				continue
+			}
+			if w.symbol {
+				if !g.Symbol || g.Width <= 0 || g.Height <= 0 {
+					t.Errorf("%s[%d] %q: want SF Symbol image, got %+v", kind, i, g.Title, g)
+				}
+				continue
+			}
+			if g.Symbol || g.Width != side || g.Height != side || g.Scale != scale || g.PixelWidth != pix || g.PixelHeight != pix || g.Template != w.template {
+				t.Errorf("%s[%d] %q: got size=%.1fx%.1f scale=%.1f pix=%dx%d template=%v symbol=%v, want %dx%d scale=%.1f pix=%dx%d template=%v symbol=false",
+					kind, i, g.Title, g.Width, g.Height, g.Scale, g.PixelWidth, g.PixelHeight, g.Template, g.Symbol, side, side, scale, pix, pix, w.template)
+			}
+			if w.dimmed {
+				if diff := int(g.MaxAlpha) - int(dimmedAlpha); diff < -4 || diff > 4 {
+					t.Errorf("%s[%d] %q: disabled colored MaxAlpha = %d, want ~%d", kind, i, g.Title, g.MaxAlpha, dimmedAlpha)
+				}
+			} else if g.MaxAlpha < 250 {
+				t.Errorf("%s[%d] %q: MaxAlpha = %d, want opaque (>=250)", kind, i, g.Title, g.MaxAlpha)
+			}
+		}
+	}
+
+	gotButton := ios.MenuButtonImagesForTest("icons")
+	verify("MenuButton", gotButton)
+	if !ios.OnTVForTest() {
+		gotCtx := ios.ContextMenuImagesForTest("ctx")
+		verify("ContextMenu", gotCtx)
 	}
 }
 

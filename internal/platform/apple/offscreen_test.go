@@ -181,3 +181,29 @@ func TestRasterizeDrawing(t *testing.T) {
 		Release(cg)
 	}
 }
+
+func TestRasterizeDrawingAlpha(t *testing.T) {
+	// Overlapping red and blue squares: composited as one layer at alpha 0.35,
+	// the overlap region must be pure dimmed blue with no red bleeding through.
+	d := driver.NewDrawing(nil).
+		SetFillColor(driver.RGB(0xff0000)).FillRect(0, 0, 24, 24).
+		SetFillColor(driver.RGB(0x0000ff)).FillRect(8, 8, 16, 16)
+	if got := RasterizeDrawingAlpha(d, 24, 24, 2, 0); got != 0 {
+		Release(got)
+		t.Fatal("alpha 0 produced a CGImage")
+	}
+	cg := RasterizeDrawingAlpha(d, 24, 24, 2, 0.35)
+	if cg == 0 {
+		t.Fatal("RasterizeDrawingAlpha returned 0")
+	}
+	rgba := readCGImageRGBA(cg)
+	Release(cg)
+	wantAlpha := uint8(math.Round(255 * 0.35))
+	overlap := rgba.RGBAAt(32, 32)
+	if diff := int(overlap.A) - int(wantAlpha); diff < -2 || diff > 2 {
+		t.Fatalf("overlap alpha = %d, want ~%d", overlap.A, wantAlpha)
+	}
+	if overlap.R > 2 || overlap.G > 2 || overlap.B < wantAlpha-2 {
+		t.Fatalf("overlap pixel = %v, want pure dimmed blue without red bleed", overlap)
+	}
+}

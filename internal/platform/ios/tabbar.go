@@ -542,7 +542,12 @@ func svgTabBarImage(d *driver.Drawing, scale float64) objc.ID {
 
 // drawingImage rasterizes d into a UIImage points square at scale, in a rendering mode of UIImage's, or returns 0 when it draws nothing.
 func drawingImage(d *driver.Drawing, points, scale float64, mode int) objc.ID {
-	cg := apple.RasterizeDrawing(d, points, points, scale)
+	return drawingImageAlpha(d, points, scale, mode, 1)
+}
+
+// drawingImageAlpha is drawingImage composited at alpha.
+func drawingImageAlpha(d *driver.Drawing, points, scale float64, mode int, alpha float64) objc.ID {
+	cg := apple.RasterizeDrawingAlpha(d, points, points, scale, alpha)
 	if cg == 0 {
 		return 0
 	}
