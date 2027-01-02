@@ -755,6 +755,22 @@ func viewAccessibilityChildren(self objc.ID) objc.ID {
 	return kids
 }
 
+// windowAccessibilityFocusedUIElement delegates AXFocusedUIElement on an owner
+// window to its focused overlay panel when one holds the surface's focus
+// (such as before the panel becomes key or while the app is not active).
+func windowAccessibilityFocusedUIElement(self objc.ID, cmd objc.SEL) objc.ID {
+	return accessOnMainID(func() objc.ID {
+		if s := keyWindowSurface(self); s != nil {
+			if w := s.focusWindow(); w != 0 && w != self {
+				if el := w.Send(cmd); el != 0 && el != w {
+					return el
+				}
+			}
+		}
+		return apple.SendSuper[objc.ID](self, cmd)
+	})
+}
+
 // windowNavigationChildren keeps a window's or panel's chrome where AppKit
 // places it while preserving its contentView's elements in NSGo's tree order
 // rather than AppKit's geometric sort.

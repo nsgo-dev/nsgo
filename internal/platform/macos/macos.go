@@ -438,6 +438,7 @@ type surface struct {
 	axCovers              []*view // the outermost views the newest modal covers (coverAccessibility)
 	focusRequest          bool    // an explicit focus command may run during a click
 	suppressImplicitFocus bool    // suppresses AppKit's automatic key-view focus when the window becomes key or orders on screen
+	keyingPanel           bool    // handing key window to an overlay panel; suppresses owner resign-key teardown
 	fieldEditor           objc.ID // NSGo's field editor of the window, made as a field first edits
 	// content tracks live content layers, viewport-clipped text slices, and
 	// views deferred until visible.
@@ -759,6 +760,8 @@ func loadAppKit() {
 		},
 	}, {
 		Cmd: selAccessibilityChildrenInNavigationOrder, Fn: windowNavigationChildren,
+	}, {
+		Cmd: sel("accessibilityFocusedUIElement"), Fn: windowAccessibilityFocusedUIElement,
 	}, {
 		Cmd: sel("layoutIfNeeded"),
 		Fn: func(self objc.ID, cmd objc.SEL) {

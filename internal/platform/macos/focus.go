@@ -557,7 +557,8 @@ func (v *view) focus() {
 	}
 	w := v.native.Send(selWindow)
 	s := v.surface
-	if w.Send(sel("firstResponder")) == v.native && w == s.focusWindow() {
+	if w.Send(sel("firstResponder")) == v.native && w == s.focusWindow() &&
+		(w == s.window || objc.Send[bool](w, sel("isKeyWindow")) || !objc.Send[bool](s.window, sel("isKeyWindow")) || !s.canOrderOverlay()) {
 		return
 	}
 	if len(overlayPanels) != 0 && s.owns(w) {
@@ -589,9 +590,12 @@ func (v *view) blur() {
 		v.input.unfocus()
 	} else if w := v.native.Send(selWindow); w != 0 && w.Send(sel("firstResponder")) == v.native {
 		w.Send(selMakeFirstResponer, objc.ID(0))
-		if p := overlayPanelOfWindow(w); p != nil && p.focused {
+		if p := overlayPanelOfWindow(w); p != nil {
 			// The keyboard focus goes back to the window.
 			p.focused = false
+			if objc.Send[bool](w, sel("isKeyWindow")) && p.s.window == p.owner {
+				p.s.restoreOwnerKey()
+			}
 		}
 	}
 }

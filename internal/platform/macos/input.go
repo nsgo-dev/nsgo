@@ -1630,6 +1630,12 @@ func (in *input) unfocus() {
 	}
 	if w := in.field.Send(selWindow); w != 0 && (in.stillEditing() || w.Send(selFirstResponder) == in.field) {
 		w.Send(selMakeFirstResponer, objc.ID(0))
+		if p := overlayPanelOfWindow(w); p != nil {
+			p.focused = false
+			if objc.Send[bool](w, sel("isKeyWindow")) && p.s.window == p.owner {
+				p.s.restoreOwnerKey()
+			}
+		}
 	}
 	if in.focused && !in.stillEditing() {
 		in.focusChanged(false)
