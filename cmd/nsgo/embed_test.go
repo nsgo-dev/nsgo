@@ -190,6 +190,26 @@ func TestEmbedHeaderDeclaresBackgroundAudioProperty(t *testing.T) {
 	}
 }
 
+func TestEmbedHeaderDeclaresBackgroundDownloadsMethod(t *testing.T) {
+	header := strings.NewReplacer("{{name}}", "Sample", "{{platform}}", "an iOS").Replace(embedHeader)
+	dir := t.TempDir()
+	if err := writeIOSHeaders(dir, header, "module Sample {}\n"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "NSGo.h"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(got)
+	iface := strings.Index(text, "@interface NSGoView : UIView")
+	method := strings.Index(text, "+ (BOOL)handleEventsForBackgroundURLSession:(NSString *)identifier")
+	tvGuard := strings.Index(text, "#if !TARGET_OS_TV")
+	tvEnd := strings.Index(text, "#endif")
+	if iface < 0 || method < 0 || method < iface || (tvGuard >= 0 && tvEnd > tvGuard && method > tvGuard && method < tvEnd) {
+		t.Fatalf("NSGo.h missing unconditional +handleEventsForBackgroundURLSession:completionHandler: on NSGoView:\n%s", text)
+	}
+}
+
 func TestEmbedTVOSMinimumValidation(t *testing.T) {
 	p := &project{Name: "SampleTV", ID: "dev.nsgo.sampletv", Version: "1.0.0"}
 	p.buildEmbed = true
@@ -212,12 +232,12 @@ func TestEmbedHeaderCompilesForAppleTargets(t *testing.T) {
 		{
 			sdk:    "appletvos",
 			target: "arm64-apple-tvos17.0",
-			source: "#import \"NSGo.h\"\nBOOL f(NSGoView *v) { NSGoStart(); v.backgroundAudioPlaybackEnabled = YES; [v stop]; return v.backgroundAudioPlaybackEnabled; }\n",
+			source: "#import \"NSGo.h\"\nBOOL f(NSGoView *v) { NSGoStart(); v.backgroundAudioPlaybackEnabled = YES; [v stop]; return [NSGoView handleEventsForBackgroundURLSession:@\"com.example.nsgo.downloads.system\" completionHandler:^{}] || v.backgroundAudioPlaybackEnabled; }\n",
 		},
 		{
 			sdk:    "appletvsimulator",
 			target: "arm64-apple-tvos17.0-simulator",
-			source: "#import \"NSGo.h\"\nBOOL f(NSGoView *v) { NSGoStart(); [v setBackgroundAudioPlaybackEnabled:YES]; [v stop]; return [v backgroundAudioPlaybackEnabled]; }\n",
+			source: "#import \"NSGo.h\"\nBOOL f(NSGoView *v) { NSGoStart(); [v setBackgroundAudioPlaybackEnabled:YES]; [v stop]; return [NSGoView handleEventsForBackgroundURLSession:@\"id\" completionHandler:^{}] || [v backgroundAudioPlaybackEnabled]; }\n",
 		},
 		{
 			sdk:    "appletvsimulator",
@@ -227,7 +247,12 @@ func TestEmbedHeaderCompilesForAppleTargets(t *testing.T) {
 		{
 			sdk:    "iphoneos",
 			target: "arm64-apple-ios15.0",
-			source: "#import \"NSGo.h\"\nUIStatusBarStyle f(NSGoView *v) { v.backgroundAudioPlaybackEnabled = YES; return v.backgroundAudioPlaybackEnabled ? v.preferredStatusBarStyle : UIStatusBarStyleDefault; }\n",
+			source: "#import \"NSGo.h\"\nUIStatusBarStyle f(NSGoView *v) { v.backgroundAudioPlaybackEnabled = YES; (void)[NSGoView handleEventsForBackgroundURLSession:@\"com.example.nsgo.downloads.system\" completionHandler:^{}]; return v.backgroundAudioPlaybackEnabled ? v.preferredStatusBarStyle : UIStatusBarStyleDefault; }\n",
+		},
+		{
+			sdk:    "iphonesimulator",
+			target: "arm64-apple-ios15.0-simulator",
+			source: "#import \"NSGo.h\"\nBOOL f(NSString *id, void (^done)(void)) { NSGoStart(); return [NSGoView handleEventsForBackgroundURLSession:id completionHandler:done]; }\n",
 		},
 	} {
 		t.Run(tc.sdk+"/"+tc.target, func(t *testing.T) {

@@ -288,7 +288,7 @@ func TestDownloadBackgroundCompletionWaitsForPublication(t *testing.T) {
 	defer done.Release()
 	host := &downloadHost{finishedEvents: true, publishing: 1}
 	onMain(func() {
-		host.completion = objc.ID(done).Send(sel("copy"))
+		host.completions = []objc.ID{objc.ID(done).Send(sel("copy"))}
 		host.finishEvents()
 	})
 	if calls.Load() != 0 {
@@ -324,6 +324,74 @@ func TestDownloadBackgroundCompletionWaitsForItsOwnEventBatch(t *testing.T) {
 	})
 	if calls.Load() != 1 {
 		t.Fatalf("completion called %d times", calls.Load())
+	}
+}
+
+func TestDownloadBackgroundEventsForwardingEdgeCases(t *testing.T) {
+	var firstCalls, secondCalls, foreignCalls atomic.Int32
+	first := objcblock.New(func(_ objc.Block) { firstCalls.Add(1) })
+	defer first.Release()
+	second := objcblock.New(func(_ objc.Block) { secondCalls.Add(1) })
+	defer second.Release()
+	foreign := objcblock.New(func(_ objc.Block) { foreignCalls.Add(1) })
+	defer foreign.Release()
+
+	onMain(func() {
+		previous := configuredDownloads
+		defer func() { configuredDownloads = previous }()
+
+		// Unconfigured host declines without calling completion.
+		configuredDownloads = nil
+		if DownloadsConfigured() {
+			t.Error("DownloadsConfigured() = true before configuration")
+		}
+		if HandleDownloadEvents("dev.nsgo.embed.nsgo.downloads.system", objc.ID(foreign)) {
+			t.Error("unconfigured HandleDownloadEvents returned true")
+		}
+		if foreignCalls.Load() != 0 {
+			t.Error("unconfigured HandleDownloadEvents invoked completion")
+		}
+
+		host := &downloadHost{identifier: "dev.nsgo.embed.nsgo.downloads.system", background: true}
+		host.session = objc.ID(Class("NSObject")).Send(sel("new"))
+		defer host.session.Send(sel("release"))
+		configuredDownloads = &downloadManager{
+			identifier: "dev.nsgo.embed.nsgo.downloads",
+			background: true,
+			hosts:      map[string]*downloadHost{"system": host},
+		}
+		if !DownloadsConfigured() {
+			t.Error("DownloadsConfigured() = false after configuration")
+		}
+
+		// Foreign session identifier is declined without invoking completion.
+		if HandleDownloadEvents("com.host.app.own.session", objc.ID(foreign)) {
+			t.Error("foreign identifier was accepted")
+		}
+		if foreignCalls.Load() != 0 {
+			t.Error("foreign identifier invoked completion")
+		}
+
+		// Multiple deliveries for the same session retain and invoke every completion block.
+		if !HandleDownloadEvents(host.identifier, objc.ID(first)) {
+			t.Error("first NSGo session event was rejected")
+		}
+		if !HandleDownloadEvents(host.identifier, objc.ID(second)) {
+			t.Error("second NSGo session event was rejected")
+		}
+		// Nil completion block is tolerated safely.
+		if !HandleDownloadEvents(host.identifier, 0) {
+			t.Error("nil completion event was rejected")
+		}
+		if firstCalls.Load() != 0 || secondCalls.Load() != 0 {
+			t.Error("completion ran before URLSessionDidFinishEventsForBackgroundURLSession")
+		}
+
+		host.finishedEvents = true
+		host.finishEvents()
+	})
+	if firstCalls.Load() != 1 || secondCalls.Load() != 1 {
+		t.Fatalf("completions called (%d, %d), want (1, 1)", firstCalls.Load(), secondCalls.Load())
 	}
 }
 

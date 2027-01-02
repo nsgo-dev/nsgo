@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -35,7 +36,7 @@ type downloadHost struct {
 	waiting               []driver.DownloadCommand
 	publishing            int
 	finishedEvents        bool
-	completion            objc.ID
+	completions           []objc.ID
 }
 
 type downloadTask struct {
@@ -66,8 +67,12 @@ type downloadManager struct {
 
 // ConfigureDownloads connects the app-wide transfer channel. Background sessions reconnect at launch when a previous transfer left a journal. Call on the main thread before starting the app's engine.
 func ConfigureDownloads(dataDir, identifier string, background bool) {
+	sessionPrefix := "dev.nsgo.downloads"
+	if identifier != "" {
+		sessionPrefix = identifier + ".nsgo.downloads"
+	}
 	manager := &downloadManager{
-		directory: filepath.Join(dataDir, "nsgo-downloads"), identifier: identifier + ".nsgo.downloads",
+		directory: filepath.Join(dataDir, "nsgo-downloads"), identifier: sessionPrefix,
 		background: background, hosts: make(map[string]*downloadHost),
 	}
 	configuredDownloads = manager
@@ -82,6 +87,22 @@ func ConfigureDownloads(dataDir, identifier string, background bool) {
 			manager.host(entry.Name()).open()
 		}
 	}
+}
+
+// DownloadsConfigured reports whether ConfigureDownloads has connected the
+// process-wide Apple transfer host.
+func DownloadsConfigured() bool {
+	return configuredDownloads != nil
+}
+
+// MainBundleIdentifier returns the main bundle's CFBundleIdentifier, or ""
+// when running outside a bundle.
+func MainBundleIdentifier() string {
+	bundle := objc.ID(Class("NSBundle")).Send(sel("mainBundle"))
+	if bundle == 0 {
+		return ""
+	}
+	return GoString(bundle.Send(sel("bundleIdentifier")))
 }
 
 func downloadPolicy(pin string) string {
@@ -145,7 +166,9 @@ func HandleDownloadEvents(identifier string, completion objc.ID) bool {
 		CallBlock(completion)
 		return true
 	}
-	host.completion = completion.Send(sel("copy"))
+	if completion != 0 {
+		host.completions = append(host.completions, completion.Send(sel("copy")))
+	}
 	return true
 }
 
@@ -163,7 +186,7 @@ func (h *downloadHost) open() error {
 	if err := h.restore(); err != nil {
 		return err
 	}
-	if h.background {
+	if h.background && runtime.GOOS == "ios" {
 		// Resume data can contain credentials. Its private directory remains available to a background relaunch after the first device unlock.
 		attrs := JSONObject(map[string]string{"NSFileProtectionKey": "NSFileProtectionCompleteUntilFirstUserAuthentication"})
 		manager := objc.ID(Class("NSFileManager")).Send(sel("defaultManager"))
@@ -649,14 +672,16 @@ func relocateDownloadPath(path, previousHome, currentHome string) string {
 }
 
 func (h *downloadHost) finishEvents() {
-	if !h.finishedEvents || h.publishing != 0 || h.completion == 0 {
+	if !h.finishedEvents || h.publishing != 0 || len(h.completions) == 0 {
 		return
 	}
-	completion := h.completion
-	h.completion = 0
+	completions := h.completions
+	h.completions = nil
 	h.finishedEvents = false
-	CallBlock(completion)
-	completion.Send(sel("release"))
+	for _, completion := range completions {
+		CallBlock(completion)
+		completion.Send(sel("release"))
+	}
 }
 
 type downloadSecurityAPI struct {

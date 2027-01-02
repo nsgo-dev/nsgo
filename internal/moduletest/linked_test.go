@@ -999,7 +999,7 @@ func TestIOSDownloadsLinkOnUse(t *testing.T) {
 	}
 
 	downloadSymbols := []string{"ConfigureDownloads", "HandleDownloadEvents"}
-	for _, tags := range []string{"", "nsgodev"} {
+	for _, tags := range []string{"", "nsgodev", "nsgoembed"} {
 		dir, files := listFiles(tags)
 		if !slices.Contains(files, "download.go") {
 			t.Errorf("ios tags=%q did not compile download.go", tags)
@@ -1019,7 +1019,7 @@ func TestIOSDownloadsLinkOnUse(t *testing.T) {
 		}
 	}
 
-	for _, tags := range []string{"nsgo_nodownloads", "tvos", "tvos,nsgo_nodownloads"} {
+	for _, tags := range []string{"nsgo_nodownloads", "nsgoembed,nsgo_nodownloads", "tvos", "tvos,nsgoembed", "tvos,nsgo_nodownloads"} {
 		dir, files := listFiles(tags)
 		if slices.Contains(files, "download.go") {
 			t.Errorf("ios tags=%q compiled download.go", tags)

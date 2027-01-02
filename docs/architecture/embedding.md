@@ -78,6 +78,7 @@ The host's theme overrides are `core.Tokens`: CSS colors by role name, `Values` 
 - The display link holds its view, so a view leaving its window lets the link go. It asks for the screen's top rate, which an iPhone grants only when the host's `Info.plist` sets `CADisableMinimumFrameDurationOnPhone`.
 - purego returns no floats from methods, so the text size is a setter, `setFontScale:`.
 - `NSGoView.backgroundAudioPlaybackEnabled` lets an embedded host whose `Info.plist` includes `audio` in `UIBackgroundModes` (always permitted on Mac Catalyst) keep `audio.Player` instances and their callbacks running when the app enters the background; turning it off while backgrounded pauses them immediately, and `stop` or deallocation still closes them.
+- For apps linking `core.Scope.Download`, `NSGoStart` configures the process-wide background transfer host once with the host app's bundle identifier and reconnects pending journals before any `NSGoView` mounts; `+[NSGoView handleEventsForBackgroundURLSession:completionHandler:]` forwards UIKit's delegate events and returns `YES` only for NSGo's sessions (`NO` on tvOS or when `nsgo_nodownloads` strips the host).
 - Catalyst is GOOS=darwin built with the `ios` tag, as gomobile builds it, so the iOS backend serves it. AppKit's threads drop the signal stack Go's preemption signal needs, so its slices link with `asyncpreemptoff=1`.
 
 ### Widgets

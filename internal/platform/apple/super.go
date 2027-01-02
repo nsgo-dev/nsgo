@@ -77,6 +77,15 @@ func RegisterClass(name string, super objc.Class, protocols []*objc.Protocol, me
 	return c
 }
 
+// AddClassMethod adds an Objective-C class method to class's metaclass.
+// types uses the Objective-C runtime type encoding (for example "B@:@@").
+func AddClassMethod(class objc.Class, cmd objc.SEL, fn any, types string) {
+	meta := objc.ID(class).Class()
+	if meta == 0 || !meta.AddMethod(cmd, objc.NewIMP(fn), types) {
+		panic("apple: cannot add class method " + selectorName(cmd))
+	}
+}
+
 // duplicateSelector returns a selector methods define more than once.
 func duplicateSelector(methods []objc.MethodDef) (objc.SEL, bool) {
 	seen := make(map[objc.SEL]bool, len(methods))
