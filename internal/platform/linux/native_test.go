@@ -377,16 +377,23 @@ func (p pixels) at(x, y int) []byte {
 	return p.data[y*p.stride+x*4 : y*p.stride+x*4+4]
 }
 
-// surfacePixels draws the surface, natives included, into an image. GTK has nothing to draw between a change and its next frame, and a view that changes every frame, such as a GPU view, leaves that gap in every one of them: three frames at 60 Hz last as long as waitPixels's 50 ms, so readings that began in the gap stayed in it. It therefore reads again until there is a frame, as Screenshot does, and gives a surface that draws nothing at all up after two seconds.
+// surfacePixels draws the surface, natives included, into an image once GTK has
+// painted a frame (capturing inside after-paint when the surface's render node
+// was invalidated by per-frame redraws such as GtkGLArea shaders or GPU views).
 func (w *window) surfacePixels(t testing.TB) pixels {
 	t.Helper()
-	for start := time.Now(); ; time.Sleep(5 * time.Millisecond) {
-		var p pixels
-		w.onLoop(t, func() { p = w.drawnPixels() })
-		if p.drawn || p.width == 0 || time.Since(start) >= 2*time.Second {
-			return p
-		}
-	}
+	ch := make(chan pixels, 1)
+	w.onLoop(t, func() {
+		w.whenPainted(2*time.Second, func(afterPaint, timedOut bool) bool {
+			p := w.drawnPixels()
+			if p.drawn || timedOut {
+				ch <- p
+				return true
+			}
+			return false
+		})
+	})
+	return <-ch
 }
 
 // drawnPixels draws the surface into an image on the loop, from the state the window holds at that moment; it is empty while the surface has no size.

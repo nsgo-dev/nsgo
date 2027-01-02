@@ -875,33 +875,43 @@ func (t *testSurface) answer(id uint32, index int) (done bool, err error) {
 
 // Screenshot renders the surface, hosted views included, offscreen.
 func (t *testSurface) Screenshot() ([]byte, error) {
-	var img *image.RGBA
-	var closed bool
-	start := time.Now()
-	for {
-		var retry bool
-		t.onLoop(func() {
-			w := t.w
-			if closed = w.surface == 0; closed {
-				return
+	type captureResult struct {
+		img    *image.RGBA
+		closed bool
+	}
+	ch := make(chan captureResult, 1)
+	t.onLoop(func() {
+		w := t.w
+		if w.surface == 0 || w.closing.Load() {
+			ch <- captureResult{closed: true}
+			return
+		}
+		limit := 2 * time.Second
+		transparent := w.transparent && w.material == driver.WindowMaterialNone && displayComposites()
+		if transparent {
+			limit = 200 * time.Millisecond
+		}
+		w.whenPainted(limit, func(afterPaint, timedOut bool) bool {
+			if w.surface == 0 || w.closing.Load() {
+				ch <- captureResult{closed: true}
+				return true
 			}
 			width, height := int(gtkWidgetGetWidth(w.surface)), int(gtkWidgetGetHeight(w.surface))
 			if width <= 0 || height <= 0 {
-				return
+				if timedOut {
+					ch <- captureResult{}
+					return true
+				}
+				return false
 			}
 			surface := cairoImageSurfaceCreate(0, int32(width), int32(height))
 			cr := cairoCreate(surface)
 			painted := w.paint(cr)
-			limit := 2 * time.Second
-			transparent := w.transparent && w.material == driver.WindowMaterialNone && displayComposites()
-			if transparent {
-				limit = 200 * time.Millisecond
-			}
-			if painted || time.Since(start) >= limit || (transparent && w.root == 0) {
+			if painted || timedOut || (transparent && (w.root == 0 || afterPaint)) {
 				cairoSurfaceFlush(surface)
 				stride := int(cairoImageSurfaceGetStride(surface))
 				data := unsafe.Slice((*byte)(cPointer(cairoImageSurfaceGetData(surface))), stride*height)
-				img = image.NewRGBA(image.Rect(0, 0, width, height))
+				img := image.NewRGBA(image.Rect(0, 0, width, height))
 				for y := range height {
 					for x := range width {
 						// Cairo's ARGB32 is premultiplied BGRA in memory, as image.RGBA is premultiplied RGBA.
@@ -909,25 +919,25 @@ func (t *testSurface) Screenshot() ([]byte, error) {
 						d[0], d[1], d[2], d[3] = s[2], s[1], s[0], s[3]
 					}
 				}
-			} else {
-				retry = true
+				cairoDestroy(cr)
+				cairoSurfaceDestroy(surface)
+				ch <- captureResult{img: img}
+				return true
 			}
 			cairoDestroy(cr)
 			cairoSurfaceDestroy(surface)
+			return false
 		})
-		if closed {
-			return nil, testhost.ErrSurfaceClosed
-		}
-		if !retry {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
+	})
+	res := <-ch
+	if res.closed {
+		return nil, testhost.ErrSurfaceClosed
 	}
-	if img == nil {
+	if res.img == nil {
 		return nil, errors.New("the window has no size")
 	}
 	var b bytes.Buffer
-	if err := png.Encode(&b, img); err != nil {
+	if err := png.Encode(&b, res.img); err != nil {
 		return nil, err
 	}
 	return b.Bytes(), nil

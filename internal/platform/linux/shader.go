@@ -356,15 +356,19 @@ func (w *window) setShader(v *view, sh *driver.Shader) {
 }
 
 // changedShaders draws again the shader views whose animated lanes
-// changed.
-func (w *window) changedShaders() {
+// changed and returns those views.
+func (w *window) changedShaders() []*view {
+	var changed []*view
 	w.animator.ChangedShaders(func(id driver.NodeID) {
 		if v := w.view(id); v != nil && v.fx != nil && v.fx.gl != nil {
 			gtkGLAreaQueueRender(v.fx.gl.area)
+			changed = append(changed, v)
 		} else if v != nil && v.shader != nil {
 			gtkGLAreaQueueRender(v.shader.area)
+			changed = append(changed, v)
 		}
 	})
+	return changed
 }
 
 func shaderRenderCallback(area, context, data uintptr) uintptr {
@@ -375,6 +379,9 @@ func shaderRenderCallback(area, context, data uintptr) uintptr {
 	switch {
 	case v.fx != nil && v.fx.gl != nil && v.fx.gl.area == area:
 		w.drawGL(v.fx.gl, v.id, context)
+		if v.fx.renderedGen < v.fx.capturedGen {
+			v.fx.renderedGen = v.fx.capturedGen
+		}
 	case v.shader != nil:
 		w.drawShader(v, context)
 	default:

@@ -15,8 +15,10 @@ type shaderOps struct {
 	setEffect       func(*window, *view, *driver.Shader)
 	startTransition func(*window, *view)
 	redrawEffect    func(*window, *view)
-	changedShaders  func(*window)
+	changedShaders  func(*window) []*view
 	staleEffects    func(*window)
+	staleEffectsFor func(*window, []*view, []*view)
+	effectsPending  func(*window) bool
 	snapshotEffect  func(*window, *view, uintptr) bool
 	effectArea      func(*window, *view) driver.Bounds
 	release         func(*window, *view)
@@ -24,7 +26,7 @@ type shaderOps struct {
 
 type canvasOps struct {
 	setCanvas       func(*window, *view, *driver.Drawing)
-	changedCanvases func(*window)
+	changedCanvases func(*window) bool
 	snapshotCanvas  func(*window, *view, uintptr, float64, float64)
 	releaseView     func(*view)
 }
@@ -49,7 +51,7 @@ type webViewOps struct {
 type nativeOps struct {
 	configure      func(*window, *view, *driver.NativeConfig)
 	command        func(*view, string, any)
-	changedNatives func(*window)
+	changedNatives func(*window) bool
 	closeView      func(*window, *view)
 	closeAll       func(*window)
 }
@@ -85,6 +87,8 @@ func (*window) EnableShaders() {
 			redrawEffect:    (*window).redrawEffect,
 			changedShaders:  (*window).changedShaders,
 			staleEffects:    (*window).staleEffects,
+			staleEffectsFor: (*window).staleEffectsFor,
+			effectsPending:  (*window).effectPicturesPending,
 			snapshotEffect: func(w *window, v *view, cur uintptr) bool {
 				e := w.effectOn(v)
 				return e != nil && (w.backdropStop == nil || !w.isBackdropAncestor(v)) && w.snapshotEffect(e, v, cur)

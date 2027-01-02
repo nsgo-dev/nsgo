@@ -283,16 +283,18 @@ type window struct {
 	env    driver.Environment
 	envPin func(driver.Environment) driver.Environment
 
-	engine       *engine.Engine
-	boundEngine  atomic.Pointer[engine.Engine]
-	windowLost   atomic.Bool
-	appliedSeq   uint64
-	presentedSeq uint64
-	presentClock uintptr
-	batches      queue.Batches
-	chrome       chrome
-	caption      captionState
-	limits       windowLimits
+	engine              *engine.Engine
+	boundEngine         atomic.Pointer[engine.Engine]
+	windowLost          atomic.Bool
+	appliedSeq          uint64
+	presentedSeq        uint64
+	presentClock        uintptr
+	presentClockHandler uint64
+	paintWaiters        []*paintWaiter
+	batches             queue.Batches
+	chrome              chrome
+	caption             captionState
+	limits              windowLimits
 
 	// The engine goroutine hands these to the main thread.
 	mu          sync.Mutex
@@ -1243,6 +1245,11 @@ func (w *window) stop() {
 	w.clearBlurCache()
 	w.dropPendingOverlays()
 	w.detachInputAnswer()
+	if w.presentClock != 0 && w.presentClockHandler != 0 {
+		gSignalHandlerDisconnect(w.presentClock, w.presentClockHandler)
+		w.presentClock, w.presentClockHandler = 0, 0
+	}
+	w.cancelPaintWaiters()
 	w.destroyOwnedWindows()
 	w.closeTasks()
 	pictures.evict(0)
@@ -1498,6 +1505,11 @@ func applyWork(data uintptr) int32 {
 	return 0
 }
 
+type paintWaiter struct {
+	onPaint func()
+	onClose func()
+}
+
 func presentPaintedCallback(clock, data uintptr) {
 	loopWork.checkLate(time.Now())
 	w := windowOf(data)
@@ -1507,6 +1519,151 @@ func presentPaintedCallback(clock, data uintptr) {
 	if w.appliedSeq > w.presentedSeq {
 		w.markPresented(w.appliedSeq)
 	}
+	if len(w.paintWaiters) > 0 {
+		waiters := append([]*paintWaiter(nil), w.paintWaiters...)
+		for _, pw := range waiters {
+			pw.onPaint()
+		}
+	}
+}
+
+// ensurePresentClock connects the surface's GdkFrameClock after-paint signal
+// when mapped and returns whether a frame clock is attached.
+func (w *window) ensurePresentClock() bool {
+	if w.closing.Load() || w.destroyPending || w.surface == 0 ||
+		gtkWidgetGetMapped == nil || gtkWidgetGetFrameClock == nil || gtkWidgetGetMapped(w.surface) == 0 {
+		return false
+	}
+	clock := gtkWidgetGetFrameClock(w.surface)
+	if clock == 0 {
+		return false
+	}
+	if w.presentClock != clock {
+		if w.presentClock != 0 && w.presentClockHandler != 0 {
+			gSignalHandlerDisconnect(w.presentClock, w.presentClockHandler)
+		}
+		w.presentClock = clock
+		w.presentClockHandler = gSignalConnect(clock, "after-paint", cbPresentPainted, w.handle)
+	}
+	return true
+}
+
+func (w *window) removePaintWaiter(target *paintWaiter) {
+	for i, pw := range w.paintWaiters {
+		if pw == target {
+			last := len(w.paintWaiters) - 1
+			w.paintWaiters[i] = w.paintWaiters[last]
+			w.paintWaiters[last] = nil
+			w.paintWaiters = w.paintWaiters[:last]
+			return
+		}
+	}
+}
+
+func (w *window) cancelPaintWaiters() {
+	if len(w.paintWaiters) == 0 {
+		return
+	}
+	waiters := w.paintWaiters
+	w.paintWaiters = nil
+	for _, pw := range waiters {
+		pw.onClose()
+	}
+}
+
+func (w *window) hasPendingEffectPictures() bool {
+	sh := shaders.Load()
+	return sh != nil && sh.effectsPending != nil && sh.effectsPending(w)
+}
+
+// whenPainted runs try on the GTK main loop once w.surface has a freshly
+// painted render node (and any pending shader effect pictures have been
+// rendered and drawn by their GtkGLArea), capturing inside GdkFrameClock's
+// after-paint signal so subsequent per-frame invalidations (such as
+// gtk_gl_area_queue_render) cannot clear the surface's render node first.
+// try returns true when capture completed.
+func (w *window) whenPainted(limit time.Duration, try func(afterPaint, timedOut bool) bool) {
+	if w.closing.Load() || w.surface == 0 {
+		try(false, true)
+		return
+	}
+	if !w.hasPendingEffectPictures() && try(false, false) {
+		return
+	}
+	deadline := time.Now().Add(limit)
+	done := false
+	frames := 0
+	var retryTimer, deadlineTimer *time.Timer
+	var waiter *paintWaiter
+
+	cleanup := func() {
+		if retryTimer != nil {
+			retryTimer.Stop()
+			retryTimer = nil
+		}
+		if deadlineTimer != nil {
+			deadlineTimer.Stop()
+			deadlineTimer = nil
+		}
+		if waiter != nil {
+			w.removePaintWaiter(waiter)
+			waiter = nil
+		}
+	}
+	finish := func(afterPaint, timedOut bool) {
+		if done {
+			return
+		}
+		if !try(afterPaint, timedOut) && !timedOut && !w.closing.Load() {
+			return
+		}
+		done = true
+		cleanup()
+	}
+
+	var arm func()
+	arm = func() {
+		if done {
+			return
+		}
+		if w.closing.Load() || w.surface == 0 || !time.Now().Before(deadline) {
+			finish(false, true)
+			return
+		}
+		if w.ensurePresentClock() {
+			if waiter == nil {
+				waiter = &paintWaiter{
+					onPaint: func() {
+						if done {
+							return
+						}
+						frames++
+						// Give newly mounted or updated ShaderEffects up to 4 frames to
+						// finish their asynchronous GSK picture render and GL draw.
+						if frames < 4 && w.hasPendingEffectPictures() {
+							return
+						}
+						finish(true, false)
+					},
+					onClose: func() {
+						finish(false, true)
+					},
+				}
+				w.paintWaiters = append(w.paintWaiters, waiter)
+			}
+			if gtkWidgetQueueDraw != nil {
+				gtkWidgetQueueDraw(w.surface)
+			}
+			return
+		}
+		retryTimer = time.AfterFunc(10*time.Millisecond, func() {
+			w.post(arm)
+		})
+	}
+	deadlineTimer = time.AfterFunc(limit, func() {
+		w.post(func() { finish(false, true) })
+	})
+	arm()
 }
 
 // schedulePresent connects the surface's GdkFrameClock after-paint signal so
@@ -1517,18 +1674,9 @@ func (w *window) schedulePresent() {
 	if w.appliedSeq <= w.presentedSeq || w.closing.Load() || w.destroyPending {
 		return
 	}
-	if w.surface == 0 || gtkWidgetGetMapped == nil || gtkWidgetGetFrameClock == nil || gtkWidgetGetMapped(w.surface) == 0 {
+	if !w.ensurePresentClock() {
 		w.markPresented(w.appliedSeq)
 		return
-	}
-	clock := gtkWidgetGetFrameClock(w.surface)
-	if clock == 0 {
-		w.markPresented(w.appliedSeq)
-		return
-	}
-	if w.presentClock != clock {
-		w.presentClock = clock
-		gSignalConnect(clock, "after-paint", cbPresentPainted, w.handle)
 	}
 	// Ensure a paint phase runs even if the commit only mutated non-visual state.
 	if gtkWidgetQueueDraw != nil {
@@ -1801,6 +1949,11 @@ func (w *window) releaseSurface() {
 	w.clearBlurCache()
 	w.dropPendingOverlays()
 	w.detachInputAnswer()
+	if w.presentClock != 0 && w.presentClockHandler != 0 {
+		gSignalHandlerDisconnect(w.presentClock, w.presentClockHandler)
+		w.presentClock, w.presentClockHandler = 0, 0
+	}
+	w.cancelPaintWaiters()
 	w.destroyOwnedWindows()
 	if len(w.settingsHandlers) > 0 {
 		if settings := gtkSettingsGetDefault(); settings != 0 {

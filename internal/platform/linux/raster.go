@@ -179,8 +179,9 @@ func (w *window) redrawCanvas(v *view) {
 }
 
 // changedCanvases draws again what the canvases' bound arguments
-// changed.
-func (w *window) changedCanvases() {
+// changed and reports whether any canvas redrew.
+func (w *window) changedCanvases() bool {
+	changed := false
 	w.animator.ChangedCanvases(func(id driver.NodeID) {
 		v := w.view(id)
 		if v == nil || v.drawing == nil {
@@ -202,7 +203,9 @@ func (w *window) changedCanvases() {
 		}
 		c.last = append(c.last[:0], ops...)
 		w.redrawCanvas(v)
+		changed = true
 	})
+	return changed
 }
 
 // union is the bounds covering a and b, either of which may be empty.
