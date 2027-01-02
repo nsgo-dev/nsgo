@@ -495,6 +495,8 @@ func displays() []driver.DisplayInfo {
 	}
 	watchDisplays(model)
 	count := gListModelGetNItems(model)
+	xrrSnap := beginXRRSnapshot(display)
+	defer xrrSnap.close()
 	out := make([]driver.DisplayInfo, 0, count)
 	for i := range count {
 		monitor := gListModelGetItem(model, i)
@@ -522,15 +524,23 @@ func displays() []driver.DisplayInfo {
 		point := func(r gdkMonitorRectangle) driver.Bounds {
 			return driver.Bounds{Origin: driver.Point{X: driver.Points(float32(r.X)), Y: driver.Points(float32(r.Y))}, Size: driver.Size{Width: driver.Points(float32(r.Width)), Height: driver.Points(float32(r.Height))}}
 		}
+		refreshRate := float64(max(0, gdkMonitorGetRefreshRate(monitor))) / 1000
+		maxRefreshRate := refreshRate
+		if xrrSnap != nil {
+			maxRefreshRate = xrrSnap.maxRefreshRate(monitor, refreshRate)
+		} else {
+			maxRefreshRate = queryWaylandMonitorMaxRefreshRate(monitor, int(count), refreshRate)
+		}
 		hdr := queryWaylandMonitorHDR(monitor)
 		out = append(out, driver.DisplayInfo{
 			ID: monitorDisplayID(monitor), Frame: point(frame), VisibleFrame: point(visible), Scale: scale, Main: i == 0,
-			RefreshRate:   float64(max(0, gdkMonitorGetRefreshRate(monitor))) / 1000,
-			HDR:           hdr.hdr,
-			HDRSupported:  hdr.supported,
-			HDRHeadroom:   hdr.headroom,
-			SDRWhiteLevel: hdr.sdrWhiteLevel,
-			MaxLuminance:  hdr.maxLuminance,
+			RefreshRate:    refreshRate,
+			MaxRefreshRate: maxRefreshRate,
+			HDR:            hdr.hdr,
+			HDRSupported:   hdr.supported,
+			HDRHeadroom:    hdr.headroom,
+			SDRWhiteLevel:  hdr.sdrWhiteLevel,
+			MaxLuminance:   hdr.maxLuminance,
 		})
 		gObjectUnref(monitor)
 	}

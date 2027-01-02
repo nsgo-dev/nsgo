@@ -11,7 +11,9 @@ func TestBuildEnvironmentWatchOSCapabilities(t *testing.T) {
 	// dark (1) | reduceMotion (2) | voiceOver (4) | contrast (8) | differentiateWithoutColor (16) | switchControl (32) | step +1 (129 << 8)
 	flags := uint32(1 | 2 | 4 | 8 | 16 | 32 | (129 << 8))
 	safe := driver.Edges{Top: 18, Bottom: 12}
-	env := buildEnvironment(2, safe, flags, "en-US", false, driver.LocaleSettings{Region: "US"},
+	size := driver.Size{Width: 198, Height: 242}
+	screen := watchDisplay{Bounds: driver.Bounds{Size: size}, Scale: 2}
+	env := buildEnvironment(size, 2, screen, safe, flags, "en-US", false, driver.LocaleSettings{Region: "US"},
 		driver.OSVersion{Major: 11, Minor: 2}, driver.LifecycleActive)
 
 	if env.OS != driver.OSIOS || env.Idiom != driver.IdiomWatch || env.Simulated {
@@ -49,9 +51,43 @@ func TestBuildEnvironmentWatchOSCapabilities(t *testing.T) {
 	}
 }
 
+// watchOS reports the current Apple Watch screen from WKInterfaceDevice's
+// public screenBounds and screenScale, falling back to the SwiftUI surface
+// size/scale when absent, and leaves refresh rates zero because watchOS
+// exposes no public refresh-rate API.
+func TestBuildEnvironmentWatchOSDisplay(t *testing.T) {
+	bounds := driver.Bounds{Size: driver.Size{Width: 205, Height: 251}}
+	env := buildEnvironment(driver.Size{Width: 198, Height: 242}, 2, watchDisplay{Bounds: bounds, Scale: 2},
+		driver.Edges{}, 0, "en-US", false, driver.LocaleSettings{}, driver.OSVersion{Major: 11}, driver.LifecycleActive)
+	want := driver.DisplayInfo{ID: "0", Frame: bounds, VisibleFrame: bounds, Scale: 2, Main: true}
+	if env.DisplayID != "0" || len(env.Displays) != 1 || env.Displays[0] != want {
+		t.Fatalf("WKInterfaceDevice display = ID %q %+v, want %q and %+v", env.DisplayID, env.Displays, "0", want)
+	}
+	if env.Displays[0].RefreshRate != 0 || env.Displays[0].MaxRefreshRate != 0 {
+		t.Fatalf("watchOS fabricated refresh rates: %+v", env.Displays[0])
+	}
+
+	// Missing WKInterfaceDevice readings fall back to SwiftUI's surface size and scale.
+	fallbackSize := driver.Size{Width: 198, Height: 242}
+	fallbackBounds := driver.Bounds{Size: fallbackSize}
+	env = buildEnvironment(fallbackSize, 2, watchDisplay{}, driver.Edges{}, 0, "en-US", false,
+		driver.LocaleSettings{}, driver.OSVersion{Major: 11}, driver.LifecycleActive)
+	wantFallback := driver.DisplayInfo{ID: "0", Frame: fallbackBounds, VisibleFrame: fallbackBounds, Scale: 2, Main: true}
+	if env.DisplayID != "0" || len(env.Displays) != 1 || env.Displays[0] != wantFallback {
+		t.Fatalf("fallback display = ID %q %+v, want %q and %+v", env.DisplayID, env.Displays, "0", wantFallback)
+	}
+
+	// Zero bounds on both WKInterfaceDevice and surface report no display.
+	env = buildEnvironment(driver.Size{}, 2, watchDisplay{}, driver.Edges{}, 0, "en-US", false,
+		driver.LocaleSettings{}, driver.OSVersion{Major: 11}, driver.LifecycleActive)
+	if env.DisplayID != "" || env.Displays != nil {
+		t.Fatalf("empty display = ID %q %+v, want empty", env.DisplayID, env.Displays)
+	}
+}
+
 // watchOS has no system accent color a user picks, so the environment leaves it 0 and apps keep their own.
 func TestBuildEnvironmentWatchOSHasNoAccent(t *testing.T) {
-	env := buildEnvironment(2, driver.Edges{}, 1, "en-US", false, driver.LocaleSettings{}, driver.OSVersion{Major: 11}, driver.LifecycleActive)
+	env := buildEnvironment(driver.Size{Width: 198, Height: 242}, 2, watchDisplay{}, driver.Edges{}, 1, "en-US", false, driver.LocaleSettings{}, driver.OSVersion{Major: 11}, driver.LifecycleActive)
 	if env.AccentColor != 0 {
 		t.Fatalf("AccentColor = %#x, want 0", uint32(env.AccentColor))
 	}

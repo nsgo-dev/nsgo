@@ -7,13 +7,13 @@ import "testing"
 // An HDR query's roundtrip can dispatch an output change before the loop's
 // turn does: the turn must still report it when its own dispatch finds none.
 func TestDispatchWaylandQueuesReportsHDRChangeWithNoNewEvents(t *testing.T) {
-	saved, savedServer, savedFrontmost, savedDirty := wlClient.dispatch, wlCMServer, frontmostWayland, wlCMDirty
+	saved, savedServer, savedFrontmost, savedOut, savedIdle, savedDirty := wlClient.dispatch, wlCMServer, frontmostWayland, wlOutServer, wlIdleServer, wlCMDirty
 	t.Cleanup(func() {
-		wlClient.dispatch, wlCMServer, frontmostWayland, wlCMDirty = saved, savedServer, savedFrontmost, savedDirty
+		wlClient.dispatch, wlCMServer, frontmostWayland, wlOutServer, wlIdleServer, wlCMDirty = saved, savedServer, savedFrontmost, savedOut, savedIdle, savedDirty
 	})
 	calls := 0
 	wlClient.dispatch = func(_, _ uintptr) int32 { calls++; return 0 }
-	wlCMServer, frontmostWayland, wlCMDirty = &wlColorServer{}, nil, true
+	wlCMServer, frontmostWayland, wlOutServer, wlIdleServer, wlCMDirty = &wlColorServer{}, nil, nil, nil, true
 
 	dispatchWaylandQueues()
 
@@ -50,13 +50,13 @@ func TestPollWaylandQueuesForHostStartsOnePollOnlyUnderAHost(t *testing.T) {
 		t.Fatalf("a host's loop started %d polls, want 1", adds)
 	}
 
-	savedClient, savedServer, savedFrontmost, savedDirty := wlClient.dispatch, wlCMServer, frontmostWayland, wlCMDirty
+	savedClient, savedServer, savedFrontmost, savedOut, savedIdle, savedDirty := wlClient.dispatch, wlCMServer, frontmostWayland, wlOutServer, wlIdleServer, wlCMDirty
 	t.Cleanup(func() {
-		wlClient.dispatch, wlCMServer, frontmostWayland, wlCMDirty = savedClient, savedServer, savedFrontmost, savedDirty
+		wlClient.dispatch, wlCMServer, frontmostWayland, wlOutServer, wlIdleServer, wlCMDirty = savedClient, savedServer, savedFrontmost, savedOut, savedIdle, savedDirty
 	})
 	calls := 0
 	wlClient.dispatch = func(_, _ uintptr) int32 { calls++; return 0 }
-	wlCMServer, frontmostWayland = &wlColorServer{}, nil
+	wlCMServer, frontmostWayland, wlOutServer, wlIdleServer = &wlColorServer{}, nil, nil, nil
 	if keep := waylandHostPollCallback(0); keep != 1 || calls != 1 {
 		t.Fatalf("a tick returned %d and dispatched %d times, want 1 and 1", keep, calls)
 	}

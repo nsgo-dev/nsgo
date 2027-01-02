@@ -475,6 +475,11 @@ function followNetwork(host, send) {
   }
 }
 
+/** Positive finite number from a host info field, or 0 when absent or invalid. */
+function positiveNumber(v) {
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0
+}
+
 /** What Go reads of the page and the device (miniprogram.go's
  * environment): the page's size, the safe area within it, the
  * appearance and the system. */
@@ -495,9 +500,15 @@ function device(api, network) {
   }
   const os = osOf(dev.platform, dev.system)
   const deviceModel = deviceModelOf(dev)
+  const screenWidth = positiveNumber(win.screenWidth) || positiveNumber(win.windowWidth)
+  const screenHeight = positiveNumber(win.screenHeight) || positiveNumber(win.windowHeight)
+  const refreshRate = positiveNumber(win.refreshRate) || positiveNumber(dev.refreshRate)
   const snapshot = {
     width: win.windowWidth,
     height: win.windowHeight,
+    screenWidth,
+    screenHeight,
+    refreshRate,
     pixelRatio: win.pixelRatio || 2,
     dark: base.theme === 'dark',
     fontScale: base.fontSizeScaleFactor || 1,
@@ -809,4 +820,4 @@ function pageShares() {
   return hostAPIs.pageShares(config.platform)
 }
 
-module.exports = { start, pageShares, device, deviceModelOf, networkOf, followNetwork, osOf, instantiate, errorText, resourcePackages, primarySplitImports, splitImports, applyDataBlob, initSplitChunks, utf8Encode, utf8Decode, utf8ByteLength, chunkSetData, DEFAULT_SETDATA_BUDGET, goGlobal, TextEncoder, TextDecoder }
+module.exports = { start, pageShares, device, deviceModelOf, positiveNumber, networkOf, followNetwork, osOf, instantiate, errorText, resourcePackages, primarySplitImports, splitImports, applyDataBlob, initSplitChunks, utf8Encode, utf8Decode, utf8ByteLength, chunkSetData, DEFAULT_SETDATA_BUDGET, goGlobal, TextEncoder, TextDecoder }

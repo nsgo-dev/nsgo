@@ -24,7 +24,7 @@ type watchUnsupportedHarness struct {
 
 func newWatchUnsupportedHarness(t *testing.T, build func(*core.Scope) core.Node) *watchUnsupportedHarness {
 	t.Helper()
-	env := buildEnvironment(2, driver.Edges{}, 0, "en-US", false, driver.LocaleSettings{},
+	env := buildEnvironment(driver.Size{Width: 198, Height: 242}, 2, watchDisplay{}, driver.Edges{}, 0, "en-US", false, driver.LocaleSettings{},
 		driver.OSVersion{Major: 11, Minor: 2}, driver.LifecycleActive)
 	h := &watchUnsupportedHarness{events: map[driver.NodeID]driver.EventMask{}}
 	root := core.NewRoot(core.RootOptions{
