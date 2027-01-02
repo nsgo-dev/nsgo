@@ -132,10 +132,10 @@ func installUpdate(c updates.Config, path string) error {
 	return errors.New("updater: the update policy does not install this package over this copy")
 }
 
-// restartAfter is the variable internal/restart names the exiting process in, which NSGo's setup waits for before it closes the app's processes.
+// restartAfter is the variable internal/restart names the exiting process in, which the setup waits for before it closes the app's processes.
 const restartAfter = "NSGO_RESTART_AFTER"
 
-// setupRestarter restarts an app whose update is the release's setup by running that setup quietly, /S, which replaces the installed files once this process exits and starts the app again, /RELAUNCH. If the setup cannot start, then restarts the app as it was.
+// setupRestarter restarts an app whose update is the release's setup by asking the setup to install quietly and start the app again. If the setup cannot start, then restarts the app as it was.
 type setupRestarter struct {
 	setup string
 	then  driver.Restarter
@@ -143,7 +143,7 @@ type setupRestarter struct {
 
 func (r setupRestarter) RestartApp(args []string) error {
 	stagedSetup.Store(nil)
-	err := startSetup(r.setup, "/S", "/RELAUNCH")
+	err := startSetup(r.setup, true)
 	if err == nil {
 		return nil
 	}
@@ -157,20 +157,20 @@ func (r setupRestarter) RestartApp(args []string) error {
 // stagedSetup is the release's setup installUpdate staged, until a restart runs it.
 var stagedSetup atomic.Pointer[string]
 
-// RunStagedSetup runs the release's setup installUpdate staged quietly, /S, once the app exits without restarting, as when a quit request handler cancelled the restart package updater asked for and the app later quits, or the app installs the update as it quits (updater.InstallOnQuit); it does not start the app again. It runs none as the session ends, which could stop the setup half done.
+// RunStagedSetup runs the release's setup installUpdate staged quietly once the app exits without restarting, as when a quit request handler cancelled the restart package updater asked for and the app later quits, or the app installs the update as it quits (updater.InstallOnQuit); it does not start the app again. It runs none as the session ends, which could stop the setup half done.
 func RunStagedSetup() {
 	setup := stagedSetup.Swap(nil)
 	if setup == nil || sessionEnded.Load() {
 		return
 	}
-	if err := startSetup(*setup, "/S"); err != nil {
+	if err := startSetup(*setup, false); err != nil {
 		logging.Errorf("nsgo: %v", err)
 	}
 }
 
-// startSetup starts setup with args, telling it this process, which it waits for before it closes the app's processes.
-func startSetup(setup string, args ...string) error {
-	cmd := exec.Command(setup, args...)
+// startSetup tells the installer which process to wait for before replacing files.
+func startSetup(setup string, relaunch bool) error {
+	cmd := exec.Command(setup, winUpdateConfig.WindowsSetupArgs(relaunch)...)
 	cmd.Dir = filepath.Dir(setup)
 	cmd.Env = append(os.Environ(), restartAfter+"="+strconv.Itoa(os.Getpid()))
 	if err := cmd.Start(); err != nil {

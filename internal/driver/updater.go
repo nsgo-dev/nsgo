@@ -68,7 +68,7 @@ const (
 	UpdateOriginBundle
 )
 
-// SetupManager is the Manager of a Windows copy NSGo's setup installed.
+// SetupManager is the Manager of a Windows copy the configured setup installed.
 const SetupManager = "setup"
 
 // The Managers of Windows copies other than NSGo's setup alone. WingetManager is one of two: a copy winget ran NSGo's setup for, which is Direct and the setup updates (SetupInstalled), or a portable one winget put in place itself.
@@ -97,7 +97,7 @@ const (
 	UpdateActionPage
 )
 
-// Can reports whether the copy can take a: a package only where dpkg or pacman owns it, or NSGo's Windows setup does in a directory the app may write, as the setup never asks for administrator rights and releases carry no other package, and a replacement only of an AppImage or a portable Windows executable whose directory is writable, or a macOS app bundle the app may replace (Writable), as releases carry no other bare executable. Offering the page or nothing is always possible.
+// Can reports whether the copy can take a: a package only where dpkg or pacman owns it, or the app's Windows setup does in a directory the app may write, as the setup never asks for administrator rights and releases carry no other package, and a replacement only of an AppImage or a portable Windows executable whose directory is writable, or a macOS app bundle the app may replace (Writable), as releases carry no other bare executable. Offering the page or nothing is always possible.
 func (in UpdateOrigin) Can(a UpdateAction) bool {
 	switch a {
 	case UpdateActionPackage:

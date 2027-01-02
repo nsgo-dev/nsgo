@@ -61,6 +61,7 @@ func configured(c updates.Config, rc core.UpdaterConfig, devBuild bool) updates.
 	if rc.Target != "" {
 		c.Target = rc.Target
 	}
+	c.WindowsSetup = (*updates.WindowsSetup)(rc.WindowsSetup)
 	if s := rc.Schedule; s != nil {
 		c.Automatic, c.AutomaticDownloads, c.Interval = s.Checks, s.Downloads, s.Interval
 	}

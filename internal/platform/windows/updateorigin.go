@@ -20,7 +20,7 @@ func windowsCopy(c updates.Config, exe string) updates.WindowsCopy {
 	found := updates.WindowsCopy{Exe: exe, MSIX: msixPackage(exe)}
 	if c.ReadsManifest() {
 		found.Real, found.Winget = finalPath(exe), wingetPortables
-		found.Setup, found.SetupWinget = setupInstallation(c.ID)
+		found.Setup, found.SetupWinget = setupInstallation(c.WindowsUninstallKey())
 	}
 	return found
 }

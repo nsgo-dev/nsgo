@@ -219,6 +219,20 @@ On Windows, a copy in the folder the setup installed it in runs the next release
 
 The portable executable carries its license notices inside, so its package must hold nothing else: no resources, libraries, commands or `windows.command_line`. `updater.Origin` reports the setup as `Manager: "setup"` and a portable copy as `OriginPortable`, and the same `Policy` decides. `Manager` is `"winget"` where the manifest NSGo writes ran the setup, or winget installed a portable package, and `"Scoop"` or `"MSIX"` for theirs. On macOS, the app a Homebrew cask installed is an `OriginBundle` with `Manager: "Homebrew"`, which replaces itself as any other does, since the cask says `auto_updates true`.
 
+For a per-user installer you build yourself, set `build.skip_installers: [windows]` and [sign the final installer](#sign-packages-built-elsewhere) as a `setup` package. Configure the installed app before `nsgo.Run`. For example, an Inno Setup script with `AppId=dev.example.hello` and `PrivilegesRequired=lowest` can use this configuration.
+
+```go
+err := updater.Configure(updater.Config{
+    WindowsSetup: &updater.WindowsSetup{
+        UninstallKey: "dev.example.hello_is1",
+        SilentArgs:   []string{"/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"},
+        RelaunchArgs: []string{"/STARTAPP=1"},
+    },
+})
+```
+
+NSGo reads `InstallLocation` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\<UninstallKey>`. Only a matching, writable directory can take a setup update. The signed manifest still determines the installer and its digest. The installer must wait for the process ID in `NSGO_RESTART_AFTER` to exit before replacing files. Implement `/STARTAPP=1` in your script to start the app after a successful install. NSGo appends it only for a restart. An install on quit gets only `SilentArgs`.
+
 ### Checking from the app
 
 - `updater.Check(cx)` checks now, as the menu item does; `updater.CheckInBackground(cx)` speaks only when there is something new; `updater.CheckDaily(cx)` at most once a day.

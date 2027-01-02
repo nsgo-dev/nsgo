@@ -202,6 +202,17 @@ type UpdaterConfig struct {
 	Channels       map[string][]string
 	Target         string
 	Schedule       *UpdaterSchedule
+	WindowsSetup   *UpdaterWindowsSetup
+}
+
+// UpdaterWindowsSetup is the core's part of updater.WindowsSetup.
+type UpdaterWindowsSetup struct {
+	// UninstallKey is the name directly under HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall that holds InstallLocation.
+	UninstallKey string
+	// SilentArgs are passed to the verified setup on both quit and restart.
+	SilentArgs []string
+	// RelaunchArgs are appended only on restart, to have the setup launch the updated app.
+	RelaunchArgs []string
 }
 
 // UpdaterSchedule is the core's part of updater.Schedule.
@@ -224,9 +235,15 @@ func SetUpdaterConfig(c UpdaterConfig) {
 		s := *c.Schedule
 		c.Schedule = &s
 	}
+	if c.WindowsSetup != nil {
+		setup := *c.WindowsSetup
+		setup.SilentArgs = slices.Clone(setup.SilentArgs)
+		setup.RelaunchArgs = slices.Clone(setup.RelaunchArgs)
+		c.WindowsSetup = &setup
+	}
 	updaterConfigMu.Lock()
 	updaterConfig, updaterConfigSet = c, c.Version != "" || c.Build != "" || c.Feed != "" || c.Feeds != nil || c.Keys != nil ||
-		c.Mirrors != nil || c.Channels != nil || c.Target != "" || c.Schedule != nil
+		c.Mirrors != nil || c.Channels != nil || c.Target != "" || c.Schedule != nil || c.WindowsSetup != nil
 	updaterConfigMu.Unlock()
 }
 

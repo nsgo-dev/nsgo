@@ -9,12 +9,34 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/nsgo-dev/nsgo/internal/sysdigest"
 )
 
 // OldSuffix is what a portable Windows executable's name takes while the version replacing it waits at its own path (ReplaceExecutable); the next launch removes it (RemoveOldExecutable).
 const OldSuffix = ".old"
+
+// WindowsUninstallKey names the per-user uninstall entry to check for InstallLocation.
+func (c Config) WindowsUninstallKey() string {
+	if c.WindowsSetup != nil && c.ID != "" {
+		return c.WindowsSetup.UninstallKey
+	}
+	return c.ID
+}
+
+// WindowsSetupArgs returns arguments for the verified setup. A quit never asks
+// it to start the app again, even after the user cancelled an earlier restart.
+func (c Config) WindowsSetupArgs(relaunch bool) []string {
+	silent, restart := []string{"/S"}, []string{"/RELAUNCH"}
+	if setup := c.WindowsSetup; setup != nil {
+		silent, restart = setup.SilentArgs, setup.RelaunchArgs
+	}
+	if relaunch {
+		return slices.Concat(silent, restart)
+	}
+	return silent
+}
 
 // DirWritable reports whether this process may create files in dir, by creating and removing one, which on Windows also answers what its access control lists allow.
 func DirWritable(dir string) bool {

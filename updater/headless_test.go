@@ -483,6 +483,10 @@ func TestAutomaticDownloadsNeedASelfUpdatingCopy(t *testing.T) {
 func TestConfigureRefusesWhatItCannotUse(t *testing.T) {
 	key, _ := updatekey.Generate(updatekey.Ed25519)
 	for _, c := range []updater.Config{
+		{WindowsSetup: &updater.WindowsSetup{}},
+		{WindowsSetup: &updater.WindowsSetup{UninstallKey: `other\key`}},
+		{WindowsSetup: &updater.WindowsSetup{UninstallKey: "hello", SilentArgs: []string{"a\x00b"}}},
+		{WindowsSetup: &updater.WindowsSetup{UninstallKey: "hello", RelaunchArgs: []string{"a\x00b"}}},
 		{Feed: "http://example.com/nsgo-update.yaml"},
 		{Feeds: map[string]string{"beta": "ftp://example.com/beta.yaml"}},
 		{Feeds: map[string]string{"../beta": "https://example.com/beta.yaml"}},
