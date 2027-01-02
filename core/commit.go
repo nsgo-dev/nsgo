@@ -141,8 +141,8 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	t.commitStart = t.rt.clock.Now()
 	t.layoutWas = t.layoutUntil
 	t.appDeleted = false
-	if devtools.Available && t.devSource == nil {
-		if devtools.Enabled && t.devDrawn == nil {
+	if t.devSource == nil {
+		if ((devtools.Available && devtools.Enabled) || len(t.layoutCalls) > 0 || len(t.anim.ops) > 0) && t.devDrawn == nil {
 			t.ensureDevDrawn()
 		}
 		if t.devDrawn != nil {
@@ -285,7 +285,7 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		t.streakOpened = false
 		t.streak.Hold(t.rt.clock.Now())
 	}
-	if len(t.items) == 0 && (!devtools.Available || t.devNative == nil || !t.devNative.pending) {
+	if len(t.items) == 0 && (t.devNative == nil || !t.devNative.pending) {
 		return nil
 	}
 	if len(t.items) > 0 {
@@ -300,17 +300,16 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		wk := t.WorkCounts().Since(workBefore)
 		causes.Work = &wk
 	}
-	if devtools.Available && t.syncDevDrawnFn != nil {
+	if t.syncDevDrawnFn != nil {
 		t.syncDevDrawnFn(t.commitStart)
+		t.ensurePresentationTick()
 	}
 	devOnly := false
 	if devtools.Available && t.highlights != nil {
 		t.noteChanges(t.items)
 		devOnly = t.onlyDevItems(t.items)
 	}
-	if devtools.Available {
-		t.noteGeometryVersion(t.items)
-	}
+	t.noteGeometryVersion(t.items)
 	t.lastItems, t.lastShared = len(t.items), shared
 	items := t.items
 	if !shared {
@@ -330,7 +329,7 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	if devtools.Available && devtools.HasCommitListeners() {
 		devtools.RecordCommit(t.Graph(), int(t.id), b, t.rt.clock.Now().Sub(t.commitStart))
 	}
-	if devtools.Available && t.devNative != nil && t.devNative.requested {
+	if t.devNative != nil && t.devNative.requested {
 		b.GeometryVersion = uint64(t.commits)
 		t.devNative.pending = false
 	}
@@ -1004,11 +1003,11 @@ func (t *Tree) commitRound(last bool) {
 			}
 		}
 	}
-	if devtools.Available && t.syncDevDrawnFn != nil {
-		t.resolveLayoutMotion()
-		t.syncDevDrawnFn(t.commitStart)
-	}
 	if devtools.Available && t.bumpAudit != nil {
+		if t.syncDevDrawnFn != nil {
+			t.resolveLayoutMotion()
+			t.syncDevDrawnFn(t.commitStart)
+		}
 		t.bumpAudit()
 	}
 	t.insetBars()
@@ -2117,7 +2116,7 @@ func (t *Tree) emitParts(n *node) bool {
 				}
 			case driver.KindScroll:
 				if sc := n.scroll; sc != nil && t.nav == nil && n.table == nil && sc.on.onLoadMore == nil &&
-					!(devtools.Available && t.devDrawn != nil && n.bound != nil) &&
+					!(t.devDrawn != nil && n.bound != nil) &&
 					!sc.resend && !sc.flexContent && sc.sent.HeaderInset == 0 &&
 					sc.by == (Point{}) && sc.asked == (Point{}) && sc.to == nil &&
 					sc.content == sc.sentContent && sc.sentFitted == n.fittedContent(&sc.sent) {
@@ -2189,6 +2188,9 @@ func (t *Tree) emitParts(n *node) bool {
 				vs = n.viewStyle()
 			}
 			if vs != *n.sent.viewStyle {
+				if t.devSource == nil && t.devDrawn == nil && (vs.Transition.Duration > 0 || vs.Animation.Active()) {
+					t.ensureDevDrawnMidCommit()
+				}
 				var sent *driver.ViewStyle
 				switch {
 				case vs == defaultViewStyle:
@@ -2268,8 +2270,11 @@ func (t *Tree) emitParts(n *node) bool {
 		// Its parent's hit tests look for it anywhere from now on.
 		n.transformed, styled = true, true
 	}
+	if t.devSource == nil && t.devDrawn == nil && n.scroll != nil && n.bound != nil && n.bound.scroll != (AnimatedXY{}) {
+		t.ensureDevDrawnMidCommit()
+	}
 	ev := n.events()
-	if devtools.Available && t.devDrawn != nil && n.scroll != nil && n.bound != nil && n.bound.scroll != (AnimatedXY{}) {
+	if t.devDrawn != nil && n.scroll != nil && n.bound != nil && n.bound.scroll != (AnimatedXY{}) {
 		ev |= 1 << driver.EventScrollEnd
 	}
 	if ev != n.sent.events {

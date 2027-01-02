@@ -2227,7 +2227,7 @@ func (t *Tree) scrollTo(n *node, p Point, animated bool) {
 	}
 	n.scroll.Issue(true, animated, p)
 	t.cullScrolled(n)
-	if devtools.Available && t.devDrawn != nil {
+	if t.devDrawn != nil {
 		t.devDrawnScroll(n, p)
 	}
 	if devtools.Available && t.auditRead != nil && t.auditRead() {

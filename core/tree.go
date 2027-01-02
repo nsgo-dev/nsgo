@@ -5118,7 +5118,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			t.within(n.owner, func() { fn(d) })
 		}
 	case driver.EventPan:
-		if devtools.Available && t.devDrawn != nil {
+		if t.devDrawn != nil {
 			t.devDrawnGesture(ev)
 		}
 		if ev.Phase == GestureBegan {
@@ -5136,7 +5136,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			t.panFinished(n, ev.Phase)
 		}
 	case driver.EventPinch, driver.EventRotation:
-		if devtools.Available && t.devDrawn != nil {
+		if t.devDrawn != nil {
 			t.devDrawnGesture(ev)
 		}
 		fn := h.pinch
@@ -5239,8 +5239,9 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			t.flushPendingScrollForPhase(n, ev.Kind)
 			t.invalidatePageOrigins()
 			t.scrolled(n, ev)
-			if devtools.Available && t.devDrawn != nil && ev.Kind == driver.EventScrollEnd {
+			if t.devDrawn != nil && ev.Kind == driver.EventScrollEnd {
 				t.devDrawnScrollEnd(n)
+				t.ensurePresentationTick()
 			}
 			t.dispatchScroll(n, ev)
 		}
@@ -5266,7 +5267,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 				n.scroll.zoom = ev.Value
 			}
 			t.scrolled(n, ev)
-			if devtools.Available && t.devDrawn != nil {
+			if t.devDrawn != nil {
 				t.devDrawnScroll(n, ev.Point)
 			}
 			if t.overlayOps != nil {
