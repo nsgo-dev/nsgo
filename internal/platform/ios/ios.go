@@ -93,6 +93,9 @@ type view struct {
 	// transformed is set once the layer has drawn a transform or keyframes,
 	// and stays set while a transition back to identity may still play.
 	transformed bool
+	// backPreviewHidden is set while a committed iOS back-gesture preview hides
+	// moving until BackOptions.Previewed removes or restyles it.
+	backPreviewHidden bool
 	// rasterStep is how many times its pixels the content inside v draws
 	// at, as v's scale has it (rasterscale.go); 0 is 1.
 	rasterStep float64
@@ -387,7 +390,8 @@ type surface struct {
 	covering []*view
 	leaving  []*goneScreen
 	// history is how many entries back goes through (ItemHistory).
-	history int
+	history     int
+	backPreview backPreviewState
 	// modals are those shown, oldest first; topmostCaptures are input-capturing Topmost overlays shown, oldest first; focusScope is the active capture overlay or modal (on an Apple TV); focused is the explicitly focused view, or tvOS focus engine's, and focusBack the one to give it back to as a scope goes.
 	modals, topmostCaptures        []*view
 	focusScope, focused, focusBack *view
@@ -547,6 +551,7 @@ func loadUIKit() {
 	registerGestures()
 	registerTouches()
 	registerNav()
+	registerBackPreview()
 	registerSelection()
 	registerContent()
 	registerMenuButton()
@@ -1152,6 +1157,7 @@ func (s *surface) endScene() {
 
 // detach takes the surface view out of its scene's window and lets the window go.
 func (s *surface) detach() {
+	s.cancelBackPreview(true)
 	s.dismissAppClipOverlay()
 	if s.window == 0 {
 		return
@@ -1182,7 +1188,7 @@ func (s *surface) reconnect(scene objc.ID) {
 		runner.sendLaunchLinks()
 		runner.sendLaunchFiles()
 	}
-	if s.perf != nil || s.frameWanted.Load() || s.animatorWantsFrames() || len(s.motions) > 0 || len(s.transitions) > 0 {
+	if s.perf != nil || s.frameWanted.Load() || s.animatorWantsFrames() || len(s.motions) > 0 || len(s.transitions) > 0 || s.backPreview.settling.Active {
 		s.startTicking()
 	}
 }
@@ -1196,6 +1202,7 @@ func (s *surface) watch() {
 	s.native.Send(sel("addGestureRecognizer:"), watcher)
 	watcher.Send(selRelease)
 	s.addTracker()
+	s.addBackPreviewGesture()
 	s.watchHinge()
 	s.watchVerticalBarEdge()
 	s.headers = headerHeights()
@@ -1242,6 +1249,7 @@ func (s *surface) startEngine(test *testOpen) {
 		s.startTicking()
 	}
 	s.quitLife.enterForeground()
+	s.resetBackPreview()
 	s.engineGen++
 	s.engine = engine.Start(s, s.app, opts)
 	e := s.engine
@@ -1628,6 +1636,7 @@ func (s *surface) observe() {
 				// The keys held come up for the app: UIKit may end their presses elsewhere, or not at all.
 				s.releaseKeys()
 				s.endLoupe(nil)
+				s.cancelBackPreview(true)
 			}
 			if state == driver.LifecycleBackground {
 				s.endLoupe(nil)
@@ -1988,6 +1997,9 @@ func (s *surface) MountCommitErr(seq uint64, b *driver.MountBatch) error {
 	driver.RetainBatchDrawings(b)
 	if s.batches.PushCommit(seq, b) {
 		apple.OnMain(s.applyFn)
+	}
+	if s.backPreview.waitActive.Load() {
+		s.deliverBackPreviewWait(b)
 	}
 	return nil
 }
@@ -2400,6 +2412,13 @@ func (s *surface) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemHistory:
 			s.history = int(it.Count)
+			s.setBackPreviewEnabled(it.BackPreview)
+			continue
+		case driver.ItemBackPreview:
+			s.applyBackPreviewItem(*it)
+			continue
+		case driver.ItemBackUnhandled:
+			s.clearCommittedBackPreview(true)
 			continue
 		case driver.ItemOpenSurface:
 			if it.Surface().Kind == driver.SurfaceScene {
@@ -2415,7 +2434,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 				return
 			}
 			continue
-		case driver.ItemTitle, driver.ItemBackUnhandled, driver.ItemBackPreview, driver.ItemMenu:
+		case driver.ItemTitle, driver.ItemMenu:
 			continue
 		}
 		if int(it.ID) >= len(s.views) || s.views[it.ID] == nil {
@@ -2427,6 +2446,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 		v := s.views[it.ID]
 		switch it.Kind {
 		case driver.ItemDelete:
+			s.backPreviewViewRemoved(v)
 			if old := v.up; old != nil {
 				old.kids = slices.DeleteFunc(old.kids, func(c *view) bool { return c == v })
 				v.up = nil
@@ -2440,6 +2460,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			delete(s.treeOrders, v)
 			s.delete(v, s.leaves(v.native) || s.vanish(v, it.Transition()))
 		case driver.ItemRemove:
+			s.backPreviewViewRemoved(v)
 			if old := v.up; old != nil {
 				old.kids = slices.DeleteFunc(old.kids, func(c *view) bool { return c == v })
 				v.up = nil
@@ -2587,7 +2608,11 @@ func (s *surface) apply(b *driver.MountBatch) {
 				v.sizeContent()
 			}
 			// A stack hides and shows its screens itself (navstack.go).
-			if it.ViewStyle.Hidden != prev.Hidden && s.stackOf(v) == nil {
+			if (it.ViewStyle.Hidden != prev.Hidden || v.backPreviewHidden) && s.stackOf(v) == nil {
+				v.backPreviewHidden = false
+				if s.backPreview.committedMoving == v {
+					s.backPreview.committedMoving = nil
+				}
 				var hidden uintptr
 				if it.ViewStyle.Hidden {
 					hidden = 1

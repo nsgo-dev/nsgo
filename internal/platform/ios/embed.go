@@ -425,6 +425,7 @@ func (s *surface) close() {
 		return
 	}
 	s.closed = true
+	s.closeBackPreview()
 	s.endLoupe(nil)
 	s.dismissAppClipOverlay()
 	s.stopHapticPattern()

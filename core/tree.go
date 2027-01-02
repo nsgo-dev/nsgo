@@ -250,15 +250,17 @@ type Tree struct {
 	backProgress *backHandler
 	backEdge     BackEdge
 	// history is the depth ItemHistory last sent, which historyAgain
-	// sends again, and historyTaken its BackTaken. instantBack is set for
-	// one commit when a browser-animated back (PopStateEvent.hasUAVisualTransition)
-	// already transitioned visually so popped screens leave at once.
-	history      int
-	historyTaken bool
-	historyAgain bool
-	instantBack  bool
-	alertID      uint32
-	menuActions  map[uint32]menuAction
+	// sends again, historyTaken its BackTaken, and historyPreview its
+	// BackPreview. instantBack is set for one commit when a browser-animated
+	// back (PopStateEvent.hasUAVisualTransition) already transitioned
+	// visually so popped screens leave at once.
+	history        int
+	historyTaken   bool
+	historyPreview bool
+	historyAgain   bool
+	instantBack    bool
+	alertID        uint32
+	menuActions    map[uint32]menuAction
 	// viewMenuActions are the items of the views' own menus (IOSViewProps.Menu), by ID.
 	viewMenuActions map[uint32]menuAction
 	// tableRows are the rows of the SystemLists, by ID, and tableIDs the last ID one took.

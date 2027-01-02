@@ -94,6 +94,7 @@ func (host) Open(root func(cx *core.Scope) core.Node, o testhost.Options) (testh
 		o.Cleanup(func() {
 			onMainSync(func() {
 				runner.applyQueued()
+				runner.resetBackPreview()
 				if clear, ok := nowPlayingClears.Get(); ok {
 					clear(runner)
 				}

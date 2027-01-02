@@ -154,8 +154,8 @@ func scrollPanWaits(self objc.ID, cmd objc.SEL, r, other objc.ID) bool {
 			scrollSharesPanAxis(scrollPanInfoOf(self), scrollPanInfoOf(inner)) {
 			return true
 		}
-		if inner != 0 && objc.Send[bool](other, selIsKindOf, apple.Class("UIScreenEdgePanGestureRecognizer")) &&
-			!isContentPopGesture(other) && objc.Send[bool](self, selIsDescendant, inner) {
+		if inner != 0 && ((objc.Send[bool](other, selIsKindOf, apple.Class("UIScreenEdgePanGestureRecognizer")) &&
+			!isContentPopGesture(other)) || isBackPreviewGesture(other)) && objc.Send[bool](self, selIsDescendant, inner) {
 			return true
 		}
 	}

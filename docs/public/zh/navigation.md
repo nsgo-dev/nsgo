@@ -32,7 +32,7 @@ return nav.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, route string, dep
 - 页面自己的 `Header` 替换标题，比如放一个搜索框。
 - `HeaderLargeTitle` 显示大标题，页面滚动时收起。
 - `HeaderTitleStyle` 设置标题字体。
-- `cx.OnBackPress` 在返回前运行，用于处理未保存的修改。历史导航处理器可通过 `cx.OnBackPressWith` 设置 `core.BackOptions.IgnoreEscape` 以忽略 Esc 键而仍响应返回按钮、触控板滑动和 `Cmd-[` / `Alt+Left`，用 `cx.OnForwardPress` 响应前进导航，并用 `cx.OnSwipeNav`（`core.SwipeNavEvent`）读取 macOS 触控板双指水平滑动的实时进度。在 Android 14+ 上用 `cx.OnBackPressWith` 搭配 `core.BackOptions.OnProgress` 可从 `core.BackProgress`（`Edge`、`[0, 1]` 内的 `Progress` 以及 `BackGestureStart`/`Move`/`Cancel`/`Finish` 阶段）驱动自定义预测式返回手势；最顶层模态框内的处理器在关闭模态框前优先生效，而模态框背后的处理器在模态框打开期间暂停响应。在 iOS 26+ 上，除屏幕边缘外，在页面内容区向右（RTL 下向左）滑动也可触发原生交互式返回，并自动让步给横向滚动视图、`OnPan`、非被动 `OnTouch`/触控响应器、滑块、行侧滑操作、文本选区手柄、WebView 与地图。`NoPopOnSwipe` 会同时关闭 iOS 的边缘和全屏内容滑动返回。
+- `cx.OnBackPress` 在返回前运行，用于处理未保存的修改。在 `cx.OnBackPressWith` 上设置 `core.BackOptions.Preview` 和 `Previewed` 可让 Android 14+ 预测式返回和 iOS 屏幕边缘滑动交互式拖动应用自绘页面层（离开视图、下层视图与可选遮罩）。历史导航处理器可通过 `cx.OnBackPressWith` 设置 `core.BackOptions.IgnoreEscape` 以忽略 Esc 键而仍响应返回按钮、触控板滑动和 `Cmd-[` / `Alt+Left`，用 `cx.OnForwardPress` 响应前进导航，并用 `cx.OnSwipeNav`（`core.SwipeNavEvent`）读取 macOS 触控板双指水平滑动的实时进度。在 Android 14+ 上用 `cx.OnBackPressWith` 搭配 `core.BackOptions.OnProgress` 可从 `core.BackProgress`（`Edge`、`[0, 1]` 内的 `Progress` 以及 `BackGestureStart`/`Move`/`Cancel`/`Finish` 阶段）驱动自定义预测式返回手势；最顶层模态框内的处理器在关闭模态框前优先生效，而模态框背后的处理器在模态框打开期间暂停响应。在 iOS 26+ 上，除屏幕边缘外，在页面内容区向右（RTL 下向左）滑动也可触发原生交互式返回，并自动让步给横向滚动视图、`OnPan`、非被动 `OnTouch`/触控响应器、滑块、行侧滑操作、文本选区手柄、WebView 与地图。`NoPopOnSwipe` 会同时关闭 iOS 的边缘和全屏内容滑动返回。
 
 ## 全屏
 

@@ -514,6 +514,108 @@ func TestBackOptionsTakesReportsItemHistory(t *testing.T) {
 	}
 }
 
+func TestBackOptionsPreviewReportsItemHistory(t *testing.T) {
+	var page, below, modalPage, modalBelow Ref
+	var takes, showOverlay, showModal, showModalPreview, plainOnTop *Signal[bool]
+	h := newPhone(t, phone, func(cx *Scope) Node {
+		takes = NewSignal(cx, false)
+		showOverlay = NewSignal(cx, false)
+		showModal = NewSignal(cx, false)
+		showModalPreview = NewSignal(cx, false)
+		plainOnTop = NewSignal(cx, false)
+		cx.OnBackPressWith(func() bool { return takes.GetUntracked() }, BackOptions{
+			Preview:   func() (moving, uncovered, scrim *Ref) { return &page, &below, nil },
+			Previewed: func() {},
+			Takes:     takes.Get,
+		})
+		return View{Style: Style{FlexGrow: 1}, Children: []Node{
+			View{Ref: &below, Style: Style{FlexGrow: 1}},
+			View{Ref: &page, Style: Style{FlexGrow: 1}},
+			Show{When: plainOnTop.Get, Then: func(cx *Scope) Node {
+				cx.OnBackPress(func() bool { return true })
+				return View{Style: Style{Width: Pt(10), Height: Pt(10)}}
+			}},
+			Show{When: showOverlay.Get, Then: func(*Scope) Node {
+				return Overlay{
+					OnCancel: func() { showOverlay.Set(false) },
+					Children: []Node{View{Style: Style{Width: Pt(10), Height: Pt(10)}}},
+				}
+			}},
+			Show{When: showModal.Get, Then: func(*Scope) Node {
+				return Modal{
+					OnRequestClose: func(string) {
+						showModal.Set(false)
+					},
+					Children: []Node{
+						View{Ref: &modalBelow, Style: Style{FlexGrow: 1}},
+						View{Ref: &modalPage, Style: Style{FlexGrow: 1}},
+						Show{When: showModalPreview.Get, Then: func(cx *Scope) Node {
+							cx.OnBackPressWith(func() bool { return true }, BackOptions{
+								Preview:   func() (moving, uncovered, scrim *Ref) { return &modalPage, &modalBelow, nil },
+								Previewed: func() {},
+							})
+							return View{Style: Style{Width: Pt(10), Height: Pt(10)}}
+						}},
+					},
+				}
+			}},
+		}}
+	})
+	historyItem := func(b *driver.MountBatch) (driver.MountItem, bool) {
+		for _, it := range b.Items {
+			if it.Kind == driver.ItemHistory {
+				return it, true
+			}
+		}
+		return driver.MountItem{}, false
+	}
+	if it, ok := historyItem(h.commit()); ok && (it.BackTaken || it.BackPreview) {
+		t.Fatalf("initial commit with Takes=false sent %+v, want none", it)
+	}
+	// Enabling BackOptions.Preview handler sets BackPreview=true.
+	takes.Set(true)
+	if it, ok := historyItem(h.commit()); !ok || !it.BackTaken || !it.BackPreview {
+		t.Fatalf("after Takes=true: ok=%v item=%+v, want BackTaken=true BackPreview=true", ok, it)
+	}
+	// A newer OnBackPress-only handler takes precedence and clears BackPreview.
+	plainOnTop.Set(true)
+	if it, ok := historyItem(h.commit()); !ok || !it.BackTaken || it.BackPreview {
+		t.Fatalf("under OnBackPress-only handler: ok=%v item=%+v, want BackTaken=true BackPreview=false", ok, it)
+	}
+	plainOnTop.Set(false)
+	if it, ok := historyItem(h.commit()); !ok || !it.BackPreview {
+		t.Fatalf("after removing OnBackPress-only handler: ok=%v item=%+v, want BackPreview=true", ok, it)
+	}
+	// A cancel-listening overlay suppresses BackPreview.
+	showOverlay.Set(true)
+	if it, ok := historyItem(h.commit()); !ok || !it.BackTaken || it.BackPreview {
+		t.Fatalf("under cancel overlay: ok=%v item=%+v, want BackTaken=true BackPreview=false", ok, it)
+	}
+	showOverlay.Set(false)
+	if it, ok := historyItem(h.commit()); !ok || !it.BackPreview {
+		t.Fatalf("after closing overlay: ok=%v item=%+v, want BackPreview=true", ok, it)
+	}
+	// A modal without its own Preview handler suppresses the root Preview handler.
+	showModal.Set(true)
+	if it, ok := historyItem(h.commit()); !ok || !it.BackTaken || it.BackPreview {
+		t.Fatalf("under modal: ok=%v item=%+v, want BackTaken=true BackPreview=false", ok, it)
+	}
+	// A Preview handler inside the topmost modal re-enables BackPreview.
+	showModalPreview.Set(true)
+	if it, ok := historyItem(h.commit()); !ok || !it.BackPreview {
+		t.Fatalf("with modal Preview handler: ok=%v item=%+v, want BackPreview=true", ok, it)
+	}
+	showModalPreview.Set(false)
+	showModal.Set(false)
+	if it, ok := historyItem(h.commit()); !ok || !it.BackPreview {
+		t.Fatalf("after closing modal: ok=%v item=%+v, want BackPreview=true", ok, it)
+	}
+	takes.Set(false)
+	if it, ok := historyItem(h.commit()); !ok || it.BackTaken || it.BackPreview {
+		t.Fatalf("after Takes=false: ok=%v item=%+v, want both false", ok, it)
+	}
+}
+
 func TestScreenHeaderSystemItem(t *testing.T) {
 	h := newPhone(t, phone, func(cx *Scope) Node {
 		return Stack{Style: Style{FlexGrow: 1}, Children: []Node{

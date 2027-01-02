@@ -768,6 +768,7 @@ type MountItem struct {
 	RTL              bool          // ItemDirection
 	Forced           bool          // ItemDirection
 	BackTaken        bool          // ItemHistory
+	BackPreview      bool          // ItemHistory
 	HeldKeys         bool          // ItemKeymap
 	HeldMouseButtons bool          // ItemKeymap
 	On               bool          // ItemInputValue, ItemInsertText, ItemDock, ItemSetLaunchAtLogin, ItemCheckForUpdates, ItemOpenDirectory, ItemReleaseDirectory
