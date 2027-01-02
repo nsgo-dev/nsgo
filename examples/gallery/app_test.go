@@ -2647,6 +2647,34 @@ func TestPhoneControlSurfaces(t *testing.T) {
 	}
 }
 
+// TestAndroidGalleryPrivacy covers the public catalog and foreground-only location controls.
+func TestAndroidGalleryPrivacy(t *testing.T) {
+	if nsgotest.Target() != "android" {
+		t.Skip("needs Android")
+	}
+	app := startPhone(t)
+	app.Settle()
+	app.Screenshot("Catalog")
+	openPhone(app, "Button")
+	app.Settle()
+	app.Screenshot("Buttons")
+	app.Back()
+	openPhone(app, "System")
+	app.ScrollIntoView("id:sensor-motion")
+	app.Find("id:sensor-track")
+	app.Settle()
+	app.Screenshot("Sensors")
+	if app.Exists("id:sensor-background") || app.Exists("id:request-"+string(core.PermissionBackgroundLocation)) {
+		t.Error("unexpected background location controls")
+	}
+	app.Back()
+	openTab(app, settingsTab())
+	app.Find("id:settings-privacy")
+	if app.Exists("id:usage-statistics") || statsBuild {
+		t.Error("unexpected usage reporting on Android")
+	}
+}
+
 // TestPhonePreferences checks the touch targets and privacy setting on a phone.
 func TestPhonePreferences(t *testing.T) {
 	if nsgotest.Target() != "android" {
@@ -2656,7 +2684,7 @@ func TestPhonePreferences(t *testing.T) {
 	openTab(app, settingsTab())
 	app.Settle()
 	app.Screenshot("Preferences")
-	for _, id := range []string{"language", "color-theme", "settings-recent", "settings-docs", "settings-source"} {
+	for _, id := range []string{"language", "color-theme", "settings-recent", "settings-docs", "settings-privacy", "settings-source"} {
 		if size := app.Find("id:" + id).Frame.Size; size.Width < 260 || size.Height < 44 {
 			t.Errorf("%s: expected a full preference row, got %v", id, size)
 		}
@@ -2677,8 +2705,8 @@ func TestPhonePreferences(t *testing.T) {
 	app.Press("id:settings-recent")
 	app.Find("id:recent-page")
 	openTab(app, settingsTab())
-	if runtime.GOOS == "ios" {
-		if app.Exists("id:usage-statistics") {
+	if runtime.GOOS == "ios" || runtime.GOOS == "android" {
+		if app.Exists("id:usage-statistics") || statsBuild {
 			t.Error("unexpected usage control")
 		}
 	} else {

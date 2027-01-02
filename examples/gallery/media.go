@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -259,6 +260,13 @@ func site(cx *core.Scope) core.Node {
 		return u
 	}
 	hostLbl := core.Text{ContentFunc: host, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FlexGrow: 1, FontSize: 13, Color: core.ColorTextMuted}}
+	// Keep the static documentation example independent of the website's analytics scripts.
+	var docsHosts []string
+	var docsResources *core.WebSubresources
+	if runtime.GOOS == "android" {
+		docsHosts = []string{"nsgo.dev"}
+		docsResources = &core.WebSubresources{Hosts: docsHosts}
+	}
 	return Card{Title: tr.MediaAWebSite(), Description: tr.MediaNavigationStateBackAndForward(), Actions: []core.Node{
 		core.Dynamic(func(*core.Scope) core.Node {
 			if state.Get().Loading {
@@ -283,7 +291,7 @@ func site(cx *core.Scope) core.Node {
 				hostLbl,
 			},
 		},
-		core.WebView{Ref: ref, SourceFunc: func() core.WebSource { return core.WebSrc(docsHome(cx)) }, TestID: "site", Style: mediaFrame(340, ui.ColorInset), OnNavigationStateChange: state.Set},
+		core.WebView{Ref: ref, SourceFunc: func() core.WebSource { return core.WebSrc(docsHome(cx)) }, TestID: "site", NoJavaScript: runtime.GOOS == "android", AllowNavigation: docsHosts, Subresources: docsResources, Style: mediaFrame(340, ui.ColorInset), OnNavigationStateChange: state.Set},
 		core.HStack(
 			core.Style{Gap: 10},
 			navButton(cx, true, func() bool { return state.Get().CanGoBack }, tr.MediaBack(), ref.GoBack),

@@ -8,13 +8,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-// An upgrade must not retain the old analytics identifier. No reporting client is linked on iOS.
-func configureUsage(cx *core.Scope, _ *gallery) {
-	if _, ok := cx.Storage().GetItem(installKey); ok {
-		cx.Storage().RemoveItem(installKey)
-	}
-}
-
 // Show the installed build locally without sending a request to a sample data provider.
 func networkCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
