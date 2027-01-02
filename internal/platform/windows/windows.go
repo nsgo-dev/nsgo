@@ -780,10 +780,11 @@ type window struct {
 	controlFocus     *view
 	// covered are the fields and stops modals covered while they had the keyboard focus, oldest first (focus.go).
 	covered []*view
-	// nativeFocus is the native view whose component was asked to take the focus, focusDir the direction Tab moves the focus to a view in now, and adoptingFocus set while a component's window took it by itself (nativefocus.go).
+	// nativeFocus is the native view whose component was asked to take the focus, focusDir the direction Tab moves the focus to a view in now, adoptingFocus set while a component's window took it by itself (nativefocus.go), and tabWebVisited the web views already entered during a single Tab bounce-through pass.
 	nativeFocus   *view
 	focusDir      driver.NativeFocusDirection
 	adoptingFocus bool
+	tabWebVisited map[*view]bool
 	// textSelection is the selection of an area, and selected the texts
 	// that highlight a part of it (selection.go).
 	textSelection       *textselect.Selection
@@ -2674,6 +2675,8 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.focusView(f.v)
 		case w.heldView() == f.v:
 			w.setFocus(nil)
+		case f.v.web != nil && f.v.web.focused:
+			f.v.web.focusWindow()
 		}
 	}
 	w.checkFocus()

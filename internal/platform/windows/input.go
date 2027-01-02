@@ -1245,6 +1245,9 @@ func (in *textInput) focusable() bool { return !in.config.Disabled && !in.v.dele
 // tabTo focuses in, reached with Tab: as in Windows' dialogs, its text
 // is selected.
 func (w *window) tabTo(in *textInput) {
+	if wh := webViews.Load(); wh != nil {
+		wh.blurFocused(w)
+	}
 	w.setFocus(in)
 	if in.focused {
 		in.selectAll()
@@ -1261,7 +1264,13 @@ func (w *window) tab(back bool) bool {
 	if back {
 		dir = driver.NativeFocusBackward
 	}
-	return w.tabFrom(w.focusedView(), back, dir)
+	cur := w.focusedView()
+	if cur == nil {
+		if wv := w.focusedWeb(); wv != nil {
+			cur = wv.v
+		}
+	}
+	return w.tabFrom(cur, back, dir)
 }
 
 // tabFrom is tab from cur, a component's view handing the focus on
@@ -1323,6 +1332,9 @@ func (w *window) tabFrom(cur *view, back bool, dir driver.NativeFocusDirection) 
 		}
 	}
 	if len(stops) == 0 {
+		if cur != nil && cur.web != nil && cur.web.focused {
+			cur.web.focusWindow()
+		}
 		return scope != modalScope
 	}
 	next := 0
@@ -1342,11 +1354,25 @@ func (w *window) tabFrom(cur *view, back bool, dir driver.NativeFocusDirection) 
 			next = from % len(stops)
 		}
 	}
-	if in := stops[next].field; in != nil {
+	target := stops[next]
+	if target.web != nil && dir != driver.NativeFocusProgrammatic {
+		if w.tabWebVisited[target] {
+			if cur != nil && cur.web != nil && cur.web.focused {
+				cur.web.focusWindow()
+			}
+			return true
+		}
+		if w.tabWebVisited == nil {
+			w.tabWebVisited = map[*view]bool{}
+			defer func() { w.tabWebVisited = nil }()
+		}
+		w.tabWebVisited[target] = true
+	}
+	if in := target.field; in != nil {
 		w.tabTo(in)
 	} else {
 		w.focusDir = dir
-		w.focusView(stops[next])
+		w.focusView(target)
 		w.focusDir = driver.NativeFocusProgrammatic
 	}
 	return true
