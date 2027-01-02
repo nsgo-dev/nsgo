@@ -14,27 +14,29 @@ import (
 // Env is the environment as signals, one per part, so a binding runs
 // again only when a part it read changes.
 type Env struct {
-	owner                                          *Scope
-	lazy, probed                                   driver.EnvLazy
-	network                                        *networkState
-	removableStorage                               *removableStorageState
-	deviceName, deviceModel                        *Signal[string]
-	hardwareConcurrency                            *Signal[int]
-	deviceMemoryGB                                 *Signal[float32]
-	window                                         *Signal[Size]
-	safe, titleBar                                 *Signal[Edges]
-	menuButton                                     *Signal[Bounds]
-	maximized                                      *Signal[bool]
-	fullScreen                                     *Signal[bool]
-	canFullScreen                                  *Signal[bool]
-	minimized                                      *Signal[bool]
-	windowFrame                                    *Signal[WindowFrame]
-	nativeWindow                                   *Signal[NativeHandle]
-	portalParent                                   *Signal[string]
-	keyboard                                       *Signal[Points]
-	keyboardDuration                               *Signal[time.Duration]
-	dark, reduce, reader                           *Signal[bool]
-	contrast                                       *Signal[bool]
+	owner                   *Scope
+	lazy, probed            driver.EnvLazy
+	network                 *networkState
+	removableStorage        *removableStorageState
+	deviceName, deviceModel *Signal[string]
+	hardwareConcurrency     *Signal[int]
+	deviceMemoryGB          *Signal[float32]
+	window                  *Signal[Size]
+	safe, titleBar          *Signal[Edges]
+	menuButton              *Signal[Bounds]
+	maximized               *Signal[bool]
+	fullScreen              *Signal[bool]
+	canFullScreen           *Signal[bool]
+	minimized               *Signal[bool]
+	windowFrame             *Signal[WindowFrame]
+	nativeWindow            *Signal[NativeHandle]
+	portalParent            *Signal[string]
+	keyboard                *Signal[Points]
+	keyboardDuration        *Signal[time.Duration]
+	dark, reduce, reader    *Signal[bool]
+	contrast                *Signal[bool]
+	// contrastColors is the active contrast theme's system colors, nil when none is active.
+	contrastColors                                 *Signal[*ContrastColors]
 	captions, monoAudio, differentiateWithoutColor *Signal[bool]
 	dimFlashingLights, switchControl               *Signal[bool]
 	screenColor, speech                            *Signal[bool]
@@ -194,6 +196,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		dark:                      f(),
 		reduce:                    f(),
 		contrast:                  f(),
+		contrastColors:            NewSignalFunc(cx, (*ContrastColors)(nil), sameContrastColors),
 		systemRTL:                 f(),
 		reader:                    f(),
 		captions:                  f(),
@@ -403,6 +406,12 @@ func (e *Env) set(v Environment) {
 	e.dynamic.Set(dynamic)
 	e.reduce.Set(v.ReduceMotion)
 	e.contrast.Set(v.IncreaseContrast)
+	var contrastColors *ContrastColors
+	if v.ContrastColors != nil {
+		c := *v.ContrastColors
+		contrastColors = &c
+	}
+	e.contrastColors.Set(contrastColors)
 	e.systemRTL.Set(v.RTL)
 	e.reader.Set(v.ScreenReader)
 	e.captions.Set(v.Captions)
@@ -819,6 +828,24 @@ func (e *Env) ReduceMotion() bool { return e.reduce.Get() }
 
 // IncreaseContrast reports whether the user asked the system for stronger contrast, such as macOS Increase Contrast or a Windows contrast theme.
 func (e *Env) IncreaseContrast() bool { return e.contrast.Get() }
+
+// ContrastColors returns the system colors of the user's contrast theme while
+// one is active (such as a Windows contrast theme), and whether the platform
+// provides such a palette; elsewhere, and while no contrast theme is on, it
+// returns the zero ContrastColors and false. It follows live theme changes.
+func (e *Env) ContrastColors() (ContrastColors, bool) {
+	if c := e.contrastColors.Get(); c != nil {
+		return *c, true
+	}
+	return ContrastColors{}, false
+}
+
+func sameContrastColors(a, b *ContrastColors) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
 
 // ScreenReader reports whether a screen reader is running.
 func (e *Env) ScreenReader() bool { return e.reader.Get() }

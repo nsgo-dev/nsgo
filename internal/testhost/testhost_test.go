@@ -8,9 +8,15 @@ import (
 )
 
 func TestPinFullEnvironment(t *testing.T) {
+	platformContrast := driver.ContrastColors{
+		Window: driver.RGB(0x000000), WindowText: driver.RGB(0xffffff),
+		Highlight: driver.RGB(0x1aebff), HighlightText: driver.RGB(0x000000),
+		ButtonFace: driver.RGB(0x000000), ButtonText: driver.RGB(0xffffff),
+		DisabledText: driver.RGB(0x3ff23f), Link: driver.RGB(0xffff00),
+	}
 	platform := driver.Environment{
 		OS: driver.OSMacOS, Idiom: driver.IdiomDesktop, SafeArea: driver.Edges{Top: 20},
-		Dark: true, ReduceMotion: true, IncreaseContrast: true,
+		Dark: true, ReduceMotion: true, IncreaseContrast: true, ContrastColors: &platformContrast,
 		Captions: true, MonoAudio: true, DifferentiateWithoutColor: true, DimFlashingLights: true, SwitchControl: true,
 		Camera: true, ScanCode: true, CameraPreview: true, HapticPatterns: true, HardwareKeyboard: true,
 		PrimarySelection: true, PrimaryPaste: true,
@@ -28,8 +34,14 @@ func TestPinFullEnvironment(t *testing.T) {
 		t.Errorf("full zero-valued pin = %+v, want %+v", got, want)
 	}
 
+	pinnedContrast := driver.ContrastColors{
+		Window: driver.RGB(0xfffaef), WindowText: driver.RGB(0x3d3d3d),
+		Highlight: driver.RGB(0x903909), HighlightText: driver.RGB(0xfff5e3),
+		ButtonFace: driver.RGB(0xfffaef), ButtonText: driver.RGB(0x202020),
+		DisabledText: driver.RGB(0x676767), Link: driver.RGB(0x1c5e75),
+	}
 	full := driver.Environment{
-		Dark: true, ReduceMotion: true, IncreaseContrast: true,
+		Dark: true, ReduceMotion: true, IncreaseContrast: true, ContrastColors: &pinnedContrast,
 		Captions: true, MonoAudio: true, DifferentiateWithoutColor: true, DimFlashingLights: true, SwitchControl: true,
 		Camera: true, ScanCode: true, CameraPreview: true, HapticPatterns: true, HardwareKeyboard: true,
 		PrimarySelection: true, PrimaryPaste: true,

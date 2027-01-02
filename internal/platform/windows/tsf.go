@@ -564,7 +564,7 @@ func tfColor(c tfDAColor) driver.Color {
 	case tfCTColorRef:
 		ref = c.value
 	case tfCTSysColor:
-		r, _, _ := richEditGetSysColor.Call(uintptr(c.value))
+		r, _, _ := getSysColor.Call(uintptr(c.value))
 		ref = uint32(r)
 	default:
 		return 0

@@ -98,6 +98,12 @@ func rootSubclassProc(hwnd, message, wParam, lParam, _, _ uintptr) uintptr {
 	case embeddedMsgActivateApp:
 		*appActive() = wParam != 0
 		embeddedRoots.handleMessage(hwnd, msg, wParam, lParam)
+	case wmSettingChange, wmSysColorChange, wmThemeChanged, wmDwmColorChanged:
+		for _, watcher := range embeddedRoots.watchersOf(hwnd) {
+			if w, ok := watcher.(*window); ok && w.engine != nil && w.hwnd != 0 && !w.destroying {
+				w.updateEnvironment()
+			}
+		}
 	case wmPowerBroadcast:
 		for _, watcher := range embeddedRoots.watchersOf(hwnd) {
 			if w, ok := watcher.(*window); ok && w.engine != nil && w.hwnd != 0 && !w.destroying {

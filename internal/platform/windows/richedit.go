@@ -29,10 +29,9 @@ var (
 	resolveLocaleName   = kernel32.NewProc("ResolveLocaleName")
 	localeNameToLCID    = kernel32.NewProc("LocaleNameToLCID")
 
-	richEditGetDC       = user32.NewProc("GetDC")
-	richEditReleaseDC   = user32.NewProc("ReleaseDC")
-	richEditGetSysColor = user32.NewProc("GetSysColor")
-	sysStringLen        = oleaut32.NewProc("SysStringLen")
+	richEditGetDC     = user32.NewProc("GetDC")
+	richEditReleaseDC = user32.NewProc("ReleaseDC")
+	sysStringLen      = oleaut32.NewProc("SysStringLen")
 
 	iidTextServices  = parseGUID(iidTextServicesStr)
 	iidTextServices2 = parseGUID(iidTextServices2Str)
@@ -1752,7 +1751,7 @@ func reHostTxGetSysColor(h *richEditHost, nIndex uintptr) uintptr {
 			}
 		}
 	}
-	r, _, _ := richEditGetSysColor.Call(nIndex)
+	r, _, _ := getSysColor.Call(nIndex)
 	return r
 }
 

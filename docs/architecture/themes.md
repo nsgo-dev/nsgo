@@ -40,6 +40,10 @@ Native views follow a subtree's forced appearance through `ViewProps.Appearance`
 
 `Env.DynamicColors` reports Material You's roles (`core.ColorScheme`) in light and dark on Android 12+ (roles on 14+, tonal palettes on 12–13) and none elsewhere. A theme with `Dynamic` set shows in them: `Scope.Theme` caches a copy per scheme mapping primary, surfaces, texts and outlines to the palette, `ui`'s roles, shadcn/ui's tokens and the system tab bar and switch, keeping semantic colors, radius and fonts. Wallpaper changes follow live on relaunch ([lifecycle](android-lifecycle.md)); `nsgotest`'s `Environment` and `App.SetDynamicColors` pin them.
 
+## Contrast colors
+
+`Env.ContrastColors` reports the user's active contrast theme's system colors (`core.ContrastColors`: `Window`, `WindowText`, `Highlight`, `HighlightText`, `ButtonFace`, `ButtonText`, `DisabledText`, `Link`) on Windows while a contrast theme is enabled, and none elsewhere or when contrast themes are off. Windows reads them through `GetSysColor` and refreshes on `WM_SYSCOLORCHANGE`, `WM_SETTINGCHANGE` and `WM_THEMECHANGED`; `nsgotest`'s `Environment` and `App.SetContrastColors` pin them.
+
 ## Theme files
 
 `core.ParseTheme` reads a theme file over `DefaultTheme`, which an app embeds with `go:embed` and gives to `SetTheme`:

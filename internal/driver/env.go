@@ -75,7 +75,9 @@ type Environment struct {
 	ReduceMotion bool
 	// IncreaseContrast says the user asked the system for stronger contrast.
 	IncreaseContrast bool
-	ScreenReader     bool
+	// ContrastColors holds the active contrast theme's system colors (such as a Windows contrast theme), nil when none is active or on platforms without such a palette (core.Env.ContrastColors).
+	ContrastColors *ContrastColors
+	ScreenReader   bool
 	// KeyboardCues is the system's preference for showing keyboard focus cues
 	// (Windows' "Underline access keys", SPI_GETKEYBOARDCUES): KeyboardCuesOn
 	// shows focus-visible: whatever moved the focus, KeyboardCuesOff hides it
@@ -735,6 +737,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.FontScale == other.FontScale &&
 		e.ReduceMotion == other.ReduceMotion &&
 		e.IncreaseContrast == other.IncreaseContrast &&
+		sameContrastColors(e.ContrastColors, other.ContrastColors) &&
 		e.ScreenReader == other.ScreenReader &&
 		e.KeyboardCues == other.KeyboardCues && e.DoubleClickInterval == other.DoubleClickInterval &&
 		e.Captions == other.Captions &&
@@ -843,6 +846,16 @@ func (e Environment) Equal(other Environment) bool {
 }
 
 func sameDynamicColors(a, b *DynamicColors) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
+}
+
+func sameContrastColors(a, b *ContrastColors) bool {
 	if a == b {
 		return true
 	}

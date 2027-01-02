@@ -140,13 +140,50 @@ On desktops, the web and Apple TV, views that take presses and text fields, read
 
 ## The user's settings
 
-`cx.Env()` reports `ScreenReader()`, `ReduceMotion()`, `IncreaseContrast()`, `Captions()`, `MonoAudio()`, `DifferentiateWithoutColor()`, `DimFlashingLights()`, `SwitchControl()`, `FontScale()` and `RTL()`. Each is a signal that updates when the system changes it, and reports `false` on targets without a system API for it:
+`cx.Env()` reports `ScreenReader()`, `ReduceMotion()`, `IncreaseContrast()`, `ContrastColors()`, `Captions()`, `MonoAudio()`, `DifferentiateWithoutColor()`, `DimFlashingLights()`, `SwitchControl()`, `FontScale()` and `RTL()`. Each is a signal that updates when the system changes it, and reports `false` (or `ContrastColors{}, false`) on targets without a system API for it:
 
 - `Captions()`: iOS, tvOS, macOS and Android.
 - `MonoAudio()`: iOS, tvOS, Android and Windows.
 - `DifferentiateWithoutColor()`: iOS, tvOS, macOS and watchOS.
 - `DimFlashingLights()`: iOS, tvOS (16.4+) and macOS (13.3+).
 - `SwitchControl()`: iOS, tvOS, macOS, watchOS and Android (Switch Access).
+- `ContrastColors()`: Windows while a contrast theme is on, returning its `Window`, `WindowText`, `Highlight`, `HighlightText`, `ButtonFace`, `ButtonText`, `DisabledText` and `Link` colors (`false` elsewhere or when contrast themes are off).
+
+Build an app palette from `ContrastColors()` in an effect so the app adopts the user's contrast theme and follows live theme changes:
+
+```go
+func contrastPalette(base core.Palette, c core.ContrastColors) core.Palette {
+	p := base
+	p.Background = c.Window
+	p.Surface = c.ButtonFace
+	p.SurfaceHover = c.Highlight
+	p.SurfacePressed = c.Highlight
+	p.Border = c.ButtonText
+	p.Text = c.WindowText
+	p.TextMuted = c.DisabledText
+	p.Accent = c.Highlight
+	p.AccentHover = c.Highlight
+	p.AccentPressed = c.Highlight
+	p.AccentText = c.HighlightText
+	p.Selection = c.Highlight
+	p.Focus = c.Link
+	p.Scrollbar = c.ButtonText
+	p.SetColor("link", c.Link)
+	return p
+}
+
+base := core.DefaultTheme()
+cx.Effect(func() {
+	if c, ok := cx.Env().ContrastColors(); ok {
+		theme := base.Clone()
+		theme.Light = contrastPalette(theme.Light, c)
+		theme.Dark = contrastPalette(theme.Dark, c)
+		cx.SetTheme(theme)
+		return
+	}
+	cx.SetTheme(base)
+})
+```
 
 Text is drawn at the size the app sets, the same on every device, and follows the user's text size unless `NoFontScaling` is set.
 

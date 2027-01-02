@@ -470,6 +470,8 @@ func Pin(env driver.Environment, p EnvironmentPin) driver.Environment {
 		env.AccentColor = pin.AccentColor
 		// The test's dynamic colors, none when it gives none, so the device's wallpaper reaches no test that pins its environment.
 		env.DynamicColors = pin.DynamicColors
+		// The test's contrast theme colors, none when it gives none, so the host's contrast theme reaches no test that pins its environment.
+		env.ContrastColors = pin.ContrastColors
 		env.Captions, env.MonoAudio, env.DifferentiateWithoutColor = pin.Captions, pin.MonoAudio, pin.DifferentiateWithoutColor
 		env.DimFlashingLights, env.SwitchControl = pin.DimFlashingLights, pin.SwitchControl
 		env.Camera, env.ScanCode, env.CameraPreview = pin.Camera, pin.ScanCode, pin.CameraPreview

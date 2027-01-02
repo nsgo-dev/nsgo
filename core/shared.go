@@ -231,6 +231,8 @@ type (
 	DynamicColors = driver.DynamicColors
 	// ColorScheme is Material 3's color roles in one appearance, as DynamicColors holds them.
 	ColorScheme = driver.ColorScheme
+	// ContrastColors holds the system colors of a user's contrast theme while one is active: Env.ContrastColors.
+	ContrastColors = driver.ContrastColors
 	// Geometry is how a fold or hinge divides a surface: Env.Geometry.
 	Geometry = driver.Geometry
 	// Region is a part of a surface an app can lay out in.
