@@ -231,26 +231,91 @@ func TestEncodeManifestShareTypes(t *testing.T) {
 }
 
 // TestEncodeManifestPermissions checks that the app's permissions join
-// the runtime's once each, and that a name that is none fails.
+// the runtime's once each, encode maxSdkVersion and usesPermissionFlags
+// cleanly in both binary XML and App Bundle protobuf, and reject invalid input.
 func TestEncodeManifestPermissions(t *testing.T) {
-	perms := []string{"android.permission.REQUEST_INSTALL_PACKAGES", "android.permission.INTERNET"}
-	data, err := EncodeManifest(androidruntime.Manifest, Manifest{Package: "dev.oneo.nsgo.test", Permissions: perms})
+	perms := []Permission{
+		{Name: "android.permission.REQUEST_INSTALL_PACKAGES"},
+		{Name: "android.permission.INTERNET"},
+		{Name: "android.permission.BLUETOOTH", MaxSDKVersion: 30},
+		{Name: "android.permission.BLUETOOTH_ADMIN", MaxSDKVersion: 30},
+		{Name: "android.permission.ACCESS_FINE_LOCATION", MaxSDKVersion: 30},
+		{Name: "android.permission.BLUETOOTH_SCAN", UsesPermissionFlags: "neverForLocation"},
+		{Name: "android.permission.BLUETOOTH_CONNECT"},
+	}
+	m := Manifest{Package: "dev.oneo.nsgo.test", Permissions: perms}
+	data, err := EncodeManifest(androidruntime.Manifest, m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	asked := map[string]int{}
-	for _, kid := range decodeXML(t, data).root.kids {
+	doc := decodeXML(t, data)
+	asked := map[string]*xmlNode{}
+	counts := map[string]int{}
+	for _, kid := range doc.root.kids {
 		if kid.name == "uses-permission" {
-			asked[kid.string(t, "name")]++
+			name := kid.string(t, "name")
+			counts[name]++
+			asked[name] = kid
 		}
 	}
 	for _, p := range perms {
-		if asked[p] != 1 {
-			t.Errorf("the manifest asks for %s %d times: %v", p, asked[p], asked)
+		if counts[p.Name] != 1 {
+			t.Errorf("the manifest asks for %s %d times: %v", p.Name, counts[p.Name], counts)
 		}
 	}
-	if _, err := EncodeManifest(androidruntime.Manifest, Manifest{Package: "dev.oneo.nsgo.test", Permissions: []string{"not a permission"}}); err == nil {
-		t.Error("a bad permission was accepted")
+	// Verify ascending attribute IDs across every uses-permission element.
+	doc.walk(func(e *xmlNode) {
+		last := uint32(0)
+		for _, a := range e.attrs {
+			if a.id == 0 {
+				continue
+			}
+			if a.id < last {
+				t.Fatalf("%s: %s (%#x) follows %#x", e.name, doc.strings[a.name], a.id, last)
+			}
+			last = a.id
+		}
+	})
+	for _, name := range []string{
+		"android.permission.BLUETOOTH",
+		"android.permission.BLUETOOTH_ADMIN",
+		"android.permission.ACCESS_FINE_LOCATION",
+	} {
+		attr := asked[name].attr(t, "maxSdkVersion")
+		if attr.id != 0x01010271 || attr.kind != typeInt || attr.data != 30 {
+			t.Errorf("%s maxSdkVersion = %+v, want id=0x01010271 typeInt 30", name, attr)
+		}
+	}
+	scanAttr := asked["android.permission.BLUETOOTH_SCAN"].attr(t, "usesPermissionFlags")
+	if scanAttr.id != 0x01010644 || scanAttr.kind != typeHex || scanAttr.data != 0x00010000 {
+		t.Errorf("BLUETOOTH_SCAN usesPermissionFlags = %+v, want id=0x01010644 typeHex 0x10000", scanAttr)
+	}
+
+	// Verify App Bundle protobuf encoding carries both attribute resource IDs.
+	root, err := appManifest(androidruntime.Manifest, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proto, err := protoElement(root, true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(proto, pbVarint(nil, 5, 0x01010271)) {
+		t.Error("App Bundle manifest lacks maxSdkVersion resource ID (0x01010271)")
+	}
+	if !bytes.Contains(proto, pbVarint(nil, 5, 0x01010644)) {
+		t.Error("App Bundle manifest lacks usesPermissionFlags resource ID (0x01010644)")
+	}
+
+	// Invalid permission names, negative maxSdkVersion, and unknown flags fail.
+	for _, bad := range []Permission{
+		{Name: "not a permission"},
+		{Name: "android.permission.BLUETOOTH", MaxSDKVersion: -1},
+		{Name: "android.permission.BLUETOOTH_SCAN", UsesPermissionFlags: "unknownFlag"},
+	} {
+		if _, err := EncodeManifest(androidruntime.Manifest, Manifest{Package: "dev.oneo.nsgo.test", Permissions: []Permission{bad}}); err == nil {
+			t.Errorf("bad permission %+v was accepted", bad)
+		}
 	}
 }
 
@@ -524,6 +589,8 @@ func TestFrameworkAttributeIDs(t *testing.T) {
 		"versionName":                 0x0101021c,
 		"minSdkVersion":               0x0101020c,
 		"targetSdkVersion":            0x01010270,
+		"maxSdkVersion":               0x01010271,
+		"usesPermissionFlags":         0x01010644,
 		"name":                        0x01010003,
 		"label":                       0x01010001,
 		"launchMode":                  0x0101001d,
@@ -941,11 +1008,16 @@ func TestEncodeManifestBackgroundDownloads(t *testing.T) {
 // TestEncodeManifestServices checks that an app that records and shows overlays declares both services, each of its own type, and asks once for the foreground-service permission they share.
 func TestEncodeManifestServices(t *testing.T) {
 	data, err := EncodeManifest(androidruntime.Manifest, Manifest{
-		Package:     "dev.oneo.nsgo.test",
-		Permissions: []string{"android.permission.SYSTEM_ALERT_WINDOW", "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_SPECIAL_USE", "android.permission.FOREGROUND_SERVICE_LOCATION"},
-		Overlay:     true,
-		Recording:   true,
-		Location:    true,
+		Package: "dev.oneo.nsgo.test",
+		Permissions: []Permission{
+			{Name: "android.permission.SYSTEM_ALERT_WINDOW"},
+			{Name: "android.permission.FOREGROUND_SERVICE"},
+			{Name: "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"},
+			{Name: "android.permission.FOREGROUND_SERVICE_LOCATION"},
+		},
+		Overlay:   true,
+		Recording: true,
+		Location:  true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -998,7 +1070,7 @@ func TestStoreReviewDialogManifest(t *testing.T) {
 
 func TestEncodeManifestMotionServiceIsExplicit(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
-		data, err := EncodeManifest(androidruntime.Manifest, Manifest{Package: "dev.nsgo.sensorfixture", Motion: enabled, Permissions: []string{"android.permission.FOREGROUND_SERVICE"}})
+		data, err := EncodeManifest(androidruntime.Manifest, Manifest{Package: "dev.nsgo.sensorfixture", Motion: enabled, Permissions: []Permission{{Name: "android.permission.FOREGROUND_SERVICE"}}})
 		if err != nil {
 			t.Fatal(err)
 		}

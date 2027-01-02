@@ -13,6 +13,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/apk"
+	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
 // Widgets (package widget) need a widget extension in the app's bundle,
@@ -58,16 +61,28 @@ const (
 func (p *project) iosExtension() bool { return len(p.WidgetsOn("ios")) > 0 || p.LiveActivities.Enabled }
 
 // declaredAndroidPermissions are android.permissions and, in builds for no store, android.direct_permissions.
-func (p *project) declaredAndroidPermissions() []string {
+func (p *project) declaredAndroidPermissions() []projectcfg.AndroidPermission {
 	if p.channel() == channelStore {
 		return p.Android.Permissions
 	}
 	return slices.Concat(p.Android.Permissions, p.Android.DirectPermissions)
 }
 
+func hasAndroidPermission(perms []projectcfg.AndroidPermission, name string) bool {
+	return slices.ContainsFunc(perms, func(p projectcfg.AndroidPermission) bool { return p.Name == name })
+}
+
 // androidPermissions are the permissions the Android app asks for: its own (declaredAndroidPermissions), with those of Live Updates when it has Live Activities, the foreground service's an overlay over other apps takes when it asks for SYSTEM_ALERT_WINDOW (androidOverlay), and REQUEST_INSTALL_PACKAGES on the direct channel, whose updater hands the next APK to the package installer. A store's build asks for it only when android.permissions does, as stores review it.
-func (p *project) androidPermissions() []string {
-	perms := p.declaredAndroidPermissions()
+func (p *project) androidPermissions() []apk.Permission {
+	declared := p.declaredAndroidPermissions()
+	perms := make([]apk.Permission, len(declared))
+	for i, d := range declared {
+		perms[i] = apk.Permission{
+			Name:                d.Name,
+			MaxSDKVersion:       d.MaxSDKVersion,
+			UsesPermissionFlags: d.UsesPermissionFlags,
+		}
+	}
 	var added []string
 	if p.LiveActivities.Enabled {
 		added = append(added, "android.permission.POST_NOTIFICATIONS", "android.permission.POST_PROMOTED_NOTIFICATIONS")
@@ -78,9 +93,9 @@ func (p *project) androidPermissions() []string {
 	if p.updates() {
 		added = append(added, "android.permission.REQUEST_INSTALL_PACKAGES")
 	}
-	for _, perm := range added {
-		if !slices.Contains(perms, perm) {
-			perms = append(slices.Clip(perms), perm)
+	for _, name := range added {
+		if !slices.ContainsFunc(perms, func(p apk.Permission) bool { return p.Name == name }) {
+			perms = append(perms, apk.Permission{Name: name})
 		}
 	}
 	return perms
@@ -88,12 +103,12 @@ func (p *project) androidPermissions() []string {
 
 // androidOverlay reports whether the Android app shows overlays over other apps (mobile.OpenOverlay): it asks for SYSTEM_ALERT_WINDOW in nsgo.yaml, and its manifest declares the runtime's overlay service, which no other app does.
 func (p *project) androidOverlay() bool {
-	return slices.Contains(p.declaredAndroidPermissions(), "android.permission.SYSTEM_ALERT_WINDOW")
+	return hasAndroidPermission(p.declaredAndroidPermissions(), "android.permission.SYSTEM_ALERT_WINDOW")
 }
 
 // androidLocation reports whether the Android app runs location streams in the background (core.LocationOptions.Background): it asks for FOREGROUND_SERVICE_LOCATION in nsgo.yaml, and its APK's manifest declares the runtime's location service, which no other app does; an -embed library leaves the service to the host's manifest.
 func (p *project) androidLocation() bool {
-	return slices.Contains(p.declaredAndroidPermissions(), "android.permission.FOREGROUND_SERVICE_LOCATION")
+	return hasAndroidPermission(p.declaredAndroidPermissions(), "android.permission.FOREGROUND_SERVICE_LOCATION")
 }
 
 // widgetLocalizedText is either a catalog key or a literal widget label. The widget extension looks a key up at run time, and shows a literal verbatim.

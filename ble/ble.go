@@ -1,5 +1,6 @@
-// Package ble provides Bluetooth Low Energy (BLE) central and peripheral
-// operations and Classic Bluetooth discovery through BlueZ on Linux.
+// Package ble provides Bluetooth Low Energy (BLE) central operations on macOS,
+// iOS and Linux, plus BLE peripheral and Classic Bluetooth discovery through
+// BlueZ on Linux.
 //
 // Apps check and ask for Bluetooth permission with core.Scope.PermissionStatus
 // and core.Scope.RequestPermission of core.PermissionBluetooth. Operations are
@@ -13,7 +14,13 @@
 // are called on the engine's goroutine; other goroutines reach them through
 // core.Scope.Post.
 //
-// On Linux the backend uses BlueZ over D-Bus for discovery, adapter state, bearer selection, advertising and the GATT server. It uses TinyGo Bluetooth for connections and remote GATT operations. Other targets report ErrUnsupported.
+// On macOS and iOS the backend uses CoreBluetooth (CBCentralManager and
+// CBPeripheral) via purego for BLE central operations, requiring
+// NSBluetoothAlwaysUsageDescription in apple.info. On Linux the backend uses
+// BlueZ over D-Bus for discovery, adapter state, bearer selection, advertising
+// and the GATT server, and TinyGo Bluetooth for connections and remote GATT
+// operations. Headless tests use nsgotest's Bluetooth model. Other targets
+// (including tvOS and watchOS) report ErrUnsupported.
 //
 // Experimental: this package's API may change without a deprecation window
 // while cross-platform BLE support settles.
@@ -480,6 +487,281 @@ var (
 	backendMu      sync.Mutex
 )
 
+type testBackendAdapter struct {
+	h *driver.BLETest
+}
+
+func mapDriverBLEErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	code, ok := errors.AsType[driver.BLEErrorCode](err)
+	if !ok {
+		return err
+	}
+	switch code {
+	case driver.BLEErrNone:
+		return nil
+	case driver.BLEErrUnsupported:
+		return ErrUnsupported
+	case driver.BLEErrDenied:
+		return ErrDenied
+	case driver.BLEErrPoweredOff:
+		return ErrPoweredOff
+	case driver.BLEErrBusy:
+		return ErrBusy
+	case driver.BLEErrUnknownDevice:
+		return ErrUnknownDevice
+	case driver.BLEErrClosed:
+		return ErrClosed
+	case driver.BLEErrDisconnected:
+		return ErrDisconnected
+	case driver.BLEErrInvalidOptions:
+		return ErrInvalidOptions
+	case driver.BLEErrNotFound:
+		return ErrNotFound
+	case driver.BLEErrNotAllowed:
+		return ErrNotAllowed
+	case driver.BLEErrPayloadTooLarge:
+		return ErrPayloadTooLarge
+	case driver.BLEErrTimeout:
+		return ErrTimeout
+	default:
+		return err
+	}
+}
+
+func (a *testBackendAdapter) supported() bool {
+	if a.h.Supported != nil {
+		return a.h.Supported()
+	}
+	return true
+}
+
+func (a *testBackendAdapter) watchState(fn func(AdapterState)) func() {
+	if a.h.WatchState != nil {
+		return a.h.WatchState(func(st uint8) {
+			if fn != nil {
+				fn(AdapterState(st))
+			}
+		})
+	}
+	return func() {}
+}
+
+func (a *testBackendAdapter) startScan(opts ScanOptions, onResult func(ScanResult), onEnded func(error)) (func(), error) {
+	if a.h.StartScan == nil {
+		return nil, ErrUnsupported
+	}
+	stop, err := a.h.StartScan(uint8(opts.Transport), func(r driver.BLEScanResult) {
+		if onResult == nil {
+			return
+		}
+		uuids := make([]UUID, len(r.ServiceUUIDs))
+		for i, u := range r.ServiceUUIDs {
+			uuids[i] = UUID(u)
+		}
+		mdata := make([]ManufacturerData, len(r.ManufacturerData))
+		for i, m := range r.ManufacturerData {
+			mdata[i] = ManufacturerData{CompanyID: m.CompanyID, Data: bytes.Clone(m.Data)}
+		}
+		onResult(ScanResult{
+			Transport:        Transport(r.Transport),
+			DeviceID:         DeviceID(r.DeviceID),
+			Name:             r.Name,
+			RSSI:             r.RSSI,
+			ServiceUUIDs:     uuids,
+			ManufacturerData: mdata,
+			Connectable:      r.Connectable,
+			ConnectableKnown: r.ConnectableKnown,
+		})
+	}, func(err error) {
+		if onEnded != nil {
+			onEnded(mapDriverBLEErr(err))
+		}
+	})
+	return stop, mapDriverBLEErr(err)
+}
+
+func (a *testBackendAdapter) connect(device DeviceID, transport Transport, timeout time.Duration, onState func(ConnectionState, error)) (uint64, func() error, error) {
+	if a.h.Connect == nil {
+		return 0, nil, ErrUnsupported
+	}
+	id, stop, err := a.h.Connect(string(device), uint8(transport), int64(timeout), func(st uint8, err error) {
+		if onState != nil {
+			onState(ConnectionState(st), mapDriverBLEErr(err))
+		}
+	})
+	if err != nil {
+		return 0, nil, mapDriverBLEErr(err)
+	}
+	return id, func() error {
+		if stop != nil {
+			return mapDriverBLEErr(stop())
+		}
+		return nil
+	}, nil
+}
+
+func (a *testBackendAdapter) discoverServices(conn uint64, done func([]serviceInfo, error)) error {
+	if a.h.DiscoverServices == nil {
+		return ErrUnsupported
+	}
+	return mapDriverBLEErr(a.h.DiscoverServices(conn, func(list []driver.BLEServiceInfo, err error) {
+		if err != nil {
+			done(nil, mapDriverBLEErr(err))
+			return
+		}
+		out := make([]serviceInfo, len(list))
+		for i, s := range list {
+			out[i] = serviceInfo{UUID: UUID(s.UUID), Primary: s.Primary, handle: s.Handle}
+		}
+		done(out, nil)
+	}))
+}
+
+func (a *testBackendAdapter) discoverCharacteristics(conn, service uint64, done func([]characteristicInfo, error)) error {
+	if a.h.DiscoverCharacteristics == nil {
+		return ErrUnsupported
+	}
+	return mapDriverBLEErr(a.h.DiscoverCharacteristics(conn, service, func(list []driver.BLECharacteristicInfo, err error) {
+		if err != nil {
+			done(nil, mapDriverBLEErr(err))
+			return
+		}
+		out := make([]characteristicInfo, len(list))
+		for i, c := range list {
+			out[i] = characteristicInfo{
+				UUID:        UUID(c.UUID),
+				ServiceUUID: UUID(c.ServiceUUID),
+				Properties:  Properties(c.Properties),
+				handle:      c.Handle,
+			}
+		}
+		done(out, nil)
+	}))
+}
+
+func (a *testBackendAdapter) read(conn, characteristic uint64, done func([]byte, error)) error {
+	if a.h.Read == nil {
+		return ErrUnsupported
+	}
+	return mapDriverBLEErr(a.h.Read(conn, characteristic, func(b []byte, err error) {
+		if done != nil {
+			done(b, mapDriverBLEErr(err))
+		}
+	}))
+}
+
+func (a *testBackendAdapter) write(conn, characteristic uint64, data []byte, withoutResponse bool, done func(error)) error {
+	if a.h.Write == nil {
+		return ErrUnsupported
+	}
+	return mapDriverBLEErr(a.h.Write(conn, characteristic, data, withoutResponse, func(err error) {
+		if done != nil {
+			done(mapDriverBLEErr(err))
+		}
+	}))
+}
+
+func (a *testBackendAdapter) maxWriteLength(conn uint64) int {
+	if a.h.MaxWriteLength != nil {
+		return a.h.MaxWriteLength(conn)
+	}
+	return 20
+}
+
+func (a *testBackendAdapter) subscribe(conn, characteristic uint64, onValue func([]byte), onEnded func(error)) (func() error, error) {
+	if a.h.Subscribe == nil {
+		return nil, ErrUnsupported
+	}
+	stop, err := a.h.Subscribe(conn, characteristic, onValue, func(err error) {
+		if onEnded != nil {
+			onEnded(mapDriverBLEErr(err))
+		}
+	})
+	if err != nil {
+		return nil, mapDriverBLEErr(err)
+	}
+	return func() error {
+		if stop != nil {
+			return mapDriverBLEErr(stop())
+		}
+		return nil
+	}, nil
+}
+
+func (a *testBackendAdapter) startAdvertising(_ AdvertiseOptions, onEnded func(error)) (func() error, error) {
+	if a.h.StartAdvertising == nil {
+		return nil, ErrUnsupported
+	}
+	stop, err := a.h.StartAdvertising(func(err error) {
+		if onEnded != nil {
+			onEnded(mapDriverBLEErr(err))
+		}
+	})
+	if err != nil {
+		return nil, mapDriverBLEErr(err)
+	}
+	return func() error {
+		if stop != nil {
+			return mapDriverBLEErr(stop())
+		}
+		return nil
+	}, nil
+}
+
+func (a *testBackendAdapter) startServer(services []localServiceInfo, onReady func(error)) (uint64, func() error, error) {
+	if a.h.StartServer == nil {
+		return 0, nil, ErrUnsupported
+	}
+	converted := make([]driver.BLELocalServiceInfo, len(services))
+	for i, s := range services {
+		chars := make([]driver.BLELocalCharacteristicInfo, len(s.Characteristics))
+		for j, c := range s.Characteristics {
+			chars[j] = driver.BLELocalCharacteristicInfo{
+				Handle:     c.Handle,
+				UUID:       [16]byte(c.UUID),
+				Properties: uint32(c.Properties),
+				OnRead:     c.OnRead,
+				OnWrite:    c.OnWrite,
+			}
+		}
+		converted[i] = driver.BLELocalServiceInfo{
+			UUID:            [16]byte(s.UUID),
+			Primary:         s.Primary,
+			Characteristics: chars,
+		}
+	}
+	id, stop, err := a.h.StartServer(converted, func(err error) {
+		if onReady != nil {
+			onReady(mapDriverBLEErr(err))
+		}
+	})
+	if err != nil {
+		return 0, nil, mapDriverBLEErr(err)
+	}
+	return id, func() error {
+		if stop != nil {
+			return mapDriverBLEErr(stop())
+		}
+		return nil
+	}, nil
+}
+
+func (a *testBackendAdapter) notify(server, characteristic uint64, data []byte) error {
+	if a.h.Notify == nil {
+		return ErrUnsupported
+	}
+	return mapDriverBLEErr(a.h.Notify(server, characteristic, data))
+}
+
+func (a *testBackendAdapter) close() {
+	if a.h.Close != nil {
+		a.h.Close()
+	}
+}
+
 func newBackend() platformBackend {
 	backendMu.Lock()
 	defer backendMu.Unlock()
@@ -500,9 +782,17 @@ func runtimeFor(cx *core.Scope) *runtimeState {
 		if rt != nil && !rt.closed {
 			return
 		}
+		var backend platformBackend
+		hasTestHost := false
+		if h := driver.BLEFor(root); h != nil {
+			backend = &testBackendAdapter{h: h}
+			hasTestHost = true
+		} else {
+			backend = newBackend()
+		}
 		rt = &runtimeState{
 			root:    root,
-			backend: newBackend(),
+			backend: backend,
 			scans:   map[uint64]*Scan{},
 			conns:   map[uint64]*Connection{},
 			ads:     map[uint64]*Advertising{},
@@ -514,7 +804,7 @@ func runtimeFor(cx *core.Scope) *runtimeState {
 		}
 		rt.state = core.NewSignal(root, initial)
 		root.Cleanup(rt.close)
-		if initial != AdapterUnsupported {
+		if initial != AdapterUnsupported || hasTestHost {
 			rt.watchStop = rt.backend.watchState(func(s AdapterState) {
 				root.Post(func() {
 					if !rt.closed {

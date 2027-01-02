@@ -806,9 +806,9 @@ func (k *Keyboard) IsASCIICapable() bool {
 
 // AndroidConfig is nsgo.yaml's android section.
 type AndroidConfig struct {
-	Permissions []string `yaml:"permissions"`
+	Permissions []AndroidPermission `yaml:"permissions"`
 	// DirectPermissions are asked for by every build but a store's (updates.channel or -channel store), for what the store restricts, such as REQUEST_INSTALL_PACKAGES on Google Play.
-	DirectPermissions []string `yaml:"direct_permissions"`
+	DirectPermissions []AndroidPermission `yaml:"direct_permissions"`
 	// MinSDK raises the app's minSdkVersion above the runtime's floor (28): the oldest API level its APKs, App Bundles and development host install on.
 	MinSDK    int `yaml:"min_sdk"`
 	TargetSDK int `yaml:"target_sdk"`
@@ -1320,12 +1320,8 @@ func (c *Config) Validate() error {
 		c.Build.Output = "dist"
 	}
 	c.Build.Output = c.Resolve(c.Build.Output)
-	for _, perms := range [][]string{c.Android.Permissions, c.Android.DirectPermissions} {
-		for i, perm := range perms {
-			if !strings.Contains(perm, ".") {
-				perms[i] = "android.permission." + perm
-			}
-		}
+	if err := c.validateAndroidPermissions(); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	for i, perm := range c.Harmonyos.Permissions {
 		if !strings.Contains(perm, ".") {

@@ -15,6 +15,13 @@ import (
 	"unicode/utf16"
 )
 
+// Permission declares one <uses-permission> element in AndroidManifest.xml.
+type Permission struct {
+	Name                string
+	MaxSDKVersion       int
+	UsesPermissionFlags string
+}
+
 // Manifest is what packaging fills into the runtime's manifest template.
 type Manifest struct {
 	Widgets []Widget
@@ -52,8 +59,9 @@ type Manifest struct {
 	// dev.oneo.nsgo.play_integrity_project meta-data for package attest.
 	PlayIntegrityProject int64
 	// Permissions are the permissions the app asks for beyond the
-	// runtime's, by their full names.
-	Permissions []string
+	// runtime's, by their full names, with optional maxSdkVersion and
+	// usesPermissionFlags attributes.
+	Permissions []Permission
 	// MinSDK replaces the runtime's minSdkVersion when it is set.
 	MinSDK int
 	// ScreenOrientation sets NsgoActivity's android:screenOrientation, one of Android's manifest values; empty leaves it out.
@@ -185,6 +193,8 @@ var androidAttrs = map[string]attrSpec{
 	"versionName":         {0x0101021c, typeString, nil},
 	"minSdkVersion":       {0x0101020c, typeInt, parseInt},
 	"targetSdkVersion":    {0x01010270, typeInt, parseInt},
+	"maxSdkVersion":       {0x01010271, typeInt, parseInt},
+	"usesPermissionFlags": {0x01010644, typeHex, parseUsesPermissionFlags},
 	"name":                {0x01010003, typeString, nil},
 	"launchMode":          {0x0101001d, typeInt, parseLaunchMode},
 	"screenOrientation":   {0x0101001e, typeInt, parseScreenOrientation},
@@ -230,6 +240,12 @@ var androidAttrs = map[string]attrSpec{
 	"targetPackage":               {0x01010021, typeString, nil},
 	"targetClass":                 {0x0101002f, typeString, nil},
 	"data":                        {0x0101002e, typeString, nil},
+}
+
+// usesPermissionFlags are the <uses-permission> android:usesPermissionFlags
+// bitmask names from AOSP attrs_manifest.xml.
+var usesPermissionFlags = map[string]uint32{
+	"neverForLocation": 0x00010000,
 }
 
 // foregroundServiceTypes are the ServiceInfo.FOREGROUND_SERVICE_TYPE_* names a service lists, as attrs_manifest.xml has them.
@@ -550,40 +566,60 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 			activity.kids = append(activity.kids, meta)
 		}
 	}
-	perms := m.Permissions
+	perms := slices.Clone(m.Permissions)
+	addPerm := func(names ...string) {
+		for _, name := range names {
+			perms = append(perms, Permission{Name: name})
+		}
+	}
 	if m.Motion {
-		perms = append(slices.Clip(perms), "android.permission.FOREGROUND_SERVICE")
+		addPerm("android.permission.FOREGROUND_SERVICE")
 	}
 	if m.Recording {
-		perms = append(slices.Clip(perms), recordingPermissions...)
+		addPerm(recordingPermissions...)
 	}
 	if m.BackgroundDownloads {
-		perms = append(slices.Clip(perms), "android.permission.FOREGROUND_SERVICE",
+		addPerm("android.permission.FOREGROUND_SERVICE",
 			"android.permission.FOREGROUND_SERVICE_DATA_SYNC", "android.permission.POST_NOTIFICATIONS")
 	}
 	if m.DataSync {
-		perms = append(slices.Clip(perms), dataSyncPermissions...)
+		addPerm(dataSyncPermissions...)
 	}
 	if m.MediaPlayback {
-		perms = append(slices.Clip(perms), mediaPlaybackPermissions...)
+		addPerm(mediaPlaybackPermissions...)
 	}
 	if m.BackgroundRefresh || m.BackgroundProcessing {
-		perms = append(slices.Clip(perms), BootCompletedPermission)
+		addPerm(BootCompletedPermission)
 	}
 	gms := m.UnifiedPush && m.FCM.VAPID != ""
 	if gms {
-		perms = append(slices.Clip(perms), GmsReceivePermission)
+		addPerm(GmsReceivePermission)
 	}
 	for _, perm := range perms {
-		if err := validPermission(perm); err != nil {
+		if err := validPermission(perm.Name); err != nil {
 			return nil, err
 		}
-		if !asksFor(root, perm) {
+		if perm.MaxSDKVersion < 0 {
+			return nil, fmt.Errorf("manifest: permission %q has negative maxSdkVersion %d", perm.Name, perm.MaxSDKVersion)
+		}
+		if perm.UsesPermissionFlags != "" {
+			if _, err := parseUsesPermissionFlags(perm.UsesPermissionFlags); err != nil {
+				return nil, fmt.Errorf("manifest: permission %q usesPermissionFlags: %w", perm.Name, err)
+			}
+		}
+		use := findPermission(root, perm.Name)
+		if use == nil {
 			// Before the application, as the runtime's own.
-			use := &node{name: xml.Name{Local: "uses-permission"}}
-			setAttr(use, androidNS, "name", perm)
+			use = &node{name: xml.Name{Local: "uses-permission"}}
+			setAttr(use, androidNS, "name", perm.Name)
 			i := slices.Index(root.kids, app)
 			root.kids = slices.Insert(root.kids, i, use)
+		}
+		if perm.MaxSDKVersion > 0 {
+			setAttr(use, androidNS, "maxSdkVersion", strconv.Itoa(perm.MaxSDKVersion))
+		}
+		if perm.UsesPermissionFlags != "" {
+			setAttr(use, androidNS, "usesPermissionFlags", perm.UsesPermissionFlags)
 		}
 	}
 	if m.Recording {
@@ -837,19 +873,19 @@ func validPermission(perm string) error {
 	return nil
 }
 
-// asksFor reports whether the manifest root already asks for perm.
-func asksFor(root *node, perm string) bool {
+// findPermission returns the existing <uses-permission> element for perm, or nil.
+func findPermission(root *node, perm string) *node {
 	for _, kid := range root.kids {
 		if kid.name.Local != "uses-permission" {
 			continue
 		}
 		for _, a := range kid.attrs {
 			if a.Name.Space == androidNS && a.Name.Local == "name" && a.Value == perm {
-				return true
+				return kid
 			}
 		}
 	}
-	return false
+	return nil
 }
 
 func parseInt(s string) (uint32, error) {
@@ -932,6 +968,7 @@ var (
 	parseConfigChanges         = parseFlags(configChanges)
 	parseSoftInputMode         = parseFlags(softInputModes)
 	parseForegroundServiceType = parseFlags(foregroundServiceTypes)
+	parseUsesPermissionFlags   = parseFlags(usesPermissionFlags)
 )
 
 // encoder builds the element chunks and the string pool they index.

@@ -55,7 +55,15 @@ android:
     - CAMERA
     - READ_CALENDAR
     - WRITE_CALENDAR
-    - BLUETOOTH_CONNECT      # Android 12+; BLUETOOTH on Android 9–11
+    - BLUETOOTH_CONNECT      # Android 12+
+    - name: BLUETOOTH_SCAN
+      uses_permission_flags: neverForLocation
+    - name: BLUETOOTH
+      max_sdk_version: 30    # Android 9–11
+    - name: BLUETOOTH_ADMIN
+      max_sdk_version: 30
+    - name: ACCESS_FINE_LOCATION
+      max_sdk_version: 30
     - READ_MEDIA_AUDIO       # Android 13+; READ_EXTERNAL_STORAGE on Android 9–12
 windows:
   device_capabilities: [microphone, webcam]  # what a store build's MSIX declares
@@ -65,15 +73,15 @@ A catalog message with the same key, such as `NSCameraUsageDescription`, transla
 
 Under `nsgo dev`, macOS asks on behalf of your terminal; build the app to test its own permissions.
 
-## Bluetooth on Linux
+## Bluetooth
 
-The experimental `github.com/nsgo-dev/nsgo/ble` package uses BlueZ on Linux. Check `ble.Supported(cx)` for an adapter and read `ble.State(cx)` to track its radio state. Other targets return `ble.ErrUnsupported` for Bluetooth operations. Scanning, connecting, advertising and serving check `core.AccessBluetooth` and request `core.PermissionBluetooth`. Handle both an immediate error and later errors from the callback.
+The experimental `github.com/nsgo-dev/nsgo/ble` package implements Bluetooth Low Energy central operations on macOS and iOS (CoreBluetooth) and Low Energy central/peripheral plus Classic Bluetooth on Linux (BlueZ). Check `ble.Supported(cx)` for availability and read `ble.State(cx)` to track radio state. On macOS and iOS, declare `NSBluetoothAlwaysUsageDescription` in `apple.info` (Mac App Store builds add the Bluetooth entitlement automatically). Other targets (including tvOS and watchOS) return `ble.ErrUnsupported`. Scanning, connecting, advertising and serving check `core.AccessBluetooth` and request `core.PermissionBluetooth`. Handle both an immediate error and later errors from the callback.
 
-Use `ble.StartScan` for Low Energy or set `ScanOptions.Transport` to `ble.TransportClassic` for Classic Bluetooth. A second scan returns `ble.ErrBusy`. Stop the first with `Scan.Stop` or replace it with `ble.ReplaceScan`. Pass the result's opaque `DeviceID` to `ble.Connect` and set `ConnectionOptions.Transport` to the result's transport. Classic supports discovery and connection only.
+Use `ble.StartScan` for Low Energy or, on Linux, set `ScanOptions.Transport` to `ble.TransportClassic` for Classic Bluetooth. A second scan returns `ble.ErrBusy`. Stop the first with `Scan.Stop` or replace it with `ble.ReplaceScan`. Pass the result's opaque `DeviceID` to `ble.Connect` and set `ConnectionOptions.Transport` to the result's transport. Classic supports discovery and connection only.
 
-For Low Energy, discover services and characteristics on the connection, then read, write or subscribe. Check `Connection.MaxWriteLength` before writing. Oversized writes return `ble.ErrPayloadTooLarge`. To act as a peripheral, register local characteristics with `ble.StartServer` and advertise with `ble.StartAdvertising`. Wait for the server's ready callback before calling `LocalCharacteristic.Notify`.
+For Low Energy, discover services and characteristics on the connection, then read, write or subscribe. Check `Connection.MaxWriteLength` before writing. Oversized writes return `ble.ErrPayloadTooLarge`. On Linux, you can also act as a peripheral by registering local characteristics with `ble.StartServer` and advertising with `ble.StartAdvertising`, waiting for the server's ready callback before calling `LocalCharacteristic.Notify`.
 
-Use these handles on the engine goroutine. Disposing the owning scope closes them. Scans, connections and subscriptions have no background or restoration guarantees.
+Use these handles on the engine goroutine. Disposing the owning scope closes them. Scans, connections and subscriptions have no background or restoration guarantees. In headless tests, configure simulated peripherals with `nsgotest.App.SetBLEDevices`, emit advertisements and notifications with `EmitBLEScanResult` and `EmitBLENotification`, and inspect writes with `BLEWrites`.
 
 ## The local network
 

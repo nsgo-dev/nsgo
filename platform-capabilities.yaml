@@ -3476,3 +3476,59 @@ symbols:
       miniprogram: unsupported
       minigame: fallback
       harmonyos: unsupported
+
+  # --- ble ---
+  - package: ble
+    symbol: Supported
+    kind: func
+    domain: system_services
+    notes: CoreBluetooth LE central on macOS and iOS (requires NSBluetoothAlwaysUsageDescription in apple.info); BlueZ LE central/peripheral and Classic on Linux; nsgotest headless model; other targets return false and ErrUnsupported.
+    targets:
+      macos: partial
+      ios: partial
+      tvos: unsupported
+      watchos: unsupported
+      android: unsupported
+      windows: unsupported
+      linux: supported
+      web: unsupported
+      tui: unsupported
+      miniprogram: unsupported
+      minigame: unsupported
+      harmonyos: unsupported
+  - package: ble
+    symbol: StartScan
+    kind: func
+    domain: system_services
+    notes: LE scanning on macOS, iOS and Linux; Classic scanning on Linux only; other targets return ble.ErrUnsupported.
+    targets:
+      macos: partial
+      ios: partial
+      tvos: unsupported
+      watchos: unsupported
+      android: unsupported
+      windows: unsupported
+      linux: supported
+      web: unsupported
+      tui: unsupported
+      miniprogram: unsupported
+      minigame: unsupported
+      harmonyos: unsupported
+  - package: ble
+    symbol: Connect
+    kind: func
+    domain: system_services
+    notes: LE central GATT connections on macOS, iOS and Linux; Classic connections on Linux only; other targets return ble.ErrUnsupported.
+    targets:
+      macos: partial
+      ios: partial
+      tvos: unsupported
+      watchos: unsupported
+      android: unsupported
+      windows: unsupported
+      linux: supported
+      web: unsupported
+      tui: unsupported
+      miniprogram: unsupported
+      minigame: unsupported
+      harmonyos: unsupported

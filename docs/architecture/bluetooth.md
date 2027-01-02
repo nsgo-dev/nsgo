@@ -1,6 +1,6 @@
 # Bluetooth Low Energy
 
-The experimental `ble` package implements [#5148](https://github.com/nsgo-dev/nsgo/issues/5148) on Linux. It supports Low Energy central and peripheral roles, plus Classic discovery and connections. Other targets return `ErrUnsupported`. See [Bluetooth on Linux](../public/en/permissions.md#bluetooth-on-linux) for the app API.
+The experimental `ble` package implements Bluetooth Low Energy central operations on macOS, iOS and Linux, plus BLE peripheral and Classic discovery/connections on Linux ([#5148](https://github.com/nsgo-dev/nsgo/issues/5148), [#5616](https://github.com/nsgo-dev/nsgo/issues/5616)). Other targets (including tvOS, watchOS, Android runtime, Windows, the web and mini programs) currently return `ErrUnsupported`. See [Bluetooth](../public/en/permissions.md#bluetooth) for the app API.
 
 ## Linux implementation
 
@@ -14,9 +14,27 @@ The peripheral role uses BlueZ advertising and GATT managers. A local characteri
 
 Headless tests exercise the public contract, including scope disposal and buffer ownership. Linux tests cover BlueZ property conversion and, when an adapter is present, adapter state and powered-off errors. Real central and peripheral interoperability still needs controlled hardware.
 
-## Apple and Android design
+## Apple implementation
 
-The rest of this document describes proposed backends for [#58](https://github.com/nsgo-dev/nsgo/issues/58) (remaining implementation tracked in [#5616](https://github.com/nsgo-dev/nsgo/issues/5616) and [#5148](https://github.com/nsgo-dev/nsgo/issues/5148)). Background scanning and connections depend on the Android engine/view lifetime work in [#12](https://github.com/nsgo-dev/nsgo/issues/12).
+On macOS and iOS (`ble/apple_core.go` and `ble/ble_apple.go`, built for `darwin && !(ios && nsgowatch)` with tvOS gated off via `UIDevice.userInterfaceIdiom`), `ble` implements BLE central operations on CoreBluetooth (`CBCentralManager` and `CBPeripheral`) through `purego` and Objective-C runtime calls without cgo.
+
+`watchState` reads `CBManager.authorization` without creating a `CBCentralManager`, so observing state never triggers the system permission prompt. Before touching `CBCentralManager`, the backend checks `NSBluetoothAlwaysUsageDescription` through `internal/platform/privacy.DeclaresUsage`; missing plist keys fail cleanly with `ErrDenied` instead of aborting the process.
+
+The manager is created lazily with `CBCentralManagerOptionShowPowerAlertKey` set to false on a dedicated serial GCD queue. Commands issued while CoreBluetooth is in `unknown` or `resetting` are held until the first terminal state update (`poweredOn`, `poweredOff`, `unauthorized`, or `unsupported`), while `resetting` drops active scans and open connections with `ErrDisconnected`. Scanning forwards service UUID filters, RSSI, local name, connectability, and little-endian manufacturer data. Connections resolve cached peripherals or stored `CBPeer.identifier` UUIDs via `retrievePeripheralsWithIdentifiers:`, enforce timeouts with `cancelPeripheralConnection:`, report `MaxWriteLength` from `maximumWriteValueLengthForType:`, route FIFO reads alongside subscriptions on `didUpdateValueForCharacteristic:error:`, and enable notifications/indications through `setNotifyValue:forCharacteristic:`. Classic transport and peripheral/server roles return `ErrUnsupported` on Apple.
+
+Host-independent fake-delegate tests (`ble/apple_core_test.go`) verify authorization reads without manager creation, missing plist key rejection, `unknown`/`resetting` command queueing, scan/connect/discover/read/write/subscribe lifecycles, timeouts, and disconnects; Darwin tests (`ble/ble_apple_test.go`) verify framework loading and usage-description guards.
+
+## Headless `nsgotest` model
+
+`nsgotest` (`nsgotest/ble.go`, bound per app root through `internal/driver/ble.go`) provides a deterministic headless Bluetooth model (`SetBLESupported`, `SetBLEState`, `SetBLEDevices`, `EmitBLEScanResult`, `EmitBLENotification`, `DisconnectBLE`, `BLEWrites`, `BLEScanning`, `BLEConnected`) so apps test scanning, connecting, discovery, reads, writes, notifications, disconnects, and `Permissions`/`PermissionAnswers` for `core.PermissionBluetooth` without hardware.
+
+## Android manifest permission attributes
+
+`nsgo.yaml`'s `android.permissions` and `android.direct_permissions` (`project/android_permissions.go`) accept either plain permission names or structured entries with `name`, `max_sdk_version`, and `uses_permission_flags` (such as `neverForLocation`), which `cmd/nsgo/apk/axml.go` encodes with `android:maxSdkVersion` (`0x01010271`) and `android:usesPermissionFlags` (`0x01010644`, `neverForLocation = 0x00010000`) in both binary APK manifests and App Bundle protobuf manifests.
+
+## Remaining Android and Windows design
+
+The rest of this document describes the remaining planned backends for [#5616](https://github.com/nsgo-dev/nsgo/issues/5616) (Android Java runtime BLE backend, Windows WinRT backend, background BLE, and physical-device hardware acceptance). Background scanning and connections depend on the Android engine/view lifetime work in [#12](https://github.com/nsgo-dev/nsgo/issues/12).
 
 ### Layers
 
@@ -30,11 +48,13 @@ Every operation is asynchronous. A backend never blocks the engine goroutine whi
 
 ### Targets
 
-| Target | First scope |
+| Target | Status |
 | --- | --- |
-| iOS, macOS | `internal/platform/apple`; the Info.plist declares `NSBluetoothAlwaysUsageDescription` (`apple.info`) |
-| Android | The Java runtime, with `classes.dex` rebuilt |
-| tvOS, watchOS, Windows, the web, mini programs | Unavailable (tracked in [#5148](https://github.com/nsgo-dev/nsgo/issues/5148) and [#5616](https://github.com/nsgo-dev/nsgo/issues/5616)) |
+| Linux | Implemented (BlueZ LE central/peripheral and Classic) |
+| iOS, macOS | Implemented (CoreBluetooth LE central via `purego`; `NSBluetoothAlwaysUsageDescription` in `apple.info`) |
+| Android | Planned (manifest `max_sdk_version` / `uses_permission_flags` implemented; Java runtime backend remaining in [#5616](https://github.com/nsgo-dev/nsgo/issues/5616)) |
+| Windows | Planned (WinRT/Win32 backend remaining in [#5616](https://github.com/nsgo-dev/nsgo/issues/5616)) |
+| tvOS, watchOS, the web, mini programs | Unavailable (`ble.ErrUnsupported`) |
 
 `ble.Supported` reports availability. Windows could use `Windows.Devices.Bluetooth`. The web's Web Bluetooth picks one device in the browser's own chooser after a user gesture rather than scanning with the app's filters, so it would need an API of its own; mini programs' Bluetooth is each host's.
 
@@ -68,7 +88,7 @@ The permission is `core.PermissionBluetooth` ([permissions](services.md#permissi
 
 Apple packages that use the service declare `NSBluetoothAlwaysUsageDescription` in their Info.plist; without it a request fails, since the system would end the app as it asks. Background central activity needs the `bluetooth-central` entry in `UIBackgroundModes` (`apple.info` encodes YAML arrays as plist arrays) and remains subject to Apple's restoration and scheduling rules. The backend may restore a connection, but it cannot promise a scan or notification at an exact time while the app is suspended, and iOS scans in the background only with service-UUID filters, so manufacturer data and names find nothing there.
 
-Android 12 and later require the `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT` runtime permissions; advertising would additionally require `BLUETOOTH_ADVERTISE`. The runtime's `minSdkVersion` is 28, and on API 28 to 30 BLE needs the install-time `BLUETOOTH` and `BLUETOOTH_ADMIN`, declared with `android:maxSdkVersion="30"`, and scans need `ACCESS_FINE_LOCATION` granted and find nothing while location is off. An app whose scans never derive location marks `BLUETOOTH_SCAN` with `android:usesPermissionFlags="neverForLocation"` and caps `ACCESS_FINE_LOCATION` at `maxSdkVersion` 30; that is a package policy choice, not something the core can add silently. The declarations belong in `nsgo.yaml` and the generated manifest, while the user prompt belongs to the Android host and its answer comes back through `permissionResult`, as the camera's does. Today `android.permissions` (`cmd/nsgo/project.go`) takes names only and `cmd/nsgo/apk/axml.go` writes only `android:name`, with neither `maxSdkVersion` nor `usesPermissionFlags` in its attribute table, so the tool must take those attributes before an app can declare these.
+Android 12 and later require the `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT` runtime permissions; advertising would additionally require `BLUETOOTH_ADVERTISE`. The runtime's `minSdkVersion` is 28, and on API 28 to 30 BLE needs the install-time `BLUETOOTH` and `BLUETOOTH_ADMIN`, declared with `android:maxSdkVersion="30"`, and scans need `ACCESS_FINE_LOCATION` granted and find nothing while location is off. An app whose scans never derive location marks `BLUETOOTH_SCAN` with `android:usesPermissionFlags="neverForLocation"` and caps `ACCESS_FINE_LOCATION` at `maxSdkVersion` 30; that is a package policy choice, not something the core can add silently. Apps declare these attributes in `nsgo.yaml`'s `android.permissions`, which `cmd/nsgo/apk/axml.go` encodes into the manifest, while the user prompt belongs to the Android host and its answer comes back through `permissionResult`, as the camera's does.
 
 The first scope runs on today's Android lifetime: each `NsgoView` starts the app's process, and `stop` or the process's end ends it ([embedding](embedding.md)), so a connection lasts no longer than its view's process and the runtime closes its `BluetoothGatt` objects as the process ends. Background work waits for the process/view split of #12: a background owner may continue a connection only after the lifecycle design defines its execution budget, storage for pending events and app restart behavior. Until then the target reports background operation as unavailable rather than starting an unowned process.
 

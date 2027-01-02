@@ -1,4 +1,4 @@
-//go:build !linux || android || nsgoandroidhost || nsgotui
+//go:build (!linux && !darwin) || android || (ios && nsgowatch) || nsgoandroidhost || nsgotui
 
 package ble
 

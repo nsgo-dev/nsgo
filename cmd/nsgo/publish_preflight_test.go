@@ -132,7 +132,7 @@ compliance:
 		VersionName: "1.2.3",
 		VersionCode: 19,
 		Cleartext:   true,
-		Permissions: []string{"android.permission.READ_MEDIA_IMAGES"},
+		Permissions: []apk.Permission{{Name: "android.permission.READ_MEDIA_IMAGES"}},
 	}, []apk.File{
 		{Name: "lib/arm64-v8a/libnsgo.so", Data: testELF64(65536)},
 	}, nil)
@@ -188,7 +188,7 @@ func TestPublishPreflightOfflineCommands(t *testing.T) {
 		VersionName: "1.0.0",
 		VersionCode: 11,
 		Debuggable:  true,
-		Permissions: []string{"android.permission.READ_SMS"},
+		Permissions: []apk.Permission{{Name: "android.permission.READ_SMS"}},
 	}, []apk.File{
 		{Name: "lib/arm64-v8a/libfoo.so", Data: testELF64(4096)},
 	}, nil)

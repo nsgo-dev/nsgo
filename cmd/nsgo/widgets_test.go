@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/apk"
+	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
 func TestWidgetsConfig(t *testing.T) {
@@ -186,7 +187,7 @@ func TestWidgetLocalizations(t *testing.T) {
 
 func TestLiveActivitiesConfig(t *testing.T) {
 	p := &project{ID: "dev.example.app", LiveActivities: liveActivities{Enabled: true, FrequentUpdates: true}}
-	p.Android.Permissions = []string{"android.permission.CAMERA", "android.permission.POST_NOTIFICATIONS"}
+	p.Android.Permissions = []projectcfg.AndroidPermission{{Name: "android.permission.CAMERA"}, {Name: "android.permission.POST_NOTIFICATIONS"}}
 	if !p.iosExtension() {
 		t.Error("an app with Live Activities has no extension")
 	}
@@ -203,11 +204,16 @@ func TestLiveActivitiesConfig(t *testing.T) {
 	if src, err := kindsSwift(p, false); err != nil || strings.Contains(src, "NSGoActivityWidget") {
 		t.Errorf("macOS's Kinds.swift has the activities:\n%s", src)
 	}
-	want := []string{"android.permission.CAMERA", "android.permission.POST_NOTIFICATIONS", "android.permission.POST_PROMOTED_NOTIFICATIONS"}
+	want := []apk.Permission{
+		{Name: "android.permission.CAMERA"},
+		{Name: "android.permission.POST_NOTIFICATIONS"},
+		{Name: "android.permission.POST_PROMOTED_NOTIFICATIONS"},
+	}
 	if got := p.androidPermissions(); !slices.Equal(got, want) {
 		t.Errorf("Android permissions = %v, want %v", got, want)
 	}
-	if !slices.Equal(p.Android.Permissions, want[:2]) {
+	wantCfg := []projectcfg.AndroidPermission{{Name: "android.permission.CAMERA"}, {Name: "android.permission.POST_NOTIFICATIONS"}}
+	if !slices.Equal(p.Android.Permissions, wantCfg) {
 		t.Errorf("android.permissions changed to %v", p.Android.Permissions)
 	}
 	p.Widgets = make([]widgetKind, maxWidgets)
@@ -288,21 +294,26 @@ func TestWidgetsCompile(t *testing.T) {
 // TestAndroidOverlayDeclarations checks that only an app listing SYSTEM_ALERT_WINDOW asks for the overlay's foreground service, in its APK's manifest and in its library's.
 func TestAndroidOverlayDeclarations(t *testing.T) {
 	p := &project{ID: "dev.example.app"}
-	p.Android.Permissions = []string{"android.permission.CAMERA"}
-	if p.androidOverlay() || slices.ContainsFunc(p.androidPermissions(), func(s string) bool { return strings.Contains(s, "FOREGROUND_SERVICE") }) {
+	p.Android.Permissions = []projectcfg.AndroidPermission{{Name: "android.permission.CAMERA"}}
+	if p.androidOverlay() || slices.ContainsFunc(p.androidPermissions(), func(s apk.Permission) bool { return strings.Contains(s.Name, "FOREGROUND_SERVICE") }) {
 		t.Errorf("an app without overlays asks for %v", p.androidPermissions())
 	}
 	if m := aarManifest(false, nil, false, false, false, false, false, false, apk.FCM{}, ""); strings.Contains(m, "FOREGROUND_SERVICE") || strings.Contains(m, "OverlayService") || strings.Contains(m, "SYSTEM_ALERT_WINDOW") {
 		t.Errorf("a library without overlays declares them:\n%s", m)
 	}
-	p.Android.Permissions = append(p.Android.Permissions, "android.permission.SYSTEM_ALERT_WINDOW")
-	want := []string{"android.permission.CAMERA", "android.permission.SYSTEM_ALERT_WINDOW", "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"}
+	p.Android.Permissions = append(p.Android.Permissions, projectcfg.AndroidPermission{Name: "android.permission.SYSTEM_ALERT_WINDOW"})
+	want := []apk.Permission{
+		{Name: "android.permission.CAMERA"},
+		{Name: "android.permission.SYSTEM_ALERT_WINDOW"},
+		{Name: "android.permission.FOREGROUND_SERVICE"},
+		{Name: "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"},
+	}
 	if got := p.androidPermissions(); !p.androidOverlay() || !slices.Equal(got, want) {
 		t.Errorf("an app with overlays asks for %v, want %v", got, want)
 	}
 	// An overlay only the direct builds have leaves its service out of the store's too.
 	store := &project{ID: "dev.example.app"}
-	store.Android.DirectPermissions, store.Updates.Channel = []string{"android.permission.SYSTEM_ALERT_WINDOW"}, channelStore
+	store.Android.DirectPermissions, store.Updates.Channel = []projectcfg.AndroidPermission{{Name: "android.permission.SYSTEM_ALERT_WINDOW"}}, channelStore
 	if got := store.androidPermissions(); store.androidOverlay() || len(got) != 0 {
 		t.Errorf("a store's build without its overlay asks for %v", got)
 	}

@@ -810,6 +810,7 @@ type App struct {
 	screenCapture *fakeScreenCapture
 	// camera is the per-app fake camera frame streaming backend for headless tests (camera.go).
 	camera *fakeCamera
+	ble    *fakeBLE
 	// voice is the per-app fake full-duplex voice backend for headless tests (voice.go).
 	voice *fakeVoice
 
@@ -1187,10 +1188,12 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		Windows:        windows,
 	})
 	a.camera = newFakeCamera(t, a)
+	a.ble = newFakeBLE(t, a)
 	a.gamepads = newFakeGamepads()
 	unbindGamepads := driver.BindGamepadSource(a.root, a.gamepads)
 	unbindScreenCapture := driver.BindScreenCapture(a.root, a.screenCapture.host())
 	unbindCamera := driver.BindCamera(a.root, a.camera.host())
+	unbindBLE := driver.BindBLE(a.root, a.ble.host())
 	unbindVoice := driver.BindVoice(a.root, a.voice.host())
 	unbindMiniProgramPayment := driver.BindMiniProgramPayment(a.root, a.requestMiniProgramPayment)
 	atCleanup(t, func() {
@@ -1203,6 +1206,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		unbindGamepads()
 		unbindScreenCapture()
 		unbindCamera()
+		unbindBLE()
 		unbindVoice()
 		unbindMiniProgramPayment()
 	})

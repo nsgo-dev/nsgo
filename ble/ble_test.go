@@ -9,8 +9,87 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
+
+type bleTestApp struct {
+	t           testing.TB
+	root        *core.Scope
+	tree        *core.Tree
+	Permissions map[core.Permission]core.PermissionStatus
+
+	mu     sync.Mutex
+	posted []func()
+}
+
+func newBLETestApp(t testing.TB) (*bleTestApp, *core.Scope) {
+	t.Helper()
+	a := &bleTestApp{
+		t:           t,
+		Permissions: map[core.Permission]core.PermissionStatus{},
+	}
+	a.root = core.NewRoot(core.RootOptions{
+		Post: func(fn func()) {
+			a.mu.Lock()
+			a.posted = append(a.posted, fn)
+			a.mu.Unlock()
+		},
+	})
+	a.tree = core.NewTree(a.root, core.ApproxTextEngine{})
+	a.tree.Mount(func(*core.Scope) core.Node { return core.View{} })
+	a.Settle()
+	t.Cleanup(func() {
+		a.root.Dispose()
+	})
+	return a, a.root
+}
+
+func (a *bleTestApp) PostTest(fn func()) {
+	a.mu.Lock()
+	a.posted = append(a.posted, fn)
+	a.mu.Unlock()
+}
+
+func (a *bleTestApp) Settle() {
+	for range 128 {
+		a.mu.Lock()
+		batch := a.posted
+		a.posted = nil
+		a.mu.Unlock()
+		for _, fn := range batch {
+			fn()
+		}
+		mb := a.tree.Commit()
+		answered := false
+		if mb != nil {
+			for i := range mb.Items {
+				it := &mb.Items[i]
+				if it.Kind != driver.ItemPermission {
+					continue
+				}
+				r := it.Permission()
+				p := core.Permission(r.Name)
+				st := a.Permissions[p]
+				if r.Command == driver.PermissionAsk && st == core.PermissionNotAsked {
+					st = core.PermissionGranted
+					a.Permissions[p] = st
+				}
+				a.tree.Dispatch(driver.Event{
+					Kind:  driver.EventPermission,
+					Count: it.Count,
+					Index: int(st),
+				})
+				answered = true
+			}
+		}
+		a.mu.Lock()
+		more := len(a.posted) > 0
+		a.mu.Unlock()
+		if !answered && !more {
+			return
+		}
+	}
+}
 
 type fakeBackend struct {
 	mu            sync.Mutex
@@ -126,11 +205,11 @@ func (f *fakeBackend) close() {
 	}
 }
 
-func withFake(t *testing.T, fb *fakeBackend) {
+func withBackend(t *testing.T, b platformBackend) {
 	t.Helper()
 	backendMu.Lock()
 	old := backendFactory
-	backendFactory = func() platformBackend { return fb }
+	backendFactory = func() platformBackend { return b }
 	backendMu.Unlock()
 	t.Cleanup(func() {
 		backendMu.Lock()
@@ -139,15 +218,15 @@ func withFake(t *testing.T, fb *fakeBackend) {
 	})
 }
 
-func startTest(t *testing.T, fb *fakeBackend) (*nsgotest.App, *core.Scope) {
+func withFake(t *testing.T, fb *fakeBackend) {
+	t.Helper()
+	withBackend(t, fb)
+}
+
+func startTest(t *testing.T, fb *fakeBackend) (*bleTestApp, *core.Scope) {
 	t.Helper()
 	withFake(t, fb)
-	var root *core.Scope
-	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		root = cx
-		return core.View{}
-	})
-	return app, root
+	return newBLETestApp(t)
 }
 
 func TestUUIDParseAndString(t *testing.T) {

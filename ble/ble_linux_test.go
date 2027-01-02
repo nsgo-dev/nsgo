@@ -14,7 +14,6 @@ import (
 
 	"github.com/godbus/dbus/v5"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/nsgotest"
 	"tinygo.org/x/bluetooth"
 )
 
@@ -64,11 +63,7 @@ func TestLinuxBlueZAdapterState(t *testing.T) {
 		Call("org.freedesktop.DBus.NameHasOwner", 0, "org.bluez").Store(&hasBlueZ); err != nil || !hasBlueZ {
 		t.Skip("BlueZ is not running on the system bus")
 	}
-	var root *core.Scope
-	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		root = cx
-		return core.View{}
-	})
+	app, root := newBLETestApp(t)
 	var supported bool
 	app.PostTest(func() { supported = Supported(root) })
 	app.Settle()
@@ -232,23 +227,10 @@ func newTestLinuxBackend(obj bluezObject, connectDev func(bluetooth.Address) (li
 	}
 }
 
-func withLinuxBackend(t *testing.T, b *linuxBackend) (*nsgotest.App, *core.Scope) {
+func withLinuxBackend(t *testing.T, b *linuxBackend) (*bleTestApp, *core.Scope) {
 	t.Helper()
-	backendMu.Lock()
-	old := backendFactory
-	backendFactory = func() platformBackend { return testLinuxBackend{linuxBackend: b} }
-	backendMu.Unlock()
-	t.Cleanup(func() {
-		backendMu.Lock()
-		backendFactory = old
-		backendMu.Unlock()
-	})
-	var root *core.Scope
-	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		root = cx
-		return core.View{}
-	})
-	return app, root
+	withBackend(t, testLinuxBackend{linuxBackend: b})
+	return newBLETestApp(t)
 }
 
 func waitChan[T any](t *testing.T, ch <-chan T, what string) T {
