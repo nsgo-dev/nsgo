@@ -482,6 +482,9 @@ type glGPUContext struct {
 	compute         glComputeAPI
 	indexed         glIndexedBlendAPI // nil when the context has no blend state per draw buffer
 	es              bool
+	glMajor         int32
+	glMinor         int32
+	preciseExt      string
 	hasBaseVertex   bool
 	hasDrawIndirect bool
 	generation      uint32
@@ -529,25 +532,51 @@ type glBaseInstanceAPI interface {
 	SupportsBaseInstance() bool
 }
 
+// glPreciseMathAPI is optionally implemented by glAPI providers that can report a gpu_shader5 extension enabling GLSL's precise qualifier before OpenGL 4.0 or OpenGL ES 3.2 ("GL_ARB_gpu_shader5", "GL_EXT_gpu_shader5", or "GL_OES_gpu_shader5").
+type glPreciseMathAPI interface {
+	PreciseMathExtension() string
+}
+
+func glContextSupportsPrecise(es bool, major, minor int32, preciseExt string, hasCompute bool) bool {
+	if es {
+		if major > 3 || (major == 3 && minor >= 2) {
+			return true
+		}
+		return (major == 3 && minor >= 1 || hasCompute) &&
+			(preciseExt == "GL_EXT_gpu_shader5" || preciseExt == "GL_OES_gpu_shader5")
+	}
+	if major >= 4 || hasCompute {
+		return true
+	}
+	return (major == 0 || (major == 3 && minor >= 3)) && preciseExt == "GL_ARB_gpu_shader5"
+}
+
 func newGLGPUContext(gl glAPI, es bool, generation uint32, limits driver.GPULimits, features driver.GPUFeatures) *glGPUContext {
 	hasIndirect := true
 	hasDisjoint := false
 	hasIndirectFirstInstance := !es
-	var compute glComputeAPI
-	var indexed glIndexedBlendAPI
+	var (
+		glMajor, glMinor int32
+		preciseExt       string
+		compute          glComputeAPI
+		indexed          glIndexedBlendAPI
+	)
 	if gl != nil {
-		major := gl.GetIntegerv(gpuGLMajorVersion)
-		minor := gl.GetIntegerv(gpuGLMinorVersion)
-		if major > 0 {
+		glMajor = gl.GetIntegerv(gpuGLMajorVersion)
+		glMinor = gl.GetIntegerv(gpuGLMinorVersion)
+		if glMajor > 0 {
 			if es {
-				hasIndirect = major > 3 || (major == 3 && minor >= 1)
+				hasIndirect = glMajor > 3 || (glMajor == 3 && glMinor >= 1)
 			} else {
-				hasIndirect = major >= 4
-				hasIndirectFirstInstance = major > 4 || (major == 4 && minor >= 2)
+				hasIndirect = glMajor >= 4
+				hasIndirectFirstInstance = glMajor > 4 || (glMajor == 4 && glMinor >= 2)
 			}
 		}
 		if base, ok := gl.(glBaseInstanceAPI); ok && es {
 			hasIndirectFirstInstance = base.SupportsBaseInstance()
+		}
+		if pm, ok := gl.(glPreciseMathAPI); ok {
+			preciseExt = pm.PreciseMathExtension()
 		}
 		if timer, ok := gl.(glTimerAPI); ok {
 			if supported, disjoint := timer.SupportsTimerQueries(); supported {
@@ -559,12 +588,19 @@ func newGLGPUContext(gl glAPI, es bool, generation uint32, limits driver.GPULimi
 			limits, features, compute = probeGLComputeFeatures(gl, comp, limits, features)
 		}
 		limits.MaxColorAttachments, indexed = probeGLColorAttachments(gl)
+		preciseSupported := glContextSupportsPrecise(es, glMajor, glMinor, preciseExt, features.Compute)
+		if glMajor > 0 || preciseSupported {
+			features.PreciseMath = preciseSupported
+		}
 	}
 	return &glGPUContext{
 		gl:               gl,
 		compute:          compute,
 		indexed:          indexed,
 		es:               es,
+		glMajor:          glMajor,
+		glMinor:          glMinor,
+		preciseExt:       preciseExt,
 		hasBaseVertex:    !es,
 		hasDrawIndirect:  hasIndirect,
 		hasDisjoint:      hasDisjoint,
@@ -1754,12 +1790,12 @@ func (c *glGPUContext) createSampler(id driver.GPUID, desc *driver.GPUSamplerDes
 var glslCompilePipeline = glsl.CompilePipeline
 
 // compiledGLSLFromArtifacts reconstructs glsl.PipelineSource directly from desc.CachedArtifacts without invoking glsl.CompilePipeline.
-func compiledGLSLFromArtifacts(desc *driver.GPUPipelineDesc, version glsl.GLSLVersion) (glsl.PipelineSource, bool) {
+func compiledGLSLFromArtifacts(desc *driver.GPUPipelineDesc, version glsl.GLSLVersion, opts glsl.PipelineOptions) (glsl.PipelineSource, bool) {
 	if desc == nil || desc.CachedArtifacts == nil {
 		return glsl.PipelineSource{}, false
 	}
-	// Cached artifacts are translated with default fast math; PreciseMath on GLSL 4.30 needs the precise qualifier.
-	if desc.PreciseMath && version == glsl.GLSLVersion430 {
+	// Cached artifacts are translated with default fast math; active PreciseMath needs fresh translation with the precise qualifier.
+	if opts.PreciseMath {
 		return glsl.PipelineSource{}, false
 	}
 	art := desc.CachedArtifacts
@@ -1772,6 +1808,14 @@ func compiledGLSLFromArtifacts(desc *driver.GPUPipelineDesc, version glsl.GLSLVe
 		wantHeader   string
 	)
 	switch version {
+	case glsl.GLSLVersionES320:
+		vsSrc = art.GLESVertexSource
+		fsSrc = art.GLESFragmentSource
+		ubs = art.GLESUniformBlocks
+		sbs = art.GLESStorageBuffers
+		sis = art.GLESStorageImages
+		sps = art.GLESSamplerPairs
+		wantHeader = "#version 320 es"
 	case glsl.GLSLVersionES310:
 		vsSrc = art.GLESVertexSource
 		fsSrc = art.GLESFragmentSource
@@ -1796,6 +1840,14 @@ func compiledGLSLFromArtifacts(desc *driver.GPUPipelineDesc, version glsl.GLSLVe
 		sis = art.GLSLStorageImages
 		sps = art.GLSLSamplerPairs
 		wantHeader = "#version 430 core"
+	case glsl.GLSLVersion400:
+		vsSrc = art.GLSLVertexSource
+		fsSrc = art.GLSLFragmentSource
+		ubs = art.GLSLUniformBlocks
+		sbs = art.GLSLStorageBuffers
+		sis = art.GLSLStorageImages
+		sps = art.GLSLSamplerPairs
+		wantHeader = "#version 400 core"
 	default:
 		vsSrc = art.GLSLVertexSource
 		fsSrc = art.GLSLFragmentSource
@@ -1875,17 +1927,25 @@ func compiledGLSLFromArtifacts(desc *driver.GPUPipelineDesc, version glsl.GLSLVe
 	return out, true
 }
 
-// compilePipelineGLSL emits GLSL 3.30/4.30 Core or GLSL ES 3.00/3.10 sources and binding tables from desc, bypassing IR translation whenever desc.CachedArtifacts carries valid sources for version.
+// compilePipelineGLSL emits GLSL 3.30/4.00/4.30 Core or GLSL ES 3.00/3.10/3.20 sources and binding tables from desc, bypassing IR translation whenever desc.CachedArtifacts carries valid sources for version.
 func compilePipelineGLSL(desc *driver.GPUPipelineDesc, version glsl.GLSLVersion) (glsl.PipelineSource, error) {
-	if compiled, ok := compiledGLSLFromArtifacts(desc, version); ok {
+	var opts glsl.PipelineOptions
+	if desc != nil && desc.PreciseMath && (version == glsl.GLSLVersion430 || version == glsl.GLSLVersion400 || version == glsl.GLSLVersionES320) {
+		opts.PreciseMath = true
+	}
+	return compilePipelineGLSLWithOptions(desc, version, opts)
+}
+
+func compilePipelineGLSLWithOptions(desc *driver.GPUPipelineDesc, version glsl.GLSLVersion, opts glsl.PipelineOptions) (glsl.PipelineSource, error) {
+	if compiled, ok := compiledGLSLFromArtifacts(desc, version, opts); ok {
 		return compiled, nil
 	}
 	if desc == nil || desc.Vertex.IR == nil {
 		return glsl.PipelineSource{}, fmt.Errorf("pipeline missing vertex shader IR")
 	}
 	compileOne := func(ir *shaderir.Program) (glsl.PipelineSource, error) {
-		if desc.PreciseMath && version == glsl.GLSLVersion430 {
-			return glsl.CompilePipelineWithOptions(ir, version, glsl.PipelineOptions{PreciseMath: true})
+		if opts.PreciseMath {
+			return glsl.CompilePipelineWithOptions(ir, version, opts)
 		}
 		return glslCompilePipeline(ir, version)
 	}
@@ -1947,6 +2007,39 @@ func compilePipelineGLSL(desc *driver.GPUPipelineDesc, version glsl.GLSLVersion)
 	return out, nil
 }
 
+func (c *glGPUContext) renderPipelineConfig(needsComputeGLSL, wantPrecise bool) (glsl.GLSLVersion, glsl.PipelineOptions, string) {
+	if c.es {
+		if wantPrecise {
+			if c.glMajor > 3 || (c.glMajor == 3 && c.glMinor >= 2) {
+				return glsl.GLSLVersionES320, glsl.PipelineOptions{PreciseMath: true}, "gles320_precise_progbin"
+			}
+			if (c.glMajor == 3 && c.glMinor >= 1 || c.features.Compute) &&
+				(c.preciseExt == "GL_EXT_gpu_shader5" || c.preciseExt == "GL_OES_gpu_shader5") {
+				return glsl.GLSLVersionES310, glsl.PipelineOptions{PreciseMath: true, PreciseExtension: c.preciseExt}, "gles310_precise_progbin"
+			}
+		}
+		if needsComputeGLSL {
+			return glsl.GLSLVersionES310, glsl.PipelineOptions{}, "gles310_progbin"
+		}
+		return glsl.GLSLVersionES300, glsl.PipelineOptions{}, "gles_progbin"
+	}
+	if wantPrecise {
+		if c.glMajor > 4 || (c.glMajor == 4 && c.glMinor >= 3) || c.features.Compute {
+			return glsl.GLSLVersion430, glsl.PipelineOptions{PreciseMath: true}, "gl430_precise_progbin"
+		}
+		if c.glMajor == 4 {
+			return glsl.GLSLVersion400, glsl.PipelineOptions{PreciseMath: true}, "gl400_precise_progbin"
+		}
+		if (c.glMajor == 0 || (c.glMajor == 3 && c.glMinor >= 3)) && c.preciseExt == "GL_ARB_gpu_shader5" {
+			return glsl.GLSLVersionDefault, glsl.PipelineOptions{PreciseMath: true, PreciseExtension: c.preciseExt}, "gl330_precise_progbin"
+		}
+	}
+	if needsComputeGLSL {
+		return glsl.GLSLVersion430, glsl.PipelineOptions{}, "gl430_progbin"
+	}
+	return glsl.GLSLVersionDefault, glsl.PipelineOptions{}, "gl_progbin"
+}
+
 func (c *glGPUContext) createPipeline(id driver.GPUID, desc *driver.GPUPipelineDesc) *glGPUError {
 	if desc == nil {
 		return &glGPUError{code: driver.GPUErrorInvalidDescriptor, message: "nil pipeline descriptor"}
@@ -1958,20 +2051,8 @@ func (c *glGPUContext) createPipeline(id driver.GPUID, desc *driver.GPUPipelineD
 	if needsComputeGLSL && (!c.features.StorageBuffers || c.compute == nil) {
 		return &glGPUError{code: driver.GPUErrorUnsupported, message: "storage bindings in render pipelines require OpenGL 4.3 or OpenGL ES 3.1"}
 	}
-	ver := glsl.GLSLVersionDefault
-	binBackend := "gl_progbin"
-	if c.es {
-		ver = glsl.GLSLVersionES300
-		binBackend = "gles_progbin"
-		if needsComputeGLSL {
-			ver = glsl.GLSLVersionES310
-			binBackend = "gles310_progbin"
-		}
-	} else if needsComputeGLSL || (desc.PreciseMath && c.features.Compute) {
-		ver = glsl.GLSLVersion430
-		binBackend = "gl430_progbin"
-	}
-	compiled, err := compilePipelineGLSL(desc, ver)
+	ver, opts, binBackend := c.renderPipelineConfig(needsComputeGLSL, desc.PreciseMath)
+	compiled, err := compilePipelineGLSLWithOptions(desc, ver, opts)
 	if err != nil {
 		return &glGPUError{code: driver.GPUErrorShaderCompile, message: err.Error()}
 	}
@@ -2014,12 +2095,16 @@ func (c *glGPUContext) createPipeline(id driver.GPUID, desc *driver.GPUPipelineD
 		if fragSrc == "" {
 			// Depth-only pass fallback fragment shader.
 			switch ver {
+			case glsl.GLSLVersionES320:
+				fragSrc = "#version 320 es\nprecision highp float;\nvoid main() {}\n"
 			case glsl.GLSLVersionES310:
 				fragSrc = "#version 310 es\nprecision highp float;\nvoid main() {}\n"
 			case glsl.GLSLVersionES300:
 				fragSrc = "#version 300 es\nprecision highp float;\nvoid main() {}\n"
 			case glsl.GLSLVersion430:
 				fragSrc = "#version 430 core\nvoid main() {}\n"
+			case glsl.GLSLVersion400:
+				fragSrc = "#version 400 core\nvoid main() {}\n"
 			default:
 				fragSrc = "#version 330 core\nvoid main() {}\n"
 			}

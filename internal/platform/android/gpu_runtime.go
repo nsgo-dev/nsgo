@@ -82,6 +82,7 @@ func (s *surface) SubmitGPU(frame driver.GPUFrame) {
 // sendGPUFrame sends frame in chunks. Given complete and a runtime that negotiated featGPUFrameDone, the last chunk carries a done token and sendGPUFrame reports whether the runtime took complete, to run once it answers the token.
 func (s *surface) sendGPUFrame(frame driver.GPUFrame, complete func()) bool {
 	features := s.protocolFeatures.Load()
+	preciseMode := s.gpuDrawBases.preciseOf(frame.SurfaceID, frame.ViewID)
 	chunks := splitGPUFrames(frame)
 	for i, chunk := range chunks {
 		var done uint64
@@ -89,7 +90,7 @@ func (s *surface) sendGPUFrame(frame driver.GPUFrame, complete func()) bool {
 			done = s.gpuFrames.add(complete)
 		}
 		var payload writer
-		if err := encodeGPUFrame(&payload, chunk, done, features); err != nil {
+		if err := encodeGPUFrameWithPrecise(&payload, chunk, done, features, preciseMode); err != nil {
 			s.gpuFrames.take(done)
 			s.gpuDrawBases.lost(frame)
 			logging.Errorf("nsgo: gpu: %v", err)
@@ -113,10 +114,11 @@ func (s *surface) sendGPUFrame(frame driver.GPUFrame, complete func()) bool {
 	return false
 }
 
-// gpuViewDrawBases is the driver.GPUDrawBases of each GPU view that has a pipeline which needs one.
+// gpuViewDrawBases is the driver.GPUDrawBases of each GPU view that has a pipeline which needs one, along with each view's OpenGL ES precise-math support from GPUEventDeviceReady.
 type gpuViewDrawBases struct {
-	mu    sync.Mutex
-	views map[gpuViewKey]*gpuViewDrawBase
+	mu      sync.Mutex
+	views   map[gpuViewKey]*gpuViewDrawBase
+	precise map[gpuViewKey]gpuPreciseMode
 }
 
 type gpuViewKey struct {
@@ -149,6 +151,26 @@ func (d *gpuViewDrawBases) lower(frame driver.GPUFrame) (lowered driver.GPUFrame
 	return lowered, refused
 }
 
+func (d *gpuViewDrawBases) setPrecise(surface uint32, view driver.NodeID, mode gpuPreciseMode) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	key := gpuViewKey{surface, view}
+	if mode == gpuPreciseNone {
+		delete(d.precise, key)
+		return
+	}
+	if d.precise == nil {
+		d.precise = map[gpuViewKey]gpuPreciseMode{}
+	}
+	d.precise[key] = mode
+}
+
+func (d *gpuViewDrawBases) preciseOf(surface uint32, view driver.NodeID) gpuPreciseMode {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.precise[gpuViewKey{surface, view}]
+}
+
 func (d *gpuViewDrawBases) forget(surface uint32, view driver.NodeID) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -159,12 +181,14 @@ func (d *gpuViewDrawBases) forget(surface uint32, view driver.NodeID) {
 func (d *gpuViewDrawBases) mounted(surface uint32, b *driver.MountBatch) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if len(d.views) == 0 {
+	if len(d.views) == 0 && len(d.precise) == 0 {
 		return
 	}
 	for i := range b.Items {
 		if k := b.Items[i].Kind; k == driver.ItemCreate || k == driver.ItemDelete {
-			delete(d.views, gpuViewKey{surface, b.Items[i].ID})
+			key := gpuViewKey{surface, b.Items[i].ID}
+			delete(d.views, key)
+			delete(d.precise, key)
 		}
 	}
 }
@@ -173,6 +197,7 @@ func (d *gpuViewDrawBases) closeSurface(surface uint32) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	maps.DeleteFunc(d.views, func(k gpuViewKey, _ *gpuViewDrawBase) bool { return k.surface == surface })
+	maps.DeleteFunc(d.precise, func(k gpuViewKey, _ gpuPreciseMode) bool { return k.surface == surface })
 }
 
 // lost forgets what a frame that never reached the runtime left there.
@@ -295,10 +320,11 @@ func (s *surface) reportGPUError(surfaceID uint32, viewID driver.NodeID, gen uin
 
 // gpuEvent delivers a msgGPUEvent from GpuView.java to its owning surface.
 func (s *surface) gpuEvent(r *reader) {
-	surfID, ev := readGPUEvent(r, s.protocolFeatures.Load())
+	surfID, ev, preciseMode := readGPUEventWithPrecise(r, s.protocolFeatures.Load())
 	if ge, ok := ev.Data.(*driver.GPUEvent); ok && ge.Kind == driver.GPUEventDeviceReady {
 		// The new device has none of the old one's objects, even under the same generation, as after the activity was recreated.
 		s.gpuDrawBases.forget(surfID, ev.ID)
+		s.gpuDrawBases.setPrecise(surfID, ev.ID, preciseMode)
 	}
 	if target := s.target(surfID); target != nil {
 		target.Dispatch(ev)

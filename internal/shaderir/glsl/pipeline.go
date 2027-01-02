@@ -51,7 +51,7 @@ type StorageImageSlot struct {
 	Access  shaderir.StorageAccess
 }
 
-// PipelineSource holds GLSL 3.30 / 4.30 or GLSL ES 3.00 / 3.10 vertex, fragment, and/or compute shader sources plus resource binding tables.
+// PipelineSource holds GLSL 3.30 / 4.00 / 4.30 or GLSL ES 3.00 / 3.10 / 3.20 vertex, fragment, and/or compute shader sources plus resource binding tables.
 type PipelineSource struct {
 	VertexSource   string
 	FragmentSource string
@@ -76,12 +76,47 @@ const drawBaseBlock = "nsgo_DrawBase"
 
 // PipelineOptions configures GLSL pipeline compilation.
 type PipelineOptions struct {
-	// PreciseMath disables FMA contraction and enforces IEEE-754 evaluation order
-	// via the GLSL 4.00+ precise qualifier when targeting GLSLVersion430.
+	// PreciseMath disables FMA contraction via the GLSL precise qualifier where the
+	// target version (GLSL 4.00+, GLSL ES 3.20) or PreciseExtension
+	// ("GL_ARB_gpu_shader5" on GLSL 3.30, "GL_EXT_gpu_shader5" or "GL_OES_gpu_shader5"
+	// on GLSL ES 3.10) supports it.
 	PreciseMath bool
+	// PreciseExtension names the gpu_shader5 extension to require when PreciseMath
+	// targets a version without core precise (GLSLVersionDefault with
+	// "GL_ARB_gpu_shader5", or GLSLVersionES310 with "GL_EXT_gpu_shader5" or
+	// "GL_OES_gpu_shader5"). Ignored on versions with core precise or without
+	// PreciseMath.
+	PreciseExtension string
 }
 
-// CompilePipeline emits GLSL 3.30/4.30 Core or GLSL ES 3.00/3.10 vertex, fragment, and/or compute shaders for a 3D GPU pipeline program. Vertex shaders automatically remap canonical WebGPU [0, 1] clip-space depth to OpenGL [-1, 1] before exit, and mirror y as RowsUniform tells. Compute shaders and read/write storage buffers require GLSLVersion430 or GLSLVersionES310.
+func isESVersion(v GLSLVersion) bool {
+	return v == GLSLVersionES300 || v == GLSLVersionES310 || v == GLSLVersionES320
+}
+
+func versionSupportsCompute(v GLSLVersion) bool {
+	return v == GLSLVersion430 || v == GLSLVersionES310 || v == GLSLVersionES320
+}
+
+func resolvePrecise(version GLSLVersion, opts PipelineOptions) (precise bool, ext string) {
+	if !opts.PreciseMath {
+		return false, ""
+	}
+	switch version {
+	case GLSLVersion430, GLSLVersion400, GLSLVersionES320:
+		return true, ""
+	case GLSLVersionES310:
+		if opts.PreciseExtension == "GL_EXT_gpu_shader5" || opts.PreciseExtension == "GL_OES_gpu_shader5" {
+			return true, opts.PreciseExtension
+		}
+	case GLSLVersionDefault:
+		if opts.PreciseExtension == "GL_ARB_gpu_shader5" {
+			return true, opts.PreciseExtension
+		}
+	}
+	return false, ""
+}
+
+// CompilePipeline emits GLSL 3.30/4.00/4.30 Core or GLSL ES 3.00/3.10/3.20 vertex, fragment, and/or compute shaders for a 3D GPU pipeline program. Vertex shaders automatically remap canonical WebGPU [0, 1] clip-space depth to OpenGL [-1, 1] before exit, and mirror y as RowsUniform tells. Compute shaders and read/write storage buffers require GLSLVersion430, GLSLVersionES310, or GLSLVersionES320.
 func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, error) {
 	return CompilePipelineWithOptions(p, version, PipelineOptions{})
 }
@@ -94,15 +129,17 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 	if p.UsesRayQuery() {
 		return PipelineSource{}, fmt.Errorf("glsl: ray queries are not supported on OpenGL, OpenGL ES or WebGL")
 	}
-	supportsCompute := version == GLSLVersion430 || version == GLSLVersionES310
+	supportsCompute := versionSupportsCompute(version)
 	if (p.ComputeFunc.Block != nil || len(p.Workgroups) > 0) && !supportsCompute {
-		return PipelineSource{}, fmt.Errorf("glsl: compute shaders require GLSL 4.30 or GLSL ES 3.10 (unsupported on GLSL 3.30 / ES 3.00 / WebGL 2)")
+		return PipelineSource{}, fmt.Errorf("glsl: compute shaders require GLSL 4.30 or GLSL ES 3.10+ (unsupported on GLSL 3.30 / 4.00 / ES 3.00 / WebGL 2)")
 	}
 	p = p.WithoutDeadCode()
+	precise, preciseExt := resolvePrecise(version, opts)
 	w := &pipeWriter{
 		p:                 p,
 		version:           version,
-		precise:           opts.PreciseMath && version == GLSLVersion430,
+		precise:           precise,
+		preciseExt:        preciseExt,
 		computeIntImmZero: version == GLSLVersion430 && p.ComputeFunc.Block != nil && len(p.Funcs) > 0,
 		bindingSlot:       make([]uint32, len(p.Bindings)),
 	}
@@ -235,11 +272,19 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 			}
 		}
 		switch version {
-		case GLSLVersionES300, GLSLVersionES310:
-			if version == GLSLVersionES310 {
+		case GLSLVersionES300, GLSLVersionES310, GLSLVersionES320:
+			switch version {
+			case GLSLVersionES320:
+				out.WriteString("#version 320 es\n")
+			case GLSLVersionES310:
 				out.WriteString("#version 310 es\n")
-			} else {
+			default:
 				out.WriteString("#version 300 es\n")
+			}
+			if w.preciseExt != "" {
+				out.WriteString("#extension ")
+				out.WriteString(w.preciseExt)
+				out.WriteString(" : require\n")
 			}
 			out.WriteString("precision highp float;\nprecision highp int;\n")
 			if has2D {
@@ -281,8 +326,16 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 			out.WriteByte('\n')
 		case GLSLVersion430:
 			out.WriteString("#version 430 core\n\n")
+		case GLSLVersion400:
+			out.WriteString("#version 400 core\n\n")
 		default:
-			out.WriteString("#version 330 core\n\n")
+			out.WriteString("#version 330 core\n")
+			if w.preciseExt != "" {
+				out.WriteString("#extension ")
+				out.WriteString(w.preciseExt)
+				out.WriteString(" : require\n")
+			}
+			out.WriteByte('\n')
 		}
 		for i, st := range w.structTypes {
 			out.WriteString("struct S")
@@ -386,6 +439,9 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 		out.WriteByte('\n')
 		switch stage {
 		case "vertex":
+			if w.precise {
+				out.WriteString("precise gl_Position;\n")
+			}
 			for i, a := range p.Attributes {
 				loc := uint32(i)
 				if i < len(p.AttributeMeta) {
@@ -398,6 +454,7 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 				out.WriteString(";\n")
 			}
 			for i, v := range p.Varyings {
+				out.WriteString(w.precisePrefix(v))
 				if i < len(p.VaryingMeta) && p.VaryingMeta[i].Interpolation == shaderir.InterpFlat {
 					out.WriteString("flat ")
 				}
@@ -406,6 +463,9 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 				out.WriteString(";\n")
 			}
 		case "fragment":
+			if w.precise && p.FragDepthOutput() >= 0 {
+				out.WriteString("precise gl_FragDepth;\n")
+			}
 			for i, v := range p.Varyings {
 				if i < len(p.VaryingMeta) && p.VaryingMeta[i].Interpolation == shaderir.InterpFlat {
 					out.WriteString("flat ")
@@ -424,18 +484,16 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 						if i < len(p.FragmentOutputMeta) {
 							loc = p.FragmentOutputMeta[i].Location
 						}
+						out.WriteString(w.precisePrefix(ot))
 						out.WriteString("layout(location = ")
 						writeInt(&out, int(loc))
-						out.WriteString(") ")
-						out.WriteString(w.precisePrefix(ot))
-						out.WriteString("out ")
+						out.WriteString(") out ")
 						w.writeDeclVarPrefix(&out, ot, "fragColor", i)
 						out.WriteString(";\n")
 					}
 				} else {
-					out.WriteString("layout(location = 0) ")
 					out.WriteString(w.precisePrefix(shaderir.Type{Main: shaderir.Vec4}))
-					out.WriteString("out vec4 fragColor;\n")
+					out.WriteString("layout(location = 0) out vec4 fragColor;\n")
 				}
 			}
 		case "compute":
@@ -523,6 +581,7 @@ type pipeWriter struct {
 	p                  *shaderir.Program
 	version            GLSLVersion
 	precise            bool
+	preciseExt         string
 	computeIntImmZero  bool
 	usesDrawBase       bool
 	structNames        map[string]string
@@ -1767,7 +1826,7 @@ func (w *pipeWriter) writeExpr(out *strings.Builder, e *shaderir.Expr, stage str
 	case shaderir.BuiltinInput:
 		switch shaderir.StageBuiltin(e.Index) {
 		case shaderir.BuiltinVertexIndex:
-			if w.version == GLSLVersionES300 || w.version == GLSLVersionES310 {
+			if isESVersion(w.version) {
 				w.usesDrawBase = true
 				out.WriteString("(uint(gl_VertexID) + nsgo_base.x)")
 				return

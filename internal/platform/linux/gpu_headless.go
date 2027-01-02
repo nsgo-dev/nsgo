@@ -338,8 +338,12 @@ func (h *headlessGPU) start(cfg driver.GPUViewConfig, opts headlessOptions) erro
 	}
 	bc, etc2, astc, compFormats := probeGLCompressionFeatures(api, es)
 	msaa4x := hasGLRenderbufferFuncs() && glgpu.SupportsMSAA4x(api)
+	exts := glExtensions(api)
+	major := api.GetIntegerv(glgpu.GLMajorVersion)
+	minor := api.GetIntegerv(glgpu.GLMinorVersion)
 	feat := driver.GPUFeatures{
-		IndirectFirstInstance:  glgpu.IndirectFirstInstance(glExtensions(api), api.GetIntegerv(glgpu.GLMajorVersion), api.GetIntegerv(glgpu.GLMinorVersion), es),
+		IndirectFirstInstance:  glgpu.IndirectFirstInstance(exts, major, minor, es),
+		PreciseMath:            glgpu.PreciseMath(exts, major, minor, es),
 		MSAA4x:                 msaa4x,
 		Depth32Float:           true,
 		Texture3D:              true,
@@ -348,7 +352,7 @@ func (h *headlessGPU) start(cfg driver.GPUViewConfig, opts headlessOptions) erro
 		TextureCompressionETC2: etc2,
 		TextureCompressionASTC: astc,
 		CompressedFormats:      compFormats,
-		FormatUsages:           glgpu.FormatUsages(glExtensions(api), api.GetIntegerv(glgpu.GLMajorVersion), api.GetIntegerv(glgpu.GLMinorVersion), es),
+		FormatUsages:           glgpu.FormatUsages(exts, major, minor, es),
 	}
 	importer := newEGLImporter()
 	feat.ImportDMABuf = importer != nil

@@ -981,7 +981,8 @@ type gl2Extensions struct {
 func (e gl2Extensions) features(anisotropy, timerQueries bool) driver.GPUFeatures {
 	bcAll := e.compS3TC && e.compS3TCSRGB && e.compBPTC
 	f := driver.GPUFeatures{
-		IndirectFirstInstance:  true, // its arguments are read on the CPU
+		IndirectFirstInstance: true, // its arguments are read on the CPU
+		// WebGL 2 targets GLSL ES 3.00, which has no precise qualifier; PreciseMath stays false.
 		StorageBuffers:         false,
 		Compute:                false,
 		MSAA4x:                 true,

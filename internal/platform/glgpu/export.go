@@ -83,6 +83,9 @@ type TimerAPI = glTimerAPI
 // ProgramBinaryAPI is optionally implemented by API providers supporting program binary caching.
 type ProgramBinaryAPI = glProgramBinaryAPI
 
+// PreciseMathAPI is optionally implemented by API providers reporting a gpu_shader5 extension enabling GLSL's precise qualifier before OpenGL 4.0 or OpenGL ES 3.2.
+type PreciseMathAPI = glPreciseMathAPI
+
 // ExternalImporter is optionally implemented by EGL hosts supporting DMA-BUF texture imports.
 type ExternalImporter = glExternalImporter
 

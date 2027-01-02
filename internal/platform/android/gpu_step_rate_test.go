@@ -23,7 +23,7 @@ func TestGPUInstanceStepRate(t *testing.T) {
 		if err := writeGPUResourceOp(w, &driver.GPUResourceOp{Kind: driver.GPUOpCreatePipeline, ID: 1, Pipeline: &driver.GPUPipelineDesc{
 			Vertex: stage, Fragment: fragment,
 			VertexBuffers: []driver.GPUVertexBufferLayout{{Stride: 0x5e, StepMode: driver.GPUStepInstance, StepRate: rate}},
-		}}, 0); err != nil {
+		}}, 0, gpuPreciseNone); err != nil {
 			t.Fatal(err)
 		}
 		return w.buf
@@ -37,10 +37,23 @@ func TestGPUInstanceStepRate(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		tail    []byte
-		want    bool
-		samples int
-	}{{nil, false, 1}, {[]byte{0}, false, 1}, {[]byte{1}, true, 1}, {[]byte{1, 1}, true, 1}, {[]byte{1, 4}, true, 4}} {
+		tail        []byte
+		want        bool
+		wantPrecise bool
+		wantMode    gpuPreciseMode
+		samples     int
+	}{
+		{nil, false, false, gpuPreciseNone, 1},
+		{[]byte{0}, false, false, gpuPreciseNone, 1},
+		{[]byte{1}, true, false, gpuPreciseNone, 1},
+		{[]byte{1, 1}, true, false, gpuPreciseNone, 1},
+		{[]byte{1, 4}, true, false, gpuPreciseNone, 4},
+		{[]byte{1 | gpuCapPreciseES320, 1}, true, true, gpuPreciseES320, 1},
+		{[]byte{1 | gpuCapPreciseEXT5, 4}, true, true, gpuPreciseEXTShader5, 4},
+		{[]byte{1 | gpuCapPreciseOES5, 1}, true, true, gpuPreciseOESShader5, 1},
+		// ES 3.2 takes precedence over shader5 extensions when both bits are set.
+		{[]byte{1 | gpuCapPreciseES320 | gpuCapPreciseEXT5, 4}, true, true, gpuPreciseES320, 4},
+	} {
 		// A ready event of a runtime that reports everything up to its float formats, then tc.tail.
 		w := &writer{}
 		w.u32(7)
@@ -57,9 +70,11 @@ func TestGPUInstanceStepRate(t *testing.T) {
 		w.str("")
 		w.buf = append(w.buf, make([]byte, 1+8+5*4+4+1)...) // more features, the compute limits, color attachments and float formats
 		w.buf = append(w.buf, tc.tail...)
-		_, ev := readGPUEvent(&reader{buf: w.buf}, 0)
-		if ge := ev.Data.(*driver.GPUEvent); ge.Features.InstanceStepRate != tc.want || ge.SurfaceSamples != tc.samples {
-			t.Errorf("InstanceStepRate %t and SurfaceSamples %d after %v, want %t and %d", ge.Features.InstanceStepRate, ge.SurfaceSamples, tc.tail, tc.want, tc.samples)
+		_, ev, mode := readGPUEventWithPrecise(&reader{buf: w.buf}, 0)
+		if ge := ev.Data.(*driver.GPUEvent); ge.Features.InstanceStepRate != tc.want || ge.Features.PreciseMath != tc.wantPrecise || mode != tc.wantMode || ge.SurfaceSamples != tc.samples {
+			t.Errorf("after %v: InstanceStepRate=%t PreciseMath=%t mode=%d samples=%d, want %t %t %d %d",
+				tc.tail, ge.Features.InstanceStepRate, ge.Features.PreciseMath, mode, ge.SurfaceSamples,
+				tc.want, tc.wantPrecise, tc.wantMode, tc.samples)
 		}
 	}
 }

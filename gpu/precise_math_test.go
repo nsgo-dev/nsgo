@@ -151,6 +151,9 @@ func runPreciseMathCompute(t *testing.T, ct computeTarget, mod *gpu.ShaderModule
 func TestComputePreciseMathNaNInfAndFMA(t *testing.T) {
 	mod := gpu.MustCompileWGSL(preciseMathComputeWGSL)
 	forEachComputeTarget(t, 1, 1, func(t *testing.T, ct computeTarget) {
+		if !ct.dev.Features().PreciseMath {
+			t.Errorf("%s: Features().PreciseMath = false, want true", ct.name)
+		}
 		// Create a fast-math pipeline first from the exact same shader module to ensure
 		// backend library caches do not leak the fast-math library into the precise-math pipeline.
 		fastPipe, fastGot := runPreciseMathCompute(t, ct, mod, false)

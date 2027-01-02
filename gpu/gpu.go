@@ -824,8 +824,10 @@ type PipelineDesc struct {
 	//
 	//   - Metal, Direct3D 11 and the software renderer do both.
 	//   - Vulkan, which runs compute only, does both on a device that can preserve them (shaderSignedZeroInfNanPreserveFloat32); on others it only stops contraction, so inf - inf may be 0.
-	//   - OpenGL 4.3 and later only stops contraction, as GLSL does not require NaNs to be kept.
-	//   - Earlier OpenGL, OpenGL ES, WebGL 2 and WebGPU ignore it.
+	//   - OpenGL 4.0 and later (or 3.3 with GL_ARB_gpu_shader5) and OpenGL ES 3.2 and later (or 3.1 with GL_EXT_gpu_shader5 or GL_OES_gpu_shader5) only stop contraction, as GLSL does not require NaNs to be kept.
+	//   - Earlier OpenGL, OpenGL ES 3.0, OpenGL ES 3.1 without GL_EXT_gpu_shader5 or GL_OES_gpu_shader5, WebGL 2 and WebGPU ignore it.
+	//
+	// Features.PreciseMath reports whether the active device acts on this field.
 	PreciseMath bool
 	Retained    bool // opt in to automatic recreation after device loss
 }
@@ -839,8 +841,10 @@ type ComputePipelineDesc struct {
 	//
 	//   - Metal, Direct3D 11 and the software renderer do both.
 	//   - Vulkan, which runs compute only, does both on a device that can preserve them (shaderSignedZeroInfNanPreserveFloat32); on others it only stops contraction, so inf - inf may be 0.
-	//   - OpenGL 4.3 and later only stops contraction, as GLSL does not require NaNs to be kept.
-	//   - Earlier OpenGL, OpenGL ES, WebGL 2 and WebGPU ignore it.
+	//   - OpenGL 4.0 and later (or 3.3 with GL_ARB_gpu_shader5) and OpenGL ES 3.2 and later (or 3.1 with GL_EXT_gpu_shader5 or GL_OES_gpu_shader5) only stop contraction, as GLSL does not require NaNs to be kept.
+	//   - Earlier OpenGL, OpenGL ES 3.0, OpenGL ES 3.1 without GL_EXT_gpu_shader5 or GL_OES_gpu_shader5, WebGL 2 and WebGPU ignore it.
+	//
+	// Features.PreciseMath reports whether the active device acts on this field.
 	PreciseMath bool
 	Retained    bool // opt in to automatic recreation after device loss
 }
@@ -1089,6 +1093,8 @@ type Features struct {
 	PresentImmediate bool
 	// IndirectFirstInstance reports that DrawIndirect and DrawIndexedIndirect start at the first instance in their arguments. Where it is false, those arguments need a firstInstance of 0: a WebGPU without the indirect-first-instance feature draws nothing with another, and on Android, OpenGL ES without GL_EXT_base_instance and OpenGL before 4.2 what it draws is undefined. No error reports it, because only the GPU knows the arguments.
 	IndirectFirstInstance bool
+	// PreciseMath reports whether setting PreciseMath on a PipelineDesc or ComputePipelineDesc has an effect on this device. Where it is true, the backend at least stops multiply-add contraction (Metal, Direct3D 11, the software renderer, and Vulkan devices with shaderSignedZeroInfNanPreserveFloat32 also preserve NaNs and infinities; OpenGL, OpenGL ES, and other Vulkan devices only stop contraction). Where it is false (OpenGL before 4.0 without GL_ARB_gpu_shader5, OpenGL ES 3.0, OpenGL ES 3.1 without GL_EXT_gpu_shader5 or GL_OES_gpu_shader5, WebGL 2, and WebGPU), PreciseMath is ignored.
+	PreciseMath bool
 }
 
 // PresentMode is how a gpu.View's frames reach the display, which Device.SetPresentMode chooses: a VSync setting trades tearing for latency, and a benchmark wants frames the display does not cap.
@@ -1226,6 +1232,7 @@ func featuresFromDriver(f driver.GPUFeatures) Features {
 		PresentMailbox:         f.PresentMailbox,
 		PresentImmediate:       f.PresentImmediate,
 		IndirectFirstInstance:  f.IndirectFirstInstance,
+		PreciseMath:            f.PreciseMath,
 	}
 }
 

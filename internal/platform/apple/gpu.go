@@ -563,6 +563,7 @@ func (r *gpuRender) readyEvent(width, height int) *driver.GPUEvent {
 	bc, etc2, astc := metalCompressionFeaturesFor(dev)
 	ev.Features = driver.GPUFeatures{
 		IndirectFirstInstance:  true,
+		PreciseMath:            true,
 		StorageBuffers:         true,
 		StorageTextures:        true,
 		StorageSubresources:    true,

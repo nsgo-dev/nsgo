@@ -80,6 +80,33 @@ func TestIndirectFirstInstance(t *testing.T) {
 	}
 }
 
+func TestPreciseMath(t *testing.T) {
+	for _, tc := range []struct {
+		ext          string
+		major, minor int32
+		es, want     bool
+	}{
+		{major: 3, minor: 3},
+		{major: 3, minor: 3, ext: "GL_ARB_gpu_shader5", want: true},
+		{major: 4, minor: 0, want: true},
+		{major: 4, minor: 3, want: true},
+		{major: 3, minor: 0, es: true},
+		{major: 3, minor: 0, es: true, ext: "GL_EXT_gpu_shader5"},
+		{major: 3, minor: 1, es: true},
+		{major: 3, minor: 1, es: true, ext: "GL_EXT_gpu_shader5", want: true},
+		{major: 3, minor: 1, es: true, ext: "GL_OES_gpu_shader5", want: true},
+		{major: 3, minor: 2, es: true, want: true},
+	} {
+		var exts map[string]bool
+		if tc.ext != "" {
+			exts = map[string]bool{tc.ext: true}
+		}
+		if got := PreciseMath(exts, tc.major, tc.minor, tc.es); got != tc.want {
+			t.Errorf("%+v: got %t, want %t", tc, got, tc.want)
+		}
+	}
+}
+
 // nsgotest.NoGPUCompute shows an app what an OpenGL ES 3.0 context without extensions does, but for what WebGL 2 lacks.
 func TestES3WithoutExtensionsIsTheTestedBaseline(t *testing.T) {
 	want := driver.BaselineGLES3GPUFeatures()
@@ -88,6 +115,9 @@ func TestES3WithoutExtensionsIsTheTestedBaseline(t *testing.T) {
 	}
 	if got := IndirectFirstInstance(nil, 3, 0, true); got != want.IndirectFirstInstance {
 		t.Errorf("IndirectFirstInstance = %t, want %t", got, want.IndirectFirstInstance)
+	}
+	if got := PreciseMath(nil, 3, 0, true); got != want.PreciseMath {
+		t.Errorf("PreciseMath = %t, want %t", got, want.PreciseMath)
 	}
 	// ETC2 is core here, but an extension of WebGL 2.
 	if bc, etc2, astc, formats := ProbeCompressionFeatures(nil, 3, 0, true); bc || !etc2 || astc || len(formats) != 0 {

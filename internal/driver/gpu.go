@@ -887,6 +887,8 @@ type GPUFeatures struct {
 	PresentImmediate bool
 	// IndirectFirstInstance reports that indirect draws start at the first instance in their arguments.
 	IndirectFirstInstance bool
+	// PreciseMath reports whether setting PreciseMath on a pipeline has an effect on this device (at least stopping multiply-add contraction).
+	PreciseMath bool
 }
 
 // GPUFormatUsage is a set of the ways a device uses textures of a format.
@@ -963,6 +965,7 @@ func DefaultSoftwareGPUFeatures() GPUFeatures {
 		Texture3D:              true,
 		RayQuery:               true,
 		IndirectFirstInstance:  true,
+		PreciseMath:            true,
 	}
 }
 

@@ -850,6 +850,13 @@ func (g *wglGL) extensions() map[string]bool {
 	return exts
 }
 
+func (g *wglGL) PreciseMathExtension() string {
+	if g.extensions()["GL_ARB_gpu_shader5"] {
+		return "GL_ARB_gpu_shader5"
+	}
+	return ""
+}
+
 // --- glgpu.TimerAPI ---
 
 func (g *wglGL) SupportsTimerQueries() (supported, hasDisjoint bool) {
@@ -1157,9 +1164,11 @@ func (r *wglRunner) start() error {
 	}
 	major := api.GetIntegerv(glgpu.GLMajorVersion)
 	minor := api.GetIntegerv(glgpu.GLMinorVersion)
-	bc, etc2, astc, compFormats := glgpu.ProbeCompressionFeatures(api.extensions(), major, minor, false)
+	exts := api.extensions()
+	bc, etc2, astc, compFormats := glgpu.ProbeCompressionFeatures(exts, major, minor, false)
 	feat := driver.GPUFeatures{
-		IndirectFirstInstance:  glgpu.IndirectFirstInstance(api.extensions(), major, minor, false),
+		IndirectFirstInstance:  glgpu.IndirectFirstInstance(exts, major, minor, false),
+		PreciseMath:            glgpu.PreciseMath(exts, major, minor, false),
 		MSAA4x:                 glgpu.SupportsMSAA4x(api),
 		Depth32Float:           true,
 		Texture3D:              true,
@@ -1168,7 +1177,7 @@ func (r *wglRunner) start() error {
 		TextureCompressionETC2: etc2,
 		TextureCompressionASTC: astc,
 		CompressedFormats:      compFormats,
-		FormatUsages:           glgpu.FormatUsages(api.extensions(), major, minor, false),
+		FormatUsages:           glgpu.FormatUsages(exts, major, minor, false),
 	}
 	cu := cuda.ForCurrentGL()
 	feat.ImportCUDA = cu != nil

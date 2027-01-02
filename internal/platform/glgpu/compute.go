@@ -179,6 +179,24 @@ func (c *glGPUContext) flushComputeDispatchBarrier() {
 	c.computeDirty = false
 }
 
+func (c *glGPUContext) computePipelineConfig(wantPrecise bool) (glsl.GLSLVersion, glsl.PipelineOptions, string) {
+	if c.es {
+		if wantPrecise {
+			if c.glMajor > 3 || (c.glMajor == 3 && c.glMinor >= 2) {
+				return glsl.GLSLVersionES320, glsl.PipelineOptions{PreciseMath: true}, "gles320_precise_compute_progbin"
+			}
+			if c.preciseExt == "GL_EXT_gpu_shader5" || c.preciseExt == "GL_OES_gpu_shader5" {
+				return glsl.GLSLVersionES310, glsl.PipelineOptions{PreciseMath: true, PreciseExtension: c.preciseExt}, "gles310_precise_compute_progbin"
+			}
+		}
+		return glsl.GLSLVersionES310, glsl.PipelineOptions{}, "gles310_compute_progbin"
+	}
+	if wantPrecise {
+		return glsl.GLSLVersion430, glsl.PipelineOptions{PreciseMath: true}, "gl430_precise_compute_progbin"
+	}
+	return glsl.GLSLVersion430, glsl.PipelineOptions{}, "gl430_compute_progbin"
+}
+
 func (c *glGPUContext) createComputePipeline(id driver.GPUID, desc *driver.GPUComputePipelineDesc) *glGPUError {
 	if !c.features.Compute || c.compute == nil {
 		return &glGPUError{code: driver.GPUErrorUnsupported, message: "compute pipelines require OpenGL 4.3 or OpenGL ES 3.1"}
@@ -186,18 +204,13 @@ func (c *glGPUContext) createComputePipeline(id driver.GPUID, desc *driver.GPUCo
 	if desc == nil || desc.Compute.IR == nil || desc.Compute.IR.ComputeFunc.Block == nil {
 		return &glGPUError{code: driver.GPUErrorInvalidDescriptor, message: "compute pipeline missing compute shader IR"}
 	}
-	ver := glsl.GLSLVersion430
-	binBackend := "gl430_compute_progbin"
-	if c.es {
-		ver = glsl.GLSLVersionES310
-		binBackend = "gles310_compute_progbin"
-	}
+	ver, opts, binBackend := c.computePipelineConfig(desc.PreciseMath)
 	var (
 		compiled glsl.PipelineSource
 		err      error
 	)
-	if desc.PreciseMath && ver == glsl.GLSLVersion430 {
-		compiled, err = glsl.CompilePipelineWithOptions(desc.Compute.IR, ver, glsl.PipelineOptions{PreciseMath: true})
+	if opts.PreciseMath {
+		compiled, err = glsl.CompilePipelineWithOptions(desc.Compute.IR, ver, opts)
 	} else {
 		compiled, err = glslCompilePipeline(desc.Compute.IR, ver)
 	}

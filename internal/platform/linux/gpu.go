@@ -704,6 +704,23 @@ func (e epoxyGL) GetError() uint32 { return glGetError() }
 // SupportsBaseInstance reports whether an OpenGL ES context's indirect draws take a first instance.
 func (e epoxyGL) SupportsBaseInstance() bool { return e.hasExtension("GL_EXT_base_instance") }
 
+// PreciseMathExtension reports the gpu_shader5 extension enabling GLSL's precise qualifier on contexts before OpenGL 4.0 or OpenGL ES 3.2.
+func (e epoxyGL) PreciseMathExtension() string {
+	if e.es {
+		if e.hasExtension("GL_EXT_gpu_shader5") {
+			return "GL_EXT_gpu_shader5"
+		}
+		if e.hasExtension("GL_OES_gpu_shader5") {
+			return "GL_OES_gpu_shader5"
+		}
+		return ""
+	}
+	if e.hasExtension("GL_ARB_gpu_shader5") {
+		return "GL_ARB_gpu_shader5"
+	}
+	return ""
+}
+
 func (e epoxyGL) hasExtension(name string) bool {
 	if glGetStringi == nil {
 		return false
@@ -1181,8 +1198,12 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 	}
 	bc, etc2, astc, compFormats := probeGLCompressionFeatures(api, es)
 	msaa4x := hasGLRenderbufferFuncs() && glgpu.SupportsMSAA4x(api)
+	exts := glExtensions(api)
+	major := api.GetIntegerv(glgpu.GLMajorVersion)
+	minor := api.GetIntegerv(glgpu.GLMinorVersion)
 	feat := driver.GPUFeatures{
-		IndirectFirstInstance:  glgpu.IndirectFirstInstance(glExtensions(api), api.GetIntegerv(glgpu.GLMajorVersion), api.GetIntegerv(glgpu.GLMinorVersion), es),
+		IndirectFirstInstance:  glgpu.IndirectFirstInstance(exts, major, minor, es),
+		PreciseMath:            glgpu.PreciseMath(exts, major, minor, es),
 		MSAA4x:                 msaa4x,
 		Depth32Float:           true,
 		Texture3D:              true,
@@ -1191,7 +1212,7 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 		TextureCompressionETC2: etc2,
 		TextureCompressionASTC: astc,
 		CompressedFormats:      compFormats,
-		FormatUsages:           glgpu.FormatUsages(glExtensions(api), api.GetIntegerv(glgpu.GLMajorVersion), api.GetIntegerv(glgpu.GLMinorVersion), es),
+		FormatUsages:           glgpu.FormatUsages(exts, major, minor, es),
 	}
 	importer := newEGLImporter()
 	feat.ImportDMABuf = importer != nil

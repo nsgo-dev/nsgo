@@ -151,6 +151,204 @@ fn main() {
 	}
 }
 
+func TestCompilePipelinePreciseMathAcrossVersions(t *testing.T) {
+	const renderSrc = `
+struct Params {
+	zero: u32,
+	pad0: u32,
+	pad1: u32,
+	pad2: u32,
+}
+
+struct VSOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) @interpolate(flat) val: vec4<f32>,
+}
+
+@group(0) @binding(0) var<uniform> params: Params;
+
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> VSOut {
+	var out: VSOut;
+	let a = bitcast<f32>(0x3f800001u + params.zero);
+	let c = bitcast<f32>(0x3f800002u + params.zero);
+	let d = a * a - c;
+	out.pos = vec4<f32>(f32(vid), d, 0.0, 1.0);
+	out.val = vec4<f32>(d, 0.0, 0.0, 1.0);
+	return out;
+}
+
+@fragment
+fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
+	let a = bitcast<f32>(0x3f800001u + params.zero);
+	let c = bitcast<f32>(0x3f800002u + params.zero);
+	let diff = a * a - c;
+	return vec4<f32>(diff, in.val.x, 0.0, 1.0);
+}
+`
+	renderProg, err := wgsl.CompilePipeline(renderSrc)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline render: %v", err)
+	}
+	for _, tc := range []struct {
+		name        string
+		version     glsl.GLSLVersion
+		opts        glsl.PipelineOptions
+		wantHeader  string
+		wantExt     string
+		wantPrecise bool
+		wantESBase  bool
+	}{
+		{
+			name:        "GLES320Core",
+			version:     glsl.GLSLVersionES320,
+			opts:        glsl.PipelineOptions{PreciseMath: true},
+			wantHeader:  "#version 320 es\n",
+			wantPrecise: true,
+			wantESBase:  true,
+		},
+		{
+			name:        "GLES310EXTShader5",
+			version:     glsl.GLSLVersionES310,
+			opts:        glsl.PipelineOptions{PreciseMath: true, PreciseExtension: "GL_EXT_gpu_shader5"},
+			wantHeader:  "#version 310 es\n#extension GL_EXT_gpu_shader5 : require\n",
+			wantExt:     "GL_EXT_gpu_shader5",
+			wantPrecise: true,
+			wantESBase:  true,
+		},
+		{
+			name:        "GLES310OESShader5",
+			version:     glsl.GLSLVersionES310,
+			opts:        glsl.PipelineOptions{PreciseMath: true, PreciseExtension: "GL_OES_gpu_shader5"},
+			wantHeader:  "#version 310 es\n#extension GL_OES_gpu_shader5 : require\n",
+			wantExt:     "GL_OES_gpu_shader5",
+			wantPrecise: true,
+			wantESBase:  true,
+		},
+		{
+			name:        "GLES310NoExt",
+			version:     glsl.GLSLVersionES310,
+			opts:        glsl.PipelineOptions{PreciseMath: true},
+			wantHeader:  "#version 310 es\n",
+			wantPrecise: false,
+			wantESBase:  true,
+		},
+		{
+			name:        "GLES300Ignored",
+			version:     glsl.GLSLVersionES300,
+			opts:        glsl.PipelineOptions{PreciseMath: true, PreciseExtension: "GL_EXT_gpu_shader5"},
+			wantHeader:  "#version 300 es\n",
+			wantPrecise: false,
+			wantESBase:  true,
+		},
+		{
+			name:        "GL400Core",
+			version:     glsl.GLSLVersion400,
+			opts:        glsl.PipelineOptions{PreciseMath: true},
+			wantHeader:  "#version 400 core\n",
+			wantPrecise: true,
+		},
+		{
+			name:        "GL330ARBShader5",
+			version:     glsl.GLSLVersionDefault,
+			opts:        glsl.PipelineOptions{PreciseMath: true, PreciseExtension: "GL_ARB_gpu_shader5"},
+			wantHeader:  "#version 330 core\n#extension GL_ARB_gpu_shader5 : require\n",
+			wantExt:     "GL_ARB_gpu_shader5",
+			wantPrecise: true,
+		},
+		{
+			name:        "GL330NoExt",
+			version:     glsl.GLSLVersionDefault,
+			opts:        glsl.PipelineOptions{PreciseMath: true},
+			wantHeader:  "#version 330 core\n",
+			wantPrecise: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := glsl.CompilePipelineWithOptions(renderProg.IR, tc.version, tc.opts)
+			if err != nil {
+				t.Fatalf("CompilePipelineWithOptions: %v", err)
+			}
+			for _, stage := range []struct {
+				name, src string
+			}{
+				{"vertex", out.VertexSource},
+				{"fragment", out.FragmentSource},
+			} {
+				if !strings.HasPrefix(stage.src, tc.wantHeader) {
+					t.Errorf("%s missing header %q:\n%s", stage.name, tc.wantHeader, stage.src)
+				}
+				if tc.wantExt == "" && strings.Contains(stage.src, "#extension ") {
+					t.Errorf("%s unexpected #extension directive:\n%s", stage.name, stage.src)
+				}
+				if got := strings.Contains(stage.src, "precise "); got != tc.wantPrecise {
+					t.Errorf("%s precise present = %t, want %t:\n%s", stage.name, got, tc.wantPrecise, stage.src)
+				}
+			}
+			if tc.wantPrecise {
+				if !strings.Contains(out.VertexSource, "precise gl_Position;") {
+					t.Errorf("vertex missing precise gl_Position:\n%s", out.VertexSource)
+				}
+				if !strings.Contains(out.VertexSource, "precise flat out vec4 v0;") {
+					t.Errorf("vertex missing precise flat out varying:\n%s", out.VertexSource)
+				}
+				if !strings.Contains(out.FragmentSource, "precise layout(location = 0) out vec4 fragColor;") {
+					t.Errorf("fragment missing precise layout(location = 0) out:\n%s", out.FragmentSource)
+				}
+				// Fragment input varyings must never be qualified with precise.
+				if strings.Contains(out.FragmentSource, "precise flat in") || strings.Contains(out.FragmentSource, "precise in ") {
+					t.Errorf("fragment input must not be qualified precise:\n%s", out.FragmentSource)
+				}
+			}
+			if tc.wantESBase && !strings.Contains(out.VertexSource, "nsgo_base.x") {
+				t.Errorf("ES vertex shader missing nsgo_base.x for vertex_index:\n%s", out.VertexSource)
+			}
+		})
+	}
+
+	// Compute shaders support precise on GLSL ES 3.20 and GLSL ES 3.10 + EXT/OES_gpu_shader5, and reject GLSL 4.00.
+	const compSrc = `
+@group(0) @binding(0) var<storage, read_write> out: array<f32>;
+
+@compute @workgroup_size(1)
+fn main() {
+	let a = out[0];
+	let diff = a * a - out[1];
+	out[0] = diff;
+}
+`
+	compProg, err := wgsl.CompilePipeline(compSrc)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline compute: %v", err)
+	}
+	if _, err := glsl.CompilePipelineWithOptions(compProg.IR, glsl.GLSLVersion400, glsl.PipelineOptions{PreciseMath: true}); err == nil {
+		t.Fatal("expected GLSL 4.00 compute shader to fail")
+	}
+	for _, tc := range []struct {
+		name       string
+		version    glsl.GLSLVersion
+		opts       glsl.PipelineOptions
+		wantHeader string
+	}{
+		{"GLES320Compute", glsl.GLSLVersionES320, glsl.PipelineOptions{PreciseMath: true}, "#version 320 es\n"},
+		{"GLES310EXTCompute", glsl.GLSLVersionES310, glsl.PipelineOptions{PreciseMath: true, PreciseExtension: "GL_EXT_gpu_shader5"}, "#version 310 es\n#extension GL_EXT_gpu_shader5 : require\n"},
+		{"GLES310OESCompute", glsl.GLSLVersionES310, glsl.PipelineOptions{PreciseMath: true, PreciseExtension: "GL_OES_gpu_shader5"}, "#version 310 es\n#extension GL_OES_gpu_shader5 : require\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := glsl.CompilePipelineWithOptions(compProg.IR, tc.version, tc.opts)
+			if err != nil {
+				t.Fatalf("CompilePipelineWithOptions: %v", err)
+			}
+			if !strings.HasPrefix(out.ComputeSource, tc.wantHeader) {
+				t.Errorf("compute missing header %q:\n%s", tc.wantHeader, out.ComputeSource)
+			}
+			if !strings.Contains(out.ComputeSource, "precise float ") {
+				t.Errorf("compute missing precise qualifier:\n%s", out.ComputeSource)
+			}
+		})
+	}
+}
+
 func TestCompilePipelineNoReservedDoubleUnderscore(t *testing.T) {
 	const src = `
 @group(0) @binding(0) var<storage, read_write> out: array<atomic<u32>>;

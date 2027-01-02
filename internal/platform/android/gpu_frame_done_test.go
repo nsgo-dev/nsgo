@@ -197,3 +197,67 @@ func TestSubmitGPUForgetsDrawBases(t *testing.T) {
 		t.Error("a closed surface's view is still kept")
 	}
 }
+
+func TestSurfaceSubmitGPUPreciseMathFollowsDeviceReady(t *testing.T) {
+	prog, err := wgsl.CompilePipeline(`
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(f32(i), 0.0, 0.0, 1.0);
+}
+@fragment
+fn fs() -> @location(0) vec4<f32> {
+	let a = 1.0;
+	return vec4<f32>(a, 0.0, 0.0, 1.0);
+}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pipe := &gpuFramePipe{}
+	s := pipe.surface(supportedProtocolFeatures)
+
+	readyEvent := func(flags byte) *reader {
+		var w writer
+		w.u32(0)
+		w.u32(7)
+		w.byte(byte(driver.GPUEventDeviceReady))
+		w.u32(1)
+		w.u32(16)
+		w.u32(16)
+		w.byte(byte(driver.GPUFormatRGBA8Unorm))
+		for _, n := range []int{4, 8, 8, 4, 4, 4, 4, 1, 4} {
+			w.buf = append(w.buf, make([]byte, n)...)
+		}
+		w.str("")
+		w.str("")
+		w.buf = append(w.buf, make([]byte, 1+8+5*4+4+1)...)
+		w.byte(flags)
+		w.byte(1)
+		return &reader{buf: w.buf}
+	}
+
+	s.gpuEvent(readyEvent(gpuCapStepInstanceRate | gpuCapPreciseES320))
+	s.SubmitGPU(driver.GPUFrame{
+		SurfaceID:  0,
+		ViewID:     7,
+		Generation: 1,
+		Ops: []driver.GPUResourceOp{{
+			Kind: driver.GPUOpCreatePipeline,
+			ID:   1,
+			Pipeline: &driver.GPUPipelineDesc{
+				Vertex:      driver.GPUShaderStage{IR: prog.IR, EntryPoint: "vs"},
+				Fragment:    driver.GPUShaderStage{IR: prog.IR, EntryPoint: "fs"},
+				PreciseMath: true,
+			},
+		}},
+	})
+	if len(pipe.frames) != 1 || !bytes.Contains(pipe.frames[0], []byte("#version 320 es\n")) || !bytes.Contains(pipe.frames[0], []byte("precise ")) {
+		t.Fatalf("expected #version 320 es with precise qualifier in encoded frame")
+	}
+
+	// Deleting the view forgets its precise mode so a new view defaults to ES 3.00 until ready.
+	s.gpuDrawBases.mounted(0, &driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemDelete, ID: 7}}})
+	if got := s.gpuDrawBases.preciseOf(0, 7); got != gpuPreciseNone {
+		t.Fatalf("preciseOf after delete = %d, want gpuPreciseNone", got)
+	}
+}

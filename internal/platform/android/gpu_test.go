@@ -1622,3 +1622,92 @@ func TestGPUReadyOnES3IsTheTestedBaseline(t *testing.T) {
 		t.Errorf("limits = %+v\nwant %+v; change driver.BaselineGLES3GPULimits with the backend", got.Limits, wantLimits)
 	}
 }
+
+func TestAndroidCompileGPUPipelinePreciseMath(t *testing.T) {
+	renderProg, err := wgsl.CompilePipeline(`
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(f32(vid), 0.0, 0.0, 1.0);
+}
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	let a = 1.0 + 1e-7;
+	let d = a * a - 1.0;
+	return vec4<f32>(d, 0.0, 0.0, 1.0);
+}
+`)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline render: %v", err)
+	}
+	compProg, err := wgsl.CompilePipeline(`
+@group(0) @binding(0) var<storage, read_write> out: array<f32>;
+@compute @workgroup_size(1)
+fn main() {
+	let a = out[0];
+	let d = a * a - out[1];
+	out[0] = d;
+}
+`)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline compute: %v", err)
+	}
+
+	fastRender, err := compileGPUPipeline(&driver.GPUPipelineDesc{
+		Vertex:   driver.GPUShaderStage{IR: renderProg.IR, EntryPoint: "vs_main"},
+		Fragment: driver.GPUShaderStage{IR: renderProg.IR, EntryPoint: "fs_main"},
+	})
+	if err != nil {
+		t.Fatalf("compileGPUPipeline fast: %v", err)
+	}
+	fastArt := &driver.GPUPipelineArtifacts{
+		GLESVertexSource:   fastRender.VertexSource,
+		GLESFragmentSource: fastRender.FragmentSource,
+	}
+
+	for _, tc := range []struct {
+		name              string
+		mode              gpuPreciseMode
+		wantRenderHeader  string
+		wantComputeHeader string
+		wantPrecise       bool
+	}{
+		{"ES30", gpuPreciseNone, "#version 300 es\n", "#version 310 es\n", false},
+		{"ES32", gpuPreciseES320, "#version 320 es\n", "#version 320 es\n", true},
+		{"ES31_EXT", gpuPreciseEXTShader5, "#version 310 es\n#extension GL_EXT_gpu_shader5 : require\n", "#version 310 es\n#extension GL_EXT_gpu_shader5 : require\n", true},
+		{"ES31_OES", gpuPreciseOESShader5, "#version 310 es\n#extension GL_OES_gpu_shader5 : require\n", "#version 310 es\n#extension GL_OES_gpu_shader5 : require\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Render pipeline with PreciseMath must bypass fast-math CachedArtifacts when precise is supported.
+			rSrc, err := compileGPUPipelineWithPrecise(&driver.GPUPipelineDesc{
+				Vertex:          driver.GPUShaderStage{IR: renderProg.IR, EntryPoint: "vs_main"},
+				Fragment:        driver.GPUShaderStage{IR: renderProg.IR, EntryPoint: "fs_main"},
+				PreciseMath:     true,
+				CachedArtifacts: fastArt,
+			}, tc.mode)
+			if err != nil {
+				t.Fatalf("compileGPUPipelineWithPrecise: %v", err)
+			}
+			if !strings.HasPrefix(rSrc.VertexSource, tc.wantRenderHeader) || !strings.HasPrefix(rSrc.FragmentSource, tc.wantRenderHeader) {
+				t.Errorf("render header mismatch, want %q:\nVS:\n%s\nFS:\n%s", tc.wantRenderHeader, rSrc.VertexSource, rSrc.FragmentSource)
+			}
+			if got := strings.Contains(rSrc.FragmentSource, "precise "); got != tc.wantPrecise {
+				t.Errorf("render precise present = %t, want %t:\n%s", got, tc.wantPrecise, rSrc.FragmentSource)
+			}
+
+			// Compute pipeline with PreciseMath.
+			cSrc, err := compileGPUComputePipelineWithPrecise(&driver.GPUComputePipelineDesc{
+				Compute:     driver.GPUShaderStage{IR: compProg.IR, EntryPoint: "main"},
+				PreciseMath: true,
+			}, tc.mode)
+			if err != nil {
+				t.Fatalf("compileGPUComputePipelineWithPrecise: %v", err)
+			}
+			if !strings.HasPrefix(cSrc.ComputeSource, tc.wantComputeHeader) {
+				t.Errorf("compute header mismatch, want %q:\n%s", tc.wantComputeHeader, cSrc.ComputeSource)
+			}
+			if got := strings.Contains(cSrc.ComputeSource, "precise "); got != tc.wantPrecise {
+				t.Errorf("compute precise present = %t, want %t:\n%s", got, tc.wantPrecise, cSrc.ComputeSource)
+			}
+		})
+	}
+}

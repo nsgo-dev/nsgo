@@ -43,3 +43,17 @@ func IndirectFirstInstance(exts map[string]bool, major, minor int32, es bool) bo
 	}
 	return major > 4 || major == 4 && minor >= 2 || exts["GL_ARB_base_instance"]
 }
+
+// PreciseMath reports whether a context's GLSL supports the precise qualifier (stopping FMA contraction), by its extensions and version: OpenGL 4.0+ or 3.3 with GL_ARB_gpu_shader5, and OpenGL ES 3.2+ or 3.1 with GL_EXT_gpu_shader5 or GL_OES_gpu_shader5.
+func PreciseMath(exts map[string]bool, major, minor int32, es bool) bool {
+	if es {
+		if major > 3 || (major == 3 && minor >= 2) {
+			return true
+		}
+		return major == 3 && minor >= 1 && (exts["GL_EXT_gpu_shader5"] || exts["GL_OES_gpu_shader5"])
+	}
+	if major >= 4 {
+		return true
+	}
+	return major == 3 && minor >= 3 && exts["GL_ARB_gpu_shader5"]
+}

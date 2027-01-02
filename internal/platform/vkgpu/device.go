@@ -760,6 +760,7 @@ func (h *Headless) buildReadyEvent(cfg driver.GPUViewConfig) *driver.GPUEvent {
 	software := isSoftwareVulkanDevice(h.props.deviceType, name)
 	feat := driver.GPUFeatures{
 		ComputeOnly:            true,
+		PreciseMath:            true,
 		StorageBuffers:         true,
 		StorageTextures:        true,
 		StorageSubresources:    true,

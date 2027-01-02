@@ -63,6 +63,8 @@ const (
 	GLSLVersionES300
 	GLSLVersion430
 	GLSLVersionES310
+	GLSLVersion400
+	GLSLVersionES320
 )
 
 // utilFunctions contains GLSL utility functions for old GLSL versions.

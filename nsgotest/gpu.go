@@ -60,6 +60,7 @@ type GPUFeatures struct {
 	PresentMailbox         bool
 	PresentImmediate       bool
 	IndirectFirstInstance  bool
+	PreciseMath            bool
 }
 
 // EditGPUFeatures has edit change the features GPU views report and have in headless tests, such as turning ExtendedFormats off to test an app's fallback for it with compute left on. It starts from every feature of the software GPU, or from NoGPUCompute's, wherever that stands among the options; several edits run in order. What no device has without another feature goes with it: Compute without StorageBuffers, StorageTextures and RayQuery without Compute, StorageSubresources without StorageTextures, and RayQueryHardware without RayQuery. Start fails the test when edit turns on what the software GPU cannot do: ComputeOnly, the imports and the present modes. Under nsgo test -target the device's features stay.

@@ -859,6 +859,9 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 | (exts != null && exts.contains("GL_EXT_float_blend") ? 4 : 0)
                 | 8
                 | (exts != null && exts.contains("GL_EXT_texture_norm16") ? 16 : 0);
+        int preciseCaps = (es32 ? 2 : 0)
+                | (es31 && hasExtension(exts, "GL_EXT_gpu_shader5") ? 4 : 0)
+                | (es31 && hasExtension(exts, "GL_OES_gpu_shader5") ? 8 : 0);
         surfaceSamples = msaa4x && requestedSampleCount == 4 && ensureMsaa() && presentsMsaa() ? 4 : 1;
         if (surfaceSamples == 1) releaseMsaa();
         emitDeviceReady(generation, width, height, FORMAT_RGBA8_UNORM,
@@ -866,7 +869,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 computeSupported, computeSupported, msaa4x, true, anisotropySupported, true,
                 glVendor, glRenderer, compETC2, compASTC, compBC, compRGTC,
                 storageTextures, storageSubresources, maxSSBO, wgSizeX, wgSizeY, wgSizeZ, wgInvocations, wgCount,
-                maxColorAttachments, floatCaps, surfaceSamples);
+                maxColorAttachments, floatCaps, preciseCaps, surfaceSamples);
     }
 
     @Override
@@ -2295,10 +2298,14 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         if (outOfMemory) return;
 
         if (fragSrc.isEmpty()) {
-            // Depth-only pass needs a minimal valid ES 3.00/3.10 fragment shader matching vertex version.
-            fragSrc = vertSrc.startsWith("#version 310 es")
-                    ? "#version 310 es\nprecision highp float;\nvoid main() {}\n"
-                    : "#version 300 es\nprecision highp float;\nvoid main() {}\n";
+            // Depth-only pass needs a minimal valid ES 3.00/3.10/3.20 fragment shader matching vertex version.
+            if (vertSrc.startsWith("#version 320 es")) {
+                fragSrc = "#version 320 es\nprecision highp float;\nvoid main() {}\n";
+            } else if (vertSrc.startsWith("#version 310 es")) {
+                fragSrc = "#version 310 es\nprecision highp float;\nvoid main() {}\n";
+            } else {
+                fragSrc = "#version 300 es\nprecision highp float;\nvoid main() {}\n";
+            }
         }
         StringBuilder errLog = new StringBuilder();
         int vs = compileShader(GLES30.GL_VERTEX_SHADER, vertSrc, errLog);
@@ -3578,12 +3585,28 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
 
     // --- Event emission back to Go (Protocol.GPU_EVENT) ---
 
+    private static boolean hasExtension(String exts, String name) {
+        if (exts == null || exts.isEmpty()) return false;
+        int start = 0;
+        int len = exts.length();
+        int nameLen = name.length();
+        while (start < len) {
+            int sp = exts.indexOf(' ', start);
+            int end = sp < 0 ? len : sp;
+            if (end - start == nameLen && exts.regionMatches(start, name, 0, nameLen)) {
+                return true;
+            }
+            start = end + 1;
+        }
+        return false;
+    }
+
     private void emitDeviceReady(int gen, int w, int h, int surfaceFmt,
             int maxTex, int max3D, long maxBuf, long maxUbo, int maxBindGroups, int maxVBs, int maxAttrs, int uboAlign,
             boolean storageBuffers, boolean compute, boolean msaa4x, boolean depth32f, boolean aniso, boolean texture3D,
             String vendor, String renderer, boolean compETC2, boolean compASTC, boolean compBC, boolean compRGTC,
             boolean storageTextures, boolean storageSubresources, long maxSSBO, int wgSizeX, int wgSizeY, int wgSizeZ, int wgInvocations, int wgCount,
-            int maxColorAttachments, int floatCaps, int surfaceSamples) {
+            int maxColorAttachments, int floatCaps, int preciseCaps, int surfaceSamples) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream d = new DataOutputStream(bytes);
         try {
@@ -3619,7 +3642,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             d.writeInt(wgCount);
             d.writeInt(maxColorAttachments);
             d.writeByte(floatCaps);
-            d.writeByte(1); // reads STEP_INSTANCE_RATE
+            d.writeByte(1 | preciseCaps); // bit 0: STEP_INSTANCE_RATE; bit 1: ES 3.2 precise; bit 2: EXT_gpu_shader5; bit 3: OES_gpu_shader5
             d.writeByte(surfaceSamples);
         } catch (IOException impossible) {
             throw new AssertionError(impossible);

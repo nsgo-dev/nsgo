@@ -20,6 +20,55 @@ const maxGPUChunk = 16 << 20
 // gpuStepInstanceRate is the step mode of a vertex buffer whose elements more than one instance shares; how many follows (GpuView.STEP_INSTANCE_RATE). Only a runtime whose ready event says it reads one gets any: gpu.Device refuses such a pipeline without Features.InstanceStepRate.
 const gpuStepInstanceRate byte = 2
 
+// Bits of GpuView.java's ready-event flags byte (just before surfaceSamples).
+const (
+	gpuCapStepInstanceRate byte = 1 << 0
+	gpuCapPreciseES320     byte = 1 << 1
+	gpuCapPreciseEXT5      byte = 1 << 2
+	gpuCapPreciseOES5      byte = 1 << 3
+)
+
+// gpuPreciseMode identifies how an Android GpuView's OpenGL ES context enables GLSL's precise qualifier.
+type gpuPreciseMode uint8
+
+const (
+	gpuPreciseNone gpuPreciseMode = iota
+	gpuPreciseES320
+	gpuPreciseEXTShader5
+	gpuPreciseOESShader5
+)
+
+func (m gpuPreciseMode) renderTarget(needsES31, wantPrecise bool) (glsl.GLSLVersion, glsl.PipelineOptions, string) {
+	if wantPrecise {
+		switch m {
+		case gpuPreciseES320:
+			return glsl.GLSLVersionES320, glsl.PipelineOptions{PreciseMath: true}, "GLSL ES 3.20"
+		case gpuPreciseEXTShader5:
+			return glsl.GLSLVersionES310, glsl.PipelineOptions{PreciseMath: true, PreciseExtension: "GL_EXT_gpu_shader5"}, "GLSL ES 3.10"
+		case gpuPreciseOESShader5:
+			return glsl.GLSLVersionES310, glsl.PipelineOptions{PreciseMath: true, PreciseExtension: "GL_OES_gpu_shader5"}, "GLSL ES 3.10"
+		}
+	}
+	if needsES31 {
+		return glsl.GLSLVersionES310, glsl.PipelineOptions{}, "GLSL ES 3.10"
+	}
+	return glsl.GLSLVersionES300, glsl.PipelineOptions{}, "GLSL ES 3.00"
+}
+
+func (m gpuPreciseMode) computeTarget(wantPrecise bool) (glsl.GLSLVersion, glsl.PipelineOptions, string) {
+	if wantPrecise {
+		switch m {
+		case gpuPreciseES320:
+			return glsl.GLSLVersionES320, glsl.PipelineOptions{PreciseMath: true}, "GLSL ES 3.20"
+		case gpuPreciseEXTShader5:
+			return glsl.GLSLVersionES310, glsl.PipelineOptions{PreciseMath: true, PreciseExtension: "GL_EXT_gpu_shader5"}, "GLSL ES 3.10"
+		case gpuPreciseOESShader5:
+			return glsl.GLSLVersionES310, glsl.PipelineOptions{PreciseMath: true, PreciseExtension: "GL_OES_gpu_shader5"}, "GLSL ES 3.10"
+		}
+	}
+	return glsl.GLSLVersionES310, glsl.PipelineOptions{}, "GLSL ES 3.10"
+}
+
 // maxGPUFrameBudget bounds the raw payload bytes accumulated in one GPUFrame message before flushing a preceding non-presenting batch.
 const maxGPUFrameBudget = maxMessage / 2
 
@@ -134,25 +183,32 @@ func programUsesStorage(p *shaderir.Program) bool {
 
 // compileGPUPipeline compiles a GPUPipelineDesc's shaderir stages into GLSL ES 3.00 (or ES 3.10 when storage bindings are used) vertex and fragment sources plus flattened resource binding tables for Android's GpuView.java, bypassing IR translation whenever desc.CachedArtifacts carries valid sources for the required GLSL ES version.
 func compileGPUPipeline(desc *driver.GPUPipelineDesc) (glsl.PipelineSource, error) {
+	return compileGPUPipelineWithPrecise(desc, gpuPreciseNone)
+}
+
+func compileGPUPipelineWithPrecise(desc *driver.GPUPipelineDesc, mode gpuPreciseMode) (glsl.PipelineSource, error) {
 	if desc == nil {
 		return glsl.PipelineSource{}, fmt.Errorf("android gpu: nil pipeline descriptor")
 	}
 	needsES31 := programUsesStorage(desc.Vertex.IR) || programUsesStorage(desc.Fragment.IR)
-	ver := glsl.GLSLVersionES300
-	verName := "GLSL ES 3.00"
-	if needsES31 {
-		ver = glsl.GLSLVersionES310
-		verName = "GLSL ES 3.10"
-	}
-	if compiled, ok := compiledGLESFromArtifacts(desc, ver); ok {
-		return compiled, nil
+	ver, opts, verName := mode.renderTarget(needsES31, desc.PreciseMath)
+	if !opts.PreciseMath {
+		if compiled, ok := compiledGLESFromArtifacts(desc, ver); ok {
+			return compiled, nil
+		}
 	}
 	if desc.Vertex.IR == nil {
 		return glsl.PipelineSource{}, fmt.Errorf("android gpu: pipeline missing vertex shader IR")
 	}
+	compileOne := func(ir *shaderir.Program) (glsl.PipelineSource, error) {
+		if opts.PreciseMath {
+			return glsl.CompilePipelineWithOptions(ir, ver, opts)
+		}
+		return glslCompilePipeline(ir, ver)
+	}
 	// Common case: single WGSL module containing both @vertex and @fragment.
 	if desc.Fragment.IR == nil || desc.Fragment.IR == desc.Vertex.IR {
-		src, err := glslCompilePipeline(desc.Vertex.IR, ver)
+		src, err := compileOne(desc.Vertex.IR)
 		if err != nil {
 			return glsl.PipelineSource{}, fmt.Errorf("android gpu: compile %s: %w", verName, err)
 		}
@@ -163,11 +219,11 @@ func compileGPUPipeline(desc *driver.GPUPipelineDesc) (glsl.PipelineSource, erro
 	}
 
 	// Separate vertex and fragment shaderir programs: compile each and merge their binding tables deterministically.
-	vs, err := glslCompilePipeline(desc.Vertex.IR, ver)
+	vs, err := compileOne(desc.Vertex.IR)
 	if err != nil {
 		return glsl.PipelineSource{}, fmt.Errorf("android gpu: compile vertex %s: %w", verName, err)
 	}
-	fs, err := glslCompilePipeline(desc.Fragment.IR, ver)
+	fs, err := compileOne(desc.Fragment.IR)
 	if err != nil {
 		return glsl.PipelineSource{}, fmt.Errorf("android gpu: compile fragment %s: %w", verName, err)
 	}
@@ -219,14 +275,27 @@ func compileGPUPipeline(desc *driver.GPUPipelineDesc) (glsl.PipelineSource, erro
 	return merged, nil
 }
 
-// compileGPUComputePipeline compiles a GPUComputePipelineDesc's shaderir stage into GLSL ES 3.10 compute source and resource binding tables for Android's GpuView.java.
+// compileGPUComputePipeline compiles a GPUComputePipelineDesc's shaderir stage into GLSL ES 3.10 (or ES 3.20 for PreciseMath) compute source and resource binding tables for Android's GpuView.java.
 func compileGPUComputePipeline(desc *driver.GPUComputePipelineDesc) (glsl.PipelineSource, error) {
+	return compileGPUComputePipelineWithPrecise(desc, gpuPreciseNone)
+}
+
+func compileGPUComputePipelineWithPrecise(desc *driver.GPUComputePipelineDesc, mode gpuPreciseMode) (glsl.PipelineSource, error) {
 	if desc == nil || desc.Compute.IR == nil || desc.Compute.IR.ComputeFunc.Block == nil {
 		return glsl.PipelineSource{}, fmt.Errorf("android gpu: compute pipeline missing compute shader IR")
 	}
-	src, err := glslCompilePipeline(desc.Compute.IR, glsl.GLSLVersionES310)
+	ver, opts, verName := mode.computeTarget(desc.PreciseMath)
+	var (
+		src glsl.PipelineSource
+		err error
+	)
+	if opts.PreciseMath {
+		src, err = glsl.CompilePipelineWithOptions(desc.Compute.IR, ver, opts)
+	} else {
+		src, err = glslCompilePipeline(desc.Compute.IR, ver)
+	}
 	if err != nil {
-		return glsl.PipelineSource{}, fmt.Errorf("android gpu: compile compute GLSL ES 3.10: %w", err)
+		return glsl.PipelineSource{}, fmt.Errorf("android gpu: compile compute %s: %w", verName, err)
 	}
 	if src.ComputeSource == "" {
 		return glsl.PipelineSource{}, fmt.Errorf("android gpu: empty compute shader source")
@@ -391,6 +460,10 @@ func gpuEncodeErrorCode(err error) driver.GPUErrorCode {
 
 // encodeGPUFrame writes one driver.GPUFrame in the binary format GpuView.java executes on the shared GL thread, with the bind group entries a runtime that negotiated features reads. Pipelines are compiled to GLSL ES 3.00 here. A nonzero done follows the flags, whose second bit marks it, for a runtime that negotiated featGPUFrameDone: the runtime answers it in msgGPUFrameDone once the GPU has finished the frame or the frame was dropped.
 func encodeGPUFrame(w *writer, f driver.GPUFrame, done, features uint64) error {
+	return encodeGPUFrameWithPrecise(w, f, done, features, gpuPreciseNone)
+}
+
+func encodeGPUFrameWithPrecise(w *writer, f driver.GPUFrame, done, features uint64, mode gpuPreciseMode) error {
 	w.u32(f.SurfaceID)
 	w.u32(uint32(f.ViewID))
 	w.u32(f.Generation)
@@ -402,7 +475,7 @@ func encodeGPUFrame(w *writer, f driver.GPUFrame, done, features uint64) error {
 	// 1. Resource ops.
 	w.u32(uint32(len(f.Ops)))
 	for i := range f.Ops {
-		if err := writeGPUResourceOp(w, &f.Ops[i], features); err != nil {
+		if err := writeGPUResourceOp(w, &f.Ops[i], features, mode); err != nil {
 			return err
 		}
 	}
@@ -421,7 +494,7 @@ func encodeGPUFrame(w *writer, f driver.GPUFrame, done, features uint64) error {
 	return nil
 }
 
-func writeGPUResourceOp(w *writer, op *driver.GPUResourceOp, features uint64) error {
+func writeGPUResourceOp(w *writer, op *driver.GPUResourceOp, features uint64, mode gpuPreciseMode) error {
 	w.byte(byte(op.Kind))
 	w.u64(uint64(op.ID))
 	switch op.Kind {
@@ -523,7 +596,7 @@ func writeGPUResourceOp(w *writer, op *driver.GPUResourceOp, features uint64) er
 		}
 	case driver.GPUOpDestroyBindGroup:
 	case driver.GPUOpCreatePipeline:
-		src, err := compileGPUPipeline(op.Pipeline)
+		src, err := compileGPUPipelineWithPrecise(op.Pipeline, mode)
 		if err != nil {
 			return err
 		}
@@ -612,7 +685,7 @@ func writeGPUResourceOp(w *writer, op *driver.GPUResourceOp, features uint64) er
 		}
 	case driver.GPUOpDestroyPipeline:
 	case driver.GPUOpCreateComputePipeline:
-		src, err := compileGPUComputePipeline(op.ComputePipeline)
+		src, err := compileGPUComputePipelineWithPrecise(op.ComputePipeline, mode)
 		if err != nil {
 			return err
 		}
@@ -887,8 +960,14 @@ func readCompressedFormats(f *driver.GPUFeatures, feats2 byte) {
 
 // readGPUEvent decodes a msgGPUEvent sent by GpuView.java, in a runtime that negotiated features, into a surface ID and a driver.Event carrying *driver.GPUEvent.
 func readGPUEvent(r *reader, features uint64) (uint32, driver.Event) {
+	surfID, ev, _ := readGPUEventWithPrecise(r, features)
+	return surfID, ev
+}
+
+func readGPUEventWithPrecise(r *reader, features uint64) (uint32, driver.Event, gpuPreciseMode) {
 	surfID := r.u32()
 	viewID := driver.NodeID(r.u32())
+	var preciseMode gpuPreciseMode
 	ge := driver.GPUEvent{
 		Kind:       driver.GPUEventKind(r.byte()),
 		Generation: r.u32(),
@@ -955,7 +1034,17 @@ func readGPUEvent(r *reader, features uint64) (uint32, driver.Event) {
 			ge.Features.FormatUsages = glFormatUsages(r.byte())
 		}
 		if len(r.buf) >= 1 {
-			ge.Features.InstanceStepRate = r.byte()&1 != 0
+			flags := r.byte()
+			ge.Features.InstanceStepRate = flags&gpuCapStepInstanceRate != 0
+			switch {
+			case flags&gpuCapPreciseES320 != 0:
+				preciseMode = gpuPreciseES320
+			case flags&gpuCapPreciseEXT5 != 0:
+				preciseMode = gpuPreciseEXTShader5
+			case flags&gpuCapPreciseOES5 != 0:
+				preciseMode = gpuPreciseOESShader5
+			}
+			ge.Features.PreciseMath = preciseMode != gpuPreciseNone
 		}
 		// A runtime that does not say how many samples its surface has draws one, whatever the view asks for (#5285).
 		ge.SurfaceSamples = 1
@@ -997,5 +1086,5 @@ func readGPUEvent(r *reader, features uint64) (uint32, driver.Event) {
 		Kind: driver.EventGPU,
 		ID:   viewID,
 		Data: &ge,
-	}
+	}, preciseMode
 }

@@ -430,6 +430,7 @@ func d3d11FeaturesForFeatureLevel(featureLevel uint32) driver.GPUFeatures {
 		TextureCompressionBC: true,
 
 		IndirectFirstInstance: true,
+		PreciseMath:           true,
 	}
 }
 

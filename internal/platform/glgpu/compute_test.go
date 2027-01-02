@@ -773,6 +773,317 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 	}
 }
 
+type mockPreciseGL struct {
+	*mockComputeGL
+	preciseExt  string
+	blobs       map[string][]byte
+	putBackends []string
+	getBackends []string
+}
+
+func (m *mockPreciseGL) PreciseMathExtension() string { return m.preciseExt }
+func (m *mockPreciseGL) SupportsProgramBinary() bool  { return true }
+func (m *mockPreciseGL) ProgramBinaryHint(uint32)     {}
+func (m *mockPreciseGL) ProgramBinary(uint32, uint32, []byte) {
+}
+func (m *mockPreciseGL) GetProgramBinary(uint32) (uint32, []byte, bool) {
+	return 0x1234, []byte("mockbin"), true
+}
+
+type recordingBlobCache struct {
+	blobs map[string][]byte
+	gets  []string
+	puts  []string
+}
+
+func (c *recordingBlobCache) GetBackendBlob(key, backend string) ([]byte, bool) {
+	k := backend + ":" + key
+	c.gets = append(c.gets, k)
+	b, ok := c.blobs[k]
+	return b, ok
+}
+
+func (c *recordingBlobCache) PutBackendBlob(key, backend string, data []byte) error {
+	if c.blobs == nil {
+		c.blobs = map[string][]byte{}
+	}
+	k := backend + ":" + key
+	c.puts = append(c.puts, k)
+	c.blobs[k] = append([]byte(nil), data...)
+	return nil
+}
+
+func TestGLPreciseMathVersionsAndProgramBinaryCacheKeys(t *testing.T) {
+	renderProg, err := wgsl.CompilePipeline(`
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(f32(vid), 0.0, 0.0, 1.0);
+}
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	let a = 1.0 + 1e-7;
+	let d = a * a - 1.0;
+	return vec4<f32>(d, 0.0, 0.0, 1.0);
+}
+`)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline render: %v", err)
+	}
+	compProg, err := wgsl.CompilePipeline(`
+@group(0) @binding(0) var<storage, read_write> out: array<f32>;
+@compute @workgroup_size(1)
+fn main() {
+	let a = out[0];
+	let d = a * a - out[1];
+	out[0] = d;
+}
+`)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline compute: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name               string
+		es                 bool
+		major, minor       int32
+		preciseExt         string
+		wantFeature        bool
+		wantRenderHeader   string
+		wantComputeHeader  string
+		wantPrecise        bool
+		wantRenderFastBin  string
+		wantRenderPrecBin  string
+		wantComputeFastBin string
+		wantComputePrecBin string
+	}{
+		{
+			name:               "GLES32",
+			es:                 true,
+			major:              3,
+			minor:              2,
+			wantFeature:        true,
+			wantRenderHeader:   "#version 320 es\n",
+			wantComputeHeader:  "#version 320 es\n",
+			wantPrecise:        true,
+			wantRenderFastBin:  "gles_progbin",
+			wantRenderPrecBin:  "gles320_precise_progbin",
+			wantComputeFastBin: "gles310_compute_progbin",
+			wantComputePrecBin: "gles320_precise_compute_progbin",
+		},
+		{
+			name:               "GLES31_EXT_gpu_shader5",
+			es:                 true,
+			major:              3,
+			minor:              1,
+			preciseExt:         "GL_EXT_gpu_shader5",
+			wantFeature:        true,
+			wantRenderHeader:   "#version 310 es\n#extension GL_EXT_gpu_shader5 : require\n",
+			wantComputeHeader:  "#version 310 es\n#extension GL_EXT_gpu_shader5 : require\n",
+			wantPrecise:        true,
+			wantRenderFastBin:  "gles_progbin",
+			wantRenderPrecBin:  "gles310_precise_progbin",
+			wantComputeFastBin: "gles310_compute_progbin",
+			wantComputePrecBin: "gles310_precise_compute_progbin",
+		},
+		{
+			name:               "GLES31_OES_gpu_shader5",
+			es:                 true,
+			major:              3,
+			minor:              1,
+			preciseExt:         "GL_OES_gpu_shader5",
+			wantFeature:        true,
+			wantRenderHeader:   "#version 310 es\n#extension GL_OES_gpu_shader5 : require\n",
+			wantComputeHeader:  "#version 310 es\n#extension GL_OES_gpu_shader5 : require\n",
+			wantPrecise:        true,
+			wantRenderFastBin:  "gles_progbin",
+			wantRenderPrecBin:  "gles310_precise_progbin",
+			wantComputeFastBin: "gles310_compute_progbin",
+			wantComputePrecBin: "gles310_precise_compute_progbin",
+		},
+		{
+			name:               "GLES31_NoExt",
+			es:                 true,
+			major:              3,
+			minor:              1,
+			wantFeature:        false,
+			wantRenderHeader:   "#version 300 es\n",
+			wantComputeHeader:  "#version 310 es\n",
+			wantPrecise:        false,
+			wantRenderFastBin:  "gles_progbin",
+			wantRenderPrecBin:  "gles_progbin",
+			wantComputeFastBin: "gles310_compute_progbin",
+			wantComputePrecBin: "gles310_compute_progbin",
+		},
+		{
+			name:              "GLES30",
+			es:                true,
+			major:             3,
+			minor:             0,
+			wantFeature:       false,
+			wantRenderHeader:  "#version 300 es\n",
+			wantPrecise:       false,
+			wantRenderFastBin: "gles_progbin",
+			wantRenderPrecBin: "gles_progbin",
+		},
+		{
+			name:              "GL40",
+			es:                false,
+			major:             4,
+			minor:             0,
+			wantFeature:       true,
+			wantRenderHeader:  "#version 400 core\n",
+			wantPrecise:       true,
+			wantRenderFastBin: "gl_progbin",
+			wantRenderPrecBin: "gl400_precise_progbin",
+		},
+		{
+			name:              "GL33_ARB_gpu_shader5",
+			es:                false,
+			major:             3,
+			minor:             3,
+			preciseExt:        "GL_ARB_gpu_shader5",
+			wantFeature:       true,
+			wantRenderHeader:  "#version 330 core\n#extension GL_ARB_gpu_shader5 : require\n",
+			wantPrecise:       true,
+			wantRenderFastBin: "gl_progbin",
+			wantRenderPrecBin: "gl330_precise_progbin",
+		},
+		{
+			name:              "GL33_NoExt",
+			es:                false,
+			major:             3,
+			minor:             3,
+			wantFeature:       false,
+			wantRenderHeader:  "#version 330 core\n",
+			wantPrecise:       false,
+			wantRenderFastBin: "gl_progbin",
+			wantRenderPrecBin: "gl_progbin",
+		},
+		{
+			name:               "GL43",
+			es:                 false,
+			major:              4,
+			minor:              3,
+			wantFeature:        true,
+			wantRenderHeader:   "#version 430 core\n",
+			wantComputeHeader:  "#version 430 core\n",
+			wantPrecise:        true,
+			wantRenderFastBin:  "gl_progbin",
+			wantRenderPrecBin:  "gl430_precise_progbin",
+			wantComputeFastBin: "gl430_compute_progbin",
+			wantComputePrecBin: "gl430_precise_compute_progbin",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := newMockComputeGL(tc.es, tc.major, tc.minor)
+			m := &mockPreciseGL{mockComputeGL: base, preciseExt: tc.preciseExt}
+			ctx := newGLGPUContext(m, tc.es, 1, driver.DefaultGPULimits(), driver.GPUFeatures{})
+			if got := ctx.Features().PreciseMath; got != tc.wantFeature {
+				t.Fatalf("Features().PreciseMath = %t, want %t", got, tc.wantFeature)
+			}
+
+			// Render pipeline: verify fast-math vs PreciseMath sources and program binary cache separation
+			// even when both share the same explicit CacheKey, and also with the default source-keyed cache.
+			explicitCache := &recordingBlobCache{}
+			baseDesc := driver.GPUPipelineDesc{
+				Vertex:      driver.GPUShaderStage{IR: renderProg.IR, EntryPoint: "vs_main"},
+				Fragment:    driver.GPUShaderStage{IR: renderProg.IR, EntryPoint: "fs_main"},
+				Targets:     []driver.GPUColorTargetState{{Format: driver.GPUFormatRGBA8Unorm, WriteMask: driver.GPUColorWriteAll}},
+				SampleCount: 1,
+				BlobCache:   explicitCache,
+				CacheKey:    "same-key",
+			}
+			fastDesc := baseDesc
+			precDesc := baseDesc
+			precDesc.PreciseMath = true
+			if err := ctx.createPipeline(1, &fastDesc); err != nil {
+				t.Fatalf("createPipeline fast: %+v", err)
+			}
+			if err := ctx.createPipeline(2, &precDesc); err != nil {
+				t.Fatalf("createPipeline precise: %+v", err)
+			}
+			if tc.wantPrecise {
+				if len(explicitCache.puts) != 2 {
+					t.Fatalf("explicit render puts = %v, want 2 distinct entries", explicitCache.puts)
+				}
+				if explicitCache.puts[0] != tc.wantRenderFastBin+":same-key" || explicitCache.puts[1] != tc.wantRenderPrecBin+":same-key" {
+					t.Errorf("explicit render puts = %v, want [%s:same-key %s:same-key]", explicitCache.puts, tc.wantRenderFastBin, tc.wantRenderPrecBin)
+				}
+				// Last two compiled shader sources belong to the precise pipeline (vertex, fragment).
+				if n := len(m.shaderSources); n < 4 {
+					t.Fatalf("expected >=4 compiled shaders, got %d", n)
+				}
+				vsSrc, fsSrc := m.shaderSources[len(m.shaderSources)-2], m.shaderSources[len(m.shaderSources)-1]
+				if !strings.HasPrefix(vsSrc, tc.wantRenderHeader) || !strings.HasPrefix(fsSrc, tc.wantRenderHeader) {
+					t.Errorf("precise render header mismatch, want %q:\nVS:\n%s\nFS:\n%s", tc.wantRenderHeader, vsSrc, fsSrc)
+				}
+				if !strings.Contains(fsSrc, "precise ") {
+					t.Errorf("precise render fragment missing precise qualifier:\n%s", fsSrc)
+				}
+				// Default source-keyed disk cache must also produce distinct keys.
+				defCache := &recordingBlobCache{}
+				ctx.SetDefaultBlobCache(defCache)
+				fastNoKey, precNoKey := fastDesc, precDesc
+				fastNoKey.BlobCache, fastNoKey.CacheKey = nil, ""
+				precNoKey.BlobCache, precNoKey.CacheKey = nil, ""
+				if err := ctx.createPipeline(3, &fastNoKey); err != nil {
+					t.Fatalf("createPipeline default-cache fast: %+v", err)
+				}
+				if err := ctx.createPipeline(4, &precNoKey); err != nil {
+					t.Fatalf("createPipeline default-cache precise: %+v", err)
+				}
+				if len(defCache.puts) != 2 || defCache.puts[0] == defCache.puts[1] {
+					t.Errorf("default render cache puts did not separate fast vs precise: %v", defCache.puts)
+				}
+				ctx.SetDefaultBlobCache(nil)
+			} else {
+				// Without precise support, the second pipeline hits the cached fast-math binary.
+				if len(explicitCache.puts) != 1 || explicitCache.puts[0] != tc.wantRenderFastBin+":same-key" {
+					t.Errorf("unsupported precise render puts = %v, want [%s:same-key]", explicitCache.puts, tc.wantRenderFastBin)
+				}
+			}
+
+			// Compute pipeline where supported.
+			if tc.wantComputeHeader == "" {
+				return
+			}
+			compCache := &recordingBlobCache{}
+			cFast := driver.GPUComputePipelineDesc{
+				Compute:   driver.GPUShaderStage{IR: compProg.IR, EntryPoint: "main"},
+				BlobCache: compCache,
+				CacheKey:  "same-compute-key",
+			}
+			cPrec := cFast
+			cPrec.PreciseMath = true
+			if err := ctx.createComputePipeline(10, &cFast); err != nil {
+				t.Fatalf("createComputePipeline fast: %+v", err)
+			}
+			if err := ctx.createComputePipeline(11, &cPrec); err != nil {
+				t.Fatalf("createComputePipeline precise: %+v", err)
+			}
+			if tc.wantPrecise {
+				if len(compCache.puts) != 2 {
+					t.Fatalf("compute cache puts = %v, want 2 distinct entries", compCache.puts)
+				}
+				if compCache.puts[0] != tc.wantComputeFastBin+":same-compute-key" || compCache.puts[1] != tc.wantComputePrecBin+":same-compute-key" {
+					t.Errorf("compute puts = %v, want [%s:same-compute-key %s:same-compute-key]", compCache.puts, tc.wantComputeFastBin, tc.wantComputePrecBin)
+				}
+				csSrc := m.shaderSources[len(m.shaderSources)-1]
+				if !strings.HasPrefix(csSrc, tc.wantComputeHeader) {
+					t.Errorf("precise compute missing header %q:\n%s", tc.wantComputeHeader, csSrc)
+				}
+				if !strings.Contains(csSrc, "precise ") {
+					t.Errorf("precise compute missing precise qualifier:\n%s", csSrc)
+				}
+			} else {
+				if len(compCache.puts) != 1 || compCache.puts[0] != tc.wantComputeFastBin+":same-compute-key" {
+					t.Errorf("unsupported precise compute puts = %v, want [%s:same-compute-key]", compCache.puts, tc.wantComputeFastBin)
+				}
+			}
+		})
+	}
+}
+
 // TestGLExactSizeUniformBuffersAndDualUsage verifies that exact-size WGSL uniform buffers (4, 8, 12, 20, 24 bytes, including mat2x2/mat3x2 and sub-range BindBufferRange bindings) pad backing storage and bound ranges to 16-byte multiples while combined Uniform|Storage buffers keep their exact logical size when bound as SSBOs.
 func TestGLExactSizeUniformBuffersAndDualUsage(t *testing.T) {
 	const src = `
@@ -873,5 +1184,6 @@ fn main() {
 	}
 	if m.ssboBinds[1].ranged || m.ssboBinds[1].buf != ctx.buffers[5].glID {
 		t.Errorf("ssboBinds[1] = %+v, want base bind for buffer 5", m.ssboBinds[1])
+
 	}
 }
