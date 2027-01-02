@@ -87,6 +87,31 @@ func (s *rangeServer) serve(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(&slowWriter{w, r, s}, r, "", time.Time{}, bytes.NewReader(data))
 }
 
+// waitIdle waits until every request has been answered. A client that hangs up does not wait for that: the server may still be writing a piece, which it counts as sent afterwards.
+func (s *rangeServer) waitIdle(t *testing.T) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		s.mu.Lock()
+		active := s.active
+		s.mu.Unlock()
+		if active == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the server still answers %d requests", active)
+		}
+	}
+}
+
+// sentBytes is how much the server sent, once it has answered every request.
+func (s *rangeServer) sentBytes(t *testing.T) int64 {
+	t.Helper()
+	s.waitIdle(t)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sent
+}
+
 func (s *rangeServer) ranges() []rangeRequest {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -202,8 +227,8 @@ func TestDownloadReadsALargeFileOverSeveralConnections(t *testing.T) {
 	if s.maxActive != Connections || len(conns) < Connections {
 		t.Errorf("%d requests at once over %d connections, want %d", s.maxActive, len(conns), Connections)
 	}
-	if s.sent != int64(len(data)) {
-		t.Errorf("the server sent %d bytes of %d", s.sent, len(data))
+	if sent := s.sentBytes(t); sent != int64(len(data)) {
+		t.Errorf("the server sent %d bytes of %d", sent, len(data))
 	}
 }
 
@@ -338,8 +363,8 @@ func TestDownloadCompletesAShortPiece(t *testing.T) {
 			panic(http.ErrAbortHandler)
 		}
 		downloadGrowing(t, updateFixture(t, s.URL+"/app.dmg", data), privateStagingDir(t), data)
-		if s.sent != int64(len(data)) {
-			t.Errorf("the server sent %d bytes of %d", s.sent, len(data))
+		if sent := s.sentBytes(t); sent != int64(len(data)) {
+			t.Errorf("the server sent %d bytes of %d", sent, len(data))
 		}
 	})
 	t.Run("another range", func(t *testing.T) {
@@ -394,12 +419,13 @@ func TestDownloadCancelEndsEveryConnection(t *testing.T) {
 		t.Fatalf("the partial file has %d bytes, which are the package's start: %v, %v", len(part), bytes.HasPrefix(data, part), err)
 	}
 
+	s.waitIdle(t)
 	s.mu.Lock()
 	s.sent, s.rate = 0, 0
 	s.mu.Unlock()
 	downloadGrowing(t, u, dir, data)
-	if want := int64(len(data) - len(part)); s.sent != want {
-		t.Errorf("the next download read %d bytes, want the %d missing", s.sent, want)
+	if sent, want := s.sentBytes(t), int64(len(data)-len(part)); sent != want {
+		t.Errorf("the next download read %d bytes, want the %d missing", sent, want)
 	}
 }
 
@@ -435,8 +461,8 @@ func TestDownloadCompletesPiecesFromTheNextSource(t *testing.T) {
 	u.Sources = []string{s.URL + "/mirror", u.Download}
 	RetryWait = 200 * time.Millisecond
 	downloadGrowing(t, u, privateStagingDir(t), data)
-	if s.sent != int64(len(data)) {
-		t.Errorf("the server sent %d bytes of %d", s.sent, len(data))
+	if sent := s.sentBytes(t); sent != int64(len(data)) {
+		t.Errorf("the server sent %d bytes of %d", sent, len(data))
 	}
 }
 
