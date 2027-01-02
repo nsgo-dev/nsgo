@@ -175,6 +175,7 @@ func TestNativeClipboardSelectAllAndBackspaceKeys(t *testing.T) {
 	}
 
 	// Cut over UTF-16 supplementary emoji and combining accent, then paste at the end.
+	f.s.m.fieldState(f.v).Value("A😀e\u0301Z", f.s.m.fieldState(f.v).Count)
 	f.v.value = "A😀e\u0301Z"
 	if _, err := f.host.SelectRange(driver.TextRange{Start: 1, End: 5}); err != nil {
 		t.Fatal(err)
@@ -263,6 +264,7 @@ func TestNativeClipboardKeysRespectFieldRulesAndKeymap(t *testing.T) {
 	// MaxLength clips pasted text.
 	f.s.m.input(4, &driver.InputConfig{MaxLength: 5})
 	f.s.m.o.reset()
+	f.s.m.fieldState(f.v).Value("ab", f.s.m.fieldState(f.v).Count)
 	f.v.value = "ab"
 	if _, err := f.host.SelectRange(driver.TextRange{Start: 2, End: 2}); err != nil {
 		t.Fatal(err)

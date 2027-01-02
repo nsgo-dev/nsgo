@@ -14,6 +14,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/field"
 	batch "github.com/nsgo-dev/nsgo/internal/platform/ops"
 	"github.com/nsgo-dev/nsgo/internal/platform/webstyle"
 )
@@ -109,9 +110,8 @@ type view struct {
 	selection driver.TextRange
 	selected  bool // a native selection callback has supplied selection
 	events    driver.EventMask
-	// edits counts the user's edits, so a value the engine computed from an
-	// older edit is dropped instead of overwriting what was typed since.
-	edits   uint32
+	// field holds lazily allocated field.State and active ArkUI preview text.
+	field   *inputField
 	drawing *driver.Drawing
 	// pixels is the pixel copy an image view shows, sent once per copy (driver.CopyPixels keeps one per version).
 	pixels *image.RGBA
@@ -138,6 +138,14 @@ type view struct {
 	// runs says the host was sent runs for the text, and sentScroll the last offset it was asked to scroll to, as written (scrollKey).
 	runs       bool
 	sentScroll string
+}
+
+// inputField holds a text field's field.State and active ArkUI preview text,
+// allocated lazily so non-input views pay only one pointer.
+type inputField struct {
+	fs         field.State
+	compText   string
+	compOffset int
 }
 
 // imagePixels sends an image view the pixel copy it shows, as its width, height and premultiplied RGBA in base64, when the copy changed; a view that stops showing pixels gets an empty one, so the host lets its PixelMap go.
@@ -635,16 +643,23 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 		m.imagePixels(it)
 		m.o.op("im", it.ID).str(src).str(fit).str(data).boolean(nearest)
 	case driver.ItemInputValue:
-		// A value the engine computed before the user's latest edit is
-		// stale; one the field already shows is not sent again, which would
-		// move the caret.
+		// A value the engine computed before the user's latest edit is stale,
+		// and one set during an active IME composition is held by field.State
+		// until the composition ends; one the field already shows is not sent
+		// again, which would move the caret.
 		if v := m.views[it.ID]; v != nil {
-			if it.Count < v.edits || v.value == it.Value {
+			fs := m.fieldState(v)
+			if !fs.Value(it.Value, it.Count) || v.value == it.Value {
 				return
 			}
 			v.value = it.Value
+			end := driver.UTF16Len(v.value)
+			v.selection = driver.TextRange{Start: end, End: end}
+			fs.SetSelection(v.selection)
 		}
 		m.o.op("iv", it.ID).str(it.Value)
+	case driver.ItemCommitComposition:
+		m.commitComposition(it.ID)
 	case driver.ItemScrollConfig:
 		horizontal, hide, refreshable, refreshing := false, false, false, false
 		var threshold float64
@@ -953,6 +968,9 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 	case driver.ItemViewProps:
 		if it.ViewProps != nil {
 			if v := m.views[it.ID]; v != nil {
+				if it.ViewProps.Disabled && v.field != nil && v.field.fs.Composing() {
+					m.commitComposition(it.ID)
+				}
 				v.disabled = it.ViewProps.Disabled
 				v.props = it.ViewProps
 			}
@@ -977,6 +995,13 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 	case driver.ItemClearTextSelection:
 		// ArkUI draws selectable text itself; no selection to clear here yet.
 	case driver.ItemSelection:
+		if v := m.views[it.ID]; v != nil {
+			fs := m.fieldState(v)
+			if !fs.Select(it.Selection, it.Count) {
+				return
+			}
+			fs.SetSelection(it.Selection)
+		}
 		m.o.op("sel", it.ID).num(float64(it.Selection.Start)).num(float64(it.Selection.End))
 	case driver.ItemFocus:
 		if v := m.views[it.ID]; v != nil && v.disabled {
@@ -1078,6 +1103,9 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 		bits := it.Events
 		if v := m.views[it.ID]; v != nil {
 			v.events = bits
+			if v.field != nil {
+				v.field.fs.Events = bits
+			}
 		}
 		m.o.op("e", it.ID).
 			boolean(bits.Has(driver.EventPress)).
@@ -1328,6 +1356,9 @@ func (m *mounter) input(id driver.NodeID, c *driver.InputConfig) {
 		return
 	}
 	if v := m.views[id]; v != nil {
+		if (c.Readonly || c.Disabled) && v.field != nil && v.field.fs.Composing() {
+			m.commitComposition(id)
+		}
 		v.input = c
 		v.disabled = c.Disabled
 		v.multiline = c.Multiline
@@ -1335,6 +1366,9 @@ func (m *mounter) input(id driver.NodeID, c *driver.InputConfig) {
 		v.masked = c.Masked
 		v.maxLength = c.MaxLength
 		v.pasteBehavior = c.PasteBehavior
+		if v.field != nil {
+			v.field.fs.Config = *c
+		}
 	}
 	f := c.Style.Font
 	if f.Size == 0 {
@@ -1475,6 +1509,10 @@ func (m *mounter) reportFocus(id driver.NodeID) {
 
 // reportBlur reports that id lost the native focus.
 func (m *mounter) reportBlur(id driver.NodeID) {
+	if v := m.views[id]; v != nil && v.field != nil && v.field.fs.Composing() {
+		m.commitComposition(id)
+		m.flush()
+	}
 	if m.focused == id {
 		m.focused = 0
 	}
@@ -1489,28 +1527,149 @@ func (m *mounter) reportBlur(id driver.NodeID) {
 	m.s.dispatch(driver.Event{Kind: driver.EventBlur, ID: id})
 }
 
+// inputField returns v's lazily allocated inputField, keeping its field.State
+// synchronized with the mounter.
+func (m *mounter) inputField(v *view) *inputField {
+	if v.field == nil {
+		v.field = &inputField{fs: field.State{ID: v.id}}
+		if v.value != "" {
+			v.field.fs.Value(v.value, 0)
+		}
+	}
+	fs := &v.field.fs
+	fs.ID = v.id
+	fs.Events = v.events
+	if v.input != nil {
+		fs.Config = *v.input
+	}
+	if m.s != nil && m.s.canDispatch() {
+		fs.Dispatch = m.s.dispatch
+	} else {
+		fs.Dispatch = nil
+	}
+	return v.field
+}
+
+// fieldState returns v's field.State.
+func (m *mounter) fieldState(v *view) *field.State {
+	return &m.inputField(v).fs
+}
+
+// selectHeld emits any selection the app set while an IME composition ran.
+func (m *mounter) selectHeld(v *view) bool {
+	fs := m.fieldState(v)
+	r, ok := fs.TakeSelection()
+	if !ok {
+		return false
+	}
+	fs.SetSelection(r)
+	m.o.op("sel", v.id).num(float64(r.Start)).num(float64(r.End))
+	return true
+}
+
 // edited reports the user changing text field id's text, enforcing MaxLength
 // (in UTF-16 units) and syncing the clamped text back to the host when the
-// native field accepted more than the cap, and remembers the value and its
-// count so the engine's later values can be judged stale.
+// native field accepted more than the cap, and tracks edit counts via
+// field.State so older app values are dropped as stale.
 func (m *mounter) edited(id driver.NodeID, text string) {
 	v := m.views[id]
 	if v == nil {
 		return
 	}
-	clamped := clampInputEdit(v.value, text, v.maxLength)
+	fs := m.fieldState(v)
+	clamped := clampInputEdit(fs.Known(), text, v.maxLength)
 	if clamped != text {
 		m.o.op("iv", id).str(clamped)
 		m.flush()
-		if clamped == v.value {
+		if clamped == fs.Known() {
 			return
 		}
 	}
-	v.edits++
-	v.value = clamped
-	if m.s != nil && m.s.canDispatch() {
-		m.s.dispatch(driver.Event{Kind: driver.EventChangeText, ID: id, Text: clamped, Count: v.edits})
+	if fs.Edited(clamped) {
+		v.value = fs.Known()
 	}
+}
+
+// composed updates text field id's IME composition through field.State
+// (reporting driver.EventCompositionChange) and applies any value or selection
+// held while the composition was active once it ends.
+func (m *mounter) composed(id driver.NodeID, composing bool, offset int, text string) {
+	v := m.views[id]
+	if v == nil {
+		return
+	}
+	in := m.inputField(v)
+	if composing {
+		in.compText = text
+		in.compOffset = offset
+	} else {
+		in.compText = ""
+		in.compOffset = 0
+	}
+	flushed := false
+	if value, apply := in.fs.Compose(composing, text, nil, nil, v.value); apply {
+		v.value = value
+		end := driver.UTF16Len(v.value)
+		v.selection = driver.TextRange{Start: end, End: end}
+		in.fs.SetSelection(v.selection)
+		m.o.op("iv", id).str(value)
+		flushed = true
+	}
+	if !composing && m.selectHeld(v) {
+		flushed = true
+	}
+	if flushed {
+		m.flush()
+	}
+}
+
+// commitComposition handles driver.ItemCommitComposition: if the app set a
+// value during the composition (field.State.Holds), that value replaces what
+// was composed through field.State.Replace; otherwise the active preview text
+// commits into the field before driver.EventCompositionChange ends it.
+func (m *mounter) commitComposition(id driver.NodeID) {
+	v := m.views[id]
+	if v == nil {
+		return
+	}
+	in := m.inputField(v)
+	if !in.fs.Composing() {
+		return
+	}
+	if value, ok := in.fs.Replace(func() {
+		in.compText = ""
+		in.compOffset = 0
+		m.o.op("cc", id)
+	}); ok {
+		v.value = value
+		end := driver.UTF16Len(v.value)
+		v.selection = driver.TextRange{Start: end, End: end}
+		in.fs.SetSelection(v.selection)
+		m.o.op("iv", id).str(value)
+		m.selectHeld(v)
+		return
+	}
+	committed := spliceComposition(v.value, in.compOffset, in.compText, v.maxLength)
+	in.compText = ""
+	in.compOffset = 0
+	m.o.op("cc", id)
+	if committed != v.value {
+		if in.fs.Edited(committed) {
+			v.value = in.fs.Known()
+		}
+		end := driver.UTF16Len(v.value)
+		v.selection = driver.TextRange{Start: end, End: end}
+		in.fs.SetSelection(v.selection)
+		m.o.op("iv", id).str(v.value)
+	}
+	if value, apply := in.fs.Compose(false, "", nil, nil, v.value); apply {
+		v.value = value
+		end := driver.UTF16Len(v.value)
+		v.selection = driver.TextRange{Start: end, End: end}
+		in.fs.SetSelection(v.selection)
+		m.o.op("iv", id).str(value)
+	}
+	m.selectHeld(v)
 }
 
 // submitted reports the return key in text field id with the text it holds, which the host does not send.
@@ -1533,10 +1692,12 @@ func (m *mounter) pasted(id driver.NodeID, text string) {
 	}
 }
 
+// selectionChanged records the native field's UTF-16 selection range and
+// dispatches driver.EventSelectionChange through field.State when subscribed.
 func (m *mounter) selectionChanged(id driver.NodeID, selection driver.TextRange) {
 	if v := m.views[id]; v != nil {
 		v.selection, v.selected = selection, true
-		m.s.dispatch(driver.Event{Kind: driver.EventSelectionChange, ID: id, Index: selection.Start, Count: uint32(selection.End)})
+		m.fieldState(v).Selected(selection)
 	}
 }
 

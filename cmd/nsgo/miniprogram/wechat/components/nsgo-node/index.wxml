@@ -87,6 +87,9 @@
       bindfocus="onFocus"
       bindblur="onBlur"
       bindkeyboardheightchange="onKeyboard"
+      bindkeyboardcompositionstart="onCompositionStart"
+      bindkeyboardcompositionupdate="onCompositionUpdate"
+      bindkeyboardcompositionend="onCompositionEnd"
     />
     <input
       wx:else
@@ -119,6 +122,9 @@
       bindfocus="onFocus"
       bindblur="onBlur"
       bindkeyboardheightchange="onKeyboard"
+      bindkeyboardcompositionstart="onCompositionStart"
+      bindkeyboardcompositionupdate="onCompositionUpdate"
+      bindkeyboardcompositionend="onCompositionEnd"
     />
   </block>
   <nsgo-node wx:for="{{node.c}}" wx:key="id" node="{{item}}" />

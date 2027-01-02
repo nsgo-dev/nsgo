@@ -247,8 +247,121 @@ func (t *liveSurface) Type(text string) error {
 	return err
 }
 
-func (t *liveSurface) Compose(string) error { return testhost.ErrNoInputMethod }
-func (t *liveSurface) Commit(string) error  { return testhost.ErrNoInputMethod }
+// Compose drives inline IME composition on the focused field: non-empty text
+// starts or updates the composition inside the field's text, and "" cancels it.
+func (t *liveSurface) Compose(text string) error {
+	var err error
+	t.exec(func() {
+		v := t.m.focused
+		if v == nil {
+			err = errors.New("no field has the focus")
+			return
+		}
+		if v.inputDisabled {
+			err = errors.New("the focused field is disabled")
+			return
+		}
+		if v.inputReadonly {
+			err = errors.New("the focused field is read-only")
+			return
+		}
+		in := t.m.inputField(v)
+		if text == "" {
+			if !in.fs.Composing() {
+				return
+			}
+			left := min(in.compStart, len(in.fieldText))
+			right := min(max(in.compEnd, left), len(in.fieldText))
+			next := in.fieldText[:left] + in.fieldText[right:]
+			in.compStart, in.compEnd = 0, 0
+			t.m.edited(v.id, next)
+			t.m.composed(v.id, false, "")
+			if t.m.emitOps {
+				t.m.o.op("iv", v.id).str(v.value)
+			} else {
+				t.m.dirty = true
+			}
+			t.m.flush()
+			return
+		}
+		var left, right int
+		if !in.fs.Composing() {
+			if v.selectedAll {
+				left, right = 0, len(in.fieldText)
+				v.selectedAll = false
+			} else {
+				left, right = len(in.fieldText), len(in.fieldText)
+			}
+		} else {
+			left = min(in.compStart, len(in.fieldText))
+			right = min(max(in.compEnd, left), len(in.fieldText))
+		}
+		kept, ok := driver.LimitEdit(in.fieldText, driver.UTF16Len(in.fieldText[left:right]), text, v.maxLength)
+		if !ok {
+			kept = ""
+		}
+		next := in.fieldText[:left] + kept + in.fieldText[right:]
+		in.compStart, in.compEnd = left, left+len(kept)
+		t.m.composed(v.id, true, kept)
+		t.m.edited(v.id, next)
+		if t.m.emitOps {
+			t.m.o.op("iv", v.id).str(v.value)
+		} else {
+			t.m.dirty = true
+		}
+		t.m.flush()
+	})
+	return err
+}
+
+// Commit commits text into the focused field, replacing any active composition
+// and ending it.
+func (t *liveSurface) Commit(text string) error {
+	var err error
+	t.exec(func() {
+		v := t.m.focused
+		if v == nil {
+			err = errors.New("no field has the focus")
+			return
+		}
+		if v.inputDisabled {
+			err = errors.New("the focused field is disabled")
+			return
+		}
+		if v.inputReadonly {
+			err = errors.New("the focused field is read-only")
+			return
+		}
+		in := t.m.inputField(v)
+		var left, right int
+		if in.fs.Composing() {
+			left = min(in.compStart, len(in.fieldText))
+			right = min(max(in.compEnd, left), len(in.fieldText))
+		} else if v.selectedAll {
+			left, right = 0, len(in.fieldText)
+			v.selectedAll = false
+		} else {
+			left, right = len(in.fieldText), len(in.fieldText)
+		}
+		kept, ok := driver.LimitEdit(in.fieldText, driver.UTF16Len(in.fieldText[left:right]), text, v.maxLength)
+		if !ok {
+			kept = ""
+		}
+		next := in.fieldText[:left] + kept + in.fieldText[right:]
+		in.compStart, in.compEnd = 0, 0
+		t.m.edited(v.id, next)
+		if in.fs.Composing() {
+			t.m.composed(v.id, false, "")
+		}
+		if t.m.emitOps {
+			t.m.o.op("iv", v.id).str(v.value)
+		} else {
+			t.m.dirty = true
+		}
+		t.m.flush()
+	})
+	return err
+}
 
 // Key handles editing keys in the focused field (Enter, Backspace, mod+a for Clear) and Escape as Back.
 func (t *liveSurface) Key(key string) error {

@@ -396,12 +396,9 @@ func TestLiveSurfaceAlertsMenusAndScreenshot(t *testing.T) {
 		t.Fatalf("events[3] = %+v, want >2-action alert 12 unfinished", ev)
 	}
 
-	// Menus and IME composition report unsupported sentinel errors.
+	// Menus and mouse wheel report unsupported sentinel errors.
 	if !errors.Is(s.ChooseMenu(1), testhost.ErrNoMenu) || !errors.Is(s.ChooseDockMenu(1), testhost.ErrNoMenu) || !errors.Is(s.ChoosePopup(1), testhost.ErrNoMenu) {
 		t.Fatal("menus did not report ErrNoMenu")
-	}
-	if !errors.Is(s.Compose("a"), testhost.ErrNoInputMethod) || !errors.Is(s.Commit("a"), testhost.ErrNoInputMethod) {
-		t.Fatal("IME did not report ErrNoInputMethod")
 	}
 	if !errors.Is(s.Wheel(driver.Point{X: 10, Y: 10}, driver.Point{Y: 40}, driver.Modifiers{}), testhost.ErrNoMouse) {
 		t.Fatal("Wheel did not report ErrNoMouse")

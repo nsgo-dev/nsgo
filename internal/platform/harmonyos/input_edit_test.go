@@ -89,3 +89,30 @@ func TestClampInputEdit(t *testing.T) {
 		})
 	}
 }
+
+func TestSpliceComposition(t *testing.T) {
+	tests := []struct {
+		name      string
+		base      string
+		offset    int
+		composed  string
+		maxLength int
+		want      string
+	}{
+		{"append at end", "a", 1, "ni", 0, "ani"},
+		{"insert in middle", "ab", 1, "ni", 0, "anib"},
+		{"after surrogate pair", "a😀b", 3, "X", 0, "a😀Xb"},
+		{"clamped negative offset", "a", -2, "ni", 0, "nia"},
+		{"clamped past end", "a", 99, "ni", 0, "ani"},
+		{"respects maxLength with surrogate pair", "1234", 4, "😀ab", 6, "1234😀"},
+		{"rejects surrogate pair when only one unit remains", "12345", 5, "😀", 6, "12345"},
+		{"empty composition is no-op", "abc", 1, "", 0, "abc"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := spliceComposition(tc.base, tc.offset, tc.composed, tc.maxLength); got != tc.want {
+				t.Fatalf("spliceComposition(%q, %d, %q, %d) = %q, want %q", tc.base, tc.offset, tc.composed, tc.maxLength, got, tc.want)
+			}
+		})
+	}
+}

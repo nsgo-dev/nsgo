@@ -160,11 +160,13 @@ func TestInputEditedEnforcesMaxLengthAndSyncsValue(t *testing.T) {
 	// Surrogate pair counts as two UTF-16 units: fits in 4+2=6, rejected in 5+2=7.
 	events = nil
 	batches = nil
+	m.fieldState(m.views[7]).Value("12345", m.fieldState(m.views[7]).Count)
 	m.views[7].value = "12345"
 	m.edited(7, "12345😀")
 	if len(events) != 0 || m.views[7].value != "12345" {
 		t.Fatalf("surrogate pair in 1 remaining unit: events=%+v value=%q", events, m.views[7].value)
 	}
+	m.fieldState(m.views[7]).Value("1234", m.fieldState(m.views[7]).Count)
 	m.views[7].value = "1234"
 	m.edited(7, "1234😀x")
 	if len(events) != 1 || events[0].Text != "1234😀" {

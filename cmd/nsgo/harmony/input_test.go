@@ -75,6 +75,10 @@ func TestInputLimitsLogic(t *testing.T) {
 			"decideInputPaste matches PasteInsert and PasteReport",
 			`JSON.stringify(limits.decideInputPaste(false, false, 0)) === '{"dispatch":true,"preventDefault":false}' && JSON.stringify(limits.decideInputPaste(false, false, 1)) === '{"dispatch":true,"preventDefault":true}' && JSON.stringify(limits.decideInputPaste(true, false, 0)) === '{"dispatch":false,"preventDefault":true}' && JSON.stringify(limits.decideInputPaste(false, true, 0)) === '{"dispatch":false,"preventDefault":true}'`,
 		},
+		{
+			"diffPreviewText tracks start, update, offset move, no-op, and end",
+			`JSON.stringify(limits.diffPreviewText('', 0, 'ni', 1)) === '{"composing":true,"text":"ni","offset":1,"changed":true}' && JSON.stringify(limits.diffPreviewText('ni', 1, 'ni', 1)) === '{"composing":true,"text":"ni","offset":1,"changed":false}' && JSON.stringify(limits.diffPreviewText('ni', 1, 'ni', 2)) === '{"composing":true,"text":"ni","offset":2,"changed":true}' && JSON.stringify(limits.diffPreviewText('ni', 1, undefined, undefined)) === '{"composing":false,"text":"","offset":0,"changed":true}' && JSON.stringify(limits.diffPreviewText('', 0, '', -1)) === '{"composing":false,"text":"","offset":0,"changed":false}'`,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -101,7 +105,7 @@ func TestHostWiresInputLimitsAndPaste(t *testing.T) {
 	}
 	src := string(data)
 	for _, want := range []string{
-		"import { canInsertInput, clampInputText, decideInputPaste } from './InputLimits';",
+		"import { canInsertInput, clampInputText, decideInputPaste, diffPreviewText } from './InputLimits';",
 		"maxLength: number = 0;",
 		"pasteBehavior: number = 0;",
 		"o.length > 24 ? (o[24] as number) : 0",
@@ -113,6 +117,10 @@ func TestHostWiresInputLimitsAndPaste(t *testing.T) {
 		"host.send('paste', v.id, 0, 0, value)",
 		"clampInputText(prev, t, v.maxLength)",
 		"control.caretPosition(caret)",
+		"code === 'cc'",
+		"control.clearPreviewText()",
+		"diffPreviewText(",
+		"host.send('compose', v.id,",
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("Index.ets missing input limits/paste wiring %q", want)

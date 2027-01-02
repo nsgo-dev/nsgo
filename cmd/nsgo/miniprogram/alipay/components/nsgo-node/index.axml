@@ -75,6 +75,9 @@
       onConfirm="onConfirm"
       onFocus="onFocus"
       onBlur="onBlur"
+      onCompositionStart="onCompositionStart"
+      onCompositionUpdate="onCompositionUpdate"
+      onCompositionEnd="onCompositionEnd"
     />
     <input
       a:else
@@ -106,6 +109,9 @@
       onConfirm="onConfirm"
       onFocus="onFocus"
       onBlur="onBlur"
+      onCompositionStart="onCompositionStart"
+      onCompositionUpdate="onCompositionUpdate"
+      onCompositionEnd="onCompositionEnd"
     />
   </block>
   <nsgo-node a:for="{{node.c}}" a:key="id" node="{{item}}" onNsgo="onNsgo" />

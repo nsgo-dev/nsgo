@@ -14,6 +14,28 @@ export interface PasteDecision {
   preventDefault: boolean;
 }
 
+export interface PreviewChange {
+  composing: boolean;
+  text: string;
+  offset: number;
+  changed: boolean;
+}
+
+// diffPreviewText compares ArkUI's optional PreviewText callback payload
+// against the field's last reported preview text and UTF-16 offset.
+export function diffPreviewText(
+  prevText: string,
+  prevOffset: number,
+  previewValue: string | undefined,
+  previewOffset: number | undefined
+): PreviewChange {
+  const text = previewValue ?? '';
+  const composing = text.length > 0;
+  const offset = composing && previewOffset !== undefined && previewOffset >= 0 ? previewOffset : 0;
+  const changed = prevText !== text || (composing && prevOffset !== offset);
+  return { composing, text, offset, changed };
+}
+
 function isHighSurrogate(code: number): boolean {
   return code >= 0xD800 && code <= 0xDBFF;
 }

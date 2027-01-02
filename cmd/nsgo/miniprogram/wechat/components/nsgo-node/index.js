@@ -304,7 +304,33 @@ Component({
     onBlur(e) {
       const node = this.data.node
       if (node && node.fd && node.fd.ro && node.fd.ml) this.revertReadonly(e, node.v || '')
+      if (this.composing) {
+        this.composing = false
+        this.send('compose', this.id(), false, '')
+      }
       this.send('blur', this.id())
+    },
+    onCompositionStart(e) {
+      const node = this.data.node
+      if (node && node.fd && node.fd.ro) return
+      const d = (e && e.detail) || {}
+      const text = d.data != null ? String(d.data) : d.value != null ? String(d.value) : ''
+      this.composing = true
+      this.send('compose', this.id(), true, text)
+    },
+    onCompositionUpdate(e) {
+      const node = this.data.node
+      if (node && node.fd && node.fd.ro) return
+      const d = (e && e.detail) || {}
+      const text = d.data != null ? String(d.data) : d.value != null ? String(d.value) : ''
+      this.composing = true
+      this.send('compose', this.id(), true, text)
+    },
+    onCompositionEnd() {
+      const node = this.data.node
+      if (node && node.fd && node.fd.ro) return
+      this.composing = false
+      this.send('compose', this.id(), false, '')
     },
     onKeyboard(e) {
       this.send('keyboard', 0, e.detail.height || 0, e.detail.duration || 0.25)

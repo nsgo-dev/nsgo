@@ -385,7 +385,7 @@ domains:
         fallback: Text renders in monospace terminal cells; unsupported IME/edit-menu/lookup items are safe no-ops.
       miniprogram:
         status: partial
-        notes: Measures text via offscreen canvas in the logic layer and mounts native mini-program input/textarea controls; OS input source switching, custom edit menus, and dictionary lookup are unavailable.
+        notes: Measures text via offscreen canvas in the logic layer, mounts native mini-program input/textarea controls with inline IME composition tracking and Ref.CommitComposition where host inputs report composition events; OS input source switching, custom edit menus, and dictionary lookup are unavailable.
         fallback: Unsupported text-service items are ignored cleanly without host errors.
       minigame:
         status: partial
@@ -393,7 +393,7 @@ domains:
         fallback: Unsupported selection/edit-menu/lookup items act as safe no-ops.
       harmonyos:
         status: partial
-        notes: Supports text rendering, ArkUI TextInput, selection, and clipboard editing; keyboard types, return key labels, native IME composition events, touch edit menu, input source switching, and dictionary lookup are not yet wired.
+        notes: Supports text rendering, ArkUI TextInput with previewText IME composition tracking and Ref.CommitComposition, selection, and clipboard editing; keyboard types, return key labels, touch edit menu, input source switching, and dictionary lookup are not yet wired.
         fallback: Unsupported text-service items are dropped cleanly without breaking text entry.
 
   canvas:

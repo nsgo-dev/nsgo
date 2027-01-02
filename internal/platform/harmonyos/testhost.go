@@ -250,8 +250,70 @@ func (t *testSurface) SelectRange(selection driver.TextRange) (driver.TextRange,
 	return v.selection, errors.New("ArkUI did not report the requested native selection")
 }
 
-func (t *testSurface) Compose(string) error { return testhost.ErrNoInputMethod }
-func (t *testSurface) Commit(string) error  { return testhost.ErrNoInputMethod }
+// Compose drives IME preview composition on the focused text field; an empty
+// text ends the active composition without committing it.
+func (t *testSurface) Compose(text string) error {
+	id, v := t.focusedInput()
+	if v == nil {
+		return errors.New("no text field has the keyboard focus")
+	}
+	if v.disabled || v.readonly {
+		return nil
+	}
+	if text == "" {
+		t.s.m.composed(id, false, 0, "")
+		return nil
+	}
+	in := t.s.m.inputField(v)
+	offset := in.compOffset
+	if !in.fs.Composing() {
+		sel, _, _ := inputSelection(v)
+		offset = sel.Start
+	}
+	t.s.m.composed(id, true, offset, text)
+	return nil
+}
+
+// Commit commits text into the focused field at the active composition offset
+// (or current selection) and ends the composition.
+func (t *testSurface) Commit(text string) error {
+	id, v := t.focusedInput()
+	if v == nil {
+		return errors.New("no text field has the keyboard focus")
+	}
+	if v.disabled || v.readonly {
+		return nil
+	}
+	if text == "" {
+		t.s.m.composed(id, false, 0, "")
+		return nil
+	}
+	var left, right int
+	if in := v.field; in != nil && in.fs.Composing() {
+		n := driver.UTF16Len(v.value)
+		off := min(max(in.compOffset, 0), n)
+		left = driver.UTF16Offset(v.value, off)
+		right = left
+	} else {
+		_, left, right = inputSelection(v)
+	}
+	replaced := driver.UTF16Len(v.value[left:right])
+	insert, ok := driver.LimitEdit(v.value, replaced, text, v.maxLength)
+	if ok && insert != "" {
+		value := v.value[:left] + insert + v.value[right:]
+		t.s.m.edited(id, value)
+		if t.s.hasBridge("typeInput") {
+			t.s.bridge.Call("typeInput", int(id), value)
+		}
+	}
+	t.s.m.composed(id, false, 0, "")
+	if ok && insert != "" && t.s.hasBridge("submit") {
+		caret := driver.UTF16Len(v.value[:min(left+len(insert), len(v.value))])
+		_, err := t.SelectRange(driver.TextRange{Start: caret, End: caret})
+		return err
+	}
+	return nil
+}
 
 func (t *testSurface) KeyDown(key string) error { return t.holdKey(key, 0) }
 func (t *testSurface) KeyUp(key string) error   { return t.holdKey(key, 1) }

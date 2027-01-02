@@ -50,7 +50,7 @@ var unsupportedItems = map[string]string{
 	// Commands and settings that expect no answer, which no HarmonyOS kit carries out here yet.
 	"no answer expected": `ItemPictureInPicture ItemPictureInPictureCommand
 		ItemReleaseOffscreen ItemHoldBackgroundTime ItemReleaseBackgroundTime ItemSavePreflightAnswer ItemSystemGestures
-		ItemHapticPattern ItemEditMenu ItemTextLoupe ItemInsertText ItemEditCommand ItemCommitComposition`,
+		ItemHapticPattern ItemEditMenu ItemTextLoupe ItemInsertText ItemEditCommand`,
 	// The core answers these before the platform sees them: it resolves a
 	// path with os.Stat, which js/wasm does not implement, answers the
 	// install family itself off Android, and sends no audio or clipboard
@@ -65,7 +65,7 @@ var unsupportedEvents = map[string]string{
 		EventContextMenu EventFileDragEnter EventFileDragLeave EventFileDrop EventDragFilesEnd
 		EventViewDrag EventValueDragEnter EventValueDragMove EventValueDragLeave EventValueDrop EventDragSessionEnd
 		EventPointerDelta EventPointerUnlocked EventAuxClick`,
-	"keyboard, text and selection": `EventKeyPress EventCompositionChange
+	"keyboard, text and selection": `EventKeyPress
 		EventCaretMove EventAccessibilityAction EventTextCommand
 		EventSelectionAction EventCaretDrag`,
 	"loading, media and animation": `EventLoadEnd EventFirstFrame

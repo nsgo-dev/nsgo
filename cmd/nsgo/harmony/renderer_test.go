@@ -17,7 +17,7 @@ const HitTestMode = names({}), Color = names({}), Visibility = names({}), Alignm
 const $r = (s) => '$r(' + s + ')';
 const KIND_TEXT = 2, KIND_INPUT = 3, KIND_SCROLL = 4, KIND_IMAGE = 5, KIND_MODAL = 6, KIND_CANVAS = 7, KIND_WEB = 8, KIND_VIDEO = 9, KIND_NATIVE = 10;
 const vp2px = (n) => n, fontFeatureOf = (own) => own ? 'own' : 'system', clipPathCommands = (c) => c.join(','), setViewPixels = () => {}, viewPixels = new Map();
-const canInsertInput = () => true, fitOf = (f) => f, interpolationOf = (n) => n;
+const canInsertInput = () => true, clampInputText = (prev, next) => ({ text: next, caret: next.length }), decideInputPaste = () => ({ dispatch: true, preventDefault: false }), diffPreviewText = (pt, po, v, o) => { const text = v ?? ''; const composing = text.length > 0; const offset = composing && o !== undefined && o >= 0 ? o : 0; return { composing, text, offset, changed: pt !== text || (composing && po !== offset) }; }, fitOf = (f) => f, interpolationOf = (n) => n;
 class PathShape { constructor(o) { this.o = o; } }
 class FakeNode {
   constructor(type) {
@@ -43,7 +43,7 @@ class Scroller {
   currentOffset() { return { xOffset: this.x, yOffset: this.y }; }
   scrollTo(o) { this.calls.push(o); this.x = o.xOffset; this.y = o.yOffset; }
 }
-class TextInputController { setTextSelection() {} caretPosition() {} }
+class TextInputController { setTextSelection() {} caretPosition() {} clearPreviewText() { this.cleared = (this.cleared || 0) + 1; } }
 const sent = [];
 const host = { send: (...a) => sent.push(a), scrolled() {}, zoomed() {} };
 function touch(n, x, y, out) {
@@ -216,6 +216,27 @@ func TestRendererAppliesOps(t *testing.T) {
 			batch(st(2,[4,8,12,0],[1,2,3,4],['#1','#2','#3','#5']));
 			const oneColor = rWrites + ',' + bWrites;
 			[same, oneCorner, oneColor].join('|')`, `0,0|1,0|1,1`},
+		{"a text input reports IME previewText changes, clears on cc, and ends on blur", `
+			const inp = (id) => ['in',id,'ph',16,400,'#000','',false,false,0,0,200,30,false,false,0,0,0,0,false,'',false,0,0,0,0,false,'',''];
+			batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,200,30,false,3), inp(2));
+			const n = renderer.nodes.get(2);
+			const ctrl = renderer.controllers.get(2);
+			sent.length = 0;
+			n.handlers.onChange('a', undefined);
+			n.handlers.onChange('a', { offset: 1, value: 'ni' });
+			n.handlers.onChange('a', { offset: 1, value: 'ni' });
+			n.handlers.onChange('a你', undefined);
+			const first = JSON.stringify(sent);
+			sent.length = 0;
+			n.handlers.onChange('a你', { offset: 2, value: 'hao' });
+			batch(['cc',2], ['iv',2,'']);
+			const second = JSON.stringify(sent) + '|' + ctrl.cleared + '|' + renderer.previews.has(2);
+			sent.length = 0;
+			n.handlers.onChange('', { offset: 0, value: 'x' });
+			n.handlers.onBlur();
+			const third = JSON.stringify(sent);
+			[first, second, third].join(';')`,
+			`[["input",2,0,0,"a"],["compose",2,1,1,"ni"],["input",2,0,0,"a你"],["compose",2,0,0,""]];[["compose",2,1,2,"hao"]]|1|false;[["compose",2,1,0,"x"],["compose",2,0,0,""],["blur",2,0,0,""]]`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			vm := arkRenderer(t)

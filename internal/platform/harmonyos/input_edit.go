@@ -31,3 +31,19 @@ func clampInputEdit(prev, next string, maxLength int) string {
 	}
 	return string(prevRunes[:prefix]) + kept + string(prevRunes[len(prevRunes)-suffix:])
 }
+
+// spliceComposition inserts an active IME composition at UTF-16 offset
+// offsetUTF16 of base, honoring maxLength (in UTF-16 code units) when positive.
+func spliceComposition(base string, offsetUTF16 int, composed string, maxLength int) string {
+	if composed == "" {
+		return base
+	}
+	n := driver.UTF16Len(base)
+	off := min(max(offsetUTF16, 0), n)
+	byteOff := driver.UTF16Offset(base, off)
+	kept, ok := driver.LimitEdit(base, 0, composed, maxLength)
+	if !ok || kept == "" {
+		return base
+	}
+	return base[:byteOff] + kept + base[byteOff:]
+}

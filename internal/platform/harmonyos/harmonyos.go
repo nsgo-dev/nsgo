@@ -471,6 +471,8 @@ func (s *surface) event(args []js.Value) {
 		s.m.presses.clicked(id)
 	case "input":
 		s.m.edited(id, str(4))
+	case "compose":
+		s.m.composed(id, int(num(2)) != 0, int(num(3)), str(4))
 	case "paste":
 		s.m.pasted(id, str(4))
 	case "confirm":

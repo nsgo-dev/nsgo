@@ -35,7 +35,7 @@ import {
 import {
   CoalescingDispatcher, MeasureTextRequest, MeasureTextSize, clipPathCommands, fontFeatureOf, measureTextJSON, POINTER_PEN, POINTER_TOUCH, setClipboardWith, textShear, touchDeviceJSON, writeClipboardData
 } from './HostBridge';
-import { canInsertInput, clampInputText, decideInputPaste } from './InputLimits';
+import { canInsertInput, clampInputText, decideInputPaste, diffPreviewText } from './InputLimits';
 import {
   WebHeaderPair,
   WebConfigOp,
@@ -489,6 +489,12 @@ class VNode {
   // range so onWillInsert knows how many code units an edit replaces.
   curSelStart: number = 0;
   curSelEnd: number = 0;
+  // previewText and previewOffset track active IME composition text reported by
+  // ArkUI's onChange(value, previewText), and needCommit asks the renderer to
+  // clear preview text for ItemCommitComposition.
+  previewText: string = '';
+  previewOffset: number = 0;
+  needCommit: boolean = false;
   // A text field's content box in its frame: where its text goes, inside its padding and border.
   inX: number = 0;
   inY: number = 0;
@@ -1013,6 +1019,8 @@ class Tree {
           v.value = o[2] as string;
           v.curSelStart = v.value.length;
           v.curSelEnd = v.value.length;
+        } else if (code === 'cc') {
+          v.needCommit = true;
         } else if (code === 'im') {
           v.src = o[2] as string;
           v.fit = o[3] as string;
@@ -5369,6 +5377,11 @@ class Renderer {
   // shown is the text or value a node was last given, so a batch that did
   // not change it does not reset a field's caret.
   shown: Map<number, string> = new Map();
+  // previews and previewOffsets track each text field's active IME preview
+  // text; committing suppresses echoed onChange callbacks while clearing it.
+  previews: Map<number, string> = new Map();
+  previewOffsets: Map<number, number> = new Map();
+  committing: Set<number> = new Set();
   // scrollStates are the ScrollState each scroll view was last in, so its
   // transitions say when a drag began, glided and came to rest.
   scrollStates: Map<number, number> = new Map();
@@ -5498,6 +5511,9 @@ class Renderer {
     this.controllers.delete(id);
     this.hints.delete(id);
     this.shown.delete(id);
+    this.previews.delete(id);
+    this.previewOffsets.delete(id);
+    this.committing.delete(id);
     this.scrollStates.delete(id);
     this.cellShifts.delete(id);
     this.applied.delete(id);
@@ -6018,14 +6034,34 @@ class Renderer {
     node.commonAttribute.id('nsgo-' + v.id);
     const i = node as typeNode.TextInput;
     const control = this.controllers.get(v.id);
+    if (v.needCommit) {
+      v.needCommit = false;
+      v.previewText = '';
+      v.previewOffset = 0;
+      this.previews.delete(v.id);
+      this.previewOffsets.delete(v.id);
+      if (control !== undefined) {
+        this.committing.add(v.id);
+        try {
+          control.clearPreviewText();
+        } finally {
+          this.committing.delete(v.id);
+        }
+      }
+    }
     if (this.shown.get(v.id) !== v.value || this.hints.get(v.id) !== v.ph) {
       this.hints.set(v.id, v.ph);
-      if (control !== undefined) {
-        i.initialize({ text: v.value, placeholder: v.ph, controller: control });
-      } else {
-        i.initialize({ text: v.value, placeholder: v.ph });
-      }
       this.shown.set(v.id, v.value);
+      this.committing.add(v.id);
+      try {
+        if (control !== undefined) {
+          i.initialize({ text: v.value, placeholder: v.ph, controller: control });
+        } else {
+          i.initialize({ text: v.value, placeholder: v.ph });
+        }
+      } finally {
+        this.committing.delete(v.id);
+      }
     }
     const a = typeNode.getAttribute(node, 'TextInput');
     if (a === undefined) {
@@ -6081,50 +6117,95 @@ class Renderer {
       })
       .onBlur(() => {
         const host = this.host;
+        if (this.previews.has(v.id)) {
+          this.previews.delete(v.id);
+          this.previewOffsets.delete(v.id);
+          v.previewText = '';
+          v.previewOffset = 0;
+          const n = host !== undefined ? host.tree.at(v.id) : undefined;
+          if (n !== undefined) {
+            n.previewText = '';
+            n.previewOffset = 0;
+          }
+          if (host !== undefined) {
+            host.send('compose', v.id, 0, 0, '');
+          }
+        }
         if (host !== undefined) {
           host.send('blur', v.id, 0, 0, '');
         }
       })
-      .onChange((t: string) => {
-        // Text the field already shows is not an edit: it is the value the engine or a test's typeInput just set, which must not reach the engine a second time.
-        if (this.shown.get(v.id) === t) {
+      .onChange((t: string, previewText?: PreviewText) => {
+        if (this.committing.has(v.id)) {
           return;
         }
         const prev = this.shown.get(v.id) ?? v.value;
-        const clamped = clampInputText(prev, t, v.maxLength);
-        this.shown.set(v.id, clamped.text);
+        const textChanged = prev !== t;
+        const diff = diffPreviewText(
+          this.previews.get(v.id) ?? '',
+          this.previewOffsets.get(v.id) ?? 0,
+          previewText !== undefined ? previewText.value : undefined,
+          previewText !== undefined ? previewText.offset : undefined
+        );
+        // Text the field already shows without a preview change is not an edit:
+        // it is the value the engine or a test's typeInput just set, which must
+        // not reach the engine a second time.
+        if (!textChanged && !diff.changed) {
+          return;
+        }
         const host = this.host;
         const n = host !== undefined ? host.tree.at(v.id) : undefined;
-        if (n !== undefined) {
-          n.value = clamped.text;
-        } else {
-          v.value = clamped.text;
-        }
-        if (clamped.text !== t) {
-          v.curSelStart = clamped.caret;
-          v.curSelEnd = clamped.caret;
+        if (textChanged) {
+          const clamped = clampInputText(prev, t, v.maxLength);
+          this.shown.set(v.id, clamped.text);
           if (n !== undefined) {
-            n.curSelStart = clamped.caret;
-            n.curSelEnd = clamped.caret;
-          }
-          if (control !== undefined) {
-            i.initialize({ text: clamped.text, placeholder: v.ph, controller: control });
-            const caret = clamped.caret;
-            const kept = clamped.text;
-            setTimeout(() => {
-              if (this.shown.get(v.id) === kept) {
-                control.caretPosition(caret);
-              }
-            }, 0);
+            n.value = clamped.text;
           } else {
-            i.initialize({ text: clamped.text, placeholder: v.ph });
+            v.value = clamped.text;
           }
-          if (clamped.text === prev) {
-            return;
+          if (clamped.text !== t) {
+            v.curSelStart = clamped.caret;
+            v.curSelEnd = clamped.caret;
+            if (n !== undefined) {
+              n.curSelStart = clamped.caret;
+              n.curSelEnd = clamped.caret;
+            }
+            if (control !== undefined) {
+              i.initialize({ text: clamped.text, placeholder: v.ph, controller: control });
+              const caret = clamped.caret;
+              const kept = clamped.text;
+              setTimeout(() => {
+                if (this.shown.get(v.id) === kept) {
+                  control.caretPosition(caret);
+                }
+              }, 0);
+            } else {
+              i.initialize({ text: clamped.text, placeholder: v.ph });
+            }
+            if (clamped.text !== prev && host !== undefined) {
+              host.send('input', v.id, 0, 0, clamped.text);
+            }
+          } else if (host !== undefined) {
+            host.send('input', v.id, 0, 0, clamped.text);
           }
         }
-        if (host !== undefined) {
-          host.send('input', v.id, 0, 0, clamped.text);
+        if (diff.changed) {
+          if (diff.composing) {
+            this.previews.set(v.id, diff.text);
+            this.previewOffsets.set(v.id, diff.offset);
+          } else {
+            this.previews.delete(v.id);
+            this.previewOffsets.delete(v.id);
+          }
+          v.previewText = diff.text;
+          v.previewOffset = diff.offset;
+          if (n !== undefined) {
+            n.previewText = diff.text;
+            n.previewOffset = diff.offset;
+          }
+          if (host !== undefined) {
+            host.send('compose', v.id, diff.composing ? 1 : 0, diff.offset, diff.text);
+          }
         }
       })
       .onSubmit(() => {

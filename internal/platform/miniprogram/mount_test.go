@@ -677,8 +677,8 @@ func TestReadonlyAndDisabledFieldsRejectNativeEdits(t *testing.T) {
 	if got := m.view(4).value; got != "line 1\nline 2" {
 		t.Fatalf("read-only value = %q, want %q", got, "line 1\nline 2")
 	}
-	if m.view(4).edits != 0 || len(h.events) != 0 {
-		t.Fatalf("read-only edit produced edits=%d events=%+v", m.view(4).edits, h.events)
+	if got := m.fieldState(m.view(4)).Count; got != 0 || len(h.events) != 0 {
+		t.Fatalf("read-only edit produced edits=%d events=%+v", got, h.events)
 	}
 	if ivs := h.ops("iv"); len(ivs) != 1 || ivs[0] != `[4,"line 1\nline 2"]` {
 		t.Fatalf("read-only restore iv = %v", ivs)

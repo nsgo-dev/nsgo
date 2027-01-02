@@ -380,11 +380,37 @@ Component({
     onBlur(e) {
       const node = this.props.node
       if (node && node.fd && node.fd.ro) this.revertReadonly(e, node.v || '')
+      if (this.composing) {
+        this.composing = false
+        this.send('compose', this.id(), false, '')
+      }
       this.send('blur', this.id())
       if (this.keyboardHeight > 0) {
         this.keyboardHeight = 0
         this.send('keyboard', 0, 0, 0.25)
       }
+    },
+    onCompositionStart(e) {
+      const node = this.props.node
+      if (node && node.fd && node.fd.ro) return
+      const d = (e && e.detail) || {}
+      const text = d.data != null ? String(d.data) : d.value != null ? String(d.value) : ''
+      this.composing = true
+      this.send('compose', this.id(), true, text)
+    },
+    onCompositionUpdate(e) {
+      const node = this.props.node
+      if (node && node.fd && node.fd.ro) return
+      const d = (e && e.detail) || {}
+      const text = d.data != null ? String(d.data) : d.value != null ? String(d.value) : ''
+      this.composing = true
+      this.send('compose', this.id(), true, text)
+    },
+    onCompositionEnd() {
+      const node = this.props.node
+      if (node && node.fd && node.fd.ro) return
+      this.composing = false
+      this.send('compose', this.id(), false, '')
     },
     onLoad(e) {
       this.send('imgload', this.id(), e.detail.width, e.detail.height)

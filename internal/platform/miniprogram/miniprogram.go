@@ -306,6 +306,8 @@ func (s *surface) event(args []js.Value) {
 		}
 	case "input":
 		m.edited(id, arg(2).String())
+	case "compose":
+		m.composed(id, arg(2).Truthy(), arg(3).String())
 	case "confirm":
 		m.field(id, driver.EventSubmitEditing, arg(2).String())
 	case "focus":
