@@ -809,6 +809,7 @@ jobs:
     with:
       run: true
       all-jobs: ${{ inputs.all-jobs || false }}
+      free-runner: ${{ github.event_name == 'schedule' }}
 
   # Runs the tests that need a live window session on the macOS 15 pool, which
   # serves one: the backend's live-window tests, keyboard activation end to end,
@@ -914,9 +915,9 @@ jobs:
     needs: changes
     # Runs only in the merge queue, by hand and for a release, never on a pull request: a public repository gets few macOS runners, and pull request runs queued ahead of merge groups made every group time out. Split from the iPad and watchOS share so one slow hosted macos-15 VM neither runs two simulators at once nor crosses the job timeout.
     if: ${{ !cancelled() && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false')) }}
-    # Not GetMac, as the iPad job: its VMs have no audio output device, without which the sound and video tests fail.
-    runs-on: blacksmith-6vcpu-macos-15
-    timeout-minutes: 50
+    # Not GetMac, as the iPad job: its VMs have no audio output device, without which the sound and video tests fail. The daily run uses GitHub's own Mac, which costs nothing and took 70 minutes rather than 31 (2027-01-02); releases and manual runs, which somebody waits for, never do.
+    runs-on: ${{ github.event_name == 'schedule' && 'macos-15' || 'blacksmith-6vcpu-macos-15' }}
+    timeout-minutes: 100
     env:
       # The image's default, Xcode 16.4, links apps against the iOS 18 SDK, and iOS 26 then gives them UIKit's classic look instead of the one apps get from a current Xcode.
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer

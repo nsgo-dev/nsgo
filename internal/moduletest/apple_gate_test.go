@@ -66,7 +66,7 @@ func TestMainGetsTheAppleTests(t *testing.T) {
 		}
 		return string(data)
 	}
-	if !strings.Contains(read("renew-caches.yml"), "\n          renew 6 apple.yml\n") {
+	if !strings.Contains(read("renew-caches.yml"), "\n          renew apple.yml\n") {
 		t.Error("renew-caches.yml does not start apple.yml, so nothing tests on a Mac what shared code changed")
 	}
 	gate := read("apple.yml")

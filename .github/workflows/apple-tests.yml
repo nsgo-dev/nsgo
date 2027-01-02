@@ -1,6 +1,6 @@
 name: Apple tests
 
-# The two jobs of apple.yml, which a pull request that touches Apple's own code runs before it merges and main at most every six hours, and which test.yml runs for everything else.
+# The two jobs of apple.yml, which a pull request that touches Apple's own code runs before it merges and main at most every three hours, and which test.yml runs for everything else.
 on:
   workflow_call:
     inputs:
@@ -12,6 +12,10 @@ on:
         description: "For a run without check.yml, such as test.yml's all-jobs, so that apple vets iOS, tvOS and watchOS as well."
         type: boolean
         default: false
+      free-runner:
+        description: "Run on GitHub's own Macs, for a run nobody waits for. They cost nothing, but have half the processors, and the organization gets five at a time, so one may not start for a while."
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,7 +25,7 @@ jobs:
   apple:
     # The tests that need a live window session run in apple-window instead: some of this pool's instances come up in the first-boot Setup Assistant, which holds activation (#2771).
     if: ${{ inputs.run }}
-    runs-on: blacksmith-6vcpu-macos-26
+    runs-on: ${{ inputs.free-runner && 'macos-26' || 'blacksmith-6vcpu-macos-26' }}
     timeout-minutes: 45
     steps:
       - name: Check out
@@ -94,7 +98,7 @@ jobs:
   # The window tests of the macOS backend, the terminal and the gallery, one after another on a desktop of their own.
   apple-native:
     if: ${{ inputs.run }}
-    runs-on: blacksmith-6vcpu-macos-26
+    runs-on: ${{ inputs.free-runner && 'macos-26' || 'blacksmith-6vcpu-macos-26' }}
     timeout-minutes: 45
     steps:
       - name: Check out

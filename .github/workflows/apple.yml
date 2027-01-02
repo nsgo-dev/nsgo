@@ -1,6 +1,6 @@
 name: Apple
 
-# Vets Apple's targets and runs the macOS backend's tests. A pull request that touches Apple's own code (changes.yml's apple_own) needs them before it merges: for each push once auto-merge is on, which starts them, and never before. What shared code breaks for Apple is found after it merged: renew-caches.yml starts this workflow on main at most every six hours, and a failure there opens an issue labelled ci, which the next run that passes closes.
+# Vets Apple's targets and runs the macOS backend's tests. A pull request that touches Apple's own code (changes.yml's apple_own) needs them before it merges: for each push once auto-merge is on, which starts them, and never before. What shared code breaks for Apple is found after it merged: renew-caches.yml starts this workflow on main at most every three hours, and a failure there opens an issue labelled ci, which the next run that passes closes.
 #
 # A minute of a Mac costs what twenty of a 2 vCPU Linux machine do. Run for every push beside test.yml, these two jobs were over half of what all the organization's repositories used of Blacksmith's machines on 2027-01-01, most of it for commits a later push replaced, and run once for every pull request they would still have been a quarter. Of that day's 214 commits 60 touched Apple's own code. check.yml vets macOS on Linux for every pull request, so shared code that does not compile for it still never merges.
 #
@@ -38,6 +38,8 @@ jobs:
       run: ${{ needs.changes.outputs.apple_own != 'false' }}
       # On main as well nothing else vets iOS, tvOS and watchOS.
       all-jobs: ${{ github.event_name == 'workflow_dispatch' }}
+      # renew-caches.yml starts main's runs, which took 22 minutes there rather than 16 (2027-01-02). A run by hand on a branch has someone waiting for it.
+      free-runner: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
 
   report:
     name: Report
