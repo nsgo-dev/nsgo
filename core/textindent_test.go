@@ -74,3 +74,30 @@ func TestTextIndentWidensTheFirstWordsMinContent(t *testing.T) {
 		p.Release()
 	}
 }
+
+// Inputs ignore an inherited first-line indent, as native fields have none.
+func TestInputsIgnoreTextIndent(t *testing.T) {
+	h := newHost(t, Size{Width: 400, Height: 200}, func(cx *Scope) Node {
+		return View{Style: Style{TextIndent: 12}, Children: []Node{
+			Text{Content: "indented", TestID: "text"},
+			Input{TestID: "inherited"},
+			Input{TestID: "own", Style: Style{TextIndent: 12}},
+		}}
+	})
+	b := h.commit()
+	if got := h.find("text").text.text.Style.Indent; got != 12 {
+		t.Fatalf("text indent = %v, want 12", got)
+	}
+	seen := 0
+	for _, it := range b.Items {
+		if it.Kind == driver.ItemInput {
+			seen++
+			if got := it.Input().Style.Indent; got != 0 {
+				t.Errorf("input %d indent = %v, want 0", it.ID, got)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("inputs = %d, want 2", seen)
+	}
+}

@@ -253,7 +253,8 @@ type Style struct {
 	TextAlign       TextAlign
 	// TextIndent starts the first line of every paragraph, the text's
 	// first line and each line after a newline, this far in from its
-	// leading edge, as CSS's text-indent does; 0 or less is none.
+	// leading edge, as CSS's text-indent does; 0 or less is none, and
+	// inputs ignore it.
 	TextIndent Points
 	// LineBreak is where the lines of a text may break, which text
 	// inherits; the zero value inherits, and LineBreakAuto, what a text

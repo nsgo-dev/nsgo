@@ -690,7 +690,9 @@ func (s *surface) setInput(v *view, c *driver.InputConfig) {
 		in.lang = c.Style.Font.Language
 		setAttr(el, "lang", in.lang)
 	}
-	css := fontStyle(c.Style)
+	style := c.Style
+	style.Indent = 0
+	css := fontStyle(style)
 	if c.Multiline && !inputShowsNothing(c) {
 		css["tab-size"] = s.tabSizeCSS(c.Style)
 	}

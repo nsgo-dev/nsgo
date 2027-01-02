@@ -1630,6 +1630,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, in
 		ts := scaleText(inherited.textStyleWithPalette(pal), fontMultiplier(t.fontScale, in.noScale, in.maxScale))
 		// Fields break lines as the platform does, and are measured so.
 		ts.LineBreak = 0
+		ts.Indent = 0
 		ts.RTL = n.textRTL(inherited, in.value)
 		ts.Align = sidedAlign(ts.Align, ts.RTL)
 		if !ts.Equal(in.config.Style) || in.lineH == 0 {
