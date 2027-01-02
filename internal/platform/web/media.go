@@ -854,9 +854,15 @@ func (s *surface) listenViewDrags(ls *listeners) {
 		if source == nil {
 			return
 		}
-		e.Call("preventDefault")
-		e.Get("dataTransfer").Set("dropEffect", "move")
-		report(e, driver.GestureChanged)
+		at := s.hostPagePoint(e.Get("clientX").Float(), e.Get("clientY").Float())
+		proposal := s.viewDragProposal(source, driver.Event{Kind: driver.EventViewDrag, Point: at, Phase: driver.GestureChanged})
+		dt := e.Get("dataTransfer")
+		if proposal == driver.ViewDragAccept {
+			e.Call("preventDefault")
+			dt.Set("dropEffect", "move")
+		} else {
+			dt.Set("dropEffect", "none")
+		}
 	})
 	ls.on(s.host, "dragleave", func(e js.Value) {
 		if source == nil {
@@ -883,6 +889,33 @@ func (s *surface) listenViewDrags(ls *listeners) {
 			source = nil
 		}
 	})
+}
+
+// viewDragProposal reports EventViewDrag ev for v and waits for the tree's
+// drop proposal. A handler that blocks on the engine cannot let the engine
+// wait on IndexedDB, so a pending storage operation cancels the proposal.
+func (s *surface) viewDragProposal(v *view, ev driver.Event) driver.ViewDragProposal {
+	if s.view(v.id) != v || !v.events.Has(ev.Kind) {
+		return driver.ViewDragCancel
+	}
+	ev.ID = v.id
+	if s.animator.Gesture(&ev) {
+		s.applyAnimated()
+	}
+	var waiting <-chan struct{}
+	if s.indexedStorage != nil {
+		waiting = s.indexedStorage.waiting()
+	}
+	// The engine may wait on a GPU frame's fence, which only the event loop completes.
+	if gpus.Load() != nil {
+		defer s.holdGPUWaits()()
+	}
+	select {
+	case proposal := <-s.engine.DispatchViewDragAsync(ev):
+		return proposal
+	case <-waiting:
+		return driver.ViewDragCancel
+	}
 }
 
 func hasFiles(e js.Value) bool {

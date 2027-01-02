@@ -213,7 +213,7 @@ func (p *preparedText) buildReflowLocked() *textReflow {
 		(p.style.Align != 0 && p.style.Align != driver.TextAlignStart && p.style.Align != driver.TextAlignLeft) ||
 		p.style.Indent != 0 || p.style.LineBreak != 0 ||
 		p.letterSpaced() || len(p.atts) > 0 || p.hasHidden() ||
-		p.pangoDecorated() || hasKeepAll(&p.textSource) ||
+		hasKeepAll(&p.textSource) ||
 		pangoLayoutGetLogAttrsReadonly == nil {
 		return nil
 	}

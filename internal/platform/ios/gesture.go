@@ -537,8 +537,9 @@ func transformed(self, r objc.ID, kind driver.EventKind, value objc.SEL) {
 	if v == nil {
 		return
 	}
+	state := objc.Send[int](r, selState)
 	var phase driver.GesturePhase
-	switch objc.Send[int](r, selState) {
+	switch state {
 	case stateBegan:
 		phase = driver.GestureBegan
 	case stateChanged:
@@ -555,7 +556,7 @@ func transformed(self, r objc.ID, kind driver.EventKind, value objc.SEL) {
 	if kind == driver.EventPinch {
 		at := objc.Send[apple.CGPoint](r, selLocationInView, self)
 		touches := objc.Send[uint](r, sel("numberOfTouches"))
-		v.pinchAt = pinchLocation(touches, driver.Point{X: driver.Points(at.X), Y: driver.Points(at.Y)}, v.pinchAt)
+		v.pinchAt = pinchLocation(state, touches, driver.Point{X: driver.Points(at.X), Y: driver.Points(at.Y)}, v.pinchAt)
 		ev.Point = v.pinchAt
 	}
 	v.report(ev)

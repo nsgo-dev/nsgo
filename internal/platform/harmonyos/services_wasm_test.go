@@ -3,6 +3,8 @@
 package harmonyos
 
 import (
+	"encoding/json"
+	"strings"
 	"syscall/js"
 	"testing"
 
@@ -129,6 +131,33 @@ func TestPopupMenuShowsInTheHost(t *testing.T) {
 	if last := shown[len(shown)-1]; last != "" || m.popup != 0 {
 		t.Fatalf("an empty menu left %q showing", last)
 	}
+
+	// Icons (decoded on demand through EnableMenuIcons), shortcuts and subtitles reach PopupMenu.ets, and dark appearance tints monochrome icons.
+	svg, err := driver.ParseSVG([]byte(`<svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" fill="currentColor"/></svg>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.EnableMenuIcons()
+	s.env.PixelRatio = 2
+	m.item(&driver.MountBatch{}, &driver.MountItem{Kind: driver.ItemDirection, RTL: false, Language: "en"})
+	m.item(&driver.MountBatch{}, &driver.MountItem{Kind: driver.ItemAppearance, Appearance: driver.AppearanceDark})
+	m.item(&driver.MountBatch{}, menu(12, driver.MenuEntry{
+		ID:       13,
+		Label:    "Copy",
+		Subtitle: "Plain text",
+		Symbol:   "doc.on.doc",
+		Icon:     driver.MenuIcon{SVG: svg},
+		Shortcut: "mod+c",
+	}))
+	var parsed popupMenuSpec
+	if err := json.Unmarshal([]byte(shown[len(shown)-1]), &parsed); err != nil {
+		t.Fatalf("unmarshal menu with icon/shortcut/subtitle: %v", err)
+	}
+	gotItem := parsed.Sections[0][0]
+	if gotItem.Subtitle != "Plain text" || gotItem.Shortcut != "Ctrl+C" || !strings.HasPrefix(gotItem.Icon, "data:image/png;base64,") || !gotItem.Template {
+		t.Fatalf("menu item = %+v, want subtitle, Ctrl+C, png data URI and template=true", gotItem)
+	}
+
 	bridge.Delete("popupmenu")
 	m.item(&driver.MountBatch{}, menu(11, name))
 	expect("a host without menus", driver.Event{Kind: closed, Count: 11})

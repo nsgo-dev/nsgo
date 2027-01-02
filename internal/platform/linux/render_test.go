@@ -502,6 +502,39 @@ func TestStrikethroughDrawsOnSpansAndTexts(t *testing.T) {
 	}
 }
 
+func TestStrikethroughCrossesPaddingAndSpaces(t *testing.T) {
+	if err := openLibs(); err != nil {
+		t.Skip(err)
+	}
+	struck := textStyle
+	struck.Decoration = driver.TextDecorationLineThrough
+	struck.DecorationColor = driver.RGB(0xff0000)
+	prefix := "中" + driver.PaddingGlue
+	padded := prefix + string(driver.AttachmentRune)
+	first := padded + "a "
+	text := first + "b"
+	l := layoutText(t, &window{}, &driver.AttributedText{
+		Text: text, Style: struck,
+		Attachments: []driver.TextAttachment{{Offset: len(prefix), Size: driver.Size{Width: 16}, Spacer: true}},
+		Spans: []driver.TextSpan{
+			{End: len(padded), Style: struck, Padded: true},
+			{Start: len(padded), End: len(first), Style: struck},
+			{Start: len(first), End: len(text), Style: struck},
+		},
+	}, driver.Auto)
+	data, stride := drawText(t, l, int(l.width)+4, int(l.height)+4)
+rows:
+	for y := range int(l.height) {
+		for x := 1; x < int(l.width)-1; x++ {
+			if pixelAt(data, stride, x, y)[2] <= 0x40 {
+				continue rows
+			}
+		}
+		return
+	}
+	t.Fatal("no continuous red strikethrough across the padding and space")
+}
+
 // TestAttachmentsTakeTheirBoxInTheLine gives a placeholder the
 // attachment's width and extent, draws nothing for it and reports its
 // box.
@@ -520,7 +553,9 @@ func TestAttachmentsTakeTheirBoxInTheLine(t *testing.T) {
 				{Start: 3 + len(placeholder), End: len(text), Style: style}}}
 	}
 	plain := layoutText(t, w, &driver.AttributedText{Text: "ab  cd", Style: textStyle}, driver.Auto)
-	l := layoutText(t, w, attributed(at, textStyle), driver.Auto)
+	struck := textStyle
+	struck.Decoration = driver.TextDecorationLineThrough
+	l := layoutText(t, w, attributed(at, struck), driver.Auto)
 	box, shown := l.Attachment(0)
 	if !shown {
 		t.Fatal("the attachment is not shown")

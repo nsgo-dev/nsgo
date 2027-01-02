@@ -825,7 +825,7 @@ domains:
         fallback: Desktop window/menu/tray/quit items are dropped cleanly as no-ops.
       harmonyos:
         status: partial
-        notes: Shows ItemPopupMenu (base.MenuButton, desktop.PopupMenu) as ArkUI's menu, without icons, subtitles or shortcuts; the target currently runs a single ArkUI window without desktop multi-window, tray, or menu bar APIs.
+        notes: Shows ItemPopupMenu (base.MenuButton, desktop.PopupMenu) as ArkUI's menu with icons, shortcuts and subtitles; the target currently runs a single ArkUI window without desktop multi-window, tray, or menu bar APIs.
         fallback: Desktop window/menu/tray/quit items are dropped cleanly as no-ops.
 
   system_services:

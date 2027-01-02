@@ -585,9 +585,13 @@ class TextNode extends BoundedLayout {
                     if (clipped && layout.getLineTop(line) >= textH) break;
                     boolean through = clipped && layout.getLineBottom(line) > textH + 1;
                     int a = Math.max(start, lineStart), b = Math.min(end, lineEnd);
-                    if (layout.getEllipsisCount(line) > 0) b = Math.min(b, lineStart + layout.getEllipsisStart(line));
-                    if (a >= b) continue;
-                    if (through) continue;
+                    int count = layout.getEllipsisCount(line);
+                    if (count > 0) {
+                        int first = lineStart + layout.getEllipsisStart(line), resume = first + count;
+                        if (a >= first) a = Math.max(a, resume);
+                        if (b <= resume) b = Math.min(b, first);
+                    }
+                    if (a >= b || through) continue;
                     float x1 = layout.getPrimaryHorizontal(a);
                     float x2 = b < lineEnd ? layout.getPrimaryHorizontal(b) : layout.getLineRight(line);
                     if (layout.getParagraphDirection(line) < 0 && b >= lineEnd) x2 = layout.getLineLeft(line);
@@ -710,24 +714,33 @@ class TextNode extends BoundedLayout {
                 if (cut && layout.getLineTop(line) >= shownHeight) break;
                 boolean through = cut && layout.getLineBottom(line) > shownHeight + 1;
                 int a = Math.max(start, lineStart), b = Math.min(end, lineEnd);
-                if (layout.getEllipsisCount(line) > 0) b = Math.min(b, lineStart + layout.getEllipsisStart(line));
-                if (a >= b) continue;
-                float x1 = layout.getPrimaryHorizontal(a);
-                float x2 = b < lineEnd ? layout.getPrimaryHorizontal(b) : layout.getLineRight(line);
-                if (layout.getParagraphDirection(line) < 0 && b >= lineEnd) x2 = layout.getLineLeft(line);
-                float baseline = layout.getLineBaseline(line) - d.shift;
                 if (through) {
                     canvas.save();
                     clipShown(canvas, shownHeight);
                 }
-                if (d.underline) {
-                    float under = d.autoUnder ? underlineBelow(spanned, a, b, d) : d.under;
-                    drawLine(canvas, d, Math.min(x1, x2), Math.max(x1, x2), baseline + under);
+                int count = layout.getEllipsisCount(line);
+                if (count > 0) {
+                    int first = lineStart + layout.getEllipsisStart(line);
+                    drawDecorationRange(canvas, spanned, d, line, a, Math.min(b, first));
+                    a = Math.max(a, first + count);
                 }
-                if (d.strike) drawLine(canvas, d, Math.min(x1, x2), Math.max(x1, x2), baseline + d.through);
+                drawDecorationRange(canvas, spanned, d, line, a, b);
                 if (through) canvas.restore();
             }
         }
+    }
+
+    private void drawDecorationRange(Canvas canvas, Spanned spanned, Text.Decoration d, int line, int a, int b) {
+        if (a >= b) return;
+        float x1 = layout.getPrimaryHorizontal(a);
+        float x2 = b < layout.getLineEnd(line) ? layout.getPrimaryHorizontal(b)
+                : layout.getParagraphDirection(line) < 0 ? layout.getLineLeft(line) : layout.getLineRight(line);
+        float baseline = layout.getLineBaseline(line) - d.shift;
+        if (d.underline) {
+            float under = d.autoUnder ? underlineBelow(spanned, a, b, d) : d.under;
+            drawLine(canvas, d, Math.min(x1, x2), Math.max(x1, x2), baseline + under);
+        }
+        if (d.strike) drawLine(canvas, d, Math.min(x1, x2), Math.max(x1, x2), baseline + d.through);
     }
 
     /** The paint {@link #underlineBelow} measures with, apart from the layout's, which it leaves alone (made on first use). */

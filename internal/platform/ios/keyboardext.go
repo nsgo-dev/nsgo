@@ -87,7 +87,9 @@ func RunKeyboard(makeSession keyboardSessionFactory, opts driver.KeyboardRuntime
 
 func registerKeyboardController() {
 	keyboardRegOnce.Do(func() {
-		loadUIKit()
+		if classView == 0 {
+			loadUIKit()
+		}
 		keyboardMu.Lock()
 		fonts := append([]string(nil), keyboardOpts.Fonts...)
 		keyboardMu.Unlock()
@@ -145,31 +147,15 @@ func keyboardViewDidLoad(self objc.ID, cmd objc.SEL) {
 	}
 
 	if app != nil && root != 0 {
-		bounds := objc.Send[apple.CGRect](root, sel("bounds"))
-		if bounds.Size.Height <= 0 {
-			bounds.Size.Height = float64(opts.DefaultHeight)
-		}
-		if bounds.Size.Width <= 0 {
-			bounds.Size.Width = 375
-		}
+		bounds := objc.Send[apple.CGRect](root, selBounds)
 		s := newSurface(app, Options{ID: opts.ID, Appearance: opts.Appearance, Fonts: opts.Fonts})
 		s.embedded = true
 		s.host = hostOpts
 		s.native = objc.ID(classSurface).Send(selAlloc).Send(selInitWithFrame, bounds)
-		const (
-			uiViewAutoresizingFlexibleWidth  = 1 << 1
-			uiViewAutoresizingFlexibleHeight = 1 << 4
-		)
-		s.native.Send(sel("setAutoresizingMask:"), uint(uiViewAutoresizingFlexibleWidth|uiViewAutoresizingFlexibleHeight))
 		views[s.native] = &view{surface: s}
-		root.Send(sel("addSubview:"), s.native)
+		root.Send(selAddSubview, s.native)
 		st.surface = s
-		if s.uiWindow() != 0 {
-			s.watch()
-			s.env = s.environmentLazy()
-			s.envSet = true
-			s.startEngine(nil)
-		}
+		ensureKeyboardSurfaceStarted(st)
 	}
 }
 
@@ -179,6 +165,7 @@ func keyboardViewWillAppear(self objc.ID, cmd objc.SEL, animated bool) {
 	if st == nil {
 		return
 	}
+	syncKeyboardSurfaceFrame(st)
 	ensureKeyboardSurfaceStarted(st)
 	if !st.active {
 		st.active = true
@@ -197,7 +184,22 @@ func keyboardViewDidLayoutSubviews(self objc.ID, cmd objc.SEL) {
 	if st == nil {
 		return
 	}
+	syncKeyboardSurfaceFrame(st)
 	ensureKeyboardSurfaceStarted(st)
+}
+
+func syncKeyboardSurfaceFrame(st *keyboardControllerState) {
+	if st == nil || st.self == 0 || st.surface == nil || st.surface.closed || st.surface.native == 0 {
+		return
+	}
+	root := st.self.Send(sel("view"))
+	if root == 0 {
+		return
+	}
+	bounds := objc.Send[apple.CGRect](root, selBounds)
+	if objc.Send[apple.CGRect](st.surface.native, sel("frame")) != bounds {
+		st.surface.native.Send(selSetFrame, bounds)
+	}
 }
 
 func ensureKeyboardSurfaceStarted(st *keyboardControllerState) {

@@ -230,7 +230,7 @@ func TestTextRunsKeepTheBaseline(t *testing.T) {
 				t.Errorf("%q: run %d drawn on %v, want %v", text, k, r.baseline, want)
 			}
 		}
-		// The layout Pango draws itself, as for a strikethrough or a clipped text.
+		// The layout Pango draws itself, as for a clipped text.
 		l.ensure(scratchCairo())
 		for gi := range lineRuns(pangoLayoutGetLinesReadonly(l.layout)) {
 			want := int32(0)

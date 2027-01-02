@@ -10072,7 +10072,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         field.setLetterSpacing(style.letterSpacingEm());
         field.setFontFeatureSettings(style.features);
         if (Build.VERSION.SDK_INT >= 26) field.setFontVariationSettings(style.variations);
-        field.setPaintFlags(style.paintFlags(field.getPaintFlags()));
+        field.setPaintFlags(style.fieldPaintFlags(field.getPaintFlags()));
         if (Build.VERSION.SDK_INT >= 33) {
             field.setLineBreakWordStyle(style.keepAll
                     ? LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE

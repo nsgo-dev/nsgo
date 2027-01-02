@@ -1980,7 +1980,15 @@ func writeTextPrepare(w *writer, t *driver.AttributedText, surface uint32) {
 	writeStyle(w, &t.Style, true)
 	w.u32(uint32(t.MaxLines))
 	w.u32(uint32(len(t.Spans)))
+	attachments := t.Attachments
 	for _, sp := range t.Spans {
+		// An inline view owns its span. Padding spacers share the text's decoration.
+		for len(attachments) > 0 && attachments[0].Offset < sp.Start {
+			attachments = attachments[1:]
+		}
+		if len(attachments) > 0 && attachments[0].Offset == sp.Start && !attachments[0].Spacer {
+			sp.Style.Decoration = 0
+		}
 		w.u32(uint32(sp.Start)) // UTF-8 offsets; Java converts them
 		w.u32(uint32(sp.End))
 		writeStyle(w, &sp.Style, false)

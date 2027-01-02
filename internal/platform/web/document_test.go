@@ -124,6 +124,58 @@ func TestViewDragNativeLinkLeavesAndReenters(t *testing.T) {
 	}
 }
 
+func TestViewDragOverProposesTheTargetsDrop(t *testing.T) {
+	dropped := 0
+	_, mount := documentFixture(t, func(scope *core.Scope) core.Node {
+		return core.View{Children: []core.Node{
+			core.View{TestID: "source", Style: core.Style{Height: core.Pt(60)}, DragValue: 42},
+			core.View{TestID: "accept", Style: core.Style{Height: core.Pt(60)}, CanDrop: func(v any) bool { return v == 42 },
+				OnDrop: func(core.DragEvent) { dropped++ }},
+			core.View{TestID: "refuse", Style: core.Style{Height: core.Pt(60)}, CanDrop: func(any) bool { return false }},
+			core.View{TestID: "blank", Style: core.Style{Height: core.Pt(140)}},
+		}}
+	})
+	find := func(id string) js.Value { return mount.Call("querySelector", "[data-testid="+id+"]") }
+	documentWait(t, func() bool { return find("source").Truthy() && find("blank").Truthy() })
+	transfer := js.Global().Get("DataTransfer").New()
+	// A synthetic DataTransfer ignores a set dropEffect, so record it directly.
+	effect := "none"
+	getEffect := js.FuncOf(func(js.Value, []js.Value) any { return effect })
+	setEffect := js.FuncOf(func(_ js.Value, args []js.Value) any { effect = args[0].String(); return nil })
+	t.Cleanup(getEffect.Release)
+	t.Cleanup(setEffect.Release)
+	js.Global().Get("Object").Call("defineProperty", transfer, "dropEffect", map[string]any{"configurable": true, "get": getEffect, "set": setEffect})
+	drag := func(el js.Value, name string) js.Value {
+		box := el.Call("getBoundingClientRect")
+		ev := js.Global().Get("DragEvent").New(name, map[string]any{"bubbles": true, "cancelable": true, "dataTransfer": transfer, "clientX": box.Get("left").Float() + 10, "clientY": box.Get("top").Float() + 10})
+		el.Call("dispatchEvent", ev)
+		return ev
+	}
+	source := find("source")
+	drag(source, "dragstart")
+	for _, tc := range []struct {
+		name   string
+		accept bool
+		effect string
+	}{
+		{"accept", true, "move"},
+		{"refuse", false, "none"},
+		{"blank", false, "none"},
+	} {
+		ev := drag(find(tc.name), "dragover")
+		if got := ev.Get("defaultPrevented").Bool(); got != tc.accept {
+			t.Errorf("%s dragover: defaultPrevented = %v, want %v", tc.name, got, tc.accept)
+		}
+		if got := effect; got != tc.effect {
+			t.Errorf("%s dragover: dropEffect = %q, want %q", tc.name, got, tc.effect)
+		}
+	}
+	drag(find("accept"), "dragover")
+	drag(find("accept"), "drop")
+	drag(source, "dragend")
+	documentWait(t, func() bool { return dropped == 1 })
+}
+
 func TestDocumentLinksKeepBrowserAlternativeClicks(t *testing.T) {
 	var cx *core.Scope
 	var disabled *core.Signal[bool]

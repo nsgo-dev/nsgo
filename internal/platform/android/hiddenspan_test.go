@@ -7,13 +7,18 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-func TestHiddenSpansSkippedJava(t *testing.T) {
+func TestTextDrawingJava(t *testing.T) {
 	black := driver.RGB(0x000000)
 	red := driver.RGB(0xff0000)
 	base := driver.TextStyle{Font: driver.Font{Size: 16, Weight: 400}, Color: black}
 	deco := base
 	deco.Decoration = driver.TextDecorationUnderline | driver.TextDecorationLineThrough
 	deco.DecorationColor = red
+	struck := base
+	struck.Decoration = driver.TextDecorationLineThrough
+	prefix := "中" + driver.PaddingGlue
+	padded := prefix + string(driver.AttachmentRune)
+	withView := padded + string(driver.AttachmentRune)
 	shadow := driver.TextShadow{Color: black, Offset: driver.Point{X: 2, Y: 2}, Radius: 2}
 
 	type testCase struct {
@@ -77,6 +82,29 @@ func TestHiddenSpansSkippedJava(t *testing.T) {
 			wantOps: []string{
 				"glyphs:Show @0,35",
 			},
+		},
+		{
+			name:  "default strike crosses padding but skips an inline view",
+			width: 200,
+			at: driver.AttributedText{
+				Text: withView + "b", Style: struck,
+				Attachments: []driver.TextAttachment{
+					{Offset: len(prefix), Size: driver.Size{Width: 16}, Spacer: true},
+					{Offset: len(padded), Size: driver.Size{Width: 12, Height: 14}},
+				},
+				Spans: []driver.TextSpan{
+					{End: len(padded), Style: struck, Padded: true},
+					{Start: len(padded), End: len(withView), Style: struck},
+					{Start: len(withView), End: len(withView) + 1, Style: struck},
+				},
+			},
+			wantOps: []string{"glyphs:" + prefix + "@0,15", "glyphs:b@48,15", "deco-rect:0..36", "deco-rect:48..58"},
+		},
+		{
+			name:    "whole text strike resumes after a middle ellipsis",
+			width:   30,
+			at:      driver.AttributedText{Text: "abcd", Style: struck, MaxLines: 1, Ellipsize: driver.EllipsizeMiddle},
+			wantOps: []string{"glyphs:abcd@0,15", "deco-rect:0..10", "deco-rect:20..30"},
 		},
 	}
 

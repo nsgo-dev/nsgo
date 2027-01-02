@@ -71,13 +71,34 @@ func TestWheelGestureEventContinuousAndDiscrete(t *testing.T) {
 	}
 }
 
-func TestPinchLocationPreservesLastWhenTouchesLift(t *testing.T) {
+func TestPinchLocationKeepsTheCentreAsTouchesLift(t *testing.T) {
 	last := driver.Point{X: 88, Y: 64}
-	if got := pinchLocation(2, driver.Point{X: 90, Y: 66}, last); got != (driver.Point{X: 90, Y: 66}) {
-		t.Fatalf("active touches location = %+v, want (90, 66)", got)
+	at := driver.Point{X: 90, Y: 66}
+	if got := pinchLocation(stateChanged, 2, at, last); got != at {
+		t.Fatalf("two touches changed = %+v, want %+v", got, at)
 	}
-	if got := pinchLocation(0, driver.Point{}, last); got != last {
-		t.Fatalf("zero touches location = %+v, want last %+v", got, last)
+	for _, state := range []int{stateChanged, stateEnded, stateCancelled} {
+		if got := pinchLocation(state, 1, driver.Point{X: 120, Y: 30}, last); got != last {
+			t.Fatalf("state %d with one remaining touch = %+v, want last %+v", state, got, last)
+		}
+	}
+	for _, state := range []int{stateEnded, stateCancelled, stateFailed} {
+		if got := pinchLocation(state, 0, driver.Point{}, last); got != last {
+			t.Fatalf("state %d with no touches = %+v, want last %+v", state, got, last)
+		}
+	}
+	// A trackpad pinch can report no touches throughout; its location is the
+	// centre until it ends.
+	centre := driver.Point{X: 150, Y: 80}
+	if got := pinchLocation(stateBegan, 0, centre, last); got != centre {
+		t.Fatalf("trackpad began = %+v, want %+v", got, centre)
+	}
+	moved := driver.Point{X: 160, Y: 90}
+	if got := pinchLocation(stateChanged, 0, moved, centre); got != moved {
+		t.Fatalf("trackpad changed = %+v, want %+v", got, moved)
+	}
+	if got := pinchLocation(stateEnded, 0, driver.Point{}, moved); got != moved {
+		t.Fatalf("trackpad ended = %+v, want last %+v", got, moved)
 	}
 }
 

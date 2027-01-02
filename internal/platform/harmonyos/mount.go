@@ -75,6 +75,8 @@ type mounter struct {
 	language string
 	// rtl says the app lays out right to left, from driver.ItemDirection.
 	rtl bool
+	// appearance is the forced light/dark appearance from driver.ItemAppearance.
+	appearance driver.Appearance
 	// popup is the ItemPopupMenu Count of the menu the host shows, 0 without one.
 	popup uint32
 	// locale is the system's, which ArkUI shapes text in (hostFamily).
@@ -1165,6 +1167,7 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 		m.keyMatcher.SetKeymap(m.keys)
 		m.heldKeys = it.HeldKeys
 	case driver.ItemAppearance:
+		m.appearance = it.Appearance
 		m.o.op("app", 0).num(float64(it.Appearance))
 	case driver.ItemStatusBar:
 		if it.StatusBar() != nil {
@@ -1340,9 +1343,40 @@ func (m *mounter) alert(a *driver.AlertConfig) {
 	m.s.bridge.Call("alert", string(data))
 }
 
+// shownDark reports whether system chrome should follow dark appearance.
+func (m *mounter) shownDark() bool {
+	switch m.appearance {
+	case driver.AppearanceDark:
+		return true
+	case driver.AppearanceLight:
+		return false
+	}
+	return m.s != nil && m.s.env.Dark
+}
+
 // popupMenu has the host show it's menu as ArkUI's own, in place of the one before, and answer with "menu" for the item chosen and then "menuclosed". A menu with nothing to show closes at once, as the callbacks of desktop.PopupMenu and base.MenuButton wait for it.
 func (m *mounter) popupMenu(it *driver.MountItem) {
-	menu := marshalPopupMenu(it, m.rtl)
+	var encodeIcon popupMenuIconEncoder
+	if fn, ok := harmonyMenuIcons.Get(); ok {
+		var ratio float32 = 1
+		if m.s != nil && m.s.env.PixelRatio > 0 {
+			ratio = m.s.env.PixelRatio
+		}
+		size := menuIconSize(ratio)
+		dark := m.shownDark()
+		encodeIcon = func(icon driver.MenuIcon) (string, bool) {
+			return fn(icon, size, dark)
+		}
+	}
+	lang := m.language
+	if lang == "" && m.s != nil {
+		lang = m.s.env.Locale
+	}
+	menu := marshalPopupMenu(it, popupMenuOptions{
+		rtl:        m.rtl,
+		lang:       lang,
+		encodeIcon: encodeIcon,
+	})
 	if m.s.hasBridge("popupmenu") {
 		m.s.bridge.Call("popupmenu", menu)
 	} else {

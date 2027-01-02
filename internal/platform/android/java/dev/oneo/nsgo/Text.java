@@ -603,9 +603,9 @@ final class Text {
             underlineOffset = in.readFloat() * density;
         }
 
-        /** TextNode positions underlines below descending glyphs and draws styled strikes. */
+        /** TextNode draws all underlines and strikethroughs so they clear descenders and cross padding spacers. */
         boolean drawsDecoration() {
-            return underline || lineThrough && (decorationStyle > Protocol.DECORATION_SOLID || (decorationColor >>> 24) != 0 || thickness > 0);
+            return underline || lineThrough;
         }
 
         Typeface typeface() {
@@ -617,10 +617,14 @@ final class Text {
             return size > 0 ? letterSpacing / size : 0;
         }
 
-        /** The paint flags of the decoration, over the other bits of flags. */
+        /** The paint flags of a text run, with decorations left to TextNode. */
         int paintFlags(int flags) {
+            return flags & ~(Paint.UNDERLINE_TEXT_FLAG | Paint.STRIKE_THRU_TEXT_FLAG);
+        }
+
+        /** The paint flags of an editable field, which TextNode does not decorate. */
+        int fieldPaintFlags(int flags) {
             flags &= ~(Paint.UNDERLINE_TEXT_FLAG | Paint.STRIKE_THRU_TEXT_FLAG);
-            if (drawsDecoration()) return flags;
             if (underline) flags |= Paint.UNDERLINE_TEXT_FLAG;
             if (lineThrough) flags |= Paint.STRIKE_THRU_TEXT_FLAG;
             return flags;

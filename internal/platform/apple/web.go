@@ -344,18 +344,28 @@ func loadWebKit() {
 						}
 					}
 				}
-				if w := webHandlers[self]; w != nil && w.allowsDownloads() &&
+				if w := webHandlers[self]; w != nil &&
 					objc.Send[bool](action, sel("respondsToSelector:"), sel("shouldPerformDownload")) && objc.Send[bool](action, sel("shouldPerformDownload")) {
-					policy = download
+					if w.allowsDownloads() {
+						policy = download
+					} else {
+						policy = cancel
+						w.committingOwn = false
+					}
 				}
 				CallBlock(decide, policy)
 			}},
 			{Cmd: sel("webView:decidePolicyForNavigationResponse:decisionHandler:"), Fn: func(self objc.ID, _ objc.SEL, _, response, decide objc.ID) {
-				const allow, download = 1, 2 // WKNavigationResponsePolicy
+				const cancel, allow, download = 0, 1, 2 // WKNavigationResponsePolicy
 				policy := uintptr(allow)
-				if w := webHandlers[self]; w != nil && w.allowsDownloads() && objc.Send[bool](response, sel("isForMainFrame")) &&
+				if w := webHandlers[self]; w != nil && objc.Send[bool](response, sel("isForMainFrame")) &&
 					(!objc.Send[bool](response, sel("canShowMIMEType")) || attachment(response.Send(sel("response")))) {
-					policy = download
+					if w.allowsDownloads() {
+						policy = download
+					} else {
+						policy = cancel
+						w.committingOwn = false
+					}
 				}
 				CallBlock(decide, policy)
 			}},

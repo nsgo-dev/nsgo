@@ -62,13 +62,14 @@ public class Layout {
             lineStarts[i] = starts.get(i);
             lineEnds[i] = ends.get(i);
         }
-        if (ellipsize == TextUtils.TruncateAt.END && count > 0) {
+        if (ellipsize != null && count > 0) {
             int last = count - 1;
             float w = measureSlice(lineStarts[last], lineEnds[last]);
             if (w > width && lineEnds[last] - lineStarts[last] > 2) {
                 int keep = Math.max(1, (int) (width / 10) - 1);
                 if (keep < lineEnds[last] - lineStarts[last]) {
-                    ellipsisStarts[last] = keep;
+                    ellipsisStarts[last] = ellipsize == TextUtils.TruncateAt.START ? 0
+                            : ellipsize == TextUtils.TruncateAt.MIDDLE ? keep / 2 : keep;
                     ellipsisCounts[last] = (lineEnds[last] - lineStarts[last]) - keep;
                 }
             }
@@ -114,7 +115,15 @@ public class Layout {
     public int getLineBaseline(int line) { return line * lineHeight + baselineOffset; }
     public int getLineAscent(int line) { return -baselineOffset; }
     public int getLineDescent(int line) { return lineHeight - baselineOffset; }
-    public float getLineWidth(int line) { return measureSlice(lineStarts[line], getLineVisibleEnd(line)); }
+    private float advance(int line, int offset) {
+        float width = measureSlice(lineStarts[line], offset);
+        if (ellipsisCounts[line] > 0 && offset >= lineStarts[line] + ellipsisStarts[line] + ellipsisCounts[line]) {
+            width -= (ellipsisCounts[line] - 1) * 10f;
+        }
+        return width;
+    }
+
+    public float getLineWidth(int line) { return advance(line, getLineVisibleEnd(line)); }
     public float getLineLeft(int line) {
         if (align == Alignment.ALIGN_CENTER) return (width - getLineWidth(line)) / 2f;
         if (align == Alignment.ALIGN_OPPOSITE) return width - getLineWidth(line);
@@ -136,7 +145,7 @@ public class Layout {
     }
     public float getPrimaryHorizontal(int offset) {
         int line = getLineForOffset(offset);
-        return getLineLeft(line) + measureSlice(lineStarts[line], Math.min(offset, lineEnds[line]));
+        return getLineLeft(line) + advance(line, Math.min(offset, lineEnds[line]));
     }
     public float getSecondaryHorizontal(int offset) { return getPrimaryHorizontal(offset); }
     public int getOffsetForHorizontal(int line, float x) {
