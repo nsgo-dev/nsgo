@@ -179,6 +179,10 @@ func (w *window) stopWheelScrolls(under []*view, target *view) {
 
 // interruptScrollAnimation lets a new wheel turn stop a snap, zoom or touch glide while retaining the wheel's pending settlement.
 func (w *window) interruptScrollAnimation(v *view) {
+	if v.field != nil {
+		v.field.cancelScroll(true)
+		return
+	}
 	host := scrollbar.InterruptHost{
 		Momentum:       v.scrolling != nil && v.scrolling.Momentum,
 		ClearAnimation: func() { v.scrolling, v.zooming = nil, nil },

@@ -144,6 +144,9 @@ func TestEditCommandProtocolMatchesDriver(t *testing.T) {
 			t.Fatalf("NsgoView.java does not handle Protocol.%s", item)
 		}
 	}
+	if !strings.Contains(string(viewBytes), "field.scrollToPoints(x, y, animated && !reduceMotion());") {
+		t.Fatal("NsgoView.java does not pass animated && !reduceMotion() to InputField.scrollToPoints")
+	}
 }
 
 func TestClearTextSelectionHandshakeBackwardsCompatibility(t *testing.T) {

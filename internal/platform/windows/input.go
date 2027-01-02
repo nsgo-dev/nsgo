@@ -332,6 +332,7 @@ func (in *textInput) onRichEditChange() {
 	if in == nil || in.w == nil {
 		return
 	}
+	in.cancelScroll(true)
 	in.syncFromRichEdit()
 	in.reportRichEditText()
 	in.reportSelection()
@@ -348,6 +349,7 @@ func (in *textInput) onRichEditSelChange() {
 	if in == nil || in.w == nil {
 		return
 	}
+	in.cancelScroll(true)
 	in.syncFromRichEdit()
 	in.reportRichEditText()
 	in.reportSelection()
@@ -360,6 +362,7 @@ func (in *textInput) onRichEditSelChange() {
 
 // onRichEditScroll handles RichEdit's EN_VSCROLL / EN_HSCROLL notifications.
 func (in *textInput) onRichEditScroll() {
+	in.cancelScroll(false)
 	in.afterRichEditScroll(true)
 }
 
@@ -388,6 +391,7 @@ func (in *textInput) afterRichEditScroll(showBar bool) {
 
 // release lets the editor's RichEdit host and DirectWrite objects go.
 func (in *textInput) release() {
+	in.cancelScroll(false)
 	if in.re != nil {
 		in.re.close()
 		in.re = nil
@@ -656,12 +660,18 @@ func (in *textInput) scrollDelta(dy driver.Points) bool {
 	if !in.multiline() || dy == 0 {
 		return false
 	}
+	wasAnimating := in.v != nil && in.v.scrolling != nil
+	in.cancelScroll(false)
 	if in.re != nil {
 		if pos, _, ok := in.re.vScrollMetrics(); ok {
 			in.scroll = pos
 		}
 	}
-	return in.setScroll(in.scroll+float32(dy), true)
+	moved := in.setScroll(in.scroll+float32(dy), true)
+	if !moved && wasAnimating && in.lastScrollApplied != in.scrollApplied {
+		in.reportScroll(true)
+	}
+	return moved
 }
 
 // setScroll moves the editor without acknowledging an app scroll command:
@@ -670,6 +680,9 @@ func (in *textInput) scrollDelta(dy driver.Points) bool {
 func (in *textInput) setScroll(y float32, showBar bool) bool {
 	if !in.multiline() {
 		return false
+	}
+	if showBar {
+		in.cancelScroll(false)
 	}
 	if in.re != nil {
 		if pos, ch, ok := in.re.vScrollMetrics(); ok {
@@ -806,6 +819,7 @@ func (in *textInput) lineHit(end bool, lines int) int {
 
 // reveal scrolls the text so that the caret shows.
 func (in *textInput) reveal() {
+	in.cancelScroll(true)
 	if in.re != nil {
 		old := in.scroll
 		in.re.scrollCaret()
@@ -891,15 +905,87 @@ func (in *textInput) reportScroll(force bool) {
 	})
 }
 
-// scrollTo moves a multiline field's vertical offset to p.Y.
-func (in *textInput) scrollTo(p driver.Point) {
+// cancelScroll stops an in-flight animated ItemScrollTo on a multiline input,
+// optionally reporting the settled offset when the latest command has not been
+// acknowledged yet.
+func (in *textInput) cancelScroll(report bool) {
+	if in == nil || in.v == nil || in.v.scrolling == nil {
+		return
+	}
+	in.v.scrolling = nil
+	if report && !in.v.deleted && in.lastScrollApplied != in.scrollApplied {
+		in.reportScroll(true)
+	}
+}
+
+func (in *textInput) scrollRange() (cur, maxY float32) {
+	if !in.multiline() {
+		return 0, 0
+	}
+	if in.re != nil {
+		if pos, ch, ok := in.re.vScrollMetrics(); ok {
+			in.scroll = pos
+			in.contentHeight = ch
+		}
+	} else if in.contentHeight == 0 && in.w != nil {
+		if l := in.textLayout(); l != nil {
+			in.contentHeight = layoutMetrics(l).height
+		}
+	}
+	maxY = max(in.contentHeight-in.height, 0)
+	return min(max(in.scroll, 0), maxY), maxY
+}
+
+// scrollTo moves a multiline field's vertical offset to p.Y, easing over
+// scrollbar.Animation when animated and ReduceMotion is off.
+func (in *textInput) scrollTo(p driver.Point, animated bool) {
 	if !in.multiline() {
 		return
 	}
 	in.scrollApplied++
+	in.cancelScroll(false)
 	in.setSize(float32(in.config.Content.Size.Width), float32(in.config.Content.Size.Height))
-	in.setScroll(float32(p.Y), false)
+	cur, maxY := in.scrollRange()
+	to := min(max(float32(p.Y), 0), maxY)
+	if animated && to != cur && in.v != nil && in.w != nil && !in.w.motionReduced() {
+		in.v.scrolling = &scrollbar.OffsetAnimation{
+			From:  driver.Point{Y: driver.Points(cur)},
+			To:    driver.Point{Y: driver.Points(to)},
+			Start: time.Now(),
+		}
+		in.w.animate(in.v)
+		return
+	}
+	in.setScroll(to, false)
 	if in.lastScrollApplied != in.scrollApplied {
+		in.reportScroll(true)
+	}
+}
+
+// stepScroll advances an in-flight animated ItemScrollTo on a multiline field.
+func (in *textInput) stepScroll(now time.Time) {
+	if in == nil || in.v == nil || in.v.scrolling == nil {
+		return
+	}
+	if !in.multiline() || in.v.deleted {
+		in.v.scrolling = nil
+		return
+	}
+	sc := in.v.scrolling
+	if in.w != nil && in.w.motionReduced() {
+		in.v.scrolling = nil
+		in.setScroll(float32(sc.To.Y), false)
+		if in.lastScrollApplied != in.scrollApplied {
+			in.reportScroll(true)
+		}
+		return
+	}
+	at, done := sc.At(now)
+	if done {
+		in.v.scrolling = nil
+	}
+	in.setScroll(float32(at.Y), false)
+	if done && in.lastScrollApplied != in.scrollApplied {
 		in.reportScroll(true)
 	}
 }
@@ -1919,6 +2005,7 @@ func (in *textInput) insert(text string) {
 	if !in.editable() {
 		return
 	}
+	in.cancelScroll(true)
 	if re := in.ensureRichEdit(); re != nil {
 		in.syncFromRichEdit()
 		s, e := in.model.selection()
@@ -2039,6 +2126,7 @@ func (in *textInput) insertText(text string) {
 	if in == nil || !in.editable() {
 		return
 	}
+	in.cancelScroll(true)
 	in.endKeyWait()
 	in.endComposition(cpsComplete)
 	if re := in.ensureRichEdit(); re != nil {
@@ -2182,6 +2270,7 @@ func (in *textInput) configure(c *driver.InputConfig) {
 		in.relayout()
 		in.scroll = 0
 		if old.Multiline != c.Multiline {
+			in.cancelScroll(false)
 			in.scrollApplied = 0
 			in.lastScroll = driver.Point{}
 			in.lastScrollMax = 0
@@ -2376,6 +2465,7 @@ func (w *window) fieldDown(at driver.Point, clicks int, shift bool) bool {
 	if in == nil {
 		return false
 	}
+	in.cancelScroll(true)
 	if in.model.composition != nil || (in.re != nil && in.re.composing) {
 		// What is composed is kept, where it was typed.
 		w.notifyComposition(cpsComplete)
@@ -2560,6 +2650,7 @@ func (w *window) fieldChar(unit uint16) {
 	if len(text) == 0 {
 		return
 	}
+	in.cancelScroll(true)
 	if re := in.ensureRichEdit(); re != nil {
 		if !in.editable() {
 			return
@@ -2602,6 +2693,9 @@ func (w *window) fieldKey(vk uintptr) bool {
 // commands via EventTextCommand instead of mutating their own buffer.
 func (w *window) fieldKeyWith(vk uintptr, ctrl, shift, alt bool) bool {
 	if in := w.focusedField(); in != nil {
+		if vk != vkShift && vk != vkControl && vk != vkMenu && vk != vkLWin && vk != vkRWin {
+			in.cancelScroll(true)
+		}
 		if cmd := resolveWindowsTextCommand(in.config, in.isComposing() || in.model.composition != nil, vk, ctrl, shift, alt); cmd != "" {
 			in.fs.Dispatch(driver.Event{Kind: driver.EventTextCommand, ID: in.fs.ID, Text: cmd})
 			return true

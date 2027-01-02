@@ -6004,8 +6004,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 if (n.field != null) {
                     InputField field = n.field;
                     batchScrolls.add(() -> afterLayout(field, () -> {
+                        if (n.field != field || nodes.get(n.id) != n) return;
                         n.applied++;
-                        field.scrollToPoints(x, y);
+                        field.scrollToPoints(x, y, animated && !reduceMotion());
                     }));
                     break;
                 }

@@ -1,6 +1,7 @@
 package dev.oneo.nsgo;
 
 import android.content.Context;
+import android.os.SystemClock;
 import android.text.InputFilter;
 import android.text.SpannableString;
 import android.text.Spanned;
@@ -10,6 +11,7 @@ import android.text.style.ForegroundColorSpan;
 import android.text.style.SuggestionSpan;
 import android.text.style.UnderlineSpan;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
@@ -35,6 +37,7 @@ public final class InputFieldCheck {
         final InputConnection ic;
         boolean trackSelection;
         boolean trackKeys;
+        boolean trackScroll;
         boolean detail;
         boolean trackShown;
         boolean appMenu;
@@ -97,7 +100,11 @@ public final class InputFieldCheck {
                 @Override public boolean takesInput() { return !isolated; }
                 @Override public void caret(float x, float y, float w, float h) {}
                 @Override public void paste(String text, String data) {}
-                @Override public void scroll(float x, float y, float maxY) {}
+                @Override public void scroll(float x, float y, float maxY) {
+                    if (trackScroll) {
+                        events.add(String.format(java.util.Locale.ROOT, "scroll:%.1f/%.1f", y, maxY));
+                    }
+                }
                 @Override public void editAction(int action) {}
                 @Override public void textCommand(String command) {
                     events.add("cmd:" + command);
@@ -1003,6 +1010,127 @@ public final class InputFieldCheck {
                 throw new AssertionError("plain field intercepted Ctrl+Home");
             }
             expect("disabled-and-plain-no-cmd", f.events);
+        }
+
+        // Animated Ref.ScrollTo on multiline inputs eases with cubic ease-out over 300 ms,
+        // clamps targets, respects non-animated jumps, and cancels cleanly on user interaction.
+        {
+            Fixture f = new Fixture(false);
+            f.trackScroll = true;
+            f.configure(true, 0, false, false);
+            InputField.ScrollHost host = new InputField.ScrollHost(f.field.getContext(), f.field);
+            f.field.getResources().getDisplayMetrics().density = 2f;
+            host.getResources().getDisplayMetrics().density = 2f;
+            host.height = 200; // 100pt viewport
+            f.field.height = 600; // 300pt content -> 200pt maxScroll (400px)
+            f.field.setHost(host);
+            f.field.setValue("line 1\nline 2\nline 3\nline 4\nline 5", 0);
+            f.events.clear();
+
+            // 1. Animated ScrollTo eases over SCROLL_ANIMATION_MS with cubic ease-out.
+            SystemClock.now = 1000;
+            f.field.scrollToPoints(0, 100f, true); // target = 200px
+            if (host.getScrollY() != 0 || !host.hasAnimationCallbacks()) {
+                throw new AssertionError("animated scrollTo jumped or failed to schedule frame: y=" + host.getScrollY());
+            }
+            SystemClock.now = 1150; // t = 0.5, k = 1 - 0.125 = 0.875 -> 175px (87.5pt)
+            host.stepAnimationFrame();
+            if (host.getScrollY() != 175 || !host.hasAnimationCallbacks()) {
+                throw new AssertionError("mid-animation scrollY = " + host.getScrollY() + ", want 175");
+            }
+            SystemClock.now = 1300; // t = 1.0 -> 200px (100.0pt)
+            host.stepAnimationFrame();
+            if (host.getScrollY() != 200 || host.hasAnimationCallbacks()) {
+                throw new AssertionError("completed scrollY = " + host.getScrollY() + ", hasCallbacks=" + host.hasAnimationCallbacks());
+            }
+            expect("animated-scroll", f.events, "scroll:87.5/200.0", "scroll:100.0/200.0");
+
+            // 2. Clamping and no-op animated ScrollTo reports immediately without scheduling frames.
+            f.events.clear();
+            SystemClock.now = 2000;
+            f.field.scrollToPoints(0, 9999f, true); // clamped to 400px (200pt)
+            SystemClock.now = 2300;
+            host.stepAnimationFrame();
+            if (host.getScrollY() != 400 || host.hasAnimationCallbacks()) {
+                throw new AssertionError("clamped animated scrollY = " + host.getScrollY() + ", want 400");
+            }
+            f.events.clear();
+            f.field.scrollToPoints(0, 200f, true);
+            if (host.hasAnimationCallbacks()) {
+                throw new AssertionError("no-op animated scrollTo scheduled an animation frame");
+            }
+            expect("noop-animated-scroll", f.events, "scroll:200.0/200.0");
+
+            // 3. Non-animated ScrollTo jumps immediately and cancels any running animation.
+            f.events.clear();
+            SystemClock.now = 3000;
+            f.field.scrollToPoints(0, 0f, true);
+            if (!host.hasAnimationCallbacks()) {
+                throw new AssertionError("expected active animation before non-animated override");
+            }
+            f.field.scrollToPoints(0, 50f, false);
+            if (host.getScrollY() != 100 || host.hasAnimationCallbacks()) {
+                throw new AssertionError("non-animated override scrollY = " + host.getScrollY() + ", hasCallbacks=" + host.hasAnimationCallbacks());
+            }
+            expect("non-animated-override", f.events, "scroll:50.0/200.0");
+
+            // 4. Touch ACTION_DOWN on ScrollHost cancels animation and acknowledges unreported scroll.
+            f.events.clear();
+            SystemClock.now = 4000;
+            f.field.scrollToPoints(0, 150f, true);
+            host.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN));
+            if (host.hasAnimationCallbacks() || host.getScrollY() != 100) {
+                throw new AssertionError("touch down did not cancel animation at current offset");
+            }
+            expect("touch-cancel", f.events, "scroll:50.0/200.0");
+
+            // 5. Mouse wheel ACTION_SCROLL cancels animation.
+            f.events.clear();
+            SystemClock.now = 5000;
+            f.field.scrollToPoints(0, 150f, true);
+            host.onGenericMotionEvent(new MotionEvent(MotionEvent.ACTION_SCROLL));
+            if (host.hasAnimationCallbacks()) {
+                throw new AssertionError("ACTION_SCROLL did not cancel animation");
+            }
+            expect("wheel-cancel", f.events, "scroll:50.0/200.0");
+
+            // 6. Key down and text insertion cancel animation.
+            f.events.clear();
+            SystemClock.now = 6000;
+            f.field.scrollToPoints(0, 150f, true);
+            f.field.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN));
+            if (host.hasAnimationCallbacks()) {
+                throw new AssertionError("key down did not cancel animation");
+            }
+
+            SystemClock.now = 7000;
+            f.field.scrollToPoints(0, 150f, true);
+            f.field.insertText("!");
+            if (host.hasAnimationCallbacks()) {
+                throw new AssertionError("insertText did not cancel animation");
+            }
+
+            // 7. External scroll (user fling / caret scroll) cancels animation.
+            SystemClock.now = 8000;
+            f.field.scrollToPoints(0, 150f, true);
+            host.scrollTo(0, 120);
+            if (host.hasAnimationCallbacks()) {
+                throw new AssertionError("external scrollTo did not cancel animation");
+            }
+
+            // 8. Detach and switching to single-line cancel animation cleanly.
+            SystemClock.now = 9000;
+            f.field.scrollToPoints(0, 0f, true);
+            host.detachFromWindow();
+            if (host.hasAnimationCallbacks()) {
+                throw new AssertionError("ScrollHost detach did not cancel animation");
+            }
+            SystemClock.now = 10000;
+            f.field.scrollToPoints(0, 0f, true);
+            f.configure(false, 0, false, false);
+            if (host.hasAnimationCallbacks()) {
+                throw new AssertionError("switching to single-line did not cancel animation");
+            }
         }
     }
 }

@@ -9,6 +9,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.DrawableWrapper;
 import android.os.Build;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -23,6 +24,7 @@ import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
@@ -103,6 +105,8 @@ final class InputField extends EditText {
 
     /** core.SubmitBehavior's codes, as InputConfig.Submit resolves them. */
     static final int SUBMIT = 1, BLUR_AND_SUBMIT = 2, NEWLINE = 3;
+    /** Duration of animated Ref.ScrollTo on multiline inputs, in milliseconds (matching Scrolling.ANIMATION). */
+    static final long SCROLL_ANIMATION_MS = 300;
 
     private final Listener listener;
     /** Edits reported to the engine. */
@@ -170,6 +174,9 @@ final class InputField extends EditText {
     private boolean hideIndicator;
     private float lastScrollX, lastScrollY, lastScrollMax;
     private boolean scrollReported;
+    private Runnable scrollMotion;
+    private View scrollAnimHost;
+    private boolean scrollStepping;
 
     /**
      * A multiline field's scroll view, filling the input's padding box so its
@@ -203,10 +210,33 @@ final class InputField extends EditText {
         }
 
         @Override
+        public boolean dispatchTouchEvent(MotionEvent ev) {
+            if (ev != null && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                field.cancelScrollAnimation();
+            }
+            return super.dispatchTouchEvent(ev);
+        }
+
+        @Override
+        public boolean onGenericMotionEvent(MotionEvent ev) {
+            if (ev != null && ev.getActionMasked() == MotionEvent.ACTION_SCROLL) {
+                field.cancelScrollAnimation();
+            }
+            return super.onGenericMotionEvent(ev);
+        }
+
+        @Override
         protected void onScrollChanged(int x, int y, int oldX, int oldY) {
             super.onScrollChanged(x, y, oldX, oldY);
+            if (!field.scrollStepping) field.stopScrollAnimation();
             field.caretMoved();
             field.reportScroll(false);
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            field.stopScrollAnimation();
+            super.onDetachedFromWindow();
         }
     }
 
@@ -239,6 +269,7 @@ final class InputField extends EditText {
             @Override public void afterTextChanged(Editable s) {
                 spanLines(s);
                 if (applying) return;
+                cancelScrollAnimation();
                 // Reconfiguring sets the same text again: only real edits count.
                 String text = s.toString();
                 // A composition that starts or changes is reported before the
@@ -270,7 +301,26 @@ final class InputField extends EditText {
     }
 
     @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (ev != null && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            cancelScrollAnimation();
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
+    @Override
+    public boolean onGenericMotionEvent(MotionEvent ev) {
+        if (ev != null && ev.getActionMasked() == MotionEvent.ACTION_SCROLL) {
+            cancelScrollAnimation();
+        }
+        return super.onGenericMotionEvent(ev);
+    }
+
+    @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event != null && event.getAction() == KeyEvent.ACTION_DOWN) {
+            cancelScrollAnimation();
+        }
         if (listener != null && event != null && listener.passKey(event)) return true;
         return super.dispatchKeyEvent(event);
     }
@@ -465,6 +515,7 @@ final class InputField extends EditText {
     @Override
     protected void onScrollChanged(int x, int y, int oldX, int oldY) {
         super.onScrollChanged(x, y, oldX, oldY);
+        if (!scrollStepping) stopScrollAnimation();
         caretMoved();
         if (multiline) reportScroll(false);
     }
@@ -497,19 +548,89 @@ final class InputField extends EditText {
         listener.scroll(x, y, maxY);
     }
 
-    /** ItemScrollTo: moves a multiline field's scroll offset to (x, y) in points. */
-    void scrollToPoints(float x, float y) {
+    /** Stops an in-flight animated ItemScrollTo without reporting a scroll event. */
+    void stopScrollAnimation() {
+        Runnable m = scrollMotion;
+        View v = scrollAnimHost;
+        scrollMotion = null;
+        scrollAnimHost = null;
+        if (m != null && v != null) v.removeCallbacks(m);
+    }
+
+    /** Stops an in-flight animated ItemScrollTo on user interaction and acknowledges it if unreported. */
+    void cancelScrollAnimation() {
+        if (scrollMotion == null) return;
+        stopScrollAnimation();
+        if (!scrollReported) reportScroll(true);
+    }
+
+    /**
+     * ItemScrollTo: moves a multiline field's scroll offset to (x, y) in points,
+     * easing over {@link #SCROLL_ANIMATION_MS} with cubic ease-out when animated.
+     */
+    void scrollToPoints(float x, float y, boolean animated) {
         if (!multiline) return;
+        stopScrollAnimation();
+        View scroller = host != null ? host : this;
         float density = getResources().getDisplayMetrics().density;
         int maxPx = Math.round(maxScrollYPoints() * density);
         int targetY = Math.min(Math.max(Math.round(y * density), 0), maxPx);
-        int prevY = host != null ? host.getScrollY() : getScrollY();
-        if (targetY != prevY) {
-            scrollReported = false;
-            if (host != null) host.scrollTo(0, targetY); else scrollTo(0, targetY);
-        } else {
-            reportScroll(true);
+        int prevY = scroller.getScrollY();
+        if (!animated || targetY == prevY) {
+            if (targetY != prevY) {
+                scrollReported = false;
+                scrollStepping = true;
+                try {
+                    scroller.scrollTo(0, targetY);
+                } finally {
+                    scrollStepping = false;
+                }
+            } else {
+                reportScroll(true);
+            }
+            return;
         }
+        final int fromY = prevY;
+        final int toY = targetY;
+        final long start = SystemClock.uptimeMillis();
+        scrollAnimHost = scroller;
+        scrollReported = false;
+        scrollMotion = new Runnable() {
+            @Override
+            public void run() {
+                if (scrollMotion != this) return;
+                if (!multiline) {
+                    stopScrollAnimation();
+                    return;
+                }
+                View targetView = host != null ? host : InputField.this;
+                float d = getResources().getDisplayMetrics().density;
+                int max = Math.round(maxScrollYPoints() * d);
+                int clampedTo = Math.min(Math.max(toY, 0), max);
+                long elapsed = Math.max(SystemClock.uptimeMillis() - start, 0L);
+                float t = Math.min(elapsed / (float) SCROLL_ANIMATION_MS, 1f);
+                float k = 1f - (1f - t) * (1f - t) * (1f - t);
+                int nextY = Math.min(Math.max(Math.round(fromY + (clampedTo - fromY) * k), 0), max);
+                if (t >= 1f) {
+                    scrollMotion = null;
+                    scrollAnimHost = null;
+                }
+                scrollStepping = true;
+                try {
+                    if (targetView.getScrollY() != nextY) {
+                        targetView.scrollTo(0, nextY);
+                    } else if (t >= 1f && !scrollReported) {
+                        reportScroll(true);
+                    }
+                } finally {
+                    scrollStepping = false;
+                }
+                if (t < 1f && scrollMotion == this) {
+                    targetView.postOnAnimation(this);
+                }
+            }
+        };
+        scroller.postOnAnimation(scrollMotion);
     }
 
     /** Whether the app takes the field's context menus (EVENT_CONTEXT_MENU). */
@@ -746,6 +867,7 @@ final class InputField extends EditText {
 
     @Override
     protected void onDetachedFromWindow() {
+        stopScrollAnimation();
         closeEditMenu();
         super.onDetachedFromWindow();
     }
@@ -827,6 +949,7 @@ final class InputField extends EditText {
         boolean restart = configured && multiline && this.submit != submit;
         boolean lineModeChanged = this.multiline != multiline;
         if (lineModeChanged) {
+            stopScrollAnimation();
             scrollReported = false;
             lastScrollX = 0;
             lastScrollY = 0;
@@ -1032,6 +1155,7 @@ final class InputField extends EditText {
     float padLeft() { return padLeft; }
 
     void setHost(ScrollView host) {
+        stopScrollAnimation();
         this.host = host;
         if (host != null) {
             host.setVerticalScrollBarEnabled(!hideIndicator);
@@ -1236,6 +1360,7 @@ final class InputField extends EditText {
      */
     void insertText(String text) {
         if (readonly || disabled || !isEnabled()) return;
+        cancelScrollAnimation();
         if (inComposition) {
             endComposition();
         }
