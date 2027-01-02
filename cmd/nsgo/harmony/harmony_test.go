@@ -694,3 +694,78 @@ func TestPackageLaunchScreen(t *testing.T) {
 		}
 	})
 }
+
+func TestPackageNativeLibraries(t *testing.T) {
+	dir := t.TempDir()
+	site := filepath.Join(dir, "web")
+	if err := os.MkdirAll(site, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(site, "index.html"), []byte("<html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := harmony.Options{
+		NativeLibraries: []harmony.NativeFile{
+			{ABI: "arm64-v8a", Name: "libalpha.so", Data: []byte("arm64-so")},
+			{ABI: "x86_64", Name: "libalpha.so", Data: []byte("x64-so")},
+			{ABI: "arm64-v8a", Name: "libbeta.so.1", Data: []byte("beta-so")},
+		},
+	}
+	hap, err := harmony.Package(t.TempDir(), site, "Native", "dev.example.native", "1.0.0", 1, opts)
+	if err != nil {
+		t.Fatalf("Package with native libraries: %v", err)
+	}
+	zr, err := zip.OpenReader(hap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer zr.Close()
+	got := map[string][]byte{}
+	methods := map[string]uint16{}
+	for _, f := range zr.File {
+		methods[f.Name] = f.Method
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got[f.Name] = data
+	}
+	for path, want := range map[string]string{
+		"libs/arm64-v8a/libalpha.so":  "arm64-so",
+		"libs/x86_64/libalpha.so":     "x64-so",
+		"libs/arm64-v8a/libbeta.so.1": "beta-so",
+	} {
+		if string(got[path]) != want {
+			t.Errorf("HAP %s = %q, want %q", path, got[path], want)
+		}
+		if methods[path] != zip.Store {
+			t.Errorf("HAP %s method = %d, want zip.Store", path, methods[path])
+		}
+	}
+
+	for _, bad := range []struct {
+		name string
+		libs []harmony.NativeFile
+	}{
+		{"unsupported ABI", []harmony.NativeFile{{ABI: "armeabi-v7a", Name: "liba.so", Data: []byte("x")}}},
+		{"path traversal", []harmony.NativeFile{{ABI: "arm64-v8a", Name: "../liba.so", Data: []byte("x")}}},
+		{"not a shared library", []harmony.NativeFile{{ABI: "arm64-v8a", Name: "liba.dll", Data: []byte("x")}}},
+		{"bare .so", []harmony.NativeFile{{ABI: "arm64-v8a", Name: ".so", Data: []byte("x")}}},
+		{"duplicate entry", []harmony.NativeFile{
+			{ABI: "arm64-v8a", Name: "liba.so", Data: []byte("x")},
+			{ABI: "arm64-v8a", Name: "liba.so", Data: []byte("y")},
+		}},
+	} {
+		t.Run(bad.name, func(t *testing.T) {
+			if _, err := harmony.Package(t.TempDir(), site, "Bad", "dev.example.bad", "1.0.0", 1, harmony.Options{NativeLibraries: bad.libs}); err == nil {
+				t.Fatalf("Package accepted %s", bad.name)
+			}
+		})
+	}
+}

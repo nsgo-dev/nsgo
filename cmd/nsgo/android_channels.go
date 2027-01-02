@@ -113,6 +113,10 @@ func buildAndroidChannelAPKs(ctx context.Context, p *project, dir, goarch string
 	if err != nil {
 		return nil, err
 	}
+	natives, err := p.androidNativeLibraries(ctx, "android_"+goArchName(goarch), abi, ghostty)
+	if err != nil {
+		return nil, err
+	}
 	libraries, err := androidLibraries(ctx, p, goarch, app)
 	if err != nil {
 		return nil, err
@@ -121,6 +125,7 @@ func buildAndroidChannelAPKs(ctx context.Context, p *project, dir, goarch string
 	if ghostty.Data != nil {
 		files = append(files, ghostty)
 	}
+	files = append(files, natives...)
 	return writeAndroidChannelAPKs(ctx, p, dir, files, libraries, channels)
 }
 

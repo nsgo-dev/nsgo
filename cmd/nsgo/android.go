@@ -16,6 +16,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -65,7 +66,8 @@ func buildAndroidBinary(ctx context.Context, p *project, tmp, goarch string, ext
 	if err != nil {
 		return nil, "", err
 	}
-	if err := goBuild(ctx, p, binary, env, extraLdflags...); err != nil {
+	target := "android_" + goArchName(goarch)
+	if err := goBuildWith(ctx, p, binary, env, buildExtra{target: target}, extraLdflags...); err != nil {
 		return nil, "", err
 	}
 	app, err := os.ReadFile(binary)
@@ -221,6 +223,7 @@ func buildAndroidPackage(ctx context.Context, p *project, dir, ext string,
 		app      []byte
 		abi      string
 		ghostty  apk.File
+		natives  []apk.File
 		required []string
 		notices  string
 		err      error
@@ -254,13 +257,19 @@ func buildAndroidPackage(ctx context.Context, p *project, dir, ext string,
 					cancel()
 					return
 				}
+				natives, err := q.androidNativeLibraries(archCtx, "android_"+goArchName(goarch), abi, ghostty)
+				if err != nil {
+					results[i].err = err
+					cancel()
+					return
+				}
 				required, err := androidLibraries(archCtx, &q, goarch, app)
 				if err != nil {
 					results[i].err = err
 					cancel()
 					return
 				}
-				results[i] = archResult{app: app, abi: abi, ghostty: ghostty, required: required, notices: q.thirdPartyNotices}
+				results[i] = archResult{app: app, abi: abi, ghostty: ghostty, natives: natives, required: required, notices: q.thirdPartyNotices}
 			})
 		}
 		wg.Wait()
@@ -278,11 +287,15 @@ func buildAndroidPackage(ctx context.Context, p *project, dir, ext string,
 		if err != nil {
 			return "", err
 		}
+		natives, err := p.androidNativeLibraries(ctx, "android_"+goArchName(goarch), abi, ghostty)
+		if err != nil {
+			return "", err
+		}
 		required, err := androidLibraries(ctx, p, goarch, app)
 		if err != nil {
 			return "", err
 		}
-		results[0] = archResult{app: app, abi: abi, ghostty: ghostty, required: required, notices: p.thirdPartyNotices}
+		results[0] = archResult{app: app, abi: abi, ghostty: ghostty, natives: natives, required: required, notices: p.thirdPartyNotices}
 	}
 	var libraries []string
 	for i, r := range results {
@@ -292,6 +305,9 @@ func buildAndroidPackage(ctx context.Context, p *project, dir, ext string,
 		var bundled []string
 		if r.ghostty.Data != nil {
 			bundled = append(bundled, "libghostty-vt.so")
+		}
+		for _, f := range r.natives {
+			bundled = append(bundled, path.Base(f.Name))
 		}
 		if err := p.checkBuiltAndroidCgoDeps("android_"+goArchName(goarches[i]), r.app, bundled); err != nil {
 			return "", err
@@ -303,6 +319,7 @@ func buildAndroidPackage(ctx context.Context, p *project, dir, ext string,
 		if r.ghostty.Data != nil {
 			files = append(files, r.ghostty)
 		}
+		files = append(files, r.natives...)
 		for _, library := range r.required {
 			if !slices.Contains(libraries, library) {
 				libraries = append(libraries, library)

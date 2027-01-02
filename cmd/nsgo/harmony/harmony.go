@@ -37,6 +37,13 @@ const (
 	harmonyTargetSDK     = 26
 )
 
+// NativeFile is a prebuilt shared library packaged into a HAP under libs/<abi>/.
+type NativeFile struct {
+	ABI  string // "arm64-v8a" or "x86_64"
+	Name string // shared library filename (e.g. "libexample.so")
+	Data []byte
+}
+
 // Options are the app's nsgo.yaml settings that shape a HAP's metadata and
 // staged SDK project.
 type Options struct {
@@ -49,6 +56,31 @@ type Options struct {
 	FileTypes []FileType
 	// LaunchScreen configures EntryAbility's start window background color and icon in light and dark appearances.
 	LaunchScreen *LaunchScreen
+	// NativeLibraries are prebuilt ELF shared libraries packaged under libs/<abi>/.
+	NativeLibraries []NativeFile
+}
+
+var harmonyABIs = []string{"arm64-v8a", "x86_64"}
+
+func validateNativeFile(lib NativeFile) error {
+	if !slices.Contains(harmonyABIs, lib.ABI) {
+		return fmt.Errorf("harmonyos native library %q: unsupported ABI %q; use %s", lib.Name, lib.ABI, strings.Join(harmonyABIs, " or "))
+	}
+	name := lib.Name
+	if name == "" || name == "." || name == ".." || strings.TrimSpace(name) != name ||
+		strings.ContainsAny(name, "/\\:*?\"<>|\x00\r\n") || strings.HasSuffix(name, ".") {
+		return fmt.Errorf("harmonyos native library name %q must be a portable file name", name)
+	}
+	for _, c := range name {
+		if c < 32 || c == 127 {
+			return fmt.Errorf("harmonyos native library name %q contains a control character", name)
+		}
+	}
+	stem, _, ok := strings.Cut(name, ".so")
+	if !ok || stem == "" || !(strings.HasSuffix(name, ".so") || strings.Contains(name, ".so.")) {
+		return fmt.Errorf("harmonyos native library %q is not a shared-library name", name)
+	}
+	return nil
 }
 
 func validateOptions(opts Options) error {
@@ -65,6 +97,17 @@ func validateOptions(opts Options) error {
 		if err := opts.LaunchScreen.validate(); err != nil {
 			return err
 		}
+	}
+	seen := map[string]bool{}
+	for _, lib := range opts.NativeLibraries {
+		if err := validateNativeFile(lib); err != nil {
+			return err
+		}
+		entry := "libs/" + lib.ABI + "/" + lib.Name
+		if seen[entry] {
+			return fmt.Errorf("harmonyos: duplicate native library %s", entry)
+		}
+		seen[entry] = true
 	}
 	return nil
 }
@@ -307,7 +350,12 @@ func packageFrom(dir, site, name, bundle, version string, code int, hfs fs.FS, r
 		return "", err
 	}
 	zw := zip.NewWriter(f)
+	written := map[string]bool{}
 	add := func(name string, data []byte) error {
+		if written[name] {
+			return fmt.Errorf("harmonyos: duplicate archive entry %s", name)
+		}
+		written[name] = true
 		w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
 		if err != nil {
 			return err
@@ -417,6 +465,11 @@ func packageFrom(dir, site, name, bundle, version string, code int, hfs fs.FS, r
 			return "", err
 		}
 		if err := add("resources/rawfile/web/"+n, data); err != nil {
+			return "", err
+		}
+	}
+	for _, lib := range opts.NativeLibraries {
+		if err := add("libs/"+lib.ABI+"/"+lib.Name, lib.Data); err != nil {
 			return "", err
 		}
 	}

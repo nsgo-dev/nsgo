@@ -346,7 +346,7 @@ func (p *project) applyLicensePackages(target string, pkgs []licensePackage, sou
 				sources[pkg.Module.Path].firstParty = true
 			}
 		}
-		if err := p.addPackageNatives(pkg, nativeTarget(target), sources); err != nil {
+		if err := p.addPackageNativesForTarget(pkg, target, sources); err != nil {
 			return false, err
 		}
 	}

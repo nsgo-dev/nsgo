@@ -252,7 +252,7 @@ func addIOSEmbeddedLibraries(ctx context.Context, p *project, dir, tmp, minimum 
 	return addAppleEmbeddedLibraries(ctx, p, iOS, dir, tmp, minimum)
 }
 
-// addAppleEmbeddedLibraries supplies an iOS or tvOS host with a companion XCFramework whenever its app links the terminal, for static and dynamic embedding alike.
+// addAppleEmbeddedLibraries supplies an iOS or tvOS host with companion XCFrameworks whenever its app links the terminal or third-party packages declaring Apple frameworks in nsgo-natives.yaml, for static and dynamic embedding alike.
 func addAppleEmbeddedLibraries(ctx context.Context, p *project, sys *appleOS, dir, tmp, minimum string) error {
 	args := []string{"-create-xcframework"}
 	selected, err := selectEmbedSlices(appleEmbedSlices(sys), p.buildSlices)
@@ -303,15 +303,18 @@ func addAppleEmbeddedLibraries(ctx context.Context, p *project, sys *appleOS, di
 		}
 		args = append(args, "-framework", fw)
 	}
-	if len(args) > 1 && embedModule(p) == "GhosttyVT" {
+	hasGhostty := len(args) > 1
+	if hasGhostty && embedModule(p) == "GhosttyVT" {
 		return fmt.Errorf("the app framework name GhosttyVT conflicts with the terminal companion: choose another app name")
 	}
 	framework := filepath.Join(dir, "GhosttyVT.xcframework")
 	if err := os.RemoveAll(framework); err != nil {
 		return err
 	}
-	if len(args) == 1 {
-		return nil
+	if hasGhostty {
+		if err := run(ctx, "xcodebuild", append(args, "-output", framework)...); err != nil {
+			return err
+		}
 	}
-	return run(ctx, "xcodebuild", append(args, "-output", framework)...)
+	return addAppleEmbeddedPackageFrameworks(ctx, p, sys, selected, dir, tmp, minimum, hasGhostty)
 }

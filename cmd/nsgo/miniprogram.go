@@ -136,11 +136,12 @@ func buildMiniProgram(ctx context.Context, p *project, mp miniProgramPlatform, d
 	if warning := miniProgramGameWarning(p, mp); warning != "" {
 		warnIn(ctx, "%s", warning)
 	}
+	target := "miniprogram_" + mp.name
 	lazySpecs, lazySubs := wasmLazySpecs(ctx, p, env, miniprogramTags)
 	var bundle miniProgramBundle
 	if shouldSplitMiniProgram(p, lazySpecs) {
 		stage(ctx, "compiling and splitting WebAssembly module")
-		raw, err := buildMiniProgramRaw(ctx, p, wasm, env, miniprogramTags, nil, true)
+		raw, err := buildMiniProgramRaw(ctx, p, target, wasm, env, miniprogramTags, nil, true)
 		if err != nil {
 			return err
 		}
@@ -148,19 +149,19 @@ func buildMiniProgram(ctx context.Context, p *project, mp miniProgramPlatform, d
 			return err
 		}
 	} else {
-		module, err := buildMiniProgramModule(ctx, p, wasm, env, miniprogramTags, nil)
+		module, err := buildMiniProgramModule(ctx, p, target, wasm, env, miniprogramTags, nil)
 		if err != nil {
 			return err
 		}
 		if len(module) > packageLimit {
 			stage(ctx, "compiling Go without inlining")
-			if module, err = buildMiniProgramModule(ctx, p, wasm, env, miniprogramTags, []string{"-gcflags=all=-l"}); err != nil {
+			if module, err = buildMiniProgramModule(ctx, p, target, wasm, env, miniprogramTags, []string{"-gcflags=all=-l"}); err != nil {
 				return err
 			}
 		}
 		if len(module) > packageLimit && p.Wasm.Split != "off" {
 			stage(ctx, "splitting WebAssembly module across subpackages")
-			raw, err := buildMiniProgramRaw(ctx, p, wasm, env, miniprogramTags, nil, true)
+			raw, err := buildMiniProgramRaw(ctx, p, target, wasm, env, miniprogramTags, nil, true)
 			if err != nil {
 				return err
 			}
@@ -259,20 +260,20 @@ func miniProgramLdflags(p *project) []string {
 // buildMiniProgramRaw builds the raw uncompressed module to wasm. When
 // keepNames is true, -s=false keeps the WebAssembly "name" section so wasmsplit
 // can identify runtime, init and lazy-chunk symbols before stripping it again.
-func buildMiniProgramRaw(ctx context.Context, p *project, wasm string, env, tags, flags []string, keepNames bool) ([]byte, error) {
+func buildMiniProgramRaw(ctx context.Context, p *project, target, wasm string, env, tags, flags []string, keepNames bool) ([]byte, error) {
 	ldflags := miniProgramLdflags(p)
 	if keepNames {
 		ldflags = append(ldflags, "-s=false")
 	}
-	if err := goBuildWith(ctx, p, wasm, env, buildExtra{tags: tags, flags: flags}, ldflags...); err != nil {
+	if err := goBuildWith(ctx, p, wasm, env, buildExtra{tags: tags, flags: flags, target: target}, ldflags...); err != nil {
 		return nil, err
 	}
 	return os.ReadFile(wasm)
 }
 
 // buildMiniProgramModule builds the module to wasm with tags, a mini program's or a mini game's, and returns it compressed.
-func buildMiniProgramModule(ctx context.Context, p *project, wasm string, env, tags, flags []string) ([]byte, error) {
-	data, err := buildMiniProgramRaw(ctx, p, wasm, env, tags, flags, false)
+func buildMiniProgramModule(ctx context.Context, p *project, target, wasm string, env, tags, flags []string) ([]byte, error) {
+	data, err := buildMiniProgramRaw(ctx, p, target, wasm, env, tags, flags, false)
 	if err != nil {
 		return nil, err
 	}

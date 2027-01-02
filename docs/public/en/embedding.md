@@ -57,7 +57,7 @@ view.register(component: "host.badge") { context in Badge(context) }
 - The host's privacy manifest declares the APIs NSGo uses: `CA92.1`, `C617.1` and `35F9.1` (a `-dynamic` framework carries its own).
 - An app whose Go code links a C library passes it as cgo does, `CGO_LDFLAGS="-L<dir> -l<library>"`. `-slices` builds only the slices that library has: `device`, `simulator` or `catalyst`, optionally with an architecture (`-slices device,simulator/arm64`).
 - A process holds one Go runtime. A host that already links a Go archive imports that archive's exporting package from the app's main package instead, so `NSGoStart` and its own exports come from this one framework.
-- An app using `base/terminal` also needs `GhosttyVT.xcframework`, with **Embed & Sign**.
+- An app using `base/terminal` also needs `GhosttyVT.xcframework`, with **Embed & Sign**. Third-party packages that declare iOS or tvOS frameworks in `nsgo-natives.yaml` emit companion `<Name>.xcframework` bundles beside `<Module>.xcframework`; add them with **Embed & Sign** as well.
 
 ### Widgets
 

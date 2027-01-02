@@ -7,13 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 )
 
-// The frameworks that nsgo-natives.yaml version 2 declares for iOS and tvOS, which NSGo checks against the app and writes into its bundle as it writes libghostty-vt's (addIOSFrameworks).
+// The frameworks that nsgo-natives.yaml version 2 (iOS, tvOS) and version 3 (watchOS) declare, which NSGo checks against the app and writes into its bundle (addPackageFrameworks) or emits as companion XCFrameworks for -embed (addAppleEmbeddedPackageFrameworks).
 
 // Mach-O's load commands that a framework is checked by (<mach-o/loader.h>).
 const (
@@ -37,8 +38,15 @@ var machoPlatforms = map[uint32]string{
 	11: "visionOS devices", 12: "the visionOS simulator",
 }
 
-// frameworkPlatforms are the platforms of nsgo-natives.yaml's Apple targets.
-var frameworkPlatforms = map[string]uint32{"ios": 2, "ios_simulator": 7, "tvos": 3, "tvos_simulator": 8}
+// frameworkPlatforms are the platforms of nsgo-natives.yaml's Apple framework targets.
+var frameworkPlatforms = map[string]uint32{
+	"ios":               2,
+	"ios_simulator":     7,
+	"tvos":              3,
+	"tvos_simulator":    8,
+	"watchos":           4,
+	"watchos_simulator": 9,
+}
 
 func machoPlatform(platform uint32) string {
 	if name, ok := machoPlatforms[platform]; ok {
@@ -73,6 +81,10 @@ func addPackageFrameworks(ctx context.Context, p *project, sys *appleOS, app str
 	ids, err := bundleIDs(app)
 	if err != nil {
 		return err
+	}
+	if sys == watchOS {
+		// In a watch-only App Store IPA, the nested watchOS bundle's identifier becomes <id>.watchkitapp.
+		ids[strings.ToLower(watchAppBundleID(p))] = "Watch/" + p.Name + ".app"
 	}
 	done := map[string]bool{}
 	for _, library := range frameworks {
@@ -193,6 +205,59 @@ func checkFramework(path string, sys *appleOS, simulator bool, name, minimum str
 	if f == nil || f.Cpu != macho.CpuArm64 || f.SubCpu&machoSubtypeMask != 0 || f.Magic != macho.Magic64 || f.Type != macho.TypeDylib {
 		return errors.New("not an arm64 Mach-O dynamic library; arm64e is not arm64")
 	}
+	return checkFrameworkFile(f, sys, simulator, name, minimum, declared)
+}
+
+// checkEmbedFramework checks a framework binary for an -embed slice whose Go architectures are archs (arm64, amd64). Every present slice matching archs must be a valid dynamic library for sys's device or simulator; it returns the matched clang architectures and whether the input holds additional architectures that must be thinned out.
+func checkEmbedFramework(path string, sys *appleOS, simulator bool, archs []string, name, minimum string, declared []string) (matched []string, hasExtra bool, err error) {
+	wantArm := slices.Contains(archs, "arm64")
+	wantX64 := slices.Contains(archs, "amd64")
+	var files []*macho.File
+	if fat, err := macho.OpenFat(path); err == nil {
+		defer fat.Close()
+		for _, arch := range fat.Arches {
+			files = append(files, arch.File)
+		}
+	} else if thin, err := macho.Open(path); err == nil {
+		defer thin.Close()
+		files = append(files, thin)
+	}
+	for _, f := range files {
+		if f.Magic != macho.Magic64 || f.Type != macho.TypeDylib {
+			hasExtra = true
+			continue
+		}
+		var clang string
+		switch {
+		case f.Cpu == macho.CpuArm64 && f.SubCpu&machoSubtypeMask == 0 && wantArm:
+			clang = "arm64"
+		case f.Cpu == macho.CpuAmd64 && wantX64:
+			clang = "x86_64"
+		default:
+			hasExtra = true
+			continue
+		}
+		if err := checkFrameworkFile(f, sys, simulator, name, minimum, declared); err != nil {
+			return nil, false, err
+		}
+		if !slices.Contains(matched, clang) {
+			matched = append(matched, clang)
+		}
+	}
+	if len(matched) == 0 {
+		switch {
+		case wantArm && !wantX64:
+			return nil, false, errors.New("not an arm64 Mach-O dynamic library; arm64e is not arm64")
+		case wantX64 && !wantArm:
+			return nil, false, errors.New("has no x86_64 Mach-O dynamic library slice")
+		default:
+			return nil, false, errors.New("not an arm64 or x86_64 Mach-O dynamic library")
+		}
+	}
+	return matched, hasExtra, nil
+}
+
+func checkFrameworkFile(f *macho.File, sys *appleOS, simulator bool, name, minimum string, declared []string) error {
 	var platform, minos uint32
 	var install string
 	var loads, rpaths []string
@@ -265,6 +330,155 @@ func checkFramework(path string, sys *appleOS, simulator bool, name, minimum str
 		}
 	}
 	return nil
+}
+
+// addAppleEmbeddedPackageFrameworks writes a companion <Name>.xcframework beside the app's framework for each third-party framework declared in nsgo-natives.yaml across selected slices, matching GhosttyVT.xcframework's runtime-only bundle layout, Info.plist and ad hoc signing, and removes any stale companion XCFrameworks left in dir.
+func addAppleEmbeddedPackageFrameworks(ctx context.Context, p *project, sys *appleOS, selected []appleEmbedSlice, dir, tmp, minimum string, hasGhostty bool) error {
+	type sliceEntry struct {
+		slice    appleEmbedSlice
+		library  nativeLibrary
+		declared []string
+	}
+	type companion struct {
+		name   string
+		base   string
+		slices []sliceEntry
+	}
+	byLower := map[string]*companion{}
+	appModule := embedModule(p)
+	for _, sl := range selected {
+		if sl.nativeTarget == "" {
+			continue
+		}
+		frameworks := p.nativeLibraries[sl.nativeTarget]
+		if len(frameworks) == 0 {
+			continue
+		}
+		declared := make([]string, len(frameworks))
+		for i, library := range frameworks {
+			declared[i] = library.Name
+		}
+		seen := map[string]bool{}
+		for _, library := range frameworks {
+			if seen[library.Name] {
+				continue
+			}
+			seen[library.Name] = true
+			base := strings.TrimSuffix(library.Name, ".framework")
+			if strings.EqualFold(base, appModule) {
+				return fmt.Errorf("native framework %s from %s conflicts with the app framework %s.xcframework: choose another app name", library.Name, library.owner, appModule)
+			}
+			if hasGhostty && strings.EqualFold(base, "GhosttyVT") {
+				return fmt.Errorf("native framework %s from %s conflicts with the terminal companion GhosttyVT.xcframework", library.Name, library.owner)
+			}
+			key := strings.ToLower(base)
+			c := byLower[key]
+			if c != nil {
+				if c.name != library.Name {
+					return fmt.Errorf("native framework %s from %s for %s conflicts with %s from another slice", library.Name, library.owner, sl.nativeTarget, c.name)
+				}
+			} else {
+				c = &companion{name: library.Name, base: base}
+				byLower[key] = c
+			}
+			c.slices = append(c.slices, sliceEntry{slice: sl, library: library, declared: declared})
+		}
+	}
+
+	emitted := map[string]bool{}
+	for _, key := range slices.Sorted(maps.Keys(byLower)) {
+		c := byLower[key]
+		xcArgs := []string{"-create-xcframework"}
+		for _, entry := range c.slices {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			source, err := entry.library.source(ctx)
+			if err != nil {
+				return fmt.Errorf("native framework %s from %s for %s: %w", entry.library.Name, entry.library.owner, entry.slice.nativeTarget, err)
+			}
+			if err := verifyNativeChecksum(source, entry.library.SHA256); err != nil {
+				return fmt.Errorf("native framework %s from %s for %s: %w", entry.library.Name, entry.library.owner, entry.slice.nativeTarget, err)
+			}
+			sliceMinimum := frameworkMinimum(minimum, entry.slice.catalyst)
+			simulator := strings.HasSuffix(entry.slice.nativeTarget, "_simulator")
+			matched, hasExtra, err := checkEmbedFramework(source, sys, simulator, entry.slice.archs, entry.library.Name, sliceMinimum, entry.declared)
+			if err != nil {
+				return fmt.Errorf("native framework %s from %s for %s: %w", entry.library.Name, entry.library.owner, entry.slice.nativeTarget, err)
+			}
+			sliceDir := filepath.Join(tmp, "natives", c.base, entry.slice.sdk)
+			fw, err := writeFrameworkBundle(sliceDir, c.base, p.ID+"."+strings.ToLower(c.base), "", sliceMinimum, entry.slice.supportedPlatform, entry.slice.catalyst)
+			if err != nil {
+				return err
+			}
+			binary := filepath.Join(fw, c.base)
+			if entry.slice.catalyst {
+				binary = filepath.Join(fw, "Versions/A", c.base)
+			}
+			if err := copyNativeLibrary(source, binary, entry.library.SHA256); err != nil {
+				return err
+			}
+			if hasExtra {
+				if err := thinFrameworkBinary(ctx, binary, matched, filepath.Join(sliceDir, "thin")); err != nil {
+					return err
+				}
+			}
+			if err := run(ctx, "codesign", "--force", "--sign", "-", fw); err != nil {
+				return err
+			}
+			xcArgs = append(xcArgs, "-framework", fw)
+		}
+		out := filepath.Join(dir, c.base+".xcframework")
+		if err := os.RemoveAll(out); err != nil {
+			return err
+		}
+		if err := run(ctx, "xcodebuild", append(xcArgs, "-output", out)...); err != nil {
+			return err
+		}
+		emitted[strings.ToLower(c.base+".xcframework")] = true
+	}
+
+	// Remove stale third-party companion XCFrameworks left in dir by earlier builds.
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		lower := strings.ToLower(name)
+		if !strings.HasSuffix(lower, ".xcframework") {
+			continue
+		}
+		if lower == strings.ToLower(appModule+".xcframework") || lower == "ghosttyvt.xcframework" || emitted[lower] {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// thinFrameworkBinary keeps only the architectures in matched inside binary using lipo.
+func thinFrameworkBinary(ctx context.Context, binary string, matched []string, workDir string) error {
+	if len(matched) == 1 {
+		return run(ctx, "lipo", "-thin", matched[0], binary, "-output", binary)
+	}
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		return err
+	}
+	parts := make([]string, len(matched))
+	for i, arch := range matched {
+		part := filepath.Join(workDir, arch)
+		if err := run(ctx, "lipo", "-thin", arch, binary, "-output", part); err != nil {
+			return err
+		}
+		parts[i] = part
+	}
+	return run(ctx, "lipo", append([]string{"-create", "-output", binary}, parts...)...)
 }
 
 // loadString is the string a load command names by the lc_str offset at its eighth byte, past the command's fixed part of size bytes: 24 for a dylib_command, 12 for an rpath_command.

@@ -59,6 +59,10 @@ func buildWatchApp(ctx context.Context, p *project, dir string, simulator bool) 
 	if err := os.RemoveAll(app); err != nil {
 		return "", err
 	}
+	target := sys.target
+	if simulator {
+		target += "_simulator"
+	}
 	// The host's object names the Swift libraries it needs, which the
 	// system holds.
 	link, done, err := appleLinkFlags(p, watchOS, simulator, "-Wl,-w", host, "-L"+filepath.Join(sdk, "usr/lib/swift"))
@@ -66,7 +70,7 @@ func buildWatchApp(ctx context.Context, p *project, dir string, simulator bool) 
 		return "", err
 	}
 	defer done()
-	if err := goBuildWith(ctx, p, filepath.Join(app, p.Name), env, buildExtra{tags: []string{"nsgowatch"}}, link); err != nil {
+	if err := goBuildWith(ctx, p, filepath.Join(app, p.Name), env, buildExtra{tags: []string{"nsgowatch"}, target: target}, link); err != nil {
 		return "", err
 	}
 	stage(ctx, "bundling the app")
@@ -97,6 +101,12 @@ func buildWatchApp(ctx context.Context, p *project, dir string, simulator bool) 
 		return "", err
 	}
 	if err := p.writePrivacyManifest(app); err != nil {
+		return "", err
+	}
+	if err := addPackageFrameworks(ctx, p, sys, app, simulator); err != nil {
+		return "", err
+	}
+	if err := p.checkBuiltIOSCgoDeps(target, app); err != nil {
 		return "", err
 	}
 	if !simulator {
