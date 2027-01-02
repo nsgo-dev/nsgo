@@ -173,6 +173,13 @@ func (w *window) setContentSize(size driver.Size) {
 	w.limits.chromeDirty = true
 	w.limits.pendingContent = content
 	w.limits.pendingDefaultW, w.limits.pendingDefaultH = defW, defH
+	if w.isOffscreen() {
+		changed := content.Width != w.lastWidth || content.Height != w.lastHeight
+		w.lastWidth, w.lastHeight = content.Width, content.Height
+		if changed && w.engine != nil {
+			w.engine.Resize(content, driver.Geometry{})
+		}
+	}
 	if fixed {
 		w.limits.holdContent = false
 		return

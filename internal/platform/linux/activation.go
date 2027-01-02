@@ -112,6 +112,9 @@ func x11StartupIDHasTime(id string) bool {
 // On Wayland, when a valid activation token was supplied, mapping the window and handing the token directly to its GdkToplevel via gdk_toplevel_set_startup_id avoids gtk_window_present: GTK 4's gtk_window_present does not check the window's startup ID before requesting another activation token using the app's last input serial and emitting extra xdg_activation_v1.activate requests.
 // On X11, gtk_window_present passes GDK_CURRENT_TIME to an already-visible window, which GTK 4 replaces with gdk_x11_display_get_user_time (the timestamp of the last X event this process observed). Once another client has taken focus at a newer time, that stale timestamp causes both EWMH window managers (_NET_ACTIVE_WINDOW) and the X server (XSetInputFocus without a WM) to reject the focus request. Unless the startup ID already supplies a _TIME timestamp, query the current X server time and pass it to gtk_window_present_with_time.
 func (w *window) presentWindow() {
+	if w.isOffscreen() {
+		return
+	}
 	w.prepareShow()
 	token := takeActivationToken()
 	if token != "" && displayServer() == "wayland" {
@@ -141,6 +144,9 @@ func (w *window) presentWindow() {
 
 // showWindow shows the window without taking the focus from another app: it is presented only while one of the app's own windows has it, for what the user just did to the app, or to restore it minimized. Otherwise X11 raises it, and Wayland, where only the focus brings a window forward, leaves one already open where it is.
 func (w *window) showWindow() {
+	if w.isOffscreen() {
+		return
+	}
 	surface := gtkNativeGetSurface(w.win)
 	if activationGranted() || appActive() || surface != 0 && gdkToplevelGetState(surface)&toplevelMinimized != 0 {
 		w.presentWindow()

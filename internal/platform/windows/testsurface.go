@@ -165,6 +165,17 @@ func (t *testSurface) scripted(fn func()) {
 	})
 }
 
+func (t *testSurface) offscreen() bool {
+	return t.test != nil && t.test.offscreen != nil || t.w != nil && t.w.isOffscreen()
+}
+
+func (t *testSurface) keyboard() error {
+	if t.offscreen() {
+		return errors.New("Windows keyboard input is unavailable with -offscreen")
+	}
+	return nil
+}
+
 // lParam is at, in client pixels, as mouse messages carry it.
 func (t *testSurface) lParam(at driver.Point) uintptr {
 	x, y := t.w.px(at.X), t.w.px(at.Y)
@@ -230,6 +241,9 @@ func (t *testSurface) press(at driver.Point, hold time.Duration, mods driver.Mod
 }
 
 func (t *testSurface) RightClick(at driver.Point) error {
+	if t.offscreen() {
+		return errors.New("Windows secondary clicks are unavailable with -offscreen")
+	}
 	t.send(wmMouseMove, 0, at)
 	t.send(wmRButtonDown, mkRButton, at)
 	time.Sleep(30 * time.Millisecond)
@@ -248,6 +262,9 @@ func (t *testSurface) MouseUp(at driver.Point, button driver.MouseButton, mods d
 }
 
 func (t *testSurface) mouseButtonStep(at driver.Point, button driver.MouseButton, mods driver.Modifiers, down bool) error {
+	if t.offscreen() && button != driver.MouseButtonLeft {
+		return errors.New("Windows -offscreen supports only primary clicks")
+	}
 	var msg uintptr
 	var hiWord uint16
 	switch button {
@@ -511,6 +528,9 @@ func (t *testSurface) Hover(at driver.Point) error {
 }
 
 func (t *testSurface) Type(text string) error {
+	if err := t.keyboard(); err != nil {
+		return err
+	}
 	for _, r := range text {
 		if r == '\n' {
 			if err := t.Key("enter"); err != nil {
@@ -548,6 +568,9 @@ func installedKeyboardLayouts() []uintptr {
 
 // Compose has the window's IME compose text, through IMM as the IME's own composition goes: the IME answers with WM_IME_COMPOSITION. When the window's active keyboard layout has no IME, it tries any installed IME layout on the window's thread alone. A machine whose installed input languages have no IME returns testhost.ErrNoInputMethod.
 func (t *testSurface) Compose(text string) error {
+	if err := t.keyboard(); err != nil {
+		return err
+	}
 	var err error
 	t.onMain(func() {
 		if t.w.focusedField() == nil {
@@ -598,6 +621,9 @@ func (t *testSurface) Compose(text string) error {
 
 // Commit composes text and has the IME complete it, which commits it.
 func (t *testSurface) Commit(text string) error {
+	if err := t.keyboard(); err != nil {
+		return err
+	}
 	if err := t.Compose(text); err != nil {
 		return err
 	}
@@ -704,6 +730,9 @@ func (t *testSurface) KeyUp(key string) error { return t.stroke(key, false, true
 
 // stroke sends key going down, coming up, or both, keeping the keys KeyDown and KeyCodeDown hold in the thread's keyboard state between calls, as GetKeyState reads a real keyboard's. A chord's modifiers are held for its key alone.
 func (t *testSurface) stroke(key string, down, up bool) error {
+	if err := t.keyboard(); err != nil {
+		return err
+	}
 	var err error
 	t.scripted(func() {
 		var k keyStroke
@@ -772,6 +801,9 @@ var positionKeys = map[string]uintptr{
 
 // strokeCode sends the physical position code going down or coming up, in the order Key's stroke does, with the modifiers KeyDown and KeyCodeDown hold in the thread's keyboard state: its virtual key is the position's own (positionKeys), else the one the active keyboard layout maps its scan code to, else the one name, the US layout's key there, has; lParam carries the scan code and extended bit.
 func (t *testSurface) strokeCode(code, name string, down bool) error {
+	if err := t.keyboard(); err != nil {
+		return err
+	}
 	pc, ok := driver.KeyPositionCodes(code)
 	if !ok || pc.Windows == 0 {
 		return fmt.Errorf("a Windows keyboard has no %s key", code)
@@ -892,6 +924,9 @@ func (t *testSurface) deliverKeyDown(vk, lParam uintptr, state *[256]byte, ctrl,
 
 // AnswerInput implements testhost.AlertInputSurface: it types text in place of what the alert's field holds, as the user would, then answers it.
 func (t *testSurface) AnswerInput(id uint32, index int, text string) error {
+	if t.offscreen() {
+		return errors.New("Windows alerts are unavailable with -offscreen")
+	}
 	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		waits := false
 		err := fmt.Errorf("alert %d shows no text field", id)
@@ -919,6 +954,9 @@ func (t *testSurface) AnswerInput(id uint32, index int, text string) error {
 
 // Answer clicks the button at index of the alert the window draws, or presses Escape for -1, as a user would.
 func (t *testSurface) Answer(id uint32, index int) error {
+	if t.offscreen() {
+		return errors.New("Windows alerts are unavailable with -offscreen")
+	}
 	var err error
 	deadline := time.Now().Add(3 * time.Second)
 	for {
@@ -991,6 +1029,16 @@ func (t *testSurface) Screenshot() ([]byte, error) {
 	// onMain stops waiting once the window closes, maybe while the capture still runs: it hands its result over rather than writing what this reads.
 	ch := make(chan capture, 1)
 	t.onMain(func() {
+		if t.offscreen() {
+			if t.w.hwnd == 0 || t.w.destroying || t.w.destroyed {
+				ch <- capture{nil, testhost.ErrSurfaceClosed}
+				return
+			}
+			t.w.applyBatches()
+			img, err := t.w.captureOffscreen()
+			ch <- capture{img, err}
+			return
+		}
 		img, err := captureClient(t.w.hwnd)
 		ch <- capture{img, err}
 	})
@@ -1044,7 +1092,11 @@ func (t *testSurface) Resize(size driver.Size) error {
 		const noMove, noZOrder = 0x0002, 0x0004
 		frame := rect{Right: t.w.px(size.Width), Bottom: t.w.px(size.Height)}
 		adjustWindowRect.Call(uintptr(unsafe.Pointer(&frame)), wsOverlappedWindow|wsClipChildren, 0)
-		setWindowPos.Call(t.w.hwnd, 0, 0, 0, uintptr(frame.Right-frame.Left), uintptr(frame.Bottom-frame.Top), noMove|noZOrder)
+		flags := uintptr(noMove | noZOrder)
+		if t.offscreen() {
+			flags |= swpNoActivate
+		}
+		setWindowPos.Call(t.w.hwnd, 0, 0, 0, uintptr(frame.Right-frame.Left), uintptr(frame.Bottom-frame.Top), flags)
 	})
 	return nil
 }
@@ -1060,6 +1112,9 @@ func (t *testSurface) SetEnvironment(pin testhost.EnvironmentPin) error {
 
 // ChooseMenu implements testhost.Surface: the menu bar's command, as WM_COMMAND brings it.
 func (t *testSurface) ChooseMenu(id uint32) error {
+	if t.offscreen() {
+		return errors.New("Windows menus are unavailable with -offscreen")
+	}
 	var err error
 	t.onMain(func() {
 		t.w.validateMenuBarNow()
@@ -1079,6 +1134,9 @@ func (t *testSurface) ChooseMenu(id uint32) error {
 
 // ChooseDockMenu implements testhost.Surface: the running app hears the launch item id's Jump List task makes, as choosing the task does; an item that is no task, as one in a submenu, is not in the list.
 func (t *testSurface) ChooseDockMenu(id uint32) error {
+	if t.offscreen() {
+		return errors.New("Windows menus are unavailable with -offscreen")
+	}
 	var err error
 	t.onMain(func() {
 		for _, e := range jumpTasks {
@@ -1100,6 +1158,9 @@ func (t *testSurface) OpenLinks(links []string) {
 // ClickTray implements testhost.TraySurface: sends the shell's version-4 tray
 // callback message to the root window owning icon id.
 func (t *testSurface) ClickTray(id uint32, button driver.MouseButton) error {
+	if t.offscreen() {
+		return errors.New("Windows tray icons are unavailable with -offscreen")
+	}
 	var msg uint32
 	switch button {
 	case driver.MouseButtonLeft:
@@ -1129,6 +1190,12 @@ func (t *testSurface) ClickTray(id uint32, button driver.MouseButton) error {
 
 // ChoosePopup implements testhost.Surface: the context menu tracking ends, and its item id is carried out after, as a click on it would. For 0 the menu tracking and those queued to show are cancelled, and it returns once the tracking has ended, so the next input reaches a window; with none showing it does nothing.
 func (t *testSurface) ChoosePopup(id uint32) error {
+	if t.offscreen() {
+		if id == 0 {
+			return nil
+		}
+		return errors.New("Windows menus are unavailable with -offscreen")
+	}
 	cancelWindow := func(w *window) bool {
 		// Queued menus would track once the one tracking returns; they close unshown, as one replaced before it showed does.
 		for _, p := range w.popups {

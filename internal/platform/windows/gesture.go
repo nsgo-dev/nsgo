@@ -149,7 +149,9 @@ func (w *window) panDown(p driver.Point, pointer driver.PointerKind) {
 		return
 	}
 	w.pan = &pan{v: v, start: p, pointer: pointer, lastTime: time.Now(), activation: v.viewProps().PanActivation}
-	setCapture.Call(w.hwnd)
+	if !w.isOffscreen() {
+		setCapture.Call(w.hwnd)
+	}
 }
 
 // anyMouseButton are the bits of a mouse message's wParam for the buttons held.
@@ -157,7 +159,7 @@ const anyMouseButton = mkLButton | mkRButton | mkMButton | mkXButton1 | mkXButto
 
 // captureButtons keeps the mouse the window's while a button that went down in it is held, so what follows the button hears it come up outside the window too. A popup of the window holds the mouse for the presses in it.
 func (w *window) captureButtons() {
-	if w.hwnd == 0 {
+	if w.hwnd == 0 || w.isOffscreen() {
 		return
 	}
 	if holder, _, _ := getCapture.Call(); holder == 0 {

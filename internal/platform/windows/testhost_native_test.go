@@ -78,6 +78,7 @@ func TestTestHostChoosesNativeMenus(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Error("the context menu's item was not chosen")
 	}
+	t.Run("offscreen", testOffscreenInput)
 }
 
 // TestTestHostCommitsCompositionBeforeBlur moves the focus from a field while an input method composes in it, by a click on another field, from the app and by disabling the field, and checks that the field reports the committed text, then the composition's end, then its blur; a click in the composing field itself and making it read-only commit without a blur. A machine without an input method skips it.
@@ -561,7 +562,7 @@ func TestTestHostClosesTheAppAsTheTestEnds(t *testing.T) {
 			mu.Unlock()
 		},
 	}
-	s, err := host{}.Open(core.AppRoot(func(cx *core.Scope) {
+	s, err := (&host{}).Open(core.AppRoot(func(cx *core.Scope) {
 		cx.SetMainView(func(*core.Scope) core.Node { return core.View{Style: core.Style{FlexGrow: 1}} })
 		cx.OpenPanel(core.PanelOptions{Width: 160, Height: 100}, func(*core.Scope) core.Node {
 			return core.View{Style: core.Style{FlexGrow: 1}}
@@ -610,7 +611,7 @@ func TestTestHostRunsTwoAppsOnOneThread(t *testing.T) {
 	}
 	open := func(label string) *testSurface {
 		t.Helper()
-		s, err := host{}.Open(func(*core.Scope) core.Node {
+		s, err := (&host{}).Open(func(*core.Scope) core.Node {
 			return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{core.Text{Content: label}}}
 		}, testhost.Options{
 			Size:        driver.Size{Width: 240, Height: 160},

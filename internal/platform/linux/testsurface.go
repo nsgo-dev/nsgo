@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -63,6 +64,15 @@ func (t *testSurface) focused() *view {
 // onLoop runs fn on the GTK thread and waits for it.
 func (t *testSurface) onLoop(fn func()) {
 	runOnThread(postLoopCall, 10*time.Second, "panic on the GTK thread", fn)
+}
+
+func (t *testSurface) offscreen() bool { return t.w != nil && t.w.isOffscreen() }
+
+func (t *testSurface) keyboard() error {
+	if t.offscreen() {
+		return errors.New("Linux keyboard input is unavailable with -offscreen")
+	}
+	return nil
 }
 
 // scripted runs fn on the GTK thread inside a scripted input scope so test input isolation allows the callbacks fn invokes.
@@ -135,6 +145,10 @@ func (t *testSurface) press(at driver.Point, hold time.Duration, mods driver.Mod
 		state |= gdkSuper
 	}
 	t.scripted(func() {
+		if t.offscreen() {
+			t.w.motionAt(at, state)
+			t.w.mouseButtonDown(driver.MouseButtonLeft, at, mods)
+		}
 		t.focusAt(at)
 		// GTK's click gesture counts presses within the desktop's double-click time, 400 ms by default.
 		interval := 400 * time.Millisecond
@@ -158,11 +172,19 @@ func (t *testSurface) press(at driver.Point, hold time.Duration, mods driver.Mod
 			time.Sleep(rem)
 		}
 	}
-	t.scripted(func() { t.w.pointerUp(at) })
+	t.scripted(func() {
+		t.w.pointerUp(at)
+		if t.offscreen() {
+			t.w.mouseButtonUp(driver.MouseButtonLeft, at, mods)
+		}
+	})
 	return nil
 }
 
 func (t *testSurface) RightClick(at driver.Point) error {
+	if t.offscreen() {
+		return errors.New("Linux secondary clicks are unavailable with -offscreen")
+	}
 	t.scripted(func() {
 		t.w.pointerDown(at, 3, 0, 0, 1)
 		t.w.pointerUp(at)
@@ -172,6 +194,9 @@ func (t *testSurface) RightClick(at driver.Point) error {
 
 // MouseDown implements testhost.MouseButtonSurface for all five mouse buttons.
 func (t *testSurface) MouseDown(at driver.Point, button driver.MouseButton, mods driver.Modifiers) error {
+	if t.offscreen() && button != driver.MouseButtonLeft {
+		return errors.New("Linux -offscreen supports only primary clicks")
+	}
 	if _, ok := scriptedButtonBit(button); !ok {
 		return fmt.Errorf("unsupported mouse button %s", button)
 	}
@@ -187,6 +212,9 @@ func (t *testSurface) MouseDown(at driver.Point, button driver.MouseButton, mods
 
 // MouseUp implements testhost.MouseButtonSurface for all five mouse buttons.
 func (t *testSurface) MouseUp(at driver.Point, button driver.MouseButton, mods driver.Modifiers) error {
+	if t.offscreen() && button != driver.MouseButtonLeft {
+		return errors.New("Linux -offscreen supports only primary clicks")
+	}
 	if _, ok := scriptedButtonBit(button); !ok {
 		return fmt.Errorf("unsupported mouse button %s", button)
 	}
@@ -220,6 +248,9 @@ func (t *testSurface) Drag(path []driver.Point) error {
 		return errors.New("an empty drag")
 	}
 	t.scripted(func() {
+		if t.offscreen() {
+			t.w.motionAt(path[0], 0)
+		}
 		t.w.pointerDown(path[0], 1, 0, 0, 1)
 		dragBeginCallback(0, 0, 0, t.w.handle)
 	})
@@ -426,6 +457,9 @@ func enter(v *view, text string) {
 
 // Type types into the focused field as its keys would: over the selection or at the caret.
 func (t *testSurface) Type(text string) error {
+	if err := t.keyboard(); err != nil {
+		return err
+	}
 	loadEditing()
 	for _, r := range text {
 		if r == '\n' {
@@ -465,6 +499,9 @@ func (t *testSurface) imWidget() (*view, uintptr, error) {
 
 // Compose has the field's input method context preedit text, as GTK's editors report an input method's: by their preedit-changed signal.
 func (t *testSurface) Compose(text string) error {
+	if err := t.keyboard(); err != nil {
+		return err
+	}
 	var err error
 	t.scripted(func() {
 		var w uintptr
@@ -478,6 +515,9 @@ func (t *testSurface) Compose(text string) error {
 
 // Commit enters text over the selection or at the caret as the context's commit does, then ends the preedit.
 func (t *testSurface) Commit(text string) error {
+	if err := t.keyboard(); err != nil {
+		return err
+	}
 	loadEditing()
 	var err error
 	t.scripted(func() {
@@ -569,6 +609,9 @@ func parseOneKey(key string) (name string, keyval uint32, err error) {
 
 // Key presses a key with modifiers, joined by the modifiers KeyDown holds, and releases it.
 func (t *testSurface) Key(key string) error {
+	if err := t.keyboard(); err != nil {
+		return err
+	}
 	name, keyval, state, err := parseKey(key)
 	if err != nil {
 		return err
@@ -578,6 +621,9 @@ func (t *testSurface) Key(key string) error {
 
 // KeyDown presses one key and holds it; a modifier it holds joins every key after it until its KeyUp. A key already held is pressed again, as an auto-repeat is.
 func (t *testSurface) KeyDown(key string) error {
+	if err := t.keyboard(); err != nil {
+		return err
+	}
 	name, keyval, err := parseOneKey(key)
 	if err != nil {
 		return err
@@ -596,6 +642,9 @@ func (t *testSurface) KeyDown(key string) error {
 
 // KeyUp releases one key KeyDown holds.
 func (t *testSurface) KeyUp(key string) error {
+	if err := t.keyboard(); err != nil {
+		return err
+	}
 	name, keyval, err := parseOneKey(key)
 	if err != nil {
 		return err
@@ -614,6 +663,9 @@ func (t *testSurface) key(name string, keyval, state uint32, press, release bool
 
 // KeyCodeDown implements testhost.KeyCodeSurface: the physical position code goes down and stays held, as KeyDown holds a key, with the position's XKB keycode and the keyval the active keyboard layout gives it, as a real keyboard's key carries, so the window names it as the layout does; a modifier's position joins every key after it until its KeyCodeUp.
 func (t *testSurface) KeyCodeDown(code, name string) error {
+	if err := t.keyboard(); err != nil {
+		return err
+	}
 	keyval, keycode, name, err := t.positionKey(code, name)
 	if err != nil {
 		return err
@@ -630,6 +682,9 @@ func (t *testSurface) KeyCodeDown(code, name string) error {
 
 // KeyCodeUp implements testhost.KeyCodeSurface: the position code, which KeyCodeDown held, comes up with the keyval it went down with.
 func (t *testSurface) KeyCodeUp(code, name string) error {
+	if err := t.keyboard(); err != nil {
+		return err
+	}
 	keyval, keycode, name, err := t.positionKey(code, name)
 	if err != nil {
 		return err
@@ -801,6 +856,9 @@ func findButton(widget uintptr, label string) uintptr {
 
 // AnswerInput implements testhost.AlertInputSurface: it types text in place of what the alert's field holds, as the user would, then answers it.
 func (t *testSurface) AnswerInput(id uint32, index int, text string) error {
+	if t.offscreen() {
+		return errors.New("Linux alerts are unavailable with -offscreen")
+	}
 	var err error
 	t.scripted(func() {
 		if t.w.closing.Load() || !t.w.alerting || t.w.alertingID != id || t.w.alertField == nil {
@@ -817,6 +875,9 @@ func (t *testSurface) AnswerInput(id uint32, index int, text string) error {
 
 // Answer clicks the button of the alert dialog GTK shows, which it presents a moment after the app asks.
 func (t *testSurface) Answer(id uint32, index int) error {
+	if t.offscreen() {
+		return errors.New("Linux alerts are unavailable with -offscreen")
+	}
 	loadDialogs()
 	deadline := time.Now().Add(3 * time.Second)
 	for {
@@ -882,16 +943,30 @@ func (t *testSurface) Screenshot() ([]byte, error) {
 		var retry bool
 		t.onLoop(func() {
 			w := t.w
-			if closed = w.surface == 0; closed {
+			if closed = w.surface == 0 || w.closing.Load(); closed {
 				return
 			}
-			width, height := int(gtkWidgetGetWidth(w.surface)), int(gtkWidgetGetHeight(w.surface))
+			var width, height int
+			if t.offscreen() {
+				w.applyBatches()
+				width, height = int(math.Round(float64(w.lastWidth))), int(math.Round(float64(w.lastHeight)))
+				if width <= 0 || height <= 0 {
+					width, height = int(math.Round(float64(w.opts.Width))), int(math.Round(float64(w.opts.Height)))
+				}
+			} else {
+				width, height = int(gtkWidgetGetWidth(w.surface)), int(gtkWidgetGetHeight(w.surface))
+			}
 			if width <= 0 || height <= 0 {
 				return
 			}
 			surface := cairoImageSurfaceCreate(0, int32(width), int32(height))
 			cr := cairoCreate(surface)
-			painted := w.paint(cr)
+			var painted bool
+			if t.offscreen() {
+				painted = w.paintOffscreen(cr, width, height)
+			} else {
+				painted = w.paint(cr)
+			}
 			limit := 2 * time.Second
 			transparent := w.transparent && w.material == driver.WindowMaterialNone && displayComposites()
 			if transparent {
@@ -988,6 +1063,9 @@ func (t *testSurface) SetEnvironment(pin testhost.EnvironmentPin) error {
 
 // ChooseMenu implements testhost.Surface: the menu bar's item's action is activated, as GTK's menu bar does.
 func (t *testSurface) ChooseMenu(id uint32) error {
+	if t.offscreen() {
+		return errors.New("Linux menus are unavailable with -offscreen")
+	}
 	var err error
 	t.onLoop(func() {
 		if t.w.menuBar == 0 {
@@ -1022,6 +1100,9 @@ func activateMenuAction(action uintptr) {
 
 // ChooseDockMenu implements testhost.Surface through the exported quicklist's selection path.
 func (t *testSurface) ChooseDockMenu(id uint32) error {
+	if t.offscreen() {
+		return errors.New("Linux menus are unavailable with -offscreen")
+	}
 	var err error
 	t.onLoop(func() {
 		root := t.w.launcherRoot()
@@ -1050,6 +1131,9 @@ var _ testhost.TraySurface = (*testSurface)(nil)
 // ClickTray implements testhost.TraySurface through the StatusNotifierItem
 // activation path on the GTK loop.
 func (t *testSurface) ClickTray(id uint32, button driver.MouseButton) error {
+	if t.offscreen() {
+		return errors.New("Linux tray icons are unavailable with -offscreen")
+	}
 	var index int
 	switch button {
 	case driver.MouseButtonLeft:
@@ -1079,6 +1163,12 @@ func (t *testSurface) ClickTray(id uint32, button driver.MouseButton) error {
 
 // ChoosePopup implements testhost.Surface: the context menu's item's action is activated and the popover pops down, as a click on the item does.
 func (t *testSurface) ChoosePopup(id uint32) error {
+	if t.offscreen() {
+		if id == 0 {
+			return nil
+		}
+		return errors.New("Linux menus are unavailable with -offscreen")
+	}
 	var (
 		err        error
 		poppedDown bool

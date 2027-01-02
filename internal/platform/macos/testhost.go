@@ -28,10 +28,7 @@ func init() {
 type host struct{ offscreen bool }
 
 func (h *host) Main(run func() int) {
-	if len(os.Args) > 1 && os.Args[1] == "-nsgo.offscreen" {
-		h.offscreen = true
-		os.Args = append(os.Args[:1:1], os.Args[2:]...)
-	}
+	h.offscreen = testhost.ConsumeOffscreenFlag()
 	nsApp := startApp(Options{Title: "NSGo test", HideDock: h.offscreen}, nil)
 	if h.offscreen {
 		// Block implicit ordering and focus as well as the initial show.
@@ -78,95 +75,7 @@ func (host) OpensWindows(bool) bool { return true }
 // Check whole batches on the main thread. Once a batch is refused, later
 // batches may refer to views we never created. Still allow teardown.
 func offscreenGuard(errorf func(string, ...any)) func(*driver.MountBatch) bool {
-	failed := false
-	return func(b *driver.MountBatch) bool {
-		if isWindowDestroyBatch(b) {
-			return true
-		}
-		if failed {
-			return false
-		}
-		for i := range b.Items {
-			if op := offscreenRefusal(&b.Items[i]); op != "" {
-				failed = true
-				errorf("nsgotest: %s is unavailable with -offscreen", op)
-				return false
-			}
-		}
-		return true
-	}
-}
-
-// Limit offscreen tests to a single ordinary window and local view updates.
-// A new platform service must never open system UI by default.
-// An empty string accepts the item. Report names only, never view data.
-func offscreenRefusal(it *driver.MountItem) string {
-	switch it.Kind {
-	case driver.ItemOpenSurface:
-		w := it.Surface()
-		if w != nil && w.Kind == driver.SurfaceWindow && w.Main && !w.Maximized && w.Parent == 0 && !w.ParentMain {
-			return ""
-		}
-	case driver.ItemWindow:
-		// These only lay out and color the window's own title bar. The engine sends the background to match the bar to the top of the content.
-		if c := it.Window(); c != nil {
-			switch c.Action {
-			case driver.WindowSetBackground, driver.WindowSetTitleBar, driver.WindowSetControls:
-				return ""
-			}
-		}
-	case driver.ItemCreate:
-		switch it.View {
-		case driver.KindView, driver.KindText, driver.KindScroll, driver.KindImage, driver.KindCanvas:
-			return ""
-		}
-		return it.Kind.String() + " " + it.View.String()
-	case driver.ItemViewProps:
-		p := it.ViewProps
-		switch {
-		case p == nil:
-			return ""
-		case p.BeyondWindow:
-			return it.Kind.String() + " BeyondWindow"
-		case p.SelectionArea:
-			return it.Kind.String() + " SelectionArea"
-		case p.DragFiles != nil:
-			return it.Kind.String() + " DragFiles"
-		case p.AcceptsValueDrop:
-			return it.Kind.String() + " AcceptsValueDrop"
-		}
-		return ""
-	case driver.ItemHistory, driver.ItemBlockNative:
-		// History is a no-op on macOS, and ItemBlockNative only updates the
-		// surface's pan-blocking state; both are safe offscreen.
-		return ""
-	case driver.ItemTrimMemory:
-		// The runtime sends this when the system is short of memory, not the app, and it only drops caches that are rebuilt on demand.
-		return ""
-	case driver.ItemIdleTime:
-		// Reads how long ago the user's last input was and answers with an event.
-		return ""
-	case driver.ItemAnnounce:
-		// Mount leaves an offscreen test's announcement unsaid, so a running screen reader does not speak it.
-		return ""
-	case driver.ItemBadge, driver.ItemTaskProgress:
-		// Mount leaves the Dock tile alone in an offscreen test.
-		return ""
-	case driver.ItemAudio:
-		// Observing only registers for interruptions and route changes. The other commands stay refused: they load or play a sound, or open or change the output.
-		if r, _ := it.Payload.(*driver.AudioRequest); r != nil && r.Command == driver.AudioObserve {
-			return ""
-		}
-	case driver.ItemInsert, driver.ItemRemove, driver.ItemDelete, driver.ItemFrame, driver.ItemViewStyle,
-		driver.ItemText, driver.ItemEvents, driver.ItemScrollConfig, driver.ItemScrollContent, driver.ItemImage,
-		driver.ItemScrollTo, driver.ItemCanvas, driver.ItemKeymap, driver.ItemFocusStart, driver.ItemTreeOrder, driver.ItemTitle, driver.ItemAnimation,
-		driver.ItemZoomTo, driver.ItemImageInfo, driver.ItemSelection, driver.ItemInsertText, driver.ItemEditCommand, driver.ItemCommitComposition, driver.ItemScrollBy, driver.ItemStickyCells,
-		driver.ItemAccessibilityLabel, driver.ItemOverflow, driver.ItemAppearance, driver.ItemDirection,
-		driver.ItemKeepImage, driver.ItemReleaseImage, driver.ItemReleaseOffscreen, driver.ItemClearTextSelection,
-		driver.ItemStatusBar:
-		return ""
-	}
-	return it.Kind.String()
+	return testhost.OffscreenGuard(errorf)
 }
 
 func (t *testSurface) RequestQuit(id uint32, forced bool) {

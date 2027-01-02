@@ -1051,23 +1051,30 @@ func TestActivateNeedsMacOSTarget(t *testing.T) {
 }
 
 func TestOffscreenFlags(t *testing.T) {
-	var opts testOptions
-	fs := testFlagSet(&opts)
-	if opts.offscreen {
-		t.Fatal("native test windows must remain visible by default")
-	}
-	if err := fs.Parse([]string{"-target", "macos", "-offscreen"}); err != nil || !opts.offscreen {
-		t.Fatalf("parsing -offscreen: %v, offscreen=%t", err, opts.offscreen)
+	for _, target := range []string{"macos", "windows", "linux"} {
+		var opts testOptions
+		fs := testFlagSet(&opts)
+		if opts.offscreen {
+			t.Fatal("native test windows must remain visible by default")
+		}
+		if err := fs.Parse([]string{"-target", target, "-offscreen"}); err != nil || !opts.offscreen || opts.target != target {
+			t.Fatalf("parsing -target %s -offscreen: %v, target=%q offscreen=%t", target, err, opts.target, opts.offscreen)
+		}
 	}
 	for _, tc := range []struct {
 		opts testOptions
 		want string
 	}{
-		{testOptions{offscreen: true}, "-target macos"},
-		{testOptions{offscreen: true, target: "linux"}, "-target macos"},
+		{testOptions{offscreen: true}, "-target macos, windows or linux"},
+		{testOptions{offscreen: true, target: "web"}, "-target macos, windows or linux"},
+		{testOptions{offscreen: true, target: "ios_simulator"}, "-target macos, windows or linux"},
+		{testOptions{offscreen: true, target: "android"}, "-target macos, windows or linux"},
+		{testOptions{offscreen: true, target: "tui"}, "-target macos, windows or linux"},
 		{testOptions{offscreen: true, target: "all"}, "unknown test target"},
 		{testOptions{offscreen: true, target: "macos", activate: true}, "-activate"},
 		{testOptions{offscreen: true, target: "macos", fps: true}, "-fps"},
+		{testOptions{offscreen: true, target: "windows", fps: true}, "-fps"},
+		{testOptions{offscreen: true, target: "linux", fps: true}, "-fps"},
 	} {
 		if err := runTests(t.Context(), nil, tc.opts); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("runTests(%+v) = %v, want an error containing %q", tc.opts, err, tc.want)

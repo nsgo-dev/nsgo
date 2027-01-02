@@ -1036,6 +1036,9 @@ func startRun(app engine.App, opts Options) (w *window, end func()) {
 	if opts.SkipTaskbar && !opts.Hidden {
 		ex |= wsExToolWindow
 	}
+	if w.isOffscreen() {
+		ex |= wsExToolWindow | wsExNoActivate
+	}
 	frame := rect{Right: w.px(opts.Width), Bottom: w.px(opts.Height)}
 	adjustWindowRect.Call(uintptr(unsafe.Pointer(&frame)), style, 0)
 	hwnd, _, _ := createWindowExW.Call(ex, uintptr(unsafe.Pointer(className)),
@@ -1062,10 +1065,12 @@ func startRun(app engine.App, opts Options) (w *window, end func()) {
 	// A hidden root is no window the app shows: the main window the app opens takes it.
 	w.maximizeFirst = opts.Maximized && !opts.Hidden && !fullScreen && !opts.Constraints.NoMaximize
 	windows[hwnd] = w
-	if runningIcon.big != 0 {
+	if runningIcon.big != 0 && !w.isOffscreen() {
 		showRunningIcon(hwnd)
 	}
-	hearTaskbarButton(hwnd)
+	if !w.isOffscreen() {
+		hearTaskbarButton(hwnd)
+	}
 	beginToastActivation(w)
 	undo = append(undo, func() { endToastActivation(w) })
 	// Nothing has the focus yet: typing must not open a composition.
@@ -1456,7 +1461,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	child.opts, child.hostWindow, child.kind, child.hideOnBlur, child.noActivate = opts, w, cfg.Kind, cfg.HideOnBlur, cfg.NoActivate
 	child.dock = cfg.Dock
 	child.floating = cfg.Floating && cfg.Dock.Edge == driver.WindowPlaceDefault
-	child.visible = !opts.Hidden
+	child.visible = !opts.Hidden && !child.isOffscreen()
 	child.trayID = cfg.Tray
 	child.chrome.constraints = opts.Constraints
 	child.composeFor(opts.Material)
@@ -1470,6 +1475,9 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	}
 	if opts.SkipTaskbar {
 		ex |= wsExToolWindow
+	}
+	if child.isOffscreen() {
+		ex |= wsExToolWindow | wsExNoActivate
 	}
 	if cfg.Kind == driver.SurfacePanel || cfg.Kind == driver.SurfaceTrayIcon {
 		style = wsPopup | wsClipChildren
@@ -1511,7 +1519,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 		dwmSetWindowAttribute.Call(hwnd, dwmwaTransitionsForceDisabled, uintptr(unsafe.Pointer(&on)), 4)
 	}
 	if cfg.Kind == driver.SurfaceWindow {
-		child.placeNew(opts.Width, opts.Height, true)
+		child.placeNew(opts.Width, opts.Height, opts.test == nil)
 		if opts.Frame.Move {
 			child.placeAt(opts.Frame)
 		}
@@ -1534,7 +1542,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 		setWindowPos.Call(hwnd, 0, 0, 0, uintptr(child.px(opts.Width)), uintptr(child.px(opts.Height)), swpNoActivate|swpNoZOrder)
 	}
 	windows[hwnd] = child
-	if runningIcon.big != 0 {
+	if runningIcon.big != 0 && !child.isOffscreen() {
 		showRunningIcon(hwnd)
 	}
 	child.setPointerEvents(cfg.PointerEvents)
@@ -1660,10 +1668,15 @@ func (w *window) ignoreTestInput(message uint32) bool {
 // testOpen is what a test host opens the app with: the test's options,
 // the environment it pins, and where the window goes once it exists.
 type testOpen struct {
-	options testhost.Options
-	pin     engine.TestPin
-	ready   chan *window
-	windows map[uint32]*window // opened surfaces, on the window thread
+	options   testhost.Options
+	pin       engine.TestPin
+	ready     chan *window
+	windows   map[uint32]*window            // opened surfaces, on the window thread
+	offscreen func(*driver.MountBatch) bool // when set, checks each batch before Win32 sees it
+}
+
+func (w *window) isOffscreen() bool {
+	return w != nil && w.opts.test != nil && w.opts.test.offscreen != nil
 }
 
 // chromeItem applies an item of the window's own: its title, a window
@@ -1916,6 +1929,10 @@ func (w *window) view(id driver.NodeID) *view {
 }
 
 func (w *window) apply(b *driver.MountBatch) {
+	if w.isOffscreen() && !w.opts.test.offscreen(b) {
+		driver.ReleaseBatchDrawings(b)
+		return
+	}
 	w.devGeometry.Begin(b.GeometryVersion)
 	defer func() { w.devGeometry.End(); w.reportGeometry() }()
 	w.beginBatchRedraw()
@@ -2083,6 +2100,9 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemNotificationPermission, driver.ItemShowNotification, driver.ItemCloseNotification, driver.ItemBadge, driver.ItemTaskProgress:
+			if (it.Kind == driver.ItemBadge || it.Kind == driver.ItemTaskProgress) && w.isOffscreen() {
+				continue
+			}
 			if fn, ok := winNotifications.Get(); ok {
 				fn(w, it)
 			}
@@ -2290,7 +2310,9 @@ func (w *window) apply(b *driver.MountBatch) {
 				}
 				batchAnnounced[it.Value] = true
 			}
-			w.uiaAnnounce(it.Value)
+			if !w.isOffscreen() {
+				w.uiaAnnounce(it.Value)
+			}
 			continue
 		case driver.ItemInputSource:
 			setInputSource(it.Value)
@@ -2733,7 +2755,7 @@ func (w *window) apply(b *driver.MountBatch) {
 
 // presentFirst reveals an opened window or panel once its first mount batch has been applied; showing it paints that batch's frame. Drawing here would run inside the batch's application, which a frame must not.
 func (w *window) presentFirst() {
-	if w.hwnd == 0 {
+	if w.hwnd == 0 || w.isOffscreen() {
 		return
 	}
 	w.visible = true
