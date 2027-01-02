@@ -493,10 +493,25 @@ func (v *rv) handleAt(edge handleEdge) (Rect2, bool) {
 		return Rect2{}, false
 	}
 	caret, ok := v.endCaret(edge)
-	if !ok {
+	if !ok || !v.caretShows(caret) {
 		return Rect2{}, false
 	}
 	return handleBox(edge, caret), true
+}
+
+// caretShows reports whether caret, in content coordinates, intersects the scroll viewport.
+func (v *rv) caretShows(caret Rect2) bool {
+	view, ok := v.vs.Bounds()
+	if !ok || view.Size.Height <= 0 {
+		return true
+	}
+	origin, ok := v.content.Bounds()
+	if !ok {
+		return true
+	}
+	top := origin.Origin.Y + core.Points(caret.Y)
+	bottom := top + core.Points(caret.Height)
+	return bottom > view.Origin.Y && top < view.Origin.Y+view.Size.Height
 }
 
 // handleUnder is the handle a finger that landed at page on edge's takes: the other one where the two overlap, as around a short word, and its middle is nearer.
@@ -727,15 +742,18 @@ func (v *rv) editAction(act core.EditAction) {
 	}
 }
 
-// handles renders the draggable start and end knobs while a touch text selection is active.
+func (v *rv) handlesShown() bool {
+	v.rev.Get()
+	v.touch.rev.Get()
+	return v.focused.Get() && v.hasTextHandles()
+}
+
+// handles renders the draggable start and end knobs above the editor's scroll clip while a touch text selection is active.
 func (v *rv) handles() core.Node {
-	shown := func() bool {
-		v.rev.Get()
-		v.touch.rev.Get()
-		return v.focused.Get() && v.hasTextHandles()
-	}
-	return core.Show{When: shown, Then: func(cx *core.Scope) core.Node {
-		return core.Group{v.handleView(cx, edgeStart), v.handleView(cx, edgeEnd)}
+	return core.Show{When: v.handlesShown, Then: func(cx *core.Scope) core.Node {
+		return core.View{PointerEvents: core.PointerEventsBoxNone,
+			Style:    core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)},
+			Children: []core.Node{v.handleView(cx, edgeStart), v.handleView(cx, edgeEnd)}}
 	}}
 }
 
@@ -752,8 +770,10 @@ func (v *rv) handleView(cx *core.Scope, edge handleEdge) core.Node {
 		v.rev.Get()
 		v.geo.Get()
 		v.touch.rev.Get()
+		v.scrollY.Get()
+		v.viewport.Get()
 		r, ok := v.handleAt(edge)
-		return boxState{r, ok}
+		return boxState{r: r, ok: ok}
 	})
 	knob := core.View{
 		Class:         v.p.Classes.SelectionHandle,
@@ -796,10 +816,17 @@ func (v *rv) handleView(cx *core.Scope, edge handleEdge) core.Node {
 		HitSlop: slop,
 		StyleFunc: func() core.Style {
 			s := at.Get()
+			left, top := core.Points(s.r.X), core.Points(s.r.Y)
+			if content, ok := v.content.Bounds(); ok {
+				if view, ok := v.vs.Bounds(); ok {
+					left += content.Origin.X - view.Origin.X
+					top += content.Origin.Y - view.Origin.Y
+				}
+			}
 			st := core.Style{
 				Position:      core.Absolute,
-				Left:          core.Pt(core.Points(s.r.X)),
-				Top:           core.Pt(core.Points(s.r.Y)),
+				Left:          core.Pt(left),
+				Top:           core.Pt(top),
 				Width:         core.Pt(handleWidth),
 				Height:        core.Pt(core.Points(max(s.r.Height, knobRoom))),
 				PhysicalEdges: core.PhysicalEdges{Inset: core.SideLeft | core.SideRight},

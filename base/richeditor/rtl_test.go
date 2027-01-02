@@ -146,8 +146,10 @@ func TestSelectionHandlesRightToLeft(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s: no handle", c.id)
 		}
-		frame := app.Find("id:" + c.id).Frame
-		if !rtlNear(frame.Origin.X, core.Points(handled.X)) || !rtlNear(frame.Origin.Y, core.Points(handled.Y)) ||
+		frame := app.FindMounted("id:" + c.id).Bounds()
+		wantX := box.Origin.X + core.Points(handled.X)
+		wantY := box.Origin.Y + core.Points(handled.Y)
+		if !rtlNear(frame.Origin.X, wantX) || !rtlNear(frame.Origin.Y, wantY) ||
 			!rtlNear(frame.Size.Width, core.Points(handled.Width)) || !rtlNear(frame.Size.Height, core.Points(handled.Height)) {
 			t.Fatalf("%s: handle box %+v drawn at %+v", c.id, handled, frame)
 		}

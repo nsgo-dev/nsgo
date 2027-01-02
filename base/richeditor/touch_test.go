@@ -210,6 +210,65 @@ func TestTouchLongPressWordBlankAndSweep(t *testing.T) {
 	}
 }
 
+func TestTouchHandlesDrawAboveScrollClipAndHideOffscreen(t *testing.T) {
+	s := session(t, "quick brown fox\n"+strings.Repeat("filler line\n", 40))
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{Padding: core.Edges{Top: 40}, Width: core.Pt(400), Height: core.Pt(240)}, Children: []core.Node{
+			richeditor.View{Editor: s, TestID: "rich", Styles: richeditor.Styles{Content: core.Style{Padding: core.All(4)}},
+				Style: core.Style{Width: core.Pt(400), Height: core.Pt(180)}},
+		}}
+	}, phone(t, core.OSIOS))
+	app.Settle()
+
+	app.LongPressAt("id:rich-editor-content", contentPoint(t, app, s, 9))
+	if got := selected(s); got != "brown" {
+		t.Fatalf("long press selected %q, want brown", got)
+	}
+	scroll := app.Find("id:rich-editor-scroll").Bounds()
+	startView := app.Find("id:rich-editor-selection-handle-start")
+	for p := startView; p != nil; p = p.Parent {
+		if p.Kind == nsgotest.KindScroll {
+			t.Fatal("start handle is inside the scroll view, which clips it")
+		}
+	}
+	start := startView.Bounds()
+	if start.Origin.Y >= scroll.Origin.Y {
+		t.Fatalf("start handle top %v is not above the scroll viewport top %v", start.Origin.Y, scroll.Origin.Y)
+	}
+
+	app.ScrollTo("id:rich-editor-scroll", core.Point{Y: 400})
+	app.Settle()
+	if got := app.FindMounted("id:rich-editor-selection-handle-start").Style.Opacity; got != 0 {
+		t.Fatalf("start handle opacity after scrolling its caret out of view = %v, want 0", got)
+	}
+	app.ScrollTo("id:rich-editor-scroll", core.Point{})
+	app.Settle()
+	if got := app.Find("id:rich-editor-selection-handle-start").Style.Opacity; got != 1 {
+		t.Fatalf("start handle opacity after scrolling its caret back = %v, want 1", got)
+	}
+}
+func TestTouchHandleMovesWithAScrollingPage(t *testing.T) {
+	s := session(t, "alpha\n\nbravo\n\ncharlie\n")
+	var page core.Ref
+	editor := view(s)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.Scroll{Ref: &page, Style: core.Style{Height: core.Pt(320)}, Children: []core.Node{
+			editor(cx), core.View{Style: core.Style{Height: core.Pt(400)}}}}
+	}, phone(t, core.OSAndroid))
+	app.Settle()
+
+	finger := app.Touch("id:rich-editor-content", contentPoint(t, app, s, 9))
+	finger.Hold(500 * time.Millisecond)
+	before := app.Find("id:rich-editor-selection-handle-end").Bounds()
+	app.Post(func() { page.ScrollTo(core.Point{Y: 60}, false) })
+	app.Settle()
+	after := app.Find("id:rich-editor-selection-handle-end").Bounds()
+	finger.Lift()
+	if moved := before.Origin.Y - after.Origin.Y; moved != 60 {
+		t.Fatalf("handle moved %v when the page scrolled 60, want 60", moved)
+	}
+}
+
 func TestTouchDragHandlesAcrossBlocksAndCrossing(t *testing.T) {
 	s := session(t, "alpha beta gamma\n\ndelta epsilon\n")
 	app := nsgotest.Start(t, view(s), phone(t, core.OSAndroid))

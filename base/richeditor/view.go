@@ -644,6 +644,7 @@ func (p View) Render(cx *core.Scope) core.Node {
 					OnScrollDragStart: func(core.ScrollEvent) { v.revealReq = revealReq{} },
 					OnLayout:          func(b core.Bounds) { v.viewport.Set(b.Size) },
 					Children:          []core.Node{v.contentBox(), v.detailsButtons()}},
+				v.handles(),
 			}},
 			v.bubbleMenu(),
 			v.linkHint(),
@@ -664,7 +665,8 @@ func (p View) Render(cx *core.Scope) core.Node {
 // unless it says else, so its document never takes a share of the room from
 // what grows beside it.
 func rootStyle(p View) (core.Style, func() core.Style) {
-	style := core.Style{Overflow: core.Hidden}.Merge(p.Style)
+	// The root stays unclipped so touch selection handles can draw above the scroll viewport.
+	style := core.Style{}.Merge(p.Style)
 	grown := func(st core.Style) core.Style {
 		if st.FlexGrow > 0 && st.FlexBasis.IsAuto() && style.FlexBasis.IsAuto() {
 			st.FlexBasis = core.Pt(0)
@@ -2039,7 +2041,7 @@ func (v *rv) contentBox() core.Node {
 			OnTerminate: func(core.ResponderEvent) { v.endSweep() },
 		}
 	}
-	box.Children = []core.Node{v.selectionLayer(), v.kidViews(v.root), v.placeholder(), v.caret(), v.gapCursor(), v.dropCursor(), v.tableControls(), v.handles(), v.blockHandle()}
+	box.Children = []core.Node{v.selectionLayer(), v.kidViews(v.root), v.placeholder(), v.caret(), v.gapCursor(), v.dropCursor(), v.tableControls(), v.blockHandle()}
 	return box
 }
 

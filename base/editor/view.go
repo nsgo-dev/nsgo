@@ -93,9 +93,10 @@ func (p Editor) Render(cx *core.Scope) core.Node {
 		}
 		return st
 	}
+	// The root stays unclipped so touch selection handles can draw above the scroll viewport.
 	return core.View{
 		Class:     p.Class,
-		Style:     merge(core.Style{Overflow: core.Hidden, FontFamily: e.font.Family}, p.Style),
+		Style:     merge(core.Style{FontFamily: e.font.Family}, p.Style),
 		StyleFunc: styleFunc,
 		TestID:    p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip,
 		Children: []core.Node{
@@ -123,6 +124,7 @@ func (p Editor) Render(cx *core.Scope) core.Node {
 			},
 			e.overviewRuler(),
 			e.completionList(),
+			e.handles(),
 			core.Show{When: func() bool { return e.focused.Get() && e.composing.Get() == "" }, Then: func(cx *core.Scope) core.Node {
 				e.keys(cx)
 				return core.Group{}
@@ -581,7 +583,6 @@ func (e *ed) textArea() core.Node {
 				return core.Text{Content: e.p.Placeholder, MaxLines: 1, Class: c.Placeholder, Style: core.Style{Position: core.Absolute, Left: core.Pt(pad),
 					Top: core.Pt(0), LineHeight: e.styleHeight(e.lh)}, StyleFunc: func() core.Style { return s().Placeholder }}
 			}},
-		e.handles(),
 	}
 	return box
 }
@@ -2462,6 +2463,55 @@ func union(a, b core.Bounds) core.Bounds {
 	return core.Bounds{Origin: core.Point{X: x0, Y: y0}, Size: core.Size{Width: x1 - x0, Height: y1 - y0}}
 }
 
+// handleGeometry returns the handle's style in the handle layer and whether its caret is in the scroll viewport.
+func (e *ed) handleGeometry(start bool) (core.Style, bool) {
+	p := e.st.primary().end()
+	if start {
+		p = e.st.primary().start()
+	}
+	row := e.st.disp.rowOf(p)
+	rh := e.rowHeight(row)
+	lineTop := e.rowTop(row)
+	y := lineTop
+	if start {
+		y -= touchKnobRoom
+	}
+	x := e.xOf(p) - touchHandleWidth/2
+	visible := true
+	box, boxOK := e.box.Bounds()
+	view, viewOK := e.vs.Bounds()
+	if viewOK && boxOK && view.Size.Height > 0 {
+		top := box.Origin.Y + core.Points(lineTop)
+		bottom := top + core.Points(rh)
+		if bottom <= view.Origin.Y || top >= view.Origin.Y+view.Size.Height {
+			visible = false
+		}
+	}
+	if hs, ok := e.hs.Bounds(); ok && boxOK && hs.Size.Width > 0 {
+		left := box.Origin.X + core.Points(e.xOf(p))
+		if left < hs.Origin.X || left > hs.Origin.X+hs.Size.Width {
+			visible = false
+		}
+	}
+	left, top := core.Points(x), core.Points(y)
+	if boxOK && viewOK {
+		left += box.Origin.X - view.Origin.X
+		top += box.Origin.Y - view.Origin.Y
+	}
+	st := core.Style{
+		Position:      core.Absolute,
+		Left:          core.Pt(left),
+		Top:           core.Pt(top),
+		Width:         core.Pt(touchHandleWidth),
+		Height:        core.Pt(core.Points(rh + touchKnobRoom)),
+		PhysicalEdges: core.PhysicalEdges{Inset: core.SideLeft | core.SideRight},
+	}
+	if !visible {
+		st.Opacity = core.Alpha(0)
+	}
+	return st, visible
+}
+
 // handles are a touch selection's handles: a knob and stem at each end that a
 // finger drags with the opposite endpoint pinned at grant.
 func (e *ed) handles() core.Node {
@@ -2520,24 +2570,18 @@ func (e *ed) handles() core.Node {
 					e.selRev.Get()
 					e.marksRev.Get()
 					e.geoRev.Get()
-					p := end()
-					row := e.st.disp.rowOf(p)
-					rh := e.rowHeight(row)
-					y := e.rowTop(row)
-					if start {
-						y -= touchKnobRoom
-					}
-					return core.Style{
-						Position: core.Absolute,
-						Left:     core.Pt(core.Points(e.xOf(p) - touchHandleWidth/2)),
-						Top:      core.Pt(core.Points(y)),
-						Width:    core.Pt(touchHandleWidth),
-						Height:   core.Pt(core.Points(rh + touchKnobRoom)),
-					}
+					e.scrollX.Get()
+					e.scrollY.Get()
+					e.viewport.Get()
+					st, _ := e.handleGeometry(start)
+					return st
 				},
 				Responder: &core.Responder{
-					Claims: []core.TouchClaim{{}},
-					Keep:   true,
+					Claims: []core.TouchClaim{{Ask: func(core.ResponderEvent) bool {
+						_, visible := e.handleGeometry(start)
+						return visible
+					}}},
+					Keep: true,
 					OnGrant: func(ev core.ResponderEvent) {
 						e.beginHandleDrag(e.handleUnder(start, ev.PagePosition), ev.PagePosition)
 					},
@@ -2548,7 +2592,9 @@ func (e *ed) handles() core.Node {
 				Children: kids,
 			}
 		}
-		return core.Group{handle(true), handle(false)}
+		return core.View{PointerEvents: core.PointerEventsBoxNone,
+			Style:    core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0)},
+			Children: []core.Node{handle(true), handle(false)}}
 	}}
 }
 
