@@ -1340,3 +1340,21 @@ func TestBackPressDoesNotPopScreenClosedByHandler(t *testing.T) {
 		t.Fatalf("next back press dismissed the screen %d times, want 1", dismissed)
 	}
 }
+
+// A header item that is one of the system's buttons with glass or a fill of its own leaves the bar's glass out from under it, and a plain one takes it.
+func TestSystemButtonFillsHeaderItem(t *testing.T) {
+	h := newPhone(t, phone, func(*Scope) Node {
+		var row headerRow
+		for _, v := range []SystemButtonVariant{SystemButtonGlass, SystemButtonProminent, SystemButtonPlain} {
+			row = append(row, SystemButton{Text: "Go", Variant: v, Style: Style{Width: Pt(44), Height: Pt(44)}})
+		}
+		return Stack{Style: Style{FlexGrow: 1}, Children: []Node{Screen{Title: "Items", TestID: "screen", HeaderRight: row}}}
+	})
+	var fills []bool
+	for _, it := range screenItems(h.commit())[h.find("screen").id].RightItems {
+		fills = append(fills, it.Fill)
+	}
+	if want := []bool{true, true, false}; !slices.Equal(fills, want) {
+		t.Fatalf("fills = %v, want %v", fills, want)
+	}
+}

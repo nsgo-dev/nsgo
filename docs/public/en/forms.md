@@ -31,6 +31,7 @@ ui.Input{
 - `OnKeyPress` and `OnPaste` hear keys and pastes; with `PasteBehavior: core.PasteReport`, call `Ref.InsertText` to replace the selection or insert at the caret as one edit obeying single-line, `MaxLength`, `Readonly` and `Disabled` rules without firing another paste.
 - On macOS, Windows, Linux and the web, `Ref.SetSelection` and `Ref.InsertText` reveal the caret while the field has the focus and keep an unfocused field's viewport still. On macOS, a nonempty selection reveals the range's end regardless of selection direction.
 - `OnContextMenu` replaces the platform's edit menu with your own: on a right-click, Control-click or the [context menu key](ui/menu.md#context-menus), and the touch edit menu on iOS 16 and later and Android (`ContextMenuEvent.Anchor` gives the selected lines' or field's vertical band so a menu opens beside the text rather than over it). Selection stays native. `Ref.EditActions` says which of `Cut`, `Copy`, `Paste`, `SelectAll`, `Undo` and `Redo` the field offered, and `Ref` runs them. A field in a `ContextMenu`'s trigger opens that menu instead.
+- On iOS a custom editor can supply `Input.IOS.HistoryActions`, a function returning the available `EditUndo` and `EditRedo` bits, and run them in `OnEditAction`. Return zero for an empty history. Leave the function nil for UIKit's own undo history.
 - `Suggest` with a `ui.SuggestList` offers completions after `@` or another trigger, and with `Several` it stays open for more rows while Command or Control is down.
 
 ## Values set while composing
@@ -151,7 +152,44 @@ ui.NumberInput{Value: gravity.Get, OnChange: gravity.Set, Min: 0, Max: 100, Step
 
 - `CardStyle` changes the card; `DividerInset` adjusts dividers.
 - `LeadingWidth`, `TileSize` and `MinHeight` size a row.
-- For a single choice, wrap the section in `base.RadioGroup` and give rows `Role: core.RoleRadio`.
+- A `Control` too wide to leave the text a readable width, about two words, goes under it. `Style: core.Style{Wrap: core.NoWrap}` keeps it beside the text.
+- `TileColor` and `IconColor` color an icon and its tile, `SymbolFunc` and `IconColorFunc` have it follow a state, `TitleMaxLines` and `DetailMaxLines` limit the lines, `ValueStyle` styles the value, and `Accessory: ui.FormRowAccessoryExternal` ends a row that leaves the app in an arrow.
+- `IconVariant: ui.FormRowIconPlain` shows the icon in its color without a tile, as a state's.
+- `Menu` is the row's context menu; `SwipeLeading` and `SwipeTrailing` are the actions a swipe reveals, which screen readers offer as well. A full swipe runs the first when it is a `ui.SwipeActionDanger`.
+- For a single choice, wrap the section in `base.RadioGroup` and give rows `Role: core.RoleRadio` and `Accessory: ui.FormRowAccessoryCheck`, a checkmark on the row that is `Checked`. In a `ui.FormList`, leave the group out.
+
+## A page of rows
+
+`ui.FormList` is a page of sections that scrolls: settings, a form, or thousands of rows grouped by day. With `ui.Adapt{System: ui.SystemAuto}`, on iOS it is the system's own table, a `UITableView`, with its cells, swipes, menus and large text. Elsewhere it has `ui`'s look and builds the rows of a long `core.Each` as they scroll in.
+
+```go
+ui.FormList{
+	OnRefresh: reload, Refreshing: refreshing.Get,
+	OnLoadMore: nextPage, LoadingMore: loading.Get,
+	Children: []core.Node{
+		core.Each(days.Get, func(d Day) string { return d.Name }, func(cx *core.Scope, day func() Day, _ func() int) core.Node {
+			return ui.FormSection{TitleFunc: func() string { return day().Name }, Children: []core.Node{
+				core.Each(func() []Build { return day().Builds }, func(b Build) int { return b.ID }, func(cx *core.Scope, build func() Build, _ func() int) core.Node {
+					return ui.FormRow{
+						Icon: lucide.CircleCheck, Symbol: "checkmark.circle.fill", IconVariant: ui.FormRowIconPlain, IconColor: core.ColorSuccess,
+						TitleFunc: func() string { return build().Title }, DetailFunc: func() string { return build().Branch },
+						Value:         func() string { return build().Took },
+						OnPress:       func() { open(build().ID) },
+						Menu:          []core.Node{ui.MenuItem{Text: "Copy link", Symbol: "link", OnSelect: func() { copyLink(build()) }}},
+						SwipeTrailing: []ui.SwipeAction{{Label: "Delete", Symbol: "trash", Variant: ui.SwipeActionDanger, OnPress: func() { remove(build().ID) }}},
+					}
+				}),
+			}}
+		}),
+	},
+}
+```
+
+- Its children are `ui.FormSection`s, `ui.FormRow`s, any other views, and the regions that add and remove them, such as `core.Each` and `core.Show`. A view that is no `ui.FormRow`, such as a `ui.FormField` or an excerpt of a log, shows inside a cell on iOS, as wide as the card and as tall as it is. Pad a row of your own with `ui.FormRowMargin(cx)` at its sides for its texts to start and end where the other rows' do.
+- Give `Ref` to a `ui.NavHeader`'s `Scroll` for a large title. `Ref.RevealKey(id, core.RevealOptions{})` scrolls to the row of a `core.Each` by its key.
+- `OnLoadMore` runs as the end comes near and not while `LoadingMore` returns true, when a spinner shows there.
+- It keeps its end clear of the safe area, a `ui.TabShell`'s floating bar and the keyboard: add no padding for them.
+- A row that asks for what the system's cell lacks, such as `Leading`, `Below` or a `Style`, keeps `ui`'s look inside its cell.
 
 ## Validation
 

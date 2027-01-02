@@ -49,6 +49,14 @@ func (a *App) AccessibilityAction(selector, name string) {
 		}
 		return
 	}
+	if act, _ := v.rowAction(name); act != nil {
+		a.dispatch(driver.Event{Kind: driver.EventMenu, Count: act.ID})
+		return
+	}
+	if v.row != nil && name == driver.ActionActivate && v.row.Pressable {
+		a.tableEvent(v)
+		return
+	}
 	switch {
 	case v.Props.HasAction(name) && v.Events.Has(driver.EventAccessibilityAction):
 		a.dispatch(driver.Event{Kind: driver.EventAccessibilityAction, ID: v.ID, Text: name})
@@ -692,6 +700,8 @@ func (a *App) ClosePopup() {
 	}
 	if a.popupID != 0 {
 		a.postTo(a.popupTree, driver.Event{Kind: driver.EventMenuClosed, Count: a.popupID})
+	} else if a.popupView != 0 {
+		a.postTo(a.popupTree, driver.Event{Kind: driver.EventMenuClosed, ID: a.popupView})
 	}
 	a.clearPopupMenu()
 	a.Settle()
@@ -860,6 +870,12 @@ func (a *App) SwipeAction(selector, action string) {
 	a.done()
 	a.step("swipeAction(%s, %q)", selector, action)
 	m := a.Find(selector)
+	for p := m; p != nil; p = p.Parent {
+		if act, leading := p.rowAction(action); act != nil {
+			a.swipeRow(p, act, leading)
+			return
+		}
+	}
 
 	var row *View
 	var wantLabel string
@@ -1460,6 +1476,10 @@ func (a *App) Emit(selector, name string, data any) {
 	vs := a.QueryMounted(selector)
 	if len(vs) != 1 {
 		a.t.Fatalf("nsgotest: %d views match %q\n%s", len(vs), selector, a.Dump())
+	}
+	if name == "change" {
+		a.changeNative(vs[0], data)
+		return
 	}
 	a.dispatch(driver.Event{Kind: driver.EventNative, ID: vs[0].ID, Text: name, Data: data})
 }

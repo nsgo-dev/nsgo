@@ -3,7 +3,6 @@
 package updates
 
 import (
-	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
 	"fmt"
@@ -11,9 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
-	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/sysdigest"
 )
 
 // OldSuffix is what a portable Windows executable's name takes while the version replacing it waits at its own path (ReplaceExecutable); the next launch removes it (RemoveOldExecutable).
@@ -38,25 +36,6 @@ func (c Config) WindowsSetupArgs(relaunch bool) []string {
 		return slices.Concat(silent, restart)
 	}
 	return silent
-}
-
-// ResolveWindows finds out, once as the app starts and before the first view, where the running copy came from and how it updates: exe is its executable, installed the directory the configured setup registered the app's installation in for the current user, "" for none, and writable whether the app may create files in a directory. A copy in the registered directory is the setup's (driver.SetupManager), which the release's setup updates; any other is a portable executable. A build that checks for updates then has decide, the app's update policy, choose how it updates (Config.Decide); any other reports only what it found.
-func ResolveWindows(c Config, exe, installed string, writable func(dir string) bool, decide func(driver.UpdateOrigin) driver.UpdateAction) Config {
-	in := driver.UpdateOrigin{Kind: driver.UpdateOriginPortable, Path: exe}
-	if exe == "" {
-		in.Kind = driver.UpdateOriginUnknown
-	} else {
-		dir := filepath.Dir(exe)
-		in.Writable = writable(dir)
-		if installed != "" && strings.EqualFold(filepath.Clean(installed), filepath.Clean(dir)) && c.ID != "" {
-			in.Kind, in.Manager, in.Package, in.Direct = driver.UpdateOriginPackage, driver.SetupManager, c.ID, true
-		}
-	}
-	if !c.Checks(false) {
-		c.Origin = in
-		return c
-	}
-	return c.Decide(in, decide)
 }
 
 // DirWritable reports whether this process may create files in dir, by creating and removing one, which on Windows also answers what its access control lists allow.
@@ -110,7 +89,7 @@ func ReplaceExecutable(staged, exe, expectedSHA256 string) error {
 			os.Remove(tmpName)
 		}
 	}()
-	sum := sha256.New()
+	sum := sysdigest.New()
 	_, err = io.Copy(tmp, io.TeeReader(src, sum))
 	if err == nil {
 		err = tmp.Chmod(info.Mode().Perm() | 0o100)

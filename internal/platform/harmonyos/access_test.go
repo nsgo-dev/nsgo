@@ -72,6 +72,10 @@ func TestHarmonyAccessResolvedLabelsAndStates(t *testing.T) {
 	if curEn.desc != "current page" {
 		t.Fatalf("en current page desc = %q, want current page", curEn.desc)
 	}
+	invalidZh := harmonyAccessOfIn(&driver.ViewProps{Label: "Email", Hint: "Next", Invalid: true}, "zh-Hans")
+	if invalidZh.desc != "Next，数据无效" {
+		t.Fatalf("zh-Hans invalid desc = %q", invalidZh.desc)
+	}
 	curZh := harmonyAccessOfIn(&driver.ViewProps{Label: "Pay", Hint: "Next", Current: driver.AccessibilityCurrentStep}, "zh-Hans")
 	if curZh.desc != "Next，当前步骤" {
 		t.Fatalf("zh-Hans current step desc = %q, want Next，当前步骤", curZh.desc)

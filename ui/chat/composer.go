@@ -107,6 +107,7 @@ type Composer struct {
 	// State measures it, for the edge's blur. The footer stays off the glass
 	// so the card stays light.
 	Glass bool
+	// State is the conversation the composer writes to, wherever it stands: Mod+F in the composer finds in that one.
 	State *ConversationState
 	// TestID names the composer; its editor is TestID+"-input", its suggestions TestID+"-suggestions", and its Send and Stop buttons TestID+"-send" and TestID+"-stop", or "composer", "composer-suggestions", "composer-send" and "composer-stop" when TestID is empty.
 	TestID string
@@ -554,7 +555,16 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 	} else {
 		children = []core.Node{card}
 	}
-	return core.View{TestID: m.TestID, Style: core.Style{MinWidth: core.Pt(0), FlexShrink: core.NoShrink}, Children: children}
+	root := core.View{TestID: m.TestID, Style: core.Style{MinWidth: core.Pt(0), FlexShrink: core.NoShrink}, Children: children}
+	if s := m.State; s != nil {
+		root.Ref, root.OnFocusIn = &core.Ref{}, s.used
+		cx.Effect(func() {
+			if s.finds.Get() > 0 {
+				cx.OnKeyWith(findKey, core.KeyOptions{When: core.KeyAlways, FocusWithin: root.Ref}, s.OpenSearch)
+			}
+		})
+	}
+	return root
 }
 
 // controlsRow is ComposerStacked's row below the editor: Accessory at the start, Trailing and action, Send or Stop, at the end.

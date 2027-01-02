@@ -317,7 +317,8 @@ func (s Settings) sidebar(cx *core.Scope) core.Node {
 		}
 		last.Items = append(last.Items, SidebarItem{ID: c.ID, Text: c.Title, TextFunc: c.TitleFunc, Icon: c.Icon, Dimmed: c.Dimmed, TestID: "settings-nav-" + c.ID})
 	}
-	return Sidebar{Sections: sections, OnSelect: s.choose, Selected: func() string {
+	label, labelFunc := textPair(s.Title, s.TitleFunc)
+	return Sidebar{Label: label, LabelFunc: labelFunc, Sections: sections, OnSelect: s.choose, Selected: func() string {
 		if i := s.selected(); i >= 0 {
 			return s.Categories[i].ID
 		}
@@ -486,7 +487,8 @@ func (s Settings) formRow(cx *core.Scope, item SettingsItem, testID string) core
 		return FormRow{Title: title, TitleFunc: titleFunc, Detail: detail, DetailFunc: detailFunc, Control: item.Control, TestID: testID}
 	}
 	row := s.row(cx, item, item.Stacked, testID).(core.View)
-	row.Style.MinHeight, row.Style.Padding = core.Pt(formRowHeightFor(cx)), core.Symmetric(8, formRowPad)
+	m := formMeasuresOf(cx)
+	row.Style.MinHeight, row.Style.Padding = core.Pt(m.height), core.Symmetric(8, m.pad)
 	row.Style.JustifyContent = core.JustifyCenter
 	return row
 }

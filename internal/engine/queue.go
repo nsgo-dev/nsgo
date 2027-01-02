@@ -378,6 +378,8 @@ func classifyMessage(m *message) (MessageClass, coalesceKey, bool) {
 		return MessageStateUpdate, coalesceKey{}, true
 	case m.keyDown != nil:
 		return MessageDiscreteInput, coalesceKey{}, true
+	case m.viewDrag != nil:
+		return MessageDiscreteInput, coalesceKey{}, true
 	case m.at != nil:
 		return MessageDiscreteInput, coalesceKey{}, true
 	case m.frame:

@@ -338,6 +338,7 @@ func (s *surface) canvasPlayer(v *view, ctx js.Value, ratio, w, h float64, tile 
 	if mkTex, ok := webCanvasTextures.Get(); ok {
 		p.Texture = mkTex(s, v)
 	}
+	s.attachCanvasDither(p)
 	return p
 }
 

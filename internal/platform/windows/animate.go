@@ -412,9 +412,7 @@ func (w *window) stepKeyframe(v *view, a driver.KeyframeAnimation, elapsed time.
 // user turned animation effects off.
 func (w *window) scrollAnimated(v *view, offset driver.Point) {
 	if w.motionReduced() {
-		if w.scrollTo(v, offset) {
-			w.restScroll(v)
-		}
+		w.jumpTo(v, offset)
 		return
 	}
 	// Within the content, as an offset past it, such as an end the app does not know, would end the way there in a frame or two.

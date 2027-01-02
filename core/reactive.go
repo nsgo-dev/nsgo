@@ -477,6 +477,13 @@ type runtime struct {
 	updateOnQuitWhen func(app *Scope) bool
 	// updateChosen is what the user chose while an update downloads (ChooseUpdate)
 	updateChosen func(app *Scope)
+	// updateCancel ends the update download that runs (CancelUpdateDownload), updateWindow is package updater's, the window it shows updates in (UpdaterWindow), and updateInstalled the update installed that waits for a restart (InstalledUpdate)
+	updateCancel    func()
+	updateWindow    any
+	updateInstalled *UpdateCheck
+	// updateIcon is the icon LoadUpdaterIcon read, once updateIconRead is set.
+	updateIcon     []byte
+	updateIconRead bool
 	// updateNotes are the release notes files LoadUpdateNotes read, by their SHA-256.
 	updateNotes map[string]string
 	// windows are the main window's options where the platform opens

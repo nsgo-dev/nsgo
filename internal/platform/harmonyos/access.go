@@ -31,20 +31,19 @@ func harmonyAccessFor(p *driver.ViewProps, lang string, covered bool) harmonyAcc
 	if p == nil {
 		p = &driver.ZeroViewProps
 	}
+	m := locales.In(lang)
 	desc := p.HelpText()
-	if cur := locales.CurrentState(lang, p.Current); cur != "" {
-		if desc == "" {
-			desc = cur
-		} else {
-			desc += locales.In(lang).SpokenSeparator() + cur
+	say := func(state string) {
+		if desc != "" {
+			desc += m.SpokenSeparator()
 		}
+		desc += state
+	}
+	if cur := locales.CurrentState(lang, p.Current); cur != "" {
+		say(cur)
 	}
 	if p.Invalid {
-		if desc == "" {
-			desc = "invalid data"
-		} else {
-			desc += ", invalid data"
-		}
+		say(m.StateInvalid())
 	}
 	level := "auto"
 	group := false

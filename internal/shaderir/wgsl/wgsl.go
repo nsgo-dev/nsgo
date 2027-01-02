@@ -4,7 +4,7 @@ package wgsl
 
 import (
 	"fmt"
-	"go/constant"
+	"math"
 	"strconv"
 	"strings"
 
@@ -28,8 +28,11 @@ func CompilePipeline(p *shaderir.Program) (string, error) {
 	if p.UsesRayQuery() {
 		return "", fmt.Errorf("shaderir/wgsl: ray queries are not supported on WebGPU")
 	}
+	src := p
+	p = p.WithoutDeadCode()
 	w := &writer{
 		p:           p,
+		src:         src,
 		structNames: make(map[string]string, 4),
 	}
 	if len(p.Funcs) > 0 {
@@ -154,27 +157,33 @@ func writeUint(sb *strings.Builder, v uint64) {
 	sb.Write(strconv.AppendUint(buf[:0], v, 10))
 }
 
-func writeConstLit(sb *strings.Builder, c constant.Value, unsigned bool) {
+func writeConstLit(sb *strings.Builder, c shaderir.Const, unsigned bool) {
 	switch c.Kind() {
-	case constant.Bool:
-		if constant.BoolVal(c) {
+	case shaderir.ConstBool:
+		if c.Bool() {
 			sb.WriteString("true")
 		} else {
 			sb.WriteString("false")
 		}
-	case constant.Int:
+	case shaderir.ConstInt:
 		var buf [24]byte
 		if unsigned {
-			v, _ := constant.Uint64Val(c)
-			sb.Write(strconv.AppendUint(buf[:0], v, 10))
+			// A loop steps a uint down by a negative constant, which wraps.
+			v, _ := c.Uint64()
+			sb.Write(strconv.AppendUint(buf[:0], uint64(uint32(v)), 10))
 			sb.WriteByte('u')
 		} else {
-			v, _ := constant.Int64Val(c)
+			v, _ := c.Int64()
+			if v == math.MinInt32 {
+				// An i suffix needs digits an i32 holds without their sign.
+				sb.WriteString("i32(-2147483648)")
+				break
+			}
 			sb.Write(strconv.AppendInt(buf[:0], v, 10))
 			sb.WriteByte('i')
 		}
-	case constant.Float:
-		f, _ := constant.Float64Val(c)
+	case shaderir.ConstFloat:
+		f := c.Float64()
 		var buf [32]byte
 		b := strconv.AppendFloat(buf[:0], f, 'g', -1, 64)
 		sb.Write(b)
@@ -196,6 +205,7 @@ func writeConstLit(sb *strings.Builder, c constant.Value, unsigned bool) {
 
 type writer struct {
 	p            *shaderir.Program
+	src          *shaderir.Program // p with its dead code
 	structNames  map[string]string
 	structTypes  []shaderir.Type
 	funcsByIndex map[int]*shaderir.Func
@@ -450,6 +460,7 @@ func (w *writer) writeVertex(sb *strings.Builder) {
 	}
 	sb.WriteString("@builtin(vertex_index) nsgo_vertex_id: u32, @builtin(instance_index) nsgo_instance_id: u32) -> StageOut {\n")
 	sb.WriteString("\tvar nsgo_out: StageOut;\n")
+	w.writeDeadBindings(sb, w.src.VertexFunc.Block, w.p.VertexFunc.Block)
 	w.writeBlock(sb, w.p.VertexFunc.Block, w.p.VertexFunc.Block, 1, "vertex", nil)
 	sb.WriteString("\treturn nsgo_out;\n}\n\n")
 }
@@ -466,6 +477,7 @@ func (w *writer) writeFragment(sb *strings.Builder) {
 		sb.WriteString("@fragment fn ")
 		sb.WriteString(entry)
 		sb.WriteString("(nsgo_in: StageOut, @builtin(front_facing) nsgo_front_facing: bool) {\n")
+		w.writeDeadBindings(sb, w.src.FragmentFunc.Block, w.p.FragmentFunc.Block)
 		w.writeBlock(sb, w.p.FragmentFunc.Block, w.p.FragmentFunc.Block, 1, "fragment", nil)
 		sb.WriteString("}\n\n")
 		return
@@ -497,6 +509,7 @@ func (w *writer) writeFragment(sb *strings.Builder) {
 		sb.WriteString("};\n\n@fragment fn ")
 		sb.WriteString(entry)
 		sb.WriteString("(nsgo_in: StageOut, @builtin(front_facing) nsgo_front_facing: bool) -> FragOut {\n\tvar nsgo_fout: FragOut;\n")
+		w.writeDeadBindings(sb, w.src.FragmentFunc.Block, w.p.FragmentFunc.Block)
 		w.writeBlock(sb, w.p.FragmentFunc.Block, w.p.FragmentFunc.Block, 1, "fragment", nil)
 		sb.WriteString("\treturn nsgo_fout;\n}\n\n")
 		return
@@ -504,6 +517,7 @@ func (w *writer) writeFragment(sb *strings.Builder) {
 	sb.WriteString("@fragment fn ")
 	sb.WriteString(entry)
 	sb.WriteString("(nsgo_in: StageOut, @builtin(front_facing) nsgo_front_facing: bool) -> @location(0) vec4<f32> {\n")
+	w.writeDeadBindings(sb, w.src.FragmentFunc.Block, w.p.FragmentFunc.Block)
 	w.writeBlock(sb, w.p.FragmentFunc.Block, w.p.FragmentFunc.Block, 1, "fragment", nil)
 	sb.WriteString("}\n\n")
 }
@@ -532,8 +546,30 @@ func (w *writer) writeCompute(sb *strings.Builder) {
 	sb.WriteString(")\nfn ")
 	sb.WriteString(entry)
 	sb.WriteString("(@builtin(global_invocation_id) nsgo_global_invocation_id: vec3<u32>, @builtin(local_invocation_id) nsgo_local_invocation_id: vec3<u32>, @builtin(workgroup_id) nsgo_workgroup_id: vec3<u32>, @builtin(num_workgroups) nsgo_num_workgroups: vec3<u32>, @builtin(local_invocation_index) nsgo_local_invocation_index: u32) {\n")
+	w.writeDeadBindings(sb, w.src.ComputeFunc.Block, w.p.ComputeFunc.Block)
 	w.writeBlock(sb, w.p.ComputeFunc.Block, w.p.ComputeFunc.Block, 1, "compute", nil)
 	sb.WriteString("}\n\n")
+}
+
+// writeDeadBindings names, in the entry point whose block is block, the bindings that only the dead code dropped from src names: an automatic pipeline layout holds what the entry point names, and the bind groups made for it have them all.
+func (w *writer) writeDeadBindings(sb *strings.Builder, src, block *shaderir.Block) {
+	if w.src == w.p {
+		return
+	}
+	live := w.p.UsedBindings(block)
+	for i, used := range w.src.UsedBindings(src) {
+		if !used || live[i] {
+			continue
+		}
+		sb.WriteString("\t_ = ")
+		switch w.p.Bindings[i].Kind {
+		case shaderir.BindingUniformBuffer, shaderir.BindingStorageBufferRead, shaderir.BindingStorageBufferReadWrite:
+			sb.WriteByte('&')
+		}
+		sb.WriteByte('B')
+		writeInt(sb, i)
+		sb.WriteString(";\n")
+	}
 }
 
 func (w *writer) writeLocalName(sb *strings.Builder, stage string, idx int) {

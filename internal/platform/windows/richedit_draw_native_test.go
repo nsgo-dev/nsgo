@@ -8,11 +8,13 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/engine"
 )
 
 // drawnPicture returns the pixels of what draw draws into a picture of 320 by 240 points, white at first.
@@ -85,7 +87,9 @@ func drawnField(t *testing.T, title, text string, height core.Points, fn func(w 
 			}},
 		}}
 	}, 320, 240)
-	windows[hwnd].engine.Sync()
+	var eng *engine.Engine
+	onMain(t, hwnd, func(w *window) { eng = w.engine })
+	eng.Sync()
 	onMain(t, hwnd, func(w *window) {
 		w.applyBatches()
 		for _, v := range w.views {
@@ -173,9 +177,96 @@ func TestEditorDrawsWhatShowsOfIt(t *testing.T) {
 			w.rescaleEditors()
 		})
 	}
-	// One window at a time: RichEdit crashes when two threads draw at once (#6857).
 	t.Run("growing", func(t *testing.T) { fields(t, 0) })
 	t.Run("scrolling", func(t *testing.T) { fields(t, 150) })
+}
+
+// TestTwoStartAppMultilineInputsDrawConcurrently opens two windows with
+// multiline RichEdit inputs at the same time through startApp and drives typing
+// and painting on both from separate goroutines. Every startApp window shares
+// testThread, as apps' windows do in Run and NewView, so both draw through the
+// backend's single-threaded Direct2D device context without crashing (#6857).
+func TestTwoStartAppMultilineInputsDrawConcurrently(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens windows")
+	}
+	if !richEditAvailable() {
+		t.Skip("msftedit.dll windowless RichEdit unavailable on this architecture")
+	}
+	text := strings.Repeat("The quick brown fox, 中文 and 😀 jump.\n", 30)
+	openField := func(title string, height core.Points) uintptr {
+		t.Helper()
+		return startApp(t, title, func(*core.Scope) core.Node {
+			style := core.Style{Width: core.Pt(280), FontSize: 14, Padding: core.All(6)}
+			if height > 0 {
+				style.Height = core.Pt(height)
+			}
+			return core.View{Style: core.Style{Width: core.Pt(320), Height: core.Pt(240)}, Children: []core.Node{
+				core.Input{Multiline: true, AutoFocus: true, DefaultValue: text, Style: style},
+			}}
+		}, 320, 240)
+	}
+	hwnds := []uintptr{
+		openField("nsgo-concurrent-re-growing", 0),
+		openField("nsgo-concurrent-re-scrolling", 160),
+	}
+	threads := make([]uintptr, len(hwnds))
+	for i, hwnd := range hwnds {
+		var eng *engine.Engine
+		onMain(t, hwnd, func(w *window) {
+			eng = w.engine
+			threads[i], _, _ = getWindowThreadProcessID.Call(w.hwnd, 0)
+		})
+		eng.Sync()
+		onMain(t, hwnd, func(w *window) {
+			w.applyBatches()
+			for _, v := range w.views {
+				if v != nil && v.field != nil && v.field.ensureRichEdit() != nil {
+					return
+				}
+			}
+			t.Errorf("window %d input has no RichEdit", i)
+		})
+	}
+	if threads[0] == 0 || threads[0] != threads[1] {
+		t.Fatalf("startApp windows run on threads %v, want one shared UI thread", threads)
+	}
+
+	const iterations = 60
+	deadline := time.Now().Add(4 * time.Second)
+	frames := make([]int, len(hwnds))
+	var wg sync.WaitGroup
+	for idx, hwnd := range hwnds {
+		wg.Go(func() {
+			for frames[idx] < iterations && time.Now().Before(deadline) {
+				ch := uint16('a' + (frames[idx] % 26))
+				onMain(t, hwnd, func(w *window) {
+					w.fieldChar(ch)
+					w.damage.whole = true
+					w.frame()
+				})
+				frames[idx]++
+			}
+		})
+	}
+	wg.Wait()
+
+	for idx, hwnd := range hwnds {
+		if frames[idx] < 10 {
+			t.Errorf("window %d painted only %d frames", idx, frames[idx])
+		}
+		var gotLen int
+		onMain(t, hwnd, func(w *window) {
+			for _, v := range w.views {
+				if v != nil && v.field != nil && v.field.re != nil {
+					gotLen = len(v.field.re.getText())
+				}
+			}
+		})
+		if gotLen <= len(text) {
+			t.Errorf("window %d RichEdit text length = %d, want > %d after typing", idx, gotLen, len(text))
+		}
+	}
 }
 
 // TestEditorDrawsACompositionInALongText checks that the underline of what an input method composes shows as it does with the whole text drawn (#6856).

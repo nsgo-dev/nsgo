@@ -792,6 +792,7 @@ func (t *target) settle() {
 }
 
 func (t *target) settleUntil(deadline time.Time) {
+	defer t.placeTables()
 	defer t.placeHeaderViews()
 	defer t.coverColumns()
 	if t.owner != nil {
@@ -862,7 +863,7 @@ func (t *target) settleUntil(deadline time.Time) {
 	}
 }
 
-// placeHeaderViews reads where the platform's bars have the screens' header views, whose own frames start at 0, 0.
+// placeHeaderViews reads where the platform's bars have the screens' header views, and the system its sheets, whose own frames start at 0, 0.
 func (t *target) placeHeaderViews() {
 	s, ok := t.surface.(testhost.PlacedViewsSurface)
 	if !ok {
@@ -874,6 +875,9 @@ func (t *target) placeHeaderViews() {
 			if id != 0 && t.a.views[id] != nil {
 				ids = append(ids, id)
 			}
+		}
+		if v.Kind == KindModal && v.Modal.Presentation != core.ModalFullScreen {
+			ids = append(ids, v.ID)
 		}
 	}
 	if len(ids) == 0 {
@@ -889,16 +893,31 @@ func (t *target) placeHeaderViews() {
 // inBar fails the step when v is in a header view that the platform's bar does not show, where input meant for it would reach something else.
 func (a *App) inBar(v *View) {
 	a.t.Helper()
-	for v.Parent != nil {
-		v = v.Parent
+	root := v
+	for root.Parent != nil {
+		root = root.Parent
 	}
-	switch p := v.barPlace; {
+	switch p := root.barPlace; {
 	case p == nil || p.shown:
 	case p.err != nil:
 		a.failWithDumpf("nsgotest: %s: finding the view in the screen's header: %v", a.stepName, p.err)
 	default:
-		a.failWithDumpf("nsgotest: %s: the screen's header does not show the view", a.stepName)
+		if _, ok := a.target.headerButton(v); !ok {
+			a.failWithDumpf("nsgotest: %s: the screen's header does not show the view", a.stepName)
+		}
 	}
+}
+
+// headerButton is the middle of the system's button that a header shows in v's place.
+func (t *target) headerButton(v *View) (driver.Point, bool) {
+	if t == nil {
+		return driver.Point{}, false
+	}
+	s, ok := t.surface.(testhost.HeaderButtonSurface)
+	if !ok {
+		return driver.Point{}, false
+	}
+	return s.HeaderButton(v.ID)
 }
 
 // focusMoved waits, after a Tab, for the platform to report the focus on another view than before, and then for what the report set off to land: the commits of the app's handlers and of a list mounting the rows the stop scrolled to, and the focus moving on in one of them. It does not wait for the app to be quiet or for animations, such as a focus ring's. It reports false, for a settle to decide, when that takes longer than quietFor, as after a Tab that moves nothing or takes the focus off every view.
@@ -1147,6 +1166,9 @@ func (t *target) revealNamed(v *View, selector string) driver.Point {
 func (t *target) revealPoint(v *View, point func() driver.Point) driver.Point {
 	t.a.t.Helper()
 	t.a.inBar(v)
+	if at, ok := t.headerButton(v); ok {
+		return at
+	}
 	efforts := map[*View]*scrollEffort{}
 	for {
 		at := point()
