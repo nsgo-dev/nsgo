@@ -25,11 +25,60 @@ func (wv *webView) answer(e driver.Event) {
 	wv.w.engine.Dispatch(e)
 }
 
-// snapshot renders the page through the DevTools protocol: as a PDF with printPDF, else with Page.captureScreenshot, at the window's scale: its viewport, or with FullPage the whole document, which captureBeyondViewport lays out past the viewport. WebView2 renders only a page it shows, so a view NSGo hides, one with no size or outside its window's visible part, answers with an error rather than waiting for a frame that never comes.
+// snapshot serializes page captures on the web view so concurrent captureBeyondViewport, clip.scale, and printToPDF DevTools calls do not contend on Chromium's viewport and emulation state.
 func (wv *webView) snapshot(req *webSnapshotRequest) {
-	fail := func(err error) { wv.answer(driver.CaptureResult(req.count, nil, err)) }
+	wv.snapshotQueue = append(wv.snapshotQueue, req)
+	if !wv.snapshotBusy {
+		wv.pumpSnapshots()
+	}
+}
+
+func (wv *webView) failQueuedSnapshots() {
+	wv.snapshotBusy = false
+	queued := wv.snapshotQueue
+	wv.snapshotQueue = nil
+	for _, req := range queued {
+		wv.noPage(req)
+	}
+}
+
+func (wv *webView) pumpSnapshots() {
+	wv.snapshotBusy = true
+	for len(wv.snapshotQueue) > 0 {
+		req := wv.snapshotQueue[0]
+		wv.snapshotQueue[0] = nil
+		wv.snapshotQueue = wv.snapshotQueue[1:]
+		gen := wv.processGen
+		done := false
+		inStart := true
+		finish := func(data []byte, err error) {
+			if done {
+				return
+			}
+			done = true
+			wv.answer(driver.CaptureResult(req.count, data, err))
+			if inStart || wv.closed || wv.processGen != gen {
+				return
+			}
+			wv.pumpSnapshots()
+		}
+		wv.startSnapshot(req, finish)
+		inStart = false
+		if !done {
+			return
+		}
+		if wv.closed || wv.processGen != gen {
+			return
+		}
+	}
+	wv.snapshotBusy = false
+}
+
+// startSnapshot renders the page through the DevTools protocol: as a PDF with printPDF, else with Page.captureScreenshot, at the window's scale: its viewport, or with FullPage the whole document, which captureBeyondViewport lays out past the viewport. WebView2 renders only a page it shows, so a view NSGo hides, one with no size or outside its window's visible part, answers with an error rather than waiting for a frame that never comes.
+func (wv *webView) startSnapshot(req *webSnapshotRequest, finish func([]byte, error)) {
+	fail := func(err error) { finish(nil, err) }
 	if req.opts.PDF {
-		wv.printPDF(func(pdf []byte, err error) { wv.answer(driver.CaptureResult(req.count, pdf, err)) })
+		wv.printPDF(finish)
 		return
 	}
 	if !wv.shown {
@@ -43,7 +92,7 @@ func (wv *webView) snapshot(req *webSnapshotRequest) {
 				return
 			}
 			png, err := devToolsData(data)
-			wv.answer(driver.CaptureResult(req.count, png, err))
+			finish(png, err)
 		})
 	}
 	if !req.opts.FullPage && !driver.WebSnapshotWidthValid(req.opts.Width) {
