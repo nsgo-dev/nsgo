@@ -1226,6 +1226,7 @@ func (w *window) stop() {
 	}
 	w.cancelPinchTimeout()
 	w.cancelKeyWait(nil)
+	w.cancelClipboardSnapshots()
 	w.stopCaretBlink()
 	w.closeText()
 	drainPangoWork(false)
@@ -1288,6 +1289,7 @@ func (w *window) createWindow(opts Options) {
 // setupSettings rereads the environment whenever GTK's settings or the
 // app's lifecycle change.
 func (w *window) setupSettings() {
+	ensureClipboardWatcher(displayClipboard())
 	followPowerProfiles()
 	followPortalAccent()
 	if !w.watchingTimeZone {
@@ -1630,6 +1632,7 @@ func (w *window) shutdown(forced bool) {
 	w.closing.Store(true)
 	w.cancelPinchTimeout()
 	w.cancelKeyWait(nil)
+	w.cancelClipboardSnapshots()
 	w.stopCaretBlink()
 	if g := gpus.Load(); g != nil {
 		g.closeAll(w)
@@ -1778,6 +1781,7 @@ func (w *window) releaseSurface() {
 	w.stopMemoryPressure()
 	w.cancelPinchTimeout()
 	w.cancelKeyWait(nil)
+	w.cancelClipboardSnapshots()
 	w.stopCaretBlink()
 	// The views still leaving are in w.layouts alone, and the tick that would bury them stopped with the surface.
 	for _, v := range w.layouts {
@@ -1949,6 +1953,13 @@ func (w *window) apply(b *driver.MountBatch) {
 				if data, ok := it.Data().([]byte); ok {
 					fn(data)
 				}
+			}
+			continue
+		case driver.ItemSetClipboardItems:
+			items, _ := it.Data().([]driver.ClipboardItem)
+			err := w.writeClipboardItems(items)
+			if it.Count != 0 {
+				w.engine.Dispatch(driver.Event{Kind: driver.EventClipboard, Count: it.Count, Data: driver.ClipboardResult{Err: err}})
 			}
 			continue
 		case driver.ItemSetClipboardFiles:

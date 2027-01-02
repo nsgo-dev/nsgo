@@ -16,6 +16,7 @@ func (w *window) setClipboard(text string) {
 	if clip == 0 {
 		return
 	}
+	ensureClipboardWatcher(clip)
 	gdkClipboardSetText(clip, cstr(text))
 }
 
@@ -43,6 +44,7 @@ func (w *window) writeClipboardText(text, html string, sensitive, primary bool) 
 	if clip == 0 {
 		return
 	}
+	ensureClipboardWatcher(clip)
 	forgetClipboardWrite()
 	reps := []driver.ClipboardRepresentation{{Type: "text/plain", Data: []byte(text)}}
 	if html != "" {
@@ -68,6 +70,7 @@ func (w *window) clearClipboard(text string) {
 	if clip == 0 || text == "" || clipboardWrite.text != text || clipboardWrite.content == 0 || gdkClipboardGetContent(clip) != clipboardWrite.content {
 		return
 	}
+	ensureClipboardWatcher(clip)
 	gdkClipboardSetContent(clip, 0)
 	forgetClipboardWrite()
 }
@@ -86,50 +89,11 @@ func (w *window) setClipboardItem(item driver.ClipboardItem) bool {
 	if clip == 0 || len(item.Representations) == 0 {
 		return false
 	}
-	seen := make(map[string]bool, len(item.Representations)+1)
-	var providers []uintptr
-	add := func(mime string, data []byte) {
-		if mime == "" || seen[mime] {
-			return
-		}
-		seen[mime] = true
-		var ptr unsafe.Pointer
-		if len(data) > 0 {
-			ptr = unsafe.Pointer(&data[0])
-		}
-		b := gBytesNew(ptr, uintptr(len(data)))
-		if b == 0 {
-			return
-		}
-		p := gdkContentProviderNewForBytes(cstr(mime), b)
-		gBytesUnref(b)
-		if p != 0 {
-			providers = append(providers, p)
-		}
-	}
-	for _, rep := range item.Representations {
-		if rep.Type == "text/plain" {
-			add("text/plain;charset=utf-8", rep.Data)
-		}
-		add(rep.Type, rep.Data)
-	}
-	if len(providers) == 0 {
+	reps, err := expandLinuxClipboardReps([]driver.ClipboardItem{item})
+	if err != nil || len(reps) == 0 {
 		return false
 	}
-	var content uintptr
-	if len(providers) == 1 {
-		content = providers[0]
-	} else {
-		// gdk_content_provider_new_union takes ownership of each provider element.
-		content = gdkContentProviderNewUnion(&providers[0], uintptr(len(providers)))
-		runtime.KeepAlive(providers)
-	}
-	if content == 0 {
-		return false
-	}
-	ok := gdkClipboardSetContent(clip, content) != 0
-	gObjectUnref(content)
-	return ok
+	return setClipboardReps(clip, reps) == nil
 }
 
 // showAlert queues a native alert and shows the next one when the last

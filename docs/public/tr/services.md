@@ -42,7 +42,7 @@ cx.WriteClipboardFiles([]string{exported}, func(err error) {
 })
 ```
 
-- macOS ve Windows'ta `ReadClipboardItems` ve `WriteClipboardItems` panodaki her biçimi kaydeder ve geri yükler; `ClipboardChangeCount` yeni bir kopyalamayı algılar.
+- macOS, Windows ve Linux'ta `ReadClipboardItems` ve `WriteClipboardItems` panodaki her biçimi kaydeder ve geri yükler; `ClipboardChangeCount` yeni bir kopyalamayı algılar.
 
 ## Bağlantı ve dosya açmak
 

@@ -42,7 +42,7 @@ cx.WriteClipboardFiles([]string{exported}, func(err error) {
 })
 ```
 
-- Di macOS dan Windows, `ReadClipboardItems` dan `WriteClipboardItems` menyimpan dan memulihkan setiap format di clipboard; `ClipboardChangeCount` mendeteksi salinan baru.
+- Di macOS, Windows, dan Linux, `ReadClipboardItems` dan `WriteClipboardItems` menyimpan dan memulihkan setiap format di clipboard; `ClipboardChangeCount` mendeteksi salinan baru.
 
 ## Membuka tautan dan file
 

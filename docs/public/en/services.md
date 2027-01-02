@@ -76,7 +76,7 @@ cx.WriteClipboardFiles([]string{exported}, func(err error) {
 })
 ```
 
-- On macOS and Windows, `ReadClipboardItems` and `WriteClipboardItems` save and restore every format on the clipboard; `ClipboardChangeCount` detects a new copy.
+- On macOS, Windows and Linux, `ReadClipboardItems` and `WriteClipboardItems` save and restore every format on the clipboard; `ClipboardChangeCount` detects a new copy.
 - On Linux, `SetPrimarySelection` and `ReadPrimarySelection` read and write the X11/Wayland primary selection's text without touching the regular clipboard. Check `cx.Env().PrimarySelection()` before using it; on other platforms it is false, writes are no-ops and reads answer `""`. `cx.Env().PrimaryPaste()` reports the desktop's middle-click primary-paste preference (GtkSettings' `gtk-enable-primary-paste`, which GNOME turns off by default and NSGo follows live). In headless tests, opt in with `nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop, PrimarySelection: true, PrimaryPaste: true})` and inspect `App.PrimarySelection`.
 
 ## Opening links and files

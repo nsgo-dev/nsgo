@@ -76,7 +76,7 @@ cx.WriteClipboardFiles([]string{exported}, func(err error) {
 })
 ```
 
-- 在 macOS 和 Windows 上，`ReadClipboardItems` 和 `WriteClipboardItems` 保存和恢复剪贴板上的所有格式；`ClipboardChangeCount` 检测新的复制。
+- 在 macOS、Windows 和 Linux 上，`ReadClipboardItems` 和 `WriteClipboardItems` 保存和恢复剪贴板上的所有格式；`ClipboardChangeCount` 检测新的复制。
 
 ## 打开链接与文件
 

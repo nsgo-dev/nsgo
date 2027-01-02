@@ -790,6 +790,7 @@ func bind() {
 	bindValueDrop()
 	bindFileDrag()
 	bindPaste()
+	bindClipboard()
 	bindEditCommands()
 	bindSystem()
 	bindEditing()

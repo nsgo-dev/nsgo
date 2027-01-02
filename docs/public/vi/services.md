@@ -42,7 +42,7 @@ cx.WriteClipboardFiles([]string{exported}, func(err error) {
 })
 ```
 
-- Trên macOS và Windows, `ReadClipboardItems` và `WriteClipboardItems` lưu và khôi phục mọi định dạng trong bộ nhớ tạm; `ClipboardChangeCount` phát hiện lần sao chép mới.
+- Trên macOS, Windows và Linux, `ReadClipboardItems` và `WriteClipboardItems` lưu và khôi phục mọi định dạng trong bộ nhớ tạm; `ClipboardChangeCount` phát hiện lần sao chép mới.
 
 ## Mở liên kết và tệp
 

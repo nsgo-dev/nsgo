@@ -734,8 +734,8 @@ domains:
         notes: Full Win32 clipboard (text, images, items, files), file/folder/save dialogs, Reveal/Trash, Recent files, file drag-and-drop, and share UI; mobile camera/code-scan items are gated off, and there is no primary selection.
       linux:
         status: partial
-        notes: Full GTK/XDG Portal file/folder/save dialogs, text/image/file clipboard, primary selection text (GDK primary clipboard on X11 and Wayland, with `Env.PrimaryPaste` following GtkSettings `gtk-enable-primary-paste`), Reveal/Trash, and drag-and-drop; multi-representation clipboard snapshots, Quick Look, and mobile camera/scanner are absent (tracked in GitHub issues).
-        fallback: Env flags gate unsupported items (ClipboardItems, Camera, ScanCode, CanQuickLook) and requests answer cleanly without blocking.
+        notes: Full GTK/XDG Portal file/folder/save dialogs, text/image/item/file clipboard (including async GDK MIME snapshots, format queries, and change counts), primary selection text (GDK primary clipboard on X11 and Wayland, with `Env.PrimaryPaste` following GtkSettings `gtk-enable-primary-paste`), Reveal/Trash, and drag-and-drop; Quick Look and mobile camera/scanner depend on desktop capabilities.
+        fallback: Env flags gate unsupported items (Camera, ScanCode, CanQuickLook) and requests answer cleanly without blocking.
       web:
         status: partial
         notes: Supports browser Clipboard API (text/images), file input / File System Access pickers, downloads, Web Share, files dragged out of Chromium on Windows and macOS, and EyeDropper where the browser exposes them; local filesystem Reveal/Trash, Quick Look, and file-path clipboard are unavailable.
@@ -2100,7 +2100,7 @@ symbols:
     targets:
       ios: unsupported
       android: unsupported
-      linux: unsupported
+      linux: supported
       web: unsupported
       tui: unsupported
       miniprogram: unsupported
@@ -2115,7 +2115,7 @@ symbols:
     targets:
       ios: unsupported
       android: unsupported
-      linux: unsupported
+      linux: supported
       web: unsupported
       tui: unsupported
       miniprogram: unsupported

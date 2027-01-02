@@ -42,7 +42,7 @@ cx.WriteClipboardFiles([]string{exported}, func(err error) {
 })
 ```
 
-- Su macOS e Windows, `ReadClipboardItems` e `WriteClipboardItems` salvano e ripristinano ogni formato degli appunti; `ClipboardChangeCount` rileva una nuova copia.
+- Su macOS, Windows e Linux, `ReadClipboardItems` e `WriteClipboardItems` salvano e ripristinano ogni formato degli appunti; `ClipboardChangeCount` rileva una nuova copia.
 
 ## Aprire link e file
 

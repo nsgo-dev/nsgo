@@ -316,6 +316,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		ScanCode:           camOK,
 		Camera:             camOK,
 		Gamepads:           true,
+		ClipboardItems:     true,
 		ClipboardFiles:     true,
 		PrimarySelection:   primaryOK,
 		PrimaryPaste:       primaryPaste,

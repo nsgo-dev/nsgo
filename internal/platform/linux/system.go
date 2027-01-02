@@ -199,6 +199,9 @@ func (w *window) readClipboard(it *driver.MountItem) {
 		clip = displayPrimaryClipboard()
 	}
 	if clip == 0 {
+		if it.Clipboard == driver.ClipboardReadChangeCount {
+			ev.Data = driver.ClipboardResult{ChangeCount: -1}
+		}
 		answer()
 		return
 	}
@@ -248,6 +251,14 @@ func (w *window) readClipboard(it *driver.MountItem) {
 			}
 			answer()
 		}))
+	case driver.ClipboardReadItems:
+		w.readClipboardItems(clip, it.Count)
+	case driver.ClipboardReadChangeCount:
+		ev.Data = driver.ClipboardResult{ChangeCount: clipboardChangeCount(clip)}
+		answer()
+	case driver.ClipboardReadFormats:
+		ev.Data = driver.ClipboardResult{Formats: clipboardFormats(clip)}
+		answer()
 	}
 }
 
@@ -282,6 +293,7 @@ func setClipboardImage(data []byte) {
 	if texture == 0 {
 		return
 	}
+	ensureClipboardWatcher(clip)
 	gdkClipboardSetTexture(clip, texture)
 	gObjectUnref(texture)
 }
@@ -330,6 +342,7 @@ func setClipboardFiles(paths []string) error {
 	content := gdkContentProviderNewUnion(&providers[0], uintptr(len(providers)))
 	runtime.KeepAlive(providers)
 	defer gObjectUnref(content)
+	ensureClipboardWatcher(clip)
 	if gdkClipboardSetContent(clip, content) == 0 {
 		return errors.New("GDK refused the files for the clipboard")
 	}
