@@ -40,9 +40,9 @@ The floors are macOS 13.0, iOS 15.0, tvOS 17.0 and watchOS 26.0. Raise them with
 
 - `icon.png` or `icon.svg` covers every target without its own (set one, not both). SVG icons are rasterized in pure Go via `image/svg` onto a centered 1024×1024 canvas without external tools.
 - An iPhone or iPad icon taken from `icon.png` or `icon.svg` is made full bleed, since iOS draws transparent pixels black: a tile inset on transparent corners, as macOS draws it, is cropped to the tile, and artwork on a transparent background is laid on white. For other artwork, give `icon.apple` an `.icon`.
-- `icon.apple` takes an Icon Composer `.icon` (Xcode 26) or `.icns`.
+- `icon.apple` takes an Icon Composer `.icon` (compiled on Xcode 26 or later; older Xcode falls back to a sibling `.icns` on macOS, or `icon.png`/`icon.svg` on macOS, iOS and watchOS) or `.icns`.
 - `icon.windows` and `icon.linux` take square PNGs or SVGs.
-- `icon.tvos` takes a `.brandassets` or a wide PNG/SVG; `icon.watchos` a circle-ready `.icon` or square PNG/SVG.
+- `icon.tvos` takes a `.brandassets` or a wide PNG/SVG; `icon.watchos` a circle-ready `.icon` (Xcode 26 or later, falling back to `icon.png`/`icon.svg` on older Xcode) or square PNG/SVG.
 - `icon.android.foreground` and `background` make an adaptive icon: a 432 px layer with the logo in the center 264 px (PNG or SVG). `monochrome` is the shape Android 13 tints.
 
 Files named `assets/Icon.png`, `assets/Icon.svg`, `assets/IconWindows.png`, `assets/AppIconTV.*` and so on are picked up by default. `dev.icon` sets a separate icon for development builds.
