@@ -64,6 +64,13 @@ type Button struct {
 	// AccessibilityElementsHidden hides it from assistive technology while
 	// it returns true, as a leaf's chevron.
 	AccessibilityElementsHidden func() bool
+	// AccessibilityActions are the actions assistive technology offers on
+	// the button, as a core.View's: the standard ones through the screen
+	// reader's own gestures, others in its actions menu. OnAccessibilityAction
+	// receives their names.
+	AccessibilityActions     []core.AccessibilityAction
+	AccessibilityActionsFunc func() []core.AccessibilityAction
+	OnAccessibilityAction    func(name string)
 	// OnLayout is its view's, as a core.View's.
 	OnLayout func(core.Bounds)
 	// OnFocusIn and OnFocusOut are its view's, as a core.View's.
@@ -122,6 +129,9 @@ func (b Button) Render(cx *core.Scope) core.Node {
 		HitSlop:                     b.HitSlop,
 		NoFocus:                     b.NoFocus,
 		AccessibilityElementsHidden: b.AccessibilityElementsHidden,
+		AccessibilityActions:        b.AccessibilityActions,
+		AccessibilityActionsFunc:    b.AccessibilityActionsFunc,
+		OnAccessibilityAction:       b.OnAccessibilityAction,
 		TestID:                      b.TestID, TestIDFunc: b.TestIDFunc, OnLayout: b.OnLayout, OnFocusIn: b.OnFocusIn, OnFocusOut: b.OnFocusOut,
 		IOS: core.IOSViewProps{Menu: b.iosMenu, OnMenuClose: b.iosMenuClose},
 	}, nil)

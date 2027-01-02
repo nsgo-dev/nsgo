@@ -82,6 +82,51 @@ func TestControlsHearTheFocusComeInAndLeave(t *testing.T) {
 	}
 }
 
+// A button offers the accessibility actions the app gives it, statically or
+// following a signal, and receives the ones assistive technology performs.
+func TestButtonForwardsAccessibilityActions(t *testing.T) {
+	actions := []core.AccessibilityAction{{Name: "pin", Label: "Pin"}, {Name: "archive", Label: "Archive"}}
+	var show *core.Signal[bool]
+	var got []string
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		show = core.NewSignal(cx, true)
+		return core.View{Children: []core.Node{
+			Button{
+				TestID: "static", Label: "Note", Style: box,
+				AccessibilityActions:  actions,
+				OnAccessibilityAction: func(name string) { got = append(got, "static:"+name) },
+			},
+			Button{
+				TestID: "dynamic", Label: "Archive", Style: box,
+				AccessibilityActionsFunc: func() []core.AccessibilityAction {
+					if !show.Get() {
+						return nil
+					}
+					return actions
+				},
+				OnAccessibilityAction: func(name string) { got = append(got, "dynamic:"+name) },
+			},
+		}}
+	})
+	for _, id := range []string{"static", "dynamic"} {
+		if a := app.Find("id:" + id).Props.ActionList(); !slices.Equal(a, actions) {
+			t.Fatalf("%s actions = %+v, want %+v", id, a, actions)
+		}
+		app.AccessibilityAction("id:"+id, "pin")
+	}
+	if want := []string{"static:pin", "dynamic:pin"}; !slices.Equal(got, want) {
+		t.Fatalf("heard actions %q, want %q", got, want)
+	}
+	show.Set(false)
+	app.Settle()
+	if a := app.Find("id:dynamic").Props.ActionList(); len(a) != 0 {
+		t.Fatalf("dynamic actions after hiding = %+v, want none", a)
+	}
+	if a := app.Find("id:static").Props.ActionList(); !slices.Equal(a, actions) {
+		t.Fatalf("static actions after hiding dynamic = %+v, want %+v", a, actions)
+	}
+}
+
 func collectViewIDs(v *nsgotest.View, out map[any]struct{}) {
 	out[v.ID] = struct{}{}
 	for _, c := range v.Children {
