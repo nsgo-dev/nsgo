@@ -2682,6 +2682,20 @@ symbols:
       miniprogram: unsupported
       minigame: unsupported
       harmonyos: unsupported
+  - package: core
+    symbol: Text
+    member: WritingMode
+    kind: field
+    domain: text_and_ime
+    item: ItemText
+    targets:
+      tvos: supported
+      watchos: supported
+      tui: unsupported
+      miniprogram: unsupported
+      minigame: unsupported
+      harmonyos: unsupported
+    notes: Vertical right-to-left typesetting (WritingModeVerticalRL) with upright CJK glyphs, vertical punctuation forms (vert), and rotated Latin runs on Apple (CoreText), Windows (DirectWrite), Linux (Pango), Android, and Web; unsupported targets render horizontally.
 
   # --- system_services ---
   - package: core

@@ -480,6 +480,10 @@ type Text struct {
 	// says: an ellipsis at the last line's end by default.
 	MaxLines      int
 	EllipsizeMode EllipsizeMode
+	// WritingMode sets how lines run and stack (horizontal by default, or
+	// WritingModeVerticalRL for top-to-bottom columns stacked right to left).
+	// It applies only to this Text and is not inherited by anything else.
+	WritingMode WritingMode
 	// NoFontScaling keeps the text's sizes whatever the user's text size
 	// setting; MaxFontSizeMultiplier, when 1 or more, caps the setting's
 	// multiplier for it.

@@ -1517,8 +1517,12 @@ func (s *surface) prepare(owner uint32, t *driver.AttributedText) preparedText {
 		p.text.Style.LineBreak = 0
 		t = &p.text
 	}
-	// StaticLayout ellipsizes a head or a middle on one line only.
-	p.cut = (t.Ellipsize == driver.EllipsizeHead || t.Ellipsize == driver.EllipsizeMiddle) && t.MaxLines > 1
+	if t.Style.WritingMode != 0 && s.protocolFeatures.Load()&featVerticalText == 0 {
+		p.text.Style.WritingMode = 0
+		t = &p.text
+	}
+	// StaticLayout ellipsizes a head or a middle on one line only; VerticalText handles all modes natively.
+	p.cut = !t.Style.WritingMode.IsVertical() && (t.Ellipsize == driver.EllipsizeHead || t.Ellipsize == driver.EllipsizeMiddle) && t.MaxLines > 1
 	for _, a := range t.Attachments {
 		p.attachments = append(p.attachments, a.Size)
 	}
@@ -1545,7 +1549,7 @@ func (s *surface) prepare(owner uint32, t *driver.AttributedText) preparedText {
 	}
 
 	p.id = s.ids.Add(1)
-	noJustify := t.Style.Align != driver.TextAlignJustify
+	noJustify := t.Style.Align != driver.TextAlignJustify && !t.Style.WritingMode.IsVertical()
 
 	// When the runtime supports TEXT_BATCH, defer TEXT_PREPARE so the first
 	// Measure or Layout fuses Prepare+Measure or Prepare+Layout into one round-trip.
@@ -1866,21 +1870,25 @@ func (p preparedText) Layout(size driver.Size) driver.TextLayout {
 		return l
 	}
 	l.id = p.s.ids.Add(1)
+	layoutExtent := size.Width
+	if p.text.Style.WritingMode.IsVertical() {
+		layoutExtent = size.Height
+	}
 	if p.entry != nil && p.s.textCache != nil && p.entryNeedsPrepare() {
-		p.prepareAndLayoutBatch(l, size.Width)
+		p.prepareAndLayoutBatch(l, layoutExtent)
 		return l
 	}
 	id := p.entryID()
 	reply, err := p.s.requestTextReplyErr(textLayoutOp, func(w *writer) {
 		w.u32(id)
 		w.u32(l.id)
-		w.points(size.Width)
+		w.points(layoutExtent)
 		w.u32(p.owner)
 	})
 	if isUnknownPreparedTextError(err) && p.entry != nil && p.s.textCache != nil {
 		newID := p.resetStaleEntryForReprepare()
 		if p.s.textBatchCap.Load() {
-			p.prepareAndLayoutBatch(l, size.Width)
+			p.prepareAndLayoutBatch(l, layoutExtent)
 			return l
 		}
 		e := p.entry
@@ -1900,7 +1908,7 @@ func (p preparedText) Layout(size driver.Size) driver.TextLayout {
 		reply, err = p.s.requestTextReplyErr(textLayoutOp, func(w *writer) {
 			w.u32(newID)
 			w.u32(l.id)
-			w.points(size.Width)
+			w.points(layoutExtent)
 			w.u32(p.owner)
 		})
 	}

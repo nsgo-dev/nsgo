@@ -121,6 +121,8 @@ func TestJavaHandshakeConstantsMatchGo(t *testing.T) {
 	checkBit("FEAT_PROCESS_SERVICES", featProcessServices)
 	checkBit("FEAT_PROCESS_REQUESTS", featProcessRequests)
 	checkInt("EXT_SERVICE_ITEM", 38)
+	checkBit("FEAT_VERTICAL_TEXT", featVerticalText)
+	checkInt("WRITING_MODE_VERTICAL_RL", uint32(driver.WritingModeVerticalRL))
 	checkInt("NOTIFICATION_PERMISSION", uint32(notificationPermission))
 	checkInt("NOTIFICATION_ASK", uint32(notificationAsk))
 	checkInt("NOTIFICATION_CLOSE", uint32(notificationClose))

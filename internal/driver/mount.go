@@ -1931,9 +1931,10 @@ type SharedTextLayout interface {
 
 // PreparedText is text a TextEngine shaped.
 type PreparedText interface {
-	// Measure returns the size of the text wrapped at maxWidth (Auto: no
-	// wrapping).
-	Measure(maxWidth Points) Size
+	// Measure returns the size of the text wrapped at maxExtent (Auto: no
+	// wrapping). For horizontal text maxExtent is the wrapping width; for
+	// vertical text it is the wrapping height.
+	Measure(maxExtent Points) Size
 	// Layout returns the text laid out in size, for the main thread to
 	// draw.
 	Layout(size Size) TextLayout

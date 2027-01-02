@@ -462,6 +462,8 @@ final class Protocol {
     static final long FEAT_PROCESS_SERVICES = 1L << 47;
     /** A runtime that handles EXT_SERVICE_ITEM (audio, sensors, speech, speaking, permissions, biometrics, pickers, saving, sharing, opening URLs/files, installs, overlay permission and auth sessions) and EXT_DISCOVERY in ProcessServices without an attached view. */
     static final long FEAT_PROCESS_REQUESTS = 1L << 48;
+    /** A runtime that reads WritingMode at the end of TEXT_PREPARE and lays out vertical-rl text (VerticalText; featVerticalText in handshake.go). */
+    static final long FEAT_VERTICAL_TEXT = 1L << 49;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
             | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS
@@ -472,7 +474,8 @@ final class Protocol {
             | FEAT_AUDIO_MICROS | FEAT_TEXT_LOUPE | FEAT_COMPOSITION_DETAIL | FEAT_POPUP_ANCHOR
             | FEAT_LINE_BREAK | FEAT_LAYOUT_CONTINUE | FEAT_ITEM_MOTION | FEAT_MENU_ICONS | FEAT_SELECTION_DETAIL
             | FEAT_SELECTION_ACTIONS | FEAT_REMOVABLE_STORAGE | FEAT_SHOWN_TEXT | FEAT_SECURE_ALERT_INPUT | FEAT_IMAGE_SIZE
-            | FEAT_VIEW_DRAG_REPLY | FEAT_DRAG_FILES | FEAT_PROCESS_SERVICES | FEAT_PROCESS_REQUESTS;
+            | FEAT_VIEW_DRAG_REPLY | FEAT_DRAG_FILES | FEAT_PROCESS_SERVICES | FEAT_PROCESS_REQUESTS
+            | FEAT_VERTICAL_TEXT;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {
@@ -1536,6 +1539,10 @@ final class Protocol {
     /** Where a text's lines break when not where Android breaks them (driver.LineBreak). */
     static final int LINE_BREAK_SPACES = 2;
     static final int LINE_BREAK_ANYWHERE = 3;
+
+    /** How lines run and stack (driver.WritingMode). */
+    static final int WRITING_MODE_HORIZONTAL = 0;
+    static final int WRITING_MODE_VERTICAL_RL = 1;
 
     // Decoration styles, as in core/style.go; 0 and Solid are solid.
     static final int DECORATION_SOLID = 1;

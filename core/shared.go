@@ -286,6 +286,8 @@ type (
 	Length = driver.Length
 	// LineBreak is where the lines of a text that wraps may break.
 	LineBreak = driver.LineBreak
+	// WritingMode sets how a text's lines run and stack.
+	WritingMode = driver.WritingMode
 	// LineCap ends open strokes.
 	LineCap = driver.LineCap
 	// LineJoin joins stroke segments.
@@ -1292,6 +1294,11 @@ const (
 	LineBreakAuto     = driver.LineBreakAuto
 	LineBreakSpaces   = driver.LineBreakSpaces
 	LineBreakAnywhere = driver.LineBreakAnywhere
+)
+
+const (
+	WritingModeHorizontal = driver.WritingModeHorizontal
+	WritingModeVerticalRL = driver.WritingModeVerticalRL
 )
 
 const (

@@ -1158,6 +1158,7 @@ const (
 	tfColorAtDraw uint8 = 1 << iota
 	tfHasStyleHash
 	tfSingleFast
+	tfFontStale
 )
 
 type textNode struct {
@@ -1203,8 +1204,9 @@ type textNode struct {
 	sentBox  Bounds
 	shownBox Bounds // where the layout went: box, moved by its vertical alignment
 
-	ellipsize EllipsizeMode
-	alignV    TextAlignVertical
+	ellipsize   EllipsizeMode
+	writingMode WritingMode
+	alignV      TextAlignVertical
 	// selectable is the text's own Selectable, over the UserSelect it
 	// inherits.
 	selectable Selectable
@@ -1213,14 +1215,13 @@ type textNode struct {
 	// noScale and maxScale limit the user's text size setting.
 	noScale bool
 	// fit shrinks the text into its box, down to minScale.
-	fit       bool
-	stale     bool // content or style changed since prepared
-	fontStale bool // a font family this text depends on changed
-	resent    bool // a new prepared text needs a new layout
+	fit    bool
+	stale  bool // content or style changed since prepared
+	resent bool // a new prepared text needs a new layout
 	// noWrap keeps the lines unwrapped (WhiteSpaceNoWrap).
 	noWrap     bool
 	resolved   bool  // tn.text has been resolved at least once (prepared may be lazy)
-	cacheFlags uint8 // tfColorAtDraw | tfHasStyleHash | tfSingleFast
+	cacheFlags uint8 // tfColorAtDraw | tfHasStyleHash | tfSingleFast | tfFontStale
 }
 
 func (tn *textNode) ensureAttachState() *textAttachState {
@@ -1306,7 +1307,7 @@ func (tn *textNode) shares() bool {
 
 // firstBaseline returns how far the first baseline is below the top of a content box of size, placed and fitted in it as Tree.layoutText does. It is the laid-out text's own, as only that knows the fonts its first line fell back to, and costs that layout, which the text then shows where layouts are shared.
 func (tn *textNode) firstBaseline(size Size) (Points, bool) {
-	if !tn.resolved || tn.text.Text == "" {
+	if !tn.resolved || tn.text.Text == "" || tn.writingMode.IsVertical() {
 		return 0, false
 	}
 	var top Points
@@ -1383,7 +1384,15 @@ func (tn *textNode) attachmentAvailable() layout.Size[layout.AvailableSpace] {
 // narrower still, and it breaks its words in that. A text that fits in
 // room unbroken has its words left unmeasured.
 func (tn *textNode) fitContent(room Points, limit layout.Opt) Points {
-	if !tn.resolved || tn.size(Auto).Width <= room {
+	if !tn.resolved {
+		return room
+	}
+	autoSize := tn.size(Auto)
+	extent := autoSize.Width
+	if tn.writingMode.IsVertical() {
+		extent = autoSize.Height
+	}
+	if extent <= room {
 		return room
 	}
 	// Rounded up as a measured width is: in exactly its natural width, a
@@ -1514,7 +1523,12 @@ func (tn *textNode) minContent() Points {
 			widen(tn.measures.Word(tn.engine, &at), first)
 		default:
 			p := tn.engine.Prepare(&at)
-			widen(p.Measure(Auto).Width, first)
+			s := p.Measure(Auto)
+			if tn.writingMode.IsVertical() {
+				widen(s.Height, first)
+			} else {
+				widen(s.Width, first)
+			}
 			p.Release()
 		}
 	}
@@ -3939,7 +3953,8 @@ func (t *Tree) mountText(cx *Scope, parent *node, v *Text) {
 	setSelectionBlock(n, v.SelectionBlock, v.SelectionBlockFunc)
 	t.setRef(n, v.Ref)
 	n.text = &textNode{content: v.Content, maxLines: int32(v.MaxLines), ellipsize: v.EllipsizeMode,
-		noScale: v.NoFontScaling, maxScale: v.MaxFontSizeMultiplier,
+		writingMode: v.WritingMode,
+		noScale:     v.NoFontScaling, maxScale: v.MaxFontSizeMultiplier,
 		fit: v.AdjustsFontSizeToFit, minScale: max(v.MinimumFontScale, 0.1), lines: v.OnTextLayout, stale: true,
 		selectable: v.Selectable, ownPress: v.OnPress != nil, minWidth: -1}
 	hasSpanMenus := false

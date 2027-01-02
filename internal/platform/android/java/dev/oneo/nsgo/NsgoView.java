@@ -5785,7 +5785,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 int x = px(in.readFloat()), y = px(in.readFloat());
                 TextNode tn = (TextNode) n.view;
                 tn.linkRanges = layout != null ? layout.linkRanges : null;
-                tn.setLayout(layout != null ? layout.value : null, x, y,
+                tn.setLayout(layout != null ? layout.value : null, layout != null ? layout.vertical : null, x, y,
                         layout != null ? layout.clip : 0, layout != null ? layout.shadow : null);
                 describe(n);
                 break;
