@@ -3,11 +3,14 @@
 package linux
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 	"unsafe"
@@ -258,4 +261,312 @@ func captureSushi(t *testing.T) *image.RGBA {
 		}
 	}
 	return im
+}
+
+func waitPreviewShown(t *testing.T) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		previews.Lock()
+		ready := previews.active != nil && previews.active.shown && !previews.inFlight
+		previews.Unlock()
+		if ready {
+			return
+		}
+	}
+	t.Fatal("preview worker did not finish ShowFile")
+}
+
+// TestQuickLookWithDolphinPreviewer exercises the real D-Bus wire contract for KDE's org.kde.DolphinPreviewer
+// on a private session bus: Introspect, ShowFile(ssbs), SelectionEvent(u), visibilityChanged(b), and Close().
+func TestQuickLookWithDolphinPreviewer(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a GTK window")
+	}
+	if !onPrivateBus(t, "XDG_CURRENT_DESKTOP=KDE") {
+		return
+	}
+	dir := t.TempDir()
+	paths := []string{filepath.Join(dir, "first.txt"), filepath.Join(dir, "second.txt")}
+	for _, p := range paths {
+		if err := os.WriteFile(p, []byte("hello"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ready := make(chan *core.Scope, 1)
+	w := startTestWindow(t, func(cx *core.Scope) core.Node {
+		ready <- cx
+		return core.Text{Content: "Dolphin previewer"}
+	}, Options{Title: "NSGo Dolphin preview test", Width: 240, Height: 120})
+	cx := <-ready
+
+	const xml = `<node>
+		<interface name="org.kde.DolphinPreviewer">
+			<method name="ShowFile">
+				<arg name="uri" type="s" direction="in"/>
+				<arg name="windowHandle" type="s" direction="in"/>
+				<arg name="closeIfAlreadyShown" type="b" direction="in"/>
+				<arg name="activationToken" type="s" direction="in"/>
+			</method>
+			<method name="Close"/>
+			<property name="Visible" type="b" access="read"/>
+			<signal name="visibilityChanged"><arg name="visible" type="b"/></signal>
+			<signal name="SelectionEvent"><arg name="direction" type="u"/></signal>
+		</interface>
+	</node>`
+
+	shown := make(chan [2]string, 4)
+	closed := make(chan struct{}, 2)
+	serve(t, w, dolphinPreviewName, xml, map[string]string{dolphinPreviewName: dolphinPreviewPath}, func(method string, params, invocation uintptr) {
+		switch method {
+		case "ShowFile":
+			uri := variantString(params, 0)
+			handle := variantString(params, 1)
+			gDBusMethodInvocationReturnValue(invocation, 0)
+			gDBusConnectionEmitSignal(sessionBus(), nil, cstr(dolphinPreviewPath), cstr(dolphinPreviewName),
+				cstr("visibilityChanged"), portalVariant("(b)", "(true,)"), nil)
+			shown <- [2]string{uri, handle}
+		case "Close":
+			gDBusMethodInvocationReturnValue(invocation, 0)
+			gDBusConnectionEmitSignal(sessionBus(), nil, cstr(dolphinPreviewPath), cstr(dolphinPreviewName),
+				cstr("visibilityChanged"), portalVariant("(b)", "(false,)"), nil)
+			closed <- struct{}{}
+		default:
+			gDBusMethodInvocationReturnValue(invocation, 0)
+		}
+	})
+
+	previewAvailableOnce = sync.Once{}
+	w.onLoop(t, func() {
+		if !w.canQuickLook() {
+			t.Fatal("org.kde.DolphinPreviewer was not discovered by canQuickLook")
+		}
+		w.updateEnvironment()
+	})
+	asked := make(chan bool, 1)
+	cx.Post(func() { asked <- cx.QuickLook(paths, 0) })
+	select {
+	case ok := <-asked:
+		if !ok {
+			t.Fatal("core refused QuickLook for DolphinPreviewer")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("engine did not request DolphinPreviewer preview")
+	}
+
+	select {
+	case got := <-shown:
+		if got[0] != previewFileURI(paths[0]) {
+			t.Fatalf("ShowFile uri = %q, want %q", got[0], previewFileURI(paths[0]))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("DolphinPreviewer ShowFile was not called")
+	}
+	waitPreviewShown(t)
+
+	// Emit SelectionEvent(GTK_DIR_RIGHT = 5) and verify the backend advances to paths[1].
+	emit(t, w, dolphinPreviewPath, dolphinPreviewName, "SelectionEvent", "(u)", "(uint32 5,)")
+	select {
+	case got := <-shown:
+		if got[0] != previewFileURI(paths[1]) {
+			t.Fatalf("SelectionEvent ShowFile uri = %q, want %q", got[0], previewFileURI(paths[1]))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("SelectionEvent did not trigger ShowFile for next file")
+	}
+	waitPreviewShown(t)
+
+	// Closing the owner window must invoke Close() on org.kde.DolphinPreviewer.
+	w.onLoop(t, w.closeQuickLook)
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("closeQuickLook did not invoke org.kde.DolphinPreviewer.Close")
+	}
+}
+
+// TestQuickLookWithKiview exercises the real D-Bus wire contract for KDE's org.kde.kiview
+// shipping setFileContext(ssass) + keyPressesForwarded(ii) API on a private session bus.
+func TestQuickLookWithKiview(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a GTK window")
+	}
+	if !onPrivateBus(t, "XDG_CURRENT_DESKTOP=KDE") {
+		return
+	}
+	dir := t.TempDir()
+	paths := []string{filepath.Join(dir, "one.txt"), filepath.Join(dir, "two.txt")}
+	for _, p := range paths {
+		if err := os.WriteFile(p, []byte("hello"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ready := make(chan *core.Scope, 1)
+	w := startTestWindow(t, func(cx *core.Scope) core.Node {
+		ready <- cx
+		return core.Text{Content: "Kiview previewer"}
+	}, Options{Title: "NSGo Kiview preview test", Width: 240, Height: 120})
+	cx := <-ready
+
+	const xml = `<node>
+		<interface name="org.kde.kiview">
+			<method name="setFileContext">
+				<arg type="s" direction="out"/>
+				<arg type="s" direction="in"/>
+				<arg type="s" direction="in"/>
+				<arg type="as" direction="in"/>
+				<arg type="s" direction="in"/>
+			</method>
+			<signal name="keyPressesForwarded">
+				<arg type="i"/>
+				<arg type="i"/>
+			</signal>
+		</interface>
+	</node>`
+
+	type ctxCall struct {
+		appKey, rootDir, selected string
+		files                     []string
+	}
+	calls := make(chan ctxCall, 4)
+	serve(t, w, kiviewPreviewName, xml, map[string]string{kiviewPreviewName: kiviewPreviewPath}, func(method string, params, invocation uintptr) {
+		if method == "setFileContext" {
+			appKey := variantString(params, 0)
+			rootDir := variantString(params, 1)
+			arr := gVariantGetChildValue(params, 2)
+			files := make([]string, 0, gVariantNChildren(arr))
+			for i := range gVariantNChildren(arr) {
+				item := gVariantGetChildValue(arr, i)
+				files = append(files, goString(gVariantGetString(item, 0)))
+				gVariantUnref(item)
+			}
+			gVariantUnref(arr)
+			selected := variantString(params, 3)
+			empty := gVariantNewString(cstr(""))
+			gDBusMethodInvocationReturnValue(invocation, gVariantNewTuple(&empty, 1))
+			calls <- ctxCall{appKey: appKey, rootDir: rootDir, files: files, selected: selected}
+			return
+		}
+		gDBusMethodInvocationReturnValue(invocation, 0)
+	})
+
+	previewAvailableOnce = sync.Once{}
+	w.onLoop(t, func() {
+		if !w.canQuickLook() {
+			t.Fatal("org.kde.kiview was not discovered by canQuickLook")
+		}
+		w.updateEnvironment()
+	})
+	asked := make(chan bool, 1)
+	cx.Post(func() { asked <- cx.QuickLook(paths, 0) })
+	select {
+	case ok := <-asked:
+		if !ok {
+			t.Fatal("core refused QuickLook for Kiview")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("engine did not request Kiview preview")
+	}
+
+	select {
+	case got := <-calls:
+		if got.appKey == "" || got.rootDir != dir || !slices.Equal(got.files, paths) || got.selected != paths[0] {
+			t.Fatalf("setFileContext = %+v", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("org.kde.kiview.setFileContext was not called")
+	}
+	waitPreviewShown(t)
+
+	// Emit keyPressesForwarded(Qt::Key_Right, 0) and verify the backend advances to paths[1].
+	emit(t, w, kiviewPreviewPath, kiviewPreviewName, "keyPressesForwarded", "(ii)", fmt.Sprintf("(int32 %d, int32 0)", qtKeyRight))
+	select {
+	case got := <-calls:
+		if got.selected != paths[1] {
+			t.Fatalf("keyPressesForwarded selected = %q, want %q", got.selected, paths[1])
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("keyPressesForwarded did not advance selection")
+	}
+}
+
+// TestQuickLookWithLegacySushiV1 exercises a legacy org.gnome.NautilusPreviewer v1 service
+// using ShowFile(sib) (int32 X11 window ID) and Close() on a private session bus.
+func TestQuickLookWithLegacySushiV1(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a GTK window")
+	}
+	if !onPrivateBus(t, "XDG_CURRENT_DESKTOP=GNOME") {
+		return
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "legacy.txt")
+	if err := os.WriteFile(path, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ready := make(chan *core.Scope, 1)
+	w := startTestWindow(t, func(cx *core.Scope) core.Node {
+		ready <- cx
+		return core.Text{Content: "Legacy Sushi v1"}
+	}, Options{Title: "NSGo legacy v1 test", Width: 240, Height: 120})
+	cx := <-ready
+
+	const xml = `<node>
+		<interface name="org.gnome.NautilusPreviewer">
+			<method name="ShowFile">
+				<arg type="s" direction="in" name="uri"/>
+				<arg type="i" direction="in" name="xid"/>
+				<arg type="b" direction="in" name="closeIfAlreadyShown"/>
+			</method>
+			<method name="Close"/>
+		</interface>
+	</node>`
+
+	shown := make(chan string, 2)
+	closed := make(chan struct{}, 2)
+	serve(t, w, previewName, xml, map[string]string{previewName: previewPath}, func(method string, params, invocation uintptr) {
+		switch method {
+		case "ShowFile":
+			uri := variantString(params, 0)
+			gDBusMethodInvocationReturnValue(invocation, 0)
+			shown <- uri
+		case "Close":
+			gDBusMethodInvocationReturnValue(invocation, 0)
+			closed <- struct{}{}
+		default:
+			gDBusMethodInvocationReturnValue(invocation, 0)
+		}
+	})
+
+	previewAvailableOnce = sync.Once{}
+	w.onLoop(t, func() {
+		if !w.canQuickLook() {
+			t.Fatal("legacy org.gnome.NautilusPreviewer was not discovered")
+		}
+		w.updateEnvironment()
+	})
+	asked := make(chan bool, 1)
+	cx.Post(func() { asked <- cx.QuickLook([]string{path}, 0) })
+	select {
+	case ok := <-asked:
+		if !ok {
+			t.Fatal("core refused QuickLook for legacy Sushi v1")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("engine did not request legacy Sushi v1 preview")
+	}
+	select {
+	case got := <-shown:
+		if got != previewFileURI(path) {
+			t.Fatalf("legacy ShowFile uri = %q, want %q", got, previewFileURI(path))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("legacy org.gnome.NautilusPreviewer.ShowFile(sib) was not called")
+	}
+	waitPreviewShown(t)
+	w.onLoop(t, w.closeQuickLook)
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("closeQuickLook did not invoke legacy org.gnome.NautilusPreviewer.Close")
+	}
 }

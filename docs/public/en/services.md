@@ -106,7 +106,7 @@ cx.Share(core.ShareOptions{
 
 - `mobile.OnShared` receives what other apps share to yours, including `SharedItem.Subject` alongside shared text when provided ([incoming shares](building/integration.md#incoming-shares-on-ios)).
 - On desktops, `desktop.RevealFile` shows a file in Finder or Explorer, and `desktop.TrashFile` moves it to the Trash.
-- `desktop.QuickLook` previews files on macOS, Windows and GNOME:
+- `desktop.QuickLook` previews files on macOS, Windows and Linux (GNOME Sushi or KDE D-Bus previewers):
 
 ```go
 if desktop.CanQuickLook(cx) {
