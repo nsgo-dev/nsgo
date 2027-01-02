@@ -37,8 +37,6 @@ import android.graphics.text.LineBreakConfig;
 import android.hardware.biometrics.BiometricPrompt;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.display.DisplayManager;
-import android.media.AudioDeviceCallback;
-import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.net.LocalSocket;
 import android.net.Uri;
@@ -195,7 +193,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     // The first view owns the engine's sounds and players, including its overlays'.
     private Audio audio;
     // The first view owns the app's MediaSession for Now Playing.
-    private NowPlaying nowPlaying;
     /** Billing bridge registered before this view creates or attaches to an NsgoEngine. */
     private NsgoBillingBridge pendingBillingBridge;
     /** The surface this view shows: 0 for the primary surface, 1..SURFACE_CLIENT_BASE-1 for Go overlays, or >= SURFACE_CLIENT_BASE for independent attached surfaces. */
@@ -648,8 +645,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private final Host host;
     /** Downloads the app's images, as its Go process asks. */
     private final Downloads downloads;
-    private final AudioOutput audioOutputs;
-    private final CameraStream cameraStreams;
     private java.util.Locale hostLocale;
     private float hostFontScale;
     private int hostAppearance;
@@ -717,15 +712,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             Notifications.rearm(context);
             host = new Host(this);
             downloads = new Downloads(this::write);
-            audioOutputs = new AudioOutput(context.getApplicationContext(), this::write);
-            cameraStreams = new CameraStream(context.getApplicationContext(), this::activity, this::write);
             overlays = new Overlays(this);
             discovery = new Discovery(context.getApplicationContext(), ui, this::write);
         } else {
             host = first.host;
             downloads = first.downloads;
-            audioOutputs = first.audioOutputs;
-            cameraStreams = first.cameraStreams;
             overlays = null;
             discovery = first.discovery;
             engine = first.engine;
@@ -1067,7 +1058,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (hasFocus) Services.retryClipboardClear(clipboard());
         if (hasFocus) (primary == null ? this : primary).playUpdates.resume(activity());
         // The user may have changed RECORD_AUDIO or notifications in the system's settings; the first view tells the app.
-        if (primary == null) recordingState();
+        if (primary == null && engine != null) engine.services.reportMicrophones();
         if (primary == null && hasFocus) liveEnabledChanged();
     }
 
@@ -1310,7 +1301,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         long detachGen = engine.detachSurface(id, this);
         attachment.detach(detachGen);
         updateGestureRects();
-        unwatchMicDevices();
         pauseAudio();
         unregisterBack();
         write(Protocol.SURFACE, java.nio.ByteBuffer.allocate(6).putInt(id)
@@ -1333,7 +1323,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         updateGestureRects();
         if (!keepAudio) pauseAudio();
         unregisterBack();
-        unwatchMicDevices();
         write(Protocol.SURFACE, java.nio.ByteBuffer.allocate(13).putInt(surface)
                 .put((byte) Protocol.SURFACE_DETACH).putLong(detachGen).array());
         clearNativeTree();
@@ -1371,7 +1360,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         updateGestureRects();
         if (Build.VERSION.SDK_INT >= 33 && isAttachedToWindow() && backCallback == null) registerBack();
         host.start();
-        watchMicDevices();
         if (attachment.waiting()) {
             if (surface != 0 || engine.hasFeature(Protocol.FEAT_MULTI_SURFACE)) {
                 sendSurfaceAttach(generation);
@@ -1631,7 +1619,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         write(Protocol.LIVE_REPORT, LiveUpdates.state(getContext()));
         if (livePressEarly != null) write(Protocol.LIVE_REPORT, livePressEarly);
         livePressEarly = null;
-        recordingState();
         RecordingService.connected(engine);
         dataSyncState();
     }
@@ -1996,7 +1983,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      */
     private void release() {
         if (audio != null) { audio.close(); audio = null; }
-        if (nowPlaying != null) { nowPlaying.release(); nowPlaying = null; }
         AuthSession.dispose(this);
         hardwareKeys.cancel();
         viewDrag.cancel();
@@ -2009,16 +1995,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         Speech.releaseView(this);
         if (sensors != null) { sensors.close(); sensors = null; }
         if (systemPermissions != null) systemPermissions.clear();
-        if (audioOutputs != null) audioOutputs.closeAll();
-        unwatchMicDevices();
-        if (cameraStreams != null) cameraStreams.closeAll();
         canvasImages.close();
         decoder.shutdownNow();
         files.shutdownNow();
         folderHandles.closeAll();
-        // An ended process hears no answer, and a late grant starts nothing.
-        recordingStarts.clear();
-        recordingAsks.clear();
         attached = false;
         removeCallbacks(hoverRefresh);
         hoverRefreshPending = false;
@@ -2214,9 +2194,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                         write(Protocol.LIVE_REPORT, LiveUpdates.state(getContext()));
                     });
                     break;
-                case Protocol.RECORDING:
-                    recording(payload);
-                    break;
                 case Protocol.COOKIES:
                     cookies(message);
                     break;
@@ -2270,15 +2247,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         } catch (IOException e) {
             Log.w(TAG, "invalid message from app", e);
         }
-    }
-
-    /** Reads one of EXT_NOTIFICATION's length-prefixed encoded pictures, null when empty. */
-    private static byte[] readNotificationImage(DataInputStream message) throws IOException {
-        int length = message.readInt();
-        if (length <= 0) return null;
-        byte[] image = new byte[length];
-        message.readFully(image);
-        return image;
     }
 
     /** Takes a message of an extended kind (Protocol.EXT_*), on the pipe's reader like onMessage: message is past its kind byte, and payload still holds it. Protocol.readMessage refuses a kind isExtended lacks. */
@@ -2363,14 +2331,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 });
                 break;
             }
-            case Protocol.EXT_GAME_SERVICES:
-                // The command's JSON follows the kind byte.
-                GameServices.handle(activity(), Arrays.copyOfRange(payload, 1, payload.length), report -> write(Protocol.GAME_SERVICES_REPORT, report));
-                break;
-            case Protocol.EXT_CLOUD_STORAGE:
-                // The command's JSON follows the kind byte.
-                CloudStorage.handle(activity(), Arrays.copyOfRange(payload, 1, payload.length), report -> write(Protocol.CLOUD_STORAGE_REPORT, report));
-                break;
             case Protocol.EXT_GPU_FRAME: {
                 int to = message.readInt();
                 int viewId = message.readInt();
@@ -2395,21 +2355,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 });
                 break;
             }
-            case Protocol.EXT_AUDIO_OUTPUT:
-                audioOutputs.message(message);
-                break;
-            case Protocol.EXT_CAMERA:
-                cameraStreams.message(message);
-                break;
-            case Protocol.EXT_NOW_PLAYING: {
-                byte[] copy = Arrays.copyOfRange(payload, 1, payload.length);
-                ui.post(() -> {
-                    if (hostStopped) return;
-                    if (nowPlaying == null) nowPlaying = new NowPlaying(getContext(), engine, ui, decoder, this::write);
-                    nowPlaying.handle(copy);
-                });
-                break;
-            }
             case Protocol.EXT_AGE_SIGNALS:
                 AgeSignals.handle(getContext(), Arrays.copyOfRange(payload, 1, payload.length), report -> write(Protocol.AGE_SIGNALS_REPLY, report));
                 break;
@@ -2422,33 +2367,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 ui.post(() -> cmd.run(clipboard(), reply -> write(Protocol.CLIPBOARD_REPLY, reply)));
                 break;
             }
-            case Protocol.EXT_NOTIFICATION: {
-                int to = message.readInt();
-                long count = message.readInt() & 0xffffffffL;
-                String nid = Protocol.readString(message), title = Protocol.readString(message), body = Protocol.readString(message);
-                boolean silent = message.readUnsignedByte() != 0;
-                long at = message.readLong();
-                int repeat = message.readUnsignedByte();
-                String actions = Protocol.readString(message);
-                String sound = Protocol.readString(message);
-                byte[] icon = readNotificationImage(message), image = readNotificationImage(message);
-                ui.post(() -> {
-                    if (hostStopped) return;
-                    NsgoView target = to == surface ? this : (overlays != null ? overlays.view(to) : null);
-                    NsgoView owner = target != null ? target : this;
-                    boolean shown = at == 0
-                            ? Notifications.showNow(owner.getContext(), owner.activity(), nid, title, body, silent, actions, sound, icon, image)
-                            : Notifications.schedule(owner.getContext(), nid, title, body, silent, actions, sound, at, repeat, icon, image);
-                    owner.event(Protocol.EVENT_NOTIFICATION, 0, count, 0, 0, "", 0, 0, 0, 0, 0, 0, 0, null, 0, 0, false, "", shown);
-                });
-                break;
-            }
             case Protocol.EXT_ASSET_PACKS:
                 AssetPacks.handle(getContext(), message, this::write);
-                break;
-            case Protocol.EXT_VIDEO_FRAME:
-                // The request follows the kind byte.
-                VideoFrame.handle(Arrays.copyOfRange(payload, 1, payload.length), reply -> write(Protocol.VIDEO_FRAME_REPLY, reply));
                 break;
             case Protocol.EXT_TRIM_MEMORY:
                 ui.post(() -> {
@@ -3009,6 +2929,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      * Hears the activity's permission prompts: the camera's, which a photo waits for, the notifications', the system permissions' and the microphone's, which a recording waits for. A host's activity passes its own here.
      */
     public void permissionResult(int request, String[] permissions, int[] results) {
+        if (engine != null && engine.services.permissionResult(request, permissions)) return;
         if (request == Permissions.PERMISSION_REQUEST) {
             if (systemPermissions != null) systemPermissions.permissionResult(permissions, results);
             return;
@@ -3021,16 +2942,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             for (java.util.function.Consumer<Boolean> a : answered) a.accept(allowed);
             return;
         }
-        if (request == RecordingService.PERMISSION_REQUEST) {
-            // The prompt asked for POST_NOTIFICATIONS too where the recording's notification needed it, which is asked once, as Notifications asks it.
-            if (java.util.Arrays.asList(permissions).contains(Notifications.PERMISSION)) Notifications.markAsked(getContext());
-            recordingPermission(RecordingService.granted(getContext()));
-            return;
-        }
-        if (request == VoiceSession.PERMISSION_REQUEST) {
-            VoiceSession.permissionResult(RecordingService.granted(getContext()));
-            return;
-        }
         if (request == Sensors.PERMISSION_REQUEST) { if (sensors != null) sensors.permissionResult(); return; }
         if (request == Speech.PERMISSION_REQUEST) {
             Speech.permissionResult(this, results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
@@ -3038,16 +2949,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
         if (request == Scanner.PERMISSION_REQUEST) {
             if (scanner != null) scanner.permissionResult(results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
-            return;
-        }
-        if (request == CameraStream.PERMISSION_REQUEST) {
-            if (cameraStreams != null) cameraStreams.permissionResult(results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
-            return;
-        }
-        if (request == Notifications.PERMISSION_REQUEST) {
-            Notifications.markAsked(getContext());
-            for (long count : permissionAsks) answerPermission(count);
-            permissionAsks.clear();
             return;
         }
         if (request != Services.CAMERA_PERMISSION_REQUEST || photo == null) return;
@@ -6295,33 +6196,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 sensors.handle(in);
                 break;
             }
-            case Protocol.ITEM_NOTIFICATION_PERMISSION: {
-                long count = in.readInt() & 0xffffffffL;
-                boolean ask = in.readUnsignedByte() != 0;
-                Activity activity = activity();
-                if (ask && activity != null && Notifications.needsPrompt(getContext())) {
-                    permissionAsks.add(count);
-                    if (permissionAsks.size() == 1) {
-                        activity.requestPermissions(new String[] {Notifications.PERMISSION}, Notifications.PERMISSION_REQUEST);
-                    }
-                    break;
-                }
-                answerPermission(count);
+            // Only a Go process without FEAT_PROCESS_SERVICES sends notifications in a batch.
+            case Protocol.ITEM_NOTIFICATION_PERMISSION:
+                engine.services.notificationPermission(surface, in.readInt(), in.readUnsignedByte() != 0);
                 break;
-            }
-            case Protocol.ITEM_SHOW_NOTIFICATION: {
-                long count = in.readInt() & 0xffffffffL;
-                String nid = Protocol.readString(in), title = Protocol.readString(in), body = Protocol.readString(in);
-                boolean silent = in.readUnsignedByte() != 0;
-                long at = in.readLong();
-                int repeat = in.readUnsignedByte();
-                String actions = Protocol.readString(in);
-                String sound = Protocol.readString(in);
-                boolean shown = at == 0 ? Notifications.showNow(getContext(), activity(), nid, title, body, silent, actions, sound)
-                        : Notifications.schedule(getContext(), nid, title, body, silent, actions, sound, at, repeat);
-                event(Protocol.EVENT_NOTIFICATION, 0, count, 0, 0, "", 0, 0, 0, 0, 0, 0, 0, null, 0, 0, false, "", shown);
+            case Protocol.ITEM_SHOW_NOTIFICATION:
+                engine.services.showNotification(surface, in, false);
                 break;
-            }
             case Protocol.ITEM_CLOSE_NOTIFICATION:
                 Notifications.close(getContext(), Protocol.readString(in));
                 break;
@@ -8066,8 +7947,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         builder.build().authenticate(new CancellationSignal(), main, callback);
     }
 
-    /** The notification permission requests waiting for the system's prompt. */
-    private final java.util.ArrayList<Long> permissionAsks = new java.util.ArrayList<>();
     /** The web pages waiting for the microphone's and the camera's prompt, which one request answers. */
     private final java.util.ArrayList<java.util.function.Consumer<Boolean>> mediaAsks = new java.util.ArrayList<>();
     static final int MEDIA_PERMISSION_REQUEST = 0x6e7a;
@@ -8093,13 +7972,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
         mediaAsks.add(answer);
         activity.requestPermissions(permissions, MEDIA_PERMISSION_REQUEST);
-    }
-
-    private void answerPermission(long count) {
-        // A permission callback may immediately start a Live Activity. Its cached availability must be updated before the callback can run.
-        write(Protocol.LIVE_REPORT, LiveUpdates.state(getContext()));
-        (primary == null ? this : primary).liveEnabled = LiveUpdates.enabled(getContext());
-        event(Protocol.EVENT_NOTIFICATION, 0, count, 0, 0, "", 0, 0, Notifications.permission(getContext()));
     }
 
     /** Lazily creates the primary view's system permission controller. */
@@ -8197,14 +8069,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         liveEnabled = now;
         if (changed) write(Protocol.LIVE_REPORT, LiveUpdates.state(getContext()));
     }
-
-    // Package microphone's recordings and live PCM captures (RecordingService), on the UI thread: the starts and the authorizes waiting for RECORD_AUDIO's prompt, whether it shows, and the state last sent.
-    private final ArrayList<JSONObject> recordingStarts = new ArrayList<>();
-    private final ArrayList<JSONObject> captureStarts = new ArrayList<>();
-    private final ArrayList<Long> recordingAsks = new ArrayList<>();
-    private boolean recordingAsking;
-    private String recordingSent;
-    private AudioDeviceCallback micDeviceCallback;
 
     /**
      * Takes a COOKIES message on the engine's reader thread and carries it out in CookieManager on the UI thread, whose looper its callbacks need: sets its cookies and flushes them to disk, reads the Cookie header of its URL, or removes every cookie and WebStorage's data, and answers with COOKIES_SET: the request's surface, count, an error, "" for none, and op, with the URL and the header for a list. CookieManager is the store every WebView of the app reads, so it needs no web view.
@@ -8313,211 +8177,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             throw new AssertionError(impossible);
         }
         write(Protocol.COOKIES_SET, bytes.toByteArray());
-    }
-
-    /** Takes a RECORDING message, on the engine's reader thread: a stop and the app's taking of an earlier recording go to the service at once, a start and an authorize to the UI thread. */
-    private void recording(byte[] payload) {
-        JSONObject m;
-        try {
-            m = new JSONObject(new String(payload, java.nio.charset.StandardCharsets.UTF_8));
-        } catch (JSONException e) {
-            Log.w(TAG, "invalid recording message from app");
-            return;
-        }
-        long id = m.optLong("id");
-        switch (m.optString("op")) {
-            case "stop":
-                RecordingService.stop(engine, id);
-                break;
-            case "start":
-                ui.post(() -> recordingStart(m));
-                break;
-            case "capture_start":
-                ui.post(() -> captureStart(m));
-                break;
-            case "capture_stop":
-                RecordingService.stopCapture(engine, id);
-                break;
-            case "authorize":
-                ui.post(() -> recordingAuthorize(id));
-                break;
-            case "taken":
-                RecordingService.taken(m.optString("path"));
-                break;
-            default:
-        }
-    }
-
-    /** Starts a bounded real-time PCM capture, on the UI thread, asking for RECORD_AUDIO first when needed. */
-    private void captureStart(JSONObject m) {
-        long id = m.optLong("id");
-        if (RecordingService.granted(getContext())) {
-            RecordingService.startCapture(getContext().getApplicationContext(), engine, m);
-            return;
-        }
-        String refusal = capturePermissionRefusal();
-        if (refusal != null) {
-            write(Protocol.RECORDING_REPORT, RecordingService.refusal("capture_ended", id, "unavailable", refusal));
-            return;
-        }
-        captureStarts.add(m);
-        askCapturePermission();
-    }
-
-    /** Why the app cannot show a RECORD_AUDIO prompt right now, or null. */
-    private String capturePermissionRefusal() {
-        Activity activity = activity();
-        if (activity == null || activity.isFinishing() || activity.isDestroyed()
-                || activity.getWindow().getDecorView().getWindowVisibility() != View.VISIBLE) {
-            return "no activity of the app is visible";
-        }
-        return null;
-    }
-
-    /** Asks for RECORD_AUDIO alone for live PCM capture (no foreground notification needed). */
-    private void askCapturePermission() {
-        if (recordingAsking) return;
-        if (RecordingService.granted(getContext())) {
-            recordingPermission(true);
-            return;
-        }
-        recordingAsking = true;
-        activity().requestPermissions(new String[] {RecordingService.PERMISSION}, RecordingService.PERMISSION_REQUEST);
-    }
-
-    /**
-     * Starts a recording, on the UI thread: only for an app that declares the service, while an activity of the app is visible, as Android lets only a foreground app start using the microphone, and once RECORD_AUDIO is granted, which it asks for first. From Android 13 it asks for POST_NOTIFICATIONS with it, or alone the first time, as without it the service's notification does not show; a refusal still records.
-     */
-    private void recordingStart(JSONObject m) {
-        long id = m.optLong("id");
-        String refusal = recordingRefusal();
-        if (refusal != null) {
-            write(Protocol.RECORDING_REPORT, RecordingService.refusal("ended", id, "unavailable", refusal));
-        } else if (RecordingService.granted(getContext()) && !Notifications.needsPrompt(getContext())) {
-            RecordingService.start(getContext().getApplicationContext(), engine, m);
-        } else {
-            recordingStarts.add(m);
-            askRecording();
-        }
-    }
-
-    /** Answers an authorize, on the UI thread: at once if the app holds RECORD_AUDIO or cannot ask, else once the user answers. */
-    private void recordingAuthorize(long id) {
-        String refusal = recordingRefusal();
-        if (RecordingService.granted(getContext())) {
-            write(Protocol.RECORDING_REPORT, RecordingService.refusal("authorized", id, "", ""));
-        } else if (refusal != null) {
-            write(Protocol.RECORDING_REPORT, RecordingService.refusal("authorized", id, "unavailable", refusal));
-        } else {
-            recordingAsks.add(id);
-            askRecording();
-        }
-    }
-
-    /** Why the app cannot ask for the microphone or start recording now, or null. */
-    private String recordingRefusal() {
-        if (!RecordingService.declared(getContext())) return "the app declares no recording service (nsgo.yaml's android.recording)";
-        Activity activity = activity();
-        if (activity == null || activity.isFinishing() || activity.isDestroyed()
-                || activity.getWindow().getDecorView().getWindowVisibility() != View.VISIBLE) {
-            return "no activity of the app is visible";
-        }
-        return null;
-    }
-
-    /** Asks for RECORD_AUDIO unless it is granted, with POST_NOTIFICATIONS where the recording's notification needs it and it was never asked. */
-    private void askRecording() {
-        if (recordingAsking) return;
-        ArrayList<String> asked = new ArrayList<>();
-        if (!RecordingService.granted(getContext())) asked.add(RecordingService.PERMISSION);
-        if (Notifications.needsPrompt(getContext())) asked.add(Notifications.PERMISSION);
-        if (asked.isEmpty()) {
-            recordingPermission(RecordingService.granted(getContext()));
-            return;
-        }
-        recordingAsking = true;
-        activity().requestPermissions(asked.toArray(new String[0]), RecordingService.PERMISSION_REQUEST);
-    }
-
-    /** Hears RECORD_AUDIO's prompt answered, or POST_NOTIFICATIONS' alone: the authorizes and the starts waiting for it go on, whatever the user said of notifications. */
-    private void recordingPermission(boolean granted) {
-        recordingAsking = false;
-        recordingState();
-        for (long id : recordingAsks) {
-            write(Protocol.RECORDING_REPORT, RecordingService.refusal("authorized", id, granted ? "" : "denied", ""));
-        }
-        recordingAsks.clear();
-        ArrayList<JSONObject> starts = new ArrayList<>(recordingStarts);
-        recordingStarts.clear();
-        for (JSONObject m : starts) {
-            long id = m.optLong("id");
-            String refusal = recordingRefusal();
-            if (!granted) {
-                write(Protocol.RECORDING_REPORT, RecordingService.refusal("ended", id, "denied", ""));
-            } else if (refusal != null) {
-                write(Protocol.RECORDING_REPORT, RecordingService.refusal("ended", id, "unavailable", refusal));
-            } else {
-                RecordingService.start(getContext().getApplicationContext(), engine, m);
-            }
-        }
-        ArrayList<JSONObject> captures = new ArrayList<>(captureStarts);
-        captureStarts.clear();
-        for (JSONObject m : captures) {
-            long id = m.optLong("id");
-            if (!granted) {
-                write(Protocol.RECORDING_REPORT, RecordingService.refusal("capture_ended", id, "denied", ""));
-            } else {
-                RecordingService.startCapture(getContext().getApplicationContext(), engine, m);
-            }
-        }
-    }
-
-    /** Watches input audio device hot-plug while attached, so microphone.WatchDevices hears changes: the system keeps the callback, and with it this view. */
-    private void watchMicDevices() {
-        if (micDeviceCallback != null) return;
-        AudioManager am = getContext().getSystemService(AudioManager.class);
-        if (am == null) return;
-        micDeviceCallback = new AudioDeviceCallback() {
-            @Override
-            public void onAudioDevicesAdded(AudioDeviceInfo[] added) {
-                for (AudioDeviceInfo dev : added) {
-                    if (dev != null && dev.isSource()) {
-                        recordingState();
-                        return;
-                    }
-                }
-            }
-
-            @Override
-            public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) {
-                for (AudioDeviceInfo dev : removed) {
-                    if (dev != null && dev.isSource()) {
-                        recordingState();
-                        return;
-                    }
-                }
-            }
-        };
-        am.registerAudioDeviceCallback(micDeviceCallback, ui);
-    }
-
-    private void unwatchMicDevices() {
-        if (micDeviceCallback == null) return;
-        AudioManager am = getContext().getSystemService(AudioManager.class);
-        if (am != null) am.unregisterAudioDeviceCallback(micDeviceCallback);
-        micDeviceCallback = null;
-        // Another view may report a change before this one attaches again.
-        recordingSent = null;
-    }
-
-    /** Tells the app its recording service support, permission state, and available input devices when changed. */
-    private void recordingState() {
-        if (engine == null || !engine.isAlive()) return;
-        byte[] state = RecordingService.state(getContext());
-        String sent = new String(state, java.nio.charset.StandardCharsets.UTF_8);
-        if (sent.equals(recordingSent)) return;
-        recordingSent = sent;
-        write(Protocol.RECORDING_REPORT, state);
     }
 
     /** Tells the app whether its manifest declares DataSyncService. */

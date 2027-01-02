@@ -43,6 +43,11 @@ func testAndroidProcessServices(t *testing.T) {
 			got, _ = h.d.output(t.Context(), "shell", "run-as", embedHostID, "cat", "files/"+step+".report", "2>/dev/null")
 		}
 		t.Logf("%s without a view:\n%s", step, got)
+		for _, wrong := range []string{"no answer", "more answers", ", late", "video frame: error"} {
+			if strings.Contains(got, wrong) {
+				t.Errorf("%s without a view: a service's answer is %q", step, wrong)
+			}
+		}
 		for _, line := range want {
 			if !strings.Contains("\n"+got, "\n"+line) {
 				t.Errorf("%s without a view: no line %q", step, line)

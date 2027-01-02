@@ -105,6 +105,8 @@ public final class NsgoEngine {
     }
 
     private final Context application;
+    /** What the process uses of the system with a view or without one. */
+    final ProcessServices services;
     final TextCache text;
     final NativeStateStore stateStore = new NativeStateStore();
     private final ConcurrentHashMap<Integer, Listener> surfaces = new ConcurrentHashMap<>();
@@ -158,6 +160,7 @@ public final class NsgoEngine {
         if (context == null) throw new NullPointerException("context");
         application = context.getApplicationContext();
         text = new TextCache(application.getResources().getDisplayMetrics().density);
+        services = new ProcessServices(this);
     }
 
     /** Returns the application context held by this engine (never an Activity). */
@@ -232,6 +235,17 @@ public final class NsgoEngine {
         }
         Listener fallback = anyAttachedListener();
         return fallback != null ? fallback.currentActivity() : null;
+    }
+
+    /** The activities of the attached surfaces, the first surface's first. */
+    List<Activity> activities() {
+        List<Activity> activities = new ArrayList<>();
+        Listener primary = surfaces.get(0);
+        for (Listener l : snapshotListeners()) {
+            Activity a = l.currentActivity();
+            if (a != null && !activities.contains(a)) activities.add(l == primary ? 0 : activities.size(), a);
+        }
+        return activities;
     }
 
     private void emitPurchaseUpdate(NsgoBillingBridge source, NsgoBillingBridge.Transaction tx) {
@@ -369,6 +383,7 @@ public final class NsgoEngine {
         watchMemory();
         watchNetwork();
         flushPendingPurchaseUpdates();
+        services.start();
         liveActions.put(liveActionToken, this);
     }
 
@@ -389,6 +404,7 @@ public final class NsgoEngine {
         watchMemory();
         watchNetwork();
         flushPendingPurchaseUpdates();
+        services.start();
     }
 
     private void sendHandshake() {
@@ -433,9 +449,18 @@ public final class NsgoEngine {
     }
 
     private void watchNetwork() {
-        network = NetworkWatch.start(application, () -> {
-            for (Listener l : snapshotListeners()) l.onNetworkChanged();
-        }, this::dns);
+        network = NetworkWatch.start(application, this::networkChanged, this::dns);
+    }
+
+    /** Tells the process of the network, as views do in their environments only while attached. They send theirs again too, as one they wrote with the network before may follow. */
+    private void networkChanged() {
+        // The flags are read under the lock that orders the messages, so the last one has the last state.
+        synchronized (this) {
+            if (network != null && hasFeature(Protocol.FEAT_PROCESS_SERVICES)) {
+                write(Protocol.NETWORK, new byte[] {(byte) network.flags()});
+            }
+        }
+        for (Listener l : snapshotListeners()) l.onNetworkChanged();
     }
 
     /** The environment's bits for the default network, 0 while they are not known. */
@@ -748,6 +773,7 @@ public final class NsgoEngine {
         BackgroundDownloadService.ownerEnded(this);
         DataSyncService.ownerEnded(this);
         FileDrag.ownerEnded(this);
+        services.close();
         MediaPlaybackService.ownerEnded(this);
         BackgroundRefreshService.ownerEnded(this);
         Process ending;
@@ -854,6 +880,8 @@ public final class NsgoEngine {
         if ((negotiatedFeatures & Protocol.FEAT_BULK_TRANSFER) != 0) {
             bulkReady = true;
         }
+        // An engine without a view sends no environment.
+        if (hasFeature(Protocol.FEAT_PROCESS_SERVICES)) networkChanged();
     }
 
     private void read(InputStream source) {
@@ -938,6 +966,7 @@ public final class NsgoEngine {
         BackgroundDownloadService.ownerEnded(this);
         DataSyncService.ownerEnded(this);
         FileDrag.ownerEnded(this);
+        services.close();
         MediaPlaybackService.ownerEnded(this);
         BackgroundRefreshService.ownerEnded(this);
         List<Listener> attached;
@@ -1015,6 +1044,7 @@ public final class NsgoEngine {
         if (handler != null && handler.onProcessMessage(message.kind, message.payload)) {
             return;
         }
+        if (services.message(message.kind, message.payload)) return;
         Listener fallback = anyListener();
         if (fallback != null) {
             fallback.onMessage(message.kind, message.payload);

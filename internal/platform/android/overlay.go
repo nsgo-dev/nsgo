@@ -30,7 +30,8 @@ type overlay struct {
 	treeID   uint32
 	initSize driver.Size
 	initGeom driver.Geometry
-	initEnv  driver.Environment
+	// initEnv is the surface's last environment, which its engine starts with and msgNetwork updates.
+	initEnv driver.Environment
 	// view is the tree's, on the engine goroutine.
 	view        treeView
 	frameWanted atomic.Bool
@@ -77,7 +78,10 @@ func (s *surface) openOverlays(b *driver.MountBatch) *driver.MountBatch {
 						logging.Errorf("android surface reset: %v", err)
 					}
 				})
+				// Under the lock, so a change of the network that msgNetwork reports meanwhile comes after.
+				s.omu.Lock()
 				eng.ResizeWithEnvironment(o.initSize, o.initGeom, o.initEnv)
+				s.omu.Unlock()
 			}
 		}
 	}
@@ -386,6 +390,9 @@ func (s *surface) surfaceReport(r *reader) {
 			}
 			s.invalidateTextSurface(id)
 			if target != nil {
+				s.omu.Lock()
+				existing.initEnv = env
+				s.omu.Unlock()
 				existing.frameWanted.Store(false)
 				target.Remount(func() {
 					s.resetTreeView(&existing.view, id, generation)
@@ -464,16 +471,16 @@ func (s *surface) surfaceReport(r *reader) {
 		s.treeOrderCap.Store(env.TreeOrder)
 		s.canvasTextLanguageCap.Store(eighth&capCanvasTextLanguage != 0)
 		fillDeviceHints(&env)
+		if !isClient {
+			// SetWindowFrame places an overlay, kept on the screen (Overlays.java).
+			env.WindowFrame, env.CanPlaceWindows = frame, true
+		}
 		s.omu.Lock()
 		densityChanged := o.initEnv.PixelRatio != env.PixelRatio
 		o.initEnv = env
 		s.omu.Unlock()
 		if densityChanged {
 			s.invalidateTextSurface(id)
-		}
-		if !isClient {
-			// SetWindowFrame places an overlay, kept on the screen (Overlays.java).
-			env.WindowFrame, env.CanPlaceWindows = frame, true
 		}
 		e.ResizeWithEnvironment(size, driver.Geometry{}, env)
 	}

@@ -1,6 +1,7 @@
 package android
 
 import (
+	"encoding/hex"
 	"errors"
 	"io/fs"
 	"math/bits"
@@ -116,6 +117,11 @@ func TestJavaHandshakeConstantsMatchGo(t *testing.T) {
 	checkBit("FEAT_IMAGE_SIZE", featImageSize)
 	checkBit("FEAT_VIEW_DRAG_REPLY", featViewDragReply)
 	checkBit("FEAT_DRAG_FILES", featDragFiles)
+	checkBit("FEAT_PROCESS_SERVICES", featProcessServices)
+	checkInt("NOTIFICATION_PERMISSION", uint32(notificationPermission))
+	checkInt("NOTIFICATION_ASK", uint32(notificationAsk))
+	checkInt("NOTIFICATION_CLOSE", uint32(notificationClose))
+	checkInt("NOTIFICATION_BADGE", uint32(notificationBadge))
 	checkInt("DRAG_OPERATION_NONE", driver.DragOperationNone)
 	checkInt("DRAG_OPERATION_COPY", driver.DragOperationCopy)
 	checkInt("DRAG_FILE_BEGIN", dragFileBegin)
@@ -431,6 +437,8 @@ func TestAndroidHandshakeAndMultiSurfaceLifecycle(t *testing.T) {
 		"java/dev/oneo/nsgo/WordBreak.java",
 		"java/dev/oneo/nsgo/ViewAttachment.java",
 		"java/dev/oneo/nsgo/NativeStateStore.java",
+		"java/dev/oneo/nsgo/PermissionPrompts.java",
+		"java/dev/oneo/nsgo/ProcessServices.java",
 	}
 	if err := filepath.WalkDir("testdata/pipe", func(path string, entry fs.DirEntry, err error) error {
 		if err == nil && !entry.IsDir() && strings.HasSuffix(path, ".java") {
@@ -443,9 +451,20 @@ func TestAndroidHandshakeAndMultiSurfaceLifecycle(t *testing.T) {
 	if out, err := exec.CommandContext(t.Context(), javac, args...).CombinedOutput(); err != nil {
 		t.Fatalf("javac: %v\n%s", err, out)
 	}
-	if out, err := exec.CommandContext(t.Context(), java, "-Xmx64m", "-cp", classes,
-		"dev.oneo.nsgo.MultiSurfaceLifecycleCheck").CombinedOutput(); err != nil {
+	out, err := exec.CommandContext(t.Context(), java, "-Xmx64m", "-cp", classes, "dev.oneo.nsgo.MultiSurfaceLifecycleCheck").CombinedOutput()
+	if err != nil {
 		t.Fatalf("MultiSurfaceLifecycleCheck: %v\n%s", err, out)
+	}
+	// Protocol.notificationAnswer, as Go reads it.
+	_, line, _ := strings.Cut(string(out), "answer ")
+	answer, err := hex.DecodeString(strings.TrimSpace(line))
+	if err != nil {
+		t.Fatalf("%v in %q", err, out)
+	}
+	r := reader{buf: answer}
+	surface, ev, _, generation := readEvent(&r, nil)
+	if surface != 7 || ev.Kind != driver.EventNotification || ev.ID != 0 || ev.Count != 8 || ev.Index != 2 || !ev.Finished || generation != 0 || len(r.buf) != 0 {
+		t.Errorf("a notification's answer reads as surface %d, generation %d, %+v with %d bytes left", surface, generation, ev, len(r.buf))
 	}
 }
 

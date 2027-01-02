@@ -188,6 +188,8 @@ const (
 	msgRemovableStorage = 61
 	// msgDragFile names a drag of files out of the app as it begins, and asks for a file of one that another app opens, answered by extDragFileReply (filedrag.go, FileDrag.java).
 	msgDragFile = 62
+	// msgNetwork is the default network's bits of the environment's second flag byte, which every surface's environment takes: once the handshake is done and as they change, where the runtime negotiated featProcessServices.
+	msgNetwork = 63
 )
 
 // Extended Go-to-Java message kinds, the sub-kind byte of a msgExtended message, kept in sync with Protocol.java's EXT_* constants (TestJavaExtendedKindsMatchGo). Each is extName = n, with n from 1 up: 0 is never a kind, so a msgExtended message whose sub-kind was left out is refused rather than read as one.
@@ -256,6 +258,8 @@ const (
 	extViewDragReply = 35
 	// extDragFileReply answers msgDragFile's load: its request, then what failed, "" once the file is there (filedrag.go, FileDrag.java).
 	extDragFileReply = 36
+	// extNotificationCommand asks for the notification permission, closes a notification or sets the badge (notifications.go, ProcessServices.java), where the runtime negotiated featProcessServices.
+	extNotificationCommand = 37
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -1056,6 +1060,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			deliverRemovableStorage(payload)
 		case msgDragFile:
 			s.fileDrags.receive(&r, s.sendDragFileReply)
+		case msgNetwork:
+			s.networkChanged(r.byte())
 		case msgAssetPacks:
 			playPacks.report(payload)
 		case msgGPUEvent:
@@ -2282,7 +2288,9 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 	// Disk space and discovery use messages of their own, disk space on a worker. Android has no file manager an app can reveal in or trash through, and keeps no local network from an app at the runtime's target SDK, so Go answers that permission. Go also loads images itself, so image size queries and encoded-byte cache limits stay in Go instead of reaching Java. A test's observer may hold the batch, so filter these items from a copy.
 	allItems := b.Items
 	notifyImgFn, notifyImgEnabled := andNotificationImage.Get()
-	notifyImgExt := notifyImgEnabled && s.notificationImageCap.Load()
+	// Notifications in messages of their own need no view, which a batch does.
+	notifyExt := s.protocolFeatures.Load()&featProcessServices != 0
+	notifyImgExt := notifyImgEnabled && (notifyExt || s.notificationImageCap.Load())
 	insertTextCap := s.protocolFeatures.Load()&featInsertText != 0
 	editCommandCap := s.protocolFeatures.Load()&featEditCommand != 0
 	popupMenuCap := s.protocolFeatures.Load()&featPopupMenu != 0
@@ -2307,7 +2315,8 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 			it.Kind == driver.ItemTreeOrder && !treeOrderCap ||
 			it.Kind == driver.ItemImageInfo || it.Kind == driver.ItemImageCacheLimit ||
 			it.Kind == driver.ItemClearClipboard || it.Kind == driver.ItemSetClipboard && clipboardExt ||
-			it.Kind == driver.ItemShowNotification && notifyImgExt && hasNotificationImages(it.Notification()) ||
+			it.Kind == driver.ItemShowNotification && (notifyExt || notifyImgExt && hasNotificationImages(it.Notification())) ||
+			notifyExt && (it.Kind == driver.ItemNotificationPermission || it.Kind == driver.ItemCloseNotification || it.Kind == driver.ItemBadge) ||
 			it.Kind == driver.ItemPermission && it.Permission().Name == driver.PermissionLocalNetwork
 	}
 	if slices.ContainsFunc(b.Items, outsideBatch) {
@@ -2346,6 +2355,12 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 				if notifyImgExt && hasNotificationImages(it.Notification()) {
 					n := *it.Notification()
 					go notifyImgFn(s, v.id, it.Count, n)
+				} else if notifyExt {
+					s.showNotification(v.id, it.Count, *it.Notification(), nil, nil)
+				}
+			case driver.ItemNotificationPermission, driver.ItemCloseNotification, driver.ItemBadge:
+				if notifyExt {
+					s.sendNotificationCommand(v.id, &it)
 				}
 			case driver.ItemAgeRange:
 				if fn, ok := andAgeSignals.Get(); ok {
@@ -4027,10 +4042,23 @@ func (s *surface) showNotificationWithImage(surfaceID, count uint32, n driver.No
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	icon, image := encodeNotificationImage(ctx, n.Icon), encodeNotificationImage(ctx, n.Image)
 	cancel()
+	s.showNotification(surfaceID, count, n, icon, image)
+}
+
+// showNotification sends n, with its encoded icon and image if any, as extNotification, and answers that it does not show where the runtime cannot be told.
+func (s *surface) showNotification(surfaceID, count uint32, n driver.Notification, icon, image []byte) {
 	err := s.sendExtended(extNotification, func(w *writer) {
 		writeNotificationExtended(w, surfaceID, count, n, icon, image)
 	})
 	if err != nil {
 		s.dispatchTo(surfaceID, driver.Event{Kind: driver.EventNotification, Count: count, Finished: false})
+	}
+}
+
+// sendNotificationCommand sends an ItemNotificationPermission, ItemCloseNotification or ItemBadge as extNotificationCommand.
+func (s *surface) sendNotificationCommand(surfaceID uint32, it *driver.MountItem) {
+	err := s.sendExtended(extNotificationCommand, func(w *writer) { writeNotificationCommand(w, surfaceID, it) })
+	if err != nil && it.Kind == driver.ItemNotificationPermission {
+		s.dispatchTo(surfaceID, driver.NoNotification(it))
 	}
 }

@@ -97,13 +97,8 @@ func TestNotificationImageCapabilityAndProtocolSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{
-		"Protocol.CAP_NOTIFICATION_IMAGE",
-		"case Protocol.EXT_NOTIFICATION:",
-	} {
-		if !strings.Contains(string(viewSrc), want) {
-			t.Errorf("NsgoView.java missing %q", want)
-		}
+	if !strings.Contains(string(viewSrc), "Protocol.CAP_NOTIFICATION_IMAGE") {
+		t.Error("NsgoView.java missing Protocol.CAP_NOTIFICATION_IMAGE")
 	}
 
 	notifSrc, err := os.ReadFile("java/dev/oneo/nsgo/Notifications.java")

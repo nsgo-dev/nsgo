@@ -1120,6 +1120,14 @@ func clipboardWriteResultSupported(third, eighth byte) bool {
 	return eighth&capClipboardWriteResult != 0 && third&capExtendedMessages != 0
 }
 
+// networkOf reads the network from the environment's second flag byte, or msgNetwork's: bit 8 says it is known, 16 that it is online and 32 expensive.
+func networkOf(bits byte) *driver.Network {
+	if bits&8 == 0 {
+		return nil
+	}
+	return &driver.Network{Online: bits&16 != 0, Expensive: bits&32 != 0}
+}
+
 // notificationImageSupported reports whether a runtime with these third and seventh capability bytes accepts extNotification with icon and image bytes.
 func notificationImageSupported(third, seventh byte) bool {
 	return seventh&capNotificationImage != 0 && third&capExtendedMessages != 0
@@ -1260,9 +1268,7 @@ func readEnvironmentCapabilities(r *reader) (driver.Environment, byte, byte) {
 	// A camera the app may read frames of: one the device has, and CAMERA in the app's manifest.
 	env.ScanCode = more&2 != 0
 	env.CanRequestReview = more&4 != 0
-	if more&8 != 0 {
-		env.Network = &driver.Network{Online: more&16 != 0, Expensive: more&32 != 0}
-	}
+	env.Network = networkOf(more)
 	// Play Games Services available through the runtime reflection hook.
 	env.CanUseGameServices = more&64 != 0
 	// Google Play Games Services Snapshots client is present and signed in.

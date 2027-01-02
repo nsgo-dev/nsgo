@@ -1,5 +1,6 @@
 package android.content;
 
+import android.media.AudioManager;
 import java.io.File;
 
 /** Only the application-context calls the engine makes; no Android UI. */
@@ -11,6 +12,9 @@ public class Context {
     public void unregisterReceiver(BroadcastReceiver receiver) {}
     public void registerComponentCallbacks(ComponentCallbacks2 callbacks) {}
     public void unregisterComponentCallbacks(ComponentCallbacks2 callbacks) {}
+
+    public final AudioManager audio = new AudioManager();
+    public <T> T getSystemService(Class<T> type) { return type == AudioManager.class ? type.cast(audio) : null; }
 
     public static final class Resources {
         public Metrics getDisplayMetrics() { return new Metrics(); }

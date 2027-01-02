@@ -1,5 +1,6 @@
 package dev.oneo.nsgo;
 
+import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.EOFException;
@@ -142,6 +143,7 @@ final class Protocol {
             case EXT_SURFACE_RESET:
             case EXT_KEY_REPLY:
             case EXT_PLAY_UPDATE:
+            case EXT_NOTIFICATION_COMMAND:
                 return true;
             case EXT_ASSET_READ:
                 return true;
@@ -354,6 +356,12 @@ final class Protocol {
     static final int EXT_VIEW_DRAG_REPLY = 35;
     /** Answers DRAG_FILE's load: its request, then what failed, "" once the file is there (FileDrag, filedrag.go). */
     static final int EXT_DRAG_FILE_REPLY = 36;
+    /** A command for the app's notifications (ProcessServices, notifications.go): a NOTIFICATION_* operation, then the surface and request count that hear the permission in an EVENT_NOTIFICATION, the ID to close, or the badge. */
+    static final int EXT_NOTIFICATION_COMMAND = 37;
+    static final int NOTIFICATION_PERMISSION = 0;
+    static final int NOTIFICATION_ASK = 1;
+    static final int NOTIFICATION_CLOSE = 2;
+    static final int NOTIFICATION_BADGE = 3;
 
     // Engine protocol version handshake constants (kept in sync with handshake.go).
     static final int PROTOCOL_VERSION = 2;
@@ -447,6 +455,8 @@ final class Protocol {
     static final long FEAT_VIEW_DRAG_REPLY = 1L << 45;
     /** Reads the files a drag on a view carries out of the app at the end of the view props, and EXT_DRAG_FILE_REPLY (NsgoView.props, FileDrag; featDragFiles in handshake.go). */
     static final long FEAT_DRAG_FILES = 1L << 46;
+    /** A runtime that reads EXT_NOTIFICATION_COMMAND and every notification in EXT_NOTIFICATION, and reports the network in NETWORK, with a view attached or without (ProcessServices). */
+    static final long FEAT_PROCESS_SERVICES = 1L << 47;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
             | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS
@@ -457,7 +467,7 @@ final class Protocol {
             | FEAT_AUDIO_MICROS | FEAT_TEXT_LOUPE | FEAT_COMPOSITION_DETAIL | FEAT_POPUP_ANCHOR
             | FEAT_LINE_BREAK | FEAT_LAYOUT_CONTINUE | FEAT_ITEM_MOTION | FEAT_MENU_ICONS | FEAT_SELECTION_DETAIL
             | FEAT_SELECTION_ACTIONS | FEAT_REMOVABLE_STORAGE | FEAT_SHOWN_TEXT | FEAT_SECURE_ALERT_INPUT | FEAT_IMAGE_SIZE
-            | FEAT_VIEW_DRAG_REPLY | FEAT_DRAG_FILES;
+            | FEAT_VIEW_DRAG_REPLY | FEAT_DRAG_FILES | FEAT_PROCESS_SERVICES;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {
@@ -760,6 +770,8 @@ final class Protocol {
     static final int REMOVABLE_STORAGE = 61;
     /** Names a drag of files out of the app as it begins, and asks for a file of one that another app opens: one of DRAG_FILE_* and its fields (FileDrag, filedrag.go). */
     static final int DRAG_FILE = 62;
+    /** The default network's bits of the environment's second flag byte, for every surface's environment, as they change and once after the handshake (NetworkWatch). */
+    static final int NETWORK = 63;
     static final int DRAG_FILE_BEGIN = 0;
     static final int DRAG_FILE_LOAD = 1;
     static final int DRAG_FILE_CANCEL = 2;
@@ -1546,6 +1558,34 @@ final class Protocol {
     static final int VALIGN_CENTER = 5;
 
     private Protocol() {}
+
+    /**
+     * An EVENT with an EVENT_NOTIFICATION, in the layout of NsgoView.event, answering the request count of surface with the permission or whether the notification shows. It names no attachment, so it reaches the surface, or its app once the surface is detached, whichever view came or went since.
+     */
+    static byte[] notificationAnswer(int surface, int count, int permission, boolean shown) {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(96);
+        DataOutputStream d = new DataOutputStream(bytes);
+        try {
+            d.writeInt(surface);
+            d.writeByte(EVENT_NOTIFICATION);
+            d.writeInt(0); // no view
+            d.writeInt(count);
+            d.write(new byte[8]); // x, y
+            writeString(d, "");
+            d.write(new byte[8]); // width, height
+            d.writeInt(permission);
+            d.write(new byte[1 + 12 + 1]); // phase, velocity and value, no navigation
+            d.write(new byte[16 + 1]); // time, duration, buffering
+            writeString(d, "");
+            d.writeBoolean(shown);
+            d.write(new byte[16]); // the page's and the position's points
+            d.writeByte(0);
+            d.writeByte(MOUSE_BUTTON_NONE);
+        } catch (IOException impossible) {
+            throw new AssertionError(impossible);
+        }
+        return bytes.toByteArray();
+    }
 
     static byte[] readBytes(DataInputStream in) throws IOException {
         byte[] bytes = new byte[in.readInt()];
