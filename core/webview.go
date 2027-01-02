@@ -48,6 +48,8 @@ type WebView struct {
 	// pages from running scripts.
 	NoScroll     bool
 	NoJavaScript bool
+	// NoKeyboardToolbar leaves out the bar with the previous and next field and Done that iOS puts over the keyboard of a page's fields, for a page with its own controls there, such as a composer. Other platforms have none. It is read when the view is made.
+	NoKeyboardToolbar bool
 	// Muted silences the entire web view on Windows, Linux and HarmonyOS, including frames and Web Audio. macOS 12 and iOS 15 or later suspend media playback until cleared. Other hosts keep their usual playback. The setting persists across navigations. MutedFunc updates it in place.
 	Muted     bool
 	MutedFunc func() bool
@@ -88,12 +90,9 @@ type WebView struct {
 	// state as it starts loading, finishes and navigates.
 	OnLoadStart func(WebNavigation)
 	OnLoad      func(WebNavigation)
-	// OnNavigationStateChange also reports same-document history and title changes on macOS, iOS and Linux.
+	// OnNavigationStateChange also reports same-document history and title changes, everywhere but on the web.
 	OnNavigationStateChange func(WebNavigation)
-	// OnOpenWindow receives a page's new-window request on macOS, iOS,
-	// Windows and Linux. It may load the URL in this view or open it
-	// elsewhere. The platform creates no window, even without a callback, so
-	// window.open returns null to the page whatever the app does.
+	// OnOpenWindow receives a page's new-window request, everywhere but on the web. It may load the URL in this view or open it elsewhere. The platform creates no window, even without a callback, so window.open returns null to the page whatever the app does. On Android the page gets a window that closes at once, and without a callback a link to a new window opens in this view.
 	OnOpenWindow func(WebWindowRequest)
 	// OnFullScreenChange hears that a page put an element in full screen (Element.requestFullscreen, such as a video player's button), and that it left, by document.exitFullscreen, Escape or the system. The element covers the screen in a window of the engine's own on macOS and iOS. On Windows and Linux the app's window goes full screen while the element fills only the view, so make the view fill the window from true to false. On the web the browser shows it. On Android the element covers the activity's window with the system bars hidden, or the overlay the view is in, until the page, Back or Escape ends it, or the view hides, leaves or loses its process. HarmonyOS fills the view with the element and reports nothing.
 	OnFullScreenChange func(full bool)
@@ -299,7 +298,7 @@ func (t *Tree) mountWebView(cx *Scope, parent *node, w WebView) {
 			InjectedJavaScriptBeforeContent: w.InjectedJavaScriptBeforeContent, UserAgent: w.UserAgent, UserAgentSuffix: w.UserAgentSuffix,
 			Headers: cloneWebHeaders(w.Headers), Incognito: w.Incognito, DataStore: w.DataStore, Proxy: w.Proxy.Clone(),
 			SchemeHandlers: webSchemesOf(cx),
-			NoScroll:       w.NoScroll, NoJavaScript: w.NoJavaScript, PinchZoom: w.PinchZoom, BackForwardGestures: w.BackForwardGestures,
+			NoScroll:       w.NoScroll, NoJavaScript: w.NoJavaScript, NoKeyboardToolbar: w.NoKeyboardToolbar, PinchZoom: w.PinchZoom, BackForwardGestures: w.BackForwardGestures,
 			Mobile: w.Mobile, Inspectable: w.Inspectable || inspectWebViews, RunInBackground: w.RunInBackground,
 			Media: w.Media, Muted: w.Muted, Subresources: cloneSubresources(w.Subresources), PreserveState: w.PreserveState},
 		loadStart: w.OnLoadStart, load: w.OnLoad, navigation: w.OnNavigationStateChange,

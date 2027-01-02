@@ -3,12 +3,18 @@
 package ios
 
 import (
+	"time"
+
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
+
+// viewDragWait bounds how long dropInteraction:sessionDidUpdate: waits on the
+// main thread for the engine's drop proposal.
+var viewDragWait = 200 * time.Millisecond
 
 var viewDragDelegate objc.ID
 
@@ -90,6 +96,38 @@ func (v *view) reportViewDrag(session objc.ID, phase driver.GesturePhase) {
 	v.report(driver.Event{Kind: driver.EventViewDrag, Phase: phase, Point: driver.Point{X: driver.Points(at.X), Y: driver.Points(at.Y)}})
 }
 
+func viewDragDropOperation(proposal driver.ViewDragProposal, ok, dragsFiles bool) int {
+	if !ok {
+		return dropOperationCancel
+	}
+	switch proposal {
+	case driver.ViewDragAccept:
+		if dragsFiles {
+			return dropOperationCopy
+		}
+		return dropOperationMove
+	case driver.ViewDragForbidden:
+		return dropOperationForbidden
+	default:
+		return dropOperationCancel
+	}
+}
+
+func (v *view) viewDragOperation(session objc.ID) int {
+	if !v.events.Has(driver.EventViewDrag) || v.surface == nil || v.surface.engine == nil {
+		return dropOperationCancel
+	}
+	at := objc.Send[apple.CGPoint](session, selLocationInView, v.surface.native)
+	ev := driver.Event{
+		Kind:  driver.EventViewDrag,
+		ID:    v.id,
+		Phase: driver.GestureChanged,
+		Point: driver.Point{X: driver.Points(at.X), Y: driver.Points(at.Y)},
+	}
+	proposal, ok := v.surface.engine.DispatchViewDrag(ev, viewDragWait)
+	return viewDragDropOperation(proposal, ok, v.dragsFiles())
+}
+
 func viewDragMethods() []objc.MethodDef {
 	return []objc.MethodDef{
 		{Cmd: sel("dragInteraction:itemsForBeginningSession:"), Fn: func(_ objc.ID, _ objc.SEL, interaction, session objc.ID) objc.ID {
@@ -148,13 +186,9 @@ func viewDragMethods() []objc.MethodDef {
 			return s != nil && s.hasFileDropView() && sessionHasFileDrop(session)
 		}},
 		{Cmd: sel("dropInteraction:sessionDidUpdate:"), Fn: func(_ objc.ID, _ objc.SEL, interaction, session objc.ID) objc.ID {
-			operation := 0
+			operation := dropOperationCancel
 			if v := localDragSource(interaction, session); v != nil {
-				v.reportViewDrag(session, driver.GestureChanged)
-				operation = dropOperationMove
-				if v.dragsFiles() {
-					operation = dropOperationCopy
-				}
+				operation = v.viewDragOperation(session)
 			} else if s := surfaceOfInteraction(interaction); s != nil {
 				v := s.fileDropTargetAt(session)
 				s.setFileDropTarget(v)

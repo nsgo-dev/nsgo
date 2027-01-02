@@ -143,7 +143,7 @@ type Surface interface {
 	Wheel(at, delta driver.Point, mods driver.Modifiers) error
 	// Hover moves the mouse to at; a point outside the surface leaves it.
 	Hover(at driver.Point) error
-	// Type types text into the focused field, a key at a time.
+	// Type types text into the focused field, a key at a time and as given: a platform's keyboard that would correct or capitalize it does not.
 	Type(text string) error
 	// Compose has an input method compose text in the focused field
 	// through the platform's text input client, as one marks what it
@@ -275,6 +275,22 @@ type PlacedViewsSurface interface {
 	PlacedViews(ids []driver.NodeID) (map[driver.NodeID]driver.Point, error)
 }
 
+// HeaderButtonSurface is a surface whose header shows buttons of the system in the place of the app's (driver.ScreenConfig.RightSymbols).
+type HeaderButtonSurface interface {
+	// HeaderButton returns the surface point of the middle of the system's button that stands for view id, and false while none shows.
+	HeaderButton(id driver.NodeID) (driver.Point, bool)
+}
+
+// TableSurface is a surface with the platform's own list (driver.TableComponent), which places its rows itself.
+type TableSurface interface {
+	// TableRows returns the frames, in the content of the list that view table is, of the rows that show, by their IDs, and the size of the content, and false while the list does not show.
+	TableRows(table driver.NodeID) (rows map[driver.NodeID]driver.Bounds, content driver.Size, shown bool)
+	// TableButton returns the surface point of the middle of the button that a swipe on a row of the list revealed for its action label.
+	TableButton(table driver.NodeID, label string) (driver.Point, bool)
+	// RunTableAction runs the swipe action label of a row of the list without a swipe, where the platform takes none from a test, as a physical iPhone does not. It returns false where a swipe opens the row.
+	RunTableAction(table, row driver.NodeID, label string) bool
+}
+
 // SplitSurface is a surface whose platform shows the app's split views itself, a collapsed one a column at a time, which the engine does not know: a UISplitViewController's.
 type SplitSurface interface {
 	// CoveredColumns returns the views of the columns that collapsed splits do not show.
@@ -370,8 +386,7 @@ type SessionDiagnosticSurface interface {
 
 var host Host
 
-// ErrNoMenu is a platform's answer to a menu step where it shows no
-// native menus: a phone's, or the web's.
+// ErrNoMenu is a surface's answer to a menu step where its platform has no such native menu, as phones have no application menu, or where no menu shows or the surface cannot choose from the one that does, as on Android.
 var ErrNoMenu = errors.New("the platform shows no native menus")
 
 // ErrNoMouse is a wheel step's answer on a platform without a mouse,

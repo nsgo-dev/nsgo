@@ -52,6 +52,7 @@ type webViewOps struct {
 }
 
 type nativeOps struct {
+	newTable  func(*view)
 	configure func(*surface, *view, *driver.NativeConfig)
 	command   func(*view, string, any)
 	close     func(*view)
@@ -241,8 +242,18 @@ func (*surface) EnableNative() {
 		return
 	}
 	natives.Store(&nativeOps{
-		configure: (*surface).configureNative,
+		newTable: newTable,
+		configure: func(s *surface, v *view, c *driver.NativeConfig) {
+			if v.table != nil {
+				v.table.configure(c)
+				return
+			}
+			s.configureNative(v, c)
+		},
 		command: func(v *view, name string, data any) {
+			if v.table != nil {
+				v.table.command(name, data)
+			}
 			if v.component != nil {
 				v.component.Command(name, data)
 			}

@@ -10,6 +10,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Message;
 import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -112,6 +113,9 @@ final class WebNode {
         /** Opens the system's picker for a file input, answering with the files chosen, or null for none; null at once where no activity can hear the picker. */
         default void chooseFiles(WebChromeClient.FileChooserParams params, Consumer<Uri[]> answer) { answer.accept(null); }
 
+        /** Reports that the page asked for url in a new window, by a press or a script of its own. */
+        default void openWindow(String url, boolean userInitiated) {}
+
         /** Reports that this web view's page entered or left HTML fullscreen (`element.requestFullscreen()`). */
         default void fullScreen(boolean active) {}
 
@@ -206,6 +210,13 @@ final class WebNode {
     /** Whether the page shown is the about:blank leave loaded, behind which history holds the refused page. UI thread. */
     private boolean left;
 
+    /** Whether the app hears new-window requests. Without it WebView shows them in this view. UI thread. */
+    private boolean opensWindows;
+    /** The WebView standing in for a window the page asked for, until it tells its URL; null otherwise. It never shows. UI thread. */
+    private WebView popup;
+    /** What the last navigation state change said, so a change of the title or of the page's history reports only what it changed. UI thread. */
+    private Navigation told = new Navigation("", "", false, false, false);
+
     /** The theme the page's prefers-color-scheme follows from Android 13. */
     private final ContextThemeWrapper themed;
 
@@ -222,6 +233,16 @@ final class WebNode {
             @Override
             public void onHideCustomView() {
                 endFullScreen(false);
+            }
+
+            @Override
+            public void onReceivedTitle(WebView web, String title) {
+                changed(web, told.url);
+            }
+
+            @Override
+            public boolean onCreateWindow(WebView web, boolean dialog, boolean userGesture, Message answer) {
+                return createWindow(web, userGesture, answer);
             }
         };
         view = makeView();
@@ -286,6 +307,7 @@ final class WebNode {
         view.addJavascriptInterface(new Blobs(), BLOBS);
         view.setWebViewClient(new Client());
         view.setWebChromeClient(media);
+        view.getSettings().setSupportMultipleWindows(opensWindows);
         view.setDownloadListener(this::download);
         view.setOnTouchListener((v, e) -> {
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
@@ -329,6 +351,7 @@ final class WebNode {
         }
         terminated = true;
         generation++;
+        closePopup();
         leaveFullScreen(false);
         page = null;
         pendingHtmlPage = null;
@@ -600,6 +623,13 @@ final class WebNode {
             }
             dropBlobs();
             state(Protocol.EVENT_LOAD_START, url, true);
+        }
+
+        /** Hears each change of the page's history: a whole page's, which its start and finish report too, and a history.pushState's or a fragment's, which nothing else does. */
+        @Override
+        public void doUpdateVisitedHistory(WebView web, String url, boolean isReload) {
+            // HTML the app loaded commits as a data: URL.
+            changed(web, url.startsWith("data:") ? told.url : url);
         }
 
         @Override
@@ -885,10 +915,78 @@ final class WebNode {
 
     /** Reports the page's state as kind and as a navigation state change. */
     private void state(int kind, String url, boolean loading) {
-        Navigation nav = new Navigation(url != null ? url : "", Objects.toString(view.getTitle(), ""),
-                loading, view.canGoBack(), view.canGoForward());
-        reporter.report(kind, "", nav);
-        reporter.report(Protocol.EVENT_NAVIGATION_STATE_CHANGE, "", nav);
+        told = navigation(url != null ? url : "", loading);
+        reporter.report(kind, "", told);
+        reporter.report(Protocol.EVENT_NAVIGATION_STATE_CHANGE, "", told);
+    }
+
+    private Navigation navigation(String url, boolean loading) {
+        String title = Objects.toString(view.getTitle(), "");
+        // WebView calls a page by its URL, with or without the scheme, until it has a title, which other engines leave empty.
+        if (!title.isEmpty() && (url.equals(title) || url.endsWith("://" + title) || url.endsWith("://" + title + "/"))) title = "";
+        return new Navigation(url, title, loading, view.canGoBack(), view.canGoForward());
+    }
+
+    /** Reports the page at url, whose title or history changed without a load of its own, unless that changes nothing the app was told. */
+    private void changed(WebView web, String url) {
+        if (destroyed || web != view || terminated || leaving != null || strays(url)) return;
+        Navigation now = navigation(url, told.loading);
+        if (now.url.equals(told.url) && now.title.equals(told.title) && now.canGoBack == told.canGoBack && now.canGoForward == told.canGoForward) return;
+        told = now;
+        reporter.report(Protocol.EVENT_NAVIGATION_STATE_CHANGE, "", now);
+    }
+
+    /** Says whether the app hears new-window requests. */
+    void opensWindows(boolean hears) {
+        if (hears == opensWindows) return;
+        opensWindows = hears;
+        if (view != null) view.getSettings().setSupportMultipleWindows(hears);
+    }
+
+    /** Answers a new-window request with a WebView that never shows: Android tells the URL only to the window's own WebView, which gives it to the app and is gone. */
+    private boolean createWindow(WebView web, boolean userGesture, Message answer) {
+        if (destroyed || web != view || !opensWindows) return false;
+        closePopup();
+        WebView window = new WebView(themed);
+        popup = window;
+        window.setWebViewClient(new WebViewClient() {
+            private boolean asked;
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView web, WebResourceRequest request) {
+                ask(request.getUrl().toString());
+                return true;
+            }
+
+            // WebView does not ask about every first URL, such as a form's POST.
+            @Override
+            public void onPageStarted(WebView web, String url, Bitmap favicon) {
+                if (!url.equals("about:blank")) ask(url);
+            }
+
+            private void ask(String url) {
+                if (asked || destroyed || popup != window) return;
+                asked = true;
+                window.stopLoading();
+                // Not from within its own callback.
+                ui.post(() -> {
+                    if (popup == window) closePopup();
+                });
+                if (navigable(url)) reporter.openWindow(url, userGesture);
+                else reportRefused(url);
+            }
+        });
+        ((WebView.WebViewTransport) answer.obj).setWebView(window);
+        answer.sendToTarget();
+        return true;
+    }
+
+    private void closePopup() {
+        WebView window = popup;
+        popup = null;
+        if (window == null) return;
+        window.setWebViewClient(new WebViewClient());
+        window.destroy();
     }
 
     /** Applies an ItemWeb's fields, in the order android.go writes them. */
@@ -1312,6 +1410,7 @@ final class WebNode {
         pendingDownloadNames = false;
         blobs.clear();
         undecided.clear();
+        closePopup();
         if (view == null) return;
         // Detach clients and interfaces before stopLoading so teardown never emits
         // late error, navigation, or render-process-gone callbacks.

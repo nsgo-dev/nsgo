@@ -2,7 +2,6 @@ package hlsl
 
 import (
 	"fmt"
-	"go/constant"
 	"strconv"
 	"strings"
 
@@ -84,7 +83,7 @@ func (w *pipeWriter) storageRef(e shaderir.Expr, env *blockEnv) (storageRef, boo
 		stride := r.typ.StorageStride()
 		idx := e.Exprs[1]
 		if idx.Type == shaderir.NumberExpr {
-			if i, exact := constant.Int64Val(idx.Const); exact {
+			if i, exact := idx.Const.Int64(); exact {
 				r.offset += int(i) * stride
 				return r, true
 			}
@@ -323,7 +322,7 @@ func (w *pipeWriter) emitStorageAssignExpr(indent string, lhs shaderir.Expr, rhs
 		elemRef.typ = shaderir.Type{Main: baseRef.typ.Scalar()}
 		idx := lhs.Exprs[1]
 		if idx.Type == shaderir.NumberExpr {
-			if i, exact := constant.Int64Val(idx.Const); exact {
+			if i, exact := idx.Const.Int64(); exact {
 				elemRef.offset += int(i) * 4
 				return []string{fmt.Sprintf("%s%s;", indent, w.storageStoreExpr(elemRef, rhsExpr))}, true
 			}

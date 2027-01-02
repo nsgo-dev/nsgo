@@ -15,14 +15,15 @@ func TestWebFindScript(t *testing.T) {
 		find driver.WebFind
 		want string
 	}{
-		{driver.WebFind{Text: "in"}, `(() => { return window.find("in", false, false, true, false, true); })()`},
-		{driver.WebFind{Text: "in", Backward: true}, `(() => { return window.find("in", false, true, true, false, true); })()`},
-		{driver.WebFind{Text: "inv"}, `(() => { const s = getSelection(); if (s && s.rangeCount) s.collapseToStart(); return window.find("inv", false, false, true, false, true); })()`},
-		{driver.WebFind{Text: "in", MatchCase: true, Backward: true}, `(() => { const s = getSelection(); if (s && s.rangeCount) s.collapseToEnd(); return window.find("in", true, true, true, false, true); })()`},
-		{driver.WebFind{Text: "\"); alert(\"\u2028</script>"}, `(() => { const s = getSelection(); if (s && s.rangeCount) s.collapseToStart(); return window.find("\"); alert(\"\u2028\u003c/script\u003e", false, false, true, false, true); })()`},
+		{driver.WebFind{Text: "in"}, `(() => { if (!window.find("in", false, false, true, false, true)) return false; `},
+		{driver.WebFind{Text: "in", Backward: true}, `(() => { if (!window.find("in", false, true, true, false, true)) return false; `},
+		{driver.WebFind{Text: "inv"}, `(() => { const s = getSelection(); if (s && s.rangeCount) s.collapseToStart(); if (!window.find("inv", false, false, true, false, true)) return false; `},
+		{driver.WebFind{Text: "in", MatchCase: true, Backward: true}, `(() => { const s = getSelection(); if (s && s.rangeCount) s.collapseToEnd(); if (!window.find("in", true, true, true, false, true)) return false; `},
+		{driver.WebFind{Text: "\"); alert(\"\u2028</script>"}, `(() => { const s = getSelection(); if (s && s.rangeCount) s.collapseToStart(); if (!window.find("\"); alert(\"\u2028\u003c/script\u003e", false, false, true, false, true)) return false; `},
 	} {
-		if got := webFindScript(c.find, last); got != c.want {
-			t.Errorf("%+v:\n got %s\nwant %s", c.find, got, c.want)
+		want := c.want + "try { " + driver.WebShowSelection + " } catch {} return true; })()"
+		if got := webFindScript(c.find, last); got != want {
+			t.Errorf("%+v:\n got %s\nwant %s", c.find, got, want)
 		}
 	}
 }

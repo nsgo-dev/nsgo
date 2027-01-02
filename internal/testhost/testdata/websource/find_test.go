@@ -1,6 +1,7 @@
 package websource_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -85,5 +86,64 @@ func TestFindInPage(t *testing.T) {
 	}
 	if got := find(core.WebFind{}); got.err != nil || got.found != (core.WebFindResult{}) {
 		t.Errorf("the end of the search answered %+v", got)
+	}
+}
+
+// TestFindShowsTheMatch finds texts outside the visible part of a page and of a box with a scroll bar of its own: each is in sight when the search answers, and a match that is in sight already moves nothing.
+func TestFindShowsTheMatch(t *testing.T) {
+	if nsgotest.Target() == "android" {
+		t.Skip("Android's web views find no text")
+	}
+	const far = `<div style="height:4000px"></div>`
+	app, page := startPage(t, core.WebHTML(`<!doctype html><meta name="viewport" content="width=device-width"><body><p>invoice</p><p>inventory</p>`+far+`<p>receipt</p>`+far+
+		`<div id="box" style="height:80px;overflow:auto">`+far+`<p>voucher</p>`+far+`</div>`+far+`</body>`, ""))
+	page.loaded(t, app, `"invoiceinventoryreceiptvoucher"`, false)
+	evaluate := func(script string) string {
+		t.Helper()
+		type reply struct {
+			json string
+			err  error
+		}
+		replies := make(chan reply, 1)
+		page.scope.Post(func() {
+			page.ref.Evaluate(script, func(json string, err error) { replies <- reply{json, err} })
+		})
+		app.WaitUntil(10*time.Second, func() bool { return len(replies) > 0 })
+		got := <-replies
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		return got.json
+	}
+	for _, step := range []struct {
+		text     string
+		backward bool
+		moves    bool
+	}{{"receipt", false, true}, {"voucher", false, true}, {"receipt", true, true}, {"invoice", true, true}, {"inventory", false, false}} {
+		before := evaluate(`scrollY`)
+		answers := make(chan error, 1)
+		page.scope.Post(func() {
+			page.ref.Find(core.WebFind{Text: step.text, Backward: step.backward}, func(found core.WebFindResult, err error) {
+				if err == nil && !found.Found {
+					err = errors.New("no match")
+				}
+				answers <- err
+			})
+		})
+		app.WaitUntil(10*time.Second, func() bool { return len(answers) > 0 })
+		if err := <-answers; err != nil {
+			t.Fatalf("%s: %v", step.text, err)
+		}
+		const inSight = `(() => {
+	const r = getSelection().getRangeAt(0).getBoundingClientRect(), box = document.getElementById("box")
+	const inside = (low, high) => r.height > 0 && r.top >= low - 1 && r.bottom <= high + 1
+	const b = box.getBoundingClientRect()
+	return getSelection() + " " + (inside(0, innerHeight) && (!box.contains(getSelection().anchorNode) || inside(b.top, b.bottom)))
+})()`
+		want := `"` + step.text + ` true"`
+		app.WaitUntil(10*time.Second, func() bool { return evaluate(inSight) == want })
+		if after := evaluate(`scrollY`); (after != before) != step.moves {
+			t.Errorf("%s: the page went from %s to %s", step.text, before, after)
+		}
 	}
 }

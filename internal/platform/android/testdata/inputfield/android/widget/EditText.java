@@ -164,6 +164,7 @@ public class EditText extends View {
     public void setTextLocale(java.util.Locale locale) { textLocale = locale; }
     public java.util.Locale getTextLocale() { return textLocale; }
     public void setCursorVisible(boolean visible) {}
+    public int getCurrentTextColor() { return 0xff000000; }
     private Drawable cursor = new Drawable();
     public void setTextCursorDrawable(Drawable drawable) { cursor = drawable; }
     public Drawable getTextCursorDrawable() { return cursor; }
@@ -242,6 +243,7 @@ public class EditText extends View {
 
     public boolean onKeyDown(int keyCode, KeyEvent event) { return false; }
     public boolean onKeyUp(int keyCode, KeyEvent event) { return false; }
+    public boolean onKeyShortcut(int keyCode, KeyEvent event) { return false; }
     public boolean onTextContextMenuItem(int id) {
         if (id == android.R.id.selectAll) {
             setSelection(0, getText().length());

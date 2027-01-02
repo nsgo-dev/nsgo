@@ -48,8 +48,8 @@ Vem desativado por padrão. O que ele pontilha depende da plataforma; o resto é
 | --- | --- | --- | --- |
 | Linux | Sim | Sim | Sim |
 | Plataformas da Apple | Sim | O sistema já faz | Sim |
-| Windows | Não | Não | Sim |
-| Web | Não | Depende do navegador | Sim |
+| Windows | Sim | Sim | Sim |
+| Web | Sim | Translúcidos (opacos dependem do navegador) | Sim |
 | Android, HarmonyOS, miniprogramas | Não | Não | Não |
 
 - Cores sólidas continuam exatas. Uma cor translúcida que um gradiente ou shader mantém constante pode alternar entre seus dois níveis mais próximos.

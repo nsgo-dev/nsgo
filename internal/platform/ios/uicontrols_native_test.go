@@ -1,4 +1,4 @@
-//go:build ios && nsgotest
+//go:build ios && !tvos && nsgotest
 
 package ios_test
 
@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/internal/platform/ios"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
@@ -74,6 +76,57 @@ func TestSystemButtonIsUIKits(t *testing.T) {
 	}
 }
 
+// TestSystemButtonDetails checks that UIKit's button shows the SF Symbol asked for and the icon in place of one the system does not know, that a large prominent one's title is semibold, and that a flush one ends where it does.
+func TestSystemButtonDetails(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		menu := func() []core.MenuItem { return []core.MenuItem{{Label: "main", OnSelect: func() {}}} }
+		return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(80), Gap: 20, AlignItems: core.AlignStart}, Children: []core.Node{
+			core.SystemButton{TestID: "symbol", Text: "Share", Icon: lucide.Share, Symbol: "square.and.arrow.up"},
+			core.SystemButton{TestID: "unknown", Text: "Share", Icon: lucide.Share, Symbol: "nsgo.no.such.symbol"},
+			core.SystemButton{TestID: "large", Text: "Build", Symbol: "hammer.fill", Size: "large", Variant: core.SystemButtonProminent},
+			core.SystemButton{TestID: "regular", Text: "Build", Variant: core.SystemButtonProminent},
+			core.SystemButton{TestID: "roomy", Text: "main", Variant: core.SystemButtonPlain, PopUp: true, Menu: menu},
+			core.SystemButton{TestID: "flush", Text: "main", Variant: core.SystemButtonPlain, PopUp: true, Menu: menu, FlushEnd: true},
+		}}
+	})
+	get := func(id string) ios.SystemControl {
+		c, _ := ios.SystemControlForTest(id)
+		return c
+	}
+	app.WaitUntil(5*time.Second, func() bool {
+		for _, id := range []string{"symbol", "unknown", "large", "regular", "roomy", "flush"} {
+			if c := get(id); c.FitWidth <= 0 || c.Width < c.FitWidth-1 || c.Width > c.FitWidth+1 {
+				return false
+			}
+		}
+		return true
+	})
+	for id, symbol := range map[string]bool{"symbol": true, "unknown": false, "large": true} {
+		if c := get(id); !c.Image || c.Symbol != symbol {
+			t.Errorf("%s: image %v, an SF Symbol %v, want %v", id, c.Image, c.Symbol, symbol)
+		}
+	}
+	if large, regular := get("large"), get("regular"); !large.Bold || large.Title != "Build" || regular.Bold {
+		t.Errorf("titles: large %q semibold %v, regular semibold %v", large.Title, large.Bold, regular.Bold)
+	}
+	small, plain := get("large").FontSize, get("regular").FontSize
+	ios.SetTextSizeForTest("UIContentSizeCategoryExtraExtraExtraLarge")
+	defer ios.SetTextSizeForTest("")
+	app.WaitUntil(5*time.Second, func() bool { return get("regular").FontSize > plain })
+	if large := get("large"); large.FontSize <= small || !large.Bold {
+		t.Errorf("with larger text the large title is %v points, semibold %v, from %v", large.FontSize, large.Bold, small)
+	}
+	ios.SetTextSizeForTest("")
+	app.WaitUntil(5*time.Second, func() bool { return get("regular").FontSize == plain })
+	roomy, flush := get("roomy"), get("flush")
+	if flush.InsetEnd != 0 || roomy.InsetEnd <= 0 || flush.InsetStart != roomy.InsetStart {
+		t.Errorf("insets: %v and %v flush, %v and %v else", flush.InsetStart, flush.InsetEnd, roomy.InsetStart, roomy.InsetEnd)
+	}
+	if got := roomy.Width - flush.Width; got < roomy.InsetEnd-1 || got > roomy.InsetEnd+1 {
+		t.Errorf("a flush button is %v narrower, want the %v of its inset", got, roomy.InsetEnd)
+	}
+}
+
 // TestSystemSegmentedAndProgressAreUIKits checks that core.SystemSegmented and core.SystemProgress are UIKit's controls and follow what the app says.
 func TestSystemSegmentedAndProgressAreUIKits(t *testing.T) {
 	var at *core.Signal[int]
@@ -114,7 +167,7 @@ func TestSystemSegmentedAndProgressAreUIKits(t *testing.T) {
 // TestHeaderSymbolsStandForSystemButtons checks that a header's symbols press the system's buttons they stand for, open their menus and are disabled with them.
 func TestHeaderSymbolsStandForSystemButtons(t *testing.T) {
 	var wrap, off *core.Signal[bool]
-	shares := 0
+	shares, choices := 0, 0
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		wrap, off = core.NewSignal(cx, false), core.NewSignal(cx, false)
 		return core.Stack{Style: core.Style{FlexGrow: 1}, Children: []core.Node{core.Screen{Title: "Log", TestID: "log",
@@ -122,13 +175,13 @@ func TestHeaderSymbolsStandForSystemButtons(t *testing.T) {
 				return []core.HeaderSymbol{{Name: "square.and.arrow.up", Label: "Share"}, {Name: "ellipsis", Label: "More"}}
 			}},
 			HeaderRight: core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
-				core.SystemButton{Text: "Share", Disabled: off.Get, OnPress: func() { shares++ }},
-				core.SystemButton{Text: "More", Menu: func() []core.MenuItem {
+				core.SystemButton{Text: "Share", TestID: "share", Disabled: off.Get, OnPress: func() { shares++ }},
+				core.SystemButton{Text: "More", TestID: "more", Menu: func() []core.MenuItem {
 					label := "Wrap"
 					if wrap.Get() {
 						label = "Unwrap"
 					}
-					return []core.MenuItem{{Label: label, OnSelect: func() {}}}
+					return []core.MenuItem{{Label: label, OnSelect: func() { choices++ }}}
 				}},
 			}}}}}
 	})
@@ -142,6 +195,60 @@ func TestHeaderSymbolsStandForSystemButtons(t *testing.T) {
 	app.WaitUntil(5*time.Second, shows(true, "Wrap"))
 	ios.PressHeaderSymbolForTest("log", 0)
 	app.WaitUntil(5*time.Second, func() bool { return shares == 1 })
+	// A test presses the system's button by the app's it stands for.
+	app.Press("id:share")
+	app.WaitUntil(5*time.Second, func() bool { return shares == 2 })
+	for want, choose := range []bool{false, true} {
+		app.Press("id:more")
+		app.WaitUntil(5*time.Second, func() bool { return slices.Contains(ios.ShownMenuLabelsForTest(), "Wrap") })
+		if choose {
+			app.ChoosePopup("Wrap")
+		} else {
+			app.ClosePopup()
+		}
+		app.WaitUntil(5*time.Second, func() bool { return len(ios.ShownMenuLabelsForTest()) == 0 })
+		if choices != want {
+			t.Fatalf("choosing = %v, got %d actions", choose, choices)
+		}
+	}
 	app.Post(func() { wrap.Set(true); off.Set(true) })
 	app.WaitUntil(5*time.Second, shows(false, "Unwrap"))
+}
+
+// TestHeaderButtonsStandAtTheMargin has the text of a system button at either edge of a header without glass leave no room before the bar's margin.
+func TestHeaderButtonsStandAtTheMargin(t *testing.T) { testHeaderButtons(t, false) }
+
+// TestHeaderButtonsKeepTheirRoomInGlass has them keep the room the bar's glass needs.
+func TestHeaderButtonsKeepTheirRoomInGlass(t *testing.T) { testHeaderButtons(t, true) }
+
+func testHeaderButtons(t *testing.T, glass bool) {
+	ios.SetBarGlassForTest(t, glass)
+	var before *core.Signal[bool]
+	na := startNav(t, func(cx *core.Scope, _ string, p *base.NavPage) {
+		before = core.NewSignal(cx, false)
+		button := func(id, text string) core.Node {
+			return core.SystemButton{TestID: id, Text: text, Variant: core.SystemButtonPlain}
+		}
+		p.HeaderLeft = core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
+			core.Show{When: before.Get, Then: func(*core.Scope) core.Node {
+				return core.View{Style: core.Style{Width: core.Pt(20), Height: core.Pt(20)}}
+			}},
+			button("start", "acme"),
+		}}
+		p.HeaderRight = core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{button("middle", "Sort"), button("end", "Edit")}}
+	})
+	insets := func(id string, start, end bool) {
+		t.Helper()
+		na.WaitUntil(5*time.Second, func() bool {
+			c, ok := ios.SystemControlForTest(id)
+			return ok && (c.InsetStart > 0) == start && (c.InsetEnd > 0) == end && c.Width > c.FitWidth-1 && c.Width < c.FitWidth+1
+		})
+	}
+	insets("start", glass, true)
+	insets("middle", true, true)
+	insets("end", true, glass)
+	na.do(func() { before.Set(true) })
+	insets("start", true, true)
+	na.do(func() { before.Set(false) })
+	insets("start", glass, true)
 }

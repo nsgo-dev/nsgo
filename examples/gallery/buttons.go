@@ -13,8 +13,8 @@ import (
 // form, with their props to set.
 
 // buttonVariants are the button's looks, each labeled by its name.
-var buttonVariants = options([]ui.ButtonVariant{ui.ButtonPrimary, ui.ButtonSecondary, ui.ButtonOutline, ui.ButtonGhost, ui.ButtonTinted, ui.ButtonDanger},
-	"Primary", "Secondary", "Outline", "Ghost", "Tinted", "Danger")
+var buttonVariants = options([]ui.ButtonVariant{ui.ButtonPrimary, ui.ButtonSecondary, ui.ButtonOutline, ui.ButtonGhost, ui.ButtonTinted, ui.ButtonDanger, ui.ButtonGhostTinted, ui.ButtonGhostDanger},
+	"Primary", "Secondary", "Outline", "Ghost", "Tinted", "Danger", "GhostTinted", "GhostDanger")
 
 func buttonCard(cx *core.Scope) core.Node {
 	selected, icon, iconOnly, disabled := core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false)
@@ -22,7 +22,7 @@ func buttonCard(cx *core.Scope) core.Node {
 	button := func(name string) ui.Button {
 		b := ui.Button{Text: name, Disabled: disabled.Get, Label: name, OnPress: func() {}}
 		if icon.Get() || iconOnly.Get() {
-			b.Icon = lucide.Send
+			b.Icon, b.Symbol = lucide.Send, "paperplane"
 		}
 		if iconOnly.Get() {
 			b.Text = ""
@@ -58,7 +58,7 @@ func iconButtonCard(cx *core.Scope) core.Node {
 	return Playground{Title: "IconButton", Adapt: adaptTouch | adaptSystem, UIOnly: true, Stage: func() core.Node {
 		var buttons []core.Node
 		for _, v := range []ui.IconButtonVariant{ui.IconButtonGhost, ui.IconButtonPrimary, ui.IconButtonRaised} {
-			buttons = append(buttons, ui.IconButton{Icon: lucide.Star, Label: tr.LibStarred(), Variant: v, Size: core.Points(size.Get()), Selected: selected.Get, Disabled: disabled.Get, OnPress: func() {}})
+			buttons = append(buttons, ui.IconButton{Icon: lucide.Star, Symbol: "star", Label: tr.LibStarred(), Variant: v, Size: core.Points(size.Get()), Selected: selected.Get, Disabled: disabled.Get, OnPress: func() {}})
 		}
 		return stageRow(buttons...)
 	}, Knobs: []core.Node{

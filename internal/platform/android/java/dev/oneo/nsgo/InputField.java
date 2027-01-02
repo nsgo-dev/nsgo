@@ -7,6 +7,7 @@ import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.DrawableWrapper;
 import android.os.Build;
 import android.text.Editable;
 import android.text.InputFilter;
@@ -74,6 +75,9 @@ final class InputField extends EditText {
          */
         default boolean passKey(KeyEvent event) { return false; }
 
+        /** Whether the input connection being made edits the field's text, which the one the device's keyboard gets in a test does not (TestInputGate). */
+        default boolean takesInput() { return true; }
+
         /** The caret is at (x, y), w by h, in points in the field's parent. */
         void caret(float x, float y, float w, float h);
 
@@ -85,6 +89,9 @@ final class InputField extends EditText {
 
         /** The user chose Cut, Copy or Select all from the touch edit menu. */
         void editAction(int action);
+
+        /** A hardware-keyboard field editing command on an input with ReportTextCommands. */
+        default void textCommand(String command) {}
 
         /**
          * The field's context menu, in place of the system's, at (x, y) in
@@ -125,6 +132,8 @@ final class InputField extends EditText {
     private final ColorStateList themeHint;
     private final int themeHighlight;
     private Drawable themeCursor;
+    /** What draws the caret from Android 10 on, in the look it has now: the editor keeps the first drawable it drew the caret with, whatever setTextCursorDrawable gives it later. */
+    private DrawableWrapper caret;
     private Drawable[] themeHandles;
     private int caretTint;
     private boolean inComposition;
@@ -143,6 +152,8 @@ final class InputField extends EditText {
     private int selStart = -1, selEnd = -1;
     /** core.PasteReport: a paste is only reported. */
     private boolean pasteReport;
+    /** InputConfig.ReportTextCommands: report hardware-keyboard field commands via EVENT_TEXT_COMMAND. */
+    private boolean reportTextCommands;
     /** The floating edit menu ItemEditMenu opened on this input, while open. */
     private ActionMode editMenu, toolbar;
     private float menuX, menuY, menuWidth, menuHeight, menuDensity;
@@ -272,6 +283,7 @@ final class InputField extends EditText {
     @Override
     public boolean onKeyDown(int code, KeyEvent event) {
         if (code == KeyEvent.KEYCODE_ENTER && listener.keyBinding(event)) return true;
+        if (dispatchTextCommand(code, event)) return true;
         // Hardware keys, and keys the keyboard sends as key events.
         int c = event.getUnicodeChar();
         if (code == KeyEvent.KEYCODE_DEL) key("Backspace");
@@ -294,11 +306,90 @@ final class InputField extends EditText {
     }
 
     @Override
+    public boolean onKeyShortcut(int code, KeyEvent event) {
+        if (dispatchTextCommand(code, event)) return true;
+        return super.onKeyShortcut(code, event);
+    }
+
+    private boolean dispatchTextCommand(int code, KeyEvent event) {
+        if (!reportTextCommands || disabled || composing() || event == null) return false;
+        boolean virtual = event.getDeviceId() == KeyCharacterMap.VIRTUAL_KEYBOARD;
+        String cmd = resolveTextCommand(code, event.getMetaState(), virtual);
+        if (cmd == null) return false;
+        if (listener != null) listener.textCommand(cmd);
+        return true;
+    }
+
+    /**
+     * Maps Android EditText's native hardware-keyboard navigation, deletion, and
+     * Select All key bindings (ArrowKeyMovementMethod, BaseKeyListener, and
+     * TextView.onKeyShortcut) to canonical Cocoa NSResponder selector names, or
+     * null when the key is not a native field editing command or comes from a
+     * virtual keyboard's unmodified Backspace.
+     */
+    static String resolveTextCommand(int code, int metaState, boolean virtualKeyboard) {
+        if ((metaState & KeyEvent.META_META_ON) != 0) return null;
+        boolean ctrl = (metaState & KeyEvent.META_CTRL_ON) != 0;
+        boolean alt = (metaState & KeyEvent.META_ALT_ON) != 0;
+        boolean shift = (metaState & KeyEvent.META_SHIFT_ON) != 0;
+        String base;
+        switch (code) {
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+                if (ctrl && alt) return null;
+                base = alt ? "moveToBeginningOfLine" : ctrl ? "moveWordLeft" : "moveLeft";
+                break;
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                if (ctrl && alt) return null;
+                base = alt ? "moveToEndOfLine" : ctrl ? "moveWordRight" : "moveRight";
+                break;
+            case KeyEvent.KEYCODE_DPAD_UP:
+                if (ctrl) return null;
+                base = alt ? "moveToBeginningOfDocument" : "moveUp";
+                break;
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+                if (ctrl) return null;
+                base = alt ? "moveToEndOfDocument" : "moveDown";
+                break;
+            case KeyEvent.KEYCODE_MOVE_HOME:
+                if (alt) return null;
+                base = ctrl ? "moveToBeginningOfDocument" : "moveToBeginningOfLine";
+                break;
+            case KeyEvent.KEYCODE_MOVE_END:
+                if (alt) return null;
+                base = ctrl ? "moveToEndOfDocument" : "moveToEndOfLine";
+                break;
+            case KeyEvent.KEYCODE_PAGE_UP:
+                if (ctrl || alt) return null;
+                base = "pageUp";
+                break;
+            case KeyEvent.KEYCODE_PAGE_DOWN:
+                if (ctrl || alt) return null;
+                base = "pageDown";
+                break;
+            case KeyEvent.KEYCODE_DEL:
+                if (ctrl && alt) return null;
+                if (alt) return shift ? null : "deleteToBeginningOfLine:";
+                if (ctrl) return shift ? null : "deleteWordBackward:";
+                return virtualKeyboard ? null : "deleteBackward:";
+            case KeyEvent.KEYCODE_FORWARD_DEL:
+                if (alt || shift) return null;
+                return ctrl ? "deleteWordForward:" : "deleteForward:";
+            case KeyEvent.KEYCODE_A:
+                return ctrl && !alt && !shift ? "selectAll:" : null;
+            default:
+                return null;
+        }
+        return shift ? base + "AndModifySelection:" : base + ":";
+    }
+
+    @Override
     public InputConnection onCreateInputConnection(EditorInfo info) {
         InputConnection connection = super.onCreateInputConnection(info);
         // TextView hides the action key of multiline inputs; one that submits
         // shows it, as React Native does.
         if (multiline && submit != NEWLINE) info.imeOptions &= ~EditorInfo.IME_FLAG_NO_ENTER_ACTION;
+        // The keyboard shows as ever, but edits a text of its own. It would end a composition it did not make, when it hears of it or connects anew, in the middle of a test's.
+        if (connection != null && !listener.takesInput()) return new BaseInputConnection(this, true);
         return connection == null ? null : new KeyConnection(connection);
     }
 
@@ -723,6 +814,7 @@ final class InputField extends EditText {
         int flags = in.readUnsignedByte();
         boolean noAutoCorrect = Protocol.flag(flags, 0), hideCaret = Protocol.flag(flags, 1);
         boolean hideIndicator = Protocol.flag(flags, 2);
+        reportTextCommands = Protocol.flag(flags, 3);
         String autofill = Protocol.readString(in);
         int placeholderColor = in.readInt(), caretColor = in.readInt();
         pasteReport = in.readUnsignedByte() == 1;
@@ -823,16 +915,7 @@ final class InputField extends EditText {
         if (placeholderColor != 0) setHintTextColor(Text.argb(placeholderColor));
         else setHintTextColor(themeHint);
         setCursorVisible(!hideCaret);
-        if (caretColor != caretTint && Build.VERSION.SDK_INT >= 29) {
-            if (caretTint == 0) themeCursor = getTextCursorDrawable();
-            caretTint = caretColor;
-            setTextCursorDrawable(caretColor == 0 ? themeCursor : new ColorDrawable(Text.argb(caretColor)) {
-                @Override
-                public int getIntrinsicWidth() {
-                    return Math.round(2 * density);
-                }
-            });
-        }
+        if (Build.VERSION.SDK_INT >= 29) tintCaret(caretColor, density);
         if (highlight != 0) {
             int c = Text.argb(highlight);
             setHighlightColor(c);
@@ -859,6 +942,33 @@ final class InputField extends EditText {
             InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
             if (imm != null) imm.restartInput(this);
         }
+    }
+
+    /** Draws the caret in color, 0 for the theme's own. */
+    private void tintCaret(int color, float density) {
+        if (caret == null) {
+            themeCursor = getTextCursorDrawable();
+            // Without a cursor drawable in the theme, the editor draws the caret in the text's color.
+            if (themeCursor == null && color == 0) return;
+            caret = new DrawableWrapper(themeCursor) {};
+            setTextCursorDrawable(caret);
+        }
+        if (color == caretTint) return;
+        caretTint = color;
+        Rect was = new Rect(), pad = new Rect(), at = caret.copyBounds();
+        caret.getPadding(was);
+        caret.setDrawable(color == 0 && themeCursor != null ? themeCursor : new ColorDrawable(color != 0 ? Text.argb(color) : getCurrentTextColor()) {
+            @Override
+            public int getIntrinsicWidth() {
+                return Math.round(2 * density);
+            }
+        });
+        if (at.isEmpty()) return;
+        // The editor places the caret only as it moves: the new look stands where the old one did, around it by its own padding.
+        caret.getPadding(pad);
+        int left = at.left + was.left - pad.left;
+        caret.setBounds(left, at.top + was.top - pad.top, left + caret.getIntrinsicWidth(), at.bottom - was.bottom + pad.bottom);
+        invalidate();
     }
 
     /** Tints the selection handles argb (SelectionColors.handle), 0 for the theme's own, where Android lets an app set them. */

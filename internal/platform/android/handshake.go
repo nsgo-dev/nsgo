@@ -105,6 +105,14 @@ const (
 	featSecureAlertInput uint64 = 1 << 44
 	// featImageSize marks a runtime that reads the size in points a canvas image declares, after the flags of DrawImage, DrawVertices and DrawAtlas when drawImageSized is set in them (CanvasNode.Player.scaleImage); without it the image's pixels and the density its name gives measure it.
 	featImageSize uint64 = 1 << 42
+	// featViewDragReply marks a runtime that reads extViewDragReply so DragEvent.ACTION_DROP reports whether an accepting target took the view drag (ViewDrag.java, viewdrag.go).
+	featViewDragReply uint64 = 1 << 45
+	// featDragFiles marks a runtime that reads ViewProps.DragFiles at the end of the view props and drags them out of the app, asks for files the app writes in msgDragFile and reads extDragFileReply (FileDrag.java, filedrag.go).
+	featDragFiles uint64 = 1 << 46
+	// featProcessServices marks a runtime that reads extNotificationCommand and every notification in extNotification, and reports the network in msgNetwork, with a view attached or without (ProcessServices.java, notifications.go); without it they go in batches and the environment, which need a view.
+	featProcessServices uint64 = 1 << 47
+	// featProcessRequests marks a runtime that reads extServiceItem for audio, sensors, speech, speaking, permissions, biometrics, pickers, saving, sharing, opening URLs/files, installs, overlay permission and auth sessions, and routes extDiscovery through ProcessServices without an attached view.
+	featProcessRequests uint64 = 1 << 48
 
 	supportedProtocolFeatures uint64 = featExtendedMessages |
 		featBulkTransfer |
@@ -150,7 +158,11 @@ const (
 		featRemovableStorage |
 		featShownText |
 		featSecureAlertInput |
-		featImageSize
+		featImageSize |
+		featViewDragReply |
+		featDragFiles |
+		featProcessServices |
+		featProcessRequests
 )
 
 // errIncompatibleProtocol wraps protocol version negotiation failures so callers
@@ -278,7 +290,7 @@ func negotiateHandshake(localVersion, localMinVersion uint32, localFeatures uint
 	features := localFeatures & req.Features
 	if negotiated < 2 {
 		// Legacy v1 protocol does not negotiate v2 extensions.
-		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation | featMaskImage | featModalBackPreview | featStyleShadow | featKeyframeFill | featSoundRegion | featGPUFrameDone | featClipPath | featGPUBindGroupSubresource | featSystemProxy | featAudioMicros | featTextLoupe | featCompositionDetail | featPopupAnchor | featLineBreak | featLayoutContinue | featItemMotion | featMenuIcons | featSelectionDetail | featSelectionActions | featRemovableStorage | featShownText | featSecureAlertInput | featImageSize
+		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation | featMaskImage | featModalBackPreview | featStyleShadow | featKeyframeFill | featSoundRegion | featGPUFrameDone | featClipPath | featGPUBindGroupSubresource | featSystemProxy | featAudioMicros | featTextLoupe | featCompositionDetail | featPopupAnchor | featLineBreak | featLayoutContinue | featItemMotion | featMenuIcons | featSelectionDetail | featSelectionActions | featRemovableStorage | featShownText | featSecureAlertInput | featImageSize | featViewDragReply | featDragFiles | featProcessServices | featProcessRequests
 	}
 	reply.Status = handshakeAccepted
 	reply.NegotiatedVersion = negotiated

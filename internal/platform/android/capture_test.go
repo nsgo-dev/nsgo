@@ -159,7 +159,7 @@ func TestWebSnapshotCapabilityGate(t *testing.T) {
 		}
 	}
 
-	if capWebSnapshotWidth == 0 || capWebSnapshotWidth&(capWebSnapshotWidth-1) != 0 || capWebSnapshotWidth&(capClipboardWriteResult|capAccessibilityCurrent|capTreeOrder|capCanvasTextLanguage) != 0 {
+	if capWebSnapshotWidth == 0 || capWebSnapshotWidth&(capWebSnapshotWidth-1) != 0 || capWebSnapshotWidth&(capClipboardWriteResult|capAccessibilityCurrent|capTreeOrder|capCanvasTextLanguage|capGoogleSignIn) != 0 {
 		t.Fatalf("capWebSnapshotWidth %d is not a free single bit of the eighth byte", capWebSnapshotWidth)
 	}
 	for _, c := range []struct {

@@ -176,9 +176,7 @@ func (w *window) stepKeyframe(v *view, a driver.KeyframeAnimation, elapsed time.
 // user turned animation effects off.
 func (w *window) scrollAnimated(v *view, offset driver.Point) {
 	if w.motionReduced() {
-		if w.scrollTo(v, offset) {
-			w.restScroll(v)
-		}
+		w.jumpTo(v, offset)
 		return
 	}
 	// Within the content, as an offset past it, such as an end the app does not know, would end the way there in a frame or two.
@@ -349,7 +347,12 @@ func (w *window) showAnimated() {
 			v.animated = &copy
 		}
 		w.opacityChanged(v, was)
-		w.invalidate(v, classifyAnimatedInvalidation(prev, vals, v.viewStyle().BackfaceHidden))
+		inv := classifyAnimatedInvalidation(prev, vals, v.viewStyle().BackfaceHidden)
+		if inv == invalidateDraw && !blurAnimatedContentChanged(prev, vals) {
+			w.redraw(v)
+		} else {
+			w.invalidate(v, inv)
+		}
 	})
 	if w.pickCoversStale {
 		w.syncPickCovers()
@@ -498,7 +501,11 @@ func (w *window) step(v *view, now time.Time, displayFrame bool) bool {
 				w.syncScrollContent(v)
 			}
 			inv, allocSelf := classifyStyleInvalidation(&prev, &t.to, false, false)
-			w.invalidate(v, inv)
+			if inv == invalidateDraw && !blurContentStyleChanged(&prev, &t.to) {
+				w.redraw(v)
+			} else {
+				w.invalidate(v, inv)
+			}
 			// The transition no longer keeps the keyframe out of the snapshot,
 			// which invalidate may not have noticed (invalidateNone).
 			w.keyframeChanged(v)
@@ -512,7 +519,11 @@ func (w *window) step(v *view, now time.Time, displayFrame bool) bool {
 			p := t.curve.At(float64(elapsed) / float64(t.duration))
 			t.shown = driver.MixStyles(t.from, t.to, p, t.props)
 			inv, allocSelf := classifyStyleInvalidation(&prev, &t.shown, false, false)
-			w.invalidate(v, inv)
+			if inv == invalidateDraw && !blurContentStyleChanged(&prev, &t.shown) {
+				w.redraw(v)
+			} else {
+				w.invalidate(v, inv)
+			}
 			if allocSelf {
 				if v.widget != 0 {
 					w.queueAllocate(v.widget)
@@ -530,9 +541,9 @@ func (w *window) step(v *view, now time.Time, displayFrame bool) bool {
 			if due {
 				switch w.keyframeDraw(v) {
 				case keyframeReallocate:
-					w.moved(v)
+					w.movedKeepBlur(v)
 				default:
-					w.changed(v)
+					w.redraw(v)
 				}
 				if a.Keyframes.MovesBounds() {
 					w.redrawCanvasesUnder(v)
@@ -564,6 +575,7 @@ func (w *window) step(v *view, now time.Time, displayFrame bool) bool {
 	if w.stepGlide(v, now) {
 		keep = true
 		if v.refreshing {
+			w.invalidateBlurCache(v)
 			gtkWidgetQueueDraw(v.widget)
 		}
 	}
@@ -656,6 +668,9 @@ func (w *window) tick(at time.Time, fromFrameClock bool) {
 		running = w.animatorWantsFrames()
 	}
 	w.showAnimated()
+	if w.stepPanelFrame(now) {
+		running = true
+	}
 	if w.stepLayout(now, fromFrameClock) {
 		running = true
 	}

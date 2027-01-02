@@ -33,8 +33,7 @@ type Environment struct {
 	// SafeArea is the part of each edge that system bars, notches and
 	// rounded corners cover.
 	SafeArea Edges
-	// TitleBar is what a hidden desktop title bar still covers: its
-	// height on top, its buttons on the left or right.
+	// TitleBar is what a hidden desktop title bar still covers: its height on top, its buttons on the left or right. In a window on an iPad it is only the width of the window's controls.
 	TitleBar Edges
 	// MenuButton is the frame of the menu and close buttons a mini game's host keeps over the screen (WeChat's and Douyin's capsule), in the surface's points; the zero Bounds where the host draws none, as on every other target. SafeArea leaves it out.
 	MenuButton Bounds
@@ -63,7 +62,9 @@ type Environment struct {
 	// covers; KeyboardDuration is how long it takes to move.
 	KeyboardHeight   Points
 	KeyboardDuration time.Duration
-	Dark             bool
+	// KeyboardScrollRoom says the platform adds what the keyboard covers to the end of the innermost vertical scroll view around the focused input, so the content behind the keyboard can be scrolled above it.
+	KeyboardScrollRoom bool
+	Dark               bool
 	// AccentColor is the system's accent color, or 0 where the platform reports none (core.Env.AccentColor).
 	AccentColor Color
 	// DynamicColors is the system's color scheme taken from the wallpaper, nil where the device has none (core.Env.DynamicColors).
@@ -144,7 +145,7 @@ type Environment struct {
 	CanQuickLook bool
 	// CanDockPanels says the backend can attach panels to a display's usable edge.
 	CanDockPanels bool
-	// PopupMaterials says a view with a backdrop blur and a BackdropMaterial in a popup shown past its window draws the system's material of what is behind the popup: macOS, Windows 11 or later, and Linux compositors that blur behind popups.
+	// PopupMaterials says a view with a backdrop blur and a BackdropMaterial in a popup shown past its window draws the system's material of what is behind the popup: macOS, Windows 11 or later while it draws transparency effects, and Linux compositors that blur behind popups.
 	PopupMaterials bool
 	// WindowCapabilities describes what desktop windows and panels the app opens can do on this platform and session, known from startup even in the app's own hidden surface or a tray icon's.
 	WindowCapabilities WindowCapabilities
@@ -166,6 +167,8 @@ type Environment struct {
 	WebViewCapabilities WebViewCapabilities
 	// SignInWithApple says ItemSignInWithApple and ItemAppleCredentialState reach Sign in with Apple here.
 	SignInWithApple bool
+	// SignInWithGoogle says ItemSignInWithGoogle reaches Google ID sign-in here (Android embedded hosts supplying Credential Manager + googleid or an NsgoGoogleSignInBridge).
+	SignInWithGoogle bool
 	// MiniProgramSignIn says ItemMiniProgramSignIn reaches the host login API.
 	MiniProgramSignIn bool
 	// MiniProgramAPIs are the host APIs package miniprogram reaches here, none outside mini programs and mini games.
@@ -261,6 +264,8 @@ type Environment struct {
 	CanReadFrontmostApp bool
 	// CanReadIdleTime says ItemIdleTime can answer the time since the user's last input in any app: on macOS, Windows, and Linux sessions under GNOME, under X11 with the XScreenSaver extension, or serving org.freedesktop.ScreenSaver's GetSessionIdleTime, as KDE Plasma does.
 	CanReadIdleTime bool
+	// CanWatchIdle says ItemWatchIdle hears the user go idle and return from the platform itself, where CanReadIdleTime is false: on Wayland compositors that offer ext-idle-notify-v1 and no idle time, such as sway and Hyprland.
+	CanWatchIdle bool
 	// CanWatchPointer says ItemWatchPointer can observe pointer events outside the app's windows: on macOS, Windows, and Linux under X11 (false on Wayland and Xwayland, where the protocol does not allow it).
 	CanWatchPointer bool
 	// CanStartDrag says ItemStartDrag can start an explicit desktop value drag session on this surface: on macOS and Linux (Windows pending OLE implementation; false off desktops, in simulated environments, and on non-windowed surfaces).
@@ -723,6 +728,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.PortalParent == other.PortalParent &&
 		e.KeyboardHeight == other.KeyboardHeight &&
 		e.KeyboardDuration == other.KeyboardDuration &&
+		e.KeyboardScrollRoom == other.KeyboardScrollRoom &&
 		e.Dark == other.Dark &&
 		e.AccentColor == other.AccentColor &&
 		sameDynamicColors(e.DynamicColors, other.DynamicColors) &&
@@ -773,6 +779,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.HasIsolatedWebDataStore == other.HasIsolatedWebDataStore &&
 		e.WebViewCapabilities == other.WebViewCapabilities &&
 		e.SignInWithApple == other.SignInWithApple &&
+		e.SignInWithGoogle == other.SignInWithGoogle &&
 		e.MiniProgramSignIn == other.MiniProgramSignIn &&
 		e.MiniProgramAPIs == other.MiniProgramAPIs &&
 		e.Purchases == other.Purchases &&
@@ -822,6 +829,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.FrontmostApp == other.FrontmostApp &&
 		e.CanReadFrontmostApp == other.CanReadFrontmostApp &&
 		e.CanReadIdleTime == other.CanReadIdleTime &&
+		e.CanWatchIdle == other.CanWatchIdle &&
 		e.CanWatchPointer == other.CanWatchPointer &&
 		e.CanStartDrag == other.CanStartDrag &&
 		e.CustomCursor == other.CustomCursor &&

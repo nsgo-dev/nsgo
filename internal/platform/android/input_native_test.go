@@ -327,6 +327,28 @@ func composesInDetail(t *testing.T, multiline bool) {
 	}
 }
 
+// The device's keyboard connects to a field a press focuses, and leaves what the test composes there alone when it connects anew, as the changed Return key has it do.
+func TestIMEComposingInAPressedField(t *testing.T) {
+	var submit *core.Signal[core.SubmitBehavior]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		submit = core.NewSignal(cx, core.SubmitBehaviorNewline)
+		text := core.NewSignal(cx, "")
+		return core.View{Style: core.Style{Padding: core.All(40), Gap: 10}, Children: []core.Node{
+			core.Input{TestID: "field", Multiline: true, SubmitBehaviorFunc: submit.Get, OnChange: text.Set, Style: core.Style{Width: core.Pt(240), Height: core.Pt(60)}},
+			core.Text{ContentFunc: func() string { return "Holds " + text.Get() }},
+		}}
+	})
+	app.Press("id:field")
+	app.Compose("id:field", "ni")
+	app.WaitFor("text:Holds ni", 2*time.Second)
+	app.Post(func() { submit.Set(core.SubmitBehaviorSubmit) })
+	app.Settle()
+	app.Compose("id:field", "nihao")
+	app.WaitFor("text:Holds nihao", 2*time.Second)
+	app.Commit("id:field", "你好")
+	app.WaitFor("text:Holds 你好", 2*time.Second)
+}
+
 // A held touch selects a word in a read-only field as in an editable one, no key changes it, and it keeps the selection once editable again.
 func TestIMEReadonlyInputSelectsByTouch(t *testing.T) {
 	var readonly *core.Signal[bool]

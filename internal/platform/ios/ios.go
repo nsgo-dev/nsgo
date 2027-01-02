@@ -82,6 +82,10 @@ type view struct {
 	menuHolder objc.ID
 	// menuOpen says the menu shows, morphed out of menuButton's glass, so v draws nothing around its content.
 	menuOpen bool
+	// menuShowing says menuButton's menu is open, from willDisplay until willEnd or forgetMenu reports EventMenuClosed.
+	menuShowing bool
+	// menuPressed says menuButton forwarded a touch-down to v's press state and has not yet ended it.
+	menuPressed bool
 	// menuShows counts the times the menu showed, so one closing says nothing of one that opened since.
 	menuShows int
 	// decorFades has the restyle under way ease what v draws around its content in or out (setMenuOpen).
@@ -193,6 +197,7 @@ type view struct {
 	// split is the split that shows this box of a column in its own
 	// controllers rather than in the box's parent (split.go).
 	split       *splitView
+	table       *tableView
 	style       *driver.ViewStyle
 	animated    driver.AnimatedValues
 	bound       uint16
@@ -224,6 +229,8 @@ type surface struct {
 	// symbolScreens are the screens whose header has buttons of RightSymbols, and symbolTargetsMoved that what those stand for may have changed (settleSymbols).
 	symbolScreens      map[*view]struct{}
 	symbolTargetsMoved bool
+	// headersMoved are the header views whose buttons flushHeaders looks at.
+	headersMoved map[*view]struct{}
 	// commitPool drains Objective-C autoreleased objects created on the engine
 	// goroutine during each commit (BeginCommit/EndCommit).
 	commitPool     apple.CommitPool
@@ -239,7 +246,10 @@ type surface struct {
 
 	batch          uint64 // batches applied
 	inBatch        bool
+	applying       bool
+	reapply        bool
 	batchAnnounced map[string]bool
+	batchFocused   map[driver.NodeID]bool
 	devGeometry    driver.GeometryObserver
 	// hinge is the latest a UIHingeInteraction reported (watchHinge).
 	hinge hingeReading
@@ -312,6 +322,7 @@ type surface struct {
 	// resizedScrolls are checked after the current batch or animation step;
 	// scrollFollows are scroll views finishing a deferred ItemScrollTo across a shrinking layout motion.
 	resizedScrolls []*view
+	tables         []*tableView // those the batch touched (settleTables)
 	scrollFollows  map[*view]bool
 	// dragHandoff and handoffGlide coordinate horizontal drags past a nested
 	// scroll view's edge into an enclosing horizontal scroll view (scrollhandoff.go).
@@ -321,7 +332,20 @@ type surface struct {
 	keyboardState keyboardState
 	// keyboardScroll is the scroll view keeping the focused input clear
 	// of the keyboard (keyboard.go).
-	keyboardScroll   *view
+	keyboardScroll *view
+	// rootResized says the core laid out for a new size since keepFocusedClear last measured.
+	rootResized bool
+	// keyboardAhead says the last keyboard frame was for a size the window has yet to take.
+	keyboardAhead bool
+	// keyboardPlace is where the surface was on the screen as keyboardState was last read.
+	keyboardPlace apple.CGRect
+	// keyboardTurn is the turn the surface is in, and keyboardTurns counts them.
+	keyboardTurn  keyboardTurn
+	keyboardTurns int
+	// keyboardHeld says a tap that puts the keyboard away is being delivered, and keyboardNotes what the keyboard reported meanwhile (holdKeyboard).
+	keyboardHeld     bool
+	keyboardNotes    []keyboardNote
+	turned           turnedScroll
 	keyboardDuration time.Duration
 	// keyboardStart is when the keyboard last started to move, on clock.
 	keyboardStart time.Duration
@@ -584,6 +608,12 @@ func loadUIKit() {
 			apple.Super(self, cmd, animated)
 			self.Send(selBecomeFirst)
 		}},
+		{Cmd: sel("viewWillTransitionToSize:withTransitionCoordinator:"), Fn: func(self objc.ID, cmd objc.SEL, size apple.CGSize, coordinator objc.ID) {
+			if s := controllerSurface(self); s != nil && s.controller == self {
+				s.turnKeyboard(size, coordinator)
+			}
+			apple.Super(self, cmd, size, coordinator)
+		}},
 		{Cmd: sel("pressesBegan:withEvent:"), Fn: pressesBegan},
 		{Cmd: sel("pressesEnded:withEvent:"), Fn: pressesEnded},
 		{Cmd: sel("pressesCancelled:withEvent:"), Fn: pressesEnded},
@@ -609,14 +639,13 @@ func loadUIKit() {
 		append(append(scrollMethods(), behaviorMethods()...), objc.MethodDef{Cmd: sel("scrollViewDidScroll:"), Fn: scrolled}))
 	register("NsgoAppDelegate", apple.Class("UIResponder"),
 		[]*objc.Protocol{objc.GetProtocol("UIApplicationDelegate")},
-		[]objc.MethodDef{{Cmd: sel("application:didFinishLaunchingWithOptions:"),
+		append(pushMethods(), []objc.MethodDef{{Cmd: sel("application:didFinishLaunchingWithOptions:"),
 			Fn: func(self objc.ID, _ objc.SEL, application, options objc.ID) bool {
 				// Before it returns, so a press that launched the app is
 				// heard.
 				apple.WatchNotifications()
 				configureDownloads()
-				// BGTaskScheduler registers tasks only until launching ends.
-				apple.StartBackgroundRefresh(apple.BackgroundRefreshStorage{
+				storage := apple.BackgroundRefreshStorage{
 					DataDir: func() string {
 						var id, hostData string
 						if runner != nil {
@@ -639,7 +668,13 @@ func loadUIKit() {
 						}
 						return engine.OpenFileStorage(data)
 					},
-				})
+				}
+				// BGTaskScheduler registers tasks only until launching ends.
+				apple.StartBackgroundRefresh(storage)
+				// tvOS shows no notifications.
+				if declaresPush() && !onTV() {
+					connectPush(storage)
+				}
 				if !onTV() {
 					apple.StartSearchIndex()
 					startAppShortcuts()
@@ -675,7 +710,7 @@ func loadUIKit() {
 				}
 			}},
 			{Cmd: sel("buildMenuWithBuilder:"), Fn: buildKeyMenus},
-		})
+		}...))
 	// The SDK requires the scene life cycle; Info.plist names this class.
 	register("NsgoSceneDelegate", apple.Class("UIResponder"),
 		[]*objc.Protocol{objc.GetProtocol("UIWindowSceneDelegate")},
@@ -1424,6 +1459,7 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 			Bottom: driver.Points(in.Bottom), Left: driver.Points(in.Left)},
 		KeyboardHeight:            s.keyboardState.height(),
 		KeyboardDuration:          s.keyboardDuration,
+		KeyboardScrollRoom:        !isTV,
 		Dark:                      objc.Send[int](traits, sel("userInterfaceStyle")) == dark,
 		AccentColor:               tintAccent(s.native, traits),
 		FontScale:                 float32(objc.Send[float64](body, sel("pointSize")) / 17),
@@ -1476,6 +1512,9 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 	env.OtherAudioPlaying = otherAudio
 	env.CanUseGameServices = gameOK
 	env.HeaderHeight, env.LargeHeaderHeight = s.headers[0], s.headers[1]
+	if idiom == driver.IdiomTablet {
+		env.TitleBar = coveredByControls(s.native)
+	}
 	return env
 }
 
@@ -2003,16 +2042,22 @@ func (s *surface) apply(b *driver.MountBatch) {
 	defer func() { s.devGeometry.End(); s.reportGeometry() }()
 	s.inBatch = true
 	clear(s.batchAnnounced)
+	clear(s.batchFocused)
 	defer func() {
 		s.inBatch = false
 		clear(s.batchAnnounced)
+		clear(s.batchFocused)
 	}()
 	defer func() {
 		// The splits this batch makes too.
 		if len(s.splits) > 0 {
 			s.settleSplits()
 		}
+		if len(s.tables) > 0 {
+			s.settleTables()
+		}
 		s.settleSymbols()
+		s.flushHeaders()
 	}()
 	type activeChange struct {
 		v    *view
@@ -2050,7 +2095,11 @@ func (s *surface) apply(b *driver.MountBatch) {
 			for len(s.views) <= int(it.ID) {
 				s.views = append(s.views, nil)
 			}
-			s.views[it.ID] = s.create(it.View, it.ID)
+			if nh := natives.Load(); it.Value == driver.TableComponent && nh != nil {
+				s.views[it.ID] = s.createWith(it.View, it.ID, nh.newTable)
+			} else {
+				s.views[it.ID] = s.create(it.View, it.ID)
+			}
 			continue
 		case driver.ItemPictureInPictureCommand:
 			if it.Count == driver.PictureInPictureRestored {
@@ -2289,8 +2338,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemQuit, driver.ItemPopupMenu:
-			// iOS has no toasts, apps do not quit themselves, and the core
-			// shows phones no native menus.
+			// Apps do not quit themselves, and UIKit opens no menu at a point: a view's own is ItemViewMenu.
 			continue
 		case driver.ItemImageInfo:
 			if handle, ok := imageSizes.Get(); ok {
@@ -2381,7 +2429,11 @@ func (s *surface) apply(b *driver.MountBatch) {
 				old.kids = slices.DeleteFunc(old.kids, func(c *view) bool { return c == v })
 				v.up = nil
 			}
-			// The children keep up: a split gives its columns back to v as it closes, to fade out with it.
+			for _, c := range v.kids {
+				if c.up == v {
+					c.up = nil
+				}
+			}
 			v.kids = nil
 			delete(s.treeOrders, v)
 			s.delete(v, s.leaves(v.native) || s.vanish(v, it.Transition()))
@@ -2443,6 +2495,13 @@ func (s *surface) apply(b *driver.MountBatch) {
 				s.appear(v, it.Transition())
 				break
 			}
+			if t := parentView.table; t != nil {
+				// A row's view shows in its cell.
+				t.moved = true
+				s.touchTable(t)
+				s.appear(v, it.Transition())
+				break
+			}
 			parent := s.views[it.Parent].children()
 			var before *view
 			var next objc.ID
@@ -2488,6 +2547,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 				break
 			}
 			empty := v.empty()
+			if v.id == b.Root && v.framed && v.frame.Size != it.Frame.Size {
+				s.rootResized = true
+			}
 			s.setFrame(v, it)
 			if v.bar != nil {
 				s.layoutBar(v)
@@ -2497,6 +2559,8 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			if v.header != nil && v.empty() != empty {
 				s.headerSized(v)
+			} else if v.header != nil {
+				s.headerMoved(v)
 			}
 		case driver.ItemScreen:
 			s.configureScreen(v, it.Screen())
@@ -2624,6 +2688,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 				v.scrollInputTo(it.Point, it.Animated)
 				break
 			}
+			s.turned.scrolled(v)
 			start, end := scrollLimits(v.native)
 			var to apple.CGPoint
 			flushedPrior := false
@@ -2647,6 +2712,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			at := objc.Send[apple.CGPoint](v.native, selContentOffset)
 			v.native.Send(sel("setContentOffset:animated:"), to, it.Animated)
+			if !it.Animated && v.table != nil {
+				to = v.table.land(to, to.Y > end.Y-1)
+			}
 			if !it.Animated && v.sc != nil {
 				v.sc.at = driver.Point{X: driver.Points(to.X), Y: driver.Points(to.Y)}
 				if to != at {
@@ -2657,11 +2725,13 @@ func (s *surface) apply(b *driver.MountBatch) {
 					}
 				}
 			}
-			if flushedPrior && to == at && v.sc != nil {
+			// UIKit says nothing where it is there already, as at an end asked past, and the core would take it to be where it asked.
+			if v.sc != nil && (flushedPrior && to == at || !it.Animated && objc.Send[apple.CGPoint](v.native, selContentOffset) == at) {
 				v.scrollEvent(driver.EventScroll)
 			}
 		case driver.ItemScrollBy:
 			if v.sc != nil {
+				s.turned.scrolled(v)
 				if !v.sc.follow.ScrollBy(it.Point) {
 					v.sc.applied++
 				}
@@ -2717,6 +2787,12 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemAccessibilityLabel:
 			v.setLabel(it.Value)
 		case driver.ItemAccessibilityFocus:
+			if it.Value == "" {
+				if s.batchFocused == nil {
+					s.batchFocused = make(map[driver.NodeID]bool)
+				}
+				s.batchFocused[it.ID] = true
+			}
 			v.focusAccessibilityNode(it.Value)
 		case driver.ItemText:
 			v.layout.Release()
@@ -2740,8 +2816,8 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemInputValue:
 			v.input.value(it.Value, it.Count)
 		case driver.ItemSelection:
-			if v.input != nil && v.input.fs.Select(it.Selection, it.Count) {
-				v.input.setSelection(it.Selection)
+			if v.input != nil {
+				v.input.selectItem(it.Selection, it.Count)
 			}
 		case driver.ItemInsertText:
 			if v.input != nil {
@@ -2752,12 +2828,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 				v.input.editCommand(driver.EditAction(it.Count))
 			}
 		case driver.ItemViewMenu:
-			if !onTV() {
-				if it.On {
-					v.setContextMenu(it.Menu())
-				} else {
-					v.setMenu(it.Menu())
-				}
+			if !it.On {
+				v.setMenu(it.Menu())
+			} else if !onTV() {
+				v.setContextMenu(it.Menu())
 			}
 		case driver.ItemCommitComposition:
 			if v.input != nil {
@@ -2843,6 +2917,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 		s.revisit()
 		s.applyAnimated()
 	})
+	s.clearResized()
 	s.followWindowBackdrop()
 	// Start image loads after stepMotions so animated views already have their
 	// placed bounds before decoding begins.
@@ -2922,19 +2997,26 @@ func (v *view) viewProps() *driver.ViewProps {
 }
 
 func (s *surface) create(kind driver.ViewKind, id driver.NodeID) *view {
+	return s.createWith(kind, id, nil)
+}
+
+// createWith makes the view of id, whose native view is native's when set.
+func (s *surface) createWith(kind driver.ViewKind, id driver.NodeID, native func(*view)) *view {
 	// A new view has the default style and no props or events: the core
 	// sends them only when they differ.
 	v := &view{surface: s, id: id, kind: kind, style: &driver.DefaultViewStyle,
 		drawn: &driver.DefaultViewStyle, props: &driver.ZeroViewProps, born: s.batch}
-	switch kind {
-	case driver.KindScroll:
+	switch {
+	case native != nil:
+		native(v)
+	case kind == driver.KindScroll:
 		v.native = objc.ID(classScroll).Send(selNew)
 		newScroll(v)
 		// It shows only what it scrolls to.
 		v.native.Send(sel("setClipsToBounds:"), true)
-	case driver.KindInput:
+	case kind == driver.KindInput:
 		v.newInput()
-	case driver.KindText:
+	case kind == driver.KindText:
 		v.native = objc.ID(apple.Msg(objc.ID(classText), selNew))
 	default:
 		v.native = objc.ID(apple.Msg(objc.ID(classView), selNew))
@@ -2999,6 +3081,10 @@ func (s *surface) delete(v *view, kept bool) {
 			}
 		}
 	}
+	if v.table != nil {
+		v.table.close()
+	}
+	forgetRowView(v)
 	if v.sheet != nil {
 		s.dismissSheet(v)
 		defer s.updateOrientations()
@@ -3093,6 +3179,7 @@ func (s *surface) delete(v *view, kept bool) {
 	delete(views, v.native)
 	if v.input != nil {
 		delete(views, v.input.field)
+		v.input.dropUndo()
 		// The ups of the keys held in a removed editor may never reach the surface.
 		clear(s.modHeld)
 	}
@@ -3191,7 +3278,65 @@ func keepDoubleTaps(window, event objc.ID) {
 	}
 }
 
-// ignoreHandledTaps keeps a touch that goes down on a pressable view or a text field from the double-tap interactions around it. From iOS 26 on UIKit puts one on navigation bars as well, and takes a single tap there as one on the status bar unless it lands in a UIControl. NSGo's views are none, so a press on a header's button scrolled the page to its top.
+// headerHandlesTouches reports whether view or an NSGo ancestor up to bar
+// handles its own touches, gestures, input, or menus.
+func headerHandlesTouches(view, bar objc.ID) bool {
+	for p := view; p != 0 && p != bar; p = p.Send(selSuperview) {
+		if v := views[p]; v != nil && headerViewHandlesTouches(
+			v.events,
+			v.viewProps().TouchResponder,
+			v.input != nil,
+			v.menuButton != 0,
+			v.contextInteraction != 0,
+			v.longPress != 0,
+		) {
+			return true
+		}
+	}
+	return false
+}
+
+// headerBarLongPress reports whether r is a UINavigationBar-owned
+// UILongPressGestureRecognizer (such as UIKit's 0.15 s accessibility HUD long
+// press in accessibility text sizes) competing with a touch on a custom header
+// view that handles its own interaction. System bar items (Back,
+// HeaderRightSymbols, HeaderRightSystemItem) are not inside NSGo views, so
+// headerHandlesTouches returns false and UIKit's accessibility HUD keeps
+// working for them.
+func headerBarLongPress(view, r objc.ID) bool {
+	if view == 0 || r == 0 {
+		return false
+	}
+	longPressClass := apple.Class("UILongPressGestureRecognizer")
+	navBarClass := apple.Class("UINavigationBar")
+	if longPressClass == 0 || navBarClass == 0 {
+		return false
+	}
+	isLongPress := objc.Send[bool](r, selIsKindOf, longPressClass)
+	if !isLongPress {
+		return false
+	}
+	bar := r.Send(selView)
+	ownerIsNavBar := bar != 0 && objc.Send[bool](bar, selIsKindOf, navBarClass)
+	if !ownerIsNavBar {
+		return false
+	}
+	ownerIsTarget := bar == view
+	if ownerIsTarget {
+		return false
+	}
+	return shouldIgnoreHeaderBarLongPress(isLongPress, ownerIsNavBar, ownerIsTarget, headerHandlesTouches(view, bar))
+}
+
+// ignoreHandledTaps keeps a touch that goes down on a pressable view or a text
+// field from the double-tap interactions around it, and keeps a touch on an
+// interactive custom header view from an enclosing UINavigationBar's long-press
+// recognizer (such as UIKit's accessibility HUD recognizer, which cancels
+// touches in the view after 0.15 s in accessibility text sizes). From iOS 26 on
+// UIKit puts a double-tap interaction on navigation bars as well, and takes a
+// single tap there as one on the status bar unless it lands in a UIControl.
+// NSGo's views are none, so a press on a header's button scrolled the page to
+// its top.
 func ignoreHandledTaps(event objc.ID) {
 	const touchBegan = 0 // UITouchPhaseBegan
 	if event == 0 || objc.Send[int](event, sel("type")) != eventTypeTouches {
@@ -3201,11 +3346,14 @@ func ignoreHandledTaps(event objc.ID) {
 		if objc.Send[int](t, sel("phase")) != touchBegan {
 			return
 		}
-		if under := t.Send(selView); !handlesTouches(under, 0) && !onInput(under, 0) {
-			return
-		}
+		under := t.Send(selView)
+		handled := handlesTouches(under, 0) || onInput(under, 0)
 		apple.ForEach(t.Send(sel("gestureRecognizers")), func(g objc.ID) {
-			if apple.GoString(g.Send(sel("name"))) == doubleTapRecognizer {
+			if handled && apple.GoString(g.Send(sel("name"))) == doubleTapRecognizer {
+				g.Send(sel("ignoreTouch:forEvent:"), t, event)
+				return
+			}
+			if headerBarLongPress(under, g) {
 				g.Send(sel("ignoreTouch:forEvent:"), t, event)
 			}
 		})
@@ -3216,6 +3364,10 @@ func ignoreHandledTaps(event objc.ID) {
 // ancestor.
 func touchesBegan(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 	v := views[self]
+	if v != nil && v.container == self {
+		apple.Super(self, cmd, touches, event)
+		return
+	}
 	if v != nil && !iosInputAllowed(v.surface.window, event) {
 		return
 	}
@@ -3266,7 +3418,7 @@ const longPressSlop = 10
 // drag is no long press of the view under where it began.
 func touchesMoved(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 	v := views[self]
-	if v == nil || !v.pressable() {
+	if v == nil || v.container == self || !v.pressable() {
 		apple.Super(self, cmd, touches, event)
 		return
 	}
@@ -3281,6 +3433,10 @@ func touchesMoved(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 
 func touchesCancelled(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 	v := views[self]
+	if v != nil && v.container == self {
+		apple.Super(self, cmd, touches, event)
+		return
+	}
 	if v != nil && !iosInputAllowed(v.surface.window, event) {
 		return
 	}
@@ -3295,6 +3451,10 @@ func touchesCancelled(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 
 func touchesEnded(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 	v := views[self]
+	if v != nil && v.container == self {
+		apple.Super(self, cmd, touches, event)
+		return
+	}
 	if v != nil && !iosInputAllowed(v.surface.window, event) {
 		return
 	}
@@ -3752,6 +3912,7 @@ func surfaceLayout(self objc.ID, cmd objc.SEL) {
 		s := v.surface
 		size := driver.Size{Width: driver.Points(b.Size.Width), Height: driver.Points(b.Size.Height)}
 		g := s.geometry(size)
+		s.keyboardAhead = false
 		keyboardChanged := s.reconcileKeyboardState(false)
 		env := publishedEnvironment(s.environmentLazy(), s.env, s.envSet)
 		if !s.envSet || !env.Equal(s.env) {
@@ -3789,32 +3950,50 @@ func surfaceApply(self objc.ID, _ objc.SEL, _ objc.ID) {
 }
 
 func (s *surface) applyQueued() {
+	if s.applying {
+		// A batch spun a nested run loop (for example UIKit's keyboard draining
+		// queued tasks inside textWillChange:/textDidChange:). Mount wakes
+		// once per drain, so the outer call drains what arrived.
+		s.reapply = true
+		return
+	}
+	s.applying = true
+	defer func() { s.applying = false }()
 	done := s.measuring(true)
 	eng := s.surfaceEngine()
 	var maxApplied uint64
-	commits := s.batches.DrainCommits()
-	for i, c := range commits {
-		b := c.Batch
-		if s.tree != 0 && !s.closed && !s.ending && s.native == 0 && !isWindowDestroyBatch(b) {
-			s.surfaceLost.Store(true)
-			for ; i < len(commits); i++ {
-				driver.ReleaseBatchDrawings(commits[i].Batch)
-			}
-			done()
-			if eng != nil {
-				eng.ReportSurfaceError(&engine.SurfaceFault{Surface: s.tree, Op: "mount", Err: errNativeSurfaceLost})
-			}
-			return
+	for {
+		commits := s.batches.DrainCommits()
+		if len(commits) == 0 {
+			break
 		}
-		if s.perf != nil && !b.Sent.IsZero() {
-			s.perf.RecordLatency(time.Since(b.Sent))
-		}
-		driver.Apply(b, s.apply)
-		if c.Seq > 0 {
-			maxApplied = max(maxApplied, c.Seq)
-			if eng != nil {
-				eng.MarkApplied(eng.SurfaceID(), c.Seq)
+		s.reapply = false
+		for i, c := range commits {
+			b := c.Batch
+			if s.tree != 0 && !s.closed && !s.ending && s.native == 0 && !isWindowDestroyBatch(b) {
+				s.surfaceLost.Store(true)
+				for ; i < len(commits); i++ {
+					driver.ReleaseBatchDrawings(commits[i].Batch)
+				}
+				done()
+				if eng != nil {
+					eng.ReportSurfaceError(&engine.SurfaceFault{Surface: s.tree, Op: "mount", Err: errNativeSurfaceLost})
+				}
+				return
 			}
+			if s.perf != nil && !b.Sent.IsZero() {
+				s.perf.RecordLatency(time.Since(b.Sent))
+			}
+			driver.Apply(b, s.apply)
+			if c.Seq > 0 {
+				maxApplied = max(maxApplied, c.Seq)
+				if eng != nil {
+					eng.MarkApplied(eng.SurfaceID(), c.Seq)
+				}
+			}
+		}
+		if s.ending || !s.reapply {
+			break
 		}
 	}
 	done()

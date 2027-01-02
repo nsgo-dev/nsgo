@@ -427,6 +427,12 @@ func (h *richEditHost) syncYOffset(forceNotify bool) {
 	h.suppressNotify--
 }
 
+// sendMessage takes Go pointers in either parameter. Keep them stable
+// across stack moves here, since comObject.call sees only the integers.
+// Otherwise EM_GETSCROLLPOS can write to the old stack and leave a zero
+// offset behind.
+//
+//go:uintptrescapes
 func (h *richEditHost) sendMessage(msg uint32, wParam, lParam uintptr) (uintptr, bool) {
 	if h == nil || h.ts2 == nil {
 		return 0, false

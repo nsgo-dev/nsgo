@@ -11,7 +11,7 @@ order: 55
 nsgo dev
 ```
 
-`dev` builds and opens the app, and rebuilds and restarts it each time you save. Within a session, the window keeps its place and navigation stacks keep their pages; `core.DevKeep` keeps other state across restarts.
+`dev` builds and opens the app, and rebuilds and restarts it each time you save. Within a session, the window keeps its size, full screen and, except on Wayland, its place, and navigation stacks keep their pages; `core.DevKeep` keeps other state across restarts.
 
 Run it elsewhere with `-target`, and pick a device with `-device`:
 
@@ -105,7 +105,7 @@ Pick fixtures, a language, light or dark, a size and a direction. Saving keeps y
 
 A failed build or a panic while rendering shows over the app, with buttons to copy it and build again. Command+R (Control+R elsewhere) rebuilds at any time.
 
-`nsgo check` vets the app, checks catalogs and warns on unknown static Tailwind classes; several paths before its flags (each a directory or a `dir/...` tree) are checked together when they share a module, and in turn otherwise. `-target all` vets every platform from a Mac, and `-format json` prints every error and warning as one JSON document on stdout (`version`, `ok`, `root`, `errors`, `warnings`, `diagnostics`) while keeping progress lines on stderr.
+`nsgo check` vets the app, checks catalogs, warns on unknown static Tailwind classes, and warns when code uses an unguarded NSGo API marked unsupported or partial on a target declared in `nsgo.yaml` (or passed to `-target`); guard intentional usages with Go build tags, runtime checks (such as `cx.Env().HasWebView()`, `desktop.IsAvailable(cx)`, `cx.Env().OS()`, `runtime.GOOS`, or `core.Show`), or a `// nsgo:allow-capability` comment. Several paths before its flags (each a directory or a `dir/...` tree) are checked together when they share a module, and in turn otherwise. `-target all` vets every platform from a Mac, and `-format json` prints every error and warning as one JSON document on stdout (`version`, `ok`, `root`, `errors`, `warnings`, `diagnostics`) while keeping progress lines on stderr.
 
 ### Logs
 

@@ -86,7 +86,25 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 		gtkSnapshotPop(snap)
 		pops++
 	}
-	pops += pushFilters(snap, e.Filters)
+	if w.canCacheBlur(v, e) {
+		w.snapshotBlurred(v, s, e, width, height, snap)
+	} else {
+		w.releaseBlurCache(v)
+		filterPops := pushFilters(snap, e.Filters)
+		w.snapshotViewBody(v, s, e, width, height, snap)
+		for range filterPops {
+			gtkSnapshotPop(snap)
+		}
+	}
+	for range pops {
+		gtkSnapshotPop(snap)
+	}
+}
+
+// snapshotViewBody draws v's shadows, backdrop, background, gradients, content,
+// children, scroll indicators, border and outline into snap, inside any filters.
+func (w *window) snapshotViewBody(v *view, s *driver.ViewStyle, e *driver.Effects, width, height float32, snap uintptr) {
+	bodyPops := 0
 	sh := newShape(s, width, height)
 	sh.scale = w.displayScale()
 	filled := s.Background&0xff != 0 || len(e.Gradients) > 0
@@ -98,7 +116,7 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 		shadow := gskShadow{rgba(s.ShadowColor), float32(s.ShadowOffset.X), float32(s.ShadowOffset.Y),
 			float32(s.ShadowRadius) * shadowBlurPerUnit}
 		gtkSnapshotPushShadow(snap, &shadow, 1)
-		pops++
+		bodyPops++
 	}
 	// A child that blends mixes with what its parent drew under it: a
 	// view with one draws into a snapshot of its own, which each blending
@@ -296,7 +314,7 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 			gskRenderNodeUnref(node)
 		}
 	}
-	for range pops {
+	for range bodyPops {
 		gtkSnapshotPop(snap)
 	}
 }

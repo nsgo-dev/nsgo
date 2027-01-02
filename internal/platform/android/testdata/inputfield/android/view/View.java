@@ -28,6 +28,7 @@ public class View {
     public View(Context context) { this.context = context; }
     public Context getContext() { return context; }
     public View getRootView() { return this; }
+    public void invalidate() {}
     public void getLocationOnScreen(int[] out) { out[0] = 0; out[1] = 0; }
     /** How many action modes and context menus the system opened, for checks. */
     public int systemMenus;

@@ -165,6 +165,7 @@ func (w *window) refreshChanged(v *view) {
 	case !on && v.offset.Y < top && !w.touching.Holds(v):
 		w.glideTo(v, top)
 	}
+	w.invalidateBlurCache(v)
 	gtkWidgetQueueDraw(v.widget)
 }
 

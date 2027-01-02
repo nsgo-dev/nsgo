@@ -278,6 +278,53 @@ func (cx *Scope) CanReadIdleTime() bool {
 	return cx.Env().canReadIdleTime.Get()
 }
 
+// CanWatchIdle is the core's part of desktop.CanWatchIdle, which apps use: whether the platform gives the idle time or says itself when the user goes idle, read tracked, false where the current owner's Access refuses AccessIdleTime. Asking logs no refusal.
+func (cx *Scope) CanWatchIdle() bool {
+	if cx.gate(serviceIdleTime, "") != nil {
+		return false
+	}
+	env := cx.Env()
+	// Both are read, so that either changing is seen.
+	canRead, canWatch := env.canReadIdleTime.Get(), env.canWatchIdle.Get()
+	return canRead || canWatch
+}
+
+// WatchIdle is the core's part of desktop.WatchIdle, which apps use: changed hears from the platform that the user made no input for threshold, and that they made one again, until stop runs, on any goroutine, or the current owner is disposed. ok is false, and changed never runs, where the platform does not say so itself or the current owner's Access refuses AccessIdleTime.
+func (cx *Scope) WatchIdle(threshold time.Duration, changed func(idle bool)) (stop func(), ok bool) {
+	owner := cx.current()
+	t := cx.rt.tree
+	if changed == nil || t == nil || !Untracked(cx, cx.Env().canWatchIdle.Get) || cx.denied(serviceIdleTime, "") {
+		return func() {}, false
+	}
+	t.alertID++
+	id := t.alertID
+	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemWatchIdle, Count: id, On: true, Time: max(threshold, 0)})
+	t.changed = true
+	if t.idleWatches == nil {
+		t.idleWatches = map[uint32]func(bool){}
+	}
+	t.idleWatches[id] = func(idle bool) { t.within(owner, func() { changed(idle) }) }
+	var cl *cleanup
+	end := func() {
+		if _, on := t.idleWatches[id]; !on {
+			return
+		}
+		delete(t.idleWatches, id)
+		cl.remove()
+		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemWatchIdle, Count: id})
+		t.changed = true
+	}
+	cl = owner.addCleanup(end)
+	return func() { owner.Post(end) }, true
+}
+
+// idleCrossed hands a crossing the platform reports to the watch it is for.
+func (t *Tree) idleCrossed(id uint32, idle bool) {
+	if changed := t.idleWatches[id]; changed != nil {
+		changed(idle)
+	}
+}
+
 // PointerEventKind is the core's part of desktop.PointerEventKind: what
 // happened to the pointer outside the app's windows.
 type PointerEventKind uint8
@@ -743,7 +790,7 @@ func sameMenu(a, b []driver.MenuEntry) bool {
 	for i := range a {
 		x, y := &a[i], &b[i]
 		if (x.ID == 0) != (y.ID == 0) || x.Label != y.Label || x.Subtitle != y.Subtitle || x.Symbol != y.Symbol || x.Shortcut != y.Shortcut || x.Role != y.Role ||
-			x.Disabled != y.Disabled || x.Checkable != y.Checkable || x.Checked != y.Checked || x.Radio != y.Radio ||
+			x.Disabled != y.Disabled || x.Destructive != y.Destructive || x.Checkable != y.Checkable || x.Checked != y.Checked || x.Radio != y.Radio ||
 			x.Separator != y.Separator || x.NotInText != y.NotInText || !x.Icon.Equal(y.Icon) || !sameMenu(x.Items, y.Items) {
 			return false
 		}
@@ -883,7 +930,7 @@ type popupMenu struct {
 	closed  func()
 }
 
-// PopupMenu is the core's part of desktop.PopupMenu and base.MenuButton, which apps use: macOS, Windows, Linux, Android and the web show it. A confined owner shows one only as Scope.Confine allows, else closed runs at once.
+// PopupMenu is the core's part of desktop.PopupMenu and base.MenuButton, which apps use: macOS, Windows, Linux, Android, HarmonyOS and the web show it. A confined owner shows one only as Scope.Confine allows, else closed runs at once.
 func (cx *Scope) PopupMenu(items []MenuItem, at Point, closed func()) {
 	cx.PopupMenuBelow(items, Bounds{Origin: at}, closed)
 }
@@ -932,28 +979,51 @@ func (t *Tree) popupClosed(id uint32, user bool) {
 	}
 }
 
-// viewMenu is what IOSViewProps.Menu or IOSViewProps.ContextMenu gives a view: the entries sent and its actions' IDs in Tree.viewMenuActions.
+// viewMenuClosed runs the OnMenuClose callback of view id's menu once it closed.
+func (t *Tree) viewMenuClosed(id NodeID) {
+	n := t.node(id)
+	if n == nil || n.viewMenu == nil || n.viewMenu.onClose == nil {
+		return
+	}
+	owner := n.owner
+	if owner.Disposed() {
+		owner = t.root
+	}
+	t.activated = owner
+	t.within(owner, n.viewMenu.onClose)
+}
+
+// viewMenu is what IOSViewProps.Menu or IOSViewProps.ContextMenu gives a view: the entries sent, its actions' IDs in Tree.viewMenuActions, and OnMenuClose for Menu.
 type viewMenu struct {
 	entries []driver.MenuEntry
 	ids     []uint32
 	dirty   bool
+	onClose func()
 }
 
-// bindViewMenu sends the items menu returns as n's own primary-tap menu (ItemViewMenu) on iOS, the only platform that opens one from a view. A confined owner's view has none, as Scope.Confine keeps a PopupMenu from it.
-func (t *Tree) bindViewMenu(cx *Scope, n *node, menu func() []MenuItem) {
-	t.bindViewMenuSlot(cx, n, false, menu)
+// bindViewMenu sends the items menu returns as n's own primary-tap menu (ItemViewMenu) on iOS and tvOS, the only platforms that open one from a view, and stores onClose for its dismissal. A confined owner's view has none, as Scope.Confine keeps a PopupMenu from it.
+func (t *Tree) bindViewMenu(cx *Scope, n *node, menu func() []MenuItem, onClose func()) {
+	t.bindViewMenuSlot(cx, n, false, menu, onClose)
 }
 
-// bindViewContextMenu sends the items menu returns as n's own context menu (ItemViewMenu with On == true, UIContextMenuInteraction) on iOS. A confined owner's view has none.
+// SystemContextMenuAvailable reports whether IOSViewProps.ContextMenu gives the views cx makes the system's menu: on iOS, not a watch or a TV, and not in a scope Scope.Confine confined.
+func SystemContextMenuAvailable(cx *Scope) bool {
+	return systemControlsOn(cx) && confinement(cx.current()) == nil
+}
+
+// bindViewContextMenu sends the items menu returns as n's own context menu (ItemViewMenu with On == true, UIContextMenuInteraction) on iOS. A confined owner's view has none, nor one on a watch or a TV, whose systems have no such menu.
 func (t *Tree) bindViewContextMenu(cx *Scope, n *node, menu func() []MenuItem) {
-	t.bindViewMenuSlot(cx, n, true, menu)
+	if !Untracked(cx, func() bool { return systemControlsOn(cx) }) {
+		return
+	}
+	t.bindViewMenuSlot(cx, n, true, menu, nil)
 }
 
-func (t *Tree) bindViewMenuSlot(cx *Scope, n *node, context bool, menu func() []MenuItem) {
+func (t *Tree) bindViewMenuSlot(cx *Scope, n *node, context bool, menu func() []MenuItem, onClose func()) {
 	if cx.Env().hostUntracked() != OSIOS || confinement(n.owner) != nil {
 		return
 	}
-	m := &viewMenu{}
+	m := &viewMenu{onClose: onClose}
 	if context {
 		n.ownExtra().contextMenu = m
 	} else {
@@ -966,10 +1036,14 @@ func (t *Tree) bindViewMenuSlot(cx *Scope, n *node, context bool, menu func() []
 		m.ids = m.ids[:0]
 	}
 	cx.renderEffect(func() {
-		items := menu()
-		forget()
 		actions := map[uint32]menuAction{}
-		entries := t.viewMenuEntries(items, n.owner, actions)
+		entries := t.viewMenuEntries(menu(), n.owner, actions)
+		if len(entries) > 0 && sameMenu(m.entries, entries) {
+			// Keeps its items' IDs, so the one on screen still runs what is chosen from it.
+			moveMenuActions(m.entries, entries, actions, t.viewMenuActions)
+			return
+		}
+		forget()
 		if len(entries) == 0 && len(m.entries) == 0 {
 			return
 		}

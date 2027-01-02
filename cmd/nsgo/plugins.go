@@ -227,21 +227,22 @@ func (p *project) callPlugin(ctx context.Context, pl *plugin, req toolplugin.Req
 	return &resp, nil
 }
 
-// pluginFiles writes files a plugin gave to .nsgo, adding each to into by its name in the package, zz_nsgo_<plugin>_<name>.
+// pluginFiles writes files a plugin gave to .nsgo, adding each to into by its name in the package, zz_nsgo_<plugin>-<hash>_<name>.
 func (p *project) pluginFiles(pl *plugin, files []toolplugin.File, into map[string]string) error {
+	given := map[string]bool{}
 	for _, f := range files {
 		if f.Name == "" || f.Name != filepath.Base(f.Name) || !strings.HasSuffix(f.Name, ".go") {
 			return fmt.Errorf("plugin %s: %q is not a Go file's name", pl.name, f.Name)
 		}
-		name := "zz_nsgo_" + pl.name + "_" + f.Name
-		if _, ok := into[name]; ok {
+		if given[f.Name] {
 			return fmt.Errorf("plugin %s: gave %s twice", pl.name, f.Name)
 		}
+		given[f.Name] = true
 		path, err := p.cacheFile(pl.name, "_"+f.Name, f.Content)
 		if err != nil {
 			return err
 		}
-		into[name] = path
+		into[overlayName(path)] = path
 	}
 	return nil
 }
@@ -314,11 +315,17 @@ type pluginTestFiles struct {
 	tests []string
 }
 
-// testOverlay is the -overlay flag adding the plugins' test files to the package, none without any.
-func (p *project) testOverlay(ctx context.Context) ([]string, error) {
-	files, _, err := p.pluginTests(ctx)
-	if err != nil || len(files) == 0 {
+// testOverlay is the -overlay flag adding the plugins' test files to the package, and the files of more, none without any.
+func (p *project) testOverlay(ctx context.Context, more map[string]string) ([]string, error) {
+	tests, _, err := p.pluginTests(ctx)
+	if err != nil {
 		return nil, err
+	}
+	files := map[string]string{}
+	maps.Copy(files, more)
+	maps.Copy(files, tests)
+	if len(files) == 0 {
+		return nil, nil
 	}
 	ov, err := p.overlay(files)
 	if err != nil {
