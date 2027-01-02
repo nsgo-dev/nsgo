@@ -240,7 +240,7 @@ updater.Find(cx, false, func(u updater.Update) {
 })
 ```
 
-- `Find` 傳 `true` 時像自動檢查一樣檢查，包括分階段推送。
+- `Find` 傳 `true` 時像自動檢查一樣檢查，包括分階段推送。它也會找到使用者在 NSGo 視窗裡略過的版本：不要再提示 `updater.Status(cx).Skipped`。
 - 每個版本的 `Notes` 是 App 顯示的語言的 Markdown，沒有則是預設說明。放在清單旁檔案裡的說明，在 `updater.LoadNotes(cx, r.Notes, func(markdown string, err error) {…})` 讀取前 `Markdown` 為空。可以用 `ui.TextView{Markdown: markdown}` 顯示。
 - `updater.Status(cx)` 追蹤下載（`Phase`、`Loaded`、`Total`），直到更新就緒（`PhaseReady`）。
 - `Install` 立即安裝並重新啟動。`InstallOnQuit` 在 Linux、Windows 和 macOS 上於應用程式結束時安裝；Android 的安裝程式會詢問使用者，所以在 Android 上用 `Install`。

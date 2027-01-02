@@ -239,7 +239,7 @@ updater.Find(cx, false, func(u updater.Update) {
 })
 ```
 
-- `Find` için `true`, aşamalı dağıtımlar dahil otomatik denetimler gibi denetler.
+- `Find` için `true`, aşamalı dağıtımlar dahil otomatik denetimler gibi denetler. Kullanıcının NSGo penceresinde atladığı sürümü de bulur: `updater.Status(cx).Skipped` için bildirim göstermeyin.
 - Her sürümün `Notes` alanı, uygulamanın gösterdiği dilde, yoksa varsayılan Markdown notlardır. Manifestin yanındaki bir dosyada tutulan notların `Markdown` alanı, `updater.LoadNotes(cx, r.Notes, func(markdown string, err error) {…})` onları okuyana dek boştur. Onları `ui.TextView{Markdown: markdown}` ile gösterin.
 - `updater.Status(cx)`, güncelleme hazır olana (`PhaseReady`) kadar indirmeyi (`Phase`, `Loaded`, `Total`) izler.
 - `Install` hemen kurar ve yeniden başlatır. `InstallOnQuit` Linux, Windows ve macOS'ta uygulama kapanırken kurar; Android'in yükleyicisi kullanıcıya sorar, orada `Install` kullanın.

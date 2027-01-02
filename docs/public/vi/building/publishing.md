@@ -239,7 +239,7 @@ updater.Find(cx, false, func(u updater.Update) {
 })
 ```
 
-- `true` cho `Find` kiểm tra như các lần kiểm tra tự động, gồm cả phát hành theo giai đoạn.
+- `true` cho `Find` kiểm tra như các lần kiểm tra tự động, gồm cả phát hành theo giai đoạn. Nó cũng tìm thấy phiên bản người dùng đã bỏ qua trong cửa sổ của NSGo: đừng thông báo về `updater.Status(cx).Skipped`.
 - `Notes` của mỗi bản phát hành là Markdown bằng ngôn ngữ ứng dụng hiển thị, nếu không thì là ghi chú mặc định. Ghi chú lưu trong tệp bên cạnh manifest có `Markdown` rỗng cho đến khi `updater.LoadNotes(cx, r.Notes, func(markdown string, err error) {…})` đọc chúng. Hiển thị bằng `ui.TextView{Markdown: markdown}`.
 - `updater.Status(cx)` theo dõi việc tải (`Phase`, `Loaded`, `Total`) cho đến khi bản cập nhật sẵn sàng (`PhaseReady`).
 - `Install` cài ngay và khởi động lại. `InstallOnQuit` cài khi ứng dụng thoát, trên Linux, Windows và macOS; trình cài đặt của Android hỏi người dùng, nên ở đó hãy dùng `Install`.

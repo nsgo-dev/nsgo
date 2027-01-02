@@ -251,7 +251,7 @@ updater.Find(cx, false, func(u updater.Update) {
 })
 ```
 
-- `Find`'s `true` checks as automatic checks do, phased rollouts included.
+- `Find`'s `true` checks as automatic checks do, phased rollouts included. It also finds a version the user skipped in NSGo's window: say nothing about `updater.Status(cx).Skipped`.
 - Each release's `Notes` are Markdown in the language the app shows, else the default ones. Notes kept in a file beside the manifest have an empty `Markdown` until `updater.LoadNotes(cx, r.Notes, func(markdown string, err error) {…})` reads them. Show them with `ui.TextView{Markdown: markdown}`.
 - `updater.Status(cx)` follows the download (`Phase`, `Loaded`, `Total`) until the update is ready (`PhaseReady`). `Download` fails with `updater.ErrGone` when every source answers 404 or 410, as when a newer release replaced the package: call `Find` again.
 - `Install` installs now and restarts. `InstallOnQuit` installs once the app quits, on Linux, Windows and macOS; Android's installer asks the user, so use `Install` there.

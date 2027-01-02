@@ -239,7 +239,7 @@ updater.Find(cx, false, func(u updater.Update) {
 })
 ```
 
-- `Find` に `true` を渡すと、段階的配信も含め自動確認と同じように確認します。
+- `Find` に `true` を渡すと、段階的配信も含め自動確認と同じように確認します。ユーザーが NSGo のウィンドウでスキップしたバージョンも見つかるので、`updater.Status(cx).Skipped` は知らせないでください。
 - 各リリースの `Notes` は、アプリが表示している言語の Markdown で、なければ既定のノートです。マニフェストの隣のファイルにあるノートは、`updater.LoadNotes(cx, r.Notes, func(markdown string, err error) {…})` が読むまで `Markdown` が空です。`ui.TextView{Markdown: markdown}` で表示できます。
 - `updater.Status(cx)` は更新の準備ができる（`PhaseReady`）までダウンロード（`Phase`、`Loaded`、`Total`）を追います。
 - `Install` はすぐにインストールして再起動します。`InstallOnQuit` は Linux、Windows、macOS でアプリの終了時にインストールします。Android ではインストーラがユーザーに確認するため `Install` を使います。

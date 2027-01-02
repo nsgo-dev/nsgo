@@ -239,7 +239,7 @@ updater.Find(cx, false, func(u updater.Update) {
 })
 ```
 
-- `true` pada `Find` memeriksa seperti pemeriksaan otomatis, termasuk peluncuran bertahap.
+- `true` pada `Find` memeriksa seperti pemeriksaan otomatis, termasuk peluncuran bertahap. Ini juga menemukan versi yang dilewati pengguna di jendela NSGo: jangan beri tahu tentang `updater.Status(cx).Skipped`.
 - `Notes` setiap rilis berupa Markdown dalam bahasa yang ditampilkan aplikasi, atau catatan bawaan. Catatan yang disimpan dalam file di sebelah manifes memiliki `Markdown` kosong sampai `updater.LoadNotes(cx, r.Notes, func(markdown string, err error) {…})` membacanya. Tampilkan dengan `ui.TextView{Markdown: markdown}`.
 - `updater.Status(cx)` mengikuti unduhan (`Phase`, `Loaded`, `Total`) sampai pembaruan siap (`PhaseReady`).
 - `Install` memasang sekarang dan memulai ulang. `InstallOnQuit` memasang saat aplikasi ditutup, di Linux, Windows, dan macOS; installer Android bertanya kepada pengguna, jadi pakai `Install` di sana.

@@ -239,7 +239,7 @@ updater.Find(cx, false, func(u updater.Update) {
 })
 ```
 
-- `true` pour `Find` vérifie comme les vérifications automatiques, déploiements progressifs compris.
+- `true` pour `Find` vérifie comme les vérifications automatiques, déploiements progressifs compris. Il trouve aussi une version que l’utilisateur a ignorée dans la fenêtre de NSGo : ne signalez pas `updater.Status(cx).Skipped`.
 - Les `Notes` de chaque version sont en Markdown dans la langue qu'affiche l'app, sinon celles par défaut. Les notes gardées dans un fichier à côté du manifeste ont un `Markdown` vide jusqu'à ce que `updater.LoadNotes(cx, r.Notes, func(markdown string, err error) {…})` les lise. Affichez-les avec `ui.TextView{Markdown: markdown}`.
 - `updater.Status(cx)` suit le téléchargement (`Phase`, `Loaded`, `Total`) jusqu’à ce que la mise à jour soit prête (`PhaseReady`).
 - `Install` installe tout de suite et redémarre. `InstallOnQuit` installe quand l’app quitte, sous Linux, Windows et macOS ; l’installeur d’Android demande à l’utilisateur, donc utilisez-y `Install`.
