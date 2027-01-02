@@ -99,7 +99,8 @@ const (
 	axContainerSemanticGroup uint8 = 4
 )
 
-const axNSNotFound = ^uint(0)
+// axNSNotFound is NSNotFound, which is NSIntegerMax, not NSUIntegerMax.
+const axNSNotFound = ^uint(0) >> 1
 
 func isDataTableContainerRole(r driver.Role) bool {
 	return r == driver.RoleTable || r == driver.RoleGrid || r == driver.RoleTreeGrid

@@ -1,6 +1,7 @@
 package ios
 
 import (
+	"math"
 	"slices"
 	"testing"
 
@@ -167,7 +168,7 @@ func TestDataTableContainerAndRanges(t *testing.T) {
 			t.Errorf("%s: dataTableContainerType = %d, want %d", tc.name, got, tc.want)
 		}
 	}
-	if loc, length := dataTableRange(0); loc != axNSNotFound || length != 0 {
+	if loc, length := dataTableRange(0); loc != math.MaxInt || length != 0 {
 		t.Errorf("dataTableRange(0) = (%d, %d), want (NSNotFound, 0)", loc, length)
 	}
 	if loc, length := dataTableRange(5); loc != 4 || length != 1 {
