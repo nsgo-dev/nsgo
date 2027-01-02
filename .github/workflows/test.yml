@@ -502,7 +502,8 @@ jobs:
         env:
           NSGO_FULL_MATRIX: ${{ needs.changes.outputs.web != 'false' && 'js,tags' || 'js' }}
           NSGO_FULL_MATRIX_ONLY: js
-        run: '"$NSGO" test ./cmd/nsgo ./cmd/nsgo/internal/wasmsplit -- -count=1 -timeout=25m'
+        # These mostly compile, which takes every processor for the first minutes: at the lowest priority, so that the browsers beside them draw and play on time.
+        run: 'nice -n 19 "$NSGO" test ./cmd/nsgo ./cmd/nsgo/internal/wasmsplit -- -count=1 -timeout=25m'
       - name: Test gallery on the target
         env:
           NSGO_WEB_TEST_POOL: '1'
