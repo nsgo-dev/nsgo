@@ -5890,10 +5890,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             case Protocol.ITEM_SCROLL_CONFIG: {
                 Scrolling.Config c = Scrolling.Config.read(in);
                 scroller(n, c.horizontal, c.zooms());
-                ((Scrolling.Scroller) n.scroller).configure(c);
-                if (n.view instanceof ScrollEdges) ((ScrollEdges) n.view).setEdges(c.edges);
+                // Before the view reports the offset its new inset gives it, which the header follows.
                 n.insetTop = c.insetTop;
                 n.headerInset = c.horizontal ? 0 : c.headerInset;
+                ((Scrolling.Scroller) n.scroller).configure(c);
+                if (n.view instanceof ScrollEdges) ((ScrollEdges) n.view).setEdges(c.edges);
                 n.scrollFading = c.hasFadingEdge();
                 if (n.sticky != null) pinSticky(n);
                 if (n.scroller != null) n.scroller.invalidate();
