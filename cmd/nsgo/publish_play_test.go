@@ -70,6 +70,40 @@ func TestPlayPublishCommitsTheRequestedTrack(t *testing.T) {
 	}
 }
 
+func TestPlayPublishDraftKeepsServingReleases(t *testing.T) {
+	const bundle = "example aab data"
+	const serving = `{"versionCodes":["18"],"status":"completed"},{"versionCodes":["19"],"status":"inProgress","userFraction":0.1}`
+	c := mockPlay(t, []playExchange{
+		{http.MethodPost, testPlayEdits, `{}`, `{"id":"edit1"}`, 0},
+		{http.MethodGet, testPlayProd, "", `{"track":"production","releases":[{"versionCodes":["20"],"status":"draft"},` + serving + `]}`, 0},
+		{http.MethodPost, testPlayUpload, bundle, `{"versionCode":21}`, 0},
+		{http.MethodPut, testPlayProd, `{"track":"production","releases":[` + serving + `,{"versionCodes":["21"],"status":"draft","name":"Next"}]}`, `{}`, 0},
+		{http.MethodPost, testPlayEdit + ":commit", "", `{"id":"edit1"}`, 0},
+	})
+	app := apk.BundleIdentity{Package: testPlayApp, VersionCode: 21}
+	res, _, err := uploadGooglePlayBundleResultWithTesters(t.Context(), c, app, strings.NewReader(bundle), int64(len(bundle)), playPublishOptions{track: "production", name: "Next", draft: true}, nil, playTrackTesters{})
+	if err != nil || res.Status != "draft" {
+		t.Fatalf("publish = %+v, %v; want a draft", res, err)
+	}
+}
+
+func TestPlayPublishNamesDraftForUnreleasedApps(t *testing.T) {
+	const bundle = "example aab data"
+	c := mockPlay(t, []playExchange{
+		{http.MethodPost, testPlayEdits, `{}`, `{"id":"edit1"}`, 0},
+		{http.MethodGet, testPlayTrack, "", `{"track":"internal"}`, 0},
+		{http.MethodPost, testPlayUpload, bundle, `{"versionCode":1}`, 0},
+		{http.MethodPut, testPlayTrack, `{"track":"internal","releases":[{"versionCodes":["1"],"status":"completed"}]}`, `{}`, 0},
+		{http.MethodPost, testPlayEdit + ":commit", "", `{"error":{"message":"Only releases with status draft may be created on draft app."}}`, http.StatusBadRequest},
+		{http.MethodDelete, testPlayEdit, "", "", http.StatusNoContent},
+	})
+	app := apk.BundleIdentity{Package: testPlayApp, VersionCode: 1}
+	err := uploadGooglePlayBundle(t.Context(), c, app, strings.NewReader(bundle), int64(len(bundle)), playPublishOptions{track: "internal"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "publish with -draft") {
+		t.Fatalf("publish = %v, want it to name -draft", err)
+	}
+}
+
 func TestPlayPublishDiscardsFailedEdits(t *testing.T) {
 	const bundle = "bundle"
 	const noReleases = `{"track":"internal"}`
@@ -1088,6 +1122,10 @@ func TestPlayPublishCommand(t *testing.T) {
 		{[]string{"-store", "play", "-track", "production", "-rollout", "0.1"}, "requires -target android or -store microsoft"},
 		{[]string{"-store", "play", "-version-code", "0"}, "version code must be a positive integer"},
 		{[]string{"-store", "appstore", "-changes-not-sent-for-review"}, "require Google Play"},
+		{[]string{"-target", "android", "-track", "internal", "-draft", "-rollout", "0.1", "missing.aab"}, "-draft cannot be combined with -rollout"},
+		{[]string{"-target", "android", "-track", "internal", "-draft", "-rollout-action", "halt"}, "apply only to bundle uploads"},
+		{[]string{"-target", "android", "-internal-sharing", "-draft", "missing.aab"}, "-internal-sharing cannot be combined"},
+		{[]string{"-store", "play", "-draft"}, "require -target android"},
 		{[]string{"-target", "ios", "-track", "internal"}, "unknown target"},
 		{nil, "name what to publish"},
 		{[]string{"-cert", "package.cert"}, "flag provided but not defined: -cert"},

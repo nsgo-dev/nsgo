@@ -102,6 +102,7 @@ nsgo publish -target android -track internal
 
 - Credentials come from `NSGO_PLAY_SERVICE_ACCOUNT`, a key file or its JSON, else Google's Application Default Credentials, such as Workload Identity Federation in CI.
 - `-track` is `internal`, `production` or a closed test.
+- `-draft` commits the release as a draft to start from Play Console, leaving what the track serves in place. Play accepts only drafts until the app's first release.
 - `-rollout 0.1` starts a staged rollout:
 
 ```sh

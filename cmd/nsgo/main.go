@@ -81,7 +81,7 @@
 //	                                                      upload a signed channel APK and release notes to Android stores outside Google Play
 //	nsgo publish -store steam [-target T,...] [-branch B] [-live] [-preview] [-dry-run] [-version V] [-output DIR] [-desc D] [dir]
 //	                                                      write SteamPipe VDFs and upload built Steam depots through steamcmd
-//	nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-symbols FILE|DIR] [-listings DIR] [-data-safety FILE] [-dry-run] [-json] [dir | bundle.aab]
+//	nsgo publish -target android -track TRACK [-draft | -rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-symbols FILE|DIR] [-listings DIR] [-data-safety FILE] [-dry-run] [-json] [dir | bundle.aab]
 //	                                                      upload an Android App Bundle and commit a Play track release (creating declared closed tracks and syncing testers)
 //	nsgo publish -target android -track TRACK -rollout-action increase|halt|resume|complete [-rollout FRACTION] [-dry-run] [-json] [dir]
 //	                                                      change a staged release without uploading
@@ -651,7 +651,7 @@ func usage() {
   nsgo publish agreements accept -id ID [-id ID ...] -confirm [-team ID] [-session FILE]
   nsgo publish appstore release [-platform P] [-version V] [-bundle-id ID] [-app-id ID] [-listings DIR] [dir]
   nsgo publish appstore phased-release status|enable|pause|resume|complete|disable [-platform P] [-version V] [-bundle-id ID] [-app-id ID] [-listings DIR] [dir]
-  nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-symbols FILE|DIR] [-listings DIR] [-data-safety FILE] [-dry-run] [-json] [dir | bundle.aab]
+  nsgo publish -target android -track TRACK [-draft | -rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-symbols FILE|DIR] [-listings DIR] [-data-safety FILE] [-dry-run] [-json] [dir | bundle.aab]
   nsgo publish -target android -track TRACK -rollout-action increase|halt|resume|complete [-rollout FRACTION] [-dry-run] [-json] [dir]
   nsgo publish -target android -internal-sharing [-json] [-dry-run] [dir | bundle.aab]
   nsgo publish preflight updates [-target TARGETS] [-output DIR] [-name NAME] [-id ID] [-version VERSION] [-build-number N] [-channel direct] [-installers] [-skip-installers SYSTEMS] [-release-channel NAME] [-phased-rollout INTERVAL] [-previous-build BUILD] [-manifest FILE] [-json] [dir]

@@ -530,6 +530,7 @@ func runStorePublish(ctx context.Context, args []string, stdout io.Writer) (int,
 	var rollout *float64
 	fs.StringVar(&o.track, "track", "", "the Google Play `track`: with -target android, the track to publish to or manage; with -store, the track to update release notes on (default: listing.yaml's google_play.track)")
 	fs.BoolVar(&play.internalSharing, "internal-sharing", false, "upload an Android App Bundle to Google Play Internal App Sharing without assigning a track")
+	fs.BoolVar(&play.draft, "draft", false, "commit the bundle as a draft Google Play release, the only kind Play accepts until the app's first release")
 	fs.Func("rollout", "staged rollout `fraction`, strictly between 0 and 1 (e.g. 0.1 for 10%); for -target android or -store microsoft", func(s string) error {
 		f, err := strconv.ParseFloat(s, 64)
 		if err == nil {
@@ -611,7 +612,7 @@ func runStorePublish(ctx context.Context, args []string, stdout io.Writer) (int,
 	case "":
 		if play != (playPublishOptions{}) {
 			return finishStorePublish(stdout, jsonOutput, "publish listings", nil,
-				usageError(errors.New("publish: -rollout-action, -release-name, -in-app-update-priority and -internal-sharing require -target android")))
+				usageError(errors.New("publish: -draft, -rollout-action, -release-name, -in-app-update-priority and -internal-sharing require -target android")))
 		}
 		o.rollout = rollout
 		out, err := publishWithContextResult(ctx, o, fs.Arg(0))

@@ -27,6 +27,7 @@ type playPublishOptions struct {
 	priority                                           *int
 	changesNotSentForReview                            bool
 	internalSharing                                    bool
+	draft                                              bool
 	jsonOut                                            bool
 	dryRun                                             bool
 	client                                             *googlePlayClient
@@ -37,8 +38,8 @@ func validPlayFraction(f float64) bool { return f > 0 && f < 1 }
 
 func (o playPublishOptions) validate() error {
 	if o.internalSharing {
-		if o.track != "" || o.action != "" || o.fraction != nil || o.priority != nil || o.name != "" || o.listings != "" || o.changesNotSentForReview {
-			return errors.New("publish: -internal-sharing cannot be combined with -track, rollout, release, -listings or -changes-not-sent-for-review flags")
+		if o.track != "" || o.action != "" || o.fraction != nil || o.priority != nil || o.name != "" || o.listings != "" || o.changesNotSentForReview || o.draft {
+			return errors.New("publish: -internal-sharing cannot be combined with -track, -draft, rollout, release, -listings or -changes-not-sent-for-review flags")
 		}
 		return nil
 	}
@@ -50,6 +51,9 @@ func (o playPublishOptions) validate() error {
 	}
 	if o.priority != nil && (*o.priority < 0 || *o.priority > 5) {
 		return usageError(errors.New("publish: -in-app-update-priority must be between 0 and 5"))
+	}
+	if o.draft && o.fraction != nil {
+		return usageError(errors.New("publish: -draft cannot be combined with -rollout; choose the rollout when releasing the draft"))
 	}
 	switch o.action {
 	case "":
@@ -65,8 +69,8 @@ func (o playPublishOptions) validate() error {
 	default:
 		return usageError(fmt.Errorf("publish: unknown -rollout-action %q; use increase, halt, resume or complete", o.action))
 	}
-	if o.listings != "" || o.name != "" || o.priority != nil || o.symbols != "" || o.dataSafety != "" {
-		return usageError(errors.New("publish: -listings, -release-name, -in-app-update-priority, -symbols and -data-safety apply only to bundle uploads"))
+	if o.listings != "" || o.name != "" || o.priority != nil || o.symbols != "" || o.dataSafety != "" || o.draft {
+		return usageError(errors.New("publish: -listings, -draft, -release-name, -in-app-update-priority, -symbols and -data-safety apply only to bundle uploads"))
 	}
 	return nil
 }
@@ -162,14 +166,10 @@ func publishPlayResult(ctx context.Context, o playPublishOptions, path string) (
 	if err != nil {
 		return nil, err
 	}
-	result := ""
-	switch {
-	case o.fraction != nil:
-		result = fmt.Sprintf(" (staged rollout at %g)", *o.fraction)
-	case isProductionTrack(o.track):
-		result = " (full rollout, 100%)"
+	done("committed %s version code %d to Google Play track %s%s", identity.Package, identity.VersionCode, o.track, playReleaseSummary(o))
+	if o.draft {
+		note("release the draft from Google Play Console > Test and release")
 	}
-	done("committed %s version code %d to Google Play track %s%s", identity.Package, identity.VersionCode, o.track, result)
 	if dataSafety != nil {
 		if _, err := syncGooglePlayDataSafety(ctx, client, identity.Package, dataSafety, project); err != nil {
 			return nil, err
@@ -204,6 +204,18 @@ func playPublishClient(ctx context.Context, client *googlePlayClient) (*googlePl
 		note("Google Play auth: %s", cred)
 	}
 	return client, nil
+}
+
+func playReleaseSummary(o playPublishOptions) string {
+	switch {
+	case o.draft:
+		return " (draft)"
+	case o.fraction != nil:
+		return fmt.Sprintf(" (staged rollout at %g)", *o.fraction)
+	case isProductionTrack(o.track):
+		return " (full rollout, 100%)"
+	}
+	return ""
 }
 
 func reportPlayReview(changesNotSentForReview bool) {
@@ -340,13 +352,18 @@ func uploadGooglePlayBundleResultWithTesters(ctx context.Context, c *googlePlayC
 		ReleaseNotes:        notes,
 		InAppUpdatePriority: o.priority,
 	}
-	if o.fraction != nil {
+	switch {
+	case o.draft:
+		release.Status = "draft"
+		// A draft serves nobody, so what the track serves now stays.
+		current.Releases = slices.DeleteFunc(current.Releases, func(r playRelease) bool { return r.Status == "draft" })
+	case o.fraction != nil:
 		release.Status = "inProgress"
 		release.UserFraction = o.fraction
 		// Keep only the completed release that serves everyone else; drafts and
 		// halted releases would otherwise be sent back with the new one.
 		current.Releases = slices.DeleteFunc(current.Releases, func(r playRelease) bool { return r.Status != "completed" })
-	} else {
+	default:
 		current.Releases = current.Releases[:0]
 	}
 	current.Releases = append(current.Releases, release)
@@ -361,6 +378,9 @@ func uploadGooglePlayBundleResultWithTesters(ctx context.Context, c *googlePlayC
 		}
 	}
 	if err := c.commitEdit(ctx, editPath, o.changesNotSentForReview); err != nil {
+		if response, ok := errors.AsType[*googlePlayError](err); ok && !o.draft && strings.Contains(response.Message, "draft app") {
+			err = fmt.Errorf("%w; the app has not been released yet, so publish with -draft", err)
+		}
 		return playPublishResult{}, playBundleUploadResult{}, err
 	}
 	var noteLocales []string

@@ -432,14 +432,7 @@ func writePlayJSON(w io.Writer, v any) error {
 }
 
 func reportPlayBundleDryRun(identity apk.BundleIdentity, path string, o playPublishOptions, cfg playBundleConfig) {
-	rollout := ""
-	switch {
-	case o.fraction != nil:
-		rollout = fmt.Sprintf(" (staged rollout at %g)", *o.fraction)
-	case isProductionTrack(o.track):
-		rollout = " (full rollout, 100%)"
-	}
-	done("dry run: would commit %s version code %d to Google Play track %s%s (%s)", identity.Package, identity.VersionCode, o.track, rollout, rel(path))
+	done("dry run: would commit %s version code %d to Google Play track %s%s (%s)", identity.Package, identity.VersionCode, o.track, playReleaseSummary(o), rel(path))
 	if len(cfg.notes) > 0 {
 		note("release notes: %d locale(s)", len(cfg.notes))
 	}
