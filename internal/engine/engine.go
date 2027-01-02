@@ -322,6 +322,9 @@ type Options struct {
 	OpenAsset func(context.Context, string) (driver.AssetFile, error)
 	// DataDir, CacheDir and LogsDir are the app's directories, made when the engine starts; "" where the target has none.
 	DataDir, CacheDir, LogsDir string
+	// CrashReports reads and acknowledges persistent crash reports on targets
+	// without a filesystem logs directory.
+	CrashReports driver.CrashReportStore
 	// ConfigDir is the app's configuration directory, made when the engine starts: AppConfigDir on Linux, DataDir elsewhere.
 	ConfigDir string
 	// UserDir answers core.Scope.UserDir; nil where the target has no folders of the user's. Desktops pass SystemUserDir.
@@ -988,6 +991,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		DataDir:                 opts.DataDir,
 		CacheDir:                opts.CacheDir,
 		LogsDir:                 opts.LogsDir,
+		CrashReports:            WrapCrashReportStore(opts.CrashReports),
 		ConfigDir:               opts.ConfigDir,
 		UserDir:                 opts.UserDir,
 		Host:                    opts.Host.Channel,

@@ -207,6 +207,10 @@ func (mg miniGamePlatform) checkSizes(z packageSizes) error {
 
 // minigameConfig is nsgo/config.js: what the runtime starts the game with.
 type minigameConfig struct {
+	ID         string          `json:"id,omitempty"`
+	Version    string          `json:"version,omitempty"`
+	Build      string          `json:"build,omitempty"`
+	Release    bool            `json:"release,omitzero"`
 	Platform   string          `json:"platform"`
 	Wasm       string          `json:"wasm"`
 	WasmChunks *miniWasmChunks `json:"wasmChunks,omitempty"`
@@ -235,7 +239,7 @@ type minigameLoader struct {
 const miniGameOpenData = "nsgo-open"
 
 // miniGameShared are the mini programs' runtime files a mini game runs too: runtime.js for its codecs, loaders and Go's global object, and what it requires.
-var miniGameShared = []string{"api.js", "canvases.js", "host.js", "pixels.js", "random.js", "runtime.js", "signin.js", "speak.js", "tree.js", "updates.js"}
+var miniGameShared = []string{"api.js", "canvases.js", "crashreport.js", "host.js", "pixels.js", "random.js", "runtime.js", "signin.js", "speak.js", "tree.js", "updates.js"}
 
 // writeMiniGame writes the runtime, module and project files for mg to dir, with the resources laid out into nsgo.yaml's subpackages, and returns that layout; gl is set for a module built with shaders. A project written before keeps its AppID, as a mini program's does.
 func writeMiniGame(p *project, mg miniGamePlatform, dir string, module []byte, gl bool) (resourceLayout, error) {
@@ -325,7 +329,7 @@ func writeMiniGameSubpackageEntry(root string) error {
 
 // writeMiniGameConfig writes nsgo/config.js, what the runtime starts the game with, after the module and the resources are laid out, as it holds their sizes.
 func writeMiniGameConfig(p *project, mg miniGamePlatform, dir string, layout resourceLayout, wasmChunks *miniWasmChunks, gl bool) error {
-	cfg := minigameConfig{Platform: mg.name, Wasm: miniprogramSubpackage + "/app.wasm.br", WasmChunks: wasmChunks, Subpackage: miniprogramSubpackage,
+	cfg := minigameConfig{ID: p.ID, Version: p.Version, Build: p.BundleVersion(), Release: p.Release, Platform: mg.name, Wasm: miniprogramSubpackage + "/app.wasm.br", WasmChunks: wasmChunks, Subpackage: miniprogramSubpackage,
 		ModuleBytes: dirSize(filepath.Join(dir, miniprogramSubpackage)), Subpackages: layout.subpackages, Assets: layout.assets, Env: map[string]string{}, WebGL: gl}
 	if cfg.Subpackages == nil {
 		cfg.Subpackages = []resourceSubpackage{}

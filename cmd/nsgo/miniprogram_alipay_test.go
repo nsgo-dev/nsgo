@@ -376,6 +376,13 @@ assert(
 			}})
 		case "./updates.js":
 			return rtVM.ToValue(map[string]any{"updateManager": func() any { return nil }})
+		case "./crashreport.js":
+			return rtVM.ToValue(map[string]any{
+				"newLaunchID":      func() string { return "test-launch" },
+				"createCrashStore": func() any { return nil },
+				"watchGo":          func() any { return nil },
+				"attachHost":       func() any { return func() {} },
+			})
 		case "./api.js":
 			return rtVM.ToValue(map[string]any{"globalOf": func() any { return nil }, "apiOf": func() any { return nil }})
 		case "./atlas.js":

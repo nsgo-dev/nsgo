@@ -24,6 +24,7 @@ const goExec = require('./wasm_exec.js')
 const config = require('./config.js')
 const { globalOf, apiOf } = require('./api.js')
 const { updateManager } = require('./updates.js')
+const crashreport = require('./crashreport.js')
 const drawAtlas = require('./atlas.js')
 const random = require('./random.js')
 
@@ -730,7 +731,21 @@ function start(page, host = mpHost()) {
   const g = goGlobal(host, bridge, generator)
   goExec(g, TextEncoder, TextDecoder, g.performance, g.crypto, { Instance: Object })
   const go = new g.Go()
-  go.env = Object.assign({}, config.env, { NSGO_WASM: 'nsgoWasm' })
+  const crashLaunch = crashreport.newLaunchID()
+  const crashStore =
+    config.release || config.crashReports === true
+      ? crashreport.createCrashStore(host.api, {
+          id: config.id,
+          version: config.version,
+          build: config.build,
+          platform: config.platform,
+          game: false,
+          launch: crashLaunch,
+        })
+      : null
+  const crashWatch = crashreport.watchGo(go, g, crashStore, TextDecoder)
+  const detachCrashHost = crashreport.attachHost(host, crashStore)
+  go.env = Object.assign({}, config.env, { NSGO_WASM: 'nsgoWasm', NSGO_CRASH_LAUNCH: crashLaunch })
   const preload = [config.subpackage].concat((config.subpackages || []).filter((s) => s.preload).map((s) => s.name))
   return random
     .seed(generator, host.random, host)
@@ -744,7 +759,16 @@ function start(page, host = mpHost()) {
       const instance = result.instance || result
       return initSplitChunks(config.wasmChunks, host, packages, go.importObject, instance).then((loader) => {
         chunkLoader = loader
-        go.run(instance).catch((err) => console.error('nsgo: the app stopped', err))
+        Promise.resolve()
+          .then(() => go.run(instance))
+          .catch((err) => {
+            if (!stopped && crashWatch) crashWatch.fail(err)
+            console.error('nsgo: the app stopped', err)
+          })
+          .finally(() => {
+            detachCrashHost()
+            if (!stopped && crashWatch) crashWatch.finish()
+          })
         return started
       })
     })
@@ -784,6 +808,7 @@ function start(page, host = mpHost()) {
         /** The card the page's onShareAppMessage answers. */
         shareMessage: () => bridge.host.shareMessage(),
         stop() {
+          detachCrashHost()
           speaker.close()
           if (typeof bridge.closeUpdates === 'function') bridge.closeUpdates()
           for (const unsub of unsubs.splice(0)) unsub()

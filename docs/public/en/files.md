@@ -135,7 +135,7 @@ if err != nil {
 
 ### Crash reports
 
-Release builds keep crash traces. `cx.CrashReports()` lists them on the next launch; `Open()` reads one and `Acknowledge()` deletes it.
+Release builds keep crash traces in `LogsDir()/crashes` on native targets and in bounded, isolated crash storage on the web (`localStorage`) and mini programs/mini games (host storage). `cx.CrashReports()` lists prior launches' reports on the next launch; `Open()` reads one and `Acknowledge()` deletes it.
 
 ## Disk space
 

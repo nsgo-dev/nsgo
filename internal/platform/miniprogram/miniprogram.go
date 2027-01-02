@@ -28,8 +28,8 @@ import (
 
 // Options configure the app.
 type Options struct {
-	// Name and Version identify the running app in update replies.
-	Name, Version string
+	// Name, Version and Build identify the running app in update replies and crash reports.
+	Name, Version, Build string
 	// Development and UpdateChannel retain explicitly disabled build policy.
 	Development   bool
 	UpdateChannel string

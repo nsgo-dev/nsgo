@@ -44,6 +44,7 @@ func Run(app engine.App, opts Options) {
 		Host:              engine.HostOptions{OnError: opts.OnError},
 		Updater:           updater,
 		Storage:           engine.NewStorage(&storage{api: s.api, prefix: "nsgo:" + id + ":"}),
+		CrashReports:      newCrashReportStore(s.api, id, crashLaunchFromEnv()),
 		Secrets:           s.secretsStore(),
 		ReadAsset:         reader.read,
 		ReadAssetProgress: reader.readProgress,
