@@ -37,6 +37,13 @@ import {
 } from './HostBridge';
 import { canInsertInput, clampInputText, decideInputPaste } from './InputLimits';
 import {
+  AccessibilityDocSpec,
+  AccessibilityRect,
+  parseAccessibilityDoc,
+  documentRangeBounds,
+  documentCharacterBounds
+} from './AccessibilityDocument';
+import {
   WebHeaderPair,
   WebConfigOp,
   WebLoadOp,
@@ -489,6 +496,9 @@ class VNode {
   // range so onWillInsert knows how many code units an edit replaces.
   curSelStart: number = 0;
   curSelEnd: number = 0;
+  // docRaw and doc hold a custom editor's AccessibilityDocument from op "doc".
+  docRaw: string = '';
+  doc: AccessibilityDocSpec | undefined = undefined;
   // A text field's content box in its frame: where its text goes, inside its padding and border.
   inX: number = 0;
   inY: number = 0;
@@ -1107,6 +1117,9 @@ class Tree {
         } else if (code === 'sel') {
           v.selStart = o[2] as number;
           v.selEnd = o[3] as number;
+        } else if (code === 'doc') {
+          v.docRaw = o[2] as string;
+          v.doc = parseAccessibilityDoc(v.docRaw);
         } else if (code === 'fo') {
           v.needFocus = true;
         } else if (code === 'bl') {
@@ -1156,6 +1169,9 @@ class Tree {
     const nowSelectable = !nowBlocked && (v.selectableMode === 1 || (v.selectableMode === 0 && nowInArea));
     if (v.kind === KIND_TEXT && v.selectable !== nowSelectable) {
       v.selectable = nowSelectable;
+      this.mark(v);
+    }
+    if (v.kind === KIND_INPUT && v.doc !== undefined) {
       this.mark(v);
     }
     for (let i = 0; i < v.children.length; i++) {
@@ -1233,11 +1249,23 @@ class Bridge {
     if (v === undefined || node === undefined) {
       return;
     }
-    v.value = value;
+    if (v.doc !== undefined) {
+      v.doc.t = value;
+    } else {
+      v.value = value;
+    }
     v.curSelStart = value.length;
     v.curSelEnd = value.length;
     host.renderer.shown.delete(id);
     host.renderer.input(v, node);
+  }
+
+  docBounds(id: number, start: number, end: number): string {
+    const host = this.host;
+    if (host === undefined) {
+      return '[]';
+    }
+    return JSON.stringify(host.renderer.documentRangeBounds(id, start, end));
   }
 
   device(): string {
@@ -2854,7 +2882,7 @@ struct Index {
         .javaScriptProxy({
           object: this.bridge,
           name: 'nsgoHarmony',
-          methodList: ['ready', 'submit', 'tick', 'idle', 'device', 'measure', 'perf', 'snapshot', 'scrollBy', 'typeInput', 'launch', 'sandbox', 'alert', 'popupmenu', 'backunhandled', 'clipread', 'clipset', 'clipimage', 'dismisskeyboard', 'announce', 'title', 'updatewidget', 'listdir', 'readfile', 'pickdirectories', 'imageinfo', 'openurl', 'pickimages', 'pickfiles', 'savefile', 'saved', 'openfile', 'takephoto', 'keepawake', 'releaseawake', 'bioavail', 'bioauth', 'permission', 'webcookies'],
+          methodList: ['ready', 'submit', 'tick', 'idle', 'device', 'measure', 'perf', 'snapshot', 'scrollBy', 'typeInput', 'docBounds', 'launch', 'sandbox', 'alert', 'popupmenu', 'backunhandled', 'clipread', 'clipset', 'clipimage', 'dismisskeyboard', 'announce', 'title', 'updatewidget', 'listdir', 'readfile', 'pickdirectories', 'imageinfo', 'openurl', 'pickimages', 'pickfiles', 'savefile', 'saved', 'openfile', 'takephoto', 'keepawake', 'releaseawake', 'bioavail', 'bioauth', 'permission', 'webcookies'],
           controller: this.controller
         })
         .onInterceptRequest((event) => {
@@ -4439,10 +4467,15 @@ struct WebView {
   }
 }
 
+// spanTextControllers tracks each mounted SpanTextView's TextController by
+// view ID so document range-bound queries can read its LayoutManager.
+const spanTextControllers: Map<number, TextController> = new Map();
+
 // The builders for the leaves typeNode cannot make: rich text (Span), an
 // image drawn from its bytes, and a canvas.
 @Builder function spanBuilder(v: VNode) {
   SpanTextView({
+    vid: v.id,
     runs: v.runs,
     textAlignment: v.align,
     maxLines: v.maxLines,
@@ -4472,6 +4505,7 @@ class SpanBackgroundFrame extends FrameCallback {
 // SpanTextView paints each native line's background band below the Text component (keeping selection and glyphs above it) and any custom decoration strokes (such as 45° DecorationZigzag polylines or combined underline + strikethrough) above it. Neither Canvas layer takes input or changes the text's layout.
 @Component
 struct SpanTextView {
+  @Prop vid: number = 0;
   @Prop @Watch('schedulePaint') runs: TextRun[] = [];
   @Prop @Watch('schedulePaint') textAlignment: number = 0;
   @Prop @Watch('schedulePaint') maxLines: number = 0;
@@ -4520,7 +4554,16 @@ struct SpanTextView {
     return maxExtra;
   }
 
+  aboutToAppear(): void {
+    if (this.vid > 0) {
+      spanTextControllers.set(this.vid, this.controller);
+    }
+  }
+
   aboutToDisappear(): void {
+    if (this.vid > 0 && spanTextControllers.get(this.vid) === this.controller) {
+      spanTextControllers.delete(this.vid);
+    }
     this.bgReady = false;
     this.fgReady = false;
   }
@@ -5364,6 +5407,14 @@ class Renderer {
   headerBuilders: Map<number, BuilderNode<[VNode]>> = new Map();
   // controllers are the text fields' TextInputControllers, which select.
   controllers: Map<number, TextInputController> = new Map();
+  // areaControllers are TextAreaControllers for inputs showing a custom editor's AccessibilityDocument.
+  areaControllers: Map<number, TextAreaController> = new Map();
+  // docInputs tracks which KIND_INPUT nodes are currently mounted as TextArea for AccessibilityDocument.
+  docInputs: Set<number> = new Set();
+  // docSelApplied remembers the last document selection pushed to a TextArea to suppress echo loops.
+  docSelApplied: Map<number, string> = new Map();
+  // textControllers holds TextControllers bound to plain KIND_TEXT nodes for document range-bound queries.
+  textControllers: Map<number, TextController> = new Map();
   // hints are the placeholders the text fields were given.
   hints: Map<number, string> = new Map();
   // shown is the text or value a node was last given, so a batch that did
@@ -5496,6 +5547,11 @@ class Renderer {
     this.headers.delete(id);
     this.headerBuilders.delete(id);
     this.controllers.delete(id);
+    this.areaControllers.delete(id);
+    this.docInputs.delete(id);
+    this.docSelApplied.delete(id);
+    this.textControllers.delete(id);
+    spanTextControllers.delete(id);
     this.hints.delete(id);
     this.shown.delete(id);
     this.scrollStates.delete(id);
@@ -5529,9 +5585,21 @@ class Renderer {
       if (v.runs.length > 0) {
         return this.leaf(v, KIND_TEXT);
       }
-      return typeNode.createNode(ui, 'Text');
+      const t = typeNode.createNode(ui, 'Text');
+      const tc = new TextController();
+      typeNode.bindController(t, tc, 'Text');
+      this.textControllers.set(v.id, tc);
+      return t;
     }
     if (v.kind === KIND_INPUT) {
+      if (v.doc !== undefined) {
+        const ta = typeNode.createNode(ui, 'TextArea');
+        const ac = new TextAreaController();
+        ta.initialize({ controller: ac });
+        this.areaControllers.set(v.id, ac);
+        this.docInputs.add(v.id);
+        return ta;
+      }
       const t = typeNode.createNode(ui, 'TextInput');
       const c = new TextInputController();
       t.initialize({ controller: c });
@@ -5675,6 +5743,13 @@ class Renderer {
     parent.removeChild(node);
     this.leaves.get(v.id)?.dispose();
     this.leaves.delete(v.id);
+    this.controllers.delete(v.id);
+    this.areaControllers.delete(v.id);
+    this.docInputs.delete(v.id);
+    this.docSelApplied.delete(v.id);
+    this.textControllers.delete(v.id);
+    spanTextControllers.delete(v.id);
+    this.hints.delete(v.id);
     this.shown.delete(v.id);
     this.styled.delete(v.id);
     const made = this.create(v);
@@ -5682,7 +5757,7 @@ class Renderer {
       return node;
     }
     this.nodes.set(v.id, made);
-    if (v.kind !== KIND_IMAGE) {
+    if (v.kind !== KIND_IMAGE && v.kind !== KIND_INPUT) {
       this.styled.set(v.id, Styled.fresh(v, made));
     }
     parent.insertChildAfter(made, before);
@@ -5692,6 +5767,8 @@ class Renderer {
   update(v: VNode, drawn: FrameNode, full: boolean = false): void {
     let node = drawn;
     if ((v.kind === KIND_TEXT || v.kind === KIND_IMAGE) && this.drawnByLeaf(v) !== this.leaves.has(v.id)) {
+      node = this.remake(v, node);
+    } else if (v.kind === KIND_INPUT && (v.doc !== undefined) !== this.docInputs.has(v.id)) {
       node = this.remake(v, node);
     }
     this.style(v, node);
@@ -5860,15 +5937,35 @@ class Renderer {
       a.node = node;
       this.styled.set(v.id, a);
     }
-    if (a.w !== v.w || a.h !== v.h) {
-      c.width(v.w).height(v.h);
-      a.w = v.w;
-      a.h = v.h;
+    // A custom editor's hidden sink with AccessibilityDocument uses its parent
+    // editor's box so HarmonyOS ScreenReader's highlight and layout cover the
+    // editor instead of a 1x1 sliver, while keeping touches passing through.
+    let effX = v.x;
+    let effY = v.y;
+    let effW = v.w;
+    let effH = v.h;
+    let effPointer = v.pointer;
+    if (v.kind === KIND_INPUT && v.doc !== undefined && (v.w <= 2 || v.h <= 2)) {
+      const p = this.host?.tree.at(v.parent);
+      if (p !== undefined && p.w > 0 && p.h > 0) {
+        effX = 0;
+        effY = 0;
+        effW = p.w;
+        effH = p.h;
+        if (effPointer === 0) {
+          effPointer = 2;
+        }
+      }
     }
-    if (a.x !== v.x || a.y !== v.y) {
-      c.position({ x: v.x, y: v.y });
-      a.x = v.x;
-      a.y = v.y;
+    if (a.w !== effW || a.h !== effH) {
+      c.width(effW).height(effH);
+      a.w = effW;
+      a.h = effH;
+    }
+    if (a.x !== effX || a.y !== effY) {
+      c.position({ x: effX, y: effY });
+      a.x = effX;
+      a.y = effY;
     }
     if (a.bg !== v.bg) {
       c.backgroundColor(v.bg === '' ? Color.Transparent : v.bg);
@@ -5954,18 +6051,18 @@ class Renderer {
       c.id(key);
       a.key = key;
     }
-    if (a.pointer !== v.pointer) {
+    if (a.pointer !== effPointer) {
       // ArkUI's None keeps only the node itself out of the hit test and Block takes its descendants' touches, so none is BLOCK_DESCENDANTS, box-none None and box-only Block.
-      if (v.pointer === 1) {
+      if (effPointer === 1) {
         c.hitTestBehavior(HitTestMode.BLOCK_DESCENDANTS);
-      } else if (v.pointer === 2) {
+      } else if (effPointer === 2) {
         c.hitTestBehavior(HitTestMode.None);
-      } else if (v.pointer === 3) {
+      } else if (effPointer === 3) {
         c.hitTestBehavior(HitTestMode.Block);
       } else {
         c.hitTestBehavior(HitTestMode.Default);
       }
-      a.pointer = v.pointer;
+      a.pointer = effPointer;
     }
     // The handler reads the view when it fires, so it is set once per view.
     if (v.press && !a.press) {
@@ -6013,7 +6110,266 @@ class Renderer {
       .selectedBackgroundColor(v.textSelBg !== '' ? v.textSelBg : $r('sys.color.ohos_id_color_text_highlight_bg'));
   }
 
+  // documentHostBox returns the window-coordinate bounds of the editor
+  // enclosing document field v, falling back to v's own window bounds.
+  documentHostBox(v: VNode): AccessibilityRect | undefined {
+    const p = this.host?.tree.at(v.parent);
+    if (p !== undefined && p.w > 0 && p.h > 0) {
+      return { x: p.ax, y: p.ay, w: p.w, h: p.h };
+    }
+    if (v.w > 0 || v.h > 0) {
+      return { x: v.ax, y: v.ay, w: v.w, h: v.h };
+    }
+    return undefined;
+  }
+
+  // measureTextPiece resolves UTF-16 range [from, to) of viewID into window
+  // rectangles using the mounted TextController's LayoutManager, or the view's
+  // own bounds for non-text views or unmeasured text.
+  measureTextPiece(viewID: number, from: number, to: number): AccessibilityRect[] {
+    const t = this.host?.tree.at(viewID);
+    if (t === undefined || t.hidden) {
+      return [];
+    }
+    if (t.kind === KIND_TEXT) {
+      const tc = this.textControllers.get(viewID) ?? spanTextControllers.get(viewID);
+      const layout = tc !== undefined ? tc.getLayoutManager() : undefined;
+      if (layout !== undefined) {
+        let textLen = t.text.length;
+        if (t.runs.length > 0) {
+          textLen = 0;
+          for (let i = 0; i < t.runs.length; i++) {
+            textLen += t.runs[i].t.length;
+          }
+        }
+        if (from === to) {
+          const at = Math.min(Math.max(from, 0), textLen);
+          const leading = at < textLen;
+          const rangeStart = leading ? at : Math.max(0, at - 1);
+          const rangeEnd = leading ? Math.min(textLen, at + 1) : at;
+          if (rangeEnd > rangeStart) {
+            const boxes = layout.getRectsForRange(
+              { start: rangeStart, end: rangeEnd },
+              text.RectWidthStyle.TIGHT,
+              text.RectHeightStyle.TIGHT
+            );
+            if (boxes.length > 0) {
+              const r = boxes[0].rect;
+              const edge = px2vp(leading ? r.left : r.right);
+              const top = px2vp(r.top);
+              const h = Math.max(px2vp(r.bottom) - top, 1);
+              return [{ x: t.ax + edge, y: t.ay + top, w: 1, h: h }];
+            }
+          }
+        } else {
+          const start = Math.min(Math.max(from, 0), textLen);
+          const end = Math.min(Math.max(to, start), textLen);
+          if (end > start) {
+            const boxes = layout.getRectsForRange(
+              { start: start, end: end },
+              text.RectWidthStyle.TIGHT,
+              text.RectHeightStyle.TIGHT
+            );
+            const rects: AccessibilityRect[] = [];
+            for (let i = 0; i < boxes.length; i++) {
+              const r = boxes[i].rect;
+              const left = px2vp(r.left);
+              const top = px2vp(r.top);
+              const w = Math.max(px2vp(r.right) - left, 0);
+              const h = Math.max(px2vp(r.bottom) - top, 0);
+              if (w > 0 || h > 0) {
+                rects.push({ x: t.ax + left, y: t.ay + top, w: w, h: h });
+              }
+            }
+            if (rects.length > 0) {
+              return rects;
+            }
+          }
+        }
+      }
+    }
+    if (t.w > 0 || t.h > 0) {
+      return [{ x: t.ax, y: t.ay, w: t.w, h: t.h }];
+    }
+    return [];
+  }
+
+  // documentRangeBounds returns the window-coordinate bounding rectangles for
+  // UTF-16 range [start, end) of input id's AccessibilityDocument.
+  documentRangeBounds(id: number, start: number, end: number): AccessibilityRect[] {
+    const v = this.host?.tree.at(id);
+    if (v === undefined || v.doc === undefined) {
+      return [];
+    }
+    return documentRangeBounds(
+      v.doc,
+      start,
+      end,
+      (viewID: number, from: number, to: number): AccessibilityRect[] => this.measureTextPiece(viewID, from, to),
+      (): AccessibilityRect | undefined => this.documentHostBox(v)
+    );
+  }
+
+  // documentCharBounds returns per-character window rectangles for [start, start+length).
+  documentCharBounds(id: number, start: number, length: number): Array<AccessibilityRect | undefined> {
+    const v = this.host?.tree.at(id);
+    if (v === undefined || v.doc === undefined) {
+      return [];
+    }
+    return documentCharacterBounds(
+      v.doc,
+      start,
+      length,
+      (viewID: number, from: number, to: number): AccessibilityRect[] => this.measureTextPiece(viewID, from, to)
+    );
+  }
+
+  // inputDocument updates a KIND_INPUT mounted as a TextArea holding a custom
+  // editor's AccessibilityDocument (full multiline text and selection).
+  inputDocument(v: VNode, node: FrameNode): void {
+    const doc = v.doc;
+    if (doc === undefined) {
+      return;
+    }
+    node.commonAttribute.id('nsgo-' + v.id);
+    const ta = node as typeNode.TextArea;
+    const control = this.areaControllers.get(v.id);
+    if (this.shown.get(v.id) !== doc.t || this.hints.get(v.id) !== v.ph) {
+      this.hints.set(v.id, v.ph);
+      this.shown.set(v.id, doc.t);
+      if (control !== undefined) {
+        ta.initialize({ text: doc.t, placeholder: v.ph, controller: control });
+      } else {
+        ta.initialize({ text: doc.t, placeholder: v.ph });
+      }
+      this.docSelApplied.delete(v.id);
+    }
+    const a = typeNode.getAttribute(node, 'TextArea');
+    if (a === undefined) {
+      return;
+    }
+    const pad: Padding = { top: 0, left: 0, right: 0, bottom: 0 };
+    a.backgroundColor(v.bg === '' ? Color.Transparent : v.bg)
+      .borderRadius(borderRadiusOf(v))
+      .border(borderOf(v))
+      .fontSize(v.fs).fontWeight(v.fw).fontColor(v.color)
+      .fontFamily(v.family)
+      .fontFeature(fontFeatureOf(v.ownForms))
+      .fontStyle(v.italic ? FontStyle.Italic : FontStyle.Normal)
+      .textAlign(v.align === 1 ? TextAlign.Center :
+        (v.align === 2 ? TextAlign.End : TextAlign.Start))
+      .type(TextAreaType.NORMAL)
+      .enabled(!(v.disabled || v.propDisabled))
+      .onWillInsert((): boolean => !v.readonly)
+      .onWillDelete(() => !v.readonly)
+      .onPaste((value: string, event?: PasteEvent) => {
+        const decision = decideInputPaste(v.disabled || v.propDisabled, v.readonly, v.pasteBehavior);
+        if (decision.preventDefault && event !== undefined && event.preventDefault !== undefined) {
+          event.preventDefault();
+        }
+        if (decision.dispatch) {
+          const host = this.host;
+          if (host !== undefined) {
+            host.send('paste', v.id, 0, 0, value);
+          }
+        }
+      })
+      .padding(pad)
+      .placeholderFont({ size: v.fs, weight: v.fw, family: v.family, style: v.italic ? FontStyle.Italic : FontStyle.Normal })
+      .onFocus(() => {
+        const host = this.host;
+        if (host !== undefined) {
+          host.send('focus', v.id, 0, 0, '');
+        }
+      })
+      .onBlur(() => {
+        const host = this.host;
+        if (host !== undefined) {
+          host.send('blur', v.id, 0, 0, '');
+        }
+      })
+      .onChange((t: string) => {
+        if (this.shown.get(v.id) === t) {
+          return;
+        }
+        this.shown.set(v.id, t);
+        this.docSelApplied.delete(v.id);
+        const host = this.host;
+        const n = host !== undefined ? host.tree.at(v.id) : undefined;
+        if (n !== undefined && n.doc !== undefined) {
+          n.doc.t = t;
+        }
+        if (host !== undefined) {
+          host.send('input', v.id, 0, 0, t);
+        }
+      })
+      .onSubmit(() => {
+        const host = this.host;
+        if (host !== undefined) {
+          host.send('confirm', v.id, 0, 0, '');
+        }
+      })
+      .onTextSelectionChange((start: number, end: number) => {
+        v.curSelStart = start;
+        v.curSelEnd = end;
+        const key = start + ',' + end;
+        if (this.docSelApplied.get(v.id) === key) {
+          return;
+        }
+        this.docSelApplied.delete(v.id);
+        const host = this.host;
+        if (host !== undefined) {
+          host.send('selection', v.id, start, end, '');
+        }
+      });
+    const lineHeight = v.lh > 0 ? v.lh : Math.max(v.fs * 1.4, 1);
+    if (lineHeight > 0) {
+      a.lineHeight(lineHeight);
+    }
+    if (v.phColor !== '') {
+      a.placeholderColor(v.phColor);
+    }
+    a.caretColor(v.caretColor !== '' ? v.caretColor : $r('sys.color.brand'))
+      .selectedBackgroundColor(v.inputSelBg !== '' ? v.inputSelBg : $r('sys.color.ohos_id_color_text_highlight_bg'));
+
+    let targetStart = doc.s;
+    let targetEnd = doc.e;
+    let forceSelect = false;
+    if (v.selStart >= 0) {
+      targetStart = v.selStart;
+      targetEnd = v.selEnd;
+      v.selStart = -1;
+      v.selEnd = -1;
+      forceSelect = true;
+    }
+    const selKey = targetStart + ',' + targetEnd;
+    if (control !== undefined && (forceSelect || this.docSelApplied.get(v.id) !== selKey)) {
+      this.docSelApplied.set(v.id, selKey);
+      v.curSelStart = targetStart;
+      v.curSelEnd = targetEnd;
+      if (forceSelect) {
+        const ui = this.ui;
+        if (ui !== undefined) {
+          ui.getFocusController().requestFocus('nsgo-' + v.id);
+        }
+      }
+      const s = targetStart;
+      const e = targetEnd;
+      setTimeout(() => {
+        if (s < e) {
+          control.setTextSelection(s, e, { menuPolicy: MenuPolicy.HIDE });
+        } else {
+          control.caretPosition(s);
+        }
+      }, 0);
+    }
+  }
+
   input(v: VNode, node: FrameNode): void {
+    if (v.doc !== undefined) {
+      this.inputDocument(v, node);
+      return;
+    }
     // The node's id is its focus key, which requestFocus names.
     node.commonAttribute.id('nsgo-' + v.id);
     const i = node as typeNode.TextInput;

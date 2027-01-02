@@ -68,6 +68,8 @@ func buildEnvironment(env driver.Environment, d deviceInfo) driver.Environment {
 	env.ScanCode = false
 	env.HasWebView = false
 	env.CustomCursor = false
+	// Mini-program hosts' WXML/AXML/TTML/QML ARIA attributes and native <input>/<textarea> controls cannot expose custom editors' live selection ranges or per-range character bounds to TalkBack/VoiceOver.
+	env.AccessibilityDocuments = false
 	env.WeakRandom = !d.SecureRandom
 	if d.Pointer == "coarse" {
 		env.Pointer = driver.PointerCoarse

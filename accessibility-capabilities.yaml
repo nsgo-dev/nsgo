@@ -483,7 +483,7 @@ targets:
         notes: Emits ARIA-like attributes (role, label, help/hint, heading level, hidden/presentation) via accessJSON on ItemViewProps and ItemAccessibilityLabel.
       values_and_states:
         status: partial
-        notes: Emits disabled, invalid, current, checked/mixed, selected, pressed, busy, expanded, and orientation attributes; numeric AccessibilityValue ranges are not yet encoded in accessJSON.
+        notes: Emits disabled, invalid, current, checked/mixed, selected, pressed, busy, expanded, and orientation attributes; numeric AccessibilityValue ranges are not yet encoded in accessJSON, and custom-editor AccessibilityDocument stays unsupported (Environment.AccessibilityDocuments is false) because host WXML/AXML/TTML/QML ARIA and <input>/<textarea> cannot expose live selection ranges or per-range character bounds to TalkBack/VoiceOver.
       focus_and_traversal:
         status: unsupported
         notes: Mini-program runtimes do not expose programmatic ItemAccessibilityFocus to logic-layer Wasm.
@@ -562,7 +562,7 @@ targets:
         notes: Maps label (accessibilityText), help/invalid (accessibilityDescription), hidden/accessible/grouping (accessibilityLevel, accessibilityGroup), and ItemAccessibilityLabel via harmonyAccessOf; semantic roles and heading levels are not yet wired.
       values_and_states:
         status: partial
-        notes: Maps Disabled (enabled), AccessibilityCurrent, and Invalid (appended to accessibilityDescription); numeric ranges, checked, selected, expanded, and busy states are not yet wired.
+        notes: Maps Disabled (enabled), AccessibilityCurrent, Invalid (appended to accessibilityDescription), and custom editors' AccessibilityDocument (document text and selection in a TextArea with per-range bounds resolved from Runs and Environment.AccessibilityDocuments set); numeric ranges, checked, selected, expanded, and busy states are not yet wired.
       focus_and_traversal:
         status: unsupported
         notes: ItemAccessibilityFocus is not yet wired in internal/platform/harmonyos/mount.go or the ArkTS host.
@@ -587,6 +587,9 @@ targets:
     verification:
       automated_tests:
         - internal/platform/harmonyos/access_wasm_test.go
+        - internal/platform/harmonyos/docfield_test.go
+        - internal/platform/harmonyos/docfield_wasm_test.go
+        - cmd/nsgo/harmony/accessibility_document_test.go
         - nsgotest/a11y_contract_test.go
       real_screen_reader:
         screen_reader: HarmonyOS Screen Reader

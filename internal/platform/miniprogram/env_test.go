@@ -98,7 +98,7 @@ func TestBuildEnvironmentCapabilities(t *testing.T) {
 			t.Errorf("%s: CanvasBackend = %q, want %q", tc.name, env.CanvasBackend, driver.CanvasBackendCanvas2D)
 		}
 		if env.Audio || env.Speak || env.Speech || env.ScanCode || env.HasWebView ||
-			env.CustomCursor || env.SignInWithApple || env.Purchases || env.ScheduledNotifications {
+			env.CustomCursor || env.AccessibilityDocuments || env.SignInWithApple || env.Purchases || env.ScheduledNotifications {
 			t.Errorf("%s: reported unsupported capabilities as true: %+v", tc.name, env)
 		}
 	}

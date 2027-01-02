@@ -106,6 +106,8 @@ type view struct {
 	spoken    bool
 	input     *driver.InputConfig
 	value     string
+	doc       *fieldDoc
+	docJSON   string
 	selection driver.TextRange
 	selected  bool // a native selection callback has supplied selection
 	events    driver.EventMask
@@ -639,6 +641,14 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 		// stale; one the field already shows is not sent again, which would
 		// move the caret.
 		if v := m.views[it.ID]; v != nil {
+			if v.doc != nil {
+				if it.Count < v.edits {
+					return
+				}
+				v.value = it.Value
+				m.showDocument(v)
+				return
+			}
 			if it.Count < v.edits || v.value == it.Value {
 				return
 			}
@@ -955,6 +965,13 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 			if v := m.views[it.ID]; v != nil {
 				v.disabled = it.ViewProps.Disabled
 				v.props = it.ViewProps
+				if v.kind == driver.KindInput {
+					doc := it.ViewProps.Document
+					if v.masked {
+						doc = nil
+					}
+					m.setFieldDocument(v, doc)
+				}
 			}
 			m.emitViewProps(it.ID, it.ViewProps)
 		}
@@ -977,7 +994,14 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 	case driver.ItemClearTextSelection:
 		// ArkUI draws selectable text itself; no selection to clear here yet.
 	case driver.ItemSelection:
-		m.o.op("sel", it.ID).num(float64(it.Selection.Start)).num(float64(it.Selection.End))
+		sel := it.Selection
+		if v := m.views[it.ID]; v != nil {
+			v.selection = sel
+			if v.doc != nil && v.doc.hasShown {
+				sel = v.doc.toField(sel, v.value)
+			}
+		}
+		m.o.op("sel", it.ID).num(float64(sel.Start)).num(float64(sel.End))
 	case driver.ItemFocus:
 		if v := m.views[it.ID]; v != nil && v.disabled {
 			break
@@ -1335,6 +1359,9 @@ func (m *mounter) input(id driver.NodeID, c *driver.InputConfig) {
 		v.masked = c.Masked
 		v.maxLength = c.MaxLength
 		v.pasteBehavior = c.PasteBehavior
+		if c.Masked && v.doc != nil {
+			m.setFieldDocument(v, nil)
+		}
 	}
 	f := c.Style.Font
 	if f.Size == 0 {
@@ -1489,6 +1516,48 @@ func (m *mounter) reportBlur(id driver.NodeID) {
 	m.s.dispatch(driver.Event{Kind: driver.EventBlur, ID: id})
 }
 
+// setFieldDocument updates ViewProps.Document on a text input: a custom
+// editor's field shows its full document and selection in a TextArea while
+// mapping edits and selections back to the sink value.
+func (m *mounter) setFieldDocument(v *view, d *driver.AccessibilityDocument) {
+	if v == nil || v.kind != driver.KindInput {
+		return
+	}
+	if d == nil {
+		if v.doc == nil {
+			return
+		}
+		v.doc = nil
+		v.docJSON = ""
+		m.o.op("doc", v.id).str("")
+		m.o.op("iv", v.id).str(v.value)
+		if v.selected {
+			m.o.op("sel", v.id).num(float64(v.selection.Start)).num(float64(v.selection.End))
+		}
+		return
+	}
+	if v.doc == nil {
+		v.doc = &fieldDoc{latest: d}
+	} else {
+		v.doc.latest = d
+	}
+	m.showDocument(v)
+}
+
+// showDocument sends v's latest document once its value span matches v.value.
+func (m *mounter) showDocument(v *view) {
+	if v == nil || v.doc == nil || !v.doc.current(v.value) {
+		return
+	}
+	v.doc.show()
+	payload := encodeDocumentOp(v.doc.latest)
+	if payload == v.docJSON {
+		return
+	}
+	v.docJSON = payload
+	m.o.op("doc", v.id).str(payload)
+}
+
 // edited reports the user changing text field id's text, enforcing MaxLength
 // (in UTF-16 units) and syncing the clamped text back to the host when the
 // native field accepted more than the cap, and remembers the value and its
@@ -1496,6 +1565,35 @@ func (m *mounter) reportBlur(id driver.NodeID) {
 func (m *mounter) edited(id driver.NodeID, text string) {
 	v := m.views[id]
 	if v == nil {
+		return
+	}
+	if v.doc != nil && v.doc.hasShown {
+		mapped, ok := v.doc.edited(v.value, text)
+		if !ok {
+			payload := encodeDocumentShown(v.doc, v.selection, v.value)
+			v.docJSON = payload
+			m.o.op("doc", id).str(payload)
+			m.flush()
+			return
+		}
+		clamped := clampInputEdit(v.value, mapped, v.maxLength)
+		if clamped != mapped {
+			reverted := v.doc.replaceValue(clamped)
+			v.doc.shown = reverted
+			v.doc.span.End = v.doc.span.Start + driver.UTF16Len(clamped)
+			payload := encodeDocumentShown(v.doc, v.selection, clamped)
+			v.docJSON = payload
+			m.o.op("doc", id).str(payload)
+			m.flush()
+			if clamped == v.value {
+				return
+			}
+		}
+		v.edits++
+		v.value = clamped
+		if m.s != nil && m.s.canDispatch() {
+			m.s.dispatch(driver.Event{Kind: driver.EventChangeText, ID: id, Text: clamped, Count: v.edits})
+		}
 		return
 	}
 	clamped := clampInputEdit(v.value, text, v.maxLength)
@@ -1535,6 +1633,13 @@ func (m *mounter) pasted(id driver.NodeID, text string) {
 
 func (m *mounter) selectionChanged(id driver.NodeID, selection driver.TextRange) {
 	if v := m.views[id]; v != nil {
+		if v.doc != nil && v.doc.hasShown {
+			mapped, ok := v.doc.toValue(selection, v.value)
+			if !ok {
+				return
+			}
+			selection = mapped
+		}
 		v.selection, v.selected = selection, true
 		m.s.dispatch(driver.Event{Kind: driver.EventSelectionChange, ID: id, Index: selection.Start, Count: uint32(selection.End)})
 	}

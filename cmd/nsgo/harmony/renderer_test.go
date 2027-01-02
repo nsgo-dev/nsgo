@@ -12,12 +12,14 @@ import (
 const arkStub = `
 const names = (o) => new Proxy(o, { get: (t, k) => k in t ? t[k] : String(k) });
 const HitTestMode = names({}), Color = names({}), Visibility = names({}), Alignment = names({}), TextAlign = names({}),
-  TextOverflow = names({}), InputType = names({}), FontStyle = names({}), ScrollDirection = names({}), BarState = names({}), Curve = names({}),
+  TextOverflow = names({}), InputType = names({}), TextAreaType = names({}), MenuPolicy = names({}), FontStyle = names({}), ScrollDirection = names({}), BarState = names({}), Curve = names({}),
   TextDecorationType = names({}), TextDecorationStyle = names({}), CopyOptions = names({});
+const text = { RectWidthStyle: names({}), RectHeightStyle: names({}) };
 const $r = (s) => '$r(' + s + ')';
 const KIND_TEXT = 2, KIND_INPUT = 3, KIND_SCROLL = 4, KIND_IMAGE = 5, KIND_MODAL = 6, KIND_CANVAS = 7, KIND_WEB = 8, KIND_VIDEO = 9, KIND_NATIVE = 10;
-const vp2px = (n) => n, fontFeatureOf = (own) => own ? 'own' : 'system', clipPathCommands = (c) => c.join(','), setViewPixels = () => {}, viewPixels = new Map();
-const canInsertInput = () => true, fitOf = (f) => f, interpolationOf = (n) => n;
+const vp2px = (n) => n, px2vp = (n) => n, fontFeatureOf = (own) => own ? 'own' : 'system', clipPathCommands = (c) => c.join(','), setViewPixels = () => {}, viewPixels = new Map();
+const spanTextControllers = new Map();
+const canInsertInput = () => true, decideInputPaste = () => ({ dispatch: true, preventDefault: false }), fitOf = (f) => f, interpolationOf = (n) => n;
 class PathShape { constructor(o) { this.o = o; } }
 class FakeNode {
   constructor(type) {
@@ -37,13 +39,33 @@ class FakeNode {
   getChildrenCount() { return this.kids.length; }
   insertChildAfter(c, after) { c.parent = this; this.kids.splice(after === null ? 0 : this.kids.indexOf(after) + 1, 0, c); }
 }
-const typeNode = { createNode: (ui, type) => new FakeNode(type), getAttribute: (n) => n.commonAttribute };
+const typeNode = {
+  createNode: (ui, type) => new FakeNode(type),
+  getAttribute: (n) => n.commonAttribute,
+  bindController: (n, ctrl) => { n.controller = ctrl; }
+};
 class Scroller {
   constructor() { this.x = 0; this.y = 0; this.calls = []; }
   currentOffset() { return { xOffset: this.x, yOffset: this.y }; }
   scrollTo(o) { this.calls.push(o); this.x = o.xOffset; this.y = o.yOffset; }
 }
-class TextInputController { setTextSelection() {} caretPosition() {} }
+class TextInputController {
+  constructor() { this.selections = []; this.carets = []; }
+  setTextSelection(s, e, o) { this.selections.push([s, e, o]); }
+  caretPosition(p) { this.carets.push(p); }
+}
+class TextAreaController {
+  constructor() { this.selections = []; this.carets = []; }
+  setTextSelection(s, e, o) { this.selections.push([s, e, o]); }
+  caretPosition(p) { this.carets.push(p); }
+}
+class TextController {
+  constructor() { this.layout = undefined; }
+  getLayoutManager() { return this.layout; }
+}
+const timers = [];
+const setTimeout = (fn) => { timers.push(fn); return timers.length; };
+const flushTimers = () => { while (timers.length > 0) { const fn = timers.shift(); fn(); } };
 const sent = [];
 const host = { send: (...a) => sent.push(a), scrolled() {}, zoomed() {} };
 function touch(n, x, y, out) {
@@ -120,7 +142,12 @@ func arkRenderer(t *testing.T) *jsvm.Runtime {
 		}
 		return src[i : i+j]
 	}
-	code := arkStub + cut("\nclass VNode {", "\n// Bridge is what") + cut("\nfunction layoutCurve(", "\n// RenderController gives") + arkDriver
+	docHelpers, err := templates.ReadFile("templates/entry/src/main/ets/pages/AccessibilityDocument.ets")
+	if err != nil {
+		t.Fatal(err)
+	}
+	docSrc := strings.ReplaceAll(string(docHelpers), "export ", "")
+	code := arkStub + "\n" + docSrc + "\n" + cut("\nclass VNode {", "\n// Bridge is what") + cut("\nfunction layoutCurve(", "\n// RenderController gives") + arkDriver
 	js := api.Transform(code, api.TransformOptions{Loader: api.LoaderTS})
 	if len(js.Errors) > 0 {
 		t.Fatal(js.Errors)

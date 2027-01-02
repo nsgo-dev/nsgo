@@ -488,16 +488,16 @@ domains:
         fallback: ItemAnnounce and ItemAccessibilityFocus are safe no-ops while semantic props remain inspectable in nsgotest.
       miniprogram:
         status: partial
-        notes: Maps core ARIA-like accessibility attributes onto host view markup; CanvasNode elements and programmatic accessibility focus are unavailable in mini-program runtimes.
-        fallback: Unsupported accessibility focus and canvas-node semantics are ignored cleanly without error.
+        notes: Maps core ARIA-like accessibility attributes onto host view markup; CanvasNode elements, programmatic accessibility focus, and custom-editor AccessibilityDocument text/selection/range-bounds reporting (Environment.AccessibilityDocuments is false because mini-program WXML/AXML/TTML/QML ARIA and <input>/<textarea> cannot expose live selection changes or per-range character bounds to TalkBack/VoiceOver) are unavailable in mini-program runtimes.
+        fallback: Unsupported accessibility focus, custom-editor document reporting, and canvas-node semantics are ignored cleanly without error.
       minigame:
         status: fallback
         notes: Canvas-only mini-game runtimes expose no native node-level accessibility tree to the host OS.
         fallback: Accessibility props remain valid in the engine and nsgotest while ItemAnnounce/ItemAccessibilityFocus act as safe no-ops.
       harmonyos:
         status: partial
-        notes: Maps labels, help, invalid, disabled, hiding, and announcements to ArkUI accessibility attributes; roles, other states and values, ItemAccessibilityFocus, custom accessibility action dispatch, and CanvasNode semantics are not yet wired.
-        fallback: ItemAccessibilityFocus is dropped cleanly without error; labels and help remain exposed.
+        notes: Maps labels, help, invalid, disabled, hiding, announcements, and custom editors' AccessibilityDocument (full document text and selection in a TextArea with per-range bounds resolved from Runs and Environment.AccessibilityDocuments set) to ArkUI accessibility attributes; roles, other states and values, ItemAccessibilityFocus, custom accessibility action dispatch, and CanvasNode semantics are not yet wired.
+        fallback: ItemAccessibilityFocus is dropped cleanly without error; labels, help, and custom editors' documents remain exposed.
 
   webview:
     summary: Embedded native or browser web views, HTML/URL loading, JS messaging/evaluation, trusted input injection, and cookie/website data storage.
@@ -3476,3 +3476,16 @@ symbols:
       miniprogram: unsupported
       minigame: fallback
       harmonyos: unsupported
+  - package: core
+    symbol: Input
+    member: AccessibilityDocument
+    kind: field
+    domain: accessibility
+    guards: [Env.ReadsAccessibilityDocuments]
+    targets:
+      watchos: unsupported
+      tui: unsupported
+      miniprogram: unsupported
+      minigame: unsupported
+      harmonyos: supported
+    notes: Supported on macOS, iOS, tvOS, Android, Windows, Linux, web, and HarmonyOS (Environment.AccessibilityDocuments true); mini-program WXML/AXML/TTML/QML ARIA attributes and native <input>/<textarea> controls cannot expose live selection updates or per-range character bounds to TalkBack/VoiceOver, so Environment.AccessibilityDocuments remains false there.

@@ -32,9 +32,9 @@ func TestHostDrawsTheFontsOwnForms(t *testing.T) {
 		t.Fatal(err)
 	}
 	for want, n := range map[string]int{
-		".fontFeature(fontFeatureOf(v.ownForms))":                                   2, // the plain text and the input
+		".fontFeature(fontFeatureOf(v.ownForms))":                                   3, // plain text, TextInput, and document TextArea
 		".fontFeature(fontFeatureOf(this.runs.some((r: TextRun) => r.l === true)))": 1,
-		".placeholderFont({ size: v.fs, weight: v.fw, family: v.family, style: ":    1,
+		".placeholderFont({ size: v.fs, weight: v.fw, family: v.family, style: ":    2, // TextInput and document TextArea
 		"v.ownForms = o.length > 16 && o[16] as boolean;":                           1,
 		"v.ownForms = o.length > 26 && o[26] as boolean;":                           1,
 	} {

@@ -199,9 +199,13 @@ func inputSelection(v *view) (driver.TextRange, int, int) {
 
 func (t *testSurface) replaceInput(id driver.NodeID, v *view, left, right int, insert string) error {
 	value := v.value[:left] + insert + v.value[right:]
-	t.s.m.edited(id, value)
+	fieldText := value
+	if v.doc != nil && v.doc.hasShown {
+		fieldText = v.doc.replaceValue(value)
+	}
+	t.s.m.edited(id, fieldText)
 	// Type and clipboard editing keys are test-host shortcuts for keyboard input. The engine receives the edit above, but ArkUI's TextInput has not emitted onChange, so update the native field through the page bridge as a real keyboard would show it.
-	t.s.bridge.Call("typeInput", int(id), value)
+	t.s.bridge.Call("typeInput", int(id), fieldText)
 	caret := driver.UTF16Len(value[:left+len(insert)])
 	_, err := t.SelectRange(driver.TextRange{Start: caret, End: caret})
 	return err
