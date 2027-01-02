@@ -94,7 +94,7 @@ apple:
 
 ## 后台下载
 
-`cx.Download` 在应用处于后台时继续下载，支持 iOS、macOS 和 Android。请从用户操作开始下载；Android 还需要 `android.background_downloads: true`。
+`cx.Download` 在 iOS、macOS 和 Android 上可在应用处于后台时继续下载，在 Windows 和 Linux 上以进程内流式传输支持暂停/续传与结果持久化。请从用户操作开始下载；Android 还需要 `android.background_downloads: true`。
 
 ```go
 cx.OnDownloadUpdate(func(p core.DownloadProgress) {

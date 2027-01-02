@@ -1377,7 +1377,12 @@ func (w *window) startEngine(app engine.App, opts Options, size driver.Size) {
 		w.envPin = eopts.Pin
 		cache = eopts.CacheDir
 	}
-	w.dataDir = eopts.DataDir
+	downloadDir := eopts.DataDir
+	if opts.test == nil && opts.Host.DataDir != "" {
+		downloadDir = opts.Host.DataDir
+	}
+	w.dataDir = downloadDir
+	winDownloadDir = downloadDir
 	winCacheDir = cache
 	w.cacheDir = cache
 	if opts.Perf && opts.test == nil || opts.test != nil && opts.test.options.FPS {
