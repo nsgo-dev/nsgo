@@ -295,6 +295,7 @@ func (w *window) snapshotViewBody(v *view, s *driver.ViewStyle, e *driver.Effect
 	if !w.backdropStopped && !subtreeDone && v.kind == driver.KindScroll {
 		snapshotEdges(v, cur)
 		snapshotSpinner(v, cur, time.Now())
+		w.snapshotOvershoot(v, cur)
 		if w.showsBar(v) {
 			w.snapshotIndicator(v, cur)
 		}
@@ -749,6 +750,23 @@ func snapshotBorder(snap uintptr, sh *shape, s *driver.ViewStyle) {
 				sh.paintSide(snap, i, b, part, ring, maskStroke{}, colors[i])
 			}
 		}
+	}
+}
+
+// snapshotOvershoot draws GtkScrolledWindow-style overshoot feedback along
+// each overshot edge of scroll view v using GSK radial gradients.
+func (w *window) snapshotOvershoot(v *view, snap uintptr) {
+	if !v.overshoot.active() {
+		return
+	}
+	for _, l := range overshootLayers(v.frame.Size, v.overshoot.offset(), w.shownDark()) {
+		box := grapheneRect{float32(l.box.Origin.X), float32(l.box.Origin.Y), float32(l.box.Size.Width), float32(l.box.Size.Height)}
+		center := graphenePoint{float32(l.center.X), float32(l.center.Y)}
+		var stops [3]gskColorStop
+		for i := range l.stopCount {
+			stops[i] = gskColorStop{l.stops[i].offset, rgba(l.stops[i].color)}
+		}
+		gtkSnapshotAppendRadial(snap, &box, &center, l.hradius, l.vradius, 0, 1, &stops[0], uintptr(l.stopCount))
 	}
 }
 

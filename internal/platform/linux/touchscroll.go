@@ -136,6 +136,24 @@ func (w *window) stepGlide(v *view, now time.Time) bool {
 	if m == nil {
 		return v.refreshing && v.scrollConfig().Behavior.RefreshIndicator == 0 && scrollbar.Pulled(v.scrollConfig(), v.offset) > 0
 	}
+	if m == w.wheelMotion && w.touchpadOvershootEnabled(v) {
+		c := v.scrollConfig()
+		trigger := func(axis *scrollbar.Motion, horizontal bool) {
+			if hitAt, hitVel, ok := axis.EdgeHit(); ok && !now.Before(hitAt) {
+				changed, keep := v.overshoot.hitEdge(horizontal, float64(hitVel)*1000, hitAt, now)
+				if changed {
+					w.changed(v)
+				}
+				if keep {
+					w.animate(v)
+				}
+			}
+		}
+		trigger(m, c.Horizontal)
+		if cross := m.Cross(); cross != nil {
+			trigger(cross, !c.Horizontal)
+		}
+	}
 	offset, done := m.Offset(v.scrollConfig(), v.offset, now)
 	w.moveOffset(v, offset)
 	if done {

@@ -141,6 +141,23 @@ func TestAGlideIntoTheEndBouncesUnlessTheViewDoesNot(t *testing.T) {
 	if at, done := m.At(now.Add(m.hits + bounceTime)); m.bounces || !done || at != hi {
 		t.Fatalf("without bounces it is at %v (%v), want stopped at the end", at, done)
 	}
+	hitAt, hitVel, ok := m.EdgeHit()
+	if !ok || !hitAt.After(now) || hitVel <= 0 || hitVel >= 2 {
+		t.Fatalf("EdgeHit() = (%v, %v, %v), want hit after start with 0 < vel < 2", hitAt, hitVel, ok)
+	}
+	if at, _ := m.At(hitAt); math.Abs(float64(at-hi)) > 0.5 {
+		t.Fatalf("At(hitAt) = %v, want ~%v", at, hi)
+	}
+	// Gliding into the top edge reports negative velocity.
+	topGlide := Release(c, frame, content, driver.Point{Y: 50}, -2, lo, hi, now)
+	if topAt, topVel, ok := topGlide.EdgeHit(); !ok || !topAt.After(now) || topVel >= 0 {
+		t.Fatalf("top EdgeHit() = (%v, %v, %v), want negative velocity after start", topAt, topVel, ok)
+	}
+	// Gliding that stops before any edge reports no hit.
+	short := Release(c, frame, content, driver.Point{Y: 400}, 0.2, lo, hi, now)
+	if _, _, ok := short.EdgeHit(); ok {
+		t.Fatal("EdgeHit() reported hit for glide stopping mid-content")
+	}
 }
 
 func TestAShiftedGlideGoesOnFromTheShiftAndStopsAtTheNewEdges(t *testing.T) {

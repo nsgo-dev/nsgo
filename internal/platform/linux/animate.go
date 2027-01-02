@@ -302,7 +302,7 @@ func (w *window) clockDemand(now time.Time) (clockMode, time.Duration) {
 			continue
 		}
 		if v.barTicking || v.transition != nil || v.glide != nil || v.scrolling != nil || v.zooming != nil ||
-			(w.wheelGesture && w.wheeled == v) || v.wheel.Turning() {
+			v.overshoot.animating() || (w.wheelGesture && w.wheeled == v) || v.wheel.Turning() {
 			return clockDisplay, 0
 		}
 		a := v.viewStyle().Animation
@@ -769,6 +769,9 @@ func (w *window) step(v *view, now time.Time, displayFrame bool) bool {
 			w.invalidateBlurCache(v)
 			gtkWidgetQueueDraw(v.widget)
 		}
+	}
+	if w.stepOvershoot(v, now) {
+		keep = true
 	}
 	if s := v.scrolling; s != nil {
 		at, done := s.At(now)

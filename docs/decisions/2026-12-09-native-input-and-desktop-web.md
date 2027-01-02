@@ -8,7 +8,7 @@ Cross-platform UI engines often invent synthetic input smoothing (such as easing
 
 ## Decision
 
-Preserve each platform's native input feel and never invent interaction behavior the platform itself lacks—for example, macOS mouse wheels move directly without synthetic easing, and edge overscroll follows each platform (rubber band on macOS/iOS, stretch on Android, stop for touchpads on Windows/Linux, browser behavior on web).
+Preserve each platform's native input feel and never invent interaction behavior the platform itself lacks—for example, macOS mouse wheels move directly without synthetic easing, and edge overscroll follows each platform (rubber band on macOS/iOS, stretch on Android, `GtkScrolledWindow` edge overshoot for touchpads on Linux, stop for touchpads on Windows, browser behavior on web).
 
 Keep the web target looking and behaving like NSGo's desktop targets, not a webpage:
 

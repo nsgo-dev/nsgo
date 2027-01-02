@@ -297,6 +297,43 @@ func (m *Motion) Moves() bool {
 	return m.duration > 0 && (m.to != m.from || m.glide) || m.cross != nil && m.cross.Moves()
 }
 
+// Cross returns the cross-axis motion of a zooming scroll view, or nil.
+func (m *Motion) Cross() *Motion {
+	if m == nil {
+		return nil
+	}
+	return m.cross
+}
+
+// EdgeHit reports whether a non-bouncing glide reaches its lo or hi boundary
+// with remaining speed above glideStop, returning the time it hits and its
+// velocity there in points per millisecond.
+func (m *Motion) EdgeHit() (at time.Time, velocity float32, ok bool) {
+	if m == nil || !m.glide || m.bounces || m.speed == 0 || m.hi <= m.lo {
+		return time.Time{}, 0, false
+	}
+	var edge driver.Points
+	switch {
+	case m.to < m.lo && m.speed < 0:
+		edge = m.lo
+	case m.to > m.hi && m.speed > 0:
+		edge = m.hi
+	default:
+		return time.Time{}, 0, false
+	}
+	ln := math.Log(float64(m.rate))
+	left := 1 + float64(edge-m.from)*ln/float64(m.speed)
+	if left <= 0 {
+		return time.Time{}, 0, false
+	}
+	hitSpeed := m.speed * float32(left)
+	if abs(driver.Points(hitSpeed)) <= glideStop {
+		return time.Time{}, 0, false
+	}
+	hits := time.Duration(math.Log(min(left, 1)) / ln * float64(time.Millisecond))
+	return m.start.Add(max(hits, 0)), hitSpeed, true
+}
+
 // Offset returns where the motion has a view of config c at now, one at
 // offset, and whether it came to rest.
 func (m *Motion) Offset(c *driver.ScrollConfig, offset driver.Point, now time.Time) (driver.Point, bool) {

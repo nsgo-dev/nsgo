@@ -2616,6 +2616,9 @@ func (w *window) apply(b *driver.MountBatch) {
 				to = scrollbar.KeepStart(old, inset, to)
 			}
 			v.scroll = it.Scroll()
+			if !w.touchpadOvershootEnabled(v) {
+				w.clearOvershoot(v)
+			}
 			if v.scrollConfig().HideIndicator {
 				v.barAlpha, v.barTicking = 0, false
 				w.changed(v)
@@ -2828,6 +2831,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			if to := v.clampOffset(v.offset, v.refreshing); to != v.offset {
 				w.moveOffset(v, to)
 			}
+			w.trimOvershoot(v)
 		}
 	}
 	for _, v := range loads {
@@ -3274,6 +3278,28 @@ func (w *window) wheel(at driver.Point, dx, dy float64, notches bool) {
 	}
 	sideways := math.Abs(dx) > math.Abs(dy)
 	along := scrollsAlong(under, sideways)
+	if !notches {
+		for _, enterOvershoot := range [2]bool{false, true} {
+			for _, v := range slices.Backward(under) {
+				if v.scrollConfig().Behavior.NoScroll || along && !v.scrollConfig().Zooms() && v.scrollConfig().Horizontal != sideways {
+					continue
+				}
+				moved, handled := w.wheelTouchpad(v, dx, dy, now, enterOvershoot)
+				if !handled {
+					continue
+				}
+				w.showBar(v)
+				w.wheeled = v
+				w.wheelLast = now
+				w.wheelHoriz = horiz
+				if moved != 0 {
+					w.wheelTurned(v, moved)
+				}
+				return
+			}
+		}
+		return
+	}
 	for _, v := range slices.Backward(under) {
 		if v.scrollConfig().Behavior.NoScroll || along && !v.scrollConfig().Zooms() && v.scrollConfig().Horizontal != sideways {
 			continue
@@ -3298,6 +3324,7 @@ func (w *window) wheel(at driver.Point, dx, dy float64, notches bool) {
 			offset.Y += d.Y
 		}
 		from := v.offset
+		w.clearOvershoot(v)
 		w.interruptScrollAnimation(v) // the wheel takes over
 		if w.scrollTo(v, offset) {
 			w.showBar(v)

@@ -2042,7 +2042,7 @@ func TestTouchpadGlides(t *testing.T) {
 	}
 	glide(true)
 	waitForTitle(t, w, fmt.Sprintf("%s|2|%v", title, at+25))
-	// At the end of the content it stops, with no bounce past it.
+	// At the end of the content its offset stops at the edge, with GtkScrolledWindow-style overshoot feedback rather than bouncing content past it.
 	var end driver.Points
 	w.onLoop(t, func() {
 		v := w.wheeled

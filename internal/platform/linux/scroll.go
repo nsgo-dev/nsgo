@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"math"
 	"slices"
 	"time"
 
@@ -172,10 +173,174 @@ func (w *window) scrollEvent(v *view, kind driver.EventKind) {
 	}
 }
 
-// interruptScroll stops v's pending wheel settle, snap, zoom animation or glide before an app command, touch or scrollbar drag takes over.
+// interruptScroll stops v's pending wheel settle, snap, zoom animation, glide
+// or touchpad overshoot before an app command, touch or scrollbar drag takes over.
 func (w *window) interruptScroll(v *view) {
 	v.wheel = scrollbar.Wheel{}
+	w.clearOvershoot(v)
 	w.interruptScrollAnimation(v)
+}
+
+// touchpadOvershootEnabled reports whether scroll view v shows GtkScrolledWindow-style
+// touchpad overshoot feedback at its boundaries.
+func (w *window) touchpadOvershootEnabled(v *view) bool {
+	if v == nil || v.deleted || v.kind != driver.KindScroll || scrollbar.Unlaid(v.frame.Size) {
+		return false
+	}
+	c := v.scrollConfig()
+	return !c.Behavior.NoScroll && !c.Behavior.NoBounces && !w.motionReduced()
+}
+
+// clearOvershoot removes any active touchpad overshoot on v and queues a redraw.
+func (w *window) clearOvershoot(v *view) {
+	if v != nil && v.overshoot.clear() {
+		w.changed(v)
+	}
+}
+
+// trimOvershoot clears overshoot on any axis of v that can no longer scroll or
+// whose offset is no longer resting at the overshot edge.
+func (w *window) trimOvershoot(v *view) {
+	if v == nil || v.deleted || !v.overshoot.active() {
+		return
+	}
+	if !w.touchpadOvershootEnabled(v) {
+		w.clearOvershoot(v)
+		return
+	}
+	c := v.scrollConfig()
+	changed := false
+	checkAxis := func(horizontal bool) {
+		ax := v.overshoot.axis(horizontal)
+		if !ax.active() {
+			return
+		}
+		if !c.Zooms() && c.Horizontal != horizontal {
+			changed = v.overshoot.clearAxis(horizontal) || changed
+			return
+		}
+		lo, hi, at, _ := scrollAxisMetrics(v, horizontal, v.offset)
+		if hi <= lo || (ax.pos < 0 && at > lo+0.5) || (ax.pos > 0 && at < hi-0.5) {
+			changed = v.overshoot.clearAxis(horizontal) || changed
+		}
+	}
+	checkAxis(true)
+	checkAxis(false)
+	if changed {
+		w.changed(v)
+	}
+}
+
+// stepOvershoot advances v's touchpad overshoot spring-back to now and reports
+// whether it needs further frame ticks.
+func (w *window) stepOvershoot(v *view, now time.Time) bool {
+	if !v.overshoot.active() {
+		return false
+	}
+	if !w.touchpadOvershootEnabled(v) {
+		w.clearOvershoot(v)
+		return false
+	}
+	holding := w.wheelGesture && w.wheeled == v
+	changed, keep := v.overshoot.step(now, holding)
+	if changed {
+		w.changed(v)
+	}
+	return keep
+}
+
+// wheelTouchpad applies a surface-unit touchpad delta (dx, dy) to scroll view v,
+// keeping v.offset clamped within its content bounds while absorbing edge excess
+// into v.overshoot up to touchpadMaxOvershoot when overshoot is enabled. When
+// enterOvershoot is false (Pass 1 over unlatched ancestors), an axis sitting at
+// its edge with zero overshoot defers so an enclosing scroll view may scroll.
+func (w *window) wheelTouchpad(v *view, dx, dy float64, now time.Time, enterOvershoot bool) (moved driver.Points, handled bool) {
+	c := v.scrollConfig()
+	d := v.wheelDelta(dx, dy, false)
+	switch {
+	case c.Zooms():
+		if d.X == 0 && d.Y == 0 {
+			return 0, false
+		}
+	case c.Horizontal:
+		d.Y = 0
+		if d.X == 0 {
+			return 0, false
+		}
+	default:
+		d.X = 0
+		if d.Y == 0 {
+			return 0, false
+		}
+	}
+	overshootOK := w.touchpadOvershootEnabled(v)
+	from := v.offset
+	next := v.offset
+	var newOverX, newOverY float64
+	hasX, hasY := false, false
+	offsetMoved := false
+	saturated := false
+
+	evalAxis := func(horizontal bool, delta driver.Points) (driver.Points, float64, bool, bool, bool) {
+		if delta == 0 {
+			return 0, 0, false, false, false
+		}
+		lo, hi, at, _ := scrollAxisMetrics(v, horizontal, v.offset)
+		if hi <= lo {
+			return at, 0, false, false, false
+		}
+		curOver := v.overshoot.axis(horizontal).pos
+		clampedOff, over := applyOvershootDelta(float64(at), curOver, float64(delta), float64(lo), float64(hi), overshootOK)
+		off := driver.Points(clampedOff)
+		movedAxis := off != at
+		if !movedAxis && !v.overshoot.axis(horizontal).active() && !enterOvershoot {
+			return at, 0, false, false, false
+		}
+		sat := overshootOK && math.Abs(over) >= touchpadMaxOvershoot && over*float64(delta) > 0
+		return off, over, true, movedAxis, sat
+	}
+
+	if d.X != 0 {
+		off, over, active, movedX, sat := evalAxis(true, d.X)
+		if active {
+			next.X, newOverX, hasX = off, over, true
+			offsetMoved = offsetMoved || movedX
+			saturated = saturated || sat
+		}
+	}
+	if d.Y != 0 {
+		off, over, active, movedY, sat := evalAxis(false, d.Y)
+		if active {
+			next.Y, newOverY, hasY = off, over, true
+			offsetMoved = offsetMoved || movedY
+			saturated = saturated || sat
+		}
+	}
+	if !hasX && !hasY {
+		return 0, false
+	}
+
+	overChanged := false
+	if hasX {
+		overChanged = v.overshoot.setDrag(true, newOverX, w.wheelGesture, now) || overChanged
+	}
+	if hasY {
+		overChanged = v.overshoot.setDrag(false, newOverY, w.wheelGesture, now) || overChanged
+	}
+	if !offsetMoved && !overChanged && !saturated {
+		return 0, false
+	}
+	w.interruptScrollAnimation(v)
+	if offsetMoved {
+		w.moveOffset(v, next)
+	}
+	if overChanged {
+		w.changed(v)
+	}
+	if v.overshoot.animating() {
+		w.animate(v)
+	}
+	return next.X - from.X + next.Y - from.Y, true
 }
 
 // interruptScrollAnimation lets a new wheel turn stop a snap, zoom or glide while retaining the wheel's pending settlement.
@@ -222,30 +387,71 @@ func (w *window) wheelTurned(v *view, d driver.Points) {
 // surface-unit release velocity (vx, vy) in points per millisecond as the
 // fingers lift, scaling by touchpadScrollFactor and decelerating with
 // touchpadDecelerationRate (unless the view sets DecelerationRate) to match
-// GtkScrolledWindow, stopping at the edge it reaches: touchpads do not
-// bounce here. Snapping views settle once the wheel rests instead.
+// GtkScrolledWindow. Reaching a boundary triggers GtkScrolledWindow-style
+// overshoot feedback unless Behavior.NoBounces or reduced motion is set.
+// Snapping views settle once the wheel rests instead.
 func (w *window) wheelGlide(vx, vy float32) {
 	v := w.wheeled
 	if v == nil || v.deleted || v.scrollConfig().Behavior.Snaps() || w.motionReduced() {
 		return
 	}
+	now := time.Now()
 	c := *v.scrollConfig()
+	canOvershoot := w.touchpadOvershootEnabled(v)
+	svx := float64(vx) * touchpadScrollFactor
+	svy := float64(vy) * touchpadScrollFactor
+	overshot := false
+	checkAxis := func(horizontal bool, vel *float64) {
+		if !c.Zooms() && c.Horizontal != horizontal {
+			return
+		}
+		lo, hi, at, _ := scrollAxisMetrics(v, horizontal, v.offset)
+		if hi <= lo {
+			return
+		}
+		if v.overshoot.axis(horizontal).active() {
+			if canOvershoot {
+				overshot = v.overshoot.releaseAxis(horizontal, *vel*1000, now) || overshot
+			} else if v.overshoot.clearAxis(horizontal) {
+				w.changed(v)
+			}
+			*vel = 0
+			return
+		}
+		if canOvershoot && (*vel < 0 && at <= lo+0.5 || *vel > 0 && at >= hi-0.5) {
+			overshot = v.overshoot.releaseAxis(horizontal, *vel*1000, now) || overshot
+			*vel = 0
+		}
+	}
+	checkAxis(true, &svx)
+	checkAxis(false, &svy)
+
 	c.Behavior.NoBounces = true
 	c.Behavior.DecelerationRate = touchpadGlideRate(c.Behavior.DecelerationRate)
 	at := v.touchView()
 	at.Config = &c
 	m := at.Release(driver.Point{
-		X: driver.Points(float64(vx) * touchpadScrollFactor),
-		Y: driver.Points(float64(vy) * touchpadScrollFactor),
-	}, time.Now())
-	if !m.Moves() {
+		X: driver.Points(svx),
+		Y: driver.Points(svy),
+	}, now)
+	if m.Moves() {
+		v.wheel = scrollbar.Wheel{}
+		v.overshoot.resetGlideHits()
+		v.glide, v.glideShows, w.wheelMotion = &m, true, &m
+		w.showBar(v)
+		if overshot {
+			w.changed(v)
+		}
+		w.scrollEvent(v, driver.EventMomentumStart)
+		w.animate(v)
 		return
 	}
-	v.wheel = scrollbar.Wheel{}
-	v.glide, v.glideShows, w.wheelMotion = &m, true, &m
-	w.showBar(v)
-	w.scrollEvent(v, driver.EventMomentumStart)
-	w.animate(v)
+	if overshot {
+		v.wheel = scrollbar.Wheel{}
+		w.showBar(v)
+		w.changed(v)
+		w.animate(v)
+	}
 }
 
 // stopWheelGlide stops the touchpad's glide where it is; the view rests
@@ -349,6 +555,7 @@ func (w *window) scrollBy(v *view, d driver.Point) {
 		m.Fit(v.touchView(), time.Now())
 	}
 	w.moveOffset(v, scrollbar.RebaseOffset(v.scrollConfig(), v.offset, d, v.scrolling, drag))
+	w.trimOvershoot(v)
 }
 
 // setSticky replaces scroll view v's sticky cells; cells no longer

@@ -835,13 +835,20 @@ func (w *window) updateEnvironment() {
 	}
 	if darkChanged {
 		for _, v := range w.views {
-			if v != nil && !v.deleted && v.kind == driver.KindScroll && v.barAlpha > 0 {
+			if v != nil && !v.deleted && v.kind == driver.KindScroll && (v.barAlpha > 0 || v.overshoot.active()) {
 				w.changed(v)
 			}
 		}
 	}
 	if w.motionReduced() != wasReduced {
 		w.reviseKeyframes()
+		if w.motionReduced() {
+			for _, v := range w.views {
+				if v != nil && !v.deleted && v.kind == driver.KindScroll {
+					w.clearOvershoot(v)
+				}
+			}
+		}
 	}
 	if selectionLookChanged {
 		for _, v := range w.selected {

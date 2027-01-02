@@ -179,7 +179,8 @@ func TestTouchpadScrollMatchesGtkScrolledWindow(t *testing.T) {
 			t.Fatalf("final glide offset = %v, want ~%.1f", v.offset.Y, wantFinal)
 		}
 
-		// Touchpad glides stop cleanly at the content edge without overshooting or bouncing.
+		// Touchpad glides clamp the content offset at the content edge while
+		// triggering GtkScrolledWindow-style overshoot feedback.
 		maxY := v.size.Height - v.frame.Size.Height
 		v.offset.Y = maxY - 20
 		w.wheeled = v
@@ -191,7 +192,7 @@ func TestTouchpadScrollMatchesGtkScrolledWindow(t *testing.T) {
 		for i := 1; i <= 30; i++ {
 			still := w.stepGlide(v, now.Add(time.Duration(i)*16*time.Millisecond))
 			if v.offset.Y > maxY {
-				t.Fatalf("touchpad glide overshot edge: offset.Y = %v > %v", v.offset.Y, maxY)
+				t.Fatalf("touchpad glide overshot offset past edge: offset.Y = %v > %v", v.offset.Y, maxY)
 			}
 			if !still {
 				break
@@ -199,6 +200,9 @@ func TestTouchpadScrollMatchesGtkScrolledWindow(t *testing.T) {
 		}
 		if v.offset.Y != maxY || v.glide != nil {
 			t.Fatalf("edge glide ended at %v (glide=%v), want %v/nil", v.offset.Y, v.glide != nil, maxY)
+		}
+		if v.overshoot.offset().Y <= 0 || v.overshoot.offset().Y > touchpadMaxOvershoot {
+			t.Fatalf("edge glide overshoot = %v, want in (0, %v]", v.overshoot.offset().Y, touchpadMaxOvershoot)
 		}
 	})
 
@@ -293,6 +297,175 @@ func TestTouchpadScrollMatchesGtkScrolledWindow(t *testing.T) {
 		}
 		if events[1].Velocity != (driver.Point{X: 120, Y: -400}) || events[1].Phase != driver.GestureEnded || !events[1].Precise {
 			t.Fatalf("OnWheel ended = %+v, want raw Velocity {120 -400}", events[1])
+		}
+	})
+}
+
+// TestTouchpadOvershootFeedback verifies GtkScrolledWindow-style overshoot
+// accumulation, clamping to MAX_OVERSHOOT_DISTANCE (100), spring-back with
+// OVERSHOOT_FRICTION (20/s), suppression by Behavior.NoBounces and
+// ReduceMotion, mouse-wheel isolation, nested scroll views, and shield path
+// parity (#7899).
+func TestTouchpadOvershootFeedback(t *testing.T) {
+	at := driver.Point{X: 150, Y: 200}
+
+	t.Run("drag_overshoot_pullback_and_spring_back", func(t *testing.T) {
+		w, v := wheelRig(t)
+		maxY := v.size.Height - v.frame.Size.Height
+		v.offset.Y = maxY - 10
+
+		w.wheelBegin()
+		// Surface delta +12 -> 30pt: 10pt moves to edge, 20pt enters overshoot.
+		w.wheelEventKnown(0, at, 0, 12, true, true)
+		if v.offset.Y != maxY || v.overshoot.offset().Y != 20 {
+			t.Fatalf("after hitting end: offset=%v overshoot=%v, want %v/20", v.offset.Y, v.overshoot.offset().Y, maxY)
+		}
+		// Pushing far past edge clamps overshoot at MAX_OVERSHOOT_DISTANCE (100).
+		w.wheelEventKnown(0, at, 0, 60, true, true)
+		if v.offset.Y != maxY || v.overshoot.offset().Y != touchpadMaxOvershoot {
+			t.Fatalf("after saturating: offset=%v overshoot=%v, want %v/%v", v.offset.Y, v.overshoot.offset().Y, maxY, touchpadMaxOvershoot)
+		}
+		// Pulling back shrinks overshoot first while keeping content at maxY.
+		w.wheelEventKnown(0, at, 0, -20, true, true)
+		if v.offset.Y != maxY || v.overshoot.offset().Y != 50 {
+			t.Fatalf("after pullback: offset=%v overshoot=%v, want %v/50", v.offset.Y, v.overshoot.offset().Y, maxY)
+		}
+		// Resting fingers hold overshoot without spinning the frame clock.
+		if w.stepOvershoot(v, time.Now().Add(time.Second)) {
+			t.Fatal("overshoot ticked while fingers were resting on touchpad")
+		}
+		if v.overshoot.offset().Y != 50 {
+			t.Fatalf("overshoot moved while fingers rested: %v", v.overshoot.offset().Y)
+		}
+		// Lifting fingers springs overshoot smoothly back to 0.
+		releaseAt := time.Now()
+		w.wheelEnd()
+		if !w.stepOvershoot(v, releaseAt.Add(100*time.Millisecond)) {
+			t.Fatal("overshoot spring finished too early at 100ms")
+		}
+		mid := v.overshoot.offset().Y
+		if mid <= 0 || mid >= 50 {
+			t.Fatalf("mid-spring overshoot = %v, want strictly between 0 and 50", mid)
+		}
+		if w.stepOvershoot(v, releaseAt.Add(2*time.Second)) || v.overshoot.active() || v.overshoot.offset().Y != 0 {
+			t.Fatalf("overshoot did not settle cleanly: active=%v off=%v", v.overshoot.active(), v.overshoot.offset().Y)
+		}
+	})
+
+	t.Run("flick_at_edge_and_horizontal", func(t *testing.T) {
+		w, v := wheelRig(t)
+		v.ownScroll().Horizontal = true
+		v.size = driver.Size{Width: 3000, Height: 400}
+		v.offset = driver.Point{} // at leading left edge
+
+		w.wheelBegin()
+		w.wheelEventKnown(0, at, -8, 0, true, true)
+		if v.offset.X != 0 || v.overshoot.offset().X != -20 {
+			t.Fatalf("left edge drag: offset=%v overshoot=%v, want 0/-20", v.offset.X, v.overshoot.offset().X)
+		}
+		releaseAt := time.Now()
+		w.wheelDecelerate(0, -400, 0, true)
+		if v.glide != nil {
+			t.Fatal("flick at leading edge unexpectedly started a content glide")
+		}
+		if !w.stepOvershoot(v, releaseAt.Add(50*time.Millisecond)) {
+			t.Fatal("left edge overshoot spring ended too early")
+		}
+		if over := v.overshoot.offset().X; over >= 0 || over < -touchpadMaxOvershoot {
+			t.Fatalf("left edge spring overshoot = %v, want in [-100, 0)", over)
+		}
+		if w.stepOvershoot(v, releaseAt.Add(2*time.Second)) || v.overshoot.active() {
+			t.Fatal("left edge overshoot did not settle")
+		}
+	})
+
+	t.Run("suppressed_by_no_bounces_reduced_motion_mouse_wheel_and_short_content", func(t *testing.T) {
+		// Behavior.NoBounces suppresses drag and glide overshoot.
+		w, v := wheelRig(t)
+		v.ownScroll().Behavior.NoBounces = true
+		w.wheelBegin()
+		w.wheelEventKnown(0, at, 0, -20, true, true)
+		if v.overshoot.active() {
+			t.Fatal("NoBounces did not suppress drag overshoot")
+		}
+		w.wheelDecelerate(0, 0, -1500, true)
+		if v.overshoot.active() {
+			t.Fatal("NoBounces did not suppress glide overshoot")
+		}
+
+		// ReduceMotion suppresses drag and glide overshoot.
+		w2, v2 := wheelRig(t)
+		w2.env.ReduceMotion = true
+		w2.wheelBegin()
+		w2.wheelEventKnown(0, at, 0, -20, true, true)
+		if v2.overshoot.active() {
+			t.Fatal("ReduceMotion did not suppress drag overshoot")
+		}
+		w2.wheelDecelerate(0, 0, -1500, true)
+		if v2.overshoot.active() {
+			t.Fatal("ReduceMotion did not suppress glide overshoot")
+		}
+
+		// Mouse wheel notches never produce overshoot, and clear any active overshoot.
+		w3, v3 := wheelRig(t)
+		w3.wheelBegin()
+		w3.wheelEventKnown(0, at, 0, -10, true, true)
+		if v3.overshoot.offset().Y != -25 {
+			t.Fatalf("setup overshoot = %v, want -25", v3.overshoot.offset().Y)
+		}
+		w3.wheelEnd()
+		w3.wheelEventKnown(0, at, 0, 1, false, true)
+		if v3.overshoot.active() {
+			t.Fatal("mouse wheel notch did not clear existing overshoot")
+		}
+		v3.offset = driver.Point{}
+		w3.wheelEventKnown(0, at, 0, -5, false, true)
+		if v3.overshoot.active() {
+			t.Fatal("mouse wheel notch unexpectedly created overshoot")
+		}
+
+		// Non-overflowing scroll view (content <= viewport) never overshoots.
+		w4, v4 := wheelRig(t)
+		v4.size = v4.frame.Size
+		w4.wheelBegin()
+		w4.wheelEventKnown(0, at, 0, -20, true, true)
+		w4.wheelDecelerate(0, 0, -1000, true)
+		if v4.overshoot.active() {
+			t.Fatal("non-overflowing scroll view unexpectedly overshot")
+		}
+	})
+
+	t.Run("nested_scroll_views_and_interrupt", func(t *testing.T) {
+		w, outer := wheelRig(t)
+		inner := &view{
+			id: 3, kind: driver.KindScroll, style: new(driver.ViewStyle{Opacity: 1}), parent: outer,
+			frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 300}},
+			size:  driver.Size{Width: 300, Height: 600},
+		}
+		outer.children = []*view{inner}
+		w.views = append(w.views, inner)
+		innerMax := inner.size.Height - inner.frame.Size.Height
+		inner.offset.Y = innerMax // inner already at bottom; outer at 0 can still scroll down
+
+		// Unlatched scroll over inner already at edge scrolls outer instead of overshooting inner.
+		w.wheelBegin()
+		w.wheelEventKnown(0, at, 0, 10, true, true)
+		w.wheelEnd()
+		if outer.offset.Y != 25 || inner.overshoot.active() {
+			t.Fatalf("unlatched nested: outer=%v innerOver=%v, want 25/false", outer.offset.Y, inner.overshoot.active())
+		}
+
+		// Latched scroll moving inner into its edge overshoots inner instead of jumping to outer.
+		inner.offset.Y = innerMax - 10
+		outerBefore := outer.offset.Y
+		w.wheelBegin()
+		w.wheelEventKnown(0, at, 0, 10, true, true) // moves inner 10pt to edge + 15pt overshoot
+		if inner.offset.Y != innerMax || inner.overshoot.offset().Y != 15 || outer.offset.Y != outerBefore {
+			t.Fatalf("latched nested: inner=(%v, over=%v) outer=%v", inner.offset.Y, inner.overshoot.offset().Y, outer.offset.Y)
+		}
+		w.interruptScroll(inner)
+		if inner.overshoot.active() {
+			t.Fatal("interruptScroll did not clear overshoot")
 		}
 	})
 }

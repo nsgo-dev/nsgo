@@ -867,10 +867,21 @@ func (w *window) wheelEnd() {
 }
 
 // letWheelGo ends the touchpad's hold on the view it scrolls, which settles
-// once its turns rest.
+// once its turns rest and springs back any active overshoot.
 func (w *window) letWheelGo() {
-	if v := w.wheeled; w.wheelGesture && v != nil && !v.deleted && v.wheel.Turning() {
-		w.animate(v)
+	if v := w.wheeled; w.wheelGesture && v != nil && !v.deleted {
+		if v.wheel.Turning() {
+			w.animate(v)
+		}
+		if v.overshoot.active() && !v.overshoot.x.spring && !v.overshoot.y.spring {
+			if w.touchpadOvershootEnabled(v) {
+				if v.overshoot.release(0, 0, time.Now()) {
+					w.animate(v)
+				}
+			} else {
+				w.clearOvershoot(v)
+			}
+		}
 	}
 	w.wheelGesture = false
 }

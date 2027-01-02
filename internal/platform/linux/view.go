@@ -88,12 +88,13 @@ type view struct {
 	editorFocusable bool
 
 	// A scroll view's configuration, content size, offset and zoom scale.
-	scroll  *driver.ScrollConfig
-	size    driver.Size
-	offset  driver.Point
-	zoom    float64
-	zooming *zoomAnim
-	wheel   scrollbar.Wheel // a snapping view's wheel turns
+	scroll    *driver.ScrollConfig
+	size      driver.Size
+	offset    driver.Point
+	zoom      float64
+	zooming   *zoomAnim
+	wheel     scrollbar.Wheel // a snapping view's wheel turns
+	overshoot scrollOvershoot // GtkScrolledWindow-style touchpad edge overshoot
 	// applied counts the core's ItemScrollTo and ItemScrollBy items,
 	// reported with each offset; sticky are a scroll view's sticky cells,
 	// and laid and shift a sticky cell's frame from the core and how far
