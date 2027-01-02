@@ -59,10 +59,11 @@ func (w *window) inputEdits(v *view) driver.EditAction {
 	if clip := gtkWidgetGetClipboard(widget); editable && clip != 0 {
 		formats := gdkClipboardGetFormats(clip)
 		offers := func(typ uintptr) bool { return gdkContentFormatsContainGtype(formats, typ) }
+		hasMIME := func(mime string) bool {
+			return gdkContentFormatsContainMimeType(formats, cstr(mime)) != 0
+		}
 		set(driver.EditPaste, formats != 0 && (offers(gTypeString) || v.events.Has(driver.EventPaste) &&
-			(offers(gdkFileListGetType()) || offers(gdkTextureGetType()) || hasPasteHTMLFormat(func(mime string) bool {
-				return gdkContentFormatsContainMimeType(formats, cstr(mime)) != 0
-			}))))
+			(offers(gdkFileListGetType()) || offers(gdkTextureGetType()) || hasPasteGIFFormat(hasMIME) || hasPasteHTMLFormat(hasMIME))))
 	}
 	if v.buffer != 0 {
 		set(driver.EditUndo, editable && gtkTextBufferGetCanUndo(v.buffer) != 0)

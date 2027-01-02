@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"testing"
 	"unicode/utf16"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 func encodeUTF16WithBOM(s string, order binary.ByteOrder, trailingNUL bool) []byte {
@@ -114,5 +116,38 @@ func TestAppendPasteHTMLCap(t *testing.T) {
 	}
 	if !bytes.Equal(out[pasteHTMLMax-4:], []byte("1234")) {
 		t.Fatalf("tail = %q, want 1234", out[pasteHTMLMax-4:])
+	}
+}
+
+func TestHasPasteGIFFormat(t *testing.T) {
+	if !hasPasteGIFFormat(func(m string) bool { return m == "image/gif" }) {
+		t.Error("expected image/gif to match")
+	}
+	for _, other := range []string{"image/png", "image/jpeg", "text/plain", "text/html"} {
+		if hasPasteGIFFormat(func(m string) bool { return m == other }) {
+			t.Errorf("%s must not match GIF format", other)
+		}
+	}
+}
+
+func TestAppendPasteGIFCap(t *testing.T) {
+	var buf []byte
+	var overflow bool
+	buf, overflow = appendPasteGIF(buf, []byte("GIF89a"))
+	if overflow || string(buf) != "GIF89a" {
+		t.Fatalf("first chunk = (%q, %v)", buf, overflow)
+	}
+	buf, overflow = appendPasteGIF(buf, []byte{0x00, 0x3b})
+	if overflow || !bytes.Equal(buf, []byte{'G', 'I', 'F', '8', '9', 'a', 0x00, 0x3b}) {
+		t.Fatalf("second chunk = (%x, %v)", buf, overflow)
+	}
+	nearCap := make([]byte, driver.MaxClipboardImage-2)
+	exact, overflow := appendPasteGIF(nearCap, []byte{1, 2})
+	if overflow || len(exact) != driver.MaxClipboardImage {
+		t.Fatalf("exact cap = (len=%d, overflow=%v), want (%d, false)", len(exact), overflow, driver.MaxClipboardImage)
+	}
+	over, overflow := appendPasteGIF(exact, []byte{3})
+	if !overflow || over != nil {
+		t.Fatalf("past cap = (len=%d, overflow=%v), want (nil, true)", len(over), overflow)
 	}
 }

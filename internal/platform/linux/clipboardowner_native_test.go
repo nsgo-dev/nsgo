@@ -5,7 +5,10 @@ package linux
 import (
 	"bytes"
 	"image"
+	"image/color"
+	"image/gif"
 	"image/png"
+	"sync"
 	"testing"
 	"time"
 	"unsafe"
@@ -114,5 +117,127 @@ func TestAPictureCopiedAloneIsNoText(t *testing.T) {
 		textStep{"read text", func(*window, *xtest) {
 			scope.Post(func() { scope.ReadClipboard(func(s string) { log.add("read(%q)", s) }) })
 		}, `read("")`},
+	)
+}
+
+// TestPastePreservesGIF verifies that pasting when the clipboard offers image/gif
+// (either alongside a static image/png or alone) delivers the original multi-frame
+// GIF bytes untouched instead of flattening through GdkTexture to PNG, while a
+// PNG-only clipboard continues to deliver image/png.
+func TestPastePreservesGIF(t *testing.T) {
+	palette := color.Palette{color.Black, color.White}
+	first := image.NewPaletted(image.Rect(0, 0, 2, 2), palette)
+	second := image.NewPaletted(first.Bounds(), palette)
+	second.SetColorIndex(0, 0, 1)
+	var animated, still bytes.Buffer
+	if err := gif.EncodeAll(&animated, &gif.GIF{Image: []*image.Paletted{first, second}, Delay: []int{10, 10}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(&still, first); err != nil {
+		t.Fatal(err)
+	}
+
+	var (
+		mu      sync.Mutex
+		gotFile []core.PastedFile
+		scope   *core.Scope
+	)
+	runTextSteps(t, "input-gif-paste", func(l *eventLog, cx *core.Scope) []core.Node {
+		scope = cx
+		in := loggedInput(l, "ed", core.Input{Multiline: true})
+		in.OnPaste = func(p core.PasteEvent) {
+			mu.Lock()
+			gotFile = append([]core.PastedFile(nil), p.Files...)
+			mu.Unlock()
+			mime := ""
+			if len(p.Files) > 0 {
+				mime = p.Files[0].MIME
+			}
+			l.add("paste(%d:%s)", len(p.Files), mime)
+		}
+		in.OnSelectionChange, in.OnKeyPress, in.OnFocus, in.OnBlur = nil, nil, nil, nil
+		return []core.Node{in}
+	},
+		textStep{"write PNG alongside animated GIF", func(w *window, x *xtest) {
+			done := make(chan error, 1)
+			scope.Post(func() {
+				scope.WriteClipboardItems([]core.ClipboardItem{{
+					Representations: []core.ClipboardRepresentation{
+						{Type: "image/png", Data: still.Bytes()},
+						{Type: "image/gif", Data: animated.Bytes()},
+					},
+				}}, func(err error) { done <- err })
+			})
+			select {
+			case err := <-done:
+				if err != nil {
+					x.t.Fatalf("WriteClipboardItems: %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				x.t.Fatal("timed out writing GIF clipboard items")
+			}
+			waitFrameCondition(x.t, "GDK clipboard advertises image/gif", func() (ok bool) {
+				w.onLoop(x.t, func() {
+					f := gdkClipboardGetFormats(displayClipboard())
+					ok = f != 0 && gdkContentFormatsContainMimeType(f, cstr("image/gif")) != 0
+				})
+				return ok
+			})
+		}, ""},
+		textStep{"paste prefers original animated GIF bytes", func(_ *window, x *xtest) {
+			x.click(50, 15, 1)
+			x.press('v', xkControl)
+		}, "paste(1:image/gif)"},
+		textStep{"verify exact animated GIF bytes", func(_ *window, x *xtest) {
+			mu.Lock()
+			files := append([]core.PastedFile(nil), gotFile...)
+			mu.Unlock()
+			if len(files) != 1 || files[0].MIME != "image/gif" || !bytes.Equal(files[0].Data, animated.Bytes()) {
+				x.t.Fatalf("pasted GIF mismatch: got %d files (mime=%q, len=%d), want exact %d-byte GIF",
+					len(files), func() string {
+						if len(files) > 0 {
+							return files[0].MIME
+						}
+						return ""
+					}(), func() int {
+						if len(files) > 0 {
+							return len(files[0].Data)
+						}
+						return 0
+					}(), animated.Len())
+			}
+			decoded, err := gif.DecodeAll(bytes.NewReader(files[0].Data))
+			if err != nil || len(decoded.Image) != 2 {
+				x.t.Fatalf("decoded GIF frames = %d, err = %v, want 2", len(decoded.Image), err)
+			}
+		}, ""},
+		textStep{"write PNG alone", func(w *window, x *xtest) {
+			done := make(chan error, 1)
+			scope.Post(func() {
+				scope.WriteClipboardItems([]core.ClipboardItem{{
+					Representations: []core.ClipboardRepresentation{
+						{Type: "image/png", Data: still.Bytes()},
+					},
+				}}, func(err error) { done <- err })
+			})
+			select {
+			case err := <-done:
+				if err != nil {
+					x.t.Fatalf("WriteClipboardItems PNG: %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				x.t.Fatal("timed out writing PNG clipboard item")
+			}
+			waitFrameCondition(x.t, "GDK clipboard clears image/gif and offers texture", func() (ok bool) {
+				w.onLoop(x.t, func() {
+					f := gdkClipboardGetFormats(displayClipboard())
+					ok = f != 0 && gdkContentFormatsContainMimeType(f, cstr("image/gif")) == 0 && gdkContentFormatsContainGtype(f, gdkTextureGetType())
+				})
+				return ok
+			})
+		}, ""},
+		textStep{"paste PNG still delivers image/png", func(_ *window, x *xtest) {
+			x.press('v', xkControl)
+		}, "paste(1:image/png)"},
 	)
 }

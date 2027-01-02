@@ -1,6 +1,11 @@
 package windows
 
 import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/gif"
+	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
@@ -62,6 +67,80 @@ func TestSelectPasteFiles(t *testing.T) {
 		paths, img := selectPasteFiles(nil, func() []driver.PastedFile { return sampleImage })
 		if len(paths) != 0 || len(img) != 1 || string(img[0].Data) != "img" {
 			t.Fatalf("got (%v, %v), want (nil, sampleImage)", paths, img)
+		}
+	})
+}
+
+func TestSelectClipboardPasteImagePreservesGIF(t *testing.T) {
+	palette := color.Palette{color.Black, color.White}
+	first := image.NewPaletted(image.Rect(0, 0, 2, 2), palette)
+	second := image.NewPaletted(first.Bounds(), palette)
+	second.SetColorIndex(0, 0, 1)
+	var animated, stillPNG bytes.Buffer
+	if err := gif.EncodeAll(&animated, &gif.GIF{Image: []*image.Paletted{first, second}, Delay: []int{10, 10}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(&stillPNG, first); err != nil {
+		t.Fatal(err)
+	}
+	stillBMP := []byte{'B', 'M', 1, 2, 3, 4}
+
+	t.Run("prefers_GIF_format_over_PNG_and_DIB", func(t *testing.T) {
+		formats := map[string][]byte{
+			"GIF": animated.Bytes(),
+			"PNG": stillPNG.Bytes(),
+		}
+		files := selectClipboardPasteImage(
+			func(name string) []byte { return formats[name] },
+			func() []byte { t.Fatal("readBMP must not run when GIF is present"); return nil },
+		)
+		if len(files) != 1 || files[0].MIME != "image/gif" || !bytes.Equal(files[0].Data, animated.Bytes()) {
+			t.Fatalf("got %+v, want exact animated GIF", files)
+		}
+		decoded, err := gif.DecodeAll(bytes.NewReader(files[0].Data))
+		if err != nil || len(decoded.Image) != 2 {
+			t.Fatalf("decoded GIF frames = %d, err = %v, want 2", len(decoded.Image), err)
+		}
+	})
+
+	t.Run("prefers_image_gif_MIME_format_over_PNG_and_DIB", func(t *testing.T) {
+		formats := map[string][]byte{
+			"image/gif": animated.Bytes(),
+			"PNG":       stillPNG.Bytes(),
+		}
+		files := selectClipboardPasteImage(
+			func(name string) []byte { return formats[name] },
+			func() []byte { t.Fatal("readBMP must not run when image/gif is present"); return nil },
+		)
+		if len(files) != 1 || files[0].MIME != "image/gif" || !bytes.Equal(files[0].Data, animated.Bytes()) {
+			t.Fatalf("got %+v, want exact animated GIF", files)
+		}
+	})
+
+	t.Run("keeps_PNG_and_BMP_unchanged_without_GIF", func(t *testing.T) {
+		files := selectClipboardPasteImage(
+			func(name string) []byte {
+				if name == "PNG" {
+					return stillPNG.Bytes()
+				}
+				return nil
+			},
+			func() []byte { t.Fatal("readBMP must not run when PNG is present"); return nil },
+		)
+		if len(files) != 1 || files[0].MIME != "image/png" || !bytes.Equal(files[0].Data, stillPNG.Bytes()) {
+			t.Fatalf("PNG got %+v, want image/png", files)
+		}
+
+		bmpFiles := selectClipboardPasteImage(
+			func(string) []byte { return nil },
+			func() []byte { return stillBMP },
+		)
+		if len(bmpFiles) != 1 || bmpFiles[0].MIME != "image/bmp" || !bytes.Equal(bmpFiles[0].Data, stillBMP) {
+			t.Fatalf("BMP got %+v, want image/bmp", bmpFiles)
+		}
+
+		if empty := selectClipboardPasteImage(func(string) []byte { return nil }, func() []byte { return nil }); len(empty) != 0 {
+			t.Fatalf("empty got %+v, want nil", empty)
 		}
 	})
 }

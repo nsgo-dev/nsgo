@@ -50,3 +50,44 @@ func preparePasteText(text string, multiline bool, current string, sel driver.Te
 	}
 	return text, replaced, true
 }
+
+// pasteImageTypes are the UTIs pasteFrom reads verbatim, in priority order.
+// GIF comes first because a pasteboard often also carries a static PNG or JPEG
+// representation of an animated GIF's first frame.
+var pasteImageTypes = []struct{ uti, mime string }{
+	{"com.compuserve.gif", "image/gif"},
+	{"public.png", "image/png"},
+	{"public.jpeg", "image/jpeg"},
+}
+
+// pasteConvertedImageTypes are additional image UTIs converted to PNG when
+// none of pasteImageTypes are present.
+var pasteConvertedImageTypes = []string{"public.heic", "public.tiff"}
+
+// readPasteImage selects the image representation for a paste: original GIF,
+// PNG, or JPEG bytes when offered, else HEIC/TIFF converted through toPNG,
+// else a fallback UIImage PNG representation.
+func readPasteImage(
+	dataForType func(uti string) []byte,
+	toPNG func(data []byte) ([]byte, error),
+	fallbackPNG func() []byte,
+) (driver.PastedFile, bool) {
+	for _, t := range pasteImageTypes {
+		if b := dataForType(t.uti); len(b) > 0 {
+			return driver.PastedFile{MIME: t.mime, Data: b}, true
+		}
+	}
+	for _, uti := range pasteConvertedImageTypes {
+		if b := dataForType(uti); len(b) > 0 && toPNG != nil {
+			if png, err := toPNG(b); err == nil && len(png) > 0 {
+				return driver.PastedFile{MIME: "image/png", Data: png}, true
+			}
+		}
+	}
+	if fallbackPNG != nil {
+		if png := fallbackPNG(); len(png) > 0 {
+			return driver.PastedFile{MIME: "image/png", Data: png}, true
+		}
+	}
+	return driver.PastedFile{}, false
+}
