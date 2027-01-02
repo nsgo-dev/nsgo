@@ -112,6 +112,7 @@ Component({
     this.stopKeyframes(false)
     this.touchDown = false
     this.dragOrigin = null
+    this.dragSamples = null
     this.dragging = false
     if (this.scrollTimer) {
       clearTimeout(this.scrollTimer)
@@ -279,15 +280,20 @@ Component({
         this.touchDown = true
         this.dragging = false
         this.dragOrigin = touchPoint(e)
+        this.dragSamples = this.dragOrigin ? [[Number(e && e.timeStamp) || 0, this.dragOrigin[0], this.dragOrigin[1]]] : []
       }
       this.onTouch(e)
     },
     onScrollTouchMove(e) {
       const n = this.props.node
+      const pt = touchPoint(e)
+      if (this.touchDown && pt && this.dragSamples) {
+        this.dragSamples.push([Number(e && e.timeStamp) || 0, pt[0], pt[1]])
+        if (this.dragSamples.length > 8) this.dragSamples.shift()
+      }
       if (this.dragging) {
         keep('scrollDrag', e)
       } else if (this.touchDown && !(n && n.sc && n.sc.off)) {
-        const pt = touchPoint(e)
         if (!this.dragOrigin) this.dragOrigin = pt
         if (pt && this.dragOrigin) {
           const dx = Math.abs(pt[0] - this.dragOrigin[0])
@@ -306,12 +312,35 @@ Component({
       const cancelled = String(e && e.type).toLowerCase() === 'touchcancel'
       const remaining = e && e.touches ? e.touches.length : 0
       if (cancelled || remaining === 0) {
+        const samples = this.dragSamples
         this.touchDown = false
         this.dragOrigin = null
+        this.dragSamples = null
         if (this.dragging) {
           this.dragging = false
           this.flushPendingScroll()
-          this.send('dragend', this.id())
+          const n = this.props.node
+          if (n && n.sc && n.sc.snap) {
+            let vx = 0
+            let vy = 0
+            if (samples && samples.length > 0) {
+              const endPt = touchPoint(e)
+              const endT = Number(e && e.timeStamp) || samples[samples.length - 1][0]
+              const last = endPt ? [endT, endPt[0], endPt[1]] : samples[samples.length - 1]
+              let first = last
+              for (let i = samples.length - 1; i >= 0 && last[0] - samples[i][0] <= 100; i--) {
+                first = samples[i]
+              }
+              const dt = last[0] - first[0]
+              if (dt >= 1) {
+                vx = -(last[1] - first[1]) / dt
+                vy = -(last[2] - first[2]) / dt
+              }
+            }
+            this.send('dragend', this.id(), vx, vy)
+          } else {
+            this.send('dragend', this.id())
+          }
         }
       }
       this.onTouch(e)

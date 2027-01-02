@@ -196,15 +196,15 @@ domains:
         fallback: Scroll offsets snap to cell coordinates; ItemZoomTo is a safe no-op.
       miniprogram:
         status: partial
-        notes: Uses the host scroll-view component for clipping and scrolling; ItemScrollBy applies non-animated scroll updates and native zoomable scroll views are limited by the host.
-        fallback: Unsupported zoom or inertia behaviors clamp cleanly and report current scroll state without error.
+        notes: Uses the host scroll-view component for clipping, scrolling, ContentInset, custom snapping via ScrollBehavior.SnapTarget on dragend/scrollend, KeyboardDismissMode (OnDrag/Interactive dismiss on drag start), and KeyboardShouldPersistTaps (via WeChat/QQ/Douyin hold-keyboard). ItemScrollBy applies non-animated scroll updates, native zoomable scroll views are limited by the host, DecelerationRate quantizes to WeChat/QQ/Douyin fast-deceleration (iOS-only) and is ignored on Alipay, and Alipay has no hold-keyboard so taps outside inputs still dismiss the keyboard.
+        fallback: Unsupported zoom, intermediate or non-iOS/Alipay deceleration rates, and Alipay tap-persistence keep the host scroll-view's default inertia and keyboard dismissal while clamping cleanly without error.
       minigame:
         status: supported
-        notes: Canvas-backed clipping and smooth momentum/anchored scrolling run directly in the Go engine loop.
+        notes: Canvas-backed clipping and smooth momentum/anchored scrolling run directly in the Go engine loop, applying snapping (SnapTarget), DecelerationRate, ContentInset, KeyboardDismissMode, and KeyboardShouldPersistTaps.
       harmonyos:
         status: partial
-        notes: ArkUI Scroller handles scrolling and sticky offsets; ScrollBehavior's paging and NoScroll are applied, the rest (snapping, NoBounces, insets, deceleration, keyboard dismissal) not yet, and padding-box clipping that preserves outer shadows and smooth mid-fling ItemScrollBy anchoring are tracked in GitHub issues.
-        fallback: Clipping falls back to the node's outer bounds and ItemScrollBy applies a non-animated offset without error; a scroll view ignores the behaviors not yet applied.
+        notes: ArkUI Scroller handles scrolling, sticky offsets, ContentInset, DecelerationRate (mapped to Scroll.friction), custom snapping via ScrollBehavior.SnapPoints (Scroll.scrollSnap), paging, NoScroll, KeyboardDismissMode (OnDrag/Interactive dismiss on drag start), and KeyboardShouldPersistTaps. ArkUI ScrollSnapOptions has no DisableIntervalMomentum option for custom snap points, NoBounces stays ArkUI's edge default, and padding-box clipping that preserves outer shadows and smooth mid-fling ItemScrollBy anchoring are tracked in GitHub issues.
+        fallback: Custom-snap flings with DisableIntervalMomentum may cross multiple snap points (native Paging still stops one viewport per swipe), NoBounces uses ArkUI's default edge behavior, clipping falls back to the node's outer bounds, and ItemScrollBy applies a non-animated offset without error.
 
   focus:
     summary: Keyboard focus traversal, programmatic focus and blur, focus clearing on unmount, and software keyboard dismissal.

@@ -13,7 +13,7 @@ const arkStub = `
 const names = (o) => new Proxy(o, { get: (t, k) => k in t ? t[k] : String(k) });
 const HitTestMode = names({}), Color = names({}), Visibility = names({}), Alignment = names({}), TextAlign = names({}),
   TextOverflow = names({}), InputType = names({}), FontStyle = names({}), ScrollDirection = names({}), BarState = names({}), Curve = names({}),
-  TextDecorationType = names({}), TextDecorationStyle = names({}), CopyOptions = names({});
+  TextDecorationType = names({}), TextDecorationStyle = names({}), CopyOptions = names({}), ScrollSnapAlign = names({});
 const curves = { springMotion: (response, dampingFraction) => ({ kind: 'springMotion', response, dampingFraction }) };
 const $r = (s) => '$r(' + s + ')';
 const KIND_TEXT = 2, KIND_INPUT = 3, KIND_SCROLL = 4, KIND_IMAGE = 5, KIND_MODAL = 6, KIND_CANVAS = 7, KIND_WEB = 8, KIND_VIDEO = 9, KIND_NATIVE = 10;
@@ -159,6 +159,21 @@ func TestRendererAppliesOps(t *testing.T) {
 		{"a text and an input draw their font's own Han forms until they no longer do", `batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,40,false,2), ...view(3,1,0,40,400,40,false,3), ['t',2,'ab',16,400,false,'JP','#000',0,0,0,0,0,0,'',0,true], ['in',3,'ph',16,400,'#000','',false,false,0,0,400,40,false,false,0,0,0,0,false,'JP',true,0,0,0,0,true]); const f = () => [2,3].map((id) => renderer.nodes.get(id).attrs.fontFeature).join(); const own = f(), ph = renderer.nodes.get(3).attrs.placeholderFont; batch(['t',2,'ab',16,400,false,'JP','#000',0,0,0,0,0,0,'',0,false], ['in',3,'ph',16,400,'#000','',false,false,0,0,400,40,false,false,0,0,0,0,false,'JP',true,0,0,0,0,false]); [own, ph.family, ph.style, f()].join()`, "own,own,JP,Italic,system,system"},
 		{"a plain text forwards decoration style, color, thickness and clear", `batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,40,false,2), ['t',2,'ab',14,400,false,'','#111',0,0,0,0,1,5,'rgba(255,0,0,1)',2]); const d1 = JSON.stringify(renderer.nodes.get(2).attrs.decoration); batch(['t',2,'ab',14,400,false,'','#111',0,0,0,0,2,2,'',0]); const d2 = JSON.stringify(renderer.nodes.get(2).attrs.decoration); batch(['t',2,'ab',14,400,false,'','#111',0,0,0,0,0,0,'',0]); d1 + '|' + d2 + '|' + renderer.nodes.get(2).attrs.decoration.type`, `{"type":"Underline","color":"rgba(255,0,0,1)","style":"WAVY","thicknessScale":2}|{"type":"LineThrough","color":"#111","style":"DOUBLE","thicknessScale":1}|None`},
 		{"a scroll view takes its behavior", `batch(...view(1,0,0,0,400,800,false,4), ['sc',1,false,false,false,false,64,1,1,1,true,true,true], ['so',1,0,50,true]); const n = renderer.nodes.get(1); [n.attrs.enableScrollInteraction, n.attrs.enablePaging, renderer.scrollers.get(1).calls[0].animation].join(',')`, "false,true,true"},
+		{"a scroll view applies friction, scrollSnap and ContentInset and resets cleanly", `
+			let scrolled = [];
+			host.scrolled = (id, x, y) => scrolled.push([id, x, y]);
+			batch(...view(1,0,0,0,400,600,false,4), ['ss',1,400,1000], ['sc',1,false,false,false,false,64,1,1,1,true,false,false,3.76,20,10,30,5,'[20,170,320]'], ['so',1,0,100,true]);
+			const n = renderer.nodes.get(1), sp = renderer.spacers.get(1), c = renderer.contents.get(1), sc = renderer.scrollers.get(1);
+			const s1 = JSON.stringify([n.attrs.friction, n.attrs.enablePaging, n.attrs.scrollSnap, sp.attrs.width, sp.attrs.height, c.attrs.position, sc.calls[0]]);
+			sc.x = 5; sc.y = 120;
+			n.handlers.onDidScroll(0, 10, 1);
+			const s2 = JSON.stringify(scrolled[0]);
+			// Changing top inset while scrolled preserves visible content offset.
+			batch(['sc',1,false,false,false,false,64,1,1,1,true,false,true,0,40,10,30,5,'']);
+			const s3 = JSON.stringify([n.attrs.friction, n.attrs.enablePaging, n.attrs.scrollSnap, sc.y]);
+			[s1, s2, s3].join('|')`,
+			`[3.76,false,{"snapAlign":"START","snapPagination":[20,170,320],"enableSnapToStart":true,"enableSnapToEnd":true},415,1050,{"x":5,"y":20},{"xOffset":5,"yOffset":120,"animation":true}]|[1,0,100]|[0,true,{"snapAlign":"NONE"},140]`},
+		{"a sticky cell pins in UIKit contentOffset space with ContentInset", `renderer.safeTop = 0; batch(...view(1,0,0,0,400,800), ...view(2,1,0,100,400,600,false,4), ['ss',2,400,2000], ['sc',2,false,false,false,false,64,1,1,1,true,false,false,0,20,0,0,0,''], ...view(3,2,0,0,400,40)); batch(['sticky',2,'[{"c":3,"s":0,"e":1000}]']); renderer.scrollers.get(2).y = 120; renderer.pinSticky(2); '' + renderer.nodes.get(3).attrs.position.y`, "100"},
 		{"an input applies caret and selection highlight colors and resets to defaults", `const inp = (caret, sel) => ['in',2,'ph',16,400,'#000','',false,false,0,0,400,40,false,false,0,0,0,0,false,'',false,0,0,0,0,false,caret,sel];
 			batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,40,false,3), inp('rgba(255,0,0,1)','rgba(37,99,235,0.2)'), ['vp',2,'field',0,'','',false,'auto',false,false,0,false,'','']);
 			const a = renderer.nodes.get(2).attrs;

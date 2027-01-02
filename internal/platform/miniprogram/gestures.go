@@ -34,6 +34,9 @@ type screenInput struct {
 	moving map[*view]*scrollMotion
 	// tapField, when set, is told of a tap on a text field: the keyboard's seam.
 	tapField func(v *view)
+	// dismissKeyboard, when set, closes the host software keyboard and blurs its
+	// focused input (KeyboardDismissMode, KeyboardShouldPersistTaps).
+	dismissKeyboard func()
 	// changed are the scroll views whose content size, frame or refreshing changed, brought to rest at the next frame.
 	changed map[*view]bool
 }
@@ -44,9 +47,9 @@ type pressing struct {
 	began     time.Duration
 	// tap, inOut and long take the press, its going in and out and its long press: the nearest of the views under the finger that ask for each.
 	tap, inOut, long *view
-	// field is the text field under the finger.
-	field             *view
-	pressedIn, longed bool
+	// field is the text field under the finger; scroll is the innermost enclosing scroll view for KeyboardShouldPersistTaps.
+	field, scroll                       *view
+	onInput, handled, pressedIn, longed bool
 }
 
 type scrollDrag struct {
@@ -126,6 +129,21 @@ func (in *screenInput) began(changed, all []finger, now time.Duration) {
 		if p.field == nil && v.kind == driver.KindInput && !v.inputDisabled {
 			p.field = v
 		}
+		if p.scroll == nil && v.kind == driver.KindScroll {
+			p.scroll = v
+		}
+	}
+	if p.scroll != nil {
+		for v := hit; v != nil && v != p.scroll && v.kind != driver.KindModal; v = v.parent {
+			if v.kind == driver.KindInput {
+				p.onInput = true
+			}
+			if v.events.Has(driver.EventPress) || v.events.Has(driver.EventLongPress) ||
+				v.events.Has(driver.EventPressDown) || v.events.Has(driver.EventPan) ||
+				v.viewProps().TouchResponder {
+				p.handled = true
+			}
+		}
 	}
 	in.press = p
 	if p.inOut != nil {
@@ -178,6 +196,17 @@ func (in *screenInput) ended(phase driver.GesturePhase, changed []finger, now ti
 				m.press(p.inOut.id, driver.EventPressUp, f.page)
 			}
 			if phase == driver.GestureEnded && !p.longed {
+				if p.scroll != nil && !p.onInput && in.dismissKeyboard != nil && m.focused != nil && m.focused.kind == driver.KindInput {
+					switch p.scroll.scrollConfig().Behavior.KeyboardShouldPersistTaps {
+					case driver.KeyboardTapsAlways:
+					case driver.KeyboardTapsHandled:
+						if !p.handled {
+							in.dismissKeyboard()
+						}
+					default:
+						in.dismissKeyboard()
+					}
+				}
 				if p.tap != nil {
 					m.press(p.tap.id, driver.EventPress, f.page)
 				}
@@ -249,6 +278,9 @@ func (in *screenInput) dragTo(d *scrollDrag, page driver.Point) {
 		delete(in.moving, d.view)
 		in.cancelPress()
 		m.cancelTouches(d.finger)
+		if d.view.scrollConfig().Behavior.KeyboardDismissMode != 0 && in.dismissKeyboard != nil && m.focused != nil && m.focused.kind == driver.KindInput {
+			in.dismissKeyboard()
+		}
 		m.scrollPhase(d.view.id, driver.EventScrollDragStart)
 	}
 	v := d.view
@@ -286,7 +318,8 @@ func (in *screenInput) endDrag(now time.Duration) {
 	} else {
 		vel.X = 0
 	}
-	if v.refreshable && !v.horizontal && !v.refreshing && v.offset.Y <= -refreshPull {
+	lo := in.start(v)
+	if v.refreshable && !v.horizontal && !v.refreshing && v.offset.Y <= lo.Y-refreshPull {
 		// Pulled far enough to refresh: the app is told, and holds the view open by reporting it refreshing.
 		m.send(v, driver.Event{Kind: driver.EventRefresh})
 		vel = driver.Point{}
@@ -322,13 +355,14 @@ func (in *screenInput) settle(now time.Duration) {
 			continue
 		}
 		hold := v.refreshing && !v.horizontal
+		lo := in.start(v)
 		if mv := in.moving[v]; mv != nil {
 			if !mv.timed {
 				continue
 			}
 			to := in.rest(v, mv.to)
-			if hold && v.offset.Y < 0 {
-				to.Y = -refreshHold
+			if hold && v.offset.Y < lo.Y {
+				to.Y = lo.Y - refreshHold
 			}
 			if to != mv.to {
 				if mv.start >= 0 {
@@ -339,12 +373,12 @@ func (in *screenInput) settle(now time.Duration) {
 			continue
 		}
 		to := in.rest(v, v.offset)
-		if hold && v.offset.Y <= 0 {
-			to.Y = -refreshHold
+		if hold && v.offset.Y <= lo.Y {
+			to.Y = lo.Y - refreshHold
 		}
 		switch {
 		case to == v.offset:
-		case v.offset.Y < 0 || to.Y < 0:
+		case v.offset.Y < lo.Y || to.Y < lo.Y:
 			in.moveTo(v, to, now)
 		default:
 			m.scrolled(v.id, to)
@@ -487,40 +521,51 @@ func (in *screenInput) stepMotion(v *view, mv *scrollMotion, now time.Duration) 
 	return false
 }
 
+// start is v's resting offset at its start, negative when ContentInset leads it.
+func (in *screenInput) start(v *view) driver.Point {
+	ci := v.scrollConfig().Behavior.ContentInset
+	return driver.Point{X: -ci.Left, Y: -ci.Top}
+}
+
 // limit is how far v scrolls along each axis. The content's size counts v's border, as its frame does.
 func (in *screenInput) limit(v *view) driver.Point {
-	return driver.Point{X: max(0, v.contentSize.Width-v.frame.Size.Width), Y: max(0, v.contentSize.Height-v.frame.Size.Height)}
+	ci := v.scrollConfig().Behavior.ContentInset
+	return driver.Point{
+		X: max(v.contentSize.Width+ci.Right-v.frame.Size.Width, -ci.Left),
+		Y: max(v.contentSize.Height+ci.Bottom-v.frame.Size.Height, -ci.Top),
+	}
 }
 
 // clamp returns to within v's scrolling.
 func (in *screenInput) clamp(v *view, to driver.Point) driver.Point {
-	l := in.limit(v)
-	return driver.Point{X: min(max(to.X, 0), l.X), Y: min(max(to.Y, 0), l.Y)}
+	lo, hi := in.start(v), in.limit(v)
+	return driver.Point{X: min(max(to.X, lo.X), hi.X), Y: min(max(to.Y, lo.Y), hi.Y)}
 }
 
 // rest returns where v comes to rest from to: within its scrolling, or held open above its top while it refreshes.
 func (in *screenInput) rest(v *view, to driver.Point) driver.Point {
+	lo := in.start(v)
 	r := in.clamp(v, to)
-	if v.refreshing && !v.horizontal && to.Y < 0 {
-		r.Y = -refreshHold
+	if v.refreshing && !v.horizontal && to.Y < lo.Y {
+		r.Y = lo.Y - refreshHold
 	}
 	return r
 }
 
 // rubber returns where a drag to offset puts v along one axis: as far within its scrolling, and less and less past an edge, as iOS's rubber band; not past it for a view that does not bounce.
 func (in *screenInput) rubber(v *view, offset float64, horizontal bool) float64 {
-	l := in.limit(v)
-	end, size := float64(l.Y), float64(v.frame.Size.Height)
+	lo, hi := in.start(v), in.limit(v)
+	start, end, size := float64(lo.Y), float64(hi.Y), float64(v.frame.Size.Height)
 	if horizontal {
-		end, size = float64(l.X), float64(v.frame.Size.Width)
+		start, end, size = float64(lo.X), float64(hi.X), float64(v.frame.Size.Width)
 	}
 	if v.scrollConfig().Behavior.NoBounces || size <= 0 {
-		return math.Min(math.Max(offset, 0), end)
+		return math.Min(math.Max(offset, start), end)
 	}
 	band := func(past float64) float64 { return (1 - 1/(past*0.55/size+1)) * size }
 	switch {
-	case offset < 0:
-		return -band(-offset)
+	case offset < start:
+		return start - band(start-offset)
 	case offset > end:
 		return end + band(offset-end)
 	}
@@ -533,6 +578,7 @@ func (in *screenInput) snap(v *view, vel driver.Point) (driver.Point, bool) {
 	if !behavior.Snaps() {
 		return driver.Point{}, false
 	}
+	ci := behavior.ContentInset
 	along := func(offset, speed, viewport, content driver.Points) driver.Points {
 		perMS := float32(speed) / 1000
 		to, ok := behavior.SnapTarget(offset, driver.Projected(offset, perMS, behavior.Deceleration()), perMS, viewport, content)
@@ -543,9 +589,9 @@ func (in *screenInput) snap(v *view, vel driver.Point) (driver.Point, bool) {
 	}
 	to := v.offset
 	if v.horizontal {
-		to.X = along(v.offset.X, vel.X, v.frame.Size.Width, v.contentSize.Width)
+		to.X = along(v.offset.X, vel.X, v.frame.Size.Width, v.contentSize.Width+ci.Right)
 	} else {
-		to.Y = along(v.offset.Y, vel.Y, v.frame.Size.Height, v.contentSize.Height)
+		to.Y = along(v.offset.Y, vel.Y, v.frame.Size.Height, v.contentSize.Height+ci.Bottom)
 	}
 	return in.clamp(v, to), true
 }

@@ -581,6 +581,12 @@ class VNode {
   smooth: boolean = false;
   noScroll: boolean = false;
   paging: boolean = false;
+  friction: number = 0;
+  inT: number = 0;
+  inR: number = 0;
+  inB: number = 0;
+  inL: number = 0;
+  snapPoints: number[] = [];
   skey: string = '';
   // zmin, zmax and zoom are a zoomable scroll view's range and scale;
   // pinch says whether fingers zoom it, and zcx, zcy where an engine
@@ -1050,6 +1056,34 @@ class Tree {
           v.pinch = o[10] as boolean;
           v.noScroll = o[11] as boolean;
           v.paging = o[12] as boolean;
+          v.friction = o.length > 13 ? (o[13] as number) : 0;
+          const inT = o.length > 14 ? (o[14] as number) : 0;
+          const inR = o.length > 15 ? (o[15] as number) : 0;
+          const inB = o.length > 16 ? (o[16] as number) : 0;
+          const inL = o.length > 17 ? (o[17] as number) : 0;
+          if (v.inT !== inT || v.inR !== inR || v.inB !== inB || v.inL !== inL) {
+            v.inT = inT;
+            v.inR = inR;
+            v.inB = inB;
+            v.inL = inL;
+            this.geometry = true;
+          }
+          const snapRaw = o.length > 18 ? (o[18] as string) : '';
+          v.snapPoints = [];
+          if (snapRaw !== '') {
+            try {
+              const parsed = JSON.parse(snapRaw) as number[];
+              if (Array.isArray(parsed)) {
+                for (let k = 0; k < parsed.length; k++) {
+                  if (Number.isFinite(parsed[k])) {
+                    v.snapPoints.push(parsed[k]);
+                  }
+                }
+              }
+            } catch (_) {
+              v.snapPoints = [];
+            }
+          }
         } else if (code === 'zoom') {
           v.zoom = o[2] as number;
           v.zcx = o[3] as number;
@@ -1167,8 +1201,10 @@ class Tree {
       v.selectable = nowSelectable;
       this.mark(v);
     }
+    const childX = v.kind === KIND_SCROLL ? v.ax + v.inL : v.ax;
+    const childY = v.kind === KIND_SCROLL ? v.ay + v.inT : v.ay;
     for (let i = 0; i < v.children.length; i++) {
-      this.walk(v.children[i], v.ax, v.ay, v.hit, nowInArea, nowBlocked);
+      this.walk(v.children[i], childX, childY, v.hit, nowInArea, nowBlocked);
     }
   }
 
@@ -5454,8 +5490,10 @@ class Renderer {
   ui: UIContext | undefined = undefined;
   root: FrameNode | null = null;
   nodes: Map<number, FrameNode> = new Map();
+  spacers: Map<number, FrameNode> = new Map();
   contents: Map<number, FrameNode> = new Map();
   scrollers: Map<number, Scroller> = new Map();
+  insetsShown: Map<number, number[]> = new Map();
   leaves: Map<number, BuilderNode<[VNode]>> = new Map();
   // webStates are the web views' live states (controllers, applied settings, downloads, media permissions).
   webStates: Map<number, WebViewState> = new Map();
@@ -5589,8 +5627,10 @@ class Renderer {
   forget(id: number): void {
     this.nodes.delete(id);
     this.styled.delete(id);
+    this.spacers.delete(id);
     this.contents.delete(id);
     this.scrollers.delete(id);
+    this.insetsShown.delete(id);
     this.leaves.delete(id);
     this.webStates.get(id)?.close();
     this.webStates.delete(id);
@@ -5620,13 +5660,23 @@ class Renderer {
       const sc = new Scroller();
       s.initialize(sc);
       this.scrollers.set(v.id, sc);
+      const spacer = typeNode.createNode(ui, 'Stack');
+      const sa = typeNode.getAttribute(spacer, 'Stack');
+      if (sa !== undefined) {
+        sa.alignContent(Alignment.TopStart);
+      }
       const content = typeNode.createNode(ui, 'Stack');
       const ca = typeNode.getAttribute(content, 'Stack');
       if (ca !== undefined) {
         ca.alignContent(Alignment.TopStart);
       }
-      content.commonAttribute.width(v.cw > 0 ? v.cw : v.w).height(v.ch > 0 ? v.ch : v.h);
-      s.appendChild(content);
+      const cw = v.cw > 0 ? v.cw : v.w;
+      const ch = v.ch > 0 ? v.ch : v.h;
+      spacer.commonAttribute.width(Math.max(0, cw + v.inL + v.inR)).height(Math.max(0, ch + v.inT + v.inB));
+      content.commonAttribute.width(cw).height(ch).position({ x: v.inL, y: v.inT });
+      spacer.appendChild(content);
+      s.appendChild(spacer);
+      this.spacers.set(v.id, spacer);
       this.contents.set(v.id, content);
       return s;
     }
@@ -5909,9 +5959,15 @@ class Renderer {
     } else if (v.kind === KIND_SCROLL) {
       this.scroll(v, node);
       const content = this.contents.get(v.id);
+      const spacer = this.spacers.get(v.id);
       if (content !== undefined) {
         const z = this.zoomShown.get(v.id) ?? 1;
-        content.commonAttribute.width((v.cw > 0 ? v.cw : v.w) * z).height((v.ch > 0 ? v.ch : v.h) * z);
+        const cw = (v.cw > 0 ? v.cw : v.w) * z;
+        const ch = (v.ch > 0 ? v.ch : v.h) * z;
+        if (spacer !== undefined) {
+          spacer.commonAttribute.width(Math.max(0, cw + v.inL + v.inR)).height(Math.max(0, ch + v.inT + v.inB));
+        }
+        content.commonAttribute.width(cw).height(ch).position({ x: v.inL, y: v.inT });
         this.syncChildren(v, content, full);
       }
     } else {
@@ -6306,22 +6362,47 @@ class Renderer {
       a.scrollable(v.horizontal ? ScrollDirection.Horizontal : ScrollDirection.Vertical)
         .scrollBar(v.hideBar ? BarState.Off : BarState.Auto)
         .enableScrollInteraction(!v.noScroll)
-        .enablePaging(v.paging)
-        .onDidScroll((dx: number, dy: number, state: ScrollState) => {
-          const sc = this.scrollers.get(v.id);
-          const host = this.host;
-          if (sc !== undefined && host !== undefined) {
-            const o = sc.currentOffset();
-            host.scrolled(v.id, o.xOffset, o.yOffset);
-          }
-          this.scrollPhase(v.id, state);
-          this.pinSticky(v.id);
+        .friction(v.friction)
+        .enablePaging(v.paging && v.snapPoints.length === 0);
+      if (v.snapPoints.length > 0) {
+        const pts: Dimension[] = [];
+        for (let i = 0; i < v.snapPoints.length; i++) {
+          pts.push(v.snapPoints[i]);
+        }
+        a.scrollSnap({
+          snapAlign: ScrollSnapAlign.START,
+          snapPagination: pts,
+          enableSnapToStart: true,
+          enableSnapToEnd: true
         });
+      } else {
+        a.scrollSnap({ snapAlign: ScrollSnapAlign.NONE });
+      }
+      a.onDidScroll((dx: number, dy: number, state: ScrollState) => {
+        const sc = this.scrollers.get(v.id);
+        const host = this.host;
+        if (sc !== undefined && host !== undefined) {
+          const o = sc.currentOffset();
+          host.scrolled(v.id, o.xOffset - v.inL, o.yOffset - v.inT);
+        }
+        this.scrollPhase(v.id, state);
+        this.pinSticky(v.id);
+      });
     }
     const sc = this.scrollers.get(v.id);
+    const prevIn = this.insetsShown.get(v.id);
+    this.insetsShown.set(v.id, [v.inL, v.inT]);
+    if (sc !== undefined && prevIn !== undefined && (prevIn[0] !== v.inL || prevIn[1] !== v.inT)) {
+      const cur = sc.currentOffset();
+      if (cur.xOffset > 0.5 || cur.yOffset > 0.5) {
+        const nx = cur.xOffset > 0.5 ? Math.max(0, cur.xOffset + v.inL - prevIn[0]) : 0;
+        const ny = cur.yOffset > 0.5 ? Math.max(0, cur.yOffset + v.inT - prevIn[1]) : 0;
+        sc.scrollTo({ xOffset: nx, yOffset: ny, animation: false });
+      }
+    }
     if (sc !== undefined && v.skey !== '' && this.applied.get(v.id) !== v.skey) {
       this.applied.set(v.id, v.skey);
-      sc.scrollTo({ xOffset: v.sx, yOffset: v.sy, animation: v.smooth });
+      sc.scrollTo({ xOffset: Math.max(0, v.sx + v.inL), yOffset: Math.max(0, v.sy + v.inT), animation: v.smooth });
     }
     this.applyZoom(v);
     this.pinSticky(v.id);
@@ -6344,21 +6425,25 @@ class Renderer {
     }
     const cw = v.cw > 0 ? v.cw : v.w;
     const ch = v.ch > 0 ? v.ch : v.h;
-    content.commonAttribute.width(cw * z).height(ch * z).scale({ x: z, y: z, centerX: 0, centerY: 0 });
+    const spacer = this.spacers.get(v.id);
+    if (spacer !== undefined) {
+      spacer.commonAttribute.width(Math.max(0, cw * z + v.inL + v.inR)).height(Math.max(0, ch * z + v.inT + v.inB));
+    }
+    content.commonAttribute.width(cw * z).height(ch * z).position({ x: v.inL, y: v.inT }).scale({ x: z, y: z, centerX: 0, centerY: 0 });
     let ox = 0;
     let oy = 0;
     const sc = this.scrollers.get(v.id);
     if (sc !== undefined) {
       const cur = sc.currentOffset();
       const k = prev === undefined || prev === 0 ? 1 : z / prev;
-      ox = Math.max(0, (cur.xOffset + v.zcx) * k - v.zcx);
-      oy = Math.max(0, (cur.yOffset + v.zcy) * k - v.zcy);
+      ox = Math.max(0, (cur.xOffset - v.inL + v.zcx) * k - v.zcx + v.inL);
+      oy = Math.max(0, (cur.yOffset - v.inT + v.zcy) * k - v.zcy + v.inT);
       sc.scrollTo({ xOffset: ox, yOffset: oy });
     }
     this.zoomShown.set(v.id, z);
     const host = this.host;
     if (host !== undefined) {
-      host.zoomed(v.id, z, ox, oy);
+      host.zoomed(v.id, z, ox - v.inL, oy - v.inT);
     }
   }
 
@@ -6423,7 +6508,7 @@ class Renderer {
       return;
     }
     const o = sc.currentOffset();
-    const at = v.horizontal ? o.xOffset : o.yOffset;
+    const at = v.horizontal ? o.xOffset - v.inL : o.yOffset - v.inT;
     for (let i = 0; i < cells.length; i++) {
       const c = cells[i];
       const travel = c.e - c.s;

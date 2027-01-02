@@ -25,6 +25,12 @@ func (gm *game) tapField(v *view) {
 	gm.invalidate()
 }
 
+// dismissKeyboard closes the host keyboard and blurs the focused field.
+func (gm *game) dismissKeyboard() {
+	gm.kb.dismiss()
+	gm.invalidate()
+}
+
 // focusChanged opens the keyboard on a field the app focused, or closes it as the app blurs it.
 func (gm *game) focusChanged(v *view, focused bool) {
 	gm.kb.focusChanged(v, focused)

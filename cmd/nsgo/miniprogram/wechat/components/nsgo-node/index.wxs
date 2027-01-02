@@ -33,4 +33,21 @@ module.exports = {
   selKnob: function (sh) {
     return 'background-color:' + sh.c + ';'
   },
+  scrollContent: function (n) {
+    var w = n.cs ? n.cs[0] : n.f[2]
+    var h = n.cs ? n.cs[1] : n.f[3]
+    var i = n.sc && n.sc.in
+    if (i) {
+      w += i[1] + i[3]
+      h += i[0] + i[2]
+    }
+    return 'width:' + (w > 0 ? w : 0) + 'px;height:' + (h > 0 ? h : 0) + 'px;'
+  },
+  scrollInner: function (n) {
+    var w = n.cs ? n.cs[0] : n.f[2]
+    var h = n.cs ? n.cs[1] : n.f[3]
+    var i = n.sc && n.sc.in
+    return 'position:relative;' + (i ? 'left:' + i[3] + 'px;top:' + i[0] + 'px;' : '') +
+      'width:' + w + 'px;height:' + h + 'px;'
+  },
 }

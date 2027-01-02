@@ -31,8 +31,10 @@
   onTouchEnd="onScrollTouchEnd"
   onTouchCancel="onScrollTouchEnd"
 >
-  <view class="content" style="width:{{node.cs ? node.cs[0] : node.f[2]}}px;height:{{node.cs ? node.cs[1] : node.f[3]}}px">
-    <nsgo-node a:for="{{node.c}}" a:key="id" node="{{item}}" onNsgo="onNsgo" />
+  <view class="content" style="{{m.scrollContent(node)}}">
+    <view class="scroll-inner" style="{{m.scrollInner(node)}}">
+      <nsgo-node a:for="{{node.c}}" a:key="id" node="{{item}}" onNsgo="onNsgo" />
+    </view>
   </view>
 </scroll-view>
 <view

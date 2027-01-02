@@ -492,8 +492,7 @@ func (s *surface) event(args []js.Value) {
 		s.dirty = true
 		s.m.zoomed(id, float32(num(2)), driver.Point{X: driver.Points(num(3)), Y: driver.Points(num(4))})
 	case "dragstart":
-		s.m.presses.dragged(id)
-		s.m.scrollPhase(id, driver.EventScrollDragStart)
+		s.m.dragStarted(id)
 	case "dragend":
 		s.m.scrollPhase(id, driver.EventScrollDragEnd)
 	case "momentumstart":

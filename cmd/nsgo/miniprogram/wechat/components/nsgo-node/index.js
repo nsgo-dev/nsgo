@@ -236,8 +236,27 @@ Component({
     onDragStart() {
       this.send('dragstart', this.id())
     },
-    onDragEnd() {
+    onDragEnd(e) {
       this.flushPendingScroll()
+      const n = this.data.node
+      if (n && n.sc && n.sc.snap) {
+        const d = (e && e.detail) || {}
+        const v = d.velocity
+        let vx = 0
+        let vy = 0
+        if (typeof v === 'number') {
+          if (n.sc.h) vx = v
+          else vy = v
+        } else if (v && typeof v === 'object') {
+          vx = Number(v.x) || 0
+          vy = Number(v.y) || 0
+        }
+        // WeChat dragend velocity is positive when swiping down/right (toward
+        // offset 0), whereas ScrollBehavior.SnapTarget uses positive when the
+        // scroll offset grows.
+        this.send('dragend', this.id(), -vx, -vy)
+        return
+      }
       this.send('dragend', this.id())
     },
     onRefresh() {

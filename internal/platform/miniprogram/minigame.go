@@ -48,6 +48,7 @@ func Run(app engine.App, opts Options) {
 	gm.input = newScreenInput(s.m)
 	gm.kb = gm.newKeyboard()
 	gm.input.tapField = gm.tapField
+	gm.input.dismissKeyboard = gm.dismissKeyboard
 	s.m.scrollTo = gm.input.scrollTo
 	s.m.scrollBy = gm.input.scrollBy
 	s.m.scrollChanged = gm.input.scrollChanged

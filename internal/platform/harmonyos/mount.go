@@ -81,6 +81,8 @@ type mounter struct {
 	locale string
 	// cookieFilters tracks the filter of each in-flight WebCookiesList request so the host's reply can be filtered and ordered in Go.
 	cookieFilters map[uint32]driver.WebCookieFilter
+	// dismissFn overrides bridge.dismisskeyboard in unit tests.
+	dismissFn func()
 }
 
 // view is what the render layer keeps for a view.
@@ -175,7 +177,79 @@ func newMounter(s *surface) *mounter {
 	}
 	m.scene.style = m.drawnStyle
 	m.presses = newTouchInput(m.scene, func(ev driver.Event) { m.s.dispatch(ev) }, m.refresh)
+	m.presses.dismissKeyboard = m.dismissKeyboard
 	return m
+}
+
+// focusedInput reports whether a text input currently holds focus.
+func (m *mounter) focusedInput() bool {
+	for _, id := range []driver.NodeID{m.nativeFocused, m.focused} {
+		if id != 0 {
+			if v := m.views[id]; v != nil && v.kind == driver.KindInput {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// dismissKeyboard closes the software keyboard when a text input is focused.
+func (m *mounter) dismissKeyboard() {
+	if !m.focusedInput() {
+		return
+	}
+	if m.dismissFn != nil {
+		m.dismissFn()
+		return
+	}
+	if m.s.hasBridge("dismisskeyboard") {
+		m.s.bridge.Call("dismisskeyboard")
+	}
+}
+
+// dragStarted handles ArkUI starting a drag on scroll view id, dismissing the
+// keyboard when KeyboardDismissMode asks for it.
+func (m *mounter) dragStarted(id driver.NodeID) {
+	if m.presses != nil {
+		m.presses.dragged(id)
+	}
+	if v := m.views[id]; v != nil && v.scroll != nil && v.scroll.Behavior.KeyboardDismissMode != 0 {
+		m.dismissKeyboard()
+	}
+	m.scrollPhase(id, driver.EventScrollDragStart)
+}
+
+// emitScrollConfig writes op "sc" for scroll view id with its current viewport
+// and content size so ArkUI receives snapping points, friction and insets.
+func (m *mounter) emitScrollConfig(id driver.NodeID, v *view, c *driver.ScrollConfig) {
+	horizontal, hide, refreshable, refreshing := false, false, false, false
+	var threshold, friction float64
+	zmin, zmax, zoom, pinch := float64(1), float64(1), float64(1), true
+	noScroll, paging := false, false
+	var in driver.Edges
+	snapJSON := ""
+	if c != nil {
+		horizontal, hide = c.Horizontal, c.HideIndicator
+		refreshable, refreshing = c.Refreshable, c.Refreshing
+		threshold = float64(c.Behavior.RefreshThreshold())
+		zmin, zmax, zoom = float64(c.MinZoomScale), float64(c.MaxZoomScale), float64(c.ZoomScale)
+		pinch = !c.NoPinchZoom
+		noScroll, paging = c.Behavior.NoScroll, harmonyPaging(c)
+		friction = harmonyFriction(&c.Behavior)
+		in = c.Behavior.ContentInset
+		if zmin <= 0 {
+			zmin = 1
+		}
+		zmax = max(zmax, zmin)
+		if v != nil {
+			snapJSON = harmonySnapPointsJSON(c, v.frame.Size, v.content)
+		}
+	}
+	m.o.op("sc", id).boolean(horizontal).boolean(hide).
+		boolean(refreshable).boolean(refreshing).num(threshold).
+		num(zmin).num(zmax).num(zoom).boolean(pinch).boolean(noScroll).boolean(paging).
+		num(friction).num(float64(in.Top)).num(float64(in.Right)).num(float64(in.Bottom)).num(float64(in.Left)).
+		str(snapJSON)
 }
 
 // touch handles the fingers the page reports, in ev.
@@ -696,11 +770,15 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 		}
 		shown := v.displayFrame()
 		m.emitFrame(v, shown)
-		// A clip path's rectangle is resolved against the view's size.
+		// A clip path's rectangle is resolved against the view's size, and a
+		// custom-snapping scroll view's SnapPoints depend on its viewport size.
 		if shown.Size != prevShown.Size {
 			st := m.shownStyle(v)
 			if st.ClipPath() != nil || v.viewStyle().ClipPath() != nil {
 				m.style(it.ID, v.viewStyle())
+			}
+			if v.kind == driver.KindScroll && harmonyCustomSnaps(v.scroll) {
+				m.emitScrollConfig(it.ID, v, v.scroll)
 			}
 		}
 	case driver.ItemViewStyle:
@@ -766,28 +844,26 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 		}
 		m.o.op("iv", it.ID).str(it.Value)
 	case driver.ItemScrollConfig:
-		horizontal, hide, refreshable, refreshing := false, false, false, false
-		var threshold float64
-		zmin, zmax, zoom, pinch := float64(1), float64(1), float64(1), true
-		noScroll, paging := false, false
-		if it.Scroll() != nil {
-			horizontal, hide = it.Scroll().Horizontal, it.Scroll().HideIndicator
-			refreshable, refreshing = it.Scroll().Refreshable, it.Scroll().Refreshing
-			threshold = float64(it.Scroll().Behavior.RefreshThreshold())
-			zmin, zmax, zoom = float64(it.Scroll().MinZoomScale), float64(it.Scroll().MaxZoomScale), float64(it.Scroll().ZoomScale)
-			pinch = !it.Scroll().NoPinchZoom
-			noScroll, paging = it.Scroll().Behavior.NoScroll, it.Scroll().Behavior.Paging
-			if zmin <= 0 {
-				zmin = 1
+		v := m.views[it.ID]
+		if it.Scroll() != nil && v != nil {
+			var oldIn driver.Edges
+			if v.scroll != nil {
+				oldIn = v.scroll.Behavior.ContentInset
 			}
-			zmax = max(zmax, zmin)
-			if v := m.views[it.ID]; v != nil {
-				v.scroll = it.Scroll()
+			v.scroll = it.Scroll()
+			if newIn := it.Scroll().Behavior.ContentInset; newIn != oldIn {
+				if v.offset.X <= -oldIn.Left+0.5 {
+					v.offset.X = -newIn.Left
+				}
+				if v.offset.Y <= -oldIn.Top+0.5 {
+					v.offset.Y = -newIn.Top
+				}
+				if m.scene != nil {
+					m.scene.setScrollOffset(it.ID, v.offset)
+				}
 			}
 		}
-		m.o.op("sc", it.ID).boolean(horizontal).boolean(hide).
-			boolean(refreshable).boolean(refreshing).num(threshold).
-			num(zmin).num(zmax).num(zoom).boolean(pinch).boolean(noScroll).boolean(paging)
+		m.emitScrollConfig(it.ID, v, it.Scroll())
 	case driver.ItemZoomTo:
 		if it.Zoom() != nil {
 			cx, cy := float64(0), float64(0)
@@ -797,10 +873,14 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 			m.o.op("zoom", it.ID).num(float64(it.Zoom().Scale)).num(cx).num(cy).boolean(it.Animated)
 		}
 	case driver.ItemScrollContent:
-		if v := m.views[it.ID]; v != nil {
+		v := m.views[it.ID]
+		if v != nil {
 			v.content = it.Size
 		}
 		m.o.op("ss", it.ID).num(float64(it.Size.Width)).num(float64(it.Size.Height))
+		if v != nil && v.kind == driver.KindScroll && harmonyCustomSnaps(v.scroll) {
+			m.emitScrollConfig(it.ID, v, v.scroll)
+		}
 	case driver.ItemDirection:
 		// The core mirrors the frames for a right-to-left app, so the
 		// imperative tree has no global direction to set; keep the direction
