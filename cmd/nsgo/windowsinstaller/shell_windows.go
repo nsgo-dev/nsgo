@@ -254,13 +254,21 @@ func cleanupMarker(id string) string {
 	sum := sha256.Sum256([]byte(id))
 	return fmt.Sprintf("NSGoCleanup-%x", sum[:8])
 }
-func removeTemporaryUninstaller(self, installed, id string) {
+
+// systemDirectory is where Windows keeps its own programs, which the setup starts by their whole path.
+func systemDirectory() (string, error) {
 	var directory [32768]uint16
-	size, _, _ := kernel32.NewProc("GetSystemDirectoryW").Call(ptr(&directory[0]), uintptr(len(directory)))
+	size, _, err := kernel32.NewProc("GetSystemDirectoryW").Call(ptr(&directory[0]), uintptr(len(directory)))
 	if size == 0 || size >= uintptr(len(directory)) {
+		return "", err
+	}
+	return syscall.UTF16ToString(directory[:size]), nil
+}
+func removeTemporaryUninstaller(self, installed, id string) {
+	system, err := systemDirectory()
+	if err != nil {
 		return
 	}
-	system := syscall.UTF16ToString(directory[:size])
 	shell := filepath.Join(system, "cmd.exe")
 	command := exec.Command(shell)
 	command.Dir = system // Neither the installation nor its temporary copy stays held as cwd.
