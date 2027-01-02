@@ -69,6 +69,11 @@ func permissionsCard(cx *core.Scope) core.Node {
 	if runtime.GOOS == "ios" || runtime.GOOS == "darwin" {
 		permissions = slices.DeleteFunc(permissions, func(p core.Permission) bool { return p == core.PermissionTracking })
 	}
+	if runtime.GOOS == "android" {
+		permissions = slices.DeleteFunc(permissions, func(p core.Permission) bool {
+			return p == core.PermissionBackgroundLocation || p == core.PermissionCalendars || p == core.PermissionBluetooth || p == core.PermissionMediaLibrary
+		})
+	}
 	statuses := map[core.Permission]*core.Signal[core.PermissionStatus]{}
 	for _, p := range permissions {
 		statuses[p] = core.NewSignal(cx, core.PermissionUnknown)

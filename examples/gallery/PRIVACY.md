@@ -1,6 +1,6 @@
 # NSGo Gallery Privacy Policy
 
-Effective January 1, 2027
+Effective January 2, 2027
 
 NSGo Gallery (`dev.nsgo.gallery`) is an open-source showcase app for the NSGo native UI framework, maintained by YLDM Co., Ltd.
 
@@ -9,6 +9,14 @@ NSGo Gallery (`dev.nsgo.gallery`) is an open-source showcase app for the NSGo na
 Starting with version 1.0.0 (build 5), Gallery does not send usage analytics. When you open Gallery after upgrading, it removes the local analytics identifier used by earlier builds. Gallery saves your preferences and recently viewed demos on your device. You can clear the recent list in Settings.
 
 You can explore the catalog without an account. The Sign in with Apple example demonstrates the system sign-in prompt. It does not create a Gallery account.
+
+## On Android
+
+Starting with version 1.0.0 (build 9), Gallery does not report usage or require an account. It deletes any earlier analytics identifier on launch. Preferences, recent demos, notes saved in the storage example and WebView data stay on your device. Clear recent demos in Settings. Clear app storage in Android settings or uninstall Gallery to delete its local data. Files you export or share remain with the destination you choose.
+
+The location example displays coordinates on your device while the app is in use. It does not request background location. The photo, microphone, motion, notification and biometric examples use system features at your request. Gallery does not upload your photos, recordings, coordinates, motion samples or biometric data. The system handles biometric verification and returns the result to the demo. You can revoke permissions in Android settings.
+
+The network demo can request sample posts from JSONPlaceholder. The embedded documentation loads static pages from nsgo.dev without running website scripts. The cookie demo can set a one-hour sample cookie for nsgo.dev. Online examples use HTTPS. Requests expose network information such as your IP address and the requested resource to the provider for delivery. Those providers and your device's speech service may process and retain requests according to their own policies. You can use the local controls without running these demos.
 
 ## Network requests and system features
 
