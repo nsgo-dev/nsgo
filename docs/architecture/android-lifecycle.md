@@ -1,6 +1,6 @@
 # Android engine and view lifetime
 
-This document is the design for issue #12. It is a dependency for Android recording, floating windows and push delivery. `NsgoEngine` owns the Go process, pipes, startup protocol handshake, per-surface text caches, opt-in native state checkpoint store, and releasable surface registry without retaining any detached `NsgoView` or `Activity`. Multiple independent `NsgoView` surfaces can attach to one running engine via `SurfaceAttach`, and a recreated Activity's fresh `NsgoView` can take over a detached surface with a monotonically increasing 64-bit generation fence. The remaining work is in the process-wide services that still need a view ([#7754](https://github.com/nsgo-dev/nsgo/issues/7754)).
+This document is the design for issue #12. It is a dependency for Android recording, floating windows and push delivery. `NsgoEngine` owns the Go process, pipes, startup protocol handshake, per-surface text caches, opt-in native state checkpoint store, and releasable surface registry without retaining any detached `NsgoView` or `Activity`. Multiple independent `NsgoView` surfaces can attach to one running engine via `SurfaceAttach`, and a recreated Activity's fresh `NsgoView` can take over a detached surface with a monotonically increasing 64-bit generation fence.
 
 ## Ownership
 
@@ -16,7 +16,7 @@ Application or foreground service
    Activity surface  another surface
 ```
 
-`NsgoEngine` owns the Go process, its standard-input and standard-output pipes, the reader and writer threads, the startup protocol handshake and negotiated feature bitmap, the process data and cache directories, the per-surface text caches, the opt-in native state checkpoint store (`NativeStateStore`), the process-wide message handler (`ProcessHandler`), and the releasable registry of attached surfaces. It is created with an application context and keeps no `Activity`, `Window`, `View` or other UI object once a view detaches. An application or service calls `destroy` explicitly; an Activity being recreated or finished does not destroy the engine.
+`NsgoEngine` owns the Go process, its standard-input and standard-output pipes, the reader and writer threads, the startup protocol handshake and negotiated feature bitmap, the process data and cache directories, the per-surface text caches, the opt-in native state checkpoint store (`NativeStateStore`), the process-wide message handler (`ProcessHandler`), the system services the app uses with a view or without one (`ProcessServices`, [below](#services-without-a-view)), and the releasable registry of attached surfaces. It is created with an application context and keeps no `Activity`, `Window`, `View` or other UI object once a view detaches. An application or service calls `destroy` explicitly; an Activity being recreated or finished does not destroy the engine.
 
 `NsgoView` owns one Android surface: its mounted nodes and their drawn text, image decoders, embedded native components, input listeners, insets and window callbacks. It attaches to an engine while its Activity is visible and detaches before the Activity releases it, checkpointing any opted-in native view state into `NsgoEngine`, releasing its native children and UI callbacks, and removing itself from `NsgoEngine`'s surface registry so the destroyed Activity can be garbage-collected while the engine and app graph keep running.
 
@@ -61,6 +61,16 @@ The pipe protocol (v2, with backward-compatible v1 degradation) implements:
 Other targets retain their native trees while hidden and do not need this Android teardown; the core remount path is available to a backend that loses its native views while keeping its process resources.
 
 Messages from Java are serialized by the engine writer. A surface callback never writes to the process directly while holding an Android view lock. Go serializes commits by surface. Changing the attach token drops queued widget updates. While the primary view is detached but still alive, it receives its own control-only batches (root zero) through a weak reference, so display holds and releases take effect on reattach without rebuilding widgets or keeping the screen on while detached.
+
+### Services without a view
+
+`ProcessServices` holds the state of notifications, Now Playing, the microphone, cameras, PCM output, video frames and Play Games once per engine, with the application context, so a service a view started goes on without it ([#7754](https://github.com/nsgo-dev/nsgo/issues/7754)). It ends with the engine, not with a view.
+
+- Each request is answered once. An answer that belongs to a surface names no attachment generation, which the fence lets through, so it reaches the surface whichever view came or went since; a surface that ended has no app left to hear it.
+- Notifications go in messages of their own (`EXT_NOTIFICATION`, `EXT_NOTIFICATION_COMMAND`) to a runtime with `FEAT_PROCESS_SERVICES`, as a batch without a view is lost. Recreating the activity cannot drop them with a batch either.
+- `PermissionPrompts` asks from an attached activity, and fails at once without one. An activity recreated for a configuration change hears the answer in the old one's stead; one that goes for good settles its asks as unanswered, since Android then reports to none.
+- Android starts a microphone service only from a visible app, so `microphone.RecordWAV` still needs a visible activity, while a live capture needs only the permission. Play Games' API takes an activity, so both of its packages answer `unavailable` without one.
+- The engine reports the network in `NETWORK`, which Go puts into every surface's environment. Views send it in theirs too, as one may have been written just before the change.
 
 Process-wide host calls keep their current ordering and timeout. Surface host events carry the surface ID; an application may still choose to route them to one process-wide handler. A service can therefore receive a background event without manufacturing a hidden `NsgoView`.
 
@@ -107,7 +117,7 @@ Two Activities may attach different surface IDs to the same engine. Their trees 
 3. Add an embedding example whose recreated Activity and foreground service share one engine, and verify it with several Activities on an emulator. Implemented: `SharedEngineActivity` and `EngineService` in `examples/embed-android`.
 4. Measure the pipe against an in-process transport. Measured below; the pipe stays until a decision says otherwise.
 
-`TestAndroidNativePackagedView/shared_engine` drives the example on CI's emulator. It recreates the Activity through a configuration change and expects the same Go process, the signals as they were, and the destroyed Activity gone from the heap; shows two views in one Activity and then two Activities, each view with a tree of its own over shared signals; finishes every Activity and expects the process to run on with no Activity or view in the heap; and ends the service, which calls `destroy` once. No physical device has run it.
+`TestAndroidNativePackagedView/shared_engine` drives the example on CI's emulator. It recreates the Activity through a configuration change and expects the same Go process, the signals as they were, and the destroyed Activity gone from the heap; shows two views in one Activity and then two Activities, each view with a tree of its own over shared signals; finishes every Activity and expects the process to run on with no Activity or view in the heap; and ends the service, which calls `destroy` once. `TestAndroidNativePackagedView/process_services` has an app use each service while no Activity or view is left, before and after its permissions are granted and offline. `MultiSurfaceLifecycleCheck` covers the prompts across recreation and the engine's end on the JVM. No physical device has run it.
 
 The native regression `TestDetachedViewReleasesWidgetsAndResyncsItsLiveGraph` covers one view's widgets, input, focus, drawings and wake requests through three cycles of detaching.
 

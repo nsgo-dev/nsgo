@@ -150,6 +150,7 @@ engine.destroy();
 ```
 
 - 要让应用在 activity 重建期间继续运行，由前台服务持有引擎。新视图从旧视图分离处接着显示；在另一个视图仍连接时连接的视图会打开自己的 surface，用 `destroySurface()` 结束。把各视图的 `surfaceId()` 与引擎的 `engineId()` 一起保存，重建后的 activity 就能用 `attachToEngine(engine, surfaceId)` 让每个视图接回自己的 surface；重建时旧视图要用 `detachFromEngine()` 分离。各视图共享应用函数在 `nsgo.SetMainView` 之前创建的信号（[示例](https://github.com/nsgo-dev/nsgo/tree/main/examples/embed-android)）。
+- 没有视图连接时，通知、Now Playing、PCM 输出、视频取帧、网络变化，以及用户已授权的相机和麦克风照常可用。只有 activity 才能做的事，例如请求权限或开始 `microphone.RecordWAV`，会立即失败。
 - `setBackgroundVideoPlaybackEnabled(true)` 配合你自己的 `mediaPlayback` 服务，让 `core.Video` 在后台继续播放。
 - `setBackgroundAudioPlaybackEnabled(true)` 让 `audio.Player` 脱离窗口后仍可开始和继续播放。由你的 `mediaPlayback` 服务保留同一个视图和引擎。显式调用 `detachFromEngine` 会暂停播放器。
 - 要检查 Google Play 更新，添加 `com.google.android.play:app-update:2.1.0` 并保留它的类（[规则](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)）。

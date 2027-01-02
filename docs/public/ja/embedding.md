@@ -144,6 +144,7 @@ engine.destroy();
 ```
 
 - アクティビティが再作成される間もアプリを動かし続けるには、エンジンをフォアグラウンドサービスに持たせます。新しいビューは、前のビューが切り離された状態を引き継ぎます。別のビューと同時につないだビューは自分のサーフェスを開き、`destroySurface()` で終わります。各ビューの `surfaceId()` をエンジンの `engineId()` とともに保存しておけば、再作成されたアクティビティは `attachToEngine(engine, surfaceId)` で各ビューに元のサーフェスを引き継がせられます。再作成の際、古いビューは `detachFromEngine()` で切り離します。ビューは、アプリの関数が `nsgo.SetMainView` の前に作るシグナルを共有します（[例](https://github.com/nsgo-dev/nsgo/tree/main/examples/embed-android)）。
+- ビューが 1 つもつながっていない間も、通知、Now Playing、PCM 出力、動画のフレーム取得、ネットワークの変化、許可済みのカメラとマイクは使えます。権限の要求や `microphone.RecordWAV` の開始など、アクティビティが必要なものはすぐに失敗します。
 - `setBackgroundVideoPlaybackEnabled(true)` は、自分の `mediaPlayback` サービスと組み合わせて `core.Video` をバックグラウンドで再生し続けます。
 - Google Play の更新確認には `com.google.android.play:app-update:2.1.0` を加え、そのクラスを残します（[ルール](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)）。
 - `mobile.asset_packs` を使うときは、ビルドが `asset-packs/` に書く各モジュールを Gradle の settings で include し、アプリの `assetPacks` に並べ、`com.google.android.play:asset-delivery` を加えます。これで Play がダウンロードし終えた `fast-follow` パックを読めます（[ストアのアセットパック](building/stores.md#ストアのアセットパック)）。

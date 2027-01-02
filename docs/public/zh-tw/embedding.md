@@ -146,6 +146,7 @@ engine.destroy();
 ```
 
 - 要讓應用程式在 activity 重建期間繼續執行，由前景服務持有引擎。新檢視從舊檢視分離處接著顯示；在另一個檢視仍連線時連線的檢視會開啟自己的 surface，用 `destroySurface()` 結束。將各檢視的 `surfaceId()` 與引擎的 `engineId()` 一起儲存，重建後的 activity 就能用 `attachToEngine(engine, surfaceId)` 讓每個檢視接回自己的 surface；重建時舊檢視要用 `detachFromEngine()` 分離。各檢視共用應用程式函式在 `nsgo.SetMainView` 之前建立的訊號（[範例](https://github.com/nsgo-dev/nsgo/tree/main/examples/embed-android)）。
+- 沒有檢視連線時，通知、Now Playing、PCM 輸出、影片取格、網路變化，以及使用者已授權的相機和麥克風照常可用。只有 activity 才能做的事，例如請求權限或開始 `microphone.RecordWAV`，會立即失敗。
 - `setBackgroundVideoPlaybackEnabled(true)` 配合你自己的 `mediaPlayback` 服務，讓 `core.Video` 在後臺繼續播放。
 - 要檢查 Google Play 更新，新增 `com.google.android.play:app-update:2.1.0` 並保留它的類（[規則](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)）。
 - 使用 `mobile.asset_packs` 時，在 Gradle 的 settings 裡 include 建置寫在 `asset-packs/` 下的每個模組，把它們列進應用的 `assetPacks`，並新增 `com.google.android.play:asset-delivery`，Play 下載完 `fast-follow` 套件後即可讀取（[商店資源套件](building/stores.md#商店資源套件)）。

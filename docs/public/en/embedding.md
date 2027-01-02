@@ -150,6 +150,7 @@ engine.destroy();
 ```
 
 - To keep the app running while its activity is recreated, hold the engine in a foreground service. A new view takes over where the old one detached; one attached beside another opens a surface of its own, which `destroySurface()` ends. To give every view of a recreated activity its own surface back, save each `surfaceId()` with the engine's `engineId()`, leave the old views with `detachFromEngine()` and call `attachToEngine(engine, surfaceId)`. The views share the signals the app's function makes before `nsgo.SetMainView` ([example](https://github.com/nsgo-dev/nsgo/tree/main/examples/embed-android)).
+- While no view is attached, notifications, Now Playing, PCM output, video frames, network changes, and the cameras and microphone the user already allowed still work. What only an activity can do, such as asking for a permission or starting `microphone.RecordWAV`, fails at once.
 - `setBackgroundVideoPlaybackEnabled(true)` keeps `core.Video` playing in the background, with your own `mediaPlayback` service.
 - `setBackgroundAudioPlaybackEnabled(true)` lets `audio.Player` start and continue playing out of its window. Retain the same view and engine in your `mediaPlayback` service. Explicit `detachFromEngine` pauses the players.
 - For Google Play Billing in-app purchases, add `com.android.billingclient:billing` in Gradle, implement `dev.oneo.nsgo.NsgoBillingBridge`, and register it with `engine.setBillingBridge(bridge)` or `app.setBillingBridge(bridge)` ([in-app purchases](accounts.md#in-app-purchases)).

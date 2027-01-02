@@ -144,6 +144,7 @@ engine.destroy();
 ```
 
 - Để ứng dụng tiếp tục chạy khi activity của nó được tạo lại, hãy giữ engine trong một dịch vụ tiền cảnh. View mới tiếp tục từ chỗ view cũ đã gỡ; view gắn cạnh một view khác mở bề mặt riêng, mà `destroySurface()` kết thúc. Lưu `surfaceId()` của mỗi view cùng `engineId()` của engine: activity được tạo lại sẽ trả cho mỗi view bề mặt của nó bằng `attachToEngine(engine, surfaceId)`. Khi tạo lại, hãy gỡ các view cũ bằng `detachFromEngine()`. Các view dùng chung những signal mà hàm của ứng dụng tạo trước `nsgo.SetMainView` ([ví dụ](https://github.com/nsgo-dev/nsgo/tree/main/examples/embed-android)).
+- Khi không có view nào được gắn, thông báo, Now Playing, đầu ra PCM, khung hình video, thay đổi mạng cùng camera và micrô đã được cho phép vẫn hoạt động. Những việc chỉ activity làm được, như xin quyền hoặc bắt đầu `microphone.RecordWAV`, sẽ thất bại ngay.
 - `setBackgroundVideoPlaybackEnabled(true)` giữ `core.Video` phát ở nền, với dịch vụ `mediaPlayback` của riêng bạn.
 - Để kiểm tra cập nhật của Google Play, thêm `com.google.android.play:app-update:2.1.0` và giữ các lớp của nó ([quy tắc](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)).
 - Với `mobile.asset_packs`, include từng mô-đun mà bản dựng ghi vào `asset-packs/` trong settings của Gradle, liệt kê chúng trong `assetPacks` của ứng dụng và thêm `com.google.android.play:asset-delivery` để đọc được gói `fast-follow` ngay khi Play tải xong ([gói tài nguyên của cửa hàng](building/stores.md#gói-tài-nguyên-của-cửa-hàng)).

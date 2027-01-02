@@ -144,6 +144,7 @@ engine.destroy();
 ```
 
 - 액티비티가 다시 만들어지는 동안에도 앱을 계속 돌리려면 엔진을 포그라운드 서비스에 두세요. 새 뷰는 이전 뷰가 분리된 상태를 이어받고, 다른 뷰와 함께 붙인 뷰는 자신의 서피스를 열며 `destroySurface()`로 끝냅니다. 각 뷰의 `surfaceId()`를 엔진의 `engineId()`와 함께 저장해 두면 다시 만들어진 액티비티가 `attachToEngine(engine, surfaceId)`로 각 뷰에 원래 서피스를 돌려줄 수 있습니다. 다시 만들어질 때 이전 뷰는 `detachFromEngine()`으로 분리하세요. 뷰들은 앱 함수가 `nsgo.SetMainView` 전에 만든 시그널을 공유합니다([예제](https://github.com/nsgo-dev/nsgo/tree/main/examples/embed-android)).
+- 연결된 뷰가 없는 동안에도 알림, Now Playing, PCM 출력, 비디오 프레임, 네트워크 변경, 이미 허용된 카메라와 마이크는 동작합니다. 권한 요청이나 `microphone.RecordWAV` 시작처럼 액티비티가 필요한 일은 바로 실패합니다.
 - `setBackgroundVideoPlaybackEnabled(true)`는 자신의 `mediaPlayback` 서비스와 함께 `core.Video`를 백그라운드에서 계속 재생합니다.
 - Google Play 업데이트 확인에는 `com.google.android.play:app-update:2.1.0`을 추가하고 그 클래스를 유지합니다([규칙](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)).
 - `mobile.asset_packs`를 쓸 때는 빌드가 `asset-packs/`에 쓰는 각 모듈을 Gradle settings에 include하고, 앱의 `assetPacks`에 나열하고, `com.google.android.play:asset-delivery`를 추가합니다. 그러면 Play가 내려받은 `fast-follow` 팩을 읽을 수 있습니다([스토어 에셋 팩](building/stores.md#스토어-에셋-팩)).
