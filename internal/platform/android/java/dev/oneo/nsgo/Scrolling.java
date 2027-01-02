@@ -106,6 +106,15 @@ final class Scrolling {
             return fadeStart > 0f || fadeEnd > 0f;
         }
 
+        boolean hasFadingContent() {
+            if (hasFadingEdge()) return true;
+            for (int i = 0; i < 4; i++) {
+                Edge e = edges[i];
+                if (e != null && ScrollEdgeMath.fadesContent(e.effect, e.extent, e.tint)) return true;
+            }
+            return false;
+        }
+
         boolean barInset() {
             return barTop != 0 || barRight != 0 || barBottom != 0 || barLeft != 0;
         }
@@ -193,64 +202,72 @@ final class Scrolling {
 
     /**
      * Draws a scroll view's children wrapped in a viewport-sized saveLayer with
-     * DST_OUT linear gradients for {@link FadingEdges} when active. Built-in
-     * pinned scroll bars are lifted to the outer {@link ScrollEdges} frame and
-     * Android's native indicators draw in {@code onDrawForeground}, so neither
-     * is faded.
+     * a DST_IN linear gradient mask combining non-opaque scroll edge fades
+     * ({@link ScrollEdgeMath#fadeStops}) and {@link FadingEdges} when active.
+     * Built-in pinned scroll bars are lifted to the outer {@link ScrollEdges}
+     * frame and Android's native indicators draw in {@code onDrawForeground},
+     * so neither is faded.
      */
     static final class FadingDrawer {
         private final float[] edges = new float[4];
+        private final int[] edgeEffects = new int[4];
+        private final float[] edgeExtents = new float[4];
+        private final int[] edgeTints = new int[4];
         private final Paint paint = new Paint();
 
         FadingDrawer() {
-            paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+            paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
         }
 
-        void draw(Canvas canvas, ViewGroup view, boolean horizontal, Config config, float density, float totalPx, float offsetPx, Runnable drawChildren) {
-            if (!config.hasFadingEdge()) {
+        void draw(Canvas canvas, ViewGroup view, boolean horizontal, Config config, float density,
+                float totalPx, float offsetPx, float[] strengths, Runnable drawChildren) {
+            if (!config.hasFadingContent()) {
                 drawChildren.run();
                 return;
             }
             int w = view.getWidth(), h = view.getHeight();
             float viewport = horizontal ? w : h;
-            if (viewport <= 0f) {
+            if (viewport <= 0f || !(density > 0f)) {
                 drawChildren.run();
                 return;
             }
-            FadingEdges.edges(config.fadeStart * density, config.fadeEnd * density, viewport, totalPx, offsetPx, edges);
-            boolean hasStart = FadingEdges.visible(edges, FadingEdges.START_LENGTH);
-            boolean hasEnd = FadingEdges.visible(edges, FadingEdges.END_LENGTH);
-            if (!hasStart && !hasEnd) {
+            ScrollEdgeMath.Stops edgeStops = null;
+            if (strengths != null) {
+                for (int i = 0; i < 4; i++) {
+                    Config.Edge e = config.edges[i];
+                    if (e != null) {
+                        edgeEffects[i] = e.effect;
+                        edgeExtents[i] = e.extent;
+                        edgeTints[i] = e.tint;
+                    } else {
+                        edgeEffects[i] = ScrollEdgeMath.NONE;
+                        edgeExtents[i] = 0f;
+                        edgeTints[i] = 0;
+                    }
+                }
+                edgeStops = ScrollEdgeMath.fadeStops(edgeEffects, edgeExtents, edgeTints, strengths, viewport / density, horizontal);
+            }
+            ScrollEdgeMath.Stops fadingStops = null;
+            if (config.hasFadingEdge()) {
+                FadingEdges.edges(config.fadeStart * density, config.fadeEnd * density, viewport, totalPx, offsetPx, edges);
+                fadingStops = ScrollEdgeMath.fadingEdgeStops(
+                        edges[FadingEdges.START_LENGTH], edges[FadingEdges.START_STRENGTH],
+                        edges[FadingEdges.END_LENGTH], edges[FadingEdges.END_STRENGTH], viewport);
+            }
+            ScrollEdgeMath.Stops stops = ScrollEdgeMath.combineFadeStops(edgeStops, fadingStops);
+            if (stops == null || stops.colors.length < 2) {
                 drawChildren.run();
                 return;
             }
             float sx = view.getScrollX(), sy = view.getScrollY();
             int save = canvas.saveLayer(sx, sy, sx + w, sy + h, null);
             drawChildren.run();
-            if (hasStart) {
-                float len = edges[FadingEdges.START_LENGTH];
-                int alpha = Math.round(edges[FadingEdges.START_STRENGTH] * 255f) << 24;
-                if (horizontal) {
-                    paint.setShader(new LinearGradient(sx, 0, sx + len, 0, alpha, 0, Shader.TileMode.CLAMP));
-                    canvas.drawRect(sx, sy, sx + len, sy + h, paint);
-                } else {
-                    paint.setShader(new LinearGradient(0, sy, 0, sy + len, alpha, 0, Shader.TileMode.CLAMP));
-                    canvas.drawRect(sx, sy, sx + w, sy + len, paint);
-                }
+            if (horizontal) {
+                paint.setShader(new LinearGradient(sx, 0, sx + w, 0, stops.colors, stops.positions, Shader.TileMode.CLAMP));
+            } else {
+                paint.setShader(new LinearGradient(0, sy, 0, sy + h, stops.colors, stops.positions, Shader.TileMode.CLAMP));
             }
-            if (hasEnd) {
-                float len = edges[FadingEdges.END_LENGTH];
-                int alpha = Math.round(edges[FadingEdges.END_STRENGTH] * 255f) << 24;
-                if (horizontal) {
-                    float from = sx + w - len;
-                    paint.setShader(new LinearGradient(from, 0, sx + w, 0, 0, alpha, Shader.TileMode.CLAMP));
-                    canvas.drawRect(from, sy, sx + w, sy + h, paint);
-                } else {
-                    float from = sy + h - len;
-                    paint.setShader(new LinearGradient(0, from, 0, sy + h, 0, alpha, Shader.TileMode.CLAMP));
-                    canvas.drawRect(sx, from, sx + w, sy + h, paint);
-                }
-            }
+            canvas.drawRect(sx, sy, sx + w, sy + h, paint);
             paint.setShader(null);
             canvas.restoreToCount(save);
         }
@@ -294,6 +311,9 @@ final class Scrolling {
 
         /** The vertical scroll view has its new place and size and is about to lay out its content. */
         default void layingOut() {}
+
+        /** The scroll view finished laying out, so edge effects over it should refresh. */
+        default void layoutChanged() {}
 
         /** Credits completed scroll commands before reporting their new offset. */
         default void scrollApplied(int count) {}
@@ -348,6 +368,9 @@ final class Scrolling {
 
         /** Leaves the touch, which has not dragged the view, to a view around it until the next one. */
         void leave();
+
+        /** Writes the four sides' ScrollEdge strengths (driver.EdgeStrength) into out. */
+        void edgeStrengths(float[] out);
 
         /** How far the view is pulled past its top, its refresh room included, in points. */
         float pulled();
@@ -1241,6 +1264,7 @@ final class Scrolling {
         boolean claimingDisallow;
         private final InheritedBackdrop backdrop = new InheritedBackdrop();
         private final FadingDrawer fader = new FadingDrawer();
+        private final float[] edgeStrengthBuf = new float[4];
 
         VScroll(Context context, Host host, float density, View content, ViewGroup frame) {
             super(context);
@@ -1276,9 +1300,29 @@ final class Scrolling {
         @Override
         protected void dispatchDraw(Canvas canvas) {
             backdrop.dispatch(this, () -> {
-                float total = d.content.getHeight() + getPaddingTop() + getPaddingBottom();
-                fader.draw(canvas, this, false, d.config, d.density, total - d.room, Math.max(getScrollY() - d.pull, 0), () -> super.dispatchDraw(canvas));
+                float total = d.content.getHeight() + getPaddingTop() + getPaddingBottom() - d.room;
+                float offset = Math.max(getScrollY() - d.pull, 0f);
+                edgeStrengths(edgeStrengthBuf);
+                fader.draw(canvas, this, false, d.config, d.density, total, offset, edgeStrengthBuf, () -> super.dispatchDraw(canvas));
             });
+        }
+
+        @Override
+        public void edgeStrengths(float[] out) {
+            float total = d.content.getHeight() + getPaddingTop() + getPaddingBottom() - d.room;
+            float offset = Math.max(getScrollY() - d.pull, 0f);
+            float inv = d.density > 0f ? 1f / d.density : 0f;
+            for (int side = 0; side < 4; side++) {
+                Config.Edge e = d.config.edges[side];
+                if (e == null || ScrollEdgeMath.band(e.effect, e.extent) <= 0f) {
+                    out[side] = 0f;
+                } else {
+                    float under = ScrollEdgeMath.edgeUnder(false, false,
+                            getWidth() * inv, getHeight() * inv,
+                            0f, total * inv, 0f, offset * inv, side);
+                    out[side] = ScrollEdgeMath.edgeStrength(under);
+                }
+            }
         }
 
         @Override
@@ -1399,6 +1443,7 @@ final class Scrolling {
             int before = getScrollY();
             super.onLayout(changed, l, t, r, b);
             d.recordLayoutClamp(getScrollY() - before);
+            d.host.layoutChanged();
         }
 
         @Override
@@ -1443,6 +1488,7 @@ final class Scrolling {
         private boolean keepFocus;
         private final InheritedBackdrop backdrop = new InheritedBackdrop();
         private final FadingDrawer fader = new FadingDrawer();
+        private final float[] edgeStrengthBuf = new float[4];
 
         HScroll(Context context, Host host, float density, View content, ViewGroup frame) {
             super(context);
@@ -1458,8 +1504,26 @@ final class Scrolling {
         protected void dispatchDraw(Canvas canvas) {
             backdrop.dispatch(this, () -> {
                 float total = d.content.getWidth() + getPaddingLeft() + getPaddingRight();
-                fader.draw(canvas, this, true, d.config, d.density, total, getScrollX(), () -> super.dispatchDraw(canvas));
+                edgeStrengths(edgeStrengthBuf);
+                fader.draw(canvas, this, true, d.config, d.density, total, getScrollX(), edgeStrengthBuf, () -> super.dispatchDraw(canvas));
             });
+        }
+
+        @Override
+        public void edgeStrengths(float[] out) {
+            float total = d.content.getWidth() + getPaddingLeft() + getPaddingRight();
+            float inv = d.density > 0f ? 1f / d.density : 0f;
+            for (int side = 0; side < 4; side++) {
+                Config.Edge e = d.config.edges[side];
+                if (e == null || ScrollEdgeMath.band(e.effect, e.extent) <= 0f) {
+                    out[side] = 0f;
+                } else {
+                    float under = ScrollEdgeMath.edgeUnder(true, false,
+                            getWidth() * inv, getHeight() * inv,
+                            total * inv, 0f, getScrollX() * inv, 0f, side);
+                    out[side] = ScrollEdgeMath.edgeStrength(under);
+                }
+            }
         }
 
         @Override
@@ -1582,6 +1646,7 @@ final class Scrolling {
             int before = getScrollX();
             super.onLayout(changed, l, t, r, b);
             d.recordLayoutClamp(getScrollX() - before);
+            d.host.layoutChanged();
         }
 
         @Override
@@ -1653,6 +1718,7 @@ final class Scrolling {
         private int carryX, carryY;
         private final InheritedBackdrop backdrop = new InheritedBackdrop();
         private final FadingDrawer fader = new FadingDrawer();
+        private final float[] edgeStrengthBuf = new float[4];
 
         ZoomScroll(Context context, Host host, float density, View content) {
             super(context);
@@ -1726,6 +1792,7 @@ final class Scrolling {
             super.onLayout(changed, l, t, r, b);
             place();
             moveTo(getScrollX(), getScrollY());
+            host.layoutChanged();
         }
 
         /** Zooms to z keeping the content under the focal point fx, fy (in the view) in place. */
@@ -2113,6 +2180,25 @@ final class Scrolling {
         }
 
         @Override
+        public void edgeStrengths(float[] out) {
+            float totalW = content.getWidth() * zoom + (config.insetLeft + config.insetRight) * density;
+            float totalH = content.getHeight() * zoom + (config.insetTop + config.insetBottom) * density;
+            float inv = density > 0f ? 1f / density : 0f;
+            for (int side = 0; side < 4; side++) {
+                Config.Edge e = config.edges[side];
+                if (e == null || ScrollEdgeMath.band(e.effect, e.extent) <= 0f) {
+                    out[side] = 0f;
+                } else {
+                    float under = ScrollEdgeMath.edgeUnder(config.horizontal, config.zooms(),
+                            getWidth() * inv, getHeight() * inv,
+                            totalW * inv, totalH * inv,
+                            getScrollX() * inv, getScrollY() * inv, side);
+                    out[side] = ScrollEdgeMath.edgeStrength(under);
+                }
+            }
+        }
+
+        @Override
         protected void dispatchDraw(Canvas canvas) {
             backdrop.dispatch(this, () -> {
                 boolean horizontal = config.horizontal;
@@ -2120,7 +2206,8 @@ final class Scrolling {
                         ? content.getWidth() * zoom + (config.insetLeft + config.insetRight) * density
                         : content.getHeight() * zoom + (config.insetTop + config.insetBottom) * density;
                 float offset = horizontal ? getScrollX() : getScrollY();
-                fader.draw(canvas, this, horizontal, config, density, total, offset, () -> super.dispatchDraw(canvas));
+                edgeStrengths(edgeStrengthBuf);
+                fader.draw(canvas, this, horizontal, config, density, total, offset, edgeStrengthBuf, () -> super.dispatchDraw(canvas));
             });
         }
     }

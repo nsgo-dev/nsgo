@@ -2,43 +2,19 @@
 
 package linux
 
-import "github.com/nsgo-dev/nsgo/internal/driver"
+import (
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
+)
 
 // fadingEdgeMask returns the linear-gradient alpha mask for scroll view v's
-// Behavior.FadingEdge at its current offset, or nil when no edge fades.
+// non-opaque EdgeEffects (driver.FadeStops) and Behavior.FadingEdge at its
+// current offset, or nil when nothing fades the content.
 func fadingEdgeMask(v *view) *driver.GradientPaint {
 	if v.kind != driver.KindScroll {
 		return nil
 	}
-	cfg := v.scrollConfig()
-	if cfg.Behavior.FadingEdge.IsNone() {
-		return nil
-	}
-	size := v.frame.Size
-	in := cfg.Behavior.ContentInset
-	z := driver.Points(v.zoomScale())
-	if z <= 0 {
-		z = 1
-	}
-	var viewport, total, offset driver.Points
-	if cfg.Horizontal {
-		viewport = size.Width
-		total = v.size.Width*z + in.Left + in.Right
-		offset = v.offset.X + in.Left
-	} else {
-		viewport = size.Height
-		total = v.size.Height*z + in.Top + in.Bottom
-		offset = v.offset.Y + in.Top
-	}
-	start, end := driver.FadingEdges(cfg.Behavior.FadingEdge, viewport, total, offset)
-	stops := driver.FadingEdgeStops(start, end, viewport)
-	if len(stops) == 0 {
-		return nil
-	}
-	if cfg.Horizontal {
-		return &driver.GradientPaint{X0: 0, Y0: 0.5, X1: 1, Y1: 0.5, Stops: stops}
-	}
-	return &driver.GradientPaint{X0: 0.5, Y0: 0, X1: 0.5, Y1: 1, Stops: stops}
+	return scrollbar.ContentFadeMask(v.scrollConfig(), v.frame.Size, v.size, v.offset, v.zoomScale())
 }
 
 func isPinnedSticky(cells []driver.StickyCell, id driver.NodeID) bool {
@@ -50,35 +26,46 @@ func isPinnedSticky(cells []driver.StickyCell, id driver.NodeID) bool {
 	return false
 }
 
-// snapshotEdges draws scroll view v's edge effects over its children.
-// GTK draws nothing of what is behind a widget, so the content fades into
-// the background it scrolls over instead of blurring: toward a soft
-// edge's side, and evenly under a hard edge's bars, with the hairline.
+// snapshotEdges draws scroll view v's edge effects over its children, scaled
+// by driver.EdgeStrength so each side shows only as far as content has
+// scrolled under its bars. GTK draws nothing of what is behind a widget, so
+// over an opaque background the content fades into the tint; over a non-opaque
+// background the content fades via fadingEdgeMask (driver.FadeStops) in place
+// of the tint, while hard edges still draw their hairline.
 func snapshotEdges(v *view, snap uintptr) {
-	for side := range v.scrollConfig().Edges {
-		e := &v.scrollConfig().Edges[side]
+	cfg := v.scrollConfig()
+	k := scrollbar.EdgeStrengths(cfg, v.frame.Size, v.size, v.offset, v.zoomScale())
+	for side := range cfg.Edges {
+		e := &cfg.Edges[side]
 		band := e.Band()
-		if band <= 0 {
+		if band <= 0 || k[side] <= 0 {
 			continue
 		}
 		r := driver.BandRect(driver.Side(side), v.frame.Size, band)
 		x, y, w, h := float32(r.Origin.X), float32(r.Origin.Y), float32(r.Size.Width), float32(r.Size.Height)
 		box := grapheneRect{x, y, w, h}
 		if e.Drawn() == driver.EdgeEffectSoft {
+			if e.FadesContent() {
+				continue
+			}
 			x0, y0, x1, y1 := driver.EdgeLine(driver.Side(side))
 			start, end := graphenePoint{x + x0*w, y + y0*h}, graphenePoint{x + x1*w, y + y1*h}
 			var stops []gskColorStop
-			for _, st := range e.SoftTint(driver.UnblurredSoftTint) {
+			for _, st := range e.SoftTint(driver.UnblurredSoftTint * k[side]) {
 				stops = append(stops, gskColorStop{st.Offset, rgba(st.Color)})
 			}
 			gtkSnapshotAppendLinear(snap, &box, &start, &end, &stops[0], uintptr(len(stops)))
 			continue
 		}
-		fill := rgba(e.Tint.Faded(driver.UnblurredHardTint))
-		gtkSnapshotAppendColor(snap, &fill, &box)
-		l := driver.HairlineRect(driver.Side(side), r.Size)
-		line := grapheneRect{x + float32(l.Origin.X), y + float32(l.Origin.Y), float32(l.Size.Width), float32(l.Size.Height)}
-		color := rgba(e.Line)
-		gtkSnapshotAppendColor(snap, &color, &line)
+		if !e.FadesContent() {
+			fill := rgba(e.Tint.Faded(driver.UnblurredHardTint * k[side]))
+			gtkSnapshotAppendColor(snap, &fill, &box)
+		}
+		if lineColor := e.Line.Faded(k[side]); lineColor&0xff != 0 {
+			l := driver.HairlineRect(driver.Side(side), r.Size)
+			line := grapheneRect{x + float32(l.Origin.X), y + float32(l.Origin.Y), float32(l.Size.Width), float32(l.Size.Height)}
+			color := rgba(lineColor)
+			gtkSnapshotAppendColor(snap, &color, &line)
+		}
 	}
 }

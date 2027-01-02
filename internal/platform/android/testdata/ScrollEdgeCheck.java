@@ -113,5 +113,77 @@ public final class ScrollEdgeCheck {
         // Blur margin scales with radius and is at least 1.
         check(ScrollEdgeMath.blurMarginPx(0f) == 1, "margin min 1");
         check(ScrollEdgeMath.blurMarginPx(10f) == 25, "margin for 10px");
+
+        // EdgeStrength follows content scrolled under (driver.EdgeStrength).
+        near(ScrollEdgeMath.edgeStrength(-10f), 0f, "edgeStrength negative");
+        near(ScrollEdgeMath.edgeStrength(0f), 0f, "edgeStrength zero");
+        near(ScrollEdgeMath.edgeStrength(6f), 0.25f, "edgeStrength quarter");
+        near(ScrollEdgeMath.edgeStrength(24f), 1f, "edgeStrength full");
+        near(ScrollEdgeMath.edgeStrength(200f), 1f, "edgeStrength clamped");
+
+        // edgeUnder computes scroll distance past rest, keeping cross-axis full on non-zooming views.
+        near(ScrollEdgeMath.edgeUnder(false, false, 100f, 200f, 100f, 1000f, 0f, 0f, ScrollEdgeMath.SIDE_TOP), 0f, "top at rest");
+        near(ScrollEdgeMath.edgeUnder(false, false, 100f, 200f, 100f, 1000f, 0f, 12f, ScrollEdgeMath.SIDE_TOP), 12f, "top half under");
+        near(ScrollEdgeMath.edgeUnder(false, false, 100f, 200f, 100f, 1000f, 0f, 0f, ScrollEdgeMath.SIDE_BOTTOM), 800f, "bottom overflowing");
+        near(ScrollEdgeMath.edgeUnder(false, false, 100f, 200f, 100f, 150f, 0f, 0f, ScrollEdgeMath.SIDE_BOTTOM), 0f, "bottom fitting");
+        near(ScrollEdgeMath.edgeUnder(false, false, 100f, 200f, 100f, 150f, 0f, 0f, ScrollEdgeMath.SIDE_LEFT), ScrollEdgeMath.SOFT_TAIL, "cross axis full");
+
+        // fadesContent reports true only for visible edges with non-opaque tint.
+        check(ScrollEdgeMath.fadesContent(ScrollEdgeMath.SOFT, 40f, 0x00000000), "transparent tint fades");
+        check(ScrollEdgeMath.fadesContent(ScrollEdgeMath.SOFT, 40f, 0x80ffffff), "translucent tint fades");
+        check(!ScrollEdgeMath.fadesContent(ScrollEdgeMath.SOFT, 40f, 0xffffffff), "opaque tint does not fade");
+        check(!ScrollEdgeMath.fadesContent(ScrollEdgeMath.NONE, 40f, 0x00000000), "none effect does not fade");
+
+        // fadeStops matches driver.FadeStops.
+        int[] eff = {ScrollEdgeMath.SOFT, ScrollEdgeMath.NONE, ScrollEdgeMath.NONE, ScrollEdgeMath.NONE};
+        float[] ext = {60f, 0f, 0f, 0f};
+        int[] tint = {0, 0, 0, 0};
+        float[] kZero = {0f, 0f, 0f, 0f};
+        check(ScrollEdgeMath.fadeStops(eff, ext, tint, kZero, 400f, false) == null, "fadeStops at rest is null");
+
+        float[] kFull = {1f, 0f, 0f, 0f};
+        ScrollEdgeMath.Stops fs = ScrollEdgeMath.fadeStops(eff, ext, tint, kFull, 400f, false);
+        check(fs != null && fs.colors.length >= 2, "fadeStops scrolled under non-null");
+        near(opacityAt(fs, 0f), 1f - ScrollEdgeMath.EDGE_TINT, "fadeStops at side");
+        near(opacityAt(fs, (60f - 24f) / 400f), 1f - ScrollEdgeMath.EDGE_TINT, "fadeStops before soft fade");
+        near(opacityAt(fs, (60f + 8f) / 400f), 1f, "fadeStops after soft fade tail");
+        near(opacityAt(fs, 1f), 1f, "fadeStops at far side");
+
+        float[] kHalf = {0.5f, 0f, 0f, 0f};
+        ScrollEdgeMath.Stops fsHalf = ScrollEdgeMath.fadeStops(eff, ext, tint, kHalf, 400f, false);
+        near(opacityAt(fsHalf, 0f), 1f - ScrollEdgeMath.EDGE_TINT * 0.5f, "fadeStops half strength");
+
+        // Opaque tint produces no fadeStops.
+        tint[0] = 0xffffffff;
+        check(ScrollEdgeMath.fadeStops(eff, ext, tint, kFull, 400f, false) == null, "opaque fadeStops is null");
+
+        // Hard edge fadeStops + combining with fadingEdgeStops.
+        int[] hEff = {ScrollEdgeMath.NONE, ScrollEdgeMath.HARD, ScrollEdgeMath.NONE, ScrollEdgeMath.SOFT};
+        float[] hExt = {0f, 30f, 0f, 40f};
+        int[] hTint = {0, 0, 0, 0};
+        float[] hK = {0f, 1f, 0f, 1f};
+        ScrollEdgeMath.Stops hStops = ScrollEdgeMath.fadeStops(hEff, hExt, hTint, hK, 300f, true);
+        check(hStops != null, "horizontal both ends fadeStops");
+        near(opacityAt(hStops, 0.5f), 1f, "horizontal middle opaque");
+        near(opacityAt(hStops, 1f - 29f / 300f), 1f - ScrollEdgeMath.EDGE_TINT, "horizontal hard edge under bar");
+        near(opacityAt(hStops, 1f - 31f / 300f), 1f, "horizontal hard edge past bar");
+
+        ScrollEdgeMath.Stops fe = ScrollEdgeMath.fadingEdgeStops(20f, 0.5f, 0f, 0f, 200f);
+        ScrollEdgeMath.Stops combined = ScrollEdgeMath.combineFadeStops(fsHalf, fe);
+        check(Math.abs(opacityAt(combined, 0f) - (1f - ScrollEdgeMath.EDGE_TINT * 0.5f) * 0.5f) < 0.01f,
+                "combined fade alpha = " + opacityAt(combined, 0f));
+    }
+
+    private static float opacityAt(ScrollEdgeMath.Stops stops, float at) {
+        for (int i = 1; i < stops.positions.length; i++) {
+            float p0 = stops.positions[i - 1], p1 = stops.positions[i];
+            if (at <= p1) {
+                float a0 = ((stops.colors[i - 1] >>> 24) & 0xff) / 255f;
+                float a1 = ((stops.colors[i] >>> 24) & 0xff) / 255f;
+                if (p1 == p0) return a0;
+                return a0 + (a1 - a0) * (at - p0) / (p1 - p0);
+            }
+        }
+        return ((stops.colors[stops.colors.length - 1] >>> 24) & 0xff) / 255f;
     }
 }
