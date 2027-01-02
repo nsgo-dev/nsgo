@@ -469,11 +469,16 @@ func (w *window) controlKey(keyval, state uint32, repeat bool) bool {
 		return false
 	}
 	if !repeat {
-		for _, kind := range []driver.EventKind{driver.EventPressDown, driver.EventPressUp, driver.EventPress} {
-			if v.events.Has(kind) {
-				w.engine.Dispatch(driver.Event{Kind: kind, ID: v.id, Index: -1, Count: 1, Modifiers: modifiers(state)})
-			}
-		}
+		w.reportPress(v, modifiers(state))
 	}
 	return true
+}
+
+// reportPress reports a press of v made without a pointer.
+func (w *window) reportPress(v *view, mods driver.Modifiers) {
+	for _, kind := range []driver.EventKind{driver.EventPressDown, driver.EventPressUp, driver.EventPress} {
+		if v.events.Has(kind) {
+			w.engine.Dispatch(driver.Event{Kind: kind, ID: v.id, Index: -1, Count: 1, Modifiers: mods})
+		}
+	}
 }

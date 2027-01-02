@@ -1853,7 +1853,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			scrollSync = append(scrollSync, sv)
 		}
 	}
-	var focusSingles, focusSubtrees, menuSubtrees []*view
+	var focusSingles, focusSubtrees, menuSubtrees, pressSingles, pressSubtrees []*view
 	var focusTreeDirty, pointerTargetsDirty, cursorDirty, inputRegionDirty bool
 	type focusChange struct {
 		v     *view
@@ -2269,6 +2269,9 @@ func (w *window) apply(b *driver.MountBatch) {
 				w.keyframeChanged(p)
 				w.inserted(v, it.Transition(), now)
 				menuSubtrees = append(menuSubtrees, v)
+				if oldParent != p && v.born != w.batch {
+					pressSubtrees = append(pressSubtrees, v) // moved, maybe out of or into a disabled view
+				}
 				if v.kind == driver.KindModal || w.modalCount > 0 {
 					focusTreeDirty = true
 				} else {
@@ -2497,6 +2500,9 @@ func (w *window) apply(b *driver.MountBatch) {
 				w.contextMenus = true
 				menuSubtrees = append(menuSubtrees, v)
 			}
+			if (oldEvents ^ v.events).Has(driver.EventPress) {
+				pressSingles = append(pressSingles, v)
+			}
 			if v.imagePending {
 				loads = append(loads, v)
 			}
@@ -2514,6 +2520,7 @@ func (w *window) apply(b *driver.MountBatch) {
 		case driver.ItemViewProps:
 			if it.ViewProps != nil {
 				oldStop, oldDisabled := v.focusStopSelf(), v.viewProps().Disabled
+				oldLabelPress := v.viewProps().LabelPress
 				oldPE := v.viewProps().PointerEvents
 				oldDrag := v.viewProps().WindowDrag
 				oldSel := v.viewProps().Selectable
@@ -2546,7 +2553,11 @@ func (w *window) apply(b *driver.MountBatch) {
 					pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
 				}
 				w.accessChanged(v)
+				if v.viewProps().LabelPress != oldLabelPress {
+					pressSingles = append(pressSingles, v)
+				}
 				if v.viewProps().Disabled != oldDisabled {
+					pressSubtrees = append(pressSubtrees, v)
 					focusSubtrees = append(focusSubtrees, v)
 				} else if v.focusStopSelf() != oldStop {
 					focusSingles = append(focusSingles, v)
@@ -2794,6 +2805,12 @@ func (w *window) apply(b *driver.MountBatch) {
 		}
 	}
 	w.syncMenuActions(menuSubtrees)
+	for _, v := range pressSingles {
+		v.syncPressAction()
+	}
+	for _, v := range pressSubtrees {
+		v.syncPressActions()
+	}
 	if focusTreeDirty || len(focusSingles) > 0 || len(focusSubtrees) > 0 || len(removed) > 0 || len(focus) > 0 {
 		if focusTreeDirty {
 			w.invalidateFocusScope()

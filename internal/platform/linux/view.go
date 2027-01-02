@@ -83,6 +83,7 @@ type view struct {
 	parts           []canvasPart
 	accessCovered   bool // a modal covers it: assistive technology does not see it
 	menuAction      bool // widget, or a multi-line field's textView, has the context menu action (syncMenuAction)
+	pressAction     bool // widget has the press action (syncPressAction)
 	focusable       bool
 	editorFocusable bool
 
