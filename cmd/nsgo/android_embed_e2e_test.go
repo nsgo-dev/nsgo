@@ -26,31 +26,7 @@ const (
 
 // testAndroidSharedEngine drives examples/embed-android's SharedEngineActivity, whose foreground service holds the one NsgoEngine: the app's process, its signals and its views through the activity's recreation, a second view and a second activity at once, the service alone, and the engine's end.
 func testAndroidSharedEngine(t *testing.T) {
-	ctx := t.Context()
-	d, err := adbDevice(ctx, os.Getenv("NSGO_ANDROID_DEVICE"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := d.prepareTestScreen(ctx); err != nil {
-		t.Fatal(err)
-	}
-	h := &embedHost{t: t, d: d}
-	path := buildEmbedHost(t, d)
-	h.run("install", "-r", path)
-	h.run("logcat", "-c")
-	h.run("logcat", "-b", "events", "-c")
-	night := strings.TrimSpace(strings.TrimPrefix(h.output("shell", "cmd", "uimode", "night"), "Night mode: "))
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		if t.Failed() {
-			logs, _ := d.output(ctx, "logcat", "-d", "-v", "brief", "-s", "nsgo:V", "embedhost:V", "AndroidRuntime:E", "libc:F", "DEBUG:F")
-			t.Logf("last UI tree (latest dump: %v):\n%s\nlogcat:\n%s", h.dumpErr, h.ui, logs)
-		}
-		d.run(ctx, "shell", "cmd", "uimode", "night", night)
-		d.run(ctx, "shell", "rm", "-f", h.tree())
-		d.run(ctx, "uninstall", embedHostID)
-	})
+	h := newEmbedHost(t, "examples/embedded", "", "")
 
 	// The first view starts the app.
 	h.run("shell", "am", "start", "-W", "-n", embedHostActivity)
@@ -62,7 +38,7 @@ func testAndroidSharedEngine(t *testing.T) {
 	pid := h.appProcess()
 
 	// The system destroys the activity and creates another, whose new view takes the app over.
-	dark := night == "yes"
+	dark := h.night == "yes"
 	recreate := func() {
 		t.Helper()
 		dark = !dark
@@ -182,9 +158,42 @@ func testAndroidSharedEngine(t *testing.T) {
 type embedHost struct {
 	t *testing.T
 	d device
+	// night is the device's night mode, which the test's end brings back.
+	night string
 	// ui is the last dump of the views on screen, dumpErr why the latest attempt failed.
 	ui      string
 	dumpErr error
+}
+
+// newEmbedHost installs examples/embed-android with the app at project, from the repository's root, until the test ends. Its manifest also gets permissions, and services in its application.
+func newEmbedHost(t *testing.T, project, permissions, services string) *embedHost {
+	t.Helper()
+	ctx := t.Context()
+	d, err := adbDevice(ctx, os.Getenv("NSGO_ANDROID_DEVICE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.prepareTestScreen(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h := &embedHost{t: t, d: d}
+	path := buildEmbedHost(t, d, project, permissions, services)
+	h.run("install", "-r", path)
+	h.run("logcat", "-c")
+	h.run("logcat", "-b", "events", "-c")
+	h.night = strings.TrimSpace(strings.TrimPrefix(h.output("shell", "cmd", "uimode", "night"), "Night mode: "))
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if t.Failed() {
+			logs, _ := d.output(ctx, "logcat", "-d", "-v", "brief", "-s", "nsgo:V", "embedhost:V", "AndroidRuntime:E", "libc:F", "DEBUG:F")
+			t.Logf("last UI tree (latest dump: %v):\n%s\nlogcat:\n%s", h.dumpErr, h.ui, logs)
+		}
+		d.run(ctx, "shell", "cmd", "uimode", "night", h.night)
+		d.run(ctx, "shell", "rm", "-f", h.tree())
+		d.run(ctx, "uninstall", embedHostID)
+	})
+	return h
 }
 
 func (h *embedHost) tree() string { return "/data/local/tmp/" + embedHostID + ".xml" }
@@ -395,16 +404,16 @@ func (h *embedHost) holds(activities int) {
 	})
 }
 
-// buildEmbedHost builds examples/embed-android against the AAR of examples/embedded, as its Gradle build does, with the SDK's own tools, so the test downloads nothing. The APK is debuggable, for run-as.
-func buildEmbedHost(t *testing.T, d device) string {
+// buildEmbedHost builds examples/embed-android, with permissions and services added to its manifest, against the AAR of the app at project, as its Gradle build does, with the SDK's own tools, so the test downloads nothing. The APK is debuggable, for run-as.
+func buildEmbedHost(t *testing.T, d device, project, permissions, services string) string {
 	t.Helper()
 	ctx := t.Context()
 	arch, err := d.goarch(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	keyOnNSGo(t, "android/arm64", "examples/embedded")
-	p, err := load(filepath.Join("..", "..", "examples", "embedded"))
+	keyOnNSGo(t, "android/arm64", project)
+	p, err := load(filepath.Join("..", "..", filepath.FromSlash(project)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -469,6 +478,8 @@ func buildEmbedHost(t *testing.T, d device) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	hostManifest = bytes.Replace(hostManifest, []byte("<application"), []byte(permissions+"<application"), 1)
+	hostManifest = bytes.Replace(hostManifest, []byte("</application>"), []byte(services+"</application>"), 1)
 	manifest := write("AndroidManifest.xml", mergeEmbedManifests(t, entry("AndroidManifest.xml"), hostManifest))
 	runtimeJar := write("runtime.jar", entry("classes.jar"))
 	sources, err := filepath.Glob(filepath.Join(host, "src", "dev", "oneo", "nsgo", "embedhost", "*.java"))

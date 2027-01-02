@@ -15,6 +15,7 @@ func TestAndroidNativePackagedView(t *testing.T) {
 	}
 	t.Run("classes", testAndroidPackagedClasses)
 	t.Run("shared_engine", testAndroidSharedEngine)
+	t.Run("process_services", testAndroidProcessServices)
 }
 
 // testAndroidPackagedClasses shows a view of an app's android.classes.
