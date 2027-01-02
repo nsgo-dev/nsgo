@@ -20,6 +20,7 @@ public class MediaPlayer {
     public interface OnVideoSizeChangedListener { void onVideoSizeChanged(MediaPlayer mp, int w, int h); }
     public interface OnCompletionListener { void onCompletion(MediaPlayer mp); }
     public interface OnSeekCompleteListener { void onSeekComplete(MediaPlayer mp); }
+    public interface OnBufferingUpdateListener { void onBufferingUpdate(MediaPlayer mp, int percent); }
     public interface OnInfoListener { boolean onInfo(MediaPlayer mp, int what, int extra); }
     public interface OnErrorListener { boolean onError(MediaPlayer mp, int what, int extra); }
 
@@ -37,6 +38,7 @@ public class MediaPlayer {
     private OnVideoSizeChangedListener sizeListener;
     private OnInfoListener infoListener;
     private OnSeekCompleteListener seekListener;
+    private OnBufferingUpdateListener bufferingUpdateListener;
     private OnErrorListener errorListener;
     public int duration = nextDuration;
     public int videoWidth = 640;
@@ -67,6 +69,7 @@ public class MediaPlayer {
     public void setOnVideoSizeChangedListener(OnVideoSizeChangedListener l) { sizeListener = l; }
     public void setOnCompletionListener(OnCompletionListener l) {}
     public void setOnSeekCompleteListener(OnSeekCompleteListener l) { seekListener = l; }
+    public void setOnBufferingUpdateListener(OnBufferingUpdateListener l) { bufferingUpdateListener = l; }
     public void setOnInfoListener(OnInfoListener l) { infoListener = l; }
     public void setOnErrorListener(OnErrorListener l) { errorListener = l; }
     public void setSurface(Surface s) { onHome(); surface = s; }
@@ -84,6 +87,9 @@ public class MediaPlayer {
     }
     public void triggerSeekComplete() {
         if (seekListener != null) event(() -> seekListener.onSeekComplete(this));
+    }
+    public void triggerBufferingUpdate(int percent) {
+        if (bufferingUpdateListener != null) event(() -> bufferingUpdateListener.onBufferingUpdate(this, percent));
     }
     public void triggerVideoSizeChanged(int w, int h) {
         videoWidth = w;

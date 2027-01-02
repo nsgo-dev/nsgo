@@ -231,6 +231,7 @@ var eventKindNames = map[EventKind]string{
 	EventViewDrag:              "EventViewDrag",
 	EventAuxClick:              "EventAuxClick",
 	EventWebFullScreen:         "EventWebFullScreen",
+	EventBuffered:              "EventBuffered",
 	EventBack:                  "EventBack",
 	EventBackStarted:           "EventBackStarted",
 	EventBackCancelled:         "EventBackCancelled",

@@ -4801,7 +4801,8 @@ func (t *Tree) Dispatch(ev driver.Event) {
 	}
 	if t.inInactiveScreen(n) && ev.Kind != driver.EventBlur &&
 		ev.Kind != driver.EventLoadStart && ev.Kind != driver.EventProgress &&
-		ev.Kind != driver.EventLoad && ev.Kind != driver.EventLoadEnd && ev.Kind != driver.EventError {
+		ev.Kind != driver.EventLoad && ev.Kind != driver.EventLoadEnd &&
+		ev.Kind != driver.EventBuffered && ev.Kind != driver.EventError {
 		return
 	}
 	switch ev.Kind {

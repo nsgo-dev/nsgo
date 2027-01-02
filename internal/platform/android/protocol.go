@@ -1506,6 +1506,10 @@ func readEvent(r *reader, ids *eventIDs) (uint32, driver.Event, string, uint64) 
 		// A canvas node action carries its node ID in data and optional progress flag in finished.
 		ev.CanvasNode, ev.HasValue, ev.Finished, data = data, ev.Finished, false, ""
 	}
+	if ev.Kind == driver.EventBuffered {
+		// A video's buffered progress carries Known in finished and Fraction in value.
+		ev.HasValue, ev.Finished = ev.Finished, false
+	}
 	if ev.Kind == driver.EventCompositionChange && data != "" {
 		readComposition(&ev, data)
 		data = ""

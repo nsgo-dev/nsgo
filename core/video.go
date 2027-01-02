@@ -1,6 +1,7 @@
 package core
 
 import (
+	"math"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -82,6 +83,11 @@ type Video struct {
 	OnEnd func()
 	// OnBuffer receives whether playback waits for data.
 	OnBuffer func(buffering bool)
+	// OnBuffered receives how far the player has buffered along the timeline,
+	// including during preloading while paused, refreshed after a Seek and
+	// reset to VideoBuffered{Known: false} when Source changes. Unchanged
+	// reports are deduplicated.
+	OnBuffered func(VideoBuffered)
 	// OnPause reports that the platform paused the video, not the app: its built-in controls, or the system for an interruption or a lost audio output. The video stays paused until Paused changes, or the controls or the system play it again (OnPlay); an app that shows its own play state sets Paused to true, and then false to play again.
 	OnPause func(VideoPauseReason)
 	// OnPlay reports that the platform played the video, not the app: its built-in controls, or the system as an interruption that paused it ends. The video plays on until Paused changes, even while Paused is true.
@@ -136,6 +142,26 @@ type VideoInfo struct {
 	RateChangeable bool
 }
 
+// VideoBuffered is how far a video has buffered along its timeline
+// (Video.OnBuffered). When Known is false, the player has no buffered estimate
+// (such as after a source change or when no range has been reported),
+// distinguishing unknown from 0% buffered.
+type VideoBuffered struct {
+	// Buffered is the buffered position along the timeline when known from a
+	// time range or derived from Fraction and Duration; 0 when Known is false
+	// or when only Fraction is known with Duration == 0.
+	Buffered time.Duration
+	// Duration is the video's total duration when known, or 0 for a live or
+	// not-yet-known stream.
+	Duration time.Duration
+	// Fraction is the buffered proportion in [0, 1] when Known is true and
+	// either Duration > 0 or the platform reports a percentage directly (such
+	// as Android's MediaPlayer).
+	Fraction float32
+	// Known reports whether the player has a buffered estimate.
+	Known bool
+}
+
 type videoNode struct {
 	config, sent driver.VideoConfig
 	loadStart    func()
@@ -144,6 +170,8 @@ type videoNode struct {
 	progress     func(position, duration time.Duration)
 	end          func()
 	buffer       func(bool)
+	bufferedFn   func(VideoBuffered)
+	buffered     VideoBuffered
 	pause        func(VideoPauseReason)
 	play         func()
 	loadError    func(error)
@@ -169,7 +197,7 @@ func (t *Tree) mountVideo(cx *Scope, parent *node, v Video) {
 			ProgressInterval: videoInterval(v.ProgressInterval), AudioSource: v.AudioSource, AudioSession: v.AudioSession,
 			PictureInPicture: v.PictureInPicture, AutoPictureInPicture: v.AutoPictureInPicture, PreserveState: v.PreserveState},
 		loadStart: v.OnLoadStart, load: v.OnLoad, firstFrame: v.OnFirstFrame, progress: v.OnProgress, end: v.OnEnd,
-		buffer: v.OnBuffer, pause: v.OnPause, play: v.OnPlay, loadError: v.OnError,
+		buffer: v.OnBuffer, bufferedFn: v.OnBuffered, pause: v.OnPause, play: v.OnPlay, loadError: v.OnError,
 	}
 	if v.PictureInPicture {
 		vn.pip = &pictureInPictureNode{state: v.OnPictureInPicture, restore: v.OnPictureInPictureRestore}
@@ -193,7 +221,13 @@ func (t *Tree) mountVideo(cx *Scope, parent *node, v Video) {
 		})
 	}
 	if f := v.SourceFunc; f != nil {
-		bind(func(c *driver.VideoConfig) { c.Source = f() })
+		bind(func(c *driver.VideoConfig) {
+			next := f()
+			if next != c.Source {
+				c.Source = next
+				t.resetVideoBuffered(n, vn)
+			}
+		})
 	}
 	if f := v.PausedFunc; f != nil {
 		bind(func(c *driver.VideoConfig) { c.Paused = f() })
@@ -267,6 +301,15 @@ func (t *Tree) dispatchVideo(n *node, ev driver.Event) bool {
 		if vn.buffer != nil {
 			call(func() { vn.buffer(ev.Buffering) })
 		}
+	case driver.EventBuffered:
+		next := videoBufferedOf(ev)
+		if next == vn.buffered {
+			return true
+		}
+		vn.buffered = next
+		if vn.bufferedFn != nil {
+			call(func() { vn.bufferedFn(next) })
+		}
 	case driver.EventVideoPause:
 		if vn.pause != nil {
 			call(func() { vn.pause(VideoPauseReason(ev.Index)) })
@@ -300,6 +343,7 @@ func (vn *videoNode) events() driver.EventMask {
 	bit(driver.EventProgress, vn.progress != nil)
 	bit(driver.EventEnd, vn.end != nil)
 	bit(driver.EventBuffer, vn.buffer != nil)
+	bit(driver.EventBuffered, vn.bufferedFn != nil)
 	bit(driver.EventVideoPause, vn.pause != nil)
 	bit(driver.EventVideoPlay, vn.play != nil)
 	bit(driver.EventNative, vn.pip != nil)
@@ -366,4 +410,52 @@ func (t *Tree) emitSeeks(n *node) {
 	}
 	clear(t.commands[len(kept):])
 	t.commands = kept
+}
+
+func videoBufferedOf(ev driver.Event) VideoBuffered {
+	if !ev.HasValue {
+		return VideoBuffered{}
+	}
+	dur := max(ev.Duration, 0)
+	buf := max(ev.Time, 0)
+	if dur > 0 {
+		buf = min(buf, dur)
+	}
+	frac := ev.Value
+	if frac != frac || frac < 0 {
+		frac = 0
+	} else if frac > 1 {
+		frac = 1
+	}
+	if dur > 0 && frac == 0 && buf > 0 {
+		frac = float32(float64(buf) / float64(dur))
+		if frac > 1 {
+			frac = 1
+		}
+	}
+	if dur > 0 && buf == 0 && frac > 0 {
+		// Round float32 fraction to 6 decimals so binary32 jitter (e.g. 0.8 -> 0.80000001192)
+		// does not introduce spurious sub-millisecond drift in derived durations.
+		scaled := math.Round(float64(frac)*1e6) / 1e6
+		buf = min(max(time.Duration(math.Round(float64(dur)*scaled)), 0), dur)
+	}
+	return VideoBuffered{
+		Buffered: buf,
+		Duration: dur,
+		Fraction: frac,
+		Known:    true,
+	}
+}
+
+// resetVideoBuffered clears a video's cached buffered progress when its source
+// changes, notifying OnBuffered with VideoBuffered{Known: false} if a known
+// estimate had been delivered.
+func (t *Tree) resetVideoBuffered(n *node, vn *videoNode) {
+	if !vn.buffered.Known {
+		return
+	}
+	vn.buffered = VideoBuffered{}
+	if fn := vn.bufferedFn; fn != nil {
+		t.reports = append(t.reports, report{owner: n, fn: func() { fn(VideoBuffered{}) }})
+	}
 }

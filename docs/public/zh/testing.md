@@ -204,7 +204,7 @@ img, err := nsgotest.Render(app.Find("id:score").Drawing, core.Size{Width: 600, 
 
 ## 媒体报告
 
-`app.Play(selector, core.VideoInfo{Duration: time.Second})` 报告视频已加载。`app.NowPlaying()` 读取应用发布到系统媒体控件的内容，`app.MediaCommand` 向它发送命令。
+`app.Play(selector, core.VideoInfo{Duration: time.Second})` 报告视频已加载，`app.FirstFrame(selector)` 报告首帧就绪（`OnFirstFrame`），`app.Buffered(selector, core.VideoBuffered{...})` 报告缓冲进度（`OnBuffered`），`app.VideoError(selector, message, reason)` 报告视频失败（`OnError`）。`app.NowPlaying()` 读取应用发布到系统媒体控件的内容，`app.MediaCommand` 向它发送命令。
 
 ## TSX 测试
 

@@ -1,6 +1,8 @@
 package nsgotest
 
 import (
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -87,5 +89,67 @@ func TestFirstFrameRevealsVideoAfterPlay(t *testing.T) {
 	app.Find("text:Shown")
 	if len(order) != 2 || order[1] != "first-frame" {
 		t.Fatalf("after FirstFrame: order = %v, want [load first-frame]", order)
+	}
+}
+
+func TestBufferedReportsKnownZeroUpdatesAndResetsOnSourceChange(t *testing.T) {
+	var events []core.VideoBuffered
+	var source *core.Signal[string]
+	app := Start(t, func(cx *core.Scope) core.Node {
+		source = core.NewSignal(cx, "https://example.invalid/a.mp4")
+		label := core.NewSignal(cx, "unknown")
+		return core.View{Children: []core.Node{
+			core.Video{
+				TestID:     "video",
+				SourceFunc: source.Get,
+				Paused:     true,
+				Style:      core.Style{Width: core.Pt(160), Height: core.Pt(90)},
+				OnBuffered: func(b core.VideoBuffered) {
+					events = append(events, b)
+					if !b.Known {
+						label.Set("unknown")
+					} else {
+						label.Set(fmt.Sprintf("%d%%", int(b.Fraction*100+0.5)))
+					}
+				},
+			},
+			core.Text{ContentFunc: label.Get},
+		}}
+	})
+	v := app.FindMounted("id:video")
+	if !v.Events.Has(EventBuffered) {
+		t.Fatal("video did not subscribe to EventBuffered")
+	}
+	app.Find("text:unknown")
+
+	app.Buffered("id:video", core.VideoBuffered{Buffered: 0, Duration: 100 * time.Second, Known: true})
+	app.Find("text:0%")
+
+	app.Buffered("id:video", core.VideoBuffered{Buffered: 45 * time.Second, Duration: 100 * time.Second, Known: true})
+	app.Find("text:45%")
+
+	// Duplicate is deduplicated.
+	app.Buffered("id:video", core.VideoBuffered{Buffered: 45 * time.Second, Duration: 100 * time.Second, Fraction: 0.45, Known: true})
+
+	// Explicit reset to unknown.
+	app.Buffered("id:video", core.VideoBuffered{})
+	app.Find("text:unknown")
+
+	// Known estimate before source change resets to unknown when Source changes.
+	app.Buffered("id:video", core.VideoBuffered{Duration: 100 * time.Second, Fraction: 0.8, Known: true})
+	app.Find("text:80%")
+	app.Post(func() { source.Set("https://example.invalid/b.mp4") })
+	app.Settle()
+	app.Find("text:unknown")
+
+	want := []core.VideoBuffered{
+		{Buffered: 0, Duration: 100 * time.Second, Fraction: 0, Known: true},
+		{Buffered: 45 * time.Second, Duration: 100 * time.Second, Fraction: 0.45, Known: true},
+		{Known: false},
+		{Buffered: 80 * time.Second, Duration: 100 * time.Second, Fraction: 0.8, Known: true},
+		{Known: false},
+	}
+	if !slices.Equal(events, want) {
+		t.Fatalf("events = %+v,\nwant     %+v", events, want)
 	}
 }

@@ -24,8 +24,10 @@ type video struct {
 	frameID      js.Value
 	framePending bool
 	onFirstFrame func()
+	onSeek       func(time.Duration)
 	// buffering is what EventBuffer last said.
 	buffering bool
+	buffered  videoplay.BufferedState
 	warned    bool // that the browser would not play before a gesture
 
 	loaded, failed, firstFrameReady, firstFrame bool
@@ -55,6 +57,7 @@ func (s *surface) createVideo(v *view) {
 		return nil
 	})
 	vd.onFirstFrame = func() { s.videoFirstFrameReady(v) }
+	vd.onSeek = func(t time.Duration) { s.videoBufferedAt(v, t) }
 	vd.frameCB = js.FuncOf(func(js.Value, []js.Value) any {
 		if !vd.framePending {
 			return nil
@@ -80,6 +83,7 @@ func (s *surface) createVideo(v *view) {
 			Width:  driver.Points(vd.el.Get("videoWidth").Float()),
 			Height: driver.Points(vd.el.Get("videoHeight").Float()),
 		}})
+		s.videoBuffered(v)
 		if !vd.el.Get("paused").Bool() {
 			vd.armVideoFrame()
 		}
@@ -93,11 +97,14 @@ func (s *surface) createVideo(v *view) {
 		if !vd.loaded || vd.failed || !vd.el.Call("hasAttribute", "src").Bool() {
 			return
 		}
+		s.videoBuffered(v)
 		if vd.framePending && !vd.el.Get("paused").Bool() {
 			return
 		}
 		s.videoFirstFrameReady(v)
 	})
+	on("progress", func() { s.videoBuffered(v) })
+	on("seeked", func() { s.videoBuffered(v) })
 	on("emptied", func() { vd.pip.emit("") })
 	on("enterpictureinpicture", vd.pip.entered)
 	on("leavepictureinpicture", func() { vd.pip.emit("") })
@@ -119,7 +126,10 @@ func (s *surface) createVideo(v *view) {
 		}
 	})
 	on("waiting", func() { s.videoBuffer(v, true) })
-	on("canplay", func() { s.videoBuffer(v, false) })
+	on("canplay", func() {
+		s.videoBuffer(v, false)
+		s.videoBuffered(v)
+	})
 	on("ended", func() {
 		vd.playback.Ended(false, vd.seconds("currentTime"))
 		vd.stopProgress()
@@ -165,7 +175,36 @@ func (vd *video) seconds(name string) time.Duration {
 
 func (s *surface) videoProgress(v *view) {
 	vd := v.video
-	s.send(v, driver.Event{Kind: driver.EventProgress, Time: vd.seconds("currentTime"), Duration: vd.seconds("duration")})
+	at := vd.seconds("currentTime")
+	s.videoBufferedAt(v, at)
+	s.send(v, driver.Event{Kind: driver.EventProgress, Time: at, Duration: vd.seconds("duration")})
+}
+
+func (s *surface) videoBuffered(v *view) {
+	s.videoBufferedAt(v, v.video.seconds("currentTime"))
+}
+
+func (s *surface) videoBufferedAt(v *view, pos time.Duration) {
+	vd := v.video
+	if vd == nil || vd.failed || !v.events.Has(driver.EventBuffered) || !vd.el.Truthy() || !vd.el.Call("hasAttribute", "src").Bool() {
+		return
+	}
+	tr := vd.el.Get("buffered")
+	var ranges []videoplay.TimeRange
+	if tr.Truthy() {
+		n := tr.Get("length").Int()
+		if n > 0 {
+			ranges = make([]videoplay.TimeRange, 0, n)
+			for i := range n {
+				if r, ok := videoplay.SecondsRange(tr.Call("start", i).Float(), tr.Call("end", i).Float()); ok {
+					ranges = append(ranges, r)
+				}
+			}
+		}
+	}
+	if ev, ok := vd.buffered.UpdateRanges(ranges, pos, vd.seconds("duration")); ok {
+		s.send(v, ev)
+	}
 }
 
 // videoBuffer reports whether the video waits for data when that changed.
@@ -254,6 +293,9 @@ func (s *surface) setVideo(v *view, c *driver.VideoConfig) {
 		vd.playback = videoplay.State{}
 		vd.loaded, vd.failed, vd.firstFrameReady, vd.firstFrame = false, false, false, false
 		vd.cancelVideoFrame()
+		if ev, ok := vd.buffered.Reset(); ok {
+			s.send(v, ev)
+		}
 		vd.src = url
 		if url != "" {
 			vd.el.Set("src", url)
@@ -331,6 +373,9 @@ func (vd *video) seek(t time.Duration) {
 			vd.play()
 		}
 	}
+	if vd.onSeek != nil {
+		vd.onSeek(t)
+	}
 }
 
 // release stops the video: a removed media element keeps playing until
@@ -338,6 +383,7 @@ func (vd *video) seek(t time.Duration) {
 func (vd *video) release() {
 	vd.failed = true
 	vd.onFirstFrame = nil
+	vd.onSeek = nil
 	vd.pip.released = true
 	vd.pip.invalidate()
 	vd.stopProgress()

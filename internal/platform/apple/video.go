@@ -9,6 +9,7 @@ import (
 	"structs"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
@@ -17,6 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/platform/videoalpha"
+	"github.com/nsgo-dev/nsgo/internal/platform/videoplay"
 )
 
 // Video is a video's AVPlayer, filling the view that holds it: in an AVPlayerLayer, or with the platform's controls in an AVPlayerView (macOS) or an AVPlayerViewController (iOS). AVFoundation and AVKit load on the first video, so apps without one do not pay for them. The layer is not opaque, so HEVC with alpha shows what is behind it; a local WebM file with alpha, which AVFoundation cannot open, reports EventError saying so.
@@ -37,6 +39,8 @@ type Video struct {
 	rateToken         objc.ID
 	readyObserver     objc.ID
 	readyTarget       objc.ID
+	bufferedObserver  objc.ID
+	bufferedTarget    objc.ID
 	stopInterruptions func()
 	stopRoutes        func()
 	stopBackground    func()
@@ -56,6 +60,7 @@ type videoStatus struct {
 	loaded, failed, buffering   bool
 	firstFrameReady, firstFrame bool
 	play                        videoPlayback
+	buffered                    videoplay.BufferedState
 	// settling is until when the player may still post rate changes it finishes late, after the backend's own play or pause (asked); pending says one came meanwhile, for reason.
 	settling time.Time
 	pending  bool
@@ -94,18 +99,58 @@ func (t cmTime) duration() time.Duration {
 	return time.Duration(float64(t.Value) / float64(t.Timescale) * float64(time.Second))
 }
 
+func (r cmTimeRange) timeRange() (videoplay.TimeRange, bool) {
+	const valid, indefinite = 1, 0x10
+	if r.Start.Flags&valid == 0 || r.Start.Flags&indefinite != 0 || r.Start.Timescale == 0 ||
+		r.Duration.Flags&valid == 0 || r.Duration.Flags&indefinite != 0 || r.Duration.Timescale == 0 {
+		return videoplay.TimeRange{}, false
+	}
+	start := time.Duration(float64(r.Start.Value) / float64(r.Start.Timescale) * float64(time.Second))
+	dur := time.Duration(float64(r.Duration.Value) / float64(r.Duration.Timescale) * float64(time.Second))
+	if dur < 0 {
+		return videoplay.TimeRange{}, false
+	}
+	return videoplay.TimeRange{Start: max(start, 0), End: max(start+dur, 0)}, true
+}
+
 var (
 	avFoundation, avKit         bool
 	avFoundationTried, kitTried bool
 	classVideoLayerView         objc.Class
 	videoReadyObserverClass     objc.Class
 	videoReadyObservers         sync.Map // objc.ID -> videoReadyObserver
+	videoBufferedObserverClass  objc.Class
+	videoBufferedObservers      sync.Map // objc.ID -> videoBufferedObserver
 )
 
 type videoReadyObserver struct {
 	video  *Video
 	target objc.ID
 	status *videoStatus
+}
+
+type videoBufferedObserver struct {
+	video  *Video
+	target objc.ID
+	status *videoStatus
+}
+
+func registerVideoBufferedObserver() {
+	if videoBufferedObserverClass != 0 {
+		return
+	}
+	videoBufferedObserverClass = RegisterClass("NsgoVideoBufferedObserver", Class("NSObject"), nil, []objc.MethodDef{
+		{Cmd: sel("observeValueForKeyPath:ofObject:change:context:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, object objc.ID, _ objc.ID, _ uintptr) {
+			if raw, ok := videoBufferedObservers.Load(self); ok {
+				obs := raw.(videoBufferedObserver)
+				OnMain(func() {
+					if obs.video.status == obs.status && obs.video.bufferedTarget == object {
+						obs.video.reportBuffered(obs.status)
+					}
+				})
+			}
+		}},
+	})
 }
 
 func registerVideoReadyObserver() {
@@ -338,9 +383,15 @@ func webmRefused(c videoalpha.Codec) string {
 
 // open starts playing the source, or nothing.
 func (v *Video) open() {
+	prev := v.status
 	v.close()
 	st := &videoStatus{}
 	v.status = st
+	if prev != nil {
+		if ev, ok := prev.buffered.Reset(); ok && v.Dispatch != nil {
+			v.Dispatch(ev)
+		}
+	}
 	source := v.config.Source
 	if source == "" {
 		return
@@ -435,6 +486,7 @@ func (v *Video) installVideoItem(st *videoStatus, asset objc.ID) {
 	})
 	v.rateToken = center.Send(selAddObserver, NSString("AVPlayerRateDidChangeNotification"), v.player, queue, rated).Send(sel("retain"))
 	rated.Release()
+	v.attachBufferedObserver(item, st)
 	v.watchSystemPauses(st)
 	v.openPiPVideo()
 	v.poll(st, 0)
@@ -444,6 +496,7 @@ func (v *Video) installVideoItem(st *videoStatus, asset objc.ID) {
 // last frame; an iOS one lets the player's layer or controller go.
 func (v *Video) close() {
 	v.detachReadyObserver()
+	v.detachBufferedObserver()
 	v.ClearHitTestAlpha()
 	st := v.status
 	if st != nil && st.cancelLoading != nil {
@@ -718,6 +771,77 @@ func (v *Video) detachReadyObserver() {
 	obs.Send(sel("release"))
 }
 
+func (v *Video) attachBufferedObserver(item objc.ID, st *videoStatus) {
+	v.detachBufferedObserver()
+	if item == 0 || st == nil || st.failed {
+		return
+	}
+	registerVideoBufferedObserver()
+	obs := objc.ID(videoBufferedObserverClass).Send(sel("new"))
+	videoBufferedObservers.Store(obs, videoBufferedObserver{video: v, target: item, status: st})
+	v.bufferedObserver = obs
+	v.bufferedTarget = item
+	item.Send(sel("addObserver:forKeyPath:options:context:"), obs, NSString("loadedTimeRanges"), uint(0), uintptr(0))
+	v.reportBuffered(st)
+}
+
+func (v *Video) detachBufferedObserver() {
+	if v.bufferedObserver == 0 {
+		v.bufferedTarget = 0
+		return
+	}
+	obs, target := v.bufferedObserver, v.bufferedTarget
+	v.bufferedObserver, v.bufferedTarget = 0, 0
+	if target != 0 {
+		target.Send(sel("removeObserver:forKeyPath:context:"), obs, NSString("loadedTimeRanges"), uintptr(0))
+	}
+	videoBufferedObservers.Delete(obs)
+	obs.Send(sel("release"))
+}
+
+func (v *Video) reportBuffered(st *videoStatus) {
+	if v.player == 0 {
+		return
+	}
+	v.reportBufferedAt(st, max(v.position(), 0))
+}
+
+func (v *Video) reportBufferedAt(st *videoStatus, pos time.Duration) {
+	if v.status != st || st == nil || st.failed || v.player == 0 {
+		return
+	}
+	item := v.player.Send(sel("currentItem"))
+	if item == 0 {
+		return
+	}
+	arr := item.Send(sel("loadedTimeRanges"))
+	var ranges []videoplay.TimeRange
+	if arr != 0 {
+		n := objc.Send[uint](arr, sel("count"))
+		if n > 0 {
+			ranges = make([]videoplay.TimeRange, 0, n)
+			for i := range n {
+				val := arr.Send(sel("objectAtIndex:"), i)
+				if val == 0 {
+					continue
+				}
+				var tr cmTimeRange
+				if objc.Send[bool](val, sel("respondsToSelector:"), sel("getValue:size:")) {
+					val.Send(sel("getValue:size:"), uintptr(unsafe.Pointer(&tr)), uintptr(unsafe.Sizeof(tr)))
+				} else {
+					val.Send(sel("getValue:"), uintptr(unsafe.Pointer(&tr)))
+				}
+				if r, ok := tr.timeRange(); ok {
+					ranges = append(ranges, r)
+				}
+			}
+		}
+	}
+	if ev, ok := st.buffered.UpdateRanges(ranges, pos, v.itemDuration()); ok && v.Dispatch != nil {
+		v.Dispatch(ev)
+	}
+}
+
 func (v *Video) checkReadyForDisplay() {
 	st := v.status
 	if st == nil || st.failed || st.firstFrame || v.readyTarget == 0 {
@@ -825,6 +949,7 @@ func (v *Video) observe() {
 		}
 		v.report()
 		at := max(objc.Send[cmTime](v.player, sel("currentTime")).duration(), 0)
+		v.reportBufferedAt(st, at)
 		v.Dispatch(driver.Event{Kind: driver.EventProgress, Time: at, Duration: v.itemDuration()})
 	})
 	// A nil queue is the main queue.
@@ -1011,10 +1136,12 @@ func (v *Video) report() {
 		size := objc.Send[CGSize](item, sel("presentationSize"))
 		v.Dispatch(driver.Event{Kind: driver.EventLoad, Duration: v.itemDuration(), RateChangeable: true,
 			Size: driver.Size{Width: driver.Points(size.Width), Height: driver.Points(size.Height)}})
+		v.reportBuffered(st)
 		v.emitFirstFrame(st)
 	case state == failed && !st.failed:
 		st.failed = true
 		v.detachReadyObserver()
+		v.detachBufferedObserver()
 		message := "the video failed to load"
 		if err := item.Send(sel("error")); err != 0 {
 			message = GoString(err.Send(sel("localizedDescription")))
@@ -1043,22 +1170,22 @@ func (v *Video) Seek(position time.Duration) {
 			play.Completed = false
 		}
 		zero := cmTimeOf(0)
-		if v.frame.output != 0 {
-			st := v.status
-			complete := objcblock.New(func(_ objc.Block, finished bool) {
-				if finished {
-					OnMain(func() {
-						if v.status == st {
+		st := v.status
+		v.reportBufferedAt(st, position)
+		complete := objcblock.New(func(_ objc.Block, finished bool) {
+			if finished {
+				OnMain(func() {
+					if v.status == st {
+						if v.frame.output != 0 {
 							v.requestPiPVideoFrame()
 						}
-					})
-				}
-			})
-			v.player.Send(sel("seekToTime:toleranceBefore:toleranceAfter:completionHandler:"), cmTimeOf(position), zero, zero, complete)
-			complete.Release()
-		} else {
-			v.player.Send(sel("seekToTime:toleranceBefore:toleranceAfter:"), cmTimeOf(position), zero, zero)
-		}
+						v.reportBuffered(st)
+					}
+				})
+			}
+		})
+		v.player.Send(sel("seekToTime:toleranceBefore:toleranceAfter:completionHandler:"), cmTimeOf(position), zero, zero, complete)
+		complete.Release()
 		if replay && !v.config.Paused {
 			play.Applied(true)
 			v.status.asked()

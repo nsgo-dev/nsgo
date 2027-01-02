@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -146,7 +147,7 @@ func TestCoreViewEventMasksUniqueBits(t *testing.T) {
 // kinds and other view kinds never collide with view-subscribable events, even
 // if dispatched with a view's ID or overlapping fields.
 func TestAnswerEventsWithViewIDDoNotTriggerViewHandlers(t *testing.T) {
-	var mouseDown, keyDown, dragEnd, videoPause, videoPlay, videoFirstFrame, videoEnd, webOpen int
+	var mouseDown, keyDown, dragEnd, videoPause, videoPlay, videoFirstFrame, videoBuffered, videoEnd, webOpen int
 	var webFull []bool
 	h := newHost(t, Size{Width: 400, Height: 300}, func(cx *Scope) Node {
 		return View{Children: []Node{
@@ -163,6 +164,7 @@ func TestAnswerEventsWithViewIDDoNotTriggerViewHandlers(t *testing.T) {
 				TestID:       "video",
 				Source:       "https://example.com/clip.mp4",
 				OnFirstFrame: func() { videoFirstFrame++ },
+				OnBuffered:   func(VideoBuffered) { videoBuffered++ },
 				OnPause:      func(VideoPauseReason) { videoPause++ },
 				OnPlay:       func() { videoPlay++ },
 				OnEnd:        func() { videoEnd++ },
@@ -189,9 +191,9 @@ func TestAnswerEventsWithViewIDDoNotTriggerViewHandlers(t *testing.T) {
 	h.tree.Dispatch(driver.Event{Kind: driver.EventWebOpenWindow, ID: videoID})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventEnd, ID: webID, Data: driver.WebWindowRequest{URL: "https://example.com/popup"}})
 
-	if mouseDown != 0 || keyDown != 0 || dragEnd != 0 || videoPause != 0 || videoPlay != 0 || videoFirstFrame != 0 || videoEnd != 0 || webOpen != 0 {
-		t.Fatalf("cross-delivered events: mouseDown=%d keyDown=%d dragEnd=%d videoPause=%d videoPlay=%d videoFirstFrame=%d videoEnd=%d webOpen=%d",
-			mouseDown, keyDown, dragEnd, videoPause, videoPlay, videoFirstFrame, videoEnd, webOpen)
+	if mouseDown != 0 || keyDown != 0 || dragEnd != 0 || videoPause != 0 || videoPlay != 0 || videoFirstFrame != 0 || videoBuffered != 0 || videoEnd != 0 || webOpen != 0 {
+		t.Fatalf("cross-delivered events: mouseDown=%d keyDown=%d dragEnd=%d videoPause=%d videoPlay=%d videoFirstFrame=%d videoBuffered=%d videoEnd=%d webOpen=%d",
+			mouseDown, keyDown, dragEnd, videoPause, videoPlay, videoFirstFrame, videoBuffered, videoEnd, webOpen)
 	}
 
 	// Dispatch the actual view events and verify each reaches its own handler.
@@ -201,6 +203,7 @@ func TestAnswerEventsWithViewIDDoNotTriggerViewHandlers(t *testing.T) {
 	h.tree.Dispatch(driver.Event{Kind: driver.EventVideoPause, ID: videoID, Index: driver.VideoPauseControls})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventVideoPlay, ID: videoID})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventFirstFrame, ID: videoID})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBuffered, ID: videoID, Time: 5 * time.Second, Duration: 10 * time.Second, Value: 0.5, HasValue: true})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventEnd, ID: videoID})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventWebOpenWindow, ID: webID, Data: driver.WebWindowRequest{URL: "https://example.com/popup"}})
 
@@ -210,8 +213,8 @@ func TestAnswerEventsWithViewIDDoNotTriggerViewHandlers(t *testing.T) {
 		t.Errorf("web full screen changes = %v, want true then false", webFull)
 	}
 
-	if mouseDown != 1 || keyDown != 1 || dragEnd != 1 || videoPause != 1 || videoPlay != 1 || videoFirstFrame != 1 || videoEnd != 1 || webOpen != 1 {
-		t.Fatalf("missing view events: mouseDown=%d keyDown=%d dragEnd=%d videoPause=%d videoPlay=%d videoFirstFrame=%d videoEnd=%d webOpen=%d",
-			mouseDown, keyDown, dragEnd, videoPause, videoPlay, videoFirstFrame, videoEnd, webOpen)
+	if mouseDown != 1 || keyDown != 1 || dragEnd != 1 || videoPause != 1 || videoPlay != 1 || videoFirstFrame != 1 || videoBuffered != 1 || videoEnd != 1 || webOpen != 1 {
+		t.Fatalf("missing view events: mouseDown=%d keyDown=%d dragEnd=%d videoPause=%d videoPlay=%d videoFirstFrame=%d videoBuffered=%d videoEnd=%d webOpen=%d",
+			mouseDown, keyDown, dragEnd, videoPause, videoPlay, videoFirstFrame, videoBuffered, videoEnd, webOpen)
 	}
 }

@@ -488,6 +488,8 @@ final class Protocol {
     static final long FEAT_ACCESSIBILITY_POSITION = 1L << 52;
     /** A runtime that reads a trailing 64-bit batch sequence in the batch footer and answers with BATCH_APPLIED once the UI thread mounts the batch (NsgoView.mount, #7788). */
     static final long FEAT_BATCH_ACK = 1L << 53;
+    /** Reports a video's buffered progress in EVENT_BUFFERED (VideoNode; featVideoBuffered in handshake.go). */
+    static final long FEAT_VIDEO_BUFFERED = 1L << 54;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
             | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS
@@ -501,7 +503,7 @@ final class Protocol {
             | FEAT_VIEW_DRAG_REPLY | FEAT_DRAG_FILES | FEAT_PROCESS_SERVICES | FEAT_PROCESS_REQUESTS
             | FEAT_VERTICAL_TEXT | FEAT_NATIVE_FOCUS | FEAT_CANVAS_DITHER
             | FEAT_ACCESSIBILITY_POSITION
-            | FEAT_BATCH_ACK;
+            | FEAT_BATCH_ACK | FEAT_VIDEO_BUFFERED;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {
@@ -1258,6 +1260,8 @@ final class Protocol {
     static final int VIEW_DRAG_FORBIDDEN = 1;
     static final int VIEW_DRAG_ACCEPT = 2;
     static final int EVENT_WEB_FULL_SCREEN = 56;
+    /** A video's buffered progress: time is buffered ms, duration is total ms, value is fraction in [0, 1], finished is whether an estimate is known. */
+    static final int EVENT_BUFFERED = 57;
     /** A page's new-window request: its URL as the text, and whether the user's press made it as finished. */
     static final int EVENT_WEB_OPEN_WINDOW = 31;
 

@@ -1149,6 +1149,30 @@ func (a *App) Progress(selector string, position, duration time.Duration) {
 	}
 }
 
+// Buffered reports how far the video selector matches has buffered along its
+// timeline (Video.OnBuffered). Pass core.VideoBuffered{} (Known: false) to
+// report an unknown estimate, or Known: true with Buffered/Duration/Fraction
+// to report a known estimate including 0%. The video need only be mounted, as
+// Play's.
+func (a *App) Buffered(selector string, buffered core.VideoBuffered) {
+	a.t.Helper()
+	a.step("buffered(%s)", selector)
+	v := a.FindMounted(selector)
+	if v.Kind != KindVideo {
+		a.t.Fatalf("nsgotest: %q is not a video (got %s)", selector, v.Kind)
+	}
+	if v.Events.Has(driver.EventBuffered) {
+		a.dispatch(driver.Event{
+			Kind:     driver.EventBuffered,
+			ID:       v.ID,
+			Time:     buffered.Buffered,
+			Duration: buffered.Duration,
+			Value:    buffered.Fraction,
+			HasValue: buffered.Known,
+		})
+	}
+}
+
 // PauseVideo reports that the platform paused the video selector matches for reason, as its controls or the system do (Video.OnPause). The video need only be mounted, as Play's.
 func (a *App) PauseVideo(selector string, reason core.VideoPauseReason) {
 	a.t.Helper()

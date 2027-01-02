@@ -55,6 +55,7 @@ core.Video{Source: "https://video.example/clip.mp4", Controls: true}
 
 - `Paused`、`Rate` 和 `Muted` 控制播放，它们的 `Func` 形式跟随 signal。`OnPlay` 和 `OnPause` 报告内置控件的操作，请据此同步你的状态。
 - `OnLoad` 给出 `VideoInfo`，比如能否调节倍速。
+- `OnBuffered` 报告播放器的缓冲进度（`core.VideoBuffered`：`Buffered`、`Duration`、`Fraction`、`Known`），与表示卡顿等待的 `OnBuffer` 分离，便于绘制自定义进度条的已缓冲轨道。它在预加载（含暂停状态）和播放期间更新、在 `Ref.Seek` 后刷新、在 `Source` 变更时重置为 `Known: false` 并自动去重，支持 Android、Apple 平台、Web、Windows 与 Linux（`GstPlay`）；通过 `Known` 区分无估计值与 0%。
 - `Headers` 在 Android、Apple 平台和 Linux 上发送 HTTP 请求头，比如 `Referer`。
 - `AudioSource` 在 Apple 平台上从单独的文件播放声音。
 - `core.CanPlayMedia("video/webm; codecs=\"vp9,opus\"")` 像浏览器的 `canPlayType` 一样回答平台的播放器能否播放某种类型：容器和列出的每种编码都能播放时为 `core.MediaProbably`，只有试了才知道时为 `core.MediaMaybe`（比如只给了容器没给编码），否则为 `core.MediaUnsupported`。Linux 由 GStreamer 回答，Windows 由 Media Foundation 回答，Apple 平台由 AVFoundation 回答，网页由浏览器回答，Android 由 `MediaCodecList` 的解码器回答，其提取器不读的容器为 `core.MediaMaybe`。
