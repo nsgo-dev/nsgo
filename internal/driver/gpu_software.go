@@ -46,6 +46,8 @@ type softTexture struct {
 	// sub holds one view per (array layer, mip level), indexed layer*mips + mip. Each view is a single-layer, single-mip softTexture whose desc carries the mip size; sub[0] shares its buffers with the fields above, so code that only knows level 0 keeps working.
 	layers, mips uint32
 	sub          []*softTexture
+	stat         mipStat
+	grow         sync.Once
 }
 
 // level returns the view of array layer (or cube face) layer at mip level mip, or nil when out of range.
@@ -778,6 +780,7 @@ func (d *GPUSoftwareDevice) Submit(frame GPUFrame) ([]GPUSoftReadback, error) {
 }
 
 func (d *GPUSoftwareDevice) execFrame(frame GPUFrame, pipelined bool) ([]GPUSoftReadback, error) {
+	defer func() { mipReport(mipFrame.Add(1), false) }()
 	d.mu.Lock()
 	d.frameCount++
 	var sources []GPUSoftTextureSource
@@ -6979,15 +6982,18 @@ func sampleSoftTexture(base *softTexture, desc *GPUSamplerDesc, at softSampleAt,
 		return sampleSoftLevel(base.level(at.layer, mip), &sd, at.u, at.v, at.offX, at.offY, minified)
 	}
 	if mips <= 1 || desc.MipmapFilter != GPUFilterLinear {
+		mipMark(base, at.layer, uint32(math.Round(float64(lod))), &sd, at.u, at.v, lod)
 		return sampleAt(uint32(math.Round(float64(lod))))
 	}
 	lo := uint32(math.Floor(float64(lod)))
 	hi := min(lo+1, mips-1)
 	frac := lod - float32(lo)
+	mipMark(base, at.layer, lo, &sd, at.u, at.v, lod)
 	c0 := sampleAt(lo)
 	if hi == lo || frac <= 1e-6 {
 		return c0
 	}
+	mipMark(base, at.layer, hi, &sd, at.u, at.v, lod)
 	c1 := sampleAt(hi)
 	for ch := range 4 {
 		c0[ch] = lerp2(c0[ch], c1[ch], frac)
