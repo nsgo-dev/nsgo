@@ -1801,8 +1801,8 @@ type inputNode struct {
 	at            TextRange
 	// typedCaret is where the platform reports the caret after a line break that a list went on from, and listCaret where the value sent for it puts it. They are equal when no report is due.
 	typedCaret, listCaret int
-	// rebased is the value an edit of a text older than the app's value made of it, nil once the app set another (rebase.go).
-	rebased *string
+	// composed holds the pre-composition baseline and last OnChange value while composing, nil once the app sets another value externally or composition ends (rebase.go).
+	composed *composedEdit
 	// Multiline scrolling and app-drawn scroll bar (scrollbars.go).
 	ownBar            ScrollbarMaker
 	hideIndicator     bool
@@ -4331,6 +4331,9 @@ func (t *Tree) mountInput(cx *Scope, parent *node, v Input) {
 	if v.Value != nil {
 		cx.renderEffect(func() {
 			in.value = v.Value()
+			if in.composed != nil && in.value != in.composed.value {
+				in.composed = nil
+			}
 			if s := in.suggest; s != nil {
 				value := in.value
 				cx.Untrack(func() { s.sync(value) })
@@ -4912,6 +4915,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			return
 		}
 		text, rebased := in.rebase(ev)
+		comp := in.composed
 		if devtools.Available && t.record != nil && text != in.value {
 			t.devFlushScrolls()
 			t.devRecordEdit(n, in.value, text)
@@ -4941,6 +4945,10 @@ func (t *Tree) Dispatch(ev driver.Event) {
 					t.within(n.owner, func() { s.sync(v) })
 				}
 			}
+		}
+		if in.composing && comp != nil {
+			comp.value = in.value
+			in.composed = comp
 		}
 		t.markResolve(n)
 	case driver.EventSubmitEditing:
@@ -5015,9 +5023,12 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		if in := n.input; in != nil {
 			wasComposing := in.composing
 			in.composing = !ev.Finished
-			if ev.Finished && in.rebased != nil {
-				// The value composesRebased kept back goes now.
-				t.markResolve(n)
+			if ev.Finished && in.composed != nil {
+				// The value composesEdit kept back goes now.
+				in.composed = nil
+				if in.value != in.shown {
+					t.markResolve(n)
+				}
 			}
 			if ev.Finished && wasComposing && in.composedSize {
 				// Re-report the settled content size once a composition ends,

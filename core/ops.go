@@ -733,6 +733,9 @@ func (t *Tree) setInput(n *node, v Input) {
 		value := v.Value()
 		in.valueFn = func() string { return value }
 		in.value = value
+		if in.composed != nil && in.value != in.composed.value {
+			in.composed = nil
+		}
 	}
 	if in.suggest != nil {
 		in.suggest.sync(in.value)

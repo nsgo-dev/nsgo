@@ -475,7 +475,7 @@ func (t *Tree) reportHandedOnScroll(n *node) {
 // for it, and the text the user typed into an uncontrolled field, which
 // the view keeps with its selection. A controlled field shows its value.
 func (t *Tree) takeInput(n *node, oi, ni *inputNode) {
-	ni.sent, ni.shown, ni.count, ni.edits, ni.rebased = oi.sent, oi.shown, oi.count, oi.edits, oi.rebased
+	ni.sent, ni.shown, ni.count, ni.edits, ni.composing, ni.composed = oi.sent, oi.shown, oi.count, oi.edits, oi.composing, oi.composed
 	if ni.valueFn == nil {
 		ni.value = oi.value
 	}
