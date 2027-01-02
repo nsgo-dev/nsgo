@@ -12,8 +12,6 @@ import (
 
 	projectcfg "github.com/nsgo-dev/nsgo/project"
 	"go.yaml.in/yaml/v3"
-
-	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
 func TestSignMacAppSignsLibrariesBeforeBundle(t *testing.T) {
