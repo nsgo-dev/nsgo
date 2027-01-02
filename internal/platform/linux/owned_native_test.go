@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"math"
 	"os"
 	"testing"
 	"time"
@@ -196,5 +197,141 @@ func TestOwnedWindowsFollowMinimization(t *testing.T) {
 		if gtkWidgetGetVisible(child.win) != 0 {
 			t.Error("restore resurrected an explicitly hidden child")
 		}
+	})
+}
+
+// TestOwnedWindowCentersOverParentOnX11 verifies that newly opened child
+// windows center over their parent within the parent's display visible area on
+// X11 while an explicit Frame still takes precedence.
+func TestOwnedWindowCentersOverParentOnX11(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens windows")
+	}
+	ready := make(chan *core.Scope, 1)
+	app := core.AppRoot(func(cx *core.Scope) {
+		cx.SetShutdownMode(core.ShutdownOnExplicit)
+		ready <- cx
+	})
+	w := startTestWindow(t, app, Options{Title: "nsgo-owned-center-app", Width: 120, Height: 80, Hidden: true})
+	defer w.onLoop(t, w.close)
+	cx := <-ready
+
+	var (
+		canPlaceX11 bool
+		screens     []driver.DisplayInfo
+	)
+	w.onLoop(t, func() {
+		canPlaceX11 = drawsOnX11() && bindX11Frames()
+		screens = displays()
+	})
+	if !canPlaceX11 || len(screens) == 0 {
+		t.Skip("requires X11 placement with connected displays")
+	}
+	vis := screens[0].VisibleFrame
+	if vis.Size.Width < 500 || vis.Size.Height < 360 {
+		t.Skipf("visible frame %+v too small for centering assertions", vis)
+	}
+
+	view := func(*core.Scope) core.Node { return core.View{} }
+	parentFrame := core.WindowFrame{
+		X:      vis.Origin.X + 80,
+		Y:      vis.Origin.Y + 60,
+		Move:   true,
+		Width:  360,
+		Height: 260,
+	}
+	explicitFrame := core.WindowFrame{
+		X:      vis.Origin.X + 20,
+		Y:      vis.Origin.Y + 20,
+		Move:   true,
+		Width:  180,
+		Height: 120,
+	}
+	edgeParentFrame := core.WindowFrame{
+		X:      vis.Origin.X + 10,
+		Y:      vis.Origin.Y + 10,
+		Move:   true,
+		Width:  160,
+		Height: 120,
+	}
+	cx.Post(func() {
+		parent := cx.OpenWindow(core.WindowOptions{Title: "nsgo-x11-center-parent", Frame: parentFrame}, view)
+		child := cx.OpenWindow(core.WindowOptions{Title: "nsgo-x11-center-child", Width: 180, Height: 120, Parent: parent}, view)
+		cx.OpenWindow(core.WindowOptions{Title: "nsgo-x11-center-grandchild", Width: 100, Height: 80, Parent: child}, view)
+		cx.OpenWindow(core.WindowOptions{Title: "nsgo-x11-center-explicit", Frame: explicitFrame, Parent: parent}, view)
+		edgeParent := cx.OpenWindow(core.WindowOptions{Title: "nsgo-x11-center-edge-parent", Frame: edgeParentFrame}, view)
+		cx.OpenWindow(core.WindowOptions{Title: "nsgo-x11-center-clamped", Width: 320, Height: 220, Parent: edgeParent}, view)
+	})
+
+	native := map[string]*window{}
+	wait := func(what string, ready func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			ok := false
+			w.onLoop(t, func() { ok = ready() })
+			if ok {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal(what)
+			}
+		}
+	}
+	titles := []string{
+		"nsgo-x11-center-parent",
+		"nsgo-x11-center-child",
+		"nsgo-x11-center-grandchild",
+		"nsgo-x11-center-explicit",
+		"nsgo-x11-center-edge-parent",
+		"nsgo-x11-center-clamped",
+	}
+	wait("windows did not map and settle", func() bool {
+		windowHandles.Range(func(_, value any) bool {
+			o := value.(*window)
+			if o.opener == w && o.win != 0 {
+				native[goString(gtkWindowGetTitle(o.win))] = o
+			}
+			return true
+		})
+		for _, title := range titles {
+			o := native[title]
+			if o == nil || !o.readyForChildCenter() {
+				return false
+			}
+		}
+		return true
+	})
+
+	parent := native["nsgo-x11-center-parent"]
+	child := native["nsgo-x11-center-child"]
+	grandchild := native["nsgo-x11-center-grandchild"]
+	explicit := native["nsgo-x11-center-explicit"]
+	clamped := native["nsgo-x11-center-clamped"]
+
+	centered := func(p, c *window) bool {
+		pb, ok1 := p.outerBounds()
+		cb, ok2 := c.outerBounds()
+		if !ok1 || !ok2 {
+			return false
+		}
+		want := centerOverParentPosition(pb, cb.Size, screens)
+		pos, ok := c.framePosition()
+		return ok && math.Abs(float64(pos.X-want.X)) <= 1 && math.Abs(float64(pos.Y-want.Y)) <= 1
+	}
+	wait("child did not center over parent", func() bool { return centered(parent, child) })
+	wait("grandchild did not center over child", func() bool { return centered(child, grandchild) })
+	wait("explicit child did not keep its requested frame", func() bool {
+		pos, ok := explicit.framePosition()
+		return ok && math.Abs(float64(pos.X-explicitFrame.X)) <= 1 && math.Abs(float64(pos.Y-explicitFrame.Y)) <= 1
+	})
+	wait("clamped child escaped the display visible frame", func() bool {
+		pos, ok := clamped.framePosition()
+		if !ok {
+			return false
+		}
+		sz := clamped.outerSize()
+		return pos.X >= vis.Origin.X-1 && pos.Y >= vis.Origin.Y-1 &&
+			pos.X+sz.Width <= vis.Origin.X+vis.Size.Width+1 &&
+			pos.Y+sz.Height <= vis.Origin.Y+vis.Size.Height+1
 	})
 }

@@ -5,6 +5,7 @@ package windows
 import (
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -141,4 +142,115 @@ func TestOwnedWindowsFollowVisibility(t *testing.T) {
 	})
 	// A later destroy batch for an already natively destroyed owned HWND is safe.
 	onMain(t, other, func(w *window) { w.windowCommand(&driver.WindowCommand{Action: driver.WindowHide}) })
+}
+
+// TestOwnedWindowCentersOverParent verifies that newly opened child windows
+// center over their parent within the parent's monitor work area while an
+// explicit Frame still takes precedence.
+func TestOwnedWindowCentersOverParent(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens windows")
+	}
+	ready := make(chan *core.Scope, 1)
+	app := core.AppRoot(func(cx *core.Scope) {
+		cx.SetShutdownMode(core.ShutdownOnExplicit)
+		ready <- cx
+	})
+	rt := startRunThread(t, app, Options{Title: "nsgo-owned-center-app", Width: 120, Height: 80, Hidden: true})
+	root := waitForWindow(t, "nsgo-owned-center-app", rt.done)
+	rt.setHWND(root)
+	cx := <-ready
+
+	var work driver.Bounds
+	onMain(t, root, func(*window) {
+		placements := monitorLayout()
+		if len(placements) > 0 {
+			work = placements[0].display.VisibleFrame
+		}
+	})
+	if work.Size.Width < 500 || work.Size.Height < 360 {
+		t.Skipf("work area %+v too small for centering assertions", work)
+	}
+
+	view := func(*core.Scope) core.Node { return core.View{} }
+	parentFrame := core.WindowFrame{
+		X:      work.Origin.X + 80,
+		Y:      work.Origin.Y + 60,
+		Move:   true,
+		Width:  360,
+		Height: 260,
+	}
+	explicitFrame := core.WindowFrame{
+		X:      work.Origin.X + 20,
+		Y:      work.Origin.Y + 20,
+		Move:   true,
+		Width:  200,
+		Height: 140,
+	}
+	edgeParentFrame := core.WindowFrame{
+		X:      work.Origin.X + 10,
+		Y:      work.Origin.Y + 10,
+		Move:   true,
+		Width:  160,
+		Height: 120,
+	}
+
+	cx.Post(func() {
+		parent := cx.OpenWindow(core.WindowOptions{Title: "nsgo-center-parent", Frame: parentFrame}, view)
+		cx.OpenWindow(core.WindowOptions{Title: "nsgo-center-child", Width: 180, Height: 120, Parent: parent}, view)
+		cx.OpenWindow(core.WindowOptions{Title: "nsgo-center-hidden-bar", Width: 180, Height: 120, Parent: parent, TitleBar: core.TitleBarHidden}, view)
+		cx.OpenWindow(core.WindowOptions{Title: "nsgo-center-explicit", Frame: explicitFrame, Parent: parent}, view)
+		edgeParent := cx.OpenWindow(core.WindowOptions{Title: "nsgo-center-edge-parent", Frame: edgeParentFrame}, view)
+		cx.OpenWindow(core.WindowOptions{Title: "nsgo-center-clamped", Width: 320, Height: 220, Parent: edgeParent}, view)
+	})
+
+	parent := waitForWindow(t, "nsgo-center-parent", rt.done)
+	child := waitForWindow(t, "nsgo-center-child", rt.done)
+	hiddenBar := waitForWindow(t, "nsgo-center-hidden-bar", rt.done)
+	explicit := waitForWindow(t, "nsgo-center-explicit", rt.done)
+	edgeParent := waitForWindow(t, "nsgo-center-edge-parent", rt.done)
+	clamped := waitForWindow(t, "nsgo-center-clamped", rt.done)
+
+	abs := func(v int32) int32 {
+		if v < 0 {
+			return -v
+		}
+		return v
+	}
+	onMain(t, root, func(*window) {
+		rectOf := func(hwnd uintptr) rect {
+			var r rect
+			getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
+			return r
+		}
+		pr := rectOf(parent)
+		for name, hwnd := range map[string]uintptr{"child": child, "hidden title bar child": hiddenBar} {
+			cr := rectOf(hwnd)
+			pcx, pcy := (pr.Left+pr.Right)/2, (pr.Top+pr.Bottom)/2
+			ccx, ccy := (cr.Left+cr.Right)/2, (cr.Top+cr.Bottom)/2
+			if abs(pcx-ccx) > 1 || abs(pcy-ccy) > 1 {
+				t.Errorf("%s rect %+v not centered over parent %+v", name, cr, pr)
+			}
+		}
+
+		// Explicit Frame must take precedence over parent centering.
+		er := rectOf(explicit)
+		if placement, ok := placementForFrame(explicitFrame); ok {
+			wantX, wantY := placement.pixel(explicitFrame.X, explicitFrame.Y)
+			if abs(er.Left-wantX) > 2 || abs(er.Top-wantY) > 2 {
+				t.Errorf("explicit child origin (%d,%d), want (%d,%d)", er.Left, er.Top, wantX, wantY)
+			}
+		}
+
+		// A child larger than a corner-placed parent clamps inside the parent's monitor work area.
+		var mi monitorInfo
+		mi.Size = uint32(unsafe.Sizeof(mi))
+		mon, _, _ := monitorFromWindow.Call(edgeParent, monitorDefaultNear)
+		if ok, _, _ := getMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&mi))); ok != 0 {
+			cl := rectOf(clamped)
+			if cl.Left < mi.Work.Left || cl.Top < mi.Work.Top || cl.Right > mi.Work.Right || cl.Bottom > mi.Work.Bottom {
+				t.Errorf("clamped child rect %+v escaped monitor work area %+v", cl, mi.Work)
+			}
+		}
+	})
 }

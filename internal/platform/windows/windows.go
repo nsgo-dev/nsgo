@@ -1222,9 +1222,31 @@ func (w *window) escapeFullscreenVideo(vk, lParam uintptr) bool {
 
 // placeNew sizes a new window so its client area is width by height in
 // the DPI of its monitor, measuring what its frame takes rather than
-// trusting AdjustWindowRect's system DPI, and centers it in the monitor's
-// work area, shrunk to fit it when fit is set.
+// trusting AdjustWindowRect's system DPI, and centers it over its parent
+// window when owned (clamped to the parent's monitor's work area) or in
+// its monitor's work area, shrunk to fit it when fit is set.
 func (w *window) placeNew(width, height driver.Points, fit bool) {
+	var (
+		parentRect    rect
+		parentMonitor uintptr
+		hasParent     bool
+	)
+	if !w.opts.Frame.Move {
+		parentRect, parentMonitor, hasParent = w.parentPlacementRect()
+	}
+	if hasParent && parentMonitor != 0 {
+		if cur, _, _ := monitorFromWindow.Call(w.hwnd, monitorDefaultNear); cur != parentMonitor {
+			var pmi monitorInfo
+			pmi.Size = uint32(unsafe.Sizeof(pmi))
+			if r, _, _ := getMonitorInfoW.Call(parentMonitor, uintptr(unsafe.Pointer(&pmi))); r != 0 {
+				// Move onto the parent's monitor first so DPI and non-client frame metrics match it.
+				placing := w.placing
+				w.placing = true
+				setWindowPos.Call(w.hwnd, 0, uintptr(pmi.Work.Left), uintptr(pmi.Work.Top), 0, 0, swpNoSize|swpNoZOrder|swpNoActivate)
+				w.placing = placing
+			}
+		}
+	}
 	if dpi, _, _ := getDpiForWindow.Call(w.hwnd); dpi != 0 {
 		w.scale = float64(dpi) / 96
 	}
@@ -1234,18 +1256,26 @@ func (w *window) placeNew(width, height driver.Points, fit bool) {
 	cx := outer.Right - outer.Left + w.px(width) - client.Right
 	cy := outer.Bottom - outer.Top + w.px(height) - client.Bottom
 	x, y := outer.Left, outer.Top
+	monitor := parentMonitor
+	if monitor == 0 {
+		monitor, _, _ = monitorFromWindow.Call(w.hwnd, monitorDefaultNear)
+	}
 	var mi monitorInfo
 	mi.Size = uint32(unsafe.Sizeof(mi))
-	monitor, _, _ := monitorFromWindow.Call(w.hwnd, monitorDefaultNear)
 	if r, _, _ := getMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&mi))); r != 0 {
-		work := mi.Work
-		workW, workH := work.Right-work.Left, work.Bottom-work.Top
-		if fit {
-			cx, cy = min(cx, workW), min(cy, workH)
+		if hasParent {
+			x, y, cx, cy = placeRectCenteredOver(parentRect, cx, cy, mi.Work, fit)
+		} else {
+			x, y, cx, cy = placeRectCenteredIn(cx, cy, mi.Work, fit)
 		}
-		x, y = work.Left+max(workW-cx, 0)/2, work.Top+max(workH-cy, 0)/2
+	} else if hasParent {
+		x = parentRect.Left + (parentRect.Right-parentRect.Left-cx)/2
+		y = parentRect.Top + (parentRect.Bottom-parentRect.Top-cy)/2
 	}
-	setWindowPos.Call(w.hwnd, 0, uintptr(x), uintptr(y), uintptr(cx), uintptr(cy), swpNoZOrder|swpNoActivate)
+	w.setWindowPosAt(x, y, cx, cy)
+	if dpi, _, _ := getDpiForWindow.Call(w.hwnd); dpi != 0 {
+		w.scale = float64(dpi) / 96
+	}
 }
 
 // enterFullScreenHidden has a window that has yet to show open in full screen. The regular style it saves is the one it takes as it leaves, shown by then.

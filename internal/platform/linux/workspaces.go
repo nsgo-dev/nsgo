@@ -76,6 +76,7 @@ func windowMappedCallback(widget, data uintptr) {
 			fn(w)
 		}
 		w.exportWaylandParent()
+		w.placeOwnedChildren()
 	}
 }
 

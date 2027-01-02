@@ -30,7 +30,7 @@ func App(app *core.Scope) {
 - `Window.Focused` tracks which of the app's windows and panels takes the keyboard, so that macOS's one menu bar can act on the window in front. `cx.Env().WindowFocused()` is the same for the window the content is in, as for a title bar drawn as inactive, and works on phones and the web too.
 - `desktop.SetMaximized` maximizes; `nsgo.WindowMaximized()` opens the main window that way, and `desktop.SetMainWindowMaximized` does from the app function, before `nsgo.SetMainView`, with a state the app saved.
 - `desktop.SetWindowLevel` floats a window above others, or with `WindowLevelScreenSaver` above other apps' open menus too, as a screenshot overlay needs; `desktop.SetWindowWorkspaces` keeps it on every workspace, as for a timer.
-- `WindowOptions.Parent` makes a child window that closes with its parent.
+- `WindowOptions.Parent` makes a child window that closes with its parent and opens centered over it when `Frame` is unset where the platform places windows.
 - `desktop.Capabilities` reports from startup—including in the app scope and tray scopes before any window opens—what windows and panels opened in this session support (`Place`, `Level`, `Transparent`, `ExcludeFromCapture`, `SkipTaskbar`, `Workspaces` and `DockPanels`), so tray apps can hide options a session such as Wayland cannot fulfill.
 
 To reopen the main window where the user left it, save its frame and restore it before the window shows:

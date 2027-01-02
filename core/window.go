@@ -45,9 +45,10 @@ type WindowOptions struct {
 	// open: OpenWindow shows and focuses it instead of opening another.
 	Key string
 	// Parent is an open window of the same app. Closing it closes this
-	// window too. On desktops it stays above its parent and follows its
-	// visibility. On macOS it also centers over it when Frame is unset
-	// and follows its full screen.
+	// window too. On desktops it stays above its parent, follows its
+	// visibility, and opens centered over it when Frame is unset where the
+	// platform places windows (macOS, Windows and Linux on X11). On macOS
+	// it also follows its parent's full screen.
 	Parent *Window
 	// Hidden opens the window without showing it.
 	Hidden bool

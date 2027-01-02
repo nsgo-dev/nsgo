@@ -13,9 +13,12 @@ import (
 
 // x11FrameState keeps a position requested while a window is hidden until its map, or until it no longer fills the screen: a window manager may choose its own position when it first manages it. Later maps keep the user's position unless the app asks for another one.
 type x11FrameState struct {
-	pending *driver.Point
-	mapped  bool
-	refresh bool
+	pending          *driver.Point
+	placed           *driver.Point
+	placedFrom       driver.Point
+	centerOverParent bool
+	mapped           bool
+	refresh          bool
 	// resize keeps the visual corner through GTK's next native resize.
 	resize *frameResize
 }
@@ -121,6 +124,13 @@ func (w *window) moveFrame(position driver.Point) {
 	if !ok {
 		return
 	}
+	if before, hasBefore := w.framePosition(); hasBefore && before != position {
+		pos := position
+		w.frameState.placed = &pos
+		w.frameState.placedFrom = before
+	} else {
+		w.frameState.placed = nil
+	}
 	gtk := x11FrameExtents(display, xid, "_GTK_FRAME_EXTENTS")
 	scale := float64(max(gtkWidgetGetScaleFactor(w.win), 1))
 	x := int32(math.Round(float64(position.X)*scale)) - int32(gtk[0])
@@ -168,18 +178,113 @@ func (w *window) regularPosition() bool {
 	return gtkWindowIsFullscreen(w.win) == 0 && gtkWindowIsMaximized(w.win) == 0 && (request == nil || !request.on)
 }
 
-func (w *window) setFramePosition(position driver.Point) {
-	if !w.canPlace() {
-		return
-	}
+func (w *window) watchFrameMap() {
 	if !w.frameState.mapped {
 		w.frameState.mapped = true
 		gSignalConnect(w.win, "map", x11Frames.mapped, w.handle)
 	}
+}
+
+func (w *window) setFramePosition(position driver.Point) {
+	if !w.canPlace() {
+		return
+	}
+	// An explicit frame position supersedes automatic centering over a parent.
+	w.frameState.centerOverParent = false
+	w.watchFrameMap()
 	if gtkWidgetGetMapped(w.win) == 0 {
 		w.frameState.pending = &position
 	}
 	w.moveFrame(position)
+}
+
+// armCenterOverParent defers centering a newly opened owned child window over
+// its parent until both windows have mapped and been laid out on X11.
+func (w *window) armCenterOverParent() {
+	if w.parentWindow == nil || !w.canPlace() {
+		return
+	}
+	w.frameState.centerOverParent = true
+	w.watchFrameMap()
+}
+
+// outerSize returns the window's visual outer size in logical points, including
+// any server-side window-manager frame extents on X11.
+func (w *window) outerSize() driver.Size {
+	width, height := gtkWidgetGetWidth(w.win), gtkWidgetGetHeight(w.win)
+	if width <= 0 || height <= 0 {
+		var defW, defH int32
+		gtkWindowGetDefaultSize(w.win, &defW, &defH)
+		if width <= 0 {
+			width = defW
+		}
+		if height <= 0 {
+			height = defH
+		}
+	}
+	if width <= 0 {
+		width = int32(w.lastWidth)
+	}
+	if height <= 0 {
+		height = int32(w.lastHeight)
+	}
+	size := driver.Size{Width: driver.Points(max(width, 0)), Height: driver.Points(max(height, 0))}
+	if display, xid, ok := w.x11Window(); ok {
+		wm := x11FrameExtents(display, xid, "_NET_FRAME_EXTENTS")
+		scale := driver.Points(max(gtkWidgetGetScaleFactor(w.win), 1))
+		size.Width += driver.Points(int64(wm[0])+int64(wm[1])) / scale
+		size.Height += driver.Points(int64(wm[2])+int64(wm[3])) / scale
+	}
+	return size
+}
+
+// outerBounds returns the window's visual outer rectangle in logical points.
+func (w *window) outerBounds() (driver.Bounds, bool) {
+	if w == nil || w.win == 0 || w.closing.Load() {
+		return driver.Bounds{}, false
+	}
+	var origin driver.Point
+	if w.regularPosition() && w.frameState.placed != nil {
+		origin = *w.frameState.placed
+	} else {
+		var ok bool
+		origin, ok = w.framePosition()
+		if !ok {
+			return driver.Bounds{}, false
+		}
+	}
+	size := w.outerSize()
+	if size.Width <= 0 || size.Height <= 0 {
+		return driver.Bounds{}, false
+	}
+	return driver.Bounds{Origin: origin, Size: size}, true
+}
+
+// readyForChildCenter reports whether w has mapped, been laid out and settled
+// its own opening position so owned children can center over it.
+func (w *window) readyForChildCenter() bool {
+	if w == nil || w.win == 0 || w.closing.Load() || gtkWidgetGetMapped(w.win) == 0 {
+		return false
+	}
+	if surface := gtkNativeGetSurface(w.win); !w.unmanaged && (surface == 0 || gdkSurfaceGetWidth(surface) <= 1 || gdkSurfaceGetHeight(surface) <= 1) {
+		return false
+	}
+	if w.regularPosition() && (w.frameState.pending != nil || w.frameState.centerOverParent) {
+		return false
+	}
+	return true
+}
+
+// placeOwnedChildren retries deferred parent-centering for direct children once
+// this window has mapped and settled its own position.
+func (w *window) placeOwnedChildren() {
+	windowHandles.Range(func(_, value any) bool {
+		child := value.(*window)
+		if child.parentWindow == w && child.frameState.centerOverParent && !child.closing.Load() {
+			child.placePending()
+		}
+		return true
+	})
 }
 
 func frameMappedCallback(widget, data uintptr) {
@@ -188,17 +293,48 @@ func frameMappedCallback(widget, data uintptr) {
 	}
 }
 
-// placePending moves the window to the position it was asked to open at, once the window can take it. Until GTK has laid a newly mapped window out its surface is 1x1, a size Mutter would keep with the position. One that fills the screen takes its position only as it stops: window managers drop a move of such a window or move it off its screen's corner, and would then give back a position of their own.
+// placePending moves the window to the position it was asked to open at, or
+// centers an owned child window over its parent, once the window can take it.
+// Until GTK has laid a newly mapped window out its surface is 1x1, a size
+// Mutter would keep with the position. One that fills the screen takes its
+// position only as it stops: window managers drop a move of such a window or
+// move it off its screen's corner, and would then give back a position of
+// their own.
 func (w *window) placePending() {
-	if w.frameState.pending == nil || gtkWidgetGetMapped(w.win) == 0 || !w.regularPosition() {
+	if (w.frameState.pending == nil && !w.frameState.centerOverParent) || gtkWidgetGetMapped(w.win) == 0 || !w.regularPosition() {
 		return
 	}
 	if surface := gtkNativeGetSurface(w.win); !w.unmanaged && (surface == 0 || gdkSurfaceGetWidth(surface) <= 1 || gdkSurfaceGetHeight(surface) <= 1) {
 		return
 	}
-	position := *w.frameState.pending
-	w.frameState.pending = nil
+	if w.frameState.pending != nil {
+		position := *w.frameState.pending
+		w.frameState.pending = nil
+		w.frameState.centerOverParent = false
+		w.moveFrame(position)
+		w.placeOwnedChildren()
+		return
+	}
+	p := w.parentWindow
+	if p == nil || p.win == 0 || p.closing.Load() {
+		w.frameState.centerOverParent = false
+		return
+	}
+	if !p.readyForChildCenter() {
+		return
+	}
+	parentBounds, ok := p.outerBounds()
+	if !ok {
+		return
+	}
+	childSize := w.outerSize()
+	if childSize.Width <= 0 || childSize.Height <= 0 {
+		return
+	}
+	w.frameState.centerOverParent = false
+	position := centerOverParentPosition(parentBounds, childSize, displays())
 	w.moveFrame(position)
+	w.placeOwnedChildren()
 }
 
 // x11ConfigureEvent is Xlib's XConfigureEvent, on GTK's thread.
@@ -233,6 +369,11 @@ func frameChangedCallback(display, event, data uintptr) int32 {
 		w.post(func() {
 			w.frameState.refresh = false
 			if !w.closing.Load() {
+				if w.frameState.placed != nil {
+					if cur, ok := w.framePosition(); ok && cur != w.frameState.placedFrom {
+						w.frameState.placed = nil
+					}
+				}
 				w.updateEnvironment()
 				w.windowMoved()
 			}
@@ -249,5 +390,8 @@ func (w *window) finishFrameResize() {
 		gtkWidgetGetWidth(w.win) == int32(pending.size.Width) && gtkWidgetGetHeight(w.win) == int32(pending.size.Height) {
 		w.frameState.resize = nil
 		w.moveFrame(pending.position)
+	}
+	if w.readyForChildCenter() {
+		w.placeOwnedChildren()
 	}
 }
