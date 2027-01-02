@@ -85,7 +85,7 @@ type Composition struct {
 	// Clauses are how the input method styles Text, for a view that
 	// draws the composition itself, such as a terminal or rich editor: nil
 	// where the platform does not say, which draws a solid line under the
-	// whole text. macOS, Windows, Linux and Android report them.
+	// whole text. macOS, iOS, Windows, Linux and Android report them.
 	Clauses []CompositionClause
 }
 

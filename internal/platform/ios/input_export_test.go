@@ -318,3 +318,111 @@ func InputKeyboardAppearanceForTest(testID string) (appearance int, ok bool) {
 	})
 	return appearance, ok
 }
+
+// InputMarkedClauseSpec describes one attributed clause run passed to UIKit's
+// setAttributedMarkedText:selectedRange: in native tests.
+type InputMarkedClauseSpec struct {
+	Location, Length uint
+	UnderlineStyle   int
+	HasUnderline     bool
+	Segment          int
+	HasSegment       bool
+	Color            driver.Color
+	Background       driver.Color
+	LineColor        driver.Color
+}
+
+// InputSetAttributedMarkedTextForTest calls setAttributedMarkedText:selectedRange:
+// on the mounted input editor for testID on UIKit's main thread.
+func InputSetAttributedMarkedTextForTest(testID, text string, runs []InputMarkedClauseSpec, selLoc, selLen uint) (ok bool) {
+	onMainSync(func() {
+		for _, v := range runner.views {
+			if v == nil || v.input == nil || v.viewProps().TestID != testID {
+				continue
+			}
+			ok = true
+			f := v.input.field
+			if !objc.Send[bool](f, sel("isFirstResponder")) {
+				f.Send(selBecomeFirst)
+			}
+			a := textAttrs()
+			s := objc.ID(apple.Class("NSMutableAttributedString")).Send(selAlloc).Send(sel("initWithString:"), apple.NSString(text))
+			for _, cl := range runs {
+				r := apple.NSRange{Location: cl.Location, Length: cl.Length}
+				if cl.HasUnderline && a.underlineStyle != 0 {
+					num := objc.ID(apple.Class("NSNumber")).Send(sel("numberWithInteger:"), cl.UnderlineStyle)
+					s.Send(sel("addAttribute:value:range:"), a.underlineStyle, num, r)
+				}
+				if cl.HasSegment && a.markedClauseSegment != 0 {
+					num := objc.ID(apple.Class("NSNumber")).Send(sel("numberWithInteger:"), cl.Segment)
+					s.Send(sel("addAttribute:value:range:"), a.markedClauseSegment, num, r)
+				}
+				if cl.Color != 0 && a.color != 0 {
+					s.Send(sel("addAttribute:value:range:"), a.color, uiColor(cl.Color), r)
+				}
+				if cl.Background != 0 && a.background != 0 {
+					s.Send(sel("addAttribute:value:range:"), a.background, uiColor(cl.Background), r)
+				}
+				if cl.LineColor != 0 && a.underlineColor != 0 {
+					s.Send(sel("addAttribute:value:range:"), a.underlineColor, uiColor(cl.LineColor), r)
+				}
+			}
+			f.Send(sel("setAttributedMarkedText:selectedRange:"), s, apple.NSRange{Location: selLoc, Length: selLen})
+			s.Send(selRelease)
+			return
+		}
+	})
+	return ok
+}
+
+// InputSetMarkedTextForTest calls setMarkedText:selectedRange: on the mounted
+// input editor for testID on UIKit's main thread.
+func InputSetMarkedTextForTest(testID, text string, selLoc, selLen uint) (ok bool) {
+	onMainSync(func() {
+		for _, v := range runner.views {
+			if v == nil || v.input == nil || v.viewProps().TestID != testID {
+				continue
+			}
+			ok = true
+			f := v.input.field
+			if !objc.Send[bool](f, sel("isFirstResponder")) {
+				f.Send(selBecomeFirst)
+			}
+			f.Send(sel("setMarkedText:selectedRange:"), apple.NSString(text), apple.NSRange{Location: selLoc, Length: selLen})
+			return
+		}
+	})
+	return ok
+}
+
+// InputSelectRangeForTest updates selectedTextRange on the mounted input editor
+// for testID on UIKit's main thread.
+func InputSelectRangeForTest(testID string, start, end int) (ok bool) {
+	onMainSync(func() {
+		for _, v := range runner.views {
+			if v == nil || v.input == nil || v.viewProps().TestID != testID {
+				continue
+			}
+			ok = true
+			v.input.selectRange(driver.TextRange{Start: start, End: end})
+			return
+		}
+	})
+	return ok
+}
+
+// InputUnmarkTextForTest calls unmarkText on the mounted input editor for
+// testID on UIKit's main thread.
+func InputUnmarkTextForTest(testID string) (ok bool) {
+	onMainSync(func() {
+		for _, v := range runner.views {
+			if v == nil || v.input == nil || v.viewProps().TestID != testID {
+				continue
+			}
+			ok = true
+			v.input.field.Send(sel("unmarkText"))
+			return
+		}
+	})
+	return ok
+}
