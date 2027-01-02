@@ -41,6 +41,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
 import java.util.Locale;
 import java.util.HashMap;
 import java.util.Map;
@@ -180,6 +182,7 @@ final class WebNode {
     private boolean noScroll;
     private boolean incognito;
     private boolean preserveState;
+    private boolean muted;
     private final WebMedia media;
     /** The page's HTML fullscreen cover, exit callback, and saved system bar state; null outside fullscreen. */
     private FrameLayout fullScreen;
@@ -346,6 +349,7 @@ final class WebNode {
             if (Build.VERSION.SDK_INT >= 29 && Build.VERSION.SDK_INT < 33) now.setForceDark(was.getForceDark());
             fresh.setVerticalScrollBarEnabled(!noScroll);
             fresh.setHorizontalScrollBarEnabled(!noScroll);
+            if (muted) AudioMute.apply(fresh, true);
         } else {
             placeholder = makePlaceholder();
         }
@@ -596,6 +600,7 @@ final class WebNode {
             if (destroyed || web != view) return;
             terminated = false;
             media.leave();
+            if (muted) AudioMute.apply(web, true);
             if (leave(url)) {
                 dropBlobs();
                 return;
@@ -1033,6 +1038,8 @@ final class WebNode {
         // It holds for the whole process, so another view that does not ask for it never turns it off.
         if (Protocol.flag(moreFlags, 1)) WebView.setWebContentsDebuggingEnabled(true);
         downloadStart = Protocol.flag(moreFlags, 2);
+        boolean muted = Protocol.flag(moreFlags, 3);
+        boolean muteChanged = muted != this.muted;
 
         boolean reload = !configured || !src.equals(this.src) || !html.equals(this.html)
                 || !baseURL.equals(this.baseURL) || !injected.equals(this.injected)
@@ -1048,6 +1055,7 @@ final class WebNode {
         this.noScroll = noScroll;
         this.incognito = incognito;
         this.preserveState = preserveState;
+        this.muted = muted;
 
         view.setVerticalScrollBarEnabled(!noScroll);
         view.setHorizontalScrollBarEnabled(!noScroll);
@@ -1070,11 +1078,13 @@ final class WebNode {
             this.userAgent = userAgent;
             settings.setUserAgentString(userAgent.isEmpty() ? null : userAgent); // null: the default
         }
+        if (muteChanged) AudioMute.apply(view, muted);
         if (first && store != null) {
             NativeStateStore.WebCheckpoint cp = store.takeWeb(surfaceId, nodeId);
             if (preserveState && !incognito && cp != null && cp.matchesSource(sourceKey(src, html, baseURL))) {
                 if (restoreCheckpoint(cp)) {
                     reload = false;
+                    if (muted) AudioMute.apply(view, true);
                 }
             }
         }
@@ -1424,5 +1434,120 @@ final class WebNode {
         // A WebView is destroyed out of the view hierarchy.
         if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
         view.destroy();
+    }
+
+    /**
+     * Applies WebView audio muting through AndroidX WebKit's MUTE_AUDIO feature
+     * when present on the host classpath, or directly through the system
+     * WebView provider's Chromium support-library boundary (the same entry point
+     * AndroidX WebKit sits on) so standalone APKs need no bundled AndroidX jars.
+     * Providers without MUTE_AUDIO support degrade cleanly to usual playback.
+     */
+    static final class AudioMute {
+        static final String FEATURE = "MUTE_AUDIO";
+        private static final String DEV_SUFFIX = ":dev";
+
+        private static boolean resolved;
+        private static AudioMute active;
+
+        private final InvocationHandler factory;
+        private final Method createWebView;
+        private final Method boundarySetMuted;
+        private final Method compatSetMuted;
+
+        private AudioMute(InvocationHandler factory, Method createWebView, Method boundarySetMuted, Method compatSetMuted) {
+            this.factory = factory;
+            this.createWebView = createWebView;
+            this.boundarySetMuted = boundarySetMuted;
+            this.compatSetMuted = compatSetMuted;
+        }
+
+        /** Applies muted to view when MUTE_AUDIO is supported; returns whether the call succeeded. */
+        static boolean apply(WebView view, boolean muted) {
+            if (view == null) return false;
+            AudioMute impl = instance();
+            return impl != null && impl.set(view, muted);
+        }
+
+        /** Clears cached provider resolution; for JVM tests that switch stub providers. */
+        static synchronized void reset() {
+            resolved = false;
+            active = null;
+        }
+
+        private static synchronized AudioMute instance() {
+            if (!resolved) {
+                resolved = true;
+                active = resolveAndroidX();
+                if (active == null) active = resolveSupportLib();
+            }
+            return active;
+        }
+
+        private static AudioMute resolveAndroidX() {
+            try {
+                ClassLoader loader = WebNode.class.getClassLoader();
+                Class<?> feature = Class.forName("androidx.webkit.WebViewFeature", false, loader);
+                Method isSupported = feature.getMethod("isFeatureSupported", String.class);
+                if (!Boolean.TRUE.equals(isSupported.invoke(null, FEATURE))) return null;
+                Class<?> compat = Class.forName("androidx.webkit.WebViewCompat", false, loader);
+                Method setMuted = compat.getMethod("setAudioMuted", WebView.class, boolean.class);
+                return new AudioMute(null, null, null, setMuted);
+            } catch (LinkageError | ReflectiveOperationException | RuntimeException e) {
+                return null;
+            }
+        }
+
+        private static AudioMute resolveSupportLib() {
+            if (Build.VERSION.SDK_INT < 28) return null;
+            try {
+                ClassLoader loader = WebView.getWebViewClassLoader();
+                if (loader == null) return null;
+                Class<?> reflectUtil = Class.forName("org.chromium.support_lib_glue.SupportLibReflectionUtil", false, loader);
+                Object rawFactory = reflectUtil.getDeclaredMethod("createWebViewProviderFactory").invoke(null);
+                if (!(rawFactory instanceof InvocationHandler)) return null;
+                InvocationHandler factory = (InvocationHandler) rawFactory;
+                Class<?> factoryApi = Class.forName("org.chromium.support_lib_boundary.WebViewProviderFactoryBoundaryInterface", false, loader);
+                Method getFeatures = factoryApi.getMethod("getSupportedFeatures");
+                Object rawFeatures = factory.invoke(null, getFeatures, null);
+                if (!(rawFeatures instanceof String[]) || !hasFeature((String[]) rawFeatures, FEATURE)) return null;
+                Method createWebView = factoryApi.getMethod("createWebView", WebView.class);
+                Class<?> providerApi = Class.forName("org.chromium.support_lib_boundary.WebViewProviderBoundaryInterface", false, loader);
+                Method setMuted = providerApi.getMethod("setAudioMuted", boolean.class);
+                return new AudioMute(factory, createWebView, setMuted, null);
+            } catch (LinkageError | ReflectiveOperationException | RuntimeException e) {
+                return null;
+            } catch (Throwable t) {
+                if (t instanceof Error) throw (Error) t;
+                return null;
+            }
+        }
+
+        private static boolean hasFeature(String[] features, String name) {
+            boolean dev = "eng".equals(Build.TYPE) || "userdebug".equals(Build.TYPE);
+            String devName = name + DEV_SUFFIX;
+            for (String feature : features) {
+                if (name.equals(feature) || dev && devName.equals(feature)) return true;
+            }
+            return false;
+        }
+
+        private boolean set(WebView view, boolean muted) {
+            try {
+                if (compatSetMuted != null) {
+                    compatSetMuted.invoke(null, view, muted);
+                    return true;
+                }
+                Object rawProvider = factory.invoke(null, createWebView, new Object[] {view});
+                if (!(rawProvider instanceof InvocationHandler)) return false;
+                ((InvocationHandler) rawProvider).invoke(null, boundarySetMuted, new Object[] {muted});
+                return true;
+            } catch (LinkageError | ReflectiveOperationException | RuntimeException e) {
+                return false;
+            } catch (Throwable t) {
+                if (t instanceof Error) throw (Error) t;
+                return false;
+            }
+        }
     }
 }

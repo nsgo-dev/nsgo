@@ -31,6 +31,9 @@ public class WebView extends ViewGroup {
 
     public static boolean debugging;
 
+    /** The class loader returned by getWebViewClassLoader() on API 28+. */
+    public static ClassLoader webViewClassLoader;
+
     /** What making a WebView throws, as without a provider; null makes one. */
     public static RuntimeException failure;
 
@@ -54,6 +57,10 @@ public class WebView extends ViewGroup {
 
     public static void setWebContentsDebuggingEnabled(boolean enabled) {
         debugging = enabled;
+    }
+
+    public static ClassLoader getWebViewClassLoader() {
+        return webViewClassLoader;
     }
 
     public WebSettings getSettings() {

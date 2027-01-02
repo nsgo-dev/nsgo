@@ -436,6 +436,18 @@ func TestWebConfigCheckpointWireEncoding(t *testing.T) {
 	if got := downloadStart.buf[len(downloadStart.buf)-1]; got != 4 {
 		t.Fatalf("download start flag byte = %d, want 4", got)
 	}
+	cfg.DownloadStart, cfg.Muted = false, true
+	var muted writer
+	writeWebConfigWith(&muted, cfg, true)
+	if got := muted.buf[len(muted.buf)-1]; got != 8 {
+		t.Fatalf("muted flag byte = %d, want 8", got)
+	}
+	cfg.PreserveState, cfg.Inspectable, cfg.DownloadStart, cfg.Muted = true, true, true, true
+	var allFlags writer
+	writeWebConfigWith(&allFlags, cfg, true)
+	if got := allFlags.buf[len(allFlags.buf)-1]; got != 15 {
+		t.Fatalf("combined moreFlags byte = %d, want 15", got)
+	}
 }
 
 // TestAndroidHandshakeAndMultiSurfaceLifecycle compiles and runs the real

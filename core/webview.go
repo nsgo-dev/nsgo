@@ -50,7 +50,7 @@ type WebView struct {
 	NoJavaScript bool
 	// NoKeyboardToolbar leaves out the bar with the previous and next field and Done that iOS puts over the keyboard of a page's fields, for a page with its own controls there, such as a composer. Other platforms have none. It is read when the view is made.
 	NoKeyboardToolbar bool
-	// Muted silences the entire web view on Windows, Linux and HarmonyOS, including frames and Web Audio. macOS 12 and iOS 15 or later suspend media playback until cleared. Other hosts keep their usual playback. The setting persists across navigations. MutedFunc updates it in place.
+	// Muted silences the entire web view on Windows, Linux, HarmonyOS and supported Android WebView providers (MUTE_AUDIO), including frames and Web Audio. macOS 12 and iOS 15 or later suspend media playback until cleared. Other hosts keep their usual playback. The setting persists across navigations. MutedFunc updates it in place.
 	Muted     bool
 	MutedFunc func() bool
 	// PinchZoom lets the user magnify the page with a pinch: a trackpad's on macOS, a touchpad's or a touch screen's on Windows, where it also allows Ctrl with the wheel or with + and -, as a touchpad's pinch reaches the page as Ctrl with the wheel, and a touch screen's on Android. Without it the page keeps its size on those platforms. iOS zooms as the page's viewport says, and WebKitGTK on Linux and the browser on the web keep their own handling, having no switch for it.
