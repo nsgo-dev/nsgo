@@ -1,6 +1,7 @@
 package miniprogram
 
 import (
+	"math"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -14,6 +15,12 @@ type deviceInfo struct {
 	Dark         bool
 	PixelRatio   float32
 	FontScale    float32
+	ScreenWidth  driver.Points
+	ScreenHeight driver.Points
+	WindowWidth  driver.Points
+	WindowHeight driver.Points
+	// RefreshRate is the host's reported display refresh rate in Hz, or 0 when the host does not expose one.
+	RefreshRate  float64
 	Language     string
 	OS           string
 	OSVersion    string
@@ -38,6 +45,40 @@ func deviceOS(env *driver.Environment, os string) {
 	env.AppleKeyboard = env.OS == driver.OSIOS || env.OS == driver.OSMacOS
 }
 
+// buildDisplay constructs the current display entry from getWindowInfo() /
+// getSystemInfoSync() metrics. Hosts that do not expose refreshRate leave
+// RefreshRate and MaxRefreshRate zero.
+func buildDisplay(d deviceInfo) (string, []driver.DisplayInfo) {
+	sw, sh := d.ScreenWidth, d.ScreenHeight
+	if sw <= 0 {
+		sw = d.WindowWidth
+	}
+	if sh <= 0 {
+		sh = d.WindowHeight
+	}
+	if sw <= 0 || sh <= 0 {
+		return "", nil
+	}
+	frame := driver.Bounds{Size: driver.Size{Width: sw, Height: sh}}
+	visible := frame
+	if d.WindowWidth > 0 && d.WindowHeight > 0 {
+		visible = driver.Bounds{Size: driver.Size{Width: d.WindowWidth, Height: d.WindowHeight}}
+	}
+	rate := d.RefreshRate
+	if math.IsNaN(rate) || math.IsInf(rate, 0) || rate <= 0 {
+		rate = 0
+	}
+	const id = "0"
+	return id, []driver.DisplayInfo{{
+		ID:           id,
+		Frame:        frame,
+		VisibleFrame: visible,
+		Scale:        d.PixelRatio,
+		Main:         true,
+		RefreshRate:  rate,
+	}}
+}
+
 // buildEnvironment updates prev from the mini program runtime's device snapshot.
 func buildEnvironment(env driver.Environment, d deviceInfo) driver.Environment {
 	env.SafeArea = d.SafeArea
@@ -45,6 +86,7 @@ func buildEnvironment(env driver.Environment, d deviceInfo) driver.Environment {
 	env.Dark = d.Dark
 	env.PixelRatio = d.PixelRatio
 	env.FontScale = d.FontScale
+	env.DisplayID, env.Displays = buildDisplay(d)
 	env.Locale = strings.ReplaceAll(d.Language, "_", "-")
 	deviceOS(&env, d.OS)
 	env.OSVersion = osVersion(d.OSVersion)

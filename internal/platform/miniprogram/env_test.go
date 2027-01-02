@@ -1,6 +1,7 @@
 package miniprogram
 
 import (
+	"math"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -123,5 +124,65 @@ func TestBuildEnvironmentSecureRandom(t *testing.T) {
 func TestBuildEnvironmentHasNoAccent(t *testing.T) {
 	if env := buildEnvironment(driver.Environment{}, deviceInfo{OS: "ios", PixelRatio: 3}); env.AccentColor != 0 {
 		t.Fatalf("AccentColor = %#x, want 0", uint32(env.AccentColor))
+	}
+}
+
+func TestBuildEnvironmentDisplay(t *testing.T) {
+	env := buildEnvironment(driver.Environment{}, deviceInfo{
+		OS:           "ios",
+		PixelRatio:   3,
+		ScreenWidth:  390,
+		ScreenHeight: 844,
+		WindowWidth:  390,
+		WindowHeight: 756,
+		RefreshRate:  120,
+	})
+	want := driver.DisplayInfo{
+		ID:           "0",
+		Frame:        driver.Bounds{Size: driver.Size{Width: 390, Height: 844}},
+		VisibleFrame: driver.Bounds{Size: driver.Size{Width: 390, Height: 756}},
+		Scale:        3,
+		Main:         true,
+		RefreshRate:  120,
+	}
+	if env.DisplayID != "0" || len(env.Displays) != 1 || env.Displays[0] != want {
+		t.Fatalf("display = ID %q %+v, want %q and %+v", env.DisplayID, env.Displays, "0", want)
+	}
+
+	// Host without refreshRate or screenWidth/screenHeight falls back to window size and 0 Hz.
+	env = buildEnvironment(env, deviceInfo{
+		OS:           "android",
+		PixelRatio:   2,
+		WindowWidth:  360,
+		WindowHeight: 700,
+	})
+	wantFallback := driver.DisplayInfo{
+		ID:           "0",
+		Frame:        driver.Bounds{Size: driver.Size{Width: 360, Height: 700}},
+		VisibleFrame: driver.Bounds{Size: driver.Size{Width: 360, Height: 700}},
+		Scale:        2,
+		Main:         true,
+	}
+	if env.DisplayID != "0" || len(env.Displays) != 1 || env.Displays[0] != wantFallback {
+		t.Fatalf("fallback display = ID %q %+v, want %q and %+v", env.DisplayID, env.Displays, "0", wantFallback)
+	}
+
+	// Non-positive or non-finite refresh rates normalize to 0.
+	for _, bad := range []float64{-60, 0, math.NaN(), math.Inf(1)} {
+		got := buildEnvironment(driver.Environment{}, deviceInfo{
+			PixelRatio:   2,
+			ScreenWidth:  375,
+			ScreenHeight: 667,
+			RefreshRate:  bad,
+		})
+		if len(got.Displays) != 1 || got.Displays[0].RefreshRate != 0 || got.Displays[0].MaxRefreshRate != 0 {
+			t.Errorf("bad refreshRate %v -> %+v, want 0/0", bad, got.Displays)
+		}
+	}
+
+	// Zero dimensions leave Displays empty rather than reporting a zero-sized display.
+	empty := buildEnvironment(driver.Environment{}, deviceInfo{OS: "ios", PixelRatio: 3})
+	if empty.DisplayID != "" || empty.Displays != nil {
+		t.Fatalf("empty dimensions = ID %q %+v, want empty", empty.DisplayID, empty.Displays)
 	}
 }

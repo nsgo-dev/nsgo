@@ -9,7 +9,7 @@
 const goExec = require('./wasm_exec.js')
 const config = require('./config.js')
 const { globalOf, apiOf } = require('./api.js')
-const { instantiate, osOf, deviceModelOf, followNetwork, goGlobal, errorText, resourcePackages, primarySplitImports, initSplitChunks, TextEncoder, TextDecoder } = require('./runtime.js')
+const { instantiate, osOf, deviceModelOf, positiveNumber, followNetwork, goGlobal, errorText, resourcePackages, primarySplitImports, initSplitChunks, TextEncoder, TextDecoder } = require('./runtime.js')
 const signin = require('./signin.js')
 const hostAPIs = require('./host.js')
 const { updateManager } = require('./updates.js')
@@ -221,10 +221,16 @@ function gameDevice(api, network) {
   const dev = api.getDeviceInfo ? api.getDeviceInfo() : api.getSystemInfoSync()
   const width = win.windowWidth || win.screenWidth
   const height = win.windowHeight || win.screenHeight
+  const screenWidth = positiveNumber(win.screenWidth) || positiveNumber(width)
+  const screenHeight = positiveNumber(win.screenHeight) || positiveNumber(height)
+  const refreshRate = positiveNumber(win.refreshRate) || positiveNumber(dev.refreshRate)
   const safe = win.safeArea || { top: 0, left: 0, right: width, bottom: height }
   const snapshot = {
     width,
     height,
+    screenWidth,
+    screenHeight,
+    refreshRate,
     pixelRatio: win.pixelRatio || 2,
     dark: base.theme === 'dark',
     fontScale: base.fontSizeScaleFactor || 1,

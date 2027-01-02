@@ -197,6 +197,17 @@ func (s *surface) size() driver.Size {
 func (s *surface) environment() driver.Environment {
 	d := s.device()
 	num := func(name string) driver.Points { return driver.Points(d.Get(name).Float()) }
+	posFloat := func(name string) float64 {
+		v := d.Get(name)
+		if v.Type() != js.TypeNumber {
+			return 0
+		}
+		f := v.Float()
+		if math.IsNaN(f) || math.IsInf(f, 0) || f <= 0 {
+			return 0
+		}
+		return f
+	}
 	var model string
 	if m := d.Get("deviceModel"); m.Type() == js.TypeString {
 		model = m.String()
@@ -232,6 +243,11 @@ func (s *surface) environment() driver.Environment {
 		Dark:         d.Get("dark").Truthy(),
 		PixelRatio:   float32(d.Get("pixelRatio").Float()),
 		FontScale:    float32(d.Get("fontScale").Float()),
+		ScreenWidth:  driver.Points(posFloat("screenWidth")),
+		ScreenHeight: driver.Points(posFloat("screenHeight")),
+		WindowWidth:  driver.Points(posFloat("width")),
+		WindowHeight: driver.Points(posFloat("height")),
+		RefreshRate:  posFloat("refreshRate"),
 		Language:     d.Get("language").String(),
 		OS:           d.Get("os").String(),
 		OSVersion:    d.Get("osVersion").String(),

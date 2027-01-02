@@ -207,7 +207,7 @@ func runHost() {
 
 func hostSize(w, h, scale, top, left, bottom, right float64, flags uint32) {
 	size := driver.Size{Width: driver.Points(w), Height: driver.Points(h)}
-	env := s.environment(scale, driver.Edges{Top: driver.Points(top), Left: driver.Points(left),
+	env := s.environment(size, scale, driver.Edges{Top: driver.Points(top), Left: driver.Points(left),
 		Bottom: driver.Points(bottom), Right: driver.Points(right)}, flags)
 	if !s.started {
 		s.size, s.env = size, env
@@ -261,10 +261,10 @@ func (s *surface) start(test *testOpen) {
 }
 
 // environment is what the host told of the surface, with the system's.
-func (s *surface) environment(scale float64, safe driver.Edges, flags uint32) driver.Environment {
+func (s *surface) environment(size driver.Size, scale float64, safe driver.Edges, flags uint32) driver.Environment {
 	locale, rtl := apple.Locale()
 	thermal, lowPower := apple.ProcessPower()
-	env := buildEnvironment(scale, safe, flags, locale, rtl, apple.LocaleSettings(), osVersion(), s.env.Lifecycle)
+	env := buildEnvironment(size, scale, watchScreen(), safe, flags, locale, rtl, apple.LocaleSettings(), osVersion(), s.env.Lifecycle)
 	env.DeviceModel = apple.ModelIdentifier()
 	env.HardwareConcurrency = runtime.NumCPU()
 	env.DeviceMemoryGB = apple.PhysicalMemoryGB()
@@ -281,6 +281,34 @@ func (s *surface) environment(scale float64, safe driver.Edges, flags uint32) dr
 	env.Speak = apple.SpeakAvailable()
 	env.CanRenderDrawings = true
 	return env
+}
+
+// watchScreen reads the public WKInterfaceDevice screenBounds and screenScale
+// properties. watchOS exposes no public API for display refresh rate.
+func watchScreen() watchDisplay {
+	class := apple.Class("WKInterfaceDevice")
+	if class == 0 {
+		return watchDisplay{}
+	}
+	device := objc.ID(class).Send(objc.RegisterName("currentDevice"))
+	if device == 0 {
+		return watchDisplay{}
+	}
+	var out watchDisplay
+	responds := objc.RegisterName("respondsToSelector:")
+	boundsSel := objc.RegisterName("screenBounds")
+	if objc.Send[bool](device, responds, boundsSel) {
+		rect := objc.Send[apple.CGRect](device, boundsSel)
+		out.Bounds = driver.Bounds{
+			Origin: driver.Point{X: driver.Points(rect.Origin.X), Y: driver.Points(rect.Origin.Y)},
+			Size:   driver.Size{Width: driver.Points(rect.Size.Width), Height: driver.Points(rect.Size.Height)},
+		}
+	}
+	scaleSel := objc.RegisterName("screenScale")
+	if objc.Send[bool](device, responds, scaleSel) {
+		out.Scale = objc.Send[float64](device, scaleSel)
+	}
+	return out
 }
 
 // osVersion is the system's.
