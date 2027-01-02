@@ -4,6 +4,7 @@ package ios_test
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -559,5 +560,196 @@ func TestInputKeptEmptyDoesNotLoseTypedCharacters(t *testing.T) {
 		if gotText := strings.ToLower(strings.Join(texts, "")); gotText != "hello" {
 			t.Errorf("try %d: OnChange concatenated %q (%v), want %q", i, gotText, events, "hello")
 		}
+	}
+}
+
+// TestInputReportsCompositionClauses verifies that both single-line UITextField
+// and multiline UITextView report IME Composition.Clauses from
+// setAttributedMarkedText:selectedRange: (underline styles, colors, segments,
+// multi-byte CJK/emoji UTF-16 ranges, and attribute-only updates) as well as
+// the marked text's selected range when no explicit clause attributes are set,
+// and clear them cleanly when marked text ends.
+func TestInputReportsCompositionClauses(t *testing.T) {
+	const (
+		wait                   = 5 * time.Second
+		nsUnderlineStyleSingle = 0x01
+		nsUnderlineStyleThick  = 0x02
+		nsUnderlineStyleDouble = 0x09
+		nsUnderlinePatternDot  = 0x0100
+	)
+	for _, mode := range []struct {
+		name      string
+		multiline bool
+	}{
+		{"single-line", false},
+		{"multiline", true},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			var (
+				mu    sync.Mutex
+				comps []core.Composition
+			)
+			lastComp := func() (core.Composition, bool) {
+				mu.Lock()
+				defer mu.Unlock()
+				if len(comps) == 0 {
+					return core.Composition{}, false
+				}
+				return comps[len(comps)-1], true
+			}
+			clearComps := func() {
+				mu.Lock()
+				comps = nil
+				mu.Unlock()
+			}
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+					core.Input{
+						TestID:       "ed",
+						Multiline:    mode.multiline,
+						DefaultValue: "ab",
+						Style:        core.Style{Width: core.Pt(280), Height: core.Pt(100)},
+						OnCompositionChange: func(c core.Composition) {
+							mu.Lock()
+							comps = append(comps, c)
+							mu.Unlock()
+						},
+					},
+				}}
+			})
+			app.WaitFor("id:ed", wait)
+			app.Focus("id:ed")
+			if !ios.InputSelectRangeForTest("ed", 2, 2) {
+				t.Fatal("input did not mount")
+			}
+
+			red := driver.Color(0xff0000ff)
+			bg := driver.Color(0x3366cc40)
+
+			// 1. Attributed marked text with thick active clause + thin inactive clause.
+			clearComps()
+			if !ios.InputSetAttributedMarkedTextForTest("ed", "zhongwen", []ios.InputMarkedClauseSpec{
+				{Location: 0, Length: 5, UnderlineStyle: nsUnderlineStyleThick, HasUnderline: true, Segment: 0, HasSegment: true, LineColor: red},
+				{Location: 5, Length: 3, UnderlineStyle: nsUnderlineStyleSingle | nsUnderlinePatternDot, HasUnderline: true, Segment: 1, HasSegment: true, Background: bg},
+			}, 8, 0) {
+				t.Fatal("setAttributedMarkedText failed")
+			}
+			want1 := []core.CompositionClause{
+				{Range: core.TextRange{Start: 0, End: 5}, Underline: core.CompositionUnderlineSolid, Thick: true, LineColor: red},
+				{Range: core.TextRange{Start: 5, End: 8}, Underline: core.CompositionUnderlineDotted, Background: bg},
+			}
+			app.WaitUntil(wait, func() bool {
+				c, ok := lastComp()
+				return ok && c.Composing && c.Text == "zhongwen" && c.HasSelection && c.Selection == (core.TextRange{Start: 8, End: 8}) && slices.Equal(c.Clauses, want1)
+			})
+
+			// 2. Attribute-only update on the same text and caret position must report updated clauses.
+			clearComps()
+			if !ios.InputSetAttributedMarkedTextForTest("ed", "zhongwen", []ios.InputMarkedClauseSpec{
+				{Location: 0, Length: 5, UnderlineStyle: nsUnderlineStyleSingle, HasUnderline: true, Segment: 0, HasSegment: true},
+				{Location: 5, Length: 3, UnderlineStyle: nsUnderlineStyleDouble, HasUnderline: true, Segment: 1, HasSegment: true, LineColor: red},
+			}, 8, 0) {
+				t.Fatal("attribute-only setAttributedMarkedText failed")
+			}
+			want2 := []core.CompositionClause{
+				{Range: core.TextRange{Start: 0, End: 5}, Underline: core.CompositionUnderlineSolid},
+				{Range: core.TextRange{Start: 5, End: 8}, Underline: core.CompositionUnderlineSolid, Thick: true, LineColor: red},
+			}
+			app.WaitUntil(wait, func() bool {
+				c, ok := lastComp()
+				return ok && c.Composing && c.Text == "zhongwen" && slices.Equal(c.Clauses, want2)
+			})
+
+			// 3. Multi-byte CJK + emoji surrogate pair UTF-16 clause ranges ("漢😀字" = 4 UTF-16 units).
+			clearComps()
+			if !ios.InputSetAttributedMarkedTextForTest("ed", "漢😀字", []ios.InputMarkedClauseSpec{
+				{Location: 0, Length: 3, UnderlineStyle: nsUnderlineStyleThick, HasUnderline: true},
+				{Location: 3, Length: 1, UnderlineStyle: nsUnderlineStyleSingle, HasUnderline: true},
+			}, 3, 0) {
+				t.Fatal("CJK+emoji setAttributedMarkedText failed")
+			}
+			wantEmoji := []core.CompositionClause{
+				{Range: core.TextRange{Start: 0, End: 3}, Underline: core.CompositionUnderlineSolid, Thick: true},
+				{Range: core.TextRange{Start: 3, End: 4}, Underline: core.CompositionUnderlineSolid},
+			}
+			app.WaitUntil(wait, func() bool {
+				c, ok := lastComp()
+				return ok && c.Composing && c.Text == "漢😀字" && c.HasSelection && c.Selection == (core.TextRange{Start: 3, End: 3}) && slices.Equal(c.Clauses, wantEmoji)
+			})
+
+			// 4. Plain setMarkedText:selectedRange: with a non-empty selected range derives thick+thin clauses.
+			clearComps()
+			if !ios.InputSetMarkedTextForTest("ed", "にほんご", 0, 2) {
+				t.Fatal("setMarkedText with selected range failed")
+			}
+			wantSel1 := []core.CompositionClause{
+				{Range: core.TextRange{Start: 0, End: 2}, Underline: core.CompositionUnderlineSolid, Thick: true},
+				{Range: core.TextRange{Start: 2, End: 4}, Underline: core.CompositionUnderlineSolid},
+			}
+			app.WaitUntil(wait, func() bool {
+				c, ok := lastComp()
+				return ok && c.Composing && c.Text == "にほんご" && c.HasSelection && c.Selection == (core.TextRange{Start: 0, End: 2}) && slices.Equal(c.Clauses, wantSel1)
+			})
+
+			// 5. Moving selectedTextRange inside marked text updates the fallback clauses.
+			clearComps()
+			if !ios.InputSelectRangeForTest("ed", 2+2, 2+4) {
+				t.Fatal("selectRange inside marked text failed")
+			}
+			wantSel2 := []core.CompositionClause{
+				{Range: core.TextRange{Start: 0, End: 2}, Underline: core.CompositionUnderlineSolid},
+				{Range: core.TextRange{Start: 2, End: 4}, Underline: core.CompositionUnderlineSolid, Thick: true},
+			}
+			app.WaitUntil(wait, func() bool {
+				c, ok := lastComp()
+				return ok && c.Composing && c.Text == "にほんご" && c.HasSelection && c.Selection == (core.TextRange{Start: 2, End: 4}) && slices.Equal(c.Clauses, wantSel2)
+			})
+
+			// 6. Plain setMarkedText:selectedRange: with a collapsed caret reports no synthetic clauses.
+			clearComps()
+			if !ios.InputSetMarkedTextForTest("ed", "にほんご", 4, 0) {
+				t.Fatal("setMarkedText with collapsed caret failed")
+			}
+			app.WaitUntil(wait, func() bool {
+				c, ok := lastComp()
+				return ok && c.Composing && c.Text == "にほんご" && c.HasSelection && c.Selection == (core.TextRange{Start: 4, End: 4}) && len(c.Clauses) == 0
+			})
+
+			// 7. unmarkText ends composition, clears clauses and selection, and keeps text.
+			clearComps()
+			if !ios.InputUnmarkTextForTest("ed") {
+				t.Fatal("unmarkText failed")
+			}
+			app.WaitUntil(wait, func() bool {
+				c, ok := lastComp()
+				return ok && !c.Composing && c.Text == "" && !c.HasSelection && len(c.Clauses) == 0
+			})
+			if text, ok := ios.InputTextForTest("ed"); !ok || text != "abにほんご" {
+				t.Fatalf("after unmarkText: text = %q (mounted %v), want %q", text, ok, "abにほんご")
+			}
+
+			// 8. Clearing marked text via empty setMarkedText ends composition, clears clauses, and removes unmarked text.
+			clearComps()
+			if !ios.InputSetAttributedMarkedTextForTest("ed", "かんじ", []ios.InputMarkedClauseSpec{
+				{Location: 0, Length: 3, UnderlineStyle: nsUnderlineStyleThick, HasUnderline: true},
+			}, 3, 0) {
+				t.Fatal("second setAttributedMarkedText failed")
+			}
+			app.WaitUntil(wait, func() bool {
+				c, ok := lastComp()
+				return ok && c.Composing && c.Text == "かんじ" && len(c.Clauses) == 1 && c.Clauses[0].Thick
+			})
+			clearComps()
+			if !ios.InputSetMarkedTextForTest("ed", "", 0, 0) {
+				t.Fatal("clearing setMarkedText failed")
+			}
+			app.WaitUntil(wait, func() bool {
+				c, ok := lastComp()
+				return ok && !c.Composing && c.Text == "" && !c.HasSelection && len(c.Clauses) == 0
+			})
+			if text, ok := ios.InputTextForTest("ed"); !ok || text != "abにほんご" {
+				t.Fatalf("after clearing marked text: text = %q (mounted %v), want %q", text, ok, "abにほんご")
+			}
+		})
 	}
 }
