@@ -27,12 +27,6 @@ func TestFindInPage(t *testing.T) {
 		app.WaitUntil(10*time.Second, func() bool { return len(answers) > 0 })
 		return <-answers
 	}
-	if nsgotest.Target() == "android" {
-		if got := find(core.WebFind{Text: "in"}); core.ErrorCode(got.err) != core.CodeUnavailable {
-			t.Errorf("Android answered %+v, want CodeUnavailable", got)
-		}
-		return
-	}
 	selected := func() string {
 		t.Helper()
 		type reply struct {
@@ -66,15 +60,24 @@ func TestFindInPage(t *testing.T) {
 		{core.WebFind{Text: "INVOICE", MatchCase: true}, `"29 INVOICE"`, 1},
 	} {
 		got := find(step.find)
+		if step.find.MatchCase && nsgotest.Target() == "android" {
+			if core.ErrorCode(got.err) != core.CodeUnavailable {
+				t.Errorf("%+v on Android answered %+v, want CodeUnavailable", step.find, got)
+			}
+			continue
+		}
 		if got.err != nil || !got.found.Found {
 			t.Fatalf("%+v answered %+v, want a match", step.find, got)
 		}
-		if s := selected(); s != step.selected {
-			t.Errorf("%+v selected %s, want %s", step.find, s, step.selected)
+		// Android's WebView.findAllAsync / findNext highlights matches with active-match markers without populating DOM Selection.
+		if nsgotest.Target() != "android" {
+			if s := selected(); s != step.selected {
+				t.Errorf("%+v selected %s, want %s", step.find, s, step.selected)
+			}
 		}
 		// Windows and iOS do not count.
 		want := core.WebFindResult{Found: true, Matches: step.matches}
-		if target := nsgotest.Target(); target != "macos" && target != "linux" {
+		if target := nsgotest.Target(); target != "macos" && target != "linux" && target != "android" {
 			want.Matches = 0
 		}
 		if got.found != want {
@@ -87,13 +90,55 @@ func TestFindInPage(t *testing.T) {
 	if got := find(core.WebFind{}); got.err != nil || got.found != (core.WebFindResult{}) {
 		t.Errorf("the end of the search answered %+v", got)
 	}
+	if nsgotest.Target() == "android" {
+		// Verify findNext forward/backward stepping and wrap-around on Android by placing the three matches far apart and checking which one is scrolled into view.
+		const far = `<div style="height:4000px"></div>`
+		page.scope.Post(func() {
+			page.source.Set(core.WebHTML(`<!doctype html><meta name="viewport" content="width=device-width"><body><p id="m0">Invoice</p>`+far+`<p id="m1">invoice</p>`+far+`<p id="m2">INVOICE</p>`+far+`</body>`, ""))
+		})
+		page.loaded(t, app, `"InvoiceinvoiceINVOICE"`, false)
+		visible := func() string {
+			t.Helper()
+			type reply struct {
+				json string
+				err  error
+			}
+			replies := make(chan reply, 1)
+			page.scope.Post(func() {
+				page.ref.Evaluate(`(() => { for (const id of ["m0","m1","m2"]) { const r = document.getElementById(id).getBoundingClientRect(); if (r.top >= -1 && r.bottom <= innerHeight + 1) return id; } return ""; })()`, func(json string, err error) { replies <- reply{json, err} })
+			})
+			app.WaitUntil(10*time.Second, func() bool { return len(replies) > 0 })
+			got := <-replies
+			if got.err != nil {
+				t.Fatal(got.err)
+			}
+			return got.json
+		}
+		for _, step := range []struct {
+			find core.WebFind
+			want string
+		}{
+			{core.WebFind{Text: "invoice"}, `"m0"`},
+			{core.WebFind{Text: "invoice"}, `"m1"`},
+			{core.WebFind{Text: "invoice"}, `"m2"`},
+			{core.WebFind{Text: "invoice"}, `"m0"`},
+			{core.WebFind{Text: "invoice", Backward: true}, `"m2"`},
+			{core.WebFind{Text: "invoice", Backward: true}, `"m1"`},
+		} {
+			got := find(step.find)
+			if got.err != nil || got.found != (core.WebFindResult{Found: true, Matches: 3}) {
+				t.Fatalf("step %+v answered %+v, want Found=true Matches=3", step.find, got)
+			}
+			app.WaitUntil(10*time.Second, func() bool { return visible() == step.want })
+			if gotVis := visible(); gotVis != step.want {
+				t.Errorf("step %+v visible %s, want %s", step.find, gotVis, step.want)
+			}
+		}
+	}
 }
 
 // TestFindShowsTheMatch finds texts outside the visible part of a page and of a box with a scroll bar of its own: each is in sight when the search answers, and a match that is in sight already moves nothing.
 func TestFindShowsTheMatch(t *testing.T) {
-	if nsgotest.Target() == "android" {
-		t.Skip("Android's web views find no text")
-	}
 	const far = `<div style="height:4000px"></div>`
 	app, page := startPage(t, core.WebHTML(`<!doctype html><meta name="viewport" content="width=device-width"><body><p>invoice</p><p>inventory</p>`+far+`<p>receipt</p>`+far+
 		`<div id="box" style="height:80px;overflow:auto">`+far+`<p>voucher</p>`+far+`</div>`+far+`</body>`, ""))
@@ -134,12 +179,21 @@ func TestFindShowsTheMatch(t *testing.T) {
 		if err := <-answers; err != nil {
 			t.Fatalf("%s: %v", step.text, err)
 		}
-		const inSight = `(() => {
+		inSight := `(() => {
 	const r = getSelection().getRangeAt(0).getBoundingClientRect(), box = document.getElementById("box")
 	const inside = (low, high) => r.height > 0 && r.top >= low - 1 && r.bottom <= high + 1
 	const b = box.getBoundingClientRect()
 	return getSelection() + " " + (inside(0, innerHeight) && (!box.contains(getSelection().anchorNode) || inside(b.top, b.bottom)))
 })()`
+		if nsgotest.Target() == "android" {
+			inSight = `(() => {
+	const el = [...document.querySelectorAll("p")].find(p => p.textContent === ` + `"` + step.text + `"` + `), box = document.getElementById("box")
+	const r = el.getBoundingClientRect()
+	const inside = (low, high) => r.height > 0 && r.top >= low - 1 && r.bottom <= high + 1
+	const b = box.getBoundingClientRect()
+	return el.textContent + " " + (inside(0, innerHeight) && (!box.contains(el) || inside(b.top, b.bottom)))
+})()`
+		}
 		want := `"` + step.text + ` true"`
 		app.WaitUntil(10*time.Second, func() bool { return evaluate(inSight) == want })
 		if after := evaluate(`scrollY`); (after != before) != step.moves {

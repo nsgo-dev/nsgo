@@ -40,8 +40,12 @@ import {
   WebHeaderPair,
   WebConfigOp,
   WebLoadOp,
+  WebFindOp,
   parseWebConfigOp,
   parseWebLoadOp,
+  parseWebFindOp,
+  webFindAction,
+  clampWebFindMatches,
   resolveWebUserAgent,
   webHooksKey,
   webReloadKey,
@@ -3836,6 +3840,20 @@ interface WebPendingLoad {
   isHTML: boolean;
 }
 
+class WebFindPending {
+  count: number;
+  text: string;
+  backward: boolean;
+  usedNext: boolean = false;
+  steppedBack: boolean = false;
+
+  constructor(count: number, text: string, backward: boolean) {
+    this.count = count;
+    this.text = text;
+    this.backward = backward;
+  }
+}
+
 interface WebDownloadPayload {
   state: number;
   id: string;
@@ -3882,6 +3900,10 @@ class WebViewState {
   pendingAppLoad: WebPendingLoad | undefined = undefined;
   allowAppHistory: boolean = false;
   pendingMedia: WebPendingMedia[] = [];
+  findQuery: string = '';
+  findMatches: number = 0;
+  activeFind: WebFindPending | undefined = undefined;
+  findQueue: WebFindPending[] = [];
   activeDownloads: Map<string, webview.WebDownloadItem> = new Map();
   downloadMeta: Map<string, WebDownloadMeta> = new Map();
   proxy: WebMessageProxy;
@@ -4163,6 +4185,7 @@ class WebViewState {
       return;
     }
     this.retireMedia();
+    this.resetFindOnNavigation();
     this.loadedHTMLNoBase = html !== '' && baseURL === '';
     try {
       if (html !== '') {
@@ -4226,6 +4249,11 @@ class WebViewState {
             updateLeaf();
           }
           this.loadSource(v, loadSrc, loadHTML, loadBase);
+        } else if (item.cmd === 12) {
+          const req = parseWebFindOp(item.value);
+          if (req !== undefined) {
+            this.enqueueFind(new WebFindPending(req.count, req.text ?? '', req.backward ?? false));
+          }
         }
       } catch (e) {
         console.error('NSGO harmony: web command ' + item.cmd + ': ' + e);
@@ -4233,9 +4261,124 @@ class WebViewState {
     }
   }
 
+  enqueueFind(req: WebFindPending): void {
+    if (this.closed) {
+      return;
+    }
+    this.findQueue.push(req);
+    if (this.activeFind === undefined) {
+      this.startNextFind();
+    }
+  }
+
+  private startNextFind(): void {
+    while (this.activeFind === undefined && this.findQueue.length > 0 && !this.closed && this.attached) {
+      const req = this.findQueue.shift();
+      if (req === undefined) {
+        return;
+      }
+      const action = webFindAction(req.text, this.findQuery, this.findMatches);
+      if (action === 'clear') {
+        this.findQuery = '';
+        this.findMatches = 0;
+        try {
+          this.controller.clearMatches();
+        } catch (_e) {
+        }
+        const host = this.currentHost();
+        if (host !== undefined) {
+          host.send('webfind', req.count, 0, 0, '');
+        }
+        continue;
+      }
+      if (action === 'next') {
+        req.usedNext = true;
+        this.activeFind = req;
+        try {
+          this.controller.searchNext(!req.backward);
+          return;
+        } catch (e) {
+          this.activeFind = undefined;
+          const host = this.currentHost();
+          if (host !== undefined) {
+            host.send('webfind', req.count, 0, 0, '' + e);
+          }
+          continue;
+        }
+      }
+      // Clear any prior active match so a new query starts a fresh session and scrolls cleanly even across nested scroll containers.
+      if (this.findQuery !== '') {
+        try {
+          this.controller.clearMatches();
+        } catch (_e) {
+        }
+      }
+      this.findQuery = req.text;
+      this.findMatches = 0;
+      this.activeFind = req;
+      try {
+        this.controller.searchAllAsync(req.text);
+        return;
+      } catch (e) {
+        this.activeFind = undefined;
+        this.findQuery = '';
+        const host = this.currentHost();
+        if (host !== undefined) {
+          host.send('webfind', req.count, 0, 0, '' + e);
+        }
+      }
+    }
+  }
+
+  handleSearchResult(e: OnSearchResultReceiveEvent): void {
+    if (this.closed || this.activeFind === undefined || !e.isDoneCounting) {
+      return;
+    }
+    const matches = clampWebFindMatches(e.numberOfMatches);
+    const found = matches > 0;
+    if (this.activeFind.backward && !this.activeFind.usedNext && !this.activeFind.steppedBack && matches > 1) {
+      this.activeFind.steppedBack = true;
+      this.findMatches = matches;
+      try {
+        this.controller.searchNext(false);
+        return;
+      } catch (_e) {
+      }
+    }
+    this.findMatches = matches;
+    if (!found) {
+      this.findQuery = '';
+    }
+    const done = this.activeFind;
+    this.activeFind = undefined;
+    const host = this.currentHost();
+    if (host !== undefined) {
+      host.send('webfind', done.count, found ? 1 : 0, matches, '');
+    }
+    this.startNextFind();
+  }
+
+  resetFindOnNavigation(): void {
+    this.findQuery = '';
+    this.findMatches = 0;
+    const stale = this.activeFind;
+    this.activeFind = undefined;
+    if (stale !== undefined) {
+      const host = this.currentHost();
+      if (host !== undefined) {
+        host.send('webfind', stale.count, 0, 0, '');
+      }
+      this.startNextFind();
+    }
+  }
+
   close(): void {
     this.closed = true;
     this.retireMedia();
+    this.findQuery = '';
+    this.findMatches = 0;
+    this.activeFind = undefined;
+    this.findQueue = [];
     this.activeDownloads.forEach((item: webview.WebDownloadItem) => {
       try {
         item.cancel();
@@ -4370,6 +4513,7 @@ struct WebView {
             return;
           }
           st.retireMedia();
+          st.resetFindOnNavigation();
           st.loading = true;
           const url = normalizeReportedWebURL(e.url, st.loadedHTMLNoBase);
           st.currentURL = url;
@@ -4443,6 +4587,9 @@ struct WebView {
             return;
           }
           st.handlePermission(this.v, host, e.request);
+        })
+        .onSearchResultReceive((e: OnSearchResultReceiveEvent) => {
+          this.state?.handleSearchResult(e);
         })
     }
   }

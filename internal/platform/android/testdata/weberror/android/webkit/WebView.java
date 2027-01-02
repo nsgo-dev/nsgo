@@ -26,8 +26,14 @@ public class WebView extends ViewGroup {
     public String lastEvaluatedScript = "";
     public ValueCallback<String> lastEvaluatedCallback;
     public DownloadListener downloads;
+    public FindListener findListener;
+    public final java.util.List<String> findCalls = new java.util.ArrayList<>();
     public boolean stopLoadingCalled;
     public WebViewClient clientAtStopLoading;
+
+    public interface FindListener {
+        void onFindResultReceived(int activeMatchOrdinal, int numberOfMatches, boolean isDoneCounting);
+    }
 
     public static boolean debugging;
 
@@ -78,6 +84,22 @@ public class WebView extends ViewGroup {
 
     public void setDownloadListener(DownloadListener listener) {
         downloads = listener;
+    }
+
+    public void setFindListener(FindListener listener) {
+        findListener = listener;
+    }
+
+    public void findAllAsync(String find) {
+        findCalls.add("all:" + find);
+    }
+
+    public void findNext(boolean forward) {
+        findCalls.add(forward ? "next:forward" : "next:backward");
+    }
+
+    public void clearMatches() {
+        findCalls.add("clear");
     }
 
     public void evaluateJavascript(String script, ValueCallback<String> resultCallback) {

@@ -1006,7 +1006,7 @@ func (r *Ref) Snapshot(opts WebSnapshot, done func(data []byte, err error)) {
 
 // Find selects a match of find.Text in the web view's page, scrolls it into sight and calls done, when it is not nil, on the engine's goroutine with what it found: the match after the page's selection, or the one before it with find.Backward, going on at the other end of the page past the last one. A search whose Text grows stays at its match while that still fits. A Find with no Text ends the search, taking away the marks the engine put on the page and leaving the match selected. Find moves no focus, so the field the user types the search into keeps it: focus the web view through its Ref to go on in the page.
 //
-// It answers once: with CodeUnavailable where the web view cannot find text (the web, Android, HarmonyOS, mini programs, tvOS, watchOS and terminals), and with ErrWebViewClosed or ErrWebProcessGone when the view closes or its process ends first.
+// It answers once: with CodeUnavailable where the web view cannot find text (the web, mini programs, tvOS, watchOS and terminals) or cannot match case (Android and HarmonyOS with find.MatchCase), and with ErrWebViewClosed or ErrWebProcessGone when the view closes or its process ends first.
 func (r *Ref) Find(find WebFind, done func(WebFindResult, error)) {
 	if done == nil {
 		done = func(WebFindResult, error) {}
@@ -1033,7 +1033,7 @@ func (r *Ref) Find(find WebFind, done func(WebFindResult, error)) {
 			done(found, nil)
 		case err != nil:
 			done(WebFindResult{}, err)
-		case ev.Text == driver.NoWebFind:
+		case ev.Text == driver.NoWebFind || ev.Text == driver.NoWebFindCase:
 			done(WebFindResult{}, Unavailable(ev.Text))
 		default:
 			done(WebFindResult{}, errors.New(ev.Text))

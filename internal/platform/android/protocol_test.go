@@ -289,6 +289,8 @@ func TestWebCommandsMatchJava(t *testing.T) {
 		"WEB_RELOAD": driver.WebReload, "WEB_GO_BACK": driver.WebGoBack, "WEB_GO_FORWARD": driver.WebGoForward,
 		"WEB_STOP_LOADING": driver.WebStopLoading, "WEB_POST_MESSAGE": driver.WebPostMessage,
 		"WEB_INJECT_JAVASCRIPT": driver.WebInjectJavaScript, "WEB_LOAD": driver.WebLoad,
+		"WEB_SNAPSHOT": driver.WebSnapshotPage, "WEB_DECIDE_DOWNLOAD": driver.WebDecideDownload,
+		"WEB_FIND": driver.WebFindText,
 	} {
 		if got, ok := values[name]; !ok || got != int(want) {
 			t.Errorf("Protocol.java's %s is %d (found %v), the driver's %d", name, got, ok, want)

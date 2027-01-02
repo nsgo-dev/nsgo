@@ -41,6 +41,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.ArrayDeque;
 import java.util.Locale;
 import java.util.HashMap;
 import java.util.Map;
@@ -214,6 +215,31 @@ final class WebNode {
     private boolean opensWindows;
     /** The WebView standing in for a window the page asked for, until it tells its URL; null otherwise. It never shows. UI thread. */
     private WebView popup;
+    /** Receives the outcome of a WEB_FIND command: whether a match was found, how many matches the page has, and an error string ("" on success). UI thread. */
+    interface FindAnswer {
+        void answer(boolean found, int matches, String error);
+    }
+
+    private static final class FindRequest {
+        final String text;
+        final boolean backward;
+        final FindAnswer answer;
+        boolean usedNext;
+        boolean steppedBack;
+
+        FindRequest(String text, boolean backward, FindAnswer answer) {
+            this.text = text;
+            this.backward = backward;
+            this.answer = answer;
+        }
+    }
+
+    /** Active in-page search state: last query searched, its match count, the request waiting for FindListener, and queued requests. UI thread. */
+    private String findQuery = "";
+    private int findMatches;
+    private FindRequest activeFind;
+    private final ArrayDeque<FindRequest> findQueue = new ArrayDeque<>();
+
     /** What the last navigation state change said, so a change of the title or of the page's history reports only what it changed. UI thread. */
     private Navigation told = new Navigation("", "", false, false, false);
 
@@ -309,6 +335,8 @@ final class WebNode {
         view.setWebChromeClient(media);
         view.getSettings().setSupportMultipleWindows(opensWindows);
         view.setDownloadListener(this::download);
+        view.setFindListener((activeMatchOrdinal, numberOfMatches, isDoneCounting) ->
+                onFindResult(view, activeMatchOrdinal, numberOfMatches, isDoneCounting));
         view.setOnTouchListener((v, e) -> {
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 // The page scrolls itself: keep enclosing scroll views out.
@@ -361,6 +389,7 @@ final class WebNode {
             waiting.answer(null, "", "", "The page's renderer process is gone.");
         }
         blobs.clear();
+        clearFindState();
         media.leave();
         ViewGroup parent = dead.getParent() instanceof ViewGroup ? (ViewGroup) dead.getParent() : null;
         if (parent != null) {
@@ -375,6 +404,7 @@ final class WebNode {
         dead.setWebViewClient(new WebViewClient());
         dead.setWebChromeClient(null);
         dead.setDownloadListener(null);
+        dead.setFindListener(null);
         dead.setOnTouchListener(null);
         dead.removeJavascriptInterface(INTERFACE);
         dead.removeJavascriptInterface(BLOBS);
@@ -595,6 +625,7 @@ final class WebNode {
         public void onPageStarted(WebView web, String url, Bitmap favicon) {
             if (destroyed || web != view) return;
             terminated = false;
+            resetFindOnNavigation();
             media.leave();
             if (leave(url)) {
                 dropBlobs();
@@ -1141,6 +1172,7 @@ final class WebNode {
         pendingHtmlPage = null;
         pendingInjectedBefore = false;
         pendingDownloadNames = false;
+        resetFindOnNavigation();
         media.leave();
         // Apps load their own files; pages from elsewhere may not.
         WebSettings settings = view.getSettings();
@@ -1259,6 +1291,81 @@ final class WebNode {
                 break;
             default:
         }
+    }
+
+    /** Finds text in the page through WebView.findAllAsync / findNext / clearMatches and reports the final count from FindListener. */
+    void find(String text, boolean backward, FindAnswer answer) {
+        if (destroyed || answer == null) return;
+        if (view == null) {
+            answer.answer(false, 0, missing);
+            return;
+        }
+        findQueue.add(new FindRequest(text != null ? text : "", backward, answer));
+        if (activeFind == null) startNextFind();
+    }
+
+    private void startNextFind() {
+        while (activeFind == null && !findQueue.isEmpty() && !destroyed && view != null) {
+            FindRequest req = findQueue.poll();
+            if (req.text.isEmpty()) {
+                findQuery = "";
+                findMatches = 0;
+                view.clearMatches();
+                req.answer.answer(false, 0, "");
+                continue;
+            }
+            if (req.text.equals(findQuery) && findMatches > 0) {
+                req.usedNext = true;
+                activeFind = req;
+                view.findNext(!req.backward);
+                return;
+            }
+            // Clear any prior active match so a new query starts a fresh session and scrolls cleanly even across nested scroll containers.
+            if (!findQuery.isEmpty()) {
+                view.clearMatches();
+            }
+            findQuery = req.text;
+            findMatches = 0;
+            activeFind = req;
+            view.findAllAsync(req.text);
+            return;
+        }
+    }
+
+    private void onFindResult(WebView web, int activeMatchOrdinal, int numberOfMatches, boolean isDoneCounting) {
+        if (destroyed || web != view || activeFind == null || !isDoneCounting) return;
+        int matches = Math.max(0, Math.min(numberOfMatches, Protocol.WEB_FIND_LIMIT));
+        boolean found = matches > 0;
+        if (activeFind.backward && !activeFind.usedNext && !activeFind.steppedBack && matches > 1) {
+            activeFind.steppedBack = true;
+            findMatches = matches;
+            web.findNext(false);
+            return;
+        }
+        findMatches = matches;
+        if (!found) findQuery = "";
+        FindRequest done = activeFind;
+        activeFind = null;
+        done.answer.answer(found, matches, "");
+        if (!findQueue.isEmpty()) ui.post(this::startNextFind);
+    }
+
+    private void resetFindOnNavigation() {
+        findQuery = "";
+        findMatches = 0;
+        FindRequest stale = activeFind;
+        activeFind = null;
+        if (stale != null) {
+            stale.answer.answer(false, 0, "");
+            if (!findQueue.isEmpty()) ui.post(this::startNextFind);
+        }
+    }
+
+    private void clearFindState() {
+        findQuery = "";
+        findMatches = 0;
+        activeFind = null;
+        findQueue.clear();
     }
 
     /** Renders the page's viewport, as the WebView draws it into a bitmap of its own size, whether or not the window shows it, and encodes it away from the UI thread. The whole document needs WebView.enableSlowWholeDocumentDraw, which slows every web view in the process and must come before the first is made, so it answers Protocol.NO_WEB_SNAPSHOT. */
@@ -1410,6 +1517,7 @@ final class WebNode {
         pendingDownloadNames = false;
         blobs.clear();
         undecided.clear();
+        clearFindState();
         closePopup();
         if (view == null) return;
         // Detach clients and interfaces before stopLoading so teardown never emits
@@ -1417,6 +1525,7 @@ final class WebNode {
         view.setWebViewClient(new WebViewClient());
         view.setWebChromeClient(null);
         view.setDownloadListener(null);
+        view.setFindListener(null);
         view.setOnTouchListener(null);
         view.removeJavascriptInterface(INTERFACE);
         view.removeJavascriptInterface(BLOBS);

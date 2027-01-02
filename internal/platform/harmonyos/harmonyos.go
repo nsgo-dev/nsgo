@@ -594,6 +594,15 @@ func (s *surface) event(args []js.Value) {
 			delete(s.m.cookieFilters, count)
 		}
 		s.dispatch(decodeWebCookiesEvent(count, int(num(2)), str(4), str(5), filter, time.Now()))
+	case "webfind":
+		count := uint32(id)
+		if errText := str(4); errText != "" {
+			s.dispatch(driver.Event{Kind: driver.EventFiles, Count: count, Text: errText})
+			return
+		}
+		found := int(num(2)) != 0
+		matches := min(max(int(num(3)), 0), driver.WebFindLimit)
+		s.dispatch(driver.WebFindAnswer(count, driver.WebFindResult{Found: found, Matches: matches}, nil))
 	case "selection":
 		s.m.selectionChanged(id, driver.TextRange{Start: int(num(2)), End: int(num(3))})
 	case "alert":

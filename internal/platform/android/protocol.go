@@ -1120,6 +1120,12 @@ const capCanvasTextLanguage = 8
 // capGoogleSignIn is the eighth capability byte's bit for an embedded runtime with Credential Manager Google ID dependencies on the classpath or an NsgoGoogleSignInBridge registered that reads extGoogleSignIn (Protocol.CAP_GOOGLE_SIGN_IN). Standalone APKs and older prebuilt runtimes leave it clear so Env.CanSignInWithGoogle stays false.
 const capGoogleSignIn = 16
 
+// capWebFind is the eighth capability byte's bit for a runtime that reads WEB_FIND (its query, request count and backward flag) and answers with EVENT_FILES carrying webFindReplyMarker (Protocol.CAP_WEB_FIND). Older prebuilt runtimes leave it clear so Go answers WebFindText unavailable instead.
+const capWebFind = 32
+
+// webFindReplyMarker marks an EventFiles payload emitted by NsgoView.webFindReply as a WebFindText answer (Protocol.WEB_FIND_REPLY).
+const webFindReplyMarker = "nsgo:webfind"
+
 // readEighthCapabilities reads the eighth capability byte appended after the short date pattern; older runtimes stop earlier and read as 0.
 func readEighthCapabilities(r *reader) byte {
 	if len(r.buf) > 0 {

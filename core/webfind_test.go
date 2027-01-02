@@ -55,6 +55,12 @@ func TestWebFind(t *testing.T) {
 		t.Errorf("a platform that cannot find answered %+v, want CodeUnavailable", got)
 	}
 
+	item = find(WebFind{Text: "hi", MatchCase: true})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: item.Count, Text: driver.NoWebFindCase})
+	if got := take(); len(got) != 1 || ErrorCode(got[0].err) != CodeUnavailable || !errors.Is(got[0].err, errors.ErrUnsupported) {
+		t.Errorf("a platform that cannot match case answered %+v, want CodeUnavailable wrapping ErrUnsupported", got)
+	}
+
 	// What the web view still owes ends with its process, and with the view.
 	item = find(WebFind{Text: "a"})
 	find(WebFind{Text: "b"})

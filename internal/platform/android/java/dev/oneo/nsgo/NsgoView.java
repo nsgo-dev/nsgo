@@ -2684,8 +2684,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     | Protocol.CAP_IMAGE_FILE | Protocol.CAP_ALERT_INPUT | Protocol.CAP_ACCESSIBILITY_DOCUMENT | Protocol.CAP_SCROLL_FADING_AND_PIN);
             DynamicColors.write(getContext(), d);
             Protocol.writeString(d, first.shortDatePattern(formatLocale));
-            // The seventh capability byte's bits are all taken: an eighth follows the short date pattern. Its bits: Protocol.CAP_CLIPBOARD_WRITE_RESULT, Protocol.CAP_ACCESSIBILITY_CURRENT, Protocol.CAP_TREE_ORDER, Protocol.CAP_CANVAS_TEXT_LANGUAGE, Protocol.CAP_GOOGLE_SIGN_IN.
-            d.writeByte(Protocol.CAP_CLIPBOARD_WRITE_RESULT | Protocol.CAP_ACCESSIBILITY_CURRENT | Protocol.CAP_TREE_ORDER | Protocol.CAP_CANVAS_TEXT_LANGUAGE
+            // The seventh capability byte's bits are all taken: an eighth follows the short date pattern. Its bits: Protocol.CAP_CLIPBOARD_WRITE_RESULT, Protocol.CAP_ACCESSIBILITY_CURRENT, Protocol.CAP_TREE_ORDER, Protocol.CAP_CANVAS_TEXT_LANGUAGE, Protocol.CAP_GOOGLE_SIGN_IN, Protocol.CAP_WEB_FIND.
+            d.writeByte(Protocol.CAP_CLIPBOARD_WRITE_RESULT | Protocol.CAP_ACCESSIBILITY_CURRENT | Protocol.CAP_TREE_ORDER | Protocol.CAP_CANVAS_TEXT_LANGUAGE | Protocol.CAP_WEB_FIND
                     | ((engine != null && engine.hasGoogleSignInBridge()) || GoogleSignIn.isSdkPresent() ? Protocol.CAP_GOOGLE_SIGN_IN : 0));
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
@@ -3431,6 +3431,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }
+    }
+
+    /** Answers WEB_FIND count with whether a match was found, the match count, or error when not "". */
+    private void webFindReply(int count, boolean found, int matches, String error) {
+        event(Protocol.EVENT_FILES, 0, count, 0, 0, error != null ? error : "", 0, 0, matches, 0, 0, 0, 0, null,
+                0, 0, false, Protocol.WEB_FIND_REPLY, found);
     }
 
     void write(int kind, byte[] payload) {
@@ -6512,6 +6518,15 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     }
                 } else if (command == Protocol.WEB_DECIDE_DOWNLOAD) {
                     n.web.decideDownload(value, Protocol.readString(in));
+                } else if (command == Protocol.WEB_FIND) {
+                    int count = in.readInt();
+                    boolean backward = Protocol.flag(in.readUnsignedByte(), 0);
+                    WebNode web = n.web;
+                    if (web == null) {
+                        webFindReply(count, false, 0, "android: the view shows no web page");
+                    } else {
+                        web.find(value, backward, (found, matches, error) -> webFindReply(count, found, matches, error));
+                    }
                 } else {
                     n.web.command(command, value, null, null);
                 }

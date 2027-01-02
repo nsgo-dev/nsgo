@@ -911,6 +911,9 @@ const WebFindLimit = 1000
 // NoWebFind is how a platform that cannot find text in a web view's page reports it.
 const NoWebFind = "this platform cannot find text in a web view's page"
 
+// NoWebFindCase is how a platform whose web view search ignores case reports a case-sensitive find.
+const NoWebFindCase = "this platform cannot match case when finding text in a web view's page"
+
 // WebFindAnswer answers a WebFindText command with what it found, or with err.
 func WebFindAnswer(count uint32, found WebFindResult, err error) Event {
 	if err != nil {

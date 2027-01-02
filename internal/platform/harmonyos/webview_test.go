@@ -184,6 +184,156 @@ func TestWebCommandSerialization(t *testing.T) {
 	}
 }
 
+func TestWebFindCommandAndRouting(t *testing.T) {
+	bridge := js.Global().Get("Object").New()
+	var submitted []string
+	submit := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) > 0 {
+			submitted = append(submitted, args[0].String())
+		}
+		return nil
+	})
+	t.Cleanup(submit.Release)
+	noop := js.FuncOf(func(js.Value, []js.Value) any { return nil })
+	t.Cleanup(noop.Release)
+	bridge.Set("submit", submit)
+	bridge.Set("tick", noop)
+	s := &surface{bridge: bridge}
+	s.m = newMounter(s)
+
+	var ref core.Ref
+	ready := make(chan func(func()), 1)
+	s.engine = engine.Start(s, func(cx *core.Scope) core.Node {
+		ready <- cx.Post
+		return core.WebView{
+			Ref:    &ref,
+			Source: core.WebHTML("<p>Invoice, invoice</p>", ""),
+		}
+	}, engine.Options{Environment: driver.Environment{HasWebView: true}})
+	t.Cleanup(s.engine.Close)
+
+	var post func(func())
+	select {
+	case post = <-ready:
+	case <-time.After(2 * time.Second):
+		t.Fatal("engine did not start")
+	}
+	mounted := make(chan struct{})
+	post(func() { close(mounted) })
+	select {
+	case <-mounted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("engine did not mount")
+	}
+
+	type answer struct {
+		res core.WebFindResult
+		err error
+	}
+	answers := make(chan answer, 4)
+
+	// 1. Case-sensitive search answers CodeUnavailable immediately without emitting wcmd.
+	submitted = nil
+	post(func() {
+		ref.Find(core.WebFind{Text: "Invoice", MatchCase: true}, func(res core.WebFindResult, err error) {
+			answers <- answer{res, err}
+		})
+	})
+	select {
+	case got := <-answers:
+		if core.ErrorCode(got.err) != core.CodeUnavailable || !errors.Is(got.err, errors.ErrUnsupported) {
+			t.Fatalf("MatchCase find = %+v, want CodeUnavailable wrapping ErrUnsupported", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("MatchCase find did not answer")
+	}
+	for _, raw := range submitted {
+		var ops [][]any
+		if err := json.Unmarshal([]byte(raw), &ops); err != nil {
+			t.Fatal(err)
+		}
+		for _, op := range ops {
+			if len(op) > 0 && op[0] == "wcmd" {
+				t.Fatalf("MatchCase find emitted wcmd op %v, want none", op)
+			}
+		}
+	}
+
+	// 2. Normal find emits wcmd(WebFindText) and routes webfind reply with clamped matches.
+	submitted = nil
+	post(func() {
+		ref.Find(core.WebFind{Text: "invoice", Backward: true}, func(res core.WebFindResult, err error) {
+			answers <- answer{res, err}
+		})
+	})
+	done := make(chan struct{})
+	post(func() { close(done) })
+	<-done
+
+	var findOp harmonyWebFind
+	foundCmd := false
+	for _, raw := range submitted {
+		var ops [][]any
+		if err := json.Unmarshal([]byte(raw), &ops); err != nil {
+			t.Fatal(err)
+		}
+		for _, op := range ops {
+			if len(op) >= 4 && op[0] == "wcmd" && op[2] == float64(driver.WebFindText) {
+				if err := json.Unmarshal([]byte(op[3].(string)), &findOp); err != nil {
+					t.Fatal(err)
+				}
+				foundCmd = true
+			}
+		}
+	}
+	if !foundCmd || findOp.Text != "invoice" || !findOp.Backward || findOp.Count == 0 {
+		t.Fatalf("find wcmd = found:%v %+v", foundCmd, findOp)
+	}
+
+	// Fire host webfind reply with >WebFindLimit matches to verify clamping.
+	s.event([]js.Value{js.ValueOf("webfind"), js.ValueOf(int(findOp.Count)), js.ValueOf(1), js.ValueOf(1500), js.ValueOf("")})
+	select {
+	case got := <-answers:
+		if got.err != nil || got.res != (core.WebFindResult{Found: true, Matches: driver.WebFindLimit}) {
+			t.Fatalf("webfind reply = %+v, want Found=true Matches=%d", got, driver.WebFindLimit)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("webfind reply was not delivered")
+	}
+
+	// 3. Error reply from host propagates as an error.
+	submitted = nil
+	post(func() {
+		ref.Find(core.WebFind{Text: "again"}, func(res core.WebFindResult, err error) {
+			answers <- answer{res, err}
+		})
+	})
+	done = make(chan struct{})
+	post(func() { close(done) })
+	<-done
+	findOp = harmonyWebFind{}
+	for _, raw := range submitted {
+		var ops [][]any
+		if err := json.Unmarshal([]byte(raw), &ops); err != nil {
+			t.Fatal(err)
+		}
+		for _, op := range ops {
+			if len(op) >= 4 && op[0] == "wcmd" && op[2] == float64(driver.WebFindText) {
+				_ = json.Unmarshal([]byte(op[3].(string)), &findOp)
+			}
+		}
+	}
+	s.event([]js.Value{js.ValueOf("webfind"), js.ValueOf(int(findOp.Count)), js.ValueOf(0), js.ValueOf(0), js.ValueOf("arkweb search error")})
+	select {
+	case got := <-answers:
+		if got.err == nil || got.err.Error() != "arkweb search error" {
+			t.Fatalf("webfind error reply = %+v, want arkweb search error", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("webfind error reply was not delivered")
+	}
+}
+
 func TestWebEventRouting(t *testing.T) {
 	bridge := js.Global().Get("Object").New()
 	noop := js.FuncOf(func(js.Value, []js.Value) any { return nil })

@@ -649,6 +649,8 @@ final class Protocol {
     static final int CAP_CANVAS_TEXT_LANGUAGE = 8;
     /** The environment's eighth capability byte's bit for an embedded runtime with Credential Manager Google ID dependencies on the classpath or an NsgoGoogleSignInBridge registered (capGoogleSignIn in protocol.go). */
     static final int CAP_GOOGLE_SIGN_IN = 16;
+    /** The environment's eighth capability byte's bit for a runtime that reads WEB_FIND and answers with EVENT_FILES carrying WEB_FIND_REPLY (capWebFind in protocol.go); Go sends WEB_FIND only to a runtime that sets it. */
+    static final int CAP_WEB_FIND = 32;
     /** What follows the seventh capability byte, ending the environment: no dynamic colors, Material 3's roles in light and dark (Android 14 and later), or the five tonal palettes they come from (Android 12 and 13), as DynamicColors writes them (dynamicColors* in protocol.go). */
     static final int DYNAMIC_COLORS_NONE = 0;
     static final int DYNAMIC_COLORS_ROLES = 1;
@@ -1335,6 +1337,13 @@ final class Protocol {
     static final int WEB_SNAPSHOT = 9;
     /** Says where the download an EVENT_WEB_DOWNLOAD_START told of saves: its ID as the value, then the file's path, or "" to drop it. */
     static final int WEB_DECIDE_DOWNLOAD = 10;
+    // WebTrustCertificate (11) never reaches Android.
+    /** Finds text in the page: the text as the value, then the request's count and flags (bit 0 backward), answered with EVENT_FILES carrying WEB_FIND_REPLY. Go sends it only to a runtime that sets CAP_WEB_FIND. */
+    static final int WEB_FIND = 12;
+    /** Maximum match count WEB_FIND reports, as driver.WebFindLimit. */
+    static final int WEB_FIND_LIMIT = 1000;
+    /** Marks an EVENT_FILES event as answering WEB_FIND (index = matches, finished = found, text = error; webFindReplyMarker in protocol.go). */
+    static final String WEB_FIND_REPLY = "nsgo:webfind";
     /** How a WEB_SNAPSHOT that Android cannot render answers, as driver.NoWebSnapshot, which Go reports unavailable. */
     static final String NO_WEB_SNAPSHOT = "this platform cannot render a web view's page";
 

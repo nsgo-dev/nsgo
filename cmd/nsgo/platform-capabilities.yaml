@@ -1075,6 +1075,17 @@ symbols:
     domain: webview
     item: ItemWebCommand
     guards: [Env.HasWebView]
+  - package: core
+    symbol: Ref
+    member: Find
+    kind: method
+    domain: webview
+    item: ItemWebCommand
+    guards: [Env.HasWebView]
+    targets:
+      android: partial
+      harmonyos: partial
+      web: unsupported
 
   # --- gpu_and_shaders ---
   - package: core

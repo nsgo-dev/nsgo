@@ -52,6 +52,14 @@ type harmonyWebLoad struct {
 	BaseURL string `json:"base,omitempty"`
 }
 
+// harmonyWebFind is the JSON payload carried by wcmd for driver.WebFindText.
+// Every key must match WebFindOp in WebViewConfig.ets.
+type harmonyWebFind struct {
+	Count    uint32 `json:"count"`
+	Text     string `json:"text,omitempty"`
+	Backward bool   `json:"backward,omitempty"`
+}
+
 // harmonyWebDownload is the JSON payload reported by ArkWeb's download delegate.
 type harmonyWebDownload struct {
 	State    uint8  `json:"state"`
@@ -144,6 +152,22 @@ func encodeWebLoad(src *driver.WebSource) (string, error) {
 		Src:     s.Src,
 		HTML:    s.HTML,
 		BaseURL: s.BaseURL,
+	})
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+func encodeWebFind(count uint32, find *driver.WebFind) (string, error) {
+	var f driver.WebFind
+	if find != nil {
+		f = *find
+	}
+	data, err := json.Marshal(harmonyWebFind{
+		Count:    count,
+		Text:     f.Text,
+		Backward: f.Backward,
 	})
 	if err != nil {
 		return "", err

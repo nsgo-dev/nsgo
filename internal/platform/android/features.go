@@ -180,6 +180,15 @@ func writeWebCommand(w *writer, it *driver.MountItem) {
 		}
 		w.str(decision.ID)
 		w.str(decision.Path)
+	} else if it.WebCommand == driver.WebFindText {
+		// Only a runtime that sets capWebFind gets one; value is the search text, followed by request count and backward flag.
+		find, _ := it.Data().(*driver.WebFind)
+		if find == nil {
+			find = &driver.WebFind{}
+		}
+		w.str(find.Text)
+		w.u32(it.Count)
+		w.flags(find.Backward)
 	} else {
 		w.str(it.Value)
 	}

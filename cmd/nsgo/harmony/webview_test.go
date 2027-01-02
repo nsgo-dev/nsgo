@@ -50,6 +50,9 @@ func TestWebViewConfigLogic(t *testing.T) {
 		{"cookie batch validation never leaks value", `webcfg.validateWebCookieSetItems([{u:'https://example.test/',v:'sid=secret123; Path=/',n:'sid'}]) === '' && webcfg.validateWebCookieSetItems([{u:'javascript:bad',v:'sid=secret123',n:'sid'}]).indexOf('secret123') < 0 && webcfg.validateWebCookieSetItems([{u:'https://example.test/',v:'badvalue',n:'sid'}]).indexOf('sid') >= 0`},
 		{"cookie sameSite mapping", `webcfg.mapWebCookieSameSite(0, true) === 3 && webcfg.mapWebCookieSameSite(0, false) === 0 && webcfg.mapWebCookieSameSite(1, false) === 1 && webcfg.mapWebCookieSameSite(2, true) === 2 && webcfg.mapWebCookieSameSite(99, true) === 0`},
 		{"cookie refusal format", `webcfg.formatWebCookieRefused('SID', '17100005') === 'HarmonyOS WebCookieManager refused the cookie SID: 17100005' && webcfg.formatWebCookieRefused('', '') === 'HarmonyOS WebCookieManager refused the cookie unnamed'`},
+		{"find op parsing", `webcfg.parseWebFindOp('{"count":7,"text":"hi","backward":true}').count === 7 && webcfg.parseWebFindOp('{"count":8}').count === 8 && webcfg.parseWebFindOp('') === undefined && webcfg.parseWebFindOp('{}') === undefined && webcfg.parseWebFindOp('{bad') === undefined`},
+		{"find action selection", `webcfg.webFindAction('', 'hi', 3) === 'clear' && webcfg.webFindAction('hi', 'hi', 3) === 'next' && webcfg.webFindAction('hi', 'hi', 0) === 'all' && webcfg.webFindAction('other', 'hi', 3) === 'all'`},
+		{"find match clamping", `webcfg.clampWebFindMatches(-1) === 0 && webcfg.clampWebFindMatches(0) === 0 && webcfg.clampWebFindMatches(42) === 42 && webcfg.clampWebFindMatches(5000) === webcfg.WEB_FIND_LIMIT`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -138,6 +141,10 @@ func TestHostWiresArkWebSettings(t *testing.T) {
 		"WebCookieManager.clearAllCookiesSync(",
 		"WebStorage.deleteAllData(",
 		"WebviewController.removeAllCache(",
+		"searchAllAsync(",
+		"searchNext(",
+		"clearMatches(",
+		".onSearchResultReceive(",
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("Index.ets missing ArkWeb wiring %q", want)
@@ -164,6 +171,7 @@ func TestWebCookieKeysMatchHost(t *testing.T) {
 		{"harmonyWebCookieEntry", "WebCookieSetItem"},
 		{"harmonyWebCookiesRequest", "WebCookiesReq"},
 		{"harmonyWebCookieWire", "WebCookieWire"},
+		{"harmonyWebFind", "WebFindOp"},
 	} {
 		start := strings.Index(string(goSrc), "type "+pair.goType+" struct {")
 		if start < 0 {

@@ -353,6 +353,8 @@ type surface struct {
 	webSubresources atomic.Bool
 	// webSnapshots is set once the runtime's environment says it renders a web view's page for a WebSnapshot command (capWebSnapshot); until then Go answers snapshots unavailable.
 	webSnapshots atomic.Bool
+	// webFindCap is set once the runtime's environment says it reads WebFindText commands (capWebFind); until then Go answers finds unavailable.
+	webFindCap atomic.Bool
 	// audioEvents is set once the runtime's environment says it reads extAudioObserve (capAudioEvents).
 	audioEvents atomic.Bool
 	// videoPiP is set once the runtime's environment says it answers native video PiP commands (capVideoPiP); until then Go reports PiP unsupported.
@@ -777,6 +779,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 				s.treeOrderCap.Store(env.TreeOrder)
 				s.canvasTextLanguageCap.Store(eighth&capCanvasTextLanguage != 0)
 				s.googleSignInCap.Store(env.SignInWithGoogle)
+				s.webFindCap.Store(eighth&capWebFind != 0)
 				env.Battery = readBattery()
 				fillDeviceHints(env)
 			}
@@ -859,7 +862,15 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			case driver.EventAuthSession:
 				ev.Data, ev.Text, ev.Index = readAuthSession(ev, data), "", 0
 			case driver.EventFiles:
-				if s.pickedFolders(answerKey(from, ev.Count)) {
+				if data == webFindReplyMarker {
+					if ev.Text == "" {
+						ev.Data = driver.WebFindResult{
+							Found:   ev.Finished,
+							Matches: min(max(ev.Index, 0), driver.WebFindLimit),
+						}
+					}
+					ev.Index, ev.Finished = 0, false
+				} else if s.pickedFolders(answerKey(from, ev.Count)) {
 					ev.Data = s.readFolders(data)
 				} else if strings.HasPrefix(data, "content://") {
 					ev.Data = data
@@ -937,6 +948,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.treeOrderCap.Store(env.TreeOrder)
 			s.canvasTextLanguageCap.Store(eighth&capCanvasTextLanguage != 0)
 			s.googleSignInCap.Store(env.SignInWithGoogle)
+			s.webFindCap.Store(eighth&capWebFind != 0)
 			s.webSubresources.Store(fifth&capWebSubresources != 0)
 			env.WebViewCapabilities.RestrictSubresources = fifth&capWebSubresources != 0
 			s.webSnapshots.Store(fifth&capWebSnapshot != 0)
@@ -2294,7 +2306,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 	b = filterWebSubresources(s.webSubresources.Load(), b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 	b = filterWebDataStore(b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 	b = filterWebProxy(b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
-	b = filterWebSnapshots(s.webSnapshots.Load(), b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
+	b = filterWebSnapshots(s.webSnapshots.Load(), s.webFindCap.Load(), b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 	b = filterDeviceCredentials(s.deviceCredentialCap.Load(), b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 	b = s.withoutUpdateChecks(v.id, withoutDesktopItems(b))
 	if wh := webViews.Load(); wh != nil {

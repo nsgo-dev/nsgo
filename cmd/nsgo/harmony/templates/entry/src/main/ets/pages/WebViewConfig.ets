@@ -37,6 +37,15 @@ export interface WebLoadOp {
   base?: string;
 }
 
+export const WEB_FIND_LIMIT: number = 1000;
+
+// WebFindOp mirrors harmonyWebFind in internal/platform/harmonyos/web.go.
+export interface WebFindOp {
+  count: number;
+  text?: string;
+  backward?: boolean;
+}
+
 export interface WebMediaRequest {
   want: number;
   resources: string[];
@@ -66,6 +75,40 @@ export function parseWebLoadOp(raw: string): WebLoadOp {
   } catch (_e) {
     return {};
   }
+}
+
+export function parseWebFindOp(raw: string): WebFindOp | undefined {
+  if (raw === '') {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(raw) as WebFindOp;
+    if (typeof parsed.count !== 'number') {
+      return undefined;
+    }
+    return parsed;
+  } catch (_e) {
+    return undefined;
+  }
+}
+
+// webFindAction decides whether a WebFindOp clears matches ('clear'),
+// steps an active search ('next'), or starts a fresh search ('all').
+export function webFindAction(text: string, activeQuery: string, activeMatches: number): string {
+  if (text === '') {
+    return 'clear';
+  }
+  if (text === activeQuery && activeMatches > 0) {
+    return 'next';
+  }
+  return 'all';
+}
+
+export function clampWebFindMatches(matches: number): number {
+  if (matches <= 0) {
+    return 0;
+  }
+  return matches > WEB_FIND_LIMIT ? WEB_FIND_LIMIT : matches;
 }
 
 // resolveWebUserAgent appends suffix to customUA (or defaultUA when customUA is

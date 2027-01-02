@@ -118,32 +118,43 @@ func filterWebProxy(b *driver.MountBatch, dispatch func(driver.Event)) *driver.M
 
 const noWebProxy = "nsgo: Android does not support per-view web view proxies, so the view loads nothing"
 
-// filterWebSnapshots answers each WebSnapshot web command unavailable and drops it when the runtime does not set capWebSnapshot, as one built before WebNode.snapshot would never answer it. Those that ask for a PDF go the same way on every runtime: an app cannot create PrintDocumentAdapter's callbacks, so only the system's print dialog can print a WebView. It does the same with every WebFindText command, which no runtime reads. It copies b rather than change it, since a test's observer may hold the batch.
-func filterWebSnapshots(capable bool, b *driver.MountBatch, dispatch func(driver.Event)) *driver.MountBatch {
-	refused := func(it driver.MountItem) bool {
+// filterWebSnapshots answers each WebSnapshot web command unavailable and drops it when the runtime does not set capWebSnapshot, as one built before WebNode.snapshot would never answer it. Those that ask for a PDF go the same way on every runtime: an app cannot create PrintDocumentAdapter's callbacks, so only the system's print dialog can print a WebView. It does the same with WebFindText commands when the runtime does not set capWebFind, and with case-sensitive non-empty WebFindText commands on every runtime (android.webkit.WebView.findAllAsync is always case-insensitive). It copies b rather than change it, since a test's observer may hold the batch.
+func filterWebSnapshots(canSnapshot, canFind bool, b *driver.MountBatch, dispatch func(driver.Event)) *driver.MountBatch {
+	refuse := func(it driver.MountItem) (driver.Event, bool) {
 		if it.Kind != driver.ItemWebCommand {
-			return false
+			return driver.Event{}, false
 		}
-		if it.WebCommand == driver.WebFindText {
-			return true
-		}
-		if it.WebCommand != driver.WebSnapshotPage {
-			return false
-		}
-		opts, _ := it.Data().(*driver.WebSnapshot)
-		return !capable || opts != nil && opts.PDF
-	}
-	if !slices.ContainsFunc(b.Items, refused) {
-		return b
-	}
-	for _, it := range b.Items {
-		if refused(it) {
-			if ev, ok := driver.NoWebAnswer(&it); ok {
-				dispatch(ev)
+		switch it.WebCommand {
+		case driver.WebFindText:
+			if !canFind {
+				return driver.NoWebAnswer(&it)
+			}
+			opts, _ := it.Data().(*driver.WebFind)
+			if opts != nil && opts.MatchCase && opts.Text != "" {
+				return driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoWebFindCase}, true
+			}
+		case driver.WebSnapshotPage:
+			opts, _ := it.Data().(*driver.WebSnapshot)
+			if !canSnapshot || opts != nil && opts.PDF {
+				return driver.NoWebAnswer(&it)
 			}
 		}
+		return driver.Event{}, false
+	}
+	hasRefused := false
+	for _, it := range b.Items {
+		if ev, ok := refuse(it); ok {
+			hasRefused = true
+			dispatch(ev)
+		}
+	}
+	if !hasRefused {
+		return b
 	}
 	out := *b
-	out.Items = slices.DeleteFunc(slices.Clone(b.Items), refused)
+	out.Items = slices.DeleteFunc(slices.Clone(b.Items), func(it driver.MountItem) bool {
+		_, ok := refuse(it)
+		return ok
+	})
 	return &out
 }
