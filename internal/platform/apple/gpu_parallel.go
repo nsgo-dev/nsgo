@@ -3,10 +3,13 @@
 package apple
 
 import (
+	"fmt"
+	"os"
 	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -52,6 +55,12 @@ func (f *frameRun) compilePipelines(ops []driver.GPUResourceOp, passes []driver.
 	if len(create) == 0 {
 		return
 	}
+	timed("max", time.Now(), int(f.r.device.Send(sel("maximumConcurrentCompilationTaskCount"))), fmt.Sprintf("tasks, maximize %v", objc.Send[bool](f.r.device, sel("shouldMaximizeConcurrentCompilation"))))
+	if os.Getenv("NSGO_MAXCC") != "" {
+		f.r.device.Send(sel("setShouldMaximizeConcurrentCompilation:"), true)
+		timed("max", time.Now(), int(f.r.device.Send(sel("maximumConcurrentCompilationTaskCount"))), "tasks after")
+	}
+	timed("create", time.Now(), len(create), "pipelines")
 	depths := make([][]uint, len(create))
 	for i := range passes {
 		p := &passes[i]
