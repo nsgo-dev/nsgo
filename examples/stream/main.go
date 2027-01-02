@@ -93,7 +93,7 @@ func Root(cx *core.Scope) core.Node {
 			On: func() bool { return paceAt.Get() == i }, OnChange: func(bool) { paceAt.Set(i) }}
 	}
 	header := core.HStack(
-		core.Style{Gap: 16, Padding: core.Symmetric(12, 20), Borders: core.Edges{Bottom: 1}, BorderColors: core.EdgeColors{Bottom: ui.ColorLine}},
+		core.Style{Wrap: core.Wrap, Gap: 16, Padding: core.Symmetric(12, 20), Borders: core.Edges{Bottom: 1}, BorderColors: core.EdgeColors{Bottom: ui.ColorLine}},
 		core.Text{Content: "Markdown Stream", Style: ui.TypeTitle.Merge(core.Style{Color: core.ColorText})},
 		core.Spacer(),
 		ui.ToggleGroup{Label: "Pace", Children: paceButtons},
@@ -123,7 +123,7 @@ func Root(cx *core.Scope) core.Node {
 			Highlighter: hl, NoCodeBlockScrollbar: true, TestID: "reply",
 			CodeBlockActions: []textview.CodeAction{{ID: textview.CopyAction, Label: "Copy"}}}
 	})
-	return core.VStack(ui.FillRest.Merge(core.Style{Background: core.ColorBackground}),
+	return core.VStack(ui.FillRest.Merge(core.Style{PaddingEnv: core.EnvAll(core.EnvSafeArea), Background: core.ColorBackground}),
 		header,
 		chat.Conversation{State: state, JumpLabel: "Jump to the latest", ContentWidth: 680, Children: []core.Node{prompt, answerView}},
 	)

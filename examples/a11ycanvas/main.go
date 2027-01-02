@@ -128,7 +128,7 @@ func Root(cx *core.Scope) core.Node {
 		return ui.Button{Text: text, TestID: id, OnPress: press}
 	}
 	return core.VStack(
-		core.Style{Width: core.Pct(100), Height: core.Pct(100), Gap: 10, Padding: core.All(16),
+		core.Style{Width: core.Pct(100), Height: core.Pct(100), Gap: 10, Padding: core.All(16), PaddingEnv: core.EnvAll(core.EnvSafeArea),
 			Background: core.ColorBackground, Color: core.ColorText},
 		canvas,
 		fallback,

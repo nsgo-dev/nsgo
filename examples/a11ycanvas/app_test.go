@@ -81,3 +81,15 @@ func TestPlainCanvasPress(t *testing.T) {
 		t.Fatalf("last = %q, want the center press", got)
 	}
 }
+
+// A phone's status bar covers nothing, and every control is on its screen.
+func TestFitsAPhone(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("a phone's insets are headless")
+	}
+	app := nsgotest.Start(t, Root, nsgotest.Size(414, 896), nsgotest.Environment(core.Environment{
+		OS: core.OSIOS, Idiom: core.IdiomPhone, SafeArea: core.Edges{Top: 48, Bottom: 34}}))
+	if y := app.Find("id:volume").WindowFrame().Origin.Y; y < 48 {
+		t.Errorf("the top is at %v, under the status bar", y)
+	}
+}

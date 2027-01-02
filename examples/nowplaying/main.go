@@ -271,8 +271,8 @@ func Root(cx *core.Scope) core.Node {
 	})
 
 	return core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
-		core.VStack(core.Style{Padding: core.All(24), Gap: 16},
-			core.Text{Content: "Now Playing", Style: ui.TypeHeading},
+		core.VStack(core.Style{Padding: core.All(24), PaddingEnv: core.EnvAll(core.EnvSafeArea), Gap: 16},
+			core.Text{Content: "Now Playing", TestID: "title", Style: ui.TypeHeading},
 			core.Text{
 				TestID: "support-status",
 				ContentFunc: func() string {

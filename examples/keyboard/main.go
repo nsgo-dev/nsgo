@@ -18,12 +18,14 @@ func Root(cx *core.Scope) core.Node {
 			Width:      core.Pct(100),
 			Height:     core.Pct(100),
 			Padding:    core.All(20),
+			PaddingEnv: core.EnvAll(core.EnvSafeArea),
 			Gap:        12,
 			Background: core.ColorBackground,
 			Color:      core.ColorText,
 		},
 		core.Text{
 			Content: "NSGo Keyboard",
+			TestID:  "title",
 			Style:   ui.TypeHeading.Merge(core.Style{FontSize: 24, LineHeight: 30}),
 		},
 		core.Text{
