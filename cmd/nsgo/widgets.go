@@ -57,9 +57,17 @@ const (
 // its widgets or its Live Activities.
 func (p *project) iosExtension() bool { return len(p.WidgetsOn("ios")) > 0 || p.LiveActivities.Enabled }
 
-// androidPermissions are the permissions the Android app asks for: android.permissions, with those of Live Updates when it has Live Activities, the foreground service's an overlay over other apps takes when it asks for SYSTEM_ALERT_WINDOW (androidOverlay), and REQUEST_INSTALL_PACKAGES on the direct channel, whose updater hands the next APK to the package installer. A store's build never asks for it, as stores review it.
+// declaredAndroidPermissions are android.permissions and, in builds for no store, android.direct_permissions.
+func (p *project) declaredAndroidPermissions() []string {
+	if p.channel() == channelStore {
+		return p.Android.Permissions
+	}
+	return slices.Concat(p.Android.Permissions, p.Android.DirectPermissions)
+}
+
+// androidPermissions are the permissions the Android app asks for: its own (declaredAndroidPermissions), with those of Live Updates when it has Live Activities, the foreground service's an overlay over other apps takes when it asks for SYSTEM_ALERT_WINDOW (androidOverlay), and REQUEST_INSTALL_PACKAGES on the direct channel, whose updater hands the next APK to the package installer. A store's build asks for it only when android.permissions does, as stores review it.
 func (p *project) androidPermissions() []string {
-	perms := p.Android.Permissions
+	perms := p.declaredAndroidPermissions()
 	var added []string
 	if p.LiveActivities.Enabled {
 		added = append(added, "android.permission.POST_NOTIFICATIONS", "android.permission.POST_PROMOTED_NOTIFICATIONS")
@@ -78,14 +86,14 @@ func (p *project) androidPermissions() []string {
 	return perms
 }
 
-// androidOverlay reports whether the Android app shows overlays over other apps (mobile.OpenOverlay): it lists SYSTEM_ALERT_WINDOW in android.permissions, and its manifest declares the runtime's overlay service, which no other app does.
+// androidOverlay reports whether the Android app shows overlays over other apps (mobile.OpenOverlay): it asks for SYSTEM_ALERT_WINDOW in nsgo.yaml, and its manifest declares the runtime's overlay service, which no other app does.
 func (p *project) androidOverlay() bool {
-	return slices.Contains(p.Android.Permissions, "android.permission.SYSTEM_ALERT_WINDOW")
+	return slices.Contains(p.declaredAndroidPermissions(), "android.permission.SYSTEM_ALERT_WINDOW")
 }
 
-// androidLocation reports whether the Android app runs location streams in the background (core.LocationOptions.Background): it lists FOREGROUND_SERVICE_LOCATION in android.permissions, and its APK's manifest declares the runtime's location service, which no other app does; an -embed library leaves the service to the host's manifest.
+// androidLocation reports whether the Android app runs location streams in the background (core.LocationOptions.Background): it asks for FOREGROUND_SERVICE_LOCATION in nsgo.yaml, and its APK's manifest declares the runtime's location service, which no other app does; an -embed library leaves the service to the host's manifest.
 func (p *project) androidLocation() bool {
-	return slices.Contains(p.Android.Permissions, "android.permission.FOREGROUND_SERVICE_LOCATION")
+	return slices.Contains(p.declaredAndroidPermissions(), "android.permission.FOREGROUND_SERVICE_LOCATION")
 }
 
 // widgetLocalizedText is either a catalog key or a literal widget label. The widget extension looks a key up at run time, and shows a literal verbatim.

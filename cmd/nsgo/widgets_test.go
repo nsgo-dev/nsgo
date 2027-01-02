@@ -299,6 +299,12 @@ func TestAndroidOverlayDeclarations(t *testing.T) {
 	if got := p.androidPermissions(); !p.androidOverlay() || !slices.Equal(got, want) {
 		t.Errorf("an app with overlays asks for %v, want %v", got, want)
 	}
+	// An overlay only the direct builds have leaves its service out of the store's too.
+	store := &project{ID: "dev.example.app"}
+	store.Android.DirectPermissions, store.Updates.Channel = []string{"android.permission.SYSTEM_ALERT_WINDOW"}, channelStore
+	if got := store.androidPermissions(); store.androidOverlay() || len(got) != 0 {
+		t.Errorf("a store's build without its overlay asks for %v", got)
+	}
 	m := aarManifest(true, nil, false, false, false, false, false, false, apk.FCM{}, "")
 	if err := xml.Unmarshal([]byte(m), new(struct{})); err != nil {
 		t.Fatalf("the library's manifest is no XML: %v\n%s", err, m)
