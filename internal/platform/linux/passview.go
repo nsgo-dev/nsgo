@@ -61,6 +61,10 @@ func (w *window) remakeWidget(v *view, pass bool) {
 	w.dropAccessOrder(v)
 	parent := gtkWidgetGetParent(old)
 	nw := w.newViewWidget(v, pass)
+	if w.embedded && w.dir != 0 {
+		gtkWidgetSetDirection(nw, w.dir)
+	}
+	gtkWidgetSetChildVisible(nw, boolInt(!v.viewStyle().Hidden || v.loads > 0))
 	if parent != 0 {
 		gtkWidgetInsertBefore(nw, parent, old)
 	}
@@ -70,7 +74,9 @@ func (w *window) remakeWidget(v *view, pass bool) {
 		gtkWidgetInsertBefore(c, nw, 0)
 		gObjectUnref(c)
 	}
-	gtkWidgetSetChildVisible(nw, boolInt(!v.viewStyle().Hidden || v.loads > 0))
+	if w.grabCursorWidget == old {
+		w.grabCursorWidget = 0
+	}
 	// Forgotten first, so that v keeps the keyboard focus as the old widget loses it.
 	forgetWidget(old)
 	if parent != 0 {
@@ -82,6 +88,22 @@ func (w *window) remakeWidget(v *view, pass bool) {
 	v.allocNeeded = true
 	if v.scrollContent != 0 {
 		v.scrollContentAllocNeeded = true
+	}
+	if v.parent != nil {
+		v.parent.allocNeeded = true
+		if v.parent.scrollContent != 0 && parent == v.parent.scrollContent {
+			v.parent.scrollContentAllocNeeded = true
+		}
+	}
+	w.invalidateBlurCache(v)
+	if v.shader != nil && v.shader.area != 0 && gtkGLAreaQueueRender != nil {
+		gtkGLAreaQueueRender(v.shader.area)
+	}
+	if v.fx != nil {
+		v.fx.stale = true
+		if v.fx.gl != nil && v.fx.gl.area != 0 && gtkGLAreaQueueRender != nil {
+			gtkGLAreaQueueRender(v.fx.gl.area)
+		}
 	}
 	// Reapply what the old widget carried: accessibility and focus.
 	v.access = accessState{}

@@ -340,7 +340,7 @@ targets:
     standard_views:
       roles_labels_hints:
         status: partial
-        notes: Maps GTK 4 roles at widget creation, label, description (HelpText), TestID name, labelled-by, controls, active-descendant, key-shortcuts (KeyShortcuts, on AT-SPI from GTK 4.18), level, and row/set relations; GTK 4 has no Accessible grouping API (access.go).
+        notes: Maps GTK 4 roles at widget creation and replaces non-stateful widgets (including icons and shaders) in place when roles or labels change after mount, plus label, description (HelpText), TestID name, labelled-by, controls, active-descendant, key-shortcuts (KeyShortcuts, on AT-SPI from GTK 4.18), level, and row/set relations; GTK 4 has no Accessible grouping API and editors/stateful hosted views keep their creation-time role (access.go).
       values_and_states:
         status: supported
         notes: Maps GtkAccessible properties/states (disabled, selected, checked/mixed, expanded, busy, invalid, multiselectable, orientation, spoken current state in description) and GtkAccessibleRange numeric values.
@@ -376,6 +376,8 @@ targets:
         - internal/driver/canvas_node_test.go
         - internal/platform/linux/canvasnode_logic_test.go
         - internal/platform/linux/access_native_test.go
+        - internal/platform/linux/access_role_test.go
+        - internal/platform/linux/access_role_native_test.go
         - internal/platform/linux/active_descendant_native_test.go
         - core/canvas_node_accessibility_test.go
         - nsgotest/canvas_node_test.go
