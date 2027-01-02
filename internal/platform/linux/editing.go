@@ -1691,6 +1691,8 @@ func (w *window) wheelInput(v *view, dy float64, notches bool) bool {
 	cur := gtkAdjustmentGetValue(v.vadj)
 	if notches {
 		dy *= float64(wheelNotchStep(driver.Points(page)))
+	} else {
+		dy *= touchpadScrollFactor
 	}
 	maxY := max(upper-lower-page, 0)
 	next := lower + min(max(cur-lower+dy, 0), maxY)

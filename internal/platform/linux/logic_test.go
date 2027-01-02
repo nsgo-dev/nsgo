@@ -2140,8 +2140,8 @@ func TestShieldedTouchpadScrollGlidesAndInterrupts(t *testing.T) {
 	w.shieldScrollEvent(0, at, 0, 16, true, true, false, 1008, now.Add(8*time.Millisecond))
 	w.shieldScrollEvent(0, at, 0, 16, true, true, false, 1016, now.Add(16*time.Millisecond))
 	w.shieldScrollEvent(0, at, 0, 0, true, true, true, 1016, now.Add(16*time.Millisecond))
-	if scroll.offset.Y != 48 {
-		t.Fatalf("offset after deltas = %v, want 48", scroll.offset.Y)
+	if scroll.offset.Y != 120 {
+		t.Fatalf("offset after deltas = %v, want 120", scroll.offset.Y)
 	}
 	if scroll.glide == nil || w.wheelMotion == nil {
 		t.Fatal("shielded touchpad stop did not start wheel glide")
@@ -2239,8 +2239,8 @@ func TestShieldedTouchpadScrollGlidesAndInterrupts(t *testing.T) {
 	w.shieldScrollEvent(gdkShift, at, 0, 16, true, true, false, 5000, now)
 	w.shieldScrollEvent(gdkShift, at, 0, 16, true, true, false, 5008, now.Add(8*time.Millisecond))
 	w.shieldScrollEvent(gdkShift, at, 0, 0, true, true, true, 5008, now.Add(8*time.Millisecond))
-	if scroll.offset.X != 32 || scroll.glide == nil {
-		t.Fatalf("Shift horizontal scroll: offset.X=%v glide=%v, want 32 and non-nil", scroll.offset.X, scroll.glide != nil)
+	if scroll.offset.X != 80 || scroll.glide == nil {
+		t.Fatalf("Shift horizontal scroll: offset.X=%v glide=%v, want 80 and non-nil", scroll.offset.X, scroll.glide != nil)
 	}
 	w.stopWheelGlide()
 
@@ -2670,7 +2670,7 @@ func TestScrollByCarriesAGlide(t *testing.T) {
 		{name: "down", offset: 2500, velocity: 1, insert: 960},
 		{name: "down to the new end", offset: 5300, velocity: 1.5, insert: 960, want: 6560},
 		{name: "up to the top", offset: 300, velocity: -1.5, insert: 100, want: -1},
-		{name: "touchpad up to the top", offset: 300, velocity: -1.5, insert: 100, touchpad: true, want: -1},
+		{name: "touchpad up to the top", offset: 300, velocity: -0.8, insert: 100, touchpad: true, want: -1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w, scroll := scrollByWindow(eng)
@@ -2771,8 +2771,8 @@ func TestWheelMovesNotchesAtOnce(t *testing.T) {
 		t.Fatalf("a reversed notch moved to %v, want %v", got, 1000+step)
 	}
 	w.wheel(at, 0, 10, false)
-	if got := scroll.offset.Y; got != 1010+step {
-		t.Fatalf("touchpad scroll moved to %v, want %v", got, 1010+step)
+	if got := scroll.offset.Y; got != 1025+step {
+		t.Fatalf("touchpad scroll moved to %v, want %v", got, 1025+step)
 	}
 }
 
@@ -2872,8 +2872,8 @@ func TestWheelStaysOnItsViewAsAnotherComesUnder(t *testing.T) {
 	w.wheelLast = time.Time{}
 	from := page.offset.Y
 	w.wheel(at, 0, 10, false)
-	if block.offset.Y != 0 || page.offset.Y != from+10 {
-		t.Fatalf("block at %v, page at %v; want the page moved 10 from %v", block.offset.Y, page.offset.Y, from)
+	if block.offset.Y != 0 || page.offset.Y != from+25 {
+		t.Fatalf("block at %v, page at %v; want the page moved 25 from %v", block.offset.Y, page.offset.Y, from)
 	}
 
 	// Fingers landing again begin a scroll the block takes, the page back
@@ -2881,8 +2881,8 @@ func TestWheelStaysOnItsViewAsAnotherComesUnder(t *testing.T) {
 	page.offset.Y = 0
 	w.wheelBegin()
 	w.wheel(at, 0, 10, false)
-	if block.offset.Y != 10 {
-		t.Fatalf("block at %v after a new scroll, want 10", block.offset.Y)
+	if block.offset.Y != 25 {
+		t.Fatalf("block at %v after a new scroll, want 25", block.offset.Y)
 	}
 }
 
@@ -3391,13 +3391,13 @@ func TestWheelLatchLifecycle(t *testing.T) {
 	// instead of staying stuck on left.
 	w.wheelBegin()
 	w.wheel(atLeft, 0, 20, false)
-	if left.offset.Y != 20 {
-		t.Fatalf("left offset = %v, want 20", left.offset.Y)
+	if left.offset.Y != 50 {
+		t.Fatalf("left offset = %v, want 50", left.offset.Y)
 	}
 	w.wheelEnd()
 	w.wheel(atRight, 0, 15, false)
-	if right.offset.Y != 15 || left.offset.Y != 20 {
-		t.Fatalf("after wheelEnd: left=%v right=%v, want 20/15", left.offset.Y, right.offset.Y)
+	if right.offset.Y != 37.5 || left.offset.Y != 50 {
+		t.Fatalf("after wheelEnd: left=%v right=%v, want 50/37.5", left.offset.Y, right.offset.Y)
 	}
 
 	// 2. Pointer leave breaks both gesture and notch latches, while leaving
@@ -3431,8 +3431,8 @@ func TestWheelLatchLifecycle(t *testing.T) {
 		t.Fatalf("delete left wheeled=%v last=%v, want nil/zero", w.wheeled, w.wheelLast)
 	}
 	w.wheel(atRight, 0, 10, false)
-	if right.offset.Y != 25 {
-		t.Fatalf("after deleting left, right offset = %v, want 25", right.offset.Y)
+	if right.offset.Y != 62.5 {
+		t.Fatalf("after deleting left, right offset = %v, want 62.5", right.offset.Y)
 	}
 
 	// 4. An OnWheel child sliding under the pointer does not steal an active

@@ -324,14 +324,20 @@ func absPoints(v driver.Points) driver.Points {
 	return v
 }
 
-// Scroll turns the wheel 20 points at a time, 16 ms apart.
+// Scroll turns the wheel 20 points at a time, 16 ms apart, delivering exact
+// point distances to both OnWheel and native scroll views.
 func (t *testSurface) Scroll(at driver.Point, delta driver.Point) error {
 	t.scripted(func() {
 		t.w.wheelBegin()
 	})
 	n := int(max(absPoints(delta.X), absPoints(delta.Y))/20) + 1
+	stepX, stepY := float64(delta.X)/float64(n), float64(delta.Y)/float64(n)
 	for range n {
-		t.scripted(func() { t.w.wheelEvent(0, at, float64(delta.X)/float64(n), float64(delta.Y)/float64(n), true) })
+		t.scripted(func() {
+			if !t.w.wheelTaken(0, at, stepX, stepY, true) {
+				t.w.wheel(at, stepX/touchpadScrollFactor, stepY/touchpadScrollFactor, false)
+			}
+		})
 		time.Sleep(16 * time.Millisecond)
 	}
 	t.scripted(func() {
