@@ -21,7 +21,9 @@ const (
 // track that stays inside its ends, or with High two that pick a range
 // from Value up to High. Step above 0 snaps the values to steps from Min
 // and marks them under the track, up to 60 of them; at 0 the keys move a
-// hundredth of the range.
+// hundredth of the range. As Adapt.System says, on iOS a single horizontal
+// slider without Inverted or a Style.Background is the system's
+// (core.SystemSlider).
 type Slider struct {
 	// Axis and Inverted are base.Slider's: a vertical slider has min at
 	// the bottom, or inverted at the top, and takes its height from Style.
@@ -83,6 +85,14 @@ func (s Slider) step() float64 {
 
 // Render implements core.Node.
 func (s Slider) Render(cx *core.Scope) core.Node {
+	if !s.fitsSystem() {
+		return s.own(cx)
+	}
+	return systemForm(cx, core.SystemSliderAvailable, s.own, s.system)
+}
+
+// own is the slider in ui's look.
+func (s Slider) own(cx *core.Scope) core.Node {
 	ranged := s.High != nil
 	read := func(fn func() float64) float64 {
 		if fn == nil {

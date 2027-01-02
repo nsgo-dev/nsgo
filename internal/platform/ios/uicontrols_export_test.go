@@ -28,6 +28,13 @@ type SystemControl struct {
 	Segments []string
 	Selected int
 	Progress float32
+	// Slider, stepper and date picker fields.
+	Value, Min, Max, Step float64
+	ValueText             string
+	Wraps                 bool
+	Mode, Style           int
+	TintR, TintG, TintB   float64
+	HasTint               bool
 }
 
 // SystemControlForTest describes the system control testID names; ok is false without one.
@@ -69,12 +76,87 @@ func SystemControlForTest(testID string) (c SystemControl, ok bool) {
 				}
 			case *uiProgress:
 				c.Class, c.Progress = "UIProgressView", objc.Send[float32](n, sel("progress"))
+			case *uiSlider:
+				c.Class = "UISlider"
+				c.Enabled = objc.Send[bool](n, sel("isEnabled"))
+				c.Value = float64(objc.Send[float32](n, sel("value")))
+				c.Min = float64(objc.Send[float32](n, sel("minimumValue")))
+				c.Max = float64(objc.Send[float32](n, sel("maximumValue")))
+				c.ValueText = apple.GoString(n.Send(sel("accessibilityValue")))
+				if tint := n.Send(sel("minimumTrackTintColor")); tint != 0 {
+					var a float64
+					c.HasTint = objc.Send[bool](tint, sel("getRed:green:blue:alpha:"), &c.TintR, &c.TintG, &c.TintB, &a)
+				}
+			case *uiStepper:
+				c.Class = "UIStepper"
+				c.Enabled = objc.Send[bool](n, sel("isEnabled"))
+				c.Value = objc.Send[float64](n, sel("value"))
+				c.Min = objc.Send[float64](n, sel("minimumValue"))
+				c.Max = objc.Send[float64](n, sel("maximumValue"))
+				c.Step = objc.Send[float64](n, sel("stepValue"))
+				c.Wraps = objc.Send[bool](n, sel("wraps"))
+				if tint := n.Send(sel("tintColor")); tint != 0 {
+					var a float64
+					c.HasTint = objc.Send[bool](tint, sel("getRed:green:blue:alpha:"), &c.TintR, &c.TintG, &c.TintB, &a)
+				}
+			case *uiDatePicker:
+				c.Class = "UIDatePicker"
+				c.Enabled = objc.Send[bool](n, sel("isEnabled"))
+				if c.FitWidth <= 0 || c.FitHeight <= 0 {
+					fit := objc.Send[apple.CGSize](n, sel("sizeThatFits:"), apple.CGSize{})
+					if fit.Width <= 0 || fit.Height <= 0 {
+						fit = objc.Send[apple.CGSize](n, sel("systemLayoutSizeFittingSize:"), apple.CGSize{})
+					}
+					c.FitWidth, c.FitHeight = fit.Width, fit.Height
+				}
+				if dt := n.Send(sel("date")); dt != 0 {
+					c.Value = objc.Send[float64](dt, sel("timeIntervalSince1970"))
+				}
+				c.Mode = objc.Send[int](n, sel("datePickerMode"))
+				if objc.Send[bool](n, sel("respondsToSelector:"), sel("preferredDatePickerStyle")) {
+					c.Style = objc.Send[int](n, sel("preferredDatePickerStyle"))
+				}
+				if tint := n.Send(sel("tintColor")); tint != 0 {
+					var a float64
+					c.HasTint = objc.Send[bool](tint, sel("getRed:green:blue:alpha:"), &c.TintR, &c.TintG, &c.TintB, &a)
+				}
 			}
 			ok = true
 			return
 		}
 	})
 	return
+}
+
+// SetSystemControlValueForTest sets the native value of a UISlider, UIStepper or UIDatePicker and triggers UIControlEventValueChanged, as user interaction does.
+func SetSystemControlValueForTest(testID string, value float64) bool {
+	var done bool
+	onMainSync(func() {
+		for _, v := range runner.views {
+			if v == nil || v.viewProps().TestID != testID {
+				continue
+			}
+			switch ctl := v.component.(type) {
+			case *uiSlider:
+				ctl.view.Send(sel("setValue:animated:"), float32(value), false)
+				ctl.view.Send(sel("sendActionsForControlEvents:"), controlValueChanged)
+				done = true
+				return
+			case *uiStepper:
+				ctl.view.Send(sel("setValue:"), value)
+				ctl.view.Send(sel("sendActionsForControlEvents:"), controlValueChanged)
+				done = true
+				return
+			case *uiDatePicker:
+				dt := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSince1970:"), value)
+				ctl.view.Send(sel("setDate:animated:"), dt, false)
+				ctl.view.Send(sel("sendActionsForControlEvents:"), controlValueChanged)
+				done = true
+				return
+			}
+		}
+	})
+	return done
 }
 
 // HeaderSymbol is what UIKit shows of a bar button of a screen's RightSymbols: Menu are the titles of the menu it opens, and Acts that a tap presses instead.

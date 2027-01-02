@@ -12,11 +12,12 @@ import (
 )
 
 // NumberInput is base.NumberInput in ui's look, with buttons stacked at
-// its end, or a minus and a plus in the touch form (SetAdapt). What is typed
-// is read as the field is left or Return pressed, and kept to the range
-// and rounded unless NoSnap is set; text that is no number gives the value
-// back. With Live, a number in range is reported as it is typed too. A drag
-// across its Leading handle scrubs it.
+// its end, or a minus and a plus in the touch form (SetAdapt) — UIKit's
+// stepper (core.SystemStepper) on iOS under Adapt.System unless HideSteppers
+// is set. What is typed is read as the field is left or Return pressed, and
+// kept to the range and rounded unless NoSnap is set; text that is no number
+// gives the value back. With Live, a number in range is reported as it is
+// typed too. A drag across its Leading handle scrubs it.
 type NumberInput struct {
 	// Ref is the field's; LabelledBy and Invalid are a core.Input's.
 	Ref        *core.Ref
@@ -94,6 +95,18 @@ func decimals(step float64) int {
 
 // Render implements core.Node.
 func (n NumberInput) Render(cx *core.Scope) core.Node {
+	if !n.HideSteppers && touchForm(cx) {
+		return systemForm(cx, core.SystemStepperAvailable, n.own, n.system)
+	}
+	return n.own(cx)
+}
+
+// own is the number input in ui's look.
+func (n NumberInput) own(cx *core.Scope) core.Node {
+	return n.look(cx, n.baseInput(cx))
+}
+
+func (n NumberInput) baseInput(_ *core.Scope) base.NumberInput {
 	precision := n.precision()
 	format := n.Format
 	if format == nil {
@@ -140,7 +153,7 @@ func (n NumberInput) Render(cx *core.Scope) core.Node {
 	if n.Max > n.Min {
 		in.Min, in.Max = number(n.Min), number(n.Max)
 	}
-	return n.look(cx, in)
+	return in
 }
 
 var numberInputTextStyle = core.Style{

@@ -69,7 +69,7 @@ func sliderPlayground(cx *core.Scope) core.Node {
 	value, high, step := core.NewSignal(cx, 30.0), core.NewSignal(cx, 70.0), core.NewSignal(cx, 1.0)
 	ranged, disabled := core.NewSignal(cx, false), core.NewSignal(cx, false)
 	axis, inverted := core.NewSignal(cx, base.Horizontal), core.NewSignal(cx, false)
-	return Playground{Title: "Slider", Fill: true, Base: baseSliderForm(cx, value, high, step, ranged, disabled, axis, inverted), Stage: func() core.Node {
+	return Playground{Title: "Slider", Adapt: adaptSystem, Fill: true, Base: baseSliderForm(cx, value, high, step, ranged, disabled, axis, inverted), Stage: func() core.Node {
 		return alongAxis(axis.Get(), func(style core.Style) core.Node {
 			s := ui.Slider{Label: tr.LibVolume(), LowLabel: tr.LibMinimum(), HighLabel: tr.LibMaximum(), Step: step.Get(), Disabled: disabled.Get,
 				Axis: axis.Get(), Inverted: inverted.Get(), Value: value.Get, OnChange: value.Set, Style: style}

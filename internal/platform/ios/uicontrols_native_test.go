@@ -4,6 +4,7 @@ package ios_test
 
 import (
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -267,4 +268,147 @@ func testHeaderButtons(t *testing.T, glass bool) {
 	insets("start", true, true)
 	na.do(func() { before.Set(false) })
 	insets("start", glass, true)
+}
+
+// TestSystemSliderStepperDatePickerAreUIKits checks that core.SystemSlider, core.SystemStepper and core.SystemDatePicker are UIKit's UISlider, UIStepper and UIDatePicker, size themselves, apply tint and disabled state, and deliver value changes back to the app.
+func TestSystemSliderStepperDatePickerAreUIKits(t *testing.T) {
+	var sliderVal, stepperVal *core.Signal[float64]
+	var dateVal *core.Signal[time.Time]
+	var off *core.Signal[bool]
+	var mu sync.Mutex
+	var sliderGot, stepperGot float64
+	var dateGot time.Time
+	initial := time.Date(2026, 6, 15, 9, 30, 0, 0, time.UTC)
+	accent := core.RGB(0x2563eb)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		sliderVal = core.NewSignal(cx, 20.0)
+		stepperVal = core.NewSignal(cx, 4.0)
+		dateVal = core.NewSignal(cx, initial)
+		off = core.NewSignal(cx, false)
+		return core.View{Style: core.Style{FlexGrow: 1, Padding: core.Symmetric(80, 20), Gap: 20, AlignItems: core.AlignStart}, Children: []core.Node{
+			core.SystemSlider{
+				TestID: "slider", Label: "Volume",
+				Min: 0, Max: 100, Step: 5,
+				Value: sliderVal.Get,
+				OnChange: func(v float64) {
+					mu.Lock()
+					sliderGot = v
+					mu.Unlock()
+					sliderVal.Set(v)
+				},
+				ValueText: func(v float64) string { return "custom-value" },
+				Tint:      func() core.Color { return accent },
+				Disabled:  off.Get,
+				Style:     core.Style{Width: core.Pt(240)},
+			},
+			core.SystemStepper{
+				TestID: "stepper", Label: "Copies",
+				Min: 1, Max: 10, Step: 2, Wraps: true,
+				Value: stepperVal.Get,
+				OnChange: func(v float64) {
+					mu.Lock()
+					stepperGot = v
+					mu.Unlock()
+					stepperVal.Set(v)
+				},
+				Tint:     func() core.Color { return accent },
+				Disabled: off.Get,
+			},
+			core.SystemStepper{
+				TestID: "collapsed", Label: "Fixed",
+				MinFunc: func() float64 { return 5 }, MaxFunc: func() float64 { return 5 }, Step: 1,
+				Value: func() float64 { return 5 },
+			},
+			core.SystemDatePicker{
+				TestID: "date", Label: "Start",
+				Mode: core.SystemDatePickerDateAndTime, Variant: core.SystemDatePickerCompact,
+				HourCycle: "24",
+				Value:     dateVal.Get,
+				OnChange: func(v time.Time) {
+					mu.Lock()
+					dateGot = v
+					mu.Unlock()
+					dateVal.Set(v)
+				},
+				Tint:     func() core.Color { return accent },
+				Disabled: off.Get,
+			},
+			core.SystemSlider{
+				TestID: "refused", Label: "Locked",
+				Min: 0, Max: 100,
+				Value: func() float64 { return 25 }, OnChange: func(float64) {},
+				Style: core.Style{Width: core.Pt(200)},
+			},
+		}}
+	})
+	get := func(id string) ios.SystemControl {
+		t.Helper()
+		c, ok := ios.SystemControlForTest(id)
+		if !ok {
+			t.Fatalf("%s shows no system control", id)
+		}
+		return c
+	}
+	app.WaitUntil(5*time.Second, func() bool {
+		return get("slider").Height > 0 && get("stepper").Width > 0 && get("date").Width > 0
+	})
+
+	if c := get("slider"); c.Class != "UISlider" || c.Label != "Volume" || c.ValueText != "custom-value" ||
+		c.Value != 20 || c.Min != 0 || c.Max != 100 || !c.Enabled || !c.HasTint || c.TintB < 0.8 {
+		t.Fatalf("slider = %+v", c)
+	}
+	if c := get("stepper"); c.Class != "UIStepper" || c.Label != "Copies" ||
+		c.Value != 4 || c.Min != 1 || c.Max != 10 || c.Step != 2 || !c.Wraps || !c.Enabled || !c.HasTint || c.TintB < 0.8 {
+		t.Fatalf("stepper = %+v", c)
+	}
+	if c := get("collapsed"); c.Class != "UIStepper" || c.Enabled {
+		t.Fatalf("collapsed stepper = %+v, want disabled UIStepper", c)
+	}
+	if c := get("date"); c.Class != "UIDatePicker" || c.Label != "Start" ||
+		c.Mode != 2 || c.Style != 2 || c.Value != float64(initial.Unix()) || !c.Enabled || !c.HasTint || c.TintB < 0.8 {
+		t.Fatalf("date picker = %+v", c)
+	}
+
+	if !ios.SetSystemControlValueForTest("slider", 62.7) {
+		t.Fatal("SetSystemControlValueForTest(slider) failed")
+	}
+	app.WaitUntil(5*time.Second, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return sliderGot == 65
+	})
+	if got := get("slider").Value; got != 65 {
+		t.Fatalf("snapped UISlider value = %v, want 65", got)
+	}
+
+	if !ios.SetSystemControlValueForTest("stepper", 6) {
+		t.Fatal("SetSystemControlValueForTest(stepper) failed")
+	}
+	app.WaitUntil(5*time.Second, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return stepperGot == 6
+	})
+
+	next := time.Date(2026, 8, 20, 15, 45, 0, 0, time.UTC)
+	if !ios.SetSystemControlValueForTest("date", float64(next.Unix())) {
+		t.Fatal("SetSystemControlValueForTest(date) failed")
+	}
+	app.WaitUntil(5*time.Second, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return dateGot.Equal(next)
+	})
+
+	// Refused change snaps back to the app's value.
+	if !ios.SetSystemControlValueForTest("refused", 80) {
+		t.Fatal("SetSystemControlValueForTest(refused) failed")
+	}
+	app.WaitUntil(5*time.Second, func() bool { return get("refused").Value == 25 })
+
+	// Disabled propagates to all three UIKit controls.
+	app.Post(func() { off.Set(true) })
+	app.WaitUntil(5*time.Second, func() bool {
+		return !get("slider").Enabled && !get("stepper").Enabled && !get("date").Enabled
+	})
 }

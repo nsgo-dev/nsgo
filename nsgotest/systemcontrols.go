@@ -6,7 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// sizeSystemControl has a system button, switch, segmented control, progress bar or spinner ask for about the size UIKit gives it, as its component does on a device, so a headless test sees one whose style leaves its size open.
+// sizeSystemControl has a system button, switch, segmented control, progress bar, spinner, slider, stepper or date picker ask for about the size UIKit gives it, as its component does on a device, so a headless test sees one whose style leaves its size open.
 func (a *App) sizeSystemControl(v *View) {
 	var size driver.Size
 	const letter = 9
@@ -35,6 +35,25 @@ func (a *App) sizeSystemControl(v *View) {
 		if v.NativeProps["size"] == "large" {
 			size = driver.Size{Width: 37, Height: 37}
 		}
+	case driver.SliderComponent:
+		size.Height = 34
+	case driver.StepperComponent:
+		size = driver.Size{Width: 94, Height: 32}
+	case driver.DatePickerComponent:
+		switch v.NativeProps["style"] {
+		case "inline":
+			size = driver.Size{Width: 320, Height: 320}
+		case "wheels":
+			size = driver.Size{Width: 320, Height: 216}
+		default:
+			size = driver.Size{Width: 120, Height: 34}
+			switch v.NativeProps["mode"] {
+			case "time":
+				size.Width = 84
+			case "dateAndTime":
+				size.Width = 200
+			}
+		}
 	default:
 		return
 	}
@@ -52,6 +71,8 @@ func (a *App) changeNative(v *View, choice any) {
 		prop = "checked"
 	case driver.SegmentedComponent, driver.TabBarComponent:
 		prop = "selectedIndex"
+	case driver.SliderComponent, driver.StepperComponent, driver.DatePickerComponent:
+		prop = "value"
 	}
 	if prop != "" && a.target == nil && v.NativeProps != nil {
 		v.NativeProps[prop] = choice

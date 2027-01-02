@@ -11,8 +11,12 @@ import (
 
 // DatePicker is a date, a range or with TimePrecision a date and time in a
 // field that opens a Calendar: a popup at it, or a sheet in the touch form
-// (SetAdapt). The popup is as wide as what it holds, not as the field. The field shows the value in DateFormat, strftime's, or
-// Placeholder while there is none.
+// (SetAdapt). The popup is as wide as what it holds, not as the field. The
+// field shows the value in DateFormat, strftime's, or Placeholder while there
+// is none. As Adapt.System says, on iOS a single date or date-and-minute
+// picker without Presets, Cleanable, DisabledMatcher, DateFormat, multiple
+// months, FirstDayOfWeek, controlled Open, OnOpenChange or a Style.Background
+// is the system's (core.SystemDatePicker).
 type DatePicker struct {
 	Value        func() base.DateValue
 	DefaultValue base.DateValue
@@ -55,7 +59,13 @@ type DatePicker struct {
 }
 
 // Render implements core.Node.
-func (d DatePicker) Render(cx *core.Scope) core.Node { return compactForms(cx, d.render) }
+func (d DatePicker) Render(cx *core.Scope) core.Node {
+	own := func(cx *core.Scope) core.Node { return compactForms(cx, d.render) }
+	if !d.fitsSystem() {
+		return own(cx)
+	}
+	return systemForm(cx, core.SystemDatePickerAvailable, own, d.system)
+}
 
 // render is the date picker in a small window's forms (Adapt.Compact) or not.
 func (d DatePicker) render(cx *core.Scope, compact bool) core.Node {

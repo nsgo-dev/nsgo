@@ -6,7 +6,9 @@ import (
 )
 
 // TimeField is a time of day in a field 28 pt tall, edited a segment at a
-// time: digits, the arrows, and a press on a segment.
+// time: digits, the arrows, and a press on a segment. As Adapt.System says,
+// on iOS one without TimeSecond or a Style.Background is the system's time
+// picker (core.SystemDatePicker).
 type TimeField struct {
 	Value        func() base.TimeOfDay
 	DefaultValue base.TimeOfDay
@@ -33,7 +35,15 @@ func timeBox() (core.Style, core.Style) {
 }
 
 // Render implements core.Node.
-func (t TimeField) Render(_ *core.Scope) core.Node {
+func (t TimeField) Render(cx *core.Scope) core.Node {
+	if !t.fitsSystem() {
+		return t.own(cx)
+	}
+	return systemForm(cx, core.SystemDatePickerAvailable, t.own, t.system)
+}
+
+// own is the time field in ui's look.
+func (t TimeField) own(_ *core.Scope) core.Node {
 	box, segment := timeBox()
 	label, labelFunc := textPair(t.Label, t.LabelFunc)
 	return base.TimeField{Value: t.Value, DefaultValue: t.DefaultValue, Precision: t.Precision, HourCycle: t.HourCycle, Disabled: t.Disabled,

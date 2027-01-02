@@ -288,10 +288,19 @@ const ProgressComponent = "nsgo/progress"
 // SpinnerComponent is the native component iOS registers for core.SystemSpinner: a UIActivityIndicatorView. Its props are "size" ("large", else the regular one) and "tint", a Color, the system's gray when 0.
 const SpinnerComponent = "nsgo/spinner"
 
+// SliderComponent is the native component iOS registers for core.SystemSlider: a UISlider. Its props are "value", "min", "max", "step" (0 for continuous), "tint" (a Color), "disabled", and optional "valueText" (a string for assistive technology); it emits "change" with the value the user chose, a float64.
+const SliderComponent = "nsgo/slider"
+
+// StepperComponent is the native component iOS registers for core.SystemStepper: a UIStepper. Its props are "value", "min", "max", "step", "wraps", "tint" (a Color), and "disabled"; it emits "change" with the value the user chose, a float64.
+const StepperComponent = "nsgo/stepper"
+
+// DatePickerComponent is the native component iOS registers for core.SystemDatePicker: a UIDatePicker. Its props are "value" (Unix seconds, a float64), optional "min" and "max" (Unix seconds), "mode" ("date", "time" or "dateAndTime"), "style" ("compact", "inline" or "wheels"), "hourCycle" ("", "12" or "24"), "tzOffset" (seconds east of UTC, an int), "tint" (a Color), "disabled" and "fontScale"; it emits "change" with the chosen time in Unix seconds, a float64.
+const DatePickerComponent = "nsgo/date-picker"
+
 // IsSystemControl reports whether component is one of the platform's own controls the backends register for core's System elements, which say themselves whether they are disabled ("disabled") and take a press of their own.
 func IsSystemControl(component string) bool {
 	switch component {
-	case SwitchComponent, ButtonComponent, SegmentedComponent, ProgressComponent, SpinnerComponent:
+	case SwitchComponent, ButtonComponent, SegmentedComponent, ProgressComponent, SpinnerComponent, SliderComponent, StepperComponent, DatePickerComponent:
 		return true
 	}
 	return false

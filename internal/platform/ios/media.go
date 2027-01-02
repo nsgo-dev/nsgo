@@ -727,6 +727,12 @@ func (s *surface) configureNative(v *view, c *driver.NativeConfig) {
 				factory = newUIProgress
 			case driver.SpinnerComponent:
 				factory = newUISpinner
+			case driver.SliderComponent:
+				factory = newUISlider
+			case driver.StepperComponent:
+				factory = newUIStepper
+			case driver.DatePickerComponent:
+				factory = newUIDatePicker
 			}
 		}
 		if factory == nil {

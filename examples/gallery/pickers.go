@@ -122,7 +122,7 @@ func hoverCardPlayground(cx *core.Scope) core.Node {
 func datePickerPlayground(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	ranged, timed, cleanable := core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false)
-	return Playground{Title: "DatePicker", Adapt: adaptTouch | adaptCompact, Base: baseDatePickerForm(cx, ranged, timed, cleanable), Stage: func() core.Node {
+	return Playground{Title: "DatePicker", Adapt: adaptTouch | adaptCompact | adaptSystem, Base: baseDatePickerForm(cx, ranged, timed, cleanable), Stage: func() core.Node {
 		return core.Dynamic(func(*core.Scope) core.Node {
 			precision := base.TimeNone
 			if timed.Get() {
@@ -153,7 +153,7 @@ func calendarPlayground(cx *core.Scope) core.Node {
 func timeFieldPlayground(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	twelve := core.NewSignal(cx, false)
-	return Playground{Title: "TimeField", Base: baseTimeFieldForm(cx, twelve), Stage: func() core.Node {
+	return Playground{Title: "TimeField", Adapt: adaptSystem, Base: baseTimeFieldForm(cx, twelve), Stage: func() core.Node {
 		return core.Dynamic(func(*core.Scope) core.Node {
 			cycle := base.HourCycle23
 			if twelve.Get() {

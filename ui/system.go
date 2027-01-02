@@ -3,7 +3,9 @@ package ui
 import (
 	"cmp"
 	"slices"
+	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 )
 
@@ -293,4 +295,202 @@ func (t Tabs[T]) system(cx *core.Scope) core.Node {
 				t.OnChange(options[i].Value)
 			}
 		}}
+}
+
+// fitsSystem reports whether the system's slider can show s.
+func (s Slider) fitsSystem() bool {
+	return s.High == nil && s.OnHighChange == nil && s.Axis != base.Vertical && !s.Inverted && s.Style.Background == 0
+}
+
+// system is the slider as the platform's own.
+func (s Slider) system(_ *core.Scope) core.Node {
+	label, labelFunc := textPair(s.Label, s.LabelFunc)
+	out := core.SystemSlider{
+		Ref: s.ThumbRef, LabelledBy: s.LabelledBy, Invalid: s.Invalid,
+		Value: s.Value, OnChange: s.OnChange,
+		MinFunc:   func() float64 { lo, _ := s.bounds(); return lo },
+		MaxFunc:   func() float64 { _, hi := s.bounds(); return hi },
+		StepFunc:  s.step,
+		ValueText: s.ValueText,
+		Disabled:  s.Disabled,
+		Label:     label, LabelFunc: labelFunc,
+		TestID: s.TestID,
+		Style:  systemLayout(mergeStyle(core.Style{MinWidth: core.Pt(80)}, s.Style)),
+	}
+	if invalid := s.Invalid; invalid != nil {
+		out.Tint = func() core.Color {
+			if invalid() {
+				return core.ColorDanger
+			}
+			return core.ColorAccent
+		}
+	}
+	return out
+}
+
+// system is the touch-form number input with UIKit's stepper beside its field.
+func (n NumberInput) system(cx *core.Scope) core.Node {
+	in := n.baseInput(cx)
+	in.TestID = ""
+	in.OnFocusIn, in.OnFocusOut = nil, nil
+	in = n.look(cx, in)
+	in.ControlsStyle = core.Style{Display: core.DisplayNone}
+	handle := in.Scrub != nil
+	fieldMin := core.Points(34)
+	if handle {
+		fieldMin += ButtonHeight - 6
+	}
+	in.Style.Width = core.Length{}
+	in.Style.FlexGrow = 1
+	in.Style.FlexShrink = core.Shrink(1)
+	in.Style.MinWidth = core.Pt(fieldMin)
+	in.Style.Margin = core.Edges{}
+
+	const stepperGap core.Points = 8
+	const stepperWidth core.Points = 94
+	stepperID := ""
+	if n.TestID != "" {
+		stepperID = n.TestID + "-stepper"
+	}
+	lo, hi := n.Min, n.Max
+	if !(hi > lo) {
+		lo, hi = -1e9, 1e9
+	}
+	// Leave Label on the field itself so label: selectors stay unambiguous; UIStepper's minus and plus keep UIKit's own accessibility labels.
+	stepper := core.SystemStepper{
+		Value:    n.Value,
+		OnChange: n.OnChange,
+		Min:      lo,
+		Max:      hi,
+		Step:     n.step(),
+		Disabled: n.Disabled,
+		Invalid:  n.Invalid,
+		TestID:   stepperID,
+		Style:    core.Style{FlexShrink: core.NoShrink},
+	}
+	if invalid := n.Invalid; invalid != nil {
+		stepper.Tint = func() core.Color {
+			if invalid() {
+				return core.ColorDanger
+			}
+			return core.ColorAccent
+		}
+	}
+	rowStyle := mergeStyle(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: stepperGap, Width: core.Pt(160)}, systemLayout(n.Style))
+	rowStyle.MinWidth = core.Pt(fieldMin + stepperGap + stepperWidth)
+	return core.View{TestID: n.TestID, Style: rowStyle, Disabled: n.Disabled, Invalid: n.Invalid, OnFocusIn: n.OnFocusIn, OnFocusOut: n.OnFocusOut,
+		Children: []core.Node{in, stepper}}
+}
+
+func systemHourCycle(c base.HourCycle) string {
+	switch c {
+	case base.HourCycle12:
+		return "12"
+	case base.HourCycle23:
+		return "24"
+	}
+	return ""
+}
+
+// fitsSystem reports whether the system's date picker can show d.
+func (d DatePicker) fitsSystem() bool {
+	return !d.Range && d.TimePrecision != base.TimeSecond && len(d.Presets) == 0 && d.NumberOfMonths <= 1 &&
+		d.FirstDayOfWeek == 0 && d.DisabledMatcher == nil && d.DateFormat == "" && !d.Cleanable &&
+		d.Open == nil && d.OnOpenChange == nil && d.Style.Background == 0
+}
+
+// system is the date picker as the platform's own.
+func (d DatePicker) system(cx *core.Scope) core.Node {
+	own := core.NewSignal(cx, d.DefaultValue)
+	today := time.Now().UTC()
+	fallbackDay := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
+	if !d.DefaultMonth.IsZero() {
+		fallbackDay = time.Date(d.DefaultMonth.Year(), d.DefaultMonth.Month(), d.DefaultMonth.Day(), 0, 0, 0, 0, time.UTC)
+	}
+	fallback := base.NewDate(fallbackDay.Year(), fallbackDay.Month(), fallbackDay.Day(), d.DefaultTime)
+	mode := core.SystemDatePickerDate
+	if d.TimePrecision == base.TimeMinute {
+		mode = core.SystemDatePickerDateAndTime
+	}
+	label, labelFunc := textBinding(d.Label, d.LabelFunc, d.Placeholder, d.PlaceholderFunc)
+	style := systemLayout(d.Style)
+	if style.AlignSelf == 0 {
+		style.AlignSelf = core.AlignStart
+	}
+	return core.SystemDatePicker{
+		Mode:      mode,
+		HourCycle: systemHourCycle(d.HourCycle),
+		Disabled:  d.Disabled,
+		Label:     label, LabelFunc: labelFunc,
+		TestID: d.TestID,
+		Style:  style,
+		Value: func() time.Time {
+			var v base.DateValue
+			if d.Value != nil {
+				v = d.Value()
+			} else {
+				v = own.Get()
+			}
+			if !v.IsSet() {
+				return fallback
+			}
+			return v.Start
+		},
+		OnChange: func(t time.Time) {
+			u := t.UTC()
+			tod := d.DefaultTime
+			if d.TimePrecision == base.TimeMinute {
+				tod = base.TimeOfDay{Hour: u.Hour(), Minute: u.Minute()}
+			}
+			next := base.DateValue{Start: base.NewDate(u.Year(), u.Month(), u.Day(), tod)}
+			if d.Value == nil {
+				own.Set(next)
+			}
+			if d.OnChange != nil {
+				d.OnChange(next)
+			}
+		},
+	}
+}
+
+// fitsSystem reports whether the system's time picker can show t.
+func (t TimeField) fitsSystem() bool {
+	return t.Precision != base.TimeSecond && t.Style.Background == 0
+}
+
+// system is the time field as the platform's own time picker.
+func (t TimeField) system(cx *core.Scope) core.Node {
+	own := core.NewSignal(cx, t.DefaultValue)
+	label, labelFunc := textPair(t.Label, t.LabelFunc)
+	style := systemLayout(t.Style)
+	if style.AlignSelf == 0 {
+		style.AlignSelf = core.AlignStart
+	}
+	return core.SystemDatePicker{
+		Mode:      core.SystemDatePickerTime,
+		HourCycle: systemHourCycle(t.HourCycle),
+		Disabled:  t.Disabled,
+		Label:     label, LabelFunc: labelFunc,
+		TestID: t.TestID,
+		Style:  style,
+		Value: func() time.Time {
+			v := t.DefaultValue
+			if t.Value != nil {
+				v = t.Value()
+			} else {
+				v = own.Get()
+			}
+			return base.NewDate(2000, 1, 1, base.TimeOfDay{Hour: v.Hour, Minute: v.Minute})
+		},
+		OnChange: func(picked time.Time) {
+			u := picked.UTC()
+			next := base.TimeOfDay{Hour: u.Hour(), Minute: u.Minute()}
+			if t.Value == nil {
+				own.Set(next)
+			}
+			if t.OnChange != nil {
+				t.OnChange(next)
+			}
+		},
+	}
 }

@@ -4,6 +4,8 @@ package ios
 
 import (
 	"math"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/ebitengine/purego/objc"
@@ -40,6 +42,14 @@ const (
 
 	activityIndicatorMedium = 100
 	activityIndicatorLarge  = 101
+
+	datePickerModeTime        = 0
+	datePickerModeDate        = 1
+	datePickerModeDateAndTime = 2
+
+	datePickerStyleWheels  = 1
+	datePickerStyleCompact = 2
+	datePickerStyleInline  = 3
 )
 
 // Sides of a button's icon in points, about an SF Symbol's in the type of that size.
@@ -50,9 +60,12 @@ const (
 )
 
 var (
-	// uiButtons and uiSegments are the components by their views, as their one target finds them.
+	// uiButtons, uiSegments, uiSliders, uiSteppers and uiDatePickers are the components by their views, as their one target finds them.
 	uiButtons     = map[objc.ID]*uiButton{}
 	uiSegments    = map[objc.ID]*uiSegmented{}
+	uiSliders     = map[objc.ID]*uiSlider{}
+	uiSteppers    = map[objc.ID]*uiStepper{}
+	uiDatePickers = map[objc.ID]*uiDatePicker{}
 	controlTarget objc.ID
 )
 
@@ -67,6 +80,23 @@ func controlsTarget() objc.ID {
 			{Cmd: sel("segmentChanged:"), Fn: func(_ objc.ID, _ objc.SEL, sender objc.ID) {
 				if s := uiSegments[sender]; s != nil {
 					s.cx.Emit("change", objc.Send[int](sender, sel("selectedSegmentIndex")))
+				}
+			}},
+			{Cmd: sel("sliderChanged:"), Fn: func(_ objc.ID, _ objc.SEL, sender objc.ID) {
+				if s := uiSliders[sender]; s != nil {
+					s.changed()
+				}
+			}},
+			{Cmd: sel("stepperChanged:"), Fn: func(_ objc.ID, _ objc.SEL, sender objc.ID) {
+				if s := uiSteppers[sender]; s != nil {
+					s.cx.Emit("change", objc.Send[float64](sender, sel("value")))
+				}
+			}},
+			{Cmd: sel("datePickerChanged:"), Fn: func(_ objc.ID, _ objc.SEL, sender objc.ID) {
+				if d := uiDatePickers[sender]; d != nil {
+					if dt := sender.Send(sel("date")); dt != 0 {
+						d.cx.Emit("change", objc.Send[float64](dt, sel("timeIntervalSince1970")))
+					}
 				}
 			}},
 		})
@@ -476,3 +506,351 @@ func (s *uiSpinner) applyProps() { askSize(s.cx, s.view, &s.asked) }
 func (s *uiSpinner) Command(string, any) {}
 
 func (s *uiSpinner) Close() { s.view.Send(selRelease) }
+
+// uiSlider is core.SystemSlider's component, a UISlider.
+type uiSlider struct {
+	cx           *driver.NativeContext
+	view         objc.ID
+	min, max     float64
+	step, value  float64
+	tint         driver.Color
+	valueText    string
+	hasValueText bool
+	disabled     bool
+	asked        driver.Size
+}
+
+func newUISlider(cx *driver.NativeContext) driver.NativeComponent {
+	s := &uiSlider{cx: cx, max: 1, view: objc.ID(apple.Class("UISlider")).Send(selNew)}
+	s.view.Send(sel("addTarget:action:forControlEvents:"), controlsTarget(), sel("sliderChanged:"), controlValueChanged)
+	uiSliders[s.view] = s
+	return s
+}
+
+func (s *uiSlider) View() any { return s.view }
+
+func (s *uiSlider) control() objc.ID { return s.view }
+
+func (s *uiSlider) SetProp(name string, value any) {
+	switch name {
+	case "value":
+		s.value, _ = value.(float64)
+	case "min":
+		s.min, _ = value.(float64)
+	case "max":
+		s.max, _ = value.(float64)
+	case "step":
+		s.step, _ = value.(float64)
+	case "tint":
+		s.tint, _ = value.(driver.Color)
+	case "valueText":
+		if text, ok := value.(string); ok {
+			s.valueText, s.hasValueText = text, true
+		} else {
+			s.valueText, s.hasValueText = "", false
+		}
+	case "disabled":
+		s.disabled, _ = value.(bool)
+	}
+}
+
+func (s *uiSlider) applyProps() {
+	lo, hi := s.min, s.max
+	if hi < lo {
+		hi = lo
+	}
+	s.view.Send(sel("setMinimumValue:"), float32(lo))
+	s.view.Send(sel("setMaximumValue:"), float32(hi))
+	val := float32(min(max(s.value, lo), hi))
+	if objc.Send[float32](s.view, sel("value")) != val {
+		s.view.Send(sel("setValue:animated:"), val, false)
+	}
+	s.view.Send(sel("setEnabled:"), !s.disabled)
+	color := objc.ID(0)
+	if s.tint != 0 {
+		color = uiColor(s.tint)
+	}
+	s.view.Send(sel("setMinimumTrackTintColor:"), color)
+	s.view.Send(sel("setTintColor:"), color)
+	if s.hasValueText {
+		s.view.Send(sel("setAccessibilityValue:"), nsOrNil(s.valueText))
+	} else {
+		s.view.Send(sel("setAccessibilityValue:"), objc.ID(0))
+	}
+	// Height alone: the layout decides the slider's width.
+	fit := objc.Send[apple.CGSize](s.view, sel("intrinsicContentSize"))
+	if size := (driver.Size{Height: driver.Points(math.Ceil(max(fit.Height, 0)))}); size != s.asked {
+		s.asked = size
+		s.cx.SetSize(size)
+	}
+}
+
+func (s *uiSlider) changed() {
+	v := float64(objc.Send[float32](s.view, sel("value")))
+	lo, hi := s.min, s.max
+	if hi < lo {
+		hi = lo
+	}
+	if s.step > 0 && !math.IsNaN(s.step) && !math.IsInf(s.step, 0) && hi > lo {
+		snapped := snapSliderValue(v, lo, hi, s.step)
+		if f := float32(snapped); objc.Send[float32](s.view, sel("value")) != f {
+			s.view.Send(sel("setValue:animated:"), f, false)
+		}
+		v = snapped
+	} else {
+		v = min(max(v, lo), hi)
+	}
+	s.cx.Emit("change", v)
+}
+
+func (s *uiSlider) Command(string, any) {}
+
+func (s *uiSlider) Close() {
+	delete(uiSliders, s.view)
+	s.view.Send(sel("removeTarget:action:forControlEvents:"), controlsTarget(), sel("sliderChanged:"), controlValueChanged)
+	s.view.Send(selRelease)
+}
+
+func snapSliderValue(v, lo, hi, step float64) float64 {
+	snapped := lo + math.Round((v-lo)/step)*step
+	digits := max(sliderStepDecimals(step), sliderStepDecimals(lo))
+	if digits <= 12 {
+		scale := math.Pow(10, float64(digits))
+		if r := math.Round(snapped*scale) / scale; !math.IsNaN(r) && !math.IsInf(r, 0) {
+			snapped = r
+		}
+	}
+	return min(max(snapped, lo), hi)
+}
+
+func sliderStepDecimals(v float64) int {
+	s := strconv.FormatFloat(v, 'f', -1, 64)
+	if i := strings.IndexByte(s, '.'); i >= 0 {
+		return len(s) - i - 1
+	}
+	return 0
+}
+
+// uiStepper is core.SystemStepper's component, a UIStepper.
+type uiStepper struct {
+	cx          *driver.NativeContext
+	view        objc.ID
+	min, max    float64
+	step, value float64
+	wraps       bool
+	tint        driver.Color
+	disabled    bool
+	asked       driver.Size
+}
+
+func newUIStepper(cx *driver.NativeContext) driver.NativeComponent {
+	s := &uiStepper{cx: cx, max: 100, step: 1, view: objc.ID(apple.Class("UIStepper")).Send(selNew)}
+	s.view.Send(sel("addTarget:action:forControlEvents:"), controlsTarget(), sel("stepperChanged:"), controlValueChanged)
+	uiSteppers[s.view] = s
+	return s
+}
+
+func (s *uiStepper) View() any { return s.view }
+
+func (s *uiStepper) control() objc.ID { return s.view }
+
+func (s *uiStepper) SetProp(name string, value any) {
+	switch name {
+	case "value":
+		s.value, _ = value.(float64)
+	case "min":
+		s.min, _ = value.(float64)
+	case "max":
+		s.max, _ = value.(float64)
+	case "step":
+		s.step, _ = value.(float64)
+	case "wraps":
+		s.wraps, _ = value.(bool)
+	case "tint":
+		s.tint, _ = value.(driver.Color)
+	case "disabled":
+		s.disabled, _ = value.(bool)
+	}
+}
+
+func (s *uiStepper) applyProps() {
+	step := s.step
+	if !(step > 0) || math.IsNaN(step) || math.IsInf(step, 0) {
+		step = 1
+	}
+	lo, hi := s.min, s.max
+	collapsed := !(hi > lo)
+	if collapsed {
+		hi = lo + step
+	}
+	// UIStepper raises an exception if minimumValue >= maximumValue, even transiently.
+	if lo >= objc.Send[float64](s.view, sel("maximumValue")) {
+		s.view.Send(sel("setMaximumValue:"), hi)
+		s.view.Send(sel("setMinimumValue:"), lo)
+	} else {
+		s.view.Send(sel("setMinimumValue:"), lo)
+		s.view.Send(sel("setMaximumValue:"), hi)
+	}
+	s.view.Send(sel("setStepValue:"), step)
+	s.view.Send(sel("setWraps:"), s.wraps)
+	s.view.Send(sel("setEnabled:"), !s.disabled && !collapsed)
+	color := objc.ID(0)
+	if s.tint != 0 {
+		color = uiColor(s.tint)
+	}
+	s.view.Send(sel("setTintColor:"), color)
+	val := min(max(s.value, lo), hi)
+	if objc.Send[float64](s.view, sel("value")) != val {
+		s.view.Send(sel("setValue:"), val)
+	}
+	askSize(s.cx, s.view, &s.asked)
+}
+
+func (s *uiStepper) Command(string, any) {}
+
+func (s *uiStepper) Close() {
+	delete(uiSteppers, s.view)
+	s.view.Send(sel("removeTarget:action:forControlEvents:"), controlsTarget(), sel("stepperChanged:"), controlValueChanged)
+	s.view.Send(selRelease)
+}
+
+// uiDatePicker is core.SystemDatePicker's component, a UIDatePicker.
+type uiDatePicker struct {
+	cx             *driver.NativeContext
+	view           objc.ID
+	value          float64
+	min, max       float64
+	hasMin, hasMax bool
+	mode           string
+	style          string
+	hourCycle      string
+	tzOffset       int
+	tint           driver.Color
+	disabled       bool
+	asked          driver.Size
+}
+
+func newUIDatePicker(cx *driver.NativeContext) driver.NativeComponent {
+	d := &uiDatePicker{cx: cx, mode: "date", style: "compact", view: objc.ID(apple.Class("UIDatePicker")).Send(selNew)}
+	d.view.Send(sel("addTarget:action:forControlEvents:"), controlsTarget(), sel("datePickerChanged:"), controlValueChanged)
+	uiDatePickers[d.view] = d
+	return d
+}
+
+func (d *uiDatePicker) View() any { return d.view }
+
+func (d *uiDatePicker) control() objc.ID { return d.view }
+
+func (d *uiDatePicker) SetProp(name string, value any) {
+	switch name {
+	case "value":
+		d.value, _ = value.(float64)
+	case "min":
+		if v, ok := value.(float64); ok {
+			d.min, d.hasMin = v, true
+		} else {
+			d.min, d.hasMin = 0, false
+		}
+	case "max":
+		if v, ok := value.(float64); ok {
+			d.max, d.hasMax = v, true
+		} else {
+			d.max, d.hasMax = 0, false
+		}
+	case "mode":
+		d.mode, _ = value.(string)
+	case "style":
+		d.style, _ = value.(string)
+	case "hourCycle":
+		d.hourCycle, _ = value.(string)
+	case "tzOffset":
+		d.tzOffset, _ = value.(int)
+	case "tint":
+		d.tint, _ = value.(driver.Color)
+	case "disabled":
+		d.disabled, _ = value.(bool)
+	}
+}
+
+func (d *uiDatePicker) applyProps() {
+	mode := datePickerModeDate
+	switch d.mode {
+	case "time":
+		mode = datePickerModeTime
+	case "dateAndTime":
+		mode = datePickerModeDateAndTime
+	}
+	d.view.Send(sel("setDatePickerMode:"), mode)
+	if objc.Send[bool](d.view, sel("respondsToSelector:"), sel("setPreferredDatePickerStyle:")) {
+		style := datePickerStyleCompact
+		switch d.style {
+		case "inline":
+			style = datePickerStyleInline
+		case "wheels":
+			style = datePickerStyleWheels
+		}
+		d.view.Send(sel("setPreferredDatePickerStyle:"), style)
+	}
+	tz := objc.ID(apple.Class("NSTimeZone")).Send(sel("timeZoneForSecondsFromGMT:"), d.tzOffset)
+	d.view.Send(sel("setTimeZone:"), tz)
+	d.view.Send(sel("setLocale:"), datePickerLocale(d.hourCycle))
+	nsDate := objc.ID(apple.Class("NSDate"))
+	if d.hasMin {
+		d.view.Send(sel("setMinimumDate:"), nsDate.Send(sel("dateWithTimeIntervalSince1970:"), d.min))
+	} else {
+		d.view.Send(sel("setMinimumDate:"), objc.ID(0))
+	}
+	if d.hasMax {
+		d.view.Send(sel("setMaximumDate:"), nsDate.Send(sel("dateWithTimeIntervalSince1970:"), d.max))
+	} else {
+		d.view.Send(sel("setMaximumDate:"), objc.ID(0))
+	}
+	cur := d.view.Send(sel("date"))
+	if cur == 0 || math.Abs(objc.Send[float64](cur, sel("timeIntervalSince1970"))-d.value) >= 0.5 {
+		d.view.Send(sel("setDate:animated:"), nsDate.Send(sel("dateWithTimeIntervalSince1970:"), d.value), false)
+	}
+	d.view.Send(sel("setEnabled:"), !d.disabled)
+	color := objc.ID(0)
+	if d.tint != 0 {
+		color = uiColor(d.tint)
+	}
+	d.view.Send(sel("setTintColor:"), color)
+	// UIDatePicker reports its compact/inline/wheels dimensions through sizeThatFits: (or Auto Layout's compressed size) rather than intrinsicContentSize.
+	fit := objc.Send[apple.CGSize](d.view, sel("sizeThatFits:"), apple.CGSize{})
+	if fit.Width <= 0 || fit.Height <= 0 {
+		fit = objc.Send[apple.CGSize](d.view, sel("systemLayoutSizeFittingSize:"), apple.CGSize{})
+	}
+	if size := (driver.Size{Width: driver.Points(math.Ceil(max(fit.Width, 0))), Height: driver.Points(math.Ceil(max(fit.Height, 0)))}); size != d.asked {
+		d.asked = size
+		d.cx.SetSize(size)
+	}
+}
+
+func datePickerLocale(hourCycle string) objc.ID {
+	hc := ""
+	switch hourCycle {
+	case "12":
+		hc = "h12"
+	case "24":
+		hc = "h23"
+	default:
+		return 0
+	}
+	cls := objc.ID(apple.Class("NSLocale"))
+	base := apple.GoString(cls.Send(sel("currentLocale")).Send(sel("localeIdentifier")))
+	if base == "" {
+		base = "en_US"
+	}
+	if i := strings.IndexByte(base, '@'); i >= 0 {
+		base = base[:i]
+	}
+	return cls.Send(sel("localeWithLocaleIdentifier:"), apple.NSString(base+"@hours="+hc))
+}
+
+func (d *uiDatePicker) Command(string, any) {}
+
+func (d *uiDatePicker) Close() {
+	delete(uiDatePickers, d.view)
+	d.view.Send(sel("removeTarget:action:forControlEvents:"), controlsTarget(), sel("datePickerChanged:"), controlValueChanged)
+	d.view.Send(selRelease)
+}
