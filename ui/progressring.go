@@ -60,8 +60,13 @@ func (p ProgressRing) Render(cx *core.Scope) core.Node {
 			return p.Indeterminate() && !cx.Env().ReduceMotion()
 		})
 		started := false
+		var run *core.AnimationRun
 		cx.Effect(func() {
 			if !active.Get() {
+				if run != nil {
+					run.Stop()
+					run = nil
+				}
 				if started {
 					turn.Set(0)
 					started = false
@@ -69,7 +74,7 @@ func (p ProgressRing) Render(cx *core.Scope) core.Node {
 				return
 			}
 			started = true
-			cx.StartAnimation(core.ValueKeyframes(turn, core.KeyframeTiming{Duration: 1400 * time.Millisecond, Iterations: core.Forever},
+			run = cx.StartAnimation(core.ValueKeyframes(turn, core.KeyframeTiming{Duration: 1400 * time.Millisecond, Iterations: core.Forever},
 				core.Stops(0, turnTo)...), nil)
 		})
 		styleFunc = func() core.Style {
