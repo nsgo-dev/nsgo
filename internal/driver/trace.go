@@ -170,6 +170,7 @@ var itemNames = map[ItemKind]string{
 	ItemCommitComposition: "commit-composition",
 	ItemTreeOrder:         "tree-order",
 	ItemPickMedia:         "pick-media",
+	ItemMouseAsTouch:      "mouse-as-touch",
 }
 
 // maskedText is what the development tools print for a masked input's text.

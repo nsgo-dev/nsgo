@@ -60,6 +60,8 @@ func fileListContent(paths []string) uintptr {
 func (w *window) dragFilesOut(v *view, gesture uintptr, from, at driver.Point) {
 	w.endPress(at)
 	w.touch(w.fingers.Up(at))
+	w.mouseTouchUp(at)
+
 	paths := v.viewProps().DragFileList()
 	var surface, device uintptr
 	if native := gtkWidgetGetNative(w.surface); native != 0 {
@@ -84,6 +86,7 @@ func (w *window) dragFilesOut(v *view, gesture uintptr, from, at driver.Point) {
 	d := &fileDragOut{w: w, v: v, drag: drag}
 	if drag == 0 {
 		d.finish(driver.DragOperationNone)
+
 		return
 	}
 	lastFileDrag++

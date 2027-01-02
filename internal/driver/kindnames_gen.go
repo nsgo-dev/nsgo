@@ -161,6 +161,7 @@ var itemKindNames = map[ItemKind]string{
 	ItemPickMedia:               "ItemPickMedia",
 	ItemTextLoupe:               "ItemTextLoupe",
 	ItemFocusStart:              "ItemFocusStart",
+	ItemMouseAsTouch:            "ItemMouseAsTouch",
 	ItemSaveVideo:               "ItemSaveVideo",
 	ItemWatchIdle:               "ItemWatchIdle",
 	ItemSignInWithGoogle:        "ItemSignInWithGoogle",

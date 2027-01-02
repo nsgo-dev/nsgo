@@ -353,6 +353,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		CanWatchIdle:        canWatchIdle(),
 		CanWatchPointer:     canWatchPointer(),
 		CanStartDrag:        w.surface != 0,
+		CanUseMouseAsTouch:  true,
 		CustomCursor:        true,
 		HardwareKeyboard:    true,
 

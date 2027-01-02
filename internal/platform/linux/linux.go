@@ -522,6 +522,8 @@ type window struct {
 	surfaceName    string
 	// fingers are the views' touches: the mouse as finger 0, a touchscreen's from 1 (touch.go).
 	fingers finger.Fingers
+	// mouseTouch is the mouse's primary button held as a touch's finger (mouseastouch.go).
+	mouseTouch bool
 	// touching is the touch that may drag a scroll view (touchscroll.go).
 	touching *touchScroll
 	// blockNative is the touch responder keeping scroll views and enclosing
@@ -2112,6 +2114,8 @@ func (w *window) apply(b *driver.MountBatch) {
 		case driver.ItemIdleTime:
 			w.idleTimeItem(it.Count)
 			continue
+		case driver.ItemMouseAsTouch:
+			setMouseAsTouch(it.On)
 		case driver.ItemWatchIdle:
 			w.setIdleWatch(it.Count, it.On, it.Time)
 			continue

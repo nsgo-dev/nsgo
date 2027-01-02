@@ -521,6 +521,8 @@ const (
 	ItemTextLoupe
 	// ItemFocusStart says where Tab goes on from while nothing has the focus, once the view that had it left the tree: right after view ID in the tree's order, in native view Parent, or from the start again when ID is 0. Core sends it only where Environment.FocusStart is set.
 	ItemFocusStart
+	// ItemMouseAsTouch makes the mouse's primary button a touchscreen's finger in every window while On, for debugging touch input on a desktop: its presses, drags and releases go where a touchscreen's would, so a drag scrolls the scroll views under it, and the mouse hovers nothing. The other buttons, the wheel and touchpads stay as they are. Sent only where Environment.CanUseMouseAsTouch is set.
+	ItemMouseAsTouch
 	// ItemSaveVideo is ItemSaveFile targeting the video library on Android's pipe.
 	ItemSaveVideo
 	// ItemWatchIdle has the platform say with EventIdleWatch Count when the user has made no input in any app for Time and when they make one again (On), or ends watch Count. Sent only where Environment.CanWatchIdle is set.
@@ -770,7 +772,7 @@ type MountItem struct {
 	BackTaken        bool          // ItemHistory
 	HeldKeys         bool          // ItemKeymap
 	HeldMouseButtons bool          // ItemKeymap
-	On               bool          // ItemInputValue, ItemInsertText, ItemDock, ItemSetLaunchAtLogin, ItemCheckForUpdates, ItemOpenDirectory, ItemReleaseDirectory
+	On               bool          // ItemInputValue, ItemInsertText, ItemDock, ItemSetLaunchAtLogin, ItemCheckForUpdates, ItemOpenDirectory, ItemReleaseDirectory, ItemWatchPointer, ItemMouseAsTouch
 	Primary          bool          // ItemSetClipboard, ItemReadClipboard
 }
 

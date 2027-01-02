@@ -1676,6 +1676,8 @@ func (a *App) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemAppearance:
 			a.Appearance = it.Appearance
+		case driver.ItemMouseAsTouch:
+			a.MouseAsTouch = it.On
 		case driver.ItemQuit:
 			a.Quits++
 			if it.On {
