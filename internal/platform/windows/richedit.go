@@ -1314,6 +1314,25 @@ func (h *richEditHost) drawLines(p *painter, world matrix, down int32) bool {
 	return !failed(hr)
 }
 
+// frozen reports whether RichEdit's display is frozen, as it is in the middle of an input method's edit: TxDrawD2D draws none of the text then.
+func (h *richEditHost) frozen() bool {
+	if h == nil || h.ts2 == nil {
+		return false
+	}
+	doc := h.ts2.query(&iidTextDocument)
+	if doc == nil {
+		return false
+	}
+	defer doc.release()
+	// The count is told only by changing it.
+	var count int32
+	if failed(doc.call(tdFreeze, uintptr(unsafe.Pointer(&count)))) {
+		return false
+	}
+	doc.call(tdUnfreeze, uintptr(unsafe.Pointer(&count)))
+	return count > 0
+}
+
 // drawUnderPadding draws the lines of a multiline editor that show over its top and bottom padding. RichEdit cuts its lines at its client rectangle, the content box, so it draws these scrolled by up to the padding, or by its own height at a time, and scrolls back.
 func (h *richEditHost) drawUnderPadding(p *painter, world matrix) {
 	in, s, client := h.in, h.scale(), h.clientRect()
