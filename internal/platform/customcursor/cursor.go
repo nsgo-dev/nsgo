@@ -3,6 +3,8 @@ package customcursor
 import (
 	"container/list"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/imageframes"
 )
 
 // Cursor is a custom cursor made of the system's cursors H, whose zero value is none: one, or one for each frame of an animation.
@@ -32,6 +34,17 @@ func Animated[H comparable](f *Frames, load func(pix []byte) H) *Cursor[H] {
 		return nil
 	}
 	return c
+}
+
+// Decoded returns a cursor of f's frames a backend decoded itself, loaded being the system's cursor of each, or nil unless there are several.
+func Decoded[H comparable](f *Frames, loaded []H) *Cursor[H] {
+	if len(loaded) < 2 {
+		return nil
+	}
+	for i, d := range f.Delays {
+		f.Delays[i] = imageframes.FrameDelay(d)
+	}
+	return &Cursor[H]{frames: f, loaded: loaded, count: len(loaded)}
 }
 
 // has makes frame i, the one after those loaded, and reports whether there is one.

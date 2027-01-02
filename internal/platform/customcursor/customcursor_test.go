@@ -117,6 +117,32 @@ func TestAnimationCyclesEveryFrameByItsDelay(t *testing.T) {
 	})
 }
 
+// TestDecodedCursorPlays plays frames a backend decoded itself, which reach no decoder, with browsers' timing of short delays.
+func TestDecodedCursorPlays(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newStage()
+		f := &Frames{Width: 2, Height: 1, Plays: 1, Delays: []time.Duration{50 * time.Millisecond, 0, 20 * time.Millisecond}}
+		s.Show(Decoded(f, []int{7, 8, 9}), true)
+		time.Sleep(time.Second)
+		if want := []time.Duration{50 * time.Millisecond, 150 * time.Millisecond}; !slices.Equal(s.shown, []int{8, 9}) || !slices.Equal(s.at, want) {
+			t.Errorf("shown %v at %v, want [8 9] at %v", s.shown, s.at, want)
+		}
+	})
+	if Decoded(&Frames{Delays: make([]time.Duration, 1)}, []int{7}) != nil {
+		t.Error("one frame plays")
+	}
+}
+
+func TestPlayable(t *testing.T) {
+	for _, tc := range []struct{ frames, width, height, want int }{
+		{1, 8, 8, 0}, {2, 8, 8, 2}, {1000, 8, 8, maxFrames}, {100, 1024, 1024, maxBytes / (1024 * 1024 * 4)}, {2, 1025, 1024, 0}, {2, 0, 8, 0},
+	} {
+		if got := Playable(tc.frames, tc.width, tc.height); got != tc.want {
+			t.Errorf("Playable(%d, %d, %d) = %d, want %d", tc.frames, tc.width, tc.height, got, tc.want)
+		}
+	}
+}
+
 func TestAnimationStopsAfterTheFilesPlays(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		for _, tc := range []struct {

@@ -4,17 +4,18 @@ package web
 
 import (
 	"errors"
-	goimage "image"
+	"math"
 	"strconv"
 	"sync"
 	"syscall/js"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/customcursor"
 	"github.com/nsgo-dev/nsgo/internal/platform/webstyle"
 )
 
-// cursorPlay plays the animated cursor under the pointer. Browsers show only an animated image's first frame as a cursor, which the view's class gives it, so the frames go in the view's own style one after another, as data URLs made once.
+// cursorPlay plays the animated cursor under the pointer. Browsers show only an animated image's first frame as a cursor, which the view's class gives it, so the frames go in the view's own style one after another, as data URLs made once. A browser without ImageDecoder, as all are on a page that is no secure context, leaves it at that first frame.
 type cursorPlay struct {
 	frames    customcursor.Cursors[string]
 	listeners listeners
@@ -87,25 +88,17 @@ func (s *surface) pickCursor() {
 	key := strconv.Itoa(density) + "x:" + src.Key()
 	cursor, ok := p.frames.Get(key)
 	if !ok {
-		if len(src.Data) == 0 {
-			if !p.frames.Loading(key) {
-				url := s.cursorURL(src)
-				go func() {
-					data, err := fetchCursor(url)
-					if s.closed {
-						return
-					}
-					if err != nil {
-						data = nil
-					}
-					p.frames.Put(key, animatedCursor(data))
-					s.pickCursor()
-				}()
-			}
-			return
+		if js.Global().Get("ImageDecoder").Truthy() && !p.frames.Loading(key) {
+			go func() {
+				cursor := s.animatedCursor(src)
+				if s.closed {
+					return
+				}
+				p.frames.Put(key, cursor)
+				s.pickCursor()
+			}()
 		}
-		cursor = animatedCursor(src.Data)
-		p.frames.Put(key, cursor)
+		return
 	}
 	plays := s.env.Lifecycle == driver.LifecycleActive && s.pointerLock.active == nil
 	frame, began := p.frames.Show(cursor, plays)
@@ -185,18 +178,63 @@ func (s *surface) closeCursor() {
 	p.over = js.Undefined()
 }
 
-// animatedCursor returns the frames of data as data URLs, or nil unless it is an animation.
-func animatedCursor(data []byte) *customcursor.Cursor[string] {
-	frames := customcursor.Open(data)
-	if frames == nil {
+// animatedCursor returns the frames of src as data URLs, or nil unless it is an animation. The browser decodes them (WebCodecs), as internal/imageframes would add about 110 KB of compressed decoders to every app with a custom cursor. It waits for the browser, so it runs off the event loop's callbacks.
+func (s *surface) animatedCursor(src driver.ImageSource) *customcursor.Cursor[string] {
+	data := src.Data
+	if len(data) == 0 {
+		var err error
+		if data, err = fetchCursor(s.cursorURL(src)); err != nil {
+			return nil
+		}
+	}
+	mime := driver.SniffImage(data)
+	if mime != "image/png" && mime != "image/gif" && mime != "image/webp" {
 		return nil
 	}
-	el := js.Global().Get("document").Call("createElement", "canvas")
-	canvas := newPixelCanvas(el)
-	return customcursor.Animated(frames, func(pix []byte) string {
-		canvas.put(&goimage.RGBA{Pix: pix, Stride: frames.Width * 4, Rect: goimage.Rect(0, 0, frames.Width, frames.Height)}, 0)
-		return el.Call("toDataURL", "image/png").String()
-	})
+	array := js.Global().Get("Uint8Array").New(len(data))
+	js.CopyBytesToJS(array, data)
+	decoder := js.Global().Get("ImageDecoder").New(map[string]any{"data": array, "type": mime})
+	defer decoder.Call("close")
+	tracks := decoder.Get("tracks")
+	// Both reject for a damaged file, and one nobody waits for would reach the page's unhandledrejection.
+	if _, err := await(js.Global().Get("Promise").Call("all", []any{tracks.Get("ready"), decoder.Get("completed")})); err != nil {
+		return nil
+	}
+	track := tracks.Get("selectedTrack")
+	if !track.Truthy() || !track.Get("animated").Bool() {
+		return nil
+	}
+	frames := &customcursor.Frames{}
+	if again := track.Get("repetitionCount").Float(); !math.IsInf(again, 0) {
+		frames.Plays = int(again) + 1
+	}
+	canvas := js.Global().Get("document").Call("createElement", "canvas")
+	var ctx js.Value
+	var urls []string
+	for i, n := 0, track.Get("frameCount").Int(); i < n && !s.closed; i++ {
+		decoded, err := await(decoder.Call("decode", map[string]any{"frameIndex": i}))
+		if err != nil {
+			break
+		}
+		frame := decoded.Get("image")
+		if i == 0 {
+			frames.Width, frames.Height = frame.Get("displayWidth").Int(), frame.Get("displayHeight").Int()
+			n = customcursor.Playable(n, frames.Width, frames.Height)
+			canvas.Set("width", frames.Width)
+			canvas.Set("height", frames.Height)
+			ctx = canvas.Call("getContext", "2d")
+		}
+		ctx.Call("clearRect", 0, 0, frames.Width, frames.Height)
+		ctx.Call("drawImage", frame, 0, 0, frames.Width, frames.Height)
+		var delay time.Duration
+		if d := frame.Get("duration"); d.Type() == js.TypeNumber {
+			delay = time.Duration(d.Float()) * time.Microsecond
+		}
+		frame.Call("close")
+		frames.Delays = append(frames.Delays, delay)
+		urls = append(urls, canvas.Call("toDataURL", "image/png").String())
+	}
+	return customcursor.Decoded(frames, urls)
 }
 
 // fetchCursor reads the image at url, which the browser has shown already, from its cache. A server that keeps its bytes from the page leaves the cursor still.

@@ -983,7 +983,7 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 		if !feats.imageDecode {
 			tags = append(tags, "nsgo_noimagedecode")
 		}
-		if !feats.imageFrames {
+		if !feats.linksImageFrames(env) {
 			tags = append(tags, "nsgo_noimageframes")
 		}
 		if !feats.downloads {
@@ -1199,6 +1199,11 @@ type coreFeatureUsage struct {
 	userAuth bool
 }
 
+// linksImageFrames reports whether a build with env decodes animations in Go: for core.DecodeImageFrames and, except on the web, where the browser does, for animated cursors.
+func (u coreFeatureUsage) linksImageFrames(env []string) bool {
+	return u.imageFrames || u.customCursor && !slices.Contains(env, "GOOS=js")
+}
+
 // listedPackagesCoreFeatures scans non-standard NSGo-importing packages in pkgs
 // once to decide which optional framework features a release build without
 // plugins can omit via build tags. Every check is conservative: any reference
@@ -1303,9 +1308,6 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 	}
 	imageFramesNeedles := [][]byte{
 		[]byte("DecodeImageFrames"),
-		// An animated cursor decodes its frames the same way.
-		[]byte("CursorImage"),
-		[]byte("CustomCursor"),
 	}
 	downloadNeedles := [][]byte{
 		[]byte(".Download"),

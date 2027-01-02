@@ -3,6 +3,11 @@
 package web
 
 import (
+	"bytes"
+	"encoding/base64"
+	goimage "image"
+	"image/color"
+	"image/png"
 	"strings"
 	"syscall/js"
 	"testing"
@@ -199,13 +204,77 @@ func TestAnimatedCursorDensity(t *testing.T) {
 		env := st.env
 		env.PixelRatio = c.ratio
 		st.applyEnvChange(env)
-		time.Sleep(50 * time.Millisecond)
-		// Chrome writes the resolution as it was given, others as dppx.
-		got := strings.ReplaceAll(st.inline(), "dppx", "x")
-		if c.want == "" && strings.Contains(got, "image-set") || c.want != "" && !strings.Contains(got, " "+c.want+")") {
+		var got string
+		right := func() bool {
+			// Chrome writes the resolution as it was given, others as dppx.
+			got = strings.ReplaceAll(st.inline(), "dppx", "x")
+			if c.want == "" {
+				return got != "" && !strings.Contains(got, "image-set")
+			}
+			return strings.Contains(got, " "+c.want+")")
+		}
+		for end := time.Now().Add(5 * time.Second); !right() && time.Now().Before(end); {
+			time.Sleep(3 * time.Millisecond)
+		}
+		if !right() {
 			t.Errorf("at %gx the frames' value is %.60s…%s, want density %q", c.ratio, got, got[max(0, len(got)-30):], c.want)
 		}
 	}
+}
+
+// Three 8×8 frames of 30ms each, red, green and translucent blue, as an APNG and a WebP, and the APNG's 8×4 with EXIF orientation 6, a quarter turn.
+const (
+	cursorAPNG   = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAACGFjVEwAAAADAAAAAM7tusAAAAAaZmNUTAAAAAAAAAAIAAAACAAAAAAAAAAAAAMAZAAAyscPKAAAABZJREFUeJxj/M/A8J8BD2DCJzl8FAAAElsCDh9KSV0AAAAaZmNUTAAAAAEAAAAIAAAACAAAAAAAAAAAAAMAZAAAUbTl/AAAABpmZEFUAAAAAnicY2T4z/CfAQ9gwic5fBQAABFcAg59LkkBAAAAGmZjVEwAAAADAAAACAAAAAgAAAAAAAAAAAADAGQAALwiNhUAAAAZZmRBVAAAAAR4nGNkYPjfwIAHMOGTHD4KAI9SAY8MOuQhAAAAAElFTkSuQmCC"
+	cursorWebP   = "UklGRrQAAABXRUJQVlA4WAoAAAASAAAABwAABwAAQU5JTQYAAAAAAAAAAABBTk1GKAAAAAAAAAAAAAcAAAcAAB4AAAJWUDhMDwAAAC8HwAEABxD9j/4HIqL/AQBBTk1GKAAAAAAAAAAAAAcAAAcAAB4AAABWUDhMDwAAAC8HwAEAB9D/iP4HIqL/AQBBTk1GKAAAAAAAAAAAAAcAAAcAAB4AAAJWUDhMDwAAAC8HwAEQBxDR/wIGIqL/AQA="
+	cursorTurned = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAYAAACzzX7wAAAAGmVYSWZNTQAqAAAACAABARIAAwAAAAEABgAAAAAAANZnS2kAAAAIYWNUTAAAAAMAAAAAzu26wAAAABpmY1RMAAAAAAAAAAgAAAAEAAAAAAAAAAAAAwBkAACPMqbMAAAAFUlEQVR4nGP8z8DwnwEPYMInSR0FAASgAgbzF9spAAAAGmZjVEwAAAABAAAACAAAAAQAAAAAAAAAAAADAGQAABRBTBgAAAAZZmRBVAAAAAJ4nGNk+M/wnwEPYMInSR0FAAOhAgabGCJlAAAAGmZjVEwAAAADAAAACAAAAAQAAAAAAAAAAAADAGQAAPnXn/EAAAAZZmRBVAAAAAR4nGNkYPjfwIAHMOGTpI4CAMMTAYdrTmy+AAAAAElFTkSuQmCC"
+)
+
+func TestAnimatedCursorFormats(t *testing.T) {
+	for _, c := range []struct {
+		name, data string
+		size       goimage.Point
+	}{{"APNG", cursorAPNG, goimage.Pt(8, 8)}, {"WebP", cursorWebP, goimage.Pt(8, 8)}, {"turned", cursorTurned, goimage.Pt(4, 8)}} {
+		t.Run(c.name, func(t *testing.T) {
+			data, err := base64.StdEncoding.DecodeString(c.data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			st := newCursorStage(t, &driver.CustomCursor{Image: driver.ImageSource{Data: data}})
+			st.move(st.view.el)
+			shown := st.frames(5*time.Second, 6)
+			if len(shown) < 6 || distinct(shown) != 3 {
+				t.Fatalf("showed %d frames, %d of them distinct, want 3 over and over", len(shown), distinct(shown))
+			}
+			_, frame, _ := strings.Cut(shown[0], "base64,")
+			raw, err := base64.StdEncoding.DecodeString(frame)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m, err := png.Decode(bytes.NewReader(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m.Bounds().Size() != c.size {
+				t.Errorf("a frame is %v, want %v", m.Bounds().Size(), c.size)
+			}
+			if got := color.NRGBAModel.Convert(m.At(1, 1)); got != (color.NRGBA{R: 255, A: 255}) {
+				t.Errorf("the first frame is %v, want red", got)
+			}
+		})
+	}
+}
+
+// TestAnimatedCursorWithoutDecoder leaves an animation at its first frame, the class's cursor, in a browser with no ImageDecoder.
+func TestAnimatedCursorWithoutDecoder(t *testing.T) {
+	decoder := js.Global().Get("ImageDecoder")
+	js.Global().Set("ImageDecoder", js.Undefined())
+	defer js.Global().Set("ImageDecoder", decoder)
+	st := newCursorStage(t, &driver.CustomCursor{Image: driver.ImageSource{Data: cursortest.Animation(8, 8, 0, 3, 3, 3)}})
+	st.move(st.view.el)
+	if shown := st.frames(250*time.Millisecond, 1); len(shown) > 0 {
+		t.Errorf("showed %d frames, want none", len(shown))
+	}
+	st.stopped(t, "without a decoder")
 }
 
 // TestStillCursorHasNoFrames leaves a still cursor to its class, whatever its source, and reads one behind a URL once.
@@ -220,6 +289,8 @@ func TestStillCursorHasNoFrames(t *testing.T) {
 		"a still image":     {driver.ImageSource{Data: still}, 0},
 		"an animated URL":   {driver.ImageSource{URI: animated}, 3},
 		"an unreadable URL": {driver.ImageSource{URI: gone}, 0},
+		"a damaged image":   {driver.ImageSource{Data: cursortest.Animation(8, 8, 0, 3, 3, 3)[:20]}, 0},
+		"no image":          {driver.ImageSource{Data: []byte("<svg/>")}, 0},
 	} {
 		t.Run(strings.ReplaceAll(name, " ", "-"), func(t *testing.T) {
 			st := newCursorStage(t, &driver.CustomCursor{Image: c.src})

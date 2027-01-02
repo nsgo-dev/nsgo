@@ -18,7 +18,18 @@ const (
 	maxPixels = 1024 * 1024
 )
 
-// Frames reads an animated file's frames in order.
+// Playable returns how many frames of an animation of frames pictures, each width×height pixels, a cursor plays: 0 for none, as of one that is no animation.
+func Playable(frames, width, height int) int {
+	if width <= 0 || height <= 0 || width > maxPixels/height {
+		return 0
+	}
+	if n := min(frames, maxFrames, maxBytes/(width*height*4)); n > 1 {
+		return n
+	}
+	return 0
+}
+
+// Frames is an animation's frames, in order.
 type Frames struct {
 	// Width and Height are the frames' size in pixels, upright.
 	Width, Height int
@@ -27,8 +38,8 @@ type Frames struct {
 	// Plays is how many times the animation plays: 0 for ever.
 	Plays int
 
-	player *imageframes.Player
-	turn   int
+	// next decodes the next frame, and is nil for frames a backend decoded itself (Decoded), so that an app of such a backend links no decoder.
+	next func() []byte
 }
 
 // Open reads the structure of data, decoding no pixels, and returns nil unless it is an animation of several frames.
@@ -38,29 +49,31 @@ func Open(data []byte) *Frames {
 		return nil
 	}
 	delays := a.Delays()
-	n := min(len(delays), maxFrames, maxBytes/(a.Width*a.Height*4))
-	if n < 2 {
+	n := Playable(len(delays), a.Width, a.Height)
+	if n == 0 {
 		return nil
 	}
-	f := &Frames{Delays: delays[:n], Plays: a.Plays, player: a.Play(), turn: a.Orientation}
+	f := &Frames{Delays: delays[:n], Plays: a.Plays}
 	f.Width, f.Height = exif.UprightSize(a.Width, a.Height, a.Orientation)
+	player := a.Play()
+	f.next = func() []byte {
+		var pix []byte
+		err := player.Next(func(canvas *image.RGBA) {
+			if a.Orientation <= 1 {
+				pix = bytes.Clone(canvas.Pix)
+				return
+			}
+			b := canvas.Rect
+			pix = make([]byte, len(canvas.Pix))
+			exif.OrientPixels(pix, canvas.Pix, b.Dx(), b.Dy(), canvas.Stride, a.Orientation)
+		})
+		if err != nil {
+			return nil
+		}
+		return pix
+	}
 	return f
 }
 
 // Next decodes the next frame, premultiplied RGBA without padding, or returns nil where the file is damaged.
-func (f *Frames) Next() []byte {
-	var pix []byte
-	err := f.player.Next(func(canvas *image.RGBA) {
-		if f.turn <= 1 {
-			pix = bytes.Clone(canvas.Pix)
-			return
-		}
-		b := canvas.Rect
-		pix = make([]byte, len(canvas.Pix))
-		exif.OrientPixels(pix, canvas.Pix, b.Dx(), b.Dy(), canvas.Stride, f.turn)
-	})
-	if err != nil {
-		return nil
-	}
-	return pix
-}
+func (f *Frames) Next() []byte { return f.next() }
