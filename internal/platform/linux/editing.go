@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"sync/atomic"
+	"time"
 	"unicode/utf8"
 	"unsafe"
 
@@ -16,6 +17,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/field"
+	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 )
 
 // Text inputs are GTK's own: a GtkEntry for one line, or a GtkTextView in
@@ -634,6 +636,11 @@ func (w *window) dropEditor(v *view) {
 		}
 	}
 	v.textView, v.buffer, v.vadj = 0, 0, 0
+	v.scrolling = nil
+	if w.inputScrollStepping == v {
+		w.inputScrollStepping = nil
+	}
+	delete(w.inputScrollValues, v)
 	v.menuAction = false
 	v.editorFocusable = false
 	v.langTag, v.keepAllTag, v.alignTag = 0, 0, 0
@@ -1016,6 +1023,7 @@ func (w *window) selectRange(v *view, r driver.TextRange) {
 // insertion mark. Unfocused fields keep their viewport.
 func (w *window) revealInputCaret(v *view) {
 	if w.focus == v && v.textView != 0 {
+		w.cancelInputScroll(v, true)
 		gtkTextViewScrollMarkOnscreen(v.textView, gtkTextBufferGetInsert(v.buffer))
 	}
 }
@@ -1407,6 +1415,7 @@ func preeditCallback(widget uintptr, preedit uintptr, data uintptr) {
 	if v == nil {
 		return
 	}
+	w.cancelInputScroll(v, true)
 	text := goString(preedit)
 	// Only defer to leave when v is the currently focused editor; otherwise
 	// no leave callback will follow to finish a deferred preedit.
@@ -1452,6 +1461,9 @@ func bufferInsertCallback(buffer uintptr, iter uintptr, text uintptr, length int
 	if v == nil {
 		return
 	}
+	if !v.setting {
+		w.cancelInputScroll(v, true)
+	}
 	s := goString(text)
 	if length >= 0 && int(length) < len(s) {
 		s = s[:length]
@@ -1463,6 +1475,7 @@ func bufferInsertCallback(buffer uintptr, iter uintptr, text uintptr, length int
 
 func bufferDeleteCallback(buffer uintptr, start, end uintptr, data uintptr) {
 	if w, v := editorOf(buffer, data); v != nil && !v.setting && gtkTextIterGetOffset(start) != gtkTextIterGetOffset(end) {
+		w.cancelInputScroll(v, true)
 		if v.deleting && v.replacing {
 			w.reportEdit(v, w.editorText(v)) // the last one, which no text replaced
 		}
@@ -1472,7 +1485,10 @@ func bufferDeleteCallback(buffer uintptr, start, end uintptr, data uintptr) {
 }
 
 func bufferBeginCallback(buffer uintptr, data uintptr) {
-	if _, v := editorOf(buffer, data); v != nil {
+	if w, v := editorOf(buffer, data); v != nil {
+		if !v.setting {
+			w.cancelInputScroll(v, true)
+		}
 		v.acting = true
 	}
 }
@@ -1561,6 +1577,9 @@ func selectAllCallback(editor uintptr, selectAll int32, data uintptr) {
 
 func bufferMarkCallback(buffer uintptr, iter uintptr, mark uintptr, data uintptr) {
 	if w, v := editorOf(buffer, data); v != nil {
+		if !v.setting && w.inputScrollStepping != v && mark == gtkTextBufferGetInsert(buffer) {
+			w.cancelInputScroll(v, true)
+		}
 		w.reportSelection(v)
 	}
 }
@@ -1571,6 +1590,9 @@ func areaKeyCallback(controller uintptr, keyval, keycode, state uint32, data uin
 	w, v := editorOf(controller, data)
 	if w != nil && w.ignoreTestInput() {
 		return 1
+	}
+	if v != nil && (keyval < gdkShiftL || keyval > gdkHyperR) {
+		w.cancelInputScroll(v, true)
 	}
 	if v == nil || keyval != gdkReturn && keyval != gdkKPEnter || v.fs.Composing() {
 		return 0
@@ -1665,26 +1687,106 @@ func (w *window) reportInputScroll(v *view, force bool) {
 	})
 }
 
-func (w *window) scrollInputTo(v *view, p driver.Point) {
+func (w *window) setInputScrollValue(v *view, target float64) {
+	prev := w.inputScrollStepping
+	w.inputScrollStepping = v
+	gtkAdjustmentSetValue(v.vadj, target)
+	if v.scrolling != nil {
+		if w.inputScrollValues == nil {
+			w.inputScrollValues = map[*view]float64{}
+		}
+		w.inputScrollValues[v] = gtkAdjustmentGetValue(v.vadj)
+	} else {
+		delete(w.inputScrollValues, v)
+	}
+	w.inputScrollStepping = prev
+}
+
+func (w *window) cancelInputScroll(v *view, report bool) {
+	if v == nil || v.scrolling == nil {
+		return
+	}
+	v.scrolling = nil
+	delete(w.inputScrollValues, v)
+	if report && !v.deleted && v.lastInputApplied != v.inputScrollApplied {
+		w.reportInputScroll(v, true)
+	}
+}
+
+func (w *window) scrollInputTo(v *view, p driver.Point, animated bool) {
 	if v.textView == 0 || v.vadj == 0 {
 		return
 	}
 	v.inputScrollApplied++
+	v.scrolling = nil
+	delete(w.inputScrollValues, v)
+	lower := gtkAdjustmentGetLower(v.vadj)
+	upper := gtkAdjustmentGetUpper(v.vadj)
+	page := gtkAdjustmentGetPageSize(v.vadj)
+	curVal := gtkAdjustmentGetValue(v.vadj)
+	cur := max(curVal-lower, 0)
+	maxY := max(upper-lower-page, 0)
+	to := min(max(float64(p.Y), 0), maxY)
+	if animated && !w.motionReduced() && math.Abs(to-cur) > 0 {
+		v.scrolling = &scrollbar.OffsetAnimation{
+			From:  driver.Point{Y: driver.Points(cur)},
+			To:    driver.Point{Y: driver.Points(to)},
+			Start: time.Now(),
+		}
+		if w.inputScrollValues == nil {
+			w.inputScrollValues = map[*view]float64{}
+		}
+		w.inputScrollValues[v] = curVal
+		w.animate(v)
+		return
+	}
+	w.setInputScrollValue(v, lower+to)
+	if v.lastInputApplied != v.inputScrollApplied {
+		w.reportInputScroll(v, true)
+	}
+}
+
+func (w *window) stepInputScroll(v *view, now time.Time) bool {
+	s := v.scrolling
+	if s == nil {
+		return false
+	}
+	if v.textView == 0 || v.vadj == 0 || v.deleted {
+		v.scrolling = nil
+		delete(w.inputScrollValues, v)
+		return false
+	}
 	lower := gtkAdjustmentGetLower(v.vadj)
 	upper := gtkAdjustmentGetUpper(v.vadj)
 	page := gtkAdjustmentGetPageSize(v.vadj)
 	maxY := max(upper-lower-page, 0)
-	target := lower + min(max(float64(p.Y), 0), maxY)
-	gtkAdjustmentSetValue(v.vadj, target)
-	if v.lastInputApplied != v.inputScrollApplied {
+	if w.motionReduced() {
+		v.scrolling = nil
+		delete(w.inputScrollValues, v)
+		w.setInputScrollValue(v, lower+min(max(float64(s.To.Y), 0), maxY))
+		if v.lastInputApplied != v.inputScrollApplied {
+			w.reportInputScroll(v, true)
+		}
+		return false
+	}
+	at, done := s.At(now)
+	if done {
+		v.scrolling = nil
+		delete(w.inputScrollValues, v)
+	}
+	w.setInputScrollValue(v, lower+min(max(float64(at.Y), 0), maxY))
+	if done && v.lastInputApplied != v.inputScrollApplied {
 		w.reportInputScroll(v, true)
 	}
+	return !done
 }
 
 func (w *window) wheelInput(v *view, dy float64, notches bool) bool {
 	if v.textView == 0 || v.vadj == 0 || dy == 0 {
 		return false
 	}
+	wasAnimating := v.scrolling != nil
+	w.cancelInputScroll(v, false)
 	lower := gtkAdjustmentGetLower(v.vadj)
 	upper := gtkAdjustmentGetUpper(v.vadj)
 	page := gtkAdjustmentGetPageSize(v.vadj)
@@ -1697,6 +1799,9 @@ func (w *window) wheelInput(v *view, dy float64, notches bool) bool {
 	maxY := max(upper-lower-page, 0)
 	next := lower + min(max(cur-lower+dy, 0), maxY)
 	if next == cur {
+		if wasAnimating && v.lastInputApplied != v.inputScrollApplied {
+			w.reportInputScroll(v, true)
+		}
 		return false
 	}
 	gtkAdjustmentSetValue(v.vadj, next)
@@ -1705,6 +1810,9 @@ func (w *window) wheelInput(v *view, dy float64, notches bool) bool {
 
 func inputScrollCallback(adj uintptr, data uintptr) {
 	if w, v := editorOf(adj, data); v != nil {
+		if w.inputScrollStepping != v && v.scrolling != nil && gtkAdjustmentGetValue(adj) != w.inputScrollValues[v] {
+			w.cancelInputScroll(v, false)
+		}
 		w.reportInputScroll(v, false)
 		if w.focus == v {
 			w.scheduleIMCursor(true)

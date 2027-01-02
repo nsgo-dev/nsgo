@@ -832,14 +832,18 @@ func (w *window) tick(now time.Time, frame frameTick) {
 			}
 		}
 		if sc := v.scrolling; sc != nil && !v.deleted {
-			at, done := sc.At(now)
-			w.scrollTo(v, at)
-			if done {
-				v.scrolling = nil
-				if sc.Momentum {
-					w.scrollEvent(v, driver.EventMomentumEnd)
+			if v.field != nil {
+				v.field.stepScroll(now)
+			} else {
+				at, done := sc.At(now)
+				w.scrollTo(v, at)
+				if done {
+					v.scrolling = nil
+					if sc.Momentum {
+						w.scrollEvent(v, driver.EventMomentumEnd)
+					}
+					w.restScroll(v)
 				}
-				w.restScroll(v)
 			}
 		}
 		if sc := v.wheeling; sc != nil && !v.deleted {

@@ -771,16 +771,22 @@ func (w *window) step(v *view, now time.Time, displayFrame bool) bool {
 		}
 	}
 	if s := v.scrolling; s != nil {
-		at, done := s.At(now)
-		w.scrollTo(v, at)
-		if done {
-			v.scrolling = nil
-			if s.Momentum {
-				w.scrollEvent(v, driver.EventMomentumEnd)
+		if v.kind == driver.KindInput {
+			if w.stepInputScroll(v, now) {
+				keep = true
 			}
-			w.restScroll(v)
 		} else {
-			keep = true
+			at, done := s.At(now)
+			w.scrollTo(v, at)
+			if done {
+				v.scrolling = nil
+				if s.Momentum {
+					w.scrollEvent(v, driver.EventMomentumEnd)
+				}
+				w.restScroll(v)
+			} else {
+				keep = true
+			}
 		}
 	}
 	if zm := v.zooming; zm != nil {

@@ -21,9 +21,12 @@ public class View {
     private final Context context;
     private final Resources resources = new Resources();
     private final List<Runnable> posted = new ArrayList<>();
+    private final List<Runnable> animCallbacks = new ArrayList<>();
     private OnFocusChangeListener focusListener;
     private boolean focused;
     private boolean enabled = true;
+    private int scrollX, scrollY;
+    public int width, height;
 
     public View(Context context) { this.context = context; }
     public Context getContext() { return context; }
@@ -55,11 +58,41 @@ public class View {
     public void setAutofillHints(String... hints) { autofillHints = hints; }
     public int getLeft() { return 0; }
     public int getTop() { return 0; }
-    public int getScrollX() { return 0; }
-    public int getScrollY() { return 0; }
-    public int getWidth() { return 0; }
-    public int getHeight() { return 0; }
-    public void scrollTo(int x, int y) {}
+    public int getScrollX() { return scrollX; }
+    public int getScrollY() { return scrollY; }
+    public int getWidth() { return width; }
+    public int getHeight() { return height; }
+    public void scrollTo(int x, int y) {
+        int oldX = scrollX, oldY = scrollY;
+        scrollX = x;
+        scrollY = y;
+        if (x != oldX || y != oldY) {
+            onScrollChanged(x, y, oldX, oldY);
+        }
+    }
+    public boolean dispatchTouchEvent(MotionEvent ev) { return false; }
+    public boolean onGenericMotionEvent(MotionEvent ev) { return false; }
+    public void postOnAnimation(Runnable action) {
+        animCallbacks.add(action);
+    }
+    public boolean removeCallbacks(Runnable action) {
+        boolean removed = posted.remove(action);
+        removed |= animCallbacks.remove(action);
+        return removed;
+    }
+    public boolean hasAnimationCallbacks() {
+        return !animCallbacks.isEmpty();
+    }
+    public boolean stepAnimationFrame() {
+        if (animCallbacks.isEmpty()) return false;
+        List<Runnable> due = new ArrayList<>(animCallbacks);
+        animCallbacks.clear();
+        for (Runnable r : due) r.run();
+        return true;
+    }
+    public void detachFromWindow() {
+        onDetachedFromWindow();
+    }
     public boolean hasFocus() { return focused; }
     public boolean isEnabled() { return enabled; }
 

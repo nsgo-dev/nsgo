@@ -344,43 +344,45 @@ type window struct {
 	backdropClockHandler uint64
 	// blurCache and blurEntries track cached GdkTexture handles for blurred
 	// views under a per-window LRU byte budget (blurcache.go).
-	blurCache         blurCachePool
-	blurEntries       map[*view]*blurCacheEntry
-	entries           map[uintptr]*view
-	caret             caretState
-	imCursor          imCursorTracker
-	imCursorQueued    bool
-	imCursorForce     bool
-	natives           map[uintptr]*view  // by the objects of hosted widgets
-	nativeTargets     map[*view]struct{} // views holding a native widget that takes its own pointer events
-	pickCovers        map[*view]struct{} // views drawn over a native target (syncPickCovers)
-	pickCoversStale   bool               // a native target came or went, or a view turned fully transparent or back, since syncPickCovers
-	appID             string
-	keys              []driver.KeyBinding
-	keyMatcher        driver.KeyMatcher
-	keyNaming         driver.KeyLayout
-	dockMenu          *launcherMenu
-	hotKeys           *globalHotKeys
-	colorPick         *portalColorPick
-	fileChoices       []*portalFileChoice
-	discovery         avahiDiscovery
-	scanner           *codeScanner
-	held              map[uint32]heldKey                  // the keys down, by keycode (keyPressedCallback)
-	heldKeys          bool                                // the app follows every key going down and up (driver.MountItem.HeldKeys)
-	typing            driver.NodeID                       // the text field that takes typed text while nothing has the focus (driver.MountItem.Field)
-	heldMouse         bool                                // the app follows every mouse button going down and up (driver.MountItem.HeldMouseButtons)
-	mouseHeld         map[driver.MouseButton]heldMouseBtn // mouse buttons reported going down and not yet up
-	releasedEarly     driver.EarlyReleases                // mouse buttons reported up before they came up: a later up of theirs is not a second release
-	aux               driver.AuxClicks                    // presses of buttons other than the left one toward an aux click
-	mouseClicks       map[driver.MouseButton]buttonClicks
-	lastPointerDevice uintptr                // last GdkDevice seen on pointer press/motion (for gdk_drag_begin)
-	device            driver.PointerState    // the pen behind the pointer event being handled, zero for the mouse (pen.go)
-	deviceSamples     []driver.PointerSample // the samples GDK merged into the motion being handled
-	keyLayoutGroup    int32
-	animating         []*view
-	hiddenKeyframes   map[*view]bool
-	keyframePacers    map[*view]*driver.KeyframePacer
-	ticking           bool
+	blurCache           blurCachePool
+	blurEntries         map[*view]*blurCacheEntry
+	entries             map[uintptr]*view
+	inputScrollStepping *view
+	inputScrollValues   map[*view]float64
+	caret               caretState
+	imCursor            imCursorTracker
+	imCursorQueued      bool
+	imCursorForce       bool
+	natives             map[uintptr]*view  // by the objects of hosted widgets
+	nativeTargets       map[*view]struct{} // views holding a native widget that takes its own pointer events
+	pickCovers          map[*view]struct{} // views drawn over a native target (syncPickCovers)
+	pickCoversStale     bool               // a native target came or went, or a view turned fully transparent or back, since syncPickCovers
+	appID               string
+	keys                []driver.KeyBinding
+	keyMatcher          driver.KeyMatcher
+	keyNaming           driver.KeyLayout
+	dockMenu            *launcherMenu
+	hotKeys             *globalHotKeys
+	colorPick           *portalColorPick
+	fileChoices         []*portalFileChoice
+	discovery           avahiDiscovery
+	scanner             *codeScanner
+	held                map[uint32]heldKey                  // the keys down, by keycode (keyPressedCallback)
+	heldKeys            bool                                // the app follows every key going down and up (driver.MountItem.HeldKeys)
+	typing              driver.NodeID                       // the text field that takes typed text while nothing has the focus (driver.MountItem.Field)
+	heldMouse           bool                                // the app follows every mouse button going down and up (driver.MountItem.HeldMouseButtons)
+	mouseHeld           map[driver.MouseButton]heldMouseBtn // mouse buttons reported going down and not yet up
+	releasedEarly       driver.EarlyReleases                // mouse buttons reported up before they came up: a later up of theirs is not a second release
+	aux                 driver.AuxClicks                    // presses of buttons other than the left one toward an aux click
+	mouseClicks         map[driver.MouseButton]buttonClicks
+	lastPointerDevice   uintptr                // last GdkDevice seen on pointer press/motion (for gdk_drag_begin)
+	device              driver.PointerState    // the pen behind the pointer event being handled, zero for the mouse (pen.go)
+	deviceSamples       []driver.PointerSample // the samples GDK merged into the motion being handled
+	keyLayoutGroup      int32
+	animating           []*view
+	hiddenKeyframes     map[*view]bool
+	keyframePacers      map[*view]*driver.KeyframePacer
+	ticking             bool
 	// tickID is the surface's tick callback, watchID the timer watching it
 	// while the clock runs, pacedID a one-shot timer for capped-only
 	// animations, and deadlineID a one-shot timer for suppressed finite
@@ -2724,7 +2726,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
 		case driver.ItemScrollTo:
 			if v.kind == driver.KindInput {
-				w.scrollInputTo(v, it.Point)
+				w.scrollInputTo(v, it.Point, it.Animated)
 				break
 			}
 			v.applied++

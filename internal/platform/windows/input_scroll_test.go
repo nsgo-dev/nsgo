@@ -3,13 +3,16 @@
 package windows
 
 import (
+	"math"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 )
 
 func TestInputScrollbarHitUsesPaddingBox(t *testing.T) {
@@ -131,7 +134,7 @@ func TestInputScrollToReportsOnceWithoutFlashingBar(t *testing.T) {
 	// EventScroll and leave the overlay scrollbar indicator untouched.
 	wantOffsets := []driver.Points{100, 100, 0}
 	for _, y := range wantOffsets {
-		in.scrollTo(driver.Point{Y: y})
+		in.scrollTo(driver.Point{Y: y}, false)
 	}
 	eng.Sync()
 	mu.Lock()
@@ -172,4 +175,178 @@ func TestInputScrollToReportsOnceWithoutFlashingBar(t *testing.T) {
 	detached.onRichEditScroll()
 	detached.reportScroll(true)
 	eng.Sync()
+}
+
+func TestInputAnimatedScrollToEaseAndCancellation(t *testing.T) {
+	var mu sync.Mutex
+	var events []driver.Event
+	eng := engine.Start(noopPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
+		Event: func(_ uint32, ev driver.Event) {
+			if ev.Kind == driver.EventScroll {
+				mu.Lock()
+				events = append(events, ev)
+				mu.Unlock()
+			}
+		},
+	})
+	t.Cleanup(eng.Close)
+
+	drain := func() []driver.Event {
+		eng.Sync()
+		mu.Lock()
+		defer mu.Unlock()
+		out := append([]driver.Event(nil), events...)
+		events = nil
+		return out
+	}
+
+	w := &window{engine: eng, ticking: true}
+	v := &view{
+		id:     1,
+		kind:   driver.KindInput,
+		window: w,
+		frame:  driver.Bounds{Size: driver.Size{Width: 200, Height: 100}},
+		style:  &driver.ViewStyle{Opacity: 1},
+		events: 1 << driver.EventScroll,
+	}
+	in := &textInput{
+		w: w,
+		v: v,
+		config: driver.InputConfig{
+			Multiline: true,
+			Content:   driver.Bounds{Size: driver.Size{Width: 200, Height: 100}},
+			Style: driver.TextStyle{
+				Font:       driver.Font{Size: 16},
+				LineHeight: 20,
+			},
+		},
+		width:  200,
+		height: 100,
+	}
+	in.model.text = strings.Repeat("line\n", 25)
+	v.field = in
+	t.Cleanup(in.release)
+
+	// 1. Animated ScrollTo eases with cubic ease-out over scrollbar.Animation,
+	// clamps target to maxScroll, and never flashes the overlay scrollbar.
+	in.scrollTo(driver.Point{Y: 200}, true)
+	if v.scrolling == nil || v.scrolling.From.Y != 0 || v.scrolling.To.Y != 200 {
+		t.Fatalf("animated scrollTo did not start OffsetAnimation: %+v", v.scrolling)
+	}
+	if in.scroll != 0 {
+		t.Fatalf("animated scrollTo jumped immediately to %.1f", in.scroll)
+	}
+	if v.barAlpha != 0 || v.barTicking {
+		t.Fatalf("animated scrollTo flashed overlay bar: alpha=%v ticking=%v", v.barAlpha, v.barTicking)
+	}
+	start := v.scrolling.Start
+	in.stepScroll(start.Add(scrollbar.Animation / 2))
+	wantMid := float32(200 * scrollbar.EaseOut(0.5))
+	if math.Abs(float64(in.scroll-wantMid)) > 0.5 || v.scrolling == nil {
+		t.Fatalf("mid-animation offset = %.2f (scrolling=%v), want %.2f", in.scroll, v.scrolling != nil, wantMid)
+	}
+	if v.barAlpha != 0 || v.barTicking {
+		t.Fatalf("mid-animation step flashed overlay bar: alpha=%v ticking=%v", v.barAlpha, v.barTicking)
+	}
+	in.stepScroll(start.Add(scrollbar.Animation))
+	if v.scrolling != nil || math.Abs(float64(in.scroll-200)) > 0.5 {
+		t.Fatalf("finished animation offset = %.2f (scrolling=%v), want 200 and nil", in.scroll, v.scrolling != nil)
+	}
+	if got := drain(); len(got) < 2 || math.Abs(float64(got[len(got)-1].Point.Y-200)) > 0.5 || got[len(got)-1].Count != 1 {
+		t.Fatalf("animated scroll events = %+v, want final Y=200 Count=1", got)
+	}
+
+	// 2. Target beyond maxScroll clamps before easing; no-op animated ScrollTo reports immediately.
+	maxY := in.maxScroll()
+	in.scrollTo(driver.Point{Y: 99999}, true)
+	if v.scrolling == nil || math.Abs(float64(v.scrolling.To.Y)-float64(maxY)) > 1 {
+		t.Fatalf("clamped animated scrollTo = %+v, want To.Y=%.1f", v.scrolling, maxY)
+	}
+	in.stepScroll(v.scrolling.Start.Add(scrollbar.Animation))
+	drain()
+	in.scrollTo(driver.Point{Y: driver.Points(maxY)}, true)
+	if v.scrolling != nil {
+		t.Fatal("no-op animated scrollTo started an animation")
+	}
+	if got := drain(); len(got) != 1 || got[0].Count != in.scrollApplied {
+		t.Fatalf("no-op animated scrollTo events = %+v, want 1 event with Count=%d", got, in.scrollApplied)
+	}
+
+	// 3. ReduceMotion jumps immediately without scheduling OffsetAnimation.
+	w.env.ReduceMotion = true
+	in.scrollTo(driver.Point{Y: 40}, true)
+	if v.scrolling != nil || math.Abs(float64(in.scroll-40)) > 0.5 {
+		t.Fatalf("ReduceMotion animated scrollTo: scroll=%.1f scrolling=%v, want 40 and nil", in.scroll, v.scrolling != nil)
+	}
+	drain()
+	w.env.ReduceMotion = false
+
+	// 4. Retargeting mid-flight starts from current offset; non-animated jumps immediately.
+	in.scrollTo(driver.Point{Y: 240}, true)
+	in.stepScroll(v.scrolling.Start.Add(scrollbar.Animation / 2))
+	mid := in.scroll
+	in.scrollTo(driver.Point{Y: 0}, true)
+	if v.scrolling == nil || math.Abs(float64(v.scrolling.From.Y)-float64(mid)) > 0.5 || v.scrolling.To.Y != 0 {
+		t.Fatalf("retargeted animation = %+v, want From=%.1f To=0", v.scrolling, mid)
+	}
+	in.scrollTo(driver.Point{Y: 100}, false)
+	if v.scrolling != nil || math.Abs(float64(in.scroll-100)) > 0.5 {
+		t.Fatalf("non-animated override: scroll=%.1f scrolling=%v, want 100 and nil", in.scroll, v.scrolling != nil)
+	}
+	drain()
+
+	// 5. User wheel scroll (and scrollbar interrupt) cancel in-flight animation and acknowledge Count.
+	in.scrollTo(driver.Point{Y: 0}, true)
+	if v.scrolling == nil {
+		t.Fatal("expected active animation before wheel cancel")
+	}
+	if !in.wheelScroll(-1) {
+		t.Fatal("wheelScroll(-1) did not move")
+	}
+	if v.scrolling != nil {
+		t.Fatal("wheelScroll did not cancel in-flight animated scrollTo")
+	}
+	if got := drain(); len(got) == 0 || got[len(got)-1].Count != in.scrollApplied {
+		t.Fatalf("wheel cancel did not report latest Count=%d: %+v", in.scrollApplied, got)
+	}
+
+	in.scrollTo(driver.Point{Y: 0}, true)
+	if v.scrolling == nil {
+		t.Fatal("expected active animation before interruptScroll")
+	}
+	w.interruptScroll(v)
+	if v.scrolling != nil {
+		t.Fatal("interruptScroll did not cancel in-flight input scroll")
+	}
+	if got := drain(); len(got) != 1 || got[0].Count != in.scrollApplied {
+		t.Fatalf("interruptScroll did not acknowledge unreported Count=%d: %+v", in.scrollApplied, got)
+	}
+
+	// 6. Typing / reveal / ReduceMotion mid-flight / mode switch / release all cancel cleanly.
+	in.scrollTo(driver.Point{Y: 200}, true)
+	in.insert("x")
+	if v.scrolling != nil {
+		t.Fatal("insert did not cancel in-flight animated scrollTo")
+	}
+	drain()
+
+	in.scrollTo(driver.Point{Y: 220}, true)
+	if v.scrolling == nil {
+		t.Fatal("expected active animation before mid-flight ReduceMotion")
+	}
+	w.env.ReduceMotion = true
+	in.stepScroll(v.scrolling.Start.Add(10 * time.Millisecond))
+	if v.scrolling != nil || math.Abs(float64(in.scroll-220)) > 0.5 {
+		t.Fatalf("mid-flight ReduceMotion: scroll=%.1f scrolling=%v, want 220 and nil", in.scroll, v.scrolling != nil)
+	}
+	w.env.ReduceMotion = false
+	drain()
+
+	in.scrollTo(driver.Point{Y: 160}, true)
+	cfg := in.config
+	cfg.Multiline = false
+	in.configure(&cfg)
+	if v.scrolling != nil {
+		t.Fatal("switching to single-line did not cancel in-flight animated scrollTo")
+	}
 }
