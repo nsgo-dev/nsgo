@@ -437,8 +437,9 @@ func (s *surface) tabInKeyLoop(from, start objc.ID, backward bool) bool {
 	if w == 0 {
 		return false
 	}
+	modal := s.newestModal()
 	scope := s.rootView()
-	if modal := s.newestModal(); modal != nil {
+	if modal != nil {
 		scope = modal
 	}
 	if scope == nil {
@@ -449,33 +450,53 @@ func (s *surface) tabInKeyLoop(from, start objc.ID, backward bool) bool {
 	for range 1 << 16 {
 		next, ok := order.next(at, backward)
 		if !ok || next == start {
-			return false
+			if modal == nil {
+				return false
+			}
+			// Keep Tab trapped inside an open modal rather than letting callers
+			// fall back to AppKit's key view loop across covered views.
+			if first := s.firstResponder(); first == from || first == start {
+				return true
+			}
+			if s.focusKeyView(start, scope) {
+				return true
+			}
+			return ok
 		}
 		at = next
 		if next == from || objc.Send[bool](from, sel("isDescendantOf:"), next) || objc.Send[bool](start, sel("isDescendantOf:"), next) {
 			continue
 		}
-		if objc.Send[bool](next, sel("isHiddenOrHasHiddenAncestor")) || !s.nsViewInLogicalScope(next, scope) {
-			continue
-		}
-		if v := views[next]; v != nil && v.surface == s {
-			if v.input != nil {
-				if next != v.input.field || !v.isTabStop() {
-					continue
-				}
-				v.tabTo()
-				return true
-			}
-			if next != v.native || !v.focusable() {
-				continue
-			}
-			v.focus()
+		if s.focusKeyView(next, scope) {
 			return true
 		}
-		if objc.Send[bool](next, sel("canBecomeKeyView")) {
-			s.makeFirstResponder(next)
+	}
+	return modal != nil
+}
+
+// focusKeyView moves keyboard focus to next if it is a valid visible Tab stop
+// inside scope, returning whether it focused next.
+func (s *surface) focusKeyView(next objc.ID, scope *view) bool {
+	if objc.Send[bool](next, sel("isHiddenOrHasHiddenAncestor")) || !s.nsViewInLogicalScope(next, scope) {
+		return false
+	}
+	if v := views[next]; v != nil && v.surface == s {
+		if v.input != nil {
+			if next != v.input.field || !v.isTabStop() {
+				return false
+			}
+			v.tabTo()
 			return true
 		}
+		if next != v.native || !v.focusable() {
+			return false
+		}
+		v.focus()
+		return true
+	}
+	if objc.Send[bool](next, sel("canBecomeKeyView")) {
+		s.makeFirstResponder(next)
+		return true
 	}
 	return false
 }

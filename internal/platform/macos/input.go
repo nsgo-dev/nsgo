@@ -159,12 +159,6 @@ func registerInput() {
 				}
 			})
 		}},
-		{Cmd: sel("acceptsFirstResponder"), Fn: func(self objc.ID, cmd objc.SEL) bool {
-			if v := views[self]; v != nil && v.surface != nil && v.surface.suppressImplicitFocus && self.Send(selWindow) == v.surface.window {
-				return false
-			}
-			return apple.SendSuper[bool](self, cmd)
-		}},
 		{Cmd: sel("becomeFirstResponder"), Fn: fieldFocused},
 		{Cmd: selControlCommand, Fn: func(self objc.ID, _ objc.SEL, _, tv objc.ID, cmd objc.SEL) bool {
 			return inputOf(self).command(tv, cmd)
@@ -175,7 +169,7 @@ func registerInput() {
 		{Cmd: sel("didAddSubview:"), Fn: inheritLayoutDirection},
 	}
 	registerPaste()
-	fieldMethods = append(fieldMethods, contextMenuMethods(inputOf)...)
+	fieldMethods = slices.Concat(fieldMethods, inputFocusMethods(), contextMenuMethods(inputOf))
 	delegate := []*objc.Protocol{objc.GetProtocol("NSTextFieldDelegate")}
 	classField = register("NsgoField", apple.Class("NSTextField"), delegate, fieldMethods)
 	classSecureField = register("NsgoSecureField", apple.Class("NSSecureTextField"), delegate, fieldMethods)
@@ -236,12 +230,6 @@ func registerInput() {
 					in.keyMods = 0
 				}
 			}},
-			{Cmd: sel("acceptsFirstResponder"), Fn: func(self objc.ID, cmd objc.SEL) bool {
-				if v := views[self]; v != nil && v.surface != nil && v.surface.suppressImplicitFocus && self.Send(selWindow) == v.surface.window {
-					return false
-				}
-				return apple.SendSuper[bool](self, cmd)
-			}},
 			{Cmd: sel("becomeFirstResponder"), Fn: func(self objc.ID, cmd objc.SEL) bool {
 				ok := apple.SendSuper[bool](self, cmd)
 				if ok {
@@ -285,7 +273,7 @@ func registerInput() {
 			{Cmd: sel("validateUserInterfaceItem:"), Fn: validatePaste},
 			{Cmd: sel("scrollWheel:"), Fn: inputScrollWheel},
 			{Cmd: selInputDidScroll, Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { inputOf(self).didScroll() }},
-		}, contextMenuMethods(inputOf)))
+		}, inputFocusMethods(), contextMenuMethods(inputOf)))
 	// Overriding scrollWheel: on an NSView subclass disables AppKit's
 	// responsive scrolling on its enclosing NSScrollView unless the class
 	// opts back in via +isCompatibleWithResponsiveScrolling.
@@ -294,6 +282,31 @@ func registerInput() {
 		objc.NewIMP(func(objc.ID, objc.SEL) bool { return true }),
 		"B@:",
 	)
+}
+
+// inputFocusMethods keep text fields out of AppKit's key view loop and
+// responder chain while disabled, hidden or covered by a newer modal, and
+// suppress AppKit's implicit key-view selection when a window activates.
+func inputFocusMethods() []objc.MethodDef {
+	return []objc.MethodDef{
+		{Cmd: sel("acceptsFirstResponder"), Fn: func(self objc.ID, cmd objc.SEL) bool {
+			if v := views[self]; v != nil && v.surface != nil {
+				if !v.isTabStop() {
+					return false
+				}
+				if v.surface.suppressImplicitFocus && self.Send(selWindow) == v.surface.window {
+					return false
+				}
+			}
+			return apple.SendSuper[bool](self, cmd)
+		}},
+		{Cmd: sel("canBecomeKeyView"), Fn: func(self objc.ID, cmd objc.SEL) bool {
+			if v := views[self]; v != nil && v.surface != nil && !v.isTabStop() {
+				return false
+			}
+			return apple.SendSuper[bool](self, cmd)
+		}},
+	}
 }
 
 // editorCursor keeps a text view from setting the cursor, which is the
