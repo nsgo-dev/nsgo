@@ -3,7 +3,6 @@
 package linux
 
 import (
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -65,10 +64,6 @@ var videoGST struct {
 	findSource    func(uintptr, uintptr) uintptr
 	destroySource func(uintptr)
 	lockState     func(uintptr, int32) int32
-	newContext    func() uintptr
-	unrefContext  func(uintptr)
-	pushContext   func(uintptr)
-	popContext    func(uintptr)
 
 	sourceAdded  uintptr
 	children     func(uintptr) uintptr
@@ -158,10 +153,6 @@ func bindVideoGST() bool {
 			purego.RegisterLibFunc(&videoGST.runDispose, gobjectLib, "g_object_run_dispose")
 			purego.RegisterLibFunc(&videoGST.findSource, glibLib, "g_main_context_find_source_by_user_data")
 			purego.RegisterLibFunc(&videoGST.destroySource, glibLib, "g_source_destroy")
-			purego.RegisterLibFunc(&videoGST.newContext, glibLib, "g_main_context_new")
-			purego.RegisterLibFunc(&videoGST.unrefContext, glibLib, "g_main_context_unref")
-			purego.RegisterLibFunc(&videoGST.pushContext, glibLib, "g_main_context_push_thread_default")
-			purego.RegisterLibFunc(&videoGST.popContext, glibLib, "g_main_context_pop_thread_default")
 			purego.RegisterLibFunc(&videoGST.valueObject, gobjectLib, "g_value_get_object")
 			purego.RegisterLibFunc(&videoGST.unsetValue, gobjectLib, "g_value_unset")
 			purego.RegisterLibFunc(&videoGST.typeName, gobjectLib, "g_type_name_from_instance")
@@ -432,14 +423,10 @@ func retireGSTPlay(play, adapter, paintableSink uintptr, applied func()) {
 //
 // The sink flushes its paintable through g_main_context_invoke, which calls back at once on a thread whose default main context is GLib's global one while no thread owns that, as between two iterations of the GTK loop and after its end. GstPlay's thread is such a thread once its own loop has quit, where it stops the pipeline, and glib-rs aborts the process for using the paintable there (nsgo#7763). With another default context the work is always queued for the GTK thread. The GTK thread cannot stop the sink itself, as a pipeline still changing state holds the sink's lock.
 func stopPaintableSink(sink uintptr) {
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	context := videoGST.newContext()
-	defer videoGST.unrefContext(context)
-	videoGST.pushContext(context)
-	defer videoGST.popContext(context)
-	videoGST.lockState(sink, 1)
-	gstElementSetState(sink, gstStateNull)
+	withOwnMainContext(func(uintptr) {
+		videoGST.lockState(sink, 1)
+		gstElementSetState(sink, gstStateNull)
+	})
 }
 
 // awaitGSTPlayStart waits, for a second at most, for a player closed right after it opened to start pausing: only then can retireGSTPipeline wait for its source to be typefound, which is where GStreamer before 1.24.11 deadlocks.

@@ -254,6 +254,7 @@ func TestGSTVideoCloseDisconnectsAdapterSignalsBeforeRetiringPlay(t *testing.T) 
 	origElementState := gstElementGetState
 	origSetState := gstElementSetState
 	origDispatcher := pangoDispatcher
+	origBind, origNew, origContextUnref, origPush, origPop := bindMainContext, gMainContextNew, gMainContextUnref, gMainContextPushThreadDefault, gMainContextPopThreadDefault
 	orig := videoGST
 	t.Cleanup(func() {
 		gSignalHandlerDisconnect = origDisconnect
@@ -261,6 +262,7 @@ func TestGSTVideoCloseDisconnectsAdapterSignalsBeforeRetiringPlay(t *testing.T) 
 		gstElementGetState = origElementState
 		gstElementSetState = origSetState
 		pangoDispatcher = origDispatcher
+		bindMainContext, gMainContextNew, gMainContextUnref, gMainContextPushThreadDefault, gMainContextPopThreadDefault = origBind, origNew, origContextUnref, origPush, origPop
 		videoGST = orig
 	})
 
@@ -290,10 +292,11 @@ func TestGSTVideoCloseDisconnectsAdapterSignalsBeforeRetiringPlay(t *testing.T) 
 	gSignalHandlerDisconnect = func(obj uintptr, id uint64) { record("disconnect", obj, id) }
 	gObjectUnref = func(obj uintptr) { record("unref", obj, 0) }
 	pangoDispatcher = newTextDispatcher(func() bool { return false }, func() { close(retired) })
-	videoGST.newContext = func() uintptr { return context }
-	videoGST.unrefContext = func(uintptr) {}
-	videoGST.pushContext = func(c uintptr) { record("push", c, 0) }
-	videoGST.popContext = func(c uintptr) { record("pop", c, 0) }
+	bindMainContext = func() {}
+	gMainContextNew = func() uintptr { return context }
+	gMainContextUnref = func(uintptr) {}
+	gMainContextPushThreadDefault = func(c uintptr) { record("push", c, 0) }
+	gMainContextPopThreadDefault = func(c uintptr) { record("pop", c, 0) }
 	videoGST.lockState = func(obj uintptr, locked int32) int32 { record("lock", obj, uint64(locked)); return 1 }
 	gstElementSetState = func(obj uintptr, state int32) int32 { record("state", obj, uint64(state)); return 1 }
 	videoGST.stop = func(play uintptr) { record("stop", play, 0) }
