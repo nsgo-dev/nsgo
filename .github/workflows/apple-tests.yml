@@ -1,6 +1,6 @@
 name: Apple tests
 
-# The two jobs of apple.yml, which a pull request that touches Apple's own code runs before it merges and main at most every three hours, and which test.yml runs for everything else.
+# The two jobs of apple.yml, which a pull request that touches Apple's own code runs before it merges and main at most every six hours, and which test.yml runs for everything else.
 on:
   workflow_call:
     inputs:
