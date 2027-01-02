@@ -68,8 +68,32 @@ type overlayPanel struct {
 	// detached says the panel shows over every app's windows while its own
 	// app is inactive (detach), rather than as owner's child window.
 	detached bool
+	// axHidden mirrors whether panel is hidden from assistive technology.
+	axHidden bool
 	// menuPress is the surface's menuPress as the panel opened.
 	menuPress uint
+}
+
+// accessHidden reports whether p's overlay is hidden from assistive technology,
+// as a tooltip's is: its panel stays out of the accessibility tree and does not
+// post AXWindowCreated as an empty AXSystemDialog window.
+func (p *overlayPanel) accessHidden() bool {
+	return p != nil && p.v != nil && (p.v.viewProps().ElementsHidden || p.v.axCovered)
+}
+
+// syncAccessibility keeps p's panel hidden from assistive technology while its
+// overlay is hidden. Calling it before attach/detach suppresses AXWindowCreated
+// and keeps isAccessibilityElement false through close's orderOut:.
+func (p *overlayPanel) syncAccessibility() {
+	if p.panel == 0 {
+		return
+	}
+	hidden := p.accessHidden()
+	if hidden == p.axHidden {
+		return
+	}
+	p.axHidden = hidden
+	apple.Msg(p.panel, selSetAccessibilityElement, boolArg(!hidden))
 }
 
 // registerOverlayPanels registers the panel's and its host's classes.
@@ -105,7 +129,57 @@ func registerOverlayPanels() {
 			}
 			return apple.SendSuper[bool](self, cmd, responder)
 		}},
-		{Cmd: selAccessibilityChildrenInNavigationOrder, Fn: windowNavigationChildren},
+		{Cmd: sel("isAccessibilityElement"), Fn: func(self objc.ID, cmd objc.SEL) bool {
+			return accessOnMain(func() bool {
+				if overlayPanelOfWindow(self).accessHidden() {
+					return false
+				}
+				return apple.SendSuper[bool](self, cmd)
+			})
+		}},
+		{Cmd: sel("accessibilityIsIgnored"), Fn: func(self objc.ID, cmd objc.SEL) bool {
+			return accessOnMain(func() bool {
+				if overlayPanelOfWindow(self).accessHidden() {
+					return true
+				}
+				return !apple.SendSuper[bool](self, sel("isAccessibilityElement"))
+			})
+		}},
+		{Cmd: selAccessibilityChildren, Fn: func(self objc.ID, cmd objc.SEL) objc.ID {
+			return accessOnMainID(func() objc.ID {
+				if overlayPanelOfWindow(self).accessHidden() {
+					return nsArray(nil)
+				}
+				return apple.SendSuper[objc.ID](self, cmd)
+			})
+		}},
+		{Cmd: selAccessibilityChildrenInNavigationOrder, Fn: func(self objc.ID, cmd objc.SEL) objc.ID {
+			return accessOnMainID(func() objc.ID {
+				if overlayPanelOfWindow(self).accessHidden() {
+					return nsArray(nil)
+				}
+				return windowNavigationChildren(self, cmd)
+			})
+		}},
+		{Cmd: selAccessibilityAttributeValue, Fn: func(self objc.ID, cmd objc.SEL, name objc.ID) objc.ID {
+			return accessOnMainID(func() objc.ID {
+				if overlayPanelOfWindow(self).accessHidden() {
+					switch apple.GoString(name) {
+					case axAttrChildren, axAttrChildrenInNavigationOrder:
+						return nsArray(nil)
+					}
+				}
+				return apple.SendSuper[objc.ID](self, cmd, name)
+			})
+		}},
+		{Cmd: sel("accessibilityHitTest:"), Fn: func(self objc.ID, cmd objc.SEL, pt apple.CGPoint) objc.ID {
+			return accessOnMainID(func() objc.ID {
+				if overlayPanelOfWindow(self).accessHidden() {
+					return 0
+				}
+				return apple.SendSuperPoint(self, cmd, pt)
+			})
+		}},
 		{Cmd: sel("forwardInvocation:"), Fn: unconstrainedFrameForward},
 	})
 	installUnconstrainedFrame(classOverlayPanel, panelSuper)
@@ -324,6 +398,7 @@ func (s *surface) openOverlayPanel(root, v *view) {
 		savedSel, hasSavedSel = fv.input.selection()
 	}
 	overlayPanels = append(overlayPanels, p)
+	p.syncAccessibility()
 	p.place()
 	v.reblendSubtree()
 	if active {
@@ -367,6 +442,7 @@ func (p *overlayPanel) close() {
 	if panel == 0 {
 		return
 	}
+	p.syncAccessibility()
 	p.panel = 0
 	s := p.s
 	focused := p.focused

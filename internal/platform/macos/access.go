@@ -1181,6 +1181,9 @@ func (v *view) updateAccessibility() {
 		apple.Msg(native, selSetAccessibilityHidden, boolArg(hidden))
 		v.axHidden = hidden
 	}
+	if op := overlayPanelOf(v); op != nil {
+		op.syncAccessibility()
+	}
 	v.axGrouped = hidden || (p.Accessible == driver.AccessibleYes && v.kind != driver.KindText)
 	if !element {
 		v.axSet = true
