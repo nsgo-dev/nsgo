@@ -119,6 +119,8 @@ const (
 	featNativeFocus uint64 = 1 << 50
 	// featCanvasDither marks a runtime whose CanvasNode, CanvasSplit and CanvasDamage read drawDither ops emitted before painting ops whose DrawOp.Dither state changed.
 	featCanvasDither uint64 = 1 << 51
+	// featAccessibilityPosition marks a runtime that reads ViewProps.Position (RowIndex, RowCount, PosInSet, SetSize) at the end of the view props and exposes CollectionInfo and CollectionItemInfo to TalkBack (NsgoView.props, Accessibility.java).
+	featAccessibilityPosition uint64 = 1 << 52
 
 	supportedProtocolFeatures uint64 = featExtendedMessages |
 		featBulkTransfer |
@@ -171,7 +173,8 @@ const (
 		featProcessRequests |
 		featVerticalText |
 		featNativeFocus |
-		featCanvasDither
+		featCanvasDither |
+		featAccessibilityPosition
 )
 
 // errIncompatibleProtocol wraps protocol version negotiation failures so callers
@@ -299,7 +302,7 @@ func negotiateHandshake(localVersion, localMinVersion uint32, localFeatures uint
 	features := localFeatures & req.Features
 	if negotiated < 2 {
 		// Legacy v1 protocol does not negotiate v2 extensions.
-		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation | featMaskImage | featModalBackPreview | featStyleShadow | featKeyframeFill | featSoundRegion | featGPUFrameDone | featClipPath | featGPUBindGroupSubresource | featSystemProxy | featAudioMicros | featTextLoupe | featCompositionDetail | featPopupAnchor | featLineBreak | featLayoutContinue | featItemMotion | featMenuIcons | featSelectionDetail | featSelectionActions | featRemovableStorage | featShownText | featSecureAlertInput | featImageSize | featViewDragReply | featDragFiles | featProcessServices | featProcessRequests | featVerticalText | featNativeFocus | featCanvasDither
+		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation | featMaskImage | featModalBackPreview | featStyleShadow | featKeyframeFill | featSoundRegion | featGPUFrameDone | featClipPath | featGPUBindGroupSubresource | featSystemProxy | featAudioMicros | featTextLoupe | featCompositionDetail | featPopupAnchor | featLineBreak | featLayoutContinue | featItemMotion | featMenuIcons | featSelectionDetail | featSelectionActions | featRemovableStorage | featShownText | featSecureAlertInput | featImageSize | featViewDragReply | featDragFiles | featProcessServices | featProcessRequests | featVerticalText | featNativeFocus | featCanvasDither | featAccessibilityPosition
 	}
 	reply.Status = handshakeAccepted
 	reply.NegotiatedVersion = negotiated

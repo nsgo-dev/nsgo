@@ -1984,6 +1984,108 @@ func TestSelectionItemsKeepTheirPatternWhenUnselected(t *testing.T) {
 	}
 }
 
+func TestGridAndGridItemPatterns(t *testing.T) {
+	grid := &view{id: 1, kind: driver.KindView, props: &driver.ViewProps{
+		Role:     driver.RoleTreeGrid,
+		Label:    "Files",
+		Position: driver.AccessibilityPosition{RowCount: 50},
+	}}
+	body := &view{id: 2, kind: driver.KindView, parent: grid, props: &driver.ViewProps{Role: driver.RoleRowGroup}}
+	row := &view{id: 3, kind: driver.KindView, parent: body, props: &driver.ViewProps{
+		Role:     driver.RoleRow,
+		Position: driver.AccessibilityPosition{RowIndex: 5, PosInSet: 2, SetSize: 6},
+	}}
+	headerCell := &view{id: 4, kind: driver.KindView, parent: row, props: &driver.ViewProps{Role: driver.RoleRowHeader, Label: "main.go"}}
+	valueCell := &view{id: 5, kind: driver.KindView, parent: row, props: &driver.ViewProps{Role: driver.RoleCell, Label: "2 KB"}}
+	plainRow := &view{id: 6, kind: driver.KindView, parent: body, props: &driver.ViewProps{Role: driver.RoleRow}}
+	grid.children = []*view{body}
+	body.children = []*view{row, plainRow}
+	row.children = []*view{headerCell, valueCell}
+
+	w := &window{hwnd: 1, root: 1, views: []*view{nil, grid, body, row, headerCell, valueCell, plainRow}}
+	gridEl := w.element(1, 0)
+	rowEl := w.element(3, 0)
+	cell0El := w.element(4, 0)
+	cell1El := w.element(5, 0)
+	plainRowEl := w.element(6, 0)
+
+	// Grid pattern on the table/grid container.
+	var gridPtr unsafe.Pointer
+	if hr := uiaGetPatternProvider(&gridEl.simple, patternGrid, &gridPtr); hr != sOK || gridPtr != unsafe.Pointer(&gridEl.grid) {
+		t.Fatalf("grid pattern = (%#x, %p), want (0, %p)", hr, gridPtr, &gridEl.grid)
+	}
+	defer uiaRelease((*uiaIface)(gridPtr))
+
+	var rows, cols int32
+	if hr := uiaGridRowCount(&gridEl.grid, &rows); hr != sOK || rows != 50 {
+		t.Fatalf("Grid.RowCount = (%#x, %d), want (0, 50)", hr, rows)
+	}
+	if hr := uiaGridColumnCount(&gridEl.grid, &cols); hr != sOK || cols != 2 {
+		t.Fatalf("Grid.ColumnCount = (%#x, %d), want (0, 2)", hr, cols)
+	}
+
+	// Grid.GetItem returns mounted cells by 0-based (row, col), nil for virtualized rows, and E_INVALIDARG out of range.
+	var itemPtr unsafe.Pointer
+	if hr := uiaGridGetItem(&gridEl.grid, 4, 1, &itemPtr); hr != sOK || itemPtr != unsafe.Pointer(&cell1El.simple) {
+		t.Fatalf("Grid.GetItem(4, 1) = (%#x, %p), want (0, %p)", hr, itemPtr, &cell1El.simple)
+	}
+	uiaRelease((*uiaIface)(itemPtr))
+
+	if hr := uiaGridGetItem(&gridEl.grid, 10, 0, &itemPtr); hr != sOK || itemPtr != nil {
+		t.Fatalf("Grid.GetItem(virtualized) = (%#x, %p), want (0, nil)", hr, itemPtr)
+	}
+	if hr := uiaGridGetItem(&gridEl.grid, 50, 0, &itemPtr); hr != 0x80070057 {
+		t.Fatalf("Grid.GetItem(out of bounds) = %#x, want E_INVALIDARG", hr)
+	}
+
+	// GridItem pattern on the row itself (0-based row 4, col 0) and on its cells (col 0 and col 1).
+	for _, tc := range []struct {
+		name    string
+		el      *uiaElement
+		wantRow int32
+		wantCol int32
+	}{
+		{"row", rowEl, 4, 0},
+		{"row header cell", cell0El, 4, 0},
+		{"data cell", cell1El, 4, 1},
+	} {
+		var giPtr unsafe.Pointer
+		if hr := uiaGetPatternProvider(&tc.el.simple, patternGridItem, &giPtr); hr != sOK || giPtr != unsafe.Pointer(&tc.el.gridItem) {
+			t.Fatalf("%s: GridItem pattern = (%#x, %p)", tc.name, hr, giPtr)
+		}
+		var r, c, rs, cs int32
+		if hr := uiaGridItemRow(&tc.el.gridItem, &r); hr != sOK || r != tc.wantRow {
+			t.Errorf("%s: Row = (%#x, %d), want (0, %d)", tc.name, hr, r, tc.wantRow)
+		}
+		if hr := uiaGridItemColumn(&tc.el.gridItem, &c); hr != sOK || c != tc.wantCol {
+			t.Errorf("%s: Column = (%#x, %d), want (0, %d)", tc.name, hr, c, tc.wantCol)
+		}
+		if hr := uiaGridItemRowSpan(&tc.el.gridItem, &rs); hr != sOK || rs != 1 {
+			t.Errorf("%s: RowSpan = (%#x, %d), want (0, 1)", tc.name, hr, rs)
+		}
+		if hr := uiaGridItemColumnSpan(&tc.el.gridItem, &cs); hr != sOK || cs != 1 {
+			t.Errorf("%s: ColumnSpan = (%#x, %d), want (0, 1)", tc.name, hr, cs)
+		}
+		var container unsafe.Pointer
+		if hr := uiaGridItemContainingGrid(&tc.el.gridItem, &container); hr != sOK || container != unsafe.Pointer(&gridEl.simple) {
+			t.Errorf("%s: ContainingGrid = (%#x, %p), want (0, %p)", tc.name, hr, container, &gridEl.simple)
+		}
+		if container != nil {
+			uiaRelease((*uiaIface)(container))
+		}
+		uiaRelease((*uiaIface)(giPtr))
+	}
+
+	// Row without RowIndex exposes no GridItem pattern; PosInSet/SetSize stay intact on rowEl.
+	var noPtr unsafe.Pointer
+	if hr := uiaGetPatternProvider(&plainRowEl.simple, patternGridItem, &noPtr); hr != sOK || noPtr != nil {
+		t.Fatalf("plainRow GridItem = (%#x, %p), want (0, nil)", hr, noPtr)
+	}
+	if s := rowEl.spec(row); s.posInSet != 2 || s.setSize != 6 {
+		t.Errorf("row PosInSet/SetSize = (%d, %d), want (2, 6)", s.posInSet, s.setSize)
+	}
+}
+
 func TestScrollMoveIndicatorOnlyContinuesUserScrolling(t *testing.T) {
 	for name, v := range map[string]*view{
 		"app move":      {},

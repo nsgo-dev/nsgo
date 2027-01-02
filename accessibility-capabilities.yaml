@@ -56,7 +56,7 @@ targets:
     standard_views:
       roles_labels_hints:
         status: supported
-        notes: Maps roles/subroles, dynamic spokenLabel, accessibilityHelp (HelpText), LabelFor/LabelledBy title relations, AXLinkedUIElements (Controls), AXActiveElement (ActiveDescendant), AXKeyShortcutsValue (KeyShortcuts), and AccessibilityLevel (AXValue on AXHeading, AXDisclosureLevel on nested items); per-item set position remains partial (tracked in GitHub issues).
+        notes: Maps roles/subroles, dynamic spokenLabel, accessibilityHelp (HelpText), LabelFor/LabelledBy title relations, AXLinkedUIElements (Controls), AXActiveElement (ActiveDescendant), AXKeyShortcutsValue (KeyShortcuts), AccessibilityLevel (AXValue on AXHeading, AXDisclosureLevel on nested items), and AccessibilityPosition (AXIndex/AXRowCount plus WebKit/Core-AAM AXARIAPosInSet/AXARIASetSize, as AppKit has no modern selector for set position).
       values_and_states:
         status: supported
         notes: Exposes numeric/range/text values, AXValueDescription, Disabled, Selected, Expanded, tri-state Checked, Busy, AXOrientation, AXARIACurrent with AXCurrentStateChanged notifications, and AXInvalid with AXInvalidStatusChanged notifications.
@@ -111,7 +111,7 @@ targets:
         notes: Maps UIAccessibility traits, accessibilityLabel, accessibilityHint (HelpText), accessibilityAttributedLabel heading levels, and LabelFor/LabelledBy resolved names.
       values_and_states:
         status: supported
-        notes: Maps spoken range/text values, selected/disabled/busy traits, and spoken checkable, expandable, level, current, and invalid states; row/set position metadata is not exposed (tracked in GitHub issues), and UIKit has no orientation to report.
+        notes: Maps spoken range/text values, selected/disabled/busy traits, spoken checkable, expandable, level, current, set position (PosInSet/SetSize), and invalid states, and UIAccessibilityContainerDataTable / UIAccessibilityContainerDataTableCell for table/grid RowCount and RowIndex; UIKit has no orientation or native set-position property to report.
       focus_and_traversal:
         status: supported
         notes: Supports VoiceOver element order (following ItemTreeOrder under ZIndex and recycled List rows) and programmatic ItemAccessibilityFocus via UIAccessibilityLayoutChangedNotification.
@@ -160,7 +160,7 @@ targets:
         notes: Shares internal/platform/ios UIAccessibility element traits, labels, hints, and heading levels.
       values_and_states:
         status: supported
-        notes: Shares iOS spoken range/text values and state traits; row/set position metadata is absent.
+        notes: Shares iOS spoken range/text values, state traits, DataTable row count/index, and spoken set position metadata.
       focus_and_traversal:
         status: supported
         notes: UIKit Focus Engine drives Siri Remote directional focus alongside VoiceOver tree-ordered accessibilityElements and UIAccessibilityLayoutChangedNotification.
@@ -195,10 +195,10 @@ targets:
     standard_views:
       roles_labels_hints:
         status: partial
-        notes: Maps accessibilityElement, label, hint (HelpText), hidden/modal flags, and core SwiftUI traits (button, link, header, image, staticText, selected, searchField, updatesFrequently, tabBar); table/set positions and full container roles are absent.
+        notes: Maps accessibilityElement, label, hint (HelpText), hidden/modal flags, and core SwiftUI traits (button, link, header, image, staticText, selected, searchField, updatesFrequently, tabBar); full container roles and native table/collection modifiers are absent in SwiftUI on watchOS.
       values_and_states:
         status: partial
-        notes: Speaks range percentages, ValueText, disabled flag, and spoken checkable/expandable/current/invalid states via watchSpokenValue; Busy maps only to UpdatesFrequently trait.
+        notes: Speaks range percentages, ValueText, disabled flag, and spoken checkable/expandable/current/position/invalid states via watchSpokenValue; Busy maps only to UpdatesFrequently trait.
       focus_and_traversal:
         status: partial
         notes: VoiceOver traverses SwiftUI elements and TextField accepts @FocusState; ItemAccessibilityFocus is not wired in internal/platform/watchos/watchos.go.
@@ -235,7 +235,7 @@ targets:
     standard_views:
       roles_labels_hints:
         status: supported
-        notes: Maps Accessibility.describe classes/localized role descriptions, contentDescription, hintText (API 26+), heading/level metadata, and LabelFor/LabelledBy refs; row/set position metadata is not yet wired (tracked in GitHub issues).
+        notes: Maps Accessibility.describe classes/localized role descriptions, contentDescription, hintText (API 26+), heading/level metadata, LabelFor/LabelledBy refs, and ViewProps.Position (CollectionInfo/CollectionItemInfo behind FEAT_ACCESSIBILITY_POSITION).
       values_and_states:
         status: supported
         notes: Maps RangeInfo, checkable/checked/mixed, selected, disabled, expanded, busy, current (behind CAP_ACCESSIBILITY_CURRENT), invalid (setContentInvalid), and localized stateDescription (API 30+, extras below API 30); Android has no orientation to report.
@@ -289,7 +289,7 @@ targets:
     standard_views:
       roles_labels_hints:
         status: supported
-        notes: Maps UIA control types, Name, HelpText, FullDescription, AutomationId, LabeledBy, ControllerFor (Controls), AcceleratorKey (KeyShortcuts), HeadingLevel/Level, and PositionInSet/SizeOfSet (GridItem row pattern remains partial; tracked in GitHub issues).
+        notes: Maps UIA control types, Name, HelpText, FullDescription, AutomationId, LabeledBy, ControllerFor (Controls), AcceleratorKey (KeyShortcuts), HeadingLevel/Level, PositionInSet/SizeOfSet, and Grid/GridItem patterns for RowCount and RowIndex.
       values_and_states:
         status: supported
         notes: Maps Value, RangeValue, Toggle (tri-state), ExpandCollapse, SelectionItem, IsEnabled, IsDataValidForForm, AriaProperties (current and invalid), Busy, Orientation, and property-changed notifications.
@@ -482,7 +482,7 @@ targets:
     standard_views:
       roles_labels_hints:
         status: partial
-        notes: Emits ARIA-like attributes (role, label, help/hint, heading level, hidden/presentation) via accessJSON on ItemViewProps and ItemAccessibilityLabel.
+        notes: Emits ARIA-like attributes (role, label, help/hint, heading level, rowindex/rowcount/posinset/setsize, hidden/presentation) via accessJSON on ItemViewProps and ItemAccessibilityLabel.
       values_and_states:
         status: partial
         notes: Emits disabled, invalid, current, checked/mixed, selected, pressed, busy, expanded, and orientation attributes; numeric AccessibilityValue ranges are not yet encoded in accessJSON.
@@ -564,7 +564,7 @@ targets:
         notes: Maps label (accessibilityText), help/invalid (accessibilityDescription), hidden/accessible/grouping (accessibilityLevel, accessibilityGroup), and ItemAccessibilityLabel via harmonyAccessOf; semantic roles and heading levels are not yet wired.
       values_and_states:
         status: partial
-        notes: Maps Disabled (enabled), AccessibilityCurrent, and Invalid (appended to accessibilityDescription); numeric ranges, checked, selected, expanded, and busy states are not yet wired.
+        notes: Maps Disabled (enabled), AccessibilityCurrent, AccessibilityPosition, and Invalid (appended to accessibilityDescription, as ArkUI FrameNode common attributes have no native collection/row position modifier); numeric ranges, checked, selected, expanded, and busy states are not yet wired.
       focus_and_traversal:
         status: unsupported
         notes: ItemAccessibilityFocus is not yet wired in internal/platform/harmonyos/mount.go or the ArkTS host.

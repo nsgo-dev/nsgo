@@ -484,6 +484,8 @@ final class Protocol {
     static final long FEAT_NATIVE_FOCUS = 1L << 50;
     /** Reads DRAW_DITHER ops emitted before painting ops whose DrawOp.Dither flag changed (CanvasNode, CanvasSplit, CanvasDamage; featCanvasDither in handshake.go). */
     static final long FEAT_CANVAS_DITHER = 1L << 51;
+    /** Reads ViewProps.Position (RowIndex, RowCount, PosInSet, SetSize) at the end of ViewProps and exposes CollectionInfo and CollectionItemInfo to TalkBack (NsgoView.props, Accessibility; featAccessibilityPosition in handshake.go). */
+    static final long FEAT_ACCESSIBILITY_POSITION = 1L << 52;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
             | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS
@@ -495,7 +497,8 @@ final class Protocol {
             | FEAT_LINE_BREAK | FEAT_LAYOUT_CONTINUE | FEAT_ITEM_MOTION | FEAT_MENU_ICONS | FEAT_SELECTION_DETAIL
             | FEAT_SELECTION_ACTIONS | FEAT_REMOVABLE_STORAGE | FEAT_SHOWN_TEXT | FEAT_SECURE_ALERT_INPUT | FEAT_IMAGE_SIZE
             | FEAT_VIEW_DRAG_REPLY | FEAT_DRAG_FILES | FEAT_PROCESS_SERVICES | FEAT_PROCESS_REQUESTS
-            | FEAT_VERTICAL_TEXT | FEAT_NATIVE_FOCUS | FEAT_CANVAS_DITHER;
+            | FEAT_VERTICAL_TEXT | FEAT_NATIVE_FOCUS | FEAT_CANVAS_DITHER
+            | FEAT_ACCESSIBILITY_POSITION;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {
@@ -1387,6 +1390,7 @@ final class Protocol {
     static final int ROLE_SEARCH_FIELD = 39;
     static final int ROLE_TREE_GRID = 40;
     static final int ROLE_ROW_HEADER = 41;
+    static final int ROLE_LIST = 43;
 
     // The keys a focused view uses itself, as driver.KeyUse: a keymap binding's flags carry the ones it yields from bit 2 on.
     static final int KEY_USE_PRESS = 1;

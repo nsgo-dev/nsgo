@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/i18n"
 	"maps"
+	"strings"
 	"sync"
 	"sync/atomic"
 )
@@ -69,6 +70,11 @@ var Parameters = map[string][]string{
 	"GuidePickerOpen":            {"permission"},
 	"RoleHeadingLevel":           {"level"},
 	"StateLevel":                 {"level"},
+	"StatePositionInSet":         {"index", "count"},
+	"StatePosition":              {"index"},
+	"StateRowOfCount":            {"row", "count"},
+	"StateRow":                   {"row"},
+	"StateRowCount":              {"count"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -92,6 +98,11 @@ type Translation struct {
 	GuidePickerOpen            func(permission string) string
 	RoleHeadingLevel           func(level string) string
 	StateLevel                 func(level string) string
+	StatePositionInSet         func(index string, count string) string
+	StatePosition              func(index string) string
+	StateRowOfCount            func(row string, count string) string
+	StateRow                   func(row string) string
+	StateRowCount              func(count int) string
 }
 
 var supplyMu sync.Mutex
@@ -789,6 +800,11 @@ func init() {
 		i18n.MessageSpec{Key: "guidePickerOpen", Params: []i18n.Param{{Name: "permission", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "roleHeadingLevel", Params: []i18n.Param{{Name: "level", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "stateLevel", Params: []i18n.Param{{Name: "level", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "statePositionInSet", Params: []i18n.Param{{Name: "index", Kind: i18n.ParamString}, {Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "statePosition", Params: []i18n.Param{{Name: "index", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "stateRowOfCount", Params: []i18n.Param{{Name: "row", Kind: i18n.ParamString}, {Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "stateRow", Params: []i18n.Param{{Name: "row", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "stateRowCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 	)
 }
 
@@ -866,6 +882,21 @@ func Supply(lang string, t Translation) {
 	}
 	if t.StateLevel != nil {
 		s.StateLevel = t.StateLevel
+	}
+	if t.StatePositionInSet != nil {
+		s.StatePositionInSet = t.StatePositionInSet
+	}
+	if t.StatePosition != nil {
+		s.StatePosition = t.StatePosition
+	}
+	if t.StateRowOfCount != nil {
+		s.StateRowOfCount = t.StateRowOfCount
+	}
+	if t.StateRow != nil {
+		s.StateRow = t.StateRow
+	}
+	if t.StateRowCount != nil {
+		s.StateRowCount = t.StateRowCount
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -2378,6 +2409,264 @@ func StateCurrentTime(cx *core.Scope) string { return textFor(cx, textStateCurre
 
 // StateCurrentTime is the package's StateCurrentTime in the language of msgs.
 func (msgs Messages) StateCurrentTime() string { return msgs.text(textStateCurrentTime) }
+
+// StatePositionInSet says "{index} of {count}"
+// in the language the app shows under cx.
+//
+// What a screen reader without a native set-position attribute announces an item's 1-based position and total count in a set as.
+func StatePositionInSet(cx *core.Scope, index string, count string) string {
+	return For(cx).StatePositionInSet(index, count)
+}
+
+// StatePositionInSet is the package's StatePositionInSet in the language of msgs.
+func (msgs Messages) StatePositionInSet(index string, count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StatePositionInSet(index, count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "statePositionInSet", index, count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].StatePositionInSet; f != nil {
+					return f(index, count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "statePositionInSet", index, count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].StatePositionInSet; f != nil {
+					return f(index, count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(index) + " of " + msgs.arg(count)
+		case "ja":
+			return count + " 件中 " + index + " 件目"
+		case "zh-Hans":
+			return "第 " + index + " 项，共 " + count + " 项"
+		case "zh-Hant":
+			return "第 " + index + " 項，共 " + count + " 項"
+		}
+	}
+}
+
+// StatePosition says "item {index}"
+// in the language the app shows under cx.
+//
+// What a screen reader without a native set-position attribute announces an item's 1-based position when the set size is unknown.
+func StatePosition(cx *core.Scope, index string) string { return For(cx).StatePosition(index) }
+
+// StatePosition is the package's StatePosition in the language of msgs.
+func (msgs Messages) StatePosition(index string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StatePosition(index))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "statePosition", index); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].StatePosition; f != nil {
+					return f(index)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "statePosition", index); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].StatePosition; f != nil {
+					return f(index)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "item " + msgs.arg(index)
+		case "ja":
+			return index + " 件目"
+		case "zh-Hans":
+			return "第 " + index + " 项"
+		case "zh-Hant":
+			return "第 " + index + " 項"
+		}
+	}
+}
+
+// StateRowOfCount says "row {row} of {count}"
+// in the language the app shows under cx.
+//
+// What a screen reader without a native table-row attribute announces a 1-based row index and total row count as.
+func StateRowOfCount(cx *core.Scope, row string, count string) string {
+	return For(cx).StateRowOfCount(row, count)
+}
+
+// StateRowOfCount is the package's StateRowOfCount in the language of msgs.
+func (msgs Messages) StateRowOfCount(row string, count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StateRowOfCount(row, count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "stateRowOfCount", row, count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].StateRowOfCount; f != nil {
+					return f(row, count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "stateRowOfCount", row, count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].StateRowOfCount; f != nil {
+					return f(row, count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "row " + msgs.arg(row) + " of " + msgs.arg(count)
+		case "ja":
+			return count + " 行中 " + row + " 行目"
+		case "zh-Hans":
+			return "第 " + row + " 行，共 " + count + " 行"
+		case "zh-Hant":
+			return "第 " + row + " 列，共 " + count + " 列"
+		}
+	}
+}
+
+// StateRow says "row {row}"
+// in the language the app shows under cx.
+//
+// What a screen reader without a native table-row attribute announces a 1-based row index as.
+func StateRow(cx *core.Scope, row string) string { return For(cx).StateRow(row) }
+
+// StateRow is the package's StateRow in the language of msgs.
+func (msgs Messages) StateRow(row string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StateRow(row))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "stateRow", row); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].StateRow; f != nil {
+					return f(row)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "stateRow", row); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].StateRow; f != nil {
+					return f(row)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "row " + msgs.arg(row)
+		case "ja":
+			return row + " 行目"
+		case "zh-Hans":
+			return "第 " + row + " 行"
+		case "zh-Hant":
+			return "第 " + row + " 列"
+		}
+	}
+}
+
+// StateRowCount says "{count, plural, one {# row} other {# rows}}"
+// in the language the app shows under cx.
+//
+// What a screen reader without a native table-row-count attribute announces a table's or grid's total row count as.
+func StateRowCount(cx *core.Scope, count int) string { return For(cx).StateRowCount(count) }
+
+// StateRowCount is the package's StateRowCount in the language of msgs.
+func (msgs Messages) StateRowCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StateRowCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "stateRowCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].StateRowCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "stateRowCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].StateRowCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" row")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" rows")
+			}
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + " 行"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 行"
+		case "zh-Hant":
+			return i18n.FormatNumber("zh-Hant", float64(count)) + " 列"
+		}
+	}
+}
 
 // SpokenSeparator says ", "
 // in the language the app shows under cx.

@@ -13,7 +13,7 @@ import (
 // which callbacks receive only as words: their slots hold thunks that
 // move them (uiaFromPointThunk, uiaSetRangeThunk in uia_*.s).
 var uiaSimpleVtbl, uiaSimple2Vtbl, uiaFragmentVtbl, uiaRootVtbl, uiaHwndOverrideVtbl, uiaInvokeVtbl, uiaToggleVtbl, uiaRangeVtbl,
-	uiaExpandVtbl, uiaSelectionVtbl, uiaSelectionProviderVtbl, uiaValueVtbl [16]uintptr
+	uiaExpandVtbl, uiaSelectionVtbl, uiaSelectionProviderVtbl, uiaGridVtbl, uiaGridItemVtbl, uiaValueVtbl [16]uintptr
 
 func init() {
 	uiaQI := syscall.NewCallback(uiaQueryInterface)
@@ -75,6 +75,18 @@ func init() {
 		syscall.NewCallback(uiaGetSelection),
 		syscall.NewCallback(uiaCanSelectMultiple),
 		syscall.NewCallback(uiaSelectionRequired),
+	}
+	uiaGridVtbl = [16]uintptr{uiaQI, uiaAR, uiaRel,
+		syscall.NewCallback(uiaGridGetItem),
+		syscall.NewCallback(uiaGridRowCount),
+		syscall.NewCallback(uiaGridColumnCount),
+	}
+	uiaGridItemVtbl = [16]uintptr{uiaQI, uiaAR, uiaRel,
+		syscall.NewCallback(uiaGridItemRow),
+		syscall.NewCallback(uiaGridItemColumn),
+		syscall.NewCallback(uiaGridItemRowSpan),
+		syscall.NewCallback(uiaGridItemColumnSpan),
+		syscall.NewCallback(uiaGridItemContainingGrid),
 	}
 	uiaValueVtbl = [16]uintptr{uiaQI, uiaAR, uiaRel,
 		syscall.NewCallback(uiaSetFieldValue),

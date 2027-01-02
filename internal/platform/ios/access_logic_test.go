@@ -136,10 +136,42 @@ func TestSpokenStates(t *testing.T) {
 		{"zh-Hans tree item", "zh-Hans", driver.ViewProps{Role: driver.RoleTreeItem, Level: 2, Expandable: true, Expanded: true}, "第 2 级，已展开"},
 		{"zh-Hant mixed", "zh-TW", driver.ViewProps{Role: driver.RoleCheckbox, Indeterminate: true}, "部分勾選"},
 		{"ja expanded", "ja", driver.ViewProps{Role: driver.RoleButton, Expandable: true, Expanded: true}, "展開済み"},
+		{"set position en", "en", driver.ViewProps{Role: driver.RoleOption, Position: driver.AccessibilityPosition{PosInSet: 2, SetSize: 5}}, "2 of 5"},
+		{"set position without size en", "en", driver.ViewProps{Role: driver.RoleOption, Position: driver.AccessibilityPosition{PosInSet: 3}}, "item 3"},
+		{"tree item level expanded and set position", "en", driver.ViewProps{Role: driver.RoleTreeItem, Level: 2, Expandable: true, Expanded: true, Position: driver.AccessibilityPosition{PosInSet: 2, SetSize: 4}}, "level 2, expanded, 2 of 4"},
+		{"set position zh-Hans", "zh-Hans", driver.ViewProps{Role: driver.RoleOption, Position: driver.AccessibilityPosition{PosInSet: 2, SetSize: 5}}, "第 2 项，共 5 项"},
+		{"set position zh-Hant", "zh-TW", driver.ViewProps{Role: driver.RoleOption, Position: driver.AccessibilityPosition{PosInSet: 2, SetSize: 5}}, "第 2 項，共 5 項"},
+		{"set position ja", "ja", driver.ViewProps{Role: driver.RoleOption, Position: driver.AccessibilityPosition{PosInSet: 2, SetSize: 5}}, "5 件中 2 件目"},
+		{"row index stays native on DataTable", "en", driver.ViewProps{Role: driver.RoleCell, Position: driver.AccessibilityPosition{RowIndex: 3, RowCount: 10}}, ""},
 	} {
 		if got := spokenValueIn(&tc.props, tc.lang); got != tc.want {
 			t.Errorf("%s: spokenValueIn(%q) = %q, want %q", tc.name, tc.lang, got, tc.want)
 		}
+	}
+}
+
+func TestDataTableContainerAndRanges(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		props driver.ViewProps
+		want  uint8
+	}{
+		{"table with row count", driver.ViewProps{Role: driver.RoleTable, Position: driver.AccessibilityPosition{RowCount: 12}}, axContainerDataTable},
+		{"grid with row count", driver.ViewProps{Role: driver.RoleGrid, Position: driver.AccessibilityPosition{RowCount: 100}}, axContainerDataTable},
+		{"treegrid with row count", driver.ViewProps{Role: driver.RoleTreeGrid, Position: driver.AccessibilityPosition{RowCount: 25}}, axContainerDataTable},
+		{"table without row count", driver.ViewProps{Role: driver.RoleTable}, axContainerSemanticGroup},
+		{"list", driver.ViewProps{Role: driver.RoleList}, axContainerList},
+		{"row", driver.ViewProps{Role: driver.RoleRow, Position: driver.AccessibilityPosition{RowIndex: 2}}, axContainerSemanticGroup},
+	} {
+		if got := dataTableContainerType(&tc.props); got != tc.want {
+			t.Errorf("%s: dataTableContainerType = %d, want %d", tc.name, got, tc.want)
+		}
+	}
+	if loc, length := dataTableRange(0); loc != axNSNotFound || length != 0 {
+		t.Errorf("dataTableRange(0) = (%d, %d), want (NSNotFound, 0)", loc, length)
+	}
+	if loc, length := dataTableRange(5); loc != 4 || length != 1 {
+		t.Errorf("dataTableRange(5) = (%d, %d), want (4, 1)", loc, length)
 	}
 }
 

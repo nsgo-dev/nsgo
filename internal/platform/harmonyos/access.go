@@ -42,6 +42,9 @@ func harmonyAccessFor(p *driver.ViewProps, lang string, covered bool) harmonyAcc
 	if cur := locales.CurrentState(lang, p.Current); cur != "" {
 		say(cur)
 	}
+	for _, pos := range locales.PositionStates(lang, p.Position, true) {
+		say(pos)
+	}
 	if p.Invalid {
 		say(m.StateInvalid())
 	}

@@ -2525,6 +2525,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 			w.itemMotion = feats&featItemMotion != 0
 			w.selectionActions = feats&featSelectionActions != 0
 			w.dragFiles = feats&featDragFiles != 0
+			w.accessibilityPosition = feats&featAccessibilityPosition != 0
 			if feats&featMenuIcons != 0 {
 				w.menuIcon = s.menuIcon
 			}
@@ -3087,10 +3088,7 @@ func readMessageInto(r *bufio.Reader, scratch *[]byte) (byte, []byte, error) {
 	return head[0], payload, nil
 }
 
-var (
-	defaultsOnce [8192]sync.Once
-	defaultsVal  [8192][]byte
-)
+var defaultsCache sync.Map
 
 // defaults are a new view's style and props as writeViewStyle and
 // writeViewProps write them, which a surface's first batch carries:
@@ -3117,60 +3115,36 @@ func defaultsWithClipPath(sendScrollTarget, sendPanScrollHandoff, sendActiveDesc
 }
 
 func defaultsWithCurrent(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendKeyframeFrameRate, sendWheelActivation, sendMaskImage, sendKeyframeFill, sendStyleShadow, sendClipPath, sendAccessibilityCurrent, sendSelectionActions, sendDragFiles bool) []byte {
-	idx := 0
-	if sendScrollTarget {
-		idx |= 1
+	return defaultsWithPosition(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendKeyframeFrameRate, sendWheelActivation, sendMaskImage, sendKeyframeFill, sendStyleShadow, sendClipPath, sendAccessibilityCurrent, sendSelectionActions, sendDragFiles, false)
+}
+
+func defaultsWithPosition(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendKeyframeFrameRate, sendWheelActivation, sendMaskImage, sendKeyframeFill, sendStyleShadow, sendClipPath, sendAccessibilityCurrent, sendSelectionActions, sendDragFiles, sendAccessibilityPosition bool) []byte {
+	var key uint32
+	for i, on := range [...]bool{
+		sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument,
+		sendKeyframeFrameRate, sendWheelActivation, sendMaskImage, sendKeyframeFill,
+		sendStyleShadow, sendClipPath, sendAccessibilityCurrent, sendSelectionActions,
+		sendDragFiles, sendAccessibilityPosition,
+	} {
+		if on {
+			key |= 1 << i
+		}
 	}
-	if sendPanScrollHandoff {
-		idx |= 2
+	if cached, ok := defaultsCache.Load(key); ok {
+		return cached.([]byte)
 	}
-	if sendActiveDescendant {
-		idx |= 4
-	}
-	if sendDocument {
-		idx |= 8
-	}
-	if sendKeyframeFrameRate {
-		idx |= 16
-	}
-	if sendWheelActivation {
-		idx |= 32
-	}
-	if sendMaskImage {
-		idx |= 64
-	}
-	if sendKeyframeFill {
-		idx |= 128
-	}
-	if sendStyleShadow {
-		idx |= 256
-	}
-	if sendClipPath {
-		idx |= 512
-	}
-	if sendAccessibilityCurrent {
-		idx |= 1024
-	}
-	if sendSelectionActions {
-		idx |= 2048
-	}
-	if sendDragFiles {
-		idx |= 4096
-	}
-	defaultsOnce[idx].Do(func() {
-		style, props := driver.DefaultViewStyle, driver.ViewProps{}
-		var sw writer
-		pw := writer{selectionActions: sendSelectionActions, dragFiles: sendDragFiles}
-		writeViewStyleWithClipPath(&sw, &style, sendKeyframeFrameRate, sendMaskImage, sendKeyframeFill, sendStyleShadow, sendClipPath)
-		writeViewPropsWithCurrent(&pw, &props, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendWheelActivation, sendAccessibilityCurrent)
-		var w writer
-		w.u32(uint32(len(sw.buf)))
-		w.buf = append(w.buf, sw.buf...)
-		w.u32(uint32(len(pw.buf)))
-		w.buf = append(w.buf, pw.buf...)
-		defaultsVal[idx] = w.buf
-	})
-	return defaultsVal[idx]
+	style, props := driver.DefaultViewStyle, driver.ViewProps{}
+	var sw writer
+	pw := writer{selectionActions: sendSelectionActions, dragFiles: sendDragFiles, accessibilityPosition: sendAccessibilityPosition}
+	writeViewStyleWithClipPath(&sw, &style, sendKeyframeFrameRate, sendMaskImage, sendKeyframeFill, sendStyleShadow, sendClipPath)
+	writeViewPropsWithCurrent(&pw, &props, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendWheelActivation, sendAccessibilityCurrent)
+	var w writer
+	w.u32(uint32(len(sw.buf)))
+	w.buf = append(w.buf, sw.buf...)
+	w.u32(uint32(len(pw.buf)))
+	w.buf = append(w.buf, pw.buf...)
+	actual, _ := defaultsCache.LoadOrStore(key, w.buf)
+	return actual.([]byte)
 }
 
 // encode writes a batch in the format NsgoView.mount reads, after the surface's ID mount writes: each item is its kind, its ID and the fields of that kind; requests numbers its ItemImage items in order, and natives says what its ItemNative items send. Kinds it does not know, ItemBackUnhandled, the desktop-only ItemMenu and the iOS-only ItemViewMenu, which Java ignores, have no fields, and ItemWindow only an overlay's (writeWindow). The batch's layout animation comes before its items, and the first batch's defaults after it.
@@ -3384,7 +3358,7 @@ func encodeBatchWithCanvasTextLanguage(w *writer, b *driver.MountBatch, first, s
 	}
 	w.flags(first)
 	if first {
-		w.buf = append(w.buf, defaultsWithCurrent(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendKeyframeFrameRate, sendWheelActivation, sendMaskImage, sendKeyframeFill, sendStyleShadow, sendClipPath, sendAccessibilityCurrent, w.selectionActions, w.dragFiles)...)
+		w.buf = append(w.buf, defaultsWithPosition(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendKeyframeFrameRate, sendWheelActivation, sendMaskImage, sendKeyframeFill, sendStyleShadow, sendClipPath, sendAccessibilityCurrent, w.selectionActions, w.dragFiles, w.accessibilityPosition)...)
 	}
 	w.u32(uint32(len(b.Items)))
 	for i := range b.Items {

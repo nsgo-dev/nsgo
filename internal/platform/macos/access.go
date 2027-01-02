@@ -38,6 +38,10 @@ import (
 // - Views with KeyShortcuts expose AXKeyShortcutsValue, which WebKit gives
 //   aria-keyshortcuts, with the names Apple's keyboards have; AppKit has no
 //   attribute of its own for a control's shortcut.
+// - Views with Position expose AXIndex (accessibilityIndex, 0-based) for
+//   RowIndex, AXRowCount (accessibilityRowCount) for RowCount, and WebKit's
+//   AXARIAPosInSet / AXARIASetSize (1-based NSNumber) for PosInSet / SetSize,
+//   as AppKit's modern protocol has no selector for item set position.
 // - An input's editor is its element and answers for the input (editorAccessMethods); one with RoleCombobox is an editable combobox, AXComboBox, where a view with RoleCombobox is a select's pop-up button, and one with RoleSpinButton an editable AXIncrementor with the input's actions, where a view with RoleSpinButton is an incrementor of its own.
 
 const (
@@ -46,6 +50,10 @@ const (
 	axAttrChildrenInNavigationOrder = "AXChildrenInNavigationOrder"
 	axAttrInvalid                   = "AXInvalid"
 	axAttrARIACurrent               = "AXARIACurrent"
+	axAttrIndex                     = "AXIndex"
+	axAttrRowCount                  = "AXRowCount"
+	axAttrARIAPosInSet              = "AXARIAPosInSet"
+	axAttrARIASetSize               = "AXARIASetSize"
 	axAttrKeyShortcuts              = "AXKeyShortcutsValue"
 	axAttrActiveElement             = "AXActiveElement"
 	axAttrLinkedUIElements          = "AXLinkedUIElements"
@@ -190,6 +198,18 @@ func accessMethods() []objc.MethodDef {
 				if v.viewProps().Current.String() != "" {
 					names = axAddAttr(names, axAttrARIACurrent)
 				}
+				if pos := v.viewProps().Position; pos.RowIndex > 0 {
+					names = axAddAttr(names, axAttrIndex)
+				}
+				if pos := v.viewProps().Position; pos.RowCount > 0 {
+					names = axAddAttr(names, axAttrRowCount)
+				}
+				if pos := v.viewProps().Position; pos.PosInSet > 0 {
+					names = axAddAttr(names, axAttrARIAPosInSet)
+				}
+				if pos := v.viewProps().Position; pos.SetSize > 0 {
+					names = axAddAttr(names, axAttrARIASetSize)
+				}
 				if v.viewProps().KeyShortcuts != "" {
 					names = axAddAttr(names, axAttrKeyShortcuts)
 				}
@@ -215,6 +235,26 @@ func accessMethods() []objc.MethodDef {
 						return axInvalidValue(v.viewProps().Invalid)
 					case axAttrARIACurrent:
 						return axCurrentValue(v.viewProps().Current)
+					case axAttrIndex:
+						if n := v.viewProps().Position.RowIndex; n > 0 {
+							return nsInt(n - 1)
+						}
+						return 0
+					case axAttrRowCount:
+						if n := v.viewProps().Position.RowCount; n > 0 {
+							return nsInt(n)
+						}
+						return 0
+					case axAttrARIAPosInSet:
+						if n := v.viewProps().Position.PosInSet; n > 0 {
+							return nsInt(n)
+						}
+						return 0
+					case axAttrARIASetSize:
+						if n := v.viewProps().Position.SetSize; n > 0 {
+							return nsInt(n)
+						}
+						return 0
 					case axAttrKeyShortcuts:
 						return nsOrNil(driver.SpellKeyShortcuts(v.viewProps().KeyShortcuts, axKeyNames))
 					case axAttrActiveElement:
@@ -230,7 +270,7 @@ func accessMethods() []objc.MethodDef {
 			return accessOnMain(func() bool {
 				if v := views[self]; v != nil && v.axElement {
 					switch apple.GoString(name) {
-					case axAttrInvalid, axAttrARIACurrent, axAttrKeyShortcuts, axAttrActiveElement, axAttrLinkedUIElements:
+					case axAttrInvalid, axAttrARIACurrent, axAttrIndex, axAttrRowCount, axAttrARIAPosInSet, axAttrARIASetSize, axAttrKeyShortcuts, axAttrActiveElement, axAttrLinkedUIElements:
 						return false
 					}
 				}
@@ -405,6 +445,10 @@ func (v *view) axRole() [2]string {
 
 func nsNumber(f float64) objc.ID {
 	return objc.ID(apple.Class("NSNumber")).Send(sel("numberWithDouble:"), f)
+}
+
+func nsInt(n int) objc.ID {
+	return objc.ID(apple.Class("NSNumber")).Send(sel("numberWithInteger:"), n)
 }
 
 func nsOrNil(s string) objc.ID { return apple.OptionalNSString(s) }

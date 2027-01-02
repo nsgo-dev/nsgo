@@ -81,11 +81,56 @@ func spokenStatesIn(p *driver.ViewProps, lang string) []string {
 	if cur := locales.CurrentState(lang, p.Current); cur != "" {
 		parts = append(parts, cur)
 	}
+	if pos := locales.SetPositionState(lang, p.Position); pos != "" {
+		parts = append(parts, pos)
+	}
 	// UIKit has no trait for it, so it is spoken, as a partial check is.
 	if p.Invalid {
 		parts = append(parts, m.StateInvalid())
 	}
 	return parts
+}
+
+// UIAccessibilityContainerType values for container views.
+const (
+	axContainerNone          uint8 = 0
+	axContainerDataTable     uint8 = 1
+	axContainerList          uint8 = 2
+	axContainerSemanticGroup uint8 = 4
+)
+
+const axNSNotFound = ^uint(0)
+
+func isDataTableContainerRole(r driver.Role) bool {
+	return r == driver.RoleTable || r == driver.RoleGrid || r == driver.RoleTreeGrid
+}
+
+func isDataTableCellRole(r driver.Role) bool {
+	return r == driver.RoleCell || r == driver.RoleColumnHeader || r == driver.RoleRowHeader
+}
+
+// dataTableContainerType returns the UIAccessibilityContainerType for a
+// container role: DataTable when a table/grid reports a positive RowCount,
+// List for RoleList, else SemanticGroup.
+func dataTableContainerType(p *driver.ViewProps) uint8 {
+	switch {
+	case p.Role == driver.RoleList:
+		return axContainerList
+	case isDataTableContainerRole(p.Role) && p.Position.RowCount > 0:
+		return axContainerDataTable
+	default:
+		return axContainerSemanticGroup
+	}
+}
+
+// dataTableRange converts a 1-based index (<=0 for unset) into a 0-based
+// UIAccessibilityContainerDataTableCell NSRange, returning (NSNotFound, 0)
+// when unset.
+func dataTableRange(index int) (location, length uint) {
+	if index <= 0 {
+		return axNSNotFound, 0
+	}
+	return uint(index - 1), 1
 }
 
 // editorValue is what VoiceOver reads as an input's value: the editor's own, its text, then the input's value text when it differs, such as a multiple combobox's chosen items, and its states, such as a combobox's expanded state.

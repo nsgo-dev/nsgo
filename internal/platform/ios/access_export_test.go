@@ -178,3 +178,40 @@ func HeaderAccessibleForTest(testID string) (ok bool) {
 	})
 	return
 }
+
+// DataTableAccessForTest inspects a mounted table/grid container's UIAccessibilityContainerDataTable
+// properties and looks up the cell at (row, col), returning its label and (row, col) ranges.
+func DataTableAccessForTest(tableID string, row, col uint) (containerType, rowCount, colCount uint, cellLabel string, rowLoc, rowLen, colLoc, colLen uint, ok bool) {
+	onMainSync(func() {
+		v := viewForTest(tableID)
+		if v == nil {
+			return
+		}
+		ok = true
+		containerType = objc.Send[uint](v.native, sel("accessibilityContainerType"))
+		rowCount = objc.Send[uint](v.native, sel("accessibilityRowCount"))
+		colCount = objc.Send[uint](v.native, sel("accessibilityColumnCount"))
+		cell := v.native.Send(sel("accessibilityDataTableCellElementForRow:column:"), row, col)
+		if cell != 0 {
+			cellLabel = apple.GoString(cell.Send(sel("accessibilityLabel")))
+			rr := objc.Send[apple.NSRange](cell, sel("accessibilityRowRange"))
+			cr := objc.Send[apple.NSRange](cell, sel("accessibilityColumnRange"))
+			rowLoc, rowLen = rr.Location, rr.Length
+			colLoc, colLen = cr.Location, cr.Length
+		}
+	})
+	return
+}
+
+// ViewAccessibilityValueForTest reads a mounted view's native accessibilityValue.
+func ViewAccessibilityValueForTest(testID string) (value string, ok bool) {
+	onMainSync(func() {
+		v := viewForTest(testID)
+		if v == nil {
+			return
+		}
+		ok = true
+		value = apple.GoString(v.native.Send(sel("accessibilityValue")))
+	})
+	return
+}

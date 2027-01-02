@@ -1246,3 +1246,84 @@ func TestModalHidesWhatItCoversFromVoiceOver(t *testing.T) {
 		}
 	})
 }
+
+func TestAccessibilityPosition(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		s := &surface{views: make([]*view, 4), animator: driver.NewAnimator(func(driver.Event) {})}
+		grid := s.create(driver.KindView, 1)
+		row := s.create(driver.KindView, 2)
+		item := s.create(driver.KindView, 3)
+		s.views[1], s.views[2], s.views[3] = grid, row, item
+		defer func() {
+			s.delete(item, false)
+			s.delete(row, false)
+			s.delete(grid, false)
+		}()
+
+		grid.setProps(&driver.ViewProps{
+			Role:     driver.RoleTreeGrid,
+			Label:    "Files",
+			Position: driver.AccessibilityPosition{RowCount: 42},
+		})
+		row.setProps(&driver.ViewProps{
+			Role:     driver.RoleRow,
+			Label:    "main.go",
+			Position: driver.AccessibilityPosition{RowIndex: 5, PosInSet: 2, SetSize: 7},
+		})
+		item.setProps(&driver.ViewProps{
+			Role:     driver.RoleTreeItem,
+			Label:    "README",
+			Position: driver.AccessibilityPosition{PosInSet: 3, SetSize: 9},
+		})
+
+		if got := objc.Send[int](grid.native, selAccessibilityRowCount); got != 42 {
+			t.Errorf("grid accessibilityRowCount = %d, want 42", got)
+		}
+		if got := axAttr(grid.native, axAttrRowCount); got != "42" {
+			t.Errorf("grid AXRowCount = %q, want 42", got)
+		}
+		if got := objc.Send[int](row.native, selAccessibilityIndex); got != 4 {
+			t.Errorf("row accessibilityIndex = %d, want 4 (0-based)", got)
+		}
+		if got := axAttr(row.native, axAttrIndex); got != "4" {
+			t.Errorf("row AXIndex = %q, want 4 (0-based)", got)
+		}
+		if got := axAttr(row.native, axAttrARIAPosInSet); got != "2" {
+			t.Errorf("row AXARIAPosInSet = %q, want 2", got)
+		}
+		if got := axAttr(row.native, axAttrARIASetSize); got != "7" {
+			t.Errorf("row AXARIASetSize = %q, want 7", got)
+		}
+		if names := axAttrNames(row.native); !slices.Contains(names, axAttrARIAPosInSet) || !slices.Contains(names, axAttrARIASetSize) {
+			t.Errorf("row attribute names missing set position attrs: %v", names)
+		}
+		for _, attr := range []string{axAttrARIAPosInSet, axAttrARIASetSize} {
+			if objc.Send[bool](row.native, sel("accessibilityIsAttributeSettable:"), apple.NSString(attr)) {
+				t.Errorf("row %s reported settable, want false", attr)
+			}
+		}
+
+		if got := axAttr(item.native, axAttrARIAPosInSet); got != "3" {
+			t.Errorf("item AXARIAPosInSet = %q, want 3", got)
+		}
+		if got := axAttr(item.native, axAttrARIASetSize); got != "9" {
+			t.Errorf("item AXARIASetSize = %q, want 9", got)
+		}
+		if objc.Send[bool](item.native, sel("isAccessibilitySelectorAllowed:"), selAccessibilityIndex) {
+			t.Error("item without RowIndex should not allow accessibilityIndex")
+		}
+
+		// Clearing Position removes AXARIAPosInSet and AXARIASetSize.
+		item.setProps(&driver.ViewProps{Role: driver.RoleTreeItem, Label: "README"})
+		if names := axAttrNames(item.native); slices.Contains(names, axAttrARIAPosInSet) || slices.Contains(names, axAttrARIASetSize) {
+			t.Errorf("cleared item still advertises set position attrs: %v", names)
+		}
+		if got := axAttr(item.native, axAttrARIAPosInSet); got != "" {
+			t.Errorf("cleared item AXARIAPosInSet = %q, want empty", got)
+		}
+		if got := axAttr(item.native, axAttrARIASetSize); got != "" {
+			t.Errorf("cleared item AXARIASetSize = %q, want empty", got)
+		}
+	})
+}

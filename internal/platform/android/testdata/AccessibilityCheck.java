@@ -169,6 +169,52 @@ public final class AccessibilityCheck {
                 Protocol.ROLE_TREE_ITEM, false, null, false, false, true, true, true, true, 0, Protocol.CURRENT_PAGE, "", new String[0]);
         assertEq("beforeDirection.role", null, beforeDirection.roleDescription);
         assertEq("beforeDirection.state", null, beforeDirection.stateDescription);
+
+        // 7. CollectionInfo and CollectionItemInfo mapping from ViewProps.Position.
+        Accessibility.Collection treeGrid = Accessibility.collection(Protocol.ROLE_TREE_GRID, 42, 0, 3);
+        assertEq("treeGrid.rowCount", 42, treeGrid.rowCount);
+        assertEq("treeGrid.columnCount", 3, treeGrid.columnCount);
+        assertEq("treeGrid.hierarchical", true, treeGrid.hierarchical);
+
+        Accessibility.Collection plainTable = Accessibility.collection(Protocol.ROLE_TABLE, 10, 0, 0);
+        assertEq("plainTable.rowCount", 10, plainTable.rowCount);
+        assertEq("plainTable.columnCount", 1, plainTable.columnCount);
+        assertEq("plainTable.hierarchical", false, plainTable.hierarchical);
+
+        Accessibility.Collection listboxInferred = Accessibility.collection(Protocol.ROLE_LISTBOX, 0, 8, 1);
+        assertEq("listboxInferred.rowCount", 8, listboxInferred.rowCount);
+        assertEq("listboxInferred.columnCount", 1, listboxInferred.columnCount);
+        assertEq("listboxInferred.hierarchical", false, listboxInferred.hierarchical);
+
+        Accessibility.Collection treeInferred = Accessibility.collection(Protocol.ROLE_TREE, 0, 5, 1);
+        assertEq("treeInferred.rowCount", 5, treeInferred.rowCount);
+        assertEq("treeInferred.hierarchical", true, treeInferred.hierarchical);
+
+        assertEq("no collection when unset", null, Accessibility.collection(Protocol.ROLE_TABLE, 0, 0, 2));
+        assertEq("non-collection ignores inferred setSize", null, Accessibility.collection(Protocol.ROLE_GROUP, 0, 5, 1));
+
+        Accessibility.CollectionItem rowItem = Accessibility.collectionItem(Protocol.ROLE_ROW, 5, 0, 2, 2, true);
+        assertEq("rowItem.rowIndex", 4, rowItem.rowIndex);
+        assertEq("rowItem.columnIndex", 0, rowItem.columnIndex);
+        assertEq("rowItem.heading", false, rowItem.heading);
+        assertEq("rowItem.selected", true, rowItem.selected);
+
+        Accessibility.CollectionItem rowHeader = Accessibility.collectionItem(Protocol.ROLE_ROW_HEADER, 0, 5, 0, 0, false);
+        assertEq("rowHeader.rowIndex", 4, rowHeader.rowIndex);
+        assertEq("rowHeader.columnIndex", 0, rowHeader.columnIndex);
+        assertEq("rowHeader.heading", true, rowHeader.heading);
+
+        Accessibility.CollectionItem dataCell = Accessibility.collectionItem(Protocol.ROLE_CELL, 0, 5, 2, 0, false);
+        assertEq("dataCell.rowIndex", 4, dataCell.rowIndex);
+        assertEq("dataCell.columnIndex", 2, dataCell.columnIndex);
+        assertEq("dataCell.heading", false, dataCell.heading);
+
+        Accessibility.CollectionItem optionItem = Accessibility.collectionItem(Protocol.ROLE_OPTION, 0, 0, 0, 3, true);
+        assertEq("optionItem.rowIndex", 2, optionItem.rowIndex);
+        assertEq("optionItem.columnIndex", 0, optionItem.columnIndex);
+        assertEq("optionItem.selected", true, optionItem.selected);
+
+        assertEq("unset item", null, Accessibility.collectionItem(Protocol.ROLE_CELL, 0, 0, 1, 0, false));
     }
 
     private static String[] readDirectionWords(DataInputStream in) throws IOException {

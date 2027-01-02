@@ -2,6 +2,7 @@ package android
 
 import (
 	"bytes"
+	"encoding/binary"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -89,6 +90,58 @@ func TestAccessibilityCurrentCapabilityAndWireEncoding(t *testing.T) {
 	}
 	if got := capable.buf[len(legacy.buf)]; got != byte(driver.AccessibilityCurrentPage) {
 		t.Fatalf("trailing Current byte = %d, want %d", got, driver.AccessibilityCurrentPage)
+	}
+}
+
+func TestAccessibilityPositionCapabilityAndWireEncoding(t *testing.T) {
+	testhost.RequireSource(t)
+	protoBytes, err := os.ReadFile(filepath.Join("java", "dev", "oneo", "nsgo", "Protocol.java"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := regexp.MustCompile(`static final int ROLE_LIST = (\d+);`).FindStringSubmatch(string(protoBytes)); m == nil || m[1] != strconv.Itoa(int(driver.RoleList)) {
+		t.Fatalf("Protocol.java ROLE_LIST = %v, want %d", m, driver.RoleList)
+	}
+	viewBytes, err := os.ReadFile(filepath.Join("java", "dev", "oneo", "nsgo", "NsgoView.java"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := string(viewBytes)
+	for _, needle := range []string{
+		"Protocol.FEAT_ACCESSIBILITY_POSITION",
+		"n.rowIndex = Math.max(in.readInt(), 0);",
+		"info.setCollectionInfo(",
+		"info.setCollectionItemInfo(",
+	} {
+		if !strings.Contains(view, needle) {
+			t.Errorf("NsgoView.java missing %q", needle)
+		}
+	}
+
+	p := driver.ViewProps{
+		Role:     driver.RoleRow,
+		Label:    "main.go",
+		Position: driver.AccessibilityPosition{RowIndex: 5, RowCount: 42, PosInSet: 2, SetSize: 7},
+	}
+	var legacy writer
+	capable := writer{accessibilityPosition: true}
+	writeViewPropsWithCurrent(&legacy, &p, true, true, true, true, true, true)
+	writeViewPropsWithCurrent(&capable, &p, true, true, true, true, true, true)
+	if len(capable.buf) != len(legacy.buf)+16 {
+		t.Fatalf("capable ViewProps len = %d, want legacy (%d) + 16", len(capable.buf), len(legacy.buf))
+	}
+	if !bytes.Equal(capable.buf[:len(legacy.buf)], legacy.buf) {
+		t.Fatal("capable ViewProps prefix differs from legacy encoding")
+	}
+	tail := capable.buf[len(legacy.buf):]
+	got := [4]uint32{
+		binary.BigEndian.Uint32(tail[0:4]),
+		binary.BigEndian.Uint32(tail[4:8]),
+		binary.BigEndian.Uint32(tail[8:12]),
+		binary.BigEndian.Uint32(tail[12:16]),
+	}
+	if want := [4]uint32{5, 42, 2, 7}; got != want {
+		t.Fatalf("encoded position = %v, want %v", got, want)
 	}
 }
 

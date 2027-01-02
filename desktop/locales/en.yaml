@@ -277,6 +277,31 @@ stateCurrentDate:
 stateCurrentTime:
   message: "current time"
   description: What a screen reader without a native current-item attribute announces a timetable's current time as.
+statePositionInSet:
+  message: "{index} of {count}"
+  description: What a screen reader without a native set-position attribute announces an item's 1-based position and total count in a set as.
+  placeholders:
+    index: { type: String }
+    count: { type: String }
+statePosition:
+  message: "item {index}"
+  description: What a screen reader without a native set-position attribute announces an item's 1-based position when the set size is unknown.
+  placeholders:
+    index: { type: String }
+stateRowOfCount:
+  message: "row {row} of {count}"
+  description: What a screen reader without a native table-row attribute announces a 1-based row index and total row count as.
+  placeholders:
+    row: { type: String }
+    count: { type: String }
+stateRow:
+  message: "row {row}"
+  description: What a screen reader without a native table-row attribute announces a 1-based row index as.
+  placeholders:
+    row: { type: String }
+stateRowCount:
+  message: "{count, plural, one {# row} other {# rows}}"
+  description: What a screen reader without a native table-row-count attribute announces a table's or grid's total row count as.
 spokenSeparator:
   message: ", "
   description: The separator Android's screen reader reads between a node's localized state parts.

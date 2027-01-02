@@ -590,6 +590,12 @@ func writeViewPropsWithCurrent(w *writer, p *driver.ViewProps, sendScrollTarget,
 	if w.dragFiles {
 		writeDragFiles(w, p)
 	}
+	if w.accessibilityPosition {
+		w.u32(uint32(max(p.Position.RowIndex, 0)))
+		w.u32(uint32(max(p.Position.RowCount, 0)))
+		w.u32(uint32(max(p.Position.PosInSet, 0)))
+		w.u32(uint32(max(p.Position.SetSize, 0)))
+	}
 }
 
 // writeDocument writes a custom editor's document after ActiveDescendant and Controls, for a runtime with capAccessibilityDocument: 0 for none, else 1, its text, its selection and its runs, each its document range, its view and its range of that view's text, all in UTF-16 units.
@@ -733,6 +739,8 @@ type writer struct {
 	selectionActions bool
 	// dragFiles is set for a runtime that negotiated featDragFiles (ViewProps).
 	dragFiles bool
+	// accessibilityPosition is set for a runtime that negotiated featAccessibilityPosition (ViewProps).
+	accessibilityPosition bool
 	// menuIcon encodes a menu entry's icon for a runtime that negotiated featMenuIcons, else nil (writeMenuEntries).
 	menuIcon func(driver.MenuIcon) []byte
 	// selectionCount is set for a runtime that negotiated featShownText (ItemSelection).

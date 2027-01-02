@@ -233,3 +233,28 @@ func TestWatchAccessCurrent(t *testing.T) {
 		t.Fatalf("zh-Hans collapsed and invalid = %q", v)
 	}
 }
+
+func TestWatchAccessPosition(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		lang string
+		pos  driver.AccessibilityPosition
+		want string
+	}{
+		{"set position en", "en", driver.AccessibilityPosition{PosInSet: 2, SetSize: 5}, "2 of 5"},
+		{"set position alone en", "en", driver.AccessibilityPosition{PosInSet: 3}, "item 3"},
+		{"row of count en", "en", driver.AccessibilityPosition{RowIndex: 4, RowCount: 20}, "row 4 of 20"},
+		{"row alone en", "en", driver.AccessibilityPosition{RowIndex: 4}, "row 4"},
+		{"row count singular en", "en", driver.AccessibilityPosition{RowCount: 1}, "1 row"},
+		{"row count plural en", "en", driver.AccessibilityPosition{RowCount: 12}, "12 rows"},
+		{"row and set combined en", "en", driver.AccessibilityPosition{RowIndex: 5, PosInSet: 2, SetSize: 4}, "row 5, 2 of 4"},
+		{"zh-Hans", "zh-Hans", driver.AccessibilityPosition{RowIndex: 3, RowCount: 10, PosInSet: 2, SetSize: 5}, "第 3 行，共 10 行，第 2 项，共 5 项"},
+		{"zh-Hant", "zh-TW", driver.AccessibilityPosition{RowIndex: 3, RowCount: 10}, "第 3 列，共 10 列"},
+		{"ja", "ja", driver.AccessibilityPosition{PosInSet: 2, SetSize: 5}, "5 件中 2 件目"},
+	} {
+		a := watchAccessOfIn(driver.KindView, &driver.ViewProps{Role: driver.RoleOption, Label: "Item", Position: tc.pos}, 0, "", false, tc.lang)
+		if a.flags&accessElement == 0 || a.value != tc.want {
+			t.Errorf("%s: access = %+v, want element with value %q", tc.name, a, tc.want)
+		}
+	}
+}

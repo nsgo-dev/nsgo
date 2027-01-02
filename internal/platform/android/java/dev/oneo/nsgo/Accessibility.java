@@ -23,6 +23,103 @@ final class Accessibility {
 
     private Accessibility() {}
 
+    /** Android AccessibilityNodeInfo.CollectionInfo fields computed in pure Java for JVM verification. */
+    static final class Collection {
+        final int rowCount;
+        final int columnCount;
+        final boolean hierarchical;
+
+        Collection(int rowCount, int columnCount, boolean hierarchical) {
+            this.rowCount = rowCount;
+            this.columnCount = columnCount;
+            this.hierarchical = hierarchical;
+        }
+    }
+
+    /** Android AccessibilityNodeInfo.CollectionItemInfo fields computed in pure Java for JVM verification. */
+    static final class CollectionItem {
+        final int rowIndex;
+        final int rowSpan;
+        final int columnIndex;
+        final int columnSpan;
+        final boolean heading;
+        final boolean selected;
+
+        CollectionItem(int rowIndex, int rowSpan, int columnIndex, int columnSpan, boolean heading, boolean selected) {
+            this.rowIndex = rowIndex;
+            this.rowSpan = rowSpan;
+            this.columnIndex = columnIndex;
+            this.columnSpan = columnSpan;
+            this.heading = heading;
+            this.selected = selected;
+        }
+    }
+
+    /** Whether role is a 2D table or grid container. */
+    static boolean isTableRole(int role) {
+        return role == Protocol.ROLE_TABLE || role == Protocol.ROLE_GRID || role == Protocol.ROLE_TREE_GRID;
+    }
+
+    /** Whether role is a collection container (table, grid, list, listbox, tree, tablist, menu, radiogroup). */
+    static boolean isCollectionRole(int role) {
+        switch (role) {
+            case Protocol.ROLE_TABLE:
+            case Protocol.ROLE_GRID:
+            case Protocol.ROLE_TREE_GRID:
+            case Protocol.ROLE_LIST:
+            case Protocol.ROLE_LISTBOX:
+            case Protocol.ROLE_TREE:
+            case Protocol.ROLE_TAB_LIST:
+            case Protocol.ROLE_MENU:
+            case Protocol.ROLE_RADIO_GROUP:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /** Whether role is a table/grid cell or header cell. */
+    static boolean isCellRole(int role) {
+        return role == Protocol.ROLE_CELL || role == Protocol.ROLE_COLUMN_HEADER || role == Protocol.ROLE_ROW_HEADER;
+    }
+
+    /**
+     * Computes CollectionInfo for a container with explicit rowCount (aria-rowcount)
+     * or an inferred item setSize from its children, returning null when neither is positive.
+     */
+    static Collection collection(int role, int rowCount, int inferredSetSize, int columnCount) {
+        int rows = rowCount > 0 ? rowCount : (isCollectionRole(role) ? inferredSetSize : 0);
+        if (rows <= 0) return null;
+        int cols = Math.max(columnCount, 1);
+        boolean hierarchical = role == Protocol.ROLE_TREE || role == Protocol.ROLE_TREE_GRID;
+        return new Collection(rows, cols, hierarchical);
+    }
+
+    /**
+     * Computes 0-based CollectionItemInfo from 1-based rowIndex (aria-rowindex),
+     * an enclosing row's inheritedRowIndex for cells, or posInSet (aria-posinset),
+     * returning null when none is positive.
+     */
+    static CollectionItem collectionItem(int role, int rowIndex, int inheritedRowIndex, int columnIndex,
+            int posInSet, boolean selected) {
+        int index;
+        int col;
+        if (rowIndex > 0) {
+            index = rowIndex;
+            col = isCellRole(role) ? Math.max(columnIndex, 0) : 0;
+        } else if (isCellRole(role) && inheritedRowIndex > 0) {
+            index = inheritedRowIndex;
+            col = Math.max(columnIndex, 0);
+        } else if (posInSet > 0) {
+            index = posInSet;
+            col = 0;
+        } else {
+            return null;
+        }
+        boolean heading = role == Protocol.ROLE_COLUMN_HEADER || role == Protocol.ROLE_ROW_HEADER;
+        return new CollectionItem(index - 1, 1, col, 1, heading, selected);
+    }
+
     /** Whether a view of role is a row or holds rows, one of which may have the context menu asked for on it (driver.Role's IsRow and HoldsRows). */
     static boolean hasRows(int role) {
         switch (role) {

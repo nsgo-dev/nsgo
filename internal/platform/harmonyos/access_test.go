@@ -80,6 +80,25 @@ func TestHarmonyAccessResolvedLabelsAndStates(t *testing.T) {
 	if curZh.desc != "Next，当前步骤" {
 		t.Fatalf("zh-Hans current step desc = %q, want Next，当前步骤", curZh.desc)
 	}
+
+	// Row and set positions append localized phrases to accessibilityDescription.
+	for _, tc := range []struct {
+		name  string
+		lang  string
+		props driver.ViewProps
+		want  string
+	}{
+		{"set position en", "en", driver.ViewProps{Label: "Beta", Position: driver.AccessibilityPosition{PosInSet: 2, SetSize: 5}}, "2 of 5"},
+		{"row of count en", "en", driver.ViewProps{Label: "Row", Position: driver.AccessibilityPosition{RowIndex: 3, RowCount: 10}}, "row 3 of 10"},
+		{"row count en", "en", driver.ViewProps{Label: "Grid", Position: driver.AccessibilityPosition{RowCount: 42}}, "42 rows"},
+		{"combined with hint and invalid", "en", driver.ViewProps{Label: "Cell", Hint: "Edit", Invalid: true, Position: driver.AccessibilityPosition{RowIndex: 2, PosInSet: 1, SetSize: 3}}, "Edit, row 2, 1 of 3, invalid data"},
+		{"zh-Hans", "zh-Hans", driver.ViewProps{Label: "行", Position: driver.AccessibilityPosition{RowIndex: 2, PosInSet: 1, SetSize: 4}}, "第 2 行，第 1 项，共 4 项"},
+		{"ja", "ja", driver.ViewProps{Label: "項目", Position: driver.AccessibilityPosition{PosInSet: 2, SetSize: 6}}, "6 件中 2 件目"},
+	} {
+		if got := harmonyAccessOfIn(&tc.props, tc.lang).desc; got != tc.want {
+			t.Errorf("%s: desc = %q, want %q", tc.name, got, tc.want)
+		}
+	}
 }
 
 func TestHarmonyAccessModalCover(t *testing.T) {

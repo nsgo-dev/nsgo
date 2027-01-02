@@ -227,6 +227,43 @@ func TestAccessibilityCurrent(t *testing.T) {
 	}
 }
 
+func TestAccessibilityPosition(t *testing.T) {
+	h := &fakeHost{}
+	m := newMounter(h)
+	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+		{Kind: driver.ItemViewProps, ID: 1, ViewProps: &driver.ViewProps{
+			Role:     driver.RoleRow,
+			Position: driver.AccessibilityPosition{RowIndex: 5, RowCount: 42, PosInSet: 2, SetSize: 7},
+		}},
+		{Kind: driver.ItemViewProps, ID: 1, ViewProps: &driver.ViewProps{
+			Role:     driver.RoleOption,
+			Position: driver.AccessibilityPosition{PosInSet: 3, SetSize: 9},
+		}},
+		{Kind: driver.ItemViewProps, ID: 1, ViewProps: &driver.ViewProps{Role: driver.RoleOption}},
+	}})
+	axOps := h.ops("ax")
+	if len(axOps) != 3 {
+		t.Fatalf("ax ops = %v, want 3", axOps)
+	}
+	check := func(i int, want map[string]any) {
+		t.Helper()
+		var op []any
+		if err := json.Unmarshal([]byte(axOps[i]), &op); err != nil {
+			t.Fatal(err)
+		}
+		got := op[1].(map[string]any)
+		for k, w := range want {
+			if got[k] != w {
+				t.Errorf("op %d[%q] = %v, want %v", i, k, got[k], w)
+			}
+		}
+	}
+	check(0, map[string]any{"ri": float64(5), "rc": float64(42), "pi": float64(2), "ss": float64(7)})
+	check(1, map[string]any{"ri": nil, "rc": nil, "pi": float64(3), "ss": float64(9)})
+	check(2, map[string]any{"ri": nil, "rc": nil, "pi": nil, "ss": nil})
+}
+
 func TestModalHidesCoveredViewsFromScreenReaders(t *testing.T) {
 	h := &fakeHost{}
 	m := newMounter(h)

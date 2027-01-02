@@ -1,7 +1,11 @@
 // Package locales says the words the backends show and announce in the language the app shows: those of the platforms' menus, the standard items' and the menus apps build around them, of macOS's permission guide, its panel with the titles of System Settings' privacy panes, the localized words core.KeyLabel shows for named keyboard keys, and the roles and states the screen readers of Android and Windows announce where the system has no word of its own. Apps supply other languages in their catalogs, under the key github.com/nsgo-dev/nsgo/desktop/locales.
 package locales
 
-import "github.com/nsgo-dev/nsgo/core"
+import (
+	"strconv"
+
+	"github.com/nsgo-dev/nsgo/core"
+)
 
 //go:generate go tool nsgo i18n
 
@@ -57,4 +61,40 @@ func CurrentState(lang string, c core.AccessibilityCurrent) string {
 	default:
 		return ""
 	}
+}
+
+// SetPositionState returns what a screen reader without native set-position
+// attributes announces for pos's item index and set size in lang, or "" when
+// PosInSet is unset.
+func SetPositionState(lang string, pos core.AccessibilityPosition) string {
+	if pos.PosInSet <= 0 {
+		return ""
+	}
+	msgs := In(lang)
+	if pos.SetSize > 0 {
+		return msgs.StatePositionInSet(strconv.Itoa(pos.PosInSet), strconv.Itoa(pos.SetSize))
+	}
+	return msgs.StatePosition(strconv.Itoa(pos.PosInSet))
+}
+
+// PositionStates returns localized spoken row and set position phrases for pos
+// in lang. Backends that expose rows natively pass includeRows=false to emit
+// only set position.
+func PositionStates(lang string, pos core.AccessibilityPosition, includeRows bool) []string {
+	msgs := In(lang)
+	var parts []string
+	if includeRows {
+		switch {
+		case pos.RowIndex > 0 && pos.RowCount > 0:
+			parts = append(parts, msgs.StateRowOfCount(strconv.Itoa(pos.RowIndex), strconv.Itoa(pos.RowCount)))
+		case pos.RowIndex > 0:
+			parts = append(parts, msgs.StateRow(strconv.Itoa(pos.RowIndex)))
+		case pos.RowCount > 0:
+			parts = append(parts, msgs.StateRowCount(pos.RowCount))
+		}
+	}
+	if set := SetPositionState(lang, pos); set != "" {
+		parts = append(parts, set)
+	}
+	return parts
 }

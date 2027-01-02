@@ -146,6 +146,18 @@ func accessJSON(kind driver.ViewKind, p *driver.ViewProps, covered bool) []byte 
 	if p.Level > 0 {
 		o.num("lv", float64(p.Level))
 	}
+	if p.Position.RowIndex > 0 {
+		o.num("ri", float64(p.Position.RowIndex))
+	}
+	if p.Position.RowCount > 0 {
+		o.num("rc", float64(p.Position.RowCount))
+	}
+	if p.Position.PosInSet > 0 {
+		o.num("pi", float64(p.Position.PosInSet))
+	}
+	if p.Position.SetSize > 0 {
+		o.num("ss", float64(p.Position.SetSize))
+	}
 	if live != "" {
 		o.str("lr", live)
 	}

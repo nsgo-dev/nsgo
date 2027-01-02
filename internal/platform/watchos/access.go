@@ -164,6 +164,7 @@ func watchSpokenStatesIn(p *driver.ViewProps, lang string) []string {
 	if cur := locales.CurrentState(lang, p.Current); cur != "" {
 		parts = append(parts, cur)
 	}
+	parts = append(parts, locales.PositionStates(lang, p.Position, true)...)
 	if p.Invalid {
 		parts = append(parts, m.StateInvalid())
 	}

@@ -301,3 +301,52 @@ func TestVoiceOverReachesTheHeaderBesideAZIndex(t *testing.T) {
 		return ok && custom && len(got) > 0 && got[0] == "Float" && slices.Contains(got, "Inside") && ios.HeaderAccessibleForTest("around")
 	})
 }
+
+func TestAccessibilityPositionNative(t *testing.T) {
+	const wait = 5 * time.Second
+	box := core.Style{Width: core.Pt(120), Height: core.Pt(40)}
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+			core.View{
+				TestID: "grid",
+				Role:   core.RoleTreeGrid,
+				Label:  "Files",
+				AccessibilityPosition: func() core.AccessibilityPosition {
+					return core.AccessibilityPosition{RowCount: 25}
+				},
+				Children: []core.Node{
+					core.View{
+						TestID: "row5",
+						Role:   core.RoleRow,
+						AccessibilityPosition: func() core.AccessibilityPosition {
+							return core.AccessibilityPosition{RowIndex: 5}
+						},
+						Children: []core.Node{
+							core.View{TestID: "cell0", Role: core.RoleRowHeader, Label: "main.go", Style: box},
+							core.View{TestID: "cell1", Role: core.RoleCell, Label: "2 KB", Style: box},
+						},
+					},
+				},
+			},
+			core.View{
+				TestID: "option",
+				Role:   core.RoleOption,
+				Label:  "Beta",
+				Style:  box,
+				AccessibilityPosition: func() core.AccessibilityPosition {
+					return core.AccessibilityPosition{PosInSet: 2, SetSize: 5}
+				},
+			},
+		}}
+	})
+
+	app.WaitUntil(wait, func() bool {
+		ctype, rows, cols, label, rLoc, rLen, cLoc, cLen, ok := ios.DataTableAccessForTest("grid", 4, 1)
+		return ok && ctype == 1 && rows == 25 && cols == 2 && label == "2 KB" &&
+			rLoc == 4 && rLen == 1 && cLoc == 1 && cLen == 1
+	})
+	app.WaitUntil(wait, func() bool {
+		val, ok := ios.ViewAccessibilityValueForTest("option")
+		return ok && val == "2 of 5"
+	})
+}

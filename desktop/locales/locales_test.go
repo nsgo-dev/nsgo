@@ -53,6 +53,7 @@ func TestDesktopLocalesKeyCompleteness(t *testing.T) {
 		"ok", "file", "view", "speech",
 		"stateCurrent", "stateCurrentPage", "stateCurrentStep",
 		"stateCurrentLocation", "stateCurrentDate", "stateCurrentTime",
+		"statePositionInSet", "statePosition", "stateRowOfCount", "stateRow", "stateRowCount",
 		"keyEnter", "keyEscape", "keyTab", "keyBackspace",
 		"keyDelete", "keyHome", "keyEnd", "keyPageUp", "keyPageDown", "keySpace",
 	}
