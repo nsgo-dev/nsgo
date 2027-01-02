@@ -128,7 +128,7 @@ final class InputField extends EditText {
     private Locale numberLocale;
     /** The input type last set, which TextView forgets as it turns read-only. */
     private int inputType = InputType.TYPE_CLASS_TEXT;
-    /** The theme's colors and cursor, for a color the app takes back. */
+    /** The theme's colors and handles, for values the app takes back. */
     private final ColorStateList themeHint;
     private final int themeHighlight;
     private Drawable themeCursor;
@@ -963,12 +963,12 @@ final class InputField extends EditText {
                 return Math.round(2 * density);
             }
         });
+        invalidate();
         if (at.isEmpty()) return;
         // The editor places the caret only as it moves: the new look stands where the old one did, around it by its own padding.
         caret.getPadding(pad);
         int left = at.left + was.left - pad.left;
         caret.setBounds(left, at.top + was.top - pad.top, left + caret.getIntrinsicWidth(), at.bottom - was.bottom + pad.bottom);
-        invalidate();
     }
 
     /** Tints the selection handles argb (SelectionColors.handle), 0 for the theme's own, where Android lets an app set them. */

@@ -123,6 +123,7 @@ public final class InputEditsCheck {
         readonly();
         pastes();
         reset();
+        caret();
         numberLanguage();
         heldValues();
     }
@@ -297,4 +298,46 @@ public final class InputEditsCheck {
         check("handle reset", f.field.getTextSelectHandle() == handle, true);
         check("autofill reset", f.field.autofillHints == null, true);
     }
+
+    /** A cursor color changes the installed drawable in place; zero shows the theme's cursor again. */
+    private static void caret() throws Exception {
+        Props p = new Props();
+        Fixture f = new Fixture(p);
+        android.graphics.drawable.Drawable cursor = f.field.getTextCursorDrawable();
+        check("cursor installed once", f.field.cursorDrawableSets, 1);
+        check("theme cursor width", cursor.getIntrinsicWidth(), -1);
+        android.graphics.Canvas canvas = new android.graphics.Canvas();
+        cursor.draw(canvas);
+        check("theme cursor drawn", canvas.themeDraws + " " + canvas.colorDraws, "1 0");
+
+        p.caret = 0x112233ff;
+        int invalidations = f.field.invalidations;
+        f.configure(p);
+        check("same cursor after color", f.field.getTextCursorDrawable() == cursor, true);
+        check("cursor installed once after color", f.field.cursorDrawableSets, 1);
+        check("color cursor width", cursor.getIntrinsicWidth(), 2);
+        check("cursor invalidated on color", f.field.invalidations > invalidations, true);
+        canvas = new android.graphics.Canvas();
+        cursor.draw(canvas);
+        check("color cursor drawn", canvas.themeDraws + " " + canvas.colorDraws + " " + Integer.toHexString(canvas.color), "0 1 ff112233");
+
+        p.caret = 0x445566ff;
+        f.configure(p);
+        canvas = new android.graphics.Canvas();
+        cursor.draw(canvas);
+        check("color changed in place", canvas.themeDraws + " " + canvas.colorDraws + " " + Integer.toHexString(canvas.color), "0 1 ff445566");
+
+        int sets = f.field.cursorDrawableSets;
+        f.configure(p);
+        check("same color keeps cursor", f.field.cursorDrawableSets, sets);
+
+        p.caret = 0;
+        f.configure(p);
+        check("same cursor after reset", f.field.getTextCursorDrawable() == cursor, true);
+        check("theme cursor width after reset", cursor.getIntrinsicWidth(), -1);
+        canvas = new android.graphics.Canvas();
+        cursor.draw(canvas);
+        check("theme cursor drawn again", canvas.themeDraws + " " + canvas.colorDraws, "1 0");
+    }
+
 }
