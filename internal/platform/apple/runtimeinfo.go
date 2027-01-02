@@ -12,14 +12,28 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// RuntimeInfo reports the image decoders the backend uses (core.NativeRuntime).
+// RuntimeInfo reports the fonts and image decoders the backend uses (core.NativeRuntime).
 func RuntimeInfo() driver.RuntimeInfo {
-	var mimes []string
-	WithPool(func() { mimes = imageIOMIMETypes() })
-	return driver.RuntimeInfo{Images: []driver.ImageDecoder{
-		{Name: "imageio", MIMETypes: mimes},
-		{Name: "svgdecode", MIMETypes: []string{"image/svg+xml"}},
-	}}
+	var info driver.RuntimeInfo
+	WithPool(func() {
+		info = coreTextRuntimeInfo(resolvedFontFamily, imageIOMIMETypes())
+	})
+	return info
+}
+
+// resolvedFontFamily returns the CoreText family name that text with family resolves to.
+func resolvedFontFamily(family string) string {
+	font := buildFace(driver.Font{Family: family, Size: 12, Weight: driver.FontWeightNormal})
+	if font == 0 {
+		return ""
+	}
+	defer Release(font)
+	name := ctFontCopyFamilyName(font)
+	if name == 0 {
+		return ""
+	}
+	defer Release(name)
+	return strings.TrimSpace(GoString(objc.ID(name)))
 }
 
 // imageIOMIMETypes returns the media types of the uniform types ImageIO

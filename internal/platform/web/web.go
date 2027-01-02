@@ -63,8 +63,6 @@ type Options struct {
 	Perf bool
 }
 
-const fontFamily = `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`
-
 // cssFamily returns the CSS font-family of a family name.
 func cssFamily(family string) string {
 	switch family {

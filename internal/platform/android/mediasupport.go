@@ -81,11 +81,12 @@ func (mediaSupportHost) MediaDecoders(t driver.MediaType) []string {
 	return names
 }
 
-// decoderList is a msgDecodersReply: MediaCodecList's decoders, each with the MediaCodec types it decodes, and the types ImageDecoder reads.
+// decoderList is a msgDecodersReply: MediaCodecList's decoders, each with the MediaCodec types it decodes, the types ImageDecoder reads, and optional resolved font families.
 type decoderList struct {
 	err      string
 	decoders []mediaDecoder
 	images   []string
+	fonts    driver.FontRuntime
 }
 
 type mediaDecoder struct {
@@ -155,6 +156,15 @@ func deliverDecoders(payload []byte) {
 	}
 	for range min(int(rd.u32()), len(rd.buf)/4) {
 		l.images = append(l.images, rd.str())
+	}
+	// Newer runtimes append resolved UI, sans-serif, serif and monospace family names; older runtimes end after images.
+	if len(rd.buf) > 0 {
+		l.fonts = driver.FontRuntime{
+			UI:        strings.TrimSpace(rd.str()),
+			SansSerif: strings.TrimSpace(rd.str()),
+			Serif:     strings.TrimSpace(rd.str()),
+			Monospace: strings.TrimSpace(rd.str()),
+		}
 	}
 	decoderLists.deliver(id, l)
 }

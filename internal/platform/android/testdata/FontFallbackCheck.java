@@ -31,6 +31,19 @@ public final class FontFallbackCheck {
         checkParse();
         checkNameTable();
         checkPlan();
+        checkResolveGeneric();
+    }
+
+    private static void checkResolveGeneric() {
+        Map<String, String> avail = new HashMap<>();
+        avail.put("roboto", "Roboto");
+        avail.put("noto serif", "Noto Serif");
+        avail.put("droid sans mono", "Droid Sans Mono");
+        assertEq("resolve sans", "Roboto", FontFallback.resolveGenericFamily(FontFallback.SANS_SERIF, avail));
+        assertEq("resolve serif", "Noto Serif", FontFallback.resolveGenericFamily(FontFallback.SERIF, avail));
+        assertEq("resolve mono", "Droid Sans Mono", FontFallback.resolveGenericFamily(FontFallback.MONOSPACE, avail));
+        assertEq("resolve fallback", FontFallback.SERIF, FontFallback.resolveGenericFamily(FontFallback.SERIF, Collections.emptyMap()));
+        assertEq("resolve empty", FontFallback.SANS_SERIF, FontFallback.resolveGenericFamily("", avail));
     }
 
     private static void checkParse() {

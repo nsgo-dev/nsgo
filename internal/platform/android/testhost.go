@@ -19,7 +19,10 @@ import (
 // MotionEvents and KeyEvents, asked over the pipe. The process prints to
 // standard error, which the runtime logs, and says how it exits there.
 
-func init() { testhost.Register(&host{}) }
+func init() {
+	driver.RuntimeReporter = RuntimeInfo
+	testhost.Register(&host{})
+}
 
 type host struct {
 	s    *surface

@@ -786,7 +786,7 @@ final class Protocol {
     static final int ASSET_PACKS = 55;
     /** Answers EXT_IMAGE_DECODE: request ID, error ("" for none), upright width and height, then the pixels' width, height and row stride and their premultiplied RGBA rows, none for a probe (ImageDecode, imagedecode.go); in bulk fragments when longer than one. */
     static final int IMAGE_DECODE_REPLY = 56;
-    /** Answers EXT_DECODERS: request ID, error ("" for none), then MediaCodecList's decoders, each a name and the MediaCodec types it decodes, then the types ImageDecoder reads (Decoders, mediasupport.go). */
+    /** Answers EXT_DECODERS: request ID, error ("" for none), then MediaCodecList's decoders, each a name and the MediaCodec types it decodes, then the types ImageDecoder reads, then optional UI/sans-serif/serif/monospace families (Decoders, mediasupport.go). */
     static final int DECODERS_REPLY = 57;
     /** Answers an EXT_GPU_FRAME's done token, a long, once the GPU has finished the frame or the frame was dropped (GpuView, gpu_runtime.go). */
     static final int GPU_FRAME_DONE = 58;

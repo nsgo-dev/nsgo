@@ -46,7 +46,8 @@ func imageDecoders() []driver.ImageDecoder {
 func fontRuntime() driver.FontRuntime {
 	bindFontLibs()
 	f := driver.FontRuntime{
-		UI: uiFontFamily(),
+		Engine: "pango",
+		UI:     uiFontFamily(),
 	}
 	headlessPangoMu.Lock()
 	f.SansSerif = fontconfigMatch("sans-serif")

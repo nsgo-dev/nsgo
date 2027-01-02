@@ -169,6 +169,14 @@ final class Text {
         return Typeface.create(name, Typeface.NORMAL);
     }
 
+    /** Resolves a generic family name to an installed system family name for diagnostics (Decoders). */
+    static String resolvedGenericFamily(String generic) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            return Api29.resolvedGenericFamily(generic);
+        }
+        return (generic == null || generic.isEmpty()) ? FontFallback.SANS_SERIF : generic;
+    }
+
     private static Typeface legacyAppFace(String name, int weight, boolean italic, String variations) {
         List<Face> faces = fonts.get(name.toLowerCase(Locale.ROOT));
         if (faces == null || faces.isEmpty()) return null;
@@ -244,6 +252,45 @@ final class Text {
     /** Isolated API 29+ CustomFallbackBuilder and SystemFonts integration so API 28 never verifies these classes. */
     private static final class Api29 {
         private static volatile Map<String, FontFamily> systemIndex;
+        private static volatile Map<String, String> systemNames;
+
+        static String resolvedGenericFamily(String generic) {
+            return FontFallback.resolveGenericFamily(generic, systemFamilyNames());
+        }
+
+        private static List<String> readFontNames(Font font) {
+            List<String> names = Collections.emptyList();
+            if (Build.VERSION.SDK_INT >= 31) {
+                try {
+                    names = FontFallback.readFamilyNames(Api31.buffer(font), font.getTtcIndex());
+                } catch (RuntimeException ignored) {
+                    names = Collections.emptyList();
+                }
+            }
+            if (names.isEmpty() && font.getFile() != null) {
+                names = FontFallback.readFamilyNames(font.getFile(), font.getTtcIndex());
+            }
+            return names;
+        }
+
+        private static Map<String, String> systemFamilyNames() {
+            Map<String, String> existing = systemNames;
+            if (existing != null) return existing;
+            synchronized (Api29.class) {
+                if (systemNames != null) return systemNames;
+                Map<String, String> built = new HashMap<>();
+                Set<Font> available = SystemFonts.getAvailableFonts();
+                if (available != null) {
+                    for (Font font : available) {
+                        for (String name : readFontNames(font)) {
+                            built.putIfAbsent(name.toLowerCase(Locale.ROOT), name);
+                        }
+                    }
+                }
+                systemNames = built;
+                return built;
+            }
+        }
 
         static Object fontFromAsset(AssetManager assets, String path, int weight, boolean italic, String variations) {
             try {
@@ -372,17 +419,7 @@ final class Text {
                 Set<Font> available = SystemFonts.getAvailableFonts();
                 if (available != null) {
                     for (Font font : available) {
-                        List<String> names = Collections.emptyList();
-                        if (Build.VERSION.SDK_INT >= 31) {
-                            try {
-                                names = FontFallback.readFamilyNames(Api31.buffer(font), font.getTtcIndex());
-                            } catch (RuntimeException ignored) {
-                                names = Collections.emptyList();
-                            }
-                        }
-                        if (names.isEmpty() && font.getFile() != null) {
-                            names = FontFallback.readFamilyNames(font.getFile(), font.getTtcIndex());
-                        }
+                        List<String> names = readFontNames(font);
                         if (names.isEmpty()) continue;
                         FontStyle st = font.getStyle();
                         long styleKey = (((long) st.getWeight()) << 32) | (st.getSlant() & 0xffffffffL);

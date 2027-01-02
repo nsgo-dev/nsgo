@@ -176,7 +176,7 @@ const (
 	msgAssetPacks = 55
 	// msgImageDecodeReply answers extImageDecode: its request ID, an error ("" for none), the image's upright size, then the decoded pixels' width, height and row stride and their premultiplied RGBA rows, none for a probe (imagedecode.go). It comes in bulk fragments when it is longer than one.
 	msgImageDecodeReply = 56
-	// msgDecodersReply answers extDecoders: its request ID, an error ("" for none), then MediaCodecList's decoders, each a name and the MediaCodec types it decodes, then the types ImageDecoder reads (mediasupport.go).
+	// msgDecodersReply answers extDecoders: its request ID, an error ("" for none), then MediaCodecList's decoders, each a name and the MediaCodec types it decodes, then the types ImageDecoder reads, then optional UI/sans-serif/serif/monospace families (mediasupport.go).
 	msgDecodersReply = 57
 	// msgGPUFrameDone answers the done token of an extGPUFrame, a u64, once the GPU has finished the frame or the runtime dropped it, where the runtime negotiated featGPUFrameDone (gpu_runtime.go, GpuView.java).
 	msgGPUFrameDone = 58

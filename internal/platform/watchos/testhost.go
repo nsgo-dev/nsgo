@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
@@ -17,7 +19,10 @@ var testRealServices atomic.Bool
 // the app, launched in a watch simulator, and drives it through
 // testSurface (testsurface.go).
 
-func init() { testhost.Register(host{}) }
+func init() {
+	driver.RuntimeReporter = apple.RuntimeInfo
+	testhost.Register(host{})
+}
 
 type host struct{}
 

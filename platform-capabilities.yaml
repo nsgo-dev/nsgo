@@ -3303,6 +3303,21 @@ symbols:
       miniprogram: unsupported
       minigame: unsupported
       harmonyos: unsupported
+  - package: core
+    symbol: NativeRuntime
+    kind: func
+    domain: system_services
+    targets:
+      tvos: supported
+      watchos: supported
+      android: supported
+      windows: supported
+      linux: supported
+      web: supported
+      tui: unsupported
+      miniprogram: unsupported
+      minigame: unsupported
+      harmonyos: unsupported
 
   # --- mount_lifecycle ---
   - package: core

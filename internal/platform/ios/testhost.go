@@ -12,6 +12,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
@@ -20,7 +21,10 @@ import (
 // app, launched in a simulator, and drives it through testSurface
 // (testsurface.go).
 
-func init() { testhost.Register(host{}) }
+func init() {
+	driver.RuntimeReporter = apple.RuntimeInfo
+	testhost.Register(host{})
+}
 
 type host struct{}
 

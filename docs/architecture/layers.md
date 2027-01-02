@@ -287,7 +287,7 @@ Backends exchange view and service messages with `core` through the engine, so `
 - `Applied` lets the dev trace time a backend applying a batch through `driver.Apply`.
 - `BlobFile` lets the web backend bind a blob URL to a readable file with its metadata.
 - `ResolvePageAddress` lets the web backend validate and canonicalize an app address with the browser's URL parser before the core updates its address or history.
-- `RuntimeReporter`, which the Linux, Windows, macOS, iOS and Android backends set, lets `core.NativeRuntime` report the fonts and image decoders the backend uses without a surface.
+- `RuntimeReporter`, which the Linux, Windows, macOS, iOS, tvOS, watchOS, Android and web backends set, lets `core.NativeRuntime` report the text engine, fonts and image decoders the backend uses without a surface.
 - `ScopeCheckGraph`, which `core` sets, panics when the caller is not a scope's graph goroutine in builds that check ownership, so a package can check before touching the graph.
 - `ScopeCleanup`, which `core` sets, registers a cleanup on a scope's running owner, as `Scope.Cleanup` does, and returns what takes it off again, so a `gpu` resource's `Close` leaves nothing on the scope it was created under.
 - `SystemFontLister`, which the Apple, Linux and Windows backends set, lets `core.SystemFonts` enumerate installed font families without a surface.
