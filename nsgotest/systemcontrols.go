@@ -6,6 +6,27 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
+// noteNativeChange records the value a controlled system control shows as it reports "change", before the app's handler takes it.
+func noteNativeChange(v *View, name string, data any) {
+	if name != "change" || v.NativeProps == nil {
+		return
+	}
+	switch v.Component {
+	case driver.SwitchComponent:
+		if checked, ok := data.(bool); ok {
+			v.NativeProps["checked"] = checked
+		}
+	case driver.SegmentedComponent:
+		if index, ok := data.(int); ok {
+			v.NativeProps["selectedIndex"] = index
+		}
+	case driver.TabBarComponent:
+		if index, ok := data.(float64); ok {
+			v.NativeProps["selectedIndex"] = index
+		}
+	}
+}
+
 // sizeSystemControl has a system button, switch, segmented control, progress bar or spinner ask for about the size UIKit gives it, as its component does on a device, so a headless test sees one whose style leaves its size open.
 func (a *App) sizeSystemControl(v *View) {
 	var size driver.Size

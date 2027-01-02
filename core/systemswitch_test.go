@@ -82,13 +82,13 @@ func TestSystemSwitchShowsNothingOnWatch(t *testing.T) {
 	}
 }
 
-func TestSystemSwitchShowsNothingOnTV(t *testing.T) {
-	available := true
+func TestSystemSwitchShowsOnTV(t *testing.T) {
+	available := false
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		available = core.SystemSwitchAvailable(cx)
 		return core.SystemSwitch{TestID: "switch"}
 	}, nsgotest.Environment(driver.Environment{OS: driver.OSIOS, Idiom: driver.IdiomTV}))
-	if available || app.FindMounted("id:switch").Component != "" {
+	if !available || app.FindMounted("id:switch").Component == "" {
 		t.Fatalf("tvOS: available %v, mounted component %q", available, app.FindMounted("id:switch").Component)
 	}
 }
@@ -129,5 +129,23 @@ func TestSystemSwitchTakesThePalette(t *testing.T) {
 	if props["track"] != float64(colors.Dark.Primary) || props["thumb"] != float64(colors.Dark.OnPrimary) ||
 		props["offTrack"] != float64(colors.Dark.SurfaceContainerHighest) || props["offThumb"] != float64(colors.Dark.Outline) {
 		t.Fatalf("dynamic theme's switch props %v, want the dark scheme's", props)
+	}
+}
+
+// A switch keeps showing the app's value when OnChange leaves it unchanged.
+func TestSystemSwitchGoesBackWhenTheAppKeepsItsValue(t *testing.T) {
+	for _, os := range []driver.OS{driver.OSMacOS, driver.OSIOS, driver.OSAndroid} {
+		heard := false
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			on := core.NewSignal(cx, false)
+			return core.SystemSwitch{Checked: on.Get, OnChange: func(bool) { heard = true }, Label: "Wi-Fi", TestID: "switch"}
+		}, nsgotest.Environment(driver.Environment{OS: os}))
+		app.Emit("id:switch", "change", true)
+		if !heard {
+			t.Fatalf("%v: OnChange was not called", os)
+		}
+		if got := app.FindMounted("id:switch").NativeProps["checked"]; got != false {
+			t.Fatalf("%v: checked = %v after the app refused the change", os, got)
+		}
 	}
 }

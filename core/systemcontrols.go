@@ -16,7 +16,6 @@ type SystemSegmented struct {
 	Segments func() []SystemSegment
 	// Selected is the chosen one's index, none when negative.
 	Selected func() int
-	// OnChange receives the index the user chose. When Selected stays another, the control goes back to it.
 	OnChange func(index int)
 	Disabled func() bool
 	// Label is what assistive technology reads for the control.
@@ -34,7 +33,7 @@ func (s SystemSegmented) Render(cx *Scope) Node { return systemOrNothing(cx, s.T
 
 func (s SystemSegmented) native(cx *Scope) Node {
 	env := cx.Env()
-	return Native{Component: driver.SegmentedComponent, Style: s.Style, Label: s.Label, LabelFunc: s.LabelFunc, TestID: s.TestID, Ref: s.Ref, role: RoleTabList, control: true, chosen: "selectedIndex",
+	return Native{Component: driver.SegmentedComponent, Style: s.Style, Label: s.Label, LabelFunc: s.LabelFunc, TestID: s.TestID, Ref: s.Ref, role: RoleTabList, control: true, changeProp: "selectedIndex",
 		PropsFunc: func() map[string]any {
 			var items []driver.SegmentItem
 			if s.Segments != nil {

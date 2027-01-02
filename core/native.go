@@ -58,8 +58,8 @@ type Native struct {
 	control    bool
 	testIDFunc func() string
 	menu       func() []MenuItem
-	// chosen is the prop that the user changes in the component itself, which then reports "change". The component gets the app's value again after each, so it goes back when the app did not take the choice.
-	chosen string
+	// changeProp is the prop a controlled component's "change" event reports. Core treats the reported value as what the component shows, then sends changeProp again when the app's value differs.
+	changeProp string
 }
 
 // Render implements Node.
@@ -68,17 +68,17 @@ func (v Native) Render(*Scope) Node { return v }
 func (v Native) mountIn(t *Tree, cx *Scope, parent *node) { t.mountNative(cx, parent, v) }
 
 type nativeNode struct {
-	component string
-	props     map[string]any
-	sent      map[string]any
-	bound     []driver.NativeBinding // the bindings sent
-	named     bool                   // the component's name was sent
-	size      Size                   // what the component asked for
-	control   bool                   // stretching a side leaves the other as asked
-	chosen    string                 // the prop the component changes itself
-	event     func(name string, data any)
-	onError   func(error)
-	symbol    *symbolNode // an Icon's SF Symbol
+	component  string
+	props      map[string]any
+	sent       map[string]any
+	bound      []driver.NativeBinding // the bindings sent
+	named      bool                   // the component's name was sent
+	size       Size                   // what the component asked for
+	control    bool                   // stretching a side leaves the other as asked
+	changeProp string                 // the prop a controlled component's "change" reports
+	event      func(name string, data any)
+	onError    func(error)
+	symbol     *symbolNode // an Icon's SF Symbol
 }
 
 func (t *Tree) mountNative(cx *Scope, parent *node, v Native) {
@@ -102,7 +102,7 @@ func (t *Tree) mountNative(cx *Scope, parent *node, v Native) {
 		t.bindViewMenu(cx, n, v.menu, nil)
 	}
 	t.bindFocusable(cx, n, v.Focusable)
-	nn := &nativeNode{component: v.Component, control: v.control, chosen: v.chosen, props: v.Props, event: v.OnEvent, onError: v.OnError}
+	nn := &nativeNode{component: v.Component, control: v.control, changeProp: v.changeProp, props: v.Props, event: v.OnEvent, onError: v.OnError}
 	n.ownExtra().native = nn
 	if v.PropsFunc != nil {
 		cx.renderEffect(func() {
@@ -209,11 +209,22 @@ func (t *Tree) dispatchNative(n *node, ev driver.Event) bool {
 	switch ev.Kind {
 	case driver.EventNative:
 		if nn.event != nil {
+			if nn.changeProp != "" && ev.Text == "change" {
+				// The component shows the value it reports before the app takes it.
+				reported := sendable(ev.Data)
+				if nn.sent == nil {
+					nn.sent = map[string]any{}
+				}
+				nn.sent[nn.changeProp] = reported
+				t.within(n.owner, func() { nn.event(ev.Text, ev.Data) })
+				if !n.deleted {
+					if want, ok := nn.props[nn.changeProp]; !ok || !reflect.DeepEqual(sendable(want), reported) {
+						t.touch(n)
+					}
+				}
+				break
+			}
 			t.within(n.owner, func() { nn.event(ev.Text, ev.Data) })
-		}
-		if nn.chosen != "" && ev.Text == "change" && !n.deleted {
-			delete(nn.sent, nn.chosen)
-			t.touch(n)
 		}
 	case driver.EventNativeSize:
 		if ev.Size != nn.size {
