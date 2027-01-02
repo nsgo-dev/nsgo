@@ -13,6 +13,7 @@ const { instantiate, osOf, deviceModelOf, followNetwork, goGlobal, errorText, re
 const signin = require('./signin.js')
 const hostAPIs = require('./host.js')
 const { updateManager } = require('./updates.js')
+const crashreport = require('./crashreport.js')
 const pixels = require('./pixels.js')
 const random = require('./random.js')
 const polyfills = require('./polyfills.js')
@@ -342,7 +343,21 @@ function start(host = gameHost()) {
   // wasm_exec.js only checks that run gets an instance. WeChat DevTools' simulator makes WXWebAssembly's instances in another realm, where instanceof Object is false, so any object passes (#3135).
   goExec(g, TextEncoder, TextDecoder, g.performance, g.crypto, { Instance: { [Symbol.hasInstance]: (v) => v !== null && typeof v === 'object' } })
   const go = new g.Go()
-  go.env = Object.assign({}, config.env, { NSGO_WASM: 'nsgoWasm' })
+  const crashLaunch = crashreport.newLaunchID()
+  const crashStore =
+    config.release || config.crashReports === true
+      ? crashreport.createCrashStore(host.api, {
+          id: config.id,
+          version: config.version,
+          build: config.build,
+          platform: config.platform,
+          game: true,
+          launch: crashLaunch,
+        })
+      : null
+  const crashWatch = crashreport.watchGo(go, g, crashStore, TextDecoder)
+  const detachCrashHost = crashreport.attachHost(host, crashStore)
+  go.env = Object.assign({}, config.env, { NSGO_WASM: 'nsgoWasm', NSGO_CRASH_LAUNCH: crashLaunch })
   const send = (...args) => {
     if (!stopped && bridge.event) bridge.event(...args)
   }
@@ -383,7 +398,16 @@ function start(host = gameHost()) {
       return initSplitChunks(config.wasmChunks, host, packages, go.importObject, instance).then((loader) => {
         chunkLoader = loader
         polyfills.install(g, host)
-        go.run(instance).catch((err) => console.error('nsgo: the game stopped', err))
+        Promise.resolve()
+          .then(() => go.run(instance))
+          .catch((err) => {
+            if (!stopped && crashWatch) crashWatch.fail(err)
+            console.error('nsgo: the game stopped', err)
+          })
+          .finally(() => {
+            detachCrashHost()
+            if (!stopped && crashWatch) crashWatch.finish()
+          })
         return started
       })
     })
@@ -419,6 +443,7 @@ function start(host = gameHost()) {
       const unfollowNetwork = followNetwork(host, send)
       return {
         stop() {
+          detachCrashHost()
           unfollowNetwork()
           if (keyDown && typeof host.api.offKeyDown === 'function') host.api.offKeyDown(keyDown)
           if (keyUp && typeof host.api.offKeyUp === 'function') host.api.offKeyUp(keyUp)

@@ -114,7 +114,7 @@ if err != nil {
 
 ### 崩溃报告
 
-发布构建会保留崩溃记录。`cx.CrashReports()` 在下次启动时列出它们；`Open()` 读取，`Acknowledge()` 删除。
+发布构建会在原生平台的 `LogsDir()/crashes` 以及 Web（`localStorage`）和小程序/小游戏（宿主同步存储）的独立限额崩溃存储中保留崩溃记录。`cx.CrashReports()` 在下次启动时列出先前启动的崩溃报告；`Open()` 读取，`Acknowledge()` 删除。
 
 ## 磁盘空间
 

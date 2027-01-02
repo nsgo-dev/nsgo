@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"io"
 	"reflect"
 	goruntime "runtime"
 	"runtime/debug"
@@ -113,6 +114,25 @@ func (rt *runtime) unpark(p *parking) {
 	p.deferred = p.deferred[:0]
 }
 
+// StoredCrashReport is the metadata returned by a CrashReportStore for one
+// persisted crash report.
+type StoredCrashReport struct {
+	ID       string
+	Platform string
+	Version  string
+	Build    string
+	Kind     string
+	Time     time.Time
+}
+
+// CrashReportStore lists, opens and removes persisted crash reports on targets
+// without a filesystem logs directory (RootOptions.CrashReports).
+type CrashReportStore interface {
+	Pending() ([]StoredCrashReport, error)
+	Open(id string) (io.ReadCloser, error)
+	Acknowledge(id string) error
+}
+
 // RootOptions connect a graph to its host, an engine or a test driver.
 type RootOptions struct {
 	// CheckCommits compares incremental commits with a full layout and panics on changes the incremental pass missed. Tests enable it; performance measurements leave it off for their own graph. In a native test build (nsgotest or nsgocheck, not WebAssembly) it also records the goroutine that calls NewRoot as the graph's owner and panics when another goroutine writes to the graph, commits it or runs code in it; a development build (nsgodev) checks every native graph whatever this says.
@@ -166,6 +186,9 @@ type RootOptions struct {
 	Cloud CloudStore
 	// DataDir, CacheDir and LogsDir are the app's directories, "" where the target has none.
 	DataDir, CacheDir, LogsDir string
+	// CrashReports reads and acknowledges persistent crash reports on targets
+	// without a filesystem logs directory; nil reads from LogsDir.
+	CrashReports CrashReportStore
 	// ConfigDir is the app's configuration directory, "" where the target has none (Scope.ConfigDir).
 	ConfigDir string
 	// UserDir answers Scope.UserDir with a folder's absolute path, "" where the platform has none; nil where it has none of them.
@@ -201,7 +224,7 @@ func NewRoot(opts RootOptions) *Scope {
 		opts.Clock = SystemClock{}
 	}
 	rt := &runtime{graphOwner: newGraphOwner(opts.CheckCommits), post: opts.Post, clock: opts.Clock, report: opts.Report, checkCommits: opts.CheckCommits,
-		store: opts.Storage, secrets: opts.Secrets, readAsset: opts.ReadAsset, readAssetProgress: opts.ReadAssetProgress, openAsset: opts.OpenAsset, gameServices: opts.GameServices, attest: opts.Attest, cloud: opts.Cloud, dataDir: opts.DataDir, cacheDir: opts.CacheDir, logsDir: opts.LogsDir, configDir: opts.ConfigDir, userDir: opts.UserDir,
+		store: opts.Storage, secrets: opts.Secrets, readAsset: opts.ReadAsset, readAssetProgress: opts.ReadAssetProgress, openAsset: opts.OpenAsset, gameServices: opts.GameServices, attest: opts.Attest, cloud: opts.Cloud, dataDir: opts.DataDir, cacheDir: opts.CacheDir, logsDir: opts.LogsDir, crashReports: opts.CrashReports, configDir: opts.ConfigDir, userDir: opts.UserDir,
 		requestFrame: opts.RequestFrame, requestSurfaceFrame: opts.RequestSurfaceFrame, setFrameRate: opts.SetFrameRate, windows: opts.Windows, platformMain: opts.PlatformMain, takesHotKeys: opts.HotKeys, tray: opts.Tray, networkWatcher: opts.NetworkWatcher, removableStorageWatcher: opts.RemovableStorageWatcher, envProbe: opts.EnvProbe,
 		maxCompRuns: opts.MaxComputationRuns, maxFlushRuns: opts.MaxFlushRuns}
 	rt.root = &Scope{rt: rt}
@@ -400,6 +423,7 @@ type runtime struct {
 	dataDir                 string
 	cacheDir                string
 	logsDir                 string
+	crashReports            CrashReportStore
 	configDir               string
 	userDir                 func(StandardDir) string
 	host                    *hostApp

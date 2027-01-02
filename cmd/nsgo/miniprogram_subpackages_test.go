@@ -218,6 +218,7 @@ function require(name) {
     case './host.js': m = { createHost: () => ({ apis: 0, shareMessage() {} }), pageShares: () => false }; break
     case './speak.js': m = { createSpeaker: () => ({ available: false, start() {}, stop() {}, voices: () => [], close() {} }) }; break
     case './updates.js': m = { updateManager: () => null }; break
+    case './crashreport.js': m = { newLaunchID: () => 'test-launch', createCrashStore: () => null, watchGo: () => null, attachHost: () => () => {} }; break
     case './api.js': m = { globalOf() {}, apiOf() {} }; break
     case './atlas.js': m = function () {}; break
     case './wasm_exec.js': m = function (g) {

@@ -289,6 +289,7 @@ function require(name) {
     case './tree.js': return { Tree: class { add() {} take() { return {} } typed() {} scrolled() {} } }
     case './speak.js': return { createSpeaker: () => ({ available: false, voices() { return [] }, start() {}, stop() {}, close() {} }) }
     case './updates.js': return { updateManager: () => null }
+    case './crashreport.js': return { newLaunchID: () => 'test-launch', createCrashStore: () => null, watchGo: () => null, attachHost: () => () => {} }
     case './signin.js': return { available: () => false, signIn() {} }
     case './host.js': return { createHost: () => ({ apis: 0 }) }
     case './pixels.js': return { clear() {} }

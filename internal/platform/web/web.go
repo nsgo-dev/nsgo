@@ -37,6 +37,10 @@ import (
 type Options struct {
 	// Name is the displayed app name used by update replies.
 	Name string
+	// Version and Build identify the running release in crash reports.
+	Version, Build string
+	// Development is true outside release builds.
+	Development bool
 	// UpdateConfig is the published nsgo.json the loader started. Embedded hosts control their own lifetime; only standalone releases can reload.
 	UpdateConfig string
 	// Mount is the CSS selector of the element the app fills; the body
@@ -123,8 +127,9 @@ type surface struct {
 	doc           js.Value
 	host          js.Value
 
-	indexedStorage *indexedStorage
-	localStorage   *localStorage
+	indexedStorage   *indexedStorage
+	localStorage     *localStorage
+	stopCrashReports func()
 
 	// envPin turns the page's environment into the app's, a test's pinned one under a test host; nil outside one.
 	envPin func(driver.Environment) driver.Environment
@@ -630,11 +635,17 @@ func open(app engine.App, opts Options, test *testOpen) *surface {
 
 	s.env = s.environment()
 	s.setAppearance(opts.Appearance)
+	crashLaunch := crashLaunchFromEnv()
+	crashStore := newCrashReportStore(opts.ID, crashLaunch)
+	if !opts.Development && opts.Mount == "" && test == nil && crashLaunch == "" {
+		s.stopCrashReports = installCrashListeners(crashStore, opts.Version, opts.Build)
+	}
 	eopts := engine.Options{
 		Updater:           s.initUpdates(opts),
 		ReadAsset:         readAsset,
 		ReadAssetProgress: readAssetProgress,
 		OpenAsset:         openAsset,
+		CrashReports:      crashStore,
 		Size:              s.size(),
 		Environment:       s.env,
 		NetworkWatcher:    networkWatcher{},
@@ -4296,6 +4307,10 @@ func (s *surface) closeResources() {
 		live = nil
 	}
 	s.stopPerf()
+	if s.stopCrashReports != nil {
+		s.stopCrashReports()
+		s.stopCrashReports = nil
+	}
 	s.stopTicking()
 	if s.presentScheduled && s.presentRAFID.Truthy() && js.Global().Get("cancelAnimationFrame").Type() == js.TypeFunction {
 		js.Global().Call("cancelAnimationFrame", s.presentRAFID)

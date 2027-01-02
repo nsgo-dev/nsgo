@@ -2234,7 +2234,7 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 	if err != nil {
 		return err
 	}
-	app := webApp{Version: p.Version, Release: !dev, UpdateChannel: p.Updates.Channel, Wasm: "app.wasm", WasmSize: info.Size(), Base: base, Storage: p.Web.Storage}
+	app := webApp{ID: p.ID, Version: p.Version, Build: p.BundleVersion(), Release: !dev, UpdateChannel: p.Updates.Channel, Wasm: "app.wasm", WasmSize: info.Size(), Base: base, Storage: p.Web.Storage}
 	// write puts data in dir, by its content's name in a release, and
 	// returns the name.
 	write := func(name string, data []byte) (string, error) {
@@ -2546,8 +2546,10 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 // webApp is a site's nsgo.json, which names the files of the app for the
 // loader, relative to itself.
 type webApp struct {
+	ID             string         `json:"id,omitempty"`
 	UpdateChannel  string         `json:"updateChannel,omitempty"`
 	Version        string         `json:"version,omitempty"`
+	Build          string         `json:"build,omitempty"`
 	Release        bool           `json:"release,omitzero"`
 	Base           string         `json:"base,omitempty"`
 	Wasm           string         `json:"wasm"`

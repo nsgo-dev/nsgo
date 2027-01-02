@@ -15,8 +15,12 @@ import (
 func init() { simulates = true }
 
 func webOptions(o Options) web.Options {
+	app := core.App()
 	return web.Options{
 		Name:         name,
+		Version:      app.Version,
+		Build:        app.Build,
+		Development:  app.Development,
 		UpdateConfig: web.ReleaseConfig(),
 		ID:           id,
 		Storage:      os.Getenv("NSGO_WEB_STORAGE"),

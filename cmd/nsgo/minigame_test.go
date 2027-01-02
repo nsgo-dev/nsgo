@@ -226,6 +226,7 @@ function require(name) {
     case './tree.js': m = { Tree: class {} }; break
     case './speak.js': m = { createSpeaker() {} }; break
     case './updates.js': m = { updateManager: () => null }; break
+    case './crashreport.js': m = { newLaunchID: () => 'test-launch', createCrashStore: () => null, watchGo: () => null, attachHost: () => () => {} }; break
     case './signin.js': m = { available: () => false, signIn() {} }; break
     case './host.js': m = { createHost: () => ({ apis: 0 }) }; break
     case './pixels.js': m = {}; break

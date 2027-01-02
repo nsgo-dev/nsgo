@@ -284,6 +284,10 @@ func buildMiniProgramModule(ctx context.Context, p *project, target, wasm string
 // miniprogramConfig is nsgo/config.js: what the runtime starts the app
 // with.
 type miniprogramConfig struct {
+	ID               string               `json:"id,omitempty"`
+	Version          string               `json:"version,omitempty"`
+	Build            string               `json:"build,omitempty"`
+	Release          bool                 `json:"release,omitzero"`
 	Platform         string               `json:"platform"`
 	Wasm             string               `json:"wasm"`
 	WasmChunks       *miniWasmChunks      `json:"wasmChunks,omitempty"`
@@ -369,7 +373,7 @@ func writeMiniProgramBundle(p *project, mp miniProgramPlatform, dir string, bund
 	if err != nil {
 		return err
 	}
-	cfg := miniprogramConfig{Platform: mp.name, Wasm: "/" + miniprogramSubpackage + "/app.wasm.br", WasmChunks: wasmChunks, Subpackage: miniprogramSubpackage,
+	cfg := miniprogramConfig{ID: p.ID, Version: p.Version, Build: p.BundleVersion(), Release: p.Release, Platform: mp.name, Wasm: "/" + miniprogramSubpackage + "/app.wasm.br", WasmChunks: wasmChunks, Subpackage: miniprogramSubpackage,
 		Subpackages: layout.subpackages, Assets: layout.assets,
 		CustomNavigation: p.MiniProgram.CustomNavigation, Env: map[string]string{}}
 	if cfg.Subpackages == nil {

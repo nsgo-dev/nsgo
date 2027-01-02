@@ -200,10 +200,15 @@ async function runApp(element, at, config, descriptorURL, options, hostModule, p
   let realmKey = "";
   let wasmKey = "";
   let wasmObj = null;
+  let stopCrashListeners = null;
   const unmount = () => {
     if (unmounted) return;
     unmounted = true;
     stopLaunch?.();
+    if (stopCrashListeners) {
+      stopCrashListeners();
+      stopCrashListeners = null;
+    }
     const stop = bridge.unmount ?? wasmObj?.unmount;
     bridge.unmount = null;
     bridge.unmounted = true;
@@ -328,12 +333,18 @@ async function runApp(element, at, config, descriptorURL, options, hostModule, p
     const go = new Go();
     const onExit = options.onExit ?? hostModule?.onExit;
     const onPanic = options.onPanic ?? hostModule?.onPanic;
-    const exit = typeof onExit === "function" || typeof onPanic === "function" ? watchExit(go, typeof onPanic === "function") : null;
+    const crashLaunch = newCrashLaunchID();
+    const crashStore = config.release || config.crashReports === true ? createCrashStore(config, crashLaunch) : null;
+    if (crashStore && element == null) {
+      stopCrashListeners = attachCrashListeners(crashStore);
+    }
+    const capturePanics = typeof onPanic === "function" || crashStore != null;
+    const exit = typeof onExit === "function" || capturePanics ? watchExit(go, capturePanics) : null;
     // The page's nsgo- parameters are the engine's flags: ?nsgo-fps&nsgo-lang=de.
     for (const [k, v] of new URLSearchParams(location.search)) {
       if (k.startsWith("nsgo-")) go.argv.push(v === "" ? `--${k}` : `--${k}=${v}`);
     }
-    go.env = { NSGO_BASE: at(".") };
+    go.env = { NSGO_BASE: at("."), NSGO_CRASH_LAUNCH: crashLaunch };
     if (config.storage) go.env.NSGO_WEB_STORAGE = config.storage;
     if (bridged) go.env.NSGO_HOST = key;
     if (element) {
@@ -408,16 +419,174 @@ async function runApp(element, at, config, descriptorURL, options, hostModule, p
     // Report panic/exit before hiding the launch screen so an error screen
     // marked with .nsgo-launch-failed stays visible. An app that exits
     // normally before drawing still leaves no launch screen over the page.
-    Promise.resolve(go.run(wasm.instance)).finally(() => {
-      if (unmounted) return;
-      exit?.report(onPanic, onExit);
-      shown();
-    });
+    Promise.resolve()
+      .then(() => go.run(wasm.instance))
+      .catch((err) => {
+        if (unmounted) return;
+        crashStore?.record("go", formatCrashError(err));
+      })
+      .finally(() => {
+        if (stopCrashListeners) {
+          stopCrashListeners();
+          stopCrashListeners = null;
+        }
+        if (unmounted) return;
+        exit?.report(onPanic, onExit, crashStore);
+        shown();
+      });
     return player;
   } catch (e) {
     unmount();
     throw e;
   }
+}
+
+const crashKeyPrefix = "nsgo-crash:";
+const crashMaxReports = 10;
+const crashMaxTraceChars = 64 * 1024;
+const crashFallbackTraceChars = 4 * 1024;
+const crashTruncatedSuffix = "\n... (truncated)";
+let crashSeq = 0;
+
+function newCrashLaunchID() {
+  return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10) + "-" + (++crashSeq).toString(36);
+}
+
+function truncateCrashTrace(trace, limit) {
+  if (!trace || trace.length <= limit) return trace;
+  let keep = limit - crashTruncatedSuffix.length;
+  if (keep <= 0) return trace.slice(0, limit);
+  const code = trace.charCodeAt(keep - 1);
+  if (code >= 0xd800 && code <= 0xdbff) keep--;
+  return trace.slice(0, keep) + crashTruncatedSuffix;
+}
+
+function crashStorageArea() {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function formatCrashError(err) {
+  if (err == null) return "";
+  if (typeof err === "string") return err.trim();
+  if (typeof err === "object") {
+    if (typeof err.stack === "string" && err.stack.trim()) return err.stack.trim();
+    const name = typeof err.name === "string" ? err.name : "";
+    const msg = typeof err.message === "string" ? err.message : "";
+    if (name && msg) return `${name}: ${msg}`;
+    if (msg) return msg;
+  }
+  try {
+    return String(err).trim();
+  } catch {
+    return "";
+  }
+}
+
+function createCrashStore(config, launch) {
+  const id = typeof config.id === "string" && config.id ? config.id : "default";
+  const prefix = crashKeyPrefix + id + ":";
+  const version = typeof config.version === "string" ? config.version : "";
+  const build = typeof config.build === "string" ? config.build : "";
+  let seq = 0;
+
+  function existingKeys(ls) {
+    const items = [];
+    for (let i = 0; i < ls.length; i++) {
+      const k = ls.key(i);
+      if (typeof k !== "string" || !k.startsWith(prefix)) continue;
+      let ts = 0;
+      let valid = false;
+      try {
+        const raw = ls.getItem(k);
+        const nl = typeof raw === "string" ? raw.indexOf("\n") : -1;
+        if (nl > 0 && nl + 1 < raw.length) {
+          const hdr = JSON.parse(raw.slice(0, nl));
+          if (hdr && hdr.platform && hdr.kind && typeof hdr.time === "number" && hdr.time > 0) {
+            ts = hdr.time;
+            valid = true;
+          }
+        }
+      } catch {
+        // Corrupt entry sorts first so it is evicted first.
+      }
+      items.push({ key: k, ts, valid });
+    }
+    items.sort((a, b) => {
+      if (a.valid !== b.valid) return a.valid ? 1 : -1;
+      if (a.ts !== b.ts) return a.ts - b.ts;
+      return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+    });
+    return items.map((it) => it.key);
+  }
+
+  return {
+    launch,
+    record(kind, trace) {
+      if (!kind || typeof trace !== "string" || !trace.trim()) return;
+      const ls = crashStorageArea();
+      if (!ls) return;
+      try {
+        const now = Date.now() || 1;
+        const body = truncateCrashTrace(trace, crashMaxTraceChars);
+        const header = JSON.stringify({ platform: "web", version, build, kind, time: now, launch });
+        const key = prefix + String(now).padStart(13, "0") + "-" + String(++seq).padStart(4, "0") + "-" + Math.random().toString(36).slice(2, 10);
+        const existing = existingKeys(ls);
+        while (existing.length >= crashMaxReports) {
+          try { ls.removeItem(existing.shift()); } catch { break; }
+        }
+        const write = (payload) => {
+          try {
+            ls.setItem(key, payload);
+            return true;
+          } catch {
+            return false;
+          }
+        };
+        const full = header + "\n" + body;
+        if (write(full)) return;
+        while (existing.length > 0) {
+          try { ls.removeItem(existing.shift()); } catch { break; }
+          if (write(full)) return;
+        }
+        if (body.length > crashFallbackTraceChars) {
+          write(header + "\n" + truncateCrashTrace(body, crashFallbackTraceChars));
+        }
+      } catch {
+        // Degrade gracefully when storage is disabled or out of quota.
+      }
+    },
+  };
+}
+
+function attachCrashListeners(crashStore) {
+  if (typeof globalThis.addEventListener !== "function") return null;
+  const onError = (ev) => {
+    if (!ev) return;
+    let trace = formatCrashError(ev.error);
+    if (!trace) {
+      const msg = typeof ev.message === "string" ? ev.message.trim() : "";
+      const file = typeof ev.filename === "string" ? ev.filename : "";
+      if (!msg && !file) return;
+      trace = file ? (ev.lineno > 0 ? `${msg}\n    at ${file}:${ev.lineno}:${ev.colno || 0}` : `${msg}\n    at ${file}`) : msg;
+    }
+    crashStore.record("js", trace);
+  };
+  const onRejection = (ev) => {
+    const reason = formatCrashError(ev?.reason);
+    crashStore.record("js", reason ? `Unhandled promise rejection: ${reason}` : "Unhandled promise rejection");
+  };
+  globalThis.addEventListener("error", onError);
+  globalThis.addEventListener("unhandledrejection", onRejection);
+  return () => {
+    if (typeof globalThis.removeEventListener === "function") {
+      globalThis.removeEventListener("error", onError);
+      globalThis.removeEventListener("unhandledrejection", onRejection);
+    }
+  };
 }
 
 // watchExit records the code go exits with and, when panics is set, what its runtime writes to fd 2 before that, for report to tell onPanic and onExit once go.run settles. Go's wasm_exec.js resolves go.run on a panic, after the runtime has written the trace through runtime.wasmWrite and called go.exit(2), so a rejection never comes.
@@ -430,11 +599,14 @@ function watchExit(go, panics) {
   };
   const trace = panics ? traceStderr(go) : null;
   return {
-    report(onPanic, onExit) {
+    report(onPanic, onExit, crashStore) {
       if (code === null) return;
       const panic = code !== 0 ? trace?.panic() : null;
+      if (panic && crashStore) {
+        crashStore.record("go", panic.stack ? `${panic.message}\n\n${panic.stack}` : panic.message);
+      }
       try {
-        if (panic) onPanic({ ...panic, code });
+        if (panic && typeof onPanic === "function") onPanic({ ...panic, code });
       } finally {
         if (typeof onExit === "function") onExit(code);
       }
