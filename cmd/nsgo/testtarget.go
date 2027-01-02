@@ -251,7 +251,7 @@ func runTargetJobs(
 		started := time.Now()
 		args := append(targetTestArgs(job.name, opts.run, opts.target, opts.timeout), job.execution...)
 		if opts.offscreen {
-			// Only the macOS host consumes this flag. Even a package with
+			// Only desktop test hosts consume this flag. Even a package with
 			// its own TestMain must not silently run ordinary tests.
 			args = append([]string{"-nsgo.offscreen"}, args...)
 		}

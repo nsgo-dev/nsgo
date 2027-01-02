@@ -575,6 +575,9 @@ func (w *window) minMaxInfo(lParam uintptr) {
 }
 
 func (w *window) minimize() {
+	if w.isOffscreen() {
+		return
+	}
 	if !w.chrome.constraints.NoMinimize {
 		w.maximizeFirst = false
 		w.cancelPanelFrame()
@@ -591,7 +594,7 @@ func (w *window) restoreZoomed() {
 }
 
 func (w *window) toggleMaximize() {
-	if w.chrome.fullScreen {
+	if w.isOffscreen() || w.chrome.fullScreen {
 		return
 	}
 	if w.maximizeFirst {
@@ -616,7 +619,7 @@ func (w *window) toggleMaximize() {
 
 // setMaximized maximizes the window, or restores it, unless it already is so. A window that does not show and is not maximized only takes it as it next shows (firstShowCommand), as one opened maximized does, rather than showing now at its size first; the environment reports it at once.
 func (w *window) setMaximized(on bool) {
-	if w.chrome.fullScreen || w.hwnd == 0 {
+	if w.isOffscreen() || w.chrome.fullScreen || w.hwnd == 0 {
 		return
 	}
 	if shown, _, _ := isWindowVisible.Call(w.hwnd); shown == 0 && !w.zoomed() {
@@ -852,7 +855,7 @@ func (w *window) ncHitTest(lParam uintptr) uintptr {
 			return htClient
 		}
 	}
-	if w.windowDragAt(p) {
+	if w.windowDragAt(p) && !w.isOffscreen() {
 		return htCaption
 	}
 	return htClient

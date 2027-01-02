@@ -1073,12 +1073,18 @@ func (w *window) setFrame(f driver.WindowFrame) {
 }
 
 func (w *window) minimize() {
+	if w.isOffscreen() {
+		return
+	}
 	if !w.chrome.constraints.NoMinimize {
 		gtkWindowMinimize(w.win)
 	}
 }
 
 func (w *window) toggleMaximize() {
+	if w.isOffscreen() {
+		return
+	}
 	if gtkWindowIsMaximized(w.win) != 0 {
 		gtkWindowUnmaximize(w.win)
 	} else if !w.chrome.constraints.NoMaximize {
@@ -1089,6 +1095,9 @@ func (w *window) toggleMaximize() {
 
 // setMaximized maximizes the window, or restores it, unless it already is so. GTK maximizes a window it has not mapped yet as it maps it, and gtk_window_is_maximized reports it at once, so a window opened maximized never shows at its size first and its environment says so from the start.
 func (w *window) setMaximized(on bool) {
+	if w.isOffscreen() {
+		return
+	}
 	if w.win == 0 || (gtkWindowIsMaximized(w.win) != 0) == on {
 		return
 	}

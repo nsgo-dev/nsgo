@@ -160,7 +160,7 @@ On `macos`, `windows`, `linux` and `tui`, target tests run in the package's dire
 ```sh
 nsgo test -target macos            # windows, linux, web, ios (a connected iPhone), ios_simulator, tvos_simulator, watchos_simulator, android; windows_x64 means windows on an x64 machine (only the architecture the tests run for)
 nsgo test -target macos -run TestAdd
-nsgo test -target macos -offscreen # hidden native window for pointer and view tests
+nsgo test -target macos -offscreen # hidden native window for pointer and view tests (also windows, linux)
 nsgo test -target macos -activate  # allow the test app to take the keyboard
 ```
 
@@ -170,7 +170,7 @@ On HarmonyOS, `nsgo test -target harmonyos` uses `build.harmonyos_bundles` and r
 
 HarmonyOS target tests have fresh data, cache and log directories under `os.TempDir()` and can use Go file operations there.
 
-For background macOS runs of single-window apps, use `-offscreen` with `nsgotest.Main` or `MainFunc`. Captures redraw the view. Text fields, anchored overlays (`core.Overlay` with an `Anchor`), keyboard steps, menus, panels and system dialogs fail offscreen, and the next step, query or screenshot ends the test because the window is no longer drawn. Treat a visible rerun as a separate choice. The flag cannot isolate a test's own system calls.
+For background macOS, Windows or Linux runs of single-window apps, use `-offscreen` with `nsgotest.Main` or `MainFunc`. Captures redraw the view directly. Text fields, anchored overlays (`core.Overlay` with an `Anchor`), keyboard steps, secondary clicks, menus, panels and system dialogs fail offscreen, and the next step, query or screenshot ends the test because the window is no longer drawn. Treat a visible rerun as a separate choice. The flag cannot isolate a test's own system calls.
 
 On macOS, test windows accept only the test host's input. Desktop focus changes and clicks in other apps do not hide a `HideOnBlur` panel. Use `Surface.BlurWindow()` on any desktop target to test hiding a panel that takes focus. Headless, `Window.Focused` is true for the window that last opened, came to the front or took a press or key, or that `Surface.FocusWindow()` names, and for none after `BlurWindow()`.
 

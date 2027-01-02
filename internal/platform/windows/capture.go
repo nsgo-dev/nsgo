@@ -157,6 +157,79 @@ func captureClient(hwnd uintptr) (*image.RGBA, error) {
 	return img, nil
 }
 
+// captureOffscreen renders an unshown -offscreen test window directly into a
+// Direct2D bitmap target without creating a swap chain or showing the window.
+// Must run on the window's thread.
+func (w *window) captureOffscreen() (*image.RGBA, error) {
+	failure := errors.New("windows: cannot copy the window's pixels")
+	if w.hwnd == 0 || w.destroying || w.destroyed {
+		return nil, failure
+	}
+	client := getClientRectFn(w.hwnd)
+	if client.empty() || w.scale <= 0 {
+		return nil, failure
+	}
+	g, err := devices()
+	if err != nil {
+		return nil, err
+	}
+	width, height := uint32(client.Right), uint32(client.Bottom)
+	scale := float32(w.scale)
+	props := bitmapProperties1{
+		format:    dxgiFormatBGRA,
+		alphaMode: d2dAlphaPremultiplied,
+		dpiX:      96 * scale,
+		dpiY:      96 * scale,
+		options:   d2dBitmapTarget,
+	}
+	var target *comObject
+	if hr := g.dc.callSize(dcCreateBitmap, width, height, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&target))); failed(hr) {
+		return nil, failure
+	}
+	defer target.release()
+	var previous *comObject
+	g.dc.call(dcGetTarget, uintptr(unsafe.Pointer(&previous)))
+	g.dc.call(dcSetTarget, target.ptr())
+	g.dc.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
+	setTextRenderingParams(g.dc, w.hwnd, scale)
+	g.dc.call(rtBeginDraw)
+	clear := colorOf(w.edgeColor())
+	if w.baseComposed && (w.transparent || w.backdrop != backdropNone) {
+		clear = colorF{}
+	}
+	g.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+	size := driver.Size{Width: driver.Points(float64(client.Right) / w.scale), Height: driver.Points(float64(client.Bottom) / w.scale)}
+	p := newPainter(w, g)
+	p.targetWidth, p.targetHeight, p.targetAlpha = width, height, w.baseComposed
+	p.setTransform(identity)
+	p.pushClipRect(rectF{0, 0, float32(size.Width), float32(size.Height)})
+	if root := w.view(w.root); root != nil {
+		f := frameOf(root)
+		p.draw(root, identity, f.Origin.X, f.Origin.Y)
+	}
+	p.drawCaptionButtons(client.Right)
+	p.release()
+	hr := g.dc.call(rtEndDraw, 0, 0)
+	if previous != nil {
+		g.dc.call(dcSetTarget, previous.ptr())
+		previous.release()
+	} else {
+		g.dc.call(dcSetTarget, 0)
+	}
+	if failed(hr) {
+		return nil, failure
+	}
+	pix := bitmapPixels(g.dc, target, width, height, scale)
+	if len(pix) == 0 {
+		return nil, failure
+	}
+	img := image.NewRGBA(image.Rect(0, 0, int(width), int(height)))
+	for i := 0; i < len(pix); i += 4 {
+		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = pix[i+2], pix[i+1], pix[i], pix[i+3]
+	}
+	return img, nil
+}
+
 func encodeCapture(img *image.RGBA, region *image.Rectangle) ([]byte, error) {
 	if region != nil {
 		img = img.SubImage(*region).(*image.RGBA)

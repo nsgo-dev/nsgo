@@ -790,6 +790,36 @@ func (w *window) paint(cr uintptr) bool {
 	return node != 0
 }
 
+// paintOffscreen draws an unmapped -offscreen test window directly into cr by
+// walking the retained view tree at its laid-out frames, as drawTray walks a
+// hidden tray icon surface.
+func (w *window) paintOffscreen(cr uintptr, width, height int) bool {
+	root := w.view(w.root)
+	if root == nil || width <= 0 || height <= 0 {
+		return false
+	}
+	bindEffects()
+	if !w.transparent {
+		if w.env.Dark {
+			cairoSetSourceRGBA(cr, 0.14, 0.14, 0.14, 1)
+		} else {
+			cairoSetSourceRGBA(cr, 1, 1, 1, 1)
+		}
+		cairoRectangle(cr, 0, 0, float64(width), float64(height))
+		cairoFill(cr)
+	}
+	snap := gtkSnapshotNew()
+	w.trayWalk = true
+	w.walkView(root, root.placedMatrix(0, 0), snap)
+	w.trayWalk = false
+	node := gtkSnapshotFreeToNode(snap)
+	if node != 0 {
+		gskRenderNodeDraw(node, cr)
+		gskRenderNodeUnref(node)
+	}
+	return true
+}
+
 // rect is a rectangle in points.
 type rect struct {
 	x, y, w, h, r float64

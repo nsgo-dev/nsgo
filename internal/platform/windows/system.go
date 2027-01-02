@@ -1850,6 +1850,9 @@ func (w *window) placeBeside(at driver.Bounds, side driver.WindowPlacement, alig
 
 // orderFront shows the window, restored when minimized, in front and focused. A panel floats above the ordinary windows, as desktop.OpenPanel's panel does on macOS, and keeps there when it shows or fronts; one that never takes the focus (SurfaceConfig.NoActivate) shows at the top of the topmost windows instead, leaving the foreground window and its keyboard focus as they are. A panel the app moved to another level (setLevel) shows at that level.
 func (w *window) orderFront() {
+	if w.isOffscreen() {
+		return
+	}
 	if w.kind == driver.SurfacePanel && w.noActivate {
 		showWindow.Call(w.hwnd, swShowNA)
 		w.raiseTopmost()

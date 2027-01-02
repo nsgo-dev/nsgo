@@ -231,7 +231,8 @@ func (w *window) syncPopups() {
 	bindOverlayPopups()
 	root := w.view(w.root)
 	enabled := root != nil && root.widget != 0 && popupsEnabled(root.widget)
-	w.tellOverlayRoom(root, enabled)
+	offscreenRoom := w.isOffscreen() && root != nil && !w.embedded && !(w.primary && w.opts.Hidden)
+	w.tellOverlayRoom(root, enabled || offscreenRoom)
 	droppedPending := false
 	for v := range w.pendingOverlays {
 		if !enabled || root == nil || v == nil || v.deleted || v.parent != root || !showsBeyond(v) {
@@ -323,6 +324,12 @@ func (w *window) tellOverlayRoom(root *view, enabled bool) {
 					room, ok = driver.Size{Width: driver.Points(g.Width), Height: driver.Points(g.Height)}, g.Width > 0
 				}
 			}
+		}
+		if !ok && w.isOffscreen() {
+			// An unmapped -offscreen window has no GdkSurface yet, but anchored
+			// overlays must still report BeyondWindow so OffscreenGuard refuses them.
+			room = driver.Size{Width: max(w.lastWidth, 1280), Height: max(w.lastHeight, 800)}
+			ok = true
 		}
 	}
 	if ok == w.overlayRoomSent && room == w.overlayRoom {

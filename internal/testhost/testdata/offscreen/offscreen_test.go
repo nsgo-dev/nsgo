@@ -1,4 +1,4 @@
-//go:build darwin && !ios
+//go:build (darwin && !ios) || (linux && !android) || windows
 
 package offscreen_test
 
@@ -11,19 +11,17 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/ebitengine/purego/objc"
-
 	_ "github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
 func TestMain(m *testing.M) { nsgotest.Main(m) }
 
-// Run with nsgo test -target macos -offscreen. A headless substitution
-// cannot supply a native NSWindow, deliver its click or draw its pixels.
+// Run with nsgo test -target <macos|windows|linux> -offscreen. A headless
+// substitution cannot supply a native desktop window, deliver its click or
+// draw its pixels.
 func TestOffscreenPress(t *testing.T) {
 	var pressed, down atomic.Bool
 	app := nsgotest.Start(t, func(*core.Scope) core.Node {
@@ -32,7 +30,7 @@ func TestOffscreenPress(t *testing.T) {
 		}, OnPress: func(core.PressEvent) { pressed.Store(true) },
 			OnMouseDown: func(core.MouseButtonEvent) { down.Store(true) }}
 	}, nsgotest.Size(200, 160))
-	checkHidden(t)
+	checkHidden(t, app)
 	app.Press("id:red")
 	if !pressed.Load() {
 		t.Fatal("the native view did not receive the press")
@@ -45,35 +43,7 @@ func TestOffscreenPress(t *testing.T) {
 	if r, g, blue, _ := img.At(b.Dx()/2, b.Dy()/2).RGBA(); r < 0xc000 || g > 0x4000 || blue > 0x4000 {
 		t.Errorf("center pixel = (%d, %d, %d), want red", r, g, blue)
 	}
-	checkHidden(t)
-}
-
-func checkHidden(t *testing.T) {
-	t.Helper()
-	apple.OnMainSync(func() {
-		app := objc.ID(apple.Class("NSApplication")).Send(apple.Sel("sharedApplication"))
-		const accessory = 1
-		if objc.Send[int](app, apple.Sel("activationPolicy")) != accessory {
-			t.Error("offscreen host can appear in the Dock")
-		}
-		if objc.Send[bool](app, apple.Sel("isActive")) || app.Send(apple.Sel("keyWindow")) != 0 {
-			t.Error("offscreen host took focus")
-		}
-		windows := app.Send(apple.Sel("windows"))
-		found := false
-		for i := range objc.Send[uint](windows, apple.Sel("count")) {
-			w := windows.Send(apple.Sel("objectAtIndex:"), i)
-			if objc.Send[bool](w, apple.Sel("isVisible")) {
-				t.Error("offscreen host showed a window")
-			}
-			if objc.Send[bool](w, apple.Sel("isKindOfClass:"), apple.Class("NsgoWindow")) {
-				found = true
-			}
-		}
-		if !found {
-			t.Error("no native NSGo window")
-		}
-	})
+	checkHidden(t, app)
 }
 
 // A press moves the same pointer as Hover. Entering one view by a press
@@ -120,7 +90,7 @@ func TestOffscreenPointerSequence(t *testing.T) {
 	if enter != 3 || leave != 3 || !slices.Equal(moves, []string{"button", "parent"}) {
 		t.Errorf("return after press elsewhere: enter=%d leave=%d moves=%v, want 3, 3, [button parent]", enter, leave, moves)
 	}
-	checkHidden(t)
+	checkHidden(t, app)
 }
 
 // A move outside the parent's bounds would normally be synthesized by
@@ -139,8 +109,12 @@ func TestOffscreenOverflowMove(t *testing.T) {
 		}}
 	}, nsgotest.Size(280, 180))
 	app.Press("id:child")
-	if !slices.Equal(moves, []string{"child", "parent"}) {
-		t.Fatalf("overflow moves = %v, want [child parent]", moves)
+	want := []string{"child"}
+	if runtime.GOOS == "darwin" {
+		want = []string{"child", "parent"}
+	}
+	if !slices.Equal(moves, want) {
+		t.Fatalf("overflow moves = %v, want %v", moves, want)
 	}
 }
 
@@ -163,9 +137,9 @@ func testSidebarShell(t *testing.T, variant ui.SidebarShellVariant) {
 				OnPress: func(core.PressEvent) { pressed.Add(1) }}},
 		}
 	}, nsgotest.Size(700, 400))
-	before := windowFrame()
+	before := windowFrame(t, app)
 	app.DoublePress("id:handle") // zooms or minimizes a window on screen
-	if after := windowFrame(); after != before {
+	if after := windowFrame(t, app); after != before {
 		t.Errorf("the window went from %v to %v", before, after)
 	}
 	app.Press("id:blue")
@@ -182,20 +156,7 @@ func testSidebarShell(t *testing.T, variant ui.SidebarShellVariant) {
 			t.Errorf("%s at (%d, %d) is red %#x, blue %#x", id, x, y, r, b)
 		}
 	}
-	checkHidden(t)
-}
-
-func windowFrame() (frame apple.CGRect) {
-	apple.OnMainSync(func() {
-		app := objc.ID(apple.Class("NSApplication")).Send(apple.Sel("sharedApplication"))
-		windows := app.Send(apple.Sel("windows"))
-		for i := range objc.Send[uint](windows, apple.Sel("count")) {
-			if w := windows.Send(apple.Sel("objectAtIndex:"), i); objc.Send[bool](w, apple.Sel("isKindOfClass:"), apple.Class("NsgoWindow")) {
-				frame = objc.Send[apple.CGRect](w, apple.Sel("frame"))
-			}
-		}
-	})
-	return frame
+	checkHidden(t, app)
 }
 
 // expectedFailure stands in for a test that must fail: Errorf, which the host calls on the main thread, only records, and Fatalf ends the goroutine that runs the test.
@@ -262,6 +223,44 @@ func TestOffscreenRefusalEndsTheNextStep(t *testing.T) {
 			}
 			if !strings.Contains(tb.ended, c.op) || !strings.Contains(tb.ended, "-offscreen") {
 				t.Errorf("the step ended the test with %q, want %s and -offscreen", tb.ended, c.op)
+			}
+		})
+	}
+}
+
+// Unsupported desktop input steps such as keyboard input and secondary clicks
+// fail with an explicit -offscreen diagnostic on every desktop target.
+func TestOffscreenUnsupportedSteps(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		step func(*nsgotest.App)
+	}{
+		{"key", func(app *nsgotest.App) { app.Key("a") }},
+		{"right click", func(app *nsgotest.App) { app.RightClick("id:target") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tb := &expectedFailure{TB: t}
+			passed := false
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				app := nsgotest.Start(tb, func(*core.Scope) core.Node {
+					return core.View{
+						TestID:        "target",
+						Style:         core.Style{Width: core.Pt(120), Height: core.Pt(80), Background: core.RGB(0x208040)},
+						OnPress:       func(core.PressEvent) {},
+						OnContextMenu: func(core.ContextMenuEvent) {},
+					}
+				}, nsgotest.Size(200, 160))
+				checkHidden(t, app)
+				tc.step(app)
+				passed = true
+			}()
+			<-done
+			tb.mu.Lock()
+			defer tb.mu.Unlock()
+			if passed || !strings.Contains(tb.ended, "-offscreen") {
+				t.Errorf("passed=%v, ended=%q, want failure naming -offscreen", passed, tb.ended)
 			}
 		})
 	}

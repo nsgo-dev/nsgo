@@ -146,9 +146,14 @@ func (w *window) ignoreTestInputEvent(controller uintptr) bool {
 // testOpen is what a test host opens the app with: the test's options and
 // the environment it pins.
 type testOpen struct {
-	options testhost.Options
-	pin     engine.TestPin
-	windows map[uint32]*window // opened surfaces, on the GTK thread
+	options   testhost.Options
+	pin       engine.TestPin
+	windows   map[uint32]*window            // opened surfaces, on the GTK thread
+	offscreen func(*driver.MountBatch) bool // when set, checks each batch before GTK sees it
+}
+
+func (w *window) isOffscreen() bool {
+	return w != nil && w.opts.test != nil && w.opts.test.offscreen != nil
 }
 
 // window is one GTK window and the tree it shows. The engine's goroutine
@@ -926,7 +931,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 		child.setMaximized(true)
 	}
 	child.setupSettings()
-	child.visible = !opts.Hidden
+	child.visible = !opts.Hidden && !child.isOffscreen()
 	if cfg.Kind == driver.SurfacePanel {
 		// A borderless window that takes its own keyboard focus, GTK having no panel that does so without activating.
 		gtkWindowSetDecorated(child.win, 0)
@@ -1870,6 +1875,10 @@ func (w *window) view(id driver.NodeID) *view {
 
 // apply applies one commit's items.
 func (w *window) apply(b *driver.MountBatch) {
+	if w.isOffscreen() && !w.opts.test.offscreen(b) {
+		driver.ReleaseBatchDrawings(b)
+		return
+	}
 	w.devGeometry.Begin(b.GeometryVersion)
 	defer func() { w.devGeometry.End(); w.reportGeometry() }()
 	w.batch++
@@ -2015,6 +2024,9 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemNotificationPermission, driver.ItemShowNotification, driver.ItemCloseNotification, driver.ItemBadge, driver.ItemTaskProgress:
+			if (it.Kind == driver.ItemBadge || it.Kind == driver.ItemTaskProgress) && w.isOffscreen() {
+				continue
+			}
 			if fn, ok := linuxNotifications.Get(); ok {
 				fn(w, it)
 			}
@@ -2247,7 +2259,9 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemAnnounce:
-			w.announce(it.Value, false)
+			if !w.isOffscreen() {
+				w.announce(it.Value, false)
+			}
 			continue
 		case driver.ItemInputSource:
 			setInputSource(it.Value)
@@ -2900,7 +2914,7 @@ func (w *window) apply(b *driver.MountBatch) {
 
 // presentFirst shows an opened window or panel once its first mount batch has been applied, so GTK maps it with its title, menu bar and views in place.
 func (w *window) presentFirst() {
-	if w.win == 0 {
+	if w.win == 0 || w.isOffscreen() {
 		return
 	}
 	if w.kind == driver.SurfacePanel {

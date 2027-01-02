@@ -140,9 +140,9 @@ nsgo test
 nsgo test -target macos
 ```
 
-macOS 默认显示测试窗口。用 `nsgo test -target macos -offscreen` 可以隐藏单个原生窗口，测试鼠标主键点击、拖动、滚动和视图截图；按住 `WindowDrag` 区域（如 `ui.SidebarShell` 的标题栏）不会移动窗口。截图由 AppKit 重新绘制。要检查窗口焦点或桌面上的最终合成效果，请使用显示窗口的模式。
+macOS、Windows 和 Linux 默认显示测试窗口。用 `nsgo test -target <macos|windows|linux> -offscreen` 可以隐藏单个原生窗口，测试鼠标主键点击、拖动、滚动和视图截图；按住 `WindowDrag` 区域（如 `ui.SidebarShell` 的标题栏）不会移动窗口。截图直接重绘视图树（macOS 用 AppKit、Windows 用 Direct2D、Linux 用 Cairo）。要检查窗口焦点或桌面上的最终合成效果，请使用显示窗口的模式。
 
-`-offscreen` 要求测试通过 `nsgotest.Main` 或 `nsgotest.MainFunc` 启动，不能与 `-activate` 或 `-fps` 同时使用。遇到文本输入框、锚定浮层（设置了 `Anchor` 的 `core.Overlay`）、键盘操作、面板或系统对话框时，测试会失败。此后窗口不再绘制，所以下一个步骤、查询或截图会结束测试，并指出是哪个操作。这个选项只控制 NSGo 的测试宿主。测试代码直接调用系统 API 仍可能影响桌面。
+`-offscreen` 要求测试通过 `nsgotest.Main` 或 `nsgotest.MainFunc` 启动，不能与 `-activate` 或 `-fps` 同时使用。遇到文本输入框、锚定浮层（设置了 `Anchor` 的 `core.Overlay`）、键盘操作、右键点击、菜单、面板或系统对话框时，测试会失败。此后窗口不再绘制，所以下一个步骤、查询或截图会结束测试，并指出是哪个操作。这个选项只控制 NSGo 的测试宿主。测试代码直接调用系统 API 仍可能影响桌面。
 
 目标：`macos`、`windows`、`linux`、`tui`、`web`、`ios`、`ios_simulator`、`tvos_simulator`、`watchos_simulator`、`android` 或 `harmonyos`。
 

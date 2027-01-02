@@ -186,7 +186,7 @@ func (w *window) tellOverlayArea() {
 	}
 	var area driver.Bounds
 	ok := false
-	if w.showsPopups() {
+	if w.showsPopups() || w.isOffscreen() && w.hwnd != 0 && !w.embedded && !w.destroying && w.kind != driver.SurfaceTrayIcon && !(w.primary && w.opts.Hidden) {
 		monitor, _, _ := monitorFromWindow.Call(w.hwnd, 2) // MONITOR_DEFAULTTONEAREST
 		info := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
 		if r, _, _ := getMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&info))); r != 0 {

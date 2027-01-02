@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"errors"
 	"os"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -30,10 +31,14 @@ type openReply struct {
 	err error
 }
 
-type host struct{ opens chan openRequest }
+type host struct {
+	opens     chan openRequest
+	offscreen bool
+}
 
 // Main waits on this thread for the test's app, then runs GTK there.
 func (h *host) Main(run func() int) {
+	h.offscreen = testhost.ConsumeOffscreenFlag()
 	go func() { os.Exit(run()) }()
 	req := <-h.opens
 	w, err := start(req.app, req.opts)
@@ -57,7 +62,13 @@ func (h *host) Main(run func() int) {
 func (*host) OpensWindows(app bool) bool { return app }
 
 func (h *host) Open(app func(cx *core.Scope) core.Node, o testhost.Options) (testhost.Surface, error) {
+	if h.offscreen && o.FPS {
+		return nil, errors.New("Linux performance monitoring is unavailable with -offscreen")
+	}
 	test := &testOpen{options: o, windows: map[uint32]*window{}}
+	if h.offscreen {
+		test.offscreen = testhost.OffscreenGuard(o.Errorf)
+	}
 	reply := make(chan openReply, 1)
 	h.opens <- openRequest{app: app, opts: Options{Title: "NSGo test", Width: o.Size.Width, Height: o.Size.Height, Hidden: o.Windows, test: test}, reply: reply}
 	r := <-reply
