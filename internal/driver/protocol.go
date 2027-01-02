@@ -150,6 +150,7 @@ const (
 	payloadAuthRequest
 	payloadWebCookiesRequest
 	payloadAppleSignInRequest
+	payloadGoogleSignInRequest
 	payloadSpeakRequest
 	payloadPurchaseRequest
 	payloadAgeRangeRequest
@@ -341,6 +342,7 @@ var itemSpecs = [256]itemSpec{
 	ItemReleaseAwake:           {DomainService, payloadNone},
 	ItemAuthSession:            {DomainService, payloadAuthRequest},
 	ItemSignInWithApple:        {DomainService, payloadAppleSignInRequest},
+	ItemSignInWithGoogle:       {DomainService, payloadGoogleSignInRequest},
 	ItemAppleCredentialState:   {DomainService, payloadNone},
 	ItemPurchase:               {DomainService, payloadPurchaseRequest},
 	ItemWebCookies:             {DomainService, payloadWebCookiesRequest},
@@ -640,6 +642,10 @@ func validatePayload(m *MountItem, pk payloadKind) error {
 	case payloadAppleSignInRequest:
 		if v, ok := p.(*AppleSignInRequest); !ok || v == nil {
 			return payloadMismatch(m.Kind, "*driver.AppleSignInRequest", p)
+		}
+	case payloadGoogleSignInRequest:
+		if v, ok := p.(*GoogleSignInRequest); !ok || v == nil {
+			return payloadMismatch(m.Kind, "*driver.GoogleSignInRequest", p)
 		}
 	case payloadSpeakRequest:
 		if v, ok := p.(*SpeakRequest); !ok || v == nil {
@@ -1166,6 +1172,11 @@ func NewAuthSessionItem(count uint32, req *AuthRequest) MountItem {
 // NewSignInWithAppleItem builds an ItemSignInWithApple mount item.
 func NewSignInWithAppleItem(count uint32, req *AppleSignInRequest) MountItem {
 	return MountItem{Kind: ItemSignInWithApple, Count: count, Payload: req}
+}
+
+// NewSignInWithGoogleItem builds an ItemSignInWithGoogle mount item.
+func NewSignInWithGoogleItem(count uint32, req *GoogleSignInRequest) MountItem {
+	return MountItem{Kind: ItemSignInWithGoogle, Count: count, Payload: req}
 }
 
 // NewPurchaseItem builds an ItemPurchase mount item.

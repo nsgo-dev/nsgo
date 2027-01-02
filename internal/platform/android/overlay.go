@@ -359,6 +359,7 @@ func (s *surface) surfaceReport(r *reader) {
 		s.accessibilityCurrentCap.Store(eighth&capAccessibilityCurrent != 0)
 		s.treeOrderCap.Store(env.TreeOrder)
 		s.canvasTextLanguageCap.Store(eighth&capCanvasTextLanguage != 0)
+		s.googleSignInCap.Store(env.SignInWithGoogle)
 		env.Battery = readBattery()
 		fillDeviceHints(&env)
 		if id == 0 {
@@ -470,6 +471,7 @@ func (s *surface) surfaceReport(r *reader) {
 		s.accessibilityCurrentCap.Store(eighth&capAccessibilityCurrent != 0)
 		s.treeOrderCap.Store(env.TreeOrder)
 		s.canvasTextLanguageCap.Store(eighth&capCanvasTextLanguage != 0)
+		s.googleSignInCap.Store(env.SignInWithGoogle)
 		fillDeviceHints(&env)
 		if !isClient {
 			// SetWindowFrame places an overlay, kept on the screen (Overlays.java).

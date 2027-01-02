@@ -71,6 +71,8 @@ const (
 	AccessBiometrics = "biometrics"
 	// AccessSignInWithApple is Sign in with Apple and its credentials' states.
 	AccessSignInWithApple = "signInWithApple"
+	// AccessSignInWithGoogle is native Google ID token sign-in (SignInWithGoogle).
+	AccessSignInWithGoogle = "signInWithGoogle"
 	// AccessPurchases is in-app purchases: the store's products, buying them, their transactions and updates.
 	AccessPurchases = "purchases"
 	// AccessAgeRange is the platform's declared age range and supervision signals (RequestAgeRange).
@@ -188,6 +190,7 @@ const (
 	serviceNotifications      service = "notifications"
 	serviceBiometrics         service = "biometrics"
 	serviceSignInWithApple    service = "signInWithApple"
+	serviceSignInWithGoogle   service = "signInWithGoogle"
 	servicePurchases          service = "purchases"
 	serviceAgeRange           service = "ageRange"
 	serviceSecrets            service = "secrets"
@@ -266,6 +269,8 @@ func serviceRuleOf(kind service) (serviceRule, bool) {
 		return serviceRule{permission: AccessBiometrics}, true
 	case serviceSignInWithApple:
 		return serviceRule{permission: AccessSignInWithApple}, true
+	case serviceSignInWithGoogle:
+		return serviceRule{permission: AccessSignInWithGoogle}, true
 	case servicePurchases:
 		return serviceRule{permission: AccessPurchases}, true
 	case serviceAgeRange:

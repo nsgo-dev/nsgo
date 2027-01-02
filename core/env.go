@@ -69,6 +69,7 @@ type Env struct {
 	webViewCapabilities                            *Signal[WebViewCapabilities]
 	configured                                     bool
 	appleSignIn                                    *Signal[bool]
+	googleSignIn                                   *Signal[bool]
 	miniSignIn                                     *Signal[bool]
 	miniAPIs                                       *Signal[MiniProgramAPI]
 	purchases                                      *Signal[bool]
@@ -235,6 +236,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		isolatedWebDataStore:      f(),
 		webViewCapabilities:       NewSignal(cx, WebViewCapabilities{}),
 		appleSignIn:               f(),
+		googleSignIn:              f(),
 		miniSignIn:                f(),
 		miniAPIs:                  NewSignal(cx, MiniProgramAPI(0)),
 		purchases:                 f(),
@@ -439,6 +441,7 @@ func (e *Env) set(v Environment) {
 	e.isolatedWebDataStore.Set(wvc.IsolatedDataStore)
 	e.webViewCapabilities.Set(wvc)
 	e.appleSignIn.Set(v.SignInWithApple)
+	e.googleSignIn.Set(v.SignInWithGoogle)
 	e.miniSignIn.Set(v.MiniProgramSignIn)
 	e.miniAPIs.Set(v.MiniProgramAPIs)
 	e.transparent.Set(v.CanMakeWindowsTransparent)
@@ -955,6 +958,9 @@ func (e *Env) WebViewCapabilities() WebViewCapabilities { return e.webViewCapabi
 
 // CanSignInWithApple reports whether Scope.SignInWithApple and Scope.AppleCredentialState reach Sign in with Apple here: macOS, iOS and tvOS.
 func (e *Env) CanSignInWithApple() bool { return e.appleSignIn.Get() }
+
+// CanSignInWithGoogle reports whether Scope.SignInWithGoogle reaches native Google ID sign-in here: embedded Android hosts supplying Credential Manager + googleid (or an NsgoGoogleSignInBridge).
+func (e *Env) CanSignInWithGoogle() bool { return e.googleSignIn.Get() }
 
 // CanSignInMiniProgram reports whether SignInMiniProgram reaches the host login API.
 func (e *Env) CanSignInMiniProgram() bool { return e.miniSignIn.Get() }

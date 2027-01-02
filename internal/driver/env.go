@@ -167,6 +167,8 @@ type Environment struct {
 	WebViewCapabilities WebViewCapabilities
 	// SignInWithApple says ItemSignInWithApple and ItemAppleCredentialState reach Sign in with Apple here.
 	SignInWithApple bool
+	// SignInWithGoogle says ItemSignInWithGoogle reaches Google ID sign-in here (Android embedded hosts supplying Credential Manager + googleid or an NsgoGoogleSignInBridge).
+	SignInWithGoogle bool
 	// MiniProgramSignIn says ItemMiniProgramSignIn reaches the host login API.
 	MiniProgramSignIn bool
 	// MiniProgramAPIs are the host APIs package miniprogram reaches here, none outside mini programs and mini games.
@@ -777,6 +779,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.HasIsolatedWebDataStore == other.HasIsolatedWebDataStore &&
 		e.WebViewCapabilities == other.WebViewCapabilities &&
 		e.SignInWithApple == other.SignInWithApple &&
+		e.SignInWithGoogle == other.SignInWithGoogle &&
 		e.MiniProgramSignIn == other.MiniProgramSignIn &&
 		e.MiniProgramAPIs == other.MiniProgramAPIs &&
 		e.Purchases == other.Purchases &&

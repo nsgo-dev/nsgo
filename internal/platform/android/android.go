@@ -190,6 +190,8 @@ const (
 	msgDragFile = 62
 	// msgNetwork is the default network's bits of the environment's second flag byte, which every surface's environment takes: once the handshake is done and as they change, where the runtime negotiated featProcessServices.
 	msgNetwork = 63
+	// msgGoogleSignInReply answers extGoogleSignIn with JSON carrying a Google ID credential or error (GoogleSignIn.java, googlesignin.go).
+	msgGoogleSignInReply = 64
 )
 
 // Extended Go-to-Java message kinds, the sub-kind byte of a msgExtended message, kept in sync with Protocol.java's EXT_* constants (TestJavaExtendedKindsMatchGo). Each is extName = n, with n from 1 up: 0 is never a kind, so a msgExtended message whose sub-kind was left out is refused rather than read as one.
@@ -262,6 +264,8 @@ const (
 	extNotificationCommand = 37
 	// extServiceItem sends a process-level service or one-time request item (surface ID, wire item kind, item payload without node ID) directly to ProcessServices.java, where the runtime negotiated featProcessRequests.
 	extServiceItem = 38
+	// extGoogleSignIn sends a Google ID sign-in request as JSON to Credential Manager or an embedded host's NsgoGoogleSignInBridge (googlesignin.go, GoogleSignIn.java), answered by msgGoogleSignInReply.
+	extGoogleSignIn = 39
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -391,6 +395,7 @@ type surface struct {
 	accessibilityCurrentCap atomic.Bool
 	treeOrderCap            atomic.Bool
 	canvasTextLanguageCap   atomic.Bool
+	googleSignInCap         atomic.Bool
 	deviceCredentialCap     atomic.Bool
 	headerSearchCap         atomic.Bool
 	purchasesCap            atomic.Bool
@@ -767,6 +772,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 				s.accessibilityCurrentCap.Store(eighth&capAccessibilityCurrent != 0)
 				s.treeOrderCap.Store(env.TreeOrder)
 				s.canvasTextLanguageCap.Store(eighth&capCanvasTextLanguage != 0)
+				s.googleSignInCap.Store(env.SignInWithGoogle)
 				env.Battery = readBattery()
 				fillDeviceHints(env)
 			}
@@ -916,10 +922,12 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			eighth := readEighthCapabilities(&r)
 			env.ClipboardWriteResult = clipboardWriteResultSupported(third, eighth)
 			env.TreeOrder = eighth&capTreeOrder != 0
+			env.SignInWithGoogle = googleSignInSupported(third, eighth)
 			s.clipboardWriteResultCap.Store(env.ClipboardWriteResult)
 			s.accessibilityCurrentCap.Store(eighth&capAccessibilityCurrent != 0)
 			s.treeOrderCap.Store(env.TreeOrder)
 			s.canvasTextLanguageCap.Store(eighth&capCanvasTextLanguage != 0)
+			s.googleSignInCap.Store(env.SignInWithGoogle)
 			s.webSubresources.Store(fifth&capWebSubresources != 0)
 			env.WebViewCapabilities.RestrictSubresources = fifth&capWebSubresources != 0
 			s.webSnapshots.Store(fifth&capWebSnapshot != 0)
@@ -1108,6 +1116,10 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			}
 		case msgPurchaseReply:
 			s.receivePurchaseReply(payload)
+		case msgGoogleSignInReply:
+			if fn, ok := andGoogleSignInReply.Get(); ok {
+				fn(s, payload)
+			}
 		case msgMemoryPressure:
 			s.receiveMemoryPressure(&r)
 		case msgDNS:
@@ -2327,7 +2339,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 			it.Kind == driver.ItemRenderDrawing ||
 			it.Kind == driver.ItemDiskSpace || it.Kind == driver.ItemDiscovery ||
 			it.Kind == driver.ItemNowPlaying || it.Kind == driver.ItemAgeRange ||
-			it.Kind == driver.ItemPurchase || it.Kind == driver.ItemTrimMemory ||
+			it.Kind == driver.ItemPurchase || it.Kind == driver.ItemSignInWithGoogle || it.Kind == driver.ItemTrimMemory ||
 			it.Kind == driver.ItemHoldBackgroundTime || it.Kind == driver.ItemReleaseBackgroundTime ||
 			it.Kind == driver.ItemClearTextSelection && !clearTextSelectionCap ||
 			it.Kind == driver.ItemTextLoupe && !textLoupeCap ||
@@ -2398,6 +2410,16 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 						Kind:  driver.EventPurchase,
 						Count: it.Count,
 						Data:  &driver.PurchaseAnswer{Error: driver.PurchasesUnavailable},
+					})
+				}
+			case driver.ItemSignInWithGoogle:
+				if fn, ok := andGoogleSignIn.Get(); ok {
+					fn(s, v.id, it.Count, it.GoogleSignIn())
+				} else {
+					s.dispatchTo(v.id, driver.Event{
+						Kind:  driver.EventSignInWithGoogle,
+						Count: it.Count,
+						Data:  &driver.GoogleSignInAnswer{Error: driver.GoogleSignInUnavailable},
 					})
 				}
 			case driver.ItemSetClipboard, driver.ItemClearClipboard:

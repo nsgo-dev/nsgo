@@ -34,7 +34,7 @@ var unsupportedItems = map[string]string{
 		ItemInstallSettings ItemLaunchAtLogin ItemMiniProgramSignIn
 		ItemOverlayPermission ItemPickScreenColor ItemPurchase
 		ItemRenderDrawing ItemScanCode ItemSetClipboardFiles
-		ItemSetClipboardItems ItemSignInWithApple ItemSpeak ItemSpeech
+		ItemSetClipboardItems ItemSignInWithApple ItemSignInWithGoogle ItemSpeak ItemSpeech
 		ItemStartDrag ItemCancelDrag ItemTakePhoto ItemViewMenu`,
 	// Fire-and-forget view, layout, or platform-only commands that expect no
 	// reply event and do not register a wait in core.Tree.

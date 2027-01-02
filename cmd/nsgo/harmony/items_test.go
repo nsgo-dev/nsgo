@@ -46,7 +46,7 @@ var unsupportedItems = map[string]string{
 	"web only":           `ItemPageHead`,
 	// Services no HarmonyOS kit answers here yet, which the core never sends while the Env gate envGates names is false, as it is here. A request with no such gate must be answered in mount.go instead, as ItemSensor and ItemAuthSession are, or the app waits for an answer that never comes.
 	"gated by the core on Env": `ItemPurchase ItemSpeak ItemLookUp ItemScanCode
-		ItemRequestReview ItemDiscovery ItemAgeRange`,
+		ItemRequestReview ItemDiscovery ItemAgeRange ItemSignInWithGoogle`,
 	// Commands and settings that expect no answer, which no HarmonyOS kit carries out here yet.
 	"no answer expected": `ItemPictureInPicture ItemPictureInPictureCommand
 		ItemReleaseOffscreen ItemHoldBackgroundTime ItemReleaseBackgroundTime ItemSavePreflightAnswer ItemSystemGestures
@@ -83,7 +83,7 @@ var unsupportedEvents = map[string]string{
 	"mini programs only": `EventMiniProgramSignIn`,
 	// Services main added after this target, which no HarmonyOS kit answers here yet.
 	"services added since": `EventOpenLinks EventShared EventPurchase
-		EventPurchaseUpdate EventSpeak EventGPU EventSavePreflight EventDiscovery EventEditAction EventAgeRange EventWebDownloadStart EventBackgroundTimeExpired EventWebFullScreen`,
+		EventPurchaseUpdate EventSpeak EventGPU EventSavePreflight EventDiscovery EventEditAction EventAgeRange EventSignInWithGoogle EventWebDownloadStart EventBackgroundTimeExpired EventWebFullScreen`,
 	// The app hears neither: the core sends no audio where the environment
 	// says none, and asks about a quit only where the platform ends apps
 	// itself.
@@ -145,13 +145,14 @@ func TestEventCoverage(t *testing.T) {
 
 // envGates names the core.Env method that keeps the core from sending each item of the "gated by the core on Env" group: HarmonyOS's environment leaves every one false.
 var envGates = map[string]string{
-	"ItemPurchase":      "CanPurchase",
-	"ItemSpeak":         "CanSpeak",
-	"ItemLookUp":        "CanLookUp",
-	"ItemScanCode":      "CanScanCode",
-	"ItemRequestReview": "CanRequestReview",
-	"ItemDiscovery":     "CanDiscoverServices",
-	"ItemAgeRange":      "CanRequestAgeRange",
+	"ItemPurchase":         "CanPurchase",
+	"ItemSpeak":            "CanSpeak",
+	"ItemLookUp":           "CanLookUp",
+	"ItemScanCode":         "CanScanCode",
+	"ItemRequestReview":    "CanRequestReview",
+	"ItemDiscovery":        "CanDiscoverServices",
+	"ItemAgeRange":         "CanRequestAgeRange",
+	"ItemSignInWithGoogle": "CanSignInWithGoogle",
 }
 
 // TestGatedItemsHaveEnvGates keeps a request the core sends regardless of the environment out of the gated group, where the mounter would drop it and leave the app waiting, as ItemSensor and ItemAuthSession once were.

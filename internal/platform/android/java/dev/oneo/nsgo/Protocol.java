@@ -208,6 +208,8 @@ final class Protocol {
                 return true;
             case EXT_DRAG_FILE_REPLY:
                 return true;
+            case EXT_GOOGLE_SIGN_IN:
+                return true;
             default:
                 return false;
         }
@@ -365,6 +367,8 @@ final class Protocol {
     static final int NOTIFICATION_BADGE = 3;
     /** A process-wide service or one-time request item (ProcessServices, android.go): surface ID, ITEM_* kind, then that item's payload without a node ID, gated on FEAT_PROCESS_REQUESTS. */
     static final int EXT_SERVICE_ITEM = 38;
+    /** Carries a Google ID sign-in request as JSON to Credential Manager or an embedded host's NsgoGoogleSignInBridge (googlesignin.go, GoogleSignIn), answered by GOOGLE_SIGN_IN_REPLY. */
+    static final int EXT_GOOGLE_SIGN_IN = 39;
 
     // Engine protocol version handshake constants (kept in sync with handshake.go).
     static final int PROTOCOL_VERSION = 2;
@@ -625,6 +629,8 @@ final class Protocol {
     static final int CAP_TREE_ORDER = 4;
     /** The environment's eighth capability byte's bit for a runtime whose CanvasNode, CanvasSplit and CanvasDamage read bit 4 of DRAW_FILL_TEXT and DRAW_STROKE_TEXT's flags byte and the trailing language tag, setting Paint.setTextLocale from it (capCanvasTextLanguage in protocol.go). */
     static final int CAP_CANVAS_TEXT_LANGUAGE = 8;
+    /** The environment's eighth capability byte's bit for an embedded runtime with Credential Manager Google ID dependencies on the classpath or an NsgoGoogleSignInBridge registered (capGoogleSignIn in protocol.go). */
+    static final int CAP_GOOGLE_SIGN_IN = 16;
     /** What follows the seventh capability byte, ending the environment: no dynamic colors, Material 3's roles in light and dark (Android 14 and later), or the five tonal palettes they come from (Android 12 and 13), as DynamicColors writes them (dynamicColors* in protocol.go). */
     static final int DYNAMIC_COLORS_NONE = 0;
     static final int DYNAMIC_COLORS_ROLES = 1;
@@ -776,6 +782,8 @@ final class Protocol {
     static final int DRAG_FILE = 62;
     /** The default network's bits of the environment's second flag byte, for every surface's environment, as they change and once after the handshake (NetworkWatch). */
     static final int NETWORK = 63;
+    /** Answers EXT_GOOGLE_SIGN_IN with JSON carrying a Google ID credential or error (GoogleSignIn, googlesignin.go). */
+    static final int GOOGLE_SIGN_IN_REPLY = 64;
     static final int DRAG_FILE_BEGIN = 0;
     static final int DRAG_FILE_LOAD = 1;
     static final int DRAG_FILE_CANCEL = 2;

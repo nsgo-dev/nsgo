@@ -855,6 +855,7 @@ domains:
       - ItemAuthSession
       - ItemSignInWithApple
       - ItemAppleCredentialState
+      - ItemSignInWithGoogle
       - ItemMiniProgramSignIn
       - ItemPurchase
       - ItemRequestReview
@@ -879,7 +880,7 @@ domains:
         fallback: Unsupported services report unavailable deterministically through Env flags and standard fallback answers.
       android:
         status: partial
-        notes: Full alerts, URLs, runtime/overlay permissions, notifications/badges, biometrics, location/motion sensors, wake locks, disk space, NSD discovery, Custom Tabs auth, APK package install, Play Age Signals, and review prompts; StoreKit/Play Billing and Sign in with Apple are unavailable (tracked in GitHub issues).
+        notes: Full alerts, URLs, runtime/overlay permissions, notifications/badges, biometrics, location/motion sensors, wake locks, disk space, NSD discovery, Custom Tabs auth, Google ID sign-in via Credential Manager (embedded Gradle hosts), Play Billing (embedded Gradle hosts), APK package install, Play Age Signals, and review prompts; Sign in with Apple and standalone-APK Play SDKs are unavailable.
         fallback: Apple-only and unconfigured store services are gated by Env flags and report unavailable cleanly.
       windows:
         status: partial
@@ -2754,6 +2755,27 @@ symbols:
       miniprogram: unsupported
       minigame: unsupported
       harmonyos: unsupported
+  - package: core
+    symbol: Scope
+    member: SignInWithGoogle
+    kind: method
+    domain: system_services
+    item: ItemSignInWithGoogle
+    guards: [Env.CanSignInWithGoogle]
+    targets:
+      macos: unsupported
+      ios: unsupported
+      tvos: unsupported
+      watchos: unsupported
+      android: partial
+      windows: unsupported
+      linux: unsupported
+      web: unsupported
+      tui: unsupported
+      miniprogram: unsupported
+      minigame: unsupported
+      harmonyos: unsupported
+    notes: Supported on Android embedded Gradle hosts supplying androidx.credentials + googleid (or NsgoGoogleSignInBridge); standalone APKs and other targets report Env.CanSignInWithGoogle false and answer core.GoogleSignInUnavailable.
   - package: core
     symbol: Scope
     member: SignInMiniProgram

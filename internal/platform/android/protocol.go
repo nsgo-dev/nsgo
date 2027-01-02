@@ -852,6 +852,7 @@ func readEnvironmentEighth(r *reader) (driver.Environment, byte) {
 	eighth := readEighthCapabilities(r)
 	env.ClipboardWriteResult = clipboardWriteResultSupported(third, eighth)
 	env.TreeOrder = eighth&capTreeOrder != 0
+	env.SignInWithGoogle = googleSignInSupported(third, eighth)
 	return env, eighth
 }
 
@@ -1107,6 +1108,9 @@ const capTreeOrder = 4
 // capCanvasTextLanguage is the eighth capability byte's bit for a runtime whose CanvasNode, CanvasSplit and CanvasDamage read bit 4 of DrawFillText and DrawStrokeText's flags byte and the trailing language tag, applying it via Paint.setTextLocale (Protocol.CAP_CANVAS_TEXT_LANGUAGE). Older prebuilt runtimes leave it clear so Go omits the language tag and keeps the prior op encoding.
 const capCanvasTextLanguage = 8
 
+// capGoogleSignIn is the eighth capability byte's bit for an embedded runtime with Credential Manager Google ID dependencies on the classpath or an NsgoGoogleSignInBridge registered that reads extGoogleSignIn (Protocol.CAP_GOOGLE_SIGN_IN). Standalone APKs and older prebuilt runtimes leave it clear so Env.CanSignInWithGoogle stays false.
+const capGoogleSignIn = 16
+
 // readEighthCapabilities reads the eighth capability byte appended after the short date pattern; older runtimes stop earlier and read as 0.
 func readEighthCapabilities(r *reader) byte {
 	if len(r.buf) > 0 {
@@ -1118,6 +1122,11 @@ func readEighthCapabilities(r *reader) byte {
 // clipboardWriteResultSupported reports whether a runtime with these third and eighth capability bytes answers extClipboard text writes in msgClipboardReply.
 func clipboardWriteResultSupported(third, eighth byte) bool {
 	return eighth&capClipboardWriteResult != 0 && third&capExtendedMessages != 0
+}
+
+// googleSignInSupported reports whether an embedded runtime with these third and eighth capability bytes handles extGoogleSignIn via Credential Manager or an NsgoGoogleSignInBridge.
+func googleSignInSupported(third, eighth byte) bool {
+	return eighth&capGoogleSignIn != 0 && third&capExtendedMessages != 0
 }
 
 // networkOf reads the network from the environment's second flag byte, or msgNetwork's: bit 8 says it is known, 16 that it is online and 32 expensive.

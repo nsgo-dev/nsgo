@@ -1422,6 +1422,8 @@ func (a *App) apply(b *driver.MountBatch) {
 			a.signInMiniProgram(it)
 		case driver.ItemSignInWithApple:
 			a.signInWithApple(&it)
+		case driver.ItemSignInWithGoogle:
+			a.signInWithGoogle(&it)
 		case driver.ItemAppleCredentialState:
 			state := cmp.Or(a.AppleCredentialStates[it.Value], core.AppleCredentialNotFound)
 			a.post(driver.Event{Kind: driver.EventSignInWithApple, Count: it.Count, Index: int(state)})
@@ -2174,6 +2176,36 @@ func (a *App) signInWithApple(it *driver.MountItem) {
 		}
 	}
 	a.post(ev)
+}
+
+// signInWithGoogle records an ItemSignInWithGoogle and answers it as GoogleSignIn says, cancelled without it.
+func (a *App) signInWithGoogle(it *driver.MountItem) {
+	req := it.GoogleSignIn()
+	r := GoogleSignInRequest{
+		ServerClientID:             req.ServerClientID,
+		Nonce:                      req.Nonce,
+		FilterByAuthorizedAccounts: req.FilterByAuthorizedAccounts,
+		AutoSelectEnabled:          req.AutoSelectEnabled,
+		HostedDomainFilter:         req.HostedDomainFilter,
+	}
+	a.GoogleSignIns = append(a.GoogleSignIns, r)
+	ans := &driver.GoogleSignInAnswer{Error: driver.GoogleSignInCancelled}
+	if a.GoogleSignIn != nil {
+		c, err := a.GoogleSignIn(r)
+		var code core.GoogleSignInError
+		switch {
+		case err == nil:
+			cred := driver.GoogleCredential(c)
+			ans = &driver.GoogleSignInAnswer{Credential: &cred}
+		case errors.As(err, &code):
+			msg := strings.TrimPrefix(err.Error(), code.Error())
+			msg = strings.TrimPrefix(msg, ": ")
+			ans = &driver.GoogleSignInAnswer{Error: string(code), Message: msg}
+		default:
+			ans = &driver.GoogleSignInAnswer{Error: driver.GoogleSignInFailed, Message: err.Error()}
+		}
+	}
+	a.post(driver.Event{Kind: driver.EventSignInWithGoogle, Count: it.Count, Data: ans})
 }
 
 // webCookies answers an ItemWebCookies as a platform with a web view cookie store does: it sets cookies in WebCookies (or WebDataStores[r.DataStore]), lists those of them the filter picks and that have not expired at the clock's wall time, clears the store, or deletes a named store.

@@ -525,6 +525,8 @@ const (
 	ItemSaveVideo
 	// ItemWatchIdle has the platform say with EventIdleWatch Count when the user has made no input in any app for Time and when they make one again (On), or ends watch Count. Sent only where Environment.CanWatchIdle is set.
 	ItemWatchIdle
+	// ItemSignInWithGoogle requests a Google ID token via Credential Manager (GoogleSignIn); the platform answers with EventSignInWithGoogle carrying Count and Data a *GoogleSignInAnswer. Sent only where the environment says SignInWithGoogle.
+	ItemSignInWithGoogle
 )
 
 // EditAction is an editing action of an input's edit menus (ItemEditMenu, EventEditAction, ItemEditCommand), and a bitmask of them, such as the actions an input's EventContextMenu reports it can take.
@@ -843,6 +845,10 @@ func (m MountItem) Auth() *AuthRequest            { v, _ := m.Payload.(*AuthRequ
 func (m MountItem) Cookies() *WebCookiesRequest   { v, _ := m.Payload.(*WebCookiesRequest); return v }
 func (m MountItem) AppleSignIn() *AppleSignInRequest {
 	v, _ := m.Payload.(*AppleSignInRequest)
+	return v
+}
+func (m MountItem) GoogleSignIn() *GoogleSignInRequest {
+	v, _ := m.Payload.(*GoogleSignInRequest)
 	return v
 }
 func (m MountItem) Speak() *SpeakRequest           { v, _ := m.Payload.(*SpeakRequest); return v }

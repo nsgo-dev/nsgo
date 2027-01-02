@@ -435,6 +435,7 @@ func TestAndroidHandshakeAndMultiSurfaceLifecycle(t *testing.T) {
 		"-d", classes,
 		"java/dev/oneo/nsgo/Protocol.java",
 		"java/dev/oneo/nsgo/NsgoBillingBridge.java",
+		"java/dev/oneo/nsgo/NsgoGoogleSignInBridge.java",
 		"java/dev/oneo/nsgo/NsgoEngine.java",
 		"java/dev/oneo/nsgo/TextCache.java",
 		"java/dev/oneo/nsgo/WordBreak.java",

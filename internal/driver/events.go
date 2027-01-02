@@ -458,6 +458,8 @@ const (
 	EventSwipeNav
 	// EventIdleWatch reports for ItemWatchIdle Count that the user went idle (Finished) or made an input again. It names no view and has no EventMask bit.
 	EventIdleWatch
+	// EventSignInWithGoogle answers ItemSignInWithGoogle Count with Data, a *GoogleSignInAnswer. It has no EventMask bit.
+	EventSignInWithGoogle
 )
 
 // KeyMoveKind describes how a scroll key moves along a scroll view's axis

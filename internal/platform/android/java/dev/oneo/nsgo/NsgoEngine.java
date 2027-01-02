@@ -98,6 +98,9 @@ public final class NsgoEngine {
 
         /** Called when the engine's billing bridge is installed or removed. */
         default void onBillingBridgeChanged() {}
+
+        /** Called when the engine's Google Sign-In bridge is installed or removed. */
+        default void onGoogleSignInBridgeChanged() {}
     }
 
     /**
@@ -123,6 +126,7 @@ public final class NsgoEngine {
     private final AtomicInteger nextClientSurface = new AtomicInteger(Protocol.SURFACE_CLIENT_BASE);
     private volatile ProcessHandler processHandler;
     private volatile NsgoBillingBridge billingBridge;
+    private volatile NsgoGoogleSignInBridge googleSignInBridge;
     private final ArrayList<byte[]> pendingPurchaseUpdates = new ArrayList<>();
     /** Active log sink while a view is attached or draining stderr at process exit; cleared immediately on detach. */
     private volatile Listener logRecipient;
@@ -233,6 +237,38 @@ public final class NsgoEngine {
     /** Reports whether an embedded billing bridge is currently installed on this engine. */
     boolean hasBillingBridge() {
         return billingBridge != null;
+    }
+
+    /**
+     * Installs or removes an optional custom Google Sign-In bridge for embedded hosts.
+     * Safe to call before or after the engine starts. While a bridge is installed (or
+     * while androidx.credentials + googleid are on the classpath), attached views
+     * advertise Env.CanSignInWithGoogle() = true. Pass null to remove.
+     */
+    public void setGoogleSignInBridge(NsgoGoogleSignInBridge bridge) {
+        List<Listener> listeners = null;
+        synchronized (this) {
+            if (closed || googleSignInBridge == bridge) return;
+            googleSignInBridge = bridge;
+            if (!surfaces.isEmpty()) {
+                listeners = snapshotListeners();
+            }
+        }
+        if (listeners != null) {
+            for (Listener l : listeners) {
+                l.onGoogleSignInBridgeChanged();
+            }
+        }
+    }
+
+    /** Returns the currently registered custom Google Sign-In bridge, or null when none is installed. */
+    public NsgoGoogleSignInBridge getGoogleSignInBridge() {
+        return googleSignInBridge;
+    }
+
+    /** Reports whether a custom Google Sign-In bridge is currently installed on this engine. */
+    boolean hasGoogleSignInBridge() {
+        return googleSignInBridge != null;
     }
 
     /** Returns the live Activity for surfaceId (or any attached surface), without retaining it. */
@@ -813,6 +849,7 @@ public final class NsgoEngine {
                 closed = true;
                 detachedBridge = billingBridge;
                 billingBridge = null;
+                googleSignInBridge = null;
                 pendingPurchaseUpdates.clear();
                 liveActions.remove(liveActionToken, this);
                 if (socket != null) AndroidHostDev.closeSocket(socket);

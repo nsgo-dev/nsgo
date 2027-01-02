@@ -190,6 +190,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private final NsgoView primary;
     /** Billing bridge registered before this view creates or attaches to an NsgoEngine. */
     private NsgoBillingBridge pendingBillingBridge;
+    /** Optional custom Google Sign-In bridge registered before this view creates or attaches to an NsgoEngine. */
+    private NsgoGoogleSignInBridge pendingGoogleSignInBridge;
     /** The surface this view shows: 0 for the primary surface, 1..SURFACE_CLIENT_BASE-1 for Go overlays, or >= SURFACE_CLIENT_BASE for independent attached surfaces. */
     private int surface;
     final CanvasImages<CanvasNode.Picture> canvasImages = new CanvasImages<>(this::requestCanvasImage, CanvasNode.Picture::dispose, ui::post);
@@ -920,6 +922,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 if (pendingBillingBridge != null) {
                     engine.setBillingBridge(pendingBillingBridge);
                 }
+                if (pendingGoogleSignInBridge != null) {
+                    engine.setGoogleSignInBridge(pendingGoogleSignInBridge);
+                }
             }
             // An engine whose process ended stays ended: a host decides whether to make another.
             if (engine.canStart() || adoptedEngine) {
@@ -1248,6 +1253,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             if (pendingBillingBridge != null && !next.hasBillingBridge()) {
                 next.setBillingBridge(pendingBillingBridge);
             }
+            if (pendingGoogleSignInBridge != null && !next.hasGoogleSignInBridge()) {
+                next.setGoogleSignInBridge(pendingGoogleSignInBridge);
+            }
             if (next.canStart()) {
                 next.attachSurface(surface, this);
             }
@@ -1537,6 +1545,18 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     /**
+     * Installs or removes an optional custom Google Sign-In bridge for embedded hosts.
+     * When attached to an NsgoEngine, registers it on that engine; otherwise applies
+     * it when this view creates or attaches to its engine. Pass null to remove.
+     */
+    public void setGoogleSignInBridge(NsgoGoogleSignInBridge bridge) {
+        pendingGoogleSignInBridge = bridge;
+        if (engine != null) {
+            engine.setGoogleSignInBridge(bridge);
+        }
+    }
+
+    /**
      * Registers a component of the host's for this view's app, which shows
      * it with a Native element of name. Names under nsgo/ are NSGo's own.
      */
@@ -1578,6 +1598,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     if (pendingBillingBridge != null) {
                         engine.setBillingBridge(pendingBillingBridge);
                     }
+                    if (pendingGoogleSignInBridge != null) {
+                        engine.setGoogleSignInBridge(pendingGoogleSignInBridge);
+                    }
                 }
                 if (!adoptedEngine && ownsEngine && engine.canStart()) {
                     // BackgroundRefreshService may have started a headless engine while this view waited on folds.
@@ -1586,6 +1609,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                         engine = running;
                         if (pendingBillingBridge != null) {
                             engine.setBillingBridge(pendingBillingBridge);
+                        }
+                        if (pendingGoogleSignInBridge != null) {
+                            engine.setGoogleSignInBridge(pendingGoogleSignInBridge);
                         }
                     }
                 }
@@ -1972,6 +1998,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     @Override
     public void onBillingBridgeChanged() {
+        ui.post(() -> {
+            if (!hostStopped && attached) environment();
+        });
+    }
+
+    @Override
+    public void onGoogleSignInBridgeChanged() {
         ui.post(() -> {
             if (!hostStopped && attached) environment();
         });
@@ -2385,6 +2418,18 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 });
                 break;
             }
+            case Protocol.EXT_GOOGLE_SIGN_IN: {
+                byte[] copy = Arrays.copyOfRange(payload, 1, payload.length);
+                ui.post(() -> {
+                    if (hostStopped) return;
+                    GoogleSignIn.handle(
+                            engine != null ? engine.getGoogleSignInBridge() : null,
+                            surfaceId -> engine != null ? engine.currentActivityFor(surfaceId) : activity(),
+                            copy,
+                            report -> write(Protocol.GOOGLE_SIGN_IN_REPLY, report));
+                });
+                break;
+            }
             default:
                 Log.w(TAG, "unknown extended message " + kind);
         }
@@ -2613,8 +2658,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     | Protocol.CAP_IMAGE_FILE | Protocol.CAP_ALERT_INPUT | Protocol.CAP_ACCESSIBILITY_DOCUMENT | Protocol.CAP_SCROLL_FADING_AND_PIN);
             DynamicColors.write(getContext(), d);
             Protocol.writeString(d, first.shortDatePattern(formatLocale));
-            // The seventh capability byte's bits are all taken: an eighth follows the short date pattern. Its bits: Protocol.CAP_CLIPBOARD_WRITE_RESULT, Protocol.CAP_ACCESSIBILITY_CURRENT, Protocol.CAP_TREE_ORDER, Protocol.CAP_CANVAS_TEXT_LANGUAGE.
-            d.writeByte(Protocol.CAP_CLIPBOARD_WRITE_RESULT | Protocol.CAP_ACCESSIBILITY_CURRENT | Protocol.CAP_TREE_ORDER | Protocol.CAP_CANVAS_TEXT_LANGUAGE);
+            // The seventh capability byte's bits are all taken: an eighth follows the short date pattern. Its bits: Protocol.CAP_CLIPBOARD_WRITE_RESULT, Protocol.CAP_ACCESSIBILITY_CURRENT, Protocol.CAP_TREE_ORDER, Protocol.CAP_CANVAS_TEXT_LANGUAGE, Protocol.CAP_GOOGLE_SIGN_IN.
+            d.writeByte(Protocol.CAP_CLIPBOARD_WRITE_RESULT | Protocol.CAP_ACCESSIBILITY_CURRENT | Protocol.CAP_TREE_ORDER | Protocol.CAP_CANVAS_TEXT_LANGUAGE
+                    | ((engine != null && engine.hasGoogleSignInBridge()) || GoogleSignIn.isSdkPresent() ? Protocol.CAP_GOOGLE_SIGN_IN : 0));
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }

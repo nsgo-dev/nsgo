@@ -29,6 +29,7 @@ var gated = map[string]service{
 	"AuthenticateBiometric":         serviceBiometrics,
 	"AuthenticateUser":              serviceBiometrics,
 	"SignInWithApple":               serviceSignInWithApple,
+	"SignInWithGoogle":              serviceSignInWithGoogle,
 	"SignInMiniProgram":             serviceMiniProgramSignIn,
 	"AppleCredentialState":          serviceSignInWithApple,
 	"Products":                      servicePurchases,
