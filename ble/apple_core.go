@@ -246,7 +246,7 @@ type appleDelegate interface {
 }
 
 type appleQueuedCmd struct {
-	cancelled bool
+	cancelled atomic.Bool
 	run       func(cbManager)
 	fail      func(error)
 }
@@ -557,7 +557,7 @@ func (b *appleBackend) startScan(opts ScanOptions, onResult func(ScanResult), on
 		}
 		scan.stopped = true
 		if scan.queued != nil {
-			scan.queued.cancelled = true
+			scan.queued.cancelled.Store(true)
 		}
 		wasStarted := scan.started
 		if b.activeScan == scan {
@@ -700,7 +700,7 @@ func (b *appleBackend) closeConn(conn *appleConn, cause error, notifyState bool)
 	}
 	conn.closed = true
 	if conn.queued != nil {
-		conn.queued.cancelled = true
+		conn.queued.cancelled.Store(true)
 	}
 	if conn.timer != nil {
 		conn.timer.Stop()
@@ -985,7 +985,7 @@ func (b *appleBackend) close() {
 	b.mu.Unlock()
 
 	for _, cmd := range queued {
-		cmd.cancelled = true
+		cmd.cancelled.Store(true)
 	}
 	for _, c := range conns {
 		b.closeConn(c, ErrClosed, false)
@@ -1056,7 +1056,7 @@ func (b *appleBackend) didUpdateState(state int) {
 		b.failConn(c, cause, true)
 	}
 	for _, cmd := range drain {
-		if cmd.cancelled {
+		if cmd.cancelled.Load() {
 			continue
 		}
 		if state == cbStatePoweredOn && mgr != nil {
@@ -1170,8 +1170,11 @@ func (b *appleBackend) didDisconnectPeripheral(p cbPeripheral, err error) {
 	peerID := p.identifier()
 	b.mu.Lock()
 	conn := b.connsByPeer[peerID]
+	// A connection that has not opened cannot drop: this one is the end of an
+	// earlier connection to the peripheral, which the app closed and reopened.
+	stale := conn == nil || !conn.connected
 	b.mu.Unlock()
-	if conn == nil {
+	if stale {
 		return
 	}
 	cause := mapCBError(err)

@@ -922,3 +922,31 @@ func TestAppleConnectTimeoutFailAndNotificationError(t *testing.T) {
 		t.Fatalf("notification error = %v, want ErrDenied", subEnded)
 	}
 }
+
+// TestAppleReopenedConnectionOutlivesTheOldDisconnect checks that the end of a
+// connection the app closed, which CoreBluetooth reports later, leaves alone the
+// connection it has opened to the same peripheral since.
+func TestAppleReopenedConnectionOutlivesTheOldDisconnect(t *testing.T) {
+	b := newAppleBackend(&fakeCBEnv{supportedFlag: true, declaresUsage: true, auth: cbAuthAllowedAlways, initialState: cbStatePoweredOn})
+	defer b.close()
+	peer := &fakeCBPeripheral{id: "peer"}
+	b.didDiscoverPeripheral(peer, cbAdvertisement{}, -40)
+	_, closeFirst, err := b.connect("peer", TransportLE, time.Minute, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.didConnectPeripheral(peer)
+	if err := closeFirst(); err != nil {
+		t.Fatal(err)
+	}
+	var states []ConnectionState
+	_, _, err = b.connect("peer", TransportLE, time.Minute, func(st ConnectionState, _ error) { states = append(states, st) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.didDisconnectPeripheral(peer, nil)
+	b.didConnectPeripheral(peer)
+	if !slices.Equal(states, []ConnectionState{ConnectionConnected}) {
+		t.Errorf("the reopened connection's states = %v, want connected only", states)
+	}
+}
