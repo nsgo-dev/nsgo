@@ -2,6 +2,7 @@ package editor
 
 import (
 	"math"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -10,6 +11,8 @@ const (
 	// touchSweepSlop is how far a long press's finger moves, in points,
 	// before it transitions into a continuous word-by-word selection sweep.
 	touchSweepSlop = 4.0
+	// touchWordSlop is how far beside a word a long press still lands on it.
+	touchWordSlop = 4.0
 	// touchHandleWidth is the width of a selection handle's touch target.
 	touchHandleWidth = 32.0
 	// touchKnobRoom is the vertical room above the start handle or below the
@@ -22,6 +25,15 @@ const (
 	// touchHandleSlop expands a handle's touch hit box outward away from the
 	// opposite handle.
 	touchHandleSlop = 8.0
+	// touchCaretHitWidth is the horizontal touch target centered on a collapsed
+	// caret for direct pickup.
+	touchCaretHitWidth = 32.0
+	// touchCaretHitSlopY expands the vertical touch target above and below a
+	// collapsed caret's line.
+	touchCaretHitSlopY = 8.0
+	// touchCaretDragSlop is how far a finger on the caret or after a blank-space
+	// long press moves before dragging the caret.
+	touchCaretDragSlop = 4.0
 )
 
 type touchHandleDrag struct {
@@ -35,17 +47,49 @@ type touchHandleDrag struct {
 	top core.Points
 }
 
+type touchCaretDrag struct {
+	// anchor is the caret's line midpoint in box coordinates at grant.
+	anchor core.Point
+	// origin is the finger's PagePosition at grant.
+	origin core.Point
+	// vsLeft, vsTop, scrollX, scrollY and boxInVS* track both internal and outer
+	// scrolling so drag coordinates stay accurate even on immediate edge-scroll ticks.
+	vsLeft   core.Points
+	vsTop    core.Points
+	scrollX  core.Points
+	scrollY  core.Points
+	boxInVSX core.Points
+	boxInVSY core.Points
+	// lastPage is the most recent finger surface position, for edge scrolling.
+	lastPage core.Point
+	// direct maps page coordinates directly onto box (for blank-space long-press drags).
+	direct bool
+	// fromHandle says the drag began on the Android insertion handle.
+	fromHandle bool
+	// active says the drag is moving the caret and showing the loupe.
+	active bool
+	// moved says the finger moved past slop or changed the caret position.
+	moved bool
+	// menuWasOpen records whether the edit menu was open when the handle was touched.
+	menuWasOpen bool
+}
+
 type touchState struct {
-	drag       *touchHandleDrag
-	loupe      bool
-	hasSweep   bool
-	sweepFrom  pos
-	sweepTo    pos
-	pressPage  core.Point
-	sweeping   bool
-	menuOnLift bool
-	dragged    bool
-	menuOpen   bool
+	drag            *touchHandleDrag
+	caretDrag       *touchCaretDrag
+	loupe           bool
+	hasSweep        bool
+	hasCaretSweep   bool
+	sweepFrom       pos
+	sweepTo         pos
+	pressPage       core.Point
+	sweeping        bool
+	menuOnLift      bool
+	dragged         bool
+	menuOpen        bool
+	hideCaretHandle bool
+	caretEdgeStop   func() bool
+	rev             *core.Signal[int]
 }
 
 func nearTouchPoint(a, b core.Point, slop float64) bool {
@@ -77,9 +121,57 @@ func handleSelectionPos(fixed, p pos) (selection, bool) {
 	return selection{anchor: fixed, head: p, goal: -1}, true
 }
 
+func (e *ed) bumpTouch() {
+	if e.touch.rev != nil {
+		e.touch.rev.Update(inc)
+	}
+}
+
+func (e *ed) setHideCaretHandle(hide bool) {
+	if e.touch.hideCaretHandle == hide {
+		return
+	}
+	e.touch.hideCaretHandle = hide
+	e.bumpTouch()
+}
+
+func (e *ed) hasTouchCaret() bool {
+	return e.focused.GetUntracked() && len(e.st.sels) == 1 && e.st.primary().empty() && e.st.disp.count() > 0 && e.composing.GetUntracked() == ""
+}
+
+func (e *ed) hasInsertionHandle() bool {
+	e.selRev.Get()
+	e.textRev.Get()
+	e.composing.Get()
+	if e.touch.rev != nil {
+		e.touch.rev.Get()
+	}
+	if e.cx.Env().Desktop() || e.cx.Env().OS() != core.OSAndroid || !e.focused.Get() || e.composing.Get() != "" || e.touch.hideCaretHandle {
+		return false
+	}
+	return len(e.st.sels) == 1 && e.st.primary().empty() && e.st.disp.count() > 0
+}
+
+func (e *ed) hasInsertionHandleUntracked() bool {
+	if core.Untracked(e.cx, e.cx.Env().Desktop) || core.Untracked(e.cx, e.cx.Env().OS) != core.OSAndroid || !e.hasTouchCaret() || e.touch.hideCaretHandle {
+		return false
+	}
+	return true
+}
+
+func (e *ed) stopCaretEdge() {
+	if e.touch.caretEdgeStop != nil {
+		e.touch.caretEdgeStop()
+		e.touch.caretEdgeStop = nil
+	}
+}
+
 func (e *ed) clearTouchInteraction() {
+	e.stopCaretEdge()
 	e.touch.drag = nil
+	e.touch.caretDrag = nil
 	e.touch.hasSweep = false
+	e.touch.hasCaretSweep = false
 	e.touch.sweeping = false
 	e.touch.menuOnLift = false
 	e.hideLoupe()
@@ -89,17 +181,22 @@ func (e *ed) clearTouchInteraction() {
 func (e *ed) touchDown() {
 	e.touch.dragged = false
 	e.touch.hasSweep = false
+	e.touch.hasCaretSweep = false
 	e.touch.sweeping = false
 	e.touch.menuOnLift = false
-	e.hideLoupe()
+	if e.touch.caretDrag == nil || !e.touch.caretDrag.active {
+		e.hideLoupe()
+	}
 }
 
 func (e *ed) touchUp() {
-	if !e.touch.sweeping {
+	draggingCaret := e.touch.caretDrag != nil && e.touch.caretDrag.active
+	if !e.touch.sweeping && !draggingCaret {
 		e.touch.hasSweep = false
+		e.touch.hasCaretSweep = false
 		e.hideLoupe()
 	}
-	open := e.touch.menuOnLift && !e.touch.sweeping
+	open := e.touch.menuOnLift && !e.touch.sweeping && !draggingCaret
 	e.touch.menuOnLift = false
 	if open {
 		e.openEditMenu()
@@ -109,6 +206,337 @@ func (e *ed) touchUp() {
 
 func (e *ed) sweepArmed(page core.Point) bool {
 	return e.touch.hasSweep && !nearTouchPoint(e.touch.pressPage, page, touchSweepSlop)
+}
+
+func (e *ed) caretSweepArmed(page core.Point) bool {
+	return e.touch.hasCaretSweep && !nearTouchPoint(e.touch.pressPage, page, touchCaretDragSlop)
+}
+
+func (e *ed) caretPickupArmed(pt core.Point) bool {
+	if !e.hasTouchCaret() {
+		return false
+	}
+	p := e.st.primary().head
+	row := e.st.disp.rowOf(p)
+	cx := e.xOf(p)
+	top := e.rowTop(row)
+	rh := e.rowHeight(row)
+	x, y := float64(pt.X), float64(pt.Y)
+	return x >= float64(cx)-touchCaretHitWidth/2 && x <= float64(cx)+touchCaretHitWidth/2 &&
+		y >= float64(top)-touchCaretHitSlopY && y <= float64(top+rh)+touchCaretHitSlopY
+}
+
+// touchWordUnder reports the word under box point pt at p, rejecting empty
+// lines, whitespace, and blank space past a line's end.
+func (e *ed) touchWordUnder(pt core.Point, p pos) (int, int, bool) {
+	line := e.st.line(p.line)
+	a, b := e.st.lang.wordAt(line, p.col)
+	if a >= b {
+		return 0, 0, false
+	}
+	row := e.st.disp.rowOf(p)
+	top := e.rowTop(row)
+	rh := e.rowHeight(row)
+	if float64(pt.Y) < float64(top)-touchWordSlop || float64(pt.Y) > float64(top+rh)+touchWordSlop {
+		return 0, 0, false
+	}
+	rowA := e.st.disp.rowOf(pos{p.line, a})
+	rowB := e.st.disp.rowOf(pos{p.line, b})
+	x := float64(pt.X)
+	if rowA == row && x < float64(e.xOf(pos{p.line, a}))-touchWordSlop {
+		return 0, 0, false
+	}
+	if rowB == row && x > float64(e.xOf(pos{p.line, b}))+touchWordSlop {
+		return 0, 0, false
+	}
+	return a, b, true
+}
+
+func (e *ed) grantTouchResponder(ev core.ResponderEvent) {
+	switch {
+	case e.sweepArmed(ev.PagePosition):
+		e.beginSweep()
+		e.sweepTo(ev.PagePosition)
+	case e.caretSweepArmed(ev.PagePosition):
+		e.beginLongPressCaretDrag(ev.PagePosition)
+	default:
+		e.armCaretPickup(ev.PagePosition)
+	}
+}
+
+func (e *ed) moveTouchResponder(ev core.ResponderEvent) {
+	if e.touch.caretDrag != nil {
+		e.moveCaretDrag(ev.PagePosition)
+		return
+	}
+	if e.touch.sweeping {
+		e.sweepTo(ev.PagePosition)
+		return
+	}
+	if e.sweepArmed(ev.PagePosition) {
+		e.beginSweep()
+		e.sweepTo(ev.PagePosition)
+		return
+	}
+	if e.caretSweepArmed(ev.PagePosition) {
+		e.beginLongPressCaretDrag(ev.PagePosition)
+	}
+}
+
+func (e *ed) releaseTouchResponder() {
+	if e.touch.caretDrag != nil {
+		e.endCaretDrag(false)
+		return
+	}
+	if e.touch.sweeping {
+		e.endSweep()
+	}
+}
+
+func (e *ed) terminateTouchResponder() {
+	if e.touch.caretDrag != nil {
+		e.endCaretDrag(true)
+		return
+	}
+	if e.touch.sweeping {
+		e.endSweep()
+	}
+}
+
+func (e *ed) newCaretDrag(page core.Point, direct, fromHandle, active bool) *touchCaretDrag {
+	p := e.st.primary().head
+	row := e.st.disp.rowOf(p)
+	anchor := core.Point{
+		X: core.Points(e.xOf(p)),
+		Y: core.Points(e.rowTop(row) + e.rowHeight(row)/2),
+	}
+	box, _ := e.box.Bounds()
+	vsBox, hasVS := e.vs.Bounds()
+	sx, sy := e.scrollX.GetUntracked(), e.scrollY.GetUntracked()
+	vsLeft, vsTop := box.Origin.X+sx, box.Origin.Y+sy
+	boxInVSX, boxInVSY := core.Points(0), core.Points(0)
+	if hasVS {
+		vsLeft, vsTop = vsBox.Origin.X, vsBox.Origin.Y
+		boxInVSX = box.Origin.X + sx - vsBox.Origin.X
+		boxInVSY = box.Origin.Y + sy - vsBox.Origin.Y
+	}
+	return &touchCaretDrag{
+		anchor:     anchor,
+		origin:     page,
+		vsLeft:     vsLeft,
+		vsTop:      vsTop,
+		scrollX:    sx,
+		scrollY:    sy,
+		boxInVSX:   boxInVSX,
+		boxInVSY:   boxInVSY,
+		lastPage:   page,
+		direct:     direct,
+		fromHandle: fromHandle,
+		active:     active,
+	}
+}
+
+func (e *ed) armCaretPickup(page core.Point) {
+	if !e.hasTouchCaret() {
+		return
+	}
+	e.stopCaretEdge()
+	e.touch.caretDrag = e.newCaretDrag(page, false, false, false)
+}
+
+func (e *ed) beginLongPressCaretDrag(page core.Point) {
+	e.stopCaretEdge()
+	e.touch.hasCaretSweep = false
+	e.touch.menuOnLift = false
+	e.closeEditMenu()
+	e.setHideCaretHandle(false)
+	d := e.newCaretDrag(page, true, false, true)
+	d.moved = true
+	e.touch.caretDrag = d
+	e.caretDragTo(page)
+}
+
+func (e *ed) beginCaretHandleDrag(page core.Point) {
+	if !e.hasTouchCaret() {
+		return
+	}
+	e.stopCaretEdge()
+	menuWasOpen := e.touch.menuOpen
+	e.closeEditMenu()
+	e.setHideCaretHandle(false)
+	d := e.newCaretDrag(page, false, true, true)
+	d.menuWasOpen = menuWasOpen
+	e.touch.caretDrag = d
+	e.showLoupe(page, e.st.primary().head)
+}
+
+func (e *ed) moveCaretDrag(page core.Point) {
+	d := e.touch.caretDrag
+	if d == nil {
+		return
+	}
+	d.lastPage = page
+	if !d.active {
+		if nearTouchPoint(d.origin, page, touchCaretDragSlop) {
+			return
+		}
+		d.active = true
+		d.moved = true
+		e.box.CancelPress()
+		e.closeEditMenu()
+		e.setHideCaretHandle(false)
+	}
+	e.caretDragTo(page)
+}
+
+func (e *ed) caretDragPoint(d *touchCaretDrag, page core.Point) (core.Point, bool) {
+	box, hasBox := e.box.Bounds()
+	vsBox, hasVS := e.vs.Bounds()
+	if !hasBox && !hasVS {
+		return core.Point{}, false
+	}
+	sx, sy := e.scrollX.GetUntracked(), e.scrollY.GetUntracked()
+	if d.direct {
+		ox, oy := box.Origin.X, box.Origin.Y
+		if hasVS {
+			ox = vsBox.Origin.X + d.boxInVSX - sx
+			oy = vsBox.Origin.Y + d.boxInVSY - sy
+		}
+		return core.Point{X: page.X - ox, Y: page.Y - oy}, true
+	}
+	scrolledX := sx - d.scrollX
+	scrolledY := sy - d.scrollY
+	if hasVS {
+		scrolledX += d.vsLeft - vsBox.Origin.X
+		scrolledY += d.vsTop - vsBox.Origin.Y
+	} else {
+		scrolledX += d.vsLeft - (box.Origin.X + sx)
+		scrolledY += d.vsTop - (box.Origin.Y + sy)
+	}
+	return core.Point{
+		X: d.anchor.X + (page.X - d.origin.X) + scrolledX,
+		Y: d.anchor.Y + (page.Y - d.origin.Y) + scrolledY,
+	}, true
+}
+
+func (e *ed) caretDragTo(page core.Point) {
+	d := e.touch.caretDrag
+	if d == nil || !d.active {
+		return
+	}
+	d.lastPage = page
+	if !d.moved && !nearTouchPoint(d.origin, page, touchCaretDragSlop) {
+		d.moved = true
+	}
+	at, ok := e.caretDragPoint(d, page)
+	if !ok {
+		return
+	}
+	p := e.posAt(at)
+	cur := e.st.primary()
+	if len(e.st.sels) == 1 && cur.empty() && cur.head == p {
+		e.showLoupe(page, p)
+		e.scheduleCaretEdge()
+		return
+	}
+	d.moved = true
+	e.st.setSels([]selection{caret(p)})
+	e.touchSel = nil
+	if !e.sinkFits() {
+		e.clearSink()
+	}
+	e.selRev.Update(inc)
+	e.reveal(p, false)
+	e.showLoupe(page, p)
+	e.reportSelection()
+	e.scheduleCaretEdge()
+}
+
+func (e *ed) caretEdgeDelta() (dx, dy float32) {
+	d := e.touch.caretDrag
+	if d == nil || !d.active {
+		return 0, 0
+	}
+	vsBox, ok := e.vs.Bounds()
+	if !ok {
+		return 0, 0
+	}
+	vp := e.viewport.GetUntracked()
+	vy := float32(d.lastPage.Y - vsBox.Origin.Y)
+	dy = edgeSpeed(vy, float32(vp.Height))
+	if !e.softWrap() {
+		vx := float32(d.lastPage.X - (vsBox.Origin.X + d.boxInVSX))
+		dx = edgeSpeed(vx, float32(vp.Width)-e.gutterWidth())
+	}
+	return dx, dy
+}
+
+func (e *ed) scheduleCaretEdge() {
+	if e.touch.caretEdgeStop != nil {
+		return
+	}
+	if dx, dy := e.caretEdgeDelta(); dx != 0 || dy != 0 {
+		e.touch.caretEdgeStop = e.cx.AfterFunc(edgeTick, e.caretEdgeScroll)
+	}
+}
+
+func (e *ed) caretEdgeScroll() {
+	e.touch.caretEdgeStop = nil
+	d := e.touch.caretDrag
+	if d == nil || !d.active || !e.focused.GetUntracked() {
+		return
+	}
+	dx, dy := e.caretEdgeDelta()
+	if dx == 0 && dy == 0 {
+		return
+	}
+	vp := e.viewport.GetUntracked()
+	y := float32(e.scrollY.GetUntracked())
+	toY := max(min(y+dy, e.contentHeight()-float32(vp.Height)), 0)
+	x := float32(e.scrollX.GetUntracked())
+	toX := max(min(x+dx, core.Untracked(e.cx, e.boxWidth)-(float32(vp.Width)-e.gutterWidth())), 0)
+	if toY == y && toX == x {
+		return
+	}
+	if toY != y {
+		e.vs.ScrollTo(core.Point{Y: core.Points(toY)}, false)
+		e.scrollY.Set(core.Points(toY))
+	}
+	if toX != x {
+		e.hs.ScrollTo(core.Point{X: core.Points(toX)}, false)
+		e.scrollX.Set(core.Points(toX))
+	}
+	e.caretDragTo(d.lastPage)
+}
+
+func (e *ed) endCaretDrag(terminated bool) {
+	d := e.touch.caretDrag
+	if d == nil {
+		return
+	}
+	e.stopCaretEdge()
+	e.touch.caretDrag = nil
+	if !d.active {
+		return
+	}
+	e.lastTap = time.Time{}
+	e.touch.dragged = true
+	e.hideLoupe()
+	e.recordSelections()
+	_ = terminated
+}
+
+func (e *ed) liftCaretHandle(page core.Point) {
+	d := e.touch.caretDrag
+	if d == nil {
+		return
+	}
+	tapped := !d.moved && nearTouchPoint(d.origin, page, touchSweepSlop)
+	menuWasOpen := d.menuWasOpen
+	e.endCaretDrag(false)
+	if tapped && !menuWasOpen {
+		e.openEditMenu()
+	}
 }
 
 func (e *ed) beginSweep() {
@@ -332,7 +760,22 @@ func (e *ed) openEditMenu() {
 	if core.Untracked(e.cx, e.cx.Env().Desktop) {
 		return
 	}
-	bounds, ok := e.touchSelectionBounds()
+	var bounds core.Bounds
+	var ok bool
+	if bounds, ok = e.touchSelectionBounds(); ok {
+		// Leave vertical room for the start and end handle knobs so the system
+		// edit menu does not cover them.
+		bounds.Origin.Y -= core.Points(touchKnobRoom)
+		bounds.Size.Height += core.Points(touchKnobRoom * 2)
+	} else if e.st.primary().empty() {
+		if _, hasBox := e.box.Bounds(); hasBox && e.st.disp.count() > 0 {
+			bounds = e.caretPage()
+			if e.hasInsertionHandleUntracked() {
+				bounds.Size.Height += core.Points(touchKnobRoom)
+			}
+			ok = true
+		}
+	}
 	if !ok {
 		e.closeEditMenu()
 		return
@@ -342,10 +785,6 @@ func (e *ed) openEditMenu() {
 		e.closeEditMenu()
 		return
 	}
-	// Leave vertical room for the start and end handle knobs so the system
-	// edit menu does not cover them.
-	bounds.Origin.Y -= core.Points(touchKnobRoom)
-	bounds.Size.Height += core.Points(touchKnobRoom * 2)
 	e.touch.menuOpen = true
 	e.sinkRef.OpenEditMenu(bounds, actions)
 }

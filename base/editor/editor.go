@@ -289,8 +289,9 @@ func newEd(cx *core.Scope, p Editor) *ed {
 		link: core.NewSignalFunc(cx, span{}, func(a, b span) bool { return a == b }), hasLink: core.NewSignal(cx, false),
 		inline: core.NewSignal(cx, ""), snipOn: core.NewSignal(cx, false), tabLeaves: core.NewSignal(cx, false),
 		sinkRef: &core.Ref{}, vs: &core.Ref{}, hs: &core.Ref{}, box: &core.Ref{}, win: window.New(4, 16), uniform: true,
-		searchComplete: true}
+		touch: touchState{rev: core.NewSignal(cx, 0)}, searchComplete: true}
 	cx.Cleanup(e.cancelSearch)
+	cx.Cleanup(e.clearTouchInteraction)
 	wraps := p.SoftWrap
 	if p.SoftWrapFunc != nil {
 		wraps = core.Untracked(cx, p.SoftWrapFunc)
@@ -759,6 +760,9 @@ func (e *ed) applyChanged(changes []change, report, bumpMarks bool) {
 		e.endSnippet()
 	}
 	e.hideInline()
+	e.lastTap = time.Time{}
+	e.clearTouchInteraction()
+	e.setHideCaretHandle(true)
 	prevMarks := len(e.marks)
 	e.dropDeletedInlays(changes)
 	marksMoved := len(e.marks) != prevMarks

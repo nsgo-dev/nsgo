@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/base/internal/syntax"
@@ -461,12 +462,17 @@ func (e *ed) textArea() core.Node {
 		}
 		box.OnLongPress = func(ev core.PressEvent) { e.longPressAt(ev.Position, ev.PagePosition) }
 		box.Responder = &core.Responder{
-			Claims:      []core.TouchClaim{{OnMove: true, Ask: func(ev core.ResponderEvent) bool { return e.sweepArmed(ev.PagePosition) }}},
+			Claims: []core.TouchClaim{
+				{KeepPress: true, Ask: func(ev core.ResponderEvent) bool { return e.caretPickupArmed(ev.Position) }},
+				{OnMove: true, Ask: func(ev core.ResponderEvent) bool {
+					return e.sweepArmed(ev.PagePosition) || e.caretSweepArmed(ev.PagePosition)
+				}},
+			},
 			Keep:        true,
-			OnGrant:     func(ev core.ResponderEvent) { e.beginSweep(); e.sweepTo(ev.PagePosition) },
-			OnMove:      func(ev core.ResponderEvent) { e.sweepTo(ev.PagePosition) },
-			OnRelease:   func(core.ResponderEvent) { e.endSweep() },
-			OnTerminate: func(core.ResponderEvent) { e.endSweep() },
+			OnGrant:     func(ev core.ResponderEvent) { e.grantTouchResponder(ev) },
+			OnMove:      func(ev core.ResponderEvent) { e.moveTouchResponder(ev) },
+			OnRelease:   func(core.ResponderEvent) { e.releaseTouchResponder() },
+			OnTerminate: func(core.ResponderEvent) { e.terminateTouchResponder() },
 		}
 	}
 	box.Children = []core.Node{
@@ -2160,12 +2166,14 @@ func (e *ed) sinkView() core.Node {
 		},
 		OnFocus: func() {
 			e.focused.Set(true)
+			e.setHideCaretHandle(false)
 			if e.p.OnFocus != nil {
 				e.p.OnFocus()
 			}
 		},
 		OnBlur: func() {
 			e.focused.Set(false)
+			e.setHideCaretHandle(false)
 			e.clearTouchInteraction()
 			e.endCompletion()
 			e.endSnippet()
@@ -2401,33 +2409,65 @@ func (e *ed) tap(pt core.Point) {
 		e.contextMenuAt()
 		return
 	}
-	e.st.setSels([]selection{caret(e.posAt(pt))})
+	hadCaret := e.focused.GetUntracked() && len(e.st.sels) == 1 && e.st.primary().empty()
+	beforeHead := e.st.primary().head
+	wasOpen := e.touch.menuOpen
+	p := e.posAt(pt)
+	e.st.setSels([]selection{caret(p)})
 	e.moved()
+	e.setHideCaretHandle(false)
+	if !wasOpen && hadCaret && e.st.primary().empty() && e.st.primary().head == beforeHead {
+		e.openEditMenu()
+	}
 }
 
 // longPress selects the word under the finger, the touch selection with
 // handles, and asks for the edit menu over it.
 func (e *ed) longPress(pt core.Point) {
+	e.lastTap = time.Time{}
 	e.selectWordForTouch(pt)
 	e.openEditMenu()
 	e.contextMenuAt()
 }
 
 // longPressAt handles a live long-press gesture on touch screens: selects the
-// word under the finger, presents the text loupe over the active endpoint,
-// arms a word-by-word sweep while the finger remains down, and defers the edit
-// menu until lift or sweep completion.
+// word under the finger (or places the caret on blank space), presents the
+// text loupe over the active endpoint, arms a word-by-word sweep or caret drag
+// while the finger remains down, and defers the edit menu until lift or drag
+// completion.
 func (e *ed) longPressAt(pt, page core.Point) {
+	e.lastTap = time.Time{}
 	e.closeEditMenu()
-	e.selectWordForTouch(pt)
-	sel := e.st.primary()
+	e.stopCaretEdge()
+	e.touch.caretDrag = nil
+	p := e.posAt(pt)
+	if a, b, ok := e.touchWordUnder(pt, p); ok {
+		sel := selection{anchor: pos{p.line, a}, head: pos{p.line, b}, goal: -1}
+		e.st.setSels([]selection{sel})
+		e.moved()
+		e.touchSel = &sel
+		e.selRev.Update(inc)
+		e.sinkRef.Focus()
+		e.touch.pressPage = page
+		e.touch.hasSweep = true
+		e.touch.hasCaretSweep = false
+		e.touch.sweepFrom = sel.start()
+		e.touch.sweepTo = sel.end()
+		e.touch.sweeping = false
+		e.touch.menuOnLift = true
+		e.showLoupe(page, sel.head)
+		return
+	}
+	e.st.setSels([]selection{caret(p)})
+	e.moved()
+	e.setHideCaretHandle(false)
+	e.sinkRef.Focus()
 	e.touch.pressPage = page
-	e.touch.hasSweep = true
-	e.touch.sweepFrom = sel.start()
-	e.touch.sweepTo = sel.end()
+	e.touch.hasSweep = false
+	e.touch.hasCaretSweep = true
 	e.touch.sweeping = false
 	e.touch.menuOnLift = true
-	e.showLoupe(page, sel.head)
+	e.showLoupe(page, p)
 }
 
 func (e *ed) selectWordForTouch(pt core.Point) {
@@ -2462,22 +2502,112 @@ func union(a, b core.Bounds) core.Bounds {
 	return core.Bounds{Origin: core.Point{X: x0, Y: y0}, Size: core.Size{Width: x1 - x0, Height: y1 - y0}}
 }
 
-// handles are a touch selection's handles: a knob and stem at each end that a
-// finger drags with the opposite endpoint pinned at grant.
+// handles are a touch selection's handles (a knob and stem at each end that a
+// finger drags with the opposite endpoint pinned at grant) and the Android
+// insertion handle under a collapsed caret.
 func (e *ed) handles() core.Node {
 	shown := func() bool {
 		e.selRev.Get()
 		return e.touchSel != nil && e.focused.Get() && len(e.st.sels) == 1 && !e.st.primary().empty()
 	}
-	return core.Show{When: shown, Then: func(cx *core.Scope) core.Node {
-		cx.Cleanup(e.hideLoupe)
-		handle := func(start bool) core.Node {
-			end := func() pos {
-				p := e.st.primary()
-				if start {
-					return p.start()
+	return core.Group{
+		core.Show{When: shown, Then: func(cx *core.Scope) core.Node {
+			cx.Cleanup(func() {
+				if e.touch.drag != nil {
+					e.touch.drag = nil
+					e.hideLoupe()
 				}
-				return p.end()
+			})
+			handle := func(start bool) core.Node {
+				end := func() pos {
+					p := e.st.primary()
+					if start {
+						return p.start()
+					}
+					return p.end()
+				}
+				knob := core.View{
+					Class:         e.p.Classes.SelectionHandle,
+					PointerEvents: core.PointerEventsNone,
+					Style:         core.Style{Width: core.Pt(touchKnobSize), Height: core.Pt(touchKnobSize), CornerRadius: touchKnobSize / 2},
+					StyleFunc:     func() core.Style { return e.styles().SelectionHandle },
+				}
+				slot := core.View{
+					PointerEvents: core.PointerEventsNone,
+					Style:         core.Style{Height: core.Pt(touchKnobRoom), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+					Children:      []core.Node{knob},
+				}
+				stem := core.View{
+					Class:         e.p.Classes.SelectionHandle,
+					PointerEvents: core.PointerEventsNone,
+					Style:         core.Style{Width: core.Pt(touchStemWidth), Height: core.Pct(100), CornerRadius: touchStemWidth / 2},
+					StyleFunc:     func() core.Style { return e.styles().SelectionHandle },
+				}
+				line := core.View{
+					PointerEvents: core.PointerEventsNone,
+					StyleFunc: func() core.Style {
+						e.selRev.Get()
+						e.marksRev.Get()
+						e.geoRev.Get()
+						row := e.st.disp.rowOf(end())
+						return core.Style{Height: core.Pt(core.Points(e.rowHeight(row))), AlignItems: core.AlignCenter}
+					},
+					Children: []core.Node{stem},
+				}
+				kids := []core.Node{line, slot}
+				slop := core.Edges{Right: touchHandleSlop, Bottom: touchHandleSlop}
+				if start {
+					kids = []core.Node{slot, line}
+					slop = core.Edges{Top: touchHandleSlop, Left: touchHandleSlop}
+				}
+				return core.View{
+					TestID:  map[bool]string{true: "selection-handle-start", false: "selection-handle-end"}[start],
+					HitSlop: slop,
+					StyleFunc: func() core.Style {
+						e.selRev.Get()
+						e.marksRev.Get()
+						e.geoRev.Get()
+						p := end()
+						row := e.st.disp.rowOf(p)
+						rh := e.rowHeight(row)
+						y := e.rowTop(row)
+						if start {
+							y -= touchKnobRoom
+						}
+						return core.Style{
+							Position: core.Absolute,
+							Left:     core.Pt(core.Points(e.xOf(p) - touchHandleWidth/2)),
+							Top:      core.Pt(core.Points(y)),
+							Width:    core.Pt(touchHandleWidth),
+							Height:   core.Pt(core.Points(rh + touchKnobRoom)),
+						}
+					},
+					Responder: &core.Responder{
+						Claims: []core.TouchClaim{{}},
+						Keep:   true,
+						OnGrant: func(ev core.ResponderEvent) {
+							e.beginHandleDrag(e.handleUnder(start, ev.PagePosition), ev.PagePosition)
+						},
+						OnMove:      func(ev core.ResponderEvent) { e.handleDragTo(ev.PagePosition) },
+						OnRelease:   func(core.ResponderEvent) { e.endHandleDrag() },
+						OnTerminate: func(core.ResponderEvent) { e.endHandleDrag() },
+					},
+					Children: kids,
+				}
+			}
+			return core.Group{handle(true), handle(false)}
+		}},
+		core.Show{When: e.hasInsertionHandle, Then: func(cx *core.Scope) core.Node {
+			cx.Cleanup(func() {
+				if e.touch.caretDrag != nil && e.touch.caretDrag.fromHandle {
+					e.endCaretDrag(true)
+				}
+			})
+			stem := core.View{
+				Class:         e.p.Classes.SelectionHandle,
+				PointerEvents: core.PointerEventsNone,
+				Style:         core.Style{Width: core.Pt(touchStemWidth), Height: core.Pt(4), CornerRadius: touchStemWidth / 2},
+				StyleFunc:     func() core.Style { return e.styles().SelectionHandle },
 			}
 			knob := core.View{
 				Class:         e.p.Classes.SelectionHandle,
@@ -2485,71 +2615,39 @@ func (e *ed) handles() core.Node {
 				Style:         core.Style{Width: core.Pt(touchKnobSize), Height: core.Pt(touchKnobSize), CornerRadius: touchKnobSize / 2},
 				StyleFunc:     func() core.Style { return e.styles().SelectionHandle },
 			}
-			slot := core.View{
-				PointerEvents: core.PointerEventsNone,
-				Style:         core.Style{Height: core.Pt(touchKnobRoom), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-				Children:      []core.Node{knob},
-			}
-			stem := core.View{
-				Class:         e.p.Classes.SelectionHandle,
-				PointerEvents: core.PointerEventsNone,
-				Style:         core.Style{Width: core.Pt(touchStemWidth), Height: core.Pct(100), CornerRadius: touchStemWidth / 2},
-				StyleFunc:     func() core.Style { return e.styles().SelectionHandle },
-			}
-			line := core.View{
-				PointerEvents: core.PointerEventsNone,
-				StyleFunc: func() core.Style {
-					e.selRev.Get()
-					e.marksRev.Get()
-					e.geoRev.Get()
-					row := e.st.disp.rowOf(end())
-					return core.Style{Height: core.Pt(core.Points(e.rowHeight(row))), AlignItems: core.AlignCenter}
-				},
-				Children: []core.Node{stem},
-			}
-			kids := []core.Node{line, slot}
-			slop := core.Edges{Right: touchHandleSlop, Bottom: touchHandleSlop}
-			if start {
-				kids = []core.Node{slot, line}
-				slop = core.Edges{Top: touchHandleSlop, Left: touchHandleSlop}
-			}
 			return core.View{
-				TestID:  map[bool]string{true: "selection-handle-start", false: "selection-handle-end"}[start],
-				HitSlop: slop,
+				TestID:  "caret-handle",
+				HitSlop: core.Edges{Left: touchHandleSlop, Right: touchHandleSlop, Bottom: touchHandleSlop},
 				StyleFunc: func() core.Style {
 					e.selRev.Get()
 					e.marksRev.Get()
 					e.geoRev.Get()
-					p := end()
+					p := e.st.primary().head
 					row := e.st.disp.rowOf(p)
 					rh := e.rowHeight(row)
-					y := e.rowTop(row)
-					if start {
-						y -= touchKnobRoom
-					}
+					y := e.rowTop(row) + rh
 					return core.Style{
-						Position: core.Absolute,
-						Left:     core.Pt(core.Points(e.xOf(p) - touchHandleWidth/2)),
-						Top:      core.Pt(core.Points(y)),
-						Width:    core.Pt(touchHandleWidth),
-						Height:   core.Pt(core.Points(rh + touchKnobRoom)),
+						Position:       core.Absolute,
+						Left:           core.Pt(core.Points(e.xOf(p) - touchHandleWidth/2)),
+						Top:            core.Pt(core.Points(y)),
+						Width:          core.Pt(touchHandleWidth),
+						Height:         core.Pt(touchKnobRoom),
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifyStart,
 					}
 				},
 				Responder: &core.Responder{
-					Claims: []core.TouchClaim{{}},
-					Keep:   true,
-					OnGrant: func(ev core.ResponderEvent) {
-						e.beginHandleDrag(e.handleUnder(start, ev.PagePosition), ev.PagePosition)
-					},
-					OnMove:      func(ev core.ResponderEvent) { e.handleDragTo(ev.PagePosition) },
-					OnRelease:   func(core.ResponderEvent) { e.endHandleDrag() },
-					OnTerminate: func(core.ResponderEvent) { e.endHandleDrag() },
+					Claims:      []core.TouchClaim{{}},
+					Keep:        true,
+					OnGrant:     func(ev core.ResponderEvent) { e.beginCaretHandleDrag(ev.PagePosition) },
+					OnMove:      func(ev core.ResponderEvent) { e.moveCaretDrag(ev.PagePosition) },
+					OnRelease:   func(ev core.ResponderEvent) { e.liftCaretHandle(ev.PagePosition) },
+					OnTerminate: func(core.ResponderEvent) { e.endCaretDrag(true) },
 				},
-				Children: kids,
+				Children: []core.Node{stem, knob},
 			}
-		}
-		return core.Group{handle(true), handle(false)}
-	}}
+		}},
+	}
 }
 
 // Focus gives the editor the keyboard; Blur takes it.

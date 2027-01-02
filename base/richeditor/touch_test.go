@@ -858,3 +858,277 @@ func TestTouchTapOnAHandleIsATapOfTheText(t *testing.T) {
 		t.Fatalf("a tap on a handle left %q selected, its menu open: %v", got, app.EditMenu != nil)
 	}
 }
+
+func TestTouchIOSCaretPickupDragClaimsScrollAndShowsLoupe(t *testing.T) {
+	var md strings.Builder
+	for range 25 {
+		md.WriteString("alpha beta gamma delta\n\n")
+	}
+	s := session(t, md.String())
+	app := nsgotest.Start(t, view(s, func(v *richeditor.View) {
+		v.Style = core.Style{Width: core.Pt(320), Height: core.Pt(160), FontSize: 16}
+	}), phone(t, core.OSIOS))
+	app.Settle()
+
+	// Tap inside paragraph 0 to focus and place the caret.
+	startPt := contentPoint(t, app, s, 4)
+	app.PressAt("id:rich-editor-content", startPt)
+	if !s.State().Selection.Empty() || s.State().Selection.Head() != 4 {
+		t.Fatalf("selection after tap = %+v, want caret at 4", s.State().Selection)
+	}
+	// iOS does not show an insertion handle under a collapsed caret.
+	if app.Exists("id:rich-editor-caret-handle") {
+		t.Fatal("Android insertion handle showed on iOS")
+	}
+
+	// Pick up the caret directly and drag down into paragraph 2 without scrolling.
+	targetPos := s.State().Doc.Child(0).NodeSize() + s.State().Doc.Child(1).NodeSize() + 8
+	targetPt := contentPoint(t, app, s, targetPos)
+	f := app.Touch("id:rich-editor-content", startPt)
+	if app.TextLoupe != nil {
+		t.Fatalf("loupe showed on touch down before dragging caret: %+v", app.TextLoupe)
+	}
+	f.Move(targetPt)
+	if app.TextLoupe == nil {
+		t.Fatal("dragging the caret did not show TextLoupe")
+	}
+	if !s.State().Selection.Empty() {
+		t.Fatalf("dragging the caret created a range %q instead of moving a collapsed caret", selected(s))
+	}
+	if got := s.State().Selection.Head(); got != targetPos {
+		t.Fatalf("caret after pickup drag = %d, want %d", got, targetPos)
+	}
+	if off := app.Find("id:rich-editor-scroll").Offset.Y; off != 0 {
+		t.Fatalf("scroll view stole caret pickup drag: scrollY=%v, want 0", off)
+	}
+	f.Lift()
+	if app.TextLoupe != nil {
+		t.Fatalf("loupe stayed open after releasing caret drag: %+v", app.TextLoupe)
+	}
+	if app.EditMenu != nil {
+		t.Fatalf("edit menu unexpectedly opened after caret drag: %+v", app.EditMenu)
+	}
+
+	// Dragging starting away from the caret scrolls the editor normally without moving the caret.
+	caretBefore := s.State().Selection.Head()
+	awayStart := core.Point{X: 260, Y: 130}
+	awayMid := core.Point{X: 260, Y: 110}
+	awayEnd := core.Point{X: 260, Y: 30}
+	f = app.Touch("id:rich-editor-content", awayStart)
+	f.Move(awayMid)
+	f.Move(awayEnd)
+	if app.TextLoupe != nil {
+		t.Fatalf("scrolling away from caret unexpectedly showed TextLoupe: %+v", app.TextLoupe)
+	}
+	f.Lift()
+	if off := app.Find("id:rich-editor-scroll").Offset.Y; off <= 0 {
+		t.Fatalf("dragging away from caret did not scroll editor: scrollY=%v", off)
+	}
+	if got := s.State().Selection.Head(); got != caretBefore {
+		t.Fatalf("scrolling away from caret moved caret from %d to %d", caretBefore, got)
+	}
+}
+
+func TestTouchLongPressBlankSpaceDragsCaretWithLoupe(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		os   core.OS
+	}{
+		{"iOS", core.OSIOS},
+		{"Android", core.OSAndroid},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			richeditor.NeedsOS(t, tc.os)
+			s := session(t, "quick brown fox\n\nsecond paragraph\n")
+			app := nsgotest.Start(t, view(s, func(v *richeditor.View) {
+				v.Style = core.Style{Width: core.Pt(360), Height: core.Pt(180), FontSize: 16}
+			}), phone(t, tc.os))
+			app.Settle()
+
+			line0Pt := contentPoint(t, app, s, 9)
+			blankPt := core.Point{X: 300, Y: line0Pt.Y}
+			quickPt := contentPoint(t, app, s, 3)
+			secondPos := s.State().Doc.Child(0).NodeSize() + 5
+			secondPt := contentPoint(t, app, s, secondPos)
+
+			// Long-press blank space without lifting places caret and shows loupe.
+			f := app.Touch("id:rich-editor-content", blankPt)
+			f.Hold(500 * time.Millisecond)
+			if !s.State().Selection.Empty() {
+				t.Fatalf("long press on blank space selected %q, want collapsed caret", selected(s))
+			}
+			if app.TextLoupe == nil {
+				t.Fatal("long press on blank space did not show TextLoupe")
+			}
+			if app.EditMenu != nil {
+				t.Fatal("edit menu opened while finger was still held")
+			}
+
+			// Dragging leftward into "quick" moves the collapsed caret with loupe.
+			f.Move(quickPt)
+			if !s.State().Selection.Empty() {
+				t.Fatalf("dragging after blank-space long press selected %q instead of moving caret", selected(s))
+			}
+			if got := s.State().Selection.Head(); got != 3 {
+				t.Fatalf("caret after dragging left = %d, want 3", got)
+			}
+			if app.TextLoupe == nil {
+				t.Fatal("loupe disappeared while dragging caret from blank-space long press")
+			}
+
+			// Dragging down into second paragraph moves the collapsed caret there too.
+			f.Move(secondPt)
+			if !s.State().Selection.Empty() || s.State().Selection.Head() != secondPos {
+				t.Fatalf("caret after dragging to second paragraph = %+v, want collapsed %d", s.State().Selection, secondPos)
+			}
+			if app.TextLoupe == nil {
+				t.Fatal("loupe disappeared while dragging caret to second paragraph")
+			}
+
+			f.Lift()
+			if app.TextLoupe != nil {
+				t.Fatalf("loupe stayed open after releasing blank-space caret drag: %+v", app.TextLoupe)
+			}
+			if app.Exists("id:rich-editor-selection-handle-start") {
+				t.Fatal("selection handles appeared after collapsed caret drag")
+			}
+		})
+	}
+}
+
+func TestTouchAndroidInsertionHandleShowsDragsTogglesAndHidesOnTyping(t *testing.T) {
+	var md strings.Builder
+	for range 20 {
+		md.WriteString("alpha beta gamma delta\n\n")
+	}
+	s := session(t, md.String())
+	var ref richeditor.Ref
+	app := nsgotest.Start(t, view(s, func(v *richeditor.View) {
+		v.Ref = &ref
+		v.Style = core.Style{Width: core.Pt(320), Height: core.Pt(180), FontSize: 16}
+	}), phone(t, core.OSAndroid))
+	app.Clipboard = "paste-me"
+	app.Settle()
+
+	// Tap paragraph 0 to place caret: Android insertion handle appears directly beneath the caret.
+	tapPt := contentPoint(t, app, s, 4)
+	app.PressAt("id:rich-editor-content", tapPt)
+	if !s.State().Selection.Empty() || s.State().Selection.Head() != 4 {
+		t.Fatalf("selection after tap = %+v, want caret at 4", s.State().Selection)
+	}
+	handle := app.Find("id:rich-editor-caret-handle")
+	caretBox, ok := richeditor.PageCoordsIn(app, s, 4, 1)
+	if !ok {
+		t.Fatal("no page coords for caret")
+	}
+	if float64(pageOrigin(handle).Y) < caretBox.Y+caretBox.Height-1 {
+		t.Fatalf("insertion handle top %v is not below caret bottom %v", pageOrigin(handle).Y, caretBox.Y+caretBox.Height)
+	}
+	if app.Exists("id:rich-editor-selection-handle-start") {
+		t.Fatal("selection handles showed for collapsed caret")
+	}
+
+	// Touching the insertion handle immediately shows the magnifier/loupe and claims the drag.
+	down := core.Point{X: handle.Frame.Size.Width / 2, Y: handle.Frame.Size.Height / 2}
+	f := app.Touch("id:rich-editor-caret-handle", down)
+	if app.TextLoupe == nil {
+		t.Fatal("touch down on Android insertion handle did not show TextLoupe")
+	}
+	targetPos := s.State().Doc.Child(0).NodeSize() + 10
+	targetBox, ok := richeditor.PageCoordsIn(app, s, targetPos, 1)
+	if !ok {
+		t.Fatal("no page coords for target")
+	}
+	f.Move(core.Point{
+		X: down.X + core.Points(targetBox.X-caretBox.X),
+		Y: down.Y + core.Points(targetBox.Y-caretBox.Y),
+	})
+	if app.TextLoupe == nil {
+		t.Fatal("loupe disappeared while dragging Android insertion handle")
+	}
+	if !s.State().Selection.Empty() || s.State().Selection.Head() != targetPos {
+		t.Fatalf("selection after dragging insertion handle = %+v, want collapsed %d", s.State().Selection, targetPos)
+	}
+	if off := app.Find("id:rich-editor-scroll").Offset.Y; off != 0 {
+		t.Fatalf("scroll view stole Android insertion handle drag: scrollY=%v", off)
+	}
+	f.Lift()
+	if app.TextLoupe != nil {
+		t.Fatalf("loupe stayed open after lifting Android insertion handle: %+v", app.TextLoupe)
+	}
+	// Handle stays visible at the new caret position.
+	app.Find("id:rich-editor-caret-handle")
+
+	// Tapping the insertion handle without dragging toggles the caret edit menu.
+	handle = app.Find("id:rich-editor-caret-handle")
+	mid := core.Point{X: handle.Frame.Size.Width / 2, Y: handle.Frame.Size.Height / 2}
+	app.Touch("id:rich-editor-caret-handle", mid).Lift()
+	if app.EditMenu == nil {
+		t.Fatal("tapping Android insertion handle did not open caret edit menu")
+	}
+	app.Touch("id:rich-editor-caret-handle", mid).Lift()
+	if app.EditMenu != nil {
+		t.Fatalf("second tap on Android insertion handle did not close edit menu: %+v", app.EditMenu)
+	}
+
+	// Typing hides the insertion handle; tapping brings it back.
+	app.Post(func() {
+		st := s.State()
+		s.Dispatch(st.Tr().InsertText("x", st.Selection.Head(), st.Selection.Head()))
+	})
+	app.Settle()
+	if app.Exists("id:rich-editor-caret-handle") {
+		t.Fatal("Android insertion handle stayed visible while typing")
+	}
+	app.PressAt("id:rich-editor-content", contentPoint(t, app, s, 4))
+	app.Find("id:rich-editor-caret-handle")
+
+	// Selecting a word hides the insertion handle and shows start/end selection handles.
+	app.LongPressAt("id:rich-editor-content", contentPoint(t, app, s, 8))
+	if app.Exists("id:rich-editor-caret-handle") {
+		t.Fatal("insertion handle stayed visible alongside range selection")
+	}
+	app.Find("id:rich-editor-selection-handle-start")
+	app.Find("id:rich-editor-selection-handle-end")
+
+	// Collapsing via tap outside the selection then blurring hides the insertion handle.
+	app.Advance(600 * time.Millisecond)
+	app.PressAt("id:rich-editor-content", contentPoint(t, app, s, 16))
+	app.Find("id:rich-editor-caret-handle")
+	app.Post(func() { ref.Blur() })
+	app.Settle()
+	if app.Exists("id:rich-editor-caret-handle") {
+		t.Fatal("Android insertion handle stayed visible after blur")
+	}
+}
+
+func TestTouchCaretDragScrollsNearViewportEdge(t *testing.T) {
+	var md strings.Builder
+	for range 30 {
+		md.WriteString("alpha beta gamma delta\n\n")
+	}
+	s := session(t, md.String())
+	app := nsgotest.Start(t, view(s, func(v *richeditor.View) {
+		v.Style = core.Style{Width: core.Pt(320), Height: core.Pt(140), FontSize: 16}
+	}), phone(t, core.OSIOS))
+	app.Settle()
+
+	startPt := contentPoint(t, app, s, 4)
+	app.PressAt("id:rich-editor-content", startPt)
+	f := app.Touch("id:rich-editor-content", startPt)
+	// Drag near the bottom edge of the 140pt viewport and hold while edge-scroll ticks.
+	f.Move(core.Point{X: startPt.X, Y: 136})
+	headBefore := s.State().Selection.Head()
+	app.Advance(120 * time.Millisecond)
+	app.Settle()
+	if off := app.Find("id:rich-editor-scroll").Offset.Y; off <= 0 {
+		t.Fatalf("caret drag near bottom edge did not scroll viewport: scrollY=%v", off)
+	}
+	if headAfter := s.State().Selection.Head(); headAfter <= headBefore {
+		t.Fatalf("caret did not advance during edge scroll: before=%d after=%d", headBefore, headAfter)
+	}
+	f.Lift()
+	if app.TextLoupe != nil {
+		t.Fatalf("loupe stayed open after edge-scroll caret drag: %+v", app.TextLoupe)
+	}
+}

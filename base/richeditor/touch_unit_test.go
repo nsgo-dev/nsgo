@@ -47,6 +47,24 @@ func TestTouchHelpers(t *testing.T) {
 		t.Fatalf("menuBoundsAroundHandles = %+v", grown)
 	}
 
+	// caretHitBox expands horizontally by caretHitWidth/2 and vertically by caretHitSlopY.
+	hit := caretHitBox(caret)
+	if hit != (Rect2{X: 100 - caretHitWidth/2, Y: 40 - caretHitSlopY, Width: caretHitWidth, Height: 20 + caretHitSlopY*2}) {
+		t.Fatalf("caretHitBox = %+v", hit)
+	}
+
+	// caretHandleBox places the Android insertion handle directly beneath the caret.
+	ins := caretHandleBox(caret)
+	if ins != (Rect2{X: 100 - handleWidth/2, Y: 60, Width: handleWidth, Height: knobRoom}) {
+		t.Fatalf("caretHandleBox = %+v", ins)
+	}
+
+	// menuBoundsAboveCaretHandle leaves knobRoom below the caret clear for the insertion handle.
+	caretMenu := menuBoundsAboveCaretHandle(caret)
+	if caretMenu != (Rect2{X: 100, Y: 40, Width: 0, Height: 20 + knobRoom}) {
+		t.Fatalf("menuBoundsAboveCaretHandle = %+v", caretMenu)
+	}
+
 	// menuActions matches native input rules.
 	if got := menuActions(true, true, false); got != core.EditCut|core.EditCopy|core.EditPaste|core.EditSelectAll {
 		t.Fatalf("editable selection = %d", got)

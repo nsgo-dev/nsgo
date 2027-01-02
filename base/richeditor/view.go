@@ -549,7 +549,7 @@ func (p View) Render(cx *core.Scope) core.Node {
 				next.views = append(next.views, h)
 				stop = next.Subscribe(func(st *State, trs []*Transaction) { v.changed(st, trs) })
 				st := next.State()
-				v.closeEditMenu()
+				v.clearTouchInteraction()
 				v.link.hide()
 				v.revealReq = revealReq{}
 				v.root.built = false
@@ -565,6 +565,7 @@ func (p View) Render(cx *core.Scope) core.Node {
 	}
 	cx.Cleanup(func() {
 		stop()
+		v.clearTouchInteraction()
 		v.notifyCompositionEnded()
 		v.s.views = slices.DeleteFunc(v.s.views, func(o *viewHandle) bool { return o == h })
 		if p.Ref != nil && p.Ref.v == v {
@@ -1188,7 +1189,7 @@ func (v *rv) changed(st *State, trs []*Transaction) {
 				v.lineUpstream = upstream
 			}
 		}
-		v.touchFollow()
+		v.touchFollow(st.Doc != v.lastDoc)
 	})
 	if scrolled {
 		v.scheduleReveal(revealReq{kind: revealHead, align: core.ScrollAlignNearest})
@@ -2032,11 +2033,17 @@ func (v *rv) contentBox() core.Node {
 		box.OnPress = func(e core.PressEvent) { v.tap(e.Position, e.PagePosition, e.Modifiers, e.Clicks) }
 		box.OnLongPress = func(e core.PressEvent) { v.longPress(e.Position, e.PagePosition) }
 		box.Responder = &core.Responder{
-			Claims:      []core.TouchClaim{{OnMove: true, Ask: func(e core.ResponderEvent) bool { return v.sweepArmed(e.PagePosition) }}},
-			OnGrant:     func(e core.ResponderEvent) { v.beginSweep(); v.sweepTo(e.PagePosition) },
-			OnMove:      func(e core.ResponderEvent) { v.sweepTo(e.PagePosition) },
-			OnRelease:   func(core.ResponderEvent) { v.endSweep() },
-			OnTerminate: func(core.ResponderEvent) { v.endSweep() },
+			Claims: []core.TouchClaim{
+				{KeepPress: true, Ask: func(e core.ResponderEvent) bool { return v.caretPickupArmed(e.Position) }},
+				{OnMove: true, Ask: func(e core.ResponderEvent) bool {
+					return v.sweepArmed(e.PagePosition) || v.caretSweepArmed(e.PagePosition)
+				}},
+			},
+			Keep:        true,
+			OnGrant:     func(e core.ResponderEvent) { v.grantContentResponder(e) },
+			OnMove:      func(e core.ResponderEvent) { v.moveContentResponder(e) },
+			OnRelease:   func(core.ResponderEvent) { v.releaseContentResponder() },
+			OnTerminate: func(core.ResponderEvent) { v.terminateContentResponder() },
 		}
 	}
 	box.Children = []core.Node{v.selectionLayer(), v.kidViews(v.root), v.placeholder(), v.caret(), v.gapCursor(), v.dropCursor(), v.tableControls(), v.handles(), v.blockHandle()}
