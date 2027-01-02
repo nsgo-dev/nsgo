@@ -40,6 +40,9 @@ type fakeASCState struct {
 	ageRating            map[string]any
 	ageRatingMissing     bool
 	openSubmissions      []fakeASCSubmission
+	itemStates           []string
+	resolved             int
+	swapOnResolve        bool
 	failReviewDetailBody string
 
 	// Recorded mutations.
@@ -221,6 +224,32 @@ func startFakeASCServer(t *testing.T, st *fakeASCState) (*httptest.Server, *appS
 				data = append(data, item)
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/reviewSubmissions/sub-x":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "sub-x", "type": "reviewSubmissions", "attributes": map[string]string{"state": st.openSubmissions[0].State}}})
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/reviewSubmissions/sub-x/items":
+			items := []map[string]any{}
+			for _, state := range st.itemStates {
+				items = append(items, map[string]any{"id": "item-1", "type": "reviewSubmissionItems", "attributes": map[string]string{"state": state}, "relationships": map[string]any{"appStoreVersion": map[string]any{"data": map[string]string{"type": "appStoreVersions", "id": "ver-1"}}}})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": items})
+		case r.Method == http.MethodPatch && r.URL.Path == "/v1/reviewSubmissionItems/item-1":
+			var req struct {
+				Data struct {
+					ID         string
+					Attributes struct{ Resolved bool }
+				}
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !req.Data.Attributes.Resolved || req.Data.ID != "item-1" || st.createdDetailAttrs == nil {
+				t.Error("resolved without review details or correct item")
+			}
+			st.resolved++
+			st.itemStates = []string{"READY_FOR_REVIEW"}
+			st.versionState = "READY_FOR_REVIEW"
+			if st.swapOnResolve {
+				st.attachedBuild.ID = "other-build"
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "item-1", "type": "reviewSubmissionItems", "attributes": map[string]string{"state": "READY_FOR_REVIEW"}}})
 
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/appStoreVersions/ver-1/build":
 			if st.attachedBuild == nil {
@@ -424,7 +453,7 @@ func startFakeASCServer(t *testing.T, st *fakeASCState) (*httptest.Server, *appS
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/appStoreReviewAttachments"):
 			items := make([]map[string]any, 0, len(st.existingAttachments))
 			for _, id := range st.existingAttachments {
-				items = append(items, map[string]any{"id": id, "type": "appStoreReviewAttachments"})
+				items = append(items, map[string]any{"id": id, "type": "appStoreReviewAttachments", "attributes": map[string]any{"fileName": "proof.txt", "sourceFileChecksum": st.committedAttachMD5[id], "assetDeliveryState": map[string]string{"state": "COMPLETE"}}})
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": items})
 
@@ -538,7 +567,7 @@ func startFakeASCServer(t *testing.T, st *fakeASCState) (*httptest.Server, *appS
 				st.versionState = "PREPARE_FOR_SUBMISSION"
 				st.openSubmissions = nil
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": id, "type": "reviewSubmissions"}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": id, "type": "reviewSubmissions", "attributes": map[string]string{"state": st.versionState}}})
 
 		default:
 			t.Errorf("unexpected App Store Connect request: %s %s", r.Method, r.URL.String())
@@ -1032,6 +1061,33 @@ func TestValidateAppStoreReleaseSchedule(t *testing.T) {
 	}
 }
 
+func TestPublishAppStoreReviewCorrectionEvidence(t *testing.T) {
+	st := newReadyFakeASCState()
+	_, client := startFakeASCServer(t, st)
+	file := filepath.Join(t.TempDir(), "proof.txt")
+	if err := os.WriteFile(file, []byte("review evidence"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := fileMD5Hex(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.existingAttachments = []string{"existing"}
+	st.committedAttachMD5["existing"] = sum
+	if err := client.addCorrectionEvidence(t.Context(), "detail", []string{file}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("changed evidence"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.addCorrectionEvidence(t.Context(), "detail", []string{file}); err == nil {
+		t.Fatal("silently replaced existing evidence")
+	}
+	if st.writeCount != 0 {
+		t.Fatal("wrote to existing evidence")
+	}
+}
+
 func TestPublishAppStoreReviewSubmissionStates(t *testing.T) {
 	dir := writeReviewProject(t, "ios", "", `version: 1
 contact:
@@ -1075,6 +1131,48 @@ contact:
 		}
 		if len(st.submittedIDs) != 1 || st.submittedIDs[0] != "sub-draft" {
 			t.Errorf("submittedIDs = %v, want [sub-draft]", st.submittedIDs)
+		}
+	})
+
+	t.Run("explicit resubmission", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, build       string
+			states            []string
+			dry, swap, fail   bool
+			resolves, submits int
+		}{
+			{"corrected", "42", []string{"REJECTED"}, false, false, false, 1, 1},
+			{"already resolved", "42", []string{"READY_FOR_REVIEW"}, false, false, false, 0, 1},
+			{"preview", "42", []string{"REJECTED"}, true, false, false, 0, 0},
+			{"missing pin", "", []string{"REJECTED"}, false, false, true, 0, 0},
+			{"wrong build", "41", []string{"REJECTED"}, false, false, true, 0, 0},
+			{"different build after resolution", "42", []string{"REJECTED"}, false, true, true, 1, 0},
+			{"multiple items", "42", []string{"REJECTED", "REJECTED"}, false, false, true, 0, 0},
+			{"unrelated item", "42", []string{"ACCEPTED"}, false, false, true, 0, 0},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				st := newReadyFakeASCState()
+				st.attachedBuild = &st.availableBuilds[0]
+				st.versionState = "METADATA_REJECTED"
+				st.openSubmissions = []fakeASCSubmission{{ID: "sub-x", State: "UNRESOLVED_ISSUES", VersionID: "ver-1"}}
+				if tc.states[0] == "READY_FOR_REVIEW" {
+					st.versionState = "READY_FOR_REVIEW"
+					st.reviewDetail = &ascReviewDetail{ID: "existing", ContactFirstName: "Jane", ContactLastName: "Doe", ContactEmail: "review@example.com", ContactPhone: "+1 555 010 1234"}
+				}
+				st.itemStates = tc.states
+				st.swapOnResolve = tc.swap
+				_, client := startFakeASCServer(t, st)
+				err := publishAppStoreReviewWithOptions(t.Context(), appStoreReviewOptions{client: client, resubmit: true, build: tc.build, dryRun: tc.dry}, dir)
+				if (err != nil) != tc.fail {
+					t.Fatalf("unexpected result %v", err)
+				}
+				if st.resolved != tc.resolves || len(st.submittedIDs) != tc.submits || len(st.createdItems)+len(st.createdSubmissions)+len(st.attachedBuildIDs)+len(st.canceledIDs) != 0 {
+					t.Fatalf("resolved %d, submitted %v", st.resolved, st.submittedIDs)
+				}
+				if (tc.dry || tc.fail && !tc.swap) && st.writeCount != 0 {
+					t.Fatalf("unexpected writes %d", st.writeCount)
+				}
+			})
 		}
 	})
 
