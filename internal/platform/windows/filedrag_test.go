@@ -4,12 +4,14 @@ package windows
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
@@ -238,5 +240,35 @@ func TestPromisedFileDataObjectAsyncLifecycle(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("onEnd did not fire after EndOperation")
+	}
+}
+
+// TestGoInMTASkipsSTAThreads checks that a drop's background read moves on from
+// threads that already belong to an STA instead of giving up on the drop.
+func TestGoInMTASkipsSTAThreads(t *testing.T) {
+	join := joinMTA
+	defer func() { joinMTA = join }()
+	var tries atomic.Int32
+	joinMTA = func() uintptr {
+		if tries.Add(1) <= 3 {
+			return rpcEChangedMode
+		}
+		return join()
+	}
+	got := make(chan bool, 1)
+	goInMTA(func(ok bool) { got <- ok })
+	// More than four when Go picks a thread another test really left in an STA.
+	if ok := <-got; !ok || tries.Load() < 4 {
+		t.Errorf("joined the MTA: %v after %d tries, want it after at least 4", ok, tries.Load())
+	}
+}
+
+func TestFileGroupDescriptorRejectsATooLargeCount(t *testing.T) {
+	raw := buildFileGroupDescriptorW([]string{"a.txt"})
+	for _, count := range []uint32{2, 1 << 28, 0xffffffff} {
+		binary.LittleEndian.PutUint32(raw, count)
+		if got := parseFileGroupDescriptorW(raw); got != nil {
+			t.Errorf("count %d parsed as %d descriptors, want none", count, len(got))
+		}
 	}
 }

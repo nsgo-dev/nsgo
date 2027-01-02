@@ -193,7 +193,7 @@ func parseFileGroupDescriptorW(raw []byte) []virtualFileDesc {
 		return nil
 	}
 	count := int(binary.LittleEndian.Uint32(raw[0:4]))
-	if count <= 0 || len(raw) < 4+count*descSize {
+	if count <= 0 || count > (len(raw)-4)/descSize {
 		return nil
 	}
 	out := make([]virtualFileDesc, 0, count)
@@ -250,39 +250,57 @@ var (
 	comTAOK   bool
 )
 
-// runInCOMTA runs fn on a dedicated OS thread that has successfully joined the
-// process COM MTA (COINIT_MULTITHREADED). If Go schedules the startup goroutine
-// onto a reused OS thread that was already initialized as an STA
-// (RPC_E_CHANGED_MODE), it holds that thread locked while spawning another
-// goroutine so Go picks or creates a clean OS thread; marshaling into an STA
-// thread that pumps no Win32 message loop would deadlock cross-apartment calls.
+// joinMTA puts the calling OS thread in the process COM MTA. Tests replace it.
+var joinMTA = func() uintptr {
+	hr, _, _ := coInitializeEx.Call(0, coinitMultithreaded)
+	return hr
+}
+
+// goInMTA runs fn on a goroutine locked to an OS thread in the process COM MTA,
+// or with ok false when COM cannot be initialized. Go may schedule the goroutine
+// onto a reused thread that was already initialized as an STA
+// (RPC_E_CHANGED_MODE), which pumps no Win32 messages and so would deadlock
+// cross-apartment calls: that thread stays locked while another goroutine
+// starts, so Go picks or creates another one.
+func goInMTA(fn func(ok bool)) {
+	var try func(depth int, settled chan struct{})
+	try = func(depth int, settled chan struct{}) {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		hr := joinMTA()
+		if uint32(hr) == rpcEChangedMode && depth < 16 {
+			next := make(chan struct{})
+			go try(depth+1, next)
+			<-next
+			close(settled)
+			return
+		}
+		close(settled)
+		if failed(hr) {
+			fn(false)
+			return
+		}
+		defer coUninitialize.Call()
+		fn(true)
+	}
+	go try(0, make(chan struct{}))
+}
+
+// runInCOMTA runs fn on a dedicated OS thread of the process COM MTA, which
+// lives as long as the process.
 func runInCOMTA(fn func()) bool {
 	comTAOnce.Do(func() {
 		jobs := make(chan func())
 		ready := make(chan struct{})
-		var try func(depth int)
-		try = func(depth int) {
-			runtime.LockOSThread()
-			hr, _, _ := coInitializeEx.Call(0, coinitMultithreaded)
-			if !failed(hr) {
-				comTAJobs = jobs
-				comTAOK = true
-				close(ready)
+		goInMTA(func(ok bool) {
+			comTAJobs, comTAOK = jobs, ok
+			close(ready)
+			if ok {
 				for job := range jobs {
 					job()
 				}
-				return
 			}
-			if uint32(hr) == rpcEChangedMode && depth < 16 {
-				go try(depth + 1)
-				<-ready
-				runtime.UnlockOSThread()
-				return
-			}
-			close(ready)
-			runtime.UnlockOSThread()
-		}
-		go try(0)
+		})
 		<-ready
 	})
 	if !comTAOK {
@@ -1395,13 +1413,11 @@ func dropVirtualFiles(w *window, dest *view, data *comObject, effect *uint32) {
 					if effect != nil {
 						*effect = dropEffectCopy
 					}
-					go func() {
-						runtime.LockOSThread()
-						defer runtime.UnlockOSThread()
-						if hr, _, _ := coInitializeEx.Call(0, coinitMultithreaded); failed(hr) {
+					goInMTA(func(ok bool) {
+						if !ok {
+							logging.Errorf("nsgo: could not initialize COM to read a virtual file drop")
 							return
 						}
-						defer coUninitialize.Call()
 						var bgData, bgAsync *comObject
 						hrD, _, _ := coGetInterfaceAndReleaseStream.Call(dataStream.ptr(), uintptr(unsafe.Pointer(&iidDataObject)), uintptr(unsafe.Pointer(&bgData)))
 						hrA, _, _ := coGetInterfaceAndReleaseStream.Call(asyncStream.ptr(), uintptr(unsafe.Pointer(&iidDataObjectAsyncCapability)), uintptr(unsafe.Pointer(&bgAsync)))
@@ -1430,7 +1446,7 @@ func dropVirtualFiles(w *window, dest *view, data *comObject, effect *uint32) {
 							bgAsync.call(asyncCapEndOperation, eFail, 0, dropEffectNone)
 							bgAsync.release()
 						}
-					}()
+					})
 					return
 				}
 				// Marshaling failed: clean up streams and fall through to synchronous read.
