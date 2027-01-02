@@ -14,6 +14,7 @@ import (
 	"structs"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
@@ -1608,7 +1609,9 @@ func gpuGetMetalLibrary(dev objc.ID, devGen uint64, source string, preciseMath b
 		compileSource = gpuMetalPreciseSource(source)
 	}
 	var errObj objc.ID
+	timesStart := time.Now()
 	lib := dev.Send(sel("newLibraryWithSource:options:error:"), NSString(compileSource), opts, unsafe.Pointer(&errObj))
+	timed("library", timesStart, len(compileSource), fmt.Sprintf("%x", key.hash[:3]))
 	if lib == 0 {
 		return 0, fmt.Errorf("%s", errorText(errObj))
 	}
@@ -1851,7 +1854,9 @@ func (p *gpuPipeline) makeState(depth uint) (objc.ID, error) {
 		}
 	}
 	var errObj objc.ID
+	timesStart := time.Now()
 	s := p.device.Send(sel("newRenderPipelineStateWithDescriptor:error:"), d, unsafe.Pointer(&errObj))
+	timed("render", timesStart, p.desc.SampleCount, fmt.Sprintf("%s targets %d buffers %d depth %v", p.desc.Label, len(p.desc.Targets), len(p.desc.VertexBuffers), p.desc.DepthStencil != nil))
 	if s == 0 && archive != 0 {
 		// Stale or incompatible binary archive: retry cleanly without it.
 		d.Send(sel("setBinaryArchives:"), objc.ID(0))

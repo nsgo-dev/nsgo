@@ -5,6 +5,7 @@ package apple
 import (
 	"fmt"
 	"runtime"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
@@ -117,7 +118,9 @@ func gpuNewComputePipelineState(dev, fn objc.ID, p *driver.GPUComputePipelineDes
 		}
 	}
 	var errObj objc.ID
+	timesStart := time.Now()
 	s := dev.Send(sel("newComputePipelineStateWithFunction:error:"), fn, unsafe.Pointer(&errObj))
+	timed("compute", timesStart, 0, "")
 	if s == 0 {
 		return 0, fmt.Errorf("%s", errorText(errObj))
 	}
