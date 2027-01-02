@@ -19,12 +19,15 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/macpkg"
 )
 
 func TestPublishApplePreflight(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the test stubs xcrun with a shell script")
 	}
+	setMacHost(t, true)
 	dir := t.TempDir()
 	xcrun := filepath.Join(dir, "xcrun")
 	if err := os.WriteFile(xcrun, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$NSGO_TEST_ALTOOL_ARGS\"\n"), 0o755); err != nil {
@@ -176,9 +179,6 @@ func TestReadAppleUploadPackage(t *testing.T) {
 			app := filepath.Join(dir, "Example.app")
 			contents := app
 			if platform == "MAC_OS" {
-				if runtime.GOOS != "darwin" {
-					t.Skip("needs macOS productbuild and pkgutil")
-				}
 				contents = filepath.Join(app, "Contents")
 				if err := os.MkdirAll(filepath.Join(contents, "MacOS"), 0o755); err != nil {
 					t.Fatal(err)
@@ -206,7 +206,7 @@ func TestReadAppleUploadPackage(t *testing.T) {
 				got, err = readAppleIPA(t.Context(), file)
 			} else {
 				file := filepath.Join(dir, "Example.pkg")
-				if err := run(t.Context(), "productbuild", "--component", app, "/Applications", file); err != nil {
+				if err := macpkg.Write(file, app, macpkg.Options{}); err != nil {
 					t.Fatal(err)
 				}
 				got, err = readApplePkg(t.Context(), file)
@@ -318,6 +318,7 @@ func TestPublishAppleAltoolExitZeroBuildFailed(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the test stubs xcrun with a shell script")
 	}
+	setMacHost(t, true)
 	dir := t.TempDir()
 	xcrun := filepath.Join(dir, "xcrun")
 	script := `#!/bin/sh

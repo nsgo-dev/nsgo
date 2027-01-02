@@ -83,6 +83,14 @@ func writeZip(dir, dst, prefix string) error {
 		if err != nil {
 			return err
 		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			target, err := os.Readlink(p)
+			if err != nil {
+				return err
+			}
+			_, err = io.WriteString(w, filepath.ToSlash(target))
+			return err
+		}
 		src, err := os.Open(p)
 		if err != nil {
 			return err

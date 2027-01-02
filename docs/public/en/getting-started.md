@@ -11,13 +11,13 @@ You need [Go](https://go.dev/dl/) 1.27.5 or later. Every target builds from a Ma
 
 | To | You also need |
 | --- | --- |
-| Build for iOS, tvOS or watchOS | Xcode |
+| Build for iOS, tvOS or watchOS on a Mac | Xcode |
 | Run on an iPhone | An Apple ID in Xcode's Accounts, and the iPhone trusting the Mac, with Developer Mode on |
 | Run on Android | `adb`, from the Android SDK's platform-tools |
 | Build for the x86_64 Android emulator | An Android NDK |
 | Run on Linux | GTK 4.14 or newer, Pango and Cairo; libsoup 3 for network images, WebKitGTK 6.0 for web views and GStreamer plug-ins for audio and video |
 
-Windows needs Go alone, and also builds the Windows and web packages. On Linux systems with AppArmor user namespace restrictions, [WebKitGTK needs a bubblewrap profile](debugging.md#linux-web-views).
+Windows and Linux need Go alone too, and also build most [Apple packages](building/signing.md#without-a-mac). On Linux systems with AppArmor user namespace restrictions, [WebKitGTK needs a bubblewrap profile](debugging.md#linux-web-views).
 
 ## Install nsgo
 

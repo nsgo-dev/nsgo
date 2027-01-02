@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-// appleUploader checks a build against App Store Connect and delivers it with Xcode's altool, which takes the API key as a .p8 file.
+// appleUploader checks a build against App Store Connect and delivers it, on a Mac with Xcode's altool, which takes the API key as a .p8 file, and elsewhere through the API.
 type appleUploader struct {
 	store               *appStoreClient
 	webAgreements       *appleWebAgreementsClient
@@ -103,6 +103,9 @@ func (b *syncBuffer) String() string {
 func (u appleUploader) uploadPackage(ctx context.Context, file string, build appleUpload) error {
 	if u.uploadFunc != nil {
 		return u.uploadFunc(ctx, file, build)
+	}
+	if !macHost {
+		return u.uploadWithAPI(ctx, file, build)
 	}
 	event("uploading %s %s (%s) to App Store Connect and waiting for processing", build.bundle, build.version, build.build)
 	var out syncBuffer

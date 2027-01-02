@@ -25,6 +25,7 @@ func TestPublishAppleFailsBeforeUploadOnMissingAgreement(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the test stubs xcrun with a shell script")
 	}
+	setMacHost(t, true)
 	dir := t.TempDir()
 	xcrun := filepath.Join(dir, "xcrun")
 	if err := os.WriteFile(xcrun, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$NSGO_TEST_ALTOOL_ARGS\"\n"), 0o755); err != nil {
@@ -494,6 +495,7 @@ func TestPublishAppleWebSessionPreflight(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the test stubs xcrun with a shell script")
 	}
+	setMacHost(t, true)
 	dir := t.TempDir()
 	xcrun := filepath.Join(dir, "xcrun")
 	if err := os.WriteFile(xcrun, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$NSGO_TEST_ALTOOL_ARGS\"\n"), 0o755); err != nil {

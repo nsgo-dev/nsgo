@@ -153,7 +153,7 @@ func (p *project) signMacCommands(ctx context.Context, app string, args func(pat
 	for _, path := range p.commandFiles(filepath.Join(app, "Contents", "MacOS"), "macos") {
 		a := args(path)
 		a = append(a[:len(a)-1:len(a)-1], "--identifier", p.ID+"."+filepath.Base(path), path)
-		if err := run(ctx, "codesign", a...); err != nil {
+		if err := runCodesign(ctx, a...); err != nil {
 			return err
 		}
 	}

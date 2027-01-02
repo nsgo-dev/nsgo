@@ -14,6 +14,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/appextension"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/platform/shareinbox"
 )
@@ -39,6 +40,12 @@ func Register() {
 	}); err != nil {
 		panic(err)
 	}
+}
+
+// Main is the extension as a Go program of its own, as builds without Xcode make it.
+func Main() {
+	Register()
+	appextension.Main()
 }
 
 // controllers holds each controller's request, from viewDidLoad until they complete.

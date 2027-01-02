@@ -99,7 +99,7 @@ func addMacStoreKit(ctx context.Context, p *project, app, arch string) error {
 	if p.Release {
 		return nil
 	}
-	return run(ctx, "codesign", "--force", "--sign", "-", dylib)
+	return runCodesign(ctx, "--force", "--sign", "-", dylib)
 }
 
 // addIOSStoreKit puts the library into an iOS or tvOS bundle as a framework when the app sells in-app purchases: signed ad hoc for the simulator, left for the app's signing on devices, as the bundle's other frameworks (signFrameworks). watchOS's apps, whose host is linked into the executable (watchos.go), take none.
@@ -130,5 +130,5 @@ func addIOSStoreKit(ctx context.Context, p *project, sys *appleOS, app string, s
 	if err != nil || !simulator {
 		return err
 	}
-	return run(ctx, "codesign", "--force", "--sign", "-", fw)
+	return runCodesign(ctx, "--force", "--sign", "-", fw)
 }

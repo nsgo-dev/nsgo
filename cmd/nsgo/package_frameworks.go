@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/codesign"
 )
 
 // The frameworks that nsgo-natives.yaml version 2 (iOS, tvOS) and version 3 (watchOS) declare, which NSGo checks against the app and writes into its bundle (addPackageFrameworks) or emits as companion XCFrameworks for -embed (addAppleEmbeddedPackageFrameworks).
@@ -20,7 +22,6 @@ import (
 const (
 	machoLoadDylib       = 0xc
 	machoIDDylib         = 0xd
-	machoCodeSignature   = 0x1d
 	machoLazyLoadDylib   = 0x20
 	machoBuildVersion    = 0x32
 	machoRpath           = 0x8000001c
@@ -163,7 +164,7 @@ func addPackageFramework(ctx context.Context, p *project, library nativeLibrary,
 		multiple := len(fat.Arches) > 1
 		fat.Close()
 		if multiple {
-			if err := run(ctx, "lipo", "-thin", "arm64", binary, "-output", binary); err != nil {
+			if err := codesign.Thin(binary, binary, "arm64"); err != nil {
 				return err
 			}
 		}
@@ -184,7 +185,7 @@ func addPackageFramework(ctx context.Context, p *project, library nativeLibrary,
 	if !simulator {
 		return nil
 	}
-	return run(ctx, "codesign", "--force", "--sign", "-", fw)
+	return runCodesign(ctx, "--force", "--sign", "-", fw)
 }
 
 // checkFramework refuses a framework's binary that sys's devices or simulator could not load in the app: anything but a plain arm64 Mach-O dynamic library, not arm64e, built for that platform, as its LC_BUILD_VERSION says; one that needs a newer OS than minimum, the app's; one whose install name is not @rpath/<Name>.framework/<Name>; one that loads a framework through @rpath that is not among declared, the frameworks packaged for the same target, or that loads one without a run path to the app's Frameworks, which the app's executable has none of; and one that loads through @rpath what is no framework without a run path of the system's, as nothing in the bundle provides it. A universal file is checked by its arm64 slice, which is the one the bundle keeps (lipo -thin arm64).

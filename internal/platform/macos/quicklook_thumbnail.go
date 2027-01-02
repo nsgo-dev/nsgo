@@ -6,16 +6,14 @@ import (
 	"context"
 	"errors"
 	"math"
-	"os"
-	"runtime"
 	"sync"
 	"time"
-	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/appextension"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
@@ -61,22 +59,8 @@ var (
 // that never shows, at the request's largest size, and replies with what
 // its layers draw.
 func RunQuickLookThumbnail(makeApp func(QuickLookThumbnailRequest) (engine.App, engine.HostOptions), opts Options) {
-	lib, err := purego.Dlopen("/System/Library/Frameworks/Foundation.framework/Foundation", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		panic(err)
-	}
 	registerQuickLookThumbnailProvider(makeApp, opts)
-	var extensionMain func(int, unsafe.Pointer) int
-	purego.RegisterLibFunc(&extensionMain, lib, "NSExtensionMain")
-	argv := make([]*byte, 0, len(os.Args)+1)
-	for _, arg := range os.Args {
-		b := append([]byte(arg), 0)
-		argv = append(argv, &b[0])
-	}
-	argv = append(argv, nil)
-	code := extensionMain(len(os.Args), unsafe.Pointer(&argv[0]))
-	runtime.KeepAlive(argv)
-	os.Exit(code)
+	appextension.Main()
 }
 
 // registerQuickLookThumbnailProvider loads AppKit and QuickLookThumbnailing,

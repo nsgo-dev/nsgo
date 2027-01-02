@@ -14,6 +14,7 @@ import (
 
 // TestAppleBuildInfoDeviceAndSimulator writes the SDK and Xcode an iOS device bundle is built with into its Info.plist, as App Store Connect requires (#889), leaves them out of a simulator's, and leaves a key apple.info sets to it.
 func TestAppleBuildInfoDeviceAndSimulator(t *testing.T) {
+	setMacHost(t, true)
 	if runtime.GOOS == "windows" {
 		t.Skip("the Xcode fixtures are shell scripts")
 	}

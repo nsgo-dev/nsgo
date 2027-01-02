@@ -222,7 +222,7 @@ func signMacQuickLook(ctx context.Context, p *project, appex, identity string) e
 	if identity != "-" && p.notarizing() {
 		args = append(args, "--options", "runtime", "--timestamp")
 	}
-	return run(ctx, "codesign", append(args, appex)...)
+	return runCodesign(ctx, append(args, appex)...)
 }
 
 // signMacStoreQuickLook provisions and signs a QuickLook extension for the
@@ -263,5 +263,5 @@ func signMacStoreQuickLook(ctx context.Context, ext quickLookExtension, app, tea
 	if err := os.WriteFile(filepath.Join(appex, "Contents", "embedded.provisionprofile"), data, 0o644); err != nil {
 		return err
 	}
-	return run(ctx, "codesign", "--force", "--sign", identity, "--entitlements", ents, "--generate-entitlement-der", appex)
+	return runCodesign(ctx, "--force", "--sign", identity, "--entitlements", ents, "--generate-entitlement-der", appex)
 }

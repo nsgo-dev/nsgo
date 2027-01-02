@@ -44,7 +44,15 @@ func nativeELF(arm bool) []byte {
 }
 
 func nativeMachO(arm bool) []byte {
-	data := make([]byte, 32)
+	// The __LINKEDIT segment, where a signature goes, a page after the load commands.
+	data := make([]byte, 4096+16)
+	binary.LittleEndian.PutUint32(data[16:], 1)
+	binary.LittleEndian.PutUint32(data[20:], 72)
+	binary.LittleEndian.PutUint32(data[32:], uint32(macho.LoadCmdSegment64))
+	binary.LittleEndian.PutUint32(data[36:], 72)
+	copy(data[40:], "__LINKEDIT")
+	binary.LittleEndian.PutUint64(data[72:], 4096)
+	binary.LittleEndian.PutUint64(data[80:], 16)
 	binary.LittleEndian.PutUint32(data, macho.Magic64)
 	cpu, subtype := macho.CpuAmd64, uint32(3)
 	if arm {

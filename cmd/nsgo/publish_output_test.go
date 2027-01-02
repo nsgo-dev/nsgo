@@ -374,6 +374,7 @@ func TestPublishAppleJSONOutput(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("stubs xcrun with a shell script")
 	}
+	setMacHost(t, true)
 	dir := t.TempDir()
 	xcrun := filepath.Join(dir, "xcrun")
 	if err := os.WriteFile(xcrun, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {

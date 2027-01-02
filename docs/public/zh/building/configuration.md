@@ -39,7 +39,7 @@ build:
 ## 图标
 
 - `icon.png` 覆盖没有单独图标的所有目标。
-- `icon.apple` 接受 Icon Composer 的 `.icon`（Xcode 26）或 `.icns`。
+- `icon.apple` 接受 Icon Composer 的 `.icon`（在 Mac 上需要 Xcode 26；Linux 和 Windows 无需其他工具）或 `.icns`。
 - `icon.windows` 和 `icon.linux` 接受正方形 PNG。
 - `icon.tvos` 接受 `.brandassets` 或宽幅图片；`icon.watchos` 接受适合圆形的 `.icon` 或正方形 PNG。
 - `icon.android.foreground` 和 `background` 组成自适应图标：432 px 的图层，标志放在中央 264 px 内。`monochrome` 是 Android 13 着色用的形状。

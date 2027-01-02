@@ -23,6 +23,7 @@ import (
 	"text/template"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/codesign"
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/harmony"
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/internal/wasmsplit"
 	"github.com/nsgo-dev/nsgo/internal/brotli"
@@ -668,12 +669,12 @@ func buildMacUniversalWith(ctx context.Context, p *project, dir string, build fu
 	if err := matchMacLibraries(arm, x64); err != nil {
 		return err
 	}
-	// Moving the arm64 bundle keeps its framework links, executable modes and the signatures of what lipo leaves alone.
+	// Moving the arm64 bundle keeps its framework links, executable modes and the signatures of what joining leaves alone.
 	app := filepath.Join(dir, p.Name+".app")
 	if err := os.Rename(arm, app); err != nil {
 		return err
 	}
-	if err := lipoMacBinaries(ctx, app, x64); err != nil {
+	if err := joinMacBinaries(app, x64); err != nil {
 		return err
 	}
 	if p.channel() == channelStore {
@@ -699,8 +700,8 @@ func buildMacUniversalWith(ctx context.Context, p *project, dir string, build fu
 	return p.releaseInstaller("macos_universal", dmg)
 }
 
-// lipoMacBinaries replaces every executable or dylib that differs between the two architecture bundles with a universal binary. One that is the same in both, such as a library already universal, stays as it is, signature included, as lipo refuses to join two files of the same architectures. Resource files remain those from the arm64 bundle, which are identical inputs from buildMacApp.
-func lipoMacBinaries(ctx context.Context, app, other string) error {
+// joinMacBinaries replaces every executable or dylib that differs between the two architecture bundles with a universal binary. One that is the same in both, such as a library already universal, stays as it is, signature included, as nothing joins two files of the same architectures. Resource files remain those from the arm64 bundle, which are identical inputs from buildMacApp.
+func joinMacBinaries(app, other string) error {
 	return filepath.WalkDir(app, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil || entry.IsDir() {
 			return walkErr
@@ -722,7 +723,7 @@ func lipoMacBinaries(ctx context.Context, app, other string) error {
 		if err != nil || bytes.Equal(ours, theirs) {
 			return err
 		}
-		return run(ctx, "lipo", "-create", path, otherPath, "-output", path)
+		return codesign.Join(path, path, otherPath)
 	})
 }
 
@@ -925,7 +926,7 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 				// without them. Let it see those before Go reports a load error.
 				listFlags = append(listFlags, "-e")
 			}
-			listed, err = listLicensePackages(ctx, "go", p.Dir, append(os.Environ(), env...), tags, listFlags, baseOverlay, []string{"."})
+			listed, err = listLicensePackages(ctx, goCommand(env), p.Dir, append(os.Environ(), env...), tags, listFlags, baseOverlay, []string{"."})
 			if err != nil {
 				done()
 				return nil, nil, err
@@ -1029,7 +1030,7 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 		args = append(args, "-overlay", overlay)
 	}
 	stage(ctx, "compiling Go")
-	cmd = exec.CommandContext(ctx, "go", append(args, ".")...)
+	cmd = exec.CommandContext(ctx, goCommand(env), append(args, ".")...)
 	cmd.Dir = p.Dir
 	cmd.Env = append(os.Environ(), env...)
 	return cmd, done, nil
@@ -1700,7 +1701,7 @@ func androidDNSTag(ctx context.Context, p *project, env, tags []string) ([]strin
 		args = append(args, "-test")
 	}
 	args = append(args, tagsArgs(tags)...)
-	cmd := exec.CommandContext(ctx, "go", append(args, ".")...)
+	cmd := exec.CommandContext(ctx, goCommand(env), append(args, ".")...)
 	cmd.Dir = p.Dir
 	cmd.Env = append(os.Environ(), env...)
 	var stderr bytes.Buffer
