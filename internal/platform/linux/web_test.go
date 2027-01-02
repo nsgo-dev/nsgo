@@ -85,28 +85,22 @@ func TestLinuxWebDownloadDestinationFlow(t *testing.T) {
 		webDownloads[fakeDownload] = dl
 		defer delete(webDownloads, fakeDownload)
 
-		// Intercept dispatch by running waitDownloadDecision + MountCommitErr.
+		// Answer once Wait has registered the download, as the engine does: an answer before that is dropped.
 		var reqGot driver.WebDownloadRequest
-		go func() {
+		answer := func() {
 			defer close(done)
-			deadline := time.Now().Add(time.Second)
-			for time.Now().Before(deadline) {
-				if w.waitingDownloadDecision.Load() > 0 {
-					_ = w.MountCommitErr(2, &driver.MountBatch{
-						Items: []driver.MountItem{
-							driver.NewWebDownloadDecisionItem(v.id, &driver.WebDownloadDecision{ID: "dl-linux-1", Path: dest}),
-						},
-					})
-					return
-				}
-				time.Sleep(time.Millisecond)
-			}
-		}()
+			_ = w.MountCommitErr(2, &driver.MountBatch{
+				Items: []driver.MountItem{
+					driver.NewWebDownloadDecisionItem(v.id, &driver.WebDownloadDecision{ID: "dl-linux-1", Path: dest}),
+				},
+			})
+		}
 
 		// Attach a tiny fake engine via report check: since w.engine is nil, test waitDownloadDecision directly and callback path with a minimal window.
 		w.waitingDownloadDecision.Add(1)
 		gotPath, ok := w.downloadDecisions.Wait("dl-linux-1", time.Second, func() {
 			reqGot = driver.WebDownloadRequest{ID: "dl-linux-1", URL: dl.item.URL, SuggestedFilename: "report.pdf", MIMEType: "application/pdf", TotalBytes: 11}
+			go answer()
 		})
 		w.waitingDownloadDecision.Add(-1)
 		<-done
