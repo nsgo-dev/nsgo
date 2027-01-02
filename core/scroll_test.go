@@ -1,6 +1,7 @@
 package core
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -793,5 +794,134 @@ func TestScrollEventProgrammaticFlag(t *testing.T) {
 	h.tree.Dispatch(driver.Event{Kind: driver.EventScroll, ID: sc.id, Point: Point{Y: 430}, Count: sc.scroll.Issued()})
 	if ref.IsProgrammaticScrolling() {
 		t.Fatal("expected IsProgrammaticScrolling() false for instant ScrollBy")
+	}
+}
+
+func TestScrollIndicatorStyleResolutionAndInheritance(t *testing.T) {
+	scrollCfg := func(b *driver.MountBatch, id driver.NodeID) *driver.ScrollConfig {
+		for _, it := range b.Items {
+			if it.Kind == driver.ItemScrollConfig && it.ID == id {
+				return it.Scroll()
+			}
+		}
+		return nil
+	}
+
+	var rootScope, sideScope *Scope
+	var behaviorInd *Signal[ScrollIndicatorStyle]
+	h := newHost(t, Size{Width: 300, Height: 400}, func(cx *Scope) Node {
+		rootScope = cx
+		behaviorInd = NewSignal(cx, ScrollIndicatorStyle{})
+		return View{Style: Style{FlexGrow: 1}, Children: []Node{
+			Scroll{TestID: "default", Style: Style{Height: Pt(100)}, Children: []Node{View{Style: Style{Height: Pt(400)}}}},
+			Scroll{
+				TestID:       "dynamic",
+				Style:        Style{Height: Pt(100)},
+				BehaviorFunc: func() ScrollBehavior { return ScrollBehavior{Indicator: behaviorInd.Get()} },
+				Children:     []Node{View{Style: Style{Height: Pt(400)}}},
+			},
+			List{
+				TestID: "list",
+				Count:  func() int { return 20 },
+				Row:    func(*Scope, ListRow) Node { return View{Style: Style{Height: Pt(20)}} },
+				Style:  Style{Height: Pt(100)},
+			},
+			Func(func(cx *Scope) Node {
+				sideScope = cx
+				return Scroll{TestID: "side", Style: Style{Height: Pt(100)}, Children: []Node{View{Style: Style{Height: Pt(400)}}}}
+			}),
+		}}
+	})
+	b := h.commit()
+	defID, dynID, listID, sideID := h.find("default").id, h.find("dynamic").id, h.find("list").id, h.find("side").id
+
+	// Default zero indicator keeps platform defaults with zero extra commits.
+	if cfg := scrollCfg(b, defID); cfg == nil || cfg.Behavior.Indicator != (ScrollIndicatorStyle{}) {
+		t.Fatalf("default scroll indicator = %+v, want zero", cfg)
+	}
+	if k := kinds(h.commit()); k[driver.ItemScrollConfig] != 0 {
+		t.Fatalf("unexpected idle ItemScrollConfig: %v", k)
+	}
+
+	// Setting a root Scope.SetScrollIndicatorStyle with semantic ColorScrollbar
+	// and custom thickness updates all scroll views and lists in place.
+	rootScope.SetScrollIndicatorStyle(ScrollIndicatorStyle{Color: ColorScrollbar, Thickness: 5})
+	b = h.commit()
+	wantLight := ScrollIndicatorStyle{Color: DefaultTheme().Light.Scrollbar, Thickness: 5}
+	for name, id := range map[string]driver.NodeID{"default": defID, "dynamic": dynID, "list": listID, "side": sideID} {
+		cfg := scrollCfg(b, id)
+		if cfg == nil || cfg.Behavior.Indicator != wantLight {
+			t.Fatalf("%s after root SetScrollIndicatorStyle = %+v, want %+v", name, cfg, wantLight)
+		}
+	}
+
+	// Changing Theme updates resolved ColorScrollbar in place.
+	custom := DefaultTheme()
+	custom.Light.Scrollbar = RGBA(0x000000, 0.28)
+	custom.Dark.Scrollbar = RGBA(0xffffff, 0.42)
+	rootScope.SetTheme(custom)
+	b = h.commit()
+	wantCustomLight := ScrollIndicatorStyle{Color: RGBA(0x000000, 0.28), Thickness: 5}
+	if cfg := scrollCfg(b, defID); cfg == nil || cfg.Behavior.Indicator != wantCustomLight {
+		t.Fatalf("default after SetTheme = %+v, want %+v", cfg, wantCustomLight)
+	}
+
+	// Subtree appearance override switches ColorScrollbar to dark palette only in that subtree.
+	sideScope.SetSubtreeAppearance(AppearanceDark)
+	b = h.commit()
+	wantCustomDark := ScrollIndicatorStyle{Color: RGBA(0xffffff, 0.42), Thickness: 5}
+	if cfg := scrollCfg(b, sideID); cfg == nil || cfg.Behavior.Indicator != wantCustomDark {
+		t.Fatalf("side after SetSubtreeAppearance(Dark) = %+v, want %+v", cfg, wantCustomDark)
+	}
+	if cfg := scrollCfg(b, defID); cfg != nil {
+		t.Fatalf("default scroll unexpectedly re-emitted on sibling subtree appearance: %+v", cfg)
+	}
+
+	// Nested scope overrides only Thickness while inheriting root's Color.
+	sideScope.SetScrollIndicatorStyle(ScrollIndicatorStyle{Thickness: 4})
+	b = h.commit()
+	if cfg := scrollCfg(b, sideID); cfg == nil || cfg.Behavior.Indicator != (ScrollIndicatorStyle{Color: RGBA(0xffffff, 0.42), Thickness: 4}) {
+		t.Fatalf("side after nested thickness override = %+v", cfg)
+	}
+
+	// Per-view Behavior.Indicator merges over scope defaults and normalizes invalid thicknesses.
+	behaviorInd.Set(ScrollIndicatorStyle{Color: RGBA(0x112233, 0.6), Thickness: Points(math.NaN())})
+	b = h.commit()
+	if cfg := scrollCfg(b, dynID); cfg == nil || cfg.Behavior.Indicator != (ScrollIndicatorStyle{Color: RGBA(0x112233, 0.6), Thickness: 5}) {
+		t.Fatalf("dynamic with concrete color + NaN thickness = %+v", cfg)
+	}
+	// NaN thickness must not cause repeated ItemScrollConfig commits.
+	if k := kinds(h.commit()); k[driver.ItemScrollConfig] != 0 {
+		t.Fatalf("NaN thickness re-emitted ItemScrollConfig: %v", k)
+	}
+
+	// Semantic ColorText.Faded resolves against the active palette and follows Env.Dark.
+	behaviorInd.Set(ScrollIndicatorStyle{Color: ColorText.Faded(0.28), Thickness: 3})
+	b = h.commit()
+	if cfg := scrollCfg(b, dynID); cfg == nil || cfg.Behavior.Indicator != (ScrollIndicatorStyle{Color: custom.Light.Text.Faded(0.28), Thickness: 3}) {
+		t.Fatalf("dynamic ColorText.Faded in light = %+v", cfg)
+	}
+	h.tree.SetEnvironment(driver.Environment{Dark: true})
+	b = h.commit()
+	if cfg := scrollCfg(b, dynID); cfg == nil || cfg.Behavior.Indicator != (ScrollIndicatorStyle{Color: custom.Dark.Text.Faded(0.28), Thickness: 3}) {
+		t.Fatalf("dynamic ColorText.Faded in dark = %+v", cfg)
+	}
+	if cfg := scrollCfg(b, defID); cfg == nil || cfg.Behavior.Indicator != wantCustomDark {
+		t.Fatalf("default ColorScrollbar in dark = %+v, want %+v", cfg, wantCustomDark)
+	}
+
+	// Clearing scope overrides restores platform defaults where no view override remains.
+	sideScope.SetScrollIndicatorStyle(ScrollIndicatorStyle{})
+	rootScope.SetScrollIndicatorStyle(ScrollIndicatorStyle{})
+	b = h.commit()
+	if cfg := scrollCfg(b, defID); cfg == nil || cfg.Behavior.Indicator != (ScrollIndicatorStyle{}) {
+		t.Fatalf("default after clearing root indicator = %+v, want zero", cfg)
+	}
+	if cfg := scrollCfg(b, sideID); cfg == nil || cfg.Behavior.Indicator != (ScrollIndicatorStyle{}) {
+		t.Fatalf("side after clearing overrides = %+v, want zero", cfg)
+	}
+	// View-owned override on dynamic survives clearing scope overrides.
+	if cfg := scrollCfg(b, dynID); cfg != nil {
+		t.Fatalf("dynamic with own override unexpectedly changed: %+v", cfg)
 	}
 }

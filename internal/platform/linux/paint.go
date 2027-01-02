@@ -9,6 +9,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 )
 
 var emptyEffects driver.Effects
@@ -760,15 +761,12 @@ func (w *window) snapshotIndicator(v *view, snap uintptr) {
 	}
 	r := roundedRect(float32(thumb.Origin.X), float32(thumb.Origin.Y), float32(thumb.Size.Width), float32(thumb.Size.Height),
 		min(float32(thumb.Size.Width), float32(thumb.Size.Height))/2)
-	fillRounded(snap, &r, scrollIndicatorColor(w.shownDark(), v.barAlpha))
+	fillRounded(snap, &r, scrollbar.IndicatorColor(v.scrollConfig().Behavior.Indicator.Color, w.shownDark(), v.barAlpha))
 }
 
 // scrollIndicatorColor is the overlay indicator's color at opacity alpha.
 func scrollIndicatorColor(dark bool, alpha float32) driver.Color {
-	if dark {
-		return driver.RGBA(0xffffff, 0.55*alpha)
-	}
-	return driver.RGBA(0x000000, 0.45*alpha)
+	return scrollbar.IndicatorColor(0, dark, alpha)
 }
 
 // paint draws the surface as GTK shows it, natives included, into cr:

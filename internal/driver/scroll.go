@@ -39,6 +39,12 @@ type ScrollBehavior struct {
 	// give what ui.TabBarInset reaches past core.Insets. Android's bar
 	// keeps clear of the header and the keyboard, not of the safe area.
 	ScrollbarInset Edges
+	// Indicator customizes the visual appearance (color and thickness) of
+	// the platform's built-in overlay scroll indicator without replacing
+	// native rendering or shrinking its drag hit area. Zero fields inherit
+	// the scope's indicator style (Scope.SetScrollIndicatorStyle) or keep
+	// the platform default.
+	Indicator ScrollIndicatorStyle
 	// FadingEdge fades the scroll view's content (never its indicator or
 	// built-in scroll bar) at the start and end of its scroll axis when
 	// more content lies past each edge, capped at half the viewport.
@@ -123,6 +129,35 @@ func (b *ScrollBehavior) RefreshInset() Points {
 func (b *ScrollBehavior) BarInset() Edges {
 	in := b.ScrollbarInset
 	return Edges{Top: max(in.Top, 0), Right: max(in.Right, 0), Bottom: max(in.Bottom, 0), Left: max(in.Left, 0)}
+}
+
+// ScrollIndicatorStyle customizes the visual appearance of a scroll view's
+// built-in overlay scroll indicator without replacing its native rendering
+// or shrinking its drag hit area. Zero fields keep the platform default
+// (black at 45% in light appearance, white at 55% in dark, 6 pt thick).
+type ScrollIndicatorStyle struct {
+	// Color is the indicator thumb's fill color (including alpha). Concrete
+	// colors, semantic theme colors (such as ColorScrollbar or
+	// ColorText.Faded(0.28)) and ThemeColor names resolve against the scroll
+	// view's subtree palette and follow theme and appearance changes in place.
+	// Zero keeps the platform default.
+	Color Color
+	// Thickness is the visual thumb thickness in points, independent of the
+	// drag hit area. Values <= 0 or non-finite keep the platform default (6 pt).
+	Thickness Points
+}
+
+// NormalizedThickness returns s.Thickness when positive and finite, else 0.
+func (s ScrollIndicatorStyle) NormalizedThickness() Points {
+	if s.Thickness > 0 && !math.IsNaN(float64(s.Thickness)) && !math.IsInf(float64(s.Thickness), 0) {
+		return s.Thickness
+	}
+	return 0
+}
+
+// Equal reports whether s and o describe the same indicator style.
+func (s ScrollIndicatorStyle) Equal(o ScrollIndicatorStyle) bool {
+	return s.Color == o.Color && s.NormalizedThickness() == o.NormalizedThickness()
 }
 
 // Deceleration rates, as UIKit's.
@@ -284,7 +319,7 @@ func (b *ScrollBehavior) Equal(o *ScrollBehavior) bool {
 		slices.Equal(b.SnapToOffsets, o.SnapToOffsets) && b.SnapToAlignment == o.SnapToAlignment &&
 		b.DisableIntervalMomentum == o.DisableIntervalMomentum && b.DecelerationRate == o.DecelerationRate &&
 		b.NoScroll == o.NoScroll && b.NoBounces == o.NoBounces && b.ContentInset == o.ContentInset &&
-		b.ScrollbarInset == o.ScrollbarInset && b.FadingEdge == o.FadingEdge &&
+		b.ScrollbarInset == o.ScrollbarInset && b.Indicator.Equal(o.Indicator) && b.FadingEdge == o.FadingEdge &&
 		b.KeyboardDismissMode == o.KeyboardDismissMode && b.KeyboardShouldPersistTaps == o.KeyboardShouldPersistTaps &&
 		b.RefreshIndicator == o.RefreshIndicator
 }

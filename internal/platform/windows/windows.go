@@ -2511,7 +2511,8 @@ func (w *window) apply(b *driver.MountBatch) {
 				v.barAlpha = 0
 				w.redrawView(v)
 			} else if v.scrollConfig().VirtualTotal != oldCfg.VirtualTotal || v.scrollConfig().VirtualOrigin != oldCfg.VirtualOrigin ||
-				v.scrollConfig().Behavior.FadingEdge != oldCfg.Behavior.FadingEdge {
+				v.scrollConfig().Behavior.FadingEdge != oldCfg.Behavior.FadingEdge ||
+				!v.scrollConfig().Behavior.Indicator.Equal(oldCfg.Behavior.Indicator) {
 				w.redrawView(v)
 			}
 			w.configureScrollZoom(v, oldCfg)
@@ -3268,7 +3269,9 @@ func (v *view) bar() scrollbar.Bar {
 		return v.field.bar()
 	}
 	b := scrollbar.Bar{Horizontal: v.scrollConfig().Horizontal, RTL: v.window != nil && v.window.rtl, Frame: v.frame.Size, Content: v.size, Offset: v.offset,
-		Inset: v.scrollConfig().Behavior.ContentInset, BarInset: v.scrollConfig().Behavior.BarInset(), VirtualTotal: v.scrollConfig().VirtualTotal, VirtualOrigin: v.scrollConfig().VirtualOrigin}
+		Inset: v.scrollConfig().Behavior.ContentInset, BarInset: v.scrollConfig().Behavior.BarInset(),
+		Thickness:    v.scrollConfig().Behavior.Indicator.Thickness,
+		VirtualTotal: v.scrollConfig().VirtualTotal, VirtualOrigin: v.scrollConfig().VirtualOrigin}
 	if v.window != nil && v.window.barDrag != nil && v.window.barDrag.v == v && v.window.barDrag.virtual {
 		b.VirtualAt, b.HasVirtualAt = v.window.barDrag.virtualAt, true
 	}

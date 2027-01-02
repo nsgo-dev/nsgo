@@ -1880,7 +1880,11 @@ type scrollNode struct {
 	sentFitted Size
 	contentEnd Points
 	config     driver.ScrollConfig
-	content    Size
+	// indicator is the resolved built-in overlay scroll indicator style
+	// (merging Behavior.Indicator over ancestor Scope.SetScrollIndicatorStyle
+	// and resolving deferred colors against the subtree palette).
+	indicator ScrollIndicatorStyle
+	content   Size
 	scroll.Tracker
 	// start is the ContentOffset it was sent before it first showed.
 	start Point
@@ -2025,6 +2029,18 @@ func newTree(root *Scope, text driver.TextEngine, id uint32) *Tree {
 			for _, tr := range o.rt.surfaces {
 				if tr != nil && tr != o.rt.tree && len(tr.textColors) > 0 {
 					tr.markScopePalettes(o)
+				}
+			}
+		}
+	}
+	if root.rt.onIndicatorScope == nil {
+		root.rt.onIndicatorScope = func(o *Scope) {
+			if tr := o.rt.tree; tr != nil {
+				tr.markScopeIndicators(o)
+			}
+			for _, tr := range o.rt.surfaces {
+				if tr != nil && tr != o.rt.tree {
+					tr.markScopeIndicators(o)
 				}
 			}
 		}

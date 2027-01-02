@@ -2133,8 +2133,16 @@ func (s *surface) refresh() {
 			// Overlays shown in the background waited for their panels.
 			s.syncOverlayPanels()
 		}
-		if darkChanged && s.selecting != nil {
-			s.selecting.recolor()
+		if darkChanged {
+			if s.selecting != nil {
+				s.selecting.recolor()
+			}
+			for _, v := range s.views {
+				if v != nil && v.sc != nil && v.sc.alpha > 0 {
+					v.sc.dark = v.indicatorDark()
+					v.updateOverlay()
+				}
+			}
 		}
 		if rescale {
 			s.rescale()

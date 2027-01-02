@@ -2621,6 +2621,7 @@ func (w *window) apply(b *driver.MountBatch) {
 				w.changed(v)
 			} else if v.scrollConfig().VirtualTotal != oldCfg.VirtualTotal || v.scrollConfig().VirtualOrigin != oldCfg.VirtualOrigin ||
 				v.scrollConfig().Behavior.FadingEdge != oldCfg.Behavior.FadingEdge ||
+				!v.scrollConfig().Behavior.Indicator.Equal(oldCfg.Behavior.Indicator) ||
 				!slices.EqualFunc(v.scrollConfig().Edges[:], oldCfg.Edges[:], func(a, b driver.ScrollEdge) bool { return a.Equal(&b) }) {
 				w.changed(v)
 			}

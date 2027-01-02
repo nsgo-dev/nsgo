@@ -95,6 +95,7 @@ func (s *surface) barGeometry(v *view) (scrollbar.Bar, bool) {
 			VirtualTotal:  sc.config.VirtualTotal,
 			VirtualOrigin: sc.config.VirtualOrigin,
 			BarInset:      sc.config.Behavior.BarInset(),
+			Thickness:     sc.config.Behavior.Indicator.Thickness,
 		}
 		if v.bar != nil && v.bar.drag != nil && v.bar.drag.virtual {
 			geom.VirtualAt, geom.HasVirtualAt = v.bar.drag.vAt, true
@@ -243,7 +244,25 @@ func (s *surface) placeBar(v *view) bool {
 		style["border-radius"] = webstyle.Px(min(thumb.Size.Width, thumb.Size.Height) / 2)
 		setStyle(b.thumb, style)
 	}
+	if b.on {
+		if color := s.barColor(v); color != b.color {
+			b.color = color
+			setStyle(b.thumb, map[string]string{"background": color})
+		}
+	}
 	return true
+}
+
+func (s *surface) barColor(v *view) string {
+	if v.sc != nil {
+		if c := v.sc.config.Behavior.Indicator.Color; c != 0 {
+			return webstyle.Color(c)
+		}
+	}
+	if s.shownDark() {
+		return "rgba(255,255,255,0.55)"
+	}
+	return "rgba(0,0,0,0.45)"
 }
 
 func boundsStyle(r driver.Bounds) map[string]string {
@@ -271,10 +290,7 @@ func (s *surface) showBar(v *view) {
 	}
 	b := v.bar
 	b.shown = now()
-	color := "rgba(0,0,0,0.45)"
-	if s.shownDark() {
-		color = "rgba(255,255,255,0.55)"
-	}
+	color := s.barColor(v)
 	if color != b.color {
 		b.color = color
 		setStyle(b.thumb, map[string]string{"background": color})

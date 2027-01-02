@@ -33,6 +33,78 @@ func (cx *Scope) SetScrollbars(m ScrollbarMaker) {
 	}
 }
 
+type scopeIndicatorStyle struct{}
+
+// SetScrollIndicatorStyle customizes the visual appearance (color and
+// thickness) of the built-in overlay scroll indicator for scroll views and
+// lists in cx's subtree without replacing native rendering or shrinking the
+// drag hit area. A deeper call overrides an ancestor's non-zero fields; a
+// zero ScrollIndicatorStyle clears cx's own override. A scroll view's
+// Behavior.Indicator overrides the scope's non-zero fields for that view.
+func (cx *Scope) SetScrollIndicatorStyle(s ScrollIndicatorStyle) {
+	s.Thickness = s.NormalizedThickness()
+	o := cx
+	if prev, ok := o.values[scopeIndicatorStyle{}].(ScrollIndicatorStyle); ok {
+		if prev == s {
+			return
+		}
+		o.values[scopeIndicatorStyle{}] = s
+		if fn := o.rt.onIndicatorScope; fn != nil {
+			fn(o)
+		}
+		return
+	}
+	if s == (ScrollIndicatorStyle{}) {
+		return
+	}
+	if o.values == nil {
+		o.values = map[any]any{}
+	}
+	o.values[scopeIndicatorStyle{}] = s
+	o.rt.indicatorStyle = true
+	if fn := o.rt.onIndicatorScope; fn != nil {
+		fn(o)
+	}
+}
+
+// effectiveScrollIndicator returns n's unresolved ScrollIndicatorStyle by
+// merging its own Behavior.Indicator over the nearest SetScrollIndicatorStyle
+// overrides along n.owner's scope chain.
+func (t *Tree) effectiveScrollIndicator(n *node) ScrollIndicatorStyle {
+	eff := n.scroll.config.Behavior.Indicator
+	eff.Thickness = eff.NormalizedThickness()
+	if !t.rt.indicatorStyle || (eff.Color != 0 && eff.Thickness > 0) {
+		return eff
+	}
+	for s := n.owner; s != nil; s = s.parent {
+		if s.values == nil {
+			continue
+		}
+		if ov, ok := s.values[scopeIndicatorStyle{}].(ScrollIndicatorStyle); ok {
+			if eff.Color == 0 && ov.Color != 0 {
+				eff.Color = ov.Color
+			}
+			if eff.Thickness == 0 && ov.Thickness > 0 {
+				eff.Thickness = ov.Thickness
+			}
+			if eff.Color != 0 && eff.Thickness > 0 {
+				break
+			}
+		}
+	}
+	return eff
+}
+
+// markScopeIndicators re-resolves scroll views owned within scope when a
+// SetScrollIndicatorStyle override changes.
+func (t *Tree) markScopeIndicators(scope *Scope) {
+	for _, n := range t.nodes {
+		if n != nil && !n.deleted && n.scroll != nil && scopeContains(scope, n.owner) {
+			t.markResolve(n)
+		}
+	}
+}
+
 // refreshBar has scroll view or multiline input n's bar be what it has now. The host stays once made, empty while nothing draws a bar.
 func (t *Tree) refreshBar(n *node) {
 	if n.input != nil {

@@ -1288,7 +1288,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, in
 		var rKey checkResolveKey
 		if self && t.checking && t.checkCache != nil && t.checkCache.active &&
 			inheritedPassed != nil && inherited.Color != 0 && !inheritedUsesPal &&
-			n.ink == nil && n.canvas == nil && n.screen == nil &&
+			n.ink == nil && n.canvas == nil && n.screen == nil && n.scroll == nil &&
 			(n.text == nil || len(n.text.spans) == 0) &&
 			(!inherited.paletteColor || inheritedPS == t.paletteScope(n.owner)) {
 			canCacheResolve = true
@@ -1320,7 +1320,9 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, in
 					wantInk = true
 				}
 			}
-			wantPalette := inheritedUsesPal || n.usesOwnPaletteWithCheck(t.checking) || (n.canvas != nil && n.canvas.usesPalette())
+			wantPalette := inheritedUsesPal || n.usesOwnPaletteWithCheck(t.checking) ||
+				(n.canvas != nil && n.canvas.usesPalette()) ||
+				(n.scroll != nil && driver.ColorUsesPalette(t.effectiveScrollIndicator(n).Color))
 			if wantPalette {
 				if b == nil {
 					if ps == nil {
@@ -1642,6 +1644,15 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, in
 		}
 		in.ratio = t.ratio
 		t.prepareInput(n)
+	case n.scroll != nil:
+		eff := t.effectiveScrollIndicator(n)
+		if eff.Color.IsDeferred() {
+			eff.Color = driver.ResolveColor(eff.Color, inherited.Color, pal)
+		}
+		if eff != n.scroll.indicator {
+			n.scroll.indicator = eff
+			t.mark(n)
+		}
 	}
 	if n.text != nil {
 		// Its attachments it resolved; the host of its spans' tooltip
@@ -2470,6 +2481,7 @@ func (t *Tree) emitParts(n *node) bool {
 	case n.scroll != nil:
 		sc := n.scroll
 		c := sc.config
+		c.Behavior.Indicator = sc.indicator
 		c.Edges = sc.scrollEdges()
 		if t.nav != nil {
 			if inset := t.nav.headerInset(t, n); inset > 0 {

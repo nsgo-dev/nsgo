@@ -411,6 +411,10 @@ type (
 	// ScrollBehavior is how a scroll view scrolls, as NSH's Scrollable props
 	// (React Native's ScrollView props) say: Scroll's Behavior.
 	ScrollBehavior = driver.ScrollBehavior
+	// ScrollIndicatorStyle customizes the visual color and thickness of a
+	// scroll view's built-in overlay scroll indicator without replacing its
+	// native rendering or drag hit area.
+	ScrollIndicatorStyle = driver.ScrollIndicatorStyle
 	// FadingEdge sets how far a scroll view's content fades at the start
 	// and end of its scroll axis when more content lies past each edge.
 	FadingEdge = driver.FadingEdge

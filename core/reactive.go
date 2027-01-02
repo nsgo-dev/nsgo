@@ -558,6 +558,8 @@ type runtime struct {
 	subtreeTheme      bool
 	subtreeAppearance bool
 	onPaletteScope    func(*Scope)
+	indicatorStyle    bool
+	onIndicatorScope  func(*Scope)
 	// confined is set once a scope is confined (Scope.Confine), as apps without one skip finding its frames and its owners (confinement).
 	confined bool
 	// hasCarried is set once Scope.Carry mounts a carried scope in this graph,

@@ -32,6 +32,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 )
 
 const (
@@ -1548,10 +1549,7 @@ func (p *painter) drawIndicator(v *view) {
 	bar := rectF{float32(thumb.Origin.X), float32(thumb.Origin.Y),
 		float32(thumb.Origin.X + thumb.Size.Width), float32(thumb.Origin.Y + thumb.Size.Height)}
 	radius := min(thumb.Size.Width, thumb.Size.Height) / 2
-	c := driver.RGBA(0x000000, 0.45*v.barAlpha)
-	if p.w.shownDark() {
-		c = driver.RGBA(0xffffff, 0.55*v.barAlpha)
-	}
+	c := scrollbar.IndicatorColor(v.scrollConfig().Behavior.Indicator.Color, p.w.shownDark(), v.barAlpha)
 	p.fillRounded(bar, float32(radius), c)
 }
 

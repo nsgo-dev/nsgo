@@ -10,6 +10,8 @@
 package scrollbar
 
 import (
+	"math"
+
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
@@ -37,6 +39,10 @@ type Bar struct {
 	// BarInset keeps the bar this far from each edge, clear of bars
 	// floating over the content (driver.ScrollBehavior.BarInset).
 	BarInset driver.Edges
+	// Thickness overrides the drawn thumb thickness in points when positive
+	// and finite without shrinking the edge grab strip (GrabWidth). Zero uses
+	// Thickness.
+	Thickness driver.Points
 	// VirtualTotal, when greater than 0, maps the bar onto the logical
 	// content length [0, VirtualTotal] with Offset 0 at VirtualOrigin.
 	// While HasVirtualAt is set (an active thumb drag), the bar shows
@@ -63,16 +69,51 @@ func (b Bar) room(frame driver.Points) driver.Points {
 	return frame - before - after
 }
 
+// thickness returns the drawn thumb thickness: Bar.Thickness when positive
+// and finite, otherwise the default Thickness.
+func (b Bar) thickness() driver.Points {
+	if b.Thickness > 0 && !math.IsNaN(float64(b.Thickness)) && !math.IsInf(float64(b.Thickness), 0) {
+		return b.Thickness
+	}
+	return Thickness
+}
+
+// IndicatorBaseColor returns the overlay scroll indicator's base color before
+// fade opacity is applied: custom when non-zero, otherwise the platform
+// default (black at 45% in light appearance, white at 55% in dark).
+func IndicatorBaseColor(custom driver.Color, dark bool) driver.Color {
+	if custom != 0 {
+		return custom
+	}
+	if dark {
+		return driver.RGBA(0xffffff, 0.55)
+	}
+	return driver.RGBA(0x000000, 0.45)
+}
+
+// IndicatorColor returns the overlay scroll indicator's color at fade opacity
+// alpha (0..1): custom faded by alpha when non-zero, otherwise the platform
+// default at that opacity.
+func IndicatorColor(custom driver.Color, dark bool, alpha float32) driver.Color {
+	if custom != 0 {
+		return custom.Faded(alpha)
+	}
+	if dark {
+		return driver.RGBA(0xffffff, 0.55*alpha)
+	}
+	return driver.RGBA(0x000000, 0.45*alpha)
+}
+
 // across returns where the bar sits across its axis: its x for a
 // vertical bar, its y for a horizontal one, BarInset in from the edge.
 func (b Bar) across() driver.Points {
 	switch {
 	case b.Horizontal:
-		return b.Frame.Height - b.BarInset.Bottom - Inset - Thickness
+		return b.Frame.Height - b.BarInset.Bottom - Inset - b.thickness()
 	case b.RTL:
 		return b.BarInset.Left + Inset
 	}
-	return b.Frame.Width - b.BarInset.Right - Inset - Thickness
+	return b.Frame.Width - b.BarInset.Right - Inset - b.thickness()
 }
 
 // along returns the bar's lengths along its axis: the view's, the
@@ -137,12 +178,13 @@ func (b Bar) Thumb() (driver.Bounds, bool) {
 		}
 		at, length = before+min(max(offset/(content-frame), 0), 1)*(b.room(frame)-l), l
 	}
+	thickness := b.thickness()
 	if b.Horizontal {
 		return driver.Bounds{Origin: driver.Point{X: at, Y: b.across()},
-			Size: driver.Size{Width: length, Height: Thickness}}, true
+			Size: driver.Size{Width: length, Height: thickness}}, true
 	}
 	return driver.Bounds{Origin: driver.Point{X: b.across(), Y: at},
-		Size: driver.Size{Width: Thickness, Height: length}}, true
+		Size: driver.Size{Width: thickness, Height: length}}, true
 }
 
 // Indicator returns the overlay indicator's rectangle in the scroll
@@ -170,22 +212,27 @@ func (b Bar) Indicator() (rect driver.Bounds, travel driver.Points, ok bool) {
 	if !ok {
 		return driver.Bounds{}, 0, false
 	}
+	thickness := b.thickness()
 	if b.Horizontal {
 		rect = driver.Bounds{Origin: driver.Point{X: start, Y: b.across()},
-			Size: driver.Size{Width: length, Height: Thickness}}
+			Size: driver.Size{Width: length, Height: thickness}}
 	} else {
 		rect = driver.Bounds{Origin: driver.Point{X: b.across(), Y: start},
-			Size: driver.Size{Width: Thickness, Height: length}}
+			Size: driver.Size{Width: thickness, Height: length}}
 	}
 	return rect, b.room(frame) - 2*IndicatorMargin - length, true
 }
 
-// GrabWidth returns how wide the strip along the bar's edge is: Grab, or a third of the view across the bar where that is less, so a short strip, such as a row of tabs that overflows, keeps most of its content pressable (#3089).
+// GrabWidth returns how wide the strip along the bar's edge is: at least Grab
+// (widening only if a custom thickness extends past Grab), or a third of the
+// view across the bar where that is less, so a short strip, such as a row of
+// tabs that overflows, keeps most of its content pressable (#3089).
 func (b Bar) GrabWidth() driver.Points {
+	grab := max(Grab, Inset+b.thickness())
 	if b.Horizontal {
-		return min(Grab, b.Frame.Height/3)
+		return min(grab, b.Frame.Height/3)
 	}
-	return min(Grab, b.Frame.Width/3)
+	return min(grab, b.Frame.Width/3)
 }
 
 // OnEdge reports whether p, in the scroll view, lies in the strip along the bar's edge, GrabWidth wide, within BarInset.

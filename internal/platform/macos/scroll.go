@@ -138,9 +138,10 @@ type scrollState struct {
 
 // indicatorLook is how the indicator shows.
 type indicatorLook struct {
-	frame        driver.Bounds
-	alpha        float32
-	dark, hidden bool
+	frame  driver.Bounds
+	alpha  float32
+	color  driver.Color
+	hidden bool
 }
 
 // mediaTime is the clock scroll views move on: Core Animation's, which
@@ -272,10 +273,28 @@ func (v *view) userScrolling() bool {
 	return v.sc.resampled.Active()
 }
 
+// indicatorDark reports whether v's overlay indicator and refresh spinner show
+// in dark appearance: the view's subtree appearance when forced, else the
+// surface's environment.
+func (v *view) indicatorDark() bool {
+	switch v.viewProps().Appearance {
+	case driver.AppearanceLight:
+		return false
+	case driver.AppearanceDark:
+		return true
+	}
+	return v.surface != nil && v.surface.env.Dark
+}
+
+// indicatorColor returns the un-faded color of v's overlay indicator.
+func (v *view) indicatorColor() driver.Color {
+	return scrollbar.IndicatorBaseColor(v.sc.config.Behavior.Indicator.Color, v.indicatorDark())
+}
+
 // showIndicator shows the indicator from now, as the user moves the view.
 func (v *view) showIndicator() {
 	if s := v.sc; v.indicates() {
-		s.shown, s.alpha, s.dark = mediaTime(), 1, v.surface.env.Dark
+		s.shown, s.alpha, s.dark = mediaTime(), 1, v.indicatorDark()
 	}
 }
 
@@ -1628,6 +1647,7 @@ func (v *view) bar() scrollbar.Bar {
 	z := driver.Points(s.zoom)
 	b := scrollbar.Bar{Horizontal: s.config.Horizontal, RTL: v.scrollRTL(), Frame: v.frame.Size,
 		Content: driver.Size{Width: s.content.Width * z, Height: s.content.Height * z}, Offset: s.at, Inset: s.config.Behavior.ContentInset, BarInset: s.config.Behavior.BarInset(),
+		Thickness:    s.config.Behavior.Indicator.Thickness,
 		VirtualTotal: s.config.VirtualTotal, VirtualOrigin: s.config.VirtualOrigin}
 	if s.phase.kind == onThumb && s.phase.virtual {
 		b.VirtualAt, b.HasVirtualAt = s.phase.virtualAt, true
@@ -1664,7 +1684,7 @@ func (v *view) thumbBegin() {
 		p.virtual, p.virtualFrom, p.virtualAt = true, at, at
 	}
 	s.phase = p
-	s.shown, s.alpha, s.dark = mediaTime(), 1, v.surface.env.Dark
+	s.shown, s.alpha, s.dark = mediaTime(), 1, v.indicatorDark()
 	v.updateOverlay()
 	v.tickOn()
 	v.emit(driver.EventScrollDragStart)
@@ -1750,7 +1770,7 @@ func (v *view) hovered(loc apple.CGPoint) {
 	if s.alpha == 1 {
 		return
 	}
-	s.alpha, s.dark = 1, v.surface.env.Dark
+	s.alpha, s.dark = 1, v.indicatorDark()
 	v.updateOverlay()
 	v.tickOn()
 }
@@ -1800,7 +1820,7 @@ func (v *view) updateOverlay() {
 	look := indicatorLook{hidden: true}
 	if s.alpha > 0 && v.indicates() {
 		if frame, _, ok := v.thumbRect(); ok {
-			look = indicatorLook{frame: frame, alpha: s.alpha, dark: s.dark}
+			look = indicatorLook{frame: frame, alpha: s.alpha, color: v.indicatorColor()}
 		}
 	}
 	thumbChanged := look != s.drawn && (s.thumb != 0 || !look.hidden)
@@ -1814,22 +1834,20 @@ func (v *view) updateOverlay() {
 			old := s.drawn
 			if s.thumb == 0 {
 				s.thumb = v.overlayLayer()
-				apple.MsgSetFloat64(s.thumb, selSetCornerRadius, float64(scrollbar.Thickness)/2)
-				old = indicatorLook{alpha: -1, dark: !look.dark, hidden: true}
+				old = indicatorLook{alpha: -1, hidden: true}
 			}
 			f := look.frame
 			if !look.hidden && f.Size != old.frame.Size {
 				apple.MsgRect(s.thumb, selSetBounds, apple.Rect(0, 0, float64(f.Size.Width), float64(f.Size.Height)))
+				apple.MsgSetFloat64(s.thumb, selSetCornerRadius, float64(min(f.Size.Width, f.Size.Height))/2)
 			}
 			if !look.hidden && f.Origin != old.frame.Origin {
 				apple.MsgSetPoint(s.thumb, selSetPosition, apple.CGPoint{X: float64(f.Origin.X), Y: float64(f.Origin.Y)})
 			}
-			if !look.hidden && look.dark != old.dark {
-				color := gray(0, 0.45)
-				if look.dark {
-					color = gray(1, 0.55)
-				}
-				apple.Msg(s.thumb, selSetBackgroundColor, color)
+			if !look.hidden && look.color != old.color {
+				ref := apple.CGColor(look.color)
+				apple.Msg(s.thumb, selSetBackgroundColor, ref)
+				apple.Release(ref)
 			}
 			if !look.hidden && look.alpha != old.alpha {
 				apple.MsgSetFloat32(s.thumb, selSetOpacity, look.alpha)
@@ -1838,7 +1856,7 @@ func (v *view) updateOverlay() {
 				apple.Msg(s.thumb, selSetHidden, boolArg(look.hidden))
 			}
 			if look.hidden {
-				look.frame, look.alpha, look.dark = old.frame, old.alpha, old.dark
+				look.frame, look.alpha, look.color = old.frame, old.alpha, old.color
 			}
 			s.drawn = look
 		}

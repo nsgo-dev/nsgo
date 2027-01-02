@@ -1972,7 +1972,11 @@ func (t *Tree) applyElementProp(cx *Scope, n *node, prop ElementProp) elemDirty 
 		if b.Equal(&n.scroll.config.Behavior) {
 			return 0
 		}
+		indChanged := !b.Indicator.Equal(n.scroll.config.Behavior.Indicator)
 		n.scroll.config.Behavior = b
+		if indChanged {
+			t.markResolve(n)
+		}
 		return edTouch
 	case epContentOffset:
 		if n.kind != driver.KindScroll {

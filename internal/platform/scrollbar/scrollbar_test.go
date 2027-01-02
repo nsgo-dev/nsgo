@@ -1,6 +1,7 @@
 package scrollbar
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -281,5 +282,102 @@ func TestBarOnThumbAndOnIndicatorThumb(t *testing.T) {
 	// Track below the thumb must not match OnThumb / OnIndicatorThumb.
 	if b.OnThumb(driver.Point{X: 195, Y: 150}, 4) || b.OnIndicatorThumb(driver.Point{X: 195, Y: 150}, 4) {
 		t.Fatal("point on track below thumb matched OnThumb / OnIndicatorThumb")
+	}
+}
+
+func TestCustomIndicatorThicknessPreservesDragHitArea(t *testing.T) {
+	base := Bar{
+		Frame:   driver.Size{Width: 100, Height: 200},
+		Content: driver.Size{Width: 100, Height: 1000},
+	}
+
+	// Default thickness (6 pt) is unchanged when Thickness is 0 or invalid.
+	for _, invalid := range []driver.Points{0, -3, driver.Points(math.NaN()), driver.Points(math.Inf(1))} {
+		b := base
+		b.Thickness = invalid
+		ind, _, ok := b.Indicator()
+		if !ok || ind.Size.Width != Thickness || ind.Origin.X != 100-Inset-Thickness {
+			t.Fatalf("Thickness=%v: ind=%+v ok=%v, want width=%v x=%v", invalid, ind, ok, Thickness, 100-Inset-Thickness)
+		}
+		if b.GrabWidth() != Grab {
+			t.Fatalf("Thickness=%v: GrabWidth=%v, want %v", invalid, b.GrabWidth(), Grab)
+		}
+	}
+
+	// Thinner thumb (5 pt) keeps the full 12 pt drag hit strip along the edge.
+	thin := base
+	thin.Thickness = 5
+	ind, _, ok := thin.Indicator()
+	if !ok || ind.Size.Width != 5 || ind.Origin.X != 100-Inset-5 {
+		t.Fatalf("thin indicator = %+v ok=%v, want width=5 x=%v", ind, ok, 100-Inset-5)
+	}
+	if got := thin.GrabWidth(); got != Grab {
+		t.Fatalf("thin GrabWidth = %v, want %v", got, Grab)
+	}
+	// X=89 is inside the 12 pt grab strip [88, 100] even though the 5 pt thumb starts at X=92.
+	if !thin.OnEdge(driver.Point{X: 89, Y: 10}) || !thin.OnIndicatorThumb(driver.Point{X: 89, Y: 10}, 4) {
+		t.Fatal("thinner indicator shrank its drag hit strip")
+	}
+	if thin.OnEdge(driver.Point{X: 87, Y: 10}) {
+		t.Fatal("point outside 12 pt grab strip matched OnEdge")
+	}
+
+	// RTL vertical bar stays Inset from the left edge with custom thickness.
+	rtl := thin
+	rtl.RTL = true
+	rtlInd, _, ok := rtl.Indicator()
+	if !ok || rtlInd.Size.Width != 5 || rtlInd.Origin.X != Inset {
+		t.Fatalf("RTL thin indicator = %+v ok=%v, want width=5 x=%v", rtlInd, ok, Inset)
+	}
+	if !rtl.OnEdge(driver.Point{X: 11, Y: 10}) || rtl.OnEdge(driver.Point{X: 13, Y: 10}) {
+		t.Fatal("RTL thinner indicator grab strip mismatch")
+	}
+
+	// Horizontal bar applies custom thickness to height and keeps bottom grab strip.
+	horiz := Bar{
+		Horizontal: true,
+		Frame:      driver.Size{Width: 200, Height: 100},
+		Content:    driver.Size{Width: 1000, Height: 100},
+		Thickness:  5,
+	}
+	hInd, _, ok := horiz.Indicator()
+	if !ok || hInd.Size.Height != 5 || hInd.Origin.Y != 100-Inset-5 {
+		t.Fatalf("horizontal thin indicator = %+v ok=%v, want height=5 y=%v", hInd, ok, 100-Inset-5)
+	}
+	if !horiz.OnEdge(driver.Point{X: 10, Y: 89}) || horiz.OnEdge(driver.Point{X: 10, Y: 87}) {
+		t.Fatal("horizontal thinner indicator grab strip mismatch")
+	}
+
+	// Thicker thumb (> Grab-Inset) expands the grab strip to cover the drawn thumb, still capped at Frame/3.
+	thick := base
+	thick.Thickness = 12
+	if got, want := thick.GrabWidth(), Inset+12; got != want {
+		t.Fatalf("thick GrabWidth = %v, want %v", got, want)
+	}
+	short := Bar{Horizontal: true, Frame: driver.Size{Width: 300, Height: 24}, Content: driver.Size{Width: 1200, Height: 24}, Thickness: 12}
+	if got, want := short.GrabWidth(), driver.Points(24)/3; got != want {
+		t.Fatalf("short strip GrabWidth = %v, want %v", got, want)
+	}
+}
+
+func TestIndicatorColorDefaultsAndCustom(t *testing.T) {
+	if got, want := IndicatorBaseColor(0, false), driver.RGBA(0x000000, 0.45); got != want {
+		t.Fatalf("default light base = %#x, want %#x", got, want)
+	}
+	if got, want := IndicatorBaseColor(0, true), driver.RGBA(0xffffff, 0.55); got != want {
+		t.Fatalf("default dark base = %#x, want %#x", got, want)
+	}
+	if got, want := IndicatorColor(0, false, 0.5), driver.RGBA(0x000000, 0.45*0.5); got != want {
+		t.Fatalf("default light faded = %#x, want %#x", got, want)
+	}
+	custom := driver.RGBA(0x000000, 0.28)
+	if got := IndicatorBaseColor(custom, false); got != custom {
+		t.Fatalf("custom light base = %#x, want %#x", got, custom)
+	}
+	if got := IndicatorBaseColor(custom, true); got != custom {
+		t.Fatalf("custom dark base = %#x, want %#x", got, custom)
+	}
+	if got, want := IndicatorColor(custom, false, 0.5), custom.Faded(0.5); got != want {
+		t.Fatalf("custom faded = %#x, want %#x", got, want)
 	}
 }

@@ -155,8 +155,13 @@ func (t *Tree) bindScrollSpec(cx *Scope, n *node, s scrollSpec) {
 		cx.renderEffect(func() {
 			b := f()
 			if !b.Equal(&sc.config.Behavior) {
+				indChanged := !b.Indicator.Equal(sc.config.Behavior.Indicator)
 				sc.config.Behavior = b
-				t.touch(n)
+				if indChanged {
+					t.markResolve(n)
+				} else {
+					t.touch(n)
+				}
 			}
 		})
 	}

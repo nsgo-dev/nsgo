@@ -648,6 +648,10 @@ func (v *view) setProps(p *driver.ViewProps) {
 	}
 	if p.Appearance != old.Appearance {
 		apple.Msg(v.native, selSetAppearance, uintptr(nsAppearance(p.Appearance)))
+		if v.sc != nil && v.sc.alpha > 0 {
+			v.sc.dark = v.indicatorDark()
+			v.updateOverlay()
+		}
 	}
 	v.updateAccessibility()
 	if v.propsSet && p.Document != old.Document && v.input != nil && !v.input.masked && v.input.field != 0 {
