@@ -3,6 +3,7 @@
 package apple
 
 import (
+	"runtime"
 	"sync"
 
 	"github.com/ebitengine/purego/objc"
@@ -86,7 +87,15 @@ func Cameras() []driver.CameraDevice {
 		// Before macOS 14 external cameras are this type, deprecated since.
 		external = Global(path, "AVCaptureDeviceTypeExternalUnknown")
 	}
-	for _, t := range []objc.ID{Global(path, "AVCaptureDeviceTypeBuiltInWideAngleCamera"), external} {
+	deviceTypes := []objc.ID{Global(path, "AVCaptureDeviceTypeBuiltInWideAngleCamera")}
+	if runtime.GOOS == "ios" {
+		deviceTypes = append(deviceTypes,
+			Global(path, "AVCaptureDeviceTypeBuiltInUltraWideCamera"),
+			Global(path, "AVCaptureDeviceTypeBuiltInTelephotoCamera"),
+		)
+	}
+	deviceTypes = append(deviceTypes, external)
+	for _, t := range deviceTypes {
 		if t != 0 {
 			types.Send(sel("addObject:"), t)
 		}

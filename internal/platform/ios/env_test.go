@@ -1,17 +1,24 @@
 package ios
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 func TestApplyCapabilitiesTVOSAndIOS(t *testing.T) {
+	probedCameras := []driver.CameraDevice{
+		{ID: "back", Name: "Back Camera"},
+		{ID: "front", Name: "Front Camera"},
+	}
 	allProbed := capabilities{
 		speech:        true,
 		speak:         true,
 		audio:         true,
 		camera:        true,
+		cameraPreview: true,
+		cameras:       probedCameras,
 		signInApple:   true,
 		purchases:     true,
 		ageRange:      true,
@@ -42,6 +49,9 @@ func TestApplyCapabilitiesTVOSAndIOS(t *testing.T) {
 	}
 	if tv.ScanCode {
 		t.Error("tvOS: ScanCode = true, want false")
+	}
+	if tv.CameraPreview || len(tv.Cameras) != 0 {
+		t.Errorf("tvOS: CameraPreview=%v Cameras=%+v, want false and empty", tv.CameraPreview, tv.Cameras)
 	}
 	if !tv.ClipboardWriteResult {
 		t.Error("tvOS: ClipboardWriteResult = false, want true (it refuses every write, having no pasteboard)")
@@ -83,10 +93,20 @@ func TestApplyCapabilitiesTVOSAndIOS(t *testing.T) {
 	phone.Idiom = driver.IdiomPhone
 	applyCapabilities(&phone, driver.IdiomPhone, allProbed)
 
-	if !phone.TreeOrder || !phone.Speech || !phone.Speak || !phone.Audio || !phone.Camera || !phone.ScanCode ||
+	if !phone.TreeOrder || !phone.Speech || !phone.Speak || !phone.Audio || !phone.Camera || !phone.ScanCode || !phone.CameraPreview ||
 		!phone.HasWebView || !phone.HasIsolatedWebDataStore || !phone.SignInWithApple || !phone.Purchases || !phone.AgeRange || !phone.ScheduledNotifications || !phone.NotificationIcon || !phone.NotificationImage ||
 		!phone.GPU || !phone.AudioPlaybackControls || !phone.NowPlaying || phone.CanSendInput {
 		t.Errorf("iOS phone capabilities = %+v, want all probed iOS capabilities true", phone)
+	}
+	if !slices.Equal(phone.Cameras, probedCameras) {
+		t.Errorf("iOS phone Cameras = %+v, want %+v", phone.Cameras, probedCameras)
+	}
+	var noCamPhone driver.Environment
+	noCamCaps := allProbed
+	noCamCaps.cameraPreview = false
+	applyCapabilities(&noCamPhone, driver.IdiomPhone, noCamCaps)
+	if noCamPhone.CameraPreview || len(noCamPhone.Cameras) != 0 {
+		t.Errorf("iOS phone without preview: CameraPreview=%v Cameras=%+v, want false and empty", noCamPhone.CameraPreview, noCamPhone.Cameras)
 	}
 	if phone.ClipboardWriteResult {
 		t.Error("iOS phone: ClipboardWriteResult = true, want false (UIPasteboard does not say whether it took a write)")

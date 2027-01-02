@@ -65,7 +65,7 @@ core.Video{Source: "https://video.example/clip.mp4", Controls: true}
 
 ## 摄像头预览
 
-`core.CameraPreview` 在 macOS 上把实时摄像头画面放进你的布局。
+`core.CameraPreview` 在 macOS、iOS 和网页上把实时摄像头画面放进你的布局。
 
 ```go
 core.CameraPreview{
@@ -76,5 +76,5 @@ core.CameraPreview{
 ```
 
 - `Device` 从 `cx.Env().Cameras()` 中选择摄像头；留空表示默认摄像头。
-- 首次显示时会请求摄像头权限，需要 `apple.info` 中的 `NSCameraUsageDescription`。被拒绝时 `OnError` 收到 `core.CodeDenied`。
+- 首次显示时会请求摄像头权限，在 Apple 平台上需要 `apple.info` 中的 `NSCameraUsageDescription`。被拒绝时 `OnError` 收到 `core.CodeDenied`。
 - `cx.Env().CanPreviewCamera()` 说明平台是否支持。

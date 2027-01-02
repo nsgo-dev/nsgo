@@ -297,10 +297,10 @@ func IsSystemControl(component string) bool {
 	return false
 }
 
-// CameraPreviewComponent is the native component macOS registers for core.CameraPreview: an AVCaptureVideoPreviewLayer of a running AVCaptureSession, filling the view. Its props are "device", a CameraDevice's ID ("" for the system's default camera), "mirrored", a bool, and "resizeMode", "cover", "contain" or "stretch". It asks for the camera permission when it first shows and emits "error" with a CameraPreviewError when it shows nothing.
+// CameraPreviewComponent is the native component macOS, iOS, and the web register for core.CameraPreview: an AVCaptureVideoPreviewLayer of a running AVCaptureSession on Apple platforms, or an inline muted autoplaying <video> fed by getUserMedia on the web, filling the view. Its props are "device", a CameraDevice's ID ("" for the system's default camera), "mirrored", a bool, and "resizeMode", "cover", "contain" or "stretch". It asks for the camera permission when it first shows and emits "error" with a CameraPreviewError when it shows nothing.
 const CameraPreviewComponent = "nsgo/camera-preview"
 
-// CameraDevice is a video capture device CameraPreviewComponent can show: ID is the platform's stable identifier (AVCaptureDevice's uniqueID on macOS) and Name what the system calls it.
+// CameraDevice is a video capture device CameraPreviewComponent can show: ID is the platform's stable identifier (AVCaptureDevice's uniqueID on Apple platforms, MediaDeviceInfo.deviceId on the web) and Name what the system calls it.
 type CameraDevice struct {
 	ID   string
 	Name string
