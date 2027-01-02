@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"reflect"
 	"runtime"
 	"strings"
@@ -217,6 +218,86 @@ func TestGPUSoftwareRasterWorkersMatchSerial(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+const rasterScatterSrc = `
+struct VOut { @builtin(position) pos: vec4<f32>, @location(0) color: vec4<f32> };
+@vertex fn vs_main(@location(0) pos: vec4<f32>, @location(1) color: vec4<f32>) -> VOut {
+	var o: VOut;
+	o.pos = pos;
+	o.color = color;
+	return o;
+}
+@fragment fn fs_main(in: VOut) -> @location(0) vec4<f32> { return in.color; }
+`
+
+// A worker passes over the triangles outside its rows, so blended triangles of every size that lie across bands, beyond the target, behind the eye or turned away must still land on every pixel in the order they were drawn.
+func TestGPUSoftwareRasterWorkersMatchSerialScattered(t *testing.T) {
+	prog, err := wgsl.CompilePipeline(rasterScatterSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const w, h, tris = 90, 70, 3000
+	rng := rand.New(rand.NewPCG(1, 2))
+	var verts []float32
+	for range tris {
+		size := 0.02 * float32(math.Pow(100, rng.Float64()))
+		cx, cy := rng.Float32()*2.6-1.3, rng.Float32()*2.6-1.3
+		for range 3 {
+			pw := 0.2 + rng.Float32()
+			if rng.IntN(20) == 0 {
+				pw = -pw
+			}
+			verts = append(verts, (cx+(rng.Float32()-0.5)*size)*pw, (cy+(rng.Float32()-0.5)*size)*pw, rng.Float32()*pw, pw,
+				rng.Float32(), rng.Float32(), rng.Float32(), 0.3+0.5*rng.Float32())
+		}
+	}
+	data := packF32s(verts...)
+	render := func(t *testing.T, workers int, cull GPUCullMode) []byte {
+		dev := NewGPUSoftwareDevice(w, h, GPUViewConfig{ColorFormat: GPUFormatRGBA8Unorm, DepthFormat: GPUFormatDepth24Plus})
+		defer dev.Close()
+		dev.rasterWorkers = workers
+		_, err := dev.Submit(GPUFrame{
+			Ops: []GPUResourceOp{
+				{Kind: GPUOpCreateBuffer, ID: 1, Buffer: &GPUBufferDesc{Size: uint64(len(data)), Usage: GPUBufferVertex, Data: data}},
+				{Kind: GPUOpCreatePipeline, ID: 2, Pipeline: &GPUPipelineDesc{
+					Vertex:   GPUShaderStage{IR: prog.IR, EntryPoint: "vs_main"},
+					Fragment: GPUShaderStage{IR: prog.IR, EntryPoint: "fs_main"},
+					VertexBuffers: []GPUVertexBufferLayout{{Stride: 32, Attributes: []GPUVertexAttribute{
+						{Format: GPUVertexFloat32x4, Offset: 0, Location: 0},
+						{Format: GPUVertexFloat32x4, Offset: 16, Location: 1},
+					}}},
+					Primitive:    GPUPrimitiveState{CullMode: cull},
+					DepthStencil: &GPUDepthStencilState{Format: GPUFormatDepth24Plus, DepthWrite: true, DepthCompare: GPUCompareLessEqual, DepthBias: 2, DepthBiasSlopeScale: 1},
+					Targets: []GPUColorTargetState{{Format: GPUFormatRGBA8Unorm, WriteMask: GPUColorWriteAll, Blend: &GPUBlendState{
+						Color: GPUBlendComponent{SrcFactor: GPUBlendSrcAlpha, DstFactor: GPUBlendOneMinusSrcAlpha, Operation: GPUBlendAdd},
+						Alpha: GPUBlendComponent{SrcFactor: GPUBlendOne, DstFactor: GPUBlendOneMinusSrcAlpha, Operation: GPUBlendAdd},
+					}}},
+				}},
+			},
+			Passes: []GPUPass{{
+				ColorAttachments: []GPUColorAttachment{{LoadOp: GPULoadClear, StoreOp: GPUStoreStore, ClearColor: RGB(0x10141c)}},
+				DepthStencil:     &GPUDepthStencilAttachment{DepthLoadOp: GPULoadClear, DepthStoreOp: GPUStoreStore, ClearDepth: 1},
+				Commands: []GPUCommand{
+					{Kind: GPUCmdSetPipeline, ID: 2},
+					{Kind: GPUCmdSetVertexBuffer, Slot: 0, ID: 1},
+					{Kind: GPUCmdDraw, U0: 3 * tris},
+				},
+			}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return dev.SurfaceImage().Pix
+	}
+	for _, cull := range []GPUCullMode{GPUCullNone, GPUCullBack, GPUCullFront} {
+		serial := render(t, 1, cull)
+		for _, workers := range []int{2, 3, 7, 18} {
+			if got := render(t, workers, cull); !bytes.Equal(got, serial) {
+				t.Errorf("cull mode %v with %d workers differs from the serial render", cull, workers)
+			}
+		}
 	}
 }
 

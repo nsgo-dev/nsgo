@@ -2104,6 +2104,7 @@ func (d *GPUSoftwareDevice) beginRasterDraw(ctx *softDrawCtx, nb, nv, fLocalN in
 	pool := d.ensureRasterPool()
 	pool.ensureWorkers(workers)
 	pool.batch.nv = nv
+	pool.batch.bands = int32(workers)
 	pool.batch.reset()
 	pool.bindingsReady = false
 	ctx.batch = &pool.batch
@@ -2298,10 +2299,7 @@ func (p *rasterPool) workerLoop(w *rasterWorker) {
 		} else if v := w.vertex; v.vc != nil {
 			v.vc.shade(&v.w.ctx, v.w.attrs, v.lo, v.hi)
 		} else {
-			b := &p.batch
-			for i := range b.tris {
-				b.raster(&w.ctx, i)
-			}
+			p.batch.raster(&w.ctx)
 			w.ctx.shadeBatch()
 		}
 		p.wg.Done()
@@ -2349,9 +2347,7 @@ func (p *rasterPool) flush(ctx *softDrawCtx, workers int) {
 		}
 	}
 	w0 := p.workers[0]
-	for i := range p.batch.tris {
-		p.batch.raster(&w0.ctx, i)
-	}
+	p.batch.raster(&w0.ctx)
 	w0.ctx.shadeBatch()
 	if workers > 1 {
 		p.wg.Wait()
@@ -3039,17 +3035,48 @@ func (c *softDrawCtx) fragmentWork() float64 {
 type rasterBatch struct {
 	tris [][3][4]float32
 	// refs holds, for each triangle, the index of the batched triangle it interpolates from: itself, or its clipped polygon's largest piece (rasterTriangle).
-	refs     []int32
+	refs []int32
+	// setups holds each triangle as setUpTriangle left it, and spans which bands it covers, so that a worker passes over the triangles outside its own without reading them.
+	setups   []triangleSetup
+	spans    []bandSpan
 	varyings []softVarying
 	nv       int
+	// bands is how many workers share the draw's rows.
+	bands int32
 }
 
-// add copies a triangle into the batch, which interpolates from batched triangle ref. Its varyings slices are set only when the batch is drained, in triangle, as appending may move their backing array.
-func (b *rasterBatch) add(v0, v1, v2 shadedVertex, ref int32) {
+// bandSpan is the run of row bands a triangle covers: the worker that owns its first band, and how many further bands it reaches, which the next workers own in turn; more is negative for a triangle that covers nothing.
+type bandSpan struct{ first, more int32 }
+
+// has reports whether the band-th of bands workers owns a row of the span.
+func (s bandSpan) has(band, bands int32) bool {
+	d := band - s.first
+	if d < 0 {
+		d += bands
+	}
+	return d <= s.more
+}
+
+// add copies a triangle into the batch, which interpolates from batched triangle ref, whose corners are r. Its varyings slices are set only when the batch is drained, in vertices, as appending may move their backing array. A triangle that covers nothing stays out, unless it is a piece of a clipped polygon, which others may interpolate from.
+func (b *rasterBatch) add(c *softDrawCtx, v0, v1, v2 shadedVertex, r *[3][4]float32, ref int32, piece bool) {
+	v := [3][4]float32{v0.pos, v1.pos, v2.pos}
+	if r == nil {
+		r = &v
+	}
+	var t triangleSetup
+	span := bandSpan{more: -1}
+	if c.setUpTriangle(&t, &v, r) {
+		first := t.minY / rasterBandRows
+		span = bandSpan{first: first % b.bands, more: t.maxY/rasterBandRows - first}
+	} else if !piece {
+		return
+	}
+	b.setups = append(b.setups, t)
+	b.spans = append(b.spans, span)
 	b.varyings = append(b.varyings, v0.varyings[:b.nv]...)
 	b.varyings = append(b.varyings, v1.varyings[:b.nv]...)
 	b.varyings = append(b.varyings, v2.varyings[:b.nv]...)
-	b.tris = append(b.tris, [3][4]float32{v0.pos, v1.pos, v2.pos})
+	b.tris = append(b.tris, v)
 	b.refs = append(b.refs, ref)
 }
 
@@ -3057,6 +3084,8 @@ func (b *rasterBatch) reset() {
 	clear(b.varyings)
 	b.tris = b.tris[:0]
 	b.refs = b.refs[:0]
+	b.setups = b.setups[:0]
+	b.spans = b.spans[:0]
 	b.varyings = b.varyings[:0]
 }
 
@@ -3070,14 +3099,20 @@ func (b *rasterBatch) vertices(i int) (v0, v1, v2 shadedVertex) {
 	return v0, v1, v2
 }
 
-// raster rasterizes batched triangle i on c, interpolating from its reference triangle.
-func (b *rasterBatch) raster(c *softDrawCtx, i int) {
-	v0, v1, v2 := b.vertices(i)
-	r0, r1, r2 := v0, v1, v2
-	if ref := int(b.refs[i]); ref != i {
-		r0, r1, r2 = b.vertices(ref)
+// raster rasterizes the batched triangles that reach c's rows, in order.
+func (b *rasterBatch) raster(c *softDrawCtx) {
+	band, bands := int32(c.band), int32(c.bands)
+	for i, span := range b.spans {
+		if !span.has(band, bands) {
+			continue
+		}
+		v0, r1, r2 := b.vertices(i)
+		r0 := v0
+		if ref := int(b.refs[i]); ref != i {
+			r0, r1, r2 = b.vertices(ref)
+		}
+		c.rasterSetTriangle(&b.setups[i], v0, r0, r1, r2)
 	}
-	c.rasterClippedTriangle(v0, v1, v2, r0, r1, r2)
 }
 
 type shadedVertex struct {
@@ -3429,8 +3464,9 @@ func (c *softDrawCtx) rasterTriangle(v0, v1, v2 shadedVertex) {
 	}
 	if c.batch != nil {
 		first := int32(len(c.batch.tris)) + int32(ref) - 1
+		r := [3][4]float32{curBuf[0].pos, curBuf[ref].pos, curBuf[ref+1].pos}
 		for k := 1; k+1 < n; k++ {
-			c.batch.add(curBuf[0], curBuf[k], curBuf[k+1], first)
+			c.batch.add(c, curBuf[0], curBuf[k], curBuf[k+1], &r, first, true)
 		}
 		return
 	}
@@ -3548,20 +3584,38 @@ func (c *softDrawCtx) rasterPoint(v shadedVertex) {
 // emitTriangle rasterizes a clipped triangle now, or batches it for the raster workers when the draw has them.
 func (c *softDrawCtx) emitTriangle(v0, v1, v2 shadedVertex) {
 	if c.batch != nil {
-		c.batch.add(v0, v1, v2, int32(len(c.batch.tris)))
+		c.batch.add(c, v0, v1, v2, nil, int32(len(c.batch.tris)), false)
 		return
 	}
 	c.rasterClippedTriangle(v0, v1, v2, v0, v1, v2)
 }
 
+// triangleSetup is what rasterizing a triangle needs of it whatever the rows: its corners and those of the triangle it interpolates from in screen space, their areas, and its bounds within the draw's target.
+type triangleSetup struct {
+	x0, y0, x1, y1, x2, y2              float32
+	ix0, iy0, ix1, iy1, ix2, iy2        float32
+	z0, z1, z2                          float32
+	area, iArea                         float32
+	depthBias                           float32
+	minX, maxX, minY, maxY              int32
+	frontFacing, hasDepthBias, borrowed bool
+}
+
 // rasterClippedTriangle rasterizes the triangle v0, v1, v2, interpolating its varyings and depth from the triangle r0, r1, r2 in the same plane: itself, or the largest piece of the clipped polygon it is a piece of.
 func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2, r0, r1, r2 shadedVertex) {
-	if v0.pos[3] <= 0 || v1.pos[3] <= 0 || v2.pos[3] <= 0 || r0.pos[3] <= 0 || r1.pos[3] <= 0 || r2.pos[3] <= 0 {
-		return
+	var t triangleSetup
+	if c.setUpTriangle(&t, &[3][4]float32{v0.pos, v1.pos, v2.pos}, &[3][4]float32{r0.pos, r1.pos, r2.pos}) {
+		c.rasterSetTriangle(&t, v0, r0, r1, r2)
+	}
+}
+
+// setUpTriangle fills t for the triangle v that interpolates from r, and reports whether it can cover a pixel: false for one behind the eye, without area, culled or outside the target.
+func (c *softDrawCtx) setUpTriangle(t *triangleSetup, v, r *[3][4]float32) bool {
+	if v[0][3] <= 0 || v[1][3] <= 0 || v[2][3] <= 0 || r[0][3] <= 0 || r[1][3] <= 0 || r[2][3] <= 0 {
+		return false
 	}
 	// borrowed reports whether the triangle interpolates from another piece, whose barycentrics are negative across this one.
-	borrowed := r0.pos != v0.pos || r1.pos != v1.pos || r2.pos != v2.pos
-	invW0, invW1, invW2 := 1.0/r0.pos[3], 1.0/r1.pos[3], 1.0/r2.pos[3]
+	borrowed := r[0] != v[0] || r[1] != v[1] || r[2] != v[2]
 
 	// Canonical WebGPU NDC: X in [-1, 1], Y in [-1, 1] (+Y up), Z in [0, 1].
 	// Screen coordinates: X right, Y down.
@@ -3574,19 +3628,19 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2, r0, r1, r2 shadedVertex)
 		sz = clampRange(c.vpMinD+nz*(c.vpMaxD-c.vpMinD), minD, maxD)
 		return
 	}
-	x0, y0, _ := toScreen(v0.pos)
-	x1, y1, _ := toScreen(v1.pos)
-	x2, y2, _ := toScreen(v2.pos)
+	x0, y0, _ := toScreen(v[0])
+	x1, y1, _ := toScreen(v[1])
+	x2, y2, _ := toScreen(v[2])
 	// The interpolation triangle's corners.
-	ix0, iy0, z0 := toScreen(r0.pos)
-	ix1, iy1, z1 := toScreen(r1.pos)
-	ix2, iy2, z2 := toScreen(r2.pos)
+	ix0, iy0, z0 := toScreen(r[0])
+	ix1, iy1, z1 := toScreen(r[1])
+	ix2, iy2, z2 := toScreen(r[2])
 
 	// Signed screen-space area. Because screen Y goes DOWN while NDC Y goes UP,
 	// a CCW triangle in NDC has NEGATIVE signed area in screen coordinates.
 	area := (x1-x0)*(y2-y0) - (y1-y0)*(x2-x0)
 	if math.Abs(float64(area)) < 1e-6 {
-		return
+		return false
 	}
 	// The triangles a line or a point is drawn as are always front-facing and never culled.
 	isTriangle := c.pipe.desc.Primitive.Topology == GPUTopologyTriangleList || c.pipe.desc.Primitive.Topology == GPUTopologyTriangleStrip
@@ -3600,11 +3654,11 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2, r0, r1, r2 shadedVertex)
 		switch c.pipe.desc.Primitive.CullMode {
 		case GPUCullBack:
 			if !frontFacing {
-				return
+				return false
 			}
 		case GPUCullFront:
 			if frontFacing {
-				return
+				return false
 			}
 		}
 	}
@@ -3624,17 +3678,14 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2, r0, r1, r2 shadedVertex)
 	maxX = min(maxX, clipMaxX-1)
 	maxY = min(maxY, clipMaxY-1)
 	if minX > maxX || minY > maxY {
-		return
+		return false
 	}
 
 	iArea := (ix1-ix0)*(iy2-iy0) - (iy1-iy0)*(ix2-ix0)
 	if math.Abs(float64(iArea)) < 1e-6 {
-		return
+		return false
 	}
-	invArea := 1.0 / area
 	iInvArea := 1.0 / iArea
-	nv := len(c.prog.Varyings)
-	interpVaryings := c.interpVaryings
 	ds := c.pipe.desc.DepthStencil
 
 	// Per-triangle depth bias (constant + slope-scaled, clamped), which WebGPU applies to triangles only.
@@ -3656,6 +3707,33 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2, r0, r1, r2 shadedVertex)
 			depthBias = ds.DepthBiasClamp
 		}
 	}
+	*t = triangleSetup{
+		x0: x0, y0: y0, x1: x1, y1: y1, x2: x2, y2: y2,
+		ix0: ix0, iy0: iy0, ix1: ix1, iy1: iy1, ix2: ix2, iy2: iy2,
+		z0: z0, z1: z1, z2: z2,
+		area: area, iArea: iArea,
+		depthBias: depthBias,
+		minX:      int32(minX), maxX: int32(maxX), minY: int32(minY), maxY: int32(maxY),
+		frontFacing: frontFacing, hasDepthBias: hasDepthBias, borrowed: borrowed,
+	}
+	return true
+}
+
+// rasterSetTriangle rasterizes the triangle set up in t, whose flat varyings are v0's, interpolating the others from r0, r1, r2.
+func (c *softDrawCtx) rasterSetTriangle(t *triangleSetup, v0, r0, r1, r2 shadedVertex) {
+	x0, y0, x1, y1, x2, y2 := t.x0, t.y0, t.x1, t.y1, t.x2, t.y2
+	ix0, iy0, ix1, iy1, ix2, iy2 := t.ix0, t.iy0, t.ix1, t.iy1, t.ix2, t.iy2
+	z0, z1, z2 := t.z0, t.z1, t.z2
+	minX, maxX, minY, maxY := int(t.minX), int(t.maxX), int(t.minY), int(t.maxY)
+	area, depthBias := t.area, t.depthBias
+	frontFacing, hasDepthBias, borrowed := t.frontFacing, t.hasDepthBias, t.borrowed
+	minD, maxD := min(c.vpMinD, c.vpMaxD), max(c.vpMinD, c.vpMaxD)
+	invW0, invW1, invW2 := 1.0/r0.pos[3], 1.0/r1.pos[3], 1.0/r2.pos[3]
+	invArea := 1.0 / area
+	iInvArea := 1.0 / t.iArea
+	nv := len(c.prog.Varyings)
+	interpVaryings := c.interpVaryings
+	ds := c.pipe.desc.DepthStencil
 
 	sampleCount := max(c.sampleCount, 1)
 	var sampleOffsets [][2]float32
