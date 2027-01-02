@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
-	"sync"
 	"testing"
 	"time"
 
@@ -29,38 +27,26 @@ func testDevWindowFrame(t *testing.T, appRoot bool) {
 		t.Helper()
 		t.Setenv(devWindowFrameEnv, path)
 		opened := make(chan *core.Scope, 1)
-		done := make(chan struct{})
-		go func() {
-			runtime.LockOSThread()
-			defer close(done)
-			view := func(cx *core.Scope) core.Node {
-				opened <- cx
-				return core.View{}
-			}
-			opts := Options{Title: title, Width: 350, Height: 220}
-			if appRoot {
-				opts.Hidden = true
-				Run(core.AppRoot(func(cx *core.Scope) { cx.SetMainView(view) }), opts)
-				return
-			}
-			Run(view, opts)
-		}()
-		waitForWindow(t, title, done)
+		view := func(cx *core.Scope) core.Node {
+			opened <- cx
+			return core.View{}
+		}
+		opts := Options{Title: title, Width: 350, Height: 220}
+		app := view
+		if appRoot {
+			opts.Hidden = true
+			app = core.AppRoot(func(cx *core.Scope) { cx.SetMainView(view) })
+		}
+		rt := startRunThread(t, app, opts)
+		waitForWindow(t, title, rt.done)
 		var scope *core.Scope
 		select {
 		case scope = <-opened:
 		case <-time.After(5 * time.Second):
 			t.Fatal("the app did not render")
 		}
-		stop := sync.OnceFunc(func() {
-			scope.Post(scope.Quit)
-			select {
-			case <-done:
-			case <-time.After(5 * time.Second):
-				t.Error("Quit did not close the test window")
-			}
-		})
-		t.Cleanup(stop)
+		rt.setCloser(func() { scope.Post(scope.Quit) })
+		stop := rt.Close
 		// An app function's main view renders before its window opens: the first state is the one the window comes with.
 		type initial struct {
 			hwnd  uintptr

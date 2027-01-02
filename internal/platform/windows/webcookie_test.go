@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -156,24 +155,12 @@ func cookieApp(t *testing.T, phase string) {
 			}},
 		}}
 	}
-	done := make(chan struct{})
-	go func() {
-		runtime.LockOSThread()
-		defer close(done)
-		Run(app, Options{Title: title, Width: 320, Height: 120})
-	}()
-	hwnd := waitForWindow(t, title, done)
+	rt := startRunThread(t, app, Options{Title: title, Width: 320, Height: 120})
+	hwnd := waitForWindow(t, title, rt.done)
 	if hwnd == 0 {
 		return
 	}
-	defer func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			t.Error("the window did not close")
-		}
-	}()
+	rt.setHWND(hwnd)
 	// The first start of the browser process can take a while.
 	deadline := time.Now().Add(30 * time.Second)
 	for got := windowText(hwnd); got != title+"|done"; got = windowText(hwnd) {
@@ -323,24 +310,12 @@ func cookieListApp(t *testing.T, phase string) {
 			}},
 		}}
 	}
-	finished := make(chan struct{})
-	go func() {
-		runtime.LockOSThread()
-		defer close(finished)
-		Run(app, Options{Title: title, Width: 200, Height: 150})
-	}()
-	hwnd := waitForWindow(t, title, finished)
+	rt := startRunThread(t, app, Options{Title: title, Width: 200, Height: 150})
+	hwnd := waitForWindow(t, title, rt.done)
 	if hwnd == 0 {
 		return
 	}
-	defer func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
-		select {
-		case <-finished:
-		case <-time.After(5 * time.Second):
-			t.Error("the window did not close")
-		}
-	}()
+	rt.setHWND(hwnd)
 	// The first start of the browser process can take a while.
 	deadline := time.Now().Add(30 * time.Second)
 	for got := windowText(hwnd); got != title+"|done"; got = windowText(hwnd) {

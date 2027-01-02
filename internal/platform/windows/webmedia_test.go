@@ -5,7 +5,6 @@ package windows
 import (
 	"os"
 	"os/exec"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -71,24 +70,12 @@ func TestWebPagesCaptureWhatMediaAllows(t *testing.T) {
 		return core.View{Style: core.Style{Width: driver.Pt(320), Height: driver.Pt(240), Direction: core.Row},
 			Children: []core.Node{web(&mic, core.WebMicrophone), web(&none, 0)}}
 	}
-	done := make(chan struct{})
-	go func() {
-		runtime.LockOSThread()
-		defer close(done)
-		Run(app, Options{Title: title + "||", Width: 320, Height: 240})
-	}()
-	hwnd := waitForWindow(t, title+"||", done)
+	rt := startRunThread(t, app, Options{Title: title + "||", Width: 320, Height: 240})
+	hwnd := waitForWindow(t, title+"||", rt.done)
 	if hwnd == 0 {
 		return
 	}
-	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			t.Error("the window did not close")
-		}
-	})
+	rt.setHWND(hwnd)
 	// The first start of the browser process can take a while.
 	want := title + "|1,NotAllowedError|NotAllowedError,NotAllowedError"
 	deadline := time.Now().Add(30 * time.Second)

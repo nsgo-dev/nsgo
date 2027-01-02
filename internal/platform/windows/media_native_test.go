@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -48,12 +47,7 @@ func startWith(t *testing.T, app engine.App, opts Options) uintptr {
 	if testing.Short() {
 		t.Skip("opens a window")
 	}
-	done := make(chan struct{})
-	go func() {
-		runtime.LockOSThread()
-		defer close(done)
-		Run(app, opts)
-	}()
+	rt := startRunThread(t, app, opts)
 	// The app may retitle the window at once: find it by its class.
 	var hwnd uintptr
 	deadline := time.Now().Add(5 * time.Second)
@@ -64,7 +58,7 @@ func startWith(t *testing.T, app engine.App, opts Options) uintptr {
 			break
 		}
 		select {
-		case <-done:
+		case <-rt.done:
 			t.Skip("no desktop could create the test window")
 		default:
 		}
@@ -73,14 +67,7 @@ func startWith(t *testing.T, app engine.App, opts Options) uintptr {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			t.Error("the window did not close")
-		}
-	})
+	rt.setHWND(hwnd)
 	return hwnd
 }
 

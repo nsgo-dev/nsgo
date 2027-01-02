@@ -52,23 +52,21 @@ func TestServicesReachTheSystem(t *testing.T) {
 		c.SetApplicationMenu([]core.MenuItem{{Label: "File", Items: []core.MenuItem{{Label: "New", OnSelect: func() {}}}}})
 		return core.View{Style: core.Style{Background: driver.RGB(0xffffff)}}
 	}
-	done := make(chan struct{})
-	go func() {
-		runtime.LockOSThread()
-		defer close(done)
-		Run(app, Options{Title: title, Width: 360, Height: 240})
-		status <- "returned"
-	}()
-	hwnd := waitForWindow(t, title, done)
+	rt := startRunThread(t, app, Options{Title: title, Width: 360, Height: 240})
+	hwnd := waitForWindow(t, title, rt.done)
 	if hwnd == 0 {
 		return
 	}
+	rt.setHWND(hwnd)
 	// The window shows before the app's function runs.
 	select {
 	case <-started:
+	case <-rt.done:
+		t.Fatal("the app exited before starting")
 	case <-time.After(5 * time.Second):
 		t.Fatal("the app did not start")
 	}
+	rt.setCloser(func() { cx.Post(cx.Quit) })
 	ask := func(fn func(say func(string))) string {
 		t.Helper()
 		cx.Post(func() { fn(func(s string) { status <- s }) })
@@ -368,10 +366,7 @@ func TestServicesReachTheSystem(t *testing.T) {
 
 	cx.Post(cx.Quit)
 	select {
-	case s := <-status:
-		if s != "returned" {
-			t.Errorf("status = %s", s)
-		}
+	case <-rt.done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Quit did not return from Run")
 	}
@@ -391,16 +386,12 @@ func TestCaptionButtonsAndMaterialFollowTheApp(t *testing.T) {
 		c.SetTitleBar(core.TitleBarHidden, 40)
 		return core.View{}
 	}
-	done := make(chan struct{})
-	go func() {
-		runtime.LockOSThread()
-		defer close(done)
-		Run(app, Options{Title: title, Width: 360, Height: 240, Material: driver.WindowMaterialMica})
-	}()
-	hwnd := waitForWindow(t, title, done)
+	rt := startRunThread(t, app, Options{Title: title, Width: 360, Height: 240, Material: driver.WindowMaterialMica})
+	hwnd := waitForWindow(t, title, rt.done)
 	if hwnd == 0 {
 		return
 	}
+	rt.setHWND(hwnd)
 	// until polls the window's thread until check holds.
 	until := func(what string, check func(w *window) bool) {
 		t.Helper()
@@ -516,7 +507,7 @@ func TestCaptionButtonsAndMaterialFollowTheApp(t *testing.T) {
 	}
 	cx.Post(cx.Quit)
 	select {
-	case <-done:
+	case <-rt.done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Quit did not return from Run")
 	}
@@ -529,33 +520,24 @@ func TestPickersAnswerEveryFileChosen(t *testing.T) {
 	}
 	const title = "nsgo-pick-many"
 	scopes := make(chan *core.Scope, 1)
-	done := make(chan struct{})
-	go func() {
-		runtime.LockOSThread()
-		defer close(done)
-		Run(func(cx *core.Scope) core.Node {
-			scopes <- cx
-			return core.View{}
-		}, Options{Title: title, Width: 360, Height: 240})
-	}()
-	hwnd := waitForWindow(t, title, done)
+	rt := startRunThread(t, func(cx *core.Scope) core.Node {
+		scopes <- cx
+		return core.View{}
+	}, Options{Title: title, Width: 360, Height: 240})
+	hwnd := waitForWindow(t, title, rt.done)
 	if hwnd == 0 {
 		return
 	}
+	rt.setHWND(hwnd)
 	var cx *core.Scope
 	select {
 	case cx = <-scopes:
+	case <-rt.done:
+		t.Fatal("the app exited before starting")
 	case <-time.After(5 * time.Second):
 		t.Fatal("the app did not start")
 	}
-	t.Cleanup(func() {
-		cx.Post(cx.Quit)
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			t.Error("Quit did not return from Run")
-		}
-	})
+	rt.setCloser(func() { cx.Post(cx.Quit) })
 	status := make(chan string, 1)
 	previousAnswers := dialogAnswers
 	dialogAnswers = status
@@ -637,33 +619,24 @@ func TestSaveDialogStartsInFolder(t *testing.T) {
 	}
 	const title = "nsgo-save-start-folder"
 	scopes := make(chan *core.Scope, 1)
-	done := make(chan struct{})
-	go func() {
-		runtime.LockOSThread()
-		defer close(done)
-		Run(func(cx *core.Scope) core.Node {
-			scopes <- cx
-			return core.View{}
-		}, Options{Title: title, Width: 360, Height: 240})
-	}()
-	hwnd := waitForWindow(t, title, done)
+	rt := startRunThread(t, func(cx *core.Scope) core.Node {
+		scopes <- cx
+		return core.View{}
+	}, Options{Title: title, Width: 360, Height: 240})
+	hwnd := waitForWindow(t, title, rt.done)
 	if hwnd == 0 {
 		return
 	}
+	rt.setHWND(hwnd)
 	var cx *core.Scope
 	select {
 	case cx = <-scopes:
+	case <-rt.done:
+		t.Fatal("the app exited before starting")
 	case <-time.After(5 * time.Second):
 		t.Fatal("the app did not start")
 	}
-	t.Cleanup(func() {
-		cx.Post(cx.Quit)
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			t.Error("Quit did not return from Run")
-		}
-	})
+	rt.setCloser(func() { cx.Post(cx.Quit) })
 	status := make(chan string, 1)
 	previousAnswers := dialogAnswers
 	dialogAnswers = status
