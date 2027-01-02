@@ -11,6 +11,7 @@ import (
 	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/videoplay"
 )
 
 // videoGST binds GstPlay, which supplies the pipeline for Linux videos that can change rate. Its NsgoMediaStream keeps the same paintable and GTK control APIs as the fallback GtkMediaFile.
@@ -72,6 +73,12 @@ var videoGST struct {
 	valueObject  func(*gValue) uintptr
 	unsetValue   func(*gValue)
 	typeName     func(uintptr) uintptr
+
+	newBufferingQuery   func(int32) uintptr
+	elementQuery        func(uintptr, uintptr) int32
+	bufferingRanges     func(uintptr) uint32
+	parseNthBuffering   func(uintptr, uint32, *int64, *int64) int32
+	parseBufferingRange func(uintptr, *int32, *int64, *int64, *int64)
 }
 
 var (
@@ -128,6 +135,17 @@ func bindVideoGST() bool {
 				}
 				if dll.name == "libgstreamer-1.0.so.0" {
 					bindVideoHTTP(h)
+					for name, fn := range map[string]any{
+						"gst_query_new_buffering":             &videoGST.newBufferingQuery,
+						"gst_element_query":                   &videoGST.elementQuery,
+						"gst_query_get_n_buffering_ranges":    &videoGST.bufferingRanges,
+						"gst_query_parse_nth_buffering_range": &videoGST.parseNthBuffering,
+						"gst_query_parse_buffering_range":     &videoGST.parseBufferingRange,
+					} {
+						if sym, symErr := purego.Dlsym(h, name); symErr == nil {
+							purego.RegisterFunc(fn, sym)
+						}
+					}
 				}
 				for name, fn := range dll.symbols {
 					symbol, err := purego.Dlsym(h, name)
@@ -752,13 +770,21 @@ func videoPrepare(stream, info uintptr, allowLive bool) {
 }
 
 func videoSeekDone(adapter uintptr, nanos uint64, stream uintptr) {
-	if gstVideos[stream] == nil {
+	p := gstVideos[stream]
+	if p == nil {
 		return
 	}
 	if videoGST.gtkSeekPending(stream) != 0 {
 		videoGST.gtkSeekDone(stream)
 	}
 	videoTimeChanged(adapter, nanos, stream)
+	if p.w != nil && p.v != nil && p.v.video != nil && !p.v.video.failed {
+		if nanos != ^uint64(0) {
+			p.w.updateVideoBufferedAt(p.v, time.Duration(nanos))
+		} else {
+			p.w.updateVideoBuffered(p.v)
+		}
+	}
 }
 
 func videoStreamEnd(_, stream uintptr) {
@@ -783,7 +809,105 @@ func videoStreamBuffer(_ uintptr, percent int32, stream uintptr) {
 	}
 	if p.v != nil && p.v.video != nil && !p.v.video.failed {
 		p.w.videoBuffer(p.v, percent < 100)
+		p.w.updateVideoBuffered(p.v)
 	}
+}
+
+const (
+	gstFormatPercent    = 5
+	gstFormatPercentMax = 1_000_000
+)
+
+func (p *gstVideo) queryBuffered() (timeRanges []videoplay.TimeRange, percentRanges [][2]int64, ok bool) {
+	if p.play == 0 || videoGST.newBufferingQuery == nil || videoGST.elementQuery == nil ||
+		videoGST.bufferingRanges == nil || videoGST.parseNthBuffering == nil || videoGST.parseBufferingRange == nil {
+		return nil, nil, false
+	}
+	pipeline := videoGST.pipeline(p.play)
+	if pipeline == 0 {
+		return nil, nil, false
+	}
+	defer gObjectUnref(pipeline)
+
+	if q := videoGST.newBufferingQuery(gstFormatTime); q != 0 {
+		if videoGST.elementQuery(pipeline, q) != 0 {
+			if n := videoGST.bufferingRanges(q); n > 0 {
+				timeRanges = make([]videoplay.TimeRange, 0, n)
+				for i := range n {
+					var start, stop int64
+					if videoGST.parseNthBuffering(q, i, &start, &stop) != 0 && start >= 0 && stop >= start {
+						timeRanges = append(timeRanges, videoplay.TimeRange{Start: time.Duration(start), End: time.Duration(stop)})
+					}
+				}
+			} else {
+				var format int32
+				var start, stop, est int64
+				videoGST.parseBufferingRange(q, &format, &start, &stop, &est)
+				if format == gstFormatTime && start >= 0 && stop >= start {
+					timeRanges = append(timeRanges, videoplay.TimeRange{Start: time.Duration(start), End: time.Duration(stop)})
+				}
+			}
+		}
+		videoGST.miniUnref(q)
+	}
+	if len(timeRanges) > 0 {
+		return timeRanges, nil, true
+	}
+
+	if q := videoGST.newBufferingQuery(gstFormatPercent); q != 0 {
+		if videoGST.elementQuery(pipeline, q) != 0 {
+			if n := videoGST.bufferingRanges(q); n > 0 {
+				percentRanges = make([][2]int64, 0, n)
+				for i := range n {
+					var start, stop int64
+					if videoGST.parseNthBuffering(q, i, &start, &stop) != 0 && start >= 0 && stop >= start {
+						percentRanges = append(percentRanges, [2]int64{start, stop})
+					}
+				}
+			} else {
+				var format int32
+				var start, stop, est int64
+				videoGST.parseBufferingRange(q, &format, &start, &stop, &est)
+				if format == gstFormatPercent && start >= 0 && stop >= start {
+					percentRanges = append(percentRanges, [2]int64{start, stop})
+				}
+			}
+		}
+		videoGST.miniUnref(q)
+	}
+	if len(percentRanges) > 0 {
+		return nil, percentRanges, true
+	}
+	return nil, nil, false
+}
+
+// gstBufferedEvent converts GStreamer GST_QUERY_BUFFERING time or percent ranges
+// into a normalized EventBuffered when the buffered estimate changes.
+func gstBufferedEvent(state *videoplay.BufferedState, timeRanges []videoplay.TimeRange, percentRanges [][2]int64, pos, duration time.Duration) (driver.Event, bool) {
+	if len(timeRanges) > 0 {
+		return state.UpdateRanges(timeRanges, pos, duration)
+	}
+	if len(percentRanges) > 0 {
+		if duration > 0 {
+			scaled := make([]videoplay.TimeRange, 0, len(percentRanges))
+			for _, pr := range percentRanges {
+				if r, ok := videoplay.PercentRange(pr[0], pr[1], gstFormatPercentMax, duration); ok {
+					scaled = append(scaled, r)
+				}
+			}
+			return state.UpdateRanges(scaled, pos, duration)
+		}
+		var maxStop int64 = -1
+		for _, pr := range percentRanges {
+			if pr[0] >= 0 && pr[1] >= pr[0] && pr[1] > maxStop {
+				maxStop = min(pr[1], gstFormatPercentMax)
+			}
+		}
+		if maxStop >= 0 {
+			return state.UpdateFraction(float32(maxStop)/gstFormatPercentMax, 0)
+		}
+	}
+	return state.Reset()
 }
 
 func videoStreamError(_, err, _, stream uintptr) {

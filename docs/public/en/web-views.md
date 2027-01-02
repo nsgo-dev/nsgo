@@ -84,6 +84,7 @@ core.Video{Source: "https://video.example/clip.mp4", Controls: true}
 - `Paused`, `Rate` and `Muted` control playback; their `Func` forms follow signals. `OnPlay` and `OnPause` report the built-in controls, so keep your state in sync.
 - `OnLoad` gives `VideoInfo`, such as whether the rate can change.
 - `OnFirstFrame` fires once per source after `OnLoad` when the first video frame is ready to display (and again after a source change), so a clip mounted at opacity 0 can reveal without flashing the background; audio-only sources do not fire it.
+- `OnBuffered` reports how far the player has buffered (`core.VideoBuffered`: `Buffered`, `Duration`, `Fraction`, `Known`) for custom seek bars, separate from `OnBuffer`'s stall indicator. It updates during preloading (including while paused) and playback, refreshes after `Ref.Seek`, resets to `Known: false` when `Source` changes, and deduplicates unchanged reports across Android, Apple platforms, the web, Windows and Linux (`GstPlay`). Check `Known` to distinguish no estimate from 0% buffered.
 - `Headers` sends HTTP headers, such as `Referer`, on Android and Apple platforms and Linux.
 - `AudioSource` plays sound from a separate file on Apple platforms.
 - `PreserveState` opts into checkpointing and restoring playback position, rate and play state across Android surface detach and reattach (ignored if `Source` changes while detached).

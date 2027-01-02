@@ -40,6 +40,8 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
         void report(int kind, String text, long time, long duration, int width, int height, int index,
                 boolean buffering);
 
+        default void reportBuffered(long bufferedMs, long durationMs, float fraction, boolean known) {}
+
         default void pictureInPictureChanged(VideoNode video) {}
         default void pictureInPictureState(String json) {}
     }
@@ -68,6 +70,11 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
     private boolean replaying;
     /** A seek or a buffer stall is pending; playback settings wait until both end. */
     private boolean seeking, buffering;
+    /** Last buffered percentage from MediaPlayer.OnBufferingUpdateListener (-1 when unknown). */
+    private int bufferPercent = -1;
+    private boolean reportedBufferedKnown;
+    private long reportedBufferedMs, reportedBufferedDurationMs;
+    private float reportedBufferedFraction;
     private boolean paused, muted, repeat;
     private boolean preserveState;
     private NativeStateStore.VideoCheckpoint pendingCheckpoint;
@@ -228,6 +235,7 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
         if (paused && position == 0) player.showFirstFrame();
         report(Protocol.EVENT_LOAD, "", position, player.getDuration(), player.getVideoWidth(),
                 player.getVideoHeight(), false);
+        emitBuffered();
         emitFirstFrame();
         apply();
     }
@@ -258,6 +266,7 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
     @Override
     public void seekCompleted() {
         seeking = false;
+        emitBuffered();
         if (replaying) {
             replaying = false;
             apply();
@@ -271,6 +280,46 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
         this.buffering = buffering;
         report(Protocol.EVENT_BUFFER, "", 0, 0, 0, 0, buffering);
         applyRate();
+    }
+
+    @Override
+    public void bufferingUpdate(int percent) {
+        if (disposed || failed) return;
+        if (percent < 0) {
+            bufferPercent = -1;
+        } else {
+            bufferPercent = Math.min(100, percent);
+        }
+        emitBuffered();
+    }
+
+    private void emitBuffered() {
+        if (disposed || failed) return;
+        if (bufferPercent < 0) {
+            if (!reportedBufferedKnown) return;
+            reportedBufferedKnown = false;
+            reportedBufferedMs = 0;
+            reportedBufferedDurationMs = 0;
+            reportedBufferedFraction = 0f;
+            if (reporter.wants(Protocol.EVENT_BUFFERED)) {
+                reporter.reportBuffered(0, 0, 0f, false);
+            }
+            return;
+        }
+        long durationMs = player != null && prepared ? Math.max(0L, player.getDuration()) : 0L;
+        float fraction = bufferPercent / 100f;
+        long bufferedMs = durationMs > 0 ? Math.min(durationMs, Math.round(durationMs * (bufferPercent / 100.0))) : 0L;
+        if (reportedBufferedKnown && reportedBufferedMs == bufferedMs
+                && reportedBufferedDurationMs == durationMs && reportedBufferedFraction == fraction) {
+            return;
+        }
+        reportedBufferedKnown = true;
+        reportedBufferedMs = bufferedMs;
+        reportedBufferedDurationMs = durationMs;
+        reportedBufferedFraction = fraction;
+        if (reporter.wants(Protocol.EVENT_BUFFERED)) {
+            reporter.reportBuffered(bufferedMs, durationMs, fraction, true);
+        }
     }
 
     @Override
@@ -549,6 +598,15 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
         }
         buffering = false;
         seeking = false;
+        bufferPercent = -1;
+        if (!disposed) {
+            emitBuffered();
+        } else {
+            reportedBufferedKnown = false;
+            reportedBufferedMs = 0;
+            reportedBufferedDurationMs = 0;
+            reportedBufferedFraction = 0f;
+        }
         held = false;
         resumable = false;
         followPlaying();
@@ -667,7 +725,7 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
 
     @Override
     public int getBufferPercentage() {
-        return 0;
+        return bufferPercent >= 0 ? bufferPercent : 0;
     }
 
     @Override

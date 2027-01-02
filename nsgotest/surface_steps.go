@@ -452,6 +452,12 @@ func (s *Surface) Progress(selector string, position, duration time.Duration) {
 	s.open().Progress(selector, position, duration)
 }
 
+// Buffered delegates to App.Buffered in this surface.
+func (s *Surface) Buffered(selector string, buffered core.VideoBuffered) {
+	s.app.t.Helper()
+	s.open().Buffered(selector, buffered)
+}
+
 // PauseVideo delegates to App.PauseVideo in this surface.
 func (s *Surface) PauseVideo(selector string, reason core.VideoPauseReason) {
 	s.app.t.Helper()

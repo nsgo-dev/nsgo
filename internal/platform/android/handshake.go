@@ -123,6 +123,8 @@ const (
 	featAccessibilityPosition uint64 = 1 << 52
 	// featBatchAck marks a runtime that reads a trailing 64-bit batch sequence in the batch footer and answers with msgBatchApplied once the batch mounts on the UI thread, so Go keeps a mixed batch's one-time items until applied and replays any dropped across Activity recreation (#7788).
 	featBatchAck uint64 = 1 << 53
+	// featVideoBuffered marks a runtime whose VideoNode reports buffered progress in EVENT_BUFFERED (VideoNode.java, protocol.go).
+	featVideoBuffered uint64 = 1 << 54
 
 	supportedProtocolFeatures uint64 = featExtendedMessages |
 		featBulkTransfer |
@@ -177,7 +179,8 @@ const (
 		featNativeFocus |
 		featCanvasDither |
 		featAccessibilityPosition |
-		featBatchAck
+		featBatchAck |
+		featVideoBuffered
 )
 
 // errIncompatibleProtocol wraps protocol version negotiation failures so callers
@@ -305,7 +308,7 @@ func negotiateHandshake(localVersion, localMinVersion uint32, localFeatures uint
 	features := localFeatures & req.Features
 	if negotiated < 2 {
 		// Legacy v1 protocol does not negotiate v2 extensions.
-		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation | featMaskImage | featModalBackPreview | featStyleShadow | featKeyframeFill | featSoundRegion | featGPUFrameDone | featClipPath | featGPUBindGroupSubresource | featSystemProxy | featAudioMicros | featTextLoupe | featCompositionDetail | featPopupAnchor | featLineBreak | featLayoutContinue | featItemMotion | featMenuIcons | featSelectionDetail | featSelectionActions | featRemovableStorage | featShownText | featSecureAlertInput | featImageSize | featViewDragReply | featDragFiles | featProcessServices | featProcessRequests | featVerticalText | featNativeFocus | featCanvasDither | featAccessibilityPosition | featBatchAck
+		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation | featMaskImage | featModalBackPreview | featStyleShadow | featKeyframeFill | featSoundRegion | featGPUFrameDone | featClipPath | featGPUBindGroupSubresource | featSystemProxy | featAudioMicros | featTextLoupe | featCompositionDetail | featPopupAnchor | featLineBreak | featLayoutContinue | featItemMotion | featMenuIcons | featSelectionDetail | featSelectionActions | featRemovableStorage | featShownText | featSecureAlertInput | featImageSize | featViewDragReply | featDragFiles | featProcessServices | featProcessRequests | featVerticalText | featNativeFocus | featCanvasDither | featAccessibilityPosition | featBatchAck | featVideoBuffered
 	}
 	reply.Status = handshakeAccepted
 	reply.NegotiatedVersion = negotiated

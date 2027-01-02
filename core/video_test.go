@@ -17,6 +17,7 @@ func TestVideoConfiguresSeeksAndReports(t *testing.T) {
 	var firstFrames int
 	var positions []time.Duration
 	var ended, buffering int
+	var buffered []VideoBuffered
 	var pauses []VideoPauseReason
 	var plays int
 	var failed error
@@ -37,6 +38,7 @@ func TestVideoConfiguresSeeksAndReports(t *testing.T) {
 			OnProgress:   func(p, _ time.Duration) { positions = append(positions, p) },
 			OnEnd:        func() { ended++ },
 			OnBuffer:     func(bool) { buffering++ },
+			OnBuffered:   func(b VideoBuffered) { buffered = append(buffered, b) },
 			OnPause:      func(r VideoPauseReason) { pauses = append(pauses, r) },
 			OnPlay:       func() { plays++ },
 			OnError:      func(err error) { failed = err },
@@ -64,6 +66,7 @@ func TestVideoConfiguresSeeksAndReports(t *testing.T) {
 		t.Fatalf("config %+v, want %+v", cfg, want)
 	}
 	if !mask.Has(driver.EventLoad) || !mask.Has(driver.EventFirstFrame) || !mask.Has(driver.EventProgress) || !mask.Has(driver.EventEnd) ||
+		!mask.Has(driver.EventBuffer) || !mask.Has(driver.EventBuffered) ||
 		!mask.Has(driver.EventVideoPause) || !mask.Has(driver.EventVideoPlay) || mask.Has(driver.EventLoadStart) {
 		t.Fatalf("mask %b", mask)
 	}
@@ -95,14 +98,16 @@ func TestVideoConfiguresSeeksAndReports(t *testing.T) {
 	h.tree.Dispatch(driver.Event{Kind: driver.EventFirstFrame, ID: id})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventProgress, ID: id, Time: time.Second, Duration: 90 * time.Second})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventBuffer, ID: id, Buffering: true})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBuffered, ID: id, Time: 45 * time.Second, Duration: 90 * time.Second, Value: 0.5, HasValue: true})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventEnd, ID: id})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventVideoPause, ID: id, Index: int(VideoPauseRouteLost)})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventVideoPlay, ID: id})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventError, ID: id, Text: "no decoder"})
 	if len(info) != 1 || info[0].Duration != 90*time.Second || info[0].Size.Width != 640 ||
 		firstFrames != 1 || len(positions) != 1 || positions[0] != time.Second || ended != 1 || buffering != 1 ||
+		len(buffered) != 1 || buffered[0] != (VideoBuffered{Buffered: 45 * time.Second, Duration: 90 * time.Second, Fraction: 0.5, Known: true}) ||
 		len(pauses) != 1 || pauses[0] != VideoPauseRouteLost || plays != 1 {
-		t.Fatalf("info %v, firstFrames %d, positions %v, ended %d, buffering %d, pauses %v, plays %d", info, firstFrames, positions, ended, buffering, pauses, plays)
+		t.Fatalf("info %v, firstFrames %d, positions %v, ended %d, buffering %d, buffered %v, pauses %v, plays %d", info, firstFrames, positions, ended, buffering, buffered, pauses, plays)
 	}
 	if me, ok := failed.(*MediaError); !ok || me.Message != "no decoder" || me.Reason != MediaErrorOther {
 		t.Fatalf("error %#v", failed)
@@ -304,5 +309,76 @@ func TestVideoCopiesRequestHeadersForEachSource(t *testing.T) {
 	source.Set("https://example.invalid/second.mp4")
 	if next := video(h.commit()); next.Source == first.Source || next.Headers != first.Headers {
 		t.Fatal("the changed source did not receive the same header snapshot")
+	}
+}
+
+func TestVideoBufferedProgress(t *testing.T) {
+	var ref Ref
+	var source *Signal[string]
+	var paused *Signal[bool]
+	var got []VideoBuffered
+	var stalls []bool
+	h := newHost(t, Size{Width: 300, Height: 200}, func(cx *Scope) Node {
+		source = NewSignal(cx, "https://example.invalid/a.mp4")
+		paused = NewSignal(cx, true)
+		return Video{
+			SourceFunc: source.Get,
+			PausedFunc: paused.Get,
+			Ref:        &ref,
+			TestID:     "video",
+			Style:      Style{Width: Pt(300), Height: Pt(200)},
+			OnBuffer:   func(b bool) { stalls = append(stalls, b) },
+			OnBuffered: func(b VideoBuffered) { got = append(got, b) },
+		}
+	})
+	h.commit()
+	id := h.find("video").id
+
+	// Unknown when already unknown is suppressed.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBuffered, ID: id, HasValue: false})
+	if len(got) != 0 {
+		t.Fatalf("initial unknown emitted %+v", got)
+	}
+
+	// Preloading while paused: 0% buffered (Known: true) is distinct from unknown.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBuffered, ID: id, Time: 0, Duration: 120 * time.Second, Value: 0, HasValue: true})
+	// Duplicate 0% is deduplicated.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBuffered, ID: id, Time: 0, Duration: 120 * time.Second, Value: 0, HasValue: true})
+
+	// Percentage-only report before duration is known (e.g. Android OnBufferingUpdateListener).
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBuffered, ID: id, Value: 0.25, HasValue: true})
+
+	// Time-range report derives Fraction when Duration > 0.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBuffered, ID: id, Time: 45 * time.Second, Duration: 120 * time.Second, HasValue: true})
+	// Same state with explicit Fraction is deduplicated.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBuffered, ID: id, Time: 45 * time.Second, Duration: 120 * time.Second, Value: 0.375, HasValue: true})
+
+	// Unpause and seek; refreshed range is delivered independently of OnBuffer.
+	paused.Set(false)
+	ref.Seek(70 * time.Second)
+	h.commit()
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBuffered, ID: id, Duration: 120 * time.Second, Value: 0.75, HasValue: true})
+
+	// Changing Source resets OnBuffered to unknown (Known: false) immediately on commit.
+	source.Set("https://example.invalid/b.mp4")
+	h.commit()
+	// Backend's matching unknown reset is deduplicated.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBuffered, ID: id, HasValue: false})
+	// New source reports 10% buffered.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBuffered, ID: id, Time: 6 * time.Second, Duration: 60 * time.Second, Value: 0.1, HasValue: true})
+
+	want := []VideoBuffered{
+		{Buffered: 0, Duration: 120 * time.Second, Fraction: 0, Known: true},
+		{Buffered: 0, Duration: 0, Fraction: 0.25, Known: true},
+		{Buffered: 45 * time.Second, Duration: 120 * time.Second, Fraction: 0.375, Known: true},
+		{Buffered: 90 * time.Second, Duration: 120 * time.Second, Fraction: 0.75, Known: true},
+		{Known: false},
+		{Buffered: 6 * time.Second, Duration: 60 * time.Second, Fraction: 0.1, Known: true},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("OnBuffered = %+v,\nwant         %+v", got, want)
+	}
+	if len(stalls) != 0 {
+		t.Fatalf("OnBuffer called unexpectedly: %v", stalls)
 	}
 }

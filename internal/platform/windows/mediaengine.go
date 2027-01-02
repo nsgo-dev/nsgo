@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"time"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/videoplay"
 )
 
 // mediaEngine is an IMFMediaEngine whose calls all run on an OS thread of its own in COM's multithreaded apartment, never on the window's thread (#4862).
@@ -157,6 +159,36 @@ func (e *mediaEngine) nativeSize() (width, height uint32) {
 		return 0, 0
 	}
 	return w, h
+}
+
+// bufferedSnapshot reads the engine's current buffered time ranges, position
+// and duration on the media thread.
+func (e *mediaEngine) bufferedSnapshot() (ranges []videoplay.TimeRange, pos, dur time.Duration, ok bool) {
+	ok = e.do(func(o *comObject) {
+		pos = seconds(finite(o.getDouble(meGetCurrentTime)))
+		dur = seconds(finite(o.getDouble(meGetDuration)))
+		var tr *comObject
+		if failed(o.call(meGetBuffered, uintptr(unsafe.Pointer(&tr)))) || tr == nil {
+			return
+		}
+		defer tr.release()
+		n := uint32(tr.call(trGetLength))
+		if n == 0 {
+			return
+		}
+		ranges = make([]videoplay.TimeRange, 0, n)
+		for i := range n {
+			var start, end float64
+			if failed(tr.call(trGetStart, uintptr(i), uintptr(unsafe.Pointer(&start)))) ||
+				failed(tr.call(trGetEnd, uintptr(i), uintptr(unsafe.Pointer(&end)))) {
+				continue
+			}
+			if r, valid := videoplay.SecondsRange(start, end); valid {
+				ranges = append(ranges, r)
+			}
+		}
+	})
+	return ranges, pos, dur, ok
 }
 
 // streamTick reports whether the engine has a new frame (OnVideoStreamTick returned S_OK).

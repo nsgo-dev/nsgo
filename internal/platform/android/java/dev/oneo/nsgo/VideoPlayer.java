@@ -40,6 +40,8 @@ final class VideoPlayer {
 
         void buffering(boolean buffering);
 
+        void bufferingUpdate(int percent);
+
         void renderingStarted();
 
         void failed(String message);
@@ -118,6 +120,7 @@ final class VideoPlayer {
             listener.completed(wasPlaying);
         }));
         p.setOnSeekCompleteListener(mp -> tell(listener::seekCompleted));
+        p.setOnBufferingUpdateListener((mp, percent) -> tell(() -> listener.bufferingUpdate(percent)));
         p.setOnInfoListener((mp, what, extra) -> {
             if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START || what == MediaPlayer.MEDIA_INFO_BUFFERING_END) {
                 tell(() -> listener.buffering(what == MediaPlayer.MEDIA_INFO_BUFFERING_START));

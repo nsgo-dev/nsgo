@@ -24,6 +24,7 @@ type video struct {
 	// What the stream reported so far.
 	loaded, failed, buffering   bool
 	firstFrameReady, firstFrame bool
+	buffered                    videoplay.BufferedState
 	// playing was asked for, applied again once the stream is prepared.
 	playing  bool
 	playback videoplay.State
@@ -143,6 +144,10 @@ func (w *window) openVideo(v *view) {
 	vd.loaded, vd.failed, vd.buffering, vd.playing, vd.alpha = false, false, false, false, false
 	vd.firstFrameReady, vd.firstFrame = false, false
 	vd.playback = videoplay.State{}
+	if ev, ok := vd.buffered.Reset(); ok {
+		ev.ID = v.id
+		w.report(v, ev)
+	}
 	source := vd.config.Source
 	if source == "" {
 		return
@@ -328,6 +333,9 @@ func (vd *video) seek(t time.Duration) {
 			vd.playback.Applied(vd.playing)
 			gtkMediaStreamSetPlaying(vd.stream, boolInt(vd.playing))
 		}
+		if vd.player != nil && vd.player.w != nil && vd.player.v != nil {
+			vd.player.w.updateVideoBufferedAt(vd.player.v, t)
+		}
 	}
 }
 
@@ -380,7 +388,36 @@ func (w *window) videoLoaded(v *view) {
 	w.report(v, driver.Event{Kind: driver.EventLoad, ID: v.id, Duration: micros(gtkMediaStreamGetDuration(s)),
 		Size:           driver.Size{Width: driver.Points(width), Height: driver.Points(height)},
 		RateChangeable: vd.player != nil && gtkMediaStreamIsSeekable(s) != 0})
+	w.updateVideoBuffered(v)
 	w.emitVideoFirstFrame(v)
+}
+
+func (w *window) updateVideoBuffered(v *view) {
+	vd := v.video
+	if vd == nil || vd.failed || vd.stream == 0 || vd.player == nil || vd.player.play == 0 || !v.events.Has(driver.EventBuffered) {
+		return
+	}
+	position := micros(gtkMediaStreamGetTimestamp(vd.stream))
+	if nanos := videoGST.position(vd.player.play); nanos != ^uint64(0) {
+		position = time.Duration(nanos)
+	}
+	w.updateVideoBufferedAt(v, position)
+}
+
+func (w *window) updateVideoBufferedAt(v *view, pos time.Duration) {
+	vd := v.video
+	if vd == nil || vd.failed || vd.stream == 0 || vd.player == nil || vd.player.play == 0 || !v.events.Has(driver.EventBuffered) {
+		return
+	}
+	duration := micros(gtkMediaStreamGetDuration(vd.stream))
+	timeRanges, percentRanges, ok := vd.player.queryBuffered()
+	if !ok {
+		return
+	}
+	if ev, changed := gstBufferedEvent(&vd.buffered, timeRanges, percentRanges, pos, duration); changed {
+		ev.ID = v.id
+		w.report(v, ev)
+	}
 }
 
 // videoFrameReady records that the stream's paintable has its first video
@@ -569,15 +606,18 @@ func videoProgressCallback(data uintptr) int32 {
 	if w.closing.Load() || v.deleted || v.video == nil {
 		return 0
 	}
-	if s := v.video.stream; s != 0 && gtkMediaStreamGetPlaying(s) != 0 && gtkMediaStreamIsPrepared(s) != 0 {
+	if s := v.video.stream; s != 0 && !v.video.failed {
 		position := micros(gtkMediaStreamGetTimestamp(s))
 		if p := v.video.player; p != nil && p.play != 0 {
 			if nanos := videoGST.position(p.play); nanos != ^uint64(0) {
 				position = time.Duration(nanos)
 			}
 		}
-		w.report(v, driver.Event{Kind: driver.EventProgress, ID: v.id,
-			Time: position, Duration: micros(gtkMediaStreamGetDuration(s))})
+		w.updateVideoBufferedAt(v, position)
+		if gtkMediaStreamGetPlaying(s) != 0 && gtkMediaStreamIsPrepared(s) != 0 {
+			w.report(v, driver.Event{Kind: driver.EventProgress, ID: v.id,
+				Time: position, Duration: micros(gtkMediaStreamGetDuration(s))})
+		}
 	}
 	return 1 // G_SOURCE_CONTINUE
 }

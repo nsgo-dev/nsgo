@@ -54,6 +54,7 @@ var (
 const (
 	// IMFMediaEngine
 	meSetSource              = 6
+	meGetBuffered            = 11
 	meCanPlayType            = 13
 	meGetCurrentTime         = 16
 	meSetCurrentTime         = 17
@@ -72,6 +73,11 @@ const (
 	meTransferVideoFrame     = 43
 	meOnVideoStreamTick      = 44
 
+	// IMFMediaTimeRange
+	trGetLength = 3
+	trGetStart  = 4
+	trGetEnd    = 5
+
 	// IMFMediaEngineClassFactory
 	factoryCreateInstance = 3
 
@@ -88,10 +94,12 @@ const (
 
 // MF_MEDIA_ENGINE_EVENT
 const (
+	mediaProgress       = 2
 	mediaError          = 5
 	mediaPlay           = 8
 	mediaPause          = 9
 	mediaLoadedMetadata = 10
+	mediaLoadedData     = 11
 	mediaWaiting        = 12
 	mediaPlaying        = 13
 	mediaCanPlay        = 14
@@ -135,6 +143,7 @@ type video struct {
 	firstFrameReady, firstFrame        bool
 
 	playback videoplay.State
+	buffered videoplay.BufferedState
 
 	config       driver.VideoConfig
 	configured   bool
@@ -240,6 +249,9 @@ func (vd *video) configure(c *driver.VideoConfig) {
 // open opens the source, or nothing.
 func (vd *video) open() {
 	vd.stop()
+	if ev, ok := vd.buffered.Reset(); ok {
+		vd.report(ev)
+	}
 	if vd.fullscreen() {
 		vd.setFullscreen(false) // a new source plays in place, not fullscreen
 	}
@@ -336,6 +348,7 @@ func (vd *video) engineStuck() {
 // close lets the video go with its view.
 func (vd *video) close() {
 	vd.stop()
+	vd.buffered = videoplay.BufferedState{}
 	vd.frame.release()
 	vd.frame = nil
 	if vd.w.barVideo == vd {
@@ -372,6 +385,33 @@ func (vd *video) seekTo(t float64, controls bool) {
 	}
 	vd.wantFrame = time.Now().Add(videoFrameWait)
 	vd.pump()
+	vd.updateBufferedAt(seconds(t))
+}
+
+func (vd *video) updateBuffered() {
+	if vd.engine == nil || vd.failed || !vd.v.events.Has(driver.EventBuffered) {
+		return
+	}
+	ranges, pos, dur, ok := vd.engine.bufferedSnapshot()
+	if !ok {
+		return
+	}
+	if ev, changed := vd.buffered.UpdateRanges(ranges, pos, dur); changed {
+		vd.report(ev)
+	}
+}
+
+func (vd *video) updateBufferedAt(pos time.Duration) {
+	if vd.engine == nil || vd.failed || !vd.v.events.Has(driver.EventBuffered) {
+		return
+	}
+	ranges, _, dur, ok := vd.engine.bufferedSnapshot()
+	if !ok {
+		return
+	}
+	if ev, changed := vd.buffered.UpdateRanges(ranges, pos, dur); changed {
+		vd.report(ev)
+	}
 }
 
 func (vd *video) setBuffering(buffering bool) {
@@ -388,6 +428,8 @@ func (vd *video) notified(serial uint64, event uint32, param1 uintptr, param2 ui
 		return
 	}
 	switch event {
+	case mediaProgress:
+		vd.updateBuffered()
 	case mediaLoadedMetadata:
 		if vd.loaded || vd.failed {
 			return
@@ -402,9 +444,12 @@ func (vd *video) notified(serial uint64, event uint32, param1 uintptr, param2 ui
 		vd.setBuffering(false)
 		vd.report(driver.Event{Kind: driver.EventLoad, Duration: seconds(duration), RateChangeable: true,
 			Size: driver.Size{Width: driver.Points(vd.natural[0]), Height: driver.Points(vd.natural[1])}})
+		vd.updateBuffered()
 		vd.emitFirstFrame()
 		vd.wantFrame = time.Now().Add(videoFrameWait)
 		vd.pump()
+	case mediaLoadedData:
+		vd.updateBuffered()
 	case mediaPlay:
 		// A play with its data at hand, such as the bar's after its own pause, fires Play without Playing.
 		vd.playbackChanged()
@@ -419,6 +464,7 @@ func (vd *video) notified(serial uint64, event uint32, param1 uintptr, param2 ui
 		if vd.loaded {
 			vd.setBuffering(false)
 		}
+		vd.updateBuffered()
 	case mediaWaiting, mediaBufferStarted:
 		if vd.playing && !vd.failed {
 			vd.setBuffering(true)
@@ -434,6 +480,7 @@ func (vd *video) notified(serial uint64, event uint32, param1 uintptr, param2 ui
 		}
 	case mediaSeeked:
 		vd.wantFrame = time.Now().Add(videoFrameWait)
+		vd.updateBuffered()
 		vd.pump()
 	case mediaPause:
 		vd.playbackChanged()
@@ -483,9 +530,14 @@ func (vd *video) playbackChanged() {
 
 // progress reports the position and duration, once the source loaded.
 func (vd *video) progress() {
-	if vd.loaded && vd.engine != nil && vd.v.events.Has(driver.EventProgress) {
-		t, d := vd.times()
-		vd.report(driver.Event{Kind: driver.EventProgress, Time: seconds(t), Duration: seconds(d)})
+	if vd.loaded && vd.engine != nil {
+		if vd.v.events.Has(driver.EventBuffered) {
+			vd.updateBuffered()
+		}
+		if vd.v.events.Has(driver.EventProgress) {
+			t, d := vd.times()
+			vd.report(driver.Event{Kind: driver.EventProgress, Time: seconds(t), Duration: seconds(d)})
+		}
 	}
 }
 

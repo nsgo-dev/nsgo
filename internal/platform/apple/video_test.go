@@ -55,6 +55,18 @@ func TestCMTime(t *testing.T) {
 	if d := (cmTime{Value: 0, Timescale: 0, Flags: 1 | 0x10}).duration(); d != 0 {
 		t.Errorf("indefinite duration = %v, want 0", d)
 	}
+	if r, ok := (cmTimeRange{Start: cmTimeOf(5 * time.Second), Duration: cmTimeOf(25 * time.Second)}).timeRange(); !ok || r.Start != 5*time.Second || r.End != 30*time.Second {
+		t.Errorf("cmTimeRange(5s+25s) = %+v, %v; want [5s, 30s], true", r, ok)
+	}
+	if r, ok := (cmTimeRange{Start: cmTimeOf(0), Duration: cmTimeOf(0)}).timeRange(); !ok || r.Start != 0 || r.End != 0 {
+		t.Errorf("cmTimeRange(0+0) = %+v, %v; want [0, 0], true", r, ok)
+	}
+	if _, ok := (cmTimeRange{Start: cmTimeOf(0), Duration: cmTime{Value: 0, Timescale: 0, Flags: 1 | 0x10}}).timeRange(); ok {
+		t.Error("indefinite cmTimeRange should return false")
+	}
+	if _, ok := (cmTimeRange{Start: cmTimeOf(10 * time.Second), Duration: cmTime{Value: -600, Timescale: 600, Flags: 1}}).timeRange(); ok {
+		t.Error("negative duration cmTimeRange should return false")
+	}
 }
 
 func TestClearPlayerLayerDisablesImplicitActions(t *testing.T) {

@@ -125,6 +125,7 @@ const (
 	EventWebFullScreen         = driver.EventWebFullScreen
 	EventEnd                   = driver.EventEnd
 	EventBuffer                = driver.EventBuffer
+	EventBuffered              = driver.EventBuffered
 	EventFileDragEnter         = driver.EventFileDragEnter
 	EventFileDragLeave         = driver.EventFileDragLeave
 	EventFileDrop              = driver.EventFileDrop
