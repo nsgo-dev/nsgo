@@ -168,6 +168,7 @@ var serviceSymbols = map[string][]string{
 		"github.com/nsgo-dev/nsgo/internal/platform/windows.decodeVideoFrame",
 		"github.com/nsgo-dev/nsgo/internal/platform/windows.imageDecodeHost.ReadRaster",
 		"github.com/nsgo-dev/nsgo/internal/platform/raster/gofallback.Reader.ReadFallback",
+		"github.com/nsgo-dev/nsgo/internal/platform/bgdownload.Configure",
 	},
 	"linux": {
 		"github.com/nsgo-dev/nsgo/internal/platform/linux.(*window).authSession",
@@ -183,6 +184,7 @@ var serviceSymbols = map[string][]string{
 		"github.com/nsgo-dev/nsgo/internal/platform/linux.prerollVideoFrame",
 		"github.com/nsgo-dev/nsgo/internal/platform/linux.imageDecodeHost.ReadRaster",
 		"github.com/nsgo-dev/nsgo/internal/platform/raster/gofallback.Reader.ReadFallback",
+		"github.com/nsgo-dev/nsgo/internal/platform/bgdownload.Configure",
 	},
 	"android": {
 		"github.com/nsgo-dev/nsgo/internal/platform/android.(*surface).withoutScans",

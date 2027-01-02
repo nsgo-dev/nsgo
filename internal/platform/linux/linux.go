@@ -251,6 +251,7 @@ type window struct {
 	pressing entryPress
 	// language is what the menus say (driver.ItemDirection).
 	language string
+	dataDir  string
 	// loopback are the auth sessions the default browser shows.
 	loopback   loopback.Sessions
 	audio      *linuxAudio      // the first surface owns its engine's mixer and players
@@ -839,6 +840,12 @@ func (w *window) startEngine(app engine.App, opts Options, size driver.Size) {
 		w.envPin = eopts.Pin
 	}
 	eopts.AllViews = opts.testAllViews
+	downloadDir := eopts.DataDir
+	if opts.test == nil && opts.Host.DataDir != "" {
+		downloadDir = opts.Host.DataDir
+	}
+	w.dataDir = downloadDir
+	linuxDownloadDir = downloadDir
 	linuxCacheDir = eopts.CacheDir
 	if opts.Perf && opts.test == nil || opts.test != nil && opts.test.options.FPS {
 		eopts.Perf = w.startPerf()

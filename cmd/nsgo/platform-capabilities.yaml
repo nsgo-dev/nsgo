@@ -884,11 +884,11 @@ domains:
         fallback: Apple-only and unconfigured store services are gated by Env flags and report unavailable cleanly.
       windows:
         status: partial
-        notes: Full alerts, URLs, toast notifications, Windows Hello biometrics, location, keep-awake, disk space, DNS-SD discovery, release-manifest updates, and loopback OAuth sessions; Apple/Android/mini-program-only services are absent.
+        notes: Full alerts, URLs, toast notifications, Windows Hello biometrics, location, keep-awake, disk space, DNS-SD discovery, release-manifest updates, loopback OAuth sessions, and in-process background downloads (WinHTTP); Apple/Android/mini-program-only services are absent.
         fallback: Target-specific services are gated by Env flags and return deterministic unavailable results.
       linux:
         status: partial
-        notes: Full GTK alerts, XDG URL opening, freedesktop notifications, GeoClue location, inhibit keep-awake, disk space, Avahi/DNS-SD discovery, updates, loopback OAuth, package install, and user authentication through polkit in installed packages; biometric-only authentication and app-store services are absent.
+        notes: Full GTK alerts, XDG URL opening, freedesktop notifications, GeoClue location, inhibit keep-awake, disk space, Avahi/DNS-SD discovery, updates, loopback OAuth, package install, in-process background downloads (libsoup 3), and user authentication through polkit in installed packages; biometric-only authentication and app-store services are absent.
         fallback: Missing services answer deterministically via driver.NoBiometric and Env capability guards.
       web:
         status: partial
@@ -3314,6 +3314,24 @@ symbols:
       windows: supported
       linux: supported
       web: supported
+      tui: unsupported
+      miniprogram: unsupported
+      minigame: unsupported
+      harmonyos: unsupported
+  - package: core
+    symbol: Scope
+    member: Download
+    kind: method
+    domain: system_services
+    targets:
+      macos: supported
+      ios: supported
+      tvos: unsupported
+      watchos: unsupported
+      android: supported
+      windows: supported
+      linux: supported
+      web: unsupported
       tui: unsupported
       miniprogram: unsupported
       minigame: unsupported

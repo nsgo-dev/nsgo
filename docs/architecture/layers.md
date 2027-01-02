@@ -86,6 +86,7 @@ nsgo
 │   │   ├── menutext, menuspeech         Shared menu labels and the Speech menu's read of a focused page
 │   │   ├── caption                      Shared caption buttons of Windows’ and Linux’s hidden title bars
 │   │   ├── shareinbox                   Durable iOS App Group shares and their wakeup
+│   │   ├── bgdownload                   Shared in-process background download host of Windows and Linux
 │   │   ├── authscheme                   Shared private-scheme sign-ins in desktop browsers
 │   │   ├── loopback                     Shared loopback redirects of desktops' sign-ins
 │   │   ├── unixinstance                 Shared flock + Unix socket single-instance handoff on macOS and Linux
