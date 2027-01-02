@@ -4437,6 +4437,8 @@ func (t *Tree) mountDynamic(cx *Scope, parent *node, d Dynamic) {
 	var b *Scope
 	var old []*node
 	cx.renderEffect(func() {
+		var focusPlace focusStart
+		var hasFocusPlace, focusStarted bool
 		if b != nil {
 			// What ran before goes once what replaces it took its views,
 			// or with nothing replacing it if this run fails.
@@ -4447,6 +4449,12 @@ func (t *Tree) mountDynamic(cx *Scope, parent *node, d Dynamic) {
 			defer func() {
 				for _, c := range old {
 					t.discard(c)
+				}
+				if hasFocusPlace {
+					t.focusStart = focusPlace
+					if focusStarted {
+						t.focusStarted = true
+					}
 				}
 				clear(old)
 				old = old[:0]
@@ -4462,7 +4470,7 @@ func (t *Tree) mountDynamic(cx *Scope, parent *node, d Dynamic) {
 		rt.guard(b, func() { el = d(b) })
 		rt.owner = prevOwner
 		t.within(b, func() { t.mount(b, region, el) })
-		t.handOn(region, old)
+		focusPlace, hasFocusPlace, focusStarted = t.handOn(region, old)
 	})
 }
 
