@@ -203,7 +203,7 @@ func (*surface) EnableFilePickers() {
 		case driver.ItemPickFiles:
 			s.pickFiles(*it.Files(), it.Count)
 		case driver.ItemPickDirectories:
-			s.pickDirectories(it.Count)
+			s.pickDirectories(*it.Directories(), it.Count)
 		case driver.ItemPickScreenColor:
 			s.pickScreenColor(it.Count)
 		case driver.ItemShare:

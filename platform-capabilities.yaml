@@ -738,7 +738,7 @@ domains:
         fallback: Env flags gate unsupported items (Camera, ScanCode, CanQuickLook) and requests answer cleanly without blocking.
       web:
         status: partial
-        notes: Supports browser Clipboard API (text/images), file input / File System Access pickers, downloads, Web Share, files dragged out of Chromium on Windows and macOS, and EyeDropper where the browser exposes them; local filesystem Reveal/Trash, Quick Look, and file-path clipboard are unavailable.
+        notes: Supports browser Clipboard API (text/images), file input / File System Access pickers (including writable picked directories via showDirectoryPicker in readwrite mode), downloads, Web Share, files dragged out of Chromium on Windows and macOS, and EyeDropper where the browser exposes them; local filesystem Reveal/Trash, Quick Look, and file-path clipboard are unavailable.
         fallback: Browser-restricted operations answer deterministically with unsupported/cancelled results and Env flags reflect availability.
       tui:
         status: fallback

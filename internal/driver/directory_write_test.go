@@ -53,6 +53,9 @@ func writeThrough(t *testing.T, d Directory) {
 	if got, err := fs.ReadFile(d, "incoming/old"); err != nil || string(got) != "short" {
 		t.Fatalf("a truncated file reads %q, %v", got, err)
 	}
+	if info, err := d.Stat("incoming/old"); err != nil || info.Size() != int64(len("short")) {
+		t.Fatalf("Stat of a truncated file = %d, %v, want %d", info.Size(), err, len("short"))
+	}
 	// Rename replaces a file in the way.
 	w, err = d.Create("incoming/a")
 	if err != nil {
@@ -375,5 +378,72 @@ func TestFolderFSWrites(t *testing.T) {
 	}
 	if _, err := d.Create("done"); err == nil {
 		t.Fatal("Create over a folder succeeded")
+	}
+}
+
+type movingProvider struct {
+	*provider
+}
+
+func (m *movingProvider) Move(e FolderEntry, dir FolderEntry, name string) (FolderEntry, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	old := e.Handle.(string)
+	dst := dir.Handle.(string) + "/" + name
+	if !e.Dir {
+		delete(m.docs, dst)
+	}
+	for k, v := range m.docs {
+		if k == old || strings.HasPrefix(k, old+"/") {
+			delete(m.docs, k)
+			m.docs[dst+k[len(old):]] = v
+		}
+	}
+	for k := range m.dirs {
+		if k == old || strings.HasPrefix(k, old+"/") {
+			delete(m.dirs, k)
+			m.dirs[dst+k[len(old):]] = true
+		}
+	}
+	e.Name, e.Handle = name, dst
+	return e, nil
+}
+
+func TestFolderFSMoveSource(t *testing.T) {
+	src := &movingProvider{provider: newProvider()}
+	d := FinishDirectory(Directory{FS: FolderFS(src, FolderEntry{Handle: "root"}), Writable: true}, true)
+	writeThrough(t, d)
+	if err := d.Mkdir("other"); err != nil {
+		t.Fatal(err)
+	}
+	// Cross-folder file move replacing an existing file.
+	w, err := d.Create("other/dest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(w, "stale")
+	w.Close()
+	if err := d.Rename("incoming/a", "other/dest"); err != nil {
+		t.Fatalf("cross-folder Rename: %v", err)
+	}
+	if got, err := fs.ReadFile(d, "other/dest"); err != nil || string(got) != "hello, world" {
+		t.Fatalf("moved file reads %q, %v", got, err)
+	}
+	if _, err := d.Stat("incoming/a"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("old path after cross-folder move = %v, want ErrNotExist", err)
+	}
+	// Cannot move a directory into itself.
+	if err := d.Rename("other", "other/sub"); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("Rename directory into itself = %v, want ErrInvalid", err)
+	}
+	// Moving a directory into another folder moves its contents and updates listings.
+	if err := d.Rename("other", "incoming/moved"); err != nil {
+		t.Fatalf("cross-folder directory Rename: %v", err)
+	}
+	if got, err := fs.ReadFile(d, "incoming/moved/dest"); err != nil || string(got) != "hello, world" {
+		t.Fatalf("file in moved directory reads %q, %v", got, err)
+	}
+	if _, err := d.Stat("other"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("old directory after move = %v, want ErrNotExist", err)
 	}
 }

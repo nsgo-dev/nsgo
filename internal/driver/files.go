@@ -234,7 +234,7 @@ type FolderWriter interface {
 }
 
 var (
-	// errWriteUnsupported is what writing into a folder fails with where the platform cannot write into one it picked, such as the web.
+	// errWriteUnsupported is what writing into a folder fails with where the platform cannot write into one it picked, such as HarmonyOS or a browser without showDirectoryPicker.
 	errWriteUnsupported = fmt.Errorf("this platform cannot write into a picked folder: %w", errors.ErrUnsupported)
 	// errNotWritable is what writing into a folder fails with when it was picked or reopened without PickDirectoriesOptions.Write, or its grant does not write.
 	errNotWritable = fmt.Errorf("the folder was not picked for writing (PickDirectoriesOptions.Write): %w", fs.ErrPermission)
@@ -258,7 +258,7 @@ func (d Directory) Mkdir(name string) error {
 	return w.Mkdir(name)
 }
 
-// Rename moves the file or folder at oldname inside d to newname, replacing a file there. A folder without a Path, as on Android, renames only within one folder.
+// Rename moves the file or folder at oldname inside d to newname, replacing a file there. On Android, document trees rename only within one folder.
 func (d Directory) Rename(oldname, newname string) error {
 	if _, err := d.writer("rename", newname); err != nil {
 		return err

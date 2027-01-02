@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
 	"strings"
 	"sync"
@@ -104,11 +105,12 @@ func (s *surface) choose(set func(input js.Value), done func(list js.Value)) {
 }
 
 // pickDirectories shows the browser's folder picker, which picks one
-// folder: showDirectoryPicker, whose handle reads the folder as the app
-// opens it, or where the browser has none an <input webkitdirectory>,
-// which lists the folder whole and leaves out the folders holding no
-// files. A cancelled picker answers with none.
-func (s *surface) pickDirectories(id uint32) {
+// folder: showDirectoryPicker, whose handle reads (and with r.Write,
+// writes) the folder as the app opens it, or where the browser has none
+// an <input webkitdirectory>, which lists the folder whole (read-only)
+// and leaves out the folders holding no files. A cancelled picker
+// answers with none.
+func (s *surface) pickDirectories(r driver.DirectoriesRequest, id uint32) {
 	answer := func(dirs []driver.Directory, err error) {
 		ev := driver.Event{Kind: driver.EventFiles, Count: id, Data: dirs}
 		if err != nil {
@@ -121,13 +123,40 @@ func (s *surface) pickDirectories(id uint32) {
 		s.pickTree(answer)
 		return
 	}
-	then(picker.Invoke(map[string]any{"mode": "read"}), func(h js.Value) {
-		answer([]driver.Directory{{Name: h.Get("name").String(), FS: driver.FolderFS(handles{}, driver.FolderEntry{Handle: h})}}, nil)
+	mode := "read"
+	if r.Write {
+		mode = "readwrite"
+	}
+	then(picker.Invoke(map[string]any{"mode": mode}), func(h js.Value) {
+		root := driver.FolderEntry{Handle: webHandle{handle: h}}
+		finish := func(writable bool) {
+			answer([]driver.Directory{{
+				Name:     h.Get("name").String(),
+				FS:       driver.FolderFS(handles{}, root),
+				Writable: writable,
+			}}, nil)
+		}
+		if !r.Write {
+			finish(false)
+			return
+		}
+		// Verify write permission when the handle exposes queryPermission;
+		// if write access was not granted, return the directory read-only
+		// so Directory write methods report fs.ErrPermission.
+		if h.Get("queryPermission").Type() != js.TypeFunction {
+			finish(true)
+			return
+		}
+		then(h.Call("queryPermission", map[string]any{"mode": "readwrite"}), func(state js.Value) {
+			finish(state.String() == "granted")
+		}, func(js.Value) {
+			finish(false)
+		})
 	}, func(e js.Value) {
 		if errorName(e) == "AbortError" {
 			answer(nil, nil)
 		} else {
-			answer(nil, jsError(e))
+			answer(nil, jsFSError(e))
 		}
 	})
 }
@@ -154,16 +183,32 @@ func (s *surface) pickTree(answer func([]driver.Directory, error)) {
 	})
 }
 
-// handles reads a folder through its FileSystemDirectoryHandle, each
-// entry's handle its FolderEntry's.
+// webHandle pairs a FileSystemHandle with the FileSystemDirectoryHandle that
+// holds it (undefined for the picked root itself).
+type webHandle struct {
+	handle js.Value
+	parent js.Value
+}
+
+// webWriteChunk caps each Uint8Array handed to FileSystemWritableFileStream.write.
+const webWriteChunk = 1 << 20
+
+// handles reads and writes a folder through its FileSystemDirectoryHandle,
+// each entry's handle its FolderEntry's webHandle.
 type handles struct{}
 
+var (
+	_ driver.FolderWriteSource = handles{}
+	_ driver.FolderMoveSource  = handles{}
+)
+
 func (handles) List(_ string, e driver.FolderEntry) ([]driver.FolderEntry, error) {
-	it := e.Handle.(js.Value).Call("values")
+	dir := e.Handle.(webHandle).handle
+	it := dir.Call("values")
 	var entries []driver.FolderEntry
 	var files []any // the File of each file, in order
 	for {
-		next, err := await(it.Call("next"))
+		next, err := awaitFS(it.Call("next"))
 		if err != nil {
 			return nil, err
 		}
@@ -171,14 +216,21 @@ func (handles) List(_ string, e driver.FolderEntry) ([]driver.FolderEntry, error
 			break
 		}
 		h := next.Get("value")
-		dir := h.Get("kind").String() == "directory"
-		entries = append(entries, driver.FolderEntry{Name: h.Get("name").String(), Dir: dir, Handle: h})
-		if !dir {
+		isDir := h.Get("kind").String() == "directory"
+		entries = append(entries, driver.FolderEntry{
+			Name:   h.Get("name").String(),
+			Dir:    isDir,
+			Handle: webHandle{handle: h, parent: dir},
+		})
+		if !isDir {
 			files = append(files, h.Call("getFile"))
 		}
 	}
+	if len(files) == 0 {
+		return entries, nil
+	}
 	// The files' sizes and times, read together.
-	all, err := await(js.Global().Get("Promise").Call("all", files))
+	all, err := awaitFS(js.Global().Get("Promise").Call("all", files))
 	if err != nil {
 		return nil, err
 	}
@@ -194,24 +246,328 @@ func (handles) List(_ string, e driver.FolderEntry) ([]driver.FolderEntry, error
 }
 
 func (handles) Open(_ string, e driver.FolderEntry) (io.ReadSeekCloser, error) {
-	blob, err := await(e.Handle.(js.Value).Call("getFile"))
+	blob, err := awaitFS(e.Handle.(webHandle).handle.Call("getFile"))
 	if err != nil {
 		return nil, err
 	}
 	return &blobReader{blob: blob, size: int64(blob.Get("size").Float())}, nil
 }
 
+func (handles) Create(dir driver.FolderEntry, name string) (driver.FolderEntry, error) {
+	parent := dir.Handle.(webHandle).handle
+	h, err := awaitFS(parent.Call("getFileHandle", name, map[string]any{"create": true}))
+	if err != nil {
+		return driver.FolderEntry{}, err
+	}
+	return driver.FolderEntry{
+		Name:   h.Get("name").String(),
+		Handle: webHandle{handle: h, parent: parent},
+	}, nil
+}
+
+func (handles) Mkdir(dir driver.FolderEntry, name string) (driver.FolderEntry, error) {
+	parent := dir.Handle.(webHandle).handle
+	h, err := awaitFS(parent.Call("getDirectoryHandle", name, map[string]any{"create": true}))
+	if err != nil {
+		return driver.FolderEntry{}, err
+	}
+	return driver.FolderEntry{
+		Name:   h.Get("name").String(),
+		Dir:    true,
+		Handle: webHandle{handle: h, parent: parent},
+	}, nil
+}
+
+func (handles) OpenWriter(e driver.FolderEntry) (io.WriteCloser, error) {
+	w, err := awaitFS(e.Handle.(webHandle).handle.Call("createWritable"))
+	if err != nil {
+		return nil, err
+	}
+	return &webFileWriter{stream: w}, nil
+}
+
+func (h handles) Rename(e driver.FolderEntry, name string) (driver.FolderEntry, error) {
+	parent := e.Handle.(webHandle).parent
+	if !parent.Truthy() {
+		return driver.FolderEntry{}, fs.ErrInvalid
+	}
+	return h.Move(e, driver.FolderEntry{Dir: true, Handle: webHandle{handle: parent}}, name)
+}
+
+func (handles) Move(e driver.FolderEntry, dir driver.FolderEntry, name string) (driver.FolderEntry, error) {
+	wh := e.Handle.(webHandle)
+	oldParent := wh.parent
+	destDir := dir.Handle.(webHandle).handle
+	if !oldParent.Truthy() || !destDir.Truthy() {
+		return driver.FolderEntry{}, fs.ErrInvalid
+	}
+	if oldParent.Equal(destDir) && e.Name == name {
+		return e, nil
+	}
+	if moved, ok, err := tryMove(wh.handle, oldParent, destDir, name); ok {
+		if err != nil {
+			return driver.FolderEntry{}, err
+		}
+		return driver.FolderEntry{
+			Name:   moved.Get("name").String(),
+			Dir:    e.Dir,
+			Handle: webHandle{handle: moved, parent: destDir},
+		}, nil
+	}
+	// Fallback for browsers or directory handles without FileSystemHandle.move:
+	// copy to the destination, commit, and only then remove the source.
+	if e.Dir {
+		dstDir, err := copyDirToDir(wh.handle, destDir, name)
+		if err != nil {
+			return driver.FolderEntry{}, err
+		}
+		if _, err := awaitFS(oldParent.Call("removeEntry", e.Name, map[string]any{"recursive": true})); err != nil {
+			return driver.FolderEntry{}, err
+		}
+		return driver.FolderEntry{
+			Name:   dstDir.Get("name").String(),
+			Dir:    true,
+			Handle: webHandle{handle: dstDir, parent: destDir},
+		}, nil
+	}
+	dstFile, err := copyFileToDir(wh.handle, destDir, name)
+	if err != nil {
+		return driver.FolderEntry{}, err
+	}
+	if _, err := awaitFS(oldParent.Call("removeEntry", e.Name, map[string]any{"recursive": false})); err != nil {
+		return driver.FolderEntry{}, err
+	}
+	return driver.FolderEntry{
+		Name:   dstFile.Get("name").String(),
+		Handle: webHandle{handle: dstFile, parent: destDir},
+	}, nil
+}
+
+func (handles) Remove(e driver.FolderEntry) error {
+	parent := e.Handle.(webHandle).parent
+	if !parent.Truthy() {
+		return fs.ErrInvalid
+	}
+	_, err := awaitFS(parent.Call("removeEntry", e.Name, map[string]any{"recursive": false}))
+	return err
+}
+
+// tryMove uses FileSystemHandle.move where the browser supports it, reporting
+// supported=false so Move can fall back to copy-and-remove when unavailable.
+func tryMove(h, oldParent, destDir js.Value, name string) (moved js.Value, supported bool, err error) {
+	if h.Get("move").Type() != js.TypeFunction {
+		return js.Undefined(), false, nil
+	}
+	sameDir := oldParent.Equal(destDir)
+	var promise js.Value
+	if sameDir {
+		promise = h.Call("move", name)
+	} else {
+		promise = h.Call("move", destDir, name)
+	}
+	res, rawErr, failed := awaitRaw(promise)
+	if failed {
+		switch errorName(rawErr) {
+		case "NotSupportedError":
+			return js.Undefined(), false, nil
+		case "TypeError":
+			if !sameDir {
+				return js.Undefined(), false, nil
+			}
+			return js.Undefined(), true, jsFSError(rawErr)
+		default:
+			return js.Undefined(), true, jsFSError(rawErr)
+		}
+	}
+	if res.Type() == js.TypeObject && res.Get("name").Type() == js.TypeString {
+		return res, true, nil
+	}
+	return h, true, nil
+}
+
+func copyFileToDir(srcFile, destDir js.Value, name string) (js.Value, error) {
+	blob, err := awaitFS(srcFile.Call("getFile"))
+	if err != nil {
+		return js.Undefined(), err
+	}
+	dstFile, err := awaitFS(destDir.Call("getFileHandle", name, map[string]any{"create": true}))
+	if err != nil {
+		return js.Undefined(), err
+	}
+	ws, err := awaitFS(dstFile.Call("createWritable"))
+	if err != nil {
+		return js.Undefined(), err
+	}
+	size := int64(blob.Get("size").Float())
+	for off := int64(0); off < size; {
+		n := min(size-off, webWriteChunk)
+		buf, err := awaitFS(blob.Call("slice", off, off+n).Call("arrayBuffer"))
+		if err != nil {
+			abortStream(ws)
+			return js.Undefined(), err
+		}
+		chunk := js.Global().Get("Uint8Array").New(buf)
+		if _, err := awaitFS(ws.Call("write", chunk)); err != nil {
+			abortStream(ws)
+			return js.Undefined(), err
+		}
+		off += n
+	}
+	if _, err := awaitFS(ws.Call("close")); err != nil {
+		return js.Undefined(), err
+	}
+	return dstFile, nil
+}
+
+func copyDirToDir(srcDir, destDir js.Value, name string) (js.Value, error) {
+	dstDir, err := awaitFS(destDir.Call("getDirectoryHandle", name, map[string]any{"create": true}))
+	if err != nil {
+		return js.Undefined(), err
+	}
+	cleanup := func() {
+		_, _ = awaitFS(destDir.Call("removeEntry", name, map[string]any{"recursive": true}))
+	}
+	it := srcDir.Call("values")
+	for {
+		next, err := awaitFS(it.Call("next"))
+		if err != nil {
+			cleanup()
+			return js.Undefined(), err
+		}
+		if next.Get("done").Truthy() {
+			break
+		}
+		child := next.Get("value")
+		childName := child.Get("name").String()
+		if child.Get("kind").String() == "directory" {
+			if _, err := copyDirToDir(child, dstDir, childName); err != nil {
+				cleanup()
+				return js.Undefined(), err
+			}
+		} else {
+			if _, err := copyFileToDir(child, dstDir, childName); err != nil {
+				cleanup()
+				return js.Undefined(), err
+			}
+		}
+	}
+	return dstDir, nil
+}
+
+func abortStream(ws js.Value) {
+	if ws.Type() == js.TypeObject && ws.Get("abort").Type() == js.TypeFunction {
+		_, _ = awaitFS(ws.Call("abort"))
+	}
+}
+
+// webFileWriter streams bytes into a FileSystemWritableFileStream, committing
+// atomically on Close and aborting the swap file if a write fails.
+type webFileWriter struct {
+	mu     sync.Mutex
+	stream js.Value
+	closed bool
+	failed bool
+	err    error
+}
+
+func (w *webFileWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return 0, fs.ErrClosed
+	}
+	if w.failed {
+		return 0, w.err
+	}
+	var written int
+	for len(p) > 0 {
+		chunk := p[:min(len(p), webWriteChunk)]
+		buf := js.Global().Get("Uint8Array").New(len(chunk))
+		js.CopyBytesToJS(buf, chunk)
+		if _, err := awaitFS(w.stream.Call("write", buf)); err != nil {
+			w.failed = true
+			w.err = err
+			abortStream(w.stream)
+			return written, err
+		}
+		written += len(chunk)
+		p = p[len(chunk):]
+	}
+	return written, nil
+}
+
+func (w *webFileWriter) Close() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return nil
+	}
+	w.closed = true
+	if w.failed {
+		return w.err
+	}
+	_, err := awaitFS(w.stream.Call("close"))
+	return err
+}
+
+// awaitRaw waits for promise on a goroutine other than the one running
+// JavaScript's callbacks, preserving the raw rejection js.Value.
+func awaitRaw(promise js.Value) (val js.Value, rej js.Value, failed bool) {
+	type result struct {
+		v      js.Value
+		rej    js.Value
+		failed bool
+	}
+	done := make(chan result, 1)
+	then(promise, func(v js.Value) { done <- result{v: v} }, func(e js.Value) { done <- result{rej: e, failed: true} })
+	r := <-done
+	return r.v, r.rej, r.failed
+}
+
 // await waits for promise on a goroutine other than the one running
 // JavaScript's callbacks, which would never see it settle.
 func await(promise js.Value) (js.Value, error) {
-	type result struct {
-		v   js.Value
-		err error
+	v, rej, failed := awaitRaw(promise)
+	if failed {
+		return js.Undefined(), jsError(rej)
 	}
-	done := make(chan result, 1)
-	then(promise, func(v js.Value) { done <- result{v: v} }, func(e js.Value) { done <- result{err: jsError(e)} })
-	r := <-done
-	return r.v, r.err
+	return v, nil
+}
+
+// awaitFS awaits a File System Access promise and maps DOMException names
+// (NotFoundError, NotAllowedError, TypeError) onto io/fs errors.
+func awaitFS(promise js.Value) (js.Value, error) {
+	v, rej, failed := awaitRaw(promise)
+	if failed {
+		return js.Undefined(), jsFSError(rej)
+	}
+	return v, nil
+}
+
+// jsFSError converts a File System Access rejection into an error wrapping the
+// matching io/fs sentinel where applicable.
+func jsFSError(e js.Value) error {
+	name := errorName(e)
+	msg := ""
+	if e.Type() == js.TypeObject && e.Get("message").Type() == js.TypeString {
+		msg = e.Get("message").String()
+	}
+	if msg == "" {
+		msg = name
+	}
+	if msg == "" {
+		msg = e.String()
+	}
+	switch name {
+	case "NotFoundError":
+		return fmt.Errorf("%s: %w", msg, fs.ErrNotExist)
+	case "NotAllowedError", "SecurityError":
+		return fmt.Errorf("%s: %w", msg, fs.ErrPermission)
+	case "TypeError":
+		return fmt.Errorf("%s: %w", msg, fs.ErrInvalid)
+	default:
+		return errors.New(msg)
+	}
 }
 
 // modified is when a File last changed.
