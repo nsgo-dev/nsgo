@@ -182,6 +182,7 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 	level := newMenuLevel(cx)
 	st.focusBack(cx, nil, level.panel)
 	reset := core.NewSignal(cx, 0)
+	mounted := core.NewSignal(cx, core.Untracked(cx, st.open))
 	triggerRef := new(core.Ref)
 	env := cx.Env()
 	token := new(int)
@@ -190,6 +191,7 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 	cx.Effect(func() {
 		if st.open() {
 			cx.Untrack(func() {
+				mounted.Set(true)
 				if !fromTrigger {
 					anchorBounds.Set(core.Bounds{})
 				}
@@ -212,6 +214,7 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 		}
 		wasOpen := core.Untracked(cx, st.open)
 		fromTrigger = true
+		mounted.Set(true)
 		level.focusFirst = byKey // a request the app refuses leaves nothing to the next
 		anchorBounds.Set(at)
 		if wasOpen {
@@ -256,22 +259,27 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 	}
 	return core.Group{
 		view,
-		menuSurface(cx, st, nil, func() core.Bounds {
-			if b := anchorBounds.Get(); b != (core.Bounds{}) {
-				return b
-			}
-			if m.AnchorAt != nil {
-				return core.Bounds{Origin: m.AnchorAt()}
-			}
-			return core.Bounds{}
-		}, menuParts{placement: core.PlaceBottom, align: core.AlignStart, onPosition: m.OnPosition,
-			presentation:          m.Presentation,
-			noCloseOnPressOutside: m.NoCloseOnPressOutside,
-			consumeOutsidePress:   m.ConsumeOutsidePress,
-			reset:                 reset,
-			offset:                m.Offset, margin: m.Margin, popup: parts.Of(m.PopupClass, m.PopupStyle, m.PopupStyleFunc),
-			backdrop: parts.Of(m.BackdropClass, m.BackdropStyle, m.BackdropStyleFunc),
-			starting: parts.Part{Class: m.StartingClass, Style: m.StartingStyle},
-			ending:   parts.Part{Class: m.EndingClass, Style: m.EndingStyle}}, level, m.Children),
+		core.Show{
+			When: mounted.Get,
+			Then: func(cx *core.Scope) core.Node {
+				return menuSurface(cx, st, nil, func() core.Bounds {
+					if b := anchorBounds.Get(); b != (core.Bounds{}) {
+						return b
+					}
+					if m.AnchorAt != nil {
+						return core.Bounds{Origin: m.AnchorAt()}
+					}
+					return core.Bounds{}
+				}, menuParts{placement: core.PlaceBottom, align: core.AlignStart, onPosition: m.OnPosition,
+					presentation:          m.Presentation,
+					noCloseOnPressOutside: m.NoCloseOnPressOutside,
+					consumeOutsidePress:   m.ConsumeOutsidePress,
+					reset:                 reset,
+					offset:                m.Offset, margin: m.Margin, popup: parts.Of(m.PopupClass, m.PopupStyle, m.PopupStyleFunc),
+					backdrop: parts.Of(m.BackdropClass, m.BackdropStyle, m.BackdropStyleFunc),
+					starting: parts.Part{Class: m.StartingClass, Style: m.StartingStyle},
+					ending:   parts.Part{Class: m.EndingClass, Style: m.EndingStyle}}, level, m.Children)
+			},
+		},
 	}
 }
