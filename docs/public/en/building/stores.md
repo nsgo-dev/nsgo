@@ -689,6 +689,7 @@ apple:
 - Put per-locale TestFlight notes in `store/<locale>/what_to_test.md` (or `what_to_test` in `<locale>/listing.yaml`) and beta app descriptions in `store/<locale>/beta_description.md`. `app_store.feedback_email` and `app_store.beta_review` can also live in `store/listing.yaml`.
 - Keep groups and testers in a versioned YAML file (`apple.testflight.file` or `-testflight FILE`): missing groups and testers are created idempotently and existing memberships are left untouched. Any requested group or tester missing from both App Store Connect and the file fails before upload.
 - Distributing to an external group submits the build for Beta App Review unless `-submit=false` (or `submit_for_review: false`) is set. Never store the demo account password in YAML; pass it in `NSGO_BETA_DEMO_PASSWORD`.
+- `-uploaded` applies these settings to the package's build that App Store Connect already has, without uploading it again: `nsgo publish ios -group "Internal QA" Hello.ipa` first, then `nsgo publish ios -uploaded -group "External Beta" Hello.ipa` once it was tried, so Apple reviews the build you tested.
 - `-dry-run` validates the package, listings, TestFlight file and App Store Connect preflight state without uploading or modifying App Store Connect.
 
 Once App Store Connect finishes processing the build and `nsgo publish -store appstore` has updated the version's metadata, submit the version for App Review:

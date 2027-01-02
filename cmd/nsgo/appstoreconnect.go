@@ -237,8 +237,23 @@ func splitAltoolField(line string) (key, val string, ok bool) {
 	return candidate, strings.TrimSpace(line[colon+1:]), true
 }
 
-func (u appleUploader) preflightBuild(ctx context.Context, build appleUpload) (string, error) {
-	return u.checkBuild(ctx, build)
+// preflightBuild finds the build's app and checks that App Store Connect has the build when it is uploaded already, and lacks it when it is not.
+func (u appleUploader) preflightBuild(ctx context.Context, build appleUpload, uploaded bool) (string, error) {
+	if !uploaded {
+		return u.checkBuild(ctx, build)
+	}
+	appID, err := u.findApp(ctx, build)
+	if err != nil {
+		return "", err
+	}
+	id, _, err := u.lookupBuild(ctx, appID, build)
+	if err != nil {
+		return "", err
+	}
+	if id == "" {
+		return "", validationError(fmt.Errorf("App Store Connect has no build %s of %s %s (%s): publish it without -uploaded first", build.build, build.bundle, build.version, build.platform))
+	}
+	return appID, nil
 }
 
 func (u appleUploader) list(ctx context.Context, resource string, query url.Values) ([]ascResource, error) {
@@ -270,7 +285,7 @@ func (u appleUploader) buildQuery(appID string, build appleUpload, processingSta
 	return query
 }
 
-func (u appleUploader) checkBuild(ctx context.Context, build appleUpload) (string, error) {
+func (u appleUploader) findApp(ctx context.Context, build appleUpload) (string, error) {
 	apps, err := u.list(ctx, "apps", url.Values{
 		"filter[bundleId]": {build.bundle},
 		"fields[apps]":     {"bundleId"},
@@ -282,14 +297,22 @@ func (u appleUploader) checkBuild(ctx context.Context, build appleUpload) (strin
 	if len(apps) != 1 || apps[0].ID == "" || apps[0].Attributes["bundleId"] != build.bundle {
 		return "", apiError(storeTargetAppStore, 0, "APP_NOT_FOUND", fmt.Errorf("App Store Connect has no matching app for %s visible to the API key", build.bundle))
 	}
-	builds, err := u.list(ctx, "builds", u.buildQuery(apps[0].ID, build, "PROCESSING,VALID", "version"))
+	return apps[0].ID, nil
+}
+
+func (u appleUploader) checkBuild(ctx context.Context, build appleUpload) (string, error) {
+	appID, err := u.findApp(ctx, build)
+	if err != nil {
+		return "", err
+	}
+	builds, err := u.list(ctx, "builds", u.buildQuery(appID, build, "PROCESSING,VALID", "version"))
 	if err != nil {
 		return "", err
 	}
 	if len(builds) != 0 {
-		return "", validationError(fmt.Errorf("App Store Connect already has build %s for %s (%s), increment build_number and build the package again", build.build, build.bundle, build.platform))
+		return "", validationError(fmt.Errorf("App Store Connect already has build %s for %s (%s), increment build_number and build the package again, or pass -uploaded to distribute that build in TestFlight", build.build, build.bundle, build.platform))
 	}
-	return apps[0].ID, nil
+	return appID, nil
 }
 
 func (u appleUploader) lookupBuild(ctx context.Context, appID string, build appleUpload) (id, processingState string, err error) {
