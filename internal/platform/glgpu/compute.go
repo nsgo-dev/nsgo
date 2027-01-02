@@ -375,7 +375,7 @@ func (c *glGPUContext) bindStorageBuffers(ssbos []glStorageBufferSlot, bindGroup
 		if size == 0 && offset < buf.size {
 			size = buf.size - offset
 		}
-		if offset == 0 && size == buf.size {
+		if offset == 0 && size == buf.size && buf.allocSize == buf.size {
 			c.gl.BindBufferBase(gpuGLShaderStorageBuffer, sb.Slot, buf.glID)
 		} else if offset < buf.size && size > 0 {
 			if offset+size > buf.size {

@@ -13,11 +13,12 @@ import (
 )
 
 type gl2Buffer struct {
-	glBuf  js.Value
-	target uint32
-	size   uint64
-	desc   driver.GPUBufferDesc
-	shadow []byte // CPU mirror kept for UsageIndirect buffers so WebGL 2 can emulate DrawIndirect/DrawIndexedIndirect
+	glBuf     js.Value
+	target    uint32
+	size      uint64
+	allocSize uint64
+	desc      driver.GPUBufferDesc
+	shadow    []byte // CPU mirror kept for UsageIndirect buffers so WebGL 2 can emulate DrawIndirect/DrawIndexedIndirect
 }
 
 type gl2Texture struct {
@@ -982,17 +983,22 @@ func (b *Backend) execOp(op driver.GPUResourceOp) {
 		}
 		glBuf := gl.Call("createBuffer")
 		gl.Call("bindBuffer", int(target), glBuf)
+		allocSize := desc.Size
+		// GLSL std140 uniform blocks round their size up to a multiple of 16 bytes; pad uniform buffer backing storage so binding an exact-size WGSL uniform struct never fails WebGL 2 buffer-size validation.
+		if desc.Usage&driver.GPUBufferUniform != 0 && allocSize > 0 {
+			allocSize = max((allocSize+15)&^15, 16)
+		}
 		if len(desc.Data) > 0 {
 			arr := js.Global().Get("Uint8Array").New(len(desc.Data))
 			js.CopyBytesToJS(arr, desc.Data)
-			if uint64(len(desc.Data)) == desc.Size {
+			if uint64(len(desc.Data)) == allocSize {
 				gl.Call("bufferData", int(target), arr, int(usage))
 			} else {
-				gl.Call("bufferData", int(target), int(desc.Size), int(usage))
+				gl.Call("bufferData", int(target), int(allocSize), int(usage))
 				gl.Call("bufferSubData", int(target), 0, arr)
 			}
 		} else {
-			gl.Call("bufferData", int(target), int(desc.Size), int(usage))
+			gl.Call("bufferData", int(target), int(allocSize), int(usage))
 		}
 		gl.Call("bindBuffer", int(target), js.Null())
 		var shadow []byte
@@ -1000,7 +1006,7 @@ func (b *Backend) execOp(op driver.GPUResourceOp) {
 			shadow = make([]byte, desc.Size)
 			copy(shadow, desc.Data)
 		}
-		b.buffers[op.ID] = &gl2Buffer{glBuf: glBuf, target: target, size: desc.Size, desc: desc, shadow: shadow}
+		b.buffers[op.ID] = &gl2Buffer{glBuf: glBuf, target: target, size: desc.Size, allocSize: allocSize, desc: desc, shadow: shadow}
 
 	case driver.GPUOpWriteBuffer:
 		buf, ok := b.buffers[op.ID]
@@ -2134,8 +2140,15 @@ func (b *Backend) bindDrawState(
 		}
 		if offset == 0 && (size == 0 || size == buf.size) {
 			gl.Call("bindBufferBase", int(glUniformBuffer), int(ub.Slot), buf.glBuf)
-		} else {
-			gl.Call("bindBufferRange", int(glUniformBuffer), int(ub.Slot), buf.glBuf, int(offset), int(size))
+		} else if offset < buf.size && size > 0 {
+			if offset+size > buf.size {
+				size = buf.size - offset
+			}
+			bindSize := size
+			if padded := (bindSize + 15) &^ 15; padded > bindSize && offset+padded <= buf.allocSize {
+				bindSize = padded
+			}
+			gl.Call("bindBufferRange", int(glUniformBuffer), int(ub.Slot), buf.glBuf, int(offset), int(bindSize))
 		}
 	}
 

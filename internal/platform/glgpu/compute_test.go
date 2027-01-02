@@ -772,3 +772,106 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 		})
 	}
 }
+
+// TestGLExactSizeUniformBuffersAndDualUsage verifies that exact-size WGSL uniform buffers (4, 8, 12, 20, 24 bytes, including mat2x2/mat3x2 and sub-range BindBufferRange bindings) pad backing storage and bound ranges to 16-byte multiples while combined Uniform|Storage buffers keep their exact logical size when bound as SSBOs.
+func TestGLExactSizeUniformBuffersAndDualUsage(t *testing.T) {
+	const src = `
+struct Tiny { x: f32, y: f32 }
+struct MatStruct { m: mat3x2<f32>, s: f32 }
+@group(0) @binding(0) var<uniform> u0: Tiny;
+@group(0) @binding(1) var<uniform> u1: MatStruct;
+@group(0) @binding(2) var<uniform> u2: Tiny;
+@group(0) @binding(3) var<storage, read> s3: array<u32>;
+@group(0) @binding(4) var<storage, read_write> out: array<f32>;
+
+@compute @workgroup_size(1)
+fn main() {
+	let v = u1.m * vec3<f32>(u0.x, u0.y, u2.x);
+	out[0] = v.x + v.y + u1.s + u2.y + f32(arrayLength(&s3));
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	m := newMockComputeGL(false, 4, 3)
+	ctx := newGLGPUContext(m, false, 1, driver.DefaultGPULimits(), driver.GPUFeatures{})
+
+	// Buffer 1: 8-byte exact-size Tiny uniform (padded to 16).
+	// Buffer 2: 24-byte exact-size MatStruct? Actually struct { mat3x2 (24), f32 (4) } -> align 8 -> 32 bytes; use 24-byte uniform+storage buffer for dual-usage test, and 264-byte ring buffer with 8-byte sub-range at offset 256.
+	// Buffer 3: 264-byte ring buffer (padded to 272), bound at offset 256 with exact WGSL size 8 -> BindBufferRange must pad to 16!
+	// Buffer 4: 20-byte combined Uniform|Storage buffer (padded allocSize 32 for UBO, but SSBO binding must use BindBufferRange with exact size 20!).
+	_, errs := ctx.executeFrame(driver.GPUFrame{
+		Ops: []driver.GPUResourceOp{
+			{Kind: driver.GPUOpCreateBuffer, ID: 1, Buffer: &driver.GPUBufferDesc{Size: 8, Usage: driver.GPUBufferUniform, Data: make([]byte, 8)}},
+			{Kind: driver.GPUOpCreateBuffer, ID: 2, Buffer: &driver.GPUBufferDesc{Size: 28, Usage: driver.GPUBufferUniform, Data: make([]byte, 28)}},
+			{Kind: driver.GPUOpCreateBuffer, ID: 3, Buffer: &driver.GPUBufferDesc{Size: 264, Usage: driver.GPUBufferUniform, Data: make([]byte, 264)}},
+			{Kind: driver.GPUOpCreateBuffer, ID: 4, Buffer: &driver.GPUBufferDesc{Size: 20, Usage: driver.GPUBufferUniform | driver.GPUBufferStorage, Data: make([]byte, 20)}},
+			{Kind: driver.GPUOpCreateBuffer, ID: 5, Buffer: &driver.GPUBufferDesc{Size: 16, Usage: driver.GPUBufferStorage}},
+			{Kind: driver.GPUOpCreateBindGroupLayout, ID: 6, BindGroupLayout: &driver.GPUBindGroupLayoutDesc{
+				Entries: []driver.GPUBindGroupLayoutEntry{
+					{Binding: 0, Visibility: driver.GPUStageCompute, Type: driver.GPUBindingUniform},
+					{Binding: 1, Visibility: driver.GPUStageCompute, Type: driver.GPUBindingUniform},
+					{Binding: 2, Visibility: driver.GPUStageCompute, Type: driver.GPUBindingUniform, HasDynamicOffset: true},
+					{Binding: 3, Visibility: driver.GPUStageCompute, Type: driver.GPUBindingStorageRead},
+					{Binding: 4, Visibility: driver.GPUStageCompute, Type: driver.GPUBindingStorage},
+				},
+			}},
+			{Kind: driver.GPUOpCreateBindGroup, ID: 7, BindGroup: &driver.GPUBindGroupDesc{
+				Layout: 6,
+				Entries: []driver.GPUBindGroupEntry{
+					{Binding: 0, Buffer: 1},
+					{Binding: 1, Buffer: 2},
+					{Binding: 2, Buffer: 3, Offset: 0, Size: 8},
+					{Binding: 3, Buffer: 4},
+					{Binding: 4, Buffer: 5},
+				},
+			}},
+			{Kind: driver.GPUOpCreateComputePipeline, ID: 8, ComputePipeline: &driver.GPUComputePipelineDesc{
+				Compute: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "main"},
+				Layouts: []driver.GPUID{6},
+			}},
+		},
+		Passes: []driver.GPUPass{{
+			IsCompute: true,
+			Commands: []driver.GPUCommand{
+				{Kind: driver.GPUCmdSetComputePipeline, ID: 8},
+				{Kind: driver.GPUCmdSetBindGroup, Slot: 0, ID: 7, DynamicOffsets: []uint32{256}},
+				{Kind: driver.GPUCmdDispatch, U0: 1, U1: 1, U2: 1},
+			},
+		}},
+	}, 0, 16, 16)
+	if len(errs) > 0 {
+		t.Fatalf("executeFrame errors: %+v", errs)
+	}
+
+	// Verify GL buffer allocations were rounded up to 16-byte multiples for all Uniform buffers.
+	for id, wantAlloc := range map[driver.GPUID]int{1: 16, 2: 32, 3: 272, 4: 32, 5: 16} {
+		if got := len(m.liveBuffers[ctx.buffers[id].glID]); got != wantAlloc {
+			t.Errorf("buffer %d GL alloc size = %d, want %d", id, got, wantAlloc)
+		}
+	}
+	// Verify UBO bindings: slot 0 = base(16), slot 1 = base(32), slot 2 = range(offset 256, padded size 16).
+	if len(m.uboBinds) != 3 {
+		t.Fatalf("uboBinds = %+v, want 3", m.uboBinds)
+	}
+	if m.uboBinds[0].ranged || m.uboBinds[0].size != 16 {
+		t.Errorf("uboBinds[0] = %+v, want base size 16", m.uboBinds[0])
+	}
+	if m.uboBinds[1].ranged || m.uboBinds[1].size != 32 {
+		t.Errorf("uboBinds[1] = %+v, want base size 32", m.uboBinds[1])
+	}
+	if !m.uboBinds[2].ranged || m.uboBinds[2].offset != 256 || m.uboBinds[2].size != 16 {
+		t.Errorf("uboBinds[2] = %+v, want ranged offset 256 padded size 16", m.uboBinds[2])
+	}
+	// Verify combined Uniform|Storage buffer 4 bound as SSBO with exact logical size 20 via BindBufferRange so arrayLength() stays exact.
+	if len(m.ssboBinds) != 2 {
+		t.Fatalf("ssboBinds = %+v, want 2", m.ssboBinds)
+	}
+	if !m.ssboBinds[0].ranged || m.ssboBinds[0].offset != 0 || m.ssboBinds[0].size != 20 {
+		t.Errorf("ssboBinds[0] (dual Uniform|Storage) = %+v, want ranged offset 0 exact size 20", m.ssboBinds[0])
+	}
+	if m.ssboBinds[1].ranged || m.ssboBinds[1].buf != ctx.buffers[5].glID {
+		t.Errorf("ssboBinds[1] = %+v, want base bind for buffer 5", m.ssboBinds[1])
+	}
+}

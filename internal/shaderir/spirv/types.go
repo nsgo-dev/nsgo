@@ -411,14 +411,14 @@ func (b *builder) logicalType(t shaderir.Type) (uint32, error) {
 	return 0, fmt.Errorf("unsupported SPIR-V logical type %s", t)
 }
 
-func matrixMemberStride(t shaderir.Type, isUniform bool) (uint32, bool) {
+func matrixMemberStride(t shaderir.Type, _ bool) (uint32, bool) {
 	for t.Main == shaderir.Array && len(t.Sub) > 0 {
 		t = t.Sub[0]
 	}
 	if !t.IsMatrix() {
 		return 0, false
 	}
-	if t.MatrixRows() == 2 && !isUniform {
+	if t.MatrixRows() == 2 {
 		return 8, true
 	}
 	return 16, true

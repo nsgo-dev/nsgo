@@ -242,6 +242,7 @@ func Fragment(dst vec4, pos vec2) vec4 {
 
 	// Panic recovery in pipeline translation turns translator panics into errors naming every enabled backend.
 	panicIR := &shaderir.Program{
+		Attributes: []shaderir.Type{{Main: shaderir.Array}},
 		Bindings: []shaderir.Binding{{
 			Kind: shaderir.BindingUniformBuffer,
 			Type: shaderir.Type{Main: shaderir.Array},
@@ -273,6 +274,7 @@ func Fragment(dst vec4, pos vec2) vec4 {
 // untranslatableModule returns a module that every shader translator rejects.
 func untranslatableModule() *ShaderModule {
 	return &ShaderModule{ir: &shaderir.Program{
+		Attributes: []shaderir.Type{{Main: shaderir.Array}},
 		Bindings: []shaderir.Binding{{
 			Kind: shaderir.BindingUniformBuffer,
 			Type: shaderir.Type{Main: shaderir.Array},

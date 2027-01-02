@@ -10,7 +10,17 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
 )
+
+type mockJSBufferBind struct {
+	target int
+	slot   int
+	bufID  int
+	offset int
+	size   int
+	ranged bool
+}
 
 type mockJSBlit struct {
 	readNull, drawNull bool
@@ -31,13 +41,16 @@ type mockJSWebGL2 struct {
 	drawArraysFBONull []bool
 	drawBuffersLog    [][]int
 	blits             []mockJSBlit
+	bufSizes          map[int]int
+	uboBinds          []mockJSBufferBind
 	invalidOps        []string
 }
 
 func newMockJSWebGL2(t *testing.T) *mockJSWebGL2 {
 	t.Helper()
 	m := &mockJSWebGL2{
-		val: js.Global().Get("Object").New(),
+		val:      js.Global().Get("Object").New(),
+		bufSizes: map[int]int{},
 	}
 	t.Cleanup(func() {
 		for _, fn := range m.funcs {
@@ -61,6 +74,7 @@ func newMockJSWebGL2(t *testing.T) *mockJSWebGL2 {
 		boundDrawFBO = js.Null()
 		boundRB      = js.Null()
 		boundTex2D   = js.Null()
+		boundBufs    = map[int]js.Value{}
 		fboSamples   = map[int]int{}
 		fboAtts      = map[[2]int]int{}
 	)
@@ -291,6 +305,58 @@ func newMockJSWebGL2(t *testing.T) *mockJSWebGL2 {
 		}
 		return nil
 	})
+	setFn("createBuffer", func([]js.Value) any { return newHandle("buf", 0) })
+	setFn("deleteBuffer", func([]js.Value) any { return nil })
+	setFn("bindBuffer", func(args []js.Value) any {
+		boundBufs[args[0].Int()] = args[1]
+		return nil
+	})
+	setFn("bufferData", func(args []js.Value) any {
+		target := args[0].Int()
+		buf := boundBufs[target]
+		if !buf.IsNull() && !buf.IsUndefined() {
+			sz := 0
+			if args[1].Type() == js.TypeNumber {
+				sz = args[1].Int()
+			} else if bl := args[1].Get("byteLength"); bl.Type() == js.TypeNumber {
+				sz = bl.Int()
+			}
+			m.bufSizes[buf.Get("_id").Int()] = sz
+		}
+		return nil
+	})
+	setFn("bufferSubData", func([]js.Value) any { return nil })
+	setFn("bindBufferBase", func(args []js.Value) any {
+		if args[0].Int() == int(glUniformBuffer) {
+			id := args[2].Get("_id").Int()
+			m.uboBinds = append(m.uboBinds, mockJSBufferBind{
+				target: args[0].Int(),
+				slot:   args[1].Int(),
+				bufID:  id,
+				size:   m.bufSizes[id],
+			})
+		}
+		return nil
+	})
+	setFn("bindBufferRange", func(args []js.Value) any {
+		if args[0].Int() == int(glUniformBuffer) {
+			id := args[2].Get("_id").Int()
+			off := args[3].Int()
+			sz := args[4].Int()
+			if off+sz > m.bufSizes[id] {
+				m.invalidOps = append(m.invalidOps, fmt.Sprintf("bindBufferRange(%d, %d) exceeds buffer size %d", off, sz, m.bufSizes[id]))
+			}
+			m.uboBinds = append(m.uboBinds, mockJSBufferBind{
+				target: args[0].Int(),
+				slot:   args[1].Int(),
+				bufID:  id,
+				offset: off,
+				size:   sz,
+				ranged: true,
+			})
+		}
+		return nil
+	})
 	setFn("createVertexArray", func([]js.Value) any { return newHandle("vao", 0) })
 	setFn("deleteVertexArray", func([]js.Value) any { return nil })
 	setFn("bindVertexArray", func([]js.Value) any { return nil })
@@ -479,5 +545,86 @@ func TestReadyWithoutExtensionsReportsTheTestedBaseline(t *testing.T) {
 	}
 	if got := ev.Limits.MaxColorAttachments; got != driver.BaselineGLES3GPULimits().MaxColorAttachments {
 		t.Errorf("MaxColorAttachments = %d", got)
+	}
+}
+
+func TestWebGL2ExactSizeUniformBufferPaddingAndBindRange(t *testing.T) {
+	prog, err := wgsl.CompilePipeline(`
+struct Tiny { x: f32, y: f32 }
+@group(0) @binding(0) var<uniform> u0: Tiny;
+@group(0) @binding(1) var<uniform> u1: mat3x2<f32>;
+@group(0) @binding(2) var<uniform> u2: Tiny;
+
+@vertex fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(f32(i), 0.0, 0.0, 1.0);
+}
+@fragment fn fs_main() -> @location(0) vec4<f32> {
+	let v = u1 * vec3<f32>(u0.x, u0.y, u2.x);
+	return vec4<f32>(v, u2.y, 1.0);
+}
+`)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+
+	m := newMockJSWebGL2(t)
+	ctrl := NewController(1)
+	ctrl.Width, ctrl.Height = 8, 8
+	b := New(m.val, ctrl, func(*driver.GPUEvent) {}, Options{Shared: true})
+	defer b.Destroy()
+	b.MarkReady()
+
+	b.Submit(driver.GPUFrame{
+		Ops: []driver.GPUResourceOp{
+			{Kind: driver.GPUOpCreateBuffer, ID: 1, Buffer: &driver.GPUBufferDesc{Size: 8, Usage: driver.GPUBufferUniform, Data: make([]byte, 8)}},
+			{Kind: driver.GPUOpCreateBuffer, ID: 2, Buffer: &driver.GPUBufferDesc{Size: 24, Usage: driver.GPUBufferUniform, Data: make([]byte, 24)}},
+			{Kind: driver.GPUOpCreateBuffer, ID: 3, Buffer: &driver.GPUBufferDesc{Size: 264, Usage: driver.GPUBufferUniform, Data: make([]byte, 264)}},
+			{Kind: driver.GPUOpCreateBindGroupLayout, ID: 4, BindGroupLayout: &driver.GPUBindGroupLayoutDesc{
+				Entries: []driver.GPUBindGroupLayoutEntry{
+					{Binding: 0, Visibility: driver.GPUStageFragment, Type: driver.GPUBindingUniform},
+					{Binding: 1, Visibility: driver.GPUStageFragment, Type: driver.GPUBindingUniform},
+					{Binding: 2, Visibility: driver.GPUStageFragment, Type: driver.GPUBindingUniform, HasDynamicOffset: true},
+				},
+			}},
+			{Kind: driver.GPUOpCreateBindGroup, ID: 5, BindGroup: &driver.GPUBindGroupDesc{
+				Layout: 4,
+				Entries: []driver.GPUBindGroupEntry{
+					{Binding: 0, Buffer: 1},
+					{Binding: 1, Buffer: 2},
+					{Binding: 2, Buffer: 3, Offset: 0, Size: 8},
+				},
+			}},
+			{Kind: driver.GPUOpCreatePipeline, ID: 6, Pipeline: &driver.GPUPipelineDesc{
+				Vertex:   driver.GPUShaderStage{IR: prog.IR, EntryPoint: "vs_main"},
+				Fragment: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "fs_main"},
+				Layouts:  []driver.GPUID{4},
+				Targets:  []driver.GPUColorTargetState{{Format: driver.GPUFormatRGBA8Unorm}},
+			}},
+		},
+		Passes: []driver.GPUPass{{
+			ColorAttachments: []driver.GPUColorAttachment{{LoadOp: driver.GPULoadClear, StoreOp: driver.GPUStoreStore}},
+			Commands: []driver.GPUCommand{
+				{Kind: driver.GPUCmdSetPipeline, ID: 6},
+				{Kind: driver.GPUCmdSetBindGroup, Slot: 0, ID: 5, DynamicOffsets: []uint32{256}},
+				{Kind: driver.GPUCmdDraw, U0: 3},
+			},
+		}},
+	})
+
+	if len(m.invalidOps) != 0 {
+		t.Fatalf("WebGL2 invalid operations: %v", m.invalidOps)
+	}
+	if len(m.uboBinds) < 3 {
+		t.Fatalf("uboBinds = %+v, want at least 3", m.uboBinds)
+	}
+	// Slot 0: 8-byte Tiny padded to 16; Slot 1: 24-byte mat3x2 padded to 32; Slot 2: 8-byte dynamic slice at 256 padded to 16 in 272-byte backing buffer.
+	if m.uboBinds[0].ranged || m.uboBinds[0].size != 16 {
+		t.Errorf("uboBinds[0] = %+v, want base size 16", m.uboBinds[0])
+	}
+	if m.uboBinds[1].ranged || m.uboBinds[1].size != 32 {
+		t.Errorf("uboBinds[1] = %+v, want base size 32", m.uboBinds[1])
+	}
+	if !m.uboBinds[2].ranged || m.uboBinds[2].offset != 256 || m.uboBinds[2].size != 16 {
+		t.Errorf("uboBinds[2] = %+v, want ranged offset 256 padded size 16", m.uboBinds[2])
 	}
 }

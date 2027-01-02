@@ -642,3 +642,213 @@ fn cs_main(@builtin(local_invocation_index) idx: u32) {
 		}
 	}
 }
+
+func TestCompilePipelineWGSLUniformLayouts(t *testing.T) {
+	t.Run("matCx2_offsets_and_trailing_scalars", func(t *testing.T) {
+		const src = `
+struct Inner {
+	m: mat2x2<f32>,
+	s: f32,
+	k: u32,
+}
+
+struct Uniforms {
+	lead: vec2<f32>,
+	m22: mat2x2<f32>,
+	m32: mat3x2<f32>,
+	m42: mat4x2<f32>,
+	inner: Inner,
+	after: vec4<f32>,
+	mats: array<mat2x2<f32>, 3>,
+}
+
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@group(0) @binding(1) var<uniform> tiny: vec2<f32>;
+
+fn evalInner(x: Inner, v: vec2<f32>) -> vec2<f32> {
+	return x.m * v + vec2<f32>(x.s, f32(x.k));
+}
+
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+	let col = u.m32[vid % 3u];
+	let arrMat = u.mats[vid % 3u];
+	let a = u.m22 * u.lead + col + u.m42 * u.after + arrMat * tiny;
+	let b = evalInner(u.inner, a);
+	return vec4<f32>(b, 0.0, 1.0);
+}
+
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	return vec4<f32>(u.m22[1], tiny);
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		// Check WGSL byte offsets:
+		// lead:0(8), m22:8(16), m32:24(24), m42:48(32), inner:80(24, padded to 112), after:112(16), mats:128(48) -> total 176 bytes = 11 uvec4s.
+		uType := prog.IR.Bindings[0].Type
+		wantOffsets := []int{0, 8, 24, 48, 80, 112, 128}
+		for i, want := range wantOffsets {
+			if got := uType.StorageStructFieldOffset(i); got != want {
+				t.Fatalf("field %d offset = %d, want %d", i, got, want)
+			}
+		}
+		if got := uType.StorageSizeBytes(); got != 176 {
+			t.Fatalf("Uniforms size = %d, want 176", got)
+		}
+
+		for _, ver := range []glsl.GLSLVersion{glsl.GLSLVersionDefault, glsl.GLSLVersionES300, glsl.GLSLVersion430, glsl.GLSLVersionES310} {
+			out, err := glsl.CompilePipeline(prog.IR, ver)
+			if err != nil {
+				t.Fatalf("glsl.CompilePipeline(%v): %v", ver, err)
+			}
+			for _, src := range []string{out.VertexSource, out.FragmentSource} {
+				if strings.Contains(src, "__") {
+					t.Errorf("version %v emitted reserved '__':\n%s", ver, src)
+				}
+			}
+			for _, want := range []string{
+				"uvec4 B0[11];",
+				"uvec4 B1[1];",
+				// m22 at offset 8 straddles B0[0].zw and B0[1].xy.
+				"mat2(uintBitsToFloat(B0[0].zw), uintBitsToFloat(B0[1].xy))",
+				// m42 at offset 48 starts at B0[3].xy .. B0[4].zw.
+				"mat4x2(uintBitsToFloat(B0[3].xy), uintBitsToFloat(B0[3].zw), uintBitsToFloat(B0[4].xy), uintBitsToFloat(B0[4].zw))",
+				// Dynamic column index into m32 uses 8-byte vec2 helper.
+				"uvec2 nsgo_uw2_0(uint off)",
+				"uintBitsToFloat(nsgo_uw2_0(",
+				// Whole-struct Inner loaded via helper at offset 80u.
+				"nsgo_uload_B0_",
+				"(80u)",
+				// Dynamic array<mat2x2<f32>, 3> loads 16-byte-strided elements.
+				" * 16u",
+			} {
+				if !strings.Contains(out.VertexSource, want) {
+					t.Errorf("version %v VS missing %q:\n%s", ver, want, out.VertexSource)
+				}
+			}
+			// Fragment reads u.m22[1] at constant byte offset 8 + 8 = 16 -> B0[1].xy, and tiny at B1[0].xy.
+			for _, want := range []string{
+				"uintBitsToFloat(B0[1].xy)",
+				"uintBitsToFloat(B1[0].xy)",
+			} {
+				if !strings.Contains(out.FragmentSource, want) {
+					t.Errorf("version %v FS missing %q:\n%s", ver, want, out.FragmentSource)
+				}
+			}
+		}
+	})
+
+	t.Run("sub_16_and_non_multiple_16_uniform_structs", func(t *testing.T) {
+		const src = `
+struct Pair { x: f32, y: f32 }
+struct Five { v: vec4<f32>, tail: f32 }
+struct MatAndScalar { m: mat2x2<f32>, s: i32 }
+
+@group(0) @binding(0) var<uniform> p: Pair;
+@group(0) @binding(1) var<uniform> f: Five;
+@group(0) @binding(2) var<uniform> ms: MatAndScalar;
+
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	let r = ms.m * vec2<f32>(p.x, p.y);
+	return vec4<f32>(r, f.tail + f32(ms.s), f.v.w);
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		if got := prog.IR.Bindings[0].Type.StorageSizeBytes(); got != 8 {
+			t.Fatalf("Pair size = %d, want 8", got)
+		}
+		if got := prog.IR.Bindings[1].Type.StorageSizeBytes(); got != 32 {
+			t.Fatalf("Five size = %d, want 32 (vec4 align 16)", got)
+		}
+		if got := prog.IR.Bindings[2].Type.StorageSizeBytes(); got != 24 {
+			t.Fatalf("MatAndScalar size = %d, want 24", got)
+		}
+		out, err := glsl.CompilePipeline(prog.IR, glsl.GLSLVersionES300)
+		if err != nil {
+			t.Fatalf("glsl.CompilePipeline: %v", err)
+		}
+		for _, want := range []string{
+			"uvec4 B0[1];",
+			"uvec4 B1[2];",
+			"uvec4 B2[2];",
+			"uintBitsToFloat(B0[0].x)",
+			"uintBitsToFloat(B0[0].y)",
+			"uintBitsToFloat(B1[1].x)",
+			"mat2(uintBitsToFloat(B2[0].xy), uintBitsToFloat(B2[0].zw))",
+			"int(B2[1].x)",
+		} {
+			if !strings.Contains(out.FragmentSource, want) {
+				t.Errorf("ES300 FS missing %q:\n%s", want, out.FragmentSource)
+			}
+		}
+	})
+
+	t.Run("direct_ir_scalar_array_and_unaligned_nested_struct", func(t *testing.T) {
+		// Direct shaderir.Program testing 4-byte-strided uniform array dynamic indexing
+		// to verify the generic word reader handles arbitrary strides cleanly.
+		arrType := shaderir.Type{Main: shaderir.Array, Length: 4, Sub: []shaderir.Type{{Main: shaderir.Float}}}
+		p := &shaderir.Program{
+			Bindings: []shaderir.Binding{{
+				Group:   0,
+				Binding: 0,
+				Kind:    shaderir.BindingUniformBuffer,
+				Type:    arrType,
+			}},
+			FragmentEntry: "fs",
+			FragmentFunc: shaderir.FragmentFunc{
+				Block: &shaderir.Block{
+					LocalVars: []shaderir.Type{{Main: shaderir.Uint}},
+					Stmts: []shaderir.Stmt{
+						{
+							Type: shaderir.Assign,
+							Exprs: []shaderir.Expr{
+								{Type: shaderir.LocalVariable, Index: 1},
+								{Type: shaderir.NumberExpr, Const: shaderir.MakeInt64(2), Unsigned: true},
+							},
+						},
+						{
+							Type: shaderir.Return,
+							Exprs: []shaderir.Expr{{
+								Type: shaderir.Call,
+								Exprs: []shaderir.Expr{
+									{Type: shaderir.BuiltinFuncExpr, BuiltinFunc: shaderir.Vec4F},
+									{
+										Type: shaderir.Index,
+										Exprs: []shaderir.Expr{
+											{Type: shaderir.BindingVariable, Index: 0},
+											{Type: shaderir.LocalVariable, Index: 1},
+										},
+									},
+									{Type: shaderir.NumberExpr, Const: shaderir.MakeFloat64(0)},
+									{Type: shaderir.NumberExpr, Const: shaderir.MakeFloat64(0)},
+									{Type: shaderir.NumberExpr, Const: shaderir.MakeFloat64(1)},
+								},
+							}},
+						},
+					},
+				},
+			},
+		}
+		out, err := glsl.CompilePipeline(p, glsl.GLSLVersionES300)
+		if err != nil {
+			t.Fatalf("glsl.CompilePipeline: %v", err)
+		}
+		for _, want := range []string{
+			"uvec4 B0[1];",
+			"uint nsgo_uw0(uint off)",
+			"uintBitsToFloat(nsgo_uw0(uint(l1) * 4u))",
+		} {
+			if !strings.Contains(out.FragmentSource, want) {
+				t.Errorf("ES300 FS missing %q:\n%s", want, out.FragmentSource)
+			}
+		}
+	})
+}

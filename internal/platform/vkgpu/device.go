@@ -261,13 +261,15 @@ func NewHeadless(cfg driver.GPUViewConfig, width, height int, software bool, emi
 	devs = devs[:devCount]
 
 	type candidate struct {
-		pd          uintptr
-		qf          uint32
-		props       vkPhysicalDeviceProperties
-		accelProps  vkPhysicalDeviceAccelPropsKHR
-		hasRayQuery bool
-		needsSPV14  bool
-		score       int
+		pd               uintptr
+		qf               uint32
+		props            vkPhysicalDeviceProperties
+		accelProps       vkPhysicalDeviceAccelPropsKHR
+		hasRayQuery      bool
+		needsSPV14       bool
+		hasUniformStdLay bool
+		needsUniformExt  bool
+		score            int
 	}
 	var best *candidate
 
@@ -325,6 +327,20 @@ func NewHeadless(cfg driver.GPUViewConfig, width, height int, software bool, emi
 			needsSPV14 = true
 		}
 
+		hasUniformStdLay := false
+		needsUniformExt := false
+		if getFeats2 != 0 && (props.apiVersion >= vkAPI12 || extSet["VK_KHR_uniform_buffer_standard_layout"]) {
+			ubsl := vkUniformBufferStdLayoutFeats{sType: vkStructPhysicalDeviceUniformBufferStandardLayoutFeat}
+			f2 := vkPhysicalDeviceFeatures2{sType: vkStructPhysicalDeviceFeatures2, pNext: uintptr(unsafe.Pointer(&ubsl))}
+			vkCall(getFeats2, pd, uintptr(unsafe.Pointer(&f2)))
+			runtime.KeepAlive(&ubsl)
+			runtime.KeepAlive(&f2)
+			if ubsl.uniformBufferStandardLayout != 0 {
+				hasUniformStdLay = true
+				needsUniformExt = props.apiVersion < vkAPI12
+			}
+		}
+
 		// Check VK_KHR_ray_query + VK_KHR_acceleration_structure + bufferDeviceAddress support.
 		hasRQ := false
 		var accelProps vkPhysicalDeviceAccelPropsKHR
@@ -371,13 +387,15 @@ func NewHeadless(cfg driver.GPUViewConfig, width, height int, software bool, emi
 
 		if best == nil || score > best.score {
 			c := candidate{
-				pd:          pd,
-				qf:          uint32(qf),
-				props:       props,
-				accelProps:  accelProps,
-				hasRayQuery: hasRQ,
-				needsSPV14:  needsSPV14,
-				score:       score,
+				pd:               pd,
+				qf:               uint32(qf),
+				props:            props,
+				accelProps:       accelProps,
+				hasRayQuery:      hasRQ,
+				needsSPV14:       needsSPV14,
+				hasUniformStdLay: hasUniformStdLay,
+				needsUniformExt:  needsUniformExt,
+				score:            score,
 			}
 			best = &c
 		}
@@ -439,15 +457,28 @@ func NewHeadless(cfg driver.GPUViewConfig, width, height int, software bool, emi
 
 	var pNext uintptr
 	var extNames []*byte
+	var ubslFeats vkUniformBufferStdLayoutFeats
 	var bdaFeats vkBufferDeviceAddrFeats
 	var asFeats vkAccelStructFeatsKHR
 	var rqFeats vkRayQueryFeatsKHR
 	if best.needsSPV14 {
 		extNames = append(extNames, cstr("VK_KHR_shader_float_controls"), cstr("VK_KHR_spirv_1_4"))
 	}
+	if best.hasUniformStdLay {
+		ubslFeats = vkUniformBufferStdLayoutFeats{
+			sType:                       vkStructPhysicalDeviceUniformBufferStandardLayoutFeat,
+			pNext:                       pNext,
+			uniformBufferStandardLayout: 1,
+		}
+		pNext = uintptr(unsafe.Pointer(&ubslFeats))
+		if best.needsUniformExt {
+			extNames = append(extNames, cstr("VK_KHR_uniform_buffer_standard_layout"))
+		}
+	}
 	if best.hasRayQuery {
 		bdaFeats = vkBufferDeviceAddrFeats{
 			sType: vkStructPhysicalDeviceBufferDeviceAddressFeats,
+			pNext: pNext,
 			bda:   1,
 		}
 		asFeats = vkAccelStructFeatsKHR{
@@ -483,6 +514,7 @@ func NewHeadless(cfg driver.GPUViewConfig, width, height int, software bool, emi
 	r = int32(vkCall(createDevice, best.pd, uintptr(unsafe.Pointer(&dci)), 0, uintptr(unsafe.Pointer(&dev))))
 	runtime.KeepAlive(&prio)
 	runtime.KeepAlive(&qci)
+	runtime.KeepAlive(&ubslFeats)
 	runtime.KeepAlive(&bdaFeats)
 	runtime.KeepAlive(&asFeats)
 	runtime.KeepAlive(&rqFeats)

@@ -96,18 +96,27 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 	// across shaders with different WGSL element types and exact WGSL byte offsets.
 	rawBindings := make([]bool, len(p.Bindings))
 	hasRawBindings := false
+	packedUniforms := make([]bool, len(p.Bindings))
+	hasPackedUniforms := false
 	for i, b := range p.Bindings {
 		switch b.Kind {
+		case shaderir.BindingUniformBuffer:
+			if typeHasUniformMatCx2(b.Type) {
+				packedUniforms[i] = true
+				hasPackedUniforms = true
+			}
 		case shaderir.BindingStorageBufferRead, shaderir.BindingStorageBufferReadWrite:
 			rawBindings[i] = true
 			hasRawBindings = true
 		}
 	}
 	w := &pipeWriter{
-		p:              p,
-		bindingReg:     make([]uint32, len(p.Bindings)),
-		rawBindings:    rawBindings,
-		hasRawBindings: hasRawBindings,
+		p:                 p,
+		bindingReg:        make([]uint32, len(p.Bindings)),
+		rawBindings:       rawBindings,
+		hasRawBindings:    hasRawBindings,
+		packedUniforms:    packedUniforms,
+		hasPackedUniforms: hasPackedUniforms,
 	}
 	if len(p.Funcs) > 0 {
 		w.funcsByIndex = make(map[int]*shaderir.Func, len(p.Funcs))
@@ -324,6 +333,10 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 	if w.storageFuncsBuf.Len() > 0 {
 		headerBuf.WriteString(w.storageFuncsBuf.String())
 	}
+	w.writePackedUniformPrimHelpers(&headerBuf)
+	if w.packedUniformFuncsBuf.Len() > 0 {
+		headerBuf.WriteString(w.packedUniformFuncsBuf.String())
+	}
 	for i, pv := range p.Privates {
 		var leaves []flatPrivLeaf
 		collectFlatPrivLeaves("P"+strconv.Itoa(i), pv, &leaves)
@@ -436,9 +449,18 @@ func (w *pipeWriter) writeDeclareBindings(out *strings.Builder, regs []uint32) {
 			writeInt(out, i)
 			out.WriteString(" : register(b")
 			writeUint(out, uint64(reg))
-			out.WriteString(") {\n\t")
-			w.writeDeclVarPrefix(out, b.Type, "B", i)
-			out.WriteString(";\n};\n")
+			if i < len(w.packedUniforms) && w.packedUniforms[i] {
+				vec4Count := max((b.Type.StorageSizeBytes()+15)/16, 1)
+				out.WriteString(") {\n\tuint4 B")
+				writeInt(out, i)
+				out.WriteByte('[')
+				writeInt(out, vec4Count)
+				out.WriteString("];\n};\n")
+			} else {
+				out.WriteString(") {\n\t")
+				w.writeDeclVarPrefix(out, b.Type, "B", i)
+				out.WriteString(";\n};\n")
+			}
 		case shaderir.BindingStorageBufferRead:
 			out.WriteString("ByteAddressBuffer B")
 			writeInt(out, i)
@@ -525,33 +547,39 @@ func hlslCbufferFieldSizeBytes(t shaderir.Type) int {
 }
 
 type pipeWriter struct {
-	p                    *shaderir.Program
-	valueNames           map[string]string
-	valueTypes           []shaderir.Type
-	arrayReturnNames     map[string]string
-	arrayReturnTypes     []shaderir.Type
-	needStructCtor       map[string]bool
-	bindingReg           []uint32
-	regs                 []RegisterBinding
-	usesNumWorkgroups    bool
-	usesDrawBase         bool
-	usesDim2Helper       bool
-	usesDim2ArrayHelper  bool
-	usesDimCubeHelper    bool
-	usesDim3Helper       bool
-	usesDim2MSHelper     bool
-	usesDimStorage       map[string]bool
-	usesDimStorage3D     map[string]bool
-	lenHelpers           map[int]bool
-	rawBindings          []bool
-	hasRawBindings       bool
-	storageHelpers       map[storageHelperKey]string
-	storageFuncsBuf      strings.Builder
-	storageErr           error
-	flatPrivReadHelpers  map[string]string
-	flatPrivWriteHelpers map[string]string
-	flatPrivFuncs        []string
-	funcsByIndex         map[int]*shaderir.Func
+	p                     *shaderir.Program
+	valueNames            map[string]string
+	valueTypes            []shaderir.Type
+	arrayReturnNames      map[string]string
+	arrayReturnTypes      []shaderir.Type
+	needStructCtor        map[string]bool
+	bindingReg            []uint32
+	regs                  []RegisterBinding
+	usesNumWorkgroups     bool
+	usesDrawBase          bool
+	usesDim2Helper        bool
+	usesDim2ArrayHelper   bool
+	usesDimCubeHelper     bool
+	usesDim3Helper        bool
+	usesDim2MSHelper      bool
+	usesDimStorage        map[string]bool
+	usesDimStorage3D      map[string]bool
+	lenHelpers            map[int]bool
+	rawBindings           []bool
+	hasRawBindings        bool
+	storageHelpers        map[storageHelperKey]string
+	storageFuncsBuf       strings.Builder
+	storageErr            error
+	packedUniforms        []bool
+	hasPackedUniforms     bool
+	packedUniformWords    map[int]bool
+	packedUniformVec2s    map[int]bool
+	packedUniformHelpers  map[packedUniformHelperKey]string
+	packedUniformFuncsBuf strings.Builder
+	flatPrivReadHelpers   map[string]string
+	flatPrivWriteHelpers  map[string]string
+	flatPrivFuncs         []string
+	funcsByIndex          map[int]*shaderir.Func
 }
 
 func (w *pipeWriter) flatPrivReadHelper(ref flatPrivRef) string {
@@ -1729,6 +1757,12 @@ func (w *pipeWriter) writeExpr(out *strings.Builder, e *shaderir.Expr, env *bloc
 	if w.hasRawBindings && (e.Type == shaderir.BindingVariable || e.Type == shaderir.FieldSelector || e.Type == shaderir.Index) {
 		if ref, ok := w.storageRef(*e, env); ok {
 			w.writeStorageLoad(out, ref)
+			return
+		}
+	}
+	if w.hasPackedUniforms && (e.Type == shaderir.BindingVariable || e.Type == shaderir.FieldSelector || e.Type == shaderir.Index) {
+		if ref, ok := w.packedUniformRef(*e, env); ok {
+			w.writePackedUniformLoad(out, ref)
 			return
 		}
 	}

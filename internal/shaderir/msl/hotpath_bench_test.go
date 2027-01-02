@@ -307,8 +307,8 @@ func TestBackendGoldenSnapshot(t *testing.T) {
 	}
 	want := map[string]string{
 		"mslPipe":   "bea53c26a3df8673",
-		"glslPipeV": "2094449a0b99d3f2",
-		"glslPipeF": "603f19d76a1fd710",
+		"glslPipeV": "837695a29a60a5ee",
+		"glslPipeF": "5cfda414e26f6239",
 		"hlslPipeV": "8d0600363ae341b5",
 		"hlslPipeP": "961bcb7225c7f62a",
 		"wgslPipe":  "f0e2d26d4b0a16e5",
