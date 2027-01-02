@@ -4074,6 +4074,9 @@ func scrolled(self objc.ID, _ objc.SEL, _ objc.ID) {
 	if scrolled {
 		apple.WithoutAnimation(v.surface.applyAnimated)
 	}
+	if sl := v.surface.selecting; sl != nil && !sl.model.IsEmpty() && objc.Send[bool](v.native, selIsDescendant, sl.area.native) {
+		sl.placeHandles()
+	}
 	if v.sc != nil && len(v.sc.sticky) > 0 {
 		v.pinSticky()
 	}

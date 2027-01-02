@@ -3,12 +3,14 @@
 package ios
 
 import (
+	"math"
 	"slices"
 
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/textselect"
 )
 
 // A selection area (a view with SelectionArea) selects across its texts
@@ -30,7 +32,8 @@ import (
 type selection struct {
 	area    *view
 	texts   []*view
-	frames  []driver.Bounds // the texts' content boxes in the area
+	frames  []driver.Bounds     // the texts' content boxes where the layout puts them in the area
+	planes  []*textselect.Plane // the planes the texts are drawn in
 	model   driver.SelectionModel
 	applied apple.SelectionSync[*view, *apple.Layout]
 	menu    objc.ID // the area's UIEditMenuInteraction, iOS 16 on
@@ -96,31 +99,127 @@ func boxRect(b driver.Bounds) apple.CGRect {
 	return apple.BoundsRect(b)
 }
 
-// list finds the area's texts again, in document order, with their frames.
+func cgPoint(p driver.Point) apple.CGPoint {
+	return apple.CGPoint{X: float64(p.X), Y: float64(p.Y)}
+}
+
+func driverPoint(p apple.CGPoint) driver.Point {
+	return driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}
+}
+
+func boundsFromRect(r apple.CGRect) driver.Bounds {
+	return driver.Bounds{
+		Origin: driver.Point{X: driver.Points(r.Origin.X), Y: driver.Points(r.Origin.Y)},
+		Size:   driver.Size{Width: driver.Points(r.Size.Width), Height: driver.Points(r.Size.Height)},
+	}
+}
+
+// nativeLayoutRect returns n's untransformed frame in its superview.
+func nativeLayoutRect(n objc.ID) apple.CGRect {
+	b := objc.Send[apple.CGRect](n, selBounds)
+	center := objc.Send[apple.CGPoint](n, sel("center"))
+	anchor := objc.Send[apple.CGPoint](n.Send(selLayer), sel("anchorPoint"))
+	return apple.BoundsRect(untransformedLayoutRect(
+		driverPoint(center),
+		driver.Size{Width: driver.Points(b.Size.Width), Height: driver.Points(b.Size.Height)},
+		driverPoint(anchor),
+	))
+}
+
+// textPlane is a plane of the area's texts and the native view whose coordinates it is in.
+type textPlane struct {
+	*textselect.Plane
+	native objc.ID
+}
+
+// frame returns where the layout puts r, in n's coordinates, in the area. UIKit converts between n and the plane's view, as no transform or zoom is between them.
+func (pl textPlane) frame(r apple.CGRect, n objc.ID) driver.Bounds {
+	r = objc.Send[apple.CGRect](pl.native, selConvertRectFrom, r, n)
+	var ox, oy driver.Points
+	if pl.Plane != nil {
+		ox, oy = pl.Origin.X, pl.Origin.Y
+	}
+	return driver.Bounds{
+		Origin: driver.Point{X: driver.Points(r.Origin.X) + ox, Y: driver.Points(r.Origin.Y) + oy},
+		Size:   driver.Size{Width: driver.Points(r.Size.Width), Height: driver.Points(r.Size.Height)},
+	}
+}
+
+// viewPlane returns the plane native view n draws its subtree in, n's local
+// origin (0, 0) sitting at origin in the area's layout coordinates.
+func (s *selection) viewPlane(n objc.ID, origin driver.Point) textPlane {
+	area := s.area.native
+	o := driverPoint(objc.Send[apple.CGPoint](area, selConvertPointFrom, apple.CGPoint{}, n))
+	ex := driverPoint(objc.Send[apple.CGPoint](area, selConvertPointFrom, apple.CGPoint{X: 1}, n))
+	ey := driverPoint(objc.Send[apple.CGPoint](area, selConvertPointFrom, apple.CGPoint{Y: 1}, n))
+	if !planeInvertible(o, ex, ey) {
+		inf := driver.Point{X: driver.Points(math.Inf(1)), Y: driver.Points(math.Inf(1))}
+		return textPlane{native: n, Plane: &textselect.Plane{
+			Origin: origin,
+			Into:   func(driver.Point) driver.Point { return inf },
+			Out:    func(driver.Point) driver.Point { return inf },
+		}}
+	}
+	return textPlane{native: n, Plane: &textselect.Plane{
+		Origin: origin,
+		Into: func(p driver.Point) driver.Point {
+			return driverPoint(objc.Send[apple.CGPoint](n, selConvertPointFrom, cgPoint(p), area))
+		},
+		Out: func(p driver.Point) driver.Point {
+			return driverPoint(objc.Send[apple.CGPoint](area, selConvertPointFrom, cgPoint(p), n))
+		},
+	}}
+}
+
+// list finds the area's texts again, in document order, with the planes they
+// are drawn in and their frames where the layout puts them in the area.
 func (s *selection) list() {
-	s.texts, s.frames = s.texts[:0], s.frames[:0]
-	var walk func(n objc.ID)
-	walk = func(n objc.ID) {
+	s.texts, s.frames, s.planes = s.texts[:0], s.frames[:0], s.planes[:0]
+	var walk func(n objc.ID, in textPlane)
+	walk = func(n objc.ID, in textPlane) {
 		if objc.Send[bool](n, sel("isHidden")) {
 			return
 		}
-		v := views[n]
-		if v != nil && v.native == n && v.kind == driver.KindText {
-			if v.layout != nil && v.selectable != driver.SelectableOff {
-				r := objc.Send[apple.CGRect](s.area.native, sel("convertRect:fromView:"), boxRect(v.box), n)
-				s.texts = append(s.texts, v)
-				s.frames = append(s.frames, driver.Bounds{
-					Origin: driver.Point{X: driver.Points(r.Origin.X), Y: driver.Points(r.Origin.Y)},
-					Size:   driver.Size{Width: driver.Points(r.Size.Width), Height: driver.Points(r.Size.Height)},
-				})
+		if p := views[n.Send(selSuperview)]; p != nil && p.sc != nil && p.sc.zoom == n {
+			if z := objc.Send[float64](p.native, selZoomScale); z > 0 && z != 1 {
+				b := objc.Send[apple.CGRect](p.native, selBounds)
+				viewport := in.frame(apple.CGRect{Origin: b.Origin}, p.native).Origin
+				in = s.viewPlane(n, zoomPlaneOrigin(viewport, driverPoint(b.Origin), z))
 			}
-			return
+		}
+		v := views[n]
+		if v != nil && v.native == n {
+			if v != s.area && v.transformBlocksClip() {
+				origin := in.frame(nativeLayoutRect(n), n.Send(selSuperview)).Origin
+				b := objc.Send[apple.CGRect](n, selBounds)
+				origin.X -= driver.Points(b.Origin.X)
+				origin.Y -= driver.Points(b.Origin.Y)
+				in = s.viewPlane(n, origin)
+			}
+			if v.kind == driver.KindText {
+				if v.layout != nil && v.selectable != driver.SelectableOff {
+					s.texts = append(s.texts, v)
+					s.frames = append(s.frames, in.frame(boxRect(v.box), n))
+					s.planes = append(s.planes, in.Plane)
+				}
+				return
+			}
 		}
 		for _, c := range apple.Subviews(n) {
-			walk(c)
+			walk(c, in)
 		}
 	}
-	walk(s.area.native)
+	walk(s.area.native, textPlane{native: s.area.native})
+}
+
+// layoutPoint returns where the layout has what is drawn at p, in the area.
+func (s *selection) layoutPoint(p driver.Point) driver.Point {
+	if len(s.texts) == 0 {
+		return p
+	}
+	return textselect.LayoutPoint(p, len(s.texts), func(i int) (*textselect.Plane, driver.Bounds) {
+		return s.planes[i], s.frames[i]
+	})
 }
 
 func (s *selection) sameApplied() bool {
@@ -177,30 +276,37 @@ const (
 	handleSlop = 22 // how far around its bar a handle takes touches
 )
 
-// caret returns the caret at end h of the selection in the area: its x,
-// its line's top and its height; false without a selection.
-func (s *selection) caret(h driver.SelectionHandle) (x, top, height float64, ok bool) {
+// caret returns the caret segment at end h of the selection as drawn in the
+// area; false without a selection or when the text shows nowhere.
+func (s *selection) caret(h driver.SelectionHandle) (selectionCaret, bool) {
 	start, end, ok := s.model.Bounds()
 	if !ok || start.Text >= len(s.texts) || end.Text >= len(s.texts) {
-		return 0, 0, 0, false
+		return selectionCaret{}, false
 	}
 	p := start
 	if h == driver.HandleEnd {
 		p = end
 	}
-	r, ok := s.texts[p.Text].layout.CaretRect(driver.Caret{Offset: p.Offset, Affinity: driver.Upstream * driver.Affinity(h)})
-	if !ok {
-		return 0, 0, 0, false
+	v := s.texts[p.Text]
+	if v.layout == nil {
+		return selectionCaret{}, false
 	}
-	f := s.frames[p.Text]
-	return float64(f.Origin.X + r.Origin.X), float64(f.Origin.Y + r.Origin.Y), float64(r.Size.Height), true
+	r, ok := v.layout.CaretRect(driver.Caret{Offset: p.Offset, Affinity: driver.Upstream * driver.Affinity(h)})
+	if !ok {
+		return selectionCaret{}, false
+	}
+	p0 := apple.CGPoint{X: float64(v.box.Origin.X + r.Origin.X), Y: float64(v.box.Origin.Y + r.Origin.Y)}
+	p1 := apple.CGPoint{X: p0.X, Y: p0.Y + float64(r.Size.Height)}
+	q0 := objc.Send[apple.CGPoint](s.area.native, selConvertPointFrom, p0, v.native)
+	q1 := objc.Send[apple.CGPoint](s.area.native, selConvertPointFrom, p1, v.native)
+	return newSelectionCaret(driverPoint(q0), driverPoint(q1))
 }
 
 // placeHandles puts the handles at the ends, or takes them away while
 // nothing is selected.
 func (s *selection) placeHandles() {
 	for h := range s.handles {
-		x, top, height, ok := s.caret(driver.SelectionHandle(h))
+		c, ok := s.caret(driver.SelectionHandle(h))
 		if !ok || s.model.IsEmpty() {
 			if s.handles[h] != 0 {
 				s.handles[h].Send(sel("removeFromSuperview"))
@@ -213,9 +319,14 @@ func (s *selection) placeHandles() {
 		}
 		knob := s.handles[h].Send(sel("subviews")).Send(sel("lastObject"))
 		bar := s.handles[h].Send(sel("subviews")).Send(sel("firstObject"))
+		height := c.length()
+		mid := c.mid()
 		// The handle's view reaches handleSlop around the bar; the start's
-		// knob sits on the bar's top, the end's under its bottom.
-		s.handles[h].Send(selSetFrame, apple.Rect(x-handleSlop, top-handleSlop, 2*handleSlop, height+2*handleSlop))
+		// knob sits on the bar's top, the end's under its bottom. Use bounds,
+		// center and layer rotation so handles stay aligned with rotated text.
+		s.handles[h].Send(sel("setBounds:"), apple.Rect(0, 0, 2*handleSlop, height+2*handleSlop))
+		s.handles[h].Send(sel("setCenter:"), cgPoint(mid))
+		apple.RotateLayer(s.handles[h].Send(selLayer), c.angle())
 		bar.Send(selSetFrame, apple.Rect(handleSlop-handleBar/2, handleSlop, handleBar, height))
 		knobY := handleSlop - handleKnob + 1.0
 		if h == int(driver.HandleEnd) {
@@ -281,18 +392,21 @@ func selectHandle(_ objc.ID, _ objc.SEL, r objc.ID) {
 	switch objc.Send[int](r, selState) {
 	case stateBegan:
 		h := driver.SelectionHandle(objc.Send[int](r.Send(selView), sel("tag")))
-		x, top, height, ok := sl.caret(h)
+		sl.list()
+		c, ok := sl.caret(h)
 		if !ok {
 			return
 		}
+		mid := c.mid()
 		sl.dragging = h
-		sl.grab = driver.Point{X: p.X - driver.Points(x), Y: p.Y - driver.Points(top+height/2)}
+		sl.grab = driver.Point{X: p.X - mid.X, Y: p.Y - mid.Y}
 		sl.hideMenu()
 		sl.updateLoupe(p)
 	case stateChanged:
 		sl.list()
 		s0, e0, _ := sl.model.Bounds()
-		if sl.model.MoveHandle(sl, sl.dragging, driver.Point{X: p.X - sl.grab.X, Y: p.Y - sl.grab.Y}) || !sl.sameApplied() {
+		target := driver.Point{X: p.X - sl.grab.X, Y: p.Y - sl.grab.Y}
+		if sl.model.MoveHandle(sl, sl.dragging, sl.layoutPoint(target)) || !sl.sameApplied() {
 			if s1, e1, ok := sl.model.Bounds(); ok {
 				swapped := sl.dragging == driver.HandleStart && s1 == e0 && e1 != e0 ||
 					sl.dragging == driver.HandleEnd && e1 == s0 && s1 != s0
@@ -334,13 +448,9 @@ func (s *selection) updateLoupe(p driver.Point) {
 	if s.area == nil {
 		return
 	}
-	x, top, height, ok := s.caret(s.dragging)
 	var caret driver.Bounds
-	if ok {
-		caret = driver.Bounds{
-			Origin: driver.Point{X: driver.Points(x - handleBar/2), Y: driver.Points(top)},
-			Size:   driver.Size{Width: handleBar, Height: driver.Points(height)},
-		}
+	if c, ok := s.caret(s.dragging); ok {
+		caret = c.loupeRect(handleBar)
 	}
 	s.area.surface.showLoupe(s.area, s.area.native, 0, p, caret)
 }
@@ -365,10 +475,12 @@ func (v *view) setSelected(start, end int) {
 }
 
 var (
-	selSelectAction = sel("nsgoSelect:")
-	selHandleAction = sel("nsgoHandle:")
-	selTapAction    = sel("nsgoSelectionTap:")
-	classSelector   objc.Class
+	selSelectAction     = sel("nsgoSelect:")
+	selHandleAction     = sel("nsgoHandle:")
+	selTapAction        = sel("nsgoSelectionTap:")
+	selConvertPointFrom = sel("convertPoint:fromView:")
+	selConvertRectFrom  = sel("convertRect:fromView:")
+	classSelector       objc.Class
 	// selector is the target and delegate of the areas' recognizers and
 	// the handles', and the delegate of their menus.
 	selector objc.ID
@@ -557,7 +669,7 @@ func selectLongPress(_ objc.ID, _ objc.SEL, r objc.ID) {
 		sl.hideMenu()
 		sl.list()
 		p := sl.point(r)
-		sl.model.SelectWordAt(sl, p)
+		sl.model.SelectWordAt(sl, sl.layoutPoint(p))
 		sl.show()
 		if !sl.model.IsEmpty() {
 			sl.dragging = sl.focusHandle()
@@ -569,7 +681,7 @@ func selectLongPress(_ objc.ID, _ objc.SEL, r objc.ID) {
 		if sl := s.selecting; sl != nil {
 			sl.list()
 			p := sl.point(r)
-			if sl.model.Drag(sl, p) || !sl.sameApplied() {
+			if sl.model.Drag(sl, sl.layoutPoint(p)) || !sl.sameApplied() {
 				sl.show()
 			}
 			if !sl.model.IsEmpty() {
@@ -613,11 +725,12 @@ func selectTap(_ objc.ID, _ objc.SEL, r objc.ID) {
 	}
 }
 
-// onSelection reports whether p, in the area, is on the highlight.
+// onSelection reports whether p, in the area's drawn coordinates, is on the highlight.
 func (s *selection) onSelection(p driver.Point) bool {
+	pt := cgPoint(p)
 	for _, r := range s.model.Ranges(s) {
-		v, f := s.texts[r.Text], s.frames[r.Text]
-		at := apple.CGPoint{X: float64(p.X - f.Origin.X + v.box.Origin.X), Y: float64(p.Y - f.Origin.Y + v.box.Origin.Y)}
+		v := s.texts[r.Text]
+		at := objc.Send[apple.CGPoint](v.native, selConvertPointFrom, pt, s.area.native)
 		for _, b := range v.rangeRects(r.Start, r.End) {
 			if at.X >= b.Origin.X && at.X <= b.Origin.X+b.Size.Width && at.Y >= b.Origin.Y && at.Y <= b.Origin.Y+b.Size.Height {
 				return true
@@ -627,20 +740,36 @@ func (s *selection) onSelection(p driver.Point) bool {
 	return false
 }
 
-// selectionRect returns the selection's extent in the area, from the
-// start's caret to the end's.
+// selectionRect returns the selection's extent as drawn in the area, covering
+// every selected text's highlight rects.
 func (s *selection) selectionRect() (apple.CGRect, bool) {
 	if s.model.IsEmpty() {
 		return apple.CGRect{}, false
 	}
-	x0, t0, h0, ok0 := s.caret(driver.HandleStart)
-	x1, t1, h1, ok1 := s.caret(driver.HandleEnd)
+	var rects []driver.Bounds
+	for _, r := range s.model.Ranges(s) {
+		if r.Text >= len(s.texts) {
+			continue
+		}
+		v := s.texts[r.Text]
+		for _, b := range v.rangeRects(r.Start, r.End) {
+			sr := objc.Send[apple.CGRect](s.area.native, selConvertRectFrom, b, v.native)
+			rects = append(rects, boundsFromRect(sr))
+		}
+	}
+	if u, ok := unionSelectionRects(rects); ok {
+		return apple.BoundsRect(u), true
+	}
+	c0, ok0 := s.caret(driver.HandleStart)
+	c1, ok1 := s.caret(driver.HandleEnd)
 	if !ok0 || !ok1 {
 		return apple.CGRect{}, false
 	}
-	left, top := min(x0, x1), min(t0, t1)
-	right, bottom := max(x0, x1), max(t0+h0, t1+h1)
-	return apple.Rect(left, top, right-left, bottom-top), true
+	u, ok := unionSelectionPoints(c0.top, c0.bottom, c1.top, c1.bottom)
+	if !ok {
+		return apple.CGRect{}, false
+	}
+	return apple.BoundsRect(u), true
 }
 
 // showMenu shows the edit menu over the selection: UIEditMenuInteraction
@@ -704,6 +833,8 @@ func (s *surface) refreshSelection() {
 	}
 	sl.list()
 	if !sl.model.TextsChanged(sl) && sl.sameApplied() {
+		sl.tell(sl.model.Extent(sl))
+		sl.placeHandles()
 		return
 	}
 	sl.show()

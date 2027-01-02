@@ -715,6 +715,9 @@ func scrollDidZoom(self objc.ID, _ objc.SEL, _ objc.ID) {
 	if v.hasEdges() {
 		v.followEdges()
 	}
+	if sl := v.surface.selecting; sl != nil && !sl.model.IsEmpty() && objc.Send[bool](v.native, selIsDescendant, sl.area.native) {
+		sl.placeHandles()
+	}
 	v.surface.revisit()
 	v.scrollEvent(driver.EventScroll)
 }
