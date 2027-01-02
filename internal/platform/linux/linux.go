@@ -561,6 +561,7 @@ type window struct {
 	// covered are the fields and stops modals covered while they had the keyboard focus, oldest first (focus.go).
 	covered      []*view
 	pinchTimeout uint32
+	keyWait      keyWait
 	alerts       []driver.AlertConfig
 	alerting     bool
 	alertingID   uint32
@@ -1205,6 +1206,7 @@ func (w *window) stop() {
 		w.closing.Store(true)
 	}
 	w.cancelPinchTimeout()
+	w.cancelKeyWait(nil)
 	w.stopCaretBlink()
 	w.closeText()
 	drainPangoWork(false)
@@ -1608,6 +1610,7 @@ func (w *window) shutdown(forced bool) {
 	w.devFrame.close()
 	w.closing.Store(true)
 	w.cancelPinchTimeout()
+	w.cancelKeyWait(nil)
 	w.stopCaretBlink()
 	if g := gpus.Load(); g != nil {
 		g.closeAll(w)
@@ -1755,6 +1758,7 @@ func (w *window) releaseSurface() {
 	w.clearValueDropController()
 	w.stopMemoryPressure()
 	w.cancelPinchTimeout()
+	w.cancelKeyWait(nil)
 	w.stopCaretBlink()
 	// The views still leaving are in w.layouts alone, and the tick that would bury them stopped with the surface.
 	for _, v := range w.layouts {
@@ -2469,10 +2473,9 @@ func (w *window) apply(b *driver.MountBatch) {
 		case driver.ItemInputValue:
 			w.setValue(v, it.Value, it.Count)
 		case driver.ItemSelection:
-			if !v.fs.Select(it.Selection, it.Count) {
+			if !w.setSelection(v, it.Selection, it.Count) {
 				continue
 			}
-			w.selectRange(v, it.Selection)
 			if selections == nil {
 				selections = make(map[*view]bool)
 			}

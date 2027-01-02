@@ -101,6 +101,7 @@ func TestReleaseSurfaceTeardownOwnedBackdropsPinchAndTasks(t *testing.T) {
 		backdropClock:        0x20,
 		backdropClockHandler: 88,
 		pinchTimeout:         33,
+		keyWait:              keyWait{src: 35},
 	}
 	bv := &view{id: 1, win: parent}
 	parent.backdrops = map[*view]uintptr{bv: 0x201}
@@ -163,11 +164,11 @@ func TestReleaseSurfaceTeardownOwnedBackdropsPinchAndTasks(t *testing.T) {
 	if child.win != 0 || !slices.Contains(destroyedWins, uintptr(0x3001)) {
 		t.Fatalf("owned child window not destroyed: win=%x destroyed=%x", child.win, destroyedWins)
 	}
-	if parent.pinchTimeout != 0 || child.pinchTimeout != 0 {
-		t.Fatalf("pinchTimeouts not cleared: parent=%d child=%d", parent.pinchTimeout, child.pinchTimeout)
+	if parent.pinchTimeout != 0 || child.pinchTimeout != 0 || parent.keyWait.src != 0 {
+		t.Fatalf("timeouts not cleared: parent=%d child=%d keyWait=%d", parent.pinchTimeout, child.pinchTimeout, parent.keyWait.src)
 	}
-	if !slices.Contains(removedSources, uint32(33)) || !slices.Contains(removedSources, uint32(34)) {
-		t.Fatalf("removedSources = %v, want 33 and 34", removedSources)
+	if !slices.Contains(removedSources, uint32(33)) || !slices.Contains(removedSources, uint32(34)) || !slices.Contains(removedSources, uint32(35)) {
+		t.Fatalf("removedSources = %v, want 33, 34 and 35", removedSources)
 	}
 	if parent.backdropClock != 0 || parent.backdropClockHandler != 0 || len(parent.backdrops) != 0 {
 		t.Fatalf("parent backdrops not cleared: clock=%x handler=%d len=%d", parent.backdropClock, parent.backdropClockHandler, len(parent.backdrops))
