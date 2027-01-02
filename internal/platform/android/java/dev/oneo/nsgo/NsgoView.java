@@ -9630,6 +9630,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 event(Protocol.EVENT_EDIT_ACTION, n.id, action, 0, 0, "");
             }
 
+            @Override public void textCommand(String command) {
+                event(Protocol.EVENT_TEXT_COMMAND, n.id, 0, 0, 0, command);
+            }
+
             @Override public void contextMenu(float x, float y, int edits) {
                 if (!n.has(Protocol.EVENT_CONTEXT_MENU)) return;
                 float[] page = pageOf(n.view, x, y);

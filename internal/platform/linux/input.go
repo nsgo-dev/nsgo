@@ -1113,6 +1113,10 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 	if w.menuBarKey(keyval, state, true, repeat) {
 		return 1
 	}
+	if w.focus != nil && w.focus.textView == 0 && shouldReportTextCommand(*w.focus.inputConfig(), w.focus.setting, composing) && gtkEntrySelectAllKey(keyval, state) {
+		w.engine.Dispatch(driver.Event{Kind: driver.EventTextCommand, ID: w.focus.id, Text: "selectAll:"})
+		return 1
+	}
 	if (keyval == gdkTab || keyval == gdkISOLeftTab) && state&(gdkControl|gdkAlt|gdkSuper|gdkMeta) == 0 && w.focusedWeb() == nil && w.tab(state&gdkShift != 0 || keyval == gdkISOLeftTab) {
 		return 1
 	}

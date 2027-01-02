@@ -1675,7 +1675,7 @@ func writeEditing(w *writer, in *driver.InputConfig, sendHighlight bool) {
 	w.byte(byte(in.Submit()))
 	w.byte(byte(in.ReturnKey))
 	w.byte(byte(in.AutoCapitalize))
-	w.flags(in.NoAutoCorrect, in.HideCaret, in.HideIndicator)
+	w.flags(in.NoAutoCorrect, in.HideCaret, in.HideIndicator, in.ReportTextCommands)
 	hint, ok := autofillHints[in.AutoComplete]
 	if !ok {
 		hint = "-"

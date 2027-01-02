@@ -2581,7 +2581,20 @@ func (w *window) fieldChar(unit uint16) {
 // fieldKey handles a key down for the focused field, reporting whether it
 // did; the modifiers are read from the keyboard's state.
 func (w *window) fieldKey(vk uintptr) bool {
-	return w.editKey(vk, keyDown(vkControl), keyDown(vkShift), keyDown(vkMenu))
+	return w.fieldKeyWith(vk, keyDown(vkControl), keyDown(vkShift), keyDown(vkMenu))
+}
+
+// fieldKeyWith handles a keyboard key down for the focused field with explicit
+// modifiers: inputs with ReportTextCommands dispatch standard Windows field
+// commands via EventTextCommand instead of mutating their own buffer.
+func (w *window) fieldKeyWith(vk uintptr, ctrl, shift, alt bool) bool {
+	if in := w.focusedField(); in != nil {
+		if cmd := resolveWindowsTextCommand(in.config, in.isComposing() || in.model.composition != nil, vk, ctrl, shift, alt); cmd != "" {
+			in.fs.Dispatch(driver.Event{Kind: driver.EventTextCommand, ID: in.fs.ID, Text: cmd})
+			return true
+		}
+	}
+	return w.editKey(vk, ctrl, shift, alt)
 }
 
 // editKey is fieldKey with the modifiers given: the menu's and the

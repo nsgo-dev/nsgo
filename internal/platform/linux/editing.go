@@ -110,7 +110,7 @@ var (
 	gtkStyleContextRemoveDisplay    func(uintptr, uintptr)
 
 	cbEntryInsert, cbEntryDelete, cbEntrySelection, cbPreedit                               uintptr
-	cbBackspace, cbBufferBegin, cbBufferEnd                                                 uintptr
+	cbBackspace, cbMoveCursor, cbDeleteFromCursor, cbSelectAll, cbBufferBegin, cbBufferEnd  uintptr
 	cbBufferChanged, cbBufferInsert, cbBufferDelete, cbBufferMark, cbAreaKey, cbInputScroll uintptr
 	editorProviders                                                                         atomic.Int64
 )
@@ -215,6 +215,9 @@ func init() {
 	cbBufferBegin = newCallback(bufferBeginCallback)
 	cbBufferEnd = newCallback(bufferEndCallback)
 	cbBackspace = newCallback(backspaceCallback)
+	cbMoveCursor = newCallback(moveCursorCallback)
+	cbDeleteFromCursor = newCallback(deleteFromCursorCallback)
+	cbSelectAll = newCallback(selectAllCallback)
 	cbAreaKey = newCallback(areaKeyCallback)
 	cbInputScroll = newCallback(inputScrollCallback)
 }
@@ -525,6 +528,9 @@ func (w *window) makeEditor(v *view, multiline bool) {
 		gSignalConnect(v.buffer, "begin-user-action", cbBufferBegin, w.handle)
 		gSignalConnect(v.buffer, "end-user-action", cbBufferEnd, w.handle)
 		gSignalConnect(v.textView, "backspace", cbBackspace, w.handle)
+		gSignalConnect(v.textView, "move-cursor", cbMoveCursor, w.handle)
+		gSignalConnect(v.textView, "delete-from-cursor", cbDeleteFromCursor, w.handle)
+		gSignalConnect(v.textView, "select-all", cbSelectAll, w.handle)
 		gSignalConnect(v.textView, "preedit-changed", cbPreedit, w.handle)
 		gSignalConnect(v.textView, "paste-clipboard", cbPasteClipboard, w.handle)
 		w.setupPrimaryPaste(v, v.textView)
@@ -567,6 +573,8 @@ func (w *window) makeEditor(v *view, multiline bool) {
 			gSignalConnect(text, "insert-text", cbEntryInsert, w.handle)
 			gSignalConnect(text, "delete-text", cbEntryDelete, w.handle)
 			gSignalConnect(text, "backspace", cbBackspace, w.handle)
+			gSignalConnect(text, "move-cursor", cbMoveCursor, w.handle)
+			gSignalConnect(text, "delete-from-cursor", cbDeleteFromCursor, w.handle)
 			gSignalConnect(text, "preedit-changed", cbPreedit, w.handle)
 			gSignalConnect(text, "paste-clipboard", cbPasteClipboard, w.handle)
 			w.setupPrimaryPaste(v, text)
@@ -1459,14 +1467,58 @@ func (w *window) endDeletion(v *view) {
 	}
 }
 
-// backspaceCallback reports a Backspace with nothing before the caret to delete, which an input of tags takes its last tag away by; one that deletes is reported as it does.
+// backspaceCallback reports deleteBackward: via EventTextCommand for inputs
+// with ReportTextCommands (stopping GTK's own deletion), or otherwise reports
+// a Backspace with nothing before the caret to delete, which an input of tags
+// takes its last tag away by; one that deletes is reported as it does.
 func backspaceCallback(editor uintptr, data uintptr) {
 	w, v := editorOf(editor, data)
-	if v == nil || v.setting || v.inputConfig().Readonly || v.inputConfig().Disabled {
+	if v == nil || v.setting || v.inputConfig().Disabled {
+		return
+	}
+	if shouldReportTextCommand(*v.inputConfig(), v.setting, v.preedit.Active()) {
+		gSignalStopEmissionByName(editor, cstr("backspace"))
+		w.engine.Dispatch(driver.Event{Kind: driver.EventTextCommand, ID: v.id, Text: "deleteBackward:"})
+		return
+	}
+	if v.inputConfig().Readonly {
 		return
 	}
 	if _, end := w.selection(v); end == 0 {
 		v.fs.Key("Backspace")
+	}
+}
+
+func moveCursorCallback(editor uintptr, step, count, extend int32, data uintptr) {
+	w, v := editorOf(editor, data)
+	if v == nil || !shouldReportTextCommand(*v.inputConfig(), v.setting, v.preedit.Active()) {
+		return
+	}
+	if cmd := gtkMoveCursorCommand(step, count, extend); cmd != "" {
+		gSignalStopEmissionByName(editor, cstr("move-cursor"))
+		w.engine.Dispatch(driver.Event{Kind: driver.EventTextCommand, ID: v.id, Text: cmd})
+	}
+}
+
+func deleteFromCursorCallback(editor uintptr, kind, count int32, data uintptr) {
+	w, v := editorOf(editor, data)
+	if v == nil || !shouldReportTextCommand(*v.inputConfig(), v.setting, v.preedit.Active()) {
+		return
+	}
+	if cmd := gtkDeleteFromCursorCommand(kind, count); cmd != "" {
+		gSignalStopEmissionByName(editor, cstr("delete-from-cursor"))
+		w.engine.Dispatch(driver.Event{Kind: driver.EventTextCommand, ID: v.id, Text: cmd})
+	}
+}
+
+func selectAllCallback(editor uintptr, selectAll int32, data uintptr) {
+	w, v := editorOf(editor, data)
+	if v == nil || !shouldReportTextCommand(*v.inputConfig(), v.setting, v.preedit.Active()) {
+		return
+	}
+	if cmd := gtkSelectAllCommand(selectAll); cmd != "" {
+		gSignalStopEmissionByName(editor, cstr("select-all"))
+		w.engine.Dispatch(driver.Event{Kind: driver.EventTextCommand, ID: v.id, Text: cmd})
 	}
 }
 

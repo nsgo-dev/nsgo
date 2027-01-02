@@ -854,7 +854,7 @@ func (t *testSurface) deliverKeyDown(vk, lParam uintptr, state *[256]byte, ctrl,
 	if w.alert != nil && w.scanner == nil {
 		w.alertKey(vk, ctrl, shift, alt)
 	} else {
-		if w.focusedField() != nil && w.editKey(vk, ctrl, shift, alt) {
+		if w.focusedField() != nil && w.fieldKeyWith(vk, ctrl, shift, alt) {
 			return
 		}
 		message := uintptr(wmKeyDown)

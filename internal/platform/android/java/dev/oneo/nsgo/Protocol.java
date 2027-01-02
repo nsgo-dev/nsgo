@@ -1232,6 +1232,7 @@ final class Protocol {
     static final int EVENT_SAVE_PREFLIGHT = 116;
     static final int EVENT_SHARED = 119;
     static final int EVENT_EDIT_ACTION = 123;
+    static final int EVENT_TEXT_COMMAND = 128;
     static final int EVENT_SELECTION_ACTION = 129;
     static final int EVENT_SCREEN_SEARCH = 139;
     static final int EVENT_BACK_PROGRESS = 145;

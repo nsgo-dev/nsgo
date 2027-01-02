@@ -877,6 +877,13 @@ func TestWriteEditingEncodesPadding(t *testing.T) {
 	if len(legacy.buf) != len(w.buf)-4 {
 		t.Fatalf("a runtime without featSelectionHighlight got %d bytes, want %d", len(legacy.buf), len(w.buf)-4)
 	}
+	in.ReportTextCommands = true
+	var withCmds writer
+	writeEditing(&withCmds, in, true)
+	// Offset 8 is the editing flags byte (1 byte multiline + 4 bytes maxLength + 3 bytes submit/return/cap).
+	if got := withCmds.buf[8]; got != 1|(1<<3) {
+		t.Fatalf("editing flags with ReportTextCommands = %#x, want %#x", got, 1|(1<<3))
+	}
 }
 
 // TestWriteScrollConfigEncodesEdges checks the end of the bundled reader's configuration and the extended fields read by a current runtime.
