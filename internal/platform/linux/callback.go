@@ -128,6 +128,7 @@ var (
 	cbFloatingDrag          uintptr
 	cbTick                  uintptr
 	cbTickWatch             uintptr
+	cbPacedTick             uintptr
 	cbDeadline              uintptr
 	cbYield                 uintptr
 	cbRevealLayout          uintptr
@@ -232,6 +233,7 @@ func init() {
 	cbFloatingDrag = newCallback(floatingDragCallback)
 	cbTick = newCallback(tickCallback)
 	cbTickWatch = newCallback(tickWatchCallback)
+	cbPacedTick = newCallback(pacedTickCallback)
 	cbDeadline = newCallback(deadlineCallback)
 	cbYield = newCallback(yieldCallback)
 	cbRevealLayout = newCallback(revealLayoutCallback)

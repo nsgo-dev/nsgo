@@ -4,6 +4,7 @@ package web
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"syscall/js"
@@ -12,6 +13,14 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/webstyle"
+)
+
+type clockMode uint8
+
+const (
+	clockStopped clockMode = iota
+	clockDisplay
+	clockPaced
 )
 
 // The animation graph runs in Go on the page's main thread, stepped by
@@ -24,6 +33,8 @@ func (s *surface) startTicking() {
 	if s.closed {
 		return
 	}
+	s.stopPaced()
+	s.stopDeadline()
 	// Something needs the frame now, so the one pending runs the whole tick even when only the monitor asked for it.
 	s.perfOnly = false
 	if s.ticking {
@@ -50,6 +61,110 @@ func (s *surface) stopTicking() {
 	s.frameID = js.Undefined()
 	s.ticking = false
 	s.perfOnly = false
+}
+
+func (s *surface) stopPaced() {
+	if s.pacedID.Truthy() && js.Global().Get("clearTimeout").Type() == js.TypeFunction {
+		js.Global().Call("clearTimeout", s.pacedID)
+	}
+	s.pacedID = js.Undefined()
+	s.pacedAt = 0
+}
+
+func (s *surface) refreshRate() float64 {
+	if s.watch.refreshRate > 0 {
+		return s.watch.refreshRate
+	}
+	return 60.0
+}
+
+// clockDemand returns whether the surface needs requestAnimationFrame, a
+// one-shot paced timer for capped animations only, or no animation clock.
+func (s *surface) clockDemand(now time.Duration) (clockMode, time.Duration) {
+	if s.closed {
+		return clockStopped, 0
+	}
+	if len(s.transitions) > 0 || len(s.layoutMotions) > 0 || s.frameWanted ||
+		s.geometryAnimating() || len(s.shading) > 0 || s.canvasRecoveryPending || s.hasStaleEffects() {
+		return clockDisplay, 0
+	}
+	if s.animator == nil || !s.animatorWantsFrames() {
+		return clockStopped, 0
+	}
+	if s.perf != nil {
+		return clockDisplay, 0
+	}
+	rate := s.animator.FrameRate()
+	if !(rate > 0) || math.IsInf(rate, 0) || rate >= s.refreshRate() {
+		return clockDisplay, 0
+	}
+	rem, ok := s.animator.NextStep(now)
+	if !ok {
+		return clockDisplay, 0
+	}
+	return clockPaced, rem
+}
+
+func (s *surface) schedulePaced(now, delay time.Duration) {
+	if delay < 0 {
+		delay = 0
+	}
+	const maxPacedDelay = 24 * time.Hour
+	if delay > maxPacedDelay {
+		delay = maxPacedDelay
+	}
+	at := now + delay
+	if s.pacedID.Truthy() && at >= s.pacedAt && at-s.pacedAt < 2*time.Millisecond {
+		return
+	}
+	s.stopPaced()
+	if s.pacedFn.IsUndefined() {
+		s.pacedFn = js.FuncOf(func(js.Value, []js.Value) any {
+			s.pacedID = js.Undefined()
+			s.pacedAt = 0
+			s.tickPaced()
+			return nil
+		})
+	}
+	ms := 0
+	if delay > 0 {
+		ms = max(int((delay+time.Millisecond-1)/time.Millisecond), 1)
+	}
+	s.pacedAt = at
+	s.pacedID = js.Global().Call("setTimeout", s.pacedFn, ms)
+}
+
+func (s *surface) syncClock() {
+	if s.closed {
+		s.stopTicking()
+		s.stopPaced()
+		s.stopDeadline()
+		return
+	}
+	now := s.clock()
+	mode, delay := s.clockDemand(now)
+	switch mode {
+	case clockDisplay:
+		s.startTicking()
+	case clockPaced:
+		if s.ticking {
+			s.stopTicking()
+		}
+		s.stopDeadline()
+		s.schedulePaced(now, delay)
+	default:
+		s.stopPaced()
+		s.syncDeadline()
+		if s.perf != nil {
+			if s.ticking {
+				s.perfOnly = true
+			} else {
+				s.perfFrame()
+			}
+		} else if s.ticking {
+			s.stopTicking()
+		}
+	}
 }
 
 // perfFrame asks for the next animation frame for the performance monitor alone, when nothing else wants one: it closes the monitor's frame and does none of the tick's work, so the monitor does not add work to the frames it measures.
@@ -95,7 +210,7 @@ func (s *surface) stopDeadline() {
 }
 
 func (s *surface) syncDeadline() {
-	if s.closed || s.ticking || !s.animator.Running() || s.animatorWantsFrames() {
+	if s.closed || s.ticking || s.pacedID.Truthy() || !s.animator.Running() || s.animatorWantsFrames() {
 		s.stopDeadline()
 		return
 	}
@@ -120,10 +235,7 @@ func (s *surface) syncDeadline() {
 				s.animator.Step(s.clock())
 				s.applyAnimated()
 			}
-			if s.animatorWantsFrames() {
-				s.startTicking()
-			}
-			s.syncDeadline()
+			s.syncClock()
 			return nil
 		})
 	}
@@ -148,6 +260,21 @@ func (s *surface) tick(stamp time.Duration) {
 			return
 		}
 	}
+	s.stepTick(stamp, true)
+}
+
+func (s *surface) tickPaced() {
+	if s.closed || s.ticking {
+		return
+	}
+	if s.frameWanted {
+		s.startTicking()
+		return
+	}
+	s.stepTick(s.clock(), false)
+}
+
+func (s *surface) stepTick(stamp time.Duration, displayFrame bool) {
 	defer s.reportGeometry()
 	if s.closed {
 		return
@@ -158,12 +285,16 @@ func (s *surface) tick(stamp time.Duration) {
 		workStart = time.Now()
 		dirty = s.animatorWantsFrames() || len(s.transitions) > 0 || len(s.layoutMotions) > 0 || len(s.shading) > 0 || s.hasStaleEffects()
 	}
-	s.animator.StepFrame(stamp)
+	if displayFrame {
+		s.animator.StepFrame(stamp)
+	} else {
+		s.animator.Step(stamp)
+	}
 	if s.applyAnimatedAt(stamp) {
 		dirty = true
 	}
-	s.stepTransitions(stamp, true)
-	s.stepLayoutMotions(stamp, true)
+	s.stepTransitions(stamp, displayFrame)
+	s.stepLayoutMotions(stamp, displayFrame)
 	if s.animatorWantsFrames() || len(s.transitions) > 0 || len(s.layoutMotions) > 0 {
 		if sh := shaders.Load(); sh != nil {
 			sh.staleEffects(s)
@@ -184,7 +315,7 @@ func (s *surface) tick(stamp time.Duration) {
 		}
 		sh.drawShaders(s)
 	}
-	if s.frameWanted {
+	if displayFrame && s.frameWanted {
 		s.frameWanted = false
 		if s.engine != nil {
 			// The animation frame's timestamp is when the frame began, on performance.now's clock.
@@ -195,12 +326,7 @@ func (s *surface) tick(stamp time.Duration) {
 		s.perf.RecordWork(time.Since(workStart), dirty)
 		s.vsync(stamp)
 	}
-	if s.animating() {
-		s.startTicking()
-	} else {
-		s.syncDeadline()
-		s.perfFrame()
-	}
+	s.syncClock()
 }
 
 func (s *surface) clock() time.Duration { return time.Duration(now() * float64(time.Millisecond)) }

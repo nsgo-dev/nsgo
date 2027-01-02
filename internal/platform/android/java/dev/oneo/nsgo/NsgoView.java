@@ -592,6 +592,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private final Runnable animatorDeadline = this::onAnimatorDeadline;
     private boolean animatorDeadlineOn;
     private long animatorDeadlineAt;
+    /** Steps capped-only animations on a paced timer so Choreographer stays parked between steps. */
+    private final Runnable animatorPaced = this::onAnimatorPaced;
+    private boolean animatorPacedOn;
+    private long animatorPacedAt;
     private boolean batchWasSuppressed, batchPreStepped;
     private boolean measuring;
     private long perfWork;
@@ -2057,6 +2061,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         // Overlays are the system's windows, not the activity's: nothing else removes them as the process ends, and they would stay above every app, frozen, with the service's notification.
         if (overlays != null) overlays.closeAll();
         stopTicking();
+        stopAnimatorPaced();
         stopAnimatorDeadline();
         closeSharedBackdrops();
         releaseAllBackdrops();
@@ -2093,6 +2098,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     private void destroyNodes() {
         stopTicking();
+        stopAnimatorPaced();
         stopAnimatorDeadline();
         closeSharedBackdrops();
         releaseAllBackdrops();
@@ -5543,12 +5549,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
         applyAnimated();
         setKeepScreenOn((primary != null || attached) && !displayHolds.isEmpty());
-        if (animatorWantsFrames()) {
-            startTicking();
-        } else if (ticking && !frameWanted && moving.isEmpty() && ghosts.isEmpty() && !measuring) {
-            stopTicking();
-        }
-        syncAnimatorDeadline();
+        updateClock();
         magnifier.prune();
         // The selection keeps to its texts, and goes with its area.
         if (selection != null) post(this::refreshSelection);
@@ -6953,6 +6954,15 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         return lastFrameSent == 0 || vsync - lastFrameSent >= requestedFramePeriod - allowance;
     }
 
+    private double displayRefreshRate() {
+        Display display = getDisplay();
+        if (display != null) {
+            float hz = display.getRefreshRate();
+            if (hz > 0 && !Float.isNaN(hz) && !Float.isInfinite(hz)) return hz;
+        }
+        return 60.0;
+    }
+
     private boolean nodeVisible(int id) {
         if (!windowShows || !isVisibleInWindow()) return false;
         Node n = nodes.get(id);
@@ -6985,8 +6995,19 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         ui.removeCallbacks(animatorDeadline);
     }
 
+    private void stopAnimatorPaced() {
+        if (!animatorPacedOn) return;
+        animatorPacedOn = false;
+        animatorPacedAt = 0;
+        ui.removeCallbacks(animatorPaced);
+    }
+
+    private boolean wantsDisplayClock() {
+        return frameWanted || !moving.isEmpty() || !ghosts.isEmpty() || measuring;
+    }
+
     private void syncAnimatorDeadline() {
-        if (ticking || !animator.running() || animatorWantsFrames()) {
+        if (ticking || animatorPacedOn || !animator.running() || animatorWantsFrames()) {
             stopAnimatorDeadline();
             return;
         }
@@ -7013,26 +7034,79 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             animator.step(System.nanoTime());
             applyAnimated();
         }
-        if (animatorWantsFrames()) {
+        updateClock();
+    }
+
+    private void onAnimatorPaced() {
+        animatorPacedOn = false;
+        animatorPacedAt = 0;
+        if (wantsDisplayClock()) {
             startTicking();
+            return;
         }
-        syncAnimatorDeadline();
+        if (isAttachedToWindow() && getWindowVisibility() != View.VISIBLE) {
+            syncAnimatorDeadline();
+            return;
+        }
+        if (animator.running()) {
+            animator.step(System.nanoTime());
+            applyAnimated();
+        }
+        updateClock();
+    }
+
+    private void updateClock() {
+        if (wantsDisplayClock()) {
+            startTicking();
+            return;
+        }
+        if (!animatorWantsFrames()) {
+            stopTicking();
+            stopAnimatorPaced();
+            syncAnimatorDeadline();
+            return;
+        }
+        if (isAttachedToWindow() && getWindowVisibility() != View.VISIBLE) {
+            stopTicking();
+            stopAnimatorPaced();
+            syncAnimatorDeadline();
+            return;
+        }
+        double rate = animator.frameRate();
+        if (!(rate > 0) || Double.isInfinite(rate) || rate >= displayRefreshRate()) {
+            startTicking();
+            return;
+        }
+        stopTicking();
+        stopAnimatorDeadline();
+        long now = System.nanoTime();
+        long rem = animator.nextStep(now);
+        if (rem < 0) {
+            startTicking();
+            return;
+        }
+        long maxDelay = 24L * 3600L * 1_000_000_000L;
+        if (rem > maxDelay) rem = maxDelay;
+        long at = now + rem;
+        if (animatorPacedOn && at >= animatorPacedAt && at - animatorPacedAt < 2_000_000L) {
+            return;
+        }
+        stopAnimatorPaced();
+        long delayMs = rem <= 0 ? 0L : Math.max((rem + 999_999L) / 1_000_000L, 1L);
+        animatorPacedOn = true;
+        animatorPacedAt = at;
+        ui.postDelayed(animatorPaced, delayMs);
     }
 
     private void visibilityChanged() {
         boolean wasSuppressed = animator.running() && !animatorWantsFrames();
         animator.invalidateVisibility();
-        if (animatorWantsFrames()) {
-            if (wasSuppressed) {
-                animator.step(System.nanoTime());
-                animator.markBoundDirty();
-                applyAnimated();
-            }
-            startTicking();
-        } else if (ticking && !frameWanted && moving.isEmpty() && ghosts.isEmpty() && !measuring) {
-            stopTicking();
+        if (animatorWantsFrames() && wasSuppressed) {
+            animator.step(System.nanoTime());
+            animator.markBoundDirty();
+            applyAnimated();
         }
-        syncAnimatorDeadline();
+        updateClock();
     }
 
     private void startTicking() {
@@ -7040,9 +7114,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         // A window out of sight shows no frame: its animations take no frames until it shows again (onWindowVisibilityChanged), those that end on their own ending at their deadline, and a frame the app waits for goes to a window of the app that shows, as the engine, which does not know which of Android's surfaces show, takes it from any of them.
         if (isAttachedToWindow() && getWindowVisibility() != View.VISIBLE) {
             if (frameWanted) handFrame();
+            stopAnimatorPaced();
             syncAnimatorDeadline();
             return;
         }
+        stopAnimatorPaced();
         stopAnimatorDeadline();
         ticking = true;
         Choreographer.getInstance().postFrameCallback(tick);
@@ -7148,13 +7224,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         more |= !ghosts.isEmpty();
         if (measuring && isAttachedToWindow() && getWindowVisibility() == View.VISIBLE) {
             sampleFrame(now, begin, changed);
-            more = true;
         }
-        if (more || frameWanted) {
-            startTicking();
-        } else {
-            syncAnimatorDeadline();
-        }
+        updateClock();
     }
 
     /** Whether Go ends inserts, deletes and matches with the transition they animate on. */
@@ -12340,8 +12411,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 if (kind == Protocol.EVENT_SCROLL_END) {
                     // At rest: the values that snap as a scroll ends settle.
                     animator.settle(n.id);
-                    if (animatorWantsFrames()) startTicking();
-                    syncAnimatorDeadline();
+                    updateClock();
                 }
                 if (n.has(kind)) event(kind, n.id, n.applied, x, y, "", 0, 0, 0, 0, 0, 0, zoom, null);
             }

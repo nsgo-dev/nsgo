@@ -291,6 +291,9 @@ type surface struct {
 	layoutMotions  map[*view]bool
 	frame          js.Func // the animation frame callback
 	frameID        js.Value
+	pacedFn        js.Func
+	pacedID        js.Value
+	pacedAt        time.Duration
 	deadlineFn     js.Func
 	deadlineID     js.Value
 	deadlineAt     time.Duration
@@ -2947,10 +2950,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 	if g := gpus.Load(); g != nil {
 		g.initPending(s)
 	}
-	if s.animatorWantsFrames() || len(s.shading) > 0 || len(s.transitions) > 0 {
-		s.startTicking()
-	}
-	s.syncDeadline()
+	s.syncClock()
 }
 
 // RequestFrame implements engine.Platform: the app waits for the next
@@ -4277,6 +4277,11 @@ func (s *surface) closeResources() {
 	if !s.frame.IsUndefined() {
 		s.frame.Release()
 		s.frame = js.Func{}
+	}
+	s.stopPaced()
+	if !s.pacedFn.IsUndefined() {
+		s.pacedFn.Release()
+		s.pacedFn = js.Func{}
 	}
 	s.stopDeadline()
 	if !s.deadlineFn.IsUndefined() {

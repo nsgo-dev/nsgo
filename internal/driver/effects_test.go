@@ -670,3 +670,38 @@ func TestKeyframePacerCadenceAndFiniteSettle(t *testing.T) {
 		t.Fatalf("AtElapsed(50ms) = (%+v, %v), want TranslateX=0.5 running=true", k, running)
 	}
 }
+
+func TestKeyframePacerNextStep(t *testing.T) {
+	steps := CustomKeyframes(
+		KeyframeStep{Offset: 0, Opacity: Alpha(1)},
+		KeyframeStep{Offset: 1, Opacity: Alpha(0.2)},
+	)
+	a := KeyframeAnimation{
+		Keyframes:  steps,
+		Delay:      50 * time.Millisecond,
+		Duration:   250 * time.Millisecond,
+		Iterations: 1,
+		FrameRate:  10, // 100 ms period, total 300 ms
+	}
+	var p KeyframePacer
+	p.Reset()
+	if got := p.NextStep(a, 0); got != 0 {
+		t.Fatalf("before first Step: NextStep = %v, want 0", got)
+	}
+	p.Step(a, 10*time.Millisecond)
+	if got := p.NextStep(a, 10*time.Millisecond); got != 40*time.Millisecond {
+		t.Fatalf("during delay: NextStep = %v, want 40ms", got)
+	}
+	p.Step(a, 50*time.Millisecond)
+	if got := p.NextStep(a, 50*time.Millisecond); got != 100*time.Millisecond {
+		t.Fatalf("period 0: NextStep = %v, want 100ms", got)
+	}
+	p.Step(a, 150*time.Millisecond)
+	if got := p.NextStep(a, 150*time.Millisecond); got != 100*time.Millisecond {
+		t.Fatalf("period 1: NextStep = %v, want 100ms", got)
+	}
+	p.Step(a, 250*time.Millisecond)
+	if got := p.NextStep(a, 250*time.Millisecond); got != 50*time.Millisecond {
+		t.Fatalf("clamped to finite end: NextStep = %v, want 50ms", got)
+	}
+}

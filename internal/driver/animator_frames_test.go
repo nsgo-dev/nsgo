@@ -323,3 +323,67 @@ func TestStepFrameStallProtectionForValuesLayoutAndTransitions(t *testing.T) {
 		t.Fatalf("StyleSettleTime = %v, want 450ms", got)
 	}
 }
+
+func TestAnimatorNextStep(t *testing.T) {
+	a := NewAnimator(func(Event) {})
+	if _, ok := a.NextStep(0); ok {
+		t.Fatal("idle NextStep = ok, want false")
+	}
+
+	a.Apply([]AnimationOp{
+		{Kind: AnimCreateValue, Node: 1, Value: 0},
+		{Kind: AnimCreateValue, Node: 2, Value: 0},
+		{Kind: AnimStart, ID: 1, Endless: true, Animation: &Animation{
+			Kind: AnimationTiming, Value: 1, To: 1,
+			Timing: TimingConfig{Duration: time.Second}, FrameRate: 10,
+		}},
+	})
+	// Unmoved capped run is due immediately.
+	if rem, ok := a.NextStep(0); !ok || rem != 0 {
+		t.Fatalf("unmoved capped NextStep = (%v, %v), want (0, true)", rem, ok)
+	}
+	a.Step(10 * time.Millisecond)
+	if rem, ok := a.NextStep(10 * time.Millisecond); !ok || rem != 100*time.Millisecond {
+		t.Fatalf("after first step NextStep = (%v, %v), want (100ms, true)", rem, ok)
+	}
+	if rem, ok := a.NextStep(40 * time.Millisecond); !ok || rem != 70*time.Millisecond {
+		t.Fatalf("mid-period NextStep = (%v, %v), want (70ms, true)", rem, ok)
+	}
+	// Early wakeup before frameSlack keeps remaining time small instead of skipping a full period.
+	a.Step(105 * time.Millisecond)
+	if rem, ok := a.NextStep(105 * time.Millisecond); !ok || rem != 5*time.Millisecond {
+		t.Fatalf("early-step NextStep = (%v, %v), want (5ms, true)", rem, ok)
+	}
+
+	// Adding a second capped run requests an immediate tick for its first step, then takes the minimum remaining.
+	a.Apply([]AnimationOp{
+		{Kind: AnimStart, ID: 2, Endless: true, Animation: &Animation{
+			Kind: AnimationTiming, Value: 2, To: 1,
+			Timing: TimingConfig{Duration: time.Second}, FrameRate: 20,
+		}},
+	})
+	if rem, ok := a.NextStep(105 * time.Millisecond); !ok || rem != 0 {
+		t.Fatalf("with new capped run NextStep = (%v, %v), want (0, true)", rem, ok)
+	}
+	a.Step(110 * time.Millisecond) // both run 1 (due at 110ms) and run 2 (unmoved) step
+	if rem, ok := a.NextStep(110 * time.Millisecond); !ok || rem != 50*time.Millisecond {
+		t.Fatalf("two capped runs NextStep = (%v, %v), want (50ms, true)", rem, ok)
+	}
+
+	// Adding an uncapped run drops pacing immediately.
+	a.Apply([]AnimationOp{
+		{Kind: AnimCreateValue, Node: 3, Value: 0},
+		{Kind: AnimStart, ID: 3, Animation: &Animation{
+			Kind: AnimationTiming, Value: 3, To: 1,
+			Timing: TimingConfig{Duration: 200 * time.Millisecond},
+		}},
+	})
+	if _, ok := a.NextStep(110 * time.Millisecond); ok {
+		t.Fatal("with uncapped run NextStep = ok, want false")
+	}
+	// Stopping the uncapped run restores capped pacing.
+	a.Apply([]AnimationOp{{Kind: AnimStop, ID: 3}})
+	if rem, ok := a.NextStep(120 * time.Millisecond); !ok || rem != 40*time.Millisecond {
+		t.Fatalf("after stopping uncapped NextStep = (%v, %v), want (40ms, true)", rem, ok)
+	}
+}
