@@ -1340,7 +1340,7 @@ type GPUPipelineArtifacts struct {
 	WGSLFragmentSource            string                     `json:"wgsl_fragment_source,omitempty"`
 }
 
-// GPUPipelineBlobCache persists opaque backend-native compiled pipeline blobs (such as Metal binary archives, D3D11 DXBC bytecode, or OpenGL program binaries) keyed by cache token and backend name. gpu.PipelineCache implements this interface.
+// GPUPipelineBlobCache persists opaque backend-native compiled pipeline blobs (such as Metal binary archives, D3D11 DXBC bytecode, or OpenGL program binaries) keyed by cache token and backend name. gpu.PipelineCache implements this interface. Backends call it from several goroutines at once.
 type GPUPipelineBlobCache interface {
 	GetBackendBlob(key, backend string) ([]byte, bool)
 	PutBackendBlob(key, backend string, data []byte) error
