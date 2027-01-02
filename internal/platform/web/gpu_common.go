@@ -8,6 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/webgl"
+	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/wgsl"
 )
 
@@ -58,6 +59,7 @@ const (
 
 	webgpuStageVertex   uint32 = 0x1
 	webgpuStageFragment uint32 = 0x2
+	webgpuStageCompute  uint32 = 0x4
 
 	webgpuMapRead uint32 = 0x0001
 )
@@ -132,6 +134,9 @@ func webgpuTextureUsage(u driver.GPUTextureUsage, sampleCount int, isDepth bool)
 	}
 	if u&driver.GPUTextureCopyDst != 0 {
 		out |= webgpuTexCopyDst
+	}
+	if u&driver.GPUTextureStorage != 0 && sampleCount <= 1 && !isDepth {
+		out |= webgpuTexStorageBinding
 	}
 	if sampleCount <= 1 && !isDepth {
 		// Allow WriteTexture and ReadTexture on single-sample color textures.
@@ -487,10 +492,279 @@ func webgpuVisibility(v driver.GPUShaderStageFlags) uint32 {
 	if v&driver.GPUStageFragment != 0 {
 		out |= webgpuStageFragment
 	}
+	if v&driver.GPUStageCompute != 0 {
+		out |= webgpuStageCompute
+	}
 	if out == 0 {
-		out = webgpuStageVertex | webgpuStageFragment
+		out = webgpuStageVertex | webgpuStageFragment | webgpuStageCompute
 	}
 	return out
+}
+
+// webgpuEntryVisibility clamps stage visibility for writable storage bindings, which WebGPU forbids in the vertex stage.
+func webgpuEntryVisibility(v driver.GPUShaderStageFlags, typ driver.GPUBindingType, storageAccess shaderir.StorageAccess) uint32 {
+	out := webgpuVisibility(v)
+	if typ == driver.GPUBindingStorage || (typ == driver.GPUBindingStorageTexture && storageAccess != shaderir.StorageAccessRead) {
+		out &^= webgpuStageVertex
+		if out == 0 {
+			out = webgpuStageFragment | webgpuStageCompute
+		}
+	}
+	return out
+}
+
+func webgpuStorageTextureAccess(a shaderir.StorageAccess) string {
+	switch a {
+	case shaderir.StorageAccessRead:
+		return "read-only"
+	case shaderir.StorageAccessReadWrite:
+		return "read-write"
+	default:
+		return "write-only"
+	}
+}
+
+// clampWebGPULimits fills zero WebGPU limit fields (including compute and storage limits) with conservative defaults.
+func clampWebGPULimits(l driver.GPULimits) driver.GPULimits {
+	l = webgl.ClampLimits(l)
+	def := driver.DefaultGPULimits()
+	if l.MaxStorageBufferBindingSize == 0 {
+		l.MaxStorageBufferBindingSize = def.MaxStorageBufferBindingSize
+	}
+	if l.MaxComputeWorkgroupSizeX == 0 {
+		l.MaxComputeWorkgroupSizeX = def.MaxComputeWorkgroupSizeX
+	}
+	if l.MaxComputeWorkgroupSizeY == 0 {
+		l.MaxComputeWorkgroupSizeY = def.MaxComputeWorkgroupSizeY
+	}
+	if l.MaxComputeWorkgroupSizeZ == 0 {
+		l.MaxComputeWorkgroupSizeZ = def.MaxComputeWorkgroupSizeZ
+	}
+	if l.MaxComputeInvocationsPerGroup == 0 {
+		l.MaxComputeInvocationsPerGroup = def.MaxComputeInvocationsPerGroup
+	}
+	if l.MaxComputeWorkgroupsPerDim == 0 {
+		l.MaxComputeWorkgroupsPerDim = def.MaxComputeWorkgroupsPerDim
+	}
+	if l.MaxTextureArrayLayers == 0 {
+		l.MaxTextureArrayLayers = def.MaxTextureArrayLayers
+	}
+	return l
+}
+
+// webgpuBufferReadbackRange aligns a buffer readback [offset, offset+size) to the 4-byte copyBufferToBuffer alignment required by WebGPU and returns the aligned copy offset, aligned copy size, and leading byte skip.
+func webgpuBufferReadbackRange(offset, size uint64) (alignedOffset, alignedSize, skip uint64) {
+	alignedOffset = offset &^ 3
+	end := alignUp(offset+size, 4)
+	alignedSize = end - alignedOffset
+	skip = offset - alignedOffset
+	return alignedOffset, alignedSize, skip
+}
+
+// webgpuBindGroupLayoutHasStorageTexture reports whether desc declares any storage texture entry, which must be specialized per pipeline from shader IR format, access, and dimension metadata.
+func webgpuBindGroupLayoutHasStorageTexture(desc driver.GPUBindGroupLayoutDesc) bool {
+	for _, e := range desc.Entries {
+		if e.Type == driver.GPUBindingStorageTexture {
+			return true
+		}
+	}
+	return false
+}
+
+// webgpuShaderBindingInfo indexes shader-derived texture, sampler, and storage-texture metadata across pipeline stages for bind group layout specialization.
+type webgpuShaderBindingInfo struct {
+	texTypes             map[[2]uint32]shaderir.BasicType
+	sampled              map[[2]uint32]bool
+	nonFilteringSamplers map[[2]uint32]bool
+	storageTextures      map[[2]uint32]shaderir.Binding
+}
+
+func collectWebGPUShaderBindingInfo(programs ...*shaderir.Program) webgpuShaderBindingInfo {
+	info := webgpuShaderBindingInfo{
+		texTypes:             map[[2]uint32]shaderir.BasicType{},
+		sampled:              map[[2]uint32]bool{},
+		nonFilteringSamplers: map[[2]uint32]bool{},
+		storageTextures:      map[[2]uint32]shaderir.Binding{},
+	}
+	for _, ir := range programs {
+		if ir == nil {
+			continue
+		}
+		throughSampler := ir.SampledTextures()
+		depthSamplers := ir.DepthSamplers()
+		for i, bd := range ir.Bindings {
+			at := [2]uint32{bd.Group, bd.Binding}
+			switch bd.Kind {
+			case shaderir.BindingTexture:
+				if throughSampler[i] {
+					info.sampled[at] = true
+				}
+				info.texTypes[at] = bd.Type.Main
+			case shaderir.BindingSampler:
+				if depthSamplers[i] {
+					info.nonFilteringSamplers[at] = true
+				}
+			case shaderir.BindingStorageTexture:
+				info.storageTextures[at] = bd
+			}
+		}
+	}
+	return info
+}
+
+// webgpuDefaultBindGroupLayoutEntries builds GPUBindGroupLayoutEntry maps for a layout with no storage textures.
+func webgpuDefaultBindGroupLayoutEntries(desc driver.GPUBindGroupLayoutDesc) []any {
+	entries := make([]any, 0, len(desc.Entries))
+	for _, e := range desc.Entries {
+		entry := map[string]any{
+			"binding":    int(e.Binding),
+			"visibility": int(webgpuEntryVisibility(e.Visibility, e.Type, 0)),
+		}
+		switch e.Type {
+		case driver.GPUBindingUniform:
+			entry["buffer"] = map[string]any{
+				"type":             "uniform",
+				"hasDynamicOffset": e.HasDynamicOffset,
+			}
+		case driver.GPUBindingStorageRead:
+			entry["buffer"] = map[string]any{
+				"type":             "read-only-storage",
+				"hasDynamicOffset": e.HasDynamicOffset,
+			}
+		case driver.GPUBindingStorage:
+			entry["buffer"] = map[string]any{
+				"type":             "storage",
+				"hasDynamicOffset": e.HasDynamicOffset,
+			}
+		case driver.GPUBindingTexture:
+			entry["texture"] = map[string]any{
+				"sampleType":    "float",
+				"viewDimension": "2d",
+			}
+		case driver.GPUBindingSampler:
+			entry["sampler"] = map[string]any{
+				"type": "filtering",
+			}
+		case driver.GPUBindingComparisonSampler:
+			entry["sampler"] = map[string]any{
+				"type": "comparison",
+			}
+		}
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
+// webgpuSpecializedBindGroupLayoutEntries returns whether group groupIdx of desc needs a shader-specialized GPUBindGroupLayout (for non-2D/unfilterable/depth/MSAA textures, non-filtering depth samplers, or storage textures) and builds its entry list when so.
+func webgpuSpecializedBindGroupLayoutEntries(groupIdx uint32, desc driver.GPUBindGroupLayoutDesc, info webgpuShaderBindingInfo) ([]any, bool) {
+	needSpec := false
+	for _, e := range desc.Entries {
+		at := [2]uint32{groupIdx, e.Binding}
+		switch e.Type {
+		case driver.GPUBindingTexture:
+			if bt, ok := info.texTypes[at]; ok && (bt != shaderir.Texture2D && bt != shaderir.Texture || !info.sampled[at]) {
+				needSpec = true
+			}
+		case driver.GPUBindingSampler:
+			if info.nonFilteringSamplers[at] {
+				needSpec = true
+			}
+		case driver.GPUBindingStorageTexture:
+			needSpec = true
+		}
+	}
+	if !needSpec {
+		return nil, false
+	}
+	entries := make([]any, 0, len(desc.Entries))
+	for _, e := range desc.Entries {
+		at := [2]uint32{groupIdx, e.Binding}
+		storageAccess := shaderir.StorageAccessWrite
+		if bd, ok := info.storageTextures[at]; ok {
+			storageAccess = bd.StorageAccess
+		}
+		entry := map[string]any{
+			"binding":    int(e.Binding),
+			"visibility": int(webgpuEntryVisibility(e.Visibility, e.Type, storageAccess)),
+		}
+		switch e.Type {
+		case driver.GPUBindingUniform:
+			entry["buffer"] = map[string]any{"type": "uniform", "hasDynamicOffset": e.HasDynamicOffset}
+		case driver.GPUBindingStorageRead:
+			entry["buffer"] = map[string]any{"type": "read-only-storage", "hasDynamicOffset": e.HasDynamicOffset}
+		case driver.GPUBindingStorage:
+			entry["buffer"] = map[string]any{"type": "storage", "hasDynamicOffset": e.HasDynamicOffset}
+		case driver.GPUBindingTexture:
+			viewDim, sampleType := "2d", "float"
+			// A texture only textureLoad reads may then be of any float format, filterable or not.
+			if info.texTypes[at] != 0 && !info.sampled[at] {
+				sampleType = "unfilterable-float"
+			}
+			multisampled := false
+			switch info.texTypes[at] {
+			case shaderir.Texture3D:
+				viewDim = "3d"
+			case shaderir.TextureCube:
+				viewDim = "cube"
+			case shaderir.Texture2DArray:
+				viewDim = "2d-array"
+			case shaderir.TextureDepth2D:
+				sampleType = "depth"
+			case shaderir.TextureMultisampled2D:
+				sampleType = "unfilterable-float"
+				multisampled = true
+			}
+			texEntry := map[string]any{"sampleType": sampleType, "viewDimension": viewDim}
+			if multisampled {
+				texEntry["multisampled"] = true
+			}
+			entry["texture"] = texEntry
+		case driver.GPUBindingStorageTexture:
+			viewDim := "2d"
+			format := "rgba8unorm"
+			access := webgpuStorageTextureAccess(storageAccess)
+			if bd, ok := info.storageTextures[at]; ok {
+				if bd.Type.Main == shaderir.TextureStorage3D {
+					viewDim = "3d"
+				}
+				format = bd.StorageFormat.WGSLName()
+			}
+			entry["storageTexture"] = map[string]any{
+				"access":        access,
+				"format":        format,
+				"viewDimension": viewDim,
+			}
+		case driver.GPUBindingSampler:
+			samplerType := "filtering"
+			if info.nonFilteringSamplers[at] {
+				samplerType = "non-filtering"
+			}
+			entry["sampler"] = map[string]any{"type": samplerType}
+		case driver.GPUBindingComparisonSampler:
+			entry["sampler"] = map[string]any{"type": "comparison"}
+		}
+		entries = append(entries, entry)
+	}
+	return entries, true
+}
+
+// webgpuPipelineGroupCount returns the number of @group slots a pipeline uses (the length of explicit layouts, or max group + 1 across IR bindings for auto layouts).
+func webgpuPipelineGroupCount(layoutCount int, programs ...*shaderir.Program) int {
+	if layoutCount > 0 {
+		return layoutCount
+	}
+	n := 0
+	for _, ir := range programs {
+		if ir == nil {
+			continue
+		}
+		for _, bd := range ir.Bindings {
+			if int(bd.Group)+1 > n {
+				n = int(bd.Group) + 1
+			}
+		}
+	}
+	return n
 }
 
 func webgpuLostReason(reason string) driver.GPUDeviceLostReason {
@@ -569,6 +843,26 @@ type compiledWebGPUShaders struct {
 	FragmentWGSL  string
 	FragmentEntry string
 	SharedModule  bool
+}
+
+type compiledWebGPUComputeShader struct {
+	WGSL  string
+	Entry string
+}
+
+func compileWebGPUComputeShader(stage driver.GPUShaderStage) (compiledWebGPUComputeShader, error) {
+	if stage.IR == nil || stage.IR.ComputeFunc.Block == nil {
+		return compiledWebGPUComputeShader{}, fmt.Errorf("webgpu: compute shader IR is nil")
+	}
+	entry := stage.IR.ComputeEntry
+	if entry == "" {
+		entry = "cs_main"
+	}
+	code, err := wgslCompilePipeline(stage.IR)
+	if err != nil {
+		return compiledWebGPUComputeShader{}, fmt.Errorf("webgpu compute: %w", err)
+	}
+	return compiledWebGPUComputeShader{WGSL: code, Entry: entry}, nil
 }
 
 // wgslCompilePipeline wraps wgsl.CompilePipeline so unit tests can count IR translations and assert zero calls on warm CachedArtifacts hits.
