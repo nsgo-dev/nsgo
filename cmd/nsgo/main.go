@@ -47,11 +47,11 @@
 //	                                                      upload built packages to itch.io
 //	nsgo publish miniprogram -target minigame_wechat|minigame_douyin|miniprogram_wechat|miniprogram_douyin [-version V] [-desc D] [-preview qr.png | -check] [dir | built project]
 //	                                                      preview or upload a built mini game or mini program with WeChat's or Douyin's tool
-//	nsgo publish release [-store appstore|play|all] [-plan] [-json] [-submit] [-track TRACK] [-rollout FRACTION] [dir]
+//	nsgo publish release [-store appstore|play|all] [-plan] [-json] [-submit | -prepare-review] [-track TRACK] [-rollout FRACTION] [dir]
 //	                                                      plan, diff and run a resumable multi-store release across App Store Connect and Google Play
 //	nsgo publish ios|macos [-group G,...] [-tester E,...] [-testflight FILE] [-listings DIR] [-uses-non-exempt-encryption=B] [-submit=B] [-notify=B] [-dry-run] [-paid] [-session FILE] [-check-role] [-json] <file>
 //	                                                      upload a signed IPA or PKG to App Store Connect
-//	nsgo publish review [-listings DIR] [-platform P] [-version V] [-build B] [-dry-run] [-cancel] [dir]
+//	nsgo publish review [-whats-new locale=file] [-listings DIR] [-platform P] [-version V] [-build B] [-dry-run] [-cancel] [dir]
 //	                                                      attach a build, write App Review details and submit (or cancel) an App Store version for review
 //	nsgo publish review -resubmit -build B [-listings DIR] [-platform P] [-version V] [-dry-run] [dir]
 //	                                                      retry the corrected review item with its original build
@@ -629,7 +629,7 @@ func usage() {
   nsgo sign feed [-o FILE] [-keep N] MANIFEST[=URL] ...
   nsgo publish itch -target web,macos_arm64 [dir]
   nsgo publish miniprogram -target minigame_wechat|minigame_douyin|miniprogram_wechat|miniprogram_douyin [-version V] [-desc D] [-preview qr.png | -check] [dir | built project]
-  nsgo publish release [-store appstore|play|all] [-plan] [-json] [-submit] [-track TRACK] [-rollout FRACTION] [dir]
+  nsgo publish release [-store appstore|play|all] [-plan] [-json] [-submit | -prepare-review] [-track TRACK] [-rollout FRACTION] [dir]
   nsgo publish -store appstore|play|microsoft|all [-listings DIR] [-products FILE] [-storekit FILE] [-data-safety FILE] [-app-privacy] [-check-role] [-dry-run] [-platform P] [-version V] [-phased-release] [-track T] [-version-code N] [-flight NAME] [-rollout FRACTION] [-json] [dir | package.msix]
   nsgo publish -data-safety FILE [-dry-run] [dir]
   nsgo publish -store appgallery|xiaomi|oppo|vivo|taptap [-android-channel NAME] [-release-notes FILE] [-listings DIR] [-dry-run] [dir | app.apk]
@@ -643,7 +643,7 @@ func usage() {
   nsgo publish ios|macos [-group G,...] [-tester E,...] [-testflight FILE] [-listings DIR] [-uses-non-exempt-encryption=B] [-submit=B] [-notify=B] [-dry-run] [-paid] [-session FILE] [-check-role] [-json] <file>
   nsgo publish review -resubmit -build B [-listings DIR] [-platform P] [-version V] [-dry-run] [dir]
   nsgo publish status [-store appstore|play|all] [-platform P] [-track T] [-watch] [-until C] [-interval D] [-timeout D] [-json] [dir]
-  nsgo publish review [-listings DIR] [-platform P] [-version V] [-build B] [-dry-run] [-cancel] [dir]
+  nsgo publish review [-whats-new locale=file] [-listings DIR] [-platform P] [-version V] [-build B] [-dry-run] [-cancel] [dir]
   nsgo publish agreements [status] [-team ID] [-session FILE] [-paid] [dir]
   nsgo publish agreements download -id ID -out FILE [-overwrite] [-team ID] [-session FILE]
   nsgo publish agreements accept -id ID [-id ID ...] -confirm [-team ID] [-session FILE]

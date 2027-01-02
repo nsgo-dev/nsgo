@@ -29,6 +29,7 @@ type fakeASCState struct {
 	versionState         string
 	versionReleaseType   string
 	versionEarliestDate  string
+	patchedNotes         []string
 	hasPriorLiveVersion  bool
 	attachedBuild        *fakeASCBuild
 	availableBuilds      []fakeASCBuild
@@ -419,6 +420,14 @@ func startFakeASCServer(t *testing.T, st *fakeASCState) (*httptest.Server, *appS
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "ver-1", "type": "appStoreVersions"}})
 
+		case r.Method == http.MethodPatch && r.URL.Path == "/v1/appStoreVersionLocalizations/verloc-en":
+			var req ascSingleResponse
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Data.ID != "verloc-en" || req.Data.Type != "appStoreVersionLocalizations" || len(req.Data.Attributes) != 1 {
+				t.Error("expected only a whatsNew patch")
+			}
+			st.patchedNotes = append(st.patchedNotes, ascResAttrString(req.Data, "whatsNew"))
+			_ = json.NewEncoder(w).Encode(req)
+
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/appStoreReviewDetails":
 			if st.failReviewDetailBody != "" {
 				w.WriteHeader(http.StatusUnprocessableEntity)
@@ -791,6 +800,57 @@ notes: "No login needed."
 	}
 	if _, hasPwd := st.updatedDetailAttrs["demoAccountPassword"]; hasPwd {
 		t.Errorf("demoAccountPassword should not be sent when demoAccountRequired is false")
+	}
+}
+
+func TestPublishAppStoreReviewWhatsNew(t *testing.T) {
+	dir := writeReviewProject(t, "ios", "", `version: 1
+contact:
+  first_name: Jane
+  last_name: Doe
+  email: review@example.com
+  phone: "+1 555 010 1234"
+`)
+	file := filepath.Join(dir, "notes.txt")
+	if err := os.WriteFile(file, []byte("More fixes.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, locale, previous    string
+		initial, dry, fail, patch bool
+	}{
+		{"update", "en-US", "", false, false, false, true},
+		{"preview", "en-US", "", false, true, false, false},
+		{"first release", "en-US", "", true, false, false, false},
+		{"unchanged", "en-US", "More fixes.", false, false, false, false},
+		{"missing locale", "ja", "", false, false, true, false},
+		{"invalid locale", "en_US", "", false, false, true, false},
+		{"incomplete review", "en-US", "", false, false, true, false},
+		{"duplicate", "en-US", "", false, false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := newReadyFakeASCState()
+			st.localizations[0].WhatsNew = tc.previous
+			st.hasPriorLiveVersion = !tc.initial
+			if tc.name == "incomplete review" {
+				st.localizations[0].Description = ""
+			}
+			_, client := startFakeASCServer(t, st)
+			notes := repeatableStringFlag{tc.locale + "=" + file}
+			if tc.name == "duplicate" {
+				notes = append(notes, notes[0])
+			}
+			err := publishAppStoreReviewWithOptions(t.Context(), appStoreReviewOptions{client: client, build: "42", whatsNew: notes, dryRun: tc.dry}, dir)
+			if (err != nil) != tc.fail {
+				t.Fatalf("unexpected result %v", err)
+			}
+			if (tc.fail || tc.dry) && st.writeCount != 0 {
+				t.Fatalf("%d unexpected writes", st.writeCount)
+			}
+			if tc.patch && (len(st.patchedNotes) != 1 || st.patchedNotes[0] != "More fixes.") || !tc.patch && len(st.patchedNotes) != 0 {
+				t.Fatalf("patches %v", st.patchedNotes)
+			}
+		})
 	}
 }
 

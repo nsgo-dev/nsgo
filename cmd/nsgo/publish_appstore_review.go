@@ -64,6 +64,7 @@ type resolvedReviewConfig struct {
 }
 
 type appStoreReviewOptions struct {
+	whatsNew repeatableStringFlag
 	listings string
 	platform string
 	version  string
@@ -80,6 +81,7 @@ func publishAppStoreReview(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("publish review", flag.ExitOnError)
 	var o appStoreReviewOptions
 	fs.StringVar(&o.listings, "listings", "", "the store listings `directory` holding listing.yaml and review.yaml (default: nsgo.yaml's store.dir, else store)")
+	fs.Var(&o.whatsNew, "whats-new", "set What's New from a UTF-8 `locale=file` for an existing update localization (repeatable, skipped on initial release)")
 	fs.StringVar(&o.platform, "platform", "", "the App Store Connect `platform`: ios, macos, tvos or visionos (default: listing.yaml's app_store.platform, else ios)")
 	fs.StringVar(&o.version, "version", "", "the App Store Connect app `version` string (default: listing.yaml's app_store.version, else nsgo.yaml's version)")
 	fs.StringVar(&o.build, "build", "", "the processed build `number` to attach (default: nsgo.yaml's build_number, else version)")
@@ -100,6 +102,9 @@ func publishAppStoreReviewWithOptions(ctx context.Context, o appStoreReviewOptio
 		return errors.New("publish review: -cancel cannot be combined with -build")
 	}
 
+	if o.cancel && len(o.whatsNew) > 0 {
+		return errors.New("publish review: -cancel cannot be combined with -whats-new")
+	}
 	var p *project
 	baseDir := path
 	if baseDir == "" {
@@ -284,6 +289,11 @@ func publishAppStoreReviewWithOptions(ctx context.Context, o appStoreReviewOptio
 		return err
 	}
 
+	changes, err := planReviewNotes(o.whatsNew, localizations, isUpdate)
+	if err != nil {
+		return err
+	}
+
 	ageRating, err := client.getAgeRatingDeclaration(ctx, appID, ver.ID)
 	if err != nil {
 		return err
@@ -315,6 +325,9 @@ func publishAppStoreReviewWithOptions(ctx context.Context, o appStoreReviewOptio
 
 	// Phase 3: Dry run (zero writes; never prints demo account password).
 	if o.dryRun {
+		for _, loc := range changes {
+			note("dry-run: would update What's New for %s", loc.Locale)
+		}
 		if needAttachBuild {
 			note("dry-run: would attach build %s (%s) to version %s (%s)", targetBuild.Version, targetBuild.ID, version, ver.ID)
 		} else {
@@ -368,6 +381,13 @@ func publishAppStoreReviewWithOptions(ctx context.Context, o appStoreReviewOptio
 			return err
 		}
 		event("attached build %s (%s) to version %s", targetBuild.Version, targetBuild.ID, version)
+	}
+
+	for _, loc := range changes {
+		body := ascSingleResponse{Data: ascResource{ID: loc.ID, Type: "appStoreVersionLocalizations", Attributes: map[string]any{"whatsNew": loc.WhatsNew}}}
+		if err := client.doJSON(ctx, http.MethodPatch, "/v1/appStoreVersionLocalizations/"+url.PathEscape(loc.ID), body, nil); err != nil {
+			return fmt.Errorf("publish review: update What's New for %s: %w", loc.Locale, err)
+		}
 	}
 
 	if needReleaseUpdate {
@@ -686,6 +706,48 @@ type ascVersionLocalization struct {
 	Keywords    string
 	SupportURL  string
 	WhatsNew    string
+}
+
+// Apply proposed notes to the in-memory readiness check before changing the store.
+func planReviewNotes(specs []string, localizations []ascVersionLocalization, isUpdate bool) ([]ascVersionLocalization, error) {
+	var changes []ascVersionLocalization
+	seen := map[string]bool{}
+	for _, spec := range specs {
+		locale, file, ok := strings.Cut(spec, "=")
+		if !ok || !validAppStoreLocales[locale] || file == "" || seen[locale] {
+			return nil, fmt.Errorf("publish review: -whats-new requires unique App Store locale=file pairs, got locale %q", locale)
+		}
+		seen[locale] = true
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return nil, fmt.Errorf("publish review: -whats-new: %w", err)
+		}
+		notes := strings.TrimSpace(string(data))
+		if notes == "" || !utf8.Valid(data) || utf8.RuneCountInString(notes) > appStoreReleaseNotesMax {
+			return nil, fmt.Errorf("publish review: -whats-new for %s must contain 1–%d UTF-8 characters", locale, appStoreReleaseNotesMax)
+		}
+		if !isUpdate {
+			continue
+		}
+		var match *ascVersionLocalization
+		for i := range localizations {
+			if localizations[i].Locale != locale {
+				continue
+			}
+			if match != nil {
+				return nil, fmt.Errorf("publish review: duplicate localization for %s", locale)
+			}
+			match = &localizations[i]
+		}
+		if match == nil || match.ID == "" {
+			return nil, fmt.Errorf("publish review: missing existing localization for %s", locale)
+		}
+		if match.WhatsNew != notes {
+			match.WhatsNew = notes
+			changes = append(changes, *match)
+		}
+	}
+	return changes, nil
 }
 
 type ascReviewSubmission struct {

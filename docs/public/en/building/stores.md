@@ -698,6 +698,8 @@ Once App Store Connect finishes processing the build and `nsgo publish -store ap
 nsgo publish review -dry-run          # check readiness and show what would be attached, set and submitted
 nsgo publish review                   # attach the processed build, write review details and release type, and submit
 nsgo publish review -build 42         # pick a specific build number
+nsgo publish release -store appstore -apple-file app.ipa -prepare-review -plan # preview the version and build attachment without syncing a listing
+nsgo publish review -whats-new en-US=notes.txt -dry-run # preview only the update notes and submission, preserving other listing fields
 nsgo publish review -cancel           # withdraw a submission that is still waiting for review
 ```
 
