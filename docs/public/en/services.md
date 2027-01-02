@@ -262,7 +262,7 @@ if cx.Env().CanIndexItems() {
 }
 ```
 
-Opening an indexed item from Spotlight on macOS or iOS delivers its `Link` through `cx.OnOpenLinks` (and updates `mobile.OpenedURL` on iOS). Targets without system search indexing report `Env.CanIndexItems()` false and return `core.ErrSearchIndexUnavailable` (wrapping `errors.ErrUnsupported`).
+Opening an indexed item from Spotlight on macOS or iOS delivers its `Link` through `cx.OnOpenLinks` (and updates `mobile.OpenedURL` on iOS). Targets without system search indexing report `Env.CanIndexItems()` false and return `core.ErrSearchIndexUnavailable` (wrapping `errors.ErrUnsupported`). Android is one of them: its AppSearch can store an app's items, but the system does not promise to show them in any search screen or to open them.
 
 Declare static home-screen and desktop launcher shortcuts in `nsgo.yaml` under `shortcuts:` (`id`, `title`, `subtitle`, `icon`, `link`) — emitted into iOS `UIApplicationShortcutItems`, Android `res/xml/shortcuts.xml`, macOS Dock menus, Windows Jump Lists, and Linux `.desktop` `Actions=` — and update dynamic shortcuts at runtime with `core.SetShortcuts` where `cx.Env().CanSetShortcuts()` is true (iOS home-screen quick actions, Android `ShortcutManager`, macOS Dock menus, Windows Jump Lists, and Linux Unity launcher quicklists when an app ID and session D-Bus are present):
 

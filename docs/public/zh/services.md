@@ -222,4 +222,6 @@ if cx.Env().CanIndexItems() {
 }
 ```
 
+其他平台的 `cx.Env().CanIndexItems()` 为假，调用会返回 `core.ErrSearchIndexUnavailable`。Android 也是如此：它的 AppSearch 可以存储应用的条目，但系统不保证会在任何搜索界面中显示或打开它们。
+
 静态快捷方式可在 `nsgo.yaml` 的 `shortcuts:` 中声明（`id`、`title`、`subtitle`、`icon`、`link`），编译进 iOS `UIApplicationShortcutItems`、Android `res/xml/shortcuts.xml`、macOS 程序坞菜单、Windows 跳转列表（Jump Lists）以及 Linux `.desktop` 的 `Actions=`；动态快捷方式可在运行时调用 `core.SetShortcuts`（覆盖 iOS 主屏幕快捷操作、Android `ShortcutManager`、macOS 程序坞菜单、Windows 跳转列表，以及配置了应用 ID 且具备会话 D-Bus 时的 Linux Unity 启动器快捷菜单，由 `cx.Env().CanSetShortcuts()` 报告支持情况，并与 `desktop.SetDockMenu` 及 `desktop.AddRecentFile` 共存）。不传参调用 `core.SetShortcuts()` 会清空动态快捷方式并保留静态快捷方式；打开任一快捷方式都会通过 `cx.OnOpenLinks` 送达其 `Link`。不支持的目标（Web、tvOS、watchOS、HarmonyOS、小程序、TUI、嵌入视图，以及没有应用 ID 或会话 D-Bus 的 Linux 会话）通过 `Env` 返回 false 并返回 `core.ErrSearchIndexUnavailable` 或 `core.ErrShortcutsUnavailable`；无头测试可使用 `nsgotest.SearchIndex()` 与 `nsgotest.AppShortcuts(...)`。
