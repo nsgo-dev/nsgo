@@ -1,0 +1,37 @@
+name: Apple
+
+# Vets Apple's targets and runs the macOS backend's tests, which a pull request needs before it merges: for each push once auto-merge is on, which starts them, and never before.
+#
+# A minute of a Mac costs what twenty of a 2 vCPU Linux machine do. Run for every push beside test.yml, these two jobs were over half of what all the organization's repositories used of Blacksmith's machines on 2027-01-01, most of it for commits a later push replaced.
+#
+# The required checks are the called workflow's jobs, "Apple / apple" and "Apple / apple-native". GitHub counts a skipped check as passed, but a called workflow that is skipped reports none of its jobs, so until auto-merge is on they stay expected, which blocks the merge without failing anything. For a change that cannot affect Apple's targets the workflow is called at once and its jobs skip, which passes.
+#
+# It is a workflow of its own because turning auto-merge on starts it: in test.yml that event would either run every other job again or skip them, and the skipped checks would replace the real results.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, auto_merge_enabled]
+  merge_group:
+    types: [checks_requested]
+
+# As test.yml's.
+concurrency:
+  group: apple-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}${{ github.event.pull_request.draft && github.event.action != 'converted_to_draft' && '-draft' || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Changes
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    uses: ./.github/workflows/changes.yml
+
+  apple:
+    name: Apple
+    needs: changes
+    # A failed changes job counts as a change that can affect Apple's targets.
+    if: ${{ !cancelled() && !github.event.pull_request.draft && (github.event_name != 'pull_request' || github.event.action == 'auto_merge_enabled' || github.event.pull_request.auto_merge || needs.changes.outputs.apple == 'false') }}
+    uses: ./.github/workflows/apple-tests.yml
+    with:
+      run: ${{ needs.changes.outputs.apple != 'false' }}

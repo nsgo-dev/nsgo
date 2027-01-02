@@ -90,14 +90,14 @@ jobs:
         with:
           go-cache: ${{ !(runner.os == 'Linux' && runner.environment == 'self-hosted') }}
           renew: 'true'
-      # Vetting the host's packages, and on macOS the other Apple targets test.yml's apple job vets, populates GOMODCACHE and the host GOCACHE used by test.yml and check.yml.
+      # Vetting the host's packages, and on macOS the other Apple targets apple-tests.yml's apple job vets, populates GOMODCACHE and the host GOCACHE used by test.yml, apple.yml and check.yml.
       - name: Vet the host's packages
         if: steps.check-cache.outputs.hit != 'true' || (steps.check-cache.outputs.mod_hit != 'true' && steps.go.outputs.go-cache-hit != 'true')
         run: go tool nsgo check
       - name: Vet iOS, tvOS and watchOS
         if: runner.os == 'macOS' && steps.check-cache.outputs.hit != 'true' && steps.go.outputs.go-cache-hit != 'true'
         run: go tool nsgo check -target ios,ios_simulator,tvos,tvos_simulator,watchos,watchos_simulator
-      # The packages with the test host, which the window tests compile, and with the race detector, as test.yml's apple job does.
+      # The packages with the test host, which the window tests compile, and with the race detector, as apple-tests.yml's apple job does.
       - name: Build the macOS backend's test binaries
         if: runner.os == 'macOS' && steps.check-cache.outputs.hit != 'true' && steps.go.outputs.go-cache-hit != 'true'
         run: |

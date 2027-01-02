@@ -22,7 +22,7 @@ All 12 canonical targets from [`platform-capabilities.yaml`](../../platform-capa
 
 | Target | Tier | Release gate | Backend package | Platform maturity | Perf budget profiles | Primary CI verification |
 | --- | --- | --- | --- | --- | --- | --- |
-| `macos` | **Tier 1** | Blocking | `internal/platform/macos` | `production` | Gallery 120 Hz baselines | `check.yml`, `test.yml` (`apple`, `apple-native`, `apple-window`, `apple-stress`), `release.yml` |
+| `macos` | **Tier 1** | Blocking | `internal/platform/macos` | `production` | Gallery 120 Hz baselines | `check.yml`, `apple-tests.yml` (`apple`, `apple-native`), `test.yml` (`apple-window`, `apple-stress`), `release.yml` |
 | `ios` | **Tier 1** | Blocking | `internal/platform/ios` | `production` | Gallery simulator/device baselines | `check.yml` (`apple`), `test.yml` (`apple-simulator-*`), `release.yml` |
 | `android` | **Tier 1** | Blocking | `internal/platform/android` | `production` | `android-emulator-60hz`, `android-device-60hz`, `android-device-120hz` | `check.yml`, `test.yml` (`android-runtime`, `android-emulator-*`), `release.yml`, `android-runtime.yml` |
 | `windows` | **Tier 1** | Blocking | `internal/platform/windows` | `production` | `windows-dwm-60hz`, `windows-dwm-high-hz` | `check.yml`, `test.yml` (`windows`: `windows-tests`, `windows-ime`), `release.yml` |

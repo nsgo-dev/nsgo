@@ -1,7 +1,7 @@
 name: Check
 
 # Checks Go formatting and builds and vets every target, runs the link tests for them and builds a release, which alone links encoding/json without JSON v2; test.yml runs the other tests. Three jobs do it in parallel, each building every target and tag set of its own once: primary vets each non-Apple platform's primary architecture, runs the link tests and builds an app on the Go minor below the floor; secondary vets the other architectures; and tagsets vets Android host development and the none channel's nsgo_noupdates build and builds the release. The required check Build and vet waits for the three and fails unless each passed or had nothing to build.
-# A pull request builds what it can affect (.github/scripts/changes.sh and scoped.sh): a docs-only one nothing, one platform's own code that platform's, and code that every platform shares, such as core, base, ui, cmd/nsgo or go.mod, everything, as every other event does. secondary and tagsets take no runner for a change that cannot affect their platforms. Apple's targets are vetted on macOS by test.yml's apple job for a pull request and by the apple job below otherwise.
+# A pull request builds what it can affect (.github/scripts/changes.sh and scoped.sh): a docs-only one nothing, one platform's own code that platform's, and code that every platform shares, such as core, base, ui, cmd/nsgo or go.mod, everything, as every other event does. secondary and tagsets take no runner for a change that cannot affect their platforms. Apple's targets are vetted on macOS by apple-tests.yml's apple job for a pull request and by the apple job below otherwise.
 # Compiling is nearly all a vet does, so what it takes follows from the Go cache it restores: a minute when main saved one since the last change to core, and over eight when it did not. primary restores the cache the other Linux container jobs share, which cache.yml fills with the same targets; secondary and tagsets each have one of their own (setup-go's cache-name), as one that held what the three compile would take each as long to restore as the three together.
 on:
   pull_request:
@@ -314,7 +314,7 @@ jobs:
   apple:
     name: Build and vet (Apple)
     needs: changes
-    # A pull request skips it, which counts as passed: a public repository gets few macOS runners, so test.yml's apple job, which runs for a pull request that can affect Apple's targets, vets the same targets on the runner it already holds. A merge group and a manual run run it, skipping a change that cannot affect Apple's targets (changes.yml); a failed changes job runs it.
+    # A pull request skips it, which counts as passed: a public repository gets few macOS runners, so apple-tests.yml's apple job, which runs for a pull request that can affect Apple's targets, vets the same targets on the runner it already holds. A merge group and a manual run run it, skipping a change that cannot affect Apple's targets (changes.yml); a failed changes job runs it.
     if: ${{ !cancelled() && github.event_name != 'pull_request' && !inputs.caches && needs.changes.outputs.apple != 'false' }}
     runs-on: blacksmith-6vcpu-macos-15
     timeout-minutes: 30
