@@ -1,6 +1,11 @@
 package desktop
 
-import "github.com/nsgo-dev/nsgo/core"
+import (
+	"errors"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/systrash"
+)
 
 // An app run with nsgo.Run's app function opens what it shows itself, as
 // an Avalonia application does: windows, panels, tray icons and global
@@ -277,6 +282,19 @@ func RevealFile(cx *core.Scope, path string, done func(error)) { cx.RevealFile(p
 // TrashFile moves path to the user's recoverable Trash or Recycle Bin. It never deletes permanently: where the item cannot be recycled, done gets core.ErrNoTrash and the item stays.
 func TrashFile(cx *core.Scope, path string, done func(trashedAt string, err error)) {
 	cx.TrashFile(path, done)
+}
+
+// MoveToTrash moves the file or folder at path to the user's recoverable Trash or Recycle Bin without requiring a core.Scope, blocking until the system finishes. It starts no UI, needs no app or backend, and may be called from any goroutine, before nsgo.Run and in a process that never calls it.
+//
+// Like TrashFile, it never deletes permanently: where the item's volume has no Trash or Recycle Bin, or the Recycle Bin would not keep it (such as a file larger than the bin on Windows), it leaves the item in place and returns core.ErrNoTrash. trashedAt is the item's path in the trash where the platform reports it (macOS and Windows), and "" elsewhere (Linux). On platforms without a system trash (iOS, tvOS, watchOS, Android, the web and mini programs), it returns an error wrapping errors.ErrUnsupported.
+//
+// Unlike TrashFile, MoveToTrash bypasses Scope.Access and nsgotest's App.TrashFile hook; inside a running app, use TrashFile.
+func MoveToTrash(path string) (trashedAt string, err error) {
+	at, err := systrash.Move(path)
+	if errors.Is(err, systrash.ErrNoTrash) {
+		return "", core.ErrNoTrash
+	}
+	return at, err
 }
 
 // SetLaunchAtLogin has the system start the app as the user logs in, or no more. macOS takes only an app in a bundle, as nsgo build makes it: SMAppService registers it on macOS 13 and later, and a per-user LaunchAgent, which takes effect at the next login, on macOS 11 and 12. Windows uses the user's Run key, or StartupTask in an MSIX; Linux writes an XDG entry, uses Snap's declared autostart file, or requests Flatpak's Background portal. A portal may ask for consent, and Windows does not override a startup task disabled by the user or policy. A failure is logged.

@@ -3,12 +3,12 @@
 package macos
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
-	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
@@ -17,6 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
+	"github.com/nsgo-dev/nsgo/internal/systrash"
 )
 
 // The services AppKit performs: the clipboard's images and files,
@@ -192,22 +193,17 @@ func (s *surface) revealFile(f driver.SharedFile, id uint32) {
 }
 
 func (s *surface) trashFile(f driver.SharedFile, id uint32) {
-	u := objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(f.Path))
-	fm := objc.ID(apple.Class("NSFileManager")).Send(sel("defaultManager"))
-	var result, err objc.ID
-	ok := objc.Send[bool](fm, sel("trashItemAtURL:resultingItemURL:error:"), u, unsafe.Pointer(&result), unsafe.Pointer(&err))
-	ev := driver.Event{Kind: driver.EventFiles, Count: id, Finished: ok}
-	const featureUnsupported = 3328 // NSFeatureUnsupportedError: the volume has no Trash
-	if ok {
-		if result != 0 {
-			ev.Data = apple.GoString(result.Send(sel("path")))
+	at, err := systrash.Move(f.Path)
+	ev := driver.Event{Kind: driver.EventFiles, Count: id, Finished: err == nil}
+	switch {
+	case err == nil:
+		if at != "" {
+			ev.Data = at
 		}
-	} else if err == 0 {
-		ev.Text = "macOS could not move " + f.Path + " to the Trash"
-	} else if apple.GoString(err.Send(sel("domain"))) == "NSCocoaErrorDomain" && objc.Send[int](err, sel("code")) == featureUnsupported {
+	case errors.Is(err, systrash.ErrNoTrash):
 		ev.Text = driver.NoTrash
-	} else {
-		ev.Text = apple.GoString(err.Send(sel("localizedDescription")))
+	default:
+		ev.Text = err.Error()
 	}
 	s.engine.Dispatch(ev)
 }

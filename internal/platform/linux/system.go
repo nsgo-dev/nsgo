@@ -22,6 +22,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/exif"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/picked"
+	"github.com/nsgo-dev/nsgo/internal/systrash"
 )
 
 // The services GTK performs: the clipboard's images and files, opening
@@ -43,7 +44,6 @@ var (
 	gtkFileLauncherLaunchFinish               func(launcher, result, err uintptr) int32
 	gtkFileLauncherOpenContainingFolder       func(launcher, parent, cancellable, callback, data uintptr)
 	gtkFileLauncherOpenContainingFolderFinish func(launcher, result, err uintptr) int32
-	gFileTrash                                func(file, cancellable, err uintptr) int32
 	gIOErrorQuark                             func() uint32
 	gtkFileDialogNew                          func() uintptr
 	gtkFileDialogSetModal                     func(dialog uintptr, modal int32)
@@ -113,7 +113,6 @@ func bindSystem() {
 	gtk(&gtkFileLauncherLaunchFinish, "gtk_file_launcher_launch_finish")
 	gtk(&gtkFileLauncherOpenContainingFolder, "gtk_file_launcher_open_containing_folder")
 	gtk(&gtkFileLauncherOpenContainingFolderFinish, "gtk_file_launcher_open_containing_folder_finish")
-	purego.RegisterLibFunc(&gFileTrash, gioLib, "g_file_trash")
 	purego.RegisterLibFunc(&gIOErrorQuark, gioLib, "g_io_error_quark")
 	gtk(&gtkFileDialogNew, "gtk_file_dialog_new")
 	gtk(&gtkFileDialogSetModal, "gtk_file_dialog_set_modal")
@@ -417,23 +416,17 @@ func (w *window) revealFile(f driver.SharedFile, id uint32) {
 }
 
 func (w *window) trashFile(f driver.SharedFile, id uint32) {
-	file := gFileNewForPath(cstr(f.Path))
-	var gerr uintptr
-	ok := gFileTrash(file, 0, uintptr(unsafe.Pointer(&gerr))) != 0
-	gObjectUnref(file)
-	// g_file_trash reports no path in the trash, so trashedAt stays empty.
-	ev := driver.Event{Kind: driver.EventFiles, Count: id, Finished: ok}
-	if !ok && gerr != 0 {
-		const notSupported = 15 // G_IO_ERROR_NOT_SUPPORTED
-		e := (*gError)(cPointer(gerr))
-		if e.domain == gIOErrorQuark() && e.code == notSupported {
-			ev.Text = driver.NoTrash
-			gErrorFree(gerr)
-		} else if err := dialogError(gerr); err != nil { // dialogError frees the error
-			ev.Text = err.Error()
+	at, err := systrash.Move(f.Path)
+	ev := driver.Event{Kind: driver.EventFiles, Count: id, Finished: err == nil}
+	switch {
+	case err == nil:
+		if at != "" {
+			ev.Data = at
 		}
-	} else if !ok {
-		ev.Text = "GTK could not move " + f.Path + " to the Trash"
+	case errors.Is(err, systrash.ErrNoTrash):
+		ev.Text = driver.NoTrash
+	default:
+		ev.Text = err.Error()
 	}
 	if !w.closing.Load() {
 		w.engine.Dispatch(ev)

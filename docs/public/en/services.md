@@ -105,7 +105,7 @@ cx.Share(core.ShareOptions{
 ```
 
 - `mobile.OnShared` receives what other apps share to yours, including `SharedItem.Subject` alongside shared text when provided ([incoming shares](building/integration.md#incoming-shares-on-ios)).
-- On desktops, `desktop.RevealFile` shows a file in Finder or Explorer, and `desktop.TrashFile` moves it to the Trash.
+- On desktops, `desktop.RevealFile` shows a file in Finder or Explorer, and `desktop.TrashFile` moves it to the Trash or Recycle Bin. Code without a `core.Scope` (such as a CLI command or a package that never calls `nsgo.Run`) can call `desktop.MoveToTrash(path)` from any goroutine with the same guarantees, returning `core.ErrNoTrash` when the item cannot be recycled (and leaving it in place) or an error wrapping `errors.ErrUnsupported` on non-desktop targets.
 - `desktop.QuickLook` previews files on macOS, Windows and GNOME:
 
 ```go
